@@ -1,0 +1,15 @@
+"""Runner dos micro-patches Mochila. Chamado pelo build.sh DEPOIS do
+patch-client.sh: python3 scripts/mochila/apply.py "$APP" "$RB"
+Cada modulo expoe apply(root, rb) idempotente (guardas proprios)."""
+import sys
+from pathlib import Path
+
+import inventory, equipment, storage
+
+def main():
+    root, rb = Path(sys.argv[1]), Path(sys.argv[2])
+    for mod in (inventory, equipment, storage):
+        mod.apply(root, rb)
+
+if __name__ == "__main__":
+    main()
