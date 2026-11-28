@@ -1,0 +1,332 @@
+/* ===== Mochila theme — re-estilo claro + grid da StorageV3 (anexado na source) =====
+ * Mesma linguagem visual do inventario (InventoryV3): tema claro, grid de slots
+ * emoldurados de 40px, nome do item OCULTO (mas mantido no DOM pra busca, tooltip
+ * .overlay e o mod auto-store, que leem .name/.amount via textContent). Escopado
+ * em #Storage. Substitui o antigo mod storage-plus (desligado): a busca, a
+ * ordenacao e a contagem agora sao nativas (toolbar .st-*, patchada na source). */
+
+/* Tamanho inicial (SEM !important: o resize 2D grava inline e precisa vencer;
+ * um :host com !important venceria o inline e travaria o redimensionamento). */
+:host {
+	width: 430px;
+	height: 500px;
+	min-width: 300px;
+	min-height: 320px;
+}
+#Storage {
+	position: absolute !important;
+	left: 0 !important;
+	top: 0 !important;
+	width: 100% !important;
+	height: 100% !important;
+	display: flex !important;
+	flex-direction: column !important;
+	overflow: visible !important;            /* deixa o tooltip .overlay escapar */
+	background: #e9ecf2 !important;
+	border: 1px solid #9aa5b8 !important;
+	border-radius: 10px !important;
+	box-shadow: 0 10px 36px rgba(0, 0, 0, .4) !important;
+	font-family: Tahoma, Arial, sans-serif !important;
+	color: #2b3140 !important;
+	box-sizing: border-box !important;
+}
+#Storage .titlebar,
+#Storage .st-toolbar { flex: 0 0 auto !important; }
+
+/* ── Tooltip (hover do item): legivel e acima de tudo ── */
+#Storage .overlay {
+	z-index: 1000 !important;
+	pointer-events: none !important;
+	background: rgba(15, 20, 35, .92) !important;
+	color: #fff !important;
+	border-radius: 4px !important;
+	padding: 4px 7px !important;
+	height: auto !important;
+	font: 11px Tahoma, Arial, sans-serif !important;
+	text-shadow: none !important;
+	white-space: nowrap !important;
+}
+#Storage .overlay.grey { color: #aab2c4 !important; }
+
+/* ── Titlebar ── */
+#Storage .titlebar {
+	height: 34px !important;
+	background: linear-gradient(#f7f9fc, #dde3ee) !important;
+	border-bottom: 1px solid #a7b0c2 !important;
+	border-radius: 10px 10px 0 0 !important;
+	display: flex !important;
+	align-items: center !important;
+}
+#Storage .titlebar .left { float: none !important; margin-left: 10px !important; }
+#Storage .titlebar .clear { display: none !important; }
+#Storage .titlebar .text {
+	color: #7a5a1e !important;
+	font-weight: bold !important;
+	font-size: 13px !important;
+	letter-spacing: .06em !important;
+	text-shadow: none !important;
+	width: auto !important;
+	height: auto !important;
+	margin-left: 0 !important;
+	vertical-align: baseline !important;
+}
+
+/* ── Toolbar nativa: busca + ordenacao + contagem (entre titlebar e grid) ── */
+#Storage .st-toolbar {
+	display: flex !important;
+	align-items: center !important;
+	gap: 6px !important;
+	padding: 7px 9px !important;
+	background: #edf2fa !important;
+	border-bottom: 1px solid #bdc7d9 !important;
+	box-sizing: border-box !important;
+}
+#Storage .st-search {
+	flex: 1 1 auto !important;
+	min-width: 0 !important;
+	height: 25px !important;
+	padding: 0 10px !important;
+	border: 1px solid #9baac2 !important;
+	border-radius: 12px !important;
+	background: #fff !important;
+	color: #1d2a40 !important;
+	font: 11px Tahoma, Arial, sans-serif !important;
+	outline: none !important;
+	box-shadow: inset 0 1px 2px rgba(40, 50, 70, .08) !important;
+}
+#Storage .st-search::placeholder { color: #9aa5b8 !important; }
+#Storage .st-search:focus {
+	border-color: #5f84c8 !important;
+	box-shadow: inset 0 1px 2px rgba(40, 50, 70, .08), 0 0 0 2px rgba(95, 132, 200, .2) !important;
+}
+#Storage .st-sort {
+	flex: 0 0 auto !important;
+	height: 27px !important;
+	padding: 0 4px !important;
+	border: 1px solid #9baac2 !important;
+	border-radius: 4px !important;
+	background: #fff !important;
+	color: #1d2a40 !important;
+	font: 11px Tahoma, Arial, sans-serif !important;
+	cursor: pointer !important;
+	outline: none !important;
+}
+#Storage .st-sort:focus { border-color: #5f84c8 !important; }
+#Storage .st-count {
+	flex: 0 0 auto !important;
+	color: #405270 !important;
+	font: 11px Tahoma, Arial, sans-serif !important;
+	white-space: nowrap !important;
+}
+
+/* ── Reflow da <table> com display:contents pra empilhar em flex: abas no TOPO,
+ *    grid no MEIO (cresce e rola), footer embaixo. Resolve o espaco morto a
+ *    esquerda e o scroll duplo (so o .content rola, tudo cabe na janela). O
+ *    tfoot (.footer) NAO vira contents: fica como linha flex propria. ── */
+#Storage .panel {
+	flex: 1 1 auto !important;
+	min-height: 0 !important;
+	background: #eef1f6 !important;
+	display: flex !important;
+	flex-direction: column !important;
+	overflow: hidden !important;
+}
+#Storage .panel table,
+#Storage .panel tbody,
+#Storage .panel tbody > tr { display: contents !important; }
+
+/* ── Abas de categoria HORIZONTAIS no topo (pilulas rotuladas) ── */
+#Storage .tabs {
+	flex: 0 0 auto !important;
+	display: flex !important;
+	flex-wrap: wrap !important;
+	width: 100% !important;
+	gap: 3px !important;
+	padding: 7px 8px 0 !important;
+	box-sizing: border-box !important;
+	background: transparent !important;
+	background-image: none !important;        /* esconde o bitmap de abas vanilla */
+	border: none !important;
+	vertical-align: top !important;
+}
+#Storage .tabs button {
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	width: auto !important;
+	height: auto !important;
+	flex: 0 0 auto !important;
+	padding: 5px 11px !important;
+	border: 1px solid #b7c0d0 !important;
+	border-bottom: none !important;
+	border-radius: 6px 6px 0 0 !important;
+	background: #dde3ee !important;
+	color: #4a5578 !important;
+	font: 11px Tahoma, Arial, sans-serif !important;
+	cursor: pointer !important;
+}
+#Storage .tabs button:hover { background: #e9eef7 !important; }
+#Storage .tabs button.selected {
+	background: #fff !important;
+	color: #2f66c8 !important;
+	font-weight: bold !important;
+}
+/* rotulos (os botoes vanilla sao vazios; selected vem de patch JS .selected) */
+#Storage .tabs .item::after   { content: 'Itens' !important; }
+#Storage .tabs .kafra::after  { content: 'Cash' !important; }
+#Storage .tabs .armor::after  { content: 'Armad.' !important; }
+#Storage .tabs .arms::after   { content: 'Armas' !important; }
+#Storage .tabs .ammo::after   { content: 'Muni\00E7\00E3o' !important; }
+#Storage .tabs .card::after   { content: 'Cartas' !important; }
+#Storage .tabs .etc::after    { content: 'Outros' !important; }
+
+/* ── Container (cresce e segura o grid) e grid ocupam a largura toda ── */
+#Storage .container {
+	flex: 1 1 auto !important;
+	min-height: 0 !important;
+	display: flex !important;
+	flex-direction: column !important;
+	overflow: hidden !important;
+	width: 100% !important;
+	padding: 0 !important;
+	border: none !important;
+	background: #eef1f6 !important;
+}
+/* Grid de 40px. Os slots vazios sao ELEMENTOS .slot reais (preenchidos por JS),
+ * NAO um background tileado — assim o grid so cria colunas COMPLETAS (auto-fill)
+ * e nunca sobra meia-coluna de slot sob o scroll. Unico elemento que rola
+ * (height:auto neutraliza a altura inline do vanilla). */
+#Storage .content {
+	flex: 1 1 auto !important;
+	min-height: 0 !important;
+	height: auto !important;
+	display: grid !important;
+	grid-template-columns: repeat(auto-fill, 40px) !important;
+	grid-auto-rows: 40px !important;
+	justify-content: start !important;
+	align-content: start !important;
+	gap: 0 !important;
+	padding: 2px 0 0 2px !important;
+	box-sizing: border-box !important;
+	/* overflow-y SEM !important de proposito: o roBrowser faz `style.overflowY =
+	 * 'hidden'` (inline) pra esconder a barra NATIVA e desenhar a custom; um
+	 * !important aqui venceria esse inline -> nativa + custom = scroll duplo. */
+	overflow-y: auto;
+	overflow-x: hidden !important;
+	background: #eef1f6 !important;
+	background-image: none !important;
+}
+/* slots vazios (placeholders, mesma moldura do item porem vazios e inertes) */
+#Storage .content .slot {
+	width: 36px !important;
+	height: 36px !important;
+	margin: 2px !important;
+	border: 1px solid #c3ccd9 !important;
+	border-radius: 5px !important;
+	background: rgba(255, 255, 255, .45) !important;
+	box-sizing: border-box !important;
+	pointer-events: none !important;
+}
+
+/* ── Slots emoldurados (36px dentro da celula de 40px) ── */
+#Storage .content .item {
+	display: block !important;
+	position: relative !important;
+	width: 36px !important;
+	height: 36px !important;
+	margin: 2px !important;
+	border: 1px solid #b7c0d0 !important;
+	border-radius: 5px !important;
+	background: linear-gradient(#ffffff, #e9eef6) !important;
+	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1) !important;
+	box-sizing: border-box !important;
+}
+#Storage .content .item:hover {
+	border-color: #5f84c8 !important;
+	box-shadow: inset 0 0 0 1px #bcd3f5, 0 2px 6px rgba(40, 70, 140, .28) !important;
+	background: linear-gradient(#ffffff, #e9eef6) !important;
+}
+#Storage .content .item .icon {
+	position: absolute !important;
+	top: 2px !important;
+	left: 5px !important;
+	width: 24px !important;
+	height: 24px !important;
+	background-repeat: no-repeat !important;
+	background-position: center !important;
+}
+/* nome OCULTO visualmente, mas mantido no DOM (busca/tooltip/auto-store leem o texto) */
+#Storage .content .item .name { display: none !important; }
+/* quantidade: badge embaixo-esquerda, como no inventario */
+#Storage .content .item .amount {
+	position: absolute !important;
+	top: auto !important;
+	bottom: 0 !important;
+	right: auto !important;
+	left: 2px !important;
+	color: #fff !important;
+	background: rgba(15, 20, 35, .8) !important;
+	padding: 0 3px !important;
+	border-radius: 3px !important;
+	font-size: 10px !important;
+	font-weight: bold !important;
+	line-height: 13px !important;
+	text-align: left !important;
+	text-shadow: none !important;
+}
+
+/* ── Footer (tfoot: flex child do panel, linhas internas viram flex horizontal) ── */
+#Storage .footer {
+	flex: 0 0 auto !important;
+	display: block !important;
+	position: relative !important;
+	background-color: #e2e7ef !important;
+	border-right: none !important;
+	border-top: 1px solid #b9c1d0 !important;
+	border-radius: 0 0 10px 10px !important;
+	padding: 3px 6px 6px !important;
+	box-sizing: border-box !important;
+}
+#Storage .footer tr {
+	display: flex !important;
+	align-items: center !important;
+	flex-wrap: wrap !important;
+	width: 100% !important;
+	gap: 4px !important;
+}
+#Storage .footer td {
+	display: flex !important;
+	align-items: center !important;
+	width: auto !important;
+}
+#Storage .footer .filter-buttons { flex: 1 1 100% !important; gap: 2px !important; }
+#Storage .footer .item_num_display { flex: 1 1 auto !important; }
+/* esconde a busca/ordenacao nativas (substituidas pela toolbar .st-*) */
+#Storage .footer .search-container,
+#Storage .footer .storage-order-by { display: none !important; }
+/* botoes de filtro de categoria (abrem sub-janela): tema claro */
+#Storage .footer .filter-buttons button {
+	border: 1px solid #b7c0d0 !important;
+	background-color: #fff !important;
+	border-radius: 4px !important;
+}
+#Storage .footer .filter-buttons button:hover { background-color: #eaf0fb !important; border-color: #5f84c8 !important; }
+/* contador de peso/itens do rodape */
+#Storage .footer .current,
+#Storage .footer .divider,
+#Storage .footer .limit { color: #3a455c !important; }
+/* grip de redimensionar 2D (largura + altura) bem visivel no canto */
+#Storage .footer .extend {
+	position: absolute !important;
+	right: 2px !important;
+	bottom: 2px !important;
+	width: 18px !important;
+	height: 18px !important;
+	opacity: .9 !important;
+	cursor: nwse-resize !important;
+	z-index: 30 !important;
+	touch-action: none !important;
+}
+#Storage .footer .close {
+	filter: none !important;
+}

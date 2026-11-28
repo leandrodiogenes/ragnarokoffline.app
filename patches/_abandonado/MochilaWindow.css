@@ -1,0 +1,123 @@
+/* MochilaWindow — janela de mochila (unificada) do zero.
+ * O id #MochilaWindow fica no host; o HTML renderiza DENTRO de <div id="MochilaWindow">
+ * no shadow root, entao todas as regras sao escopadas "#MochilaWindow ..." (igual
+ * CompanionPanel/CheckAttendance), senao a janela renderiza sem estilo/largura. */
+#MochilaWindow {
+	position: absolute;
+	width: 520px;
+	height: 560px;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	background: #e9ecf2;
+	border: 1px solid #9aa5b8;
+	border-radius: 10px;
+	box-shadow: 0 14px 48px rgba(0, 0, 0, .45);
+	font-family: Tahoma, Arial, sans-serif;
+	color: #2b3140;
+	overflow: hidden;
+}
+#MochilaWindow .mw-bar {
+	flex: none;
+	height: 38px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	position: relative;
+	background: linear-gradient(#f7f9fc, #dde3ee);
+	border-bottom: 1px solid #a7b0c2;
+	cursor: move;
+	user-select: none;
+}
+#MochilaWindow .mw-title {
+	font-weight: bold;
+	letter-spacing: .12em;
+	color: #7a5a1e;
+	font-size: 14px;
+}
+#MochilaWindow .mw-close {
+	position: absolute;
+	right: 9px;
+	top: 8px;
+	width: 22px;
+	height: 22px;
+	border: 1px solid #cc6699;
+	background: #e9c4c4;
+	color: #8a2a2a;
+	border-radius: 50%;
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 19px;
+	padding: 0;
+}
+#MochilaWindow .mw-close:hover {
+	background: #d98a8a;
+	color: #fff;
+}
+#MochilaWindow .mw-grid {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 12px;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, 38px);
+	gap: 6px;
+	justify-content: center;
+	align-content: start;
+	background: #eef1f6;
+}
+#MochilaWindow .mw-slot {
+	width: 38px;
+	height: 38px;
+	box-sizing: border-box;
+	border: 1px solid #c0c9d8;
+	border-radius: 6px;
+	background: linear-gradient(#ffffff, #e9eef6);
+	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1);
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+#MochilaWindow .mw-slot.empty {
+	cursor: default;
+	background: linear-gradient(#ffffff, #eef1f6);
+	box-shadow: inset 0 1px 0 #fff;
+}
+#MochilaWindow .mw-slot:not(.empty):hover {
+	border-color: #5f84c8;
+	box-shadow: inset 0 0 0 1px #bcd3f5, 0 2px 6px rgba(40, 70, 140, .28);
+}
+#MochilaWindow .mw-ic {
+	width: 24px;
+	height: 24px;
+	background-size: contain;
+	background-repeat: no-repeat;
+	background-position: center;
+	image-rendering: pixelated;
+}
+#MochilaWindow .mw-amt {
+	position: absolute;
+	left: 2px;
+	bottom: 2px;
+	font-size: 10px;
+	font-weight: bold;
+	color: #fff;
+	background: rgba(15, 20, 35, .72);
+	padding: 0 3px;
+	border-radius: 3px;
+	line-height: 13px;
+}
+#MochilaWindow .mw-foot {
+	flex: none;
+	height: 30px;
+	display: flex;
+	align-items: center;
+	padding: 0 16px;
+	border-top: 1px solid #b9c1d0;
+	background: #e2e7ef;
+	font-size: 12px;
+	color: #44506a;
+}

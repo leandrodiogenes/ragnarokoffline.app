@@ -1,0 +1,159 @@
+/* ===== Mochila theme — re-estilo claro da EquipmentV4 (anexado na source) =====
+ * Mantem a logica/estrutura nativa (equipar/desequipar, drag, tooltip .overlay,
+ * abas General/Costume/Title/Damage, boneco); so troca a aparencia. Esconde o
+ * nome do item (so icone) e emoldura os icones, igual ao inventario. */
+
+#EquipmentV4 {
+	width: 280px !important;
+	background: #e9ecf2 !important;
+	border: 1px solid #9aa5b8 !important;
+	border-radius: 10px !important;
+	box-shadow: 0 10px 36px rgba(0, 0, 0, .4) !important;
+	font-family: Tahoma, Arial, sans-serif !important;
+	color: #2b3140 !important;
+}
+
+/* ── Titlebar (igual ao inventario) ── */
+#EquipmentV4 .titlebar {
+	height: 34px !important;
+	background: linear-gradient(#f7f9fc, #dde3ee) !important;
+	border-bottom: 1px solid #a7b0c2 !important;
+	border-radius: 10px 10px 0 0 !important;
+	display: flex !important;
+	align-items: center !important;
+}
+#EquipmentV4 .titlebar .left {
+	float: none !important;
+	margin-left: 10px !important;
+	display: flex !important;
+	align-items: center !important;
+	gap: 5px !important;
+}
+#EquipmentV4 .titlebar .right {
+	float: none !important;
+	margin-left: auto !important;
+	margin-right: 8px !important;
+	display: flex !important;
+	align-items: center !important;
+	gap: 5px !important;
+}
+#EquipmentV4 .titlebar .clear { display: none !important; }
+#EquipmentV4 .titlebar .text {
+	color: #7a5a1e !important;
+	font-weight: bold !important;
+	font-size: 13px !important;
+	letter-spacing: .06em !important;
+	text-shadow: none !important;
+	width: auto !important;
+	height: auto !important;
+}
+
+/* ── Abas ── */
+#EquipmentV4 .tab-manager {
+	background: transparent !important;
+	height: auto !important;
+	padding: 6px 6px 0 !important;
+	box-sizing: border-box !important;
+	gap: 3px !important;
+}
+#EquipmentV4 .tab a {
+	border: 1px solid #b7c0d0 !important;
+	border-bottom: none !important;
+	border-radius: 6px 6px 0 0 !important;
+	background: #dde3ee !important;
+	color: #4a5578 !important;
+}
+#EquipmentV4 .tab a.selected {
+	background: #fff !important;
+	color: #2f66c8 !important;
+	font-weight: bold !important;
+}
+
+/* ── Painel / conteudo ── */
+#EquipmentV4 .panel {
+	background: #eef1f6 !important;
+	border-top: 1px solid #c7cfdc !important;
+}
+#EquipmentV4 .content,
+#EquipmentV4 table.content {
+	background: transparent !important;
+	background-image: none !important;
+}
+
+/* ── So icone (esconde o nome DE VEZ) ── */
+/* display:none remove o nome por completo (font-size:0 nao bastou: o nome tem
+ * spans aninhados do refine). */
+#EquipmentV4 .item .itemName,
+#EquipmentV4 .item span,
+#EquipmentV4 .item a { display: none !important; }
+
+/* Moldura SO nos slots laterais (col1/col3), NAO no ammo/boneco (col2), e SEM
+ * forcar altura de linha, pra nao estourar a altura da janela. */
+#EquipmentV4 .col1 .item button,
+#EquipmentV4 .col3 .item button {
+	float: none !important;
+	width: 28px !important;
+	height: 28px !important;
+	margin: 1px !important;
+	background-size: 24px 24px !important;
+	background-position: center !important;
+	border: 1px solid #b7c0d0 !important;
+	border-radius: 5px !important;
+	background-color: #fff !important;
+	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1) !important;
+	box-sizing: border-box !important;
+}
+#EquipmentV4 .col1 .item button:hover,
+#EquipmentV4 .col3 .item button:hover { border-color: #5f84c8 !important; }
+/* slots encostados no boneco (centro) */
+#EquipmentV4 .col1 .item { float: right !important; margin-right: 8px !important; }
+#EquipmentV4 .col3 .item { float: left !important; margin-left: 8px !important; }
+
+/* Ammo (flecha): mesmo slot emoldurado dos outros, mas CENTRALIZADO abaixo do
+ * boneco (entre os dois slots de acessorio), em vez de sobre o boneco. */
+#EquipmentV4 .ammo {
+	top: auto !important;
+	bottom: 2px !important;
+	left: 50% !important;
+	transform: translateX(-50%) !important;
+}
+#EquipmentV4 .ammo .item button {
+	float: none !important;
+	width: 28px !important;
+	height: 28px !important;
+	margin: 0 auto !important;
+	background-size: 24px 24px !important;
+	background-position: center !important;
+	border: 1px solid #b7c0d0 !important;
+	border-radius: 5px !important;
+	background-color: #fff !important;
+	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1) !important;
+	box-sizing: border-box !important;
+}
+#EquipmentV4 .ammo .item button:hover { border-color: #5f84c8 !important; }
+
+/* Altura: a janela abraca o conteudo (tira o espaco morto embaixo). */
+#EquipmentV4 table.content { height: auto !important; }
+#EquipmentV4 .panel,
+#EquipmentV4 .panel.has-attachment-controls { height: auto !important; }
+
+/* Botoes do rodape (trocar / tirar tudo): bitmaps vinham cinza/ilegiveis; viram
+ * botoes claros com rotulo. */
+#EquipmentV4 .footer .switch_equip,
+#EquipmentV4 .footer .remove_equip {
+	background-image: none !important;
+	background: linear-gradient(#f4f6fa, #dde3ee) !important;
+	border: 1px solid #b7c0d0 !important;
+	border-radius: 4px !important;
+	width: auto !important;
+	min-width: 46px !important;
+	height: 18px !important;
+	padding: 0 6px !important;
+	font-size: 9px !important;
+	color: #3a455c !important;
+	cursor: pointer !important;
+}
+#EquipmentV4 .footer .switch_equip:hover,
+#EquipmentV4 .footer .remove_equip:hover { background: #fff !important; }
+#EquipmentV4 .footer .switch_equip::after { content: '\21C4 Trocar' !important; }
+#EquipmentV4 .footer .remove_equip::after { content: '\2715 Tirar' !important; }
