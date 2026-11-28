@@ -44,7 +44,9 @@ on:
       # image. Without these, three commits' worth of server changes sat
       # unbuilt behind a workflow watching only the Dockerfile.
       - 'third-party/**'
+      - 'patches/bounty/**'
       - 'scripts/apply-server-mods.sh'
+      - 'scripts/apply-bounty-server.py'
       - 'scripts/apply-crash-trace.py'
       # The rAthena commit itself. Our fixes to rAthena are commits on the
       # fork that this pins, so moving the pin changes the server as surely as

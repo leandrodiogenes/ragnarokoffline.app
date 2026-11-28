@@ -53,6 +53,7 @@ WANT=$(cat "$MOD"/patches/*.patch | sha256sum | cut -d' ' -f1)
 
 if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ]; then
     echo "    already applied"
+    python3 "$ROOT/scripts/apply-bounty-server.py" "$ROOT" "$TARGET"
     exit 0
 fi
 if [ -f "$STAMP" ]; then
@@ -71,3 +72,4 @@ for p in "$MOD"/patches/*.patch; do
 done
 python3 "$ROOT/scripts/apply-party-chat-hook.py" "$TARGET/src/map/clif.cpp"
 echo "$WANT" > "$STAMP"
+python3 "$ROOT/scripts/apply-bounty-server.py" "$ROOT" "$TARGET"

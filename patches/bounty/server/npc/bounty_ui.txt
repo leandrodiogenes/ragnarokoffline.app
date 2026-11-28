@@ -1,0 +1,170 @@
+// The server owns drop choices, kill goals, progress and payout.
+// bh_repeat = repetitions still to run after the current hunt. Each one costs
+// a Bounty Marker when it starts: a credit (a marker already used) first,
+// else one taken from the bag. Without one the hunt stops after paying.
+prontera,152,184,4	shop	Bounty Broker#ui	4_F_KAFRA1,50071:10000000
+
+-	script	BountyUIController	-1,{
+	end;
+OnInit:
+	.scale = 12000;
+	.min = 10;
+	.max = 6000;
+	.max_repeat = 999;
+	bindatcmd "bountyui", strnpcinfo(3) + "::OnRequest", 0, 99;
+	bindatcmd "bounty", strnpcinfo(3) + "::OnOpen", 0, 99;
+	end;
+OnOpen:
+	dispbottom "@@event bountyui open";
+	end;
+OnRequest:
+	.@req = atoi(.@atcmd_parameters$[0]);
+	if (.@req < 1) end;
+	.@op$ = .@atcmd_parameters$[1];
+	if (.@op$ == "status") {
+		.@out$ = callsub(S_Status);
+	} else if (.@op$ == "cancel") {
+		// The running hunt's marker was spent when it started; repetitions
+		// not yet started cost nothing, so there is nothing to refund.
+		if (bh_target < 1 || bh_goal < 1) {
+			.@out$ = "err|Nenhuma cacada ativa.";
+		} else {
+			bh_target = 0;
+			bh_item = 0;
+			bh_goal = 0;
+			bh_progress = 0;
+			bh_repeat = 0;
+			bh_lucky = 0;
+			.@out$ = callsub(S_Status);
+		}
+	} else if (.@op$ == "repeat") {
+		.@rep = atoi(.@atcmd_parameters$[2]);
+		if (bh_target < 1 || bh_goal < 1) {
+			.@out$ = "err|Nenhuma cacada ativa.";
+		} else if (.@rep < 0 || .@rep > .max_repeat) {
+			.@out$ = "err|Repeticoes de 0 a " + .max_repeat + ".";
+		} else {
+			bh_repeat = .@rep;
+			.@out$ = callsub(S_Status);
+		}
+	} else if (.@op$ == "map") {
+		.@map$ = strcharinfo(3);
+		.@n = getmapunits(BL_MOB, .@map$, .@gid);
+		.@out$ = "ok|" + .@map$ + "|";
+		.@seen = 0;
+		freeloop(1);
+		for (.@i = 0; .@i < .@n && .@seen < 80; .@i++) {
+			deletearray .@data;
+			getunitdata .@gid[.@i], .@data;
+			if (.@data[UMOB_MASTERAID] > 0 || .@data[UMOB_HP] <= 0) continue;
+			.@mob = .@data[UMOB_CLASS];
+			if (.@mob <= 0 || getmonsterinfo(.@mob, MOB_LV) < 0) continue;
+			if (inarray(.@ids[0], .@mob) >= 0) continue;
+			.@ids[.@seen] = .@mob;
+			.@seen++;
+			.@name$ = replacestr(replacestr(replacestr(getmonsterinfo(.@mob, MOB_NAME), "|", " "), ";", " "), ",", " ");
+			.@out$ += .@mob + "," + getmonsterinfo(.@mob, MOB_LV) + "," + .@name$ + ";";
+		}
+		freeloop(0);
+	} else if (.@op$ == "drops") {
+		.@mob = atoi(.@atcmd_parameters$[2]);
+		if (.@mob < 1 || getmonsterinfo(.@mob, MOB_LV) < 0 || !getmobdrops(.@mob)) {
+			.@out$ = "err|Monstro inexistente ou sem drops.";
+		} else {
+			.@count = $@MobDrop_count;
+			copyarray .@item[0], $@MobDrop_item[0], .@count;
+			copyarray .@rate[0], $@MobDrop_rate[0], .@count;
+			.@name$ = replacestr(getmonsterinfo(.@mob, MOB_NAME), "|", " ");
+			.@out$ = "ok|" + .@mob + "|" + .@name$ + "|" + getmonsterinfo(.@mob, MOB_LV) + "|";
+			for (.@i = 0; .@i < .@count; .@i++) {
+				if (.@item[.@i] < 1) continue;
+				.@out$ += .@item[.@i] + "," + .@rate[.@i] + "," + callsub(S_Goal, .@rate[.@i]) + ";";
+			}
+		}
+	} else if (.@op$ == "set") {
+		.@mob = atoi(.@atcmd_parameters$[2]);
+		.@item = atoi(.@atcmd_parameters$[3]);
+		.@rep = atoi(.@atcmd_parameters$[4]);
+		.@out$ = "err|Escolha um monstro e um dos seus drops.";
+		if (.@rep < 0 || .@rep > .max_repeat) {
+			.@out$ = "err|Repeticoes de 0 a " + .max_repeat + ".";
+		} else if (bh_target > 0 && bh_goal > 0) {
+			.@out$ = "err|Conclua a cacada atual primeiro.";
+		} else if (bh_marker_credit < 1) {
+			.@out$ = "err|Use um Bounty Marker para iniciar a cacada.";
+		} else if (.@mob > 0 && .@item > 0 && getmonsterinfo(.@mob, MOB_LV) >= 0 && getmobdrops(.@mob)) {
+			.@count = $@MobDrop_count;
+			for (.@i = 0; .@i < .@count; .@i++) {
+				if ($@MobDrop_item[.@i] != .@item) continue;
+				bh_target = .@mob;
+				bh_item = .@item;
+				bh_goal = callsub(S_Goal, $@MobDrop_rate[.@i]);
+				bh_progress = 0;
+				bh_lucky = 0;
+				bh_repeat = .@rep;
+				bh_marker_credit--;
+				.@out$ = callsub(S_Status);
+				break;
+			}
+		}
+	} else {
+		.@out$ = "err|Pedido desconhecido.";
+	}
+	callsub S_Reply, .@req, .@out$;
+	end;
+S_Status:
+	return "ok|" + bh_target + "|" + bh_item + "|" + bh_progress + "|" + bh_goal + "|" + bh_marker_credit + "|" + bh_repeat + "|" + countitem(50071);
+S_Goal:
+	.@rate = getarg(0);
+	if (.@rate < 1) .@rate = 1;
+	.@goal = .scale / .@rate;
+	if (.@goal < .min) .@goal = .min;
+	if (.@goal > .max) .@goal = .max;
+	return .@goal;
+S_Reply:
+	.@req = getarg(0);
+	.@line$ = getarg(1);
+	.@len = getstrlen(.@line$);
+	.@parts = (.@len + 179) / 180;
+	if (.@parts < 1) .@parts = 1;
+	for (.@i = 0; .@i < .@parts; .@i++)
+		dispbottom "@@reply " + .@req + " " + (.@i + 1) + "/" + .@parts + " " + substr(.@line$, .@i * 180, min(.@len, (.@i + 1) * 180) - 1);
+	return;
+// A natural drop of the hunted item is just loot: the count goes on. Only the
+// payout at the goal resets it (and starts the next repetition, if any).
+OnNPCKillEvent:
+	if (bh_target < 1 || bh_goal < 1 || killedrid != bh_target) end;
+	bh_progress++;
+	if (bh_progress < bh_goal) {
+		dispbottom "@@event bountyui progress " + bh_target + " " + bh_item + " " + bh_progress + " " + bh_goal;
+		end;
+	}
+	getitem bh_item, 1;
+	dispbottom "Bounty Marker: " + getitemname(bh_item) + " garantido!";
+	if (bh_repeat > 0) {
+		if (bh_marker_credit > 0) {
+			bh_marker_credit--;
+			.@paid = 1;
+		} else if (countitem(50071) > 0) {
+			delitem 50071, 1;
+			.@paid = 1;
+		}
+		if (.@paid) {
+			bh_repeat--;
+			bh_progress = 0;
+			bh_lucky = 0;
+			dispbottom "Bounty Marker: repeticao iniciada (" + bh_repeat + " restante(s)).";
+			dispbottom "@@event bountyui repeat " + bh_target + " " + bh_item + " " + bh_goal + " " + bh_repeat;
+			end;
+		}
+		dispbottom "Bounty Marker: sem marcador para repetir; cacada encerrada.";
+	}
+	dispbottom "@@event bountyui paid " + bh_target + " " + bh_item;
+	bh_repeat = 0;
+	bh_target = 0;
+	bh_item = 0;
+	bh_goal = 0;
+	bh_progress = 0;
+	bh_lucky = 0;
+	end;
+}

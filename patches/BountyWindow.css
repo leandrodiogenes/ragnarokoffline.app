@@ -1,0 +1,37 @@
+:host { width: 690px; max-width: 94vw; }
+#BountyWindow { font: 12px Arial,sans-serif; color:#e8e3d8; background:#19202b; border:1px solid #847352; box-shadow:0 8px 24px #0009; border-radius:5px; overflow:hidden; }
+#BountyWindow * { box-sizing:border-box; }
+#BountyWindow .bar { height:30px; display:flex; align-items:center; justify-content:space-between; padding:0 8px 0 12px; background:linear-gradient(#56503f,#2c2c2b); cursor:move; }
+#BountyWindow .bar strong { color:#ffe3a3; letter-spacing:.3px; }
+#BountyWindow button { cursor:pointer; color:#f3e5c5; background:#3a4148; border:1px solid #6d6553; border-radius:3px; padding:5px 8px; }
+#BountyWindow button:hover { background:#565e65; }
+#BountyWindow button:disabled { opacity:.45; cursor:default; }
+#BountyWindow .bar .close { background:transparent; font-size:18px; padding:0 6px; border:0; }
+#BountyWindow .content { padding:12px; }
+#BountyWindow .active { background:#252d36; border:1px solid #574e3c; padding:9px; margin-bottom:10px; border-radius:4px; }
+#BountyWindow .active-title,.heading { color:#f2ca78; font-weight:bold; margin-bottom:5px; }
+#BountyWindow .active-row { display:flex; gap:10px; align-items:center; }
+#BountyWindow .active-row img,#BountyWindow .drop img { width:28px; height:28px; object-fit:contain; image-rendering:pixelated; }
+#BountyWindow .progress { height:8px; background:#10151c; border-radius:6px; margin-top:6px; overflow:hidden; }
+#BountyWindow .progress i { display:block; height:100%; background:#d6a84e; }
+#BountyWindow .tools { display:flex; gap:6px; margin-bottom:10px; }
+#BountyWindow .search { flex:1; min-width:0; background:#101820; color:#fff; border:1px solid #696252; border-radius:3px; padding:6px; }
+#BountyWindow .columns { display:grid; grid-template-columns:220px minmax(0,1fr); gap:10px; min-height:290px; }
+#BountyWindow .monsters,#BountyWindow .details { background:#222b35; border:1px solid #4c5255; padding:8px; border-radius:4px; min-width:0; }
+#BountyWindow .monster-list,#BountyWindow .drop-list { max-height:300px; overflow:auto; }
+#BountyWindow .monster,#BountyWindow .drop { width:100%; display:flex; align-items:center; gap:7px; text-align:left; margin-bottom:3px; }
+#BountyWindow .monster.selected { border-color:#e6bc68; background:#4d4d3e; }
+#BountyWindow .monster small,#BountyWindow .drop small { opacity:.7; margin-left:auto; white-space:nowrap; }
+#BountyWindow .mob-head { display:flex; align-items:center; min-height:145px; border-bottom:1px solid #48505b; margin-bottom:7px; }
+#BountyWindow .sprite { flex:none; width:150px; height:145px; image-rendering:pixelated; }
+#BountyWindow .mob-label { color:#ddd1b4; }
+#BountyWindow .drop span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#BountyWindow .message { min-height:18px; padding-top:8px; color:#ffd47c; }
+#BountyWindow .repeat-pick { display:flex; align-items:center; gap:6px; margin-bottom:7px; color:#ddd1b4; }
+#BountyWindow .repeat-row { display:flex; align-items:center; gap:6px; margin-top:7px; color:#ddd1b4; }
+#BountyWindow .repeat-row span { flex:1; }
+#BountyWindow .repeat-count,#BountyWindow .repeat-edit { width:64px; background:#101820; color:#fff; border:1px solid #696252; border-radius:3px; padding:4px; }
+#BountyWindow { position:relative; }
+#BountyWindow .drop.locked { opacity:.45; cursor:default; }
+#BountyWindow .repeat-row .cancel { margin-left:6px; border-color:#8a4b45; background:#4a2c2c; }
+#BountyWindow .repeat-row .cancel:hover { background:#6a3a38; }

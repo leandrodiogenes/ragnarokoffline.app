@@ -1,0 +1,165 @@
+"""Bake the native Bounty Marker into an existing server image bundle.
+
+    python scripts/bake-bounty-image.py <app root> <images.tar.gz in> <images.tar.gz out>
+
+The CI path (scripts/apply-server-mods.sh -> apply-bounty-server.py) puts the
+NPC and item into the rAthena tree before the image is compiled. An installed
+game already has a compiled image, and the NPC and tables are data files, so
+there is no need to rebuild rAthena: this script reads the files the shipped
+image really contains, runs the same apply-bounty-server.py over them, and adds
+the result as one more layer on top of ragnarokmac/rathena.
+
+Run again on a bundle it already baked and it replaces its own layer instead of
+stacking a second one. The mariadb image is left untouched.
+"""
+from pathlib import Path
+import gzip
+import hashlib
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+LAYER_TAG = 'bounty-marker native layer (scripts/bake-bounty-image.py)'
+# Files apply-bounty-server.py reads or writes, relative to /rathena.
+TOUCHED = ['db/re/item_db.yml', 'db/pre-re/item_db.yml', 'db/extension_db.yml', 'npc/scripts_custom.conf']
+OWNER = 1000  # the image's `rathena` user, which owns /rathena
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def main():
+    root, src, dst = map(Path, sys.argv[1:4])
+    work = Path(tempfile.mkdtemp(prefix='bounty-bake-'))
+    try:
+        bundle = work / 'bundle'
+        with tarfile.open(src, 'r:gz') as tar:
+            tar.extractall(bundle, filter='data')
+        blobs = bundle / 'blobs/sha256'
+        manifest = json.loads((bundle / 'manifest.json').read_text())
+        index = json.loads((bundle / 'index.json').read_text())
+        image = next(m for m in manifest if any(t.startswith('ragnarokmac/rathena:') for t in m['RepoTags']))
+        tag = next(t for t in image['RepoTags'] if t.startswith('ragnarokmac/rathena:'))
+        old_config_digest = image['Config'].rsplit('/', 1)[1]
+        config = json.loads((blobs / old_config_digest).read_text())
+        entry = next(m for m in index['manifests'] if m['annotations'].get('io.containerd.image.name', '').endswith(tag))
+        old_manifest_digest = entry['digest'].split(':', 1)[1]
+        oci = json.loads((blobs / old_manifest_digest).read_text())
+
+        # Drop a layer an earlier run of this script added.
+        layers = list(image['Layers'])
+        if config['history'][-1].get('created_by') == LAYER_TAG:
+            dropped = layers.pop()
+            config['history'].pop()
+            config['rootfs']['diff_ids'].pop()
+            oci['layers'].pop()
+            image.get('LayerSources', {}).pop('sha256:' + dropped.rsplit('/', 1)[1], None)
+            print('replacing the bounty layer of an earlier bake')
+
+        # The merged view of the files we change: the topmost layer wins.
+        tree = work / 'tree'
+        wanted = {'rathena/' + p for p in TOUCHED}
+        found = {}
+        for layer in reversed(layers):
+            with tarfile.open(bundle / layer) as tar:
+                for member in tar.getmembers():
+                    name = member.name.lstrip('./')
+                    if name in wanted and name not in found and member.isfile():
+                        out = tree / name
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        out.write_bytes(tar.extractfile(member).read())
+                        found[name] = member.mode
+            if len(found) == len(wanted):
+                break
+        missing = wanted - set(found)
+        if missing:
+            sys.exit(f'the image has no {", ".join(sorted(missing))}')
+        before = {n: (tree / n).read_bytes() for n in found}
+
+        python = sys.executable
+        subprocess.run([python, str(root / 'scripts/apply-bounty-server.py'), str(root), str(tree / 'rathena')], check=True)
+
+        changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
+        changed.append('rathena/npc/custom/bounty_ui.txt')
+        print('layer files:', *changed, sep='\n  ')
+
+        # One deterministic layer: the directory, then the files.
+        mtime = int(time.time())
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode='w', format=tarfile.PAX_FORMAT) as tar:
+            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/'):
+                info = tarfile.TarInfo(d)
+                info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, mtime
+                info.uid = info.gid = OWNER
+                info.uname = info.gname = 'rathena'
+                tar.addfile(info)
+            for name in changed:
+                data = (tree / name).read_bytes()
+                info = tarfile.TarInfo(name)
+                info.size, info.mode, info.mtime = len(data), 0o644, mtime
+                info.uid = info.gid = OWNER
+                info.uname = info.gname = 'rathena'
+                tar.addfile(info, io.BytesIO(data))
+        layer = raw.getvalue()
+        layer_digest = sha(layer)
+        (blobs / layer_digest).write_bytes(layer)
+
+        config['rootfs']['diff_ids'].append('sha256:' + layer_digest)
+        config['history'].append({'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(mtime)),
+                                  'created_by': LAYER_TAG, 'comment': 'npc/custom/bounty_ui.txt + Bounty_Marker item'})
+        config['created'] = config['history'][-1]['created']
+        config_bytes = json.dumps(config, separators=(',', ':')).encode()
+        config_digest = sha(config_bytes)
+        (blobs / config_digest).write_bytes(config_bytes)
+
+        oci['config'] = {**oci['config'], 'digest': 'sha256:' + config_digest, 'size': len(config_bytes)}
+        oci['layers'].append({'mediaType': 'application/vnd.oci.image.layer.v1.tar',
+                              'digest': 'sha256:' + layer_digest, 'size': len(layer)})
+        oci_bytes = json.dumps(oci, separators=(',', ':')).encode()
+        oci_digest = sha(oci_bytes)
+        (blobs / oci_digest).write_bytes(oci_bytes)
+
+        entry['digest'], entry['size'] = 'sha256:' + oci_digest, len(oci_bytes)
+        image['Config'] = 'blobs/sha256/' + config_digest
+        image['Layers'] = layers + ['blobs/sha256/' + layer_digest]
+        image.setdefault('LayerSources', {})['sha256:' + layer_digest] = {
+            'mediaType': 'application/vnd.oci.image.layer.v1.tar', 'size': len(layer), 'digest': 'sha256:' + layer_digest}
+        (bundle / 'manifest.json').write_text(json.dumps(manifest, separators=(',', ':')))
+        (bundle / 'index.json').write_text(json.dumps(index, separators=(',', ':')))
+        repos = json.loads((bundle / 'repositories').read_text())
+        repo, version = tag.split(':')
+        repos[repo][version] = layer_digest
+        (bundle / 'repositories').write_text(json.dumps(repos, separators=(',', ':')))
+
+        # Blobs nothing references any more (the replaced config/manifest/layer).
+        used = {Path(p).name for m in manifest for p in [m['Config'], *m['Layers']]}
+        used |= {m['digest'].split(':', 1)[1] for m in index['manifests']}
+        for m in index['manifests']:
+            used |= {l['digest'].split(':', 1)[1] for l in json.loads((blobs / m['digest'].split(':', 1)[1]).read_text())['layers']}
+            used.add(json.loads((blobs / m['digest'].split(':', 1)[1]).read_text())['config']['digest'].split(':', 1)[1])
+        for blob in blobs.iterdir():
+            if blob.name not in used:
+                blob.unlink()
+
+        tmp = dst.with_name(dst.name + '.part')
+        with open(tmp, 'wb') as fh, gzip.GzipFile(fileobj=fh, mode='wb', compresslevel=6, mtime=0) as gz:
+            with tarfile.open(fileobj=gz, mode='w', format=tarfile.PAX_FORMAT) as tar:
+                for name in ['blobs', 'blobs/sha256', *sorted('blobs/sha256/' + b.name for b in blobs.iterdir()),
+                             'index.json', 'manifest.json', 'oci-layout', 'repositories']:
+                    tar.add(bundle / name, arcname=name, recursive=False)
+        tmp.replace(dst)
+        print(f'{tag}: config sha256:{config_digest}')
+        print(f'{tag}: manifest sha256:{oci_digest}')
+        print(f'wrote {dst}')
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    main()

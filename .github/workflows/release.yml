@@ -129,7 +129,7 @@ jobs:
           # The paths images.yml rebuilds on. Keep in step with its on.push.paths.
           img=$(git log -1 --first-parent --format=%H -- containers .github/workflows/images.yml \
             tests/integration/mariadb-secrets.py config/PACKETVERS scripts/packetvers.sh third-party \
-            scripts/apply-server-mods.sh scripts/apply-crash-trace.py config/VENDOR_PINS)
+            patches/bounty scripts/apply-server-mods.sh scripts/apply-bounty-server.py scripts/apply-crash-trace.py config/VENDOR_PINS)
           busy=$(gh run list -R "$GITHUB_REPOSITORY" -w images.yml -b main -L 20 --json status -q '[.[] | select(.status != "completed")] | length')
           if [ "$busy" != 0 ]; then
             echo "::error::an images.yml run is still going; wait for it (or cancel the stale ones)"; exit 1

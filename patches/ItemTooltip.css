@@ -1,0 +1,16 @@
+/* Shared item tooltip (patches/ItemTooltip.js). Inventory-style white box. */
+.tip {
+	display: none;
+	position: fixed;
+	max-width: 320px;
+	padding: 3px 7px;
+	background: #fff;
+	color: #000;
+	border: 1px solid #9b9b9b;
+	border-radius: 3px;
+	box-shadow: 0 1px 3px #0006;
+	font: 12px Arial, sans-serif;
+	pointer-events: none;
+}
+.tip .name { white-space: nowrap; }
+.tip .note { color: #666; font-size: 11px; margin-top: 1px; white-space: nowrap; }

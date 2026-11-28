@@ -322,3 +322,52 @@ and which test to run for which change.
 `build.yml`, which builds and publishes the installers, runs only on `v*` tags
 and manual dispatch. A tag push starts a public release by itself, so tag only
 a commit that is already on `origin/main`.
+
+## Customizações locais (branch `customizacoes`)
+
+Janelas próprias do client (`patches/*.js`, aplicadas por `scripts/mochila/*.py`
+e `scripts/patch-bounty-client.py`) e o Bounty Marker nativo
+(`patches/bounty/`, `scripts/apply-bounty-server.py`,
+`scripts/bake-bounty-image.py`). Os docs mestres ficam em `../*-PROJECT.md`.
+
+### Teleporte desmonta todas as janelas (Fly Wing, `warp "Random"`, troca de mapa)
+
+`MapRenderer.setMap` chama `UIManager.removeComponents()` em **todo** warp,
+inclusive no teleporte dentro do mesmo mapa (Fly Wing, e o HuntCraft, que
+gasta a asa e faz `warp "Random"`). Toda janela aberta recebe `remove()`/
+`onRemove`; o MapEngine só volta a fazer `append()` das janelas fixas da HUD.
+
+Para uma janela sobreviver ao teleporte:
+
+- Guarde a **intenção do jogador** (`keepOpen`): `true` ao abrir por botão,
+  item ou comando; `false` só no fechamento manual (X, ESC). O `remove()`
+  vindo do `removeComponents` não mexe nela.
+- Reabra no próximo `append()` de algo que o MapEngine monta a cada mapa
+  pronto (na Bounty, o `bountyIcon`): `if (keepOpen && !Win.__active) Win.append()`.
+- `Renderer.stop()` limpa os callbacks de render: registre de novo em
+  `onAppend` (sprite etc.). Não invalide requisições em voo nem estado
+  no `onRemove` quando `keepOpen` estiver ligado.
+- **Não** faça a janela ignorar o `removeComponents`: ele também roda ao ir
+  para seleção de personagem e login (`CharEngine`, `LoginEngine`,
+  `GameEngine`), e a janela ficaria presa nessas telas.
+- Pedidos ao servidor (`@@reply`) enviados durante o warp podem se perder:
+  espere o mapa (~2,5 s) e faça os pedidos automáticos sem mostrar erro.
+
+Exemplo completo: `patches/BountyWindow.js`. A Kafra (`Storage`) é diferente:
+o servidor encerra a sessão de storage no warp, então reabrir a janela não
+restaura transferências; só uma janela de consulta pode continuar visível.
+
+### Tooltip de item compartilhado (`patches/ItemTooltip.{js,css}`)
+
+Toda janela nossa que mostra item usa o mesmo tooltip, não um próprio:
+`import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js'` e
+`ItemTooltip.attach(el, idOuItem, { note })` (o item pode ser uma função lida a
+cada hover). Ele fica no `<body>`, em shadow root próprio, `position:fixed`,
+acima de todas as janelas, sem pegar o mouse, e segue o cursor. Instalado por
+`scripts/mochila/tooltip.py` (registrado no `apply.py`). O conteúdo é a lista
+`ItemTooltip.sections` (hoje: nome com refino/cartas via `DB.getItemName` e
+uma linha `note` opcional); para mostrar mais (arte, slots, ATK/DEF, peso,
+classes) acrescente uma seção ali e todas as janelas ganham. Clique direito
+continua abrindo o `ItemInfo` nativo (`ItemInfo.append(); ItemInfo.uid = id;
+ItemInfo.setItem(item)`); não fixe `z-index` na janela, senão o `ItemInfo`
+abre atrás dela.
