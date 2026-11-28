@@ -34,6 +34,18 @@ def apply(root, rb):
         inv_common.write_text(_c)
         print("widened the inventory column range (6-16)")
 
+    # A largura inicial da V3 e 7 colunas; dobra para 14 sem alterar as
+    # preferencias padrao das outras versoes do inventario.
+    _c = inv_common.read_text()
+    if "width: name === 'InventoryV3' ? 14 : 7," in _c:
+        print("InventoryV3 default width already doubled")
+    else:
+        _default_width = "\t\twidth: 7,"
+        if _c.count(_default_width) != 1:
+            sys.exit("InventoryCommon.js: default width anchor not unique")
+        inv_common.write_text(_c.replace(_default_width, "\t\twidth: name === 'InventoryV3' ? 14 : 7,", 1))
+        print("doubled InventoryV3 default width (7 to 14 columns)")
+
     # Celulas de 40px (em vez de 32) no sistema de tamanho, pra slots maiores com
     # folga pra quantidade; resize de altura generoso (extraRows 2->12) e janela
     # padrao mais alta (defaultHeight 194->314).
