@@ -53,7 +53,7 @@ let statusSeq = 0;
 let leftAt = 0;            // Date.now() da última resposta (contagem regressiva)
 let clock = null;
 // Semanal (por personagem) e fragmentos de MVP (por conta) — pedido "wstatus".
-let week = { key: 0, left: 0, n: 3, need: 5, entries: [], frags: [] };
+let week = { key: 0, left: 0, n: 3, need: 5, entries: [], frags: [], rr: 0, rrWeek: 0 };
 let weekAt = 0;
 const WSTATE = ['Disponível', 'Em andamento', 'Chefe no mapa', 'Pronta!', 'Entregue'];
 
@@ -187,7 +187,8 @@ function parseWeek(text) {
 			if (h) h.wstate = +st || 0;
 			return h;
 		}),
-		frags: (p[6] || '').split(',').filter(Boolean).map(t => { const [mob, n] = t.split(':').map(Number); return { mob, n }; })
+		frags: (p[6] || '').split(',').filter(Boolean).map(t => { const [mob, n] = t.split(':').map(Number); return { mob, n }; }),
+		rr: +p[7] || 0, rrWeek: +p[8] || 0  // trocas das semanais: restantes / por semana
 	};
 	weekAt = Date.now();
 	syncSelection(beforeW);
@@ -521,6 +522,12 @@ function drawDetail() {
 	if (selected.tab === 'week') {
 		const i = selected.index;
 		if (h.wstate === 0) {
+			if (week.rrWeek > 0) {
+				const rr = button2(`Trocar (${week.rr})`, 'cw-btn', () => wsend('wreroll', i, 'Semanal trocada.'));
+				rr.title = `Troca esta semanal por outra sorteada. Restam ${week.rr} de ${week.rrWeek} trocas nesta semana (contador separado do quadro do dia).`;
+				rr.disabled = week.rr < 1;
+				actions.append(rr);
+			}
 			actions.append(button2('Aceitar semanal', 'cw-btn primary', () => wsend('waccept', i, 'Semanal aceita! Ela não ocupa vaga das caçadas diárias.')));
 		} else if (h.wstate === 1 || h.wstate === 2) {
 			actions.append(abandonButton(() => wsend('wabandon', i, 'Semanal abandonada (volta para disponível, sem progresso).'), h));
@@ -548,7 +555,7 @@ function drawDetail() {
 		accept.disabled = !free;
 		if (!free) actions.prepend(el('span', 'cw-hint', `Você já tem ${state.maxAct} caçadas ativas.`));
 		accept.addEventListener('click', () => doAccept(selected.index));
-		if (state.rrDay > 0 && selected.index < 10) {  // MVP (10+) não troca
+		if (state.rrDay > 0) {  // MVP (10+) também troca, com o mesmo contador
 			const reroll = el('button', 'cw-btn', `Trocar (${state.rr})`);
 			reroll.title = `Troca esta caçada por outra sorteada. Restam ${state.rr} de ${state.rrDay} trocas hoje.`;
 			reroll.disabled = state.rr < 1;

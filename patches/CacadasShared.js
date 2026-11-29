@@ -143,12 +143,29 @@ export function itemArt(id) {
 	return cachedLoad(itemArtCache, id, `${DB.INTERFACE_PATH}collection/${info.identifiedResourceName}.bmp`);
 }
 
+// Minimapas carregam só quando entram na tela: são BMPs grandes decodificados no
+// thread principal, e uma lista com centenas deles travava a página (e estourava
+// o tempo de resposta dos pedidos ao servidor).
+const lazyMaps = new WeakMap();  // box -> função que carrega
+const mapObserver = typeof IntersectionObserver === 'function'
+	? new IntersectionObserver(entries => {
+		for (const e of entries) {
+			if (!e.isIntersecting) continue;
+			mapObserver.unobserve(e.target);
+			lazyMaps.get(e.target)?.();
+			lazyMaps.delete(e.target);
+		}
+	}, { rootMargin: '200px' })
+	: null;
+
 export function minimap(map, className) {
 	const box = el('div', className);
 	const img = el('img');
 	img.alt = '';
 	box.append(img);
-	mapImage(map).then(url => { if (url) img.src = url; else box.classList.add('none'); });
+	const load = () => mapImage(map).then(url => { if (url) img.src = url; else box.classList.add('none'); });
+	if (!mapObserver) load();
+	else { lazyMaps.set(box, load); mapObserver.observe(box); }
 	return box;
 }
 

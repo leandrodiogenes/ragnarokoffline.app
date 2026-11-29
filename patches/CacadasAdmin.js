@@ -92,9 +92,19 @@ const clone = h => JSON.parse(JSON.stringify(h));
 // ---------------------------------------------------------------------------
 // Servidor
 // ---------------------------------------------------------------------------
+// Pedidos só de leitura: se a resposta não chegar a tempo (página ocupada, pedido
+// perdido), tenta mais uma vez antes de mostrar erro.
+const READ_OPS = new Set(['adm_meta', 'adm_list', 'adm_mobs', 'adm_pool', 'adm_map', 'adm_mobmaps',
+	'adm_mvps', 'adm_rules', 'adm_sim', 'status', 'wstatus']);
 async function request(op, text = '', timeout = 8000) {
 	if (!ask) throw Error('Servidor indisponível.');
-	const reply = String(await ask(CMD, text ? `${op} ${text}` : op, timeout));
+	const line = text ? `${op} ${text}` : op;
+	let reply;
+	try { reply = String(await ask(CMD, line, timeout)); }
+	catch (error) {
+		if (!READ_OPS.has(op) || !/no answer/.test(error.message)) throw error;
+		reply = String(await ask(CMD, line, timeout));
+	}
 	const p = reply.split('|');
 	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
 	return p.slice(1);
@@ -132,14 +142,17 @@ async function loadAutos() {
 	].filter(Boolean);
 }
 
+let poolLoading = null;  // o pedido em andamento (digitar na busca não pede de novo)
 async function loadPool() {
 	if (pool) return pool;
-	const p = await request('adm_pool', '', 20000);
-	pool = (p[0] || '').split('~').filter(Boolean).map(t => {
-		const [map, min, max, tot] = t.split(':');
-		return { map, min: +min, max: +max, tot: +tot };
-	});
-	return pool;
+	if (!poolLoading) poolLoading = request('adm_pool', '', 20000).then(p => {
+		pool = (p[0] || '').split('~').filter(Boolean).map(t => {
+			const [map, min, max, tot] = t.split(':');
+			return { map, min: +min, max: +max, tot: +tot };
+		});
+		return pool;
+	}).finally(() => { poolLoading = null; });
+	return poolLoading;
 }
 
 /** Garante as infos (nível, EXP...) dos monstros pedidos no cache. */
@@ -1035,6 +1048,7 @@ async function loadRules() {
 	rules.srvTime = p[45] || '';     // hora atual do servidor
 	rules.itn_min = +p[46] || 0;     // itens por caçada: mínimo
 	rules.party_kills = p[47] === undefined ? 1 : +p[47];  // abates do grupo contam
+	rules.wk_rr = p[48] === undefined ? 2 : +p[48];  // trocas das semanais por semana
 	// listas de itens da semanal: "índice#alvos=itens~..." (alvos: -1 todas, família, 100000+classe)
 	rules.wi = (p[39] || '').split('~').filter(Boolean).map(t => {
 		const [head, items = ''] = t.split('=');
@@ -1310,6 +1324,7 @@ function drawRules() {
 	const sw = section('★', 'Semanal', 'Caçadas maiores, 1 vez por semana por personagem (vira segunda 0h), com chefe final. Não ocupam as vagas das diárias.');
 	sw.append(
 		ruleRow('Caçadas por semana', '', num('wk_n', 5, 1)),
+		ruleRow('Trocas das semanais', 'por semana, separadas das trocas do quadro do dia (vale para as de MVP)', num('wk_rr', 50)),
 		ruleRow('Abates', 'em relação às diárias', num('wk_cnt', 5000, 10), '%'),
 		ruleRow('Recompensa (EXP e zeny)', 'em relação às diárias', num('wk_mult', 10000), '%'),
 		ruleRow('Itens por semanal', 'sorteados das listas da semanal', num('wk_itn', 5)),
@@ -1374,7 +1389,7 @@ async function saveRules() {
 		const chit = rules.chitems.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
 		if (chit.length > 150) { message('Itens extras do desafio demais. Tire alguns.', 'error'); return; }
 		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'} ${rules.chitn | 0} ${chit || '-'}`);
-		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
+		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills', 'wk_rr']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
 		await loadRules();
 		sim = null;
 		drawAll();

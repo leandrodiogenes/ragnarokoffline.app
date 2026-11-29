@@ -44,6 +44,7 @@
 //   cc_wk         semana do quadro semanal (segunda 0h); cc_wlv = nível no sorteio
 //   cc_wr$[i]     registro da semanal i (0..4 comuns, 5..9 de MVP); cc_wp$[i] progresso
 //   cc_ws[i]      0 disponível, 1 ativa, 2 campeão invocado, 3 pronta, 4 entregue
+//   cc_wrru       trocas das semanais usadas nesta semana (limite wk_rr)
 //   @cc_wg[i]     GID do campeão invocado (temporário)
 // ---- Fragmentos de MVP (por CONTA) ----------------------------------------------
 //   #ccf_<mob>    fragmentos daquele MVP; #ccf_list$ = "|mob|mob|"
@@ -251,6 +252,7 @@ S_LoadRules:
 	.rst_h      = cap_value(callsub(S_Cfg, "reset_hour", 0), 0, 23);  // hora da virada (diária e semanal)
 	.it_min     = cap_value(callsub(S_Cfg, "itn_min", 1), 0, 5);   // itens por caçada: mínimo (o máximo é .it_n)
 	.party_kills = cap_value(callsub(S_Cfg, "party_kills", 1), 0, 1); // abates do grupo (e companheiros) contam
+	.wk_rr      = cap_value(callsub(S_Cfg, "wk_rr", 2), 0, 50);     // trocas das semanais, por semana
 	// listas de itens da semanal: $cc_wi$[k] = "<alvos>=id:qtd:peso,..."
 	// alvos = lista "a,b,c": -1 = todas; id base = família inteira; 100000 + id = classe exata
 	// (o formato antigo, um alvo só, continua valendo). .wi_n = quantas.
@@ -427,22 +429,30 @@ OnRequest:
 			}
 		}
 	} else if (.@op$ == "reroll") {
-		// Troca UMA caçada do quadro por outra sorteada (limite por dia).
+		// Troca UMA caçada do quadro por outra sorteada (limite por rodada). As de MVP
+		// (10..14) gastam o mesmo contador e trocam por outra de MVP.
 		.@i = atoi(.@atcmd_parameters$[2]);
-		if (.@i < 0 || .@i >= .board || cc_bd$[.@i] == "") {
+		.@ok = (.@i >= 0 && .@i < .board) || (.@i >= 10 && .@i < 15);
+		if (!.@ok) .@i = 0;  // (índice inválido: evita ler cc_bd$ fora do lugar)
+		if (!.@ok || cc_bd$[.@i] == "") {
 			.@out$ = "err|Essa caçada já foi aceita ou não existe mais.";
 		} else if (cc_rru >= .rr_day) {
 			.@out$ = "err|Você já usou as " + .rr_day + " trocas desta rodada.";
 		} else {
 			.@used$ = "|";
-			for (.@k = 0; .@k < .board; .@k++) {
+			for (.@k = 0; .@k < 15; .@k++) {
 				if (cc_bd$[.@k] == "") continue;
 				deletearray .@f$;
 				explode(.@f$, cc_bd$[.@k], "/");
 				.@used$ += .@f$[1] + "|";
 			}
 			freeloop(1);
-			.@rec$ = callsub(S_Pick, .@used$);
+			if (.@i >= 10) {
+				.@rec$ = callsub(S_PickCat, .@used$, 0, 1);
+				if (.@rec$ != "") .@rec$ = callsub(S_CatPrep, .@rec$, 0);
+				else .@rec$ = callsub(S_GenMvp, .@used$);
+			} else
+				.@rec$ = callsub(S_Pick, .@used$);
 			// (sem freeloop(0): o pedido inteiro roda com freeloop ligado)
 			if (.@rec$ == "") {
 				.@out$ = "err|Não achei outra caçada para o seu nível agora.";
@@ -450,6 +460,39 @@ OnRequest:
 				cc_bd$[.@i] = .@rec$;
 				cc_rru++;
 				.@out$ = callsub(S_Status);
+			}
+		}
+	} else if (.@op$ == "wreroll") {
+		// Troca UMA semanal ainda não aceita (comum ou de MVP) — contador da SEMANA.
+		.@i = atoi(.@atcmd_parameters$[2]);
+		.@ok = (.@i >= 0 && .@i < 10);
+		if (!.@ok) .@i = 0;
+		if (!.@ok || cc_wr$[.@i] == "" || cc_ws[.@i] != 0) {
+			.@out$ = "err|Só dá para trocar uma semanal que ainda não foi aceita.";
+		} else if (cc_wrru >= .wk_rr) {
+			.@out$ = "err|Você já usou as " + .wk_rr + " trocas das semanais desta semana.";
+		} else {
+			.@used$ = "|";
+			for (.@k = 0; .@k < 10; .@k++) {
+				if (cc_wr$[.@k] == "") continue;
+				deletearray .@f$;
+				explode(.@f$, cc_wr$[.@k], "/");
+				.@used$ += .@f$[1] + "|";
+			}
+			if (.@i >= 5) {
+				.@rec$ = callsub(S_PickCat, .@used$, 1, 1);
+				if (.@rec$ != "") .@rec$ = callsub(S_CatPrep, .@rec$, 1);
+				else .@rec$ = callsub(S_GenMvp, .@used$, 1);
+			} else
+				.@rec$ = callsub(S_WeekPick, .@used$);
+			if (.@rec$ == "") {
+				.@out$ = "err|Não achei outra semanal agora.";
+			} else {
+				cc_wr$[.@i] = .@rec$;
+				cc_ws[.@i] = 0;
+				cc_wp$[.@i] = "";
+				cc_wrru++;
+				.@out$ = callsub(S_WeekStatus);
 			}
 		}
 	} else if (.@op$ == "wstatus") {
@@ -737,6 +780,7 @@ S_Admin:
 		}
 		if (.@c$ == "rerolls") {
 			cc_rru = 0;
+			cc_wrru = 0;
 			dispbottom "@@event cacadas refresh";
 			return "ok|Trocas da rodada zeradas.";
 		}
@@ -781,7 +825,7 @@ S_Admin:
 	if (.@op$ == "adm_kv_set") {
 		// adm_kv_set <chave> <valor>  (só as chaves conhecidas)
 		.@k$ = .@p$[0];
-		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|party_kills|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
+		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|party_kills|wk_rr|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
 		setd "$cc_k_" + .@k$ + "$", "" + atoi(.@p$[1]);
 		callsub S_LoadRules;
 		return "ok|";
@@ -837,7 +881,8 @@ S_Admin:
 			+ "|" + .wk_mvp_n + "|" + .wk_mvp_pct + "|" + .d_mvp_n + "|" + .d_mvp_pct + "|" + .rst_h
 			+ "|" + gettime(DT_HOUR) + ":" + (gettime(DT_MINUTE) < 10 ? "0" : "") + gettime(DT_MINUTE)  // hora atual do servidor (45)
 			+ "|" + .it_min  // itens por caçada: mínimo (46)
-			+ "|" + .party_kills;  // abates do grupo (47)
+			+ "|" + .party_kills  // abates do grupo (47)
+			+ "|" + .wk_rr;  // trocas das semanais por semana (48)
 	}
 	if (.@op$ == "adm_rules_set") {
 		// below above exp zeny c1a c1b c2a c2b c3a c3b psingle pmap ch itn
@@ -1595,6 +1640,7 @@ S_EnsureWeek:
 	}
 	// (sem freeloop(0): o pedido inteiro roda com freeloop ligado)
 	cc_wk = .@wk;
+	cc_wrru = 0;  // trocas da semana voltam
 	cc_wlv = BaseLevel;
 	return;
 
@@ -1604,7 +1650,8 @@ S_WeekStatus:
 	// 10 posições: 0..4 comuns, 5..9 de MVP ("-" = vazia)
 	for (.@i = 0; .@i < 10; .@i++)
 		.@e$ += (.@i ? "~" : "") + (cc_wr$[.@i] == "" ? "-" : callsub(S_LvTag, cc_wr$[.@i]) + "#" + cc_ws[.@i] + "#" + cc_wp$[.@i]);
-	return "ok|" + cc_wk + "|" + callsub(S_WeekLeft) + "|" + .wk_n + "|" + .frag_need + "|" + .@e$ + "|" + callsub(S_FragList);
+	return "ok|" + cc_wk + "|" + callsub(S_WeekLeft) + "|" + .wk_n + "|" + .frag_need + "|" + .@e$ + "|" + callsub(S_FragList)
+		+ "|" + max(0, .wk_rr - cc_wrru) + "|" + .wk_rr;  // trocas semanais: restantes | por semana
 
 // Monstro do chefe: MVP escolhido ("m<id>:<n>") ou o campeão do monstro mais forte.
 S_ChampMob:

@@ -1,0 +1,331 @@
+// =============================================================================
+// mercado-central -- Fase 0 (spike). Plano: ro-source/MERCADO-PROJECT.md
+//
+// Header lines are separated by TAB characters.
+//
+// Valida as peças do mercado antes de construir:
+//   - NPC com cara de player, sentado, com placa de loja (o client compilado
+//     transforma o waitingroom "~v~título" / "~b~título" em placa de loja);
+//   - clique abre a janela de loja NATIVA (NpcStore) preenchida pelo livro;
+//   - comprar / vender para ordem de compra passa por aqui (getitem3/delitemidx);
+//   - @mercadodbg mede o mod store e testa ida e volta de item com
+//     refino + carta + opção.
+//
+// Protocolo (mesma ponte do resto do app):
+//   pedido:   @mercado <id> <op> [args]      (bindatcmd -> OnRequest)
+//   resposta: dispbottom "@@reply <id> <parte>/<total> <texto>"
+//   aviso:    dispbottom "@@event mercado <texto>"   ("loja <vendedor>")
+//
+// Livro (mod store global, persistente):
+//   s.<v>.nome   nome do vendedor          s.<v>.tipo  "v" vende / "b" compra
+//   s.<v>.zeny   zeny da loja de compra
+//   s.<v>.i.<n>  venda:  "item:qtd:preço:refino:atributo:c1:c2:c3:c4:opções"
+//                        opções = "id.valor.param/id.valor.param" ("" = nenhuma)
+//                compra: "item:qtd:preço"
+// =============================================================================
+
+-	script	mercado_ctrl	-1,{
+	end;
+
+OnInit:
+	// Comandos PRIMEIRO: se algo abaixo falhar, a janela ainda recebe resposta.
+	bindatcmd "mercado", strnpcinfo(3) + "::OnRequest", 0, 99;
+	bindatcmd "mercadodbg", strnpcinfo(3) + "::OnDbg", 0, 99;
+	if (!modstore_exists("s.1.nome")) callsub S_Seed;
+	end;
+
+// Lojas de teste (reaplicadas por "@mercadodbg seed").
+S_Seed:
+	modstore_delete "s";
+	modstore_set "s.1.nome", "Tiao";
+	modstore_set "s.1.tipo", "v";
+	modstore_set "s.1.i.0", "985:10:13200:0:0:0:0:0:0:";
+	modstore_set "s.1.i.1", "984:5:13800:0:0:0:0:0:0:";
+	modstore_set "s.1.i.2", "2302:1:185000:7:0:4001:0:0:0:1.100.0";
+	modstore_set "s.1.i.3", "1202:1:240000:4:0:0:0:0:0:";
+	modstore_set "s.1.i.4", "505:30:1900:0:0:0:0:0:0:";
+	modstore_set "s.2.nome", "Marina";
+	modstore_set "s.2.tipo", "b";
+	modstore_set "s.2.zeny", 200000;
+	modstore_set "s.2.i.0", "909:300:6";
+	modstore_set "s.2.i.1", "914:100:700";
+	modstore_set "s.2.i.2", "949:50:3600";
+	modstore_set "s.2.i.3", "935:100:380";
+	return;
+
+// -----------------------------------------------------------------------------
+OnRequest:
+	freeloop(1);
+	.@req = atoi(.@atcmd_parameters$[0]);
+	if (.@req < 1) end;
+	.@op$ = .@atcmd_parameters$[1];
+	if (.@op$ == "loja") {
+		.@v = callsub(S_SellerOf, .@atcmd_parameters$[2]);
+		.@out$ = callsub(S_Shop, .@v);
+	} else if (.@op$ == "comprar") {
+		.@out$ = callsub(S_Buy, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3]);
+	} else if (.@op$ == "vender") {
+		.@out$ = callsub(S_SellTo, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3]);
+	} else {
+		.@out$ = "err|Pedido desconhecido: " + .@op$;
+	}
+	callsub S_Reply, .@req, .@out$;
+	end;
+
+// "g<gid do NPC>" (clique na placa) ou "<vendedor>" (clique no NPC).
+S_SellerOf:
+	.@r$ = getarg(0);
+	if (charat(.@r$, 0) == "g")
+		return getd("$@mc_g" + atoi(substr(.@r$, 1, getstrlen(.@r$) - 1)));
+	return atoi(.@r$);
+
+// ok|tipo|vendedor|nome|zeny|item;item...
+//   venda:  slot:item:qtd:preço:refino:atributo:c1:c2:c3:c4:opções:tipoItem
+//   compra: slot:item:qtd:preço:tipoItem
+S_Shop:
+	.@v = getarg(0);
+	.@tipo$ = modstore_get("s." + .@v + ".tipo", "");
+	if (.@v < 1 || .@tipo$ == "") return "err|Essa loja fechou.";
+	.@n = modstore_keys("s." + .@v + ".i", .@k$);
+	.@list$ = "";
+	for (.@i = 0; .@i < .@n; .@i++) {
+		.@rec$ = modstore_get("s." + .@v + ".i." + .@k$[.@i], "");
+		if (.@rec$ == "") continue;
+		explode(.@f$, .@rec$, ":");
+		if (.@list$ != "") .@list$ += ";";
+		.@list$ += .@k$[.@i] + ":" + .@rec$ + ":" + getiteminfo(atoi(.@f$[0]), ITEMINFO_TYPE);
+	}
+	return "ok|" + .@tipo$ + "|" + .@v + "|" + modstore_get("s." + .@v + ".nome", "") + "|" + modstore_get("s." + .@v + ".zeny", 0) + "|" + .@list$;
+
+// comprar <vendedor> <slot>:<qtd>,<slot>:<qtd>  -> direto na mochila (na F0)
+S_Buy:
+	.@v = getarg(0);
+	if (modstore_get("s." + .@v + ".tipo", "") != "v") return "err|Essa loja fechou.";
+	explode(.@pairs$, getarg(1), ",");
+	.@n = getarraysize(.@pairs$);
+	.@total = 0;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		explode(.@pq$, .@pairs$[.@i], ":");
+		.@slot$[.@i] = .@pq$[0];
+		.@q[.@i] = atoi(.@pq$[1]);
+		.@rec$[.@i] = modstore_get("s." + .@v + ".i." + .@slot$[.@i], "");
+		if (.@rec$[.@i] == "" || .@q[.@i] < 1) return "err|Esse item já foi vendido.";
+		explode(.@f$, .@rec$[.@i], ":");
+		if (atoi(.@f$[1]) < .@q[.@i]) return "err|Ele só tem " + .@f$[1] + " de " + getitemname(atoi(.@f$[0])) + ".";
+		if (!checkweight(atoi(.@f$[0]), .@q[.@i])) return "err|Sem espaço ou peso demais para " + getitemname(atoi(.@f$[0])) + ".";
+		.@total += atoi(.@f$[2]) * .@q[.@i];
+	}
+	if (Zeny < .@total) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z.";
+	Zeny -= .@total;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		explode(.@f$, .@rec$[.@i], ":");
+		cleararray .@oid[0], 0, 5;
+		cleararray .@oval[0], 0, 5;
+		cleararray .@opar[0], 0, 5;
+		if (.@f$[9] != "") {
+			deletearray .@os$[0], getarraysize(.@os$);
+			explode(.@os$, .@f$[9], "/");
+			.@no = getarraysize(.@os$);
+			for (.@o = 0; .@o < .@no && .@o < 5; .@o++) {
+				explode(.@ov$, .@os$[.@o], ".");
+				.@oid[.@o] = atoi(.@ov$[0]);
+				.@oval[.@o] = atoi(.@ov$[1]);
+				.@opar[.@o] = atoi(.@ov$[2]);
+			}
+		}
+		getitem3 atoi(.@f$[0]), .@q[.@i], 1, atoi(.@f$[3]), atoi(.@f$[4]), atoi(.@f$[5]), atoi(.@f$[6]), atoi(.@f$[7]), atoi(.@f$[8]), .@oid, .@oval, .@opar;
+		.@left = atoi(.@f$[1]) - .@q[.@i];
+		if (.@left <= 0) {
+			modstore_delete "s." + .@v + ".i." + .@slot$[.@i];
+		} else {
+			.@f$[1] = "" + .@left;
+			modstore_set "s." + .@v + ".i." + .@slot$[.@i], implode(.@f$, ":");
+		}
+	}
+	return "ok|Compra feita: " + callfunc("F_InsertComma", .@total) + " z.";
+
+// vender <vendedor> <índice do client>:<item>:<qtd>,...  (para a loja de compra)
+S_SellTo:
+	.@v = getarg(0);
+	if (modstore_get("s." + .@v + ".tipo", "") != "b") return "err|Essa loja de compra fechou.";
+	.@budget = modstore_get("s." + .@v + ".zeny", 0);
+	explode(.@pairs$, getarg(1), ",");
+	.@n = getarraysize(.@pairs$);
+	.@nk = modstore_keys("s." + .@v + ".i", .@k$);
+	getinventorylist;
+	.@total = 0;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		explode(.@p$, .@pairs$[.@i], ":");
+		.@cidx = atoi(.@p$[0]);
+		.@id[.@i] = atoi(.@p$[1]);
+		.@q[.@i] = atoi(.@p$[2]);
+		if (.@q[.@i] < 1) return "err|Quantidade inválida.";
+		// índice do client = índice do servidor + 2 (offset do pacote). A F0 confirma.
+		.@idx[.@i] = .@cidx - 2;
+		for (.@j = 0; .@j < @inventorylist_count; .@j++)
+			if (@inventorylist_idx[.@j] == .@idx[.@i]) break;
+		if (.@j >= @inventorylist_count || @inventorylist_id[.@j] != .@id[.@i]) {
+			.@got = 0;
+			if (.@j < @inventorylist_count) .@got = @inventorylist_id[.@j];
+			return "err|[F0] índice " + .@cidx + " -> " + .@idx[.@i] + " não bate (servidor tem item " + .@got + ", pedido " + .@id[.@i] + ").";
+		}
+		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j])
+			return "err|" + getitemname(.@id[.@i]) + " equipado, refinado ou com carta não entra aqui.";
+		if (@inventorylist_amount[.@j] < .@q[.@i]) return "err|Você só tem " + @inventorylist_amount[.@j] + ".";
+		.@w$[.@i] = "";
+		for (.@s = 0; .@s < .@nk; .@s++) {
+			.@rec$ = modstore_get("s." + .@v + ".i." + .@k$[.@s], "");
+			explode(.@f$, .@rec$, ":");
+			if (atoi(.@f$[0]) == .@id[.@i]) { .@w$[.@i] = .@k$[.@s]; break; }
+		}
+		if (.@w$[.@i] == "") return "err|Ela não compra " + getitemname(.@id[.@i]) + ".";
+		if (atoi(.@f$[1]) < .@q[.@i]) return "err|Ela só quer mais " + .@f$[1] + " de " + getitemname(.@id[.@i]) + ".";
+		.@pr[.@i] = atoi(.@f$[2]);
+		.@total += .@pr[.@i] * .@q[.@i];
+	}
+	if (.@total > .@budget) return "err|Ela só tem " + callfunc("F_InsertComma", .@budget) + " z para comprar.";
+	if (Zeny + .@total > 2147483647) return "err|Zeny demais na mochila.";
+	for (.@i = 0; .@i < .@n; .@i++) {
+		delitemidx .@idx[.@i], .@q[.@i];
+		.@key$ = "s." + .@v + ".i." + .@w$[.@i];
+		explode(.@f$, modstore_get(.@key$, ""), ":");
+		.@left = atoi(.@f$[1]) - .@q[.@i];
+		if (.@left <= 0) {
+			modstore_delete .@key$;
+		} else {
+			.@f$[1] = "" + .@left;
+			modstore_set .@key$, implode(.@f$, ":");
+		}
+	}
+	Zeny += .@total;
+	modstore_set "s." + .@v + ".zeny", .@budget - .@total;
+	return "ok|Vendido: +" + callfunc("F_InsertComma", .@total) + " z.";
+
+S_Reply:
+	.@req = getarg(0);
+	.@line$ = getarg(1);
+	.@len = getstrlen(.@line$);
+	.@parts = (.@len + 179) / 180;
+	if (.@parts < 1) .@parts = 1;
+	for (.@i = 0; .@i < .@parts; .@i++)
+		dispbottom "@@reply " + .@req + " " + (.@i + 1) + "/" + .@parts + " " + substr(.@line$, .@i * 180, min(.@len, (.@i + 1) * 180) - 1);
+	return;
+
+// -----------------------------------------------------------------------------
+// @mercadodbg [info | seed | store <n> | conta <n> | limite <bytes> | item]
+OnDbg:
+	freeloop(1);
+	.@op$ = .@atcmd_parameters$[0];
+	.@arg = atoi(.@atcmd_parameters$[1]);
+	if (.@op$ == "" || .@op$ == "info") {
+		dispbottom "[mercado] store global: " + modstore_used() + " / " + modstore_limit("global") + " bytes; conta: limite " + modstore_limit("account") + "; char: limite " + modstore_limit("char");
+		dispbottom "[mercado] lojas: Tiao=" + getd("$@mc_g1") + " Marina=" + getd("$@mc_g2") + " (gid dos NPCs)";
+		end;
+	}
+	if (.@op$ == "seed") {
+		callsub S_Seed;
+		dispbottom "[mercado] lojas de teste recriadas.";
+		end;
+	}
+	if (.@op$ == "store") {
+		// Escreve/lê N registros do tamanho de uma oferta e mede.
+		if (.@arg < 1) .@arg = 2000;
+		.@u0 = modstore_used();
+		.@t0 = gettimetick(0);
+		.@fail = 0;
+		for (.@i = 0; .@i < .@arg; .@i++)
+			if (!modstore_set("bench.k" + .@i, "2302:1:185000:7:0:4001:0:0:0:1.100.0/2.5.0")) .@fail++;
+		.@t1 = gettimetick(0);
+		.@u1 = modstore_used();
+		for (.@i = 0; .@i < .@arg; .@i++)
+			.@x$ = modstore_get("bench.k" + .@i, "");
+		.@t2 = gettimetick(0);
+		.@nk = modstore_keys("bench", .@k$);
+		.@t3 = gettimetick(0);
+		modstore_delete "bench";
+		dispbottom "[mercado] store " + .@arg + ": gravar " + (.@t1 - .@t0) + " ms (" + .@fail + " falhas), ler " + (.@t2 - .@t1) + " ms, keys " + .@nk + " em " + (.@t3 - .@t2) + " ms, +" + (.@u1 - .@u0) + " bytes";
+		end;
+	}
+	if (.@op$ == "conta") {
+		// Quantos itens do Armazém cabem na store da conta (limite atual).
+		if (.@arg < 1) .@arg = 2000;
+		.@ok = 0;
+		for (.@i = 0; .@i < .@arg; .@i++)
+			if (modstore_set("account", "bench.w" + .@i, "2302:1:7:0:4001:0:0:0:1.100.0/2.5.0")) .@ok++;
+		modstore_delete "account", "bench";
+		dispbottom "[mercado] conta: " + .@ok + " de " + .@arg + " itens couberam (limite " + modstore_limit("account") + " bytes)";
+		end;
+	}
+	if (.@op$ == "limite") {
+		// Tenta subir o limite da store da conta em tempo de execução.
+		if (.@arg < 65536) .@arg = 1048576;
+		.@before = modstore_limit("account");
+		setbattleflag "mod_store_account_bytes", .@arg;
+		dispbottom "[mercado] limite da conta: " + .@before + " -> " + modstore_limit("account") + " (battle flag " + getbattleflag("mod_store_account_bytes") + ")";
+		end;
+	}
+	if (.@op$ == "item") {
+		// Ida e volta: Cotton Shirt [1] +7 com Poring Card e opção 1 (MaxHP +100).
+		cleararray .@oid[0], 0, 5;
+		cleararray .@oval[0], 0, 5;
+		cleararray .@opar[0], 0, 5;
+		.@oid[0] = 1;
+		.@oval[0] = 100;
+		.@before = countitem(2302);
+		getitem3 2302, 1, 1, 7, 0, 4001, 0, 0, 0, .@oid, .@oval, .@opar;
+		getinventorylist;
+		.@found = -1;
+		for (.@j = 0; .@j < @inventorylist_count; .@j++) {
+			if (@inventorylist_id[.@j] == 2302 && @inventorylist_refine[.@j] == 7 && @inventorylist_card1[.@j] == 4001 && @inventorylist_option_id1[.@j] == 1) {
+				.@found = .@j;
+				break;
+			}
+		}
+		if (.@found < 0) {
+			dispbottom "[mercado] item: FALHOU, getitem3 não criou o item com refino/carta/opção.";
+			end;
+		}
+		dispbottom "[mercado] item: criado no índice " + @inventorylist_idx[.@found] + " (+" + @inventorylist_refine[.@found] + ", carta " + @inventorylist_card1[.@found] + ", opção " + @inventorylist_option_id1[.@found] + "=" + @inventorylist_option_value1[.@found] + ")";
+		delitem3 2302, 1, 1, 7, 0, 4001, 0, 0, 0, .@oid, .@oval, .@opar;
+		dispbottom "[mercado] item: delitem3 " + ((countitem(2302) == .@before) ? "OK, removido exato" : "FALHOU") + " (antes " + .@before + ", agora " + countitem(2302) + ")";
+		end;
+	}
+	dispbottom "[mercado] uso: @mercadodbg info | seed | store <n> | conta <n> | limite <bytes> | item";
+	end;
+}
+
+// -----------------------------------------------------------------------------
+// Lojas de teste na rua: NPC com classe de player (5 = Merchant), sentado.
+// Clique no NPC -> o client abre a loja; clique na placa -> idem (patch do client).
+prontera,151,191,4	script	Tiao#mc1	5,{
+	dispbottom "@@event mercado loja 1";
+	end;
+OnInit:
+	.@g = getnpcid(0);
+	set $@mc_g1, .@g;
+	setd "$@mc_g" + .@g, 1;
+	setunitdata .@g, UNPC_DEADSIT, 2;
+	waitingroom "~v~S> Elunium, Ori, +7 Cotton", 1;
+	setunitdata .@g, UNPC_SEX, SEX_MALE;
+	setunitdata .@g, UNPC_HAIRSTYLE, 4;
+	setunitdata .@g, UNPC_HAIRCOLOR, 2;
+	setunitdata .@g, UNPC_CLOTHCOLOR, 1;
+	end;
+}
+
+prontera,161,191,4	script	Marina#mc2	5,{
+	dispbottom "@@event mercado loja 2";
+	end;
+OnInit:
+	.@g = getnpcid(0);
+	set $@mc_g2, .@g;
+	setd "$@mc_g" + .@g, 2;
+	setunitdata .@g, UNPC_DEADSIT, 2;
+	waitingroom "~b~B> Jellopy, Fluff, Feather", 1;
+	setunitdata .@g, UNPC_SEX, SEX_FEMALE;
+	setunitdata .@g, UNPC_HAIRSTYLE, 9;
+	setunitdata .@g, UNPC_HAIRCOLOR, 5;
+	setunitdata .@g, UNPC_CLOTHCOLOR, 3;
+	setunitdata .@g, UNPC_HEADTOP, 17;
+	end;
+}

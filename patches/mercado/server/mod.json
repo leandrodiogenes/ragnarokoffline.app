@@ -1,0 +1,16 @@
+{
+  "name": "mercado-central",
+  "version": "0.0.1",
+  "author": "Leandro",
+  "description": "Mercado Central (em construção, Fase 0 / spike): mercado único e persistente com lojinhas na rua de Prontera como NPCs com cara de player. Esta versão só valida as peças: duas lojas de teste no centro de Prontera (uma de venda, uma de compra), a janela de loja nativa do client e o comando @mercadodbg.",
+  "requires": {
+    "app": ">=1.8.5",
+    "era": "renewal"
+  },
+  "tags": [
+    "economy",
+    "vending",
+    "quality-of-life"
+  ],
+  "settings": []
+}
