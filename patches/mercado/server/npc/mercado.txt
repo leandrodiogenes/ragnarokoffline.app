@@ -667,7 +667,9 @@ S_Hist:
 // Multiplicador de preço (%) do item: cartas e cartas de MVP (Painel Admin).
 S_Mult:
 	if ($@mci_cat[getarg(0)] != 5) return 100;
-	if ($@mci_sealed[getarg(0)]) return .card_mvp * .sealed_pct / 100;   // Sealed: acima da normal
+	// Sealed: o multiplicador da carta normal (MVP ou comum) + sealed_preco_pct
+	if ($@mci_sealed[getarg(0)] && $@mci_rar[getarg(0)] == 2) return .card_mvp * .sealed_pct / 100;
+	if ($@mci_sealed[getarg(0)]) return .card_pct * .sealed_pct / 100;
 	if ($@mci_rar[getarg(0)] == 2) return .card_mvp;
 	return .card_pct;
 
