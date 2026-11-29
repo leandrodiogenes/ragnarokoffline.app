@@ -138,9 +138,17 @@ function itemInfo(item, event) {
 	ItemInfo.setItem(it);
 }
 
-async function request(line, timeout = 15000) {
-	if (!ask) throw new Error('Servidor indisponível.');
-	return String(await ask(CMD, line, timeout));
+// Fila: um pedido por vez, com um respiro entre eles. Vários @mercado colados
+// (lista + preços + saldo...) podiam se perder no caminho e virar "no answer".
+let queue = Promise.resolve();
+function request(line, timeout = 15000) {
+	if (!ask) return Promise.reject(new Error('Servidor indisponível.'));
+	const run = queue.then(async () => {
+		try { return String(await ask(CMD, line, timeout)); }
+		finally { await new Promise(r => setTimeout(r, 80)); }
+	});
+	queue = run.catch(() => {});   // uma falha não trava a fila
+	return run;
 }
 
 function setSide(zeny, used, max) {
@@ -239,25 +247,42 @@ function matches(name, t) {
 	return t.every(w => n.includes(w));
 }
 
-/** Preço de mercado dos itens "sem oferta" da página (20 por pedido). */
+/**
+ * Preço de mercado dos itens "sem oferta" da página (20 por pedido). Só pede
+ * depois que a busca para de mudar (400 ms), e um id que falhou só é pedido de
+ * novo depois de 1 min: antes, uma falha redesenhava a lista, que pedia de novo,
+ * num laço de "no answer" a cada 15 s.
+ */
 let priceAsking = false;
-async function fetchPrices(ids) {
-	const need = ids.filter(id => !priceCache.has(id));
+let priceTimer = 0;
+const priceFailedAt = new Map();   // id -> quando falhou
+function fetchPrices(ids) {
+	clearTimeout(priceTimer);
+	priceTimer = setTimeout(() => doFetchPrices(ids), 400);
+}
+async function doFetchPrices(ids) {
+	const now = Date.now();
+	const need = ids.filter(id => !priceCache.has(id) && !(now - (priceFailedAt.get(id) || 0) < 60000));
 	if (!need.length || priceAsking) return;
 	priceAsking = true;
-	try {
-		for (let i = 0; i < need.length; i += 20) {
-			const p = (await request(`precos ${need.slice(i, i + 20).join(',')}`)).split('|');
-			if (p[0] !== 'ok') break;
+	let got = false;
+	for (let i = 0; i < need.length; i += 20) {
+		const chunk = need.slice(i, i + 20);
+		try {
+			const p = (await request(`precos ${chunk.join(',')}`, 20000)).split('|');
+			if (p[0] !== 'ok') throw Error('');
 			for (const r of (p[1] || '').split(';').filter(Boolean)) {
 				const [id, price] = r.split(',').map(Number);
 				priceCache.set(id, price);
 			}
-			for (const id of need.slice(i, i + 20)) if (!priceCache.has(id)) priceCache.set(id, 0);
+			for (const id of chunk) if (!priceCache.has(id)) priceCache.set(id, 0);
+			got = true;
+		} catch (e) {
+			for (const id of chunk) priceFailedAt.set(id, Date.now());   // sem preço: fica "…"
 		}
-	} catch (e) { /* sem preço: fica "…" */ }
+	}
 	priceAsking = false;
-	drawRows();
+	if (got) drawRows();
 }
 
 function filtered() {
