@@ -38,6 +38,7 @@ const SIZE = { w: 900, h: 560, maxW: 3000, maxH: 1600 };
 if (!position.w) position.w = SIZE.w;
 if (!position.h) position.h = SIZE.h;
 if (!position.ord) position.ord = 0.3;
+if (!position.aiRes) position.aiRes = 200;   // altura do resultado da busca (Admin > Preço de itens)
 
 const CATS = [
 	[0, 'Todos'], [1, 'Armas'], [2, 'Equipamentos'], [3, 'Acessórios'], [5, 'Cartas'],
@@ -1166,7 +1167,35 @@ async function saveAiItem(remove) {
 	openAiItem(aiItem);
 	refreshAiList();
 }
+// divisória entre o resultado da busca e a lista de itens ajustados
+function initAiSplit() {
+	const res = $('.mw-ai-results');
+	res.style.height = `${position.aiRes}px`;
+	$('.mw-ai-split').addEventListener('mousedown', event => {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		const host = MercadoWindow._host;
+		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
+		const left = $('.mw-ai-left');
+		const sy = event.clientY, sh = res.offsetHeight;
+		const max = Math.max(80, (left?.offsetHeight || 500) - 120);
+		const move = ev => {
+			const nh = Math.round(Math.min(max, Math.max(60, sh + (ev.clientY - sy) / scale)));
+			res.style.height = `${nh}px`;
+			position.aiRes = nh;
+		};
+		const up = () => {
+			document.removeEventListener('mousemove', move, true);
+			document.removeEventListener('mouseup', up, true);
+			position.save?.();
+		};
+		document.addEventListener('mousemove', move, true);
+		document.addEventListener('mouseup', up, true);
+	});
+}
+
 function initAdminItems() {
+	initAiSplit();
 	root().querySelectorAll('[data-adm]').forEach(b => b.addEventListener('click', () => showAdmSub(b.dataset.adm)));
 	let t = 0;
 	$('.mw-ai-search').addEventListener('input', () => { clearTimeout(t); t = setTimeout(drawAiResults, 200); });
