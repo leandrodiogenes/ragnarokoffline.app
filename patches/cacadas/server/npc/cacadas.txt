@@ -253,10 +253,13 @@ S_LoadRules:
 	.it_min     = cap_value(callsub(S_Cfg, "itn_min", 1), 0, 5);   // itens por caçada: mínimo (o máximo é .it_n)
 	.party_kills = cap_value(callsub(S_Cfg, "party_kills", 1), 0, 1); // abates do grupo (e companheiros) contam
 	.wk_rr      = cap_value(callsub(S_Cfg, "wk_rr", 2), 0, 50);     // trocas das semanais, por semana
+	.mvp_hp     = cap_value(callsub(S_Cfg, "mvp_hp", 100), 100, 100000); // HP do MVP invocado pela caçada, % do normal
 	// listas de itens da semanal: $cc_wi$[k] = "<alvos>=id:qtd:peso,..."
 	// alvos = lista "a,b,c": -1 = todas; id base = família inteira; 100000 + id = classe exata
 	// (o formato antigo, um alvo só, continua valendo). .wi_n = quantas.
-	deletearray .wi_ix; deletearray .wi_tg$; deletearray .wi_it$;
+	// 3º campo opcional "=min-max": a lista sorteia de min a max itens SÓ DELA
+	// (sem ele, a lista entra no sorteio geral de "Itens por semanal").
+	deletearray .wi_ix; deletearray .wi_tg$; deletearray .wi_it$; deletearray .wi_cn$;
 	.wi_n = 0;
 	for (.@i = 0; .@i < getarraysize($cc_wi$); .@i++) {
 		if ($cc_wi$[.@i] == "") continue;
@@ -265,6 +268,7 @@ S_LoadRules:
 		.wi_ix[.wi_n] = .@i;
 		.wi_tg$[.wi_n] = .@kv$[0];
 		.wi_it$[.wi_n] = .@kv$[1];
+		.wi_cn$[.wi_n] = (getarraysize(.@kv$) > 2) ? .@kv$[2] : "";
 		.wi_n++;
 	}
 	.below = .d_below; .above = .d_above; .exp_bonus = .d_exp; .zeny_mul = .d_zeny; .ch_pct = .d_ch;
@@ -347,7 +351,8 @@ S_BuffToken:
 S_WiList:
 	.@o$ = "";
 	for (.@i = 0; .@i < .wi_n; .@i++)
-		.@o$ += (.@i ? "~" : "") + .wi_ix[.@i] + "#" + .wi_tg$[.@i] + "=" + .wi_it$[.@i];
+		.@o$ += (.@i ? "~" : "") + .wi_ix[.@i] + "#" + .wi_tg$[.@i] + "=" + .wi_it$[.@i]
+			+ (.wi_cn$[.@i] != "" ? "=" + .wi_cn$[.@i] : "");
 	return .@o$;
 
 // Copia a tabela efetiva para as globais antes da 1ª edição pelo painel.
@@ -825,13 +830,14 @@ S_Admin:
 	if (.@op$ == "adm_kv_set") {
 		// adm_kv_set <chave> <valor>  (só as chaves conhecidas)
 		.@k$ = .@p$[0];
-		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|party_kills|wk_rr|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
+		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|party_kills|wk_rr|mvp_hp|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
 		setd "$cc_k_" + .@k$ + "$", "" + atoi(.@p$[1]);
 		callsub S_LoadRules;
 		return "ok|";
 	}
 	if (.@op$ == "adm_wi_set") {
-		// adm_wi_set <índice|-1> <alvos a,b,c> <id:qtd:peso,...|->  (salva uma lista; -1 = nova)
+		// adm_wi_set <índice|-1> <alvos a,b,c> <id:qtd:peso,...|-> [min-max|-]  (salva uma lista; -1 = nova)
+		// min-max = a lista sorteia os próprios itens; "-" = entra no sorteio geral
 		if (.@np < 2) return "err|Pedido incompleto.";
 		.@idx = atoi(.@p$[0]);
 		.@tg$ = .@p$[1];
@@ -855,7 +861,16 @@ S_Admin:
 				if ($cc_wi$[.@idx] == "") break;
 		}
 		if (.@idx > 200) return "err|Listas demais.";
-		$cc_wi$[.@idx] = .@tg2$ + "=" + .@items$;
+		.@cn$ = "";
+		if (.@np > 3 && .@p$[3] != "-") {
+			deletearray .@mm$;
+			explode(.@mm$, .@p$[3], "-");
+			.@c1 = cap_value(atoi(.@mm$[0]), 0, 10);
+			.@c2 = cap_value((getarraysize(.@mm$) > 1) ? atoi(.@mm$[1]) : .@c1, 0, 10);
+			if (.@c2 < .@c1) .@c2 = .@c1;
+			.@cn$ = .@c1 + "-" + .@c2;
+		}
+		$cc_wi$[.@idx] = .@tg2$ + "=" + .@items$ + (.@cn$ != "" ? "=" + .@cn$ : "");
 		callsub S_LoadRules;
 		return "ok|" + .@idx;
 	}
@@ -882,7 +897,8 @@ S_Admin:
 			+ "|" + gettime(DT_HOUR) + ":" + (gettime(DT_MINUTE) < 10 ? "0" : "") + gettime(DT_MINUTE)  // hora atual do servidor (45)
 			+ "|" + .it_min  // itens por caçada: mínimo (46)
 			+ "|" + .party_kills  // abates do grupo (47)
-			+ "|" + .wk_rr;  // trocas das semanais por semana (48)
+			+ "|" + .wk_rr  // trocas das semanais por semana (48)
+			+ "|" + .mvp_hp;  // HP do MVP da caçada, % (49)
 	}
 	if (.@op$ == "adm_rules_set") {
 		// below above exp zeny c1a c1b c2a c2b c3a c3b psingle pmap ch itn
@@ -1508,6 +1524,39 @@ S_Rewards:
 			if (!.@ok) continue;
 			deletearray .@it$;
 			explode(.@it$, .wi_it$[.@l], ",");
+			if (.wi_cn$[.@l] != "") {
+				// sorteio próprio: de min a max itens desta lista, sem repetir
+				deletearray .@mm$;
+				explode(.@mm$, .wi_cn$[.@l], "-");
+				.@c1 = atoi(.@mm$[0]);
+				.@c2 = (getarraysize(.@mm$) > 1) ? atoi(.@mm$[1]) : .@c1;
+				deletearray .@oid; deletearray .@oqt; deletearray .@ow;
+				.@on = 0; .@osw = 0;
+				for (.@i = 0; .@i < getarraysize(.@it$); .@i++) {
+					deletearray .@kv$;
+					explode(.@kv$, .@it$[.@i], ":");
+					if (atoi(.@kv$[0]) < 1) continue;
+					.@oid[.@on] = atoi(.@kv$[0]);
+					.@oqt[.@on] = max(1, atoi(.@kv$[1]));
+					.@ow[.@on] = (getarraysize(.@kv$) > 2) ? max(0, atoi(.@kv$[2])) : 1;
+					.@osw += .@ow[.@on];
+					.@on++;
+				}
+				.@nit = callsub(S_Rnd2, .@c1, max(.@c1, .@c2));
+				for (.@p = 0; .@p < .@nit && .@osw > 0; .@p++) {
+					.@r = callsub(S_Rnd, .@osw, "S_Rewards lista semanal");
+					for (.@i = 0; .@i < .@on; .@i++) {
+						if (.@ow[.@i] <= 0) continue;
+						.@r -= .@ow[.@i];
+						if (.@r < 0) break;
+					}
+					if (.@i >= .@on) break;
+					.@rw$ += ",i" + .@oid[.@i] + "x" + .@oqt[.@i];
+					.@osw -= .@ow[.@i];
+					.@ow[.@i] = 0;
+				}
+				continue;
+			}
 			for (.@i = 0; .@i < getarraysize(.@it$); .@i++) {
 				deletearray .@kv$;
 				explode(.@kv$, .@it$[.@i], ":");
@@ -1715,14 +1764,17 @@ S_SpawnBoss:
 	.@name$ = .@mvp ? getmonsterinfo(.@mob, MOB_NAME) : "Campeão " + getmonsterinfo(.@mob, MOB_NAME);
 	monster .@m$, .@x, .@y, .@name$, .@mob, 1, strnpcinfo(3) + "::OnChampDead";
 	.@gid = $@mobid[0];
-	if (!.@mvp) {
-		.@hp = getmonsterinfo(.@mob, MOB_MAXHP);
-		.@hp = (.@hp > 2000000) ? .@hp / 100 * .wk_hp : .@hp * .wk_hp / 100;
+	// HP: campeão × wk_hp%; MVP × mvp_hp% (100 = o do jogo). Limitado a 2 bilhões.
+	.@hp = getmonsterinfo(.@mob, MOB_MAXHP);
+	.@pct = .@mvp ? .mvp_hp : .wk_hp;
+	if (.@pct != 100) {
+		if (.@hp > 2000000) .@hp = (.@hp / 100 > 2000000000 / .@pct) ? 2000000000 : .@hp / 100 * .@pct;
+		else .@hp = .@hp * .@pct / 100;
 		setunitdata .@gid, UMOB_MAXHP, .@hp;
 		setunitdata .@gid, UMOB_HP, .@hp;
-		setunitdata .@gid, UMOB_SIZE, 2;
 	}
-	dispbottom "Caçada: " + .@name$ + " apareceu! Derrote-o para concluir.";
+	if (!.@mvp) setunitdata .@gid, UMOB_SIZE, 2;
+	dispbottom "Caçada: " + .@name$ + " apareceu (HP " + callfunc("F_InsertComma", .@hp) + ")! Derrote-o para concluir.";
 	return .@gid;
 
 // Lista de fragmentos da CONTA: "mob:qtd,..."

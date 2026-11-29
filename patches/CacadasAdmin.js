@@ -26,7 +26,18 @@ import Camera from 'Renderer/Camera.js';
 import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { searchItems, item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import { searchItems as searchItemsBase, item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
+
+/** Busca de itens: nome/ID, ou vários IDs separados por vírgula ("501, 502,503"). */
+function searchItems(text, limit = 50) {
+	const q = String(text || '').trim();
+	if (/^\d+(\s*[,;]\s*\d*)+$/.test(q)) {
+		const ids = [...new Set(q.split(/[,;]/).map(x => x.trim()).filter(Boolean).map(Number))];
+		// item fora da tabela do cliente ainda aparece (o servidor valida ao salvar)
+		return ids.slice(0, 200).map(id => clientItem(id) || { id, name: `Item #${id}` });
+	}
+	return searchItemsBase(q, limit);
+}
 import {
 	fmt, el, mobName, mapName, parseHunt, serializeHunt, huntTitle, minimap, itemIconImg,
 	itemArt, itemDescription, showItemInfo, FAMILIES, RACES, ELEMENTS, SIZES,
@@ -275,7 +286,7 @@ async function drawSearch() {
 	const list = $('.ca-results');
 	list.replaceChildren();
 	$('.ca-search').placeholder = searchTab === 'mob' ? 'Nome ou ID do monstro'
-		: searchTab === 'item' ? 'Nome ou ID do item' : 'Nome do mapa, ID ou um nível (ex.: 55)';
+		: searchTab === 'item' ? 'Nome, ID ou IDs separados por vírgula' : 'Nome do mapa, ID ou um nível (ex.: 55)';
 
 	if (searchTab === 'mob') {
 		if (onlyMvp) {
@@ -1049,12 +1060,16 @@ async function loadRules() {
 	rules.itn_min = +p[46] || 0;     // itens por caçada: mínimo
 	rules.party_kills = p[47] === undefined ? 1 : +p[47];  // abates do grupo contam
 	rules.wk_rr = p[48] === undefined ? 2 : +p[48];  // trocas das semanais por semana
+	rules.mvp_hp = +p[49] || 100;  // HP do MVP invocado pela caçada, %
 	// listas de itens da semanal: "índice#alvos=itens~..." (alvos: -1 todas, família, 100000+classe)
 	rules.wi = (p[39] || '').split('~').filter(Boolean).map(t => {
-		const [head, items = ''] = t.split('=');
+		const [head, items = '', cnt = ''] = t.split('=');
 		const [idx, tg = ''] = head.split('#');
+		// sorteio próprio da lista ("min-max"); null = entra no sorteio geral
+		const [c1, c2] = cnt.split('-').map(Number);
 		return {
 			idx: +idx,
+			own: cnt ? { min: c1 || 0, max: Number.isFinite(c2) ? c2 : (c1 || 0) } : null,
 			targets: tg.split(',').filter(x => x !== '').map(Number),
 			items: items.split(',').filter(Boolean).map(x => {
 				const [id, qty, w] = x.split(':').map(Number);
@@ -1330,6 +1345,7 @@ function drawRules() {
 		ruleRow('Itens por semanal', 'sorteados das listas da semanal', num('wk_itn', 5)),
 		ruleRow('Listas de itens da semanal', `${rules.wi.length} lista(s) · por classe`, button('Configurar…', 'ca-btn tiny primary', openWiDialog, 'Abre o editor das listas de itens da semanal')),
 		ruleRow('HP do campeão', 'em relação ao monstro normal', num('wk_hp', 100000, 100), '%'),
+		ruleRow('HP do MVP', 'do MVP que a caçada invoca, em relação ao normal (100 = o do jogo)', num('mvp_hp', 100000, 100), '%'),
 		ruleRow('Vagas do catálogo semanal', 'o resto é gerado', num('wk_cat', 100), '%'),
 		ruleRow('Fragmentos por card', 'troca na aba Fragmentos da janela', num('frag_need', 100, 1)),
 		ruleRow('Semanais de MVP', 'vagas na seção de MVP (catálogo semanal com chefe MVP)', num('wk_mvp_n', 5)),
@@ -1389,7 +1405,7 @@ async function saveRules() {
 		const chit = rules.chitems.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
 		if (chit.length > 150) { message('Itens extras do desafio demais. Tire alguns.', 'error'); return; }
 		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'} ${rules.chitn | 0} ${chit || '-'}`);
-		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills', 'wk_rr']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
+		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills', 'wk_rr', 'mvp_hp']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
 		await loadRules();
 		sim = null;
 		drawAll();
@@ -1526,6 +1542,29 @@ function drawWiEditor(box) {
 	if (!w.items.length) rows.append(el('div', 'ca-hint', 'Lista vazia. Busque um item à direita e clique para adicionar.'));
 	sec.append(rows);
 
+	// Sorteio: junto com as outras listas ou só desta lista (de X a Y itens)
+	sec.append(el('div', 'ca-sub', 'Sorteio'));
+	const sr = el('div', 'ca-row ca-wi-draw');
+	const own = el('input');
+	own.type = 'checkbox';
+	own.checked = !!w.own;
+	own.addEventListener('change', () => {
+		w.own = own.checked ? { min: 1, max: 1 } : null;
+		wiDirty = true;
+		drawWiDialog();
+	});
+	const lab = el('label', 'ca-check');
+	lab.append(own, el('span', '', 'Sortear só desta lista'));
+	sr.append(lab);
+	if (w.own) {
+		sr.append(field('de', numberInput(w.own.min, v => { w.own.min = v; if (w.own.max < v) w.own.max = v; wiDirty = true; drawWiDialog(); }, { max: 10, width: 52 })),
+			field('a', numberInput(w.own.max, v => { w.own.max = Math.max(v, w.own.min); wiDirty = true; drawWiDialog(); }, { max: 10, width: 52 })),
+			el('span', 'ca-hint', w.own.min === w.own.max ? `sempre ${w.own.min} item(ns) desta lista` : `de ${w.own.min} a ${w.own.max} itens desta lista`));
+	} else {
+		sr.append(el('span', 'ca-hint', `entra no sorteio geral ("Itens por semanal" = ${rules.wk_itn})`));
+	}
+	sec.append(sr);
+
 	const ba = el('div', 'ca-pv-actions');
 	if (wiDirty) ba.append(el('span', 'ca-dirty', 'Lista alterada, não salva.'));
 	const del = button(w.idx < 0 ? 'Descartar' : 'Excluir lista', 'ca-btn danger', async () => {
@@ -1550,7 +1589,8 @@ function drawWiEditor(box) {
 		const tgt = w.targets.join(',');
 		if (txt.length + tgt.length > 190) { message(`Lista grande demais (${txt.length + tgt.length}/190 caracteres). Divida em duas listas.`, 'error'); return; }
 		try {
-			const p = await request('adm_wi_set', `${w.idx} ${tgt} ${txt || '-'}`);
+			const draw = w.own ? `${Math.max(0, w.own.min | 0)}-${Math.max(w.own.min | 0, w.own.max | 0)}` : '-';
+			const p = await request('adm_wi_set', `${w.idx} ${tgt} ${txt || '-'} ${draw}`);
 			const idx = +p[0];
 			await loadRules();
 			wiSel = rules.wi.findIndex(x => x.idx === idx);
@@ -1578,7 +1618,7 @@ function openWiDialog() {
 		const dlg = el('div', 'ca-dlg');
 		const headDiv = el('div', 'ca-dlg-head');
 		headDiv.append(el('span', 'ca-dlg-title', 'Itens da semanal por classe'),
-			el('span', 'ca-dlg-sub', 'A semanal sorteia "Itens por semanal" juntando todas as listas que valem para o personagem.'),
+			el('span', 'ca-dlg-sub', 'A semanal sorteia "Itens por semanal" juntando as listas que valem para o personagem; uma lista com sorteio próprio dá de X a Y itens só dela.'),
 			button('×', 'ca-dlg-close', closeWiDialog, 'Fechar (Esc)'));
 		const body = el('div', 'ca-dlg-body');
 		const left = el('div', 'ca-dlg-col lists');
@@ -1586,8 +1626,8 @@ function openWiDialog() {
 		const right = el('div', 'ca-dlg-col search');
 		right.append(el('div', 'ca-col-head', 'Buscar itens'));
 		const q = el('input', 'ca-text ca-dlg-q');
-		q.placeholder = 'Nome ou ID do item';
-		q.maxLength = 60;
+		q.placeholder = 'Nome, ID ou IDs separados por vírgula';
+		q.maxLength = 600;
 		let timer = null;
 		q.addEventListener('input', () => { wiQuery = q.value.trim(); clearTimeout(timer); timer = setTimeout(drawWiResults, 150); });
 		right.append(q, el('div', 'ca-dlg-results'));
@@ -1645,7 +1685,7 @@ function drawWiDialog() {
 			wiSel = i;
 			drawWiDialog();
 		});
-		c.append(el('div', 'ca-band-title', targetsLabel(w.targets)), el('div', 'ca-cat-sub', `${w.items.length} item(ns)${w.idx < 0 ? ' · não salva' : ''}`));
+		c.append(el('div', 'ca-band-title', targetsLabel(w.targets)), el('div', 'ca-cat-sub', `${w.items.length} item(ns)${w.own ? ` · sorteia ${w.own.min === w.own.max ? w.own.min : `${w.own.min}–${w.own.max}`}` : ''}${w.idx < 0 ? ' · não salva' : ''}`));
 		if (w.items.length) {
 			const icons = el('div', 'ca-band-icons');
 			w.items.slice(0, 12).forEach(it => icons.append(itemIconImg(it.id, 'ca-icon')));
