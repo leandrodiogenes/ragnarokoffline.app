@@ -588,7 +588,8 @@ async function refreshOrdens() {
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
 		ordens = (p[1] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(':');
-			return { person: +c[0], slot: c[1], id: +c[2], qty: +c[3], price: +c[4], seller: c.slice(5).join(':') };
+			// pessoa:slot:item:qtd:preço:preço de mercado:npc paga:nome
+			return { person: +c[0], slot: c[1], id: +c[2], qty: +c[3], price: +c[4], P: +c[5], npc: +c[6], seller: c.slice(7).join(':') };
 		}).sort((a, b) => baseName(a.id).localeCompare(baseName(b.id)) || b.price - a.price);
 		drawOrdens();
 	} catch (e) { message(e.message, 'error'); }
@@ -599,17 +600,30 @@ function drawOrdens() {
 	if (!box) return;
 	box.textContent = '';
 	if (!ordens.length) { box.append(el('div', 'mw-empty', 'Nenhuma ordem de compra aberta agora.')); return; }
+	// o que a mochila tem (pilhas simples) — ordens só aceitam item sem refino/carta
 	const have = new Map();
-	for (const s of sellItems) if (s.key[0] === 'm' && !s.item.RefiningLevel) have.set(s.item.ITID, (have.get(s.item.ITID) || 0) + s.item.count);
-	for (const o of ordens) {
+	for (const s of sellItems) if (s.key[0] === 'm' && !s.item.RefiningLevel && !s.item.slot?.card1) have.set(s.item.ITID, (have.get(s.item.ITID) || 0) + s.item.count);
+	const q = ($('.mw-ordsearch')?.value || '').trim().toLowerCase();
+	const onlyMine = $('.mw-ordmine')?.checked;
+	const list = ordens.filter(o => (!onlyMine || have.get(o.id)) && (!q || baseName(o.id).toLowerCase().includes(q)));
+	if (!list.length) { box.append(el('div', 'mw-empty', onlyMine ? 'Nenhuma ordem para itens que estão na sua mochila.' : 'Nada com esse nome.')); return; }
+	for (const o of list) {
 		const row = el('div', 'mw-ordrow');
 		const mine = have.get(o.id) || 0;
 		const act = el('span', 'mw-buy');
 		if (mine) {
-			const q = Math.min(o.qty, mine);
-			act.append(confirmButton(`Vender ${fmt(q)}`, () => `+${fmt(q * o.price)} z?`, () => sellToOrder(o, q), 'mw-btn'));
+			const n = Math.min(o.qty, mine);
+			act.append(confirmButton(`Vender ${fmt(n)}`, () => `+${fmt(n * o.price)} z?`, () => sellToOrder(o, n), 'mw-btn'));
 		} else act.append(el('span', 'flat', 'não tem'));
-		row.append(iconBox(o.id), el('span', 'mw-name', baseName(o.id)), el('span', 'mw-seller', o.seller), el('span', '', fmt(o.qty)), el('span', 'mw-price', `${fmt(o.price)} z`), act);
+		// preço da ordem comparado ao de mercado e ao que o NPC paga
+		const price = el('span', 'mw-price', `${fmt(o.price)} z`);
+		const pct = o.P ? Math.round(o.price * 100 / o.P) : 0;
+		const cmp = el('span', 'mw-cmp');
+		cmp.textContent = `${pct ? `${pct}% do mercado` : ''}${o.npc ? ` · NPC ${fmt(o.npc)}` : ''}`;
+		if (o.npc && o.price > o.npc) cmp.classList.add('up');
+		price.append(cmp);
+		price.title = `Preço de mercado ${fmt(o.P)} z · o NPC paga ${fmt(o.npc)} z (${o.npc ? `+${Math.round((o.price / o.npc - 1) * 100)}% vendendo aqui` : ''})`;
+		row.append(iconBox(o.id), el('span', 'mw-name', baseName(o.id)), el('span', 'mw-seller', o.seller), el('span', '', fmt(o.qty)), price, act);
 		ItemTooltip.attach(row.children[1], o.id);
 		row.addEventListener('contextmenu', e => itemInfo(o.id, e));
 		box.append(row);
@@ -771,6 +785,8 @@ MercadoWindow.init = function () {
 	// Vender / Gerenciar
 	$('.mw-src').addEventListener('change', e => { sellSrc = e.target.value; selectSell(null); refreshSell(); });
 	$('.mw-sellsearch').addEventListener('input', () => drawSellGrid());
+	$('.mw-ordsearch').addEventListener('input', () => drawOrdens());
+	$('.mw-ordmine').addEventListener('change', () => drawOrdens());
 	$('.mw-sf-qty').addEventListener('input', updateTotal);
 	$('.mw-sf-price').addEventListener('input', updateTotal);
 	const go = confirmButton('Anunciar', () => {

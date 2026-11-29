@@ -321,6 +321,7 @@ S_Scan:
 		$@mcS[.@id] = 0;
 		$@mcO$[.@id] = "";
 		$@mcMin[.@id] = 0;
+		$@mcMeu[.@id] = 0;
 	}
 	for (.@n = 1; .@n <= .nv; .@n++) {
 		if (!$@mcpa[.@n]) continue;
@@ -333,6 +334,14 @@ S_Scan:
 			// menor preço fake de cada item (seus anúncios competem com ele)
 			if (!$@mcMin[.@id] || atoi(.@f$[2]) < $@mcMin[.@id]) $@mcMin[.@id] = atoi(.@f$[2]);
 		}
+	}
+	// seus anúncios também são oferta: entram no estoque que o preço enxerga
+	// (economia.py: S + meu). Despejar muito de um item derruba o preço dele.
+	.@k = modstore_keys("a", .@k$);
+	for (.@j = 0; .@j < .@k; .@j++) {
+		explode(.@a$, modstore_get("a." + .@k$[.@j], ""), "|");
+		explode(.@f$, .@a$[2], ":");
+		$@mcMeu[atoi(.@f$[0])] += atoi(.@f$[1]);
 	}
 	return;
 
@@ -362,7 +371,7 @@ S_Items:
 		}
 		// preço: alvo = (S*/S)^0,35 × pressão da demanda, meia-vida 72 h
 		.@salvo = 2 * ($@mci_su[.@id] * .ofe / 100 + .@D / 4);
-		.@r = .@salvo * 20 / max(.@S * 100, 50);
+		.@r = .@salvo * 20 / max((.@S + $@mcMeu[.@id]) * 100, 50);
 		.@pw = $@mc_pw[min(400, max(1, .@r))];
 		.@pres = 700 + 300 * .@DL / max(.@D, 1);
 		.@alvo = .@pw * .@pres / 1000;
@@ -655,7 +664,7 @@ S_Ordens:
 				.@nome$ = replacestr(replacestr(.@h$[0], ";", ","), ":", ".");
 			}
 			if (.@out$ != "") .@out$ += ";";
-			.@out$ += .@n + ":" + .@k$[.@j] + ":" + .@id + ":" + .@q + ":" + .@f$[2] + ":" + .@nome$;
+			.@out$ += .@n + ":" + .@k$[.@j] + ":" + .@id + ":" + .@q + ":" + .@f$[2] + ":" + callsub(S_P, .@id) + ":" + getiteminfo(.@id, ITEMINFO_SELL) + ":" + .@nome$;
 		}
 	}
 	return "ok|" + .@out$;
@@ -1186,6 +1195,18 @@ OnDbg:
 		for (.@j = 0; .@j < .@k; .@j++) dispbottom "   " + .@k$[.@j] + ": " + modstore_get("p." + .@n + ".i." + .@k$[.@j], "");
 		end;
 	}
+	if (.@op$ == "ff") {
+		// Avança o mercado N horas de uma vez (teste): roda o tick como se o
+		// servidor tivesse ficado N horas parado. Lojas, preços, seus anúncios
+		// e ordens andam esse tempo (anúncios/ordens: no máximo 1 dia por vez).
+		if (.@arg < 1) .@arg = 1;
+		if (.@arg > 168) .@arg = 168;
+		modstore_set "m.clock", gettimetick(2) - .@arg * 3600;
+		.lastlv = BaseLevel;
+		callsub S_Tick;
+		dispbottom "[mercado] avançou " + .@arg + " h de mercado. Veja Gerenciar > Histórico.";
+		end;
+	}
 	if (.@op$ == "tick") {
 		callsub S_Tick;
 		dispbottom "[mercado] tick feito (dt " + .last_dt + " s).";
@@ -1202,6 +1223,6 @@ OnDbg:
 		dispbottom "[mercado] mercado recriado do zero.";
 		end;
 	}
-	dispbottom "[mercado] uso: @mercadodbg info | eco | item <id> | loja <n> | tick | reset";
+	dispbottom "[mercado] uso: @mercadodbg info | eco | item <id> | loja <n> | tick | ff <horas> | reset";
 	end;
 }
