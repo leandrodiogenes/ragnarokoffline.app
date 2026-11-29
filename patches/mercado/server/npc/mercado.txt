@@ -87,7 +87,7 @@ S_Settings:
 	.fmin = callsub(S_Cfg, "fechada_min_pct", 30);
 	.fmax = callsub(S_Cfg, "fechada_max_pct", 60);
 	.parado = callsub(S_Cfg, "parado_h", 6);
-	// itens de MVP (cartas que MVP dropa, itens que só MVP dropa): mais raros
+	// cartas de MVP (cartas que algum MVP dropa): mais raras e mais caras
 	.mvp_loja = callsub(S_Cfg, "mvp_loja_pct", 20);       // chance de entrar numa loja quando sorteado
 	.mvp_of = callsub(S_Cfg, "mvp_oferta_pct", 10);       // % dos vendedores/dia que enchem suas ordens
 	.mvp_ordem = callsub(S_Cfg, "mvp_ordem_pct", 100);    // % do preço para a ordem ser aceita sempre
@@ -323,7 +323,7 @@ S_Restock:
 		if (.@I <= 0) .@I = 1000000;
 		.@sell = getiteminfo(.@id, ITEMINFO_SELL);
 		.@type = getiteminfo(.@id, ITEMINFO_TYPE);
-		// item de MVP só entra na loja às vezes
+		// carta de MVP só entra na loja às vezes
 		if ($@mci_rar[.@id] == 2 && rand(100) >= .mvp_loja) continue;
 		.@stack = (.@type != 4 && .@type != 5 && .@type != 7 && .@type != 8 && .@type != 12);
 		if (!.@buy) {
