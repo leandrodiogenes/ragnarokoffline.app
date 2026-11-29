@@ -247,3 +247,7 @@
 #CacadasWindow .cw-detail-meta { display: flex; align-items: center; gap: 6px; margin: -4px 0 8px; }
 #CacadasWindow .cw-section.common { border-top-color: #4b4a46; }
 #CacadasWindow .cw-section.common span { color: #e6bc68; }
+
+/* Miniatura animada do MVP no cartão */
+#CacadasWindow .cw-thumb { width: 52px; height: 52px; image-rendering: auto;
+	background: radial-gradient(circle at 50% 70%, #4a2f4f 0%, #1a1420 75%); border-color: #8a5a8f; }

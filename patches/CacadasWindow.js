@@ -213,7 +213,7 @@ function syncSelection(beforeRaw) {
 		h = selectedHunt();
 	}
 	if (h?.raw === beforeRaw) return;
-	setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+	setSprite(defaultSprite(h));
 }
 
 function weekCountdown() {
@@ -303,6 +303,7 @@ function drawClock() {
 function drawList() {
 	const list = $('.cw-list');
 	list.replaceChildren();
+	thumbs = [];  // as miniaturas são recriadas junto com os cartões
 	if (tab === 'frag') { drawFragList(list); return; }
 	const items = currentList();
 	let shown = 0;
@@ -330,7 +331,8 @@ function drawList() {
 		if (tab === 'week' ? (h.wstate === 3 || needsBoss(h)) : tab === 'active' ? (dailyReady(h) || dailyNeedsBoss(h)) : false) card.classList.add('ready');
 		if (index >= split || h.boss?.kind === 'm') card.classList.add('mvp');
 		if (tab === 'week' && h.wstate === 4) card.classList.add('done');
-		card.append(minimap(h.map, 'cw-card-map'));
+		// caçada de MVP: o próprio MVP animado no lugar do minimapa
+		card.append(h.boss?.kind === 'm' ? mvpThumb(h.boss.mob) : minimap(h.map, 'cw-card-map'));
 		const body = el('div', 'cw-card-body');
 		body.append(el('div', 'cw-card-title', huntTitle(h)));
 		const where = el('div', 'cw-card-where');
@@ -405,7 +407,7 @@ function select(whichTab, index) {
 		return;
 	}
 	const h = selectedHunt();
-	setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+	setSprite(defaultSprite(h));
 	drawList();
 	drawDetail();
 }
@@ -603,8 +605,52 @@ function setSprite(id) {
 	sprite = new Entity();
 	sprite.set({ GID: `cacadas_${spriteMob}`, objecttype: Entity.TYPE_MOB, job: spriteMob, action: 0, direction: 0, hideShadow: true });
 }
+/** Monstro que o detalhe mostra ao abrir: o MVP (se for o chefe), senão o 1º alvo. */
+function defaultSprite(h) {
+	if (!h) return 0;
+	if (h.boss?.kind === 'm') return h.boss.mob;
+	return h.type !== 2 ? h.objectives[0].id : 0;
+}
+
+// Miniaturas animadas (cartões de caçada de MVP): cada uma tem uma Entity; o
+// desenho vai num canvas maior e é reduzido para o cartão (MVPs são grandes).
+let thumbs = [];          // [{ canvas, entity }]
+let thumbSeq = 0;
+const thumbBuf = document.createElement('canvas');
+thumbBuf.width = 200;
+thumbBuf.height = 200;
+function mvpThumb(mob) {
+	const canvas = el('canvas', 'cw-card-map cw-thumb');
+	canvas.width = 104;   // 2x o tamanho na tela (52px), mais nítido
+	canvas.height = 104;
+	const entity = new Entity();
+	entity.set({ GID: `cacadas_t${++thumbSeq}`, objecttype: Entity.TYPE_MOB, job: mob, action: 0, direction: 0, hideShadow: true });
+	thumbs.push({ canvas, entity });
+	canvas.title = mobName(mob);
+	return canvas;
+}
+function renderThumbs() {
+	if (!thumbs.length) return;
+	thumbs = thumbs.filter(t => t.canvas.isConnected);
+	const bctx = thumbBuf.getContext('2d');
+	const cameraDirection = Camera.direction;
+	Camera.direction = 0;
+	try {
+		for (const t of thumbs) {
+			bctx.clearRect(0, 0, thumbBuf.width, thumbBuf.height);
+			SpriteRenderer.bind2DContext(bctx, thumbBuf.width / 2, thumbBuf.height - 8);
+			t.entity.renderEntity(bctx);
+			const ctx = t.canvas.getContext('2d');
+			ctx.clearRect(0, 0, t.canvas.width, t.canvas.height);
+			ctx.drawImage(thumbBuf, 0, 0, thumbBuf.width, thumbBuf.height, 0, 0, t.canvas.width, t.canvas.height);
+		}
+	} finally { Camera.direction = cameraDirection; }
+}
+
 function renderSprite() {
-	if (!spriteMob || !CacadasWindow.__active) return;
+	if (!CacadasWindow.__active) return;
+	renderThumbs();
+	if (!spriteMob) return;
 	const canvas = $('.cw-sprite');
 	if (!canvas) return;
 	const ctx = canvas.getContext('2d');
@@ -667,7 +713,7 @@ async function doReroll(index) {
 	message('Trocando...');
 	if (await send(`reroll ${index}`, 'Caçada trocada.')) {
 		const h = state.board[index];
-		setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+		setSprite(defaultSprite(h));
 		draw();
 	}
 }
@@ -886,7 +932,7 @@ CacadasWindow.onAppend = function () {
 		if (first >= 0) selected = { tab, index: first };
 	}
 	const h = selectedHunt();
-	setSprite(h && h.type !== 2 ? (spriteMob && h.objectives.some(o => o.id === spriteMob) ? spriteMob : h.objectives[0].id) : 0);
+	setSprite(h && (spriteMob === bossMob(h) || h.objectives.some(o => o.id === spriteMob)) ? spriteMob : defaultSprite(h));
 	draw();
 };
 
@@ -1097,7 +1143,7 @@ CacadasWindow.openWeek = function (slot) {
 	tab = 'week';
 	selected = { tab: 'week', index: slot };
 	const h = week.entries[slot];
-	setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+	setSprite(defaultSprite(h));
 	this.open();
 	draw();
 };
@@ -1107,7 +1153,7 @@ CacadasWindow.openSlot = function (slot) {
 	tab = 'active';
 	selected = { tab: 'active', index: slot };
 	const h = state.active[slot];
-	setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+	setSprite(defaultSprite(h));
 	this.open();
 	draw();
 };

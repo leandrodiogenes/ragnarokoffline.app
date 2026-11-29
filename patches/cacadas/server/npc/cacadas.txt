@@ -1745,27 +1745,25 @@ S_Counts:
 	}
 	return .@o$;
 
-// Caçada diária de MVP gerada: um MVP que NASCE em algum mapa, de nível perto do
-// personagem (alarga se não achar); abater monstros do mapa dele (quantidade pela
-// densidade do mapa) e o MVP como chefe final. Recompensa: só fragmento dele
-// (1 na diária, 2 na semanal; a semanal também multiplica os abates).
+// Caçada de MVP gerada: um MVP SORTEADO (qualquer nível) entre os que NASCEM em
+// algum mapa; abater monstros do mapa dele (quantidade pela densidade do mapa) e o
+// MVP como chefe final. Recompensa: só fragmento dele (1 na diária, 2 na semanal;
+// a semanal também multiplica os abates). Evita mapa já usado no quadro; se todos
+// estiverem usados, aceita repetir.
 S_GenMvp:
 	.@used$ = getarg(0);
 	.@wk = getarg(1, 0);  // 1 = semanal: abates × wk_cnt% e 2 fragmentos
-	.@L = BaseLevel;
 	.@n = 0;
-	for (.@try = 0; .@try < 3 && .@n < 1; .@try++) {
-		.@lo = .@L - 30 - .@try * 40;
-		.@hi = .@L + 20 + .@try * 40;
+	for (.@try = 0; .@try < 2 && .@n < 1; .@try++) {
 		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++) {
 			if ($@cc_mvpsp$[.@i] == "") continue;
-			.@lv = getmonsterinfo($@cc_mvp[.@i], MOB_LV);
-			if (.@lv < .@lo || .@lv > .@hi) continue;
-			deletearray .@sp$;
-			explode(.@sp$, $@cc_mvpsp$[.@i], ",");
-			deletearray .@kv$;
-			explode(.@kv$, .@sp$[0], ":");
-			if (compare(.@used$, "|" + .@kv$[0] + "|")) continue;
+			if (!.@try) {
+				deletearray .@sp$;
+				explode(.@sp$, $@cc_mvpsp$[.@i], ",");
+				deletearray .@kv$;
+				explode(.@kv$, .@sp$[0], ":");
+				if (compare(.@used$, "|" + .@kv$[0] + "|")) continue;
+			}
 			.@c[.@n] = .@i;
 			.@n++;
 		}
