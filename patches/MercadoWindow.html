@@ -157,10 +157,16 @@
 				</div>
 				<div class="mw-admitems" hidden>
 					<div class="mw-ai-left">
-						<input class="mw-ai-search" type="text" placeholder="Buscar item (ex.: temporal manteau)..." spellcheck="false">
+						<div class="mw-ai-tools">
+							<input class="mw-ai-search" type="text" placeholder="Buscar item para ajustar (ex.: temporal manteau)..." spellcheck="false">
+							<label class="mw-check"><input class="mw-ai-onlynew" type="checkbox"> Só não ajustados</label>
+						</div>
 						<div class="mw-ai-results"></div>
 						<div class="mw-split mw-ai-split" title="Arraste para mudar a altura do resultado da busca"></div>
-						<div class="mw-sectitle"><span>Itens com preço ajustado</span></div>
+						<div class="mw-sectitle">
+							<span>Itens com preço ajustado <small class="mw-ai-count"></small></span>
+							<input class="mw-ai-listsearch" type="text" placeholder="Filtrar ajustados..." spellcheck="false">
+						</div>
 						<div class="mw-ai-list"></div>
 					</div>
 					<div class="mw-ai-form">

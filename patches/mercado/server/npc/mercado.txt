@@ -719,7 +719,10 @@ S_AdminItem:
 	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
 	.@id = getarg(0);
 	if (!$@mci_r[.@id]) return "err|O mercado não negocia esse item.";
-	return "ok|" + .@id + "|" + callsub(S_P, .@id) + "|" + ($@mci_r[.@id] * callsub(S_Mult, .@id) / 100) + "|" + modstore_exists("ci." + .@id) + "|" + $@mci_ovr[.@id] + "|" + ($@mci_d[.@id] * .dem / 10000) + "|" + ($@mci_su[.@id] * .ofe / 10000) + "|" + $@mci_dyn[.@id];
+	// + o ajuste cru (compradores/vendedores ×100, -1 = da tabela) e os da tabela, para o formulário
+	.@raw$ = modstore_get("ci." + .@id, "-1:-1:-1");
+	explode(.@f$, .@raw$, ":");
+	return "ok|" + .@id + "|" + callsub(S_P, .@id) + "|" + ($@mci_r[.@id] * callsub(S_Mult, .@id) / 100) + "|" + modstore_exists("ci." + .@id) + "|" + $@mci_ovr[.@id] + "|" + ($@mci_d[.@id] * .dem / 10000) + "|" + ($@mci_su[.@id] * .ofe / 10000) + "|" + $@mci_dyn[.@id] + "|" + atoi(.@f$[1]) + "|" + atoi(.@f$[2]);
 
 // adminitemset <id> <preço|-1> <compradores/dia|-1> <vendedores/dia|-1>   (tudo -1 = remover o ajuste)
 S_AdminItemSet:

@@ -240,7 +240,20 @@
 #MercadoWindow .mw-ai-results { height: 200px; flex: none; overflow-y: auto; }
 #MercadoWindow .mw-ai-split { margin: 0 -10px; }
 #MercadoWindow .mw-ai-list { flex: 1; overflow-y: auto; }
-#MercadoWindow .mw-ai-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+#MercadoWindow .mw-ai-tools { display: flex; align-items: center; gap: 8px; }
+#MercadoWindow .mw-ai-tools .mw-ai-search { flex: 1; min-width: 0; }
+#MercadoWindow .mw-ai-listsearch { width: 170px; flex: none; }
+#MercadoWindow .mw-ai-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+#MercadoWindow .mw-ai-row.sel { outline: 1px solid #c9a35a; background: #3a3326; }
+#MercadoWindow .mw-ai-main { min-width: 0; }
+#MercadoWindow .mw-ai-main .mw-name { display: block; }
+#MercadoWindow .mw-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+#MercadoWindow .mw-badge { font-size: 10.5px; padding: 1px 7px; border-radius: 9px; background: #2b303a; color: #cfc6b4; border: 1px solid #3d4250; white-space: nowrap; }
+#MercadoWindow .mw-badge.price { background: #3a3326; color: #ffe3a3; border-color: #6e5c39; }
+#MercadoWindow .mw-badge.dem { background: #22432a; color: #9bf0a8; border-color: #2f6b3c; }
+#MercadoWindow .mw-badge.sup { background: #23384d; color: #a8d2ff; border-color: #34587a; }
+#MercadoWindow .mw-badge.adj { background: #4a3b22; color: #ffcf6e; border-color: #8f7748; }
+#MercadoWindow .mw-badge.id { color: #8f877a; }
 #MercadoWindow .mw-ai-row:nth-child(odd) { background: #1f232b; }
 #MercadoWindow .mw-ai-row:hover { background: #2b303a; }
 #MercadoWindow .mw-ai-row > :last-child { text-align: right; }

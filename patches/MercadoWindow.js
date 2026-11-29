@@ -1085,19 +1085,36 @@ function initAdmin() {
 // ---------------------------------------------------------------------------
 let admSub = 'ajustes';
 let aiItem = 0;
+const aiAdjusted = new Map();   // id -> { price, d, su } (d/su em unidades/dia; -1 = tabela)
 function showAdmSub(name) {
 	admSub = name;
 	root().querySelectorAll('[data-adm]').forEach(b => b.classList.toggle('on', b.dataset.adm === name));
 	$('.mw-adm').hidden = name !== 'ajustes';
 	$('.mw-admitems').hidden = name !== 'itens';
-	if (name === 'itens') { loadCatalog().then(drawAiResults); refreshAiList(); }
+	if (name === 'itens') { refreshAiList().then(() => loadCatalog()).then(drawAiResults); }
 }
-function aiRow(id, right, onClick) {
-	const row = el('div', 'mw-ai-row');
-	row.append(iconBox(id), el('span', 'mw-name', baseName(id)), el('span', 'mw-price', right));
-	ItemTooltip.attach(row.children[1], id);
+/** Badges com os valores ajustados de um item. */
+function aiBadges(id) {
+	const a = aiAdjusted.get(id);
+	const box = el('div', 'mw-badges');
+	if (!a) return box;
+	if (a.price > 0) box.append(el('span', 'mw-badge price', `Preço ${fmt(a.price)} z`));
+	if (a.d >= 0) box.append(el('span', 'mw-badge dem', `${fmt(a.d)} compradores/dia`));
+	if (a.su >= 0) box.append(el('span', 'mw-badge sup', `${fmt(a.su)} vendedores/dia`));
+	return box;
+}
+function aiRow(id, withAdjTag) {
+	const row = el('div', `mw-ai-row${aiItem === id ? ' sel' : ''}`);
+	const main = el('div', 'mw-ai-main');
+	main.append(el('span', 'mw-name', baseName(id)));
+	const badges = aiBadges(id);
+	if (withAdjTag && aiAdjusted.has(id)) badges.prepend(el('span', 'mw-badge adj', 'ajustado'));
+	badges.append(el('span', 'mw-badge id', `#${id}`));
+	main.append(badges);
+	row.append(iconBox(id), main);
+	ItemTooltip.attach(main.firstChild, id);
 	row.addEventListener('contextmenu', e => itemInfo(id, e));
-	row.addEventListener('click', onClick);
+	row.addEventListener('click', () => openAiItem(id));
 	return row;
 }
 function drawAiResults() {
@@ -1107,34 +1124,42 @@ function drawAiResults() {
 	const t = terms($('.mw-ai-search')?.value);
 	if (!t.length) { box.append(el('div', 'mw-empty', 'Digite parte do nome do item.')); return; }
 	if (!catalog) { box.append(el('div', 'mw-empty', 'Carregando o catálogo...')); return; }
-	const hits = catalog.filter(c => matches(baseName(c.id), t)).slice(0, 30);
-	if (!hits.length) { box.append(el('div', 'mw-empty', 'Nenhum item do mercado com esse nome.')); return; }
-	for (const c of hits) box.append(aiRow(c.id, `#${c.id}`, () => openAiItem(c.id)));
+	const onlyNew = $('.mw-ai-onlynew')?.checked;
+	const hits = catalog.filter(c => matches(baseName(c.id), t) && !(onlyNew && aiAdjusted.has(c.id))).slice(0, 40);
+	if (!hits.length) { box.append(el('div', 'mw-empty', onlyNew ? 'Nenhum item NÃO ajustado com esse nome.' : 'Nenhum item do mercado com esse nome.')); return; }
+	for (const c of hits) box.append(aiRow(c.id, true));
+}
+function drawAiList() {
+	const box = $('.mw-ai-list');
+	if (!box) return;
+	box.textContent = '';
+	const t = terms($('.mw-ai-listsearch')?.value);
+	const ids = [...aiAdjusted.keys()].filter(id => matches(baseName(id), t)).sort((a, b) => baseName(a).localeCompare(baseName(b)));
+	$('.mw-ai-count').textContent = aiAdjusted.size ? `(${fmt(aiAdjusted.size)})` : '';
+	if (!aiAdjusted.size) { box.append(el('div', 'mw-empty', 'Nenhum item ajustado ainda.')); return; }
+	if (!ids.length) { box.append(el('div', 'mw-empty', 'Nenhum ajustado com esse nome.')); return; }
+	for (const id of ids) box.append(aiRow(id, false));
 }
 async function refreshAiList() {
 	try {
 		const p = (await request('adminitens')).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
-		const box = $('.mw-ai-list');
-		box.textContent = '';
-		const rows = (p[1] || '').split(';').filter(Boolean);
-		if (!rows.length) { box.append(el('div', 'mw-empty', 'Nenhum item ajustado ainda.')); return; }
-		for (const r of rows) {
+		aiAdjusted.clear();
+		for (const r of (p[1] || '').split(';').filter(Boolean)) {
 			const [id, price, d, su] = r.split(',').map(Number);
-			const parts = [];
-			if (price > 0) parts.push(`${fmt(price)} z`);
-			if (d >= 0) parts.push(`${fmt(d / 100)} comp./dia`);
-			if (su >= 0) parts.push(`${fmt(su / 100)} vend./dia`);
-			box.append(aiRow(id, parts.join(' · ') || 'ajustado', () => openAiItem(id)));
+			aiAdjusted.set(id, { price, d: d >= 0 ? d / 100 : -1, su: su >= 0 ? su / 100 : -1 });
 		}
+		drawAiList();
+		drawAiResults();
 	} catch (e) { message(e.message, 'error'); }
 }
 async function openAiItem(id) {
 	aiItem = id;
+	root().querySelectorAll('.mw-ai-row').forEach(r => r.classList.remove('sel'));
 	try {
 		const p = (await request(`adminitem ${id}`)).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
-		// ok|id|preço atual|referência da tabela|ajustado?|preço Admin|compradores/dia|vendedores/dia|tem loja fake
+		// ok|id|preço atual|referência|ajustado?|preço Admin|compradores/dia|vendedores/dia|loja fake|comp. cru×100|vend. cru×100
 		$('.mw-ai-edit').hidden = false;
 		$('.mw-ai-form .mw-sf-empty').hidden = true;
 		$('.mw-ai-icon').textContent = '';
@@ -1148,11 +1173,16 @@ async function openAiItem(id) {
 		line('Compradores por dia', `~${fmt(+p[6])}`);
 		line('Vendedores por dia', `~${fmt(+p[7])}`);
 		line('Lojas fake vendem', p[8] === '1' ? 'sim' : 'não (só anúncios/ordens)');
+		// o formulário vem com o que já está ajustado (vazio = tabela)
 		$('.mw-ai-price').value = +p[5] > 0 ? p[5] : '';
-		$('.mw-ai-price').placeholder = fmt(+p[3]);
-		$('.mw-ai-dem').value = '';
-		$('.mw-ai-sup').value = '';
+		$('.mw-ai-price').placeholder = `${fmt(+p[3])} (tabela)`;
+		$('.mw-ai-dem').value = +p[9] >= 0 ? String(+p[9] / 100) : '';
+		$('.mw-ai-dem').placeholder = `tabela (~${fmt(+p[6])})`;
+		$('.mw-ai-sup').value = +p[10] >= 0 ? String(+p[10] / 100) : '';
+		$('.mw-ai-sup').placeholder = `tabela (~${fmt(+p[7])})`;
 		$('.mw-ai-del').disabled = p[4] !== '1';
+		drawAiList();
+		drawAiResults();
 	} catch (e) { message(e.message, 'error'); }
 }
 async function saveAiItem(remove) {
@@ -1164,9 +1194,10 @@ async function saveAiItem(remove) {
 		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
 	} catch (e) { message(e.message, 'error'); }
 	priceCache.delete(aiItem);
+	await refreshAiList();
 	openAiItem(aiItem);
-	refreshAiList();
 }
+
 // divisória entre o resultado da busca e a lista de itens ajustados
 function initAiSplit() {
 	const res = $('.mw-ai-results');
@@ -1199,9 +1230,11 @@ function initAdminItems() {
 	root().querySelectorAll('[data-adm]').forEach(b => b.addEventListener('click', () => showAdmSub(b.dataset.adm)));
 	let t = 0;
 	$('.mw-ai-search').addEventListener('input', () => { clearTimeout(t); t = setTimeout(drawAiResults, 200); });
+	$('.mw-ai-onlynew').addEventListener('change', drawAiResults);
+	$('.mw-ai-listsearch').addEventListener('input', drawAiList);
 	$('.mw-ai-save').addEventListener('click', () => saveAiItem(false));
 	$('.mw-ai-del').addEventListener('click', () => saveAiItem(true));
-	for (const s of ['.mw-ai-search', '.mw-ai-price', '.mw-ai-dem', '.mw-ai-sup']) $(s).addEventListener('keydown', e => e.stopPropagation());
+	for (const s of ['.mw-ai-search', '.mw-ai-listsearch', '.mw-ai-price', '.mw-ai-dem', '.mw-ai-sup']) $(s).addEventListener('keydown', e => e.stopPropagation());
 }
 
 // ---------------------------------------------------------------------------
