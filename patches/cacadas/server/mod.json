@@ -1,6 +1,6 @@
 {
   "name": "cacadas",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "author": "Leandro",
   "description": "Caçadas com janela própria: um quadro diário de caçadas sorteadas para o seu nível (um monstro, vários monstros do mesmo mapa sem ordem, ou qualquer monstro de um mapa), até 3 ativas ao mesmo tempo, com recompensa de EXP, zeny e item. A janela nativa (CacadasWindow) e o botão flutuante vêm do client compilado; este mod é o servidor. Abra pelo botão no canto superior direito ou com @cacadas.",
   "requires": {

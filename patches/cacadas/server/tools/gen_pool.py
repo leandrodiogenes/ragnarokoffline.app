@@ -44,6 +44,7 @@ def main():
     spawns = defaultdict(lambda: defaultdict(int))  # map -> mob id -> amount
     current = None
     renamed = defaultdict(int)
+    mvp_spawns = defaultdict(lambda: defaultdict(int))  # mvp id -> map -> amount
     for raw in index.read_text(encoding="utf-8").splitlines():
         if not raw or raw.startswith("#"):
             continue
@@ -58,12 +59,19 @@ def main():
         elif kind == "file":
             current = f[1]
         elif kind == "spawn":
-            if current not in loaded or not FILE_OK.search(current or ""):
+            if current not in loaded:
                 continue
             mapname, who, amount = f[1], f[2], int(f[3])
             level = int(f[4]) if len(f) > 4 and f[4] else 0
             name = f[5] if len(f) > 5 else ""
             mid = int(who) if who.isdigit() else aegis.get(who)
+            # MVPs ficam fora do pool de caça, mas guardamos ONDE nascem (Painel
+            # Admin: "Onde nasce" e chefe final). Qualquer script carregado.
+            if mid and mid in mobs and mobs[mid]["mvp"] and not level:
+                mvp_spawns[mid][mapname] += amount
+                continue
+            if not FILE_OK.search(current or ""):
+                continue
             if not mid or mid not in mobs or mobs[mid]["mvp"]:
                 continue
             if level or (name and name.casefold() != mobs[mid]["name"].casefold() and name != "--ja--"):
@@ -98,6 +106,16 @@ def main():
         out.append(f"\tsetarray $@cc_pmax[{start}], " + ", ".join(str(r[2]) for r in part) + ";")
         out.append(f"\tsetarray $@cc_ptot[{start}], " + ", ".join(str(r[3]) for r in part) + ";")
         out.append(f"\tsetarray $@cc_pmob$[{start}], " + ", ".join(f'"{r[4]}"' for r in part) + ";")
+    # MVPs da era (para o filtro "Só MVPs" do Painel Admin): $@cc_mvp[]
+    mvps = sorted(m for m, info in mobs.items() if info["mvp"])
+    out.append("\tdeletearray $@cc_mvp;")
+    out.append("\tdeletearray $@cc_mvpsp$;")
+    # $@cc_mvpsp$[i] = onde o MVP $@cc_mvp[i] nasce: "mapa:qtd,mapa:qtd" ("" = só invocado/evento)
+    sp = [",".join(f"{mp}:{a}" for mp, a in sorted(mvp_spawns[m].items(), key=lambda kv: -kv[1])) for m in mvps]
+    for start in range(0, len(mvps), CHUNK):
+        out.append(f"\tsetarray $@cc_mvp[{start}], " + ", ".join(str(m) for m in mvps[start:start + CHUNK]) + ";")
+        out.append(f"\tsetarray $@cc_mvpsp$[{start}], " + ", ".join(f'"{x}"' for x in sp[start:start + CHUNK]) + ";")
+    print(f"{len(mvps)} MVPs, {sum(1 for x in sp if x)} nascem em algum mapa")
     out += ["\treturn;", "}", ""]
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(out), encoding="utf-8", newline="\n")

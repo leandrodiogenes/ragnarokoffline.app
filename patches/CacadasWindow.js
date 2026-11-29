@@ -52,14 +52,27 @@ let sprite = new Entity();
 let statusSeq = 0;
 let leftAt = 0;            // Date.now() da última resposta (contagem regressiva)
 let clock = null;
+// Semanal (por personagem) e fragmentos de MVP (por conta) — pedido "wstatus".
+let week = { key: 0, left: 0, n: 3, need: 5, entries: [], frags: [] };
+let weekAt = 0;
+const WSTATE = ['Disponível', 'Em andamento', 'Chefe no mapa', 'Pronta!', 'Entregue'];
 
 function parseStatus(text) {
 	const p = String(text).split('|');
 	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
 	state = {
 		day: +p[1] || 0, qrate: +p[2] || 100, maxAct: +p[3] || 3, left: +p[4] || 0, done: +p[5] || 0,
-		board: (p[6] || '').split('~').map(parseHunt),
-		active: (p[7] || '').split('~').map(parseHunt),
+		board: (() => {
+			const b = (p[6] || '').split('~').map(parseHunt);
+			// seção "Caçadas de MVP": posições 10..14 (o servidor aceita esses índices)
+			(p[15] || '').split('~').forEach((t, k) => { const h = parseHunt(t); if (h) b[10 + k] = h; });
+			return b;
+		})(),
+		active: (p[7] || '').split('~').map(t => {
+			const h = parseHunt(t);
+			if (h) h.astate = +(t.split('@')[2] || 0);  // chefe: 0 ainda não, 2 invocado, 3 derrotado
+			return h;
+		}),
 		tp: p[8] === '1', tpCost: +p[9] || 0, rr: +p[10] || 0, rrDay: +p[11] || 0, admin: p[12] === '1',
 		nextBase: +p[13] || 0, nextJob: +p[14] || 0
 	};
@@ -150,15 +163,71 @@ function bar(done, goal) {
 // ---------------------------------------------------------------------------
 // Desenho
 // ---------------------------------------------------------------------------
-function currentList() { return tab === 'board' ? state.board : state.active; }
+function listOf(t) {
+	if (t === 'board') return state.board;
+	if (t === 'active') return state.active;
+	if (t === 'week') return week.entries;
+	if (t === 'frag') return week.frags;
+	return [];
+}
+function currentList() { return listOf(tab); }
+
+function parseWeek(text) {
+	const p = String(text).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+	week = {
+		key: +p[1] || 0, left: +p[2] || 0, n: +p[3] || 3, need: +p[4] || 5,
+		entries: (p[5] || '').split('~').map(t => {
+			if (!t || t === '-') return null;
+			const [rec, st, prog = ''] = t.split('#');
+			const h = parseHunt(prog ? `${rec}@${prog}` : rec);
+			if (h) h.wstate = +st || 0;
+			return h;
+		}),
+		frags: (p[6] || '').split(',').filter(Boolean).map(t => { const [mob, n] = t.split(':').map(Number); return { mob, n }; })
+	};
+	weekAt = Date.now();
+	CacadasIcon.update();
+	CacadasTracker.update();
+	draw();
+}
+async function refreshWeek({ quiet = true } = {}) {
+	if (!ask) return;
+	try { parseWeek(await ask(CMD, 'wstatus', 8000)); }
+	catch (error) { if (!quiet) message(error.message, 'error'); }
+}
+function weekCountdown() {
+	const left = Math.max(0, week.left - Math.floor((Date.now() - weekAt) / 1000));
+	const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600);
+	return d ? `${d}d ${h}h` : `${h}h ${Math.floor(left % 3600 / 60)}min`;
+}
+/** Ativa diária com chefe: abates completos e chefe ainda não derrotado. */
+function dailyNeedsBoss(h) { return h && h.boss && h.complete && h.astate !== 3; }
+/** Pronta para entregar (diária). */
+function dailyReady(h) { return h && h.complete && (!h.boss || h.astate === 3); }
+/** Onde começa a seção de MVP na lista da aba. */
+function mvpSplit(t) { return t === 'board' ? 10 : t === 'week' ? 5 : Infinity; }
+/** Uma semanal precisa invocar o chefe agora? */
+function needsBoss(h) { return h && h.boss && h.wstate === 1 && h.complete; }
+function bossLabel(h) {
+	if (!h?.boss) return '';
+	return h.boss.kind === 'm' ? `MVP ${mobName(h.boss.mob)}` : 'Campeão (versão forte do monstro mais forte)';
+}
 
 function draw() {
 	if (!CacadasWindow.__active) return;
 	const activeCount = state.active.filter(Boolean).length;
-	const ready = state.active.filter(h => h?.complete).length;
+	const ready = state.active.filter(h => dailyReady(h) || dailyNeedsBoss(h)).length;
 	$('.cw-tab[data-tab="board"] .count').textContent = String(state.board.filter(Boolean).length);
 	$('.cw-tab[data-tab="active"] .count').textContent = `${activeCount}/${state.maxAct}`;
 	$('.cw-tab[data-tab="active"]').classList.toggle('alert', ready > 0);
+	const wk = week.entries.filter(Boolean);
+	const wReady = wk.filter(h => h.wstate === 3 || needsBoss(h)).length;
+	$('.cw-tab[data-tab="week"] .count').textContent = `${wk.filter(h => h.wstate === 4).length}/${wk.length}`;
+	$('.cw-tab[data-tab="week"]').classList.toggle('alert', wReady > 0);
+	const canTrade = week.frags.filter(f => f.n >= week.need).length;
+	$('.cw-tab[data-tab="frag"] .count').textContent = String(week.frags.length);
+	$('.cw-tab[data-tab="frag"]').classList.toggle('alert', canTrade > 0);
 	root().querySelectorAll('.cw-tab').forEach(t => t.classList.toggle('selected', t.dataset.tab === tab));
 	$('.cw-done').textContent = `Concluídas: ${fmt(state.done)}`;
 	$('.cw-admin').style.display = state.admin ? '' : 'none';
@@ -170,20 +239,34 @@ function draw() {
 
 function drawClock() {
 	const c = $('.cw-clock');
-	if (c) c.textContent = state.day ? `Novo quadro em ${countdown()}` : '';
+	if (!c) return;
+	if (tab === 'week' || tab === 'frag') c.textContent = week.key ? `Nova semana em ${weekCountdown()}` : '';
+	else c.textContent = state.day ? `Novo quadro em ${countdown()}` : '';
 }
 
 function drawList() {
 	const list = $('.cw-list');
 	list.replaceChildren();
+	if (tab === 'frag') { drawFragList(list); return; }
 	const items = currentList();
 	let shown = 0;
+	let mvpHead = false;
+	const split = mvpSplit(tab);
 	items.forEach((h, index) => {
 		if (!h) return;
+		if (index >= split && !mvpHead) {
+			mvpHead = true;
+			const head = el('div', 'cw-section');
+			head.append(el('span', '', tab === 'week' ? 'Semanais de MVP' : 'Caçadas de MVP'),
+				el('small', '', tab === 'week' ? 'chefe final é um MVP · dá fragmentos' : 'aparecem com chance · chefe final é um MVP'));
+			list.append(head);
+		}
 		shown++;
 		const card = el('button', 'cw-card');
 		if (selected.tab === tab && selected.index === index) card.classList.add('selected');
-		if (h.complete) card.classList.add('ready');
+		if (tab === 'week' ? (h.wstate === 3 || needsBoss(h)) : tab === 'active' ? (dailyReady(h) || dailyNeedsBoss(h)) : false) card.classList.add('ready');
+		if (index >= split || h.boss?.kind === 'm') card.classList.add('mvp');
+		if (tab === 'week' && h.wstate === 4) card.classList.add('done');
 		card.append(minimap(h.map, 'cw-card-map'));
 		const body = el('div', 'cw-card-body');
 		body.append(el('div', 'cw-card-title', huntTitle(h)));
@@ -193,7 +276,14 @@ function drawList() {
 		body.append(rewardChips(h));
 		if (tab === 'active') {
 			const row = el('div', 'cw-card-prog');
-			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', h.complete ? 'Pronta!' : `${totalDone(h)}/${totalGoal(h)}`));
+			const lbl = dailyNeedsBoss(h) ? (h.astate === 2 ? 'Chefe no mapa' : 'Invocar chefe') : h.complete ? 'Pronta!' : `${totalDone(h)}/${totalGoal(h)}`;
+			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', lbl));
+			body.append(row);
+		}
+		if (tab === 'week' && h.wstate >= 1 && h.wstate <= 3) {
+			const row = el('div', 'cw-card-prog');
+			const label = h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : `${totalDone(h)}/${totalGoal(h)}`;
+			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', label));
 			body.append(row);
 		}
 		card.append(body);
@@ -204,6 +294,11 @@ function drawList() {
 			card.append(cat);
 		}
 		card.append(kind);
+		if (tab === 'week') {
+			const st = el('span', 'cw-kind wk s' + (h.wstate || 0), h.boss ? (h.boss.kind === 'm' ? 'MVP' : 'Campeão') : 'Semanal');
+			st.title = `${WSTATE[h.wstate || 0]}${h.boss ? ` · Chefe: ${bossLabel(h)}` : ''}`;
+			card.insertBefore(st, kind);
+		}
 		if (h.noDeath) {
 			const chal = el('span', 'cw-chal', '☠');
 			chal.title = 'Desafio: sem morrer';
@@ -221,19 +316,26 @@ function drawList() {
 	if (!shown) {
 		const empty = el('div', 'cw-empty');
 		empty.textContent = tab === 'board'
-			? 'Você já aceitou todas as caçadas de hoje. Um novo quadro chega à meia-noite.'
+			? 'Você já aceitou todas as caçadas desta rodada. Um novo quadro chega em breve.'
+			: tab === 'week' ? 'Sem caçadas semanais agora.'
 			: 'Nenhuma caçada ativa. Escolha uma no Quadro do dia.';
 		list.append(empty);
 	}
 }
 
 function selectedHunt() {
-	const list = selected.tab === 'board' ? state.board : state.active;
-	return selected.tab === tab ? list[selected.index] || null : null;
+	if (selected.tab !== tab || tab === 'frag') return null;
+	return listOf(tab)[selected.index] || null;
 }
 
 function select(whichTab, index) {
 	selected = { tab: whichTab, index };
+	if (whichTab === 'frag') {
+		setSprite(week.frags[index]?.mob || 0);
+		drawList();
+		drawDetail();
+		return;
+	}
 	const h = selectedHunt();
 	setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
 	drawList();
@@ -241,6 +343,7 @@ function select(whichTab, index) {
 }
 
 function drawDetail() {
+	if (tab === 'frag') { drawFragDetail(); return; }
 	const box = $('.cw-detail');
 	const h = selectedHunt();
 	box.classList.toggle('empty', !h);
@@ -259,7 +362,8 @@ function drawDetail() {
 		: `${mobName(spriteMob)}${levelOf(h, spriteMob) ? ` · Nv ${levelOf(h, spriteMob)}` : ''}`;
 	const stageMap = $('.cw-stage-map');
 	stageMap.replaceChildren(minimap(h.map, 'cw-stage-minimap'));
-	$('.cw-stage').classList.toggle('map-only', h.type === 2);
+	$('.cw-stage').classList.toggle('map-only', h.type === 2 && spriteMob === 0);
+	if (spriteMob && h.boss && spriteMob === bossMob(h)) $('.cw-stage-label').textContent = h.boss.kind === 'm' ? `MVP ${mobName(spriteMob)}` : `Campeão ${mobName(spriteMob)}`;
 
 	body.append(el('div', 'cw-detail-title', huntTitle(h)));
 	body.append(el('div', 'cw-detail-where', `Onde: ${mapName(h.map)}`));
@@ -273,12 +377,29 @@ function drawDetail() {
 		if (!o.map && o.id === spriteMob) row.classList.add('selected');
 		const label = o.map ? `Qualquer monstro de ${h.map}` : `${mobName(o.id)}${o.level ? ` (Nv ${o.level})` : ''}`;
 		row.append(el('span', 'cw-obj-name', label));
-		row.append(bar(tab === 'active' ? o.done : 0, o.goal));
-		row.append(el('span', 'cw-obj-count', tab === 'active' ? `${Math.min(o.done, o.goal)}/${o.goal}` : `${o.goal}×`));
+		const showProg = tab === 'active' || (tab === 'week' && h.wstate >= 1);
+		row.append(bar(showProg ? o.done : 0, o.goal));
+		row.append(el('span', 'cw-obj-count', showProg ? `${Math.min(o.done, o.goal)}/${o.goal}` : `${o.goal}×`));
 		if (!o.map) row.addEventListener('click', () => { setSprite(o.id); drawDetail(); });
 		objs.append(row);
 	}
 	body.append(objs);
+
+	// Chefe final (semanais): campeão ou MVP
+	if (h.boss) {
+		body.append(el('div', 'cw-heading', 'Chefe final'));
+		const bossRow = el('button', 'cw-obj boss');
+		const bm = bossMob(h);
+		if (bm && bm === spriteMob) bossRow.classList.add('selected');
+		const bst = tab === 'week' ? (h.wstate >= 3 ? 3 : h.wstate === 2 ? 2 : 0) : (h.astate || 0);
+		bossRow.append(el('span', 'cw-obj-name', h.boss.kind === 'm' ? `MVP ${mobName(h.boss.mob)}` : `Campeão ${bm ? mobName(bm) : ''}`.trim()),
+			el('span', 'cw-obj-count', bst === 3 ? 'derrotado' : bst === 2 ? 'no mapa' : 'depois dos abates'));
+		if (bm) bossRow.addEventListener('click', () => { setSprite(bm); drawDetail(); });
+		body.append(bossRow);
+		body.append(el('div', 'cw-note', h.boss.kind === 'm'
+			? `Ao completar os abates, invoque o MVP no mapa ${h.map} e derrote-o. Recompensa extra: ${h.boss.frags} fragmento(s) de ${mobName(h.boss.mob)} (${week.need || 5} = 1 card).`
+			: `Ao completar os abates, invoque o campeão no mapa ${h.map}: uma versão bem mais forte do monstro. Derrote-o para entregar.`));
+	}
 
 	// Requisitos (só aparecem se a caçada tiver)
 	const req = [];
@@ -319,13 +440,37 @@ function drawDetail() {
 		go.addEventListener('click', () => doWarp(selected.tab, selected.index, h));
 		actions.append(go);
 	}
+	if (selected.tab === 'week') {
+		const i = selected.index;
+		if (h.wstate === 0) {
+			actions.append(button2('Aceitar semanal', 'cw-btn primary', () => wsend('waccept', i, 'Semanal aceita! Ela não ocupa vaga das caçadas diárias.')));
+		} else if (h.wstate === 1 || h.wstate === 2) {
+			actions.append(abandonButton(() => wsend('wabandon', i, 'Semanal abandonada (volta para disponível, sem progresso).'), h));
+			if (needsBoss(h) || h.wstate === 2) {
+				const b = button2(h.wstate === 2 ? 'Invocar de novo' : 'Invocar chefe', 'cw-btn primary glow', () => wsend('wsummon', i, 'O chefe apareceu! Derrote-o.'));
+				b.title = `Precisa estar no mapa ${h.map}`;
+				actions.append(b);
+			} else {
+				const wait = button2(`Faltam ${totalGoal(h) - totalDone(h)}`, 'cw-btn primary', null);
+				wait.disabled = true;
+				actions.append(wait);
+			}
+		} else if (h.wstate === 3) {
+			actions.append(button2('Entregar', 'cw-btn primary glow', () => wsend('wclaim', i, 'Semanal entregue! Recompensas recebidas.')));
+		} else {
+			const done = button2('Entregue ✓', 'cw-btn', null);
+			done.disabled = true;
+			actions.append(done);
+		}
+		return;
+	}
 	if (selected.tab === 'board') {
 		const free = state.active.filter(Boolean).length < state.maxAct;
 		const accept = el('button', 'cw-btn primary', 'Aceitar caçada');
 		accept.disabled = !free;
 		if (!free) actions.prepend(el('span', 'cw-hint', `Você já tem ${state.maxAct} caçadas ativas.`));
 		accept.addEventListener('click', () => doAccept(selected.index));
-		if (state.rrDay > 0) {
+		if (state.rrDay > 0 && selected.index < 10) {  // MVP (10+) não troca
 			const reroll = el('button', 'cw-btn', `Trocar (${state.rr})`);
 			reroll.title = `Troca esta caçada por outra sorteada. Restam ${state.rr} de ${state.rrDay} trocas hoje.`;
 			reroll.disabled = state.rr < 1;
@@ -344,11 +489,22 @@ function drawDetail() {
 			message(`Abandonar perde o progresso (${totalDone(h)}/${totalGoal(h)}) e a caçada não volta para o quadro.`, 'error');
 			armed = setTimeout(() => { armed = null; abandon.textContent = 'Abandonar'; abandon.classList.remove('armed'); message(''); }, 4000);
 		});
-		const claim = el('button', 'cw-btn primary', h.complete ? 'Entregar' : `Faltam ${totalGoal(h) - totalDone(h)}`);
-		claim.disabled = !h.complete;
-		if (h.complete) claim.classList.add('glow');
-		claim.addEventListener('click', () => doClaim(selected.index));
-		actions.append(abandon, claim);
+		if (dailyNeedsBoss(h)) {
+			const slot = selected.index;
+			const sum = el('button', 'cw-btn primary glow', h.astate === 2 ? 'Invocar de novo' : 'Invocar chefe');
+			sum.title = `Precisa estar no mapa ${h.map}`;
+			sum.addEventListener('click', async () => {
+				try { parseStatus(await ask(CMD, `asummon ${slot}`, 8000)); message('O chefe apareceu! Derrote-o.', 'ok'); }
+				catch (error) { message(error.message, 'error'); }
+			});
+			actions.append(abandon, sum);
+		} else {
+			const claim = el('button', 'cw-btn primary', h.complete ? 'Entregar' : `Faltam ${totalGoal(h) - totalDone(h)}`);
+			claim.disabled = !h.complete;
+			if (h.complete) claim.classList.add('glow');
+			claim.addEventListener('click', () => doClaim(selected.index));
+			actions.append(abandon, claim);
+		}
 	}
 }
 
@@ -440,11 +596,92 @@ async function doReroll(index) {
 	}
 }
 
+function button2(text, className, onClick) {
+	const b = el('button', className, text);
+	if (onClick) b.addEventListener('click', onClick);
+	return b;
+}
+function abandonButton(onConfirm, h) {
+	const b = el('button', 'cw-btn danger', 'Abandonar');
+	let armed = null;
+	b.addEventListener('click', () => {
+		if (armed) { clearTimeout(armed); armed = null; onConfirm(); return; }
+		b.textContent = 'Clique de novo para abandonar';
+		b.classList.add('armed');
+		message(`Abandonar perde o progresso (${totalDone(h)}/${totalGoal(h)}).`, 'error');
+		armed = setTimeout(() => { armed = null; b.textContent = 'Abandonar'; b.classList.remove('armed'); message(''); }, 4000);
+	});
+	return b;
+}
+function bossMob(h) {
+	if (!h?.boss) return 0;
+	if (h.boss.kind === 'm') return h.boss.mob;
+	// campeão = o monstro mais forte dos objetivos (no tipo mapa o servidor escolhe)
+	const objs = h.objectives.filter(o => !o.map);
+	if (!objs.length) return 0;
+	return objs.reduce((a, b) => (b.level > a.level ? b : a)).id;
+}
+async function wsend(op, index, okText) {
+	if (!ask) { message('Servidor indisponível.', 'error'); return; }
+	try {
+		parseWeek(await ask(CMD, `${op} ${index}`, 8000));
+		if (okText) message(okText, 'ok');
+		refresh({ quiet: true });
+	} catch (error) { message(error.message, 'error'); }
+}
+
+// ---- Fragmentos de MVP (por conta) ----
+function drawFragList(list) {
+	if (!week.frags.length) {
+		list.append(el('div', 'cw-empty', `Nenhum fragmento ainda. Semanais com MVP como chefe dão fragmentos dele; ${week.need} fragmentos trocam pelo card do MVP.`));
+		return;
+	}
+	week.frags.forEach((f, index) => {
+		const card = el('button', 'cw-card frag' + (selected.tab === 'frag' && selected.index === index ? ' selected' : '') + (f.n >= week.need ? ' ready' : ''));
+		const body = el('div', 'cw-card-body');
+		body.append(el('div', 'cw-card-title', mobName(f.mob)));
+		const row = el('div', 'cw-card-prog');
+		row.append(bar(Math.min(f.n, week.need), week.need), el('span', '', `${f.n}/${week.need}`));
+		body.append(row);
+		card.append(body);
+		if (f.n >= week.need) card.append(el('span', 'cw-kind wk s3', 'Trocar'));
+		card.addEventListener('click', () => select('frag', index));
+		list.append(card);
+	});
+}
+function drawFragDetail() {
+	const box = $('.cw-detail');
+	const f = selected.tab === 'frag' ? week.frags[selected.index] : null;
+	box.classList.toggle('empty', !f);
+	const body = $('.cw-detail-body');
+	body.replaceChildren();
+	const actions = $('.cw-detail-actions');
+	actions.replaceChildren();
+	$('.cw-stage-map').replaceChildren();
+	$('.cw-stage').classList.remove('map-only');
+	if (!f) { $('.cw-stage-label').textContent = 'Escolha um MVP na lista.'; setSprite(0); return; }
+	$('.cw-stage-label').textContent = `MVP ${mobName(f.mob)}`;
+	body.append(el('div', 'cw-detail-title', `Fragmentos de ${mobName(f.mob)}`));
+	body.append(el('div', 'cw-detail-where', 'Guardados na conta: valem para todos os seus personagens.'));
+	const row = el('div', 'cw-card-prog');
+	row.append(bar(Math.min(f.n, week.need), week.need), el('span', '', `${f.n}/${week.need}`));
+	body.append(row);
+	body.append(el('div', 'cw-note', `${week.need} fragmentos trocam pelo card que este MVP dropa.`));
+	const trade = button2(f.n >= week.need ? 'Trocar pelo card' : `Faltam ${week.need - f.n}`, 'cw-btn primary' + (f.n >= week.need ? ' glow' : ''), async () => {
+		try {
+			parseWeek(await ask(CMD, `fragtrade ${f.mob}`, 8000));
+			message('Card recebido!', 'ok');
+		} catch (error) { message(error.message, 'error'); }
+	});
+	trade.disabled = f.n < week.need;
+	actions.append(trade);
+}
+
 async function doWarp(whichTab, index, h) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }
 	message('Teleportando...');
 	try {
-		const p = String(await ask(CMD, `warp ${whichTab === 'board' ? 'b' : 'a'} ${index}`, 8000)).split('|');
+		const p = String(await ask(CMD, `warp ${whichTab === 'board' ? 'b' : whichTab === 'week' ? 'w' : 'a'} ${index}`, 8000)).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível teleportar.');
 		// A janela fica aberta (keepOpen) e volta sozinha quando o mapa carregar.
 		message(`Boa caçada em ${mapName(h.map)}!`, 'ok');
@@ -468,7 +705,13 @@ CacadasWindow.serverEvent = function (text) {
 	const p = String(text).split(' ');
 	if (p[0] === 'open') { this.open(); return; }
 	if (p[0] === 'admin') { CacadasAdmin.open(); return; }
-	if (p[0] === 'refresh') { refresh({ quiet: !this.__active }); return; }
+	if (p[0] === 'refresh') { refresh({ quiet: !this.__active }); refreshWeek(); return; }
+	if (p[0] === 'wprog') {
+		const h = week.entries[+p[1]], o = h?.objectives[+p[2]];
+		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); CacadasTracker.update(); draw(); }
+		else refreshWeek();
+		return;
+	}
 	if (p[0] === 'prog') {
 		const h = state.active[+p[1]], o = h?.objectives[+p[2]];
 		if (o) {
@@ -501,6 +744,7 @@ CacadasWindow.open = function () {
 	keepOpen = true;
 	if (!this.__active) this.append();
 	refresh();
+	refreshWeek();
 };
 CacadasWindow.close = function () { keepOpen = false; this.remove(); };
 CacadasWindow.toggle = function () { if (this.__active) this.close(); else this.open(); };
@@ -550,11 +794,8 @@ CacadasWindow.init = function () {
 	$('.cw-admin').addEventListener('click', () => CacadasAdmin.open());
 	root().querySelectorAll('.cw-tab').forEach(t => t.addEventListener('click', () => {
 		tab = t.dataset.tab;
-		const list = currentList();
-		const first = list.findIndex(Boolean);
-		selected = { tab, index: first };
-		const h = list[first];
-		setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+		if (tab === 'week' || tab === 'frag') refreshWeek();
+		select(tab, currentList().findIndex(Boolean));
 		draw();
 	}));
 };
@@ -622,7 +863,7 @@ CacadasIcon.update = function () {
 	const badge = this.getRoot?.()?.querySelector('small');
 	if (!badge) return;
 	const active = state.active.filter(Boolean);
-	const ready = active.filter(h => h.complete).length;
+	const ready = active.filter(h => dailyReady(h) || dailyNeedsBoss(h)).length;
 	badge.textContent = ready ? String(ready) : (active.length ? `${active.length}` : '');
 	badge.classList.toggle('on', active.length > 0);
 	badge.classList.toggle('ready', ready > 0);
@@ -634,8 +875,9 @@ CacadasIcon.update = function () {
 CacadasIcon.onAppend = function () {
 	this.update();
 	if (keepOpen && !CacadasWindow.__active) CacadasWindow.append();
+	CacadasAdmin.restore?.();  // o painel também volta depois do teleporte
 	clearTimeout(iconTimer);
-	iconTimer = setTimeout(() => refresh({ quiet: true }), 2500);
+	iconTimer = setTimeout(() => { refresh({ quiet: true }); refreshWeek(); }, 2500);
 };
 
 
@@ -672,7 +914,10 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-open:hover{background:linear-gradient(#ffd97a,#e3ad45)}
 #CacadasTracker .ct-open b{padding:1px 7px;border-radius:9px;background:#3a260626;font-size:10px}
 #CacadasTracker .ct-open.ready{box-shadow:0 0 8px #5fe07a}
-#CacadasTracker.collapsed .ct-empty{display:none}`;
+#CacadasTracker.collapsed .ct-empty{display:none}
+#CacadasTracker .ct-hunt.week{border-left-color:#ffcf6e}
+#CacadasTracker .ct-name .wk{color:#ffcf6e}
+#CacadasTracker .ct-ready.boss{color:#ffcf6e}`;
 const CacadasTracker = new GUIComponent('CacadasTracker', trackerCss);
 CacadasTracker.render = () => '<div id="CacadasTracker"><div class="ct-head"><span class="ct-title">Caçadas</span>'
 	+ '<button class="ct-min" title="Recolher">−</button><button class="ct-hide" title="Esconder (volta pelo botão Rastreador da janela)">×</button></div>'
@@ -703,6 +948,7 @@ CacadasTracker.update = function () {
 	try { r = this.getRoot?.(); } catch (e) { return; }  // ainda não preparado
 	if (!r || !this._host) return;
 	const active = state.active.map((h, slot) => h && { h, slot }).filter(Boolean);
+	const weekly = week.entries.map((h, slot) => h && h.wstate >= 1 && h.wstate <= 3 && { h, slot }).filter(Boolean);
 	this._host.style.display = trackerPrefs.hidden ? 'none' : '';
 	const box = r.querySelector('#CacadasTracker');
 	if (!box) return;
@@ -717,7 +963,8 @@ CacadasTracker.update = function () {
 		if (h.noDeath) name.append(el('span', 'chal', '☠'));
 		name.append(document.createTextNode(huntTitle(h)));
 		card.append(name);
-		if (h.complete) card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
+		if (dailyNeedsBoss(h)) card.append(el('div', 'ct-ready boss', h.astate === 2 ? 'Chefe no mapa: derrote-o!' : `Abates completos: invoque o chefe em ${h.map}`));
+		else if (h.complete) card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
 		for (const o of h.objectives) {
 			const row = el('div', 'ct-obj' + (o.done >= o.goal ? ' full' : ''));
 			row.append(el('span', '', o.map ? `Monstros de ${h.map}` : mobName(o.id)), el('b', '', `${Math.min(o.done, o.goal)}/${o.goal}`));
@@ -731,7 +978,29 @@ CacadasTracker.update = function () {
 		card.addEventListener('click', () => CacadasWindow.openSlot(slot));
 		body.append(card);
 	}
-	if (!active.length) body.append(el('div', 'ct-empty', state.day ? 'Nenhuma caçada ativa.' : 'Carregando caçadas...'));
+	for (const { h, slot } of weekly) {
+		const ready = h.wstate === 3 || needsBoss(h);
+		const card = el('div', 'ct-hunt week' + (ready ? ' ready' : ''));
+		const name = el('div', 'ct-name');
+		name.append(el('span', 'wk', 'Semanal · '), document.createTextNode(huntTitle(h)));
+		card.append(name);
+		if (h.wstate === 3) card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
+		else if (h.wstate === 2) card.append(el('div', 'ct-ready boss', 'Chefe no mapa: derrote-o!'));
+		else if (needsBoss(h)) card.append(el('div', 'ct-ready boss', `Abates completos: invoque o chefe em ${h.map}`));
+		else for (const o of h.objectives) {
+			const row = el('div', 'ct-obj' + (o.done >= o.goal ? ' full' : ''));
+			row.append(el('span', '', o.map ? `Monstros de ${h.map}` : mobName(o.id)), el('b', '', `${Math.min(o.done, o.goal)}/${o.goal}`));
+			const b = el('div', 'ct-bar');
+			const i = el('i');
+			i.style.width = `${o.goal ? Math.min(100, o.done * 100 / o.goal) : 0}%`;
+			b.append(i);
+			row.append(b);
+			card.append(row);
+		}
+		card.addEventListener('click', () => CacadasWindow.openWeek(slot));
+		body.append(card);
+	}
+	if (!active.length && !weekly.length) body.append(el('div', 'ct-empty', state.day ? 'Nenhuma caçada ativa.' : 'Carregando caçadas...'));
 	const avail = state.board.filter(Boolean).length;
 	const ready = active.filter(a => a.h.complete).length;
 	const open = r.querySelector('.ct-open');
@@ -745,6 +1014,16 @@ CacadasTracker.onRemove = function () {
 	trackerPrefs.x = this._host.offsetLeft;
 	trackerPrefs.y = this._host.offsetTop;
 	trackerPrefs.save?.();
+};
+
+/** Abre a janela na semanal do slot (clique no rastreador). */
+CacadasWindow.openWeek = function (slot) {
+	tab = 'week';
+	selected = { tab: 'week', index: slot };
+	const h = week.entries[slot];
+	setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+	this.open();
+	draw();
 };
 
 /** Abre a janela já na caçada ativa do slot (clique no rastreador). */

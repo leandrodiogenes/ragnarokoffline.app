@@ -215,3 +215,21 @@
 #CacadasWindow .cw-chip.zeny { border-color: #6b5a2e; } #CacadasWindow .cw-chip.zeny b { color: #ffd77a; }
 #CacadasWindow .cw-chip.item { border-color: #5a4a6e; } #CacadasWindow .cw-chip.item b { color: #dcc7ff; }
 #CacadasWindow .cw-chip.buff { border-color: #4b6fa8; } #CacadasWindow .cw-chip.buff b, #CacadasWindow .cw-chip.buff i { color: #bfe0ff; }
+
+/* Semanal e fragmentos */
+#CacadasWindow .cw-tab.week { border-color: #8a6a2e; }
+#CacadasWindow .cw-kind.wk { background: #3a2c14; color: #ffcf6e; border-color: #9a7a35; }
+#CacadasWindow .cw-kind.wk.s3 { background: #1f3a24; color: #8ff0a0; border-color: #4fae5f; }
+#CacadasWindow .cw-kind.wk.s4 { background: #2a2e35; color: #8f877a; border-color: #4b4a46; }
+#CacadasWindow .cw-card.done { opacity: .55; }
+#CacadasWindow .cw-obj.boss { border-color: #9a7a35; background: #2d2818; }
+#CacadasWindow .cw-obj.boss .cw-obj-name { color: #ffcf6e; font-weight: bold; }
+#CacadasWindow .cw-note { color: #a99f8a; font-size: 11px; margin-top: 5px; line-height: 1.4; }
+#CacadasWindow .cw-card.frag .cw-card-title { margin-bottom: 4px; }
+
+/* Seções de MVP */
+#CacadasWindow .cw-section { display: flex; align-items: baseline; gap: 8px; margin: 10px 2px 2px; padding-top: 8px; border-top: 1px dashed #6a4a6e; }
+#CacadasWindow .cw-section span { color: #ff9ad5; font: bold 12px Georgia, serif; }
+#CacadasWindow .cw-section small { color: #8f877a; font-size: 11px; }
+#CacadasWindow .cw-card.mvp { border-color: #6a4a6e; background: linear-gradient(90deg, #2e2433, #262b33 60%); }
+#CacadasWindow .cw-card.mvp.selected { border-color: #ff9ad5; box-shadow: inset 3px 0 0 #ff9ad5; }

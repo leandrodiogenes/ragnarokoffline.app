@@ -67,6 +67,12 @@ export function parseHunt(text) {
 	hunt.autoReward = hunt.flags.includes('a');  // catálogo: recompensa pelas regras no sorteio
 	hunt.autoCount = hunt.flags.includes('q');   // catálogo: quantidade de abates pelas regras
 	hunt.fromCatalog = hunt.flags.includes('c'); // no quadro: veio do catálogo
+	hunt.weekly = hunt.flags.includes('w');      // catálogo: caçada semanal
+	// chefe final (campo 8): "c" = campeão do monstro; "m<mob>:<fragmentos>" = MVP
+	const boss = f[8] || '';
+	hunt.boss = boss === 'c' ? { kind: 'c' }
+		: boss[0] === 'm' ? (() => { const [mob, fr] = boss.slice(1).split(':').map(Number); return { kind: 'm', mob, frags: fr || 1 }; })()
+		: null;
 	return hunt;
 }
 
@@ -87,8 +93,11 @@ export function serializeHunt(h) {
 	for (const it of r.items) rw.push(`i${it.id | 0}x${Math.max(1, it.qty | 0)}`);
 	for (const b of r.buffs) rw.push(`s${b.sc | 0}:${Math.max(1, b.sec | 0)}:${b.val | 0}:${cleanLabel(b.label)}`);
 	const classes = String(h.classes || '').replace(/[^f0-9,]/g, '');
-	const flags = (h.noDeath ? 'd' : '') + (h.autoReward ? 'a' : '') + (h.autoCount ? 'q' : '');
-	return [h.type === 2 ? 2 : 1, map, h.minLv | 0, h.maxLv | 0, classes, flags, objs, rw.join(',')].join('/');
+	const flags = (h.noDeath ? 'd' : '') + (h.autoReward ? 'a' : '') + (h.autoCount ? 'q' : '') + (h.weekly ? 'w' : '');
+	const boss = !h.boss ? '' : h.boss.kind === 'm' ? `m${h.boss.mob | 0}:${Math.max(1, h.boss.frags | 0)}` : 'c';
+	const parts = [h.type === 2 ? 2 : 1, map, h.minLv | 0, h.maxLv | 0, classes, flags, objs, rw.join(',') || 'z0'];
+	if (boss) parts.push(boss);
+	return parts.join('/');
 }
 
 export function huntTitle(h) {
@@ -172,6 +181,37 @@ export const FAMILIES = [
 	{ id: 6, name: 'Gatuno' }, { id: 4046, name: 'Taekwon' }, { id: 24, name: 'Justiceiro' },
 	{ id: 25, name: 'Ninja' }, { id: 4218, name: 'Doram' }
 ];
+
+/**
+ * Classes exatas de cada família (IDs de DB/Jobs/JobConst.js; sem montarias,
+ * que são só visuais). 2ª classe e transclasse são classes DIFERENTES (Caçador
+ * ≠ Atirador de Elite). Nas 3ª, a versão vinda de transclasse conta como a
+ * mesma (o servidor normaliza). 4ª com o nome original.
+ */
+export const CLASSES = {
+	0: [[23, 'Super Aprendiz'], [4190, 'Super Aprendiz Expandido'], [4307, 'Hyper Novice']],
+	1: [[7, 'Cavaleiro'], [14, 'Templário'], [4008, 'Lorde'], [4015, 'Paladino'], [4054, 'Cavaleiro Rúnico'], [4066, 'Guardião Real'], [4252, 'Dragon Knight'], [4258, 'Imperial Guard']],
+	2: [[9, 'Bruxo'], [16, 'Sábio'], [4010, 'Arquimago'], [4017, 'Professor'], [4055, 'Arcano'], [4067, 'Feiticeiro'], [4255, 'Arch Mage'], [4261, 'Elemental Master']],
+	3: [[11, 'Caçador'], [19, 'Bardo'], [20, 'Odalisca'], [4012, 'Atirador de Elite'], [4020, 'Menestrel'], [4021, 'Cigana'], [4056, 'Sentinela'], [4068, 'Trovador'], [4069, 'Musa'], [4257, 'Windhawk'], [4263, 'Troubadour'], [4264, 'Trouvere']],
+	4: [[8, 'Sacerdote'], [15, 'Monge'], [4009, 'Sumo Sacerdote'], [4016, 'Mestre'], [4057, 'Arcebispo'], [4070, 'Shura'], [4256, 'Cardinal'], [4262, 'Inquisitor']],
+	5: [[10, 'Ferreiro'], [18, 'Alquimista'], [4011, 'Mestre-Ferreiro'], [4019, 'Criador'], [4058, 'Mecânico'], [4071, 'Bioquímico'], [4253, 'Meister'], [4259, 'Biolo']],
+	6: [[12, 'Mercenário'], [17, 'Arruaceiro'], [4013, 'Algoz'], [4018, 'Desordeiro'], [4059, 'Sicário'], [4072, 'Renegado'], [4254, 'Shadow Cross'], [4260, 'Abyss Chaser']],
+	4046: [[4047, 'Mestre Taekwon'], [4049, 'Espiritualista'], [4239, 'Star Emperor'], [4240, 'Soul Reaper'], [4302, 'Sky Emperor'], [4303, 'Soul Ascetic']],
+	24: [[4215, 'Insurgente'], [4306, 'Night Watch']],
+	25: [[4211, 'Kagerou'], [4212, 'Oboro'], [4304, 'Shinkiro'], [4305, 'Shiranui']],
+	4218: [[4308, 'Spirit Handler']]
+};
+/** Chave das listas de itens da semanal: -1 todas, id da família, ou 100000 + id da classe exata. */
+export const CLASS_KEY = 100000;
+export function classListName(key) {
+	if (key < 0) return 'Todas as classes';
+	if (key >= CLASS_KEY) {
+		const id = key - CLASS_KEY;
+		for (const list of Object.values(CLASSES)) { const c = list.find(x => x[0] === id); if (c) return c[1]; }
+		return `Classe ${id}`;
+	}
+	return FAMILIES.find(f => f.id === key)?.name || `Família ${key}`;
+}
 export const RACES = ['Amorfo', 'Morto-vivo', 'Bruto', 'Planta', 'Inseto', 'Peixe', 'Demônio', 'Humanoide', 'Anjo', 'Dragão'];
 export const ELEMENTS = ['Neutro', 'Água', 'Terra', 'Fogo', 'Vento', 'Veneno', 'Sagrado', 'Sombrio', 'Fantasma', 'Maldito'];
 export const SIZES = ['Pequeno', 'Médio', 'Grande'];

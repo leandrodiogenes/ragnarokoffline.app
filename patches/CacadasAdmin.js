@@ -29,7 +29,8 @@ import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { searchItems, item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import {
 	fmt, el, mobName, mapName, parseHunt, serializeHunt, huntTitle, minimap, itemIconImg,
-	itemArt, itemDescription, showItemInfo, FAMILIES, RACES, ELEMENTS, SIZES
+	itemArt, itemDescription, showItemInfo, FAMILIES, RACES, ELEMENTS, SIZES,
+	CLASSES, CLASS_KEY, classListName
 } from './CacadasShared.js';
 import html from './CacadasAdmin.html?raw';
 import css from './CacadasAdmin.css?raw';
@@ -57,7 +58,18 @@ let bandDirty = false;
 let sim = null;            // última simulação
 let simLevel = 0;
 let resetArm = null;
-let catalogSearchTab = 'mob';  // aba de busca do Catálogo (as Regras só buscam itens)
+let catalogSearchTab = 'mob';
+const wiOpen = new Set();  // famílias com a lista de classes aberta
+let wiSel = null;     // família selecionada na lista de itens da semanal (-1 = todas)
+let wiDirty = false;
+const KV_KEYS = ['lvup', 'wk_n', 'wk_cnt', 'wk_mult', 'wk_itn', 'wk_hp', 'wk_cat', 'frag_need'];
+const KV_MVP = ['wk_mvp_n', 'wk_mvp_pct', 'd_mvp_n', 'd_mvp_pct'];  // adm_rules 40..43
+let onlyMvp = false;     // busca de monstros: só MVPs
+let mvpIds = null;       // Map: id do MVP -> nasce em algum mapa? (adm_mvps)
+let onlyMvpMap = false;  // com "Só MVPs": só os que nascem em mapa
+let keepOpen = false;    // o jogador deixou o painel aberto (sobrevive ao teleporte)
+let genInit = false;     // faixa do "Gerar em lote" já sugerida
+let mapSort = 'name';    // busca de mapas: name | lvup | lvdown  // aba de busca do Catálogo (as Regras só buscam itens)
 let bandDelArm = null;
 let pool = null;           // [{ map, min, max, tot }] (carregado sob demanda)
 let editing = null;        // { key, idx, weight, hunt }
@@ -208,7 +220,42 @@ const storedExp = wanted => Math.round(wanted * 100 / meta.qrate);
 // ---------------------------------------------------------------------------
 // Coluna 1: busca
 // ---------------------------------------------------------------------------
+function drawSearchOptions() {
+	const box = $('.ca-sopts');
+	if (!box) return;
+	box.replaceChildren();
+	if (searchTab === 'mob') {
+		const lb = el('label', 'ca-check');
+		const cb = el('input');
+		cb.type = 'checkbox';
+		cb.checked = onlyMvp;
+		cb.addEventListener('change', () => { onlyMvp = cb.checked; drawSearch(); });
+		lb.append(cb, document.createTextNode(' Só MVPs'));
+		box.append(lb);
+		if (onlyMvp) {
+			const lb2 = el('label', 'ca-check');
+			const cb2 = el('input');
+			cb2.type = 'checkbox';
+			cb2.checked = onlyMvpMap;
+			cb2.addEventListener('change', () => { onlyMvpMap = cb2.checked; drawSearch(); });
+			lb2.append(cb2, document.createTextNode(' Só os que nascem em mapa'));
+			box.append(lb2);
+		}
+	} else if (searchTab === 'map') {
+		const sel = el('select', 'ca-select');
+		for (const [v, t] of [['name', 'Ordenar: nome'], ['lvup', 'Nível: menor → maior'], ['lvdown', 'Nível: maior → menor']]) {
+			const o = el('option', '', t);
+			o.value = v;
+			if (v === mapSort) o.selected = true;
+			sel.append(o);
+		}
+		sel.addEventListener('change', () => { mapSort = sel.value; drawSearch(); });
+		box.append(sel);
+	}
+}
+
 async function drawSearch() {
+	drawSearchOptions();
 	root().querySelectorAll('.ca-stab').forEach(t => t.classList.toggle('selected', t.dataset.tab === searchTab));
 	const q = $('.ca-search').value.trim();
 	const qlow = q.toLowerCase();
@@ -218,7 +265,28 @@ async function drawSearch() {
 		: searchTab === 'item' ? 'Nome ou ID do item' : 'Nome do mapa, ID ou um nível (ex.: 55)';
 
 	if (searchTab === 'mob') {
-		if (!q) { list.append(el('div', 'ca-hint', 'Digite o nome ou o ID de um monstro.')); return; }
+		if (onlyMvp) {
+			if (!mvpIds) {
+				list.append(el('div', 'ca-hint', 'Carregando a lista de MVPs...'));
+				try {
+					mvpIds = new Map(((await request('adm_mvps'))[0] || '').split(',').filter(Boolean)
+						.map(t => { const [id, m] = t.split(':').map(Number); return [id, m === 1]; }));
+				}
+				catch (error) { list.replaceChildren(el('div', 'ca-hint', error.message)); return; }
+				if (searchTab !== 'mob' || !onlyMvp) return;
+				list.replaceChildren();
+			}
+			const ids = [...mvpIds.keys()].filter(id => (!onlyMvpMap || mvpIds.get(id)) && (!q || String(id) === q || mobName(id).toLowerCase().includes(qlow)))
+				.sort((a, b) => mobName(a).localeCompare(mobName(b)));
+			if (!ids.length) list.append(el('div', 'ca-hint', 'Nenhum MVP encontrado.'));
+			for (const id of ids) {
+				const row = button('', 'ca-result mvp' + (preview?.kind === 'mob' && preview.id === id ? ' selected' : ''), () => showPreview('mob', id));
+				row.append(el('span', 'ca-r-name', mobName(id)), el('small', '', mvpIds.get(id) ? `MVP #${id}` : `MVP #${id} · sem mapa`));
+				list.append(row);
+			}
+			return;
+		}
+		if (!q) { list.append(el('div', 'ca-hint', 'Digite o nome ou o ID de um monstro (ou marque "Só MVPs").')); return; }
 		const out = [];
 		if (/^\d+$/.test(q) && MonsterNameTable[+q]) out.push(+q);
 		for (const [key, name] of Object.entries(MonsterNameTable)) {
@@ -259,7 +327,11 @@ async function drawSearch() {
 	const lvl = /^\d+$/.test(q) ? +q : 0;
 	const out = maps.filter(m => !q
 		|| (lvl ? (m.min <= lvl && m.max >= lvl) : (m.map.toLowerCase().includes(qlow) || mapName(m.map).toLowerCase().includes(qlow))))
-		.slice(0, 150);
+		.slice()
+		.sort((a, b) => mapSort === 'lvup' ? (a.min - b.min || a.max - b.max)
+			: mapSort === 'lvdown' ? (b.max - a.max || b.min - a.min)
+			: mapName(a.map).localeCompare(mapName(b.map)))
+		.slice(0, 200);
 	if (!out.length) list.append(el('div', 'ca-hint', 'Nenhum mapa encontrado.'));
 	for (const m of out) {
 		const row = button('', 'ca-result map' + (preview?.kind === 'map' && preview.id === m.map ? ' selected' : ''), () => showPreview('map', m.map));
@@ -332,7 +404,14 @@ async function showPreview(kind, id) {
 			const add = el('div', 'ca-pv-actions');
 			let qty = 20;
 			add.append(numberInput(qty, v => { qty = v; }, { min: 1, max: 9999, width: 70 }),
-				button('+ Objetivo', 'ca-btn primary', () => addObjective(id, qty), 'Adiciona este monstro como objetivo da caçada em edição'));
+				button('+ Objetivo', 'ca-btn primary', () => addObjective(id, qty), 'Adiciona este monstro como objetivo da caçada em edição'),
+				button('Definir como MVP final', 'ca-btn', () => {
+					ensureEditing();
+					const hh = editing.hunt;
+					hh.boss = { kind: 'm', mob: id, frags: hh.boss?.frags || 1 };
+					drawForm();
+					message(`${mobName(id)} será o chefe final. Escolha em "Quadro" se é diária (seção MVP do quadro) ou semanal.`, 'ok');
+				}, 'Este monstro vira o chefe final da caçada em edição (dá fragmentos dele)'));
 			body.append(add);
 			body.append(el('div', 'ca-sub', maps.length ? 'Onde nasce' : 'Não nasce em nenhum mapa de caça (só invocado/evento).'));
 			for (const mp of maps.slice(0, 30)) {
@@ -360,8 +439,14 @@ async function showPreview(kind, id) {
 		body.append(desc);
 		const add = el('div', 'ca-pv-actions');
 		let qty = 1;
-		add.append(numberInput(qty, v => { qty = v; }, { min: 1, max: 30000, width: 70 }),
-			button('+ Recompensa', 'ca-btn primary', () => addItem(id, qty), 'Adiciona este item às recompensas da caçada em edição'),
+		add.append(numberInput(qty, v => { qty = v; }, { min: 1, max: 30000, width: 70 }));
+		if (mode === 'rules') {
+			add.append(button('+ Itens da faixa', 'ca-btn primary', () => addItem(id, qty), 'Adiciona à faixa de nível selecionada na coluna ao lado'),
+				button('+ Extra do desafio', 'ca-btn', () => addChallengeItem(id, qty), 'Adiciona aos itens extras das caçadas desafio'));
+		} else {
+			add.append(button('+ Recompensa', 'ca-btn primary', () => addItem(id, qty), 'Adiciona este item às recompensas da caçada em edição'));
+		}
+		add.append(
 			button('Detalhes', 'ca-btn', event => showItemInfo(id, event), 'Abre a descrição do próprio jogo'));
 		body.append(add);
 		return;
@@ -414,7 +499,7 @@ function drawCatalog() {
 		const req = [];
 		if (e.hunt.minLv || e.hunt.maxLv) req.push(`Nv ${e.hunt.minLv || 1}–${e.hunt.maxLv || '∞'}`);
 		if (e.hunt.classes) req.push('classes');
-		t.append(title, el('div', 'ca-cat-sub', [e.hunt.map, ...req, (e.hunt.autoReward && e.hunt.autoCount) ? 'segue as regras' : e.hunt.autoReward ? 'recompensa auto' : e.hunt.autoCount ? 'qtd auto' : 'fixa', e.idx < 0 ? 'rascunho' : (e.weight > 0 ? `peso ${e.weight}` : 'desativada')].join(' · ')));
+		t.append(title, el('div', 'ca-cat-sub', [e.hunt.map, ...(e.hunt.weekly ? [e.hunt.boss?.kind === 'm' ? `semanal · MVP ${mobName(e.hunt.boss.mob)}` : 'semanal'] : []), ...req, (e.hunt.autoReward && e.hunt.autoCount) ? 'segue as regras' : e.hunt.autoReward ? 'recompensa auto' : e.hunt.autoCount ? 'qtd auto' : 'fixa', e.idx < 0 ? 'rascunho' : (e.weight > 0 ? `peso ${e.weight}` : 'desativada')].join(' · ')));
 		c.append(t);
 		return c;
 	};
@@ -471,11 +556,12 @@ function drawCatalog() {
 async function generateBatch() {
 	const lo = +$('.ca-gen-lo').value || 1, hi = +$('.ca-gen-hi').value || lo;
 	const qty = +$('.ca-gen-q').value || 5, dpct = +$('.ca-gen-d').value || 0;
+	const wkg = $('.ca-gen-w')?.checked ? 1 : 0;
 	message('Gerando...');
 	try {
-		const p = await request('adm_gen', `${lo} ${Math.max(lo, hi)} ${qty} ${dpct}`, 15000);
+		const p = await request('adm_gen', `${lo} ${Math.max(lo, hi)} ${qty} ${dpct} ${wkg}`, 15000);
 		const recs = (p[0] || '').split('~').filter(Boolean).map(parseHunt).filter(Boolean);
-		recs.forEach(h => { h.autoReward = true; h.autoCount = true; });  // seguem as regras (não congelam)
+		recs.forEach(h => { h.autoReward = true; h.autoCount = true; if (wkg) h.weekly = true; });  // seguem as regras (não congelam)
 		drafts.push(...recs.map(hunt => ({ key: `d${keySeq++}`, idx: -1, weight: 100, hunt })));
 		message(`${recs.length} rascunho(s) gerado(s). Revise e salve.`, 'ok');
 		if (recs.length && (!editing || editing.idx >= 0)) edit(drafts[drafts.length - recs.length]);
@@ -594,6 +680,37 @@ function drawForm() {
 		types.append(b);
 	}
 	box.append(field('Tipo', types));
+
+	// Diária x semanal; semanal pode ter chefe final (campeão ou MVP com fragmentos)
+	const kinds = el('div', 'ca-seg');
+	for (const [wk, label] of [[false, 'Diária (quadro)'], [true, 'Semanal']]) {
+		kinds.append(button(label, 'ca-seg-btn' + (!!h.weekly === wk ? ' on' : ''), () => {
+			h.weekly = wk;
+			if (wk && !h.boss) h.boss = { kind: 'c' };
+			drawForm();
+		}));
+	}
+	box.append(field('Quadro', kinds));
+	{
+		const bossSeg = el('div', 'ca-seg');
+		for (const [k, label] of [['', 'Sem chefe'], ['c', 'Campeão'], ['m', 'MVP']]) {
+			const on = (h.boss?.kind || '') === k;
+			bossSeg.append(button(label, 'ca-seg-btn' + (on ? ' on' : ''), () => {
+				h.boss = !k ? null : k === 'c' ? { kind: 'c' } : { kind: 'm', mob: h.boss?.mob || 0, frags: h.boss?.frags || 1 };
+				drawForm();
+			}));
+		}
+		box.append(field('Chefe final', bossSeg));
+		if (h.boss?.kind === 'm') {
+			const mvp = el('div', 'ca-inline');
+			mvp.append(field('MVP (ID)', numberInput(h.boss.mob, v => { h.boss.mob = v; drawForm(); }, { min: 0, max: 99999, width: 80 }),
+				el('span', 'ca-map-label', h.boss.mob ? mobName(h.boss.mob) : 'busque um monstro e use "Definir como MVP final"')),
+				field('Fragmentos', numberInput(h.boss.frags, v => { h.boss.frags = Math.max(1, v); }, { min: 1, max: 99, width: 56 })));
+			box.append(mvp);
+		} else if (h.boss?.kind === 'c') {
+			box.append(el('div', 'ca-note', 'O campeão é uma versão bem mais forte (HP × "HP do campeão" nas Regras → Semanal) do monstro de nível mais alto da caçada, com nome "Campeão ...".'));
+		}
+	}
 
 	// Mapa
 	const mapIn = el('input', 'ca-text');
@@ -909,6 +1026,32 @@ async function loadRules() {
 		const [sc, sec, val, w] = t.split(':').map(Number);
 		return { sc, sec: sec || 1800, val: val || 0, w: Number.isFinite(w) ? w : 1 };
 	}).filter(b => b.sc > 0);
+	// itens extras do desafio (campos 29..30)
+	rules.chitn = +p[29] || 0;
+	// semanal, fragmentos e atualização por nível (31..38) + itens da semanal (39)
+	KV_KEYS.forEach((k, i) => { rules[k] = +p[31 + i] || 0; });
+	KV_MVP.forEach((k, i) => { rules[k] = +p[40 + i] || 0; });
+	rules.reset_hour = +p[44] || 0;  // hora da virada (relógio do servidor)
+	rules.srvTime = p[45] || '';     // hora atual do servidor
+	// listas de itens da semanal: "índice#alvos=itens~..." (alvos: -1 todas, família, 100000+classe)
+	rules.wi = (p[39] || '').split('~').filter(Boolean).map(t => {
+		const [head, items = ''] = t.split('=');
+		const [idx, tg = ''] = head.split('#');
+		return {
+			idx: +idx,
+			targets: tg.split(',').filter(x => x !== '').map(Number),
+			items: items.split(',').filter(Boolean).map(x => {
+				const [id, qty, w] = x.split(':').map(Number);
+				return { id, qty: qty || 1, w: Number.isFinite(w) ? w : 1 };
+			}).filter(it => it.id > 0)
+		};
+	});
+	if (wiSel !== null && !rules.wi[wiSel]) wiSel = null;
+	wiDirty = false;
+	rules.chitems = (p[30] || '').split(',').filter(Boolean).map(t => {
+		const [id, qty, w] = t.split(':').map(Number);
+		return { id, qty: qty || 1, w: Number.isFinite(w) ? w : 1 };
+	}).filter(it => it.id > 0);
 	bands = (p[16] || '').split('~').filter(Boolean).map(t => {
 		const [lv, items = ''] = t.split('=');
 		return {
@@ -948,6 +1091,7 @@ function drawBands() {
 		list.append(c);
 	});
 	if (!bands.length) list.append(el('div', 'ca-hint', 'Sem faixas: as caçadas não dão item.'));
+
 }
 
 function ruleInput(key, opts) {
@@ -1059,10 +1203,22 @@ function drawRules() {
 	per.addEventListener('change', () => { rules.period = +per.value; dirty(); });
 	s0.append(
 		ruleRow('Caçadas no quadro', 'por rodada', num('board', 10, 1)),
-		ruleRow('Renovar a cada', 'horários fixos: 6 h = 0h, 6h, 12h, 18h', per),
+		ruleRow('Renovar a cada', 'de quanto em quanto tempo, a partir da hora da virada', per),
+		ruleRow('Hora da virada', `relógio do SERVIDOR${rules.srvTime ? ` (agora lá são ${rules.srvTime})` : ''} · vale também para a semanal (segunda)`, (() => {
+			const hs = el('select', 'ca-select hour');
+			for (let h = 0; h < 24; h++) {
+				const o = el('option', '', `${String(h).padStart(2, '0')}:00`);
+				o.value = String(h);
+				if (h === rules.reset_hour) o.selected = true;
+				hs.append(o);
+			}
+			hs.addEventListener('change', () => { rules.reset_hour = +hs.value; dirty(); });
+			return hs;
+		})()),
 		ruleRow('Trocas', 'por rodada', num('rr', 50)),
 		ruleRow('Ativas ao mesmo tempo', 'baixar não tira as em andamento', num('maxact', 5, 1)),
-		ruleRow('Vagas do catálogo', 'o resto é gerado automaticamente', num('cat', 100), '%'));
+		ruleRow('Vagas do catálogo', 'o resto é gerado automaticamente', num('cat', 100), '%'),
+		ruleRow('Atualizar ao subir de nível', 'troca as que sobram no quadro após subir N níveis (0 = não)', num('lvup', 100), 'níveis'));
 	box.append(s0);
 
 	// Dificuldade
@@ -1096,6 +1252,24 @@ function drawRules() {
 			numberInput(rules.chval, v => { rules.chval = v; dirty(); }, { max: 1000, width: 64 }),
 			numberInput(Math.round(rules.chsec / 60), v => { rules.chsec = Math.max(1, v) * 60; dirty(); }, { min: 1, max: 1440, width: 64 }), 'min'));
 	}
+	s3.append(ruleRow('Itens extras sorteados', 'da lista abaixo, sem repetir', num('chitn', 5)));
+	const chTotal = rules.chitems.reduce((t, it) => t + Math.max(0, it.w), 0);
+	const chRows = el('div', 'ca-rows');
+	for (const it of rules.chitems) {
+		const r = el('div', 'ca-row');
+		const name = el('span', 'ca-r-name link', clientItem(it.id)?.name || `Item #${it.id}`);
+		name.addEventListener('click', () => showPreview('item', it.id));
+		r.append(itemIconImg(it.id, 'ca-icon'), name,
+			field('qtd', numberInput(it.qty, v => { it.qty = v; dirty(); }, { min: 1, max: 30000, width: 60 })),
+			field('peso', numberInput(it.w, v => { it.w = v; dirty(); drawRules(); }, { max: 1000, width: 52 })),
+			el('span', 'ca-pct', chTotal ? `${Math.round(Math.max(0, it.w) * 100 / chTotal)}%` : '—'),
+			button('×', 'ca-x', () => { rules.chitems = rules.chitems.filter(x => x !== it); dirty(); drawRules(); }, 'Remover'));
+		ItemTooltip.attach(r.firstChild, it.id);
+		chRows.append(r);
+	}
+	if (!rules.chitems.length) chRows.append(el('div', 'ca-hint', 'Sem itens extras. Busque um item à esquerda e use "+ Extra do desafio".'));
+	else if (!rules.chitn) chRows.append(el('div', 'ca-hint', 'Coloque "Itens extras sorteados" em 1 ou mais para valer.'));
+	s3.append(chRows);
 	box.append(s3);
 
 	// Buffs aleatórios
@@ -1123,6 +1297,28 @@ function drawRules() {
 	}));
 	s4.append(list);
 	box.append(s4);
+
+	// Semanal
+	const sw = section('★', 'Semanal', 'Caçadas maiores, 1 vez por semana por personagem (vira segunda 0h), com chefe final. Não ocupam as vagas das diárias.');
+	sw.append(
+		ruleRow('Caçadas por semana', '', num('wk_n', 5, 1)),
+		ruleRow('Abates', 'em relação às diárias', num('wk_cnt', 5000, 10), '%'),
+		ruleRow('Recompensa (EXP e zeny)', 'em relação às diárias', num('wk_mult', 10000), '%'),
+		ruleRow('Itens por semanal', 'sorteados das listas da semanal', num('wk_itn', 5)),
+		ruleRow('Listas de itens da semanal', `${rules.wi.length} lista(s) · por classe`, button('Configurar…', 'ca-btn tiny primary', openWiDialog, 'Abre o editor das listas de itens da semanal')),
+		ruleRow('HP do campeão', 'em relação ao monstro normal', num('wk_hp', 100000, 100), '%'),
+		ruleRow('Vagas do catálogo semanal', 'o resto é gerado', num('wk_cat', 100), '%'),
+		ruleRow('Fragmentos por card', 'troca na aba Fragmentos da janela', num('frag_need', 100, 1)),
+		ruleRow('Semanais de MVP', 'vagas na seção de MVP (catálogo semanal com chefe MVP)', num('wk_mvp_n', 5)),
+		ruleRow('Chance de cada semanal de MVP', 'por vaga, a cada semana', num('wk_mvp_pct', 100), '%'));
+	box.append(sw);
+
+	// MVP no quadro do dia
+	const sm = section('♛', 'MVP no quadro do dia', 'Seção separada no Quadro do dia, com caçadas do catálogo DIÁRIO que têm um MVP como chefe final (dão fragmentos dele).');
+	sm.append(
+		ruleRow('Caçadas de MVP', 'vagas na seção, por rodada', num('d_mvp_n', 5)),
+		ruleRow('Chance de cada uma', 'por vaga, a cada rodada', num('d_mvp_pct', 100), '%'));
+	box.append(sm);
 
 	// Prévia
 	const s5 = section('◎', 'Prévia', 'Sorteia 20 caçadas com as regras SALVAS e mostra as médias.');
@@ -1166,7 +1362,10 @@ async function saveRules() {
 		const list = rules.bflist.filter(b => b.sc > 0 && b.w > 0)
 			.map(b => `${b.sc | 0}:${Math.max(1, b.sec | 0)}:${b.val | 0}:${b.w | 0}`).join(',');
 		if (list.length > 180) { message('Lista de buffs grande demais. Tire alguns.', 'error'); return; }
-		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'}`);
+		const chit = rules.chitems.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
+		if (chit.length > 150) { message('Itens extras do desafio demais. Tire alguns.', 'error'); return; }
+		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'} ${rules.chitn | 0} ${chit || '-'}`);
+		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
 		await loadRules();
 		sim = null;
 		drawAll();
@@ -1228,6 +1427,236 @@ function newBand() {
 	message('Faixa nova: ajuste o nível, adicione itens pela busca e clique em Salvar faixa.', 'ok');
 }
 
+function addChallengeItem(id, qty) {
+	if (!rules) return;
+	const existing = rules.chitems.find(i => i.id === id);
+	if (existing) existing.qty = qty; else rules.chitems.push({ id, qty, w: 1 });
+	if (!rules.chitn) rules.chitn = 1;
+	rulesDirty = true;
+	drawRules();
+	message(`${clientItem(id)?.name || `Item #${id}`} nos extras do desafio (clique em Salvar regras).`, 'ok');
+}
+
+/** "Arqueiro, Caçador, Mago +2" */
+function targetsLabel(targets) {
+	if (!targets.length) return 'Sem alvo (escolha para quem)';
+	if (targets.includes(-1)) return 'Todas as classes';
+	const names = targets.map(classListName);
+	return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
+}
+
+function drawWiEditor(box) {
+	box.replaceChildren();
+	const w = rules.wi[wiSel];
+	if (!w) { box.append(el('div', 'ca-empty', 'Escolha uma lista à esquerda ou crie uma com "+ Lista".')); return; }
+	const sec = section('★', 'Itens da semanal', 'A lista vale para TODOS os alvos marcados. Família = a classe base e todas as evoluções; classe exata = só aquela (na 3ª, a vinda de transclasse conta igual). O personagem junta todas as listas que valem para ele.');
+
+	// Para quem (seleção múltipla)
+	const tg = new Set(w.targets);
+	const toggle = key => {
+		if (tg.has(key)) tg.delete(key); else tg.add(key);
+		if (key === -1 && tg.has(-1)) { tg.clear(); tg.add(-1); }  // "todas" exclui o resto
+		else tg.delete(-1);
+		w.targets = [...tg];
+		wiDirty = true;
+		drawWiDialog();
+	};
+	sec.append(el('div', 'ca-sub', 'Para quem'));
+	const picker = el('div', 'ca-picker');
+	picker.append(button('Todas as classes', 'ca-chip all' + (tg.has(-1) ? ' on' : ''), () => toggle(-1)));
+	for (const fam of FAMILIES) {
+		const classes = CLASSES[fam.id] || [];
+		const anyCls = classes.some(([id]) => tg.has(CLASS_KEY + id));
+		const open = wiOpen.has(fam.id) || anyCls;
+		const fr = el('div', 'ca-pick-fam');
+		const tog = button(open ? '▾' : '▸', 'ca-famtog', () => { if (wiOpen.has(fam.id)) wiOpen.delete(fam.id); else wiOpen.add(fam.id); drawWiDialog(); },
+			`Classes exatas de ${fam.name}`);
+		if (!classes.length) tog.style.visibility = 'hidden';
+		fr.append(tog, button(`${fam.name} (família)`, 'ca-chip' + (tg.has(fam.id) ? ' on' : ''), () => toggle(fam.id),
+			`${fam.name} e todas as evoluções`));
+		picker.append(fr);
+		if (open) {
+			const cl = el('div', 'ca-pick-cls');
+			for (const [id, name] of classes) cl.append(button(name, 'ca-chip cls' + (tg.has(CLASS_KEY + id) ? ' on' : ''), () => toggle(CLASS_KEY + id)));
+			picker.append(cl);
+		}
+	}
+	sec.append(picker);
+
+	// Itens
+	sec.append(el('div', 'ca-sub', 'Itens'));
+	const total = w.items.reduce((t, it) => t + Math.max(0, it.w), 0);
+	const rows = el('div', 'ca-rows');
+	for (const it of w.items) {
+		const r = el('div', 'ca-row');
+		const nm = el('span', 'ca-r-name link', clientItem(it.id)?.name || `Item #${it.id}`);
+		nm.addEventListener('click', () => showPreview('item', it.id));
+		r.append(itemIconImg(it.id, 'ca-icon'), nm,
+			field('qtd', numberInput(it.qty, v => { it.qty = v; wiDirty = true; }, { min: 1, max: 30000, width: 60 })),
+			field('peso', numberInput(it.w, v => { it.w = v; wiDirty = true; drawWiDialog(); }, { max: 1000, width: 52 })),
+			el('span', 'ca-pct', total ? `${Math.round(Math.max(0, it.w) * 100 / total)}%` : '—'),
+			button('×', 'ca-x', () => { w.items = w.items.filter(x => x !== it); wiDirty = true; drawWiDialog(); }, 'Remover'));
+		ItemTooltip.attach(r.firstChild, it.id);
+		rows.append(r);
+	}
+	if (!w.items.length) rows.append(el('div', 'ca-hint', 'Lista vazia. Busque um item à direita e clique para adicionar.'));
+	sec.append(rows);
+
+	const ba = el('div', 'ca-pv-actions');
+	if (wiDirty) ba.append(el('span', 'ca-dirty', 'Lista alterada, não salva.'));
+	const del = button(w.idx < 0 ? 'Descartar' : 'Excluir lista', 'ca-btn danger', async () => {
+		if (w.idx < 0) { rules.wi.splice(wiSel, 1); wiSel = null; wiDirty = false; drawWiDialog(); return; }
+		if (!del.classList.contains('armed')) {
+			del.textContent = 'Clique de novo para excluir';
+			del.classList.add('armed');
+			setTimeout(() => { if (del.isConnected) { del.textContent = 'Excluir lista'; del.classList.remove('armed'); } }, 4000);
+			return;
+		}
+		try {
+			await request('adm_wi_del', String(w.idx));
+			wiSel = null;
+			await loadRules();
+			drawWiDialog();
+			message('Lista excluída.', 'ok');
+		} catch (error) { message(error.message, 'error'); }
+	});
+	ba.append(del, button('Salvar lista', 'ca-btn primary', async () => {
+		if (!w.targets.length) { message('Marque para quem a lista vale.', 'error'); return; }
+		const txt = w.items.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
+		const tgt = w.targets.join(',');
+		if (txt.length + tgt.length > 190) { message(`Lista grande demais (${txt.length + tgt.length}/190 caracteres). Divida em duas listas.`, 'error'); return; }
+		try {
+			const p = await request('adm_wi_set', `${w.idx} ${tgt} ${txt || '-'}`);
+			const idx = +p[0];
+			await loadRules();
+			wiSel = rules.wi.findIndex(x => x.idx === idx);
+			if (wiSel < 0) wiSel = null;
+			drawWiDialog();
+			drawAll();
+			message('Lista da semanal salva.', 'ok');
+		} catch (error) { message(error.message, 'error'); }
+	}));
+	sec.append(ba);
+	box.append(sec);
+}
+
+
+// ---------------------------------------------------------------------------
+// Diálogo "Itens da semanal": listas (esquerda), editor da lista (meio) e busca
+// de itens (direita). Fica dentro do painel; fecha no × ou no Esc.
+// ---------------------------------------------------------------------------
+let wiQuery = '';
+function openWiDialog() {
+	if (!rules) return;
+	let back = $('.ca-dlg-back');
+	if (!back) {
+		back = el('div', 'ca-dlg-back');
+		const dlg = el('div', 'ca-dlg');
+		const headDiv = el('div', 'ca-dlg-head');
+		headDiv.append(el('span', 'ca-dlg-title', 'Itens da semanal por classe'),
+			el('span', 'ca-dlg-sub', 'A semanal sorteia "Itens por semanal" juntando todas as listas que valem para o personagem.'),
+			button('×', 'ca-dlg-close', closeWiDialog, 'Fechar (Esc)'));
+		const body = el('div', 'ca-dlg-body');
+		const left = el('div', 'ca-dlg-col lists');
+		const mid = el('div', 'ca-dlg-col edit');
+		const right = el('div', 'ca-dlg-col search');
+		right.append(el('div', 'ca-col-head', 'Buscar itens'));
+		const q = el('input', 'ca-text ca-dlg-q');
+		q.placeholder = 'Nome ou ID do item';
+		q.maxLength = 60;
+		let timer = null;
+		q.addEventListener('input', () => { wiQuery = q.value.trim(); clearTimeout(timer); timer = setTimeout(drawWiResults, 150); });
+		right.append(q, el('div', 'ca-dlg-results'));
+		body.append(left, mid, right);
+		dlg.append(headDiv, body);
+		back.append(dlg);
+		back.addEventListener('mousedown', event => { if (event.target === back) closeWiDialog(); });
+		$('#CacadasAdmin').append(back);
+	}
+	back.style.display = '';
+	if (wiSel === null && rules.wi.length) wiSel = 0;
+	drawWiDialog();
+	drawWiResults();
+}
+function closeWiDialog() {
+	if (wiDirty) {
+		const b = $('.ca-dlg-close');
+		if (b && !b.classList.contains('armed')) {
+			b.classList.add('armed');
+			b.title = 'Clique de novo para fechar sem salvar';
+			message('Lista alterada e não salva. Clique no × de novo para fechar sem salvar.', 'error');
+			setTimeout(() => { b.classList.remove('armed'); b.title = 'Fechar (Esc)'; }, 4000);
+			return;
+		}
+		// descarta: volta ao que está no servidor
+		wiDirty = false;
+		loadRules().then(() => drawAll()).catch(() => {});
+	}
+	const back = $('.ca-dlg-back');
+	if (back) back.style.display = 'none';
+	message('');
+	drawAll();
+}
+function wiDialogOpen() { const b = $('.ca-dlg-back'); return !!b && b.style.display !== 'none'; }
+
+function drawWiDialog() {
+	if (!wiDialogOpen()) return;
+	// listas
+	const left = $('.ca-dlg-col.lists');
+	left.replaceChildren();
+	const head = el('div', 'ca-col-head');
+	head.append(el('span', '', `Listas (${rules.wi.length})`),
+		button('+ Lista', 'ca-btn tiny primary', () => {
+			if (wiDirty) { message('Salve (ou descarte) a lista atual antes de criar outra.', 'error'); return; }
+			rules.wi.push({ idx: -1, targets: [], items: [], fresh: true });
+			wiSel = rules.wi.length - 1;
+			wiDirty = true;
+			drawWiDialog();
+		}, 'Nova lista: escolha para quem ela vale e adicione itens'));
+	left.append(head);
+	if (!rules.wi.length) left.append(el('div', 'ca-hint', 'Nenhuma lista. Sem listas, as semanais não dão item.'));
+	rules.wi.forEach((w, i) => {
+		const c = button('', 'ca-band wi' + (wiSel === i ? ' selected' : '') + (w.idx < 0 ? ' draft' : ''), () => {
+			if (wiDirty && wiSel !== i) { message('Salve (ou descarte) a lista atual antes de trocar.', 'error'); return; }
+			wiSel = i;
+			drawWiDialog();
+		});
+		c.append(el('div', 'ca-band-title', targetsLabel(w.targets)), el('div', 'ca-cat-sub', `${w.items.length} item(ns)${w.idx < 0 ? ' · não salva' : ''}`));
+		if (w.items.length) {
+			const icons = el('div', 'ca-band-icons');
+			w.items.slice(0, 12).forEach(it => icons.append(itemIconImg(it.id, 'ca-icon')));
+			c.append(icons);
+		}
+		left.append(c);
+	});
+	// editor
+	drawWiEditor($('.ca-dlg-col.edit'));
+}
+
+function drawWiResults() {
+	const box = $('.ca-dlg-results');
+	if (!box) return;
+	box.replaceChildren();
+	if (!wiQuery) { box.append(el('div', 'ca-hint', 'Digite para buscar. Clique num item para pôr na lista aberta.')); return; }
+	const out = searchItems(wiQuery, 80);
+	if (!out.length) { box.append(el('div', 'ca-hint', 'Nenhum item encontrado.')); return; }
+	for (const it of out) {
+		const row = button('', 'ca-result', () => {
+			const w = rules.wi[wiSel];
+			if (!w) { message('Escolha ou crie uma lista primeiro.', 'error'); return; }
+			const ex = w.items.find(x => x.id === it.id);
+			if (ex) ex.qty += 1; else w.items.push({ id: it.id, qty: 1, w: 1 });
+			wiDirty = true;
+			drawWiDialog();
+			message(`${it.name} na lista (clique em Salvar lista).`, 'ok');
+		});
+		row.append(itemIconImg(it.id, 'ca-icon'), el('span', 'ca-r-name', it.name || `Item #${it.id}`), el('small', '', `#${it.id}`));
+		ItemTooltip.attach(row, it.id);
+		row.addEventListener('contextmenu', event => showItemInfo(it.id, event));
+		box.append(row);
+	}
+}
+
 function addBandItem(id, qty) {
 	if (bandSel < 0 || !bands[bandSel]) { message('Escolha (ou crie) uma faixa de nível primeiro.', 'error'); return; }
 	const b = bands[bandSel];
@@ -1256,6 +1685,7 @@ async function runSim() {
 const CMDS = [
 	{ id: 'reset', label: 'Novo quadro', title: 'Sorteia um quadro novo agora (como @cacadasreset)' },
 	{ id: 'resetd', label: 'Novo quadro ☠', title: 'Quadro novo com todas as caçadas como desafio sem morrer (como @cacadasreset desafio)' },
+	{ id: 'week', label: 'Nova semana', title: 'Sorteia as semanais de novo agora (no seu personagem)' },
 	{ id: 'rerolls', label: 'Zerar trocas', title: 'Devolve as trocas desta rodada' },
 	{ id: 'complete', label: 'Completar ativas', title: 'TESTE: completa o progresso das caçadas ativas para testar a entrega' },
 	{ id: 'clearact', label: 'Limpar ativas', title: 'Remove todas as caçadas ativas (sem recompensa)', danger: true }
@@ -1337,10 +1767,16 @@ CacadasAdmin.setTransport = fn => { ask = fn; };
 CacadasAdmin.onCatalogChange = null;
 
 CacadasAdmin.open = async function () {
+	keepOpen = true;
 	if (!this.__active) this.append();
 	message('Carregando o catálogo...');
 	try {
 		await loadMeta();
+		if (!genInit) {  // sugere a faixa do lote pelo nível do personagem (só na 1ª vez)
+			$('.ca-gen-lo').value = String(Math.max(1, meta.lv - 5));
+			$('.ca-gen-hi').value = String(meta.lv + 10);
+			genInit = true;
+		}
 		await loadList();
 		await loadAutos();
 		if (mode === 'rules') await loadRules();
@@ -1349,7 +1785,19 @@ CacadasAdmin.open = async function () {
 	drawAll();
 	drawSearch();
 };
-CacadasAdmin.close = function () { this.remove(); };
+CacadasAdmin.close = function () { keepOpen = false; this.remove(); };
+/**
+ * Teleporte (Fly Wing, warp) desmonta todas as janelas. O ícone das Caçadas é
+ * remontado a cada mapa pronto e chama isto: se o jogador deixou o painel
+ * aberto, ele volta com tudo como estava (dados ficam na memória do módulo).
+ * Não pede nada ao servidor aqui: no carregamento do mapa a resposta se perderia.
+ */
+CacadasAdmin.restore = function () {
+	if (!keepOpen || this.__active) return;
+	this.append();
+	drawAll();
+	drawSearch();
+};
 
 CacadasAdmin.init = function () {
 	this._host.style.left = `${position.x}px`;
@@ -1380,12 +1828,12 @@ CacadasAdmin.init = function () {
 };
 
 CacadasAdmin.onAppend = function () {
+	// Renderer.stop() limpa os callbacks no teleporte: registra de novo.
 	Renderer.render(renderSprite);
-	$('.ca-gen-lo').value = String(Math.max(1, meta.lv - 5));
-	$('.ca-gen-hi').value = String(meta.lv + 10);
 };
 
 CacadasAdmin.onKeyDown = function (event) {
+	if (event.key === 'Escape' && wiDialogOpen()) { closeWiDialog(); return false; }
 	if (event.key === 'Escape') { this.close(); return false; }
 	return true;
 };

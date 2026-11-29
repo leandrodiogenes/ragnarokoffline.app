@@ -20,19 +20,34 @@
 //   5 flags     "d" = desafio sem morrer (morreu com ela ativa = falha);
 //               "a" = (catálogo) recompensa recalculada pelas regras ao sortear;
 //               "q" = (catálogo) quantidade de abates sorteada pelas regras;
-//               "c" = (no quadro) a caçada veio do catálogo
+//               "c" = (no quadro) a caçada veio do catálogo;
+//               "w" = (catálogo) caçada SEMANAL (só entra no quadro semanal)
 //   6 objetivos tipo 1: "id:qtd:nv,id:qtd:nv" (sem ordem); tipo 2: "qtd"
 //   7 recompensas "b<exp base>,j<exp classe>,z<zeny>,i<item>x<qtd>,s<SC>:<seg>:<val>:<rótulo>" (lista)
+//   8 chefe     (opcional) "" = nenhum; "c" = campeão (versão forte do monstro mais forte);
+//               "m<mob>:<fragmentos>" = MVP como chefe final, dá fragmentos dele
 // Os valores de EXP gravados são divididos pelo quest_exp_rate: o getexp da
 // entrega multiplica por ele (o jogador recebe gravado × rate).
 //
 // ---- Variáveis permanentes do personagem ------------------------------------
-//   cc_day        rodada do quadro atual: AAAAMMDD*100 + (hora / período)
+//   cc_day        rodada do quadro atual: dia*100 + bloco (dia contado a partir da hora da virada)
 //   cc_bd$[i]     quadro do dia; "" = já aceita
 //   cc_ac$[s]     caçadas ativas (slot s); "" = livre
 //   cc_pg$[s]     progresso do slot s: "n,n,n" (um por objetivo)
 //   cc_done       total de caçadas concluídas (estatística / rank futuro)
 //   cc_rru        trocas (reroll) do quadro já usadas hoje
+//   cc_bdlv       nível do personagem quando o quadro foi sorteado (atualiza ao subir)
+//   cc_bd$[10..14] seção "Caçadas de MVP" do quadro (catálogo diário com chefe MVP)
+//   cc_as[s]      chefe da ativa s: 0 = ainda não, 2 = invocado, 3 = derrotado; @cc_ag[s] = GID
+//
+// ---- Semanal (por personagem) -------------------------------------------------
+//   cc_wk         semana do quadro semanal (segunda 0h); cc_wlv = nível no sorteio
+//   cc_wr$[i]     registro da semanal i (0..4 comuns, 5..9 de MVP); cc_wp$[i] progresso
+//   cc_ws[i]      0 disponível, 1 ativa, 2 campeão invocado, 3 pronta, 4 entregue
+//   @cc_wg[i]     GID do campeão invocado (temporário)
+// ---- Fragmentos de MVP (por CONTA) ----------------------------------------------
+//   #ccf_<mob>    fragmentos daquele MVP; #ccf_list$ = "|mob|mob|"
+//   N fragmentos (frag_need) trocam pelo card do MVP (o card que ele dropa).
 //
 // ---- Catálogo (Painel Admin) — variáveis GLOBAIS permanentes ----------------
 //   $cc_cat$[i]   registro da caçada (mesmo formato acima); "" = apagada
@@ -47,6 +62,7 @@
 //   $cc_r_buffs = 1 liga: $cc_r_chbonus (% a mais no desafio), $cc_r_chsc/_chsec/_chval
 //   (buff do desafio; SC 0 = nenhum), $cc_r_bfpct (% de caçadas com buff aleatório) e
 //   $cc_bf$ = "sc:seg:val:peso,..." (lista sorteada).
+//   $cc_r_chitn / $cc_r_chit$ = itens EXTRAS do desafio: quantos sortear e "id:qtd:peso,...".
 //   $cc_it_lv[i] / $cc_it$[i]  tabela de itens: faixa "até Nv" e "id:qtd:peso,..."
 //     (vazia = a tabela padrão abaixo). Tudo vale ao vivo (S_LoadRules).
 // O quadro tira `catalog_share`% das vagas do catálogo (entre as caçadas que o
@@ -194,8 +210,58 @@ OnReset:
 	dispbottom "@@event cacadas refresh";
 	end;
 
+// rand que nunca derruba o script. Este rAthena ABORTA a execução (e o pedido
+// da janela fica sem resposta) quando o intervalo não tem sorteio possível:
+// rand(0), rand(1) e rand(a, a) dão "range (0) is too small".
+// S_Rnd(n, onde)   -> 0..n-1  (n <= 1 devolve 0)
+// S_Rnd2(a, b)     -> a..b    (a >= b devolve o menor)
+S_Rnd:
+	if (getarg(0) <= 1) {
+		if (getarg(0) < 1) debugmes "[cacadas] rand(" + getarg(0) + ") evitado em " + getarg(1);
+		return 0;
+	}
+	return rand(getarg(0));
+S_Rnd2:
+	if (getarg(0) >= getarg(1)) return min(getarg(0), getarg(1));
+	return rand(getarg(0), getarg(1));
+
+// Config extra do painel (chave -> número), em $cc_k_<chave>$; vazio = padrão.
+S_Cfg:
+	.@v$ = getd("$cc_k_" + getarg(0) + "$");
+	if (.@v$ == "") return getarg(1);
+	return atoi(.@v$);
+
 // Regras efetivas = padrões (Settings) sobrescritos pelas do painel, se houver.
 S_LoadRules:
+	// semanal, fragmentos e atualização por nível
+	.lvup      = cap_value(callsub(S_Cfg, "lvup", 5), 0, 100);
+	.wk_n      = cap_value(callsub(S_Cfg, "wk_n", 3), 1, 5);
+	.wk_cnt    = cap_value(callsub(S_Cfg, "wk_cnt", 300), 10, 5000);
+	.wk_mult   = cap_value(callsub(S_Cfg, "wk_mult", 300), 0, 10000);
+	.wk_itn    = cap_value(callsub(S_Cfg, "wk_itn", 2), 0, 5);
+	.wk_hp     = cap_value(callsub(S_Cfg, "wk_hp", 1000), 100, 100000);
+	.wk_cat    = cap_value(callsub(S_Cfg, "wk_cat", 70), 0, 100);
+	.frag_need = cap_value(callsub(S_Cfg, "frag_need", 5), 1, 100);
+	// seções de MVP: quantas vagas e a chance de cada uma vir (do catálogo com chefe MVP)
+	.wk_mvp_n   = cap_value(callsub(S_Cfg, "wk_mvp_n", 1), 0, 5);
+	.wk_mvp_pct = cap_value(callsub(S_Cfg, "wk_mvp_pct", 50), 0, 100);
+	.d_mvp_n    = cap_value(callsub(S_Cfg, "d_mvp_n", 1), 0, 5);
+	.d_mvp_pct  = cap_value(callsub(S_Cfg, "d_mvp_pct", 20), 0, 100);
+	.rst_h      = cap_value(callsub(S_Cfg, "reset_hour", 0), 0, 23);  // hora da virada (diária e semanal)
+	// listas de itens da semanal: $cc_wi$[k] = "<alvos>=id:qtd:peso,..."
+	// alvos = lista "a,b,c": -1 = todas; id base = família inteira; 100000 + id = classe exata
+	// (o formato antigo, um alvo só, continua valendo). .wi_n = quantas.
+	deletearray .wi_ix; deletearray .wi_tg$; deletearray .wi_it$;
+	.wi_n = 0;
+	for (.@i = 0; .@i < getarraysize($cc_wi$); .@i++) {
+		if ($cc_wi$[.@i] == "") continue;
+		deletearray .@kv$;
+		explode(.@kv$, $cc_wi$[.@i], "=");
+		.wi_ix[.wi_n] = .@i;
+		.wi_tg$[.wi_n] = .@kv$[0];
+		.wi_it$[.wi_n] = .@kv$[1];
+		.wi_n++;
+	}
 	.below = .d_below; .above = .d_above; .exp_bonus = .d_exp; .zeny_mul = .d_zeny; .ch_pct = .d_ch;
 	.c1a = .d_c1a; .c1b = .d_c1b; .c2a = .d_c2a; .c2b = .d_c2b; .c3a = .d_c3a; .c3b = .d_c3b;
 	.p_single = .d_psingle; .p_map = .d_pmap; .it_n = .d_itn;
@@ -220,6 +286,23 @@ S_LoadRules:
 		.ch_bonus = cap_value($cc_r_chbonus, 0, 1000); .ch_sc = $cc_r_chsc;
 		.ch_sec = max(1, $cc_r_chsec); .ch_val = $cc_r_chval;
 		.bf_pct = cap_value($cc_r_bfpct, 0, 100); .@bfl$ = $cc_bf$;
+	}
+	// itens extras do desafio
+	.ch_itn = 0; .@chit$ = "";
+	if ($cc_r_buffs) { .ch_itn = cap_value($cc_r_chitn, 0, 5); .@chit$ = $cc_r_chit$; }
+	deletearray .chi_id; deletearray .chi_q; deletearray .chi_w;
+	.chi_n = 0; .chi_sum = 0;
+	deletearray .@cx$;
+	explode(.@cx$, .@chit$, ",");
+	for (.@i = 0; .@i < getarraysize(.@cx$); .@i++) {
+		deletearray .@kv$;
+		explode(.@kv$, .@cx$[.@i], ":");
+		if (atoi(.@kv$[0]) < 1) continue;
+		.chi_id[.chi_n] = atoi(.@kv$[0]);
+		.chi_q[.chi_n] = max(1, atoi(.@kv$[1]));
+		.chi_w[.chi_n] = (getarraysize(.@kv$) > 2) ? max(0, atoi(.@kv$[2])) : 1;
+		.chi_sum += .chi_w[.chi_n];
+		.chi_n++;
 	}
 	deletearray .bfl_sc; deletearray .bfl_sec; deletearray .bfl_val; deletearray .bfl_w;
 	.bfl_n = 0; .bfl_sum = 0;
@@ -255,6 +338,13 @@ S_BuffToken:
 		if (.bf_sc[.@i] == .@sc) { .@lb$ = replacestr(.bf_lb$[.@i], "{v}", "" + .@val); break; }
 	return ",s" + .@sc + ":" + .@sec + ":" + .@val + ":" + .@lb$ + " por " + max(1, .@sec / 60) + " min";
 
+// Listas de itens da semanal para o painel: "índice#alvos=itens~..."
+S_WiList:
+	.@o$ = "";
+	for (.@i = 0; .@i < .wi_n; .@i++)
+		.@o$ += (.@i ? "~" : "") + .wi_ix[.@i] + "#" + .wi_tg$[.@i] + "=" + .wi_it$[.@i];
+	return .@o$;
+
 // Copia a tabela efetiva para as globais antes da 1ª edição pelo painel.
 S_OwnItemTable:
 	if (getarraysize($cc_it_lv) > 0) return;
@@ -273,12 +363,13 @@ OnRequest:
 	if (.@req < 1) end;
 	.@op$ = .@atcmd_parameters$[1];
 	callsub S_EnsureBoard;
+	callsub S_EnsureWeek;
 	if (.@op$ == "status") {
 		.@out$ = callsub(S_Status);
 	} else if (.@op$ == "accept") {
 		.@i = atoi(.@atcmd_parameters$[2]);
 		.@slot = callsub(S_FreeSlot);
-		if (.@i < 0 || .@i >= .board || cc_bd$[.@i] == "") {
+		if (.@i < 0 || (.@i >= .board && (.@i < 10 || .@i >= 15)) || cc_bd$[.@i] == "") {
 			.@out$ = "err|Essa caça já foi aceita ou não existe mais.";
 		} else if (.@slot < 0) {
 			.@out$ = "err|Você já tem " + .max_act + " caçadas ativas. Entregue ou abandone uma.";
@@ -288,6 +379,7 @@ OnRequest:
 				.@out$ = "err|" + .@why$;
 			} else {
 				cc_ac$[.@slot] = cc_bd$[.@i];
+				cc_as[.@slot] = 0;
 				cc_pg$[.@slot] = callsub(S_ZeroProgress, cc_bd$[.@i]);
 				cc_bd$[.@i] = "";
 				.@out$ = callsub(S_Status);
@@ -300,6 +392,7 @@ OnRequest:
 		} else {
 			cc_ac$[.@s] = "";
 			cc_pg$[.@s] = "";
+			cc_as[.@s] = 0;
 			.@out$ = callsub(S_Status);
 		}
 	} else if (.@op$ == "claim") {
@@ -308,7 +401,10 @@ OnRequest:
 			.@out$ = "err|Nenhuma caçada nesse espaço.";
 		} else if (!callsub(S_IsDone, cc_ac$[.@s], cc_pg$[.@s])) {
 			.@out$ = "err|Essa caçada ainda não terminou.";
+		} else if (callsub(S_HasBoss, cc_ac$[.@s]) && cc_as[.@s] != 3) {
+			.@out$ = "err|Derrote o chefe final primeiro (invoque pela janela, no mapa da caçada).";
 		} else {
+			.@claimed$ = cc_ac$[.@s];
 			.@why$ = callsub(S_ReqFail, cc_ac$[.@s]);
 			if (.@why$ == "")
 				.@why$ = callsub(S_Pay, cc_ac$[.@s]);
@@ -317,7 +413,9 @@ OnRequest:
 			} else {
 				cc_ac$[.@s] = "";
 				cc_pg$[.@s] = "";
+				cc_as[.@s] = 0;
 				cc_done++;
+				callsub S_GiveFrags, .@claimed$;
 				.@out$ = callsub(S_Status);
 			}
 		}
@@ -347,14 +445,89 @@ OnRequest:
 				.@out$ = callsub(S_Status);
 			}
 		}
+	} else if (.@op$ == "wstatus") {
+		.@out$ = callsub(S_WeekStatus);
+	} else if (.@op$ == "waccept" || .@op$ == "wabandon" || .@op$ == "wsummon" || .@op$ == "wclaim") {
+		.@i = atoi(.@atcmd_parameters$[2]);
+		.@rec$ = "";
+		if (.@i >= 0 && .@i < 10) .@rec$ = cc_wr$[.@i];  // (sem "? :": avaliaria cc_wr$[-1])
+		.@out$ = "";
+		if (.@rec$ == "") {
+			.@out$ = "err|Caçada semanal não encontrada.";
+		} else if (.@op$ == "waccept") {
+			.@why$ = callsub(S_ReqFail, .@rec$);
+			if (cc_ws[.@i] != 0) .@out$ = "err|Essa semanal já foi aceita.";
+			else if (.@why$ != "") .@out$ = "err|" + .@why$;
+			else { cc_ws[.@i] = 1; cc_wp$[.@i] = callsub(S_ZeroProgress, .@rec$); }
+		} else if (.@op$ == "wabandon") {
+			if (cc_ws[.@i] < 1 || cc_ws[.@i] > 3) .@out$ = "err|Essa semanal não está ativa.";
+			else { cc_ws[.@i] = 0; cc_wp$[.@i] = ""; }
+		} else if (.@op$ == "wsummon") {
+			deletearray .@f$;
+			explode(.@f$, .@rec$, "/");
+			if (cc_ws[.@i] == 1 && !callsub(S_IsDone, .@rec$, cc_wp$[.@i])) .@out$ = "err|Complete os abates primeiro.";
+			else if (cc_ws[.@i] != 1 && cc_ws[.@i] != 2) .@out$ = "err|Não há chefe para invocar nesta semanal.";
+			else if (cc_ws[.@i] == 2 && mobcount(.@f$[1], strnpcinfo(3) + "::OnChampDead") > 0) .@out$ = "err|O chefe já está no mapa " + .@f$[1] + ".";
+			else if (strcharinfo(3) != .@f$[1]) .@out$ = "err|Vá para " + .@f$[1] + " para invocar o chefe.";
+			else {
+				.@gid = callsub(S_SpawnBoss, .@rec$);
+				if (.@gid < 1) .@out$ = "err|Não achei o monstro do chefe.";
+				else { @cc_wg[.@i] = .@gid; cc_ws[.@i] = 2; }
+			}
+		} else if (.@op$ == "wclaim") {
+			if (cc_ws[.@i] != 3) .@out$ = "err|Essa semanal ainda não terminou.";
+			else {
+				.@why$ = callsub(S_ReqFail, .@rec$);
+				if (.@why$ == "") .@why$ = callsub(S_Pay, .@rec$);
+				if (.@why$ != "") .@out$ = "err|" + .@why$;
+				else {
+					cc_ws[.@i] = 4;
+					cc_done++;
+					deletearray .@f$;
+					explode(.@f$, .@rec$, "/");
+					callsub S_GiveFrags, .@rec$;
+				}
+			}
+		}
+		if (.@out$ == "") .@out$ = callsub(S_WeekStatus);
+	} else if (.@op$ == "asummon") {
+		.@s = atoi(.@atcmd_parameters$[2]);
+		.@rec$ = "";
+		if (.@s >= 0 && .@s < 5) .@rec$ = cc_ac$[.@s];
+		deletearray .@f$;
+		explode(.@f$, .@rec$, "/");
+		if (.@rec$ == "" || .@f$[8] == "") .@out$ = "err|Essa caçada não tem chefe.";
+		else if (!callsub(S_IsDone, .@rec$, cc_pg$[.@s])) .@out$ = "err|Complete os abates primeiro.";
+		else if (cc_as[.@s] == 3) .@out$ = "err|O chefe já foi derrotado: entregue a caçada.";
+		else if (cc_as[.@s] == 2 && mobcount(.@f$[1], strnpcinfo(3) + "::OnChampDead") > 0) .@out$ = "err|O chefe já está no mapa " + .@f$[1] + ".";
+		else if (strcharinfo(3) != .@f$[1]) .@out$ = "err|Vá para " + .@f$[1] + " para invocar o chefe.";
+		else {
+			.@gid = callsub(S_SpawnBoss, .@rec$);
+			if (.@gid < 1) .@out$ = "err|Não achei o monstro do chefe.";
+			else { @cc_ag[.@s] = .@gid; cc_as[.@s] = 2; .@out$ = callsub(S_Status); }
+		}
+	} else if (.@op$ == "fragtrade") {
+		.@mob = atoi(.@atcmd_parameters$[2]);
+		.@have = getd("#ccf_" + .@mob);
+		.@card = callsub(S_MobCard, .@mob);
+		if (.@mob < 1 || .@have < .frag_need) .@out$ = "err|Fragmentos insuficientes (" + .@have + "/" + .frag_need + ").";
+		else if (.@card < 1) .@out$ = "err|Esse monstro não tem card para trocar.";
+		else if (!checkweight(.@card, 1)) .@out$ = "err|Sem peso ou espaço na mochila.";
+		else {
+			setd "#ccf_" + .@mob, .@have - .frag_need;
+			getitem .@card, 1;
+			dispbottom "Fragmentos trocados: " + getitemname(.@card) + "!";
+			.@out$ = callsub(S_WeekStatus);
+		}
 	} else if (.@op$ == "warp") {
 		// Teleporte para o mapa de uma caçada do quadro ("b") ou ativa ("a").
 		// Só vai para o mapa que a própria caçada pede (o servidor confere).
 		.@where$ = .@atcmd_parameters$[2];
 		.@i = atoi(.@atcmd_parameters$[3]);
 		.@rec$ = "";
-		if (.@where$ == "b" && .@i >= 0 && .@i < .board) .@rec$ = cc_bd$[.@i];
+		if (.@where$ == "b" && .@i >= 0 && .@i < 15) .@rec$ = cc_bd$[.@i];
 		if (.@where$ == "a" && .@i >= 0 && .@i < 5) .@rec$ = cc_ac$[.@i];
+		if (.@where$ == "w" && .@i >= 0 && .@i < 10) .@rec$ = cc_wr$[.@i];
 		if (!.tp_on) {
 			.@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
 		} else if (.@rec$ == "") {
@@ -463,11 +636,13 @@ S_Admin:
 		.@q = cap_value(atoi(.@p$[2]), 1, 20);
 		.@dpct = 0;
 		if (.@np > 3) .@dpct = cap_value(atoi(.@p$[3]), 0, 100);
+		.@wkg = 0;  // 1 = gerar SEMANAIS (mais abates, campeão)
+		if (.@np > 4) .@wkg = atoi(.@p$[4]) ? 1 : 0;
 		.@used$ = "|";
 		.@o$ = "";
 		freeloop(1);
 		for (.@i = 0; .@i < .@q; .@i++) {
-			.@rec$ = callsub(S_Gen, .@used$, rand(.@lo, .@hi), (rand(100) < .@dpct), .@lo, .@hi);
+			.@rec$ = callsub(S_Gen, .@used$, callsub(S_Rnd2, .@lo, .@hi), (rand(100) < .@dpct), .@lo, .@hi, .@wkg);
 			if (.@rec$ == "") continue;
 			deletearray .@f$;
 			explode(.@f$, .@rec$, "/");
@@ -513,6 +688,9 @@ S_Admin:
 	if (.@op$ == "adm_mobmaps") {
 		// onde um monstro nasce: "mapa:qtd~..."
 		.@mid$ = .@p$[0];
+		// MVP: não está no pool de caça; usa a lista de spawns dos MVPs (gen_pool)
+		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++)
+			if ($@cc_mvp[.@i] == atoi(.@mid$)) return "ok|" + .@mid$ + "|" + replacestr($@cc_mvpsp$[.@i], ",", "~");
 		.@o$ = "";
 		for (.@m = 0; .@m < .pool; .@m++) {
 			if (!compare("," + .pmob$[.@m], "," + .@mid$ + ":")) continue;
@@ -535,6 +713,20 @@ S_Admin:
 			callsub S_EnsureBoard, (.@c$ == "resetd");
 			dispbottom "@@event cacadas refresh";
 			return "ok|Quadro novo sorteado" + (.@c$ == "resetd" ? " (todas como desafio ☠)." : ".");
+		}
+		if (.@c$ == "week") {
+			cc_wk = 0;
+			callsub S_EnsureWeek;
+			dispbottom "@@event cacadas refresh";
+			return "ok|Semanais sorteadas de novo.";
+		}
+		if (.@c$ == "frag") {
+			// teste: +1 fragmento de um MVP (adm_cmd frag <mob>)
+			.@mob = atoi(.@p$[1]);
+			if (getmonsterinfo(.@mob, MOB_LV) < 0) return "err|Monstro inexistente.";
+			setd "#ccf_" + .@mob, getd("#ccf_" + .@mob) + 1;
+			if (!compare(#ccf_list$, "|" + .@mob + "|")) #ccf_list$ = (#ccf_list$ == "" ? "|" : #ccf_list$) + .@mob + "|";
+			return "ok|+1 fragmento de " + getmonsterinfo(.@mob, MOB_NAME) + ".";
 		}
 		if (.@c$ == "rerolls") {
 			cc_rru = 0;
@@ -572,6 +764,57 @@ S_Admin:
 		}
 		return "err|Comando desconhecido.";
 	}
+	if (.@op$ == "adm_mvps") {
+		.@o$ = "";
+		// "id:1" = nasce em algum mapa; "id:0" = só invocado/instância/evento
+		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++)
+			.@o$ += (.@i ? "," : "") + $@cc_mvp[.@i] + ":" + ($@cc_mvpsp$[.@i] != "" ? 1 : 0);
+		return "ok|" + .@o$;
+	}
+	if (.@op$ == "adm_kv_set") {
+		// adm_kv_set <chave> <valor>  (só as chaves conhecidas)
+		.@k$ = .@p$[0];
+		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
+		setd "$cc_k_" + .@k$ + "$", "" + atoi(.@p$[1]);
+		callsub S_LoadRules;
+		return "ok|";
+	}
+	if (.@op$ == "adm_wi_set") {
+		// adm_wi_set <índice|-1> <alvos a,b,c> <id:qtd:peso,...|->  (salva uma lista; -1 = nova)
+		if (.@np < 2) return "err|Pedido incompleto.";
+		.@idx = atoi(.@p$[0]);
+		.@tg$ = .@p$[1];
+		.@items$ = (.@np > 2 && .@p$[2] != "-") ? .@p$[2] : "";
+		deletearray .@tt$;
+		explode(.@tt$, .@tg$, ",");
+		if (getarraysize(.@tt$) < 1) return "err|Escolha para quem é a lista.";
+		.@tg2$ = "";
+		for (.@k = 0; .@k < getarraysize(.@tt$); .@k++)
+			.@tg2$ += (.@k ? "," : "") + atoi(.@tt$[.@k]);
+		deletearray .@chk$;
+		explode(.@chk$, .@items$, ",");
+		for (.@k = 0; .@k < getarraysize(.@chk$); .@k++) {
+			deletearray .@kv$;
+			explode(.@kv$, .@chk$[.@k], ":");
+			if (getitemname(atoi(.@kv$[0])) == "null") return "err|Item " + .@kv$[0] + " não existe.";
+		}
+		if (.@idx < 0) {
+			.@n = getarraysize($cc_wi$);
+			for (.@idx = 0; .@idx < .@n; .@idx++)
+				if ($cc_wi$[.@idx] == "") break;
+		}
+		if (.@idx > 200) return "err|Listas demais.";
+		$cc_wi$[.@idx] = .@tg2$ + "=" + .@items$;
+		callsub S_LoadRules;
+		return "ok|" + .@idx;
+	}
+	if (.@op$ == "adm_wi_del") {
+		.@idx = atoi(.@p$[0]);
+		if (.@idx < 0 || .@idx >= getarraysize($cc_wi$)) return "err|Lista não encontrada.";
+		$cc_wi$[.@idx] = "";
+		callsub S_LoadRules;
+		return "ok|";
+	}
 	if (.@op$ == "adm_rules") {
 		.@o$ = "";
 		for (.@i = 0; .@i < getarraysize(.rw_lv); .@i++)
@@ -580,7 +823,12 @@ S_Admin:
 			+ "|" + .c1a + "|" + .c1b + "|" + .c2a + "|" + .c2b + "|" + .c3a + "|" + .c3b
 			+ "|" + .p_single + "|" + .p_map + "|" + .ch_pct + "|" + .it_n + "|" + $cc_r_set + "|" + (getarraysize($cc_it_lv) > 0) + "|" + .@o$
 			+ "|" + .board + "|" + .max_act + "|" + .rr_day + "|" + .cat_pct + "|" + .period + "|" + $cc_r_round
-			+ "|" + .ch_bonus + "|" + .ch_sc + "|" + .ch_sec + "|" + .ch_val + "|" + .bf_pct + "|" + ($cc_r_buffs ? $cc_bf$ : "");
+			+ "|" + .ch_bonus + "|" + .ch_sc + "|" + .ch_sec + "|" + .ch_val + "|" + .bf_pct + "|" + ($cc_r_buffs ? $cc_bf$ : "")
+			+ "|" + .ch_itn + "|" + ($cc_r_buffs ? $cc_r_chit$ : "")
+			+ "|" + .lvup + "|" + .wk_n + "|" + .wk_cnt + "|" + .wk_mult + "|" + .wk_itn + "|" + .wk_hp + "|" + .wk_cat + "|" + .frag_need
+			+ "|" + callsub(S_WiList)
+			+ "|" + .wk_mvp_n + "|" + .wk_mvp_pct + "|" + .d_mvp_n + "|" + .d_mvp_pct + "|" + .rst_h
+			+ "|" + gettime(DT_HOUR) + ":" + (gettime(DT_MINUTE) < 10 ? "0" : "") + gettime(DT_MINUTE);  // hora atual do servidor (45)
 	}
 	if (.@op$ == "adm_rules_set") {
 		// below above exp zeny c1a c1b c2a c2b c3a c3b psingle pmap ch itn
@@ -653,14 +901,25 @@ S_Admin:
 		return "ok|";
 	}
 	if (.@op$ == "adm_buffs_set") {
-		// adm_buffs_set <bônus%> <sc> <seg> <val> <chance%> <sc:seg:val:peso,...|->
+		// adm_buffs_set <bônus%> <sc> <seg> <val> <chance%> <sc:seg:val:peso,...|-> [<itens do desafio> <id:qtd:peso,...|->]
 		if (.@np < 5) return "err|Pedido incompleto.";
+		if (.@np > 7 && .@p$[7] != "-") {
+			deletearray .@chk$;
+			explode(.@chk$, .@p$[7], ",");
+			for (.@k = 0; .@k < getarraysize(.@chk$); .@k++) {
+				deletearray .@kv$;
+				explode(.@kv$, .@chk$[.@k], ":");
+				if (getitemname(atoi(.@kv$[0])) == "null") return "err|Item " + .@kv$[0] + " não existe.";
+			}
+		}
 		$cc_r_chbonus = cap_value(atoi(.@p$[0]), 0, 1000);
 		$cc_r_chsc = max(0, atoi(.@p$[1]));
 		$cc_r_chsec = cap_value(atoi(.@p$[2]), 1, 86400);
 		$cc_r_chval = atoi(.@p$[3]);
 		$cc_r_bfpct = cap_value(atoi(.@p$[4]), 0, 100);
 		$cc_bf$ = (.@np > 5 && .@p$[5] != "-") ? .@p$[5] : "";
+		if (.@np > 6) $cc_r_chitn = cap_value(atoi(.@p$[6]), 0, 5);
+		if (.@np > 7) $cc_r_chit$ = (.@p$[7] != "-") ? .@p$[7] : "";
 		$cc_r_buffs = 1;
 		callsub S_LoadRules;
 		return "ok|";
@@ -670,6 +929,8 @@ S_Admin:
 		$cc_r_round = 0;
 		$cc_r_buffs = 0;
 		$cc_bf$ = "";
+		$cc_r_chitn = 0;
+		$cc_r_chit$ = "";
 		deletearray $cc_it_lv;
 		deletearray $cc_it$;
 		callsub S_LoadRules;
@@ -740,6 +1001,11 @@ S_Validate:
 			if (atoi(.@kv$[1]) < 1) return "Quantidade inválida para o monstro " + .@kv$[0] + ".";
 		}
 	}
+	if (charat(.@f$[8], 0) == "m") {
+		deletearray .@mx$;
+		explode(.@mx$, delchar(.@f$[8], 0), ":");
+		if (getmonsterinfo(atoi(.@mx$[0]), MOB_LV) < 0) return "O MVP " + .@mx$[0] + " não existe.";
+	}
 	deletearray .@r$;
 	explode(.@r$, .@f$[7], ",");
 	for (.@i = 0; .@i < getarraysize(.@r$); .@i++) {
@@ -761,16 +1027,26 @@ S_Status:
 	for (.@s = .max_act; .@s < 5; .@s++)
 		if (cc_ac$[.@s] != "") .@na = .@s + 1;
 	for (.@s = 0; .@s < .@na; .@s++)
-		.@a$ += (.@s ? "~" : "") + (cc_ac$[.@s] == "" ? "-" : cc_ac$[.@s] + "@" + cc_pg$[.@s]);
+		.@a$ += (.@s ? "~" : "") + (cc_ac$[.@s] == "" ? "-" : cc_ac$[.@s] + "@" + cc_pg$[.@s] + "@" + cc_as[.@s]);
 	.@left = callsub(S_PeriodLeft);
-	return "ok|" + cc_day + "|" + .qrate + "|" + .max_act + "|" + .@left + "|" + cc_done + "|" + .@b$ + "|" + .@a$ + "|" + .tp_on + "|" + .tp_cost + "|" + max(0, .rr_day - cc_rru) + "|" + .rr_day + "|" + callsub(S_IsAdmin) + "|" + readparam(NextBaseExp) + "|" + readparam(NextJobExp);
+	.@mv$ = "";
+	for (.@k = 0; .@k < 5; .@k++)
+		.@mv$ += (.@k ? "~" : "") + (cc_bd$[10 + .@k] == "" ? "-" : cc_bd$[10 + .@k]);
+	return "ok|" + cc_day + "|" + .qrate + "|" + .max_act + "|" + .@left + "|" + cc_done + "|" + .@b$ + "|" + .@a$ + "|" + .tp_on + "|" + .tp_cost + "|" + max(0, .rr_day - cc_rru) + "|" + .rr_day + "|" + callsub(S_IsAdmin) + "|" + readparam(NextBaseExp) + "|" + readparam(NextJobExp) + "|" + .@mv$;
 
 // Rodada atual: muda a cada `.period` horas, em horários fixos do dia
 // (período 6 = 0h, 6h, 12h, 18h). Caçadas já aceitas continuam.
+// Relógio "deslocado" pela hora da virada: hora local - .rst_h. Com virada às 5h,
+// 04:59 ainda conta como o dia anterior. (gettimetick(2) é UTC; S_TZ = fuso local.)
+S_LocalShift:
+	return gettimetick(2) + callsub(S_TZ) * 3600 - .rst_h * 3600;
+// Rodada: dia deslocado * 100 + bloco de .period horas (período divide o dia).
 S_PeriodKey:
-	return gettime(DT_YYYYMMDD) * 100 + gettime(DT_HOUR) / .period;
+	.@t = callsub(S_LocalShift);
+	return (.@t / 86400) * 100 + (.@t % 86400) / (.period * 3600);
 S_PeriodLeft:
-	return .period * 3600 - ((gettime(DT_HOUR) % .period) * 3600 + gettime(DT_MINUTE) * 60 + gettime(DT_SECOND));
+	.@t = callsub(S_LocalShift);
+	return .period * 3600 - (.@t % 86400) % (.period * 3600);
 
 // Quadro novo a cada rodada (por personagem).
 S_EnsureBoard:
@@ -778,7 +1054,35 @@ S_EnsureBoard:
 	// argumento derrubava o script e nenhum pedido era respondido).
 	.@force = getarg(0, 0);
 	.@today = callsub(S_PeriodKey);
-	if (cc_day == .@today) return;
+	if (cc_day == .@today) {
+		// Subiu .lvup níveis desde o sorteio: troca só as que ainda estão no quadro
+		// (e as que deixaram de servir por requisito). Ativas e trocas não mudam.
+		if (!cc_bdlv) cc_bdlv = BaseLevel;
+		if (.lvup > 0 && BaseLevel - cc_bdlv >= .lvup) {
+			freeloop(1);
+			.@used$ = "|";
+			for (.@i = 0; .@i < .board; .@i++) {
+				if (cc_bd$[.@i] == "") continue;
+				deletearray .@f$;
+				explode(.@f$, cc_bd$[.@i], "/");
+				.@used$ += .@f$[1] + "|";
+			}
+			for (.@i = 0; .@i < .board; .@i++) {
+				if (cc_bd$[.@i] == "") continue;
+				.@rec$ = callsub(S_Pick, .@used$);
+				if (.@rec$ == "") continue;
+				cc_bd$[.@i] = .@rec$;
+				deletearray .@f$;
+				explode(.@f$, .@rec$, "/");
+				.@used$ += .@f$[1] + "|";
+			}
+			freeloop(0);
+			cc_bdlv = BaseLevel;
+			dispbottom "Caçadas: você subiu de nível, o quadro foi atualizado para a sua faixa.";
+		}
+		return;
+	}
+	cc_bdlv = BaseLevel;
 	deletearray cc_bd$;
 	cc_rru = 0;
 	.@used$ = "|";
@@ -795,6 +1099,18 @@ S_EnsureBoard:
 		.@used$ += .@f$[1] + "|";
 	}
 	freeloop(0);
+	// Seção "Caçadas de MVP": cada vaga vem com d_mvp_pct% de chance (catálogo diário com chefe MVP)
+	freeloop(1);
+	for (.@k = 0; .@k < .d_mvp_n; .@k++) {
+		if (rand(100) >= .d_mvp_pct) continue;
+		.@rec$ = callsub(S_PickCat, .@used$, 0, 1);
+		if (.@rec$ == "") continue;
+		cc_bd$[10 + .@k] = callsub(S_CatPrep, .@rec$, 0);
+		deletearray .@f$;
+		explode(.@f$, .@rec$, "/");
+		.@used$ += .@f$[1] + "|";
+	}
+	freeloop(0);
 	cc_day = .@today;
 	return;
 
@@ -802,41 +1118,62 @@ S_EnsureBoard:
 S_Pick:
 	.@used$ = getarg(0);
 	if (.cat_pct > 0 && rand(100) < .cat_pct) {
-		.@rec$ = callsub(S_PickCat, .@used$);
-		if (.@rec$ != "") {
-			deletearray .@f$;
-			explode(.@f$, .@rec$, "/");
-			// flag "q": quantidade de abates sorteada agora, pelas faixas das Regras
-			if (compare(.@f$[5], "q")) {
-				if (.@f$[0] == "2") .@f$[6] = "" + rand(.c3a, .c3b);
-				else {
-					deletearray .@o$;
-					explode(.@o$, .@f$[6], ",");
-					.@no = getarraysize(.@o$);
-					.@ob$ = "";
-					for (.@i = 0; .@i < .@no; .@i++) {
-						deletearray .@kv$;
-						explode(.@kv$, .@o$[.@i], ":");
-						.@q = (.@no == 1) ? rand(.c1a, .c1b) : rand(.c2a, .c2b);
-						.@ob$ += (.@i ? "," : "") + .@kv$[0] + ":" + .@q + ":" + atoi(.@kv$[2]);
-					}
-					.@f$[6] = .@ob$;
-				}
+		.@rec$ = callsub(S_PickCat, .@used$, 0, 0);
+		if (.@rec$ != "") return callsub(S_CatPrep, .@rec$, 0);
+	}
+	return callsub(S_Gen, .@used$, BaseLevel, 0, 0, 0, 0);
+
+// Uma vaga do quadro SEMANAL: do catálogo semanal ("w") ou gerada (maior, com campeão).
+S_WeekPick:
+	.@used$ = getarg(0);
+	if (.wk_cat > 0 && rand(100) < .wk_cat) {
+		.@rec$ = callsub(S_PickCat, .@used$, 1, 0);
+		if (.@rec$ != "") return callsub(S_CatPrep, .@rec$, 1);
+	}
+	return callsub(S_Gen, .@used$, BaseLevel, 0, 0, 0, 1);
+
+// Caçada do catálogo pronta para o quadro: "q" sorteia a quantidade e "a" a
+// recompensa pelas Regras atuais; marca "c" (veio do catálogo). getarg(1) = semanal.
+S_CatPrep:
+	.@wk = getarg(1);
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	.@wkm = .@wk ? .wk_cnt : 100;
+	if (compare(.@f$[5], "q")) {
+		if (.@f$[0] == "2") .@f$[6] = "" + max(1, callsub(S_Rnd2, .c3a, .c3b) * .@wkm / 100);
+		else {
+			deletearray .@o$;
+			explode(.@o$, .@f$[6], ",");
+			.@no = getarraysize(.@o$);
+			.@ids$ = "";
+			for (.@i = 0; .@i < .@no; .@i++) {
+				deletearray .@kv$;
+				explode(.@kv$, .@o$[.@i], ":");
+				.@ids$ += (.@i ? "," : "") + atoi(.@kv$[0]);
+				.@lv[.@i] = atoi(.@kv$[2]);
 			}
-			// flag "a": recompensa recalculada agora, pelas regras atuais
-			if (compare(.@f$[5], "a"))
-				.@f$[7] = callsub(S_Rewards, BaseLevel, atoi(.@f$[0]), .@f$[1], .@f$[6], compare(.@f$[5], "d"));
-			// "c": veio do catálogo (a janela mostra a etiqueta)
-			if (!compare(.@f$[5], "c")) .@f$[5] += "c";
-			return implode(.@f$, "/");
+			deletearray .@ix$;
+			explode(.@ix$, .@ids$, ",");
+			deletearray .@cx$;
+			explode(.@cx$, callsub(S_Counts, .@f$[1], .@ids$, .@wk), ",");
+			.@ob$ = "";
+			for (.@i = 0; .@i < .@no; .@i++)
+				.@ob$ += (.@i ? "," : "") + .@ix$[.@i] + ":" + .@cx$[.@i] + ":" + .@lv[.@i];
+			.@f$[6] = .@ob$;
 		}
 	}
-	return callsub(S_Gen, .@used$, BaseLevel, 0, 0, 0);
+	if (compare(.@f$[5], "a"))
+		.@f$[7] = callsub(S_Rewards, BaseLevel, atoi(.@f$[0]), .@f$[1], .@f$[6], compare(.@f$[5], "d"), .@wk);
+	if (!compare(.@f$[5], "c")) .@f$[5] += "c";
+	if (.@f$[7] == "") .@f$[7] = "z0";  // mantém o campo para o chefe (8) não "subir"
+	return implode(.@f$, "/");
 
 // Sorteio ponderado entre as caçadas do catálogo que o personagem cumpre os
 // requisitos e cujo mapa ainda não está no quadro. "" se nenhuma serve.
 S_PickCat:
 	.@used$ = getarg(0);
+	.@wk = getarg(1, 0);  // 1 = só as semanais ("w"); 0 = só as diárias
+	.@mvp = getarg(2, 0); // 1 = só as com chefe MVP; 0 = só as sem
 	.@n = getarraysize($cc_cat$);
 	.@k = 0;
 	.@sum = 0;
@@ -845,6 +1182,8 @@ S_PickCat:
 		if (callsub(S_ReqFail, $cc_cat$[.@i]) != "") continue;
 		deletearray .@f$;
 		explode(.@f$, $cc_cat$[.@i], "/");
+		if (compare(.@f$[5], "w") != .@wk) continue;
+		if ((charat(.@f$[8], 0) == "m") != .@mvp) continue;
 		if (compare(.@used$, "|" + .@f$[1] + "|")) continue;
 		.@ci[.@k] = .@i;
 		.@cw[.@k] = $cc_catw[.@i];
@@ -852,7 +1191,7 @@ S_PickCat:
 		.@k++;
 	}
 	if (.@k < 1) return "";
-	.@r = rand(.@sum);
+	.@r = callsub(S_Rnd, .@sum, "S_PickCat");
 	for (.@j = 0; .@j < .@k; .@j++) {
 		.@r -= .@cw[.@j];
 		if (.@r < 0) return $cc_cat$[.@ci[.@j]];
@@ -868,6 +1207,8 @@ S_Gen:
 	.@force = getarg(2);
 	.@rmin = getarg(3);
 	.@rmax = getarg(4);
+	.@wk = getarg(5, 0);               // 1 = semanal: abates × wk_cnt% e campeão no fim
+	.@wkm = .@wk ? .wk_cnt : 100;
 	.@lo = .@L - .below;
 	.@hi = .@L + .above;
 	// Mapas com pelo menos um monstro na faixa; alarga a faixa se não achar
@@ -896,7 +1237,7 @@ S_Gen:
 		if (.@try == 2) .@used$ = "|";  // aceita repetir mapa
 	}
 	if (.@nc < 1) return "";
-	.@m = .@cand[rand(.@nc)];
+	.@m = .@cand[callsub(S_Rnd, .@nc, "S_Gen mapa")];
 
 	// Monstros do mapa dentro da faixa.
 	deletearray .@e$;
@@ -922,7 +1263,7 @@ S_Gen:
 	if (.@roll < .p_map && .ptot[.@m] >= 40) {
 		// Tipo 2: qualquer monstro deste mapa. EXP pela média ponderada do mapa.
 		.@type = 2;
-		.@cnt = rand(.c3a, .c3b);
+		.@cnt = max(1, callsub(S_Rnd2, .c3a, .c3b) * .@wkm / 100);
 		deletearray .@e2$;
 		explode(.@e2$, .pmob$[.@m], ",");
 		.@wb = 0; .@wj = 0; .@wl = 0; .@ww = 0;
@@ -944,30 +1285,43 @@ S_Gen:
 		// Tipo 1: um monstro (p_single%) ou 2-3 monstros do mesmo mapa, sem ordem.
 		.@type = 1;
 		.@want = (.@roll < .p_map + .p_single || .@k < 2) ? 1 : min(.@k, rand(2, 3));
-		.@obj$ = "";
+		// 1) escolhe os monstros (ponderado pela quantidade no mapa), sem repetir NOME:
+		//    variações (mesmo nome, outro ID/nível) confundem e só contam a variação exata
+		.@ids$ = "";
+		.@np = 0;
 		for (.@p = 0; .@p < .@want; .@p++) {
-			// sorteio ponderado pela quantidade no mapa
-			.@r = rand(.@sumw);
+			.@r = callsub(S_Rnd, .@sumw, "S_Gen monstro");
 			for (.@i = 0; .@i < .@k; .@i++) {
 				if (.@w[.@i] <= 0) continue;
 				.@r -= .@w[.@i];
 				if (.@r < 0) break;
 			}
 			if (.@i >= .@k) break;
-			.@cnt = (.@want == 1) ? rand(.c1a, .c1b) : rand(.c2a, .c2b);
-			.@obj$ += (.@obj$ == "" ? "" : ",") + .@id[.@i] + ":" + .@cnt + ":" + .@lvl[.@i];
-			.@raw_b += getmonsterinfo(.@id[.@i], MOB_BASEEXP) * .@cnt;
-			.@raw_j += getmonsterinfo(.@id[.@i], MOB_JOBEXP) * .@cnt;
-			.@zeny += .@lvl[.@i] * .@cnt * .zeny_mul;
-			.@sumw -= .@w[.@i];
-			.@w[.@i] = 0;  // não repete o mesmo monstro
+			.@ids$ += (.@np ? "," : "") + .@id[.@i];
+			.@pl[.@np] = .@lvl[.@i];
+			.@np++;
+			.@nm$ = getmonsterinfo(.@id[.@i], MOB_NAME);
+			for (.@j = 0; .@j < .@k; .@j++) {
+				if (.@w[.@j] <= 0) continue;
+				if (.@j != .@i && getmonsterinfo(.@id[.@j], MOB_NAME) != .@nm$) continue;
+				.@sumw -= .@w[.@j];
+				.@w[.@j] = 0;
+			}
 		}
+		// 2) quantidades proporcionais aos spawns de cada um no mapa (S_Counts)
+		deletearray .@ix$;
+		explode(.@ix$, .@ids$, ",");
+		deletearray .@cx$;
+		explode(.@cx$, callsub(S_Counts, .pmap$[.@m], .@ids$, .@wk), ",");
+		.@obj$ = "";
+		for (.@p = 0; .@p < .@np; .@p++)
+			.@obj$ += (.@p ? "," : "") + .@ix$[.@p] + ":" + .@cx$[.@p] + ":" + .@pl[.@p];
 	}
 	// Recompensa: mesma conta para tudo que é sorteado (S_Rewards).
 	.@chal = (.@force || .ch_pct > 0 && rand(100) < .ch_pct);
 	.@flags$ = .@chal ? "d" : "";
-	.@rw$ = callsub(S_Rewards, .@L, .@type, .pmap$[.@m], .@obj$, .@chal);
-	return .@type + "/" + .pmap$[.@m] + "/" + .@rmin + "/" + .@rmax + "//" + .@flags$ + "/" + .@obj$ + "/" + .@rw$;
+	.@rw$ = callsub(S_Rewards, .@L, .@type, .pmap$[.@m], .@obj$, .@chal, .@wk);
+	return .@type + "/" + .pmap$[.@m] + "/" + .@rmin + "/" + .@rmax + "//" + .@flags$ + "/" + .@obj$ + "/" + .@rw$ + (.@wk ? "/c" : "");
 
 // -----------------------------------------------------------------------------
 // Recompensa de uma caçada pelas REGRAS ATUAIS (automáticas e catálogo com
@@ -982,6 +1336,7 @@ S_Rewards:
 	.@map$ = getarg(2);
 	.@obj$ = getarg(3);
 	.@chal = getarg(4);
+	.@wk = getarg(5, 0);
 	.@raw_b = 0; .@raw_j = 0; .@zeny = 0;
 	if (.@type == 2) {
 		.@cnt = atoi(.@obj$);
@@ -1029,6 +1384,11 @@ S_Rewards:
 	// (corrige a EXP 10x maior das versões até 0.4.0)
 	.@eb = (.@raw_b > 2000000) ? .@raw_b / .qrate * .exp_bonus : .@raw_b * .exp_bonus / .qrate;
 	.@ej = (.@raw_j > 2000000) ? .@raw_j / .qrate * .exp_bonus : .@raw_j * .exp_bonus / .qrate;
+	if (.@wk) {  // semanal: × wk_mult%
+		.@eb = (.@eb > 20000000) ? .@eb / 100 * .wk_mult : .@eb * .wk_mult / 100;
+		.@ej = (.@ej > 20000000) ? .@ej / 100 * .wk_mult : .@ej * .wk_mult / 100;
+		.@zeny = (.@zeny > 20000000) ? .@zeny / 100 * .wk_mult : .@zeny * .wk_mult / 100;
+	}
 	// Desafio "sem morrer": +ch_bonus% de EXP e zeny e o buff do desafio.
 	if (.@chal) {
 		.@m100 = 100 + .ch_bonus;
@@ -1039,9 +1399,27 @@ S_Rewards:
 	.@rw$ = "b" + .@eb + ",j" + .@ej + ",z" + .@zeny;
 	if (.@chal && .ch_sc > 0)
 		.@rw$ += callsub(S_BuffToken, .ch_sc, .ch_sec, .ch_val);
+	// Itens EXTRAS do desafio: .ch_itn sorteados da lista do painel, sem repetir.
+	if (.@chal && .ch_itn > 0 && .chi_sum > 0) {
+		deletearray .@cw;
+		copyarray .@cw[0], .chi_w[0], .chi_n;
+		.@csum = .chi_sum;
+		for (.@p = 0; .@p < .ch_itn && .@csum > 0; .@p++) {
+			.@r = callsub(S_Rnd, .@csum, "S_Rewards desafio");
+			for (.@i = 0; .@i < .chi_n; .@i++) {
+				if (.@cw[.@i] <= 0) continue;
+				.@r -= .@cw[.@i];
+				if (.@r < 0) break;
+			}
+			if (.@i >= .chi_n) break;
+			.@rw$ += ",i" + .chi_id[.@i] + "x" + .chi_q[.@i];
+			.@csum -= .@cw[.@i];
+			.@cw[.@i] = 0;
+		}
+	}
 	// Buff aleatório da lista do painel (se não for o mesmo do desafio).
 	if (.bf_pct > 0 && .bfl_sum > 0 && rand(100) < .bf_pct) {
-		.@r = rand(.bfl_sum);
+		.@r = callsub(S_Rnd, .bfl_sum, "S_Rewards buff");
 		for (.@i = 0; .@i < .bfl_n; .@i++) {
 			.@r -= .bfl_w[.@i];
 			if (.@r < 0) break;
@@ -1049,7 +1427,55 @@ S_Rewards:
 		if (.@i < .bfl_n && !(.@chal && .bfl_sc[.@i] == .ch_sc))
 			.@rw$ += callsub(S_BuffToken, .bfl_sc[.@i], .bfl_sec[.@i], .bfl_val[.@i]);
 	}
-	if (.it_n > 0 && getarraysize(.rw_lv) > 0) {
+	if (.@wk) {
+		// Semanal: itens da lista "todas as classes" + da família da classe do personagem
+		.@ni = 0; .@sw = 0;
+		// Classe do personagem para as listas "classe exata": 3ª vinda de transclasse
+		// conta como a 3ª normal (Sentinela T = Sentinela); 2ª e trans são diferentes.
+		.@cls = Class;
+		if (eaclass() & EAJL_THIRD) {
+			.@rc = roclass(eaclass() & ~EAJL_UPPER);
+			if (.@rc > 0) .@cls = .@rc;
+		}
+		for (.@l = 0; .@l < .wi_n; .@l++) {
+			// a lista vale se QUALQUER alvo bate: -1 = todas; 100000 + id = classe exata;
+			// senão = família (classe base)
+			deletearray .@tg$;
+			explode(.@tg$, .wi_tg$[.@l], ",");
+			.@ok = 0;
+			for (.@t = 0; .@t < getarraysize(.@tg$) && !.@ok; .@t++) {
+				.@fk = atoi(.@tg$[.@t]);
+				if (.@fk < 0) .@ok = 1;
+				else if (.@fk >= 100000) { if (.@fk - 100000 == .@cls) .@ok = 1; }
+				else if ((eaclass(.@fk) & EAJ_BASEMASK) == (eaclass() & EAJ_BASEMASK)) .@ok = 1;
+			}
+			if (!.@ok) continue;
+			deletearray .@it$;
+			explode(.@it$, .wi_it$[.@l], ",");
+			for (.@i = 0; .@i < getarraysize(.@it$); .@i++) {
+				deletearray .@kv$;
+				explode(.@kv$, .@it$[.@i], ":");
+				if (atoi(.@kv$[0]) < 1) continue;
+				.@iid[.@ni] = atoi(.@kv$[0]);
+				.@iqt[.@ni] = max(1, atoi(.@kv$[1]));
+				.@iw[.@ni] = (getarraysize(.@kv$) > 2) ? max(0, atoi(.@kv$[2])) : 1;
+				.@sw += .@iw[.@ni];
+				.@ni++;
+			}
+		}
+		for (.@p = 0; .@p < .wk_itn && .@sw > 0; .@p++) {
+			.@r = callsub(S_Rnd, .@sw, "S_Rewards itens");
+			for (.@i = 0; .@i < .@ni; .@i++) {
+				if (.@iw[.@i] <= 0) continue;
+				.@r -= .@iw[.@i];
+				if (.@r < 0) break;
+			}
+			if (.@i >= .@ni) break;
+			.@rw$ += ",i" + .@iid[.@i] + "x" + .@iqt[.@i];
+			.@sw -= .@iw[.@i];
+			.@iw[.@i] = 0;
+		}
+	} else if (.it_n > 0 && getarraysize(.rw_lv) > 0) {
 		// faixa do nível de referência; acima da última, usa a última
 		.@b = 0;
 		while (.@b < getarraysize(.rw_lv) - 1 && .@L > .rw_lv[.@b])
@@ -1068,7 +1494,7 @@ S_Rewards:
 			.@ni++;
 		}
 		for (.@p = 0; .@p < .it_n && .@sw > 0; .@p++) {
-			.@r = rand(.@sw);
+			.@r = callsub(S_Rnd, .@sw, "S_Rewards itens");
 			for (.@i = 0; .@i < .@ni; .@i++) {
 				if (.@iw[.@i] <= 0) continue;
 				.@r -= .@iw[.@i];
@@ -1081,6 +1507,228 @@ S_Rewards:
 		}
 	}
 	return .@rw$;
+
+
+// -----------------------------------------------------------------------------
+// SEMANAL
+// -----------------------------------------------------------------------------
+// Diferença local-UTC (h): gettime é o relógio local do servidor, gettimetick(2) é UTC.
+S_TZ:
+	.@h = gettime(DT_HOUR) - (gettimetick(2) / 3600) % 24;
+	if (.@h > 12) .@h -= 24;
+	if (.@h < -12) .@h += 24;
+	return .@h;
+// Semana atual (vira na segunda, na hora da virada). 01/01/1970 foi quinta: (dias + 3) / 7.
+S_WeekKey:
+	return (callsub(S_LocalShift) / 86400 + 3) / 7;
+S_WeekLeft:
+	.@t = callsub(S_LocalShift);
+	return ((.@t / 86400 + 3) / 7 + 1) * 7 * 86400 - 3 * 86400 - .@t;
+
+S_EnsureWeek:
+	.@wk = callsub(S_WeekKey);
+	if (cc_wk == .@wk) {
+		// subiu de nível: troca só as semanais ainda não aceitas
+		if (!cc_wlv) cc_wlv = BaseLevel;
+		if (.lvup > 0 && BaseLevel - cc_wlv >= .lvup) {
+			freeloop(1);
+			.@used$ = "|";
+			for (.@i = 0; .@i < 5; .@i++) {
+				if (cc_wr$[.@i] == "") continue;
+				deletearray .@f$;
+				explode(.@f$, cc_wr$[.@i], "/");
+				.@used$ += .@f$[1] + "|";
+			}
+			for (.@i = 0; .@i < 5; .@i++) {
+				if (cc_wr$[.@i] == "" || cc_ws[.@i] != 0) continue;
+				.@rec$ = callsub(S_WeekPick, .@used$);
+				if (.@rec$ == "") continue;
+				cc_wr$[.@i] = .@rec$;
+				deletearray .@f$;
+				explode(.@f$, .@rec$, "/");
+				.@used$ += .@f$[1] + "|";
+			}
+			freeloop(0);
+			cc_wlv = BaseLevel;
+		}
+		return;
+	}
+	deletearray cc_wr$;
+	deletearray cc_wp$;
+	deletearray cc_ws;
+	.@used$ = "|";
+	freeloop(1);
+	for (.@i = 0; .@i < .wk_n; .@i++) {
+		.@rec$ = callsub(S_WeekPick, .@used$);
+		cc_wr$[.@i] = .@rec$;
+		cc_ws[.@i] = 0;
+		if (.@rec$ == "") continue;
+		deletearray .@f$;
+		explode(.@f$, .@rec$, "/");
+		.@used$ += .@f$[1] + "|";
+	}
+	// Seção de MVP (5..9): cada vaga com wk_mvp_pct% de chance (catálogo semanal com chefe MVP)
+	for (.@k = 0; .@k < .wk_mvp_n; .@k++) {
+		if (rand(100) >= .wk_mvp_pct) continue;
+		.@rec$ = callsub(S_PickCat, .@used$, 1, 1);
+		if (.@rec$ == "") continue;
+		cc_wr$[5 + .@k] = callsub(S_CatPrep, .@rec$, 1);
+		cc_ws[5 + .@k] = 0;
+		deletearray .@f$;
+		explode(.@f$, .@rec$, "/");
+		.@used$ += .@f$[1] + "|";
+	}
+	freeloop(0);
+	cc_wk = .@wk;
+	cc_wlv = BaseLevel;
+	return;
+
+// "ok|semana|seg_restantes|qtd|frag_por_card|rec#estado#prog~...|mob:frag,..."
+S_WeekStatus:
+	.@e$ = "";
+	// 10 posições: 0..4 comuns, 5..9 de MVP ("-" = vazia)
+	for (.@i = 0; .@i < 10; .@i++)
+		.@e$ += (.@i ? "~" : "") + (cc_wr$[.@i] == "" ? "-" : cc_wr$[.@i] + "#" + cc_ws[.@i] + "#" + cc_wp$[.@i]);
+	return "ok|" + cc_wk + "|" + callsub(S_WeekLeft) + "|" + .wk_n + "|" + .frag_need + "|" + .@e$ + "|" + callsub(S_FragList);
+
+// Monstro do chefe: MVP escolhido ("m<id>:<n>") ou o campeão do monstro mais forte.
+S_ChampMob:
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	if (charat(.@f$[8], 0) == "m") {
+		deletearray .@mx$;
+		explode(.@mx$, delchar(.@f$[8], 0), ":");
+		return atoi(.@mx$[0]);
+	}
+	.@best = 0; .@blv = -1;
+	if (.@f$[0] == "2") {
+		for (.@m = 0; .@m < .pool; .@m++)
+			if (.pmap$[.@m] == .@f$[1]) break;
+		if (.@m < .pool) {
+			deletearray .@e$;
+			explode(.@e$, .pmob$[.@m], ",");
+			for (.@i = 0; .@i < getarraysize(.@e$); .@i++) {
+				.@id = atoi(.@e$[.@i]);
+				if (getmonsterinfo(.@id, MOB_LV) > .@blv) { .@blv = getmonsterinfo(.@id, MOB_LV); .@best = .@id; }
+			}
+		}
+	} else {
+		deletearray .@o$;
+		explode(.@o$, .@f$[6], ",");
+		for (.@i = 0; .@i < getarraysize(.@o$); .@i++) {
+			.@id = atoi(.@o$[.@i]);
+			if (getmonsterinfo(.@id, MOB_LV) > .@blv) { .@blv = getmonsterinfo(.@id, MOB_LV); .@best = .@id; }
+		}
+	}
+	return .@best;
+
+// Dá os fragmentos do chefe MVP do registro (campo 8 "m<mob>:<n>") para a CONTA.
+S_GiveFrags:
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	if (charat(.@f$[8], 0) != "m") return;
+	deletearray .@mx$;
+	explode(.@mx$, delchar(.@f$[8], 0), ":");
+	.@mob = atoi(.@mx$[0]);
+	.@n = max(1, atoi(.@mx$[1]));
+	setd "#ccf_" + .@mob, getd("#ccf_" + .@mob) + .@n;
+	if (!compare(#ccf_list$, "|" + .@mob + "|")) #ccf_list$ = (#ccf_list$ == "" ? "|" : #ccf_list$) + .@mob + "|";
+	dispbottom "Fragmentos de " + getmonsterinfo(.@mob, MOB_NAME) + ": +" + .@n + " (" + getd("#ccf_" + .@mob) + "/" + .frag_need + ").";
+	return;
+
+// 1 se o registro tem chefe final (campo 8).
+S_HasBoss:
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	return .@f$[8] != "";
+
+// Invoca o chefe do registro na posição do personagem. Devolve o GID (0 = falhou).
+S_SpawnBoss:
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	.@mob = callsub(S_ChampMob, getarg(0));
+	if (.@mob < 1) return 0;
+	getmapxy(.@m$, .@x, .@y);
+	.@mvp = (charat(.@f$[8], 0) == "m");
+	.@name$ = .@mvp ? getmonsterinfo(.@mob, MOB_NAME) : "Campeão " + getmonsterinfo(.@mob, MOB_NAME);
+	monster .@m$, .@x, .@y, .@name$, .@mob, 1, strnpcinfo(3) + "::OnChampDead";
+	.@gid = $@mobid[0];
+	if (!.@mvp) {
+		.@hp = getmonsterinfo(.@mob, MOB_MAXHP);
+		.@hp = (.@hp > 2000000) ? .@hp / 100 * .wk_hp : .@hp * .wk_hp / 100;
+		setunitdata .@gid, UMOB_MAXHP, .@hp;
+		setunitdata .@gid, UMOB_HP, .@hp;
+		setunitdata .@gid, UMOB_SIZE, 2;
+	}
+	dispbottom "Caçada: " + .@name$ + " apareceu! Derrote-o para concluir.";
+	return .@gid;
+
+// Lista de fragmentos da CONTA: "mob:qtd,..."
+S_FragList:
+	deletearray .@l$;
+	explode(.@l$, #ccf_list$, "|");
+	.@o$ = "";
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		if (.@l$[.@i] == "") continue;
+		.@n = getd("#ccf_" + .@l$[.@i]);
+		if (.@n <= 0) continue;
+		.@o$ += (.@o$ == "" ? "" : ",") + .@l$[.@i] + ":" + .@n;
+	}
+	return .@o$;
+
+// Card que o monstro dropa (o 1º item do tipo carta nos drops), ou 0.
+S_MobCard:
+	if (!getmobdrops(getarg(0))) return 0;
+	.@c = $@MobDrop_count;
+	for (.@i = 0; .@i < .@c; .@i++)
+		if ($@MobDrop_item[.@i] > 0 && getiteminfo($@MobDrop_item[.@i], 2) == IT_CARD) return $@MobDrop_item[.@i];
+	return 0;
+
+// Quantos daquele monstro nascem no mapa (pool de caça); 0 = não está no pool.
+S_MobAmount:
+	for (.@m = 0; .@m < .pool; .@m++)
+		if (.pmap$[.@m] == getarg(0)) break;
+	if (.@m >= .pool) return 0;
+	deletearray .@e$;
+	explode(.@e$, .pmob$[.@m], ",");
+	for (.@i = 0; .@i < getarraysize(.@e$); .@i++) {
+		deletearray .@kv$;
+		explode(.@kv$, .@e$[.@i], ":");
+		if (atoi(.@kv$[0]) == getarg(1)) return atoi(.@kv$[1]);
+	}
+	return 0;
+
+// Abates de cada monstro, pela DENSIDADE no mapa. getarg: mapa, "id,id,...", semanal.
+//   Um monstro: sorteia na faixa "um monstro" e reduz se ele é raro no mapa
+//               (30+ spawns = 100%; menos que isso, proporcional, mínimo 25%).
+//   Vários: sorteia "mista" × quantos monstros e reparte o total na proporção dos
+//           spawns de cada um (mínimo 5). Fora do pool conta como 30 (neutro).
+//   Semanal: × wk_cnt% no fim. Devolve "c,c,c".
+S_Counts:
+	deletearray .@id$;
+	explode(.@id$, getarg(1), ",");
+	.@n = getarraysize(.@id$);
+	.@wkm = getarg(2) ? .wk_cnt : 100;
+	.@sa = 0;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		.@a[.@i] = callsub(S_MobAmount, getarg(0), atoi(.@id$[.@i]));
+		if (.@a[.@i] < 1) .@a[.@i] = 30;
+		.@sa += .@a[.@i];
+	}
+	.@o$ = "";
+	if (.@n == 1) {
+		.@c = callsub(S_Rnd2, .c1a, .c1b);
+		.@pct = cap_value(.@a[0] * 100 / 30, 25, 100);
+		.@c = max(5, .@c * .@pct / 100);
+		.@o$ = "" + max(1, .@c * .@wkm / 100);
+	} else {
+		.@tot = callsub(S_Rnd2, .c2a, .c2b) * .@n;
+		for (.@i = 0; .@i < .@n; .@i++) {
+			.@c = max(5, .@tot * .@a[.@i] / max(1, .@sa));
+			.@o$ += (.@i ? "," : "") + max(1, .@c * .@wkm / 100);
+		}
+	}
+	return .@o$;
 
 // Primeiro slot de caçada ativa livre, ou -1.
 S_FreeSlot:
@@ -1239,9 +1887,65 @@ OnNPCKillEvent:
 		cc_pg$[.@s] = implode(.@pg$, ",");
 		dispbottom "@@event cacadas prog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
 		if (callsub(S_IsDone, cc_ac$[.@s], cc_pg$[.@s])) {
-			dispbottom "Caçada concluída! Abra a janela de Caçadas para entregar.";
+			if (.@f$[8] != "") dispbottom "Caçada: abates completos! Invoque o chefe pela janela de Caçadas (no mapa " + .@f$[1] + ").";
+			else dispbottom "Caçada concluída! Abra a janela de Caçadas para entregar.";
 			dispbottom "@@event cacadas ready " + .@s;
 		}
+	}
+	// Semanais ativas (comuns e de MVP)
+	for (.@s = 0; .@s < 10; .@s++) {
+		if (cc_ws[.@s] != 1 || cc_wr$[.@s] == "") continue;
+		deletearray .@f$;
+		explode(.@f$, cc_wr$[.@s], "/");
+		deletearray .@pg$;
+		explode(.@pg$, cc_wp$[.@s], ",");
+		.@hit = -1;
+		if (.@f$[0] == "2") {
+			if (.@map$ == .@f$[1] && atoi(.@pg$[0]) < atoi(.@f$[6]) && getmonsterinfo(killedrid, MOB_BASEEXP) > 0) { .@hit = 0; .@goal = atoi(.@f$[6]); }
+		} else {
+			deletearray .@o$;
+			explode(.@o$, .@f$[6], ",");
+			for (.@i = 0; .@i < getarraysize(.@o$); .@i++) {
+				deletearray .@kv$;
+				explode(.@kv$, .@o$[.@i], ":");
+				if (atoi(.@kv$[0]) == killedrid && atoi(.@pg$[.@i]) < atoi(.@kv$[1])) { .@hit = .@i; .@goal = atoi(.@kv$[1]); break; }
+			}
+		}
+		if (.@hit < 0) continue;
+		.@pg$[.@hit] = "" + (atoi(.@pg$[.@hit]) + 1);
+		cc_wp$[.@s] = implode(.@pg$, ",");
+		dispbottom "@@event cacadas wprog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
+		if (callsub(S_IsDone, cc_wr$[.@s], cc_wp$[.@s])) {
+			if (.@f$[8] == "") {
+				cc_ws[.@s] = 3;
+				dispbottom "Caçada semanal concluída! Abra a janela de Caçadas para entregar.";
+			} else {
+				dispbottom "Caçada semanal: abates completos! Invoque o chefe pela janela de Caçadas (no mapa " + .@f$[1] + ").";
+			}
+			dispbottom "@@event cacadas refresh";
+		}
+	}
+	end;
+
+// O chefe da semanal morreu (o matador está anexado).
+OnChampDead:
+	for (.@s = 0; .@s < 5; .@s++) {
+		if (cc_as[.@s] != 2) continue;
+		if (@cc_ag[.@s] && killedgid && @cc_ag[.@s] != killedgid) continue;
+		cc_as[.@s] = 3;
+		@cc_ag[.@s] = 0;
+		dispbottom "Chefe derrotado! A caçada está pronta para entregar.";
+		dispbottom "@@event cacadas refresh";
+		end;
+	}
+	for (.@s = 0; .@s < 10; .@s++) {
+		if (cc_ws[.@s] != 2) continue;
+		if (@cc_wg[.@s] && killedgid && @cc_wg[.@s] != killedgid) continue;
+		cc_ws[.@s] = 3;
+		@cc_wg[.@s] = 0;
+		dispbottom "Chefe derrotado! A caçada semanal está pronta para entregar.";
+		dispbottom "@@event cacadas refresh";
+		break;
 	}
 	end;
 }
