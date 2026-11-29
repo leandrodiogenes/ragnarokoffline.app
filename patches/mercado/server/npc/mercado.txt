@@ -94,6 +94,7 @@ S_Settings:
 	.mvp_dem = callsub(S_Cfg, "mvp_demanda_pct", 50);     // % dos compradores/dia dos seus anúncios
 	.card_pct = callsub(S_Cfg, "carta_preco_pct", 500);   // preço das cartas (% do preço de referência)
 	.card_mvp = callsub(S_Cfg, "carta_mvp_preco_pct", 1000);
+	.sealed_pct = callsub(S_Cfg, "sealed_preco_pct", 150);  // Sealed de MVP: % sobre a carta normal
 	.adm_all = callfunc("F_ModSetting", "mercado-central", "admin_open", 1);
 	// aceitação do comprador por preço/mercado (economia.py: exp(-4(p/P-1))), em
 	// passos de 10%: 100% do preço ou menos = 100, 110% = 67, 120% = 45 ...
@@ -556,9 +557,9 @@ S_ResetLojas:
 // Painel Admin. Cada ajuste fica em cfg.<chave> (mod store) e vale na hora,
 // por cima do Settings -> Mods. "chave,valor atual,mín,máx,padrão do Settings"
 S_AdminKeys:
-	setarray .@k$[0], "tick_seg", "rotacao_min", "fechada_min_pct", "fechada_max_pct", "troca_tema_pct", "parado_h", "vendedores", "compradores", "armazem_slots", "anuncios_max", "ritmo", "demanda_pct", "oferta_pct", "spread_pct", "teto_base", "teto_nivel", "teto_pct", "mvp_loja_pct", "mvp_oferta_pct", "mvp_ordem_pct", "mvp_demanda_pct", "carta_preco_pct", "carta_mvp_preco_pct";
-	setarray .@lo[0], 30, 30, 10, 10, 0, 1, 10, 0, 50, 1, 1, 10, 10, 5, 0, 0, 10, 0, 0, 50, 0, 10, 10;
-	setarray .@hi[0], 3600, 1440, 300, 300, 100, 48, 400, 150, 5000, 200, 3, 1000, 500, 60, 10000000, 1000000, 1000, 100, 100, 200, 100, 5000, 10000;
+	setarray .@k$[0], "tick_seg", "rotacao_min", "fechada_min_pct", "fechada_max_pct", "troca_tema_pct", "parado_h", "vendedores", "compradores", "armazem_slots", "anuncios_max", "ritmo", "demanda_pct", "oferta_pct", "spread_pct", "teto_base", "teto_nivel", "teto_pct", "mvp_loja_pct", "mvp_oferta_pct", "mvp_ordem_pct", "mvp_demanda_pct", "carta_preco_pct", "carta_mvp_preco_pct", "sealed_preco_pct";
+	setarray .@lo[0], 30, 30, 10, 10, 0, 1, 10, 0, 50, 1, 1, 10, 10, 5, 0, 0, 10, 0, 0, 50, 0, 10, 10, 100;
+	setarray .@hi[0], 3600, 1440, 300, 300, 100, 48, 400, 150, 5000, 200, 3, 1000, 500, 60, 10000000, 1000000, 1000, 100, 100, 200, 100, 5000, 10000, 1000;
 	.@out$ = "";
 	for (.@i = 0; .@i < getarraysize(.@k$); .@i++) {
 		if (getarg(0) != "") {
@@ -596,6 +597,7 @@ S_CfgNow:
 	if (.@k$ == "mvp_demanda_pct") return .mvp_dem;
 	if (.@k$ == "carta_preco_pct") return .card_pct;
 	if (.@k$ == "carta_mvp_preco_pct") return .card_mvp;
+	if (.@k$ == "sealed_preco_pct") return .sealed_pct;
 	return 0;
 
 // admin -> ok|chave,valor,mín,máx,ajustado?;...|abertas|compradores abertos|próxima troca (s)|tick há (s)|store bytes
@@ -665,6 +667,7 @@ S_Hist:
 // Multiplicador de preço (%) do item: cartas e cartas de MVP (Painel Admin).
 S_Mult:
 	if ($@mci_cat[getarg(0)] != 5) return 100;
+	if ($@mci_sealed[getarg(0)]) return .card_mvp * .sealed_pct / 100;   // Sealed: acima da normal
 	if ($@mci_rar[getarg(0)] == 2) return .card_mvp;
 	return .card_pct;
 
