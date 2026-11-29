@@ -205,7 +205,6 @@ S_Tick:
 	callsub S_Scan;
 	callsub S_Items, .@dt;
 	callsub S_PlayerMarket, .@now, .@dt;
-	callsub S_BuildCatalog;
 	callsub S_Rua;
 	modstore_set "m.clock", .@now;
 	.last_dt = .@dt;
@@ -514,7 +513,10 @@ OnRequest:
 	} else if (.@op$ == "zdep") {
 		.@out$ = callsub(S_Zeny, 1, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "catalogo") {
-		.@out$ = callsub(S_Catalogo);
+		// o texto da busca pode ter espaços: junta o resto dos parâmetros
+		.@q$ = "";
+		for (.@p = 3; .@p < getarraysize(.@atcmd_parameters$); .@p++) .@q$ += (.@p > 3 ? " " : "") + .@atcmd_parameters$[.@p];
+		.@out$ = callsub(S_Catalogo, atoi(.@atcmd_parameters$[2]), .@q$);
 	} else if (.@op$ == "admin") {
 		.@out$ = callsub(S_Admin);
 	} else if (.@op$ == "adminset") {
@@ -914,6 +916,11 @@ S_PlayerMarket:
 		.@pr = atoi(.@f$[2]);
 		.@P = callsub(S_P, .@id);
 		if (.@P < 1 || .@q < 1) continue;
+		// item fora dos temas (sem preço vivo): a demanda do dia recarrega aqui
+		if (!$@mci_dyn[.@id]) {
+			.@Dx = $@mci_d[.@id] * .dem / 100;
+			$@mce_DL[.@id] = min(.@Dx, $@mce_DL[.@id] + .@Dx * .@dt / 86400);
+		}
 		// refinado/carta vale mais que o item base: usa o próprio preço pedido
 		// contra o mercado só para itens simples
 		.@r = .@pr * 100 / .@P;
@@ -1033,22 +1040,26 @@ S_Lista:
 S_IsAdmin:
 	return (getgmlevel() >= 99 || .adm_all);
 
-// catalogo -> ok|id,cat,preço de mercado;...  (todos os itens que o mercado negocia,
-// também os sem oferta agora: dá para criar ordem de compra deles)
+// catalogo <cat> <texto> -> ok|total|id,cat,preço de mercado;...  (até 300)
+// Busca em TODO o catálogo (base + mods, ~22 mil itens), também os sem oferta
+// agora: dá para criar ordem de compra de qualquer um. cat 0 = todas; o texto
+// pode ser parte do nome ou o id.
 S_Catalogo:
-	if ($@mc_catstr$ == "") callsub S_BuildCatalog;
-	return "ok|" + $@mc_catstr$;
-
-// Monta o catálogo uma vez por tick (o pedido só devolve o texto pronto).
-S_BuildCatalog:
+	.@cat = getarg(0);
+	.@q$ = getarg(1);
+	.@qid = atoi(.@q$);
 	.@out$ = "";
-	for (.@i = 0; .@i < $@mci_n; .@i++) {
-		.@id = $@mci_ids[.@i];
-		if (.@i) .@out$ += ";";
+	.@tot = 0;
+	for (.@i = 0; .@i < $@mcx_n; .@i++) {
+		.@id = $@mcx_ids[.@i];
+		if (.@cat && $@mci_cat[.@id] != .@cat) continue;
+		if (.@q$ != "" && .@id != .@qid && !compare(getitemname(.@id), .@q$)) continue;
+		.@tot++;
+		if (.@tot > 300) continue;
+		if (.@out$ != "") .@out$ += ";";
 		.@out$ += .@id + "," + $@mci_cat[.@id] + "," + callsub(S_P, .@id);
 	}
-	$@mc_catstr$ = .@out$;
-	return;
+	return "ok|" + .@tot + "|" + .@out$;
 
 // ofertas <item> -> ok|item|pessoa:slot:qtd:preço:refino:atributo:c1:c2:c3:c4:opções:nome;...
 S_Ofertas:

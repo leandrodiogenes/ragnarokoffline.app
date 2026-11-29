@@ -183,19 +183,37 @@ async function refreshLista(quiet) {
 	} catch (e) { message(e.message, 'error'); }
 }
 
-// Todos os itens que o mercado negocia (também sem oferta agora), para criar
-// ordem de compra de qualquer um. Pedido uma vez por sessão.
+// "Sem oferta": busca no catálogo inteiro do servidor (~22 mil itens, base +
+// mods) pela categoria e pelo texto da busca; até 300 por vez. Serve para criar
+// ordem de compra de itens que ninguém está vendendo.
 let catalog = null;
+let catalogTotal = 0;
+let catalogKey = '';
+let catalogSeq = 0;
 async function loadCatalog() {
-	if (catalog) return;
+	const q = ($('.mw-search')?.value || '').trim();
+	const key = `${cat}|${q.toLowerCase()}`;
+	if (catalog && key === catalogKey) return;
+	const seq = ++catalogSeq;
 	try {
-		const p = (await request('catalogo', 45000)).split('|');  // ~2 mil itens
-		if (p[0] !== 'ok') return;
-		catalog = (p[1] || '').split(';').filter(Boolean).map(r => {
+		const p = (await request(`catalogo ${cat} ${q}`, 30000)).split('|');
+		if (seq !== catalogSeq || p[0] !== 'ok') return;
+		catalogKey = key;
+		catalogTotal = +p[1] || 0;
+		catalog = (p[2] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(',').map(Number);
 			return { id: c[0], cat: c[1], P: c[2] };
-		});
-	} catch (e) { catalog = null; }
+		}).filter(c => DB.getItemInfo(c.id));   // só o que o client conhece
+		message(catalogTotal > 300
+			? `${fmt(catalogTotal)} itens no catálogo com essa busca: mostrando 300. Digite parte do nome para achar o que quer.`
+			: `${fmt(catalogTotal)} itens no catálogo com essa busca.`);
+	} catch (e) { if (seq === catalogSeq) message(e.message, 'error'); }
+}
+async function refreshCatalog() {
+	if (!$('.mw-showall')?.checked) return;
+	await loadCatalog();
+	drawCats();
+	drawRows();
 }
 
 function filtered() {
@@ -233,6 +251,7 @@ function drawCats() {
 			// trocar de categoria sai do detalhe de ofertas e mostra a lista dela
 			if (detail) closeDetail();
 			cat = code; page = 0; drawCats(); drawRows();
+			refreshCatalog();   // "Sem oferta": busca a categoria no servidor
 		});
 		box.append(b);
 	}
@@ -1012,12 +1031,18 @@ MercadoWindow.init = function () {
 	$('.mw-next').addEventListener('click', () => { page++; drawRows(); });
 	$('.mw-sort').addEventListener('change', () => { page = 0; drawRows(); });
 	$('.mw-onlyref').addEventListener('change', () => { page = 0; drawRows(); });
-	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
+	$('.mw-showall').addEventListener('change', async () => { page = 0; catalog = null; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
 	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.'); });
 	initResize();
 	initAdmin();
 	let typing = 0;
-	$('.mw-search').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { page = 0; drawRows(); }, 150); });
+	let catTyping = 0;
+	$('.mw-search').addEventListener('input', () => {
+		clearTimeout(typing);
+		typing = setTimeout(() => { page = 0; drawRows(); }, 150);
+		clearTimeout(catTyping);
+		catTyping = setTimeout(refreshCatalog, 450);   // "Sem oferta": busca no servidor
+	});
 	$('.mw-whsearch').addEventListener('input', () => drawWh());
 	// Vender / Gerenciar
 	$('.mw-src').addEventListener('change', e => { sellSrc = e.target.value; selectSell(null); refreshSell(); });
