@@ -1,0 +1,79 @@
+<div id="MercadoWindow">
+	<div class="mw-titlebar">
+		<span class="mw-title"><i class="mw-title-icon"></i>Mercado Central</span>
+		<button class="mw-close" title="Fechar (Esc)">×</button>
+	</div>
+	<div class="mw-body">
+		<aside class="mw-side">
+			<button class="mw-nav on" data-tab="comprar">Comprar</button>
+			<button class="mw-nav" data-tab="armazem">Armazém</button>
+			<button class="mw-nav" disabled title="Em breve (Fase 4)">Vender</button>
+			<button class="mw-nav" disabled title="Em breve (Fase 4)">Gerenciar</button>
+			<div class="mw-box">
+				<small>Seu zeny</small>
+				<b class="mw-zeny">—</b>
+			</div>
+			<div class="mw-box">
+				<small>Armazém do Mercado</small>
+				<b class="mw-wh">—</b>
+				<div class="mw-whbar"><i></i></div>
+			</div>
+			<p class="mw-side-hint">Compras da janela vão para o Armazém. Guarde e saque de qualquer lugar arrastando entre ele e a mochila.</p>
+		</aside>
+
+		<section class="mw-main">
+			<!-- Comprar -->
+			<div class="mw-page" data-page="comprar">
+				<div class="mw-cats"></div>
+				<div class="mw-listarea">
+					<div class="mw-bar">
+						<input class="mw-search" type="text" placeholder="Buscar item..." spellcheck="false">
+						<select class="mw-sort" title="Ordenar">
+							<option value="preco">Menor preço</option>
+							<option value="precod">Maior preço</option>
+							<option value="nome">Nome</option>
+							<option value="estoque">Mais estoque</option>
+							<option value="var">Maior alta</option>
+							<option value="vard">Maior queda</option>
+						</select>
+						<label class="mw-check"><input class="mw-onlyref" type="checkbox"> Refinados</label>
+						<button class="mw-btn mw-refresh" title="Atualizar">↻</button>
+					</div>
+					<div class="mw-head">
+						<span></span><span>Item</span><span>Menor preço</span><span>Variação</span><span>Estoque</span>
+					</div>
+					<div class="mw-rows"></div>
+					<div class="mw-pager">
+						<button class="mw-btn mw-prev">‹</button>
+						<span class="mw-pageinfo"></span>
+						<button class="mw-btn mw-next">›</button>
+					</div>
+				</div>
+				<div class="mw-detail" hidden>
+					<div class="mw-dhead">
+						<button class="mw-btn mw-back">‹ Voltar</button>
+						<span class="mw-dicon"></span>
+						<span class="mw-dname"></span>
+						<span class="mw-dsum"></span>
+					</div>
+					<div class="mw-ohead">
+						<span></span><span>Item</span><span>Vendedor</span><span>Qtd</span><span>Preço un.</span><span></span>
+					</div>
+					<div class="mw-offers"></div>
+				</div>
+			</div>
+
+			<!-- Armazém -->
+			<div class="mw-page" data-page="armazem" hidden>
+				<div class="mw-bar">
+					<input class="mw-whsearch" type="text" placeholder="Filtrar o Armazém..." spellcheck="false">
+					<span class="mw-hint">Arraste da mochila para cá para guardar · arraste para a mochila ou clique duplo para sacar</span>
+					<button class="mw-btn mw-whrefresh" title="Atualizar">↻</button>
+				</div>
+				<div class="mw-grid"></div>
+			</div>
+
+			<div class="mw-status"></div>
+		</section>
+	</div>
+</div>

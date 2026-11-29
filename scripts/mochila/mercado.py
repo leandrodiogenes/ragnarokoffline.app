@@ -96,6 +96,24 @@ def apply(root, rb):
     dst = rb / "src/UI/Components/MercadoStreet"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches" / "MercadoStreet.js", dst / "MercadoStreet.js")
+    # janela do Mercado (Comprar + Armazém) e o botão flutuante
+    dst = rb / "src/UI/Components/MercadoWindow"
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ("MercadoWindow.js", "MercadoWindow.html", "MercadoWindow.css"):
+        shutil.copyfile(root / "patches" / name, dst / name)
+
+    # ---- InventoryCommon.js: item do Armazém do Mercado solto na mochila = sacar ----
+    path = rb / "src/UI/Components/Inventory/InventoryCommon.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_before(
+        s, "\t\tif (\n\t\t\tdata.type !== 'item' ||\n\t\t\t(data.from !== 'Storage' && data.from !== 'CartItems'",
+        "\t\t// mercado-central: do Armazém do Mercado para a mochila\n"
+        "\t\tif (data.type === 'item' && data.from === 'MercadoArmazem') {\n"
+        "\t\t\tglobalThis.__mercadoWindow?.dropToInventory?.(item);\n"
+        "\t\t\treturn false;\n"
+        "\t\t}\n\n",
+        "from === 'MercadoArmazem'", "InventoryCommon.js")
+    path.write_text(s, encoding="utf-8")
 
     # ---- Entity.js: waitingroom "~v~"/"~b~" -> placa de loja ----
     path = rb / "src/Engine/MapEngine/Entity.js"
@@ -118,12 +136,25 @@ def apply(root, rb):
     s = path.read_text(encoding="utf-8")
     s, _ = _insert_after(
         s, "import CashShopIcon from 'UI/Components/CashShopIcon/CashShopIcon.js';",
-        "\nimport MercadoStreet from 'UI/Components/MercadoStreet/MercadoStreet.js';",
+        "\nimport MercadoStreet from 'UI/Components/MercadoStreet/MercadoStreet.js';"
+        "\nimport MercadoWindow, { mercadoIcon } from 'UI/Components/MercadoWindow/MercadoWindow.js';",
         "UI/Components/MercadoStreet/MercadoStreet.js", "MapEngine.js")
     s, _ = _insert_after(
         s, "CompanionPanel.prepare();",
-        "\n\t\t\tMercadoStreet.prepare();",
+        "\n\t\t\tMercadoStreet.prepare();\n\t\t\tMercadoWindow.prepare();\n\t\t\tmercadoIcon.prepare();",
         "MercadoStreet.prepare();", "MapEngine.js")
+    # o ícone volta a cada mapa pronto (o warp desmonta tudo)
+    s, _ = _insert_after(
+        s, "Quest.append();",
+        "\n\t\tmercadoIcon.append();",
+        "mercadoIcon.append();", "MapEngine.js")
+    path.write_text(s, encoding="utf-8")
+
+    # ---- UIScale.js ----
+    path = rb / "src/UI/UIScale.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_after(s, "\tCashShopIcon: TOP_RIGHT,", "\n\tMercadoIcon: TOP_RIGHT,", "MercadoIcon: TOP_RIGHT", "UIScale.js")
+    s, _ = _insert_after(s, "\tItemInfo: TOP_LEFT,", "\n\tMercadoWindow: TOP_LEFT,", "MercadoWindow: TOP_LEFT", "UIScale.js")
     path.write_text(s, encoding="utf-8")
 
     # ---- ExtensionBridge.mjs ----
@@ -131,11 +162,12 @@ def apply(root, rb):
     s = path.read_text(encoding="utf-8")
     s, _ = _insert_before(
         s, "        Runtime.serverEvent(command, text);",
-        "        if (command === 'mercado') component('MercadoStreet')?.serverEvent?.(text);\n",
+        "        if (command === 'mercado') { component('MercadoStreet')?.serverEvent?.(text); component('MercadoWindow')?.serverEvent?.(text); }\n",
         "component('MercadoStreet')?.serverEvent", "ExtensionBridge.mjs")
     s, _ = _insert_before(
         s, "    // Any other set() is the client targeting for itself.",
-        "    component('MercadoStreet')?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));\n",
+        "    component('MercadoStreet')?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));\n"
+        "    component('MercadoWindow')?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));\n",
         "component('MercadoStreet')?.setTransport", "ExtensionBridge.mjs")
     path.write_text(s, encoding="utf-8")
-    print("installed Mercado street shops (MercadoStreet)")
+    print("installed Mercado street shops (MercadoStreet) + MercadoWindow + MercadoIcon")

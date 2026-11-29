@@ -1,6 +1,6 @@
 {
   "name": "mercado-central",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Leandro",
   "description": "Mercado Central (em construção): mercado único e persistente. Vendedores e compradores fake fixos abrem e fecham as lojas nas calçadas de Prontera (NPCs com cara de player e placa de loja), o estoque e os preços vivem num livro que sobrevive aos restarts, e o tempo com o servidor desligado é simulado ao ligar. Clique na placa ou no vendedor para comprar ou vender. Substitui as lojinhas do prontera-vendors (deixe aquele mod desligado).",
   "requires": {
@@ -66,6 +66,15 @@
       "max": 1000,
       "label": "Teto diário de zeny (%)",
       "description": "Multiplica o máximo de zeny que os compradores do mercado te pagam por dia (cresce com o nível)."
+    },
+    {
+      "key": "armazem_slots",
+      "type": "number",
+      "default": 2000,
+      "min": 50,
+      "max": 5000,
+      "label": "Slots do Armazém do Mercado",
+      "description": "Quantos itens diferentes cabem no Armazém do Mercado (compras da janela; depositar e sacar de qualquer lugar). Compartilhado entre os personagens da conta."
     }
   ]
 }

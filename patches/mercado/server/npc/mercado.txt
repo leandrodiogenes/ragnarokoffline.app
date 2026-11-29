@@ -35,6 +35,7 @@ OnInit:
 	// Comandos PRIMEIRO: se algo abaixo falhar, a janela ainda recebe resposta.
 	bindatcmd "mercado", strnpcinfo(3) + "::OnRequest", 0, 99;
 	bindatcmd "mercadodbg", strnpcinfo(3) + "::OnDbg", 0, 99;
+	bindatcmd "mercadoui", strnpcinfo(3) + "::OnOpen", 0, 99;
 	// O Armazém do Mercado (2.000 slots) não cabe nos 64 KiB padrão da conta.
 	setbattleflag "mod_store_account_bytes", 1048576;
 	freeloop(1);
@@ -45,6 +46,11 @@ OnInit:
 	callsub S_Create;
 	.booted = 0;
 	initnpctimer;
+	end;
+
+// @mercadoui abre a janela do Mercado (o botão flutuante faz o mesmo).
+OnOpen:
+	dispbottom "@@event mercado abrir";
 	end;
 
 // O primeiro tick espera os assentos da rua carregarem (OnInit deles).
@@ -71,6 +77,7 @@ S_Settings:
 	.rot = callfunc("F_ModSetting", "mercado-central", "rotacao_min", 240);
 	.dem_pct = callfunc("F_ModSetting", "mercado-central", "demanda_pct", 100);
 	.teto_pct = callfunc("F_ModSetting", "mercado-central", "teto_pct", 100);
+	.whmax = callfunc("F_ModSetting", "mercado-central", "armazem_slots", 2000);
 	if (.ritmo == 1) {
 		.dem = 70; .ofe = 120; .spread = 25; .teto_b = 30000; .teto_n = 1500;
 	} else if (.ritmo == 3) {
@@ -385,9 +392,204 @@ OnRequest:
 		.@out$ = callsub(S_SellTo, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3]);
 	} else {
 		.@out$ = "err|Pedido desconhecido: " + .@op$;
+	} else if (.@op$ == "lista") {
+		.@out$ = callsub(S_Lista);
+	} else if (.@op$ == "ofertas") {
+		.@out$ = callsub(S_Ofertas, atoi(.@atcmd_parameters$[2]));
+	} else if (.@op$ == "comprarm") {
+		.@out$ = callsub(S_BuyToWh, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3], atoi(.@atcmd_parameters$[4]));
+	} else if (.@op$ == "armazem") {
+		.@out$ = callsub(S_WhList);
+	} else if (.@op$ == "sacar") {
+		.@out$ = callsub(S_WhTake, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
+	} else if (.@op$ == "depositar") {
+		.@out$ = callsub(S_WhPut, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
 	}
 	callsub S_Reply, .@req, .@out$;
 	end;
+
+// -----------------------------------------------------------------------------
+// Janela do Mercado (MercadoWindow, client compilado).
+//
+// lista -> ok|zeny|usados|máx|id,menor,qtd,ofertas,refmin,refmax,cat,I‰;...
+//   (tudo o que as lojas abertas vendem, agrupado por item; a janela filtra,
+//    ordena e pagina sozinha)
+S_Lista:
+	.@ni = 0;
+	for (.@n = 1; .@n <= .nv; .@n++) {
+		if (!$@mcpa[.@n]) continue;
+		.@k = modstore_keys("p." + .@n + ".i", .@k$);
+		for (.@j = 0; .@j < .@k; .@j++) {
+			explode(.@f$, modstore_get("p." + .@n + ".i." + .@k$[.@j], ""), ":");
+			.@id = atoi(.@f$[0]);
+			if (.@id < 1) continue;
+			.@pr = atoi(.@f$[2]);
+			.@rf = atoi(.@f$[3]);
+			if (!.@seen[.@id]) {
+				.@seen[.@id] = 1;
+				.@ids[.@ni] = .@id;
+				.@ni++;
+				.@minp[.@id] = .@pr;
+				.@rmin[.@id] = .@rf;
+				.@rmax[.@id] = .@rf;
+			}
+			if (.@pr < .@minp[.@id]) .@minp[.@id] = .@pr;
+			if (.@rf < .@rmin[.@id]) .@rmin[.@id] = .@rf;
+			if (.@rf > .@rmax[.@id]) .@rmax[.@id] = .@rf;
+			.@qt[.@id] += atoi(.@f$[1]);
+			.@no[.@id]++;
+		}
+	}
+	.@out$ = "ok|" + Zeny + "|" + modstore_count("account", "w") + "|" + .whmax + "|";
+	for (.@i = 0; .@i < .@ni; .@i++) {
+		.@id = .@ids[.@i];
+		if (.@i) .@out$ += ";";
+		.@out$ += .@id + "," + .@minp[.@id] + "," + .@qt[.@id] + "," + .@no[.@id] + "," + .@rmin[.@id] + "," + .@rmax[.@id] + "," + $@mci_cat[.@id] + "," + ($@mce_I[.@id] / 1000);
+	}
+	return .@out$;
+
+// ofertas <item> -> ok|item|pessoa:slot:qtd:preço:refino:atributo:c1:c2:c3:c4:opções:nome;...
+S_Ofertas:
+	.@want = getarg(0);
+	.@out$ = "";
+	for (.@n = 1; .@n <= .nv; .@n++) {
+		if (!$@mcpa[.@n]) continue;
+		.@k = modstore_keys("p." + .@n + ".i", .@k$);
+		.@nome$ = "";
+		for (.@j = 0; .@j < .@k; .@j++) {
+			.@rec$ = modstore_get("p." + .@n + ".i." + .@k$[.@j], "");
+			explode(.@f$, .@rec$, ":");
+			if (atoi(.@f$[0]) != .@want) continue;
+			if (.@nome$ == "") {
+				explode(.@h$, modstore_get("p." + .@n + ".h", ""), "|");
+				.@nome$ = replacestr(replacestr(.@h$[0], ";", ","), ":", ".");
+			}
+			if (.@out$ != "") .@out$ += ";";
+			.@out$ += .@n + ":" + .@k$[.@j] + ":" + .@f$[1] + ":" + .@f$[2] + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9] + ":" + .@nome$;
+		}
+	}
+	return "ok|" + .@want + "|" + .@out$;
+
+// O registro do Armazém: "item:qtd:refino:atributo:c1:c2:c3:c4:opções" em
+// w.<n> (store da CONTA: o Armazém é de todos os personagens). wc = contador.
+// Itens simples (sem refino/carta/opção) empilham no mesmo slot.
+S_WhAdd:
+	.@id = getarg(0);
+	.@q = getarg(1);
+	.@rest$ = getarg(2);   // "refino:atributo:c1:c2:c3:c4:opções"
+	.@type = getiteminfo(.@id, ITEMINFO_TYPE);
+	.@plain = (.@rest$ == "0:0:0:0:0:0:" && .@type != 4 && .@type != 5 && .@type != 7 && .@type != 8 && .@type != 12);
+	if (.@plain) {
+		.@k = modstore_keys("account", "w", .@k$);
+		for (.@j = 0; .@j < .@k; .@j++) {
+			explode(.@f$, modstore_get("account", "w." + .@k$[.@j], ""), ":");
+			if (atoi(.@f$[0]) != .@id) continue;
+			if (.@f$[2] + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] != "0:0:0:0:0:0:") continue;
+			.@f$[1] = "" + (atoi(.@f$[1]) + .@q);
+			modstore_set "account", "w." + .@k$[.@j], implode(.@f$, ":");
+			return 1;
+		}
+	}
+	if (modstore_count("account", "w") >= .whmax) return 0;
+	.@n = modstore_inc("account", "wc", 1);
+	if (!modstore_set("account", "w." + .@n, .@id + ":" + .@q + ":" + .@rest$)) return 0;
+	return 1;
+
+// comprarm <pessoa> <slot> <qtd> -> vai para o Armazém do Mercado.
+S_BuyToWh:
+	.@v = getarg(0);
+	.@slot$ = getarg(1);
+	.@q = getarg(2);
+	if (.@v < 1 || .@v > 1000 || !modstore_get("p." + .@v + ".ab", 0)) return "err|Essa loja fechou. Atualize a lista.";
+	.@key$ = "p." + .@v + ".i." + .@slot$;
+	.@rec$ = modstore_get(.@key$, "");
+	if (.@rec$ == "" || .@q < 1) return "err|Esse item já foi vendido. Atualize a lista.";
+	explode(.@f$, .@rec$, ":");
+	if (atoi(.@f$[1]) < .@q) return "err|Só tem " + .@f$[1] + ".";
+	.@total = atoi(.@f$[2]) * .@q;
+	if (Zeny < .@total) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z.";
+	.@id = atoi(.@f$[0]);
+	if (!callsub(S_WhAdd, .@id, .@q, .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9]))
+		return "err|Armazém do Mercado cheio (" + .whmax + " slots). Saque alguma coisa.";
+	Zeny -= .@total;
+	.@left = atoi(.@f$[1]) - .@q;
+	if (.@left <= 0) {
+		modstore_delete .@key$;
+	} else {
+		.@f$[1] = "" + .@left;
+		modstore_set .@key$, implode(.@f$, ":");
+	}
+	modstore_inc "t." + gettimestr("%Y%m%d", 9) + ".out", .@total;
+	return "ok|Comprou " + .@q + "x " + getitemname(.@id) + " por " + callfunc("F_InsertComma", .@total) + " z. Está no Armazém do Mercado.";
+
+// armazem -> ok|usados|máx|zeny|chave:item:qtd:refino:atributo:c1:c2:c3:c4:opções;...
+S_WhList:
+	.@k = modstore_keys("account", "w", .@k$);
+	.@out$ = "ok|" + .@k + "|" + .whmax + "|" + Zeny + "|";
+	for (.@j = 0; .@j < .@k; .@j++) {
+		if (.@j) .@out$ += ";";
+		.@out$ += .@k$[.@j] + ":" + modstore_get("account", "w." + .@k$[.@j], "");
+	}
+	return .@out$;
+
+// sacar <chave> <qtd> -> mochila
+S_WhTake:
+	.@key$ = "w." + getarg(0);
+	.@q = getarg(1);
+	.@rec$ = modstore_get("account", .@key$, "");
+	if (.@rec$ == "" || .@q < 1) return "err|Esse item não está mais no Armazém.";
+	explode(.@f$, .@rec$, ":");
+	.@id = atoi(.@f$[0]);
+	if (atoi(.@f$[1]) < .@q) .@q = atoi(.@f$[1]);
+	if (!checkweight(.@id, .@q)) return "err|Sem espaço ou peso demais na mochila.";
+	cleararray .@oid[0], 0, 5;
+	cleararray .@oval[0], 0, 5;
+	cleararray .@opar[0], 0, 5;
+	if (.@f$[8] != "") {
+		explode(.@os$, .@f$[8], "/");
+		.@no = getarraysize(.@os$);
+		for (.@o = 0; .@o < .@no && .@o < 5; .@o++) {
+			explode(.@ov$, .@os$[.@o], ".");
+			.@oid[.@o] = atoi(.@ov$[0]);
+			.@oval[.@o] = atoi(.@ov$[1]);
+			.@opar[.@o] = atoi(.@ov$[2]);
+		}
+	}
+	getitem3 .@id, .@q, 1, atoi(.@f$[2]), atoi(.@f$[3]), atoi(.@f$[4]), atoi(.@f$[5]), atoi(.@f$[6]), atoi(.@f$[7]), .@oid, .@oval, .@opar;
+	.@left = atoi(.@f$[1]) - .@q;
+	if (.@left <= 0) {
+		modstore_delete "account", .@key$;
+	} else {
+		.@f$[1] = "" + .@left;
+		modstore_set "account", .@key$, implode(.@f$, ":");
+	}
+	return "ok|Sacou " + .@q + "x " + getitemname(.@id) + ".";
+
+// depositar <índice do client> <qtd> -> Armazém (índice do client = servidor + 2)
+S_WhPut:
+	.@idx = getarg(0) - 2;
+	.@q = getarg(1);
+	getinventorylist;
+	for (.@j = 0; .@j < @inventorylist_count; .@j++)
+		if (@inventorylist_idx[.@j] == .@idx) break;
+	if (.@j >= @inventorylist_count) return "err|O item mudou de lugar na mochila.";
+	.@id = @inventorylist_id[.@j];
+	if (@inventorylist_equip[.@j]) return "err|Tire o item antes de guardar.";
+	if (@inventorylist_bound[.@j]) return "err|Item vinculado não vai para o mercado.";
+	if (@inventorylist_expire[.@j]) return "err|Item alugado não vai para o mercado.";
+	if (!@inventorylist_identify[.@j]) return "err|Identifique o item antes de guardar.";
+	if (.@q < 1 || .@q > @inventorylist_amount[.@j]) .@q = @inventorylist_amount[.@j];
+	.@opts$ = "";
+	for (.@o = 1; .@o <= 5; .@o++) {
+		.@oi = getd("@inventorylist_option_id" + .@o + "[" + .@j + "]");
+		if (.@oi <= 0) continue;
+		if (.@opts$ != "") .@opts$ += "/";
+		.@opts$ += .@oi + "." + getd("@inventorylist_option_value" + .@o + "[" + .@j + "]") + "." + getd("@inventorylist_option_parameter" + .@o + "[" + .@j + "]");
+	}
+	.@rest$ = @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + .@opts$;
+	if (!callsub(S_WhAdd, .@id, .@q, .@rest$)) return "err|Armazém do Mercado cheio (" + .whmax + " slots).";
+	delitemidx .@idx, .@q;
+	return "ok|Guardou " + .@q + "x " + getitemname(.@id) + " no Armazém.";
 
 // "g<gid do NPC>" (clique na placa) ou "<pessoa>" (clique no NPC).
 S_SellerOf:

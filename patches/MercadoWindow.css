@@ -1,0 +1,151 @@
+:host { width: 900px; }
+
+#MercadoWindow {
+	position: relative;
+	font: 12px Arial, sans-serif;
+	color: #e9e2d2;
+	background: linear-gradient(#232831, #1a1e25);
+	border: 1px solid #8f7748;
+	border-radius: 8px;
+	box-shadow: 0 10px 30px #000a, inset 0 0 0 1px #0006;
+	overflow: hidden;
+	user-select: none;
+}
+#MercadoWindow * { box-sizing: border-box; }
+#MercadoWindow [hidden] { display: none !important; }
+
+/* ---- Barra de título ---- */
+#MercadoWindow .mw-titlebar {
+	height: 36px; display: flex; align-items: center; justify-content: center;
+	position: relative; cursor: move;
+	background: linear-gradient(#3a3428, #24221e);
+	border-bottom: 1px solid #6e5c39;
+}
+#MercadoWindow .mw-title { font: bold 16px Georgia, serif; color: #ffe3a3; letter-spacing: .5px; text-shadow: 0 1px 2px #000; display: flex; align-items: center; gap: 8px; }
+#MercadoWindow .mw-title-icon {
+	width: 18px; height: 14px; display: inline-block; position: relative;
+	border: 2px solid #f2c96b; border-radius: 3px 3px 5px 5px;
+}
+#MercadoWindow .mw-title-icon::before {
+	content: ''; position: absolute; left: 2px; right: 2px; top: -7px; height: 6px;
+	border: 2px solid #f2c96b; border-bottom: none; border-radius: 6px 6px 0 0;
+}
+#MercadoWindow .mw-close {
+	position: absolute; right: 8px; top: 6px; width: 24px; height: 24px; padding: 0;
+	border-radius: 50%; border: 1px solid #8f7748; background: #2b2a27; color: #f3e5c5;
+	font-size: 16px; line-height: 20px; cursor: pointer;
+}
+#MercadoWindow .mw-close:hover { background: #4a4031; }
+
+/* ---- Corpo ---- */
+#MercadoWindow .mw-body { display: flex; height: 560px; }
+#MercadoWindow .mw-side {
+	width: 170px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 6px;
+	background: #1b1f26; border-right: 1px solid #3a3d44;
+}
+#MercadoWindow .mw-nav {
+	text-align: left; padding: 9px 12px; border-radius: 6px; cursor: pointer;
+	border: 1px solid #4b4a46; background: #2a2e35; color: #d8d0bf; font: bold 12px Arial, sans-serif;
+}
+#MercadoWindow .mw-nav:hover:not(:disabled) { background: #343943; }
+#MercadoWindow .mw-nav.on { background: linear-gradient(#6a5530, #4a3c22); border-color: #c9a35a; color: #ffe9b8; }
+#MercadoWindow .mw-nav:disabled { opacity: .45; cursor: default; }
+#MercadoWindow .mw-box { margin-top: 6px; padding: 8px 9px; border-radius: 6px; background: #232831; border: 1px solid #3d4048; }
+#MercadoWindow .mw-box small { display: block; color: #9d9583; font-size: 10px; text-transform: uppercase; letter-spacing: .4px; }
+#MercadoWindow .mw-box b { display: block; margin-top: 2px; font-size: 14px; color: #ffe3a3; }
+#MercadoWindow .mw-whbar { margin-top: 5px; height: 4px; border-radius: 3px; background: #10141a; overflow: hidden; }
+#MercadoWindow .mw-whbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #c99232, #f2c96b); }
+#MercadoWindow .mw-side-hint { margin: auto 0 0; color: #8f877a; font-size: 10.5px; line-height: 1.35; }
+
+#MercadoWindow .mw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#MercadoWindow .mw-page { flex: 1; min-height: 0; display: flex; }
+#MercadoWindow .mw-page[data-page="armazem"] { flex-direction: column; }
+#MercadoWindow .mw-status { height: 26px; flex: none; padding: 5px 12px; border-top: 1px solid #3a3d44; color: #c9c0ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#MercadoWindow .mw-status.ok { color: #7ee08f; }
+#MercadoWindow .mw-status.error { color: #ff8f80; }
+
+/* ---- Categorias ---- */
+#MercadoWindow .mw-cats { width: 150px; flex: none; padding: 8px 6px; overflow-y: auto; border-right: 1px solid #30333a; }
+#MercadoWindow .mw-cat {
+	display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; margin-bottom: 2px;
+	border: none; border-radius: 5px; background: none; color: #cfc6b4; font: 12px Arial, sans-serif; cursor: pointer; text-align: left;
+}
+#MercadoWindow .mw-cat:hover { background: #2a2e35; }
+#MercadoWindow .mw-cat.on { background: #3a3326; color: #ffe3a3; font-weight: bold; }
+#MercadoWindow .mw-cat em { font-style: normal; color: #8f877a; font-size: 11px; }
+
+/* ---- Lista ---- */
+#MercadoWindow .mw-listarea, #MercadoWindow .mw-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#MercadoWindow .mw-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #30333a; }
+#MercadoWindow input[type="text"], #MercadoWindow select {
+	height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid #4b4a46;
+	background: #12161c; color: #eee6d4; font: 12px Arial, sans-serif; user-select: text;
+}
+#MercadoWindow .mw-search, #MercadoWindow .mw-whsearch { flex: 1; min-width: 0; }
+#MercadoWindow .mw-check { display: flex; align-items: center; gap: 4px; color: #cfc6b4; white-space: nowrap; cursor: pointer; }
+#MercadoWindow .mw-btn {
+	height: 26px; padding: 0 10px; border-radius: 5px; cursor: pointer;
+	border: 1px solid #6e5c39; background: #2b2a27; color: #f3e5c5; font: bold 12px Arial, sans-serif;
+}
+#MercadoWindow .mw-btn:hover:not(:disabled) { background: #4a4031; }
+#MercadoWindow .mw-btn:disabled { opacity: .4; cursor: default; }
+#MercadoWindow .mw-btn.buy { border-color: #ffe39a; background: linear-gradient(#f6cf6a, #d9a23a); color: #3a2606; }
+#MercadoWindow .mw-btn.buy:hover:not(:disabled) { background: linear-gradient(#ffd97a, #e3ad45); }
+#MercadoWindow .mw-btn.buy.confirm { background: linear-gradient(#ff9b6a, #d9653a); border-color: #ffc2a0; color: #2a0e02; }
+#MercadoWindow .mw-hint { flex: 2; color: #8f877a; font-size: 11px; }
+
+#MercadoWindow .mw-head, #MercadoWindow .mw-row {
+	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 80px 80px; align-items: center; gap: 8px;
+}
+#MercadoWindow .mw-head, #MercadoWindow .mw-ohead { padding: 5px 12px; color: #8f877a; font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; border-bottom: 1px solid #30333a; }
+#MercadoWindow .mw-head span:nth-child(n+3), #MercadoWindow .mw-row > :nth-child(n+3) { text-align: right; }
+#MercadoWindow .mw-rows, #MercadoWindow .mw-offers { flex: 1; overflow-y: auto; padding: 4px 6px; }
+#MercadoWindow .mw-row {
+	padding: 4px 6px; border-radius: 5px; cursor: pointer; border: 1px solid transparent;
+}
+#MercadoWindow .mw-row:nth-child(odd) { background: #1f232b; }
+#MercadoWindow .mw-row:hover { background: #2b303a; border-color: #5a4c30; }
+#MercadoWindow .mw-icon { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: #12161c; border: 1px solid #3a3d44; }
+#MercadoWindow .mw-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
+#MercadoWindow .mw-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f3ead6; }
+#MercadoWindow .mw-name small { margin-left: 6px; color: #8fb6ff; font-size: 11px; }
+#MercadoWindow .mw-name em { margin-left: 6px; color: #8f877a; font-style: normal; font-size: 11px; }
+#MercadoWindow .mw-price { color: #ffe3a3; font-weight: bold; }
+#MercadoWindow .up { color: #7ee08f; }
+#MercadoWindow .down { color: #ff8f80; }
+#MercadoWindow .flat { color: #8f877a; }
+#MercadoWindow .mw-empty { padding: 30px; text-align: center; color: #8f877a; }
+#MercadoWindow .mw-pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px; border-top: 1px solid #30333a; }
+#MercadoWindow .mw-pageinfo { color: #cfc6b4; min-width: 120px; text-align: center; }
+
+/* ---- Detalhe (ofertas) ---- */
+#MercadoWindow .mw-dhead { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #30333a; }
+#MercadoWindow .mw-dname { font: bold 14px Georgia, serif; color: #ffe3a3; }
+#MercadoWindow .mw-dsum { margin-left: auto; color: #9d9583; }
+#MercadoWindow .mw-ohead, #MercadoWindow .mw-orow {
+	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 50px 100px 150px; align-items: center; gap: 8px;
+}
+#MercadoWindow .mw-ohead span:nth-child(4), #MercadoWindow .mw-ohead span:nth-child(5),
+#MercadoWindow .mw-orow > :nth-child(4), #MercadoWindow .mw-orow > :nth-child(5) { text-align: right; }
+#MercadoWindow .mw-orow { padding: 4px 6px; border-radius: 5px; }
+#MercadoWindow .mw-orow:nth-child(odd) { background: #1f232b; }
+#MercadoWindow .mw-seller { color: #cfc6b4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#MercadoWindow .mw-buy { display: flex; gap: 5px; justify-content: flex-end; }
+#MercadoWindow .mw-buy input { width: 50px; height: 26px; padding: 0 4px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; }
+
+/* ---- Armazém ---- */
+#MercadoWindow .mw-grid {
+	flex: 1; overflow-y: auto; padding: 10px; display: grid;
+	grid-template-columns: repeat(auto-fill, 44px); grid-auto-rows: 44px; gap: 5px; align-content: start;
+}
+#MercadoWindow .mw-grid.dropping { outline: 2px dashed #f2c96b; outline-offset: -6px; background: #2b281f; }
+#MercadoWindow .mw-cell {
+	position: relative; width: 44px; height: 44px; border-radius: 6px; cursor: grab;
+	background: #12161c; border: 1px solid #3a3d44; display: flex; align-items: center; justify-content: center;
+}
+#MercadoWindow .mw-cell:hover { border-color: #c9a35a; background: #1d2128; }
+#MercadoWindow .mw-cell img { width: 26px; height: 26px; image-rendering: pixelated; pointer-events: none; }
+#MercadoWindow .mw-cell b { position: absolute; right: 2px; bottom: 1px; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
+#MercadoWindow .mw-cell i { position: absolute; left: 2px; top: 1px; font-size: 9px; font-style: normal; color: #8fb6ff; text-shadow: 0 0 2px #000; pointer-events: none; }
+
+/* ---- Botão flutuante ---- */
