@@ -1,6 +1,6 @@
 {
   "name": "mercado-central",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Leandro",
   "description": "Mercado Central (em construção): mercado único e persistente. Vendedores e compradores fake fixos abrem e fecham as lojas nas calçadas de Prontera (NPCs com cara de player e placa de loja), o estoque e os preços vivem num livro que sobrevive aos restarts, e o tempo com o servidor desligado é simulado ao ligar. Clique na placa ou no vendedor para comprar ou vender. Substitui as lojinhas do prontera-vendors (deixe aquele mod desligado).",
   "requires": {
@@ -50,6 +50,15 @@
       "description": "Depois disso a loja fecha um tempo e reabre com estoque novo."
     },
     {
+      "key": "troca_tema_pct",
+      "type": "number",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "label": "Chance de a loja mudar o que vende ao reabrir (%)",
+      "description": "Ao reabrir, a loja pode trocar de tema (armas de uma classe, cartas, poções...), preferindo temas que ninguém está vendendo. 0 = cada vendedor vende sempre a mesma coisa."
+    },
+    {
       "key": "demanda_pct",
       "type": "number",
       "default": 100,
@@ -75,6 +84,15 @@
       "max": 5000,
       "label": "Slots do Armazém do Mercado",
       "description": "Quantos itens diferentes cabem no Armazém do Mercado (compras da janela; depositar e sacar de qualquer lugar). Compartilhado entre os personagens da conta."
+    },
+    {
+      "key": "anuncios_max",
+      "type": "number",
+      "default": 30,
+      "min": 1,
+      "max": 200,
+      "label": "Anúncios ao mesmo tempo",
+      "description": "Quantos anúncios seus podem ficar à venda no Mercado de uma vez."
     }
   ]
 }

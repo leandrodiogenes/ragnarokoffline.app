@@ -148,4 +148,48 @@
 #MercadoWindow .mw-cell b { position: absolute; right: 2px; bottom: 1px; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
 #MercadoWindow .mw-cell i { position: absolute; left: 2px; top: 1px; font-size: 9px; font-style: normal; color: #8fb6ff; text-shadow: 0 0 2px #000; pointer-events: none; }
 
+/* ---- Detalhe: criar ordem ---- */
+#MercadoWindow .mw-dorder { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid #30333a; color: #cfc6b4; }
+#MercadoWindow .mw-dorder input, #MercadoWindow .mw-sf input, #MercadoWindow .mw-bar input[type="number"] {
+	width: 90px; height: 26px; padding: 0 6px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; user-select: text;
+}
+#MercadoWindow .mw-do-hint { color: #8f877a; font-size: 11px; flex: 1; }
+
+/* ---- Vender ---- */
+#MercadoWindow .mw-page[data-page="vender"], #MercadoWindow .mw-page[data-page="gerenciar"] { flex-direction: column; }
+#MercadoWindow .mw-sell { display: flex; flex: 1; min-height: 0; }
+#MercadoWindow .mw-sellsrc { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid #30333a; }
+#MercadoWindow .mw-sellgrid .mw-cell { cursor: pointer; }
+#MercadoWindow .mw-sellgrid .mw-cell.sel { border-color: #ffe39a; box-shadow: 0 0 6px #f2c96b88; }
+#MercadoWindow .mw-sellform { width: 300px; flex: none; padding: 12px; overflow-y: auto; }
+#MercadoWindow .mw-sf-empty { color: #8f877a; text-align: center; margin-top: 40px; }
+#MercadoWindow .mw-sf { display: flex; flex-direction: column; gap: 8px; }
+#MercadoWindow .mw-sf-head { display: flex; align-items: center; gap: 8px; }
+#MercadoWindow .mw-sf-name { color: #ffe3a3; font: bold 13px Georgia, serif; }
+#MercadoWindow .mw-sf-info { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 8px; border-radius: 6px; background: #1f232b; color: #cfc6b4; font-size: 11.5px; }
+#MercadoWindow .mw-sf-info b { color: #ffe3a3; text-align: right; }
+#MercadoWindow .mw-sf-row { display: flex; align-items: center; justify-content: space-between; }
+#MercadoWindow .mw-sf-total { color: #9d9583; text-align: right; }
+#MercadoWindow .mw-sf-order { color: #cfc6b4; font-size: 11.5px; }
+#MercadoWindow .mw-sf-order .mw-btn { margin-top: 5px; width: 100%; }
+#MercadoWindow .mw-sectitle { padding: 6px 12px; border-top: 1px solid #30333a; border-bottom: 1px solid #30333a; color: #ffe3a3; font-weight: bold; }
+#MercadoWindow .mw-sectitle small { color: #8f877a; font-weight: normal; margin-left: 8px; }
+#MercadoWindow .mw-orders { height: 165px; flex: none; overflow-y: auto; padding: 4px 6px; }
+#MercadoWindow .mw-ordrow, #MercadoWindow .mw-mrow {
+	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 70px 100px 130px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px;
+}
+#MercadoWindow .mw-ordrow:nth-child(odd), #MercadoWindow .mw-mrow:nth-child(odd) { background: #1f232b; }
+#MercadoWindow .mw-ordrow > :nth-child(4), #MercadoWindow .mw-ordrow > :nth-child(5),
+#MercadoWindow .mw-mrow > :nth-child(4), #MercadoWindow .mw-mrow > :nth-child(5) { text-align: right; }
+
+/* ---- Gerenciar ---- */
+#MercadoWindow .mw-subtabs { display: flex; gap: 6px; padding: 8px 10px 4px; }
+#MercadoWindow .mw-sub { padding: 6px 12px; border-radius: 5px; border: 1px solid #4b4a46; background: #2a2e35; color: #d8d0bf; font: bold 11.5px Arial, sans-serif; cursor: pointer; }
+#MercadoWindow .mw-sub.on { background: #3a3326; border-color: #c9a35a; color: #ffe3a3; }
+#MercadoWindow .mw-mlist { flex: 1; overflow-y: auto; padding: 4px 6px; }
+#MercadoWindow .mw-tag { font-size: 10.5px; padding: 1px 6px; border-radius: 8px; background: #2b303a; color: #cfc6b4; }
+#MercadoWindow .mw-tag.V { background: #22432a; color: #9bf0a8; }
+#MercadoWindow .mw-tag.O { background: #23384d; color: #a8d2ff; }
+#MercadoWindow .mw-tag.X { background: #44282a; color: #ffb3a8; }
+
 /* ---- Botão flutuante ---- */

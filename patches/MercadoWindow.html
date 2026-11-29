@@ -7,11 +7,15 @@
 		<aside class="mw-side">
 			<button class="mw-nav on" data-tab="comprar">Comprar</button>
 			<button class="mw-nav" data-tab="armazem">Armazém</button>
-			<button class="mw-nav" disabled title="Em breve (Fase 4)">Vender</button>
-			<button class="mw-nav" disabled title="Em breve (Fase 4)">Gerenciar</button>
+			<button class="mw-nav" data-tab="vender">Vender</button>
+			<button class="mw-nav" data-tab="gerenciar">Gerenciar</button>
 			<div class="mw-box">
 				<small>Seu zeny</small>
 				<b class="mw-zeny">—</b>
+			</div>
+			<div class="mw-box">
+				<small>Saldo no Mercado</small>
+				<b class="mw-saldo">—</b>
 			</div>
 			<div class="mw-box">
 				<small>Armazém do Mercado</small>
@@ -56,6 +60,14 @@
 						<span class="mw-dname"></span>
 						<span class="mw-dsum"></span>
 					</div>
+					<div class="mw-dorder">
+						<span>Criar ordem de compra:</span>
+						<input class="mw-do-qty" type="number" min="1" value="1" title="Quantidade">
+						<span>×</span>
+						<input class="mw-do-price" type="number" min="1" title="Preço que você paga por unidade">
+						<span class="mw-do-hint"></span>
+						<button class="mw-btn mw-do-go">Criar ordem</button>
+					</div>
 					<div class="mw-ohead">
 						<span></span><span>Item</span><span>Vendedor</span><span>Qtd</span><span>Preço un.</span><span></span>
 					</div>
@@ -71,6 +83,53 @@
 					<button class="mw-btn mw-whrefresh" title="Atualizar">↻</button>
 				</div>
 				<div class="mw-grid"></div>
+			</div>
+
+			<!-- Vender -->
+			<div class="mw-page" data-page="vender" hidden>
+				<div class="mw-sell">
+					<div class="mw-sellsrc">
+						<div class="mw-bar">
+							<select class="mw-src">
+								<option value="m">Mochila</option>
+								<option value="w">Armazém do Mercado</option>
+							</select>
+							<input class="mw-sellsearch" type="text" placeholder="Filtrar..." spellcheck="false">
+						</div>
+						<div class="mw-grid mw-sellgrid"></div>
+					</div>
+					<div class="mw-sellform">
+						<div class="mw-sf-empty">Escolha um item à esquerda para anunciar.</div>
+						<div class="mw-sf" hidden>
+							<div class="mw-sf-head"><span class="mw-sf-icon"></span><b class="mw-sf-name"></b></div>
+							<div class="mw-sf-info"></div>
+							<div class="mw-sf-row"><label>Quantidade</label><input class="mw-sf-qty" type="number" min="1" value="1"></div>
+							<div class="mw-sf-row"><label>Preço unitário</label><input class="mw-sf-price" type="number" min="1"></div>
+							<div class="mw-sf-total"></div>
+							<button class="mw-btn buy mw-sf-go">Anunciar</button>
+							<div class="mw-sf-order"></div>
+						</div>
+					</div>
+				</div>
+				<div class="mw-sectitle">Ordens de compra do mercado <small>venda na hora pelo preço que pedem (o item precisa estar na mochila)</small></div>
+				<div class="mw-orders"></div>
+			</div>
+
+			<!-- Gerenciar -->
+			<div class="mw-page" data-page="gerenciar" hidden>
+				<div class="mw-bar">
+					<span>Saldo no Mercado: <b class="mw-saldo2">—</b></span>
+					<input class="mw-zval" type="number" min="1" placeholder="Valor">
+					<button class="mw-btn mw-zdep" title="Da mochila para o saldo (compartilhado na conta)">Depositar</button>
+					<button class="mw-btn mw-zsac" title="Do saldo para a mochila">Retirar</button>
+					<button class="mw-btn mw-mrefresh" title="Atualizar">↻</button>
+				</div>
+				<div class="mw-subtabs">
+					<button class="mw-sub on" data-sub="anuncios">Meus anúncios</button>
+					<button class="mw-sub" data-sub="ordens">Minhas ordens de compra</button>
+					<button class="mw-sub" data-sub="hist">Histórico</button>
+				</div>
+				<div class="mw-mlist"></div>
 			</div>
 
 			<div class="mw-status"></div>
