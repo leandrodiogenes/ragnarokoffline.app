@@ -86,6 +86,51 @@ def apply(root, rb):
         inv_common.write_text(_c + "\n/* mochila-cell40 */\n")
         print("switched inventory cells to 40px math")
 
+    # ---- Persistencia do tamanho ----
+    # Bugs: (1) o onRemove (roda na troca de mapa, ex. fly wing) media a largura por
+    # offsetWidth, que e 0 com a janela FECHADA (display:none) -> salvava -1 -> minimo;
+    # (2) so salvava no onRemove, que nao roda ao fechar o jogo; (3) quem ja tinha
+    # preferencia salva nunca via o default de 14 colunas. Agora: largura rastreada
+    # numa variavel (_width) no resize(), save() ao soltar a alca de resize e uma
+    # migracao unica pra 14 colunas.
+    _c = inv_common.read_text()
+    if "/* mochila-persist */" in _c:
+        print("InventoryCommon.js already persists the size")
+    else:
+        _reps = [
+            ("\tlet _height = 0;\n", "\tlet _height = 0;\n\tlet _width = 0; /* mochila-persist */\n"),
+            (
+                "\t\twidth = Math.min(Math.max(width, 6), 16); /* mochila-widen */\n",
+                "\t\twidth = Math.min(Math.max(width, 6), 16); /* mochila-widen */\n\t\t_width = width;\n",
+            ),
+            (
+                "\t\t_preferences.width = Math.floor((this._host.offsetWidth - 8) / 40);\n",
+                "\t\t_preferences.width = _width || _preferences.width;\n",
+            ),
+            (
+                "\t\t\t\tclearInterval(_Interval);\n\t\t\t\twindow.removeEventListener('mouseup', onMouseUp);\n",
+                "\t\t\t\tclearInterval(_Interval);\n\t\t\t\twindow.removeEventListener('mouseup', onMouseUp);\n"
+                "\t\t\t\tif (_width) { _preferences.width = _width; }\n"
+                "\t\t\t\tif (resizableHeight || extraRows) { _preferences.height = _height || defaultHeight; }\n"
+                "\t\t\t\ttry { _preferences.save(); } catch (_e) {}\n",
+            ),
+            (
+                "\tconst _preferences = Preferences.get(name, prefDefaults, 1.0);\n",
+                "\tconst _preferences = Preferences.get(name, prefDefaults, 1.0);\n"
+                "\tif (name === 'InventoryV3' && !_preferences.mochila_w14) {\n"
+                "\t\t_preferences.width = Math.max(_preferences.width || 0, 14);\n"
+                "\t\t_preferences.mochila_w14 = true;\n"
+                "\t\ttry { _preferences.save(); } catch (_e) {}\n"
+                "\t}\n",
+            ),
+        ]
+        for _a, _b in _reps:
+            if _c.count(_a) != 1:
+                sys.exit(f"InventoryCommon.js: persist anchor not unique: {_a!r}")
+            _c = _c.replace(_a, _b, 1)
+        inv_common.write_text(_c)
+        print("inventory size now persists (tracked width, save on resize end, 14-col migration)")
+
     # ---- Mochila: busca + ordenacao no inventario (InventoryV3) ----
     # A vanilla so tem as abas Use/Eqp/Etc/Fav. Adicionamos uma barra com campo de
     # busca por nome + um seletor de ordenacao (ordem/nome/tipo/quantidade). A busca

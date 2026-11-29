@@ -45,7 +45,7 @@ const SIZE = { minW: 720, maxW: 2600, minH: 360, maxH: 1600, defW: 880, defH: 61
 let ask = null;            // (command, text, timeout) => Promise<string>
 let keepOpen = false;      // intenção do jogador (sobrevive ao teleporte)
 let tab = 'board';         // 'board' | 'active'
-let state = { day: 0, qrate: 100, maxAct: 3, left: 0, done: 0, board: [], active: [], tp: false, tpCost: 0, rr: 0, rrDay: 0, admin: false, nextBase: 0, nextJob: 0 };
+let state = { day: 0, qrate: 100, maxAct: 3, left: 0, done: 0, board: [], active: [], tp: false, tpCost: 0, rr: 0, rrDay: 0, admin: false, nextBase: 0, nextJob: 0, level: 0 };
 let selected = { tab: 'board', index: -1 };
 let spriteMob = 0;         // monstro mostrado no detalhe (0 = nenhum)
 let sprite = new Entity();
@@ -58,6 +58,7 @@ let weekAt = 0;
 const WSTATE = ['Disponível', 'Em andamento', 'Chefe no mapa', 'Pronta!', 'Entregue'];
 
 function parseStatus(text) {
+	const before = selectedHunt()?.raw;  // a caçada do detalhe antes de atualizar
 	const p = String(text).split('|');
 	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
 	state = {
@@ -74,9 +75,10 @@ function parseStatus(text) {
 			return h;
 		}),
 		tp: p[8] === '1', tpCost: +p[9] || 0, rr: +p[10] || 0, rrDay: +p[11] || 0, admin: p[12] === '1',
-		nextBase: +p[13] || 0, nextJob: +p[14] || 0
+		nextBase: +p[13] || 0, nextJob: +p[14] || 0, level: +p[16] || 0
 	};
 	leftAt = Date.now();
+	syncSelection(before);
 	CacadasIcon.update();
 	CacadasTracker.update();
 	draw();
@@ -173,6 +175,7 @@ function listOf(t) {
 function currentList() { return listOf(tab); }
 
 function parseWeek(text) {
+	const beforeW = selectedHunt()?.raw;
 	const p = String(text).split('|');
 	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
 	week = {
@@ -187,6 +190,7 @@ function parseWeek(text) {
 		frags: (p[6] || '').split(',').filter(Boolean).map(t => { const [mob, n] = t.split(':').map(Number); return { mob, n }; })
 	};
 	weekAt = Date.now();
+	syncSelection(beforeW);
 	CacadasIcon.update();
 	CacadasTracker.update();
 	draw();
@@ -196,11 +200,63 @@ async function refreshWeek({ quiet = true } = {}) {
 	try { parseWeek(await ask(CMD, 'wstatus', 8000)); }
 	catch (error) { if (!quiet) message(error.message, 'error'); }
 }
+/**
+ * Depois de um reset (manual, virada, subir de nível) a posição selecionada pode
+ * ter OUTRA caçada (ou nenhuma): sincroniza o detalhe (sprite/rótulo) com ela.
+ */
+function syncSelection(beforeRaw) {
+	if (selected.tab !== tab || tab === 'frag') return;
+	let h = selectedHunt();
+	if (!h) {  // a posição esvaziou: vai para a primeira da lista
+		const first = currentList().findIndex(Boolean);
+		selected = { tab, index: first };
+		h = selectedHunt();
+	}
+	if (h?.raw === beforeRaw) return;
+	setSprite(h && h.type !== 2 ? h.objectives[0].id : 0);
+}
+
 function weekCountdown() {
 	const left = Math.max(0, week.left - Math.floor((Date.now() - weekAt) / 1000));
 	const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600);
 	return d ? `${d}d ${h}h` : `${h}h ${Math.floor(left % 3600 / 60)}min`;
 }
+/** "Nv 148–152" (+ chefe). */
+function levelText(h) {
+	const lo = h.lvLo, hi = h.lvHi;
+	let t = hi ? (lo && lo !== hi ? `Nv ${lo}–${hi}` : `Nv ${hi}`) : '';
+	if (h.bossLv) t += `${t ? ' · ' : ''}chefe Nv ${h.bossLv}`;
+	return t;
+}
+const DIFF = [
+	{ key: 'easy', label: 'Fácil' }, { key: 'normal', label: 'Normal' },
+	{ key: 'hard', label: 'Difícil' }, { key: 'nightmare', label: 'Pesadelo' }
+];
+/**
+ * Dificuldade (só visual): pela diferença entre o mais forte da caçada (monstros ou
+ * chefe) e o nível do personagem — até 6 abaixo Fácil, até 3 acima Normal, até 10
+ * acima Difícil, mais que isso Pesadelo — e sobe um degrau com chefe final e outro
+ * com desafio sem morrer.
+ */
+function difficulty(h) {
+	if (!state.level) return null;
+	const top = Math.max(h.lvHi || 0, h.bossLv || 0, ...h.objectives.map(o => o.level || 0));
+	if (!top) return null;
+	const d = top - state.level;
+	let score = d <= -6 ? 0 : d <= 3 ? 1 : d <= 10 ? 2 : 3;
+	const why = [`mais forte Nv ${top} (${d >= 0 ? '+' : ''}${d} do seu nível)`];
+	if (h.boss) { score++; why.push(h.boss.kind === 'm' ? 'chefe MVP' : 'chefe campeão'); }
+	if (h.noDeath) { score++; why.push('desafio sem morrer'); }
+	return { ...DIFF[Math.min(3, score)], why: why.join(' · ') };
+}
+function diffBadge(h, extra = '') {
+	const d = difficulty(h);
+	if (!d) return null;
+	const b = el('span', `cw-diff ${d.key} ${extra}`.trim(), d.label);
+	b.title = `Dificuldade: ${d.label} — ${d.why}`;
+	return b;
+}
+
 /** Ativa diária com chefe: abates completos e chefe ainda não derrotado. */
 function dailyNeedsBoss(h) { return h && h.boss && h.complete && h.astate !== 3; }
 /** Pronta para entregar (diária). */
@@ -250,15 +306,22 @@ function drawList() {
 	if (tab === 'frag') { drawFragList(list); return; }
 	const items = currentList();
 	let shown = 0;
-	let mvpHead = false;
 	const split = mvpSplit(tab);
-	items.forEach((h, index) => {
-		if (!h) return;
-		if (index >= split && !mvpHead) {
-			mvpHead = true;
-			const head = el('div', 'cw-section');
-			head.append(el('span', '', tab === 'week' ? 'Semanais de MVP' : 'Caçadas de MVP'),
-				el('small', '', tab === 'week' ? 'chefe final é um MVP · dá fragmentos' : 'aparecem com chance · chefe final é um MVP'));
+	// MVP primeiro (se houver), depois as comuns
+	const order = [];
+	items.forEach((h, index) => { if (h && index >= split) order.push(index); });
+	const hasMvp = order.length > 0;
+	items.forEach((h, index) => { if (h && index < split) order.push(index); });
+	let section = '';
+	order.forEach(index => {
+		const h = items[index];
+		const sec = index >= split ? 'mvp' : 'common';
+		if (sec !== section && hasMvp) {
+			section = sec;
+			const head = el('div', 'cw-section' + (sec === 'mvp' ? '' : ' common'));
+			if (sec === 'mvp') head.append(el('span', '', tab === 'week' ? 'Semanais de MVP' : 'Caçadas de MVP'),
+				el('small', '', tab === 'week' ? 'chefe final é um MVP · dá fragmentos' : 'aparecem com chance · chefe final é um MVP · dão fragmento'));
+			else head.append(el('span', '', tab === 'week' ? 'Semanais' : 'Caçadas'));
 			list.append(head);
 		}
 		shown++;
@@ -270,8 +333,13 @@ function drawList() {
 		card.append(minimap(h.map, 'cw-card-map'));
 		const body = el('div', 'cw-card-body');
 		body.append(el('div', 'cw-card-title', huntTitle(h)));
-		const where = el('div', 'cw-card-where', mapLabel(h.map));
+		const where = el('div', 'cw-card-where');
 		where.title = mapName(h.map);
+		const dif = diffBadge(h);
+		if (dif) where.append(dif);
+		const lv = levelText(h);
+		if (lv) where.append(el('span', 'cw-lv', lv));
+		where.append(el('span', 'cw-mapname', mapLabel(h.map)));
 		body.append(where);
 		body.append(rewardChips(h));
 		if (tab === 'active') {
@@ -367,6 +435,14 @@ function drawDetail() {
 
 	body.append(el('div', 'cw-detail-title', huntTitle(h)));
 	body.append(el('div', 'cw-detail-where', `Onde: ${mapName(h.map)}`));
+	{
+		const meta = el('div', 'cw-detail-meta');
+		const dif = diffBadge(h, 'big');
+		if (dif) meta.append(dif);
+		const lv = levelText(h);
+		if (lv) meta.append(el('span', 'cw-lv', lv));
+		if (meta.childElementCount) body.append(meta);
+	}
 	if (h.noDeath) body.append(el('div', 'cw-warn', '☠ Desafio: se você morrer com esta caçada ativa, ela falha e some. Em troca, a recompensa é maior.'));
 
 	// Objetivos (sem ordem: cada um conta em paralelo)

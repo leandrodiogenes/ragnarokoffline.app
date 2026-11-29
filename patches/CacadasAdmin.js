@@ -1033,6 +1033,7 @@ async function loadRules() {
 	KV_MVP.forEach((k, i) => { rules[k] = +p[40 + i] || 0; });
 	rules.reset_hour = +p[44] || 0;  // hora da virada (relógio do servidor)
 	rules.srvTime = p[45] || '';     // hora atual do servidor
+	rules.itn_min = +p[46] || 0;     // itens por caçada: mínimo
 	// listas de itens da semanal: "índice#alvos=itens~..." (alvos: -1 todas, família, 100000+classe)
 	rules.wi = (p[39] || '').split('~').filter(Boolean).map(t => {
 		const [head, items = ''] = t.split('=');
@@ -1238,7 +1239,7 @@ function drawRules() {
 	s2.append(
 		ruleRow('EXP', '% da EXP que os abates dão', num('exp', 1000), '%'),
 		ruleRow('Zeny por abate', '× nível do monstro', num('zeny', 100000)),
-		ruleRow('Itens por caçada', 'sorteados da faixa de nível (abaixo)', num('itn', 5)));
+		ruleRow('Itens por caçada', 'mínimo – máximo, sorteado em cada caçada (da faixa de nível)', num('itn_min', 5), '–', num('itn', 5)));
 	box.append(s2);
 
 	// Desafio
@@ -1356,6 +1357,7 @@ function drawRules() {
 
 async function saveRules() {
 	if (rules.c1a > rules.c1b || rules.c2a > rules.c2b || rules.c3a > rules.c3b) { message('Em cada quantidade, o mínimo precisa ser ≤ o máximo.', 'error'); return; }
+	if (rules.itn_min > rules.itn) { message('Itens por caçada: o mínimo precisa ser ≤ o máximo.', 'error'); return; }
 	if (rules.psingle + rules.pmap > 100) { message('% de um monstro + % de mapa não pode passar de 100.', 'error'); return; }
 	try {
 		await request('adm_rules_set', RULE_KEYS.map(k => rules[k] | 0).join(' '));
@@ -1365,7 +1367,7 @@ async function saveRules() {
 		const chit = rules.chitems.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
 		if (chit.length > 150) { message('Itens extras do desafio demais. Tire alguns.', 'error'); return; }
 		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'} ${rules.chitn | 0} ${chit || '-'}`);
-		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
+		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
 		await loadRules();
 		sim = null;
 		drawAll();

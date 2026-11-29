@@ -68,6 +68,13 @@ export function parseHunt(text) {
 	hunt.autoCount = hunt.flags.includes('q');   // catálogo: quantidade de abates pelas regras
 	hunt.fromCatalog = hunt.flags.includes('c'); // no quadro: veio do catálogo
 	hunt.weekly = hunt.flags.includes('w');      // catálogo: caçada semanal
+	// campo 9 (o servidor acrescenta na janela): "mín-máx:nível do chefe"
+	const [lvr = '', blv = ''] = String(f[9] || '').split(':');
+	const [lvLo, lvHi] = lvr.split('-').map(Number);
+	hunt.lvLo = lvLo || 0;
+	hunt.lvHi = lvHi || 0;
+	hunt.bossLv = Number(blv) || 0;
+	hunt.raw = rec;  // para saber se a caçada da mesma posição mudou
 	// chefe final (campo 8): "c" = campeão do monstro; "m<mob>:<fragmentos>" = MVP
 	const boss = f[8] || '';
 	hunt.boss = boss === 'c' ? { kind: 'c' }

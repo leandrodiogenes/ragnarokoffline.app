@@ -1,0 +1,593 @@
+/** Oficina de Afixos. O servidor valida cada instância e faz todas as mudanças. */
+import GUIComponent from 'UI/GUIComponent.js';
+import UIManager from 'UI/UIManager.js';
+import Preferences from 'Core/Preferences.js';
+import Inventory from 'UI/Components/Inventory/Inventory.js';
+import DB from 'DB/DBManager.js';
+import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
+import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import { itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import html from './AffixWorkshop.html?raw';
+import css from './AffixWorkshop.css?raw';
+import metadata from './AffixMetadata.json';
+
+const CMD = 'affixworkshopui';
+const SCROLL_FIRST = 56001, SCROLL_LAST = 56005;
+const labels = { moveone: 'Mover um afixo', moveall: 'Mover todos os afixos', remove: 'Remover afixo', reroll: 'Reroll', extract: 'Extrair para o banco', apply: 'Aplicar do banco', convert: 'Converter pergaminho' };
+const tierNames = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
+const window = new GUIComponent('AffixWorkshop', css);
+window.render = () => html;
+const icon = new GUIComponent('AffixWorkshopIcon', ':host{right:299px;top:17px;width:48px;height:48px}button{width:43px;height:43px;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#644927,#202831);color:#f8d992;font:bold 27px Georgia;cursor:pointer;box-shadow:0 2px 6px #0008}button:hover{background:#826034}');
+icon.render = () => '<button title="Oficina de Afixos">✦</button>';
+icon.needFocus = false;
+icon.mouseMode = GUIComponent.MouseMode.CROSS;
+const position = Preferences.get('AffixWorkshop', { x: 190, y: 110 }, 1.0);
+const desired = Preferences.get('AffixWorkshopDesired', { ids: [] }, 1.0);
+let ask = null, keepOpen = false, mode = 'moveone', pending = false, warpTimer = null;
+let prices = { moveall: 100000, moveone: 60000, remove: 30000, reroll: 50000, extract: 100000, apply: 60000 };
+let targetIndex = -1, sourceIndex = -1, optionSlot = -1, replaceSlot = -1, extractMask = 0, bankChoice = '';
+let scrollData = new Map(), serverFingerprints = new Map(), bankData = new Map();
+let search = '', filter = 'all', message = '', messageError = false, modalAction = null;
+let activeRole = 'source';
+let bankSearch = '', bankExpanded = new Set(), bankCollapsedSearch = new Set();
+
+function root() { return window.getRoot(); }
+function el(tag, className = '', content = '') { const node = document.createElement(tag); node.className = className; node.textContent = content; return node; }
+function opts(item) {
+  if (item && scroll(item) && scrollData.has(item.index)) return scrollData.get(item.index);
+  return Array.from({ length: 5 }, (_, i) => {
+    const x = item?.Options?.[i + 1];
+    return x?.index > 0 ? { id: +x.index, value: +x.value || 0, param: +x.param || 0 } : null;
+  });
+}
+function count(item) { return opts(item).filter(Boolean).length; }
+function optName(o) {
+  if (!o) return 'Espaço vazio';
+  const name = DB.getOptionName(o.id);
+  return (name && name !== 'UNKNOWN RANDOM OPTION' ? name : `Afixo #${o.id}: %d`)
+    .replace('%d', String(o.value)).replace('%%', '%');
+}
+function optionTypeName(id) {
+  const template = DB.getOptionName(id);
+  if (!template || template === 'UNKNOWN RANDOM OPTION') return `Afixo #${id}`;
+  return template.replace(/\s*[+−-]?\s*%d\s*%?/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function bankSearchText(value) {
+  return String(value).toLocaleLowerCase('pt-BR').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function bankOption(key) {
+  const [id, value, param] = key.split('_').map(Number);
+  return Number.isInteger(id) && id > 0 && Number.isInteger(value) && Number.isInteger(param) ? { id, value, param } : null;
+}
+function rarity(o) {
+  const tier = metadata[o?.id]?.forge?.[0];
+  return tier ? `aw-tier-${tier}` : '';
+}
+function hideAffixTooltip() {
+  const tip = root().querySelector('.aw-affix-tooltip');
+  if (tip) tip.hidden = true;
+}
+function showAffixTooltip(anchor, o) {
+  const data = metadata[o?.id];
+  if (!data || !anchor.isConnected) return;
+  const tip = root().querySelector('.aw-affix-tooltip');
+  tip.replaceChildren(el('h4', rarity(o), optionTypeName(o.id)));
+  if (data.forge) {
+    const [tier, low, high, kind, cap] = data.forge;
+    tip.append(el('b', '', 'Affix Forge'));
+    tip.append(el('div', '', `Raridade no pool: ${tierNames[tier] || 'desconhecida'}`));
+    tip.append(el('div', '', `Faixa base: ${low}–${high}${kind === 0 ? ' • escala com o nível' : kind === 1 ? ' • escala percentual' : ''}`));
+    tip.append(el('div', '', cap ? `Cap configurado: ${optName({ ...o, value: cap })}` : 'Sem cap absoluto configurado'));
+  }
+  const chests = Array.from({ length: 6 }, (_, i) => ({ tier: i + 1, range: data[`T${i + 1}`] })).filter(x => x.range);
+  if (chests.length) {
+    tip.append(el('b', '', 'Caixas ARPG'));
+    const grid = el('div', 'aw-tip-ranges');
+    for (const x of chests) grid.append(el('span', '', `T${x.tier}: ${x.range[0]}–${x.range[1]}`));
+    tip.append(grid);
+  }
+  tip.append(el('small', '', 'A origem da rolagem deste item não é registrada.'));
+  tip.hidden = false;
+  const bounds = root().querySelector('#AffixWorkshop').getBoundingClientRect();
+  const rect = anchor.getBoundingClientRect();
+  const width = tip.offsetWidth, height = tip.offsetHeight;
+  tip.style.left = `${Math.max(8, Math.min(rect.left - bounds.left, bounds.width - width - 8))}px`;
+  tip.style.top = `${Math.max(8, Math.min(rect.bottom - bounds.top + 5, bounds.height - height - 8))}px`;
+}
+function affixInfoButton(o) {
+  if (!metadata[o?.id]) return null;
+  const button = el('button', 'aw-affix-info', '?');
+  button.type = 'button';
+  button.setAttribute('aria-label', `Ver faixas e raridade de ${optionTypeName(o.id)}`);
+  button.addEventListener('mouseenter', () => showAffixTooltip(button, o));
+  button.addEventListener('focus', () => showAffixTooltip(button, o));
+  button.addEventListener('mouseleave', hideAffixTooltip);
+  button.addEventListener('blur', hideAffixTooltip);
+  button.addEventListener('click', event => { event.stopPropagation(); showAffixTooltip(button, o); });
+  return button;
+}
+function name(item) {
+  if (!item) return 'Nenhum item';
+  try { return DB.getItemName(item) || `Item #${item.ITID}`; }
+  catch { return `Item #${item.ITID}`; }
+}
+function fp(item) {
+  const record = serverFingerprints.get(item?.index);
+  return record?.id === +item.ITID ? record.fingerprint : null;
+}
+function inventory() { return (Inventory.list || []).filter(Boolean); }
+function gear(item) { return [4, 5, 12].includes(+item.type) && item.IsIdentified && !item.IsEquipped; }
+function scroll(item) { return item.ITID >= SCROLL_FIRST && item.ITID <= SCROLL_LAST; }
+function get(index) { return inventory().find(item => item.index === index) || null; }
+function wanted(item) { return opts(item).filter(o => o && desired.ids.includes(o.id)).length; }
+function itemPreview(item, label, danger = false, role = '') {
+  const box = el(role ? 'button' : 'div', `aw-picked${danger && item ? ' danger' : ''}${role && activeRole === role ? ' active' : ''}`);
+  if (role) {
+    box.type = 'button';
+    box.title = `Escolher ${label.toLocaleLowerCase('pt-BR')} na lista`;
+    box.addEventListener('click', () => { activeRole = role; draw(); });
+  }
+  box.append(el('b', '', label), el('span', '', item ? name(item) : `Clique aqui e escolha ${label.toLocaleLowerCase('pt-BR')} na lista`));
+  if (item) {
+    box.append(el('small', '', `${count(item)}/5 afixos${danger ? scroll(item) ? ' • será consumido' : ' • será destruído' : ''}`));
+    ItemTooltip.attach(box, () => get(item.index));
+  }
+  return box;
+}
+function iconImg(id) {
+  const img = el('img'); img.alt = '';
+  itemIcon(id).then(url => { if (url && img.isConnected) img.src = url; });
+  return img;
+}
+function setMessage(text, error = false) { message = text; messageError = error; drawMessage(); }
+function drawMessage() {
+  const box = root().querySelector('.aw-message');
+  if (!box) return;
+  box.textContent = message;
+  box.classList.toggle('error', messageError);
+}
+function resetSelection() { targetIndex = -1; sourceIndex = -1; optionSlot = -1; replaceSlot = -1; extractMask = 0; bankChoice = ''; activeRole = 'source'; }
+function toggleWish(id) {
+  desired.ids = desired.ids.includes(id) ? desired.ids.filter(x => x !== id) : [...desired.ids, id];
+  desired.save?.(); draw();
+}
+function wishButton(o) {
+  const marked = desired.ids.includes(o.id);
+  const button = el('button', `aw-wish${marked ? ' on' : ''}`, marked ? '★' : '☆');
+  button.type = 'button'; button.title = marked ? 'Remover este tipo de afixo dos favoritos' : 'Marcar este tipo de afixo como favorito';
+  button.setAttribute('aria-label', button.title); button.setAttribute('aria-pressed', String(marked));
+  button.addEventListener('click', event => { event.stopPropagation(); toggleWish(o.id); });
+  return button;
+}
+function selectItem(item, chosenRole = activeRole) {
+  if (!scroll(item) && (item.PlaceETCTab || item.HireExpireDate || item.ExpireDate || item.ExpireTime)) {
+    setMessage('Itens favoritos ou de aluguel ficam protegidos. Retire dos favoritos no inventário para usar aqui.', true);
+    return;
+  }
+  if (mode === 'extract') { sourceIndex = item.index; extractMask = opts(item).reduce((mask, o, i) => o ? mask | (1 << i) : mask, 0); }
+  else if (mode === 'convert') { sourceIndex = item.index; }
+  else if (mode === 'apply') { targetIndex = item.index; }
+  else if (mode === 'moveone' || mode === 'moveall') {
+    if (chosenRole === 'target') {
+      if (sourceIndex === item.index) sourceIndex = targetIndex;
+      targetIndex = item.index;
+    } else {
+      if (targetIndex === item.index) targetIndex = sourceIndex;
+      sourceIndex = item.index;
+    }
+    activeRole = chosenRole;
+  } else targetIndex = item.index;
+  optionSlot = -1; replaceSlot = -1;
+  draw();
+}
+function visibleItems() {
+  const q = search.trim().toLocaleLowerCase('pt-BR');
+  let items = inventory().filter(item => mode === 'convert' ? scroll(item) : gear(item));
+  if (mode === 'extract' || mode === 'apply') items = items.filter(item => item.ITID !== 55100);
+  if (mode === 'extract' || mode === 'remove' || mode === 'reroll') items = items.filter(item => count(item));
+  if (filter === 'affixed') items = items.filter(item => count(item));
+  if (filter === 'four') items = items.filter(item => count(item) >= 4);
+  if (filter === 'wishlist') items = items.filter(item => wanted(item));
+  if (q) items = items.filter(item => name(item).toLocaleLowerCase('pt-BR').includes(q) || opts(item).some(o => o && optName(o).toLocaleLowerCase('pt-BR').includes(q)));
+  return items.sort((a, b) => wanted(b) - wanted(a) || count(b) - count(a) || name(a).localeCompare(name(b)));
+}
+function drawList() {
+  const box = root().querySelector('.aw-list'); box.replaceChildren();
+  const items = visibleItems();
+  root().querySelector('.aw-count').textContent = `${items.length} exibidos`;
+  for (const item of items) {
+    const row = el('div', 'aw-row');
+    row.classList.toggle('target', item.index === targetIndex);
+    row.classList.toggle('source', item.index === sourceIndex);
+    const main = el('button', 'aw-row-main'); main.type = 'button'; main.append(iconImg(item.ITID));
+    const info = el('span', 'aw-row-text');
+    const title = el('strong', '', name(item));
+    const summary = scroll(item) ? `Pergaminho • ${count(item)} afixo(s)` : `${count(item)}/5 afixos${wanted(item) ? ` • ★ ${wanted(item)} favorito(s)` : ''}${item.PlaceETCTab ? ' • protegido' : ''}`;
+    info.append(title, el('small', '', summary)); main.append(info); row.append(main);
+    main.addEventListener('click', () => selectItem(item));
+    main.addEventListener('contextmenu', event => {
+      event.preventDefault(); event.stopImmediatePropagation();
+      ItemInfo.append(); ItemInfo.setItem(item);
+    });
+    ItemTooltip.attach(main, () => get(item.index));
+    if (mode === 'moveone' || mode === 'moveall') {
+      const actions = el('div', 'aw-row-roles');
+      for (const [role, label] of [['source', 'Origem'], ['target', 'Destino']]) {
+        const button = el('button', `${role}${item.index === (role === 'source' ? sourceIndex : targetIndex) ? ' on' : ''}`, label);
+        button.type = 'button'; button.addEventListener('click', () => selectItem(item, role)); actions.append(button);
+      }
+      row.append(actions);
+    }
+    const affixes = opts(item).filter(Boolean);
+    if (affixes.length) {
+      const list = el('div', 'aw-row-affixes');
+      affixes.forEach((o, i) => {
+        const line = el('div', 'aw-row-affix');
+        const affixName = el('span', `aw-row-affix-name ${rarity(o)}`, optName(o));
+        line.append(el('span', 'aw-row-affix-number', `${i + 1}.`), affixName, affixInfoButton(o) || el('span'), wishButton(o));
+        list.append(line);
+      });
+      row.append(list);
+    }
+    box.append(row);
+  }
+  if (!items.length) box.append(el('div', 'aw-hint', 'Nenhum item corresponde ao filtro.'));
+}
+function optionGroup(title, item, select, selected, allowWish = true) {
+  const group = el('div', 'aw-option-group'); group.append(el('b', '', title));
+  opts(item).forEach((o, i) => {
+    const line = el('div', 'aw-option-line');
+    const row = el('button', `aw-option${o ? '' : ' empty'}${selected === i ? ' on' : ''}`);
+    row.type = 'button'; row.disabled = !o && select !== 'replace';
+    row.append(el('span', rarity(o), `${i + 1}. ${optName(o)}`));
+    row.addEventListener('click', () => { if (select === 'option') optionSlot = i; else if (select === 'replace') replaceSlot = i; else if (select === 'extract') extractMask ^= 1 << i; draw(); });
+    if (select === 'extract') row.classList.toggle('on', Boolean(extractMask & (1 << i)));
+    if (!select) row.disabled = true;
+    line.append(row);
+    if (o) { const info = affixInfoButton(o); if (info) line.append(info); }
+    if (o && allowWish) line.append(wishButton(o));
+    group.append(line);
+  });
+  return group;
+}
+function optionPlaceholder(title) {
+  const group = el('div', 'aw-option-group aw-option-placeholder');
+  group.append(el('b', '', title), el('div', 'aw-hint', 'Escolha um item na lista.'));
+  return group;
+}
+function plan() {
+  const t = get(targetIndex), s = get(sourceIndex);
+  if (mode === 'extract') {
+    if (!s) return { help: 'Escolha o equipamento cujos afixos deseja guardar.' };
+    if (fp(s) === null) return { help: 'Assinatura do servidor indisponível. Atualize a lista; se persistir, reinicie o jogo.' };
+    if (!count(s)) return { help: 'Este equipamento não tem afixos.' };
+    const selected = opts(s).filter((o, i) => o && (extractMask & (1 << i)));
+    if (!selected.length) return { help: 'Marque os afixos que deseja guardar. O item inteiro será destruído.' };
+    return { op: `extract ${s.index} ${fp(s)} ${extractMask}`, title: 'Extrair afixos', cost: `${prices.extract.toLocaleString('pt-BR')} zeny`,
+      detail: `${selected.length} afixo(s) selecionado(s) irão para o banco da conta: ${selected.map(optName).join(' • ')}.`, warning: `${name(s)} será destruído; os afixos não marcados serão perdidos.` };
+  }
+  if (mode === 'convert') {
+    if (!s) return { help: 'Escolha um pergaminho antigo para guardar todos os afixos dele no banco.' };
+    if (fp(s) === null) return { help: 'Assinatura do servidor indisponível. Atualize a lista.' };
+    return { op: `convert ${s.index} ${fp(s)}`, title: 'Converter pergaminho', cost: 'gratuito',
+      detail: `${count(s)} afixo(s) serão guardados no banco da conta.`, warning: `${name(s)} será consumido.` };
+  }
+  if ((t && fp(t) === null) || (s && fp(s) === null)) return { help: 'Assinatura do servidor indisponível. Atualize a lista; se persistir, reinicie o jogo.' };
+  if (!t) return { help: mode === 'moveone' || mode === 'moveall' ? 'Escolha origem e destino em qualquer ordem. Use os botões de cada item para trocar a seleção.' : mode === 'apply' ? 'Escolha um equipamento de destino e um afixo do banco.' : 'Escolha um equipamento.' };
+  if (mode === 'apply') {
+    const moving = bankOption(bankChoice), current = opts(t);
+    if (!moving || !bankData.has(bankChoice)) return { help: 'Escolha um afixo do banco.' };
+    let slot = current.findIndex(o => o?.id === moving.id);
+    let effect = '';
+    let replacement = -1;
+    if (slot >= 0) effect = moving.value > current[slot].value ? 'Melhora o valor.' : moving.value < current[slot].value ? 'PIORA o valor.' : 'Mantém o mesmo valor.';
+    else {
+      slot = current.findIndex(o => !o);
+      if (slot >= 0) effect = `Preenche o espaço ${slot + 1}: ${count(t) + 1}/5 afixos.`;
+      else { slot = replaceSlot; if (slot < 0) return { help: 'O destino já tem cinco afixos. Escolha qual substituir.' }; replacement = slot; effect = `Substitui ${optName(current[slot])}.`; }
+    }
+    return { op: `apply ${t.index} ${fp(t)} ${moving.id} ${moving.value} ${moving.param} ${replacement}`, title: 'Aplicar afixo do banco', cost: `${prices.apply.toLocaleString('pt-BR')} zeny`,
+      detail: `${optName(moving)} → ${name(t)}. ${effect}`, warning: 'Uma unidade desta rolagem será consumida do banco.' };
+  }
+  if (mode === 'reroll') {
+    if (!count(t)) return { help: 'Esse item não tem afixos para sortear novamente.' };
+    return { op: `reroll ${t.index} ${fp(t)}`, title: 'Sortear novamente', cost: `${prices.reroll.toLocaleString('pt-BR')} zeny`,
+      detail: `Os ${count(t)} afixos atuais serão substituídos por ${count(t)} novos aleatórios.`, warning: 'O resultado só será conhecido depois da operação.' };
+  }
+  if (mode === 'remove') {
+    if (optionSlot < 0 || !opts(t)[optionSlot]) return { help: 'Escolha o afixo a remover.' };
+    return { op: `remove ${t.index} ${fp(t)} ${optionSlot}`, title: 'Remover afixo', cost: `${prices.remove.toLocaleString('pt-BR')} zeny`,
+      detail: `${optName(opts(t)[optionSlot])} será removido de ${name(t)}.` };
+  }
+  if (!s) return { help: 'Escolha também um equipamento de origem. Ele será destruído.' };
+  if (t.index === s.index) return { help: 'Origem e destino precisam ser itens diferentes.' };
+  if (!count(s)) return { help: 'A origem não tem afixos.' };
+  if (mode === 'moveall') return { op: `moveall ${t.index} ${fp(t)} ${s.index} ${fp(s)}`, title: 'Mover todos os afixos', cost: `${prices.moveall.toLocaleString('pt-BR')} zeny`,
+    detail: `${count(s)} afixo(s) da origem substituirão os ${count(t)} do destino.`, warning: `${name(s)} será destruído.` };
+  if (optionSlot < 0 || !opts(s)[optionSlot]) return { help: 'Escolha um afixo da origem.' };
+  const moving = opts(s)[optionSlot], current = opts(t);
+  let slot = current.findIndex(o => o?.id === moving.id);
+  let effect = '';
+  let replacement = -1;
+  if (slot >= 0) effect = moving.value > current[slot].value ? 'Melhora o valor.' : moving.value < current[slot].value ? 'PIORA o valor.' : 'Mantém o mesmo valor.';
+  else {
+    slot = current.findIndex(o => !o);
+    if (slot >= 0) effect = `Preenche o espaço ${slot + 1}: ${count(t) + 1}/5 afixos.`;
+    else { slot = replaceSlot; if (slot < 0) return { help: 'O destino já tem cinco afixos. Escolha qual substituir.' }; replacement = slot; effect = `Substitui ${optName(current[slot])}.`; }
+  }
+  return { op: `moveone ${t.index} ${fp(t)} ${s.index} ${fp(s)} ${optionSlot} ${replacement}`, title: 'Mover um afixo', cost: `${prices.moveone.toLocaleString('pt-BR')} zeny`,
+    detail: `${optName(moving)} → ${name(t)}. ${effect}`, warning: `${name(s)} será destruído, mesmo que tenha outros afixos.` };
+}
+function projectedOptions(t, s) {
+  if (!t) return null;
+  let result = opts(t);
+  if (mode === 'moveall') return s ? opts(s) : null;
+  if (mode === 'remove' && optionSlot >= 0) { result[optionSlot] = null; return [...result.filter(Boolean), ...Array(5).fill(null)].slice(0, 5); }
+  if (mode !== 'moveone' && mode !== 'apply') return null;
+  const moving = mode === 'apply' ? bankOption(bankChoice) : s && optionSlot >= 0 ? opts(s)[optionSlot] : null;
+  if (!moving) return null;
+  let slot = result.findIndex(o => o?.id === moving.id);
+  if (slot < 0) slot = result.findIndex(o => !o);
+  if (slot < 0) slot = replaceSlot;
+  if (slot < 0) return null;
+  result[slot] = moving;
+  return [...result.filter(Boolean), ...Array(5).fill(null)].slice(0, 5);
+}
+function bankPicker() {
+  const group = el('div', 'aw-option-group aw-bank-picker');
+  group.append(el('b', '', 'Afixo do banco'));
+  const selected = bankOption(bankChoice);
+  if (selected && bankData.has(bankChoice)) {
+    const picked = el('div', 'aw-bank-picked');
+    picked.append(el('span', rarity(selected), optName(selected)), el('strong', '', `×${bankData.get(bankChoice)}`));
+    const info = affixInfoButton(selected);
+    if (info) picked.append(info);
+    group.append(picked);
+  } else group.append(el('div', 'aw-hint', 'Escolha uma rolagem do banco da conta.'));
+  const open = el('button', 'aw-bank-pick-button', selected ? 'Trocar afixo…' : 'Escolher afixo…');
+  open.type = 'button'; open.addEventListener('click', openBankDialog);
+  group.append(open);
+  return group;
+}
+function drawBankDialog() {
+  hideAffixTooltip();
+  const list = root().querySelector('.aw-bank-list');
+  const oldScroll = list.scrollTop;
+  list.replaceChildren();
+  const q = bankSearchText(bankSearch);
+  const groups = new Map();
+  for (const [key, qty] of bankData) {
+    const option = bankOption(key);
+    if (!option) continue;
+    if (!groups.has(option.id)) groups.set(option.id, []);
+    groups.get(option.id).push({ key, qty, option });
+  }
+  const ids = [...groups.keys()].sort((a, b) => optionTypeName(a).localeCompare(optionTypeName(b), 'pt-BR'));
+  let shownTypes = 0, shownRolls = 0;
+  for (const id of ids) {
+    const entries = groups.get(id);
+    entries.sort((a, b) => b.option.value - a.option.value || a.option.param - b.option.param);
+    const typeMatches = bankSearchText(optionTypeName(id)).includes(q);
+    const visible = q && !typeMatches ? entries.filter(x => bankSearchText(optName(x.option)).includes(q)) : entries;
+    if (!visible.length) continue;
+    shownTypes++; shownRolls += visible.length;
+    const unitCount = entries.reduce((n, x) => n + x.qty, 0);
+    const card = el('section', 'aw-bank-type');
+    const head = el('div', 'aw-bank-type-head');
+    const expanded = q ? !bankCollapsedSearch.has(id) : bankExpanded.has(id);
+    const toggle = el('button', 'aw-bank-type-toggle');
+    toggle.type = 'button'; toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.append(el('span', 'aw-bank-chevron', expanded ? '▾' : '▸'), el('strong', rarity(entries[0].option), optionTypeName(id)));
+    toggle.addEventListener('click', () => {
+      const set = q ? bankCollapsedSearch : bankExpanded;
+      if (set.has(id)) set.delete(id); else set.add(id);
+      drawBankDialog();
+    });
+    head.append(toggle, el('span', 'aw-bank-type-count', `${entries.length} valor(es) • ${unitCount} unidade(s)`));
+    const info = affixInfoButton(entries[0].option);
+    if (info) head.append(info);
+    card.append(head);
+    if (expanded) {
+      const rolls = el('div', 'aw-bank-rolls');
+      for (const entry of visible) {
+        const row = el('button', `aw-bank-roll${bankChoice === entry.key ? ' on' : ''}`);
+        row.type = 'button';
+        row.append(el('span', rarity(entry.option), optName(entry.option)), el('strong', '', `×${entry.qty}`));
+        row.addEventListener('click', () => {
+          bankChoice = entry.key; replaceSlot = -1; mode = 'apply';
+          hideBankDialog(); draw();
+        });
+        rolls.append(row);
+      }
+      card.append(rolls);
+    }
+    list.append(card);
+  }
+  root().querySelector('.aw-bank-count').textContent = `${shownTypes} tipo(s) • ${shownRolls} rolagem(ns)`;
+  if (!shownTypes) list.append(el('div', 'aw-hint', bankData.size ? 'Nenhum afixo corresponde à busca.' : 'Banco vazio. Extraia equipamentos ou converta pergaminhos antigos.'));
+  list.scrollTop = oldScroll;
+}
+function openBankDialog() {
+  hideAffixTooltip();
+  const dialog = root().querySelector('.aw-bank-back');
+  dialog.hidden = false;
+  bankSearch = '';
+  bankCollapsedSearch.clear();
+  const input = root().querySelector('.aw-bank-search');
+  input.value = '';
+  const selected = bankOption(bankChoice);
+  if (selected) bankExpanded.add(selected.id);
+  drawBankDialog();
+  input.focus();
+}
+function hideBankDialog() { hideAffixTooltip(); root().querySelector('.aw-bank-back').hidden = true; }
+function drawWork() {
+  const t = get(targetIndex), s = get(sourceIndex), selection = root().querySelector('.aw-selection');
+  selection.replaceChildren();
+  if (mode === 'extract') selection.append(itemPreview(s, 'Extração', true));
+  else if (mode === 'convert') selection.append(itemPreview(s, 'Pergaminho', true));
+  else if (mode === 'moveone' || mode === 'moveall') {
+    selection.append(itemPreview(s, 'Origem', true, 'source'), itemPreview(t, 'Destino', false, 'target'));
+  } else {
+    selection.append(itemPreview(t, 'Equipamento', false));
+  }
+  const options = root().querySelector('.aw-options'); options.replaceChildren();
+  options.classList.toggle('single', !['moveone', 'moveall', 'apply'].includes(mode));
+  if (mode === 'moveone' || mode === 'moveall') {
+    options.append(
+      s ? optionGroup(mode === 'moveone' ? 'Origem • escolha o afixo' : 'Origem • afixos a transferir', s, mode === 'moveone' ? 'option' : '', optionSlot) : optionPlaceholder('Origem'),
+      t ? optionGroup('Destino • 5 espaços', t, mode === 'moveone' && count(t) === 5 ? 'replace' : '', replaceSlot) : optionPlaceholder('Destino')
+    );
+  } else if (mode === 'apply') {
+    options.append(
+      bankPicker(),
+      t ? optionGroup('Destino • escolha o afixo substituído se cheio', t, count(t) === 5 ? 'replace' : '', replaceSlot) : optionPlaceholder('Equipamento de destino')
+    );
+  } else if (mode === 'extract') {
+    if (s) options.append(optionGroup('Marque os afixos a guardar', s, 'extract', -1));
+  } else if (mode === 'convert') {
+    if (s) options.append(optionGroup('Todos serão guardados no banco', s, '', -1));
+  } else if (mode === 'remove' || mode === 'reroll') {
+    if (t) options.append(optionGroup('Afixos atuais', t, mode === 'remove' ? 'option' : '', optionSlot));
+  }
+  const p = plan(), preview = root().querySelector('.aw-preview'); preview.replaceChildren();
+  preview.append(el('b', '', p.title || labels[mode]));
+  if (p.detail) preview.append(el('div', '', p.detail));
+  const projected = projectedOptions(t, s);
+  if (projected) {
+    preview.append(el('b', '', 'Resultado previsto • 5 espaços'));
+    const before = opts(t);
+    projected.forEach((o, i) => {
+      const old = o && before.find(x => x?.id === o.id);
+      const cls = o && !old ? 'good' : o && old && o.value > old.value ? 'good' : o && old && o.value < old.value ? 'bad' : 'neutral';
+      preview.append(el('div', cls, `${i + 1}. ${optName(o)}`));
+    });
+  }
+  if (p.help) preview.append(el('div', 'aw-hint', p.help));
+  if (p.warning) preview.append(el('div', 'bad', p.warning));
+  const actions = root().querySelector('.aw-actions'); actions.replaceChildren();
+  if (p.cost) actions.append(el('strong', '', p.cost));
+  const run = el('button', '', p.op ? 'Revisar operação' : 'Escolha os itens'); run.disabled = !p.op || pending;
+  run.addEventListener('click', () => confirmPlan(p)); actions.append(run);
+}
+function draw() {
+  if (!window.__active) return;
+  hideAffixTooltip();
+  root().querySelectorAll('.aw-tabs button').forEach(x => x.classList.toggle('on', x.dataset.mode === mode));
+  root().querySelector('.aw-wallet').textContent = `Banco: ${[...bankData.values()].reduce((n, x) => n + x, 0)} afixos`;
+  root().querySelector('.aw-wish-open').textContent = `☆ Afixos favoritos (${desired.ids.length})`;
+  drawList(); drawWork(); drawMessage();
+  if (!root().querySelector('.aw-bank-back').hidden) drawBankDialog();
+}
+function showModal(title, text, acceptLabel, action) {
+  const modal = root().querySelector('.aw-modal');
+  modal.querySelector('h3').textContent = title;
+  modal.querySelector('.aw-modal-text').textContent = text;
+  modal.querySelector('.aw-accept').textContent = acceptLabel;
+  modal.hidden = false; modalAction = action;
+}
+function hideModal() { root().querySelector('.aw-modal').hidden = true; modalAction = null; }
+function showHelp() { hideAffixTooltip(); root().querySelector('.aw-help-back').hidden = false; }
+function hideHelp() { root().querySelector('.aw-help-back').hidden = true; }
+function confirmPlan(p) {
+  showModal(p.title, `${p.detail || ''}\n${p.warning || ''}\n\nCusto: ${p.cost || 'sem custo'}.`, 'Confirmar', () => execute(p.op));
+}
+async function refresh(quiet = false) {
+  if (!ask) { if (!quiet) setMessage('Ponte com o servidor indisponível.', true); return; }
+  try {
+    const parts = String(await ask(CMD, 'status', 8000)).split('|');
+    if (parts[0] !== 'ok') throw Error(parts[1] || 'Falha ao consultar o servidor.');
+    [prices.moveall, prices.moveone, prices.remove, prices.reroll, prices.extract, prices.apply] = parts.slice(1, 7).map(Number);
+    scrollData = new Map();
+    serverFingerprints = new Map();
+    for (const rec of (parts[7] || '').split(';').filter(Boolean)) {
+      const [slot, id, data] = rec.split(':');
+      const item = get(+slot);
+      if (!item || item.ITID !== +id) continue;
+      const options = (data || '').split('/').slice(0, 5).map(token => {
+        const [oid, value, param] = token.split(',').map(Number);
+        return oid > 0 ? { id: oid, value: value || 0, param: param || 0 } : null;
+      });
+      while (options.length < 5) options.push(null);
+      scrollData.set(+slot, options);
+    }
+    for (const rec of (parts[8] || '').split(';').filter(Boolean)) {
+      const [slot, id, fingerprint] = rec.split(':').map(Number);
+      if (Number.isInteger(slot) && Number.isInteger(id) && Number.isInteger(fingerprint))
+        serverFingerprints.set(slot, { id, fingerprint });
+    }
+    const nextBank = new Map();
+    let total = 0;
+    for (let page = 0; page < 25; page++) {
+      const response = String(await ask(CMD, `bank ${page}`, 8000)).split('|');
+      if (response[0] !== 'ok') throw Error(response[1] || 'Falha ao consultar o banco.');
+      total = +response[1] || 0;
+      for (const record of (response[2] || '').split(';').filter(Boolean)) {
+        const comma = record.lastIndexOf(',');
+        const key = record.slice(0, comma), qty = +record.slice(comma + 1);
+        if (bankOption(key) && Number.isInteger(qty) && qty > 0) nextBank.set(key, qty);
+      }
+      if ((page + 1) * 12 >= total) break;
+    }
+    bankData = nextBank;
+    if (bankChoice && !bankData.has(bankChoice)) bankChoice = '';
+    draw();
+  } catch (error) { if (!quiet && window.__active) setMessage(error.message, true); }
+}
+async function execute(command) {
+  hideModal(); if (!ask || pending) return;
+  pending = true; draw();
+  try {
+    const parts = String(await ask(CMD, command, 12000)).split('|');
+    if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'Operação recusada.');
+    resetSelection(); setMessage(parts.slice(1).join('|'));
+    await refresh(true);
+    setTimeout(() => draw(), 300);
+  } catch (error) { setMessage(error.message, true); await refresh(true); }
+  finally { pending = false; draw(); }
+}
+window.setTransport = fn => { ask = fn; };
+window.serverEvent = function (text) { if (String(text).trim() === 'open') this.open(); };
+window.open = function () { keepOpen = true; if (!this.__active) this.append(); draw(); refresh(); };
+window.close = function () { keepOpen = false; hideBankDialog(); this.remove(); };
+window.toggle = function () { if (this.__active) this.close(); else this.open(); };
+window.init = function () {
+  this._host.style.left = `${position.x}px`; this._host.style.top = `${position.y}px`;
+  this.draggable('.aw-title');
+  root().querySelector('.aw-close').addEventListener('click', () => this.close());
+  root().querySelector('.aw-help').addEventListener('click', showHelp);
+  root().querySelector('.aw-help-close').addEventListener('click', hideHelp);
+  root().querySelector('.aw-help-done').addEventListener('click', hideHelp);
+  root().querySelector('.aw-refresh').addEventListener('click', () => refresh());
+  root().querySelector('.aw-wallet').addEventListener('click', openBankDialog);
+  root().querySelector('.aw-bank-close').addEventListener('click', hideBankDialog);
+  root().querySelector('.aw-bank-done').addEventListener('click', hideBankDialog);
+  root().querySelector('.aw-bank-back').addEventListener('click', event => { if (event.target === event.currentTarget) hideBankDialog(); });
+  root().querySelector('.aw-bank-search').addEventListener('input', event => { bankSearch = event.target.value; bankCollapsedSearch.clear(); root().querySelector('.aw-bank-list').scrollTop = 0; drawBankDialog(); });
+  root().querySelector('.aw-bank-list').addEventListener('scroll', hideAffixTooltip);
+  root().querySelector('.aw-search').addEventListener('input', event => { search = event.target.value; draw(); });
+  root().querySelector('.aw-filter').addEventListener('change', event => { filter = event.target.value; draw(); });
+  root().querySelectorAll('.aw-tabs button').forEach(button => button.addEventListener('click', () => { mode = button.dataset.mode; resetSelection(); draw(); }));
+  root().querySelector('.aw-cancel').addEventListener('click', hideModal);
+  root().querySelector('.aw-accept').addEventListener('click', () => { const action = modalAction; if (action) action(); });
+  root().querySelector('.aw-wish-open').addEventListener('click', () => showModal('Afixos favoritos', `A estrela marca um TIPO de afixo, independentemente do valor. Os itens que o contêm sobem na lista, recebem ★ e aparecem no filtro “Com afixos favoritos”. Ela não altera o item nem protege contra desmanche.\n\n${desired.ids.length ? desired.ids.map(id => `★ ${DB.getOptionName(id)}`).join('\n') : 'Nenhum marcado ainda. Clique na estrela ao lado de um afixo.'}`, 'Fechar', hideModal));
+};
+window.onAppend = function () { draw(); };
+window.onKeyDown = function (event) { if (event.key === 'Escape') { if (!root().querySelector('.aw-help-back').hidden) hideHelp(); else if (!root().querySelector('.aw-bank-back').hidden) hideBankDialog(); else if (modalAction) hideModal(); else this.close(); return false; } return true; };
+window.onRemove = function () {
+  ItemTooltip.hide(); hideAffixTooltip();
+  position.x = this._host.offsetLeft; position.y = this._host.offsetTop; position.save?.();
+};
+icon.init = function () {
+  const button = this.getRoot().querySelector('button');
+  button.addEventListener('mousedown', event => event.stopImmediatePropagation());
+  button.addEventListener('click', () => window.toggle());
+};
+icon.onAppend = function () {
+  if (keepOpen && !window.__active) window.append();
+  clearTimeout(warpTimer);
+  warpTimer = setTimeout(() => { if (keepOpen) refresh(true); }, 2500);
+};
+export const affixWorkshopIcon = UIManager.addComponent(icon);
+export default UIManager.addComponent(window);

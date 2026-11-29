@@ -376,3 +376,17 @@ classes) acrescente uma seção ali e todas as janelas ganham. Clique direito
 continua abrindo o `ItemInfo` nativo (`ItemInfo.append(); ItemInfo.uid = id;
 ItemInfo.setItem(item)`); não fixe `z-index` na janela, senão o `ItemInfo`
 abre atrás dela.
+
+Sobreposições dentro de uma janela (ajuda, confirmação, menus e diálogos)
+devem usar `z-index` de pelo menos `100`: as barras de rolagem do cliente
+podem usar `99`. A regra é para a sobreposição interna; o contêiner da janela
+continua sem `z-index` fixo para preservar a pilha de foco e o `ItemInfo`.
+
+Ao cruzar cliente e NPC de inventário, converta o índice: os pacotes recebidos
+pelo roBrowser usam `@inventorylist_idx + 2`. `getinventorylist` e `delitemidx`
+usam o índice interno sem esse offset. Faça a conversão só na fronteira;
+não altere o índice passado a `delitemidx`.
+
+`callsub` abre outro escopo `.@` no rAthena. Nos comandos `bindatcmd`, leia
+`.@atcmd_parameters$` no próprio `OnRequest` e passe os valores às subrotinas
+por argumentos ou por variáveis temporárias do jogador (`@`).

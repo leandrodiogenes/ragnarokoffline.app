@@ -233,3 +233,17 @@
 #CacadasWindow .cw-section small { color: #8f877a; font-size: 11px; }
 #CacadasWindow .cw-card.mvp { border-color: #6a4a6e; background: linear-gradient(90deg, #2e2433, #262b33 60%); }
 #CacadasWindow .cw-card.mvp.selected { border-color: #ff9ad5; box-shadow: inset 3px 0 0 #ff9ad5; }
+
+/* Nível e dificuldade */
+#CacadasWindow .cw-card-where { display: flex; align-items: center; gap: 6px; }
+#CacadasWindow .cw-mapname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#CacadasWindow .cw-lv { flex: none; color: #d8d0bf; font-size: 11px; padding: 0 6px; border-radius: 8px; background: #1c2027; border: 1px solid #3a3e46; }
+#CacadasWindow .cw-diff { flex: none; font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: .4px; padding: 0 7px; border-radius: 8px; border: 1px solid; line-height: 16px; }
+#CacadasWindow .cw-diff.easy { color: #8ff0a0; border-color: #3f8a4c; background: #1a2d1f; }
+#CacadasWindow .cw-diff.normal { color: #a9d2f5; border-color: #3f6fa8; background: #1a2533; }
+#CacadasWindow .cw-diff.hard { color: #ffc26e; border-color: #9a6a25; background: #33261a; }
+#CacadasWindow .cw-diff.nightmare { color: #ff9b8a; border-color: #a5453b; background: #3a1d1d; box-shadow: 0 0 6px #ff6a5544; }
+#CacadasWindow .cw-diff.big { font-size: 11px; line-height: 18px; padding: 0 9px; }
+#CacadasWindow .cw-detail-meta { display: flex; align-items: center; gap: 6px; margin: -4px 0 8px; }
+#CacadasWindow .cw-section.common { border-top-color: #4b4a46; }
+#CacadasWindow .cw-section.common span { color: #e6bc68; }
