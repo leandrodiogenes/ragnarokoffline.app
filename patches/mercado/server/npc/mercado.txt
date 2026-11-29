@@ -390,8 +390,6 @@ OnRequest:
 		.@out$ = callsub(S_Buy, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3]);
 	} else if (.@op$ == "vender") {
 		.@out$ = callsub(S_SellTo, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3]);
-	} else {
-		.@out$ = "err|Pedido desconhecido: " + .@op$;
 	} else if (.@op$ == "lista") {
 		.@out$ = callsub(S_Lista);
 	} else if (.@op$ == "ofertas") {
@@ -404,6 +402,8 @@ OnRequest:
 		.@out$ = callsub(S_WhTake, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
 	} else if (.@op$ == "depositar") {
 		.@out$ = callsub(S_WhPut, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
+	} else {
+		.@out$ = "err|Pedido desconhecido: " + .@op$;
 	}
 	callsub S_Reply, .@req, .@out$;
 	end;

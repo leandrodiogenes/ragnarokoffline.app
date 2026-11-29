@@ -460,9 +460,10 @@ MercadoWindow.onRemove = function () {
 globalThis.__mercadoWindow = MercadoWindow;
 
 // ---------------------------------------------------------------------------
-// Botão flutuante da HUD (à esquerda do das Caçadas, que fica em 247px)
+// Botão flutuante da HUD: à esquerda do Affix Workshop (299px), que fica à
+// esquerda das Caçadas (247px), do Bounty (195px) e do Cash Shop (145px).
 // ---------------------------------------------------------------------------
-const iconCss = `:host{right:299px;top:17px;width:48px;height:48px;z-index:60}
+const iconCss = `:host{right:351px;top:17px;width:48px;height:48px;z-index:60}
 #MercadoIcon{position:relative;width:48px;height:48px}
 #MercadoIcon button{width:43px;height:43px;padding:0;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#5a3b2c,#22262d);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}
 #MercadoIcon button:hover{border-color:#ffe1a0;background:linear-gradient(#78513b,#2b3038)}
