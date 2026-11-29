@@ -144,8 +144,16 @@ let queue = Promise.resolve();
 function request(line, timeout = 15000) {
 	if (!ask) return Promise.reject(new Error('Servidor indisponível.'));
 	const run = queue.then(async () => {
-		try { return String(await ask(CMD, line, timeout)); }
-		finally { await new Promise(r => setTimeout(r, 80)); }
+		const t0 = performance.now();
+		try {
+			const out = String(await ask(CMD, line, timeout));
+			const ms = Math.round(performance.now() - t0);
+			if (ms > 2000) console.warn(`[Mercado] @mercado ${line.split(' ')[0]} respondeu em ${ms} ms`);
+			return out;
+		} catch (e) {
+			// diz QUAL pedido ficou sem resposta (diagnóstico)
+			throw new Error(`Sem resposta do servidor para "${line.split(' ')[0]}" em ${Math.round(timeout / 1000)} s. Tente de novo.`);
+		} finally { await new Promise(r => setTimeout(r, 80)); }
 	});
 	queue = run.catch(() => {});   // uma falha não trava a fila
 	return run;

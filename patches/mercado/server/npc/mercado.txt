@@ -198,6 +198,7 @@ S_NewPersona:
 // O tick: agenda das lojas, estoque, demanda, preço, rua. dt = tempo desde o
 // último tick (no boot, TODO o tempo com o servidor desligado).
 S_Tick:
+	.@t0 = gettimetick(0);
 	.@now = gettimetick(2);
 	.@last = modstore_get("m.clock", 0);
 	.@dt = .@now - .@last;
@@ -210,6 +211,8 @@ S_Tick:
 	callsub S_Rua;
 	modstore_set "m.clock", .@now;
 	.last_dt = .@dt;
+	.last_ms = gettimetick(0) - .@t0;
+	debugmes "mercado: tick de " + .@dt + " s levou " + .last_ms + " ms";
 	return;
 
 // Abre/fecha lojas. Ciclo: aberta `rotação` ± 12%, fechada 30–60% disso.
@@ -470,6 +473,7 @@ S_Rua:
 // -----------------------------------------------------------------------------
 OnRequest:
 	freeloop(1);
+	.@t0 = gettimetick(0);
 	.@req = atoi(.@atcmd_parameters$[0]);
 	if (.@req < 1) end;
 	.@op$ = .@atcmd_parameters$[1];
@@ -535,6 +539,8 @@ OnRequest:
 		.@out$ = "err|Pedido desconhecido: " + .@op$;
 	}
 	callsub S_Reply, .@req, .@out$;
+	// diagnóstico: pedido lento aparece no log do map-server
+	if (gettimetick(0) - .@t0 > 50) debugmes "mercado: pedido '" + .@op$ + "' levou " + (gettimetick(0) - .@t0) + " ms (" + getstrlen(.@out$) + " bytes)";
 	end;
 
 // =============================================================================
