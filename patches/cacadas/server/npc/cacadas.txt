@@ -250,6 +250,7 @@ S_LoadRules:
 	.d_mvp_pct  = cap_value(callsub(S_Cfg, "d_mvp_pct", 20), 0, 100);
 	.rst_h      = cap_value(callsub(S_Cfg, "reset_hour", 0), 0, 23);  // hora da virada (diária e semanal)
 	.it_min     = cap_value(callsub(S_Cfg, "itn_min", 1), 0, 5);   // itens por caçada: mínimo (o máximo é .it_n)
+	.party_kills = cap_value(callsub(S_Cfg, "party_kills", 1), 0, 1); // abates do grupo (e companheiros) contam
 	// listas de itens da semanal: $cc_wi$[k] = "<alvos>=id:qtd:peso,..."
 	// alvos = lista "a,b,c": -1 = todas; id base = família inteira; 100000 + id = classe exata
 	// (o formato antigo, um alvo só, continua valendo). .wi_n = quantas.
@@ -780,7 +781,7 @@ S_Admin:
 	if (.@op$ == "adm_kv_set") {
 		// adm_kv_set <chave> <valor>  (só as chaves conhecidas)
 		.@k$ = .@p$[0];
-		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
+		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|party_kills|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
 		setd "$cc_k_" + .@k$ + "$", "" + atoi(.@p$[1]);
 		callsub S_LoadRules;
 		return "ok|";
@@ -835,7 +836,8 @@ S_Admin:
 			+ "|" + callsub(S_WiList)
 			+ "|" + .wk_mvp_n + "|" + .wk_mvp_pct + "|" + .d_mvp_n + "|" + .d_mvp_pct + "|" + .rst_h
 			+ "|" + gettime(DT_HOUR) + ":" + (gettime(DT_MINUTE) < 10 ? "0" : "") + gettime(DT_MINUTE)  // hora atual do servidor (45)
-			+ "|" + .it_min;  // itens por caçada: mínimo (46)
+			+ "|" + .it_min  // itens por caçada: mínimo (46)
+			+ "|" + .party_kills;  // abates do grupo (47)
 	}
 	if (.@op$ == "adm_rules_set") {
 		// below above exp zeny c1a c1b c2a c2b c3a c3b psingle pmap ch itn
@@ -1582,8 +1584,10 @@ S_EnsureWeek:
 	for (.@k = 0; .@k < .wk_mvp_n; .@k++) {
 		if (rand(100) >= .wk_mvp_pct) continue;
 		.@rec$ = callsub(S_PickCat, .@used$, 1, 1);
+		if (.@rec$ != "") .@rec$ = callsub(S_CatPrep, .@rec$, 1);
+		else .@rec$ = callsub(S_GenMvp, .@used$, 1);  // catálogo sem semanal de MVP: gera
 		if (.@rec$ == "") continue;
-		cc_wr$[5 + .@k] = callsub(S_CatPrep, .@rec$, 1);
+		cc_wr$[5 + .@k] = .@rec$;
 		cc_ws[5 + .@k] = 0;
 		deletearray .@f$;
 		explode(.@f$, .@rec$, "/");
@@ -1743,9 +1747,11 @@ S_Counts:
 
 // Caçada diária de MVP gerada: um MVP que NASCE em algum mapa, de nível perto do
 // personagem (alarga se não achar); abater monstros do mapa dele (quantidade pela
-// densidade do mapa) e o MVP como chefe final. Recompensa: só 1 fragmento dele.
+// densidade do mapa) e o MVP como chefe final. Recompensa: só fragmento dele
+// (1 na diária, 2 na semanal; a semanal também multiplica os abates).
 S_GenMvp:
 	.@used$ = getarg(0);
+	.@wk = getarg(1, 0);  // 1 = semanal: abates × wk_cnt% e 2 fragmentos
 	.@L = BaseLevel;
 	.@n = 0;
 	for (.@try = 0; .@try < 3 && .@n < 1; .@try++) {
@@ -1777,7 +1783,8 @@ S_GenMvp:
 	for (.@m = 0; .@m < .pool; .@m++)
 		if (.pmap$[.@m] == .@map$) { .@pct = cap_value(.ptot[.@m], 25, 100); break; }
 	.@cnt = max(10, callsub(S_Rnd2, .c3a, .c3b) * .@pct / 100);
-	return "2/" + .@map$ + "/0/0///" + .@cnt + "/z0/m" + .@mob + ":1";
+	if (.@wk) .@cnt = max(10, .@cnt * .wk_cnt / 100);
+	return "2/" + .@map$ + "/0/0///" + .@cnt + "/z0/m" + .@mob + ":" + (.@wk ? 2 : 1);
 
 // Registro + nível para a janela (campo 9): "mín-máx:nível do chefe".
 // Alvo/mista: nível dos monstros; mapa: faixa de nível do mapa (pool); chefe: nível
@@ -1932,9 +1939,40 @@ OnPCDieEvent:
 	end;
 
 // -----------------------------------------------------------------------------
-// Conta o abate em toda caçada ativa que ele atende (sem ordem entre objetivos).
+// Abate: quem recebe. Com "abates do grupo" ligado, todos os JOGADORES do grupo
+// no mesmo mapa recebem (inclusive quando quem matou foi um companheiro do mod
+// companion-party-overhaul: eles são personagens do grupo com conta >= 95000000,
+// e o evento chega no personagem do companheiro, não no seu).
 OnNPCKillEvent:
+	.@mob = killedrid;          // guardados ANTES do attachrid (são do matador)
 	.@map$ = strcharinfo(3);
+	.@self = getcharid(3);
+	.@n = 0;
+	if (getcharid(1) && (.party_kills || .@self >= 95000000)) {
+		getpartymember getcharid(1), 2;
+		.@pc = $@partymembercount;
+		copyarray .@pa[0], $@partymemberaid[0], .@pc;
+		for (.@i = 0; .@i < .@pc; .@i++) {
+			if (.@pa[.@i] >= 95000000 || !isloggedin(.@pa[.@i])) continue;
+			.@aid[.@n] = .@pa[.@i];
+			.@n++;
+		}
+	} else if (.@self < 95000000) {
+		.@aid[0] = .@self;
+		.@n = 1;
+	}
+	for (.@t = 0; .@t < .@n; .@t++) {
+		if (!attachrid(.@aid[.@t])) continue;
+		if (strcharinfo(3) != .@map$) continue;  // só quem está no mesmo mapa
+		callsub S_CountKill, .@mob, .@map$;
+	}
+	end;
+
+// Conta o abate (monstro getarg(0), no mapa getarg(1)) no personagem anexado,
+// em toda caçada ativa que ele atende (sem ordem entre objetivos).
+S_CountKill:
+	.@kid = getarg(0);
+	.@map$ = getarg(1);
 	for (.@s = 0; .@s < 5; .@s++) {
 		if (cc_ac$[.@s] == "") continue;
 		deletearray .@f$;
@@ -1944,7 +1982,7 @@ OnNPCKillEvent:
 		.@hit = -1;
 		if (.@f$[0] == "2") {
 			// plantas/coisas sem EXP não contam como "monstro do mapa"
-			if (.@map$ == .@f$[1] && atoi(.@pg$[0]) < atoi(.@f$[6]) && getmonsterinfo(killedrid, MOB_BASEEXP) > 0) {
+			if (.@map$ == .@f$[1] && atoi(.@pg$[0]) < atoi(.@f$[6]) && getmonsterinfo(.@kid, MOB_BASEEXP) > 0) {
 				.@hit = 0;
 				.@goal = atoi(.@f$[6]);
 			}
@@ -1954,7 +1992,7 @@ OnNPCKillEvent:
 			for (.@i = 0; .@i < getarraysize(.@o$); .@i++) {
 				deletearray .@kv$;
 				explode(.@kv$, .@o$[.@i], ":");
-				if (atoi(.@kv$[0]) == killedrid && atoi(.@pg$[.@i]) < atoi(.@kv$[1])) {
+				if (atoi(.@kv$[0]) == .@kid && atoi(.@pg$[.@i]) < atoi(.@kv$[1])) {
 					.@hit = .@i;
 					.@goal = atoi(.@kv$[1]);
 					break;
@@ -1980,14 +2018,14 @@ OnNPCKillEvent:
 		explode(.@pg$, cc_wp$[.@s], ",");
 		.@hit = -1;
 		if (.@f$[0] == "2") {
-			if (.@map$ == .@f$[1] && atoi(.@pg$[0]) < atoi(.@f$[6]) && getmonsterinfo(killedrid, MOB_BASEEXP) > 0) { .@hit = 0; .@goal = atoi(.@f$[6]); }
+			if (.@map$ == .@f$[1] && atoi(.@pg$[0]) < atoi(.@f$[6]) && getmonsterinfo(.@kid, MOB_BASEEXP) > 0) { .@hit = 0; .@goal = atoi(.@f$[6]); }
 		} else {
 			deletearray .@o$;
 			explode(.@o$, .@f$[6], ",");
 			for (.@i = 0; .@i < getarraysize(.@o$); .@i++) {
 				deletearray .@kv$;
 				explode(.@kv$, .@o$[.@i], ":");
-				if (atoi(.@kv$[0]) == killedrid && atoi(.@pg$[.@i]) < atoi(.@kv$[1])) { .@hit = .@i; .@goal = atoi(.@kv$[1]); break; }
+				if (atoi(.@kv$[0]) == .@kid && atoi(.@pg$[.@i]) < atoi(.@kv$[1])) { .@hit = .@i; .@goal = atoi(.@kv$[1]); break; }
 			}
 		}
 		if (.@hit < 0) continue;
@@ -2004,27 +2042,56 @@ OnNPCKillEvent:
 			dispbottom "@@event cacadas refresh";
 		}
 	}
+	return;
+
+// Um chefe invocado morreu. Quem matou pode ser um companheiro: procura entre os
+// jogadores do grupo no mesmo mapa quem invocou ESTE chefe (pelo GID).
+OnChampDead:
+	.@gid = killedgid;
+	.@map$ = strcharinfo(3);
+	.@self = getcharid(3);
+	.@n = 0;
+	if (getcharid(1)) {
+		getpartymember getcharid(1), 2;
+		.@pc = $@partymembercount;
+		copyarray .@pa[0], $@partymemberaid[0], .@pc;
+		for (.@i = 0; .@i < .@pc; .@i++) {
+			if (.@pa[.@i] >= 95000000 || !isloggedin(.@pa[.@i])) continue;
+			.@aid[.@n] = .@pa[.@i];
+			.@n++;
+		}
+	} else if (.@self < 95000000) {
+		.@aid[0] = .@self;
+		.@n = 1;
+	}
+	for (.@t = 0; .@t < .@n; .@t++) {
+		if (!attachrid(.@aid[.@t])) continue;
+		if (strcharinfo(3) != .@map$) continue;
+		if (callsub(S_ChampKilled, .@gid)) end;  // achou quem invocou
+	}
 	end;
 
-// O chefe da semanal morreu (o matador está anexado).
-OnChampDead:
+// No personagem anexado: marca como derrotado o chefe deste GID (diária ou
+// semanal). 1 se era dele. GID 0 (sem info) aceita o primeiro invocado.
+S_ChampKilled:
+	.@gid = getarg(0);
 	for (.@s = 0; .@s < 5; .@s++) {
 		if (cc_as[.@s] != 2) continue;
-		if (@cc_ag[.@s] && killedgid && @cc_ag[.@s] != killedgid) continue;
+		if (@cc_ag[.@s] && .@gid && @cc_ag[.@s] != .@gid) continue;
 		cc_as[.@s] = 3;
 		@cc_ag[.@s] = 0;
 		dispbottom "Chefe derrotado! A caçada está pronta para entregar.";
 		dispbottom "@@event cacadas refresh";
-		end;
+		return 1;
 	}
 	for (.@s = 0; .@s < 10; .@s++) {
 		if (cc_ws[.@s] != 2) continue;
-		if (@cc_wg[.@s] && killedgid && @cc_wg[.@s] != killedgid) continue;
+		if (@cc_wg[.@s] && .@gid && @cc_wg[.@s] != .@gid) continue;
 		cc_ws[.@s] = 3;
 		@cc_wg[.@s] = 0;
 		dispbottom "Chefe derrotado! A caçada semanal está pronta para entregar.";
 		dispbottom "@@event cacadas refresh";
-		break;
+		return 1;
 	}
-	end;
+	return 0;
 }

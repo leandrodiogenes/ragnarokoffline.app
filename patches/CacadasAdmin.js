@@ -1034,6 +1034,7 @@ async function loadRules() {
 	rules.reset_hour = +p[44] || 0;  // hora da virada (relógio do servidor)
 	rules.srvTime = p[45] || '';     // hora atual do servidor
 	rules.itn_min = +p[46] || 0;     // itens por caçada: mínimo
+	rules.party_kills = p[47] === undefined ? 1 : +p[47];  // abates do grupo contam
 	// listas de itens da semanal: "índice#alvos=itens~..." (alvos: -1 todas, família, 100000+classe)
 	rules.wi = (p[39] || '').split('~').filter(Boolean).map(t => {
 		const [head, items = ''] = t.split('=');
@@ -1219,6 +1220,12 @@ function drawRules() {
 		ruleRow('Trocas', 'por rodada', num('rr', 50)),
 		ruleRow('Ativas ao mesmo tempo', 'baixar não tira as em andamento', num('maxact', 5, 1)),
 		ruleRow('Vagas do catálogo', 'o resto é gerado automaticamente', num('cat', 100), '%'),
+		ruleRow('Abates do grupo contam', 'abates de quem está no seu grupo e no mesmo mapa (inclui companheiros) contam para você', (() => {
+			const sel = el('select', 'ca-select hour');
+			for (const [v, t] of [[1, 'Sim'], [0, 'Não']]) { const o = el('option', '', t); o.value = String(v); if (v === (rules.party_kills ? 1 : 0)) o.selected = true; sel.append(o); }
+			sel.addEventListener('change', () => { rules.party_kills = +sel.value; dirty(); });
+			return sel;
+		})()),
 		ruleRow('Atualizar ao subir de nível', 'troca as que sobram no quadro após subir N níveis (0 = não)', num('lvup', 100), 'níveis'));
 	box.append(s0);
 
@@ -1367,7 +1374,7 @@ async function saveRules() {
 		const chit = rules.chitems.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
 		if (chit.length > 150) { message('Itens extras do desafio demais. Tire alguns.', 'error'); return; }
 		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'} ${rules.chitn | 0} ${chit || '-'}`);
-		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
+		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
 		await loadRules();
 		sim = null;
 		drawAll();
