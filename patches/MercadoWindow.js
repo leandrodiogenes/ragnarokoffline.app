@@ -112,12 +112,25 @@ function asClientItem(id, refine, attr, cards, opts, count, type) {
 	};
 }
 
+// categoria do mercado -> tipo de item do client (1 arma, 2/3/4 equip, 5 carta,
+// 6 consumível, 7 material, 8 munição, 9 pet)
+const CAT_TYPE = { 1: 5, 2: 4, 3: 4, 4: 4, 5: 6, 6: 2, 7: 3, 8: 10, 9: 7 };
+function typeFromCat(id) {
+	const hit = lista.find(x => x.id === id) || catalog?.find(x => x.id === id);
+	if (hit && CAT_TYPE[hit.cat] !== undefined) return CAT_TYPE[hit.cat];
+	const t = DB.getItemInfo(id)?.type;
+	return Number.isFinite(t) ? t : 3;
+}
+
 /** Clique direito: a janela de detalhe do próprio jogo (como no inventário/Kafra). */
 function itemInfo(item, event) {
 	event?.preventDefault?.();
 	event?.stopImmediatePropagation?.();
 	ItemTooltip.hide();
-	const it = typeof item === 'number' ? { ITID: item, IsIdentified: 1, count: 1, type: DB.getItemInfo(item)?.type ?? 3 } : item;
+	let it = typeof item === 'number' ? { ITID: item, IsIdentified: 1, count: 1 } : item;
+	// O detalhe nativo só mostra o botão "View" (ilustração) de carta quando o
+	// item vem com o tipo 6. A categoria do mercado diz o tipo quando falta.
+	if (!Number.isFinite(it?.type)) it = Object.assign({}, it, { type: typeFromCat(it?.ITID) });
 	if (!it?.ITID || !DB.getItemInfo(it.ITID)) return;
 	if (ItemInfo.uid === it.ITID && ItemInfo.__active) { ItemInfo.remove(); return; }
 	ItemInfo.append();
