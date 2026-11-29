@@ -1,6 +1,6 @@
 {
   "name": "mercado-central",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "Leandro",
   "description": "Mercado Central (em construção): mercado único e persistente. Vendedores e compradores fake fixos abrem e fecham as lojas nas calçadas de Prontera (NPCs com cara de player e placa de loja), o estoque e os preços vivem num livro que sobrevive aos restarts, e o tempo com o servidor desligado é simulado ao ligar. Clique na placa ou no vendedor para comprar ou vender. Substitui as lojinhas do prontera-vendors (deixe aquele mod desligado).",
   "requires": {
@@ -93,6 +93,13 @@
       "max": 200,
       "label": "Anúncios ao mesmo tempo",
       "description": "Quantos anúncios seus podem ficar à venda no Mercado de uma vez."
+    },
+    {
+      "key": "admin_open",
+      "type": "boolean",
+      "default": true,
+      "label": "Painel Admin liberado (servidor solo)",
+      "description": "Ligado: qualquer personagem vê o botão Admin na janela do Mercado. Desligado: só GM nível 99."
     }
   ]
 }

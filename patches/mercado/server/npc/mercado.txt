@@ -61,9 +61,12 @@ OnTimer5000:
 	callsub S_Tick;
 	end;
 
-OnTimer300000:
-	freeloop(1);
-	callsub S_Tick;
+// A cada 10 s confere se já passou o intervalo do tick (tick_seg, Painel Admin).
+OnTimer10000:
+	if (.booted && gettimetick(2) - modstore_get("m.clock", 0) >= .tickseg) {
+		freeloop(1);
+		callsub S_Tick;
+	}
 	initnpctimer;
 	end;
 
@@ -71,15 +74,20 @@ OnTimer300000:
 // Ajustes (Settings -> Mods -> mercado-central). Ritmo: 1 conservador,
 // 2 normal, 3 generoso (simulador, seção 5.7); os % multiplicam por cima.
 S_Settings:
-	.ritmo = callfunc("F_ModSetting", "mercado-central", "ritmo", 2);
-	.nv = callfunc("F_ModSetting", "mercado-central", "vendedores", 100);
-	.nc = callfunc("F_ModSetting", "mercado-central", "compradores", 30);
-	.rot = callfunc("F_ModSetting", "mercado-central", "rotacao_min", 240);
-	.troca = callfunc("F_ModSetting", "mercado-central", "troca_tema_pct", 60);
-	.dem_pct = callfunc("F_ModSetting", "mercado-central", "demanda_pct", 100);
-	.teto_pct = callfunc("F_ModSetting", "mercado-central", "teto_pct", 100);
-	.whmax = callfunc("F_ModSetting", "mercado-central", "armazem_slots", 2000);
-	.maxan = callfunc("F_ModSetting", "mercado-central", "anuncios_max", 30);
+	.ritmo = callsub(S_Cfg, "ritmo", 2);
+	.nv = callsub(S_Cfg, "vendedores", 100);
+	.nc = callsub(S_Cfg, "compradores", 30);
+	.rot = callsub(S_Cfg, "rotacao_min", 240);
+	.troca = callsub(S_Cfg, "troca_tema_pct", 60);
+	.dem_pct = callsub(S_Cfg, "demanda_pct", 100);
+	.teto_pct = callsub(S_Cfg, "teto_pct", 100);
+	.whmax = callsub(S_Cfg, "armazem_slots", 2000);
+	.maxan = callsub(S_Cfg, "anuncios_max", 30);
+	.tickseg = callsub(S_Cfg, "tick_seg", 300);
+	.fmin = callsub(S_Cfg, "fechada_min_pct", 30);
+	.fmax = callsub(S_Cfg, "fechada_max_pct", 60);
+	.parado = callsub(S_Cfg, "parado_h", 6);
+	.adm_all = callfunc("F_ModSetting", "mercado-central", "admin_open", 1);
 	// aceitação do comprador por preço/mercado (economia.py: exp(-4(p/P-1))), em
 	// passos de 10%: 100% do preço ou menos = 100, 110% = 67, 120% = 45 ...
 	setarray .acc[0], 100, 67, 45, 30, 20, 14, 9, 6, 4, 3, 2;
@@ -90,11 +98,24 @@ S_Settings:
 	} else {
 		.dem = 100; .ofe = 100; .spread = 20; .teto_b = 60000; .teto_n = 3000;
 	}
+	// o Painel Admin pode trocar os números do ritmo um a um
+	.ofe = callsub(S_Cfg, "oferta_pct", .ofe);
+	.spread = callsub(S_Cfg, "spread_pct", .spread);
+	.teto_b = callsub(S_Cfg, "teto_base", .teto_b);
+	.teto_n = callsub(S_Cfg, "teto_nivel", .teto_n);
 	.dem = .dem * .dem_pct / 100;
+	if (.tickseg < 30) .tickseg = 30;
+	if (.fmax < .fmin) .fmax = .fmin;
+	if (.parado < 1) .parado = 1;
 	if (.nv > 400) .nv = 400;
 	if (.nc > 150) .nc = 150;
 	if (.rot < 30) .rot = 30;
 	return;
+
+// S_Cfg(chave, padrão): o valor do Painel Admin (cfg.<chave>) ou o do Settings.
+S_Cfg:
+	if (modstore_exists("cfg." + getarg(0))) return modstore_get("cfg." + getarg(0), getarg(1));
+	return callfunc("F_ModSetting", "mercado-central", getarg(0), getarg(1));
 
 S_Rnd2:
 	if (getarg(0) >= getarg(1)) return getarg(0);
@@ -201,8 +222,8 @@ S_Personas:
 		.@ate = modstore_get("p." + .@n + ".ate", 0);
 		.@ab = modstore_get("p." + .@n + ".ab", 0);
 		.@aberta = .rot * 60 * rand(88, 112) / 100;
-		.@fechada = .rot * 60 * rand(30, 60) / 100;
-		if (.@dt > 21600 && .@ate < .@now) {
+		.@fechada = .rot * 60 * callsub(S_Rnd2, .fmin, .fmax) / 100;
+		if (.@dt > .parado * 3600 && .@ate < .@now) {
 			// muito tempo parado: fase aleatória (70% abertas)
 			if (rand(100) < 70) {
 				callsub S_Restock, .@n;
@@ -229,7 +250,11 @@ S_Personas:
 			}
 		}
 		$@mcpa[.@n] = .@ab;
+		// a próxima loja a abrir/fechar (relógio na janela)
+		.@ate = modstore_get("p." + .@n + ".ate", 0);
+		if (.@ate > .@now && (!.@next || .@ate < .@next)) .@next = .@ate;
 	}
+	.nextch = .@next;
 	return;
 
 // S_PickTheme(compra?) -> tema por peso / (1 + lojas abertas com ele)
@@ -478,6 +503,14 @@ OnRequest:
 		.@out$ = callsub(S_Meus);
 	} else if (.@op$ == "zdep") {
 		.@out$ = callsub(S_Zeny, 1, atoi(.@atcmd_parameters$[2]));
+	} else if (.@op$ == "catalogo") {
+		.@out$ = callsub(S_Catalogo);
+	} else if (.@op$ == "admin") {
+		.@out$ = callsub(S_Admin);
+	} else if (.@op$ == "adminset") {
+		.@out$ = callsub(S_AdminSet, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]));
+	} else if (.@op$ == "adminacao") {
+		.@out$ = callsub(S_AdminAcao, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]));
 	} else if (.@op$ == "zsac") {
 		.@out$ = callsub(S_Zeny, 0, atoi(.@atcmd_parameters$[2]));
 	} else {
@@ -496,6 +529,113 @@ OnRequest:
 //   h.<conta>.<n>      histórico: "quando|tipo|item|qtd|preço"  (V vendeu, O ordem, A anúncio, X cancelou)
 //   m.an / m.or / m.dn / m.hn  contadores
 // =============================================================================
+
+// Apaga só as lojas fake e os preços (os contadores m.an/m.or/m.dn/m.hn ficam:
+// zerá-los faria anúncios e ordens novos sobrescreverem os que existem).
+S_ResetLojas:
+	if (modstore_exists("p")) modstore_delete "p";
+	if (modstore_exists("e")) modstore_delete "e";
+	if (modstore_exists("m.clock")) modstore_delete "m.clock";
+	if (modstore_exists("m.nv")) modstore_delete "m.nv";
+	if (modstore_exists("m.nc")) modstore_delete "m.nc";
+	return;
+
+// -----------------------------------------------------------------------------
+// Painel Admin. Cada ajuste fica em cfg.<chave> (mod store) e vale na hora,
+// por cima do Settings -> Mods. "chave,valor atual,mín,máx,padrão do Settings"
+S_AdminKeys:
+	setarray .@k$[0], "tick_seg", "rotacao_min", "fechada_min_pct", "fechada_max_pct", "troca_tema_pct", "parado_h", "vendedores", "compradores", "armazem_slots", "anuncios_max", "ritmo", "demanda_pct", "oferta_pct", "spread_pct", "teto_base", "teto_nivel", "teto_pct";
+	setarray .@lo[0], 30, 30, 10, 10, 0, 1, 10, 0, 50, 1, 1, 10, 10, 5, 0, 0, 10;
+	setarray .@hi[0], 3600, 1440, 300, 300, 100, 48, 400, 150, 5000, 200, 3, 1000, 500, 60, 10000000, 1000000, 1000;
+	.@out$ = "";
+	for (.@i = 0; .@i < getarraysize(.@k$); .@i++) {
+		if (getarg(0) != "") {
+			if (.@k$[.@i] == getarg(0)) return .@lo[.@i] + "," + .@hi[.@i];
+			continue;
+		}
+		if (.@i) .@out$ += ";";
+		.@out$ += .@k$[.@i] + "," + callsub(S_CfgNow, .@k$[.@i]) + "," + .@lo[.@i] + "," + .@hi[.@i] + "," + modstore_exists("cfg." + .@k$[.@i]);
+	}
+	return .@out$;
+
+// valor em uso de cada chave (depois do ritmo e dos ajustes)
+S_CfgNow:
+	.@k$ = getarg(0);
+	if (.@k$ == "tick_seg") return .tickseg;
+	if (.@k$ == "rotacao_min") return .rot;
+	if (.@k$ == "fechada_min_pct") return .fmin;
+	if (.@k$ == "fechada_max_pct") return .fmax;
+	if (.@k$ == "troca_tema_pct") return .troca;
+	if (.@k$ == "parado_h") return .parado;
+	if (.@k$ == "vendedores") return .nv;
+	if (.@k$ == "compradores") return .nc;
+	if (.@k$ == "armazem_slots") return .whmax;
+	if (.@k$ == "anuncios_max") return .maxan;
+	if (.@k$ == "ritmo") return .ritmo;
+	if (.@k$ == "demanda_pct") return .dem_pct;
+	if (.@k$ == "oferta_pct") return .ofe;
+	if (.@k$ == "spread_pct") return .spread;
+	if (.@k$ == "teto_base") return .teto_b;
+	if (.@k$ == "teto_nivel") return .teto_n;
+	if (.@k$ == "teto_pct") return .teto_pct;
+	return 0;
+
+// admin -> ok|chave,valor,mín,máx,ajustado?;...|abertas|compradores abertos|próxima troca (s)|tick há (s)|store bytes
+S_Admin:
+	if (!callsub(S_IsAdmin)) return "err|Só o administrador (GM 99, ou admin_open ligado no Settings).";
+	.@av = 0; .@ac = 0;
+	for (.@n = 1; .@n <= .nv; .@n++) .@av += $@mcpa[.@n];
+	for (.@n = 1001; .@n <= 1000 + .nc; .@n++) .@ac += $@mcpa[.@n];
+	return "ok|" + callsub(S_AdminKeys, "") + "|" + .@av + "|" + .@ac + "|" + max(0, .nextch - gettimetick(2)) + "|" + (gettimetick(2) - modstore_get("m.clock", 0)) + "|" + modstore_used();
+
+// adminset <chave> <valor>  (valor -1 = voltar ao padrão do Settings)
+S_AdminSet:
+	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
+	.@k$ = getarg(0);
+	.@v = getarg(1);
+	.@r$ = callsub(S_AdminKeys, .@k$);
+	if (.@r$ == "") return "err|Ajuste desconhecido: " + .@k$;
+	explode(.@b$, .@r$, ",");
+	if (.@v == -1) {
+		if (modstore_exists("cfg." + .@k$)) modstore_delete "cfg." + .@k$;
+	} else {
+		if (.@v < atoi(.@b$[0]) || .@v > atoi(.@b$[1])) return "err|" + .@k$ + " vai de " + .@b$[0] + " a " + .@b$[1] + ".";
+		modstore_set "cfg." + .@k$, .@v;
+	}
+	callsub S_Settings;
+	callsub S_Create;   // mais vendedores/compradores: cria os que faltam
+	return "ok|" + .@k$ + " = " + callsub(S_CfgNow, .@k$) + ".";
+
+// adminacao tick | ff <horas> | reset | fechar (fecha todas as lojas agora)
+S_AdminAcao:
+	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
+	.@a$ = getarg(0);
+	if (.@a$ == "tick") {
+		callsub S_Tick;
+		return "ok|Tick feito (" + .last_dt + " s de mercado).";
+	}
+	if (.@a$ == "ff") {
+		.@h = max(1, min(168, getarg(1)));
+		modstore_set "m.clock", gettimetick(2) - .@h * 3600;
+		callsub S_Tick;
+		return "ok|O mercado avançou " + .@h + " h.";
+	}
+	if (.@a$ == "girar") {
+		// todas as lojas trocam agora (fecham e reabrem com estoque/tema novos)
+		for (.@n = 1; .@n <= .nv; .@n++) modstore_set "p." + .@n + ".ate", 1;
+		for (.@n = 1001; .@n <= 1000 + .nc; .@n++) modstore_set "p." + .@n + ".ate", 1;
+		modstore_set "m.clock", gettimetick(2) - (.parado + 1) * 3600;
+		callsub S_Tick;
+		return "ok|Todas as lojas foram renovadas.";
+	}
+	if (.@a$ == "reset") {
+		callsub S_ResetLojas;
+		callsub S_Load;
+		callsub S_Create;
+		callsub S_Tick;
+		return "ok|Mercado recriado do zero (vendedores, estoques e preços). Seus anúncios, ordens, saldo e Armazém continuam.";
+	}
+	return "err|Ação desconhecida.";
 
 S_Hist:
 	.@aid = getarg(0);
@@ -859,6 +999,23 @@ S_Lista:
 		if (.@i) .@out$ += ";";
 		.@out$ += .@id + "," + .@minp[.@id] + "," + .@qt[.@id] + "," + .@no[.@id] + "," + .@rmin[.@id] + "," + .@rmax[.@id] + "," + $@mci_cat[.@id] + "," + ($@mce_I[.@id] / 1000);
 	}
+	.@ab = 0;
+	for (.@n = 1; .@n <= .nv; .@n++) .@ab += $@mcpa[.@n];
+	return .@out$ + "|" + .@ab + "|" + max(0, .nextch - gettimetick(2)) + "|" + callsub(S_IsAdmin) + "|" + modstore_get("z." + getcharid(3), 0) + "|" + (.rot * 60);
+
+// 1 = pode abrir o Painel Admin: GM 99, ou admin_open ligado (servidor solo)
+S_IsAdmin:
+	return (getgmlevel() >= 99 || .adm_all);
+
+// catalogo -> ok|id,cat,preço de mercado;...  (todos os itens que o mercado negocia,
+// também os sem oferta agora: dá para criar ordem de compra deles)
+S_Catalogo:
+	.@out$ = "ok|";
+	for (.@i = 0; .@i < $@mci_n; .@i++) {
+		.@id = $@mci_ids[.@i];
+		if (.@i) .@out$ += ";";
+		.@out$ += .@id + "," + $@mci_cat[.@id] + "," + callsub(S_P, .@id);
+	}
 	return .@out$;
 
 // ofertas <item> -> ok|item|pessoa:slot:qtd:preço:refino:atributo:c1:c2:c3:c4:opções:nome;...
@@ -878,7 +1035,7 @@ S_Ofertas:
 				.@nome$ = replacestr(replacestr(.@h$[0], ";", ","), ":", ".");
 			}
 			if (.@out$ != "") .@out$ += ";";
-			.@out$ += .@n + ":" + .@k$[.@j] + ":" + .@f$[1] + ":" + .@f$[2] + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9] + ":" + .@nome$;
+			.@out$ += .@n + ":" + .@k$[.@j] + ":" + .@f$[1] + ":" + .@f$[2] + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9] + ":" + max(0, modstore_get("p." + .@n + ".ate", 0) - gettimetick(2)) + ":" + .@nome$;
 		}
 	}
 	return "ok|" + .@want + "|" + .@out$;
@@ -1216,9 +1373,7 @@ OnDbg:
 	}
 	if (.@op$ == "reset") {
 		// Apaga lojas e preços e recria tudo (não mexe no que você já comprou).
-		modstore_delete "p";
-		modstore_delete "e";
-		modstore_delete "m";
+		callsub S_ResetLojas;
 		callsub S_Load;
 		callsub S_Create;
 		callsub S_Tick;

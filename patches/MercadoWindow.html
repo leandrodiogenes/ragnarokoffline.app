@@ -9,6 +9,7 @@
 			<button class="mw-nav" data-tab="armazem">Armazém</button>
 			<button class="mw-nav" data-tab="vender">Vender</button>
 			<button class="mw-nav" data-tab="gerenciar">Gerenciar</button>
+			<button class="mw-nav mw-nav-admin" data-tab="admin" hidden>Admin</button>
 			<div class="mw-box">
 				<small>Seu zeny</small>
 				<b class="mw-zeny">—</b>
@@ -21,6 +22,11 @@
 				<small>Armazém do Mercado</small>
 				<b class="mw-wh">—</b>
 				<div class="mw-whbar"><i></i></div>
+			</div>
+			<div class="mw-box">
+				<small>Lojas</small>
+				<b class="mw-lojas">—</b>
+				<span class="mw-lojas-next"></span>
 			</div>
 			<p class="mw-side-hint">Compras da janela vão para o Armazém. Guarde e saque de qualquer lugar arrastando entre ele e a mochila.</p>
 		</aside>
@@ -41,6 +47,7 @@
 							<option value="vard">Maior queda</option>
 						</select>
 						<label class="mw-check"><input class="mw-onlyref" type="checkbox"> Refinados</label>
+						<label class="mw-check" title="Mostra também itens que ninguém está vendendo agora, para criar ordem de compra"><input class="mw-showall" type="checkbox"> Sem oferta</label>
 						<button class="mw-btn mw-refresh" title="Atualizar">↻</button>
 					</div>
 					<div class="mw-head">
@@ -113,6 +120,7 @@
 						</div>
 					</div>
 				</div>
+				<div class="mw-split" title="Arraste para mudar a altura das ordens"></div>
 				<div class="mw-sectitle">
 					<span>Ordens de compra do mercado <small>venda na hora (o item precisa estar na mochila)</small></span>
 					<input class="mw-ordsearch" type="text" placeholder="Buscar..." spellcheck="false">
@@ -128,6 +136,7 @@
 					<input class="mw-zval" type="number" min="1" placeholder="Valor">
 					<button class="mw-btn mw-zdep" title="Da mochila para o saldo (compartilhado na conta)">Depositar</button>
 					<button class="mw-btn mw-zsac" title="Do saldo para a mochila">Retirar</button>
+					<button class="mw-btn mw-zall" title="Todo o saldo para a mochila">Sacar tudo</button>
 					<button class="mw-btn mw-mrefresh" title="Atualizar">↻</button>
 				</div>
 				<div class="mw-subtabs">
@@ -138,7 +147,27 @@
 				<div class="mw-mlist"></div>
 			</div>
 
+			<!-- Admin (GM) -->
+			<div class="mw-page" data-page="admin" hidden>
+				<div class="mw-bar">
+					<span class="mw-adm-info"></span>
+					<button class="mw-btn mw-adm-refresh" title="Atualizar">↻</button>
+				</div>
+				<div class="mw-adm">
+					<div class="mw-adm-list"></div>
+					<div class="mw-adm-actions">
+						<b>Ações</b>
+						<button class="mw-btn mw-adm-tick">Forçar um tick agora</button>
+						<div class="mw-adm-ff"><input class="mw-adm-ffh" type="number" min="1" max="168" value="6"><button class="mw-btn mw-adm-ffgo">Avançar horas</button></div>
+						<span class="mw-adm-slot-girar"></span>
+						<span class="mw-adm-slot-reset"></span>
+						<p class="mw-side-hint">Os ajustes valem na hora e ficam salvos (por cima do Settings → Mods). "Padrão" volta ao valor do Settings.</p>
+					</div>
+				</div>
+			</div>
+
 			<div class="mw-status"></div>
 		</section>
 	</div>
+	<div class="mw-resize" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
 </div>

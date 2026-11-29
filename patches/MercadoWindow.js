@@ -32,6 +32,12 @@ const CMD = 'mercado';
 const MercadoWindow = new GUIComponent('MercadoWindow', css);
 MercadoWindow.render = () => html;
 const position = Preferences.get('MercadoWindow', { x: 220, y: 90 }, 1.0);
+// Tamanho: o padrão é também o mínimo. `ord` = fração da altura que as ordens
+// de compra ocupam na aba Vender (acompanha a janela quando ela cresce).
+const SIZE = { w: 900, h: 560, maxW: 3000, maxH: 1600 };
+if (!position.w) position.w = SIZE.w;
+if (!position.h) position.h = SIZE.h;
+if (!position.ord) position.ord = 0.3;
 
 const CATS = [
 	[0, 'Todos'], [1, 'Armas'], [2, 'Equipamentos'], [3, 'Acessórios'], [5, 'Cartas'],
@@ -136,26 +142,71 @@ function setSide(zeny, used, max) {
 // ---------------------------------------------------------------------------
 // Comprar
 // ---------------------------------------------------------------------------
+/** 3725 -> "1h02" / 300 -> "5 min". */
+function dur(sec) {
+	sec = Math.max(0, Math.round(sec));
+	if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))} min`;
+	const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+	return `${h}h${String(m).padStart(2, '0')}`;
+}
+let lojas = { open: 0, nextAt: 0, cycle: 0 };
+let lojasTimer = 0;
+function drawLojas() {
+	if (!$('.mw-lojas')) return;
+	$('.mw-lojas').textContent = `${fmt(lojas.open)} abertas`;
+	const left = (lojas.nextAt - Date.now()) / 1000;
+	$('.mw-lojas-next').textContent = `${left > 0 ? `próxima troca em ${dur(left)}` : 'trocando agora'}${lojas.cycle ? ` · cada loja fica ~${dur(lojas.cycle)} aberta` : ''}`;
+}
+
 async function refreshLista(quiet) {
 	if (!quiet) message('Carregando o mercado...');
 	try {
 		const p = (await request('lista')).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
 		setSide(+p[1], +p[2], +p[3]);
+		lojas = { open: +p[5] || 0, nextAt: Date.now() + (+p[6] || 0) * 1000, cycle: +p[9] || 0 };
+		drawLojas();
+		const nav = $('.mw-nav-admin');
+		if (nav) nav.hidden = p[7] !== '1';
+		if (p[8] !== undefined) {
+			meus.saldo = +p[8];
+			for (const s2 of ['.mw-saldo', '.mw-saldo2']) if ($(s2)) $(s2).textContent = `${fmt(meus.saldo)} z`;
+		}
 		lista = (p[4] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(',').map(Number);
 			return { id: c[0], min: c[1], qty: c[2], offers: c[3], rmin: c[4], rmax: c[5], cat: c[6], var: c[7] ? (c[7] - 1000) / 10 : 0 };
 		});
 		if (!quiet) message(`${fmt(lista.length)} itens à venda em ${fmt(lista.reduce((s, x) => s + x.offers, 0))} ofertas.`);
+		if ($('.mw-showall')?.checked) await loadCatalog();
 		drawCats();
 		drawRows();
 	} catch (e) { message(e.message, 'error'); }
 }
 
+// Todos os itens que o mercado negocia (também sem oferta agora), para criar
+// ordem de compra de qualquer um. Pedido uma vez por sessão.
+let catalog = null;
+async function loadCatalog() {
+	if (catalog) return;
+	try {
+		const p = (await request('catalogo')).split('|');
+		if (p[0] !== 'ok') return;
+		catalog = (p[1] || '').split(';').filter(Boolean).map(r => {
+			const c = r.split(',').map(Number);
+			return { id: c[0], cat: c[1], P: c[2] };
+		});
+	} catch (e) { catalog = null; }
+}
+
 function filtered() {
 	const q = ($('.mw-search')?.value || '').trim().toLowerCase();
 	const onlyRef = $('.mw-onlyref')?.checked;
-	let out = lista.filter(x => (!cat || x.cat === cat) && (!onlyRef || x.rmax > 0) && (!q || baseName(x.id).toLowerCase().includes(q)));
+	let base = lista;
+	if ($('.mw-showall')?.checked && catalog) {
+		const have = new Set(lista.map(x => x.id));
+		base = lista.concat(catalog.filter(c => !have.has(c.id)).map(c => ({ id: c.id, min: c.P, qty: 0, offers: 0, rmin: 0, rmax: 0, cat: c.cat, var: 0, none: true })));
+	}
+	let out = base.filter(x => (!cat || x.cat === cat) && (!onlyRef || x.rmax > 0) && (!q || baseName(x.id).toLowerCase().includes(q)));
 	const sort = $('.mw-sort')?.value || 'preco';
 	const by = {
 		preco: (a, b) => a.min - b.min,
@@ -206,7 +257,10 @@ function drawRows() {
 		const name = el('span', 'mw-name', baseName(x.id));
 		if (x.rmax > 0) name.append(el('small', '', x.rmin === x.rmax ? `+${x.rmax}` : `+${x.rmin}~+${x.rmax}`));
 		name.append(el('em', '', `${x.offers} oferta${x.offers > 1 ? 's' : ''}`));
-		row.append(iconBox(x.id), name, el('span', 'mw-price', `${fmt(x.min)} z`), varCell(x.var), el('span', '', fmt(x.qty)));
+		if (x.none) name.querySelector('em').textContent = 'sem oferta · crie uma ordem';
+		const price = el('span', 'mw-price', x.none ? `~${fmt(x.min)} z` : `${fmt(x.min)} z`);
+		if (x.none) { price.classList.add('flat'); price.title = 'Preço de mercado (ninguém vendendo agora)'; }
+		row.append(iconBox(x.id), name, price, varCell(x.var), el('span', '', x.none ? '—' : fmt(x.qty)));
 		ItemTooltip.attach(row, x.id);
 		row.addEventListener('contextmenu', e => itemInfo(x.id, e));
 		row.addEventListener('click', () => openDetail(x.id));
@@ -273,7 +327,8 @@ async function refreshOffers() {
 			return {
 				person: +c[0], slot: c[1], qty: +c[2], price: +c[3],
 				item: asClientItem(+p[1], +c[4], +c[5], [+c[6], +c[7], +c[8], +c[9]], c[10], +c[2]),
-				seller: c.slice(11).join(':')
+				closes: +c[11] || 0,
+				seller: c.slice(12).join(':')
 			};
 		}).sort((a, b) => a.price - b.price);
 		drawOffers();
@@ -285,7 +340,7 @@ function drawOffers() {
 	box.textContent = '';
 	const total = offers.reduce((s, o) => s + o.qty, 0);
 	$('.mw-dsum').textContent = offers.length ? `${offers.length} oferta${offers.length > 1 ? 's' : ''} · ${fmt(total)} un. · a partir de ${fmt(offers[0].price)} z` : '';
-	if (!offers.length) { box.append(el('div', 'mw-empty', 'Esse item esgotou. Volte para a lista.')); return; }
+	if (!offers.length) { box.append(el('div', 'mw-empty', 'Ninguém vendendo agora. Crie uma ordem de compra acima: os vendedores do mercado enchem com o tempo.')); return; }
 	for (const o of offers) {
 		const row = el('div', 'mw-orow');
 		const qty = el('input');
@@ -312,7 +367,9 @@ function drawOffers() {
 		const buyBox = el('span', 'mw-buy');
 		if (o.qty > 1) buyBox.append(qty);
 		buyBox.append(btn);
-		row.append(iconBox(o.item.ITID), el('span', 'mw-name', itemName(o.item)), el('span', 'mw-seller', o.seller), el('span', '', fmt(o.qty)), el('span', 'mw-price', `${fmt(o.price)} z`), buyBox);
+		const seller = el('span', 'mw-seller', o.seller);
+		if (o.closes) seller.append(el('small', '', `fecha em ${dur(o.closes)}`));
+		row.append(iconBox(o.item.ITID), el('span', 'mw-name', itemName(o.item)), seller, el('span', '', fmt(o.qty)), el('span', 'mw-price', `${fmt(o.price)} z`), buyBox);
 		ItemTooltip.attach(row.children[1], () => o.item);
 		row.addEventListener('contextmenu', e => itemInfo(o.item, e));
 		box.append(row);
@@ -759,6 +816,146 @@ async function moveZeny(dep) {
 }
 
 // ---------------------------------------------------------------------------
+// Tamanho da janela e divisória das ordens (persistidos)
+// ---------------------------------------------------------------------------
+function applySize(w, h) {
+	const host = MercadoWindow._host;
+	const body = $('.mw-body');
+	if (!host || !body) return;
+	const cw = Math.round(Math.min(SIZE.maxW, Math.max(SIZE.w, Number(w) || SIZE.w)));
+	const ch = Math.round(Math.min(SIZE.maxH, Math.max(SIZE.h, Number(h) || SIZE.h)));
+	host.style.width = `${cw}px`;
+	body.style.height = `${ch}px`;
+	applySplit();
+}
+function applySplit() {
+	const box = $('.mw-orders');
+	const body = $('.mw-body');
+	if (!box || !body) return;
+	const h = body.offsetHeight || position.h;
+	box.style.height = `${Math.round(Math.min(h - 220, Math.max(60, h * position.ord)))}px`;
+}
+function initResize() {
+	const handle = $('.mw-resize');
+	handle.addEventListener('mousedown', event => {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		const host = MercadoWindow._host;
+		const body = $('.mw-body');
+		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;  // escala da HUD
+		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = body.offsetHeight;
+		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
+		const up = () => {
+			document.removeEventListener('mousemove', move, true);
+			document.removeEventListener('mouseup', up, true);
+			position.w = host.offsetWidth;
+			position.h = body.offsetHeight;
+			position.save?.();
+		};
+		document.addEventListener('mousemove', move, true);
+		document.addEventListener('mouseup', up, true);
+	});
+	handle.addEventListener('dblclick', () => {
+		position.w = SIZE.w;
+		position.h = SIZE.h;
+		position.save?.();
+		applySize(SIZE.w, SIZE.h);
+	});
+	// divisória entre os anúncios e as ordens de compra (aba Vender)
+	$('.mw-split').addEventListener('mousedown', event => {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		const box = $('.mw-orders');
+		const body = $('.mw-body');
+		const host = MercadoWindow._host;
+		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
+		const sy = event.clientY, sh = box.offsetHeight, bh = body.offsetHeight;
+		const move = ev => {
+			const nh = Math.min(bh - 220, Math.max(60, sh - (ev.clientY - sy) / scale));
+			box.style.height = `${nh}px`;
+			position.ord = nh / bh;
+		};
+		const up = () => {
+			document.removeEventListener('mousemove', move, true);
+			document.removeEventListener('mouseup', up, true);
+			position.save?.();
+		};
+		document.addEventListener('mousemove', move, true);
+		document.addEventListener('mouseup', up, true);
+	});
+}
+
+// ---------------------------------------------------------------------------
+// Admin (GM): ajustes do mercado ao vivo e ações
+// ---------------------------------------------------------------------------
+const ADM = {
+	tick_seg: ['Intervalo do tick', 'segundos entre dois ciclos do mercado (preço, demanda, lojas, seus anúncios)'],
+	rotacao_min: ['Tempo de loja aberta', 'minutos que cada loja fica aberta (±12%)'],
+	fechada_min_pct: ['Fechada (mínimo)', '% do tempo aberta que a loja fica fechada, no mínimo'],
+	fechada_max_pct: ['Fechada (máximo)', '% do tempo aberta que a loja fica fechada, no máximo'],
+	troca_tema_pct: ['Troca de tema ao reabrir', '% de chance de a loja mudar o que vende'],
+	parado_h: ['Servidor parado', 'horas desligado para todas as lojas reabrirem em fase nova'],
+	vendedores: ['Vendedores fake', 'pessoas que vendem (só cria; diminuir esconde)'],
+	compradores: ['Compradores fake', 'pessoas com loja de compra (ordens)'],
+	armazem_slots: ['Slots do Armazém', 'itens diferentes no Armazém do Mercado (por conta)'],
+	anuncios_max: ['Anúncios por conta', 'quantos anúncios seus ao mesmo tempo'],
+	ritmo: ['Ritmo (1 a 3)', 'conservador / normal / generoso: base dos números abaixo'],
+	demanda_pct: ['Demanda (%)', 'multiplica os compradores por dia'],
+	oferta_pct: ['Oferta (%)', 'reposição das lojas e vendedores que enchem suas ordens'],
+	spread_pct: ['Spread (%)', 'quanto as ordens fake pagam abaixo do preço de mercado'],
+	teto_base: ['Teto diário (base)', 'zeny/dia que os compradores te pagam, mais o por nível'],
+	teto_nivel: ['Teto diário (por nível)', 'somado ao teto a cada nível de base'],
+	teto_pct: ['Teto diário (%)', 'multiplica o teto']
+};
+async function refreshAdmin() {
+	try {
+		const p = (await request('admin')).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
+		$('.mw-adm-info').textContent = `${p[2]} vendedores e ${p[3]} compradores abertos · próxima troca em ${dur(+p[4])} · último tick há ${dur(+p[5])} · store ${fmt(Math.round(+p[6] / 1024))} KiB`;
+		const list = $('.mw-adm-list');
+		list.textContent = '';
+		for (const r of (p[1] || '').split(';').filter(Boolean)) {
+			const [key, val, lo, hi, custom] = r.split(',');
+			const [label, help] = ADM[key] || [key, ''];
+			const row = el('div', 'mw-adm-row');
+			const lab = el('label', '', label);
+			if (custom === '1') lab.append(el('em', '', 'ajustado'));
+			lab.append(el('small', '', `${help} (${fmt(+lo)}–${fmt(+hi)})`));
+			const input = el('input');
+			input.type = 'number';
+			input.min = lo;
+			input.max = hi;
+			input.value = val;
+			const save = el('button', 'mw-btn', 'Salvar');
+			save.addEventListener('click', () => adminCall(`adminset ${key} ${Math.floor(+input.value)}`));
+			input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') save.click(); });
+			const reset = el('button', 'mw-btn', 'Padrão');
+			reset.title = 'Volta ao valor do Settings → Mods';
+			reset.addEventListener('click', () => adminCall(`adminset ${key} -1`));
+			row.append(lab, input, save, reset);
+			list.append(row);
+		}
+	} catch (e) { message(e.message, 'error'); }
+}
+async function adminCall(line) {
+	if (busy) return;
+	busy = true;
+	try {
+		const r = (await request(line)).split('|');
+		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
+	} catch (e) { message(e.message, 'error'); }
+	busy = false;
+	refreshAdmin();
+}
+function initAdmin() {
+	$('.mw-adm-refresh').addEventListener('click', refreshAdmin);
+	$('.mw-adm-tick').addEventListener('click', () => adminCall('adminacao tick'));
+	$('.mw-adm-ffgo').addEventListener('click', () => adminCall(`adminacao ff ${Math.max(1, Math.floor(+$('.mw-adm-ffh').value || 1))}`));
+	$('.mw-adm-slot-girar').replaceWith(confirmButton('Renovar todas as lojas', () => 'Renovar todas agora?', () => adminCall('adminacao girar'), 'mw-btn'));
+	$('.mw-adm-slot-reset').replaceWith(confirmButton('Recriar o mercado do zero', () => 'Apaga lojas e preços. Certeza?', () => adminCall('adminacao reset'), 'mw-btn'));
+}
+
+// ---------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------
 function showTab(name) {
@@ -769,8 +966,10 @@ function showTab(name) {
 	if (name === 'armazem') refreshWh();
 	else if (name === 'vender') { refreshOrdens().then(refreshSell).then(drawOrdens); }
 	else if (name === 'gerenciar') refreshSaldo();
+	else if (name === 'admin') refreshAdmin();
 	else refreshLista();
-	if (name !== 'gerenciar') refreshSaldo();
+	if (name === 'vender') setTimeout(applySplit, 0);
+	if (name !== 'gerenciar' && name !== 'comprar') refreshSaldo();
 }
 
 MercadoWindow.setTransport = fn => { ask = fn; };
@@ -807,6 +1006,10 @@ MercadoWindow.init = function () {
 	$('.mw-next').addEventListener('click', () => { page++; drawRows(); });
 	$('.mw-sort').addEventListener('change', () => { page = 0; drawRows(); });
 	$('.mw-onlyref').addEventListener('change', () => { page = 0; drawRows(); });
+	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
+	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.'); });
+	initResize();
+	initAdmin();
 	let typing = 0;
 	$('.mw-search').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { page = 0; drawRows(); }, 150); });
 	$('.mw-whsearch').addEventListener('input', () => drawWh());
@@ -838,6 +1041,9 @@ MercadoWindow.init = function () {
 
 MercadoWindow.onAppend = function () {
 	if (detail) closeDetail();
+	applySize(position.w, position.h);
+	clearInterval(lojasTimer);
+	lojasTimer = setInterval(drawLojas, 15000);
 };
 
 MercadoWindow.onKeyDown = function (event) {
@@ -847,6 +1053,7 @@ MercadoWindow.onKeyDown = function (event) {
 
 MercadoWindow.onRemove = function () {
 	ItemTooltip.hide();
+	clearInterval(lojasTimer);
 	position.x = this._host.offsetLeft;
 	position.y = this._host.offsetTop;
 	position.save?.();
