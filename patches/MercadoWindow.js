@@ -641,6 +641,14 @@ let ordens = [];           // [{ person, slot, id, qty, price, seller }]
 let meus = { saldo: 0, an: [], or: [], hi: [] };
 let sub = 'anuncios';
 
+/**
+ * Trava de venda dos favoritos (botão da aba Fav do inventário): 1 = ligada.
+ * Com ela, itens da aba Fav não aparecem para vender e o servidor os recusa.
+ */
+function saleLock() {
+	try { return UIManager.getComponent('Inventory')?.npcsalelock ? 1 : 0; } catch (e) { return 0; }
+}
+
 /** Botão que pede confirmação com um 2º clique (sem diálogo). */
 function confirmButton(label, ask2, run, cls = 'mw-btn buy') {
 	const btn = el('button', cls, label);
@@ -666,10 +674,12 @@ async function refreshSell() {
 		if (sellSrc === 'm') {
 			const p = (await request('inv')).split('|');
 			if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
+			// itens da aba Fav somem com a trava de venda do inventário ligada
+			const locked = saleLock();
 			sellItems = (p[1] || '').split(';').filter(Boolean).map(r => {
 				const c = r.split(':');
-				return { key: `m${c[0]}`, item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
-			});
+				return { key: `m${c[0]}`, fav: c[11] === '1', item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
+			}).filter(x => !(locked && x.fav));
 		} else {
 			await refreshWh(true);
 			sellItems = wh.map(w => ({ key: `w${w.key}`, item: w.item }));
@@ -766,7 +776,7 @@ async function anunciar() {
 	const p = Math.max(1, Math.floor(+$('.mw-sf-price').value || 0));
 	busy = true;
 	try {
-		const r = (await request(`anunciar ${sellSel.key} ${q} ${p} 0`)).split('|');
+		const r = (await request(`anunciar ${sellSel.key} ${q} ${p} ${saleLock()}`)).split('|');
 		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
 	} catch (e) { message(e.message, 'error'); }
 	busy = false;
@@ -826,7 +836,7 @@ async function sellToOrder(o, q) {
 	if (busy) return;
 	busy = true;
 	try {
-		const r = (await request(`venderordem ${o.person} ${o.slot} ${q}`)).split('|');
+		const r = (await request(`venderordem ${o.person} ${o.slot} ${q} ${saleLock()}`)).split('|');
 		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
 	} catch (e) { message(e.message, 'error'); }
 	busy = false;

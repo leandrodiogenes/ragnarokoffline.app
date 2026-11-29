@@ -131,8 +131,11 @@ function showShop(shop) {
 				? itemList.map(it => `${it.index}:${it.ITID}:${it.count}`).join(',')
 				: itemList.map(it => `${it.index}:${it.count}`).join(',');
 		const op = shop.kind === 'b' ? 'vender' : 'comprar';
+		// trava de venda dos favoritos do inventário: o servidor recusa item da aba Fav
+		let lock = 0;
+		try { lock = UIManager.getComponent('Inventory')?.npcsalelock ? 1 : 0; } catch (e) { lock = 0; }
 		try {
-			const reply = (await request(`${op} ${shop.seller} ${list}`)).split('|');
+			const reply = (await request(`${op} ${shop.seller} ${list}${op === 'vender' ? ` ${lock}` : ''}`)).split('|');
 			say(reply.slice(1).join('|'), reply[0] !== 'ok');
 		} catch (e) {
 			say(`[Mercado] ${e.message}`, true);

@@ -485,7 +485,7 @@ OnRequest:
 	} else if (.@op$ == "comprar") {
 		.@out$ = callsub(S_Buy, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3]);
 	} else if (.@op$ == "vender") {
-		.@out$ = callsub(S_SellTo, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3]);
+		.@out$ = callsub(S_SellTo, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3], atoi(.@atcmd_parameters$[4]));
 	} else if (.@op$ == "lista") {
 		.@out$ = callsub(S_Lista);
 	} else if (.@op$ == "ofertas") {
@@ -503,7 +503,7 @@ OnRequest:
 	} else if (.@op$ == "precoref") {
 		.@out$ = callsub(S_PrecoRef, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "anunciar") {
-		.@out$ = callsub(S_Anunciar, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));
+		.@out$ = callsub(S_Anunciar, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));   // 5 = trava dos favoritos
 	} else if (.@op$ == "cancelar") {
 		.@out$ = callsub(S_Cancelar, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "ordem") {
@@ -513,7 +513,7 @@ OnRequest:
 	} else if (.@op$ == "ordens") {
 		.@out$ = callsub(S_Ordens);
 	} else if (.@op$ == "venderordem") {
-		.@out$ = callsub(S_VenderOrdem, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3], atoi(.@atcmd_parameters$[4]));
+		.@out$ = callsub(S_VenderOrdem, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3], atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));
 	} else if (.@op$ == "meus") {
 		.@out$ = callsub(S_Meus);
 	} else if (.@op$ == "zdep") {
@@ -722,7 +722,7 @@ S_Inv:
 			.@opts$ += .@oi + "." + getd("@inventorylist_option_value" + .@o + "[" + .@j + "]") + "." + getd("@inventorylist_option_parameter" + .@o + "[" + .@j + "]");
 		}
 		if (.@out$ != "") .@out$ += ";";
-		.@out$ += (@inventorylist_idx[.@j] + 2) + ":" + @inventorylist_id[.@j] + ":" + @inventorylist_amount[.@j] + ":" + @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + .@opts$ + ":" + getiteminfo(@inventorylist_id[.@j], ITEMINFO_TYPE);
+		.@out$ += (@inventorylist_idx[.@j] + 2) + ":" + @inventorylist_id[.@j] + ":" + @inventorylist_amount[.@j] + ":" + @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + .@opts$ + ":" + getiteminfo(@inventorylist_id[.@j], ITEMINFO_TYPE) + ":" + @inventorylist_favorite[.@j];
 	}
 	return "ok|" + .@out$;
 
@@ -772,6 +772,7 @@ S_Anunciar:
 		.@id = @inventorylist_id[.@j];
 		if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia " + getitemname(.@id) + ".";
 		if (@inventorylist_equip[.@j] || @inventorylist_bound[.@j] || @inventorylist_expire[.@j] || !@inventorylist_identify[.@j]) return "err|Esse item não pode ser anunciado.";
+		if (getarg(3, 0) && @inventorylist_favorite[.@j]) return "err|Esse item está nos favoritos com a trava de venda ligada.";
 		if (@inventorylist_amount[.@j] < .@q) .@q = @inventorylist_amount[.@j];
 		.@opts$ = "";
 		for (.@o = 1; .@o <= 5; .@o++) {
@@ -861,10 +862,11 @@ S_VenderOrdem:
 	getinventorylist;
 	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
 		if (@inventorylist_id[.@j] != .@id || @inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j]) continue;
+		if (getarg(3, 0) && @inventorylist_favorite[.@j]) continue;   // favorito com a trava de venda
 		if (@inventorylist_amount[.@j] >= .@q) break;
 	}
-	if (.@j >= @inventorylist_count) return "err|Você precisa de " + .@q + "x " + getitemname(.@id) + " numa pilha da mochila.";
-	return callsub(S_SellTo, .@v, (@inventorylist_idx[.@j] + 2) + ":" + .@id + ":" + .@q);
+	if (.@j >= @inventorylist_count) return "err|Você precisa de " + .@q + "x " + getitemname(.@id) + " numa pilha da mochila" + (getarg(3, 0) ? " (fora dos favoritos travados)" : "") + ".";
+	return callsub(S_SellTo, .@v, (@inventorylist_idx[.@j] + 2) + ":" + .@id + ":" + .@q, getarg(3, 0));
 
 // zdep / zsac <valor>: mochila <-> saldo do Mercado (compartilhado na conta)
 S_Zeny:
@@ -1379,6 +1381,8 @@ S_SellTo:
 		if (.@j >= @inventorylist_count || @inventorylist_id[.@j] != .@id[.@i]) return "err|O item mudou de lugar na mochila; abra a loja de novo.";
 		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j])
 			return "err|" + getitemname(.@id[.@i]) + " equipado, refinado ou com carta não entra aqui.";
+		if (getarg(2, 0) && @inventorylist_favorite[.@j])
+			return "err|" + getitemname(.@id[.@i]) + " está nos favoritos com a trava de venda ligada.";
 		if (@inventorylist_amount[.@j] < .@q[.@i]) return "err|Você só tem " + @inventorylist_amount[.@j] + ".";
 		.@w$[.@i] = "";
 		for (.@s = 0; .@s < .@nk; .@s++) {
