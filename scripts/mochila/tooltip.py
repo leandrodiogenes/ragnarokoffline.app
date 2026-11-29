@@ -13,4 +13,6 @@ def apply(root, rb):
     dst.mkdir(parents=True, exist_ok=True)
     for suffix in ("js", "css"):
         shutil.copyfile(root / "patches" / f"ItemTooltip.{suffix}", dst / f"ItemTooltip.{suffix}")
+    # raridade dos afixos ("Runas" no tooltip): o mesmo metadado da Oficina
+    shutil.copyfile(root / "patches" / "AffixMetadata.json", dst / "AffixMetadata.json")
     print("installed shared ItemTooltip component")

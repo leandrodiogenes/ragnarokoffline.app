@@ -1,25 +1,66 @@
-/* Shared item tooltip (patches/ItemTooltip.js). Inventory-style white box. */
+/* Shared item tooltip (patches/ItemTooltip.js) — layout do roclassicidle, tema escuro. */
 .tip {
 	display: none;
 	position: fixed;
-	max-width: 320px;
-	padding: 3px 7px;
-	background: #fff;
-	color: #000;
-	border: 1px solid #9b9b9b;
-	border-radius: 3px;
-	box-shadow: 0 1px 3px #0006;
+	width: 250px;
+	padding: 9px 10px 8px;
+	background: rgba(20, 22, 26, 0.97);
+	color: #e8e8e8;
+	border: 1px solid #5a5a5a;
+	border-radius: 6px;
+	box-shadow: 0 6px 18px #000a;
 	font: 12px Arial, sans-serif;
+	line-height: 1.35;
 	pointer-events: none;
 }
-.tip .name { white-space: nowrap; }
-.tip .note { color: #666; font-size: 11px; margin-top: 1px; white-space: nowrap; }
-/* Informação do Mercado (mod mercado-central) */
-.tip .market { margin-top: 4px; padding-top: 4px; border-top: 1px solid #d6d6d6; min-width: 190px; }
-.tip .mhead { font-weight: bold; color: #6b4e12; font-size: 11px; margin-bottom: 2px; }
-.tip .mrow { display: flex; justify-content: space-between; gap: 14px; font-size: 11px; color: #333; white-space: nowrap; }
-.tip .mrow b { font-weight: bold; color: #222; }
-.tip .mrow b.gold { color: #9a6a00; }
-.tip .mrow b.up { color: #1f8a33; }
-.tip .mrow b.down { color: #c0392b; }
-.tip .mnote { font-size: 10px; color: #888; margin-top: 2px; }
+
+/* topo: arte + nome */
+.tip .head { display: flex; gap: 10px; align-items: flex-start; }
+.tip .art {
+	flex: none; width: 64px; height: 64px; border-radius: 5px; overflow: hidden;
+	background: #f4f4f4; border: 1px solid #777; display: flex; align-items: center; justify-content: center;
+}
+.tip .art.card { width: 66px; height: 88px; background: #e9e6df; }
+.tip .art img { max-width: 100%; max-height: 100%; image-rendering: auto; }
+.tip .name { font: bold 13px Arial, sans-serif; color: #fff; padding-top: 2px; word-break: break-word; }
+.tip .name.grey { color: #aaa; }
+
+/* Informação do Mercado */
+.tip .market { margin-top: 9px; }
+.tip .mhead { font-weight: bold; color: #f0b23c; margin-bottom: 2px; }
+.tip .mrow { color: #e8e8e8; }
+.tip .mrow .lab { color: #e8e8e8; }
+.tip .mrow b { color: #fff; }
+.tip .mrow b.up { color: #ff6b6b; }
+.tip .mrow b.down { color: #4fd36f; }
+.tip .mrow.wait { color: #9a9a9a; font-style: italic; }
+.tip .mnote { font-size: 10.5px; color: #8a8a8a; margin-top: 1px; }
+
+/* descrição + atributos */
+.tip .body { margin-top: 8px; padding-top: 8px; border-top: 1px solid #3c3c3c; }
+.tip .desc { color: #8fc1ff; }
+.tip .stats { margin-top: 8px; }
+.tip .desc + .stats { padding-top: 6px; border-top: 1px solid #333; }
+.tip .stat .lab { color: #9a9a9a; }
+.tip .stat .val { color: #f0f0f0; font-weight: bold; }
+
+/* Cartas (n/slots) */
+.tip .sec { color: #9a9a9a; font-size: 11.5px; margin-top: 8px; margin-bottom: 2px; }
+.tip .slot { display: flex; gap: 6px; align-items: baseline; padding-left: 2px; }
+.tip .slot i { font-style: normal; color: #d4a94a; font-size: 10px; }
+.tip .slot.free span { color: #a0a0a0; font-style: italic; }
+.tip .slot.full span { color: #f0f0f0; }
+
+/* Runas (opções aleatórias / afixos) */
+.tip .rbox { border: 1px solid #555; border-radius: 4px; background: #2a2c31; padding: 4px 6px; }
+.tip .rune { display: flex; gap: 6px; align-items: baseline; }
+.tip .rune i { font-style: normal; color: #b49bff; font-size: 10px; }
+.tip .rune .rt { flex: 1; color: #f0f0f0; }
+.tip .rune b { font-size: 10.5px; font-weight: bold; color: #b49bff; }
+.tip .rune.t1 i, .tip .rune.t1 b { color: #c8c8c8; }
+.tip .rune.t2 i, .tip .rune.t2 b { color: #7ee08f; }
+.tip .rune.t3 i, .tip .rune.t3 b { color: #b49bff; }
+.tip .rune.t4 i, .tip .rune.t4 b { color: #ffb347; }
+
+/* rodapé (quantidade etc.) */
+.tip .note { color: #9a9a9a; font-size: 11px; margin-top: 7px; }

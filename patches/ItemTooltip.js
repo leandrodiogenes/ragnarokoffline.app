@@ -11,22 +11,29 @@
  *   ItemTooltip.attach(element, () => inventoryItem);           // or an item, read on hover
  *   ItemTooltip.attach(element, id, { note: () => '12/40' });   // optional extra line
  *   ItemTooltip.show(item, clientX, clientY); ItemTooltip.hide();
+ *   ItemTooltip.showAt(item, slotElement, note);                // beside a slot (inventory hover)
  *
  * `item` is an id or an item as the inventory holds it ({ ITID, IsIdentified,
  * RefiningLevel, slot, Options, ... }), so the name carries refine and cards.
  *
- * What the box shows is built by the `sections` list, in order. v1 has only
- * the name; later sections (art, slots, ATK/DEF, weight, jobs, options) are
- * added here and every window that uses the tooltip gets them.
+ * Layout (como o tooltip do roclassicidle): arte grande do item (ou a
+ * ilustração da carta) + nome; "Informação do Mercado" (mod mercado-central,
+ * por provedor); descrição (efeito) em azul; atributos (Tipo, Defesa, Peso,
+ * Nível necessário, Quem equipa) traduzidos; Cartas (n/slots) com vagas livres;
+ * Runas (opções aleatórias, com a raridade da affix-forge).
  *
- * Installed by scripts/mochila/tooltip.py (copied next to this file's CSS).
+ * Installed by scripts/mochila/tooltip.py (copied next to this file's CSS and
+ * AffixMetadata.json).
  */
 import DB from 'DB/DBManager.js';
+import Client from 'Core/Client.js';
 import css from './ItemTooltip.css?raw';
+import affixMeta from './AffixMetadata.json';
 
 let host = null;
 let box = null;
 let current = null;  // the element the shown tooltip belongs to
+let lastShow = null; // { item, x, y, options } do que está na tela
 
 // A list redrawn under the mouse removes the hovered element without a
 // mouseleave: drop the box once the pointer is no longer over its element.
@@ -49,6 +56,15 @@ function ensure() {
 	return box;
 }
 
+const fmt = n => Number(n || 0).toLocaleString('pt-BR');
+
+function el(tag, className, text) {
+	const node = document.createElement(tag);
+	if (className) node.className = className;
+	if (text !== undefined) node.textContent = text;
+	return node;
+}
+
 /** An id or an inventory item, as the item object the DB helpers take. */
 export function asItem(item) {
 	if (item && typeof item === 'object') return item.ITID ? item : null;
@@ -67,46 +83,205 @@ export function itemName(item) {
 	return DB.getItemInfo(it.ITID)?.identifiedDisplayName || `Item #${it.ITID}`;
 }
 
+function info(item) { return DB.getItemInfo(item.ITID) || null; }
+function isCard(item, inf) { return item.type === 6 || !!inf?.illustResourcesName; }
+
+// ---------------------------------------------------------------------------
+// Arte (carregada do GRF, com cache; o tooltip redesenha quando chega)
+// ---------------------------------------------------------------------------
+const artCache = new Map();   // path -> url | null
+function loadArt(path) {
+	if (artCache.has(path)) return artCache.get(path);
+	artCache.set(path, undefined);
+	try {
+		Client.loadFile(path, url => { artCache.set(path, url || null); redraw(); }, () => { artCache.set(path, null); redraw(); });
+	} catch (e) { artCache.set(path, null); }
+	return undefined;
+}
+function artUrl(item, inf) {
+	if (!inf) return null;
+	const res = item.IsIdentified === 0 ? inf.unidentifiedResourceName : inf.identifiedResourceName;
+	if (isCard(item, inf) && inf.illustResourcesName) {
+		const card = loadArt(`${DB.INTERFACE_PATH}cardbmp/${inf.illustResourcesName}.bmp`);
+		if (card) return card;
+		if (card === undefined) return undefined;
+	}
+	return res ? loadArt(`${DB.INTERFACE_PATH}collection/${res}.bmp`) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Descrição: efeito (antes da linha "_____") e atributos (depois), traduzidos
+// ---------------------------------------------------------------------------
+const LABELS = {
+	type: 'Tipo', class: 'Tipo', 'item class': 'Tipo', 'compound on': 'Utilização', 'compound': 'Utilização',
+	weight: 'Peso', defense: 'Defesa', def: 'Defesa', attack: 'Ataque', atk: 'Ataque', 'magic attack': 'ATQM', matk: 'ATQM',
+	'weapon level': 'Nível da Arma', 'armor level': 'Nível da Armadura', 'required level': 'Nível necessário',
+	'base level': 'Nível necessário', 'level requirement': 'Nível necessário', 'required lv': 'Nível necessário', 'req. level': 'Nível necessário',
+	jobs: 'Quem equipa', job: 'Quem equipa', 'applicable job': 'Quem equipa', 'applicable jobs': 'Quem equipa',
+	property: 'Propriedade', element: 'Propriedade', location: 'Posição', position: 'Posição', slot: 'Slots', slots: 'Slots',
+	'equipped on': 'Posição', refinable: 'Refinável', 'cannot be refined': 'Refinável', durability: 'Durabilidade'
+};
+const VALUES = {
+	card: 'Carta', armor: 'Armadura', accessory: 'Acessório', weapon: 'Arma', headgear: 'Chapéu', shield: 'Escudo',
+	garment: 'Capa', footgear: 'Calçado', shoes: 'Calçado', neutral: 'Neutro', fire: 'Fogo', water: 'Água', wind: 'Vento',
+	earth: 'Terra', holy: 'Sagrado', shadow: 'Sombrio', ghost: 'Fantasma', poison: 'Veneno', undead: 'Morto-vivo',
+	usable: 'Usável', healing: 'Cura', etc: 'Diversos', 'etc.': 'Diversos', ammunition: 'Munição', arrow: 'Flecha',
+	'upper headgear': 'Topo', 'middle headgear': 'Meio', 'lower headgear': 'Baixo', 'every job': 'Todas as classes',
+	'all jobs': 'Todas as classes', 'all classes': 'Todas as classes', yes: 'Sim', no: 'Não', 'pet egg': 'Ovo de mascote'
+};
+const strip = s => String(s || '').replace(/\^[0-9a-fA-F]{6}/g, '');
+const escape = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// cores escuras do texto original ficam ilegíveis no fundo escuro
+function readable(line) {
+	return line.replace(/\^000000/gi, '').replace(/\^0000ff/gi, '^7fb2ff').replace(/\^ff0000/gi, '^ff8a7a')
+		.replace(/\^777777/gi, '^a8a8a8').replace(/\^000088/gi, '^8fb6ff').replace(/\^006400/gi, '^7ee08f')
+		.replace(/\^663399/gi, '^c39cff').replace(/\^cc6600/gi, '^ffb36b');
+}
+function toHtml(line) {
+	let html = escape(readable(line));
+	try { html = DB.formatMsgToHtml(DB.formatDescriptionTags ? DB.formatDescriptionTags(html) : html); } catch (e) { /* texto puro */ }
+	return html;
+}
+
+function description(item, inf) {
+	const lines = (item.IsIdentified === 0 ? inf.unidentifiedDescriptionName : inf.identifiedDescriptionName) || [];
+	const arr = Array.isArray(lines) ? lines : String(lines).split('\n');
+	let sep = arr.findIndex(l => /^_{4,}/.test(strip(l).trim()));
+	const statRe = /^\s*([A-Za-z][A-Za-z .]{1,24}?)\s*:\s*(.+)$/;
+	if (sep < 0) {
+		// sem a linha: os atributos são as últimas linhas "Rótulo : valor" conhecidas
+		sep = arr.length;
+		for (let i = arr.length - 1; i >= 0; i--) {
+			const m = statRe.exec(strip(arr[i]));
+			if (m && LABELS[m[1].trim().toLowerCase()]) sep = i; else if (strip(arr[i]).trim()) break;
+		}
+		return { effect: arr.slice(0, sep), stats: parseStats(arr.slice(sep), statRe) };
+	}
+	return { effect: arr.slice(0, sep), stats: parseStats(arr.slice(sep + 1), statRe) };
+}
+function parseStats(lines, re) {
+	const out = [];
+	for (const raw of lines) {
+		const t = strip(raw).trim();
+		if (!t) continue;
+		const m = re.exec(t);
+		if (!m) { out.push([null, t]); continue; }
+		const key = m[1].trim().toLowerCase();
+		const value = m[2].trim();
+		out.push([LABELS[key] || m[1].trim(), VALUES[value.toLowerCase()] || value]);
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// Seções (em ordem). Cada uma recebe (item, options) e devolve um nó ou null.
+// ---------------------------------------------------------------------------
+function header(item) {
+	const inf = info(item);
+	const head = el('div', 'head');
+	const art = el('div', isCard(item, inf) ? 'art card' : 'art');
+	const url = artUrl(item, inf);
+	if (url) {
+		const img = el('img');
+		img.src = url;
+		img.alt = '';
+		art.append(img);
+	}
+	const name = el('div', 'name', itemName(item));
+	if (item.IsIdentified === 0) name.classList.add('grey');
+	head.append(art, name);
+	return head;
+}
+
+function body(item) {
+	const inf = info(item);
+	if (!inf) return null;
+	const { effect, stats } = description(item, inf);
+	const wrap = el('div', 'body');
+	const eff = effect.filter(l => strip(l).trim());
+	if (eff.length) {
+		const d = el('div', 'desc');
+		d.innerHTML = eff.map(toHtml).join('<br>');
+		wrap.append(d);
+	}
+	if (stats.length) {
+		const s = el('div', 'stats');
+		for (const [label, value] of stats) {
+			const row = el('div', 'stat');
+			if (label) row.append(el('span', 'lab', `${label}: `));
+			row.append(el('span', 'val', value));
+			s.append(row);
+		}
+		wrap.append(s);
+	}
+	return wrap.childNodes.length ? wrap : null;
+}
+
+function cards(item) {
+	const inf = info(item);
+	const slots = Number(inf?.slotCount) || 0;
+	const c1 = item.slot?.card1 || 0;
+	// arma forjada/criada/nomeada: os "slots" guardam outra coisa
+	if (!slots || [0x00ff, 0x00fe, 0xff00].includes(c1)) return null;
+	const ids = [item.slot?.card1, item.slot?.card2, item.slot?.card3, item.slot?.card4].map(x => Number(x) || 0);
+	const used = ids.slice(0, slots).filter(Boolean).length;
+	const wrap = el('div', 'cards');
+	wrap.append(el('div', 'sec', `Cartas (${used}/${slots})`));
+	for (let i = 0; i < slots; i++) {
+		const cid = ids[i];
+		const row = el('div', cid ? 'slot full' : 'slot free');
+		row.append(el('i', '', '▪'), el('span', '', cid ? (DB.getItemInfo(cid)?.identifiedDisplayName || `Carta #${cid}`) : 'Vaga livre'));
+		wrap.append(row);
+	}
+	return wrap;
+}
+
+const TIER = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
+function runes(item) {
+	const opts = (item.Options || []).filter(o => o && o.index > 0);
+	if (!opts.length) return null;
+	const wrap = el('div', 'runes');
+	wrap.append(el('div', 'sec', 'Runas'));
+	const box2 = el('div', 'rbox');
+	for (const o of opts) {
+		let text;
+		try { text = String(DB.getOptionName(o.index) || `Opção #${o.index}`).replace('%d', o.value).replace('%%', '%'); }
+		catch (e) { text = `Opção #${o.index} ${o.value}`; }
+		const tier = affixMeta?.[o.index]?.forge?.[0] || 0;
+		const row = el('div', `rune t${tier}`);
+		row.append(el('i', '', '◆'), el('span', 'rt', strip(text)));
+		if (tier) row.append(el('b', '', TIER[tier]));
+		box2.append(row);
+	}
+	wrap.append(box2);
+	return wrap;
+}
+
+function note(item, options) {
+	const text = typeof options.note === 'function' ? options.note() : options.note;
+	if (!text) return null;
+	return el('div', 'note', text);
+}
+
 /**
  * Builders for the box, in order. Each gets (item, options) and returns a
  * node or null. Push a new one to grow the tooltip everywhere at once.
  */
-export const sections = [
-	function name(item) {
-		const el = document.createElement('div');
-		el.className = 'name';
-		el.textContent = itemName(item);
-		return el;
-	},
-	function note(item, options) {
-		const text = typeof options.note === 'function' ? options.note() : options.note;
-		if (!text) return null;
-		const el = document.createElement('div');
-		el.className = 'note';
-		el.textContent = text;
-		return el;
-	},
-	market
-];
+export const sections = [header, market, body, cards, runes, note];
 
 // ---------------------------------------------------------------------------
-// "Informação do Mercado" (mod mercado-central): preço de mercado, menor oferta,
-// variação, quanto está à venda e quanto o NPC paga. Quem sabe perguntar ao
+// "Informação do Mercado" (mod mercado-central). Quem sabe perguntar ao
 // servidor registra um provedor (MercadoWindow: `@mercado info <id>`); sem ele,
-// a seção não aparece. Cache de 2 min por item; um pedido por item por vez.
+// a seção não aparece. Cache de 2 min por item; só pergunta se o mouse ficar
+// 250 ms no item (passar o mouse por uma lista não vira dezenas de pedidos).
 // ---------------------------------------------------------------------------
 let marketFn = null;
 const marketCache = new Map();   // id -> { at, data }
 const marketAsking = new Set();
-let lastShow = null;             // { item, x, y, options } do que está na tela
+let marketWait = 0;
 
 export function setMarket(fn) { marketFn = fn; }
 
-const fmt = n => Number(n || 0).toLocaleString('pt-BR');
-
-// Só pergunta se o mouse ficar 250 ms no item: passar o mouse por uma lista
-// inteira não pode virar dezenas de pedidos na fila.
-let marketWait = 0;
 function askMarket(id) {
 	if (!marketFn || marketAsking.has(id)) return;
 	clearTimeout(marketWait);
@@ -123,10 +298,7 @@ function fetchMarket(id) {
 		marketCache.set(id, { at: Date.now() - 90000, data: null });   // tenta de novo em ~30 s
 	}).finally(() => {
 		marketAsking.delete(id);
-		// ainda é o item na tela: redesenha com os dados
-		if (lastShow && asItem(lastShow.item)?.ITID === id && box?.style.display === 'block') {
-			show(lastShow.item, lastShow.x, lastShow.y, lastShow.options);
-		}
+		redraw(id);
 	});
 }
 
@@ -135,67 +307,67 @@ function market(item, options) {
 	const id = item.ITID;
 	const hit = marketCache.get(id);
 	if (!hit || Date.now() - hit.at > 120000) askMarket(id);
-	const el = document.createElement('div');
-	el.className = 'market';
-	if (!hit) { el.append(line('Mercado', 'consultando…')); return el; }
+	const wrap = el('div', 'market');
+	wrap.append(el('div', 'mhead', 'Informação do Mercado'));
+	if (!hit) { wrap.append(el('div', 'mrow wait', 'consultando…')); return wrap; }
 	const m = hit.data;
 	if (!m || !m.P) return null;   // o mercado não negocia este item
-	const head = document.createElement('div');
-	head.className = 'mhead';
-	head.textContent = 'Informação do Mercado';
-	el.append(head);
-	el.append(line('Preço de mercado', `${fmt(m.P)} z`, 'gold'));
-	el.append(line('Menor oferta', m.min ? `${fmt(m.min)} z` : 'ninguém vendendo'));
-	if (m.stock) el.append(line('À venda', `${fmt(m.stock)} un.`));
-	const v = (m.idx - 1000) / 10;
-	if (m.idx && Math.abs(v) >= 0.1) el.append(line('Variação', `${v > 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%`, v > 0 ? 'up' : 'down'));
-	el.append(line('NPC paga', `${fmt(m.npc)} z`));
-	if (item.RefiningLevel || item.slot?.card1) {
-		const n = document.createElement('div');
-		n.className = 'mnote';
-		n.textContent = 'preço do item base (sem refino/carta)';
-		el.append(n);
+	const row = (label, value, cls) => {
+		const r = el('div', 'mrow');
+		r.append(el('span', 'lab', `${label}: `));
+		const v = el('b', cls || '', value);
+		r.append(v);
+		wrap.append(r);
+	};
+	row('Preço base', `${fmt(m.P)} Zeny`);
+	const v = m.idx ? (m.idx - 1000) / 10 : 0;
+	if (Math.abs(v) >= 0.1) row('Variação', `${v > 0 ? '▲ +' : '▼ -'}${Math.abs(v).toFixed(v >= 10 || v <= -10 ? 0 : 1)}%`, v > 0 ? 'up' : 'down');
+	else row('Variação', '-');
+	row('Estoque', fmt(m.stock));
+	if (item.RefiningLevel || (item.slot?.card1 && ![0x00ff, 0x00fe, 0xff00].includes(item.slot.card1))) {
+		wrap.append(el('div', 'mnote', 'preço do item base (sem refino/carta)'));
 	}
-	return el;
+	return wrap;
 }
 
-function line(label, value, cls) {
-	const row = document.createElement('div');
-	row.className = 'mrow';
-	const a = document.createElement('span');
-	a.textContent = label;
-	const b = document.createElement('b');
-	b.textContent = value;
-	if (cls) b.className = cls;
-	row.append(a, b);
-	return row;
-}
-
+// ---------------------------------------------------------------------------
 function place(x, y) {
-	const el = ensure();
-	const w = el.offsetWidth, h = el.offsetHeight;
+	const node = ensure();
+	const w = node.offsetWidth, h = node.offsetHeight;
 	const vw = window.innerWidth, vh = window.innerHeight;
 	let left = x + 14, top = y + 18;
 	if (left + w > vw - 4) left = x - w - 10;
-	if (top + h > vh - 4) top = y - h - 10;
-	el.style.left = `${Math.max(4, left)}px`;
-	el.style.top = `${Math.max(4, top)}px`;
+	if (top + h > vh - 4) top = Math.max(4, vh - h - 4);
+	node.style.left = `${Math.max(4, left)}px`;
+	node.style.top = `${Math.max(4, top)}px`;
 }
 
 /** Show the tooltip for `item` at the mouse position (client coordinates). */
 export function show(item, x, y, options = {}) {
 	const it = asItem(item);
-	const el = ensure();
+	const node = ensure();
 	if (!it) { hide(); return; }
 	lastShow = { item, x, y, options };
-	el.replaceChildren(...sections.map(build => build(it, options)).filter(Boolean));
-	el.style.display = 'block';
+	node.replaceChildren(...sections.map(build => build(it, options)).filter(Boolean));
+	node.style.display = 'block';
 	place(x, y);
+}
+
+/** Redesenha o que está na tela (arte ou mercado chegou). */
+function redraw(id) {
+	if (!lastShow || box?.style.display !== 'block') return;
+	if (id !== undefined && asItem(lastShow.item)?.ITID !== id) return;
+	const keep = current;
+	show(lastShow.item, lastShow.x, lastShow.y, lastShow.options);
+	current = keep;
 }
 
 /** Follow the mouse while shown. */
 export function move(x, y) {
-	if (box?.style.display === 'block') place(x, y);
+	if (box?.style.display === 'block') {
+		if (lastShow) { lastShow.x = x; lastShow.y = y; }
+		place(x, y);
+	}
 }
 
 export function hide() {
@@ -208,10 +380,10 @@ export function hide() {
  * No lugar da caixinha de nome nativa (mochila, Kafra, carrinho): mostra o
  * tooltip ao lado do slot `el` do item; some quando o mouse sai do slot.
  */
-export function showAt(item, el, note) {
-	const r = el.getBoundingClientRect();
-	show(item, r.right - 8, r.top - 2, { note });
-	current = el;
+export function showAt(item, slotEl, text) {
+	const r = slotEl.getBoundingClientRect();
+	show(item, r.right - 8, r.top - 2, { note: text });
+	current = slotEl;
 }
 globalThis.__itemTooltip = { showAt, hide };
 
@@ -220,22 +392,22 @@ globalThis.__itemTooltip = { showAt, hide };
  * a function returning either (read at each hover, so it can change). Returns
  * a function that removes the listeners.
  */
-export function attach(el, item, options = {}) {
+export function attach(target, item, options = {}) {
 	const read = () => (typeof item === 'function' ? item() : item);
-	const enter = event => { show(read(), event.clientX, event.clientY, options); current = el; };
+	const enter = event => { show(read(), event.clientX, event.clientY, options); current = target; };
 	const over = event => move(event.clientX, event.clientY);
-	el.addEventListener('mouseenter', enter);
-	el.addEventListener('mousemove', over);
-	el.addEventListener('mouseleave', hide);
+	target.addEventListener('mouseenter', enter);
+	target.addEventListener('mousemove', over);
+	target.addEventListener('mouseleave', hide);
 	// A right click opens the item's details; a removed element leaves no box.
-	el.addEventListener('contextmenu', hide);
-	el.addEventListener('mousedown', hide);
+	target.addEventListener('contextmenu', hide);
+	target.addEventListener('mousedown', hide);
 	return () => {
-		el.removeEventListener('mouseenter', enter);
-		el.removeEventListener('mousemove', over);
-		el.removeEventListener('mouseleave', hide);
-		el.removeEventListener('contextmenu', hide);
-		el.removeEventListener('mousedown', hide);
+		target.removeEventListener('mouseenter', enter);
+		target.removeEventListener('mousemove', over);
+		target.removeEventListener('mouseleave', hide);
+		target.removeEventListener('contextmenu', hide);
+		target.removeEventListener('mousedown', hide);
 	};
 }
 

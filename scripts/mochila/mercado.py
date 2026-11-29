@@ -205,6 +205,47 @@ def apply(root, rb):
         f"\tonItemOut(root) {{\n\t\t{TIP}?.hide();", "StorageFilter.js (out)")
     path.write_text(s, encoding="utf-8")
 
+    # Kafra: a StorageV3 usa o StorageCommon (o StorageFilter é só a busca/ordem)
+    path = rb / "src/UI/Components/Storage/StorageCommon.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_after(
+        s, "\t\tconst item = _list[i];\n\t\tconst overlay = root.querySelector('.overlay');",
+        "\n\t\t// mercado-central: tooltip rico no lugar da caixinha de nome\n"
+        f"\t\tif ({TIP}) {{ {TIP}.showAt(item, itemEl, `Quantidade: ${{item.count || 1}}`); return; }}",
+        "mercado-central: tooltip rico no lugar da caixinha", "StorageCommon.js (hover)")
+    s, _ = _insert_after(
+        s, "\tfunction onItemOut(root) {",
+        f"\n\t\t{TIP}?.hide();",
+        f"\tfunction onItemOut(root) {{\n\t\t{TIP}?.hide();", "StorageCommon.js (out)")
+    path.write_text(s, encoding="utf-8")
+
+    # Equipamento (slots vestidos) e Troca
+    path = rb / "src/UI/Components/Equipment/EquipmentCommon.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_before(
+        s, "\t\tshowTooltip(this, DB.getItemName(item), true);",
+        "\t\t// mercado-central: tooltip rico no lugar da caixinha de nome\n"
+        f"\t\tif ({TIP}) {{ {TIP}.showAt(item, this, ''); return; }}\n",
+        "mercado-central: tooltip rico no lugar da caixinha", "EquipmentCommon.js (hover)")
+    s, _ = _insert_after(
+        s, "\tfunction onEquipmentOut() {",
+        f"\n\t\t{TIP}?.hide();",
+        f"\tfunction onEquipmentOut() {{\n\t\t{TIP}?.hide();", "EquipmentCommon.js (out)")
+    path.write_text(s, encoding="utf-8")
+
+    path = rb / "src/UI/Components/Trade/Trade.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_before(
+        s, "\tconst root = Trade.getRoot();\n\tconst overlay = root.querySelector('.overlay');\n\tif (!overlay) {\n\t\treturn;\n\t}",
+        "\t// mercado-central: tooltip rico no lugar da caixinha de nome\n"
+        f"\tif ({TIP}) {{ {TIP}.showAt(item, itemEl, item.count > 1 ? `Quantidade: ${{item.count}}` : ''); return; }}\n",
+        "mercado-central: tooltip rico no lugar da caixinha", "Trade.js (hover)")
+    s, _ = _insert_after(
+        s, "function onItemOut() {\n\tconst root = Trade.getRoot();",
+        f"\n\t{TIP}?.hide();",
+        f"function onItemOut() {{\n\tconst root = Trade.getRoot();\n\t{TIP}?.hide();", "Trade.js (out)")
+    path.write_text(s, encoding="utf-8")
+
     path = rb / "src/UI/Components/CartItems/CartItems.js"
     s = path.read_text(encoding="utf-8")
     s, _ = _insert_before(
