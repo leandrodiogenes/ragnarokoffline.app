@@ -196,31 +196,33 @@ async function refreshLista(quiet) {
 	} catch (e) { message(e.message, 'error'); }
 }
 
-// "Sem oferta": busca no catálogo inteiro do servidor (~22 mil itens, base +
-// mods) pela categoria e pelo texto da busca; até 300 por vez. Serve para criar
-// ordem de compra de itens que ninguém está vendendo.
-let catalog = null;
-let catalogTotal = 0;
-let catalogKey = '';
-let catalogSeq = 0;
+// "Sem oferta": o catálogo inteiro do mercado (~22 mil itens, base + mods) vem
+// UMA vez por sessão como ids + categoria (`catids`, ~90 KB); a busca roda aqui,
+// com os nomes do client (os que o jogador vê, que às vezes diferem do item_db
+// do servidor). O preço só é pedido para os itens da página (`precos`).
+let catalog = null;          // [{ id, cat }]
+let catalogLoading = null;
+const priceCache = new Map();  // id -> preço de mercado
 async function loadCatalog() {
-	const q = ($('.mw-search')?.value || '').trim();
-	const key = `${cat}|${q.toLowerCase()}`;
-	if (catalog && key === catalogKey) return;
-	const seq = ++catalogSeq;
-	try {
-		const p = (await request(`catalogo ${cat} ${q}`, 30000)).split('|');
-		if (seq !== catalogSeq || p[0] !== 'ok') return;
-		catalogKey = key;
-		catalogTotal = +p[1] || 0;
-		catalog = (p[2] || '').split(';').filter(Boolean).map(r => {
-			const c = r.split(',').map(Number);
-			return { id: c[0], cat: c[1], P: c[2] };
-		}).filter(c => DB.getItemInfo(c.id));   // só o que o client conhece
-		message(catalogTotal > 300
-			? `${fmt(catalogTotal)} itens no catálogo com essa busca: mostrando 300. Digite parte do nome para achar o que quer.`
-			: `${fmt(catalogTotal)} itens no catálogo com essa busca.`);
-	} catch (e) { if (seq === catalogSeq) message(e.message, 'error'); }
+	if (catalog) return;
+	if (!catalogLoading) {
+		catalogLoading = (async () => {
+			message('Carregando o catálogo do mercado (uma vez por sessão)...');
+			const p = (await request('catids', 60000)).split('|');
+			if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
+			const deltas = (p[1] || '').split(',');
+			const cats = p[2] || '';
+			const out = [];
+			let id = 0;
+			for (let i = 0; i < deltas.length; i++) {
+				id += +deltas[i];
+				if (DB.getItemInfo(id)) out.push({ id, cat: +cats[i] });   // só o que o client conhece
+			}
+			catalog = out;
+			message(`${fmt(out.length)} itens no catálogo do mercado.`);
+		})().catch(e => { catalogLoading = null; message(e.message, 'error'); });
+	}
+	await catalogLoading;
 }
 async function refreshCatalog() {
 	if (!$('.mw-showall')?.checked) return;
@@ -229,19 +231,56 @@ async function refreshCatalog() {
 	drawRows();
 }
 
+/** Busca por termos: "sea rig" acha o que tem "sea" E "rig" em qualquer parte. */
+function terms(text) { return String(text || '').toLowerCase().split(/\s+/).filter(Boolean); }
+function matches(name, t) {
+	if (!t.length) return true;
+	const n = String(name || '').toLowerCase();
+	return t.every(w => n.includes(w));
+}
+
+/** Preço de mercado dos itens "sem oferta" da página (20 por pedido). */
+let priceAsking = false;
+async function fetchPrices(ids) {
+	const need = ids.filter(id => !priceCache.has(id));
+	if (!need.length || priceAsking) return;
+	priceAsking = true;
+	try {
+		for (let i = 0; i < need.length; i += 20) {
+			const p = (await request(`precos ${need.slice(i, i + 20).join(',')}`)).split('|');
+			if (p[0] !== 'ok') break;
+			for (const r of (p[1] || '').split(';').filter(Boolean)) {
+				const [id, price] = r.split(',').map(Number);
+				priceCache.set(id, price);
+			}
+			for (const id of need.slice(i, i + 20)) if (!priceCache.has(id)) priceCache.set(id, 0);
+		}
+	} catch (e) { /* sem preço: fica "…" */ }
+	priceAsking = false;
+	drawRows();
+}
+
 function filtered() {
-	const q = ($('.mw-search')?.value || '').trim().toLowerCase();
+	const t = terms($('.mw-search')?.value);
 	const onlyRef = $('.mw-onlyref')?.checked;
 	let base = lista;
 	if ($('.mw-showall')?.checked && catalog) {
 		const have = new Set(lista.map(x => x.id));
-		base = lista.concat(catalog.filter(c => !have.has(c.id)).map(c => ({ id: c.id, min: c.P, qty: 0, offers: 0, rmin: 0, rmax: 0, cat: c.cat, var: 0, none: true })));
+		const extra = [];
+		for (const c of catalog) {
+			if (have.has(c.id) || (cat && c.cat !== cat) || onlyRef) continue;
+			if (!matches(baseName(c.id), t)) continue;
+			const P = priceCache.get(c.id);
+			extra.push({ id: c.id, min: P === undefined ? NaN : P, qty: 0, offers: 0, rmin: 0, rmax: 0, cat: c.cat, var: 0, none: true });
+		}
+		base = lista.concat(extra);
 	}
-	let out = base.filter(x => (!cat || x.cat === cat) && (!onlyRef || x.rmax > 0) && (!q || baseName(x.id).toLowerCase().includes(q)));
+	let out = base.filter(x => (!cat || x.cat === cat) && (!onlyRef || x.rmax > 0) && (x.none || matches(baseName(x.id), t)));
 	const sort = $('.mw-sort')?.value || 'preco';
+	const num = (v, d) => (Number.isFinite(v) ? v : d);   // sem preço ainda: vai para o fim
 	const by = {
-		preco: (a, b) => a.min - b.min,
-		precod: (a, b) => b.min - a.min,
+		preco: (a, b) => num(a.min, Infinity) - num(b.min, Infinity),
+		precod: (a, b) => num(b.min, -1) - num(a.min, -1),
 		nome: (a, b) => baseName(a.id).localeCompare(baseName(b.id)),
 		estoque: (a, b) => b.qty - a.qty,
 		var: (a, b) => b.var - a.var,
@@ -256,7 +295,8 @@ function drawCats() {
 	if (!box) return;
 	box.textContent = '';
 	for (const [code, label] of CATS) {
-		const n = code ? lista.filter(x => x.cat === code).length : lista.length;
+		let n = code ? lista.filter(x => x.cat === code).length : lista.length;
+		if ($('.mw-showall')?.checked && catalog) n += code ? catalog.filter(x => x.cat === code).length : catalog.length;
 		if (code && !n) continue;
 		const b = el('button', `mw-cat${cat === code ? ' on' : ''}`);
 		b.append(el('span', '', label), el('em', '', fmt(n)));
@@ -264,7 +304,7 @@ function drawCats() {
 			// trocar de categoria sai do detalhe de ofertas e mostra a lista dela
 			if (detail) closeDetail();
 			cat = code; page = 0; drawCats(); drawRows();
-			refreshCatalog();   // "Sem oferta": busca a categoria no servidor
+
 		});
 		box.append(b);
 	}
@@ -290,7 +330,7 @@ function drawRows() {
 		if (x.rmax > 0) name.append(el('small', '', x.rmin === x.rmax ? `+${x.rmax}` : `+${x.rmin}~+${x.rmax}`));
 		name.append(el('em', '', `${x.offers} oferta${x.offers > 1 ? 's' : ''}`));
 		if (x.none) name.querySelector('em').textContent = 'sem oferta · crie uma ordem';
-		const price = el('span', 'mw-price', x.none ? `~${fmt(x.min)} z` : `${fmt(x.min)} z`);
+		const price = el('span', 'mw-price', x.none ? (Number.isFinite(x.min) ? `~${fmt(x.min)} z` : '…') : `${fmt(x.min)} z`);
 		if (x.none) { price.classList.add('flat'); price.title = 'Preço de mercado (ninguém vendendo agora)'; }
 		row.append(iconBox(x.id), name, price, varCell(x.var), el('span', '', x.none ? '—' : fmt(x.qty)));
 		ItemTooltip.attach(row, x.id);
@@ -298,6 +338,8 @@ function drawRows() {
 		row.addEventListener('click', () => openDetail(x.id));
 		box.append(row);
 	}
+	const missing = all.slice(page * PER_PAGE, (page + 1) * PER_PAGE).filter(x => x.none && !priceCache.has(x.id)).map(x => x.id);
+	if (missing.length) fetchPrices(missing);
 	$('.mw-pageinfo').textContent = `${page + 1} / ${pages}  (${fmt(all.length)} itens)`;
 	$('.mw-prev').disabled = page <= 0;
 	$('.mw-next').disabled = page >= pages - 1;
@@ -446,7 +488,7 @@ function drawWh() {
 	const q = ($('.mw-whsearch')?.value || '').trim().toLowerCase();
 	grid.textContent = '';
 	drawCatTabs('wh', wh.map(w => w.item), drawWh);
-	const list = wh.filter(w => inTab('wh', w.item) && (!q || itemName(w.item).toLowerCase().includes(q)));
+	const list = wh.filter(w => inTab('wh', w.item) && matches(itemName(w.item), terms(q)));
 	if (!list.length) {
 		const empty = el('div', 'mw-empty', wh.length ? 'Nada com esse nome.' : 'Vazio. Compre pela aba Comprar ou arraste itens da mochila para cá.');
 		empty.style.gridColumn = '1 / -1';
@@ -610,7 +652,7 @@ function drawSellGrid() {
 	const q = ($('.mw-sellsearch')?.value || '').trim().toLowerCase();
 	grid.textContent = '';
 	drawCatTabs('sell', sellItems.map(x => x.item), drawSellGrid);
-	const list = sellItems.filter(s => inTab('sell', s.item) && (!q || itemName(s.item).toLowerCase().includes(q)));
+	const list = sellItems.filter(s => inTab('sell', s.item) && matches(itemName(s.item), terms(q)));
 	if (!list.length) {
 		const empty = el('div', 'mw-empty', sellItems.length ? 'Nada com esse nome.' : 'Nada que possa ser anunciado aqui.');
 		empty.style.gridColumn = '1 / -1';
@@ -722,7 +764,7 @@ function drawOrdens() {
 	for (const s of sellItems) if (s.key[0] === 'm' && !s.item.RefiningLevel && !s.item.slot?.card1) have.set(s.item.ITID, (have.get(s.item.ITID) || 0) + s.item.count);
 	const q = ($('.mw-ordsearch')?.value || '').trim().toLowerCase();
 	const onlyMine = $('.mw-ordmine')?.checked;
-	const list = ordens.filter(o => (!onlyMine || have.get(o.id)) && (!q || baseName(o.id).toLowerCase().includes(q)));
+	const list = ordens.filter(o => (!onlyMine || have.get(o.id)) && matches(baseName(o.id), terms(q)));
 	if (!list.length) { box.append(el('div', 'mw-empty', onlyMine ? 'Nenhuma ordem para itens que estão na sua mochila.' : 'Nada com esse nome.')); return; }
 	for (const o of list) {
 		const row = el('div', 'mw-ordrow');
@@ -1045,7 +1087,7 @@ MercadoWindow.init = function () {
 	$('.mw-next').addEventListener('click', () => { page++; drawRows(); });
 	$('.mw-sort').addEventListener('change', () => { page = 0; drawRows(); });
 	$('.mw-onlyref').addEventListener('change', () => { page = 0; drawRows(); });
-	$('.mw-showall').addEventListener('change', async () => { page = 0; catalog = null; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
+	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
 	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.'); });
 	initResize();
 	initAdmin();
@@ -1054,8 +1096,6 @@ MercadoWindow.init = function () {
 	$('.mw-search').addEventListener('input', () => {
 		clearTimeout(typing);
 		typing = setTimeout(() => { page = 0; drawRows(); }, 150);
-		clearTimeout(catTyping);
-		catTyping = setTimeout(refreshCatalog, 450);   // "Sem oferta": busca no servidor
 	});
 	$('.mw-whsearch').addEventListener('input', () => drawWh());
 	// Vender / Gerenciar

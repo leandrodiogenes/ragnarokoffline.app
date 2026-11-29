@@ -40,6 +40,7 @@ OnInit:
 	setbattleflag "mod_store_account_bytes", 1048576;
 	freeloop(1);
 	callfunc "F_MC_Data";
+	callsub S_BuildIds;
 	callsub S_Settings;
 	if (modstore_exists("s")) modstore_delete "s";   // lojas de teste da F0
 	callsub S_Load;
@@ -513,6 +514,10 @@ OnRequest:
 		.@out$ = callsub(S_Meus);
 	} else if (.@op$ == "zdep") {
 		.@out$ = callsub(S_Zeny, 1, atoi(.@atcmd_parameters$[2]));
+	} else if (.@op$ == "catids") {
+		.@out$ = "ok|" + $@mc_ids$;
+	} else if (.@op$ == "precos") {
+		.@out$ = callsub(S_Precos, .@atcmd_parameters$[2]);
 	} else if (.@op$ == "catalogo") {
 		// o texto da busca pode ter espaços: junta o resto dos parâmetros
 		.@q$ = "";
@@ -1049,6 +1054,43 @@ S_IsAdmin:
 // Busca em TODO o catálogo (base + mods, ~22 mil itens), também os sem oferta
 // agora: dá para criar ordem de compra de qualquer um. cat 0 = todas; o texto
 // pode ser parte do nome ou o id.
+// Catálogo compacto para a busca da janela (feita com os nomes do CLIENT, que
+// às vezes diferem do item_db do servidor): "delta,delta,...|categorias", os ids
+// em ordem crescente como diferença do anterior e uma categoria (1 dígito) por
+// item. ~22 mil itens ≈ 90 KB, montado uma vez no boot em pedaços (concatenar
+// uma string enorme item a item seria lento).
+S_BuildIds:
+	.@ids$ = "";
+	.@cats$ = "";
+	.@prev = 0;
+	for (.@i = 0; .@i < $@mcx_n; .@i += 400) {
+		.@a$ = "";
+		.@c$ = "";
+		for (.@j = .@i; .@j < .@i + 400 && .@j < $@mcx_n; .@j++) {
+			.@id = $@mcx_ids[.@j];
+			if (.@j) .@a$ += ",";
+			.@a$ += (.@id - .@prev);
+			.@prev = .@id;
+			.@c$ += $@mci_cat[.@id];
+		}
+		.@ids$ += .@a$;
+		.@cats$ += .@c$;
+	}
+	$@mc_ids$ = .@ids$ + "|" + .@cats$;
+	return;
+
+// precos <id,id,...> -> ok|id,preço de mercado;...  (só os que o mercado negocia)
+S_Precos:
+	explode(.@l$, getarg(0), ",");
+	.@out$ = "";
+	for (.@i = 0; .@i < getarraysize(.@l$) && .@i < 40; .@i++) {
+		.@id = atoi(.@l$[.@i]);
+		if (!$@mci_r[.@id]) continue;
+		if (.@out$ != "") .@out$ += ";";
+		.@out$ += .@id + "," + callsub(S_P, .@id);
+	}
+	return "ok|" + .@out$;
+
 S_Catalogo:
 	.@cat = getarg(0);
 	.@q$ = getarg(1);
