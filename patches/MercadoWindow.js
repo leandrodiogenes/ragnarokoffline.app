@@ -1030,7 +1030,9 @@ const ADM = {
 	mvp_demanda_pct: ['Carta de MVP: compradores dos seus anúncios', '% dos compradores/dia normais para cartas de MVP'],
 	carta_preco_pct: ['Preço das cartas (%)', 'multiplica o preço de referência de todas as cartas (500 = 5×)'],
 	carta_mvp_preco_pct: ['Preço das cartas de MVP (%)', 'multiplica o preço das cartas que MVP dropa (1000 = 10×)'],
-	sealed_preco_pct: ['Preço das cartas Sealed (%)', '% sobre o preço da carta normal correspondente (150 = 50% mais cara)']
+	sealed_preco_pct: ['Preço das cartas Sealed (%)', '% sobre o preço da carta normal correspondente (150 = 50% mais cara)'],
+	anuncio_repetido: ['Anunciar item já anunciado (0/1)', '1 = pode criar outro anúncio de um item que já tem anúncio seu; 0 = um anúncio por item'],
+	anuncio_e_ordem: ['Anúncio e ordem do mesmo item (0/1)', '1 = pode vender e ter ordem de compra do mesmo item ao mesmo tempo; 0 = bloqueia (proteção)']
 };
 async function refreshAdmin() {
 	try {

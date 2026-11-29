@@ -98,6 +98,8 @@ S_Settings:
 	.card_mvp = callsub(S_Cfg, "carta_mvp_preco_pct", 1000);
 	.sealed_pct = callsub(S_Cfg, "sealed_preco_pct", 150);  // Sealed de MVP: % sobre a carta normal
 	.adm_all = callfunc("F_ModSetting", "mercado-central", "admin_open", 1);
+	.an_rep = callsub(S_Cfg, "anuncio_repetido", 1);   // 1 = pode anunciar de novo um item que já tem anúncio seu
+	.an_ord = callsub(S_Cfg, "anuncio_e_ordem", 0);    // 1 = pode ter anúncio e ordem de compra do mesmo item
 	// aceitação do comprador por preço/mercado (economia.py: exp(-4(p/P-1))), em
 	// passos de 10%: 100% do preço ou menos = 100, 110% = 67, 120% = 45 ...
 	setarray .acc[0], 100, 67, 45, 30, 20, 14, 9, 6, 4, 3, 2;
@@ -579,9 +581,9 @@ S_ResetLojas:
 // Painel Admin. Cada ajuste fica em cfg.<chave> (mod store) e vale na hora,
 // por cima do Settings -> Mods. "chave,valor atual,mín,máx,padrão do Settings"
 S_AdminKeys:
-	setarray .@k$[0], "tick_seg", "rotacao_min", "fechada_min_pct", "fechada_max_pct", "troca_tema_pct", "parado_h", "vendedores", "compradores", "armazem_slots", "anuncios_max", "ritmo", "demanda_pct", "oferta_pct", "spread_pct", "teto_base", "teto_nivel", "teto_pct", "mvp_loja_pct", "mvp_oferta_pct", "mvp_ordem_pct", "mvp_demanda_pct", "carta_preco_pct", "carta_mvp_preco_pct", "sealed_preco_pct";
-	setarray .@lo[0], 30, 30, 10, 10, 0, 1, 10, 0, 50, 1, 1, 10, 10, 5, 0, 0, 10, 0, 0, 50, 0, 10, 10, 100;
-	setarray .@hi[0], 3600, 1440, 300, 300, 100, 48, 400, 150, 5000, 200, 3, 1000, 500, 60, 10000000, 1000000, 1000, 100, 100, 200, 100, 5000, 10000, 1000;
+	setarray .@k$[0], "tick_seg", "rotacao_min", "fechada_min_pct", "fechada_max_pct", "troca_tema_pct", "parado_h", "vendedores", "compradores", "armazem_slots", "anuncios_max", "ritmo", "demanda_pct", "oferta_pct", "spread_pct", "teto_base", "teto_nivel", "teto_pct", "mvp_loja_pct", "mvp_oferta_pct", "mvp_ordem_pct", "mvp_demanda_pct", "carta_preco_pct", "carta_mvp_preco_pct", "sealed_preco_pct", "anuncio_repetido", "anuncio_e_ordem";
+	setarray .@lo[0], 30, 30, 10, 10, 0, 1, 10, 0, 50, 1, 1, 10, 10, 5, 0, 0, 10, 0, 0, 50, 0, 10, 10, 100, 0, 0;
+	setarray .@hi[0], 3600, 1440, 300, 300, 100, 48, 400, 150, 5000, 200, 3, 1000, 500, 60, 10000000, 1000000, 1000, 100, 100, 200, 100, 5000, 10000, 1000, 1, 1;
 	.@out$ = "";
 	for (.@i = 0; .@i < getarraysize(.@k$); .@i++) {
 		if (getarg(0) != "") {
@@ -620,6 +622,8 @@ S_CfgNow:
 	if (.@k$ == "carta_preco_pct") return .card_pct;
 	if (.@k$ == "carta_mvp_preco_pct") return .card_mvp;
 	if (.@k$ == "sealed_preco_pct") return .sealed_pct;
+	if (.@k$ == "anuncio_repetido") return .an_rep;
+	if (.@k$ == "anuncio_e_ordem") return .an_ord;
 	return 0;
 
 // admin -> ok|chave,valor,mín,máx,ajustado?;...|abertas|compradores abertos|próxima troca (s)|tick há (s)|store bytes
@@ -819,6 +823,26 @@ S_PrecoRef:
 	}
 	return "ok|" + callsub(S_P, .@id) + "|" + $@mcMin[.@id] + "|" + getiteminfo(.@id, ITEMINFO_SELL) + "|" + .@bo + "|" + .@bq + "|" + ($@mci_d[.@id] * .dem / 10000);
 
+// Proteções do player contra negociar consigo mesmo e anúncios repetidos.
+// S_Mine(conta, item, "a"|"o") -> 1 se a conta tem anúncio ("a") / ordem ("o") desse item
+S_Mine:
+	.@aid = getarg(0);
+	.@id = getarg(1);
+	.@k = modstore_keys(getarg(2), .@k$);
+	for (.@j = 0; .@j < .@k; .@j++) {
+		explode(.@r$, modstore_get(getarg(2) + "." + .@k$[.@j], ""), "|");
+		if (atoi(.@r$[0]) != .@aid) continue;
+		if (getarg(2) == "a" && atoi(.@r$[2]) == .@id) return 1;   // "item:qtd:..." -> atoi pega o item
+		if (getarg(2) == "o" && atoi(.@r$[2]) == .@id) return 1;
+	}
+	return 0;
+
+// "" = pode anunciar; senão a mensagem de erro
+S_CanList:
+	if (!.an_rep && callsub(S_Mine, getarg(0), getarg(1), "a")) return "err|Você já tem um anúncio de " + getitemname(getarg(1)) + " (anúncio repetido desligado no Admin).";
+	if (!.an_ord && callsub(S_Mine, getarg(0), getarg(1), "o")) return "err|Você tem uma ordem de compra de " + getitemname(getarg(1)) + ": não dá para anunciar e comprar o mesmo item ao mesmo tempo.";
+	return "";
+
 // anunciar <m|w><índice/chave> <qtd> <preço> <0>
 S_Anunciar:
 	.@src$ = getarg(0);
@@ -839,6 +863,8 @@ S_Anunciar:
 		if (atoi(.@f$[1]) < .@q) .@q = atoi(.@f$[1]);
 		.@rest$ = .@f$[2] + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8];
 		if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia " + getitemname(.@id) + ".";
+		.@why$ = callsub(S_CanList, .@aid, .@id);
+		if (.@why$ != "") return .@why$;
 		.@left = atoi(.@f$[1]) - .@q;
 		if (.@left <= 0) modstore_delete "account", .@key$;
 		else { .@f$[1] = "" + .@left; modstore_set "account", .@key$, implode(.@f$, ":"); }
@@ -849,6 +875,8 @@ S_Anunciar:
 		if (.@j >= @inventorylist_count) return "err|O item mudou de lugar na mochila.";
 		.@id = @inventorylist_id[.@j];
 		if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia " + getitemname(.@id) + ".";
+		.@why$ = callsub(S_CanList, .@aid, .@id);
+		if (.@why$ != "") return .@why$;
 		if (@inventorylist_equip[.@j] || @inventorylist_bound[.@j] || @inventorylist_expire[.@j] || !@inventorylist_identify[.@j]) return "err|Esse item não pode ser anunciado.";
 		if (getarg(3, 0) && @inventorylist_favorite[.@j]) return "err|Esse item está nos favoritos com a trava de venda ligada.";
 		if (@inventorylist_amount[.@j] < .@q) .@q = @inventorylist_amount[.@j];
@@ -887,6 +915,7 @@ S_Ordem:
 	.@aid = getcharid(3);
 	if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia esse item.";
 	if (.@q < 1 || .@pr < 1) return "err|Preço e quantidade precisam ser maiores que zero.";
+	if (!.an_ord && callsub(S_Mine, .@aid, .@id, "a")) return "err|Você tem um anúncio de " + getitemname(.@id) + " à venda: não dá para comprar e vender o mesmo item ao mesmo tempo.";
 	.@total = .@q * .@pr;
 	.@saldo = modstore_get("z." + .@aid, 0);
 	if (.@saldo + Zeny < .@total) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z (saldo do Mercado + mochila).";
