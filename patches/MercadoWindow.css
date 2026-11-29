@@ -234,4 +234,18 @@
 #MercadoWindow .mw-adm-actions .mw-btn { width: 100%; }
 #MercadoWindow .mw-adm-ff .mw-btn { width: auto; flex: 1; }
 
+/* ---- Admin: preço de itens ---- */
+#MercadoWindow .mw-admitems { flex: 1; min-height: 0; display: flex; }
+#MercadoWindow .mw-ai-left { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid #30333a; padding: 8px 10px; gap: 6px; }
+#MercadoWindow .mw-ai-results { max-height: 200px; overflow-y: auto; }
+#MercadoWindow .mw-ai-list { flex: 1; overflow-y: auto; }
+#MercadoWindow .mw-ai-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+#MercadoWindow .mw-ai-row:nth-child(odd) { background: #1f232b; }
+#MercadoWindow .mw-ai-row:hover { background: #2b303a; }
+#MercadoWindow .mw-ai-row > :last-child { text-align: right; }
+#MercadoWindow .mw-ai-form { width: 300px; flex: none; padding: 12px; overflow-y: auto; }
+#MercadoWindow .mw-ai-edit { display: flex; flex-direction: column; gap: 8px; }
+#MercadoWindow .mw-ai-edit input { width: 120px; height: 26px; padding: 0 6px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; user-select: text; }
+#MercadoWindow .mw-bar .mw-sub { flex: none; }
+
 /* ---- Botão flutuante ---- */

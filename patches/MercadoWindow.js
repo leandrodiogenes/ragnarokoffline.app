@@ -1080,6 +1080,102 @@ function initAdmin() {
 }
 
 // ---------------------------------------------------------------------------
+// Admin > Preço de itens: busca (nomes do client) e ajuste de preço/demanda
+// ---------------------------------------------------------------------------
+let admSub = 'ajustes';
+let aiItem = 0;
+function showAdmSub(name) {
+	admSub = name;
+	root().querySelectorAll('[data-adm]').forEach(b => b.classList.toggle('on', b.dataset.adm === name));
+	$('.mw-adm').hidden = name !== 'ajustes';
+	$('.mw-admitems').hidden = name !== 'itens';
+	if (name === 'itens') { loadCatalog().then(drawAiResults); refreshAiList(); }
+}
+function aiRow(id, right, onClick) {
+	const row = el('div', 'mw-ai-row');
+	row.append(iconBox(id), el('span', 'mw-name', baseName(id)), el('span', 'mw-price', right));
+	ItemTooltip.attach(row.children[1], id);
+	row.addEventListener('contextmenu', e => itemInfo(id, e));
+	row.addEventListener('click', onClick);
+	return row;
+}
+function drawAiResults() {
+	const box = $('.mw-ai-results');
+	if (!box) return;
+	box.textContent = '';
+	const t = terms($('.mw-ai-search')?.value);
+	if (!t.length) { box.append(el('div', 'mw-empty', 'Digite parte do nome do item.')); return; }
+	if (!catalog) { box.append(el('div', 'mw-empty', 'Carregando o catálogo...')); return; }
+	const hits = catalog.filter(c => matches(baseName(c.id), t)).slice(0, 30);
+	if (!hits.length) { box.append(el('div', 'mw-empty', 'Nenhum item do mercado com esse nome.')); return; }
+	for (const c of hits) box.append(aiRow(c.id, `#${c.id}`, () => openAiItem(c.id)));
+}
+async function refreshAiList() {
+	try {
+		const p = (await request('adminitens')).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
+		const box = $('.mw-ai-list');
+		box.textContent = '';
+		const rows = (p[1] || '').split(';').filter(Boolean);
+		if (!rows.length) { box.append(el('div', 'mw-empty', 'Nenhum item ajustado ainda.')); return; }
+		for (const r of rows) {
+			const [id, price, d, su] = r.split(',').map(Number);
+			const parts = [];
+			if (price > 0) parts.push(`${fmt(price)} z`);
+			if (d >= 0) parts.push(`${fmt(d / 100)} comp./dia`);
+			if (su >= 0) parts.push(`${fmt(su / 100)} vend./dia`);
+			box.append(aiRow(id, parts.join(' · ') || 'ajustado', () => openAiItem(id)));
+		}
+	} catch (e) { message(e.message, 'error'); }
+}
+async function openAiItem(id) {
+	aiItem = id;
+	try {
+		const p = (await request(`adminitem ${id}`)).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
+		// ok|id|preço atual|referência da tabela|ajustado?|preço Admin|compradores/dia|vendedores/dia|tem loja fake
+		$('.mw-ai-edit').hidden = false;
+		$('.mw-ai-form .mw-sf-empty').hidden = true;
+		$('.mw-ai-icon').textContent = '';
+		$('.mw-ai-icon').append(iconBox(id));
+		$('.mw-ai-name').textContent = baseName(id);
+		const info = $('.mw-ai-info');
+		info.textContent = '';
+		const line = (k, v) => info.append(el('span', '', k), el('b', '', v));
+		line('Preço de mercado agora', `${fmt(+p[2])} z`);
+		line('Referência da tabela', `${fmt(+p[3])} z`);
+		line('Compradores por dia', `~${fmt(+p[6])}`);
+		line('Vendedores por dia', `~${fmt(+p[7])}`);
+		line('Lojas fake vendem', p[8] === '1' ? 'sim' : 'não (só anúncios/ordens)');
+		$('.mw-ai-price').value = +p[5] > 0 ? p[5] : '';
+		$('.mw-ai-price').placeholder = fmt(+p[3]);
+		$('.mw-ai-dem').value = '';
+		$('.mw-ai-sup').value = '';
+		$('.mw-ai-del').disabled = p[4] !== '1';
+	} catch (e) { message(e.message, 'error'); }
+}
+async function saveAiItem(remove) {
+	if (!aiItem) return;
+	const num = sel => { const v = ($(sel).value || '').trim(); return v === '' ? -1 : Math.max(0, Math.floor(+v)); };
+	const line = remove ? `adminitemset ${aiItem} -1 -1 -1` : `adminitemset ${aiItem} ${num('.mw-ai-price')} ${num('.mw-ai-dem')} ${num('.mw-ai-sup')}`;
+	try {
+		const r = (await request(line)).split('|');
+		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
+	} catch (e) { message(e.message, 'error'); }
+	priceCache.delete(aiItem);
+	openAiItem(aiItem);
+	refreshAiList();
+}
+function initAdminItems() {
+	root().querySelectorAll('[data-adm]').forEach(b => b.addEventListener('click', () => showAdmSub(b.dataset.adm)));
+	let t = 0;
+	$('.mw-ai-search').addEventListener('input', () => { clearTimeout(t); t = setTimeout(drawAiResults, 200); });
+	$('.mw-ai-save').addEventListener('click', () => saveAiItem(false));
+	$('.mw-ai-del').addEventListener('click', () => saveAiItem(true));
+	for (const s of ['.mw-ai-search', '.mw-ai-price', '.mw-ai-dem', '.mw-ai-sup']) $(s).addEventListener('keydown', e => e.stopPropagation());
+}
+
+// ---------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------
 function showTab(name) {
@@ -1143,6 +1239,7 @@ MercadoWindow.init = function () {
 	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.'); });
 	initResize();
 	initAdmin();
+	initAdminItems();
 	let typing = 0;
 	let catTyping = 0;
 	$('.mw-search').addEventListener('input', () => {

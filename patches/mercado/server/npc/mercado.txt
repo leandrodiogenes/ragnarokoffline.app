@@ -41,6 +41,7 @@ OnInit:
 	freeloop(1);
 	callfunc "F_MC_Data";
 	callsub S_BuildIds;
+	callsub S_LoadOverrides;
 	callsub S_Settings;
 	if (modstore_exists("s")) modstore_delete "s";   // lojas de teste da F0
 	callsub S_Load;
@@ -335,6 +336,8 @@ S_Restock:
 			if (.@stack) .@q = max(1, $@mcp_amt[.@e] * rand(30, 100) / 100 * .ofe / 100);
 			.@pr = callsub(S_Rnd2, $@mcp_lo[.@e], $@mcp_hi[.@e]);
 			.@pr = .@pr * (.@I / 1000) / 1000 * rand(95, 105) / 100 * callsub(S_Mult, .@id) / 100;
+			// preço definido no Admin: escala a faixa do tema (mantém refino/cartas proporcionais)
+			if ($@mci_ovr[.@id] > 0) .@pr = .@pr * $@mci_ovr[.@id] / max(1, $@mci_r[.@id] * callsub(S_Mult, .@id) / 100);
 			.@floor = .@sell * 124 / 100 + 1;
 			if (.@pr < .@floor) .@pr = .@floor;
 			.@c$ = "0:0:0:0";
@@ -342,7 +345,7 @@ S_Restock:
 			modstore_set "p." + .@n + ".i." + .@slot, .@id + ":" + .@q + ":" + .@pr + ":" + $@mcp_ref[.@e] + ":0:" + .@c$ + ":";
 		} else {
 			.@q = max(1, $@mcp_amt[.@e] * rand(50, 100) / 100);
-			.@pr = $@mci_r[.@id] * (.@I / 1000) / 1000 * callsub(S_Mult, .@id) / 100 * (100 - .spread) / 100 * rand(95, 105) / 100;
+			.@pr = callsub(S_Base, .@id) * (.@I / 1000) / 1000 * (100 - .spread) / 100 * rand(95, 105) / 100;
 			if ($@mci_nb[.@id] > 0 && .@pr > $@mci_nb[.@id] * 76 / 100) .@pr = $@mci_nb[.@id] * 76 / 100;
 			if (.@pr < .@sell * 105 / 100 || .@pr < 1) continue;   // pagaria menos que o NPC
 			modstore_set "p." + .@n + ".i." + .@slot, .@id + ":" + .@q + ":" + .@pr;
@@ -533,6 +536,12 @@ OnRequest:
 		.@out$ = callsub(S_Admin);
 	} else if (.@op$ == "adminset") {
 		.@out$ = callsub(S_AdminSet, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]));
+	} else if (.@op$ == "adminitem") {
+		.@out$ = callsub(S_AdminItem, atoi(.@atcmd_parameters$[2]));
+	} else if (.@op$ == "adminitemset") {
+		.@out$ = callsub(S_AdminItemSet, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));
+	} else if (.@op$ == "adminitens") {
+		.@out$ = callsub(S_AdminItens);
 	} else if (.@op$ == "adminacao") {
 		.@out$ = callsub(S_AdminAcao, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]));
 	} else if (.@op$ == "zsac") {
@@ -677,6 +686,72 @@ S_Hist:
 	if (modstore_exists("h." + .@aid + "." + (.@n - 80))) modstore_delete "h." + .@aid + "." + (.@n - 80);
 	return;
 
+// Preço de referência do item antes do índice: o do Admin (cfg por item) ou
+// a tabela × multiplicador de carta.
+S_Base:
+	if ($@mci_ovr[getarg(0)] > 0) return $@mci_ovr[getarg(0)];
+	return $@mci_r[getarg(0)] * callsub(S_Mult, getarg(0)) / 100;
+
+// -----------------------------------------------------------------------------
+// Ajuste por item (Painel Admin > Preço de itens): ci.<item> = "preço:compradores×100:vendedores×100"
+// (-1 = não mexe). Preço vira a referência (sem multiplicador de carta); os
+// compradores/vendedores por dia substituem os da tabela (os originais ficam
+// em $@mci_d0/$@mci_su0 para voltar ao remover).
+S_LoadOverrides:
+	.@k = modstore_keys("ci", .@k$);
+	for (.@j = 0; .@j < .@k; .@j++) callsub S_ApplyOverride, atoi(.@k$[.@j]), modstore_get("ci." + .@k$[.@j], "");
+	return;
+
+S_ApplyOverride:
+	.@id = getarg(0);
+	explode(.@f$, getarg(1), ":");
+	if (!$@mci_d0set[.@id]) { $@mci_d0[.@id] = $@mci_d[.@id]; $@mci_su0[.@id] = $@mci_su[.@id]; $@mci_d0set[.@id] = 1; }
+	$@mci_ovr[.@id] = max(0, atoi(.@f$[0]));
+	if (getarg(1) == "") $@mci_ovr[.@id] = 0;
+	$@mci_d[.@id] = $@mci_d0[.@id];
+	$@mci_su[.@id] = $@mci_su0[.@id];
+	if (getarg(1) != "" && atoi(.@f$[1]) >= 0) $@mci_d[.@id] = atoi(.@f$[1]);
+	if (getarg(1) != "" && atoi(.@f$[2]) >= 0) $@mci_su[.@id] = atoi(.@f$[2]);
+	return;
+
+// adminitem <id> -> ok|id|preço atual|referência da tabela|ajuste?|preço Admin|compradores/dia|vendedores/dia|tem loja fake
+S_AdminItem:
+	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
+	.@id = getarg(0);
+	if (!$@mci_r[.@id]) return "err|O mercado não negocia esse item.";
+	return "ok|" + .@id + "|" + callsub(S_P, .@id) + "|" + ($@mci_r[.@id] * callsub(S_Mult, .@id) / 100) + "|" + modstore_exists("ci." + .@id) + "|" + $@mci_ovr[.@id] + "|" + ($@mci_d[.@id] * .dem / 10000) + "|" + ($@mci_su[.@id] * .ofe / 10000) + "|" + $@mci_dyn[.@id];
+
+// adminitemset <id> <preço|-1> <compradores/dia|-1> <vendedores/dia|-1>   (tudo -1 = remover o ajuste)
+S_AdminItemSet:
+	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
+	.@id = getarg(0);
+	if (!$@mci_r[.@id]) return "err|O mercado não negocia esse item.";
+	.@p = getarg(1);
+	.@d = getarg(2);
+	.@u = getarg(3);
+	if (.@p < 0 && .@d < 0 && .@u < 0) {
+		if (modstore_exists("ci." + .@id)) modstore_delete "ci." + .@id;
+		callsub S_ApplyOverride, .@id, "";
+		return "ok|" + getitemname(.@id) + ": ajuste removido; volta ao preço da tabela (" + callfunc("F_InsertComma", callsub(S_P, .@id)) + " z).";
+	}
+	if (.@p > 2000000000) return "err|Preço alto demais.";
+	.@v$ = max(-1, .@p) + ":" + (.@d < 0 ? -1 : .@d * 100) + ":" + (.@u < 0 ? -1 : .@u * 100);
+	modstore_set "ci." + .@id, .@v$;
+	callsub S_ApplyOverride, .@id, .@v$;
+	return "ok|" + getitemname(.@id) + ": preço de mercado agora " + callfunc("F_InsertComma", callsub(S_P, .@id)) + " z (as lojas abertas mudam ao reabrir).";
+
+// adminitens -> ok|id,preço Admin,compradores,vendedores;...  (todos os ajustes)
+S_AdminItens:
+	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
+	.@k = modstore_keys("ci", .@k$);
+	.@out$ = "";
+	for (.@j = 0; .@j < .@k; .@j++) {
+		explode(.@f$, modstore_get("ci." + .@k$[.@j], ""), ":");
+		if (.@out$ != "") .@out$ += ";";
+		.@out$ += .@k$[.@j] + "," + .@f$[0] + "," + .@f$[1] + "," + .@f$[2];
+	}
+	return "ok|" + .@out$;
+
 // Multiplicador de preço (%) do item: cartas e cartas de MVP (Painel Admin).
 S_Mult:
 	if ($@mci_cat[getarg(0)] != 5) return 100;
@@ -692,7 +767,7 @@ S_P:
 	if (!$@mci_r[.@id]) return 0;
 	.@I = $@mce_I[.@id];
 	if (.@I <= 0) .@I = 1000000;
-	.@p = $@mci_r[.@id] * (.@I / 1000) / 1000 * callsub(S_Mult, .@id) / 100;
+	.@p = callsub(S_Base, .@id) * (.@I / 1000) / 1000;
 	.@floor = getiteminfo(.@id, ITEMINFO_SELL) * 124 / 100 + 1;
 	if (.@p < .@floor) .@p = .@floor;
 	return .@p;

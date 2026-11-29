@@ -150,8 +150,31 @@
 			<!-- Admin (GM) -->
 			<div class="mw-page" data-page="admin" hidden>
 				<div class="mw-bar">
+					<button class="mw-sub on" data-adm="ajustes">Ajustes</button>
+					<button class="mw-sub" data-adm="itens">Preço de itens</button>
 					<span class="mw-adm-info"></span>
 					<button class="mw-btn mw-adm-refresh" title="Atualizar">↻</button>
+				</div>
+				<div class="mw-admitems" hidden>
+					<div class="mw-ai-left">
+						<input class="mw-ai-search" type="text" placeholder="Buscar item (ex.: temporal manteau)..." spellcheck="false">
+						<div class="mw-ai-results"></div>
+						<div class="mw-sectitle"><span>Itens com preço ajustado</span></div>
+						<div class="mw-ai-list"></div>
+					</div>
+					<div class="mw-ai-form">
+						<div class="mw-sf-empty">Busque um item e clique nele para ajustar o preço.</div>
+						<div class="mw-ai-edit" hidden>
+							<div class="mw-sf-head"><span class="mw-ai-icon"></span><b class="mw-ai-name"></b></div>
+							<div class="mw-sf-info mw-ai-info"></div>
+							<div class="mw-sf-row"><label>Preço de mercado (z)</label><input class="mw-ai-price" type="number" min="1"></div>
+							<div class="mw-sf-row"><label>Compradores por dia</label><input class="mw-ai-dem" type="number" min="0" placeholder="tabela"></div>
+							<div class="mw-sf-row"><label>Vendedores por dia</label><input class="mw-ai-sup" type="number" min="0" placeholder="tabela"></div>
+							<p class="mw-side-hint">Campo vazio = usa o da tabela. O preço vira a referência do item (sem o multiplicador de carta); o mercado ainda sobe e desce em volta dele. As lojas abertas mudam ao reabrir (ou "Renovar todas as lojas").</p>
+							<button class="mw-btn buy mw-ai-save">Salvar</button>
+							<button class="mw-btn mw-ai-del">Remover ajuste</button>
+						</div>
+					</div>
 				</div>
 				<div class="mw-adm">
 					<div class="mw-adm-list"></div>
