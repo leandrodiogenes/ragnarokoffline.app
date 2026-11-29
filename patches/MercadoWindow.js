@@ -909,7 +909,9 @@ const ADM = {
 	mvp_loja_pct: ['MVP: chance de aparecer em loja', '% de vezes que um item de MVP sorteado entra na loja fake'],
 	mvp_oferta_pct: ['MVP: vendedores para suas ordens', '% dos vendedores/dia normais que enchem ordens de item de MVP'],
 	mvp_ordem_pct: ['MVP: preço mínimo da ordem', '% do preço de mercado para a ordem ser aceita sempre (abaixo cai 2× mais rápido)'],
-	mvp_demanda_pct: ['MVP: compradores dos seus anúncios', '% dos compradores/dia normais para itens de MVP']
+	mvp_demanda_pct: ['MVP: compradores dos seus anúncios', '% dos compradores/dia normais para itens de MVP'],
+	carta_preco_pct: ['Preço das cartas (%)', 'multiplica o preço de referência de todas as cartas (500 = 5×)'],
+	carta_mvp_preco_pct: ['Preço das cartas de MVP (%)', 'multiplica o preço das cartas que MVP dropa (1000 = 10×)']
 };
 async function refreshAdmin() {
 	try {

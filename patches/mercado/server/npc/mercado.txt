@@ -92,6 +92,8 @@ S_Settings:
 	.mvp_of = callsub(S_Cfg, "mvp_oferta_pct", 10);       // % dos vendedores/dia que enchem suas ordens
 	.mvp_ordem = callsub(S_Cfg, "mvp_ordem_pct", 100);    // % do preço para a ordem ser aceita sempre
 	.mvp_dem = callsub(S_Cfg, "mvp_demanda_pct", 50);     // % dos compradores/dia dos seus anúncios
+	.card_pct = callsub(S_Cfg, "carta_preco_pct", 500);   // preço das cartas (% do preço de referência)
+	.card_mvp = callsub(S_Cfg, "carta_mvp_preco_pct", 1000);
 	.adm_all = callfunc("F_ModSetting", "mercado-central", "admin_open", 1);
 	// aceitação do comprador por preço/mercado (economia.py: exp(-4(p/P-1))), em
 	// passos de 10%: 100% do preço ou menos = 100, 110% = 67, 120% = 45 ...
@@ -328,7 +330,7 @@ S_Restock:
 			.@q = 1;
 			if (.@stack) .@q = max(1, $@mcp_amt[.@e] * rand(30, 100) / 100 * .ofe / 100);
 			.@pr = callsub(S_Rnd2, $@mcp_lo[.@e], $@mcp_hi[.@e]);
-			.@pr = .@pr * (.@I / 1000) / 1000 * rand(95, 105) / 100;
+			.@pr = .@pr * (.@I / 1000) / 1000 * rand(95, 105) / 100 * callsub(S_Mult, .@id) / 100;
 			.@floor = .@sell * 124 / 100 + 1;
 			if (.@pr < .@floor) .@pr = .@floor;
 			.@c$ = "0:0:0:0";
@@ -336,7 +338,7 @@ S_Restock:
 			modstore_set "p." + .@n + ".i." + .@slot, .@id + ":" + .@q + ":" + .@pr + ":" + $@mcp_ref[.@e] + ":0:" + .@c$ + ":";
 		} else {
 			.@q = max(1, $@mcp_amt[.@e] * rand(50, 100) / 100);
-			.@pr = $@mci_r[.@id] * (.@I / 1000) / 1000 * (100 - .spread) / 100 * rand(95, 105) / 100;
+			.@pr = $@mci_r[.@id] * (.@I / 1000) / 1000 * callsub(S_Mult, .@id) / 100 * (100 - .spread) / 100 * rand(95, 105) / 100;
 			if ($@mci_nb[.@id] > 0 && .@pr > $@mci_nb[.@id] * 76 / 100) .@pr = $@mci_nb[.@id] * 76 / 100;
 			if (.@pr < .@sell * 105 / 100 || .@pr < 1) continue;   // pagaria menos que o NPC
 			modstore_set "p." + .@n + ".i." + .@slot, .@id + ":" + .@q + ":" + .@pr;
@@ -552,9 +554,9 @@ S_ResetLojas:
 // Painel Admin. Cada ajuste fica em cfg.<chave> (mod store) e vale na hora,
 // por cima do Settings -> Mods. "chave,valor atual,mín,máx,padrão do Settings"
 S_AdminKeys:
-	setarray .@k$[0], "tick_seg", "rotacao_min", "fechada_min_pct", "fechada_max_pct", "troca_tema_pct", "parado_h", "vendedores", "compradores", "armazem_slots", "anuncios_max", "ritmo", "demanda_pct", "oferta_pct", "spread_pct", "teto_base", "teto_nivel", "teto_pct", "mvp_loja_pct", "mvp_oferta_pct", "mvp_ordem_pct", "mvp_demanda_pct";
-	setarray .@lo[0], 30, 30, 10, 10, 0, 1, 10, 0, 50, 1, 1, 10, 10, 5, 0, 0, 10, 0, 0, 50, 0;
-	setarray .@hi[0], 3600, 1440, 300, 300, 100, 48, 400, 150, 5000, 200, 3, 1000, 500, 60, 10000000, 1000000, 1000, 100, 100, 200, 100;
+	setarray .@k$[0], "tick_seg", "rotacao_min", "fechada_min_pct", "fechada_max_pct", "troca_tema_pct", "parado_h", "vendedores", "compradores", "armazem_slots", "anuncios_max", "ritmo", "demanda_pct", "oferta_pct", "spread_pct", "teto_base", "teto_nivel", "teto_pct", "mvp_loja_pct", "mvp_oferta_pct", "mvp_ordem_pct", "mvp_demanda_pct", "carta_preco_pct", "carta_mvp_preco_pct";
+	setarray .@lo[0], 30, 30, 10, 10, 0, 1, 10, 0, 50, 1, 1, 10, 10, 5, 0, 0, 10, 0, 0, 50, 0, 10, 10;
+	setarray .@hi[0], 3600, 1440, 300, 300, 100, 48, 400, 150, 5000, 200, 3, 1000, 500, 60, 10000000, 1000000, 1000, 100, 100, 200, 100, 5000, 10000;
 	.@out$ = "";
 	for (.@i = 0; .@i < getarraysize(.@k$); .@i++) {
 		if (getarg(0) != "") {
@@ -590,6 +592,8 @@ S_CfgNow:
 	if (.@k$ == "mvp_oferta_pct") return .mvp_of;
 	if (.@k$ == "mvp_ordem_pct") return .mvp_ordem;
 	if (.@k$ == "mvp_demanda_pct") return .mvp_dem;
+	if (.@k$ == "carta_preco_pct") return .card_pct;
+	if (.@k$ == "carta_mvp_preco_pct") return .card_mvp;
 	return 0;
 
 // admin -> ok|chave,valor,mín,máx,ajustado?;...|abertas|compradores abertos|próxima troca (s)|tick há (s)|store bytes
@@ -656,13 +660,19 @@ S_Hist:
 	if (modstore_exists("h." + .@aid + "." + (.@n - 80))) modstore_delete "h." + .@aid + "." + (.@n - 80);
 	return;
 
-// Preço de mercado do item agora (R × I), 0 = o mercado não negocia.
+// Multiplicador de preço (%) do item: cartas e cartas de MVP (Painel Admin).
+S_Mult:
+	if ($@mci_cat[getarg(0)] != 5) return 100;
+	if ($@mci_rar[getarg(0)] == 2) return .card_mvp;
+	return .card_pct;
+
+// Preço de mercado do item agora (R × I × multiplicador), 0 = o mercado não negocia.
 S_P:
 	.@id = getarg(0);
 	if (!$@mci_r[.@id]) return 0;
 	.@I = $@mce_I[.@id];
 	if (.@I <= 0) .@I = 1000000;
-	.@p = $@mci_r[.@id] * (.@I / 1000) / 1000;
+	.@p = $@mci_r[.@id] * (.@I / 1000) / 1000 * callsub(S_Mult, .@id) / 100;
 	.@floor = getiteminfo(.@id, ITEMINFO_SELL) * 124 / 100 + 1;
 	if (.@p < .@floor) .@p = .@floor;
 	return .@p;
