@@ -1,0 +1,56 @@
+// =============================================================================
+// mercado-central -- modelo do assento da rua. Fica num arquivo próprio porque
+// npc/mercado-rua.txt (duplicates dele) é carregado depois deste e antes de
+// mercado.txt (ordem alfabética do app).
+//
+// Header lines are separated by TAB characters.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// Assento da rua (npc/mercado-rua.txt duplica este). Escondido quando vazio;
+// o núcleo põe uma pessoa em $@mcs_p[k] e chama OnRefresh.
+// Número do assento pelo nome ÚNICO ("Vendedor#mcs12" -> 12). O nome visível
+// muda com setnpcdisplay (vira o nome do vendedor), o único não.
+function	script	F_MC_SeatNo	{
+	.@u$ = strnpcinfo(3);
+	.@p = strpos(.@u$, "#mcs");
+	if (.@p < 0) return 0;
+	return atoi(substr(.@u$, .@p + 4, getstrlen(.@u$) - 1));
+}
+
+-	script	MC_Seat	-1,{
+	.@k = callfunc("F_MC_SeatNo");
+	if (.@k > 0 && $@mcs_p[.@k]) dispbottom "@@event mercado loja " + $@mcs_p[.@k];
+	end;
+
+OnInit:
+	.@k = callfunc("F_MC_SeatNo");
+	if (.@k < 1) end;
+	setd "$@mcg" + getnpcid(0), .@k;
+	if (.@k > $@mcs_n) $@mcs_n = .@k;
+	hideonnpc strnpcinfo(3);
+	end;
+
+OnRefresh:
+	.@k = callfunc("F_MC_SeatNo");
+	if (.@k < 1) end;
+	.@p = $@mcs_p[.@k];
+	delwaitingroom;
+	if (!.@p) {
+		hideonnpc strnpcinfo(3);
+		end;
+	}
+	explode(.@h$, modstore_get("p." + .@p + ".h", ""), "|");
+	setnpcdisplay strnpcinfo(3), .@h$[0], atoi(.@h$[2]);
+	hideoffnpc strnpcinfo(3);
+	.@g = getnpcid(0);
+	setunitdata .@g, UNPC_SEX, atoi(.@h$[3]);
+	setunitdata .@g, UNPC_HAIRSTYLE, atoi(.@h$[4]);
+	setunitdata .@g, UNPC_HAIRCOLOR, atoi(.@h$[5]);
+	setunitdata .@g, UNPC_CLOTHCOLOR, atoi(.@h$[6]);
+	setunitdata .@g, UNPC_HEADTOP, atoi(.@h$[7]);
+	setunitdata .@g, UNPC_DEADSIT, 2;
+	if (.@p > 1000) waitingroom "~b~" + .@h$[8], 1;
+	else waitingroom "~v~" + .@h$[8], 1;
+	end;
+}

@@ -1,8 +1,8 @@
 {
   "name": "mercado-central",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "author": "Leandro",
-  "description": "Mercado Central (em construção, Fase 0 / spike): mercado único e persistente com lojinhas na rua de Prontera como NPCs com cara de player. Esta versão só valida as peças: duas lojas de teste no centro de Prontera (uma de venda, uma de compra), a janela de loja nativa do client e o comando @mercadodbg.",
+  "description": "Mercado Central (em construção): mercado único e persistente. Vendedores e compradores fake fixos abrem e fecham as lojas nas calçadas de Prontera (NPCs com cara de player e placa de loja), o estoque e os preços vivem num livro que sobrevive aos restarts, e o tempo com o servidor desligado é simulado ao ligar. Clique na placa ou no vendedor para comprar ou vender. Substitui as lojinhas do prontera-vendors (deixe aquele mod desligado).",
   "requires": {
     "app": ">=1.8.5",
     "era": "renewal"
@@ -12,5 +12,60 @@
     "vending",
     "quality-of-life"
   ],
-  "settings": []
+  "settings": [
+    {
+      "key": "ritmo",
+      "type": "number",
+      "default": 2,
+      "min": 1,
+      "max": 3,
+      "label": "Ritmo da economia (1 conservador, 2 normal, 3 generoso)",
+      "description": "Quanto o mercado paga e cobra. No simulador (3 h de caça/dia), vender pelo mercado rende cerca de 1,8× o NPC no conservador, 2,5× no normal e 3,5× no generoso."
+    },
+    {
+      "key": "vendedores",
+      "type": "number",
+      "default": 100,
+      "min": 10,
+      "max": 400,
+      "label": "Vendedores fake",
+      "description": "Quantas pessoas vendem no mercado (cerca de 70% ficam abertas). Só cria mais; diminuir esconde os excedentes."
+    },
+    {
+      "key": "compradores",
+      "type": "number",
+      "default": 30,
+      "min": 0,
+      "max": 150,
+      "label": "Compradores fake (lojas de compra)",
+      "description": "Quantas pessoas têm loja de compra (ordens de compra) para você vender seus itens."
+    },
+    {
+      "key": "rotacao_min",
+      "type": "number",
+      "default": 240,
+      "min": 30,
+      "max": 1440,
+      "label": "Tempo de uma loja aberta (minutos)",
+      "description": "Depois disso a loja fecha um tempo e reabre com estoque novo."
+    },
+    {
+      "key": "demanda_pct",
+      "type": "number",
+      "default": 100,
+      "min": 10,
+      "max": 500,
+      "label": "Demanda (%)",
+      "description": "Multiplica quantos compradores fake aparecem por dia, por cima do ritmo."
+    },
+    {
+      "key": "teto_pct",
+      "type": "number",
+      "default": 100,
+      "min": 10,
+      "max": 1000,
+      "label": "Teto diário de zeny (%)",
+      "description": "Multiplica o máximo de zeny que os compradores do mercado te pagam por dia (cresce com o nível)."
+    }
+  ]
 }
