@@ -125,9 +125,9 @@ function itemInfo(item, event) {
 	ItemInfo.setItem(it);
 }
 
-async function request(line) {
+async function request(line, timeout = 15000) {
 	if (!ask) throw new Error('Servidor indisponível.');
-	return String(await ask(CMD, line, 10000));
+	return String(await ask(CMD, line, timeout));
 }
 
 function setSide(zeny, used, max) {
@@ -189,7 +189,7 @@ let catalog = null;
 async function loadCatalog() {
 	if (catalog) return;
 	try {
-		const p = (await request('catalogo')).split('|');
+		const p = (await request('catalogo', 45000)).split('|');  // ~2 mil itens
 		if (p[0] !== 'ok') return;
 		catalog = (p[1] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(',').map(Number);
@@ -905,7 +905,11 @@ const ADM = {
 	spread_pct: ['Spread (%)', 'quanto as ordens fake pagam abaixo do preço de mercado'],
 	teto_base: ['Teto diário (base)', 'zeny/dia que os compradores te pagam, mais o por nível'],
 	teto_nivel: ['Teto diário (por nível)', 'somado ao teto a cada nível de base'],
-	teto_pct: ['Teto diário (%)', 'multiplica o teto']
+	teto_pct: ['Teto diário (%)', 'multiplica o teto'],
+	mvp_loja_pct: ['MVP: chance de aparecer em loja', '% de vezes que um item de MVP sorteado entra na loja fake'],
+	mvp_oferta_pct: ['MVP: vendedores para suas ordens', '% dos vendedores/dia normais que enchem ordens de item de MVP'],
+	mvp_ordem_pct: ['MVP: preço mínimo da ordem', '% do preço de mercado para a ordem ser aceita sempre (abaixo cai 2× mais rápido)'],
+	mvp_demanda_pct: ['MVP: compradores dos seus anúncios', '% dos compradores/dia normais para itens de MVP']
 };
 async function refreshAdmin() {
 	try {
