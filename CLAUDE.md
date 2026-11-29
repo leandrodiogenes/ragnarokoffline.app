@@ -330,6 +330,11 @@ e `scripts/patch-bounty-client.py`) e o Bounty Marker nativo
 (`patches/bounty/`, `scripts/apply-bounty-server.py`,
 `scripts/bake-bounty-image.py`). Os docs mestres ficam em `../*-PROJECT.md`.
 
+Caçadas: client em `patches/Cacadas{Window,Admin,Shared}.*` (instalado por
+`scripts/mochila/cacadas.py`); servidor é o mod `state\mods\cacadas` do app, com cópia
+versionada em `patches/cacadas/server/` (ver o README dali). No script do NPC, o `? :` do
+rAthena avalia os DOIS lados: nada que possa dar erro (ex.: `getarg` sem argumento) dentro dele.
+
 ### Teleporte desmonta todas as janelas (Fly Wing, `warp "Random"`, troca de mapa)
 
 `MapRenderer.setMap` chama `UIManager.removeComponents()` em **todo** warp,

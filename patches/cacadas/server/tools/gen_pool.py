@@ -1,0 +1,109 @@
+"""Gera npc/cacadas_pool.txt a partir do mob-index.tsv do app.
+
+Uso (de qualquer pasta):
+    python tools/gen_pool.py [caminho/do/mob-index.tsv]
+
+O mob-index.tsv vem do mod oficial navigation-server-monsters e lista os
+spawns REAIS do rAthena fixado (com os mods do app aplicados) e o nível/MVP de
+cada monstro. Daqui sai, por mapa de campo/caverna, a lista de monstros que
+podem virar alvo de caçada.
+
+Regras (o que fica de fora):
+  - só scripts carregados na era renewal e só campos/cavernas
+    (npc/re/mobs/fields|dungeons, mais alguns mapas soltos de campo);
+  - MVPs, spawns com nome/nível trocado (eventos, variações) e monstros raros
+    no mapa (menos de MIN_AMOUNT no total daquele mapa);
+  - mapas com menos de MIN_MAP_TOTAL monstros no total.
+O NPC ainda descarta, ao carregar, monstros que não dão EXP (plantas etc.).
+
+Saída: uma function F_CC_Pool que preenche os arrays globais temporários
+  $@cc_pmap$[]  nome do mapa
+  $@cc_pmin[]   menor nível dos monstros do mapa
+  $@cc_pmax[]   maior nível
+  $@cc_ptot[]   total de monstros do mapa (soma dos spawns)
+  $@cc_pmob$[]  "id:qtd,id:qtd,..." (ordenado por qtd, maior primeiro)
+"""
+from collections import defaultdict
+from pathlib import Path
+import re
+import sys
+
+DEFAULT_INDEX = Path(r"J:\Games\Ragnarok Offline\resources\payload\mods\navigation-server-monsters\mob-index.tsv")
+OUT = Path(__file__).resolve().parent.parent / "npc" / "cacadas_pool.txt"
+ERA = "renewal"
+FILE_OK = re.compile(r"^npc/re/mobs/(fields|dungeons)/|^npc/re/custom/lasagna/|^npc/re/mobs/(tra_fild_123|verus|int_land)\.txt$")
+MIN_AMOUNT = 3      # monstro com menos que isso no mapa = raro/chefe local
+MIN_MAP_TOTAL = 15  # mapa quase vazio não serve pra caçada
+MAX_MOBS_PER_MAP = 10
+CHUNK = 40
+
+
+def main():
+    index = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_INDEX
+    loaded, mobs, aegis = set(), {}, {}
+    spawns = defaultdict(lambda: defaultdict(int))  # map -> mob id -> amount
+    current = None
+    renamed = defaultdict(int)
+    for raw in index.read_text(encoding="utf-8").splitlines():
+        if not raw or raw.startswith("#"):
+            continue
+        f = raw.split("\t")
+        kind = f[0]
+        if kind == "load" and f[1] == ERA:
+            loaded.add(f[2])
+        elif kind == "mob" and f[1] == ERA:
+            mid = int(f[2])
+            mobs[mid] = {"level": int(f[4]), "mvp": f[9] == "1", "name": f[10] if len(f) > 10 else f[3]}
+            aegis[f[3]] = mid
+        elif kind == "file":
+            current = f[1]
+        elif kind == "spawn":
+            if current not in loaded or not FILE_OK.search(current or ""):
+                continue
+            mapname, who, amount = f[1], f[2], int(f[3])
+            level = int(f[4]) if len(f) > 4 and f[4] else 0
+            name = f[5] if len(f) > 5 else ""
+            mid = int(who) if who.isdigit() else aegis.get(who)
+            if not mid or mid not in mobs or mobs[mid]["mvp"]:
+                continue
+            if level or (name and name.casefold() != mobs[mid]["name"].casefold() and name != "--ja--"):
+                renamed[(name, mobs[mid]["name"])] += 1
+                continue  # variação de evento / nível ou nome trocado
+            spawns[mapname][mid] += amount
+
+    rows = []
+    for mapname in sorted(spawns):
+        entries = sorted(((a, m) for m, a in spawns[mapname].items() if a >= MIN_AMOUNT), reverse=True)
+        entries = entries[:MAX_MOBS_PER_MAP]
+        total = sum(a for a, _ in entries)
+        if not entries or total < MIN_MAP_TOTAL:
+            continue
+        levels = [mobs[m]["level"] for _, m in entries]
+        rows.append((mapname, min(levels), max(levels), total, ",".join(f"{m}:{a}" for a, m in entries)))
+
+    out = [
+        "// GERADO por tools/gen_pool.py a partir do mob-index.tsv -- NAO EDITAR A MAO.",
+        f"// {len(rows)} mapas. Regenere quando o rAthena/mods mudarem os spawns.",
+        "function\tscript\tF_CC_Pool\t{",
+        "\tdeletearray $@cc_pmap$;",
+        "\tdeletearray $@cc_pmin;",
+        "\tdeletearray $@cc_pmax;",
+        "\tdeletearray $@cc_ptot;",
+        "\tdeletearray $@cc_pmob$;",
+    ]
+    for start in range(0, len(rows), CHUNK):
+        part = rows[start:start + CHUNK]
+        out.append(f"\tsetarray $@cc_pmap$[{start}], " + ", ".join(f'"{r[0]}"' for r in part) + ";")
+        out.append(f"\tsetarray $@cc_pmin[{start}], " + ", ".join(str(r[1]) for r in part) + ";")
+        out.append(f"\tsetarray $@cc_pmax[{start}], " + ", ".join(str(r[2]) for r in part) + ";")
+        out.append(f"\tsetarray $@cc_ptot[{start}], " + ", ".join(str(r[3]) for r in part) + ";")
+        out.append(f"\tsetarray $@cc_pmob$[{start}], " + ", ".join(f'"{r[4]}"' for r in part) + ";")
+    out += ["\treturn;", "}", ""]
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text("\n".join(out), encoding="utf-8", newline="\n")
+    print(f"{len(rows)} mapas -> {OUT}")
+    print("spawns descartados por nome/nivel trocado:", sum(renamed.values()), sorted(renamed.items(), key=lambda kv: -kv[1])[:15])
+
+
+if __name__ == "__main__":
+    main()

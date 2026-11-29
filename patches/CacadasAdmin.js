@@ -1,0 +1,1401 @@
+/**
+ * UI/Components/CacadasWindow/CacadasAdmin.js — Painel Admin das Caçadas.
+ *
+ * Catálogo de caçadas do servidor (variáveis globais $cc_cat$/$cc_catw no NPC
+ * `cacadas_ctrl`), editado ao vivo: o que se salva aqui entra no próximo
+ * sorteio de quadro, sem reiniciar nada.
+ *
+ * Quatro colunas:
+ *   1. Busca: Monstros (tabela do client), Itens (tabela do client), Mapas
+ *      (os mapas de caça do servidor, com faixa de nível);
+ *   2. Catálogo: caçadas salvas + rascunhos do "Gerar em lote";
+ *   3. Formulário: objetivos, requisitos, desafio, peso e recompensas, com a
+ *      ajuda de balanceamento de EXP (sugestão + simulador);
+ *   4. Visualização: sprite animado do monstro, ilustração do item, minimapa.
+ *
+ * Pedidos: `@cacadasui <id> adm_<op> ...` (o servidor confere se é admin em
+ * TODOS). Sem alert/confirm nativo: confirmação de exclusão é no botão.
+ */
+import UIManager from 'UI/UIManager.js';
+import GUIComponent from 'UI/GUIComponent.js';
+import Preferences from 'Core/Preferences.js';
+import Renderer from 'Renderer/Renderer.js';
+import Entity from 'Renderer/Entity/Entity.js';
+import SpriteRenderer from 'Renderer/SpriteRenderer.js';
+import Camera from 'Renderer/Camera.js';
+import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
+import DB from 'DB/DBManager.js';
+import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import { searchItems, item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import {
+	fmt, el, mobName, mapName, parseHunt, serializeHunt, huntTitle, minimap, itemIconImg,
+	itemArt, itemDescription, showItemInfo, FAMILIES, RACES, ELEMENTS, SIZES
+} from './CacadasShared.js';
+import html from './CacadasAdmin.html?raw';
+import css from './CacadasAdmin.css?raw';
+
+const CMD = 'cacadasui';
+const MAX_RECORD = 200;   // o registro vai num comando de chat (limite ~255 com o resto)
+const CacadasAdmin = new GUIComponent('CacadasAdmin', css);
+CacadasAdmin.render = () => html;
+const position = Preferences.get('CacadasAdmin', { x: 120, y: 60 }, 1.0);
+
+// ---------------------------------------------------------------------------
+// Estado
+// ---------------------------------------------------------------------------
+let ask = null;
+let meta = { qrate: 100, expBonus: 75, zenyMul: 6, lv: 1, nextBase: 0, nextJob: 0, catPct: 70, buffs: [] };
+let catalog = [];          // [{ key, idx, weight, hunt }]
+let drafts = [];           // [{ key, idx: -1, weight, hunt }]
+let autos = [];            // caçadas GERADAS do seu personagem hoje: [{ key, where, hunt }]
+let mode = 'catalog';      // 'catalog' | 'rules'
+let rules = null;          // regras efetivas das automáticas (ver adm_rules)
+let bands = [];            // tabela de itens: [{ lv, items: [{ id, qty, w }] }]
+let bandSel = -1;
+let rulesDirty = false;
+let bandDirty = false;
+let sim = null;            // última simulação
+let simLevel = 0;
+let resetArm = null;
+let catalogSearchTab = 'mob';  // aba de busca do Catálogo (as Regras só buscam itens)
+let bandDelArm = null;
+let pool = null;           // [{ map, min, max, tot }] (carregado sob demanda)
+let editing = null;        // { key, idx, weight, hunt }
+let searchTab = 'mob';
+let preview = null;        // { kind: 'mob'|'item'|'map', id }
+let sprite = new Entity();
+let spriteMob = 0;
+let keySeq = 1;
+let deleteArm = null;
+const mobInfo = new Map(); // id -> { lv, hp, bexp, jexp, race, ele, size }
+const mapMobs = new Map(); // map -> [{ id, qty, lv }]
+const mobMaps = new Map(); // id -> [{ map, qty }]
+
+const blankHunt = () => ({
+	type: 1, map: '', minLv: 0, maxLv: 0, classes: '', flags: '', noDeath: false,
+	objectives: [], rewards: { base: 0, job: 0, zeny: 0, items: [], buffs: [] }
+});
+const clone = h => JSON.parse(JSON.stringify(h));
+
+// ---------------------------------------------------------------------------
+// Servidor
+// ---------------------------------------------------------------------------
+async function request(op, text = '', timeout = 8000) {
+	if (!ask) throw Error('Servidor indisponível.');
+	const reply = String(await ask(CMD, text ? `${op} ${text}` : op, timeout));
+	const p = reply.split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+	return p.slice(1);
+}
+
+async function loadMeta() {
+	const p = await request('adm_meta');
+	meta = {
+		qrate: +p[0] || 100, expBonus: +p[1] || 0, zenyMul: +p[2] || 0, lv: +p[3] || 1,
+		nextBase: +p[4] || 0, nextJob: +p[5] || 0, catPct: +p[6] || 0,
+		buffs: (p[7] || '').split('~').filter(Boolean).map(t => {
+			const [sc, sec, val, ...label] = t.split(':');
+			return { sc: +sc, sec: +sec || 1800, val: +val || 0, label: label.join(':') };
+		})
+	};
+}
+
+async function loadList() {
+	const p = await request('adm_list', '', 15000);
+	catalog = (p[0] || '').split('~').filter(Boolean).map(t => {
+		const [idx, weight, ...rest] = t.split('#');
+		return { key: `c${idx}`, idx: +idx, weight: +weight || 0, hunt: parseHunt(rest.join('#')) };
+	}).filter(e => e.hunt);
+}
+
+/** O quadro e as ativas do personagem (geradas na hora pelo servidor; não ficam no catálogo). */
+async function loadAutos() {
+	const p = await request('status');
+	// status: dia|rate|maxAtivas|segundos|concluídas|quadro|ativas|...
+	const board = (p[5] || '').split('~').map(parseHunt);
+	const active = (p[6] || '').split('~').map(parseHunt);
+	autos = [
+		...active.map((hunt, i) => hunt && { key: `a${i}`, where: 'ativa', hunt }),
+		...board.map((hunt, i) => hunt && { key: `b${i}`, where: 'quadro', hunt })
+	].filter(Boolean);
+}
+
+async function loadPool() {
+	if (pool) return pool;
+	const p = await request('adm_pool', '', 20000);
+	pool = (p[0] || '').split('~').filter(Boolean).map(t => {
+		const [map, min, max, tot] = t.split(':');
+		return { map, min: +min, max: +max, tot: +tot };
+	});
+	return pool;
+}
+
+/** Garante as infos (nível, EXP...) dos monstros pedidos no cache. */
+async function fetchMobs(ids) {
+	const missing = [...new Set(ids.filter(id => id > 0 && !mobInfo.has(id)))];
+	for (let i = 0; i < missing.length; i += 30) {
+		const p = await request('adm_mobs', missing.slice(i, i + 30).join(','));
+		for (const t of (p[0] || '').split('~').filter(Boolean)) {
+			const [id, lv, hp, bexp, jexp, race, ele, size] = t.split(':').map(Number);
+			mobInfo.set(id, { lv, hp, bexp, jexp, race, ele, size });
+		}
+	}
+}
+
+async function fetchMapMobs(map) {
+	if (mapMobs.has(map)) return mapMobs.get(map);
+	const p = await request('adm_map', map);
+	const list = (p[1] || '').split(',').filter(Boolean).map(t => {
+		const [id, qty, lv] = t.split(':').map(Number);
+		return { id, qty, lv };
+	});
+	mapMobs.set(map, list);
+	return list;
+}
+
+async function fetchMobMaps(id) {
+	if (mobMaps.has(id)) return mobMaps.get(id);
+	const p = await request('adm_mobmaps', String(id));
+	const list = (p[1] || '').split('~').filter(Boolean).map(t => {
+		const [map, qty] = t.split(':');
+		return { map, qty: +qty };
+	}).sort((a, b) => b.qty - a.qty);
+	mobMaps.set(id, list);
+	return list;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers de DOM
+// ---------------------------------------------------------------------------
+function root() { return CacadasAdmin.getRoot(); }
+function $(sel) { return root().querySelector(sel); }
+function message(text, kind = '') {
+	const m = $('.ca-message');
+	if (!m) return;
+	m.textContent = text || '';
+	m.dataset.kind = kind;
+}
+function button(text, className, onClick, title) {
+	const b = el('button', className, text);
+	if (title) b.title = title;
+	if (onClick) b.addEventListener('click', onClick);
+	return b;
+}
+function numberInput(value, onInput, { min = 0, max = 999999999, width = 80, step = 1 } = {}) {
+	const i = el('input', 'ca-num');
+	i.type = 'number';
+	i.min = String(min);
+	i.max = String(max);
+	i.step = String(step);
+	i.value = String(value ?? 0);
+	i.style.width = `${width}px`;
+	i.addEventListener('input', () => {
+		const n = Math.floor(Number(i.value));
+		onInput(Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : 0);
+	});
+	return i;
+}
+function field(label, ...children) {
+	const f = el('div', 'ca-field');  // div, não label: label clicaria o 1º botão de dentro
+	f.append(el('span', 'ca-label', label), ...children);
+	return f;
+}
+// EXP GRAVADA na caçada -> EXP que o jogador recebe (o getexp aplica o quest rate).
+const finalExp = raw => Math.floor(raw * meta.qrate / 100);
+// EXP que se quer dar -> valor a gravar (o inverso).
+const storedExp = wanted => Math.round(wanted * 100 / meta.qrate);
+
+// ---------------------------------------------------------------------------
+// Coluna 1: busca
+// ---------------------------------------------------------------------------
+async function drawSearch() {
+	root().querySelectorAll('.ca-stab').forEach(t => t.classList.toggle('selected', t.dataset.tab === searchTab));
+	const q = $('.ca-search').value.trim();
+	const qlow = q.toLowerCase();
+	const list = $('.ca-results');
+	list.replaceChildren();
+	$('.ca-search').placeholder = searchTab === 'mob' ? 'Nome ou ID do monstro'
+		: searchTab === 'item' ? 'Nome ou ID do item' : 'Nome do mapa, ID ou um nível (ex.: 55)';
+
+	if (searchTab === 'mob') {
+		if (!q) { list.append(el('div', 'ca-hint', 'Digite o nome ou o ID de um monstro.')); return; }
+		const out = [];
+		if (/^\d+$/.test(q) && MonsterNameTable[+q]) out.push(+q);
+		for (const [key, name] of Object.entries(MonsterNameTable)) {
+			if (out.length >= 100) break;
+			const id = +key;
+			if (id < 1001 || id === +q) continue;
+			if (String(name).toLowerCase().includes(qlow)) out.push(id);
+		}
+		if (!out.length) list.append(el('div', 'ca-hint', 'Nenhum monstro encontrado.'));
+		for (const id of out) {
+			const row = button('', 'ca-result' + (preview?.kind === 'mob' && preview.id === id ? ' selected' : ''), () => showPreview('mob', id));
+			row.append(el('span', 'ca-r-name', mobName(id)), el('small', '', `#${id}`));
+			list.append(row);
+		}
+		return;
+	}
+
+	if (searchTab === 'item') {
+		if (!q) { list.append(el('div', 'ca-hint', 'Digite o nome ou o ID de um item.')); return; }
+		const out = searchItems(q, 100);
+		if (!out.length) list.append(el('div', 'ca-hint', 'Nenhum item encontrado.'));
+		for (const it of out) {
+			const row = button('', 'ca-result' + (preview?.kind === 'item' && preview.id === it.id ? ' selected' : ''), () => showPreview('item', it.id));
+			row.append(itemIconImg(it.id, 'ca-icon'), el('span', 'ca-r-name', it.name || `Item #${it.id}`), el('small', '', `#${it.id}`));
+			ItemTooltip.attach(row, it.id);
+			list.append(row);
+		}
+		return;
+	}
+
+	// mapas
+	list.append(el('div', 'ca-hint', 'Carregando mapas de caça...'));
+	let maps;
+	try { maps = await loadPool(); }
+	catch (error) { list.replaceChildren(el('div', 'ca-hint', error.message)); return; }
+	if (searchTab !== 'map') return;
+	list.replaceChildren();
+	const lvl = /^\d+$/.test(q) ? +q : 0;
+	const out = maps.filter(m => !q
+		|| (lvl ? (m.min <= lvl && m.max >= lvl) : (m.map.toLowerCase().includes(qlow) || mapName(m.map).toLowerCase().includes(qlow))))
+		.slice(0, 150);
+	if (!out.length) list.append(el('div', 'ca-hint', 'Nenhum mapa encontrado.'));
+	for (const m of out) {
+		const row = button('', 'ca-result map' + (preview?.kind === 'map' && preview.id === m.map ? ' selected' : ''), () => showPreview('map', m.map));
+		row.append(minimap(m.map, 'ca-mini'));
+		const txt = el('span', 'ca-r-name');
+		txt.append(el('b', '', mapName(m.map)), el('small', '', `Nv ${m.min}–${m.max} · ${m.tot} monstros`));
+		row.append(txt);
+		list.append(row);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Coluna 4: visualização
+// ---------------------------------------------------------------------------
+function setSprite(id) {
+	spriteMob = id || 0;
+	const canvas = $('.ca-sprite');
+	canvas?.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+	if (!spriteMob) return;
+	sprite = new Entity();
+	sprite.set({ GID: `cacadas_adm_${spriteMob}`, objecttype: Entity.TYPE_MOB, job: spriteMob, action: 0, direction: 0, hideShadow: true });
+}
+function renderSprite() {
+	if (!spriteMob || !CacadasAdmin.__active) return;
+	const canvas = $('.ca-sprite');
+	if (!canvas) return;
+	const ctx = canvas.getContext('2d');
+	ctx.clearRect(0, 0, canvas.width, canvas.height);
+	const cameraDirection = Camera.direction;
+	Camera.direction = 0;
+	try {
+		SpriteRenderer.bind2DContext(ctx, canvas.width / 2, canvas.height - 12);
+		sprite.renderEntity(ctx);
+	} finally { Camera.direction = cameraDirection; }
+}
+
+async function showPreview(kind, id) {
+	preview = { kind, id };
+	drawSearchSelection();
+	const stage = $('.ca-stage');
+	const body = $('.ca-pv-body');
+	const art = $('.ca-art');
+	stage.dataset.kind = kind;
+	art.replaceChildren();
+	body.replaceChildren();
+	setSprite(kind === 'mob' ? id : 0);
+
+	if (kind === 'mob') {
+		$('.ca-pv-title').textContent = `${mobName(id)} · #${id}`;
+		body.append(el('div', 'ca-hint', 'Lendo o monstro no servidor...'));
+		try {
+			await fetchMobs([id]);
+			const maps = await fetchMobMaps(id);
+			if (preview?.id !== id) return;
+			const m = mobInfo.get(id);
+			body.replaceChildren();
+			if (m) {
+				const stats = el('div', 'ca-stats');
+				const stat = (k, v) => stats.append(el('span', 'k', k), el('span', 'v', v));
+				stat('Nível', String(m.lv));
+				stat('HP', fmt(m.hp));
+				stat('EXP base', fmt(m.bexp));
+				stat('EXP classe', fmt(m.jexp));
+				stat('Raça', RACES[m.race] || String(m.race));
+				stat('Elemento', ELEMENTS[m.ele % 20] || String(m.ele));
+				stat('Tamanho', SIZES[m.size] || String(m.size));
+				body.append(stats);
+				body.append(el('div', 'ca-note', 'EXP por abate, já com o rate do servidor (o mesmo que cai na barra).'));
+			}
+			const add = el('div', 'ca-pv-actions');
+			let qty = 20;
+			add.append(numberInput(qty, v => { qty = v; }, { min: 1, max: 9999, width: 70 }),
+				button('+ Objetivo', 'ca-btn primary', () => addObjective(id, qty), 'Adiciona este monstro como objetivo da caçada em edição'));
+			body.append(add);
+			body.append(el('div', 'ca-sub', maps.length ? 'Onde nasce' : 'Não nasce em nenhum mapa de caça (só invocado/evento).'));
+			for (const mp of maps.slice(0, 30)) {
+				const row = el('div', 'ca-spawn');
+				row.append(minimap(mp.map, 'ca-mini sm'), el('span', 'ca-r-name', `${mapName(mp.map)} · ${mp.qty}`));
+				row.append(button('Usar mapa', 'ca-btn tiny', () => setMap(mp.map)));
+				row.addEventListener('dblclick', () => showPreview('map', mp.map));
+				body.append(row);
+			}
+		} catch (error) { body.replaceChildren(el('div', 'ca-hint', error.message)); }
+		return;
+	}
+
+	if (kind === 'item') {
+		const info = clientItem(id);
+		$('.ca-pv-title').textContent = `${info?.name || `Item #${id}`} · #${id}`;
+		const img = el('img', 'ca-item-art');
+		img.alt = '';
+		art.append(img);
+		itemArt(id).then(url => {
+			if (url) { img.src = url; return; }
+			art.replaceChildren(itemIconImg(id, 'ca-item-icon-big'));
+		});
+		const desc = el('div', 'ca-desc', itemDescription(id) || 'Sem descrição.');
+		body.append(desc);
+		const add = el('div', 'ca-pv-actions');
+		let qty = 1;
+		add.append(numberInput(qty, v => { qty = v; }, { min: 1, max: 30000, width: 70 }),
+			button('+ Recompensa', 'ca-btn primary', () => addItem(id, qty), 'Adiciona este item às recompensas da caçada em edição'),
+			button('Detalhes', 'ca-btn', event => showItemInfo(id, event), 'Abre a descrição do próprio jogo'));
+		body.append(add);
+		return;
+	}
+
+	// mapa
+	$('.ca-pv-title').textContent = mapName(id);
+	art.append(minimap(id, 'ca-map-art'));
+	const actions = el('div', 'ca-pv-actions');
+	actions.append(button('Usar este mapa', 'ca-btn primary', () => setMap(id)),
+		button('Caçada de mapa', 'ca-btn', () => { ensureEditing(); editing.hunt.type = 2; setMap(id); },
+			'Transforma a caçada em edição em "qualquer monstro deste mapa"'));
+	body.append(actions);
+	body.append(el('div', 'ca-hint', 'Lendo os monstros do mapa...'));
+	try {
+		const list = await fetchMapMobs(id);
+		if (preview?.id !== id) return;
+		body.lastChild.remove();
+		body.append(el('div', 'ca-sub', list.length ? 'Monstros do mapa' : 'Este mapa não tem monstros de caça.'));
+		for (const m of list) {
+			const row = el('div', 'ca-spawn');
+			const name = el('span', 'ca-r-name', `${mobName(m.id)} · Nv ${m.lv} · ${m.qty}`);
+			name.addEventListener('click', () => showPreview('mob', m.id));
+			row.append(name, button('+ Objetivo', 'ca-btn tiny', () => { setMap(id, true); addObjective(m.id, 20); }));
+			body.append(row);
+		}
+	} catch (error) { body.lastChild.textContent = error.message; }
+}
+
+function drawSearchSelection() {
+	root().querySelectorAll('.ca-result').forEach(r => r.classList.remove('selected'));
+}
+
+// ---------------------------------------------------------------------------
+// Coluna 2: catálogo
+// ---------------------------------------------------------------------------
+function drawCatalog() {
+	const list = $('.ca-cat-list');
+	list.replaceChildren();
+	const q = $('.ca-cat-filter').value.trim().toLowerCase();
+	const match = e => !q || huntTitle(e.hunt).toLowerCase().includes(q) || e.hunt.map.toLowerCase().includes(q);
+	const card = (e) => {
+		const c = button('', 'ca-cat' + (editing?.key === e.key ? ' selected' : '') + (e.idx < 0 ? ' draft' : '') + (e.weight <= 0 ? ' off' : ''),
+			() => edit(e));
+		c.append(minimap(e.hunt.map, 'ca-mini'));
+		const t = el('div', 'ca-cat-body');
+		const title = el('div', 'ca-cat-title');
+		if (e.hunt.noDeath) title.append(el('span', 'ca-chal', '☠ '));
+		title.append(document.createTextNode(huntTitle(e.hunt)));
+		const req = [];
+		if (e.hunt.minLv || e.hunt.maxLv) req.push(`Nv ${e.hunt.minLv || 1}–${e.hunt.maxLv || '∞'}`);
+		if (e.hunt.classes) req.push('classes');
+		t.append(title, el('div', 'ca-cat-sub', [e.hunt.map, ...req, (e.hunt.autoReward && e.hunt.autoCount) ? 'segue as regras' : e.hunt.autoReward ? 'recompensa auto' : e.hunt.autoCount ? 'qtd auto' : 'fixa', e.idx < 0 ? 'rascunho' : (e.weight > 0 ? `peso ${e.weight}` : 'desativada')].join(' · ')));
+		c.append(t);
+		return c;
+	};
+	if (drafts.length) {
+		const head = el('div', 'ca-cat-head');
+		head.append(el('span', '', `Rascunhos (${drafts.length})`),
+			button('Salvar todos', 'ca-btn tiny primary', saveAllDrafts),
+			button('Descartar', 'ca-btn tiny', () => { drafts = []; if (editing?.idx < 0) editing = null; drawAll(); }));
+		list.append(head);
+		drafts.filter(match).forEach(e => list.append(card(e)));
+	}
+	const head = el('div', 'ca-cat-head');
+	head.append(el('span', '', `Catálogo (${catalog.length})`));
+	if (catalog.length) {
+		const fixed = catalog.filter(e => !(e.hunt.autoReward && e.hunt.autoCount)).length;
+		const bulk = button(fixed ? `Seguir as Regras em todas (${fixed})` : 'Todas seguem as Regras', 'ca-btn tiny', async () => {
+			if (!fixed) return;
+			try {
+				const p = await request('adm_cat_auto', '1');
+				await reloadList();
+				message(`${p[0]} caçada(s) do catálogo agora seguem as Regras (quantidade de abates e recompensa). Use "Novo quadro" para ver.`, 'ok');
+				CacadasAdmin.onCatalogChange?.();
+			} catch (error) { message(error.message, 'error'); }
+		}, 'Liga quantidade e recompensa automáticas em todo o catálogo: passam a sair das Regras atuais a cada sorteio');
+		bulk.disabled = !fixed;
+		head.append(bulk);
+	}
+	list.append(head);
+	const shown = catalog.filter(match);
+	if (!shown.length) list.append(el('div', 'ca-hint', catalog.length ? 'Nada com esse filtro.' : 'Catálogo vazio: o quadro usa só a geração automática. Crie uma caçada ou gere em lote.'));
+	shown.forEach(e => list.append(card(e)));
+
+	// Caçadas automáticas: o servidor gera na hora (por personagem e dia) e
+	// elas não ficam guardadas. Aqui só para ver e, se quiser, copiar.
+	const autoShown = autos.filter(match);
+	const ahead = el('div', 'ca-cat-head auto');
+	ahead.append(el('span', '', `Automáticas do seu personagem hoje (${autos.length})`));
+	list.append(ahead);
+	list.append(el('div', 'ca-hint small', 'Geradas na hora pelo servidor (não ficam salvas). Clique para abrir uma cópia e salvar no catálogo.'));
+	for (const a of autoShown) {
+		const c = button('', 'ca-cat auto' + (editing?.key === a.key ? ' selected' : ''), () => copyAuto(a));
+		c.append(minimap(a.hunt.map, 'ca-mini'));
+		const t = el('div', 'ca-cat-body');
+		const title = el('div', 'ca-cat-title');
+		if (a.hunt.noDeath) title.append(el('span', 'ca-chal', '☠ '));
+		title.append(document.createTextNode(huntTitle(a.hunt)));
+		t.append(title, el('div', 'ca-cat-sub', `${a.hunt.map} · ${a.where === 'ativa' ? 'ativa agora' : 'no quadro'}`));
+		c.append(t);
+		list.append(c);
+	}
+	$('.ca-cat-info').textContent = `${meta.catPct}% das vagas do quadro vêm do catálogo (opção catalog_share do mod).`;
+}
+
+async function generateBatch() {
+	const lo = +$('.ca-gen-lo').value || 1, hi = +$('.ca-gen-hi').value || lo;
+	const qty = +$('.ca-gen-q').value || 5, dpct = +$('.ca-gen-d').value || 0;
+	message('Gerando...');
+	try {
+		const p = await request('adm_gen', `${lo} ${Math.max(lo, hi)} ${qty} ${dpct}`, 15000);
+		const recs = (p[0] || '').split('~').filter(Boolean).map(parseHunt).filter(Boolean);
+		recs.forEach(h => { h.autoReward = true; h.autoCount = true; });  // seguem as regras (não congelam)
+		drafts.push(...recs.map(hunt => ({ key: `d${keySeq++}`, idx: -1, weight: 100, hunt })));
+		message(`${recs.length} rascunho(s) gerado(s). Revise e salve.`, 'ok');
+		if (recs.length && (!editing || editing.idx >= 0)) edit(drafts[drafts.length - recs.length]);
+		else drawCatalog();
+	} catch (error) { message(error.message, 'error'); }
+}
+
+async function saveAllDrafts() {
+	let ok = 0;
+	for (const d of [...drafts]) {
+		try {
+			await request('adm_save', `-1 ${d.weight} ${serializeHunt(d.hunt)}`);
+			drafts = drafts.filter(x => x !== d);
+			ok++;
+		} catch (error) { message(`Rascunho "${huntTitle(d.hunt)}": ${error.message}`, 'error'); break; }
+	}
+	if (editing?.idx < 0 && !drafts.some(d => d.key === editing.key)) editing = null;
+	await reloadList();
+	if (ok) message(`${ok} caçada(s) salva(s) no catálogo.`, 'ok');
+	CacadasAdmin.onCatalogChange?.();
+}
+
+async function reloadList() {
+	try { await loadList(); await loadAutos(); } catch (error) { message(error.message, 'error'); }
+	drawAll();
+}
+
+// ---------------------------------------------------------------------------
+// Coluna 3: formulário
+// ---------------------------------------------------------------------------
+function edit(entry) {
+	editing = { key: entry.key, idx: entry.idx, weight: entry.weight, hunt: clone(entry.hunt) };
+	drawAll();
+	fetchMobs(editing.hunt.objectives.map(o => o.id)).then(drawBalance).catch(() => {});
+	if (editing.hunt.map) showPreview('map', editing.hunt.map);
+}
+function copyAuto(a) {
+	const hunt = clone(a.hunt);
+	hunt.objectives.forEach(o => { o.done = 0; });
+	// A automática não tem requisito (já nasce na faixa do personagem); no
+	// catálogo ela valeria para qualquer nível. Sugere uma faixa pelos monstros.
+	const lvls = hunt.objectives.map(o => o.level).filter(l => l > 0);
+	if (!hunt.minLv && !hunt.maxLv && lvls.length) {
+		hunt.minLv = Math.max(1, Math.min(...lvls) - 10);
+		hunt.maxLv = Math.max(...lvls) + 5;
+	}
+	hunt.autoReward = true;
+	hunt.autoCount = true;
+	editing = { key: a.key, idx: -1, weight: 100, hunt, fresh: true, auto: true };
+	drawAll();
+	fetchMobs(hunt.objectives.map(o => o.id)).then(drawBalance).catch(() => {});
+	if (hunt.map) showPreview('map', hunt.map);
+	message('Cópia de uma caçada automática. Ajuste o que quiser e clique em Salvar para ela entrar no catálogo.', 'ok');
+}
+
+function newHunt() {
+	editing = { key: `n${keySeq++}`, idx: -1, weight: 100, hunt: blankHunt(), fresh: true };
+	drawAll();
+}
+function ensureEditing() { if (!editing) newHunt(); }
+
+function setMap(map, keepType) {
+	ensureEditing();
+	editing.hunt.map = map;
+	if (!keepType && editing.hunt.type !== 2 && !editing.hunt.objectives.length) editing.hunt.type = 1;
+	drawForm();
+	message(`Mapa: ${mapName(map)}.`, 'ok');
+}
+function addObjective(id, qty) {
+	ensureEditing();
+	const h = editing.hunt;
+	if (h.type === 2) h.type = 1;
+	const existing = h.objectives.find(o => o.id === id);
+	if (existing) existing.goal = qty;
+	else h.objectives.push({ id, goal: qty, level: mobInfo.get(id)?.lv || 0, done: 0 });
+	fetchMobs([id]).then(() => {
+		const o = h.objectives.find(x => x.id === id);
+		if (o && !o.level) o.level = mobInfo.get(id)?.lv || 0;
+		drawBalance();
+	}).catch(() => {});
+	if (!h.map) fetchMobMaps(id).then(maps => { if (!h.map && maps[0]) { h.map = maps[0].map; drawForm(); } }).catch(() => {});
+	drawForm();
+	message(`${mobName(id)} adicionado aos objetivos.`, 'ok');
+}
+function addItem(id, qty) {
+	if (mode === 'rules') { addBandItem(id, qty); return; }
+	ensureEditing();
+	const items = editing.hunt.rewards.items;
+	const existing = items.find(i => i.id === id);
+	if (existing) existing.qty = qty; else items.push({ id, qty });
+	drawForm();
+	message(`${clientItem(id)?.name || `Item #${id}`} nas recompensas.`, 'ok');
+}
+
+function drawForm() {
+	const box = $('.ca-form');
+	box.replaceChildren();
+	$('.ca-form-actions').replaceChildren();
+	if (!editing) {
+		box.append(el('div', 'ca-empty', 'Escolha uma caçada no catálogo ou clique em "Nova caçada".\nUse a busca à esquerda para adicionar monstros, itens e mapas.'));
+		drawBalance();
+		return;
+	}
+	const h = editing.hunt;
+	box.append(el('div', 'ca-form-title', editing.idx >= 0 ? `Editando #${editing.idx}: ${huntTitle(h)}` : (editing.auto ? `Cópia de automática: ${huntTitle(h)}` : editing.fresh ? 'Nova caçada' : `Rascunho: ${huntTitle(h)}`)));
+
+	// Tipo
+	const types = el('div', 'ca-seg');
+	for (const [t, label] of [[1, 'Monstros específicos'], [2, 'Qualquer monstro do mapa']]) {
+		const b = button(label, 'ca-seg-btn' + (h.type === t ? ' on' : ''), () => {
+			h.type = t;
+			if (t === 2) h.objectives = [{ map: true, goal: h.objectives.reduce((s, o) => s + (o.goal || 0), 0) || 60, done: 0 }];
+			else h.objectives = h.objectives.filter(o => !o.map);
+			drawForm();
+		});
+		types.append(b);
+	}
+	box.append(field('Tipo', types));
+
+	// Mapa
+	const mapIn = el('input', 'ca-text');
+	mapIn.value = h.map;
+	mapIn.placeholder = 'ex.: prt_fild08';
+	mapIn.addEventListener('input', () => { h.map = mapIn.value.trim(); mapLabel.textContent = h.map ? mapName(h.map) : ''; });
+	const mapLabel = el('span', 'ca-map-label', h.map ? mapName(h.map) : '');
+	box.append(field('Mapa', mapIn, mapLabel, button('Ver', 'ca-btn tiny', () => h.map && showPreview('map', h.map))));
+
+	// Objetivos
+	box.append(el('div', 'ca-sub', h.type === 2 ? 'Quantos monstros (qualquer um do mapa)' : 'Objetivos (sem ordem: contam em paralelo)'));
+	const qBox = el('label', 'ca-check auto');
+	const qb = el('input');
+	qb.type = 'checkbox';
+	qb.checked = !!h.autoCount;
+	qb.addEventListener('change', () => { h.autoCount = qb.checked; drawForm(); });
+	qBox.append(qb, document.createTextNode(' Quantidade automática (sorteada pelas faixas de abates das Regras)'));
+	box.append(qBox);
+	if (h.autoCount) box.append(el('div', 'ca-note', 'Os números abaixo são só referência para o balanceamento: no quadro a quantidade é sorteada a cada vez.'));
+	if (h.type === 2) {
+		const o = h.objectives[0] || (h.objectives[0] = { map: true, goal: 60, done: 0 });
+		box.append(field('Abates', numberInput(o.goal, v => { o.goal = v; drawBalance(); }, { min: 1, max: 99999 })));
+	} else {
+		const objs = el('div', 'ca-rows');
+		if (!h.objectives.length) objs.append(el('div', 'ca-hint', 'Busque um monstro e use "+ Objetivo".'));
+		for (const o of h.objectives) {
+			const row = el('div', 'ca-row');
+			const name = el('span', 'ca-r-name link', `${mobName(o.id)}${o.level ? ` (Nv ${o.level})` : ''}`);
+			name.addEventListener('click', () => showPreview('mob', o.id));
+			row.append(name, numberInput(o.goal, v => { o.goal = v; drawBalance(); }, { min: 1, max: 9999, width: 70 }),
+				button('×', 'ca-x', () => { h.objectives = h.objectives.filter(x => x !== o); drawForm(); }, 'Remover'));
+			objs.append(row);
+		}
+		box.append(objs);
+	}
+
+	// Requisitos
+	box.append(el('div', 'ca-sub', 'Requisitos (vazio = qualquer um)'));
+	const lv = el('div', 'ca-inline');
+	lv.append(field('Nv mínimo', numberInput(h.minLv, v => { h.minLv = v; }, { max: 999, width: 70 })),
+		field('Nv máximo', numberInput(h.maxLv, v => { h.maxLv = v; }, { max: 999, width: 70 })));
+	box.append(lv);
+	const chosen = new Set(String(h.classes || '').split(',').filter(Boolean));
+	const chips = el('div', 'ca-chips');
+	for (const fam of FAMILIES) {
+		const token = `f${fam.id}`;
+		chips.append(button(fam.name, 'ca-chip' + (chosen.has(token) ? ' on' : ''), () => {
+			if (chosen.has(token)) chosen.delete(token); else chosen.add(token);
+			h.classes = [...chosen].join(',');
+			drawForm();
+		}, `${fam.name} e todas as evoluções`));
+	}
+	for (const token of chosen) {
+		if (token.startsWith('f')) continue;
+		chips.append(button(`Classe #${token} ×`, 'ca-chip on', () => { chosen.delete(token); h.classes = [...chosen].join(','); drawForm(); }));
+	}
+	box.append(field('Classes', chips));
+
+	// Desafio + peso
+	const opts = el('div', 'ca-inline');
+	const chal = el('label', 'ca-check');
+	const cb = el('input');
+	cb.type = 'checkbox';
+	cb.checked = !!h.noDeath;
+	cb.addEventListener('change', () => { h.noDeath = cb.checked; h.flags = cb.checked ? 'd' : ''; });
+	chal.append(cb, document.createTextNode(' ☠ Desafio sem morrer'));
+	opts.append(chal, field('Peso no sorteio', numberInput(editing.weight, v => { editing.weight = v; }, { max: 1000, width: 70 }),
+		el('span', 'ca-note', '0 = desativada')));
+	box.append(opts);
+
+	// Recompensas
+	box.append(el('div', 'ca-sub', 'Recompensas'));
+	const r = h.rewards;
+	const autoBox = el('label', 'ca-check auto');
+	const ab = el('input');
+	ab.type = 'checkbox';
+	ab.checked = !!h.autoReward;
+	ab.addEventListener('change', () => { h.autoReward = ab.checked; drawForm(); });
+	autoBox.append(ab, document.createTextNode(' Recompensa automática (calculada pelas Regras na hora do sorteio)'));
+	box.append(autoBox);
+	if (h.autoReward) {
+		box.append(el('div', 'ca-auto-note',
+			'EXP, zeny, itens e buffs saem das Regras das automáticas (% de EXP, zeny por abate, itens da faixa do nível do jogador, buffs e desafio) toda vez que esta caçada entra no quadro. Mudou as regras, ela acompanha. Desmarque para fixar valores próprios.'));
+	}
+	if (!h.autoReward) {
+	const money = el('div', 'ca-inline');
+	money.append(field('EXP base', numberInput(r.base, v => { r.base = v; drawBalance(); }, { width: 110 })),
+		field('EXP classe', numberInput(r.job, v => { r.job = v; drawBalance(); }, { width: 110 })),
+		field('Zeny', numberInput(r.zeny, v => { r.zeny = v; }, { width: 100 })),
+		button('Sugerir', 'ca-btn', suggestRewards, 'Preenche EXP e zeny pela fórmula do servidor (EXP dos abates × % do mod)'));
+	box.append(money);
+	box.append(el('div', 'ca-note', `Valores gravados: na entrega o servidor multiplica pelo rate de quest (${meta.qrate / 100}x). O balanceamento abaixo mostra o que o jogador recebe.`));
+	const items = el('div', 'ca-rows');
+	for (const it of r.items) {
+		const row = el('div', 'ca-row');
+		const name = el('span', 'ca-r-name link', clientItem(it.id)?.name || `Item #${it.id}`);
+		name.addEventListener('click', () => showPreview('item', it.id));
+		row.append(itemIconImg(it.id, 'ca-icon'), name, numberInput(it.qty, v => { it.qty = v; }, { min: 1, max: 30000, width: 70 }),
+			button('×', 'ca-x', () => { r.items = r.items.filter(x => x !== it); drawForm(); }, 'Remover'));
+		ItemTooltip.attach(row.firstChild, it.id);
+		items.append(row);
+	}
+	if (!r.items.length) items.append(el('div', 'ca-hint', 'Itens: busque na aba Itens e use "+ Recompensa".'));
+	box.append(items);
+	const buffs = el('div', 'ca-rows');
+	for (const b of r.buffs) {
+		const row = el('div', 'ca-row');
+		const sel = el('select', 'ca-select');
+		for (const preset of meta.buffs) {
+			const opt = el('option', '', preset.label.replace('{v}', 'X'));
+			opt.value = String(preset.sc);
+			if (preset.sc === b.sc) opt.selected = true;
+			sel.append(opt);
+		}
+		if (!meta.buffs.some(p => p.sc === b.sc)) {
+			const opt = el('option', '', b.label || `SC ${b.sc}`);
+			opt.value = String(b.sc);
+			opt.selected = true;
+			sel.append(opt);
+		}
+		const relabel = () => {
+			const preset = meta.buffs.find(p => p.sc === b.sc);
+			const base = preset ? preset.label.replace('{v}', String(b.val)) : (b.label || `SC ${b.sc}`);
+			b.label = `${base.replace(/ por \d+ min$/, '')} por ${Math.max(1, Math.round(b.sec / 60))} min`;
+		};
+		sel.addEventListener('change', () => { b.sc = +sel.value; relabel(); });
+		row.append(el('span', 'ca-buff-icon', '✦'), sel,
+			field('valor', numberInput(b.val, v => { b.val = v; relabel(); }, { max: 1000, width: 60 })),
+			field('min', numberInput(Math.round(b.sec / 60), v => { b.sec = Math.max(1, v) * 60; relabel(); }, { min: 1, max: 1440, width: 60 })),
+			button('×', 'ca-x', () => { r.buffs = r.buffs.filter(x => x !== b); drawForm(); }, 'Remover'));
+		buffs.append(row);
+	}
+	buffs.append(button('+ Buff', 'ca-btn tiny', () => {
+		const p = meta.buffs[0] || { sc: 0, sec: 1800, val: 50, label: 'Efeito' };
+		const b = { sc: p.sc, sec: p.sec, val: p.val, label: '' };
+		const base = p.label.replace('{v}', String(p.val));
+		b.label = `${base} por ${Math.round(p.sec / 60)} min`;
+		r.buffs.push(b);
+		drawForm();
+	}, 'Adiciona um efeito temporário à recompensa'));
+	box.append(buffs);
+	}  // fim dos campos manuais
+
+	// Ações
+	const actions = $('.ca-form-actions');
+	if (editing.idx >= 0) {
+		const del = button('Excluir', 'ca-btn danger', () => {
+			if (deleteArm) { clearTimeout(deleteArm); deleteArm = null; deleteEntry(); return; }
+			del.textContent = 'Clique de novo para excluir';
+			del.classList.add('armed');
+			deleteArm = setTimeout(() => { deleteArm = null; del.textContent = 'Excluir'; del.classList.remove('armed'); }, 4000);
+		});
+		actions.append(del);
+	} else if (!editing.fresh) {
+		actions.append(button('Descartar rascunho', 'ca-btn danger', () => {
+			drafts = drafts.filter(d => d.key !== editing.key);
+			editing = null;
+			drawAll();
+		}));
+	}
+	actions.append(button('Duplicar', 'ca-btn', () => {
+		editing = { key: `n${keySeq++}`, idx: -1, weight: editing.weight, hunt: clone(editing.hunt), fresh: true };
+		drawAll();
+		message('Cópia criada (ainda não salva).', 'ok');
+	}), button('Salvar', 'ca-btn primary', saveEditing));
+	drawBalance();
+}
+
+// ---------------------------------------------------------------------------
+// Balanceamento
+// ---------------------------------------------------------------------------
+/** EXP que os abates da caçada DÃO (já com rate) e zeny pela fórmula. null se faltam dados. */
+async function killValue(h) {
+	if (h.type === 2) {
+		if (!h.map) return null;
+		const list = await fetchMapMobs(h.map);
+		await fetchMobs(list.map(m => m.id));
+		let w = 0, b = 0, j = 0, l = 0;
+		for (const m of list) {
+			const info = mobInfo.get(m.id);
+			if (!info) continue;
+			w += m.qty; b += info.bexp * m.qty; j += info.jexp * m.qty; l += info.lv * m.qty;
+		}
+		if (!w) return null;
+		const n = h.objectives[0]?.goal || 0;
+		return { base: b / w * n, job: j / w * n, zeny: l / w * n * meta.zenyMul };
+	}
+	await fetchMobs(h.objectives.map(o => o.id));
+	let base = 0, job = 0, zeny = 0;
+	for (const o of h.objectives) {
+		const info = mobInfo.get(o.id);
+		if (!info) return null;
+		base += info.bexp * o.goal; job += info.jexp * o.goal; zeny += info.lv * o.goal * meta.zenyMul;
+	}
+	return { base, job, zeny };
+}
+
+async function suggestRewards() {
+	if (!editing) return;
+	const h = editing.hunt;
+	try {
+		const v = await killValue(h);
+		if (!v) { message('Adicione objetivos (ou o mapa, na caçada de mapa) para sugerir.', 'error'); return; }
+		const mult = (h.noDeath ? 1.5 : 1) * meta.expBonus / 100;
+		h.rewards.base = storedExp(v.base * mult);
+		h.rewards.job = storedExp(v.job * mult);
+		h.rewards.zeny = Math.round(v.zeny * (h.noDeath ? 1.5 : 1));
+		drawForm();
+		message(`Sugerido: ${meta.expBonus}% da EXP dos abates${h.noDeath ? ' (+50% pelo desafio)' : ''}.`, 'ok');
+	} catch (error) { message(error.message, 'error'); }
+}
+
+let balanceSeq = 0;
+async function drawBalance() {
+	const box = $('.ca-balance');
+	if (!box) return;
+	const token = ++balanceSeq;
+	if (!editing) { box.replaceChildren(); return; }
+	const h = editing.hunt;
+	let v = null;
+	try { v = await killValue(h); } catch (e) { v = null; }
+	if (token !== balanceSeq) return;
+	box.replaceChildren(el('div', 'ca-sub', 'Balanceamento'));
+	const line = (k, val, cls = '') => { const r = el('div', 'ca-bal ' + cls); r.append(el('span', '', k), el('b', '', val)); box.append(r); };
+	if (!v) { box.append(el('div', 'ca-hint', 'Sem dados ainda: adicione objetivos.')); return; }
+	const killsFinal = Math.round(v.base);          // já com rate
+	// automática: estimativa pelas regras (% de EXP e, no desafio, o bônus)
+	const chBonus = rules?.chbonus ?? 50;
+	const rewardFinal = h.autoReward
+		? Math.round(killsFinal * meta.expBonus / 100 * (h.noDeath ? (100 + chBonus) / 100 : 1))
+		: finalExp(h.rewards.base);   // gravado × quest rate
+	line('Abates dão (EXP base)', fmt(killsFinal));
+	line('Recompensa (EXP base)', fmt(rewardFinal));
+	if (killsFinal > 0) line('Recompensa ÷ abates', `${Math.round(rewardFinal * 100 / killsFinal)}%`, rewardFinal > killsFinal * 2 ? 'warn' : '');
+	if (meta.nextBase > 0) {
+		line(`Caçada inteira no seu Nv ${meta.lv}`, `${((killsFinal + rewardFinal) * 100 / meta.nextBase).toFixed(1)}% do nível`);
+	}
+	box.append(el('div', 'ca-note', `Padrão do mod: ${meta.expBonus}% dos abates. O % do nível usa o seu personagem atual como referência.`));
+}
+
+// ---------------------------------------------------------------------------
+// Salvar / excluir
+// ---------------------------------------------------------------------------
+function validate(h) {
+	if (!h.map) return 'Escolha o mapa da caçada.';
+	if (h.type === 1 && !h.objectives.length) return 'Adicione pelo menos um monstro.';
+	if (h.objectives.some(o => !(o.goal > 0))) return 'Toda quantidade precisa ser maior que zero.';
+	if (h.maxLv && h.minLv > h.maxLv) return 'O nível mínimo está acima do máximo.';
+	return '';
+}
+
+async function saveEditing() {
+	if (!editing) return;
+	const h = editing.hunt;
+	const why = validate(h);
+	if (why) { message(why, 'error'); return; }
+	const rec = serializeHunt(h);
+	if (rec.length > MAX_RECORD) {
+		message(`Caçada grande demais para o servidor (${rec.length}/${MAX_RECORD} caracteres). Tire um objetivo, item ou buff.`, 'error');
+		return;
+	}
+	message('Salvando...');
+	try {
+		const p = await request('adm_save', `${editing.idx} ${editing.weight} ${rec}`);
+		const wasDraft = editing.idx < 0 && !editing.fresh;
+		if (wasDraft) drafts = drafts.filter(d => d.key !== editing.key);
+		const idx = +p[0];
+		await loadList();
+		const saved = catalog.find(e => e.idx === idx);
+		if (saved) editing = { key: saved.key, idx: saved.idx, weight: saved.weight, hunt: clone(saved.hunt) };
+		drawAll();
+		message('Caçada salva no catálogo. Ela entra nos próximos sorteios de quadro.', 'ok');
+		CacadasAdmin.onCatalogChange?.();
+	} catch (error) { message(error.message, 'error'); }
+}
+
+async function deleteEntry() {
+	if (!editing || editing.idx < 0) return;
+	try {
+		await request('adm_del', String(editing.idx));
+		editing = null;
+		await reloadList();
+		message('Caçada excluída do catálogo.', 'ok');
+		CacadasAdmin.onCatalogChange?.();
+	} catch (error) { message(error.message, 'error'); }
+}
+
+
+// ---------------------------------------------------------------------------
+// Aba "Regras das automáticas": dificuldade, recompensas e itens por faixa.
+// Tudo grava em globais do NPC e vale ao vivo (próximos quadros sorteados).
+// ---------------------------------------------------------------------------
+const RULE_KEYS = ['below', 'above', 'exp', 'zeny', 'c1a', 'c1b', 'c2a', 'c2b', 'c3a', 'c3b', 'psingle', 'pmap', 'ch', 'itn',
+	'board', 'maxact', 'rr', 'cat', 'period'];
+const PERIODS = [1, 2, 3, 4, 6, 8, 12, 24];
+
+async function loadRules() {
+	const p = await request('adm_rules');
+	rules = {};
+	RULE_KEYS.slice(0, 14).forEach((k, i) => { rules[k] = +p[i] || 0; });
+	// depois da tabela de itens (campo 16): quadro|ativas|trocas|%catálogo|período|rodada própria
+	['board', 'maxact', 'rr', 'cat', 'period'].forEach((k, i) => { rules[k] = +p[17 + i] || 0; });
+	if (!PERIODS.includes(rules.period)) rules.period = 24;
+	rules.custom = p[14] === '1';
+	rules.customItems = p[15] === '1';
+	// desafio e buffs aleatórios (campos 23..28)
+	rules.chbonus = +p[23] || 0;
+	rules.chsc = +p[24] || 0;
+	rules.chsec = +p[25] || 1800;
+	rules.chval = +p[26] || 0;
+	rules.bfpct = +p[27] || 0;
+	rules.bflist = (p[28] || '').split(',').filter(Boolean).map(t => {
+		const [sc, sec, val, w] = t.split(':').map(Number);
+		return { sc, sec: sec || 1800, val: val || 0, w: Number.isFinite(w) ? w : 1 };
+	}).filter(b => b.sc > 0);
+	bands = (p[16] || '').split('~').filter(Boolean).map(t => {
+		const [lv, items = ''] = t.split('=');
+		return {
+			lv: +lv || 9999,
+			items: items.split(',').filter(Boolean).map(x => {
+				const [id, qty, w] = x.split(':').map(Number);
+				return { id, qty: qty || 1, w: Number.isFinite(w) ? w : 1 };
+			}).filter(it => it.id > 0)
+		};
+	});
+	if (bandSel >= bands.length) bandSel = bands.length - 1;
+	if (bandSel < 0 && bands.length) bandSel = 0;
+	rulesDirty = false;
+	bandDirty = false;
+}
+
+function bandLabel(i) {
+	const lo = i > 0 ? bands[i - 1].lv + 1 : 1;
+	const hi = bands[i].lv;
+	return hi >= 999 ? `Nv ${lo}+` : `Nv ${lo}–${hi}`;
+}
+
+function drawBands() {
+	const list = $('.ca-bands');
+	list.replaceChildren();
+	if (!rules) { list.append(el('div', 'ca-hint', 'Carregando...')); return; }
+	bands.forEach((b, i) => {
+		const c = button('', 'ca-band' + (i === bandSel ? ' selected' : ''), () => {
+			if (bandDirty && i !== bandSel) { message('Salve (ou descarte) a faixa atual antes de trocar.', 'error'); return; }
+			bandSel = i;
+			drawAll();
+		});
+		c.append(el('div', 'ca-band-title', `${bandLabel(i)} · ${b.items.length} item(ns)`));
+		const icons = el('div', 'ca-band-icons');
+		b.items.slice(0, 14).forEach(it => icons.append(itemIconImg(it.id, 'ca-icon')));
+		c.append(icons);
+		list.append(c);
+	});
+	if (!bands.length) list.append(el('div', 'ca-hint', 'Sem faixas: as caçadas não dão item.'));
+}
+
+function ruleInput(key, opts) {
+	return numberInput(rules[key], v => { rules[key] = v; rulesDirty = true; drawDirty(); }, opts);
+}
+/** Uma regra: nome (e dica) à esquerda, controle(s) à direita. */
+function ruleRow(label, hint, ...controls) {
+	const r = el('div', 'ca-rrow');
+	const left = el('div', 'ca-rlabel');
+	left.append(el('span', '', label));
+	if (hint) left.append(el('small', '', hint));
+	const right = el('div', 'ca-rctl');
+	controls.forEach(x => right.append(typeof x === 'string' ? el('span', 'ca-runit', x) : x));
+	r.append(left, right);
+	return r;
+}
+/** Um cartão de seção. */
+function section(icon, title, desc) {
+	const sec = el('div', 'ca-sec');
+	const head = el('div', 'ca-sec-head');
+	head.append(el('span', 'ca-sec-icon', icon), el('span', 'ca-sec-title', title));
+	sec.append(head);
+	if (desc) sec.append(el('div', 'ca-sec-desc', desc));
+	return sec;
+}
+/** Seletor de buff (presets do servidor); 0 = nenhum se allowNone. */
+function buffSelect(current, onChange, allowNone) {
+	const sel = el('select', 'ca-select');
+	if (allowNone) { const o = el('option', '', 'Nenhum'); o.value = '0'; sel.append(o); }
+	for (const p of meta.buffs) {
+		const o = el('option', '', p.label.replace('{v}', 'X'));
+		o.value = String(p.sc);
+		if (p.sc === current) o.selected = true;
+		sel.append(o);
+	}
+	if (current && !meta.buffs.some(p => p.sc === current)) {
+		const o = el('option', '', `SC ${current}`); o.value = String(current); o.selected = true; sel.append(o);
+	}
+	if (!current && allowNone) sel.value = '0';
+	sel.addEventListener('change', () => onChange(+sel.value));
+	return sel;
+}
+/** Editor dos itens da faixa selecionada (coluna das faixas). */
+function drawBandEditor() {
+	const box = $('.ca-band-edit');
+	if (!box) return;
+	box.replaceChildren();
+	if (!rules) return;
+	// Itens da faixa selecionada
+	if (bandSel >= 0 && bands[bandSel]) {
+		const bd = bands[bandSel];
+		const s6 = section('▣', `Itens da faixa ${bandLabel(bandSel)}`, 'Busque itens na coluna da esquerda e use "+ Recompensa". Peso = chance relativa.');
+		s6.append(ruleRow('Faixa vai até o nível', '9999 = sem limite', numberInput(bd.lv, v => { bd.lv = v; bandDirty = true; }, { min: 1, max: 9999, width: 72 })));
+		const total = bd.items.reduce((t, it) => t + Math.max(0, it.w), 0);
+		const rows = el('div', 'ca-rows');
+		for (const it of bd.items) {
+			const r = el('div', 'ca-row');
+			const name = el('span', 'ca-r-name link', clientItem(it.id)?.name || `Item #${it.id}`);
+			name.addEventListener('click', () => showPreview('item', it.id));
+			r.append(itemIconImg(it.id, 'ca-icon'), name,
+				field('qtd', numberInput(it.qty, v => { it.qty = v; bandDirty = true; }, { min: 1, max: 30000, width: 60 })),
+				field('peso', numberInput(it.w, v => { it.w = v; bandDirty = true; drawBandEditor(); }, { max: 1000, width: 52 })),
+				el('span', 'ca-pct', total ? `${Math.round(Math.max(0, it.w) * 100 / total)}%` : '—'),
+				button('×', 'ca-x', () => { bd.items = bd.items.filter(x => x !== it); bandDirty = true; drawAll(); }, 'Remover'));
+			ItemTooltip.attach(r.firstChild, it.id);
+			rows.append(r);
+		}
+		if (!bd.items.length) rows.append(el('div', 'ca-hint', 'Sem itens nesta faixa.'));
+		s6.append(rows);
+		const ba = el('div', 'ca-pv-actions');
+		if (bandDirty) ba.append(el('span', 'ca-dirty', 'Faixa alterada, não salva.'));
+		const del = button('Excluir faixa', 'ca-btn danger', () => {
+			if (bandDelArm) { clearTimeout(bandDelArm); bandDelArm = null; deleteBand(); return; }
+			del.textContent = 'Clique de novo para excluir';
+			del.classList.add('armed');
+			bandDelArm = setTimeout(() => { bandDelArm = null; del.textContent = 'Excluir faixa'; del.classList.remove('armed'); }, 4000);
+		});
+		ba.append(del, button('Salvar faixa', 'ca-btn primary', saveBand));
+		s6.append(ba);
+		box.append(s6);
+	}
+
+}
+
+function drawDirty() {
+	const d = $('.ca-rules-dirty');
+	if (d) d.textContent = rulesDirty ? 'Regras alteradas, não salvas.' : (rules?.custom ? 'Usando as regras do painel.' : 'Usando os padrões das Settings do mod.');
+}
+
+function drawRules() {
+	const box = $('.ca-rules');
+	const keepScroll = box.scrollTop;
+	box.replaceChildren();
+	const actions = $('.ca-rules-actions');
+	actions.replaceChildren();
+	if (!rules) { box.append(el('div', 'ca-hint', 'Carregando as regras...')); return; }
+	const num = (key, max, min = 0) => ruleInput(key, { min, max, width: 72 });
+	const dirty = () => { rulesDirty = true; drawDirty(); };
+
+	// Rodada
+	const s0 = section('⟳', 'Rodada do quadro', 'Quantas caçadas aparecem e de quanto em quanto tempo o quadro renova.');
+	const per = el('select', 'ca-select');
+	for (const h of PERIODS) {
+		const o = el('option', '', h === 24 ? '24 h (meia-noite)' : `${h} h`);
+		o.value = String(h);
+		if (h === rules.period) o.selected = true;
+		per.append(o);
+	}
+	per.addEventListener('change', () => { rules.period = +per.value; dirty(); });
+	s0.append(
+		ruleRow('Caçadas no quadro', 'por rodada', num('board', 10, 1)),
+		ruleRow('Renovar a cada', 'horários fixos: 6 h = 0h, 6h, 12h, 18h', per),
+		ruleRow('Trocas', 'por rodada', num('rr', 50)),
+		ruleRow('Ativas ao mesmo tempo', 'baixar não tira as em andamento', num('maxact', 5, 1)),
+		ruleRow('Vagas do catálogo', 'o resto é gerado automaticamente', num('cat', 100), '%'));
+	box.append(s0);
+
+	// Dificuldade
+	const s1 = section('⚔', 'Dificuldade', 'Quais monstros entram e quantos abates cada tipo de caçada pede.');
+	s1.append(
+		ruleRow('Monstros abaixo do seu nível', 'até N níveis', num('below', 100)),
+		ruleRow('Monstros acima do seu nível', 'até N níveis', num('above', 100)),
+		ruleRow('Um monstro', 'abates', num('c1a', 9999, 1), '–', num('c1b', 9999, 1)),
+		ruleRow('Mista', 'abates de cada monstro', num('c2a', 9999, 1), '–', num('c2b', 9999, 1)),
+		ruleRow('Qualquer do mapa', 'abates', num('c3a', 99999, 1), '–', num('c3b', 99999, 1)),
+		ruleRow('Caçadas de um monstro', 'do total sorteado', num('psingle', 100), '%'),
+		ruleRow('Caçadas de mapa', `mista = o resto (${Math.max(0, 100 - rules.psingle - rules.pmap)}%)`, num('pmap', 100), '%'));
+	box.append(s1);
+
+	// Recompensas
+	const s2 = section('✦', 'Recompensas', 'EXP 50 = a entrega dá metade da EXP que os abates da caçada já deram.');
+	s2.append(
+		ruleRow('EXP', '% da EXP que os abates dão', num('exp', 1000), '%'),
+		ruleRow('Zeny por abate', '× nível do monstro', num('zeny', 100000)),
+		ruleRow('Itens por caçada', 'sorteados da faixa de nível (abaixo)', num('itn', 5)));
+	box.append(s2);
+
+	// Desafio
+	const s3 = section('☠', 'Desafio sem morrer', 'Se o jogador morrer com a caçada ativa, ela falha. Em troca, recompensa maior e um buff.');
+	s3.append(
+		ruleRow('Chance de vir desafio', 'em cada caçada sorteada', num('ch', 100), '%'),
+		ruleRow('Recompensa a mais', 'EXP e zeny', num('chbonus', 1000), '%'),
+		ruleRow('Buff do desafio', '', buffSelect(rules.chsc, v => { rules.chsc = v; dirty(); drawRules(); }, true)));
+	if (rules.chsc) {
+		s3.append(ruleRow('Valor e duração', '',
+			numberInput(rules.chval, v => { rules.chval = v; dirty(); }, { max: 1000, width: 64 }),
+			numberInput(Math.round(rules.chsec / 60), v => { rules.chsec = Math.max(1, v) * 60; dirty(); }, { min: 1, max: 1440, width: 64 }), 'min'));
+	}
+	box.append(s3);
+
+	// Buffs aleatórios
+	const s4 = section('✧', 'Buffs aleatórios', 'Chance de uma caçada sorteada vir com um buff extra da lista (sorteado pelo peso).');
+	s4.append(ruleRow('Chance de vir com buff', 'em cada caçada sorteada', num('bfpct', 100), '%'));
+	const totalW = rules.bflist.reduce((t, b) => t + Math.max(0, b.w), 0);
+	const list = el('div', 'ca-rows');
+	for (const b of rules.bflist) {
+		const r = el('div', 'ca-row ca-buffrow');
+		r.append(buffSelect(b.sc, v => { b.sc = v; dirty(); }, false),
+			field('valor', numberInput(b.val, v => { b.val = v; dirty(); }, { max: 1000, width: 56 })),
+			field('min', numberInput(Math.round(b.sec / 60), v => { b.sec = Math.max(1, v) * 60; dirty(); }, { min: 1, max: 1440, width: 56 })),
+			field('peso', numberInput(b.w, v => { b.w = v; dirty(); drawRules(); }, { max: 1000, width: 52 })),
+			el('span', 'ca-pct', totalW ? `${Math.round(Math.max(0, b.w) * 100 / totalW)}%` : '—'),
+			button('×', 'ca-x', () => { rules.bflist = rules.bflist.filter(x => x !== b); dirty(); drawRules(); }, 'Remover'));
+		list.append(r);
+	}
+	if (!rules.bflist.length) list.append(el('div', 'ca-hint', 'Lista vazia: nenhuma caçada vem com buff extra.'));
+	list.append(button('+ Buff na lista', 'ca-btn tiny', () => {
+		const p = meta.buffs[0];
+		if (!p) { message('O servidor não mandou a lista de buffs.', 'error'); return; }
+		rules.bflist.push({ sc: p.sc, sec: p.sec, val: p.val, w: 1 });
+		dirty();
+		drawRules();
+	}));
+	s4.append(list);
+	box.append(s4);
+
+	// Prévia
+	const s5 = section('◎', 'Prévia', 'Sorteia 20 caçadas com as regras SALVAS e mostra as médias.');
+	const row = el('div', 'ca-sim-row');
+	if (!simLevel) simLevel = meta.lv;
+	row.append(el('span', '', 'Nível'), numberInput(simLevel, v => { simLevel = v; }, { min: 1, max: 999, width: 64 }),
+		button('Simular', 'ca-btn tiny', runSim));
+	s5.append(row);
+	if (sim) {
+		const line = (k, v) => { const r = el('div', 'ca-bal'); r.append(el('span', '', k), el('b', '', v)); s5.append(r); };
+		if (!sim.n) s5.append(el('div', 'ca-hint', 'Nenhuma caçada possível nesse nível.'));
+		else {
+			line('Abates por caçada', fmt(sim.kills));
+			let expText = fmt(sim.base);
+			if (sim.level === meta.lv && meta.nextBase > 0) expText += ` (${(sim.base * 100 / meta.nextBase).toFixed(1)}% do seu nível)`;
+			line('EXP base recebida (média)', expText);
+			line('EXP base (menor – maior)', `${fmt(sim.mn)} – ${fmt(sim.mx)}`);
+			line('EXP de classe (média)', fmt(sim.job));
+			line('Zeny (média)', `${fmt(sim.zeny)}z`);
+		}
+		s5.append(el('div', 'ca-note', sim.level === meta.lv ? 'O % usa o seu personagem atual e não conta a EXP dos próprios abates.' : 'O % do nível só aparece no nível do seu personagem atual.'));
+	}
+	box.append(s5);
+
+	const reset = button('Restaurar padrão', 'ca-btn danger', () => {
+		if (resetArm) { clearTimeout(resetArm); resetArm = null; resetRules(); return; }
+		reset.textContent = 'Clique de novo para restaurar';
+		reset.classList.add('armed');
+		resetArm = setTimeout(() => { resetArm = null; reset.textContent = 'Restaurar padrão'; reset.classList.remove('armed'); }, 4000);
+	}, 'Volta às Settings do mod, à tabela de itens padrão e sem buffs extras');
+	actions.append(el('span', 'ca-dirty ca-rules-dirty'), reset, button('Salvar regras', 'ca-btn primary', saveRules));
+	drawDirty();
+	box.scrollTop = keepScroll;
+}
+
+async function saveRules() {
+	if (rules.c1a > rules.c1b || rules.c2a > rules.c2b || rules.c3a > rules.c3b) { message('Em cada quantidade, o mínimo precisa ser ≤ o máximo.', 'error'); return; }
+	if (rules.psingle + rules.pmap > 100) { message('% de um monstro + % de mapa não pode passar de 100.', 'error'); return; }
+	try {
+		await request('adm_rules_set', RULE_KEYS.map(k => rules[k] | 0).join(' '));
+		const list = rules.bflist.filter(b => b.sc > 0 && b.w > 0)
+			.map(b => `${b.sc | 0}:${Math.max(1, b.sec | 0)}:${b.val | 0}:${b.w | 0}`).join(',');
+		if (list.length > 180) { message('Lista de buffs grande demais. Tire alguns.', 'error'); return; }
+		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'}`);
+		await loadRules();
+		sim = null;
+		drawAll();
+		message('Regras salvas. Valem para os próximos quadros sorteados (use @cacadasreset para ver agora).', 'ok');
+	} catch (error) { message(error.message, 'error'); }
+}
+
+async function resetRules() {
+	try {
+		await request('adm_rules_reset');
+		await loadRules();
+		sim = null;
+		drawAll();
+		message('Regras e tabela de itens voltaram ao padrão das Settings do mod.', 'ok');
+	} catch (error) { message(error.message, 'error'); }
+}
+
+async function saveBand() {
+	const b = bands[bandSel];
+	if (!b) return;
+	const items = b.items.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
+	if (items.length > 180) { message(`Itens demais nesta faixa (${items.length}/180 caracteres). Tire alguns ou divida a faixa.`, 'error'); return; }
+	try {
+		await request('adm_band_set', `${bandSel} ${b.lv | 0} ${items || '-'}`);
+		const lv = b.lv;
+		await loadRules();
+		bandSel = Math.max(0, bands.findIndex(x => x.lv === lv));
+		drawAll();
+		message('Faixa salva.', 'ok');
+	} catch (error) { message(error.message, 'error'); }
+}
+
+async function deleteBand() {
+	if (bandSel < 0 || !bands[bandSel]) return;
+	if (bands[bandSel].fresh) {  // faixa nova que ainda não foi salva: só existe aqui
+		bands.splice(bandSel, 1);
+		bandSel = Math.min(bandSel, bands.length - 1);
+		bandDirty = false;
+		drawAll();
+		return;
+	}
+	try {
+		await request('adm_band_del', String(bandSel));
+		await loadRules();
+		bandSel = Math.min(bandSel, bands.length - 1);
+		drawAll();
+		message('Faixa excluída.', 'ok');
+	} catch (error) { message(error.message, 'error'); }
+}
+
+function newBand() {
+	if (bandDirty) { message('Salve (ou descarte) a faixa atual antes de criar outra.', 'error'); return; }
+	const last = bands[bands.length - 1];
+	const lv = last ? (last.lv >= 9999 ? 9999 : last.lv + 30) : 9999;
+	bands.push({ lv, items: [], fresh: true });
+	bandSel = bands.length - 1;
+	bandDirty = true;
+	drawAll();
+	message('Faixa nova: ajuste o nível, adicione itens pela busca e clique em Salvar faixa.', 'ok');
+}
+
+function addBandItem(id, qty) {
+	if (bandSel < 0 || !bands[bandSel]) { message('Escolha (ou crie) uma faixa de nível primeiro.', 'error'); return; }
+	const b = bands[bandSel];
+	const existing = b.items.find(i => i.id === id);
+	if (existing) existing.qty = qty; else b.items.push({ id, qty, w: 1 });
+	bandDirty = true;
+	drawAll();
+	message(`${clientItem(id)?.name || `Item #${id}`} na faixa ${bandLabel(bandSel)} (não esqueça de salvar).`, 'ok');
+}
+
+async function runSim() {
+	if (rulesDirty) { message('Salve as regras antes de simular (a simulação usa as regras salvas).', 'error'); return; }
+	message('Simulando...');
+	try {
+		const p = await request('adm_sim', String(simLevel || meta.lv), 20000);
+		sim = { level: simLevel || meta.lv, n: +p[0], kills: +p[1], base: +p[2], job: +p[3], zeny: +p[4], mn: +p[5], mx: +p[6] };
+		drawRules();
+		message('');
+	} catch (error) { message(error.message, 'error'); }
+}
+
+
+// ---------------------------------------------------------------------------
+// Comandos rápidos (no SEU personagem): novo quadro, trocas, teste de entrega.
+// ---------------------------------------------------------------------------
+const CMDS = [
+	{ id: 'reset', label: 'Novo quadro', title: 'Sorteia um quadro novo agora (como @cacadasreset)' },
+	{ id: 'resetd', label: 'Novo quadro ☠', title: 'Quadro novo com todas as caçadas como desafio sem morrer (como @cacadasreset desafio)' },
+	{ id: 'rerolls', label: 'Zerar trocas', title: 'Devolve as trocas desta rodada' },
+	{ id: 'complete', label: 'Completar ativas', title: 'TESTE: completa o progresso das caçadas ativas para testar a entrega' },
+	{ id: 'clearact', label: 'Limpar ativas', title: 'Remove todas as caçadas ativas (sem recompensa)', danger: true }
+];
+let cmdArm = null;
+function drawCommands() {
+	const bar = $('.ca-cmds');
+	if (!bar) return;
+	bar.replaceChildren();
+	for (const c of CMDS) {
+		const b = button(c.label, 'ca-btn tiny' + (c.danger ? ' danger' : ''), async () => {
+			if (c.danger) {
+				if (cmdArm?.id !== c.id) {
+					clearTimeout(cmdArm?.timer);
+					b.textContent = 'Clique de novo';
+					b.classList.add('armed');
+					cmdArm = { id: c.id, timer: setTimeout(() => { cmdArm = null; drawCommands(); }, 4000) };
+					return;
+				}
+				clearTimeout(cmdArm.timer);
+				cmdArm = null;
+			}
+			try {
+				const p = await request('adm_cmd', c.id);
+				message(p[0] || 'Feito.', 'ok');
+				await loadAutos();
+				drawAll();
+				CacadasAdmin.onCatalogChange?.();
+			} catch (error) { message(error.message, 'error'); }
+			drawCommands();
+		}, c.title);
+		bar.append(b);
+	}
+}
+
+function clearPreview() {
+	preview = null;
+	setSprite(0);
+	const stage = $('.ca-stage');
+	if (stage) stage.dataset.kind = '';
+	$('.ca-art')?.replaceChildren();
+	$('.ca-pv-body')?.replaceChildren();
+	const t = $('.ca-pv-title');
+	if (t) t.textContent = mode === 'rules' ? 'Selecione um item na busca.' : 'Selecione um monstro, item ou mapa na busca.';
+}
+
+async function setMode(m) {
+	if (m === mode) return;
+	if (m === 'rules') catalogSearchTab = searchTab;
+	mode = m;
+	searchTab = m === 'rules' ? 'item' : catalogSearchTab;
+	$('.ca-search').value = '';
+	$('.ca-col-search .ca-col-head').textContent = m === 'rules' ? 'Buscar itens' : 'Busca';
+	clearPreview();
+	drawSearch();
+	$('#CacadasAdmin').dataset.mode = m;
+	root().querySelectorAll('.ca-mode').forEach(b => b.classList.toggle('selected', b.dataset.mode === m));
+	$('.ca-mode-hint').textContent = m === 'rules'
+		? 'Como o servidor sorteia as caçadas automáticas do quadro: dificuldade, EXP, zeny e itens.'
+		: 'Caçadas feitas à mão: entram no quadro junto com as automáticas.';
+	if (m === 'rules' && !rules) {
+		drawAll();
+		try { await loadRules(); } catch (error) { message(error.message, 'error'); }
+	}
+	drawAll();
+}
+
+// ---------------------------------------------------------------------------
+// Componente
+// ---------------------------------------------------------------------------
+function drawAll() {
+	if (!CacadasAdmin.__active) return;
+	if (mode === 'rules') { drawBands(); drawBandEditor(); drawRules(); return; }
+	drawCatalog();
+	drawForm();
+}
+
+CacadasAdmin.setTransport = fn => { ask = fn; };
+CacadasAdmin.onCatalogChange = null;
+
+CacadasAdmin.open = async function () {
+	if (!this.__active) this.append();
+	message('Carregando o catálogo...');
+	try {
+		await loadMeta();
+		await loadList();
+		await loadAutos();
+		if (mode === 'rules') await loadRules();
+		message('');
+	} catch (error) { message(error.message, 'error'); }
+	drawAll();
+	drawSearch();
+};
+CacadasAdmin.close = function () { this.remove(); };
+
+CacadasAdmin.init = function () {
+	this._host.style.left = `${position.x}px`;
+	this._host.style.top = `${position.y}px`;
+	this.draggable('.ca-titlebar');
+	const r = root();
+	// Digitar no painel não pode andar com o personagem nem disparar atalhos.
+	const panel = r.querySelector('#CacadasAdmin');
+	for (const type of ['keydown', 'keyup', 'keypress']) {
+		panel.addEventListener(type, event => {
+			if (event.key === 'Escape' && type === 'keydown') return;  // ESC fecha (onKeyDown)
+			if (event.target.matches?.('input, select, textarea')) event.stopPropagation();
+		});
+	}
+	$('.ca-close').addEventListener('click', () => this.close());
+	r.querySelectorAll('.ca-stab').forEach(t => t.addEventListener('click', () => { searchTab = t.dataset.tab; $('.ca-search').value = ''; drawSearch(); }));
+	let timer = null;
+	$('.ca-search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(drawSearch, 150); });
+	$('.ca-cat-filter').addEventListener('input', drawCatalog);
+	$('.ca-new').addEventListener('click', newHunt);
+	$('.ca-reload').addEventListener('click', () => { pool = null; rules = null; sim = null; mapMobs.clear(); mobMaps.clear(); mobInfo.clear(); this.open(); });
+	$('.ca-gen-go').addEventListener('click', generateBatch);
+	r.querySelectorAll('.ca-mode').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+	$('.ca-band-new').addEventListener('click', newBand);
+	drawCommands();
+	$('.ca-gen-lo').value = '1';
+	$('.ca-gen-hi').value = '10';
+};
+
+CacadasAdmin.onAppend = function () {
+	Renderer.render(renderSprite);
+	$('.ca-gen-lo').value = String(Math.max(1, meta.lv - 5));
+	$('.ca-gen-hi').value = String(meta.lv + 10);
+};
+
+CacadasAdmin.onKeyDown = function (event) {
+	if (event.key === 'Escape') { this.close(); return false; }
+	return true;
+};
+
+CacadasAdmin.onRemove = function () {
+	Renderer.stop(renderSprite);
+	ItemTooltip.hide();
+	position.x = this._host.offsetLeft;
+	position.y = this._host.offsetTop;
+	position.save?.();
+};
+
+export default UIManager.addComponent(CacadasAdmin);

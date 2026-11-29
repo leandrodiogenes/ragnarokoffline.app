@@ -1,0 +1,134 @@
+{
+  "name": "cacadas",
+  "version": "0.4.0",
+  "author": "Leandro",
+  "description": "Caçadas com janela própria: um quadro diário de caçadas sorteadas para o seu nível (um monstro, vários monstros do mesmo mapa sem ordem, ou qualquer monstro de um mapa), até 3 ativas ao mesmo tempo, com recompensa de EXP, zeny e item. A janela nativa (CacadasWindow) e o botão flutuante vêm do client compilado; este mod é o servidor. Abra pelo botão no canto superior direito ou com @cacadas.",
+  "requires": {
+    "app": ">=1.8.5",
+    "era": "renewal"
+  },
+  "tags": [
+    "hunting",
+    "quests",
+    "quality-of-life"
+  ],
+  "settings": [
+    {
+      "key": "board_size",
+      "type": "number",
+      "default": 6,
+      "min": 1,
+      "max": 10,
+      "label": "Caçadas no quadro do dia",
+      "description": "Quantas caçadas o quadro sorteia por dia para cada personagem."
+    },
+    {
+      "key": "max_active",
+      "type": "number",
+      "default": 3,
+      "min": 1,
+      "max": 5,
+      "label": "Caçadas ativas ao mesmo tempo"
+    },
+    {
+      "key": "level_below",
+      "type": "number",
+      "default": 5,
+      "min": 0,
+      "max": 50,
+      "label": "Monstros até N níveis abaixo",
+      "description": "Faixa de nível dos monstros sorteados, em relação ao nível de base do personagem."
+    },
+    {
+      "key": "level_above",
+      "type": "number",
+      "default": 10,
+      "min": 0,
+      "max": 50,
+      "label": "Monstros até N níveis acima"
+    },
+    {
+      "key": "exp_bonus",
+      "type": "number",
+      "default": 75,
+      "min": 0,
+      "max": 1000,
+      "label": "EXP da recompensa (% da EXP dos abates)",
+      "description": "100 = a entrega dá a mesma EXP que os abates da caçada já deram. O rate de EXP de quest do servidor é aplicado por cima, igual aos abates."
+    },
+    {
+      "key": "zeny_factor",
+      "type": "number",
+      "default": 6,
+      "min": 0,
+      "max": 1000,
+      "label": "Zeny por abate (× nível do monstro)"
+    },
+    {
+      "key": "count_scale",
+      "type": "number",
+      "default": 100,
+      "min": 10,
+      "max": 1000,
+      "label": "Quantidade de abates (%)",
+      "description": "Escala a quantidade de monstros pedida em todas as caçadas."
+    },
+    {
+      "key": "item_reward",
+      "type": "boolean",
+      "default": true,
+      "label": "Dar item de recompensa",
+      "description": "Cada caçada sorteada também dá um consumível conforme o seu nível."
+    },
+    {
+      "key": "teleport",
+      "type": "boolean",
+      "default": true,
+      "label": "Botão de teleporte (Ir caçar)",
+      "description": "Mostra na janela o botão que leva direto para o mapa da caçada (ponto aleatório do mapa). Não funciona saindo de mapas sem @warp (prisão, instâncias, castelos)."
+    },
+    {
+      "key": "teleport_cost",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 10000000,
+      "label": "Custo do teleporte (zeny)",
+      "description": "0 = grátis."
+    },
+    {
+      "key": "reroll_per_day",
+      "type": "number",
+      "default": 3,
+      "min": 0,
+      "max": 50,
+      "label": "Trocas do quadro por dia",
+      "description": "Quantas caçadas do quadro o personagem pode trocar por outra sorteada, por dia."
+    },
+    {
+      "key": "challenge_chance",
+      "type": "number",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "label": "Chance de desafio sem morrer (%)",
+      "description": "Caçadas sorteadas com o desafio: morrer com ela ativa faz falhar, mas dá +50% de EXP e zeny e um bônus de EXP de 30 min."
+    },
+    {
+      "key": "catalog_share",
+      "type": "number",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "label": "Vagas do quadro vindas do catálogo (%)",
+      "description": "Quanto do quadro diário sai do catálogo do Painel Admin (entre as caçadas que o personagem pode fazer). O resto, e quando o catálogo não tem nada para ele, é gerado automaticamente."
+    },
+    {
+      "key": "admin_open",
+      "type": "boolean",
+      "default": true,
+      "label": "Painel Admin liberado (servidor solo)",
+      "description": "Ligado: qualquer personagem abre o Painel Admin e usa @cacadasreset. Desligado: só GM nível 99."
+    }
+  ]
+}

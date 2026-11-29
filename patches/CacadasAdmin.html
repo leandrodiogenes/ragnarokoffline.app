@@ -1,0 +1,80 @@
+<div id="CacadasAdmin" data-mode="catalog">
+	<div class="ca-titlebar">
+		<span class="ca-title">Caçadas · Painel Admin</span>
+		<button class="ca-reload" title="Recarregar catálogo e dados do servidor">⟳</button>
+		<button class="ca-close" title="Fechar (Esc)">×</button>
+	</div>
+	<div class="ca-modes">
+		<button class="ca-mode selected" data-mode="catalog">Catálogo de caçadas</button>
+		<button class="ca-mode" data-mode="rules">Regras das automáticas</button>
+		<span class="ca-mode-hint"></span>
+		<span class="ca-cmds-label">Comandos:</span>
+		<div class="ca-cmds"></div>
+	</div>
+	<div class="ca-columns">
+		<!-- 1. Busca (as duas abas) -->
+		<section class="ca-col ca-col-search">
+			<div class="ca-col-head">Busca</div>
+			<div class="ca-stabs">
+				<button class="ca-stab selected" data-tab="mob">Monstros</button>
+				<button class="ca-stab" data-tab="item">Itens</button>
+				<button class="ca-stab" data-tab="map">Mapas</button>
+			</div>
+			<input class="ca-search ca-text" type="text" maxlength="60" placeholder="Nome ou ID do monstro">
+			<div class="ca-results"></div>
+		</section>
+
+		<!-- 2. Catálogo | Faixas de itens -->
+		<section class="ca-col ca-col-cat">
+			<div class="for-catalog ca-colwrap">
+				<div class="ca-col-head">Catálogo <button class="ca-new ca-btn tiny primary">+ Nova caçada</button></div>
+				<div class="ca-gen">
+					<div class="ca-gen-title">Gerar em lote (a partir dos spawns reais)</div>
+					<div class="ca-gen-row">
+						<span>Nv</span><input class="ca-gen-lo ca-num" type="number" min="1" max="999" value="1">
+						<span>a</span><input class="ca-gen-hi ca-num" type="number" min="1" max="999" value="10">
+						<span>Qtd</span><input class="ca-gen-q ca-num" type="number" min="1" max="20" value="5">
+						<span title="% de chance de cada uma vir como desafio sem morrer">☠%</span><input class="ca-gen-d ca-num" type="number" min="0" max="100" value="0">
+						<button class="ca-gen-go ca-btn tiny">Gerar</button>
+					</div>
+				</div>
+				<input class="ca-cat-filter ca-text" type="text" maxlength="40" placeholder="Filtrar catálogo">
+				<div class="ca-cat-list"></div>
+				<div class="ca-cat-info"></div>
+			</div>
+			<div class="for-rules ca-colwrap">
+				<div class="ca-col-head">Itens por faixa de nível <button class="ca-band-new ca-btn tiny primary">+ Faixa</button></div>
+				<div class="ca-hint small">Cada caçada automática sorteia itens da faixa do nível do personagem. Acima da última faixa, vale a última.</div>
+				<div class="ca-bands"></div>
+				<div class="ca-band-edit"></div>
+			</div>
+		</section>
+
+		<!-- 3. Formulário da caçada | Regras -->
+		<section class="ca-col ca-col-form">
+			<div class="for-catalog ca-colwrap">
+				<div class="ca-col-head">Caçada</div>
+				<div class="ca-form"></div>
+				<div class="ca-balance"></div>
+				<div class="ca-form-actions"></div>
+			</div>
+			<div class="for-rules ca-colwrap">
+				<div class="ca-col-head">Regras gerais <span class="ca-head-note">valem para todas as faixas</span></div>
+				<div class="ca-rules"></div>
+				<div class="ca-rules-actions"></div>
+			</div>
+		</section>
+
+		<!-- 4. Visualização (as duas abas) -->
+		<section class="ca-col ca-col-preview">
+			<div class="ca-col-head">Visualização</div>
+			<div class="ca-stage" data-kind="">
+				<canvas class="ca-sprite" width="260" height="220"></canvas>
+				<div class="ca-art"></div>
+			</div>
+			<div class="ca-pv-title">Selecione um monstro, item ou mapa na busca.</div>
+			<div class="ca-pv-body"></div>
+		</section>
+	</div>
+	<div class="ca-message"></div>
+</div>

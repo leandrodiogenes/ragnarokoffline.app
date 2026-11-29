@@ -1,0 +1,217 @@
+:host { width: 880px; }
+
+#CacadasWindow {
+	position: relative;
+	font: 12px Arial, sans-serif;
+	color: #e9e2d2;
+	background: linear-gradient(#232831, #1a1e25);
+	border: 1px solid #8f7748;
+	border-radius: 8px;
+	box-shadow: 0 10px 30px #000a, inset 0 0 0 1px #0006;
+	overflow: hidden;
+}
+#CacadasWindow * { box-sizing: border-box; }
+
+/* ---- Barra de título ---- */
+#CacadasWindow .cw-titlebar {
+	height: 36px; display: flex; align-items: center; justify-content: center;
+	position: relative; cursor: move;
+	background: linear-gradient(#3a3428, #24221e);
+	border-bottom: 1px solid #6e5c39;
+}
+#CacadasWindow .cw-title { font: bold 16px Georgia, serif; color: #ffe3a3; letter-spacing: .5px; text-shadow: 0 1px 2px #000; display: flex; align-items: center; gap: 8px; }
+#CacadasWindow .cw-title-icon {
+	width: 18px; height: 18px; display: inline-block;
+	border: 2px solid #f2c96b; border-radius: 50%;
+	box-shadow: inset 0 0 0 3px #24221e, inset 0 0 0 5px #f2c96b;
+}
+#CacadasWindow .cw-close {
+	position: absolute; right: 8px; top: 6px; width: 24px; height: 24px; padding: 0;
+	border-radius: 50%; border: 1px solid #8f7748; background: #2b2a27; color: #f3e5c5;
+	font-size: 16px; line-height: 20px; cursor: pointer;
+}
+#CacadasWindow .cw-close:hover { background: #4a4031; }
+
+/* ---- Abas ---- */
+#CacadasWindow .cw-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 6px; }
+#CacadasWindow .cw-tabs { display: flex; gap: 6px; }
+#CacadasWindow .cw-tab {
+	cursor: pointer; padding: 7px 14px; border-radius: 6px;
+	border: 1px solid #4b4a46; background: #2a2e35; color: #d8d0bf; font: bold 12px Arial, sans-serif;
+}
+#CacadasWindow .cw-tab:hover { background: #343a43; }
+#CacadasWindow .cw-tab.selected { background: linear-gradient(#2f6fd0, #1e4f9e); border-color: #6ea0f0; color: #fff; }
+#CacadasWindow .cw-tab .count { margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: #0006; font-size: 11px; }
+#CacadasWindow .cw-tab.alert .count { background: #2f8a3e; color: #fff; box-shadow: 0 0 6px #5fe07a; }
+#CacadasWindow .cw-meta { display: flex; align-items: center; gap: 12px; color: #b9ae96; font-size: 11px; }
+#CacadasWindow .cw-refresh {
+	cursor: pointer; width: 26px; height: 26px; padding: 0; border-radius: 6px;
+	border: 1px solid #4b4a46; background: #2a2e35; color: #f2c96b; font-size: 14px;
+}
+#CacadasWindow .cw-refresh:hover { background: #343a43; }
+
+/* ---- Colunas ---- */
+#CacadasWindow .cw-columns { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; padding: 4px 14px 8px; height: 610px; }
+
+/* Lista */
+#CacadasWindow .cw-list { overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 6px; }
+#CacadasWindow .cw-card {
+	width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+	padding: 7px 10px 7px 7px; border-radius: 7px; color: inherit; font: inherit;
+	background: #262b33; border: 1px solid #3d4048;
+}
+#CacadasWindow .cw-card:hover { background: #2d333c; border-color: #5a5546; }
+#CacadasWindow .cw-card.selected { border-color: #e6bc68; background: #33322b; box-shadow: inset 3px 0 0 #e6bc68; }
+#CacadasWindow .cw-card.ready { border-color: #4fae5f; }
+#CacadasWindow .cw-card.ready.selected { box-shadow: inset 3px 0 0 #5fe07a; }
+#CacadasWindow .cw-card-map {
+	flex: none; width: 46px; height: 46px; border-radius: 5px; overflow: hidden;
+	background: #11151a; border: 1px solid #4b4a46;
+}
+#CacadasWindow .cw-card-map img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#CacadasWindow .cw-card-map.none::after { content: '?'; display: block; text-align: center; line-height: 44px; color: #5a5f66; font-size: 18px; }
+#CacadasWindow .cw-card-body { flex: 1; min-width: 0; }
+#CacadasWindow .cw-card-title { font-weight: bold; color: #f3ead6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#CacadasWindow .cw-card-sub { color: #a99f8a; font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#CacadasWindow .cw-card-prog { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+#CacadasWindow .cw-card-prog .cw-bar { flex: 1; }
+#CacadasWindow .cw-card-prog span { font-size: 11px; color: #d8d0bf; min-width: 48px; text-align: right; }
+#CacadasWindow .cw-card.ready .cw-card-prog span { color: #7ee08f; font-weight: bold; }
+#CacadasWindow .cw-kind {
+	flex: none; font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: .5px;
+	padding: 2px 7px; border-radius: 9px; background: #3a3426; color: #e6bc68; border: 1px solid #5e5136;
+}
+#CacadasWindow .cw-card-go {
+	flex: none; width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+	background: #1f3b5e; border: 1px solid #3f6fa8; color: #bfe0ff; font-size: 13px;
+}
+#CacadasWindow .cw-card-go:hover { background: #2a5185; border-color: #6ea0f0; color: #fff; }
+#CacadasWindow .cw-kind.cat { background: #2c2440; color: #d7c6ff; border-color: #6a4fa8; }
+#CacadasWindow .cw-empty { padding: 30px 16px; text-align: center; color: #8f877a; line-height: 1.5; }
+
+/* Barras de progresso */
+#CacadasWindow .cw-bar { height: 7px; background: #10141a; border-radius: 5px; overflow: hidden; border: 1px solid #0008; }
+#CacadasWindow .cw-bar i { display: block; height: 100%; background: linear-gradient(90deg, #c99232, #f2c96b); transition: width .25s; }
+#CacadasWindow .cw-bar.full i { background: linear-gradient(90deg, #2f8a3e, #6fdc80); }
+
+/* Detalhe */
+#CacadasWindow .cw-detail {
+	display: flex; flex-direction: column; min-height: 0;
+	background: #20252c; border: 1px solid #3d4048; border-radius: 8px; overflow: hidden;
+}
+#CacadasWindow .cw-stage {
+	position: relative; height: 170px; flex: none;
+	background: radial-gradient(ellipse at 50% 85%, #3b3a33 0%, #1f2329 70%);
+	border-bottom: 1px solid #3d4048;
+}
+#CacadasWindow .cw-sprite { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 180px; height: 170px; image-rendering: pixelated; }
+#CacadasWindow .cw-stage.map-only .cw-sprite { display: none; }
+#CacadasWindow .cw-stage-map { position: absolute; right: 8px; top: 8px; }
+#CacadasWindow .cw-stage-minimap {
+	width: 64px; height: 64px; border-radius: 6px; overflow: hidden;
+	border: 1px solid #6e5c39; background: #11151a; box-shadow: 0 2px 6px #0008;
+}
+#CacadasWindow .cw-stage-minimap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#CacadasWindow .cw-stage-minimap.none { display: none; }
+#CacadasWindow .cw-stage.map-only .cw-stage-map { left: 50%; right: auto; top: 14px; transform: translateX(-50%); }
+#CacadasWindow .cw-stage.map-only .cw-stage-minimap { width: 120px; height: 120px; }
+#CacadasWindow .cw-stage-label {
+	position: absolute; left: 0; right: 0; bottom: 6px; text-align: center;
+	color: #ffe3a3; font-weight: bold; text-shadow: 0 1px 2px #000;
+}
+#CacadasWindow .cw-detail.empty .cw-stage-label { color: #8f877a; font-weight: normal; bottom: 50%; }
+#CacadasWindow .cw-detail-body { flex: 1; overflow-y: auto; padding: 10px 12px; min-height: 0; }
+#CacadasWindow .cw-detail-title { font: bold 14px Georgia, serif; color: #f3ead6; line-height: 1.3; }
+#CacadasWindow .cw-detail-where { color: #a99f8a; font-size: 11px; margin: 3px 0 8px; }
+#CacadasWindow .cw-heading { color: #e6bc68; font-weight: bold; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; margin: 10px 0 5px; }
+#CacadasWindow .cw-objectives { display: flex; flex-direction: column; gap: 4px; }
+#CacadasWindow .cw-obj {
+	display: grid; grid-template-columns: minmax(0, 1fr) 70px 46px; align-items: center; gap: 8px;
+	width: 100%; padding: 5px 8px; border-radius: 5px; text-align: left; cursor: pointer;
+	background: #272c34; border: 1px solid #353941; color: inherit; font: inherit;
+}
+#CacadasWindow .cw-obj:hover { border-color: #5a5546; }
+#CacadasWindow .cw-obj.selected { border-color: #e6bc68; }
+#CacadasWindow .cw-obj-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#CacadasWindow .cw-obj-count { text-align: right; color: #d8d0bf; font-size: 11px; }
+#CacadasWindow .cw-req { margin-top: 8px; padding: 6px 8px; border-radius: 5px; background: #3a2f1c; border: 1px solid #7a6235; color: #f2d48f; font-size: 11px; }
+#CacadasWindow .cw-rewards { display: flex; flex-wrap: wrap; gap: 5px; }
+#CacadasWindow .cw-reward {
+	display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 5px;
+	background: #2a2f37; border: 1px solid #3f434b;
+}
+#CacadasWindow .cw-reward b { color: #ffe3a3; }
+#CacadasWindow .cw-reward-name { color: #c9c0ad; }
+#CacadasWindow .cw-reward.item { cursor: help; }
+#CacadasWindow .cw-item-icon { width: 24px; height: 24px; image-rendering: pixelated; object-fit: contain; }
+#CacadasWindow .cw-detail-actions { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid #3d4048; background: #1c2026; }
+#CacadasWindow .cw-detail-actions:empty { display: none; }
+#CacadasWindow .cw-hint { color: #a99f8a; font-size: 11px; margin-right: auto; }
+
+/* Botões */
+#CacadasWindow .cw-btn {
+	cursor: pointer; padding: 8px 16px; border-radius: 6px; font: bold 12px Arial, sans-serif;
+	border: 1px solid #5b5a55; background: #333840; color: #eee4cf;
+}
+#CacadasWindow .cw-btn:hover { background: #3d434c; }
+#CacadasWindow .cw-btn.primary { background: linear-gradient(#f6cf6a, #d9a23a); border-color: #ffe39a; color: #3a2606; text-shadow: 0 1px 0 #fff6; }
+#CacadasWindow .cw-btn.primary:hover { background: linear-gradient(#ffd97a, #e3ad45); }
+#CacadasWindow .cw-btn.go { background: linear-gradient(#2f6fd0, #1e4f9e); border-color: #6ea0f0; color: #fff; margin-right: auto; }
+#CacadasWindow .cw-btn.go:hover { background: linear-gradient(#3a7de0, #2559ad); }
+#CacadasWindow .cw-btn.danger { background: #3c2a2a; border-color: #8a4b45; color: #f0c6bf; }
+#CacadasWindow .cw-btn.danger:hover { background: #553534; }
+#CacadasWindow .cw-btn:disabled { opacity: .45; cursor: default; filter: grayscale(.5); }
+#CacadasWindow .cw-btn.glow { box-shadow: 0 0 10px #f2c96b88; }
+
+/* Mensagem */
+#CacadasWindow .cw-message { min-height: 26px; padding: 4px 14px 8px; color: #ffd47c; }
+#CacadasWindow .cw-message[data-kind="error"] { color: #ff9b8a; }
+#CacadasWindow .cw-message[data-kind="ok"] { color: #7ee08f; }
+
+/* Fase 2: rastreador, desafio, bônus */
+#CacadasWindow .cw-track {
+	cursor: pointer; height: 26px; padding: 0 10px; border-radius: 6px;
+	border: 1px solid #4b4a46; background: #2a2e35; color: #a99f8a; font: bold 11px Arial, sans-serif;
+}
+#CacadasWindow .cw-track.on { color: #ffe3a3; border-color: #8f7748; background: #33302a; }
+#CacadasWindow .cw-chal {
+	flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+	background: #4a2626; border: 1px solid #a5524a; color: #ffb4a8; font-size: 12px;
+}
+#CacadasWindow .cw-warn { margin: 0 0 6px; padding: 6px 8px; border-radius: 5px; background: #3c2424; border: 1px solid #8a4b45; color: #ffc2b8; font-size: 11px; line-height: 1.4; }
+#CacadasWindow .cw-reward.buff { border-color: #4b6fa8; background: #1f2b3d; }
+#CacadasWindow .cw-reward.buff .cw-reward-name { color: #bfe0ff; }
+#CacadasWindow .cw-buff-icon { color: #8fc3ff; }
+#CacadasWindow .cw-btn.danger.armed { background: #7a2f2a; border-color: #ff8a7a; color: #fff; }
+#CacadasWindow .cw-admin {
+	cursor: pointer; height: 26px; padding: 0 10px; border-radius: 6px;
+	border: 1px solid #6a4fa8; background: #2c2440; color: #d7c6ff; font: bold 11px Arial, sans-serif;
+}
+#CacadasWindow .cw-admin:hover { background: #3a2f57; }
+
+/* Redimensionar */
+#CacadasWindow .cw-resize {
+	position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize;
+	background: linear-gradient(135deg, transparent 0 45%, #8f7748 45% 52%, transparent 52% 64%, #8f7748 64% 71%, transparent 71% 83%, #8f7748 83% 90%, transparent 90%);
+	opacity: .8;
+}
+#CacadasWindow .cw-resize:hover { opacity: 1; filter: brightness(1.3); }
+#CacadasWindow .cw-detail { min-height: 0; }
+
+/* Cartão da lista: mapa e recompensas organizados */
+#CacadasWindow .cw-card { align-items: center; padding: 8px 10px 8px 8px; }
+#CacadasWindow .cw-card-map { width: 52px; height: 52px; }
+#CacadasWindow .cw-card-title { font-size: 13px; }
+#CacadasWindow .cw-card-where { color: #8f877a; font-size: 11px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#CacadasWindow .cw-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+#CacadasWindow .cw-chip {
+	display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px 1px 6px; border-radius: 9px;
+	background: #1c2027; border: 1px solid #3a3e46; font-size: 11px; line-height: 16px; white-space: nowrap;
+}
+#CacadasWindow .cw-chip i { font-style: normal; color: #8f877a; font-size: 10px; text-transform: uppercase; letter-spacing: .3px; }
+#CacadasWindow .cw-chip b { color: #e9e2d2; }
+#CacadasWindow .cw-chip.exp { border-color: #4a5f3a; } #CacadasWindow .cw-chip.exp b { color: #b6e39a; }
+#CacadasWindow .cw-chip.job { border-color: #3f5568; } #CacadasWindow .cw-chip.job b { color: #a9d2f5; }
+#CacadasWindow .cw-chip.zeny { border-color: #6b5a2e; } #CacadasWindow .cw-chip.zeny b { color: #ffd77a; }
+#CacadasWindow .cw-chip.item { border-color: #5a4a6e; } #CacadasWindow .cw-chip.item b { color: #dcc7ff; }
+#CacadasWindow .cw-chip.buff { border-color: #4b6fa8; } #CacadasWindow .cw-chip.buff b, #CacadasWindow .cw-chip.buff i { color: #bfe0ff; }
