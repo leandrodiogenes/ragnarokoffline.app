@@ -22,6 +22,7 @@ import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
 import InputBox from 'UI/Components/InputBox/InputBox.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import html from './MercadoWindow.html?raw';
@@ -105,6 +106,19 @@ function asClientItem(id, refine, attr, cards, opts, count) {
 	};
 }
 
+/** Clique direito: a janela de detalhe do próprio jogo (como no inventário/Kafra). */
+function itemInfo(item, event) {
+	event?.preventDefault?.();
+	event?.stopImmediatePropagation?.();
+	ItemTooltip.hide();
+	const it = typeof item === 'number' ? { ITID: item, IsIdentified: 1, count: 1, type: DB.getItemInfo(item)?.type ?? 3 } : item;
+	if (!it?.ITID || !DB.getItemInfo(it.ITID)) return;
+	if (ItemInfo.uid === it.ITID && ItemInfo.__active) { ItemInfo.remove(); return; }
+	ItemInfo.append();
+	ItemInfo.uid = it.ITID;
+	ItemInfo.setItem(it);
+}
+
 async function request(line) {
 	if (!ask) throw new Error('Servidor indisponível.');
 	return String(await ask(CMD, line, 10000));
@@ -164,7 +178,11 @@ function drawCats() {
 		if (code && !n) continue;
 		const b = el('button', `mw-cat${cat === code ? ' on' : ''}`);
 		b.append(el('span', '', label), el('em', '', fmt(n)));
-		b.addEventListener('click', () => { cat = code; page = 0; drawCats(); drawRows(); });
+		b.addEventListener('click', () => {
+			// trocar de categoria sai do detalhe de ofertas e mostra a lista dela
+			if (detail) closeDetail();
+			cat = code; page = 0; drawCats(); drawRows();
+		});
 		box.append(b);
 	}
 }
@@ -190,6 +208,7 @@ function drawRows() {
 		name.append(el('em', '', `${x.offers} oferta${x.offers > 1 ? 's' : ''}`));
 		row.append(iconBox(x.id), name, el('span', 'mw-price', `${fmt(x.min)} z`), varCell(x.var), el('span', '', fmt(x.qty)));
 		ItemTooltip.attach(row, x.id);
+		row.addEventListener('contextmenu', e => itemInfo(x.id, e));
 		row.addEventListener('click', () => openDetail(x.id));
 		box.append(row);
 	}
@@ -268,6 +287,7 @@ function drawOffers() {
 		buyBox.append(btn);
 		row.append(iconBox(o.item.ITID), el('span', 'mw-name', itemName(o.item)), el('span', 'mw-seller', o.seller), el('span', '', fmt(o.qty)), el('span', 'mw-price', `${fmt(o.price)} z`), buyBox);
 		ItemTooltip.attach(row.children[1], () => o.item);
+		row.addEventListener('contextmenu', e => itemInfo(o.item, e));
 		box.append(row);
 	}
 }
@@ -334,6 +354,14 @@ function drawWh() {
 		});
 		cell.addEventListener('dragend', () => { delete window._OBJ_DRAG_; });
 		cell.addEventListener('dblclick', () => askCount(w.item.count, n => take(w.key, n)));
+		cell.addEventListener('contextmenu', e => itemInfo(w.item, e));
+		// Ctrl+clique: saca a pilha inteira, sem perguntar (como o quick-move na Kafra)
+		cell.addEventListener('click', e => {
+			if (!e.ctrlKey || e.button !== 0) return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			take(w.key, w.item.count || 1);
+		});
 		grid.append(cell);
 	}
 }
@@ -457,7 +485,30 @@ MercadoWindow.onRemove = function () {
 	position.save?.();
 };
 
+/**
+ * Mochila -> Armazém pelo atalho nativo de transferir (Alt+clique direito no
+ * item; o mod quick-move transforma Ctrl+clique nele). Chamado no começo do
+ * transferItemToOtherUI do InventoryCommon: só age com a aba Armazém aberta e
+ * a Kafra fechada (com a Kafra aberta, o item continua indo para ela).
+ */
+MercadoWindow.depositFromInventory = function (item) {
+	if (!this.__active || tab !== 'armazem' || !item) return false;
+	const storage = UIManager.getComponent('Storage');
+	if (storage?._host?.isConnected && storage._host.style.display !== 'none') return false;
+	deposit(item.index, item.count || 1);
+	return true;
+};
+
 globalThis.__mercadoWindow = MercadoWindow;
+
+// Alt+X abre/fecha o Mercado (como o Alt+N dos Companions).
+addEventListener('keydown', event => {
+	if (!event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || event.repeat) return;
+	if (event.code !== 'KeyX' || !ask) return;   // sem ponte = ainda fora do jogo
+	event.preventDefault();
+	event.stopPropagation();
+	MercadoWindow.toggle();
+}, true);
 
 // ---------------------------------------------------------------------------
 // Botão flutuante da HUD: à esquerda do Affix Workshop (299px), que fica à

@@ -113,6 +113,12 @@ def apply(root, rb):
         "\t\t\treturn false;\n"
         "\t\t}\n\n",
         "from === 'MercadoArmazem'", "InventoryCommon.js")
+    # Alt+clique direito (e o Ctrl+clique do quick-move, que vira Alt+clique
+    # direito) manda para o Armazém do Mercado se a aba dele estiver aberta.
+    s, _ = _insert_after(
+        s, "\tfunction transferItemToOtherUI(item) {",
+        "\n\t\tif (globalThis.__mercadoWindow?.depositFromInventory?.(item)) return true;",
+        "__mercadoWindow?.depositFromInventory", "InventoryCommon.js")
     path.write_text(s, encoding="utf-8")
 
     # ---- Entity.js: waitingroom "~v~"/"~b~" -> placa de loja ----
