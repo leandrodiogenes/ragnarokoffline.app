@@ -33,7 +33,8 @@
 .tip .mrow b { color: #fff; }
 .tip .mrow b.up { color: #ff6b6b; }
 .tip .mrow b.down { color: #4fd36f; }
-.tip .mrow.wait { color: #9a9a9a; font-style: italic; }
+.tip .mrow { height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tip .mrow.wait, .tip .mrow b.wait { color: #9a9a9a; font-style: italic; font-weight: normal; }
 .tip .mnote { font-size: 10.5px; color: #8a8a8a; margin-top: 1px; }
 
 /* descrição + atributos */
