@@ -85,8 +85,91 @@ export const sections = [
 		el.className = 'note';
 		el.textContent = text;
 		return el;
-	}
+	},
+	market
 ];
+
+// ---------------------------------------------------------------------------
+// "Informação do Mercado" (mod mercado-central): preço de mercado, menor oferta,
+// variação, quanto está à venda e quanto o NPC paga. Quem sabe perguntar ao
+// servidor registra um provedor (MercadoWindow: `@mercado info <id>`); sem ele,
+// a seção não aparece. Cache de 2 min por item; um pedido por item por vez.
+// ---------------------------------------------------------------------------
+let marketFn = null;
+const marketCache = new Map();   // id -> { at, data }
+const marketAsking = new Set();
+let lastShow = null;             // { item, x, y, options } do que está na tela
+
+export function setMarket(fn) { marketFn = fn; }
+
+const fmt = n => Number(n || 0).toLocaleString('pt-BR');
+
+// Só pergunta se o mouse ficar 250 ms no item: passar o mouse por uma lista
+// inteira não pode virar dezenas de pedidos na fila.
+let marketWait = 0;
+function askMarket(id) {
+	if (!marketFn || marketAsking.has(id)) return;
+	clearTimeout(marketWait);
+	marketWait = setTimeout(() => {
+		if (lastShow && asItem(lastShow.item)?.ITID === id) fetchMarket(id);
+	}, 250);
+}
+function fetchMarket(id) {
+	if (marketAsking.has(id)) return;
+	marketAsking.add(id);
+	Promise.resolve(marketFn(id)).then(data => {
+		marketCache.set(id, { at: Date.now(), data });
+	}).catch(() => {
+		marketCache.set(id, { at: Date.now() - 90000, data: null });   // tenta de novo em ~30 s
+	}).finally(() => {
+		marketAsking.delete(id);
+		// ainda é o item na tela: redesenha com os dados
+		if (lastShow && asItem(lastShow.item)?.ITID === id && box?.style.display === 'block') {
+			show(lastShow.item, lastShow.x, lastShow.y, lastShow.options);
+		}
+	});
+}
+
+function market(item, options) {
+	if (!marketFn || options.market === false) return null;
+	const id = item.ITID;
+	const hit = marketCache.get(id);
+	if (!hit || Date.now() - hit.at > 120000) askMarket(id);
+	const el = document.createElement('div');
+	el.className = 'market';
+	if (!hit) { el.append(line('Mercado', 'consultando…')); return el; }
+	const m = hit.data;
+	if (!m || !m.P) return null;   // o mercado não negocia este item
+	const head = document.createElement('div');
+	head.className = 'mhead';
+	head.textContent = 'Informação do Mercado';
+	el.append(head);
+	el.append(line('Preço de mercado', `${fmt(m.P)} z`, 'gold'));
+	el.append(line('Menor oferta', m.min ? `${fmt(m.min)} z` : 'ninguém vendendo'));
+	if (m.stock) el.append(line('À venda', `${fmt(m.stock)} un.`));
+	const v = (m.idx - 1000) / 10;
+	if (m.idx && Math.abs(v) >= 0.1) el.append(line('Variação', `${v > 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%`, v > 0 ? 'up' : 'down'));
+	el.append(line('NPC paga', `${fmt(m.npc)} z`));
+	if (item.RefiningLevel || item.slot?.card1) {
+		const n = document.createElement('div');
+		n.className = 'mnote';
+		n.textContent = 'preço do item base (sem refino/carta)';
+		el.append(n);
+	}
+	return el;
+}
+
+function line(label, value, cls) {
+	const row = document.createElement('div');
+	row.className = 'mrow';
+	const a = document.createElement('span');
+	a.textContent = label;
+	const b = document.createElement('b');
+	b.textContent = value;
+	if (cls) b.className = cls;
+	row.append(a, b);
+	return row;
+}
 
 function place(x, y) {
 	const el = ensure();
@@ -104,6 +187,7 @@ export function show(item, x, y, options = {}) {
 	const it = asItem(item);
 	const el = ensure();
 	if (!it) { hide(); return; }
+	lastShow = { item, x, y, options };
 	el.replaceChildren(...sections.map(build => build(it, options)).filter(Boolean));
 	el.style.display = 'block';
 	place(x, y);
@@ -116,8 +200,20 @@ export function move(x, y) {
 
 export function hide() {
 	current = null;
+	lastShow = null;
 	if (box) box.style.display = 'none';
 }
+
+/**
+ * No lugar da caixinha de nome nativa (mochila, Kafra, carrinho): mostra o
+ * tooltip ao lado do slot `el` do item; some quando o mouse sai do slot.
+ */
+export function showAt(item, el, note) {
+	const r = el.getBoundingClientRect();
+	show(item, r.right - 8, r.top - 2, { note });
+	current = el;
+}
+globalThis.__itemTooltip = { showAt, hide };
 
 /**
  * Show the tooltip while the mouse is over `el`. `item` is an id, an item, or
@@ -143,4 +239,4 @@ export function attach(el, item, options = {}) {
 	};
 }
 
-export default { attach, show, move, hide, itemName, asItem, sections };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket };

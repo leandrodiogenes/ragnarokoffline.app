@@ -518,6 +518,8 @@ OnRequest:
 		.@out$ = callsub(S_Meus);
 	} else if (.@op$ == "zdep") {
 		.@out$ = callsub(S_Zeny, 1, atoi(.@atcmd_parameters$[2]));
+	} else if (.@op$ == "info") {
+		.@out$ = callsub(S_Info, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "catids") {
 		.@out$ = "ok|" + $@mc_ids$;
 	} else if (.@op$ == "precos") {
@@ -1084,6 +1086,16 @@ S_BuildIds:
 	}
 	$@mc_ids$ = .@ids$ + "|" + .@cats$;
 	return;
+
+// info <item> -> ok|item|preço de mercado|menor oferta à venda|estoque à venda|
+//   variação (‰ do índice, 1000 = estável)|npc paga|compradores/dia|carta MVP
+// Para o tooltip "Informação do Mercado" (valores do último tick; 0 = sem dado).
+S_Info:
+	.@id = getarg(0);
+	if (!$@mci_r[.@id]) return "ok|" + .@id + "|0";
+	.@I = $@mce_I[.@id];
+	if (.@I <= 0) .@I = 1000000;
+	return "ok|" + .@id + "|" + callsub(S_P, .@id) + "|" + $@mcMin[.@id] + "|" + $@mcS[.@id] + "|" + (.@I / 1000) + "|" + getiteminfo(.@id, ITEMINFO_SELL) + "|" + ($@mci_d[.@id] * .dem / 10000) + "|" + ($@mci_rar[.@id] == 2);
 
 // precos <id,id,...> -> ok|id,preço de mercado;...  (só os que o mercado negocia)
 S_Precos:

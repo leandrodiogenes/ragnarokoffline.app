@@ -176,4 +176,46 @@ def apply(root, rb):
         "    component('MercadoWindow')?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));\n",
         "component('MercadoStreet')?.setTransport", "ExtensionBridge.mjs")
     path.write_text(s, encoding="utf-8")
-    print("installed Mercado street shops (MercadoStreet) + MercadoWindow + MercadoIcon")
+    # ---- Tooltip rico (ItemTooltip, com "Informação do Mercado") no lugar da
+    #      caixinha de nome ao passar o mouse: mochila, Kafra e carrinho ----
+    TIP = "globalThis.__itemTooltip"
+    path = rb / "src/UI/Components/Inventory/InventoryCommon.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_before(
+        s, "\t\tconst root = Component.getRoot();\n\t\tconst overlay = root.querySelector('.overlay');\n\t\tconst rootEl = root.querySelector(`#${name}`) || root;",
+        "\t\t// mercado-central: tooltip rico no lugar da caixinha de nome\n"
+        f"\t\tif ({TIP}) {{ {TIP}.showAt(item, this, `Quantidade: ${{item.count || 1}}`); return; }}\n",
+        "mercado-central: tooltip rico no lugar da caixinha", "InventoryCommon.js (hover)")
+    s, _ = _insert_after(
+        s, "\tfunction onItemOut() {\n\t\tconst root = Component.getRoot();",
+        f"\n\t\t{TIP}?.hide();",
+        f"\tfunction onItemOut() {{\n\t\tconst root = Component.getRoot();\n\t\t{TIP}?.hide();", "InventoryCommon.js (out)")
+    path.write_text(s, encoding="utf-8")
+
+    path = rb / "src/UI/Components/Storage/StorageV3/StorageFilter.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_before(
+        s, "\t\tconst overlay = root.querySelector('.overlay');\n\t\tif (overlay) {\n\t\t\toverlay.style.display = '';\n\t\t\toverlay.style.top = `${itemEl.offsetTop - 10}px`;",
+        "\t\t// mercado-central: tooltip rico no lugar da caixinha de nome\n"
+        f"\t\tif ({TIP}) {{ {TIP}.showAt(item, itemEl, `Quantidade: ${{item.count || 1}}`); return; }}\n",
+        "mercado-central: tooltip rico no lugar da caixinha", "StorageFilter.js (hover)")
+    s, _ = _insert_after(
+        s, "\tonItemOut(root) {",
+        f"\n\t\t{TIP}?.hide();",
+        f"\tonItemOut(root) {{\n\t\t{TIP}?.hide();", "StorageFilter.js (out)")
+    path.write_text(s, encoding="utf-8")
+
+    path = rb / "src/UI/Components/CartItems/CartItems.js"
+    s = path.read_text(encoding="utf-8")
+    s, _ = _insert_before(
+        s, "\tconst root = CartItems.getRoot();\n\tconst overlay = root.querySelector('.overlay');\n\tconst rootEl = root.querySelector('#cartitems') || root;",
+        "\t// mercado-central: tooltip rico no lugar da caixinha de nome\n"
+        f"\tif ({TIP}) {{ {TIP}.showAt(item, this, `Quantidade: ${{item.count || 1}}`); return; }}\n",
+        "mercado-central: tooltip rico no lugar da caixinha", "CartItems.js (hover)")
+    s, _ = _insert_after(
+        s, "function onItemOut() {\n\tconst root = CartItems.getRoot();",
+        f"\n\t{TIP}?.hide();",
+        f"function onItemOut() {{\n\tconst root = CartItems.getRoot();\n\t{TIP}?.hide();", "CartItems.js (out)")
+    path.write_text(s, encoding="utf-8")
+
+    print("installed Mercado street shops (MercadoStreet) + MercadoWindow + MercadoIcon + tooltip de mercado")

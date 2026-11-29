@@ -1088,6 +1088,15 @@ function showTab(name) {
 
 MercadoWindow.setTransport = fn => { ask = fn; };
 
+// "Informação do Mercado" no tooltip de item do jogo inteiro (ItemTooltip):
+// pergunta ao servidor pela mesma fila de pedidos da janela.
+ItemTooltip.setMarket(async id => {
+	if (!ask) return null;
+	const p = (await request(`info ${id}`, 10000)).split('|');
+	if (p[0] !== 'ok' || !+p[2]) return null;
+	return { P: +p[2], min: +p[3], stock: +p[4], idx: +p[5], npc: +p[6], dem: +p[7], mvp: p[8] === '1' };
+});
+
 /** `@@event mercado abrir` abre a janela (o `loja` fica com o MercadoStreet). */
 MercadoWindow.serverEvent = function (text) {
 	const op = String(text || '').trim().split(/\s+/)[0];
