@@ -225,6 +225,20 @@
 #CacadasWindow .cw-obj.boss { border-color: #9a7a35; background: #2d2818; }
 #CacadasWindow .cw-obj.boss .cw-obj-name { color: #ffcf6e; font-weight: bold; }
 #CacadasWindow .cw-note { color: #a99f8a; font-size: 11px; margin-top: 5px; line-height: 1.4; }
+#CacadasWindow .cw-boss-stats { margin-top: 6px; padding: 7px 9px; background: #23272e; border: 1px solid #353941; border-radius: 5px; }
+#CacadasWindow .cw-stats { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
+#CacadasWindow .cw-stats .k { color: #a99f8a; }
+#CacadasWindow .cw-stats .v { color: #f3ead6; }
+#CacadasWindow .cw-stats .v.weak { color: #ffcf6e; }
+#CacadasWindow .cw-map-mobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px; }
+#CacadasWindow .cw-map-mob { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #262b33; border: 1px solid #353941; border-radius: 5px; color: #e9e2d2; font: inherit; text-align: left; cursor: pointer; }
+#CacadasWindow .cw-map-mob:hover { border-color: #8f7748; background: #2d3139; }
+#CacadasWindow .cw-map-mob.selected { border-color: #c9a45a; background: #322c1e; }
+#CacadasWindow .cw-map-mob .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#CacadasWindow .cw-map-mob .cw-lv { color: #a99f8a; font-size: 11px; }
+#CacadasWindow .cw-map-mob .cw-obj-count { color: #a99f8a; font-size: 11px; }
+#CacadasWindow .cw-mobtip { position: absolute; z-index: 1000; min-width: 220px; max-width: 300px; padding: 8px 10px; background: #15181dee; border: 1px solid #8f7748; border-radius: 6px; box-shadow: 0 6px 18px #000a; pointer-events: none; }
+#CacadasWindow .cw-mobtip-title { color: #ffcf6e; font-weight: bold; margin-bottom: 5px; }
 #CacadasWindow .cw-card.frag .cw-card-title { margin-bottom: 4px; }
 
 /* Seções de MVP */

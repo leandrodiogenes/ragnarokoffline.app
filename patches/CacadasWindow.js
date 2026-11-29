@@ -27,7 +27,7 @@ import Camera from 'Renderer/Camera.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
-import { fmt, el, mobName, mapName, parseHunt, huntTitle, minimap, itemIconImg, showItemInfo } from './CacadasShared.js';
+import { fmt, el, mobName, mapName, parseHunt, huntTitle, minimap, itemIconImg, showItemInfo, RACES, SIZES, elementName, elementWeak } from './CacadasShared.js';
 import CacadasAdmin from './CacadasAdmin.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
@@ -428,7 +428,8 @@ function drawDetail() {
 		return;
 	}
 	// Palco: sprite do monstro (ou minimapa, no tipo "qualquer monstro do mapa").
-	$('.cw-stage-label').textContent = h.type === 2
+	hideMobTip();
+	$('.cw-stage-label').textContent = h.type === 2 && !spriteMob
 		? mapName(h.map)
 		: `${mobName(spriteMob)}${levelOf(h, spriteMob) ? ` · Nv ${levelOf(h, spriteMob)}` : ''}`;
 	const stageMap = $('.cw-stage-map');
@@ -459,10 +460,19 @@ function drawDetail() {
 		const showProg = tab === 'active' || (tab === 'week' && h.wstate >= 1);
 		row.append(bar(showProg ? o.done : 0, o.goal));
 		row.append(el('span', 'cw-obj-count', showProg ? `${Math.min(o.done, o.goal)}/${o.goal}` : `${o.goal}×`));
-		if (!o.map) row.addEventListener('click', () => { setSprite(o.id); drawDetail(); });
+		if (!o.map) {
+			row.addEventListener('click', () => { hideMobTip(); setSprite(o.id); drawDetail(); });
+			mobTip(row, o.id);
+		}
 		objs.append(row);
 	}
 	body.append(objs);
+	loadMobs(h.objectives.filter(o => !o.map).map(o => o.id));  // pré-carrega o tooltip
+	// "Qualquer monstro do mapa": lista os inimigos (passe o mouse para ver a ficha)
+	if (h.objectives.some(o => o.map)) {
+		body.append(el('div', 'cw-heading', `Inimigos de ${h.map}`));
+		body.append(mapEnemies(h));
+	}
 
 	// Chefe final (semanais): campeão ou MVP
 	if (h.boss) {
@@ -475,6 +485,7 @@ function drawDetail() {
 			el('span', 'cw-obj-count', bst === 3 ? 'derrotado' : bst === 2 ? 'no mapa' : 'depois dos abates'));
 		if (bm) bossRow.addEventListener('click', () => { setSprite(bm); drawDetail(); });
 		body.append(bossRow);
+		if (bm) body.append(bossStats(bm, h.boss.kind === 'm' ? 'm' : 'c'));
 		body.append(el('div', 'cw-note', h.boss.kind === 'm'
 			? `Ao completar os abates, invoque o MVP no mapa ${h.map} e derrote-o. Recompensa extra: ${h.boss.frags} fragmento(s) de ${mobName(h.boss.mob)} (${week.need || 5} = 1 card).`
 			: `Ao completar os abates, invoque o campeão no mapa ${h.map}: uma versão bem mais forte do monstro. Derrote-o para entregar.`));
@@ -593,7 +604,7 @@ function drawDetail() {
 	}
 }
 
-function levelOf(h, id) { return h.objectives.find(o => o.id === id)?.level || 0; }
+function levelOf(h, id) { return h.objectives.find(o => o.id === id)?.level || mobCache.get(mobKey(id))?.lv || 0; }
 
 function rewardChip(label, value) {
 	const chip = el('div', 'cw-reward');
@@ -749,6 +760,136 @@ function bossMob(h) {
 	const objs = h.objectives.filter(o => !o.map);
 	if (!objs.length) return 0;
 	return objs.reduce((a, b) => (b.level > a.level ? b : a)).id;
+}
+// ---- Ficha dos monstros (nível, HP, EXP, raça, elemento, fraqueza, tamanho) ----
+// Cache por "id:tipo" ('' = monstro normal; m/c = chefe, HP com o % da caçada).
+const mobCache = new Map();
+const mobLoading = new Map(); // "ids:tipo" -> Promise
+function mobKey(id, kind = '') { return `${id}:${kind}`; }
+/** Busca no servidor as fichas que faltam (em lotes de 30). */
+function loadMobs(ids, kind = '') {
+	const missing = [...new Set(ids.filter(id => id > 0 && !mobCache.has(mobKey(id, kind))))];
+	if (!missing.length || !ask) return Promise.resolve();
+	const jobs = [];
+	for (let i = 0; i < missing.length; i += 30) {
+		const chunk = missing.slice(i, i + 30);
+		const lk = `${chunk.join(',')}:${kind}`;
+		if (!mobLoading.has(lk)) {
+			mobLoading.set(lk, Promise.resolve(ask(CMD, `mobinfo ${chunk.join(',')}${kind ? ` ${kind}` : ''}`, 8000))
+				.then(text => {
+					const r = String(text).split('|');
+					if (r[0] !== 'ok') return;
+					for (const t of (r[1] || '').split('~').filter(Boolean)) {
+						const [id, lv, hp, bexp, jexp, race, ele, size] = t.split(':').map(Number);
+						mobCache.set(mobKey(id, kind), { id, lv, hp, bexp, jexp, race, ele, size });
+					}
+				})
+				.catch(() => {})
+				.finally(() => mobLoading.delete(lk)));
+		}
+		jobs.push(mobLoading.get(lk));
+	}
+	return Promise.all(jobs);
+}
+function mobStatsGrid(m) {
+	const stats = el('div', 'cw-stats');
+	const stat = (k, v, cls) => stats.append(el('span', 'k', k), el('span', 'v' + (cls ? ' ' + cls : ''), v));
+	stat('Nível', String(m.lv));
+	stat('HP', fmt(m.hp));
+	stat('EXP base', fmt(m.bexp));
+	stat('EXP classe', fmt(m.jexp));
+	stat('Raça', RACES[m.race] || String(m.race));
+	stat('Elemento', elementName(m.ele));
+	const weak = elementWeak(m.ele);
+	stat('Fraco a', weak.length ? weak.map(w => `${w.name} (${w.pct}%)`).join(', ') : 'nenhum elemento', 'weak');
+	stat('Tamanho', SIZES[m.size] || String(m.size));
+	return stats;
+}
+/** Ficha fixa no detalhe (usada no chefe). */
+function bossStats(mob, kind) {
+	const box = el('div', 'cw-boss-stats');
+	box.append(el('div', 'cw-note', 'Lendo os dados do chefe...'));
+	loadMobs([mob], kind).then(() => {
+		const m = mobCache.get(mobKey(mob, kind));
+		if (!m) { box.remove(); return; }
+		box.replaceChildren(mobStatsGrid(m), el('div', 'cw-note', 'HP já com o ajuste da caçada. EXP por abate, já com o rate do servidor.'));
+	});
+	return box;
+}
+// Tooltip ao passar o mouse num monstro (objetivos e inimigos do mapa).
+let tipFor = null;
+function mobTip(target, id) {
+	target.addEventListener('mouseenter', () => showMobTip(target, id));
+	target.addEventListener('mouseleave', () => { if (tipFor === target) hideMobTip(); });
+}
+function hideMobTip() {
+	tipFor = null;
+	const t = $('.cw-mobtip');
+	if (t) t.remove();
+}
+function showMobTip(target, id) {
+	tipFor = target;
+	const win = $('#CacadasWindow');
+	if (!win) return;
+	let tip = $('.cw-mobtip');
+	if (!tip) { tip = el('div', 'cw-mobtip'); win.append(tip); }
+	const fill = () => {
+		if (tipFor !== target) return;
+		const m = mobCache.get(mobKey(id));
+		const lvl = m ? ` · Nv ${m.lv}` : '';
+		tip.replaceChildren(el('div', 'cw-mobtip-title', `${mobName(id)}${lvl}`),
+			m ? mobStatsGrid(m) : el('div', 'cw-note', 'Lendo os dados...'));
+		// posição: ao lado do item, dentro da janela (a janela pode estar escalada)
+		const wr = win.getBoundingClientRect(), tr = target.getBoundingClientRect();
+		const scale = (wr.width / win.offsetWidth) || 1;
+		const tw = tip.offsetWidth, th = tip.offsetHeight;
+		let x = (tr.left - wr.left) / scale - tw - 8;
+		if (x < 4) x = (tr.right - wr.left) / scale + 8;
+		x = Math.max(4, Math.min(x, win.offsetWidth - tw - 4));
+		let y = (tr.top - wr.top) / scale;
+		y = Math.max(4, Math.min(y, win.offsetHeight - th - 4));
+		tip.style.left = `${x}px`;
+		tip.style.top = `${y}px`;
+	};
+	fill();
+	if (!mobCache.has(mobKey(id))) loadMobs([id]).then(fill);
+}
+// Inimigos de um mapa (caçada "qualquer monstro do mapa"): "id:qtd:nv".
+const mapMobCache = new Map(); // mapa -> Promise<[{id, qty, lv}]>
+function loadMapMobs(map) {
+	if (!mapMobCache.has(map)) {
+		const p = (ask ? Promise.resolve(ask(CMD, `mapmobs ${map}`, 8000)) : Promise.reject(Error('sem servidor')))
+			.then(text => {
+				const r = String(text).split('|');
+				if (r[0] !== 'ok') return [];
+				return (r[2] || '').split(',').filter(Boolean).map(t => {
+					const [id, qty, lv] = t.split(':').map(Number);
+					return { id, qty, lv };
+				}).sort((a, b) => a.lv - b.lv || b.qty - a.qty);
+			})
+			.catch(() => { mapMobCache.delete(map); return []; });
+		mapMobCache.set(map, p);
+	}
+	return mapMobCache.get(map);
+}
+function mapEnemies(h) {
+	const box = el('div', 'cw-map-mobs');
+	box.append(el('div', 'cw-note', 'Lendo os monstros do mapa...'));
+	loadMapMobs(h.map).then(list => {
+		if (!list.length) { box.replaceChildren(el('div', 'cw-note', 'Não achei a lista de monstros deste mapa.')); return; }
+		loadMobs(list.map(m => m.id));  // pré-carrega as fichas do tooltip
+		box.replaceChildren();
+		for (const m of list) {
+			const row = el('button', 'cw-map-mob');
+			if (m.id === spriteMob) row.classList.add('selected');
+			row.append(el('span', 'cw-obj-name', mobName(m.id)), el('span', 'cw-lv', `Nv ${m.lv}`), el('span', 'cw-obj-count', `${m.qty}×`));
+			row.title = '';
+			row.addEventListener('click', () => { hideMobTip(); setSprite(m.id); drawDetail(); });
+			mobTip(row, m.id);
+			box.append(row);
+		}
+	});
+	return box;
 }
 async function wsend(op, index, okText) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }

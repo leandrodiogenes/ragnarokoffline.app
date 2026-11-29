@@ -239,3 +239,25 @@ export function classListName(key) {
 export const RACES = ['Amorfo', 'Morto-vivo', 'Bruto', 'Planta', 'Inseto', 'Peixe', 'Demônio', 'Humanoide', 'Anjo', 'Dragão'];
 export const ELEMENTS = ['Neutro', 'Água', 'Terra', 'Fogo', 'Vento', 'Veneno', 'Sagrado', 'Sombrio', 'Fantasma', 'Maldito'];
 export const SIZES = ['Pequeno', 'Médio', 'Grande'];
+
+// Fraquezas por elemento de defesa (tabela renewal do servidor, db/re/attr_fix.yml):
+// [nível 1..4][elemento] = "atacante:dano%;..." só com dano > 100%, do maior pro menor.
+const WEAK = [
+	['', '5:150;4:150', '5:150;3:150', '5:150;1:150', '5:150;2:150', '4:150;3:150;2:150;1:150', '9:125;7:125', '6:125', '8:125', '6:125;3:125'],
+	['', '4:175;5:150', '3:175;5:150', '1:175;5:150', '2:175;5:150', '4:150;3:150;2:150;1:150', '9:150;7:150', '6:150', '8:150;9:125', '6:150;3:150;8:125'],
+	['', '4:200;5:125', '3:200;5:125', '1:200;5:125', '2:200;5:125', '4:125;3:125;2:125;1:125', '9:175;7:175', '6:175', '8:175;9:150', '6:175;3:175;8:150'],
+	['', '4:200;5:125', '3:200;5:125', '1:200;5:125', '2:200;5:125', '4:125;3:125;2:125;1:125', '9:200;7:200', '6:200', '8:200;9:175', '6:200;3:200;8:175'],
+];
+/** Elemento do monstro (valor de MOB_ELEMENT: elemento + nível×20) -> "Terra 1". */
+export function elementName(ele) {
+	const e = ele % 20, lv = Math.max(1, Math.min(4, Math.floor(ele / 20) || 1));
+	return `${ELEMENTS[e] || e} ${lv}`;
+}
+/** Elementos que causam mais dano nele: [{ name, pct }], do maior pro menor. */
+export function elementWeak(ele) {
+	const e = ele % 20, lv = Math.max(1, Math.min(4, Math.floor(ele / 20) || 1));
+	return (WEAK[lv - 1]?.[e] || '').split(';').filter(Boolean).map(t => {
+		const [a, pct] = t.split(':').map(Number);
+		return { name: ELEMENTS[a], pct };
+	});
+}

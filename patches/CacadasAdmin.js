@@ -466,7 +466,8 @@ async function showPreview(kind, id) {
 		add.append(numberInput(qty, v => { qty = v; }, { min: 1, max: 30000, width: 70 }));
 		if (mode === 'rules') {
 			add.append(button('+ Itens da faixa', 'ca-btn primary', () => addItem(id, qty), 'Adiciona à faixa de nível selecionada na coluna ao lado'),
-				button('+ Extra do desafio', 'ca-btn', () => addChallengeItem(id, qty), 'Adiciona aos itens extras das caçadas desafio'));
+				button('+ Extra do desafio', 'ca-btn', () => addChallengeItem(id, qty), 'Adiciona aos itens extras das caçadas desafio'),
+				button('+ Caixa de MVP', 'ca-btn', () => addMvpBox(id, qty), 'Adiciona à lista de caixas das caçadas de MVP'));
 		} else {
 			add.append(button('+ Recompensa', 'ca-btn primary', () => addItem(id, qty), 'Adiciona este item às recompensas da caçada em edição'));
 		}
@@ -1061,6 +1062,15 @@ async function loadRules() {
 	rules.party_kills = p[47] === undefined ? 1 : +p[47];  // abates do grupo contam
 	rules.wk_rr = p[48] === undefined ? 2 : +p[48];  // trocas das semanais por semana
 	rules.mvp_hp = +p[49] || 100;  // HP do MVP invocado pela caçada, %
+	// caixa extra das caçadas com chefe MVP: item (0 = sem) e faixa diária/semanal
+	rules.mvpbox = (p[50] && p[50] !== '-' ? p[50] : '').split(',').filter(Boolean).map(t => {
+		const [id, qty, w] = t.split(':').map(Number);
+		return { id, qty: qty || 1, w: w === undefined ? 1 : w };
+	});
+	rules.d_box_min = p[51] === undefined ? 1 : +p[51] || 0;
+	rules.d_box_max = p[52] === undefined ? 3 : +p[52] || 0;
+	rules.wk_box_min = p[53] === undefined ? 1 : +p[53] || 0;
+	rules.wk_box_max = p[54] === undefined ? 3 : +p[54] || 0;
 	// listas de itens da semanal: "índice#alvos=itens~..." (alvos: -1 todas, família, 100000+classe)
 	rules.wi = (p[39] || '').split('~').filter(Boolean).map(t => {
 		const [head, items = '', cnt = ''] = t.split('=');
@@ -1349,14 +1359,34 @@ function drawRules() {
 		ruleRow('Vagas do catálogo semanal', 'o resto é gerado', num('wk_cat', 100), '%'),
 		ruleRow('Fragmentos por card', 'troca na aba Fragmentos da janela', num('frag_need', 100, 1)),
 		ruleRow('Semanais de MVP', 'vagas na seção de MVP (catálogo semanal com chefe MVP)', num('wk_mvp_n', 5)),
-		ruleRow('Chance de cada semanal de MVP', 'por vaga, a cada semana', num('wk_mvp_pct', 100), '%'));
+		ruleRow('Chance de cada semanal de MVP', 'por vaga, a cada semana', num('wk_mvp_pct', 100), '%'),
+		ruleRow('Caixas por semanal de MVP', 'mínimo – máximo, sorteadas em cada semanal de MVP (a lista fica em "MVP no quadro do dia")', num('wk_box_min', 100), '–', num('wk_box_max', 100)));
 	box.append(sw);
 
 	// MVP no quadro do dia
 	const sm = section('♛', 'MVP no quadro do dia', 'Seção separada no Quadro do dia, com caçadas do catálogo DIÁRIO que têm um MVP como chefe final (dão fragmentos dele).');
 	sm.append(
 		ruleRow('Caçadas de MVP', 'vagas na seção, por rodada', num('d_mvp_n', 5)),
-		ruleRow('Chance de cada uma', 'por vaga, a cada rodada', num('d_mvp_pct', 100), '%'));
+		ruleRow('Chance de cada uma', 'por vaga, a cada rodada', num('d_mvp_pct', 100), '%'),
+		ruleRow('Caixas por caçada de MVP', 'mínimo – máximo, sorteadas da lista abaixo em cada caçada de MVP do dia', num('d_box_min', 100), '–', num('d_box_max', 100)));
+	// Lista das caixas (vale para as diárias e as semanais com chefe MVP)
+	sm.append(el('div', 'ca-note', 'Caixas das caçadas de MVP (diárias e semanais): cada caixa sorteada sai desta lista pelo peso, podendo repetir.'));
+	const bxTotal = rules.mvpbox.reduce((t, it) => t + Math.max(0, it.w), 0);
+	const bxRows = el('div', 'ca-rows');
+	for (const it of rules.mvpbox) {
+		const r = el('div', 'ca-row');
+		const name = el('span', 'ca-r-name link', clientItem(it.id)?.name || `Item #${it.id}`);
+		name.addEventListener('click', () => showPreview('item', it.id));
+		r.append(itemIconImg(it.id, 'ca-icon'), name,
+			field('qtd', numberInput(it.qty, v => { it.qty = v; dirty(); }, { min: 1, max: 30000, width: 60 })),
+			field('peso', numberInput(it.w, v => { it.w = v; dirty(); drawRules(); }, { max: 1000, width: 52 })),
+			el('span', 'ca-pct', bxTotal ? `${Math.round(Math.max(0, it.w) * 100 / bxTotal)}%` : '—'),
+			button('×', 'ca-x', () => { rules.mvpbox = rules.mvpbox.filter(x => x !== it); dirty(); drawRules(); }, 'Remover'));
+		ItemTooltip.attach(r.firstChild, it.id);
+		bxRows.append(r);
+	}
+	if (!rules.mvpbox.length) bxRows.append(el('div', 'ca-hint', 'Sem caixas: as caçadas de MVP não dão caixa. Busque um item à esquerda e use "+ Caixa de MVP".'));
+	sm.append(bxRows);
 	box.append(sm);
 
 	// Prévia
@@ -1396,6 +1426,7 @@ function drawRules() {
 async function saveRules() {
 	if (rules.c1a > rules.c1b || rules.c2a > rules.c2b || rules.c3a > rules.c3b) { message('Em cada quantidade, o mínimo precisa ser ≤ o máximo.', 'error'); return; }
 	if (rules.itn_min > rules.itn) { message('Itens por caçada: o mínimo precisa ser ≤ o máximo.', 'error'); return; }
+	if (rules.d_box_min > rules.d_box_max || rules.wk_box_min > rules.wk_box_max) { message('Caixas de MVP: o mínimo precisa ser ≤ o máximo.', 'error'); return; }
 	if (rules.psingle + rules.pmap > 100) { message('% de um monstro + % de mapa não pode passar de 100.', 'error'); return; }
 	try {
 		await request('adm_rules_set', RULE_KEYS.map(k => rules[k] | 0).join(' '));
@@ -1404,8 +1435,11 @@ async function saveRules() {
 		if (list.length > 180) { message('Lista de buffs grande demais. Tire alguns.', 'error'); return; }
 		const chit = rules.chitems.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
 		if (chit.length > 150) { message('Itens extras do desafio demais. Tire alguns.', 'error'); return; }
+		const mbx = rules.mvpbox.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
+		if (mbx.length > 180) { message('Caixas de MVP demais. Tire algumas.', 'error'); return; }
 		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'} ${rules.chitn | 0} ${chit || '-'}`);
-		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills', 'wk_rr', 'mvp_hp']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
+		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills', 'wk_rr', 'mvp_hp', 'd_box_min', 'd_box_max', 'wk_box_min', 'wk_box_max']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
+		await request('adm_mvpbox_set', mbx || '-');
 		await loadRules();
 		sim = null;
 		drawAll();
@@ -1475,6 +1509,15 @@ function addChallengeItem(id, qty) {
 	rulesDirty = true;
 	drawRules();
 	message(`${clientItem(id)?.name || `Item #${id}`} nos extras do desafio (clique em Salvar regras).`, 'ok');
+}
+
+function addMvpBox(id, qty) {
+	if (!rules) return;
+	const existing = rules.mvpbox.find(i => i.id === id);
+	if (existing) existing.qty = qty; else rules.mvpbox.push({ id, qty, w: 1 });
+	rulesDirty = true;
+	drawRules();
+	message(`${clientItem(id)?.name || `Item #${id}`} nas caixas de MVP (clique em Salvar regras).`, 'ok');
 }
 
 /** "Arqueiro, Caçador, Mago +2" */
