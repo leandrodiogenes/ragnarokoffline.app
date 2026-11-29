@@ -197,4 +197,14 @@
 #MercadoWindow .mw-tag.O { background: #23384d; color: #a8d2ff; }
 #MercadoWindow .mw-tag.X { background: #44282a; color: #ffb3a8; }
 
+/* ---- Abas de categoria (Armazém / Vender), como as do inventário ---- */
+#MercadoWindow .mw-ctabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid #30333a; }
+#MercadoWindow .mw-ctab {
+	padding: 5px 12px; border: 1px solid #4b4a46; border-bottom: none; border-radius: 6px 6px 0 0;
+	background: #23272e; color: #bdb4a2; font: bold 11.5px Arial, sans-serif; cursor: pointer;
+}
+#MercadoWindow .mw-ctab:hover { background: #2d323a; }
+#MercadoWindow .mw-ctab.on { background: #3a3326; border-color: #c9a35a; color: #ffe3a3; }
+#MercadoWindow .mw-ctab em { font-style: normal; color: #8f877a; font-weight: normal; margin-left: 4px; }
+
 /* ---- Botão flutuante ---- */

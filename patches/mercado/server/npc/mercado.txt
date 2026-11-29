@@ -540,7 +540,7 @@ S_Inv:
 			.@opts$ += .@oi + "." + getd("@inventorylist_option_value" + .@o + "[" + .@j + "]") + "." + getd("@inventorylist_option_parameter" + .@o + "[" + .@j + "]");
 		}
 		if (.@out$ != "") .@out$ += ";";
-		.@out$ += (@inventorylist_idx[.@j] + 2) + ":" + @inventorylist_id[.@j] + ":" + @inventorylist_amount[.@j] + ":" + @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + .@opts$;
+		.@out$ += (@inventorylist_idx[.@j] + 2) + ":" + @inventorylist_id[.@j] + ":" + @inventorylist_amount[.@j] + ":" + @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + .@opts$ + ":" + getiteminfo(@inventorylist_id[.@j], ITEMINFO_TYPE);
 	}
 	return "ok|" + .@out$;
 
@@ -941,7 +941,9 @@ S_WhList:
 	.@out$ = "ok|" + .@k + "|" + .whmax + "|" + Zeny + "|";
 	for (.@j = 0; .@j < .@k; .@j++) {
 		if (.@j) .@out$ += ";";
-		.@out$ += .@k$[.@j] + ":" + modstore_get("account", "w." + .@k$[.@j], "");
+		.@wr$ = modstore_get("account", "w." + .@k$[.@j], "");
+		// + tipo do item no fim (abas da janela)
+		.@out$ += .@k$[.@j] + ":" + .@wr$ + ":" + getiteminfo(atoi(.@wr$), ITEMINFO_TYPE);
 	}
 	return .@out$;
 

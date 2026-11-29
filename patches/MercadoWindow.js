@@ -97,12 +97,12 @@ function parseOptions(text) {
 }
 
 /** O item como o inventário o guarda (nome com refino/cartas, tooltip). */
-function asClientItem(id, refine, attr, cards, opts, count) {
+function asClientItem(id, refine, attr, cards, opts, count, type) {
 	return {
 		ITID: id, IsIdentified: 1, IsDamaged: 0, count: count || 1,
 		RefiningLevel: refine || 0, attribute: attr || 0,
 		slot: { card1: cards[0] || 0, card2: cards[1] || 0, card3: cards[2] || 0, card4: cards[3] || 0 },
-		Options: parseOptions(opts), type: DB.getItemInfo(id)?.type
+		Options: parseOptions(opts), type: Number.isFinite(type) ? type : DB.getItemInfo(id)?.type
 	};
 }
 
@@ -344,7 +344,7 @@ async function refreshWh(quiet) {
 		wh = (p[4] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(':');
 			// chave:item:qtd:refino:atributo:c1:c2:c3:c4:opções
-			return { key: c[0], item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2]) };
+			return { key: c[0], item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
 		});
 		if (!quiet) message(`${fmt(wh.length)} de ${fmt(whMax)} slots usados no Armazém do Mercado.`);
 		drawWh();
@@ -352,11 +352,12 @@ async function refreshWh(quiet) {
 }
 
 function drawWh() {
-	const grid = $('.mw-grid');
+	const grid = $('.mw-whgrid');
 	if (!grid) return;
 	const q = ($('.mw-whsearch')?.value || '').trim().toLowerCase();
 	grid.textContent = '';
-	const list = wh.filter(w => !q || itemName(w.item).toLowerCase().includes(q));
+	drawCatTabs('wh', wh.map(w => w.item), drawWh);
+	const list = wh.filter(w => inTab('wh', w.item) && (!q || itemName(w.item).toLowerCase().includes(q)));
 	if (!list.length) {
 		const empty = el('div', 'mw-empty', wh.length ? 'Nada com esse nome.' : 'Vazio. Compre pela aba Comprar ou arraste itens da mochila para cá.');
 		empty.style.gridColumn = '1 / -1';
@@ -390,6 +391,32 @@ function drawWh() {
 			take(w.key, w.item.count || 1);
 		});
 		grid.append(cell);
+	}
+}
+
+// Abas de categoria do Armazém e do seletor do Vender (como as do inventário).
+// Tipos do item (rAthena): 0 cura, 2 usável, 11 uso c/ atraso, 18 cash -> Itens;
+// 4 armadura, 5 arma, 8 equip. de pet, 10 munição, 12 sombra -> Equip.; 6 carta.
+const CAT_TABS = [['all', 'Tudo'], ['use', 'Itens'], ['equip', 'Equip.'], ['card', 'Cartas'], ['etc', 'Etc.']];
+const catTab = { wh: 'all', sell: 'all' };
+function itemTab(item) {
+	const t = item?.type;
+	if ([0, 2, 11, 18].includes(t)) return 'use';
+	if ([4, 5, 8, 10, 12].includes(t)) return 'equip';
+	if (t === 6) return 'card';
+	return 'etc';
+}
+function inTab(which, item) { return catTab[which] === 'all' || itemTab(item) === catTab[which]; }
+function drawCatTabs(which, items, redraw) {
+	const box = root()?.querySelector(`.mw-ctabs[data-for="${which}"]`);
+	if (!box) return;
+	box.textContent = '';
+	for (const [key, label] of CAT_TABS) {
+		const n = key === 'all' ? items.length : items.filter(it => itemTab(it) === key).length;
+		const b = el('button', `mw-ctab${catTab[which] === key ? ' on' : ''}`);
+		b.append(document.createTextNode(label), el('em', '', fmt(n)));
+		b.addEventListener('click', () => { catTab[which] = key; redraw(); });
+		box.append(b);
 	}
 }
 
@@ -431,7 +458,7 @@ async function deposit(index, n) {
 function onGridDrop(event) {
 	event.preventDefault();
 	event.stopImmediatePropagation();
-	$('.mw-grid')?.classList.remove('dropping');
+	$('.mw-whgrid')?.classList.remove('dropping');
 	let data;
 	try { data = JSON.parse(event.dataTransfer.getData('Text')); } catch (e) { return; }
 	if (data?.type !== 'item' || data.from !== 'Inventory' || !data.data) return;
@@ -477,7 +504,7 @@ async function refreshSell() {
 			if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
 			sellItems = (p[1] || '').split(';').filter(Boolean).map(r => {
 				const c = r.split(':');
-				return { key: `m${c[0]}`, item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2]) };
+				return { key: `m${c[0]}`, item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
 			});
 		} else {
 			await refreshWh(true);
@@ -493,7 +520,8 @@ function drawSellGrid() {
 	if (!grid) return;
 	const q = ($('.mw-sellsearch')?.value || '').trim().toLowerCase();
 	grid.textContent = '';
-	const list = sellItems.filter(s => !q || itemName(s.item).toLowerCase().includes(q));
+	drawCatTabs('sell', sellItems.map(x => x.item), drawSellGrid);
+	const list = sellItems.filter(s => inTab('sell', s.item) && (!q || itemName(s.item).toLowerCase().includes(q)));
 	if (!list.length) {
 		const empty = el('div', 'mw-empty', sellItems.length ? 'Nada com esse nome.' : 'Nada que possa ser anunciado aqui.');
 		empty.style.gridColumn = '1 / -1';
@@ -802,7 +830,7 @@ MercadoWindow.init = function () {
 	$('.mw-do-go').addEventListener('click', createOrder);
 	// o jogo não pode ler as teclas digitadas na busca
 	root().querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => e.stopPropagation()));
-	const grid = $('.mw-grid');
+	const grid = $('.mw-whgrid');
 	grid.addEventListener('dragover', e => { e.preventDefault(); grid.classList.add('dropping'); });
 	grid.addEventListener('dragleave', () => grid.classList.remove('dropping'));
 	grid.addEventListener('drop', onGridDrop);
