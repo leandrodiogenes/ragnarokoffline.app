@@ -59,10 +59,35 @@
 .tip .rune i { font-style: normal; color: #b49bff; font-size: 10px; }
 .tip .rune .rt { flex: 1; color: #f0f0f0; }
 .tip .rune b { font-size: 10.5px; font-weight: bold; color: #b49bff; }
-.tip .rune.t1 i, .tip .rune.t1 b { color: #c8c8c8; }
-.tip .rune.t2 i, .tip .rune.t2 b { color: #7ee08f; }
-.tip .rune.t3 i, .tip .rune.t3 b { color: #b49bff; }
-.tip .rune.t4 i, .tip .rune.t4 b { color: #ffb347; }
+/* mesmas cores de raridade da Oficina de Afixos (.aw-tier-1..4) */
+.tip .rune.t1 i, .tip .rune.t1 > b { color: #d0d8de; }
+.tip .rune.t2 i, .tip .rune.t2 > b { color: #8bd8a1; }
+.tip .rune.t3 i, .tip .rune.t3 > b { color: #81baff; }
+.tip .rune.t4 i, .tip .rune.t4 > b { color: #d6a2f9; }
+
+/* Runas × banco da Oficina de Afixos */
+.tip .rhead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.tip .rsum { display: flex; gap: 4px; font-size: 10.5px; }
+.tip .rsum span { border-radius: 3px; padding: 0 5px; }
+.tip .rsum .s-new { background: #3a2f0f; color: #ffcf4a; }
+.tip .rsum .s-up { background: #163222; color: #5fe08a; }
+.tip .rsum .s-none { color: #8a8a8a; }
+.tip .rune { flex-wrap: wrap; margin: 0 -6px; padding: 2px 6px 2px 3px; border-left: 3px solid transparent; }
+.tip .rune .bk { flex-basis: 100%; display: flex; justify-content: space-between; padding-left: 16px; font-size: 10.5px; color: #8a8a8a; }
+.tip .rune .bk b { color: #c8c8c8; }
+.tip .rune .bk b.lo { color: #5fe08a; }
+.tip .rune .bk b.hi { color: #ff8f8f; }
+.tip .rune .badge { font-style: normal; font-size: 9.5px; font-weight: bold; border-radius: 3px; padding: 0 4px; margin-left: 5px; vertical-align: 1px; white-space: nowrap; }
+.tip .rune.new { border-left-color: #ffcf4a; background: linear-gradient(90deg, #ffcf4a1a, transparent 75%); }
+.tip .rune.new .badge { background: #ffcf4a; color: #1d2027; }
+.tip .rune.up { border-left-color: #5fe08a; background: linear-gradient(90deg, #5fe08a17, transparent 75%); }
+.tip .rune.up .badge { background: #5fe08a; color: #10241a; }
+.tip .rune.eq { border-left-color: #6b7280; }
+.tip .rune.eq .badge { background: #3e424b; color: #c9ced8; }
+.tip .rune.down { border-left-color: #7a3b3b; }
+.tip .rune.down .rt { color: #b0b4bc; }
+.tip .rune.down .badge { background: #4a2626; color: #ff8f8f; }
+.tip .rbank { text-align: right; font-size: 10.5px; color: #8a8a8a; margin-top: 2px; }
 
 /* rodapé (quantidade etc.) */
 .tip .note { color: #9a9a9a; font-size: 11px; margin-top: 7px; }

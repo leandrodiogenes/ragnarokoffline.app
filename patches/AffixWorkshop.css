@@ -144,3 +144,35 @@ button:disabled{opacity:.42;cursor:default}
 .aw-help-content p{margin:5px 0 0;line-height:1.5}.aw-help-content ol{margin:5px 0 7px;padding-left:20px;line-height:1.5}
 .aw-help-content li{margin-bottom:3px}.aw-help-content b{color:#f5d595}
 .aw-help-foot{padding:9px 14px;border-top:1px solid #67563c;text-align:right}.aw-help-done{background:#2767ad;border-color:#79b8ef;color:white;font-weight:bold}
+
+/* Extração: afixos × banco (mesmo visual do tooltip de item) */
+.aw-option-group b.aw-cmp-head{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.aw-cmp-sum{display:flex;gap:4px;font-size:10.5px;font-weight:normal}
+.aw-cmp-sum span{border-radius:3px;padding:0 5px}
+.aw-cmp-sum .s-new{background:#3a2f0f;color:#ffcf4a}
+.aw-cmp-sum .s-up{background:#163222;color:#5fe08a}
+.aw-cmp-sum .s-none{color:#8a8a8a}
+.aw-option.aw-cmp-new,.aw-option.aw-cmp-up,.aw-option.aw-cmp-eq,.aw-option.aw-cmp-down{border-left-width:3px}
+.aw-option.aw-cmp-new{border-left-color:#ffcf4a}
+.aw-option.aw-cmp-up{border-left-color:#5fe08a}
+.aw-option.aw-cmp-eq{border-left-color:#6b7280}
+.aw-option.aw-cmp-down{border-left-color:#7a3b3b}
+.aw-option.aw-cmp-down>span:first-child{opacity:.7}
+.aw-cmp-badge{font-style:normal;font-size:9.5px;font-weight:bold;border-radius:3px;padding:0 4px;margin-left:5px;vertical-align:1px;white-space:nowrap}
+.aw-cmp-new .aw-cmp-badge{background:#ffcf4a;color:#1d2027}
+.aw-cmp-up .aw-cmp-badge{background:#5fe08a;color:#10241a}
+.aw-cmp-eq .aw-cmp-badge{background:#3e424b;color:#c9ced8}
+.aw-cmp-down .aw-cmp-badge{background:#4a2626;color:#ff8f8f}
+.aw-cmp-line{display:flex;justify-content:space-between;margin-top:2px;font-size:10.5px;color:#8a96a0}
+.aw-cmp-best{color:#c8c8c8}
+.aw-cmp-best.lo{color:#5fe08a}
+.aw-cmp-best.hi{color:#ff8f8f}
+
+/* Listagem: afixos × banco */
+.aw-row-text .aw-cmp-sum{margin-top:3px;flex-wrap:wrap}
+.aw-row-affix.aw-cmp-new,.aw-row-affix.aw-cmp-up,.aw-row-affix.aw-cmp-eq,.aw-row-affix.aw-cmp-down{border-left:3px solid transparent;padding-left:3px;margin-left:-6px}
+.aw-row-affix.aw-cmp-new{border-left-color:#ffcf4a;background:linear-gradient(90deg,#ffcf4a14,transparent 70%)}
+.aw-row-affix.aw-cmp-up{border-left-color:#5fe08a;background:linear-gradient(90deg,#5fe08a12,transparent 70%)}
+.aw-row-affix.aw-cmp-eq{border-left-color:#6b7280}
+.aw-row-affix.aw-cmp-down{border-left-color:#7a3b3b}
+.aw-row-affix.aw-cmp-down .aw-row-affix-name>span:first-child{opacity:.7}

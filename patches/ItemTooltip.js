@@ -237,23 +237,84 @@ function cards(item) {
 }
 
 const TIER = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
+
+// ---------------------------------------------------------------------------
+// Banco de afixos (Oficina de Afixos). A Oficina registra um provedor que
+// devolve { entries: Map('<id>_<valor>_<param>' -> unidades), used, limit } ou
+// null enquanto não carregou. Sem provedor/dados, as runas ficam sem selo
+// (nunca um "NOVO" falso). Todos os afixos do pool são "maior = melhor".
+// ---------------------------------------------------------------------------
+let bankFn = null;
+let bankIndexOf = null, bankIndex = null;   // índice por id_param, refeito quando o Map muda
+export function setAffixBank(fn) { bankFn = fn; }
+
+function bankLookup(entries) {
+	if (bankIndexOf === entries && bankIndex) return bankIndex;
+	bankIndex = new Map();
+	for (const [key, qty] of entries) {
+		const [id, value, param] = key.split('_').map(Number);
+		const k = `${id}_${param}`;
+		const cur = bankIndex.get(k) || { best: -Infinity, units: 0 };
+		cur.units += qty;
+		if (value > cur.best) cur.best = value;
+		bankIndex.set(k, cur);
+	}
+	bankIndexOf = entries;
+	return bankIndex;
+}
+const isPct = id => { try { return /%%|%$/.test(String(DB.getOptionName(id) || '')); } catch (e) { return false; } };
+
 function runes(item) {
 	const opts = (item.Options || []).filter(o => o && o.index > 0);
 	if (!opts.length) return null;
+	const bank = bankFn ? bankFn() : null;
+	const index = bank?.entries ? bankLookup(bank.entries) : null;
 	const wrap = el('div', 'runes');
-	wrap.append(el('div', 'sec', 'Runas'));
+	const head = el('div', 'sec rhead');
+	head.append(el('span', '', 'Runas'));
 	const box2 = el('div', 'rbox');
+	let news = 0, ups = 0;
 	for (const o of opts) {
 		let text;
 		try { text = String(DB.getOptionName(o.index) || `Opção #${o.index}`).replace('%d', o.value).replace('%%', '%'); }
 		catch (e) { text = `Opção #${o.index} ${o.value}`; }
 		const tier = affixMeta?.[o.index]?.forge?.[0] || 0;
 		const row = el('div', `rune t${tier}`);
-		row.append(el('i', '', '◆'), el('span', 'rt', strip(text)));
+		const rt = el('span', 'rt', strip(text));
+		row.append(el('i', '', '◆'), rt);
 		if (tier) row.append(el('b', '', TIER[tier]));
+		if (index) {
+			const have = index.get(`${o.index}_${Number(o.param) || 0}`);
+			const value = Number(o.value) || 0;
+			const unit = isPct(o.index) ? '%' : '';
+			const line = el('div', 'bk');
+			if (!have) {
+				news++;
+				row.classList.add('new');
+				rt.append(el('em', 'badge', 'NOVO'));
+				line.append(el('span', '', 'Banco: nenhum'));
+			} else {
+				const diff = value - have.best;
+				if (diff > 0) { ups++; row.classList.add('up'); rt.append(el('em', 'badge', `▲ +${diff}`)); }
+				else if (diff === 0) { row.classList.add('eq'); rt.append(el('em', 'badge', '= igual')); }
+				else { row.classList.add('down'); rt.append(el('em', 'badge', `▼ −${-diff}`)); }
+				const best = el('span', '', 'Banco: melhor ');
+				best.append(el('b', diff > 0 ? 'lo' : diff < 0 ? 'hi' : '', `${have.best}${unit}`));
+				line.append(best, el('span', '', `${have.units} ${have.units === 1 ? 'unidade' : 'unidades'}`));
+			}
+			row.append(line);
+		}
 		box2.append(row);
 	}
-	wrap.append(box2);
+	if (index) {
+		const sum = el('span', 'rsum');
+		if (news) sum.append(el('span', 's-new', `★ ${news} ${news === 1 ? 'novo' : 'novos'}`));
+		if (ups) sum.append(el('span', 's-up', `▲ ${ups} ${ups === 1 ? 'melhor' : 'melhores'}`));
+		if (!news && !ups) sum.append(el('span', 's-none', 'nada novo'));
+		head.append(sum);
+	}
+	wrap.append(head, box2);
+	if (index) wrap.append(el('div', 'rbank', `Banco de afixos: ${bank.used ?? bank.entries.size}/${bank.limit || 300}`));
 	return wrap;
 }
 
@@ -365,8 +426,8 @@ export function show(item, x, y, options = {}) {
 	place(x, y);
 }
 
-/** Redesenha o que está na tela (arte ou mercado chegou). */
-function redraw(id) {
+/** Redesenha o que está na tela (arte, mercado ou banco de afixos chegou). */
+export function redraw(id) {
 	if (!lastShow || box?.style.display !== 'block') return;
 	if (id !== undefined && asItem(lastShow.item)?.ITID !== id) return;
 	const keep = current;
@@ -423,4 +484,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, redraw };

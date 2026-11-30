@@ -255,7 +255,7 @@ function selectItem(item, chosenRole = activeRole) {
     setMessage('Itens favoritos ou de aluguel ficam protegidos. Retire dos favoritos no inventário para usar aqui.', true);
     return;
   }
-  if (mode === 'extract') { sourceIndex = item.index; extractMask = opts(item).reduce((mask, o, i) => o ? mask | (1 << i) : mask, 0); }
+  if (mode === 'extract') { sourceIndex = item.index; extractMask = 0; }   // começa sem nada marcado
   else if (mode === 'convert') { sourceIndex = item.index; }
   else if (mode === 'apply') { targetIndex = item.index; }
   else if (mode === 'moveone' || mode === 'moveall') {
@@ -280,6 +280,7 @@ function visibleItems() {
   if (filter === 'affixed') items = items.filter(item => count(item));
   if (filter === 'four') items = items.filter(item => count(item) >= 4);
   if (filter === 'wishlist') items = items.filter(item => wanted(item));
+  if (filter === 'bankgain' && bankReady) items = items.filter(item => bankTally(item).gain);
   if (q) items = items.filter(item => name(item).toLocaleLowerCase('pt-BR').includes(q) || opts(item).some(o => o && optName(o).toLocaleLowerCase('pt-BR').includes(q)));
   return items.sort((a, b) => wanted(b) - wanted(a) || count(b) - count(a) || name(a).localeCompare(name(b)));
 }
@@ -295,7 +296,10 @@ function drawList() {
     const info = el('span', 'aw-row-text');
     const title = el('strong', '', name(item));
     const summary = scroll(item) ? `Pergaminho • ${count(item)} afixo(s)` : `${count(item)}/5 afixos${wanted(item) ? ` • ★ ${wanted(item)} favorito(s)` : ''}${item.PlaceETCTab ? ' • protegido' : ''}`;
-    info.append(title, el('small', '', summary)); main.append(info); row.append(main);
+    info.append(title, el('small', '', summary));
+    const sum = bankSummary(bankTally(item));
+    if (sum) info.append(sum);
+    main.append(info); row.append(main);
     main.addEventListener('click', () => selectItem(item));
     main.addEventListener('contextmenu', event => {
       event.preventDefault(); event.stopImmediatePropagation();
@@ -315,8 +319,10 @@ function drawList() {
       const list = el('div', 'aw-row-affixes');
       affixes.forEach((o, i) => {
         const line = el('div', 'aw-row-affix');
-        const affixName = el('span', `aw-row-affix-name ${rarity(o)}`, optName(o));
-        line.append(el('span', 'aw-row-affix-number', `${i + 1}.`), affixName, affixInfoButton(o) || el('span'), wishButton(o));
+        const cell = el('span', 'aw-row-affix-name');
+        cell.append(el('span', rarity(o), optName(o)));
+        bankMarks(cell, o, line);
+        line.append(el('span', 'aw-row-affix-number', `${i + 1}.`), cell, affixInfoButton(o) || el('span'), wishButton(o));
         list.append(line);
       });
       row.append(list);
@@ -325,8 +331,60 @@ function drawList() {
   }
   if (!items.length) box.append(el('div', 'aw-hint', 'Nenhum item corresponde ao filtro.'));
 }
+// Comparação com o banco (igual ao tooltip de item): melhor valor e unidades por id+param.
+let bankCmpOf = null, bankCmp = null;
+function bankCompare(o) {
+  if (!bankReady || !o) return null;
+  if (bankCmpOf !== bankData) {
+    bankCmp = new Map();
+    for (const [key, qty] of bankData) {
+      const b = bankOption(key); if (!b) continue;
+      const k = `${b.id}_${b.param}`, cur = bankCmp.get(k) || { best: -Infinity, units: 0 };
+      cur.units += qty; if (b.value > cur.best) cur.best = b.value;
+      bankCmp.set(k, cur);
+    }
+    bankCmpOf = bankData;
+  }
+  const have = bankCmp.get(`${o.id}_${o.param || 0}`);
+  if (!have) return { state: 'new' };
+  const diff = o.value - have.best;
+  return { state: diff > 0 ? 'up' : diff < 0 ? 'down' : 'eq', diff, best: have.best, units: have.units };
+}
+function bankTally(item) {
+  const t = { ready: bankReady, new: 0, up: 0, gain: false };
+  if (!bankReady) return t;
+  for (const o of opts(item)) { const c = bankCompare(o); if (c && (c.state === 'new' || c.state === 'up')) t[c.state]++; }
+  t.gain = t.new + t.up > 0;
+  return t;
+}
+function bankSummary(t) {
+  if (!t.ready) return null;
+  const sum = el('span', 'aw-cmp-sum');
+  if (t.new) sum.append(el('span', 's-new', `★ ${t.new} ${t.new === 1 ? 'novo' : 'novos'}`));
+  if (t.up) sum.append(el('span', 's-up', `▲ ${t.up} ${t.up === 1 ? 'melhor' : 'melhores'}`));
+  if (!t.gain) sum.append(el('span', 's-none', 'nada novo'));
+  return sum;
+}
+function bankMarks(row, o, holder = row) {
+  const c = bankCompare(o);
+  if (!c) return null;
+  holder.classList.add(`aw-cmp-${c.state}`);
+  const badge = c.state === 'new' ? 'NOVO' : c.state === 'up' ? `▲ +${c.diff}` : c.state === 'eq' ? '= igual' : `▼ −${-c.diff}`;
+  row.append(el('em', 'aw-cmp-badge', badge));
+  const line = el('span', 'aw-cmp-line');
+  if (c.state === 'new') line.append(el('span', '', 'Banco: nenhum'));
+  else {
+    const pct = /%%|%$/.test(String(DB.getOptionName(o.id) || '')) ? '%' : '';
+    const best = el('span', '', 'Banco: melhor ');
+    best.append(el('span', `aw-cmp-best${c.state === 'up' ? ' lo' : c.state === 'down' ? ' hi' : ''}`, `${c.best}${pct}`));
+    line.append(best, el('span', '', `${c.units} ${c.units === 1 ? 'unidade' : 'unidades'}`));
+  }
+  row.append(line);
+  return c.state;
+}
 function optionGroup(title, item, select, selected, allowWish = true) {
-  const group = el('div', 'aw-option-group'); group.append(el('b', '', title));
+  const group = el('div', 'aw-option-group'); const head = el('b', '', title); group.append(head);
+  const tally = { new: 0, up: 0 };
   opts(item).forEach((o, i) => {
     const line = el('div', 'aw-option-line');
     const locked = select === 'lock' && Boolean(selected & (1 << i));
@@ -338,13 +396,21 @@ function optionGroup(title, item, select, selected, allowWish = true) {
     }
     row.append(el('span', rarity(o), `${select === 'lock' && o ? locked ? '🔒 ' : '🔓 ' : ''}${i + 1}. ${optName(o)}`));
     row.addEventListener('click', () => { if (select === 'option') { optionSlot = i; replaceSlot = -1; } else if (select === 'replace') replaceSlot = i; else if (select === 'extract') extractMask ^= 1 << i; else if (select === 'lock') lockMask ^= 1 << i; draw(); });
-    if (select === 'extract') row.classList.toggle('on', Boolean(extractMask & (1 << i)));
+    if (select === 'extract') {
+      row.classList.toggle('on', Boolean(extractMask & (1 << i)));
+      const state = o ? bankMarks(row, o) : null;
+      if (state in tally) tally[state]++;
+    }
     if (!select) row.disabled = true;
     line.append(row);
     if (o) { const info = affixInfoButton(o); if (info) line.append(info); }
     if (o && allowWish) line.append(wishButton(o));
     group.append(line);
   });
+  if (select === 'extract' && bankReady && opts(item).some(Boolean)) {
+    head.classList.add('aw-cmp-head');
+    head.append(bankSummary({ ready: true, ...tally, gain: tally.new + tally.up > 0 }));
+  }
   return group;
 }
 function optionPlaceholder(title) {
@@ -642,6 +708,44 @@ function hideHelp() { root().querySelector('.aw-help-back').hidden = true; }
 function confirmPlan(p) {
   showModal(p.title, `${p.detail || ''}\n${p.warning || ''}\n\nCusto: ${p.cost || 'sem custo'}.`, 'Confirmar', () => execute(p.op));
 }
+/** Lê o banco inteiro (páginas de 12). Devolve null se `isCurrent()` deixar de valer no meio. */
+async function fetchBank(isCurrent = () => true) {
+  const nextBank = new Map();
+  for (let page = 0; page < 25; page++) {
+    const response = String(await ask(CMD, `bank ${page}`, 8000)).split('|');
+    if (!isCurrent()) return null;
+    if (response[0] !== 'ok') throw Error(response[1] || 'Falha ao consultar o banco.');
+    const total = +response[1] || 0;
+    for (const record of (response[2] || '').split(';').filter(Boolean)) {
+      const comma = record.lastIndexOf(',');
+      const key = record.slice(0, comma), qty = +record.slice(comma + 1);
+      if (bankOption(key) && Number.isInteger(qty) && qty > 0) nextBank.set(key, qty);
+    }
+    if ((page + 1) * 12 >= total) break;
+  }
+  return nextBank;
+}
+
+// Tooltip de item: compara as runas com o banco. Carrega sob demanda (no 1º
+// hover de item com runas) e recarrega a cada 10 min; guardar/aplicar na
+// Oficina já atualiza via refresh(). Antes de carregar, o tooltip fica sem selos.
+let bankReady = false, bankLoadedAt = 0, bankLoading = false;
+function setBank(map) {
+  bankData = map; bankReady = true; bankLoadedAt = Date.now();
+  ItemTooltip.redraw();
+  if (window.__active) draw();
+}
+function loadBankForTooltip() {
+  if (!ask || bankLoading) return;
+  bankLoading = true;
+  bankLoadedAt = Date.now();   // falha: tenta de novo só no próximo ciclo
+  fetchBank().then(map => { if (map) setBank(map); }).catch(() => {}).finally(() => { bankLoading = false; });
+}
+ItemTooltip.setAffixBank(() => {
+  if (!bankLoadedAt || Date.now() - bankLoadedAt > 600000) loadBankForTooltip();
+  return bankReady ? { entries: bankData, used: bankData.size, limit: 300 } : null;
+});
+
 async function refresh(quiet = false) {
   if (!ask) { if (!quiet) setMessage('Ponte com o servidor indisponível.', true); return; }
   const epoch = ++signatureEpoch;
@@ -671,21 +775,9 @@ async function refresh(quiet = false) {
       while (options.length < 5) options.push(null);
       scrollData.set(+slot, options);
     }
-    const nextBank = new Map();
-    let total = 0;
-    for (let page = 0; page < 25; page++) {
-      const response = String(await ask(CMD, `bank ${page}`, 8000)).split('|');
-      if (epoch !== signatureEpoch) return;
-      if (response[0] !== 'ok') throw Error(response[1] || 'Falha ao consultar o banco.');
-      total = +response[1] || 0;
-      for (const record of (response[2] || '').split(';').filter(Boolean)) {
-        const comma = record.lastIndexOf(',');
-        const key = record.slice(0, comma), qty = +record.slice(comma + 1);
-        if (bankOption(key) && Number.isInteger(qty) && qty > 0) nextBank.set(key, qty);
-      }
-      if ((page + 1) * 12 >= total) break;
-    }
-    bankData = nextBank;
+    const nextBank = await fetchBank(() => epoch === signatureEpoch);
+    if (!nextBank) return;
+    setBank(nextBank);
     if (bankChoice && !bankData.has(bankChoice)) bankChoice = '';
     for (const item of [get(sourceIndex), get(targetIndex)]) if (item && fp(item) === null && !signatureErrors.has(item.index)) requestSignature(item);
     draw();
