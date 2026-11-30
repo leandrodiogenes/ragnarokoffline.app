@@ -23,8 +23,10 @@ OnRequest:
 		if (.@a < @aw_argcount) @aw_arg[.@a] = atoi(.@atcmd_parameters$[.@a + 2]);
 		else @aw_arg[.@a] = 0;
 	}
+	callsub S_Config;
 	getinventorylist;
 	if (.@op$ == "status") .@out$ = callsub(S_Status);
+	else if (.@op$ == "config") .@out$ = callsub(S_SaveConfig);
 	else if (.@op$ == "signature") .@out$ = callsub(S_Signature);
 	else if (.@op$ == "moveall") .@out$ = callsub(S_MoveAll);
 	else if (.@op$ == "moveone") .@out$ = callsub(S_MoveOne);
@@ -37,6 +39,65 @@ OnRequest:
 	else .@out$ = "err|Operação desconhecida.";
 	callsub S_Reply, .@req, .@out$;
 	end;
+
+// Uma única gravação global guarda os sete preços, o limite de repetição e os
+// quatro preços de reroll para travar afixos.
+// A leitura é feita a cada pedido: mudanças do painel valem sem reiniciar.
+S_Config:
+	setarray @aw_cfg[0], 100000, 60000, 30000, 50000, 100000, 60000, 0, 1,
+		100000, 200000, 400000, 800000;
+	@aw_cfg[0] = callfunc("F_ModSetting", "affix-forge", "transfer_zeny", 100000);
+	@aw_cfg[1] = callfunc("F_ModSetting", "affix-forge", "move_one_zeny", 60000);
+	@aw_cfg[2] = callfunc("F_ModSetting", "affix-forge", "remove_zeny", 30000);
+	@aw_cfg[3] = callfunc("F_ModSetting", "affix-forge", "reroll_zeny", 50000);
+	@aw_cfg[4] = callfunc("F_ModSetting", "affix-workshop", "extract_zeny", 100000);
+	@aw_cfg[5] = callfunc("F_ModSetting", "affix-workshop", "apply_zeny", 60000);
+	.@raw$ = modstore_get("global", "aw.config", "");
+	if (.@raw$ == "") return;
+	explode(.@fields$, .@raw$, ":");
+	.@n = getarraysize(.@fields$);
+	// Configurações antigas com oito campos continuam válidas.
+	if (.@n != 8 && .@n != 12 && .@n != 13) return;
+	for (.@i = 0; .@i < 7; .@i++) {
+		.@v = atoi(.@fields$[.@i]);
+		if (.@v < 0 || .@v > 400000000) return;
+		.@proposed[.@i] = .@v;
+	}
+	.@limit = atoi(.@fields$[7]);
+	if (.@limit < 1 || .@limit > 5) return;
+	if (.@n >= 12) {
+		for (.@i = 8; .@i < 12; .@i++) {
+			.@v = atoi(.@fields$[.@i]);
+			if (.@v < 0 || .@v > 400000000) return;
+			// 13 campos = versão antiga, que guardava ADICIONAIS somados ao
+			// preço base. Converte para o preço total equivalente.
+			if (.@n == 13) .@v += .@proposed[3];
+			if (.@v > 400000000) .@v = 400000000;
+			.@proposed[.@i] = .@v;
+		}
+	}
+	for (.@i = 0; .@i < 7; .@i++) @aw_cfg[.@i] = .@proposed[.@i];
+	@aw_cfg[7] = .@limit;
+	if (.@n >= 12) {
+		for (.@i = 8; .@i < 12; .@i++) @aw_cfg[.@i] = .@proposed[.@i];
+	}
+	return;
+
+S_SaveConfig:
+	if (getgmlevel() < 99) return "err|Apenas GM nível 99 pode alterar a Oficina.";
+	if (@aw_argcount != 8 && @aw_argcount != 12 && @aw_argcount != 13) return "err|Envie os sete preços, o limite de repetição e os quatro preços de trava.";
+	.@raw$ = "";
+	for (.@i = 0; .@i < 12; .@i++) {
+		.@v = .@i >= @aw_argcount ? @aw_cfg[.@i] : @aw_arg[.@i];
+		if (.@i == 7) {
+			if (.@v < 1 || .@v > 5) return "err|O limite de afixos iguais deve ficar entre 1 e 5.";
+		} else if (.@v < 0 || .@v > 400000000) return "err|Cada preço deve ficar entre 0 e 400.000.000 zeny.";
+		if (.@i) .@raw$ += ":";
+		.@raw$ += .@v;
+	}
+	if (!modstore_set("global", "aw.config", .@raw$)) return "err|Não foi possível salvar a configuração.";
+	callsub S_Config;
+	return "ok|Configuração da Oficina salva.";
 
 S_Status:
 	// Pergaminhos são itens Etc: o pacote normal do inventário não inclui Options.
@@ -55,13 +116,10 @@ S_Status:
 				+ getd("@inventorylist_option_parameter" + .@k + "[" + .@i + "]");
 		}
 	}
-	return "ok|" + callfunc("F_ModSetting", "affix-forge", "transfer_zeny", 100000)
-		+ "|" + callfunc("F_ModSetting", "affix-forge", "move_one_zeny", 60000)
-		+ "|" + callfunc("F_ModSetting", "affix-forge", "remove_zeny", 30000)
-		+ "|" + callfunc("F_ModSetting", "affix-forge", "reroll_zeny", 50000)
-		+ "|" + callfunc("F_ModSetting", "affix-workshop", "extract_zeny", 100000)
-		+ "|" + callfunc("F_ModSetting", "affix-workshop", "apply_zeny", 60000)
-		+ "|" + .@scrolls$ + "|";
+	return "ok|" + @aw_cfg[0] + "|" + @aw_cfg[1] + "|" + @aw_cfg[2]
+		+ "|" + @aw_cfg[3] + "|" + @aw_cfg[4] + "|" + @aw_cfg[5]
+		+ "|" + @aw_cfg[6] + "|" + .@scrolls$ + "|" + (getgmlevel() >= 99) + "|" + @aw_cfg[7]
+		+ "|" + @aw_cfg[8] + "|" + @aw_cfg[9] + "|" + @aw_cfg[10] + "|" + @aw_cfg[11];
 
 // Consulta somente leitura da instância selecionada. O cliente recebe também
 // os cinco trios para mostrar a mesma prévia que será validada por S_Find.
@@ -152,6 +210,33 @@ S_Compact:
 	}
 	return;
 
+// Escolhe um espaço sem ultrapassar o limite configurado para um mesmo ID.
+// Valor e parâmetro não mudam a contagem: STR +8 e STR +10 são duas cópias.
+S_TargetSlot:
+	.@offset = getarg(0);
+	.@id = getarg(1);
+	.@replace = getarg(2);
+	.@same = 0; .@first = -1; .@free = -1;
+	@aw_slot_error$ = "Escolha o afixo do destino a substituir.";
+	for (.@k = 0; .@k < 5; .@k++) {
+		if (@aw_id[.@offset + .@k] == .@id) { .@same++; if (.@first < 0) .@first = .@k; }
+		if (@aw_id[.@offset + .@k] < 1 && .@free < 0) .@free = .@k;
+	}
+	if (.@replace >= 0) {
+		if (.@same >= @aw_cfg[7] && @aw_id[.@offset + .@replace] != .@id) {
+			@aw_slot_error$ = "Limite de " + @aw_cfg[7] + " cópia(s) desse afixo. Substitua uma cópia existente.";
+			return -1;
+		}
+		if (.@free >= 0 && .@same < @aw_cfg[7]) {
+			@aw_slot_error$ = "Há um espaço vazio disponível; use-o primeiro.";
+			return -1;
+		}
+		return .@replace;
+	}
+	if (.@same >= @aw_cfg[7]) return .@first;
+	if (.@free >= 0) return .@free;
+	return -1;
+
 // Recria somente o destino, preservando os campos usados pelos NPCs originais.
 S_Swap:
 	.@i = getarg(0);
@@ -181,7 +266,7 @@ S_MoveAll:
 	if (.@t < 0 || .@s < 0 || .@t == .@s) return "err|Um item mudou. Atualize a lista.";
 	callsub S_Read, .@s, 0;
 	if (callsub(S_Count, 0) < 1) return "err|A origem não tem afixos.";
-	.@z = callfunc("F_ModSetting", "affix-forge", "transfer_zeny", 100000);
+	.@z = @aw_cfg[0];
 	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	for (.@k = 0; .@k < 5; .@k++) {
 		@aw_goid[.@k] = @aw_id[.@k];
@@ -203,12 +288,9 @@ S_MoveOne:
 	callsub S_Read, .@s, 0;
 	callsub S_Read, .@t, 5;
 	if (@aw_id[.@from] < 1) return "err|O afixo de origem não existe.";
-	.@slot = -1;
-	for (.@k = 0; .@k < 5; .@k++) if (@aw_id[5 + .@k] == @aw_id[.@from]) .@slot = .@k;
-	for (.@k = 0; .@k < 5 && .@slot < 0; .@k++) if (@aw_id[5 + .@k] < 1) .@slot = .@k;
-	if (.@slot < 0) .@slot = .@replace;
-	if (.@slot < 0 || (.@replace >= 0 && .@replace != .@slot)) return "err|Escolha o afixo a substituir.";
-	.@z = callfunc("F_ModSetting", "affix-forge", "move_one_zeny", 60000);
+	.@slot = callsub(S_TargetSlot, 5, @aw_id[.@from], .@replace);
+	if (.@slot < 0) return "err|" + @aw_slot_error$;
+	.@z = @aw_cfg[1];
 	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	for (.@k = 0; .@k < 5; .@k++) {
 		@aw_goid[.@k] = @aw_id[5 + .@k];
@@ -230,7 +312,7 @@ S_Remove:
 	if (.@t < 0 || .@slot < 0 || .@slot > 4) return "err|Item ou espaço inválido.";
 	callsub S_Read, .@t, 0;
 	if (@aw_id[.@slot] < 1) return "err|Esse espaço não tem afixo.";
-	.@z = callfunc("F_ModSetting", "affix-forge", "remove_zeny", 30000);
+	.@z = @aw_cfg[2];
 	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	for (.@k = 0; .@k < 5; .@k++) {
 		@aw_goid[.@k] = @aw_id[.@k];
@@ -251,9 +333,15 @@ S_Extract:
 	if (.@s < 0 || @inventorylist_id[.@s] == 55100) return "err|Item inválido ou alterado.";
 	.@mask = @aw_arg[2];
 	if (.@mask < 1 || .@mask > 31) return "err|Escolha os afixos a extrair.";
-	.@z = callfunc("F_ModSetting", "affix-workshop", "extract_zeny", 100000);
-	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	callsub S_Read, .@s, 0;
+	.@selected = 0;
+	for (.@k = 0; .@k < 5; .@k++) {
+		if (!( .@mask & (1 << .@k))) continue;
+		if (@aw_id[.@k] < 1) return "err|A seleção contém um espaço vazio.";
+		.@selected++;
+	}
+	.@z = @aw_cfg[4] * .@selected;
+	if (Zeny < .@z) return "err|Zeny insuficiente: " + .@selected + " afixo(s) custam " + .@z + " zeny.";
 	.@stored = callsub(S_BankCredit, .@mask);
 	if (.@stored < 1) return "err|" + @aw_bank_error$;
 	delitemidx @inventorylist_idx[.@s], 1;
@@ -306,6 +394,8 @@ S_Convert:
 	if (@aw_argcount != 2) return "err|Pedido incompleto.";
 	.@s = callsub(S_Find, @aw_arg[0], @aw_arg[1], 1);
 	if (.@s < 0) return "err|" + @aw_find_error$;
+	.@z = @aw_cfg[6];
+	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	callsub S_Read, .@s, 0;
 	.@mask = 0;
 	for (.@k = 0; .@k < 5; .@k++) if (@aw_id[.@k] > 0) .@mask = .@mask | (1 << .@k);
@@ -313,6 +403,7 @@ S_Convert:
 	.@stored = callsub(S_BankCredit, .@mask);
 	if (.@stored < 1) return "err|" + @aw_bank_error$;
 	delitemidx @inventorylist_idx[.@s], 1;
+	Zeny -= .@z;
 	return "ok|Pergaminho consumido; " + .@stored + " afixo(s) guardado(s).";
 
 S_ApplyBank:
@@ -324,14 +415,11 @@ S_ApplyBank:
 	.@key$ = "aw.bank." + .@id + "_" + .@val + "_" + .@par;
 	.@qty = modstore_get("account", .@key$, 0);
 	if (.@qty < 1) return "err|Esse afixo não está mais no banco.";
-	.@z = callfunc("F_ModSetting", "affix-workshop", "apply_zeny", 60000);
+	.@z = @aw_cfg[5];
 	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	callsub S_Read, .@t, 0;
-	.@slot = -1;
-	for (.@k = 0; .@k < 5; .@k++) if (@aw_id[.@k] == .@id) .@slot = .@k;
-	for (.@k = 0; .@k < 5 && .@slot < 0; .@k++) if (@aw_id[.@k] < 1) .@slot = .@k;
-	if (.@slot < 0) .@slot = .@replace;
-	if (.@slot < 0 || (.@replace >= 0 && .@replace != .@slot)) return "err|Escolha o afixo a substituir.";
+	.@slot = callsub(S_TargetSlot, 0, .@id, .@replace);
+	if (.@slot < 0) return "err|" + @aw_slot_error$;
 	for (.@k = 0; .@k < 5; .@k++) {
 		@aw_goid[.@k] = @aw_id[.@k]; @aw_goval[.@k] = @aw_val[.@k]; @aw_gopar[.@k] = @aw_par[.@k];
 	}
@@ -369,14 +457,24 @@ S_Pool:
 	.pn = .@n;
 	return .pn;
 S_Reroll:
-	if (@aw_argcount != 2) return "err|Pedido incompleto.";
+	if (@aw_argcount != 2 && @aw_argcount != 3) return "err|Pedido incompleto.";
 	.@t = callsub(S_Find, @aw_arg[0], @aw_arg[1], 0);
 	if (.@t < 0) return "err|" + @aw_find_error$;
 	if (callsub(S_Pool) < 1) return "err|A tabela do Affix Forge não está carregada.";
 	callsub S_Read, .@t, 0;
 	.@n = callsub(S_Count, 0);
 	if (.@n < 1) return "err|O item não tem afixos.";
-	.@z = callfunc("F_ModSetting", "affix-forge", "reroll_zeny", 50000);
+	.@mask = @aw_argcount == 3 ? @aw_arg[2] : 0;
+	if (.@mask < 0 || .@mask > 31) return "err|Seleção de afixos travados inválida.";
+	.@locked = 0;
+	for (.@j = 0; .@j < 5; .@j++) {
+		if (!( .@mask & (1 << .@j))) continue;
+		if (@aw_id[.@j] < 1) return "err|Não é possível travar um espaço vazio.";
+		.@locked++;
+	}
+	if (.@locked > 4) return "err|É possível travar no máximo quatro afixos.";
+	if (.@locked >= .@n) return "err|Destrave ao menos um afixo para sortear.";
+	.@z = .@locked ? @aw_cfg[7 + .@locked] : @aw_cfg[3];
 	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	.@item = @inventorylist_id[.@t];
 	.@ty = getiteminfo(.@item, ITEMINFO_TYPE);
@@ -399,10 +497,25 @@ S_Reroll:
 	cleararray @aw_goid[0], 0, 5;
 	cleararray @aw_goval[0], 0, 5;
 	cleararray @aw_gopar[0], 0, 5;
-	.@got = 0;
-	for (.@j = 0; .@j < .@n; .@j++) {
+	cleararray .@grp[0], 0, 5;
+	// Copia primeiro todos os travados, inclusive os que vêm depois do primeiro
+	// espaço sorteado. Assim o sorteio respeita também os IDs e grupos deles.
+	for (.@j = 0; .@j < 5; .@j++) {
+		if (!( .@mask & (1 << .@j))) continue;
+		@aw_goid[.@j] = @aw_id[.@j];
+		@aw_goval[.@j] = @aw_val[.@j];
+		@aw_gopar[.@j] = @aw_par[.@j];
+		for (.@u = 0; .@u < .pn; .@u++) {
+			if (.p_id[.@u] != @aw_id[.@j]) continue;
+			.@grp[.@j] = .p_grp[.@u];
+			break;
+		}
+	}
+	.@rolled = 0;
+	for (.@j = 0; .@j < 5; .@j++) {
+		if (@aw_id[.@j] < 1 || (.@mask & (1 << .@j))) continue;
 		.@s = -1;
-		for (.@tries = 0; .@tries < 80 && .@s < 0; .@tries++) {
+		for (.@tries = 0; .@tries < 200 && .@s < 0; .@tries++) {
 			.@r = rand(1, .@sum);
 			if (.@r <= .@w1) .@tier = 1;
 			else if (.@r <= .@w1 + .@w2) .@tier = 2;
@@ -412,13 +525,13 @@ S_Reroll:
 			.@c = .ti[(.@tier - 1) * 400 + rand(.tc[.@tier])];
 			if (.p_type[.@c] && .p_type[.@c] != .@ty) continue;
 			.@dup = 0;
-			for (.@u = 0; .@u < .@got; .@u++) {
+			for (.@u = 0; .@u < 5; .@u++) {
 				if (@aw_goid[.@u] == .p_id[.@c]) .@dup = 1;
 				if (.p_grp[.@c] && .@grp[.@u] == .p_grp[.@c] && (.p_grp[.@c] < 10 || .@uniq)) .@dup = 1;
 			}
 			if (!.@dup) .@s = .@c;
 		}
-		if (.@s < 0) continue;
+		if (.@s < 0) return "err|Não foi possível sortear todos os afixos; nada foi cobrado.";
 		.@v = 1;
 		if (.p_max[.@s] > 0) {
 			.@v = rand(.p_min[.@s], .p_max[.@s]);
@@ -428,15 +541,15 @@ S_Reroll:
 			if (.p_cap[.@s] > 0 && .@v > .p_cap[.@s]) .@v = .p_cap[.@s];
 			if (.@v < 1) .@v = 1;
 		}
-		@aw_goid[.@got] = .p_id[.@s];
-		@aw_goval[.@got] = .@v;
-		.@grp[.@got] = .p_grp[.@s];
-		.@got++;
+		@aw_goid[.@j] = .p_id[.@s];
+		@aw_goval[.@j] = .@v;
+		.@grp[.@j] = .p_grp[.@s];
+		.@rolled++;
 	}
-	if (.@got < 1) return "err|Não foi possível sortear afixos.";
+	if (.@rolled < 1) return "err|Não foi possível sortear afixos.";
 	Zeny -= .@z;
 	callsub S_Swap, .@t, -1;
-	return "ok|" + .@got + " afixo(s) sorteado(s).";
+	return "ok|" + .@rolled + " afixo(s) sorteado(s); " + .@locked + " preservado(s).";
 
 S_Reply:
 	.@req = getarg(0);

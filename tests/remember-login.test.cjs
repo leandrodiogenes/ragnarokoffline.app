@@ -386,11 +386,27 @@ test('Escape -> Character select forgets the character; the next launch logs in 
   assert.equal(next.hooks.charSelect, undefined, 'character select is shown');
 });
 
-test('Escape -> Exit, or Cancel on character select, revokes the remembered login', async () => {
+test('returning to login keeps automatic login for the next launch', async () => {
   const { createAutologin } = await import('../mods/autologin/client/index.js');
   for (const from of ['escape', 'charSelect']) {
     const c = fakeClient({ prefs: { state: { remembered: true, username: 'player_one', characterId: 150001 } } });
     createAutologin(c.api, {}, c.env);
+    c.emit('exit', { to: 'login', from });
+    assert.equal(c.calls.some(([name]) => name === 'forget'), false);
+    assert.equal(c.state().remembered, true);
+    assert.equal(c.state().characterId, from === 'escape' ? 150001 : null);
+    const next = fakeClient({ prefs: { state: c.state() } });
+    assert.equal(createAutologin(next.api, {}, next.env).begin(), true);
+    assert.ok(next.hooks.login);
+    assert.equal(!!next.hooks.charSelect, from === 'escape');
+  }
+});
+
+test('the optional exit setting revokes the remembered login', async () => {
+  const { createAutologin } = await import('../mods/autologin/client/index.js');
+  for (const from of ['escape', 'charSelect']) {
+    const c = fakeClient({ prefs: { state: { remembered: true, username: 'player_one', characterId: 150001 } } });
+    createAutologin(c.api, { forget_on_exit: true }, c.env);
     c.emit('exit', { to: 'login', from });
     assert.deepEqual(c.calls.at(-1), ['forget']);
     assert.equal(c.state().remembered, false);

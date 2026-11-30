@@ -1,8 +1,8 @@
 {
   "name": "autologin",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Ragnarok Offline",
-  "description": "Opens the game on the character you played last, skipping the login and character-select screens. Escape → Exit logs you out for real; hold Shift at launch to skip it once. Off until you turn it on.",
+  "description": "Opens the game on the character you played last, skipping the login and character-select screens. Returning to login keeps automatic login for next launch; hold Shift at launch to skip it once. Off until you turn it on.",
   "default": "off",
   "requires": { "app": ">=1.3.9", "era": "any" },
   "settings": [
@@ -12,6 +12,13 @@
       "default": true,
       "label": "Also play my last character",
       "description": "Turn this off to be logged in automatically but stop at character select every time."
+    },
+    {
+      "key": "forget_on_exit",
+      "type": "boolean",
+      "default": false,
+      "label": "Forget my login when I exit to the login screen",
+      "description": "Turn this on to require your password after Exit or Cancel on character select."
     }
   ]
 }

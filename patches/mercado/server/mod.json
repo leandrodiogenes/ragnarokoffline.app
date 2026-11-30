@@ -1,6 +1,6 @@
 {
   "name": "mercado-central",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "Leandro",
   "description": "Mercado Central (em construção): mercado único e persistente. Vendedores e compradores fake fixos abrem e fecham as lojas nas calçadas de Prontera (NPCs com cara de player e placa de loja), o estoque e os preços vivem num livro que sobrevive aos restarts, e o tempo com o servidor desligado é simulado ao ligar. Clique na placa ou no vendedor para comprar ou vender. Substitui as lojinhas do prontera-vendors (deixe aquele mod desligado).",
   "requires": {

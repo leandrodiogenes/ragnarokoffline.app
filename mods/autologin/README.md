@@ -16,7 +16,8 @@ Ships with the app, **off**. Turn it on in **Settings → Mods → autologin**.
 | You want | Do this |
 |---|---|
 | Pick a different character next time | **Escape → Character select.** The next launch logs you in and stops at character select. Whoever you play next is remembered. |
-| Log out properly | **Escape → Exit** (or **Cancel** on character select). The remembered login is revoked, and the next launch shows the login screen. Log in again to be remembered again. |
+| Return to the login screen | **Escape → Exit** (or **Cancel** on character select). The current game session ends, but the next launch logs in automatically. Cancel on character select leaves you at character select next time. |
+| Require a password after exiting | Turn on **Forget my login when I exit to the login screen** under the mod in Settings, then use **Escape → Exit** (or **Cancel** on character select). The remembered login is revoked. |
 | The login screen just this once | Hold **Shift** while the game starts, or press **Show the login screen** on the "Logging in…" card. Nothing is forgotten. |
 | Be logged in, but always choose a character | Untick **Also play my last character** under the mod in Settings. |
 | Stop it entirely | Turn the mod off. |

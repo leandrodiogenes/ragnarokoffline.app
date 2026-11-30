@@ -7,9 +7,10 @@
 //   - On every later launch the credential is traded for a one-time login
 //     token, which logs you in, and the character you played last is
 //     selected and played. Neither screen is drawn.
-//   - Escape -> Character select: the next launch stops at character select
-//     (still logged in for you). Escape -> Exit, or Cancel on character
-//     select: the remembered login is revoked and you see the login screen.
+//   - Escape -> Character select: the next launch stops at character select.
+//     Escape -> Exit, or Cancel on character select: the current game session
+//     ends, but the next launch still uses the remembered login by default.
+//     A setting can make leaving for the login screen revoke it instead.
 //   - Hold Shift while the game starts to skip it once.
 //
 // Everything here goes through the client API: api.screens drives the two
@@ -65,6 +66,7 @@ export function createAutologin(api, parameters = {}, env = globalThis) {
     const later = env.setTimeout || setTimeout;
     const cancelLater = env.clearTimeout || clearTimeout;
     const rememberCharacter = parameters?.remember_character !== false;
+    const forgetOnExit = parameters?.forget_on_exit === true;
 
     let state = readState(api.preferences.get(STATE_KEY, {}));
     const save = next => {
@@ -302,10 +304,17 @@ export function createAutologin(api, parameters = {}, env = globalThis) {
             save({ characterId: null, characterName: '' });
             return;
         }
-        // Out to the login screen: forget the login, here and on the server.
+        // The game session ends, but returning to the login screen need not
+        // revoke the credential used on the next launch.
         rememberedThisLogin = false;
-        clear();
-        api.account.forget();
+        if (forgetOnExit) {
+            clear();
+            api.account.forget();
+        } else if (event.from === 'charSelect') {
+            // Cancel means the player was choosing a character, not asking
+            // to auto-play the old one again next time.
+            save({ characterId: null, characterName: '' });
+        }
     }, { replay: false });
 
     // A new login on this page (after Exit, or a disconnect) is remembered

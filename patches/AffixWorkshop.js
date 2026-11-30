@@ -12,6 +12,7 @@ import css from './AffixWorkshop.css?raw';
 import metadata from './AffixMetadata.json';
 
 const CMD = 'affixworkshopui';
+const costKeys = ['moveall', 'moveone', 'remove', 'reroll', 'extract', 'apply', 'convert'];
 const SCROLL_FIRST = 56001, SCROLL_LAST = 56005;
 const labels = { moveone: 'Mover um afixo', moveall: 'Mover todos os afixos', remove: 'Remover afixo', reroll: 'Reroll', extract: 'Extrair para o banco', apply: 'Aplicar do banco', convert: 'Converter pergaminho' };
 const tierNames = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
@@ -24,8 +25,10 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const position = Preferences.get('AffixWorkshop', { x: 190, y: 110 }, 1.0);
 const desired = Preferences.get('AffixWorkshopDesired', { ids: [] }, 1.0);
 let ask = null, keepOpen = false, mode = 'moveone', pending = false, warpTimer = null;
-let prices = { moveall: 100000, moveone: 60000, remove: 30000, reroll: 50000, extract: 100000, apply: 60000 };
-let targetIndex = -1, sourceIndex = -1, optionSlot = -1, replaceSlot = -1, extractMask = 0, bankChoice = '';
+let prices = { moveall: 100000, moveone: 60000, remove: 30000, reroll: 50000, extract: 100000, apply: 60000, convert: 0 };
+let lockCosts = [0, 100000, 200000, 400000, 800000];
+let isAdmin = false, duplicateLimit = 1, adminSaving = false;
+let targetIndex = -1, sourceIndex = -1, optionSlot = -1, replaceSlot = -1, extractMask = 0, lockMask = 0, bankChoice = '';
 let scrollData = new Map(), serverFingerprints = new Map(), serverOptions = new Map(), bankData = new Map();
 let signatureRequests = new Map(), signatureErrors = new Map(), signatureEpoch = 0;
 let search = '', filter = 'all', message = '', messageError = false, modalAction = null;
@@ -161,6 +164,49 @@ function requestSignature(item) {
   return task;
 }
 function inventory() { return (Inventory.list || []).filter(Boolean); }
+let inventoryHookedUI = null, inventoryTimer = null;
+const changedInventorySlots = new Set();
+function onInventoryChanged() {
+  clearTimeout(inventoryTimer);
+  inventoryTimer = setTimeout(() => {
+    if (!window.__active) { changedInventorySlots.clear(); return; }
+    const sourceChanged = changedInventorySlots.has(sourceIndex);
+    const targetChanged = changedInventorySlots.has(targetIndex);
+    for (const slot of changedInventorySlots) {
+      scrollData.delete(slot);
+      serverFingerprints.delete(slot);
+      serverOptions.delete(slot);
+      signatureErrors.delete(slot);
+    }
+    changedInventorySlots.clear();
+    ++signatureEpoch;
+    signatureRequests = new Map();
+    if (sourceChanged) { optionSlot = -1; extractMask = 0; }
+    if (targetChanged) { replaceSlot = -1; lockMask = 0; if (mode === 'remove') optionSlot = -1; }
+    const source = get(sourceIndex), target = get(targetIndex);
+    if (sourceIndex >= 0 && !(mode === 'convert' ? source && scroll(source) : source && gear(source))) sourceIndex = -1;
+    if (targetIndex >= 0 && !(target && gear(target))) targetIndex = -1;
+    draw();
+    for (const item of [get(sourceIndex), get(targetIndex)]) if (item && fp(item) === null) requestSignature(item);
+    if (mode === 'convert') refresh(true);
+  }, 150);
+}
+function hookInventory() {
+  const ui = Inventory.getUI?.();
+  if (!ui || inventoryHookedUI === ui) return;
+  for (const key of ['addItem', 'removeItem', 'updateItem', 'setItems', 'updatePlaceETCTab']) {
+    const original = ui[key];
+    if (typeof original !== 'function') continue;
+    ui[key] = function (...args) {
+      const result = original.apply(this, args);
+      if (key === 'setItems') for (const item of args[0] || []) changedInventorySlots.add(item.index);
+      else changedInventorySlots.add(key === 'addItem' ? args[0]?.index : args[0]);
+      onInventoryChanged();
+      return result;
+    };
+  }
+  inventoryHookedUI = ui;
+}
 function gear(item) { return [4, 5, 12].includes(+item.type) && item.IsIdentified && !item.IsEquipped; }
 function scroll(item) { return item.ITID >= SCROLL_FIRST && item.ITID <= SCROLL_LAST; }
 function get(index) { return inventory().find(item => item.index === index) || null; }
@@ -191,7 +237,7 @@ function drawMessage() {
   box.textContent = message;
   box.classList.toggle('error', messageError);
 }
-function resetSelection() { targetIndex = -1; sourceIndex = -1; optionSlot = -1; replaceSlot = -1; extractMask = 0; bankChoice = ''; activeRole = 'source'; }
+function resetSelection() { targetIndex = -1; sourceIndex = -1; optionSlot = -1; replaceSlot = -1; extractMask = 0; lockMask = 0; bankChoice = ''; activeRole = 'source'; }
 function toggleWish(id) {
   desired.ids = desired.ids.includes(id) ? desired.ids.filter(x => x !== id) : [...desired.ids, id];
   desired.save?.(); draw();
@@ -222,7 +268,7 @@ function selectItem(item, chosenRole = activeRole) {
     }
     activeRole = chosenRole;
   } else targetIndex = item.index;
-  optionSlot = -1; replaceSlot = -1;
+  optionSlot = -1; replaceSlot = -1; lockMask = 0;
   requestSignature(item);
   draw();
 }
@@ -283,10 +329,15 @@ function optionGroup(title, item, select, selected, allowWish = true) {
   const group = el('div', 'aw-option-group'); group.append(el('b', '', title));
   opts(item).forEach((o, i) => {
     const line = el('div', 'aw-option-line');
-    const row = el('button', `aw-option${o ? '' : ' empty'}${selected === i ? ' on' : ''}`);
+    const locked = select === 'lock' && Boolean(selected & (1 << i));
+    const row = el('button', `aw-option${o ? '' : ' empty'}${(selected === i && select !== 'lock') || locked ? ' on' : ''}${locked ? ' locked' : ''}`);
     row.type = 'button'; row.disabled = !o && select !== 'replace';
-    row.append(el('span', rarity(o), `${i + 1}. ${optName(o)}`));
-    row.addEventListener('click', () => { if (select === 'option') optionSlot = i; else if (select === 'replace') replaceSlot = i; else if (select === 'extract') extractMask ^= 1 << i; draw(); });
+    if (select === 'lock' && o) {
+      row.title = locked ? 'Destravar este afixo' : 'Travar este afixo no próximo reroll';
+      row.setAttribute('aria-pressed', String(locked));
+    }
+    row.append(el('span', rarity(o), `${select === 'lock' && o ? locked ? '🔒 ' : '🔓 ' : ''}${i + 1}. ${optName(o)}`));
+    row.addEventListener('click', () => { if (select === 'option') { optionSlot = i; replaceSlot = -1; } else if (select === 'replace') replaceSlot = i; else if (select === 'extract') extractMask ^= 1 << i; else if (select === 'lock') lockMask ^= 1 << i; draw(); });
     if (select === 'extract') row.classList.toggle('on', Boolean(extractMask & (1 << i)));
     if (!select) row.disabled = true;
     line.append(row);
@@ -301,6 +352,25 @@ function optionPlaceholder(title) {
   group.append(el('b', '', title), el('div', 'aw-hint', 'Escolha um item na lista.'));
   return group;
 }
+function placeAffix(current, moving, requestedSlot) {
+  const same = current.map((o, i) => o?.id === moving.id ? i : -1).filter(i => i >= 0);
+  const free = current.findIndex(o => !o);
+  let slot = -1, replacement = -1;
+  if (requestedSlot >= 0) {
+    if (same.length >= duplicateLimit && current[requestedSlot]?.id !== moving.id)
+      return { help: `Limite de ${duplicateLimit} cópia(s) desse afixo. Substitua uma cópia existente.` };
+    if (free >= 0 && same.length < duplicateLimit)
+      return { help: 'Há um espaço vazio disponível; use-o primeiro.' };
+    slot = requestedSlot; replacement = requestedSlot;
+  } else if (same.length >= duplicateLimit) slot = same[0];
+  else if (free >= 0) slot = free;
+  else return { help: 'O destino já tem cinco afixos. Escolha qual substituir.' };
+  const old = current[slot];
+  const effect = !old ? `Preenche o espaço ${slot + 1}: ${current.filter(Boolean).length + 1}/5 afixos${same.length ? `, ${same.length + 1} cópias desse tipo` : ''}.`
+    : old.id === moving.id ? moving.value > old.value ? 'Melhora o valor desta cópia.' : moving.value < old.value ? 'PIORA o valor desta cópia.' : 'Substitui uma cópia pelo mesmo valor.'
+      : `Substitui ${optName(old)}.`;
+  return { slot, replacement, effect };
+}
 function plan() {
   const t = get(targetIndex), s = get(sourceIndex);
   if (mode === 'extract') {
@@ -309,13 +379,13 @@ function plan() {
     if (!count(s)) return { help: 'Este equipamento não tem afixos.' };
     const selected = opts(s).filter((o, i) => o && (extractMask & (1 << i)));
     if (!selected.length) return { help: 'Marque os afixos que deseja guardar. O item inteiro será destruído.' };
-    return { op: `extract ${s.index} ${fp(s)} ${extractMask}`, title: 'Extrair afixos', cost: `${prices.extract.toLocaleString('pt-BR')} zeny`,
+    return { op: `extract ${s.index} ${fp(s)} ${extractMask}`, title: 'Extrair afixos', cost: `${prices.extract.toLocaleString('pt-BR')} × ${selected.length} = ${(prices.extract * selected.length).toLocaleString('pt-BR')} zeny`,
       detail: `${selected.length} afixo(s) selecionado(s) irão para o banco da conta: ${selected.map(optName).join(' • ')}.`, warning: `${name(s)} será destruído; os afixos não marcados serão perdidos.` };
   }
   if (mode === 'convert') {
     if (!s) return { help: 'Escolha um pergaminho antigo para guardar todos os afixos dele no banco.' };
     if (signatureHelp([s])) return { help: signatureHelp([s]) };
-    return { op: `convert ${s.index} ${fp(s)}`, title: 'Converter pergaminho', cost: 'gratuito',
+    return { op: `convert ${s.index} ${fp(s)}`, title: 'Converter pergaminho', cost: prices.convert ? `${prices.convert.toLocaleString('pt-BR')} zeny` : 'gratuito',
       detail: `${count(s)} afixo(s) serão guardados no banco da conta.`, warning: `${name(s)} será consumido.` };
   }
   if (signatureHelp([t, s])) return { help: signatureHelp([t, s]) };
@@ -323,22 +393,23 @@ function plan() {
   if (mode === 'apply') {
     const moving = bankOption(bankChoice), current = opts(t);
     if (!moving || !bankData.has(bankChoice)) return { help: 'Escolha um afixo do banco.' };
-    let slot = current.findIndex(o => o?.id === moving.id);
-    let effect = '';
-    let replacement = -1;
-    if (slot >= 0) effect = moving.value > current[slot].value ? 'Melhora o valor.' : moving.value < current[slot].value ? 'PIORA o valor.' : 'Mantém o mesmo valor.';
-    else {
-      slot = current.findIndex(o => !o);
-      if (slot >= 0) effect = `Preenche o espaço ${slot + 1}: ${count(t) + 1}/5 afixos.`;
-      else { slot = replaceSlot; if (slot < 0) return { help: 'O destino já tem cinco afixos. Escolha qual substituir.' }; replacement = slot; effect = `Substitui ${optName(current[slot])}.`; }
-    }
-    return { op: `apply ${t.index} ${fp(t)} ${moving.id} ${moving.value} ${moving.param} ${replacement}`, title: 'Aplicar afixo do banco', cost: `${prices.apply.toLocaleString('pt-BR')} zeny`,
-      detail: `${optName(moving)} → ${name(t)}. ${effect}`, warning: 'Uma unidade desta rolagem será consumida do banco.' };
+    const placement = placeAffix(current, moving, replaceSlot);
+    if (placement.help) return { help: placement.help };
+    return { op: `apply ${t.index} ${fp(t)} ${moving.id} ${moving.value} ${moving.param} ${placement.replacement}`, title: 'Aplicar afixo do banco', cost: `${prices.apply.toLocaleString('pt-BR')} zeny`,
+      detail: `${optName(moving)} → ${name(t)}. ${placement.effect}`, warning: 'Uma unidade desta rolagem será consumida do banco.' };
   }
   if (mode === 'reroll') {
-    if (!count(t)) return { help: 'Esse item não tem afixos para sortear novamente.' };
-    return { op: `reroll ${t.index} ${fp(t)}`, title: 'Sortear novamente', cost: `${prices.reroll.toLocaleString('pt-BR')} zeny`,
-      detail: `Os ${count(t)} afixos atuais serão substituídos por ${count(t)} novos aleatórios.`, warning: 'O resultado só será conhecido depois da operação.' };
+    const current = opts(t), total = current.filter(Boolean).length;
+    if (!total) return { help: 'Esse item não tem afixos para sortear novamente.' };
+    if (current.some((o, i) => !o && (lockMask & (1 << i)))) return { help: 'Um espaço travado ficou vazio. Escolha os afixos novamente.' };
+    const locked = current.filter((o, i) => o && (lockMask & (1 << i)));
+    if (locked.length > 4) return { help: 'É possível travar no máximo quatro afixos.' };
+    if (locked.length === total) return { help: 'Todos os afixos estão travados. Destrave ao menos um para sortear.' };
+    const totalCost = locked.length ? lockCosts[locked.length] : prices.reroll;
+    return { op: `reroll ${t.index} ${fp(t)} ${lockMask}`, title: 'Sortear novamente',
+      cost: `${totalCost.toLocaleString('pt-BR')} zeny`,
+      detail: `${total - locked.length} afixo(s) serão sorteados; ${locked.length} travado(s) permanecerão no item${locked.length ? `: ${locked.map(optName).join(' • ')}` : '.'}`,
+      warning: 'O resultado dos afixos não travados só será conhecido depois da operação.' };
   }
   if (mode === 'remove') {
     if (optionSlot < 0 || !opts(t)[optionSlot]) return { help: 'Escolha o afixo a remover.' };
@@ -352,31 +423,24 @@ function plan() {
     detail: `${count(s)} afixo(s) da origem substituirão os ${count(t)} do destino.`, warning: `${name(s)} será destruído.` };
   if (optionSlot < 0 || !opts(s)[optionSlot]) return { help: 'Escolha um afixo da origem.' };
   const moving = opts(s)[optionSlot], current = opts(t);
-  let slot = current.findIndex(o => o?.id === moving.id);
-  let effect = '';
-  let replacement = -1;
-  if (slot >= 0) effect = moving.value > current[slot].value ? 'Melhora o valor.' : moving.value < current[slot].value ? 'PIORA o valor.' : 'Mantém o mesmo valor.';
-  else {
-    slot = current.findIndex(o => !o);
-    if (slot >= 0) effect = `Preenche o espaço ${slot + 1}: ${count(t) + 1}/5 afixos.`;
-    else { slot = replaceSlot; if (slot < 0) return { help: 'O destino já tem cinco afixos. Escolha qual substituir.' }; replacement = slot; effect = `Substitui ${optName(current[slot])}.`; }
-  }
-  return { op: `moveone ${t.index} ${fp(t)} ${s.index} ${fp(s)} ${optionSlot} ${replacement}`, title: 'Mover um afixo', cost: `${prices.moveone.toLocaleString('pt-BR')} zeny`,
-    detail: `${optName(moving)} → ${name(t)}. ${effect}`, warning: `${name(s)} será destruído, mesmo que tenha outros afixos.` };
+  const placement = placeAffix(current, moving, replaceSlot);
+  if (placement.help) return { help: placement.help };
+  return { op: `moveone ${t.index} ${fp(t)} ${s.index} ${fp(s)} ${optionSlot} ${placement.replacement}`, title: 'Mover um afixo', cost: `${prices.moveone.toLocaleString('pt-BR')} zeny`,
+    detail: `${optName(moving)} → ${name(t)}. ${placement.effect}`, warning: `${name(s)} será destruído, mesmo que tenha outros afixos.` };
 }
 function projectedOptions(t, s) {
   if (!t) return null;
-  let result = opts(t);
+  // A prévia nunca pode alterar o array guardado em serverOptions. Ele também
+  // alimenta a lista e as validações das operações seguintes.
+  const result = [...opts(t)];
   if (mode === 'moveall') return s ? opts(s) : null;
   if (mode === 'remove' && optionSlot >= 0) { result[optionSlot] = null; return [...result.filter(Boolean), ...Array(5).fill(null)].slice(0, 5); }
   if (mode !== 'moveone' && mode !== 'apply') return null;
   const moving = mode === 'apply' ? bankOption(bankChoice) : s && optionSlot >= 0 ? opts(s)[optionSlot] : null;
   if (!moving) return null;
-  let slot = result.findIndex(o => o?.id === moving.id);
-  if (slot < 0) slot = result.findIndex(o => !o);
-  if (slot < 0) slot = replaceSlot;
-  if (slot < 0) return null;
-  result[slot] = moving;
+  const placement = placeAffix(result, moving, replaceSlot);
+  if (placement.help) return null;
+  result[placement.slot] = moving;
   return [...result.filter(Boolean), ...Array(5).fill(null)].slice(0, 5);
 }
 function bankPicker() {
@@ -480,21 +544,25 @@ function drawWork() {
   const options = root().querySelector('.aw-options'); options.replaceChildren();
   options.classList.toggle('single', !['moveone', 'moveall', 'apply'].includes(mode));
   if (mode === 'moveone' || mode === 'moveall') {
+    const moving = mode === 'moveone' && s && optionSlot >= 0 ? opts(s)[optionSlot] : null;
+    const chooseReplacement = mode === 'moveone' && t && (count(t) === 5 || moving && opts(t).filter(o => o?.id === moving.id).length >= duplicateLimit);
     options.append(
       s ? optionGroup(mode === 'moveone' ? 'Origem • escolha o afixo' : 'Origem • afixos a transferir', s, mode === 'moveone' ? 'option' : '', optionSlot) : optionPlaceholder('Origem'),
-      t ? optionGroup('Destino • 5 espaços', t, mode === 'moveone' && count(t) === 5 ? 'replace' : '', replaceSlot) : optionPlaceholder('Destino')
+      t ? optionGroup('Destino • 5 espaços', t, chooseReplacement ? 'replace' : '', replaceSlot) : optionPlaceholder('Destino')
     );
   } else if (mode === 'apply') {
+    const moving = bankOption(bankChoice);
+    const chooseReplacement = t && (count(t) === 5 || moving && opts(t).filter(o => o?.id === moving.id).length >= duplicateLimit);
     options.append(
       bankPicker(),
-      t ? optionGroup('Destino • escolha o afixo substituído se cheio', t, count(t) === 5 ? 'replace' : '', replaceSlot) : optionPlaceholder('Equipamento de destino')
+      t ? optionGroup('Destino • escolha a cópia ou afixo substituído', t, chooseReplacement ? 'replace' : '', replaceSlot) : optionPlaceholder('Equipamento de destino')
     );
   } else if (mode === 'extract') {
     if (s) options.append(optionGroup('Marque os afixos a guardar', s, 'extract', -1));
   } else if (mode === 'convert') {
     if (s) options.append(optionGroup('Todos serão guardados no banco', s, '', -1));
   } else if (mode === 'remove' || mode === 'reroll') {
-    if (t) options.append(optionGroup('Afixos atuais', t, mode === 'remove' ? 'option' : '', optionSlot));
+    if (t) options.append(optionGroup(mode === 'reroll' ? 'Clique nos afixos para travar ou destravar' : 'Afixos atuais', t, mode === 'remove' ? 'option' : 'lock', mode === 'remove' ? optionSlot : lockMask));
   }
   const p = plan(), preview = root().querySelector('.aw-preview'); preview.replaceChildren();
   preview.append(el('b', '', p.title || labels[mode]));
@@ -504,8 +572,8 @@ function drawWork() {
     preview.append(el('b', '', 'Resultado previsto • 5 espaços'));
     const before = opts(t);
     projected.forEach((o, i) => {
-      const old = o && before.find(x => x?.id === o.id);
-      const cls = o && !old ? 'good' : o && old && o.value > old.value ? 'good' : o && old && o.value < old.value ? 'bad' : 'neutral';
+      const old = before[i];
+      const cls = o && !old ? 'good' : o && old?.id === o.id && o.value > old.value ? 'good' : o && old?.id === o.id && o.value < old.value ? 'bad' : 'neutral';
       preview.append(el('div', cls, `${i + 1}. ${optName(o)}`));
     });
   }
@@ -520,6 +588,7 @@ function draw() {
   if (!window.__active) return;
   hideAffixTooltip();
   root().querySelectorAll('.aw-tabs button').forEach(x => x.classList.toggle('on', x.dataset.mode === mode));
+  root().querySelector('.aw-admin').hidden = !isAdmin;
   root().querySelector('.aw-wallet').textContent = `Banco: ${[...bankData.values()].reduce((n, x) => n + x, 0)} afixos`;
   root().querySelector('.aw-wish-open').textContent = `☆ Afixos favoritos (${desired.ids.length})`;
   drawList(); drawWork(); drawMessage();
@@ -533,6 +602,41 @@ function showModal(title, text, acceptLabel, action) {
   modal.hidden = false; modalAction = action;
 }
 function hideModal() { root().querySelector('.aw-modal').hidden = true; modalAction = null; }
+function openAdmin() {
+  if (!isAdmin) return;
+  hideAffixTooltip();
+  const panel = root().querySelector('.aw-admin-back');
+  for (const key of costKeys) panel.querySelector(`[data-cost="${key}"]`).value = String(prices[key]);
+  for (let count = 1; count <= 4; count++) panel.querySelector(`[data-lock-cost="${count}"]`).value = String(lockCosts[count]);
+  panel.querySelector('.aw-admin-duplicates').value = String(duplicateLimit);
+  panel.querySelector('.aw-admin-error').textContent = '';
+  panel.hidden = false;
+  panel.querySelector('[data-cost="moveall"]').focus();
+}
+function hideAdmin() { root().querySelector('.aw-admin-back').hidden = true; }
+async function saveAdmin() {
+  if (!isAdmin || adminSaving || !ask) return;
+  const panel = root().querySelector('.aw-admin-back');
+  const errorBox = panel.querySelector('.aw-admin-error');
+  const values = costKeys.map(key => panel.querySelector(`[data-cost="${key}"]`).value.trim());
+  const lockValues = Array.from({ length: 4 }, (_, i) => panel.querySelector(`[data-lock-cost="${i + 1}"]`).value.trim());
+  const dup = +panel.querySelector('.aw-admin-duplicates').value;
+  if ([...values, ...lockValues].some(value => value === '' || !Number.isInteger(+value) || +value < 0 || +value > 400000000) || !Number.isInteger(dup) || dup < 1 || dup > 5) {
+    errorBox.textContent = 'Use preços inteiros de 0 a 400.000.000 e limite de 1 a 5 cópias.';
+    return;
+  }
+  adminSaving = true;
+  const button = panel.querySelector('.aw-admin-save');
+  button.disabled = true; errorBox.textContent = '';
+  try {
+    const parts = String(await ask(CMD, `config ${values.map(Number).join(' ')} ${dup} ${lockValues.map(Number).join(' ')}`, 8000)).split('|');
+    if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'O servidor recusou a configuração.');
+    hideAdmin();
+    setMessage(parts.slice(1).join('|'));
+    await refresh(true);
+  } catch (error) { errorBox.textContent = error.message; }
+  finally { adminSaving = false; button.disabled = false; }
+}
 function showHelp() { hideAffixTooltip(); root().querySelector('.aw-help-back').hidden = false; }
 function hideHelp() { root().querySelector('.aw-help-back').hidden = true; }
 function confirmPlan(p) {
@@ -549,9 +653,14 @@ async function refresh(quiet = false) {
     const parts = String(await ask(CMD, 'status', 8000)).split('|');
     if (epoch !== signatureEpoch) return;
     if (parts[0] !== 'ok') throw Error(parts[1] || 'Falha ao consultar o servidor.');
-    [prices.moveall, prices.moveone, prices.remove, prices.reroll, prices.extract, prices.apply] = parts.slice(1, 7).map(Number);
+    [prices.moveall, prices.moveone, prices.remove, prices.reroll, prices.extract, prices.apply, prices.convert] = parts.slice(1, 8).map(Number);
+    isAdmin = parts[9] === '1';
+    duplicateLimit = Math.max(1, Math.min(5, +parts[10] || 1));
+    const configuredLocks = parts.slice(11, 15).map(Number);
+    if (configuredLocks.length === 4 && configuredLocks.every(value => Number.isInteger(value) && value >= 0 && value <= 400000000)) lockCosts = [0, ...configuredLocks];
+    if (!isAdmin) root().querySelector('.aw-admin-back').hidden = true;
     scrollData = new Map();
-    for (const rec of (parts[7] || '').split(';').filter(Boolean)) {
+    for (const rec of (parts[8] || '').split(';').filter(Boolean)) {
       const [slot, id, data] = rec.split(':');
       const item = get(+slot);
       if (!item || item.ITID !== +id) continue;
@@ -597,12 +706,17 @@ async function execute(command) {
 window.setTransport = fn => { ask = fn; };
 window.serverEvent = function (text) { if (String(text).trim() === 'open') this.open(); };
 window.open = function () { keepOpen = true; if (!this.__active) this.append(); draw(); refresh(); };
-window.close = function () { keepOpen = false; hideBankDialog(); this.remove(); };
+window.close = function () { keepOpen = false; hideBankDialog(); hideAdmin(); this.remove(); };
 window.toggle = function () { if (this.__active) this.close(); else this.open(); };
 window.init = function () {
   this._host.style.left = `${position.x}px`; this._host.style.top = `${position.y}px`;
   this.draggable('.aw-title');
   root().querySelector('.aw-close').addEventListener('click', () => this.close());
+  root().querySelector('.aw-admin').addEventListener('click', openAdmin);
+  root().querySelector('.aw-admin-close').addEventListener('click', hideAdmin);
+  root().querySelector('.aw-admin-cancel').addEventListener('click', hideAdmin);
+  root().querySelector('.aw-admin-save').addEventListener('click', saveAdmin);
+  root().querySelector('.aw-admin-back').addEventListener('click', event => { if (event.target === event.currentTarget) hideAdmin(); });
   root().querySelector('.aw-help').addEventListener('click', showHelp);
   root().querySelector('.aw-help-close').addEventListener('click', hideHelp);
   root().querySelector('.aw-help-done').addEventListener('click', hideHelp);
@@ -620,10 +734,10 @@ window.init = function () {
   root().querySelector('.aw-accept').addEventListener('click', () => { const action = modalAction; if (action) action(); });
   root().querySelector('.aw-wish-open').addEventListener('click', () => showModal('Afixos favoritos', `A estrela marca um TIPO de afixo, independentemente do valor. Os itens que o contêm sobem na lista, recebem ★ e aparecem no filtro “Com afixos favoritos”. Ela não altera o item nem protege contra desmanche.\n\n${desired.ids.length ? desired.ids.map(id => `★ ${DB.getOptionName(id)}`).join('\n') : 'Nenhum marcado ainda. Clique na estrela ao lado de um afixo.'}`, 'Fechar', hideModal));
 };
-window.onAppend = function () { draw(); };
-window.onKeyDown = function (event) { if (event.key === 'Escape') { if (!root().querySelector('.aw-help-back').hidden) hideHelp(); else if (!root().querySelector('.aw-bank-back').hidden) hideBankDialog(); else if (modalAction) hideModal(); else this.close(); return false; } return true; };
+window.onAppend = function () { hookInventory(); draw(); };
+window.onKeyDown = function (event) { if (event.key === 'Escape') { if (!root().querySelector('.aw-help-back').hidden) hideHelp(); else if (!root().querySelector('.aw-admin-back').hidden) hideAdmin(); else if (!root().querySelector('.aw-bank-back').hidden) hideBankDialog(); else if (modalAction) hideModal(); else this.close(); return false; } return true; };
 window.onRemove = function () {
-  ItemTooltip.hide(); hideAffixTooltip();
+  ItemTooltip.hide(); hideAffixTooltip(); hideAdmin(); isAdmin = false;
   position.x = this._host.offsetLeft; position.y = this._host.offsetTop; position.save?.();
 };
 icon.init = function () {

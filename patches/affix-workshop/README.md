@@ -7,15 +7,28 @@ Janela nativa em `patches/AffixWorkshop.{js,html,css}`, integrada ao build por
 ## Uso
 
 - Botão ✦ na HUD ou `@affixworkshop`.
-- Mover um/todos, remover e reroll usam os preços configurados no Affix Forge.
+- Os sete preços da Oficina são editáveis no diálogo Admin, visível apenas
+  para GM 99. Os valores iniciais de Mover/Remover/Reroll vêm do Affix Forge.
+- O limite de cópias do mesmo tipo em Mover um e Aplicar é configurável de
+  1 a 5. Se houver espaço e o limite permitir, uma cópia igual ocupa novo
+  espaço; com o limite atingido, substitui uma cópia existente. Mover todos
+  continua copiando exatamente o conjunto de afixos da origem.
+- No Reroll, clique nos afixos a travar. Tipo, valor, parâmetro e posição dos
+  travados permanecem iguais; apenas os outros são sorteados. É preciso deixar
+  pelo menos um afixo livre, então o máximo é travar 4. Sem travas cobra o
+  preço base do Reroll; com travas, cobra o preço configurado para 1, 2, 3 ou
+  4 afixos travados, que SUBSTITUI o preço base (não soma). Configurações
+  antigas de 8 campos usam os preços padrão de trava; as de 13 campos (versão
+  com adicionais) são convertidas para base + adicional até um GM salvar.
 - Extração seletiva destrói o equipamento, guarda os afixos marcados no banco
-  da conta e custa 100.000 zeny por equipamento.
-- Aplicar um afixo do banco consome uma unidade da rolagem e custa 60.000 zeny.
+  da conta e cobra o preço configurado por afixo selecionado.
+- Aplicar um afixo do banco consome uma unidade da rolagem e cobra o preço
+  configurado (60.000 zeny por padrão).
 - O banco abre em um diálogo próprio, pelo contador no topo ou pela aba Aplicar.
   A busca é independente da busca de equipamentos. Rolagens ficam agrupadas
   por tipo; o `?` do grupo mostra as faixas uma vez, sem repeti-las em cada valor.
-- Converter um pergaminho antigo guarda todos os seus afixos e consome o item
-  gratuitamente. O banco comporta 300 rolagens diferentes.
+- Converter um pergaminho antigo guarda todos os seus afixos e consome o item;
+  é gratuito por padrão. O banco comporta 300 rolagens diferentes.
 - O cliente mostra a prévia; o servidor valida o slot real e a assinatura dos
   cinco afixos antes de cobrar ou apagar qualquer item.
 - `scripts/mochila/affix_metadata.py` gera `AffixMetadata.json` das tabelas do
@@ -32,6 +45,11 @@ validação. O botão da HUD é recriado quando o mapa fica pronto; seu `onAppen
 reabre a janela se `keepOpen` estiver ativo. X e Esc desligam `keepOpen`.
 Consultas automáticas de status esperam 2,5 segundos após o teleporte. Operações
 que alteram itens nunca são repetidas automaticamente.
+Enquanto a janela está aberta, adições, remoções, mudanças de quantidade,
+trocas de equipamento e marcações de favorito atualizam a lista após 150 ms.
+Assinaturas dos espaços alterados são descartadas e consultadas novamente.
+As prévias usam uma cópia dos afixos do item, sem alterar os dados recebidos
+do servidor nem acumular aplicações ao trocar o espaço de destino.
 
 ## Protocolo
 
@@ -47,6 +65,11 @@ Assinaturas e afixos dos equipamentos selecionados vêm de `signature <slot>`.
 Essa consulta curta evita que uma lista grande de assinaturas chegue incompleta
 e mantém a prévia alinhada com a validação de `S_Find`.
 O banco é listado em páginas de 12 pilhas para manter as respostas curtas.
+`config <sete preços> <limite> <quatro preços de trava>` só aceita GM 99 e grava todos os campos em uma
+única chave global `aw.config` do mod store. `status` informa preços, limite e
+permissão para que o cliente mostre o botão Admin somente ao GM. `reroll`
+aceita uma máscara de 5 bits indicando os espaços travados; a forma antiga sem
+máscara continua funcionando durante a atualização do cliente.
 
 ## Limite do teste local
 

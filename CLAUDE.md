@@ -364,6 +364,11 @@ restaura transferências; só uma janela de consulta pode continuar visível.
 
 ### Tooltip de item compartilhado (`patches/ItemTooltip.{js,css}`)
 
+> **Guia completo e status por tela: `../ITEM-TOOLTIP.md`** (no `ro-source`).
+> Toda tela que mostra ícone de item usa este tooltip — telas novas já nascem
+> com ele; ao migrar/terminar uma tela, marque ✅ na tabela "Status por tela"
+> daquele arquivo. Ele precisa ficar atualizado.
+
 Toda janela nossa que mostra item usa o mesmo tooltip, não um próprio:
 `import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js'` e
 `ItemTooltip.attach(el, idOuItem, { note })` (o item pode ser uma função lida a

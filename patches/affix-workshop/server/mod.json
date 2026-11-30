@@ -1,6 +1,6 @@
 {
   "name": "affix-workshop",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "author": "Leandro",
   "description": "Servidor da Oficina de Afixos. A janela faz parte do cliente compilado.",
   "requires": { "app": ">=1.8.5", "era": "any" },

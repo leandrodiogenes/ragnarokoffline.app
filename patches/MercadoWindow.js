@@ -23,6 +23,8 @@ import DB from 'DB/DBManager.js';
 import InputBox from 'UI/Components/InputBox/InputBox.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
+import Network from 'Network/NetworkManager.js';
+import PACKET from 'Network/PacketStructure.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import html from './MercadoWindow.html?raw';
@@ -576,8 +578,8 @@ async function refreshWh(quiet) {
 		setSide(+p[3], +p[1], +p[2]);
 		wh = (p[4] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(':');
-			// chave:item:qtd:refino:atributo:c1:c2:c3:c4:opções
-			return { key: c[0], item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
+			// chave:item:qtd:refino:atributo:c1:c2:c3:c4:opções:tipo:favorito
+			return { key: c[0], fav: c[11] === '1', item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
 		});
 		if (!quiet) message(`${fmt(wh.length)} de ${fmt(whMax)} slots usados no Armazém do Mercado.`);
 		drawWh();
@@ -605,7 +607,8 @@ function drawWh() {
 		cell.append(img);
 		if (w.item.count > 1) cell.append(el('b', '', fmt(w.item.count)));
 		if (w.item.RefiningLevel) cell.append(el('i', '', `+${w.item.RefiningLevel}`));
-		ItemTooltip.attach(cell, () => w.item, { note: () => (w.item.count > 1 ? `${fmt(w.item.count)} un.` : '') });
+		if (w.fav) { const st = el('u', 'mw-favmark', '★'); st.title = 'Favorito (volta favorito para a mochila)'; cell.append(st); }
+		ItemTooltip.attach(cell, () => w.item, { note: () => [w.item.count > 1 ? `${fmt(w.item.count)} un.` : '', w.fav ? '★ Favorito' : ''].filter(Boolean).join(' · ') });
 		cell.addEventListener('dragstart', event => {
 			ItemTooltip.hide();
 			event.dataTransfer.setData('Text', JSON.stringify((window._OBJ_DRAG_ = {
@@ -614,14 +617,14 @@ function drawWh() {
 			})));
 		});
 		cell.addEventListener('dragend', () => { delete window._OBJ_DRAG_; });
-		cell.addEventListener('dblclick', () => askCount(w.item.count, n => take(w.key, n)));
+		cell.addEventListener('dblclick', () => askCount(w.item.count, n => take(w.key, n, w)));
 		cell.addEventListener('contextmenu', e => itemInfo(w.item, e));
 		// Ctrl+clique: saca a pilha inteira, sem perguntar (como o quick-move na Kafra)
 		cell.addEventListener('click', e => {
 			if (!e.ctrlKey || e.button !== 0) return;
 			e.preventDefault();
 			e.stopImmediatePropagation();
-			take(w.key, w.item.count || 1);
+			take(w.key, w.item.count || 1, w);
 		});
 		grid.append(cell);
 	}
@@ -665,12 +668,50 @@ function askCount(max, done) {
 	};
 }
 
-async function take(key, n) {
+/** Mesmo item (id, refino, cartas) — para achar na mochila o que acabou de sair do Armazém. */
+function sameItem(a, b) {
+	const s = x => x.slot || {};
+	return a.ITID === b.ITID && (a.RefiningLevel || 0) === (b.RefiningLevel || 0) &&
+		['card1', 'card2', 'card3', 'card4'].every(k => (s(a)[k] || 0) === (s(b)[k] || 0));
+}
+function invList() {
+	try { return UIManager.getComponent('Inventory')?.list || []; } catch (e) { return []; }
+}
+
+/**
+ * Item favorito sacado do Armazém volta favorito: o servidor não tem comando
+ * de script para isso, então o client manda o mesmo pacote da aba Fav
+ * (0x907, favorite 0 = favoritar) quando o item chega na mochila. Só se a
+ * mochila ainda não tinha esse item (senão ele empilhou numa pilha existente).
+ */
+function refavorite(w) {
+	const before = new Set(invList().filter(it => sameItem(it, w.item)).map(it => it.index));
+	if (before.size) return;
+	let tries = 0;
+	const tick = () => {
+		const hit = invList().find(it => sameItem(it, w.item) && !before.has(it.index));
+		if (hit) {
+			if (!(hit.PlaceETCTab > 0)) {
+				const pkt = new PACKET.CZ.INVENTORY_TAB();
+				pkt.item_index = hit.index;
+				pkt.favorite = 0;
+				Network.sendPacket(pkt);
+			}
+			return;
+		}
+		if (++tries < 20) setTimeout(tick, 100);
+	};
+	return tick;
+}
+
+async function take(key, n, w) {
 	if (busy) return;
 	busy = true;
 	try {
+		const fav = w?.fav ? refavorite(w) : null;
 		const p = (await request(`sacar ${key} ${n}`)).split('|');
 		message(p.slice(1).join('|'), p[0] === 'ok' ? 'ok' : 'error');
+		if (p[0] === 'ok' && fav) setTimeout(fav, 50);
 	} catch (e) { message(e.message, 'error'); }
 	busy = false;
 	refreshWh(true);
@@ -799,7 +840,8 @@ async function refreshSell() {
 			sellItems = sellFromInventory();
 		} else {
 			await refreshWh(true);
-			sellItems = wh.map(w => ({ key: `w${w.key}`, item: w.item }));
+			const locked = saleLock();   // favoritos do Armazém seguem a trava de venda
+			sellItems = wh.filter(w => !(locked && w.fav)).map(w => ({ key: `w${w.key}`, fav: w.fav, item: w.item }));
 		}
 		if (sellSel && !sellItems.some(s => s.key === sellSel.key)) selectSell(null);
 		drawSellGrid();
@@ -1246,6 +1288,7 @@ function aiBadges(id) {
 	if (a.price > 0) box.append(el('span', 'mw-badge price', `Preço ${fmt(a.price)} z`));
 	if (a.d >= 0) box.append(el('span', 'mw-badge dem', `${fmt(a.d)} compradores/dia`));
 	if (a.su >= 0) box.append(el('span', 'mw-badge sup', `${fmt(a.su)} vendedores/dia`));
+	if (a.extra) box.append(el('span', 'mw-badge extra', 'nas lojas fake'));
 	return box;
 }
 function aiRow(id, withAdjTag) {
@@ -1291,8 +1334,8 @@ async function refreshAiList() {
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
 		aiAdjusted.clear();
 		for (const r of (p[1] || '').split(';').filter(Boolean)) {
-			const [id, price, d, su] = r.split(',').map(Number);
-			aiAdjusted.set(id, { price, d: d >= 0 ? d / 100 : -1, su: su >= 0 ? su / 100 : -1 });
+			const [id, price, d, su, extra] = r.split(',').map(Number);
+			aiAdjusted.set(id, { price, d: d >= 0 ? d / 100 : -1, su: su >= 0 ? su / 100 : -1, extra: extra === 1 });
 		}
 		drawAiList();
 		drawAiResults();
@@ -1304,7 +1347,7 @@ async function openAiItem(id) {
 	try {
 		const p = (await request(`adminitem ${id}`)).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
-		// ok|id|preço atual|referência|ajustado?|preço Admin|compradores/dia|vendedores/dia|loja fake|comp. cru×100|vend. cru×100
+		// ok|id|preço atual|referência|ajustado?|preço Admin|compradores/dia|vendedores/dia|loja fake|comp. cru×100|vend. cru×100|extra|nos temas
 		$('.mw-ai-edit').hidden = false;
 		$('.mw-ai-form .mw-sf-empty').hidden = true;
 		$('.mw-ai-icon').textContent = '';
@@ -1317,7 +1360,11 @@ async function openAiItem(id) {
 		line('Referência da tabela', `${fmt(+p[3])} z`);
 		line('Compradores por dia', `~${fmt(+p[6])}`);
 		line('Vendedores por dia', `~${fmt(+p[7])}`);
-		line('Lojas fake vendem', p[8] === '1' ? 'sim' : 'não (só anúncios/ordens)');
+		line('Lojas fake vendem', p[12] === '1' ? 'sim (tema)' : p[11] === '1' ? 'sim (item extra)' : 'não (só anúncios/ordens)');
+		const ex = $('.mw-ai-extra');
+		ex.checked = p[11] === '1';
+		ex.disabled = p[12] === '1';
+		ex.parentNode.title = p[12] === '1' ? 'Esse item já é vendido pelas lojas dos temas.' : 'Põe o item no tema "itens extras" das lojas fake (vale quando as lojas reabrirem).';
 		// o formulário vem com o que já está ajustado (vazio = tabela)
 		$('.mw-ai-price').value = +p[5] > 0 ? p[5] : '';
 		$('.mw-ai-price').placeholder = `${fmt(+p[3])} (tabela)`;
@@ -1329,6 +1376,15 @@ async function openAiItem(id) {
 		drawAiList();
 		drawAiResults();
 	} catch (e) { message(e.message, 'error'); }
+}
+async function setAiExtra(on) {
+	if (!aiItem) return;
+	try {
+		const r = (await request(`admincustom ${aiItem} ${on ? 1 : 0}`)).split('|');
+		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
+	} catch (e) { message(e.message, 'error'); }
+	await refreshAiList();
+	openAiItem(aiItem);
 }
 async function saveAiItem(remove) {
 	if (!aiItem) return;
@@ -1379,6 +1435,7 @@ function initAdminItems() {
 	$('.mw-ai-listsearch').addEventListener('input', drawAiList);
 	$('.mw-ai-save').addEventListener('click', () => saveAiItem(false));
 	$('.mw-ai-del').addEventListener('click', () => saveAiItem(true));
+	$('.mw-ai-extra').addEventListener('change', e => setAiExtra(e.target.checked));
 	for (const s of ['.mw-ai-search', '.mw-ai-listsearch', '.mw-ai-price', '.mw-ai-dem', '.mw-ai-sup']) $(s).addEventListener('keydown', e => e.stopPropagation());
 }
 
@@ -1418,7 +1475,7 @@ MercadoWindow.serverEvent = function (text) {
 
 /** Mochila -> chamado pelo InventoryCommon.onDrop com um item do Armazém. */
 MercadoWindow.dropToInventory = function (item) {
-	askCount(item.count || 1, n => take(item.index, n));
+	askCount(item.count || 1, n => take(item.index, n, wh.find(w => w.key === String(item.index))));
 };
 
 MercadoWindow.open = function () {
