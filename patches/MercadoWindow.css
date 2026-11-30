@@ -271,4 +271,9 @@
 #MercadoWindow .mw-star.on { color: #ffcf6e; }
 #MercadoWindow .mw-tag.mine { background: #3a3326; color: #ffe3a3; border: 1px solid #6e5c39; }
 
+/* ---- Largura das categorias ---- */
+#MercadoWindow .mw-vsplit { width: 5px; flex: none; cursor: col-resize; background: #1b1f26; border-left: 1px solid #30333a; margin-left: -1px; }
+#MercadoWindow .mw-vsplit:hover { background: #3a3326; }
+#MercadoWindow .mw-cats { border-right: none; }
+
 /* ---- Botão flutuante ---- */

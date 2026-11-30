@@ -38,7 +38,8 @@ const SIZE = { w: 900, h: 560, maxW: 3000, maxH: 1600 };
 if (!position.w) position.w = SIZE.w;
 if (!position.h) position.h = SIZE.h;
 if (!position.ord) position.ord = 0.3;
-if (!position.aiRes) position.aiRes = 200;   // altura do resultado da busca (Admin > Preço de itens)
+if (!position.aiRes) position.aiRes = 200;
+if (!position.catW) position.catW = 150;   // largura da lista de categorias (Comprar)   // altura do resultado da busca (Admin > Preço de itens)
 
 const CATS = [
 	[0, 'Todos'], [1, 'Armas'], [2, 'Equipamentos'], [3, 'Acessórios'], [5, 'Cartas'],
@@ -1068,7 +1069,34 @@ function applySplit() {
 	const h = body.offsetHeight || position.h;
 	box.style.height = `${Math.round(Math.min(h - 220, Math.max(60, h * position.ord)))}px`;
 }
+// divisória vertical entre as categorias e a lista (aba Comprar)
+function initCatSplit() {
+	const cats = $('.mw-cats');
+	cats.style.width = `${position.catW}px`;
+	$('.mw-vsplit').addEventListener('mousedown', event => {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		const host = MercadoWindow._host;
+		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
+		const sx = event.clientX, sw = cats.offsetWidth;
+		const move = ev => {
+			const nw = Math.round(Math.min(420, Math.max(110, sw + (ev.clientX - sx) / scale)));
+			cats.style.width = `${nw}px`;
+			position.catW = nw;
+		};
+		const up = () => {
+			document.removeEventListener('mousemove', move, true);
+			document.removeEventListener('mouseup', up, true);
+			position.save?.();
+		};
+		document.addEventListener('mousemove', move, true);
+		document.addEventListener('mouseup', up, true);
+	});
+	$('.mw-vsplit').addEventListener('dblclick', () => { position.catW = 150; cats.style.width = '150px'; position.save?.(); });
+}
+
 function initResize() {
+	initCatSplit();
 	const handle = $('.mw-resize');
 	handle.addEventListener('mousedown', event => {
 		event.preventDefault();
