@@ -95,6 +95,7 @@ let live = null;            // último status (get ou @@event)
 let busy = false;
 let tab = prefs.tab || 'cacada';
 let keepOpen = false;       // aberta pelo jogador e não fechada por ele: volta depois da Asa/troca de mapa
+let paneScroll = 0;         // onde a rolagem estava quando a Asa desmontou a janela
 const sprites = new Map();  // mob id -> { entity, canvas }
 
 const root = () => BotWindow.getRoot();
@@ -1088,7 +1089,44 @@ BotWindow.open = async function () {
 	request('menu', '1').catch(() => {});
 };
 
-BotWindow.close = function () { keepOpen = false; if (this.__active) this.remove(); };
+/**
+ * Volta depois da Asa/troca de mapa (a troca desmonta toda a interface): na hora, como o Mercado,
+ * com o que já estava na tela (rascunho não salvo incluso) e a rolagem onde você estava. A
+ * atualização do servidor vem depois, em silêncio, quando o mapa já assentou.
+ */
+BotWindow.reopen = function () {
+	if (this.__active) return;
+	this.append();
+	draw();
+	const panes = $('.bw-panes');
+	if (panes) {
+		panes.scrollTop = paneScroll;
+		requestAnimationFrame(() => { panes.scrollTop = paneScroll; });
+	}
+	clearTimeout(refreshTimer);
+	refreshTimer = setTimeout(async () => {
+		if (!this.__active) return;
+		try {
+			const r = await request('get');
+			if (r.kind === 'ok' && this.__active) {
+				const top = $('.bw-panes')?.scrollTop ?? 0;
+				accept(r.data, { keepDraft: isDirty() });
+				const p2 = $('.bw-panes');
+				if (p2) p2.scrollTop = top;
+			}
+		} catch {
+			// sem resposta: os dados da tela continuam valendo
+		}
+		request('menu', '1').catch(() => {});
+	}, 1500);
+};
+let refreshTimer = null;
+
+BotWindow.close = function () {
+	keepOpen = false;
+	if (isDirty()) draft = draftFrom(server);  // fechar sem salvar = descartar (só quando VOCÊ fecha)
+	if (this.__active) this.remove();
+};
 BotWindow.toggle = function () { if (this.__active) this.close(); else this.open(); };
 
 BotWindow.init = function () {
@@ -1102,6 +1140,7 @@ BotWindow.init = function () {
 		prefs.save?.();
 		drawTabs();
 		$('.bw-panes').scrollTop = 0;
+		paneScroll = 0;
 	}));
 	$('.bw-on').addEventListener('change', e => toggleOn(e.target.checked));
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
@@ -1235,8 +1274,8 @@ BotWindow.onKeyDown = function (event) {
 
 BotWindow.onRemove = function () {
 	Renderer.stop(renderSprites);
-	request('menu', '0').catch(() => {});
-	if (isDirty()) draft = draftFrom(server);  // fechar sem salvar = descartar
+	paneScroll = $('.bw-panes')?.scrollTop ?? 0;
+	if (!keepOpen) request('menu', '0').catch(() => {});
 	prefs.x = this._host.offsetLeft;
 	prefs.y = this._host.offsetTop;
 	prefs.save?.();
@@ -1288,8 +1327,8 @@ BotIcon.onAppend = function () {
 	this.update(iconState.on, iconState.s);
 	// A Asa de Mosca e a troca de mapa desmontam a interface: se o jogador deixou a janela aberta, ela volta.
 	if (keepOpen && !BotWindow.__active) {
-		clearTimeout(iconTimer);
-		iconTimer = setTimeout(() => { if (keepOpen && !BotWindow.__active) BotWindow.open(); }, 1500);
+		if (server && draft) BotWindow.reopen();
+		else BotWindow.open();
 		return;
 	}
 	clearTimeout(iconTimer);
