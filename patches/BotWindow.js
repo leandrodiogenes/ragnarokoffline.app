@@ -29,6 +29,8 @@ import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import { itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
 
@@ -40,9 +42,7 @@ const prefs = Preferences.get('BotWindow', { x: 220, y: 70, tab: 'cacada' }, 1.0
 
 // Abas que ainda não existem: em que fase chegam e o que vão ter.
 const SOON = {
-	suporte: ['Suporte — fase F6', 'Buffs mantidos e curas por limiar, em você, no grupo, no líder ou no homúnculo.'],
 	coleta: ['Coleta — fase F8', 'Pegar os itens do chão fora da luta, com raio e lista de ignorados; respeitando a trava de itens e o auto-sell.'],
-	grupo: ['Grupo — fase F6', 'Postura (tanque, corpo a corpo, distância, suporte) e cooperação com os companheiros.'],
 	perfis: ['Perfis — fase F9', 'Configurações nomeadas por personagem: salvar, renomear, carregar e excluir.']
 };
 
@@ -72,6 +72,13 @@ const STATES = {
 	'usando-asa-de-mosca': ['Usando Asa de Mosca', 'Um dos gatilhos da Asa de Mosca disparou e o bot a usou para mudar de lugar.'],
 	'mantendo-pocao-de-velocidade': ['Bebendo poção de velocidade', 'O efeito da poção acabou e o bot bebeu a próxima da lista.'],
 	'revivido-pelo-token': ['Revivido pelo Token', 'O personagem caiu e o bot usou o Token de Siegfried para levantar ali mesmo.'],
+	curando: ['Curando', 'Alguém ficou abaixo do limite de cura que você escolheu e o bot usou uma habilidade de cura.'],
+	'mantendo-buffs': ['Mantendo buffs', 'Um buff acabou e o bot o renovou.'],
+	'limpando-status': ['Limpando status', 'Alguém ficou com um status ruim e o bot usou a habilidade que tira.'],
+	ressuscitando: ['Ressuscitando', 'Um aliado caiu ao alcance e o bot usou a ressurreição.'],
+	'seguindo-lider': ['Seguindo o líder', 'O líder do grupo se afastou e o bot está indo até perto dele.'],
+	apoiando: ['Apoiando o grupo', 'Postura "Só suporte": o bot só usa buffs e curas, sem atacar.'],
+	recuando: ['Recuando', 'Postura "Dano à distância": um monstro colou em você e o bot recuou uns passos para atirar de longe.'],
 	explorando: ['Explorando (teste)', 'Modo de teste @bot explorar: anda até os monstros sem atacar.'],
 	'indo-ponto': ['Indo para um ponto (teste)', 'Modo de teste @bot ir.']
 };
@@ -108,7 +115,15 @@ function message(text, kind) {
 
 async function request(verb, text, timeout = 6000) {
 	if (!ask) throw new Error('Ponte com o servidor indisponível.');
-	const raw = await ask(CMD, text ? `${verb} ${text}` : verb, timeout);
+	let raw;
+	try {
+		raw = await ask(CMD, text ? `${verb} ${text}` : verb, timeout);
+	} catch (e) {
+		// Logo depois da Asa/troca de mapa o servidor ainda está no warp e o comando se perde: tenta de novo.
+		if (!/no answer/.test(e.message)) throw e;
+		await new Promise(r => setTimeout(r, 1000));
+		raw = await ask(CMD, text ? `${verb} ${text}` : verb, timeout);
+	}
 	const bar = raw.indexOf('|');
 	const kind = bar < 0 ? raw : raw.slice(0, bar);
 	const rest = bar < 0 ? '' : raw.slice(bar + 1);
@@ -130,7 +145,9 @@ function draftFrom(data) {
 	return {
 		semdano: !!cfg?.semdano, rota: !!cfg?.rota, ign: new Set((cfg?.ign || []).map(Number)),
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), sk: (atk?.sk || []).map(slotFrom),
-		...sobFrom(data?.sob), ...conFrom(data?.con)
+		...sobFrom(data?.sob), ...conFrom(data?.con),
+		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
+		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir
 	};
 }
 
@@ -167,6 +184,7 @@ function slotKey(s) {
 	return v.join(':');
 }
 const atkKey = d => `modo=${d.modo};gsp=${d.gsp};sk=${d.sk.map(slotKey).join('|')}`;
+const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}`).join('|')};postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
 const potKey = p => `${p.on ? 1 : 0}:${p.any ? 1 : 0}:${p.pct}:${p.item}`;
 const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
 const listKey = l => `${l.on ? 1 : 0}:${l.ids.join(',')}`;
@@ -180,6 +198,7 @@ function dirtyGroups() {
 	if (atkKey(s) !== atkKey(draft)) out.push(atkKey(draft));
 	if (sobKey(s) !== sobKey(draft)) out.push(sobKey(draft));
 	if (conKey(s) !== conKey(draft)) out.push(conKey(draft));
+	if (supKey(s) !== supKey(draft)) out.push(supKey(draft));
 	return out;
 }
 const isDirty = () => dirtyGroups().length > 0;
@@ -284,6 +303,7 @@ function drawLive() {
 	set('.bw-s-p', st.p);
 	set('.bw-s-r', st.r);
 	set('.bw-s-st', st.st);
+	set('.bw-s-su', st.su);
 	set('.bw-s-pt', st.pt);
 	set('.bw-s-w', st.w);
 	set('.bw-s-it', st.it);
@@ -476,6 +496,16 @@ function itemImg(id) {
 	itemIcon(id).then(url => { if (url) img.src = url; }).catch(() => {});
 	return img;
 }
+function showItemInfo(id, event) {
+	event?.preventDefault?.();
+	event?.stopImmediatePropagation?.();
+	ItemTooltip.hide?.();
+	if (!DB.getItemInfo(id)) return;
+	if (ItemInfo.uid === id && ItemInfo.__active) { ItemInfo.remove(); return; }
+	ItemInfo.append();
+	ItemInfo.uid = id;
+	ItemInfo.setItem({ ITID: id, IsIdentified: 1, count: 1, type: DB.getItemInfo(id).type ?? 0 });
+}
 const invOf = key => (server?.inv?.[key] || []).map(([id, n]) => ({ id, n }));
 
 function drawPot(key) {
@@ -561,7 +591,8 @@ function drawList(key) {
 		const chip = el('button', `bw-item${order >= 0 ? ' on' : ''}`);
 		if (order >= 0) chip.append(el('em', '', String(order + 1)));
 		chip.append(itemImg(id), el('span', '', itemName(id)), el('small', '', n ? `×${n}` : 'acabou'));
-		chip.title = order >= 0 ? 'Marcado: clique para tirar' : 'Clique para marcar (vai para o fim da ordem)';
+		ItemTooltip.attach(chip, id, { note: () => (order >= 0 ? `Marcado (${order + 1}º): clique para tirar` : 'Clique para marcar (vai para o fim da ordem)') });
+		chip.addEventListener('contextmenu', e => showItemInfo(id, e));
 		chip.addEventListener('click', () => {
 			if (order >= 0) list.ids.splice(order, 1);
 			else if (list.ids.length < 16) list.ids.push(id);
@@ -595,6 +626,124 @@ function drawCon() {
 	$('.bw-asa-reserva').value = String(a.reserva);
 }
 
+const SUP_CAT = ['BUFF', 'CURA', 'LIMPEZA', 'RESSURREIÇÃO'];
+const DEST = ['Em mim', 'No grupo', 'No líder', 'Eu + líder', 'No homúnculo'];
+const supLearn = id => (server?.suplearn || []).find(l => l[0] === id);
+
+function drawSupRow(x, i) {
+	const info = supLearn(x.id);
+	const row = el('div', `bw-sk${x.on ? '' : ' off'}`);
+	const main = el('div', 'bw-sk-main');
+	const img = el('img');
+	img.alt = '';
+	skillIcon(img, x.id);
+	const name = el('div', 'bw-sk-name');
+	const title = el('b');
+	if (info) title.append(el('span', `bw-tag c${info[2]}`, SUP_CAT[info[2]]));
+	title.append(skillName(x.id));
+	name.append(title);
+	name.append(el('small', info ? '' : 'warn', info ? `alcance ${info[4]}${info[3] ? ' · só em você' : ''}` : 'Você não tem mais esta habilidade: o bot pula'));
+
+	const dest = el('select');
+	const selfOnly = info ? !!info[3] : false;
+	DEST.forEach((label, k) => { if (!selfOnly || k === 0) dest.append(new Option(label, String(k))); });
+	dest.value = String(selfOnly ? 0 : x.dest);
+	dest.title = 'Quem recebe';
+	dest.addEventListener('change', () => { x.dest = Number(dest.value); drawFoot(); });
+
+	const level = el('select');
+	const max = info ? info[1] : Math.max(1, x.lv);
+	level.append(new Option('Aprendido', '0'));
+	for (let lv = 1; lv <= max; lv++) level.append(new Option(`Nv ${lv}`, String(lv)));
+	level.value = String(Math.min(x.lv, max));
+	level.addEventListener('change', () => { x.lv = Number(level.value); drawFoot(); });
+
+	main.append(el('span', 'bw-sk-n', String(i + 1)), img, name, dest, level);
+	if (info && info[2] === 1) {
+		const lim = el('label', 'bw-cond');
+		lim.style.cssText = 'border:0;padding:0;';
+		lim.append('HP abaixo de', numberField(x.lim, 1, 99, n => { x.lim = n > 0 ? n : 60; drawFoot(); }), '%');
+		main.append(lim);
+	}
+	const sw = el('label', 'bw-switch');
+	const swIn = el('input');
+	swIn.type = 'checkbox';
+	swIn.checked = x.on;
+	swIn.addEventListener('change', () => { x.on = swIn.checked; row.classList.toggle('off', !x.on); drawFoot(); });
+	sw.append(swIn, el('i'));
+	const up = el('button', 'bw-ico', '↑');
+	up.disabled = i === 0;
+	up.addEventListener('click', () => { [draft.sup[i - 1], draft.sup[i]] = [draft.sup[i], draft.sup[i - 1]]; drawSup(); drawFoot(); });
+	const down = el('button', 'bw-ico', '↓');
+	down.disabled = i === draft.sup.length - 1;
+	down.addEventListener('click', () => { [draft.sup[i + 1], draft.sup[i]] = [draft.sup[i], draft.sup[i + 1]]; drawSup(); drawFoot(); });
+	const del = el('button', 'bw-ico', '×');
+	del.title = 'Tirar do suporte';
+	del.addEventListener('click', () => { draft.sup.splice(i, 1); drawSup(); drawFoot(); });
+	main.append(sw, up, down, del);
+	row.append(main);
+	return row;
+}
+
+function drawSup() {
+	$('.bw-sup-count').textContent = `${draft.sup.length} de ${MAX_SKILLS}`;
+	const list = $('.bw-sup-list');
+	list.replaceChildren();
+	if (!draft.sup.length) list.append(el('div', 'bw-empty', 'Nenhuma habilidade de suporte na lista.'));
+	draft.sup.forEach((x, i) => list.append(drawSupRow(x, i)));
+	const learn = $('.bw-sup-learn');
+	learn.replaceChildren();
+	const inList = new Set(draft.sup.map(x => x.id));
+	const rest = (server?.suplearn || []).filter(l => !inList.has(l[0]) && !skillName(l[0]).startsWith('CPO:'));
+	if (!rest.length) learn.append(el('div', 'bw-empty', (server?.suplearn || []).length ? 'Todas já estão na lista.' : 'Você ainda não tem habilidade de suporte.'));
+	for (const [id, lv, cat, self, reach] of rest) {
+		const chip = el('div', 'bw-learn');
+		const img = el('img');
+		img.alt = '';
+		skillIcon(img, id);
+		const name = el('div', 'bw-sk-name');
+		const t = el('b');
+		t.append(el('span', `bw-tag c${cat}`, SUP_CAT[cat]), skillName(id));
+		name.append(t, el('small', '', `Nv ${lv} · alcance ${reach}${self ? ' · só em você' : ''}`));
+		const add = el('button', 'bw-btn', '+ Usar');
+		add.disabled = draft.sup.length >= MAX_SKILLS;
+		add.addEventListener('click', () => {
+			draft.sup.push({ id, lv: 0, on: true, dest: 0, lim: 60 });
+			drawSup();
+			drawFoot();
+		});
+		chip.append(img, name, add);
+		learn.append(chip);
+	}
+}
+
+const POSTURES = [
+	['Tanque', 'Protege o grupo: quem ataca um aliado vira alvo antes, como se atacasse você.'],
+	['Dano corpo a corpo', 'Aproxima e ataca (o padrão).'],
+	['Dano à distância', 'Ataca de longe: se um monstro colar em você e sua arma alcança longe, recua uns passos.'],
+	['Suporte e ataque', 'Cura e buffs primeiro (buff até no meio da luta), depois ataca.'],
+	['Só suporte', 'Cura e buffs, nunca ataca. Segue o líder do grupo.']
+];
+
+function drawGrp() {
+	const box = $('.bw-postures');
+	box.replaceChildren();
+	POSTURES.forEach(([title, desc], k) => {
+		const b = el('button', `bw-posture${draft.postura === k ? ' on' : ''}`);
+		const text = el('div');
+		text.append(el('b', '', title), el('small', '', desc));
+		b.append(el('i'), text);
+		b.addEventListener('click', () => { draft.postura = k; drawGrp(); drawFoot(); });
+		box.append(b);
+	});
+	$('.bw-seguir').checked = draft.seguir || draft.postura === 4;
+	$('.bw-seguir').disabled = draft.postura === 4;
+	const g = server?.grp || {};
+	$('.bw-party-info').textContent = !g.party
+		? 'Você não está num grupo: os destinos "No grupo" e "No líder" do Suporte valem quando estiver. Os companheiros contam como grupo.'
+		: `${g.here || 1} do grupo neste mapa${g.lead ? ' · você é o líder' : ''}. O bot nunca rouba o alvo de alguém do grupo.${g.hom ? ' Seu homúnculo pode receber suporte.' : ''}`;
+}
+
 function draw() {
 	if (!BotWindow.__active || !draft) return;
 	drawTabs();
@@ -604,6 +753,8 @@ function draw() {
 	drawAtk();
 	drawSob();
 	drawCon();
+	drawSup();
+	drawGrp();
 	drawLive();
 	drawFoot();
 }
@@ -747,6 +898,7 @@ BotWindow.init = function () {
 		prefs.tab = tab;
 		prefs.save?.();
 		drawTabs();
+		$('.bw-panes').scrollTop = 0;
 	}));
 	$('.bw-on').addEventListener('change', e => toggleOn(e.target.checked));
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
@@ -801,6 +953,7 @@ BotWindow.init = function () {
 		drawFoot();
 	});
 	$('.bw-token').addEventListener('change', e => { draft.token = e.target.checked; drawFoot(); });
+	$('.bw-seguir').addEventListener('change', e => { draft.seguir = e.target.checked; drawFoot(); });
 	root().querySelectorAll('.bw-card[data-list]').forEach(card => {
 		card.querySelector('.bw-list-on').addEventListener('change', e => { draft[card.dataset.list].on = e.target.checked; drawFoot(); });
 	});
@@ -906,7 +1059,8 @@ BotIcon.onAppend = function () {
 	this.update(iconState.on, iconState.s);
 	// A Asa de Mosca e a troca de mapa desmontam a interface: se o jogador deixou a janela aberta, ela volta.
 	if (keepOpen && !BotWindow.__active) {
-		BotWindow.open();
+		clearTimeout(iconTimer);
+		iconTimer = setTimeout(() => { if (keepOpen && !BotWindow.__active) BotWindow.open(); }, 1500);
 		return;
 	}
 	clearTimeout(iconTimer);

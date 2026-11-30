@@ -22,6 +22,10 @@
 // Mosca (fugir de MVP, vida baixa, cercado, sem monstro; guardando N asas). Itens reconhecidos
 // pelo nome (Aegis/ingles), como o huntcraft fazia, entao vale para itens de outros mods.
 // Trocar de mapa desliga o bot (a asa no mesmo mapa nao).
+// F6 (suporte e grupo): buffs mantidos, curas por limiar, limpeza de status e ressurreicao, em
+// voce, no grupo, no lider, em voce + lider ou no homunculo, na ordem da lista; posturas (tanque
+// defende o grupo, distancia recua do corpo a corpo, suporte e ataque, so suporte) e seguir o
+// lider fora da luta. Membros do grupo (companheiros inclusos) nunca tem o alvo roubado.
 // F3 (janela): @botui <id> get|set|on|off|menu -- a BotWindow do cliente (patches/BotWindow.*)
 // conversa por aqui (@@reply/@@event, a ponte das janelas nativas). Config por personagem no
 // mod store ("autocaca", escopo char): monstros ignorados por mapa, atacar sem dano, rota.
@@ -46,7 +50,9 @@
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
+#include "../homunculus.hpp"
 #include "../itemdb.hpp"
+#include "../party.hpp"
 #include "../log.hpp"
 #include "../skill.hpp"
 #include "../path.hpp"
@@ -97,6 +103,16 @@ struct SkillSlot {
 };
 constexpr size_t MAX_ATK_SKILLS = 8;
 constexpr t_tick SKILL_RETRY_MS = 3000;  // o servidor recusou: tenta essa de novo depois disso
+
+/// Uma habilidade de suporte (aba Suporte).
+struct SupSlot {
+	uint16 id = 0;
+	uint16 lv = 0;     // 0 = o aprendido
+	bool on = true;
+	int16 dest = 0;    // 0 eu, 1 grupo, 2 lider, 3 eu + lider, 4 homunculo
+	int16 lim = 60;    // cura: HP abaixo de (%)
+};
+constexpr size_t MAX_SUP_SKILLS = 8;
 
 /// Por que nenhuma habilidade saiu agora (o mais util para mostrar).
 enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Empty };
@@ -162,6 +178,13 @@ struct Bot {
 	bool resting = false;
 	t_tick item_at = 0, wing_at = 0, no_target_since = 0;
 	int32 potions = 0, wings = 0, items_used = 0;
+	// suporte e grupo (F6)
+	std::vector<SupSlot> sups;
+	int32 posture = 1;          // 0 tanque, 1 corpo a corpo, 2 distancia, 3 suporte e ataque, 4 so suporte
+	bool follow = false;        // seguir o lider fora da luta
+	bool following = false;
+	t_tick kite_at = 0;
+	int32 supports = 0;
 	t_tick manual_until = 0;
 	const char* state = "procurando alvo";
 	// minimapa
@@ -176,6 +199,8 @@ int32 g_timer = INVALID_TIMER;
 std::unordered_map<int32, t_tick> g_menu;  // char_id -> ultimo status enviado (janela aberta)
 
 void push_status(map_session_data* sd);
+bool attacks_ally(map_session_data* sd, const mob_data* md);
+bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now);
 void load_cfg(map_session_data* sd, Bot& b);
 
 void say(map_session_data* sd, const char* fmt, ...) {
@@ -712,7 +737,8 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 		if (!mob_valid(md, sd->m))
 			continue;
 		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
-		const bool aggro = md->target_id == sd->id;
+		// Tanque: quem ataca alguem do grupo conta como se atacasse voce.
+		const bool aggro = md->target_id == sd->id || (b.posture == 0 && attacks_ally(sd, md));
 		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS))
 			continue;
 		if (!aggro && !wanted(b, md->mob_id))
@@ -870,6 +896,8 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	const bool in_range = b.atk_mode != 2 && battle_check_range(sd, md, range);
 	unit_data* ud = unit_bl2ud(sd);
 
+	if (in_range && b.posture == 2 && range >= 4 && cheb(sd->x, sd->y, md->x, md->y) <= 1 && kite_away(sd, b, md, now))
+		return true;
 	if (in_range) {
 		b.goal_mob = 0;
 		reset_route(b);
@@ -901,6 +929,231 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		}
 		b.goal_mob = md->id;
 	}
+	return false;
+}
+
+int32 pct(uint32 a, uint32 b) {
+	return b ? static_cast<int32>(static_cast<int64>(a) * 100 / b) : 100;
+}
+
+// ---------------------------------------------------------------- suporte e grupo (F6)
+
+/// 0 buff, 1 cura, 2 limpeza de status, 3 ressurreicao. -1 = nao e de suporte.
+int32 support_cat(uint16 id) {
+	std::shared_ptr<s_skill_db> sk = skill_db.find(id);
+	if (sk == nullptr || (sk->inf & (INF_TRAP_SKILL | INF_GROUND_SKILL)))
+		return -1;
+	const std::string n = sk->name;
+	if (n == "ALL_RESURRECTION")
+		return 3;
+	if (n == "AL_CURE" || n == "PR_STRECOVERY" || n == "PR_SLOWPOISON" || n == "AB_CLEARANCE" || n == "AB_LAUDAAGNUS" || n == "AB_LAUDARAMUS")
+		return 2;
+	if ((sk->inf & (INF_SUPPORT_SKILL | INF_SELF_SKILL)) && (n == "AL_HEAL" || n == "AB_HIGHNESSHEAL" || n == "AB_CHEAL" || n == "AB_RENOVATIO"))
+		return 1;
+	if ((sk->inf & (INF_SUPPORT_SKILL | INF_SELF_SKILL)) && skill_get_nk(id, NK_NODAMAGE) && skill_get_sc(id) != SC_NONE)
+		return 0;
+	return -1;
+}
+
+/// Habilidade que so sai em voce (o alvo e voce mesmo, ou o grupo em volta).
+bool support_self(uint16 id) {
+	std::shared_ptr<s_skill_db> sk = skill_db.find(id);
+	return sk != nullptr && (sk->inf & INF_SELF_SKILL) && !(sk->inf & INF_SUPPORT_SKILL);
+}
+
+party_data* my_party(map_session_data* sd) {
+	return sd->status.party_id ? party_search(sd->status.party_id) : nullptr;
+}
+
+/// Lider do grupo neste mapa (nullptr: sem grupo, voce e o lider, ou ele esta em outro mapa).
+map_session_data* party_leader(map_session_data* sd) {
+	party_data* p = my_party(sd);
+	if (p == nullptr)
+		return nullptr;
+	for (int32 i = 0; i < MAX_PARTY; ++i)
+		if (p->party.member[i].leader) {
+			map_session_data* l = p->data[i].sd;
+			return (l != nullptr && l != sd && l->m == sd->m) ? l : nullptr;
+		}
+	return nullptr;
+}
+
+/// Quem recebe a habilidade: os do destino que estao neste mapa.
+std::vector<block_list*> support_targets(map_session_data* sd, const SupSlot& sl) {
+	std::vector<block_list*> out;
+	if (support_self(sl.id) || sl.dest == 0 || sl.dest == 3)
+		out.push_back(sd);
+	if (support_self(sl.id))
+		return out;
+	if (sl.dest == 4) {
+		if (sd->hd != nullptr && sd->hd->m == sd->m)
+			out.push_back(sd->hd);
+		return out;
+	}
+	if (sl.dest == 2 || sl.dest == 3) {
+		if (map_session_data* l = party_leader(sd))
+			out.push_back(l);
+		return out;
+	}
+	if (sl.dest == 1) {
+		party_data* p = my_party(sd);
+		if (p == nullptr) {
+			out.push_back(sd);
+			return out;
+		}
+		for (int32 i = 0; i < MAX_PARTY; ++i) {
+			map_session_data* m = p->data[i].sd;
+			if (m != nullptr && m->m == sd->m)
+				out.push_back(m);
+		}
+	}
+	return out;
+}
+
+const sc_type BAD_SC[] = { SC_POISON, SC_SILENCE, SC_BLIND, SC_CONFUSION, SC_CURSE, SC_HALLUCINATION, SC_STONE, SC_FREEZE, SC_STUN, SC_SLEEP };
+
+bool has_bad_status(block_list* bl) {
+	status_change* sc = status_get_sc(bl);
+	if (sc == nullptr)
+		return false;
+	for (sc_type t : BAD_SC)
+		if (sc->getSCE(t) != nullptr)
+			return true;
+	return false;
+}
+
+bool is_dead(block_list* bl) {
+	return bl->type == BL_PC && pc_isdead(reinterpret_cast<map_session_data*>(bl));
+}
+
+/// Usa a primeira habilidade de suporte da lista que alguem precisa agora. Verdadeiro = lancou.
+bool support_step(map_session_data* sd, Bot& b, t_tick now) {
+	if (b.sups.empty())
+		return false;
+	unit_data* ud = unit_bl2ud(sd);
+	if (ud != nullptr && (ud->skilltimer != INVALID_TIMER || DIFF_TICK(ud->canact_tick, now) > 0))
+		return false;
+	const status_data* st = status_get_status_data(*sd);
+	for (const SupSlot& sl : b.sups) {
+		if (!sl.on)
+			continue;
+		const int32 cat = support_cat(sl.id);
+		const uint16 learned = pc_checkskill(sd, sl.id);
+		if (cat < 0 || learned == 0)
+			continue;
+		const uint16 lv = sl.lv == 0 ? learned : std::min<uint16>(sl.lv, learned);
+		auto rt = b.skill_retry.find(sl.id);
+		if ((rt != b.skill_retry.end() && DIFF_TICK(rt->second, now) > 0) || sd->scd.find(sl.id) != sd->scd.end())
+			continue;
+		if (st != nullptr && static_cast<uint32>(std::max(0, skill_get_sp(sl.id, lv))) > st->sp)
+			continue;
+		if (slot_gear(sd, sl.id) != SkillWhy::None)
+			continue;
+		// Buff no meio da luta so nas posturas de suporte (as outras renovam entre um monstro e outro).
+		if (cat == 0 && b.target != 0 && b.posture != 3 && b.posture != 4)
+			continue;
+		const int32 reach = std::max(1, skill_get_range2(sd, sl.id, lv, true));
+		const sc_type buff = cat == 0 ? skill_get_sc(sl.id) : SC_NONE;
+		block_list* pick = nullptr;
+		int32 pick_hp = 101;
+		for (block_list* t : support_targets(sd, sl)) {
+			if (t != sd && !support_self(sl.id) && !battle_check_range(sd, t, reach))
+				continue;
+			const status_data* ts = status_get_status_data(*t);
+			if (ts == nullptr)
+				continue;
+			if (cat == 3) {
+				if (is_dead(t)) { pick = t; break; }
+				continue;
+			}
+			if (is_dead(t) || ts->hp == 0)
+				continue;
+			if (cat == 1) {
+				const int32 hp = pct(ts->hp, ts->max_hp);
+				if (hp < sl.lim && hp < pick_hp) { pick = t; pick_hp = hp; }
+			} else if (cat == 2) {
+				if (has_bad_status(t)) { pick = t; break; }
+			} else {
+				status_change* sc = status_get_sc(t);
+				if (sc != nullptr && sc->getSCE(buff) == nullptr) { pick = t; break; }
+			}
+		}
+		if (pick == nullptr)
+			continue;
+		const int32 ok = unit_skilluse_id(sd, support_self(sl.id) ? sd->id : pick->id, sl.id, lv);
+		if (!ok) {
+			b.skill_retry[sl.id] = now + SKILL_RETRY_MS;
+			continue;
+		}
+		++b.supports;
+		b.state = cat == 1 ? "curando" : cat == 2 ? "limpando status" : cat == 3 ? "ressuscitando" : "mantendo buffs";
+		return true;
+	}
+	return false;
+}
+
+/// Seguir o lider: anda ate perto dele quando ele se afasta. Verdadeiro = esta indo (o seguidor de rota anda).
+bool follow_leader(map_session_data* sd, Bot& b, const NavGrid& g) {
+	map_session_data* l = party_leader(sd);
+	if (l == nullptr || pc_isdead(l)) {
+		b.following = false;
+		return false;
+	}
+	if (cheb(sd->x, sd->y, l->x, l->y) <= 5) {
+		if (b.following) {
+			b.following = false;
+			reset_route(b);
+		}
+		return false;
+	}
+	if (!b.following || b.wps.empty() || cheb(l->x, l->y, b.goal.x, b.goal.y) > 4) {
+		Cell c;
+		if (!nav_nearest_walkable(g, l->x, l->y, g.region_at(sd->x, sd->y), 3, c))
+			return false;
+		b.goal = c;
+		b.goal_mob = 0;
+		if (!plan(sd, b, g))
+			return false;
+	}
+	b.following = true;
+	b.state = "seguindo o lider";
+	return true;
+}
+
+/// O monstro esta atacando alguem do seu grupo (ou o seu homunculo)?
+bool attacks_ally(map_session_data* sd, const mob_data* md) {
+	if (md->target_id == 0 || md->target_id == sd->id)
+		return false;
+	if (sd->hd != nullptr && md->target_id == sd->hd->id)
+		return true;
+	map_session_data* o = map_id2sd(md->target_id);
+	return o != nullptr && sd->status.party_id != 0 && o->status.party_id == sd->status.party_id;
+}
+
+/// Postura "a distancia": monstro colado em voce -> recua uns passos (o servidor tem que aceitar).
+bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now) {
+	if (DIFF_TICK(now, b.kite_at) < 1500)
+		return false;
+	const NavGrid* g = nav_grid(sd->m);
+	if (g == nullptr)
+		return false;
+	const int32 dx = sd->x - md->x, dy = sd->y - md->y;
+	for (int32 dist = 5; dist >= 3; --dist)
+		for (int32 spread = 0; spread <= 2; ++spread)
+			for (int32 sgn = -1; sgn <= 1; sgn += 2) {
+				const int32 bx = (dx == 0 && dy == 0) ? 1 : dx, by = dy;
+				const int32 tx = sd->x + (bx > 0 ? dist : bx < 0 ? -dist : sgn * spread);
+				const int32 ty = sd->y + (by > 0 ? dist : by < 0 ? -dist : sgn * spread) + (bx != 0 ? sgn * spread : 0);
+				const Cell to{ static_cast<int16>(tx), static_cast<int16>(ty) };
+				if (!g->ok(tx, ty) || !nav_server_leg(*g, { sd->x, sd->y }, to))
+					continue;
+				if (unit_walktoxy(sd, to.x, to.y, 4)) {
+					b.kite_at = now;
+					b.state = "recuando";
+					return true;
+				}
+			}
+	b.kite_at = now;
 	return false;
 }
 
@@ -1013,10 +1266,6 @@ bool use_item(map_session_data* sd, Bot& b, int32 idx, t_tick now) {
 		return false;
 	b.item_at = now;
 	return pc_useitem(sd, idx) != 0;
-}
-
-int32 pct(uint32 a, uint32 b) {
-	return b ? static_cast<int32>(static_cast<int64>(a) * 100 / b) : 100;
 }
 
 void sit_down(map_session_data* sd) {
@@ -1280,7 +1529,23 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (pc_issit(sd) && !b.resting)
 		stand_up(sd);
 
-	if (b.mode == Mode::Hunt && hunt_step(sd, b, *g, now))
+	bool follow_now = false;
+	if (b.mode == Mode::Hunt) {
+		if (support_step(sd, b, now))
+			return;
+		// So suporte: nunca ataca; segue o lider (ou fica onde esta).
+		if (b.posture == 4) {
+			if (!follow_leader(sd, b, *g)) {
+				b.state = "apoiando o grupo";
+				return;
+			}
+			follow_now = true;
+		} else if (b.follow && b.target == 0 && follow_leader(sd, b, *g)) {
+			follow_now = true;
+		}
+	}
+
+	if (b.mode == Mode::Hunt && !follow_now && hunt_step(sd, b, *g, now))
 		return;
 
 	// Sem rota: planeja (ir) ou escolhe o proximo lugar (explorar).
@@ -1608,7 +1873,44 @@ void parse_onlist(const std::string& t, bool& on, std::vector<int32>& ids) {
 		ids.resize(MAX_ITEM_LIST);
 }
 
+std::vector<SupSlot> parse_sups(const std::string& text) {
+	std::vector<SupSlot> out;
+	size_t i = 0;
+	while (i < text.size() && out.size() < MAX_SUP_SKILLS) {
+		size_t j = text.find('|', i);
+		if (j == std::string::npos)
+			j = text.size();
+		int32 v[5] = { 0, 0, 1, 0, 60 };
+		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4]) >= 1 && v[0] > 0) {
+			SupSlot sl;
+			sl.id = static_cast<uint16>(v[0]);
+			sl.lv = static_cast<uint16>(std::max(0, v[1]));
+			sl.on = v[2] != 0;
+			sl.dest = static_cast<int16>(std::clamp(v[3], 0, 4));
+			sl.lim = static_cast<int16>(std::clamp(v[4], 1, 99));
+			out.push_back(sl);
+		}
+		i = j + 1;
+	}
+	return out;
+}
+
+std::string sups_text(const std::vector<SupSlot>& list, char sep, bool json) {
+	std::string out;
+	for (const SupSlot& sl : list) {
+		if (!out.empty())
+			out += sep;
+		char buf[64];
+		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d]" : "%d:%d:%d:%d:%d", sl.id, sl.lv, sl.on ? 1 : 0, sl.dest, sl.lim);
+		out += buf;
+	}
+	return out;
+}
+
 void load_cfg(map_session_data* sd, Bot& b) {
+	b.sups = parse_sups(cfg_str(sd, "sup.sk"));
+	b.posture = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.postura", 1), 0, 4));
+	b.follow = cfg_int(sd, "grp.seguir", 0) != 0;
 	parse_pot(cfg_str(sd, "sob.hp"), b.pot_hp);
 	parse_pot(cfg_str(sd, "sob.sp"), b.pot_sp);
 	{
@@ -1679,6 +1981,13 @@ const char* state_code(const Bot* b) {
 	if (s == "usando asa de mosca") return "usando-asa-de-mosca";
 	if (s == "bebendo pocao de velocidade") return "mantendo-pocao-de-velocidade";
 	if (s == "revivido pelo token") return "revivido-pelo-token";
+	if (s == "curando") return "curando";
+	if (s == "mantendo buffs") return "mantendo-buffs";
+	if (s == "limpando status") return "limpando-status";
+	if (s == "ressuscitando") return "ressuscitando";
+	if (s == "seguindo o lider") return "seguindo-lider";
+	if (s == "apoiando o grupo") return "apoiando";
+	if (s == "recuando") return "recuando";
 	return b->goal_mob != 0 || !b->wps.empty() ? "patrulhando" : "procurando-alvo";
 }
 
@@ -1697,10 +2006,10 @@ std::string status_json(map_session_data* sd) {
 		tclass = tm ? tm->mob_id : 0;
 	}
 	snprintf(out, sizeof(out),
-		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"pt\":%d,\"w\":%d,\"it\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
+		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"pt\":%d,\"w\":%d,\"it\":%d,\"su\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
 		b ? 1 : 0, b ? static_cast<int32>(b->mode) : 0, state_code(b), tclass, b ? b->casts : 0, b ? b->last_skill : 0,
 		b ? b->kills : 0, b ? b->targets_dropped : 0, b ? b->manual_pauses : 0,
-		b ? b->potions : 0, b ? b->wings : 0, b ? b->items_used : 0,
+		b ? b->potions : 0, b ? b->wings : 0, b ? b->items_used : 0, b ? b->supports : 0,
 		b ? static_cast<long long>(DIFF_TICK(gettick(), b->started)) : 0LL,
 		b ? b->replans : 0, b ? b->stucks : 0, md ? md->name : "", sd->x, sd->y);
 	return out;
@@ -1845,6 +2154,36 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"inv\":{\"hp\":[" + inv_hp + "],\"sp\":[" + inv_sp + "],\"vel\":[" + inv_vel + "],\"cura\":[" + inv_cura
 		+ "],\"exp\":[" + inv_exp + "],\"wing\":[" + std::to_string(wings) + "," + std::to_string(wing_inf) + "],\"token\":"
 		+ std::to_string(tokens) + "}";
+	// Habilidades de suporte que o personagem tem: [id, nivel, categoria, so em voce, alcance]
+	std::string suplearn;
+	for (int32 i = 0; i < MAX_SKILL; ++i) {
+		const uint16 id = sd->status.skill[i].id;
+		if (id == 0 || sd->status.skill[i].lv == 0)
+			continue;
+		const int32 cat = support_cat(id);
+		const uint16 lv = cat < 0 ? 0 : pc_checkskill(sd, id);
+		if (lv == 0)
+			continue;
+		if (!suplearn.empty())
+			suplearn += ',';
+		suplearn += "[" + std::to_string(id) + "," + std::to_string(lv) + "," + std::to_string(cat) + ","
+			+ (support_self(id) ? "1" : "0") + "," + std::to_string(std::max(1, skill_get_range2(sd, id, lv, true))) + "]";
+	}
+	int32 here = 0;
+	if (party_data* pp = my_party(sd))
+		for (int32 i = 0; i < MAX_PARTY; ++i)
+			if (pp->data[i].sd != nullptr && pp->data[i].sd->m == sd->m)
+				++here;
+	bool i_lead = false;
+	if (party_data* pp = my_party(sd))
+		for (int32 i = 0; i < MAX_PARTY; ++i)
+			if (pp->party.member[i].leader && pp->party.member[i].char_id == sd->status.char_id)
+				i_lead = true;
+	const std::string f6 = ",\"sup\":{\"sk\":[" + sups_text(parse_sups(cfg_str(sd, "sup.sk")), ',', true) + "]}"
+		+ ",\"suplearn\":[" + suplearn + "]"
+		+ ",\"grp\":{\"postura\":" + std::to_string(cfg_int(sd, "grp.postura", 1)) + ",\"seguir\":" + std::to_string(cfg_int(sd, "grp.seguir", 0))
+		+ ",\"party\":" + std::to_string(sd->status.party_id ? 1 : 0) + ",\"here\":" + std::to_string(here)
+		+ ",\"lead\":" + (i_lead ? "1" : "0") + ",\"hom\":" + (sd->hd != nullptr ? "1" : "0") + "}";
 	const bool town = md != nullptr && md->getMapFlag(MF_TOWN);
 	return std::string("{\"v\":1,\"rev\":") + std::to_string(cfg_int(sd, "cfg.rev", 0))
 		+ ",\"town\":" + (town ? "1" : "0")
@@ -1857,6 +2196,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"sk\":[" + skills_text(parse_skills(cfg_str(sd, "atk.sk")), ',', true) + "]}"
 		+ ",\"learn\":[" + learn + "]"
 		+ f5
+		+ f6
 		+ ",\"st\":" + status_json(sd) + "}";
 }
 
@@ -1969,6 +2309,44 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("con.asa", v);
+		} else if (k == "sup") {
+			for (char ch : v)
+				if (!ISDIGIT(ch) && ch != ':' && ch != '|') {
+					problem = "lista de suporte invalida";
+					return false;
+				}
+			const std::vector<SupSlot> list = parse_sups(v);
+			if (std::count(v.begin(), v.end(), '|') + (v.empty() ? 0 : 1) > static_cast<int64>(MAX_SUP_SKILLS)) {
+				problem = "no maximo " + std::to_string(MAX_SUP_SKILLS) + " habilidades de suporte";
+				return false;
+			}
+			for (const SupSlot& sl : list) {
+				if (support_cat(sl.id) < 0) {
+					problem = "habilidade " + std::to_string(sl.id) + " nao e de suporte";
+					return false;
+				}
+				if (pc_checkskill(sd, sl.id) == 0) {
+					problem = "voce nao tem a habilidade " + std::to_string(sl.id);
+					return false;
+				}
+				if (sl.lv > skill_get_max(sl.id) || (support_self(sl.id) && sl.dest != 0)) {
+					problem = "nivel ou destino invalido na habilidade " + std::to_string(sl.id);
+					return false;
+				}
+			}
+			f5.emplace_back("sup.sk", sups_text(list, '|', false));
+		} else if (k == "postura") {
+			if (v.size() != 1 || v[0] < '0' || v[0] > '4') {
+				problem = "postura invalida";
+				return false;
+			}
+			f5.emplace_back("#grp.postura", v);
+		} else if (k == "seguir") {
+			if (v != "0" && v != "1") {
+				problem = "seguir tem que ser 0 ou 1";
+				return false;
+			}
+			f5.emplace_back("#grp.seguir", v);
 		} else if (k == "modo") {
 			if (v != "0" && v != "1" && v != "2") {
 				problem = "modo de ataque invalido";
@@ -2050,8 +2428,12 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 		cfg_put_int(sd, "cfg.rota", rota);
 	if (has_ign)
 		cfg_put_str(sd, map_key(sd->m), ign);
-	for (const auto& kv : f5)
-		cfg_put_str(sd, kv.first, kv.second);
+	for (const auto& kv : f5) {
+		if (kv.first[0] == '#')
+			cfg_put_int(sd, kv.first.substr(1), atoi(kv.second.c_str()));
+		else
+			cfg_put_str(sd, kv.first, kv.second);
+	}
 	if (token >= 0)
 		cfg_put_int(sd, "sob.token", token);
 	if (modo >= 0)

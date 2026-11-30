@@ -101,6 +101,40 @@
 				</div>
 			</section>
 
+			<section class="bw-pane" data-pane="suporte">
+				<div class="bw-card">
+					<div class="bw-card-head">
+						<h4>Habilidades de suporte</h4>
+						<span class="bw-grow"></span>
+						<small class="bw-sup-count"></small>
+					</div>
+					<p class="bw-hint">Na ordem da lista: sai a primeira que alguém precisa agora. <b>Buff</b>: renova quando o efeito
+						acaba (no meio da luta só nas posturas de suporte). <b>Cura</b>: quando o HP de quem recebe cai abaixo do limiar.
+						<b>Limpeza</b>: quando alguém fica com status ruim. <b>Ressurreição</b>: aliado caído ao alcance.</p>
+					<div class="bw-sup-list"></div>
+					<h4 class="bw-sub">Outras habilidades de suporte que você tem</h4>
+					<div class="bw-sup-learn"></div>
+				</div>
+			</section>
+
+			<section class="bw-pane" data-pane="grupo">
+				<div class="bw-card">
+					<h4>Postura de batalha</h4>
+					<div class="bw-postures"></div>
+				</div>
+				<div class="bw-card bw-row">
+					<div>
+						<b>Seguir o líder do grupo</b>
+						<p class="bw-hint">Fora da luta, o bot anda até perto do líder quando ele se afasta (mais de 5 células). Na postura "Só suporte" ele sempre segue.</p>
+					</div>
+					<label class="bw-switch"><input type="checkbox" class="bw-seguir"><i></i></label>
+				</div>
+				<div class="bw-card">
+					<h4>Seu grupo</h4>
+					<p class="bw-hint bw-party-info"></p>
+				</div>
+			</section>
+
 			<section class="bw-pane" data-pane="sobrevivencia">
 				<div class="bw-card">
 					<h4>Poções</h4>
@@ -205,6 +239,7 @@
 						<tr><td>Alvos largados (sem caminho, imunes, travados)</td><td class="bw-s-d">0</td></tr>
 						<tr><td>Pausas porque você mexeu no personagem</td><td class="bw-s-p">0</td></tr>
 						<tr><td>Habilidades usadas</td><td class="bw-s-c">0</td></tr>
+						<tr><td>Buffs, curas e ressurreições</td><td class="bw-s-su">0</td></tr>
 						<tr><td>Poções de cura usadas</td><td class="bw-s-pt">0</td></tr>
 						<tr><td>Asas de Mosca usadas</td><td class="bw-s-w">0</td></tr>
 						<tr><td>Poções de velocidade, curas de status e bônus de EXP usados</td><td class="bw-s-it">0</td></tr>
