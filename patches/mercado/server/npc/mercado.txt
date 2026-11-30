@@ -39,13 +39,20 @@ OnInit:
 	// O Armazém do Mercado (2.000 slots) não cabe nos 64 KiB padrão da conta.
 	setbattleflag "mod_store_account_bytes", 1048576;
 	freeloop(1);
+	// diagnóstico do boot: tempo de cada etapa no log do map-server
+	.@t = gettimetick(0);
 	callfunc "F_MC_Data";
+	debugmes "mercado boot: dados " + (gettimetick(0) - .@t) + " ms"; .@t = gettimetick(0);
 	callsub S_BuildIds;
+	debugmes "mercado boot: catálogo " + (gettimetick(0) - .@t) + " ms"; .@t = gettimetick(0);
 	callsub S_LoadOverrides;
+	debugmes "mercado boot: ajustes " + (gettimetick(0) - .@t) + " ms"; .@t = gettimetick(0);
 	callsub S_Settings;
 	if (modstore_exists("s")) modstore_delete "s";   // lojas de teste da F0
 	callsub S_Load;
+	debugmes "mercado boot: estado " + (gettimetick(0) - .@t) + " ms"; .@t = gettimetick(0);
 	callsub S_Create;
+	debugmes "mercado boot: pessoas " + (gettimetick(0) - .@t) + " ms";
 	.booted = 0;
 	initnpctimer;
 	end;
@@ -1177,28 +1184,10 @@ S_IsAdmin:
 // item. ~22 mil itens ≈ 90 KB, montado uma vez no boot em pedaços (concatenar
 // uma string enorme item a item seria lento).
 S_BuildIds:
-	setarray .@b36$[0], "0","1","2","3","4","5","6","7","8","9","a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u","v","w","x","y","z";
-	.@ids$ = "";
-	.@cats$ = "";
-	.@subs$ = "";
-	.@prev = 0;
-	for (.@i = 0; .@i < $@mcx_n; .@i += 400) {
-		.@a$ = "";
-		.@c$ = "";
-		.@s$ = "";
-		for (.@j = .@i; .@j < .@i + 400 && .@j < $@mcx_n; .@j++) {
-			.@id = $@mcx_ids[.@j];
-			if (.@j) .@a$ += ",";
-			.@a$ += (.@id - .@prev);
-			.@prev = .@id;
-			.@c$ += $@mci_cat[.@id];
-			.@s$ += .@b36$[min(35, $@mci_sub[.@id])];
-		}
-		.@ids$ += .@a$;
-		.@cats$ += .@c$;
-		.@subs$ += .@s$;
-	}
-	$@mc_ids$ = .@ids$ + "|" + .@cats$ + "|" + .@subs$;
+	// o gerador já manda o catálogo compacto pronto em pedaços ($@mc_idp$)
+	.@out$ = "";
+	for (.@i = 0; .@i < $@mc_idp_n; .@i++) .@out$ += $@mc_idp$[.@i];
+	$@mc_ids$ = .@out$;
 	return;
 
 // info <item> -> ok|item|preço de mercado|menor oferta à venda|estoque à venda|
