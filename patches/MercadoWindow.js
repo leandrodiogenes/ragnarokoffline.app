@@ -204,7 +204,7 @@ async function refreshLista(quiet) {
 		}
 		lista = (p[4] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(',').map(Number);
-			return { id: c[0], min: c[1], qty: c[2], offers: c[3], rmin: c[4], rmax: c[5], cat: c[6], var: c[7] ? (c[7] - 1000) / 10 : 0 };
+			return { id: c[0], min: c[1], qty: c[2], offers: c[3], rmin: c[4], rmax: c[5], cat: c[6], var: c[7] ? (c[7] - 1000) / 10 : 0, sub: c[8] || 0 };
 		});
 		if (!quiet) message(`${fmt(lista.length)} itens à venda em ${fmt(lista.reduce((s, x) => s + x.offers, 0))} ofertas.`);
 		if ($('.mw-showall')?.checked) await loadCatalog();
@@ -229,11 +229,12 @@ async function loadCatalog() {
 			if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
 			const deltas = (p[1] || '').split(',');
 			const cats = p[2] || '';
+			const subs = p[3] || '';
 			const out = [];
 			let id = 0;
 			for (let i = 0; i < deltas.length; i++) {
 				id += +deltas[i];
-				if (DB.getItemInfo(id)) out.push({ id, cat: +cats[i] });   // só o que o client conhece
+				if (DB.getItemInfo(id)) out.push({ id, cat: +cats[i], sub: parseInt(subs[i] || '0', 36) || 0 });   // só o que o client conhece
 			}
 			catalog = out;
 			message(`${fmt(out.length)} itens no catálogo do mercado.`);
@@ -294,22 +295,63 @@ async function doFetchPrices(ids) {
 	if (got) drawRows();
 }
 
+// Subcategorias (código 1..n por categoria; a ORDEM bate com SUBS do
+// ro-source/mercado/tools/gerar_npc.py, que grava $@mci_sub no servidor).
+const SUBS = {
+	1: ['Adagas', 'Espadas', 'Espadas de 2 mãos', 'Lanças', 'Lanças de 2 mãos', 'Machados', 'Machados de 2 mãos', 'Maças',
+		'Maças de 2 mãos', 'Cajados', 'Cajados de 2 mãos', 'Arcos', 'Soqueiras', 'Instrumentos', 'Chicotes', 'Livros',
+		'Katares', 'Pistolas', 'Rifles', 'Metralhadoras', 'Escopetas', 'Lança-granadas', 'Shurikens Huuma'],
+	2: ['Topo', 'Meio', 'Baixo', 'Armaduras', 'Escudos', 'Capas', 'Calçados'],
+	4: ['Topo', 'Meio', 'Baixo', 'Capas'],
+	5: ['Arma', 'Armadura', 'Escudo', 'Capa', 'Calçado', 'Chapéu', 'Acessório', 'Vários'],
+	6: ['Cura', 'Usáveis', 'Uso com atraso', 'Cash'],
+	8: ['Flechas', 'Balas', 'Granadas', 'Kunais', 'Balas de canhão', 'Shurikens', 'Arremesso'],
+	9: ['Ovos', 'Acessórios de pet']
+};
+let subcat = 0;   // 0 = todas as subcategorias da categoria
+
+// Favoritos do Comprar (por conta do client, nas Preferences). cat -1 = ★ Favoritos.
+const favPref = Preferences.get('MercadoFav', { ids: [] }, 1.0);
+const favs = new Set(favPref.ids || []);
+function toggleFav(id) {
+	if (favs.has(id)) favs.delete(id); else favs.add(id);
+	favPref.ids = [...favs];
+	favPref.save?.();
+}
+function favStar(id) {
+	const b = el('button', `mw-star${favs.has(id) ? ' on' : ''}`, favs.has(id) ? '★' : '☆');
+	b.title = favs.has(id) ? 'Tirar dos favoritos' : 'Marcar como favorito';
+	b.addEventListener('click', e => {
+		e.stopPropagation();
+		toggleFav(id);
+		if (cat === -1) { drawCats(); drawRows(); } else { b.classList.toggle('on', favs.has(id)); b.textContent = favs.has(id) ? '★' : '☆'; drawCats(); }
+	});
+	return b;
+}
+
+function inCat(x) {
+	if (cat === -1) return favs.has(x.id);
+	if (cat && x.cat !== cat) return false;
+	return !subcat || x.sub === subcat;
+}
+
 function filtered() {
 	const t = terms($('.mw-search')?.value);
 	const onlyRef = $('.mw-onlyref')?.checked;
 	let base = lista;
-	if ($('.mw-showall')?.checked && catalog) {
+	// "Sem oferta" (ou favoritos sem oferta, com o catálogo já carregado)
+	if (catalog && ($('.mw-showall')?.checked || cat === -1)) {
 		const have = new Set(lista.map(x => x.id));
 		const extra = [];
 		for (const c of catalog) {
-			if (have.has(c.id) || (cat && c.cat !== cat) || onlyRef) continue;
+			if (have.has(c.id) || onlyRef || !inCat(c)) continue;
 			if (!matches(baseName(c.id), t)) continue;
 			const P = priceCache.get(c.id);
-			extra.push({ id: c.id, min: P === undefined ? NaN : P, qty: 0, offers: 0, rmin: 0, rmax: 0, cat: c.cat, var: 0, none: true });
+			extra.push({ id: c.id, min: P === undefined ? NaN : P, qty: 0, offers: 0, rmin: 0, rmax: 0, cat: c.cat, sub: c.sub, var: 0, none: true });
 		}
 		base = lista.concat(extra);
 	}
-	let out = base.filter(x => (!cat || x.cat === cat) && (!onlyRef || x.rmax > 0) && (x.none || matches(baseName(x.id), t)));
+	let out = base.filter(x => inCat(x) && (!onlyRef || x.rmax > 0) && (x.none || matches(baseName(x.id), t)));
 	const sort = $('.mw-sort')?.value || 'preco';
 	const num = (v, d) => (Number.isFinite(v) ? v : d);   // sem preço ainda: vai para o fim
 	const by = {
@@ -328,19 +370,38 @@ function drawCats() {
 	const box = $('.mw-cats');
 	if (!box) return;
 	box.textContent = '';
+	const all = $('.mw-showall')?.checked && catalog;
+	const inLista = new Set(lista.map(x => x.id));
+	const count = pred => lista.filter(pred).length + (all ? catalog.filter(c => !inLista.has(c.id) && pred(c)).length : 0);
+	const pick = (code, sc) => {
+		if (detail) closeDetail();   // trocar de categoria sai do detalhe de ofertas
+		cat = code; subcat = sc; page = 0;
+		if (cat === -1 && !catalog) loadCatalog().then(() => { drawCats(); drawRows(); });
+		drawCats(); drawRows();
+	};
+	// ★ Favoritos
+	const fb = el('button', `mw-cat fav${cat === -1 ? ' on' : ''}`);
+	fb.append(el('span', '', '★ Favoritos'), el('em', '', fmt(favs.size)));
+	fb.addEventListener('click', () => pick(-1, 0));
+	box.append(fb);
 	for (const [code, label] of CATS) {
-		let n = code ? lista.filter(x => x.cat === code).length : lista.length;
-		if ($('.mw-showall')?.checked && catalog) n += code ? catalog.filter(x => x.cat === code).length : catalog.length;
+		const n = code ? count(x => x.cat === code) : count(() => true);
 		if (code && !n) continue;
-		const b = el('button', `mw-cat${cat === code ? ' on' : ''}`);
+		const b = el('button', `mw-cat${cat === code && !subcat ? ' on' : ''}`);
 		b.append(el('span', '', label), el('em', '', fmt(n)));
-		b.addEventListener('click', () => {
-			// trocar de categoria sai do detalhe de ofertas e mostra a lista dela
-			if (detail) closeDetail();
-			cat = code; page = 0; drawCats(); drawRows();
-
-		});
+		b.addEventListener('click', () => pick(code, 0));
 		box.append(b);
+		// subcategorias da categoria aberta
+		if (cat === code && SUBS[code]) {
+			SUBS[code].forEach((sl, i) => {
+				const sn = count(x => x.cat === code && x.sub === i + 1);
+				if (!sn) return;
+				const sb = el('button', `mw-cat sub${subcat === i + 1 ? ' on' : ''}`);
+				sb.append(el('span', '', sl), el('em', '', fmt(sn)));
+				sb.addEventListener('click', () => pick(code, i + 1));
+				box.append(sb);
+			});
+		}
 	}
 }
 
@@ -360,7 +421,8 @@ function drawRows() {
 	if (!all.length) box.append(el('div', 'mw-empty', lista.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma loja aberta agora.'));
 	for (const x of all.slice(page * PER_PAGE, (page + 1) * PER_PAGE)) {
 		const row = el('div', 'mw-row');
-		const name = el('span', 'mw-name', baseName(x.id));
+		const name = el('span', 'mw-name');
+		name.append(favStar(x.id), document.createTextNode(baseName(x.id)));
 		if (x.rmax > 0) name.append(el('small', '', x.rmin === x.rmax ? `+${x.rmax}` : `+${x.rmin}~+${x.rmax}`));
 		name.append(el('em', '', `${x.offers} oferta${x.offers > 1 ? 's' : ''}`));
 		if (x.none) name.querySelector('em').textContent = 'sem oferta · crie uma ordem';
@@ -473,8 +535,13 @@ function drawOffers() {
 			buy(o, q);
 		});
 		const buyBox = el('span', 'mw-buy');
-		if (o.qty > 1) buyBox.append(qty);
-		buyBox.append(btn);
+		if (o.person === 0) {
+			// seu próprio anúncio: só aparece (não dá para comprar de si mesmo)
+			buyBox.append(el('span', 'mw-tag mine', 'seu anúncio'));
+		} else {
+			if (o.qty > 1) buyBox.append(qty);
+			buyBox.append(btn);
+		}
 		const seller = el('span', 'mw-seller', o.seller);
 		if (o.closes) seller.append(el('small', '', `fecha em ${dur(o.closes)}`));
 		row.append(iconBox(o.item.ITID), el('span', 'mw-name', itemName(o.item)), seller, el('span', '', fmt(o.qty)), el('span', 'mw-price', `${fmt(o.price)} z`), buyBox);

@@ -262,4 +262,13 @@
 #MercadoWindow .mw-ai-edit input { width: 120px; height: 26px; padding: 0 6px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; user-select: text; }
 #MercadoWindow .mw-bar .mw-sub { flex: none; }
 
+/* ---- Subcategorias, favoritos, seu anúncio ---- */
+#MercadoWindow .mw-cat.sub { padding-left: 20px; font-size: 11.5px; color: #b9b09e; }
+#MercadoWindow .mw-cat.sub.on { color: #ffe3a3; }
+#MercadoWindow .mw-cat.fav span { color: #ffcf6e; }
+#MercadoWindow .mw-star { border: none; background: none; padding: 0 5px 0 0; font-size: 14px; line-height: 1; color: #6b6558; cursor: pointer; vertical-align: -1px; }
+#MercadoWindow .mw-star:hover { color: #ffcf6e; }
+#MercadoWindow .mw-star.on { color: #ffcf6e; }
+#MercadoWindow .mw-tag.mine { background: #3a3326; color: #ffe3a3; border: 1px solid #6e5c39; }
+
 /* ---- Botão flutuante ---- */
