@@ -670,17 +670,65 @@ function confirmButton(label, ask2, run, cls = 'mw-btn buy') {
 	return btn;
 }
 
+/**
+ * A mochila do Vender vem direto do inventário do client (sem pedir ao
+ * servidor): itens identificados, sem aluguel; os da aba Fav somem com a trava
+ * de venda ligada. Equipados já não estão na lista do inventário. O servidor
+ * confere tudo de novo ao anunciar. O índice é o do client (= servidor + 2).
+ */
+function sellFromInventory() {
+	let list = [];
+	try { list = UIManager.getComponent('Inventory')?.list || []; } catch (e) { list = []; }
+	const locked = saleLock();
+	return list
+		.filter(it => it && it.ITID && it.IsIdentified && !it.HireExpireDate && !(locked && it.PlaceETCTab > 0))
+		.map(it => ({ key: `m${it.index}`, fav: it.PlaceETCTab > 0, item: it }));
+}
+
+/**
+ * Quando o inventário muda (pegou, jogou fora, equipou, vendeu, guardou na
+ * Kafra...), redesenha a mochila do Vender — no máximo 1× a cada 150 ms e só
+ * com a aba Vender aberta na fonte Mochila. Embrulha os 4 pontos por onde toda
+ * mudança do inventário passa; nada é pedido ao servidor.
+ */
+let invHooked = false;
+let invTimer = 0;
+function onInventoryChanged() {
+	clearTimeout(invTimer);
+	invTimer = setTimeout(() => {
+		if (!MercadoWindow.__active || tab !== 'vender' || sellSrc !== 'm') return;
+		sellItems = sellFromInventory();
+		if (sellSel && !sellItems.some(x => x.key === sellSel.key)) selectSell(null);
+		else if (sellSel) {
+			// a quantidade do item escolhido pode ter mudado
+			const cur = sellItems.find(x => x.key === sellSel.key);
+			if (cur) { sellSel = cur; $('.mw-sf-qty').max = String(cur.item.count); }
+		}
+		drawSellGrid();
+		drawOrdens();   // "Vender N" das ordens depende do que a mochila tem
+	}, 150);
+}
+function hookInventory() {
+	if (invHooked) return;
+	let inv;
+	try { inv = UIManager.getComponent('Inventory'); } catch (e) { inv = null; }
+	if (!inv) return;
+	for (const fn of ['addItem', 'removeItem', 'updateItem', 'setItems']) {
+		const orig = inv[fn];
+		if (typeof orig !== 'function') continue;
+		inv[fn] = function (...args) {
+			const r = orig.apply(this, args);
+			onInventoryChanged();
+			return r;
+		};
+	}
+	invHooked = true;
+}
+
 async function refreshSell() {
 	try {
 		if (sellSrc === 'm') {
-			const p = (await request('inv')).split('|');
-			if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
-			// itens da aba Fav somem com a trava de venda do inventário ligada
-			const locked = saleLock();
-			sellItems = (p[1] || '').split(';').filter(Boolean).map(r => {
-				const c = r.split(':');
-				return { key: `m${c[0]}`, fav: c[11] === '1', item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
-			}).filter(x => !(locked && x.fav));
+			sellItems = sellFromInventory();
 		} else {
 			await refreshWh(true);
 			sellItems = wh.map(w => ({ key: `w${w.key}`, item: w.item }));
@@ -1338,6 +1386,7 @@ MercadoWindow.init = function () {
 };
 
 MercadoWindow.onAppend = function () {
+	hookInventory();
 	if (detail) closeDetail();
 	applySize(position.w, position.h);
 	clearInterval(lojasTimer);
