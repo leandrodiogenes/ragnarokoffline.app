@@ -32,6 +32,7 @@ def add_once(path: Path, marker: str, block: str) -> None:
 
 
 add_once(server / 'src/custom/atcommand_def.inc', 'ACMD_DEF(bot)', 'ACMD_DEF(bot), // Auto Caca')
+add_once(server / 'src/custom/atcommand_def.inc', 'ACMD_DEF(botui)', 'ACMD_DEF(botui), // Auto Caca: janela')
 add_once(server / 'src/custom/atcommand.inc', 'atcommand_autocaca', '''
 /* @bot -- Auto Caca (bot nativo). Marker: atcommand_autocaca */
 #include "../map/autocaca/autocaca.hpp"
@@ -61,5 +62,13 @@ if 'autocaca_on_manual' not in text:
         brace = text.index('{', at + len(sig))
         text = text[:brace + 1] + '\n\tautocaca_on_manual(sd); // Auto Caca' + text[brace + 1:]
     clif.write_text(text, encoding='utf-8', newline='\n')
+
+add_once(server / 'src/custom/atcommand.inc', 'atcommand_autocaca_ui', '''
+/* @botui -- ponte da janela do Auto Caca. Marker: atcommand_autocaca_ui */
+ACMD_FUNC(botui)
+{
+	return autocaca_ui_atcommand(fd, sd, message);
+}
+''')
 
 print('Auto Caca aplicado')

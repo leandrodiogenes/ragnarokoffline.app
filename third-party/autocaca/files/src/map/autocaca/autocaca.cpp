@@ -11,6 +11,9 @@
 // real; nunca MVP, nunca monstro de outro jogador ou de outro bot, nunca atras da parede)
 // e ataca com o ataque basico do servidor. Mexeu no personagem = o bot espera e volta.
 //   @bot cacar [id,id...] | semdano on|off
+// F3 (janela): @botui <id> get|set|on|off|menu -- a BotWindow do cliente (patches/BotWindow.*)
+// conversa por aqui (@@reply/@@event, a ponte das janelas nativas). Config por personagem no
+// mod store ("autocaca", escopo char): monstros ignorados por mapa, atacar sem dano, rota.
 #include "autocaca.hpp"
 
 #include <algorithm>
@@ -18,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -29,6 +33,7 @@
 #include "../clif.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
+#include "../mod_store.hpp"
 #include "../battle.hpp"
 #include "../path.hpp"
 #include "../pc.hpp"
@@ -91,6 +96,8 @@ struct Bot {
 	int32 cur_bucket = -1;
 	// monstros
 	std::vector<int32> want;                     // mob_id da lista; vazia = todos (menos MVP)
+	std::vector<int32> ignore;                   // mob_id que voce desmarcou neste mapa (janela)
+	t_tick started = 0;
 	int32 goal_mob = 0;                          // GID do monstro que e o destino (0 = lugar)
 	t_tick mob_check = 0;
 	std::unordered_map<int32, t_tick> skip_mob;  // GID -> ignorar ate
@@ -115,6 +122,10 @@ struct Bot {
 std::unordered_map<int32, Bot> g_bots;  // char_id -> estado
 std::unordered_map<int32, bool> g_show; // char_id -> rota no minimapa (@bot rota)
 int32 g_timer = INVALID_TIMER;
+std::unordered_map<int32, t_tick> g_menu;  // char_id -> ultimo status enviado (janela aberta)
+
+void push_status(map_session_data* sd);
+void load_cfg(map_session_data* sd, Bot& b);
 
 void say(map_session_data* sd, const char* fmt, ...) {
 	char out[CHAT_SIZE_MAX];
@@ -232,7 +243,9 @@ bool mob_valid(const mob_data* md, int16 m) {
 }
 
 bool wanted(const Bot& b, int32 mob_id) {
-	return b.want.empty() || std::find(b.want.begin(), b.want.end(), mob_id) != b.want.end();
+	if (!b.want.empty())
+		return std::find(b.want.begin(), b.want.end(), mob_id) != b.want.end();
+	return std::find(b.ignore.begin(), b.ignore.end(), mob_id) == b.ignore.end();
 }
 
 /// Monstro vivo da lista mais perto pelo caminho real. Falso se nao ha nenhum alcancavel.
@@ -584,6 +597,8 @@ void stop(map_session_data* sd, Bot& b, const char* why) {
 	}
 	b.mode = Mode::None;
 	reset_route(b);
+	if (sd != nullptr)
+		push_status(sd);
 }
 
 void drop_goal(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, const char* why) {
@@ -624,6 +639,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		}
 		b.target = 0;
 		b.goal_mob = 0;
+		load_cfg(sd, b);
 		clear_marks(sd, b);
 		b.m = sd->m;
 		reset_route(b);
@@ -773,6 +789,16 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 }
 
 TIMER_FUNC(autocaca_timer) {
+	for (auto it = g_menu.begin(); it != g_menu.end();) {
+		map_session_data* sd = map_charid2sd(it->first);
+		if (sd == nullptr) {
+			it = g_menu.erase(it);
+			continue;
+		}
+		if (DIFF_TICK(tick, it->second) >= 1000)
+			push_status(sd);
+		++it;
+	}
 	for (auto it = g_bots.begin(); it != g_bots.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
 		if (sd == nullptr || it->second.mode == Mode::None) {
@@ -802,7 +828,271 @@ Bot& start(map_session_data* sd, Mode mode) {
 	b.m = sd->m;
 	b.last_pos = { sd->x, sd->y };
 	b.last_move = gettick();
+	b.started = gettick();
 	return b;
+}
+
+// ---------------------------------------------------------------- config (mod store)
+
+constexpr int32 MAX_IGNORE = 200;
+
+mod_store::s_target cfg_doc(map_session_data* sd) {
+	mod_store::s_target t;
+	t.mod = "autocaca";
+	t.scope = mod_store::SCOPE_CHAR;
+	t.owner = sd->status.char_id;
+	return t;
+}
+
+int64 cfg_int(map_session_data* sd, const std::string& path, int64 def) {
+	mod_store::s_value v;
+	bool found = false;
+	std::string err;
+	if (!mod_store::get(cfg_doc(sd), path, v, found, err) || !found || v.is_string)
+		return def;
+	return v.number;
+}
+
+std::string cfg_str(map_session_data* sd, const std::string& path) {
+	mod_store::s_value v;
+	bool found = false;
+	std::string err;
+	if (!mod_store::get(cfg_doc(sd), path, v, found, err) || !found || !v.is_string)
+		return "";
+	return v.text;
+}
+
+bool cfg_put_int(map_session_data* sd, const std::string& path, int64 n) {
+	mod_store::s_value v;
+	v.number = n;
+	std::string err;
+	return mod_store::set(cfg_doc(sd), path, v, err);
+}
+
+bool cfg_put_str(map_session_data* sd, const std::string& path, const std::string& text) {
+	std::string err;
+	if (text.empty()) {
+		int32 removed = 0;
+		return mod_store::remove(cfg_doc(sd), path, removed, err);
+	}
+	mod_store::s_value v;
+	v.is_string = true;
+	v.text = text;
+	return mod_store::set(cfg_doc(sd), path, v, err);
+}
+
+/// Segmento de caminho do mod store para o mapa (so letras, digitos e _).
+std::string map_key(int16 m) {
+	struct map_data* md = map_getmapdata(m);
+	std::string k = "ign.";
+	for (const char* c = md ? md->name : "x"; *c; ++c)
+		k += (ISALNUM(*c) ? *c : '_');
+	return k;
+}
+
+std::vector<int32> parse_ids(const std::string& text) {
+	std::vector<int32> out;
+	size_t i = 0;
+	while (i < text.size() && out.size() < static_cast<size_t>(MAX_IGNORE)) {
+		size_t j = text.find(',', i);
+		if (j == std::string::npos)
+			j = text.size();
+		const int32 id = atoi(text.substr(i, j - i).c_str());
+		if (id > 0 && std::find(out.begin(), out.end(), id) == out.end())
+			out.push_back(id);
+		i = j + 1;
+	}
+	return out;
+}
+
+std::string join_ids(const std::vector<int32>& ids) {
+	std::string out;
+	for (int32 id : ids) {
+		if (!out.empty())
+			out += ',';
+		out += std::to_string(id);
+	}
+	return out;
+}
+
+/// Carrega a config do personagem no bot (ao ligar e ao trocar de mapa).
+void load_cfg(map_session_data* sd, Bot& b) {
+	b.sem_dano = cfg_int(sd, "cfg.semdano", 0) != 0;
+	b.show = cfg_int(sd, "cfg.rota", 0) != 0;
+	g_show[sd->status.char_id] = b.show;
+	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
+}
+
+// ---------------------------------------------------------------- janela (@botui)
+
+/// Codigo do estado para a janela (o texto em portugues fica no cliente).
+const char* state_code(const Bot* b) {
+	if (b == nullptr || b->mode == Mode::None)
+		return "desligado";
+	if (b->mode == Mode::Goto)
+		return "indo-ponto";
+	if (b->mode == Mode::Explore)
+		return "explorando";
+	const std::string s = b->state;
+	if (s == "atacando") return "atacando";
+	if (s == "indo ate o alvo") return "indo-ate-alvo";
+	if (s == "alvo fora de alcance, procurando outro") return "alvo-inalcancavel";
+	if (s == "alvo imune ao seu ataque") return "alvo-imune";
+	if (s == "suspenso pelo controle manual") return "suspenso-manual";
+	if (s == "sem alvo valido") return "sem-alvo-valido";
+	return b->goal_mob != 0 || !b->wps.empty() ? "patrulhando" : "procurando-alvo";
+}
+
+/// Status curto (cabe numa linha de @@event).
+std::string status_json(map_session_data* sd) {
+	auto it = g_bots.find(sd->status.char_id);
+	const Bot* b = (it != g_bots.end() && it->second.mode != Mode::None) ? &it->second : nullptr;
+	struct map_data* md = map_getmapdata(sd->m);
+	char out[320];
+	int32 tclass = 0;
+	if (b != nullptr && b->target != 0) {
+		mob_data* tm = map_id2md(b->target);
+		tclass = tm ? tm->mob_id : 0;
+	} else if (b != nullptr && b->goal_mob != 0) {
+		mob_data* tm = map_id2md(b->goal_mob);
+		tclass = tm ? tm->mob_id : 0;
+	}
+	snprintf(out, sizeof(out),
+		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
+		b ? 1 : 0, b ? static_cast<int32>(b->mode) : 0, state_code(b), tclass,
+		b ? b->kills : 0, b ? b->targets_dropped : 0, b ? b->manual_pauses : 0,
+		b ? static_cast<long long>(DIFF_TICK(gettick(), b->started)) : 0LL,
+		b ? b->replans : 0, b ? b->stucks : 0, md ? md->name : "", sd->x, sd->y);
+	return out;
+}
+
+void push_status(map_session_data* sd) {
+	if (g_menu.find(sd->status.char_id) == g_menu.end())
+		return;
+	g_menu[sd->status.char_id] = gettick();
+	const std::string line = "@@event botui " + status_json(sd);
+	clif_displaymessage(sd->fd, line.c_str());
+}
+
+/// Resposta de um pedido da janela, em partes que cabem numa linha.
+void ui_reply(map_session_data* sd, const char* req, const std::string& payload) {
+	constexpr size_t CHUNK = 180;
+	const size_t parts = std::max<size_t>(1, (payload.size() + CHUNK - 1) / CHUNK);
+	for (size_t i = 0; i < parts; ++i) {
+		const std::string line = std::string("@@reply ") + req + " " + std::to_string(i + 1) + "/" + std::to_string(parts)
+			+ " " + payload.substr(i * CHUNK, CHUNK);
+		clif_displaymessage(sd->fd, line.c_str());
+	}
+}
+
+/// Tudo que a janela precisa: config, monstros do mapa, status.
+std::string state_json(map_session_data* sd) {
+	struct map_data* md = map_getmapdata(sd->m);
+	const std::vector<int32> ign = parse_ids(cfg_str(sd, map_key(sd->m)));
+	// Monstros do mapa: as linhas de spawn + os vivos agora (um evento pode ter posto mais).
+	std::vector<int32> ids;
+	std::unordered_map<int32, int32> alive;
+	if (md != nullptr)
+		for (int32 i = 0; i < MAX_MOB_LIST_PER_MAP; ++i) {
+			const spawn_data* sp = md->moblist[i];
+			if (sp != nullptr && sp->id > 0 && std::find(ids.begin(), ids.end(), sp->id) == ids.end())
+				ids.push_back(sp->id);
+		}
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+		mob_data* mb = reinterpret_cast<mob_data*>(bl);
+		if (mb->m != sd->m || mb->status.hp <= 0 || mb->spawn_timer != INVALID_TIMER || mb->master_id != 0 || mb->special_state.ai)
+			continue;
+		++alive[mb->mob_id];
+		if (std::find(ids.begin(), ids.end(), mb->mob_id) == ids.end())
+			ids.push_back(mb->mob_id);
+	}
+	mapit_free(it);
+
+	std::string mobs;
+	for (int32 id : ids) {
+		std::shared_ptr<s_mob_db> db = mob_db.find(id);
+		if (db == nullptr)
+			continue;
+		if (!mobs.empty())
+			mobs += ',';
+		mobs += "[" + std::to_string(id) + "," + std::to_string(alive[id]) + "," + std::to_string(db->lv) + ","
+			+ (db->get_bosstype() == BOSSTYPE_MVP ? "1" : "0") + "]";
+	}
+	const bool town = md != nullptr && md->getMapFlag(MF_TOWN);
+	return std::string("{\"v\":1,\"rev\":") + std::to_string(cfg_int(sd, "cfg.rev", 0))
+		+ ",\"town\":" + (town ? "1" : "0")
+		+ ",\"cfg\":{\"semdano\":" + std::to_string(cfg_int(sd, "cfg.semdano", 0))
+		+ ",\"rota\":" + std::to_string(cfg_int(sd, "cfg.rota", 0))
+		+ ",\"ign\":[" + join_ids(ign) + "]}"
+		+ ",\"mobs\":[" + mobs + "]"
+		+ ",\"st\":" + status_json(sd) + "}";
+}
+
+/// Valida tudo antes de gravar qualquer coisa. Formato: semdano=0;rota=1;ign=1002,1063
+bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
+	int32 semdano = -1, rota = -1;
+	std::string ign;
+	bool has_ign = false;
+	std::string text = body ? body : "";
+	size_t i = 0;
+	while (i < text.size()) {
+		size_t j = text.find(';', i);
+		if (j == std::string::npos)
+			j = text.size();
+		const std::string kv = text.substr(i, j - i);
+		i = j + 1;
+		if (kv.empty())
+			continue;
+		const size_t eq = kv.find('=');
+		if (eq == std::string::npos) {
+			problem = "campo sem valor: " + kv;
+			return false;
+		}
+		const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
+		if (k == "semdano" || k == "rota") {
+			if (v != "0" && v != "1") {
+				problem = k + " tem que ser 0 ou 1";
+				return false;
+			}
+			(k == "semdano" ? semdano : rota) = v == "1";
+		} else if (k == "ign") {
+			has_ign = true;
+			for (char c : v)
+				if (!ISDIGIT(c) && c != ',') {
+					problem = "lista de monstros invalida";
+					return false;
+				}
+			const std::vector<int32> ids = parse_ids(v);
+			for (int32 id : ids)
+				if (mob_db.find(id) == nullptr) {
+					problem = "monstro " + std::to_string(id) + " nao existe";
+					return false;
+				}
+			if (ids.size() >= static_cast<size_t>(MAX_IGNORE)) {
+				problem = "monstros demais na lista";
+				return false;
+			}
+			ign = join_ids(ids);
+		} else {
+			problem = "campo desconhecido: " + k;
+			return false;
+		}
+	}
+	if (semdano >= 0)
+		cfg_put_int(sd, "cfg.semdano", semdano);
+	if (rota >= 0)
+		cfg_put_int(sd, "cfg.rota", rota);
+	if (has_ign)
+		cfg_put_str(sd, map_key(sd->m), ign);
+	cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
+	// O bot ligado passa a usar na hora.
+	auto it = g_bots.find(sd->status.char_id);
+	if (it != g_bots.end() && it->second.mode != Mode::None)
+		load_cfg(sd, it->second);
+	else
+		g_show[sd->status.char_id] = cfg_int(sd, "cfg.rota", 0) != 0;
+	return true;
 }
 
 // ---------------------------------------------------------------- comandos
@@ -922,12 +1212,11 @@ void cmd_cacar(map_session_data* sd, const char* list) {
 	}
 	if (refuse_town(sd))
 		return;
-	auto old = g_bots.find(sd->status.char_id);
-	const bool sem_dano = old != g_bots.end() && old->second.sem_dano;
 	Bot& b = start(sd, Mode::Hunt);
-	b.sem_dano = sem_dano;
+	load_cfg(sd, b);
 	explore_init(b, *g);
 	parse_list(b, list);
+	push_status(sd);
 	say(sd, "[Auto Caca] cacando %s (nunca MVP; quem te ataca vem primeiro). Mexer no personagem pausa o bot por 3 s. @bot parar para parar.",
 		b.want.empty() ? "todos os monstros do mapa" : "os monstros da lista");
 }
@@ -990,6 +1279,7 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 			sscanf(message, "%*s %7s", arg);
 		Bot& b = g_bots[sd->status.char_id];
 		b.sem_dano = (strcmp(arg, "on") == 0 || strcmp(arg, "sim") == 0);
+		cfg_put_int(sd, "cfg.semdano", b.sem_dano ? 1 : 0);
 		say(sd, "[Auto Caca] atacar mesmo sem causar dano: %s", b.sem_dano ? "ligado (segura o monstro para o grupo)" : "desligado (pula monstro que seu ataque nao fere)");
 	} else if (strcmp(sub, "explorar") == 0) {
 		const char* rest = message ? strstr(message, "explorar") : nullptr;
@@ -1003,6 +1293,7 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 	} else if (strcmp(sub, "rota") == 0) {
 		const bool on = !g_show[sd->status.char_id];
 		g_show[sd->status.char_id] = on;
+		cfg_put_int(sd, "cfg.rota", on ? 1 : 0);
 		auto it = g_bots.find(sd->status.char_id);
 		if (it != g_bots.end()) {
 			it->second.show = on;
@@ -1018,6 +1309,8 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 		} else {
 			say(sd, "[Auto Caca] rota no minimapa: desligada");
 		}
+	} else if (strcmp(sub, "janela") == 0) {
+		clif_displaymessage(sd->fd, "@@event botui {\"open\":1}");
 	} else if (strcmp(sub, "status") == 0) {
 		cmd_status(sd);
 	} else if (strcmp(sub, "recarregar") == 0) {
@@ -1041,4 +1334,66 @@ void autocaca_on_manual(map_session_data* sd) {
 	if (DIFF_TICK(it->second.manual_until, now) <= 0)
 		++it->second.manual_pauses;
 	it->second.manual_until = now + autocaca::MANUAL_PAUSE_MS;
+}
+
+int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* message) {
+	using namespace autocaca;
+	nullpo_retr(-1, sd);
+	(void)fd;
+	char req[16] = "", verb[16] = "";
+	int32 consumed = 0;
+	if (message == nullptr || sscanf(message, "%15s %15s %n", req, verb, &consumed) < 2)
+		return -1;
+	for (const char* c = req; *c; ++c)
+		if (!ISDIGIT(*c))
+			return -1;
+	const char* rest = message + consumed;
+
+	if (strcmp(verb, "get") == 0) {
+		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "set") == 0) {
+		int32 rev = -1, used = 0;
+		if (sscanf(rest, "%d %n", &rev, &used) < 1) {
+			ui_reply(sd, req, "erro|pedido sem revisao");
+			return 0;
+		}
+		if (rev != cfg_int(sd, "cfg.rev", 0)) {
+			ui_reply(sd, req, "conflito|" + state_json(sd));
+			return 0;
+		}
+		std::string problem;
+		if (!ui_set(sd, rest + used, problem)) {
+			ui_reply(sd, req, "erro|" + problem + ". Nada foi alterado.");
+			return 0;
+		}
+		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "on") == 0) {
+		struct map_data* md = map_getmapdata(sd->m);
+		if (md != nullptr && md->getMapFlag(MF_TOWN)) {
+			ui_reply(sd, req, "erro|Esta cidade nao aceita o bot. Va para um mapa de caca.");
+			return 0;
+		}
+		if (pc_isdead(sd)) {
+			ui_reply(sd, req, "erro|O personagem esta caido.");
+			return 0;
+		}
+		cmd_cacar(sd, nullptr);
+		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "off") == 0) {
+		auto it = g_bots.find(sd->status.char_id);
+		if (it != g_bots.end() && it->second.mode != Mode::None)
+			stop(sd, it->second, "pedido seu");
+		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "menu") == 0) {
+		if (atoi(rest) != 0) {
+			g_menu[sd->status.char_id] = 0;
+			ensure_timer();
+		} else {
+			g_menu.erase(sd->status.char_id);
+		}
+		ui_reply(sd, req, "ok");
+	} else {
+		ui_reply(sd, req, std::string("erro|verbo desconhecido: ") + verb);
+	}
+	return 0;
 }

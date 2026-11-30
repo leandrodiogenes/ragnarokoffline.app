@@ -1,0 +1,107 @@
+<div id="BotWindow">
+	<div class="bw-titlebar">
+		<span class="bw-title">Auto Caça</span>
+		<button class="bw-close" title="Fechar (Esc)">×</button>
+	</div>
+
+	<div class="bw-top">
+		<label class="bw-switch bw-big" title="Liga e desliga o bot">
+			<input type="checkbox" class="bw-on"><i></i><span>Auto Caça</span>
+		</label>
+		<div class="bw-box">
+			<small>Você está em</small>
+			<b class="bw-map">—</b>
+		</div>
+		<div class="bw-box bw-dim">
+			<small>Perfil</small>
+			<b>Perfis chegam na fase F9</b>
+		</div>
+	</div>
+
+	<div class="bw-main">
+		<nav class="bw-nav">
+			<small class="bw-nav-title">SEÇÕES</small>
+			<button data-tab="cacada" class="on"><b>Caçada</b><small>Monstros do mapa</small></button>
+			<button data-tab="ataque"><b>Ataque</b><small>Habilidades</small></button>
+			<button data-tab="suporte"><b>Suporte</b><small>Buffs e cura</small></button>
+			<button data-tab="sobrevivencia"><b>Sobrevivência</b><small>Poções e descanso</small></button>
+			<button data-tab="consumiveis"><b>Consumíveis</b><small>Velocidade, EXP e Asa</small></button>
+			<button data-tab="coleta"><b>Coleta</b><small>Itens do chão</small></button>
+			<button data-tab="grupo"><b>Grupo</b><small>Postura</small></button>
+			<button data-tab="perfis"><b>Perfis</b><small>Salvar e carregar</small></button>
+			<button data-tab="avancado"><b>Avançado</b><small>O que o bot está fazendo</small></button>
+		</nav>
+
+		<div class="bw-panes">
+			<section class="bw-pane on" data-pane="cacada">
+				<div class="bw-card">
+					<div class="bw-card-head">
+						<h4>Monstros do mapa</h4>
+						<span class="bw-grow"></span>
+						<button class="bw-btn" data-all="1">Marcar todos</button>
+						<button class="bw-btn" data-all="0">Desmarcar todos</button>
+					</div>
+					<p class="bw-hint">Todos vêm marcados. Desmarque o que o bot deve ignorar <b>neste mapa</b> (cada mapa guarda a sua lista).
+						Quem te atacar é enfrentado mesmo desmarcado. MVP nunca é escolhido.</p>
+					<div class="bw-mobs"></div>
+				</div>
+				<div class="bw-card bw-row">
+					<div>
+						<b>Atacar mesmo sem causar dano</b>
+						<p class="bw-hint">Desligado, o bot pula o monstro que o seu ataque não fere (ex.: arma Neutra contra Fantasma).
+							Ligado, ataca assim mesmo: serve para segurar o monstro para o grupo.</p>
+					</div>
+					<label class="bw-switch"><input type="checkbox" class="bw-semdano"><i></i></label>
+				</div>
+				<div class="bw-card bw-row">
+					<div>
+						<b>Mostrar a rota no minimapa</b>
+						<p class="bw-hint">Marca os trechos do caminho em amarelo e o destino em magenta (piscam). Bom para ver o que o bot planejou.</p>
+					</div>
+					<label class="bw-switch"><input type="checkbox" class="bw-rota"><i></i></label>
+				</div>
+			</section>
+
+			<section class="bw-pane" data-pane="avancado">
+				<div class="bw-card">
+					<h4>O que o bot está fazendo agora</h4>
+					<b class="bw-adv-state">—</b>
+					<p class="bw-hint bw-adv-why"></p>
+				</div>
+				<div class="bw-card">
+					<h4>Nesta sessão</h4>
+					<p class="bw-hint bw-adv-since">Bot desligado.</p>
+					<table class="bw-stats">
+						<tr><td>Monstros derrotados</td><td class="bw-s-k">0</td></tr>
+						<tr><td>Alvos largados (sem caminho, imunes, travados)</td><td class="bw-s-d">0</td></tr>
+						<tr><td>Pausas porque você mexeu no personagem</td><td class="bw-s-p">0</td></tr>
+						<tr><td>Rotas refeitas</td><td class="bw-s-r">0</td></tr>
+						<tr><td>Vezes que travou no caminho</td><td class="bw-s-st">0</td></tr>
+						<tr><td>Posição</td><td class="bw-s-pos">—</td></tr>
+					</table>
+					<p class="bw-hint">A contagem recomeça cada vez que você liga o bot.</p>
+				</div>
+			</section>
+
+			<section class="bw-pane" data-pane="soon">
+				<div class="bw-card bw-soon">
+					<h4 class="bw-soon-title"></h4>
+					<p class="bw-hint bw-soon-text"></p>
+				</div>
+			</section>
+		</div>
+	</div>
+
+	<div class="bw-live">
+		<i class="bw-dot"></i>
+		<b>Status em tempo real</b>
+		<span class="bw-live-text">—</span>
+	</div>
+
+	<div class="bw-foot">
+		<span class="bw-msg"></span>
+		<span class="bw-grow"></span>
+		<button class="bw-btn bw-discard" disabled>Descartar</button>
+		<button class="bw-btn gold bw-save" disabled>Salvar</button>
+	</div>
+</div>
