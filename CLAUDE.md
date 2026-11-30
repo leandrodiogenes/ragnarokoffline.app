@@ -357,6 +357,11 @@ Para uma janela sobreviver ao teleporte:
   `GameEngine`), e a janela ficaria presa nessas telas.
 - Pedidos ao servidor (`@@reply`) enviados durante o warp podem se perder:
   espere o mapa (~2,5 s) e faça os pedidos automáticos sem mostrar erro.
+- A **rolagem** é guardada por todas as janelas (`scripts/mochila/scroll_memory.py`):
+  o `remove()` feito pelo `removeComponents` guarda a rolagem dos elementos rolados,
+  o próximo `append()` a devolve e a reaplica por até 10 s enquanto a lista chega
+  (para quando o jogador mexe na janela). X/Esc esquecem. Janela nova não precisa
+  de código próprio; exceções e validade em `GUIComponent.scrollMemory`.
 
 Exemplo completo: `patches/BountyWindow.js`. A Kafra (`Storage`) é diferente:
 o servidor encerra a sessão de storage no warp, então reabrir a janela não
