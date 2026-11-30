@@ -54,7 +54,16 @@ struct PathResult {
 /// A* no mapa inteiro, 8 direcoes com a regra de quina do rAthena, sem pisar em warp.
 PathResult nav_find_path(const NavGrid& g, Cell from, Cell to);
 
-/// Quebra a rota em trechos que o unit_walktoxy aceita (<= 14 com obstaculo, <= max_walk_path em linha livre).
-std::vector<Cell> nav_waypoints(const NavGrid& g, const std::vector<Cell>& cells);
+/// O servidor aceita andar de `from` ate `to` num pedido so? Pergunta ao proprio path_search
+/// do rAthena (heuristica gananciosa e tabela 32x32: ele recusa caminhos que um A* acha) e
+/// aplica as regras do unit_walktoxy (max_walk_path; acima de 14 so com linha livre). Falso
+/// tambem se o caminho que ELE faria pisa em warp.
+bool nav_server_leg(const NavGrid& g, Cell from, Cell to);
+
+/// Maior trecho aceito pelo servidor a partir de `from`, entre cells[first..last]. -1 = nenhum.
+int32 nav_best_leg(const NavGrid& g, Cell from, const std::vector<Cell>& cells, size_t first, size_t last);
+
+/// Indices dos fins de trecho da rota, simulando os pedidos a partir de cells[0] (para o minimapa).
+std::vector<int32> nav_legs(const NavGrid& g, const std::vector<Cell>& cells);
 
 } // namespace autocaca

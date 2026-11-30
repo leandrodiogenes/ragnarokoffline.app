@@ -65,7 +65,6 @@ constexpr t_tick MOB_BAD_MS = 60000;      // sem caminho/travou: esquece esse mo
 constexpr int32 ENGAGE_RADIUS = 14;        // cacar: monstros a esta distancia viram candidatos (a tela)
 constexpr int32 DEFEND_RADIUS = 20;        // quem esta te atacando conta ate aqui
 constexpr int32 HUNT_CANDIDATES = 8;       // quantos candidatos ganham um A*
-constexpr int32 SERVER_CHASE = 10;         // a esta distancia (e caminho aceito) o proprio servidor persegue
 constexpr t_tick TARGET_STUCK_MS = 6000;   // sem acertar e sem andar: desiste do alvo
 constexpr t_tick TARGET_SKIP_MS = 20000;
 constexpr t_tick RETARGET_MS = 1000;       // reavalia (alguem comecou a te bater?)
@@ -77,8 +76,11 @@ struct Bot {
 	Mode mode = Mode::None;
 	int16 m = -1;
 	Cell goal{ 0, 0 };
-	std::vector<Cell> wps;
+	std::vector<Cell> wps;     // fins de trecho (so para o minimapa e o status)
+	std::vector<int32> wpi;    // indice de cada um em `route`
 	size_t wi = 0;
+	std::vector<Cell> route;   // a rota inteira, celula por celula
+	size_t ri = 0;             // ate onde o personagem ja chegou na rota
 	int32 route_cells = 0;
 	Cell issued{ -1, -1 };
 	Cell last_pos{ -1, -1 };
@@ -171,10 +173,27 @@ void show_marks(map_session_data* sd, Bot& b) {
 
 void reset_route(Bot& b) {
 	b.wps.clear();
+	b.wpi.clear();
+	b.route.clear();
+	b.ri = 0;
 	b.wi = 0;
 	b.route_cells = 0;
 	b.issued = { -1, -1 };
 	b.walk_fail = 0;
+}
+
+/// Guarda a rota (celula por celula) e os fins de trecho que o servidor aceita (minimapa).
+void set_route(map_session_data* sd, Bot& b, const NavGrid& g, std::vector<Cell> cells) {
+	b.route_cells = static_cast<int32>(cells.size()) - 1;
+	b.wpi = nav_legs(g, cells);
+	b.wps.clear();
+	for (int32 k : b.wpi)
+		b.wps.push_back(cells[k]);
+	b.route = std::move(cells);
+	b.ri = 0;
+	b.wi = 0;
+	b.last_move = gettick();
+	show_marks(sd, b);
 }
 
 /// Rota da posicao atual ate b.goal. Falso se nao ha caminho.
@@ -186,10 +205,7 @@ bool plan(map_session_data* sd, Bot& b, const NavGrid& g) {
 	++b.plans;
 	if (!r.ok)
 		return false;
-	b.route_cells = static_cast<int32>(r.cells.size()) - 1;
-	b.wps = nav_waypoints(g, r.cells);
-	b.last_move = gettick();
-	show_marks(sd, b);
+	set_route(sd, b, g, std::move(r.cells));
 	return !b.wps.empty();
 }
 
@@ -301,10 +317,7 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 	b.mob_check = now;
 	b.cur_bucket = -1;
 	b.stuck_goal = 0;
-	b.route_cells = static_cast<int32>(best_cells.size()) - 1;
-	b.wps = nav_waypoints(g, best_cells);
-	b.last_move = now;
-	show_marks(sd, b);
+	set_route(sd, b, g, std::move(best_cells));
 	return !b.wps.empty();
 }
 
@@ -361,12 +374,8 @@ bool explore_next(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 
 /// O servidor aceita andar daqui ate (x,y) num pedido so? (mesma regra do unit_walktoxy)
 bool server_can_walk(map_session_data* sd, int32 x, int32 y) {
-	walkpath_data wpd{};
-	if (!path_search(&wpd, sd->m, sd->x, sd->y, x, y, 0, CELL_CHKNOPASS))
-		return false;
-	if (wpd.path_len > battle_config.max_walk_path)
-		return false;
-	return wpd.path_len <= 14 || path_search_long(nullptr, sd->m, sd->x, sd->y, x, y, CELL_CHKNOPASS);
+	const NavGrid* g = nav_grid(sd->m);
+	return g != nullptr && nav_server_leg(*g, { sd->x, sd->y }, { static_cast<int16>(x), static_cast<int16>(y) });
 }
 
 /// Elemento do seu ataque basico agora (arma, encantamento, flecha).
@@ -549,23 +558,28 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		return true;
 	}
 
+	// No alcance pela MESMA regra do servidor: para jogador o alcance e circular
+	// (check_distance_client_bl) e exige linha livre (CELL_CHKWALL). Com a regra "quadrada"
+	// o bot achava que alcancava na diagonal, o servidor tentava perseguir sozinho, falhava,
+	// e o personagem ficava parado com o alvo marcado ate desistir.
 	const int32 range = std::max<int32>(1, status_get_range(sd));
-	const int32 d = cheb(sd->x, sd->y, md->x, md->y);
-	const bool ranged = range > 2;
-	const bool in_range = d <= range && (!ranged || path_search_long(nullptr, sd->m, sd->x, sd->y, md->x, md->y, CELL_CHKWALL));
+	const bool in_range = battle_check_range(sd, md, range);
 	unit_data* ud = unit_bl2ud(sd);
 
-	// Perto o bastante: o ataque do proprio servidor (ele persegue sozinho).
-	if (in_range || (d <= SERVER_CHASE && server_can_walk(sd, md->x, md->y))) {
+	if (in_range) {
 		b.goal_mob = 0;
 		reset_route(b);
+		if (ud != nullptr && ud->target == md->id)
+			b.target_hit = true;  // o ataque esta nele: se morrer, o abate e seu
 		if (ud != nullptr && (ud->target != md->id || ud->attacktimer == INVALID_TIMER) && ud->walktimer == INVALID_TIMER)
 			unit_attack(sd, md->id, 1);
 		else if (ud != nullptr && ud->target != md->id)
 			unit_attack(sd, md->id, 1);
-		b.state = in_range ? "atacando" : "indo ate o alvo";
+		b.state = "atacando";
 		return true;
 	}
+	// Fora do alcance: quem aproxima e a nossa rota (o seguidor so pede trechos que o servidor
+	// aceita), nao a perseguicao do servidor. Assim que entrar no alcance, ataca.
 
 	// Longe ou atras de obstaculo: rota global ate ele (o seguidor cuida; o alvo e rastreado).
 	b.state = "indo ate o alvo";
@@ -731,23 +745,27 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		}
 	}
 
-	// Chegou no ponto atual (ou perto o bastante): passa para o proximo.
-	while (b.wi < b.wps.size()) {
-		const Cell t = b.wps[b.wi];
-		const int32 d = cheb(sd->x, sd->y, t.x, t.y);
-		const bool last = (b.wi + 1 == b.wps.size());
-		if (d == 0 || (!last && d <= 2))
-			++b.wi;
-		else
-			break;
-	}
-	if (b.wi >= b.wps.size()) {
+	// Ate onde chegou na rota: a celula da rota onde o personagem esta (olhando adiante).
+	const size_t last = b.route.size() - 1;
+	for (size_t k = b.ri; k <= std::min(last, b.ri + 40); ++k)
+		if (b.route[k].x == sd->x && b.route[k].y == sd->y)
+			b.ri = k;
+	while (b.wi < b.wpi.size() && static_cast<size_t>(b.wpi[b.wi]) <= b.ri)
+		++b.wi;
+	if (b.ri >= last) {
 		// Fim da rota.
 		if (b.mode == Mode::Explore) {
 			++b.goals_done;
 			b.stuck_goal = 0;
 		}
 		reset_route(b);
+		return;
+	}
+	// Saiu da rota (o servidor desviou, empurrao, perseguicao): refaz a partir de onde esta.
+	if (cheb(sd->x, sd->y, b.route[b.ri].x, b.route[b.ri].y) > 6) {
+		++b.replans;
+		if (!plan(sd, b, *g))
+			drop_goal(sd, b, *g, now, "sem caminho ate o destino");
 		return;
 	}
 
@@ -768,18 +786,33 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (b.show && DIFF_TICK(now, b.marks_at) >= MARK_REFRESH_MS)
 		show_marks(sd, b);
 
-	const Cell t = b.wps[b.wi];
+	// Ja andando para um ponto da rota ainda longe: deixa andar.
 	unit_data* ud = unit_bl2ud(sd);
 	const bool walking = ud != nullptr && ud->walktimer != INVALID_TIMER;
+	if (walking && b.issued.x >= 0 && cheb(sd->x, sd->y, b.issued.x, b.issued.y) > 3)
+		return;
+
+	// Proximo pedido: o ponto mais adiante na rota que o PROPRIO servidor aceita daqui.
+	const size_t reach = static_cast<size_t>(battle_config.max_walk_path) + 2;
+	const int32 j = nav_best_leg(*g, { sd->x, sd->y }, b.route, b.ri + 1, b.ri + reach);
+	if (j < 0) {
+		// Nem um passo aceito a partir daqui (celula ocupada, status, mapa mudou): refaz a rota.
+		if (++b.walk_fail >= 3) {
+			b.walk_fail = 0;
+			++b.replans;
+			if (!plan(sd, b, *g))
+				drop_goal(sd, b, *g, now, "o servidor recusou o caminho");
+		}
+		return;
+	}
+	const Cell t = b.route[j];
 	if (walking && b.issued.x == t.x && b.issued.y == t.y)
 		return;  // ja indo para la
-
 	if (unit_walktoxy(sd, t.x, t.y, 4)) {
 		b.issued = t;
 		b.walk_fail = 0;
 		return;
 	}
-	// O servidor recusou o trecho (status que prende, celula ocupada, mudanca no mapa).
 	if (++b.walk_fail >= 3) {
 		b.walk_fail = 0;
 		++b.replans;

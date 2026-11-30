@@ -11,6 +11,7 @@
 #include "../battle.hpp"
 #include "../map.hpp"
 #include "../path.hpp"
+#include "../unit.hpp"
 
 namespace autocaca {
 
@@ -20,8 +21,6 @@ std::unordered_map<int16, NavGrid> g_grids;
 
 // Trechos aceitos pelo unit_walktoxy (OFFICIAL_WALKPATH): com obstaculo na linha reta, ate 14.
 constexpr int32 OBSTACLE_LEG = 14;
-// Com warp por perto o caminho local do servidor pode desviar para dentro dele: pulos curtos.
-constexpr int32 NEAR_WARP_LEG = 4;
 
 void build(NavGrid& g, int16 m) {
 	struct map_data* md = map_getmapdata(m);
@@ -76,20 +75,14 @@ void build(NavGrid& g, int16 m) {
 	}
 }
 
+int32 cheb(int32 ax, int32 ay, int32 bx, int32 by) {
+	return std::max(std::abs(ax - bx), std::abs(ay - by));
+}
+
 int32 octile(int32 dx, int32 dy) {
 	dx = std::abs(dx);
 	dy = std::abs(dy);
 	return 10 * std::max(dx, dy) + 4 * std::min(dx, dy);
-}
-
-bool warp_near(const NavGrid& g, Cell a, Cell b) {
-	const int32 x0 = std::max(0, std::min<int32>(a.x, b.x) - 2), x1 = std::min(g.xs - 1, std::max<int32>(a.x, b.x) + 2);
-	const int32 y0 = std::max(0, std::min<int32>(a.y, b.y) - 2), y1 = std::min(g.ys - 1, std::max<int32>(a.y, b.y) + 2);
-	for (int32 y = y0; y <= y1; ++y)
-		for (int32 x = x0; x <= x1; ++x)
-			if (g.npc[g.idx(x, y)])
-				return true;
-	return false;
 }
 
 } // namespace
@@ -204,25 +197,54 @@ PathResult nav_find_path(const NavGrid& g, Cell from, Cell to) {
 	return res;
 }
 
-std::vector<Cell> nav_waypoints(const NavGrid& g, const std::vector<Cell>& cells) {
-	std::vector<Cell> wps;
-	if (cells.size() < 2)
-		return wps;
-	const int32 last = static_cast<int32>(cells.size()) - 1;
-	const int32 max_leg = std::max(OBSTACLE_LEG, battle_config.max_walk_path - 2);
-	int32 i = 0;
-	while (i < last) {
-		int32 j = std::min(last, i + max_leg);
-		// Acima de 14 passos, so se a linha reta estiver livre (regra do OFFICIAL_WALKPATH).
-		while (j - i > OBSTACLE_LEG
-			&& !path_search_long(nullptr, g.m, cells[i].x, cells[i].y, cells[j].x, cells[j].y, CELL_CHKNOPASS))
-			--j;
-		if (warp_near(g, cells[i], cells[j]))
-			j = std::min(j, i + NEAR_WARP_LEG);
-		wps.push_back(cells[j]);
-		i = j;
+bool nav_server_leg(const NavGrid& g, Cell from, Cell to) {
+	if (from.x == to.x && from.y == to.y)
+		return false;
+	walkpath_data wpd{};
+	if (!path_search(&wpd, g.m, from.x, from.y, to.x, to.y, 0, CELL_CHKNOPASS))
+		return false;
+	if (wpd.path_len > battle_config.max_walk_path)
+		return false;
+	if (wpd.path_len > OBSTACLE_LEG && !path_search_long(nullptr, g.m, from.x, from.y, to.x, to.y, CELL_CHKNOPASS))
+		return false;
+	int32 x = from.x, y = from.y;
+	for (int32 i = 0; i < wpd.path_len; ++i) {
+		x += dirx[wpd.path[i]];
+		y += diry[wpd.path[i]];
+		if (g.inside(x, y) && g.npc[g.idx(x, y)])
+			return false;  // o caminho do servidor passaria por um warp
 	}
-	return wps;
+	return true;
+}
+
+int32 nav_best_leg(const NavGrid& g, Cell from, const std::vector<Cell>& cells, size_t first, size_t last) {
+	if (cells.empty())
+		return -1;
+	last = std::min(last, cells.size() - 1);
+	for (size_t j = last + 1; j-- > first;) {
+		if (cheb(from.x, from.y, cells[j].x, cells[j].y) > battle_config.max_walk_path)
+			continue;
+		if (nav_server_leg(g, from, cells[j]))
+			return static_cast<int32>(j);
+	}
+	return -1;
+}
+
+std::vector<int32> nav_legs(const NavGrid& g, const std::vector<Cell>& cells) {
+	std::vector<int32> legs;
+	if (cells.size() < 2)
+		return legs;
+	const size_t last = cells.size() - 1;
+	const size_t reach = static_cast<size_t>(battle_config.max_walk_path) + 2;
+	size_t i = 0;
+	while (i < last) {
+		int32 j = nav_best_leg(g, cells[i], cells, i + 1, i + reach);
+		if (j < 0)
+			j = static_cast<int32>(i + 1);  // nem um passo? o seguidor resolve na hora (replaneja)
+		legs.push_back(j);
+		i = static_cast<size_t>(j);
+	}
+	return legs;
 }
 
 } // namespace autocaca
