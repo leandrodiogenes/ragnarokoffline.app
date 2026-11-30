@@ -375,9 +375,11 @@ Toda janela nossa que mostra item usa o mesmo tooltip, não um próprio:
 cada hover). Ele fica no `<body>`, em shadow root próprio, `position:fixed`,
 acima de todas as janelas, sem pegar o mouse, e segue o cursor. Instalado por
 `scripts/mochila/tooltip.py` (registrado no `apply.py`). O conteúdo é a lista
-`ItemTooltip.sections` (hoje: nome com refino/cartas via `DB.getItemName` e
-uma linha `note` opcional); para mostrar mais (arte, slots, ATK/DEF, peso,
-classes) acrescente uma seção ali e todas as janelas ganham. Clique direito
+`ItemTooltip.sections` (cabeçalho com arte e nome, Informação do Mercado,
+descrição e atributos traduzidos, cartas/slots, runas e `note`); uma seção nova
+ali aparece em todas as janelas. Janelas nativas do roBrowser usam o atalho
+global `globalThis.__itemTooltip.showAt(item, slotEl, note)` no hover (ver o
+guia). Clique direito
 continua abrindo o `ItemInfo` nativo (`ItemInfo.append(); ItemInfo.uid = id;
 ItemInfo.setItem(item)`); não fixe `z-index` na janela, senão o `ItemInfo`
 abre atrás dela.
