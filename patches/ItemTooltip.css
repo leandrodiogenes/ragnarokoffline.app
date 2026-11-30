@@ -27,7 +27,8 @@
 
 /* Informação do Mercado */
 .tip .market { margin-top: 9px; }
-.tip .mhead { font-weight: bold; color: #f0b23c; margin-bottom: 2px; }
+.tip .mhead { font-weight: bold; color: #f0b23c; margin-bottom: 2px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tip .idbadge { font-size: 10.5px; font-weight: normal; color: #b8b8b8; background: #2a2c31; border: 1px solid #4a4d55; border-radius: 9px; padding: 0 7px; }
 .tip .mrow { color: #e8e8e8; }
 .tip .mrow .lab { color: #e8e8e8; }
 .tip .mrow b { color: #fff; }

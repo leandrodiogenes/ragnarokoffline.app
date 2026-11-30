@@ -310,7 +310,9 @@ function market(item, options) {
 	// Sempre as mesmas 4 linhas (título + 3): consultando, com dados ou sem
 	// negociação, a seção tem a mesma altura e o tooltip não "pula" ao carregar.
 	const wrap = el('div', 'market');
-	wrap.append(el('div', 'mhead', 'Informação do Mercado'));
+	const mhead = el('div', 'mhead');
+	mhead.append(el('span', '', 'Informação do Mercado'), el('span', 'idbadge', `#${id}`));
+	wrap.append(mhead);
 	const row = (label, value, cls) => {
 		const r = el('div', 'mrow');
 		r.append(el('span', 'lab', `${label}: `));
