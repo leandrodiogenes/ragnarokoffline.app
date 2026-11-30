@@ -63,6 +63,16 @@ if 'autocaca_on_manual' not in text:
         text = text[:brace + 1] + '\n\tautocaca_on_manual(sd); // Auto Caca' + text[brace + 1:]
     clif.write_text(text, encoding='utf-8', newline='\n')
 
+add_once(server / 'src/custom/atcommand_def.inc', 'ACMD_DEF(autosell)', 'ACMD_DEF(autosell), // Itens automaticos: Auto Sell')
+add_once(server / 'src/custom/atcommand.inc', 'atcommand_autoitens_sell', '''
+/* @autosell -- Auto Sell no source (o NPC do mod saiu). Marker: atcommand_autoitens_sell */
+#include "../map/autocaca/autoitens.hpp"
+ACMD_FUNC(autosell)
+{
+	return autosell_atcommand(fd, sd, message);
+}
+''')
+
 add_once(server / 'src/custom/atcommand.inc', 'atcommand_autocaca_ui', '''
 /* @botui -- ponte da janela do Auto Caca. Marker: atcommand_autocaca_ui */
 ACMD_FUNC(botui)

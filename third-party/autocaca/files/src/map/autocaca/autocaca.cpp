@@ -65,6 +65,7 @@
 #include "../status.hpp"
 #include "../unit.hpp"
 #include "autocaca_nav.hpp"
+#include "autoitens.hpp"
 
 namespace autocaca {
 namespace {
@@ -3184,6 +3185,36 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 		} else {
 			say(sd, "[Auto Caca] rota no minimapa: desligada");
 		}
+	} else if (strcmp(sub, "guardar") == 0 || strcmp(sub, "sacar") == 0) {
+		// Teste da A0 (AUTOITENS-PROJECT.md): mexe no armazem sem a Kafra. @bot guardar|sacar <item> [qtd]
+		const bool put = strcmp(sub, "guardar") == 0;
+		if (x <= 0) {
+			say(sd, "[Auto Caca] uso: @bot %s <id do item> [quantidade]", sub);
+			return -1;
+		}
+		const int32 want = y > 0 ? y : 1;
+		int32 slot = -1;
+		if (put) {
+			for (int32 i = 0; i < MAX_INVENTORY && slot < 0; ++i)
+				if (static_cast<int32>(sd->inventory.u.items_inventory[i].nameid) == x && !sd->inventory.u.items_inventory[i].equip)
+					slot = i;
+		} else {
+			for (int32 i = 0; i < sd->storage.max_amount && slot < 0; ++i)
+				if (static_cast<int32>(sd->storage.u.items_storage[i].nameid) == x)
+					slot = i;
+		}
+		if (slot < 0) {
+			say(sd, "[Auto Caca] item %d nao esta %s.", x, put ? "na mochila (fora os equipados)" : "no armazem");
+			return -1;
+		}
+		const int32 have = put ? sd->inventory.u.items_inventory[slot].amount : sd->storage.u.items_storage[slot].amount;
+		const int32 n = std::min(want, have);
+		const int32 r = put ? autoitens_storage_put(sd, slot, n) : autoitens_storage_take(sd, slot, n);
+		if (r == 0)
+			say(sd, "[Auto Caca] %s %d x item %d %s o armazem (sem a Kafra). Armazem: %d/%d.", put ? "guardei" : "tirei", n, x,
+				put ? "no" : "do", sd->storage.amount, sd->storage.max_amount);
+		else
+			say(sd, "[Auto Caca] nao deu (%s).", r == 2 ? (put ? "armazem cheio ou pilha no limite" : "mochila sem espaco/peso") : "item nao pode ir ao armazem");
 	} else if (strcmp(sub, "janela") == 0) {
 		clif_displaymessage(sd->fd, "@@event botui {\"open\":1}");
 	} else if (strcmp(sub, "status") == 0) {
