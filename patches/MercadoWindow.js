@@ -1217,7 +1217,8 @@ const ADM = {
 	carta_mvp_preco_pct: ['Preço das cartas de MVP (%)', 'multiplica o preço das cartas que MVP dropa (1000 = 10×)'],
 	sealed_preco_pct: ['Preço das cartas Sealed (%)', '% sobre o preço da carta normal correspondente (150 = 50% mais cara)'],
 	anuncio_repetido: ['Anunciar item já anunciado (0/1)', '1 = pode criar outro anúncio de um item que já tem anúncio seu; 0 = um anúncio por item'],
-	anuncio_e_ordem: ['Anúncio e ordem do mesmo item (0/1)', '1 = pode vender e ter ordem de compra do mesmo item ao mesmo tempo; 0 = bloqueia (proteção)']
+	anuncio_e_ordem: ['Anúncio e ordem do mesmo item (0/1)', '1 = pode vender e ter ordem de compra do mesmo item ao mesmo tempo; 0 = bloqueia (proteção)'],
+	extras_peso: ['Itens extras: frequência nas lojas', 'peso do tema dos itens marcados em Preço de itens › "Lojas fake vendem"; os temas normais têm peso 1 a 3 (0 = nenhuma loja vende os extras)']
 };
 async function refreshAdmin() {
 	try {
@@ -1364,6 +1365,7 @@ async function openAiItem(id) {
 		const ex = $('.mw-ai-extra');
 		ex.checked = p[11] === '1';
 		ex.disabled = p[12] === '1';
+		ex.parentNode.setAttribute('aria-disabled', ex.disabled ? 'true' : 'false');
 		ex.parentNode.title = p[12] === '1' ? 'Esse item já é vendido pelas lojas dos temas.' : 'Põe o item no tema "itens extras" das lojas fake (vale quando as lojas reabrirem).';
 		// o formulário vem com o que já está ajustado (vazio = tabela)
 		$('.mw-ai-price').value = +p[5] > 0 ? p[5] : '';

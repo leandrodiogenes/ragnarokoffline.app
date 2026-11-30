@@ -256,7 +256,9 @@
 #MercadoWindow .mw-badge.adj { background: #4a3b22; color: #ffcf6e; border-color: #8f7748; }
 #MercadoWindow .mw-badge.id { color: #8f877a; }
 #MercadoWindow .mw-badge.extra { background: #3b2647; color: #e3b4ff; border-color: #6a4380; }
-#MercadoWindow .mw-ai-extrarow { display: block; margin: 6px 0 2px; }
+#MercadoWindow .mw-ai-extrarow { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 2px; white-space: normal; line-height: 1.35; }
+#MercadoWindow .mw-ai-extrarow input[type="checkbox"] { width: auto; height: auto; flex: none; margin: 2px 0 0; padding: 0; }
+#MercadoWindow .mw-ai-extrarow[aria-disabled="true"] { opacity: .55; cursor: default; }
 #MercadoWindow .mw-ai-row:nth-child(odd) { background: #1f232b; }
 #MercadoWindow .mw-ai-row:hover { background: #2b303a; }
 #MercadoWindow .mw-ai-row > :last-child { text-align: left; }
