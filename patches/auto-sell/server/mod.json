@@ -1,0 +1,8 @@
+{
+  "name": "auto-sell",
+  "version": "0.1.0",
+  "author": "OpenAI",
+  "description": "Venda automática por personagem com regras de quantidade, busca no catálogo e inventário.",
+  "requires": { "app": ">=1.8.5", "era": "any" },
+  "tags": ["inventory", "quality-of-life"]
+}

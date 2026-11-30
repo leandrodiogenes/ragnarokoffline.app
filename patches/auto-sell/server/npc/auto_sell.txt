@@ -1,0 +1,323 @@
+// Auto Sell v0.1.0. Character rules live in the mod store.
+// autosell <request> list|inventory|info|set|remove|enabled|tick|lockclear|lockadd
+// Travas (lockclear/lockadd): IDs travados na mochila (Alt+clique, ItemMarks do
+// client) em autosell.lock.<id>; o tick nunca vende nem descarta esses IDs.
+-	script	AutoSell#mod	-1,{
+	end;
+
+OnInit:
+	bindatcmd "autosell", strnpcinfo(3) + "::OnRequest", 0, 99;
+	end;
+
+OnRequest:
+	.@req$ = .@atcmd_parameters$[0];
+	if (.@req$ == "") end;
+	.@op$ = .@atcmd_parameters$[1];
+	if (.@op$ == "list") {
+		callsub S_List, .@req$;
+		end;
+	}
+	if (.@op$ == "inventory") {
+		callsub S_Inventory, .@req$;
+		end;
+	}
+	if (.@op$ == "info") {
+		callsub S_Info, .@req$;
+		end;
+	}
+	if (.@op$ == "enabled") {
+		.@flag$ = .@atcmd_parameters$[2];
+		if (.@flag$ != "0" && .@flag$ != "1") {
+			callsub S_Reply, .@req$, "err|Escolha ligado ou desligado.";
+			end;
+		}
+		modstore_set "char", "autosell.enabled", atoi(.@flag$);
+		callsub S_Reply, .@req$, "ok|" + modstore_get("char", "autosell.enabled", 0);
+		end;
+	}
+	if (.@op$ == "set") {
+		.@id$ = .@atcmd_parameters$[2];
+		.@trigger$ = .@atcmd_parameters$[3];
+		.@keep$ = .@atcmd_parameters$[4];
+		.@flag$ = .@atcmd_parameters$[5];
+		.@scin$ = .@atcmd_parameters$[6];
+		.@id = atoi(.@id$);
+		.@trigger = atoi(.@trigger$);
+		.@keep = atoi(.@keep$);
+		if (.@id < 1 || .@id > 2000000000 || .@id$ != "" + .@id || getiteminfo(.@id, ITEMINFO_ID) != .@id ||
+			.@trigger < 0 || .@trigger > 100000 || .@trigger$ != "" + .@trigger ||
+			.@keep < 0 || .@keep > 100000 || .@keep$ != "" + .@keep ||
+			(.@flag$ != "0" && .@flag$ != "1") ||
+			(.@scin$ != "0" && .@scin$ != "1" && .@scin$ != "2")) {
+			callsub S_Reply, .@req$, "err|ID ou quantidades invalidas.";
+			end;
+		}
+		.@wscope$ = callsub(S_Scope, .@scin$);
+		.@key$ = "autosell.rule." + .@id;
+		// Items with no NPC sell value are allowed: at sell time they are discarded
+		// instead of sold. Pet eggs and cash items are never touched.
+		if (getiteminfo(.@id, ITEMINFO_TYPE) == IT_PETEGG || getiteminfo(.@id, ITEMINFO_TYPE) == IT_CASH) {
+			callsub S_Reply, .@req$, "err|O Auto Sell protege ovos de pet e itens de cash.";
+			end;
+		}
+		if (!modstore_exists(.@wscope$, .@key$) && modstore_count(.@wscope$, "autosell.rule") >= 50) {
+			callsub S_Reply, .@req$, "err|Limite de 50 regras neste escopo.";
+			end;
+		}
+		// One rule per item: drop any copy kept in the other scopes.
+		if (.@wscope$ != "char") modstore_delete "char", .@key$;
+		if (.@wscope$ != "account") modstore_delete "account", .@key$;
+		if (.@wscope$ != "global") modstore_delete "global", .@key$;
+		if (!modstore_set(.@wscope$, .@key$, .@trigger + ":" + .@keep + ":" + .@flag$)) {
+			callsub S_Reply, .@req$, "err|Nao foi possivel salvar a regra.";
+			end;
+		}
+		callsub S_Reply, .@req$, "ok|" + .@id + ":" + .@trigger + ":" + .@keep + ":" + .@flag$ + ":" + .@scin$;
+		end;
+	}
+	if (.@op$ == "remove") {
+		.@id = atoi(.@atcmd_parameters$[2]);
+		if (.@id < 1 || .@id > 2000000000 || .@atcmd_parameters$[2] != "" + .@id) {
+			callsub S_Reply, .@req$, "err|ID invalido.";
+			end;
+		}
+		modstore_delete "char", "autosell.rule." + .@id;
+		modstore_delete "account", "autosell.rule." + .@id;
+		modstore_delete "global", "autosell.rule." + .@id;
+		callsub S_Reply, .@req$, "ok|" + .@id;
+		end;
+	}
+	if (.@op$ == "tick") {
+		callsub S_Tick, .@req$;
+		end;
+	}
+	if (.@op$ == "lockclear") {
+		freeloop(1);
+		.@n = modstore_keys("char", "autosell.lock", .@ids$);
+		for (.@j = 0; .@j < .@n; ++.@j)
+			modstore_delete "char", "autosell.lock." + .@ids$[.@j];
+		freeloop(0);
+		callsub S_Reply, .@req$, "ok|" + .@n;
+		end;
+	}
+	if (.@op$ == "lockadd") {
+		.@c = 0;
+		for (.@j = 2; .@j < .@atcmd_numparameters; ++.@j) {
+			.@id = atoi(.@atcmd_parameters$[.@j]);
+			if (.@id < 1 || .@id > 2000000000 || .@atcmd_parameters$[.@j] != "" + .@id) continue;
+			modstore_set "char", "autosell.lock." + .@id, 1;
+			++.@c;
+		}
+		callsub S_Reply, .@req$, "ok|" + .@c;
+		end;
+	}
+	if (.@op$ == "ignores") {
+		callsub S_Ignores, .@req$;
+		end;
+	}
+	if (.@op$ == "ignore") {
+		.@id = atoi(.@atcmd_parameters$[2]);
+		.@flag$ = .@atcmd_parameters$[3];
+		if (.@id < 1 || .@id > 2000000000 || .@atcmd_parameters$[2] != "" + .@id ||
+			(.@flag$ != "0" && .@flag$ != "1")) {
+			callsub S_Reply, .@req$, "err|ID invalido.";
+			end;
+		}
+		if (.@flag$ == "1") {
+			if (!modstore_exists("char", "autosell.ignore." + .@id) &&
+				modstore_count("char", "autosell.ignore") >= 300) {
+				callsub S_Reply, .@req$, "err|Limite de 300 itens ignorados.";
+				end;
+			}
+			modstore_set "char", "autosell.ignore." + .@id, 1;
+		} else {
+			modstore_delete "char", "autosell.ignore." + .@id;
+		}
+		callsub S_Reply, .@req$, "ok|" + .@id + ":" + .@flag$;
+		end;
+	}
+	callsub S_Reply, .@req$, "err|Operacao desconhecida.";
+	end;
+
+S_Reply:
+	dispbottom "@@reply " + getarg(0) + " 1/1 " + getarg(1);
+	return;
+
+// Scope code (as sent by the client) to mod store scope name. 2=char, 1=account, 0=global.
+S_Scope:
+	.@c$ = getarg(0);
+	if (.@c$ == "2") return "char";
+	if (.@c$ == "1") return "account";
+	return "global";
+
+S_Ignores:
+	.@req$ = getarg(0);
+	freeloop(1);
+	.@n = modstore_keys("char", "autosell.ignore", .@ids$);
+	.@parts = max(1, (.@n + 14) / 15);
+	for (.@part = 0; .@part < .@parts; ++.@part) {
+		.@line$ = .@part ? "" : "ok|";
+		for (.@i = .@part * 15; .@i < min(.@n, (.@part + 1) * 15); ++.@i) {
+			.@id = atoi(.@ids$[.@i]);
+			if (.@id > 0)
+				.@line$ += .@id + ",";
+		}
+		dispbottom "@@reply " + .@req$ + " " + (.@part + 1) + "/" + .@parts + " " + .@line$;
+	}
+	freeloop(0);
+	return;
+
+S_List:
+	.@req$ = getarg(0);
+	freeloop(1);
+	// Gather rules from every scope. char (2) wins over account (1) over global (0) for a shared id.
+	setarray .@scopes$, "char", "account", "global";
+	setarray .@codes, 2, 1, 0;
+	.@m = 0;
+	for (.@sc = 0; .@sc < 3; ++.@sc) {
+		.@n = modstore_keys(.@scopes$[.@sc], "autosell.rule", .@ids$);
+		for (.@j = 0; .@j < .@n; ++.@j) {
+			.@id = atoi(.@ids$[.@j]);
+			if (.@id < 1 || getd(".@lseen_" + .@id)) continue;
+			setd ".@lseen_" + .@id, 1;
+			.@entry$[.@m] = .@id + ":" + modstore_get(.@scopes$[.@sc], "autosell.rule." + .@id, "") + ":" + .@codes[.@sc];
+			++.@m;
+		}
+	}
+	.@parts = max(1, (.@m + 4) / 5);
+	for (.@part = 0; .@part < .@parts; ++.@part) {
+		.@line$ = .@part ? "" : "ok|" + modstore_get("char", "autosell.enabled", 0) + "|";
+		for (.@i = .@part * 5; .@i < min(.@m, (.@part + 1) * 5); ++.@i)
+			.@line$ += .@entry$[.@i] + ",";
+		dispbottom "@@reply " + .@req$ + " " + (.@part + 1) + "/" + .@parts + " " + .@line$;
+	}
+	freeloop(0);
+	return;
+
+S_Inventory:
+	.@req$ = getarg(0);
+	freeloop(1);
+	getinventorylist;
+	.@parts = max(1, (@inventorylist_count + 7) / 8);
+	for (.@part = 0; .@part < .@parts; ++.@part) {
+		.@line$ = .@part ? "" : "ok|";
+		for (.@i = .@part * 8; .@i < min(@inventorylist_count, (.@part + 1) * 8); ++.@i) {
+			if (!callsub(S_SafeSlot, .@i)) continue;
+			.@id = @inventorylist_id[.@i];
+			.@line$ += .@id + ":" + @inventorylist_amount[.@i] + ":" + getiteminfo(.@id, ITEMINFO_TYPE) + ",";
+		}
+		dispbottom "@@reply " + .@req$ + " " + (.@part + 1) + "/" + .@parts + " " + .@line$;
+	}
+	freeloop(0);
+	return;
+
+S_Info:
+	.@req$ = getarg(0);
+	.@line$ = "ok|";
+	for (.@i = 2; .@i < .@atcmd_numparameters && .@i < 9; ++.@i) {
+		.@id = atoi(.@atcmd_parameters$[.@i]);
+		if (.@id > 0 && .@id <= 2000000000 && getiteminfo(.@id, ITEMINFO_ID) == .@id)
+			.@line$ += .@id + ":" + getiteminfo(.@id, ITEMINFO_TYPE) + ":" + getiteminfo(.@id, ITEMINFO_SELL) + ",";
+	}
+	callsub S_Reply, .@req$, .@line$;
+	return;
+
+// Never consume equipped, bound, rental, favorite, refined or carded copies.
+// Random options (affix-forge affixes) do NOT protect an item: affixed drops are
+// sold like plain ones. Mark a piece as favorite to keep it.
+S_SafeSlot:
+	.@i = getarg(0);
+	if (@inventorylist_equip[.@i] || @inventorylist_bound[.@i] || @inventorylist_expire[.@i] ||
+		@inventorylist_refine[.@i] || @inventorylist_enchantgrade[.@i] ||
+		@inventorylist_attribute[.@i] || @inventorylist_favorite[.@i] ||
+		@inventorylist_card1[.@i] || @inventorylist_card2[.@i] ||
+		@inventorylist_card3[.@i] || @inventorylist_card4[.@i]) return 0;
+	return 1;
+
+S_Tick:
+	.@req$ = getarg(0);
+	if (!modstore_get("char", "autosell.enabled", 0)) {
+		callsub S_Reply, .@req$, "ok|0|0|0";
+		return;
+	}
+	freeloop(1);
+	// Gather active rules from every scope (char wins over account over global for a shared id).
+	setarray .@scopes$, "char", "account", "global";
+	.@m = 0;
+	for (.@sc = 0; .@sc < 3; ++.@sc) {
+		.@n = modstore_keys(.@scopes$[.@sc], "autosell.rule", .@ids$);
+		for (.@j = 0; .@j < .@n; ++.@j) {
+			.@id = atoi(.@ids$[.@j]);
+			if (.@id < 1 || getd(".@tseen_" + .@id)) continue;
+			explode(.@parts$, modstore_get(.@scopes$[.@sc], "autosell.rule." + .@id, ""), ":");
+			if (getarraysize(.@parts$) != 3) continue;
+			setd ".@tseen_" + .@id, 1;
+			if (.@parts$[2] != "1") continue;
+			.@rid[.@m] = .@id;
+			.@rtrig[.@m] = atoi(.@parts$[0]);
+			.@rkeep[.@m] = atoi(.@parts$[1]);
+			++.@m;
+		}
+	}
+	if (!.@m) {
+		freeloop(0);
+		callsub S_Reply, .@req$, "ok|0|0|0";
+		return;
+	}
+	getinventorylist;
+	.@sold = 0;
+	.@earned = 0;
+	.@discarded = 0;
+	.@oc[0] = 0;
+	setarray .@oc[1], 7, 9, 11, 13, 15, 17, 19, 21, 23, 24;
+	.@level = min(max(getskilllv("MC_OVERCHARGE"), 0), 10);
+	for (.@r = 0; .@r < .@m; ++.@r) {
+		.@id = .@rid[.@r];
+		if (getiteminfo(.@id, ITEMINFO_ID) != .@id) continue;
+		// travado na mochila (Alt+clique): nunca vende nem descarta
+		if (modstore_get("char", "autosell.lock." + .@id, 0)) continue;
+		.@trigger = .@rtrig[.@r];
+		.@keep = .@rkeep[.@r];
+		// No NPC sell value -> discard (delete) the excess instead of selling it.
+		.@price = getiteminfo(.@id, ITEMINFO_SELL);
+		if (getiteminfo(.@id, ITEMINFO_TYPE) == IT_PETEGG ||
+			getiteminfo(.@id, ITEMINFO_TYPE) == IT_CASH) continue;
+		.@discard = (.@price <= 0);
+		.@have = 0;
+		for (.@i = 0; .@i < @inventorylist_count; ++.@i)
+			if (@inventorylist_id[.@i] == .@id && callsub(S_SafeSlot, .@i)) .@have += @inventorylist_amount[.@i];
+		if (.@have <= .@trigger || .@have <= .@keep) continue;
+		.@left = .@have - .@keep;
+		if (!.@discard) {
+			.@unit = .@price * (100 + .@oc[.@level]) / 100;
+			if (.@unit <= 0) continue;
+		}
+		// Re-read the inventory before every deletion. delitemidx ends the script if a
+		// snapshot index lands on an emptied slot, which happens once an item spans
+		// several slots (e.g. a low stack limit) -- that would sell only one slot per
+		// tick. A fresh getinventorylist keeps the index valid so the whole stack goes.
+		while (.@left > 0) {
+			getinventorylist;
+			.@slot = -1;
+			for (.@i = @inventorylist_count - 1; .@i >= 0; --.@i)
+				if (@inventorylist_id[.@i] == .@id && callsub(S_SafeSlot, .@i)) { .@slot = .@i; break; }
+			if (.@slot < 0) break;
+			.@amount = min(.@left, @inventorylist_amount[.@slot]);
+			if (.@discard) {
+				delitemidx @inventorylist_idx[.@slot], .@amount;
+				.@discarded += .@amount;
+			} else {
+				.@amount = min(.@amount, (1000000000 - Zeny) / .@unit);
+				if (.@amount <= 0) break;
+				delitemidx @inventorylist_idx[.@slot], .@amount;
+				Zeny += .@unit * .@amount;
+				.@sold += .@amount;
+				.@earned += .@unit * .@amount;
+			}
+			.@left -= .@amount;
+		}
+	}
+	freeloop(0);
+	callsub S_Reply, .@req$, "ok|" + .@sold + "|" + .@earned + "|" + .@discarded;
+	return;
+}

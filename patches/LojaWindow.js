@@ -1,0 +1,789 @@
+/**
+ * UI/Components/LojaWindow/LojaWindow.js — a loja de NPC (comprar / vender).
+ *
+ * Substitui o NpcStore nativo nas lojas de NPC comuns (pacotes
+ * ZC.PC_PURCHASE_ITEMLIST e ZC.PC_SELL_ITEMLIST). O Engine/MapEngine/Store.js
+ * chama `globalThis.__lojaWindow.openBuy/openSell(itemList)` no começo do
+ * onBuyList/onSellList (patch em scripts/mochila/loja.py); se devolver true, a
+ * janela nativa nem abre. Os resultados (ZC.PC_PURCHASE_RESULT / SELL_RESULT)
+ * avisam `onResult` para fechar e escrever o recibo.
+ *
+ * Lista moderna (estilo roclassic): a quantidade é escolhida na própria linha,
+ * sem carrinho separado. Venda tem categorias, "Tudo (N)" por linha, "Marcar a
+ * lista inteira" e aceita itens arrastados da mochila (ou Alt+clique direito).
+ * Hover = ItemTooltip; clique direito = detalhe nativo.
+ *
+ * Doc: ro-source/LOJA-NPC-PROJECT.md. Para voltar à janela nativa:
+ * `__lojaWindow.setEnabled(false)` no console (fica salvo).
+ */
+import UIManager from 'UI/UIManager.js';
+import GUIComponent from 'UI/GUIComponent.js';
+import Preferences from 'Core/Preferences.js';
+import Client from 'Core/Client.js';
+import DB from 'DB/DBManager.js';
+import ItemType from 'DB/Items/ItemType.js';
+import Session from 'Engine/SessionStorage.js';
+import Network from 'Network/NetworkManager.js';
+import PACKET from 'Network/PacketStructure.js';
+import PACKETVER from 'Network/PacketVerManager.js';
+import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
+import Inventory from 'UI/Components/Inventory/Inventory.js';
+import { InventoryItemTransferPriority } from 'UI/Components/Inventory/InventoryItemTransfer.js';
+import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import html from './LojaWindow.html?raw';
+import css from './LojaWindow.css?raw';
+
+const LojaWindow = new GUIComponent('LojaWindow', css);
+LojaWindow.render = () => html;
+// Como o NpcStore: o personagem não anda com a loja aberta.
+LojaWindow.mouseMode = GUIComponent.MouseMode.FREEZE;
+
+const SIZE = { w: 480, h: 600, minW: 420, minH: 380, maxW: 1400, maxH: 1400 };
+const prefs = Preferences.get('LojaWindow', { x: 120, y: 90, w: SIZE.w, h: SIZE.h, enabled: true, sort: { buy: 'loja', sell: 'loja' } }, 1.0);
+if (!prefs.sort) prefs.sort = { buy: 'loja', sell: 'loja' };
+if (prefs.enabled === undefined) prefs.enabled = true;
+// v2 (preço unitário na linha): a largura antiga de 430 ficou apertada
+if (!prefs.v2) { prefs.v2 = 1; if (prefs.w < SIZE.w) prefs.w = SIZE.w; }
+
+// Categorias pelo tipo do item (ordem = ordem das seções na lista).
+const CATS = [
+	['cons', 'Consumíveis', [ItemType.HEALING, ItemType.USABLE, ItemType.DELAYCONSUME, ItemType.CASH]],
+	['arma', 'Armas', [ItemType.WEAPON]],
+	['armadura', 'Armaduras', [ItemType.ARMOR, ItemType.SHADOWGEAR]],
+	['municao', 'Munição', [ItemType.AMMO]],
+	['carta', 'Cartas', [ItemType.CARD]],
+	['pet', 'Pets', [ItemType.PETEGG, ItemType.PETARMOR]],
+	['etc', 'Diversos', null]
+];
+const STACK_MAX = 30000;
+
+// ---------------------------------------------------------------------------
+// Estado
+// ---------------------------------------------------------------------------
+let mode = 'buy';       // 'buy' | 'sell'
+let rows = [];          // [{ key, order, item, price, base, max, have, weight, cat, qty, valuable }]
+let cat = 'all';
+let pending = null;     // resumo do envio, para o recibo
+let closeSent = false;
+let showLocked = false; // venda: mostrar os travados (apagados, sem venda)
+
+const root = () => LojaWindow.getRoot();
+const $ = s => root()?.querySelector(s);
+const fmt = n => Number(n || 0).toLocaleString('pt-BR');
+const fmtWeight = w => (Number(w || 0) / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+function el(tag, className, text) {
+	const node = document.createElement(tag);
+	if (className) node.className = className;
+	if (text !== undefined) node.textContent = text;
+	return node;
+}
+
+function catOf(type) {
+	for (const [key, , types] of CATS) if (types && types.includes(type)) return key;
+	return 'etc';
+}
+
+function isStackable(type) {
+	return ![ItemType.WEAPON, ItemType.ARMOR, ItemType.SHADOWGEAR, ItemType.PETEGG, ItemType.PETARMOR].includes(type);
+}
+
+/** Peso do item (em décimos, como o Session) lido da descrição; 0 se não achar. */
+function weightOf(id) {
+	const info = DB.getItemInfo(id);
+	const raw = info?.identifiedDescriptionName;
+	const text = (Array.isArray(raw) ? raw.join('\n') : String(raw || '')).replace(/\^[0-9a-fA-F]{6}/g, '');
+	const m = text.match(/(?:Weight|Peso)\s*:\s*([\d.,]+)/i);
+	return m ? Math.round(parseFloat(m[1].replace(',', '.')) * 10) || 0 : 0;
+}
+
+/** Quantos o personagem tem na mochila (todas as pilhas). */
+function ownedCount(id) {
+	let n = 0;
+	for (const it of Inventory.list || []) if (it && it.ITID === id) n += it.count || 1;
+	return n;
+}
+
+/** Refinado, com carta ou com runa: vender pede confirmação. */
+function valuableReason(it) {
+	const why = [];
+	if (it.RefiningLevel > 0) why.push(`+${it.RefiningLevel}`);
+	const c1 = it.slot?.card1 || 0;
+	if (![0x00ff, 0x00fe, 0xff00].includes(c1)) {
+		const cards = [it.slot?.card1, it.slot?.card2, it.slot?.card3, it.slot?.card4].filter(c => c > 0).length;
+		if (cards) why.push(cards > 1 ? `${cards} cartas` : 'carta');
+	}
+	if ((it.Options || []).some(o => o && o.index > 0)) why.push('runas');
+	return why.join(', ');
+}
+
+function iconInto(img, item) {
+	const info = DB.getItemInfo(item.ITID);
+	if (!info) return;
+	const res = item.IsIdentified === 0 || item.IsIdentified === false ? info.unidentifiedResourceName : info.identifiedResourceName;
+	if (!res) return;
+	Client.loadFile(`${DB.INTERFACE_PATH}item/${res}.bmp`, url => { if (url) img.src = url; });
+}
+
+function itemInfo(item, event) {
+	event?.preventDefault?.();
+	event?.stopImmediatePropagation?.();
+	ItemTooltip.hide();
+	if (!item?.ITID || !DB.getItemInfo(item.ITID)) return;
+	if (ItemInfo.uid === item.ITID && ItemInfo.__active) { ItemInfo.remove(); return; }
+	ItemInfo.append();
+	ItemInfo.uid = item.ITID;
+	ItemInfo.setItem(item);
+}
+
+function say(text, error) {
+	ChatBox.addText(text, error ? ChatBox.TYPE.ERROR : ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
+}
+
+// ---------------------------------------------------------------------------
+// Abrir
+// ---------------------------------------------------------------------------
+function open(newMode, list) {
+	mode = newMode;
+	cat = 'all';
+	pending = null;
+	if (!LojaWindow.__active) LojaWindow.append();
+	closeSent = false;
+	rows = list;
+	showLocked = false;
+	refreshMarks();
+	$('.lw-title').textContent = mode === 'sell' ? 'Vender itens' : 'Loja';
+	$('.lw-go').textContent = mode === 'sell' ? 'Vender' : 'Comprar';
+	$('.lw-search').value = '';
+	root().querySelectorAll('[data-mode]').forEach(n => { n.hidden = n.dataset.mode !== mode; });
+	const sort = $('.lw-sort');
+	sort.value = prefs.sort[mode] || 'loja';
+	if (sort.selectedOptions[0]?.hidden) sort.value = 'loja';
+	disarm();
+	draw();
+	LojaWindow.focus?.();
+	return true;
+}
+
+LojaWindow.openBuy = function (itemList) {
+	if (!prefs.enabled) return false;
+	const list = (itemList || []).map((x, i) => {
+		const item = { ITID: x.ITID, IsIdentified: 1, count: 1, type: x.type };
+		const price = x.discountprice || x.price;
+		return {
+			key: `b${i}`, order: i, item, price, base: x.price,
+			max: STACK_MAX, have: ownedCount(x.ITID), weight: weightOf(x.ITID),
+			cat: catOf(x.type), qty: 0, valuable: '', stackable: isStackable(x.type)
+		};
+	});
+	return open('buy', list);
+};
+
+LojaWindow.openSell = function (itemList) {
+	if (!prefs.enabled) return false;
+	// mesma regra do NpcStore: com a trava de venda da aba Fav ligada, os
+	// favoritos nem aparecem
+	const v0 = UIManager.getComponent('Inventory')?.name === 'InventoryV0';
+	const list = [];
+	(itemList || []).forEach((x, i) => {
+		const it = Inventory.getItemByIndex(x.index);
+		if (!it || (!v0 && Inventory.npcsalelock && it.PlaceETCTab >= 1)) return;
+		const price = x.overchargeprice || x.price;
+		list.push({
+			key: `s${x.index}`, index: x.index, order: i, item: it, price, base: x.price,
+			max: it.count || 1, have: it.count || 1, weight: weightOf(it.ITID),
+			cat: catOf(it.type), qty: 0, valuable: valuableReason(it), stackable: true
+		});
+	});
+	return open('sell', list);
+};
+
+LojaWindow.setEnabled = function (on) {
+	prefs.enabled = !!on;
+	prefs.save?.();
+	return prefs.enabled;
+};
+
+// ---------------------------------------------------------------------------
+// Desenho
+// ---------------------------------------------------------------------------
+function query() {
+	const q = $('.lw-search').value.trim().toLowerCase();
+	if (!q) return () => true;
+	const id = /^#?\d+$/.test(q) ? Number(q.replace('#', '')) : 0;
+	return r => (id && r.item.ITID === id) || nameOf(r).toLowerCase().includes(q);
+}
+
+function nameOf(r) {
+	if (!r._name) r._name = itemName(r.item) || DB.getItemInfo(r.item.ITID)?.identifiedDisplayName || `Item #${r.item.ITID}`;
+	return r._name;
+}
+
+function sorted(list) {
+	const by = $('.lw-sort').value;
+	const out = list.slice();
+	const cmp = {
+		loja: (a, b) => a.order - b.order,
+		nome: (a, b) => nameOf(a).localeCompare(nameOf(b), 'pt-BR'),
+		preco_desc: (a, b) => b.price - a.price || a.order - b.order,
+		preco_asc: (a, b) => a.price - b.price || a.order - b.order,
+		total: (a, b) => b.price * b.max - a.price * a.max || a.order - b.order,
+		peso: (a, b) => b.weight - a.weight || a.order - b.order
+	}[by] || ((a, b) => a.order - b.order);
+	return out.sort(cmp);
+}
+
+/** Marca de cada linha da venda (trava/lixo). Travado não pode ser vendido. */
+function refreshMarks() {
+	for (const r of rows) {
+		r.mark = mode === 'sell' ? ItemMarks.get(r.item) : null;
+		if (r.mark === 'lock') r.qty = 0;
+	}
+}
+
+const hiddenLock = r => r.mark === 'lock' && !showLocked;
+
+function visible() {
+	const match = query();
+	return rows.filter(r => !hiddenLock(r) && (cat === 'all' || (cat === 'lixo' ? r.mark === 'trash' : r.cat === cat)) && match(r));
+}
+
+function drawActions() {
+	if (mode !== 'sell') return;
+	const trash = rows.filter(r => r.mark === 'trash');
+	const locked = rows.filter(r => r.mark === 'lock').length;
+	const bt = $('.lw-marktrash');
+	const full = trash.length && trash.every(r => r.qty === r.max);
+	bt.textContent = full ? `Desmarcar lixo (${fmt(trash.length)})` : `Marcar lixo (${fmt(trash.length)})`;
+	bt.disabled = !trash.length;
+	bt.title = 'Itens marcados como lixo na mochila (Alt+Shift+clique)';
+	const sl = $('.lw-showlocked');
+	sl.hidden = !locked;
+	sl.textContent = showLocked ? `Ocultar travados (${fmt(locked)})` : `Travados (${fmt(locked)})`;
+	sl.title = 'Itens travados na mochila (Alt+clique) não são vendidos';
+}
+
+function drawChips() {
+	const box = $('.lw-chips');
+	box.textContent = '';
+	const counts = {};
+	const picked = {};
+	let total = 0, trash = 0, trashPicked = false;
+	for (const r of rows) {
+		if (hiddenLock(r)) continue;
+		total++;
+		counts[r.cat] = (counts[r.cat] || 0) + 1;
+		if (r.qty) picked[r.cat] = true;
+		if (r.mark === 'trash') { trash++; if (r.qty) trashPicked = true; }
+	}
+	picked.lixo = trashPicked;
+	if (cat === 'lixo' && !trash) cat = 'all';
+	const present = CATS.filter(([key]) => counts[key]);
+	// uma categoria só (lojinha de poções) e sem lixo não precisa de filtro
+	box.hidden = present.length < 2 && !trash;
+	if (box.hidden) { cat = 'all'; return; }
+	const chip = (key, label, n) => {
+		const b = el('button', `lw-chip${cat === key ? ' on' : ''}${key !== 'all' && picked[key] ? ' has' : ''}`);
+		b.dataset.cat = key;
+		if (key === 'lixo') {
+			b.classList.add('trash');
+			const ic = el('img', 'lw-mk');
+			ic.src = ItemMarks.ICONS.trash;
+			b.append(ic);
+		}
+		b.append(label, el('em', '', fmt(n)));
+		b.addEventListener('click', () => { cat = key; draw(); });
+		box.append(b);
+	};
+	chip('all', 'Tudo', total);
+	for (const [key, label] of present) chip(key, label, counts[key]);
+	if (trash) chip('lixo', 'Lixo', trash);
+}
+
+function drawRows() {
+	const list = $('.lw-list');
+	list.textContent = '';
+	ItemTooltip.hide();
+	const shown = visible();
+	if (!rows.length) {
+		list.append(el('div', 'lw-empty', mode === 'sell' ? 'Nada na mochila que esta loja compre.' : 'Esta loja não tem itens.'));
+		return;
+	}
+	if (!shown.length) {
+		list.append(el('div', 'lw-empty', 'Nenhum item com esse filtro.'));
+		return;
+	}
+	// "Tudo" com mais de uma categoria: agrupado por seção, como no roclassic
+	const groups = cat === 'all' && !$('.lw-chips').hidden
+		? CATS.map(([key, label]) => [label, shown.filter(r => r.cat === key)]).filter(g => g[1].length)
+		: [[null, shown]];
+	for (const [label, items] of groups) {
+		const sec = el('div', 'lw-section');
+		if (label) {
+			const head = el('div', 'lw-shead', label);
+			head.append(el('em', '', fmt(items.length)));
+			sec.append(head);
+		}
+		for (const r of sorted(items)) sec.append(rowEl(r));
+		list.append(sec);
+	}
+	updateMarkAll(shown);
+}
+
+function rowEl(r) {
+	const row = el('div', 'lw-row');
+	row.dataset.key = r.key;
+	r.el = row;
+
+	const icon = el('span', 'lw-icon');
+	const img = el('img');
+	img.alt = '';
+	iconInto(img, r.item);
+	icon.append(img);
+
+	const info = el('div', 'lw-info');
+	const name = el('div', 'lw-name');
+	if (r.mark) {
+		const mk = el('img', 'lw-mk');
+		mk.src = ItemMarks.ICONS[r.mark];
+		mk.title = r.mark === 'lock' ? 'Travado — Alt+clique destrava' : 'Lixo — Alt+Shift+clique tira';
+		name.append(mk);
+		row.classList.add(r.mark === 'lock' ? 'locked' : 'trash');
+	}
+	name.append(el('span', 'lw-nm', nameOf(r)));
+	if (r.valuable) {
+		const w = el('span', 'lw-warn', 'Valioso');
+		w.title = `Item ${r.valuable}: vender pede confirmação`;
+		name.append(w);
+	}
+	info.append(name);
+	const meta = el('div', 'lw-meta');
+	const bits = [];
+	if (r.weight) bits.push(`Peso ${fmtWeight(r.weight)}`);
+	bits.push(`Você tem ${fmt(r.have)}`);
+	meta.textContent = bits.join(' · ');
+	info.append(meta);
+
+	const right = el('div', 'lw-right');
+	// em cima: total da linha (venda: selecionado / a pilha inteira)
+	const price = el('div', 'lw-price');
+	const cur = el('b', 'lw-cur', '0');
+	price.append(cur);
+	if (mode === 'sell') price.append(el('span', 'lw-of', ` / ${fmt(r.price * r.max)}`));
+	price.append(el('small', '', 'z'));
+	const qty = el('div', 'lw-qty');
+	// à esquerda do "-": o preço de uma unidade
+	const unit = el('span', `lw-unit${r.price !== r.base ? ' better' : ''}`);
+	unit.title = 'Preço de uma unidade';
+	if (r.price !== r.base) unit.append(el('s', '', fmt(r.base)));
+	unit.append(`${fmt(r.price)} z`);
+	qty.append(unit);
+	const minus = el('button', 'lw-step', '−');
+	const num = el('input', 'lw-num');
+	num.type = 'text';
+	num.inputMode = 'numeric';
+	num.spellcheck = false;
+	const plus = el('button', 'lw-step', '+');
+	qty.append(minus, num, plus);
+	let all = null;
+	if (mode === 'sell') {
+		all = el('button', 'lw-btn lw-all', `Tudo (${fmt(r.max)})`);
+		all.addEventListener('click', () => setQty(r, r.qty === r.max ? 0 : r.max));
+		qty.append(all);
+	}
+	right.append(price, qty);
+	row.append(icon, info, right);
+	r.ui = { num, minus, plus, all, cur };
+	if (r.mark === 'lock') for (const b of [minus, num, plus, all]) if (b) b.disabled = true;
+
+	minus.addEventListener('click', e => setQty(r, r.qty - (e.shiftKey ? 10 : 1)));
+	plus.addEventListener('click', e => setQty(r, r.qty + (e.shiftKey ? 10 : 1)));
+	num.addEventListener('keydown', e => {
+		e.stopPropagation();
+		if (e.key === 'Enter') { num.blur(); }
+		else if (e.key === 'ArrowUp') { e.preventDefault(); setQty(r, r.qty + (e.shiftKey ? 10 : 1)); }
+		else if (e.key === 'ArrowDown') { e.preventDefault(); setQty(r, r.qty - (e.shiftKey ? 10 : 1)); }
+	});
+	num.addEventListener('input', () => {
+		const digits = num.value.replace(/\D/g, '');
+		setQty(r, digits ? Number(digits) : 0, true);
+	});
+	num.addEventListener('blur', () => paintRow(r));
+	num.addEventListener('focus', () => num.select());
+	qty.addEventListener('wheel', e => {
+		e.preventDefault();
+		e.stopPropagation();
+		const step = e.shiftKey ? 10 : 1;
+		setQty(r, r.qty + (e.deltaY < 0 ? step : -step));
+	}, { passive: false });
+
+	// clique no item: venda alterna nada <-> a pilha; compra põe +1
+	const toggle = e => {
+		if (e.button !== 0) return;
+		// Alt+clique = trava, Alt+Shift+clique = lixo (como na mochila)
+		if (e.altKey && mode === 'sell') {
+			e.preventDefault();
+			if (e.shiftKey) ItemMarks.toggleTrash(r.item); else ItemMarks.toggleLock(r.item);
+			return;
+		}
+		if (r.mark === 'lock') return;
+		if (mode === 'sell') setQty(r, r.qty ? 0 : r.max);
+		else setQty(r, r.qty + (e.shiftKey ? 10 : 1));
+	};
+	icon.addEventListener('click', toggle);
+	info.addEventListener('click', toggle);
+	for (const t of [icon, info]) {
+		t.addEventListener('contextmenu', e => itemInfo(r.item, e));
+		ItemTooltip.attach(t, () => r.item, { market: mode === 'sell', note: () => noteOf(r) });
+	}
+	paintRow(r);
+	return row;
+}
+
+function noteOf(r) {
+	const parts = [`Preço: ${fmt(r.price)} z${mode === 'sell' ? ' cada' : ''}`];
+	if (mode === 'sell' && r.max > 1) parts.push(`A pilha: ${fmt(r.price * r.max)} z`);
+	if (r.qty) parts.push(`Selecionado: ${fmt(r.qty)} = ${fmt(r.price * r.qty)} z`);
+	return parts.join(' · ');
+}
+
+function paintRow(r) {
+	if (!r.ui) return;
+	r.el.classList.toggle('sel', r.qty > 0);
+	r.ui.cur.textContent = fmt(r.price * r.qty);
+	if (root().activeElement !== r.ui.num) r.ui.num.value = String(r.qty);
+	if (r.mark === 'lock') return;
+	r.ui.minus.disabled = r.qty <= 0;
+	r.ui.plus.disabled = r.qty >= r.max;
+	if (r.ui.all) r.ui.all.classList.toggle('on', r.qty === r.max);
+}
+
+function setQty(r, n, typing) {
+	if (r.mark === 'lock') return;
+	n = Math.max(0, Math.min(r.max, Math.floor(Number(n) || 0)));
+	if (n === r.qty) { if (!typing) paintRow(r); return; }
+	r.qty = n;
+	disarm();
+	paintRow(r);
+	// digitando: corrige o campo só se o número foi limitado (ex.: acima da pilha)
+	if (typing && r.ui && r.ui.num.value !== String(n)) r.ui.num.value = String(n);
+	updateFoot();
+	refreshChipMarks();
+}
+
+function refreshChipMarks() {
+	const picked = {};
+	for (const r of rows) if (r.qty) { picked[r.cat] = true; if (r.mark === 'trash') picked.lixo = true; }
+	root().querySelectorAll('.lw-chip').forEach(b => {
+		b.classList.toggle('has', b.dataset.cat !== 'all' && !!picked[b.dataset.cat]);
+	});
+}
+
+function updateMarkAll(shown = visible()) {
+	const btn = $('.lw-markall');
+	if (!btn || mode !== 'sell') return;
+	shown = shown.filter(r => r.mark !== 'lock');
+	const full = shown.length && shown.every(r => r.qty === r.max);
+	btn.textContent = full ? `Desmarcar tudo (${fmt(shown.length)})` : `Marcar tudo (${fmt(shown.length)})`;
+	btn.title = 'Marca todos os itens da lista (respeita a busca e a categoria)';
+	btn.disabled = !shown.length;
+}
+
+function totals() {
+	let total = 0, count = 0, kinds = 0, weight = 0, valuable = 0;
+	for (const r of rows) {
+		if (!r.qty) continue;
+		kinds++;
+		count += r.qty;
+		total += r.price * r.qty;
+		weight += r.weight * r.qty;
+		if (r.valuable) valuable++;
+	}
+	return { total, count, kinds, weight, valuable };
+}
+
+function updateFoot() {
+	const t = totals();
+	const zeny = Session.zeny || 0;
+	const curW = Session.Entity?.weight || 0;
+	const maxW = Session.Entity?.max_weight || 0;
+	$('.lw-zeny-val').textContent = fmt(zeny);
+	$('.lw-total').textContent = fmt(t.total);
+	$('.lw-clear').disabled = !t.kinds;
+
+	const what = $('.lw-sum-what');
+	what.classList.remove('error');
+	if (!t.kinds) what.textContent = mode === 'sell' ? 'Nada selecionado' : 'Nada escolhido';
+	else what.textContent = `${fmt(t.count)} ${t.count === 1 ? 'item' : 'itens'} em ${fmt(t.kinds)} ${t.kinds === 1 ? 'linha' : 'linhas'}`;
+
+	const zAfter = mode === 'sell' ? zeny + t.total : zeny - t.total;
+	const wAfter = mode === 'sell' ? Math.max(0, curW - t.weight) : curW + t.weight;
+	const ratio = maxW ? wAfter / maxW : 0;
+	const wClass = ratio < 0.7 ? 'ok' : ratio < 0.9 ? 'mid' : 'bad';
+	const za = $('.lw-after-zeny');
+	const wa = $('.lw-after-weight');
+	za.textContent = '';
+	wa.textContent = '';
+	if (t.kinds) {
+		za.append('Zeny depois ', el('b', zAfter < 0 ? 'bad' : '', fmt(zAfter)));
+		wa.append('Peso ', el('b', wClass, `${fmtWeight(wAfter)} / ${fmtWeight(maxW)}`));
+	} else {
+		wa.append('Peso ', el('b', wClass, `${fmtWeight(curW)} / ${fmtWeight(maxW)}`));
+	}
+
+	let block = '';
+	if (mode === 'buy' && t.total > zeny) block = 'Zeny insuficiente.';
+	else if (mode === 'buy' && maxW && wAfter > maxW) block = 'Peso acima do limite.';
+	if (block) { what.textContent = block; what.classList.add('error'); }
+	const go = $('.lw-go');
+	go.disabled = !t.kinds || !!block;
+	updateMarkAll();
+	drawActions();
+}
+
+function draw() {
+	drawChips();
+	drawRows();
+	updateFoot();
+}
+
+// ---------------------------------------------------------------------------
+// Confirmar
+// ---------------------------------------------------------------------------
+let armed = 0;
+function disarm() {
+	if (!armed) return;
+	clearTimeout(armed);
+	armed = 0;
+	const go = $('.lw-go');
+	if (go) { go.classList.remove('confirm'); go.textContent = mode === 'sell' ? 'Vender' : 'Comprar'; }
+}
+
+function submit() {
+	const go = $('.lw-go');
+	if (!go || go.disabled) return;
+	const t = totals();
+	// item valioso na venda: o botão pede um 2º clique (sem confirm() do JS)
+	if (mode === 'sell' && t.valuable && !armed) {
+		armed = setTimeout(disarm, 3500);
+		go.classList.add('confirm');
+		go.textContent = `Confirmar: ${t.valuable} ${t.valuable === 1 ? 'valioso' : 'valiosos'}`;
+		return;
+	}
+	disarm();
+	const picked = rows.filter(r => r.qty > 0);
+	if (!picked.length) return;
+	let pkt;
+	if (mode === 'sell') {
+		pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
+		for (const r of picked) pkt.itemList.push({ index: r.index, count: r.qty });
+	} else {
+		pkt = new PACKET.CZ.PC_PURCHASE_ITEMLIST();
+		for (const r of picked) pkt.itemList.push({ ITID: r.item.ITID, count: r.qty });
+	}
+	pending = { mode, count: t.count, total: t.total };
+	go.disabled = true;
+	go.textContent = 'Enviando…';
+	Network.sendPacket(pkt);
+}
+
+/** Chamado pelo onBuyResult/onSellResult do Store.js (patch do loja.py). */
+LojaWindow.onResult = function (kind, result) {
+	if (!this.__active) return false;
+	const p = pending;
+	pending = null;
+	if (result === 0 && p) {
+		say(p.mode === 'sell'
+			? `Vendeu ${fmt(p.count)} ${p.count === 1 ? 'item' : 'itens'} por ${fmt(p.total)} z.`
+			: `Comprou ${fmt(p.count)} ${p.count === 1 ? 'item' : 'itens'} por ${fmt(p.total)} z.`);
+	}
+	// o servidor encerra o trato depois da venda; a compra fecha como o NpcStore
+	closeSent = kind === 'sell';
+	this.remove();
+	return true;
+};
+
+function sendClose() {
+	if (closeSent) return;
+	closeSent = true;
+	let pkt;
+	if (PACKETVER.value < 20131223) pkt = mode === 'sell' ? new PACKET.CZ.PC_SELL_ITEMLIST() : new PACKET.CZ.PC_PURCHASE_ITEMLIST();
+	else pkt = new PACKET.CZ.NPC_TRADE_QUIT();
+	Network.sendPacket(pkt);
+}
+
+// ---------------------------------------------------------------------------
+// Mochila -> loja (arrastar ou Alt+clique direito)
+// ---------------------------------------------------------------------------
+function takeFromInventory(index) {
+	if (mode !== 'sell') return false;
+	const r = rows.find(x => x.index === Number(index));
+	if (!r || r.mark === 'lock') {
+		const what = $('.lw-sum-what');
+		what.textContent = r ? 'Item travado — Alt+clique nele na mochila destrava.' : 'Esta loja não compra esse item (ou é favorito travado).';
+		what.classList.add('error');
+		return true;
+	}
+	if (!visible().includes(r)) {
+		cat = 'all';
+		$('.lw-search').value = '';
+		draw();
+	}
+	setQty(r, r.max);
+	r.el?.scrollIntoView?.({ block: 'nearest' });
+	r.el?.classList.remove('flash');
+	void r.el?.offsetWidth;
+	r.el?.classList.add('flash');
+	return true;
+}
+
+LojaWindow.inventoryTransferPriority = InventoryItemTransferPriority.NPC_STORE;
+LojaWindow.receiveInventoryItemStack = function (item) {
+	return item && this.__active && mode === 'sell' ? takeFromInventory(item.index) : false;
+};
+
+function onDrop(event) {
+	event.preventDefault();
+	event.stopImmediatePropagation();
+	$('.lw-list').classList.remove('dropping');
+	let data;
+	try { data = JSON.parse(event.dataTransfer.getData('Text')); } catch (e) { return; }
+	if (data?.type === 'item' && data.from === 'Inventory') takeFromInventory(data.index);
+}
+
+// ---------------------------------------------------------------------------
+// Tamanho
+// ---------------------------------------------------------------------------
+function applySize(w, h) {
+	w = Math.round(Math.min(SIZE.maxW, Math.max(SIZE.minW, w || SIZE.w)));
+	h = Math.round(Math.min(SIZE.maxH, Math.max(SIZE.minH, h || SIZE.h)));
+	LojaWindow._host.style.width = `${w}px`;
+	const box = $('#LojaWindow');
+	if (box) box.style.height = `${h}px`;
+}
+
+function initResize() {
+	const handle = $('.lw-resize');
+	handle.addEventListener('mousedown', event => {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		const host = LojaWindow._host;
+		const box = $('#LojaWindow');
+		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
+		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = box.offsetHeight;
+		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
+		const up = () => {
+			document.removeEventListener('mousemove', move, true);
+			document.removeEventListener('mouseup', up, true);
+			prefs.w = host.offsetWidth;
+			prefs.h = box.offsetHeight;
+			prefs.save?.();
+		};
+		document.addEventListener('mousemove', move, true);
+		document.addEventListener('mouseup', up, true);
+	});
+	handle.addEventListener('dblclick', () => {
+		prefs.w = SIZE.w;
+		prefs.h = SIZE.h;
+		prefs.save?.();
+		applySize(SIZE.w, SIZE.h);
+	});
+}
+
+// ---------------------------------------------------------------------------
+// Ciclo de vida
+// ---------------------------------------------------------------------------
+LojaWindow.init = function () {
+	this._host.style.left = `${prefs.x}px`;
+	this._host.style.top = `${prefs.y}px`;
+	this.draggable('.lw-titlebar');
+	$('.lw-close').addEventListener('click', () => this.remove());
+	$('.lw-go').addEventListener('click', submit);
+	$('.lw-clear').addEventListener('click', () => {
+		for (const r of rows) { r.qty = 0; paintRow(r); }
+		disarm();
+		updateFoot();
+		refreshChipMarks();
+	});
+	$('.lw-markall').addEventListener('click', () => {
+		const shown = visible().filter(r => r.mark !== 'lock');
+		const full = shown.every(r => r.qty === r.max);
+		for (const r of shown) { r.qty = full ? 0 : r.max; paintRow(r); }
+		disarm();
+		updateFoot();
+		refreshChipMarks();
+	});
+	$('.lw-marktrash').addEventListener('click', () => {
+		const trash = rows.filter(r => r.mark === 'trash');
+		const full = trash.every(r => r.qty === r.max);
+		for (const r of trash) { r.qty = full ? 0 : r.max; paintRow(r); }
+		disarm();
+		updateFoot();
+		refreshChipMarks();
+	});
+	$('.lw-showlocked').addEventListener('click', () => { showLocked = !showLocked; draw(); });
+	ItemMarks.onChange(() => {
+		if (!this.__active || mode !== 'sell') return;
+		refreshMarks();
+		draw();
+	});
+	let typing = 0;
+	const search = $('.lw-search');
+	search.addEventListener('input', () => {
+		clearTimeout(typing);
+		typing = setTimeout(drawRows, 120);
+	});
+	search.addEventListener('keydown', e => {
+		e.stopPropagation();
+		if (e.key === 'Escape') { if (search.value) { search.value = ''; drawRows(); } else this.remove(); }
+	});
+	$('.lw-sort').addEventListener('change', () => {
+		prefs.sort[mode] = $('.lw-sort').value;
+		prefs.save?.();
+		drawRows();
+	});
+	const list = $('.lw-list');
+	list.addEventListener('dragover', e => {
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		if (mode === 'sell') list.classList.add('dropping');
+	});
+	list.addEventListener('dragleave', e => { if (!list.contains(e.relatedTarget)) list.classList.remove('dropping'); });
+	// solto em qualquer ponto da janela também vale
+	const box = $('#LojaWindow');
+	box.addEventListener('dragover', e => { e.preventDefault(); e.stopImmediatePropagation(); });
+	box.addEventListener('drop', onDrop);
+	// Ctrl+F foca a busca (só com o foco dentro da janela)
+	box.addEventListener('keydown', e => {
+		if (e.ctrlKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); e.stopPropagation(); search.focus(); }
+	});
+	initResize();
+};
+
+LojaWindow.onAppend = function () {
+	applySize(prefs.w, prefs.h);
+};
+
+LojaWindow.onKeyDown = function (event) {
+	// o keydown é da janela do jogo inteira (até o chat): só o Esc, como o NpcStore
+	if (event.key === 'Escape') { this.remove(); return false; }
+	return true;
+};
+
+LojaWindow.onRemove = function () {
+	ItemTooltip.hide();
+	disarm();
+	prefs.x = this._host.offsetLeft;
+	prefs.y = this._host.offsetTop;
+	prefs.save?.();
+	sendClose();
+	for (const r of rows) { r.el = null; r.ui = null; }
+	rows = [];
+	pending = null;
+};
+
+globalThis.__lojaWindow = LojaWindow;
+
+export default UIManager.addComponent(LojaWindow);

@@ -1,0 +1,47 @@
+<div id="LojaWindow">
+	<div class="lw-titlebar">
+		<span class="lw-title">Loja</span>
+		<button class="lw-close" title="Fechar (Esc)">×</button>
+	</div>
+	<div class="lw-body">
+		<div class="lw-zeny">Você tem <b class="lw-zeny-val">0</b> Zeny</div>
+		<div class="lw-bar">
+			<label class="lw-searchbox">
+				<i class="lw-lupa"></i>
+				<input class="lw-search" type="text" placeholder="Buscar por nome ou #id..." spellcheck="false">
+			</label>
+			<label class="lw-sortbox">
+				<span>Ordenar</span>
+				<select class="lw-sort">
+					<option value="loja">Ordem da loja</option>
+					<option value="nome">Nome</option>
+					<option value="preco_desc">Maior preço</option>
+					<option value="preco_asc">Menor preço</option>
+					<option value="total" data-mode="sell">Valor da pilha</option>
+					<option value="peso">Peso</option>
+				</select>
+			</label>
+		</div>
+		<div class="lw-chips"></div>
+		<div class="lw-actions">
+			<button class="lw-link lw-showlocked" data-mode="sell" hidden></button>
+			<span class="lw-grow"></span>
+			<button class="lw-btn lw-clear" disabled>Limpar</button>
+			<button class="lw-btn lw-marktrash" data-mode="sell" disabled>Marcar lixo</button>
+			<button class="lw-btn lw-markall" data-mode="sell">Marcar a lista inteira</button>
+		</div>
+		<div class="lw-list"></div>
+		<div class="lw-foot">
+			<div class="lw-sum">
+				<div class="lw-sum-what">Nada selecionado</div>
+				<div class="lw-sum-total">Total <b class="lw-total">0</b> Zeny</div>
+				<div class="lw-sum-after">
+					<span class="lw-after-zeny"></span>
+					<span class="lw-after-weight"></span>
+				</div>
+			</div>
+			<button class="lw-go" disabled>Vender</button>
+		</div>
+	</div>
+	<div class="lw-resize" title="Arraste para redimensionar (duplo clique volta ao padrão)"></div>
+</div>

@@ -26,6 +26,7 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import html from './MercadoWindow.html?raw';
 import css from './MercadoWindow.css?raw';
@@ -782,7 +783,8 @@ function confirmButton(label, ask2, run, cls = 'mw-btn buy') {
 /**
  * A mochila do Vender vem direto do inventário do client (sem pedir ao
  * servidor): itens identificados, sem aluguel; os da aba Fav somem com a trava
- * de venda ligada. Equipados já não estão na lista do inventário. O servidor
+ * de venda ligada; os travados (Alt+clique na mochila, ItemMarks) nunca
+ * aparecem. Equipados já não estão na lista do inventário. O servidor
  * confere tudo de novo ao anunciar. O índice é o do client (= servidor + 2).
  */
 function sellFromInventory() {
@@ -790,7 +792,7 @@ function sellFromInventory() {
 	try { list = UIManager.getComponent('Inventory')?.list || []; } catch (e) { list = []; }
 	const locked = saleLock();
 	return list
-		.filter(it => it && it.ITID && it.IsIdentified && !it.HireExpireDate && !(locked && it.PlaceETCTab > 0))
+		.filter(it => it && it.ITID && it.IsIdentified && !it.HireExpireDate && !(locked && it.PlaceETCTab > 0) && !ItemMarks.isLocked(it))
 		.map(it => ({ key: `m${it.index}`, fav: it.PlaceETCTab > 0, item: it }));
 }
 
@@ -841,7 +843,8 @@ async function refreshSell() {
 		} else {
 			await refreshWh(true);
 			const locked = saleLock();   // favoritos do Armazém seguem a trava de venda
-			sellItems = wh.filter(w => !(locked && w.fav)).map(w => ({ key: `w${w.key}`, fav: w.fav, item: w.item }));
+			// travados (mesma assinatura do item) também não são anunciados do Armazém
+			sellItems = wh.filter(w => !(locked && w.fav) && !ItemMarks.isLocked(w.item)).map(w => ({ key: `w${w.key}`, fav: w.fav, item: w.item }));
 		}
 		if (sellSel && !sellItems.some(s => s.key === sellSel.key)) selectSell(null);
 		drawSellGrid();
@@ -931,6 +934,7 @@ function updateTotal() {
 
 async function anunciar() {
 	if (!sellSel || busy) return;
+	if (ItemMarks.isLocked(sellSel.item)) { message('Esse item está travado (Alt+clique na mochila destrava).', 'error'); return; }
 	const q = Math.max(1, Math.min(sellSel.item.count, Math.floor(+$('.mw-sf-qty').value || 1)));
 	const p = Math.max(1, Math.floor(+$('.mw-sf-price').value || 0));
 	busy = true;
@@ -963,7 +967,8 @@ function drawOrdens() {
 	if (!ordens.length) { box.append(el('div', 'mw-empty', 'Nenhuma ordem de compra aberta agora.')); return; }
 	// o que a mochila tem (pilhas simples) — ordens só aceitam item sem refino/carta
 	const have = new Map();
-	for (const s of sellItems) if (s.key[0] === 'm' && !s.item.RefiningLevel && !s.item.slot?.card1) have.set(s.item.ITID, (have.get(s.item.ITID) || 0) + s.item.count);
+	const lockedIds = new Set(ItemMarks.lockedIds());
+	for (const s of sellItems) if (s.key[0] === 'm' && !s.item.RefiningLevel && !s.item.slot?.card1 && !lockedIds.has(s.item.ITID)) have.set(s.item.ITID, (have.get(s.item.ITID) || 0) + s.item.count);
 	const q = ($('.mw-ordsearch')?.value || '').trim().toLowerCase();
 	const onlyMine = $('.mw-ordmine')?.checked;
 	const list = ordens.filter(o => (!onlyMine || have.get(o.id)) && matches(baseName(o.id), terms(q)));
@@ -993,6 +998,7 @@ function drawOrdens() {
 
 async function sellToOrder(o, q) {
 	if (busy) return;
+	if (ItemMarks.lockedIds().includes(o.id)) { message('Esse item está travado na mochila (Alt+clique destrava).', 'error'); return; }
 	busy = true;
 	try {
 		const r = (await request(`venderordem ${o.person} ${o.slot} ${q} ${saleLock()}`)).split('|');
@@ -1531,6 +1537,8 @@ MercadoWindow.init = function () {
 	$('.mw-mrefresh').addEventListener('click', () => refreshSaldo());
 	root().querySelectorAll('.mw-sub').forEach(b => b.addEventListener('click', () => { sub = b.dataset.sub; drawMeus(); }));
 	$('.mw-do-go').addEventListener('click', createOrder);
+	// trava mudou na mochila -> a aba Vender se refaz (travados somem)
+	ItemMarks.onChange(() => { if (this.__active && tab === 'vender') { refreshSell(); drawOrdens(); } });
 	// o jogo não pode ler as teclas digitadas na busca
 	root().querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => e.stopPropagation()));
 	const grid = $('.mw-whgrid');
