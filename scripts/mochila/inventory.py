@@ -154,6 +154,7 @@ def apply(root, rb):
             '\t\t\t\t\t<option value="name">Nome</option>\n'
             '\t\t\t\t\t<option value="type">Tipo</option>\n'
             '\t\t\t\t\t<option value="amount">Qtd</option>\n'
+            '\t\t\t\t\t<option value="weight">Peso</option>\n'
             '\t\t\t\t</select>\n'
             '\t\t\t</div>\n\t\t\t\t'
         )
@@ -200,10 +201,29 @@ def apply(root, rb):
             "\t\tconst q = (Component._invSearch || '').trim().toLowerCase();\n"
             "\t\treturn !q || _invName(item).indexOf(q) !== -1;\n"
             "\t}\n"
+            "\t/* mochila-search: peso unitario lido da descricao do item (o client nao\n"
+            "\t   tem campo de peso; a linha e 'Weight: N' / 'Peso: N' com cores ^RRGGBB) */\n"
+            "\tconst _invWeightCache = {};\n"
+            "\tfunction _invUnitWeight(item) {\n"
+            "\t\tif (item.ITID in _invWeightCache) { return _invWeightCache[item.ITID]; }\n"
+            "\t\tlet w = 0;\n"
+            "\t\ttry {\n"
+            "\t\t\tconst it = DB.getItemInfo(item.ITID);\n"
+            "\t\t\tlet d = it.identifiedDescriptionName || it.unidentifiedDescriptionName || '';\n"
+            "\t\t\tif (Array.isArray(d)) { d = d.join('\\n'); }\n"
+            "\t\t\td = String(d).replace(/\\^[0-9a-fA-F]{6}/g, '');\n"
+            "\t\t\tconst m = d.match(/(?:Weight|Peso)\\s*:\\s*([0-9]+(?:[.,][0-9]+)?)/i);\n"
+            "\t\t\tif (m) { w = parseFloat(m[1].replace(',', '.')) || 0; }\n"
+            "\t\t} catch (e) { w = 0; }\n"
+            "\t\t_invWeightCache[item.ITID] = w;\n"
+            "\t\treturn w;\n"
+            "\t}\n"
+            "\tfunction _invStackWeight(item) { return _invUnitWeight(item) * (item.count || 1); }\n"
             "\tfunction _invSortList(list) {\n"
             "\t\tconst key = Component._invSort || 'default';\n"
             "\t\tconst copy = list.slice();\n"
             "\t\tif (key === 'name') { copy.sort((a, b) => _invName(a).localeCompare(_invName(b))); }\n"
+            "\t\telse if (key === 'weight') { copy.sort((a, b) => (_invStackWeight(b) - _invStackWeight(a)) || (a.index - b.index)); }\n"
             "\t\telse if (key === 'amount') { copy.sort((a, b) => (b.count || 1) - (a.count || 1)); }\n"
             "\t\telse if (key === 'type') { copy.sort((a, b) => (a.type - b.type) || (a.index - b.index)); }\n"
             "\t\telse { copy.sort((a, b) => a.index - b.index); }\n"

@@ -1,0 +1,121 @@
+# Selo de Indestrutibilidade: um item-carta por tipo de peça.
+# Gravado pelo NPC SeloIndestrutivel num espaço de carta além dos slots.
+
+Header:
+  Type: ITEM_DB
+  Version: 3
+
+Body:
+  - Id: 59901
+    AegisName: Selo_Indestrutivel_Weapon
+    Name: Indestructible Seal (Weapon)
+    Type: Card
+    Weight: 0
+    Locations:
+      Right_Hand: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoStorage: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bUnbreakableWeapon;
+
+  - Id: 59902
+    AegisName: Selo_Indestrutivel_Armor
+    Name: Indestructible Seal (Armor)
+    Type: Card
+    Weight: 0
+    Locations:
+      Armor: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoStorage: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bUnbreakableArmor;
+
+  - Id: 59903
+    AegisName: Selo_Indestrutivel_Shield
+    Name: Indestructible Seal (Shield)
+    Type: Card
+    Weight: 0
+    Locations:
+      Left_Hand: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoStorage: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bUnbreakableShield;
+
+  - Id: 59904
+    AegisName: Selo_Indestrutivel_Helm
+    Name: Indestructible Seal (Helm)
+    Type: Card
+    Weight: 0
+    Locations:
+      Head_Top: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoStorage: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bUnbreakableHelm;
+
+  - Id: 59905
+    AegisName: Selo_Indestrutivel_Garment
+    Name: Indestructible Seal (Garment)
+    Type: Card
+    Weight: 0
+    Locations:
+      Garment: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoStorage: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bUnbreakableGarment;
+
+  - Id: 59906
+    AegisName: Selo_Indestrutivel_Shoes
+    Name: Indestructible Seal (Shoes)
+    Type: Card
+    Weight: 0
+    Locations:
+      Shoes: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoStorage: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      bonus bUnbreakableShoes;

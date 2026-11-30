@@ -1,7 +1,17 @@
 // Auto Sell v0.1.0. Character rules live in the mod store.
-// autosell <request> list|inventory|info|set|remove|enabled|tick|lockclear|lockadd
-// Travas (lockclear/lockadd): IDs travados na mochila (Alt+clique, ItemMarks do
-// client) em autosell.lock.<id>; o tick nunca vende nem descarta esses IDs.
+// autosell <request> list|inventory|info|set|remove|sset|sremove|enabled|tick|lockclear|lockadd
+// Regras por ID (autosell.rule.<id> = "gatilho:manter:ativa"): vendem cópias sem refino,
+// carta, encantamento, vínculo, aluguel e favorito (runas/afixos NÃO protegem).
+// Regras por ASSINATURA (autosell.srule.<id>_<hash> = "gatilho:manter:ativa:refino:
+// c1:c2:c3:c4:o1:v1:p1:...:o5:v5:p5"): só a versão exata (refino + cartas + 5 runas),
+// mesmo refinada/com carta. A cópia coberta por uma regra de assinatura (ativa ou
+// pausada) não é tocada pela regra por ID do mesmo item. A janela é a AutoSellWindow
+// do client (source); o plugin do mod só põe o botão no menu Esc.
+// Travas (lockclear/lockadd), vindas da mochila (Alt+clique, ItemMarks do client):
+//   <id>   item de pilha travado -> autosell.lock.<id>; o tick pula o ID inteiro.
+//   s<idx> cópia travada (índice do CLIENT = servidor + 2) -> autosell.lslot.<idx
+//          do servidor>; o tick não conta nem apaga esse slot, as outras cópias
+//          iguais continuam vendáveis.
 -	script	AutoSell#mod	-1,{
 	end;
 
@@ -60,7 +70,7 @@ OnRequest:
 			callsub S_Reply, .@req$, "err|O Auto Sell protege ovos de pet e itens de cash.";
 			end;
 		}
-		if (!modstore_exists(.@wscope$, .@key$) && modstore_count(.@wscope$, "autosell.rule") >= 50) {
+		if (!modstore_exists(.@wscope$, .@key$) && modstore_count(.@wscope$, "autosell.rule") + modstore_count(.@wscope$, "autosell.srule") >= 50) {
 			callsub S_Reply, .@req$, "err|Limite de 50 regras neste escopo.";
 			end;
 		}
@@ -87,6 +97,68 @@ OnRequest:
 		callsub S_Reply, .@req$, "ok|" + .@id;
 		end;
 	}
+	if (.@op$ == "sset") {
+		// sset <id> <gatilho> <manter> <ativa> <escopo> <refino> <c1> <c2> <c3> <c4> <15 números das runas>
+		if (.@atcmd_numparameters != 27) {
+			callsub S_Reply, .@req$, "err|Regra por assinatura incompleta.";
+			end;
+		}
+		for (.@j = 2; .@j < 27; ++.@j) {
+			.@v$ = .@atcmd_parameters$[.@j];
+			.@v[.@j] = atoi(.@v$);
+			if (.@v$ != "" + .@v[.@j]) {
+				callsub S_Reply, .@req$, "err|Numero invalido na regra.";
+				end;
+			}
+		}
+		.@id = .@v[2];
+		.@trigger = .@v[3];
+		.@keep = .@v[4];
+		if (.@id < 1 || getiteminfo(.@id, ITEMINFO_ID) != .@id ||
+			.@trigger < 0 || .@trigger > 100000 || .@keep < 0 || .@keep > 100000 ||
+			.@v[5] < 0 || .@v[5] > 1 || .@v[6] < 0 || .@v[6] > 2) {
+			callsub S_Reply, .@req$, "err|ID ou quantidades invalidas.";
+			end;
+		}
+		if (getiteminfo(.@id, ITEMINFO_TYPE) == IT_PETEGG || getiteminfo(.@id, ITEMINFO_TYPE) == IT_CASH) {
+			callsub S_Reply, .@req$, "err|O Auto Sell protege ovos de pet e itens de cash.";
+			end;
+		}
+		.@wscope$ = callsub(S_Scope, "" + .@v[6]);
+		.@core$ = "";
+		for (.@j = 7; .@j < 27; ++.@j) .@core$ += (.@j > 7 ? ":" : "") + .@v[.@j];
+		.@h = .@id % 1000000007;
+		for (.@j = 7; .@j < 27; ++.@j) .@h = (.@h * 31 + .@v[.@j]) % 1000000007;
+		if (.@h < 0) .@h += 1000000007;
+		.@skey$ = .@id + "_" + .@h;
+		.@key$ = "autosell.srule." + .@skey$;
+		if (!modstore_exists(.@wscope$, .@key$) && modstore_count(.@wscope$, "autosell.rule") + modstore_count(.@wscope$, "autosell.srule") >= 50) {
+			callsub S_Reply, .@req$, "err|Limite de 50 regras neste escopo.";
+			end;
+		}
+		if (.@wscope$ != "char") modstore_delete "char", .@key$;
+		if (.@wscope$ != "account") modstore_delete "account", .@key$;
+		if (.@wscope$ != "global") modstore_delete "global", .@key$;
+		if (!modstore_set(.@wscope$, .@key$, .@trigger + ":" + .@keep + ":" + .@v[5] + ":" + .@core$)) {
+			callsub S_Reply, .@req$, "err|Nao foi possivel salvar a regra.";
+			end;
+		}
+		callsub S_Reply, .@req$, "ok|" + .@skey$;
+		end;
+	}
+	if (.@op$ == "sremove") {
+		.@k$ = .@atcmd_parameters$[2];
+		explode(.@kp$, .@k$, "_");
+		if (getarraysize(.@kp$) != 2 || .@kp$[0] != "" + atoi(.@kp$[0]) || .@kp$[1] != "" + atoi(.@kp$[1])) {
+			callsub S_Reply, .@req$, "err|Regra invalida.";
+			end;
+		}
+		modstore_delete "char", "autosell.srule." + .@k$;
+		modstore_delete "account", "autosell.srule." + .@k$;
+		modstore_delete "global", "autosell.srule." + .@k$;
+		callsub S_Reply, .@req$, "ok|" + .@k$;
+		end;
+	}
 	if (.@op$ == "tick") {
 		callsub S_Tick, .@req$;
 		end;
@@ -96,15 +168,26 @@ OnRequest:
 		.@n = modstore_keys("char", "autosell.lock", .@ids$);
 		for (.@j = 0; .@j < .@n; ++.@j)
 			modstore_delete "char", "autosell.lock." + .@ids$[.@j];
+		.@s = modstore_keys("char", "autosell.lslot", .@slots$);
+		for (.@j = 0; .@j < .@s; ++.@j)
+			modstore_delete "char", "autosell.lslot." + .@slots$[.@j];
 		freeloop(0);
-		callsub S_Reply, .@req$, "ok|" + .@n;
+		callsub S_Reply, .@req$, "ok|" + (.@n + .@s);
 		end;
 	}
 	if (.@op$ == "lockadd") {
 		.@c = 0;
 		for (.@j = 2; .@j < .@atcmd_numparameters; ++.@j) {
-			.@id = atoi(.@atcmd_parameters$[.@j]);
-			if (.@id < 1 || .@id > 2000000000 || .@atcmd_parameters$[.@j] != "" + .@id) continue;
+			.@tok$ = .@atcmd_parameters$[.@j];
+			if (charat(.@tok$, 0) == "s") {
+				.@ci = atoi(delchar(.@tok$, 0));
+				if (.@ci < 2 || delchar(.@tok$, 0) != "" + .@ci) continue;
+				modstore_set "char", "autosell.lslot." + (.@ci - 2), 1;
+				++.@c;
+				continue;
+			}
+			.@id = atoi(.@tok$);
+			if (.@id < 1 || .@id > 2000000000 || .@tok$ != "" + .@id) continue;
 			modstore_set "char", "autosell.lock." + .@id, 1;
 			++.@c;
 		}
@@ -184,10 +267,20 @@ S_List:
 			++.@m;
 		}
 	}
-	.@parts = max(1, (.@m + 4) / 5);
+	for (.@sc = 0; .@sc < 3; ++.@sc) {
+		.@n = modstore_keys(.@scopes$[.@sc], "autosell.srule", .@skeys$);
+		for (.@j = 0; .@j < .@n; ++.@j) {
+			.@k$ = .@skeys$[.@j];
+			if (getd(".@sseen_" + .@k$)) continue;
+			setd ".@sseen_" + .@k$, 1;
+			.@entry$[.@m] = "S" + .@k$ + ":" + modstore_get(.@scopes$[.@sc], "autosell.srule." + .@k$, "") + ":" + .@codes[.@sc];
+			++.@m;
+		}
+	}
+	.@parts = max(1, (.@m + 2) / 3);
 	for (.@part = 0; .@part < .@parts; ++.@part) {
 		.@line$ = .@part ? "" : "ok|" + modstore_get("char", "autosell.enabled", 0) + "|";
-		for (.@i = .@part * 5; .@i < min(.@m, (.@part + 1) * 5); ++.@i)
+		for (.@i = .@part * 3; .@i < min(.@m, (.@part + 1) * 3); ++.@i)
 			.@line$ += .@entry$[.@i] + ",";
 		dispbottom "@@reply " + .@req$ + " " + (.@part + 1) + "/" + .@parts + " " + .@line$;
 	}
@@ -234,6 +327,34 @@ S_SafeSlot:
 		@inventorylist_card3[.@i] || @inventorylist_card4[.@i]) return 0;
 	return 1;
 
+// Vendável pelo tick: seguro e não travado na mochila (Alt+clique no client).
+S_Sellable:
+	.@i = getarg(0);
+	if (!callsub(S_SafeSlot, .@i)) return 0;
+	if (modstore_get("char", "autosell.lslot." + @inventorylist_idx[.@i], 0)) return 0;
+	if (getd("@as_cov_" + @inventorylist_idx[.@i]) == @as_tick) return 0;
+	return 1;
+
+// refino:c1:c2:c3:c4:o1:v1:p1:...:o5:v5:p5 da cópia (o "núcleo" da assinatura).
+S_Core:
+	.@i = getarg(0);
+	.@c$ = @inventorylist_refine[.@i] + ":" + @inventorylist_card1[.@i] + ":" + @inventorylist_card2[.@i]
+		+ ":" + @inventorylist_card3[.@i] + ":" + @inventorylist_card4[.@i];
+	for (.@k = 1; .@k <= 5; ++.@k)
+		.@c$ += ":" + getd("@inventorylist_option_id" + .@k + "[" + .@i + "]")
+			+ ":" + getd("@inventorylist_option_value" + .@k + "[" + .@i + "]")
+			+ ":" + getd("@inventorylist_option_parameter" + .@k + "[" + .@i + "]");
+	return .@c$;
+
+// Vendável por regra de assinatura: refino/carta são permitidos (a regra pediu
+// essa versão), mas nunca vestido, vinculado, alugado, favorito, quebrado ou travado.
+S_SigSellable:
+	.@i = getarg(0);
+	if (@inventorylist_equip[.@i] || @inventorylist_bound[.@i] || @inventorylist_expire[.@i] ||
+		@inventorylist_attribute[.@i] || @inventorylist_favorite[.@i]) return 0;
+	if (modstore_get("char", "autosell.lslot." + @inventorylist_idx[.@i], 0)) return 0;
+	return 1;
+
 S_Tick:
 	.@req$ = getarg(0);
 	if (!modstore_get("char", "autosell.enabled", 0)) {
@@ -259,7 +380,29 @@ S_Tick:
 			++.@m;
 		}
 	}
-	if (!.@m) {
+	// Regras por assinatura (todas: as pausadas também "seguram" as cópias delas).
+	.@sm = 0;
+	for (.@sc = 0; .@sc < 3; ++.@sc) {
+		.@n = modstore_keys(.@scopes$[.@sc], "autosell.srule", .@skeys$);
+		for (.@j = 0; .@j < .@n; ++.@j) {
+			.@k$ = .@skeys$[.@j];
+			if (getd(".@sseen_" + .@k$)) continue;
+			deletearray .@sp$;
+			explode(.@sp$, modstore_get(.@scopes$[.@sc], "autosell.srule." + .@k$, ""), ":");
+			if (getarraysize(.@sp$) != 23) continue;
+			setd ".@sseen_" + .@k$, 1;
+			deletearray .@kp$;
+			explode(.@kp$, .@k$, "_");
+			.@sid[.@sm] = atoi(.@kp$[0]);
+			.@strig[.@sm] = atoi(.@sp$[0]);
+			.@skeep[.@sm] = atoi(.@sp$[1]);
+			.@son[.@sm] = (.@sp$[2] == "1");
+			.@score$[.@sm] = .@sp$[3];
+			for (.@k = 4; .@k < 23; ++.@k) .@score$[.@sm] += ":" + .@sp$[.@k];
+			++.@sm;
+		}
+	}
+	if (!.@m && !.@sm) {
 		freeloop(0);
 		callsub S_Reply, .@req$, "ok|0|0|0";
 		return;
@@ -271,6 +414,55 @@ S_Tick:
 	.@oc[0] = 0;
 	setarray .@oc[1], 7, 9, 11, 13, 15, 17, 19, 21, 23, 24;
 	.@level = min(max(getskilllv("MC_OVERCHARGE"), 0), 10);
+	// Cópias cobertas por regra de assinatura: a regra por ID não mexe nelas.
+	@as_tick += 1;
+	for (.@i = 0; .@i < @inventorylist_count; ++.@i) {
+		.@core$ = "";
+		for (.@s = 0; .@s < .@sm; ++.@s) {
+			if (@inventorylist_id[.@i] != .@sid[.@s]) continue;
+			if (.@core$ == "") .@core$ = callsub(S_Core, .@i);
+			if (.@core$ == .@score$[.@s]) { setd "@as_cov_" + @inventorylist_idx[.@i], @as_tick; break; }
+		}
+	}
+	for (.@s = 0; .@s < .@sm; ++.@s) {
+		if (!.@son[.@s]) continue;
+		.@id = .@sid[.@s];
+		if (getiteminfo(.@id, ITEMINFO_ID) != .@id) continue;
+		if (getiteminfo(.@id, ITEMINFO_TYPE) == IT_PETEGG || getiteminfo(.@id, ITEMINFO_TYPE) == IT_CASH) continue;
+		.@price = getiteminfo(.@id, ITEMINFO_SELL);
+		.@discard = (.@price <= 0);
+		.@have = 0;
+		for (.@i = 0; .@i < @inventorylist_count; ++.@i)
+			if (@inventorylist_id[.@i] == .@id && callsub(S_SigSellable, .@i) && callsub(S_Core, .@i) == .@score$[.@s])
+				.@have += @inventorylist_amount[.@i];
+		if (.@have <= .@strig[.@s] || .@have <= .@skeep[.@s]) continue;
+		.@left = .@have - .@skeep[.@s];
+		if (!.@discard) {
+			.@unit = .@price * (100 + .@oc[.@level]) / 100;
+			if (.@unit <= 0) continue;
+		}
+		while (.@left > 0) {
+			getinventorylist;
+			.@slot = -1;
+			for (.@i = @inventorylist_count - 1; .@i >= 0; --.@i)
+				if (@inventorylist_id[.@i] == .@id && callsub(S_SigSellable, .@i) && callsub(S_Core, .@i) == .@score$[.@s]) { .@slot = .@i; break; }
+			if (.@slot < 0) break;
+			.@amount = min(.@left, @inventorylist_amount[.@slot]);
+			if (.@discard) {
+				delitemidx @inventorylist_idx[.@slot], .@amount;
+				.@discarded += .@amount;
+			} else {
+				.@amount = min(.@amount, (1000000000 - Zeny) / .@unit);
+				if (.@amount <= 0) break;
+				delitemidx @inventorylist_idx[.@slot], .@amount;
+				Zeny += .@unit * .@amount;
+				.@sold += .@amount;
+				.@earned += .@unit * .@amount;
+			}
+			.@left -= .@amount;
+		}
+	}
+	getinventorylist;
 	for (.@r = 0; .@r < .@m; ++.@r) {
 		.@id = .@rid[.@r];
 		if (getiteminfo(.@id, ITEMINFO_ID) != .@id) continue;
@@ -285,7 +477,7 @@ S_Tick:
 		.@discard = (.@price <= 0);
 		.@have = 0;
 		for (.@i = 0; .@i < @inventorylist_count; ++.@i)
-			if (@inventorylist_id[.@i] == .@id && callsub(S_SafeSlot, .@i)) .@have += @inventorylist_amount[.@i];
+			if (@inventorylist_id[.@i] == .@id && callsub(S_Sellable, .@i)) .@have += @inventorylist_amount[.@i];
 		if (.@have <= .@trigger || .@have <= .@keep) continue;
 		.@left = .@have - .@keep;
 		if (!.@discard) {
@@ -300,7 +492,7 @@ S_Tick:
 			getinventorylist;
 			.@slot = -1;
 			for (.@i = @inventorylist_count - 1; .@i >= 0; --.@i)
-				if (@inventorylist_id[.@i] == .@id && callsub(S_SafeSlot, .@i)) { .@slot = .@i; break; }
+				if (@inventorylist_id[.@i] == .@id && callsub(S_Sellable, .@i)) { .@slot = .@i; break; }
 			if (.@slot < 0) break;
 			.@amount = min(.@left, @inventorylist_amount[.@slot]);
 			if (.@discard) {

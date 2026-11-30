@@ -1,0 +1,179 @@
+:host { width: 720px; }
+
+#AutoSellWindow {
+	position: relative; display: flex; flex-direction: column; height: 600px;
+	font: 12px Arial, sans-serif; color: #e9e2d2;
+	background: linear-gradient(#232831, #1a1e25);
+	border: 1px solid #8f7748; border-radius: 8px;
+	box-shadow: 0 10px 30px #000a, inset 0 0 0 1px #0006;
+	overflow: hidden; user-select: none;
+}
+#AutoSellWindow * { box-sizing: border-box; }
+#AutoSellWindow [hidden] { display: none !important; }
+
+#AutoSellWindow .aw-titlebar {
+	height: 36px; flex: none; display: flex; align-items: center; justify-content: center; position: relative; cursor: move;
+	background: linear-gradient(#3a3428, #24221e); border-bottom: 1px solid #6e5c39;
+}
+#AutoSellWindow .aw-title { font: bold 16px Georgia, serif; color: #ffe3a3; letter-spacing: .5px; text-shadow: 0 1px 2px #000; }
+#AutoSellWindow .aw-title::before, #AutoSellWindow .aw-title::after { content: '✦'; margin: 0 8px; font-size: 11px; color: #c9a35a; vertical-align: 2px; }
+#AutoSellWindow .aw-close {
+	position: absolute; right: 8px; top: 6px; width: 24px; height: 24px; padding: 0; border-radius: 50%;
+	border: 1px solid #8f7748; background: #2b2a27; color: #f3e5c5; font-size: 16px; line-height: 20px; cursor: pointer;
+}
+#AutoSellWindow .aw-close:hover { background: #4a4031; }
+
+#AutoSellWindow .aw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 0; }
+#AutoSellWindow .aw-grow { flex: 1; }
+
+/* ---- Cabeçalho ---- */
+#AutoSellWindow .aw-head {
+	flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px;
+	background: #1b1f26; border: 1px solid #3a3d44;
+}
+#AutoSellWindow .aw-switch { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: bold; color: #f3ead6; }
+#AutoSellWindow .aw-switch input { display: none; }
+#AutoSellWindow .aw-switch i { width: 34px; height: 18px; border-radius: 9px; background: #3a3d44; position: relative; transition: background .15s; flex: none; }
+#AutoSellWindow .aw-switch i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #cfc6b4; transition: left .15s; }
+#AutoSellWindow .aw-switch input:checked + i { background: #3f7a45; }
+#AutoSellWindow .aw-switch input:checked + i::after { left: 18px; background: #e9ffe9; }
+#AutoSellWindow .aw-switch input:disabled + i { opacity: .5; }
+#AutoSellWindow .aw-headinfo { color: #8f877a; font-size: 11px; }
+
+/* ---- Fontes ---- */
+#AutoSellWindow .aw-sources { flex: none; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid #30333a; }
+#AutoSellWindow .aw-src {
+	padding: 6px 14px; border: 1px solid #4b4a46; border-bottom: none; border-radius: 6px 6px 0 0;
+	background: #23272e; color: #bdb4a2; font: bold 12px Arial, sans-serif; cursor: pointer;
+}
+#AutoSellWindow .aw-src:hover { background: #2d323a; }
+#AutoSellWindow .aw-src.on { background: #3a3326; border-color: #c9a35a; color: #ffe3a3; }
+#AutoSellWindow .aw-src em { font-style: normal; font-weight: normal; color: #8f877a; margin-left: 4px; }
+
+#AutoSellWindow .aw-bar { flex: none; display: flex; align-items: center; gap: 10px; }
+#AutoSellWindow .aw-searchbox {
+	flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px;
+	border-radius: 6px; border: 1px solid #4b4a46; background: #12161c;
+}
+#AutoSellWindow .aw-searchbox:focus-within { border-color: #c9a35a; }
+#AutoSellWindow .aw-lupa { width: 11px; height: 11px; flex: none; border: 2px solid #9d9583; border-radius: 50%; position: relative; margin-top: -2px; }
+#AutoSellWindow .aw-lupa::after { content: ''; position: absolute; width: 2px; height: 5px; background: #9d9583; right: -4px; bottom: -5px; transform: rotate(-45deg); }
+#AutoSellWindow .aw-search { flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: none; color: #eee6d4; font: 12px Arial, sans-serif; user-select: text; }
+#AutoSellWindow .aw-check { display: flex; align-items: center; gap: 5px; color: #cfc6b4; white-space: nowrap; cursor: pointer; }
+#AutoSellWindow .aw-check input { accent-color: #c9a35a; }
+
+#AutoSellWindow .aw-chips { flex: none; display: flex; flex-wrap: wrap; gap: 5px; }
+#AutoSellWindow .aw-chip {
+	display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 5px 0 10px; border-radius: 12px;
+	border: 1px solid #4b4a46; background: #2a2e35; color: #d8d0bf; font: bold 11.5px Arial, sans-serif; cursor: pointer;
+}
+#AutoSellWindow .aw-chip:hover { background: #343943; }
+#AutoSellWindow .aw-chip em { font-style: normal; font-size: 10.5px; min-width: 18px; padding: 1px 5px; border-radius: 8px; background: #12161c; color: #b9b09e; text-align: center; }
+#AutoSellWindow .aw-chip.on { background: linear-gradient(#6a5530, #4a3c22); border-color: #c9a35a; color: #ffe9b8; }
+
+#AutoSellWindow .aw-batch {
+	flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px;
+	background: #2d2a20; border: 1px solid #6e5c39;
+}
+#AutoSellWindow .aw-selcount { color: #b9b09e; font-size: 11px; }
+
+#AutoSellWindow .aw-btn {
+	height: 26px; padding: 0 10px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+	border: 1px solid #6e5c39; background: #2b2a27; color: #f3e5c5; font: bold 11.5px Arial, sans-serif;
+}
+#AutoSellWindow .aw-btn:hover:not(:disabled) { background: #4a4031; }
+#AutoSellWindow .aw-btn:disabled { opacity: .4; cursor: default; }
+#AutoSellWindow .aw-btn.gold { border-color: #ffe39a; background: linear-gradient(#f6cf6a, #d9a23a); color: #3a2606; }
+#AutoSellWindow .aw-btn.gold:hover:not(:disabled) { background: linear-gradient(#ffd97a, #e3ad45); }
+#AutoSellWindow .aw-btn.danger { border-color: #7a4a43; color: #ffb3a8; }
+#AutoSellWindow .aw-btn.danger.confirm { background: linear-gradient(#ff9b6a, #d9653a); border-color: #ffc2a0; color: #2a0e02; }
+#AutoSellWindow .aw-btn.small { height: 22px; padding: 0 8px; font-size: 11px; }
+
+/* ---- Lista ---- */
+#AutoSellWindow .aw-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px; }
+#AutoSellWindow .aw-section { margin-top: 8px; border: 1px solid #3a3d44; border-radius: 7px; background: #1f232b; overflow: hidden; }
+#AutoSellWindow .aw-section:first-child { margin-top: 0; }
+#AutoSellWindow .aw-shead {
+	display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #262a32; border-bottom: 1px solid #3a3d44;
+	color: #f3ead6; font-weight: bold;
+}
+#AutoSellWindow .aw-shead em { font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 8px; background: #12161c; color: #b9b09e; }
+#AutoSellWindow .aw-shead small { color: #8f877a; font-weight: normal; margin-left: auto; }
+#AutoSellWindow .aw-row {
+	display: grid; grid-template-columns: 20px 36px minmax(0, 1fr) auto; align-items: center; gap: 9px;
+	padding: 6px 9px; border-top: 1px solid #2d3139;
+}
+#AutoSellWindow .aw-shead + .aw-row { border-top: none; }
+#AutoSellWindow .aw-row:hover { background: #262b34; }
+#AutoSellWindow .aw-row.sub { padding-left: 28px; }
+#AutoSellWindow .aw-row.hasrule { box-shadow: inset 3px 0 0 #6e9b5a; }
+#AutoSellWindow .aw-row.prot { box-shadow: inset 3px 0 0 #4b4a46; }
+#AutoSellWindow .aw-sel { display: flex; justify-content: center; }
+#AutoSellWindow .aw-sel input { accent-color: #c9a35a; cursor: pointer; }
+#AutoSellWindow .aw-icon {
+	width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; position: relative;
+	border-radius: 7px; background: #12161c; border: 1px solid #3a3d44; cursor: default;
+}
+#AutoSellWindow .aw-icon img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
+#AutoSellWindow .aw-icon b { position: absolute; right: 1px; bottom: 0; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+#AutoSellWindow .aw-info { min-width: 0; }
+#AutoSellWindow .aw-name { display: flex; align-items: center; gap: 6px; min-width: 0; color: #f3ead6; font-weight: bold; }
+#AutoSellWindow .aw-nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#AutoSellWindow .aw-name small { color: #8f877a; font-weight: normal; flex: none; }
+#AutoSellWindow .aw-meta { margin-top: 3px; color: #8f877a; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#AutoSellWindow .aw-meta .ok { color: #9bf0a8; }
+#AutoSellWindow .aw-meta .warn { color: #ffcf6e; }
+#AutoSellWindow .aw-meta .bad { color: #ff8f80; }
+#AutoSellWindow .aw-tag {
+	flex: none; font-size: 10px; font-weight: bold; padding: 1px 7px; border-radius: 8px; border: 1px solid #3d4250;
+	background: #2b303a; color: #cfc6b4;
+}
+#AutoSellWindow .aw-tag.id { background: #23384d; color: #a8d2ff; border-color: #34587a; }
+#AutoSellWindow .aw-tag.sig { background: #3b2647; color: #e3b4ff; border-color: #6a4380; }
+#AutoSellWindow .aw-tag.off { background: #2b2a27; color: #8f877a; }
+#AutoSellWindow .aw-tag.prot { background: #2b2a27; color: #b9b09e; }
+#AutoSellWindow .aw-mk { width: 13px; height: 13px; flex: none; }
+#AutoSellWindow .aw-actions { display: flex; align-items: center; gap: 5px; }
+#AutoSellWindow .aw-hiddennote { margin-bottom: 8px; padding: 6px 10px; border-radius: 6px; background: #1b1f26; border: 1px dashed #4b4a46; color: #9d9583; font-size: 11px; }
+#AutoSellWindow .aw-empty { padding: 34px 10px; text-align: center; color: #8f877a; line-height: 1.5; }
+
+/* ---- Editor ---- */
+#AutoSellWindow .aw-editor {
+	flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin: 0 -10px;
+	background: #1b1f26; border-top: 1px solid #6e5c39;
+}
+#AutoSellWindow .aw-ed-head { display: flex; align-items: center; gap: 10px; }
+#AutoSellWindow .aw-ed-icon { width: 36px; height: 36px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: #12161c; border: 1px solid #c9a35a; }
+#AutoSellWindow .aw-ed-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
+#AutoSellWindow .aw-ed-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#AutoSellWindow .aw-ed-name { color: #ffe3a3; font: bold 13px Georgia, serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#AutoSellWindow .aw-ed-sub { color: #8f877a; font-size: 11px; }
+#AutoSellWindow .aw-modes { display: flex; border: 1px solid #4b4a46; border-radius: 6px; overflow: hidden; flex: none; }
+#AutoSellWindow .aw-mode { padding: 5px 12px; border: none; background: #2a2e35; color: #cfc6b4; font: bold 11.5px Arial, sans-serif; cursor: pointer; }
+#AutoSellWindow .aw-mode + .aw-mode { border-left: 1px solid #4b4a46; }
+#AutoSellWindow .aw-mode.on[data-mode="id"] { background: #23384d; color: #a8d2ff; }
+#AutoSellWindow .aw-mode.on[data-mode="sig"] { background: #3b2647; color: #e3b4ff; }
+#AutoSellWindow .aw-mode:disabled { opacity: .35; cursor: default; }
+#AutoSellWindow .aw-ed-hint { color: #b9b09e; font-size: 11px; line-height: 1.4; }
+#AutoSellWindow .aw-ed-warn { color: #ffb3a8; font-weight: bold; font-size: 11.5px; padding: 6px 9px; border-radius: 5px; background: #44282a; border: 1px solid #7a4a43; }
+#AutoSellWindow .aw-ed-fields { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+#AutoSellWindow .aw-ed-fields label:not(.aw-check) { display: flex; flex-direction: column; gap: 3px; color: #9d9583; font-size: 11px; }
+#AutoSellWindow .aw-ed-fields input[type="text"], #AutoSellWindow .aw-ed-fields select {
+	height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4;
+	font: bold 12px Arial, sans-serif; user-select: text; outline: none;
+}
+#AutoSellWindow .aw-ed-fields input[type="text"] { width: 80px; text-align: right; }
+#AutoSellWindow .aw-ed-fields input:focus, #AutoSellWindow .aw-ed-fields select:focus { border-color: #c9a35a; }
+#AutoSellWindow .aw-ed-active { height: 26px; }
+
+#AutoSellWindow .aw-status {
+	flex: none; min-height: 26px; margin: 0 -10px; padding: 5px 12px; border-top: 1px solid #3a3d44; background: #1b1f26;
+	color: #c9c0ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#AutoSellWindow .aw-status.ok { color: #7ee08f; }
+#AutoSellWindow .aw-status.error { color: #ff8f80; }
+
+#AutoSellWindow .aw-resize {
+	position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
+	background: linear-gradient(135deg, transparent 50%, #8f7748 50%, #8f7748 60%, transparent 60%, transparent 70%, #8f7748 70%, #8f7748 80%, transparent 80%);
+}

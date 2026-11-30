@@ -1,0 +1,294 @@
+// =============================================================================
+// Caçadas: respawn dos MVPs como num servidor sempre ligado.
+//
+// Os spawns fixos de MVP foram tirados dos scripts do servidor (tools/gen_mvp.py
+// -> stock-npc-remove.txt + npc/mvpstock/) e quem os spawna é este NPC, com um
+// relógio PERSISTENTE (variáveis globais permanentes, por spawn):
+//   $ccm_n_<chave>   quando nasce (unix, s). <= agora = deve estar vivo
+//   $ccm_d_<chave>   última morte (unix)       $ccm_k_<chave>$  quem matou
+//   $ccm_c_<chave>   abates                     $ccm_s_<chave>   nasceu em
+//   $ccm_x_<chave>   1 = desligado pelo admin   $ccm_m_<chave>   tempo próprio (min, 0 = padrão)
+// Reiniciar o servidor NÃO mata nem ressuscita ninguém: no boot nasce só quem já
+// devia estar vivo; os outros esperam o tempo que falta.
+// Config: $ccm_mul (% do tempo de respawn), $ccm_offclock (1 = o relógio corre
+// com o servidor desligado), $ccm_ann (anunciar quando nasce).
+// Tabela (gerada): F_CCM_Table -> $@ccm_map$/x/y/xs/ys/mob/d1/d2/key$.
+// Pedidos (pela ponte do cacadas_ctrl): "mvpstate" (todos) e "adm_mr*" (admin).
+// =============================================================================
+-	script	cacadas_mvp	-1,{
+	end;
+
+OnInit:
+	callfunc "F_CCM_Table";
+	deletearray $@ccm_gid;
+	$@ccm_rm = 0;
+	if (!$ccm_set) {
+		$ccm_set = 1;
+		$ccm_mul = 100;
+		$ccm_offclock = 1;
+		$ccm_ann = 0;
+	}
+	.@now = gettimetick(2);
+	// Relógio parado com o servidor desligado: empurra quem ainda ia nascer.
+	if (!$ccm_offclock && $ccm_hb > 0 && .@now > $ccm_hb) {
+		.@gap = .@now - $ccm_hb;
+		freeloop(1);
+		for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++) {
+			.@v$ = "$ccm_n_" + $@ccm_key$[.@i];
+			if (getd(.@v$) > $ccm_hb) setd .@v$, getd(.@v$) + .@gap;
+		}
+		freeloop(0);
+	}
+	$ccm_hb = .@now;
+	$ccm_boot = .@now;
+	debugmes "[cacadas_mvp] " + getarraysize($@ccm_mob) + " spawns de MVP sob controle do mod";
+	callfunc "F_CCM_Tick";
+	initnpctimer;
+	end;
+
+OnTimer15000:
+	$ccm_hb = gettimetick(2);
+	callfunc "F_CCM_Tick";
+	initnpctimer;
+	end;
+
+// Aviso "MVP nasceu" para todos online: a janela de Caçadas mostra no topo da tela.
+// $@ccm_nt$ = "mob:mapa,mob:mapa" (montado no F_CCM_Spawn; limpo no começo do ciclo).
+OnNotify:
+	if ($@ccm_nt$ == "") end;
+	addrid(0);
+	dispbottom "@@event cacadas mvp " + $@ccm_nt$;
+	end;
+
+OnMvpDead:
+	.@g = 0;
+	.@who$ = "";
+	if (playerattached()) {
+		.@g = killedgid;
+		.@who$ = strcharinfo(0);
+	}
+	callfunc "F_CCM_Dead", .@g, .@who$;
+	end;
+}
+
+// Índice do spawn cujo monstro vivo é este GID (-1 = nenhum).
+function	script	F_CCM_Find	{
+	for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++)
+		if ($@ccm_gid[.@i] == getarg(0)) return .@i;
+	return -1;
+}
+
+// Tempo até nascer de novo, em segundos (padrão do spawn ou o do admin, × $ccm_mul%).
+function	script	F_CCM_Delay	{
+	.@i = getarg(0);
+	.@k$ = $@ccm_key$[.@i];
+	.@m = getd("$ccm_m_" + .@k$);
+	.@t = (.@m > 0) ? .@m * 60 : $@ccm_d1[.@i];
+	if ($@ccm_d2[.@i] > 0) .@t += rand($@ccm_d2[.@i] + 1);
+	return .@t * $ccm_mul / 100;
+}
+
+// Nasce o MVP do spawn i agora. Devolve o GID (0 = falhou).
+function	script	F_CCM_Spawn	{
+	.@i = getarg(0);
+	.@m$ = $@ccm_map$[.@i];
+	if (getmapusers(.@m$) < 0) return 0;  // mapa não existe neste servidor
+	.@x = $@ccm_x[.@i]; .@y = $@ccm_y[.@i];
+	.@xs = $@ccm_xs[.@i]; .@ys = $@ccm_ys[.@i];
+	deletearray $@mobid;
+	if (.@x > 0 && (.@xs > 0 || .@ys > 0))
+		areamonster .@m$, max(1, .@x - .@xs), max(1, .@y - .@ys), .@x + .@xs, .@y + .@ys, "--ja--", $@ccm_mob[.@i], 1, "cacadas_mvp::OnMvpDead";
+	else
+		monster .@m$, .@x, .@y, "--ja--", $@ccm_mob[.@i], 1, "cacadas_mvp::OnMvpDead";
+	.@g = $@mobid[0];
+	if (.@g < 1) return 0;
+	$@ccm_gid[.@i] = .@g;
+	.@k$ = $@ccm_key$[.@i];
+	setd "$ccm_n_" + .@k$, 0;
+	setd "$ccm_s_" + .@k$, gettimetick(2);
+	$@ccm_nt$ += ($@ccm_nt$ == "" ? "" : ",") + $@ccm_mob[.@i] + ":" + .@m$;
+	if ($ccm_ann) announce "[MVP] " + getmonsterinfo($@ccm_mob[.@i], MOB_NAME) + " apareceu em " + .@m$ + "!", bc_all, 0xFF99D5;
+	return .@g;
+}
+
+// Morte (ou remoção pelo admin) do monstro de um spawn. getarg: GID (0 = procurar), matador.
+function	script	F_CCM_Dead	{
+	.@g = getarg(0);
+	.@i = -1;
+	if (.@g > 0) .@i = callfunc("F_CCM_Find", .@g);
+	if (.@i < 0) {
+		// sem o GID (morte sem jogador): o spawn cujo monstro sumiu
+		for (.@j = 0; .@j < getarraysize($@ccm_mob); .@j++) {
+			if ($@ccm_gid[.@j] > 0 && !unitexists($@ccm_gid[.@j])) { .@i = .@j; break; }
+		}
+		if (.@i < 0) return;
+		.@g = $@ccm_gid[.@i];
+	}
+	$@ccm_gid[.@i] = 0;
+	.@now = gettimetick(2);
+	.@k$ = $@ccm_key$[.@i];
+	if ($@ccm_rm == .@g) {
+		$@ccm_rm = 0;  // removido pelo admin: sem abate, sem loot
+	} else {
+		setd "$ccm_d_" + .@k$, .@now;
+		setd "$ccm_k_" + .@k$ + "$", getarg(1);
+		setd "$ccm_c_" + .@k$, getd("$ccm_c_" + .@k$) + 1;
+	}
+	setd "$ccm_n_" + .@k$, .@now + callfunc("F_CCM_Delay", .@i);
+	return;
+}
+
+// Manda o aviso dos que nasceram (se tem alguém online).
+function	script	F_CCM_Flush	{
+	if ($@ccm_nt$ != "" && getusers(1) > 0) donpcevent "cacadas_mvp::OnNotify";
+	return;
+}
+
+// A cada 15 s (e no boot): nasce quem já pode, e percebe mortes que não avisaram.
+function	script	F_CCM_Tick	{
+	$@ccm_nt$ = "";
+	.@now = gettimetick(2);
+	freeloop(1);
+	for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++) {
+		.@g = $@ccm_gid[.@i];
+		if (.@g > 0) {
+			if (!unitexists(.@g)) callfunc "F_CCM_Dead", .@g, "";
+			continue;
+		}
+		.@k$ = $@ccm_key$[.@i];
+		if (getd("$ccm_x_" + .@k$)) continue;
+		if (getd("$ccm_n_" + .@k$) <= .@now) callfunc "F_CCM_Spawn", .@i;
+	}
+	freeloop(0);
+	callfunc "F_CCM_Flush";
+	return;
+}
+
+// Remove o MVP vivo do spawn i sem loot e sem abate. getarg(1): 1 = começa o respawn.
+function	script	F_CCM_Remove	{
+	.@i = getarg(0);
+	.@g = $@ccm_gid[.@i];
+	if (.@g < 1) return 0;
+	.@m$ = $@ccm_map$[.@i];
+	.@f1 = getmapflag(.@m$, MF_NOMOBLOOT);
+	.@f2 = getmapflag(.@m$, MF_NOMVPLOOT);
+	if (!.@f1) setmapflag .@m$, MF_NOMOBLOOT;
+	if (!.@f2) setmapflag .@m$, MF_NOMVPLOOT;
+	$@ccm_rm = .@g;
+	if (unitexists(.@g)) unitkill .@g;
+	if (!.@f1) removemapflag .@m$, MF_NOMOBLOOT;
+	if (!.@f2) removemapflag .@m$, MF_NOMVPLOOT;
+	if ($@ccm_gid[.@i] == .@g) {  // o evento não rodou: fecha à mão
+		$@ccm_gid[.@i] = 0;
+		$@ccm_rm = 0;
+		setd "$ccm_n_" + $@ccm_key$[.@i], gettimetick(2) + callfunc("F_CCM_Delay", .@i);
+	}
+	if (!getarg(1)) setd "$ccm_n_" + $@ccm_key$[.@i], gettimetick(2);
+	return 1;
+}
+
+// Nome sem os separadores do protocolo.
+function	script	F_CCM_Clean	{
+	return replacestr(replacestr(replacestr(getarg(0), ":", " "), "~", " "), "|", " ");
+}
+
+// Estado de todos: "ok|agora|i:mob:mapa:estado:nasce:morte:abates:matador:nasceu~..."
+// estado: 1 vivo, 0 morto (esperando), 2 desligado, 3 mapa inexistente.
+function	script	F_CCM_State	{
+	.@now = gettimetick(2);
+	.@o$ = "";
+	freeloop(1);
+	for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++) {
+		.@k$ = $@ccm_key$[.@i];
+		.@st = 0;
+		if ($@ccm_gid[.@i] > 0) .@st = 1;
+		else if (getd("$ccm_x_" + .@k$)) .@st = 2;
+		else if (getmapusers($@ccm_map$[.@i]) < 0) .@st = 3;
+		.@o$ += (.@i ? "~" : "") + .@i + ":" + $@ccm_mob[.@i] + ":" + $@ccm_map$[.@i] + ":" + .@st
+			+ ":" + getd("$ccm_n_" + .@k$) + ":" + getd("$ccm_d_" + .@k$) + ":" + getd("$ccm_c_" + .@k$)
+			+ ":" + callfunc("F_CCM_Clean", getd("$ccm_k_" + .@k$ + "$")) + ":" + getd("$ccm_s_" + .@k$);
+		if (getarg(0, 0))  // admin: + x, y, área, tempo padrão (s), variação, tempo próprio (min)
+			.@o$ += ":" + $@ccm_x[.@i] + ":" + $@ccm_y[.@i] + ":" + $@ccm_xs[.@i] + ":" + $@ccm_ys[.@i]
+				+ ":" + $@ccm_d1[.@i] + ":" + $@ccm_d2[.@i] + ":" + getd("$ccm_m_" + .@k$);
+	}
+	freeloop(0);
+	return "ok|" + .@now + "|" + .@o$;
+}
+
+// Painel Admin (o cacadas_ctrl já conferiu o acesso). getarg: op, "args".
+function	script	F_CCM_Admin	{
+	.@op$ = getarg(0);
+	deletearray .@p$;
+	explode(.@p$, getarg(1), " ");
+	.@n = getarraysize($@ccm_mob);
+	.@i = atoi(.@p$[0]);
+	if (.@op$ == "adm_mr") {
+		return callfunc("F_CCM_State", 1) + "|" + $ccm_mul + "|" + $ccm_offclock + "|" + $ccm_ann + "|" + $ccm_boot;
+	}
+	if (.@op$ == "adm_mr_cfg") {
+		$ccm_mul = cap_value(atoi(.@p$[0]), 0, 1000);
+		$ccm_offclock = (atoi(.@p$[1]) != 0);
+		$ccm_ann = (atoi(.@p$[2]) != 0);
+		return "ok|cfg";
+	}
+	if (.@op$ == "adm_mr_all") {
+		// spawn = todos os mortos nascem agora; stats = zera mortes/abates/matador
+		freeloop(1);
+		for (.@j = 0; .@j < .@n; .@j++) {
+			.@k$ = $@ccm_key$[.@j];
+			if (.@p$[0] == "stats") {
+				setd "$ccm_d_" + .@k$, 0;
+				setd "$ccm_c_" + .@k$, 0;
+				setd "$ccm_k_" + .@k$ + "$", "";
+			} else if ($@ccm_gid[.@j] < 1) {
+				setd "$ccm_n_" + .@k$, 0;
+			}
+		}
+		freeloop(0);
+		callfunc "F_CCM_Tick";
+		return "ok|all";
+	}
+	if (.@i < 0 || .@i >= .@n || .@p$[0] == "") return "err|Spawn inválido.";
+	.@k$ = $@ccm_key$[.@i];
+	if (.@op$ == "adm_mr_spawn") {
+		if ($@ccm_gid[.@i] > 0) return "err|Esse MVP já está vivo.";
+		if (getmapusers($@ccm_map$[.@i]) < 0) return "err|O mapa " + $@ccm_map$[.@i] + " não existe neste servidor.";
+		$@ccm_nt$ = "";
+		if (callfunc("F_CCM_Spawn", .@i) < 1) return "err|Não consegui spawnar.";
+		callfunc "F_CCM_Flush";
+		return "ok|spawn";
+	}
+	if (.@op$ == "adm_mr_remove") {
+		// args: i [0|1] -> 1 = começa a contar o respawn, 0 = fica pronto pra nascer
+		if (!callfunc("F_CCM_Remove", .@i, (.@p$[1] != "0"))) return "err|Esse MVP não está vivo.";
+		return "ok|remove";
+	}
+	if (.@op$ == "adm_mr_toggle") {
+		if (getd("$ccm_x_" + .@k$)) {
+			setd "$ccm_x_" + .@k$, 0;
+		} else {
+			setd "$ccm_x_" + .@k$, 1;
+			callfunc "F_CCM_Remove", .@i, 0;
+		}
+		callfunc "F_CCM_Tick";
+		return "ok|toggle";
+	}
+	if (.@op$ == "adm_mr_delay") {
+		setd "$ccm_m_" + .@k$, cap_value(atoi(.@p$[1]), 0, 100000);
+		return "ok|delay";
+	}
+	if (.@op$ == "adm_mr_next") {
+		// morto: nasce daqui a N minutos (0 = agora)
+		if ($@ccm_gid[.@i] > 0) return "err|Esse MVP está vivo.";
+		setd "$ccm_n_" + .@k$, gettimetick(2) + cap_value(atoi(.@p$[1]), 0, 100000) * 60;
+		callfunc "F_CCM_Tick";
+		return "ok|next";
+	}
+	if (.@op$ == "adm_mr_go") {
+		.@x = $@ccm_x[.@i]; .@y = $@ccm_y[.@i];
+		if (getmapusers($@ccm_map$[.@i]) < 0) return "err|Mapa inexistente.";
+		// responde antes do warp (no carregamento do mapa a resposta se perderia)
+		return "warp|" + $@ccm_map$[.@i] + "|" + .@x + "|" + .@y;
+	}
+	return "err|Pedido desconhecido.";
+}

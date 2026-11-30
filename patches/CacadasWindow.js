@@ -27,7 +27,7 @@ import Camera from 'Renderer/Camera.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
-import { fmt, el, mobName, mapName, parseHunt, huntTitle, minimap, itemIconImg, showItemInfo, RACES, SIZES, elementName, elementWeak } from './CacadasShared.js';
+import { fmt, el, mobName, mapName, parseHunt, huntTitle, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak } from './CacadasShared.js';
 import CacadasAdmin from './CacadasAdmin.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
@@ -170,6 +170,7 @@ function listOf(t) {
 	if (t === 'active') return state.active;
 	if (t === 'week') return week.entries;
 	if (t === 'frag') return week.frags;
+	if (t === 'mvp') return mvpData.list;
 	return [];
 }
 function currentList() { return listOf(tab); }
@@ -206,7 +207,7 @@ async function refreshWeek({ quiet = true } = {}) {
  * ter OUTRA caçada (ou nenhuma): sincroniza o detalhe (sprite/rótulo) com ela.
  */
 function syncSelection(beforeRaw) {
-	if (selected.tab !== tab || tab === 'frag') return;
+	if (selected.tab !== tab || tab === 'frag' || tab === 'mvp') return;
 	let h = selectedHunt();
 	if (!h) {  // a posição esvaziou: vai para a primeira da lista
 		const first = currentList().findIndex(Boolean);
@@ -285,6 +286,7 @@ function draw() {
 	const canTrade = week.frags.filter(f => f.n >= week.need).length;
 	$('.cw-tab[data-tab="frag"] .count').textContent = String(week.frags.length);
 	$('.cw-tab[data-tab="frag"]').classList.toggle('alert', canTrade > 0);
+	$('.cw-tab[data-tab="mvp"] .count').textContent = mvpData.loaded ? String(mvpData.list.length) : '·';
 	root().querySelectorAll('.cw-tab').forEach(t => t.classList.toggle('selected', t.dataset.tab === tab));
 	$('.cw-done').textContent = `Concluídas: ${fmt(state.done)}`;
 	$('.cw-admin').style.display = state.admin ? '' : 'none';
@@ -297,7 +299,8 @@ function draw() {
 function drawClock() {
 	const c = $('.cw-clock');
 	if (!c) return;
-	if (tab === 'week' || tab === 'frag') c.textContent = week.key ? `Nova semana em ${weekCountdown()}` : '';
+	if (tab === 'mvp') c.textContent = '';
+	else if (tab === 'week' || tab === 'frag') c.textContent = week.key ? `Nova semana em ${weekCountdown()}` : '';
 	else c.textContent = state.day ? `Novo quadro em ${countdown()}` : '';
 }
 
@@ -306,6 +309,7 @@ function drawList() {
 	list.replaceChildren();
 	thumbs = [];  // as miniaturas são recriadas junto com os cartões
 	if (tab === 'frag') { drawFragList(list); return; }
+	if (tab === 'mvp') { const st = list.scrollTop; drawMvpList(list); list.scrollTop = st; return; }
 	const items = currentList();
 	let shown = 0;
 	const split = mvpSplit(tab);
@@ -395,14 +399,14 @@ function drawList() {
 }
 
 function selectedHunt() {
-	if (selected.tab !== tab || tab === 'frag') return null;
+	if (selected.tab !== tab || tab === 'frag' || tab === 'mvp') return null;
 	return listOf(tab)[selected.index] || null;
 }
 
 function select(whichTab, index) {
 	selected = { tab: whichTab, index };
-	if (whichTab === 'frag') {
-		setSprite(week.frags[index]?.mob || 0);
+	if (whichTab === 'frag' || whichTab === 'mvp') {
+		setSprite((whichTab === 'frag' ? week.frags[index] : mvpData.list[index])?.mob || 0);
 		drawList();
 		drawDetail();
 		return;
@@ -414,7 +418,9 @@ function select(whichTab, index) {
 }
 
 function drawDetail() {
+	setCardArt(0);
 	if (tab === 'frag') { drawFragDetail(); return; }
+	if (tab === 'mvp') { drawMvpDetail(); return; }
 	const box = $('.cw-detail');
 	const h = selectedHunt();
 	box.classList.toggle('empty', !h);
@@ -902,6 +908,7 @@ async function wsend(op, index, okText) {
 
 // ---- Fragmentos de MVP (por conta) ----
 function drawFragList(list) {
+	if (!mvpData.loaded) loadMvps();
 	if (!week.frags.length) {
 		list.append(el('div', 'cw-empty', `Nenhum fragmento ainda. Semanais com MVP como chefe dão fragmentos dele; ${week.need} fragmentos trocam pelo card do MVP.`));
 		return;
@@ -913,7 +920,7 @@ function drawFragList(list) {
 		const row = el('div', 'cw-card-prog');
 		row.append(bar(Math.min(f.n, week.need), week.need), el('span', '', `${f.n}/${week.need}`));
 		body.append(row);
-		card.append(body);
+		card.append(cardIcon(mvpCard(f.mob)), body);
 		if (f.n >= week.need) card.append(el('span', 'cw-kind wk s3', 'Trocar'));
 		card.addEventListener('click', () => select('frag', index));
 		list.append(card);
@@ -931,7 +938,10 @@ function drawFragDetail() {
 	$('.cw-stage').classList.remove('map-only');
 	if (!f) { $('.cw-stage-label').textContent = 'Escolha um MVP na lista.'; setSprite(0); return; }
 	$('.cw-stage-label').textContent = `MVP ${mobName(f.mob)}`;
+	const fc = mvpCard(f.mob);
+	setCardArt(fc);
 	body.append(el('div', 'cw-detail-title', `Fragmentos de ${mobName(f.mob)}`));
+	if (fc) body.append(cardLine(fc));
 	body.append(el('div', 'cw-detail-where', 'Guardados na conta: valem para todos os seus personagens.'));
 	const row = el('div', 'cw-card-prog');
 	row.append(bar(Math.min(f.n, week.need), week.need), el('span', '', `${f.n}/${week.need}`));
@@ -944,7 +954,436 @@ function drawFragDetail() {
 		} catch (error) { message(error.message, 'error'); }
 	});
 	trade.disabled = f.n < week.need;
-	actions.append(trade);
+	const see = el('button', 'cw-btn go', 'Ver na aba MVPs');
+	see.addEventListener('click', () => openMvp(f.mob));
+	actions.append(see, trade);
+}
+
+// ---------------------------------------------------------------------------
+// Carta do MVP: ícone (tooltip + clique direito) e ilustração no palco
+// ---------------------------------------------------------------------------
+function cardIcon(id, className = 'cw-frag-card') {
+	const box = el('span', className + (id ? '' : ' none'));
+	if (!id) { box.title = 'Este MVP não tem carta'; return box; }
+	box.append(itemIconImg(id, 'cw-frag-card-img'));
+	ItemTooltip.attach(box, id);
+	box.addEventListener('contextmenu', event => { ItemTooltip.hide(); showItemInfo(id, event); });
+	return box;
+}
+function cardLine(id) {
+	const line = el('div', 'cw-card-line');
+	line.append(cardIcon(id), el('span', '', DB.getItemInfo(id)?.identifiedDisplayName || `Item #${id}`),
+		el('small', '', 'passe o mouse: efeito · clique direito: descrição'));
+	return line;
+}
+let cardArtId = 0;
+function setCardArt(id) {
+	cardArtId = id || 0;
+	const img = $('.cw-card-art');
+	const stage = $('.cw-stage');
+	if (!img || !stage) return;
+	stage.classList.toggle('card', !!id);
+	img.removeAttribute('src');
+	img.oncontextmenu = id ? event => showItemInfo(id, event) : null;
+	if (!id) return;
+	cardArt(id).then(url => { if (cardArtId === id && url) img.src = url; });
+}
+
+// ---------------------------------------------------------------------------
+// Aba MVPs: todos os MVPs, onde nascem, ficha, drops, carta e teleporte
+// ---------------------------------------------------------------------------
+let mvpData = { loaded: false, need: 5, tp: false, cost: 0, list: [], byMob: new Map() };
+let mvpLoading = null;
+let mvpQuery = '';
+const mvpMapSel = new Map();   // mob -> mapa escolhido no detalhe
+function loadMvps() {
+	if (mvpData.loaded || mvpLoading || !ask) return mvpLoading || Promise.resolve();
+	mvpLoading = Promise.resolve(ask(CMD, 'mvps', 15000)).then(text => {
+		const p = String(text).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+		const list = (p[4] || '').split('~').filter(Boolean).map(t => {
+			const [mob, lv, card, sp = ''] = t.split(':');
+			const maps = sp.split(';').filter(Boolean).map(x => { const [map, qty] = x.split('='); return { map, qty: +qty || 1 }; });
+			return { mob: +mob, lv: +lv, card: +card, maps };
+		}).sort((a, b) => (b.maps.length > 0) - (a.maps.length > 0) || a.lv - b.lv || mobName(a.mob).localeCompare(mobName(b.mob)));
+		mvpData = { loaded: true, need: +p[1] || 5, tp: p[2] === '1', cost: +p[3] || 0, list, byMob: new Map(list.map(m => [m.mob, m])) };
+		if (CacadasWindow.__active) {
+			if (tab === 'mvp' && selected.tab === 'mvp' && selected.index < 0) { selected = { tab: 'mvp', index: 0 }; setSprite(list[0]?.mob || 0); }
+			draw();
+		}
+	}).catch(error => { if (tab === 'mvp') message(error.message, 'error'); })
+		.finally(() => { mvpLoading = null; });
+	return mvpLoading;
+}
+// Respawn (npc/cacadas_mvp.txt): estado de cada spawn de MVP, relógio do servidor.
+let mvpState = { at: 0, offset: 0, rows: [] };   // offset = agora do servidor - agora local (s)
+let mvpStateLoading = null;
+function loadMvpState(force = false) {
+	if (!ask || mvpStateLoading) return mvpStateLoading || Promise.resolve();
+	if (!force && Date.now() - mvpState.at < 20000) return Promise.resolve();
+	mvpStateLoading = Promise.resolve(ask(CMD, 'mvpstate', 10000)).then(text => {
+		const p = String(text).split('|');
+		if (p[0] !== 'ok') return;
+		const rows = (p[2] || '').split('~').filter(Boolean).map(t => {
+			const f = t.split(':');
+			return { i: +f[0], mob: +f[1], map: f[2], st: +f[3], next: +f[4], death: +f[5], kills: +f[6], killer: f[7] || '', born: +f[8] };
+		});
+		mvpState = { at: Date.now(), offset: (+p[1] || 0) - Date.now() / 1000, rows };
+		if (CacadasWindow.__active && tab === 'mvp') { drawList(); drawDetail(); }
+		CacadasMvpTracker.update();
+	}).catch(() => {}).finally(() => { mvpStateLoading = null; });
+	return mvpStateLoading;
+}
+function serverNow() { return Date.now() / 1000 + mvpState.offset; }
+function dur(sec) {
+	sec = Math.max(0, Math.round(sec));
+	if (sec < 60) return `${sec} s`;
+	const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+	if (d) return `${d}d ${h % 24}h`;
+	if (h) return `${h}h ${String(m % 60).padStart(2, '0')}min`;
+	return `${m} min`;
+}
+function spawnsOf(mob, map) { return mvpState.rows.filter(r => r.mob === mob && (!map || r.map === map)); }
+/** Resumo de um conjunto de spawns: {cls, text}. */
+function respawnBadge(rows) {
+	if (!rows.length) return null;
+	const alive = rows.filter(r => r.st === 1).length;
+	if (alive) return { cls: 'alive', text: rows.length > 1 ? `Vivo ${alive}/${rows.length}` : 'Vivo' };
+	const waiting = rows.filter(r => r.st === 0);
+	if (!waiting.length) return { cls: 'off', text: 'Desligado' };
+	const left = Math.min(...waiting.map(r => r.next)) - serverNow();
+	return left <= 15 ? { cls: 'soon', text: 'Nascendo...' } : { cls: 'dead', text: `Nasce em ${dur(left)}` };
+}
+function respawnInfo(rows) {
+	const box = el('div', 'cw-respawn');
+	if (!rows.length) { box.append(el('div', 'cw-note', mvpState.at ? 'Este spawn não é controlado pelo mod.' : 'Lendo o respawn...')); return box; }
+	const now = serverNow();
+	for (const r of rows) {
+		const line = el('div', 'cw-respawn-row');
+		const b = respawnBadge([r]);
+		line.append(el('span', 'cw-rs ' + b.cls, b.text));
+		const info = [];
+		if (r.st === 1 && r.born) info.push(`nasceu há ${dur(now - r.born)}`);
+		if (r.death) info.push(`última morte há ${dur(now - r.death)}${r.killer ? ` (por ${r.killer})` : ''}`);
+		info.push(`${fmt(r.kills)} abate(s)`);
+		line.append(el('span', 'cw-respawn-txt', info.join(' · ')));
+		box.append(line);
+	}
+	return box;
+}
+// ---- Favoritos (por conta do jogo neste PC), aviso e rastreador ----
+const mvpPrefs = Preferences.get('CacadasMvp', { fav: [], notify: 'all', trackHidden: false, collapsed: false, x: 12, y: 430 }, 1.0);
+if (!Array.isArray(mvpPrefs.fav)) mvpPrefs.fav = [];
+function isFav(mob) { return mvpPrefs.fav.includes(mob); }
+function toggleFav(mob) {
+	mvpPrefs.fav = isFav(mob) ? mvpPrefs.fav.filter(x => x !== mob) : [...mvpPrefs.fav, mob];
+	mvpPrefs.save?.();
+	CacadasMvpTracker.update();
+	if (CacadasWindow.__active && tab === 'mvp') { drawList(); drawDetail(); }
+}
+function starButton(mob) {
+	const b = el('span', 'cw-star' + (isFav(mob) ? ' on' : ''), isFav(mob) ? '★' : '☆');
+	b.title = isFav(mob) ? 'Tirar dos favoritos' : 'Favoritar: fica no topo e no rastreador de MVPs';
+	b.addEventListener('click', event => { event.stopPropagation(); toggleFav(mob); });
+	return b;
+}
+/** Abre a janela na aba MVPs, no MVP pedido (clique no rastreador). */
+CacadasWindow.openMvp = function (mob) {
+	this.open();
+	openMvp(mob);
+};
+
+// Aviso no topo central da tela ("MVP nasceu"). DOM próprio, fora das janelas.
+let toastHost = null;
+function toastBox() {
+	if (toastHost?.isConnected) return toastHost.shadowRoot.querySelector('.box');
+	toastHost = document.createElement('div');
+	toastHost.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:2147483000;pointer-events:none';
+	const sh = toastHost.attachShadow({ mode: 'open' });
+	sh.innerHTML = `<style>
+.box{display:flex;flex-direction:column;align-items:center;gap:6px}
+.t{pointer-events:auto;cursor:pointer;display:flex;align-items:center;gap:10px;min-width:300px;max-width:560px;padding:9px 16px 9px 12px;
+ font:13px Arial,sans-serif;color:#f3ead6;background:linear-gradient(#3a2440f2,#241a2af2);border:1px solid #ff9ad5;border-radius:9px;
+ box-shadow:0 0 18px #ff6ac066,0 6px 18px #000a;animation:in .35s ease-out;transition:opacity .5s,transform .5s}
+.t.fav{border-color:#ffd56a;box-shadow:0 0 20px #ffd56a77,0 6px 18px #000a}
+.t.out{opacity:0;transform:translateY(-12px)}
+.t .ic{font-size:22px;color:#ff9ad5}.t.fav .ic{color:#ffd56a}
+.t b{color:#ffe3a3;font:bold 14px Georgia,serif}
+.t small{display:block;color:#c9c0ad;font-size:11px;margin-top:1px}
+@keyframes in{from{opacity:0;transform:translateY(-16px) scale(.96)}to{opacity:1;transform:none}}
+</style><div class="box"></div>`;
+	document.body.append(toastHost);
+	return sh.querySelector('.box');
+}
+function mvpToast(mob, map) {
+	const box = toastBox();
+	const fav = isFav(mob);
+	const t = document.createElement('div');
+	t.className = 't' + (fav ? ' fav' : '');
+	t.innerHTML = '<span class="ic"></span><div><b></b><small></small></div>';
+	t.querySelector('.ic').textContent = fav ? '★' : '☠';
+	t.querySelector('b').textContent = `${mobName(mob)} nasceu!`;
+	t.querySelector('small').textContent = `${mapName(map)} · clique para ver`;
+	t.addEventListener('click', () => { t.remove(); CacadasWindow.openMvp(mob); });
+	box.append(t);
+	while (box.children.length > 4) box.firstChild.remove();
+	setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 600); }, 9000);
+}
+/** Aviso do servidor: "mob:mapa,mob:mapa". */
+function onMvpSpawned(text) {
+	const list = String(text || '').split(',').filter(Boolean).map(x => { const [mob, map] = x.split(':'); return { mob: +mob, map }; });
+	const now = serverNow();
+	for (const { mob, map } of list) {
+		for (const r of mvpState.rows) if (r.mob === mob && r.map === map && r.st === 0) { r.st = 1; r.born = now; }
+		if (mvpPrefs.notify !== 'fav' || isFav(mob)) mvpToast(mob, map);
+	}
+	CacadasMvpTracker.update();
+	if (CacadasWindow.__active && tab === 'mvp') { drawList(); drawDetail(); }
+	setTimeout(() => loadMvpState(true), 1500);
+}
+
+function mvpCard(mob) { return mvpData.byMob.get(mob)?.card || 0; }
+function fragsOf(mob) { return week.frags.find(f => f.mob === mob)?.n || 0; }
+function mvpMatches(m, q) {
+	if (!q) return true;
+	q = q.toLowerCase();
+	if (mobName(m.mob).toLowerCase().includes(q) || String(m.mob) === q || String(m.lv) === q) return true;
+	return m.maps.some(x => x.map.toLowerCase().includes(q) || mapName(x.map).toLowerCase().includes(q));
+}
+/** Abre a aba MVPs já no MVP pedido (vindo dos Fragmentos). */
+function openMvp(mob) {
+	tab = 'mvp';
+	mvpQuery = '';
+	loadMvps().then(() => {
+		const i = mvpData.list.findIndex(m => m.mob === mob);
+		select('mvp', i);
+		draw();
+	});
+	draw();
+}
+function drawMvpList(list) {
+	loadMvpState();
+	if (!mvpData.loaded) {
+		list.append(el('div', 'cw-empty', ask ? 'Lendo os MVPs...' : 'Servidor indisponível.'));
+		loadMvps();
+		return;
+	}
+	const search = el('input', 'cw-search');
+	search.placeholder = 'Buscar por MVP, mapa ou nível...';
+	search.value = mvpQuery;
+	// opções: aviso de nascimento e rastreador
+	const opts = el('div', 'cw-mvp-opts');
+	const onlyFav = el('input');
+	onlyFav.type = 'checkbox';
+	onlyFav.checked = mvpPrefs.notify === 'fav';
+	onlyFav.addEventListener('change', () => { mvpPrefs.notify = onlyFav.checked ? 'fav' : 'all'; mvpPrefs.save?.(); });
+	const lab = el('label', 'cw-mvp-check');
+	lab.title = 'Quando um MVP nasce aparece um aviso no topo da tela. Marcado: só dos favoritos.';
+	lab.append(onlyFav, el('span', '', 'Avisar só dos favoritos'));
+	const trk = el('button', 'cw-btn small' + (mvpPrefs.trackHidden ? '' : ' on'), 'Rastreador de MVPs');
+	trk.title = 'Janela flutuante com o respawn dos MVPs favoritos';
+	trk.addEventListener('click', () => { CacadasMvpTracker.setHidden(!mvpPrefs.trackHidden); drawList(); });
+	opts.append(lab, trk);
+	const rows = el('div', 'cw-mvp-rows');
+	const empty = el('div', 'cw-empty', 'Nenhum MVP encontrado.');
+	const order = [
+		...mvpData.list.map((m, index) => ({ m, index, sec: 'fav' })).filter(x => isFav(x.m.mob)),
+		...mvpData.list.map((m, index) => ({ m, index, sec: m.maps.length ? '1' : '0' })).filter(x => !isFav(x.m.mob))
+	];
+	const SECTIONS = {
+		fav: ['★ Favoritos', 'no topo e no rastreador de MVPs', 'fav'],
+		1: ['Nascem em mapas', 'ordem por nível · ☆ favorita', ''],
+		0: ['Só invocados', 'eventos, invocações e chefes de caçada', 'common']
+	};
+	let lastSec = null;
+	for (const { m, index, sec } of order) {
+		if (lastSec !== sec) {
+			lastSec = sec;
+			const [title, sub, cls] = SECTIONS[sec];
+			const head = el('div', 'cw-section' + (cls ? ' ' + cls : ''));
+			head.append(el('span', '', title), el('small', '', sub));
+			head.dataset.section = sec;
+			rows.append(head);
+		}
+		const spawns = m.maps.length > 0;
+		const card = el('button', 'cw-card mvp-row' + (selected.tab === 'mvp' && selected.index === index ? ' selected' : '') + (spawns ? '' : ' done') + (sec === 'fav' ? ' fav' : ''));
+		card.dataset.section = sec;
+		card.append(starButton(m.mob));
+		const body = el('div', 'cw-card-body');
+		const title = el('div', 'cw-card-title');
+		title.append(el('span', '', mobName(m.mob)));
+		body.append(title);
+		const where = el('div', 'cw-card-where');
+		where.append(el('span', 'cw-lv', `Nv ${m.lv}`));
+		where.append(el('span', 'cw-mapname', spawns
+			? (m.maps.length === 1 ? mapName(m.maps[0].map) : `${m.maps.length} mapas: ${m.maps.map(x => x.map).join(', ')}`)
+			: 'não nasce sozinho'));
+		body.append(where);
+		card.append(cardIcon(m.card), body);
+		const fr = fragsOf(m.mob);
+		if (fr) card.append(el('span', 'cw-kind wk' + (fr >= week.need ? ' s3' : ''), `${fr}/${week.need}`));
+		const rb = respawnBadge(spawnsOf(m.mob));
+		if (rb) card.append(el('span', 'cw-rs ' + rb.cls, rb.text));
+		card.addEventListener('click', () => select('mvp', index));
+		card._mvp = m;
+		rows.append(card);
+	}
+	const filter = () => {
+		const q = mvpQuery.trim();
+		let n = 0;
+		const seen = {};
+		for (const c of rows.querySelectorAll('.mvp-row')) {
+			const ok = mvpMatches(c._mvp, q);
+			c.style.display = ok ? '' : 'none';
+			if (ok) { n++; seen[c.dataset.section] = 1; }
+		}
+		for (const hd of rows.querySelectorAll('.cw-section')) hd.style.display = seen[hd.dataset.section] ? '' : 'none';
+		empty.style.display = n ? 'none' : '';
+	};
+	search.addEventListener('input', () => { mvpQuery = search.value; filter(); });
+	list.append(search, opts, rows, empty);
+	filter();
+}
+// drops: "item:chance" (chance em 1/10000)
+const dropCache = new Map();
+function loadDrops(mob) {
+	if (!dropCache.has(mob)) {
+		const p = (ask ? Promise.resolve(ask(CMD, `mobdrops ${mob}`, 8000)) : Promise.reject(Error('sem servidor')))
+			.then(text => {
+				const r = String(text).split('|');
+				if (r[0] !== 'ok') return [];
+				return (r[2] || '').split(',').filter(Boolean).map(t => { const [id, rate] = t.split(':').map(Number); return { id, rate }; });
+			})
+			.catch(() => { dropCache.delete(mob); return []; });
+		dropCache.set(mob, p);
+	}
+	return dropCache.get(mob);
+}
+function pct(rate) {
+	const v = rate / 100;
+	return v >= 10 ? `${Math.round(v)}%` : v >= 1 ? `${v.toFixed(1).replace('.', ',')}%` : `${v.toFixed(2).replace('.', ',')}%`;
+}
+function mvpDrops(m) {
+	const box = el('div', 'cw-drops');
+	box.append(el('div', 'cw-note', 'Lendo os drops...'));
+	loadDrops(m.mob).then(list => {
+		if (!list.length) { box.replaceChildren(el('div', 'cw-note', 'Sem drops.')); return; }
+		box.replaceChildren();
+		for (const d of list) {
+			const chip = el('span', 'cw-drop' + (d.id === m.card ? ' card' : ''));
+			chip.append(itemIconImg(d.id), el('span', 'cw-drop-name', DB.getItemInfo(d.id)?.identifiedDisplayName || `#${d.id}`), el('b', '', pct(d.rate)));
+			ItemTooltip.attach(chip, d.id);
+			chip.addEventListener('contextmenu', event => { ItemTooltip.hide(); showItemInfo(d.id, event); });
+			box.append(chip);
+		}
+	});
+	return box;
+}
+function mapInfo(map, mvp) {
+	const box = el('div', 'cw-mapinfo');
+	box.append(el('div', 'cw-note', 'Lendo os dados do mapa...'));
+	loadMapMobs(map).then(list => {
+		box.replaceChildren();
+		const head = el('div', 'cw-detail-meta');
+		if (list.length) {
+			const lo = Math.min(...list.map(m => m.lv)), hi = Math.max(...list.map(m => m.lv));
+			head.append(el('span', 'cw-lv', lo === hi ? `Monstros Nv ${lo}` : `Monstros Nv ${lo}–${hi}`),
+				el('span', 'cw-lv', `${fmt(list.reduce((s, m) => s + m.qty, 0))} no mapa`));
+		}
+		head.append(el('span', 'cw-lv mvpq', `${mvp.qty}× ${mobName(mvp.mob)}`));
+		box.append(head);
+		if (!list.length) { box.append(el('div', 'cw-note', 'Sem lista de monstros comuns para este mapa (só o MVP e poucos lacaios).')); return; }
+		loadMobs(list.map(m => m.id));
+		const grid = el('div', 'cw-map-mobs');
+		for (const m of list) {
+			const row = el('button', 'cw-map-mob');
+			if (m.id === spriteMob) row.classList.add('selected');
+			row.append(el('span', 'cw-obj-name', mobName(m.id)), el('span', 'cw-lv', `Nv ${m.lv}`), el('span', 'cw-obj-count', `${m.qty}×`));
+			row.addEventListener('click', () => { hideMobTip(); setSprite(m.id); drawDetail(); });
+			mobTip(row, m.id);
+			grid.append(row);
+		}
+		box.append(grid);
+	});
+	return box;
+}
+function drawMvpDetail() {
+	const box = $('.cw-detail');
+	const m = selected.tab === 'mvp' ? mvpData.list[selected.index] : null;
+	box.classList.toggle('empty', !m);
+	const body = $('.cw-detail-body');
+	body.replaceChildren();
+	const actions = $('.cw-detail-actions');
+	actions.replaceChildren();
+	$('.cw-stage-map').replaceChildren();
+	$('.cw-stage').classList.remove('map-only');
+	hideMobTip();
+	if (!m) { $('.cw-stage-label').textContent = mvpData.loaded ? 'Escolha um MVP na lista.' : 'Lendo os MVPs...'; setSprite(0); return; }
+	const mapSel = m.maps.find(x => x.map === mvpMapSel.get(m.mob)) || m.maps[0] || null;
+	$('.cw-stage-label').textContent = spriteMob && spriteMob !== m.mob
+		? `${mobName(spriteMob)}${mobCache.get(mobKey(spriteMob))?.lv ? ` · Nv ${mobCache.get(mobKey(spriteMob)).lv}` : ''}`
+		: `MVP ${mobName(m.mob)} · Nv ${m.lv}`;
+	if (mapSel) $('.cw-stage-map').append(minimap(mapSel.map, 'cw-stage-minimap'));
+
+	{
+		const t = el('div', 'cw-detail-title');
+		t.append(starButton(m.mob), document.createTextNode(mobName(m.mob)));
+		body.append(t);
+	}
+	body.append(el('div', 'cw-detail-where', m.maps.length ? `Nasce em ${m.maps.length} mapa(s)` : 'Não nasce sozinho: só por invocação, evento ou chefe de caçada.'));
+	if (spriteMob !== m.mob) {
+		const back = el('button', 'cw-btn small', `◂ Voltar ao ${mobName(m.mob)}`);
+		back.addEventListener('click', () => { setSprite(m.mob); drawDetail(); });
+		body.append(back);
+	}
+	body.append(el('div', 'cw-heading', 'Ficha'));
+	body.append(bossStats(m.mob, ''));
+	if (m.card) {
+		body.append(el('div', 'cw-heading', 'Carta'));
+		const line = cardLine(m.card);
+		const fr = fragsOf(m.mob);
+		line.append(el('span', 'cw-kind wk' + (fr >= week.need ? ' s3' : ''), `Fragmentos ${fr}/${week.need}`));
+		body.append(line);
+	}
+	if (m.maps.length) {
+		body.append(el('div', 'cw-heading', 'Onde nasce'));
+		const maps = el('div', 'cw-mvp-maps');
+		for (const x of m.maps) {
+			const b = el('button', 'cw-mvp-map' + (x === mapSel ? ' selected' : ''));
+			const name = el('span', 'cw-obj-name');
+			name.append(el('span', '', mapName(x.map)));
+			const xb = respawnBadge(spawnsOf(m.mob, x.map));
+			if (xb) name.append(el('span', 'cw-rs small ' + xb.cls, xb.text));
+			b.append(minimap(x.map, 'cw-mvp-map-mini'), name, el('span', 'cw-obj-count', `${x.qty}×`));
+			b.addEventListener('click', () => { mvpMapSel.set(m.mob, x.map); drawDetail(); });
+			b.addEventListener('dblclick', () => mvpWarp(m, x.map));
+			maps.append(b);
+		}
+		body.append(maps);
+		body.append(el('div', 'cw-heading', `Respawn em ${mapSel.map}`));
+		body.append(respawnInfo(spawnsOf(m.mob, mapSel.map)));
+		body.append(el('div', 'cw-heading', `Mapa ${mapSel.map}`));
+		body.append(mapInfo(mapSel.map, { mob: m.mob, qty: mapSel.qty }));
+	}
+	body.append(el('div', 'cw-heading', 'Drops'));
+	body.append(mvpDrops(m));
+
+	if (mapSel) {
+		const go = el('button', 'cw-btn go', `Teleportar para ${mapSel.map}${mvpData.cost ? ` (${compact(mvpData.cost)} z)` : ''}`);
+		go.disabled = !mvpData.tp;
+		go.title = mvpData.tp ? mapName(mapSel.map) : 'O teleporte das caçadas está desligado nas configurações do mod.';
+		go.addEventListener('click', () => mvpWarp(m, mapSel.map));
+		actions.append(go);
+	}
+}
+async function mvpWarp(m, map) {
+	if (!ask) { message('Servidor indisponível.', 'error'); return; }
+	message('Teleportando...');
+	try {
+		const p = String(await ask(CMD, `mvpwarp ${m.mob} ${map}`, 8000)).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível teleportar.');
+		message(`Boa caçada! ${mobName(m.mob)} em ${mapName(map)}.`, 'ok');
+	} catch (error) { message(error.message, 'error'); }
 }
 
 async function doWarp(whichTab, index, h) {
@@ -975,6 +1414,7 @@ CacadasWindow.serverEvent = function (text) {
 	const p = String(text).split(' ');
 	if (p[0] === 'open') { this.open(); return; }
 	if (p[0] === 'admin') { CacadasAdmin.open(); return; }
+	if (p[0] === 'mvp') { onMvpSpawned(p.slice(1).join(' ')); return; }
 	if (p[0] === 'refresh') { refresh({ quiet: !this.__active }); refreshWeek(); return; }
 	if (p[0] === 'wprog') {
 		const h = week.entries[+p[1]], o = h?.objectives[+p[2]];
@@ -1065,6 +1505,8 @@ CacadasWindow.init = function () {
 	root().querySelectorAll('.cw-tab').forEach(t => t.addEventListener('click', () => {
 		tab = t.dataset.tab;
 		if (tab === 'week' || tab === 'frag') refreshWeek();
+		if (tab === 'frag' || tab === 'mvp') loadMvps();
+		if (tab === 'mvp') loadMvpState(true);
 		select(tab, currentList().findIndex(Boolean));
 		draw();
 	}));
@@ -1074,11 +1516,15 @@ CacadasWindow.onAppend = function () {
 	// Renderer.stop() limpa os callbacks no teleporte: registra de novo.
 	Renderer.render(renderSprite);
 	clearInterval(clock);
-	clock = setInterval(drawClock, 30000);
+	clock = setInterval(() => {
+		drawClock();
+		if (tab === 'mvp' && CacadasWindow.__active) loadMvpState(true);
+	}, 30000);
 	if (selected.index < 0) {
 		const first = currentList().findIndex(Boolean);
 		if (first >= 0) selected = { tab, index: first };
 	}
+	if (tab === 'frag' || tab === 'mvp') { if (tab === 'mvp') loadMvps(); setSprite(listOf(tab)[selected.index]?.mob || 0); draw(); return; }
 	const h = selectedHunt();
 	setSprite(h && (spriteMob === bossMob(h) || h.objectives.some(o => o.id === spriteMob)) ? spriteMob : defaultSprite(h));
 	draw();
@@ -1286,6 +1732,196 @@ CacadasTracker.onRemove = function () {
 	trackerPrefs.save?.();
 };
 
+// ---------------------------------------------------------------------------
+// Rastreador de MVPs (HUD): os favoritos com o respawn, sempre à vista.
+// Mesmo jeito do rastreador das caçadas; posição lembrada em CacadasMvp.
+// ---------------------------------------------------------------------------
+const mvpTrackerCss = `:host{width:250px}
+#CacadasMvpTracker{font:11px Arial,sans-serif;color:#e9e2d2;background:#1b1f26e6;border:1px solid #8a5a8f;border-radius:7px;box-shadow:0 4px 14px #0009;overflow:hidden}
+#CacadasMvpTracker *{box-sizing:border-box}
+#CacadasMvpTracker .mt-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:linear-gradient(#3e2a44,#241c28);border-bottom:1px solid #6a4a6e}
+#CacadasMvpTracker .mt-title{flex:1;font:bold 12px Georgia,serif;color:#ffc6e8;text-shadow:0 1px 2px #000}
+#CacadasMvpTracker .mt-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid #6a4a6e;background:#2b2530;color:#f3e5f0;font:bold 12px/14px Arial;cursor:pointer}
+#CacadasMvpTracker .mt-head button:hover{background:#4a3550}
+#CacadasMvpTracker .mt-body{padding:6px;display:flex;flex-direction:column;gap:4px;max-height:420px;overflow-y:auto}
+#CacadasMvpTracker .mt-mvp{padding:5px 7px;border-radius:5px;background:#262b33;border:1px solid #3d4048;border-left:3px solid #9a6a25;cursor:pointer}
+#CacadasMvpTracker .mt-mvp:hover{background:#2d333c}
+#CacadasMvpTracker .mt-mvp.alive{border-left-color:#5fe07a}
+#CacadasMvpTracker .mt-mvp.off{border-left-color:#4b4a46;opacity:.7}
+#CacadasMvpTracker .mt-top{display:flex;align-items:center;gap:7px}
+#CacadasMvpTracker .mt-sprite{flex:none;width:40px;height:40px;border-radius:5px;background:radial-gradient(circle at 50% 70%,#4a2f4f 0%,#1a1420 75%);border:1px solid #6a4a6e}
+#CacadasMvpTracker.collapsed .mt-sprite{width:26px;height:26px}
+#CacadasMvpTracker .mt-info{flex:1;min-width:0}
+#CacadasMvpTracker .mt-name{display:flex;align-items:center;gap:6px;font-weight:bold;color:#f3ead6}
+#CacadasMvpTracker .mt-name span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#CacadasMvpTracker .mt-rs{flex:none;font-size:10px;font-weight:bold;padding:0 6px;border-radius:8px;border:1px solid}
+#CacadasMvpTracker .mt-rs.alive{color:#8ff0a0;border-color:#3f8a4c;background:#1a2d1f}
+#CacadasMvpTracker .mt-rs.dead{color:#ffc26e;border-color:#9a6a25;background:#33261a}
+#CacadasMvpTracker .mt-rs.soon{color:#bfe0ff;border-color:#3f6fa8;background:#1a2533}
+#CacadasMvpTracker .mt-rs.off{color:#8f877a;border-color:#4b4a46;background:#23272e}
+#CacadasMvpTracker .mt-map{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px;color:#c9c0ad;min-height:17px;border-radius:3px;padding:0 2px}
+#CacadasMvpTracker .mt-map:hover{background:#ffffff0d}
+#CacadasMvpTracker .mt-go{display:none;flex:none;height:16px;padding:0 7px;border-radius:4px;border:1px solid #6ea0f0;background:linear-gradient(#2f6fd0,#1e4f9e);color:#fff;font:bold 10px/14px Arial;cursor:pointer}
+#CacadasMvpTracker .mt-go:hover{background:linear-gradient(#3a7de0,#2559ad)}
+#CacadasMvpTracker .mt-map:hover .mt-go{display:block}
+#CacadasMvpTracker .mt-map:hover b{display:none}
+#CacadasMvpTracker .mt-msg{padding:4px 8px 6px;color:#ffc26e;font-size:10px;text-align:center}
+#CacadasMvpTracker .mt-msg:empty{display:none}
+#CacadasMvpTracker .mt-msg.ok{color:#8ff0a0}
+#CacadasMvpTracker .mt-map span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#CacadasMvpTracker .mt-map b{flex:none;font-weight:normal;color:#d8d0bf}
+#CacadasMvpTracker .mt-map.alive b{color:#7ee08f}
+#CacadasMvpTracker.collapsed .mt-map{display:none}
+#CacadasMvpTracker .mt-empty{padding:6px 4px;color:#8f877a;text-align:center;line-height:1.4}`;
+const CacadasMvpTracker = new GUIComponent('CacadasMvpTracker', mvpTrackerCss);
+CacadasMvpTracker.render = () => '<div id="CacadasMvpTracker"><div class="mt-head"><span class="mt-title">MVPs favoritos</span>'
+	+ '<button class="mt-min" title="Recolher">−</button><button class="mt-hide" title="Esconder (volta pelo botão Rastreador de MVPs, na aba MVPs)">×</button></div>'
+	+ '<div class="mt-body"></div><div class="mt-msg"></div></div>';
+CacadasMvpTracker.needFocus = false;
+let mtClock = null;
+let mtPoll = null;
+let mtHover = false;
+// Um canvas + Entity por MVP, reaproveitados a cada redesenho (só o DOM em volta muda).
+const mtSprites = new Map();  // mob -> { canvas, entity }
+function mtSprite(mob) {
+	let t = mtSprites.get(mob);
+	if (!t) {
+		const canvas = el('canvas', 'mt-sprite');
+		canvas.width = 80;   // 2x o tamanho na tela
+		canvas.height = 80;
+		const entity = new Entity();
+		entity.set({ GID: `cacadas_mt${mob}`, objecttype: Entity.TYPE_MOB, job: mob, action: 0, direction: 0, hideShadow: true });
+		t = { canvas, entity };
+		mtSprites.set(mob, t);
+	}
+	return t.canvas;
+}
+function renderMtSprites() {
+	if (!mtVisible() || !mtSprites.size) return;
+	const bctx = thumbBuf.getContext('2d');
+	const cameraDirection = Camera.direction;
+	Camera.direction = 0;
+	try {
+		for (const t of mtSprites.values()) {
+			if (!t.canvas.isConnected) continue;
+			bctx.clearRect(0, 0, thumbBuf.width, thumbBuf.height);
+			SpriteRenderer.bind2DContext(bctx, thumbBuf.width / 2, thumbBuf.height - 8);
+			t.entity.renderEntity(bctx);
+			const ctx = t.canvas.getContext('2d');
+			ctx.clearRect(0, 0, t.canvas.width, t.canvas.height);
+			ctx.drawImage(thumbBuf, 0, 0, thumbBuf.width, thumbBuf.height, 0, 0, t.canvas.width, t.canvas.height);
+		}
+	} finally { Camera.direction = cameraDirection; }
+}
+let mtMsgTimer = null;
+function mtMessage(text, kind = '') {
+	let r = null;
+	try { r = CacadasMvpTracker.getRoot?.(); } catch (e) { return; }
+	const m = r?.querySelector('.mt-msg');
+	if (!m) return;
+	m.textContent = text || '';
+	m.className = 'mt-msg' + (kind ? ' ' + kind : '');
+	clearTimeout(mtMsgTimer);
+	if (text) mtMsgTimer = setTimeout(() => { m.textContent = ''; }, 5000);
+}
+async function mtWarp(mob, map) {
+	if (!ask) { mtMessage('Servidor indisponível.'); return; }
+	mtMessage('Teleportando...');
+	try {
+		const p = String(await ask(CMD, `mvpwarp ${mob} ${map}`, 8000)).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível teleportar.');
+		mtMessage(`Indo para ${map}...`, 'ok');
+	} catch (error) { mtMessage(error.message); }
+}
+CacadasMvpTracker.init = function () {
+	this._host.style.left = `${mvpPrefs.x}px`;
+	this._host.style.top = `${mvpPrefs.y}px`;
+	this.draggable('.mt-head');
+	const r = this.getRoot();
+	r.querySelector('.mt-min').addEventListener('click', () => {
+		mvpPrefs.collapsed = !mvpPrefs.collapsed;
+		mvpPrefs.save?.();
+		this.update();
+	});
+	r.querySelector('.mt-hide').addEventListener('click', () => CacadasMvpTracker.setHidden(true));
+	const box = r.querySelector('#CacadasMvpTracker');
+	box.addEventListener('mouseenter', () => { mtHover = true; });
+	box.addEventListener('mouseleave', () => { mtHover = false; this.update(); });
+};
+CacadasMvpTracker.setHidden = function (hidden) {
+	mvpPrefs.trackHidden = !!hidden;
+	mvpPrefs.save?.();
+	this.update();
+};
+function mtVisible() { return !mvpPrefs.trackHidden && mvpPrefs.fav.length > 0; }
+CacadasMvpTracker.update = function () {
+	let r = null;
+	try { r = this.getRoot?.(); } catch (e) { return; }
+	if (!r || !this._host) return;
+	this._host.style.display = mtVisible() ? '' : 'none';
+	if (!mtVisible()) return;
+	if (!mvpData.loaded) loadMvps();
+	if (!mvpState.at) loadMvpState();
+	const box = r.querySelector('#CacadasMvpTracker');
+	if (!box) return;
+	box.classList.toggle('collapsed', !!mvpPrefs.collapsed);
+	r.querySelector('.mt-min').textContent = mvpPrefs.collapsed ? '+' : '−';
+	const favs = mvpPrefs.fav.slice();
+	const aliveN = favs.filter(mob => spawnsOf(mob).some(x => x.st === 1)).length;
+	r.querySelector('.mt-title').textContent = `MVPs favoritos ${aliveN}/${favs.length}`;
+	const body = r.querySelector('.mt-body');
+	body.replaceChildren();
+	const now = serverNow();
+	for (const mob of favs) {
+		const rows = spawnsOf(mob);
+		const badge = respawnBadge(rows);
+		const card = el('div', 'mt-mvp ' + (badge?.cls || ''));
+		const top = el('div', 'mt-top');
+		const info = el('div', 'mt-info');
+		top.append(mtSprite(mob), info);
+		card.append(top);
+		const name = el('div', 'mt-name');
+		name.append(el('span', '', mobName(mob)));
+		if (badge) name.append(el('i', 'mt-rs ' + badge.cls, badge.text));
+		info.append(name);
+		if (!rows.length) info.append(el('div', 'mt-map', mvpState.at ? 'Respawn não controlado pelo mod' : 'Lendo...'));
+		for (const x of rows) {
+			const line = el('div', 'mt-map' + (x.st === 1 ? ' alive' : ''));
+			const txt = x.st === 1 ? (x.born ? `vivo há ${dur(now - x.born)}` : 'vivo')
+				: x.st === 0 ? (x.next - now <= 15 ? 'nascendo...' : `em ${dur(x.next - now)}`)
+				: x.st === 2 ? 'desligado' : 'sem mapa';
+			line.append(el('span', '', x.map), el('b', '', txt));
+			const go = el('button', 'mt-go', 'Ir ➜');
+			go.title = `Teleportar para ${mapName(x.map)}${mvpData.cost ? ` (${fmt(mvpData.cost)} zeny)` : ''}`;
+			go.addEventListener('click', event => { event.stopPropagation(); mtWarp(mob, x.map); });
+			line.append(go);
+			if (x.death) line.title = `Última morte há ${dur(now - x.death)}${x.killer ? ` por ${x.killer}` : ''} · ${x.kills} abate(s)`;
+			info.append(line);
+		}
+		card.addEventListener('click', () => CacadasWindow.openMvp(mob));
+		body.append(card);
+	}
+};
+CacadasMvpTracker.onAppend = function () {
+	clearInterval(mtClock);
+	clearInterval(mtPoll);
+	// contagem a cada segundo (só redesenha); relê o servidor a cada 30 s
+	Renderer.render(renderMtSprites);
+	mtClock = setInterval(() => { if (mtVisible() && !mtHover) this.update(); }, 1000);
+	mtPoll = setInterval(() => { if (mtVisible()) loadMvpState(true); }, 30000);
+	// no mapa novo a resposta pode se perder: pede um pouco depois
+	setTimeout(() => { if (mtVisible()) { loadMvps(); loadMvpState(true); } }, 2500);
+	this.update();
+};
+CacadasMvpTracker.onRemove = function () {
+	Renderer.stop(renderMtSprites);
+	clearInterval(mtClock);
+	clearInterval(mtPoll);
+	mvpPrefs.x = this._host.offsetLeft;
+	mvpPrefs.y = this._host.offsetTop;
+	mvpPrefs.save?.();
+};
+
 /** Abre a janela na semanal do slot (clique no rastreador). */
 CacadasWindow.openWeek = function (slot) {
 	tab = 'week';
@@ -1316,4 +1952,5 @@ function drawTrackToggle() {
 export default UIManager.addComponent(CacadasWindow);
 export const cacadasIcon = UIManager.addComponent(CacadasIcon);
 export const cacadasTracker = UIManager.addComponent(CacadasTracker);
+export const cacadasMvpTracker = UIManager.addComponent(CacadasMvpTracker);
 export { CacadasAdmin as cacadasAdmin };

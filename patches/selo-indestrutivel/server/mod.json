@@ -1,0 +1,80 @@
+{
+  "name": "selo-indestrutivel",
+  "version": "0.1.0",
+  "author": "Leandro",
+  "description": "Selo de Indestrutibilidade: pagando zeny, uma peça (arma, armadura, escudo, elmo, capa ou calçado) deixa de quebrar em combate. O selo fica gravado na própria peça (espaço de encantamento, não usa slot de carta nem afixo). A janela (SeloWindow) e o botão no canto superior direito vêm do client compilado; abra também com @selo. Os preços abaixo são o padrão; o painel Admin da janela (GM 99) grava por cima e vale na hora.",
+  "requires": {
+    "app": ">=1.8.5",
+    "era": "any"
+  },
+  "tags": [
+    "equipment",
+    "quality-of-life"
+  ],
+  "settings": [
+    {
+      "key": "price_weapon",
+      "type": "number",
+      "default": 1000000,
+      "min": 0,
+      "max": 400000000,
+      "label": "Preço: arma"
+    },
+    {
+      "key": "price_armor",
+      "type": "number",
+      "default": 800000,
+      "min": 0,
+      "max": 400000000,
+      "label": "Preço: armadura"
+    },
+    {
+      "key": "price_shield",
+      "type": "number",
+      "default": 600000,
+      "min": 0,
+      "max": 400000000,
+      "label": "Preço: escudo"
+    },
+    {
+      "key": "price_helm",
+      "type": "number",
+      "default": 600000,
+      "min": 0,
+      "max": 400000000,
+      "label": "Preço: elmo (chapéu do topo)"
+    },
+    {
+      "key": "price_garment",
+      "type": "number",
+      "default": 500000,
+      "min": 0,
+      "max": 400000000,
+      "label": "Preço: capa"
+    },
+    {
+      "key": "price_shoes",
+      "type": "number",
+      "default": 500000,
+      "min": 0,
+      "max": 400000000,
+      "label": "Preço: calçado"
+    },
+    {
+      "key": "price_per_refine",
+      "type": "number",
+      "default": 100000,
+      "min": 0,
+      "max": 20000000,
+      "label": "Acréscimo por nível de refino"
+    },
+    {
+      "key": "price_remove",
+      "type": "number",
+      "default": 200000,
+      "min": 0,
+      "max": 400000000,
+      "label": "Preço para remover o selo"
+    }
+  ]
+}

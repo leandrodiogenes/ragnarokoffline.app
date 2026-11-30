@@ -1,0 +1,152 @@
+"""Gera o controle de respawn dos MVPs do mod cacadas.
+
+Uso:
+    python tools/gen_mvp.py [images.tar.gz] [mob-index.tsv]
+
+O servidor nasce todos os MVPs ao ligar e esquece quem morreu. Para simular um
+servidor sempre ligado, o mod vira o dono desses spawns:
+
+  1. lê os scripts de spawn REAIS da imagem do servidor (runtime/dist/images.tar.gz,
+     a camada de cima vence) que a era renewal carrega (lista "load" do mob-index);
+  2. para cada script com spawn fixo de MVP, grava uma cópia em
+     npc/mvpstock/<caminho> com as linhas do MVP comentadas, e põe o original em
+     stock-npc-remove.txt (o app gera `delnpc:` para ele);
+  3. grava npc/cacadas_mvp_table.txt: function F_CCM_Table com mapa, área e
+     tempo de respawn (delay1 + até delay2, em segundos) de cada MVP.
+
+O NPC cacadas_mvp (npc/cacadas_mvp.txt) faz o resto. Rode de novo quando o
+rAthena/mods mudarem os spawns (o resultado é determinístico).
+"""
+from collections import defaultdict
+from pathlib import Path
+import json
+import re
+import sys
+import tarfile
+
+HERE = Path(__file__).resolve().parent.parent
+DEFAULT_IMAGES = Path(r"C:\Users\Leandro\AppData\Roaming\Ragnarok Offline\runtime\dist\images.tar.gz")
+DEFAULT_INDEX = Path(r"J:\Games\Ragnarok Offline\resources\payload\mods\navigation-server-monsters\mob-index.tsv")
+ERA = "renewal"
+STOCK_DIR = HERE / "npc" / "mvpstock"
+TABLE = HERE / "npc" / "cacadas_mvp_table.txt"
+REMOVE = HERE / "stock-npc-remove.txt"
+LINE = re.compile(r"^([^/\t][^\t]*)\t(boss_monster|monster)\t([^\t]*)\t([^\t]*)$")
+CHUNK = 30
+
+
+def image_npc_files(images, wanted):
+    """{caminho relativo a /rathena: bytes} dos arquivos pedidos (camada de cima vence)."""
+    found = {}
+    with tarfile.open(images, "r:gz") as outer:
+        manifest = json.load(outer.extractfile("manifest.json"))
+        image = next(m for m in manifest if any(t.startswith("ragnarokmac/rathena:") for t in m["RepoTags"]))
+        for layer in reversed(image["Layers"]):
+            with tarfile.open(fileobj=outer.extractfile(layer), mode="r|") as tar:
+                for m in tar:
+                    name = m.name.lstrip("./")
+                    if not name.startswith("rathena/"):
+                        continue
+                    rel = name[len("rathena/"):]
+                    if rel in wanted and rel not in found and m.isfile():
+                        found[rel] = tar.extractfile(m).read()
+            if len(found) == len(wanted):
+                break
+    return found
+
+
+def main():
+    images = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_IMAGES
+    index = Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_INDEX
+    loaded, mvp, aegis = [], {}, {}
+    for raw in index.read_text(encoding="utf-8").splitlines():
+        if not raw or raw.startswith("#"):
+            continue
+        f = raw.split("\t")
+        if f[0] == "load" and f[1] == ERA:
+            loaded.append(f[2])
+        elif f[0] == "mob" and f[1] == ERA:
+            mvp[int(f[2])] = f[9] == "1"
+            aegis[f[3]] = int(f[2])
+    mob_files = [p for p in loaded if p.startswith("npc/") and "/mobs/" in p or "/custom/lasagna/" in p]
+    files = image_npc_files(images, set(mob_files))
+    print(f"{len(files)} scripts de spawn lidos da imagem")
+
+    spawns = []            # (map, x, y, xs, ys, mob, d1s, d2s, src)
+    changed = {}           # rel -> texto novo
+    for rel in mob_files:
+        data = files.get(rel)
+        if data is None:
+            continue
+        text = data.decode("utf-8", errors="surrogateescape")
+        lines = text.split("\n")
+        touched = False
+        for i, line in enumerate(lines):
+            m = LINE.match(line.rstrip("\r"))
+            if not m:
+                continue
+            where, _kind, name, w4 = m.groups()
+            if "," in name:  # nível trocado (variação de evento): fica com o servidor
+                continue
+            p = [x.strip() for x in w4.split(",")]
+            who = p[0]
+            mid = int(who) if who.isdigit() else aegis.get(who)
+            if not mid or not mvp.get(mid):
+                continue
+            amount = int(p[1]) if len(p) > 1 and p[1].isdigit() else 1
+            d1 = int(p[2]) if len(p) > 2 and p[2].isdigit() else 0
+            d2 = int(p[3]) if len(p) > 3 and p[3].isdigit() else 0
+            event = p[4] if len(p) > 4 else ""
+            if event and not event.isdigit():  # spawn com evento de script: não mexe
+                continue
+            c = where.split(",")
+            mp = c[0]
+            nums = [int(x) if x.strip().lstrip("-").isdigit() else 0 for x in c[1:5]] + [0, 0, 0, 0]
+            for _ in range(max(1, amount)):
+                spawns.append((mp, nums[0], nums[1], nums[2], nums[3], mid, d1 // 1000, d2 // 1000, rel))
+            lines[i] = "// [cacadas] MVP com respawn controlado pelo mod (npc/cacadas_mvp.txt): " + line
+            touched = True
+        if touched:
+            changed[rel] = "\n".join(lines)
+
+    # cópias sem os MVPs + lista de remoção
+    if STOCK_DIR.exists():
+        for old in sorted(STOCK_DIR.rglob("*.txt")):
+            old.unlink()
+    for rel, text in changed.items():
+        out = STOCK_DIR / rel[len("npc/"):]
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(text.encode("utf-8", errors="surrogateescape"))
+    REMOVE.write_text(
+        "# GERADO por tools/gen_mvp.py: scripts de spawn trocados pelas cópias em npc/mvpstock\n"
+        "# (iguais, sem as linhas dos MVPs, que o NPC cacadas_mvp passa a spawnar).\n"
+        + "".join(f"{rel}\n" for rel in sorted(changed)), encoding="utf-8", newline="\n")
+
+    # tabela: chave estável por (mapa, mob, n-ésimo)
+    seen = defaultdict(int)
+    rows = []
+    for s in sorted(spawns, key=lambda s: (s[0], s[5])):
+        k = seen[(s[0], s[5])]
+        seen[(s[0], s[5])] += 1
+        rows.append(s + (f"{s[0]}_{s[5]}_{k}",))
+    arrays = [("$@ccm_map$", 0, True), ("$@ccm_x", 1, False), ("$@ccm_y", 2, False), ("$@ccm_xs", 3, False),
+              ("$@ccm_ys", 4, False), ("$@ccm_mob", 5, False), ("$@ccm_d1", 6, False), ("$@ccm_d2", 7, False),
+              ("$@ccm_key$", 9, True)]
+    out = [
+        "// GERADO por tools/gen_mvp.py a partir dos scripts de spawn da imagem do servidor -- NAO EDITAR A MAO.",
+        f"// {len(rows)} spawns de MVP em {len(changed)} scripts. Tempos em segundos (delay1 + rand(delay2)).",
+        "function\tscript\tF_CCM_Table\t{",
+    ]
+    out += [f"\tdeletearray {name};" for name, _, _ in arrays]
+    for start in range(0, len(rows), CHUNK):
+        part = rows[start:start + CHUNK]
+        for name, col, is_str in arrays:
+            vals = ", ".join((f'"{r[col]}"' if is_str else str(r[col])) for r in part)
+            out.append(f"\tsetarray {name}[{start}], {vals};")
+    out += ["\treturn;", "}", ""]
+    TABLE.write_text("\n".join(out), encoding="utf-8", newline="\n")
+    print(f"{len(rows)} spawns de MVP, {len(changed)} scripts trocados -> {TABLE.name}, {REMOVE.name}, npc/mvpstock/")
+
+
+if __name__ == "__main__":
+    main()

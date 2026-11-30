@@ -328,3 +328,36 @@
 #CacadasAdmin .ca-dlg-results { display: flex; flex-direction: column; gap: 3px; }
 #CacadasAdmin .ca-band.wi.draft { border-style: dashed; }
 #CacadasAdmin .ca-select.hour { width: 90px; }
+
+/* Respawn de MVPs */
+#CacadasAdmin .ca-mr { display: none; }
+#CacadasAdmin[data-mode="mvp"] .ca-columns { display: none; }
+#CacadasAdmin[data-mode="mvp"] .ca-mr { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 4px; height: min(780px, 82vh); }
+#CacadasAdmin[data-mode="mvp"] .ca-cmds, #CacadasAdmin[data-mode="mvp"] .ca-cmds-label { display: none; }
+#CacadasAdmin .ca-mr-cfg { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 8px 10px; background: #20252c; border: 1px solid #3d4048; border-radius: 8px; }
+#CacadasAdmin .ca-mr-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #d8d0bf; }
+#CacadasAdmin .ca-mr-sum { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+#CacadasAdmin .ca-mr-sum b.alive { color: #8ff0a0; } #CacadasAdmin .ca-mr-sum b.dead { color: #ffc26e; } #CacadasAdmin .ca-mr-sum b.off { color: #8f877a; }
+#CacadasAdmin .ca-mr-sum span { color: #8f877a; font-size: 11px; }
+#CacadasAdmin .ca-mr-bar { display: flex; align-items: center; gap: 8px; }
+#CacadasAdmin .ca-mr-bar .ca-text { width: 260px; flex: none; }
+#CacadasAdmin .ca-mr-table { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #20252c; border: 1px solid #3d4048; border-radius: 8px; overflow: hidden; }
+#CacadasAdmin .ca-mr-rows { flex: 1; min-height: 0; overflow-y: auto; }
+#CacadasAdmin .ca-mr-row {
+	display: grid; grid-template-columns: 200px minmax(160px, 1fr) 150px 140px 110px 190px 60px 330px; gap: 8px; align-items: center;
+	padding: 5px 10px; border-bottom: 1px solid #2c3038;
+}
+#CacadasAdmin .ca-mr-row:hover { background: #262b33; }
+#CacadasAdmin .ca-mr-row.head { background: #1a1e24; color: #e6bc68; font-weight: bold; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+#CacadasAdmin .ca-mr-name b { color: #f3ead6; } #CacadasAdmin .ca-mr-name small { color: #8f877a; margin-left: 5px; }
+#CacadasAdmin .ca-mr-map, #CacadasAdmin .ca-mr-last { color: #d8d0bf; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#CacadasAdmin .ca-mr-base { color: #a99f8a; font-size: 11px; }
+#CacadasAdmin .ca-mr-state { display: flex; align-items: center; gap: 6px; }
+#CacadasAdmin .ca-mr-sub { color: #a99f8a; font-size: 11px; white-space: nowrap; }
+#CacadasAdmin .ca-mr-badge { font-style: normal; font-size: 10px; font-weight: bold; padding: 1px 7px; border-radius: 9px; border: 1px solid; }
+#CacadasAdmin .ca-mr-badge.alive { color: #8ff0a0; border-color: #3f8a4c; background: #1a2d1f; }
+#CacadasAdmin .ca-mr-badge.dead { color: #ffc26e; border-color: #9a6a25; background: #33261a; }
+#CacadasAdmin .ca-mr-badge.soon { color: #bfe0ff; border-color: #3f6fa8; background: #1a2533; }
+#CacadasAdmin .ca-mr-badge.off { color: #8f877a; border-color: #4b4a46; background: #23272e; }
+#CacadasAdmin .ca-mr-own, #CacadasAdmin .ca-mr-acts { display: flex; align-items: center; gap: 4px; }
+#CacadasAdmin .ca-mr-kills { color: #f3ead6; text-align: right; }

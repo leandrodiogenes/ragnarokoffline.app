@@ -77,3 +77,11 @@ O cliente foi compilado e instalado no runtime, mas uma partida já aberta
 mantém o código e os scripts anteriores em memória. Reinicie o jogo para
 carregar o novo bundle e para o app aplicar o mod ativado. Depois, teste com
 equipamentos descartáveis antes de usar um item importante.
+
+## Itens protegidos
+
+Item favorito, de aluguel ou **travado** (Alt+clique na mochila, `ItemMarks`) não
+entra na Oficina, nem como origem nem como destino. O client recusa na escolha, no
+plano (se a marca vier depois) e de novo no `execute`. Favorito e aluguel o servidor
+também recusa em `S_Find`; a trava só existe no client (Preferences), então a
+barreira dela é o client.

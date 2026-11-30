@@ -1,0 +1,22 @@
+<div id="SeloWindow">
+  <div class="sw-title"><b>⛨ Selo de Indestrutibilidade</b><button class="sw-admin" title="Preços do Selo (GM)" hidden>Admin</button><button class="sw-help" title="Como funciona">?</button><button class="sw-close" title="Fechar (Esc)">×</button></div>
+  <div class="sw-toolbar"><input class="sw-search" type="search" placeholder="Buscar peça…"><div class="sw-filter"><button data-filter="open">Sem selo</button><button data-filter="sealed">Seladas</button><button data-filter="all">Todas</button></div><button class="sw-refresh" title="Atualizar preços">↻</button></div>
+  <div class="sw-body"><div class="sw-inventory"><div class="sw-list-title">Inventário <small class="sw-count"></small></div><div class="sw-list"></div></div><div class="sw-work"></div></div>
+  <div class="sw-footer"><div class="sw-message"></div></div>
+  <div class="sw-modal" hidden><div class="sw-modal-box"><h3></h3><div class="sw-modal-text"></div><div class="sw-modal-actions"><button class="sw-cancel">Cancelar</button><button class="sw-accept">Confirmar</button></div></div></div>
+  <div class="sw-admin-back" hidden><div class="sw-admin-dialog" role="dialog" aria-label="Preços do Selo"><div class="sw-admin-head"><div><h3>Preços do Selo</h3><small>Em zeny • valem imediatamente, sem reiniciar</small></div><button class="sw-admin-close" title="Fechar">×</button></div><div class="sw-admin-content">
+    <h4>Preço base por tipo de peça</h4>
+    <div class="sw-admin-grid"><label>Arma<input data-price="weapon" type="number" min="0" max="400000000" step="10000"></label><label>Armadura<input data-price="armor" type="number" min="0" max="400000000" step="10000"></label><label>Escudo<input data-price="shield" type="number" min="0" max="400000000" step="10000"></label><label>Elmo <small>chapéu do topo</small><input data-price="helm" type="number" min="0" max="400000000" step="10000"></label><label>Capa<input data-price="garment" type="number" min="0" max="400000000" step="10000"></label><label>Calçado<input data-price="shoes" type="number" min="0" max="400000000" step="10000"></label></div>
+    <h4>Ajustes</h4>
+    <div class="sw-admin-grid"><label>Acréscimo por nível de refino <small>preço = base + refino × este valor</small><input data-price="refine" type="number" min="0" max="20000000" step="10000"></label><label>Remover o selo <small>0 = grátis</small><input data-price="remove" type="number" min="0" max="400000000" step="10000"></label></div>
+    <p>Exemplo: arma +7 com base 1.000.000 e acréscimo 100.000 custa 1.700.000 zeny. Os valores das Configurações do mod são só o padrão inicial; o que você salvar aqui tem prioridade.</p>
+    <div class="sw-admin-error" role="status"></div></div><div class="sw-admin-foot"><button class="sw-admin-cancel">Cancelar</button><button class="sw-admin-save">Salvar preços</button></div></div></div>
+  <div class="sw-help-back" hidden><div class="sw-help-dialog" role="dialog" aria-label="Ajuda do Selo"><div class="sw-admin-head"><h3>Como funciona o Selo</h3></div><div class="sw-admin-content">
+    <p><b>O que faz:</b> a peça selada não quebra em combate enquanto está equipada (Quebrar Arma/Armadura, Ácido, ataques de monstro que quebram equipamento).</p>
+    <p><b>Onde fica:</b> o selo é gravado na própria peça, num espaço de encantamento além dos slots de carta. Não ocupa slot de carta nem afixo, e acompanha a peça na Kafra, em trocas e no Mercado.</p>
+    <p><b>Quais peças:</b> arma, armadura, escudo, elmo (chapéu do topo), capa e calçado. Acessórios e chapéus do meio/baixo não quebram, por isso não aparecem. A peça precisa estar <b>desequipada</b>, identificada e fora dos favoritos.</p>
+    <p><b>Não aceita:</b> armas forjadas/criadas e peças sem espaço de encantamento livre (4 slots ou já encantadas).</p>
+    <p><b>Preço:</b> base do tipo + nível de refino × acréscimo. Remover o selo tem preço próprio e não devolve o que foi pago.</p>
+    <p><b>Não protege</b> contra a falha de refino.</p>
+  </div><div class="sw-admin-foot"><button class="sw-help-done">Entendi</button></div></div></div>
+</div>

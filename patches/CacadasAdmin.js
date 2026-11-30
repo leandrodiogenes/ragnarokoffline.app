@@ -60,7 +60,7 @@ let meta = { qrate: 100, expBonus: 75, zenyMul: 6, lv: 1, nextBase: 0, nextJob: 
 let catalog = [];          // [{ key, idx, weight, hunt }]
 let drafts = [];           // [{ key, idx: -1, weight, hunt }]
 let autos = [];            // caçadas GERADAS do seu personagem hoje: [{ key, where, hunt }]
-let mode = 'catalog';      // 'catalog' | 'rules'
+let mode = 'catalog';      // 'catalog' | 'rules' | 'mvp'
 let rules = null;          // regras efetivas das automáticas (ver adm_rules)
 let bands = [];            // tabela de itens: [{ lv, items: [{ id, qty, w }] }]
 let bandSel = -1;
@@ -1852,7 +1852,9 @@ async function setMode(m) {
 	root().querySelectorAll('.ca-mode').forEach(b => b.classList.toggle('selected', b.dataset.mode === m));
 	$('.ca-mode-hint').textContent = m === 'rules'
 		? 'Como o servidor sorteia as caçadas automáticas do quadro: dificuldade, EXP, zeny e itens.'
+		: m === 'mvp' ? 'Respawn dos MVPs com relógio persistente: reiniciar o servidor não mata nem ressuscita ninguém.'
 		: 'Caçadas feitas à mão: entram no quadro junto com as automáticas.';
+	if (m === 'mvp') { drawAll(); await loadMr(); }
 	if (m === 'rules' && !rules) {
 		drawAll();
 		try { await loadRules(); } catch (error) { message(error.message, 'error'); }
@@ -1861,10 +1863,185 @@ async function setMode(m) {
 }
 
 // ---------------------------------------------------------------------------
+// Respawn de MVPs (npc/cacadas_mvp.txt): relógio persistente por spawn
+// ---------------------------------------------------------------------------
+let mr = null;          // { offset, mul, off, ann, boot, rows: [...] }
+let mrFilter = '';
+let mrState = 'all';    // all | alive | dead | off
+let mrClock = null;
+let mrArm = null;       // confirmação no próprio botão
+async function loadMr() {
+	try {
+		const p = await request('adm_mr', '', 12000);
+		// p = [agora, linhas, mul, relógio desligado, anunciar, boot]
+		const rows = (p[1] || '').split('~').filter(Boolean).map(t => {
+			const f = t.split(':');
+			return {
+				i: +f[0], mob: +f[1], map: f[2], st: +f[3], next: +f[4], death: +f[5], kills: +f[6], killer: f[7] || '', born: +f[8],
+				x: +f[9], y: +f[10], xs: +f[11], ys: +f[12], d1: +f[13], d2: +f[14], own: +f[15]
+			};
+		});
+		mr = { offset: (+p[0] || 0) - Date.now() / 1000, mul: +p[2] || 0, off: p[3] === '1', ann: p[4] === '1', boot: +p[5] || 0, rows };
+	} catch (error) { message(error.message, 'error'); }
+	if (mode === 'mvp') drawMr();
+}
+const mrNow = () => Date.now() / 1000 + (mr?.offset || 0);
+function mrDur(sec) {
+	sec = Math.max(0, Math.round(sec));
+	if (sec < 60) return `${sec}s`;
+	const m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+	if (d) return `${d}d ${h % 24}h`;
+	if (h) return `${h}h${String(m % 60).padStart(2, '0')}`;
+	return `${m}min`;
+}
+function mrStateText(r) {
+	const now = mrNow();
+	if (r.st === 1) return { cls: 'alive', text: 'Vivo', sub: r.born ? `há ${mrDur(now - r.born)}` : '' };
+	if (r.st === 2) return { cls: 'off', text: 'Desligado', sub: '' };
+	if (r.st === 3) return { cls: 'off', text: 'Sem mapa', sub: 'mapa não existe' };
+	const left = r.next - now;
+	return left <= 15 ? { cls: 'soon', text: 'Nascendo', sub: 'próximo ciclo (15s)' } : { cls: 'dead', text: 'Morto', sub: `nasce em ${mrDur(left)}` };
+}
+async function mrDo(op, args, okText) {
+	try {
+		const p = await request(op, args, 10000);
+		if (p[0] === 'warp') { message(`Indo para ${p[1]}...`, 'ok'); return; }
+		message(okText || 'Feito.', 'ok');
+	} catch (error) { message(error.message, 'error'); }
+	await loadMr();
+}
+function mrArmed(id, b, label, run) {
+	if (mrArm?.id !== id) {
+		clearTimeout(mrArm?.timer);
+		mrArm = { id, timer: setTimeout(() => { mrArm = null; b.textContent = label; b.classList.remove('armed'); }, 4000) };
+		b.textContent = 'Clique de novo';
+		b.classList.add('armed');
+		return;
+	}
+	clearTimeout(mrArm.timer);
+	mrArm = null;
+	run();
+}
+function mrTick() {
+	if (!CacadasAdmin.__active || mode !== 'mvp' || !mr) return;
+	for (const cell of root().querySelectorAll('.ca-mr-state')) {
+		const r = mr.rows[+cell.dataset.i];
+		if (!r) continue;
+		const t = mrStateText(r);
+		cell.querySelector('.ca-mr-sub').textContent = t.sub;
+	}
+	// alguém deve ter nascido: relê (o servidor confere a cada 15 s)
+	if (mr.rows.some(r => r.st === 0 && r.next - mrNow() < -20) && !mrTick.busy) {
+		mrTick.busy = true;
+		loadMr().finally(() => { mrTick.busy = false; });
+	}
+}
+function drawMr() {
+	const box = $('.ca-mr');
+	if (!box) return;
+	box.replaceChildren();
+	if (!mrClock) mrClock = setInterval(mrTick, 1000);
+	if (!mr) { box.append(el('div', 'ca-hint', 'Lendo os MVPs...')); return; }
+
+	// Configuração
+	const cfg = el('div', 'ca-mr-cfg');
+	let mul = mr.mul;
+	const mulIn = numberInput(mul, v => { mul = v; }, { min: 0, max: 1000, width: 70 });
+	const off = el('input'); off.type = 'checkbox'; off.checked = mr.off;
+	const ann = el('input'); ann.type = 'checkbox'; ann.checked = mr.ann;
+	const lbl = (input, text, title) => { const l = el('label', 'ca-mr-check'); l.title = title; l.append(input, el('span', '', text)); return l; };
+	cfg.append(
+		field('Tempo de respawn (%)', mulIn),
+		lbl(off, 'Relógio corre com o servidor desligado', 'Ligado: como um servidor de verdade, o tempo passa mesmo com o app fechado. Desligado: o respawn pausa enquanto o servidor está desligado.'),
+		lbl(ann, 'Anunciar quando um MVP nascer', 'Mensagem global no jogo quando o mod spawna um MVP.'),
+		button('Salvar', 'ca-btn tiny primary', () => mrDo('adm_mr_cfg', `${mul} ${off.checked ? 1 : 0} ${ann.checked ? 1 : 0}`, 'Configuração salva.')));
+	const alive = mr.rows.filter(r => r.st === 1).length, dead = mr.rows.filter(r => r.st === 0).length, offN = mr.rows.length - alive - dead;
+	const sum = el('div', 'ca-mr-sum');
+	sum.append(el('b', 'alive', `${alive} vivos`), el('b', 'dead', `${dead} mortos`), el('b', 'off', `${offN} desligados`),
+		el('span', '', mr.boot ? `servidor ligado há ${mrDur(mrNow() - mr.boot)}` : ''));
+	const spawnAll = button('Nascer todos os mortos agora', 'ca-btn tiny', () => mrDo('adm_mr_all', 'spawn', 'Todos os mortos nasceram.'));
+	const stats = button('Zerar estatísticas', 'ca-btn tiny danger', () => mrArmed('stats', stats, 'Zerar estatísticas', () => mrDo('adm_mr_all', 'stats', 'Estatísticas zeradas.')),
+		'Apaga última morte, matador e abates de todos (o relógio continua).');
+	sum.append(spawnAll, stats, button('⟳', 'ca-btn tiny', () => loadMr(), 'Recarregar'));
+	cfg.append(sum);
+	box.append(cfg);
+
+	// Filtro
+	const bar = el('div', 'ca-mr-bar');
+	const q = el('input', 'ca-text');
+	q.placeholder = 'Filtrar por MVP ou mapa';
+	q.value = mrFilter;
+	const sel = el('select', 'ca-select');
+	for (const [v, t] of [['all', 'Todos'], ['alive', 'Vivos'], ['dead', 'Mortos'], ['off', 'Desligados']]) {
+		const o = el('option', '', t); o.value = v; if (v === mrState) o.selected = true; sel.append(o);
+	}
+	bar.append(q, sel, el('span', 'ca-hint small', 'Remover = tira do mapa SEM loot e sem contar abate. "Nasce em" vale para MVP morto (0 = agora). Tempo próprio em minutos (0 = o do servidor).'));
+	box.append(bar);
+
+	// Tabela
+	const table = el('div', 'ca-mr-table');
+	const head = el('div', 'ca-mr-row head');
+	for (const t of ['MVP', 'Mapa', 'Estado', 'Tempo do servidor', 'Tempo próprio', 'Última morte', 'Abates', 'Ações']) head.append(el('span', '', t));
+	table.append(head);
+	const rowsBox = el('div', 'ca-mr-rows');
+	const now = mrNow();
+	for (const r of mr.rows) {
+		const row = el('div', 'ca-mr-row');
+		row._r = r;
+		const t = mrStateText(r);
+		const name = el('span', 'ca-mr-name');
+		name.append(el('b', '', mobName(r.mob)), el('small', '', `#${r.mob}`));
+		const map = el('span', 'ca-mr-map', mapName(r.map));
+		map.title = r.x ? `${r.map} ${r.x},${r.y}${r.xs || r.ys ? ` ±${r.xs},${r.ys}` : ''}` : `${r.map} (posição aleatória)`;
+		const st = el('span', 'ca-mr-state');
+		st.dataset.i = String(r.i);
+		st.append(el('i', 'ca-mr-badge ' + t.cls, t.text), el('small', 'ca-mr-sub', t.sub));
+		const base = el('span', 'ca-mr-base', `${mrDur(r.d1)}${r.d2 ? ` + até ${mrDur(r.d2)}` : ''}`);
+		let own = r.own;
+		const ownIn = numberInput(own, v => { own = v; }, { min: 0, max: 100000, width: 62 });
+		const ownBox = el('span', 'ca-mr-own');
+		ownBox.append(ownIn, button('ok', 'ca-btn tiny', () => mrDo('adm_mr_delay', `${r.i} ${own}`, own ? `Tempo próprio: ${own} min (vale a partir da próxima morte).` : 'Voltou ao tempo do servidor.')));
+		const last = el('span', 'ca-mr-last', r.death ? `há ${mrDur(now - r.death)}${r.killer ? ` · ${r.killer}` : ''}` : '—');
+		const acts = el('span', 'ca-mr-acts');
+		if (r.st === 1) {
+			const rm = button('Remover', 'ca-btn tiny danger', () => mrArmed(`rm${r.i}`, rm, 'Remover', () => mrDo('adm_mr_remove', `${r.i} 1`, 'Removido sem loot; o respawn começou a contar.')),
+				'Tira do mapa sem loot e sem abate, e começa a contar o respawn.');
+			acts.append(rm);
+		} else if (r.st === 0) {
+			acts.append(button('Nascer', 'ca-btn tiny primary', () => mrDo('adm_mr_spawn', String(r.i), `${mobName(r.mob)} nasceu em ${r.map}.`)));
+			let mins = 0;
+			const nIn = numberInput(0, v => { mins = v; }, { min: 0, max: 100000, width: 52 });
+			nIn.title = 'Minutos até nascer';
+			acts.append(nIn, button('Nasce em', 'ca-btn tiny', () => mrDo('adm_mr_next', `${r.i} ${mins}`, mins ? `Nasce em ${mins} min.` : 'Nasce no próximo ciclo.')));
+		}
+		if (r.st !== 3) acts.append(button(r.st === 2 ? 'Ligar' : 'Desligar', 'ca-btn tiny', () => mrDo('adm_mr_toggle', String(r.i), r.st === 2 ? 'Spawn ligado.' : 'Spawn desligado (o MVP vivo foi removido sem loot).'),
+			r.st === 2 ? 'Volta a spawnar normalmente.' : 'Não spawna mais (remove o vivo sem loot).'));
+		if (r.st !== 3) acts.append(button('Ir', 'ca-btn tiny', () => mrDo('adm_mr_go', String(r.i)), `Teleporta você para ${r.map}`));
+		row.append(name, map, st, base, ownBox, last, el('span', 'ca-mr-kills', fmt(r.kills)), acts);
+		rowsBox.append(row);
+	}
+	table.append(rowsBox);
+	box.append(table);
+	const filter = () => {
+		const f = mrFilter.trim().toLowerCase();
+		for (const row of rowsBox.children) {
+			const r = row._r;
+			const okText = !f || mobName(r.mob).toLowerCase().includes(f) || r.map.toLowerCase().includes(f) || mapName(r.map).toLowerCase().includes(f) || String(r.mob) === f;
+			const okState = mrState === 'all' || (mrState === 'alive' ? r.st === 1 : mrState === 'dead' ? r.st === 0 : r.st >= 2);
+			row.style.display = okText && okState ? '' : 'none';
+		}
+	};
+	q.addEventListener('input', () => { mrFilter = q.value; filter(); });
+	sel.addEventListener('change', () => { mrState = sel.value; filter(); });
+	filter();
+}
+
+// ---------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------
 function drawAll() {
 	if (!CacadasAdmin.__active) return;
+	if (mode === 'mvp') { drawMr(); return; }
 	if (mode === 'rules') { drawBands(); drawBandEditor(); drawRules(); return; }
 	drawCatalog();
 	drawForm();
@@ -1887,6 +2064,7 @@ CacadasAdmin.open = async function () {
 		await loadList();
 		await loadAutos();
 		if (mode === 'rules') await loadRules();
+		if (mode === 'mvp') await loadMr();
 		message('');
 	} catch (error) { message(error.message, 'error'); }
 	drawAll();
@@ -1946,6 +2124,8 @@ CacadasAdmin.onKeyDown = function (event) {
 };
 
 CacadasAdmin.onRemove = function () {
+	clearInterval(mrClock);
+	mrClock = null;
 	Renderer.stop(renderSprite);
 	ItemTooltip.hide();
 	position.x = this._host.offsetLeft;

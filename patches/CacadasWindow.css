@@ -265,3 +265,82 @@
 /* Miniatura animada do MVP no cartão */
 #CacadasWindow .cw-thumb { width: 52px; height: 52px; image-rendering: auto;
 	background: radial-gradient(circle at 50% 70%, #4a2f4f 0%, #1a1420 75%); border-color: #8a5a8f; }
+
+/* Carta do MVP (fragmentos e aba MVPs) */
+#CacadasWindow .cw-frag-card {
+	flex: none; width: 34px; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+	background: radial-gradient(circle at 50% 40%, #3a3222 0%, #15181d 80%); border: 1px solid #8f7748; cursor: help;
+}
+#CacadasWindow .cw-frag-card:hover { border-color: #ffcf6e; box-shadow: 0 0 6px #ffcf6e55; }
+#CacadasWindow .cw-frag-card.none { border-color: #3d4048; cursor: default; opacity: .4; }
+#CacadasWindow .cw-frag-card-img { width: 24px; height: 24px; image-rendering: pixelated; }
+#CacadasWindow .cw-card-line { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 5px 8px; background: #23272e; border: 1px solid #353941; border-radius: 6px; }
+#CacadasWindow .cw-card-line > span:not(.cw-frag-card):not(.cw-kind) { color: #f3ead6; font-weight: bold; }
+#CacadasWindow .cw-card-line small { flex: 1; color: #8f877a; font-size: 10px; }
+#CacadasWindow .cw-card-art { display: none; }
+#CacadasWindow .cw-stage.card { height: 250px; }
+#CacadasWindow .cw-stage.card .cw-card-art {
+	display: block; position: absolute; left: 14px; top: 10px; height: 210px; max-width: 46%; object-fit: contain;
+	border-radius: 6px; box-shadow: 0 4px 14px #000c; border: 1px solid #8f7748; background: #11151a; cursor: help;
+}
+#CacadasWindow .cw-stage.card .cw-card-art:not([src]) { visibility: hidden; }
+#CacadasWindow .cw-stage.card .cw-sprite { left: auto; right: 6px; top: 30px; transform: none; }
+
+/* Aba MVPs */
+#CacadasWindow .cw-tab.mvp { border-color: #6a4a6e; }
+#CacadasWindow .cw-search {
+	position: sticky; top: 0; z-index: 2; flex: none; width: 100%; box-sizing: border-box; padding: 6px 10px;
+	background: #1a1e24; border: 1px solid #4b4a46; border-radius: 6px; color: #f3ead6; font: inherit; outline: none;
+}
+#CacadasWindow .cw-search:focus { border-color: #e6bc68; }
+#CacadasWindow .cw-mvp-rows { display: flex; flex-direction: column; gap: 6px; }
+#CacadasWindow .cw-card.mvp-row { padding: 6px 10px 6px 7px; }
+#CacadasWindow .cw-card.mvp-row.done { opacity: .7; }
+#CacadasWindow .cw-mvp-maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 5px; }
+#CacadasWindow .cw-mvp-map {
+	display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border-radius: 6px; cursor: pointer;
+	background: #262b33; border: 1px solid #353941; color: #e9e2d2; font: inherit; text-align: left;
+}
+#CacadasWindow .cw-mvp-map:hover { border-color: #8f7748; background: #2d3139; }
+#CacadasWindow .cw-mvp-map.selected { border-color: #ff9ad5; background: #2e2433; box-shadow: inset 3px 0 0 #ff9ad5; }
+#CacadasWindow .cw-mvp-map .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#CacadasWindow .cw-mvp-map .cw-obj-count { color: #ff9ad5; font-size: 11px; font-weight: bold; }
+#CacadasWindow .cw-mvp-map-mini { flex: none; width: 34px; height: 34px; border-radius: 4px; overflow: hidden; background: #11151a; border: 1px solid #4b4a46; }
+#CacadasWindow .cw-mvp-map-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#CacadasWindow .cw-lv.mvpq { color: #ff9ad5; border-color: #6a4a6e; }
+#CacadasWindow .cw-mapinfo .cw-detail-meta { margin: 0 0 6px; flex-wrap: wrap; }
+#CacadasWindow .cw-drops { display: flex; flex-wrap: wrap; gap: 4px; }
+#CacadasWindow .cw-drop {
+	display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 3px; border-radius: 12px; cursor: help;
+	background: #1c2027; border: 1px solid #3a3e46; font-size: 11px; max-width: 100%;
+}
+#CacadasWindow .cw-drop:hover { border-color: #8f7748; }
+#CacadasWindow .cw-drop.card { border-color: #9a7a35; background: #2d2818; }
+#CacadasWindow .cw-drop img { width: 20px; height: 20px; image-rendering: pixelated; }
+#CacadasWindow .cw-drop-name { color: #e9e2d2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+#CacadasWindow .cw-drop b { color: #ffd77a; }
+#CacadasWindow .cw-btn.small { padding: 2px 8px; font-size: 11px; margin: 4px 0; }
+
+/* Respawn dos MVPs */
+#CacadasWindow .cw-rs { flex: none; font-size: 10px; font-weight: bold; padding: 1px 7px; border-radius: 9px; border: 1px solid; white-space: nowrap; }
+#CacadasWindow .cw-rs.small { margin-left: 6px; font-size: 9px; padding: 0 5px; }
+#CacadasWindow .cw-rs.alive { color: #8ff0a0; border-color: #3f8a4c; background: #1a2d1f; }
+#CacadasWindow .cw-rs.dead { color: #ffc26e; border-color: #9a6a25; background: #33261a; }
+#CacadasWindow .cw-rs.soon { color: #bfe0ff; border-color: #3f6fa8; background: #1a2533; }
+#CacadasWindow .cw-rs.off { color: #8f877a; border-color: #4b4a46; background: #23272e; }
+#CacadasWindow .cw-respawn { display: flex; flex-direction: column; gap: 4px; }
+#CacadasWindow .cw-respawn-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: #23272e; border: 1px solid #353941; border-radius: 6px; }
+#CacadasWindow .cw-respawn-txt { color: #d8d0bf; font-size: 11px; }
+
+/* Favoritos de MVP */
+#CacadasWindow .cw-star { flex: none; width: 20px; text-align: center; font-size: 16px; line-height: 20px; color: #6a6458; cursor: pointer; }
+#CacadasWindow .cw-star:hover { color: #ffd56a; transform: scale(1.15); }
+#CacadasWindow .cw-star.on { color: #ffd56a; text-shadow: 0 0 6px #ffd56a88; }
+#CacadasWindow .cw-detail-title .cw-star { display: inline-block; margin-right: 4px; font-size: 15px; }
+#CacadasWindow .cw-card.mvp-row.fav { border-color: #7a6430; background: linear-gradient(90deg, #2f2a1c, #262b33 60%); }
+#CacadasWindow .cw-section.fav { border-top-color: #9a7a35; }
+#CacadasWindow .cw-section.fav span { color: #ffd56a; }
+#CacadasWindow .cw-mvp-opts { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; }
+#CacadasWindow .cw-mvp-check { display: inline-flex; align-items: center; gap: 5px; color: #c9c0ad; font-size: 11px; cursor: pointer; }
+#CacadasWindow .cw-mvp-opts .cw-btn.small { margin: 0; }
+#CacadasWindow .cw-mvp-opts .cw-btn.on { border-color: #ff9ad5; color: #ffc6e8; }

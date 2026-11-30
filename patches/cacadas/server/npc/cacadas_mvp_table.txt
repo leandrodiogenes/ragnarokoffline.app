@@ -1,0 +1,41 @@
+// GERADO por tools/gen_mvp.py a partir dos scripts de spawn da imagem do servidor -- NAO EDITAR A MAO.
+// 77 spawns de MVP em 50 scripts. Tempos em segundos (delay1 + rand(delay2)).
+function	script	F_CCM_Table	{
+	deletearray $@ccm_map$;
+	deletearray $@ccm_x;
+	deletearray $@ccm_y;
+	deletearray $@ccm_xs;
+	deletearray $@ccm_ys;
+	deletearray $@ccm_mob;
+	deletearray $@ccm_d1;
+	deletearray $@ccm_d2;
+	deletearray $@ccm_key$;
+	setarray $@ccm_map$[0], "abbey02", "abyss_03", "abyss_04", "ama_dun03", "amicitia2", "anthell02", "ayo_dun02", "ba_lost", "beach_dun", "bra_dun02", "c_tower3_", "dew_dun01", "dic_dun02", "dic_dun03", "ein_dun02", "ein_dun03", "gef_dun01", "gef_dun02", "gef_fild03", "gef_fild10", "gl_cas01_", "gl_cas01_", "gl_cas02_", "gl_chyard", "gl_chyard_", "gld2_ald", "gld2_gef", "gld2_pay", "gld2_prt", "gld_dun01";
+	setarray $@ccm_x[0], 236, 0, 0, 0, 0, 0, 150, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0;
+	setarray $@ccm_y[0], 78, 0, 0, 0, 0, 0, 90, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0;
+	setarray $@ccm_xs[0], 21, 0, 0, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0;
+	setarray $@ccm_ys[0], 18, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0;
+	setarray $@ccm_mob[0], 1871, 1719, 20618, 1492, 20928, 1147, 1688, 20648, 1583, 2068, 3074, 2156, 2087, 2165, 1623, 20601, 1389, 1046, 1087, 1190, 20421, 20422, 2483, 1272, 1272, 2251, 2255, 2253, 2249, 1150;
+	setarray $@ccm_d1[0], 7200, 10800, 10800, 5460, 21600, 7200, 25200, 7200, 18000, 7200, 7200, 7200, 7200, 7200, 7500, 7200, 3600, 7200, 3600, 7200, 7200, 3600, 7200, 3600, 3600, 28800, 28800, 28800, 28800, 28800;
+	setarray $@ccm_d2[0], 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 0, 0, 0, 0, 600, 600, 600, 600, 600, 600, 600, 600, 0, 600, 600, 600, 600, 600, 600, 600;
+	setarray $@ccm_key$[0], "abbey02_1871_0", "abyss_03_1719_0", "abyss_04_20618_0", "ama_dun03_1492_0", "amicitia2_20928_0", "anthell02_1147_0", "ayo_dun02_1688_0", "ba_lost_20648_0", "beach_dun_1583_0", "bra_dun02_2068_0", "c_tower3__3074_0", "dew_dun01_2156_0", "dic_dun02_2087_0", "dic_dun03_2165_0", "ein_dun02_1623_0", "ein_dun03_20601_0", "gef_dun01_1389_0", "gef_dun02_1046_0", "gef_fild03_1087_0", "gef_fild10_1190_0", "gl_cas01__20421_0", "gl_cas01__20422_0", "gl_cas02__2483_0", "gl_chyard_1272_0", "gl_chyard__1272_0", "gld2_ald_2251_0", "gld2_gef_2255_0", "gld2_pay_2253_0", "gld2_prt_2249_0", "gld_dun01_1150_0";
+	setarray $@ccm_map$[30], "gld_dun01_2", "gld_dun02", "gld_dun02_2", "gld_dun03", "gld_dun03_2", "gld_dun04", "gld_dun04_2", "gon_dun03", "in_sphinx5", "iz_dun05", "jor_back3", "jupe_core", "kh_dun02", "lasa_dun01", "lhz_dun02", "lou_dun03", "mag_dun03", "mjolnir_04", "moc_fild17", "moc_fild22", "moc_pryd04", "moc_pryd06", "moc_prydn2", "mosk_dun03", "nif_dun02", "odin_tem03", "oz_dun02", "pay_dun04", "pay_fild10", "prt_maze03";
+	setarray $@ccm_x[30], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 102, 102, 207, 0, 0, 0, 120, 0, 0;
+	setarray $@ccm_y[30], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 85, 85, 221, 0, 0, 0, 115, 0, 0;
+	setarray $@ccm_xs[30], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 5, 0, 0, 0, 0, 0, 0;
+	setarray $@ccm_ys[30], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 5, 0, 0, 0, 0, 0, 0;
+	setarray $@ccm_mob[30], 1115, 1059, 1147, 1039, 1785, 1046, 1272, 1418, 1157, 2202, 21537, 1685, 1734, 3505, 1658, 1630, 20419, 1059, 1159, 1917, 1038, 1511, 2362, 1885, 20943, 1751, 21301, 1150, 1115, 1039;
+	setarray $@ccm_d1[30], 28800, 28800, 28800, 28800, 28800, 28800, 28800, 5650, 3600, 7200, 7200, 7200, 7200, 3600, 7200, 7000, 3600, 7200, 7200, 43200, 3600, 3600, 3600, 7200, 21600, 28800, 21600, 3600, 7200, 7200;
+	setarray $@ccm_d2[30], 600, 600, 600, 600, 600, 600, 600, 600, 600, 1800, 600, 600, 600, 1800, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600;
+	setarray $@ccm_key$[30], "gld_dun01_2_1115_0", "gld_dun02_1059_0", "gld_dun02_2_1147_0", "gld_dun03_1039_0", "gld_dun03_2_1785_0", "gld_dun04_1046_0", "gld_dun04_2_1272_0", "gon_dun03_1418_0", "in_sphinx5_1157_0", "iz_dun05_2202_0", "jor_back3_21537_0", "jupe_core_1685_0", "kh_dun02_1734_0", "lasa_dun01_3505_0", "lhz_dun02_1658_0", "lou_dun03_1630_0", "mag_dun03_20419_0", "mjolnir_04_1059_0", "moc_fild17_1159_0", "moc_fild22_1917_0", "moc_pryd04_1038_0", "moc_pryd06_1511_0", "moc_prydn2_2362_0", "mosk_dun03_1885_0", "nif_dun02_20943_0", "odin_tem03_1751_0", "oz_dun02_21301_0", "pay_dun04_1150_0", "pay_fild10_1115_0", "prt_maze03_1039_0";
+	setarray $@ccm_map$[60], "prt_sewb4", "ra_fild03", "ra_fild04", "ra_san05", "rockmi1", "slabw01", "sp_rudus2", "sp_rudus4", "teg_dun01", "teg_dun02", "thor_v03", "treasure02", "tur_dun04", "ve_fild01", "ve_fild02", "xmas_dun02", "xmas_fild01";
+	setarray $@ccm_x[60], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 101, 99, 0, 120, 0, 0;
+	setarray $@ccm_y[60], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 151, 93, 0, 55, 0, 0;
+	setarray $@ccm_xs[60], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 20, 0, 50, 0, 0;
+	setarray $@ccm_ys[60], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 20, 0, 50, 0, 0;
+	setarray $@ccm_mob[60], 1086, 1785, 1785, 1768, 3741, 3633, 20381, 20934, 2441, 2442, 1832, 1112, 1312, 1785, 1785, 1251, 1252;
+	setarray $@ccm_d1[60], 3600, 10800, 18000, 18000, 7200, 3600, 21600, 21600, 28800, 7200, 39600, 7200, 3600, 10800, 21600, 3600, 7200;
+	setarray $@ccm_d2[60], 600, 600, 600, 600, 600, 600, 600, 600, 0, 0, 600, 600, 600, 600, 600, 600, 600;
+	setarray $@ccm_key$[60], "prt_sewb4_1086_0", "ra_fild03_1785_0", "ra_fild04_1785_0", "ra_san05_1768_0", "rockmi1_3741_0", "slabw01_3633_0", "sp_rudus2_20381_0", "sp_rudus4_20934_0", "teg_dun01_2441_0", "teg_dun02_2442_0", "thor_v03_1832_0", "treasure02_1112_0", "tur_dun04_1312_0", "ve_fild01_1785_0", "ve_fild02_1785_0", "xmas_dun02_1251_0", "xmas_fild01_1252_0";
+	return;
+}

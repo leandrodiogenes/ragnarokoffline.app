@@ -208,6 +208,24 @@ export function lockedIds() {
 	return [...ids].filter(n => n > 0).sort((a, b) => a - b);
 }
 
+/**
+ * O que o auto-sell do servidor precisa respeitar, cópia por cópia:
+ * - ids:   itens de pilha travados (todas as cópias daquele ID);
+ * - slots: índices da mochila (do CLIENT; o servidor desconta 2) de cada
+ *   cópia de equipamento travada agora — as outras cópias iguais continuam
+ *   vendáveis. Cópia vestida fica de fora (o auto-sell nunca mexe nela).
+ */
+export function autoSellLocks() {
+	const p = store();
+	const ids = [];
+	const slots = new Set();
+	for (const sig of Object.keys(p.lock)) {
+		if (/^\d+$/.test(sig)) { ids.push(Number(sig)); continue; }
+		if (isGearSig(sig)) assigned('lock', sig).forEach(i => slots.add(i));
+	}
+	return { ids: ids.sort((a, b) => a - b), slots: [...slots].sort((a, b) => a - b) };
+}
+
 function name(item) {
 	try { return DB.getItemName(item) || `Item #${item.ITID}`; } catch (e) { return `Item #${item.ITID}`; }
 }
@@ -279,6 +297,8 @@ function hookInventory() {
 		const result = orig.apply(this, arguments);
 		if (gone) setTimeout(() => {
 			if (equippedIndexes().has(gone.index)) return;   // foi vestido, não saiu
+			// a lista foi recarregada (setItems tira e põe de novo): a cópia voltou
+			if (sameBack(gone)) return;
 			const set = pickSet(gone.kind, gone.sig);
 			if (!set.delete(gone.index)) return;
 			setCount(gone.kind, gone.sig, set);
@@ -288,6 +308,12 @@ function hookInventory() {
 	};
 	ui.__itemMarksHook = true;
 	hookedUI = ui;
+}
+
+function sameBack(gone) {
+	let inv = null;
+	try { inv = Inventory.getItemByIndex(gone.index); } catch (e) { inv = null; }
+	return !!inv && signature(inv) === gone.sig;
 }
 
 /** Chamado a cada mudança (trava/lixo). Devolve a função que desliga. */
@@ -310,10 +336,34 @@ function ensureStyle(el) {
 	(rootNode.appendChild ? rootNode : document.head).appendChild(style);
 }
 
+/**
+ * A mochila desenha cada slot (addItemSub) ANTES de pôr o item na lista
+ * (setItems/addItem fazem o push depois). Nessa hora a cópia de equipamento
+ * ainda não "está na mochila" e as cópias iguais que vêm depois também não,
+ * então o selo sairia errado (sumia ao logar e depois de cada teleporte,
+ * quando a lista é refeita). Por isso cada paint agenda um redesenho de todos
+ * os slots daquela raiz para logo depois, com a lista já completa.
+ */
+const pendingRoots = new Set();
+let repainting = false;
+function repaintSoon(el) {
+	const root = el.getRootNode?.();
+	if (!root || pendingRoots.has(root)) return;
+	pendingRoots.add(root);
+	setTimeout(() => {
+		pendingRoots.delete(root);
+		repainting = true;
+		try {
+			paintAll(root, i => { try { return Inventory.getItemByIndex(i); } catch (e) { return null; } });
+		} finally { repainting = false; }
+	}, 0);
+}
+
 /** Desenha o selo num slot da mochila (`.item[data-index]`). */
 export function paint(el, item) {
 	if (!el) return;
 	ensureStyle(el);
+	if (!repainting) repaintSoon(el);
 	const kind = item ? get(item) : null;
 	el.classList.toggle('mk-lock', kind === 'lock');
 	el.classList.toggle('mk-trash', kind === 'trash');
@@ -353,6 +403,6 @@ ${p}.content .item.mk-trash { border-color: #d77a6e !important; box-shadow: inse
 export const CSS = css('');
 export const ICONS = { lock: LOCK_SVG, trash: TRASH_SVG };
 
-const ItemMarks = { signature, get, isLocked, isTrash, refuse, lockedIds, toggleLock, toggleTrash, onChange, paint, paintAll, CSS, ICONS };
+const ItemMarks = { signature, get, isLocked, isTrash, refuse, lockedIds, autoSellLocks, toggleLock, toggleTrash, onChange, paint, paintAll, CSS, ICONS };
 globalThis.__itemMarks = ItemMarks;
 export default ItemMarks;

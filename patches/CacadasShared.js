@@ -143,6 +143,17 @@ export function itemArt(id) {
 	return cachedLoad(itemArtCache, id, `${DB.INTERFACE_PATH}collection/${info.identifiedResourceName}.bmp`);
 }
 
+/** A ilustração da carta (cardbmp, a do clique direito), ou a do Cash Shop, ou null. */
+const cardArtCache = new Map();
+export function cardArt(id) {
+	const info = DB.getItemInfo(id);
+	if (info?.illustResourcesName) {
+		return cachedLoad(cardArtCache, id, `${DB.INTERFACE_PATH}cardbmp/${info.illustResourcesName}.bmp`)
+			.then(url => url || itemArt(id));
+	}
+	return itemArt(id);
+}
+
 // Minimapas carregam só quando entram na tela: são BMPs grandes decodificados no
 // thread principal, e uma lista com centenas deles travava a página (e estourava
 // o tempo de resposta dos pedidos ao servidor).

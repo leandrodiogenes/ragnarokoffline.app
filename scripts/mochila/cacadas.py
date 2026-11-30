@@ -45,16 +45,16 @@ def apply(root, rb):
     s = path.read_text(encoding="utf-8")
     s, _ = _insert_after(
         s, "import CashShopIcon from 'UI/Components/CashShopIcon/CashShopIcon.js';",
-        "\nimport CacadasWindow, { cacadasIcon, cacadasTracker, cacadasAdmin } from 'UI/Components/CacadasWindow/CacadasWindow.js';",
+        "\nimport CacadasWindow, { cacadasIcon, cacadasTracker, cacadasMvpTracker, cacadasAdmin } from 'UI/Components/CacadasWindow/CacadasWindow.js';",
         "UI/Components/CacadasWindow/CacadasWindow.js", "MapEngine.js")
     s, _ = _insert_after(
         s, "CompanionPanel.prepare();",
-        "\n\t\t\tCacadasWindow.prepare();\n\t\t\tcacadasIcon.prepare();\n\t\t\tcacadasTracker.prepare();\n\t\t\tcacadasAdmin.prepare();",
+        "\n\t\t\tCacadasWindow.prepare();\n\t\t\tcacadasIcon.prepare();\n\t\t\tcacadasTracker.prepare();\n\t\t\tcacadasMvpTracker.prepare();\n\t\t\tcacadasAdmin.prepare();",
         "CacadasWindow.prepare();", "MapEngine.js")
     # O ícone e o rastreador voltam a cada mapa pronto (o warp desmonta tudo).
     s, _ = _insert_after(
         s, "Quest.append();",
-        "\n\t\tcacadasIcon.append();\n\t\tcacadasTracker.append();",
+        "\n\t\tcacadasIcon.append();\n\t\tcacadasTracker.append();\n\t\tcacadasMvpTracker.append();",
         "cacadasIcon.append();", "MapEngine.js")
     path.write_text(s, encoding="utf-8")
 
@@ -80,7 +80,7 @@ def apply(root, rb):
         "CacadasIcon: TOP_RIGHT", "UIScale.js")
     s, _ = _insert_after(
         s, "\tItemInfo: TOP_LEFT,",
-        "\n\tCacadasWindow: TOP_LEFT,\n\tCacadasTracker: TOP_LEFT,\n\tCacadasAdmin: TOP_LEFT,",
+        "\n\tCacadasWindow: TOP_LEFT,\n\tCacadasTracker: TOP_LEFT,\n\tCacadasMvpTracker: TOP_LEFT,\n\tCacadasAdmin: TOP_LEFT,",
         "CacadasWindow: TOP_LEFT", "UIScale.js")
     path.write_text(s, encoding="utf-8")
     print("installed Cacadas window + HUD icon + tracker + admin panel")

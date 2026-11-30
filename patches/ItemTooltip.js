@@ -236,6 +236,16 @@ function cards(item) {
 	return wrap;
 }
 
+// Selo de Indestrutibilidade (mod selo-indestrutivel): item-carta 59901-59906
+// gravado num espaço além dos slots, por isso não aparece em "Cartas".
+function seal(item) {
+	const ids = [item.slot?.card1, item.slot?.card2, item.slot?.card3, item.slot?.card4].map(x => Number(x) || 0);
+	if ([0x00ff, 0x00fe, 0xff00].includes(ids[0]) || !ids.some(id => id >= 59901 && id <= 59906)) return null;
+	const wrap = el('div', 'seal');
+	wrap.append(el('b', '', '⛨ Indestrutível'), el('span', '', 'Não quebra em combate enquanto equipada.'));
+	return wrap;
+}
+
 const TIER = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
 
 // ---------------------------------------------------------------------------
@@ -328,7 +338,7 @@ function note(item, options) {
  * Builders for the box, in order. Each gets (item, options) and returns a
  * node or null. Push a new one to grow the tooltip everywhere at once.
  */
-export const sections = [header, market, body, cards, runes, note];
+export const sections = [header, market, body, cards, seal, runes, note];
 
 // ---------------------------------------------------------------------------
 // "Informação do Mercado" (mod mercado-central). Quem sabe perguntar ao

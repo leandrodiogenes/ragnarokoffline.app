@@ -6,6 +6,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import DB from 'DB/DBManager.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import { itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import html from './AffixWorkshop.html?raw';
 import css from './AffixWorkshop.css?raw';
@@ -250,9 +251,29 @@ function wishButton(o) {
   button.addEventListener('click', event => { event.stopPropagation(); toggleWish(o.id); });
   return button;
 }
+/**
+ * Por que o item não pode entrar na Oficina (ela destrói ou altera o item):
+ * favorito (aba Favoritos), travado (Alt+clique na mochila, ItemMarks) ou de
+ * aluguel. O servidor também recusa favorito/aluguel (S_Find); a trava só
+ * existe no client, então esta checagem é a única barreira para ela.
+ */
+function protectedReason(item) {
+  if (!item || scroll(item)) return '';
+  if (item.PlaceETCTab) return 'favorito';
+  try { if (ItemMarks.isLocked(item)) return 'travado'; } catch (e) { /* sem marcas */ }
+  if (item.HireExpireDate || item.ExpireDate || item.ExpireTime) return 'de aluguel';
+  return '';
+}
+function protectedHelp(item) {
+  const why = protectedReason(item);
+  if (!why) return '';
+  return why === 'travado' ? `${name(item)} está travado. Alt+clique nele no inventário para destravar e usar aqui.`
+    : why === 'favorito' ? `${name(item)} está nos favoritos. Retire dos favoritos no inventário para usar aqui.`
+    : `${name(item)} é de aluguel e fica protegido.`;
+}
 function selectItem(item, chosenRole = activeRole) {
-  if (!scroll(item) && (item.PlaceETCTab || item.HireExpireDate || item.ExpireDate || item.ExpireTime)) {
-    setMessage('Itens favoritos ou de aluguel ficam protegidos. Retire dos favoritos no inventário para usar aqui.', true);
+  if (protectedReason(item)) {
+    setMessage(protectedHelp(item), true);
     return;
   }
   if (mode === 'extract') { sourceIndex = item.index; extractMask = 0; }   // começa sem nada marcado
@@ -295,7 +316,7 @@ function drawList() {
     const main = el('button', 'aw-row-main'); main.type = 'button'; main.append(iconImg(item.ITID));
     const info = el('span', 'aw-row-text');
     const title = el('strong', '', name(item));
-    const summary = scroll(item) ? `Pergaminho • ${count(item)} afixo(s)` : `${count(item)}/5 afixos${wanted(item) ? ` • ★ ${wanted(item)} favorito(s)` : ''}${item.PlaceETCTab ? ' • protegido' : ''}`;
+    const summary = scroll(item) ? `Pergaminho • ${count(item)} afixo(s)` : `${count(item)}/5 afixos${wanted(item) ? ` • ★ ${wanted(item)} favorito(s)` : ''}${protectedReason(item) ? ` • protegido (${protectedReason(item)})` : ''}`;
     info.append(title, el('small', '', summary));
     const sum = bankSummary(bankTally(item));
     if (sum) info.append(sum);
@@ -439,6 +460,8 @@ function placeAffix(current, moving, requestedSlot) {
 }
 function plan() {
   const t = get(targetIndex), s = get(sourceIndex);
+  // marcado depois de escolhido: nada roda até tirar a proteção
+  for (const item of [s, t]) if (protectedReason(item)) return { help: protectedHelp(item) };
   if (mode === 'extract') {
     if (!s) return { help: 'Escolha o equipamento cujos afixos deseja guardar.' };
     if (signatureHelp([s])) return { help: signatureHelp([s]) };
@@ -785,6 +808,9 @@ async function refresh(quiet = false) {
 }
 async function execute(command) {
   hideModal(); if (!ask || pending) return;
+  // última checagem: a trava pode ter mudado com a confirmação aberta
+  const blocked = plan();
+  if (blocked.help || blocked.op !== command) { setMessage(blocked.help || 'A seleção mudou. Confira e confirme de novo.', true); draw(); return; }
   pending = true; draw();
   try {
     const parts = String(await ask(CMD, command, 12000)).split('|');
@@ -796,6 +822,8 @@ async function execute(command) {
   finally { pending = false; draw(); }
 }
 window.setTransport = fn => { ask = fn; };
+// trava/destrava na mochila: a lista e o botão de executar se refazem
+ItemMarks.onChange(() => { if (window.__active) draw(); });
 window.serverEvent = function (text) { if (String(text).trim() === 'open') this.open(); };
 window.open = function () { keepOpen = true; if (!this.__active) this.append(); draw(); refresh(); };
 window.close = function () { keepOpen = false; hideBankDialog(); hideAdmin(); this.remove(); };

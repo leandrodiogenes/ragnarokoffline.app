@@ -52,6 +52,9 @@
 .tip .slot i { font-style: normal; color: #d4a94a; font-size: 10px; }
 .tip .slot.free span { color: #a0a0a0; font-style: italic; }
 .tip .slot.full span { color: #f0f0f0; }
+.tip .seal { margin-top: 6px; padding: 5px 8px; border: 1px solid #4f86b3; border-radius: 4px; background: #1b2c3b; display: flex; flex-direction: column; gap: 2px; }
+.tip .seal b { color: #9fd8ff; }
+.tip .seal span { color: #b8c8d6; font-size: 11px; }
 
 /* Runas (opções aleatórias / afixos) */
 .tip .rbox { border: 1px solid #555; border-radius: 4px; background: #2a2c31; padding: 4px 6px; }

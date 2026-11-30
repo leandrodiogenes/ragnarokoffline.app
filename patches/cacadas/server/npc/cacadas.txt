@@ -136,6 +136,13 @@ OnInit:
 	// Pool de mapas (npc/cacadas_pool.txt, gerado). Tira monstros que não dão
 	// EXP (plantas, etc.) e mapas que ficam vazios.
 	callfunc "F_CC_Pool";
+	// Card de cada MVP (0 = não tem): caçada de MVP só sorteia quem tem card,
+	// senão o fragmento não serve para nada.
+	deletearray .mvpc;
+	freeloop(1);
+	for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++)
+		.mvpc[.@i] = callsub(S_MobCard, $@cc_mvp[.@i]);
+	freeloop(0);
 	.@n = getarraysize($@cc_pmap$);
 	.pool = 0;
 	freeloop(1);
@@ -624,6 +631,55 @@ OnRequest:
 				.@o$ += (.@i ? "," : "") + .@e$[.@i] + ":" + getmonsterinfo(atoi(.@e$[.@i]), MOB_LV);
 		}
 		.@out$ = "ok|" + .@mp$ + "|" + .@o$;
+	} else if (.@op$ == "mvps") {
+		// Aba MVPs: "ok|frag_need|tp_on|tp_cost|id:nv:card:mapa=qtd;mapa=qtd~..."
+		// (todos os MVPs; sem mapa = só invocado. Montado uma vez e guardado).
+		if (.mvpl$ == "") {
+			freeloop(1);
+			for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++) {
+				.@mid = $@cc_mvp[.@i];
+				if (getmonsterinfo(.@mid, MOB_LV) < 1) continue;
+				.mvpl$ += (.mvpl$ == "" ? "" : "~") + .@mid + ":" + getmonsterinfo(.@mid, MOB_LV) + ":" + callsub(S_MobCard, .@mid)
+					+ ":" + replacestr(replacestr($@cc_mvpsp$[.@i], ":", "="), ",", ";");
+			}
+			freeloop(0);
+		}
+		.@out$ = "ok|" + .frag_need + "|" + .tp_on + "|" + .tp_cost + "|" + .mvpl$;
+	} else if (.@op$ == "mvpstate") {
+		// respawn dos MVPs (npc/cacadas_mvp.txt)
+		.@out$ = callfunc("F_CCM_State", 0);
+	} else if (.@op$ == "mobdrops") {
+		// mobdrops <id> -> "ok|id|item:chance(1/10000),..."
+		.@mid = atoi(.@atcmd_parameters$[2]);
+		.@o$ = "";
+		if (.@mid > 0 && getmobdrops(.@mid)) {
+			for (.@i = 0; .@i < $@MobDrop_count; .@i++)
+				if ($@MobDrop_item[.@i] > 0)
+					.@o$ += (.@o$ == "" ? "" : ",") + $@MobDrop_item[.@i] + ":" + $@MobDrop_rate[.@i];
+		}
+		.@out$ = "ok|" + .@mid + "|" + .@o$;
+	} else if (.@op$ == "mvpwarp") {
+		// mvpwarp <mob> <mapa>: só para um mapa onde aquele MVP nasce.
+		.@mid = atoi(.@atcmd_parameters$[2]);
+		.@mp$ = .@atcmd_parameters$[3];
+		.@ok = 0;
+		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++) {
+			if ($@cc_mvp[.@i] != .@mid) continue;
+			if (compare("," + $@cc_mvpsp$[.@i], "," + .@mp$ + ":")) .@ok = 1;
+			break;
+		}
+		if (!.tp_on) .@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
+		else if (!.@ok || .@mp$ == "") .@out$ = "err|Esse MVP não nasce nesse mapa.";
+		else if (Hp < 1) .@out$ = "err|Você está caído.";
+		else if (getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
+		else if (getmapflag(.@mp$, MF_NOWARPTO)) .@out$ = "err|Esse mapa não aceita teleporte (castelo/instância).";
+		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
+		else {
+			if (.tp_cost > 0) Zeny -= .tp_cost;
+			callsub S_Reply, .@req, "ok|warp|" + .@mp$;
+			warp .@mp$, 0, 0;
+			end;
+		}
 	} else if (.@op$ == "fragtrade") {
 		.@mob = atoi(.@atcmd_parameters$[2]);
 		.@have = getd("#ccf_" + .@mob);
@@ -671,6 +727,16 @@ OnRequest:
 			@cc_admargs$ += (.@i > 2 ? " " : "") + .@atcmd_parameters$[.@i];
 		.@out$ = callsub(S_Admin, .@op$);
 		@cc_admargs$ = "";
+		.@isw = 0;
+		if (getstrlen(.@out$) > 5) .@isw = (substr(.@out$, 0, 4) == "warp|");
+		if (.@isw) {
+			// adm_mr_go: responde ANTES do warp
+			deletearray .@w$;
+			explode(.@w$, .@out$, "|");
+			callsub S_Reply, .@req, "ok|warp|" + .@w$[1];
+			warp .@w$[1], atoi(.@w$[2]), atoi(.@w$[3]);
+			end;
+		}
 	} else {
 		.@out$ = "err|Pedido desconhecido.";
 	}
@@ -683,6 +749,8 @@ OnRequest:
 S_Admin:
 	.@op$ = getarg(0);
 	if (!callsub(S_IsAdmin)) return "err|Só o administrador usa o painel.";
+	// respawn dos MVPs: npc/cacadas_mvp.txt
+	if (substr(.@op$, 0, 5) == "adm_mr") return callfunc("F_CCM_Admin", .@op$, @cc_admargs$);
 	// parâmetros (o OnRequest repassa tudo como texto único em @cc_admargs$)
 	deletearray .@p$;
 	explode(.@p$, @cc_admargs$, " ");
@@ -1938,6 +2006,7 @@ S_GenMvp:
 	for (.@try = 0; .@try < 2 && .@n < 1; .@try++) {
 		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++) {
 			if ($@cc_mvpsp$[.@i] == "") continue;
+			if (.mvpc[.@i] < 1) continue;  // sem card: fragmento inútil
 			if (!.@try) {
 				deletearray .@sp$;
 				explode(.@sp$, $@cc_mvpsp$[.@i], ",");

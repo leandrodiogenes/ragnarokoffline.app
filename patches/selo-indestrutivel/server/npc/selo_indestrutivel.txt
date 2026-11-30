@@ -1,0 +1,215 @@
+// Selo de Indestrutibilidade. A janela (SeloWindow) faz parte do cliente
+// compilado; este script valida, cobra e grava o selo.
+//
+// O selo é um item-carta (59901-59906, um por tipo de peça) gravado num espaço
+// de carta ALÉM dos slots do item (o mesmo lugar dos encantamentos oficiais).
+// O status_calc roda o script de todas as 4 posições, então o bônus
+// bUnbreakable<Tipo> vale só enquanto a peça está equipada. As random options
+// ficam livres para o Affix Forge/Oficina, e o card-remover só mexe nos slots
+// reais, então nunca vê o selo.
+//
+// Protocolo: @seloui <req> <op> [args] -> "@@reply <req> i/n ok|..." ou "err|..."
+//   status                         -> ok|arma|armadura|escudo|elmo|capa|calcado|porRefino|remover|admin
+//   config v1..v8                  -> GM 99; grava os 8 preços
+//   seal <idx cliente> <id> <ref>  -> sela a peça (desequipada)
+//   unseal <idx cliente> <id> <ref>-> remove o selo
+-	script	SeloIndestrutivel	-1,{
+	end;
+OnInit:
+	bindatcmd "selo", strnpcinfo(3) + "::OnOpen", 0, 99;
+	bindatcmd "seloui", strnpcinfo(3) + "::OnRequest", 0, 99;
+	end;
+OnOpen:
+	dispbottom "@@event selo open";
+	end;
+OnRequest:
+	freeloop(1);
+	.@req = atoi(.@atcmd_parameters$[0]);
+	if (.@req < 1) end;
+	.@op$ = .@atcmd_parameters$[1];
+	// callsub tem escopo .@ próprio: copia os argumentos para @ aqui.
+	@selo_argc = .@atcmd_numparameters - 2;
+	if (@selo_argc < 0) @selo_argc = 0;
+	for (.@a = 0; .@a < 10; .@a++) {
+		if (.@a < @selo_argc) @selo_arg[.@a] = atoi(.@atcmd_parameters$[.@a + 2]);
+		else @selo_arg[.@a] = 0;
+	}
+	callsub S_Config;
+	if (.@op$ == "status") .@out$ = callsub(S_Status);
+	else if (.@op$ == "config") .@out$ = callsub(S_SaveConfig);
+	else if (.@op$ == "seal") .@out$ = callsub(S_Seal);
+	else if (.@op$ == "unseal") .@out$ = callsub(S_Unseal);
+	else .@out$ = "err|Operação desconhecida.";
+	callsub S_Reply, .@req, .@out$;
+	end;
+
+// @selo_cfg: 0 arma, 1 armadura, 2 escudo, 3 elmo, 4 capa, 5 calçado,
+// 6 acréscimo por nível de refino, 7 preço para remover o selo.
+// Padrões vêm das Configurações do mod; o painel Admin grava por cima
+// (modstore global "selo.config") e vale na hora, sem reiniciar.
+S_Config:
+	@selo_cfg[0] = callfunc("F_ModSetting", "selo-indestrutivel", "price_weapon", 1000000);
+	@selo_cfg[1] = callfunc("F_ModSetting", "selo-indestrutivel", "price_armor", 800000);
+	@selo_cfg[2] = callfunc("F_ModSetting", "selo-indestrutivel", "price_shield", 600000);
+	@selo_cfg[3] = callfunc("F_ModSetting", "selo-indestrutivel", "price_helm", 600000);
+	@selo_cfg[4] = callfunc("F_ModSetting", "selo-indestrutivel", "price_garment", 500000);
+	@selo_cfg[5] = callfunc("F_ModSetting", "selo-indestrutivel", "price_shoes", 500000);
+	@selo_cfg[6] = callfunc("F_ModSetting", "selo-indestrutivel", "price_per_refine", 100000);
+	@selo_cfg[7] = callfunc("F_ModSetting", "selo-indestrutivel", "price_remove", 200000);
+	.@raw$ = modstore_get("global", "selo.config", "");
+	if (.@raw$ == "") return;
+	explode(.@f$, .@raw$, ":");
+	if (getarraysize(.@f$) != 8) return;
+	for (.@i = 0; .@i < 8; .@i++) {
+		.@v = atoi(.@f$[.@i]);
+		if (.@v < 0 || .@v > callsub(S_Max, .@i)) return;
+		.@p[.@i] = .@v;
+	}
+	for (.@i = 0; .@i < 8; .@i++) @selo_cfg[.@i] = .@p[.@i];
+	return;
+
+// Teto por campo: o acréscimo por refino é multiplicado por até 20 níveis,
+// então fica limitado a 20 milhões para o total caber no zeny (int32).
+S_Max:
+	if (getarg(0) == 6) return 20000000;
+	return 400000000;
+
+S_Status:
+	.@out$ = "ok";
+	for (.@i = 0; .@i < 8; .@i++) .@out$ += "|" + @selo_cfg[.@i];
+	return .@out$ + "|" + (getgmlevel() >= 99);
+
+S_SaveConfig:
+	if (getgmlevel() < 99) return "err|Apenas GM nível 99 pode alterar os preços do Selo.";
+	if (@selo_argc != 8) return "err|Envie os oito valores da configuração.";
+	.@raw$ = "";
+	for (.@i = 0; .@i < 8; .@i++) {
+		.@v = @selo_arg[.@i];
+		if (.@v < 0 || .@v > callsub(S_Max, .@i)) {
+			if (.@i == 6) return "err|O acréscimo por refino deve ficar entre 0 e 20.000.000 zeny.";
+			return "err|Cada preço deve ficar entre 0 e 400.000.000 zeny.";
+		}
+		if (.@i) .@raw$ += ":";
+		.@raw$ += .@v;
+	}
+	if (!modstore_set("global", "selo.config", .@raw$)) return "err|Não foi possível salvar a configuração.";
+	callsub S_Config;
+	return "ok|Preços do Selo salvos.";
+
+// Tipo de peça que pode quebrar: 0 arma, 1 armadura, 2 escudo, 3 elmo (topo),
+// 4 capa, 5 calçado; -1 = não quebra (acessório, chapéu do meio/baixo, visual).
+S_Kind:
+	.@id = getarg(0);
+	.@ty = getiteminfo(.@id, ITEMINFO_TYPE);
+	if (.@ty == IT_WEAPON) return 0;
+	if (.@ty != IT_ARMOR) return -1;
+	.@loc = getiteminfo(.@id, ITEMINFO_LOCATIONS);
+	if (.@loc & 256) return 3;   // EQP_HEAD_TOP
+	if (.@loc & 16) return 1;    // EQP_ARMOR
+	if (.@loc & 32) return 2;    // EQP_HAND_L (escudo)
+	if (.@loc & 4) return 4;     // EQP_GARMENT
+	if (.@loc & 64) return 5;    // EQP_SHOES
+	return -1;
+
+// Posição (0-3) do selo nas cartas do item i de @inventorylist, ou -1.
+S_SealPos:
+	.@i = getarg(0);
+	for (.@k = 0; .@k < 4; .@k++) {
+		.@c = getd("@inventorylist_card" + (.@k + 1) + "[" + .@i + "]");
+		if (.@c >= 59901 && .@c <= 59906) return .@k;
+	}
+	return -1;
+
+// Acha a peça pelo índice do cliente e confere id e refino (a lista do
+// cliente pode estar velha). Devolve a posição em @inventorylist ou -1 com
+// a mensagem em @selo_err$.
+S_Find:
+	.@slot = @selo_arg[0] - 2;
+	getinventorylist;
+	@selo_err$ = "Item não encontrado no inventário. Atualize a lista.";
+	for (.@i = 0; .@i < @inventorylist_count; .@i++) {
+		if (@inventorylist_idx[.@i] != .@slot) continue;
+		if (@inventorylist_id[.@i] != @selo_arg[1] || @inventorylist_refine[.@i] != @selo_arg[2]) {
+			@selo_err$ = "O item mudou desde a última atualização. Atualize a lista.";
+			return -1;
+		}
+		if (@inventorylist_equip[.@i]) { @selo_err$ = "Desequipe o item antes de selar."; return -1; }
+		if (!@inventorylist_identify[.@i]) { @selo_err$ = "Identifique o item primeiro."; return -1; }
+		// getitem4 não preserva favorito nem prazo de aluguel.
+		if (@inventorylist_favorite[.@i]) { @selo_err$ = "Item favorito está protegido. Tire dos favoritos no inventário."; return -1; }
+		if (@inventorylist_expire[.@i]) { @selo_err$ = "Itens de aluguel não podem ser selados."; return -1; }
+		.@c0 = @inventorylist_card1[.@i];
+		if (.@c0 == 255 || .@c0 == 254 || .@c0 == -256 || .@c0 == 65280) { @selo_err$ = "Armas forjadas, criadas ou ovos não aceitam o selo."; return -1; }
+		return .@i;
+	}
+	return -1;
+
+// Recria a peça com as cartas em @selo_card[0..3], preservando refino,
+// atributo, grade, vínculo e as cinco random options.
+S_Rebuild:
+	.@i = getarg(0);
+	.@id = @inventorylist_id[.@i];
+	for (.@k = 0; .@k < 5; .@k++) {
+		.@oid[.@k] = getd("@inventorylist_option_id" + (.@k + 1) + "[" + .@i + "]");
+		.@oval[.@k] = getd("@inventorylist_option_value" + (.@k + 1) + "[" + .@i + "]");
+		.@opar[.@k] = getd("@inventorylist_option_parameter" + (.@k + 1) + "[" + .@i + "]");
+	}
+	.@ident = @inventorylist_identify[.@i];
+	.@ref = @inventorylist_refine[.@i];
+	.@attr = @inventorylist_attribute[.@i];
+	.@grade = @inventorylist_enchantgrade[.@i];
+	.@bound = @inventorylist_bound[.@i];
+	delitemidx @inventorylist_idx[.@i], 1;
+	if (.@bound > 0)
+		getitembound4 .@id, 1, .@ident, .@ref, .@attr, @selo_card[0], @selo_card[1], @selo_card[2], @selo_card[3], .@bound, .@grade, .@oid, .@oval, .@opar;
+	else
+		getitem4 .@id, 1, .@ident, .@ref, .@attr, @selo_card[0], @selo_card[1], @selo_card[2], @selo_card[3], .@grade, .@oid, .@oval, .@opar;
+	return;
+
+S_Seal:
+	if (@selo_argc != 3) return "err|Pedido incompleto.";
+	.@i = callsub(S_Find);
+	if (.@i < 0) return "err|" + @selo_err$;
+	.@id = @inventorylist_id[.@i];
+	.@kind = callsub(S_Kind, .@id);
+	if (.@kind < 0) return "err|Essa peça não quebra (acessório, chapéu do meio/baixo ou visual); o selo não teria efeito.";
+	if (callsub(S_SealPos, .@i) >= 0) return "err|Essa peça já é indestrutível.";
+	for (.@k = 0; .@k < 4; .@k++) @selo_card[.@k] = getd("@inventorylist_card" + (.@k + 1) + "[" + .@i + "]");
+	// Usa o último espaço livre além dos slots de carta reais.
+	.@slots = getiteminfo(.@id, ITEMINFO_SLOT);
+	.@pos = -1;
+	for (.@k = 3; .@k >= .@slots && .@k >= 0; .@k--) {
+		if (@selo_card[.@k] == 0) { .@pos = .@k; break; }
+	}
+	if (.@pos < 0) return "err|A peça não tem espaço de encantamento livre (4 slots ou já encantada).";
+	.@z = @selo_cfg[.@kind] + @inventorylist_refine[.@i] * @selo_cfg[6];
+	if (Zeny < .@z) return "err|Zeny insuficiente: o selo custa " + callfunc("F_InsertComma", .@z) + " zeny.";
+	@selo_card[.@pos] = 59901 + .@kind;
+	Zeny -= .@z;
+	callsub S_Rebuild, .@i;
+	return "ok|Selo aplicado: a peça agora é indestrutível. (" + callfunc("F_InsertComma", .@z) + " zeny)";
+
+S_Unseal:
+	if (@selo_argc != 3) return "err|Pedido incompleto.";
+	.@i = callsub(S_Find);
+	if (.@i < 0) return "err|" + @selo_err$;
+	.@pos = callsub(S_SealPos, .@i);
+	if (.@pos < 0) return "err|Essa peça não tem selo.";
+	.@z = @selo_cfg[7];
+	if (Zeny < .@z) return "err|Zeny insuficiente: remover o selo custa " + callfunc("F_InsertComma", .@z) + " zeny.";
+	for (.@k = 0; .@k < 4; .@k++) @selo_card[.@k] = getd("@inventorylist_card" + (.@k + 1) + "[" + .@i + "]");
+	@selo_card[.@pos] = 0;
+	Zeny -= .@z;
+	callsub S_Rebuild, .@i;
+	return "ok|Selo removido.";
+
+S_Reply:
+	.@req = getarg(0);
+	.@line$ = getarg(1);
+	.@len = getstrlen(.@line$);
+	.@parts = (.@len + 179) / 180;
+	if (.@parts < 1) .@parts = 1;
+	for (.@i = 0; .@i < .@parts; .@i++)
+		dispbottom "@@reply " + .@req + " " + (.@i + 1) + "/" + .@parts + " " + substr(.@line$, .@i * 180, min(.@len, (.@i + 1) * 180) - 1);
+	return;
+}
