@@ -26,6 +26,11 @@
 // voce, no grupo, no lider, em voce + lider ou no homunculo, na ordem da lista; posturas (tanque
 // defende o grupo, distancia recua do corpo a corpo, suporte e ataque, so suporte) e seguir o
 // lider fora da luta. Membros do grupo (companheiros inclusos) nunca tem o alvo roubado.
+// F7 (municao): troca para a flecha/bala/esfera/kunai que mais fere o alvo (elemento x ataque),
+// ou fixa; permitidas; regra por monstro; trocar a mao pausa ate "Retomar automatico".
+// F8 (coleta): fora da luta (sem alvo e ninguem te atacando), pega os itens do chao no raio,
+// menos os ignorados. F9 (perfis): configuracoes nomeadas do personagem; e os numeros da
+// sessao (EXP/h, zeny/h, tempo parado, mortes).
 // F3 (janela): @botui <id> get|set|on|off|menu -- a BotWindow do cliente (patches/BotWindow.*)
 // conversa por aqui (@@reply/@@event, a ponte das janelas nativas). Config por personagem no
 // mod store ("autocaca", escopo char): monstros ignorados por mapa, atacar sem dano, rota.
@@ -112,7 +117,7 @@ struct SupSlot {
 	int16 dest = 0;    // 0 eu, 1 grupo, 2 lider, 3 eu + lider, 4 homunculo
 	int16 lim = 60;    // cura: HP abaixo de (%)
 };
-constexpr size_t MAX_SUP_SKILLS = 8;
+constexpr size_t MAX_SUP_SKILLS = 12;
 
 /// Por que nenhuma habilidade saiu agora (o mais util para mostrar).
 enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Empty };
@@ -185,6 +190,30 @@ struct Bot {
 	bool following = false;
 	t_tick kite_at = 0;
 	int32 supports = 0;
+	// municao (F7)
+	bool mun_on = false;
+	int32 mun_mode = 0;                        // 0 a que mais fere, 1 fixa
+	int32 mun_fixed = 0;
+	std::vector<int32> mun_perm;
+	std::unordered_map<int32, int32> mun_rule; // mob_id -> item
+	int32 ammo_set = 0;                        // a ultima que o bot equipou
+	int32 ammo_manual = 0;                     // voce equipou esta a mao: automatico pausado
+	t_tick ammo_at = 0;
+	int32 ammo_swaps = 0;
+	// coleta (F8)
+	bool col_on = false;
+	int32 col_radius = 10;
+	std::vector<int32> col_ign;
+	int32 loot_gid = 0;
+	std::unordered_map<int32, t_tick> loot_skip;
+	int32 looted = 0;
+	// sessao (F9)
+	t_exp exp0 = 0, jexp0 = 0, exp_gain = 0, jexp_gain = 0, next_base = 0, next_job = 0;
+	int32 lv0 = 0, jlv0 = 0;
+	int64 zeny0 = 0;
+	bool session_init = false, was_dead = false;
+	int64 idle_ms = 0;
+	int32 deaths = 0;
 	t_tick manual_until = 0;
 	const char* state = "procurando alvo";
 	// minimapa
@@ -199,7 +228,12 @@ int32 g_timer = INVALID_TIMER;
 std::unordered_map<int32, t_tick> g_menu;  // char_id -> ultimo status enviado (janela aberta)
 
 void push_status(map_session_data* sd);
+bool named(const item_data* id, std::initializer_list<const char*> parts);
+int32 inv_find(map_session_data* sd, int32 nameid);
+bool same_party(map_session_data* a, map_session_data* b);
 bool attacks_ally(map_session_data* sd, const mob_data* md);
+int32 best_ammo(map_session_data* sd, const Bot& b, mob_data* md);
+void ammo_step(map_session_data* sd, Bot& b, mob_data* md, t_tick now);
 bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now);
 void load_cfg(map_session_data* sd, Bot& b);
 
@@ -748,7 +782,7 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 			continue;
 		if (taken_by_other(sd, md) || taken_by_bot(sd, md->id))
 			continue;
-		if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md))
+		if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md) && !(b.mun_on && b.ammo_manual == 0 && best_ammo(sd, b, md) >= 0))
 			continue;
 		if (!aggro && near_warp(g, md->x, md->y, MOB_WARP_GAP))
 			continue;
@@ -855,9 +889,12 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		drop_target(b, now, "alvo fora de alcance, procurando outro");
 		return true;
 	}
+	ammo_step(sd, b, md, now);
 	if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md)) {
+		if (b.mun_on && b.ammo_manual == 0 && best_ammo(sd, b, md) >= 0)
+			return true;  // a municao certa esta sendo equipada
 		unit_stop_attack(sd);
-		drop_target(b, now, "alvo imune ao seu ataque");
+		drop_target(b, now, b.mun_on ? "sem municao que fira o alvo" : "alvo imune ao seu ataque");
 		return true;
 	}
 
@@ -1155,6 +1192,249 @@ bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now) {
 			}
 	b.kite_at = now;
 	return false;
+}
+
+// ---------------------------------------------------------------- municao (F7)
+
+/// Elemento da municao pelo nome (o elemento vem do script do item, nao de um campo).
+int32 ammo_element(const item_data* id);
+
+bool ammo_fits(map_session_data* sd, const item_data* id) {
+	if (id == nullptr || id->type != IT_AMMO)
+		return false;
+	switch (sd->status.weapon) {
+		case W_BOW: return id->subtype == AMMO_ARROW;
+		case W_REVOLVER: case W_RIFLE: case W_GATLING: return id->subtype == AMMO_BULLET;
+		case W_SHOTGUN: return id->subtype == AMMO_SHELL;
+		case W_GRENADE: return id->subtype == AMMO_GRENADE;
+		default: {
+			// Ninja: shuriken/kunai, a familia da que esta equipada.
+			const int16 idx = sd->equip_index[EQI_AMMO];
+			const item_data* cur = idx >= 0 ? sd->inventory_data[idx] : nullptr;
+			const bool throwing = cur != nullptr && (cur->subtype == AMMO_SHURIKEN || cur->subtype == AMMO_KUNAI);
+			return throwing && (id->subtype == AMMO_SHURIKEN || id->subtype == AMMO_KUNAI);
+		}
+	}
+}
+
+/// Quanto a municao fere o monstro: modificador de elemento x (100 + ataque da municao). 0 = nao fere.
+int32 ammo_score(map_session_data* sd, const item_data* id, mob_data* md) {
+	const status_data* ts = status_get_status_data(*md);
+	const status_data* st = status_get_status_data(*sd);
+	int32 ele = ammo_element(id);
+	if (ele == ELE_NEUTRAL && st != nullptr)
+		ele = st->rhw.ele;  // flecha neutra: vale o elemento da arma (encantamento)
+	const int64 attr = ts ? battle_attr_fix(sd, md, 100, ele, ts->def_ele, ts->ele_lv) : 100;
+	if (attr <= 0)
+		return 0;
+	return static_cast<int32>(attr * (100 + static_cast<int64>(id->atk)) / 100);
+}
+
+/// Indice da municao que o bot quer equipada contra este monstro. -1 = nenhuma serve.
+int32 best_ammo(map_session_data* sd, const Bot& b, mob_data* md) {
+	if (b.mun_mode == 1)
+		return inv_find(sd, b.mun_fixed);
+	auto rule = b.mun_rule.find(md->mob_id);
+	if (rule != b.mun_rule.end()) {
+		const int32 idx = inv_find(sd, rule->second);
+		if (idx >= 0)
+			return idx;
+	}
+	const int16 cur = sd->equip_index[EQI_AMMO];
+	int32 best = -1, best_score = 0;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		const item_data* idata = sd->inventory_data[i];
+		if (it.nameid == 0 || it.amount <= 0 || !ammo_fits(sd, idata))
+			continue;
+		if (!b.mun_perm.empty() && std::find(b.mun_perm.begin(), b.mun_perm.end(), static_cast<int32>(it.nameid)) == b.mun_perm.end())
+			continue;
+		const int32 sc = ammo_score(sd, idata, md);
+		if (sc > best_score || (sc == best_score && sc > 0 && i == cur)) {
+			best = i;
+			best_score = sc;
+		}
+	}
+	return best;
+}
+
+/// Equipa a municao certa para o alvo. Voce trocou a mao = pausa ate "Retomar automatico".
+void ammo_step(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
+	if (!b.mun_on)
+		return;
+	const int16 cur = sd->equip_index[EQI_AMMO];
+	const int32 cur_id = cur >= 0 ? static_cast<int32>(sd->inventory.u.items_inventory[cur].nameid) : 0;
+	if (b.ammo_manual != 0) {
+		if (cur_id == b.ammo_manual)
+			return;
+		b.ammo_manual = 0;  // a escolhida a mao acabou (ou voce voltou): retoma
+	}
+	if (b.ammo_set != 0 && cur_id != 0 && cur_id != b.ammo_set) {
+		b.ammo_manual = cur_id;
+		return;
+	}
+	if (DIFF_TICK(now, b.ammo_at) < 1000)
+		return;
+	const int32 want = best_ammo(sd, b, md);
+	if (want < 0) {
+		if (b.mun_mode == 1)
+			b.state = "municao fixa acabou";
+		return;
+	}
+	if (want == cur) {
+		b.ammo_set = cur_id;
+		return;
+	}
+	b.ammo_at = now;
+	if (pc_equipitem(sd, static_cast<int16>(want), EQP_AMMO)) {
+		b.ammo_set = static_cast<int32>(sd->inventory.u.items_inventory[want].nameid);
+		++b.ammo_swaps;
+		b.state = "trocando de municao";
+	}
+}
+
+int32 ammo_element(const item_data* id) {
+	if (named(id, { "fire", "flare", "flame" })) return ELE_FIRE;
+	if (named(id, { "crystal", "frozen", "freezing", "icicle", "ice_arrow" })) return ELE_WATER;
+	if (named(id, { "wind", "lighting", "lightning", "thunder" })) return ELE_WIND;
+	if (named(id, { "stone", "black_soil", "earth" })) return ELE_EARTH;
+	if (named(id, { "poison", "rusty", "venom" })) return ELE_POISON;
+	if (named(id, { "silver", "holy", "counter_evil", "sacred" })) return ELE_HOLY;
+	if (named(id, { "shadow", "blind_sphere", "cursed", "dark" })) return ELE_DARK;
+	if (named(id, { "immaterial", "ghost" })) return ELE_GHOST;
+	return ELE_NEUTRAL;
+}
+
+// ---------------------------------------------------------------- coleta (F8)
+
+int32 floor_cb(block_list* bl, va_list ap) {
+	auto* out = va_arg(ap, std::vector<flooritem_data*>*);
+	out->push_back(reinterpret_cast<flooritem_data*>(bl));
+	return 0;
+}
+
+/// Fora da luta: vai ate o item do chao mais perto no raio e pega. Verdadeiro = esta coletando
+/// (o seguidor de rota anda; nao procura monstro agora).
+bool collect_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
+	if (!b.col_on || b.target != 0 || (sd->max_weight > 0 && static_cast<uint64>(sd->weight) * 100 >= static_cast<uint64>(sd->max_weight) * 90)) {
+		b.loot_gid = 0;
+		return false;
+	}
+	if (enemies_on(sd) > 0) {
+		b.loot_gid = 0;
+		return false;
+	}
+	flooritem_data* fit = nullptr;
+	if (b.loot_gid != 0) {
+		block_list* bl = map_id2bl(b.loot_gid);
+		fit = (bl != nullptr && bl->type == BL_ITEM && bl->m == sd->m) ? reinterpret_cast<flooritem_data*>(bl) : nullptr;
+		if (fit == nullptr) {
+			b.loot_gid = 0;
+			reset_route(b);
+		}
+	}
+	if (fit == nullptr) {
+		std::vector<flooritem_data*> items;
+		map_foreachinallrange(floor_cb, sd, static_cast<int16>(b.col_radius), BL_ITEM, &items);
+		const int32 region = g.region_at(sd->x, sd->y);
+		int32 best_d = 1 << 30;
+		for (flooritem_data* f : items) {
+			auto sk = b.loot_skip.find(f->id);
+			if (sk != b.loot_skip.end() && DIFF_TICK(sk->second, now) > 0)
+				continue;
+			if (std::find(b.col_ign.begin(), b.col_ign.end(), static_cast<int32>(f->item.nameid)) != b.col_ign.end())
+				continue;
+			// De outro jogador e ainda no tempo dele: nao e seu.
+			if (f->first_get_charid > 0 && f->first_get_charid != sd->status.char_id && DIFF_TICK(f->first_get_tick, now) > 0) {
+				map_session_data* o = map_charid2sd(f->first_get_charid);
+				if (o == nullptr || !same_party(sd, o))
+					continue;
+			}
+			Cell c;
+			if (!nav_nearest_walkable(g, f->x, f->y, region, 1, c))
+				continue;
+			const int32 d = cheb(sd->x, sd->y, f->x, f->y);
+			if (d < best_d) {
+				best_d = d;
+				fit = f;
+			}
+		}
+		if (fit == nullptr)
+			return false;
+		b.loot_gid = fit->id;
+		reset_route(b);
+	}
+	if (cheb(sd->x, sd->y, fit->x, fit->y) <= 1) {
+		if (pc_takeitem(sd, fit))
+			++b.looted;
+		else
+			b.loot_skip[fit->id] = now + 60000;
+		b.loot_gid = 0;
+		reset_route(b);
+		b.state = "coletando";
+		return true;
+	}
+	if (b.wps.empty() || b.goal.x != fit->x || b.goal.y != fit->y) {
+		Cell c;
+		if (!nav_nearest_walkable(g, fit->x, fit->y, g.region_at(sd->x, sd->y), 1, c)) {
+			b.loot_skip[fit->id] = now + 60000;
+			b.loot_gid = 0;
+			return false;
+		}
+		b.goal = c;
+		b.goal_mob = 0;
+		if (!plan(sd, b, g)) {
+			b.loot_skip[fit->id] = now + 60000;
+			b.loot_gid = 0;
+			return false;
+		}
+	}
+	b.state = "coletando";
+	return true;
+}
+
+// ---------------------------------------------------------------- sessao (F9)
+
+/// EXP ganha, zeny, tempo parado e quedas desde que o bot ligou (atravessa subida de nivel).
+void session_step(map_session_data* sd, Bot& b, t_tick now) {
+	if (!b.session_init) {
+		b.session_init = true;
+		b.exp0 = sd->status.base_exp;
+		b.jexp0 = sd->status.job_exp;
+		b.lv0 = sd->status.base_level;
+		b.jlv0 = sd->status.job_level;
+		b.zeny0 = sd->status.zeny;
+		b.next_base = pc_nextbaseexp(sd);
+		b.next_job = pc_nextjobexp(sd);
+		return;
+	}
+	if (static_cast<int32>(sd->status.base_level) != b.lv0) {
+		if (static_cast<int32>(sd->status.base_level) > b.lv0)
+			b.exp_gain += b.next_base - b.exp0;  // o que faltava para o nivel; o resto conta de 0
+		b.exp0 = 0;
+		b.lv0 = sd->status.base_level;
+	}
+	if (static_cast<int32>(sd->status.job_level) != b.jlv0) {
+		if (static_cast<int32>(sd->status.job_level) > b.jlv0)
+			b.jexp_gain += b.next_job - b.jexp0;
+		b.jexp0 = 0;
+		b.jlv0 = sd->status.job_level;
+	}
+	if (sd->status.base_exp > b.exp0) {
+		b.exp_gain += sd->status.base_exp - b.exp0;
+		b.exp0 = sd->status.base_exp;
+	}
+	if (sd->status.job_exp > b.jexp0) {
+		b.jexp_gain += sd->status.job_exp - b.jexp0;
+		b.jexp0 = sd->status.job_exp;
+	}
+	b.next_base = pc_nextbaseexp(sd);
+	b.next_job = pc_nextjobexp(sd);
+	// Parado: sem andar ha mais de 1 s, sem alvo, sem descanso, sem conjurar.
+	unit_data* ud = unit_bl2ud(sd);
+	const bool busy = ud != nullptr && (ud->skilltimer != INVALID_TIMER || ud->attacktimer != INVALID_TIMER);
+	if (DIFF_TICK(now, b.last_move) > 1000 && b.target == 0 && !b.resting && !busy)
+		b.idle_ms += TICK_MS;
 }
 
 // ---------------------------------------------------------------- sobrevivencia e consumiveis (F5)
@@ -1480,6 +1760,11 @@ void drop_goal(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, const
 }
 
 void step(map_session_data* sd, Bot& b, t_tick now) {
+	if (pc_isdead(sd) && !b.was_dead)
+		++b.deaths;
+	b.was_dead = pc_isdead(sd);
+	if (b.mode == Mode::Hunt)
+		session_step(sd, b, now);
 	if (pc_isdead(sd)) {
 		// Token de Siegfried: levanta onde caiu e segue (com asa, se tiver, para sair dali).
 		if (b.mode == Mode::Hunt && b.use_token && pc_revive_item(sd)) {
@@ -1541,6 +1826,8 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			}
 			follow_now = true;
 		} else if (b.follow && b.target == 0 && follow_leader(sd, b, *g)) {
+			follow_now = true;
+		} else if (collect_step(sd, b, *g, now)) {
 			follow_now = true;
 		}
 	}
@@ -1907,7 +2194,56 @@ std::string sups_text(const std::vector<SupSlot>& list, char sep, bool json) {
 	return out;
 }
 
+/// "mob-item,mob-item" -> mapa
+std::unordered_map<int32, int32> parse_rules(const std::string& t) {
+	std::unordered_map<int32, int32> out;
+	size_t i = 0;
+	while (i < t.size() && out.size() < 40) {
+		size_t j = t.find(',', i);
+		if (j == std::string::npos)
+			j = t.size();
+		int32 mob = 0, it = 0;
+		if (sscanf(t.substr(i, j - i).c_str(), "%d-%d", &mob, &it) == 2 && mob > 0 && it > 0)
+			out[mob] = it;
+		i = j + 1;
+	}
+	return out;
+}
+
+std::string rules_text(const std::unordered_map<int32, int32>& r, bool json) {
+	std::vector<std::pair<int32, int32>> v(r.begin(), r.end());
+	std::sort(v.begin(), v.end());
+	std::string out;
+	for (const auto& kv : v) {
+		if (!out.empty())
+			out += ',';
+		out += json ? "[" + std::to_string(kv.first) + "," + std::to_string(kv.second) + "]"
+			: std::to_string(kv.first) + "-" + std::to_string(kv.second);
+	}
+	return out;
+}
+
 void load_cfg(map_session_data* sd, Bot& b) {
+	{
+		int32 v[3] = { 0, 0, 0 };
+		const std::string t = cfg_str(sd, "mun.cfg");
+		if (!t.empty())
+			sscanf(t.c_str(), "%d:%d:%d", &v[0], &v[1], &v[2]);
+		b.mun_on = v[0] != 0;
+		b.mun_mode = v[1] == 1 ? 1 : 0;
+		b.mun_fixed = std::max(0, v[2]);
+		b.mun_perm = parse_ids(cfg_str(sd, "mun.perm"));
+		b.mun_rule = parse_rules(cfg_str(sd, "mun.pm"));
+	}
+	{
+		int32 v[2] = { 0, 10 };
+		const std::string t = cfg_str(sd, "col.cfg");
+		if (!t.empty())
+			sscanf(t.c_str(), "%d:%d", &v[0], &v[1]);
+		b.col_on = v[0] != 0;
+		b.col_radius = std::clamp(v[1], 1, 20);
+		b.col_ign = parse_ids(cfg_str(sd, "col.ign"));
+	}
 	b.sups = parse_sups(cfg_str(sd, "sup.sk"));
 	b.posture = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.postura", 1), 0, 4));
 	b.follow = cfg_int(sd, "grp.seguir", 0) != 0;
@@ -1949,6 +2285,126 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
 }
 
+// ---------------------------------------------------------------- perfis (F9)
+
+constexpr size_t MAX_PROFILES = 10;
+// O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
+	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign" };
+
+std::string prof_path(const std::string& slug, const char* key) {
+	std::string k = key;
+	std::replace(k.begin(), k.end(), '.', '_');
+	return "prof." + slug + "." + k;
+}
+
+/// Nome -> segmento do mod store (letras minusculas, digitos e _). Vazio = nome invalido.
+std::string prof_slug(const std::string& name) {
+	if (name.empty() || name.size() > 24)
+		return "";
+	std::string out;
+	for (char ch : name) {
+		if (ISALNUM(ch))
+			out += static_cast<char>(TOLOWER(ch));
+		else if (ch == ' ' || ch == '-' || ch == '_')
+			out += '_';
+		else
+			return "";
+	}
+	return out.find_first_not_of('_') == std::string::npos ? "" : out;
+}
+
+std::vector<std::string> prof_list(map_session_data* sd) {
+	std::vector<std::string> out;
+	std::string err;
+	mod_store::keys(cfg_doc(sd), "prof", out, err);
+	return out;
+}
+
+bool copy_value(map_session_data* sd, const std::string& from, const std::string& to) {
+	mod_store::s_value v;
+	bool found = false;
+	std::string err;
+	if (!mod_store::get(cfg_doc(sd), from, v, found, err))
+		return false;
+	if (!found) {
+		int32 removed = 0;
+		mod_store::remove(cfg_doc(sd), to, removed, err);
+		return true;
+	}
+	return mod_store::set(cfg_doc(sd), to, v, err);
+}
+
+std::string prof_json(map_session_data* sd) {
+	std::string out;
+	for (const std::string& slug : prof_list(sd)) {
+		if (!out.empty())
+			out += ',';
+		std::string nome = cfg_str(sd, "prof." + slug + ".nome");
+		if (nome.empty())
+			nome = slug;
+		out += "[\"" + slug + "\",\"" + nome + "\"]";
+	}
+	return out;
+}
+
+/// salvar | aplicar | renomear | excluir. Vazio = ok; senao o problema.
+std::string prof_action(map_session_data* sd, const std::string& verb, const std::string& a, const std::string& b2) {
+	const std::vector<std::string> list = prof_list(sd);
+	auto has = [&](const std::string& slug) { return std::find(list.begin(), list.end(), slug) != list.end(); };
+	if (verb == "salvar") {
+		const std::string slug = prof_slug(a);
+		if (slug.empty())
+			return "Nome de perfil invalido: de 1 a 24 letras, numeros, espaco, - ou _.";
+		if (!has(slug) && list.size() >= MAX_PROFILES)
+			return "Limite de perfis atingido. Exclua um para salvar outro.";
+		for (const char* key : PROFILE_KEYS)
+			copy_value(sd, key, prof_path(slug, key));
+		cfg_put_str(sd, "prof." + slug + ".nome", a);
+		cfg_put_str(sd, "cfg.perfil", slug);
+		return "";
+	}
+	if (!has(a))
+		return "Esse perfil nao existe mais.";
+	if (verb == "aplicar") {
+		for (const char* key : PROFILE_KEYS)
+			copy_value(sd, prof_path(a, key), key);
+		cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
+		cfg_put_str(sd, "cfg.perfil", a);
+		auto it = g_bots.find(sd->status.char_id);
+		if (it != g_bots.end() && it->second.mode != Mode::None)
+			load_cfg(sd, it->second);
+		return "";
+	}
+	if (verb == "renomear") {
+		const std::string slug = prof_slug(b2);
+		if (slug.empty())
+			return "Nome de perfil invalido: de 1 a 24 letras, numeros, espaco, - ou _.";
+		if (slug != a && has(slug))
+			return "Ja existe um perfil com esse nome.";
+		if (slug != a) {
+			for (const char* key : PROFILE_KEYS)
+				copy_value(sd, prof_path(a, key), prof_path(slug, key));
+			int32 removed = 0;
+			std::string err;
+			mod_store::remove(cfg_doc(sd), "prof." + a, removed, err);
+			if (cfg_str(sd, "cfg.perfil") == a)
+				cfg_put_str(sd, "cfg.perfil", slug);
+		}
+		cfg_put_str(sd, "prof." + slug + ".nome", b2);
+		return "";
+	}
+	if (verb == "excluir") {
+		int32 removed = 0;
+		std::string err;
+		mod_store::remove(cfg_doc(sd), "prof." + a, removed, err);
+		if (cfg_str(sd, "cfg.perfil") == a)
+			cfg_put_str(sd, "cfg.perfil", "");
+		return "";
+	}
+	return "Acao de perfil desconhecida.";
+}
+
 // ---------------------------------------------------------------- janela (@botui)
 
 /// Codigo do estado para a janela (o texto em portugues fica no cliente).
@@ -1988,6 +2444,10 @@ const char* state_code(const Bot* b) {
 	if (s == "seguindo o lider") return "seguindo-lider";
 	if (s == "apoiando o grupo") return "apoiando";
 	if (s == "recuando") return "recuando";
+	if (s == "trocando de municao") return "preparando-municao";
+	if (s == "sem municao que fira o alvo") return "sem-municao-compativel";
+	if (s == "municao fixa acabou") return "municao-fixa-indisponivel";
+	if (s == "coletando") return "coletando";
 	return b->goal_mob != 0 || !b->wps.empty() ? "patrulhando" : "procurando-alvo";
 }
 
@@ -1996,7 +2456,7 @@ std::string status_json(map_session_data* sd) {
 	auto it = g_bots.find(sd->status.char_id);
 	const Bot* b = (it != g_bots.end() && it->second.mode != Mode::None) ? &it->second : nullptr;
 	struct map_data* md = map_getmapdata(sd->m);
-	char out[320];
+	char out[512];
 	int32 tclass = 0;
 	if (b != nullptr && b->target != 0) {
 		mob_data* tm = map_id2md(b->target);
@@ -2006,10 +2466,15 @@ std::string status_json(map_session_data* sd) {
 		tclass = tm ? tm->mob_id : 0;
 	}
 	snprintf(out, sizeof(out),
-		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"pt\":%d,\"w\":%d,\"it\":%d,\"su\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
+		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"pt\":%d,\"w\":%d,\"it\":%d,\"su\":%d,\"am\":%d,\"mp\":%d,\"sw\":%d,\"lo\":%d,\"xh\":%lld,\"jh\":%lld,\"zh\":%lld,\"id\":%lld,\"dt\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
 		b ? 1 : 0, b ? static_cast<int32>(b->mode) : 0, state_code(b), tclass, b ? b->casts : 0, b ? b->last_skill : 0,
 		b ? b->kills : 0, b ? b->targets_dropped : 0, b ? b->manual_pauses : 0,
 		b ? b->potions : 0, b ? b->wings : 0, b ? b->items_used : 0, b ? b->supports : 0,
+		sd->equip_index[EQI_AMMO] >= 0 ? static_cast<int32>(sd->inventory.u.items_inventory[sd->equip_index[EQI_AMMO]].nameid) : 0,
+		b ? b->ammo_manual : 0, b ? b->ammo_swaps : 0, b ? b->looted : 0,
+		b ? static_cast<long long>(b->exp_gain) : 0LL, b ? static_cast<long long>(b->jexp_gain) : 0LL,
+		b ? static_cast<long long>(static_cast<int64>(sd->status.zeny) - b->zeny0) : 0LL,
+		b ? static_cast<long long>(b->idle_ms) : 0LL, b ? b->deaths : 0,
 		b ? static_cast<long long>(DIFF_TICK(gettick(), b->started)) : 0LL,
 		b ? b->replans : 0, b ? b->stucks : 0, md ? md->name : "", sd->x, sd->y);
 	return out;
@@ -2179,6 +2644,25 @@ std::string state_json(map_session_data* sd) {
 		for (int32 i = 0; i < MAX_PARTY; ++i)
 			if (pp->party.member[i].leader && pp->party.member[i].char_id == sd->status.char_id)
 				i_lead = true;
+	// Municao na mochila que serve na arma: [id, quantidade, elemento]
+	std::string invmun;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		const item_data* idata = sd->inventory_data[i];
+		if (it.nameid == 0 || it.amount <= 0 || !ammo_fits(sd, idata))
+			continue;
+		if (!invmun.empty())
+			invmun += ',';
+		invmun += "[" + std::to_string(it.nameid) + "," + std::to_string(it.amount) + "," + std::to_string(ammo_element(idata)) + "]";
+	}
+	Bot cfgb;
+	load_cfg(sd, cfgb);
+	const std::string f789 = ",\"mun\":{\"on\":" + std::to_string(cfgb.mun_on ? 1 : 0) + ",\"modo\":" + std::to_string(cfgb.mun_mode)
+		+ ",\"fixa\":" + std::to_string(cfgb.mun_fixed) + ",\"perm\":[" + join_ids(cfgb.mun_perm) + "],\"pm\":[" + rules_text(cfgb.mun_rule, true)
+		+ "],\"arma\":" + std::to_string(sd->status.weapon) + "},\"invmun\":[" + invmun + "]"
+		+ ",\"col\":{\"on\":" + std::to_string(cfgb.col_on ? 1 : 0) + ",\"raio\":" + std::to_string(cfgb.col_radius)
+		+ ",\"ign\":[" + join_ids(cfgb.col_ign) + "]}"
+		+ ",\"perfis\":[" + prof_json(sd) + "],\"perfil\":\"" + cfg_str(sd, "cfg.perfil") + "\"";
 	const std::string f6 = ",\"sup\":{\"sk\":[" + sups_text(parse_sups(cfg_str(sd, "sup.sk")), ',', true) + "]}"
 		+ ",\"suplearn\":[" + suplearn + "]"
 		+ ",\"grp\":{\"postura\":" + std::to_string(cfg_int(sd, "grp.postura", 1)) + ",\"seguir\":" + std::to_string(cfg_int(sd, "grp.seguir", 0))
@@ -2197,6 +2681,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"learn\":[" + learn + "]"
 		+ f5
 		+ f6
+		+ f789
 		+ ",\"st\":" + status_json(sd) + "}";
 }
 
@@ -2309,6 +2794,38 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("con.asa", v);
+		} else if (k == "mun") {
+			std::vector<int32> v3;
+			if (!nums(v, v3) || v3.size() != 3 || v3[0] > 1 || v3[1] > 1 || (v3[2] > 0 && !item_db.exists(static_cast<t_itemid>(v3[2])))) {
+				problem = "municao invalida";
+				return false;
+			}
+			f5.emplace_back("mun.cfg", v);
+		} else if (k == "perm" || k == "cign") {
+			std::string ids;
+			if (!item_list(v, ids, problem))
+				return false;
+			f5.emplace_back(k == "perm" ? "mun.perm" : "col.ign", ids);
+		} else if (k == "pm") {
+			for (char ch : v)
+				if (!ISDIGIT(ch) && ch != ',' && ch != '-') {
+					problem = "regra por monstro invalida";
+					return false;
+				}
+			const auto rules = parse_rules(v);
+			for (const auto& kv : rules)
+				if (mob_db.find(kv.first) == nullptr || !item_db.exists(static_cast<t_itemid>(kv.second))) {
+					problem = "regra por monstro com monstro ou item que nao existe";
+					return false;
+				}
+			f5.emplace_back("mun.pm", rules_text(rules, false));
+		} else if (k == "col") {
+			std::vector<int32> v2;
+			if (!nums(v, v2) || v2.size() != 2 || v2[0] > 1 || v2[1] < 1 || v2[1] > 20) {
+				problem = "coleta: raio de 1 a 20";
+				return false;
+			}
+			f5.emplace_back("col.cfg", v);
 		} else if (k == "sup") {
 			for (char ch : v)
 				if (!ISDIGIT(ch) && ch != ':' && ch != '|') {
@@ -2443,6 +2960,7 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 	if (has_sk)
 		cfg_put_str(sd, "atk.sk", sk);
 	cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
+	cfg_put_str(sd, "cfg.perfil", "");  // mudou: nao e mais exatamente o perfil carregado
 	// O bot ligado passa a usar na hora.
 	auto it = g_bots.find(sd->status.char_id);
 	if (it != g_bots.end() && it->second.mode != Mode::None)
@@ -2697,9 +3215,9 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 	using namespace autocaca;
 	nullpo_retr(-1, sd);
 	(void)fd;
-	char req[16] = "", verb[16] = "";
+	char req[16] = "", verb[24] = "";
 	int32 consumed = 0;
-	if (message == nullptr || sscanf(message, "%15s %15s %n", req, verb, &consumed) < 2)
+	if (message == nullptr || sscanf(message, "%15s %23s %n", req, verb, &consumed) < 2)
 		return -1;
 	for (const char* c = req; *c; ++c)
 		if (!ISDIGIT(*c))
@@ -2741,6 +3259,28 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		if (it != g_bots.end() && it->second.mode != Mode::None)
 			stop(sd, it->second, "pedido seu");
 		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "retomar-municao") == 0) {
+		auto it = g_bots.find(sd->status.char_id);
+		if (it != g_bots.end()) {
+			it->second.ammo_manual = 0;
+			it->second.ammo_set = 0;
+			it->second.ammo_at = 0;
+		}
+		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strncmp(verb, "perfil-", 7) == 0) {
+		// perfil-salvar <nome> | perfil-aplicar <slug> | perfil-renomear <slug> <nome> | perfil-excluir <slug>
+		std::string args = rest;
+		while (!args.empty() && args.back() == ' ')
+			args.pop_back();
+		std::string a = args, b2;
+		const std::string action = verb + 7;
+		if (action == "renomear") {
+			const size_t sp = args.find(' ');
+			a = args.substr(0, sp);
+			b2 = sp == std::string::npos ? "" : args.substr(sp + 1);
+		}
+		const std::string problem = prof_action(sd, action, a, b2);
+		ui_reply(sd, req, problem.empty() ? "ok|" + state_json(sd) : "erro|" + problem);
 	} else if (strcmp(verb, "menu") == 0) {
 		if (atoi(rest) != 0) {
 			g_menu[sd->status.char_id] = 0;

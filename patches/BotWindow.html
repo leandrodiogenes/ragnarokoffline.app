@@ -12,9 +12,9 @@
 			<small>Você está em</small>
 			<b class="bw-map">—</b>
 		</div>
-		<div class="bw-box bw-dim">
-			<small>Perfil</small>
-			<b>Perfis chegam na fase F9</b>
+		<div class="bw-box">
+			<small>Perfil atual</small>
+			<select class="bw-sel bw-profile-sel" title="Carregar um perfil (nunca liga o bot)"></select>
 		</div>
 	</div>
 
@@ -86,6 +86,32 @@
 					<div class="bw-sk-learn"></div>
 					<p class="bw-hint bw-sk-warn"></p>
 				</div>
+				<div class="bw-card bw-mun">
+					<div class="bw-row">
+						<div>
+							<b>Munição elemental automática</b>
+							<p class="bw-hint">O bot equipa a flecha, bala, esfera, shuriken ou kunai que mais fere cada monstro (elemento × ataque da munição).
+								Se você trocar à mão, o automático pausa até "Retomar automático", a munição acabar ou o bot desligar.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-mun-on"><i></i></label>
+					</div>
+					<div class="bw-mun-pause" hidden>
+						<span class="bw-mun-pause-text"></span>
+						<button class="bw-btn bw-mun-resume">Retomar automático</button>
+					</div>
+					<div class="bw-mun-modes">
+						<label><input type="radio" name="bw-mun-modo" value="0"> <b>Melhor disponível</b> <small>a que mais fere o monstro (recomendado)</small></label>
+						<label><input type="radio" name="bw-mun-modo" value="1"> <b>Fixa</b> <small>sempre esta:</small>
+							<select class="bw-sel bw-mun-fixa"></select></label>
+					</div>
+					<p class="bw-hint bw-mun-now"></p>
+					<h4 class="bw-sub">Permitidas no automático</h4>
+					<p class="bw-hint">Nenhuma marcada: todas as que servem na arma. Marcadas: só elas.</p>
+					<div class="bw-items bw-mun-perm"></div>
+					<h4 class="bw-sub">Regra por monstro</h4>
+					<p class="bw-hint">Contra estes monstros, esta munição primeiro (se tiver na mochila).</p>
+					<div class="bw-mun-rules"></div>
+				</div>
 				<div class="bw-card">
 					<div class="bw-row">
 						<div>
@@ -98,6 +124,43 @@
 						<span>Não usar habilidades de ataque com SP abaixo de <b class="bw-gsp-val">30%</b></span>
 						<input type="range" class="bw-gsp" min="5" max="95" step="5" value="30">
 					</div>
+				</div>
+			</section>
+
+			<section class="bw-pane" data-pane="coleta">
+				<div class="bw-card">
+					<div class="bw-row">
+						<div>
+							<b>Coletar itens do chão</b>
+							<p class="bw-hint">Fora da luta (sem alvo e sem ninguém te atacando), o bot vai até os itens que caíram dentro do raio e pega.
+								Nunca larga uma luta para catar item, nem pega o que é de outro jogador.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-col-on"><i></i></label>
+					</div>
+					<div class="bw-slider"><span>Raio de coleta <b class="bw-col-val">10</b> células</span><input type="range" class="bw-col-raio" min="1" max="20" value="10"></div>
+				</div>
+				<div class="bw-card">
+					<h4>Itens ignorados</h4>
+					<p class="bw-hint">O bot não pega estes itens. Busque pelo nome (ou #id) qualquer item do jogo.</p>
+					<div class="bw-items bw-col-ign"></div>
+					<div class="bw-search">
+						<input type="text" class="bw-col-q" placeholder="Nome do item para ignorar..." spellcheck="false">
+						<div class="bw-col-res"></div>
+					</div>
+				</div>
+			</section>
+
+			<section class="bw-pane" data-pane="perfis">
+				<div class="bw-card">
+					<h4>Perfis deste personagem</h4>
+					<p class="bw-hint">Um perfil guarda a configuração já salva (ataque, suporte, sobrevivência, consumíveis, munição, coleta, grupo).
+						A lista de monstros é de cada mapa e não entra. Carregar um perfil nunca liga o bot. Até 10.</p>
+					<div class="bw-prof-list"></div>
+					<div class="bw-prof-new">
+						<input type="text" class="bw-prof-name" maxlength="24" placeholder="Nome do perfil (letras, números, espaço, - ou _)" spellcheck="false">
+						<button class="bw-btn gold bw-prof-save">Salvar atual</button>
+					</div>
+					<p class="bw-hint">Para renomear: digite o nome novo acima e clique em "Renomear" no perfil.</p>
 				</div>
 			</section>
 
@@ -243,6 +306,13 @@
 						<tr><td>Poções de cura usadas</td><td class="bw-s-pt">0</td></tr>
 						<tr><td>Asas de Mosca usadas</td><td class="bw-s-w">0</td></tr>
 						<tr><td>Poções de velocidade, curas de status e bônus de EXP usados</td><td class="bw-s-it">0</td></tr>
+						<tr><td>EXP de base por hora</td><td class="bw-s-xh">0</td></tr>
+						<tr><td>EXP de classe por hora</td><td class="bw-s-jh">0</td></tr>
+						<tr><td>Zeny ganho (por hora)</td><td class="bw-s-zh">0</td></tr>
+						<tr><td>Tempo parado sem alvo</td><td class="bw-s-id">0</td></tr>
+						<tr><td>Quedas</td><td class="bw-s-dt">0</td></tr>
+						<tr><td>Trocas de munição</td><td class="bw-s-sw">0</td></tr>
+						<tr><td>Itens coletados</td><td class="bw-s-lo">0</td></tr>
 						<tr><td>Rotas refeitas</td><td class="bw-s-r">0</td></tr>
 						<tr><td>Vezes que travou no caminho</td><td class="bw-s-st">0</td></tr>
 						<tr><td>Posição</td><td class="bw-s-pos">—</td></tr>

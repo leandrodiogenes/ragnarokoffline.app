@@ -207,6 +207,39 @@
 #BotWindow .bw-asa-grid { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 14px; margin-top: 10px; }
 #BotWindow .bw-asa-label { font: bold 12px Arial, sans-serif; color: #f3ead6; padding-left: 44px; }
 
+/* ---- Munição / Coleta / Perfis ---- */
+#BotWindow .bw-mun-modes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; font-size: 12px; }
+#BotWindow .bw-mun-modes label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#BotWindow .bw-mun-modes small { color: #9b958a; }
+#BotWindow .bw-mun-modes input { accent-color: #2f6fb3; margin: 0; }
+#BotWindow .bw-mun-pause {
+	display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 10px; border-radius: 6px;
+	background: #3a2f1c; border: 1px solid #c9a35a; color: #ffe3a3; font-size: 11px;
+}
+#BotWindow .bw-mun-pause span { flex: 1; }
+#BotWindow .bw-mun-rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin-top: 6px; }
+#BotWindow .bw-rule { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; background: #22262e; border: 1px solid #3a3d44; font-size: 11px; }
+#BotWindow .bw-rule span { flex: 1; color: #f3ead6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#BotWindow .bw-rule select { max-width: 120px; }
+#BotWindow .bw-search { position: relative; margin-top: 8px; }
+#BotWindow .bw-search input, #BotWindow .bw-prof-name {
+	width: 100%; height: 30px; padding: 0 10px; border-radius: 5px; background: #15181d; border: 1px solid #4a4d55; color: #e9e2d2; font: 12px Arial, sans-serif;
+}
+#BotWindow .bw-col-res { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; max-height: 170px; overflow-y: auto; }
+#BotWindow .bw-item .bw-x { color: #ff9b8a; font-weight: bold; margin-left: 2px; }
+#BotWindow .bw-prof-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+#BotWindow .bw-prof {
+	display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; background: #22262e; border: 1px solid #3a3d44;
+}
+#BotWindow .bw-prof.on { border-color: #e2c46c; }
+#BotWindow .bw-prof b { flex: 1; color: #f3ead6; font-size: 12px; }
+#BotWindow .bw-prof small { color: #8fe0a0; font-size: 10px; }
+#BotWindow .bw-btn.danger { border-color: #8a3a3a; }
+#BotWindow .bw-btn.confirm { background: #6a2f3a; border-color: #ff9b8a; color: #fff; }
+#BotWindow .bw-prof-new { display: flex; gap: 8px; margin-top: 4px; }
+#BotWindow .bw-prof-new .bw-btn.gold { height: 30px; flex: none; }
+#BotWindow .bw-top .bw-profile-sel { width: 100%; margin-top: 2px; }
+
 /* ---- Em breve ---- */
 #BotWindow .bw-soon { border-style: dashed; }
 

@@ -28,7 +28,7 @@ import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
-import { itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import { itemIcon, searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import html from './BotWindow.html?raw';
@@ -42,8 +42,6 @@ const prefs = Preferences.get('BotWindow', { x: 220, y: 70, tab: 'cacada' }, 1.0
 
 // Abas que ainda não existem: em que fase chegam e o que vão ter.
 const SOON = {
-	coleta: ['Coleta — fase F8', 'Pegar os itens do chão fora da luta, com raio e lista de ignorados; respeitando a trava de itens e o auto-sell.'],
-	perfis: ['Perfis — fase F9', 'Configurações nomeadas por personagem: salvar, renomear, carregar e excluir.']
 };
 
 // Códigos de estado do servidor -> [o que aparece, a explicação].
@@ -79,6 +77,10 @@ const STATES = {
 	'seguindo-lider': ['Seguindo o líder', 'O líder do grupo se afastou e o bot está indo até perto dele.'],
 	apoiando: ['Apoiando o grupo', 'Postura "Só suporte": o bot só usa buffs e curas, sem atacar.'],
 	recuando: ['Recuando', 'Postura "Dano à distância": um monstro colou em você e o bot recuou uns passos para atirar de longe.'],
+	'preparando-municao': ['Trocando de munição', 'O bot está equipando a munição que mais fere este monstro.'],
+	'sem-municao-compativel': ['Sem munição que fira o alvo', 'Nenhuma munição permitida da mochila fere este monstro. O bot procura outro alvo.'],
+	'municao-fixa-indisponivel': ['Munição fixa acabou', 'A munição que você escolheu como fixa acabou. O bot não troca por outra sozinho.'],
+	coletando: ['Coletando itens', 'Fora da luta, o bot está indo pegar um item do chão.'],
 	explorando: ['Explorando (teste)', 'Modo de teste @bot explorar: anda até os monstros sem atacar.'],
 	'indo-ponto': ['Indo para um ponto (teste)', 'Modo de teste @bot ir.']
 };
@@ -147,7 +149,12 @@ function draftFrom(data) {
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
-		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir
+		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir,
+		mun: {
+			on: !!data?.mun?.on, modo: Number(data?.mun?.modo || 0), fixa: Number(data?.mun?.fixa || 0),
+			perm: (data?.mun?.perm || []).map(Number), pm: new Map((data?.mun?.pm || []).map(([m, i]) => [Number(m), Number(i)]))
+		},
+		col: { on: !!data?.col?.on, raio: Number(data?.col?.raio || 10), ign: (data?.col?.ign || []).map(Number) }
 	};
 }
 
@@ -184,7 +191,10 @@ function slotKey(s) {
 	return v.join(':');
 }
 const atkKey = d => `modo=${d.modo};gsp=${d.gsp};sk=${d.sk.map(slotKey).join('|')}`;
-const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}`).join('|')};postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
+const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}`).join('|')}`;
+const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
+const munKey = d => `mun=${d.mun.on ? 1 : 0}:${d.mun.modo}:${d.mun.fixa};perm=${d.mun.perm.join(',')};pm=${[...d.mun.pm].sort((a, b) => a[0] - b[0]).map(([m, i]) => `${m}-${i}`).join(',')}`;
+const colKey = d => `col=${d.col.on ? 1 : 0}:${d.col.raio};cign=${d.col.ign.join(',')}`;
 const potKey = p => `${p.on ? 1 : 0}:${p.any ? 1 : 0}:${p.pct}:${p.item}`;
 const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
 const listKey = l => `${l.on ? 1 : 0}:${l.ids.join(',')}`;
@@ -199,6 +209,9 @@ function dirtyGroups() {
 	if (sobKey(s) !== sobKey(draft)) out.push(sobKey(draft));
 	if (conKey(s) !== conKey(draft)) out.push(conKey(draft));
 	if (supKey(s) !== supKey(draft)) out.push(supKey(draft));
+	if (grpKey(s) !== grpKey(draft)) out.push(grpKey(draft));
+	if (munKey(s) !== munKey(draft)) out.push(munKey(draft));
+	if (colKey(s) !== colKey(draft)) out.push(colKey(draft));
 	return out;
 }
 const isDirty = () => dirtyGroups().length > 0;
@@ -304,6 +317,15 @@ function drawLive() {
 	set('.bw-s-r', st.r);
 	set('.bw-s-st', st.st);
 	set('.bw-s-su', st.su);
+	const hours = Math.max((st.up || 0) / 3600000, 1 / 60);
+	const perHour = v => (on && st.up > 60000 ? Math.round((v || 0) / hours) : 0).toLocaleString('pt-BR');
+	$('.bw-s-xh').textContent = perHour(st.xh);
+	$('.bw-s-jh').textContent = perHour(st.jh);
+	$('.bw-s-zh').textContent = `${(st.zh || 0).toLocaleString('pt-BR')} (${perHour(st.zh)}/h)`;
+	$('.bw-s-id').textContent = since(st.id || 0);
+	set('.bw-s-dt', st.dt);
+	set('.bw-s-sw', st.sw);
+	set('.bw-s-lo', st.lo);
 	set('.bw-s-pt', st.pt);
 	set('.bw-s-w', st.w);
 	set('.bw-s-it', st.it);
@@ -315,6 +337,11 @@ function drawLive() {
 	sw.disabled = busy || (!!server?.town && !on);
 	sw.closest('label').title = server?.town && !on ? 'Cidade: o bot não liga aqui.' : 'Liga e desliga o bot';
 	BotIcon.update(on, st.s);
+	if (draft && tab === 'ataque') {
+		const pause = $('.bw-mun-pause');
+		pause.hidden = !st.mp;
+		if (st.mp) $('.bw-mun-pause-text').textContent = `Troca automática PAUSADA: você equipou ${itemName(st.mp)} à mão.`;
+	}
 }
 
 function drawFoot() {
@@ -627,6 +654,7 @@ function drawCon() {
 }
 
 const SUP_CAT = ['BUFF', 'CURA', 'LIMPEZA', 'RESSURREIÇÃO'];
+const MAX_SUP = 12;
 const DEST = ['Em mim', 'No grupo', 'No líder', 'Eu + líder', 'No homúnculo'];
 const supLearn = id => (server?.suplearn || []).find(l => l[0] === id);
 
@@ -686,7 +714,7 @@ function drawSupRow(x, i) {
 }
 
 function drawSup() {
-	$('.bw-sup-count').textContent = `${draft.sup.length} de ${MAX_SKILLS}`;
+	$('.bw-sup-count').textContent = `${draft.sup.length} de ${MAX_SUP}`;
 	const list = $('.bw-sup-list');
 	list.replaceChildren();
 	if (!draft.sup.length) list.append(el('div', 'bw-empty', 'Nenhuma habilidade de suporte na lista.'));
@@ -706,7 +734,7 @@ function drawSup() {
 		t.append(el('span', `bw-tag c${cat}`, SUP_CAT[cat]), skillName(id));
 		name.append(t, el('small', '', `Nv ${lv} · alcance ${reach}${self ? ' · só em você' : ''}`));
 		const add = el('button', 'bw-btn', '+ Usar');
-		add.disabled = draft.sup.length >= MAX_SKILLS;
+		add.disabled = draft.sup.length >= MAX_SUP;
 		add.addEventListener('click', () => {
 			draft.sup.push({ id, lv: 0, on: true, dest: 0, lim: 60 });
 			drawSup();
@@ -744,6 +772,178 @@ function drawGrp() {
 		: `${g.here || 1} do grupo neste mapa${g.lead ? ' · você é o líder' : ''}. O bot nunca rouba o alvo de alguém do grupo.${g.hom ? ' Seu homúnculo pode receber suporte.' : ''}`;
 }
 
+const ELE = ['Neutro', 'Água', 'Terra', 'Fogo', 'Vento', 'Veneno', 'Sagrado', 'Sombrio', 'Fantasma', 'Maldito'];
+
+function itemChip(id, n, { on = false, order = -1, note = '', removable = false } = {}) {
+	const chip = el('button', `bw-item${on ? ' on' : ''}`);
+	if (order >= 0) chip.append(el('em', '', String(order + 1)));
+	chip.append(itemImg(id), el('span', '', itemName(id)));
+	if (note) chip.append(el('small', '', note));
+	if (removable) chip.append(el('span', 'bw-x', '×'));
+	ItemTooltip.attach(chip, id);
+	chip.addEventListener('contextmenu', e => showItemInfo(id, e));
+	return chip;
+}
+
+function drawMun() {
+	const m = draft.mun;
+	const inv = (server?.invmun || []).map(([id, n, ele]) => ({ id, n, ele }));
+	$('.bw-mun-on').checked = m.on;
+	root().querySelectorAll('input[name="bw-mun-modo"]').forEach(r => { r.checked = Number(r.value) === m.modo; r.disabled = !m.on; });
+	const fixa = $('.bw-mun-fixa');
+	fixa.replaceChildren();
+	fixa.append(new Option('— escolha —', '0'));
+	for (const a of inv) fixa.append(new Option(`${itemName(a.id)} (${a.n})`, String(a.id)));
+	if (m.fixa && !inv.some(a => a.id === m.fixa)) fixa.append(new Option(`${itemName(m.fixa)} (acabou)`, String(m.fixa)));
+	fixa.value = String(m.fixa || 0);
+	fixa.disabled = !m.on || m.modo !== 1;
+
+	const st = live || {};
+	const pause = $('.bw-mun-pause');
+	pause.hidden = !st.mp;
+	if (st.mp) $('.bw-mun-pause-text').textContent = `Troca automática PAUSADA: você equipou ${itemName(st.mp)} à mão.`;
+	$('.bw-mun-now').textContent = inv.length
+		? `Munição atual: ${st.am ? itemName(st.am) : 'nenhuma'}`
+		: 'Nenhuma munição na mochila que sirva na arma equipada (flecha para arco, bala/esfera para arma de fogo, shuriken/kunai para ninja).';
+
+	const perm = $('.bw-mun-perm');
+	perm.replaceChildren();
+	const shown = [...inv];
+	for (const id of m.perm) if (!shown.some(a => a.id === id)) shown.push({ id, n: 0, ele: 0 });
+	if (!shown.length) perm.append(el('div', 'bw-empty', 'Nenhuma.'));
+	for (const a of shown) {
+		const on = m.perm.includes(a.id);
+		const chip = itemChip(a.id, a.n, { on, note: `${ELE[a.ele] || ''}${a.n ? ` ×${a.n}` : ' · acabou'}` });
+		chip.addEventListener('click', () => {
+			if (on) m.perm = m.perm.filter(x => x !== a.id); else m.perm.push(a.id);
+			drawMun();
+			drawFoot();
+		});
+		perm.append(chip);
+	}
+
+	const rules = $('.bw-mun-rules');
+	rules.replaceChildren();
+	const mobs = (server?.mobs || []).filter(x => !x[3]).map(x => x[0]);
+	for (const mob of new Set([...mobs, ...m.pm.keys()])) {
+		const row = el('div', 'bw-rule');
+		row.append(el('span', '', mobName(mob)));
+		const sel = el('select', 'bw-sel');
+		sel.append(new Option('Como o geral', '0'));
+		for (const a of inv) sel.append(new Option(itemName(a.id), String(a.id)));
+		const cur = m.pm.get(mob) || 0;
+		if (cur && !inv.some(a => a.id === cur)) sel.append(new Option(`${itemName(cur)} (acabou)`, String(cur)));
+		sel.value = String(cur);
+		sel.disabled = !m.on;
+		sel.addEventListener('change', () => {
+			const v = Number(sel.value);
+			if (v) m.pm.set(mob, v); else m.pm.delete(mob);
+			drawFoot();
+		});
+		row.append(sel);
+		rules.append(row);
+	}
+	if (!rules.children.length) rules.append(el('div', 'bw-empty', 'Nenhum monstro neste mapa.'));
+}
+
+function drawCol() {
+	const c = draft.col;
+	$('.bw-col-on').checked = c.on;
+	$('.bw-col-raio').value = String(c.raio);
+	$('.bw-col-val').textContent = String(c.raio);
+	$('.bw-col-raio').closest('.bw-slider').classList.toggle('off', !c.on);
+	const box = $('.bw-col-ign');
+	box.replaceChildren();
+	if (!c.ign.length) box.append(el('div', 'bw-empty', 'Nenhum item ignorado: o bot pega tudo dentro do raio.'));
+	for (const id of c.ign) {
+		const chip = itemChip(id, 0, { removable: true });
+		chip.title = 'Clique para deixar de ignorar';
+		chip.addEventListener('click', () => { c.ign = c.ign.filter(x => x !== id); drawCol(); drawFoot(); });
+		box.append(chip);
+	}
+	drawColSearch();
+}
+
+function drawColSearch() {
+	const res = $('.bw-col-res');
+	res.replaceChildren();
+	const q = $('.bw-col-q').value.trim().replace(/^#/, '');
+	if (q.length < 2) return;
+	const found = searchItems(q, 40).filter(it => !draft.col.ign.includes(it.id));
+	if (!found.length) res.append(el('div', 'bw-empty', 'Nenhum item com esse nome.'));
+	for (const it of found) {
+		const chip = itemChip(it.id, 0, { note: '+ ignorar' });
+		chip.addEventListener('click', () => {
+			if (draft.col.ign.length >= 16) { message('No máximo 16 itens ignorados.', 'error'); return; }
+			draft.col.ign.push(it.id);
+			drawCol();
+			drawFoot();
+		});
+		res.append(chip);
+	}
+}
+
+let confirmDel = null;
+function drawProf() {
+	const list = $('.bw-prof-list');
+	list.replaceChildren();
+	const perfis = server?.perfis || [];
+	const active = server?.perfil || '';
+	if (!perfis.length) list.append(el('div', 'bw-empty', 'Nenhum perfil salvo.'));
+	for (const [slug, nome] of perfis) {
+		const row = el('div', `bw-prof${slug === active ? ' on' : ''}`);
+		row.append(el('b', '', nome));
+		if (slug === active) row.append(el('small', '', 'em uso'));
+		const load = el('button', 'bw-btn', 'Carregar');
+		load.addEventListener('click', () => profAction('aplicar', slug, `Perfil "${nome}" carregado.`));
+		const ren = el('button', 'bw-btn', 'Renomear');
+		ren.addEventListener('click', () => {
+			const novo = $('.bw-prof-name').value.trim();
+			if (!novo) { message('Digite o nome novo no campo abaixo e clique em Renomear de novo.', 'error'); $('.bw-prof-name').focus(); return; }
+			profAction('renomear', `${slug} ${novo}`, `Perfil renomeado para "${novo}".`);
+		});
+		const del = el('button', `bw-btn danger${confirmDel === slug ? ' confirm' : ''}`, confirmDel === slug ? 'Confirmar' : 'Excluir');
+		del.addEventListener('click', () => {
+			if (confirmDel !== slug) { confirmDel = slug; drawProf(); return; }
+			confirmDel = null;
+			profAction('excluir', slug, `Perfil "${nome}" excluído.`);
+		});
+		row.append(load, ren, del);
+		list.append(row);
+	}
+	const sel = $('.bw-profile-sel');
+	sel.replaceChildren();
+	sel.append(new Option(perfis.length ? (active ? '' : 'Nenhum perfil em uso') : 'Nenhum perfil salvo', ''));
+	for (const [slug, nome] of perfis) sel.append(new Option(nome, slug));
+	sel.value = active;
+	if (!active) sel.options[0].textContent = perfis.length ? 'Nenhum perfil em uso' : 'Nenhum perfil salvo';
+}
+
+async function profAction(action, arg, okText) {
+	if (busy) return;
+	if (action !== 'excluir' && action !== 'renomear' && isDirty()) {
+		message('Há alterações não salvas: salve ou descarte antes de usar os perfis.', 'error');
+		drawProf();
+		return;
+	}
+	busy = true;
+	try {
+		const r = await request(`perfil-${action}`, arg);
+		busy = false;
+		if (r.kind === 'ok') {
+			accept(r.data);
+			message(okText, 'ok');
+		} else {
+			message(r.text || 'Não foi possível.', 'error');
+		}
+	} catch (e) {
+		message(e.message, 'error');
+	} finally {
+		busy = false;
+		drawFoot();
+	}
+}
+
 function draw() {
 	if (!BotWindow.__active || !draft) return;
 	drawTabs();
@@ -755,6 +955,9 @@ function draw() {
 	drawCon();
 	drawSup();
 	drawGrp();
+	drawMun();
+	drawCol();
+	drawProf();
 	drawLive();
 	drawFoot();
 }
@@ -954,6 +1157,32 @@ BotWindow.init = function () {
 	});
 	$('.bw-token').addEventListener('change', e => { draft.token = e.target.checked; drawFoot(); });
 	$('.bw-seguir').addEventListener('change', e => { draft.seguir = e.target.checked; drawFoot(); });
+	$('.bw-mun-on').addEventListener('change', e => { draft.mun.on = e.target.checked; drawMun(); drawFoot(); });
+	root().querySelectorAll('input[name="bw-mun-modo"]').forEach(r => r.addEventListener('change', () => {
+		draft.mun.modo = Number(r.value);
+		drawMun();
+		drawFoot();
+	}));
+	$('.bw-mun-fixa').addEventListener('change', e => { draft.mun.fixa = Number(e.target.value); drawFoot(); });
+	$('.bw-mun-resume').addEventListener('click', async () => {
+		try {
+			const r = await request('retomar-municao');
+			if (r.kind === 'ok') { accept(r.data, { keepDraft: true }); message('Troca automática de munição retomada.', 'ok'); }
+		} catch (e) { message(e.message, 'error'); }
+	});
+	$('.bw-col-on').addEventListener('change', e => { draft.col.on = e.target.checked; drawCol(); drawFoot(); });
+	$('.bw-col-raio').addEventListener('input', e => { draft.col.raio = Number(e.target.value); $('.bw-col-val').textContent = e.target.value; drawFoot(); });
+	let colTyping = 0;
+	$('.bw-col-q').addEventListener('input', () => { clearTimeout(colTyping); colTyping = setTimeout(drawColSearch, 200); });
+	$('.bw-prof-save').addEventListener('click', () => {
+		const nome = $('.bw-prof-name').value.trim();
+		if (!/^[A-Za-z0-9 _-]{1,24}$/.test(nome)) { message('Nome de perfil: de 1 a 24 letras sem acento, números, espaço, - ou _.', 'error'); return; }
+		profAction('salvar', nome, `Perfil "${nome}" salvo.`);
+	});
+	$('.bw-profile-sel').addEventListener('change', e => {
+		const slug = e.target.value;
+		if (slug) profAction('aplicar', slug, 'Perfil carregado (o bot não liga sozinho).');
+	});
 	root().querySelectorAll('.bw-card[data-list]').forEach(card => {
 		card.querySelector('.bw-list-on').addEventListener('change', e => { draft[card.dataset.list].on = e.target.checked; drawFoot(); });
 	});
