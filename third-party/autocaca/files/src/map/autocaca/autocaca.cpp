@@ -163,6 +163,7 @@ struct Bot {
 	uint32 target_hp = 0;
 	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
+	bool hunt_mvp = false;            // cacar MVP (desligado: MVP nunca e alvo)
 	int32 kills = 0, targets_dropped = 0, manual_pauses = 0;
 	// ataque (F4)
 	int32 atk_mode = 0;                          // 0 basico, 1 habilidades e basico, 2 so habilidades
@@ -362,9 +363,9 @@ bool near_warp(const NavGrid& g, int32 x, int32 y, int32 r) {
 	return false;
 }
 
-bool mob_valid(const mob_data* md, int16 m) {
+bool mob_valid(const mob_data* md, int16 m, bool mvp_ok = false) {
 	return md != nullptr && md->m == m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
-		&& md->master_id == 0 && !md->special_state.ai && md->get_bosstype() != BOSSTYPE_MVP;
+		&& md->master_id == 0 && !md->special_state.ai && (mvp_ok || md->get_bosstype() != BOSSTYPE_MVP);
 }
 
 bool wanted(const Bot& b, int32 mob_id) {
@@ -381,7 +382,7 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
-		if (!mob_valid(md, sd->m) || !wanted(b, md->mob_id))
+		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id))
 			continue;
 		++b.alive;
 		auto sk = b.skip_mob.find(md->id);
@@ -555,7 +556,7 @@ bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m != sd->m || md->status.hp <= 0 || cheb(md->x, md->y, cx, cy) > r)
 			continue;
-		if (md->get_bosstype() == BOSSTYPE_MVP || taken_by_other(sd, md))
+		if ((md->get_bosstype() == BOSSTYPE_MVP && !(b.hunt_mvp && wanted(b, md->mob_id))) || taken_by_other(sd, md))
 			veto = true;
 		else if (!wanted(b, md->mob_id) && md->target_id != sd->id)
 			veto = true;
@@ -769,7 +770,7 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
-		if (!mob_valid(md, sd->m))
+		if (!mob_valid(md, sd->m, b.hunt_mvp))
 			continue;
 		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
 		// Tanque: quem ataca alguem do grupo conta como se atacasse voce.
@@ -851,7 +852,7 @@ void set_target(Bot& b, mob_data* md, bool aggro, t_tick now) {
 bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// Alvo atual ainda vale?
 	mob_data* md = b.target ? map_id2md(b.target) : nullptr;
-	if (b.target != 0 && !mob_valid(md, sd->m)) {
+	if (b.target != 0 && !mob_valid(md, sd->m, b.hunt_mvp)) {
 		if (b.target_hit)
 			++b.kills;
 		b.target = 0;
@@ -1598,13 +1599,14 @@ bool use_wing(map_session_data* sd, Bot& b, t_tick now) {
 	return true;
 }
 
-bool mvp_near(map_session_data* sd, int32 dist) {
+bool mvp_near(map_session_data* sd, const Bot& b, int32 dist) {
 	bool found = false;
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it) && !found; bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m == sd->m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
-			&& md->get_bosstype() == BOSSTYPE_MVP && cheb(sd->x, sd->y, md->x, md->y) <= dist)
+			&& md->get_bosstype() == BOSSTYPE_MVP && cheb(sd->x, sd->y, md->x, md->y) <= dist
+			&& !(b.hunt_mvp && wanted(b, md->mob_id)))
 			found = true;
 	}
 	mapit_free(it);
@@ -1679,7 +1681,7 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 
 	// Asa de Mosca: os gatilhos ligados.
 	int32 aggro = -1;
-	if (b.asa_mvp && mvp_near(sd, b.asa_dist) && use_wing(sd, b, now))
+	if (b.asa_mvp && mvp_near(sd, b, b.asa_dist) && use_wing(sd, b, now))
 		return true;
 	if (b.asa_hp > 0 && hp < b.asa_hp && use_wing(sd, b, now))
 		return true;
@@ -1864,7 +1866,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	// Destino e um monstro: chegou perto? morreu? andou?
 	if ((b.mode == Mode::Explore || b.mode == Mode::Hunt) && b.goal_mob != 0) {
 		mob_data* md = map_id2md(b.goal_mob);
-		if (!mob_valid(md, sd->m)) {
+		if (!mob_valid(md, sd->m, b.hunt_mvp)) {
 			b.goal_mob = 0;
 			reset_route(b);
 			return;  // o proximo tick escolhe outro
@@ -2282,6 +2284,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 		b.rot = 0;
 	b.sem_dano = cfg_int(sd, "cfg.semdano", 0) != 0;
 	b.show = cfg_int(sd, "cfg.rota", 0) != 0;
+	b.hunt_mvp = cfg_int(sd, "cfg.mvp", 0) != 0;
 	g_show[sd->status.char_id] = b.show;
 	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
 }
@@ -2290,7 +2293,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -2674,6 +2677,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"town\":" + (town ? "1" : "0")
 		+ ",\"cfg\":{\"semdano\":" + std::to_string(cfg_int(sd, "cfg.semdano", 0))
 		+ ",\"rota\":" + std::to_string(cfg_int(sd, "cfg.rota", 0))
+		+ ",\"mvp\":" + std::to_string(cfg_int(sd, "cfg.mvp", 0))
 		+ ",\"ign\":[" + join_ids(ign) + "]}"
 		+ ",\"mobs\":[" + mobs + "]"
 		+ ",\"atk\":{\"modo\":" + std::to_string(cfg_int(sd, "atk.modo", 0))
@@ -2745,7 +2749,13 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 			return false;
 		}
 		const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
-		if (k == "semdano" || k == "rota") {
+		if (k == "mvp") {
+			if (v != "0" && v != "1") {
+				problem = "mvp tem que ser 0 ou 1";
+				return false;
+			}
+			f5.emplace_back("#cfg.mvp", v);
+		} else if (k == "semdano" || k == "rota") {
 			if (v != "0" && v != "1") {
 				problem = k + " tem que ser 0 ou 1";
 				return false;

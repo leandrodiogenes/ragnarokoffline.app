@@ -146,7 +146,7 @@ const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4
 function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
-		semdano: !!cfg?.semdano, rota: !!cfg?.rota, ign: new Set((cfg?.ign || []).map(Number)),
+		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, ign: new Set((cfg?.ign || []).map(Number)),
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
@@ -183,7 +183,7 @@ function conFrom(con) {
 }
 
 // Os dois grupos que o servidor grava (um pedido cada: a linha de comando tem limite de tamanho).
-const huntKey = d => `semdano=${d.semdano ? 1 : 0};rota=${d.rota ? 1 : 0};ign=${[...d.ign].sort((a, b) => a - b).join(',')}`;
+const huntKey = d => `mvp=${d.mvp ? 1 : 0};semdano=${d.semdano ? 1 : 0};rota=${d.rota ? 1 : 0};ign=${[...d.ign].sort((a, b) => a - b).join(',')}`;
 // Cada habilidade "id:nv:on:hpmin:hpmax:emin:emax:efeito", sem os campos vazios do fim (cabe na linha).
 function slotKey(s) {
 	const v = [s.id, s.lv, s.on ? 1 : 0, s.hpmin, s.hpmax, s.emin, s.emax, s.efx ? 1 : 0];
@@ -270,15 +270,15 @@ function drawMobs() {
 		check.type = 'checkbox';
 		const text = el('div', 'bw-mob-text');
 		text.append(el('b', '', mobName(mob.id)));
-		if (mob.mvp) {
+		if (mob.mvp && !draft.mvp) {
 			card.classList.add('mvp');
 			check.disabled = true;
-			text.append(el('small', 'mvp', 'MVP · nunca é alvo'));
+			text.append(el('small', 'mvp', 'MVP · ligue "Caçar MVPs"'));
 		} else {
 			const on = !draft.ign.has(mob.id);
 			check.checked = on;
 			card.classList.toggle('off', !on);
-			text.append(el('small', '', `Nv ${mob.lv} · ${mob.alive} vivo${mob.alive === 1 ? '' : 's'}`));
+			text.append(el('small', mob.mvp ? 'mvp' : '', `${mob.mvp ? 'MVP · ' : ''}Nv ${mob.lv} · ${mob.alive} vivo${mob.alive === 1 ? '' : 's'}`));
 			check.addEventListener('change', () => {
 				if (check.checked) draft.ign.delete(mob.id); else draft.ign.add(mob.id);
 				card.classList.toggle('off', !check.checked);
@@ -949,6 +949,7 @@ function draw() {
 	if (!BotWindow.__active || !draft) return;
 	drawTabs();
 	$('.bw-semdano').checked = draft.semdano;
+	$('.bw-mvp').checked = draft.mvp;
 	$('.bw-rota').checked = draft.rota;
 	drawMobs();
 	drawAtk();
@@ -1144,11 +1145,12 @@ BotWindow.init = function () {
 	}));
 	$('.bw-on').addEventListener('change', e => toggleOn(e.target.checked));
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
+	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawMobs(); drawFoot(); });
 	$('.bw-rota').addEventListener('change', e => { draft.rota = e.target.checked; drawFoot(); });
 	root().querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => {
 		const all = b.dataset.all === '1';
 		for (const [id, , , mvp] of server?.mobs || []) {
-			if (mvp) continue;
+			if (mvp && !draft.mvp) continue;
 			if (all) draft.ign.delete(id); else draft.ign.add(id);
 		}
 		draw();
