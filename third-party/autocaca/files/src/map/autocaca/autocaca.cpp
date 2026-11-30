@@ -41,6 +41,10 @@ constexpr int32 SEEN_RADIUS = 12;       // o que conta como "visto" em volta do 
 constexpr t_tick BAD_BUCKET_MS = 120000;
 constexpr uint32 MARK_NPC_ID = 0x0AC0CA;
 constexpr int32 MAX_MARKS = 30;
+// O minimapa desenha a marca como uma cruz de 8 px que pisca: verde some no campo.
+constexpr uint32 MARK_WAYPOINT = 0xFFFF00;  // amarelo
+constexpr uint32 MARK_GOAL = 0xFF00FF;      // magenta
+constexpr t_tick MARK_REFRESH_MS = 3000;    // reenvia (o minimapa limpa as marcas ao recarregar)
 constexpr int32 MOB_CANDIDATES = 6;       // quantos monstros mais perto (linha reta) ganham um A*
 constexpr int32 MOB_REACHED = 3;          // chegou: a esta distancia do monstro
 constexpr int32 MOB_WARP_GAP = 6;         // monstro colado em warp e ignorado
@@ -81,6 +85,7 @@ struct Bot {
 	// minimapa
 	bool show = false;
 	int32 marks = 0;
+	t_tick marks_at = 0;
 };
 
 std::unordered_map<int32, Bot> g_bots;  // char_id -> estado
@@ -121,11 +126,12 @@ void show_marks(map_session_data* sd, Bot& b) {
 	for (size_t i = b.wi; i < n; i += step) {
 		const bool last = (i + step >= n);
 		const Cell c = last ? b.wps[n - 1] : b.wps[i];
-		clif_viewpoint(*sd, MARK_NPC_ID, 1, c.x, c.y, ++id, last ? 0xFF3030 : 0x30FF60);
+		clif_viewpoint(*sd, MARK_NPC_ID, 1, c.x, c.y, ++id, last ? MARK_GOAL : MARK_WAYPOINT);
 		if (last)
 			break;
 	}
 	b.marks = id;
+	b.marks_at = gettick();
 }
 
 void reset_route(Bot& b) {
@@ -466,6 +472,9 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		}
 	}
 
+	if (b.show && DIFF_TICK(now, b.marks_at) >= MARK_REFRESH_MS)
+		show_marks(sd, b);
+
 	const Cell t = b.wps[b.wi];
 	unit_data* ud = unit_bl2ud(sd);
 	const bool walking = ud != nullptr && ud->walktimer != INVALID_TIMER;
@@ -667,7 +676,13 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 			else
 				clear_marks(sd, it->second);
 		}
-		say(sd, "[Auto Caca] rota no minimapa: %s", on ? "ligada" : "desligada");
+		if (on) {
+			// Marca de teste de 15 s em cima de voce: se ela nao aparecer, o minimapa nao recebe marcas.
+			clif_viewpoint(*sd, MARK_NPC_ID, 0, sd->x, sd->y, MAX_MARKS + 1, MARK_GOAL);
+			say(sd, "[Auto Caca] rota no minimapa: ligada. Trechos em amarelo, destino em magenta (piscam). Marca de teste em voce por 15 s.");
+		} else {
+			say(sd, "[Auto Caca] rota no minimapa: desligada");
+		}
 	} else if (strcmp(sub, "status") == 0) {
 		cmd_status(sd);
 	} else if (strcmp(sub, "recarregar") == 0) {
