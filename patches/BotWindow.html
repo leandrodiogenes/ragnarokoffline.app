@@ -62,6 +62,45 @@
 				</div>
 			</section>
 
+			<section class="bw-pane" data-pane="ataque">
+				<div class="bw-card">
+					<h4>Como atacar</h4>
+					<div class="bw-modes">
+						<button data-modo="0">Só ataque básico</button>
+						<button data-modo="1">Habilidades e ataque básico</button>
+						<button data-modo="2">Só habilidades</button>
+					</div>
+					<p class="bw-hint bw-mode-hint"></p>
+				</div>
+				<div class="bw-card">
+					<div class="bw-card-head">
+						<h4>Habilidades que o bot usa</h4>
+						<span class="bw-grow"></span>
+						<small class="bw-sk-count"></small>
+					</div>
+					<p class="bw-hint">Em rodízio, na ordem da lista (1, 2, 3… e volta ao 1), pulando a que está em recarga, sem SP,
+						sem a arma/munição/item certo ou fora da condição. Skill de área nunca sai se pegaria monstro desmarcado,
+						de outro jogador ou MVP.</p>
+					<div class="bw-sk-list"></div>
+					<h4 class="bw-sub">Outras habilidades de ataque que você tem</h4>
+					<div class="bw-sk-learn"></div>
+					<p class="bw-hint bw-sk-warn"></p>
+				</div>
+				<div class="bw-card">
+					<div class="bw-row">
+						<div>
+							<b>Guardar SP para os buffs</b>
+							<p class="bw-hint">Ligado, o bot não usa habilidade de ataque com o SP abaixo do limite: o SP fica para os buffs e as curas.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-gsp-on"><i></i></label>
+					</div>
+					<div class="bw-slider">
+						<span>Não usar habilidades de ataque com SP abaixo de <b class="bw-gsp-val">30%</b></span>
+						<input type="range" class="bw-gsp" min="5" max="95" step="5" value="30">
+					</div>
+				</div>
+			</section>
+
 			<section class="bw-pane" data-pane="avancado">
 				<div class="bw-card">
 					<h4>O que o bot está fazendo agora</h4>
@@ -75,6 +114,7 @@
 						<tr><td>Monstros derrotados</td><td class="bw-s-k">0</td></tr>
 						<tr><td>Alvos largados (sem caminho, imunes, travados)</td><td class="bw-s-d">0</td></tr>
 						<tr><td>Pausas porque você mexeu no personagem</td><td class="bw-s-p">0</td></tr>
+						<tr><td>Habilidades usadas</td><td class="bw-s-c">0</td></tr>
 						<tr><td>Rotas refeitas</td><td class="bw-s-r">0</td></tr>
 						<tr><td>Vezes que travou no caminho</td><td class="bw-s-st">0</td></tr>
 						<tr><td>Posição</td><td class="bw-s-pos">—</td></tr>

@@ -25,6 +25,9 @@ import Entity from 'Renderer/Entity/Entity.js';
 import SpriteRenderer from 'Renderer/SpriteRenderer.js';
 import Camera from 'Renderer/Camera.js';
 import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
+import Client from 'Core/Client.js';
+import DB from 'DB/DBManager.js';
+import SkillInfo from 'DB/Skills/SkillInfo.js';
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
 
@@ -36,7 +39,6 @@ const prefs = Preferences.get('BotWindow', { x: 220, y: 70, tab: 'cacada' }, 1.0
 
 // Abas que ainda não existem: em que fase chegam e o que vão ter.
 const SOON = {
-	ataque: ['Ataque — fase F4', 'Habilidades em rodízio, nível de uso, condições (HP do alvo, nº de inimigos), skill de área sem pegar monstro ignorado, guardar SP para os buffs. Hoje o bot usa o ataque básico.'],
 	suporte: ['Suporte — fase F6', 'Buffs mantidos e curas por limiar, em você, no grupo, no líder ou no homúnculo.'],
 	sobrevivencia: ['Sobrevivência — fase F5', 'Poção de HP e SP por limiar (automática ou escolhida) e sentar para descansar.'],
 	consumiveis: ['Consumíveis — fase F5', 'Poções de velocidade, itens que tiram status, bônus de EXP e Asa de Mosca (fugir de MVP, vida baixa, cercado, sem monstro).'],
@@ -56,6 +58,15 @@ const STATES = {
 	'alvo-imune': ['Alvo imune ao seu ataque', 'O elemento do seu ataque não fere esse monstro. O bot procura outro; ligue "Atacar mesmo sem causar dano" para bater assim mesmo.'],
 	'sem-alvo-valido': ['Sem alvo válido', 'Nenhum monstro serve agora: estão desmarcados, com outro jogador ou com outro bot. Revise a lista ou mude de mapa.'],
 	'suspenso-manual': ['Pausado: você está no comando', 'Você mexeu no personagem, então o bot esperou. Ele volta sozinho 3 s depois do seu último comando.'],
+	'usando-habilidade': ['Usando habilidade em {alvo}', 'O bot está usando as habilidades da aba Ataque, em rodízio.'],
+	'habilidade-em-recarga': ['Habilidade em recarga', 'As habilidades da lista ainda estão em recarga. O bot usa de novo assim que ficarem prontas.'],
+	'sem-sp-para-habilidade': ['Sem SP para a habilidade', 'O SP não paga nenhuma habilidade da lista. O SP volta sozinho (ou com poção, na fase F5) e o bot usa de novo.'],
+	'guardando-sp': ['Guardando SP para os buffs', 'O SP está abaixo do limite de "Guardar SP para os buffs" (aba Ataque): o bot não usa habilidade de ataque até o SP voltar.'],
+	'condicao-da-habilidade': ['Condição da habilidade não vale agora', 'Todas as habilidades da lista estão fora por uma condição sua (HP do alvo, inimigos, efeito no alvo).'],
+	'habilidade-vetada-na-area': ['Habilidade vetada na área', 'Há um monstro desmarcado, de outro jogador ou MVP na área da habilidade: o bot espera ele sair ou usa outra.'],
+	'habilidade-sem-arma': ['Habilidades não servem nesta arma', 'As habilidades da lista pedem outra arma ou munição. Equipe a certa ou mude a lista.'],
+	'habilidade-sem-item': ['Falta item para as habilidades', 'As habilidades da lista gastam um item que não está na mochila.'],
+	'sem-acao-viavel': ['Sem ação possível', 'Em "Só habilidades" o bot não usa o ataque básico, e nenhuma habilidade ligada da lista causa dano. Ponha uma habilidade de dano ou mude o modo de ataque.'],
 	explorando: ['Explorando (teste)', 'Modo de teste @bot explorar: anda até os monstros sem atacar.'],
 	'indo-ponto': ['Indo para um ponto (teste)', 'Modo de teste @bot ir.']
 };
@@ -105,23 +116,43 @@ async function request(verb, text, timeout = 6000) {
 // ---------------------------------------------------------------------------
 // Rascunho
 // ---------------------------------------------------------------------------
-function draftFrom(cfg) {
-	return { semdano: !!cfg?.semdano, rota: !!cfg?.rota, ign: new Set((cfg?.ign || []).map(Number)) };
+const MAX_SKILLS = 8;
+const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4], emin: a[5], emax: a[6], efx: !!a[7] });
+
+function draftFrom(data) {
+	const cfg = data?.cfg, atk = data?.atk;
+	return {
+		semdano: !!cfg?.semdano, rota: !!cfg?.rota, ign: new Set((cfg?.ign || []).map(Number)),
+		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), sk: (atk?.sk || []).map(slotFrom)
+	};
 }
 
-function isDirty() {
-	if (!server || !draft) return false;
-	const s = draftFrom(server.cfg);
-	if (s.semdano !== draft.semdano || s.rota !== draft.rota || s.ign.size !== draft.ign.size) return true;
-	for (const id of draft.ign) if (!s.ign.has(id)) return true;
-	return false;
+// Os dois grupos que o servidor grava (um pedido cada: a linha de comando tem limite de tamanho).
+const huntKey = d => `semdano=${d.semdano ? 1 : 0};rota=${d.rota ? 1 : 0};ign=${[...d.ign].sort((a, b) => a - b).join(',')}`;
+// Cada habilidade "id:nv:on:hpmin:hpmax:emin:emax:efeito", sem os campos vazios do fim (cabe na linha).
+function slotKey(s) {
+	const v = [s.id, s.lv, s.on ? 1 : 0, s.hpmin, s.hpmax, s.emin, s.emax, s.efx ? 1 : 0];
+	const def = [null, 0, 1, -1, -1, -1, -1, 0];
+	while (v.length > 1 && v[v.length - 1] === def[v.length - 1]) v.pop();
+	return v.join(':');
 }
+const atkKey = d => `modo=${d.modo};gsp=${d.gsp};sk=${d.sk.map(slotKey).join('|')}`;
+
+function dirtyGroups() {
+	if (!server || !draft) return [];
+	const s = draftFrom(server);
+	const out = [];
+	if (huntKey(s) !== huntKey(draft)) out.push(huntKey(draft));
+	if (atkKey(s) !== atkKey(draft)) out.push(atkKey(draft));
+	return out;
+}
+const isDirty = () => dirtyGroups().length > 0;
 
 function accept(data, { keepDraft = false } = {}) {
 	if (!data) return;
 	server = data;
 	live = data.st || live;
-	if (!keepDraft || !draft) draft = draftFrom(data.cfg);
+	if (!keepDraft || !draft) draft = draftFrom(data);
 	draw();
 }
 
@@ -217,6 +248,7 @@ function drawLive() {
 	set('.bw-s-p', st.p);
 	set('.bw-s-r', st.r);
 	set('.bw-s-st', st.st);
+	$('.bw-s-c').textContent = st.c ? `${st.c}${st.sk ? ` (última: ${skillName(st.sk)})` : ''}` : '0';
 	$('.bw-s-pos').textContent = st.m ? `${st.m} (${st.x}, ${st.y})` : '—';
 	$('.bw-map').textContent = st.m || server?.map || '—';
 	const sw = $('.bw-on');
@@ -233,12 +265,177 @@ function drawFoot() {
 	if (dirty && !busy && !$('.bw-msg').classList.contains('error')) message('Alterações não salvas.');
 }
 
+const MODE_HINT = [
+	'O bot só usa o ataque básico da arma. As habilidades da lista ficam guardadas.',
+	'O bot usa as habilidades da lista quando ficam prontas e o ataque básico entre elas (lutadores, arqueiros).',
+	'O bot nunca usa o ataque básico: só as habilidades da lista, chegando no alcance delas (magos). Sem SP, ele espera.'
+];
+const KIND = ['No alvo', 'No chão', 'Em volta de você'];
+
+const skillName = id => DB.getSkillName(id) || SkillInfo[id]?.SkillName || `Habilidade #${id}`;
+function skillIcon(img, id) {
+	const file = SkillInfo[id]?.Name;
+	if (file) Client.loadFile(`${DB.INTERFACE_PATH}item/${file}.bmp`, url => { if (url && img.isConnected !== false) img.src = url; });
+}
+const learnOf = id => (server?.learn || []).find(l => l[0] === id);
+
+function condSummary(s) {
+	const parts = [];
+	if (s.hpmin >= 0 || s.hpmax >= 0) parts.push(`alvo ${s.hpmin >= 0 ? s.hpmin : 0}–${s.hpmax >= 0 ? s.hpmax : 100}% HP`);
+	if (s.emin >= 0 || s.emax >= 0) parts.push(`${s.emin >= 0 ? s.emin : 0}–${s.emax >= 0 ? s.emax : '∞'} inimigos`);
+	if (s.efx) parts.push('só sem o efeito');
+	return parts.join(' · ');
+}
+
+function numberField(value, min, max, onChange) {
+	const input = el('input');
+	input.type = 'number';
+	input.min = String(min);
+	input.max = String(max);
+	input.placeholder = '—';
+	input.value = value >= 0 ? String(value) : '';
+	input.addEventListener('change', () => {
+		const raw = input.value.trim();
+		const n = raw === '' ? -1 : Math.max(min, Math.min(max, Math.round(Number(raw))));
+		input.value = n >= 0 ? String(n) : '';
+		onChange(Number.isFinite(n) ? n : -1);
+	});
+	return input;
+}
+
+const openCond = new Set();  // habilidades com o editor de condições aberto
+
+function drawSkillRow(s, i) {
+	const info = learnOf(s.id);
+	const row = el('div', `bw-sk${s.on ? '' : ' off'}`);
+	const main = el('div', 'bw-sk-main');
+	const img = el('img');
+	img.alt = '';
+	skillIcon(img, s.id);
+	const name = el('div', 'bw-sk-name');
+	name.append(el('b', '', skillName(s.id)));
+	const detail = [];
+	if (info) detail.push(`${KIND[info[2]] || ''} · alcance ${info[4]}`);
+	const cond = condSummary(s);
+	if (cond) detail.push(cond);
+	const sub = el('small', '', detail.join(' · ') || ' ');
+	if (!info) { sub.textContent = 'Você não tem mais esta habilidade: o bot pula'; sub.className = 'warn'; }
+	else if (info[5] === 0) { sub.textContent = `${detail.join(' · ')} · pede outra arma/munição`; sub.className = 'warn'; }
+	else if (info[5] === 2) { sub.textContent = `${detail.join(' · ')} · falta o item que ela gasta`; sub.className = 'warn'; }
+	else if (!info[3]) sub.textContent += ' · não causa dano';
+	name.append(sub);
+
+	const level = el('select');
+	const max = info ? info[1] : Math.max(1, s.lv);
+	level.append(new Option('Aprendido', '0'));
+	for (let lv = 1; lv <= max; lv++) level.append(new Option(`Nv ${lv}`, String(lv)));
+	level.value = String(Math.min(s.lv, max));
+	level.title = 'Nível de uso: um nível menor gasta menos SP';
+	level.addEventListener('change', () => { s.lv = Number(level.value); drawFoot(); });
+
+	const condBtn = el('button', `bw-ico${openCond.has(s.id) || cond ? ' on' : ''}`, '⚙');
+	condBtn.title = 'Condições';
+	condBtn.addEventListener('click', () => { if (openCond.has(s.id)) openCond.delete(s.id); else openCond.add(s.id); drawAtk(); });
+
+	const sw = el('label', 'bw-switch');
+	const swIn = el('input');
+	swIn.type = 'checkbox';
+	swIn.checked = s.on;
+	swIn.addEventListener('change', () => { s.on = swIn.checked; row.classList.toggle('off', !s.on); drawFoot(); });
+	sw.append(swIn, el('i'));
+	sw.title = s.on ? 'Ligada: o bot usa esta habilidade' : 'Desligada: o bot pula esta habilidade';
+
+	const up = el('button', 'bw-ico', '↑');
+	up.disabled = i === 0;
+	up.title = 'Mover para cima';
+	up.addEventListener('click', () => { [draft.sk[i - 1], draft.sk[i]] = [draft.sk[i], draft.sk[i - 1]]; drawAtk(); drawFoot(); });
+	const down = el('button', 'bw-ico', '↓');
+	down.disabled = i === draft.sk.length - 1;
+	down.title = 'Mover para baixo';
+	down.addEventListener('click', () => { [draft.sk[i + 1], draft.sk[i]] = [draft.sk[i], draft.sk[i + 1]]; drawAtk(); drawFoot(); });
+	const del = el('button', 'bw-ico', '×');
+	del.title = 'Tirar do rodízio';
+	del.addEventListener('click', () => { draft.sk.splice(i, 1); openCond.delete(s.id); drawAtk(); drawFoot(); });
+
+	main.append(el('span', 'bw-sk-n', String(i + 1)), img, name, level, condBtn, sw, up, down, del);
+	row.append(main);
+
+	if (openCond.has(s.id)) {
+		const box = el('div', 'bw-cond');
+		const hp = el('label');
+		hp.append('HP do alvo de', numberField(s.hpmin, 0, 100, n => { s.hpmin = n; drawFoot(); }), '% a',
+			numberField(s.hpmax, 0, 100, n => { s.hpmax = n; drawFoot(); }), '%');
+		const en = el('label');
+		en.append('Monstros te atacando de', numberField(s.emin, 0, 30, n => { s.emin = n; drawFoot(); }), 'a',
+			numberField(s.emax, 0, 30, n => { s.emax = n; drawFoot(); }));
+		const fx = el('label');
+		const fxIn = el('input');
+		fxIn.type = 'checkbox';
+		fxIn.checked = s.efx;
+		fxIn.addEventListener('change', () => { s.efx = fxIn.checked; drawFoot(); });
+		fx.append(fxIn, 'Só quando o efeito dela no alvo acabou');
+		box.append(hp, en, fx, el('small', '', 'Vazio = sem limite.'));
+		row.append(box);
+	}
+	return row;
+}
+
+function drawAtk() {
+	root().querySelectorAll('.bw-modes button').forEach(b => b.classList.toggle('on', Number(b.dataset.modo) === draft.modo));
+	$('.bw-mode-hint').textContent = MODE_HINT[draft.modo] || '';
+	$('.bw-sk-count').textContent = `${draft.sk.length} de ${MAX_SKILLS}`;
+
+	const list = $('.bw-sk-list');
+	list.replaceChildren();
+	if (!draft.sk.length) list.append(el('div', 'bw-empty', 'Nenhuma habilidade na lista: o bot usa só o ataque básico (ou não ataca em "Só habilidades").'));
+	draft.sk.forEach((s, i) => list.append(drawSkillRow(s, i)));
+
+	const learn = $('.bw-sk-learn');
+	learn.replaceChildren();
+	const inList = new Set(draft.sk.map(s => s.id));
+	const rest = (server?.learn || []).filter(l => !inList.has(l[0]));
+	if (!rest.length) learn.append(el('div', 'bw-empty', (server?.learn || []).length ? 'Todas já estão na lista.' : 'Você ainda não tem habilidade de ataque.'));
+	for (const [id, lv, kind, dmg, reach, gear] of rest) {
+		const chip = el('div', 'bw-learn');
+		const img = el('img');
+		img.alt = '';
+		skillIcon(img, id);
+		const name = el('div', 'bw-sk-name');
+		name.append(el('b', '', skillName(id)));
+		const sub = el('small', gear === 1 ? '' : 'warn',
+			gear === 0 ? 'pede outra arma' : gear === 2 ? 'falta o item' : `${KIND[kind]} · Nv ${lv} · alcance ${reach}${dmg ? '' : ' · sem dano'}`);
+		name.append(sub);
+		const add = el('button', 'bw-btn', '+ Usar');
+		add.disabled = draft.sk.length >= MAX_SKILLS;
+		add.title = add.disabled ? `Até ${MAX_SKILLS} habilidades. Tire uma da lista para pôr outra.` : 'Pôr no fim do rodízio';
+		add.addEventListener('click', () => {
+			draft.sk.push({ id, lv: 0, on: true, hpmin: -1, hpmax: -1, emin: -1, emax: -1, efx: false });
+			drawAtk();
+			drawFoot();
+		});
+		chip.append(img, name, add);
+		learn.append(chip);
+	}
+	const noDamage = draft.modo === 2 && !draft.sk.some(s => s.on && learnOf(s.id)?.[3]);
+	$('.bw-sk-warn').textContent = noDamage
+		? 'Em "Só habilidades" o bot não usa o ataque básico, e nenhuma habilidade ligada da lista causa dano: ele vai ficar sem ação. Ponha uma habilidade de dano ou mude o modo.'
+		: '';
+
+	$('.bw-gsp-on').checked = draft.gsp > 0;
+	const slider = $('.bw-gsp');
+	slider.value = String(draft.gsp > 0 ? draft.gsp : Number(slider.value) || 30);
+	$('.bw-gsp-val').textContent = `${slider.value}%`;
+	slider.disabled = draft.gsp === 0;
+	slider.closest('.bw-slider').classList.toggle('off', draft.gsp === 0);
+}
+
 function draw() {
 	if (!BotWindow.__active || !draft) return;
 	drawTabs();
 	$('.bw-semdano').checked = draft.semdano;
 	$('.bw-rota').checked = draft.rota;
 	drawMobs();
+	drawAtk();
 	drawLive();
 	drawFoot();
 }
@@ -283,21 +480,33 @@ async function save() {
 	drawFoot();
 	message('Salvando...');
 	try {
-		const body = `semdano=${draft.semdano ? 1 : 0};rota=${draft.rota ? 1 : 0};ign=${[...draft.ign].join(',')}`;
-		const r = await request('set', `${server.rev} ${body}`);
+		// Um pedido por grupo alterado (Caçada, Ataque), em sequência, cada um com a revisão
+		// que o anterior devolveu. O rascunho fica até o último dar certo.
+		const mine = draft;
+		let rev = server.rev;
+		let last = null;
+		for (const body of dirtyGroups()) {
+			const r = await request('set', `${rev} ${body}`);
+			if (r.kind === 'conflito') {
+				busy = false;
+				accept(r.data);
+				message('A configuração mudou em outro lugar (ex.: pelo chat). Recarreguei a versão do servidor; refaça a mudança.', 'error');
+				return false;
+			}
+			if (r.kind !== 'ok' || !r.data) {
+				busy = false;
+				if (last) accept(last, { keepDraft: true });
+				draft = mine;
+				message(r.text || 'Não foi possível salvar.', 'error');
+				return false;
+			}
+			last = r.data;
+			rev = r.data.rev;
+		}
 		busy = false;
-		if (r.kind === 'ok') {
-			accept(r.data);
-			message('Salvo.', 'ok');
-			return true;
-		}
-		if (r.kind === 'conflito') {
-			accept(r.data);
-			message('A configuração mudou em outro lugar (ex.: pelo chat). Recarreguei a versão do servidor; refaça a mudança.', 'error');
-			return false;
-		}
-		message(r.text || 'Não foi possível salvar.', 'error');
-		return false;
+		if (last) accept(last);
+		message('Salvo.', 'ok');
+		return true;
 	} catch (e) {
 		busy = false;
 		message(e.message, 'error');
@@ -380,9 +589,30 @@ BotWindow.init = function () {
 		}
 		draw();
 	}));
+	root().querySelectorAll('.bw-modes button').forEach(b => b.addEventListener('click', () => {
+		draft.modo = Number(b.dataset.modo);
+		drawAtk();
+		drawFoot();
+	}));
+	$('.bw-gsp-on').addEventListener('change', e => {
+		draft.gsp = e.target.checked ? (Number($('.bw-gsp').value) || 30) : 0;
+		drawAtk();
+		drawFoot();
+	});
+	$('.bw-gsp').addEventListener('input', e => {
+		$('.bw-gsp-val').textContent = `${e.target.value}%`;
+		if (draft.gsp > 0) { draft.gsp = Number(e.target.value); drawFoot(); }
+	});
+	// O jogo não pode ler o que se digita nos campos (atalhos, chat).
+	root().addEventListener('keydown', e => {
+		if (e.target?.matches?.('input, select')) {
+			e.stopPropagation();
+			if (e.key === 'Escape') BotWindow.remove();
+		}
+	}, true);
 	$('.bw-save').addEventListener('click', save);
 	$('.bw-discard').addEventListener('click', () => {
-		draft = draftFrom(server?.cfg);
+		draft = draftFrom(server);
 		message('Alterações descartadas.');
 		draw();
 	});
@@ -400,7 +630,7 @@ BotWindow.onKeyDown = function (event) {
 BotWindow.onRemove = function () {
 	Renderer.stop(renderSprites);
 	request('menu', '0').catch(() => {});
-	if (isDirty()) draft = draftFrom(server?.cfg);  // fechar sem salvar = descartar
+	if (isDirty()) draft = draftFrom(server);  // fechar sem salvar = descartar
 	prefs.x = this._host.offsetLeft;
 	prefs.y = this._host.offsetTop;
 	prefs.save?.();

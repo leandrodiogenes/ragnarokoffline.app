@@ -11,6 +11,11 @@
 // real; nunca MVP, nunca monstro de outro jogador ou de outro bot, nunca atras da parede)
 // e ataca com o ataque basico do servidor. Mexeu no personagem = o bot espera e volta.
 //   @bot cacar [id,id...] | semdano on|off
+// F4 (ataque): modo basico / habilidades e basico / so habilidades; ate 8 habilidades em
+// rodizio (pula a que esta em recarga, sem SP, sem a arma/municao/item ou fora da condicao),
+// nivel de uso, condicoes (HP do alvo, inimigos te atacando, so quando o efeito no alvo
+// acabou), guardar SP para os buffs, e skill de area nunca e lancada se pegaria monstro
+// desmarcado, de outro jogador ou MVP.
 // F3 (janela): @botui <id> get|set|on|off|menu -- a BotWindow do cliente (patches/BotWindow.*)
 // conversa por aqui (@@reply/@@event, a ponte das janelas nativas). Config por personagem no
 // mod store ("autocaca", escopo char): monstros ignorados por mapa, atacar sem dano, rota.
@@ -35,6 +40,8 @@
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
+#include "../itemdb.hpp"
+#include "../skill.hpp"
 #include "../path.hpp"
 #include "../pc.hpp"
 #include "../status.hpp"
@@ -71,6 +78,21 @@ constexpr t_tick RETARGET_MS = 1000;       // reavalia (alguem comecou a te bate
 constexpr t_tick MANUAL_PAUSE_MS = 3000;   // voce mexeu: o bot espera isso depois do ultimo comando seu
 
 enum class Mode { None, Goto, Explore, Hunt };
+
+/// Uma habilidade do rodizio de ataque (config da aba Ataque).
+struct SkillSlot {
+	uint16 id = 0;
+	uint16 lv = 0;            // 0 = o nivel aprendido
+	bool on = true;
+	int16 hpmin = -1, hpmax = -1;  // % de HP do alvo (-1 = sem limite)
+	int16 emin = -1, emax = -1;    // monstros te atacando (-1 = sem limite)
+	bool efx = false;              // so quando o efeito (status) da skill no alvo acabou
+};
+constexpr size_t MAX_ATK_SKILLS = 8;
+constexpr t_tick SKILL_RETRY_MS = 3000;  // o servidor recusou: tenta essa de novo depois disso
+
+/// Por que nenhuma habilidade saiu agora (o mais util para mostrar).
+enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Empty };
 
 struct Bot {
 	Mode mode = Mode::None;
@@ -113,6 +135,15 @@ struct Bot {
 	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
 	int32 kills = 0, targets_dropped = 0, manual_pauses = 0;
+	// ataque (F4)
+	int32 atk_mode = 0;                          // 0 basico, 1 habilidades e basico, 2 so habilidades
+	int32 guard_sp = 0;                          // % de SP guardado para os buffs (0 = desligado)
+	std::vector<SkillSlot> skills;
+	size_t rot = 0;
+	std::unordered_map<uint16, t_tick> skill_retry;
+	int32 casts = 0;
+	uint16 last_skill = 0;
+	SkillWhy skill_why = SkillWhy::None;
 	t_tick manual_until = 0;
 	const char* state = "procurando alvo";
 	// minimapa
@@ -370,6 +401,234 @@ bool explore_next(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	return false;
 }
 
+// ---------------------------------------------------------------- habilidades (F4)
+
+/// 0 = mira um alvo, 1 = no chao, 2 = em volta de voce (Magnum Break). -1 = nao e de ataque.
+int32 skill_kind(uint16 id) {
+	std::shared_ptr<s_skill_db> sk = skill_db.find(id);
+	if (sk == nullptr || (sk->inf & INF_TRAP_SKILL))
+		return -1;
+	if (sk->inf & INF_GROUND_SKILL)
+		return 1;
+	if (sk->inf & INF_ATTACK_SKILL)
+		return 0;
+	if ((sk->inf & INF_SELF_SKILL) && !skill_get_nk(id, NK_NODAMAGE) && skill_get_splash(id, 1) > 0)
+		return 2;
+	return -1;
+}
+
+bool skill_damages(uint16 id) {
+	return !skill_get_nk(id, NK_NODAMAGE);
+}
+
+uint16 slot_level(map_session_data* sd, const SkillSlot& s) {
+	const uint16 learned = pc_checkskill(sd, s.id);
+	if (learned == 0)
+		return 0;
+	return s.lv == 0 ? learned : std::min<uint16>(s.lv, learned);
+}
+
+/// Alcance da skill contra o alvo (no chao/a distancia: alcance da skill; em volta: a area).
+int32 slot_reach(map_session_data* sd, uint16 id, uint16 lv) {
+	if (skill_kind(id) == 2)
+		return std::max(1, skill_get_splash(id, lv));
+	return std::max(1, skill_get_range2(sd, id, lv, true));
+}
+
+/// A arma e a municao equipadas servem? E o item que a skill gasta esta na mochila?
+SkillWhy slot_gear(map_session_data* sd, uint16 id) {
+	std::shared_ptr<s_skill_db> sk = skill_db.find(id);
+	if (sk == nullptr)
+		return SkillWhy::Gear;
+	const s_skill_require& rq = sk->require;
+	if (rq.weapon != 0 && !pc_check_weapontype(sd, rq.weapon))
+		return SkillWhy::Gear;
+	if (rq.ammo != 0) {
+		const int16 idx = sd->equip_index[EQI_AMMO];
+		if (idx < 0 || sd->inventory_data[idx] == nullptr || !(rq.ammo & (1 << sd->inventory_data[idx]->subtype)))
+			return SkillWhy::Gear;
+	}
+	for (int32 k = 0; k < MAX_SKILL_ITEM_REQUIRE; ++k)
+		if (rq.itemid[k] != 0 && pc_search_inventory(sd, rq.itemid[k]) < 0)
+			return SkillWhy::Item;
+	return SkillWhy::None;
+}
+
+int32 enemies_on(map_session_data* sd) {
+	int32 n = 0;
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+		mob_data* md = reinterpret_cast<mob_data*>(bl);
+		if (md->m == sd->m && md->target_id == sd->id && md->status.hp > 0)
+			++n;
+	}
+	mapit_free(it);
+	return n;
+}
+
+bool taken_by_other(map_session_data* sd, mob_data* md);
+bool wanted(const Bot& b, int32 mob_id);
+
+/// Skill de area ali pegaria monstro que nao e para tocar (desmarcado, de outro jogador, MVP)?
+bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r) {
+	bool veto = false;
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it) && !veto; bl = mapit_next(it)) {
+		mob_data* md = reinterpret_cast<mob_data*>(bl);
+		if (md->m != sd->m || md->status.hp <= 0 || cheb(md->x, md->y, cx, cy) > r)
+			continue;
+		if (md->get_bosstype() == BOSSTYPE_MVP || taken_by_other(sd, md))
+			veto = true;
+		else if (!wanted(b, md->mob_id) && md->target_id != sd->id)
+			veto = true;
+	}
+	mapit_free(it);
+	return veto;
+}
+
+/// Tenta uma habilidade do rodizio no alvo. 1 = lancou, 2 = ocupado conjurando, 0 = nenhuma serve agora
+/// (b.skill_why diz por que).
+int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
+	b.skill_why = SkillWhy::Empty;
+	if (b.atk_mode == 0 || b.skills.empty())
+		return 0;
+	unit_data* ud = unit_bl2ud(sd);
+	if (ud != nullptr && (ud->skilltimer != INVALID_TIMER || DIFF_TICK(ud->canact_tick, now) > 0)) {
+		b.skill_why = SkillWhy::Casting;
+		return 2;
+	}
+	const status_data* st = status_get_status_data(*sd);
+	const int32 sp_pct = st && st->max_sp ? static_cast<int32>(static_cast<int64>(st->sp) * 100 / st->max_sp) : 100;
+	const int32 hp_pct = md->status.max_hp ? static_cast<int32>(static_cast<int64>(md->status.hp) * 100 / md->status.max_hp) : 100;
+	int32 enemies = -1;  // so conta se alguma condicao pedir
+	SkillWhy best = SkillWhy::Empty;
+	auto note = [&](SkillWhy w) {
+		// O motivo mais util: recarga/SP (vai sair sozinho) > alcance > condicao > equipamento.
+		auto rank = [](SkillWhy x) {
+			switch (x) {
+				case SkillWhy::Cooldown: return 6;
+				case SkillWhy::NoSp: return 5;
+				case SkillWhy::GuardSp: return 5;
+				case SkillWhy::Range: return 4;
+				case SkillWhy::Area: return 3;
+				case SkillWhy::Cond: return 2;
+				case SkillWhy::Item: return 1;
+				case SkillWhy::Gear: return 1;
+				default: return 0;
+			}
+		};
+		if (rank(w) > rank(best))
+			best = w;
+	};
+
+	const size_t n = b.skills.size();
+	for (size_t k = 0; k < n; ++k) {
+		const size_t idx = (b.rot + k) % n;
+		const SkillSlot& sl = b.skills[idx];
+		if (!sl.on)
+			continue;
+		const uint16 lv = slot_level(sd, sl);
+		const int32 kind = skill_kind(sl.id);
+		if (lv == 0 || kind < 0)
+			continue;
+		auto rt = b.skill_retry.find(sl.id);
+		if (rt != b.skill_retry.end() && DIFF_TICK(rt->second, now) > 0) {
+			note(SkillWhy::Cooldown);
+			continue;
+		}
+		if (sd->scd.find(sl.id) != sd->scd.end()) {
+			note(SkillWhy::Cooldown);
+			continue;
+		}
+		if (st != nullptr && static_cast<uint32>(std::max(0, skill_get_sp(sl.id, lv))) > st->sp) {
+			note(SkillWhy::NoSp);
+			continue;
+		}
+		if (b.guard_sp > 0 && sp_pct < b.guard_sp) {
+			note(SkillWhy::GuardSp);
+			continue;
+		}
+		const SkillWhy gear = slot_gear(sd, sl.id);
+		if (gear != SkillWhy::None) {
+			note(gear);
+			continue;
+		}
+		if ((sl.hpmin >= 0 && hp_pct < sl.hpmin) || (sl.hpmax >= 0 && hp_pct > sl.hpmax)) {
+			note(SkillWhy::Cond);
+			continue;
+		}
+		if (sl.emin >= 0 || sl.emax >= 0) {
+			if (enemies < 0)
+				enemies = enemies_on(sd);
+			if ((sl.emin >= 0 && enemies < sl.emin) || (sl.emax >= 0 && enemies > sl.emax)) {
+				note(SkillWhy::Cond);
+				continue;
+			}
+		}
+		if (sl.efx) {
+			const sc_type sc = skill_get_sc(sl.id);
+			if (sc != SC_NONE && md->sc.getSCE(sc) != nullptr) {
+				note(SkillWhy::Cond);
+				continue;
+			}
+		}
+		const int32 reach = slot_reach(sd, sl.id, lv);
+		if (kind == 2 ? cheb(sd->x, sd->y, md->x, md->y) > reach : !battle_check_range(sd, md, reach)) {
+			note(SkillWhy::Range);
+			continue;
+		}
+		if (kind != 0) {
+			const int32 area = std::max(skill_get_splash(sl.id, lv), 1);
+			const int16 cx = kind == 2 ? sd->x : md->x, cy = kind == 2 ? sd->y : md->y;
+			if (area_vetoed(sd, b, cx, cy, area)) {
+				note(SkillWhy::Area);
+				continue;
+			}
+		}
+		const int32 ok = kind == 1 ? unit_skilluse_pos(sd, md->x, md->y, sl.id, lv)
+			: kind == 2 ? unit_skilluse_id(sd, sd->id, sl.id, lv)
+			: unit_skilluse_id(sd, md->id, sl.id, lv);
+		if (!ok) {
+			b.skill_retry[sl.id] = now + SKILL_RETRY_MS;
+			note(SkillWhy::Cooldown);
+			continue;
+		}
+		b.rot = idx + 1;
+		++b.casts;
+		b.last_skill = sl.id;
+		b.skill_why = SkillWhy::None;
+		return 1;
+	}
+	b.skill_why = best;
+	return 0;
+}
+
+/// Maior alcance entre as habilidades ligadas (para "so habilidades" se aproximar). 0 = nenhuma.
+int32 skills_reach(map_session_data* sd, const Bot& b) {
+	int32 r = 0;
+	for (const SkillSlot& sl : b.skills) {
+		const uint16 lv = slot_level(sd, sl);
+		if (!sl.on || lv == 0 || skill_kind(sl.id) < 0 || !skill_damages(sl.id))
+			continue;
+		r = std::max(r, slot_reach(sd, sl.id, lv));
+	}
+	return r;
+}
+
+const char* why_state(SkillWhy w) {
+	switch (w) {
+		case SkillWhy::Cooldown: return "habilidade em recarga";
+		case SkillWhy::NoSp: return "sem SP para a habilidade";
+		case SkillWhy::GuardSp: return "guardando SP para os buffs";
+		case SkillWhy::Cond: return "condicao da habilidade nao vale agora";
+		case SkillWhy::Area: return "habilidade vetada na area";
+		case SkillWhy::Gear: return "habilidades da lista nao servem nesta arma";
+		case SkillWhy::Item: return "habilidades puladas por falta de item";
+		case SkillWhy::Range: return "indo ate o alvo";
+		default: return "nenhuma habilidade serve";
+	}
+}
+
 // ---------------------------------------------------------------- cacar
 
 /// O servidor aceita andar daqui ate (x,y) num pedido so? (mesma regra do unit_walktoxy)
@@ -445,7 +704,7 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 			continue;
 		if (taken_by_other(sd, md) || taken_by_bot(sd, md->id))
 			continue;
-		if (!b.sem_dano && !can_damage(sd, md))
+		if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md))
 			continue;
 		if (!aggro && near_warp(g, md->x, md->y, MOB_WARP_GAP))
 			continue;
@@ -552,10 +811,37 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		drop_target(b, now, "alvo fora de alcance, procurando outro");
 		return true;
 	}
-	if (!b.sem_dano && !can_damage(sd, md)) {
+	if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md)) {
 		unit_stop_attack(sd);
 		drop_target(b, now, "alvo imune ao seu ataque");
 		return true;
+	}
+
+	// Habilidades do rodizio (F4) antes do ataque basico.
+	const int32 cast = try_skills(sd, b, md, now);
+	if (cast != 0) {
+		b.goal_mob = 0;
+		reset_route(b);
+		b.state = "usando habilidade";
+		return true;
+	}
+	if (b.atk_mode == 2) {
+		// So habilidades: nunca o ataque basico. No alcance de alguma, espera ela ficar pronta.
+		const int32 reach = skills_reach(sd, b);
+		if (reach == 0) {
+			b.state = "nenhuma habilidade serve";
+			b.target_progress = now;
+			return true;
+		}
+		if (battle_check_range(sd, md, reach) && b.skill_why != SkillWhy::Range) {
+			b.goal_mob = 0;
+			reset_route(b);
+			b.state = why_state(b.skill_why);
+			// Recarga e SP passam sozinhos: esperar nao e estar travado.
+			if (b.skill_why == SkillWhy::Cooldown || b.skill_why == SkillWhy::NoSp || b.skill_why == SkillWhy::GuardSp)
+				b.target_progress = now;
+			return true;
+		}
 	}
 
 	// No alcance pela MESMA regra do servidor: para jogador o alcance e circular
@@ -563,7 +849,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// o bot achava que alcancava na diagonal, o servidor tentava perseguir sozinho, falhava,
 	// e o personagem ficava parado com o alvo marcado ate desistir.
 	const int32 range = std::max<int32>(1, status_get_range(sd));
-	const bool in_range = battle_check_range(sd, md, range);
+	const bool in_range = b.atk_mode != 2 && battle_check_range(sd, md, range);
 	unit_data* ud = unit_bl2ud(sd);
 
 	if (in_range) {
@@ -948,8 +1234,51 @@ std::string join_ids(const std::vector<int32>& ids) {
 	return out;
 }
 
+std::vector<SkillSlot> parse_skills(const std::string& text) {
+	std::vector<SkillSlot> out;
+	size_t i = 0;
+	while (i < text.size() && out.size() < MAX_ATK_SKILLS) {
+		size_t j = text.find('|', i);
+		if (j == std::string::npos)
+			j = text.size();
+		int32 v[8] = { 0, 0, 1, -1, -1, -1, -1, 0 };
+		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) >= 1 && v[0] > 0) {
+			SkillSlot sl;
+			sl.id = static_cast<uint16>(v[0]);
+			sl.lv = static_cast<uint16>(std::max(0, v[1]));
+			sl.on = v[2] != 0;
+			sl.hpmin = static_cast<int16>(v[3]);
+			sl.hpmax = static_cast<int16>(v[4]);
+			sl.emin = static_cast<int16>(v[5]);
+			sl.emax = static_cast<int16>(v[6]);
+			sl.efx = v[7] != 0;
+			out.push_back(sl);
+		}
+		i = j + 1;
+	}
+	return out;
+}
+
+std::string skills_text(const std::vector<SkillSlot>& list, char sep, bool json) {
+	std::string out;
+	for (const SkillSlot& sl : list) {
+		if (!out.empty())
+			out += sep;
+		char buf[96];
+		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d,%d,%d,%d]" : "%d:%d:%d:%d:%d:%d:%d:%d",
+			sl.id, sl.lv, sl.on ? 1 : 0, sl.hpmin, sl.hpmax, sl.emin, sl.emax, sl.efx ? 1 : 0);
+		out += buf;
+	}
+	return out;
+}
+
 /// Carrega a config do personagem no bot (ao ligar e ao trocar de mapa).
 void load_cfg(map_session_data* sd, Bot& b) {
+	b.atk_mode = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.modo", 0), 0, 2));
+	b.guard_sp = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.gsp", 0), 0, 95));
+	b.skills = parse_skills(cfg_str(sd, "atk.sk"));
+	if (b.rot >= b.skills.size())
+		b.rot = 0;
 	b.sem_dano = cfg_int(sd, "cfg.semdano", 0) != 0;
 	b.show = cfg_int(sd, "cfg.rota", 0) != 0;
 	g_show[sd->status.char_id] = b.show;
@@ -973,6 +1302,15 @@ const char* state_code(const Bot* b) {
 	if (s == "alvo imune ao seu ataque") return "alvo-imune";
 	if (s == "suspenso pelo controle manual") return "suspenso-manual";
 	if (s == "sem alvo valido") return "sem-alvo-valido";
+	if (s == "usando habilidade") return "usando-habilidade";
+	if (s == "habilidade em recarga") return "habilidade-em-recarga";
+	if (s == "sem SP para a habilidade") return "sem-sp-para-habilidade";
+	if (s == "guardando SP para os buffs") return "guardando-sp";
+	if (s == "condicao da habilidade nao vale agora") return "condicao-da-habilidade";
+	if (s == "habilidade vetada na area") return "habilidade-vetada-na-area";
+	if (s == "habilidades da lista nao servem nesta arma") return "habilidade-sem-arma";
+	if (s == "habilidades puladas por falta de item") return "habilidade-sem-item";
+	if (s == "nenhuma habilidade serve") return "sem-acao-viavel";
 	return b->goal_mob != 0 || !b->wps.empty() ? "patrulhando" : "procurando-alvo";
 }
 
@@ -991,8 +1329,8 @@ std::string status_json(map_session_data* sd) {
 		tclass = tm ? tm->mob_id : 0;
 	}
 	snprintf(out, sizeof(out),
-		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
-		b ? 1 : 0, b ? static_cast<int32>(b->mode) : 0, state_code(b), tclass,
+		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
+		b ? 1 : 0, b ? static_cast<int32>(b->mode) : 0, state_code(b), tclass, b ? b->casts : 0, b ? b->last_skill : 0,
 		b ? b->kills : 0, b ? b->targets_dropped : 0, b ? b->manual_pauses : 0,
 		b ? static_cast<long long>(DIFF_TICK(gettick(), b->started)) : 0LL,
 		b ? b->replans : 0, b ? b->stucks : 0, md ? md->name : "", sd->x, sd->y);
@@ -1052,6 +1390,25 @@ std::string state_json(map_session_data* sd) {
 		mobs += "[" + std::to_string(id) + "," + std::to_string(alive[id]) + "," + std::to_string(db->lv) + ","
 			+ (db->get_bosstype() == BOSSTYPE_MVP ? "1" : "0") + "]";
 	}
+	// Habilidades de ataque que o personagem tem: [id, nivel, tipo, causa dano, alcance, arma ok]
+	std::string learn;
+	for (int32 i = 0; i < MAX_SKILL; ++i) {
+		const uint16 id = sd->status.skill[i].id;
+		if (id == 0 || sd->status.skill[i].lv == 0)
+			continue;
+		const int32 kind = skill_kind(id);
+		if (kind < 0)
+			continue;
+		const uint16 lv = pc_checkskill(sd, id);
+		if (lv == 0)
+			continue;
+		const SkillWhy gear = slot_gear(sd, id);
+		if (!learn.empty())
+			learn += ',';
+		learn += "[" + std::to_string(id) + "," + std::to_string(lv) + "," + std::to_string(kind) + ","
+			+ (skill_damages(id) ? "1" : "0") + "," + std::to_string(slot_reach(sd, id, lv)) + ","
+			+ (gear == SkillWhy::Gear ? "0" : gear == SkillWhy::Item ? "2" : "1") + "]";
+	}
 	const bool town = md != nullptr && md->getMapFlag(MF_TOWN);
 	return std::string("{\"v\":1,\"rev\":") + std::to_string(cfg_int(sd, "cfg.rev", 0))
 		+ ",\"town\":" + (town ? "1" : "0")
@@ -1059,14 +1416,18 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"rota\":" + std::to_string(cfg_int(sd, "cfg.rota", 0))
 		+ ",\"ign\":[" + join_ids(ign) + "]}"
 		+ ",\"mobs\":[" + mobs + "]"
+		+ ",\"atk\":{\"modo\":" + std::to_string(cfg_int(sd, "atk.modo", 0))
+		+ ",\"gsp\":" + std::to_string(cfg_int(sd, "atk.gsp", 0))
+		+ ",\"sk\":[" + skills_text(parse_skills(cfg_str(sd, "atk.sk")), ',', true) + "]}"
+		+ ",\"learn\":[" + learn + "]"
 		+ ",\"st\":" + status_json(sd) + "}";
 }
 
 /// Valida tudo antes de gravar qualquer coisa. Formato: semdano=0;rota=1;ign=1002,1063
 bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
-	int32 semdano = -1, rota = -1;
-	std::string ign;
-	bool has_ign = false;
+	int32 semdano = -1, rota = -1, modo = -1, gsp = -1;
+	std::string ign, sk;
+	bool has_ign = false, has_sk = false;
 	std::string text = body ? body : "";
 	size_t i = 0;
 	while (i < text.size()) {
@@ -1089,6 +1450,58 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			(k == "semdano" ? semdano : rota) = v == "1";
+		} else if (k == "modo") {
+			if (v != "0" && v != "1" && v != "2") {
+				problem = "modo de ataque invalido";
+				return false;
+			}
+			modo = atoi(v.c_str());
+		} else if (k == "gsp") {
+			for (char c : v)
+				if (!ISDIGIT(c)) {
+					problem = "guardar SP tem que ser um numero";
+					return false;
+				}
+			gsp = atoi(v.c_str());
+			if (v.empty() || gsp < 0 || gsp > 95) {
+				problem = "guardar SP vai de 0 a 95%";
+				return false;
+			}
+		} else if (k == "sk") {
+			has_sk = true;
+			for (char c : v)
+				if (!ISDIGIT(c) && c != ':' && c != '|' && c != '-') {
+					problem = "lista de habilidades invalida";
+					return false;
+				}
+			const std::vector<SkillSlot> list = parse_skills(v);
+			if (std::count(v.begin(), v.end(), '|') + (v.empty() ? 0 : 1) > static_cast<int64>(MAX_ATK_SKILLS)) {
+				problem = "no maximo " + std::to_string(MAX_ATK_SKILLS) + " habilidades";
+				return false;
+			}
+			for (const SkillSlot& sl : list) {
+				if (skill_kind(sl.id) < 0) {
+					problem = "habilidade " + std::to_string(sl.id) + " nao e de ataque";
+					return false;
+				}
+				if (pc_checkskill(sd, sl.id) == 0) {
+					problem = "voce nao tem a habilidade " + std::to_string(sl.id);
+					return false;
+				}
+				if (sl.lv > skill_get_max(sl.id) || sl.hpmin < -1 || sl.hpmin > 100 || sl.hpmax < -1 || sl.hpmax > 100
+					|| sl.emin < -1 || sl.emin > 30 || sl.emax < -1 || sl.emax > 30
+					|| (sl.hpmin >= 0 && sl.hpmax >= 0 && sl.hpmin > sl.hpmax)
+					|| (sl.emin >= 0 && sl.emax >= 0 && sl.emin > sl.emax)) {
+					problem = "condicoes invalidas na habilidade " + std::to_string(sl.id);
+					return false;
+				}
+				for (const SkillSlot& o : list)
+					if (&o != &sl && o.id == sl.id) {
+						problem = "habilidade repetida na lista";
+						return false;
+					}
+			}
+			sk = skills_text(list, '|', false);
 		} else if (k == "ign") {
 			has_ign = true;
 			for (char c : v)
@@ -1118,6 +1531,12 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 		cfg_put_int(sd, "cfg.rota", rota);
 	if (has_ign)
 		cfg_put_str(sd, map_key(sd->m), ign);
+	if (modo >= 0)
+		cfg_put_int(sd, "atk.modo", modo);
+	if (gsp >= 0)
+		cfg_put_int(sd, "atk.gsp", gsp);
+	if (has_sk)
+		cfg_put_str(sd, "atk.sk", sk);
 	cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
 	// O bot ligado passa a usar na hora.
 	auto it = g_bots.find(sd->status.char_id);
