@@ -25,6 +25,7 @@ OnRequest:
 	}
 	getinventorylist;
 	if (.@op$ == "status") .@out$ = callsub(S_Status);
+	else if (.@op$ == "signature") .@out$ = callsub(S_Signature);
 	else if (.@op$ == "moveall") .@out$ = callsub(S_MoveAll);
 	else if (.@op$ == "moveone") .@out$ = callsub(S_MoveOne);
 	else if (.@op$ == "remove") .@out$ = callsub(S_Remove);
@@ -39,18 +40,11 @@ OnRequest:
 
 S_Status:
 	// Pergaminhos são itens Etc: o pacote normal do inventário não inclui Options.
-	// O servidor também envia assinaturas dos equipamentos; o pacote do cliente
-	// pode representar opções de modo diferente de getinventorylist.
+	// Assinaturas dos equipamentos são consultadas por slot em S_Signature.
+	// A lista inteira pode crescer demais e chegar incompleta ao cliente.
 	.@scrolls$ = "";
-	.@fingers$ = "";
 	for (.@i = 0; .@i < @inventorylist_count; .@i++) {
 		.@id = @inventorylist_id[.@i];
-		.@ty = getiteminfo(.@id, ITEMINFO_TYPE);
-		if (.@ty == IT_ARMOR || .@ty == IT_WEAPON || .@ty == IT_SHADOWGEAR || (.@id >= 56001 && .@id <= 56005)) {
-			if (.@fingers$ != "") .@fingers$ += ";";
-			// Os índices enviados ao roBrowser no pacote têm offset +2.
-			.@fingers$ += (@inventorylist_idx[.@i] + 2) + ":" + .@id + ":" + callsub(S_Fingerprint, .@i);
-		}
 		if (.@id < 56001 || .@id > 56005) continue;
 		if (.@scrolls$ != "") .@scrolls$ += ";";
 		.@scrolls$ += (@inventorylist_idx[.@i] + 2) + ":" + .@id + ":";
@@ -67,9 +61,31 @@ S_Status:
 		+ "|" + callfunc("F_ModSetting", "affix-forge", "reroll_zeny", 50000)
 		+ "|" + callfunc("F_ModSetting", "affix-workshop", "extract_zeny", 100000)
 		+ "|" + callfunc("F_ModSetting", "affix-workshop", "apply_zeny", 60000)
-		+ "|" + .@scrolls$ + "|" + .@fingers$;
+		+ "|" + .@scrolls$ + "|";
 
-// Assinatura autoritativa enviada ao cliente no status e conferida na operação:
+// Consulta somente leitura da instância selecionada. O cliente recebe também
+// os cinco trios para mostrar a mesma prévia que será validada por S_Find.
+S_Signature:
+	if (@aw_argcount != 1) return "err|Pedido de assinatura incompleto.";
+	.@slot = @aw_arg[0] - 2;
+	for (.@i = 0; .@i < @inventorylist_count; .@i++) {
+		if (@inventorylist_idx[.@i] != .@slot) continue;
+		.@id = @inventorylist_id[.@i];
+		.@ty = getiteminfo(.@id, ITEMINFO_TYPE);
+		if (.@ty != IT_ARMOR && .@ty != IT_WEAPON && .@ty != IT_SHADOWGEAR && (.@id < 56001 || .@id > 56005))
+			return "err|Esse espaço não contém um equipamento ou pergaminho.";
+		.@out$ = "ok|" + (@inventorylist_idx[.@i] + 2) + ":" + .@id + ":" + callsub(S_Fingerprint, .@i) + ":";
+		for (.@k = 1; .@k <= 5; .@k++) {
+			if (.@k > 1) .@out$ += "/";
+			.@out$ += getd("@inventorylist_option_id" + .@k + "[" + .@i + "]") + ","
+				+ getd("@inventorylist_option_value" + .@k + "[" + .@i + "]") + ","
+				+ getd("@inventorylist_option_parameter" + .@k + "[" + .@i + "]");
+		}
+		return .@out$;
+	}
+	return "err|Item não encontrado no inventário do servidor. Aguarde a atualização e tente novamente.";
+
+// Assinatura autoritativa enviada sob demanda e conferida na operação:
 // id e os cinco trios (option id, value, parameter).
 S_Fingerprint:
 	.@i = getarg(0);

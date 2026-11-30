@@ -26,7 +26,8 @@ const desired = Preferences.get('AffixWorkshopDesired', { ids: [] }, 1.0);
 let ask = null, keepOpen = false, mode = 'moveone', pending = false, warpTimer = null;
 let prices = { moveall: 100000, moveone: 60000, remove: 30000, reroll: 50000, extract: 100000, apply: 60000 };
 let targetIndex = -1, sourceIndex = -1, optionSlot = -1, replaceSlot = -1, extractMask = 0, bankChoice = '';
-let scrollData = new Map(), serverFingerprints = new Map(), bankData = new Map();
+let scrollData = new Map(), serverFingerprints = new Map(), serverOptions = new Map(), bankData = new Map();
+let signatureRequests = new Map(), signatureErrors = new Map(), signatureEpoch = 0;
 let search = '', filter = 'all', message = '', messageError = false, modalAction = null;
 let activeRole = 'source';
 let bankSearch = '', bankExpanded = new Set(), bankCollapsedSearch = new Set();
@@ -34,6 +35,8 @@ let bankSearch = '', bankExpanded = new Set(), bankCollapsedSearch = new Set();
 function root() { return window.getRoot(); }
 function el(tag, className = '', content = '') { const node = document.createElement(tag); node.className = className; node.textContent = content; return node; }
 function opts(item) {
+  const verified = item && serverOptions.get(item.index);
+  if (verified?.id === +item.ITID) return verified.options;
   if (item && scroll(item) && scrollData.has(item.index)) return scrollData.get(item.index);
   return Array.from({ length: 5 }, (_, i) => {
     const x = item?.Options?.[i + 1];
@@ -113,8 +116,49 @@ function name(item) {
   catch { return `Item #${item.ITID}`; }
 }
 function fp(item) {
+  if (!item || signatureRequests.has(item.index)) return null;
   const record = serverFingerprints.get(item?.index);
   return record?.id === +item.ITID ? record.fingerprint : null;
+}
+function signatureHelp(items) {
+  const missing = items.filter(item => item && fp(item) === null);
+  if (!missing.length) return '';
+  return missing.map(item => signatureErrors.get(item.index)
+    || (signatureRequests.has(item.index) ? `Conferindo ${name(item)} com o servidor…` : `Assinatura de ${name(item)} indisponível. Atualize a lista.`)).join(' ');
+}
+function requestSignature(item) {
+  if (!ask || !item) return;
+  const slot = item.index, id = +item.ITID, epoch = signatureEpoch;
+  if (signatureRequests.has(slot)) return signatureRequests.get(slot);
+  serverFingerprints.delete(slot);
+  serverOptions.delete(slot);
+  signatureErrors.delete(slot);
+  let task;
+  task = (async () => {
+    try {
+      const parts = String(await ask(CMD, `signature ${slot}`, 8000)).split('|');
+      if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'O servidor não respondeu à consulta.');
+      const [replySlot, replyId, fingerprint, data] = (parts[1] || '').split(':');
+      if (+replySlot !== slot || +replyId !== id) throw Error('O item mudou de espaço no inventário. Atualize a lista.');
+      if (!Number.isInteger(+fingerprint) || +fingerprint < 0) throw Error('Assinatura inválida do servidor.');
+      const options = (data || '').split('/').map(token => {
+        const [oid, value, param] = token.split(',').map(Number);
+        if (![oid, value, param].every(Number.isInteger)) throw Error('Afixos incompletos na resposta do servidor.');
+        return oid > 0 ? { id: oid, value, param } : null;
+      });
+      if (options.length !== 5) throw Error('Afixos incompletos na resposta do servidor.');
+      if (epoch !== signatureEpoch || +get(slot)?.ITID !== id) return;
+      serverFingerprints.set(slot, { id, fingerprint: +fingerprint });
+      serverOptions.set(slot, { id, options });
+    } catch (error) {
+      if (epoch === signatureEpoch) signatureErrors.set(slot, `Não foi possível conferir ${name(item)}: ${error.message}`);
+    } finally {
+      if (signatureRequests.get(slot) === task) signatureRequests.delete(slot);
+      if (epoch === signatureEpoch) draw();
+    }
+  })();
+  signatureRequests.set(slot, task);
+  return task;
 }
 function inventory() { return (Inventory.list || []).filter(Boolean); }
 function gear(item) { return [4, 5, 12].includes(+item.type) && item.IsIdentified && !item.IsEquipped; }
@@ -179,6 +223,7 @@ function selectItem(item, chosenRole = activeRole) {
     activeRole = chosenRole;
   } else targetIndex = item.index;
   optionSlot = -1; replaceSlot = -1;
+  requestSignature(item);
   draw();
 }
 function visibleItems() {
@@ -260,7 +305,7 @@ function plan() {
   const t = get(targetIndex), s = get(sourceIndex);
   if (mode === 'extract') {
     if (!s) return { help: 'Escolha o equipamento cujos afixos deseja guardar.' };
-    if (fp(s) === null) return { help: 'Assinatura do servidor indisponível. Atualize a lista; se persistir, reinicie o jogo.' };
+    if (signatureHelp([s])) return { help: signatureHelp([s]) };
     if (!count(s)) return { help: 'Este equipamento não tem afixos.' };
     const selected = opts(s).filter((o, i) => o && (extractMask & (1 << i)));
     if (!selected.length) return { help: 'Marque os afixos que deseja guardar. O item inteiro será destruído.' };
@@ -269,11 +314,11 @@ function plan() {
   }
   if (mode === 'convert') {
     if (!s) return { help: 'Escolha um pergaminho antigo para guardar todos os afixos dele no banco.' };
-    if (fp(s) === null) return { help: 'Assinatura do servidor indisponível. Atualize a lista.' };
+    if (signatureHelp([s])) return { help: signatureHelp([s]) };
     return { op: `convert ${s.index} ${fp(s)}`, title: 'Converter pergaminho', cost: 'gratuito',
       detail: `${count(s)} afixo(s) serão guardados no banco da conta.`, warning: `${name(s)} será consumido.` };
   }
-  if ((t && fp(t) === null) || (s && fp(s) === null)) return { help: 'Assinatura do servidor indisponível. Atualize a lista; se persistir, reinicie o jogo.' };
+  if (signatureHelp([t, s])) return { help: signatureHelp([t, s]) };
   if (!t) return { help: mode === 'moveone' || mode === 'moveall' ? 'Escolha origem e destino em qualquer ordem. Use os botões de cada item para trocar a seleção.' : mode === 'apply' ? 'Escolha um equipamento de destino e um afixo do banco.' : 'Escolha um equipamento.' };
   if (mode === 'apply') {
     const moving = bankOption(bankChoice), current = opts(t);
@@ -454,7 +499,7 @@ function drawWork() {
   const p = plan(), preview = root().querySelector('.aw-preview'); preview.replaceChildren();
   preview.append(el('b', '', p.title || labels[mode]));
   if (p.detail) preview.append(el('div', '', p.detail));
-  const projected = projectedOptions(t, s);
+  const projected = signatureHelp([t, s]) ? null : projectedOptions(t, s);
   if (projected) {
     preview.append(el('b', '', 'Resultado previsto • 5 espaços'));
     const before = opts(t);
@@ -495,12 +540,17 @@ function confirmPlan(p) {
 }
 async function refresh(quiet = false) {
   if (!ask) { if (!quiet) setMessage('Ponte com o servidor indisponível.', true); return; }
+  const epoch = ++signatureEpoch;
+  signatureRequests = new Map();
+  signatureErrors = new Map();
+  serverFingerprints = new Map();
+  serverOptions = new Map();
   try {
     const parts = String(await ask(CMD, 'status', 8000)).split('|');
+    if (epoch !== signatureEpoch) return;
     if (parts[0] !== 'ok') throw Error(parts[1] || 'Falha ao consultar o servidor.');
     [prices.moveall, prices.moveone, prices.remove, prices.reroll, prices.extract, prices.apply] = parts.slice(1, 7).map(Number);
     scrollData = new Map();
-    serverFingerprints = new Map();
     for (const rec of (parts[7] || '').split(';').filter(Boolean)) {
       const [slot, id, data] = rec.split(':');
       const item = get(+slot);
@@ -512,15 +562,11 @@ async function refresh(quiet = false) {
       while (options.length < 5) options.push(null);
       scrollData.set(+slot, options);
     }
-    for (const rec of (parts[8] || '').split(';').filter(Boolean)) {
-      const [slot, id, fingerprint] = rec.split(':').map(Number);
-      if (Number.isInteger(slot) && Number.isInteger(id) && Number.isInteger(fingerprint))
-        serverFingerprints.set(slot, { id, fingerprint });
-    }
     const nextBank = new Map();
     let total = 0;
     for (let page = 0; page < 25; page++) {
       const response = String(await ask(CMD, `bank ${page}`, 8000)).split('|');
+      if (epoch !== signatureEpoch) return;
       if (response[0] !== 'ok') throw Error(response[1] || 'Falha ao consultar o banco.');
       total = +response[1] || 0;
       for (const record of (response[2] || '').split(';').filter(Boolean)) {
@@ -532,6 +578,7 @@ async function refresh(quiet = false) {
     }
     bankData = nextBank;
     if (bankChoice && !bankData.has(bankChoice)) bankChoice = '';
+    for (const item of [get(sourceIndex), get(targetIndex)]) if (item && fp(item) === null && !signatureErrors.has(item.index)) requestSignature(item);
     draw();
   } catch (error) { if (!quiet && window.__active) setMessage(error.message, true); }
 }
@@ -543,7 +590,7 @@ async function execute(command) {
     if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'Operação recusada.');
     resetSelection(); setMessage(parts.slice(1).join('|'));
     await refresh(true);
-    setTimeout(() => draw(), 300);
+    setTimeout(() => { if (window.__active) refresh(true); }, 300);
   } catch (error) { setMessage(error.message, true); await refresh(true); }
   finally { pending = false; draw(); }
 }

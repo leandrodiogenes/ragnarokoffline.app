@@ -43,6 +43,9 @@ não corresponda. O índice do pacote tem offset +2 em relação a
 
 O status inclui os afixos de cada pergaminho: por ser um item Etc, o pacote
 normal do inventário do roBrowser não traz seus random options.
+Assinaturas e afixos dos equipamentos selecionados vêm de `signature <slot>`.
+Essa consulta curta evita que uma lista grande de assinaturas chegue incompleta
+e mantém a prévia alinhada com a validação de `S_Find`.
 O banco é listado em páginas de 12 pilhas para manter as respostas curtas.
 
 ## Limite do teste local
