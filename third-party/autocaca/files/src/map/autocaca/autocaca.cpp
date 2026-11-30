@@ -7,7 +7,10 @@
 // Explorar vai primeiro ate os monstros VIVOS que o servidor sabe onde estao (os da lista,
 // nunca MVP), o mais perto pelo caminho real; area nao vista/spawn so quando nao ha nenhum. Comandos de teste:
 //   @bot ping | ir <x> <y> | explorar | parar | rota | status | mapa
-// Ainda nao ataca (F2).
+// F2 (cacar): escolhe o alvo (quem te ataca primeiro; depois o da lista com menor caminho
+// real; nunca MVP, nunca monstro de outro jogador ou de outro bot, nunca atras da parede)
+// e ataca com o ataque basico do servidor. Mexeu no personagem = o bot espera e volta.
+//   @bot cacar [id,id...] | semdano on|off
 #include "autocaca.hpp"
 
 #include <algorithm>
@@ -26,7 +29,10 @@
 #include "../clif.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
+#include "../battle.hpp"
+#include "../path.hpp"
 #include "../pc.hpp"
+#include "../status.hpp"
 #include "../unit.hpp"
 #include "autocaca_nav.hpp"
 
@@ -51,8 +57,16 @@ constexpr int32 MOB_WARP_GAP = 6;         // monstro colado em warp e ignorado
 constexpr t_tick MOB_RECHECK_MS = 1000;   // o monstro anda: confere a posicao dele
 constexpr t_tick MOB_VISITED_MS = 30000;  // F1: depois de chegar, vai para outro (a F2 vai atacar)
 constexpr t_tick MOB_BAD_MS = 60000;      // sem caminho/travou: esquece esse monstro por 1 min
+constexpr int32 ENGAGE_RADIUS = 14;        // cacar: monstros a esta distancia viram candidatos (a tela)
+constexpr int32 DEFEND_RADIUS = 20;        // quem esta te atacando conta ate aqui
+constexpr int32 HUNT_CANDIDATES = 8;       // quantos candidatos ganham um A*
+constexpr int32 SERVER_CHASE = 10;         // a esta distancia (e caminho aceito) o proprio servidor persegue
+constexpr t_tick TARGET_STUCK_MS = 6000;   // sem acertar e sem andar: desiste do alvo
+constexpr t_tick TARGET_SKIP_MS = 20000;
+constexpr t_tick RETARGET_MS = 1000;       // reavalia (alguem comecou a te bater?)
+constexpr t_tick MANUAL_PAUSE_MS = 3000;   // voce mexeu: o bot espera isso depois do ultimo comando seu
 
-enum class Mode { None, Goto, Explore };
+enum class Mode { None, Goto, Explore, Hunt };
 
 struct Bot {
 	Mode mode = Mode::None;
@@ -82,6 +96,16 @@ struct Bot {
 	std::unordered_map<int32, t_tick> skip_mob;  // GID -> ignorar ate
 	int32 alive = 0;                             // monstros validos no mapa na ultima busca
 	int32 mobs_reached = 0;
+	// cacar
+	int32 target = 0;                 // GID do alvo atual
+	bool target_aggro = false;        // o alvo esta te atacando
+	t_tick target_since = 0, target_progress = 0, retarget_at = 0;
+	uint32 target_hp = 0;
+	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
+	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
+	int32 kills = 0, targets_dropped = 0, manual_pauses = 0;
+	t_tick manual_until = 0;
+	const char* state = "procurando alvo";
 	// minimapa
 	bool show = false;
 	int32 marks = 0;
@@ -106,7 +130,7 @@ int32 cheb(int32 ax, int32 ay, int32 bx, int32 by) {
 }
 
 const char* mode_name(Mode m) {
-	return m == Mode::Goto ? "indo" : m == Mode::Explore ? "explorando" : "parado";
+	return m == Mode::Goto ? "indo" : m == Mode::Explore ? "explorando" : m == Mode::Hunt ? "cacando" : "parado";
 }
 
 void clear_marks(map_session_data* sd, Bot& b) {
@@ -320,6 +344,235 @@ bool explore_next(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	return false;
 }
 
+// ---------------------------------------------------------------- cacar
+
+/// O servidor aceita andar daqui ate (x,y) num pedido so? (mesma regra do unit_walktoxy)
+bool server_can_walk(map_session_data* sd, int32 x, int32 y) {
+	walkpath_data wpd{};
+	if (!path_search(&wpd, sd->m, sd->x, sd->y, x, y, 0, CELL_CHKNOPASS))
+		return false;
+	if (wpd.path_len > battle_config.max_walk_path)
+		return false;
+	return wpd.path_len <= 14 || path_search_long(nullptr, sd->m, sd->x, sd->y, x, y, CELL_CHKNOPASS);
+}
+
+/// Elemento do seu ataque basico agora (arma, encantamento, flecha).
+int32 attack_element(map_session_data* sd) {
+	const status_data* st = status_get_status_data(*sd);
+	int32 ele = st ? st->rhw.ele : ELE_NEUTRAL;
+	if (sd->state.arrow_atk && sd->bonus.arrow_ele)
+		ele = sd->bonus.arrow_ele;
+	return ele;
+}
+
+/// O seu ataque basico tira HP desse monstro? (Neutro contra Fantasma nao tira.)
+bool can_damage(map_session_data* sd, mob_data* md) {
+	const status_data* ts = status_get_status_data(*md);
+	if (ts == nullptr)
+		return true;
+	return battle_attr_fix(sd, md, 100, attack_element(sd), ts->def_ele, ts->ele_lv) > 0;
+}
+
+bool same_party(map_session_data* a, map_session_data* b) {
+	return a->status.party_id != 0 && a->status.party_id == b->status.party_id;
+}
+
+/// Outro jogador (fora do seu grupo) ja esta nesse monstro?
+bool taken_by_other(map_session_data* sd, mob_data* md) {
+	if (md->target_id != 0 && md->target_id != sd->id) {
+		map_session_data* o = map_id2sd(md->target_id);
+		if (o != nullptr && !same_party(sd, o))
+			return true;
+	}
+	for (const s_dmglog& d : md->dmglog) {
+		if (d.id == sd->status.char_id || d.dmg <= 0)
+			continue;
+		map_session_data* o = map_charid2sd(d.id);
+		if (o == nullptr || !same_party(sd, o))
+			return true;
+	}
+	return false;
+}
+
+/// Outro personagem com o bot ligado ja escolheu esse monstro?
+bool taken_by_bot(map_session_data* sd, int32 gid) {
+	for (const auto& kv : g_bots)
+		if (kv.first != sd->status.char_id && kv.second.mode == Mode::Hunt && kv.second.target == gid)
+			return true;
+	return false;
+}
+
+/// Melhor alvo por perto: quem te ataca primeiro, depois o de menor caminho real. 0 = nenhum.
+int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool* aggro_out) {
+	const int32 region = g.region_at(sd->x, sd->y);
+	struct Cand { int32 d; int32 gid; Cell c; bool aggro; };
+	std::vector<Cand> cands;
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+		mob_data* md = reinterpret_cast<mob_data*>(bl);
+		if (!mob_valid(md, sd->m))
+			continue;
+		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
+		const bool aggro = md->target_id == sd->id;
+		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS))
+			continue;
+		if (!aggro && !wanted(b, md->mob_id))
+			continue;
+		auto sk = b.skip_mob.find(md->id);
+		if (sk != b.skip_mob.end() && sk->second > now && !aggro)
+			continue;
+		if (taken_by_other(sd, md) || taken_by_bot(sd, md->id))
+			continue;
+		if (!b.sem_dano && !can_damage(sd, md))
+			continue;
+		if (!aggro && near_warp(g, md->x, md->y, MOB_WARP_GAP))
+			continue;
+		Cell c;
+		if (!nav_nearest_walkable(g, md->x, md->y, region, 1, c))
+			continue;  // outra sala / atras da parede sem passagem
+		cands.push_back({ d, md->id, c, aggro });
+	}
+	mapit_free(it);
+	if (cands.empty())
+		return 0;
+	std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& c) {
+		return a.aggro != c.aggro ? a.aggro : a.d < c.d;
+	});
+	if (cands.size() > static_cast<size_t>(HUNT_CANDIDATES))
+		cands.resize(HUNT_CANDIDATES);
+	int32 best = -1, best_score = 0;
+	for (size_t i = 0; i < cands.size(); ++i) {
+		int32 cost;
+		if (cands[i].d <= 1) {
+			cost = 0;
+		} else {
+			PathResult r = nav_find_path(g, { sd->x, sd->y }, cands[i].c);
+			b.plan_us_total += r.micros;
+			++b.plans;
+			if (!r.ok) {
+				b.skip_mob[cands[i].gid] = now + MOB_BAD_MS;
+				continue;
+			}
+			cost = r.cost;
+		}
+		const int32 score = cost - (cands[i].aggro ? 100000 : 0);
+		if (best < 0 || score < best_score) {
+			best = static_cast<int32>(i);
+			best_score = score;
+		}
+	}
+	if (best < 0)
+		return 0;
+	*aggro_out = cands[best].aggro;
+	return cands[best].gid;
+}
+
+void drop_target(Bot& b, t_tick now, const char* state) {
+	if (b.target != 0)
+		b.skip_mob[b.target] = now + TARGET_SKIP_MS;
+	++b.targets_dropped;
+	b.target = 0;
+	b.goal_mob = 0;
+	b.state = state;
+	reset_route(b);
+}
+
+void set_target(Bot& b, mob_data* md, bool aggro, t_tick now) {
+	b.target = md->id;
+	b.target_aggro = aggro;
+	b.target_since = b.target_progress = now;
+	b.target_hp = md->status.hp;
+	b.target_hit = false;
+	b.goal_mob = 0;
+	reset_route(b);
+}
+
+/// Um tick do modo cacar. Verdadeiro = cuidou do tick (o seguidor de rota nao roda).
+bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
+	// Alvo atual ainda vale?
+	mob_data* md = b.target ? map_id2md(b.target) : nullptr;
+	if (b.target != 0 && !mob_valid(md, sd->m)) {
+		if (b.target_hit)
+			++b.kills;
+		b.target = 0;
+		b.goal_mob = 0;
+		reset_route(b);
+		md = nullptr;
+	}
+	// Reavalia: sem alvo, ou alguem comecou a te bater e o alvo atual nao e ele.
+	if (b.target == 0 || (!b.target_aggro && DIFF_TICK(now, b.retarget_at) >= RETARGET_MS)) {
+		b.retarget_at = now;
+		bool aggro = false;
+		const int32 pick = hunt_pick(sd, b, g, now, &aggro);
+		if (pick != 0 && (b.target == 0 || (aggro && pick != b.target))) {
+			mob_data* nm = map_id2md(pick);
+			if (nm != nullptr) {
+				set_target(b, nm, aggro, now);
+				md = nm;
+			}
+		}
+	}
+	if (md == nullptr) {
+		b.state = "procurando alvo";
+		return false;  // sem alvo por perto: o explorar leva ate o proximo monstro
+	}
+
+	// Progresso: tirou HP ou andou.
+	if (md->status.hp < b.target_hp) {
+		b.target_hit = true;
+		b.target_progress = now;
+	}
+	b.target_hp = md->status.hp;
+	if (DIFF_TICK(b.last_move, b.target_progress) > 0)
+		b.target_progress = b.last_move;
+	if (DIFF_TICK(now, b.target_progress) > TARGET_STUCK_MS) {
+		unit_stop_attack(sd);
+		drop_target(b, now, "alvo fora de alcance, procurando outro");
+		return true;
+	}
+	if (!b.sem_dano && !can_damage(sd, md)) {
+		unit_stop_attack(sd);
+		drop_target(b, now, "alvo imune ao seu ataque");
+		return true;
+	}
+
+	const int32 range = std::max<int32>(1, status_get_range(sd));
+	const int32 d = cheb(sd->x, sd->y, md->x, md->y);
+	const bool ranged = range > 2;
+	const bool in_range = d <= range && (!ranged || path_search_long(nullptr, sd->m, sd->x, sd->y, md->x, md->y, CELL_CHKWALL));
+	unit_data* ud = unit_bl2ud(sd);
+
+	// Perto o bastante: o ataque do proprio servidor (ele persegue sozinho).
+	if (in_range || (d <= SERVER_CHASE && server_can_walk(sd, md->x, md->y))) {
+		b.goal_mob = 0;
+		reset_route(b);
+		if (ud != nullptr && (ud->target != md->id || ud->attacktimer == INVALID_TIMER) && ud->walktimer == INVALID_TIMER)
+			unit_attack(sd, md->id, 1);
+		else if (ud != nullptr && ud->target != md->id)
+			unit_attack(sd, md->id, 1);
+		b.state = in_range ? "atacando" : "indo ate o alvo";
+		return true;
+	}
+
+	// Longe ou atras de obstaculo: rota global ate ele (o seguidor cuida; o alvo e rastreado).
+	b.state = "indo ate o alvo";
+	if (b.goal_mob != md->id || b.wps.empty()) {
+		Cell c;
+		if (!nav_nearest_walkable(g, md->x, md->y, g.region_at(sd->x, sd->y), 1, c)) {
+			drop_target(b, now, "alvo fora de alcance, procurando outro");
+			return true;
+		}
+		b.goal = c;
+		b.goal_mob = md->id;
+		if (!plan(sd, b, g)) {
+			drop_target(b, now, "alvo fora de alcance, procurando outro");
+			return true;
+		}
+		b.goal_mob = md->id;
+	}
+	return false;
+}
+
 // ---------------------------------------------------------------- seguidor
 
 void stop(map_session_data* sd, Bot& b, const char* why) {
@@ -364,6 +617,13 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			stop(sd, b, "o mapa mudou");
 			return;
 		}
+		struct map_data* nmd = map_getmapdata(sd->m);
+		if (nmd != nullptr && nmd->getMapFlag(MF_TOWN)) {
+			stop(sd, b, "cidade nao aceita o bot");
+			return;
+		}
+		b.target = 0;
+		b.goal_mob = 0;
 		clear_marks(sd, b);
 		b.m = sd->m;
 		reset_route(b);
@@ -379,10 +639,21 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (b.mode == Mode::Explore)
 		mark_seen(b, sd->x, sd->y, now);
 
+	// Voce mexeu no personagem: o bot espera e volta sozinho.
+	if (DIFF_TICK(b.manual_until, now) > 0) {
+		b.state = "suspenso pelo controle manual";
+		reset_route(b);
+		b.goal_mob = 0;
+		return;
+	}
+
 	if (pc_issit(sd)) {
 		pc_setstand(sd, true);
 		clif_standing(*sd);
 	}
+
+	if (b.mode == Mode::Hunt && hunt_step(sd, b, *g, now))
+		return;
 
 	// Sem rota: planeja (ir) ou escolhe o proximo lugar (explorar).
 	if (b.wps.empty()) {
@@ -397,21 +668,27 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 				stop(sd, b, "sem caminho ate o destino");
 				return;
 			}
+		} else if (b.mode == Mode::Hunt && b.target != 0) {
+			return;  // hunt_step ja planeja a rota do alvo
 		} else if (!explore_next(sd, b, *g, now)) {
+			if (b.mode == Mode::Hunt) {
+				b.state = "sem alvo valido";
+				return;  // espera nascer monstro (a F5 pode usar a asa aqui)
+			}
 			stop(sd, b, "nada mais para explorar a partir daqui");
 			return;
 		}
 	}
 
 	// Destino e um monstro: chegou perto? morreu? andou?
-	if (b.mode == Mode::Explore && b.goal_mob != 0) {
+	if ((b.mode == Mode::Explore || b.mode == Mode::Hunt) && b.goal_mob != 0) {
 		mob_data* md = map_id2md(b.goal_mob);
 		if (!mob_valid(md, sd->m)) {
 			b.goal_mob = 0;
 			reset_route(b);
 			return;  // o proximo tick escolhe outro
 		}
-		if (cheb(sd->x, sd->y, md->x, md->y) <= MOB_REACHED) {
+		if (b.mode == Mode::Explore && cheb(sd->x, sd->y, md->x, md->y) <= MOB_REACHED) {
 			++b.mobs_reached;
 			++b.goals_done;
 			b.skip_mob[b.goal_mob] = now + MOB_VISITED_MS;  // F1: so chega; a F2 vai atacar aqui
@@ -530,6 +807,8 @@ Bot& start(map_session_data* sd, Mode mode) {
 
 // ---------------------------------------------------------------- comandos
 
+bool refuse_town(map_session_data* sd);
+
 void cmd_ping(map_session_data* sd) {
 	const NavGrid* g = nav_grid(sd->m);
 	struct map_data* md = map_getmapdata(sd->m);
@@ -594,6 +873,8 @@ void cmd_explorar(map_session_data* sd, const char* list) {
 		say(sd, "[Auto Caca] mapa sem grade");
 		return;
 	}
+	if (refuse_town(sd))
+		return;
 	Bot& b = start(sd, Mode::Explore);
 	explore_init(b, *g);
 	if (list != nullptr && *list) {
@@ -612,6 +893,45 @@ void cmd_explorar(map_session_data* sd, const char* list) {
 		b.want.empty() ? "do mapa" : "da lista", b.nbx * b.nby, spawn);
 }
 
+bool refuse_town(map_session_data* sd) {
+	struct map_data* md = map_getmapdata(sd->m);
+	if (md != nullptr && md->getMapFlag(MF_TOWN)) {
+		say(sd, "[Auto Caca] esta cidade nao aceita o bot. Va para um mapa de caca.");
+		return true;
+	}
+	return false;
+}
+
+void parse_list(Bot& b, const char* list) {
+	if (list == nullptr || !*list)
+		return;
+	char buf[256];
+	safestrncpy(buf, list, sizeof(buf));
+	for (char* tok = strtok(buf, ", "); tok != nullptr; tok = strtok(nullptr, ", ")) {
+		const int32 id = atoi(tok);
+		if (id > 0)
+			b.want.push_back(id);
+	}
+}
+
+void cmd_cacar(map_session_data* sd, const char* list) {
+	const NavGrid* g = nav_grid(sd->m);
+	if (g == nullptr) {
+		say(sd, "[Auto Caca] mapa sem grade");
+		return;
+	}
+	if (refuse_town(sd))
+		return;
+	auto old = g_bots.find(sd->status.char_id);
+	const bool sem_dano = old != g_bots.end() && old->second.sem_dano;
+	Bot& b = start(sd, Mode::Hunt);
+	b.sem_dano = sem_dano;
+	explore_init(b, *g);
+	parse_list(b, list);
+	say(sd, "[Auto Caca] cacando %s (nunca MVP; quem te ataca vem primeiro). Mexer no personagem pausa o bot por 3 s. @bot parar para parar.",
+		b.want.empty() ? "todos os monstros do mapa" : "os monstros da lista");
+}
+
 void cmd_status(map_session_data* sd) {
 	auto it = g_bots.find(sd->status.char_id);
 	if (it == g_bots.end() || it->second.mode == Mode::None) {
@@ -619,6 +939,11 @@ void cmd_status(map_session_data* sd) {
 		return;
 	}
 	const Bot& b = it->second;
+	if (b.mode == Mode::Hunt) {
+		mob_data* tm = b.target ? map_id2md(b.target) : nullptr;
+		say(sd, "[Auto Caca] estado: %s%s%s | abates %d | alvos largados %d | pausas manuais %d | atacar sem dano: %s",
+			b.state, tm ? " - " : "", tm ? tm->name : "", b.kills, b.targets_dropped, b.manual_pauses, b.sem_dano ? "sim" : "nao");
+	}
 	say(sd, "[Auto Caca] %s | destino (%d,%d) | trecho %d/%d (rota %d celulas) | passos %d",
 		mode_name(b.mode), b.goal.x, b.goal.y, static_cast<int32>(b.wi), static_cast<int32>(b.wps.size()), b.route_cells, b.steps);
 	if (b.goal_mob != 0) {
@@ -656,6 +981,16 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 			return -1;
 		}
 		cmd_ir(sd, x, y);
+	} else if (strcmp(sub, "cacar") == 0) {
+		const char* rest = message ? strstr(message, "cacar") : nullptr;
+		cmd_cacar(sd, rest ? rest + 5 : nullptr);
+	} else if (strcmp(sub, "semdano") == 0) {
+		char arg[8] = "";
+		if (message != nullptr)
+			sscanf(message, "%*s %7s", arg);
+		Bot& b = g_bots[sd->status.char_id];
+		b.sem_dano = (strcmp(arg, "on") == 0 || strcmp(arg, "sim") == 0);
+		say(sd, "[Auto Caca] atacar mesmo sem causar dano: %s", b.sem_dano ? "ligado (segura o monstro para o grupo)" : "desligado (pula monstro que seu ataque nao fere)");
 	} else if (strcmp(sub, "explorar") == 0) {
 		const char* rest = message ? strstr(message, "explorar") : nullptr;
 		cmd_explorar(sd, rest ? rest + 8 : nullptr);
@@ -689,9 +1024,21 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 		nav_clear();
 		say(sd, "[Auto Caca] grades dos mapas descartadas; serao montadas de novo.");
 	} else {
-		say(sd, "[Auto Caca] uso: @bot ping | ir <x> <y> | explorar [id,id...] | parar | rota | status | mapa | recarregar");
+		say(sd, "[Auto Caca] uso: @bot cacar [id,id...] | semdano on|off | ping | ir <x> <y> | explorar [id,id...] | parar | rota | status | mapa | recarregar");
 		return -1;
 	}
 	(void)fd;
 	return 0;
+}
+
+void autocaca_on_manual(map_session_data* sd) {
+	if (sd == nullptr)
+		return;
+	auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it == autocaca::g_bots.end() || it->second.mode == autocaca::Mode::None)
+		return;
+	const t_tick now = gettick();
+	if (DIFF_TICK(it->second.manual_until, now) <= 0)
+		++it->second.manual_pauses;
+	it->second.manual_until = now + autocaca::MANUAL_PAUSE_MS;
 }

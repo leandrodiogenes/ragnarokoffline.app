@@ -7,7 +7,11 @@
 class map_session_data;
 
 /// Versao do modulo, mostrada pelo @bot ping.
-#define AUTOCACA_VERSION "0.1.0-f1"
+#define AUTOCACA_VERSION "0.2.0-f2"
 
-/// Corpo do comando @bot (ping, ir, explorar, parar, rota, status, mapa).
+/// Corpo do comando @bot (cacar, semdano, ping, ir, explorar, parar, rota, status, mapa).
 int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* message);
+
+/// O jogador mandou andar/atacar/usar skill pelo cliente: o bot pausa e volta sozinho.
+/// Chamado pelos ganchos que o apply-autocaca.py poe no clif.cpp.
+void autocaca_on_manual(map_session_data* sd);

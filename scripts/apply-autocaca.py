@@ -41,4 +41,25 @@ ACMD_FUNC(bot)
 }
 ''')
 
+# Controle manual: o que o jogador manda pelo cliente pausa o bot (ele volta sozinho).
+# O bot age pelo unit_* do servidor, entao estes parsers so rodam com o jogador no comando.
+clif = server / 'src/map/clif.cpp'
+text = clif.read_text(encoding='utf-8')
+if 'autocaca_on_manual' not in text:
+    inc = '#include "clif.hpp"\n'
+    pos = text.find('\n' + inc)
+    if pos < 0:
+        sys.exit('clif.cpp: include do clif.hpp nao encontrado')
+    text = text[:pos + 1] + inc + '#include "autocaca/autocaca.hpp" // Auto Caca\n' + text[pos + 1 + len(inc):]
+    for sig in ('void clif_parse_WalkToXY(int32 fd, map_session_data *sd)',
+                'void clif_parse_ActionRequest(int32 fd, map_session_data *sd)',
+                'void clif_parse_UseSkillToId( int32 fd, map_session_data *sd )',
+                'void clif_parse_UseSkillToPos(int32 fd, map_session_data *sd)'):
+        at = text.find(sig)
+        if at < 0:
+            sys.exit(f'clif.cpp: nao achei {sig}')
+        brace = text.index('{', at + len(sig))
+        text = text[:brace + 1] + '\n\tautocaca_on_manual(sd); // Auto Caca' + text[brace + 1:]
+    clif.write_text(text, encoding='utf-8', newline='\n')
+
 print('Auto Caca aplicado')
