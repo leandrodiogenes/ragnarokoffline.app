@@ -16,6 +16,12 @@
 // nivel de uso, condicoes (HP do alvo, inimigos te atacando, so quando o efeito no alvo
 // acabou), guardar SP para os buffs, e skill de area nunca e lancada se pegaria monstro
 // desmarcado, de outro jogador ou MVP.
+// F5 (sobrevivencia/consumiveis): pocao de HP/SP por limiar (a escolhida ou qualquer compativel),
+// sentar para descansar e levantar no limiar (ou se atacado), Token de Siegfried ao cair,
+// pocoes de velocidade sempre ativas, itens que tiram status, bonus de EXP em cadeia e a Asa de
+// Mosca (fugir de MVP, vida baixa, cercado, sem monstro; guardando N asas). Itens reconhecidos
+// pelo nome (Aegis/ingles), como o huntcraft fazia, entao vale para itens de outros mods.
+// Trocar de mapa desliga o bot (a asa no mesmo mapa nao).
 // F3 (janela): @botui <id> get|set|on|off|menu -- a BotWindow do cliente (patches/BotWindow.*)
 // conversa por aqui (@@reply/@@event, a ponte das janelas nativas). Config por personagem no
 // mod store ("autocaca", escopo char): monstros ignorados por mapa, atacar sem dano, rota.
@@ -41,6 +47,7 @@
 #include "../mod_store.hpp"
 #include "../battle.hpp"
 #include "../itemdb.hpp"
+#include "../log.hpp"
 #include "../skill.hpp"
 #include "../path.hpp"
 #include "../pc.hpp"
@@ -144,6 +151,17 @@ struct Bot {
 	int32 casts = 0;
 	uint16 last_skill = 0;
 	SkillWhy skill_why = SkillWhy::None;
+	// sobrevivencia / consumiveis (F5)
+	struct Pot { bool on = true, any = true; int32 pct = 50; int32 item = 0; };
+	Pot pot_hp, pot_sp;
+	int32 sit_hp = 0, sit_sp = 0, stand_at = 100;
+	bool use_token = true;
+	bool vel_on = false, cura_on = false, exp_on = false;
+	std::vector<int32> vel, cura, exp;
+	int32 asa_mvp = 0, asa_dist = 14, asa_hp = 0, asa_cercado = 0, asa_semalvo = 0, asa_reserva = 0;
+	bool resting = false;
+	t_tick item_at = 0, wing_at = 0, no_target_since = 0;
+	int32 potions = 0, wings = 0, items_used = 0;
 	t_tick manual_until = 0;
 	const char* state = "procurando alvo";
 	// minimapa
@@ -886,6 +904,302 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	return false;
 }
 
+// ---------------------------------------------------------------- sobrevivencia e consumiveis (F5)
+
+constexpr t_tick ITEM_GAP_MS = 400;   // um item por vez (o servidor ainda aplica o atraso do item)
+constexpr t_tick WING_GAP_MS = 3000;
+constexpr size_t MAX_ITEM_LIST = 16;
+
+// Os mesmos do huntcraft: pocoes, frutas, carnes, ervas (518 = Mel, os dois).
+const int32 HP_ITEMS[] = { 501, 502, 503, 504, 545, 546, 547, 569, 507, 508, 509, 512, 513, 515, 516, 517, 519, 520, 521, 522,
+	529, 530, 531, 532, 534, 535, 538, 539, 544, 550, 551, 518 };
+const int32 SP_ITEMS[] = { 505, 510, 514, 533, 578, 548, 518 };
+
+enum class Cat { None, Vel, Cura, Exp };
+
+std::string lower(std::string t) {
+	for (char& ch : t)
+		ch = static_cast<char>(TOLOWER(ch));
+	return t;
+}
+
+bool named(const item_data* id, std::initializer_list<const char*> parts) {
+	if (id == nullptr)
+		return false;
+	const std::string a = lower(id->name), e = lower(id->ename);
+	for (const char* part : parts)
+		if (a.find(part) != std::string::npos || e.find(part) != std::string::npos)
+			return true;
+	return false;
+}
+
+/// O status que um item de velocidade/EXP mantem (SC_NONE = nao e da categoria).
+sc_type item_keep_sc(const item_data* id, Cat cat) {
+	if (cat == Cat::Vel) {
+		if (named(id, { "center_potion", "concentration potion" })) return SC_ASPDPOTION0;
+		if (named(id, { "awakening_potion", "awakening potion" })) return SC_ASPDPOTION1;
+		if (named(id, { "berserk_potion", "berserk potion" })) return SC_ASPDPOTION2;
+		if (named(id, { "speed_up_potion", "speed up potion", "speed potion" })) return SC_SPEEDUP1;
+	} else if (cat == Cat::Exp) {
+		if (named(id, { "job_manual", "job manual" })) return SC_JEXPBOOST;
+		if (named(id, { "battle_manual", "battle manual", "field_manual", "field manual" })) return SC_EXPBOOST;
+		if (named(id, { "bubble_gum", "bubble gum" })) return SC_ITEMBOOST;
+	}
+	return SC_NONE;
+}
+
+/// Os status ruins que um item tira (vazio = nao tira nada).
+std::vector<sc_type> item_cures(const item_data* id) {
+	if (named(id, { "panacea", "royal_jelly", "royal jelly" }))
+		return { SC_POISON, SC_SILENCE, SC_BLIND, SC_CONFUSION, SC_CURSE, SC_HALLUCINATION };
+	if (named(id, { "green_potion", "green potion" }))
+		return { SC_POISON, SC_SILENCE, SC_BLIND, SC_CONFUSION, SC_HALLUCINATION };
+	if (named(id, { "holy_water", "holy water" }))
+		return { SC_CURSE };
+	if (named(id, { "green_herb", "green herb" }))
+		return { SC_POISON };
+	return {};
+}
+
+Cat item_cat(const item_data* id) {
+	if (item_keep_sc(id, Cat::Vel) != SC_NONE) return Cat::Vel;
+	if (item_keep_sc(id, Cat::Exp) != SC_NONE) return Cat::Exp;
+	if (!item_cures(id).empty()) return Cat::Cura;
+	return Cat::None;
+}
+
+/// Asa de Mosca (ou parecida): nunca a de Borboleta (volta ao ponto de save), a Gigante ou caixa.
+bool is_wing(const item_data* id, bool& infinite) {
+	if (id == nullptr || (id->type != IT_USABLE && id->type != IT_DELAYCONSUME))
+		return false;
+	if (!named(id, { "wing_of_fly", "fly_wing", "fly wing", "flywing" }))
+		return false;
+	if (named(id, { "butterfly", "giant", "box" }))
+		return false;
+	infinite = named(id, { "infinite", "infinity" });
+	return true;
+}
+
+int32 inv_find(map_session_data* sd, int32 nameid) {
+	return nameid > 0 ? pc_search_inventory(sd, static_cast<t_itemid>(nameid)) : -1;
+}
+
+int32 inv_count(map_session_data* sd, int32 nameid) {
+	int32 n = 0;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i)
+		if (sd->inventory.u.items_inventory[i].nameid == static_cast<t_itemid>(nameid))
+			n += sd->inventory.u.items_inventory[i].amount;
+	return n;
+}
+
+/// Indice da pocao a beber: a escolhida; se acabou e "qualquer compativel", a que voce tem mais.
+int32 pick_potion(map_session_data* sd, const Bot::Pot& pot, const int32* list, size_t n) {
+	int32 idx = inv_find(sd, pot.item);
+	if (idx >= 0 || !pot.any)
+		return idx;
+	int32 best = -1, most = 0;
+	for (size_t k = 0; k < n; ++k) {
+		const int32 cnt = inv_count(sd, list[k]);
+		if (cnt > most) {
+			most = cnt;
+			best = inv_find(sd, list[k]);
+		}
+	}
+	return best;
+}
+
+bool use_item(map_session_data* sd, Bot& b, int32 idx, t_tick now) {
+	if (idx < 0)
+		return false;
+	b.item_at = now;
+	return pc_useitem(sd, idx) != 0;
+}
+
+int32 pct(uint32 a, uint32 b) {
+	return b ? static_cast<int32>(static_cast<int64>(a) * 100 / b) : 100;
+}
+
+void sit_down(map_session_data* sd) {
+	unit_stop_walking(sd, USW_FIXPOS);
+	pc_setsit(sd);
+	skill_sit(sd, true);
+	clif_sitting(*sd);
+}
+
+void stand_up(map_session_data* sd) {
+	if (pc_setstand(sd, true)) {
+		skill_sit(sd, false);
+		clif_standing(*sd);
+	}
+}
+
+/// Asa: a infinita primeiro (nao gasta), senao uma comum se sobrar mais que a reserva.
+bool use_wing(map_session_data* sd, Bot& b, t_tick now) {
+	if (DIFF_TICK(now, b.wing_at) < WING_GAP_MS)
+		return false;
+	struct map_data* md = map_getmapdata(sd->m);
+	if (md == nullptr || md->getMapFlag(MF_NOTELEPORT))
+		return false;
+	int32 inf = -1, com = -1, count = 0;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		bool infinite = false;
+		if (it.nameid == 0 || it.amount <= 0 || !is_wing(sd->inventory_data[i], infinite))
+			continue;
+		if (infinite) {
+			if (inf < 0) inf = i;
+		} else {
+			if (com < 0) com = i;
+			count += it.amount;
+		}
+	}
+	if (inf < 0 && (com < 0 || count <= b.asa_reserva))
+		return false;
+	b.wing_at = now;
+	if (inf < 0)
+		pc_delitem(sd, com, 1, 0, 0, LOG_TYPE_CONSUME);
+	pc_randomwarp(sd, CLR_TELEPORT);
+	++b.wings;
+	b.target = 0;
+	b.goal_mob = 0;
+	b.resting = false;
+	reset_route(b);
+	b.state = "usando asa de mosca";
+	return true;
+}
+
+bool mvp_near(map_session_data* sd, int32 dist) {
+	bool found = false;
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it) && !found; bl = mapit_next(it)) {
+		mob_data* md = reinterpret_cast<mob_data*>(bl);
+		if (md->m == sd->m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
+			&& md->get_bosstype() == BOSSTYPE_MVP && cheb(sd->x, sd->y, md->x, md->y) <= dist)
+			found = true;
+	}
+	mapit_free(it);
+	return found;
+}
+
+/// Um tick de sobrevivencia. Verdadeiro = usou o tick (bebeu, descansa, usou asa): nao caca agora.
+bool survive(map_session_data* sd, Bot& b, t_tick now) {
+	const status_data* st = status_get_status_data(*sd);
+	if (st == nullptr)
+		return false;
+	const int32 hp = pct(st->hp, st->max_hp), sp = pct(st->sp, st->max_sp);
+	const bool item_ok = DIFF_TICK(now, b.item_at) >= ITEM_GAP_MS;
+
+	// Pocoes de HP e SP.
+	if (item_ok && b.pot_hp.on && hp < b.pot_hp.pct
+		&& use_item(sd, b, pick_potion(sd, b.pot_hp, HP_ITEMS, sizeof(HP_ITEMS) / sizeof(*HP_ITEMS)), now)) {
+		++b.potions;
+		b.state = "recuperando HP";
+		return false;  // beber nao para a luta
+	}
+	if (item_ok && b.pot_sp.on && sp < b.pot_sp.pct
+		&& use_item(sd, b, pick_potion(sd, b.pot_sp, SP_ITEMS, sizeof(SP_ITEMS) / sizeof(*SP_ITEMS)), now)) {
+		++b.potions;
+		b.state = "recuperando SP";
+		return false;
+	}
+
+	// Itens que tiram status (na ordem da sua lista).
+	if (item_ok && b.cura_on)
+		for (int32 id : b.cura) {
+			const int32 idx = inv_find(sd, id);
+			if (idx < 0)
+				continue;
+			bool need = false;
+			for (sc_type sc : item_cures(sd->inventory_data[idx]))
+				if (sd->sc.getSCE(sc) != nullptr)
+					need = true;
+			if (need && use_item(sd, b, idx, now)) {
+				++b.items_used;
+				return false;
+			}
+		}
+	// Pocoes de velocidade: cada uma ligada de novo quando o efeito acaba.
+	if (DIFF_TICK(now, b.item_at) >= ITEM_GAP_MS && b.vel_on && !b.resting)
+		for (int32 id : b.vel) {
+			const int32 idx = inv_find(sd, id);
+			if (idx < 0)
+				continue;
+			const sc_type sc = item_keep_sc(sd->inventory_data[idx], Cat::Vel);
+			if (sc != SC_NONE && sd->sc.getSCE(sc) == nullptr && use_item(sd, b, idx, now)) {
+				++b.items_used;
+				b.state = "bebendo pocao de velocidade";
+				return false;
+			}
+		}
+	// Bonus de EXP: o proximo da lista so quando o anterior acabou.
+	if (DIFF_TICK(now, b.item_at) >= ITEM_GAP_MS && b.exp_on) {
+		bool active = false;
+		for (sc_type sc : { SC_EXPBOOST, SC_JEXPBOOST, SC_ITEMBOOST })
+			if (sd->sc.getSCE(sc) != nullptr)
+				active = true;
+		if (!active)
+			for (int32 id : b.exp) {
+				const int32 idx = inv_find(sd, id);
+				if (idx >= 0 && use_item(sd, b, idx, now)) {
+					++b.items_used;
+					break;
+				}
+			}
+	}
+
+	// Asa de Mosca: os gatilhos ligados.
+	int32 aggro = -1;
+	if (b.asa_mvp && mvp_near(sd, b.asa_dist) && use_wing(sd, b, now))
+		return true;
+	if (b.asa_hp > 0 && hp < b.asa_hp && use_wing(sd, b, now))
+		return true;
+	if (b.asa_cercado > 0) {
+		aggro = enemies_on(sd);
+		if (aggro >= b.asa_cercado && use_wing(sd, b, now))
+			return true;
+	}
+	if (b.target != 0)
+		b.no_target_since = 0;
+	else if (b.no_target_since == 0)
+		b.no_target_since = now;
+	if (b.asa_semalvo > 0 && b.no_target_since != 0
+		&& DIFF_TICK(now, b.no_target_since) >= static_cast<t_tick>(b.asa_semalvo) * 1000 && use_wing(sd, b, now)) {
+		b.no_target_since = 0;
+		return true;
+	}
+
+	// Descanso: sentado ate o limiar de levantar; levanta se alguem atacar.
+	if (b.resting) {
+		if (aggro < 0)
+			aggro = enemies_on(sd);
+		const bool hp_ok = b.sit_hp == 0 || hp >= b.stand_at;
+		const bool sp_ok = b.sit_sp == 0 || sp >= b.stand_at;
+		if (aggro > 0 || (hp_ok && sp_ok)) {
+			b.resting = false;
+			stand_up(sd);
+			return false;
+		}
+		if (!pc_issit(sd))
+			sit_down(sd);
+		b.state = "descansando";
+		return true;
+	}
+	const bool low = (b.sit_hp > 0 && hp < b.sit_hp) || (b.sit_sp > 0 && sp < b.sit_sp);
+	if (low && b.target == 0) {
+		if (aggro < 0)
+			aggro = enemies_on(sd);
+		if (aggro == 0) {
+			b.resting = true;
+			b.goal_mob = 0;
+			reset_route(b);
+			sit_down(sd);
+			b.state = "descansando";
+			return true;
+		}
+	}
+	return false;
+}
+
 // ---------------------------------------------------------------- seguidor
 
 void stop(map_session_data* sd, Bot& b, const char* why) {
@@ -918,6 +1232,17 @@ void drop_goal(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, const
 
 void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (pc_isdead(sd)) {
+		// Token de Siegfried: levanta onde caiu e segue (com asa, se tiver, para sair dali).
+		if (b.mode == Mode::Hunt && b.use_token && pc_revive_item(sd)) {
+			b.target = 0;
+			b.goal_mob = 0;
+			b.resting = false;
+			reset_route(b);
+			b.state = "revivido pelo token";
+			b.wing_at = 0;
+			use_wing(sd, b, now);
+			return;
+		}
 		stop(sd, b, "personagem caido");
 		return;
 	}
@@ -927,23 +1252,9 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		return;
 	}
 	if (sd->m != b.m) {
-		// Mudou de mapa (teleporte, asa, warp).
-		if (b.mode == Mode::Goto) {
-			stop(sd, b, "o mapa mudou");
-			return;
-		}
-		struct map_data* nmd = map_getmapdata(sd->m);
-		if (nmd != nullptr && nmd->getMapFlag(MF_TOWN)) {
-			stop(sd, b, "cidade nao aceita o bot");
-			return;
-		}
-		b.target = 0;
-		b.goal_mob = 0;
-		load_cfg(sd, b);
-		clear_marks(sd, b);
-		b.m = sd->m;
-		reset_route(b);
-		explore_init(b, *g);
+		// Trocou de mapa (warp, portal, @go): o bot desliga. A Asa de Mosca fica no mesmo mapa e nao desliga.
+		stop(sd, b, "o mapa mudou");
+		return;
 	}
 
 	if (sd->x != b.last_pos.x || sd->y != b.last_pos.y) {
@@ -963,10 +1274,11 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		return;
 	}
 
-	if (pc_issit(sd)) {
-		pc_setstand(sd, true);
-		clif_standing(*sd);
-	}
+	if (b.mode == Mode::Hunt && survive(sd, b, now))
+		return;
+
+	if (pc_issit(sd) && !b.resting)
+		stand_up(sd);
 
 	if (b.mode == Mode::Hunt && hunt_step(sd, b, *g, now))
 		return;
@@ -989,7 +1301,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		} else if (!explore_next(sd, b, *g, now)) {
 			if (b.mode == Mode::Hunt) {
 				b.state = "sem alvo valido";
-				return;  // espera nascer monstro (a F5 pode usar a asa aqui)
+				return;  // espera nascer monstro (ou a asa, com "sem monstro por N s")
 			}
 			stop(sd, b, "nada mais para explorar a partir daqui");
 			return;
@@ -1273,7 +1585,57 @@ std::string skills_text(const std::vector<SkillSlot>& list, char sep, bool json)
 }
 
 /// Carrega a config do personagem no bot (ao ligar e ao trocar de mapa).
+void parse_pot(const std::string& t, Bot::Pot& pot) {
+	int32 v[4] = { 1, 1, 50, 0 };
+	if (!t.empty())
+		sscanf(t.c_str(), "%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3]);
+	pot.on = v[0] != 0;
+	pot.any = v[1] != 0;
+	pot.pct = std::clamp(v[2], 1, 99);
+	pot.item = std::max(0, v[3]);
+}
+
+void parse_onlist(const std::string& t, bool& on, std::vector<int32>& ids) {
+	on = false;
+	ids.clear();
+	if (t.empty())
+		return;
+	const size_t colon = t.find(':');
+	on = atoi(t.substr(0, colon).c_str()) != 0;
+	if (colon != std::string::npos)
+		ids = parse_ids(t.substr(colon + 1));
+	if (ids.size() > MAX_ITEM_LIST)
+		ids.resize(MAX_ITEM_LIST);
+}
+
 void load_cfg(map_session_data* sd, Bot& b) {
+	parse_pot(cfg_str(sd, "sob.hp"), b.pot_hp);
+	parse_pot(cfg_str(sd, "sob.sp"), b.pot_sp);
+	{
+		int32 v[3] = { 0, 0, 100 };
+		const std::string t = cfg_str(sd, "sob.sit");
+		if (!t.empty())
+			sscanf(t.c_str(), "%d:%d:%d", &v[0], &v[1], &v[2]);
+		b.sit_hp = std::clamp(v[0], 0, 99);
+		b.sit_sp = std::clamp(v[1], 0, 99);
+		b.stand_at = std::clamp(v[2], 2, 100);
+	}
+	b.use_token = cfg_int(sd, "sob.token", 1) != 0;
+	parse_onlist(cfg_str(sd, "con.vel"), b.vel_on, b.vel);
+	parse_onlist(cfg_str(sd, "con.cura"), b.cura_on, b.cura);
+	parse_onlist(cfg_str(sd, "con.exp"), b.exp_on, b.exp);
+	{
+		int32 v[6] = { 0, 14, 0, 0, 0, 0 };
+		const std::string t = cfg_str(sd, "con.asa");
+		if (!t.empty())
+			sscanf(t.c_str(), "%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+		b.asa_mvp = v[0] != 0;
+		b.asa_dist = std::clamp(v[1], 14, 400);
+		b.asa_hp = std::clamp(v[2], 0, 80);
+		b.asa_cercado = std::clamp(v[3], 0, 10);
+		b.asa_semalvo = std::clamp(v[4], 0, 120);
+		b.asa_reserva = std::clamp(v[5], 0, 99);
+	}
 	b.atk_mode = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.modo", 0), 0, 2));
 	b.guard_sp = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.gsp", 0), 0, 95));
 	b.skills = parse_skills(cfg_str(sd, "atk.sk"));
@@ -1311,6 +1673,12 @@ const char* state_code(const Bot* b) {
 	if (s == "habilidades da lista nao servem nesta arma") return "habilidade-sem-arma";
 	if (s == "habilidades puladas por falta de item") return "habilidade-sem-item";
 	if (s == "nenhuma habilidade serve") return "sem-acao-viavel";
+	if (s == "recuperando HP") return "recuperando-hp";
+	if (s == "recuperando SP") return "recuperando-sp";
+	if (s == "descansando") return "descansando";
+	if (s == "usando asa de mosca") return "usando-asa-de-mosca";
+	if (s == "bebendo pocao de velocidade") return "mantendo-pocao-de-velocidade";
+	if (s == "revivido pelo token") return "revivido-pelo-token";
 	return b->goal_mob != 0 || !b->wps.empty() ? "patrulhando" : "procurando-alvo";
 }
 
@@ -1329,9 +1697,10 @@ std::string status_json(map_session_data* sd) {
 		tclass = tm ? tm->mob_id : 0;
 	}
 	snprintf(out, sizeof(out),
-		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
+		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"pt\":%d,\"w\":%d,\"it\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
 		b ? 1 : 0, b ? static_cast<int32>(b->mode) : 0, state_code(b), tclass, b ? b->casts : 0, b ? b->last_skill : 0,
 		b ? b->kills : 0, b ? b->targets_dropped : 0, b ? b->manual_pauses : 0,
+		b ? b->potions : 0, b ? b->wings : 0, b ? b->items_used : 0,
 		b ? static_cast<long long>(DIFF_TICK(gettick(), b->started)) : 0LL,
 		b ? b->replans : 0, b ? b->stucks : 0, md ? md->name : "", sd->x, sd->y);
 	return out;
@@ -1372,9 +1741,14 @@ std::string state_json(map_session_data* sd) {
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* mb = reinterpret_cast<mob_data*>(bl);
-		if (mb->m != sd->m || mb->status.hp <= 0 || mb->spawn_timer != INVALID_TIMER || mb->master_id != 0 || mb->special_state.ai)
+		if (mb->m != sd->m || mb->master_id != 0 || mb->special_state.ai)
 			continue;
-		++alive[mb->mob_id];
+		const bool is_alive = mb->status.hp > 0 && mb->spawn_timer == INVALID_TIMER;
+		// Monstro de spawn fixo continua aqui esperando renascer: entra na lista mesmo morto.
+		if (!is_alive && mb->spawn == nullptr)
+			continue;
+		if (is_alive)
+			++alive[mb->mob_id];
 		if (std::find(ids.begin(), ids.end(), mb->mob_id) == ids.end())
 			ids.push_back(mb->mob_id);
 	}
@@ -1409,6 +1783,68 @@ std::string state_json(map_session_data* sd) {
 			+ (skill_damages(id) ? "1" : "0") + "," + std::to_string(slot_reach(sd, id, lv)) + ","
 			+ (gear == SkillWhy::Gear ? "0" : gear == SkillWhy::Item ? "2" : "1") + "]";
 	}
+	// Mochila: o que serve para cada coisa da F5 ([id, quantidade]).
+	std::string inv_hp, inv_sp, inv_vel, inv_cura, inv_exp;
+	int32 wings = 0, wing_inf = 0, tokens = 0;
+	{
+		std::vector<int32> seen;
+		auto add = [](std::string& out, int32 id, int32 n) {
+			if (!out.empty())
+				out += ',';
+			out += "[" + std::to_string(id) + "," + std::to_string(n) + "]";
+		};
+		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+			const item& it = sd->inventory.u.items_inventory[i];
+			const item_data* idata = sd->inventory_data[i];
+			if (it.nameid == 0 || it.amount <= 0 || idata == nullptr)
+				continue;
+			bool infinite = false;
+			if (is_wing(idata, infinite)) {
+				if (infinite) wing_inf = 1;
+				else wings += it.amount;
+				continue;
+			}
+			if (named(idata, { "siegfried" })) {
+				tokens += it.amount;
+				continue;
+			}
+			const int32 id = static_cast<int32>(it.nameid);
+			if (std::find(seen.begin(), seen.end(), id) != seen.end())
+				continue;
+			seen.push_back(id);
+			const int32 n = inv_count(sd, id);
+			if (std::find(std::begin(HP_ITEMS), std::end(HP_ITEMS), id) != std::end(HP_ITEMS)) add(inv_hp, id, n);
+			if (std::find(std::begin(SP_ITEMS), std::end(SP_ITEMS), id) != std::end(SP_ITEMS)) add(inv_sp, id, n);
+			switch (item_cat(idata)) {
+				case Cat::Vel: add(inv_vel, id, n); break;
+				case Cat::Cura: add(inv_cura, id, n); break;
+				case Cat::Exp: add(inv_exp, id, n); break;
+				default: break;
+			}
+		}
+	}
+	auto onlist_json = [&](const char* key) {
+		bool on = false;
+		std::vector<int32> ids;
+		parse_onlist(cfg_str(sd, key), on, ids);
+		return std::string("[") + (on ? "1" : "0") + ",[" + join_ids(ids) + "]]";
+	};
+	Bot tmp;
+	parse_pot(cfg_str(sd, "sob.hp"), tmp.pot_hp);
+	parse_pot(cfg_str(sd, "sob.sp"), tmp.pot_sp);
+	load_cfg(sd, tmp);
+	auto pot_json = [](const Bot::Pot& p) {
+		return "[" + std::to_string(p.on ? 1 : 0) + "," + std::to_string(p.any ? 1 : 0) + "," + std::to_string(p.pct) + "," + std::to_string(p.item) + "]";
+	};
+	const std::string f5 = std::string(",\"sob\":{\"hp\":") + pot_json(tmp.pot_hp) + ",\"sp\":" + pot_json(tmp.pot_sp)
+		+ ",\"sit\":[" + std::to_string(tmp.sit_hp) + "," + std::to_string(tmp.sit_sp) + "," + std::to_string(tmp.stand_at) + "]"
+		+ ",\"token\":" + (tmp.use_token ? "1" : "0") + "}"
+		+ ",\"con\":{\"vel\":" + onlist_json("con.vel") + ",\"cura\":" + onlist_json("con.cura") + ",\"exp\":" + onlist_json("con.exp")
+		+ ",\"asa\":[" + std::to_string(tmp.asa_mvp) + "," + std::to_string(tmp.asa_dist) + "," + std::to_string(tmp.asa_hp) + ","
+		+ std::to_string(tmp.asa_cercado) + "," + std::to_string(tmp.asa_semalvo) + "," + std::to_string(tmp.asa_reserva) + "]}"
+		+ ",\"inv\":{\"hp\":[" + inv_hp + "],\"sp\":[" + inv_sp + "],\"vel\":[" + inv_vel + "],\"cura\":[" + inv_cura
+		+ "],\"exp\":[" + inv_exp + "],\"wing\":[" + std::to_string(wings) + "," + std::to_string(wing_inf) + "],\"token\":"
+		+ std::to_string(tokens) + "}";
 	const bool town = md != nullptr && md->getMapFlag(MF_TOWN);
 	return std::string("{\"v\":1,\"rev\":") + std::to_string(cfg_int(sd, "cfg.rev", 0))
 		+ ",\"town\":" + (town ? "1" : "0")
@@ -1420,14 +1856,53 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"gsp\":" + std::to_string(cfg_int(sd, "atk.gsp", 0))
 		+ ",\"sk\":[" + skills_text(parse_skills(cfg_str(sd, "atk.sk")), ',', true) + "]}"
 		+ ",\"learn\":[" + learn + "]"
+		+ f5
 		+ ",\"st\":" + status_json(sd) + "}";
 }
 
 /// Valida tudo antes de gravar qualquer coisa. Formato: semdano=0;rota=1;ign=1002,1063
 bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
-	int32 semdano = -1, rota = -1, modo = -1, gsp = -1;
+	int32 semdano = -1, rota = -1, modo = -1, gsp = -1, token = -1;
 	std::string ign, sk;
 	bool has_ign = false, has_sk = false;
+	std::vector<std::pair<std::string, std::string>> f5;  // chave do mod store -> valor ja validado
+	auto nums = [](const std::string& v, std::vector<int32>& out) {
+		out.clear();
+		size_t i = 0;
+		while (i <= v.size()) {
+			size_t j = v.find(':', i);
+			if (j == std::string::npos)
+				j = v.size();
+			const std::string part = v.substr(i, j - i);
+			if (part.empty())
+				return false;
+			for (char ch : part)
+				if (!ISDIGIT(ch))
+					return false;
+			out.push_back(atoi(part.c_str()));
+			i = j + 1;
+		}
+		return true;
+	};
+	auto item_list = [&](const std::string& v, std::string& out_ids, std::string& why) {
+		for (char ch : v)
+			if (!ISDIGIT(ch) && ch != ',') {
+				why = "lista de itens invalida";
+				return false;
+			}
+		const std::vector<int32> ids = parse_ids(v);
+		if (ids.size() > MAX_ITEM_LIST) {
+			why = "itens demais na lista";
+			return false;
+		}
+		for (int32 id : ids)
+			if (!item_db.exists(static_cast<t_itemid>(id))) {
+				why = "item " + std::to_string(id) + " nao existe";
+				return false;
+			}
+		out_ids = join_ids(ids);
+		return true;
+	};
 	std::string text = body ? body : "";
 	size_t i = 0;
 	while (i < text.size()) {
@@ -1450,6 +1925,50 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			(k == "semdano" ? semdano : rota) = v == "1";
+		} else if (k == "hp" || k == "sp") {
+			std::vector<int32> v4;
+			if (!nums(v, v4) || v4.size() != 4 || v4[0] > 1 || v4[1] > 1 || v4[2] < 1 || v4[2] > 99
+				|| (v4[3] > 0 && !item_db.exists(static_cast<t_itemid>(v4[3])))) {
+				problem = "pocao de " + std::string(k == "hp" ? "HP" : "SP") + " invalida";
+				return false;
+			}
+			f5.emplace_back(k == "hp" ? "sob.hp" : "sob.sp", v);
+		} else if (k == "sit") {
+			std::vector<int32> v3;
+			if (!nums(v, v3) || v3.size() != 3 || v3[0] > 99 || v3[1] > 99 || v3[2] < 2 || v3[2] > 100) {
+				problem = "descanso invalido";
+				return false;
+			}
+			if ((v3[0] > 0 && v3[2] <= v3[0]) || (v3[1] > 0 && v3[2] <= v3[1])) {
+				problem = "levantar tem que ser maior que o limiar de sentar";
+				return false;
+			}
+			f5.emplace_back("sob.sit", v);
+		} else if (k == "token") {
+			if (v != "0" && v != "1") {
+				problem = "token tem que ser 0 ou 1";
+				return false;
+			}
+			token = v == "1";
+		} else if (k == "vel" || k == "cura" || k == "exp") {
+			const size_t colon = v.find(':');
+			const std::string on = v.substr(0, colon);
+			if (on != "0" && on != "1") {
+				problem = "chave de " + k + " invalida";
+				return false;
+			}
+			std::string ids;
+			if (!item_list(colon == std::string::npos ? "" : v.substr(colon + 1), ids, problem))
+				return false;
+			f5.emplace_back("con." + k, on + ":" + ids);
+		} else if (k == "asa") {
+			std::vector<int32> v6;
+			if (!nums(v, v6) || v6.size() != 6 || v6[0] > 1 || v6[1] < 14 || v6[1] > 400 || v6[2] > 80
+				|| (v6[2] > 0 && v6[2] < 5) || v6[3] > 10 || v6[3] == 1 || v6[4] > 120 || (v6[4] > 0 && v6[4] < 3) || v6[5] > 99) {
+				problem = "Asa de Mosca: valores fora da faixa";
+				return false;
+			}
+			f5.emplace_back("con.asa", v);
 		} else if (k == "modo") {
 			if (v != "0" && v != "1" && v != "2") {
 				problem = "modo de ataque invalido";
@@ -1531,6 +2050,10 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 		cfg_put_int(sd, "cfg.rota", rota);
 	if (has_ign)
 		cfg_put_str(sd, map_key(sd->m), ign);
+	for (const auto& kv : f5)
+		cfg_put_str(sd, kv.first, kv.second);
+	if (token >= 0)
+		cfg_put_int(sd, "sob.token", token);
 	if (modo >= 0)
 		cfg_put_int(sd, "atk.modo", modo);
 	if (gsp >= 0)

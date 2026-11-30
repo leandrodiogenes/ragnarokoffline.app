@@ -101,6 +101,96 @@
 				</div>
 			</section>
 
+			<section class="bw-pane" data-pane="sobrevivencia">
+				<div class="bw-card">
+					<h4>Poções</h4>
+					<p class="bw-hint">O bot bebe sozinho, da mochila. Escolha a poção e com quanto da barra beber.</p>
+					<div class="bw-two">
+						<div class="bw-pot" data-pot="hp"></div>
+						<div class="bw-pot" data-pot="sp"></div>
+					</div>
+				</div>
+				<div class="bw-card">
+					<h4>Descanso</h4>
+					<p class="bw-hint">Fora da luta, o bot senta para recuperar e levanta ao chegar no valor escolhido, ou se for atacado.</p>
+					<div class="bw-two">
+						<div class="bw-subcard">
+							<label class="bw-switch"><input type="checkbox" class="bw-sit-hp-on"><i></i><span>Sentar para recuperar HP</span></label>
+							<div class="bw-slider"><span>Sentar com <b class="bw-sit-hp-val">30%</b> de HP ou menos</span><input type="range" class="bw-sit-hp" min="1" max="99" value="30"></div>
+						</div>
+						<div class="bw-subcard">
+							<label class="bw-switch"><input type="checkbox" class="bw-sit-sp-on"><i></i><span>Sentar para recuperar SP</span></label>
+							<div class="bw-slider"><span>Sentar com <b class="bw-sit-sp-val">30%</b> de SP ou menos</span><input type="range" class="bw-sit-sp" min="1" max="99" value="30"></div>
+						</div>
+					</div>
+					<div class="bw-slider"><span>Levantar ao chegar em <b class="bw-stand-val">100%</b></span><input type="range" class="bw-stand" min="2" max="100" value="100"></div>
+				</div>
+				<div class="bw-card bw-row">
+					<div>
+						<b>Token de Siegfried ao cair</b>
+						<p class="bw-hint bw-token-hint">Ao cair com um Token na mochila, o bot levanta você ali mesmo e segue (usa a Asa para sair dali, se tiver). Sem Token, o bot desliga e espera você.</p>
+					</div>
+					<label class="bw-switch"><input type="checkbox" class="bw-token"><i></i></label>
+				</div>
+			</section>
+
+			<section class="bw-pane" data-pane="consumiveis">
+				<div class="bw-card" data-list="vel">
+					<div class="bw-row">
+						<div>
+							<b>Poções de velocidade</b>
+							<p class="bw-hint">Manter as marcadas sempre ativas: o bot bebe de novo quando o efeito acaba, na ordem da lista.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-list-on"><i></i></label>
+					</div>
+					<div class="bw-items"></div>
+				</div>
+				<div class="bw-card" data-list="cura">
+					<div class="bw-row">
+						<div>
+							<b>Itens que tiram status</b>
+							<p class="bw-hint">Usar quando você ficar com o status ruim que o item tira (veneno, silêncio, cegueira, confusão, maldição...), na ordem da lista.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-list-on"><i></i></label>
+					</div>
+					<div class="bw-items"></div>
+				</div>
+				<div class="bw-card" data-list="exp">
+					<div class="bw-row">
+						<div>
+							<b>Bônus de EXP</b>
+							<p class="bw-hint">Usar os marcados quando o efeito acabar: o próximo da lista só quando o anterior acabou.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-list-on"><i></i></label>
+					</div>
+					<div class="bw-items"></div>
+				</div>
+				<div class="bw-card">
+					<div class="bw-card-head"><h4>Asa de Mosca automática</h4><span class="bw-grow"></span><small class="bw-wing-count"></small></div>
+					<div class="bw-row">
+						<div><b>Fugir de MVP</b><p class="bw-hint">Usa a Asa quando um MVP chega perto, mesmo no meio de uma luta.</p></div>
+						<select class="bw-sel bw-asa-dist">
+							<option value="14">Perto (a tela)</option>
+							<option value="30">Médio (30 células)</option>
+							<option value="60">Longe (60 células)</option>
+							<option value="400">O mapa todo</option>
+						</select>
+						<label class="bw-switch"><input type="checkbox" class="bw-asa-mvp"><i></i></label>
+					</div>
+					<div class="bw-asa-grid">
+						<label class="bw-switch"><input type="checkbox" class="bw-asa-on" data-asa="hp"><i></i><span>Vida abaixo de</span></label>
+						<span><input type="number" class="bw-num bw-asa-v" data-asa="hp" min="5" max="80"> %</span>
+						<label class="bw-switch"><input type="checkbox" class="bw-asa-on" data-asa="cercado"><i></i><span>Cercado por</span></label>
+						<span><input type="number" class="bw-num bw-asa-v" data-asa="cercado" min="2" max="10"> monstros</span>
+						<label class="bw-switch"><input type="checkbox" class="bw-asa-on" data-asa="semalvo"><i></i><span>Sem monstro por</span></label>
+						<span><input type="number" class="bw-num bw-asa-v" data-asa="semalvo" min="3" max="120"> segundos</span>
+						<span class="bw-asa-label">Guardar</span>
+						<span><input type="number" class="bw-num bw-asa-reserva" min="0" max="99"> asas (o bot não usa)</span>
+					</div>
+					<p class="bw-hint">Não usa em mapa que proíbe teleporte. Uma Asa infinita (de outro mod) é usada primeiro e não gasta.</p>
+				</div>
+			</section>
+
 			<section class="bw-pane" data-pane="avancado">
 				<div class="bw-card">
 					<h4>O que o bot está fazendo agora</h4>
@@ -115,6 +205,9 @@
 						<tr><td>Alvos largados (sem caminho, imunes, travados)</td><td class="bw-s-d">0</td></tr>
 						<tr><td>Pausas porque você mexeu no personagem</td><td class="bw-s-p">0</td></tr>
 						<tr><td>Habilidades usadas</td><td class="bw-s-c">0</td></tr>
+						<tr><td>Poções de cura usadas</td><td class="bw-s-pt">0</td></tr>
+						<tr><td>Asas de Mosca usadas</td><td class="bw-s-w">0</td></tr>
+						<tr><td>Poções de velocidade, curas de status e bônus de EXP usados</td><td class="bw-s-it">0</td></tr>
 						<tr><td>Rotas refeitas</td><td class="bw-s-r">0</td></tr>
 						<tr><td>Vezes que travou no caminho</td><td class="bw-s-st">0</td></tr>
 						<tr><td>Posição</td><td class="bw-s-pos">—</td></tr>

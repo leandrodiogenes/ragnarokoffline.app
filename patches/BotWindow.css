@@ -154,6 +154,38 @@
 #BotWindow .bw-slider input { width: 100%; accent-color: #2f6fb3; }
 #BotWindow .bw-slider.off { opacity: .45; }
 
+/* ---- Sobrevivência / Consumíveis ---- */
+#BotWindow .bw-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+#BotWindow .bw-pot, #BotWindow .bw-subcard {
+	display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 6px; background: #22262e; border: 1px solid #3a3d44;
+}
+#BotWindow .bw-pot .bw-switch, #BotWindow .bw-subcard .bw-switch, #BotWindow .bw-asa-grid .bw-switch { font: bold 12px Arial, sans-serif; }
+#BotWindow .bw-pot .bw-switch i, #BotWindow .bw-subcard .bw-switch i, #BotWindow .bw-asa-grid .bw-switch i { width: 34px; height: 18px; }
+#BotWindow .bw-pot .bw-switch i::after, #BotWindow .bw-subcard .bw-switch i::after, #BotWindow .bw-asa-grid .bw-switch i::after { width: 14px; height: 14px; }
+#BotWindow .bw-pot .bw-switch input:checked + i::after, #BotWindow .bw-subcard .bw-switch input:checked + i::after,
+#BotWindow .bw-asa-grid .bw-switch input:checked + i::after { left: 18px; }
+#BotWindow .bw-pot .bw-hint { margin: 0 0 0 44px; }
+#BotWindow .bw-sel, #BotWindow .bw-num {
+	height: 26px; border-radius: 4px; background: #15181d; border: 1px solid #4a4d55; color: #e9e2d2; font: 12px Arial, sans-serif;
+}
+#BotWindow .bw-num { width: 60px; padding: 0 6px; }
+#BotWindow .bw-num:disabled, #BotWindow .bw-sel:disabled { opacity: .45; }
+#BotWindow .bw-items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#BotWindow .bw-item {
+	display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; border-radius: 6px; cursor: pointer;
+	background: #22262e; border: 1px solid #3a3d44; font-size: 11px;
+}
+#BotWindow .bw-item:hover { border-color: #8f7748; }
+#BotWindow .bw-item.on { border-color: #e2c46c; background: #2a2a22; }
+#BotWindow .bw-item img { width: 24px; height: 24px; }
+#BotWindow .bw-item em {
+	font-style: normal; min-width: 18px; height: 18px; border-radius: 9px; background: #2d6fb8; color: #fff;
+	display: flex; align-items: center; justify-content: center; font: bold 10px Arial, sans-serif; padding: 0 4px;
+}
+#BotWindow .bw-item small { color: #9b958a; }
+#BotWindow .bw-asa-grid { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 14px; margin-top: 10px; }
+#BotWindow .bw-asa-label { font: bold 12px Arial, sans-serif; color: #f3ead6; padding-left: 44px; }
+
 /* ---- Em breve ---- */
 #BotWindow .bw-soon { border-style: dashed; }
 

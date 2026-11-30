@@ -21,6 +21,8 @@ std::unordered_map<int16, NavGrid> g_grids;
 
 // Trechos aceitos pelo unit_walktoxy (OFFICIAL_WALKPATH): com obstaculo na linha reta, ate 14.
 constexpr int32 OBSTACLE_LEG = 14;
+// Trecho com obstaculo que o cliente ainda desenha sem engasgar.
+constexpr int32 CLIENT_BENT_LEG = 8;
 
 void build(NavGrid& g, int16 m) {
 	struct map_data* md = map_getmapdata(m);
@@ -205,7 +207,11 @@ bool nav_server_leg(const NavGrid& g, Cell from, Cell to) {
 		return false;
 	if (wpd.path_len > battle_config.max_walk_path)
 		return false;
-	if (wpd.path_len > OBSTACLE_LEG && !path_search_long(nullptr, g.m, from.x, from.y, to.x, to.y, CELL_CHKNOPASS))
+	// Com obstaculo na linha reta: o servidor aceita ate 14, mas o pathfinding do CLIENTE (roBrowser:
+	// janela 32x32, heap de 150 nos) falha em contornos longos -- o personagem para na tela enquanto o
+	// servidor anda, e depois "pula" para frente. Trecho torto so curto; longo so em linha livre.
+	const bool straight = path_search_long(nullptr, g.m, from.x, from.y, to.x, to.y, CELL_CHKNOPASS);
+	if (!straight && wpd.path_len > CLIENT_BENT_LEG)
 		return false;
 	int32 x = from.x, y = from.y;
 	for (int32 i = 0; i < wpd.path_len; ++i) {
