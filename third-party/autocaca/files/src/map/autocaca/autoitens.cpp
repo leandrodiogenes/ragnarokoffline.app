@@ -78,6 +78,10 @@ bool ms_exists(map_session_data* sd, int32 sc, const std::string& path) {
 	return mod_store::exists(doc(sd, sc), path, out, err) && out;
 }
 
+// Teto de regras por escopo. O limite real e o espaco do mod store (64 KB por personagem/conta,
+// 1 MB global): ~1500 regras do Auto Store ou ~400 por assinatura do Auto Sell cabem no personagem.
+constexpr int32 MAX_RULES = 2000;
+
 bool ms_set_str(map_session_data* sd, int32 sc, const std::string& path, const std::string& text) {
 	mod_store::s_value v;
 	v.is_string = true;
@@ -418,8 +422,8 @@ int32 autosell_atcommand(const int32 fd, map_session_data* sd, const char* messa
 		}
 		const int32 sc = scope_of_code(scin);
 		const std::string key = "autosell.rule." + std::to_string(id);
-		if (!ms_exists(sd, sc, key) && rules_in(sd, sc) >= 50) {
-			reply(sd, req, "err|Limite de 50 regras neste escopo.");
+		if (!ms_exists(sd, sc, key) && rules_in(sd, sc) >= MAX_RULES) {
+			reply(sd, req, "err|Limite de " + std::to_string(MAX_RULES) + " regras neste escopo.");
 			return 0;
 		}
 		for (int32 o = 0; o < 3; ++o)
@@ -427,7 +431,7 @@ int32 autosell_atcommand(const int32 fd, map_session_data* sd, const char* messa
 				ms_del(sd, o, key);
 		const std::string val = std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag;
 		if (!ms_set_str(sd, sc, key, val)) {
-			reply(sd, req, "err|Nao foi possivel salvar a regra.");
+			reply(sd, req, "err|Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).");
 			return 0;
 		}
 		reply(sd, req, "ok|" + std::to_string(id) + ":" + val + ":" + scin);
@@ -472,15 +476,15 @@ int32 autosell_atcommand(const int32 fd, map_session_data* sd, const char* messa
 			h += 1000000007;
 		const std::string skey = std::to_string(id) + "_" + std::to_string(h);
 		const std::string key = "autosell.srule." + skey;
-		if (!ms_exists(sd, sc, key) && rules_in(sd, sc) >= 50) {
-			reply(sd, req, "err|Limite de 50 regras neste escopo.");
+		if (!ms_exists(sd, sc, key) && rules_in(sd, sc) >= MAX_RULES) {
+			reply(sd, req, "err|Limite de " + std::to_string(MAX_RULES) + " regras neste escopo.");
 			return 0;
 		}
 		for (int32 o = 0; o < 3; ++o)
 			if (o != sc)
 				ms_del(sd, o, key);
 		if (!ms_set_str(sd, sc, key, std::to_string(v[3]) + ":" + std::to_string(v[4]) + ":" + std::to_string(v[5]) + ":" + core)) {
-			reply(sd, req, "err|Nao foi possivel salvar a regra.");
+			reply(sd, req, "err|Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).");
 			return 0;
 		}
 		reply(sd, req, "ok|" + skey);
@@ -841,15 +845,15 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 		} else {
 			const int32 sc = scope_of_code(scin);
 			const std::string key = "autostore.rule." + std::to_string(id);
-			if (!ms_exists(sd, sc, key) && ms_keys(sd, sc, "autostore.rule").size() >= 50) {
-				reply(sd, req, "err|Limite de 50 regras neste escopo.");
+			if (!ms_exists(sd, sc, key) && ms_keys(sd, sc, "autostore.rule").size() >= static_cast<size_t>(MAX_RULES)) {
+				reply(sd, req, "err|Limite de " + std::to_string(MAX_RULES) + " regras neste escopo.");
 			} else {
 				for (int32 o = 0; o < 3; ++o)
 					if (o != sc)
 						ms_del(sd, o, key);
 				const std::string val = std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag + ":" + md;
 				if (!ms_set_str(sd, sc, key, val))
-					reply(sd, req, "err|Nao foi possivel salvar a regra.");
+					reply(sd, req, "err|Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).");
 				else
 					reply(sd, req, "ok|" + std::to_string(id) + ":" + val + ":" + scin);
 			}

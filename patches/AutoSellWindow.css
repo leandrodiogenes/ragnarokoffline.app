@@ -177,20 +177,3 @@
 	position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
 	background: linear-gradient(135deg, transparent 50%, #8f7748 50%, #8f7748 60%, transparent 60%, transparent 70%, #8f7748 70%, #8f7748 80%, transparent 80%);
 }
-
-/* ---- Itens automáticos: abas Vender / Guardar e repor ---- */
-#AutoSellWindow .aw-modtabs { flex: none; display: flex; gap: 6px; padding: 8px 10px 0; }
-#AutoSellWindow .aw-mod {
-	flex: 1; height: 32px; border-radius: 6px; cursor: pointer; font: bold 13px Georgia, serif;
-	background: #22262e; border: 1px solid #3a3d44; color: #d8d1c2;
-}
-#AutoSellWindow .aw-mod:hover { border-color: #8f7748; }
-#AutoSellWindow .aw-mod.on { background: linear-gradient(#3a3326, #2a2620); border-color: #c9a35a; color: #ffe3a3; }
-#AutoSellWindow .st-body { gap: 8px; }
-#AutoSellWindow .st-list .aw-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
-#AutoSellWindow .st-list .aw-row.off { opacity: .6; }
-#AutoSellWindow .st-tag.m0 { background: #23384d; color: #a8d2ff; border-color: #34587a; }
-#AutoSellWindow .st-tag.m1 { background: #2c3f26; color: #b6e6a0; border-color: #4a6e3c; }
-#AutoSellWindow .st-tag.off { background: #2b2a27; color: #8f877a; border-color: #3a3d44; }
-#AutoSellWindow .aw-btn.danger { border-color: #8a3a3a; color: #ffb4a8; }
-#AutoSellWindow .st-ed-icon img { width: 24px; height: 24px; }

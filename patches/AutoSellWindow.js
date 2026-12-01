@@ -1,11 +1,10 @@
 /**
  * UI/Components/AutoSellWindow/AutoSellWindow.js — a janela do Auto Sell.
  *
- * O servidor continua sendo o mod `auto-sell` (state/mods/auto-sell,
- * npc/auto_sell.txt; cópia em patches/auto-sell/server). Esta janela substitui
- * a UI que o plugin do mod desenhava (o plugin agora só põe o botão no menu Esc
- * e chama `__autoSellWindow.toggle()`), e roda aqui também o tick de 8 s e a
- * sincronização das travas da mochila (ItemMarks).
+ * O servidor é o C++ do map-server (@autosell, third-party/autocaca/.../autoitens.cpp;
+ * o antigo NPC do mod auto-sell foi aposentado). A janela abre pelo botão fixo da
+ * HUD (AutoSellIcon, segunda fila) e roda aqui o tick de 8 s e a sincronização das
+ * travas da mochila (ItemMarks). O Auto Store tem a janela dele (AutoStoreWindow).
  *
  * Regras:
  *   - por ID     (`set <id> <gatilho> <manter> <ativa> <escopo>`): vende cópias
@@ -32,7 +31,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
-import { mountStorePane, showStorePane, storeTick } from './AutoStorePane.js';
+import { makeHudIcon } from './HudIcon.js';
 import html from './AutoSellWindow.html?raw';
 import css from './AutoSellWindow.css?raw';
 
@@ -41,7 +40,7 @@ const AutoSellWindow = new GUIComponent('AutoSellWindow', css);
 AutoSellWindow.render = () => html;
 
 const SIZE = { w: 720, h: 600, minW: 560, minH: 420, maxW: 1800, maxH: 1400 };
-const prefs = Preferences.get('AutoSellWindow', { x: 200, y: 80, w: SIZE.w, h: SIZE.h, mod: 'sell' }, 1.0);
+const prefs = Preferences.get('AutoSellWindow', { x: 200, y: 80, w: SIZE.w, h: SIZE.h }, 1.0);
 
 const GROUPS = [
 	['all', 'Todos'], ['usable', 'Usáveis'], ['equip', 'Equipamentos'],
@@ -262,6 +261,7 @@ async function sync(quiet) {
 	const ign = await request('ignores');
 	ignores.clear();
 	for (const x of ign.split(',')) if (Number(x) > 0) ignores.add(Number(x));
+	sellIcon.update(enabled);
 	await loadMeta([...idRules.keys(), ...[...sigRules.values()].map(r => r.id), ...ignores]);
 	if (!quiet) status('Regras atualizadas.', 'ok');
 }
@@ -307,12 +307,6 @@ async function syncLocks() {
 async function tick() {
 	if (!ask || ticking || busy || !Session.Entity) return;
 	ticking = true;
-	try {
-		const text = await storeTick();
-		if (text) ChatBox.addText(text, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
-	} catch (e) {
-		// automático: tenta de novo no próximo ciclo
-	}
 	try {
 		checkCharacter();
 		if (enabled === null) await sync(true);
@@ -800,7 +794,6 @@ AutoSellWindow.setTransport = fn => { ask = fn; };
 
 AutoSellWindow.open = async function () {
 	if (!this.__active) this.append();
-	if (prefs.mod === 'store') showStorePane();
 	draw();
 	try { await sync(true); } catch (e) { status(`${e.message} Tente de novo em instantes (↻).`, 'error'); }
 	draw();
@@ -848,20 +841,7 @@ AutoSellWindow.init = function () {
 	ItemMarks.onChange(() => { if (this.__active && src === 'inv') draw(); });
 	ItemTooltip.attach($('.aw-ed-icon'), () => editor?.item);
 	initResize();
-	// A aba Guardar e repor monta DEPOIS dos ouvintes acima (eles pegam .aw-src/.aw-search do Vender).
-	mountStorePane($('.st-body'), () => ask);
-	root().querySelectorAll('.aw-mod').forEach(b => b.addEventListener('click', () => showMod(b.dataset.mod)));
-	showMod(prefs.mod === 'store' ? 'store' : 'sell', true);
 };
-
-function showMod(mod, initial) {
-	prefs.mod = mod;
-	prefs.save?.();
-	root().querySelectorAll('.aw-mod').forEach(b => b.classList.toggle('on', b.dataset.mod === mod));
-	$('.aw-sellbody').hidden = mod !== 'sell';
-	$('.st-body').hidden = mod !== 'store';
-	if (mod === 'store' && !initial) showStorePane();
-}
 
 AutoSellWindow.onAppend = function () {
 	applySize(prefs.w, prefs.h);
@@ -881,5 +861,18 @@ AutoSellWindow.onRemove = function () {
 };
 
 globalThis.__autoSellWindow = AutoSellWindow;
+
+// Botão fixo da HUD (segunda fila, embaixo do Auto Caça). Arte própria: moeda com seta saindo.
+export const sellIcon = makeHudIcon({
+	name: 'AutoSellIcon',
+	right: 455,
+	title: 'Auto Sell',
+	svg: '<svg viewBox="0 0 32 32" aria-hidden="true">'
+		+ '<circle cx="13" cy="17" r="9" fill="none" stroke="#f2c96b" stroke-width="2.4"/>'
+		+ '<path d="M13 12.5v9M10.5 14.5c0-1.2 1.1-2 2.5-2s2.5.8 2.5 2-1.1 1.8-2.5 2.2-2.5 1-2.5 2.3 1.1 2 2.5 2 2.5-.8 2.5-2" fill="none" stroke="#ffe7a8" stroke-width="1.6" stroke-linecap="round"/>'
+		+ '<path d="M21 9l6-6M22 3h5v5" fill="none" stroke="#ffe7a8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+		+ '</svg>',
+	onClick: () => AutoSellWindow.toggle()
+});
 
 export default UIManager.addComponent(AutoSellWindow);

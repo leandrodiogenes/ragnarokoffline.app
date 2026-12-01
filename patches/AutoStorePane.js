@@ -1,13 +1,13 @@
 /**
- * UI/Components/AutoSellWindow/AutoStorePane.js — a aba "Guardar e repor" da janela
- * "Itens automáticos" (A2 de ro-source/AUTOITENS-PROJECT.md).
+ * UI/Components/AutoSellWindow/AutoStorePane.js — o conteúdo da janela do Auto Store
+ * (AutoStoreWindow; A2 de ro-source/AUTOITENS-PROJECT.md).
  *
  * O servidor é o C++ do map-server (@autostore, third-party/autocaca/.../autoitens.cpp): guarda o
  * excedente e repõe do armazém SEM a Kafra aberta (ou só perto de uma, se você pedir). As regras
  * são as mesmas do antigo mod auto-store (mod store "auto-store"):
  *   modo 0 — Guardar: passou de "gatilho" na mochila, guarda deixando "manter";
  *   modo 1 — Repor: menos que "gatilho" na mochila, tira do armazém até ele.
- * A janela do Auto Sell monta esta aba (mountStorePane) e o ciclo de 8 s chama storeTick().
+ * A AutoStoreWindow monta o conteúdo (mountStorePane) e o ciclo de 8 s dela chama storeTick().
  */
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
@@ -19,6 +19,7 @@ const CMD = 'autostore';
 const SCOPE = { 0: 'Global', 1: 'Conta', 2: 'Personagem' };
 
 let getAsk = () => null;
+let onState = () => {};    // avisa a janela/ícone quando o "ligado" muda
 let box = null;            // o container .st-body
 let src = 'rules';
 let busy = false;
@@ -95,7 +96,7 @@ const parseItems = body => body.split(',').filter(Boolean).map(e => {
 async function sync() {
 	const body = await request('list');
 	const p = body.split('|');
-	enabled = p[0] === '1';
+	setEnabled(p[0] === '1');
 	kafra = p[1] === '1';
 	nearKafra = p[2] === '1';
 	rules.clear();
@@ -113,16 +114,27 @@ async function sync() {
 	loaded = true;
 }
 
+function setEnabled(on) {
+	if (on === enabled && loadedState) return;
+	enabled = on;
+	loadedState = true;
+	onState(on);
+}
+let loadedState = false;
+
 /** Chamado pelo ciclo de 8 s da janela: guarda/repõe e devolve o texto para o chat (ou ''). */
 export async function storeTick() {
 	if (!getAsk()) return '';
 	const p = (await request('tick')).split('|');
+	const was = enabled;
+	setEnabled(p[2] !== 'desligado');
+	if (was !== enabled && box?.isConnected) draw();
 	const stored = Number(p[0]) || 0, restocked = Number(p[1]) || 0;
 	if (!stored && !restocked) return '';
 	const parts = [];
 	if (stored) parts.push(`guardou ${fmt(stored)} ${stored === 1 ? 'item' : 'itens'}`);
 	if (restocked) parts.push(`repôs ${fmt(restocked)} do armazém`);
-	if (box && !box.hidden) refresh(true);
+	if (box?.isConnected) refresh(true);
 	return `Auto Store: ${parts.join(' · ')}.`;
 }
 
@@ -352,15 +364,17 @@ const HTML = `
  * Monta a aba dentro de `container` (o .st-body da janela). `askGetter` devolve a ponte de pedidos
  * (a mesma da janela, entregue pelo ExtensionBridge).
  */
-export function mountStorePane(container, askGetter) {
+export function mountStorePane(container, askGetter, stateListener) {
 	box = container;
 	getAsk = askGetter;
+	if (stateListener) onState = stateListener;
 	box.innerHTML = HTML;
 	box.querySelectorAll('.st-src').forEach(b => b.addEventListener('click', () => { src = b.dataset.src; editor = null; draw(); }));
 	$('.st-refresh').addEventListener('click', () => refresh());
 	$('.st-run').addEventListener('click', () => act(async () => {
 		const p = (await request('tick')).split('|');
 		const s = Number(p[0]) || 0, r = Number(p[1]) || 0;
+		if (p[2] === 'desligado') setEnabled(false);
 		status(p[2] ? `Não executou: ${p[2]}.` : (s || r ? `Guardou ${fmt(s)}, repôs ${fmt(r)}.` : 'Nada para guardar ou repor agora.'), p[2] ? 'error' : 'ok');
 	}));
 	$('.st-enabled').addEventListener('change', e => act(() => request(`enabled ${e.target.checked ? 1 : 0}`), e.target.checked ? 'Guardar e repor ligado.' : 'Guardar e repor desligado.'));
