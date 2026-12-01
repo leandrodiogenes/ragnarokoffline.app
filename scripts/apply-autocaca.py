@@ -90,4 +90,22 @@ ACMD_FUNC(botui)
 }
 ''')
 
+# Auto Store nas paginas extras da Kafra (mod storage-pages): a pagina pedida pelo Auto Store
+# chega pelo intif e normalmente abriria a janela; o gancho trata ela sem abrir.
+intif = server / 'src/map/intif.cpp'
+text = intif.read_text(encoding='utf-8')
+if 'autoitens_premium_received' not in text:
+    inc = '#include "intif.hpp"\n'
+    if text.count(inc) != 1:
+        sys.exit('intif.cpp: include do intif.hpp nao encontrado')
+    text = text.replace(inc, inc + '#include "autocaca/autoitens.hpp" // Auto Store: paginas da Kafra\n', 1)
+    anchor = '\tp = (struct s_storage *)RFIFOP(fd,10);\n'
+    if text.count(anchor) != 1:
+        sys.exit('intif.cpp: leitura do s_storage no intif_parse_StorageReceived nao encontrada')
+    text = text.replace(anchor, anchor + (
+        '\tif (type == TABLE_STORAGE && p->stor_id != 0 && RFIFOW(fd,2)-10 == sizeof(struct s_storage)\n'
+        '\t\t&& autoitens_premium_received(sd, p)) // Auto Store: pagina pedida em segundo plano\n'
+        '\t\treturn true;\n'), 1)
+    intif.write_text(text, encoding='utf-8', newline='\n')
+
 print('Auto Caca aplicado')

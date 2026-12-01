@@ -8,6 +8,7 @@
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
+struct s_storage;
 
 /// Comando @autosell <id> list|inventory|info|set|remove|sset|sremove|enabled|tick|lockclear|lockadd|ignores|ignore
 /// (o mesmo protocolo do antigo NPC npc/mods/auto-sell/auto_sell.txt).
@@ -30,3 +31,8 @@ int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount);
 
 /// Tira `amount` do indice `sidx` do armazem para a mochila, sem a Kafra aberta. 0 = ok.
 int32 autoitens_storage_take(map_session_data* sd, int32 sidx, int32 amount);
+
+/// Gancho do intif_parse_StorageReceived (apply-autocaca.py): uma pagina extra do armazem
+/// (premium, stor_id > 0) chegou do char-server. Se foi o Auto Store que pediu, guarda/repoe nela
+/// e salva SEM abrir a janela, e devolve true (o rAthena nao abre). Senao devolve false.
+bool autoitens_premium_received(map_session_data* sd, const s_storage* p);

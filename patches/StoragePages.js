@@ -1,0 +1,366 @@
+/**
+ * UI/Components/Storage/StoragePages.js — barra lateral de páginas da Kafra (StorageV3).
+ *
+ * Página 1 = depósito normal (openstorage); página n = openstorage2 ID n-1 (mod storage-pages,
+ * que declara as páginas no inter_server.yml e cria o @kafrapage). Nomes, ícones, cores, ordem
+ * e quais páginas aparecem são do CLIENT (Preferences 'StoragePages'), então renomear não pede
+ * reiniciar o servidor.
+ *
+ * Qual página está aberta: decidida no INÍCIO da lista de cada depósito (SPLIT_SEND_ITEMLIST_SET
+ * invType 2, "Storage" = 1, "Storage N" = N), que o servidor manda logo antes dos itens e da
+ * contagem — assim a contagem nunca cai na página errada. Se a janela ainda está aberta nesse
+ * momento, o engine fecha antes (não mistura itens). Sem esse pacote, ao abrir: página pedida
+ * pelo clique, senão 1. Eventos recentes ficam em localStorage 'StoragePagesDebug'.
+ *
+ * Ligado pelo scripts/mochila/storage.py (StorageCommon.js + Engine/MapEngine/Storage.js).
+ */
+import Client from 'Core/Client.js';
+import DB from 'DB/DBManager.js';
+import Preferences from 'Core/Preferences.js';
+import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import AutoStoreWindow from 'UI/Components/AutoSellWindow/AutoStoreWindow.js';
+import { runNow } from 'UI/Components/AutoSellWindow/AutoStorePane.js';
+
+export const MAX_PAGES = 20;
+const COLORS = ['#2f66c8', '#2e9b6a', '#c8792f', '#a24fc4', '#c83f5b', '#3a9fb0', '#7d8a2e', '#6b7385'];
+
+export function installPages(Component) {
+	const pref = Preferences.get('StoragePages', { list: [1, 2, 3, 4], meta: {}, folded: false }, 1.0);
+	if (!Array.isArray(pref.list) || !pref.list.length) pref.list = [1];
+	if (!pref.meta || typeof pref.meta !== 'object') pref.meta = {};
+	if (pref.list.indexOf(1) === -1) pref.list.unshift(1);
+
+	let root = null, side = null, list = null, menu = null, picker = null;
+	let cur = 1, pending = 0, listName = null, switchAt = 0, editing = 0, saveT = 0;
+	const iconCache = {};
+
+	const meta = id => pref.meta[id] || (pref.meta[id] = {});
+	const nameOf = id => meta(id).name || `Storage ${id}`;
+	const colorOf = id => meta(id).color || COLORS[(id - 1) % COLORS.length];
+	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { pref.save(); } catch (_e) {} }, 300); };
+	const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+	const scale = () => Component.scale || 1;
+	// teclado digitado aqui nao pode virar atalho do jogo; clique nao pode arrastar a janela
+	const guard = node => {
+		['keydown', 'keyup', 'keypress'].forEach(t => node.addEventListener(t, e => e.stopPropagation()));
+		node.addEventListener('mousedown', e => e.stopImmediatePropagation());
+	};
+
+	function setTitle() {
+		const t = root && root.querySelector('.titlebar .text');
+		if (t) t.textContent = nameOf(cur);
+	}
+
+	function loadIcon(id, img) {
+		if (iconCache[id]) { img.src = iconCache[id]; return; }
+		const info = DB.getItemInfo(id);
+		if (!info || !info.identifiedResourceName) return;
+		Client.loadFile(`${DB.INTERFACE_PATH}item/${info.identifiedResourceName}.bmp`, url => {
+			if (url) { iconCache[id] = url; img.src = url; }
+		});
+	}
+
+	function badge(id) {
+		const b = el('span', 'sp-n');
+		const ic = meta(id).icon;
+		if (ic) {
+			b.classList.add('ic');
+			b.style.borderColor = colorOf(id);
+			const img = el('img'); img.alt = '';
+			loadIcon(ic, img);
+			b.appendChild(img);
+		} else {
+			b.style.background = colorOf(id);
+			b.textContent = id;
+		}
+		return b;
+	}
+
+	function render() {
+		if (!list) return;
+		side.classList.toggle('folded', !!pref.folded);
+		side.querySelector('.sp-fold').textContent = pref.folded ? '»' : '«';
+		side.querySelector('.sp-fold').title = pref.folded ? 'Expandir' : 'Recolher';
+		list.textContent = '';
+		for (const id of pref.list) {
+			const row = el('div', 'sp-pg' + (id === cur ? ' on' : ''));
+			row.dataset.id = id;
+			row.title = pref.folded ? nameOf(id) : '';
+			row.appendChild(badge(id));
+			const t = el('div', 'sp-t');
+			if (editing === id) {
+				const inp = el('input', 'sp-edit');
+				inp.value = nameOf(id); inp.maxLength = 24;
+				guard(inp);
+				inp.addEventListener('keydown', e => {
+					if (e.key === 'Enter') commitName(id, inp.value);
+					else if (e.key === 'Escape') { editing = 0; render(); }
+				});
+				inp.addEventListener('blur', () => { if (editing === id) commitName(id, inp.value); });
+				t.appendChild(inp);
+				setTimeout(() => { inp.focus(); inp.select(); }, 0);
+			} else {
+				t.appendChild(el('div', 'sp-name', nameOf(id)));
+			}
+			const m = meta(id);
+			const mt = el('div', 'sp-meta');
+			const bar = el('div', 'sp-bar'), fill = el('i');
+			const pct = m.max ? Math.min(100, Math.round((m.used || 0) / m.max * 100)) : 0;
+			fill.style.width = pct + '%';
+			if (pct > 90) fill.classList.add('full');
+			bar.appendChild(fill);
+			mt.appendChild(bar);
+			mt.appendChild(el('small', '', m.max ? String(m.used || 0) : '–'));
+			t.appendChild(mt);
+			row.appendChild(t);
+			list.appendChild(row);
+		}
+		const add = side.querySelector('.sp-add');
+		add.style.display = pref.list.length < MAX_PAGES ? '' : 'none';
+	}
+
+	function commitName(id, value) {
+		const v = String(value || '').trim();
+		if (v) meta(id).name = v.slice(0, 24); else delete meta(id).name;
+		editing = 0; save(); render(); setTitle();
+	}
+
+	function goPage(n) {
+		if (!n || n === cur || editing) return;
+		const now = Date.now();
+		if (now - switchAt < 700) return;
+		switchAt = now;
+		pending = n;
+		trace('go', n);
+		if (typeof Component.onClosePressed === 'function') Component.onClosePressed();
+		ChatBox.onRequestTalk('', '@kafrapage ' + n, ChatBox.TYPE.PUBLIC);
+	}
+
+	function addPage() {
+		for (let id = 2; id <= MAX_PAGES; id++) {
+			if (pref.list.indexOf(id) === -1) {
+				pref.list.push(id); save(); render(); goPage(id);
+				return;
+			}
+		}
+	}
+
+	function closeMenus() {
+		if (menu) { menu.remove(); menu = null; }
+		if (picker) { picker.remove(); picker = null; }
+	}
+
+	// posicao local (px da janela, sem a escala da UI) a partir de um ponto da tela
+	function place(node, clientX, clientY) {
+		const S = root.querySelector('#Storage');
+		const r = S.getBoundingClientRect();
+		const s = scale();
+		node.style.left = Math.max(4, (clientX - r.left) / s) + 'px';
+		node.style.top = Math.max(4, (clientY - r.top) / s) + 'px';
+		S.appendChild(node);
+		// nao deixa sair pela direita/baixo da janela
+		const w = S.offsetWidth, h = S.offsetHeight;
+		if (node.offsetLeft + node.offsetWidth > w - 4) node.style.left = Math.max(4, w - node.offsetWidth - 4) + 'px';
+		if (node.offsetTop + node.offsetHeight > h - 4) node.style.top = Math.max(4, h - node.offsetHeight - 4) + 'px';
+	}
+
+	function openMenu(id, e) {
+		closeMenus();
+		menu = el('div', 'sp-menu');
+		guard(menu);
+		const item = (label, fn, off) => {
+			const d = el('div', 'sp-mi' + (off ? ' off' : ''), label);
+			if (!off) d.addEventListener('click', () => { closeMenus(); fn(); });
+			menu.appendChild(d);
+		};
+		item('Renomear', () => { editing = id; render(); });
+		item('Escolher ícone…', () => openPicker(id, e));
+		if (meta(id).icon) item('Remover ícone', () => { delete meta(id).icon; save(); render(); });
+		const sw = el('div', 'sp-sw');
+		COLORS.forEach(c => {
+			const i = el('i'); i.style.background = c;
+			if (c === colorOf(id)) i.classList.add('on');
+			i.addEventListener('click', () => { meta(id).color = c; save(); closeMenus(); render(); });
+			sw.appendChild(i);
+		});
+		menu.appendChild(sw);
+		menu.appendChild(el('hr'));
+		const ix = pref.list.indexOf(id);
+		item('↑ Mover para cima', () => { pref.list.splice(ix, 1); pref.list.splice(ix - 1, 0, id); save(); render(); }, ix <= 0);
+		item('↓ Mover para baixo', () => { pref.list.splice(ix, 1); pref.list.splice(ix + 1, 0, id); save(); render(); }, ix >= pref.list.length - 1);
+		menu.appendChild(el('hr'));
+		item('Ocultar página', () => { pref.list.splice(pref.list.indexOf(id), 1); save(); render(); }, id === 1 || id === cur);
+		place(menu, e.clientX, e.clientY);
+	}
+
+	function openPicker(id, e) {
+		closeMenus();
+		picker = el('div', 'sp-picker');
+		guard(picker);
+		picker.appendChild(el('div', 'sp-ph', 'Ícone de "' + nameOf(id) + '"'));
+		const inp = el('input', 'sp-ps');
+		inp.placeholder = 'Nome ou ID do item...';
+		inp.maxLength = 40;
+		const res = el('div', 'sp-pr');
+		picker.appendChild(inp);
+		picker.appendChild(res);
+		let t = 0;
+		const run = () => {
+			res.textContent = '';
+			const found = searchItems(inp.value, 40);
+			if (!found.length) { res.appendChild(el('div', 'sp-pe', inp.value.trim() ? 'Nada encontrado' : 'Digite pra buscar')); return; }
+			for (const it of found) {
+				const row = el('div', 'sp-po');
+				const img = el('img'); img.alt = '';
+				loadIcon(it.id, img);
+				row.appendChild(img);
+				row.appendChild(el('span', '', it.name || ('Item #' + it.id)));
+				row.appendChild(el('small', '', '#' + it.id));
+				row.addEventListener('click', () => { meta(id).icon = it.id; save(); closeMenus(); render(); });
+				res.appendChild(row);
+			}
+		};
+		inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 150); });
+		inp.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeMenus(); });
+		run();
+		place(picker, e.clientX, e.clientY);
+		setTimeout(() => inp.focus(), 0);
+	}
+
+	/** Monta a barra lateral e embrulha toolbar+painel numa coluna (chamado no init). */
+	Component.stInit = function stInit(r) {
+		root = r;
+		const S = r.querySelector('#Storage');
+		const tb = r.querySelector('.st-toolbar');
+		const panel = r.querySelector('.panel');
+		if (!S || !tb || !panel) return;
+		const body = el('div', 'sp-body');
+		side = el('div', 'sp-side');
+		const main = el('div', 'sp-main');
+		S.insertBefore(body, tb);
+		body.appendChild(side);
+		body.appendChild(main);
+		main.appendChild(tb);
+		main.appendChild(panel);
+
+		// Barra de titulo: Executar (Auto Store agora), Auto Store (janela de regras) e X (fechar).
+		const tbar = r.querySelector('.titlebar');
+		if (tbar) {
+			const tb = el('div', 'sp-tb');
+			const msg = el('span', 'sp-tbmsg');
+			const run = el('button', 'sp-tbb', '▶ Executar');
+			run.title = 'Guardar e repor agora pelas regras do Auto Store';
+			const cfg = el('button', 'sp-tbb', 'Auto Store');
+			cfg.title = 'Abrir as regras do Auto Store';
+			const x = el('button', 'sp-x', '✕');
+			x.title = 'Fechar';
+			let msgT = 0;
+			const say = text => { msg.textContent = text; clearTimeout(msgT); msgT = setTimeout(() => { msg.textContent = ''; }, 5000); };
+			run.addEventListener('click', async () => {
+				if (run.disabled) return;
+				run.disabled = true;
+				say('Executando…');
+				try { say(await runNow()); } catch (e) { say(e?.message || 'Falhou.'); } finally { run.disabled = false; }
+			});
+			cfg.addEventListener('click', () => AutoStoreWindow.toggle());
+			x.addEventListener('click', () => { if (typeof Component.onClosePressed === 'function') Component.onClosePressed(); });
+			tb.append(msg, run, cfg, x);
+			guard(tb);
+			tbar.appendChild(tb);
+		}
+
+		const head = el('div', 'sp-head');
+		head.appendChild(el('span', '', 'Depósitos'));
+		const fold = el('button', 'sp-fold');
+		head.appendChild(fold);
+		side.appendChild(head);
+		list = el('div', 'sp-list');
+		side.appendChild(list);
+		const add = el('button', 'sp-add');
+		add.appendChild(el('b', '', '+'));
+		add.appendChild(el('span', 'lbl', ' Nova página'));
+		add.title = 'Mostrar mais uma página do depósito';
+		side.appendChild(add);
+		guard(side);
+
+		fold.addEventListener('click', () => { pref.folded = !pref.folded; save(); render(); });
+		add.addEventListener('click', addPage);
+		list.addEventListener('click', e => {
+			const row = e.target.closest('.sp-pg');
+			if (row && !e.target.closest('input')) goPage(+row.dataset.id);
+		});
+		list.addEventListener('dblclick', e => {
+			const row = e.target.closest('.sp-pg');
+			if (row && !pref.folded) { editing = +row.dataset.id; render(); }
+		});
+		side.addEventListener('contextmenu', e => {
+			e.preventDefault(); e.stopPropagation();
+			const row = e.target.closest('.sp-pg');
+			if (row) openMenu(+row.dataset.id, e);
+		});
+		// clique fora do menu/seletor fecha
+		S.addEventListener('mousedown', e => {
+			if ((menu && menu.contains(e.target)) || (picker && picker.contains(e.target))) return;
+			closeMenus();
+		}, true);
+		render();
+	};
+
+	// Diagnostico: ultimos eventos em localStorage 'StoragePagesDebug' (lido do disco do app).
+	const dbg = [];
+	function trace(ev, extra) {
+		try {
+			dbg.push([Date.now() % 1e7, ev, cur, pending, listName, extra === undefined ? '' : extra]);
+			if (dbg.length > 120) dbg.splice(0, dbg.length - 120);
+			localStorage.setItem('StoragePagesDebug', JSON.stringify(dbg));
+		} catch (_e) {}
+	}
+	Component.stTrace = trace;
+
+	function setPage(page, why) {
+		cur = Math.min(Math.max(1, page || 1), MAX_PAGES);
+		if (pref.list.indexOf(cur) === -1) { pref.list.push(cur); save(); }  // aberta por @kafrapage digitado
+		editing = 0;
+		trace('page', why);
+		render();
+		setTitle();
+	}
+
+	/**
+	 * Início da lista de um depósito (SPLIT_SEND_ITEMLIST_SET invType 2): é o servidor dizendo
+	 * QUAL depósito vem a seguir, logo antes dos itens e da contagem dele. A página é decidida
+	 * AQUI, então a contagem que vem depois é sempre atribuída à página certa.
+	 */
+	Component.stOnListName = function stOnListName(name) {
+		listName = String(name || '');
+		const m = /(\d+)\s*$/.exec(listName);
+		pending = 0;
+		setPage(m ? +m[1] : 1, 'name');
+	};
+
+	/** Janela abriu (1º COUNTINFO com ela fechada). Sem nome do servidor: página pedida ou 1. */
+	Component.stOnOpen = function stOnOpen() {
+		trace('open');
+		if (listName === null) setPage(pending || 1, 'fallback');
+		pending = 0;
+		render();
+		setTitle();
+	};
+
+	/** Contagem do depósito aberto (abertura e a cada item guardado/retirado). */
+	Component.stOnCount = function stOnCount(used, max) {
+		trace('count', used);
+		const m = meta(cur);
+		if (m.used === used && m.max === max) return;
+		m.used = used; m.max = max;
+		save(); render();
+	};
+
+	Component.stOnAppend = function stOnAppend() { render(); setTitle(); };
+	Component.stOnRemove = function stOnRemove() {
+		trace('remove');
+		closeMenus(); editing = 0;
+		listName = null;  // o proximo deposito precisa mandar o nome de novo
+	};
+}

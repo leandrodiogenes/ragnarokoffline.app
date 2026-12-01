@@ -18,14 +18,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
 
 #include <common/nullpo.hpp>
 #include <common/strlib.hpp>
+#include <common/timer.hpp>
 
 #include "../clif.hpp"
+#include "../intif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
 #include "../map.hpp"
@@ -564,9 +567,19 @@ int32 autosell_atcommand(const int32 fd, map_session_data* sd, const char* messa
 }
 
 // ---------------------------------------------------------------- armazem sem Kafra (A0)
+// Valem para o armazem principal (sd->storage, sempre em memoria) e para a pagina extra
+// carregada em sd->premiumStorage (paginas da Kafra, mod storage-pages). Pacote de armazem so
+// vai para o cliente se ESTE armazem e o que esta na tela (Kafra aberta nele).
 
-int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount) {
-	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY)
+namespace {
+
+bool shown(map_session_data* sd, const s_storage* stor) {
+	return (stor == &sd->storage && sd->state.storage_flag == 1)
+		|| (stor == &sd->premiumStorage && sd->state.storage_flag == 3);
+}
+
+int32 put_into(map_session_data* sd, s_storage* stor, int32 idx, int32 amount) {
+	if (sd == nullptr || stor == nullptr || idx < 0 || idx >= MAX_INVENTORY)
 		return 1;
 	item* it = &sd->inventory.u.items_inventory[idx];
 	if (it->nameid == 0 || amount < 1 || amount > it->amount || it->equip || itemdb_ishatched_egg(it))
@@ -580,11 +593,10 @@ int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount) {
 		return 1;
 	if (it->bound > BOUND_ACCOUNT && !pc_can_give_bounded_items(sd))
 		return 1;
-	s_storage* stor = &sd->storage;
-	const bool open = sd->state.storage_flag == 1;
+	const int32 max = std::min<int32>(stor->max_amount, MAX_STORAGE);
 	int32 slot = -1;
 	if (itemdb_isstackable2(data))
-		for (int32 i = 0; i < stor->max_amount; ++i)
+		for (int32 i = 0; i < max; ++i)
 			if (compare_item(&stor->u.items_storage[i], it)) {
 				if (amount > MAX_AMOUNT - stor->u.items_storage[i].amount
 					|| (data->stack.storage && amount > data->stack.amount - stor->u.items_storage[i].amount))
@@ -594,9 +606,9 @@ int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount) {
 				break;
 			}
 	if (slot < 0) {
-		if (stor->amount >= stor->max_amount)
+		if (stor->amount >= max)
 			return 2;
-		for (int32 i = 0; i < stor->max_amount; ++i)
+		for (int32 i = 0; i < max; ++i)
 			if (stor->u.items_storage[i].nameid == 0) {
 				slot = i;
 				break;
@@ -608,8 +620,7 @@ int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount) {
 		stor->amount++;
 	}
 	stor->dirty = true;
-	if (open) {
-		// Kafra aberta: o cliente esta mostrando o armazem, entao avisa como o normal.
+	if (shown(sd, stor)) {
 		clif_storageitemadded(sd, &stor->u.items_storage[slot], slot, amount);
 		clif_updatestorageamount(*sd, stor->amount, stor->max_amount);
 	}
@@ -617,28 +628,59 @@ int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount) {
 	return 0;
 }
 
-int32 autoitens_storage_take(map_session_data* sd, int32 sidx, int32 amount) {
-	if (sd == nullptr)
+int32 take_from(map_session_data* sd, s_storage* stor, int32 sidx, int32 amount) {
+	if (sd == nullptr || stor == nullptr)
 		return 1;
-	s_storage* stor = &sd->storage;
-	if (sidx < 0 || sidx >= stor->max_amount || stor->u.items_storage[sidx].nameid == 0
+	if (sidx < 0 || sidx >= std::min<int32>(stor->max_amount, MAX_STORAGE) || stor->u.items_storage[sidx].nameid == 0
 		|| amount < 1 || amount > stor->u.items_storage[sidx].amount)
 		return 1;
 	item copy = stor->u.items_storage[sidx];
 	if (pc_additem(sd, &copy, amount, LOG_TYPE_STORAGE) != ADDITEM_SUCCESS)
 		return 2;
-	storage_delitem(sd, stor, sidx, amount);  // so manda pacote se a Kafra estiver aberta
+	// O storage_delitem do rAthena, mas so manda pacote se ESTE armazem e o da tela (o original
+	// mandava "removido" para a janela aberta mesmo quando ela mostrava outro armazem).
+	item& s = stor->u.items_storage[sidx];
+	s.amount -= amount;
+	stor->dirty = true;
+	const bool vis = shown(sd, stor);
+	if (s.amount <= 0) {
+		memset(&s, 0, sizeof(s));
+		stor->amount--;
+		if (vis)
+			clif_updatestorageamount(*sd, stor->amount, stor->max_amount);
+	}
+	if (vis)
+		clif_storageitemremoved(*sd, sidx, amount);
 	return 0;
+}
+
+}  // namespace
+
+int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount) {
+	return sd ? put_into(sd, &sd->storage, idx, amount) : 1;
+}
+
+int32 autoitens_storage_take(map_session_data* sd, int32 sidx, int32 amount) {
+	return sd ? take_from(sd, &sd->storage, sidx, amount) : 1;
 }
 
 // ---------------------------------------------------------------- Auto Store (A2)
 // Regras no mod store "auto-store" (as mesmas do mod antigo): autostore.rule.<id> =
-// "gatilho:manter:ativa:modo[:repor]" (modo 0 = guardar o que passar do gatilho deixando "manter";
-// modo 1 = repor do armazem ate o gatilho; modo 2 = os dois no mesmo item: guarda como o modo 0 e,
-// com menos que "repor" na mochila, tira do armazem ate "repor"), autostore.enabled, autostore.ignore.<id>
-// (so esconde da lista), e autostore.kafra (1 = so perto de uma Kafra).
+// "gatilho:manter:ativa:modo[:repor[:pagina]]" (modo 0 = guardar o que passar do gatilho deixando
+// "manter"; modo 1 = repor do armazem ate o gatilho; modo 2 = os dois no mesmo item: guarda como o
+// modo 0 e, com menos que "repor" na mochila, tira do armazem ate "repor"), autostore.enabled,
+// autostore.ignore.<id> (so esconde da lista), e autostore.kafra (1 = so perto de uma Kafra).
+//
+// Paginas (mod storage-pages): pagina 1 = armazem principal; pagina n = armazem premium n-1
+// (openstorage2). autostore.pages (conta) = ordem das paginas visiveis na janela da Kafra; a
+// regra guarda na pagina dela e, cheia, TRANSBORDA para as paginas seguintes dessa ordem; repor
+// procura na mesma sequencia. As paginas extras nao ficam em memoria: o servidor pede uma por vez
+// ao char-server (intif_storage_request) e o gancho no intif (autoitens_premium_received) trata a
+// resposta SEM abrir a janela, guarda/repoe e salva.
 
 namespace {
+
+const int32 MAX_PAGES = 20;
 
 int32 kafra_cb(block_list* bl, va_list ap) {
 	bool* found = va_arg(ap, bool*);
@@ -658,7 +700,7 @@ bool near_kafra(map_session_data* sd) {
 	return found;
 }
 
-struct StoreRule { int32 id, trig, keep, mode, scope; bool on; int32 rmin; };
+struct StoreRule { int32 id, trig, keep, mode, scope; bool on; int32 rmin, page; };
 
 std::vector<StoreRule> store_rules(map_session_data* sd) {
 	std::vector<StoreRule> out;
@@ -668,14 +710,44 @@ std::vector<StoreRule> store_rules(map_session_data* sd) {
 			const int32 id = atoi(k.c_str());
 			if (id < 1 || seen.count(id))
 				continue;
-			int32 t = 0, kp = 0, on = 0, md = 0, rm = 0;
+			int32 t = 0, kp = 0, on = 0, md = 0, rm = 0, pg = 1;
 			const std::string v = ms_str(sd, sc, "autostore.rule." + k);
-			if (sscanf(v.c_str(), "%d:%d:%d:%d:%d", &t, &kp, &on, &md, &rm) < 3)
+			if (sscanf(v.c_str(), "%d:%d:%d:%d:%d:%d", &t, &kp, &on, &md, &rm, &pg) < 3)
 				continue;
 			seen.insert(id);
 			md = (md == 1 || md == 2) ? md : 0;
-			out.push_back({ id, t, kp, md, CODES[sc], on == 1, md == 2 ? std::max(rm, 0) : 0 });
+			pg = std::min(std::max(pg, 1), MAX_PAGES);
+			out.push_back({ id, t, kp, md, CODES[sc], on == 1, md == 2 ? std::max(rm, 0) : 0, pg });
 		}
+	return out;
+}
+
+/// Ordem das paginas visiveis (autostore.pages, conta). Sem nada salvo: so a pagina 1.
+std::vector<int32> page_order(map_session_data* sd) {
+	std::vector<int32> out;
+	const std::string v = ms_str(sd, 1, "autostore.pages");
+	const char* c = v.c_str();
+	while (*c) {
+		const int32 n = atoi(c);
+		if (n >= 1 && n <= MAX_PAGES && std::find(out.begin(), out.end(), n) == out.end())
+			out.push_back(n);
+		while (*c && *c != ',')
+			++c;
+		if (*c == ',')
+			++c;
+	}
+	if (out.empty())
+		out.push_back(1);
+	return out;
+}
+
+/// A pagina da regra e, depois dela, as que vem em seguida na ordem da janela (transbordo).
+std::vector<int32> chain_of(const std::vector<int32>& order, int32 page) {
+	std::vector<int32> out{ page };
+	auto at = std::find(order.begin(), order.end(), page);
+	if (at != order.end())
+		for (++at; at != order.end(); ++at)
+			out.push_back(*at);
 	return out;
 }
 
@@ -689,24 +761,148 @@ int32 inv_have(map_session_data* sd, int32 id) {
 	return n;
 }
 
-/// Tira ate `need` do item do armazem para a mochila. Devolve quantos tirou.
-int32 restock(map_session_data* sd, int32 id, int32 need) {
-	int32 got = 0;
-	s_storage* stor = &sd->storage;
-	for (int32 i = 0; i < stor->max_amount && need > 0; ++i) {
-		const item& it = stor->u.items_storage[i];
-		if (static_cast<int32>(it.nameid) != id || it.amount <= 0)
+/// Uma regra em andamento: em que pagina da sequencia ela esta.
+struct Task { StoreRule r; std::vector<int32> chain; size_t at; bool store, restock; };
+
+/// Trabalho de uma conta que espera uma pagina chegar do char-server.
+struct Job { std::vector<Task> tasks; int32 waiting; t_tick since; int32 stored, restocked; };
+std::map<uint32, Job> g_jobs;  // por account_id
+
+/// O armazem da pagina, se ja esta em memoria (principal, ou a extra carregada agora).
+s_storage* page_storage(map_session_data* sd, int32 page) {
+	if (page == 1)
+		return &sd->storage;
+	s_storage* p = &sd->premiumStorage;
+	if (p->stor_id == page - 1 && p->max_amount > 0)
+		return p;
+	return nullptr;
+}
+
+/// Aplica as tarefas que estao nesta pagina. Avanca as que precisam da pagina seguinte.
+void run_page(map_session_data* sd, s_storage* stor, int32 page, std::vector<Task>& tasks, int32& stored, int32& restocked) {
+	const int32 max = std::min<int32>(stor->max_amount, MAX_STORAGE);
+	for (Task& t : tasks) {
+		if (t.at >= t.chain.size() || t.chain[t.at] != page)
 			continue;
-		const int32 n = std::min(need, static_cast<int32>(it.amount));
-		if (autoitens_storage_take(sd, i, n) != 0)
-			break;  // mochila sem espaco/peso
-		got += n;
-		need -= n;
+		const StoreRule& r = t.r;
+		bool next = false;
+		if (t.store) {
+			const int32 floor = r.mode == 2 ? std::max(r.keep, r.rmin) : r.keep;
+			int32 left = inv_have(sd, r.id) - floor;
+			bool full = false;
+			for (int32 i = MAX_INVENTORY - 1; i >= 0 && left > 0; --i) {
+				const item& it = inv(sd, i);
+				if (static_cast<int32>(it.nameid) != r.id || it.equip || it.amount <= 0)
+					continue;
+				const int32 n = std::min(left, static_cast<int32>(it.amount));
+				const int32 res = put_into(sd, stor, i, n);
+				if (res == 2) {
+					full = true;  // pagina cheia / pilha no limite: tenta a proxima
+					break;
+				}
+				if (res == 0) {
+					stored += n;
+					left -= n;
+				}
+			}
+			if (left > 0 && full)
+				next = true;
+			else
+				t.store = false;
+		}
+		if (t.restock) {
+			const int32 target = r.mode == 2 ? r.rmin : r.trig;
+			int32 need = target - inv_have(sd, r.id);
+			bool bagfull = false;
+			for (int32 i = 0; i < max && need > 0; ++i) {
+				const item& it = stor->u.items_storage[i];
+				if (static_cast<int32>(it.nameid) != r.id || it.amount <= 0)
+					continue;
+				const int32 n = std::min(need, static_cast<int32>(it.amount));
+				if (take_from(sd, stor, i, n) != 0) {
+					bagfull = true;  // mochila sem espaco/peso: para de vez
+					break;
+				}
+				restocked += n;
+				need -= n;
+			}
+			if (need > 0 && !bagfull)
+				next = true;
+			else
+				t.restock = false;
+		}
+		if (next && (t.store || t.restock))
+			++t.at;
+		else
+			t.at = t.chain.size();
 	}
-	return got;
+	if (stor == &sd->premiumStorage && stor->dirty)
+		storage_premiumStorage_save(sd);
+}
+
+/// Segue o trabalho: tudo que esta em memoria roda agora; a primeira pagina que falta e pedida
+/// ao char-server (o resto continua quando ela chegar). Devolve a pagina pedida (0 = terminou).
+int32 continue_job(map_session_data* sd, std::vector<Task>& tasks, int32& stored, int32& restocked) {
+	for (int32 guard = 0; guard < MAX_PAGES * 4; ++guard) {
+		int32 page = 0;
+		for (const Task& t : tasks)
+			if (t.at < t.chain.size()) {
+				page = t.chain[t.at];
+				break;
+			}
+		if (page == 0)
+			return 0;
+		if (s_storage* stor = page_storage(sd, page)) {
+			run_page(sd, stor, page, tasks, stored, restocked);
+			continue;
+		}
+		// Com uma pagina extra aberta na tela, o espaco dela esta ocupado: tenta no proximo ciclo.
+		if (sd->state.storage_flag == 3)
+			return 0;
+		if (!intif_storage_request(sd, TABLE_STORAGE, static_cast<uint8>(page - 1), STOR_MODE_ALL))
+			return 0;
+		return page;
+	}
+	return 0;
 }
 
 }  // namespace
+
+bool autoitens_premium_received(map_session_data* sd, const s_storage* p) {
+	if (sd == nullptr || p == nullptr)
+		return false;
+	auto j = g_jobs.find(sd->status.account_id);
+	if (j == g_jobs.end() || j->second.waiting != p->stor_id + 1)
+		return false;  // nao foi o Auto Store que pediu: o rAthena abre normalmente
+	Job job = std::move(j->second);
+	g_jobs.erase(j);
+	// O jogador abriu outra pagina enquanto isto vinha: nao pisa nela (tenta no proximo ciclo).
+	if (sd->state.storage_flag == 3)
+		return true;
+	s_storage* ps = &sd->premiumStorage;
+	// Em memoria e mais novo que o banco (alterado e ainda nao salvo): fica com o de memoria.
+	if (!(ps->stor_id == p->stor_id && ps->dirty))
+		memcpy(ps, p, sizeof(*ps));
+	ps->state.put = 1;
+	ps->state.get = 1;
+	const char* prev = g_mod;
+	g_mod = MOD_STORE;
+	const int32 st0 = job.stored, rs0 = job.restocked;
+	run_page(sd, ps, p->stor_id + 1, job.tasks, job.stored, job.restocked);
+	const int32 wait = continue_job(sd, job.tasks, job.stored, job.restocked);
+	g_mod = prev;
+	if (job.stored > st0 || job.restocked > rs0) {
+		char msg[CHAT_SIZE_MAX];
+		safesnprintf(msg, sizeof(msg), "Auto Store: guardou %d, repos %d (paginas extras).", job.stored - st0, job.restocked - rs0);
+		clif_displaymessage(sd->fd, msg);
+	}
+	if (wait) {
+		job.waiting = wait;
+		job.since = gettick();
+		g_jobs[sd->status.account_id] = std::move(job);
+	}
+	return true;
+}
 
 bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const char** why) {
 	g_mod = MOD_STORE;
@@ -726,38 +922,37 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 		g_mod = MOD;
 		return false;
 	}
+	auto j = g_jobs.find(sd->status.account_id);
+	if (j != g_jobs.end()) {
+		if (DIFF_TICK(gettick(), j->second.since) < 15000) {
+			g_mod = MOD;
+			return true;  // esperando uma pagina extra chegar
+		}
+		g_jobs.erase(j);  // o char-server nao respondeu: recomeca
+	}
+	const std::vector<int32> order = page_order(sd);
+	std::vector<Task> tasks;
 	for (const StoreRule& r : store_rules(sd)) {
 		if (!r.on)
 			continue;
 		const int32 have = inv_have(sd, r.id);
+		bool st = false, rs = false;
 		if (r.mode == 0 || r.mode == 2) {
 			// Guardar e repor: guardar nunca deixa menos que o "repor ate" (senao repunha logo depois)
 			const int32 floor = r.mode == 2 ? std::max(r.keep, r.rmin) : r.keep;
-			if (have <= r.trig || have <= floor) {
-				if (r.mode == 2 && have < r.rmin)
-					restocked += restock(sd, r.id, r.rmin - have);
-				continue;
-			}
-			int32 left = have - floor;
-			for (int32 i = MAX_INVENTORY - 1; i >= 0 && left > 0; --i) {
-				const item& it = inv(sd, i);
-				if (static_cast<int32>(it.nameid) != r.id || it.equip || it.amount <= 0)
-					continue;
-				const int32 n = std::min(left, static_cast<int32>(it.amount));
-				const int32 res = autoitens_storage_put(sd, i, n);
-				if (res == 2)
-					break;  // armazem cheio / pilha no limite
-				if (res == 0) {
-					stored += n;
-					left -= n;
-				}
-			}
-		} else {
-			if (have >= r.trig)
-				continue;
-			restocked += restock(sd, r.id, r.trig - have);
+			if (have > r.trig && have > floor)
+				st = true;
+			else if (r.mode == 2 && have < r.rmin)
+				rs = true;
+		} else if (have < r.trig) {
+			rs = true;
 		}
+		if (st || rs)
+			tasks.push_back({ r, chain_of(order, r.page), 0, st, rs });
 	}
+	const int32 wait = continue_job(sd, tasks, stored, restocked);
+	if (wait)
+		g_jobs[sd->status.account_id] = { std::move(tasks), wait, gettick(), 0, 0 };
 	g_mod = MOD;
 	return true;
 }
@@ -791,12 +986,12 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 	auto arg = [&](size_t i) { return i < a.size() ? a[i] : std::string(); };
 
 	if (op == "list") {
-		// ok|<ligado>|<so perto de Kafra>|<perto de uma Kafra agora>|id:gatilho:manter:ativa:modo:escopo:repor,...
+		// ok|<ligado>|<so perto de Kafra>|<perto de uma Kafra agora>|id:gatilho:manter:ativa:modo:escopo:repor:pagina,...
 		std::string out = "ok|" + std::to_string(ms_int(sd, 0, "autostore.enabled")) + "|" + std::to_string(ms_int(sd, 0, "autostore.kafra"))
 			+ "|" + (near_kafra(sd) ? "1" : "0") + "|";
 		for (const StoreRule& r : store_rules(sd))
 			out += std::to_string(r.id) + ":" + std::to_string(r.trig) + ":" + std::to_string(r.keep) + ":" + (r.on ? "1" : "0") + ":"
-				+ std::to_string(r.mode) + ":" + std::to_string(r.scope) + ":" + std::to_string(r.rmin) + ",";
+				+ std::to_string(r.mode) + ":" + std::to_string(r.scope) + ":" + std::to_string(r.rmin) + ":" + std::to_string(r.page) + ",";
 		reply(sd, req, out);
 	} else if (op == "inventory") {
 		// id:quantidade:tipo (somado por item; equipados fora)
@@ -848,13 +1043,15 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 			reply(sd, req, "ok|" + arg(2));
 		}
 	} else if (op == "set") {
-		// set <id> <gatilho> <manter> <ativa> <escopo> <modo> [<repor>]   (repor: so no modo 2)
-		int64 id = 0, trig = 0, keep = 0, rmin = 0;
+		// set <id> <gatilho> <manter> <ativa> <escopo> <modo> [<repor> [<pagina>]]   (repor: so vale no modo 2)
+		int64 id = 0, trig = 0, keep = 0, rmin = 0, page = 1;
 		const std::string flag = arg(5), scin = arg(6), md = arg(7).empty() ? "0" : arg(7);
 		if (!is_number(arg(2), id) || item_of(id) == nullptr || !is_number(arg(3), trig) || trig < 0 || trig > 100000
 			|| !is_number(arg(4), keep) || keep < 0 || keep > 100000 || (flag != "0" && flag != "1")
 			|| (scin != "0" && scin != "1" && scin != "2") || (md != "0" && md != "1" && md != "2")) {
 			reply(sd, req, "err|ID ou quantidades invalidas.");
+		} else if (!arg(9).empty() && (!is_number(arg(9), page) || page < 1 || page > 20)) {
+			reply(sd, req, "err|Pagina do armazem invalida (1 a 20).");
 		} else if (md == "2" && (!is_number(arg(8), rmin) || rmin < 1 || rmin > trig)) {
 			reply(sd, req, "err|Guardar e repor: \"repor ate\" precisa ser de 1 ate o \"guardar quando tiver mais que\" (senao guarda e repoe sem parar).");
 		} else {
@@ -867,7 +1064,7 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 					if (o != sc)
 						ms_del(sd, o, key);
 				const std::string val = std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag + ":" + md
-					+ (md == "2" ? ":" + std::to_string(rmin) : std::string());
+					+ ":" + std::to_string(md == "2" ? rmin : 0) + ":" + std::to_string(page);
 				if (!ms_set_str(sd, sc, key, val))
 					reply(sd, req, "err|Nao foi possivel salvar a regra: o espaco de regras deste escopo encheu (use outro escopo ou apague regras antigas).");
 				else
@@ -889,6 +1086,19 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 		const bool ran = autostore_run(sd, st, rs, &why);
 		g_mod = MOD_STORE;
 		reply(sd, req, "ok|" + std::to_string(st) + "|" + std::to_string(rs) + "|" + (ran ? "" : why));
+	} else if (op == "pages") {
+		// pages <1,2,5,...>: ordem das paginas visiveis na janela da Kafra (transbordo do Guardar)
+		const std::string v = arg(2);
+		bool okv = !v.empty() && v.size() < 80;
+		for (char ch : v)
+			if (!((ch >= '0' && ch <= '9') || ch == ','))
+				okv = false;
+		if (!okv) {
+			reply(sd, req, "err|Lista de paginas invalida.");
+		} else {
+			ms_set_str(sd, 1, "autostore.pages", v);
+			reply(sd, req, "ok|" + v);
+		}
 	} else if (op == "ignores") {
 		std::string out = "ok|";
 		for (const std::string& k : ms_keys(sd, 0, "autostore.ignore"))

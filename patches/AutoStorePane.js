@@ -34,6 +34,24 @@ let bag = [];              // [{ id, n }]
 let stor = [];             // [{ id, n }]
 
 const $ = s => box?.querySelector(s);
+
+// Paginas da Kafra (StoragePages.js, no client): ordem/nomes das paginas visiveis. Pagina 1 =
+// armazem principal; o servidor transborda o Guardar para as paginas seguintes dessa ordem.
+function storagePages() {
+	let pref = null;
+	try { pref = JSON.parse(localStorage.getItem('StoragePages') || 'null'); } catch (_e) { pref = null; }
+	const list = Array.isArray(pref?.list) && pref.list.length ? pref.list.map(Number).filter(n => n >= 1 && n <= 20) : [1];
+	if (!list.includes(1)) list.unshift(1);
+	const meta = pref?.meta || {};
+	return { list, name: n => meta[n]?.name || `Storage ${n}` };
+}
+let pagesSent = '';
+async function syncPages() {
+	const csv = storagePages().list.join(',');
+	if (csv === pagesSent) return;
+	await request(`pages ${csv}`);
+	pagesSent = csv;
+}
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 const nameOf = id => DB.getItemInfo(id)?.identifiedDisplayName || `Item #${id}`;
 
@@ -95,6 +113,7 @@ const parseItems = body => body.split(',').filter(Boolean).map(e => {
 }).filter(x => x.id > 0);
 
 async function sync() {
+	await syncPages().catch(() => {});
 	const body = await request('list');
 	const p = body.split('|');
 	setEnabled(p[0] === '1');
@@ -102,8 +121,8 @@ async function sync() {
 	nearKafra = p[2] === '1';
 	rules.clear();
 	for (const e of (p[3] || '').split(',').filter(Boolean)) {
-		const [id, trigger, keep, active, mode, scope, rmin] = e.split(':').map(Number);
-		if (id > 0) rules.set(id, { id, trigger, keep, active: active === 1, mode: mode === 1 || mode === 2 ? mode : 0, scope, rmin: rmin || 0 });
+		const [id, trigger, keep, active, mode, scope, rmin, page] = e.split(':').map(Number);
+		if (id > 0) rules.set(id, { id, trigger, keep, active: active === 1, mode: mode === 1 || mode === 2 ? mode : 0, scope, rmin: rmin || 0, page: page >= 1 && page <= 20 ? page : 1 });
 	}
 	ignores.clear();
 	for (const x of (await request('ignores')).split(',')) if (Number(x) > 0) ignores.add(Number(x));
@@ -126,6 +145,7 @@ let loadedState = false;
 /** Chamado pelo ciclo de 8 s da janela: guarda/repõe e devolve o texto para o chat (ou ''). */
 export async function storeTick() {
 	if (!getAsk()) return '';
+	await syncPages().catch(() => {});
 	const p = (await request('tick')).split('|');
 	const was = enabled;
 	setEnabled(p[2] !== 'desligado');
@@ -139,13 +159,26 @@ export async function storeTick() {
 	return `Auto Store: ${parts.join(' · ')}.`;
 }
 
+/** Botão "Executar" da janela da Kafra: guarda/repõe agora e devolve a frase para mostrar. */
+export async function runNow() {
+	if (!getAsk()) return 'Auto Store indisponível.';
+	await syncPages().catch(() => {});
+	const p = (await request('tick')).split('|');
+	if (p[2] === 'desligado') setEnabled(false);
+	const s = Number(p[0]) || 0, r = Number(p[1]) || 0;
+	if (box?.isConnected) refresh(true);
+	if (p[2]) return `Auto Store não executou: ${p[2]}.`;
+	return s || r ? `Guardou ${fmt(s)}, repôs ${fmt(r)}.` : 'Nada para guardar ou repor agora.';
+}
+
 // ---------------------------------------------------------------------------
 // Desenho
 // ---------------------------------------------------------------------------
 function ruleText(r) {
-	if (r.mode === 1) return `Repõe do armazém até ${fmt(r.trigger)} na mochila`;
-	if (r.mode === 2) return `Guarda o que passar de ${fmt(r.trigger)} (mantém ${fmt(Math.max(r.keep, r.rmin))}) · repõe até ${fmt(r.rmin)}`;
-	return `Guarda o que passar de ${fmt(r.trigger)}, mantém ${fmt(r.keep)}`;
+	const pg = ` · ${storagePages().name(r.page || 1)}`;
+	if (r.mode === 1) return `Repõe do armazém até ${fmt(r.trigger)} na mochila${pg}`;
+	if (r.mode === 2) return `Guarda o que passar de ${fmt(r.trigger)} (mantém ${fmt(Math.max(r.keep, r.rmin))}) · repõe até ${fmt(r.rmin)}${pg}`;
+	return `Guarda o que passar de ${fmt(r.trigger)}, mantém ${fmt(r.keep)}${pg}`;
 }
 const MODE_TAG = ['GUARDAR', 'REPOR', 'GUARDAR E REPOR'];
 
@@ -249,6 +282,15 @@ function openEditor(id, mode = 0) {
 	$('.st-keep').value = String(r ? r.keep : 0);
 	$('.st-rmin').value = String(r?.rmin || (r ? Math.max(1, Math.floor(r.keep / 2)) : 1));
 	$('.st-scope').value = String(r ? r.scope : 2);
+	const pages = storagePages();
+	const pageSel = $('.st-page');
+	const want = r ? (r.page || 1) : 1;
+	pageSel.replaceChildren(...[...new Set([...pages.list, want])].map(n => {
+		const o = el('option', '', `${n} · ${pages.name(n)}`);
+		o.value = String(n);
+		return o;
+	}));
+	pageSel.value = String(want);
 	$('.st-active').checked = r ? r.active : true;
 	drawEditor();
 	$('.st-trigger').focus();
@@ -273,7 +315,7 @@ async function act(fn, ok) {
 }
 
 function saveRule(r) {
-	return act(() => request(`set ${r.id} ${r.trigger} ${r.keep} ${r.active ? 1 : 0} ${r.scope} ${r.mode}${r.mode === 2 ? ` ${r.rmin}` : ''}`), 'Regra salva.');
+	return act(() => request(`set ${r.id} ${r.trigger} ${r.keep} ${r.active ? 1 : 0} ${r.scope} ${r.mode} ${r.mode === 2 ? r.rmin : 0} ${r.page || 1}`), 'Regra salva.');
 }
 
 function saveEditor() {
@@ -289,7 +331,8 @@ function saveEditor() {
 	if (!Number.isFinite(trigger) || !Number.isFinite(keep) || !Number.isFinite(rmin)) { status('Use números de 0 a 100000.', 'error'); return; }
 	if (mode === 1 && trigger < 1) { status('Repor até: pelo menos 1.', 'error'); return; }
 	if (mode === 2 && (rmin < 1 || rmin > trigger)) { status('"Repor até" precisa ser de 1 até o "Guardar quando tiver mais que" (senão guarda e repõe sem parar).', 'error'); return; }
-	const r = { id: editor.id, trigger, keep, active: $('.st-active').checked, scope: Number($('.st-scope').value), mode, rmin };
+	const page = Number($('.st-page').value) || 1;
+	const r = { id: editor.id, trigger, keep, active: $('.st-active').checked, scope: Number($('.st-scope').value), mode, rmin, page };
 	editor = null;
 	saveRule(r);
 }
@@ -355,6 +398,7 @@ const HTML = `
 			<label class="st-l-trigger">Guardar quando tiver mais que<input type="text" class="st-trigger" inputmode="numeric"></label>
 			<label class="st-l-keep">Manter na mochila<input type="text" class="st-keep" inputmode="numeric"></label>
 			<label class="st-l-rmin" hidden>Repor até (quando tiver menos)<input type="text" class="st-rmin" inputmode="numeric"></label>
+			<label title="Página da Kafra onde guardar e de onde repor. Cheia, o item vai para as páginas seguintes (na ordem da barra lateral da Kafra).">Página do armazém<select class="st-page"></select></label>
 			<label>Aplicar em<select class="st-scope">
 				<option value="2">Este personagem</option>
 				<option value="1">Toda a conta</option>

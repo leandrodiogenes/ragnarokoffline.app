@@ -8,7 +8,7 @@
 /* Tamanho inicial (SEM !important: o resize 2D grava inline e precisa vencer;
  * um :host com !important venceria o inline e travaria o redimensionamento). */
 :host {
-	width: 430px;
+	width: 620px;
 	height: 500px;
 	min-width: 300px;
 	min-height: 320px;
@@ -108,7 +108,6 @@
 	background: #fff !important;
 	color: #1d2a40 !important;
 	font: 11px Tahoma, Arial, sans-serif !important;
-	cursor: pointer !important;
 	outline: none !important;
 }
 #Storage .st-sort:focus { border-color: #5f84c8 !important; }
@@ -163,7 +162,6 @@
 	background: #dde3ee !important;
 	color: #4a5578 !important;
 	font: 11px Tahoma, Arial, sans-serif !important;
-	cursor: pointer !important;
 }
 #Storage .tabs button:hover { background: #e9eef7 !important; }
 #Storage .tabs button.selected {
@@ -323,10 +321,108 @@
 	width: 18px !important;
 	height: 18px !important;
 	opacity: .9 !important;
-	cursor: nwse-resize !important;
 	z-index: 30 !important;
 	touch-action: none !important;
 }
 #Storage .footer .close {
 	filter: none !important;
 }
+
+/* ── Paginas do deposito (mod storage-pages): barra lateral (StoragePages.js) ── */
+#Storage .sp-body { flex: 1 1 auto !important; min-height: 0 !important; display: flex !important; }
+#Storage .sp-main { flex: 1 1 auto !important; min-width: 0 !important; display: flex !important; flex-direction: column !important; }
+#Storage .sp-side {
+	flex: 0 0 172px !important; width: 172px !important; display: flex !important; flex-direction: column !important;
+	background: #f3f5f9 !important; border-right: 1px solid #bdc7d9 !important; min-height: 0 !important;
+}
+#Storage .sp-side.folded { flex-basis: 42px !important; width: 42px !important; }
+#Storage .sp-head {
+	display: flex !important; align-items: center !important; justify-content: space-between !important;
+	padding: 7px 6px 5px 10px !important; font: bold 10px Tahoma, Arial, sans-serif !important;
+	letter-spacing: .08em !important; color: #8a93a6 !important; text-transform: uppercase !important;
+}
+#Storage .sp-fold { border: none !important; background: none !important; color: #8a93a6 !important; font: bold 13px Tahoma !important; padding: 0 3px !important; }
+#Storage .sp-fold:hover { color: #2f66c8 !important; }
+#Storage .sp-list { flex: 1 1 auto !important; min-height: 0 !important; overflow-y: auto; padding: 0 6px !important; scrollbar-width: thin; }
+#Storage .sp-pg {
+	display: flex !important; align-items: center !important; gap: 7px !important; padding: 5px 6px !important;
+	margin-bottom: 2px !important; border-radius: 6px !important; border: 1px solid transparent !important; user-select: none !important;
+}
+#Storage .sp-pg:hover { background: #e4eaf4 !important; }
+#Storage .sp-pg.on { background: #fff !important; border-color: #b7c4dc !important; box-shadow: 0 1px 3px rgba(40, 50, 70, .12) !important; }
+#Storage .sp-n {
+	flex: 0 0 auto !important; width: 22px !important; height: 22px !important; border-radius: 5px !important; box-sizing: border-box !important;
+	display: flex !important; align-items: center !important; justify-content: center !important;
+	font: bold 10.5px Tahoma, Arial, sans-serif !important; color: #fff !important;
+}
+#Storage .sp-n.ic { background: #fff !important; border: 2px solid !important; }
+#Storage .sp-n img { width: 24px !important; height: 24px !important; image-rendering: pixelated; }
+#Storage .sp-t { flex: 1 1 auto !important; min-width: 0 !important; }
+#Storage .sp-name { font: 11.5px Tahoma, Arial, sans-serif !important; color: #2b3140 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+#Storage .sp-pg.on .sp-name { color: #2f66c8 !important; font-weight: bold !important; }
+#Storage .sp-meta { display: flex !important; align-items: center !important; gap: 4px !important; margin-top: 2px !important; }
+#Storage .sp-bar { flex: 1 1 auto !important; height: 3px !important; border-radius: 2px !important; background: #d5dbe6 !important; overflow: hidden !important; }
+#Storage .sp-bar i { display: block !important; height: 100% !important; background: #6f8fcf !important; }
+#Storage .sp-bar i.full { background: #c8573f !important; }
+#Storage .sp-meta small { font: 9px Tahoma, Arial, sans-serif !important; color: #8a93a6 !important; }
+#Storage .sp-edit {
+	width: 100% !important; box-sizing: border-box !important; font: 11.5px Tahoma, Arial, sans-serif !important;
+	border: 1px solid #5f84c8 !important; border-radius: 4px !important; padding: 1px 4px !important; outline: none !important;
+	background: #fff !important; color: #1d2a40 !important;
+}
+#Storage .sp-add {
+	flex: 0 0 auto !important; margin: 4px 6px 8px !important; padding: 6px !important; border: 1px dashed #9baac2 !important;
+	border-radius: 6px !important; background: transparent !important; color: #5d6880 !important; font: 11px Tahoma, Arial, sans-serif !important;
+}
+#Storage .sp-add:hover { background: #e4eaf4 !important; color: #2f66c8 !important; border-color: #5f84c8 !important; }
+#Storage .sp-side.folded .sp-head span,
+#Storage .sp-side.folded .sp-t,
+#Storage .sp-side.folded .sp-add .lbl { display: none !important; }
+#Storage .sp-side.folded .sp-head { justify-content: center !important; padding: 7px 0 5px !important; }
+#Storage .sp-side.folded .sp-pg { justify-content: center !important; padding: 5px 0 !important; }
+#Storage .sp-side.folded .sp-add { margin: 4px !important; padding: 5px 0 !important; }
+
+/* menu de contexto + seletor de icone (absolute dentro do #Storage) */
+#Storage .sp-menu, #Storage .sp-picker {
+	position: absolute !important; z-index: 1001 !important; background: #fff !important; border: 1px solid #9baac2 !important;
+	border-radius: 6px !important; box-shadow: 0 6px 18px rgba(0, 0, 0, .25) !important; padding: 3px !important;
+	font: 11.5px Tahoma, Arial, sans-serif !important; color: #2b3140 !important;
+}
+#Storage .sp-menu { min-width: 160px !important; }
+#Storage .sp-mi { padding: 5px 10px !important; border-radius: 4px !important; }
+#Storage .sp-mi:hover { background: #e4eaf4 !important; color: #2f66c8 !important; }
+#Storage .sp-mi.off { opacity: .4 !important; background: none !important; color: #2b3140 !important; }
+#Storage .sp-menu hr { border: none !important; border-top: 1px solid #e0e5ee !important; margin: 3px 0 !important; }
+#Storage .sp-sw { display: flex !important; gap: 4px !important; padding: 5px 10px !important; }
+#Storage .sp-sw i { width: 14px !important; height: 14px !important; border-radius: 4px !important; }
+#Storage .sp-sw i.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3px #2b3140 !important; }
+#Storage .sp-picker { width: 240px !important; padding: 6px !important; }
+#Storage .sp-ph { font-weight: bold !important; color: #7a5a1e !important; margin: 0 2px 5px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+#Storage .sp-ps {
+	width: 100% !important; box-sizing: border-box !important; height: 25px !important; padding: 0 9px !important;
+	border: 1px solid #9baac2 !important; border-radius: 12px !important; font: 11px Tahoma, Arial, sans-serif !important;
+	outline: none !important; background: #fff !important; color: #1d2a40 !important;
+}
+#Storage .sp-pr { max-height: 220px !important; overflow-y: auto; margin-top: 5px !important; scrollbar-width: thin; }
+#Storage .sp-po { display: flex !important; align-items: center !important; gap: 6px !important; padding: 3px 5px !important; border-radius: 4px !important; }
+#Storage .sp-po:hover { background: #e4eaf4 !important; }
+#Storage .sp-po img { width: 24px !important; height: 24px !important; flex: 0 0 auto !important; }
+#Storage .sp-po span { flex: 1 1 auto !important; min-width: 0 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+#Storage .sp-po small { color: #8a93a6 !important; font-size: 9.5px !important; }
+#Storage .sp-pe { padding: 8px !important; color: #8a93a6 !important; text-align: center !important; }
+
+/* ── Barra de titulo: Executar / Auto Store / X (o close de baixo sai) ── */
+#Storage .footer .close { display: none !important; }
+#Storage .sp-tb { margin-left: auto !important; margin-right: 6px !important; display: flex !important; align-items: center !important; gap: 4px !important; min-width: 0 !important; }
+#Storage .sp-tbmsg { font: 10.5px Tahoma, Arial, sans-serif !important; color: #5d6880 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 260px !important; margin-right: 4px !important; }
+#Storage .sp-tbb {
+	height: 22px !important; padding: 0 9px !important; border: 1px solid #9baac2 !important; border-radius: 11px !important;
+	background: #fff !important; color: #3a455c !important; font: bold 10.5px Tahoma, Arial, sans-serif !important; white-space: nowrap !important;
+}
+#Storage .sp-tbb:hover { border-color: #5f84c8 !important; color: #2f66c8 !important; }
+#Storage .sp-tbb:disabled { opacity: .5 !important; }
+#Storage .sp-x {
+	width: 22px !important; height: 22px !important; padding: 0 !important; border: 1px solid transparent !important; border-radius: 5px !important;
+	background: transparent !important; color: #6b7385 !important; font: bold 13px Tahoma, Arial, sans-serif !important; line-height: 20px !important;
+}
+#Storage .sp-x:hover { background: #c8573f !important; border-color: #c8573f !important; color: #fff !important; }

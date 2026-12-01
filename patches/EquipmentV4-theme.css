@@ -151,7 +151,6 @@
 	padding: 0 6px !important;
 	font-size: 9px !important;
 	color: #3a455c !important;
-	cursor: pointer !important;
 }
 #EquipmentV4 .footer .switch_equip:hover,
 #EquipmentV4 .footer .remove_equip:hover { background: #fff !important; }

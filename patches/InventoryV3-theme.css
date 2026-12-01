@@ -119,7 +119,6 @@
 	background: #fff !important;
 	color: #3a455c !important;
 	font: 11px Tahoma, Arial, sans-serif !important;
-	cursor: pointer !important;
 	outline: none !important;
 }
 #InventoryV3 .inv-sort:focus { border-color: #5f84c8 !important; }
@@ -192,7 +191,6 @@
 	width: 16px !important;
 	height: 16px !important;
 	opacity: .9 !important;
-	cursor: nwse-resize !important;
 	z-index: 20 !important;
 	pointer-events: auto !important;
 }

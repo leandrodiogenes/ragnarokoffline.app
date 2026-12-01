@@ -227,3 +227,128 @@ def apply(root, rb):
 
         storage_common.write_text(_sc + "\n/* storage-grid */\n")
         print("added storage grid search + sort + count")
+
+    _apply_slot_order(storage_common)
+    _apply_pages(root, rb, storage_common)
+
+
+def _apply_slot_order(storage_common):
+    """Item depositado com a janela aberta ia pro FIM do grid (depois dos .slot
+    vazios). Agora entra no lugar do 1o slot vazio; sem slot (carga em lote,
+    que limpa o grid), anexa e agenda um _stFillEmpties unico por frame."""
+    _sc = storage_common.read_text()
+    if "/* storage-slot-order */" in _sc:
+        print("StorageCommon.js already inserts items before the empty slots")
+        return
+    anc = "\t\t\tif (content) {\n\t\t\t\tcontent.appendChild(itemEl);\n\t\t\t}\n"
+    if _sc.count(anc) != 1:
+        sys.exit("StorageCommon.js: addItemSub append anchor not unique for slot order")
+    fix = (
+        "\t\t\tif (content) {\n"
+        "\t\t\t\tconst _stSlot = content.querySelector('.slot');\n"
+        "\t\t\t\tif (_stSlot) {\n"
+        "\t\t\t\t\tcontent.replaceChild(itemEl, _stSlot);\n"
+        "\t\t\t\t} else {\n"
+        "\t\t\t\t\tcontent.appendChild(itemEl);\n"
+        "\t\t\t\t\tif (!Component._stFillRaf) {\n"
+        "\t\t\t\t\t\tComponent._stFillRaf = requestAnimationFrame(() => { Component._stFillRaf = 0; _stFillEmpties(); });\n"
+        "\t\t\t\t\t}\n"
+        "\t\t\t\t}\n"
+        "\t\t\t}\n"
+    )
+    _sc = _sc.replace(anc, fix, 1)
+    # item retirado: o grid encolhe 1; completa os slots vazios de novo
+    anc_rm = "\t\tif (el) {\n\t\t\tel.remove();\n\t\t}\n"
+    if _sc.count(anc_rm) != 1:
+        sys.exit("StorageCommon.js: removeItem anchor not unique for slot order")
+    _sc = _sc.replace(anc_rm, (
+        "\t\tif (el) {\n"
+        "\t\t\tel.remove();\n"
+        "\t\t\tif (!Component._stFillRaf) {\n"
+        "\t\t\t\tComponent._stFillRaf = requestAnimationFrame(() => { Component._stFillRaf = 0; _stFillEmpties(); });\n"
+        "\t\t\t}\n"
+        "\t\t}\n"
+    ), 1)
+    storage_common.write_text(_sc + "\n/* storage-slot-order */\n")
+    print("StorageCommon.js inserts new items before the empty slots")
+
+
+# ---- Paginas do deposito (mod storage-pages) ----
+# Barra lateral (patches/StoragePages.js): nomes/icones/cores/ordem no client,
+# pagina 1 = openstorage, pagina n = openstorage2 ID n-1 via "@kafrapage n".
+# A pagina ativa e decidida 1x por abertura (ver o cabecalho do StoragePages.js).
+
+
+def _apply_pages(root, rb, storage_common):
+    comp_dir = rb / "src/UI/Components/Storage"
+    (comp_dir / "StoragePages.js").write_text((root / "patches" / "StoragePages.js").read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    print("copied StoragePages.js")
+
+    _sc = storage_common.read_text()
+    if "/* storage-pages */" in _sc:
+        print("StorageCommon.js already has storage pages")
+    else:
+        def rep(anchor, new, what):
+            nonlocal _sc
+            if _sc.count(anchor) != 1:
+                sys.exit(f"StorageCommon.js: {what} anchor not unique for storage pages")
+            _sc = _sc.replace(anchor, new, 1)
+
+        imp = "import WheelSteps from 'UI/WheelSteps.js';\n"
+        rep(imp, imp + "import { installPages } from './StoragePages.js';\n", "import")
+        mk = "\tconst Component = new GUIComponent(name, cssText);\n"
+        rep(mk, mk + "\tinstallPages(Component); /* storage-pages */\n", "component")
+        ini = "\t\t_stApplySize();\n"
+        rep(ini, "\t\tComponent.stInit(root);\n" + ini, "init")
+        app = "\tComponent.onAppend = function onAppend() {\n\t\tthis.ui.show();\n"
+        rep(app, app + "\t\tComponent.stOnAppend();\n", "onAppend")
+        rmv = "\tComponent.onRemove = function onRemove() {\n"
+        rep(rmv, rmv + "\t\tComponent.stOnRemove();\n", "onRemove")
+        storage_common.write_text(_sc + "\n/* storage-pages */\n")
+        print("wired the storage page sidebar into StorageCommon.js")
+
+    engine = rb / "src/Engine/MapEngine/Storage.js"
+    _se = engine.read_text()
+    if "storage-pages" in _se:
+        print("MapEngine/Storage.js already reports storage pages")
+        return
+
+    def erep(anchor, new, what):
+        nonlocal _se
+        if _se.count(anchor) != 1:
+            sys.exit(f"MapEngine/Storage.js: {what} anchor not unique for storage pages")
+        _se = _se.replace(anchor, new, 1)
+
+    erep("\tif (!(Storage.__loaded && Storage.__active)) {\n\t\tStorage.append();\n",
+         "\tconst _spFresh = !(Storage.__loaded && Storage.__active); /* storage-pages */\n"
+         "\tif (_spFresh) {\n\t\tStorage.append();\n", "onStorageInfo fresh")
+    erep("\tStorage.setItemInfo(pkt.curCount, pkt.maxCount);\n",
+         "\tconst _spUi = Storage.getUI && Storage.getUI();\n"
+         "\tif (_spUi && typeof _spUi.stOnOpen === 'function') {\n"
+         "\t\tif (_spFresh) { _spUi.stOnOpen(); }\n"
+         "\t\t_spUi.stOnCount(pkt.curCount, pkt.maxCount);\n"
+         "\t}\n"
+         "\tStorage.setItemInfo(pkt.curCount, pkt.maxCount);\n", "setItemInfo")
+    # inicio da lista de um deposito: se a janela ainda esta aberta (outra pagina), fecha
+    # ANTES (nao mistura itens e a contagem seguinte reabre como janela nova); depois diz
+    # qual pagina e esta.
+    erep("function onItemListSet(pkt) {\n",
+         "function onItemListSet(pkt) {\n"
+         "\tif (pkt.invType === 2) {\n"
+         "\t\tconst _spUi = Storage.getUI && Storage.getUI();\n"
+         "\t\tif (_spUi && typeof _spUi.stOnListName === 'function') {\n"
+         "\t\t\t_spUi.stTrace('listset', String(pkt.name) + (Storage.__active ? ' (ativa)' : ''));\n"
+         "\t\t\tif (Storage.__loaded && Storage.__active) { Storage.remove(); itemBuffer = []; }\n"
+         "\t\t\t_spUi.stOnListName(pkt.name);\n"
+         "\t\t}\n"
+         "\t}\n", "onItemListSet")
+    erep("function onStorageClose() {\n",
+         "function onStorageClose() {\n"
+         "\tconst _spUi = Storage.getUI && Storage.getUI();\n"
+         "\tif (_spUi && _spUi.stTrace) { _spUi.stTrace('srvclose'); }\n", "onStorageClose")
+    erep("\titemBuffer = itemBuffer.concat(pkt.ItemInfo || pkt.itemInfo);\n",
+         "\titemBuffer = itemBuffer.concat(pkt.ItemInfo || pkt.itemInfo);\n"
+         "\tconst _spUi = Storage.getUI && Storage.getUI();\n"
+         "\tif (_spUi && _spUi.stTrace) { _spUi.stTrace('items', itemBuffer.length); }\n", "onStorageList")
+    engine.write_text(_se)
+    print("MapEngine/Storage.js reports storage pages")
