@@ -123,7 +123,7 @@
 #MercadoWindow .mw-dname { font: bold 14px Georgia, serif; color: #ffe3a3; }
 #MercadoWindow .mw-dsum { margin-left: auto; color: #9d9583; }
 #MercadoWindow .mw-ohead, #MercadoWindow .mw-orow {
-	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 50px 100px 150px; align-items: center; gap: 8px;
+	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 50px 100px 230px; align-items: center; gap: 8px;
 }
 #MercadoWindow .mw-ohead span:nth-child(4), #MercadoWindow .mw-ohead span:nth-child(5),
 #MercadoWindow .mw-orow > :nth-child(4), #MercadoWindow .mw-orow > :nth-child(5) { text-align: right; }

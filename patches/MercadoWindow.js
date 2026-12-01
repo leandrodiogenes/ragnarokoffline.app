@@ -523,22 +523,27 @@ function drawOffers() {
 		qty.min = '1';
 		qty.max = String(o.qty);
 		qty.value = '1';
-		const btn = el('button', 'mw-btn buy', 'Comprar');
-		let armed = 0;
-		btn.addEventListener('click', () => {
-			const q = Math.max(1, Math.min(o.qty, Math.floor(+qty.value || 1)));
-			const cost = q * o.price;
-			// confirmação no próprio botão (2 cliques), sem diálogo
-			if (!armed) {
-				armed = setTimeout(() => { armed = 0; btn.classList.remove('confirm'); btn.textContent = 'Comprar'; }, 3500);
-				btn.classList.add('confirm');
-				btn.textContent = `${fmt(cost)} z?`;
-				return;
-			}
-			clearTimeout(armed);
-			armed = 0;
-			buy(o, q);
-		});
+		// confirmação no próprio botão (2 cliques), sem diálogo
+		const armedBtn = (label, getQty) => {
+			const b = el('button', 'mw-btn buy', label);
+			let armed = 0;
+			b.addEventListener('click', () => {
+				const q = getQty();
+				if (!armed) {
+					armed = setTimeout(() => { armed = 0; b.classList.remove('confirm'); b.textContent = label; }, 3500);
+					b.classList.add('confirm');
+					b.textContent = `${fmt(q * o.price)} z?`;
+					return;
+				}
+				clearTimeout(armed);
+				armed = 0;
+				buy(o, q);
+			});
+			return b;
+		};
+		const btn = armedBtn('Comprar', () => Math.max(1, Math.min(o.qty, Math.floor(+qty.value || 1))));
+		const btnAll = armedBtn(`Tudo (${fmt(o.qty)})`, () => o.qty);
+		btnAll.title = `Comprar as ${fmt(o.qty)} unidades por ${fmt(o.qty * o.price)} z`;
 		const buyBox = el('span', 'mw-buy');
 		if (o.person === 0) {
 			// seu próprio anúncio: só aparece (não dá para comprar de si mesmo)
@@ -546,6 +551,7 @@ function drawOffers() {
 		} else {
 			if (o.qty > 1) buyBox.append(qty);
 			buyBox.append(btn);
+			if (o.qty > 1) buyBox.append(btnAll);
 		}
 		const seller = el('span', 'mw-seller', o.seller);
 		if (o.closes) seller.append(el('small', '', `fecha em ${dur(o.closes)}`));

@@ -68,6 +68,9 @@ let rows = [];          // [{ key, order, item, price, base, max, have, weight, 
 let cat = 'all';
 let pending = null;     // resumo do envio, para o recibo
 let closeSent = false;
+let dealNAID = 0;       // NPC da última escolha Comprar/Vender (ZC.SELECT_DEALTYPE)
+let shopNAID = 0;       // NPC da loja aberta (0 = não dá para recarregar)
+let reopening = 0;      // timer: esperando a lista nova depois de comprar/vender
 let showLocked = false; // venda: mostrar os travados (apagados, sem venda)
 
 const root = () => LojaWindow.getRoot();
@@ -140,26 +143,40 @@ function say(text, error) {
 // Abrir
 // ---------------------------------------------------------------------------
 function open(newMode, list) {
+	// recarga depois de comprar/vender: mantém categoria, busca e rolagem
+	const refresh = !!reopening && LojaWindow.__active && newMode === mode;
+	clearTimeout(reopening);
+	reopening = 0;
+	const scroll = refresh ? $('.lw-list')?.scrollTop || 0 : 0;
+	if (!refresh) {
+		// NPC desta loja (só se veio da escolha Comprar/Vender; callshop direto não tem)
+		shopNAID = dealNAID;
+		cat = 'all';
+		showLocked = false;
+	}
+	dealNAID = 0;
 	mode = newMode;
-	cat = 'all';
 	pending = null;
 	if (!LojaWindow.__active) LojaWindow.append();
 	closeSent = false;
 	rows = list;
-	showLocked = false;
 	refreshMarks();
 	$('.lw-title').textContent = mode === 'sell' ? 'Vender itens' : 'Loja';
 	$('.lw-go').textContent = mode === 'sell' ? 'Vender' : 'Comprar';
-	$('.lw-search').value = '';
+	if (!refresh) $('.lw-search').value = '';
 	root().querySelectorAll('[data-mode]').forEach(n => { n.hidden = n.dataset.mode !== mode; });
 	const sort = $('.lw-sort');
 	sort.value = prefs.sort[mode] || 'loja';
 	if (sort.selectedOptions[0]?.hidden) sort.value = 'loja';
 	disarm();
 	draw();
+	if (scroll) $('.lw-list').scrollTop = scroll;
 	LojaWindow.focus?.();
 	return true;
 }
+
+/** NPC.js (onDealSelection) avisa o NPC da loja antes da escolha Comprar/Vender. */
+LojaWindow.setDealNAID = function (id) { dealNAID = id || 0; };
 
 LojaWindow.openBuy = function (itemList) {
 	if (!prefs.enabled) return false;
@@ -403,12 +420,6 @@ function rowEl(r) {
 	});
 	num.addEventListener('blur', () => paintRow(r));
 	num.addEventListener('focus', () => num.select());
-	qty.addEventListener('wheel', e => {
-		e.preventDefault();
-		e.stopPropagation();
-		const step = e.shiftKey ? 10 : 1;
-		setQty(r, r.qty + (e.deltaY < 0 ? step : -step));
-	}, { passive: false });
 
 	// clique no item: venda alterna nada <-> a pilha; compra põe +1
 	const toggle = e => {
@@ -590,7 +601,21 @@ LojaWindow.onResult = function (kind, result) {
 			? `Vendeu ${fmt(p.count)} ${p.count === 1 ? 'item' : 'itens'} por ${fmt(p.total)} z.`
 			: `Comprou ${fmt(p.count)} ${p.count === 1 ? 'item' : 'itens'} por ${fmt(p.total)} z.`);
 	}
-	// o servidor encerra o trato depois da venda; a compra fecha como o NpcStore
+	// o servidor encerra o trato depois de comprar/vender; em vez de fechar,
+	// pede a lista de novo ao mesmo NPC (npc_buysellsel só exige estar perto)
+	if (shopNAID) {
+		closeSent = true;
+		const go = $('.lw-go');
+		if (go) { go.disabled = true; go.textContent = 'Atualizando…'; }
+		const pkt = new PACKET.CZ.ACK_SELECT_DEALTYPE();
+		pkt.type = mode === 'sell' ? 1 : 0;
+		pkt.NAID = shopNAID;
+		Network.sendPacket(pkt);
+		// sem resposta (longe do NPC, etc.): fecha como antes
+		clearTimeout(reopening);
+		reopening = setTimeout(() => { reopening = 0; if (this.__active) this.remove(); }, 2000);
+		return true;
+	}
 	closeSent = kind === 'sell';
 	this.remove();
 	return true;
@@ -768,6 +793,9 @@ LojaWindow.onKeyDown = function (event) {
 LojaWindow.onRemove = function () {
 	ItemTooltip.hide();
 	disarm();
+	clearTimeout(reopening);
+	reopening = 0;
+	shopNAID = 0;
 	prefs.x = this._host.offsetLeft;
 	prefs.y = this._host.offsetTop;
 	prefs.save?.();

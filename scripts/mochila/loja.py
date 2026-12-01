@@ -57,6 +57,15 @@ def apply(root, rb):
         "__lojaWindow?.onResult?.('sell'", "Store.js (onSellResult)")
     path.write_text(s, encoding="utf-8")
 
+    # ---- NPC.js: guarda o NPC da loja (para recarregar a lista sem fechar) ----
+    path = rb / "src/Engine/MapEngine/NPC.js"
+    s = path.read_text(encoding="utf-8")
+    s = _insert_after(
+        s, "function onDealSelection(pkt) {",
+        "\n\tglobalThis.__lojaWindow?.setDealNAID?.(pkt.NAID); // loja-npc",
+        "__lojaWindow?.setDealNAID", "NPC.js (onDealSelection)")
+    path.write_text(s, encoding="utf-8")
+
     # ---- Marcas de item (trava/lixo) ----
     dst = rb / "src/UI/Components/ItemMarks"
     dst.mkdir(parents=True, exist_ok=True)
