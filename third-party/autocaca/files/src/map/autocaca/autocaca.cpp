@@ -1494,6 +1494,7 @@ void start_prep(map_session_data* sd, Bot& b, const char* why);
 bool go_fallback(map_session_data* sd, const std::string& fmap, const char* why);
 bool fila_next(map_session_data* sd, const char* why);
 bool mvph_on_death(map_session_data* sd, Bot& b);
+bool mvph_active(int32 char_id);
 bool prep_check(map_session_data* sd, Bot& b, t_tick now);
 
 bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
@@ -1928,7 +1929,8 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 
 	// Asa de Mosca: os gatilhos ligados.
 	int32 aggro = -1;
-	if (b.asa_mvp && mvp_near(sd, b, b.asa_dist) && use_wing(sd, b, now))
+	// Na caça de MVP (F9b-5) o "Fugir de MVP" fica sem efeito: o MVP e o objetivo.
+	if (b.asa_mvp && !mvph_active(sd->status.char_id) && mvp_near(sd, b, b.asa_dist) && use_wing(sd, b, now))
 		return true;
 	if (b.asa_hp > 0 && hp < b.asa_hp && use_wing(sd, b, now))
 		return true;
@@ -2613,7 +2615,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max" };
+	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo" };
 
 std::string prof_path(const std::string& slug, const char* key) {
 	std::string k = key;
@@ -3985,6 +3987,10 @@ struct MvpHunt {
 };
 std::unordered_map<int32, MvpHunt> g_mvph;  // char_id -> caça de MVP ligada
 
+bool mvph_active(int32 char_id) {
+	return g_mvph.count(char_id) > 0;
+}
+
 bool mvph_on_death(map_session_data* sd, Bot& b) {
 	auto it = g_mvph.find(sd->status.char_id);
 	if (it == g_mvph.end())
@@ -3993,6 +3999,7 @@ bool mvph_on_death(map_session_data* sd, Bot& b) {
 	if (++it->second.deaths <= lim)
 		return false;  // segue a morte normal (preparo e volta, se ligado)
 	g_mvph.erase(it);
+	clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
 	char why[96];
 	snprintf(why, sizeof(why), "caca de MVP encerrada: morreu %d vez(es) (limite %d)", lim + 1, lim);
 	const std::string fb = b.fb_map;
@@ -4011,7 +4018,7 @@ bool mvph_go(map_session_data* sd, MvpHunt& h, const MvpSpawn& sp, t_tick now) {
 		stop(sd, old->second, nullptr);
 	Pending p;
 	p.map = sp.map;
-	p.mode = 2;
+	p.mode = cfg_int(sd, "mvp.modo", 2) == 1 ? 1 : 2;  // 1 automatico (MVP + os marcados do mapa), 2 so o MVP
 	p.mobs = { sp.mob };
 	p.until = gettick() + 30000;
 	g_pending[sd->status.char_id] = p;
@@ -4052,6 +4059,7 @@ void mvph_step(t_tick now) {
 		if (h.phase == 1) {
 			if (!running) {
 				say(sd, "[Auto Caca] caca de MVP encerrada (o bot parou).");
+				clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
 				it = g_mvph.erase(it);
 				continue;
 			}
@@ -4125,7 +4133,7 @@ void mvph_step(t_tick now) {
 
 std::string mvph_reply(map_session_data* sd) {
 	return "ok|" + join_ids(parse_ids(cfg_str(sd, "mvp.lista"))) + "|" + std::to_string(cfg_int(sd, "mvp.max", 3)) + "|"
-		+ (g_mvph.count(sd->status.char_id) ? "1" : "0");
+		+ (g_mvph.count(sd->status.char_id) ? "1" : "0") + "|" + std::to_string(cfg_int(sd, "mvp.modo", 2));
 }
 
 /// Chamado pelo timer: quem tem pedido e ja chegou no mapa (ha 1,5 s, com o mapa carregado) liga o bot.
@@ -4363,12 +4371,15 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		cfg_put_str(sd, "mvp.lista", join_ids(ids));
 		ui_reply(sd, req, mvph_reply(sd));
 	} else if (strcmp(verb, "mvph-opt") == 0) {
-		int32 mx = 3;
-		if (sscanf(rest, "%d", &mx) < 1 || mx < 0 || mx > 50) {
+		int32 mx = 3, modo = 0;
+		const int32 got = sscanf(rest, "%d %d", &mx, &modo);
+		if (got < 1 || mx < 0 || mx > 50 || (got == 2 && modo != 1 && modo != 2)) {
 			ui_reply(sd, req, "erro|limite de mortes de 0 a 50");
 			return 0;
 		}
 		cfg_put_int(sd, "mvp.max", mx);
+		if (got == 2)
+			cfg_put_int(sd, "mvp.modo", modo);
 		ui_reply(sd, req, mvph_reply(sd));
 	} else if (strcmp(verb, "mvph-iniciar") == 0) {
 		if (pc_isdead(sd)) {
@@ -4441,8 +4452,10 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 	} else if (strcmp(verb, "off") == 0) {
 		if (g_prep.erase(sd->status.char_id) > 0)
 			say(sd, "[Auto Caca] preparo cancelado: pedido seu.");
-		if (g_mvph.erase(sd->status.char_id) > 0)
+		if (g_mvph.erase(sd->status.char_id) > 0) {
 			say(sd, "[Auto Caca] caca de MVP desligada: pedido seu.");
+			clif_displaymessage(sd->fd, "@@event cacadas refresh");  // a janela das Caçadas reflete o fim da caça de MVP
+		}
 		g_pending.erase(sd->status.char_id);
 		auto it = g_bots.find(sd->status.char_id);
 		if (it != g_bots.end() && it->second.mode != Mode::None)

@@ -1233,7 +1233,7 @@ function openMvp(mob) {
 // Caça de MVPs com o bot (F9b-5 do Auto Caça): os MVPs marcados com 🤖 são caçados quando o relógio de respawn
 // diz que estão vivos; sem nenhum vivo, o bot grinda no mapa de fallback (janela do bot) ou espera.
 // ---------------------------------------------------------------------------
-const mvph = { ids: [], max: 3, on: false, loaded: false };
+const mvph = { ids: [], max: 3, on: false, modo: 2, loaded: false };
 
 function parseMvph(text) {
 	const p = String(text).split('|');
@@ -1241,6 +1241,7 @@ function parseMvph(text) {
 	mvph.ids = (p[1] || '').split(',').filter(Boolean).map(Number);
 	mvph.max = Number(p[2] ?? 3);
 	mvph.on = p[3] === '1';
+	mvph.modo = Number(p[4] || 2) === 1 ? 1 : 2;
 	mvph.loaded = true;
 }
 
@@ -1267,14 +1268,20 @@ function drawMvphBar(list) {
 	n.max = '50';
 	n.value = String(mvph.max);
 	n.addEventListener('keydown', e => e.stopPropagation());
-	n.addEventListener('change', () => mvphAsk(`mvph-opt ${Math.max(0, Math.min(50, Math.round(Number(n.value) || 0)))}`));
+	n.addEventListener('change', () => mvphAsk(`mvph-opt ${Math.max(0, Math.min(50, Math.round(Number(n.value) || 0)))} ${mvph.modo}`));
+	const modo = el('select', 'cw-fila-modo');
+	modo.append(new Option('Bot apenas o MVP', '2'), new Option('Bot automático (MVP + monstros marcados)', '1'));
+	modo.value = String(mvph.modo);
+	modo.title = 'Apenas o MVP: no mapa do MVP, só ele fica marcado na lista do bot. Automático: marca o MVP e mantém os outros monstros marcados desse mapa.';
+	modo.addEventListener('keydown', e => e.stopPropagation());
+	modo.addEventListener('change', () => mvphAsk(`mvph-opt ${mvph.max} ${modo.value}`));
 	lim.append('Parar depois de ', n, ' morte(s) a mais');
 	lim.title = 'Quantas mortes a caça de MVP aguenta (cada uma passa pelo preparo, se ligado). Passou: para, ou vai ao mapa de fallback se "Depois do limite de mortes" estiver ligado na janela do bot.';
 	const go = el('button', 'cw-btn go cw-fila-go', mvph.on ? '■ Desligar a caça de MVPs' : '▶ Caçar MVPs com o bot');
 	go.disabled = !mvph.on && !mvph.ids.length;
 	go.title = 'Vai atrás do MVP marcado que estiver vivo (ou nascendo em 30 s); sem nenhum, grinda no mapa de fallback ou espera.';
 	go.addEventListener('click', () => mvphAsk(mvph.on ? 'mvph-parar' : 'mvph-iniciar', mvph.on ? 'Caça de MVPs desligada.' : 'Caça de MVPs ligada.'));
-	bar.append(lim, go);
+	bar.append(modo, lim, go);
 	list.append(bar);
 }
 
