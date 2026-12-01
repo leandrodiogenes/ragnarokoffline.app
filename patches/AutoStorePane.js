@@ -6,7 +6,8 @@
  * excedente e repõe do armazém SEM a Kafra aberta (ou só perto de uma, se você pedir). As regras
  * são as mesmas do antigo mod auto-store (mod store "auto-store"):
  *   modo 0 — Guardar: passou de "gatilho" na mochila, guarda deixando "manter";
- *   modo 1 — Repor: menos que "gatilho" na mochila, tira do armazém até ele.
+ *   modo 1 — Repor: menos que "gatilho" na mochila, tira do armazém até ele;
+ *   modo 2 — Guardar e repor: guarda como o modo 0 e, com menos que "repor" na mochila, tira até "repor".
  * A AutoStoreWindow monta o conteúdo (mountStorePane) e o ciclo de 8 s dela chama storeTick().
  */
 import Client from 'Core/Client.js';
@@ -27,7 +28,7 @@ let loaded = false;
 let enabled = false, kafra = false, nearKafra = false;
 let storUsed = 0, storMax = 0;
 let editor = null;         // { id, rule }
-const rules = new Map();   // id -> { id, trigger, keep, active, mode, scope }
+const rules = new Map();   // id -> { id, trigger, keep, active, mode, scope, rmin }
 const ignores = new Set();
 let bag = [];              // [{ id, n }]
 let stor = [];             // [{ id, n }]
@@ -101,8 +102,8 @@ async function sync() {
 	nearKafra = p[2] === '1';
 	rules.clear();
 	for (const e of (p[3] || '').split(',').filter(Boolean)) {
-		const [id, trigger, keep, active, mode, scope] = e.split(':').map(Number);
-		if (id > 0) rules.set(id, { id, trigger, keep, active: active === 1, mode: mode === 1 ? 1 : 0, scope });
+		const [id, trigger, keep, active, mode, scope, rmin] = e.split(':').map(Number);
+		if (id > 0) rules.set(id, { id, trigger, keep, active: active === 1, mode: mode === 1 || mode === 2 ? mode : 0, scope, rmin: rmin || 0 });
 	}
 	ignores.clear();
 	for (const x of (await request('ignores')).split(',')) if (Number(x) > 0) ignores.add(Number(x));
@@ -142,10 +143,11 @@ export async function storeTick() {
 // Desenho
 // ---------------------------------------------------------------------------
 function ruleText(r) {
-	return r.mode === 1
-		? `Repõe do armazém até ${fmt(r.trigger)} na mochila`
-		: `Guarda o que passar de ${fmt(r.trigger)}, mantém ${fmt(r.keep)}`;
+	if (r.mode === 1) return `Repõe do armazém até ${fmt(r.trigger)} na mochila`;
+	if (r.mode === 2) return `Guarda o que passar de ${fmt(r.trigger)} (mantém ${fmt(r.keep)}) · repõe até ${fmt(r.rmin)}`;
+	return `Guarda o que passar de ${fmt(r.trigger)}, mantém ${fmt(r.keep)}`;
 }
+const MODE_TAG = ['GUARDAR', 'REPOR', 'GUARDAR E REPOR'];
 
 function itemRow(id, sub, actions, tag) {
 	const row = el('div', 'aw-row st-row');
@@ -190,7 +192,7 @@ function draw() {
 		const rows = [...rules.values()].filter(r => match(r.id)).sort((a, b) => a.mode - b.mode || nameOf(a.id).localeCompare(nameOf(b.id)));
 		if (!rows.length) list.append(el('div', 'aw-empty', 'Nenhuma regra. Escolha um item na Mochila, no Armazém ou no Catálogo.'));
 		for (const r of rows) {
-			const tag = el('span', `aw-tag st-tag m${r.mode}${r.active ? '' : ' off'}`, r.mode === 1 ? 'REPOR' : 'GUARDAR');
+			const tag = el('span', `aw-tag st-tag m${r.mode}${r.active ? '' : ' off'}`, MODE_TAG[r.mode]);
 			const row = itemRow(r.id, `${ruleText(r)} · ${SCOPE[r.scope] || ''}${r.active ? '' : ' · pausada'}`, [
 				button(r.active ? 'Pausar' : 'Ativar', '', () => saveRule({ ...r, active: !r.active }), r.active ? 'Pausar a regra' : 'Ativar a regra'),
 				button('Editar', '', () => openEditor(r.id)),
@@ -236,6 +238,7 @@ function drawEditor() {
 	const mode = Number($('.st-mode').value);
 	$('.st-l-trigger').firstChild.textContent = mode === 1 ? 'Repor até (na mochila)' : 'Guardar quando tiver mais que';
 	$('.st-l-keep').hidden = mode === 1;
+	$('.st-l-rmin').hidden = mode !== 2;
 }
 
 function openEditor(id, mode = 0) {
@@ -244,6 +247,7 @@ function openEditor(id, mode = 0) {
 	$('.st-mode').value = String(r ? r.mode : mode);
 	$('.st-trigger').value = String(r ? r.trigger : (mode === 1 ? 50 : 0));
 	$('.st-keep').value = String(r ? r.keep : 0);
+	$('.st-rmin').value = String(r?.rmin || (r ? Math.max(1, Math.floor(r.keep / 2)) : 1));
 	$('.st-scope').value = String(r ? r.scope : 2);
 	$('.st-active').checked = r ? r.active : true;
 	drawEditor();
@@ -269,7 +273,7 @@ async function act(fn, ok) {
 }
 
 function saveRule(r) {
-	return act(() => request(`set ${r.id} ${r.trigger} ${r.keep} ${r.active ? 1 : 0} ${r.scope} ${r.mode}`), 'Regra salva.');
+	return act(() => request(`set ${r.id} ${r.trigger} ${r.keep} ${r.active ? 1 : 0} ${r.scope} ${r.mode}${r.mode === 2 ? ` ${r.rmin}` : ''}`), 'Regra salva.');
 }
 
 function saveEditor() {
@@ -281,9 +285,11 @@ function saveEditor() {
 	const mode = Number($('.st-mode').value);
 	const trigger = num('.st-trigger');
 	const keep = mode === 1 ? 0 : num('.st-keep');
-	if (!Number.isFinite(trigger) || !Number.isFinite(keep)) { status('Use números de 0 a 100000.', 'error'); return; }
+	const rmin = mode === 2 ? num('.st-rmin') : 0;
+	if (!Number.isFinite(trigger) || !Number.isFinite(keep) || !Number.isFinite(rmin)) { status('Use números de 0 a 100000.', 'error'); return; }
 	if (mode === 1 && trigger < 1) { status('Repor até: pelo menos 1.', 'error'); return; }
-	const r = { id: editor.id, trigger, keep, active: $('.st-active').checked, scope: Number($('.st-scope').value), mode };
+	if (mode === 2 && (rmin < 1 || rmin > keep)) { status('"Repor até" precisa ser de 1 até o "Manter na mochila" (senão guarda e repõe sem parar).', 'error'); return; }
+	const r = { id: editor.id, trigger, keep, active: $('.st-active').checked, scope: Number($('.st-scope').value), mode, rmin };
 	editor = null;
 	saveRule(r);
 }
@@ -344,9 +350,11 @@ const HTML = `
 			<label>Ação<select class="st-mode">
 				<option value="0">Guardar o excedente</option>
 				<option value="1">Repor do armazém</option>
+				<option value="2">Guardar e repor</option>
 			</select></label>
 			<label class="st-l-trigger">Guardar quando tiver mais que<input type="text" class="st-trigger" inputmode="numeric"></label>
 			<label class="st-l-keep">Manter na mochila<input type="text" class="st-keep" inputmode="numeric"></label>
+			<label class="st-l-rmin" hidden>Repor até (quando tiver menos)<input type="text" class="st-rmin" inputmode="numeric"></label>
 			<label>Aplicar em<select class="st-scope">
 				<option value="2">Este personagem</option>
 				<option value="1">Toda a conta</option>

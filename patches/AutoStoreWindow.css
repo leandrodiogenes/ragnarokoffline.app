@@ -7,6 +7,7 @@
 #AutoStoreWindow .st-list .aw-row.off { opacity: .6; }
 #AutoStoreWindow .st-tag.m0 { background: #23384d; color: #a8d2ff; border-color: #34587a; }
 #AutoStoreWindow .st-tag.m1 { background: #2c3f26; color: #b6e6a0; border-color: #4a6e3c; }
+#AutoStoreWindow .st-tag.m2 { background: #3d3420; color: #ffe3a3; border-color: #7a6436; }
 #AutoStoreWindow .st-tag.off { background: #2b2a27; color: #8f877a; border-color: #3a3d44; }
 #AutoStoreWindow .st-ed-icon img { width: 24px; height: 24px; }
 
