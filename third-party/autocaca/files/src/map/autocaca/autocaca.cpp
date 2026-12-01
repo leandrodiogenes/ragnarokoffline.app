@@ -3825,6 +3825,9 @@ uint32 rec_hash(const char* rec) {
 	return h;
 }
 
+/// Espaços de caçada ativa (o NPC cacadas usa cc_ac$[0..49]).
+constexpr int32 CC_MAX_SLOTS = 50;
+
 const char* cc_rec(map_session_data* sd, int32 slot) {
 	return pc_readregistry_str(sd, reference_uid(add_str("cc_ac$"), slot));
 }
@@ -3842,7 +3845,7 @@ std::vector<int32> fila_slots(map_session_data* sd) {
 			j = t.size();
 		int32 slot = -1;
 		uint32 h = 0;
-		if (sscanf(t.substr(i, j - i).c_str(), "%d:%u", &slot, &h) == 2 && slot >= 0 && slot < 5) {
+		if (sscanf(t.substr(i, j - i).c_str(), "%d:%u", &slot, &h) == 2 && slot >= 0 && slot < CC_MAX_SLOTS) {
 			const char* rec = cc_rec(sd, slot);
 			if (rec != nullptr && *rec && rec_hash(rec) == h && std::find(out.begin(), out.end(), slot) == out.end()) {
 				out.push_back(slot);
@@ -4423,7 +4426,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		ui_reply(sd, req, fila_reply(sd));
 	} else if (strcmp(verb, "fila-set") == 0) {
 		int32 slot = -1, on = 0;
-		if (sscanf(rest, "%d %d", &slot, &on) < 2 || slot < 0 || slot > 4) {
+		if (sscanf(rest, "%d %d", &slot, &on) < 2 || slot < 0 || slot >= CC_MAX_SLOTS) {
 			ui_reply(sd, req, "erro|espaco invalido");
 			return 0;
 		}
@@ -4452,7 +4455,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		// cacada <modo 1|2> <mapa> <slot|-1> <mob,mob,...|0>: liga o bot quando o teleporte das Caçadas chegar
 		int32 mode = 0, slot = -1;
 		char map[MAP_NAME_LENGTH_EXT] = "", mobs[200] = "";
-		if (sscanf(rest, "%d %15s %d %199s", &mode, map, &slot, mobs) < 4 || (mode != 1 && mode != 2) || slot < -1 || slot > 4) {
+		if (sscanf(rest, "%d %15s %d %199s", &mode, map, &slot, mobs) < 4 || (mode != 1 && mode != 2) || slot < -1 || slot >= CC_MAX_SLOTS) {
 			ui_reply(sd, req, "erro|pedido de cacada invalido");
 			return 0;
 		}

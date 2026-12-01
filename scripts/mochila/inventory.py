@@ -253,3 +253,40 @@ def apply(root, rb):
         inv_common.write_text(_c + "\n/* mochila-search */\n")
         print("added inventory search + sort")
 
+
+    # ---- Mochila: "Ordem" = ordem de chegada (nao o indice do slot) ----
+    # O servidor reaproveita o 1o indice livre do inventario, entao ordenar por
+    # item.index joga item novo no meio do grid. Cada item ganha um _invSeq
+    # crescente ao entrar na lista; o setItems (recarga do inventario) preserva o
+    # seq do objeto que ja existia no mesmo indice. Em sorts != Ordem, um item
+    # novo re-renderiza o grid pra cair na posicao certa.
+    _c = inv_common.read_text()
+    if "/* mochila-arrival */" in _c:
+        print("InventoryCommon.js already has arrival order")
+    else:
+        _arrival = (
+            ("\t\t\t\tthis.removeItem(object.index, object.count);\n",
+             "\t\t\t\titems[i]._invSeq = object._invSeq;\n"
+             "\t\t\t\tthis.removeItem(object.index, object.count);\n"),
+            ("\t\t\t\tthis.list.push(items[i]);\n",
+             "\t\t\t\tthis.list.push(items[i]);\n"
+             "\t\t\t\tif (items[i]._invSeq == null) { items[i]._invSeq = ++_invSeqCounter; }\n"),
+            ("\t\t\tthis.list.push(object);\n",
+             "\t\t\tthis.list.push(object);\n"
+             "\t\t\tobject._invSeq = ++_invSeqCounter;\n"
+             "\t\t\tif ((Component._invSort || 'default') !== 'default') { requestFilter(); }\n"),
+            ("\tfunction _invSortList(list) {\n",
+             "\tlet _invSeqCounter = 0;\n"
+             "\tfunction _invArrival(a, b) { return ((a._invSeq || 0) - (b._invSeq || 0)) || (a.index - b.index); }\n"
+             "\tfunction _invSortList(list) {\n"),
+            ("else { copy.sort((a, b) => a.index - b.index); }",
+             "else { copy.sort(_invArrival); }"),
+            ("(a.type - b.type) || (a.index - b.index)",
+             "(a.type - b.type) || _invArrival(a, b)"),
+        )
+        for _a, _b in _arrival:
+            if _c.count(_a) != 1:
+                sys.exit("InventoryCommon.js: arrival anchor not unique: " + _a.strip())
+            _c = _c.replace(_a, _b, 1)
+        inv_common.write_text(_c + "\n/* mochila-arrival */\n")
+        print("inventory 'Ordem' now sorts by arrival order")

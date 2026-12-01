@@ -379,10 +379,53 @@ function drawList() {
 	items.forEach((h, index) => { if (h && index >= split) order.push(index); });
 	const hasMvp = order.length > 0;
 	items.forEach((h, index) => { if (h && index < split) order.push(index); });
+	// agrupa por mapa dentro de cada seção: mapas com mais caçadas primeiro
+	const secOf = i => (i >= split ? 'mvp' : 'common');
+	const mapCount = {};
+	order.forEach(i => { const k = secOf(i) + '|' + items[i].map; mapCount[k] = (mapCount[k] || 0) + 1; });
+	const firstSeen = {};
+	order.forEach((i, pos) => { const k = secOf(i) + '|' + items[i].map; if (!(k in firstSeen)) firstSeen[k] = pos; });
+	const secRank = i => (secOf(i) === 'mvp' ? 0 : 1);
+	order.sort((a, b) => {
+		const ka = secOf(a) + '|' + items[a].map, kb = secOf(b) + '|' + items[b].map;
+		return (secRank(a) - secRank(b))
+			|| (mapCount[kb] - mapCount[ka])
+			|| (firstSeen[ka] - firstSeen[kb])
+			|| (a - b);
+	});
+	// caçadas no mesmo mapa na outra aba (quadro ↔ ativas)
+	const other = tab === 'board' ? state.active : tab === 'active' ? state.board : null;
+	const otherOn = {};
+	(other || []).forEach(o => { if (o) otherOn[o.map] = (otherOn[o.map] || 0) + 1; });
+	const otherLabel = n => (tab === 'board' ? `${n} já ativa${n > 1 ? 's' : ''} aqui` : `+${n} no quadro`);
+	const otherTitle = tab === 'board'
+		? 'Você já tem caçada(s) ativa(s) neste mapa: aceitar esta rende mais no mesmo lugar'
+		: 'O Quadro do dia tem mais caçada(s) neste mapa';
 	let section = '';
+	let groupKey = '';
+	let target = list;
 	order.forEach(index => {
 		const h = items[index];
 		const sec = index >= split ? 'mvp' : 'common';
+		const gk = sec + '|' + h.map;
+		if (sec !== section) { groupKey = ''; target = list; }
+		if (gk !== groupKey) {
+			groupKey = gk;
+			target = list;
+			if (mapCount[gk] > 1) {
+				const grp = el('div', 'cw-mapgroup');
+				const gh = el('div', 'cw-mapgroup-head');
+				gh.title = mapName(h.map);
+				gh.append(el('span', 'cw-mapgroup-name', `📍 ${mapLabel(h.map)}`), el('span', 'cw-mapgroup-n', `${mapCount[gk]} caçadas`));
+				if (otherOn[h.map]) {
+					const o = el('span', 'cw-samemap', otherLabel(otherOn[h.map]));
+					o.title = otherTitle;
+					gh.append(o);
+				}
+				grp.append(gh);
+				target = grp;
+			}
+		}
 		if (sec !== section && hasMvp) {
 			section = sec;
 			const head = el('div', 'cw-section' + (sec === 'mvp' ? '' : ' common'));
@@ -391,6 +434,8 @@ function drawList() {
 			else head.append(el('span', '', tab === 'week' ? 'Semanais' : 'Caçadas'));
 			list.append(head);
 		}
+		section = sec;
+		if (target !== list && !target.isConnected) list.append(target);
 		shown++;
 		const card = el('button', 'cw-card');
 		if (selected.tab === tab && selected.index === index) card.classList.add('selected');
@@ -408,6 +453,11 @@ function drawList() {
 		const lv = levelText(h);
 		if (lv) where.append(el('span', 'cw-lv', lv));
 		where.append(el('span', 'cw-mapname', mapLabel(h.map)));
+		if (mapCount[gk] === 1 && otherOn[h.map]) {
+			const o = el('span', 'cw-samemap', otherLabel(otherOn[h.map]));
+			o.title = otherTitle;
+			where.append(o);
+		}
 		body.append(where);
 		body.append(rewardChips(h));
 		if (tab === 'active') {
@@ -454,7 +504,7 @@ function drawList() {
 			card.append(go);
 		}
 		card.addEventListener('click', () => select(tab, index));
-		list.append(card);
+		target.append(card);
 	});
 	if (!shown) {
 		const empty = el('div', 'cw-empty');

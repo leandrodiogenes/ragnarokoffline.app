@@ -100,7 +100,7 @@ OnInit:
 	.cat_max   = 300;
 
 	.board     = cap_value(.board, 1, 10);
-	.max_act   = cap_value(.max_act, 1, 5);
+	.max_act   = cap_value(.max_act, 1, 50);
 	.count_pct = cap_value(.count_pct, 10, 1000);
 	.qrate     = getbattleflag("quest_exp_rate");
 	if (.qrate < 1) .qrate = 100;
@@ -307,7 +307,7 @@ S_LoadRules:
 	.p_single = .d_psingle; .p_map = .d_pmap; .it_n = .d_itn;
 	.board = .d_board; .max_act = .d_maxact; .rr_day = .d_rr; .cat_pct = .d_cat; .period = .d_period;
 	if ($cc_r_round) {
-		.board = cap_value($cc_r_board, 1, 10); .max_act = cap_value($cc_r_maxact, 1, 5);
+		.board = cap_value($cc_r_board, 1, 10); .max_act = cap_value($cc_r_maxact, 1, 50);
 		.rr_day = cap_value($cc_r_rr, 0, 50); .cat_pct = cap_value($cc_r_cat, 0, 100); .period = $cc_r_period;
 	}
 	// período precisa dividir o dia (a rodada vira em horários fixos)
@@ -432,7 +432,7 @@ OnRequest:
 		}
 	} else if (.@op$ == "abandon") {
 		.@s = atoi(.@atcmd_parameters$[2]);
-		if (.@s < 0 || .@s >= 5 || cc_ac$[.@s] == "") {
+		if (.@s < 0 || .@s >= 50 || cc_ac$[.@s] == "") {
 			.@out$ = "err|Nenhuma caçada nesse espaço.";
 		} else {
 			cc_ac$[.@s] = "";
@@ -442,7 +442,7 @@ OnRequest:
 		}
 	} else if (.@op$ == "claim") {
 		.@s = atoi(.@atcmd_parameters$[2]);
-		if (.@s < 0 || .@s >= 5 || cc_ac$[.@s] == "") {
+		if (.@s < 0 || .@s >= 50 || cc_ac$[.@s] == "") {
 			.@out$ = "err|Nenhuma caçada nesse espaço.";
 		} else if (!callsub(S_IsDone, cc_ac$[.@s], cc_pg$[.@s])) {
 			.@out$ = "err|Essa caçada ainda não terminou.";
@@ -581,7 +581,7 @@ OnRequest:
 	} else if (.@op$ == "asummon") {
 		.@s = atoi(.@atcmd_parameters$[2]);
 		.@rec$ = "";
-		if (.@s >= 0 && .@s < 5) .@rec$ = cc_ac$[.@s];
+		if (.@s >= 0 && .@s < 50) .@rec$ = cc_ac$[.@s];
 		deletearray .@f$;
 		explode(.@f$, .@rec$, "/");
 		if (.@rec$ == "" || .@f$[8] == "") .@out$ = "err|Essa caçada não tem chefe.";
@@ -700,7 +700,7 @@ OnRequest:
 		.@i = atoi(.@atcmd_parameters$[3]);
 		.@rec$ = "";
 		if (.@where$ == "b" && .@i >= 0 && .@i < 15) .@rec$ = cc_bd$[.@i];
-		if (.@where$ == "a" && .@i >= 0 && .@i < 5) .@rec$ = cc_ac$[.@i];
+		if (.@where$ == "a" && .@i >= 0 && .@i < 50) .@rec$ = cc_ac$[.@i];
 		if (.@where$ == "w" && .@i >= 0 && .@i < 10) .@rec$ = cc_wr$[.@i];
 		if (!.tp_on) {
 			.@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
@@ -923,7 +923,7 @@ S_Admin:
 		if (.@c$ == "complete") {
 			// teste: completa o progresso das caçadas ativas
 			.@k = 0;
-			for (.@s = 0; .@s < 5; .@s++) {
+			for (.@s = 0; .@s < 50; .@s++) {
 				if (cc_ac$[.@s] == "") continue;
 				deletearray .@f$;
 				explode(.@f$, cc_ac$[.@s], "/");
@@ -945,7 +945,7 @@ S_Admin:
 			return "ok|" + .@k + " caçada(s) ativa(s) completada(s) (teste).";
 		}
 		if (.@c$ == "clearact") {
-			for (.@s = 0; .@s < 5; .@s++) { cc_ac$[.@s] = ""; cc_pg$[.@s] = ""; }
+			for (.@s = 0; .@s < 50; .@s++) { cc_ac$[.@s] = ""; cc_pg$[.@s] = ""; }
 			dispbottom "@@event cacadas refresh";
 			return "ok|Caçadas ativas removidas.";
 		}
@@ -1069,7 +1069,7 @@ S_Admin:
 		// regras da rodada (opcionais no pedido: board maxact trocas %catálogo período)
 		if (.@np >= 19) {
 			$cc_r_board = cap_value(atoi(.@p$[14]), 1, 10);
-			$cc_r_maxact = cap_value(atoi(.@p$[15]), 1, 5);
+			$cc_r_maxact = cap_value(atoi(.@p$[15]), 1, 50);
 			$cc_r_rr = cap_value(atoi(.@p$[16]), 0, 50);
 			$cc_r_cat = cap_value(atoi(.@p$[17]), 0, 100);
 			$cc_r_period = atoi(.@p$[18]);
@@ -1242,7 +1242,7 @@ S_Status:
 		.@b$ += (.@i ? "~" : "") + (cc_bd$[.@i] == "" ? "-" : callsub(S_LvTag, cc_bd$[.@i]));
 	.@a$ = "";
 	.@na = .max_act;
-	for (.@s = .max_act; .@s < 5; .@s++)
+	for (.@s = .max_act; .@s < 50; .@s++)
 		if (cc_ac$[.@s] != "") .@na = .@s + 1;
 	for (.@s = 0; .@s < .@na; .@s++)
 		.@a$ += (.@s ? "~" : "") + (cc_ac$[.@s] == "" ? "-" : callsub(S_LvTag, cc_ac$[.@s]) + "@" + cc_pg$[.@s] + "@" + cc_as[.@s]);
@@ -2207,7 +2207,7 @@ S_Reply:
 // -----------------------------------------------------------------------------
 // Desafio "sem morrer": morrer com uma caçada "d" ativa faz ela falhar.
 OnPCDieEvent:
-	for (.@s = 0; .@s < 5; .@s++) {
+	for (.@s = 0; .@s < 50; .@s++) {
 		if (cc_ac$[.@s] == "") continue;
 		deletearray .@f$;
 		explode(.@f$, cc_ac$[.@s], "/");
@@ -2254,7 +2254,7 @@ OnNPCKillEvent:
 S_CountKill:
 	.@kid = getarg(0);
 	.@map$ = getarg(1);
-	for (.@s = 0; .@s < 5; .@s++) {
+	for (.@s = 0; .@s < 50; .@s++) {
 		if (cc_ac$[.@s] == "") continue;
 		deletearray .@f$;
 		explode(.@f$, cc_ac$[.@s], "/");
@@ -2356,7 +2356,7 @@ OnChampDead:
 // semanal). 1 se era dele. GID 0 (sem info) aceita o primeiro invocado.
 S_ChampKilled:
 	.@gid = getarg(0);
-	for (.@s = 0; .@s < 5; .@s++) {
+	for (.@s = 0; .@s < 50; .@s++) {
 		if (cc_as[.@s] != 2) continue;
 		if (@cc_ag[.@s] && .@gid && @cc_ag[.@s] != .@gid) continue;
 		cc_as[.@s] = 3;

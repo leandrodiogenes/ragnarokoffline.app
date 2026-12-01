@@ -383,3 +383,13 @@
 #CacadasWindow .cw-q:hover { opacity: 1; border-color: #c9a35a; }
 #CacadasWindow .cw-q.on { opacity: 1; background: #3a3326; border-color: #c9a35a; color: #ffe3a3; font-weight: bold; }
 #CacadasWindow .cw-mvph-max { width: 52px; height: 24px; margin: 0 2px; background: #12151b; color: #f3ead6; border: 1px solid #3a3d44; border-radius: 5px; text-align: center; }
+
+/* Caçadas agrupadas por mapa (2+ no mesmo mapa) */
+#CacadasWindow .cw-mapgroup { display: flex; flex-direction: column; gap: 5px; padding: 5px; border-radius: 8px;
+	border: 1px solid #5a5546; background: rgba(230, 188, 104, 0.05); flex-shrink: 0; }
+#CacadasWindow .cw-mapgroup-head { display: flex; align-items: baseline; gap: 8px; padding: 1px 3px 2px; }
+#CacadasWindow .cw-mapgroup-name { color: #e6bc68; font: bold 12px Georgia, serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#CacadasWindow .cw-mapgroup-n { color: #8f877a; font-size: 11px; white-space: nowrap; }
+#CacadasWindow .cw-samemap { margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 10px; white-space: nowrap;
+	color: #9fe0a9; background: rgba(79, 174, 95, 0.18); border: 1px solid rgba(79, 174, 95, 0.45); }
+#CacadasWindow .cw-mapgroup-head .cw-samemap { margin-left: auto; }

@@ -1257,7 +1257,7 @@ function drawRules() {
 			return hs;
 		})()),
 		ruleRow('Trocas', 'por rodada', num('rr', 50)),
-		ruleRow('Ativas ao mesmo tempo', 'baixar não tira as em andamento', num('maxact', 5, 1)),
+		ruleRow('Ativas ao mesmo tempo', 'baixar não tira as em andamento', num('maxact', 50, 1)),
 		ruleRow('Vagas do catálogo', 'o resto é gerado automaticamente', num('cat', 100), '%'),
 		ruleRow('Abates do grupo contam', 'abates de quem está no seu grupo e no mesmo mapa (inclui companheiros) contam para você', (() => {
 			const sel = el('select', 'ca-select hour');
