@@ -391,6 +391,18 @@ export function mountStorePane(container, askGetter, stateListener) {
 	}));
 }
 
+/**
+ * Item solto na janela (arrastado da mochila ou do armazém): abre o editor dele — edição se já
+ * tem regra; senão regra nova ("Repor" se veio do armazém, "Guardar" se veio da mochila).
+ */
+export async function dropItem(id, from) {
+	if (!box || !(id > 0)) return;
+	if (!loaded) await refresh(true);
+	openEditor(id, from === 'Storage' ? 1 : 0);
+	const r = rules.get(id);
+	status(r ? `Editando a regra de ${nameOf(id)}.` : `Nova regra para ${nameOf(id)}.`, 'ok');
+}
+
 /** A aba ficou visível: carrega na primeira vez e atualiza nas outras. */
 export function showStorePane() {
 	if (!box) return;

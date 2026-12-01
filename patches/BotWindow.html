@@ -155,6 +155,33 @@
 					</div>
 					<div class="bw-slider"><span>Raio de coleta <b class="bw-col-val">10</b> células</span><input type="range" class="bw-col-raio" min="1" max="20" value="10"></div>
 				</div>
+				<div class="bw-card bw-moc">
+					<div class="bw-row">
+						<div>
+							<b>Mochila pesada</b>
+							<p class="bw-hint">A cada 5 s, se o peso passar do limite, o bot roda o <b>Auto Sell</b> e o <b>Auto Store</b> na hora
+								(cada um só se estiver ligado na janela dele). Se mesmo assim o peso continuar alto, é o último recurso abaixo.
+								Peso agora: <b class="bw-moc-peso">—</b></p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-moc-on"><i></i></label>
+					</div>
+					<div class="bw-slider bw-moc-s"><span>Vender e guardar a partir de <b class="bw-moc-xv">70</b>% do peso</span><input type="range" class="bw-moc-x" min="30" max="95" value="70"></div>
+					<div class="bw-slider bw-moc-s"><span>Último recurso a partir de <b class="bw-moc-yv">85</b>% do peso</span><input type="range" class="bw-moc-y" min="30" max="99" value="85"></div>
+					<div class="bw-moc-line bw-moc-s">
+						<label>Último recurso
+							<select class="bw-sel bw-moc-acao">
+								<option value="0">Ir para a cidade e desligar o bot</option>
+								<option value="1">Só desligar o bot</option>
+							</select>
+						</label>
+						<label class="bw-moc-cidl">Cidade
+							<select class="bw-sel bw-moc-cidade"></select>
+						</label>
+					</div>
+					<label class="bw-check bw-moc-s"><input type="checkbox" class="bw-moc-repor"> Repor do armazém fora da luta (a cada 30 s, pelas regras "Repor" do Auto Store)</label>
+					<p class="bw-hint">Com 90% do peso o jogo não deixa atacar: por isso o último recurso vem antes. As regras ficam nos botões
+						Auto Sell e Auto Store da HUD.</p>
+				</div>
 				<div class="bw-card">
 					<h4>Itens ignorados</h4>
 					<p class="bw-hint">O bot não pega estes itens. Busque pelo nome (ou #id) qualquer item do jogo.</p>
@@ -341,6 +368,8 @@
 						<tr><td>Quedas</td><td class="bw-s-dt">0</td></tr>
 						<tr><td>Trocas de munição</td><td class="bw-s-sw">0</td></tr>
 						<tr><td>Itens coletados</td><td class="bw-s-lo">0</td></tr>
+						<tr><td>Mochila: vendidos (zeny)</td><td class="bw-s-vn">0</td></tr>
+						<tr><td>Mochila: guardados / repostos</td><td class="bw-s-gn">0</td></tr>
 						<tr><td>Rotas refeitas</td><td class="bw-s-r">0</td></tr>
 						<tr><td>Vezes que travou no caminho</td><td class="bw-s-st">0</td></tr>
 						<tr><td>Posição</td><td class="bw-s-pos">—</td></tr>

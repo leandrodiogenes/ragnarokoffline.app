@@ -12,7 +12,7 @@ import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { mountStorePane, showStorePane, storeTick } from './AutoStorePane.js';
+import { mountStorePane, showStorePane, storeTick, dropItem } from './AutoStorePane.js';
 import { makeHudIcon } from './HudIcon.js';
 import html from './AutoStoreWindow.html?raw';
 import css from './AutoStoreWindow.css?raw';
@@ -98,7 +98,52 @@ AutoStoreWindow.init = function () {
 	$('.aw-close').addEventListener('click', () => this.remove());
 	mountStorePane($('.st-body'), () => ask, on => storeIcon.update(on));
 	initResize();
+	initDrop();
 };
+
+// ---------------------------------------------------------------------------
+// Arrastar um item da mochila ou do armazém para qualquer ponto da janela = criar/editar a regra.
+// Ao começar a arrastar um item (em qualquer janela), a janela mostra "Solte aqui".
+// ---------------------------------------------------------------------------
+const DRAG_FROM = new Set(['Inventory', 'Storage', 'Equipment', 'CartItems', 'MercadoArmazem']);
+
+function draggedItem(event) {
+	let data = window._OBJ_DRAG_;
+	if (!data && event?.dataTransfer) {
+		try { data = JSON.parse(event.dataTransfer.getData('Text')); } catch (e) { data = null; }
+	}
+	return data?.type === 'item' && DRAG_FROM.has(data.from) && data.data?.ITID > 0 ? data : null;
+}
+
+function initDrop() {
+	const box = $('#AutoStoreWindow');
+	const setDrag = on => box.classList.toggle('st-dragging', on);
+	// dragstart sobe do shadow DOM do inventário/armazém (evento composto); o _OBJ_DRAG_ é preenchido
+	// pelo handler do próprio item, então olha logo depois
+	document.addEventListener('dragstart', () => setTimeout(() => {
+		if (AutoStoreWindow.__active && draggedItem()) setDrag(true);
+	}, 0), true);
+	const stop = () => { setDrag(false); box.classList.remove('st-over'); };
+	document.addEventListener('dragend', stop, true);
+	document.addEventListener('drop', () => setTimeout(stop, 0), true);
+	box.addEventListener('dragover', e => {
+		if (!draggedItem()) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+		box.classList.add('st-dragging', 'st-over');
+	});
+	box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('st-over'); });
+	box.addEventListener('drop', e => {
+		const data = draggedItem(e);
+		stop();
+		if (!data) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		delete window._OBJ_DRAG_;
+		dropItem(Number(data.data.ITID), data.from);
+	});
+}
 
 AutoStoreWindow.onAppend = function () {
 	applySize(prefs.w, prefs.h);

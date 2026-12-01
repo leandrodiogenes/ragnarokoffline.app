@@ -9,3 +9,19 @@
 #AutoStoreWindow .st-tag.m1 { background: #2c3f26; color: #b6e6a0; border-color: #4a6e3c; }
 #AutoStoreWindow .st-tag.off { background: #2b2a27; color: #8f877a; border-color: #3a3d44; }
 #AutoStoreWindow .st-ed-icon img { width: 24px; height: 24px; }
+
+/* ---- Arrastar item da mochila/armazém para a janela ---- */
+#AutoStoreWindow .st-dropzone {
+	display: none; position: absolute; inset: 36px 0 0 0; z-index: 20; pointer-events: none;
+	align-items: center; justify-content: center; padding: 14px;
+	background: #0f131acc; border: 2px dashed #c9a35a; border-radius: 0 0 8px 8px;
+}
+#AutoStoreWindow .st-dropzone div {
+	display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 28px; border-radius: 10px;
+	background: #22262e; border: 1px solid #8f7748; box-shadow: 0 6px 18px #000a;
+}
+#AutoStoreWindow .st-dropzone b { font: bold 18px Georgia, serif; color: #ffe3a3; }
+#AutoStoreWindow .st-dropzone span { color: #d8d1c2; }
+#AutoStoreWindow.st-dragging .st-dropzone { display: flex; }
+#AutoStoreWindow.st-over .st-dropzone { background: #2a2416d9; border-color: #ffe39a; border-style: solid; }
+#AutoStoreWindow.st-over .st-dropzone div { border-color: #ffe39a; transform: scale(1.04); }

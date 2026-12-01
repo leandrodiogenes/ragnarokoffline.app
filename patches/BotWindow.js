@@ -82,6 +82,9 @@ const STATES = {
 	'sem-municao-compativel': ['Sem munição que fira o alvo', 'Nenhuma munição permitida da mochila fere este monstro. O bot procura outro alvo.'],
 	'municao-fixa-indisponivel': ['Munição fixa acabou', 'A munição que você escolheu como fixa acabou. O bot não troca por outra sozinho.'],
 	coletando: ['Coletando itens', 'Fora da luta, o bot está indo pegar um item do chão.'],
+	vendendo: ['Vendendo (mochila pesada)', 'O peso passou do limite: o bot rodou o Auto Sell agora.'],
+	'guardando-itens': ['Guardando itens no armazém', 'O bot rodou o Auto Store: guardou o excedente das regras "Guardar".'],
+	repondo: ['Repondo do armazém', 'Fora da luta, o bot tirou do armazém o que as regras "Repor" pedem.'],
 	explorando: ['Explorando (teste)', 'Modo de teste @bot explorar: anda até os monstros sem atacar.'],
 	'indo-ponto': ['Indo para um ponto (teste)', 'Modo de teste @bot ir.']
 };
@@ -156,7 +159,11 @@ function draftFrom(data) {
 			on: !!data?.mun?.on, modo: Number(data?.mun?.modo || 0), fixa: Number(data?.mun?.fixa || 0),
 			perm: (data?.mun?.perm || []).map(Number), pm: new Map((data?.mun?.pm || []).map(([m, i]) => [Number(m), Number(i)]))
 		},
-		col: { on: !!data?.col?.on, raio: Number(data?.col?.raio || 10), ign: (data?.col?.ign || []).map(Number) }
+		col: { on: !!data?.col?.on, raio: Number(data?.col?.raio || 10), ign: (data?.col?.ign || []).map(Number) },
+		moc: {
+			on: data?.moc ? !!data.moc.on : true, x: Number(data?.moc?.x || 70), y: Number(data?.moc?.y || 85),
+			acao: Number(data?.moc?.acao || 0), cidade: Number(data?.moc?.cidade || 0), repor: data?.moc ? !!data.moc.repor : true
+		}
 	};
 }
 
@@ -197,6 +204,7 @@ const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.d
 const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
 const munKey = d => `mun=${d.mun.on ? 1 : 0}:${d.mun.modo}:${d.mun.fixa};perm=${d.mun.perm.join(',')};pm=${[...d.mun.pm].sort((a, b) => a[0] - b[0]).map(([m, i]) => `${m}-${i}`).join(',')}`;
 const colKey = d => `col=${d.col.on ? 1 : 0}:${d.col.raio};cign=${d.col.ign.join(',')}`;
+const mocKey = d => `moc=${d.moc.on ? 1 : 0}:${d.moc.x}:${d.moc.y}:${d.moc.acao}:${d.moc.cidade}:${d.moc.repor ? 1 : 0}`;
 const potKey = p => `${p.on ? 1 : 0}:${p.any ? 1 : 0}:${p.pct}:${p.item}`;
 const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
 const listKey = l => `${l.on ? 1 : 0}:${l.ids.join(',')}`;
@@ -214,6 +222,7 @@ function dirtyGroups() {
 	if (grpKey(s) !== grpKey(draft)) out.push(grpKey(draft));
 	if (munKey(s) !== munKey(draft)) out.push(munKey(draft));
 	if (colKey(s) !== colKey(draft)) out.push(colKey(draft));
+	if (mocKey(s) !== mocKey(draft)) out.push(mocKey(draft));
 	return out;
 }
 const isDirty = () => dirtyGroups().length > 0;
@@ -328,6 +337,9 @@ function drawLive() {
 	set('.bw-s-dt', st.dt);
 	set('.bw-s-sw', st.sw);
 	set('.bw-s-lo', st.lo);
+	$('.bw-s-vn').textContent = `${(st.vn || 0).toLocaleString('pt-BR')} (${(st.vz || 0).toLocaleString('pt-BR')} z)`;
+	$('.bw-s-gn').textContent = `${(st.gn || 0).toLocaleString('pt-BR')} / ${(st.rn || 0).toLocaleString('pt-BR')}`;
+	if (st.pw !== undefined) $('.bw-moc-peso').textContent = `${st.pw}%`;
 	set('.bw-s-pt', st.pt);
 	set('.bw-s-w', st.w);
 	set('.bw-s-it', st.it);
@@ -866,6 +878,35 @@ function drawCol() {
 	drawColSearch();
 }
 
+// Cidades do @go (o número é o do comando; 0 aqui = ponto de save).
+const GO_CITIES = [
+	[0, 'Prontera'], [1, 'Morroc'], [2, 'Geffen'], [3, 'Payon'], [4, 'Alberta'], [5, 'Izlude'], [6, 'Al de Baran'],
+	[7, 'Lutie'], [8, 'Comodo'], [9, 'Juno'], [10, 'Amatsu'], [11, 'Gonryun'], [12, 'Umbala'], [13, 'Niflheim'],
+	[14, 'Louyang'], [17, 'Jawaii'], [18, 'Ayothaya'], [19, 'Einbroch'], [20, 'Lighthalzen'], [21, 'Einbech'],
+	[22, 'Hugel'], [23, 'Rachel'], [24, 'Veins'], [25, 'Moscovia']
+];
+
+function drawMoc() {
+	const m = draft.moc;
+	$('.bw-moc-on').checked = m.on;
+	$('.bw-moc-x').value = String(m.x);
+	$('.bw-moc-xv').textContent = String(m.x);
+	$('.bw-moc-y').value = String(m.y);
+	$('.bw-moc-yv').textContent = String(m.y);
+	$('.bw-moc-acao').value = String(m.acao);
+	const sel = $('.bw-moc-cidade');
+	if (!sel.options.length) {
+		const save = server?.moc?.save ? ` (${server.moc.save})` : '';
+		sel.append(new Option(`Ponto de save${save}`, '0'));
+		for (const [n, name] of GO_CITIES) sel.append(new Option(name, String(n + 1)));
+	}
+	sel.value = String(m.cidade);
+	$('.bw-moc-cidl').classList.toggle('off', m.acao === 1);
+	$('.bw-moc-repor').checked = m.repor;
+	root().querySelectorAll('.bw-moc-s').forEach(e => e.classList.toggle('off', !m.on));
+	if (server?.moc?.peso !== undefined && $('.bw-moc-peso').textContent === '—') $('.bw-moc-peso').textContent = `${server.moc.peso}%`;
+}
+
 function drawColSearch() {
 	const res = $('.bw-col-res');
 	res.replaceChildren();
@@ -962,6 +1003,7 @@ function draw() {
 	drawGrp();
 	drawMun();
 	drawCol();
+	drawMoc();
 	drawProf();
 	drawLive();
 	drawFoot();
@@ -1226,6 +1268,21 @@ BotWindow.init = function () {
 		} catch (e) { message(e.message, 'error'); }
 	});
 	$('.bw-col-on').addEventListener('change', e => { draft.col.on = e.target.checked; drawCol(); drawFoot(); });
+	$('.bw-moc-on').addEventListener('change', e => { draft.moc.on = e.target.checked; drawMoc(); drawFoot(); });
+	$('.bw-moc-x').addEventListener('input', e => {
+		draft.moc.x = Number(e.target.value);
+		if (draft.moc.y < draft.moc.x) draft.moc.y = draft.moc.x;
+		drawMoc();
+		drawFoot();
+	});
+	$('.bw-moc-y').addEventListener('input', e => {
+		draft.moc.y = Math.max(Number(e.target.value), draft.moc.x);
+		drawMoc();
+		drawFoot();
+	});
+	$('.bw-moc-acao').addEventListener('change', e => { draft.moc.acao = Number(e.target.value); drawMoc(); drawFoot(); });
+	$('.bw-moc-cidade').addEventListener('change', e => { draft.moc.cidade = Number(e.target.value); drawFoot(); });
+	$('.bw-moc-repor').addEventListener('change', e => { draft.moc.repor = e.target.checked; drawFoot(); });
 	$('.bw-col-raio').addEventListener('input', e => { draft.col.raio = Number(e.target.value); $('.bw-col-val').textContent = e.target.value; drawFoot(); });
 	let colTyping = 0;
 	$('.bw-col-q').addEventListener('input', () => { clearTimeout(colTyping); colTyping = setTimeout(drawColSearch, 200); });

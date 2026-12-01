@@ -276,3 +276,11 @@
 #BotWindow .bw-msg { color: #a8a194; font-size: 11px; }
 #BotWindow .bw-msg.error { color: #ff9b8a; }
 #BotWindow .bw-msg.ok { color: #8fe0a0; }
+
+/* ---- Coleta: card Mochila pesada (A3) ---- */
+#BotWindow .bw-moc-line { display: flex; gap: 14px; margin-top: 10px; flex-wrap: wrap; }
+#BotWindow .bw-moc-line label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: #c9c2b4; }
+#BotWindow .bw-moc-line select { min-width: 220px; }
+#BotWindow .bw-moc .bw-check { margin-top: 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: #d8d1c2; }
+#BotWindow .bw-moc .bw-check input { accent-color: #c9a35a; width: 15px; height: 15px; }
+#BotWindow .bw-moc .off { opacity: .45; pointer-events: none; }

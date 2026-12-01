@@ -50,6 +50,7 @@
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 
+#include "../atcommand.hpp"
 #include "../clif.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
@@ -211,6 +212,15 @@ struct Bot {
 	int32 loot_gid = 0;
 	std::unordered_map<int32, t_tick> loot_skip;
 	int32 looted = 0;
+	// mochila (A3): vender/guardar com o peso alto; ultimo recurso @go + desliga
+	bool moc_on = true;
+	int32 moc_x = 70, moc_y = 85;             // % de peso: vender/guardar; desistir
+	int32 moc_acao = 0;                        // 0 vai para a cidade e desliga, 1 so desliga
+	int32 moc_cidade = 0;                      // 0 ponto de save, N = @go N-1
+	bool moc_repor = true;                     // repor do armazem (regras "Repor") fora da luta
+	t_tick moc_at = 0, moc_restock_at = 0;
+	int32 moc_sold = 0, moc_stored = 0, moc_restocked = 0;
+	int64 moc_zeny = 0;
 	// sessao (F9)
 	t_exp exp0 = 0, jexp0 = 0, exp_gain = 0, jexp_gain = 0, next_base = 0, next_job = 0;
 	int32 lv0 = 0, jlv0 = 0;
@@ -1416,6 +1426,84 @@ bool collect_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	return true;
 }
 
+// ---------------------------------------------------------------- mochila (A3)
+
+int32 weight_pct(map_session_data* sd) {
+	return sd->max_weight > 0 ? static_cast<int32>(static_cast<int64>(sd->weight) * 100 / sd->max_weight) : 0;
+}
+
+void stop(map_session_data* sd, Bot& b, const char* why);
+
+/// Ultimo recurso: desliga o bot e (se pedido) vai para a cidade escolhida.
+void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool store_on) {
+	char why[200];
+	const char* hint = (!sell_on && !store_on) ? " (Auto Sell e Auto Store desligados)" : "";
+	if (b.moc_acao == 1) {
+		snprintf(why, sizeof(why), "mochila cheia (%d%%)%s", pct, hint);
+		stop(sd, b, why);
+		return;
+	}
+	if (b.moc_cidade <= 0)
+		snprintf(why, sizeof(why), "mochila cheia (%d%%)%s: indo para o ponto de save (%s)", pct, hint, sd->status.save_point.map);
+	else
+		snprintf(why, sizeof(why), "mochila cheia (%d%%)%s: indo para a cidade (@go %d)", pct, hint, b.moc_cidade - 1);
+	stop(sd, b, why);
+	if (b.moc_cidade <= 0) {
+		pc_setpos_savepoint(*sd, CLR_TELEPORT);
+	} else {
+		char cmd[32];
+		snprintf(cmd, sizeof(cmd), "@go %d", b.moc_cidade - 1);
+		is_atcommand(sd->fd, sd, cmd, 1);
+	}
+}
+
+/// A cada 5 s: peso >= X% -> Auto Sell e Auto Store agora; ainda >= Y% -> mochila_full. Fora da luta,
+/// a cada 30 s, roda o Auto Store para repor (regras "Repor"). Verdadeiro = o bot desligou.
+bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
+	if (!b.moc_on || DIFF_TICK(now, b.moc_at) < 5000)
+		return false;
+	b.moc_at = now;
+	int32 pct = weight_pct(sd);
+	if (pct >= b.moc_x) {
+		int32 sold = 0, discarded = 0, stored = 0, restocked = 0;
+		int64 earned = 0;
+		const char* why = "";
+		const bool sell_on = autosell_run(sd, sold, earned, discarded);
+		if (sold > 0 || discarded > 0) {
+			b.moc_sold += sold + discarded;
+			b.moc_zeny += earned;
+			b.state = "vendendo";
+			say(sd, "[Auto Caca] mochila em %d%%: vendeu %d item(ns) por %lld z%s.", pct, sold, static_cast<long long>(earned),
+				discarded > 0 ? " (e descartou os sem valor)" : "");
+		}
+		const bool store_on = autostore_run(sd, stored, restocked, &why);
+		b.moc_restock_at = now;
+		if (stored > 0 || restocked > 0) {
+			b.moc_stored += stored;
+			b.moc_restocked += restocked;
+			b.state = "guardando itens";
+			say(sd, "[Auto Caca] mochila: guardou %d, repos %d.", stored, restocked);
+		}
+		pct = weight_pct(sd);
+		if (pct >= b.moc_y) {
+			mochila_full(sd, b, pct, sell_on, store_on);
+			return true;
+		}
+		return false;
+	}
+	if (b.moc_repor && b.target == 0 && DIFF_TICK(now, b.moc_restock_at) >= 30000 && enemies_on(sd) == 0) {
+		b.moc_restock_at = now;
+		int32 stored = 0, restocked = 0;
+		const char* why = "";
+		if (autostore_run(sd, stored, restocked, &why) && (stored > 0 || restocked > 0)) {
+			b.moc_stored += stored;
+			b.moc_restocked += restocked;
+			b.state = restocked > 0 ? "repondo" : "guardando itens";
+		}
+	}
+	return false;
+}
+
 // ---------------------------------------------------------------- sessao (F9)
 
 /// EXP ganha, zeny, tempo parado e quedas desde que o bot ligou (atravessa subida de nivel).
@@ -1833,6 +1921,9 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	}
 
 	if (b.mode == Mode::Hunt && survive(sd, b, now))
+		return;
+
+	if (b.mode == Mode::Hunt && mochila_step(sd, b, now))
 		return;
 
 	if (pc_issit(sd) && !b.resting)
@@ -2268,6 +2359,18 @@ void load_cfg(map_session_data* sd, Bot& b) {
 		b.col_radius = std::clamp(v[1], 1, 20);
 		b.col_ign = parse_ids(cfg_str(sd, "col.ign"));
 	}
+	{
+		int32 v[6] = { 1, 70, 85, 0, 0, 1 };
+		const std::string t = cfg_str(sd, "moc.cfg");
+		if (!t.empty())
+			sscanf(t.c_str(), "%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+		b.moc_on = v[0] != 0;
+		b.moc_x = std::clamp(v[1], 30, 95);
+		b.moc_y = std::clamp(v[2], b.moc_x, 99);
+		b.moc_acao = v[3] == 1 ? 1 : 0;
+		b.moc_cidade = std::clamp(v[4], 0, 38);
+		b.moc_repor = v[5] != 0;
+	}
 	b.sups = parse_sups(cfg_str(sd, "sup.sk"));
 	b.posture = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.postura", 1), 0, 4));
 	b.follow = cfg_int(sd, "grp.seguir", 0) != 0;
@@ -2316,7 +2419,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign" };
+	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg" };
 
 std::string prof_path(const std::string& slug, const char* key) {
 	std::string k = key;
@@ -2474,6 +2577,9 @@ const char* state_code(const Bot* b) {
 	if (s == "sem municao que fira o alvo") return "sem-municao-compativel";
 	if (s == "municao fixa acabou") return "municao-fixa-indisponivel";
 	if (s == "coletando") return "coletando";
+	if (s == "vendendo") return "vendendo";
+	if (s == "guardando itens") return "guardando-itens";
+	if (s == "repondo") return "repondo";
 	return b->goal_mob != 0 || !b->wps.empty() ? "patrulhando" : "procurando-alvo";
 }
 
@@ -2482,7 +2588,7 @@ std::string status_json(map_session_data* sd) {
 	auto it = g_bots.find(sd->status.char_id);
 	const Bot* b = (it != g_bots.end() && it->second.mode != Mode::None) ? &it->second : nullptr;
 	struct map_data* md = map_getmapdata(sd->m);
-	char out[512];
+	char out[768];
 	int32 tclass = 0;
 	if (b != nullptr && b->target != 0) {
 		mob_data* tm = map_id2md(b->target);
@@ -2492,7 +2598,7 @@ std::string status_json(map_session_data* sd) {
 		tclass = tm ? tm->mob_id : 0;
 	}
 	snprintf(out, sizeof(out),
-		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"pt\":%d,\"w\":%d,\"it\":%d,\"su\":%d,\"am\":%d,\"mp\":%d,\"sw\":%d,\"lo\":%d,\"xh\":%lld,\"jh\":%lld,\"zh\":%lld,\"id\":%lld,\"dt\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
+		"{\"on\":%d,\"mode\":%d,\"s\":\"%s\",\"t\":%d,\"c\":%d,\"sk\":%d,\"k\":%d,\"d\":%d,\"p\":%d,\"pt\":%d,\"w\":%d,\"it\":%d,\"su\":%d,\"am\":%d,\"mp\":%d,\"sw\":%d,\"lo\":%d,\"xh\":%lld,\"jh\":%lld,\"zh\":%lld,\"id\":%lld,\"dt\":%d,\"up\":%lld,\"r\":%d,\"st\":%d,\"vn\":%d,\"vz\":%lld,\"gn\":%d,\"rn\":%d,\"pw\":%d,\"m\":\"%s\",\"x\":%d,\"y\":%d}",
 		b ? 1 : 0, b ? static_cast<int32>(b->mode) : 0, state_code(b), tclass, b ? b->casts : 0, b ? b->last_skill : 0,
 		b ? b->kills : 0, b ? b->targets_dropped : 0, b ? b->manual_pauses : 0,
 		b ? b->potions : 0, b ? b->wings : 0, b ? b->items_used : 0, b ? b->supports : 0,
@@ -2502,7 +2608,9 @@ std::string status_json(map_session_data* sd) {
 		b ? static_cast<long long>(static_cast<int64>(sd->status.zeny) - b->zeny0) : 0LL,
 		b ? static_cast<long long>(b->idle_ms) : 0LL, b ? b->deaths : 0,
 		b ? static_cast<long long>(DIFF_TICK(gettick(), b->started)) : 0LL,
-		b ? b->replans : 0, b ? b->stucks : 0, md ? md->name : "", sd->x, sd->y);
+		b ? b->replans : 0, b ? b->stucks : 0,
+		b ? b->moc_sold : 0, b ? static_cast<long long>(b->moc_zeny) : 0LL, b ? b->moc_stored : 0, b ? b->moc_restocked : 0, weight_pct(sd),
+		md ? md->name : "", sd->x, sd->y);
 	return out;
 }
 
@@ -2688,6 +2796,10 @@ std::string state_json(map_session_data* sd) {
 		+ "],\"arma\":" + std::to_string(sd->status.weapon) + "},\"invmun\":[" + invmun + "]"
 		+ ",\"col\":{\"on\":" + std::to_string(cfgb.col_on ? 1 : 0) + ",\"raio\":" + std::to_string(cfgb.col_radius)
 		+ ",\"ign\":[" + join_ids(cfgb.col_ign) + "]}"
+		+ ",\"moc\":{\"on\":" + std::to_string(cfgb.moc_on ? 1 : 0) + ",\"x\":" + std::to_string(cfgb.moc_x)
+		+ ",\"y\":" + std::to_string(cfgb.moc_y) + ",\"acao\":" + std::to_string(cfgb.moc_acao)
+		+ ",\"cidade\":" + std::to_string(cfgb.moc_cidade) + ",\"repor\":" + std::to_string(cfgb.moc_repor ? 1 : 0)
+		+ ",\"save\":\"" + sd->status.save_point.map + "\",\"peso\":" + std::to_string(weight_pct(sd)) + "}"
 		+ ",\"perfis\":[" + prof_json(sd) + "],\"perfil\":\"" + cfg_str(sd, "cfg.perfil") + "\"";
 	const std::string f6 = ",\"sup\":{\"sk\":[" + sups_text(parse_sups(cfg_str(sd, "sup.sk")), ',', true) + "]}"
 		+ ",\"suplearn\":[" + suplearn + "]"
@@ -2860,6 +2972,14 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("col.cfg", v);
+		} else if (k == "moc") {
+			std::vector<int32> v6;
+			if (!nums(v, v6) || v6.size() != 6 || v6[0] > 1 || v6[1] < 30 || v6[1] > 95 || v6[2] < v6[1] || v6[2] > 99
+				|| v6[3] > 1 || v6[4] > 38 || v6[5] > 1) {
+				problem = "mochila: vender/guardar de 30 a 95%, desistir entre esse valor e 99%";
+				return false;
+			}
+			f5.emplace_back("moc.cfg", v);
 		} else if (k == "sup") {
 			for (char ch : v)
 				if (!ISDIGIT(ch) && ch != ':' && ch != '|') {
