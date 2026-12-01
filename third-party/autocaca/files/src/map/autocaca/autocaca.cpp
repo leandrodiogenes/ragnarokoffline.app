@@ -1033,7 +1033,15 @@ int32 support_cat(uint16 id) {
 		return 2;
 	if ((sk->inf & (INF_SUPPORT_SKILL | INF_SELF_SKILL)) && (n == "AL_HEAL" || n == "AB_HIGHNESSHEAL" || n == "AB_CHEAL" || n == "AB_RENOVATIO"))
 		return 1;
-	if ((sk->inf & (INF_SUPPORT_SKILL | INF_SELF_SKILL)) && skill_get_nk(id, NK_NODAMAGE) && skill_get_sc(id) != SC_NONE)
+	const sc_type sc = skill_get_sc(id);
+	if ((sk->inf & (INF_SUPPORT_SKILL | INF_SELF_SKILL)) && skill_get_nk(id, NK_NODAMAGE) && sc != SC_NONE)
+		return 0;
+	// Buff em voce mesmo que o banco nao marca como "sem dano" (ex.: Fear Breeze, Crush Strike): so em voce, sem area,
+	// com duracao, e o efeito nao e um dos que se poe no inimigo.
+	if ((sk->inf & INF_SELF_SKILL) && !(sk->inf & INF_SUPPORT_SKILL) && sc != SC_NONE && !skill_get_nk(id, NK_SPLASH)
+		&& skill_get_splash(id, 1) <= 0 && skill_get_time(id, 1) > 0
+		&& sc != SC_STUN && sc != SC_FREEZE && sc != SC_BLIND && sc != SC_CURSE && sc != SC_SILENCE && sc != SC_COMA
+		&& sc != SC_STOP && sc != SC_ANKLE && sc != SC_SLEEP && sc != SC_STONE && sc != SC_POISON && sc != SC_BLEEDING)
 		return 0;
 	return -1;
 }
