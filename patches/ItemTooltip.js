@@ -22,6 +22,11 @@
  * Nível necessário, Quem equipa) traduzidos; Cartas (n/slots) com vagas livres;
  * Runas (opções aleatórias, com a raridade da affix-forge).
  *
+ * Comparação (como o ItemInfo+ItemCompare nativos do RMB): ao passar o mouse
+ * num equipamento que NÃO está vestido, o(s) item(ns) vestido(s) nos mesmos
+ * slots aparecem ao lado, com a etiqueta "Equipado". `options.compare === false`
+ * desliga.
+ *
  * Installed by scripts/mochila/tooltip.py (copied next to this file's CSS and
  * AffixMetadata.json).
  */
@@ -29,6 +34,7 @@ import DB from 'DB/DBManager.js';
 import Client from 'Core/Client.js';
 import css from './ItemTooltip.css?raw';
 import { tierOf, nameOf } from 'UI/Components/AffixRarity/AffixRarity.js';
+import Equipment from 'UI/Components/Equipment/Equipment.js';
 
 let host = null;
 let box = null;
@@ -50,7 +56,7 @@ function ensure() {
 	const style = document.createElement('style');
 	style.textContent = css;
 	box = document.createElement('div');
-	box.className = 'tip';
+	box.className = 'group';
 	shadow.append(style, box);
 	document.body.appendChild(host);
 	return box;
@@ -470,20 +476,51 @@ function place(x, y) {
 	node.style.top = `${Math.max(4, top)}px`;
 }
 
+/**
+ * Itens vestidos nos mesmos slots de `it` (0, 1 ou 2: dois acessórios, ou
+ * arma + escudo para uma arma de duas mãos). Vazio se `it` já está vestido.
+ */
+function equippedFor(it) {
+	const loc = Number(it.location) || 0;
+	if (!loc || it.WearState || !Equipment?.isInEquipList) return [];
+	const out = [];
+	for (let bit = 1; bit <= loc; bit <<= 1) {
+		if (!(loc & bit)) continue;
+		let eq = 0;
+		try { eq = Equipment.isInEquipList(bit); } catch (e) { eq = 0; }
+		if (!eq) continue;
+		// o próprio item está vestido (janela de equipamento): sem comparação
+		if (eq === it || (it.index !== undefined && eq.index === it.index)) return [];
+		if (!out.includes(eq)) out.push(eq);
+	}
+	return out.slice(0, 2);
+}
+
+function tipNode(it, options, label) {
+	const tip = el('div', label ? 'tip cmp' : 'tip');
+	if (label) tip.append(el('div', 'cmphead', label));
+	tip.append(...sections.map(build => build(it, options)).filter(Boolean));
+	return tip;
+}
+
 /** Show the tooltip for `item` at the mouse position (client coordinates). */
 export function show(item, x, y, options = {}) {
 	const it = asItem(item);
 	const node = ensure();
 	if (!it) { hide(); return; }
 	lastShow = { item, x, y, options };
-	node.replaceChildren(...sections.map(build => build(it, options)).filter(Boolean));
-	node.style.display = 'block';
+	const tips = [tipNode(it, options)];
+	if (options.compare !== false) {
+		for (const eq of equippedFor(it)) tips.push(tipNode(eq, { market: false }, 'Equipado'));
+	}
+	node.replaceChildren(...tips);
+	node.style.display = 'flex';
 	place(x, y);
 }
 
 /** Redesenha o que está na tela (arte, mercado ou banco de afixos chegou). */
 export function redraw(id) {
-	if (!lastShow || box?.style.display !== 'block') return;
+	if (!lastShow || box?.style.display !== 'flex') return;
 	if (id !== undefined && asItem(lastShow.item)?.ITID !== id) return;
 	const keep = current;
 	show(lastShow.item, lastShow.x, lastShow.y, lastShow.options);
@@ -492,7 +529,7 @@ export function redraw(id) {
 
 /** Follow the mouse while shown. */
 export function move(x, y) {
-	if (box?.style.display === 'block') {
+	if (box?.style.display === 'flex') {
 		if (lastShow) { lastShow.x = x; lastShow.y = y; }
 		place(x, y);
 	}
