@@ -284,3 +284,19 @@
 #BotWindow .bw-moc .bw-check { margin-top: 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: #d8d1c2; }
 #BotWindow .bw-moc .bw-check input { accent-color: #c9a35a; width: 15px; height: 15px; }
 #BotWindow .bw-moc .off { opacity: .45; pointer-events: none; }
+
+/* ---- Sobrevivência: preparo e morte (F9b-2) ---- */
+#BotWindow .bw-prep-grid { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 14px; margin-top: 10px; }
+#BotWindow .bw-prep-grid .bw-hint { margin: 0; }
+#BotWindow .bw-prep-l { font: bold 12px Arial, sans-serif; color: #f3ead6; }
+#BotWindow .bw-prep-grid .bw-switch { font: bold 12px Arial, sans-serif; }
+#BotWindow .bw-prep-grid .bw-switch i { width: 34px; height: 18px; }
+#BotWindow .bw-prep-grid .bw-switch i::after { width: 14px; height: 14px; }
+#BotWindow .bw-prep-grid .bw-switch input:checked + i::after { left: 18px; }
+#BotWindow .bw-prep-grid select { max-width: 280px; }
+#BotWindow .bw-txt {
+	height: 26px; max-width: 240px; padding: 0 8px; border-radius: 5px; font: 12px Arial, sans-serif;
+	background: #12151b; border: 1px solid #3a3d44; color: #f3ead6;
+}
+#BotWindow .bw-txt:focus { outline: none; border-color: #c9a35a; }
+#BotWindow .bw-prep .off { opacity: .45; pointer-events: none; }

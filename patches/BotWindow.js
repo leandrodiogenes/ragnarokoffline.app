@@ -160,6 +160,12 @@ function draftFrom(data) {
 			perm: (data?.mun?.perm || []).map(Number), pm: new Map((data?.mun?.pm || []).map(([m, i]) => [Number(m), Number(i)]))
 		},
 		col: { on: !!data?.col?.on, raio: Number(data?.col?.raio || 10), ign: (data?.col?.ign || []).map(Number) },
+		prep: {
+			morte: Number(data?.prep?.morte || 0), max: Number(data?.prep?.max || 3),
+			inicio: !!data?.prep?.inicio, manter: !!data?.prep?.manter,
+			min: Number(data?.prep?.min || 0), hp: Number(data?.prep?.hp || 0),
+			mapa: String(data?.prep?.mapa || 'arpg_hub'), npc: String(data?.prep?.npc || 'Master Buffer#hub')
+		},
 		moc: {
 			on: data?.moc ? !!data.moc.on : true, x: Number(data?.moc?.x || 70), y: Number(data?.moc?.y || 85),
 			acao: Number(data?.moc?.acao || 0), cidade: Number(data?.moc?.cidade || 0), repor: data?.moc ? !!data.moc.repor : true
@@ -204,6 +210,7 @@ const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.d
 const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
 const munKey = d => `mun=${d.mun.on ? 1 : 0}:${d.mun.modo}:${d.mun.fixa};perm=${d.mun.perm.join(',')};pm=${[...d.mun.pm].sort((a, b) => a[0] - b[0]).map(([m, i]) => `${m}-${i}`).join(',')}`;
 const colKey = d => `col=${d.col.on ? 1 : 0}:${d.col.raio};cign=${d.col.ign.join(',')}`;
+const prepKey = d => `prep=${d.prep.morte}:${d.prep.max}:${d.prep.inicio ? 1 : 0}:${d.prep.manter ? 1 : 0}:${d.prep.min}:${d.prep.hp};pmapa=${d.prep.mapa};pnpc=${d.prep.npc}`;
 const mocKey = d => `moc=${d.moc.on ? 1 : 0}:${d.moc.x}:${d.moc.y}:${d.moc.acao}:${d.moc.cidade}:${d.moc.repor ? 1 : 0}`;
 const potKey = p => `${p.on ? 1 : 0}:${p.any ? 1 : 0}:${p.pct}:${p.item}`;
 const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
@@ -223,6 +230,7 @@ function dirtyGroups() {
 	if (munKey(s) !== munKey(draft)) out.push(munKey(draft));
 	if (colKey(s) !== colKey(draft)) out.push(colKey(draft));
 	if (mocKey(s) !== mocKey(draft)) out.push(mocKey(draft));
+	if (prepKey(s) !== prepKey(draft)) out.push(prepKey(draft));
 	return out;
 }
 const isDirty = () => dirtyGroups().length > 0;
@@ -591,7 +599,30 @@ function drawPot(key) {
 	if (!have.length) box.append(el('p', 'bw-hint', `Nenhuma poção de ${label} na mochila.`));
 }
 
+// Último valor ligado de cada campo opcional (desligar = 0 no servidor; religar volta a este).
+const prepMem = { min: 30, hp: 25 };
+
+function drawPrep() {
+	const p = draft.prep;
+	$('.bw-prep-morte').value = String(p.morte);
+	$('.bw-prep-max').value = String(p.max);
+	root().querySelectorAll('.bw-prep-maxl').forEach(e => e.classList.toggle('off', p.morte !== 1));
+	$('.bw-prep-inicio').checked = p.inicio;
+	$('.bw-prep-manter').checked = p.manter;
+	$('.bw-prep-min-on').checked = p.min > 0;
+	$('.bw-prep-min').value = String(p.min > 0 ? p.min : prepMem.min);
+	$('.bw-prep-min').disabled = !(p.min > 0);
+	$('.bw-prep-hp-on').checked = p.hp > 0;
+	$('.bw-prep-hp').value = String(p.hp > 0 ? p.hp : prepMem.hp);
+	$('.bw-prep-hp').disabled = !(p.hp > 0);
+	if (document.activeElement !== $('.bw-prep-mapa') && root().activeElement !== $('.bw-prep-mapa')) $('.bw-prep-mapa').value = p.mapa;
+	if (root().activeElement !== $('.bw-prep-npc')) $('.bw-prep-npc').value = p.npc;
+	const buffs = server?.prep?.buffs;
+	$('.bw-prep-buffs').textContent = buffs === undefined ? '—' : buffs ? 'ativos' : 'não ativos';
+}
+
 function drawSob() {
+	drawPrep();
 	drawPot('hp');
 	drawPot('sp');
 	for (const k of ['hp', 'sp']) {
@@ -1253,6 +1284,17 @@ BotWindow.init = function () {
 		drawFoot();
 	});
 	$('.bw-token').addEventListener('change', e => { draft.token = e.target.checked; drawFoot(); });
+	const clampNum = (v, lo, hi, def) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; };
+	$('.bw-prep-morte').addEventListener('change', e => { draft.prep.morte = Number(e.target.value); drawPrep(); drawFoot(); });
+	$('.bw-prep-max').addEventListener('change', e => { draft.prep.max = clampNum(e.target.value, 1, 50, 3); drawPrep(); drawFoot(); });
+	$('.bw-prep-inicio').addEventListener('change', e => { draft.prep.inicio = e.target.checked; drawFoot(); });
+	$('.bw-prep-manter').addEventListener('change', e => { draft.prep.manter = e.target.checked; drawFoot(); });
+	$('.bw-prep-min-on').addEventListener('change', e => { draft.prep.min = e.target.checked ? prepMem.min : 0; drawPrep(); drawFoot(); });
+	$('.bw-prep-min').addEventListener('change', e => { draft.prep.min = prepMem.min = clampNum(e.target.value, 1, 600, 30); drawPrep(); drawFoot(); });
+	$('.bw-prep-hp-on').addEventListener('change', e => { draft.prep.hp = e.target.checked ? prepMem.hp : 0; drawPrep(); drawFoot(); });
+	$('.bw-prep-hp').addEventListener('change', e => { draft.prep.hp = prepMem.hp = clampNum(e.target.value, 5, 90, 25); drawPrep(); drawFoot(); });
+	$('.bw-prep-mapa').addEventListener('input', e => { draft.prep.mapa = e.target.value.trim().replace(/[;=\s]/g, ''); drawFoot(); });
+	$('.bw-prep-npc').addEventListener('input', e => { draft.prep.npc = e.target.value.replace(/[;=]/g, '').trim(); drawFoot(); });
 	$('.bw-seguir').addEventListener('change', e => { draft.seguir = e.target.checked; drawFoot(); });
 	$('.bw-mun-on').addEventListener('change', e => { draft.mun.on = e.target.checked; drawMun(); drawFoot(); });
 	root().querySelectorAll('input[name="bw-mun-modo"]').forEach(r => r.addEventListener('change', () => {

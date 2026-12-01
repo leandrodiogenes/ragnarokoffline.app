@@ -62,6 +62,7 @@
 #include "../log.hpp"
 #include "../skill.hpp"
 #include "../path.hpp"
+#include "../npc.hpp"
 #include "../pc.hpp"
 #include "../script.hpp"
 #include "../status.hpp"
@@ -225,6 +226,16 @@ struct Bot {
 	// Cacadas (F9b-1): caçada ativa que o bot esta cumprindo (para ao completar)
 	int32 cc_slot = -1;
 	t_tick cc_at = 0;
+	// preparo (F9b-2): ir ao NPC de buff e voltar (ao morrer, ao ligar, buffs acabando, a cada N min, HP baixo)
+	int32 prep_death = 0;          // ao morrer: 0 parar, 1 preparo e voltar
+	int32 prep_max = 3;            // quantas vezes pode voltar depois de morrer
+	bool prep_start = false;       // ao ligar, se os buffs nao estiverem ativos
+	bool prep_keep = false;        // refazer quando os buffs estiverem acabando
+	int32 prep_every = 0;          // a cada N minutos (0 = nao)
+	int32 prep_retreat = 0;        // recuar com HP abaixo de X% (0 = nao)
+	std::string prep_map = "arpg_hub", prep_npc = "Master Buffer#hub";
+	bool prep_checked = false;
+	t_tick prep_last = 0;
 	// sessao (F9)
 	t_exp exp0 = 0, jexp0 = 0, exp_gain = 0, jexp_gain = 0, next_base = 0, next_job = 0;
 	int32 lv0 = 0, jlv0 = 0;
@@ -1464,6 +1475,8 @@ void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool st
 /// A cada 5 s: peso >= X% -> Auto Sell e Auto Store agora; ainda >= Y% -> mochila_full. Fora da luta,
 /// a cada 30 s, roda o Auto Store para repor (regras "Repor"). Verdadeiro = o bot desligou.
 bool cacada_step(map_session_data* sd, Bot& b, t_tick now);
+void start_prep(map_session_data* sd, Bot& b, const char* why);
+bool prep_check(map_session_data* sd, Bot& b, t_tick now);
 
 bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 	if (!b.moc_on || DIFF_TICK(now, b.moc_at) < 5000)
@@ -1970,6 +1983,18 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			use_wing(sd, b, now);
 			return;
 		}
+		if (b.mode == Mode::Hunt && b.prep_death == 1) {
+			if (b.deaths <= b.prep_max) {
+				char why[96];
+				snprintf(why, sizeof(why), "morreu (%d de %d volta(s))", b.deaths, b.prep_max);
+				start_prep(sd, b, why);
+			} else {
+				char why[96];
+				snprintf(why, sizeof(why), "morreu %d vezes (limite de %d volta(s))", b.deaths, b.prep_max);
+				stop(sd, b, why);
+			}
+			return;
+		}
 		stop(sd, b, "personagem caido");
 		return;
 	}
@@ -2002,6 +2027,9 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	}
 
 	if (b.mode == Mode::Hunt && survive(sd, b, now))
+		return;
+
+	if (b.mode == Mode::Hunt && prep_check(sd, b, now))
 		return;
 
 	if (b.mode == Mode::Hunt && mochila_step(sd, b, now))
@@ -2171,6 +2199,8 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 }
 
 void pending_step(t_tick now);
+void prep_step(t_tick now);
+bool prep_buffs_ok(map_session_data* sd, t_tick min_ms);
 
 TIMER_FUNC(autocaca_timer) {
 	for (auto it = g_menu.begin(); it != g_menu.end();) {
@@ -2184,6 +2214,7 @@ TIMER_FUNC(autocaca_timer) {
 		++it;
 	}
 	pending_step(tick);
+	prep_step(tick);
 	for (auto it = g_bots.begin(); it != g_bots.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
 		if (sd == nullptr || it->second.mode == Mode::None) {
@@ -2458,6 +2489,23 @@ void load_cfg(map_session_data* sd, Bot& b) {
 		b.moc_cidade = std::clamp(v[4], 0, 38);
 		b.moc_repor = v[5] != 0;
 	}
+	{
+		int32 v[6] = { 0, 3, 0, 0, 0, 0 };
+		const std::string t = cfg_str(sd, "prep.cfg");
+		if (!t.empty())
+			sscanf(t.c_str(), "%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+		b.prep_death = v[0] == 1 ? 1 : 0;
+		b.prep_max = std::clamp(v[1], 1, 50);
+		b.prep_start = v[2] != 0;
+		b.prep_keep = v[3] != 0;
+		b.prep_every = std::clamp(v[4], 0, 600);
+		b.prep_retreat = std::clamp(v[5], 0, 90);
+		const std::string pm = cfg_str(sd, "prep.map"), pn = cfg_str(sd, "prep.npc");
+		if (!pm.empty())
+			b.prep_map = pm;
+		if (!pn.empty())
+			b.prep_npc = pn;
+	}
 	b.sups = parse_sups(cfg_str(sd, "sup.sk"));
 	b.posture = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.postura", 1), 0, 4));
 	b.follow = cfg_int(sd, "grp.seguir", 0) != 0;
@@ -2506,7 +2554,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg" };
+	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc" };
 
 std::string prof_path(const std::string& slug, const char* key) {
 	std::string k = key;
@@ -2887,6 +2935,11 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"y\":" + std::to_string(cfgb.moc_y) + ",\"acao\":" + std::to_string(cfgb.moc_acao)
 		+ ",\"cidade\":" + std::to_string(cfgb.moc_cidade) + ",\"repor\":" + std::to_string(cfgb.moc_repor ? 1 : 0)
 		+ ",\"save\":\"" + sd->status.save_point.map + "\",\"peso\":" + std::to_string(weight_pct(sd)) + "}"
+		+ ",\"prep\":{\"morte\":" + std::to_string(cfgb.prep_death) + ",\"max\":" + std::to_string(cfgb.prep_max)
+		+ ",\"inicio\":" + (cfgb.prep_start ? "1" : "0") + ",\"manter\":" + (cfgb.prep_keep ? "1" : "0")
+		+ ",\"min\":" + std::to_string(cfgb.prep_every) + ",\"hp\":" + std::to_string(cfgb.prep_retreat)
+		+ ",\"mapa\":\"" + cfgb.prep_map + "\",\"npc\":\"" + cfgb.prep_npc + "\""
+		+ ",\"buffs\":" + (prep_buffs_ok(sd, 0) ? "1" : "0") + "}"
 		+ ",\"perfis\":[" + prof_json(sd) + "],\"perfil\":\"" + cfg_str(sd, "cfg.perfil") + "\"";
 	const std::string f6 = ",\"sup\":{\"sk\":[" + sups_text(parse_sups(cfg_str(sd, "sup.sk")), ',', true) + "]}"
 		+ ",\"suplearn\":[" + suplearn + "]"
@@ -3067,6 +3120,25 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("moc.cfg", v);
+		} else if (k == "prep") {
+			std::vector<int32> v6;
+			if (!nums(v, v6) || v6.size() != 6 || v6[0] > 1 || v6[1] < 1 || v6[1] > 50 || v6[2] > 1 || v6[3] > 1 || v6[4] > 600 || v6[5] > 90) {
+				problem = "preparo: valores fora da faixa";
+				return false;
+			}
+			f5.emplace_back("prep.cfg", v);
+		} else if (k == "pmapa") {
+			if (v.empty() || v.size() > 15 || map_mapname2mapid(v.c_str()) < 0) {
+				problem = "mapa de preparo \"" + v + "\" nao existe";
+				return false;
+			}
+			f5.emplace_back("prep.map", v);
+		} else if (k == "pnpc") {
+			if (v.empty() || v.size() > 50 || npc_name2id(v.c_str()) == nullptr) {
+				problem = "NPC de preparo \"" + v + "\" nao existe (use o nome completo, ex. Master Buffer#hub)";
+				return false;
+			}
+			f5.emplace_back("prep.npc", v);
 		} else if (k == "sup") {
 			for (char ch : v)
 				if (!ISDIGIT(ch) && ch != ':' && ch != '|') {
@@ -3406,6 +3478,196 @@ void apply_pending(map_session_data* sd, const Pending& p) {
 	}
 }
 
+// ---------------------------------------------------------------- preparo (F9b-2)
+
+/// Os buffs do NPC estao ativos (e duram mais que `min_ms`)? Marcadores: Blessing e Agi Up (o Master Buffer da os dois).
+bool prep_buffs_ok(map_session_data* sd, t_tick min_ms) {
+	const t_tick now = gettick();
+	for (sc_type type : { SC_BLESSING, SC_INCREASEAGI }) {
+		const status_change_entry* sce = sd->sc.getSCE(type);
+		if (sce == nullptr)
+			return false;
+		if (min_ms > 0 && sce->timer != INVALID_TIMER) {
+			const TimerData* td = get_timer(sce->timer);
+			if (td != nullptr && DIFF_TICK(td->tick, now) < min_ms)
+				return false;
+		}
+	}
+	return true;
+}
+
+struct Prep {
+	int32 phase = 0;            // 0 sair, 1 indo ao NPC, 2 buffado (espera), 3 voltando
+	std::string back;           // mapa da caça
+	std::string npc;
+	int32 cc_slot = -1, deaths = 0;
+	t_tick at = 0, arrived = 0;
+};
+std::unordered_map<int32, Prep> g_prep;  // char_id -> rotina em andamento
+
+void start_prep(map_session_data* sd, Bot& b, const char* why) {
+	npc_data* nd = npc_name2id(b.prep_npc.c_str());
+	struct map_data* md = map_getmapdata(sd->m);
+	if (nd == nullptr || nd->m < 0) {
+		char out[160];
+		snprintf(out, sizeof(out), "%s, mas o NPC de preparo \"%s\" nao existe", why, b.prep_npc.c_str());
+		stop(sd, b, out);
+		return;
+	}
+	Prep p;
+	p.back = md ? md->name : "";
+	p.npc = b.prep_npc;
+	p.cc_slot = b.cc_slot;
+	p.deaths = b.deaths;
+	p.at = gettick();
+	stop(sd, b, nullptr);
+	g_prep[sd->status.char_id] = p;
+	ensure_timer();
+	say(sd, "[Auto Caca] preparo (%s): indo ao %s e depois de volta a %s.", why, b.prep_npc.c_str(), p.back.c_str());
+}
+
+/// Gatilhos fora da morte. Verdadeiro = saiu para o preparo.
+bool prep_check(map_session_data* sd, Bot& b, t_tick now) {
+	if (b.prep_last == 0)
+		b.prep_last = b.started;
+	if (b.prep_retreat > 0 && sd->battle_status.max_hp > 0
+		&& static_cast<int64>(sd->battle_status.hp) * 100 < static_cast<int64>(sd->battle_status.max_hp) * b.prep_retreat) {
+		start_prep(sd, b, "HP baixo");
+		return true;
+	}
+	if (!b.prep_checked) {
+		b.prep_checked = true;
+		// recem-voltou do preparo (menos de 1 min): nao repete, mesmo que o NPC nao de os marcadores
+		if (b.prep_start && DIFF_TICK(now, b.prep_last) > 60000 && !prep_buffs_ok(sd, 0)) {
+			start_prep(sd, b, "buffs ao ligar");
+			return true;
+		}
+	}
+	if (b.target != 0 || DIFF_TICK(now, b.prep_last) < 60000 || enemies_on(sd) > 0)
+		return false;
+	if (b.prep_keep && !prep_buffs_ok(sd, 60000)) {
+		start_prep(sd, b, "buffs acabando");
+		return true;
+	}
+	if (b.prep_every > 0 && DIFF_TICK(now, b.prep_last) >= static_cast<t_tick>(b.prep_every) * 60000) {
+		start_prep(sd, b, "intervalo");
+		return true;
+	}
+	return false;
+}
+
+void prep_fail(map_session_data* sd, const char* why) {
+	say(sd, "[Auto Caca] preparo cancelado: %s.", why);
+}
+
+/// Chamado pelo timer: anda a rotina de quem esta no preparo.
+void prep_step(t_tick now) {
+	for (auto it = g_prep.begin(); it != g_prep.end();) {
+		map_session_data* sd = map_charid2sd(it->first);
+		Prep& p = it->second;
+		if (sd == nullptr) {
+			it = g_prep.erase(it);
+			continue;
+		}
+		npc_data* nd = npc_name2id(p.npc.c_str());
+		if (nd == nullptr || nd->m < 0) {
+			prep_fail(sd, "o NPC sumiu");
+			it = g_prep.erase(it);
+			continue;
+		}
+		if (p.phase == 0) {
+			// Celula livre perto do NPC (ate 2 de distancia: npc_click exige estar perto)
+			int16 tx = nd->x, ty = nd->y;
+			bool found = false;
+			for (int32 r = 1; r <= 2 && !found; ++r)
+				for (int32 dx = -r; dx <= r && !found; ++dx)
+					for (int32 dy = -r; dy <= r && !found; ++dy)
+						if ((std::abs(dx) == r || std::abs(dy) == r) && map_getcell(nd->m, nd->x + dx, nd->y + dy, CELL_CHKPASS)) {
+							tx = static_cast<int16>(nd->x + dx);
+							ty = static_cast<int16>(nd->y + dy);
+							found = true;
+						}
+			if (pc_isdead(sd)) {
+				pc_setstand(sd, true);
+				pc_setrestartvalue(sd, 3);
+			}
+			if (pc_setpos(sd, map_id2index(nd->m), tx, ty, CLR_TELEPORT) != SETPOS_OK) {
+				if (pc_isdead(sd))
+					clif_resurrection(*sd);
+				prep_fail(sd, "nao foi possivel ir ao NPC");
+				it = g_prep.erase(it);
+				continue;
+			}
+			p.phase = 1;
+			p.at = now;
+			p.arrived = 0;
+			++it;
+			continue;
+		}
+		const bool settled = !sd->state.warping && sd->state.active;
+		if (p.phase == 1) {
+			if (sd->m == nd->m && settled) {
+				if (p.arrived == 0)
+					p.arrived = now;
+				if (DIFF_TICK(now, p.arrived) >= 1500) {
+					if (sd->npc_id == 0)
+						npc_click(sd, nd);
+					p.phase = 2;
+					p.at = now;
+				}
+			} else if (DIFF_TICK(now, p.at) > 30000) {
+				prep_fail(sd, "nao chegou ao NPC");
+				it = g_prep.erase(it);
+				continue;
+			}
+			++it;
+			continue;
+		}
+		if (p.phase == 2) {
+			if (DIFF_TICK(now, p.at) < 2000) {
+				++it;
+				continue;
+			}
+			const int16 bm = map_mapname2mapid(p.back.c_str());
+			if (bm < 0 || pc_setpos(sd, map_id2index(bm), 0, 0, CLR_TELEPORT) != SETPOS_OK) {
+				prep_fail(sd, "nao foi possivel voltar ao mapa de caca");
+				it = g_prep.erase(it);
+				continue;
+			}
+			p.phase = 3;
+			p.at = now;
+			p.arrived = 0;
+			++it;
+			continue;
+		}
+		// fase 3: de volta ao mapa de caca -> religa
+		struct map_data* md = map_getmapdata(sd->m);
+		if (md != nullptr && p.back == md->name && settled) {
+			if (p.arrived == 0)
+				p.arrived = now;
+			if (DIFF_TICK(now, p.arrived) >= 1500) {
+				const Prep done = p;
+				it = g_prep.erase(it);
+				cmd_cacar(sd, nullptr);
+				auto bi = g_bots.find(sd->status.char_id);
+				if (bi != g_bots.end() && bi->second.mode == Mode::Hunt) {
+					bi->second.cc_slot = done.cc_slot;
+					bi->second.deaths = done.deaths;
+					bi->second.prep_last = now;
+					bi->second.prep_checked = true;
+					say(sd, "[Auto Caca] preparo feito: de volta a caca em %s.", done.back.c_str());
+				}
+				continue;
+			}
+		} else if (DIFF_TICK(now, p.at) > 30000) {
+			prep_fail(sd, "nao chegou de volta ao mapa de caca");
+			it = g_prep.erase(it);
+			continue;
+		}
+		++it;
+	}
+}
+
 /// Chamado pelo timer: quem tem pedido e ja chegou no mapa (ha 1,5 s, com o mapa carregado) liga o bot.
 void pending_step(t_tick now) {
 	for (auto it = g_pending.begin(); it != g_pending.end();) {
@@ -3646,6 +3908,8 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		ensure_timer();
 		ui_reply(sd, req, "ok");
 	} else if (strcmp(verb, "off") == 0) {
+		if (g_prep.erase(sd->status.char_id) > 0)
+			say(sd, "[Auto Caca] preparo cancelado: pedido seu.");
 		auto it = g_bots.find(sd->status.char_id);
 		if (it != g_bots.end() && it->second.mode != Mode::None)
 			stop(sd, it->second, "pedido seu");

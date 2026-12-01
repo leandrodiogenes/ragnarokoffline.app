@@ -272,6 +272,34 @@
 					</div>
 					<label class="bw-switch"><input type="checkbox" class="bw-token"><i></i></label>
 				</div>
+				<div class="bw-card bw-prep">
+					<h4>Preparo (buffs no NPC) e morte</h4>
+					<p class="bw-hint">O preparo leva você até o NPC de buff, pega os buffs e volta para o mapa onde o bot caçava, religando
+						o bot. Buffs agora: <b class="bw-prep-buffs">—</b></p>
+					<div class="bw-prep-grid">
+						<span class="bw-prep-l">Ao morrer</span>
+						<select class="bw-sel bw-prep-morte">
+							<option value="0">Parar o bot</option>
+							<option value="1">Fazer o preparo e voltar à caça</option>
+						</select>
+						<span class="bw-prep-l bw-prep-maxl">Voltar no máximo</span>
+						<span class="bw-prep-maxl"><input type="number" class="bw-num bw-prep-max" min="1" max="50"> vez(es); depois, o bot para</span>
+						<label class="bw-switch"><input type="checkbox" class="bw-prep-inicio"><i></i><span>Ao ligar o bot</span></label>
+						<span class="bw-hint">se os buffs não estiverem ativos, faz o preparo antes de caçar</span>
+						<label class="bw-switch"><input type="checkbox" class="bw-prep-manter"><i></i><span>Buffs acabando</span></label>
+						<span class="bw-hint">fora da luta, refaz quando faltar menos de 1 min</span>
+						<label class="bw-switch"><input type="checkbox" class="bw-prep-min-on"><i></i><span>A cada</span></label>
+						<span><input type="number" class="bw-num bw-prep-min" min="1" max="600"> minutos (fora da luta)</span>
+						<label class="bw-switch"><input type="checkbox" class="bw-prep-hp-on"><i></i><span>Recuar com HP abaixo de</span></label>
+						<span><input type="number" class="bw-num bw-prep-hp" min="5" max="90"> % (vai para o preparo em vez de morrer)</span>
+						<span class="bw-prep-l">Mapa de preparo</span>
+						<input type="text" class="bw-txt bw-prep-mapa" spellcheck="false" maxlength="15">
+						<span class="bw-prep-l">NPC de buff</span>
+						<input type="text" class="bw-txt bw-prep-npc" spellcheck="false" maxlength="50">
+					</div>
+					<p class="bw-hint">O NPC precisa estar no mapa de preparo e dar os buffs só com o clique (como o Master Buffer#hub do
+						arpg_hub). "Buffs ativos" = Blessing e Agi Up. A volta é por teleporte a um ponto livre do mapa de caça.</p>
+				</div>
 			</section>
 
 			<section class="bw-pane" data-pane="consumiveis">
