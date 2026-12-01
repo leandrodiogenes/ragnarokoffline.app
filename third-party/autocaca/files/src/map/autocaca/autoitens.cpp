@@ -14,6 +14,7 @@
 #include "autoitens.hpp"
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -29,6 +30,7 @@
 #include "../log.hpp"
 #include "../map.hpp"
 #include "../mod_store.hpp"
+#include "../npc.hpp"
 #include "../pc.hpp"
 #include "../skill.hpp"
 #include "../storage.hpp"
@@ -38,12 +40,14 @@ namespace {
 // ---------------------------------------------------------------- mod store do mod "auto-sell"
 
 const char* MOD = "auto-sell";
+const char* MOD_STORE = "auto-store";
+const char* g_mod = MOD;  // qual mod o helper do mod store usa agora
 const char* SCOPES[3] = { "char", "account", "global" };
 const int32 CODES[3] = { 2, 1, 0 };
 
 mod_store::s_target doc(map_session_data* sd, int32 sc) {
 	mod_store::s_target t;
-	t.mod = MOD;
+	t.mod = g_mod;
 	t.scope = sc == 0 ? mod_store::SCOPE_CHAR : sc == 1 ? mod_store::SCOPE_ACCOUNT : mod_store::SCOPE_GLOBAL;
 	t.owner = sc == 0 ? sd->status.char_id : sc == 1 ? sd->status.account_id : 0;
 	return t;
@@ -229,6 +233,7 @@ int32 rules_in(map_session_data* sd, int32 sc) {
 // ---------------------------------------------------------------- vender (tick)
 
 bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& discarded) {
+	g_mod = MOD;
 	sold = 0;
 	earned = 0;
 	discarded = 0;
@@ -359,6 +364,7 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 
 int32 autosell_atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	nullpo_retr(-1, sd);
+	g_mod = MOD;
 	(void)fd;
 	std::vector<std::string> a;  // a[0] = id do pedido, a[1] = operacao, depois os argumentos
 	{
@@ -618,5 +624,273 @@ int32 autoitens_storage_take(map_session_data* sd, int32 sidx, int32 amount) {
 	if (pc_additem(sd, &copy, amount, LOG_TYPE_STORAGE) != ADDITEM_SUCCESS)
 		return 2;
 	storage_delitem(sd, stor, sidx, amount);  // so manda pacote se a Kafra estiver aberta
+	return 0;
+}
+
+// ---------------------------------------------------------------- Auto Store (A2)
+// Regras no mod store "auto-store" (as mesmas do mod antigo): autostore.rule.<id> =
+// "gatilho:manter:ativa:modo" (modo 0 = guardar o que passar do gatilho deixando "manter";
+// modo 1 = repor do armazem ate o gatilho), autostore.enabled, autostore.ignore.<id>
+// (so esconde da lista), e autostore.kafra (1 = so perto de uma Kafra).
+
+namespace {
+
+int32 kafra_cb(block_list* bl, va_list ap) {
+	bool* found = va_arg(ap, bool*);
+	const npc_data* nd = reinterpret_cast<const npc_data*>(bl);
+	std::string n = nd->name;
+	std::string e = nd->exname;
+	std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return static_cast<char>(TOLOWER(c)); });
+	std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return static_cast<char>(TOLOWER(c)); });
+	if (n.find("kafra") != std::string::npos || e.find("kafra") != std::string::npos)
+		*found = true;
+	return 0;
+}
+
+bool near_kafra(map_session_data* sd) {
+	bool found = false;
+	map_foreachinallrange(kafra_cb, sd, 14, BL_NPC, &found);
+	return found;
+}
+
+struct StoreRule { int32 id, trig, keep, mode, scope; bool on; };
+
+std::vector<StoreRule> store_rules(map_session_data* sd) {
+	std::vector<StoreRule> out;
+	std::set<int32> seen;
+	for (int32 sc = 0; sc < 3; ++sc)
+		for (const std::string& k : ms_keys(sd, sc, "autostore.rule")) {
+			const int32 id = atoi(k.c_str());
+			if (id < 1 || seen.count(id))
+				continue;
+			int32 t = 0, kp = 0, on = 0, md = 0;
+			const std::string v = ms_str(sd, sc, "autostore.rule." + k);
+			if (sscanf(v.c_str(), "%d:%d:%d:%d", &t, &kp, &on, &md) < 3)
+				continue;
+			seen.insert(id);
+			out.push_back({ id, t, kp, md == 1 ? 1 : 0, CODES[sc], on == 1 });
+		}
+	return out;
+}
+
+int32 inv_have(map_session_data* sd, int32 id) {
+	int32 n = 0;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = inv(sd, i);
+		if (static_cast<int32>(it.nameid) == id && !it.equip)
+			n += it.amount;
+	}
+	return n;
+}
+
+}  // namespace
+
+bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const char** why) {
+	g_mod = MOD_STORE;
+	stored = 0;
+	restocked = 0;
+	if (why)
+		*why = "";
+	if (sd == nullptr || ms_int(sd, 0, "autostore.enabled") == 0) {
+		if (why)
+			*why = "desligado";
+		g_mod = MOD;
+		return false;
+	}
+	if (ms_int(sd, 0, "autostore.kafra") != 0 && !near_kafra(sd)) {
+		if (why)
+			*why = "longe de uma Kafra";
+		g_mod = MOD;
+		return false;
+	}
+	for (const StoreRule& r : store_rules(sd)) {
+		if (!r.on)
+			continue;
+		const int32 have = inv_have(sd, r.id);
+		if (r.mode == 0) {
+			if (have <= r.trig || have <= r.keep)
+				continue;
+			int32 left = have - r.keep;
+			for (int32 i = MAX_INVENTORY - 1; i >= 0 && left > 0; --i) {
+				const item& it = inv(sd, i);
+				if (static_cast<int32>(it.nameid) != r.id || it.equip || it.amount <= 0)
+					continue;
+				const int32 n = std::min(left, static_cast<int32>(it.amount));
+				const int32 res = autoitens_storage_put(sd, i, n);
+				if (res == 2)
+					break;  // armazem cheio / pilha no limite
+				if (res == 0) {
+					stored += n;
+					left -= n;
+				}
+			}
+		} else {
+			if (have >= r.trig)
+				continue;
+			int32 need = r.trig - have;
+			s_storage* stor = &sd->storage;
+			for (int32 i = 0; i < stor->max_amount && need > 0; ++i) {
+				const item& it = stor->u.items_storage[i];
+				if (static_cast<int32>(it.nameid) != r.id || it.amount <= 0)
+					continue;
+				const int32 n = std::min(need, static_cast<int32>(it.amount));
+				if (autoitens_storage_take(sd, i, n) != 0)
+					break;  // mochila sem espaco/peso
+				restocked += n;
+				need -= n;
+			}
+		}
+	}
+	g_mod = MOD;
+	return true;
+}
+
+int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* message) {
+	nullpo_retr(-1, sd);
+	(void)fd;
+	g_mod = MOD_STORE;
+	std::vector<std::string> a;
+	{
+		std::string tok;
+		for (const char* c = message ? message : ""; ; ++c) {
+			if (*c == '\0' || *c == ' ') {
+				if (!tok.empty())
+					a.push_back(tok);
+				tok.clear();
+				if (*c == '\0')
+					break;
+			} else {
+				tok += *c;
+			}
+		}
+	}
+	int64 dummy = 0;
+	if (a.empty() || !is_number(a[0], dummy)) {
+		g_mod = MOD;
+		return 0;
+	}
+	const std::string req = a[0];
+	const std::string op = a.size() > 1 ? a[1] : "";
+	auto arg = [&](size_t i) { return i < a.size() ? a[i] : std::string(); };
+
+	if (op == "list") {
+		// ok|<ligado>|<so perto de Kafra>|<perto de uma Kafra agora>|id:gatilho:manter:ativa:modo:escopo,...
+		std::string out = "ok|" + std::to_string(ms_int(sd, 0, "autostore.enabled")) + "|" + std::to_string(ms_int(sd, 0, "autostore.kafra"))
+			+ "|" + (near_kafra(sd) ? "1" : "0") + "|";
+		for (const StoreRule& r : store_rules(sd))
+			out += std::to_string(r.id) + ":" + std::to_string(r.trig) + ":" + std::to_string(r.keep) + ":" + (r.on ? "1" : "0") + ":"
+				+ std::to_string(r.mode) + ":" + std::to_string(r.scope) + ",";
+		reply(sd, req, out);
+	} else if (op == "inventory") {
+		// id:quantidade:tipo (somado por item; equipados fora)
+		std::string out = "ok|";
+		std::vector<int32> ids;
+		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+			const item& it = inv(sd, i);
+			if (it.nameid == 0 || it.equip || std::find(ids.begin(), ids.end(), static_cast<int32>(it.nameid)) != ids.end())
+				continue;
+			ids.push_back(static_cast<int32>(it.nameid));
+			const item_data* d = sd->inventory_data[i];
+			out += std::to_string(it.nameid) + ":" + std::to_string(inv_have(sd, static_cast<int32>(it.nameid))) + ":"
+				+ std::to_string(d ? static_cast<int32>(d->type) : 0) + ",";
+		}
+		reply(sd, req, out);
+	} else if (op == "storage") {
+		// ok|usados|maximo|id:quantidade:tipo,... (somado por item)
+		s_storage* stor = &sd->storage;
+		std::vector<std::pair<int32, int32>> sum;
+		for (int32 i = 0; i < stor->max_amount; ++i) {
+			const item& it = stor->u.items_storage[i];
+			if (it.nameid == 0)
+				continue;
+			auto f = std::find_if(sum.begin(), sum.end(), [&](const std::pair<int32, int32>& x) { return x.first == static_cast<int32>(it.nameid); });
+			if (f == sum.end())
+				sum.emplace_back(static_cast<int32>(it.nameid), it.amount);
+			else
+				f->second += it.amount;
+		}
+		std::string out = "ok|" + std::to_string(stor->amount) + "|" + std::to_string(stor->max_amount) + "|";
+		for (const auto& x : sum) {
+			std::shared_ptr<item_data> d = item_db.find(static_cast<t_itemid>(x.first));
+			out += std::to_string(x.first) + ":" + std::to_string(x.second) + ":" + std::to_string(d ? static_cast<int32>(d->type) : 0) + ",";
+		}
+		reply(sd, req, out);
+	} else if (op == "info") {
+		std::string out = "ok|";
+		for (size_t i = 2; i < a.size() && i < 9; ++i) {
+			std::shared_ptr<item_data> id = item_of(atoll(a[i].c_str()));
+			if (id != nullptr)
+				out += std::to_string(id->nameid) + ":" + std::to_string(static_cast<int32>(id->type)) + ",";
+		}
+		reply(sd, req, out);
+	} else if (op == "enabled" || op == "kafra") {
+		if (arg(2) != "0" && arg(2) != "1") {
+			reply(sd, req, "err|Escolha ligado ou desligado.");
+		} else {
+			ms_set_int(sd, 0, "autostore." + op, atoi(arg(2).c_str()));
+			reply(sd, req, "ok|" + arg(2));
+		}
+	} else if (op == "set") {
+		// set <id> <gatilho> <manter> <ativa> <escopo> <modo>
+		int64 id = 0, trig = 0, keep = 0;
+		const std::string flag = arg(5), scin = arg(6), md = arg(7).empty() ? "0" : arg(7);
+		if (!is_number(arg(2), id) || item_of(id) == nullptr || !is_number(arg(3), trig) || trig < 0 || trig > 100000
+			|| !is_number(arg(4), keep) || keep < 0 || keep > 100000 || (flag != "0" && flag != "1")
+			|| (scin != "0" && scin != "1" && scin != "2") || (md != "0" && md != "1")) {
+			reply(sd, req, "err|ID ou quantidades invalidas.");
+		} else {
+			const int32 sc = scope_of_code(scin);
+			const std::string key = "autostore.rule." + std::to_string(id);
+			if (!ms_exists(sd, sc, key) && ms_keys(sd, sc, "autostore.rule").size() >= 50) {
+				reply(sd, req, "err|Limite de 50 regras neste escopo.");
+			} else {
+				for (int32 o = 0; o < 3; ++o)
+					if (o != sc)
+						ms_del(sd, o, key);
+				const std::string val = std::to_string(trig) + ":" + std::to_string(keep) + ":" + flag + ":" + md;
+				if (!ms_set_str(sd, sc, key, val))
+					reply(sd, req, "err|Nao foi possivel salvar a regra.");
+				else
+					reply(sd, req, "ok|" + std::to_string(id) + ":" + val + ":" + scin);
+			}
+		}
+	} else if (op == "remove") {
+		int64 id = 0;
+		if (!is_number(arg(2), id) || id < 1 || id > 2000000000) {
+			reply(sd, req, "err|ID invalido.");
+		} else {
+			for (int32 sc = 0; sc < 3; ++sc)
+				ms_del(sd, sc, "autostore.rule." + std::to_string(id));
+			reply(sd, req, "ok|" + std::to_string(id));
+		}
+	} else if (op == "tick") {
+		int32 st = 0, rs = 0;
+		const char* why = "";
+		const bool ran = autostore_run(sd, st, rs, &why);
+		g_mod = MOD_STORE;
+		reply(sd, req, "ok|" + std::to_string(st) + "|" + std::to_string(rs) + "|" + (ran ? "" : why));
+	} else if (op == "ignores") {
+		std::string out = "ok|";
+		for (const std::string& k : ms_keys(sd, 0, "autostore.ignore"))
+			if (atoi(k.c_str()) > 0)
+				out += k + ",";
+		reply(sd, req, out);
+	} else if (op == "ignore") {
+		int64 id = 0;
+		const std::string flag = arg(3);
+		if (!is_number(arg(2), id) || id < 1 || id > 2000000000 || (flag != "0" && flag != "1")) {
+			reply(sd, req, "err|ID invalido.");
+		} else {
+			const std::string key = "autostore.ignore." + std::to_string(id);
+			if (flag == "1")
+				ms_set_int(sd, 0, key, 1);
+			else
+				ms_del(sd, 0, key);
+			reply(sd, req, "ok|" + std::to_string(id) + ":" + flag);
+		}
+	} else {
+		reply(sd, req, "err|Operacao desconhecida.");
+	}
+	g_mod = MOD;
 	return 0;
 }

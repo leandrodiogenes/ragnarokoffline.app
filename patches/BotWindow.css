@@ -240,6 +240,20 @@
 #BotWindow .bw-prof-new .bw-btn.gold { height: 30px; flex: none; }
 #BotWindow .bw-top .bw-profile-sel { width: 100%; margin-top: 2px; }
 
+/* ---- Cards das habilidades "que você tem": grade de largura fixa ---- */
+#BotWindow .bw-sk-learn, #BotWindow .bw-sup-learn {
+	display: grid !important; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 6px; margin-top: 6px;
+}
+#BotWindow .bw-learn { max-width: none; min-width: 0; }
+#BotWindow .bw-learn .bw-sk-name { flex: 1; max-width: none; min-width: 0; }
+#BotWindow .bw-learn .bw-sk-name small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#BotWindow .bw-learn .bw-btn { flex: none; }
+
+/* ---- Atalhos ---- */
+#BotWindow .bw-keys { display: grid; grid-template-columns: 1fr 170px auto; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 12px; }
+#BotWindow .bw-key { height: 28px; font-family: Consolas, monospace; }
+#BotWindow .bw-key.rec { border-color: #e2c46c; color: #ffe3a3; }
+
 /* ---- Em breve ---- */
 #BotWindow .bw-soon { border-style: dashed; }
 

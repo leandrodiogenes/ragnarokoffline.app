@@ -42,8 +42,16 @@
 						<button class="bw-btn" data-all="0">Desmarcar todos</button>
 					</div>
 					<p class="bw-hint">Todos vêm marcados. Desmarque o que o bot deve ignorar <b>neste mapa</b> (cada mapa guarda a sua lista).
-						Quem te atacar é enfrentado mesmo desmarcado. MVP só entra com "Caçar MVPs" ligado.</p>
+						Quem te atacar é enfrentado mesmo desmarcado (veja "Defender-se" abaixo). MVP só entra com "Caçar MVPs" ligado.</p>
 					<div class="bw-mobs"></div>
+				</div>
+				<div class="bw-card bw-row">
+					<div>
+						<b>Defender-se de monstros desmarcados</b>
+						<p class="bw-hint">Ligado, quem te atacar é enfrentado mesmo desmarcado. Desligado, o bot só luta com os marcados
+							(e o monstro desmarcado continua te batendo: a Asa "cercado por" ajuda).</p>
+					</div>
+					<label class="bw-switch"><input type="checkbox" class="bw-defender"><i></i></label>
 				</div>
 				<div class="bw-card bw-row">
 					<div>
@@ -297,6 +305,18 @@
 			</section>
 
 			<section class="bw-pane" data-pane="avancado">
+				<div class="bw-card">
+					<h4>Atalhos de teclado</h4>
+					<p class="bw-hint">Clique no botão e aperte a combinação (pode usar Alt, Ctrl e Shift). Esc cancela. Ficam guardados neste computador.</p>
+					<div class="bw-keys">
+						<span>Ligar / desligar o bot</span>
+						<button class="bw-btn bw-key" data-key="toggle"></button>
+						<button class="bw-btn bw-key-clear" data-key="toggle">Limpar</button>
+						<span>Abrir / fechar esta janela</span>
+						<button class="bw-btn bw-key" data-key="open"></button>
+						<button class="bw-btn bw-key-clear" data-key="open">Limpar</button>
+					</div>
+				</div>
 				<div class="bw-card">
 					<h4>O que o bot está fazendo agora</h4>
 					<b class="bw-adv-state">—</b>

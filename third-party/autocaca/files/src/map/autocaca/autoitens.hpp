@@ -16,6 +16,14 @@ int32 autosell_atcommand(const int32 fd, map_session_data* sd, const char* messa
 /// Vende/descarta pelas regras agora (o que o tick fazia). Falso se o Auto Sell esta desligado.
 bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& discarded);
 
+/// Comando @autostore <id> list|inventory|storage|info|set|remove|enabled|kafra|tick|ignore|ignores
+/// (A2: Auto Store no C++; guarda e repoe direto no armazem, sem a Kafra aberta).
+int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* message);
+
+/// Guarda o excedente e repoe ate o alvo pelas regras agora. Falso se desligado ou (com "so perto
+/// de uma Kafra") longe de uma; `why` diz o motivo.
+bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const char** why);
+
 /// Guarda `amount` do item no indice `idx` da mochila no armazem, sem a Kafra aberta.
 /// 0 = ok, 1 = nao pode (equipado, nao armazenavel, vinculado...), 2 = armazem cheio/pilha no limite.
 int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount);

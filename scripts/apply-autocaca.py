@@ -73,6 +73,15 @@ ACMD_FUNC(autosell)
 }
 ''')
 
+add_once(server / 'src/custom/atcommand_def.inc', 'ACMD_DEF(autostore)', 'ACMD_DEF(autostore), // Itens automaticos: Auto Store')
+add_once(server / 'src/custom/atcommand.inc', 'atcommand_autoitens_store', '''
+/* @autostore -- Auto Store no source (guarda e repoe sem a Kafra). Marker: atcommand_autoitens_store */
+ACMD_FUNC(autostore)
+{
+	return autostore_atcommand(fd, sd, message);
+}
+''')
+
 add_once(server / 'src/custom/atcommand.inc', 'atcommand_autocaca_ui', '''
 /* @botui -- ponte da janela do Auto Caca. Marker: atcommand_autocaca_ui */
 ACMD_FUNC(botui)

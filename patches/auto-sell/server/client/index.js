@@ -10,7 +10,7 @@ export default function init(_parameters, api) {
     background: 'esc_auto_sell_a.bmp',
     hover: 'esc_auto_sell_b.bmp',
     down: 'esc_auto_sell_c.bmp',
-    title: 'Auto Sell',
+    title: 'Itens automáticos',
     onClick: () => {
       const win = globalThis.__autoSellWindow;
       if (win?.toggle) win.toggle();

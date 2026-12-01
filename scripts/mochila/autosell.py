@@ -23,7 +23,7 @@ def _insert(source, anchor, text, guard, where, before=False):
 def apply(root, rb):
     dst = rb / "src/UI/Components/AutoSellWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("AutoSellWindow.js", "AutoSellWindow.html", "AutoSellWindow.css"):
+    for name in ("AutoSellWindow.js", "AutoSellWindow.html", "AutoSellWindow.css", "AutoStorePane.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
 
     path = rb / "src/Engine/MapEngine.js"

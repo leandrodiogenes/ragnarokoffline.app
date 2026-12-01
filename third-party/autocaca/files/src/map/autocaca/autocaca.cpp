@@ -164,6 +164,8 @@ struct Bot {
 	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
 	bool hunt_mvp = false;            // cacar MVP (desligado: MVP nunca e alvo)
+	bool defend = true;               // enfrentar monstro desmarcado que te ataca
+	std::unordered_map<uint16, int32> skill_fails;  // recusas seguidas por habilidade (o intervalo dobra)
 	int32 kills = 0, targets_dropped = 0, manual_pauses = 0;
 	// ataque (F4)
 	int32 atk_mode = 0;                          // 0 basico, 1 habilidades e basico, 2 so habilidades
@@ -668,9 +670,19 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			: kind == 2 ? unit_skilluse_id(sd, sd->id, sl.id, lv)
 			: unit_skilluse_id(sd, md->id, sl.id, lv);
 		if (!ok) {
-			b.skill_retry[sl.id] = now + SKILL_RETRY_MS;
+			// Recusada (requisito: combo, falcao, alvo...): 3, 6, 12, 24 s ate 60 s, para nao repetir a falha.
+			int32& f = b.skill_fails[sl.id];
+			f = std::min(f + 1, 5);
+			b.skill_retry[sl.id] = now + std::min<t_tick>(SKILL_RETRY_MS << (f - 1), 60000);
 			note(SkillWhy::Cooldown);
 			continue;
+		}
+		b.skill_fails[sl.id] = 0;
+		{
+			// A recarga so e registrada no fim da conjuracao: ja conta ela aqui.
+			const int32 cd = pc_get_skillcooldown(sd, sl.id, lv);
+			if (cd > 0)
+				b.skill_retry[sl.id] = now + cd;
 		}
 		b.rot = idx + 1;
 		++b.casts;
@@ -777,7 +789,8 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 		const bool aggro = md->target_id == sd->id || (b.posture == 0 && attacks_ally(sd, md));
 		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS))
 			continue;
-		if (!aggro && !wanted(b, md->mob_id))
+		// Desmarcado so entra se estiver te atacando E a defesa estiver ligada.
+		if (!wanted(b, md->mob_id) && !(aggro && b.defend))
 			continue;
 		auto sk = b.skip_mob.find(md->id);
 		if (sk != b.skip_mob.end() && sk->second > now && !aggro)
@@ -1121,8 +1134,16 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now) {
 			continue;
 		const int32 ok = unit_skilluse_id(sd, support_self(sl.id) ? sd->id : pick->id, sl.id, lv);
 		if (!ok) {
-			b.skill_retry[sl.id] = now + SKILL_RETRY_MS;
+			int32& f = b.skill_fails[sl.id];
+			f = std::min(f + 1, 5);
+			b.skill_retry[sl.id] = now + std::min<t_tick>(SKILL_RETRY_MS << (f - 1), 60000);
 			continue;
+		}
+		b.skill_fails[sl.id] = 0;
+		{
+			const int32 cd = pc_get_skillcooldown(sd, sl.id, lv);
+			if (cd > 0)
+				b.skill_retry[sl.id] = now + cd;
 		}
 		++b.supports;
 		b.state = cat == 1 ? "curando" : cat == 2 ? "limpando status" : cat == 3 ? "ressuscitando" : "mantendo buffs";
@@ -2285,6 +2306,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.sem_dano = cfg_int(sd, "cfg.semdano", 0) != 0;
 	b.show = cfg_int(sd, "cfg.rota", 0) != 0;
 	b.hunt_mvp = cfg_int(sd, "cfg.mvp", 0) != 0;
+	b.defend = cfg_int(sd, "cfg.defender", 1) != 0;
 	g_show[sd->status.char_id] = b.show;
 	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
 }
@@ -2293,7 +2315,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -2678,6 +2700,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"cfg\":{\"semdano\":" + std::to_string(cfg_int(sd, "cfg.semdano", 0))
 		+ ",\"rota\":" + std::to_string(cfg_int(sd, "cfg.rota", 0))
 		+ ",\"mvp\":" + std::to_string(cfg_int(sd, "cfg.mvp", 0))
+		+ ",\"defender\":" + std::to_string(cfg_int(sd, "cfg.defender", 1))
 		+ ",\"ign\":[" + join_ids(ign) + "]}"
 		+ ",\"mobs\":[" + mobs + "]"
 		+ ",\"atk\":{\"modo\":" + std::to_string(cfg_int(sd, "atk.modo", 0))
@@ -2749,12 +2772,12 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 			return false;
 		}
 		const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
-		if (k == "mvp") {
+		if (k == "mvp" || k == "defender") {
 			if (v != "0" && v != "1") {
-				problem = "mvp tem que ser 0 ou 1";
+				problem = k + " tem que ser 0 ou 1";
 				return false;
 			}
-			f5.emplace_back("#cfg.mvp", v);
+			f5.emplace_back("#cfg." + k, v);
 		} else if (k == "semdano" || k == "rota") {
 			if (v != "0" && v != "1") {
 				problem = k + " tem que ser 0 ou 1";

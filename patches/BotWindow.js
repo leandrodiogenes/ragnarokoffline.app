@@ -25,6 +25,7 @@ import Entity from 'Renderer/Entity/Entity.js';
 import SpriteRenderer from 'Renderer/SpriteRenderer.js';
 import Camera from 'Renderer/Camera.js';
 import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
+import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
@@ -146,7 +147,7 @@ const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4
 function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
-		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, ign: new Set((cfg?.ign || []).map(Number)),
+		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
@@ -183,7 +184,7 @@ function conFrom(con) {
 }
 
 // Os dois grupos que o servidor grava (um pedido cada: a linha de comando tem limite de tamanho).
-const huntKey = d => `mvp=${d.mvp ? 1 : 0};semdano=${d.semdano ? 1 : 0};rota=${d.rota ? 1 : 0};ign=${[...d.ign].sort((a, b) => a - b).join(',')}`;
+const huntKey = d => `defender=${d.defender ? 1 : 0};mvp=${d.mvp ? 1 : 0};semdano=${d.semdano ? 1 : 0};rota=${d.rota ? 1 : 0};ign=${[...d.ign].sort((a, b) => a - b).join(',')}`;
 // Cada habilidade "id:nv:on:hpmin:hpmax:emin:emax:efeito", sem os campos vazios do fim (cabe na linha).
 function slotKey(s) {
 	const v = [s.id, s.lv, s.on ? 1 : 0, s.hpmin, s.hpmax, s.emin, s.emax, s.efx ? 1 : 0];
@@ -950,6 +951,8 @@ function draw() {
 	drawTabs();
 	$('.bw-semdano').checked = draft.semdano;
 	$('.bw-mvp').checked = draft.mvp;
+	$('.bw-defender').checked = draft.defender;
+	drawKeys();
 	$('.bw-rota').checked = draft.rota;
 	drawMobs();
 	drawAtk();
@@ -1146,6 +1149,17 @@ BotWindow.init = function () {
 	$('.bw-on').addEventListener('change', e => toggleOn(e.target.checked));
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
 	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawMobs(); drawFoot(); });
+	$('.bw-defender').addEventListener('change', e => { draft.defender = e.target.checked; drawFoot(); });
+	root().querySelectorAll('.bw-key').forEach(b => b.addEventListener('click', () => {
+		recording = recording === b.dataset.key ? null : b.dataset.key;
+		drawKeys();
+	}));
+	root().querySelectorAll('.bw-key-clear').forEach(b => b.addEventListener('click', () => {
+		keys[b.dataset.key] = null;
+		saveKeys();
+		recording = null;
+		drawKeys();
+	}));
 	$('.bw-rota').addEventListener('change', e => { draft.rota = e.target.checked; drawFoot(); });
 	root().querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => {
 		const all = b.dataset.all === '1';
@@ -1282,6 +1296,85 @@ BotWindow.onRemove = function () {
 	prefs.y = this._host.offsetTop;
 	prefs.save?.();
 };
+
+// ---------------------------------------------------------------------------
+// Atalhos de teclado (gravados por você; como o Alt+X do Mercado, mas configuráveis)
+// ---------------------------------------------------------------------------
+const keyPrefs = Preferences.get('BotWindowKeys', { toggle: null, open: { code: 'KeyB', alt: true, ctrl: false, shift: false } }, 1.0);
+const keys = { toggle: keyPrefs.toggle, open: keyPrefs.open };
+let recording = null;  // 'toggle' | 'open' enquanto espera a combinação
+
+function saveKeys() {
+	keyPrefs.toggle = keys.toggle;
+	keyPrefs.open = keys.open;
+	keyPrefs.save?.();
+}
+
+function keyLabel(k) {
+	if (!k) return 'nenhum';
+	const name = k.code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
+	return [k.ctrl && 'Ctrl', k.alt && 'Alt', k.shift && 'Shift', name].filter(Boolean).join('+');
+}
+
+function drawKeys() {
+	if (!BotWindow.__active) return;
+	root().querySelectorAll('.bw-key').forEach(b => {
+		const k = b.dataset.key;
+		b.textContent = recording === k ? 'aperte a combinação…' : keyLabel(keys[k]);
+		b.classList.toggle('rec', recording === k);
+	});
+}
+
+const sameKey = (k, e) => k && e.code === k.code && !!e.altKey === !!k.alt && !!e.ctrlKey === !!k.ctrl && !!e.shiftKey === !!k.shift;
+const MOD_ONLY = new Set(['AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']);
+
+function typing(event) {
+	const t = event.composedPath?.()[0] || event.target;
+	return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+}
+
+async function toggleFromKey() {
+	const want = !(live && live.on);
+	try {
+		const r = await request(want ? 'on' : 'off');
+		const text = r.kind === 'ok' ? `Auto Caça ${want ? 'ligado' : 'desligado'}.` : `Auto Caça: ${r.text || 'não foi possível.'}`;
+		ChatBox.addText(text, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
+		if (r.data) {
+			server = r.data;
+			live = r.data.st || live;
+			if (BotWindow.__active) drawLive(); else BotIcon.update(!!live?.on, live?.s);
+		}
+	} catch (e) {
+		ChatBox.addText(`Auto Caça: ${e.message}`, ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);
+	}
+}
+
+addEventListener('keydown', event => {
+	if (recording) {
+		if (MOD_ONLY.has(event.code)) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		if (event.code !== 'Escape') {
+			keys[recording] = { code: event.code, alt: event.altKey, ctrl: event.ctrlKey, shift: event.shiftKey };
+			const other = recording === 'toggle' ? 'open' : 'toggle';
+			if (sameKey(keys[other], event)) keys[other] = null;  // a mesma combinação não faz duas coisas
+			saveKeys();
+		}
+		recording = null;
+		drawKeys();
+		return;
+	}
+	if (event.repeat || !ask || typing(event)) return;  // sem ponte = fora do jogo; digitando no chat = não é atalho
+	if (sameKey(keys.open, event)) {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		BotWindow.toggle();
+	} else if (sameKey(keys.toggle, event)) {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		toggleFromKey();
+	}
+}, true);
 
 globalThis.__botWindow = BotWindow;
 

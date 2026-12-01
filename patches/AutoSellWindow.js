@@ -32,6 +32,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import { mountStorePane, showStorePane, storeTick } from './AutoStorePane.js';
 import html from './AutoSellWindow.html?raw';
 import css from './AutoSellWindow.css?raw';
 
@@ -40,7 +41,7 @@ const AutoSellWindow = new GUIComponent('AutoSellWindow', css);
 AutoSellWindow.render = () => html;
 
 const SIZE = { w: 720, h: 600, minW: 560, minH: 420, maxW: 1800, maxH: 1400 };
-const prefs = Preferences.get('AutoSellWindow', { x: 200, y: 80, w: SIZE.w, h: SIZE.h }, 1.0);
+const prefs = Preferences.get('AutoSellWindow', { x: 200, y: 80, w: SIZE.w, h: SIZE.h, mod: 'sell' }, 1.0);
 
 const GROUPS = [
 	['all', 'Todos'], ['usable', 'Usáveis'], ['equip', 'Equipamentos'],
@@ -306,6 +307,12 @@ async function syncLocks() {
 async function tick() {
 	if (!ask || ticking || busy || !Session.Entity) return;
 	ticking = true;
+	try {
+		const text = await storeTick();
+		if (text) ChatBox.addText(text, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
+	} catch (e) {
+		// automático: tenta de novo no próximo ciclo
+	}
 	try {
 		checkCharacter();
 		if (enabled === null) await sync(true);
@@ -793,6 +800,7 @@ AutoSellWindow.setTransport = fn => { ask = fn; };
 
 AutoSellWindow.open = async function () {
 	if (!this.__active) this.append();
+	if (prefs.mod === 'store') showStorePane();
 	draw();
 	try { await sync(true); } catch (e) { status(`${e.message} Tente de novo em instantes (↻).`, 'error'); }
 	draw();
@@ -840,7 +848,20 @@ AutoSellWindow.init = function () {
 	ItemMarks.onChange(() => { if (this.__active && src === 'inv') draw(); });
 	ItemTooltip.attach($('.aw-ed-icon'), () => editor?.item);
 	initResize();
+	// A aba Guardar e repor monta DEPOIS dos ouvintes acima (eles pegam .aw-src/.aw-search do Vender).
+	mountStorePane($('.st-body'), () => ask);
+	root().querySelectorAll('.aw-mod').forEach(b => b.addEventListener('click', () => showMod(b.dataset.mod)));
+	showMod(prefs.mod === 'store' ? 'store' : 'sell', true);
 };
+
+function showMod(mod, initial) {
+	prefs.mod = mod;
+	prefs.save?.();
+	root().querySelectorAll('.aw-mod').forEach(b => b.classList.toggle('on', b.dataset.mod === mod));
+	$('.aw-sellbody').hidden = mod !== 'sell';
+	$('.st-body').hidden = mod !== 'store';
+	if (mod === 'store' && !initial) showStorePane();
+}
 
 AutoSellWindow.onAppend = function () {
 	applySize(prefs.w, prefs.h);
