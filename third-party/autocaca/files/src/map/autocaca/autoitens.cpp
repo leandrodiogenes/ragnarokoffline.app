@@ -731,12 +731,14 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 			continue;
 		const int32 have = inv_have(sd, r.id);
 		if (r.mode == 0 || r.mode == 2) {
-			if (have <= r.trig || have <= r.keep) {
+			// Guardar e repor: guardar nunca deixa menos que o "repor ate" (senao repunha logo depois)
+			const int32 floor = r.mode == 2 ? std::max(r.keep, r.rmin) : r.keep;
+			if (have <= r.trig || have <= floor) {
 				if (r.mode == 2 && have < r.rmin)
 					restocked += restock(sd, r.id, r.rmin - have);
 				continue;
 			}
-			int32 left = have - r.keep;
+			int32 left = have - floor;
 			for (int32 i = MAX_INVENTORY - 1; i >= 0 && left > 0; --i) {
 				const item& it = inv(sd, i);
 				if (static_cast<int32>(it.nameid) != r.id || it.equip || it.amount <= 0)
@@ -853,8 +855,8 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 			|| !is_number(arg(4), keep) || keep < 0 || keep > 100000 || (flag != "0" && flag != "1")
 			|| (scin != "0" && scin != "1" && scin != "2") || (md != "0" && md != "1" && md != "2")) {
 			reply(sd, req, "err|ID ou quantidades invalidas.");
-		} else if (md == "2" && (!is_number(arg(8), rmin) || rmin < 1 || rmin > keep)) {
-			reply(sd, req, "err|Guardar e repor: \"repor ate\" precisa ser de 1 ate o \"manter\" (senao guarda e repoe sem parar).");
+		} else if (md == "2" && (!is_number(arg(8), rmin) || rmin < 1 || rmin > trig)) {
+			reply(sd, req, "err|Guardar e repor: \"repor ate\" precisa ser de 1 ate o \"guardar quando tiver mais que\" (senao guarda e repoe sem parar).");
 		} else {
 			const int32 sc = scope_of_code(scin);
 			const std::string key = "autostore.rule." + std::to_string(id);

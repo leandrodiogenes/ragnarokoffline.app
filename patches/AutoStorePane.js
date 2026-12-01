@@ -144,7 +144,7 @@ export async function storeTick() {
 // ---------------------------------------------------------------------------
 function ruleText(r) {
 	if (r.mode === 1) return `Repõe do armazém até ${fmt(r.trigger)} na mochila`;
-	if (r.mode === 2) return `Guarda o que passar de ${fmt(r.trigger)} (mantém ${fmt(r.keep)}) · repõe até ${fmt(r.rmin)}`;
+	if (r.mode === 2) return `Guarda o que passar de ${fmt(r.trigger)} (mantém ${fmt(Math.max(r.keep, r.rmin))}) · repõe até ${fmt(r.rmin)}`;
 	return `Guarda o que passar de ${fmt(r.trigger)}, mantém ${fmt(r.keep)}`;
 }
 const MODE_TAG = ['GUARDAR', 'REPOR', 'GUARDAR E REPOR'];
@@ -288,7 +288,7 @@ function saveEditor() {
 	const rmin = mode === 2 ? num('.st-rmin') : 0;
 	if (!Number.isFinite(trigger) || !Number.isFinite(keep) || !Number.isFinite(rmin)) { status('Use números de 0 a 100000.', 'error'); return; }
 	if (mode === 1 && trigger < 1) { status('Repor até: pelo menos 1.', 'error'); return; }
-	if (mode === 2 && (rmin < 1 || rmin > keep)) { status('"Repor até" precisa ser de 1 até o "Manter na mochila" (senão guarda e repõe sem parar).', 'error'); return; }
+	if (mode === 2 && (rmin < 1 || rmin > trigger)) { status('"Repor até" precisa ser de 1 até o "Guardar quando tiver mais que" (senão guarda e repõe sem parar).', 'error'); return; }
 	const r = { id: editor.id, trigger, keep, active: $('.st-active').checked, scope: Number($('.st-scope').value), mode, rmin };
 	editor = null;
 	saveRule(r);
