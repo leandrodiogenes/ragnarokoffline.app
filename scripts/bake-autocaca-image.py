@@ -1,6 +1,9 @@
 """Troca o map-server da imagem do servidor por um compilado com o Auto Caca.
 
-    python scripts/bake-autocaca-image.py <images.tar.gz entrada> <images.tar.gz saida> <map-server>
+    python scripts/bake-autocaca-image.py <images.tar.gz entrada> <images.tar.gz saida> <map-server> [<char-server>]
+
+Com <char-server>, a mesma camada leva tambem /rathena/char-server (precisa quando
+uma constante compartilhada muda, ex.: MAX_INVENTORY — o char carrega/salva a mochila).
 
 O app instalado ja tem uma imagem ragnarokmac/rathena compilada (mais a camada do
 Bounty, se houver). Este script NAO recompila nada: so acrescenta UMA camada com o
@@ -29,6 +32,11 @@ def sha(data):
 
 def main():
     src, dst, binary = map(Path, sys.argv[1:4])
+    char_exe = None
+    if len(sys.argv) > 4:
+        char_exe = Path(sys.argv[4]).read_bytes()
+        if char_exe[:4] != b'ELF' or b'char_athena.conf' not in char_exe:
+            sys.exit(f'{sys.argv[4]} nao e um char-server')
     exe = binary.read_bytes()
     if exe[:4] != b'\x7fELF':
         sys.exit(f'{binary} nao e um executavel ELF')
@@ -73,13 +81,20 @@ def main():
             info.uid = info.gid = OWNER
             info.uname = info.gname = 'rathena'
             tar.addfile(info, io.BytesIO(exe))
+            if char_exe is not None:
+                info = tarfile.TarInfo('rathena/char-server')
+                info.size, info.mode, info.mtime = len(char_exe), 0o755, mtime
+                info.uid = info.gid = OWNER
+                info.uname = info.gname = 'rathena'
+                tar.addfile(info, io.BytesIO(char_exe))
         layer = raw.getvalue()
         layer_digest = sha(layer)
         (blobs / layer_digest).write_bytes(layer)
 
         config['rootfs']['diff_ids'].append('sha256:' + layer_digest)
         config['history'].append({'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(mtime)),
-                                  'created_by': LAYER_TAG, 'comment': 'map-server sha256:' + sha(exe)})
+                                  'created_by': LAYER_TAG, 'comment': 'map-server sha256:' + sha(exe)
+                                  + (' char-server sha256:' + sha(char_exe) if char_exe is not None else '')})
         config['created'] = config['history'][-1]['created']
         config_bytes = json.dumps(config, separators=(',', ':')).encode()
         config_digest = sha(config_bytes)
