@@ -66,6 +66,7 @@ ein_d02_i	monster	Spirit Dwelling Obsidian	 20263,15
 -	script	ein_d02_i_boss	-1,{
 	end;
 OnMobDead:
+	if (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas
 	if (playerattached()) {
 		if (.count < 2500)
 			.count++;

@@ -22,6 +22,7 @@ npc/re/mobs/dungeons/iz_dun.txt
 npc/re/mobs/dungeons/juperos.txt
 npc/re/mobs/dungeons/kh_dun.txt
 npc/re/mobs/dungeons/lhz_dun.txt
+npc/re/mobs/dungeons/lhz_dun_n.txt
 npc/re/mobs/dungeons/lou_dun.txt
 npc/re/mobs/dungeons/mag_dun.txt
 npc/re/mobs/dungeons/moc_pryd.txt

@@ -55,6 +55,49 @@ def image_npc_files(images, wanted):
     return found
 
 
+HOOK = '\tif (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas'
+
+
+def kill_labels(lines):
+    """{(npc, label)} dos spawns fixos (não-MVP também) que levam evento de script."""
+    out = set()
+    for line in lines:
+        m = LINE.match(line.rstrip("\r"))
+        if not m:
+            continue
+        p = [x.strip() for x in m.group(4).split(",")]
+        ev = p[4].strip('"') if len(p) > 4 else ""
+        if "::" in ev:
+            npc, label = ev.split("::", 1)
+            out.add((npc, label))
+    return out
+
+
+def inject_kill_hook(lines, npc, label):
+    """Põe HOOK logo após `label:` dentro do NPC `npc` (nome único). True se pôs."""
+    head = re.compile(r"^[^/\t][^\t]*\t(?:script|duplicate\([^)]*\))\t([^\t]*)\t")
+    lab = re.compile(r"^(\s*" + re.escape(label) + r"\s*:)\s*(.*)$")
+    inside = False
+    for i, line in enumerate(lines):
+        h = head.match(line)
+        if h:
+            name = h.group(1)
+            inside = (name.split("::")[-1] if "::" in name else name) == npc
+            continue
+        lm = lab.match(line.rstrip("\r")) if inside else None
+        if lm:
+            if i + 1 < len(lines) and "[cacadas] conta o abate" in lines[i + 1]:
+                return False
+            rest = lm.group(2)
+            if rest and not rest.startswith("//"):  # "OnX: callsub(...);" na mesma linha
+                lines[i:i + 1] = [lm.group(1), HOOK, "\t" + rest]
+            else:
+                lines.insert(i + 1, HOOK)
+            return True
+    print(f"  aviso: não achei {npc}::{label}")
+    return False
+
+
 def main():
     images = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_IMAGES
     index = Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_INDEX
@@ -106,6 +149,12 @@ def main():
                 spawns.append((mp, nums[0], nums[1], nums[2], nums[3], mid, d1 // 1000, d2 // 1000, rel))
             lines[i] = "// [cacadas] MVP com respawn controlado pelo mod (npc/cacadas_mvp.txt): " + line
             touched = True
+        # Spawns fixos com evento de script ("NPC::OnLabel"): o rAthena roda só o
+        # evento do spawn e NÃO dispara OnNPCKillEvent (mob.cpp), então as Caçadas
+        # não contariam esses abates (ex.: mapas "_i" de Ilusão). Repassa o abate.
+        for npc, label in sorted(kill_labels(lines)):
+            if inject_kill_hook(lines, npc, label):
+                touched = True
         if touched:
             changed[rel] = "\n".join(lines)
 

@@ -124,6 +124,7 @@ prt_mz03_i	monster	Chaotic Cecilia	20524,1,3600000,0,"prt_mz03_i_boss::OnMobDead
 -	script	prt_mz03_i_boss	-1,{
 	end;
 OnMobDead:
+	if (playerattached()) doevent "cacadas_ctrl::OnNPCKillEvent";  // [cacadas] conta o abate nas Caçadas
 	if (playerattached() < 1)
 		end;
 	if (.boss_spawn || .cooldown || .count[killedrid] == 1)
