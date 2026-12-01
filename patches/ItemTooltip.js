@@ -137,27 +137,42 @@ function readable(line) {
 		.replace(/\^777777/gi, '^a8a8a8').replace(/\^000088/gi, '^8fb6ff').replace(/\^006400/gi, '^7ee08f')
 		.replace(/\^663399/gi, '^c39cff').replace(/\^cc6600/gi, '^ffb36b');
 }
-function toHtml(line) {
-	let html = escape(readable(line));
+// Um BLOCO inteiro de cada vez (como o ItemInfo nativo): as tags
+// <NAVI>texto<INFO>dados</INFO></NAVI> costumam vir quebradas em várias
+// linhas, e processar linha a linha deixava as tags cruas no tooltip.
+function blockHtml(lines) {
+	let text = lines.filter(l => strip(l).trim()).join('\n');
+	if (!text) return '';
+	// quebras de linha DENTRO de uma tag somem (o nativo mostra o link numa linha só)
+	text = text.replace(/<(NAVI|URL|TIPBOX)>[\s\S]*?<\/\1>/g, m => m.replace(/\s*\n\s*/g, ''));
+	// ^000000 "volta à cor normal": aqui a cor normal é o azul da descrição
+	let html = escape(readable(text.replace(/\^000000/gi, '^8fc1ff')));
 	try { html = DB.formatMsgToHtml(DB.formatDescriptionTags ? DB.formatDescriptionTags(html) : html); } catch (e) { /* texto puro */ }
-	return html;
+	return html.replace(/\n/g, '<br>');
 }
 
 function description(item, inf) {
 	const lines = (item.IsIdentified === 0 ? inf.unidentifiedDescriptionName : inf.identifiedDescriptionName) || [];
 	const arr = Array.isArray(lines) ? lines : String(lines).split('\n');
-	let sep = arr.findIndex(l => /^_{4,}/.test(strip(l).trim()));
 	const statRe = /^\s*([A-Za-z][A-Za-z .]{1,24}?)\s*:\s*(.+)$/;
-	if (sep < 0) {
-		// sem a linha: os atributos são as últimas linhas "Rótulo : valor" conhecidas
-		sep = arr.length;
-		for (let i = arr.length - 1; i >= 0; i--) {
-			const m = statRe.exec(strip(arr[i]));
-			if (m && LABELS[m[1].trim().toLowerCase()]) sep = i; else if (strip(arr[i]).trim()) break;
-		}
-		return { effect: arr.slice(0, sep), stats: parseStats(arr.slice(sep), statRe) };
+	const known = l => { const m = statRe.exec(strip(l)); return !!(m && LABELS[m[1].trim().toLowerCase()]); };
+	// separa em blocos pelas linhas "_____"
+	const blocks = [[]];
+	for (const l of arr) {
+		if (/^_{4,}/.test(strip(l).trim())) blocks.push([]);
+		else blocks[blocks.length - 1].push(l);
 	}
-	return { effect: arr.slice(0, sep), stats: parseStats(arr.slice(sep + 1), statRe) };
+	const last = blocks[blocks.length - 1];
+	if (blocks.length > 1 && last.some(known)) {
+		// o último bloco é o dos atributos (Peso, Defesa...); os do meio são texto
+		return { effect: blocks.slice(0, -1), stats: parseStats(last, statRe) };
+	}
+	// sem bloco de atributos: os atributos são as últimas linhas "Rótulo : valor" conhecidas
+	let cut = last.length;
+	for (let i = last.length - 1; i >= 0; i--) {
+		if (known(last[i])) cut = i; else if (strip(last[i]).trim()) break;
+	}
+	return { effect: [...blocks.slice(0, -1), last.slice(0, cut)], stats: parseStats(last.slice(cut), statRe) };
 }
 function parseStats(lines, re) {
 	const out = [];
@@ -198,10 +213,10 @@ function body(item) {
 	if (!inf) return null;
 	const { effect, stats } = description(item, inf);
 	const wrap = el('div', 'body');
-	const eff = effect.filter(l => strip(l).trim());
+	const eff = effect.map(blockHtml).filter(Boolean);
 	if (eff.length) {
 		const d = el('div', 'desc');
-		d.innerHTML = eff.map(toHtml).join('<br>');
+		d.innerHTML = eff.join('<div class="dsep"></div>');
 		wrap.append(d);
 	}
 	if (stats.length) {

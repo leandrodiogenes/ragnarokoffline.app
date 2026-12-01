@@ -90,6 +90,8 @@ AutoStoreWindow.open = function () {
 	showStorePane();
 };
 AutoStoreWindow.toggle = function () { if (this.__active) this.remove(); else this.open(); };
+/** Menu do item: abre a janela no editor da regra do item (`from` 'Storage' = regra de repor). */
+AutoStoreWindow.editFor = function (id, from) { this.open(); dropItem(id, from); };
 
 AutoStoreWindow.init = function () {
 	this._host.style.left = `${prefs.x}px`;

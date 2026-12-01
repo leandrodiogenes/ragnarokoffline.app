@@ -21,6 +21,7 @@ import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import AutoStoreWindow from 'UI/Components/AutoSellWindow/AutoStoreWindow.js';
 import { runNow } from 'UI/Components/AutoSellWindow/AutoStorePane.js';
+import Inventory from 'UI/Components/Inventory/Inventory.js';
 
 export const MAX_PAGES = 20;
 const COLORS = ['#2f66c8', '#2e9b6a', '#c8792f', '#a24fc4', '#c83f5b', '#3a9fb0', '#7d8a2e', '#6b7385'];
@@ -351,10 +352,63 @@ export function installPages(Component) {
 	/** Contagem do depósito aberto (abertura e a cada item guardado/retirado). */
 	Component.stOnCount = function stOnCount(used, max) {
 		trace('count', used);
+		countSeen++;
 		const m = meta(cur);
 		if (m.used === used && m.max === max) return;
 		m.used = used; m.max = max;
 		save(); render();
+	};
+
+	// ---- Menu do item (ItemMenu): páginas e "Mover para a página" ----
+	let countSeen = 0, moving = false;
+	const sleep = ms => new Promise(r => setTimeout(r, ms));
+	async function waitFor(fn, ms) {
+		const t0 = Date.now();
+		while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(100); }
+		return null;
+	}
+	const isOpen = () => !!(Component._host && Component._host.isConnected && Component._host.style.display !== 'none');
+	const sigOf = it => globalThis.__itemMarks?.signature?.(it) || String(it.ITID);
+
+	Component.stPages = () => ({ cur, list: pref.list.map(id => ({ id, name: nameOf(id) })) });
+
+	/**
+	 * Move o item (pilha inteira) do depósito aberto para a página `target`:
+	 * retira para a mochila → troca de página → guarda → volta para a página de origem.
+	 * Não existe mover direto entre depósitos no servidor; se algo falhar no meio, o
+	 * item fica na mochila (nunca some) e o chat avisa.
+	 */
+	Component.stMoveToPage = async function stMoveToPage(item, target) {
+		const say = (t, err) => ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
+		if (moving) { say('Já estou movendo um item, espere terminar.', true); return; }
+		if (!item || !target || target === cur) return;
+		moving = true;
+		const from = cur, count = item.count || 1, sig = sigOf(item);
+		let label = '';
+		try { const d = document.createElement('div'); d.innerHTML = DB.getItemName(item); label = d.textContent; } catch (_e) { label = `#${item.ITID}`; }
+		try {
+			const before = new Map((Inventory.list || []).filter(Boolean).map(i => [i.index, i.count || 1]));
+			Component.reqRemoveItem(item.index, count);
+			const inv = await waitFor(() => (Inventory.list || []).find(i => i && sigOf(i) === sig &&
+				(!before.has(i.index) || (i.count || 1) >= before.get(i.index) + count)), 4000);
+			if (!inv) throw new Error('o item não chegou na mochila (mochila cheia ou pesada?)');
+			const seen = countSeen;
+			switchAt = 0; goPage(target);
+			if (!await waitFor(() => cur === target && countSeen > seen && isOpen(), 8000)) {
+				throw new Error(`a página ${nameOf(target)} não abriu; o item ficou na mochila`);
+			}
+			await sleep(250);
+			const seen2 = countSeen;
+			Component.reqAddItem(inv.index, count);
+			if (!await waitFor(() => countSeen > seen2, 4000)) throw new Error('a página não aceitou o item (cheia?); confira a mochila');
+			say(`${label} movido para ${nameOf(target)}.`);
+			await sleep(300);
+			switchAt = 0; goPage(from);
+		} catch (e) {
+			say(`Mover ${label}: ${e.message}`, true);
+		} finally {
+			moving = false;
+		}
 	};
 
 	Component.stOnAppend = function stOnAppend() { render(); setTitle(); };

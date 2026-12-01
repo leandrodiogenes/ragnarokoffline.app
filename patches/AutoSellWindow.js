@@ -378,6 +378,7 @@ function iconCell(item, count) {
 	iconInto(img, item);
 	box.append(img);
 	if (count > 1) box.append(el('b', '', fmt(count)));
+	globalThis.__itemBadges?.decorate(box, item); // +refino no canto
 	return box;
 }
 
@@ -799,6 +800,14 @@ AutoSellWindow.open = async function () {
 	draw();
 };
 AutoSellWindow.toggle = function () { if (this.__active) this.remove(); else this.open(); };
+/** Menu do item: abre a janela no editor da regra deste item (assinatura se for versão protegida ou já tiver). */
+AutoSellWindow.editFor = async function (item) {
+	if (!item) return;
+	await this.open();
+	const core = coreOf(item);
+	const mode = sigRuleFor(item.ITID, core) || protectedCore(core) ? 'sig' : 'id';
+	openEditor(item.ITID, core, item, mode);
+};
 
 AutoSellWindow.init = function () {
 	this._host.style.left = `${prefs.x}px`;

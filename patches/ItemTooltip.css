@@ -41,6 +41,8 @@
 /* descrição + atributos */
 .tip .body { margin-top: 8px; padding-top: 8px; border-top: 1px solid #3c3c3c; }
 .tip .desc { color: #8fc1ff; }
+.tip .desc .dsep { margin: 6px 0; border-top: 1px solid #333; }
+.tip .desc .navi-link { color: #ffd27a; }
 .tip .stats { margin-top: 8px; }
 .tip .desc + .stats { padding-top: 6px; border-top: 1px solid #333; }
 .tip .stat .lab { color: #9a9a9a; }

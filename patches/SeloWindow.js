@@ -309,6 +309,11 @@ win.serverEvent = function (text) { if (String(text).trim() === 'open') this.ope
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); draw(); refresh(); };
 win.close = function () { keepOpen = false; hideModal(); hideAdmin(); this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
+/** Menu do item: 'open' (peça que quebra, sem selo), 'sealed' (já selada), null (não se aplica). */
+win.sealState = item => (!item || kind(item) < 0 ? null : sealOf(item) >= 0 ? 'sealed' : 'open');
+/** Abre a janela já com a peça (índice da mochila) escolhida. */
+win.openFor = function (index) { selected = index; if (filter === 'sealed') filter = 'open'; this.open(); };
+globalThis.__seloWindow = win;
 win.init = function () {
 	this._host.style.left = `${position.x}px`; this._host.style.top = `${position.y}px`;
 	this.draggable('.sw-title');

@@ -342,6 +342,7 @@ function rowEl(r) {
 	img.alt = '';
 	iconInto(img, r.item);
 	icon.append(img);
+	globalThis.__itemBadges?.decorate(icon, r.item); // +refino no canto
 
 	const info = el('div', 'lw-info');
 	const name = el('div', 'lw-name');
@@ -640,6 +641,8 @@ function takeFromInventory(index) {
 }
 
 LojaWindow.inventoryTransferPriority = InventoryItemTransferPriority.NPC_STORE;
+/** Menu do item: a loja está aberta no modo venda (aceita item da mochila). */
+LojaWindow.canReceive = function () { return !!this.__active && mode === 'sell'; };
 LojaWindow.receiveInventoryItemStack = function (item) {
 	return item && this.__active && mode === 'sell' ? takeFromInventory(item.index) : false;
 };
