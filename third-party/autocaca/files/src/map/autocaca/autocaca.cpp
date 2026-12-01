@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -53,6 +54,7 @@
 #include "../atcommand.hpp"
 #include "../clif.hpp"
 #include "../map.hpp"
+#include "../mapreg.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -1483,6 +1485,7 @@ int64 cfg_int(map_session_data* sd, const std::string& path, int64 def);
 void start_prep(map_session_data* sd, Bot& b, const char* why);
 bool go_fallback(map_session_data* sd, const std::string& fmap, const char* why);
 bool fila_next(map_session_data* sd, const char* why);
+bool mvph_on_death(map_session_data* sd, Bot& b);
 bool prep_check(map_session_data* sd, Bot& b, t_tick now);
 
 bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
@@ -2016,6 +2019,8 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			use_wing(sd, b, now);
 			return;
 		}
+		if (b.mode == Mode::Hunt && mvph_on_death(sd, b))
+			return;
 		if (b.mode == Mode::Hunt && b.prep_death == 1) {
 			if (b.deaths <= b.prep_max) {
 				char why[96];
@@ -2235,6 +2240,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 
 void pending_step(t_tick now);
 void prep_step(t_tick now);
+void mvph_step(t_tick now);
 bool prep_buffs_ok(map_session_data* sd, t_tick min_ms);
 
 TIMER_FUNC(autocaca_timer) {
@@ -2250,6 +2256,7 @@ TIMER_FUNC(autocaca_timer) {
 	}
 	pending_step(tick);
 	prep_step(tick);
+	mvph_step(tick);
 	for (auto it = g_bots.begin(); it != g_bots.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
 		if (sd == nullptr || it->second.mode == Mode::None) {
@@ -2598,7 +2605,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg" };
+	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max" };
 
 std::string prof_path(const std::string& slug, const char* key) {
 	std::string k = key;
@@ -3915,6 +3922,204 @@ std::string fila_reply(map_session_data* sd) {
 	return "ok|" + slots + "|" + std::to_string(cfg_int(sd, "cc.ent", 1)) + "|" + std::to_string(cfg_int(sd, "cc.modo", 2));
 }
 
+// ---------------------------------------------------------------- caça de MVPs (F9b-5)
+// Lista: mvp.lista (mob_id,...), mvp.max (mortes ate desistir; padrao 3). O respawn vem do relogio persistente das
+// Caçadas (npc/cacadas_mvp.txt): tabela $@ccm_mob/$@ccm_map$/$@ccm_key$ e $ccm_n_<chave> = quando nasce (unix, s),
+// $ccm_x_<chave> = 1 desligado pelo admin.
+
+struct MvpSpawn { int32 mob = 0; std::string map, key; };
+
+std::vector<MvpSpawn> mvp_spawns() {
+	std::vector<MvpSpawn> out;
+	const int64 mob_ref = add_str("$@ccm_mob"), map_ref = add_str("$@ccm_map$"), key_ref = add_str("$@ccm_key$");
+	for (int32 i = 0; i < 512; ++i) {
+		const int32 mob = static_cast<int32>(mapreg_readreg(reference_uid(mob_ref, i)));
+		if (mob <= 0)
+			break;
+		const char* mp = mapreg_readregstr(reference_uid(map_ref, i));
+		const char* ky = mapreg_readregstr(reference_uid(key_ref, i));
+		if (mp == nullptr || ky == nullptr || !*mp || !*ky)
+			continue;
+		out.push_back({ mob, mp, ky });
+	}
+	return out;
+}
+
+int64 mvp_due(const MvpSpawn& sp) {
+	return mapreg_readreg(add_str(("$ccm_n_" + sp.key).c_str()));
+}
+
+bool mvp_off(const MvpSpawn& sp) {
+	return mapreg_readreg(add_str(("$ccm_x_" + sp.key).c_str())) != 0;
+}
+
+bool mvp_alive(int16 m, int32 mob) {
+	bool found = false;
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+		mob_data* md = reinterpret_cast<mob_data*>(bl);
+		if (md->m == m && md->mob_id == mob && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER) {
+			found = true;
+			break;
+		}
+	}
+	mapit_free(it);
+	return found;
+}
+
+struct MvpHunt {
+	int32 phase = 0;                  // 0 escolhendo/esperando (ou no fallback), 1 indo/caçando o MVP
+	int32 deaths = 0;
+	MvpSpawn cur;
+	t_tick since = 0, check = 0;
+	bool fb_sent = false, wait_said = false;
+	std::unordered_map<std::string, t_tick> skip;  // chave -> pular ate
+};
+std::unordered_map<int32, MvpHunt> g_mvph;  // char_id -> caça de MVP ligada
+
+bool mvph_on_death(map_session_data* sd, Bot& b) {
+	auto it = g_mvph.find(sd->status.char_id);
+	if (it == g_mvph.end())
+		return false;
+	const int32 lim = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "mvp.max", 3), 0, 50));
+	if (++it->second.deaths <= lim)
+		return false;  // segue a morte normal (preparo e volta, se ligado)
+	g_mvph.erase(it);
+	char why[96];
+	snprintf(why, sizeof(why), "caca de MVP encerrada: morreu %d vez(es) (limite %d)", lim + 1, lim);
+	const std::string fb = b.fb_map;
+	if (!(b.fb_morte && go_fallback(sd, fb, why)))
+		stop(sd, b, why);
+	return true;
+}
+
+/// Vai caçar o MVP do spawn `sp` (teleporte para um ponto livre do mapa, só ele marcado na lista daquele mapa).
+bool mvph_go(map_session_data* sd, MvpHunt& h, const MvpSpawn& sp, t_tick now) {
+	const int16 m = map_mapname2mapid(sp.map.c_str());
+	if (m < 0)
+		return false;
+	auto old = g_bots.find(sd->status.char_id);
+	if (old != g_bots.end() && old->second.mode != Mode::None)
+		stop(sd, old->second, nullptr);
+	Pending p;
+	p.map = sp.map;
+	p.mode = 2;
+	p.mobs = { sp.mob };
+	p.until = gettick() + 30000;
+	g_pending[sd->status.char_id] = p;
+	h.phase = 1;
+	h.cur = sp;
+	h.since = now;
+	h.fb_sent = false;
+	h.wait_said = false;
+	std::shared_ptr<s_mob_db> db = mob_db.find(sp.mob);
+	say(sd, "[Auto Caca] MVP: indo atras de %s em %s.", db ? db->name.c_str() : "?", sp.map.c_str());
+	if (sd->m != m && pc_setpos(sd, map_id2index(m), 0, 0, CLR_TELEPORT) != SETPOS_OK) {
+		g_pending.erase(sd->status.char_id);
+		h.phase = 0;
+		h.skip[sp.key] = now + 600000;
+		say(sd, "[Auto Caca] MVP: nao foi possivel ir para %s.", sp.map.c_str());
+		return false;
+	}
+	return true;
+}
+
+void mvph_step(t_tick now) {
+	for (auto it = g_mvph.begin(); it != g_mvph.end();) {
+		const int32 cid = it->first;
+		map_session_data* sd = map_charid2sd(cid);
+		MvpHunt& h = it->second;
+		if (sd == nullptr) {
+			it = g_mvph.erase(it);
+			continue;
+		}
+		if (DIFF_TICK(now, h.check) < 2000 || g_pending.count(cid) || g_prep.count(cid) || pc_isdead(sd)) {
+			++it;
+			continue;
+		}
+		h.check = now;
+		auto bi = g_bots.find(cid);
+		const bool running = bi != g_bots.end() && bi->second.mode == Mode::Hunt;
+		const int64 unix = static_cast<int64>(time(nullptr));
+		if (h.phase == 1) {
+			if (!running) {
+				say(sd, "[Auto Caca] caca de MVP encerrada (o bot parou).");
+				it = g_mvph.erase(it);
+				continue;
+			}
+			const int16 m = map_mapname2mapid(h.cur.map.c_str());
+			std::shared_ptr<s_mob_db> db = mob_db.find(h.cur.mob);
+			if (!mvp_alive(m, h.cur.mob) && mvp_due(h.cur) > unix) {
+				say(sd, "[Auto Caca] MVP: %s derrotado (renasce em %lld min).", db ? db->name.c_str() : "?",
+					static_cast<long long>((mvp_due(h.cur) - unix + 59) / 60));
+				h.phase = 0;
+				stop(sd, bi->second, nullptr);
+			} else if (DIFF_TICK(now, h.since) > 15 * 60000) {
+				say(sd, "[Auto Caca] MVP: %s nao apareceu em 15 min, pulando por 10 min.", db ? db->name.c_str() : "?");
+				h.skip[h.cur.key] = now + 600000;
+				h.phase = 0;
+				stop(sd, bi->second, nullptr);
+			} else {
+				++it;
+				continue;
+			}
+		}
+		// fase 0: algum MVP da lista vivo (ou nascendo em 30 s)?
+		const std::vector<int32> want = parse_ids(cfg_str(sd, "mvp.lista"));
+		const MvpSpawn* best = nullptr;
+		int64 best_due = 0, next_due = 0;
+		const MvpSpawn* next = nullptr;
+		const std::vector<MvpSpawn> all = mvp_spawns();
+		for (const MvpSpawn& sp : all) {
+			if (std::find(want.begin(), want.end(), sp.mob) == want.end() || mvp_off(sp))
+				continue;
+			auto sk = h.skip.find(sp.key);
+			if (sk != h.skip.end() && DIFF_TICK(sk->second, now) > 0)
+				continue;
+			const int64 due = mvp_due(sp);
+			if (due <= unix + 30) {
+				if (best == nullptr || due < best_due) {
+					best = &sp;
+					best_due = due;
+				}
+			} else if (next == nullptr || due < next_due) {
+				next = &sp;
+				next_due = due;
+			}
+		}
+		if (best != nullptr) {
+			mvph_go(sd, h, *best, now);
+			++it;
+			continue;
+		}
+		if (!running && !h.fb_sent) {
+			h.fb_sent = true;
+			Bot cfgb;
+			load_cfg(sd, cfgb);
+			if (!cfgb.fb_map.empty() && go_fallback(sd, cfgb.fb_map, "nenhum MVP da lista vivo agora")) {
+				++it;
+				continue;
+			}
+		}
+		if (!running && !h.wait_said) {
+			h.wait_said = true;
+			if (next != nullptr) {
+				std::shared_ptr<s_mob_db> db = mob_db.find(next->mob);
+				say(sd, "[Auto Caca] MVP: nenhum vivo agora. Proximo: %s em %s, daqui a %lld min. Esperando.",
+					db ? db->name.c_str() : "?", next->map.c_str(), static_cast<long long>((next_due - unix + 59) / 60));
+			} else {
+				say(sd, "[Auto Caca] MVP: nenhum MVP da lista tem spawn controlado pelas Cacadas. Esperando.");
+			}
+		}
+		++it;
+	}
+}
+
+std::string mvph_reply(map_session_data* sd) {
+	return "ok|" + join_ids(parse_ids(cfg_str(sd, "mvp.lista"))) + "|" + std::to_string(cfg_int(sd, "mvp.max", 3)) + "|"
+		+ (g_mvph.count(sd->status.char_id) ? "1" : "0");
+}
+
 /// Chamado pelo timer: quem tem pedido e ja chegou no mapa (ha 1,5 s, com o mapa carregado) liga o bot.
 void pending_step(t_tick now) {
 	for (auto it = g_pending.begin(); it != g_pending.end();) {
@@ -4134,6 +4339,48 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		}
 		cmd_cacar(sd, nullptr);
 		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "mvph") == 0) {
+		ui_reply(sd, req, mvph_reply(sd));
+	} else if (strcmp(verb, "mvph-set") == 0) {
+		int32 mob = 0, on = 0;
+		std::shared_ptr<s_mob_db> db;
+		if (sscanf(rest, "%d %d", &mob, &on) < 2 || (db = mob_db.find(mob)) == nullptr) {
+			ui_reply(sd, req, "erro|monstro invalido");
+			return 0;
+		}
+		std::vector<int32> ids = parse_ids(cfg_str(sd, "mvp.lista"));
+		ids.erase(std::remove(ids.begin(), ids.end(), mob), ids.end());
+		if (on != 0 && ids.size() < 60)
+			ids.push_back(mob);
+		cfg_put_str(sd, "mvp.lista", join_ids(ids));
+		ui_reply(sd, req, mvph_reply(sd));
+	} else if (strcmp(verb, "mvph-opt") == 0) {
+		int32 mx = 3;
+		if (sscanf(rest, "%d", &mx) < 1 || mx < 0 || mx > 50) {
+			ui_reply(sd, req, "erro|limite de mortes de 0 a 50");
+			return 0;
+		}
+		cfg_put_int(sd, "mvp.max", mx);
+		ui_reply(sd, req, mvph_reply(sd));
+	} else if (strcmp(verb, "mvph-iniciar") == 0) {
+		if (pc_isdead(sd)) {
+			ui_reply(sd, req, "erro|O personagem esta caido.");
+			return 0;
+		}
+		if (parse_ids(cfg_str(sd, "mvp.lista")).empty()) {
+			ui_reply(sd, req, "erro|Marque pelo menos um MVP (botao do robo na lista).");
+			return 0;
+		}
+		g_prep.erase(sd->status.char_id);
+		g_pending.erase(sd->status.char_id);
+		g_mvph[sd->status.char_id] = MvpHunt{};
+		ensure_timer();
+		say(sd, "[Auto Caca] caca de MVP ligada.");
+		ui_reply(sd, req, mvph_reply(sd));
+	} else if (strcmp(verb, "mvph-parar") == 0) {
+		if (g_mvph.erase(sd->status.char_id) > 0)
+			say(sd, "[Auto Caca] caca de MVP desligada (o bot continua como esta).");
+		ui_reply(sd, req, mvph_reply(sd));
 	} else if (strcmp(verb, "fila") == 0) {
 		ui_reply(sd, req, fila_reply(sd));
 	} else if (strcmp(verb, "fila-set") == 0) {
@@ -4186,6 +4433,9 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 	} else if (strcmp(verb, "off") == 0) {
 		if (g_prep.erase(sd->status.char_id) > 0)
 			say(sd, "[Auto Caca] preparo cancelado: pedido seu.");
+		if (g_mvph.erase(sd->status.char_id) > 0)
+			say(sd, "[Auto Caca] caca de MVP desligada: pedido seu.");
+		g_pending.erase(sd->status.char_id);
 		auto it = g_bots.find(sd->status.char_id);
 		if (it != g_bots.end() && it->second.mode != Mode::None)
 			stop(sd, it->second, "pedido seu");

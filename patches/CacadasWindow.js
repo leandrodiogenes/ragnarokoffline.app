@@ -1229,6 +1229,55 @@ function openMvp(mob) {
 	});
 	draw();
 }
+// ---------------------------------------------------------------------------
+// Caça de MVPs com o bot (F9b-5 do Auto Caça): os MVPs marcados com 🤖 são caçados quando o relógio de respawn
+// diz que estão vivos; sem nenhum vivo, o bot grinda no mapa de fallback (janela do bot) ou espera.
+// ---------------------------------------------------------------------------
+const mvph = { ids: [], max: 3, on: false, loaded: false };
+
+function parseMvph(text) {
+	const p = String(text).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'o bot não respondeu');
+	mvph.ids = (p[1] || '').split(',').filter(Boolean).map(Number);
+	mvph.max = Number(p[2] ?? 3);
+	mvph.on = p[3] === '1';
+	mvph.loaded = true;
+}
+
+async function mvphAsk(line, okText) {
+	if (!ask) return;
+	try {
+		parseMvph(await ask('botui', line, 6000));
+		if (okText) message(okText, 'ok');
+	} catch (error) {
+		message(`Caça de MVPs: ${error.message}`, 'error');
+	}
+	if (tab === 'mvp') drawList();
+}
+
+function drawMvphBar(list) {
+	if (!mvph.loaded && ask) { mvph.loaded = true; mvphAsk('mvph'); }
+	const bar = el('div', 'cw-fila');
+	const names = mvph.ids.map(id => mobName(id));
+	bar.append(el('span', 'cw-fila-t', `Caça de MVPs com o bot${mvph.on ? ' (ligada)' : ''}: ${names.length ? names.join(', ') : 'nenhum marcado (use 🤖 nos MVPs)'}`));
+	const lim = el('label', 'cw-fila-ent');
+	const n = el('input', 'cw-mvph-max');
+	n.type = 'number';
+	n.min = '0';
+	n.max = '50';
+	n.value = String(mvph.max);
+	n.addEventListener('keydown', e => e.stopPropagation());
+	n.addEventListener('change', () => mvphAsk(`mvph-opt ${Math.max(0, Math.min(50, Math.round(Number(n.value) || 0)))}`));
+	lim.append('Parar depois de ', n, ' morte(s) a mais');
+	lim.title = 'Quantas mortes a caça de MVP aguenta (cada uma passa pelo preparo, se ligado). Passou: para, ou vai ao mapa de fallback se "Depois do limite de mortes" estiver ligado na janela do bot.';
+	const go = el('button', 'cw-btn go cw-fila-go', mvph.on ? '■ Desligar a caça de MVPs' : '▶ Caçar MVPs com o bot');
+	go.disabled = !mvph.on && !mvph.ids.length;
+	go.title = 'Vai atrás do MVP marcado que estiver vivo (ou nascendo em 30 s); sem nenhum, grinda no mapa de fallback ou espera.';
+	go.addEventListener('click', () => mvphAsk(mvph.on ? 'mvph-parar' : 'mvph-iniciar', mvph.on ? 'Caça de MVPs desligada.' : 'Caça de MVPs ligada.'));
+	bar.append(lim, go);
+	list.append(bar);
+}
+
 function drawMvpList(list) {
 	loadMvpState();
 	if (!mvpData.loaded) {
@@ -1252,6 +1301,7 @@ function drawMvpList(list) {
 	trk.title = 'Janela flutuante com o respawn dos MVPs favoritos';
 	trk.addEventListener('click', () => { CacadasMvpTracker.setHidden(!mvpPrefs.trackHidden); drawList(); });
 	opts.append(lab, trk);
+	drawMvphBar(list);
 	const rows = el('div', 'cw-mvp-rows');
 	const empty = el('div', 'cw-empty', 'Nenhum MVP encontrado.');
 	const order = [
@@ -1292,6 +1342,13 @@ function drawMvpList(list) {
 		if (fr) card.append(el('span', 'cw-kind wk' + (fr >= week.need ? ' s3' : ''), `${fr}/${week.need}`));
 		const rb = respawnBadge(spawnsOf(m.mob));
 		if (rb) card.append(el('span', 'cw-rs ' + rb.cls, rb.text));
+		if (spawns) {
+			const on = mvph.ids.includes(m.mob);
+			const q = el('span', `cw-q${on ? ' on' : ''}`, '🤖');
+			q.title = on ? 'Na caça de MVPs do bot. Clique para tirar.' : 'Pôr na caça de MVPs do bot';
+			q.addEventListener('click', event => { event.stopPropagation(); mvphAsk(`mvph-set ${m.mob} ${on ? 0 : 1}`); });
+			card.append(q);
+		}
 		card.addEventListener('click', () => select('mvp', index));
 		card._mvp = m;
 		rows.append(card);
@@ -1534,7 +1591,7 @@ CacadasWindow.serverEvent = function (text) {
 	if (p[0] === 'open') { this.open(); return; }
 	if (p[0] === 'admin') { CacadasAdmin.open(); return; }
 	if (p[0] === 'mvp') { onMvpSpawned(p.slice(1).join(' ')); return; }
-	if (p[0] === 'refresh') { fila.loaded = false; refresh({ quiet: !this.__active }); refreshWeek(); return; }
+	if (p[0] === 'refresh') { fila.loaded = false; mvph.loaded = false; refresh({ quiet: !this.__active }); refreshWeek(); return; }
 	if (p[0] === 'wprog') {
 		const h = week.entries[+p[1]], o = h?.objectives[+p[2]];
 		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); CacadasTracker.update(); draw(); }
