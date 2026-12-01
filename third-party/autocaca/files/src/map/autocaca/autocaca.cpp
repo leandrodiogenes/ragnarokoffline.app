@@ -605,7 +605,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 	if (b.atk_mode == 0 || b.skills.empty())
 		return 0;
 	unit_data* ud = unit_bl2ud(sd);
-	if (ud != nullptr && (ud->skilltimer != INVALID_TIMER || DIFF_TICK(ud->canact_tick, now) > 0)) {
+	if (ud != nullptr && ud->skilltimer != INVALID_TIMER) {
 		b.skill_why = SkillWhy::Casting;
 		return 2;
 	}
@@ -696,6 +696,15 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 				note(SkillWhy::Area);
 				continue;
 			}
+		}
+		// Ainda no atraso de acao. Com ASPD alto, cada golpe do ataque basico empurra o canact_tick e a
+		// habilidade nunca achava a brecha (o jogador resolve parando o ataque): para o ataque basico e
+		// solta a habilidade no proximo tick do bot, quando o atraso do ultimo golpe acabar.
+		if (ud != nullptr && DIFF_TICK(ud->canact_tick, now) > 0) {
+			if (ud->attacktimer != INVALID_TIMER)
+				unit_stop_attack(sd);
+			b.skill_why = SkillWhy::Casting;
+			return 2;
 		}
 		const int32 ok = kind == 1 ? unit_skilluse_pos(sd, md->x, md->y, sl.id, lv)
 			: kind == 2 ? unit_skilluse_id(sd, sd->id, sl.id, lv)
@@ -1122,7 +1131,7 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now) {
 	if (b.sups.empty())
 		return false;
 	unit_data* ud = unit_bl2ud(sd);
-	if (ud != nullptr && (ud->skilltimer != INVALID_TIMER || DIFF_TICK(ud->canact_tick, now) > 0))
+	if (ud != nullptr && ud->skilltimer != INVALID_TIMER)
 		return false;
 	const status_data* st = status_get_status_data(*sd);
 	for (const SupSlot& sl : b.sups) {
@@ -1171,6 +1180,14 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now) {
 		}
 		if (pick == nullptr)
 			continue;
+		// Atraso de acao (o ataque basico com ASPD alto o renova a cada golpe): para o ataque e usa no proximo tick.
+		if (ud != nullptr && DIFF_TICK(ud->canact_tick, now) > 0) {
+			if (ud->attacktimer == INVALID_TIMER)
+				return false;  // atraso de outra habilidade: so esperar, sem travar o resto do tick
+			unit_stop_attack(sd);
+			b.state = cat == 1 ? "curando" : cat == 2 ? "limpando status" : cat == 3 ? "ressuscitando" : "mantendo buffs";
+			return true;
+		}
 		const int32 ok = unit_skilluse_id(sd, support_self(sl.id) ? sd->id : pick->id, sl.id, lv);
 		if (!ok) {
 			int32& f = b.skill_fails[sl.id];
