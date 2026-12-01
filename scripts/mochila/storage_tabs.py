@@ -14,6 +14,8 @@ como o 8º botão (id 7) e aparece em primeiro só pelo CSS (`order: -1`).
   3. CSS: rótulo "Todos" e posição em primeiro.
   4. Ordenação "Tipo" (como na Mochila): agrupa pelo tipo do item e, dentro do
      tipo, mantém a ordem da Kafra.
+  5. Ordenação "Nível" (nível requerido, maior primeiro; empate = nome), só nas
+     abas Armaduras(2)/Armas(3) — nas outras a opção some e volta para "Ordem".
 Idempotente; falha alto se uma âncora mudar. Doc: ro-source/UI-PADROES.md.
 """
 import sys
@@ -78,6 +80,42 @@ def apply(root, rb):
                  "StorageCommon.js (_stSortList)")
         path.write_text(s, encoding="utf-8", newline="\n")
 
+    # ---- ordenação por nível requerido (só Armaduras/Armas) ----
+    path = base / "StorageV3/Storage.html"
+    s = path.read_text(encoding="utf-8")
+    if 'value="level"' not in s:
+        s = _sub(s, '\t\t\t<option value="type">Tipo</option>\n',
+                 '\t\t\t<option value="type">Tipo</option>\n\t\t\t<option value="level" hidden>Nível</option>\n',
+                 "Storage.html (sort level)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+    path = base / "StorageCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "storage-tabs: nivel" not in s:
+        s = _sub(s, "\t\tif (key === 'type') {",
+                 "\t\tif (key === 'level') { const _lv = it => globalThis.__itemSlot?.requiredLevel?.(it) || 0; "
+                 "return list.slice().sort((a, b) => (_lv(b) - _lv(a)) || _stName(a).localeCompare(_stName(b))); } // storage-tabs: nivel\n"
+                 "\t\tif (key === 'type') {",
+                 "StorageCommon.js (_stSortList level)")
+        s = _sub(s, "\tfunction _stSortList(list) {\n",
+                 "\tfunction _stSortOptions() { // storage-tabs: nivel só em Armaduras/Armas\n"
+                 "\t\tconst sel = Component.getRoot()?.querySelector('.st-sort');\n"
+                 "\t\tconst opt = sel?.querySelector('option[value=\"level\"]');\n"
+                 "\t\tif (!opt) return;\n"
+                 "\t\tconst gear = _preferences.tab === 2 || _preferences.tab === 3;\n"
+                 "\t\topt.hidden = !gear;\n"
+                 "\t\tif (!gear && sel.value === 'level') { sel.value = 'default'; Component._stSort = 'default'; }\n"
+                 "\t}\n"
+                 "\tfunction _stSortList(list) {\n",
+                 "StorageCommon.js (sort options)")
+        s = _sub(s, "\t\ttry { _preferences.save(); } catch (_e) {} // storage-tabs: lembra a aba na hora\n",
+                 "\t\ttry { _preferences.save(); } catch (_e) {} // storage-tabs: lembra a aba na hora\n"
+                 "\t\t_stSortOptions();\n",
+                 "StorageCommon.js (onSwitchTab)")
+        s = _sub(s, "\t\t// storage-tabs: a aba salva fica marcada a cada abertura\n",
+                 "\t\t// storage-tabs: a aba salva fica marcada a cada abertura\n\t\t_stSortOptions();\n",
+                 "StorageCommon.js (onAppend)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+
     # ---- CSS ----
     path = base / "StorageV3/Storage.css"
     s = path.read_text(encoding="utf-8")
@@ -86,4 +124,4 @@ def apply(root, rb):
               "#Storage .tabs .all { order: -1 !important; }\n"
               "#Storage .tabs .all::after { content: 'Todos' !important; }\n")
         path.write_text(s, encoding="utf-8", newline="\n")
-    print("storage tabs: Todos + remembered tab + type sort")
+    print("storage tabs: Todos + remembered tab + type/level sort")

@@ -19,6 +19,8 @@ Categorias = as da Kafra (StorageCommon.getItemTab). Favorito aparece em
      aba, recalculado a cada mudança da lista (`_invWeightSoon`);
   4. CSS: abas menores e com quebra de linha; a aba marcada sempre destacada
      (o tema antigo pintava a última aba de cinza por cima do .selected).
+  5. ordenação "Nível" (nível requerido, maior primeiro; empate = nome), só nas
+     abas Armaduras/Armas — nas outras a opção some e volta para "Ordem".
 Roda DEPOIS do inventory.py (usa a busca/peso que ele instala). Idempotente;
 falha alto se uma âncora mudar. Doc: ro-source/UI-PADROES.md (Mochila).
 """
@@ -194,6 +196,45 @@ def apply(root, rb):
                  "\treturn UIManager.addComponent(Component);\n",
                  "InventoryCommon.js (wrap list changes)")
         path.write_text(s + "\n" + GUARD + "\n", encoding="utf-8", newline="\n")
+
+    # ---- ordenação por nível requerido (só Armaduras/Armas) ----
+    path = base / "InventoryV3/InventoryV3.html"
+    s = path.read_text(encoding="utf-8")
+    if 'value="level"' not in s:
+        s = _sub(s, '\t\t\t\t\t<option value="type">Tipo</option>\n',
+                 '\t\t\t\t\t<option value="type">Tipo</option>\n'
+                 '\t\t\t\t\t<option value="level" hidden>Nível</option>\n',
+                 "InventoryV3.html (sort level)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+    path = base / "InventoryCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "inventory-tabs: nivel" not in s:
+        s = _sub(s, "\t\telse if (key === 'amount') {",
+                 "\t\telse if (key === 'level') { const _lv = it => globalThis.__itemSlot?.requiredLevel?.(it) || 0; "
+                 "copy.sort((a, b) => (_lv(b) - _lv(a)) || _invName(a).localeCompare(_invName(b))); } // inventory-tabs: nivel\n"
+                 "\t\telse if (key === 'amount') {",
+                 "InventoryCommon.js (_invSortList level)")
+        # a opção só existe nas abas de equipamento; fora delas volta para "Ordem"
+        s = _sub(s, "\t/** Marca a aba salva; aba que não existe mais (ex.: a antiga Equip) vira Todos. */\n",
+                 "\tfunction _invSortOptions() { // inventory-tabs: nivel só em Armaduras/Armas\n"
+                 "\t\tconst sel = Component.getRoot()?.querySelector('.inv-sort');\n"
+                 "\t\tconst opt = sel?.querySelector('option[value=\"level\"]');\n"
+                 "\t\tif (!opt) return;\n"
+                 "\t\tconst gear = _preferences.tab === 5 || _preferences.tab === 6;\n"
+                 "\t\topt.hidden = !gear;\n"
+                 "\t\tif (!gear && sel.value === 'level') { sel.value = 'default'; Component._invSort = 'default'; }\n"
+                 "\t}\n"
+                 "\t/** Marca a aba salva; aba que não existe mais (ex.: a antiga Equip) vira Todos. */\n",
+                 "InventoryCommon.js (sort options)")
+        s = _sub(s, "\t\tbuttons.forEach(b => b.classList.toggle('selected', +b.dataset.tabid === _preferences.tab));\n",
+                 "\t\tbuttons.forEach(b => b.classList.toggle('selected', +b.dataset.tabid === _preferences.tab));\n"
+                 "\t\t_invSortOptions();\n",
+                 "InventoryCommon.js (_invMarkTab)")
+        s = _sub(s, "\t\ttry { _preferences.save(); } catch (_e) {} // inventory-tabs: lembra a última aba\n",
+                 "\t\ttry { _preferences.save(); } catch (_e) {} // inventory-tabs: lembra a última aba\n"
+                 "\t\t_invSortOptions();\n",
+                 "InventoryCommon.js (onSwitchTab)")
+        path.write_text(s, encoding="utf-8", newline="\n")
 
     # ---- botão de expandir a mochila sem o vale: mensagem clara (a nativa passava batida) ----
     path = base / "InventoryCommon.js"

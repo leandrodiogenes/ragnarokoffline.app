@@ -17,6 +17,9 @@
  *   // só a <img> do ícone
  *   box.append(ItemSlot.img(item));
  *
+ *   // nível requerido (lido da descrição; 0 = não diz)
+ *   ItemSlot.requiredLevel(item)   // ou globalThis.__itemSlot.requiredLevel(item)
+ *
  * `item`: id ou objeto como o inventário guarda ({ ITID, IsIdentified, count,
  * RefiningLevel, slot, Options, type }). Opções de fill/create:
  *   count   — número a mostrar; padrão item.count; 0/false esconde. Só aparece se > 1.
@@ -101,6 +104,33 @@ export function img(item, className = 'is-img') {
 	return node;
 }
 
+/**
+ * Nível de base requerido, lido da descrição do item (o client não tem esse
+ * campo). Formatos: "Required Level : 50", "Requires Level: 1" e o bloco
+ * "Requirement: / Base Level 65". "Base Level N" só conta DEPOIS de
+ * "Requirement" — no texto de efeito ("a cada 10 Base Level") não. 0 = não diz.
+ */
+const levelCache = new Map();
+export function requiredLevel(item) {
+	const id = asItem(item).ITID;
+	if (levelCache.has(id)) return levelCache.get(id);
+	let lv = 0;
+	try {
+		const inf = DB.getItemInfo(id);
+		let d = inf?.identifiedDescriptionName || inf?.unidentifiedDescriptionName || '';
+		if (Array.isArray(d)) d = d.join('\n');
+		d = String(d).replace(/\^[0-9a-fA-F]{6}/g, '');
+		let m = d.match(/Require[sd]?\s+Level\s*:?\s*(\d+)/i);
+		if (!m) {
+			const req = d.search(/Requirement/i);
+			if (req >= 0) m = d.slice(req).match(/Base\s+Level\s*:?\s*(\d+)/i);
+		}
+		if (m) lv = parseInt(m[1], 10) || 0;
+	} catch (_e) { lv = 0; }
+	levelCache.set(id, lv);
+	return lv;
+}
+
 /** Detalhe nativo (ItemInfo); clicar de novo no mesmo item fecha. */
 export function showInfo(item) {
 	const it = asItem(item);
@@ -172,6 +202,6 @@ export function create(item, opts = {}) {
 	return fill(box, item, opts);
 }
 
-const ItemSlot = { create, fill, img, iconUrl, showInfo };
+const ItemSlot = { create, fill, img, iconUrl, showInfo, requiredLevel };
 globalThis.__itemSlot = ItemSlot;
 export default ItemSlot;
