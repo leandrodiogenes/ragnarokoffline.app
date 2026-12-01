@@ -63,6 +63,7 @@
 #include "../skill.hpp"
 #include "../path.hpp"
 #include "../pc.hpp"
+#include "../script.hpp"
 #include "../status.hpp"
 #include "../unit.hpp"
 #include "autocaca_nav.hpp"
@@ -221,6 +222,9 @@ struct Bot {
 	t_tick moc_at = 0, moc_restock_at = 0;
 	int32 moc_sold = 0, moc_stored = 0, moc_restocked = 0;
 	int64 moc_zeny = 0;
+	// Cacadas (F9b-1): caçada ativa que o bot esta cumprindo (para ao completar)
+	int32 cc_slot = -1;
+	t_tick cc_at = 0;
 	// sessao (F9)
 	t_exp exp0 = 0, jexp0 = 0, exp_gain = 0, jexp_gain = 0, next_base = 0, next_job = 0;
 	int32 lv0 = 0, jlv0 = 0;
@@ -1459,6 +1463,8 @@ void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool st
 
 /// A cada 5 s: peso >= X% -> Auto Sell e Auto Store agora; ainda >= Y% -> mochila_full. Fora da luta,
 /// a cada 30 s, roda o Auto Store para repor (regras "Repor"). Verdadeiro = o bot desligou.
+bool cacada_step(map_session_data* sd, Bot& b, t_tick now);
+
 bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 	if (!b.moc_on || DIFF_TICK(now, b.moc_at) < 5000)
 		return false;
@@ -1502,6 +1508,81 @@ bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 		}
 	}
 	return false;
+}
+
+// ---------------------------------------------------------------- Cacadas (F9b-1)
+
+/// Le a caçada ativa no espaço `slot` (variaveis do NPC cacadas_ctrl: cc_ac$[] = registro, cc_pg$[] = progresso).
+/// 0 = em andamento, 1 = completa (todos os objetivos), 2 = nao existe mais (entregue/abandonada).
+int32 cacada_state(map_session_data* sd, int32 slot) {
+	const char* rec = pc_readregistry_str(sd, reference_uid(add_str("cc_ac$"), slot));
+	if (rec == nullptr || *rec == '\0')
+		return 2;
+	std::vector<std::string> f;
+	{
+		std::string cur;
+		for (const char* c = rec; ; ++c) {
+			if (*c == '/' || *c == '\0') {
+				f.push_back(cur);
+				cur.clear();
+				if (*c == '\0')
+					break;
+			} else {
+				cur += *c;
+			}
+		}
+	}
+	if (f.size() < 7)
+		return 0;
+	std::vector<int32> pg;
+	{
+		const char* prog = pc_readregistry_str(sd, reference_uid(add_str("cc_pg$"), slot));
+		std::string cur;
+		for (const char* c = prog ? prog : ""; ; ++c) {
+			if (*c == ',' || *c == '\0') {
+				pg.push_back(atoi(cur.c_str()));
+				cur.clear();
+				if (*c == '\0')
+					break;
+			} else {
+				cur += *c;
+			}
+		}
+	}
+	auto done_at = [&](size_t i) { return i < pg.size() ? pg[i] : 0; };
+	if (f[0] == "2")
+		return done_at(0) >= atoi(f[6].c_str()) ? 1 : 0;
+	size_t i = 0;
+	std::string tok;
+	bool any = false;
+	for (size_t k = 0; k <= f[6].size(); ++k) {
+		if (k == f[6].size() || f[6][k] == ',') {
+			if (!tok.empty()) {
+				int32 id = 0, goal = 0;
+				sscanf(tok.c_str(), "%d:%d", &id, &goal);
+				any = true;
+				if (done_at(i) < goal)
+					return 0;
+				++i;
+			}
+			tok.clear();
+		} else {
+			tok += f[6][k];
+		}
+	}
+	return any ? 1 : 0;
+}
+
+/// A cada 2 s: a caçada que o bot cumpre ficou completa (ou sumiu)? Entao o bot para.
+bool cacada_step(map_session_data* sd, Bot& b, t_tick now) {
+	if (DIFF_TICK(now, b.cc_at) < 2000)
+		return false;
+	b.cc_at = now;
+	const int32 st = cacada_state(sd, b.cc_slot);
+	if (st == 0)
+		return false;
+	stop(sd, b, st == 1 ? "cacada completa! Entregue na janela das Cacadas." : "a cacada nao esta mais ativa");
+	return true;
 }
 
 // ---------------------------------------------------------------- sessao (F9)
@@ -1926,6 +2007,9 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (b.mode == Mode::Hunt && mochila_step(sd, b, now))
 		return;
 
+	if (b.mode == Mode::Hunt && b.cc_slot >= 0 && cacada_step(sd, b, now))
+		return;
+
 	if (pc_issit(sd) && !b.resting)
 		stand_up(sd);
 
@@ -2086,6 +2170,8 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	}
 }
 
+void pending_step(t_tick now);
+
 TIMER_FUNC(autocaca_timer) {
 	for (auto it = g_menu.begin(); it != g_menu.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
@@ -2097,6 +2183,7 @@ TIMER_FUNC(autocaca_timer) {
 			push_status(sd);
 		++it;
 	}
+	pending_step(tick);
 	for (auto it = g_bots.begin(); it != g_bots.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
 		if (sd == nullptr || it->second.mode == Mode::None) {
@@ -3250,6 +3337,106 @@ void cmd_cacar(map_session_data* sd, const char* list) {
 		b.want.empty() ? "todos os monstros do mapa" : "os monstros da lista");
 }
 
+/// "Ir caçar" das Caçadas com o bot (F9b-1): o pedido fica guardado ate o personagem chegar no mapa.
+struct Pending {
+	std::string map;            // nome do mapa de destino
+	int32 mode = 1;             // 1 automatico (marca os alvos), 2 so os alvos (desmarca o resto)
+	int32 slot = -1;            // espaço da caçada ativa (-1 = do quadro, ainda nao aceita)
+	std::vector<int32> mobs;    // monstros da caçada (vazio = qualquer monstro do mapa)
+	t_tick until = 0;
+	t_tick arrived = 0;
+};
+std::unordered_map<int32, Pending> g_pending;  // char_id -> pedido
+
+/// Todos os monstros do mapa (linhas de spawn + vivos), como a lista da janela.
+std::vector<int32> map_mob_ids(int16 m) {
+	std::vector<int32> ids;
+	struct map_data* md = map_getmapdata(m);
+	if (md != nullptr)
+		for (int32 i = 0; i < MAX_MOB_LIST_PER_MAP; ++i) {
+			const spawn_data* sp = md->moblist[i];
+			if (sp != nullptr && sp->id > 0 && std::find(ids.begin(), ids.end(), sp->id) == ids.end())
+				ids.push_back(sp->id);
+		}
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+		mob_data* mb = reinterpret_cast<mob_data*>(bl);
+		if (mb->m != m || mb->master_id != 0 || mb->special_state.ai)
+			continue;
+		if (std::find(ids.begin(), ids.end(), mb->mob_id) == ids.end())
+			ids.push_back(mb->mob_id);
+	}
+	mapit_free(it);
+	return ids;
+}
+
+void apply_pending(map_session_data* sd, const Pending& p) {
+	const std::string key = map_key(sd->m);
+	std::vector<int32> ign = parse_ids(cfg_str(sd, key));
+	if (p.mode == 2) {
+		ign.clear();
+		if (!p.mobs.empty())
+			for (int32 id : map_mob_ids(sd->m))
+				if (std::find(p.mobs.begin(), p.mobs.end(), id) == p.mobs.end())
+					ign.push_back(id);
+	} else {
+		ign.erase(std::remove_if(ign.begin(), ign.end(), [&](int32 id) {
+			return std::find(p.mobs.begin(), p.mobs.end(), id) != p.mobs.end();
+		}), ign.end());
+	}
+	if (static_cast<int32>(ign.size()) > MAX_IGNORE)
+		ign.resize(MAX_IGNORE);
+	cfg_put_str(sd, key, join_ids(ign));
+	cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
+	// Alvo da caçada que e MVP: liga "Caçar MVPs" (senao o bot nunca o escolhe).
+	for (int32 id : p.mobs) {
+		std::shared_ptr<s_mob_db> db = mob_db.find(id);
+		if (db != nullptr && db->get_bosstype() == BOSSTYPE_MVP && cfg_int(sd, "cfg.mvp", 0) == 0) {
+			cfg_put_int(sd, "cfg.mvp", 1);
+			say(sd, "[Auto Caca] a cacada tem MVP: \"Cacar MVPs\" foi ligado.");
+			break;
+		}
+	}
+	cmd_cacar(sd, nullptr);
+	auto it = g_bots.find(sd->status.char_id);
+	if (it != g_bots.end() && it->second.mode == Mode::Hunt) {
+		it->second.cc_slot = p.slot;
+		say(sd, "[Auto Caca] cacada: %s%s.", p.mode == 2 ? "so os alvos da cacada marcados" : "alvos da cacada marcados",
+			p.slot >= 0 ? "; o bot para quando ela completar" : " (aceite a cacada para o bot parar ao completar)");
+	}
+}
+
+/// Chamado pelo timer: quem tem pedido e ja chegou no mapa (ha 1,5 s, com o mapa carregado) liga o bot.
+void pending_step(t_tick now) {
+	for (auto it = g_pending.begin(); it != g_pending.end();) {
+		map_session_data* sd = map_charid2sd(it->first);
+		Pending& p = it->second;
+		if (sd == nullptr || DIFF_TICK(now, p.until) > 0) {
+			if (sd != nullptr)
+				say(sd, "[Auto Caca] o teleporte da cacada nao chegou em %s: bot nao foi ligado.", p.map.c_str());
+			it = g_pending.erase(it);
+			continue;
+		}
+		struct map_data* md = map_getmapdata(sd->m);
+		const bool there = md != nullptr && p.map == md->name && !sd->state.warping && sd->state.active;
+		if (!there) {
+			p.arrived = 0;
+			++it;
+			continue;
+		}
+		if (p.arrived == 0)
+			p.arrived = now;
+		if (DIFF_TICK(now, p.arrived) < 1500) {
+			++it;
+			continue;
+		}
+		const Pending copy = p;
+		it = g_pending.erase(it);
+		if (!pc_isdead(sd))
+			apply_pending(sd, copy);
+	}
+}
+
 void cmd_status(map_session_data* sd) {
 	auto it = g_bots.find(sd->status.char_id);
 	if (it == g_bots.end() || it->second.mode == Mode::None) {
@@ -3438,6 +3625,26 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		}
 		cmd_cacar(sd, nullptr);
 		ui_reply(sd, req, "ok|" + state_json(sd));
+	} else if (strcmp(verb, "cacada") == 0) {
+		// cacada <modo 1|2> <mapa> <slot|-1> <mob,mob,...|0>: liga o bot quando o teleporte das Caçadas chegar
+		int32 mode = 0, slot = -1;
+		char map[MAP_NAME_LENGTH_EXT] = "", mobs[200] = "";
+		if (sscanf(rest, "%d %15s %d %199s", &mode, map, &slot, mobs) < 4 || (mode != 1 && mode != 2) || slot < -1 || slot > 4) {
+			ui_reply(sd, req, "erro|pedido de cacada invalido");
+			return 0;
+		}
+		Pending p;
+		p.map = map;
+		p.mode = mode;
+		p.slot = slot;
+		p.mobs = parse_ids(mobs);
+		p.until = gettick() + 30000;
+		auto old = g_bots.find(sd->status.char_id);
+		if (old != g_bots.end() && old->second.mode != Mode::None)
+			stop(sd, old->second, nullptr);
+		g_pending[sd->status.char_id] = p;
+		ensure_timer();
+		ui_reply(sd, req, "ok");
 	} else if (strcmp(verb, "off") == 0) {
 		auto it = g_bots.find(sd->status.char_id);
 		if (it != g_bots.end() && it->second.mode != Mode::None)

@@ -1386,8 +1386,59 @@ async function mvpWarp(m, map) {
 	} catch (error) { message(error.message, 'error'); }
 }
 
+// ---------------------------------------------------------------------------
+// "Ir caçar": escolher como (F9b-1 do Auto Caça)
+//   Manual            — só teleporta;
+//   Bot automático    — teleporta e liga o bot, marcando os monstros da caçada que estiverem desmarcados;
+//   Bot apenas alvos  — idem, deixando marcados só os monstros da caçada.
+// O pedido vai antes para o bot (@botui cacada ...): o servidor guarda e liga o bot quando o teleporte chegar.
+// ---------------------------------------------------------------------------
+const GO_MODES = [
+	['manual', 'Manual', 'Só teleporta para lá. O bot fica como está.'],
+	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Os monstros da caçada que estiverem desmarcados na lista do bot passam a ser alvo.'],
+	['alvos', 'Bot apenas alvos', 'Teleporta e liga o bot deixando marcados SÓ os monstros da caçada na lista do bot para esse mapa.']
+];
+
+function askGoMode(h, slot) {
+	return new Promise(resolve => {
+		const host = $('#CacadasWindow');
+		host.querySelector('.cw-go-dialog')?.remove();
+		const shade = el('div', 'cw-go-dialog');
+		const box = el('div', 'cw-go-box');
+		box.append(el('h4', '', `Ir caçar em ${mapName(h.map)}`));
+		const mobs = h.type === 2 ? 'qualquer monstro do mapa' : h.objectives.map(o => mobName(o.id)).join(', ');
+		box.append(el('p', 'cw-go-sub', `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' Caçada ainda não aceita: o bot não para sozinho.'}`));
+		const done = value => { shade.remove(); resolve(value); };
+		for (const [key, label, hint] of GO_MODES) {
+			const b = el('button', `cw-go-opt${key === position.goMode ? ' last' : ''}`);
+			b.append(el('b', '', label), el('small', '', hint));
+			b.addEventListener('click', () => { position.goMode = key; position.save?.(); done(key); });
+			box.append(b);
+		}
+		const cancel = el('button', 'cw-btn cw-go-cancel', 'Cancelar');
+		cancel.addEventListener('click', () => done(null));
+		box.append(cancel);
+		shade.addEventListener('mousedown', e => { if (e.target === shade) done(null); });
+		shade.append(box);
+		host.append(shade);
+	});
+}
+
 async function doWarp(whichTab, index, h) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }
+	const slot = whichTab === 'active' ? index : -1;
+	const mode = await askGoMode(h, slot);
+	if (!mode) return;
+	if (mode !== 'manual') {
+		const mobs = h.type === 2 ? '0' : h.objectives.map(o => o.id).filter(Boolean).join(',') || '0';
+		try {
+			const r = String(await ask('botui', `cacada ${mode === 'alvos' ? 2 : 1} ${h.map} ${slot} ${mobs}`, 6000));
+			if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'o bot não aceitou o pedido');
+		} catch (error) {
+			message(`Auto Caça: ${error.message}`, 'error');
+			return;
+		}
+	}
 	message('Teleportando...');
 	try {
 		const p = String(await ask(CMD, `warp ${whichTab === 'board' ? 'b' : whichTab === 'week' ? 'w' : 'a'} ${index}`, 8000)).split('|');
