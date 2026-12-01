@@ -300,3 +300,4 @@
 }
 #BotWindow .bw-txt:focus { outline: none; border-color: #c9a35a; }
 #BotWindow .bw-prep .off { opacity: .45; pointer-events: none; }
+#BotWindow .bw-fb .off { opacity: .45; pointer-events: none; }

@@ -237,6 +237,9 @@ struct Bot {
 	std::string prep_map = "arpg_hub", prep_npc = "Master Buffer#hub";
 	bool prep_checked = false;
 	t_tick prep_last = 0;
+	// mapa de fallback (F9b-4): grindar aqui quando a fila acabar / passar do limite de mortes
+	std::string fb_map;            // vazio = sem fallback
+	bool fb_fila = true, fb_morte = false;
 	// sessao (F9)
 	t_exp exp0 = 0, jexp0 = 0, exp_gain = 0, jexp_gain = 0, next_base = 0, next_job = 0;
 	int32 lv0 = 0, jlv0 = 0;
@@ -1478,6 +1481,8 @@ void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool st
 bool cacada_step(map_session_data* sd, Bot& b, t_tick now);
 int64 cfg_int(map_session_data* sd, const std::string& path, int64 def);
 void start_prep(map_session_data* sd, Bot& b, const char* why);
+bool go_fallback(map_session_data* sd, const std::string& fmap, const char* why);
+bool fila_next(map_session_data* sd, const char* why);
 bool prep_check(map_session_data* sd, Bot& b, t_tick now);
 
 bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
@@ -1617,8 +1622,12 @@ bool cacada_step(map_session_data* sd, Bot& b, t_tick now) {
 		say(sd, "[Auto Caca] fila: cacada completa (entregue na janela das Cacadas).");
 	else if (st == 3)
 		say(sd, "[Auto Caca] fila: %s", msg);
-	if (!fila_next(sd, "proxima da fila"))
-		say(sd, "[Auto Caca] parado: a fila de cacadas terminou.");
+	if (!fila_next(sd, "proxima da fila")) {
+		Bot cfgb;
+		load_cfg(sd, cfgb);
+		if (!(cfgb.fb_fila && go_fallback(sd, cfgb.fb_map, "a fila de cacadas terminou")))
+			say(sd, "[Auto Caca] parado: a fila de cacadas terminou.");
+	}
 	return true;
 }
 
@@ -2015,7 +2024,9 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			} else {
 				char why[96];
 				snprintf(why, sizeof(why), "morreu %d vezes (limite de %d volta(s))", b.deaths, b.prep_max);
-				stop(sd, b, why);
+				const std::string fb = b.fb_map;
+				if (!(b.fb_morte && go_fallback(sd, fb, why)))
+					stop(sd, b, why);
 			}
 			return;
 		}
@@ -2530,6 +2541,15 @@ void load_cfg(map_session_data* sd, Bot& b) {
 		if (!pn.empty())
 			b.prep_npc = pn;
 	}
+	{
+		b.fb_map = cfg_str(sd, "fb.map");
+		int32 v[2] = { 1, 0 };
+		const std::string t = cfg_str(sd, "fb.cfg");
+		if (!t.empty())
+			sscanf(t.c_str(), "%d:%d", &v[0], &v[1]);
+		b.fb_fila = v[0] != 0;
+		b.fb_morte = v[1] != 0;
+	}
 	b.sups = parse_sups(cfg_str(sd, "sup.sk"));
 	b.posture = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.postura", 1), 0, 4));
 	b.follow = cfg_int(sd, "grp.seguir", 0) != 0;
@@ -2578,7 +2598,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc" };
+	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg" };
 
 std::string prof_path(const std::string& slug, const char* key) {
 	std::string k = key;
@@ -2964,6 +2984,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"min\":" + std::to_string(cfgb.prep_every) + ",\"hp\":" + std::to_string(cfgb.prep_retreat)
 		+ ",\"mapa\":\"" + cfgb.prep_map + "\",\"npc\":\"" + cfgb.prep_npc + "\""
 		+ ",\"buffs\":" + (prep_buffs_ok(sd, 0) ? "1" : "0") + "}"
+		+ ",\"fb\":{\"mapa\":\"" + cfgb.fb_map + "\",\"fila\":" + (cfgb.fb_fila ? "1" : "0") + ",\"morte\":" + (cfgb.fb_morte ? "1" : "0") + "}"
 		+ ",\"perfis\":[" + prof_json(sd) + "],\"perfil\":\"" + cfg_str(sd, "cfg.perfil") + "\"";
 	const std::string f6 = ",\"sup\":{\"sk\":[" + sups_text(parse_sups(cfg_str(sd, "sup.sk")), ',', true) + "]}"
 		+ ",\"suplearn\":[" + suplearn + "]"
@@ -3163,6 +3184,27 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("prep.npc", v);
+		} else if (k == "fb") {
+			std::vector<int32> v2;
+			if (!nums(v, v2) || v2.size() != 2 || v2[0] > 1 || v2[1] > 1) {
+				problem = "fallback: opcoes invalidas";
+				return false;
+			}
+			f5.emplace_back("fb.cfg", v);
+		} else if (k == "fbmapa") {
+			if (!v.empty()) {
+				const int16 fm = v.size() <= 15 ? map_mapname2mapid(v.c_str()) : -1;
+				struct map_data* fmd = fm >= 0 ? map_getmapdata(fm) : nullptr;
+				if (fmd == nullptr) {
+					problem = "mapa de fallback \"" + v + "\" nao existe";
+					return false;
+				}
+				if (fmd->getMapFlag(MF_TOWN)) {
+					problem = "mapa de fallback \"" + v + "\" e uma cidade (o bot nao caca em cidade)";
+					return false;
+				}
+			}
+			f5.emplace_back("fb.map", v);
 		} else if (k == "sup") {
 			for (char ch : v)
 				if (!ISDIGIT(ch) && ch != ':' && ch != '|') {
@@ -3436,7 +3478,7 @@ void cmd_cacar(map_session_data* sd, const char* list) {
 /// "Ir caçar" das Caçadas com o bot (F9b-1): o pedido fica guardado ate o personagem chegar no mapa.
 struct Pending {
 	std::string map;            // nome do mapa de destino
-	int32 mode = 1;             // 1 automatico (marca os alvos), 2 so os alvos (desmarca o resto)
+	int32 mode = 1;             // 1 automatico (marca os alvos), 2 so os alvos (desmarca o resto), 0 nao mexe (fallback)
 	int32 slot = -1;            // espaço da caçada ativa (-1 = do quadro, ainda nao aceita)
 	std::vector<int32> mobs;    // monstros da caçada (vazio = qualquer monstro do mapa)
 	bool fila = false;          // veio da fila de caçadas (F9b-3)
@@ -3468,6 +3510,11 @@ std::vector<int32> map_mob_ids(int16 m) {
 }
 
 void apply_pending(map_session_data* sd, const Pending& p) {
+	if (p.mode == 0) {
+		cmd_cacar(sd, nullptr);
+		say(sd, "[Auto Caca] mapa de fallback: cacando com a lista salva deste mapa.");
+		return;
+	}
 	const std::string key = map_key(sd->m);
 	std::vector<int32> ign = parse_ids(cfg_str(sd, key));
 	if (p.mode == 2) {
@@ -3695,6 +3742,40 @@ void prep_step(t_tick now) {
 		}
 		++it;
 	}
+}
+
+// ---------------------------------------------------------------- mapa de fallback (F9b-4)
+
+/// Vai grindar no mapa de fallback (revive se estiver caido). Verdadeiro = foi.
+bool go_fallback(map_session_data* sd, const std::string& fmap, const char* why) {
+	const int16 m = fmap.empty() ? -1 : map_mapname2mapid(fmap.c_str());
+	if (m < 0)
+		return false;
+	auto old = g_bots.find(sd->status.char_id);
+	if (old != g_bots.end() && old->second.mode != Mode::None)
+		stop(sd, old->second, nullptr);
+	g_prep.erase(sd->status.char_id);
+	Pending p;
+	p.map = fmap;
+	p.mode = 0;
+	p.until = gettick() + 30000;
+	g_pending[sd->status.char_id] = p;
+	ensure_timer();
+	say(sd, "[Auto Caca] %s: indo grindar no mapa de fallback (%s).", why, fmap.c_str());
+	if (sd->m != m) {
+		if (pc_isdead(sd)) {
+			pc_setstand(sd, true);
+			pc_setrestartvalue(sd, 3);
+		}
+		if (pc_setpos(sd, map_id2index(m), 0, 0, CLR_TELEPORT) != SETPOS_OK) {
+			if (pc_isdead(sd))
+				clif_resurrection(*sd);
+			g_pending.erase(sd->status.char_id);
+			say(sd, "[Auto Caca] nao foi possivel ir para o mapa de fallback.");
+			return false;
+		}
+	}
+	return true;
 }
 
 // ---------------------------------------------------------------- fila de caçadas (F9b-3)
