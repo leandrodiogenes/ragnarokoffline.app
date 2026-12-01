@@ -4,11 +4,11 @@ Cada modulo expoe apply(root, rb) idempotente (guardas proprios)."""
 import sys
 from pathlib import Path
 
-import inventory, equipment, storage, tooltip, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory
+import inventory, equipment, storage, tooltip, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed
 
 def main():
     root, rb = Path(sys.argv[1]), Path(sys.argv[2])
-    for mod in (tooltip, inventory, equipment, storage, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory):
+    for mod in (tooltip, inventory, equipment, storage, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed):
         mod.apply(root, rb)
 
 if __name__ == "__main__":
