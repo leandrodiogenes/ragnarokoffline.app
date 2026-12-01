@@ -24,6 +24,7 @@ import Storage from 'UI/Components/Storage/Storage.js';
 import CartItems from 'UI/Components/CartItems/CartItems.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
+import ItemCompare from 'UI/Components/ItemCompare/ItemCompare.js';
 import InputBox from 'UI/Components/InputBox/InputBox.js';
 import MapControl from 'Controls/MapControl.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
@@ -66,10 +67,24 @@ function askCount(item, fn) {
 	};
 }
 
-export function showInfo(item) {
+/**
+ * Detalhe nativo (ItemInfo). Com `compare`, abre ao lado o equipamento vestido
+ * no mesmo slot (ItemCompare), como o Shift+botão direito da Mochila faz —
+ * respeitando a lupa "comparar" da Mochila (Inventory.itemcomp).
+ */
+export function showInfo(item, compare = false) {
+	try { if (ItemCompare.ui) ItemCompare.remove(); } catch (_e) { /* fechado */ }
 	ItemInfo.append();
 	ItemInfo.uid = item.ITID;
 	ItemInfo.setItem(item);
+	if (!compare || !Inventory.itemcomp || !item.location) return;
+	let worn = null;
+	try { worn = Equipment.isInEquipList?.(item.location); } catch (_e) { worn = null; }
+	if (!worn || worn === item || (worn.index === item.index && worn.ITID === item.ITID)) return;
+	ItemCompare.prepare();
+	ItemCompare.append();
+	ItemCompare.uid = worn.ITID;
+	ItemCompare.setItem(worn);
 }
 
 function repaintInventory() {
@@ -77,8 +92,12 @@ function repaintInventory() {
 }
 
 /** Primeira opção de todo menu de item. */
-function detailEntry(item) {
-	return { label: 'Ver detalhe', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => showInfo(item) };
+function detailEntry(item, compare = true) {
+	return {
+		label: 'Ver detalhe', icon: '🔍',
+		hint: compare ? 'Abre ao lado o equipamento vestido no mesmo slot (atalho: Shift+botão direito)' : 'Atalho: Shift+botão direito',
+		action: () => showInfo(item, compare),
+	};
 }
 
 function markEntries(item, withTrash) {
@@ -253,7 +272,7 @@ function storageEntries(item) {
 // Equipamento (peça vestida)
 // ---------------------------------------------------------------------------
 function equipmentEntries(item) {
-	const out = [{ title: plainName(item) }, detailEntry(item)];
+	const out = [{ title: plainName(item) }, detailEntry(item, false)];
 	out.push({ label: 'Desequipar', icon: '⚔', action: () => Equipment.onUnEquip(item.index) });
 	out.push('-');
 	out.push(...markEntries(item, false));
