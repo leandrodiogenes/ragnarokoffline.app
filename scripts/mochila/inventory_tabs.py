@@ -195,6 +195,18 @@ def apply(root, rb):
                  "InventoryCommon.js (wrap list changes)")
         path.write_text(s + "\n" + GUARD + "\n", encoding="utf-8", newline="\n")
 
+    # ---- botão de expandir a mochila sem o vale: mensagem clara (a nativa passava batida) ----
+    path = base / "InventoryCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "inventory-tabs: vale de expansão" not in s:
+        s = _sub(s, "\t\t\tChatBox.addText(DB.getMessage(3564), ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);\n\t\t\treturn false;\n",
+                 "\t\t\t// inventory-tabs: vale de expansão — explica o que falta (Gym Pass é de PESO, não de slots)\n"
+                 "\t\t\tChatBox.addText('Para aumentar a mochila (+10 espaços) tenha na mochila um Vale de Expansão de Mochila "
+                 "(itens 25791, 25792 ou 25793). O Gym Pass aumenta o PESO máximo, não os espaços.', "
+                 "ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);\n\t\t\treturn false;\n",
+                 "InventoryCommon.js (onInventoryExpand)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+
     # ---- CSS ----
     path = base / "InventoryV3/InventoryV3.css"
     s = path.read_text(encoding="utf-8")
