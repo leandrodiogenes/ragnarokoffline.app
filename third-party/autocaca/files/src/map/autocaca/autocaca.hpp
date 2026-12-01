@@ -7,7 +7,7 @@
 class map_session_data;
 
 /// Versao do modulo, mostrada pelo @bot ping.
-#define AUTOCACA_VERSION "0.9.6-f9b2"
+#define AUTOCACA_VERSION "0.9.7-f9b3"
 
 /// Corpo do comando @bot (cacar, semdano, ping, ir, explorar, parar, rota, status, mapa).
 int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* message);

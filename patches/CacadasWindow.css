@@ -365,3 +365,20 @@
 #CacadasWindow .cw-go-opt:hover { border-color: #ffe39a; background: #2c2a24; }
 #CacadasWindow .cw-go-opt.last { border-color: #8f7748; }
 #CacadasWindow .cw-go-cancel { align-self: flex-end; margin-top: 2px; }
+
+/* ---- Fila do bot (aba Ativas) ---- */
+#CacadasWindow .cw-fila {
+	display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 8px; padding: 8px 10px;
+	background: #1b1f26; border: 1px solid #6e5c39; border-radius: 7px; font-size: 12px; color: #d8d1c2;
+}
+#CacadasWindow .cw-fila-t { flex: 1 1 100%; font-weight: bold; color: #ffe3a3; }
+#CacadasWindow .cw-fila-ent { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+#CacadasWindow .cw-fila-ent input { accent-color: #c9a35a; }
+#CacadasWindow .cw-fila-modo { height: 26px; background: #12151b; color: #f3ead6; border: 1px solid #3a3d44; border-radius: 5px; }
+#CacadasWindow .cw-fila-go { margin-left: auto; }
+#CacadasWindow .cw-q {
+	flex: none; padding: 3px 7px; border-radius: 9px; font-size: 12px; cursor: pointer; white-space: nowrap;
+	background: #22262e; border: 1px solid #3a3d44; opacity: .55;
+}
+#CacadasWindow .cw-q:hover { opacity: 1; border-color: #c9a35a; }
+#CacadasWindow .cw-q.on { opacity: 1; background: #3a3326; border-color: #c9a35a; color: #ffe3a3; font-weight: bold; }

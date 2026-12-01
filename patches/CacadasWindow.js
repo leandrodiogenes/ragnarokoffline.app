@@ -304,12 +304,73 @@ function drawClock() {
 	else c.textContent = state.day ? `Novo quadro em ${countdown()}` : '';
 }
 
+// ---------------------------------------------------------------------------
+// Fila do bot (F9b-3 do Auto Caça): as caçadas ativas marcadas são feitas em ordem; ao completar uma, o bot
+// entrega (se pedido) e vai para a próxima. O servidor guarda a fila (@botui fila / fila-set / fila-opt / fila-iniciar).
+// ---------------------------------------------------------------------------
+const fila = { slots: [], ent: 1, modo: 2, loaded: false };
+
+function parseFila(text) {
+	const p = String(text).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'o bot não respondeu');
+	fila.slots = (p[1] || '').split(',').filter(Boolean).map(Number);
+	fila.ent = Number(p[2] ?? 1);
+	fila.modo = Number(p[3] ?? 2);
+	fila.loaded = true;
+}
+
+async function filaAsk(line) {
+	if (!ask) return;
+	try {
+		parseFila(await ask('botui', line, 6000));
+	} catch (error) {
+		message(`Fila do bot: ${error.message}`, 'error');
+	}
+	if (tab === 'active') drawList();
+}
+
+function drawFilaBar(list) {
+	const any = state.active.some(Boolean);
+	if (!any) return;
+	const bar = el('div', 'cw-fila');
+	const title = el('span', 'cw-fila-t', `Fila do bot: ${fila.slots.length ? fila.slots.map(sl => `#${fila.slots.indexOf(sl) + 1} ${mapName(state.active[sl]?.map || '?').split(' (')[0]}`).join(' → ') : 'nenhuma (marque 🤖 nas caçadas)'}`);
+	const ent = el('label', 'cw-fila-ent');
+	const cb = el('input');
+	cb.type = 'checkbox';
+	cb.checked = !!fila.ent;
+	cb.addEventListener('change', () => filaAsk(`fila-opt ${cb.checked ? 1 : 0} ${fila.modo}`));
+	ent.append(cb, ' Entregar ao completar');
+	const modo = el('select', 'cw-fila-modo');
+	modo.append(new Option('Bot apenas alvos', '2'), new Option('Bot automático', '1'));
+	modo.value = String(fila.modo);
+	modo.addEventListener('change', () => filaAsk(`fila-opt ${fila.ent} ${modo.value}`));
+	modo.addEventListener('keydown', e => e.stopPropagation());
+	const go = el('button', 'cw-btn go cw-fila-go', '▶ Fazer a fila com o bot');
+	go.disabled = !fila.slots.length;
+	go.title = 'Teleporta para a primeira caçada da fila que ainda está em andamento e liga o bot. Quando a fila acabar, o bot para.';
+	go.addEventListener('click', async () => {
+		if (!ask) return;
+		try {
+			const r = String(await ask('botui', 'fila-iniciar', 8000));
+			if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'não foi possível começar');
+			parseFila(r);
+			message('Fila do bot começou.', 'ok');
+		} catch (error) { message(`Fila do bot: ${error.message}`, 'error'); }
+	});
+	bar.append(title, ent, modo, go);
+	list.append(bar);
+}
+
 function drawList() {
 	const list = $('.cw-list');
 	list.replaceChildren();
 	thumbs = [];  // as miniaturas são recriadas junto com os cartões
 	if (tab === 'frag') { drawFragList(list); return; }
 	if (tab === 'mvp') { const st = list.scrollTop; drawMvpList(list); list.scrollTop = st; return; }
+	if (tab === 'active') {
+		if (!fila.loaded && ask) { fila.loaded = true; filaAsk('fila'); }
+		drawFilaBar(list);
+	}
 	const items = currentList();
 	let shown = 0;
 	const split = mvpSplit(tab);
@@ -378,6 +439,13 @@ function drawList() {
 			const chal = el('span', 'cw-chal', '☠');
 			chal.title = 'Desafio: sem morrer';
 			card.insertBefore(chal, kind);
+		}
+		if (tab === 'active') {
+			const pos = fila.slots.indexOf(index);
+			const q = el('span', `cw-q${pos >= 0 ? ' on' : ''}`, pos >= 0 ? `🤖${pos + 1}` : '🤖');
+			q.title = pos >= 0 ? `Na fila do bot (${pos + 1}º). Clique para tirar.` : 'Pôr na fila do bot';
+			q.addEventListener('click', event => { event.stopPropagation(); filaAsk(`fila-set ${index} ${pos >= 0 ? 0 : 1}`); });
+			card.append(q);
 		}
 		if (state.tp) {
 			const go = el('span', 'cw-card-go', '➜');
@@ -1466,7 +1534,7 @@ CacadasWindow.serverEvent = function (text) {
 	if (p[0] === 'open') { this.open(); return; }
 	if (p[0] === 'admin') { CacadasAdmin.open(); return; }
 	if (p[0] === 'mvp') { onMvpSpawned(p.slice(1).join(' ')); return; }
-	if (p[0] === 'refresh') { refresh({ quiet: !this.__active }); refreshWeek(); return; }
+	if (p[0] === 'refresh') { fila.loaded = false; refresh({ quiet: !this.__active }); refreshWeek(); return; }
 	if (p[0] === 'wprog') {
 		const h = week.entries[+p[1]], o = h?.objectives[+p[2]];
 		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); CacadasTracker.update(); draw(); }
