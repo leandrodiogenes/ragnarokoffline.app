@@ -27,6 +27,7 @@ button:disabled{opacity:.42;cursor:default}
 .aw-row.target{border-color:#76b6fa;background:#243a51}
 .aw-row.source,.aw-row.checked{border-color:#cf7770;background:#493036}
 .aw-row-main{width:100%;display:flex;align-items:center;gap:8px;text-align:left;padding:2px;border:0;background:transparent}
+.aw-ico{position:relative;display:inline-flex;flex:none;line-height:0}
 .aw-row-main:hover{border:0;background:#ffffff10}
 .aw-row img{width:32px;height:32px;flex:none;image-rendering:pixelated}
 .aw-row-text{min-width:0;flex:1}
@@ -69,7 +70,8 @@ button:disabled{opacity:.42;cursor:default}
 .aw-option.on{border-color:#79befa;background:#244769}
 .aw-option.locked{border-color:#d7b65c;background:#443a29;color:#ffe7aa}
 .aw-option.empty{color:#87949d;border-style:dashed}
-.aw-tier-1{color:#d0d8de}.aw-tier-2{color:#8bd8a1}.aw-tier-3{color:#81baff}.aw-tier-4{color:#d6a2f9}
+/* cores de raridade: fonte única em AffixRarity.js */
+.aw-tier-1{color:var(--affix-t1)}.aw-tier-2{color:var(--affix-t2)}.aw-tier-3{color:var(--affix-t3)}.aw-tier-4{color:var(--affix-t4)}
 .aw-affix-info{flex:none;width:19px;height:19px;padding:0;border:1px solid #647484;border-radius:50%;background:#263643;color:#b8d6f4;font:bold 12px/17px Arial;text-align:center}
 .aw-affix-info:hover,.aw-affix-info:focus{background:#31516d;border-color:#8ec7f6;color:#fff}
 .aw-affix-tooltip[hidden],.aw-bank-back[hidden]{display:none}

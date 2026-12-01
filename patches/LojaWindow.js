@@ -31,6 +31,7 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import { InventoryItemTransferPriority } from 'UI/Components/Inventory/InventoryItemTransfer.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import html from './LojaWindow.html?raw';
 import css from './LojaWindow.css?raw';
@@ -119,13 +120,6 @@ function valuableReason(it) {
 	return why.join(', ');
 }
 
-function iconInto(img, item) {
-	const info = DB.getItemInfo(item.ITID);
-	if (!info) return;
-	const res = item.IsIdentified === 0 || item.IsIdentified === false ? info.unidentifiedResourceName : info.identifiedResourceName;
-	if (!res) return;
-	Client.loadFile(`${DB.INTERFACE_PATH}item/${res}.bmp`, url => { if (url) img.src = url; });
-}
 
 function itemInfo(item, event) {
 	event?.preventDefault?.();
@@ -337,12 +331,8 @@ function rowEl(r) {
 	row.dataset.key = r.key;
 	r.el = row;
 
-	const icon = el('span', 'lw-icon');
-	const img = el('img');
-	img.alt = '';
-	iconInto(img, r.item);
-	icon.append(img);
-	globalThis.__itemBadges?.decorate(icon, r.item); // +refino no canto
+	// ícone padrão (tooltip e clique direito ficam com a linha, abaixo)
+	const icon = ItemSlot.fill(el('span', 'lw-icon'), r.item, { count: 0, tooltip: false, info: false });
 
 	const info = el('div', 'lw-info');
 	const name = el('div', 'lw-name');

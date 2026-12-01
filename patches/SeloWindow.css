@@ -24,6 +24,7 @@ button:disabled{opacity:.42;cursor:default}
 .sw-row.on{border-color:#76b6fa;background:#243a51}
 .sw-row.sealed{border-left:3px solid #8fd0ff}
 .sw-row.blocked{opacity:.6}
+.sw-ico{position:relative;display:inline-flex;flex:none;line-height:0}
 .sw-row img{width:32px;height:32px;flex:none;image-rendering:pixelated}
 .sw-row-text{min-width:0;flex:1}
 .sw-row strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

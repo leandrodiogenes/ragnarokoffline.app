@@ -28,7 +28,7 @@
 import DB from 'DB/DBManager.js';
 import Client from 'Core/Client.js';
 import css from './ItemTooltip.css?raw';
-import affixMeta from './AffixMetadata.json';
+import { tierOf, nameOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 
 let host = null;
 let box = null;
@@ -132,10 +132,41 @@ const VALUES = {
 const strip = s => String(s || '').replace(/\^[0-9a-fA-F]{6}/g, '');
 const escape = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // cores escuras do texto original ficam ilegíveis no fundo escuro
+// alguns códigos comuns com tom escolhido a dedo; o resto passa por `lighten`
+const READABLE = {
+	'0000ff': '7fb2ff', 'ff0000': 'ff8a7a', '777777': 'a8a8a8', '000088': '8fb6ff',
+	'006400': '7ee08f', '663399': 'c39cff', 'cc6600': 'ffb36b',
+};
+/** Mantém o tom (matiz/saturação) e sobe a luminosidade até ler bem no fundo escuro. */
+function lighten(hex) {
+	const n = parseInt(hex, 16);
+	let r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+	const max = Math.max(r, g, b), min = Math.min(r, g, b);
+	let h = 0, s = 0, l = (max + min) / 2;
+	if (l >= 0.62) return hex;
+	if (max !== min) {
+		const d = max - min;
+		s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+		h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+		h /= 6;
+	}
+	l = 0.72;
+	s = Math.min(s, 0.85);
+	const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+	const f = t => {
+		t = (t + 1) % 1;
+		const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+		return Math.round(v * 255).toString(16).padStart(2, '0');
+	};
+	return s === 0 ? f(0).repeat(3) : f(h + 1 / 3) + f(h) + f(h - 1 / 3);
+}
+// cores escuras do texto original ficam ilegíveis no fundo escuro
 function readable(line) {
-	return line.replace(/\^000000/gi, '').replace(/\^0000ff/gi, '^7fb2ff').replace(/\^ff0000/gi, '^ff8a7a')
-		.replace(/\^777777/gi, '^a8a8a8').replace(/\^000088/gi, '^8fb6ff').replace(/\^006400/gi, '^7ee08f')
-		.replace(/\^663399/gi, '^c39cff').replace(/\^cc6600/gi, '^ffb36b');
+	return line.replace(/\^([0-9a-fA-F]{6})/g, (m, hex) => {
+		const k = hex.toLowerCase();
+		if (k === '000000') return '';
+		return '^' + (READABLE[k] || lighten(k));
+	});
 }
 // Um BLOCO inteiro de cada vez (como o ItemInfo nativo): as tags
 // <NAVI>texto<INFO>dados</INFO></NAVI> costumam vir quebradas em várias
@@ -261,7 +292,6 @@ function seal(item) {
 	return wrap;
 }
 
-const TIER = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
 
 // ---------------------------------------------------------------------------
 // Banco de afixos (Oficina de Afixos). A Oficina registra um provedor que
@@ -303,11 +333,11 @@ function runes(item) {
 		let text;
 		try { text = String(DB.getOptionName(o.index) || `Opção #${o.index}`).replace('%d', o.value).replace('%%', '%'); }
 		catch (e) { text = `Opção #${o.index} ${o.value}`; }
-		const tier = affixMeta?.[o.index]?.forge?.[0] || 0;
+		const tier = tierOf(o);
 		const row = el('div', `rune t${tier}`);
 		const rt = el('span', 'rt', strip(text));
 		row.append(el('i', '', '◆'), rt);
-		if (tier) row.append(el('b', '', TIER[tier]));
+		if (tier) row.append(el('b', '', nameOf(tier)));
 		if (index) {
 			const have = index.get(`${o.index}_${Number(o.param) || 0}`);
 			const value = Number(o.value) || 0;

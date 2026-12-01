@@ -2,6 +2,8 @@
  * ItemBadges — selos de canto nos slots de item, iguais em toda janela.
  *
  *   - "+N" (nível de refino) no canto de cima à esquerda, como no Mercado;
+ *   - bolinhas embaixo à esquerda, uma por afixo (runa) preenchido, na cor da
+ *     raridade (AffixRarity — fonte única das cores), com borda preta;
  *   - quantidade escondida em item que não empilha (equipamento, ovo de
  *     mascote, roupa de mascote, shadow) — o "1" ali não diz nada.
  *
@@ -16,6 +18,8 @@
  *
  * Instalado por scripts/mochila/badges.py. Doc: ro-source/MOCHILA-PROJECT.md.
  */
+
+import { affixesOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 
 // ItemType: ARMOR 4, WEAPON 5, PETEGG 7, PETARMOR 8, SHADOWGEAR 12
 const NON_STACK = new Set([4, 5, 7, 8, 12]);
@@ -39,6 +43,22 @@ i.ib-ref {
 		0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000;
 }
 .ib-nostack > .amount { display: none !important; }
+/* bolinhas dos afixos (runas): uma por afixo, cor da raridade (AffixRarity) */
+span.ib-aff {
+	position: absolute; left: 2px; bottom: 1px; z-index: 2; pointer-events: none;
+	display: flex; gap: 0; line-height: 0;
+}
+span.ib-aff > i {
+	/* tamanho TOTAL fixo (4px de cor + borda 1px): janelas com "* { box-sizing }" não encolhem */
+	display: block; width: 6px !important; height: 6px !important; box-sizing: border-box !important;
+	border-radius: 50%; border: 1px solid #000; background: var(--affix-t0); margin: 0; padding: 0;
+}
+span.ib-aff > i.t1 { background: var(--affix-t1); }
+span.ib-aff > i.t2 { background: var(--affix-t2); }
+span.ib-aff > i.t3 { background: var(--affix-t3); }
+span.ib-aff > i.t4 { background: var(--affix-t4); }
+/* 5 bolinhas = 30px: cabem no slot de 36px; no botão do Equipamento (28px) encolhem */
+button > span.ib-aff { transform: scale(.8); transform-origin: left bottom; }
 `;
 
 function ensureStyle(el, tries = 0) {
@@ -71,15 +91,36 @@ export function decorate(el, item) {
 	}
 	const text = refineText(item);
 	let badge = el.querySelector(':scope > i.ib-ref');
-	if (!text) { badge?.remove(); return; }
-	if (!badge) {
-		badge = document.createElement('i');
-		badge.className = 'ib-ref';
-		el.append(badge);
+	if (!text) badge?.remove();
+	else {
+		if (!badge) {
+			badge = document.createElement('i');
+			badge.className = 'ib-ref';
+			el.append(badge);
+		}
+		badge.textContent = text;
 	}
-	const pos = getComputedStyle(el).position;
-	if (!pos || pos === 'static') el.classList.add('ib-host');
-	badge.textContent = text;
+	// afixos: só os preenchidos ganham bolinha
+	const affs = item ? affixesOf(item) : [];
+	let dots = el.querySelector(':scope > span.ib-aff');
+	if (!affs.length) dots?.remove();
+	else {
+		if (!dots) {
+			dots = document.createElement('span');
+			dots.className = 'ib-aff';
+			el.append(dots);
+		}
+		const tiers = affs.map(tierOf);
+		const key = tiers.join(',');
+		if (dots.dataset.k !== key) {
+			dots.dataset.k = key;
+			dots.replaceChildren(...tiers.map(t => { const d = document.createElement('i'); d.className = `t${t}`; return d; }));
+		}
+	}
+	if (text || affs.length) {
+		const pos = getComputedStyle(el).position;
+		if (!pos || pos === 'static') el.classList.add('ib-host');
+	}
 }
 
 /** Todos os `.item[data-index]` de uma raiz. */

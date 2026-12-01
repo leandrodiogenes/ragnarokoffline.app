@@ -13,7 +13,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import DB from 'DB/DBManager.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import html from './SeloWindow.html?raw';
 import css from './SeloWindow.css?raw';
 
@@ -90,11 +90,6 @@ function candidates() {
 	if (q) items = items.filter(item => name(item).toLocaleLowerCase('pt-BR').includes(q));
 	return items.sort((a, b) => kind(a) - kind(b) || name(a).localeCompare(name(b), 'pt-BR'));
 }
-function iconImg(id) {
-	const img = el('img'); img.alt = '';
-	itemIcon(id).then(url => { if (url && img.isConnected) img.src = url; });
-	return img;
-}
 
 function setMessage(text, error = false) { message = text; messageError = error; drawMessage(); }
 function drawMessage() {
@@ -113,7 +108,7 @@ function drawList() {
 		const sealed = sealOf(item) >= 0, block = blocker(item);
 		const row = el('button', `sw-row${item.index === selected ? ' on' : ''}${sealed ? ' sealed' : ''}${block && !sealed ? ' blocked' : ''}`);
 		row.type = 'button';
-		row.append(iconImg(item.ITID));
+		row.append(ItemSlot.fill(el('span', 'sw-ico'), item, { count: 0, tooltip: false, info: false }));
 		const text = el('span', 'sw-row-text');
 		text.append(el('strong', '', name(item)));
 		const meta = el('small', '', KINDS[kind(item)]);
@@ -173,7 +168,7 @@ function drawWork() {
 	box.replaceChildren();
 	if (item) {
 		const head = el('div', `sw-picked${p.sealed ? ' sealed' : ''}`);
-		head.append(iconImg(item.ITID));
+		head.append(ItemSlot.fill(el('span', 'sw-ico'), item, { count: 0, tooltip: false, info: false }));
 		const t = el('div', 'sw-picked-text');
 		t.append(el('strong', '', name(item)), el('small', '', `${KINDS[kind(item)]}${item.RefiningLevel ? ` • refino +${item.RefiningLevel}` : ''}`));
 		head.append(t);

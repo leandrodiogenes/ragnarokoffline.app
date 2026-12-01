@@ -64,11 +64,11 @@
 .tip .rune i { font-style: normal; color: #b49bff; font-size: 10px; }
 .tip .rune .rt { flex: 1; color: #f0f0f0; }
 .tip .rune b { font-size: 10.5px; font-weight: bold; color: #b49bff; }
-/* mesmas cores de raridade da Oficina de Afixos (.aw-tier-1..4) */
-.tip .rune.t1 i, .tip .rune.t1 > b { color: #d0d8de; }
-.tip .rune.t2 i, .tip .rune.t2 > b { color: #8bd8a1; }
-.tip .rune.t3 i, .tip .rune.t3 > b { color: #81baff; }
-.tip .rune.t4 i, .tip .rune.t4 > b { color: #d6a2f9; }
+/* cores de raridade: fonte única em AffixRarity.js (variáveis --affix-tN) */
+.tip .rune.t1 i, .tip .rune.t1 > b { color: var(--affix-t1); }
+.tip .rune.t2 i, .tip .rune.t2 > b { color: var(--affix-t2); }
+.tip .rune.t3 i, .tip .rune.t3 > b { color: var(--affix-t3); }
+.tip .rune.t4 i, .tip .rune.t4 > b { color: var(--affix-t4); }
 
 /* Runas × banco da Oficina de Afixos */
 .tip .rhead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }

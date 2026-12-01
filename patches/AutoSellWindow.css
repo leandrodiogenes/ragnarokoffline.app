@@ -115,7 +115,7 @@
 	border-radius: 7px; background: #12161c; border: 1px solid #3a3d44; cursor: default;
 }
 #AutoSellWindow .aw-icon img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
-#AutoSellWindow .aw-icon b { position: absolute; right: 1px; bottom: 0; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+/* quantidade, +refino e bolinhas de afixo: ItemSlot/ItemBadges */
 #AutoSellWindow .aw-info { min-width: 0; }
 #AutoSellWindow .aw-name { display: flex; align-items: center; gap: 6px; min-width: 0; color: #f3ead6; font-weight: bold; }
 #AutoSellWindow .aw-nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -29,6 +29,7 @@ import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { makeHudIcon } from './HudIcon.js';
@@ -372,14 +373,8 @@ function drawChips(types) {
 }
 
 function iconCell(item, count) {
-	const box = el('span', 'aw-icon');
-	const img = el('img');
-	img.alt = '';
-	iconInto(img, item);
-	box.append(img);
-	if (count > 1) box.append(el('b', '', fmt(count)));
-	globalThis.__itemBadges?.decorate(box, item); // +refino no canto
-	return box;
+	// ícone padrão (tooltip/clique direito: `tip()` de quem chama)
+	return ItemSlot.fill(el('span', 'aw-icon'), item, { count, tooltip: false, info: false });
 }
 
 function tip(target, item, note) {

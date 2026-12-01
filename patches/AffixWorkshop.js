@@ -6,11 +6,11 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import DB from 'DB/DBManager.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
-import { itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import html from './AffixWorkshop.html?raw';
 import css from './AffixWorkshop.css?raw';
-import metadata from './AffixMetadata.json';
+import { META as metadata } from 'UI/Components/AffixRarity/AffixRarity.js';
 
 const CMD = 'affixworkshopui';
 const costKeys = ['moveall', 'moveone', 'remove', 'reroll', 'extract', 'apply', 'convert'];
@@ -226,11 +226,6 @@ function itemPreview(item, label, danger = false, role = '') {
   }
   return box;
 }
-function iconImg(id) {
-  const img = el('img'); img.alt = '';
-  itemIcon(id).then(url => { if (url && img.isConnected) img.src = url; });
-  return img;
-}
 function setMessage(text, error = false) { message = text; messageError = error; drawMessage(); }
 function drawMessage() {
   const box = root().querySelector('.aw-message');
@@ -313,7 +308,7 @@ function drawList() {
     const row = el('div', 'aw-row');
     row.classList.toggle('target', item.index === targetIndex);
     row.classList.toggle('source', item.index === sourceIndex);
-    const main = el('button', 'aw-row-main'); main.type = 'button'; main.append(iconImg(item.ITID));
+    const main = el('button', 'aw-row-main'); main.type = 'button'; main.append(ItemSlot.fill(el('span', 'aw-ico'), item, { count: 0, tooltip: false, info: false }));
     const info = el('span', 'aw-row-text');
     const title = el('strong', '', name(item));
     const summary = scroll(item) ? `Pergaminho • ${count(item)} afixo(s)` : `${count(item)}/5 afixos${wanted(item) ? ` • ★ ${wanted(item)} favorito(s)` : ''}${protectedReason(item) ? ` • protegido (${protectedReason(item)})` : ''}`;

@@ -26,6 +26,7 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import html from './MercadoWindow.html?raw';
@@ -602,12 +603,7 @@ function drawWh() {
 	for (const w of list) {
 		const cell = el('div', 'mw-cell');
 		cell.draggable = true;
-		const img = el('img');
-		img.alt = '';
-		itemIcon(w.item.ITID).then(url => { if (url) img.src = url; });
-		cell.append(img);
-		if (w.item.count > 1) cell.append(el('b', '', fmt(w.item.count)));
-		if (w.item.RefiningLevel) cell.append(el('i', '', `+${w.item.RefiningLevel}`));
+		ItemSlot.fill(cell, w.item, { count: w.item.count, tooltip: false, info: false });
 		if (w.fav) { const st = el('u', 'mw-favmark', '★'); st.title = 'Favorito (volta favorito para a mochila)'; cell.append(st); }
 		ItemTooltip.attach(cell, () => w.item, { note: () => [w.item.count > 1 ? `${fmt(w.item.count)} un.` : '', w.fav ? '★ Favorito' : ''].filter(Boolean).join(' · ') });
 		cell.addEventListener('dragstart', event => {
@@ -865,12 +861,7 @@ function drawSellGrid() {
 	}
 	for (const s of list) {
 		const cell = el('div', `mw-cell${sellSel?.key === s.key ? ' sel' : ''}`);
-		const img = el('img');
-		img.alt = '';
-		itemIcon(s.item.ITID).then(url => { if (url) img.src = url; });
-		cell.append(img);
-		if (s.item.count > 1) cell.append(el('b', '', fmt(s.item.count)));
-		if (s.item.RefiningLevel) cell.append(el('i', '', `+${s.item.RefiningLevel}`));
+		ItemSlot.fill(cell, s.item, { count: s.item.count, tooltip: false, info: false });
 		ItemTooltip.attach(cell, () => s.item);
 		cell.addEventListener('contextmenu', e => itemInfo(s.item, e));
 		cell.addEventListener('click', () => selectSell(s));

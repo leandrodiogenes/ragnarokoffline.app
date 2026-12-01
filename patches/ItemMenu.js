@@ -75,6 +75,11 @@ function repaintInventory() {
 	try { marks()?.paintAll(Inventory.getRoot(), i => Inventory.getItemByIndex(i)); } catch (_e) { /* fechada */ }
 }
 
+/** Primeira opção de todo menu de item. */
+function detailEntry(item) {
+	return { label: 'Ver detalhe', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => showInfo(item) };
+}
+
 function markEntries(item, withTrash) {
 	const m = marks();
 	if (!m) return [];
@@ -118,7 +123,7 @@ function inventoryEntries(item) {
 	const storageOpen = visible(Storage);
 	const cartOpen = visible(CartItems);
 	const shopSell = loja()?.canReceive?.();
-	const out = [{ title: plainName(item) }];
+	const out = [{ title: plainName(item) }, detailEntry(item)];
 
 	if (EQUIPABLE.has(type)) {
 		out.push({
@@ -130,7 +135,6 @@ function inventoryEntries(item) {
 	} else {
 		out.push({ label: 'Usar', icon: '✋', disabled: true, hint: 'Este item não tem uso direto' });
 	}
-	out.push({ label: 'Ver detalhe', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => showInfo(item) });
 	out.push('-');
 
 	const fav = !!item.PlaceETCTab;
@@ -185,7 +189,7 @@ function inventoryEntries(item) {
 // ---------------------------------------------------------------------------
 function storageEntries(item) {
 	const cartOpen = visible(CartItems);
-	const out = [{ title: plainName(item) }];
+	const out = [{ title: plainName(item) }, detailEntry(item)];
 	out.push({ label: 'Retirar', icon: '⬇', hint: 'A pilha inteira para a mochila (Alt+botão direito faz o mesmo)', action: () => Storage.reqRemoveItem(item.index, item.count || 1) });
 	if ((item.count || 1) > 1) {
 		out.push({ label: 'Retirar quantidade…', icon: '⬇', action: () => askCount(item, n => Storage.reqRemoveItem(item.index, n)) });
@@ -205,7 +209,6 @@ function storageEntries(item) {
 			})),
 		});
 	}
-	out.push({ label: 'Ver detalhe', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => showInfo(item) });
 	out.push('-');
 	out.push(...ruleEntries(item, 'Storage'));
 	return out;
@@ -215,9 +218,8 @@ function storageEntries(item) {
 // Equipamento (peça vestida)
 // ---------------------------------------------------------------------------
 function equipmentEntries(item) {
-	const out = [{ title: plainName(item) }];
+	const out = [{ title: plainName(item) }, detailEntry(item)];
 	out.push({ label: 'Desequipar', icon: '⚔', action: () => Equipment.onUnEquip(item.index) });
-	out.push({ label: 'Ver detalhe', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => showInfo(item) });
 	out.push('-');
 	out.push(...markEntries(item, false));
 	if (selo()?.sealState?.(item) === 'open') {
@@ -231,13 +233,12 @@ function equipmentEntries(item) {
 // ---------------------------------------------------------------------------
 function cartEntries(item) {
 	const storageOpen = visible(Storage);
-	const out = [{ title: plainName(item) }];
+	const out = [{ title: plainName(item) }, detailEntry(item)];
 	out.push({ label: 'Retirar para a mochila', icon: '⬇', action: () => askCount(item, n => CartItems.reqRemoveItem(item.index, n)) });
 	out.push({
 		label: 'Guardar na Kafra', icon: '🏦', disabled: !storageOpen, hint: storageOpen ? '' : 'Abra a Kafra primeiro',
 		action: () => askCount(item, n => Storage.reqAddItemFromCart(item.index, n)),
 	});
-	out.push({ label: 'Ver detalhe', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => showInfo(item) });
 	return out;
 }
 

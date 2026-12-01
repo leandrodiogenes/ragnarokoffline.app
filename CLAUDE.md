@@ -367,6 +367,23 @@ Exemplo completo: `patches/BountyWindow.js`. A Kafra (`Storage`) é diferente:
 o servidor encerra a sessão de storage no warp, então reabrir a janela não
 restaura transferências; só uma janela de consulta pode continuar visível.
 
+### Componentes de UI compartilhados (slot, selos, raridade, menu)
+
+> **Guia completo: `../UI-PADROES.md`** (no `ro-source`). Leia antes de qualquer
+> tela que mostre item, e registre lá todo componente compartilhado novo.
+
+- `patches/ItemSlot.js` — ícone de item padrão das janelas nossas (ícone,
+  quantidade, "+N", bolinhas de afixo, tooltip, clique direito). Não monte
+  `<img>` + `Client.loadFile` na mão.
+- `patches/ItemBadges.js` — selos de canto; janela nativa chama
+  `globalThis.__itemBadges.decorate(slot, item)` depois de desenhar o slot.
+- `patches/AffixRarity.js` — fonte ÚNICA das cores/nomes de raridade dos afixos
+  (`var(--affix-tN)`); nunca escreva essas cores direto num CSS/JS.
+- `patches/PopupMenu.js` — menu de contexto genérico; `patches/ItemMenu.js` — o
+  clique direito em item nas janelas nativas.
+- Antes de criar `src/UI/Components/<Nome>/`, confira se o nome já existe no
+  vendor: `ContextMenu` colidiu com o nativo e a interface não carregou.
+
 ### Tooltip de item compartilhado (`patches/ItemTooltip.{js,css}`)
 
 > **Guia completo e status por tela: `../ITEM-TOOLTIP.md`** (no `ro-source`).

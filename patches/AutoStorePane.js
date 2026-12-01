@@ -14,6 +14,7 @@ import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 
 const CMD = 'autostore';
@@ -70,11 +71,7 @@ function status(text, kind) {
 }
 
 function icon(id) {
-	const img = el('img');
-	img.alt = '';
-	const info = DB.getItemInfo(id);
-	if (info?.identifiedResourceName) Client.loadFile(`${DB.INTERFACE_PATH}item/${info.identifiedResourceName}.bmp`, url => { if (url) img.src = url; });
-	return img;
+	return ItemSlot.img(id);
 }
 
 function itemInfo(id, event) {
