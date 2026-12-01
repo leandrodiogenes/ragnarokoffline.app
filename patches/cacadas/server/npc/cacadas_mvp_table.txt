@@ -1,5 +1,5 @@
 // GERADO por tools/gen_mvp.py a partir dos scripts de spawn da imagem do servidor -- NAO EDITAR A MAO.
-// 77 spawns de MVP em 50 scripts. Tempos em segundos (delay1 + rand(delay2)).
+// 77 spawns de MVP em 51 scripts. Tempos em segundos (delay1 + rand(delay2)).
 function	script	F_CCM_Table	{
 	deletearray $@ccm_map$;
 	deletearray $@ccm_x;
