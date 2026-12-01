@@ -28,7 +28,10 @@ Janela nativa em `patches/AffixWorkshop.{js,html,css}`, integrada ao build por
   A busca é independente da busca de equipamentos. Rolagens ficam agrupadas
   por tipo; o `?` do grupo mostra as faixas uma vez, sem repeti-las em cada valor.
 - Converter um pergaminho antigo guarda todos os seus afixos e consome o item;
-  é gratuito por padrão. O banco comporta 300 rolagens diferentes.
+  é gratuito por padrão. O banco não tem número fixo de rolagens: o teto é a cota
+  `mod_store_account_bytes` do app (64 KB por conta ≈ 2.300 rolagens diferentes;
+  cada uma ocupa chave + 8 bytes). `bank <página> [tamanho 1-200]` devolve
+  `ok|total|entradas|capacidade`.
 - O cliente mostra a prévia; o servidor valida o slot real e a assinatura dos
   cinco afixos antes de cobrar ou apagar qualquer item.
 - `scripts/mochila/affix_metadata.py` gera `AffixMetadata.json` das tabelas do

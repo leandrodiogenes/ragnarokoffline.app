@@ -726,20 +726,27 @@ function hideHelp() { root().querySelector('.aw-help-back').hidden = true; }
 function confirmPlan(p) {
   showModal(p.title, `${p.detail || ''}\n${p.warning || ''}\n\nCusto: ${p.cost || 'sem custo'}.`, 'Confirmar', () => execute(p.op));
 }
-/** Lê o banco inteiro (páginas de 12). Devolve null se `isCurrent()` deixar de valer no meio. */
+/**
+ * Lê o banco inteiro (páginas de BANK_PAGE). Devolve null se `isCurrent()`
+ * deixar de valer no meio. Não há limite fixo de rolagens: o teto é a cota do
+ * mod store da conta, e o servidor devolve a capacidade estimada (4º campo).
+ */
+const BANK_PAGE = 100;
+let bankCap = 0;
 async function fetchBank(isCurrent = () => true) {
   const nextBank = new Map();
-  for (let page = 0; page < 25; page++) {
-    const response = String(await ask(CMD, `bank ${page}`, 8000)).split('|');
+  for (let page = 0; page < 1000; page++) {
+    const response = String(await ask(CMD, `bank ${page} ${BANK_PAGE}`, 10000)).split('|');
     if (!isCurrent()) return null;
     if (response[0] !== 'ok') throw Error(response[1] || 'Falha ao consultar o banco.');
     const total = +response[1] || 0;
+    if (+response[3] > 0) bankCap = +response[3];
     for (const record of (response[2] || '').split(';').filter(Boolean)) {
       const comma = record.lastIndexOf(',');
       const key = record.slice(0, comma), qty = +record.slice(comma + 1);
       if (bankOption(key) && Number.isInteger(qty) && qty > 0) nextBank.set(key, qty);
     }
-    if ((page + 1) * 12 >= total) break;
+    if ((page + 1) * BANK_PAGE >= total) break;
   }
   return nextBank;
 }
@@ -761,7 +768,7 @@ function loadBankForTooltip() {
 }
 ItemTooltip.setAffixBank(() => {
   if (!bankLoadedAt || Date.now() - bankLoadedAt > 600000) loadBankForTooltip();
-  return bankReady ? { entries: bankData, used: bankData.size, limit: 300 } : null;
+  return bankReady ? { entries: bankData, used: bankData.size, limit: bankCap || null } : null;
 });
 
 async function refresh(quiet = false) {
@@ -823,6 +830,29 @@ window.serverEvent = function (text) { if (String(text).trim() === 'open') this.
 window.open = function () { keepOpen = true; if (!this.__active) this.append(); draw(); refresh(); };
 window.close = function () { keepOpen = false; hideBankDialog(); hideAdmin(); this.remove(); };
 window.toggle = function () { if (this.__active) this.close(); else this.open(); };
+/**
+ * Menu do item (ItemMenu → "Afixos ▸"): o que a Oficina aceita deste item.
+ * null = não é equipamento da Oficina; senão { affixes, max, blocked } —
+ * `blocked` = motivo (favorito/travado/aluguel/vestido) ou ''.
+ */
+window.affixState = function (item) {
+  if (!item || ![4, 5, 12].includes(+item.type)) return null;
+  const affixes = count(item);
+  let blocked = protectedReason(item);
+  if (!blocked && !item.IsIdentified) blocked = 'não identificado';
+  if (!blocked && (item.IsEquipped || item.WearState)) blocked = 'vestido';
+  return { affixes, max: 5, blocked };
+};
+/** Abre a Oficina na aba `modeName` com o item (índice da mochila) já escolhido como origem/alvo. */
+window.openFor = function (modeName, index) {
+  this.open();
+  mode = modeName;
+  resetSelection();
+  const item = get(index);
+  if (item) selectItem(item, 'source');
+  else draw();
+};
+globalThis.__affixWorkshop = window;
 window.init = function () {
   this._host.style.left = `${position.x}px`; this._host.style.top = `${position.y}px`;
   this.draggable('.aw-title');

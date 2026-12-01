@@ -172,7 +172,7 @@
 /* rotulos (os botoes vanilla sao vazios; selected vem de patch JS .selected) */
 #Storage .tabs .item::after   { content: 'Itens' !important; }
 #Storage .tabs .kafra::after  { content: 'Cash' !important; }
-#Storage .tabs .armor::after  { content: 'Armad.' !important; }
+#Storage .tabs .armor::after  { content: 'Armaduras' !important; }
 #Storage .tabs .arms::after   { content: 'Armas' !important; }
 #Storage .tabs .ammo::after   { content: 'Muni\00E7\00E3o' !important; }
 #Storage .tabs .card::after   { content: 'Cartas' !important; }

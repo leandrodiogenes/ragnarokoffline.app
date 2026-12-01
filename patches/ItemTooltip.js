@@ -369,7 +369,7 @@ function runes(item) {
 		head.append(sum);
 	}
 	wrap.append(head, box2);
-	if (index) wrap.append(el('div', 'rbank', `Banco de afixos: ${bank.used ?? bank.entries.size}/${bank.limit || 300}`));
+	if (index) wrap.append(el('div', 'rbank', `Banco de afixos: ${bank.used ?? bank.entries.size}${bank.limit ? `/${bank.limit}` : ''}`));
 	return wrap;
 }
 

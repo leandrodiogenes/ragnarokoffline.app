@@ -361,16 +361,23 @@ S_BankCredit:
 		.@n++;
 	}
 	if (.@n < 1) { @aw_bank_error$ = "Escolha ao menos um afixo."; return 0; }
-	.@size = modstore_count("account", "aw.bank");
+	// Sem limite fixo de rolagens: o teto é a cota de bytes da conta no mod store
+	// (mod_store_account_bytes, definida pelo app; cada rolagem nova ocupa o
+	// tamanho da chave + 8 bytes; somar numa rolagem existente não ocupa nada).
+	.@need = 0;
 	for (.@k = 0; .@k < .@n; .@k++) {
 		.@old[.@k] = modstore_get("account", .@key$[.@k], 0);
 		.@seen = 0;
 		for (.@j = 0; .@j < .@k; .@j++) if (.@key$[.@j] == .@key$[.@k]) .@seen = 1;
-		if (.@old[.@k] < 1 && !.@seen) .@size++;
+		if (.@old[.@k] < 1 && !.@seen) .@need += getstrlen(.@key$[.@k]) + 8;
 	}
-	if (.@size > 300) { @aw_bank_error$ = "Banco cheio: limite de 300 rolagens diferentes."; return 0; }
+	if (.@need > 0 && modstore_used("account") + .@need > modstore_limit("account")) {
+		@aw_bank_error$ = "Banco cheio: o servidor guarda no máximo cerca de " + callsub(S_BankCap) + " rolagens diferentes por conta. Use ou descarte algumas.";
+		return 0;
+	}
 	for (.@k = 0; .@k < .@n; .@k++) {
 		if (modstore_set("account", .@key$[.@k], modstore_get("account", .@key$[.@k], 0) + 1)) continue;
+		@aw_bank_error$ = "Banco cheio: o servidor não aceitou guardar mais rolagens. Nenhum item foi consumido.";
 		for (.@j = .@k - 1; .@j >= 0; .@j--) {
 			if (.@old[.@j] > 0) modstore_set "account", .@key$[.@j], .@old[.@j];
 			else modstore_delete "account", .@key$[.@j];
@@ -379,16 +386,32 @@ S_BankCredit:
 	}
 	return .@n;
 
+// bank <página> {<tamanho>}: tamanho 1..200 (padrão 12). Resposta:
+// ok|<total>|<id_valor_param,qtd;...>|<capacidade estimada em rolagens>
 S_Bank:
-	if (@aw_argcount != 1 || @aw_arg[0] < 0) return "err|Página inválida.";
+	if (@aw_argcount < 1 || @aw_argcount > 2 || @aw_arg[0] < 0) return "err|Página inválida.";
+	.@per = 12;
+	if (@aw_argcount == 2) .@per = @aw_arg[1];
+	if (.@per < 1 || .@per > 200) return "err|Tamanho de página inválido.";
 	.@total = modstore_keys("account", "aw.bank", .@keys$);
-	.@start = @aw_arg[0] * 12;
+	.@start = @aw_arg[0] * .@per;
 	.@out$ = "ok|" + .@total + "|";
-	for (.@k = .@start; .@k < min(.@total, .@start + 12); .@k++) {
+	for (.@k = .@start; .@k < min(.@total, .@start + .@per); .@k++) {
 		.@qty = modstore_get("account", "aw.bank." + .@keys$[.@k], 0);
 		if (.@qty > 0) .@out$ += .@keys$[.@k] + "," + .@qty + ";";
 	}
-	return .@out$;
+	return .@out$ + "|" + callsub(S_BankCap);
+
+// Quantas rolagens diferentes cabem na conta: as que já existem + o espaço
+// livre da cota dividido pelo tamanho médio de uma (≈ 27 bytes).
+S_BankCap:
+	.@count = modstore_count("account", "aw.bank");
+	.@used = modstore_used("account");
+	.@avg = 27;
+	if (.@count > 0 && .@used / .@count > 0) .@avg = .@used / .@count;
+	.@free = modstore_limit("account") - .@used;
+	if (.@free < 0) .@free = 0;
+	return .@count + .@free / .@avg;
 
 S_Convert:
 	if (@aw_argcount != 2) return "err|Pedido incompleto.";

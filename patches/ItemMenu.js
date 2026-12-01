@@ -38,6 +38,7 @@ const selo = () => globalThis.__seloWindow;
 const autoSell = () => globalThis.__autoSellWindow;
 const autoStore = () => globalThis.__autoStoreWindow;
 const loja = () => globalThis.__lojaWindow;
+const oficina = () => globalThis.__affixWorkshop;
 
 function visible(c) {
 	const h = c?._host;
@@ -99,6 +100,39 @@ function markEntries(item, withTrash) {
 	return out;
 }
 
+/**
+ * "Afixos ▸" — as abas da Oficina de Afixos, já com o item escolhido.
+ * Só para equipamento que a Oficina aceita; opção que não serve fica
+ * esmaecida com o motivo (sem afixo, 5/5, favorito, travado...).
+ */
+const AFFIX_MODES = [
+	{ mode: 'moveone', label: 'Mover um', needs: 'affix', hint: 'Este item é a origem; escolha o destino na Oficina' },
+	{ mode: 'moveall', label: 'Mover todos', needs: 'affix', hint: 'Este item é a origem; escolha o destino na Oficina' },
+	{ mode: 'remove', label: 'Remover', needs: 'affix' },
+	{ mode: 'reroll', label: 'Reroll', needs: 'affix' },
+	{ mode: 'extract', label: 'Extrair', needs: 'affix', hint: 'Manda os afixos escolhidos para o banco' },
+	{ mode: 'apply', label: 'Aplicar do banco', needs: 'room' },
+];
+function affixEntry(item, equipped) {
+	const ws = oficina();
+	const st = ws?.affixState?.(item);
+	if (!st) return null;
+	if (equipped) return { label: 'Afixos', icon: '◆', disabled: true, hint: 'Desequipe a peça para usar a Oficina de Afixos' };
+	const blocked = st.blocked;
+	return {
+		label: `Afixos (${st.affixes}/${st.max})`, icon: '◆',
+		disabled: !!blocked, hint: blocked ? `Oficina de Afixos: item ${blocked}` : 'Abre a Oficina de Afixos com este item',
+		submenu: AFFIX_MODES.map(m => {
+			const why = m.needs === 'affix' && !st.affixes ? 'Este item não tem afixos'
+				: m.needs === 'room' && st.affixes >= st.max ? 'Este item já tem 5 afixos' : '';
+			return {
+				label: m.label, disabled: !!why, hint: why || m.hint || '',
+				action: () => ws.openFor(m.mode, item.index),
+			};
+		}),
+	};
+}
+
 function ruleEntries(item, from) {
 	return [
 		{
@@ -152,6 +186,7 @@ function inventoryEntries(item) {
 	if (seal === 'open') {
 		out.push({ label: 'Selar como indestrutível…', icon: '⛨', action: () => selo().openFor(item.index) });
 	}
+	out.push(affixEntry(item, false));
 	out.push('-');
 
 	out.push({
@@ -225,6 +260,7 @@ function equipmentEntries(item) {
 	if (selo()?.sealState?.(item) === 'open') {
 		out.push({ label: 'Selar como indestrutível', icon: '⛨', disabled: true, hint: 'Desequipe a peça para selar' });
 	}
+	out.push(affixEntry(item, true));
 	return out;
 }
 
