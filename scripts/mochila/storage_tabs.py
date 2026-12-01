@@ -1,4 +1,4 @@
-"""Kafra (StorageV3): aba "Todos" e aba lembrada na hora da troca.
+"""Kafra (StorageV3): aba "Todos", aba lembrada na hora da troca e ordenação por Tipo.
 
 A Kafra usa a POSIÇÃO do botão como id da aba (0..6 = Itens, Cash, Armaduras,
 Armas, Munição, Cartas, Outros). Para não mexer nesses índices, "Todos" entra
@@ -12,6 +12,8 @@ como o 8º botão (id 7) e aparece em primeiro só pelo CSS (`order: -1`).
        é SALVA na hora (antes só no onRemove);
      - onAppend: remarca a aba salva a cada abertura.
   3. CSS: rótulo "Todos" e posição em primeiro.
+  4. Ordenação "Tipo" (como na Mochila): agrupa pelo tipo do item e, dentro do
+     tipo, mantém a ordem da Kafra.
 Idempotente; falha alto se uma âncora mudar. Doc: ro-source/UI-PADROES.md.
 """
 import sys
@@ -39,6 +41,12 @@ def apply(root, rb):
                  '\t\t\t\t\t\t<button class="all" title="Todos os itens"></button>\n',
                  "Storage.html (tabs)")
         path.write_text(s, encoding="utf-8", newline="\n")
+    s = path.read_text(encoding="utf-8")
+    if '<option value="type">Tipo</option>' not in s:
+        s = _sub(s, '\t\t\t<option value="name">Nome</option>\n',
+                 '\t\t\t<option value="name">Nome</option>\n\t\t\t<option value="type">Tipo</option>\n',
+                 "Storage.html (sort)")
+        path.write_text(s, encoding="utf-8", newline="\n")
 
     # ---- JS ----
     path = base / "StorageCommon.js"
@@ -62,6 +70,13 @@ def apply(root, rb):
                  "\t\tthis.getRoot().querySelectorAll('.tabs button').forEach((b, i) => b.classList.toggle('selected', i === (_preferences.tab || 0)));\n",
                  "StorageCommon.js (onAppend)")
         path.write_text(s + "\n" + GUARD + "\n", encoding="utf-8", newline="\n")
+    s = path.read_text(encoding="utf-8")
+    if "storage-tabs: tipo" not in s:
+        s = _sub(s, "\t\tif (key === 'amount') { return list.slice().sort((a, b) => (b.count || 1) - (a.count || 1)); }\n",
+                 "\t\tif (key === 'amount') { return list.slice().sort((a, b) => (b.count || 1) - (a.count || 1)); }\n"
+                 "\t\tif (key === 'type') { return list.slice().sort((a, b) => (a.type - b.type) || (a.index - b.index)); } // storage-tabs: tipo\n",
+                 "StorageCommon.js (_stSortList)")
+        path.write_text(s, encoding="utf-8", newline="\n")
 
     # ---- CSS ----
     path = base / "StorageV3/Storage.css"
@@ -71,4 +86,4 @@ def apply(root, rb):
               "#Storage .tabs .all { order: -1 !important; }\n"
               "#Storage .tabs .all::after { content: 'Todos' !important; }\n")
         path.write_text(s, encoding="utf-8", newline="\n")
-    print("storage tabs: Todos + remembered tab")
+    print("storage tabs: Todos + remembered tab + type sort")
