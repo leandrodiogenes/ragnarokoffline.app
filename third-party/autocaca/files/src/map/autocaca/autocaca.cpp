@@ -1939,7 +1939,9 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 		if (aggro >= b.asa_cercado && use_wing(sd, b, now))
 			return true;
 	}
-	if (b.target != 0)
+	// Indo ate um monstro que ja sabe onde esta (ex.: o MVP) conta como ter alvo: senao a Asa "sem monstro por"
+	// interrompia a caminhada a cada N s.
+	if (b.target != 0 || b.goal_mob != 0)
 		b.no_target_since = 0;
 	else if (b.no_target_since == 0)
 		b.no_target_since = now;
