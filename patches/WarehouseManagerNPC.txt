@@ -1,0 +1,123 @@
+// Warehouse Manager: the map-server owns the rules and applies NoStorage live.
+-	script	WarehouseCatalog#wm	-1,{
+	end;
+OnInit:
+	bindatcmd "wmcatalog", strnpcinfo(3) + "::OnCheck", 0, 99;
+	bindatcmd "wminventory", strnpcinfo(3) + "::OnInventory", 0, 99;
+	bindatcmd "wmstatus", strnpcinfo(3) + "::OnStatus", 0, 99;
+	bindatcmd "wmset", strnpcinfo(3) + "::OnSet", 0, 99;
+	bindatcmd "wmget", strnpcinfo(3) + "::OnGet", 0, 99;
+	// SEED_START
+	if (!modstore_exists("client.migrated")) {
+		setarray .@seed[0], 2051, 2287, 2795, 6124, 7933, 9539, 9587, 9588, 11518, 11566, 11614, 11615, 12325, 12622, 12887, 13079, 14545, 15376, 15410, 18116, 18130, 19404, 19428, 19559, 19848;
+		setarray .@seed[25], 20525, 20575, 20838, 20840, 20846, 20939, 20948, 20953, 20964, 20966, 22009, 22204, 22215, 22508, 23278, 23493, 23499, 23503, 23504, 23505, 23506, 23582, 24001, 24007, 24012;
+		setarray .@seed[50], 24019, 24022, 24031, 24032, 24033, 24034, 24043, 24075, 24076, 24077, 24078, 24087, 24099, 24104, 24110, 24117, 24123, 24129, 24135, 24141, 24147, 24152, 24156, 24157, 24158;
+		setarray .@seed[75], 24159, 24160, 24161, 24162, 24163, 24164, 24165, 24170, 24171, 24172, 24173, 24174, 24175, 24176, 24177, 24178, 24179, 24183, 24223, 24224, 24227, 24228, 24233, 24282, 24283;
+		setarray .@seed[100], 24284, 24285, 24286, 24287, 24288, 24289, 24290, 24291, 24292, 24293, 24294, 24295, 24296, 24297, 24298, 24299, 24300, 24324, 24328, 24329, 24335, 24343, 24356, 24358, 24360;
+		setarray .@seed[125], 24363, 24370, 24380, 24383, 24386, 24390, 24416, 24417, 24418, 24419, 24420, 24421, 24423, 24425, 24427, 24428, 24429, 24430, 24431, 24432, 24434, 24435, 24436, 24437, 24438;
+		setarray .@seed[150], 24585, 24586, 24587, 24588, 24589, 24590, 24591, 24592, 24593, 24594, 24595, 24596, 24597, 24598, 24600, 24684, 24739, 24740, 24741, 24742, 24743, 25464, 26007, 31302, 31395;
+		setarray .@seed[175], 32221, 32252, 55002, 100038, 100336, 101234, 101474, 101475, 400053, 420209, 440009, 460017, 470016, 470017, 470018, 470019, 470020, 470021, 470066, 480012, 480014, 480016, 480017, 480018, 480019;
+		setarray .@seed[200], 490014, 490015, 490017, 490018, 490019, 490020, 490069, 490087, 580008, 1000253, 1000254, 1000274, 1000283, 1000337, 1000989, 1000990, 1000992;
+		for (.@i = 0; .@i < 217; ++.@i) modstore_set "client.rules." + .@seed[.@i], 1;
+		modstore_set "client.rev", 1;
+		modstore_set "client.migrated", 1;
+	}
+	// SEED_END
+	.@n = modstore_keys("client.rules", .@keys$);
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		.@id = atoi(.@keys$[.@i]);
+		if (.@id < 1 || getiteminfo(.@id, ITEMINFO_ID) != .@id) continue;
+		setd ".base" + .@id, getiteminfo(.@id, ITEMINFO_NOSTORAGE);
+		setd ".seen" + .@id, 1;
+		.@mode = modstore_get("client.rules." + .@id);
+		if (.@mode == 1 || .@mode == 2) setiteminfo .@id, ITEMINFO_NOSTORAGE, .@mode - 1;
+	}
+	end;
+OnGet:
+	.@line$ = modstore_get("client.rev", 0) + "|";
+	.@n = modstore_keys("client.rules", .@keys$);
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		if (.@i) .@line$ += ";";
+		.@line$ += .@keys$[.@i] + ":" + modstore_get("client.rules." + .@keys$[.@i], 0);
+	}
+	.@len = getstrlen(.@line$);
+	.@parts = max(1, (.@len + 179) / 180);
+	for (.@i = 0; .@i < .@parts; ++.@i)
+		dispbottom "@@reply " + .@atcmd_parameters$[0] + " " + (.@i + 1) + "/" + .@parts + " " + substr(.@line$, .@i * 180, min(.@len, (.@i + 1) * 180) - 1);
+	end;
+OnInventory:
+	getinventorylist;
+	.@parts = max(1, (@inventorylist_count + 11) / 12);
+	for (.@part = 0; .@part < .@parts; ++.@part) {
+		.@line$ = (.@part == 0 ? "ids" : "");
+		for (.@slot = .@part * 12; .@slot < min(@inventorylist_count, (.@part + 1) * 12); ++.@slot)
+			.@line$ += "," + @inventorylist_id[.@slot];
+		dispbottom "@@reply " + .@atcmd_parameters$[0] + " " + (.@part + 1) + "/" + .@parts + " " + .@line$;
+	}
+	end;
+OnCheck:
+	.@result$ = "ok";
+	if (.@atcmd_numparameters < 2 || .@atcmd_numparameters > 13) end;
+	for (.@i = 1; .@i < .@atcmd_numparameters; ++.@i) {
+		.@id = atoi(.@atcmd_parameters$[.@i]);
+		if (.@id <= 0 || getiteminfo(.@id, ITEMINFO_ID) != .@id)
+			.@result$ = .@result$ + " " + .@id;
+	}
+	dispbottom "@@reply " + .@atcmd_parameters$[0] + " 1/1 " + .@result$;
+	end;
+OnStatus:
+	.@line$ = "ok";
+	if (.@atcmd_numparameters < 2 || .@atcmd_numparameters > 13) end;
+	for (.@i = 1; .@i < .@atcmd_numparameters; ++.@i) {
+		.@id = atoi(.@atcmd_parameters$[.@i]);
+		if (.@id > 0 && getiteminfo(.@id, ITEMINFO_ID) == .@id)
+			.@line$ += " " + .@id + ":" + getiteminfo(.@id, ITEMINFO_NOSTORAGE);
+	}
+	dispbottom "@@reply " + .@atcmd_parameters$[0] + " 1/1 " + .@line$;
+	end;
+OnSet:
+	.@req$ = .@atcmd_parameters$[0];
+	if (getgmlevel() < 99) {
+		dispbottom "@@reply " + .@req$ + " 1/1 denied";
+		end;
+	}
+	if (.@atcmd_numparameters < 4 || .@atcmd_numparameters > 15) {
+		dispbottom "@@reply " + .@req$ + " 1/1 invalid";
+		end;
+	}
+	.@rev = atoi(.@atcmd_parameters$[1]);
+	.@mode$ = .@atcmd_parameters$[2];
+	if (.@rev != modstore_get("client.rev") || (.@mode$ != "allow" && .@mode$ != "block" && .@mode$ != "inherit")) {
+		dispbottom "@@reply " + .@req$ + " 1/1 stale";
+		end;
+	}
+	for (.@i = 3; .@i < .@atcmd_numparameters; ++.@i) {
+		.@id$ = .@atcmd_parameters$[.@i];
+		.@id = atoi(.@id$);
+		if (.@id < 1 || .@id$ != "" + .@id || getiteminfo(.@id, ITEMINFO_ID) != .@id) {
+			dispbottom "@@reply " + .@req$ + " 1/1 invalid";
+			end;
+		}
+	}
+	.@changed = 0;
+	for (.@i = 3; .@i < .@atcmd_numparameters; ++.@i) {
+		.@id = atoi(.@atcmd_parameters$[.@i]);
+		.@key$ = "client.rules." + .@id;
+		.@old = modstore_get(.@key$);
+		.@mode = .@mode$ == "inherit" ? 0 : .@mode$ == "allow" ? 1 : 2;
+		if (.@old == .@mode) continue;
+		if (!getd(".seen" + .@id)) {
+			setd ".base" + .@id, getiteminfo(.@id, ITEMINFO_NOSTORAGE);
+			setd ".seen" + .@id, 1;
+		}
+		if (.@mode ? !modstore_set(.@key$, .@mode) : !modstore_delete(.@key$)) {
+			dispbottom "@@reply " + .@req$ + " 1/1 failed";
+			end;
+		}
+		setiteminfo .@id, ITEMINFO_NOSTORAGE, .@mode ? .@mode - 1 : getd(".base" + .@id);
+		++.@changed;
+	}
+	if (.@changed) modstore_set "client.rev", .@rev + 1;
+	dispbottom "@@reply " + .@req$ + " 1/1 ok " + .@changed + " " + (.@rev + (.@changed > 0));
+	end;
+}

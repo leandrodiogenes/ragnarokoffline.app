@@ -1,9 +1,9 @@
-"""Bake the native Bounty Marker into an existing server image bundle.
+"""Bake native Bounty Marker and Warehouse Manager NPCs into a server image.
 
     python scripts/bake-bounty-image.py <app root> <images.tar.gz in> <images.tar.gz out>
 
-The CI path (scripts/apply-server-mods.sh -> apply-bounty-server.py) puts the
-NPC and item into the rAthena tree before the image is compiled. An installed
+The CI path (scripts/apply-server-mods.sh) puts these NPCs and the Bounty item
+into the rAthena tree before the image is compiled. An installed
 game already has a compiled image, and the NPC and tables are data files, so
 there is no need to rebuild rAthena: this script reads the files the shipped
 image really contains, runs the same apply-bounty-server.py over them, and adds
@@ -84,16 +84,18 @@ def main():
 
         python = sys.executable
         subprocess.run([python, str(root / 'scripts/apply-bounty-server.py'), str(root), str(tree / 'rathena')], check=True)
+        subprocess.run([python, str(root / 'scripts/apply-warehouse-server.py'), str(root), str(tree / 'rathena')], check=True)
 
         changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
         changed.append('rathena/npc/custom/bounty_ui.txt')
+        changed.append('rathena/npc/native_mods/storage-manager/warehouse_check.txt')
         print('layer files:', *changed, sep='\n  ')
 
         # One deterministic layer: the directory, then the files.
         mtime = int(time.time())
         raw = io.BytesIO()
         with tarfile.open(fileobj=raw, mode='w', format=tarfile.PAX_FORMAT) as tar:
-            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/'):
+            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/', 'rathena/npc/native_mods/', 'rathena/npc/native_mods/storage-manager/'):
                 info = tarfile.TarInfo(d)
                 info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, mtime
                 info.uid = info.gid = OWNER

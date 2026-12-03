@@ -236,6 +236,29 @@ def apply(root, rb):
                  "InventoryCommon.js (onSwitchTab)")
         path.write_text(s, encoding="utf-8", newline="\n")
 
+    # ---- ordenação reaplicada quando a lista é recarregada ----
+    # setItems (login, troca de mapa) desenha na ordem de chegada; o select
+    # continuava mostrando a ordenação escolhida e o grid não.
+    path = base / "InventoryCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "inventory-tabs: reordena" not in s:
+        s = _sub(s, "\t// inventory-tabs: peso da aba acompanha a lista\n",
+                 "\t// inventory-tabs: reordena — setItems desenha na ordem de chegada; se o select não\n"
+                 "\t// está em 'Ordem', redesenha com a ordenação escolhida (lida do próprio select)\n"
+                 "\t{\n"
+                 "\t\tconst _origSetItems = Component.setItems;\n"
+                 "\t\tComponent.setItems = function (...args) {\n"
+                 "\t\t\tconst r = _origSetItems.apply(this, args);\n"
+                 "\t\t\tconst sel = Component.getRoot()?.querySelector('.inv-sort');\n"
+                 "\t\t\tif (sel) Component._invSort = sel.value;\n"
+                 "\t\t\tif ((Component._invSort || 'default') !== 'default') requestFilter();\n"
+                 "\t\t\treturn r;\n"
+                 "\t\t};\n"
+                 "\t}\n"
+                 "\t// inventory-tabs: peso da aba acompanha a lista\n",
+                 "InventoryCommon.js (resort on setItems)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+
     # ---- botão de expandir a mochila sem o vale: mensagem clara (a nativa passava batida) ----
     path = base / "InventoryCommon.js"
     s = path.read_text(encoding="utf-8")

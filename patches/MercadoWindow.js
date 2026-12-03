@@ -574,6 +574,7 @@ async function buy(o, q) {
 	busy = false;
 	await refreshOffers();
 	refreshLista(true);
+	refreshSaldo();
 }
 
 // ---------------------------------------------------------------------------
@@ -749,9 +750,10 @@ function onGridDrop(event) {
 let sellSrc = 'm';
 let sellItems = [];        // [{ key: 'm<índice>' | 'w<chave>', item }]
 let sellSel = null;
+let sellSelSig = '';
 let sellRef = null;
 let ordens = [];           // [{ person, slot, id, qty, price, seller }]
-let meus = { saldo: 0, an: [], or: [], hi: [] };
+let meus = { saldo: 0, zeny: 0, an: [], or: [], hi: [] };
 let sub = 'anuncios';
 
 /**
@@ -798,6 +800,21 @@ function sellFromInventory() {
 		.map(it => ({ key: `m${it.index}`, fav: it.PlaceETCTab > 0, item: it }));
 }
 
+// Non-stackable items occupy one slot; their inventory packets may omit count.
+function sellCount(item) {
+	return Number.isInteger(item?.count) && item.count > 0 ? item.count : 1;
+}
+
+function sellStackable(item) {
+	const type = Number.isFinite(item?.type) ? item.type : DB.getItemInfo(item?.ITID)?.type;
+	return item?.count != null && ![4, 5, 7, 8, 12].includes(type);
+}
+
+function sellQuantity() {
+	if (!sellSel || !sellStackable(sellSel.item)) return 1;
+	return Math.max(1, Math.min(sellCount(sellSel.item), Math.floor(+$('.mw-sf-qty').value || 1)));
+}
+
 /**
  * Quando o inventário muda (pegou, jogou fora, equipou, vendeu, guardou na
  * Kafra...), redesenha a mochila do Vender — no máximo 1× a cada 150 ms e só
@@ -811,11 +828,16 @@ function onInventoryChanged() {
 	invTimer = setTimeout(() => {
 		if (!MercadoWindow.__active || tab !== 'vender' || sellSrc !== 'm') return;
 		sellItems = sellFromInventory();
-		if (sellSel && !sellItems.some(x => x.key === sellSel.key)) selectSell(null);
+		if (sellSel && !sellItems.some(x => x.key === sellSel.key && ItemMarks.signature(x.item) === sellSelSig)) selectSell(null);
 		else if (sellSel) {
 			// a quantidade do item escolhido pode ter mudado
 			const cur = sellItems.find(x => x.key === sellSel.key);
-			if (cur) { sellSel = cur; $('.mw-sf-qty').max = String(cur.item.count); }
+			if (cur) {
+				sellSel = cur;
+				$('.mw-sf-qty-row').hidden = !sellStackable(cur.item);
+				$('.mw-sf-qty').max = String(sellCount(cur.item));
+				updateTotal();
+			}
 		}
 		drawSellGrid();
 		drawOrdens();   // "Vender N" das ordens depende do que a mochila tem
@@ -848,7 +870,7 @@ async function refreshSell() {
 			// travados (mesma assinatura do item) também não são anunciados do Armazém
 			sellItems = wh.filter(w => !(locked && w.fav) && !ItemMarks.isLocked(w.item)).map(w => ({ key: `w${w.key}`, fav: w.fav, item: w.item }));
 		}
-		if (sellSel && !sellItems.some(s => s.key === sellSel.key)) selectSell(null);
+		if (sellSel && !sellItems.some(s => s.key === sellSel.key && ItemMarks.signature(s.item) === sellSelSig)) selectSell(null);
 		drawSellGrid();
 	} catch (e) { message(e.message, 'error'); }
 }
@@ -867,7 +889,7 @@ function drawSellGrid() {
 	}
 	for (const s of list) {
 		const cell = el('div', `mw-cell${sellSel?.key === s.key ? ' sel' : ''}`);
-		ItemSlot.fill(cell, s.item, { count: s.item.count, tooltip: false, info: false });
+		ItemSlot.fill(cell, s.item, { count: sellCount(s.item), tooltip: false, info: false });
 		ItemTooltip.attach(cell, () => s.item);
 		cell.addEventListener('contextmenu', e => itemInfo(s.item, e));
 		cell.addEventListener('click', () => selectSell(s));
@@ -877,6 +899,7 @@ function drawSellGrid() {
 
 async function selectSell(s) {
 	sellSel = s;
+	sellSelSig = s ? ItemMarks.signature(s.item) : '';
 	$('.mw-sf-empty').hidden = !!s;
 	$('.mw-sf').hidden = !s;
 	root().querySelectorAll('.mw-sellgrid .mw-cell').forEach(c => c.classList.remove('sel'));
@@ -885,8 +908,9 @@ async function selectSell(s) {
 	$('.mw-sf-icon').textContent = '';
 	$('.mw-sf-icon').append(iconBox(s.item.ITID));
 	$('.mw-sf-name').textContent = itemName(s.item);
-	$('.mw-sf-qty').max = String(s.item.count);
-	$('.mw-sf-qty').value = String(s.item.count);
+	$('.mw-sf-qty-row').hidden = !sellStackable(s.item);
+	$('.mw-sf-qty').max = String(sellCount(s.item));
+	$('.mw-sf-qty').value = String(sellStackable(s.item) ? sellCount(s.item) : 1);
 	$('.mw-sf-info').textContent = 'Consultando o mercado...';
 	$('.mw-sf-order').textContent = '';
 	sellRef = await refOf(s.item.ITID);
@@ -915,14 +939,14 @@ async function selectSell(s) {
 	if (best && !refined) {
 		box.append(el('div', '', `${best.seller} compra por ${fmt(best.price)} z cada (até ${fmt(best.qty)}).`));
 		if (s.key[0] === 'm') {
-			const q = Math.min(best.qty, s.item.count);
+			const q = Math.min(best.qty, sellCount(s.item));
 			box.append(confirmButton(`Vender ${fmt(q)} agora`, () => `+${fmt(q * best.price)} z?`, () => sellToOrder(best, q), 'mw-btn'));
 		} else box.append(el('div', 'flat', 'Saque do Armazém para vender na hora.'));
 	}
 }
 
 function updateTotal() {
-	const q = Math.max(1, Math.floor(+$('.mw-sf-qty').value || 1));
+	const q = sellQuantity();
 	const p = Math.max(0, Math.floor(+$('.mw-sf-price').value || 0));
 	let t = `Total: ${fmt(q * p)} z`;
 	if (sellRef?.P && p > sellRef.P * 1.3) t += ' · bem acima do mercado: vai demorar';
@@ -931,8 +955,17 @@ function updateTotal() {
 
 async function anunciar() {
 	if (!sellSel || busy) return;
+	if (sellSel.key[0] === 'm') {
+		const current = sellFromInventory().find(s => s.key === sellSel.key);
+		if (!current || ItemMarks.signature(current.item) !== sellSelSig) {
+			selectSell(null);
+			message('O item selecionado mudou na mochila. Escolha-o novamente.', 'error');
+			return;
+		}
+		sellSel = current;
+	}
 	if (ItemMarks.isLocked(sellSel.item)) { message('Esse item está travado (Alt+clique na mochila destrava).', 'error'); return; }
-	const q = Math.max(1, Math.min(sellSel.item.count, Math.floor(+$('.mw-sf-qty').value || 1)));
+	const q = sellQuantity();
 	const p = Math.max(1, Math.floor(+$('.mw-sf-price').value || 0));
 	busy = true;
 	try {
@@ -965,7 +998,7 @@ function drawOrdens() {
 	// o que a mochila tem (pilhas simples) — ordens só aceitam item sem refino/carta
 	const have = new Map();
 	const lockedIds = new Set(ItemMarks.lockedIds());
-	for (const s of sellItems) if (s.key[0] === 'm' && !s.item.RefiningLevel && !s.item.slot?.card1 && !lockedIds.has(s.item.ITID)) have.set(s.item.ITID, (have.get(s.item.ITID) || 0) + s.item.count);
+	for (const s of sellItems) if (s.key[0] === 'm' && !s.item.RefiningLevel && !s.item.slot?.card1 && !lockedIds.has(s.item.ITID)) have.set(s.item.ITID, (have.get(s.item.ITID) || 0) + sellCount(s.item));
 	const q = ($('.mw-ordsearch')?.value || '').trim().toLowerCase();
 	const onlyMine = $('.mw-ordmine')?.checked;
 	const list = ordens.filter(o => (!onlyMine || have.get(o.id)) && matches(baseName(o.id), terms(q)));
@@ -1018,7 +1051,8 @@ async function refreshSaldo() {
 		const p = (await request('meus')).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
 		meus.saldo = +p[1];
-		setSide(+p[2]);
+		meus.zeny = +p[2];
+		setSide(meus.zeny);
 		meus.an = (p[3] || '').split(';').filter(Boolean).map(r => {
 			const c = r.split(':');
 			// n:item:qtd:preço:ref:atr:c1:c2:c3:c4:opções:criado
@@ -1506,6 +1540,7 @@ MercadoWindow.init = function () {
 	$('.mw-onlyref').addEventListener('change', () => { page = 0; drawRows(); });
 	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
 	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.'); });
+	$('.mw-zdepall').addEventListener('click', () => { if (meus.zeny > 0) manage(`zdep ${meus.zeny}`); else message('Você não tem Zeny na mochila.'); });
 	initResize();
 	initAdmin();
 	initAdminItems();
@@ -1524,7 +1559,7 @@ MercadoWindow.init = function () {
 	$('.mw-sf-qty').addEventListener('input', updateTotal);
 	$('.mw-sf-price').addEventListener('input', updateTotal);
 	const go = confirmButton('Anunciar', () => {
-		const q = Math.max(1, Math.floor(+$('.mw-sf-qty').value || 1));
+		const q = sellQuantity();
 		return `Anunciar por ${fmt(q * Math.floor(+$('.mw-sf-price').value || 0))} z?`;
 	}, anunciar);
 	go.classList.add('mw-sf-go');

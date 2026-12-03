@@ -565,3 +565,4 @@ PY
 
 python3 "$ROOT/scripts/patch-client-controls.py" "$ROOT" "$RB"
 python3 "$ROOT/scripts/patch-bounty-client.py" "$ROOT" "$RB"
+python3 "$ROOT/scripts/patch-warehouse-client.py" "$ROOT" "$RB"

@@ -381,6 +381,13 @@ restaura transferências; só uma janela de consulta pode continuar visível.
   (`var(--affix-tN)`); nunca escreva essas cores direto num CSS/JS.
 - `patches/PopupMenu.js` — menu de contexto genérico; `patches/ItemMenu.js` — o
   clique direito em item nas janelas nativas.
+- `patches/HudButtonDock.js` — grade compartilhada dos atalhos de módulos na
+  HUD. Registre cada botão com `HudButtonDock.register({ icon, label, rank })`;
+  não dependa de `right/top` fixos no ícone. A configuração no ESC controla
+  um dos quatro cantos da tela, margens, preenchimento, linhas/colunas e ordem; `scripts/mochila/hud_button_dock.py`
+  instala o componente. Cada canto salva um perfil independente com todos esses
+  valores; a troca de canto carrega os campos daquele perfil. Detalhes e padrão
+  inicial em `../UI-PADROES.md`.
 - Antes de criar `src/UI/Components/<Nome>/`, confira se o nome já existe no
   vendor: `ContextMenu` colidiu com o nativo e a interface não carregou.
 

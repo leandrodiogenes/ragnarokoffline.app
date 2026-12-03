@@ -64,6 +64,11 @@ stack/target/
 # Fetched by scripts/package.sh for the Windows installer (25 MB, Microsoft's binary)
 /electron/vc_redist.x64.exe
 
+# Local editor index and Python bytecode created by patch scripts.
+/.codebuddy/
+__pycache__/
+*.pyc
+
 # IntelliJ Idea
 .idea
 

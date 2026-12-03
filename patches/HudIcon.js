@@ -3,9 +3,8 @@
  * Auto Store, no mesmo visual do ícone do Auto Caça (BotIcon), com uma bolinha de estado
  * (verde = automático ligado).
  *
- * Os ícones dos módulos ficam numa fila no topo (top 17): 145 Cash, 195 Bounty, 247 Caçadas,
- * 299 Afixos, 351 Mercado, 403 Selo, 455 Auto Caça. Estes dois abrem uma SEGUNDA fila logo
- * abaixo (top 69): 455 Auto Sell e 403 Auto Store.
+ * As coordenadas abaixo servem como fallback. HudButtonDock registra e posiciona
+ * os atalhos compilados conforme a grade configurada pelo jogador no menu ESC.
  */
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';

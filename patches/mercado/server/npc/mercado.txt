@@ -1393,11 +1393,15 @@ S_BuyToWh:
 	explode(.@f$, .@rec$, ":");
 	if (atoi(.@f$[1]) < .@q) return "err|Só tem " + .@f$[1] + ".";
 	.@total = atoi(.@f$[2]) * .@q;
-	if (Zeny < .@total) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z.";
+	.@aid = getcharid(3);
+	.@saldo = modstore_get("z." + .@aid, 0);
+	if (Zeny < .@total - .@saldo) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z (saldo do Mercado + mochila).";
 	.@id = atoi(.@f$[0]);
 	if (!callsub(S_WhAdd, .@id, .@q, .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9]))
 		return "err|Armazém do Mercado cheio (" + .whmax + " slots). Saque alguma coisa.";
-	Zeny -= .@total;
+	.@doSaldo = min(.@saldo, .@total);
+	modstore_set "z." + .@aid, .@saldo - .@doSaldo;
+	Zeny -= .@total - .@doSaldo;
 	.@left = atoi(.@f$[1]) - .@q;
 	if (.@left <= 0) {
 		modstore_delete .@key$;

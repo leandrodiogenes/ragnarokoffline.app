@@ -116,6 +116,32 @@ def apply(root, rb):
                  "StorageCommon.js (onAppend)")
         path.write_text(s, encoding="utf-8", newline="\n")
 
+    # ---- ordenação reaplicada ao reabrir ----
+    # A Kafra esvazia a lista ao fechar e o setItems da reabertura desenha na
+    # ordem de chegada; o select continuava mostrando a ordenação escolhida.
+    path = base / "StorageCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "storage-tabs: reordena" not in s:
+        s = _sub(s, "\tComponent.setItems = function setItems(items) {\n"
+                    "\t\tfor (let i = 0, count = items.length; i < count; ++i) {\n"
+                    "\t\t\tif (this.addItemSub(items[i])) {\n"
+                    "\t\t\t\t_list.push(items[i]);\n"
+                    "\t\t\t}\n"
+                    "\t\t}\n",
+                 "\tComponent.setItems = function setItems(items) {\n"
+                 "\t\tfor (let i = 0, count = items.length; i < count; ++i) {\n"
+                 "\t\t\tif (this.addItemSub(items[i])) {\n"
+                 "\t\t\t\t_list.push(items[i]);\n"
+                 "\t\t\t}\n"
+                 "\t\t}\n"
+                 "\t\t// storage-tabs: reordena — a ordenação do select vale também ao reabrir\n"
+                 "\t\tconst _sel = this.getRoot()?.querySelector('.st-sort');\n"
+                 "\t\tif (_sel) Component._stSort = _sel.value;\n"
+                 "\t\t_stSortOptions();\n"
+                 "\t\tif ((Component._stSort || 'default') !== 'default') requestFilter();\n",
+                 "StorageCommon.js (resort on setItems)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+
     # ---- CSS ----
     path = base / "StorageV3/Storage.css"
     s = path.read_text(encoding="utf-8")
