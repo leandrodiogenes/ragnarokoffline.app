@@ -228,10 +228,11 @@ Do it on a field map (`@warp prt_fild08 170 360`); towns forbid some skills.
 
 ## How it works, and what to watch for
 
-- **Never press Escape to cancel something.** Escape opens Game Options, whose
-  first button is Character Select, and the next Enter logs the character
-  out. `skill` cancels a pending target with a right-click, and `gm`/`say`
-  refuse while a menu or dialog is open rather than pressing Enter into it.
+- **Escape closes one active window at a time.** With no closable window it
+  opens Game Options, whose first button is Character Select; Enter there can
+  log the character out. `skill` can also cancel a pending target with a
+  right-click. `gm`/`say` refuse while a menu or dialog is open rather than
+  pressing Enter into it.
 
 - **Clicks are real input.** `walk` projects the cell to the screen and
   clicks it. `attack` and `skill --target` click the middle of the box the

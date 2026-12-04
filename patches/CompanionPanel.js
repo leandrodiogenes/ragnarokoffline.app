@@ -1382,6 +1382,7 @@ function installChatHook() {
 /// Ask a yes/no in-window. `okLabel` names the confirming action, because the same dialog is used
 /// for things that are not deletions (a rebirth is not a delete, and a button that says Delete for
 /// it says the opposite of what it does). The default keeps the delete caller's wording unchanged.
+let _confirmCancel = null;
 function confirmInWindow(question, detail, okLabel = 'Delete', okDanger = true) {
 	return new Promise(resolve => {
 		const root = CompanionPanel.getRoot();
@@ -1405,6 +1406,8 @@ function confirmInWindow(question, detail, okLabel = 'Delete', okDanger = true) 
 		}
 
 		const done = answer => {
+			window.removeEventListener('keydown', onKey, true);
+			_confirmCancel = null;
 			overlay.remove();
 			resolve(answer);
 		};
@@ -1421,15 +1424,23 @@ function confirmInWindow(question, detail, okLabel = 'Delete', okDanger = true) 
 		const onKey = ev => {
 			if (ev.key === 'Escape') {
 				ev.stopPropagation();
-				window.removeEventListener('keydown', onKey, true);
 				done(false);
 			}
 		};
 		window.addEventListener('keydown', onKey, true);
+		_confirmCancel = () => done(false);
 		// Same wrapper rule as the skill picker (see _panelMount).
 		_panelMount().append(overlay);
 	});
 }
+
+// The shared Escape router calls this on the frontmost window. Its local
+// overlays each take one press before the panel itself can close.
+CompanionPanel.escapeAction = function () {
+	if (_confirmCancel) _confirmCancel();
+	else if (_skillTarget) closeSkillPicker();
+	else this.toggle();
+};
 
 /**
  * Initialize events
@@ -1549,6 +1560,7 @@ function _hidePanel() {
  * When the window is removed
  */
 CompanionPanel.onRemove = function onRemove() {
+	if (_confirmCancel) _confirmCancel();
 	_savePosition();
 };
 

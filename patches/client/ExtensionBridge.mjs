@@ -9,6 +9,7 @@ import { install as installSignIn } from './SignIn.mjs';
 import * as Pregame from './PregameScreens.mjs';
 import * as WindowScale from './WindowScale.mjs';
 import * as MenuButtons from './MenuButtons.mjs';
+import { installEscapeRouter, pressEscape } from './EscapeRouter.mjs';
 import { createAccount } from './RememberLogin.mjs';
 import { createHostRoutes } from './HostRoutes.mjs';
 import { startPresence } from './DiscordPresence.mjs';
@@ -110,8 +111,7 @@ function action(name, value) {
         const menu = component('Escape');
         if (!menu?.onKeyDown) return false;
         Runtime.movement.clear('menu');
-        menu.onKeyDown({ key: 'Escape', which: KEYS.ESCAPE });
-        return true;
+        return pressEscape();
     }
     if (name === 'window' && WINDOWS.has(value?.name)) {
         const windowUI = component(value.name);
@@ -294,6 +294,12 @@ function serverCommand(text) {
 export function init() {
     if (installed) return;
     installed = true;
+    installEscapeRouter({
+        components: () => UIManager.components,
+        pluginWindows: Windows.openWindows,
+        popup: () => globalThis.__popupMenu,
+        focused: () => KEYS.getDeepActiveElement(),
+    });
     // Test harness only; inert unless scripts/rotest opted this page in.
     installAgentHook();
     // Google/Apple sign-in buttons on the login window; inert unless the

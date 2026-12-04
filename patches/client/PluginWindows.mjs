@@ -48,6 +48,9 @@ const STYLE = `
 .grip { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 `;
 
+const open = new Set();
+export function openWindows() { return [...open]; }
+
 /**
  * @param {string} plugin - the plugin's name, for remembering positions
  * @param {object} spec - { id, title, width, height, resizable } (checked by ExtensionRuntime)
@@ -121,26 +124,35 @@ export function createWindow(plugin, spec, deps) {
 	host.addEventListener('mouseleave', uncover);
 
 	const closers = new Set();
+	const escapes = new Set();
 	let visible = false;
 	const hide = () => {
 		if (!visible) return;
 		visible = false;
+		open.delete(entry);
 		host.remove();
 		uncover();
 		release?.(); release = null;
 		for (const fn of closers) { try { fn(); } catch (error) { console.error(error); } }
 	};
 	root.querySelector('.close').addEventListener('click', hide);
+	const entry = { host, isOpen: () => visible, close(event) {
+		for (const fn of [...escapes].reverse()) {
+			if (fn(event) === true) return;
+		}
+		hide();
+	} };
 
 	return {
 		body,
-		show() { if (!visible) { visible = true; document.body.appendChild(host); place(); } },
+		show() { if (!visible) { visible = true; document.body.appendChild(host); open.add(entry); place(); } },
 		hide,
 		toggle() { if (visible) hide(); else this.show(); },
 		isOpen: () => visible,
 		setTitle(text) { title.textContent = String(text).slice(0, 80); },
 		onClose(fn) { closers.add(fn); return () => closers.delete(fn); },
-		destroy() { hide(); closers.clear(); },
+		onEscape(fn) { escapes.add(fn); return () => escapes.delete(fn); },
+		destroy() { hide(); closers.clear(); escapes.clear(); },
 	};
 }
 

@@ -287,6 +287,7 @@ export function createRuntime({ storage, report = (...args) => console.error(...
                         show: () => handle.show(), hide: () => handle.hide(), toggle: () => handle.toggle(),
                         isOpen: () => handle.isOpen(), setTitle: text => handle.setTitle(text),
                         onClose: fn => typeof fn === 'function' ? handle.onClose(fn) : () => {},
+                        onEscape: fn => typeof fn === 'function' && typeof handle.onEscape === 'function' ? handle.onEscape(fn) : () => {},
                     });
                 },
                 // The client's windows drawn larger or smaller (WindowScale.mjs

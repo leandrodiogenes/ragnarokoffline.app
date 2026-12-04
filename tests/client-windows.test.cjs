@@ -8,7 +8,7 @@ const runtimeModule = import('../patches/client/ExtensionRuntime.mjs');
 
 function fakeWindow() {
     const calls = [];
-    return { calls, handle: { body: { tag: 'body' }, show: () => calls.push('show'), hide: () => calls.push('hide'), toggle: () => calls.push('toggle'), isOpen: () => false, setTitle: t => calls.push(`title:${t}`), onClose: () => () => {}, destroy: () => calls.push('destroy') } };
+    return { calls, handle: { body: { tag: 'body' }, show: () => calls.push('show'), hide: () => calls.push('hide'), toggle: () => calls.push('toggle'), isOpen: () => false, setTitle: t => calls.push(`title:${t}`), onClose: () => () => {}, onEscape: fn => { calls.push('escape-handler'); return () => calls.push('escape-unsubscribe'); }, destroy: () => calls.push('destroy') } };
 }
 
 test('a window is opened checked, remembers through preferences, and is destroyed with the plugin', async () => {
@@ -25,6 +25,7 @@ test('a window is opened checked, remembers through preferences, and is destroye
     assert.deepEqual(win.body, { tag: 'body' });
     win.show();
     win.setTitle('Items');
+    win.onEscape(() => true)();
     made[0].deps.save('window:db', { left: 10, top: 20 });
     assert.deepEqual(made[0].deps.load('window:db'), { left: 10, top: 20 }, 'positions go through the plugin preferences');
     const release = made[0].deps.suspendInput();
@@ -32,7 +33,7 @@ test('a window is opened checked, remembers through preferences, and is destroye
     release();
     assert.throws(() => scope.api.ui.window({ id: 'bad id!' }), TypeError);
     scope.dispose();
-    assert.deepEqual(fake.calls, ['show', 'title:Items', 'destroy']);
+    assert.deepEqual(fake.calls, ['show', 'title:Items', 'escape-handler', 'escape-unsubscribe', 'destroy']);
 });
 
 test('items come from the bridge as frozen copies, with limits', async () => {

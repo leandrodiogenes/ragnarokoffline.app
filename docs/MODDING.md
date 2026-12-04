@@ -2568,7 +2568,7 @@ It is a supported interface, not a sandbox for untrusted JavaScript.
 | `api.monsters.friendly(gid, on)` / `.friendlySupported()` | A monster the player's party owns, such as a mod's pet: the plain cursor over it instead of the attack one, and left out of `api.actions.attackNearest()`. Looks only; the server decides what can be hit. Unmarked when the plugin goes. See [below](#a-partys-own-monsters--apimonstersfriendly). Absent in an older app. |
 | `api.server.command(text)` | Sends an `@` or `#` command as if the player had typed it in chat, so the server allows exactly what the player's group allows. Anything else is refused; returns whether it was sent. |
 | `api.graphics.registerPass({ name, fragment, uniforms, enabled })` | A full-screen GLSL pass over each frame, after bloom and before anti-aliasing. Returns a function that removes it; it also goes when the plugin does. See [Graphics passes](#graphics-passes). |
-| `api.ui.window({ id, title, width, height, resizable })` | A window of the plugin's own; fill its `body`. `show`, `hide`, `toggle`, `isOpen`, `setTitle`, `onClose`. See [Windows and server requests](#windows-and-server-requests). |
+| `api.ui.window({ id, title, width, height, resizable })` | A window of the plugin's own; fill its `body`. `show`, `hide`, `toggle`, `isOpen`, `setTitle`, `onClose`, `onEscape`. See [Windows and server requests](#windows-and-server-requests). |
 | `api.ui.scale.windows()` / `.get(window)` / `.set(window, factor)` / `.global()` / `.setGlobal(factor)` / `.supported()` | Draw the client's own windows larger or smaller: a global factor times each window's own, 0.5 to 3. Put back when the plugin goes; the plugin remembers the player's choice. See [below](#window-sizes--apiuiscale). Absent in an older app. |
 | `api.ui.menuButton({ background, hover, down, title, onClick })` | A button of the mod's own in the option menu (Escape), drawn from pictures the mod ships like the menu's own. Returns a function that takes it out; it also goes with the plugin. See [below](#a-button-in-the-option-menu--apiuimenubutton). Absent in an older app. |
 | `api.items.search(text, limit)` / `.get(id)` / `.icon(id)` | Items from the client's own tables, mods' included: `{ id, name, description, slots }`, and an icon URL for an `<img>`. |
@@ -2710,6 +2710,14 @@ const win = api.ui.window({ id: 'notes', title: 'Notes', width: 300, height: 200
 win.body.innerHTML = '<textarea style="width:100%;height:100%"></textarea>';
 win.show();
 ```
+
+An open plugin window participates in the game's Escape order automatically:
+one press hides the frontmost window, and the Game Options menu opens only
+after all closable windows are gone. Do not add a global Escape listener for
+the window. If it contains a confirmation, register `win.onEscape(() => {
+closeConfirmation(); return true; })`; returning `true` consumes that press.
+The callback returns an unsubscribe function. Returning anything else lets
+the window close.
 
 When a window needs something only the server knows, `api.server.request`
 asks the mod's own NPC script. The script binds an @command and answers with
