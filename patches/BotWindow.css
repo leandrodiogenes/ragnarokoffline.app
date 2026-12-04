@@ -252,7 +252,6 @@
 /* ---- Atalhos ---- */
 #BotWindow .bw-keys { display: grid; grid-template-columns: 1fr 170px auto; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 12px; }
 #BotWindow .bw-key { height: 28px; font-family: Consolas, monospace; }
-#BotWindow .bw-key.rec { border-color: #e2c46c; color: #ffe3a3; }
 
 /* ---- Em breve ---- */
 #BotWindow .bw-soon { border-style: dashed; }

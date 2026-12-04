@@ -38,6 +38,10 @@ if (!source.includes("from './StorageShortcut.mjs'") ||
     !source.includes('installStorageShortcut({')) {
     missing.push('StorageShortcut');
 }
+if (!source.includes("from './HotkeyControl.mjs'") ||
+    !source.includes('installHotkeyCapture();')) {
+    missing.push('HotkeyControl');
+}
 
 if (missing.length) {
     console.error(`ExtensionBridge incompleto: ${missing.join(', ')}`);

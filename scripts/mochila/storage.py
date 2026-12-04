@@ -240,7 +240,7 @@ def _apply_shortcut(storage_common):
         print("StorageCommon.js already has storage shortcut UI")
         return
     import_anchor = "import { installPages } from './StoragePages.js';\n"
-    init_anchor = "\tComponent.init = function init() {\n\t\tconst root = this.getRoot();\n"
+    init_anchor = "\t\tComponent.stInit(root);\n"
     if source.count(import_anchor) != 1 or source.count(init_anchor) != 1:
         sys.exit("StorageCommon.js: storage shortcut anchors not unique")
     source = source.replace(import_anchor, import_anchor +

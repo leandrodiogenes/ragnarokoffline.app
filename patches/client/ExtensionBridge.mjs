@@ -10,6 +10,7 @@ import * as Pregame from './PregameScreens.mjs';
 import * as WindowScale from './WindowScale.mjs';
 import * as MenuButtons from './MenuButtons.mjs';
 import { installEscapeRouter, isFrontmost, pressEscape } from './EscapeRouter.mjs';
+import { installHotkeyCapture } from './HotkeyControl.mjs';
 import { installStorageShortcut } from './StorageShortcut.mjs';
 import { createAccount } from './RememberLogin.mjs';
 import { createHostRoutes } from './HostRoutes.mjs';
@@ -295,7 +296,8 @@ function serverCommand(text) {
 export function init() {
     if (installed) return;
     installed = true;
-    // Register before the Escape router so Esc cancels shortcut recording.
+    // The shared recorder owns Esc before the window router sees it.
+    installHotkeyCapture();
     installStorageShortcut({
         getStorage: () => component('Storage'),
         visible,

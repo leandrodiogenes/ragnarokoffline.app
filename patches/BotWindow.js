@@ -30,6 +30,7 @@ import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import { itemIcon, searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import html from './BotWindow.html?raw';
@@ -1235,16 +1236,22 @@ BotWindow.init = function () {
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
 	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawMobs(); drawFoot(); });
 	$('.bw-defender').addEventListener('change', e => { draft.defender = e.target.checked; drawFoot(); });
-	root().querySelectorAll('.bw-key').forEach(b => b.addEventListener('click', () => {
-		recording = recording === b.dataset.key ? null : b.dataset.key;
-		drawKeys();
-	}));
-	root().querySelectorAll('.bw-key-clear').forEach(b => b.addEventListener('click', () => {
-		keys[b.dataset.key] = null;
-		saveKeys();
-		recording = null;
-		drawKeys();
-	}));
+	for (const name of ['toggle', 'open']) {
+		keyControls[name] = mountHotkeyControl({
+			root: root(),
+			record: root().querySelector(`.bw-key[data-key="${name}"]`),
+			clear: root().querySelector(`.bw-key-clear[data-key="${name}"]`),
+			get: () => keys[name],
+			set(value) {
+				keys[name] = value;
+				const other = name === 'toggle' ? 'open' : 'toggle';
+				if (sameHotkey(keys[other], value)) keys[other] = null;
+				saveKeys();
+				drawKeys();
+			},
+			theme: 'dark',
+		});
+	}
 	$('.bw-rota').addEventListener('change', e => { draft.rota = e.target.checked; drawFoot(); });
 	root().querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => {
 		const all = b.dataset.all === '1';
@@ -1403,6 +1410,7 @@ BotWindow.onKeyDown = function (event) {
 };
 
 BotWindow.onRemove = function () {
+	Object.values(keyControls).forEach(control => control.cancel());
 	Renderer.stop(renderSprites);
 	paneScroll = $('.bw-panes')?.scrollTop ?? 0;
 	if (!keepOpen) request('menu', '0').catch(() => {});
@@ -1415,8 +1423,8 @@ BotWindow.onRemove = function () {
 // Atalhos de teclado (gravados por você; como o Alt+X do Mercado, mas configuráveis)
 // ---------------------------------------------------------------------------
 const keyPrefs = Preferences.get('BotWindowKeys', { toggle: null, open: { code: 'KeyB', alt: true, ctrl: false, shift: false } }, 1.0);
-const keys = { toggle: keyPrefs.toggle, open: keyPrefs.open };
-let recording = null;  // 'toggle' | 'open' enquanto espera a combinação
+const keys = { toggle: normalizeHotkey(keyPrefs.toggle), open: normalizeHotkey(keyPrefs.open) };
+const keyControls = {};
 
 function saveKeys() {
 	keyPrefs.toggle = keys.toggle;
@@ -1424,27 +1432,8 @@ function saveKeys() {
 	keyPrefs.save?.();
 }
 
-function keyLabel(k) {
-	if (!k) return 'nenhum';
-	const name = k.code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
-	return [k.ctrl && 'Ctrl', k.alt && 'Alt', k.shift && 'Shift', name].filter(Boolean).join('+');
-}
-
 function drawKeys() {
-	if (!BotWindow.__active) return;
-	root().querySelectorAll('.bw-key').forEach(b => {
-		const k = b.dataset.key;
-		b.textContent = recording === k ? 'aperte a combinação…' : keyLabel(keys[k]);
-		b.classList.toggle('rec', recording === k);
-	});
-}
-
-const sameKey = (k, e) => k && e.code === k.code && !!e.altKey === !!k.alt && !!e.ctrlKey === !!k.ctrl && !!e.shiftKey === !!k.shift;
-const MOD_ONLY = new Set(['AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']);
-
-function typing(event) {
-	const t = event.composedPath?.()[0] || event.target;
-	return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+	Object.values(keyControls).forEach(control => control.refresh());
 }
 
 async function toggleFromKey() {
@@ -1464,26 +1453,12 @@ async function toggleFromKey() {
 }
 
 addEventListener('keydown', event => {
-	if (recording) {
-		if (MOD_ONLY.has(event.code)) return;
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		if (event.code !== 'Escape') {
-			keys[recording] = { code: event.code, alt: event.altKey, ctrl: event.ctrlKey, shift: event.shiftKey };
-			const other = recording === 'toggle' ? 'open' : 'toggle';
-			if (sameKey(keys[other], event)) keys[other] = null;  // a mesma combinação não faz duas coisas
-			saveKeys();
-		}
-		recording = null;
-		drawKeys();
-		return;
-	}
-	if (event.repeat || !ask || typing(event)) return;  // sem ponte = fora do jogo; digitando no chat = não é atalho
-	if (sameKey(keys.open, event)) {
+	if (isRecordingHotkey() || event.repeat || !ask || hotkeyTyping(event)) return;
+	if (matchesHotkey(keys.open, event)) {
 		event.preventDefault();
 		event.stopImmediatePropagation();
 		BotWindow.toggle();
-	} else if (sameKey(keys.toggle, event)) {
+	} else if (matchesHotkey(keys.toggle, event)) {
 		event.preventDefault();
 		event.stopImmediatePropagation();
 		toggleFromKey();

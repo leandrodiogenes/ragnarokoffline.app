@@ -1,16 +1,4 @@
-// Keep the keyboard action independent of the Storage UI so it is easy to verify.
-const MODIFIERS = new Set(['AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']);
-
-export function shortcutFromEvent(event) {
-    if (!event.code || event.code === 'Escape' || event.metaKey || MODIFIERS.has(event.code)) return null;
-    return { code: event.code, alt: !!event.altKey, ctrl: !!event.ctrlKey, shift: !!event.shiftKey };
-}
-
-export function matchesShortcut(key, event) {
-    return Boolean(key && !event.repeat && !event.metaKey && event.code === key.code &&
-        !!event.altKey === key.alt && !!event.ctrlKey === key.ctrl && !!event.shiftKey === key.shift);
-}
-
+// Keep the storage action independent of its editor so focus behavior can be verified.
 export function activateStorage({ storage, visible, frontmost, open }) {
     if (!storage || !visible(storage)) return open();
     if (!frontmost(storage)) {

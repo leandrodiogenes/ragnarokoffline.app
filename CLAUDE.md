@@ -367,7 +367,7 @@ Exemplo completo: `patches/BountyWindow.js`. A Kafra (`Storage`) é diferente:
 o servidor encerra a sessão de storage no warp, então reabrir a janela não
 restaura transferências; só uma janela de consulta pode continuar visível.
 
-### Componentes de UI compartilhados (slot, selos, raridade, menu)
+### Componentes de UI compartilhados (slot, selos, raridade, menu, atalhos)
 
 > **Guia completo: `../UI-PADROES.md`** (no `ro-source`). Leia antes de qualquer
 > tela que mostre item, e registre lá todo componente compartilhado novo.
@@ -388,6 +388,10 @@ restaura transferências; só uma janela de consulta pode continuar visível.
   instala o componente. Cada canto salva um perfil independente com todos esses
   valores; a troca de canto carrega os campos daquele perfil. Detalhes e padrão
   inicial em `../UI-PADROES.md`.
+- `patches/client/HotkeyControl.mjs` — editor de atalho obrigatório nas novas
+  janelas customizadas do cliente. Monte Gravar/Limpar com tema `light` ou
+  `dark` conforme a janela; use a captura central instalada pela ponte.
+  Guia e exemplo em `../UI-PADROES.md`.
 - Antes de criar `src/UI/Components/<Nome>/`, confira se o nome já existe no
   vendor: `ContextMenu` colidiu com o nativo e a interface não carregou.
 

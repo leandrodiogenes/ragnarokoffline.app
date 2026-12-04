@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const logic = import('../patches/client/StorageShortcutLogic.mjs');
+const hotkeys = import('../patches/client/HotkeyControl.mjs');
 
 test('storage shortcut opens, focuses, then closes through the native callback', async () => {
     const { activateStorage } = await logic;
@@ -27,12 +28,12 @@ test('storage shortcut does not remove the window without a server close callbac
 });
 
 test('shortcut recording accepts combinations and leaves Escape for cancellation', async () => {
-    const { shortcutFromEvent, matchesShortcut } = await logic;
-    const key = shortcutFromEvent({ code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: true });
+    const { hotkeyFromEvent, matchesHotkey } = await hotkeys;
+    const key = hotkeyFromEvent({ code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: true });
     assert.deepEqual(key, { code: 'KeyK', ctrl: true, alt: false, shift: true });
-    assert.equal(matchesShortcut(key, { code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: true }), true);
-    assert.equal(matchesShortcut(key, { code: 'KeyK', ctrlKey: false, altKey: false, shiftKey: true }), false);
-    assert.equal(matchesShortcut(key, { code: 'KeyK', ctrlKey: true, shiftKey: true, repeat: true }), false);
-    assert.equal(shortcutFromEvent({ code: 'Escape' }), null);
-    assert.equal(shortcutFromEvent({ code: 'ControlLeft', ctrlKey: true }), null);
+    assert.equal(matchesHotkey(key, { code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: true }), true);
+    assert.equal(matchesHotkey(key, { code: 'KeyK', ctrlKey: false, altKey: false, shiftKey: true }), false);
+    assert.equal(matchesHotkey(key, { code: 'KeyK', ctrlKey: true, shiftKey: true, repeat: true }), false);
+    assert.equal(hotkeyFromEvent({ code: 'Escape' }), null);
+    assert.equal(hotkeyFromEvent({ code: 'ControlLeft', ctrlKey: true }), null);
 });
