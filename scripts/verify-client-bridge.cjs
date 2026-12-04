@@ -34,6 +34,10 @@ for (const [command, name] of events) {
 if (!source.includes("from './EscapeRouter.mjs'")) {
     missing.push('EscapeRouter');
 }
+if (!source.includes("from './StorageShortcut.mjs'") ||
+    !source.includes('installStorageShortcut({')) {
+    missing.push('StorageShortcut');
+}
 
 if (missing.length) {
     console.error(`ExtensionBridge incompleto: ${missing.join(', ')}`);

@@ -230,6 +230,25 @@ def apply(root, rb):
 
     _apply_slot_order(storage_common)
     _apply_pages(root, rb, storage_common)
+    _apply_shortcut(storage_common)
+
+
+def _apply_shortcut(storage_common):
+    """Attach the shortcut editor to both native Storage UI versions."""
+    source = storage_common.read_text()
+    if "/* storage-shortcut */" in source:
+        print("StorageCommon.js already has storage shortcut UI")
+        return
+    import_anchor = "import { installPages } from './StoragePages.js';\n"
+    init_anchor = "\tComponent.init = function init() {\n\t\tconst root = this.getRoot();\n"
+    if source.count(import_anchor) != 1 or source.count(init_anchor) != 1:
+        sys.exit("StorageCommon.js: storage shortcut anchors not unique")
+    source = source.replace(import_anchor, import_anchor +
+        "import { attachStorageShortcutUI } from 'Plugins/Ragnarok/StorageShortcut.mjs';\n", 1)
+    source = source.replace(init_anchor, init_anchor +
+        "\t\tattachStorageShortcutUI(this); /* storage-shortcut */\n", 1)
+    storage_common.write_text(source, encoding="utf-8", newline="\n")
+    print("wired storage shortcut UI into StorageCommon.js")
 
 
 def _apply_slot_order(storage_common):

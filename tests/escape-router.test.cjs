@@ -38,7 +38,7 @@ function fixture(createEscapeRouter) {
             stopImmediatePropagation() { calls.push('stop'); } };
         handle(event);
     };
-    return { calls, components, menu, press, setPopup: x => { popup = x; },
+    return { calls, components, menu, press, handle, setPopup: x => { popup = x; },
         setFocused: x => { focused = x; }, setPlugins: x => { plugins = x; } };
 }
 function windowComponent(name, z, calls) {
@@ -55,6 +55,20 @@ test('each press closes only the frontmost window, then opens the menu', async (
     assert.deepEqual(f.calls.filter(x => !['prevent', 'stop'].includes(x)),
         ['EquipmentV4', 'InventoryV3', 'menu']);
     assert.equal(f.menu._host.style.display, '');
+});
+
+test('frontmost lookup uses the same order as Escape, including plugin windows', async () => {
+    const { createEscapeRouter } = await routerModule;
+    const f = fixture(createEscapeRouter);
+    const storage = windowComponent('StorageV3', 51, f.calls);
+    f.components.StorageV3 = storage;
+    assert.equal(f.handle.frontmost(), storage);
+    f.components.Inventory = windowComponent('Inventory', 52, f.calls);
+    assert.equal(f.handle.frontmost(), f.components.Inventory);
+    f.setPlugins([{ host: host(9000), isOpen: () => true, close() {} }]);
+    assert.equal(f.handle.frontmost(), undefined);
+    f.setPopup({ isOpen: () => true });
+    assert.equal(f.handle.frontmost(), null);
 });
 
 test('a popup and a plugin window each take one press', async () => {

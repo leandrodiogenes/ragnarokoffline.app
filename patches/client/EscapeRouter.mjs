@@ -39,10 +39,10 @@ export function createEscapeRouter({ components, pluginWindows, popup, focused }
     const candidates = () => {
         const list = [];
         const menu = components().Escape;
-        if (shown(menu)) list.push({ host: menu._host, priority: 0, close: event => menu.onKeyDown(event) });
+        if (shown(menu)) list.push({ component: menu, host: menu._host, priority: 0, close: event => menu.onKeyDown(event) });
         for (const component of Object.values(components())) {
             if (!isWindow(component)) continue;
-            list.push({ host: component._host, priority: component.mouseMode === 2 ? 1 : 0, close(event) {
+            list.push({ component, host: component._host, priority: component.mouseMode === 2 ? 1 : 0, close(event) {
                 if (typeof component.escapeAction === 'function') component.escapeAction(event);
                 else if (component.name === 'Trade') component.getRoot()?.querySelector('.cancel')?.click();
                 else if (component.name === 'ShortCuts') component.getRoot()?.querySelector('.close')?.click();
@@ -59,7 +59,7 @@ export function createEscapeRouter({ components, pluginWindows, popup, focused }
         return list.sort(order);
     };
 
-    return function onEscape(event) {
+    function onEscape(event) {
         if (event.key !== 'Escape' || event.isComposing) return;
         const menu = components().Escape;
         if (!menu?.__active || !menu._host?.isConnected) return; // Login and character select keep their own keys.
@@ -86,7 +86,9 @@ export function createEscapeRouter({ components, pluginWindows, popup, focused }
         } catch (error) {
             console.error('[EscapeRouter] Could not close the active window', error);
         }
-    };
+    }
+    onEscape.frontmost = () => popup()?.isOpen() ? null : candidates()[0]?.component;
+    return onEscape;
 }
 
 let installedHandler = null;
@@ -94,6 +96,10 @@ export function installEscapeRouter(deps) {
     if (installedHandler) return;
     installedHandler = createEscapeRouter(deps);
     window.addEventListener('keydown', installedHandler, true);
+}
+
+export function isFrontmost(component) {
+    return Boolean(component && installedHandler?.frontmost() === component);
 }
 
 // Agent/plugin menu requests go through the same decision as a physical Esc.

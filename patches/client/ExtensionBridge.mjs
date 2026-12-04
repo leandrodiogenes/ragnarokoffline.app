@@ -9,7 +9,8 @@ import { install as installSignIn } from './SignIn.mjs';
 import * as Pregame from './PregameScreens.mjs';
 import * as WindowScale from './WindowScale.mjs';
 import * as MenuButtons from './MenuButtons.mjs';
-import { installEscapeRouter, pressEscape } from './EscapeRouter.mjs';
+import { installEscapeRouter, isFrontmost, pressEscape } from './EscapeRouter.mjs';
+import { installStorageShortcut } from './StorageShortcut.mjs';
 import { createAccount } from './RememberLogin.mjs';
 import { createHostRoutes } from './HostRoutes.mjs';
 import { startPresence } from './DiscordPresence.mjs';
@@ -294,6 +295,14 @@ function serverCommand(text) {
 export function init() {
     if (installed) return;
     installed = true;
+    // Register before the Escape router so Esc cancels shortcut recording.
+    installStorageShortcut({
+        getStorage: () => component('Storage'),
+        visible,
+        frontmost: isFrontmost,
+        open: () => serverCommand('@storage'),
+        inMap: () => Boolean(component('Escape')?.__active && Session.Entity),
+    });
     installEscapeRouter({
         components: () => UIManager.components,
         pluginWindows: Windows.openWindows,
