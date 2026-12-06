@@ -135,7 +135,7 @@ S_Find:
 		}
 		if (@inventorylist_equip[.@i]) { @selo_err$ = "Desequipe o item antes de selar."; return -1; }
 		if (!@inventorylist_identify[.@i]) { @selo_err$ = "Identifique o item primeiro."; return -1; }
-		// getitem4 não preserva favorito nem prazo de aluguel.
+		// Favorito e aluguel são protegidos de propósito.
 		if (@inventorylist_favorite[.@i]) { @selo_err$ = "Item favorito está protegido. Tire dos favoritos no inventário."; return -1; }
 		if (@inventorylist_expire[.@i]) { @selo_err$ = "Itens de aluguel não podem ser selados."; return -1; }
 		.@c0 = @inventorylist_card1[.@i];
@@ -144,11 +144,11 @@ S_Find:
 	}
 	return -1;
 
-// Recria a peça com as cartas em @selo_card[0..3], preservando refino,
-// atributo, grade, vínculo e as cinco random options.
+// Altera a própria peça (setitemidx, comando nativo do Midgard): põe as cartas de
+// @selo_card[0..3] e mantém o resto, inclusive unique_id e vínculo. Devolve 0 se o
+// servidor recusou (ex.: item na troca rápida); nesse caso nada mudou: não cobrar.
 S_Rebuild:
 	.@i = getarg(0);
-	.@id = @inventorylist_id[.@i];
 	for (.@k = 0; .@k < 5; .@k++) {
 		.@oid[.@k] = getd("@inventorylist_option_id" + (.@k + 1) + "[" + .@i + "]");
 		.@oval[.@k] = getd("@inventorylist_option_value" + (.@k + 1) + "[" + .@i + "]");
@@ -158,13 +158,7 @@ S_Rebuild:
 	.@ref = @inventorylist_refine[.@i];
 	.@attr = @inventorylist_attribute[.@i];
 	.@grade = @inventorylist_enchantgrade[.@i];
-	.@bound = @inventorylist_bound[.@i];
-	delitemidx @inventorylist_idx[.@i], 1;
-	if (.@bound > 0)
-		getitembound4 .@id, 1, .@ident, .@ref, .@attr, @selo_card[0], @selo_card[1], @selo_card[2], @selo_card[3], .@bound, .@grade, .@oid, .@oval, .@opar;
-	else
-		getitem4 .@id, 1, .@ident, .@ref, .@attr, @selo_card[0], @selo_card[1], @selo_card[2], @selo_card[3], .@grade, .@oid, .@oval, .@opar;
-	return;
+	return setitemidx(@inventorylist_idx[.@i], .@ident, .@ref, .@attr, @selo_card[0], @selo_card[1], @selo_card[2], @selo_card[3], .@grade, .@oid, .@oval, .@opar);
 
 S_Seal:
 	if (@selo_argc != 3) return "err|Pedido incompleto.";
@@ -185,8 +179,8 @@ S_Seal:
 	.@z = @selo_cfg[.@kind] + @inventorylist_refine[.@i] * @selo_cfg[6];
 	if (Zeny < .@z) return "err|Zeny insuficiente: o selo custa " + callfunc("F_InsertComma", .@z) + " zeny.";
 	@selo_card[.@pos] = 59901 + .@kind;
+	if (!callsub(S_Rebuild, .@i)) return "err|Não foi possível alterar a peça (ela está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
-	callsub S_Rebuild, .@i;
 	return "ok|Selo aplicado: a peça agora é indestrutível. (" + callfunc("F_InsertComma", .@z) + " zeny)";
 
 S_Unseal:
@@ -199,8 +193,8 @@ S_Unseal:
 	if (Zeny < .@z) return "err|Zeny insuficiente: remover o selo custa " + callfunc("F_InsertComma", .@z) + " zeny.";
 	for (.@k = 0; .@k < 4; .@k++) @selo_card[.@k] = getd("@inventorylist_card" + (.@k + 1) + "[" + .@i + "]");
 	@selo_card[.@pos] = 0;
+	if (!callsub(S_Rebuild, .@i)) return "err|Não foi possível alterar a peça (ela está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
-	callsub S_Rebuild, .@i;
 	return "ok|Selo removido.";
 
 S_Reply:

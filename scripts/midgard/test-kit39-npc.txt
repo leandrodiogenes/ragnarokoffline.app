@@ -1,0 +1,96 @@
+// Midgard #39 -- ajudante TEMPORÁRIO do teste de Selo, arpg (imbuir) e Universal Enchanter.
+// Não vai para a imagem do servidor. Entrega uma Jaqueta de teste e os materiais, confere e limpa.
+// Carregar (conta GM): @loadnpc npc/test/kit39.txt   Usar: @kit39
+-	script	MidgardKit39	-1,{
+OnKit:
+	if (@k39_uid$ != "" && getitemidxbyuid(@k39_uid$) < 0) @k39_uid$ = "";
+	mes "[Teste da #39]";
+	if (@k39_uid$ == "") {
+		mes "Vou te dar uma ^0000FFJaqueta +4^000000 de teste e os materiais. Seus itens não são usados.";
+		next;
+		if (select("Receber o kit", "Cancelar") == 2) close;
+		if (countitem(2303) > 0) {
+			mes "[Teste da #39]";
+			mes "Você já tem uma Jaqueta (2303). Guarde-a no armazém e tente de novo.";
+			close;
+		}
+		// Pergaminho de um tipo que o jogador não tem, para nunca gastar um dele.
+		.@sc = 0;
+		for (.@i = 56001; .@i <= 56005; .@i++)
+			if (countitem(.@i) == 0) { .@sc = .@i; break; }
+		if (!.@sc || !checkweight(2303, 1, .@sc, 1, 56000, 100, 4700, 1)) {
+			mes "[Teste da #39]";
+			mes "Sem espaço, peso ou tipo de pergaminho livre. Guarde os pergaminhos de afixo no armazém.";
+			close;
+		}
+		setarray .@id[0], 1; setarray .@val[0], 11; setarray .@par[0], 0;
+		getitem3 2303, 1, 1, 4, 0, 0, 0, 0, 0, .@id, .@val, .@par;
+		.@val[0] = 222;
+		getitem3 .@sc, 1, 1, 0, 0, 0, 0, 0, 0, .@id, .@val, .@par;
+		getitem 56000, 100;
+		getitem 4700, 1;
+		@k39_sc = .@sc;
+		getinventorylist;
+		freeloop(1);
+		for (.@i = 0; .@i < @inventorylist_count; .@i++)
+			if (@inventorylist_id[.@i] == 2303) @k39_uid$ = @inventorylist_uniqueid$[.@i];
+		freeloop(0);
+		mes "[Teste da #39]";
+		mes "Kit entregue.";
+		mes "^0000FF1)^000000 Feche e digite ^0000FF@selo^000000. Aplique o selo na Jaqueta e depois remova.";
+		mes "^0000FF2)^000000 Volte com ^0000FF@kit39^000000 para os próximos passos.";
+		close;
+	}
+	mes "O que deseja fazer?";
+	next;
+	switch (select("2) Imbuir o pergaminho", "3) Ir ao encantador", "4) Conferir e limpar", "Sair")) {
+	case 1:
+		mes "[Teste da #39]";
+		mes "Escolha a ^0000FF+4 Jacket^000000 (a nossa Jaqueta) e o pergaminho ^0000FF" + getitemname(@k39_sc) + "^000000.";
+		mes "Não escolha outro item: os afixos dele seriam trocados.";
+		next;
+		callfunc "F_ARPG_Imbue_Bonus_Stats";
+		end;
+	case 2:
+		mes "[Teste da #39]";
+		mes "Vista a Jaqueta (troca sua armadura por enquanto) e fale com o ^0000FFUniversal Enchanter^000000:";
+		mes "Regular Gear > Armor [Jacket] > um socket Empty > ^0000FFSTR+1^000000 > Yes.";
+		mes "Se a armadura mostrada não for a Jacket, cancele.";
+		close2;
+		warp "prontera", 164, 167;
+		end;
+	case 3:
+		break;
+	default:
+		close;
+	}
+
+	getinventorylist;
+	.@r = -1;
+	freeloop(1);
+	for (.@i = 0; .@i < @inventorylist_count; .@i++)
+		if (@inventorylist_uniqueid$[.@i] == @k39_uid$) { .@r = .@i; break; }
+	freeloop(0);
+	mes "[Teste da #39]";
+	mes "Mesma Jaqueta (id " + @k39_uid$ + "): " + (.@r >= 0 ? "^008000OK" : "^FF0000FALHA") + "^000000";
+	if (.@r < 0) close;
+	mes "Refino +4 mantido: " + (@inventorylist_refine[.@r] == 4 ? "^008000OK" : "^FF0000FALHA") + "^000000";
+	mes "Pergaminho imbuído (MaxHP 222): " + (@inventorylist_option_value1[.@r] == 222 ? "^008000OK" : "^FF0000não feito^000000 (valor " + @inventorylist_option_value1[.@r] + ")") + "^000000";
+	.@st = @inventorylist_card1[.@r] == 4700 || @inventorylist_card2[.@r] == 4700 || @inventorylist_card3[.@r] == 4700 || @inventorylist_card4[.@r] == 4700;
+	mes "Pedra STR+1 aplicada: " + (.@st ? "^008000OK" : "^FF0000não feito") + "^000000";
+	mes "Continua vestida: " + (@inventorylist_equip[.@r] ? "^008000sim" : "não") + "^000000";
+	next;
+	mes "[Teste da #39]";
+	mes "Apagar a Jaqueta de teste agora? Depois, vista sua armadura de novo.";
+	if (select("Apagar", "Ainda não") == 2) close;
+	.@idx = getitemidxbyuid(@k39_uid$);
+	if (.@idx >= 0) delitemidx .@idx, 1;
+	@k39_uid$ = "";
+	mes "Pronto. Se sobrou pergaminho, pedra ou essência do kit, pode descartar.";
+	mes "^FF0000Vista sua armadura de novo.^000000";
+	close;
+
+OnInit:
+	bindatcmd "kit39", strnpcinfo(3) + "::OnKit", 99, 99;
+	end;
+}
