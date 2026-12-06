@@ -139,7 +139,8 @@ S_Signature:
 				+ getd("@inventorylist_option_value" + .@k + "[" + .@i + "]") + ","
 				+ getd("@inventorylist_option_parameter" + .@k + "[" + .@i + "]");
 		}
-		return .@out$;
+		.@lv = getiteminfo(.@id, ITEMINFO_EQUIPLEVELMIN);
+		return .@out$ + ":" + .@lv;
 	}
 	return "err|Item não encontrado no inventário do servidor. Aguarde a atualização e tente novamente.";
 
@@ -457,36 +458,18 @@ S_ApplyBank:
 	Zeny -= .@z;
 	return "ok|Afixo aplicado. Restam " + (.@qty - 1) + " no banco.";
 
-// Lê a mesma tabela do Affix Forge. O reroll preserva a quantidade atual.
-S_Pool:
-	if (.pn > 0) return .pn;
-	if (!getnpcid("AffixForge_Drops")) return 0;
-	.@n = getvariableofnpc(.n, "AffixForge_Drops");
-	if (.@n < 1) return 0;
-	for (.@i = 0; .@i < .@n; .@i++) {
-		.p_id[.@i] = getvariableofnpc(.p_id[.@i], "AffixForge_Drops");
-		.p_tier[.@i] = getvariableofnpc(.p_tier[.@i], "AffixForge_Drops");
-		.p_min[.@i] = getvariableofnpc(.p_min[.@i], "AffixForge_Drops");
-		.p_max[.@i] = getvariableofnpc(.p_max[.@i], "AffixForge_Drops");
-		.p_kind[.@i] = getvariableofnpc(.p_kind[.@i], "AffixForge_Drops");
-		.p_type[.@i] = getvariableofnpc(.p_type[.@i], "AffixForge_Drops");
-		.p_cap[.@i] = getvariableofnpc(.p_cap[.@i], "AffixForge_Drops");
-		.p_grp[.@i] = getvariableofnpc(.p_grp[.@i], "AffixForge_Drops");
-		.@tier = .p_tier[.@i];
-		.ti[(.@tier - 1) * 400 + .tc[.@tier]] = .@i;
-		.tc[.@tier]++;
-	}
-	.pn = .@n;
-	return .pn;
+// O perfil do reroll vem exclusivamente do nível base exigido pelo item.
 S_Reroll:
-	if (@aw_argcount != 2 && @aw_argcount != 3) return "err|Pedido incompleto.";
+	if (@aw_argcount != 2 && @aw_argcount != 3) return "err|Atualize o cliente para sortear pelo nível do equipamento.";
 	.@t = callsub(S_Find, @aw_arg[0], @aw_arg[1], 0);
 	if (.@t < 0) return "err|" + @aw_find_error$;
-	if (callsub(S_Pool) < 1) return "err|A tabela do Affix Forge não está carregada.";
+	.@locations = getiteminfo(@inventorylist_id[.@t], ITEMINFO_LOCATIONS);
+	if (.@locations & (EQP_COSTUME_HEAD_TOP | EQP_COSTUME_HEAD_MID | EQP_COSTUME_HEAD_LOW | EQP_COSTUME_GARMENT))
+		return "err|Não é possível fazer reroll em itens costume.";
 	callsub S_Read, .@t, 0;
 	.@n = callsub(S_Count, 0);
 	if (.@n < 1) return "err|O item não tem afixos.";
-	.@mask = @aw_argcount == 3 ? @aw_arg[2] : 0;
+	.@mask = @aw_argcount >= 3 ? @aw_arg[2] : 0;
 	if (.@mask < 0 || .@mask > 31) return "err|Seleção de afixos travados inválida.";
 	.@locked = 0;
 	for (.@j = 0; .@j < 5; .@j++) {
@@ -499,80 +482,108 @@ S_Reroll:
 	.@z = .@locked ? @aw_cfg[7 + .@locked] : @aw_cfg[3];
 	if (Zeny < .@z) return "err|Zeny insuficiente.";
 	.@item = @inventorylist_id[.@t];
-	.@ty = getiteminfo(.@item, ITEMINFO_TYPE);
 	.@lv = getiteminfo(.@item, ITEMINFO_EQUIPLEVELMIN);
 	if (.@lv < 1) .@lv = 1;
-	.@vm = callfunc("F_ModSetting", "affix-forge", "value_mult", 100);
-	.@w1 = callfunc("F_ModSetting", "affix-forge", "weight_common", 55);
-	.@w2 = callfunc("F_ModSetting", "affix-forge", "weight_uncommon", 28);
-	.@w3 = callfunc("F_ModSetting", "affix-forge", "weight_rare", 14);
-	.@w4 = callfunc("F_ModSetting", "affix-forge", "weight_epic", 3);
-	.@sum = .@w1 + .@w2 + .@w3 + .@w4;
-	if (.@sum < 1) { .@w1 = 1; .@sum = 1; }
-	.@flat = 100;
-	.@pct = 100;
-	if (callfunc("F_ModSetting", "affix-forge", "level_scaling", 1)) {
-		.@flat = 100 + .@lv * 2;
-		.@pct = 100 + .@lv;
-	}
-	.@uniq = callfunc("F_ModSetting", "affix-forge", "unique_stats", 1);
+	.@chest = .@lv <= 30 ? 1 : (.@lv <= 60 ? 2 : (.@lv <= 99 ? 3 : (.@lv <= 150 ? 4 : (.@lv <= 199 ? 5 : 6))));
 	cleararray @aw_goid[0], 0, 5;
 	cleararray @aw_goval[0], 0, 5;
 	cleararray @aw_gopar[0], 0, 5;
-	cleararray .@grp[0], 0, 5;
 	// Copia primeiro todos os travados, inclusive os que vêm depois do primeiro
-	// espaço sorteado. Assim o sorteio respeita também os IDs e grupos deles.
+	// espaço sorteado. Assim o sorteio respeita os IDs deles.
 	for (.@j = 0; .@j < 5; .@j++) {
 		if (!( .@mask & (1 << .@j))) continue;
 		@aw_goid[.@j] = @aw_id[.@j];
 		@aw_goval[.@j] = @aw_val[.@j];
 		@aw_gopar[.@j] = @aw_par[.@j];
-		for (.@u = 0; .@u < .pn; .@u++) {
-			if (.p_id[.@u] != @aw_id[.@j]) continue;
-			.@grp[.@j] = .p_grp[.@u];
-			break;
-		}
 	}
 	.@rolled = 0;
 	for (.@j = 0; .@j < 5; .@j++) {
 		if (@aw_id[.@j] < 1 || (.@mask & (1 << .@j))) continue;
-		.@s = -1;
-		for (.@tries = 0; .@tries < 200 && .@s < 0; .@tries++) {
-			.@r = rand(1, .@sum);
-			if (.@r <= .@w1) .@tier = 1;
-			else if (.@r <= .@w1 + .@w2) .@tier = 2;
-			else if (.@r <= .@w1 + .@w2 + .@w3) .@tier = 3;
-			else .@tier = 4;
-			if (.tc[.@tier] < 1) continue;
-			.@c = .ti[(.@tier - 1) * 400 + rand(.tc[.@tier])];
-			if (.p_type[.@c] && .p_type[.@c] != .@ty) continue;
-			if ((.p_id[.@c] == 185 || .p_id[.@c] == 186 || (.p_id[.@c] >= 501 && .p_id[.@c] <= 504)) && .p_id[.@c] != callfunc("F_AffixBreakproofOption", .@item)) continue;
-			.@dup = 0;
-			for (.@u = 0; .@u < 5; .@u++) {
-				if (@aw_goid[.@u] == .p_id[.@c]) .@dup = 1;
-				if (.p_grp[.@c] && .@grp[.@u] == .p_grp[.@c] && (.p_grp[.@c] < 10 || .@uniq)) .@dup = 1;
-			}
-			if (!.@dup) .@s = .@c;
+		.@id = 0;
+		for (.@tries = 0; .@tries < 200 && !.@id; .@tries++) {
+			.@candidate = callsub(S_ChestPick, .@j, .@item);
+			.@duplicate = 0;
+			for (.@u = 0; .@u < 5; .@u++)
+				if (@aw_goid[.@u] == .@candidate) .@duplicate = 1;
+			if (!.@duplicate) .@id = .@candidate;
 		}
-		if (.@s < 0) return "err|Não foi possível sortear todos os afixos; nada foi cobrado.";
-		.@v = 1;
-		if (.p_max[.@s] > 0) {
-			.@v = rand(.p_min[.@s], .p_max[.@s]);
-			if (.p_kind[.@s] == 0) .@v = .@v * .@flat / 100;
-			else if (.p_kind[.@s] == 1) .@v = .@v * .@pct / 100;
-			.@v = .@v * .@vm / 100;
-			if (.p_cap[.@s] > 0 && .@v > .p_cap[.@s]) .@v = .p_cap[.@s];
-			if (.@v < 1) .@v = 1;
-		}
-		@aw_goid[.@j] = .p_id[.@s];
-		@aw_goval[.@j] = .@v;
-		.@grp[.@j] = .p_grp[.@s];
+		if (!.@id) return "err|Não foi possível sortear todos os afixos; nada foi cobrado.";
+		@aw_goid[.@j] = .@id;
+		@aw_goval[.@j] = callsub(S_ChestValue, .@id, .@chest);
 		.@rolled++;
 	}
 	if (.@rolled < 1) return "err|Não foi possível sortear afixos.";
 	if (!callsub(S_Swap, .@t, -1)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
 	return "ok|" + .@rolled + " afixo(s) sorteado(s); " + .@locked + " preservado(s).";
+
+// As caixas T1-T6 usam quatro pools por posição, independentes do Affix Forge.
+// O quinto espaço (adicionado pela Oficina) sorteia um dos quatro pools.
+S_ChestPick:
+	.@slot = getarg(0);
+	.@item = getarg(1);
+	if (.@slot >= 4) .@slot = rand(0, 3);
+	if (.@slot == 3) {
+		.@special = rand(1, 100);
+		if (.@special <= 5 && getiteminfo(.@item, ITEMINFO_EQUIPLEVELMIN) > 1) return 500;
+		if (.@special >= 6 && .@special <= 10) {
+			.@breakproof = callfunc("F_AffixBreakproofOption", .@item);
+			if (.@breakproof) return .@breakproof;
+		}
+	}
+	if (.@slot == 0) setarray .@pool[0], 3, 4, 5, 6, 7, 8;
+	else if (.@slot == 1) setarray .@pool[0], 17, 13, 19, 14, 166;
+	else if (.@slot == 2) setarray .@pool[0], 1, 9, 2, 10, 22, 20, 21;
+	else setarray .@pool[0], 18, 15, 16, 24, 23, 170, 171, 166;
+	.@size = .@slot == 0 ? 6 : (.@slot == 1 ? 5 : (.@slot == 2 ? 7 : 8));
+	return .@pool[rand(.@size)];
+
+// Faixas copiadas das seis Equipment Chests ARPG; sem escala pelo nível do item.
+S_ChestValue:
+	.@id = getarg(0);
+	.@tier = getarg(1);
+	if (.@id == 185 || .@id == 186 || (.@id >= 501 && .@id <= 504)) return 0;
+	if (.@id >= 3 && .@id <= 8) {
+		setarray .@lo[1], 2, 4, 5, 8, 12, 20;
+		setarray .@hi[1], 4, 6, 10, 12, 20, 30;
+	} else if (.@id == 17 || .@id == 19) {
+		setarray .@lo[1], 5, 8, 10, 20, 25, 30;
+		setarray .@hi[1], 10, 15, 20, 40, 50, 70;
+	} else if (.@id == 1 || .@id == 2) {
+		setarray .@lo[1], 30, 50, 100, 200, 300, 1000;
+		setarray .@hi[1], 60, 90, 200, 300, 500, 2000;
+	} else if (.@id == 22) {
+		setarray .@lo[1], 3, 5, 8, 10, 15, 20;
+		setarray .@hi[1], 6, 8, 12, 15, 20, 30;
+	} else if (.@id == 20 || .@id == 21) {
+		setarray .@lo[1], 10, 15, 20, 30, 40, 50;
+		setarray .@hi[1], 20, 30, 40, 50, 60, 100;
+	} else if (.@id == 18) {
+		setarray .@lo[1], 3, 5, 10, 12, 15, 30;
+		setarray .@hi[1], 7, 10, 15, 20, 25, 50;
+	} else if (.@id == 24) {
+		setarray .@lo[1], 2, 3, 4, 5, 5, 10;
+		setarray .@hi[1], 4, 6, 10, 10, 10, 20;
+	} else if (.@id == 23) {
+		setarray .@lo[1], 2, 3, 4, 5, 10, 15;
+		setarray .@hi[1], 4, 6, 10, 15, 12, 20;
+	} else if (.@id == 9 || .@id == 10) {
+		setarray .@lo[1], 4, 4, 5, 8, 10, 10;
+		setarray .@hi[1], 6, 6, 10, 12, 15, 20;
+	} else if (.@id == 13 || .@id == 14 || .@id == 166) {
+		setarray .@lo[1], 4, 5, 5, 7, 10, 10;
+		setarray .@hi[1], 6, 7, 10, 12, 15, 20;
+	} else if (.@id == 15) {
+		setarray .@lo[1], 1, 2, 3, 3, 5, 5;
+		setarray .@hi[1], 2, 3, 5, 5, 5, 10;
+	} else if (.@id == 16 || .@id == 170 || .@id == 171) {
+		setarray .@lo[1], 3, 3, 4, 5, 5, 5;
+		setarray .@hi[1], 5, 6, 8, 10, 15, 15;
+	} else if (.@id == 500) {
+		setarray .@lo[1], 2, 4, 6, 8, 10, 12;
+		setarray .@hi[1], 5, 8, 12, 16, 20, 25;
+	} else return 0;
+	return rand(.@lo[.@tier], .@hi[.@tier]);
 
 S_Reply:
 	.@req = getarg(0);

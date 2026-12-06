@@ -20,6 +20,12 @@ Janela nativa em `patches/AffixWorkshop.{js,html,css}`, integrada ao build por
   4 afixos travados, que SUBSTITUI o preço base (não soma). Configurações
   antigas de 8 campos usam os preços padrão de trava; as de 13 campos (versão
   com adicionais) são convertidas para base + adicional até um GM salvar.
+- O Reroll deriva a faixa do nível base exigido pelo item: 1–30=T1, 31–60=T2,
+  61–99=T3, 100–150=T4, 151–199=T5, 200+=T6. Usa os pools por espaço e as
+  faixas numéricas das caixas ARPG, sem seleção manual nem escala do Forge.
+  A redução de nível via afixo não afeta `ITEMINFO_EQUIPLEVELMIN`.
+- Reroll recusa slots costume (topo, meio, baixo e capa), no cliente e no
+  servidor. As outras operações da Oficina continuam aceitando esses itens.
 - Extração seletiva destrói o equipamento, guarda os afixos marcados no banco
   da conta e cobra o preço configurado por afixo selecionado.
 - Aplicar um afixo do banco consome uma unidade da rolagem e cobra o preço
@@ -71,8 +77,8 @@ O banco é listado em páginas de 12 pilhas para manter as respostas curtas.
 `config <sete preços> <limite> <quatro preços de trava>` só aceita GM 99 e grava todos os campos em uma
 única chave global `aw.config` do mod store. `status` informa preços, limite e
 permissão para que o cliente mostre o botão Admin somente ao GM. `reroll`
-aceita uma máscara de 5 bits indicando os espaços travados; a forma antiga sem
-máscara continua funcionando durante a atualização do cliente.
+aceita uma máscara de 5 bits indicando os espaços travados. O servidor deriva a
+faixa do nível base do item; pedidos antigos com um perfil manual são recusados.
 
 ## Limite do teste local
 

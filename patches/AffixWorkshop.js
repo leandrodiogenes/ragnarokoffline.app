@@ -146,7 +146,7 @@ function requestSignature(item) {
     try {
       const parts = String(await ask(CMD, `signature ${slot}`, 8000)).split('|');
       if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'O servidor não respondeu à consulta.');
-      const [replySlot, replyId, fingerprint, data] = (parts[1] || '').split(':');
+      const [replySlot, replyId, fingerprint, data, baseLevel] = (parts[1] || '').split(':');
       if (+replySlot !== slot || +replyId !== id) throw Error('O item mudou de espaço no inventário. Atualize a lista.');
       if (!Number.isInteger(+fingerprint) || +fingerprint < 0) throw Error('Assinatura inválida do servidor.');
       const options = (data || '').split('/').map(token => {
@@ -155,9 +155,10 @@ function requestSignature(item) {
         return oid > 0 ? { id: oid, value, param } : null;
       });
       if (options.length !== 5) throw Error('Afixos incompletos na resposta do servidor.');
+      if (!Number.isInteger(+baseLevel) || +baseLevel < 0) throw Error('Nível do equipamento ausente na resposta do servidor.');
       if (epoch !== signatureEpoch || +get(slot)?.ITID !== id) return;
       serverFingerprints.set(slot, { id, fingerprint: +fingerprint });
-      serverOptions.set(slot, { id, options });
+      serverOptions.set(slot, { id, options, baseLevel: +baseLevel });
     } catch (error) {
       if (epoch === signatureEpoch) signatureErrors.set(slot, `Não foi possível conferir ${name(item)}: ${error.message}`);
     } finally {
@@ -213,6 +214,7 @@ function hookInventory() {
   inventoryHookedUI = ui;
 }
 function gear(item) { return [4, 5, 12].includes(+item.type) && item.IsIdentified && !item.IsEquipped; }
+function costume(item) { return !!((Number(item?.location) || 0) & 0x3c00); }
 function scroll(item) { return item.ITID >= SCROLL_FIRST && item.ITID <= SCROLL_LAST; }
 function get(index) { return inventory().find(item => item.index === index) || null; }
 function wanted(item) { return opts(item).filter(o => o && desired.ids.includes(o.id)).length; }
@@ -276,6 +278,10 @@ function protectedHelp(item) {
     : `${name(item)} é de aluguel e fica protegido.`;
 }
 function selectItem(item, chosenRole = activeRole) {
+  if (mode === 'reroll' && costume(item)) {
+    setMessage('Não é possível fazer reroll em itens costume.', true);
+    return;
+  }
   if (protectedReason(item)) {
     setMessage(protectedHelp(item), true);
     return;
@@ -349,6 +355,7 @@ function initInventoryDrop() {
 function visibleItems() {
   const q = search.trim().toLocaleLowerCase('pt-BR');
   let items = inventory().filter(item => mode === 'convert' ? scroll(item) : gear(item));
+  if (mode === 'reroll') items = items.filter(item => !costume(item));
   if (mode === 'extract' || mode === 'apply') items = items.filter(item => item.ITID !== 55100);
   if (mode === 'extract' || mode === 'remove' || mode === 'reroll') items = items.filter(item => count(item));
   if (filter === 'affixed') items = items.filter(item => count(item));
@@ -541,16 +548,20 @@ function plan() {
       detail: `${optName(moving)} → ${name(t)}. ${placement.effect}`, warning: 'Uma unidade desta rolagem será consumida do banco.' };
   }
   if (mode === 'reroll') {
+    if (costume(t)) return { help: 'Não é possível fazer reroll em itens costume.' };
     const current = opts(t), total = current.filter(Boolean).length;
     if (!total) return { help: 'Esse item não tem afixos para sortear novamente.' };
     if (current.some((o, i) => !o && (lockMask & (1 << i)))) return { help: 'Um espaço travado ficou vazio. Escolha os afixos novamente.' };
     const locked = current.filter((o, i) => o && (lockMask & (1 << i)));
     if (locked.length > 4) return { help: 'É possível travar no máximo quatro afixos.' };
     if (locked.length === total) return { help: 'Todos os afixos estão travados. Destrave ao menos um para sortear.' };
+    const baseLevel = serverOptions.get(t.index)?.baseLevel;
+    if (!Number.isInteger(baseLevel)) return { help: 'Aguarde a consulta do nível base do equipamento.' };
+    const tier = baseLevel <= 30 ? 1 : baseLevel <= 60 ? 2 : baseLevel <= 99 ? 3 : baseLevel <= 150 ? 4 : baseLevel <= 199 ? 5 : 6;
     const totalCost = locked.length ? lockCosts[locked.length] : prices.reroll;
     return { op: `reroll ${t.index} ${fp(t)} ${lockMask}`, title: 'Sortear novamente',
       cost: `${totalCost.toLocaleString('pt-BR')} zeny`,
-      detail: `${total - locked.length} afixo(s) serão sorteados; ${locked.length} travado(s) permanecerão no item${locked.length ? `: ${locked.map(optName).join(' • ')}` : '.'}`,
+      detail: `Nível base requerido ${baseLevel} → faixa T${tier}. ${total - locked.length} afixo(s) serão sorteados; ${locked.length} travado(s) permanecerão no item${locked.length ? `: ${locked.map(optName).join(' • ')}` : '.'}`,
       warning: 'O resultado dos afixos não travados só será conhecido depois da operação.' };
   }
   if (mode === 'remove') {
