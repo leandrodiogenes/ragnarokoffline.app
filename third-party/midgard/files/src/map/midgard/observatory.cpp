@@ -4,16 +4,23 @@
 
 #include "observatory.hpp"
 
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <map>
 #include <string>
 #include <tuple>
+#include <vector>
 
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
 #include <common/timer.hpp>
 
 #include "../autocaca/autocaca.hpp"
+#include "../clif.hpp"
+#include "../itemdb.hpp"
 #include "../log.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
@@ -224,6 +231,10 @@ void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const i
 			break;
 	}
 	add(sd, "item", type_name(log_type), std::to_string(it->nameid), 1, amount);
+	if (log_type == LOG_TYPE_PICKDROP_PLAYER && amount > 0) {
+		const item_data* id = itemdb_search(it->nameid);
+		add(sd, "loot", "", "", amount, id != nullptr ? static_cast<int64>(pc_modifysellvalue(&sd, id->value_sell)) * amount : 0);
+	}
 }
 
 void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job) {
@@ -251,6 +262,109 @@ void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script) {
 	const bool mvp = md.get_bosstype() == BOSSTYPE_MVP;
 	const bool summoned = md.spawn == nullptr;
 	add(*sd, "kill", mvp ? (summoned ? "mvp_summon" : "mvp") : (summoned ? "summon" : "mob"), std::to_string(md.mob_id), 1, 0);
+}
+
+// ------------------------------------------------------------------ janela (@obsui)
+
+namespace {
+
+std::string json_str(const char* in) {
+	std::string out = "\"";
+	for (; in != nullptr && *in != '\0'; ++in) {
+		const unsigned char c = static_cast<unsigned char>(*in);
+		if (c == '"' || c == '\\') {
+			out += '\\';
+			out += *in;
+		} else if (c < 0x20 || c > 0x7e) {
+			char buf[8];
+			std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+			out += buf;
+		} else
+			out += *in;
+	}
+	return out + "\"";
+}
+
+/// Resultado como [[...],[...]]; as primeiras `text` colunas são texto e o resto é número.
+bool json_rows(const std::string& sql, size_t cols, size_t text, std::string& out) {
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, sql.c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	out += "[";
+	for (bool first = true; SQL_SUCCESS == Sql_NextRow(mmysql_handle); first = false) {
+		out += first ? "[" : ",[";
+		for (size_t i = 0; i < cols; ++i) {
+			char* data = nullptr;
+			Sql_GetData(mmysql_handle, i, &data, nullptr);
+			out += i ? "," : "";
+			out += i < text ? json_str(data) : std::string(data != nullptr ? data : "0");
+		}
+		out += "]";
+	}
+	Sql_FreeResult(mmysql_handle);
+	out += "]";
+	return true;
+}
+
+void reply(const int32 fd, const char* req, const std::string& payload) {
+	if (fd == 0) {  // comando rodado por script (testes): sem cliente para responder
+		ShowInfo("Midgard obsui: %s\n", payload.c_str());
+		return;
+	}
+	constexpr size_t CHUNK = 180;
+	const size_t parts = std::max<size_t>(1, (payload.size() + CHUNK - 1) / CHUNK);
+	for (size_t i = 0; i < parts; ++i)
+		clif_displaymessage(fd, (std::string("@@reply ") + req + " " + std::to_string(i + 1) + "/" + std::to_string(parts) + " "
+			+ payload.substr(i * CHUNK, CHUNK)).c_str());
+}
+
+}  // namespace
+
+int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) {
+	char req[16] = "", verb[8] = "", mode = 't';
+	long long since = 0;
+	uint32 chr = 0;
+	if (sd == nullptr || message == nullptr || std::sscanf(message, "%15[0-9] %7s %lld %c %u", req, verb, &since, &mode, &chr) < 2)
+		return -1;
+	if (std::strcmp(verb, "get") != 0) {
+		reply(fd, req, "err|Pedido desconhecido.");
+		return 0;
+	}
+	if (!ready()) {
+		reply(fd, req, "err|O Midgard está desligado; veja o log do servidor.");
+		return 0;
+	}
+	const t_tick start = gettick_nocache();
+	observatory_flush();
+	const std::string account = std::to_string(sd->status.account_id);
+	std::string where = " FROM `midgard_metric_hour` WHERE "
+		+ (chr != 0 ? "`char_id` = " + std::to_string(chr) : "`char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` = " + account + ")")
+		+ " AND `account_id` = " + account
+		+ " AND `hour` >= DATE_ADD('1970-01-01 00:00:00', INTERVAL " + std::to_string(std::max(0LL, since)) + " SECOND)"
+		+ (mode == 'a' ? " AND `auto` = 1" : mode == 'm' ? " AND `auto` = 0" : "");
+	std::string out = std::string("ok|{\"on\":") + (g_on ? "1" : "0") + ",\"chars\":";
+	bool ok = json_rows("SELECT `name`, `char_id` FROM `char` WHERE `account_id` = " + account + " ORDER BY `char_num`", 2, 1, out);
+	// mapa, min. auto, min. manual, abates, MVPs, EXP base, EXP classe, zeny de monstro, loot, mortes
+	out += ",\"maps\":";
+	ok = ok && json_rows("SELECT `map`, SUM(IF(`metric`='online' AND `auto`=1,`qty`,0)), SUM(IF(`metric`='online' AND `auto`=0,`qty`,0)),"
+		" SUM(IF(`metric`='kill',`qty`,0)), SUM(IF(`metric`='kill' AND `kind` IN ('mvp','mvp_summon'),`qty`,0)),"
+		" SUM(IF(`metric`='exp' AND `kind`='base',`amount_in`,0)), SUM(IF(`metric`='exp' AND `kind`='job',`amount_in`,0)),"
+		" SUM(IF(`metric`='zeny' AND `kind`='monster',`amount_in`,0)), SUM(IF(`metric`='loot',`amount_in`,0)),"
+		" SUM(IF(`metric`='death',`qty`,0))" + where
+		+ " AND `metric` IN ('online','kill','exp','zeny','loot','death') GROUP BY `map` ORDER BY 2 DESC, 3 DESC LIMIT 400", 10, 1, out);
+	// métrica, tipo, detalhe, transações, entrou, saiu (banco é transferência)
+	out += ",\"money\":";
+	ok = ok && json_rows("SELECT `metric`, `kind`, `detail`, SUM(`qty`), SUM(`amount_in`), SUM(`amount_out`)" + where
+		+ " AND `metric` IN ('zeny','cash') AND `kind` <> 'bank' GROUP BY 1, 2, 3 ORDER BY SUM(`amount_in` + `amount_out`) DESC LIMIT 200", 6, 3, out);
+	out += ",\"mobs\":";
+	ok = ok && json_rows("SELECT `kind`, `detail`, SUM(`qty`)" + where
+		+ " AND `metric` = 'kill' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100", 3, 1, out);
+	reply(fd, req, ok ? out + "}" : "err|Não consegui ler os dados; veja o log do servidor.");
+	const t_tick ms = DIFF_TICK(gettick_nocache(), start);
+	if (ms > SLOW_FLUSH)
+		ShowWarning("Midgard: consulta da janela do Observatório levou %d ms.\n", static_cast<int32>(ms));
+	return 0;
 }
 
 kill_ignore_scope::kill_ignore_scope() { ++g_kill_ignore; }

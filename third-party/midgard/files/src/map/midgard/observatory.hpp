@@ -13,6 +13,7 @@
 //   exp     base, job                             mob ou other        ganhos      EXP / -
 //   death   mob, player, other                    id do monstro       mortes      -
 //   online  -                                     -                   minutos     -
+//   loot    -                                     -                   itens pegos valor de venda no NPC (com o bônus do personagem)
 //
 // 'bank' (depósito/saque) é transferência, não ganho. Movimentos de storage, troca, loja de
 // jogador e correio não entram em 'item'. "summon" = monstro que não veio de um spawn do mapa.
@@ -43,6 +44,10 @@ void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uin
 void obs_death(const map_session_data& sd, block_list* src);
 /// `sd` = quem o rAthena considera dono do abate (first_sd em mob_dead).
 void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script);
+
+/// @obsui <pedido> get <desde, epoch em s> <a|m|t> <char id ou 0>: dados da janela, em JSON,
+/// só da conta de quem pede. a = Auto Caça, m = manual, t = tudo.
+int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message);
 
 /// Enquanto existir, abates não contam (@killmonster).
 class kill_ignore_scope {

@@ -64,6 +64,17 @@ ACMD_FUNC(midgard)
 }
 ''')
 
+# @obsui: ponte da janela do Observatório.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(obsui)', 'ACMD_DEF(obsui), // Midgard: janela do Observatorio')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_obsui', '''
+/* @obsui -- janela do Observatorio. Marker: atcommand_midgard_obsui */
+#include "../map/midgard/observatory.hpp"
+ACMD_FUNC(obsui)
+{
+	return midgard::observatory_ui(fd, sd, message);
+}
+''')
+
 # Comandos de script para os NPCs nativos do Midgard (npc/native_mods/midgard/).
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_enabled', '''
 // Midgard (núcleo nativo)

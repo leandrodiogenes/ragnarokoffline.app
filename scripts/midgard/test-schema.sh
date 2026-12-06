@@ -75,6 +75,7 @@ run_map 4
 echo "  versão: $(sql "SELECT CONCAT(module,' v',version) FROM midgard_schema")"
 echo "== caso 5: flags, config e eventos pelos comandos de script (NPC de teste no OnInit)"
 sql "INSERT INTO midgard_config (module,cfg_key,value_int,version,updated_at) VALUES ('ligado','enabled',1,1,UTC_TIMESTAMP(3)),('teste','valor',42,1,UTC_TIMESTAMP(3));"
+sql "INSERT INTO ragnarok.char (char_id,account_id,name) VALUES (5,0,'Teste'); INSERT INTO midgard_metric_hour VALUES (UTC_TIMESTAMP(),0,5,'kill','mob','1002','prt_fild08',1,7,0,0),(UTC_TIMESTAMP(),0,5,'zeny','script','NPC \"x\"','prontera',0,1,0,500),(UTC_TIMESTAMP(),9,9,'kill','mob','1','outra_conta',0,99,0,0);"
 cat <<'NPC' | slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/test && cat > /rathena/npc/test/midgard_test.txt && echo "npc: npc/test/midgard_test.txt" >> /rathena/conf/import/map_conf.txt'
 -	script	MidgardTest	-1,{
 OnInit:
@@ -92,6 +93,7 @@ OnInit:
 	debugmes "MGT valor_apos_set=" + midgard_config_int("teste","valor");
 	atcommand "@midgard enable teste";
 	atcommand "@midgard enable naoexiste";
+	atcommand "@obsui 1 get 0 t 0";
 	debugmes "MGT modulo_desconhecido=" + midgard_enabled("naoexiste");
 	atcommand "@midgard enable observatory";
 	debugmes "MGT observatory=" + midgard_enabled("observatory");
@@ -102,7 +104,7 @@ NPC
 # NPC do teste in-game (test-item-npc.txt): aqui só valida sintaxe e carga.
 slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/midgard_item.txt && echo "npc: npc/test/midgard_item.txt" >> /rathena/conf/import/map_conf.txt' < "$HERE/test-item-npc.txt"
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
-slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_' | head -30" | sed 's/^/  [5] /'
+slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_|obsui' | head -40" | sed 's/^/  [5] /'
 bad=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' | grep -vE 'MGT' | head -15")
 if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi
 echo "  eventos test.*:$(sql "SELECT GROUP_CONCAT(CONCAT(event_type,'|',source,'|',char_id,'|',payload) SEPARATOR ' ; ') FROM midgard_event WHERE event_type LIKE 'test.%'")"
