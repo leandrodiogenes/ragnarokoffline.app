@@ -84,14 +84,18 @@ function showAffixTooltip(anchor, o) {
     const [tier, low, high, kind, cap] = data.forge;
     tip.append(el('b', '', 'Affix Forge'));
     tip.append(el('div', '', `Raridade no pool: ${tierNames[tier] || 'desconhecida'}`));
-    tip.append(el('div', '', `Faixa base: ${low}–${high}${kind === 0 ? ' • escala com o nível' : kind === 1 ? ' • escala percentual' : ''}`));
-    tip.append(el('div', '', cap ? `Cap configurado: ${optName({ ...o, value: cap })}` : 'Sem cap absoluto configurado'));
+    if (low === 0 && high === 0) {
+      tip.append(el('div', '', 'Efeito fixo (sem valor aleatório)'));
+    } else {
+      tip.append(el('div', '', `Faixa base: ${low}–${high}${kind === 0 ? ' • escala com o nível' : kind === 1 ? ' • escala percentual' : ''}`));
+      tip.append(el('div', '', cap ? `Cap configurado: ${optName({ ...o, value: cap })}` : 'Sem cap absoluto configurado'));
+    }
   }
   const chests = Array.from({ length: 6 }, (_, i) => ({ tier: i + 1, range: data[`T${i + 1}`] })).filter(x => x.range);
   if (chests.length) {
     tip.append(el('b', '', 'Caixas ARPG'));
     const grid = el('div', 'aw-tip-ranges');
-    for (const x of chests) grid.append(el('span', '', `T${x.tier}: ${x.range[0]}–${x.range[1]}`));
+    for (const x of chests) grid.append(el('span', '', x.range[0] === 0 && x.range[1] === 0 ? `T${x.tier}: efeito fixo` : `T${x.tier}: ${x.range[0]}–${x.range[1]}`));
     tip.append(grid);
   }
   tip.append(el('small', '', 'A origem da rolagem deste item não é registrada.'));

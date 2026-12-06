@@ -547,6 +547,7 @@ S_Reroll:
 			if (.tc[.@tier] < 1) continue;
 			.@c = .ti[(.@tier - 1) * 400 + rand(.tc[.@tier])];
 			if (.p_type[.@c] && .p_type[.@c] != .@ty) continue;
+			if ((.p_id[.@c] == 185 || .p_id[.@c] == 186 || (.p_id[.@c] >= 501 && .p_id[.@c] <= 504)) && .p_id[.@c] != callfunc("F_AffixBreakproofOption", .@item)) continue;
 			.@dup = 0;
 			for (.@u = 0; .@u < 5; .@u++) {
 				if (@aw_goid[.@u] == .p_id[.@c]) .@dup = 1;
