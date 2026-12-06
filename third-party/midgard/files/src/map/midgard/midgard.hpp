@@ -80,6 +80,32 @@ std::string item_uid(map_session_data* sd, int32 idx);
 /// Posição na mochila do item com esse unique_id, ou -1 (0 nunca casa).
 int32 item_index_by_uid(map_session_data* sd, uint64 uid);
 
+// ------------------------------------------------------------------ proveniência (M0-15)
+//
+// Um não-empilhável que entra na mochila SEM unique_id está nascendo; com id, só mudou de lugar.
+// Com o módulo 'origin' ligado, o nascimento vai para `midgard_item_origin`:
+//   mob_drop, mvp, steal (ref = mob) | ground (chão, sem monstro) | npc_shop | cash_shop | gm
+//   script (detail = NPC, ou ref = item usado, ex.: caixa) | quest | craft | barter | mail
+//   vendor_bot (loja de rua da população) | other
+// Sem linha = desconhecido (legado ou transferência de item sem id).
+// ATENÇÃO: NPC que recria o item (delitemidx + getitem*) aparece como 'script' com o nome dele.
+
+/// Contexto de quem está entregando o item (pilha por escopo; vale para PICKDROP_PLAYER).
+class origin_scope {
+public:
+	origin_scope(const char* origin, int32 ref);
+	~origin_scope();
+	origin_scope(const origin_scope&) = delete;
+	origin_scope& operator=(const origin_scope&) = delete;
+
+private:
+	const char* prev_origin_;
+	int32 prev_ref_;
+};
+
+/// Chamado pelo pc_additem quando o item da posição `idx` acabou de ganhar o unique_id.
+void item_born(map_session_data* sd, int32 idx, uint32 log_type);
+
 // ------------------------------------------------------------------ administração
 
 /// @midgard status | reload | flush | get <módulo> <chave> | set <módulo> <chave> <inteiro>

@@ -137,6 +137,41 @@ for marker, anchor, block in [
     text = text.replace(anchor, block, 1)
 script_cpp.write_text(text, encoding='utf-8', newline='\n')
 
+# Proveniência (M0-15): nascimento no pc_additem e contexto onde ainda se conhece o monstro.
+uid_line = ('\t\t\tsd->inventory.u.items_inventory[i].unique_id = item->unique_id ? '
+            'item->unique_id : pc_generate_unique_id(sd);\n')
+guid = '\tif (id->flag.guid && !item->unique_id)\n'
+take = '\tif ((flag = party_share_loot(p,sd,&fitem->item, fitem->first_get_charid))) {\n'
+steal = '\tflag = pc_additem(sd,&tmp_item,1,LOG_TYPE_PICKDROP_PLAYER);\n'
+loot = '\t\tif (party_share_loot(party_search(sd->status.party_id),\n\t\t\tsd, &ditem->item_data, sd->status.char_id) == 0\n'
+mvp = '\t\t\t\tif((temp = pc_additem(mvp_sd,&item,1,LOG_TYPE_PICKDROP_PLAYER)) != 0) {\n'
+include = '#include "midgard/midgard.hpp" // Midgard\n'
+for name, edits in {
+    'pc.cpp': [
+        (include, '#include "pc.hpp"\n', '#include "pc.hpp"\n' + include),
+        ('midgard_new = ', guid, '\tconst bool midgard_new = item->unique_id == 0; // Midgard: item nascendo\n' + guid),
+        ('midgard::item_born(', uid_line, uid_line
+         + '\t\tif (midgard_new && !itemdb_isstackable2(id))\n\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n'),
+        ('midgard_take(', take,
+         '\tmidgard::origin_scope midgard_take(fitem->mob_id ? "mob_drop" : "ground", fitem->mob_id); // Midgard\n' + take),
+        ('midgard_steal(', steal, '\tmidgard::origin_scope midgard_steal("steal", md->mob_id); // Midgard\n' + steal),
+    ],
+    'mob.cpp': [
+        (include, '#include "mob.hpp"\n', '#include "mob.hpp"\n' + include),
+        ('midgard_loot(', loot, '\t\tmidgard::origin_scope midgard_loot("mob_drop", md->mob_id); // Midgard\n' + loot),
+        ('midgard_mvp(', mvp, '\t\t\t\tmidgard::origin_scope midgard_mvp("mvp", md->mob_id); // Midgard\n' + mvp),
+    ],
+}.items():
+    path = server / 'src/map' / name
+    text = path.read_text(encoding='utf-8')
+    for marker, anchor, block in edits:
+        if marker in text:
+            continue
+        if text.count(anchor) != 1:
+            sys.exit(f'{name}: âncora não encontrada ou repetida: {anchor!r}')
+        text = text.replace(anchor, block, 1)
+    path.write_text(text, encoding='utf-8', newline='\n')
+
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(getitemuid', '''
 // Midgard: identidade e alteração de item no lugar (M0-14)
 BUILDIN_DEF(getitemuid, "i?"),

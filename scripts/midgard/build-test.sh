@@ -32,7 +32,7 @@ if [ "${1:-}" = "--full" ] || ! slim exec midgard-build test -f /src/rathena/con
     || { slim exec midgard-build tail -20 /tmp/configure.log; exit 1; }
 else
   echo "== enviando só o Midgard e o map.cpp"
-  (cd "$S" && tar -cf - rathena/src/map/midgard rathena/src/map/map.cpp rathena/src/map/script.cpp rathena/src/custom rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'tar -x -C /src'
+  (cd "$S" && tar -cf - rathena/src/map/midgard rathena/src/map/map.cpp rathena/src/map/script.cpp rathena/src/map/pc.cpp rathena/src/map/mob.cpp rathena/src/custom rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'tar -x -C /src'
 fi
 echo "== make map ($(date +%T))"
 slim exec midgard-build sh -c 'rm -f /tmp/make.rc'

@@ -32,8 +32,12 @@
 
 #include "../clif.hpp"
 #include "../itemdb.hpp"
+#include "../log.hpp"
 #include "../map.hpp"
+#include "../npc.hpp"
 #include "../pc.hpp"
+#include "../population_engine.hpp"
+#include "../script.hpp"
 
 namespace midgard {
 
@@ -122,6 +126,10 @@ const std::vector<s_step>& core_steps() {
 			" KEY `param` (`module`, `cfg_key`, `version`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		} },
+		{ 2, "detalhe da origem do item", {
+			"ALTER TABLE `midgard_item_origin`"
+			" ADD COLUMN IF NOT EXISTS `detail` varchar(64) CHARACTER SET ascii NOT NULL DEFAULT '' AFTER `origin_ref`",
+		} },
 	};
 	return steps;
 }
@@ -138,6 +146,19 @@ std::map<std::pair<std::string, std::string>, s_cfg> g_config;
 uint32 g_config_version = 0;
 std::vector<s_event> g_queue;
 uint32 g_opcounter = 0;
+
+struct s_origin {
+	uint64 unique_id = 0;
+	uint32 nameid = 0;
+	const char* origin = "other";
+	int32 ref = 0;
+	std::string detail;
+	uint32 account_id = 0, char_id = 0;
+	std::string map, created_at;
+};
+std::vector<s_origin> g_origins;
+const char* g_scope_origin = nullptr;
+int32 g_scope_ref = 0;
 
 // ------------------------------------------------------------------ utilidades
 
@@ -287,8 +308,32 @@ int64 insert_events(const s_event* events, size_t count) {
 	return static_cast<int64>(Sql_NumRowsAffected(mmysql_handle));
 }
 
+/// O nascimento mais recente vence: se o servidor cair antes de salvar o personagem, o contador
+/// de ids volta atrás e o mesmo unique_id nasce de novo em outro item.
+void flush_origins() {
+	if (!g_ready || g_origins.empty())
+		return;
+	std::string sql = "INSERT INTO `midgard_item_origin` (`unique_id`, `nameid`, `origin`, `origin_ref`, `detail`,"
+		" `account_id`, `char_id`, `map`, `created_at`) VALUES ";
+	for (size_t i = 0; i < g_origins.size(); ++i) {
+		const s_origin& o = g_origins[i];
+		sql += (i ? ",(" : "(") + std::to_string(o.unique_id) + "," + std::to_string(o.nameid) + ",'" + o.origin + "',"
+			+ std::to_string(o.ref) + ",'" + esc(o.detail) + "'," + std::to_string(o.account_id) + ","
+			+ std::to_string(o.char_id) + ",'" + esc(o.map) + "','" + o.created_at + "')";
+	}
+	sql += " ON DUPLICATE KEY UPDATE `nameid` = VALUES(`nameid`), `origin` = VALUES(`origin`), `origin_ref` = VALUES(`origin_ref`),"
+		" `detail` = VALUES(`detail`), `account_id` = VALUES(`account_id`), `char_id` = VALUES(`char_id`), `map` = VALUES(`map`),"
+		" `event_id` = NULL, `created_at` = VALUES(`created_at`)";
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, sql.c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		ShowError("Midgard: %u origem(ns) de item não gravada(s).\n", static_cast<uint32>(g_origins.size()));
+	}
+	g_origins.clear();
+}
+
 TIMER_FUNC(flush_timer) {
 	flush_events();
+	flush_origins();
 	return 0;
 }
 
@@ -359,9 +404,12 @@ void init() {
 }
 
 void final() {
-	if (g_ready)
+	if (g_ready) {
 		flush_events();
+		flush_origins();
+	}
 	g_queue.clear();
+	g_origins.clear();
 	g_ready = false;
 }
 
@@ -527,6 +575,78 @@ int32 item_index_by_uid(map_session_data* sd, uint64 uid) {
 	return -1;
 }
 
+// ------------------------------------------------------------------ proveniência
+
+origin_scope::origin_scope(const char* origin, int32 ref) : prev_origin_(g_scope_origin), prev_ref_(g_scope_ref) {
+	g_scope_origin = origin;
+	g_scope_ref = ref;
+}
+
+origin_scope::~origin_scope() {
+	g_scope_origin = prev_origin_;
+	g_scope_ref = prev_ref_;
+}
+
+void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
+	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY || !enabled("origin") || population_engine_is_population_pc(sd->id))
+		return;
+	s_origin o;
+	switch (log_type) {
+		case LOG_TYPE_PICKDROP_PLAYER:
+			if (g_scope_origin != nullptr) {
+				o.origin = g_scope_origin;
+				o.ref = g_scope_ref;
+			}
+			break;
+		case LOG_TYPE_NPC:     o.origin = "npc_shop"; break;
+		case LOG_TYPE_CASH:    o.origin = "cash_shop"; break;
+		case LOG_TYPE_COMMAND: o.origin = "gm"; break;
+		case LOG_TYPE_QUEST:   o.origin = "quest"; break;
+		case LOG_TYPE_PRODUCE: o.origin = "craft"; break;
+		case LOG_TYPE_BARTER:  o.origin = "barter"; break;
+		case LOG_TYPE_MAIL:    o.origin = "mail"; break;
+		case LOG_TYPE_VENDING: o.origin = "vendor_bot"; break;
+		case LOG_TYPE_SCRIPT:
+			o.origin = "script";
+			if (sd->st != nullptr && fake_nd != nullptr && sd->st->oid == fake_nd->id) {
+				o.ref = static_cast<int32>(sd->itemid);
+				o.detail = "item";
+			} else if (sd->st != nullptr) {
+				npc_data* nd = map_id2nd(sd->st->oid);
+				if (nd != nullptr)
+					o.detail = nd->exname;
+			}
+			break;
+		// Transferência de item legado sem id: a origem continua desconhecida.
+		case LOG_TYPE_NONE:
+		case LOG_TYPE_TRADE:
+		case LOG_TYPE_STORAGE:
+		case LOG_TYPE_GSTORAGE:
+		case LOG_TYPE_AUCTION:
+		case LOG_TYPE_BUYING_STORE:
+			return;
+		default:
+			break;
+	}
+	for (char& c : o.detail)
+		if (c < 0x20 || c > 0x7e)
+			c = '?';
+	if (o.detail.size() > 64)
+		o.detail.resize(64);
+	const item& it = sd->inventory.u.items_inventory[idx];
+	s_event actor;
+	fill_actor(actor, sd);
+	o.unique_id = it.unique_id;
+	o.nameid = it.nameid;
+	o.account_id = actor.account_id;
+	o.char_id = actor.char_id;
+	o.map = actor.map;
+	o.created_at = utc_ms(now_ms());
+	g_origins.push_back(std::move(o));
+	if (g_origins.size() >= FLUSH_AT)
+		flush_origins();
+}
+
 // ------------------------------------------------------------------ @midgard
 
 int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
@@ -562,6 +682,7 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	}
 	if (!std::strcmp(cmd, "flush")) {
 		size_t w = flush_events();
+		flush_origins();
 		std::snprintf(out, sizeof(out), "Midgard: %u evento(s) novo(s) gravado(s).", static_cast<uint32>(w));
 		clif_displaymessage(fd, out);
 		return 0;

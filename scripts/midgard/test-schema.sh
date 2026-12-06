@@ -14,6 +14,10 @@ cleanup() {
   slim network rm "$NET" >/dev/null 2>&1
 }
 trap cleanup EXIT
+# Sobras de uma rodada interrompida: só os dois nomes deste script, pelo ID (ver backup.sh).
+for id in $(slim ps -a --format '{{json .}}' | grep -E '"/midgard-test-(db|map)"' | grep -oE '"Id":"[0-9a-f]+"' | cut -d'"' -f4); do
+  slim rm -f -v "$id" >/dev/null 2>&1
+done
 slim network rm "$NET" >/dev/null 2>&1
 slim network create "$NET" >/dev/null
 
@@ -55,7 +59,10 @@ echo "  duplicata ignorada: $(sql "INSERT IGNORE INTO midgard_event (operation_i
 echo "== caso 3: banco com versão mais nova que o binário"
 sql "UPDATE midgard_schema SET version=99 WHERE module='core'"
 run_map 3
-sql "UPDATE midgard_schema SET version=1 WHERE module='core'"
+echo "== caso 3b: banco em v1 (como o do jogo em 2026-12-06) sobe para a versão atual sem perder linhas"
+sql "ALTER TABLE midgard_item_origin DROP COLUMN detail; INSERT INTO midgard_item_origin (unique_id,nameid,origin,created_at) VALUES (1,1201,'gm',UTC_TIMESTAMP(3)); UPDATE midgard_schema SET version=1 WHERE module='core'"
+run_map 3b
+echo "  v1 migrado: $(sql "SELECT CONCAT('v',(SELECT version FROM midgard_schema WHERE module='core'),' linhas=',COUNT(*),' detail=[',MAX(detail),']') FROM midgard_item_origin")"
 
 echo "== caso 4: script de remoção e nova subida"
 # Lido do repositório (o encadeamento exec|exec do docker-slim falha de vez em quando).
