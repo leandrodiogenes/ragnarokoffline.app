@@ -4,6 +4,14 @@ Read [README.md](README.md) first — its **Architecture** section is the real
 reference and this file does not replace it. What follows is the part that is
 easy to get wrong from inside the tree.
 
+When this checkout is used inside `ro-source`, the shared task backlog is in
+`../backlog/README.md`. Claude and Codex use `../backlog/cli.py` to read, create,
+claim and update the same tasks shown by its local web page. Read the epic before
+working on one of its tasks, and leave completed work in `review` with test steps
+for the user. For every implementation or fix request, follow the backlog routine
+in `../CLAUDE.md` even when the user did not mention the backlog: find or create
+the matching task, claim it if ready, and record follow-up work there.
+
 ## The one that will bite you: there are two RemoteClients, and we use the Rust one
 
 The asset server is
