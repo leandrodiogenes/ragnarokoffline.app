@@ -1,5 +1,8 @@
 :host{width:960px}
 #AffixWorkshop{position:relative;color:#e9e1d1;background:linear-gradient(#262a32,#1a1e25);border:1px solid #9b7b47;border-radius:8px;box-shadow:0 12px 32px #000b;font:12px Arial,sans-serif;overflow:hidden}
+#AffixWorkshop.aw-drop-over{outline:2px solid #7abafa;outline-offset:2px}
+#AffixWorkshop.aw-drop-over::after{content:'Solte o equipamento para selecionar';position:absolute;right:14px;bottom:42px;padding:5px 9px;border:1px solid #79befa;border-radius:5px;background:#203b53;color:#e7f4ff;box-shadow:0 3px 12px #0008;pointer-events:none;z-index:5}
+#AffixWorkshop.aw-drop-over .aw-picked[data-role]:hover{border-color:#9bd2ff;box-shadow:0 0 0 2px #78b9fa}
 #AffixWorkshop *{box-sizing:border-box}
 button,input,select{font:inherit}
 button{cursor:pointer;color:#eadfc8;background:#303741;border:1px solid #5b6066;border-radius:5px;padding:6px 9px}

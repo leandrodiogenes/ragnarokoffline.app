@@ -215,6 +215,7 @@ function wanted(item) { return opts(item).filter(o => o && desired.ids.includes(
 function itemPreview(item, label, danger = false, role = '') {
   const box = el(role ? 'button' : 'div', `aw-picked${danger && item ? ' danger' : ''}${role && activeRole === role ? ' active' : ''}`);
   if (role) {
+    box.dataset.role = role;
     box.type = 'button';
     box.title = `Escolher ${label.toLocaleLowerCase('pt-BR')} na lista`;
     box.addEventListener('click', () => { activeRole = role; draw(); });
@@ -287,6 +288,55 @@ function selectItem(item, chosenRole = activeRole) {
   optionSlot = -1; replaceSlot = -1; lockMask = 0;
   requestSignature(item);
   draw();
+}
+function draggedInventoryItem(event) {
+  let data = globalThis._OBJ_DRAG_;
+  if (!data && event?.dataTransfer) {
+    try { data = JSON.parse(event.dataTransfer.getData('Text')); } catch (_e) { return null; }
+  }
+  if (data?.type !== 'item' || data.from !== 'Inventory') return null;
+  const index = Number(data.data?.index);
+  const id = Number(data.data?.ITID);
+  const item = Number.isInteger(index) ? get(index) : null;
+  return item && item.ITID === id ? item : null;
+}
+function droppedRole(event) {
+  if (mode !== 'moveone' && mode !== 'moveall') return activeRole;
+  const role = event.target.closest?.('.aw-picked[data-role]')?.dataset.role;
+  return role === 'source' || role === 'target' ? role : activeRole;
+}
+function initInventoryDrop() {
+  const box = root().querySelector('#AffixWorkshop');
+  const clearDrop = () => box.classList.remove('aw-drop-over');
+  box.addEventListener('dragover', event => {
+    if (!draggedInventoryItem(event) || modalAction || !root().querySelector('.aw-bank-back').hidden || !root().querySelector('.aw-admin-back').hidden || !root().querySelector('.aw-help-back').hidden) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.dataTransfer.dropEffect = 'copy';
+    box.classList.add('aw-drop-over');
+  });
+  box.addEventListener('dragleave', event => { if (!box.contains(event.relatedTarget)) clearDrop(); });
+  box.addEventListener('drop', event => {
+    clearDrop();
+    const item = draggedInventoryItem(event);
+    if (!item || modalAction || !root().querySelector('.aw-bank-back').hidden || !root().querySelector('.aw-admin-back').hidden || !root().querySelector('.aw-help-back').hidden) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (mode === 'convert') { setMessage('A aba Converter aceita pergaminhos; escolha outra operação para usar equipamentos.', true); return; }
+    const state = window.affixState(item);
+    if (!state) { setMessage('Solte um equipamento do inventário.', true); return; }
+    if (state.blocked) { setMessage(protectedHelp(item) || `Não é possível usar ${name(item)}: ${state.blocked}.`, true); return; }
+    if (['extract', 'remove', 'reroll'].includes(mode) && !state.affixes) { setMessage('Esta operação exige um equipamento com afixos.', true); return; }
+    if (['extract', 'apply'].includes(mode) && item.ITID === 55100) { setMessage('Este equipamento não pode ser usado nesta operação.', true); return; }
+    const role = droppedRole(event);
+    selectItem(item, role);
+    if (mode === 'moveone' || mode === 'moveall') {
+      if (role === 'source' && targetIndex < 0) activeRole = 'target';
+      else if (role === 'target' && sourceIndex < 0) activeRole = 'source';
+      draw();
+    }
+  });
+  document.addEventListener('dragend', clearDrop, true);
 }
 function visibleItems() {
   const q = search.trim().toLocaleLowerCase('pt-BR');
@@ -856,6 +906,7 @@ globalThis.__affixWorkshop = window;
 window.init = function () {
   this._host.style.left = `${position.x}px`; this._host.style.top = `${position.y}px`;
   this.draggable('.aw-title');
+  initInventoryDrop();
   root().querySelector('.aw-close').addEventListener('click', () => this.close());
   root().querySelector('.aw-admin').addEventListener('click', openAdmin);
   root().querySelector('.aw-admin-close').addEventListener('click', hideAdmin);
@@ -882,6 +933,7 @@ window.init = function () {
 window.onAppend = function () { hookInventory(); draw(); };
 window.onKeyDown = function (event) { if (event.key === 'Escape') { if (!root().querySelector('.aw-help-back').hidden) hideHelp(); else if (!root().querySelector('.aw-admin-back').hidden) hideAdmin(); else if (!root().querySelector('.aw-bank-back').hidden) hideBankDialog(); else if (modalAction) hideModal(); else this.close(); return false; } return true; };
 window.onRemove = function () {
+  root().querySelector('#AffixWorkshop')?.classList.remove('aw-drop-over');
   ItemTooltip.hide(); hideAffixTooltip(); hideAdmin(); isAdmin = false;
   position.x = this._host.offsetLeft; position.y = this._host.offsetTop; position.save?.();
 };
