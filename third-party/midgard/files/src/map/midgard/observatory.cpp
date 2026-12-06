@@ -50,6 +50,7 @@ bool g_on = false;
 bool g_timer = false;
 bool g_full_warned = false;
 int32 g_kill_ignore = 0;
+uint32 g_transfer_char = 0;
 
 std::string current_hour() {
 	std::time_t t = std::time(nullptr);
@@ -72,9 +73,7 @@ std::string clean(const char* in, size_t max) {
 	return out;
 }
 
-void add(const map_session_data& sd, const char* metric, const char* kind, const std::string& detail, int64 qty, int64 amount) {
-	key_t_ key{ current_hour(), sd.status.account_id, sd.status.char_id, metric, kind, detail,
-		clean(map_mapid2mapname(sd.m), 16), autocaca_is_hunting(sd.status.char_id) };
+void add_row(key_t_ key, int64 qty, int64 amount) {
 	auto it = g_rows.find(key);
 	if (it == g_rows.end()) {
 		if (g_rows.size() >= MAX_ROWS) {
@@ -90,6 +89,11 @@ void add(const map_session_data& sd, const char* metric, const char* kind, const
 		it->second.in += amount;
 	else
 		it->second.out -= amount;
+}
+
+void add(const map_session_data& sd, const char* metric, const char* kind, const std::string& detail, int64 qty, int64 amount) {
+	add_row(key_t_{ current_hour(), sd.status.account_id, sd.status.char_id, metric, kind, detail,
+		clean(map_mapid2mapname(sd.m), 16), autocaca_is_hunting(sd.status.char_id) }, qty, amount);
 }
 
 bool counts(const map_session_data& sd) {
@@ -205,8 +209,21 @@ size_t observatory_flush() {
 // ------------------------------------------------------------------ ganchos
 
 void obs_zeny(const map_session_data& sd, uint32 log_type, int64 amount) {
+	// A marca vale para uma mudança só, mesmo que de valor zero.
+	const bool transfer = g_transfer_char != 0 && g_transfer_char == sd.status.char_id;
+	if (transfer)
+		g_transfer_char = 0;
 	if (amount != 0 && counts(sd))
-		add(sd, "zeny", type_name(log_type), script_source(sd, log_type), 1, amount);
+		add(sd, "zeny", transfer ? "bank" : type_name(log_type), script_source(sd, log_type), 1, amount);
+}
+
+void obs_transfer(const map_session_data& sd) {
+	g_transfer_char = sd.status.char_id;
+}
+
+void obs_account_zeny(uint32 account_id, int64 amount, const char* source) {
+	if (g_on && account_id != 0 && amount != 0)
+		add_row(key_t_{ current_hour(), account_id, 0, "zeny", "script", clean(source, 64), "", false }, 1, amount);
 }
 
 void obs_cash(const map_session_data& sd, uint32 log_type, int64 amount) {
@@ -327,7 +344,8 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 	uint32 chr = 0;
 	if (sd == nullptr || message == nullptr || std::sscanf(message, "%15[0-9] %7s %lld %c %u", req, verb, &since, &mode, &chr) < 2)
 		return -1;
-	if (std::strcmp(verb, "get") != 0) {
+	const bool diag = std::strcmp(verb, "diag") == 0;
+	if (!diag && std::strcmp(verb, "get") != 0) {
 		reply(fd, req, "err|Pedido desconhecido.");
 		return 0;
 	}
@@ -338,8 +356,28 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 	const t_tick start = gettick_nocache();
 	observatory_flush();
 	const std::string account = std::to_string(sd->status.account_id);
+	if (diag) {
+		int32 tz = 0;
+		std::sscanf(message, "%*s %*s %*d %d", &tz);
+		const std::string day = "DATE(DATE_ADD(`hour`, INTERVAL " + std::to_string(std::clamp(tz, -50400, 50400)) + " SECOND))";
+		// dia, zeny que entrou, que saiu, cash que entrou, que saiu, minutos online
+		std::string json = "ok|{\"days\":";
+		const bool done = json_rows("SELECT " + day + ", SUM(IF(`metric`='zeny',`amount_in`,0)), SUM(IF(`metric`='zeny',`amount_out`,0)),"
+			" SUM(IF(`metric`='cash',`amount_in`,0)), SUM(IF(`metric`='cash',`amount_out`,0)), SUM(IF(`metric`='online',`qty`,0))"
+			" FROM `midgard_metric_hour` WHERE (`char_id` = 0 OR `char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` = " + account + "))"
+			" AND `account_id` = " + account + " AND `metric` IN ('zeny','cash','online') AND `kind` <> 'bank'"
+			" AND `hour` >= DATE_ADD('1970-01-01 00:00:00', INTERVAL " + std::to_string(std::max(0LL, since)) + " SECOND)"
+			" GROUP BY 1 ORDER BY 1", 6, 1, json);
+		json += ",\"cfg\":{";
+		const std::pair<const char*, int64> limits[] = { { "min_days", 3 }, { "min_minutes", 600 }, { "inflation_pct", 50 }, { "farm_pct", 60 },
+			{ "cash_ratio", 200 }, { "workshop_seconds", 60 }, { "min_ops", 20 } };
+		for (const auto& [key, fallback] : limits)
+			json += (json.back() == '{' ? "\"" : ",\"") + std::string(key) + "\":" + std::to_string(config_int("diag", key, fallback));
+		reply(fd, req, done ? json + "}}" : "err|Não consegui ler os dados; veja o log do servidor.");
+		return 0;
+	}
 	std::string where = " FROM `midgard_metric_hour` WHERE "
-		+ (chr != 0 ? "`char_id` = " + std::to_string(chr) : "`char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` = " + account + ")")
+		+ (chr != 0 ? "`char_id` = " + std::to_string(chr) : "(`char_id` = 0 OR `char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` = " + account + "))")
 		+ " AND `account_id` = " + account
 		+ " AND `hour` >= DATE_ADD('1970-01-01 00:00:00', INTERVAL " + std::to_string(std::max(0LL, since)) + " SECOND)"
 		+ (mode == 'a' ? " AND `auto` = 1" : mode == 'm' ? " AND `auto` = 0" : "");
@@ -352,7 +390,7 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 		" SUM(IF(`metric`='exp' AND `kind`='base',`amount_in`,0)), SUM(IF(`metric`='exp' AND `kind`='job',`amount_in`,0)),"
 		" SUM(IF(`metric`='zeny' AND `kind`='monster',`amount_in`,0)), SUM(IF(`metric`='loot',`amount_in`,0)),"
 		" SUM(IF(`metric`='death',`qty`,0))" + where
-		+ " AND `metric` IN ('online','kill','exp','zeny','loot','death') GROUP BY `map` ORDER BY 2 DESC, 3 DESC LIMIT 400", 10, 1, out);
+		+ " AND `map` <> '' AND `metric` IN ('online','kill','exp','zeny','loot','death') GROUP BY `map` ORDER BY 2 DESC, 3 DESC LIMIT 400", 10, 1, out);
 	// métrica, tipo, detalhe, transações, entrou, saiu (banco é transferência)
 	out += ",\"money\":";
 	ok = ok && json_rows("SELECT `metric`, `kind`, `detail`, SUM(`qty`), SUM(`amount_in`), SUM(`amount_out`)" + where

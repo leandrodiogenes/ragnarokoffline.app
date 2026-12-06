@@ -1020,6 +1020,7 @@ S_Ordem:
 	if (.@saldo + Zeny < .@total) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z (saldo do Mercado + mochila).";
 	.@doSaldo = min(.@saldo, .@total);
 	modstore_set "z." + .@aid, .@saldo - .@doSaldo;
+	midgard_transfer;  // reserva: vira gasto quando a ordem é atendida
 	Zeny -= .@total - .@doSaldo;
 	.@n = modstore_inc("m.or", 1);
 	modstore_set "o." + .@n, .@aid + "|" + replacestr(strcharinfo(0), "|", "/") + "|" + .@id + "|" + .@q + "|" + .@pr + "|" + gettimetick(2);
@@ -1083,12 +1084,14 @@ S_Zeny:
 	if (.@v < 1) return "err|Valor inválido.";
 	if (.@dep) {
 		if (Zeny < .@v) return "err|Você só tem " + callfunc("F_InsertComma", Zeny) + " z na mochila.";
+		midgard_transfer;
 		Zeny -= .@v;
 		modstore_set "z." + .@aid, .@s + .@v;
 		return "ok|Depositou " + callfunc("F_InsertComma", .@v) + " z no saldo do Mercado.";
 	}
 	if (.@s < .@v) return "err|O saldo do Mercado tem " + callfunc("F_InsertComma", .@s) + " z.";
 	if (Zeny + .@v > 2147483647) return "err|Zeny demais na mochila.";
+	midgard_transfer;
 	Zeny += .@v;
 	modstore_set "z." + .@aid, .@s - .@v;
 	return "ok|Retirou " + callfunc("F_InsertComma", .@v) + " z do saldo do Mercado.";
@@ -1174,6 +1177,7 @@ S_PlayerMarket:
 		.@total = .@u * .@pr;
 		.@aid = atoi(.@a$[0]);
 		modstore_inc "z." + .@aid, .@total;
+		midgard_account_zeny .@aid, .@total;
 		modstore_set "m.pago." + .@d$, .@pago + .@total;
 		modstore_inc "t." + .@d$ + ".in", .@total;
 		$@mce_DL[.@id] -= .@u * 100;
@@ -1212,6 +1216,7 @@ S_PlayerMarket:
 		.@dn = modstore_inc("m.dn", 1);
 		modstore_set "d." + .@aid + "." + .@dn, .@id + ":" + .@u + ":0:0:0:0:0:0:";
 		callsub S_Hist, .@aid, "O", .@id, .@u, .@pr;
+		midgard_account_zeny .@aid, -(.@u * .@pr);
 		if (.@q - .@u <= 0) modstore_delete .@key$;
 		else {
 			.@o$[3] = "" + (.@q - .@u);
@@ -1402,6 +1407,7 @@ S_BuyToWh:
 	.@doSaldo = min(.@saldo, .@total);
 	modstore_set "z." + .@aid, .@saldo - .@doSaldo;
 	Zeny -= .@total - .@doSaldo;
+	midgard_account_zeny .@aid, -.@doSaldo;  // a parte paga com o saldo
 	.@left = atoi(.@f$[1]) - .@q;
 	if (.@left <= 0) {
 		modstore_delete .@key$;

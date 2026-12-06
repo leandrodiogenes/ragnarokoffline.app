@@ -38,6 +38,11 @@ td small{color:#a9b8c3;margin-left:6px}
 .ob-flow span,.ob-flow b{position:relative}
 .ob-flow span{min-width:0;overflow-wrap:anywhere}
 .ob-flow b{white-space:nowrap;font-weight:normal}
+.ob-diag{padding:10px 12px;border-top:1px solid #262e37;line-height:1.5}
+.ob-diag:first-child{border-top:0}
+.ob-diag b{font-size:13px}.ob-diag em{float:right;font-style:normal;color:#a9b8c3}
+.ob-diag em.alert{color:#f5c26b;font-weight:bold}.ob-diag em.ok{color:#9ad8a0}
+.ob-diag div{margin-top:3px}.ob-diag small{color:#a9b8c3}
 .ob-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:40px;padding:6px 12px;color:#a9b8c3}
 .ob-footer button{padding:4px 8px;margin-left:4px}
 .ob-help-back{position:absolute;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:#000b;padding:16px}

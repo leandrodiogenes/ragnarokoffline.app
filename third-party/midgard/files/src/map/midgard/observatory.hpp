@@ -38,6 +38,12 @@ void observatory_config();
 size_t observatory_flush();
 
 void obs_zeny(const map_session_data& sd, uint32 log_type, int64 amount);
+/// A próxima mudança de zeny deste personagem é transferência dele para ele mesmo (ex.: depósito
+/// no saldo do Mercado): entra como 'bank', que não conta como ganho nem gasto.
+void obs_transfer(const map_session_data& sd);
+/// Ganho (> 0) ou gasto (< 0) da conta que não passou pelo zeny de um personagem: compra e venda
+/// pelo saldo do Mercado, mesmo offline. Fica em char_id 0.
+void obs_account_zeny(uint32 account_id, int64 amount, const char* source);
 void obs_cash(const map_session_data& sd, uint32 log_type, int64 amount);
 void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const item* it);
 void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job);
@@ -47,6 +53,7 @@ void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script);
 
 /// @obsui <pedido> get <desde, epoch em s> <a|m|t> <char id ou 0>: dados da janela, em JSON,
 /// só da conta de quem pede. a = Auto Caça, m = manual, t = tudo.
+/// @obsui <pedido> diag <desde> <fuso em s>: totais por dia e limites do diagnóstico.
 int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message);
 
 /// Enquanto existir, abates não contam (@killmonster).

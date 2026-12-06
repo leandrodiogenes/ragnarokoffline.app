@@ -316,4 +316,32 @@ BUILDIN_FUNC(setitemidx)
 	return SCRIPT_CMD_SUCCESS;
 }
 ''')
+
+# Observatório: dinheiro que o NPC guarda fora do personagem (saldo do Mercado).
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_transfer', '''
+// Midgard: Observatorio
+BUILDIN_DEF(midgard_transfer, ""),
+BUILDIN_DEF(midgard_account_zeny, "ii"),
+''')
+add_once(custom / 'script.inc', 'buildin_midgard_obs', '''
+/* Midgard: Observatorio. Marker: buildin_midgard_obs */
+#include "../map/midgard/observatory.hpp"
+
+/// midgard_transfer; -> a proxima mudanca de Zeny do jogador e transferencia, nao ganho/gasto
+BUILDIN_FUNC(midgard_transfer)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	if (sd != nullptr)
+		midgard::obs_transfer(*sd);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+/// midgard_account_zeny <account id>, <valor>; -> ganho (> 0) ou gasto (< 0) que nao passou pelo Zeny
+BUILDIN_FUNC(midgard_account_zeny)
+{
+	npc_data* nd = map_id2nd(st->oid);
+	midgard::obs_account_zeny(script_getnum(st, 2), script_getnum64(st, 3), nd != nullptr ? nd->exname : "");
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
 print('midgard aplicado em', server)

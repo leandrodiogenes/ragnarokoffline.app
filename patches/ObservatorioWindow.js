@@ -9,6 +9,7 @@ import Preferences from 'Core/Preferences.js';
 import { el, mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import DB from 'DB/DBManager.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { diagnose } from './ObservatorioDiag.js';
 import html from './ObservatorioWindow.html?raw';
 import css from './ObservatorioWindow.css?raw';
 
@@ -34,6 +35,7 @@ const prefs = Preferences.get('ObservatorioWindow', { x: 220, y: 90, days: 0, mo
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, warpTimer = null, keyControl = null;
 let data = null, chr = 0, epoch = 0, loading = false;
+let diag = null, diagError = '', diagLoading = false;
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
@@ -52,13 +54,41 @@ function time(min) { return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h
 function setMessage(text, error = false) { const box = $('.ob-message'); box.textContent = text; box.classList.toggle('error', error); }
 
 /** Começo do período no relógio do jogador; o servidor guarda por hora, em UTC. */
-function since() {
+function since(days = prefs.days) {
 	const d = new Date();
 	d.setHours(0, 0, 0, 0);
-	if (prefs.days > 0) d.setDate(d.getDate() - prefs.days + 1);
+	if (days > 0) d.setDate(d.getDate() - days + 1);
 	return Math.floor(d.getTime() / 1000);
 }
+function parse(text) {
+	const cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1));
+}
+function shape(raw) {
+	return {
+		on: raw.on,
+		chars: raw.chars.map(([name, id]) => ({ name, id })),
+		maps: raw.maps.map(([map, auto, manual, kills, mvps, exp, job, zeny, loot, deaths]) => ({ map, min: auto + manual, auto, manual, kills, mvps, exp, job, gain: zeny + loot, deaths })),
+		money: raw.money.map(([metric, kind, detail, qty, gain, spent]) => ({ metric, kind, detail, qty, gain, spent })),
+		mobs: raw.mobs.map(([kind, id, qty]) => ({ kind, id, qty }))
+	};
+}
+/** Sempre a conta inteira, 7 dias, automático e manual: não depende dos filtros. */
+async function refreshDiag() {
+	if (!ask || diagLoading) return;
+	diagLoading = true; diagError = '';
+	try {
+		const week = shape(parse(String(await ask(CMD, `get ${since(7)} t 0`, 12000))));
+		const raw = parse(String(await ask(CMD, `diag ${since(7)} ${-new Date().getTimezoneOffset() * 60}`, 12000)));
+		const days = raw.days.map(([, gain, spent, cashIn, cashOut, min]) => ({ gain, spent, cashIn, cashOut, min }));
+		diag = diagnose({ days, maps: week.maps.map(m => ({ ...m, map: mapName(m.map) })), money: week.money, cfg: raw.cfg });
+	} catch (error) { diagError = error.message; }
+	diagLoading = false;
+	if (win.__active && prefs.tab === 'diag') drawBody();
+}
 async function refresh(quiet = false) {
+	if (prefs.tab === 'diag') refreshDiag();
 	if (!ask) { if (!quiet) setMessage('Servidor indisponível.', true); return; }
 	const mine = ++epoch;
 	loading = true;
@@ -66,16 +96,7 @@ async function refresh(quiet = false) {
 	try {
 		const text = String(await ask(CMD, `get ${since()} ${prefs.mode} ${chr}`, 12000));
 		if (mine !== epoch) return;
-		const cut = text.indexOf('|');
-		if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
-		const raw = JSON.parse(text.slice(cut + 1));
-		data = {
-			on: raw.on,
-			chars: raw.chars.map(([name, id]) => ({ name, id })),
-			maps: raw.maps.map(([map, auto, manual, kills, mvps, exp, job, zeny, loot, deaths]) => ({ map, min: auto + manual, auto, manual, kills, mvps, exp, job, gain: zeny + loot, deaths })),
-			money: raw.money.map(([metric, kind, detail, qty, gain, spent]) => ({ metric, kind, detail, qty, gain, spent })),
-			mobs: raw.mobs.map(([kind, id, qty]) => ({ kind, id, qty }))
-		};
+		data = shape(parse(text));
 		loading = false;
 		if (win.__active) { setMessage(data.on ? '' : 'A medição está desligada. Ligue com @midgard enable observatory.', !data.on); draw(); }
 	} catch (error) {
@@ -163,13 +184,26 @@ function drawMobs() {
 	return table([{ label: 'Monstro' }, { label: 'Abates' }, { label: '% do total' }],
 		data.mobs.map(m => row([tag[m.kind] ? [mobName(m.id), el('small', '', tag[m.kind])] : mobName(m.id), fmt(m.qty), `${(m.qty / all * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`])));
 }
+function drawDiag() {
+	if (!diag) return empty(diagError || 'Analisando…');
+	const box = el('div'), label = { alert: 'Atenção', ok: 'Normal', unknown: 'Dados insuficientes' };
+	for (const r of diag) {
+		const item = el('div', 'ob-diag');
+		item.append(el('em', r.status, label[r.status]), el('b', '', r.title), el('div', '', r.value));
+		if (r.advice) item.append(el('div', '', r.advice));
+		item.append(el('small', '', `${r.limit} Base: ${r.sample}.`));
+		box.append(item);
+	}
+	return box;
+}
 function empty(text) { return el('div', 'ob-empty', text); }
 function drawBody() {
 	root().querySelectorAll('.ob-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === prefs.tab));
 	const body = $('.ob-body');
 	if (!data) { body.replaceChildren(empty(loading ? 'Carregando…' : 'Sem dados. Clique em ↻ para tentar de novo.')); return; }
-	body.replaceChildren(prefs.tab === 'zeny' || prefs.tab === 'cash' ? drawMoney(prefs.tab) : prefs.tab === 'mobs' ? drawMobs() : drawMaps());
+	body.replaceChildren(prefs.tab === 'zeny' || prefs.tab === 'cash' ? drawMoney(prefs.tab) : prefs.tab === 'mobs' ? drawMobs() : prefs.tab === 'diag' ? drawDiag() : drawMaps());
 	$('.ob-note').textContent = prefs.tab === 'maps' ? 'Loot = valor de venda no NPC, vendido ou não. Gastos não descontados.'
+		: prefs.tab === 'diag' ? 'Últimos 7 dias, conta inteira. Só informa; nada é alterado no jogo.'
 		: prefs.tab === 'mobs' ? 'Até 100 monstros mais abatidos.' : 'Passe o mouse numa linha para ver o número de transações.';
 }
 function draw() {
@@ -201,7 +235,7 @@ win.init = function () {
 		prefs[group] = group === 'days' ? Number(b.dataset.value) : b.dataset.value;
 		prefs.save?.(); draw(); refresh();
 	}));
-	root().querySelectorAll('.ob-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); $('.ob-body').scrollTop = 0; drawBody(); }));
+	root().querySelectorAll('.ob-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); $('.ob-body').scrollTop = 0; drawBody(); if (prefs.tab === 'diag') refreshDiag(); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.ob-key'), clear: $('.ob-key-clear'), theme: 'dark',
 		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }

@@ -148,6 +148,12 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`char_id`, `metric`, `hour`, `kind`, `detail`, `map`, `auto`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		} },
+		// Depósito no saldo do Mercado em 06/12/2026, gravado como gasto antes do obs_transfer().
+		{ 4, "corrige depósito contado como gasto", {
+			"UPDATE IGNORE `midgard_metric_hour` SET `kind` = 'bank' WHERE `char_id` = 150006 AND `metric` = 'zeny'"
+			" AND `hour` = '2026-12-06 20:00:00' AND `kind` = 'script' AND `detail` = 'mercado_ctrl'"
+			" AND `amount_in` = 0 AND `amount_out` = 35748333",
+		} },
 	};
 	return steps;
 }

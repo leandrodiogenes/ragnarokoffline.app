@@ -14,6 +14,8 @@ def apply(root: Path, rb: Path):
         name = f"ObservatorioWindow.{suffix}"
         shutil.copyfile(root / "patches" / name, dst / name)
 
+    shutil.copyfile(root / "patches/ObservatorioDiag.js", dst / "ObservatorioDiag.js")
+
     path = rb / "src/Engine/MapEngine.js"
     s = path.read_text(encoding="utf-8")
     s = add_after(s,

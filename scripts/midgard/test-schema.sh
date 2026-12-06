@@ -93,7 +93,9 @@ OnInit:
 	debugmes "MGT valor_apos_set=" + midgard_config_int("teste","valor");
 	atcommand "@midgard enable teste";
 	atcommand "@midgard enable naoexiste";
+	midgard_account_zeny 9, 5;
 	atcommand "@obsui 1 get 0 t 0";
+	atcommand "@obsui 2 diag 0 -10800";
 	debugmes "MGT modulo_desconhecido=" + midgard_enabled("naoexiste");
 	atcommand "@midgard enable observatory";
 	debugmes "MGT observatory=" + midgard_enabled("observatory");
