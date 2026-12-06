@@ -932,7 +932,7 @@ The client keeps what it has downloaded. After changing a table, see
   them is its hooks and actions: a push or a pull (`c:knockback`,
   `c:slide`), a dash, a line (`units_in_line` and `c:attack`), a field
   (`c:place_unit`). What no hook can reach is a request for a general one in
-  [the fork](https://github.com/Flux159/rathena), made on an issue first.
+  [the fork](https://github.com/leandrodiogenes/rathena), made on an issue first.
 - **`tick` hooks run every second for every player who has the skill.** Keep
   them short.
 - **A reused skill keeps the server's own checks for it**, the ones written
@@ -958,7 +958,7 @@ before the statuses' hooks change it (passives run first), whose
 `on_hit_taken` logs what the blow dealt in the end, and whose `tick` logs the
 character's statuses. The third-class-sampler's test works that way. Both
 examples' tests are in the rAthena fork's
-[`tools/lua-test`](https://github.com/Flux159/rathena/tree/ragnarokoffline/tools/lua-test),
+[`tools/lua-test`](https://github.com/leandrodiogenes/rathena/tree/ragnarokoffline/tools/lua-test),
 with a headless client that plays them against a local server.
 
 In game, a GM character can try it all at once: `@jobchange 4059` for a

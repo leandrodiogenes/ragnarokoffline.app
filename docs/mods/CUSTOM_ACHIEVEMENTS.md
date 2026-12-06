@@ -161,7 +161,7 @@ line are separated by **tabs**, as in every NPC script.
 character and `achievementinfo` reads it back, but neither completes the
 achievement, and this client's window does not show counters: compare it
 yourself and call `achievementcomplete`.
-[rAthena's script reference](https://github.com/Flux159/rathena/blob/ragnarokoffline/doc/script_commands.txt)
+[rAthena's script reference](https://github.com/leandrodiogenes/rathena/blob/ragnarokoffline/doc/script_commands.txt)
 lists all of them.
 
 An achievement with **only** `Dependents` (no targets, no condition) completes

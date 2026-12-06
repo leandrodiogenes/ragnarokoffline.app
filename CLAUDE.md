@@ -39,7 +39,7 @@ file.
 | Piece | Ours? | Where it runs | Symptoms it owns |
 |---|---|---|---|
 | [nebula](https://github.com/Flux159/nebula) | ours | host | the microVM will not boot; guest images; `NEBULA_MIN_VERSION` |
-| [rAthena](https://github.com/rathena/rathena) | upstream, built from our fork [Flux159/rathena](https://github.com/Flux159/rathena), vendored at `vendor/rathena` | in containers, in the VM | anything about rules: drops, refine, quests, NPCs, what a feature flag switches on |
+| [rAthena](https://github.com/rathena/rathena) | upstream, built from our fork [leandrodiogenes/rathena](https://github.com/leandrodiogenes/rathena), vendored at `vendor/rathena` | in containers, in the VM | anything about rules: drops, refine, quests, NPCs, what a feature flag switches on |
 | [roBrowserLegacy](https://github.com/MrAntares/roBrowserLegacy) | upstream, built from our fork [Flux159/roBrowserLegacy](https://github.com/Flux159/roBrowserLegacy), plus `patches/` | Chromium, in Electron | anything you can see: UI windows, sprites, packet parsing |
 | RemoteClient (Rust) | ours | host, `:3338` | file resolution, GRF decoding, the WS→TCP proxy |
 
@@ -59,7 +59,7 @@ server is never ported; we bring the platform it is tested on.
   default branch is `master`, a mirror of upstream, so GitHub suggests the wrong
   base. A PR against it picks up every upstream commit the fork hasn't merged
   (rathena#17 arrived with 67). Each fork's own `CLAUDE.md` says the same.
-- `ragnarokoffline` refuses force-pushes. Releases pin commits on it, so it only
+- `ragnarokoffline` must not be force-pushed. Releases pin commits on it, so it only
   moves forward, and newer upstream is **merged** in, never rebased.
 - Newer upstream comes in weekly, as pull requests that stop short of merging:
   [docs/UPSTREAM_SYNC.md](docs/UPSTREAM_SYNC.md).
@@ -108,7 +108,7 @@ A mod turns one on by shipping `db/extension_db.yml` (`Id`, `Enabled: true`,
 table. `@extensions` and `@extensioninfo <id>` show what's on in game.
 
 The full guide, for both adding one in the fork and using one from a mod, is
-[doc/extensions.md](https://github.com/Flux159/rathena/blob/ragnarokoffline/doc/extensions.md)
+[doc/extensions.md](https://github.com/leandrodiogenes/rathena/blob/ragnarokoffline/doc/extensions.md)
 in the fork. A mod that depends on an extension needs an app version whose
 pinned fork has it.
 

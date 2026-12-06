@@ -18,7 +18,7 @@ commits, with authors and reasons, that can become upstream pull requests.
 
 | | Fork | Upstream |
 |---|---|---|
-| server | [Flux159/rathena](https://github.com/Flux159/rathena) | [rathena/rathena](https://github.com/rathena/rathena) |
+| server | [leandrodiogenes/rathena](https://github.com/leandrodiogenes/rathena) | [rathena/rathena](https://github.com/rathena/rathena) |
 | client | [Flux159/roBrowserLegacy](https://github.com/Flux159/roBrowserLegacy) | [MrAntares/roBrowserLegacy](https://github.com/MrAntares/roBrowserLegacy) |
 
 Each has two branches that matter:
@@ -29,8 +29,8 @@ Each has two branches that matter:
 - **`ragnarokoffline` is ours.** It is an upstream commit plus our fixes, one
   commit per fix. This is what the app builds.
 
-`ragnarokoffline` refuses force-pushes and deletion (a repository ruleset named
-`ragnarokoffline-history`). That matters: every release pins a commit on it, and
+Do not force-push or delete `ragnarokoffline`. Every release pins a
+commit on it, and
 a rewritten branch would leave those commits on no branch at all, where GitHub
 may eventually discard them. So the branch only ever moves forward, and newer
 upstream comes in **by merging, never by rebasing**.
@@ -42,7 +42,7 @@ upstream comes in **by merging, never by rebasing**.
 ```
 #   name              url                                                commit                                    branch
 roBrowserLegacy   https://github.com/Flux159/roBrowserLegacy.git   <40-character commit>                     ragnarokoffline
-rathena           https://github.com/Flux159/rathena.git           <40-character commit>                     ragnarokoffline
+rathena           https://github.com/leandrodiogenes/rathena.git   <40-character commit>                     ragnarokoffline
 rathena-upstream  https://github.com/rathena/rathena.git           <the upstream commit that fork is based on>
 ```
 
@@ -71,7 +71,7 @@ because a moved rAthena pin changes the server as surely as a patch used to.
 ### In the forks
 
 Everything on `ragnarokoffline` past its upstream base is listed on GitHub:
-[rAthena](https://github.com/Flux159/rathena/compare/master...ragnarokoffline),
+[rAthena](https://github.com/leandrodiogenes/rathena/compare/master...ragnarokoffline),
 [roBrowserLegacy](https://github.com/Flux159/roBrowserLegacy/compare/master...ragnarokoffline).
 When they moved over in 1.2.5 they were:
 

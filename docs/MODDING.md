@@ -1754,7 +1754,7 @@ needs anything more than a mod:
 | A server setting from the allowlist | `conf/` | |
 | Switch on one of the fork's server extensions, or set its values | `db/extension_db.yml` | `@extensions` in game lists them; `@extensioninfo <id>` shows what one does |
 | How the client looks or behaves | `data/`, `System/`, `client/` | |
-| **A new kind of event, a new script command, a new action for `on_hit`, or anything outside a skill** (what a server status does, in `status.cpp`; how monsters think) | the server | A change to [our rAthena fork](https://github.com/Flux159/rathena), made once and then usable by every mod |
+| **A new kind of event, a new script command, a new action for `on_hit`, or anything outside a skill** (what a server status does, in `status.cpp`; how monsters think) | the server | A change to [our rAthena fork](https://github.com/leandrodiogenes/rathena), made once and then usable by every mod |
 
 That last row is the one to think about before asking for a server change:
 is it really new, or is it a formula (Lua) or a number (`db/`)? When it is

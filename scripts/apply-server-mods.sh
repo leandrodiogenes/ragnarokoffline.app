@@ -2,7 +2,7 @@
 # Apply our own additions to a rAthena checkout, in place.
 #
 # Fixes to rAthena itself are not here. They are commits on the `ragnarokoffline`
-# branch of Flux159/rathena, which is what config/VENDOR_PINS fetches, so they
+# branch of leandrodiogenes/rathena, which is what config/VENDOR_PINS fetches, so they
 # can be offered upstream as they are -- see docs/FORKS.md. What this adds is
 # ours alone: the crash trace, the population engine and its party-chat hook.
 # Run it after scripts/vendor-fetch.sh and before `docker build`.

@@ -1,7 +1,7 @@
 # Keeping the forks current with upstream
 
 A runbook for bringing new upstream commits into
-[Flux159/rathena](https://github.com/Flux159/rathena) and
+[leandrodiogenes/rathena](https://github.com/leandrodiogenes/rathena) and
 [Flux159/roBrowserLegacy](https://github.com/Flux159/roBrowserLegacy), written
 so an agent can run it on a schedule with no one watching. It extends
 [FORKS.md](FORKS.md) → *Taking a newer upstream*; read that first for the
@@ -20,7 +20,7 @@ merge. A person lands them, after playing the build.
 | open or update pull requests on the forks and on this repository | tag, or run `build.yml` |
 | run `images.yml` by hand on its own branch (review artifacts only) | edit `vendor/` and call it a fix |
 
-`ragnarokoffline` refuses force-pushes and every release pins a commit on it, so
+Never force-push `ragnarokoffline`: every release pins a commit on it, so
 a mistake pushed there is permanent. That is why the agent stops at a PR.
 
 ## Cadence
@@ -189,7 +189,7 @@ Both descriptions carry the same report:
 
 A weekly Claude Code routine (`/schedule`) —
 a scheduled cloud agent with this repository and both forks cloned — whose
-prompt is: *"Follow docs/UPSTREAM_SYNC.md for Flux159/rathena and
+prompt is: *"Follow docs/UPSTREAM_SYNC.md for leandrodiogenes/rathena and
 Flux159/roBrowserLegacy. Stop at pull requests."* It needs GitHub access that
 can push branches to both forks and open pull requests on all three
 repositories, and nothing more. Everything it does is reviewable before it
