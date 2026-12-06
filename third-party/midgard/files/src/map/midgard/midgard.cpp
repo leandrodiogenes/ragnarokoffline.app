@@ -1,0 +1,592 @@
+// Midgard -- núcleo nativo: schema, migrações, configuração e eventos.
+// Decisões: ro-source/docs/midgard/DECISIONS.md (DEC-03, DEC-07).
+//
+// Regras das migrações:
+//  - Cada passo tem uma versão e é idempotente (IF NOT EXISTS): DDL do MariaDB faz commit
+//    implícito, então um passo interrompido é refeito por inteiro no próximo boot.
+//  - A versão só é gravada depois de todos os comandos do passo darem certo.
+//  - Nunca editar um passo já publicado; mudanças entram como passo novo.
+//  - Banco com versão maior que a deste binário: o Midgard não liga (não rebaixa schema).
+//  - Desfazer o v1: sql-files/midgard/core_v1_down.sql (apaga só tabelas `midgard_*`).
+//
+// As consultas usam a conexão do próprio map-server (mmysql_handle) e são síncronas:
+// eventos frequentes devem ir por queue_event() (gravação em lote por timer).
+
+#include "midgard.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cinttypes>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <map>
+#include <utility>
+#include <vector>
+
+#include <common/showmsg.hpp>
+#include <common/sql.hpp>
+#include <common/strlib.hpp>
+#include <common/timer.hpp>
+
+#include "../clif.hpp"
+#include "../itemdb.hpp"
+#include "../map.hpp"
+#include "../pc.hpp"
+
+namespace midgard {
+
+namespace {
+
+constexpr const char* CORE = "core";
+constexpr t_tick FLUSH_INTERVAL = 10 * 1000;
+constexpr size_t FLUSH_AT = 500;          ///< fila com isso grava na hora
+constexpr size_t QUEUE_LIMIT = 20000;     ///< acima disso, novos eventos são recusados (log)
+
+struct s_step {
+	uint32 version;
+	const char* summary;
+	std::vector<const char*> statements;
+};
+
+const char* const SCHEMA_TABLE =
+	"CREATE TABLE IF NOT EXISTS `midgard_schema` ("
+	" `module` varchar(32) CHARACTER SET ascii NOT NULL,"
+	" `version` int unsigned NOT NULL,"
+	" `applied_at` datetime NOT NULL,"
+	" PRIMARY KEY (`module`)"
+	") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+const std::vector<s_step>& core_steps() {
+	static const std::vector<s_step> steps = {
+		{ 1, "eventos, origem de item e configuração", {
+			// Journal de eventos. operation_id é único: repetir a mesma operação não grava duas vezes.
+			// created_at em UTC. payload é JSON (LONGTEXT validado).
+			"CREATE TABLE IF NOT EXISTS `midgard_event` ("
+			" `event_id` bigint unsigned NOT NULL AUTO_INCREMENT,"
+			" `operation_id` varchar(64) CHARACTER SET ascii NOT NULL,"
+			" `event_type` varchar(48) CHARACTER SET ascii NOT NULL,"
+			" `source` varchar(32) CHARACTER SET ascii NOT NULL,"
+			" `account_id` int unsigned NOT NULL DEFAULT '0',"
+			" `char_id` int unsigned NOT NULL DEFAULT '0',"
+			" `map` varchar(16) CHARACTER SET ascii NOT NULL DEFAULT '',"
+			" `config_version` int unsigned NOT NULL DEFAULT '0',"
+			" `created_at` datetime(3) NOT NULL,"
+			" `payload` longtext NULL CHECK (`payload` IS NULL OR JSON_VALID(`payload`)),"
+			" PRIMARY KEY (`event_id`),"
+			" UNIQUE KEY `operation_id` (`operation_id`),"
+			" KEY `account_time` (`account_id`, `created_at`),"
+			" KEY `type_time` (`event_type`, `created_at`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+
+			// Origem imutável de cada instância (chave: unique_id do item, DEC-04).
+			// Item sem linha aqui = origem desconhecida (legado); nada é inventado.
+			"CREATE TABLE IF NOT EXISTS `midgard_item_origin` ("
+			" `unique_id` bigint unsigned NOT NULL,"
+			" `nameid` int unsigned NOT NULL,"
+			" `origin` varchar(16) CHARACTER SET ascii NOT NULL,"
+			" `origin_ref` int NOT NULL DEFAULT '0',"
+			" `account_id` int unsigned NOT NULL DEFAULT '0',"
+			" `char_id` int unsigned NOT NULL DEFAULT '0',"
+			" `map` varchar(16) CHARACTER SET ascii NOT NULL DEFAULT '',"
+			" `event_id` bigint unsigned NULL,"
+			" `created_at` datetime(3) NOT NULL,"
+			" PRIMARY KEY (`unique_id`),"
+			" KEY `origin` (`origin`, `origin_ref`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+
+			// Parâmetros configuráveis por módulo (flags, balanceamento). Cada mudança sobe a versão
+			// da linha e vai para o histórico, que permite voltar um parâmetro sem desfazer conquistas.
+			"CREATE TABLE IF NOT EXISTS `midgard_config` ("
+			" `module` varchar(32) CHARACTER SET ascii NOT NULL,"
+			" `cfg_key` varchar(64) CHARACTER SET ascii NOT NULL,"
+			" `value_int` bigint NULL,"
+			" `value_str` varchar(1024) NULL,"
+			" `version` int unsigned NOT NULL DEFAULT '1',"
+			" `updated_at` datetime(3) NOT NULL,"
+			" `updated_by` varchar(32) NOT NULL DEFAULT '',"
+			" PRIMARY KEY (`module`, `cfg_key`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+
+			"CREATE TABLE IF NOT EXISTS `midgard_config_history` ("
+			" `id` bigint unsigned NOT NULL AUTO_INCREMENT,"
+			" `module` varchar(32) CHARACTER SET ascii NOT NULL,"
+			" `cfg_key` varchar(64) CHARACTER SET ascii NOT NULL,"
+			" `version` int unsigned NOT NULL,"
+			" `value_int` bigint NULL,"
+			" `value_str` varchar(1024) NULL,"
+			" `changed_at` datetime(3) NOT NULL,"
+			" `changed_by` varchar(32) NOT NULL DEFAULT '',"
+			" PRIMARY KEY (`id`),"
+			" KEY `param` (`module`, `cfg_key`, `version`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		} },
+	};
+	return steps;
+}
+
+struct s_cfg {
+	bool has_int = false;
+	int64 value_int = 0;
+	uint32 version = 0;
+};
+
+bool g_ready = false;
+bool g_timer = false;
+std::map<std::pair<std::string, std::string>, s_cfg> g_config;
+uint32 g_config_version = 0;
+std::vector<s_event> g_queue;
+uint32 g_opcounter = 0;
+
+// ------------------------------------------------------------------ utilidades
+
+bool exec(const char* sql) {
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, sql)) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	return true;
+}
+
+std::string esc(const std::string& in) {
+	std::string out(in.size() * 2 + 1, '\0');
+	size_t n = Sql_EscapeStringLen(mmysql_handle, &out[0], in.c_str(), in.size());
+	out.resize(n);
+	return out;
+}
+
+/// Nomes que vão para o banco: só caracteres seguros e tamanho limitado.
+bool valid_name(const std::string& s, size_t max, const char* extra) {
+	if (s.empty() || s.size() > max)
+		return false;
+	for (char c : s) {
+		bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || std::strchr(extra, c) != nullptr;
+		if (!ok)
+			return false;
+	}
+	return true;
+}
+
+bool valid_opid(const std::string& s) {
+	if (s.empty() || s.size() > 64)
+		return false;
+	for (char c : s) {
+		bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			|| c == ':' || c == '.' || c == '_' || c == '-';
+		if (!ok)
+			return false;
+	}
+	return true;
+}
+
+int64 now_ms() {
+	using namespace std::chrono;
+	return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
+std::string utc_ms(int64 ms) {
+	std::time_t t = static_cast<std::time_t>(ms / 1000);
+	std::tm tm{};
+#ifdef _WIN32
+	gmtime_s(&tm, &t);
+#else
+	gmtime_r(&t, &tm);
+#endif
+	char buf[32];
+	std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d:%02d.%03d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+		tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(ms % 1000));
+	return buf;
+}
+
+// ------------------------------------------------------------------ schema
+
+/// Lê a versão; false se a consulta falhou (diferente de "ausente", que devolve 0).
+bool read_version(const char* module, uint32& out) {
+	out = 0;
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `version` FROM `midgard_schema` WHERE `module` = '%s'", module)) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* data = nullptr;
+		Sql_GetData(mmysql_handle, 0, &data, nullptr);
+		if (data != nullptr)
+			out = static_cast<uint32>(std::strtoul(data, nullptr, 10));
+	}
+	Sql_FreeResult(mmysql_handle);
+	return true;
+}
+
+bool write_version(const char* module, uint32 version) {
+	if (SQL_ERROR == Sql_Query(mmysql_handle,
+			"INSERT INTO `midgard_schema` (`module`, `version`, `applied_at`) VALUES ('%s', %u, UTC_TIMESTAMP())"
+			" ON DUPLICATE KEY UPDATE `version` = VALUES(`version`), `applied_at` = VALUES(`applied_at`)",
+			module, version)) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	return true;
+}
+
+/// Aplica os passos pendentes. Devolve a versão final em `version`.
+bool migrate(const char* module, const std::vector<s_step>& steps, uint32& version) {
+	if (!read_version(module, version))
+		return false;
+	const uint32 latest = steps.empty() ? 0 : steps.back().version;
+	if (version > latest) {
+		ShowError("Midgard: o banco tem o schema '%s' v%u, mais novo que o deste map-server (v%u). Midgard desligado.\n",
+			module, version, latest);
+		return false;
+	}
+	for (const s_step& step : steps) {
+		if (step.version <= version)
+			continue;
+		ShowStatus("Midgard: aplicando schema '%s' v%u (%s)...\n", module, step.version, step.summary);
+		for (const char* statement : step.statements) {
+			if (!exec(statement)) {
+				ShowError("Midgard: falha no schema '%s' v%u; fica em v%u. Midgard desligado.\n", module, step.version, version);
+				return false;
+			}
+		}
+		if (!write_version(module, step.version))
+			return false;
+		version = step.version;
+	}
+	return true;
+}
+
+// ------------------------------------------------------------------ eventos
+
+bool valid_event(const s_event& e) {
+	return valid_opid(e.operation_id) && valid_name(e.event_type, 48, ".")
+		&& valid_name(e.source, 32, ".:") && e.map.size() <= 16;
+}
+
+/// INSERT de um ou mais eventos. ON DUPLICATE KEY (e não INSERT IGNORE): o IGNORE também
+/// engoliria a violação do CHECK de JSON. Devolve linhas novas, ou -1 em erro.
+int64 insert_events(const s_event* events, size_t count) {
+	if (count == 0)
+		return 0;
+	std::string sql = "INSERT INTO `midgard_event` (`operation_id`, `event_type`, `source`, `account_id`, `char_id`,"
+		" `map`, `config_version`, `created_at`, `payload`) VALUES ";
+	for (size_t i = 0; i < count; ++i) {
+		const s_event& e = events[i];
+		if (i)
+			sql += ",";
+		sql += "('" + e.operation_id + "','" + e.event_type + "','" + e.source + "',"
+			+ std::to_string(e.account_id) + "," + std::to_string(e.char_id) + ",'" + esc(e.map) + "',"
+			+ std::to_string(g_config_version) + ",'" + e.created_at + "',"
+			+ (e.payload.empty() ? std::string("NULL") : "'" + esc(e.payload) + "'") + ")";
+	}
+	sql += " ON DUPLICATE KEY UPDATE `event_id` = `event_id`";
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, sql.c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		return -1;
+	}
+	return static_cast<int64>(Sql_NumRowsAffected(mmysql_handle));
+}
+
+TIMER_FUNC(flush_timer) {
+	flush_events();
+	return 0;
+}
+
+// ------------------------------------------------------------------ configuração
+
+bool load_config() {
+	std::map<std::pair<std::string, std::string>, s_cfg> fresh;
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `module`, `cfg_key`, `value_int`, `version` FROM `midgard_config`")) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[4] = {};
+		for (size_t i = 0; i < 4; ++i)
+			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+		s_cfg c;
+		c.has_int = d[2] != nullptr;
+		c.value_int = d[2] ? std::strtoll(d[2], nullptr, 10) : 0;
+		c.version = d[3] ? static_cast<uint32>(std::strtoul(d[3], nullptr, 10)) : 0;
+		fresh[{ d[0] ? d[0] : "", d[1] ? d[1] : "" }] = c;
+	}
+	Sql_FreeResult(mmysql_handle);
+	uint32 version = 0;
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT COALESCE(MAX(`id`), 0) FROM `midgard_config_history`")) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d = nullptr;
+		Sql_GetData(mmysql_handle, 0, &d, nullptr);
+		version = d ? static_cast<uint32>(std::strtoul(d, nullptr, 10)) : 0;
+	}
+	Sql_FreeResult(mmysql_handle);
+	g_config.swap(fresh);
+	g_config_version = version;
+	return true;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------ ciclo de vida
+
+void init() {
+	g_ready = false;
+	if (!exec(SCHEMA_TABLE)) {
+		ShowError("Midgard: não consegui criar `midgard_schema`. Midgard desligado.\n");
+		return;
+	}
+	uint32 version = 0;
+	if (!migrate(CORE, core_steps(), version))
+		return;
+	if (!load_config()) {
+		ShowError("Midgard: não consegui ler `midgard_config`. Midgard desligado.\n");
+		return;
+	}
+	if (!g_timer) {
+		add_timer_func_list(flush_timer, "midgard_flush_timer");
+		add_timer_interval(gettick() + FLUSH_INTERVAL, flush_timer, 0, 0, FLUSH_INTERVAL);
+		g_timer = true;
+	}
+	g_ready = true;
+	size_t on = 0;
+	for (const auto& [key, cfg] : g_config)
+		if (key.second == "enabled" && cfg.has_int && cfg.value_int != 0)
+			++on;
+	ShowStatus("Midgard: schema '%s' v%u pronto; config v%u; %u módulo(s) ligado(s).\n",
+		CORE, version, g_config_version, static_cast<uint32>(on));
+}
+
+void final() {
+	if (g_ready)
+		flush_events();
+	g_queue.clear();
+	g_ready = false;
+}
+
+bool ready() {
+	return g_ready;
+}
+
+uint32 schema_version(const char* module) {
+	uint32 version = 0;
+	read_version(module, version);
+	return version;
+}
+
+// ------------------------------------------------------------------ configuração (API)
+
+bool enabled(const char* module) {
+	return g_ready && config_int(module, "enabled", 0) != 0;
+}
+
+int64 config_int(const char* module, const char* key, int64 fallback) {
+	auto it = g_config.find({ module ? module : "", key ? key : "" });
+	if (it == g_config.end() || !it->second.has_int)
+		return fallback;
+	return it->second.value_int;
+}
+
+uint32 config_version() {
+	return g_config_version;
+}
+
+bool reload_config() {
+	return g_ready && load_config();
+}
+
+bool set_config_int(const char* module, const char* key, int64 value, const char* by) {
+	if (!g_ready)
+		return false;
+	std::string m = module ? module : "", k = key ? key : "", who = by ? by : "";
+	if (!valid_name(m, 32, "") || !valid_name(k, 64, "."))
+		return false;
+	if (who.size() > 32)
+		who.resize(32);
+	const std::string now = utc_ms(now_ms());
+	if (!exec("START TRANSACTION"))
+		return false;
+	bool ok = SQL_SUCCESS == Sql_Query(mmysql_handle,
+			"INSERT INTO `midgard_config` (`module`, `cfg_key`, `value_int`, `value_str`, `version`, `updated_at`, `updated_by`)"
+			" VALUES ('%s', '%s', %" PRId64 ", NULL, 1, '%s', '%s')"
+			" ON DUPLICATE KEY UPDATE `value_int` = VALUES(`value_int`), `value_str` = NULL, `version` = `version` + 1,"
+			" `updated_at` = VALUES(`updated_at`), `updated_by` = VALUES(`updated_by`)",
+			m.c_str(), k.c_str(), value, now.c_str(), esc(who).c_str())
+		&& SQL_SUCCESS == Sql_Query(mmysql_handle,
+			"INSERT INTO `midgard_config_history` (`module`, `cfg_key`, `version`, `value_int`, `value_str`, `changed_at`, `changed_by`)"
+			" SELECT `module`, `cfg_key`, `version`, `value_int`, `value_str`, `updated_at`, `updated_by`"
+			" FROM `midgard_config` WHERE `module` = '%s' AND `cfg_key` = '%s'",
+			m.c_str(), k.c_str());
+	if (!ok) {
+		Sql_ShowDebug(mmysql_handle);
+		exec("ROLLBACK");
+		return false;
+	}
+	if (!exec("COMMIT")) {
+		exec("ROLLBACK");
+		return false;
+	}
+	return load_config();
+}
+
+// ------------------------------------------------------------------ eventos (API)
+
+void fill_actor(s_event& event, map_session_data* sd) {
+	if (sd == nullptr)
+		return;
+	event.account_id = sd->status.account_id;
+	event.char_id = sd->status.char_id;
+	const char* name = map_mapid2mapname(sd->m);
+	event.map = name ? name : "";
+	if (event.map.size() > 16)
+		event.map.resize(16);
+}
+
+std::string new_operation_id(const char* prefix, uint32 char_id) {
+	std::string p = prefix ? prefix : "op";
+	if (p.empty() || p.size() > 16 || !valid_opid(p))
+		p = "op";
+	return p + ":" + std::to_string(char_id) + ":" + std::to_string(now_ms()) + ":" + std::to_string(++g_opcounter);
+}
+
+e_event_result record_event(s_event event) {
+	if (!g_ready || !valid_event(event))
+		return EVENT_ERROR;
+	event.created_at = utc_ms(now_ms());
+	int64 n = insert_events(&event, 1);
+	if (n < 0) {
+		ShowError("Midgard: evento '%s' (%s) não gravado.\n", event.event_type.c_str(), event.operation_id.c_str());
+		return EVENT_ERROR;
+	}
+	return n > 0 ? EVENT_WRITTEN : EVENT_DUPLICATE;
+}
+
+bool queue_event(s_event event) {
+	if (!g_ready || !valid_event(event))
+		return false;
+	if (g_queue.size() >= QUEUE_LIMIT) {
+		ShowWarning("Midgard: fila de eventos cheia (%u); '%s' descartado.\n", static_cast<uint32>(QUEUE_LIMIT), event.event_type.c_str());
+		return false;
+	}
+	event.created_at = utc_ms(now_ms());
+	g_queue.push_back(std::move(event));
+	if (g_queue.size() >= FLUSH_AT)
+		flush_events();
+	return true;
+}
+
+size_t flush_events() {
+	if (!g_ready || g_queue.empty())
+		return 0;
+	// Em lote de 200 por INSERT. Se um lote falhar (ex.: JSON inválido), tenta um a um para
+	// não perder os bons; o ruim é registrado no log e descartado.
+	size_t written = 0;
+	constexpr size_t BATCH = 200;
+	for (size_t i = 0; i < g_queue.size(); i += BATCH) {
+		size_t count = std::min(BATCH, g_queue.size() - i);
+		int64 n = insert_events(&g_queue[i], count);
+		if (n >= 0) {
+			written += static_cast<size_t>(n);
+			continue;
+		}
+		for (size_t j = i; j < i + count; ++j) {
+			int64 one = insert_events(&g_queue[j], 1);
+			if (one > 0)
+				written += static_cast<size_t>(one);
+			else if (one < 0)
+				ShowError("Midgard: evento '%s' (%s) descartado da fila.\n", g_queue[j].event_type.c_str(), g_queue[j].operation_id.c_str());
+		}
+	}
+	g_queue.clear();
+	return written;
+}
+
+// ------------------------------------------------------------------ identidade de item
+
+std::string item_uid(map_session_data* sd, int32 idx) {
+	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY)
+		return "";
+	item& it = sd->inventory.u.items_inventory[idx];
+	const item_data* id = sd->inventory_data[idx];
+	if (it.nameid == 0 || it.amount <= 0 || id == nullptr)
+		return "";
+	if (it.unique_id == 0 && !itemdb_isstackable2(id))
+		it.unique_id = pc_generate_unique_id(sd);
+	return std::to_string(static_cast<unsigned long long>(it.unique_id));
+}
+
+int32 item_index_by_uid(map_session_data* sd, uint64 uid) {
+	if (sd == nullptr || uid == 0)
+		return -1;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		if (it.nameid != 0 && it.amount > 0 && it.unique_id == uid)
+			return i;
+	}
+	return -1;
+}
+
+// ------------------------------------------------------------------ @midgard
+
+int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
+	char cmd[16] = "", a[64] = "", b[64] = "";
+	long long v = 0;
+	int n = message ? std::sscanf(message, "%15s %63s %63s %lld", cmd, a, b, &v) : 0;
+	char out[256];
+	const std::string who = sd ? std::string("gm:") + std::to_string(sd->status.char_id) : "gm";
+
+	if (n < 1 || !std::strcmp(cmd, "status")) {
+		std::snprintf(out, sizeof(out), "Midgard: %s | schema core v%u | config v%u | fila %u evento(s)",
+			g_ready ? "pronto" : "DESLIGADO", g_ready ? schema_version(CORE) : 0, g_config_version, static_cast<uint32>(g_queue.size()));
+		clif_displaymessage(fd, out);
+		for (const auto& [key, cfg] : g_config) {
+			if (key.second != "enabled")
+				continue;
+			std::snprintf(out, sizeof(out), "  %s: %s (v%u)", key.first.c_str(), cfg.value_int ? "ligado" : "desligado", cfg.version);
+			clif_displaymessage(fd, out);
+		}
+		if (n < 1)
+			clif_displaymessage(fd, "Uso: @midgard status | reload | flush | get <módulo> <chave> | set <módulo> <chave> <inteiro> | enable <módulo> | disable <módulo>");
+		return 0;
+	}
+	if (!g_ready) {
+		clif_displaymessage(fd, "Midgard desligado: veja o log do map-server.");
+		return -1;
+	}
+	if (!std::strcmp(cmd, "reload")) {
+		bool ok = reload_config();
+		std::snprintf(out, sizeof(out), ok ? "Midgard: configuração recarregada (v%u)." : "Midgard: falha ao recarregar (v%u mantida).", g_config_version);
+		clif_displaymessage(fd, out);
+		return ok ? 0 : -1;
+	}
+	if (!std::strcmp(cmd, "flush")) {
+		size_t w = flush_events();
+		std::snprintf(out, sizeof(out), "Midgard: %u evento(s) novo(s) gravado(s).", static_cast<uint32>(w));
+		clif_displaymessage(fd, out);
+		return 0;
+	}
+	if (!std::strcmp(cmd, "get") && n >= 3) {
+		std::snprintf(out, sizeof(out), "%s.%s = %lld", a, b, static_cast<long long>(config_int(a, b, 0)));
+		clif_displaymessage(fd, out);
+		return 0;
+	}
+	bool set = !std::strcmp(cmd, "set") && n >= 4;
+	bool en = !std::strcmp(cmd, "enable") && n >= 2;
+	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
+	if (set || en || dis) {
+		const char* key = set ? b : "enabled";
+		int64 value = set ? static_cast<int64>(v) : (en ? 1 : 0);
+		if (!set_config_int(a, key, value, who.c_str())) {
+			clif_displaymessage(fd, "Midgard: não gravado (nome inválido ou erro no banco; veja o log).");
+			return -1;
+		}
+		std::snprintf(out, sizeof(out), "Midgard: %s.%s = %lld (config v%u).", a, key, static_cast<long long>(value), g_config_version);
+		clif_displaymessage(fd, out);
+		return 0;
+	}
+	clif_displaymessage(fd, "Uso: @midgard status | reload | flush | get <módulo> <chave> | set <módulo> <chave> <inteiro> | enable <módulo> | disable <módulo>");
+	return -1;
+}
+
+}  // namespace midgard

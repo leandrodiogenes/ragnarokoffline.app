@@ -1,0 +1,233 @@
+"""Aplica o núcleo nativo do Midgard num checkout do rAthena, no lugar.
+
+    python apply-midgard.py <raiz-do-app> <checkout-do-rathena>
+
+Idempotente: copia third-party/midgard/files toda vez (LF) e só insere os ganchos
+no map.cpp se ainda não estiverem. O Makefile do map compila qualquer .cpp em
+src/map, então src/map/midgard/*.cpp entra sozinho.
+Projeto: ro-source/docs/midgard/ (DEC-03, DEC-07; tarefa M0-12).
+"""
+from pathlib import Path
+import sys
+
+root, server = map(Path, sys.argv[1:])
+files = root / 'third-party/midgard/files'
+map_cpp = server / 'src/map/map.cpp'
+if not map_cpp.is_file():
+    sys.exit(f'não é um checkout do rAthena: {server}')
+
+for src in files.rglob('*'):
+    if src.is_file():
+        dst = server / src.relative_to(files)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
+
+text = map_cpp.read_text(encoding='utf-8')
+hooks = [
+    # (marcador já aplicado, âncora única, texto novo no lugar da âncora)
+    ('#include "midgard/midgard.hpp"',
+     '#include "mod_store.hpp"\n',
+     '#include "mod_store.hpp"\n#include "midgard/midgard.hpp" // Midgard\n'),
+    ('\tmidgard::init();',
+     '\tmod_store::init();\n',
+     '\tmod_store::init();\n\tmidgard::init(); // Midgard: schema midgard_*\n'),
+    ('\tmidgard::final();',
+     '\tmod_store::final();\n',
+     '\tmidgard::final(); // Midgard\n\tmod_store::final();\n'),
+]
+for marker, anchor, block in hooks:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'map.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+map_cpp.write_text(text, encoding='utf-8', newline='\n')
+
+
+def add_once(path: Path, marker: str, block: str) -> None:
+    body = path.read_text(encoding='utf-8')
+    if marker in body:
+        return
+    path.write_text(body.rstrip('\n') + '\n\n' + block.strip('\n') + '\n', encoding='utf-8', newline='\n')
+
+
+custom = server / 'src/custom'
+
+# @midgard (GM): status, reload, flush, get/set/enable/disable de configuração.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(midgard)', 'ACMD_DEF(midgard), // Midgard: núcleo')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_core', '''
+/* @midgard -- Midgard (núcleo nativo). Marker: atcommand_midgard_core */
+#include "../map/midgard/midgard.hpp"
+ACMD_FUNC(midgard)
+{
+	return midgard::atcommand(fd, sd, message);
+}
+''')
+
+# Comandos de script para os NPCs nativos do Midgard (npc/native_mods/midgard/).
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_enabled', '''
+// Midgard (núcleo nativo)
+BUILDIN_DEF(midgard_enabled, "s"),
+BUILDIN_DEF(midgard_config_int, "ss?"),
+BUILDIN_DEF(midgard_opid, "s"),
+BUILDIN_DEF(midgard_event, "ss?"),
+''')
+add_once(custom / 'script.inc', 'buildin_midgard_core', '''
+/*==========================================
+ * Midgard (núcleo nativo). Marker: buildin_midgard_core
+ *------------------------------------------*/
+#include "../map/midgard/midgard.hpp"
+
+/// midgard_enabled("<módulo>") -> 1 ligado, 0 desligado (ou núcleo fora do ar)
+BUILDIN_FUNC(midgard_enabled)
+{
+	script_pushint(st, midgard::enabled(script_getstr(st, 2)) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+/// midgard_config_int("<módulo>", "<chave>"{, <padrão>}) -> valor configurado ou o padrão
+BUILDIN_FUNC(midgard_config_int)
+{
+	int64 fallback = script_hasdata(st, 4) ? script_getnum64(st, 4) : 0;
+	script_pushint64(st, midgard::config_int(script_getstr(st, 2), script_getstr(st, 3), fallback));
+	return SCRIPT_CMD_SUCCESS;
+}
+
+/// midgard_opid("<prefixo>") -> id de operação novo e único (usa o personagem anexado, se houver)
+BUILDIN_FUNC(midgard_opid)
+{
+	map_session_data* sd = map_id2sd(st->rid);
+	std::string id = midgard::new_operation_id(script_getstr(st, 2), sd ? sd->status.char_id : 0);
+	script_pushstrcopy(st, id.c_str());
+	return SCRIPT_CMD_SUCCESS;
+}
+
+/// midgard_event("<tipo>", "<operation_id>"{, "<payload JSON>"})
+/// -> 1 gravado, 0 já existia (mesmo operation_id), -1 erro/inválido/núcleo fora do ar
+BUILDIN_FUNC(midgard_event)
+{
+	midgard::s_event e;
+	e.event_type = script_getstr(st, 2);
+	e.operation_id = script_getstr(st, 3);
+	if (script_hasdata(st, 4))
+		e.payload = script_getstr(st, 4);
+	e.source = "script";
+	midgard::fill_actor(e, map_id2sd(st->rid));
+	script_pushint(st, static_cast<int32>(midgard::record_event(std::move(e))));
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+
+# Identidade de item (M0-14, DEC-04): getinventorylist também devolve o unique_id.
+script_cpp = server / 'src/map/script.cpp'
+text = script_cpp.read_text(encoding='utf-8')
+fav = ('\t\t\tpc_setreg(sd,reference_uid(add_str("@inventorylist_favorite"), j),'
+       'sd->inventory.u.items_inventory[i].favorite);\n')
+for marker, anchor, block in [
+    ('#include "midgard/midgard.hpp"', '#include "mod_store.hpp"\n',
+     '#include "mod_store.hpp"\n#include "midgard/midgard.hpp" // Midgard\n'),
+    ('@inventorylist_uniqueid$', fav,
+     fav + '\t\t\tpc_setregstr(sd,reference_uid(add_str("@inventorylist_uniqueid$"), j),'
+           'midgard::item_uid(sd, i).c_str()); // Midgard: identidade da instância\n'),
+]:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'script.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+script_cpp.write_text(text, encoding='utf-8', newline='\n')
+
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(getitemuid', '''
+// Midgard: identidade e alteração de item no lugar (M0-14)
+BUILDIN_DEF(getitemuid, "i?"),
+BUILDIN_DEF(getitemidxbyuid, "s?"),
+BUILDIN_DEF(setitemidx, "iiiiiiiiirrr?"),
+''')
+add_once(custom / 'script.inc', 'buildin_midgard_item', '''
+/*==========================================
+ * Midgard: identidade de item e alteração no lugar. Marker: buildin_midgard_item
+ *------------------------------------------*/
+
+/// getitemuid(<índice da mochila>{, <char id>}) -> "<unique_id>"; "0" empilhável sem id; "" sem item
+BUILDIN_FUNC(getitemuid)
+{
+	map_session_data* sd;
+	if (!script_charid2sd(3, sd)) {
+		script_pushconststr(st, "");
+		return SCRIPT_CMD_FAILURE;
+	}
+	script_pushstrcopy(st, midgard::item_uid(sd, script_getnum(st, 2)).c_str());
+	return SCRIPT_CMD_SUCCESS;
+}
+
+/// getitemidxbyuid("<unique_id>"{, <char id>}) -> índice da mochila (como @inventorylist_idx) ou -1
+BUILDIN_FUNC(getitemidxbyuid)
+{
+	map_session_data* sd;
+	if (!script_charid2sd(3, sd)) {
+		script_pushint(st, -1);
+		return SCRIPT_CMD_FAILURE;
+	}
+	script_pushint(st, midgard::item_index_by_uid(sd, strtoull(script_getstr(st, 2), nullptr, 10)));
+	return SCRIPT_CMD_SUCCESS;
+}
+
+/// setitemidx(<índice>, <identificado>, <refino>, <atributo>, <carta1>, <carta2>, <carta3>, <carta4>, <grade>,
+///            <RandomIDArray>, <RandomValueArray>, <RandomParamArray>{, <char id>})
+/// Altera o próprio equipamento (mesma ordem do getitem4, sem id e quantidade). Mantém unique_id,
+/// bound, favorito, prazo de aluguel e, se equipado, reequipa na mesma posição. -> 1 ok, 0 recusado
+BUILDIN_FUNC(setitemidx)
+{
+	map_session_data* sd;
+	if (!script_charid2sd(14, sd)) {
+		script_pushint(st, 0);
+		return SCRIPT_CMD_FAILURE;
+	}
+	const int32 idx = script_getnum(st, 2);
+	if (idx < 0 || idx >= MAX_INVENTORY || sd->inventory_data[idx] == nullptr || sd->inventory.u.items_inventory[idx].nameid == 0) {
+		ShowWarning("buildin_setitemidx: índice %d sem item (CID: %u).\\n", idx, sd->status.char_id);
+		script_pushint(st, 0);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	item& it = sd->inventory.u.items_inventory[idx];
+	const int32 refine = script_getnum(st, 4), grade = script_getnum(st, 10);
+	if (itemdb_isstackable2(sd->inventory_data[idx]) || it.amount != 1 || it.equipSwitch != 0
+		|| refine < 0 || refine > MAX_REFINE || grade < 0 || grade > MAX_ENCHANTGRADE) {
+		ShowWarning("buildin_setitemidx: item %u no índice %d recusado (empilhável, em troca rápida ou valor fora do limite; CID: %u).\\n",
+			it.nameid, idx, sd->status.char_id);
+		script_pushint(st, 0);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	item next = it;
+	next.identify = script_getnum(st, 3) ? 1 : 0;
+	next.refine = static_cast<char>(refine);
+	next.attribute = script_getnum(st, 5) ? 1 : 0;
+	for (int32 k = 0; k < MAX_SLOTS; k++)
+		next.card[k] = script_getnum(st, 6 + k);
+	next.enchantgrade = static_cast<uint8>(grade);
+	memset(next.option, 0, sizeof(next.option));
+	if (!script_getitem_randomoption(st, sd, &next, "setitemidx", 11)) {
+		script_pushint(st, 0);
+		return SCRIPT_CMD_FAILURE;
+	}
+	const uint32 equip = it.equip;
+	log_pick_pc(sd, LOG_TYPE_SCRIPT, -1, &it);
+	if (equip)
+		pc_unequipitem(sd, idx, 2);
+	it.identify = next.identify;
+	it.refine = next.refine;
+	it.attribute = next.attribute;
+	memcpy(it.card, next.card, sizeof(it.card));
+	it.enchantgrade = next.enchantgrade;
+	memcpy(it.option, next.option, sizeof(it.option));
+	midgard::item_uid(sd, idx); // kit inicial sem id ganha um agora
+	clif_delitem(*sd, idx, 1, 3);
+	log_pick_pc(sd, LOG_TYPE_SCRIPT, 1, &it);
+	clif_additem(sd, idx, 1, 0);
+	if (equip)
+		pc_equipitem(sd, idx, equip);
+	script_pushint(st, 1);
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+print('midgard aplicado em', server)

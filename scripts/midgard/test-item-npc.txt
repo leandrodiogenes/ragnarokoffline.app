@@ -1,0 +1,117 @@
+// Midgard M0-14 -- teste in-game TEMPORÁRIO de getitemuid / getitemidxbyuid / setitemidx e
+// @inventorylist_uniqueid$. Não vai para a imagem do servidor.
+//
+// Só mexe numa Faca que o próprio teste cria e apaga no fim.
+// Carregar (conta GM): @loadnpc npc/test/midgard_item.txt   Usar: @midgardtest
+// Descarregar: @unloadnpc MidgardItemTest   (ou reabrir o app)
+-	script	MidgardItemTest	-1,{
+function T_Check {
+	// getarg(0) = rótulo, getarg(1) = condição
+	if (getarg(1)) { @mgt_ok++; mes "^008000OK^000000 " + getarg(0); }
+	else { @mgt_bad++; mes "^FF0000FALHA^000000 " + getarg(0); }
+	return;
+}
+
+function T_FindNew {
+	// Faca (1201) cujo uid não estava em @mgt_before$. Deixa @mgt_idx / @mgt_uid$.
+	@mgt_idx = -1; @mgt_uid$ = "";
+	getinventorylist;
+	freeloop(1);
+	for (.@i = 0; .@i < @inventorylist_count; .@i++) {
+		if (@inventorylist_id[.@i] != 1201) continue;
+		if (compare(@mgt_before$, "|" + @inventorylist_uniqueid$[.@i] + "|")) continue;
+		@mgt_idx = @inventorylist_idx[.@i];
+		@mgt_uid$ = @inventorylist_uniqueid$[.@i];
+		break;
+	}
+	freeloop(0);
+	return;
+}
+
+function T_Row {
+	// Linha do getinventorylist para o índice getarg(0), ou -1.
+	getinventorylist;
+	.@r = -1;
+	freeloop(1);
+	for (.@i = 0; .@i < @inventorylist_count; .@i++)
+		if (@inventorylist_idx[.@i] == getarg(0)) { .@r = .@i; break; }
+	freeloop(0);
+	return .@r;
+}
+
+OnTest:
+	if (checkweight(1201, 1) == 0) { mes "Sem espaço/peso para a Faca de teste."; close; }
+	@mgt_ok = 0; @mgt_bad = 0;
+
+	// 1) uid no getinventorylist e nos dois comandos
+	@mgt_before$ = "|";
+	getinventorylist;
+	freeloop(1);
+	.@noid = 0;
+	for (.@i = 0; .@i < @inventorylist_count; .@i++) {
+		if (@inventorylist_id[.@i] == 1201) @mgt_before$ += @inventorylist_uniqueid$[.@i] + "|";
+		.@t = getiteminfo(@inventorylist_id[.@i], ITEMINFO_TYPE);
+		if ((.@t == IT_WEAPON || .@t == IT_ARMOR || .@t == IT_SHADOWGEAR) && (@inventorylist_uniqueid$[.@i] == "" || @inventorylist_uniqueid$[.@i] == "0")) .@noid++;
+	}
+	freeloop(0);
+	getitem 1201, 1;
+	T_FindNew();
+	mes "[Midgard: teste de item]";
+	T_Check("equipamentos da mochila sem id: " + .@noid, .@noid == 0);
+	T_Check("Faca de teste com id (" + @mgt_uid$ + ")", @mgt_idx >= 0 && @mgt_uid$ != "" && @mgt_uid$ != "0");
+	if (@mgt_idx < 0) { mes "Faca de teste não encontrada; nada foi alterado."; close; }
+	.@idx = @mgt_idx; .@uid$ = @mgt_uid$;
+	T_Check("getitemuid(índice) = mesmo id", getitemuid(.@idx) == .@uid$);
+	T_Check("getitemidxbyuid(id) = mesmo índice", getitemidxbyuid(.@uid$) == .@idx);
+	T_Check("id inexistente -> -1", getitemidxbyuid("1") == -1);
+	next;
+
+	// 2) alterar no lugar: refino 4, Carta Poring no 1º slot, MaxHP +10
+	.@oid[0] = 1; .@oval[0] = 10; .@opar[0] = 0;
+	.@r = setitemidx(.@idx, 1, 4, 0, 4001, 0, 0, 0, 0, .@oid, .@oval, .@opar);
+	.@row = T_Row(.@idx);
+	mes "[Midgard: teste de item]";
+	T_Check("setitemidx aceitou", .@r == 1);
+	T_Check("mesmo índice, ainda é a Faca", .@row >= 0 && @inventorylist_id[.@row] == 1201);
+	if (.@row >= 0) {
+		T_Check("id preservado", @inventorylist_uniqueid$[.@row] == .@uid$);
+		T_Check("refino 4", @inventorylist_refine[.@row] == 4);
+		T_Check("carta 4001 no slot 1", @inventorylist_card1[.@row] == 4001);
+		T_Check("afixo MaxHP +10", @inventorylist_option_id1[.@row] == 1 && @inventorylist_option_value1[.@row] == 10);
+	}
+	T_Check("refino fora do limite recusado", setitemidx(.@idx, 1, 99, 0, 0, 0, 0, 0, 0, .@oid, .@oval, .@opar) == 0);
+	mes "Olhe a mochila: Faca +4 com Carta Poring e MaxHP +10.";
+	next;
+
+	// 3) opcional: com a Faca equipada (troca a arma do jogador por um instante)
+	mes "[Midgard: teste de item]";
+	mes "Testar também com a Faca ^0000FFequipada^000000?";
+	mes "Sua arma atual será trocada; reequipe-a no fim.";
+	if (select("Pular", "Testar equipada") == 2) {
+		equip 1201;
+		.@was = getequipuniqueid(EQI_HAND_R) == .@uid$;
+		if (!.@was) mes "Não consegui equipar a Faca de teste (classe/nível ou outra Faca); pulado.";
+		else {
+			.@oval[0] = 20;
+			.@r = setitemidx(.@idx, 1, 5, 0, 4001, 0, 0, 0, 0, .@oid, .@oval, .@opar);
+			T_Check("setitemidx com item equipado", .@r == 1);
+			T_Check("continua equipada, mesmo id", getequipuniqueid(EQI_HAND_R) == .@uid$);
+			T_Check("refino 5 equipada", getequiprefinerycnt(EQI_HAND_R) == 5);
+			unequip EQI_HAND_R;
+		}
+		next;
+		mes "[Midgard: teste de item]";
+	}
+
+	// 4) limpeza: apaga só a Faca de teste, pelo id
+	.@del = getitemidxbyuid(.@uid$);
+	if (.@del >= 0) delitemidx .@del, 1;
+	T_Check("Faca de teste removida", getitemidxbyuid(.@uid$) == -1);
+	mes "Resultado: ^008000" + @mgt_ok + " OK^000000, ^FF0000" + @mgt_bad + " falha(s)^000000.";
+	mes "Se sua arma foi trocada, reequipe-a.";
+	close;
+
+OnInit:
+	bindatcmd "midgardtest", strnpcinfo(3) + "::OnTest", 99, 99;
+	end;
+}

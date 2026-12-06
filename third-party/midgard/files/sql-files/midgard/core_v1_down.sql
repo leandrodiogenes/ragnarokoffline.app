@@ -1,0 +1,11 @@
+-- Midgard: desfaz o schema 'core' v1 (ro-source/docs/midgard/, M0-12).
+-- A DDL de criação vive em src/map/midgard/midgard.cpp (fonte de verdade) e é aplicada pelo
+-- próprio map-server no boot. Este arquivo apaga SOMENTE as tabelas `midgard_*`.
+-- Faça backup antes (ragnarokoffline.app/scripts/midgard/backup.sh full --authorized) e rode
+-- com o servidor parado. Na próxima subida, o map-server recria o schema vazio.
+DROP TABLE IF EXISTS `midgard_config_history`;
+DROP TABLE IF EXISTS `midgard_config`;
+DROP TABLE IF EXISTS `midgard_item_origin`;
+DROP TABLE IF EXISTS `midgard_event`;
+DELETE FROM `midgard_schema` WHERE `module` = 'core';
+DROP TABLE IF EXISTS `midgard_schema`;

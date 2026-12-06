@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Testa as migrações do Midgard com map-server --run-once contra um MariaDB descartável.
+# Nada aqui toca o servidor do jogo: rede, banco e map-server próprios, removidos no fim.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
+export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
+slim() { MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" "$@"; }
+NET=midgard-test; DBC=""; MAPC=""
+PW="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+cleanup() {
+  [ -n "$MAPC" ] && slim rm -f -v "$MAPC" >/dev/null 2>&1
+  [ -n "$DBC" ] && slim rm -f -v "$DBC" >/dev/null 2>&1
+  slim network rm "$NET" >/dev/null 2>&1
+}
+trap cleanup EXIT
+slim network rm "$NET" >/dev/null 2>&1
+slim network create "$NET" >/dev/null
+
+DBC=$(slim run -d --name midgard-test-db --network "$NET" -e MARIADB_PASSWORD="$PW" -e MARIADB_ROOT_PASSWORD="$PW" ragnarokmac/mariadb:11.4 | tr -d '\r\n')
+printf '[client]\nhost=127.0.0.1\nuser=ragnarok\npassword=%s\n' "$PW" | slim exec -i "$DBC" sh -c 'umask 077; cat > /tmp/v.cnf'
+slim exec "$DBC" sh -c "for i in \$(seq 1 90); do mariadb --defaults-file=/tmp/v.cnf -e 'select 1' ragnarok >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1" || { echo "db não subiu"; exit 1; }
+cat "$DATA/state/sql/01-main.sql" "$DATA/state/sql/02-logs.sql" | slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf ragnarok || { echo "schema base falhou"; exit 1; }
+sql() { printf '%s\n' "$1" | slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf -N ragnarok; }
+echo "tabelas base: $(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ragnarok'")"
+
+MAPC=$(slim run -d --name midgard-test-map --network "$NET" --entrypoint sh ragnarokmac/rathena:20221005 -c 'sleep 1800' | tr -d '\r\n')
+slim exec midgard-build cat /src/rathena/map-server | slim exec -i "$MAPC" sh -c 'cat > /rathena/map-server-midgard && chmod +x /rathena/map-server-midgard'
+slim exec "$MAPC" sh -c 'test -s /rathena/map-server-midgard && head -c 4 /rathena/map-server-midgard | grep -q ELF'   || { echo "FALHA: binário do map-server não chegou ao container de teste (rode build-test.sh)"; exit 1; }
+{
+  for k in login_server char_server map_server ipban_db log_db; do
+    echo "${k}_ip: midgard-test-db"; echo "${k}_id: ragnarok"; echo "${k}_pw: $PW"; echo "${k}_db: ragnarok"
+  done
+  echo "map_query_server_id: ragnarok"; echo "map_query_server_pw: $PW"
+  echo "log_query_db_id: ragnarok"; echo "log_query_db_pw: $PW"
+} | sed 's/_db_db: /_db_db: /' | slim exec -i "$MAPC" sh -c 'umask 077; cat > /rathena/conf/import/inter_conf.txt'
+
+run_map() { # $1 = rótulo
+  slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
+  slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -iE 'midgard|SQL|fatal' | head -20" | sed "s/^/  [$1] /"
+}
+
+echo "== caso 1: banco sem Midgard"
+run_map 1
+echo "  versão: $(sql "SELECT CONCAT(module,' v',version) FROM midgard_schema")"
+echo "  tabelas: $(sql "SELECT GROUP_CONCAT(table_name ORDER BY table_name), GROUP_CONCAT(DISTINCT engine) FROM information_schema.tables WHERE table_schema='ragnarok' AND table_name LIKE 'midgard%'")"
+sql "INSERT INTO midgard_event (operation_id,event_type,source,created_at,payload) VALUES ('t-1','test','test',UTC_TIMESTAMP(3),'{\"ok\":1}');"
+
+echo "== caso 2: segunda subida (nada a aplicar, dados preservados)"
+run_map 2
+echo "  eventos preservados: $(sql "SELECT COUNT(*) FROM midgard_event")"
+echo "  json inválido recusado: $(sql "INSERT INTO midgard_event (operation_id,event_type,source,created_at,payload) VALUES ('t-2','test','test',UTC_TIMESTAMP(3),'nao-json');" 2>&1 | grep -c CONSTRAINT)"
+echo "  duplicata ignorada: $(sql "INSERT IGNORE INTO midgard_event (operation_id,event_type,source,created_at) VALUES ('t-1','test','test',UTC_TIMESTAMP(3)); SELECT ROW_COUNT();")"
+
+echo "== caso 3: banco com versão mais nova que o binário"
+sql "UPDATE midgard_schema SET version=99 WHERE module='core'"
+run_map 3
+sql "UPDATE midgard_schema SET version=1 WHERE module='core'"
+
+echo "== caso 4: script de remoção e nova subida"
+# Lido do repositório (o encadeamento exec|exec do docker-slim falha de vez em quando).
+slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf ragnarok < "$HERE/../../third-party/midgard/files/sql-files/midgard/core_v1_down.sql"   || { echo "FALHA: script de remoção não rodou"; exit 1; }
+left=$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ragnarok' AND table_name LIKE 'midgard%'")
+echo "  tabelas após remoção: $left"
+[ "$left" = "0" ] || { echo "FALHA: remoção deixou tabelas"; exit 1; }
+echo "  tabelas base intactas: $(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ragnarok'")"
+run_map 4
+echo "  versão: $(sql "SELECT CONCAT(module,' v',version) FROM midgard_schema")"
+echo "== caso 5: flags, config e eventos pelos comandos de script (NPC de teste no OnInit)"
+sql "INSERT INTO midgard_config (module,cfg_key,value_int,version,updated_at) VALUES ('ligado','enabled',1,1,UTC_TIMESTAMP(3)),('teste','valor',42,1,UTC_TIMESTAMP(3));"
+cat <<'NPC' | slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/test && cat > /rathena/npc/test/midgard_test.txt && echo "npc: npc/test/midgard_test.txt" >> /rathena/conf/import/map_conf.txt'
+-	script	MidgardTest	-1,{
+OnInit:
+	debugmes "MGT desligado_por_padrao=" + midgard_enabled("teste");
+	debugmes "MGT ligado=" + midgard_enabled("ligado");
+	debugmes "MGT padrao=" + midgard_config_int("teste","limite",7);
+	debugmes "MGT valor=" + midgard_config_int("teste","valor");
+	.@op$ = midgard_opid("t");
+	debugmes "MGT opid=" + .@op$;
+	debugmes "MGT evento=" + midgard_event("test.ok", .@op$, "{\"a\":1}");
+	debugmes "MGT repetido=" + midgard_event("test.ok", .@op$, "{\"a\":2}");
+	debugmes "MGT json_invalido=" + midgard_event("test.bad", midgard_opid("t"), "nao-json");
+	debugmes "MGT tipo_invalido=" + midgard_event("Tipo Ruim", midgard_opid("t"));
+	atcommand "@midgard set teste valor 99";
+	debugmes "MGT valor_apos_set=" + midgard_config_int("teste","valor");
+	atcommand "@midgard enable teste";
+	debugmes "MGT teste_ligado=" + midgard_enabled("teste");
+	end;
+}
+NPC
+# NPC do teste in-game (test-item-npc.txt): aqui só valida sintaxe e carga.
+slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/midgard_item.txt && echo "npc: npc/test/midgard_item.txt" >> /rathena/conf/import/map_conf.txt' < "$HERE/test-item-npc.txt"
+slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
+slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_' | head -30" | sed 's/^/  [5] /'
+bad=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' | grep -vE 'MGT' | head -15")
+if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi
+echo "  eventos test.*:$(sql "SELECT GROUP_CONCAT(CONCAT(event_type,'|',source,'|',char_id,'|',payload) SEPARATOR ' ; ') FROM midgard_event WHERE event_type LIKE 'test.%'")"
+echo "  config teste: $(sql "SELECT GROUP_CONCAT(CONCAT(cfg_key,'=',value_int,' v',version,' por ',updated_by) SEPARATOR ' ; ') FROM midgard_config WHERE module='teste'")"
+echo "  histórico: $(sql "SELECT GROUP_CONCAT(CONCAT(id,':',module,'.',cfg_key,'=',value_int,' v',version) ORDER BY id SEPARATOR ' ; ') FROM midgard_config_history")"
+echo "  created_at UTC (diferença p/ UTC_TIMESTAMP em s): $(sql "SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), UTC_TIMESTAMP()) FROM midgard_event WHERE event_type='test.ok'")"
+echo "== fim"
