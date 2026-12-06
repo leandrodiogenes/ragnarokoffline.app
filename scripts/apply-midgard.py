@@ -75,6 +75,17 @@ ACMD_FUNC(obsui)
 }
 ''')
 
+# @recui: ponte da janela da Reciclagem.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(recui)', 'ACMD_DEF(recui), // Midgard: janela da Reciclagem')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_recui', '''
+/* @recui -- janela da Reciclagem. Marker: atcommand_midgard_recui */
+#include "../map/midgard/recycling.hpp"
+ACMD_FUNC(recui)
+{
+	return midgard::recycling_ui(fd, sd, message);
+}
+''')
+
 # Comandos de script para os NPCs nativos do Midgard (npc/native_mods/midgard/).
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_enabled', '''
 // Midgard (núcleo nativo)
@@ -340,8 +351,14 @@ BUILDIN_FUNC(midgard_transfer)
 BUILDIN_FUNC(midgard_account_zeny)
 {
 	npc_data* nd = map_id2nd(st->oid);
-	midgard::obs_account_zeny(script_getnum(st, 2), script_getnum64(st, 3), nd != nullptr ? nd->exname : "");
+	midgard::obs_account_zeny(script_getnum(st, 2), script_getnum64(st, 3), nd != nullptr ? nd->exname : "", map_id2sd(st->rid));
 	return SCRIPT_CMD_SUCCESS;
 }
 ''')
+# Checkout que já tinha a versão anterior deste bloco.
+inc = custom / 'script.inc'
+body = inc.read_text(encoding='utf-8')
+inc.write_text(body.replace('script_getnum64(st, 3), nd != nullptr ? nd->exname : "");',
+                            'script_getnum64(st, 3), nd != nullptr ? nd->exname : "", map_id2sd(st->rid));'),
+               encoding='utf-8', newline='\n')
 print('midgard aplicado em', server)

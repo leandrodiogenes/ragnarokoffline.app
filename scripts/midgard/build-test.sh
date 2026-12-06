@@ -12,6 +12,7 @@ rm -rf "$S/rathena"
 (cd "$APP/vendor" && tar --exclude=.git -cf - rathena) | tar -xf - -C "$S"
 python "$(cygpath -w "$APP/scripts/apply-autocaca.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"
 python "$(cygpath -w "$APP/scripts/apply-midgard.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"
+cp "$HERE/selftest.cpp" "$S/rathena/src/map/midgard/selftest.cpp"   # só no teste
 DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
 export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
 slim() { MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" "$@"; }

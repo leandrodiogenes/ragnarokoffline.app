@@ -106,6 +106,16 @@ private:
 /// Chamado pelo pc_additem quando o item da posição `idx` acabou de ganhar o unique_id.
 void item_born(map_session_data* sd, int32 idx, uint32 log_type);
 
+/// Grava agora as origens ainda na memória (antes de consultar `midgard_item_origin`).
+void flush_item_origins();
+
+// ------------------------------------------------------------------ gravação após operação de valor (DEC-08)
+
+/// Salva personagem, variáveis e mochila juntos e só então grava `event` no journal.
+/// No máximo um salvamento por personagem a cada core.save_ms (padrão 2000; 0 = não antecipa o
+/// salvamento): o primeiro é imediato, os seguintes se agrupam num só.
+void value_save(map_session_data* sd, s_event event);
+
 // ------------------------------------------------------------------ administração
 
 /// @midgard status | reload | flush | get <módulo> <chave> | set <módulo> <chave> <inteiro>

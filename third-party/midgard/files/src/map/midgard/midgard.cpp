@@ -30,6 +30,7 @@
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 
+#include "../chrif.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -39,6 +40,10 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "observatory.hpp"
+#include "recycling.hpp"
+
+// Só existe no build de teste (scripts/midgard/selftest.cpp).
+void midgard_selftest() __attribute__((weak));
 
 namespace midgard {
 
@@ -154,6 +159,13 @@ const std::vector<s_step>& core_steps() {
 			" AND `hour` = '2026-12-06 20:00:00' AND `kind` = 'script' AND `detail` = 'mercado_ctrl'"
 			" AND `amount_in` = 0 AND `amount_out` = 35748333",
 		} },
+		// Saques da bolsa dos companions em 06/12/2026, gravados como ganho antes do companion_purse().
+		{ 5, "corrige saques da bolsa dos companions", {
+			"UPDATE IGNORE `midgard_metric_hour` SET `kind` = 'bank' WHERE `metric` = 'zeny' AND `kind` = 'script'"
+			" AND `detail` = 'CompanionLife' AND `amount_out` = 0 AND ("
+			"(`char_id` = 150006 AND `hour` = '2026-12-06 20:00:00' AND `amount_in` = 2500000)"
+			" OR (`char_id` = 150001 AND `hour` = '2026-12-06 23:00:00' AND `map` = 'nif_dun02' AND `qty` = 2 AND `amount_in` = 2100000))",
+		} },
 	};
 	return steps;
 }
@@ -183,6 +195,15 @@ struct s_origin {
 std::vector<s_origin> g_origins;
 const char* g_scope_origin = nullptr;
 int32 g_scope_ref = 0;
+
+struct s_save {
+	t_tick last = 0;
+	bool saved = false;
+	int32 timer = INVALID_TIMER;
+	std::vector<s_event> events;  ///< esperam o salvamento
+};
+std::map<uint32, s_save> g_saves;  ///< por personagem
+constexpr t_tick SLOW_SAVE = 50;
 
 // ------------------------------------------------------------------ utilidades
 
@@ -399,6 +420,53 @@ bool load_config() {
 
 }  // namespace
 
+// ------------------------------------------------------------------ gravação após operação de valor
+
+namespace {
+
+/// sd nulo = o jogador saiu; o rAthena já salvou tudo na saída.
+void run_save(map_session_data* sd, s_save& s) {
+	if (sd != nullptr && config_int(CORE, "save_ms", 2000) > 0) {
+		const t_tick start = gettick_nocache();
+		chrif_save(sd, CSAVE_NORMAL | CSAVE_INVENTORY);
+		const t_tick ms = DIFF_TICK(gettick_nocache(), start);
+		if (ms > SLOW_SAVE)
+			ShowWarning("Midgard: salvar o personagem %u levou %d ms.\n", sd->status.char_id, static_cast<int32>(ms));
+	}
+	s.last = gettick();
+	s.saved = true;
+	for (s_event& e : s.events)
+		if (record_event(e) != EVENT_WRITTEN)
+			ShowError("Midgard: evento %s não gravado: %s\n", e.operation_id.c_str(), e.payload.c_str());
+	s.events.clear();
+}
+
+TIMER_FUNC(save_timer) {
+	const auto it = g_saves.find(static_cast<uint32>(id));
+	if (it != g_saves.end() && it->second.timer == tid) {
+		it->second.timer = INVALID_TIMER;
+		run_save(map_charid2sd(it->first), it->second);
+	}
+	return 0;
+}
+
+}  // namespace
+
+void value_save(map_session_data* sd, s_event event) {
+	if (sd == nullptr)
+		return;
+	s_save& s = g_saves[sd->status.char_id];
+	s.events.push_back(std::move(event));
+	if (s.timer != INVALID_TIMER)
+		return;
+	const t_tick every = std::min<int64>(60000, config_int(CORE, "save_ms", 2000));
+	const t_tick wait = s.saved ? every - DIFF_TICK(gettick(), s.last) : 0;
+	if (wait > 0)
+		s.timer = add_timer(gettick() + wait, save_timer, static_cast<int32>(sd->status.char_id), 0);
+	else
+		run_save(sd, s);
+}
+
 // ------------------------------------------------------------------ ciclo de vida
 
 void init() {
@@ -416,6 +484,7 @@ void init() {
 	}
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
+		add_timer_func_list(save_timer, "midgard_save_timer");
 		add_timer_interval(gettick() + FLUSH_INTERVAL, flush_timer, 0, 0, FLUSH_INTERVAL);
 		g_timer = true;
 	}
@@ -431,10 +500,14 @@ void init() {
 
 void final() {
 	if (g_ready) {
+		for (auto& [chr, s] : g_saves)  // os jogadores já saíram (e foram salvos)
+			run_save(nullptr, s);
 		flush_events();
 		flush_origins();
 		observatory_final();
 	}
+	g_saves.clear();
+	recycling_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
@@ -674,6 +747,10 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 		flush_origins();
 }
 
+void flush_item_origins() {
+	flush_origins();
+}
+
 // ------------------------------------------------------------------ @midgard
 
 int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
@@ -701,6 +778,10 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 		clif_displaymessage(fd, "Midgard desligado: veja o log do map-server.");
 		return -1;
 	}
+	if (midgard_selftest != nullptr && !std::strcmp(cmd, "selftest")) {
+		midgard_selftest();
+		return 0;
+	}
 	if (!std::strcmp(cmd, "reload")) {
 		bool ok = reload_config();
 		std::snprintf(out, sizeof(out), ok ? "Midgard: configuração recarregada (v%u)." : "Midgard: falha ao recarregar (v%u mantida).", g_config_version);
@@ -725,8 +806,8 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
-		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "teste")) {
-			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory.");
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "teste")) {
+			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling.");
 			return -1;
 		}
 		int64 value = set ? static_cast<int64>(v) : (en ? 1 : 0);

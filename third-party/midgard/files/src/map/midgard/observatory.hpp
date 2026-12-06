@@ -21,6 +21,8 @@
 #ifndef MIDGARD_OBSERVATORY_HPP
 #define MIDGARD_OBSERVATORY_HPP
 
+#include <string>
+
 #include <common/cbasetypes.hpp>
 
 class block_list;
@@ -42,8 +44,9 @@ void obs_zeny(const map_session_data& sd, uint32 log_type, int64 amount);
 /// no saldo do Mercado): entra como 'bank', que não conta como ganho nem gasto.
 void obs_transfer(const map_session_data& sd);
 /// Ganho (> 0) ou gasto (< 0) da conta que não passou pelo zeny de um personagem: compra e venda
-/// pelo saldo do Mercado, mesmo offline. Fica em char_id 0.
-void obs_account_zeny(uint32 account_id, int64 amount, const char* source);
+/// pelo saldo do Mercado, bolsa dos companions. Com `sd` da mesma conta, fica no personagem dele
+/// (mapa e Auto Caça incluídos); sem ele (ex.: venda offline), em char_id 0.
+void obs_account_zeny(uint32 account_id, int64 amount, const char* source, const map_session_data* sd);
 void obs_cash(const map_session_data& sd, uint32 log_type, int64 amount);
 void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const item* it);
 void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job);
@@ -64,6 +67,9 @@ public:
 	kill_ignore_scope(const kill_ignore_scope&) = delete;
 	kill_ignore_scope& operator=(const kill_ignore_scope&) = delete;
 };
+
+/// Resposta às janelas do Midgard: "@@reply <req> <parte>/<total> ..." (fd 0 = testes, vai para o log).
+void ui_reply(const int32 fd, const char* req, const std::string& payload);
 
 }  // namespace midgard
 

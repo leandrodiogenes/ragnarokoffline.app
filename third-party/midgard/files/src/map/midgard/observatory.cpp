@@ -221,8 +221,11 @@ void obs_transfer(const map_session_data& sd) {
 	g_transfer_char = sd.status.char_id;
 }
 
-void obs_account_zeny(uint32 account_id, int64 amount, const char* source) {
-	if (g_on && account_id != 0 && amount != 0)
+void obs_account_zeny(uint32 account_id, int64 amount, const char* source, const map_session_data* sd) {
+	if (sd != nullptr && sd->status.account_id == account_id) {
+		if (amount != 0 && counts(*sd))
+			add(*sd, "zeny", "script", clean(source, 64), 1, amount);
+	} else if (g_on && account_id != 0 && amount != 0)
 		add_row(key_t_{ current_hour(), account_id, 0, "zeny", "script", clean(source, 64), "", false }, 1, amount);
 }
 
@@ -326,7 +329,7 @@ bool json_rows(const std::string& sql, size_t cols, size_t text, std::string& ou
 
 void reply(const int32 fd, const char* req, const std::string& payload) {
 	if (fd == 0) {  // comando rodado por script (testes): sem cliente para responder
-		ShowInfo("Midgard obsui: %s\n", payload.c_str());
+		ShowInfo("Midgard ui: %s\n", payload.c_str());
 		return;
 	}
 	constexpr size_t CHUNK = 180;
@@ -403,6 +406,10 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 	if (ms > SLOW_FLUSH)
 		ShowWarning("Midgard: consulta da janela do Observatório levou %d ms.\n", static_cast<int32>(ms));
 	return 0;
+}
+
+void ui_reply(const int32 fd, const char* req, const std::string& payload) {
+	reply(fd, req, payload);
 }
 
 kill_ignore_scope::kill_ignore_scope() { ++g_kill_ignore; }

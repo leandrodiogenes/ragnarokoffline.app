@@ -25,6 +25,7 @@ DBC=$(slim run -d --name midgard-test-db --network "$NET" -e MARIADB_PASSWORD="$
 printf '[client]\nhost=127.0.0.1\nuser=ragnarok\npassword=%s\n' "$PW" | slim exec -i "$DBC" sh -c 'umask 077; cat > /tmp/v.cnf'
 slim exec "$DBC" sh -c "for i in \$(seq 1 90); do mariadb --defaults-file=/tmp/v.cnf -e 'select 1' ragnarok >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1" || { echo "db não subiu"; exit 1; }
 cat "$DATA/state/sql/01-main.sql" "$DATA/state/sql/02-logs.sql" | slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf ragnarok || { echo "schema base falhou"; exit 1; }
+slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf ragnarok < "$(find "$HERE/../../vendor/rathena/sql-files" -name upgrade_20261005.sql | head -1)" || { echo "mod_store falhou"; exit 1; }
 sql() { printf '%s\n' "$1" | slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf -N ragnarok; }
 echo "tabelas base: $(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ragnarok'")"
 
@@ -76,6 +77,7 @@ echo "  versão: $(sql "SELECT CONCAT(module,' v',version) FROM midgard_schema")
 echo "== caso 5: flags, config e eventos pelos comandos de script (NPC de teste no OnInit)"
 sql "INSERT INTO midgard_config (module,cfg_key,value_int,version,updated_at) VALUES ('ligado','enabled',1,1,UTC_TIMESTAMP(3)),('teste','valor',42,1,UTC_TIMESTAMP(3));"
 sql "INSERT INTO ragnarok.char (char_id,account_id,name) VALUES (5,0,'Teste'); INSERT INTO midgard_metric_hour VALUES (UTC_TIMESTAMP(),0,5,'kill','mob','1002','prt_fild08',1,7,0,0),(UTC_TIMESTAMP(),0,5,'zeny','script','NPC \"x\"','prontera',0,1,0,500),(UTC_TIMESTAMP(),9,9,'kill','mob','1','outra_conta',0,99,0,0);"
+sql "INSERT INTO mod_store (mod_name,scope,owner,path,kind,num) VALUES ('item-collection-ui',1,2000001,'client.c.4001','i',4);"  # álbum do selftest: faltam 6
 cat <<'NPC' | slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/test && cat > /rathena/npc/test/midgard_test.txt && echo "npc: npc/test/midgard_test.txt" >> /rathena/conf/import/map_conf.txt'
 -	script	MidgardTest	-1,{
 OnInit:
@@ -99,6 +101,9 @@ OnInit:
 	debugmes "MGT modulo_desconhecido=" + midgard_enabled("naoexiste");
 	atcommand "@midgard enable observatory";
 	debugmes "MGT observatory=" + midgard_enabled("observatory");
+	atcommand "@midgard enable recycling";
+	atcommand "@midgard enable origin";
+	atcommand "@midgard selftest";
 	debugmes "MGT teste_ligado=" + midgard_enabled("teste");
 	end;
 }
@@ -106,11 +111,12 @@ NPC
 # NPC do teste in-game (test-item-npc.txt): aqui só valida sintaxe e carga.
 slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/midgard_item.txt && echo "npc: npc/test/midgard_item.txt" >> /rathena/conf/import/map_conf.txt' < "$HERE/test-item-npc.txt"
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
-slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_|obsui' | head -40" | sed 's/^/  [5] /'
+slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_' | cut -c1-600 | head -90" | sed 's/^/  [5] /'
 bad=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' | grep -vE 'MGT' | head -15")
 if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi
 echo "  eventos test.*:$(sql "SELECT GROUP_CONCAT(CONCAT(event_type,'|',source,'|',char_id,'|',payload) SEPARATOR ' ; ') FROM midgard_event WHERE event_type LIKE 'test.%'")"
 echo "  config teste: $(sql "SELECT GROUP_CONCAT(CONCAT(cfg_key,'=',value_int,' v',version,' por ',updated_by) SEPARATOR ' ; ') FROM midgard_config WHERE module='teste'")"
 echo "  histórico: $(sql "SELECT GROUP_CONCAT(CONCAT(id,':',module,'.',cfg_key,'=',value_int,' v',version) ORDER BY id SEPARATOR ' ; ') FROM midgard_config_history")"
 echo "  created_at UTC (diferença p/ UTC_TIMESTAMP em s): $(sql "SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), UTC_TIMESTAMP()) FROM midgard_event WHERE event_type='test.ok'")"
+echo "  lotes reciclados (esperado 2): $(sql "SELECT COUNT(*), LEFT(GROUP_CONCAT(payload SEPARATOR ' ; '),700) FROM midgard_event WHERE event_type='recycling.batch'")"
 echo "== fim"

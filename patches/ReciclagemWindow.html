@@ -1,0 +1,15 @@
+<div id="ReciclagemWindow">
+  <div class="rc-title"><b>Central de Reciclagem</b><button class="rc-help" title="Como funciona">?</button><button class="rc-close" title="Fechar (Esc)">×</button></div>
+  <div class="rc-balance"><span>Essence Dust <b class="rc-dust">0</b></span><span>Card Essence <b class="rc-card">0</b></span><small>Saldo da conta, sem ocupar a mochila</small></div>
+  <div class="rc-tabs"><button data-tab="gear">Equipamentos</button><button data-tab="card">Cartas</button><button data-tab="locked">Protegidos</button><input class="rc-search" type="search" placeholder="Buscar item"><button class="rc-refresh" title="Ler a mochila de novo">↻</button></div>
+  <div class="rc-body"></div>
+  <div class="rc-tools"><button class="rc-safe" title="Marca os itens desta aba que não pedem atenção">Marcar sem aviso</button><button class="rc-clear">Desmarcar tudo</button><span class="rc-message" role="status"></span></div>
+  <div class="rc-footer"><span class="rc-keys">Atalho: <button class="rc-key" title="Gravar a tecla que abre e fecha esta janela"></button><button class="rc-key-clear">Limpar</button></span><span class="rc-total"></span><button class="rc-go" disabled>Reciclar</button></div>
+  <div class="rc-over rc-confirm" hidden><div class="rc-box" role="dialog" aria-label="Confirmar reciclagem"><h3>Reciclar estes itens?</h3><p class="rc-confirm-text"></p><div class="rc-warn"></div><p>Os itens são destruídos. <b>Não dá para desfazer.</b></p><div class="rc-actions"><button class="rc-cancel">Cancelar</button><button class="rc-yes">Reciclar</button></div></div></div>
+  <div class="rc-over rc-help-back" hidden><div class="rc-box" role="dialog" aria-label="Como funciona a reciclagem"><h3>Como funciona</h3>
+    <p>Equipamentos viram <b>Essence Dust</b> conforme o nível exigido. Cartas viram <b>Card Essence</b> conforme o tipo (normal, miniboss, MVP). O uso desses materiais chega na fase de aprimoramento.</p>
+    <p><b>Origem:</b> o que caiu de monstro, da Affix Forge ou dos chests vale 100%. Item sem origem registrada vale metade. Item de loja, Cash Shop, Mercado ou GM não recicla.</p>
+    <p><b>Nunca entram:</b> equipados, favoritos, travados (Alt+clique), alugados, vinculados, visuais, com carta, Selo, encantamento ou grade, e refino +7 ou mais.</p>
+    <p><b>Com aviso:</b> afixo raro ou épico, carta de MVP e carta que falta no álbum. Esses só entram se você marcar um por um.</p>
+    <div class="rc-actions"><button class="rc-help-done">Entendi</button></div></div></div>
+</div>
