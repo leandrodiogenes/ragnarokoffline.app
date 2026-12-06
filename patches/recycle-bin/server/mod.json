@@ -1,0 +1,7 @@
+{
+  "name": "recycle-bin",
+  "version": "1.0.0",
+  "author": "Leandro",
+  "description": "Armazena os últimos 100 descartes por personagem para recuperação no inventário.",
+  "requires": { "app": ">=1.8.5", "era": "any" }
+}

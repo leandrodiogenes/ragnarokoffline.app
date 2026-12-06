@@ -1,0 +1,109 @@
+// @reciclar <request id> listar|descartar <inventory index> <amount>|recuperar <key>
+// Livro persistente por personagem, sob r.<char id>.i.<ordem> no mod store.
+-	script	recycle_bin_ctrl	-1,{
+	end;
+
+OnInit:
+	bindatcmd "reciclar", strnpcinfo(3) + "::OnRequest", 0, 99;
+	end;
+
+OnRequest:
+	freeloop(1);
+	.@req = atoi(.@atcmd_parameters$[0]);
+	if (.@req < 1) end;
+	.@op$ = .@atcmd_parameters$[1];
+	if (.@op$ == "listar")
+		.@out$ = callsub(S_List);
+	else if (.@op$ == "descartar")
+		.@out$ = callsub(S_Discard, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
+	else if (.@op$ == "recuperar")
+		.@out$ = callsub(S_Restore, atoi(.@atcmd_parameters$[2]));
+	else
+		.@out$ = "err|Pedido desconhecido.";
+	callsub S_Reply, .@req, .@out$;
+	end;
+
+S_List:
+	.@prefix$ = "r." + getcharid(0) + ".i";
+	.@n = modstore_keys(.@prefix$, .@keys$);
+	.@out$ = "ok|";
+	for (.@i = 0; .@i < .@n; .@i++) {
+		.@record$ = modstore_get(.@prefix$ + "." + .@keys$[.@i], "");
+		if (.@record$ == "") continue;
+		if (.@out$ != "ok|") .@out$ += ";";
+		.@out$ += .@keys$[.@i] + ":" + .@record$;
+	}
+	return .@out$;
+
+S_Discard:
+	.@idx = getarg(0) - 2; // pacote do cliente inclui offset +2
+	.@q = getarg(1);
+	if (.@idx < 0 || .@q < 1) return "err|Item ou quantidade inválidos.";
+	getinventorylist;
+	for (.@j = 0; .@j < @inventorylist_count; .@j++)
+		if (@inventorylist_idx[.@j] == .@idx) break;
+	if (.@j >= @inventorylist_count) return "err|O item mudou de lugar. Tente novamente.";
+	if (@inventorylist_favorite[.@j]) return "err|Tire o item dos Favoritos antes de descartar.";
+	if (@inventorylist_equip[.@j]) return "err|Retire o equipamento antes de descartar.";
+	if (@inventorylist_bound[.@j] || @inventorylist_expire[.@j])
+		return "err|Item vinculado ou temporário não pode ser recuperado com todos os seus dados.";
+	if (.@q > @inventorylist_amount[.@j]) return "err|A quantidade mudou. Tente novamente.";
+	.@opts$ = "";
+	for (.@o = 1; .@o <= 5; .@o++) {
+		.@oi = getd("@inventorylist_option_id" + .@o + "[" + .@j + "]");
+		if (.@oi <= 0) continue;
+		if (.@opts$ != "") .@opts$ += "/";
+		.@opts$ += .@oi + "." + getd("@inventorylist_option_value" + .@o + "[" + .@j + "]") + "." + getd("@inventorylist_option_parameter" + .@o + "[" + .@j + "]");
+	}
+	.@record$ = @inventorylist_id[.@j] + ":" + .@q + ":" + @inventorylist_identify[.@j] + ":" + @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + @inventorylist_enchantgrade[.@j] + ":" + .@opts$;
+	.@prefix$ = "r." + getcharid(0) + ".i";
+	.@key = modstore_inc("r." + getcharid(0) + ".n", 1);
+	if (.@key < 1 || !modstore_set(.@prefix$ + "." + .@key, .@record$))
+		return "err|Não foi possível guardar o descarte. Item preservado na mochila.";
+	delitemidx .@idx, .@q;
+	.@n = modstore_keys(.@prefix$, .@keys$);
+	if (.@n > 100) {
+		.@old = .@key;
+		for (.@i = 0; .@i < .@n; .@i++)
+			if (atoi(.@keys$[.@i]) < .@old) .@old = atoi(.@keys$[.@i]);
+		modstore_delete .@prefix$ + "." + .@old;
+	}
+	return "ok|Item enviado aos descartes recuperáveis.";
+
+S_Restore:
+	.@key = getarg(0);
+	if (.@key < 1) return "err|Descarte inválido.";
+	.@path$ = "r." + getcharid(0) + ".i." + .@key;
+	.@record$ = modstore_get(.@path$, "");
+	if (.@record$ == "") return "err|Esse item já não está nos descartes.";
+	explode(.@f$, .@record$, ":");
+	.@id = atoi(.@f$[0]);
+	.@q = atoi(.@f$[1]);
+	if (.@id < 1 || .@q < 1) return "err|Registro inválido. Item preservado nos descartes.";
+	if (!checkweight(.@id, .@q)) return "err|Sem espaço ou peso demais na mochila.";
+	cleararray .@oid[0], 0, 5;
+	cleararray .@oval[0], 0, 5;
+	cleararray .@opar[0], 0, 5;
+	if (.@f$[10] != "") {
+		explode(.@os$, .@f$[10], "/");
+		for (.@o = 0; .@o < getarraysize(.@os$) && .@o < 5; .@o++) {
+			explode(.@ov$, .@os$[.@o], ".");
+			.@oid[.@o] = atoi(.@ov$[0]);
+			.@oval[.@o] = atoi(.@ov$[1]);
+			.@opar[.@o] = atoi(.@ov$[2]);
+		}
+	}
+	getitem4 .@id, .@q, atoi(.@f$[2]), atoi(.@f$[3]), atoi(.@f$[4]), atoi(.@f$[5]), atoi(.@f$[6]), atoi(.@f$[7]), atoi(.@f$[8]), atoi(.@f$[9]), .@oid, .@oval, .@opar;
+	modstore_delete .@path$;
+	return "ok|Item recuperado.";
+
+S_Reply:
+	.@req = getarg(0);
+	.@line$ = getarg(1);
+	.@len = getstrlen(.@line$);
+	.@parts = (.@len + 179) / 180;
+	if (.@parts < 1) .@parts = 1;
+	for (.@i = 0; .@i < .@parts; .@i++)
+		dispbottom "@@reply " + .@req + " " + (.@i + 1) + "/" + .@parts + " " + substr(.@line$, .@i * 180, min(.@len, (.@i + 1) * 180) - 1);
+	return;
+}

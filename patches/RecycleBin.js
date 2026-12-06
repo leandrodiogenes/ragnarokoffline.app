@@ -1,0 +1,145 @@
+/* Inventário: descarte recuperável, sem pacote de drop no mapa. */
+import DB from 'DB/DBManager.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+
+const LIMIT = 100;
+let ask = null;
+let component = null;
+let busy = false;
+let open = false;
+let entries = [];
+let queue = Promise.resolve();
+const $ = selector => component?.getRoot()?.querySelector(selector);
+
+function status(message) {
+	const el = $('.rb-status');
+	if (el) el.textContent = message || '';
+}
+
+function fail(message) {
+	status(message);
+	if (!open) ChatBox.addText(message, ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);
+}
+
+function request(line) {
+	if (!ask) return Promise.reject(new Error('Servidor indisponível. Reabra o jogo depois de instalar o módulo de descarte.'));
+	const next = queue.then(() => ask('reciclar', line, 15000));
+	queue = next.catch(() => {});
+	return next.then(String);
+}
+
+function parseItem(fields) {
+	const [key, id, count, identify, refine, attr, c1, c2, c3, c4, grade, options] = fields;
+	const opts = [];
+	String(options || '').split('/').filter(Boolean).slice(0, 5).forEach((part, i) => {
+		const [index, value, param] = part.split('.').map(Number);
+		opts[i + 1] = { index, value, param };
+	});
+	return {
+		key: Number(key), ITID: Number(id), count: Number(count), IsIdentified: Number(identify),
+		RefiningLevel: Number(refine), attribute: Number(attr), enchantgrade: Number(grade),
+		slot: { card1: Number(c1), card2: Number(c2), card3: Number(c3), card4: Number(c4) },
+		Options: opts, type: DB.getItemInfo(Number(id))?.type
+	};
+}
+
+function render() {
+	const grid = $('.rb-grid');
+	if (!grid) return;
+	grid.replaceChildren();
+	for (const item of entries) {
+		const slot = ItemSlot.create(item, { light: true, note: 'Clique para recuperar na mochila' });
+		slot.classList.add('rb-item');
+		slot.title = 'Recuperar ' + (DB.getItemInfo(item.ITID)?.identifiedDisplayName || `item ${item.ITID}`);
+		slot.addEventListener('click', () => recover(item.key));
+		grid.append(slot);
+	}
+	const count = $('.rb-count');
+	if (count) count.textContent = `${entries.length} / ${LIMIT}`;
+	if (!entries.length) status('Nenhum item descartado.');
+}
+
+async function refresh() {
+	const reply = await request('listar');
+	const [result, payload] = reply.split('|');
+	if (result !== 'ok') throw new Error(payload || 'Não foi possível consultar os descartes.');
+	entries = payload ? payload.split(';').filter(Boolean).map(row => parseItem(row.split(':'))).sort((a, b) => b.key - a.key) : [];
+	render();
+}
+
+async function recover(key) {
+	if (busy) return;
+	busy = true;
+	status('Recuperando...');
+	try {
+		const reply = await request(`recuperar ${key}`);
+		if (!reply.startsWith('ok|')) throw new Error(reply.split('|')[1] || 'Falha ao recuperar.');
+		await refresh();
+		status('Item recuperado na mochila.');
+	} catch (error) { fail(error.message); }
+	finally { busy = false; }
+}
+
+async function discard(item, amount = item?.count || 1) {
+	if (!item || busy) return;
+	if (globalThis.__itemMarks?.isLocked?.(item)) { fail('Item travado. Destrave antes de descartar.'); return; }
+	if (item.PlaceETCTab) { fail('Item favorito. Tire dos Favoritos antes de descartar.'); return; }
+	if (item.WearState) { fail('Retire o equipamento antes de descartar.'); return; }
+	busy = true;
+	status('Descartando...');
+	try {
+		const reply = await request(`descartar ${item.index} ${amount}`);
+		if (!reply.startsWith('ok|')) throw new Error(reply.split('|')[1] || 'Falha ao descartar.');
+		if (open) await refresh();
+		status('Item guardado em Descartes recuperáveis.');
+	} catch (error) { fail(error.message); }
+	finally { busy = false; }
+}
+
+function show(value) {
+	open = value;
+	const root = component?.getRoot();
+	root?.querySelector('#InventoryV3')?.classList.toggle('rb-open', value);
+	const button = $('.rb-toggle');
+	button?.setAttribute('aria-pressed', String(value));
+	if (value) { status('Carregando...'); refresh().catch(error => status(error.message)); }
+}
+
+function attach(inventory) {
+	component = inventory;
+	const root = inventory.getRoot();
+	if (!root || root.querySelector('.rb-toggle')) return;
+	const title = root.querySelector('#InventoryV3 .titlebar .right');
+	const panel = root.querySelector('#InventoryV3 .panel');
+	if (!title || !panel) return;
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.className = 'rb-toggle';
+	button.textContent = '🗑';
+	button.title = 'Descartes recuperáveis';
+	button.setAttribute('aria-label', 'Abrir descartes recuperáveis');
+	button.addEventListener('click', () => show(!open));
+	title.insertBefore(button, title.querySelector('.mini'));
+	const area = document.createElement('section');
+	area.className = 'rb-area';
+	area.innerHTML = '<div class="rb-head"><strong>Descartes recuperáveis</strong><span class="rb-count"></span></div><p class="rb-hint">Clique no item para recuperar. Ao descartar o 101º, o mais antigo é eliminado.</p><div class="rb-grid"></div><div class="rb-status" role="status"></div>';
+	panel.before(area);
+	const style = document.createElement('style');
+	style.textContent = `
+#InventoryV3 .rb-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid #aeb8ca; border-radius: 5px; background: #f7f9fc; color: #765c38; font: 16px Arial; }
+#InventoryV3 .rb-toggle:hover, #InventoryV3 .rb-toggle[aria-pressed="true"] { background: #dbe6f8; }
+#InventoryV3 .rb-area { display: none; flex: 1; min-height: 0; background: #eef1f6; color: #2b3140; font: 11px Tahoma,Arial,sans-serif; }
+#InventoryV3.rb-open .rb-area { display: flex; flex-direction: column; }
+#InventoryV3.rb-open .panel, #InventoryV3.rb-open .footer { display: none !important; }
+#InventoryV3 .rb-head { display: flex; justify-content: space-between; padding: 9px 10px 5px; font-size: 12px; color: #7a5a1e; }
+#InventoryV3 .rb-hint { margin: 0; padding: 0 10px 7px; color: #5d687b; }
+#InventoryV3 .rb-grid { flex: 1; min-height: 160px; overflow: auto; display: grid; align-content: start; justify-content: start; grid-template-columns: repeat(auto-fill, 40px); grid-auto-rows: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23ffffff' fill-opacity='.45' stroke='%23c3ccd9'/%3E%3C/svg%3E"); }
+#InventoryV3 .rb-item { width: 36px; height: 36px; margin: 2px; cursor: pointer; }
+#InventoryV3 .rb-status { min-height: 24px; padding: 5px 9px; border-top: 1px solid #c3ccd9; color: #6b5260; }
+`;
+	root.append(style);
+	root.querySelector('#InventoryV3')?.classList.toggle('rb-open', open);
+}
+
+globalThis.__recycleBin = { attach, discard, setTransport: fn => { ask = fn; } };

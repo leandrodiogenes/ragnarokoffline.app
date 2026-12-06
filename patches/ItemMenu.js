@@ -26,7 +26,6 @@ import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemCompare from 'UI/Components/ItemCompare/ItemCompare.js';
 import InputBox from 'UI/Components/InputBox/InputBox.js';
-import MapControl from 'Controls/MapControl.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 
 // ItemType
@@ -40,6 +39,7 @@ const autoSell = () => globalThis.__autoSellWindow;
 const autoStore = () => globalThis.__autoStoreWindow;
 const loja = () => globalThis.__lojaWindow;
 const oficina = () => globalThis.__affixWorkshop;
+const recycleBin = () => globalThis.__recycleBin;
 
 function visible(c) {
 	const h = c?._host;
@@ -231,9 +231,9 @@ function inventoryEntries(item) {
 	out.push(...ruleEntries(item, 'Inventory'));
 	out.push('-');
 	out.push({
-		label: 'Descartar…', icon: '⤓', danger: true, disabled: locked,
-		hint: locked ? 'Item travado não vai para o chão' : 'Solta o item no chão',
-		action: () => askCount(item, n => MapControl.onRequestDropItem(item.index, n)),
+		label: 'Descartar…', icon: '⤓', danger: true, disabled: locked || fav || !recycleBin()?.discard,
+		hint: locked ? 'Item travado' : fav ? 'Tire dos Favoritos antes de descartar' : 'Guarda nos Descartes recuperáveis',
+		action: () => askCount(item, n => recycleBin().discard(item, n)),
 	});
 	return out;
 }
