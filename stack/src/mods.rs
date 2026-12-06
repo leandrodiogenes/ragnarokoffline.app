@@ -2195,8 +2195,9 @@ pub fn assemble(cfg: &Config) -> Result<Assembled, String> {
 /// .@rate  = callfunc("F_ModSetting", "standart-npc", "gramps_rate", 1);
 /// ```
 ///
-/// Booleans arrive as 1 or 0 and numbers as whole numbers, because rAthena
-/// scripts have no other kind; strings arrive as strings. A mod or key that is
+/// Booleans arrive as 1 or 0, whole numbers as integers, and fractional
+/// numbers as strings because rAthena scripts have no floating point type.
+/// Strings arrive as strings. A mod or key that is
 /// not there returns the optional fourth argument, so a script can say what
 /// it wants instead of guessing what "nothing" is for its type.
 pub const SETTINGS_SCRIPT: &str = "mod-settings.txt";
@@ -2216,12 +2217,14 @@ fn script_values(manifest: &Manifest, values: &[(String, String)]) -> Vec<(Strin
         .map(|(setting, (key, raw))| {
             let value = match &setting.value {
                 SettingValue::Bool(_) => ScriptValue::Int(i64::from(raw == "true")),
-                // Truncated toward zero and kept inside rAthena's 32-bit int,
-                // which is what older script engines still use.
                 SettingValue::Number(_) => {
                     let n = raw.parse::<f64>().unwrap_or(0.0);
-                    let n = if n.is_finite() { n.trunc() } else { 0.0 };
-                    ScriptValue::Int(n.clamp(i32::MIN as f64, i32::MAX as f64) as i64)
+                    if n.is_finite() && n.fract() != 0.0 {
+                        ScriptValue::Text(raw.clone())
+                    } else {
+                        // Older script engines still use 32-bit integers.
+                        ScriptValue::Int(n.clamp(i32::MIN as f64, i32::MAX as f64) as i64)
+                    }
                 }
                 SettingValue::Text(_) => ScriptValue::Text(match json::parse(raw) {
                     Ok(json::Value::String(text)) => text,
@@ -3881,7 +3884,7 @@ mod tests {
             script_values(&manifest, &raw),
             vec![
                 ("on".to_string(), ScriptValue::Int(0)),
-                ("rate".to_string(), ScriptValue::Int(2)),
+                ("rate".to_string(), ScriptValue::Text("2.7".to_string())),
                 ("set".to_string(), ScriptValue::Text("blessing,agi \"x\"".to_string())),
             ]
         );
@@ -3893,6 +3896,14 @@ mod tests {
         let values = script_values(&manifest, &huge);
         assert_eq!(values[0].1, ScriptValue::Int(1));
         assert_eq!(values[1].1, ScriptValue::Int(i32::MIN as i64));
+        let chest = Manifest {
+            settings: vec![setting("chest_6_rate", SettingValue::Number(4.0), 0.0, 100.0)],
+            ..Manifest::default()
+        };
+        let half = script_values(&chest, &[("chest_6_rate".to_string(), "0.5".to_string())]);
+        assert_eq!(half[0].1, ScriptValue::Text("0.5".to_string()));
+        let script = settings_script(&[("arpg-equipments".to_string(), half)]);
+        assert!(script.contains("if (.@key$ == \"chest_6_rate\") return \"0.5\";"));
     }
 
     #[test]

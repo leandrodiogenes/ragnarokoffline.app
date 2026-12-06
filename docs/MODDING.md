@@ -334,8 +334,10 @@ the app writes on each server start:
 The arguments are the mod's name, the setting's `key`, and what to use if the
 mod or setting is not there — always pass it, so a script keeps working when
 the mod is switched off or an older app is running it. A boolean arrives as
-`1` or `0`, a number as a whole number (rAthena scripts have no fractions),
-and a string as a string. These are the same checked values the client gets,
+`1` or `0`, a whole number as an integer, and a fractional number as a string
+(rAthena scripts have no fractions). Parse a fractional setting in the NPC
+script before using it in arithmetic. Strings arrive as strings. These are the
+same checked values the client gets,
 and they change on **Apply**, like everything else about the server.
 
 The same `when/<setting key>/` folder works in four layers:
