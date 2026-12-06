@@ -165,6 +165,8 @@
 #BotWindow .bw-pot .bw-switch input:checked + i::after, #BotWindow .bw-subcard .bw-switch input:checked + i::after,
 #BotWindow .bw-asa-grid .bw-switch input:checked + i::after { left: 18px; }
 #BotWindow .bw-pot .bw-hint { margin: 0 0 0 44px; }
+#BotWindow .bw-full-preview { display: flex; align-items: center; gap: 8px; color: #d8d1c2; font: 11px Arial, sans-serif; }
+#BotWindow .bw-full-preview img { width: 28px; height: 28px; object-fit: contain; image-rendering: pixelated; }
 #BotWindow .bw-sel, #BotWindow .bw-num {
 	height: 26px; border-radius: 4px; background: #15181d; border: 1px solid #4a4d55; color: #e9e2d2; font: 12px Arial, sans-serif;
 }

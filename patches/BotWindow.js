@@ -181,8 +181,10 @@ function potFrom(a) {
 }
 function sobFrom(sob) {
 	const sit = sob?.sit || [0, 0, 100];
+	const full = sob?.full || [0, 20, 20, 607];
 	return {
 		hp: potFrom(sob?.hp), sp: potFrom(sob?.sp),
+		full: { on: !!full[0], hp: Number(full[1]) || 0, sp: Number(full[2]) || 0, item: Number(full[3]) || 607 },
 		sit: { hp: Number(sit[0]) || 0, sp: Number(sit[1]) || 0, stand: Number(sit[2]) || 100 },
 		token: sob ? !!sob.token : true
 	};
@@ -216,7 +218,7 @@ const fbKey = d => `fb=${d.fb.fila ? 1 : 0}:${d.fb.morte ? 1 : 0};fbmapa=${d.fb.
 const prepKey = d => `prep=${d.prep.morte}:${d.prep.max}:${d.prep.inicio ? 1 : 0}:${d.prep.manter ? 1 : 0}:${d.prep.min}:${d.prep.hp};pmapa=${d.prep.mapa};pnpc=${d.prep.npc}`;
 const mocKey = d => `moc=${d.moc.on ? 1 : 0}:${d.moc.x}:${d.moc.y}:${d.moc.acao}:${d.moc.cidade}:${d.moc.repor ? 1 : 0}`;
 const potKey = p => `${p.on ? 1 : 0}:${p.any ? 1 : 0}:${p.pct}:${p.item}`;
-const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
+const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};full=${d.full.on ? 1 : 0}:${d.full.hp}:${d.full.sp}:${d.full.item};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
 const listKey = l => `${l.on ? 1 : 0}:${l.ids.join(',')}`;
 const conKey = d => `vel=${listKey(d.vel)};cura=${listKey(d.cura)};exp=${listKey(d.exp)};asa=${d.asa.mvp ? 1 : 0}:${d.asa.dist}:${d.asa.hp}:${d.asa.cercado}:${d.asa.semalvo}:${d.asa.reserva}`;
 
@@ -603,6 +605,25 @@ function drawPot(key) {
 	if (!have.length) box.append(el('p', 'bw-hint', `Nenhuma poção de ${label} na mochila.`));
 }
 
+function drawFull() {
+	const f = draft.full;
+	$('.bw-full-on').checked = f.on;
+	const have = invOf('full');
+	const sel = $('.bw-full-item');
+	sel.replaceChildren();
+	for (const { id, n } of have) sel.append(new Option(`${itemName(id)} (${n})`, String(id)));
+	if (!have.some(x => x.id === f.item)) sel.append(new Option(`${itemName(f.item)} (acabou)`, String(f.item)));
+	sel.value = String(f.item);
+	sel.disabled = !f.on;
+	const count = have.find(x => x.id === f.item)?.n || 0;
+	$('.bw-full-preview').replaceChildren(itemImg(f.item), el('span', '', `${itemName(f.item)} · ${count} na mochila`));
+	for (const key of ['hp', 'sp']) {
+		$(`.bw-full-${key}`).value = String(f[key]);
+		$(`.bw-full-${key}`).disabled = !f.on;
+		$(`.bw-full-${key}-val`).textContent = f[key] ? `${f[key]}%` : 'desligado';
+	}
+}
+
 // Último valor ligado de cada campo opcional (desligar = 0 no servidor; religar volta a este).
 const prepMem = { min: 30, hp: 25 };
 
@@ -637,6 +658,7 @@ function drawSob() {
 	drawPrep();
 	drawPot('hp');
 	drawPot('sp');
+	drawFull();
 	for (const k of ['hp', 'sp']) {
 		const v = draft.sit[k];
 		$(`.bw-sit-${k}-on`).checked = v > 0;
@@ -1236,6 +1258,18 @@ BotWindow.init = function () {
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
 	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawMobs(); drawFoot(); });
 	$('.bw-defender').addEventListener('change', e => { draft.defender = e.target.checked; drawFoot(); });
+	ItemTooltip.attach($('.bw-full-preview'), () => draft?.full?.item || 607);
+	$('.bw-full-on').addEventListener('change', e => {
+		draft.full.on = e.target.checked;
+		if (draft.full.on && !draft.full.hp && !draft.full.sp) draft.full.hp = 20;
+		drawFull(); drawFoot();
+	});
+	$('.bw-full-item').addEventListener('change', e => { draft.full.item = Number(e.target.value); drawFull(); drawFoot(); });
+	for (const key of ['hp', 'sp']) $(`.bw-full-${key}`).addEventListener('input', e => {
+		draft.full[key] = Number(e.target.value);
+		if (!draft.full.hp && !draft.full.sp) draft.full.on = false;
+		drawFull(); drawFoot();
+	});
 	for (const name of ['toggle', 'open']) {
 		keyControls[name] = mountHotkeyControl({
 			root: root(),

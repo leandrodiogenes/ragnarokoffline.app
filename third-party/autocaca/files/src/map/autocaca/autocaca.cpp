@@ -184,6 +184,9 @@ struct Bot {
 	// sobrevivencia / consumiveis (F5)
 	struct Pot { bool on = true, any = true; int32 pct = 50; int32 item = 0; };
 	Pot pot_hp, pot_sp;
+	// Itens que restauram HP e SP por completo têm limites próprios, separados das poções.
+	bool full_on = false;
+	int32 full_hp = 20, full_sp = 20, full_item = 607;
 	int32 sit_hp = 0, sit_sp = 0, stand_at = 100;
 	bool use_token = true;
 	bool vel_on = false, cura_on = false, exp_on = false;
@@ -1565,9 +1568,16 @@ bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 /// 0 = em andamento, 1 = completa (todos os objetivos), 2 = nao existe mais (entregue/abandonada),
 /// 3 = objetivos feitos mas falta o chefe final (invocado pela janela).
 int32 cacada_state(map_session_data* sd, int32 slot) {
-	const char* rec = pc_readregistry_str(sd, reference_uid(add_str("cc_ac$"), slot));
+	const bool weekly = slot >= 50 && slot < 60;
+	const int32 index = weekly ? slot - 50 : slot;
+	const char* rec = pc_readregistry_str(sd, reference_uid(add_str(weekly ? "cc_wr$" : "cc_ac$"), index));
 	if (rec == nullptr || *rec == '\0')
 		return 2;
+	const int32 ws = weekly ? pc_readregistry(sd, reference_uid(add_str("cc_ws"), index)) : 0;
+	if (weekly && (ws == 0 || ws == 4))
+		return 2;
+	if (weekly && ws == 3)
+		return 1;
 	std::vector<std::string> f;
 	{
 		std::string cur;
@@ -1586,7 +1596,7 @@ int32 cacada_state(map_session_data* sd, int32 slot) {
 		return 0;
 	std::vector<int32> pg;
 	{
-		const char* prog = pc_readregistry_str(sd, reference_uid(add_str("cc_pg$"), slot));
+		const char* prog = pc_readregistry_str(sd, reference_uid(add_str(weekly ? "cc_wp$" : "cc_pg$"), index));
 		std::string cur;
 		for (const char* c = prog ? prog : ""; ; ++c) {
 			if (*c == ',' || *c == '\0') {
@@ -1600,7 +1610,8 @@ int32 cacada_state(map_session_data* sd, int32 slot) {
 		}
 	}
 	auto done_at = [&](size_t i) { return i < pg.size() ? pg[i] : 0; };
-	const bool boss_left = f.size() > 8 && !f[8].empty() && pc_readregistry(sd, reference_uid(add_str("cc_as"), slot)) != 3;
+	const bool boss_left = weekly ? f.size() > 8 && !f[8].empty()
+		: f.size() > 8 && !f[8].empty() && pc_readregistry(sd, reference_uid(add_str("cc_as"), slot)) != 3;
 	if (f[0] == "2")
 		return done_at(0) >= atoi(f[6].c_str()) ? (boss_left ? 3 : 1) : 0;
 	size_t i = 0;
@@ -1714,6 +1725,11 @@ constexpr size_t MAX_ITEM_LIST = 16;
 const int32 HP_ITEMS[] = { 501, 502, 503, 504, 545, 546, 547, 569, 507, 508, 509, 512, 513, 515, 516, 517, 519, 520, 521, 522,
 	529, 530, 531, 532, 534, 535, 538, 539, 544, 550, 551, 518 };
 const int32 SP_ITEMS[] = { 505, 510, 514, 533, 578, 548, 518 };
+const int32 FULL_RECOVERY_ITEMS[] = { 607 }; // Yggdrasil Berry; ampliar só com itens que recuperem ambos por completo.
+
+bool full_recovery_item(int32 id) {
+	return std::find(std::begin(FULL_RECOVERY_ITEMS), std::end(FULL_RECOVERY_ITEMS), id) != std::end(FULL_RECOVERY_ITEMS);
+}
 
 enum class Cat { None, Vel, Cura, Exp };
 
@@ -1885,6 +1901,12 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 		return false;
 	const int32 hp = pct(st->hp, st->max_hp), sp = pct(st->sp, st->max_sp);
 	const bool item_ok = DIFF_TICK(now, b.item_at) >= ITEM_GAP_MS;
+	if (item_ok && b.full_on && ((b.full_hp > 0 && hp <= b.full_hp) || (b.full_sp > 0 && sp <= b.full_sp))
+		&& full_recovery_item(b.full_item) && use_item(sd, b, inv_find(sd, b.full_item), now)) {
+		++b.potions;
+		b.state = "recuperando HP e SP";
+		return false;
+	}
 
 	// Pocoes de HP e SP.
 	if (item_ok && b.pot_hp.on && hp < b.pot_hp.pct
@@ -2448,7 +2470,8 @@ void parse_pot(const std::string& t, Bot::Pot& pot) {
 	pot.on = v[0] != 0;
 	pot.any = v[1] != 0;
 	pot.pct = std::clamp(v[2], 1, 99);
-	pot.item = std::max(0, v[3]);
+	// Configurações antigas podiam selecionar Berry como poção comum. Não a usar nesse caminho.
+	pot.item = full_recovery_item(v[3]) ? 0 : std::max(0, v[3]);
 }
 
 void parse_onlist(const std::string& t, bool& on, std::vector<int32>& ids) {
@@ -2592,6 +2615,15 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	parse_pot(cfg_str(sd, "sob.hp"), b.pot_hp);
 	parse_pot(cfg_str(sd, "sob.sp"), b.pot_sp);
 	{
+		int32 v[4] = { 0, 20, 20, 607 };
+		const std::string t = cfg_str(sd, "sob.full");
+		if (!t.empty()) sscanf(t.c_str(), "%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3]);
+		b.full_on = v[0] != 0;
+		b.full_hp = std::clamp(v[1], 0, 99);
+		b.full_sp = std::clamp(v[2], 0, 99);
+		b.full_item = full_recovery_item(v[3]) ? v[3] : 607;
+	}
+	{
 		int32 v[3] = { 0, 0, 100 };
 		const std::string t = cfg_str(sd, "sob.sit");
 		if (!t.empty())
@@ -2633,7 +2665,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -2907,7 +2939,7 @@ std::string state_json(map_session_data* sd) {
 			+ (gear == SkillWhy::Gear ? "0" : gear == SkillWhy::Item ? "2" : "1") + "]";
 	}
 	// Mochila: o que serve para cada coisa da F5 ([id, quantidade]).
-	std::string inv_hp, inv_sp, inv_vel, inv_cura, inv_exp;
+	std::string inv_hp, inv_sp, inv_full, inv_vel, inv_cura, inv_exp;
 	int32 wings = 0, wing_inf = 0, tokens = 0;
 	{
 		std::vector<int32> seen;
@@ -2938,6 +2970,7 @@ std::string state_json(map_session_data* sd) {
 			const int32 n = inv_count(sd, id);
 			if (std::find(std::begin(HP_ITEMS), std::end(HP_ITEMS), id) != std::end(HP_ITEMS)) add(inv_hp, id, n);
 			if (std::find(std::begin(SP_ITEMS), std::end(SP_ITEMS), id) != std::end(SP_ITEMS)) add(inv_sp, id, n);
+			if (full_recovery_item(id)) { add(inv_full, id, n); continue; }
 			switch (item_cat(idata)) {
 				case Cat::Vel: add(inv_vel, id, n); break;
 				case Cat::Cura: add(inv_cura, id, n); break;
@@ -2960,12 +2993,13 @@ std::string state_json(map_session_data* sd) {
 		return "[" + std::to_string(p.on ? 1 : 0) + "," + std::to_string(p.any ? 1 : 0) + "," + std::to_string(p.pct) + "," + std::to_string(p.item) + "]";
 	};
 	const std::string f5 = std::string(",\"sob\":{\"hp\":") + pot_json(tmp.pot_hp) + ",\"sp\":" + pot_json(tmp.pot_sp)
+		+ ",\"full\":[" + (tmp.full_on ? "1" : "0") + "," + std::to_string(tmp.full_hp) + "," + std::to_string(tmp.full_sp) + "," + std::to_string(tmp.full_item) + "]"
 		+ ",\"sit\":[" + std::to_string(tmp.sit_hp) + "," + std::to_string(tmp.sit_sp) + "," + std::to_string(tmp.stand_at) + "]"
 		+ ",\"token\":" + (tmp.use_token ? "1" : "0") + "}"
 		+ ",\"con\":{\"vel\":" + onlist_json("con.vel") + ",\"cura\":" + onlist_json("con.cura") + ",\"exp\":" + onlist_json("con.exp")
 		+ ",\"asa\":[" + std::to_string(tmp.asa_mvp) + "," + std::to_string(tmp.asa_dist) + "," + std::to_string(tmp.asa_hp) + ","
 		+ std::to_string(tmp.asa_cercado) + "," + std::to_string(tmp.asa_semalvo) + "," + std::to_string(tmp.asa_reserva) + "]}"
-		+ ",\"inv\":{\"hp\":[" + inv_hp + "],\"sp\":[" + inv_sp + "],\"vel\":[" + inv_vel + "],\"cura\":[" + inv_cura
+		+ ",\"inv\":{\"hp\":[" + inv_hp + "],\"sp\":[" + inv_sp + "],\"full\":[" + inv_full + "],\"vel\":[" + inv_vel + "],\"cura\":[" + inv_cura
 		+ "],\"exp\":[" + inv_exp + "],\"wing\":[" + std::to_string(wings) + "," + std::to_string(wing_inf) + "],\"token\":"
 		+ std::to_string(tokens) + "}";
 	// Habilidades de suporte que o personagem tem: [id, nivel, categoria, so em voce, alcance]
@@ -3120,11 +3154,19 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 		} else if (k == "hp" || k == "sp") {
 			std::vector<int32> v4;
 			if (!nums(v, v4) || v4.size() != 4 || v4[0] > 1 || v4[1] > 1 || v4[2] < 1 || v4[2] > 99
-				|| (v4[3] > 0 && !item_db.exists(static_cast<t_itemid>(v4[3])))) {
+				|| full_recovery_item(v4[3]) || (v4[3] > 0 && !item_db.exists(static_cast<t_itemid>(v4[3])))) {
 				problem = "pocao de " + std::string(k == "hp" ? "HP" : "SP") + " invalida";
 				return false;
 			}
 			f5.emplace_back(k == "hp" ? "sob.hp" : "sob.sp", v);
+		} else if (k == "full") {
+			std::vector<int32> v4;
+			if (!nums(v, v4) || v4.size() != 4 || v4[0] > 1 || v4[1] > 99 || v4[2] > 99
+				|| (v4[0] && v4[1] == 0 && v4[2] == 0) || !full_recovery_item(v4[3])) {
+				problem = "recuperacao total invalida";
+				return false;
+			}
+			f5.emplace_back("sob.full", v);
 		} else if (k == "sit") {
 			std::vector<int32> v3;
 			if (!nums(v, v3) || v3.size() != 3 || v3[0] > 99 || v3[1] > 99 || v3[2] < 2 || v3[2] > 100) {
@@ -3826,10 +3868,20 @@ uint32 rec_hash(const char* rec) {
 }
 
 /// Espaços de caçada ativa (o NPC cacadas usa cc_ac$[0..49]).
-constexpr int32 CC_MAX_SLOTS = 50;
+constexpr int32 CC_MAX_SLOTS = 60; // 0..49 diárias, 50..59 semanais
 
 const char* cc_rec(map_session_data* sd, int32 slot) {
-	return pc_readregistry_str(sd, reference_uid(add_str("cc_ac$"), slot));
+	return slot >= 50 ? pc_readregistry_str(sd, reference_uid(add_str("cc_wr$"), slot - 50))
+		: pc_readregistry_str(sd, reference_uid(add_str("cc_ac$"), slot));
+}
+
+bool cc_queueable(map_session_data* sd, int32 slot) {
+	if (slot < 0 || slot >= CC_MAX_SLOTS) return false;
+	const char* rec = cc_rec(sd, slot);
+	if (rec == nullptr || !*rec) return false;
+	if (slot < 50) return true;
+	const int32 ws = pc_readregistry(sd, reference_uid(add_str("cc_ws"), slot - 50));
+	return ws >= 1 && ws <= 3;
 }
 
 /// Espaços da fila que ainda valem (limpa os de caçadas entregues/trocadas).
@@ -3847,7 +3899,7 @@ std::vector<int32> fila_slots(map_session_data* sd) {
 		uint32 h = 0;
 		if (sscanf(t.substr(i, j - i).c_str(), "%d:%u", &slot, &h) == 2 && slot >= 0 && slot < CC_MAX_SLOTS) {
 			const char* rec = cc_rec(sd, slot);
-			if (rec != nullptr && *rec && rec_hash(rec) == h && std::find(out.begin(), out.end(), slot) == out.end()) {
+			if (cc_queueable(sd, slot) && rec_hash(rec) == h && std::find(out.begin(), out.end(), slot) == out.end()) {
 				out.push_back(slot);
 				keep += (keep.empty() ? "" : ",") + std::to_string(slot) + ":" + std::to_string(h);
 			} else {
@@ -3866,7 +3918,7 @@ void fila_set(map_session_data* sd, int32 slot, bool on) {
 	cur.erase(std::remove(cur.begin(), cur.end(), slot), cur.end());
 	if (on) {
 		const char* rec = cc_rec(sd, slot);
-		if (rec != nullptr && *rec)
+		if (cc_queueable(sd, slot))
 			cur.push_back(slot);
 	}
 	std::string out;
@@ -3878,10 +3930,12 @@ void fila_set(map_session_data* sd, int32 slot, bool on) {
 /// Entrega a caçada pelo proprio comando das Caçadas (como se voce clicasse "Entregar"). Verdadeiro = entregou.
 bool cacada_claim(map_session_data* sd, int32 slot) {
 	char cmd[48];
-	snprintf(cmd, sizeof(cmd), "@cacadasui 0 claim %d", slot);
+	if (slot >= 50) snprintf(cmd, sizeof(cmd), "@cacadasui 0 wclaim %d", slot - 50);
+	else snprintf(cmd, sizeof(cmd), "@cacadasui 0 claim %d", slot);
 	is_atcommand(sd->fd, sd, cmd, 1);
 	const char* rec = cc_rec(sd, slot);
-	const bool ok = rec == nullptr || *rec == '\0';
+	const bool ok = slot >= 50 ? pc_readregistry(sd, reference_uid(add_str("cc_ws"), slot - 50)) == 4
+		: rec == nullptr || *rec == '\0';
 	if (ok)
 		clif_displaymessage(sd->fd, "@@event cacadas refresh");
 	return ok;
@@ -4431,6 +4485,16 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 			return 0;
 		}
 		fila_set(sd, slot, on != 0);
+		ui_reply(sd, req, fila_reply(sd));
+	} else if (strcmp(verb, "fila-all") == 0) {
+		// Mantém a ordem já marcada e acrescenta as demais ativas.
+		for (int32 slot = 0; slot < CC_MAX_SLOTS; ++slot) {
+			if (cc_queueable(sd, slot)) {
+				const auto cur = fila_slots(sd);
+				if (std::find(cur.begin(), cur.end(), slot) == cur.end())
+					fila_set(sd, slot, true);
+			}
+		}
 		ui_reply(sd, req, fila_reply(sd));
 	} else if (strcmp(verb, "fila-opt") == 0) {
 		int32 ent = 1, modo = 2;

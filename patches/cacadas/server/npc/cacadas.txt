@@ -35,6 +35,7 @@
 //   cc_ac$[s]     caçadas ativas (slot s); "" = livre
 //   cc_pg$[s]     progresso do slot s: "n,n,n" (um por objetivo)
 //   cc_done       total de caçadas concluídas (estatística / rank futuro)
+//   cc_cd$[0..49] entregas diárias da rodada atual (histórico visual)
 //   cc_rru        trocas (reroll) do quadro já usadas hoje
 //   cc_bdlv       nível do personagem quando o quadro foi sorteado (atualiza ao subir)
 //   cc_bd$[10..14] seção "Caçadas de MVP" do quadro (catálogo diário com chefe MVP)
@@ -405,12 +406,33 @@ OnRequest:
 	// fica sem resposta. Vale para o pedido inteiro (o freeloop acaba com o script).
 	freeloop(1);
 	.@req = atoi(.@atcmd_parameters$[0]);
-	if (.@req < 1) end;
+	// ID zero é usado internamente pelo Auto Caça para entregar sem abrir um pedido da janela.
+	if (.@req < 0) end;
 	.@op$ = .@atcmd_parameters$[1];
 	callsub S_EnsureBoard;
 	callsub S_EnsureWeek;
 	if (.@op$ == "status") {
 		.@out$ = callsub(S_Status);
+	} else if (.@op$ == "accept-many") {
+		// Índices separados por vírgula; cada entrada é revalidada como no aceite individual.
+		deletearray .@ids$;
+		explode(.@ids$, .@atcmd_parameters$[2], ",");
+		.@accepted = 0;
+		for (.@k = 0; .@k < getarraysize(.@ids$); .@k++) {
+			if (.@ids$[.@k] == "") continue;
+			.@i = atoi(.@ids$[.@k]);
+			if (.@i < 0 || (.@i >= .board && (.@i < 10 || .@i >= 15)) || cc_bd$[.@i] == "") continue;
+			.@slot = callsub(S_FreeSlot);
+			if (.@slot < 0) break;
+			if (callsub(S_ReqFail, cc_bd$[.@i]) != "") continue;
+			cc_ac$[.@slot] = cc_bd$[.@i];
+			cc_as[.@slot] = 0;
+			cc_pg$[.@slot] = callsub(S_ZeroProgress, cc_bd$[.@i]);
+			cc_bd$[.@i] = "";
+			.@accepted++;
+		}
+		if (.@accepted) .@out$ = callsub(S_Status);
+		else .@out$ = "err|Nenhuma caçada pôde ser aceita (verifique vagas e requisitos).";
 	} else if (.@op$ == "accept") {
 		.@i = atoi(.@atcmd_parameters$[2]);
 		.@slot = callsub(S_FreeSlot);
@@ -460,6 +482,7 @@ OnRequest:
 				cc_pg$[.@s] = "";
 				cc_as[.@s] = 0;
 				cc_done++;
+				for (.@k = 0; .@k < 50; .@k++) if (cc_cd$[.@k] == "") { cc_cd$[.@k] = .@claimed$; break; }
 				callsub S_GiveFrags, .@claimed$;
 				.@out$ = callsub(S_Status);
 			}
@@ -740,7 +763,7 @@ OnRequest:
 	} else {
 		.@out$ = "err|Pedido desconhecido.";
 	}
-	callsub S_Reply, .@req, .@out$;
+	if (.@req > 0) callsub S_Reply, .@req, .@out$;
 	end;
 
 // -----------------------------------------------------------------------------
@@ -1250,7 +1273,12 @@ S_Status:
 	.@mv$ = "";
 	for (.@k = 0; .@k < 5; .@k++)
 		.@mv$ += (.@k ? "~" : "") + (cc_bd$[10 + .@k] == "" ? "-" : callsub(S_LvTag, cc_bd$[10 + .@k]));
-	return "ok|" + cc_day + "|" + .qrate + "|" + .max_act + "|" + .@left + "|" + cc_done + "|" + .@b$ + "|" + .@a$ + "|" + .tp_on + "|" + .tp_cost + "|" + max(0, .rr_day - cc_rru) + "|" + .rr_day + "|" + callsub(S_IsAdmin) + "|" + readparam(NextBaseExp) + "|" + readparam(NextJobExp) + "|" + .@mv$ + "|" + BaseLevel;
+	.@done$ = "";
+	for (.@k = 0; .@k < 50; .@k++) {
+		if (cc_cd$[.@k] == "") break;
+		.@done$ += (.@k ? "~" : "") + callsub(S_LvTag, cc_cd$[.@k]);
+	}
+	return "ok|" + cc_day + "|" + .qrate + "|" + .max_act + "|" + .@left + "|" + cc_done + "|" + .@b$ + "|" + .@a$ + "|" + .tp_on + "|" + .tp_cost + "|" + max(0, .rr_day - cc_rru) + "|" + .rr_day + "|" + callsub(S_IsAdmin) + "|" + readparam(NextBaseExp) + "|" + readparam(NextJobExp) + "|" + .@mv$ + "|" + BaseLevel + "|" + .@done$;
 
 // Rodada atual: muda a cada `.period` horas, em horários fixos do dia
 // (período 6 = 0h, 6h, 12h, 18h). Caçadas já aceitas continuam.
@@ -1302,6 +1330,7 @@ S_EnsureBoard:
 	}
 	cc_bdlv = BaseLevel;
 	deletearray cc_bd$;
+	deletearray cc_cd$;
 	cc_rru = 0;
 	.@used$ = "|";
 	freeloop(1);

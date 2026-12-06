@@ -45,8 +45,9 @@ const SIZE = { minW: 720, maxW: 2600, minH: 360, maxH: 1600, defW: 880, defH: 61
 let ask = null;            // (command, text, timeout) => Promise<string>
 let keepOpen = false;      // intenção do jogador (sobrevive ao teleporte)
 let tab = 'board';         // 'board' | 'active'
-let state = { day: 0, qrate: 100, maxAct: 3, left: 0, done: 0, board: [], active: [], tp: false, tpCost: 0, rr: 0, rrDay: 0, admin: false, nextBase: 0, nextJob: 0, level: 0 };
+let state = { day: 0, qrate: 100, maxAct: 3, left: 0, done: 0, board: [], active: [], doneToday: [], tp: false, tpCost: 0, rr: 0, rrDay: 0, admin: false, nextBase: 0, nextJob: 0, level: 0 };
 let selected = { tab: 'board', index: -1 };
+const selectedBoard = new Set();
 let spriteMob = 0;         // monstro mostrado no detalhe (0 = nenhum)
 let sprite = new Entity();
 let statusSeq = 0;
@@ -61,6 +62,7 @@ function parseStatus(text) {
 	const before = selectedHunt()?.raw;  // a caçada do detalhe antes de atualizar
 	const p = String(text).split('|');
 	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+	if (state.day && +p[1] !== state.day) selectedBoard.clear();
 	state = {
 		day: +p[1] || 0, qrate: +p[2] || 100, maxAct: +p[3] || 3, left: +p[4] || 0, done: +p[5] || 0,
 		board: (() => {
@@ -74,9 +76,15 @@ function parseStatus(text) {
 			if (h) h.astate = +(t.split('@')[2] || 0);  // chefe: 0 ainda não, 2 invocado, 3 derrotado
 			return h;
 		}),
+		doneToday: (p[17] || '').split('~').map(parseHunt).filter(Boolean).map(h => {
+			h.complete = true;
+			h.objectives.forEach(o => { o.done = o.goal; });
+			return h;
+		}),
 		tp: p[8] === '1', tpCost: +p[9] || 0, rr: +p[10] || 0, rrDay: +p[11] || 0, admin: p[12] === '1',
 		nextBase: +p[13] || 0, nextJob: +p[14] || 0, level: +p[16] || 0
 	};
+	for (const i of selectedBoard) if (!state.board[i]) selectedBoard.delete(i);
 	leftAt = Date.now();
 	syncSelection(before);
 	CacadasIcon.update();
@@ -167,7 +175,8 @@ function bar(done, goal) {
 // ---------------------------------------------------------------------------
 function listOf(t) {
 	if (t === 'board') return state.board;
-	if (t === 'active') return state.active;
+	if (t === 'active') return Array.from({ length: 50 }, (_, i) => state.active[i] || null)
+		.concat(Array.from({ length: 10 }, (_, i) => week.entries[i]?.wstate >= 1 && week.entries[i]?.wstate <= 3 ? week.entries[i] : null), state.doneToday);
 	if (t === 'week') return week.entries;
 	if (t === 'frag') return week.frags;
 	if (t === 'mvp') return mvpData.list;
@@ -275,10 +284,11 @@ function bossLabel(h) {
 function draw() {
 	if (!CacadasWindow.__active) return;
 	const activeCount = state.active.filter(Boolean).length;
+	const weeklyActive = week.entries.filter(h => h && h.wstate >= 1 && h.wstate <= 3).length;
 	const ready = state.active.filter(h => dailyReady(h) || dailyNeedsBoss(h)).length;
 	$('.cw-tab[data-tab="board"] .count').textContent = String(state.board.filter(Boolean).length);
-	$('.cw-tab[data-tab="active"] .count').textContent = `${activeCount}/${state.maxAct}`;
-	$('.cw-tab[data-tab="active"]').classList.toggle('alert', ready > 0);
+	$('.cw-tab[data-tab="active"] .count').textContent = `${activeCount}/${state.maxAct}${weeklyActive ? ` +${weeklyActive}` : ''}`;
+	$('.cw-tab[data-tab="active"]').classList.toggle('alert', ready > 0 || week.entries.some(h => h && (h.wstate === 3 || needsBoss(h))));
 	const wk = week.entries.filter(Boolean);
 	const wReady = wk.filter(h => h.wstate === 3 || needsBoss(h)).length;
 	$('.cw-tab[data-tab="week"] .count').textContent = `${wk.filter(h => h.wstate === 4).length}/${wk.length}`;
@@ -329,11 +339,18 @@ async function filaAsk(line) {
 	if (tab === 'active') drawList();
 }
 
+async function refreshFila() {
+	if (!ask) return;
+	try { parseFila(await ask('botui', 'fila', 6000)); }
+	catch (error) { fila.loaded = false; }
+	if (tab === 'active') drawList();
+}
+
 function drawFilaBar(list) {
-	const any = state.active.some(Boolean);
+	const any = state.active.some(Boolean) || week.entries.some(h => h && h.wstate >= 1 && h.wstate <= 3);
 	if (!any) return;
 	const bar = el('div', 'cw-fila');
-	const title = el('span', 'cw-fila-t', `Fila do bot: ${fila.slots.length ? fila.slots.map(sl => `#${fila.slots.indexOf(sl) + 1} ${mapName(state.active[sl]?.map || '?').split(' (')[0]}`).join(' → ') : 'nenhuma (marque 🤖 nas caçadas)'}`);
+	const title = el('span', 'cw-fila-t', `Fila do bot: ${fila.slots.length ? fila.slots.map(sl => `#${fila.slots.indexOf(sl) + 1} ${mapName((sl >= 50 ? week.entries[sl - 50] : state.active[sl])?.map || '?').split(' (')[0]}`).join(' → ') : 'nenhuma (marque 🤖 nas caçadas)'}`);
 	const ent = el('label', 'cw-fila-ent');
 	const cb = el('input');
 	cb.type = 'checkbox';
@@ -346,6 +363,9 @@ function drawFilaBar(list) {
 	modo.addEventListener('change', () => filaAsk(`fila-opt ${fila.ent} ${modo.value}`));
 	modo.addEventListener('keydown', e => e.stopPropagation());
 	const go = el('button', 'cw-btn go cw-fila-go', '▶ Fazer a fila com o bot');
+	const all = el('button', 'cw-btn', 'Adicionar todas à fila');
+	all.title = 'Adiciona as caçadas ativas que ainda não estão na fila, preservando a ordem atual.';
+	all.addEventListener('click', () => filaAsk('fila-all'));
 	go.disabled = !fila.slots.length;
 	go.title = 'Teleporta para a primeira caçada da fila que ainda está em andamento e liga o bot. Quando a fila acabar, o bot para.';
 	go.addEventListener('click', async () => {
@@ -357,7 +377,7 @@ function drawFilaBar(list) {
 			message('Fila do bot começou.', 'ok');
 		} catch (error) { message(`Fila do bot: ${error.message}`, 'error'); }
 	});
-	bar.append(title, ent, modo, go);
+	bar.append(title, all, ent, modo, go);
 	list.append(bar);
 }
 
@@ -370,6 +390,19 @@ function drawList() {
 	if (tab === 'active') {
 		if (!fila.loaded && ask) { fila.loaded = true; filaAsk('fila'); }
 		drawFilaBar(list);
+	}
+	if (tab === 'board' && state.board.some(Boolean)) {
+		const bulk = el('div', 'cw-fila');
+		const count = el('span', 'cw-fila-t', `${selectedBoard.size} caçada(s) selecionada(s)`);
+		const all = el('button', 'cw-btn', 'Selecionar disponíveis');
+		all.addEventListener('click', () => { state.board.forEach((h, i) => { if (h) selectedBoard.add(i); }); drawList(); });
+		const clear = el('button', 'cw-btn', 'Limpar seleção');
+		clear.addEventListener('click', () => { selectedBoard.clear(); drawList(); });
+		const accept = el('button', 'cw-btn primary', 'Aceitar selecionadas');
+		accept.disabled = !selectedBoard.size;
+		accept.addEventListener('click', () => doAcceptMany());
+		bulk.append(count, all, clear, accept);
+		list.append(bulk);
 	}
 	const items = currentList();
 	let shown = 0;
@@ -406,6 +439,8 @@ function drawList() {
 	let target = list;
 	order.forEach(index => {
 		const h = items[index];
+		const activeWeekly = tab === 'active' && index >= 50 && index < 60;
+		const completedDaily = tab === 'active' && index >= 60;
 		const sec = index >= split ? 'mvp' : 'common';
 		const gk = sec + '|' + h.map;
 		if (sec !== section) { groupKey = ''; target = list; }
@@ -439,9 +474,9 @@ function drawList() {
 		shown++;
 		const card = el('button', 'cw-card');
 		if (selected.tab === tab && selected.index === index) card.classList.add('selected');
-		if (tab === 'week' ? (h.wstate === 3 || needsBoss(h)) : tab === 'active' ? (dailyReady(h) || dailyNeedsBoss(h)) : false) card.classList.add('ready');
+		if (tab === 'week' || activeWeekly ? (h.wstate === 3 || needsBoss(h)) : tab === 'active' && !completedDaily ? (dailyReady(h) || dailyNeedsBoss(h)) : false) card.classList.add('ready');
 		if (index >= split || h.boss?.kind === 'm') card.classList.add('mvp');
-		if (tab === 'week' && h.wstate === 4) card.classList.add('done');
+		if ((tab === 'week' && h.wstate === 4) || completedDaily) card.classList.add('done');
 		// caçada de MVP: o próprio MVP animado no lugar do minimapa
 		card.append(h.boss?.kind === 'm' ? mvpThumb(h.boss.mob) : minimap(h.map, 'cw-card-map'));
 		const body = el('div', 'cw-card-body');
@@ -460,12 +495,14 @@ function drawList() {
 		}
 		body.append(where);
 		body.append(rewardChips(h));
-		if (tab === 'active') {
+		if (tab === 'active' && !completedDaily) {
 			const row = el('div', 'cw-card-prog');
-			const lbl = dailyNeedsBoss(h) ? (h.astate === 2 ? 'Chefe no mapa' : 'Invocar chefe') : h.complete ? 'Pronta!' : `${totalDone(h)}/${totalGoal(h)}`;
+			const lbl = activeWeekly ? (h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : `${totalDone(h)}/${totalGoal(h)}`)
+				: dailyNeedsBoss(h) ? (h.astate === 2 ? 'Chefe no mapa' : 'Invocar chefe') : h.complete ? 'Pronta!' : `${totalDone(h)}/${totalGoal(h)}`;
 			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', lbl));
 			body.append(row);
 		}
+		if (completedDaily) body.append(el('div', 'cw-card-prog', 'Entregue ✓'));
 		if (tab === 'week' && h.wstate >= 1 && h.wstate <= 3) {
 			const row = el('div', 'cw-card-prog');
 			const label = h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : `${totalDone(h)}/${totalGoal(h)}`;
@@ -480,7 +517,13 @@ function drawList() {
 			card.append(cat);
 		}
 		card.append(kind);
-		if (tab === 'week') {
+		if (tab === 'board') {
+			const mark = el('span', `cw-q${selectedBoard.has(index) ? ' on' : ''}`, selectedBoard.has(index) ? '✓' : '+');
+			mark.title = selectedBoard.has(index) ? 'Tirar da seleção' : 'Selecionar para aceitar junto';
+			mark.addEventListener('click', event => { event.stopPropagation(); selectedBoard.has(index) ? selectedBoard.delete(index) : selectedBoard.add(index); drawList(); });
+			card.append(mark);
+		}
+		if (tab === 'week' || activeWeekly) {
 			const st = el('span', 'cw-kind wk s' + (h.wstate || 0), h.boss ? (h.boss.kind === 'm' ? 'MVP' : 'Campeão') : 'Semanal');
 			st.title = `${WSTATE[h.wstate || 0]}${h.boss ? ` · Chefe: ${bossLabel(h)}` : ''}`;
 			card.insertBefore(st, kind);
@@ -490,14 +533,14 @@ function drawList() {
 			chal.title = 'Desafio: sem morrer';
 			card.insertBefore(chal, kind);
 		}
-		if (tab === 'active') {
+		if (tab === 'active' && !completedDaily) {
 			const pos = fila.slots.indexOf(index);
 			const q = el('span', `cw-q${pos >= 0 ? ' on' : ''}`, pos >= 0 ? `🤖${pos + 1}` : '🤖');
 			q.title = pos >= 0 ? `Na fila do bot (${pos + 1}º). Clique para tirar.` : 'Pôr na fila do bot';
 			q.addEventListener('click', event => { event.stopPropagation(); filaAsk(`fila-set ${index} ${pos >= 0 ? 0 : 1}`); });
 			card.append(q);
 		}
-		if (state.tp) {
+		if (state.tp && !completedDaily) {
 			const go = el('span', 'cw-card-go', '➜');
 			go.title = `Ir caçar em ${mapName(h.map)}${state.tpCost ? ` (${fmt(state.tpCost)}z)` : ''}`;
 			go.addEventListener('click', event => { event.stopPropagation(); doWarp(tab, index, h); });
@@ -604,7 +647,8 @@ function drawDetail() {
 		const bossRow = el('button', 'cw-obj boss');
 		const bm = bossMob(h);
 		if (bm && bm === spriteMob) bossRow.classList.add('selected');
-		const bst = tab === 'week' ? (h.wstate >= 3 ? 3 : h.wstate === 2 ? 2 : 0) : (h.astate || 0);
+		const bst = tab === 'week' || (tab === 'active' && selected.index >= 50 && selected.index < 60)
+			? (h.wstate >= 3 ? 3 : h.wstate === 2 ? 2 : 0) : (h.astate || 0);
 		bossRow.append(el('span', 'cw-obj-name', h.boss.kind === 'm' ? `MVP ${mobName(h.boss.mob)}` : `Campeão ${bm ? mobName(bm) : ''}`.trim()),
 			el('span', 'cw-obj-count', bst === 3 ? 'derrotado' : bst === 2 ? 'no mapa' : 'depois dos abates'));
 		if (bm) bossRow.addEventListener('click', () => { setSprite(bm); drawDetail(); });
@@ -648,14 +692,14 @@ function drawDetail() {
 
 	// Ações
 	const actions = $('.cw-detail-actions');
-	if (state.tp) {
+	if (state.tp && !(selected.tab === 'active' && selected.index >= 60)) {
 		const go = el('button', 'cw-btn go', state.tpCost ? `Ir caçar (${fmt(state.tpCost)}z)` : 'Ir caçar');
 		go.title = `Teleporta para ${mapName(h.map)}`;
 		go.addEventListener('click', () => doWarp(selected.tab, selected.index, h));
 		actions.append(go);
 	}
-	if (selected.tab === 'week') {
-		const i = selected.index;
+	if (selected.tab === 'week' || (selected.tab === 'active' && selected.index >= 50 && selected.index < 60)) {
+		const i = selected.tab === 'week' ? selected.index : selected.index - 50;
 		if (h.wstate === 0) {
 			if (week.rrWeek > 0) {
 				const rr = button2(`Trocar (${week.rr})`, 'cw-btn', () => wsend('wreroll', i, 'Semanal trocada.'));
@@ -698,6 +742,10 @@ function drawDetail() {
 			actions.append(reroll);
 		}
 		actions.append(accept);
+	} else if (selected.index >= 60) {
+		const done = button2('Entregue ✓', 'cw-btn', null);
+		done.disabled = true;
+		actions.append(done);
 	} else {
 		const abandon = el('button', 'cw-btn danger', 'Abandonar');
 		// Confirmação no próprio botão: o 1º clique arma, o 2º (em até 4 s) abandona.
@@ -844,6 +892,20 @@ async function doAccept(index) {
 		const sel = selectedHunt();
 		setSprite(sel && sel.type !== 2 ? sel.objectives[0].id : 0);
 		draw();
+	}
+}
+
+async function doAcceptMany() {
+	const ids = [...selectedBoard].filter(i => state.board[i]);
+	if (!ids.length) return;
+	message('Aceitando caçadas...');
+	if (await send(`accept-many ${ids.join(',')}`)) {
+		const accepted = ids.filter(i => !state.board[i]).length;
+		selectedBoard.clear();
+		tab = 'active';
+		selected = { tab, index: state.active.findIndex(Boolean) };
+		draw();
+		message(`${accepted} caçada(s) aceita(s).${accepted < ids.length ? ' As demais não tinham vaga ou não cumpriam os requisitos.' : ''}`, 'ok');
 	}
 }
 
@@ -1021,6 +1083,7 @@ async function wsend(op, index, okText) {
 		parseWeek(await ask(CMD, `${op} ${index}`, 8000));
 		if (okText) message(okText, 'ok');
 		refresh({ quiet: true });
+		if (op === 'wclaim' || op === 'wabandon') refreshFila();
 	} catch (error) { message(error.message, 'error'); }
 }
 
@@ -1608,7 +1671,8 @@ function askGoMode(h, slot) {
 
 async function doWarp(whichTab, index, h) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }
-	const slot = whichTab === 'active' ? index : -1;
+	const weeklyActive = whichTab === 'active' && index >= 50 && index < 60;
+	const slot = whichTab === 'active' ? index : whichTab === 'week' && h.wstate >= 1 && h.wstate <= 3 ? 50 + index : -1;
 	const mode = await askGoMode(h, slot);
 	if (!mode) return;
 	if (mode !== 'manual') {
@@ -1623,7 +1687,7 @@ async function doWarp(whichTab, index, h) {
 	}
 	message('Teleportando...');
 	try {
-		const p = String(await ask(CMD, `warp ${whichTab === 'board' ? 'b' : whichTab === 'week' ? 'w' : 'a'} ${index}`, 8000)).split('|');
+		const p = String(await ask(CMD, `warp ${whichTab === 'board' ? 'b' : whichTab === 'week' || weeklyActive ? 'w' : 'a'} ${weeklyActive ? index - 50 : index}`, 8000)).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível teleportar.');
 		// A janela fica aberta (keepOpen) e volta sozinha quando o mapa carregar.
 		message(`Boa caçada em ${mapName(h.map)}!`, 'ok');
@@ -1632,7 +1696,7 @@ async function doWarp(whichTab, index, h) {
 
 async function doClaim(slot) {
 	message('Entregando...');
-	if (await send(`claim ${slot}`, 'Caçada entregue! Recompensas recebidas.')) { selected = { tab: 'active', index: -1 }; setSprite(0); draw(); }
+	if (await send(`claim ${slot}`, 'Caçada entregue! Recompensas recebidas.')) { selected = { tab: 'active', index: -1 }; setSprite(0); draw(); await refreshFila(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -1688,6 +1752,7 @@ CacadasWindow.open = function () {
 	if (!this.__active) this.append();
 	refresh();
 	refreshWeek();
+	refreshFila();
 };
 CacadasWindow.close = function () { keepOpen = false; this.remove(); };
 CacadasWindow.toggle = function () { if (this.__active) this.close(); else this.open(); };
@@ -1737,7 +1802,7 @@ CacadasWindow.init = function () {
 	$('.cw-admin').addEventListener('click', () => CacadasAdmin.open());
 	root().querySelectorAll('.cw-tab').forEach(t => t.addEventListener('click', () => {
 		tab = t.dataset.tab;
-		if (tab === 'week' || tab === 'frag') refreshWeek();
+		if (tab === 'week' || tab === 'frag' || tab === 'active') refreshWeek();
 		if (tab === 'frag' || tab === 'mvp') loadMvps();
 		if (tab === 'mvp') loadMvpState(true);
 		select(tab, currentList().findIndex(Boolean));
