@@ -2,6 +2,8 @@
 # Midgard — backup e verificação de restauração (M0-01, backlog #14).
 #
 #   backup.sh snapshot [--with-image]   cópia a quente, sem parar o jogo
+#   backup.sh daily                     um backup verificado por dia em backup/auto/, guarda os 7 últimos
+#                                       (tarefa agendada "Ragnarok Offline Backup", de hora em hora)
 #   backup.sh verify <pasta>            restaura o dump num MariaDB descartável e compara contagens
 #   backup.sh full <arquivo.tar.gz> --authorized
 #                                       backup oficial do app (banco das duas eras + settings + mods);
@@ -12,7 +14,8 @@
 #
 # Limites do snapshot a quente (ver docs/midgard/INVESTIGATIONS.md, INV-02/INV-08):
 #  - usa o login somente leitura dos mods (ragnarok_mods), que só enxerga as tabelas existentes
-#    quando o app subiu;
+#    quando o app subiu. `login` e `mod_store` (saldo do Mercado, banco de afixos, álbum), que ele
+#    não lê, vêm pelo `ragnarok-stack sql` em db-private.sql.gz (dump_private_tables.py);
 #  - 83 das 90 tabelas do rAthena são MyISAM: --single-transaction não as congela. Faça o
 #    snapshot com o personagem parado ou deslogado;
 #  - o que o map/char-server ainda não salvou da memória não entra.
@@ -26,7 +29,8 @@ DOCKER="$APPDATA_DIR/runtime/bin/docker-slim.exe"
 STACK="$APPDATA_DIR/runtime/bin/ragnarok-stack.exe"
 DB_IMAGE="ragnarokmac/mariadb:11.4"
 export MSYS_NO_PATHCONV=1
-export DOCKER_HOST="tcp://127.0.0.1:$(cat "$APPDATA_DIR/nebula/run/docker.sock")"
+export RAGNAROKMAC_STATE="$(cygpath -w "$APPDATA_DIR/state")"
+export DOCKER_HOST="tcp://127.0.0.1:$(cat "$APPDATA_DIR/nebula/run/docker.sock" 2>/dev/null || echo 0)"
 
 COUNT_SQL="SELECT 'char',COUNT(*),COALESCE(SUM(zeny),0),COALESCE(SUM(uniqueitem_counter),0) FROM \`char\`;
 SELECT 'inventory',COUNT(*),COALESCE(SUM(amount),0),COALESCE(SUM(unique_id<>0),0) FROM inventory;
@@ -64,7 +68,7 @@ cmd_snapshot() {
   load_reader_pw
   local ts dir
   ts="$(date +%Y%m%d-%H%M%S)"
-  dir="$RO_SOURCE/backup/midgard-$ts"
+  dir="${SNAPSHOT_DIR:-$RO_SOURCE/backup/midgard-$ts}"
   mkdir -p "$dir"
   echo "snapshot em $dir"
 
@@ -75,6 +79,9 @@ cmd_snapshot() {
     || die "mariadb-dump falhou (ver $dir/db-hot.err)"
   tail -1 "$dir/db-hot.sql" | grep -q "Dump completed" || die "dump incompleto"
   live_sql "$COUNT_SQL" > "$dir/counts-after.tsv"
+  py -3 -X utf8 "$(cygpath -w "$RO_SOURCE/ragnarokoffline.app/scripts/midgard/dump_private_tables.py")" \
+    "$(cygpath -w "$STACK")" "$(cygpath -w "$dir/db-private.sql.gz")" | tr -d '\r' > "$dir/counts-private.tsv" \
+    || die "não consegui copiar login e mod_store"
   gzip -9 "$dir/db-hot.sql"
 
   # Estado do app que não está no banco. modbuild/ e conf/ são regenerados a cada start.
@@ -126,6 +133,13 @@ cmd_verify() {
   echo "restaurando $(basename "$dir") no banco descartável..."
   gzip -dc "$dir/db-hot.sql.gz" | "${client[@]}" ragnarok || die "restauração falhou"
   printf '%s\n' "$COUNT_SQL" | "${client[@]}" -N ragnarok > "$dir/counts-restored.tsv"
+  if [ -f "$dir/db-private.sql.gz" ]; then
+    gzip -dc "$dir/db-private.sql.gz" | "${client[@]}" ragnarok || die "restauração de login e mod_store falhou"
+    printf "SELECT 'mod_store',COUNT(*) FROM mod_store; SELECT 'login',COUNT(*) FROM login;" | "${client[@]}" -N ragnarok \
+      | cmp -s - "$dir/counts-private.tsv" || die "login e mod_store restaurados não batem com a cópia"
+  else
+    echo "aviso: cópia antiga, sem login e mod_store"
+  fi
   # Cada linha restaurada tem de bater com a contagem de antes OU de depois do dump
   # (com o jogo ativo, o dump fica entre as duas).
   local bad=0 line key
@@ -147,15 +161,57 @@ cmd_verify() {
   fi
 }
 
+# Sai com 0 (feito ou nada a fazer), 1 (falhou) ou 3 (falhou e o último backup bom tem mais de 3 dias).
+cmd_daily() {
+  local old try dir free stamp
+  AUTO="$RO_SOURCE/backup/auto"
+  mkdir -p "$AUTO"
+  exec >> "$AUTO/backup.log" 2>&1
+  "$DOCKER" ps --format '{{.Names}}' 2>/dev/null | grep -q ragnarok-map || exit 0   # jogo fechado
+  # já fez há menos de 20 h
+  if [ -n "$(find "$AUTO" -maxdepth 1 -type d -name 'ok-*' -mmin -1200 | head -1)" ]; then exit 0; fi
+  if ! mkdir "$AUTO/.lock" 2>/dev/null; then
+    [ -n "$(find "$AUTO/.lock" -maxdepth 0 -mmin +60)" ] || exit 0   # outra execução em andamento
+  fi
+  trap 'rmdir "$AUTO/.lock" 2>/dev/null || true' EXIT
+  echo "== $(date '+%F %T')"
+  rm -rf "$AUTO"/tmp-*
+  free="$(df -Pk "$AUTO" | awk 'NR==2{print int($(NF-2)/1048576)}')"
+  if [ "$free" -lt 2 ]; then
+    echo "FALHA: só $free GB livres no disco"
+  else
+    # Com o jogo gravando, a conferência pode não bater: tenta até 3 vezes.
+    for try in 1 2 3; do
+      stamp="$(date +%Y%m%d-%H%M%S)"
+      dir="$AUTO/tmp-$stamp"
+      if SNAPSHOT_DIR="$dir" bash "$0" snapshot && bash "$0" verify "$dir"; then
+        mv "$dir" "$AUTO/ok-$stamp"
+        touch "$AUTO/ok-$stamp"
+        ls -d "$AUTO"/ok-* | sort -r | tail -n +8 | while IFS= read -r old; do
+          echo "removendo $(basename "$old")"
+          rm -rf "$old"
+        done
+        echo "ok: backup do dia pronto"
+        exit 0
+      fi
+      echo "tentativa $try falhou"
+      rm -rf "$dir"
+    done
+  fi
+  if [ -n "$(find "$AUTO" -maxdepth 1 -type d -name 'ok-*' -mmin -4320 | head -1)" ]; then exit 1; fi
+  exit 3
+}
+
 cmd_full() {
   local dest="${1:-}"
   [ -n "$dest" ] || die "informe o arquivo de destino"
   [ "${2:-}" = "--authorized" ] || die "o backup oficial para os serviços do jogo; rode com --authorized só após o usuário autorizar"
-  RAGNAROKMAC_STATE="$(cygpath -w "$APPDATA_DIR/state")" "$STACK" backup --full "$(cygpath -w "$dest")"
+  "$STACK" backup --full "$(cygpath -w "$dest")"
 }
 
 case "${1:-}" in
   snapshot) shift; cmd_snapshot "$@" ;;
+  daily) cmd_daily ;;
   verify) shift; cmd_verify "$@" ;;
   full) shift; cmd_full "$@" ;;
   *) sed -n '2,10p' "$0"; exit 2 ;;
