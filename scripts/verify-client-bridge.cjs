@@ -10,7 +10,7 @@ if (!file) {
 
 const source = fs.readFileSync(file, 'utf8');
 const transports = [
-    'BountyWindow', 'CacadasWindow', 'AffixWorkshop', 'MercadoStreet',
+    'BountyWindow', 'WarehouseManager', 'CacadasWindow', 'AffixWorkshop', 'MercadoStreet',
     'MercadoWindow', 'AutoSellWindow', 'AutoStoreWindow', 'SeloWindow', 'BotWindow',
 ];
 const events = [
