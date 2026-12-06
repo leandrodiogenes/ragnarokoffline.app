@@ -187,7 +187,7 @@ function onInventoryChanged() {
     ++signatureEpoch;
     signatureRequests = new Map();
     if (sourceChanged) { optionSlot = -1; extractMask = 0; }
-    if (targetChanged) { replaceSlot = -1; lockMask = 0; if (mode === 'remove') optionSlot = -1; }
+    if (targetChanged) { replaceSlot = -1; lockMask = keptLocks?.index === targetIndex ? keptLocks.mask : 0; if (mode === 'remove') optionSlot = -1; }
     const source = get(sourceIndex), target = get(targetIndex);
     if (sourceIndex >= 0 && !(mode === 'convert' ? source && scroll(source) : source && gear(source))) sourceIndex = -1;
     if (targetIndex >= 0 && !(target && gear(target))) targetIndex = -1;
@@ -238,6 +238,10 @@ function drawMessage() {
   box.textContent = message;
   box.classList.toggle('error', messageError);
 }
+// Depois de uma operação o servidor altera o próprio equipamento (mesmo espaço na mochila):
+// o destino continua escolhido. No sorteio as travas ficam junto; sem elas, repetir o
+// sorteio apagaria os afixos que estavam travados.
+let keptLocks = null;
 function resetSelection() { targetIndex = -1; sourceIndex = -1; optionSlot = -1; replaceSlot = -1; extractMask = 0; lockMask = 0; bankChoice = ''; activeRole = 'source'; }
 function toggleWish(id) {
   desired.ids = desired.ids.includes(id) ? desired.ids.filter(x => x !== id) : [...desired.ids, id];
@@ -868,14 +872,17 @@ async function execute(command) {
   const blocked = plan();
   if (blocked.help || blocked.op !== command) { setMessage(blocked.help || 'A seleção mudou. Confira e confirme de novo.', true); draw(); return; }
   pending = true; draw();
+  const kept = mode === 'extract' || mode === 'convert' ? null : { index: targetIndex, id: get(targetIndex)?.ITID, mask: mode === 'reroll' ? lockMask : 0 };
+  keptLocks = kept;
   try {
     const parts = String(await ask(CMD, command, 12000)).split('|');
     if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'Operação recusada.');
     resetSelection(); setMessage(parts.slice(1).join('|'));
+    if (kept && get(kept.index)?.ITID === kept.id) { targetIndex = kept.index; lockMask = kept.mask; }
     await refresh(true);
     setTimeout(() => { if (window.__active) refresh(true); }, 300);
   } catch (error) { setMessage(error.message, true); await refresh(true); }
-  finally { pending = false; draw(); }
+  finally { pending = false; setTimeout(() => { if (keptLocks === kept) keptLocks = null; }, 600); draw(); }
 }
 window.setTransport = fn => { ask = fn; };
 // trava/destrava na mochila: a lista e o botão de executar se refazem

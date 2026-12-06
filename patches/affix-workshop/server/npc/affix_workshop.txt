@@ -173,7 +173,7 @@ S_Find:
 		} else {
 			.@ty = getiteminfo(.@id, ITEMINFO_TYPE);
 			if (.@ty != IT_ARMOR && .@ty != IT_WEAPON && .@ty != IT_SHADOWGEAR) { @aw_find_error$ = "O item selecionado não é um equipamento."; return -1; }
-			// getitem4 não preserva o favorito nem o prazo de aluguel.
+			// Favorito e aluguel são protegidos de propósito (a janela também bloqueia).
 			if (@inventorylist_favorite[.@i] || @inventorylist_expire[.@i]) { @aw_find_error$ = "Item favorito ou de aluguel está protegido."; return -1; }
 		}
 		if (callsub(S_Fingerprint, .@i) != .@finger) { @aw_find_error$ = "Os afixos mudaram desde a última atualização. Atualize a lista."; return -1; }
@@ -237,11 +237,12 @@ S_TargetSlot:
 	if (.@free >= 0) return .@free;
 	return -1;
 
-// Recria somente o destino, preservando os campos usados pelos NPCs originais.
+// Altera o próprio destino (setitemidx, comando nativo do Midgard): mantém unique_id, bound,
+// favorito e prazo. Só depois consome a origem. Devolve 0 se o servidor recusou (ex.: item na
+// troca rápida); nesse caso nada mudou e quem chamou não pode cobrar.
 S_Swap:
 	.@i = getarg(0);
 	.@s = getarg(1);
-	.@id = @inventorylist_id[.@i];
 	.@ident = @inventorylist_identify[.@i];
 	.@ref = @inventorylist_refine[.@i];
 	.@attr = @inventorylist_attribute[.@i];
@@ -250,14 +251,9 @@ S_Swap:
 	.@c3 = @inventorylist_card3[.@i];
 	.@c4 = @inventorylist_card4[.@i];
 	.@grade = @inventorylist_enchantgrade[.@i];
-	.@bound = @inventorylist_bound[.@i];
-	delitemidx @inventorylist_idx[.@i], 1;
+	if (!setitemidx(@inventorylist_idx[.@i], .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@grade, @aw_goid, @aw_goval, @aw_gopar)) return 0;
 	if (.@s >= 0) delitemidx @inventorylist_idx[.@s], 1;
-	if (.@bound > 0)
-		getitembound4 .@id, 1, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@bound, .@grade, @aw_goid, @aw_goval, @aw_gopar;
-	else
-		getitem4 .@id, 1, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@grade, @aw_goid, @aw_goval, @aw_gopar;
-	return;
+	return 1;
 
 S_MoveAll:
 	if (@aw_argcount != 4) return "err|Pedido incompleto.";
@@ -273,8 +269,8 @@ S_MoveAll:
 		@aw_goval[.@k] = @aw_val[.@k];
 		@aw_gopar[.@k] = @aw_par[.@k];
 	}
+	if (!callsub(S_Swap, .@t, .@s)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
-	callsub S_Swap, .@t, .@s;
 	return "ok|Todos os afixos transferidos.";
 
 S_MoveOne:
@@ -301,8 +297,8 @@ S_MoveOne:
 	@aw_goval[.@slot] = @aw_val[.@from];
 	@aw_gopar[.@slot] = @aw_par[.@from];
 	callsub S_Compact;
+	if (!callsub(S_Swap, .@t, .@s)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
-	callsub S_Swap, .@t, .@s;
 	return "ok|Afixo transferido.";
 
 S_Remove:
@@ -323,8 +319,8 @@ S_Remove:
 	@aw_goval[.@slot] = 0;
 	@aw_gopar[.@slot] = 0;
 	callsub S_Compact;
+	if (!callsub(S_Swap, .@t, -1)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
-	callsub S_Swap, .@t, -1;
 	return "ok|Afixo removido.";
 
 S_Extract:
@@ -454,8 +450,11 @@ S_ApplyBank:
 		modstore_delete "account", .@key$;
 		if (modstore_get("account", .@key$, 0) > 0) return "err|Não foi possível atualizar o banco.";
 	}
+	if (!callsub(S_Swap, .@t, -1)) {
+		modstore_set "account", .@key$, .@qty;  // devolve o afixo ao banco
+		return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
+	}
 	Zeny -= .@z;
-	callsub S_Swap, .@t, -1;
 	return "ok|Afixo aplicado. Restam " + (.@qty - 1) + " no banco.";
 
 // Lê a mesma tabela do Affix Forge. O reroll preserva a quantidade atual.
@@ -571,8 +570,8 @@ S_Reroll:
 		.@rolled++;
 	}
 	if (.@rolled < 1) return "err|Não foi possível sortear afixos.";
+	if (!callsub(S_Swap, .@t, -1)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
-	callsub S_Swap, .@t, -1;
 	return "ok|" + .@rolled + " afixo(s) sorteado(s); " + .@locked + " preservado(s).";
 
 S_Reply:
