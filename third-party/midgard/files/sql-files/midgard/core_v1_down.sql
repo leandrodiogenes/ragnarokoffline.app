@@ -3,6 +3,7 @@
 -- próprio map-server no boot. Este arquivo apaga SOMENTE as tabelas `midgard_*`.
 -- Faça backup antes (ragnarokoffline.app/scripts/midgard/backup.sh full --authorized) e rode
 -- com o servidor parado. Na próxima subida, o map-server recria o schema vazio.
+DROP TABLE IF EXISTS `midgard_metric_hour`;
 DROP TABLE IF EXISTS `midgard_config_history`;
 DROP TABLE IF EXISTS `midgard_config`;
 DROP TABLE IF EXISTS `midgard_item_origin`;

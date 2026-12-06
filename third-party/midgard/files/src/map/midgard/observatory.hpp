@@ -1,0 +1,58 @@
+// Midgard -- Observatório: coleta (F1). Só mede; não muda nada no jogo.
+// Módulo 'observatory' (desligado por padrão: @midgard enable observatory).
+// Base técnica: ro-source/docs/midgard/INVESTIGATIONS.md, INV-03 e INV-04.
+//
+// Totais por hora (UTC) em `midgard_metric_hour`. Uma linha por combinação de
+// personagem, métrica, tipo, detalhe, mapa e automático/manual:
+//
+//   metric  kind                                  detail              qty         amount_in / amount_out
+//   zeny    tipo da transação (npc_shop, ...)     NPC ou item:<id>    transações  zeny ganho / gasto
+//   cash    tipo da transação                     NPC ou item:<id>    transações  cash ganho / gasto
+//   item    tipo da movimentação                  id do item          movimentos  unidades que entraram / saíram
+//   kill    mob, mvp, summon, mvp_summon          id do monstro       abates      -
+//   exp     base, job                             mob ou other        ganhos      EXP / -
+//   death   mob, player, other                    id do monstro       mortes      -
+//   online  -                                     -                   minutos     -
+//
+// 'bank' (depósito/saque) é transferência, não ganho. Movimentos de storage, troca, loja de
+// jogador e correio não entram em 'item'. "summon" = monstro que não veio de um spawn do mapa.
+
+#ifndef MIDGARD_OBSERVATORY_HPP
+#define MIDGARD_OBSERVATORY_HPP
+
+#include <common/cbasetypes.hpp>
+
+class block_list;
+class map_session_data;
+class mob_data;
+struct item;
+
+namespace midgard {
+
+void observatory_init();
+void observatory_final();
+/// Relê a flag do módulo (chamado quando a configuração muda).
+void observatory_config();
+/// Grava o que está em memória. Devolve quantas linhas foram enviadas.
+size_t observatory_flush();
+
+void obs_zeny(const map_session_data& sd, uint32 log_type, int64 amount);
+void obs_cash(const map_session_data& sd, uint32 log_type, int64 amount);
+void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const item* it);
+void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job);
+void obs_death(const map_session_data& sd, block_list* src);
+/// `sd` = quem o rAthena considera dono do abate (first_sd em mob_dead).
+void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script);
+
+/// Enquanto existir, abates não contam (@killmonster).
+class kill_ignore_scope {
+public:
+	kill_ignore_scope();
+	~kill_ignore_scope();
+	kill_ignore_scope(const kill_ignore_scope&) = delete;
+	kill_ignore_scope& operator=(const kill_ignore_scope&) = delete;
+};
+
+}  // namespace midgard
+
+#endif  // MIDGARD_OBSERVATORY_HPP

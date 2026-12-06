@@ -4582,3 +4582,8 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 	}
 	return 0;
 }
+
+bool autocaca_is_hunting(int32 char_id) {
+	auto it = autocaca::g_bots.find(char_id);
+	return it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt;
+}

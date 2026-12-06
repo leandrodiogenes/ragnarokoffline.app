@@ -172,6 +172,46 @@ for name, edits in {
         text = text.replace(anchor, block, 1)
     path.write_text(text, encoding='utf-8', newline='\n')
 
+# Observatório (F1): pontos de medição. Só contam; não mudam o resultado de nada.
+obs = '#include "midgard/observatory.hpp" // Midgard\n'
+zeny = 'void log_zeny( const map_session_data &target_sd, e_log_pick_type type, uint32 src_id, int32 amount )\n{\n'
+cash = 'void log_cash( const map_session_data* sd, e_log_pick_type type, e_log_cash_type cash_type, int32 amount ){\n\tnullpo_retv( sd );\n'
+pick = '\tlog_pick(sd->status.char_id, sd->m, type, amount, itm);\n'
+kill = '\tif( !rebirth ) { // Only trigger event on final kill\n'
+exp = '\t// Give EXP for Base Level\n\tif (base_exp) {\n'
+dead = '\tpc_setdead(sd);\n\n\tclif_party_dead( *sd );\n'
+gm_kill = '\tif (flag)\n\t\tstatus_zap(bl,md->status.hp, 0);\n\telse\n\t\tstatus_kill(bl);\n\treturn 1;\n'
+for name, edits in {
+    'log.cpp': [
+        (obs, '#include "log.hpp"\n', '#include "log.hpp"\n' + obs),
+        ('midgard::obs_zeny(', zeny, zeny + '\tmidgard::obs_zeny(target_sd, type, amount); // Midgard\n'),
+        ('midgard::obs_cash(', cash, cash + '\tmidgard::obs_cash(*sd, type, amount); // Midgard\n'),
+        ('midgard::obs_item(', pick, '\tmidgard::obs_item(*sd, type, amount, itm); // Midgard\n' + pick),
+    ],
+    'mob.cpp': [
+        (obs, '#include "mob.hpp"\n', '#include "mob.hpp"\n' + obs),
+        ('midgard::obs_kill(', kill, kill + '\t\tmidgard::obs_kill(*md, first_sd, md->state.npc_killmonster); // Midgard\n'),
+    ],
+    'pc.cpp': [
+        (obs, '#include "pc.hpp"\n', '#include "pc.hpp"\n' + obs),
+        ('midgard::obs_exp(', exp, '\tmidgard::obs_exp(*sd, src, base_exp, job_exp); // Midgard\n' + exp),
+        ('midgard::obs_death(', dead, dead + '\tmidgard::obs_death(*sd, src); // Midgard\n'),
+    ],
+    'atcommand.cpp': [
+        (obs, '#include "atcommand.hpp"\n', '#include "atcommand.hpp"\n' + obs),
+        ('midgard_gm_kill;', gm_kill, '\tmidgard::kill_ignore_scope midgard_gm_kill; // Midgard: nao conta como abate\n' + gm_kill),
+    ],
+}.items():
+    path = server / 'src/map' / name
+    text = path.read_text(encoding='utf-8')
+    for marker, anchor, block in edits:
+        if marker in text:
+            continue
+        if text.count(anchor) != 1:
+            sys.exit(f'{name}: âncora não encontrada ou repetida: {anchor!r}')
+        text = text.replace(anchor, block, 1)
+    path.write_text(text, encoding='utf-8', newline='\n')
+
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(getitemuid', '''
 // Midgard: identidade e alteração de item no lugar (M0-14)
 BUILDIN_DEF(getitemuid, "i?"),

@@ -10,6 +10,7 @@ mkdir -p "$S"
 echo "== copiando vendor/rathena e aplicando o Midgard em $S"
 rm -rf "$S/rathena"
 (cd "$APP/vendor" && tar --exclude=.git -cf - rathena) | tar -xf - -C "$S"
+python "$(cygpath -w "$APP/scripts/apply-autocaca.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"
 python "$(cygpath -w "$APP/scripts/apply-midgard.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"
 DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
 export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
@@ -32,7 +33,7 @@ if [ "${1:-}" = "--full" ] || ! slim exec midgard-build test -f /src/rathena/con
     || { slim exec midgard-build tail -20 /tmp/configure.log; exit 1; }
 else
   echo "== enviando só o Midgard e o map.cpp"
-  (cd "$S" && tar -cf - rathena/src/map/midgard rathena/src/map/map.cpp rathena/src/map/script.cpp rathena/src/map/pc.cpp rathena/src/map/mob.cpp rathena/src/custom rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'tar -x -C /src'
+  (cd "$S" && tar -cf - rathena/src/map/midgard rathena/src/map/map.cpp rathena/src/map/script.cpp rathena/src/map/pc.cpp rathena/src/map/mob.cpp rathena/src/map/log.cpp rathena/src/map/atcommand.cpp rathena/src/map/autocaca rathena/src/custom rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'tar -x -C /src'
 fi
 echo "== make map ($(date +%T))"
 slim exec midgard-build sh -c 'rm -f /tmp/make.rc'

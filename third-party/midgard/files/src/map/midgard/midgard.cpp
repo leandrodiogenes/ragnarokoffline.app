@@ -38,6 +38,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "observatory.hpp"
 
 namespace midgard {
 
@@ -129,6 +130,23 @@ const std::vector<s_step>& core_steps() {
 		{ 2, "detalhe da origem do item", {
 			"ALTER TABLE `midgard_item_origin`"
 			" ADD COLUMN IF NOT EXISTS `detail` varchar(64) CHARACTER SET ascii NOT NULL DEFAULT '' AFTER `origin_ref`",
+		} },
+		// Observatório (F1): totais por hora; colunas explicadas em observatory.hpp.
+		{ 3, "totais por hora do Observatório", {
+			"CREATE TABLE IF NOT EXISTS `midgard_metric_hour` ("
+			" `hour` datetime NOT NULL,"
+			" `account_id` int unsigned NOT NULL,"
+			" `char_id` int unsigned NOT NULL,"
+			" `metric` varchar(16) CHARACTER SET ascii NOT NULL,"
+			" `kind` varchar(16) CHARACTER SET ascii NOT NULL DEFAULT '',"
+			" `detail` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',"
+			" `map` varchar(16) CHARACTER SET ascii NOT NULL DEFAULT '',"
+			" `auto` tinyint unsigned NOT NULL DEFAULT '0',"
+			" `qty` bigint NOT NULL DEFAULT '0',"
+			" `amount_in` bigint NOT NULL DEFAULT '0',"
+			" `amount_out` bigint NOT NULL DEFAULT '0',"
+			" PRIMARY KEY (`char_id`, `metric`, `hour`, `kind`, `detail`, `map`, `auto`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		} },
 	};
 	return steps;
@@ -369,6 +387,7 @@ bool load_config() {
 	Sql_FreeResult(mmysql_handle);
 	g_config.swap(fresh);
 	g_config_version = version;
+	observatory_config();
 	return true;
 }
 
@@ -395,6 +414,7 @@ void init() {
 		g_timer = true;
 	}
 	g_ready = true;
+	observatory_init();
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
 		if (key.second == "enabled" && cfg.has_int && cfg.value_int != 0)
@@ -407,6 +427,7 @@ void final() {
 	if (g_ready) {
 		flush_events();
 		flush_origins();
+		observatory_final();
 	}
 	g_queue.clear();
 	g_origins.clear();
@@ -683,6 +704,7 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	if (!std::strcmp(cmd, "flush")) {
 		size_t w = flush_events();
 		flush_origins();
+		observatory_flush();
 		std::snprintf(out, sizeof(out), "Midgard: %u evento(s) novo(s) gravado(s).", static_cast<uint32>(w));
 		clif_displaymessage(fd, out);
 		return 0;
@@ -697,6 +719,10 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "teste")) {
+			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory.");
+			return -1;
+		}
 		int64 value = set ? static_cast<int64>(v) : (en ? 1 : 0);
 		if (!set_config_int(a, key, value, who.c_str())) {
 			clif_displaymessage(fd, "Midgard: não gravado (nome inválido ou erro no banco; veja o log).");

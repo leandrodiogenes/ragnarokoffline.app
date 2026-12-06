@@ -19,3 +19,6 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 /// O jogador mandou andar/atacar/usar skill pelo cliente: o bot pausa e volta sozinho.
 /// Chamado pelos ganchos que o apply-autocaca.py poe no clif.cpp.
 void autocaca_on_manual(map_session_data* sd);
+
+/// O personagem esta com a caca automatica ligada? (Midgard: separa automatico de manual.)
+bool autocaca_is_hunting(int32 char_id);

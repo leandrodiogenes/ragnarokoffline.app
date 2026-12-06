@@ -60,7 +60,7 @@ echo "== caso 3: banco com versão mais nova que o binário"
 sql "UPDATE midgard_schema SET version=99 WHERE module='core'"
 run_map 3
 echo "== caso 3b: banco em v1 (como o do jogo em 2026-12-06) sobe para a versão atual sem perder linhas"
-sql "ALTER TABLE midgard_item_origin DROP COLUMN detail; INSERT INTO midgard_item_origin (unique_id,nameid,origin,created_at) VALUES (1,1201,'gm',UTC_TIMESTAMP(3)); UPDATE midgard_schema SET version=1 WHERE module='core'"
+sql "ALTER TABLE midgard_item_origin DROP COLUMN detail; INSERT INTO midgard_item_origin (unique_id,nameid,origin,created_at) VALUES (1,1201,'gm',UTC_TIMESTAMP(3)); DROP TABLE midgard_metric_hour; UPDATE midgard_schema SET version=1 WHERE module='core'"
 run_map 3b
 echo "  v1 migrado: $(sql "SELECT CONCAT('v',(SELECT version FROM midgard_schema WHERE module='core'),' linhas=',COUNT(*),' detail=[',MAX(detail),']') FROM midgard_item_origin")"
 
@@ -91,6 +91,10 @@ OnInit:
 	atcommand "@midgard set teste valor 99";
 	debugmes "MGT valor_apos_set=" + midgard_config_int("teste","valor");
 	atcommand "@midgard enable teste";
+	atcommand "@midgard enable naoexiste";
+	debugmes "MGT modulo_desconhecido=" + midgard_enabled("naoexiste");
+	atcommand "@midgard enable observatory";
+	debugmes "MGT observatory=" + midgard_enabled("observatory");
 	debugmes "MGT teste_ligado=" + midgard_enabled("teste");
 	end;
 }
