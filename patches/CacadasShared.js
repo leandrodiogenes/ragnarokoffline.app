@@ -272,3 +272,39 @@ export function elementWeak(ele) {
 		return { name: ELEMENTS[a], pct };
 	});
 }
+
+// Aviso no topo central da tela (MVP nasceu, rank do Bestiário). DOM próprio, fora das janelas.
+let toastHost = null;
+function toastBox() {
+	if (toastHost?.isConnected) return toastHost.shadowRoot.querySelector('.box');
+	toastHost = document.createElement('div');
+	toastHost.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:2147483000;pointer-events:none';
+	const sh = toastHost.attachShadow({ mode: 'open' });
+	sh.innerHTML = `<style>
+.box{display:flex;flex-direction:column;align-items:center;gap:6px}
+.t{pointer-events:auto;cursor:pointer;display:flex;align-items:center;gap:10px;min-width:300px;max-width:560px;padding:9px 16px 9px 12px;
+ font:13px Arial,sans-serif;color:#f3ead6;background:linear-gradient(#3a2440f2,#241a2af2);border:1px solid #ff9ad5;border-radius:9px;
+ box-shadow:0 0 18px #ff6ac066,0 6px 18px #000a;animation:in .35s ease-out;transition:opacity .5s,transform .5s}
+.t.fav{border-color:#ffd56a;box-shadow:0 0 20px #ffd56a77,0 6px 18px #000a}
+.t.out{opacity:0;transform:translateY(-12px)}
+.t .ic{font-size:22px;color:#ff9ad5}.t.fav .ic{color:#ffd56a}
+.t.rank{border-color:#b9de84;background:linear-gradient(#34452af2,#1d2618f2);box-shadow:0 0 20px #9fd06066,0 6px 18px #000a}.t.rank .ic{color:#b9de84}.t canvas{width:56px;height:56px}
+.t b{color:#ffe3a3;font:bold 14px Georgia,serif}
+.t small{display:block;color:#c9c0ad;font-size:11px;margin-top:1px}
+@keyframes in{from{opacity:0;transform:translateY(-16px) scale(.96)}to{opacity:1;transform:none}}
+</style><div class="box"></div>`;
+	document.body.append(toastHost);
+	return sh.querySelector('.box');
+}
+/** icon: texto ou elemento. Some em 9 s; no máximo 4 na tela. */
+export function screenToast({ icon, title, text, cls = '', click }) {
+	const box = toastBox(), t = el('div', `t ${cls}`), body = el('div');
+	const mark = el('span', 'ic');
+	mark.append(icon);
+	body.append(el('b', '', title), el('small', '', text));
+	t.append(mark, body);
+	t.addEventListener('click', () => { t.remove(); click?.(); });
+	box.append(t);
+	while (box.children.length > 4) box.firstChild.remove();
+	setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 600); }, 9000);
+}

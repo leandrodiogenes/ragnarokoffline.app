@@ -8,6 +8,7 @@
 //     -> ok|{"hp","sp","atk":[mín,máx],"def","mdef","hit","flee","str","agi","vit","int","dex","luk","exp","job","mexp","range","speed","aggro":0|1,
 //            "drops":[[item,chance em 0,001%]],"mvp":[[item,chance]],"extra":[[item,chance,mapas com esse drop]],"maps":[["mapa",qtd,monstros no mapa,dá para teleportar]]}
 //   @bestui <req> claim    -> ok|dust recebido. Cada rank paga uma vez por conta.
+// Ao subir de rank: "@@event bestiario rank <monstro> <rank> <pontos> <dust> <bônus melhorou 0|1>" (aviso na tela).
 // O teleporte usa "@forgeui go" e o Auto Caça, "@botui cacada".
 // Módulo 'bestiary', ligado por padrão (@midgard disable bestiary suspende contagem e bônus). Chaves: c_, m_ (abates), dc_, dm_ (dust), 1 a 4; rt_ (1 a 5); gt_ (1 a 6).
 

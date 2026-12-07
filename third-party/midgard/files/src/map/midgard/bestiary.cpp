@@ -325,8 +325,8 @@ void bestiary_kill(const mob_data& md, map_session_data* sd) {
 	for (int32 r = 0; r < RACES; ++r)
 		better = better || level_of(g_config.race, a.race[r]) != level_of(g_config.race, race[r]);
 	if (sd->fd > 0)
-		clif_displaymessage(sd->fd, ("[Bestiario] " + clean(mob->jname) + ": rank " + std::string(1, "CBAS"[rank - 1]) + ", +" + std::to_string(points_of(rank, mvp) - points_of(before, mvp)) + " pontos e "
-			+ std::to_string(g_config.dust[mvp][rank - 1]) + " Essence Dust a receber." + (better ? " Bonus melhorado!" : "")).c_str());
+		clif_displaymessage(sd->fd, ("@@event bestiario rank " + std::to_string(md.mob_id) + " " + std::to_string(rank) + " " + std::to_string(points_of(rank, mvp) - points_of(before, mvp)) + " "
+			+ std::to_string(g_config.dust[mvp][rank - 1]) + (better ? " 1" : " 0")).c_str());
 	if (better && sd->state.active)
 		status_calc_pc(sd, SCO_NONE);
 }

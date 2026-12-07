@@ -7,18 +7,19 @@ import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
-import Entity from 'Renderer/Entity/Entity.js';
-import SpriteRenderer from 'Renderer/SpriteRenderer.js';
-import Camera from 'Renderer/Camera.js';
+import MapRenderer from 'Renderer/MapRenderer.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { ACTIONS, actionCount, bounds, drawMob, drawSheet, loadMob } from './MobSprite.js';
 import { RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
 import html from './BestiarioWindow.html?raw';
 import css from './BestiarioWindow.css?raw';
 
 const CMD = 'bestui', PAGE = 24, FRAME = 100;
+const SHEET_RANK = 2;           // rank B libera a folha de sprites
+const SIZE = { w: 1040, h: 540, minW: 860, minH: 360 };   // h = área da lista
 const ABOVE = 15, BELOW = 60;   // "perto do meu nível"
 const MARKS = ['HP máximo +1%', 'ATK e MATK +10', 'Todos os atributos +2', 'HP e SP máximos +3%', 'ATK e MATK +30', 'Todos os atributos +5'];
 
@@ -68,13 +69,15 @@ async function refresh(quiet = false) {
 	if (!quiet) setMessage('Carregando…');
 	try {
 		if (!cat) cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp }));
-		if (prefs.tab === 'maps' && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
+		if ((prefs.tab === 'maps' || prefs.show === 'here') && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
 		const raw = await request('list');
 		if (mine !== epoch) return;
 		merge(raw);
 		if (!quiet) setMessage('');
 	} catch (error) { if (mine === epoch && (!quiet || !data)) setMessage(error.message, 'error'); return; }
-	if (win.__active) draw();
+	if (!win.__active) return;
+	draw();
+	if (pickLater) { pick(pickLater); pickLater = 0; }
 }
 async function claim() {
 	if (busy) return;
@@ -99,34 +102,78 @@ async function travel(map, targets = null) {
 }
 
 // ---------------------------------------------------------------- sprites
-let sprites = [], seq = 0, last = 0;   // [{ canvas, entity }]
-const buffer = document.createElement('canvas');
-buffer.width = buffer.height = 260;
+let sprites = [], last = 0;   // [{ canvas, mob, box }]
 function sprite(id, size) {
-	const canvas = el('canvas'), entity = new Entity();
+	const canvas = el('canvas');
 	canvas.width = canvas.height = size;
-	entity.set({ GID: `bestiario_${++seq}`, objecttype: Entity.TYPE_MOB, job: id, action: 0, direction: 0, hideShadow: true });
-	sprites.push({ canvas, entity });
+	loadMob(id).then(mob => {
+		if (!mob) { canvas.title = 'Sem imagem'; return; }
+		const s = { canvas, mob, box: bounds(mob, 0) };
+		drawMob(canvas, mob, s);
+		sprites.push(s);
+	});
 	return canvas;
 }
+let view = null;   // visualizador: { id, mob, action, direction, spin, play, zoom, time, at, turned, sheet }
 function renderSprites() {
 	const now = Date.now();
-	if (!win.__active || now - last < FRAME) return;
+	if (!win.__active) return;
+	if (view?.mob && !view.sheet) drawView(now);
+	if (now - last < FRAME) return;
 	last = now;
 	sprites = sprites.filter(s => s.canvas.isConnected);
-	const ctx = buffer.getContext('2d'), direction = Camera.direction;
-	Camera.direction = 0;
-	try {
-		for (const s of sprites) {
-			ctx.clearRect(0, 0, buffer.width, buffer.height);
-			SpriteRenderer.bind2DContext(ctx, buffer.width / 2, buffer.height - 20);
-			try { s.entity.renderEntity(ctx); } catch (_e) { continue; }   // sprite ausente: fica vazio
-			const out = s.canvas.getContext('2d');
-			out.clearRect(0, 0, s.canvas.width, s.canvas.height);
-			out.drawImage(buffer, 0, 0, s.canvas.width, s.canvas.height);
-		}
-	} finally { Camera.direction = direction; }
+	if (!view) for (const s of sprites) drawMob(s.canvas, s.mob, { box: s.box, time: now });
 }
+function drawView(now) {
+	if (view.play) view.time += now - view.at;
+	view.at = now;
+	if (view.spin && now - view.turned > 700) { view.direction = (view.direction + 1) % 8; view.turned = now; }
+	drawMob($('.be-stage'), view.mob, { action: view.action, direction: view.direction, time: view.time, box: view.box, max: 6, zoom: view.zoom });
+}
+const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
+async function openView(m) {
+	view = { id: m.id, mob: null, action: 0, direction: 0, spin: false, play: true, zoom: 1, time: 0, at: Date.now(), turned: 0, sheet: false };
+	const mine = view;
+	$('.be-view-title').textContent = nameOf(m);
+	$('.be-view').hidden = false;
+	paintView(m);
+	const mob = await loadMob(m.id);
+	if (view !== mine) return;
+	view.mob = mob;
+	if (mob) view.box = bounds(mob, 0, ALL);
+	paintView(m);
+}
+function closeView() { view = null; $('.be-view').hidden = true; }
+/** Botões do visualizador. A folha é a recompensa do rank B. */
+function paintView(m) {
+	const { mob } = view, acts = $('.be-acts'), open = m.rank >= SHEET_RANK;
+	$('.be-stage').hidden = view.sheet;
+	$('.be-sheet').hidden = !view.sheet;
+	$('.be-turn').hidden = view.sheet;
+	if (!mob) { acts.replaceChildren(el('span', '', 'Carregando a imagem…')); loadMob(m.id).then(found => { if (!found && view?.id === m.id) acts.replaceChildren(el('span', '', 'Este monstro não tem imagem em sprite.')); }); return; }
+	const sheet = btn(open ? 'Folha de sprites' : `Folha de sprites (rank ${RANKS[SHEET_RANK]})`, () => {
+		view.sheet = true;
+		drawSheet($('.be-sheet canvas'), mob);
+		paintView(m);
+	}, view.sheet ? 'on' : '');
+	sheet.disabled = !open;
+	sheet.title = open ? 'Todos os quadros, de frente e de costas' : `Faltam ${fmt(m.steps[SHEET_RANK - 1] - m.kills)} abates para liberar`;
+	acts.replaceChildren(...Array.from({ length: actionCount(mob) }, (_, i) => btn(ACTIONS[i], () => { Object.assign(view, { action: i, sheet: false, time: 0, box: bounds(mob, i, ALL) }); paintView(m); }, !view.sheet && view.action === i ? 'on' : '')), sheet);
+	$('.be-spin').classList.toggle('on', view.spin);
+	$('.be-play').textContent = view.play ? 'Pausar' : 'Continuar';
+}
+/** Aviso do servidor: "rank <monstro> <rank> <pontos> <dust> <bônus melhorou>". */
+win.serverEvent = function (text) {
+	const [verb, id, rank, points, dust, better] = String(text || '').trim().split(/\s+/);
+	if (verb !== 'rank') return;
+	const m = cat?.find(x => x.id === +id) || { id: +id, name: '' }, canvas = el('canvas');
+	canvas.width = canvas.height = 112;
+	loadMob(m.id).then(mob => { if (mob) drawMob(canvas, mob, { time: 0 }); });
+	screenToast({ icon: canvas, title: `${nameOf(m)} chegou ao rank ${RANKS[rank]}!`, cls: 'rank', click: () => { prefs.tab = 'mobs'; this.open(); pickLater = m.id; },
+		text: `+${points} pontos, ${dust} Dust a receber${+better ? ' · bônus melhorado!' : ''}${+rank === SHEET_RANK ? ' · folha de sprites liberada' : ''} · clique para ver` });
+	if (this.__active && !view) refresh(true);
+};
+let pickLater = 0;
 
 // ---------------------------------------------------------------- desenho
 const badge = rank => el('span', `be-rank r${rank}`, RANKS[rank]);
@@ -142,14 +189,20 @@ function grid(head, rows) {
 	t.append(tr, ...rows.map(cells => { const r = el('tr'); r.append(...cells.map(c => { const td = el('td'); td.append(...[].concat(c)); return td; })); return r; }));
 	return t;
 }
+/** Monstros que nascem no mapa onde o personagem está: id -> quantidade. */
+function hereMobs() {
+	const name = String(MapRenderer.currentMap || '').replace(/\.gat$/i, '');
+	return new Map(maps?.find(x => x.map === name)?.mobs || []);
+}
 function filtered() {
 	const text = $('.be-search').value.trim().toLowerCase(), race = $('.be-race').value, element = $('.be-element').value, size = $('.be-size').value;
 	const left = m => m.next - m.kills, show = prefs.show;
-	const shown = { all: () => true, near: m => near(m.level) && !m.mvp, soon: m => m.kills && m.next && !m.mvp, new: m => !m.kills, mvp: m => m.mvp }[show];
+	const here = show === 'here' ? hereMobs() : null;
+	const shown = { here: m => here.has(m.id), all: () => true, near: m => near(m.level) && !m.mvp, soon: m => m.kills && m.next && !m.mvp, new: m => !m.kills, mvp: m => m.mvp }[show];
 	// Busca por texto procura em todos.
 	const list = cat.filter(m => (text ? nameOf(m).toLowerCase().includes(text) || String(m.id) === text : shown(m))
 		&& (race === '' || m.race === +race) && (element === '' || m.element === +element) && (size === '' || m.size === +size));
-	const order = show === 'soon' ? (a, b) => left(a) - left(b) : show === 'near' ? (a, b) => Math.abs(a.level - data.level) - Math.abs(b.level - data.level) : (a, b) => a.level - b.level;
+	const order = here ? (a, b) => (here.get(b.id) || 0) - (here.get(a.id) || 0) : show === 'soon' ? (a, b) => left(a) - left(b) : show === 'near' ? (a, b) => Math.abs(a.level - data.level) - Math.abs(b.level - data.level) : (a, b) => a.level - b.level;
 	return list.sort((a, b) => order(a, b) || a.id - b.id);
 }
 function drawMobs() {
@@ -158,11 +211,11 @@ function drawMobs() {
 	$('.be-list').replaceChildren(...(list.length ? list.slice(page * PAGE, (page + 1) * PAGE).map(m => {
 		const card = btn('', () => pick(m.id), `be-card${m.id === picked ? ' on' : ''}${m.kills ? '' : ' new'}`);
 		card.dataset.id = m.id;
-		card.append(badge(m.rank), sprite(m.id, 152), el('b', '', nameOf(m)), el('small', m.mvp ? 'be-mvp' : '', `${m.mvp ? 'MVP · ' : ''}Nv ${m.level} · ${RACES[m.race] || ''}`),
+		card.append(badge(m.rank), sprite(m.id, 220), el('b', '', nameOf(m)), el('small', m.mvp ? 'be-mvp' : '', `${m.mvp ? 'MVP · ' : ''}Nv ${m.level} · ${RACES[m.race] || ''}`),
 			el('small', '', m.next ? `${fmt(m.kills)} / ${fmt(m.next)}` : `${fmt(m.kills)} abates`), bar(m));
 		card.title = nameOf(m);
 		return card;
-	}) : [el('div', 'be-empty', 'Nenhum monstro com esses filtros.')]));
+	}) : [el('div', 'be-empty', prefs.show === 'here' ? 'Nenhum monstro nasce neste mapa.' : 'Nenhum monstro com esses filtros.')]));
 	$('.be-pages span').textContent = `${page + 1} de ${pages} · ${fmt(list.length)} monstros`;
 	$('.be-prev').disabled = page === 0;
 	$('.be-next').disabled = page >= pages - 1;
@@ -192,7 +245,10 @@ function drawDetail() {
 	const head = el('div', 'be-head'), text = el('div', 'be-info'), steps = el('div', 'be-steps'), dust = m.mvp ? data.dm : data.dc;
 	text.append(el('h3', '', nameOf(m)), el('div', m.mvp ? 'be-mvp' : '', `${m.mvp ? 'MVP · ' : ''}Nível ${m.level}`), el('div', '', `${RACES[m.race] || 'Raça desconhecida'} · ${ELEMENTS[m.element] || ''} ${m.elementLevel} · ${SIZES[m.size] || ''}`),
 		el('div', '', `${fmt(m.kills)} abates${m.next ? `, faltam ${fmt(m.next - m.kills)} para o rank ${RANKS[m.rank + 1]}` : ', rank máximo'}`), bar(m), el('div', 'be-have', weak.length ? `Fraco contra ${weak.map(w => `${w.name} (${w.pct}%)`).join(', ')}` : 'Sem fraqueza elemental'), el('div', '', `#${m.id}`));
-	head.append(sprite(m.id, 260), text);
+	const art = btn('', () => openView(m), 'be-art');
+	art.title = 'Ver grande, com animações';
+	art.append(sprite(m.id, 260), el('small', '', 'Ver animações'));
+	head.append(art, text);
 	m.steps.forEach((n, i) => {
 		const s = el('div', `be-step${m.rank > i ? ' done' : ''}`);
 		s.append(badge(i + 1), el('small', '', `${fmt(n)} ${n === 1 ? 'abate' : 'abates'}`), el('small', '', `+${pointsOf(i + 1, m.mvp) - pointsOf(i, m.mvp)} pts, ${fmt(dust[i])} Dust`));
@@ -266,9 +322,47 @@ win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
+function applySize(w, h) {
+	win._host.style.width = `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px`;
+	$('.be-main').style.height = `${Math.max(SIZE.minH, Math.min(window.innerHeight - 230, h))}px`;
+}
+function initResize() {
+	const handle = $('.be-resize'), main = $('.be-main');
+	handle.addEventListener('mousedown', event => {
+		event.preventDefault(); event.stopImmediatePropagation();
+		const host = win._host, scale = host.getBoundingClientRect().width / host.offsetWidth || 1;   // escala da HUD
+		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = main.offsetHeight;
+		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
+		const up = () => {
+			document.removeEventListener('mousemove', move, true); document.removeEventListener('mouseup', up, true);
+			prefs.w = host.offsetWidth; prefs.h = main.offsetHeight; prefs.save?.();
+		};
+		document.addEventListener('mousemove', move, true); document.addEventListener('mouseup', up, true);
+	});
+	handle.addEventListener('dblclick', () => { prefs.w = SIZE.w; prefs.h = SIZE.h; prefs.save?.(); applySize(SIZE.w, SIZE.h); });
+	applySize(prefs.w || SIZE.w, prefs.h || SIZE.h);
+}
+function initView() {
+	const stage = $('.be-stage'), turn = n => { if (view) { view.direction = (view.direction + n + 8) % 8; view.spin = false; $('.be-spin').classList.remove('on'); } };
+	$('.be-view-close').addEventListener('click', closeView);
+	$('.be-left-turn').addEventListener('click', () => turn(1));
+	$('.be-right-turn').addEventListener('click', () => turn(-1));
+	$('.be-spin').addEventListener('click', event => { view.spin = !view.spin; event.target.classList.toggle('on', view.spin); });
+	$('.be-play').addEventListener('click', event => { view.play = !view.play; event.target.textContent = view.play ? 'Pausar' : 'Continuar'; });
+	stage.addEventListener('wheel', event => { event.preventDefault(); event.stopPropagation(); if (view) view.zoom = Math.max(0.4, Math.min(4, view.zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: false });
+	stage.addEventListener('mousedown', event => {
+		event.preventDefault(); event.stopImmediatePropagation();
+		let x = event.clientX;
+		const move = ev => { if (Math.abs(ev.clientX - x) >= 35) { turn(ev.clientX > x ? -1 : 1); x = ev.clientX; } };
+		const up = () => { document.removeEventListener('mousemove', move, true); document.removeEventListener('mouseup', up, true); };
+		document.addEventListener('mousemove', move, true); document.addEventListener('mouseup', up, true);
+	});
+}
 win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.be-title');
+	initResize();
+	initView();
 	const options = (sel, label, list) => $(sel).append(...[['', label], ...list].map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
 	options('.be-race', 'Todas as raças', Array.from({ length: 10 }, (_, i) => [i, RACES[i]]));
 	options('.be-element', 'Todos os elementos', Array.from({ length: 10 }, (_, i) => [i, ELEMENTS[i]]));
@@ -276,7 +370,7 @@ win.init = function () {
 	const again = () => { page = 0; if (data) draw(); };
 	for (const s of ['.be-race', '.be-element', '.be-size']) $(s).addEventListener('change', again);
 	$('.be-search').addEventListener('input', again);
-	$('.be-show').addEventListener('change', event => { prefs.show = event.target.value; prefs.save?.(); again(); });
+	$('.be-show').addEventListener('change', event => { prefs.show = event.target.value; prefs.save?.(); again(); if (prefs.show === 'here' && !maps) refresh(true); });
 	$('.be-near input').addEventListener('change', event => { prefs.near = event.target.checked; prefs.save?.(); again(); });
 	$('.be-only input').addEventListener('change', event => { prefs.only = event.target.checked; prefs.save?.(); });
 	$('.be-prev').addEventListener('click', () => { page--; drawMobs(); });
@@ -296,11 +390,12 @@ win.init = function () {
 win.onAppend = function () { Renderer.render(renderSprites); draw(); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	if (!$('.be-over').hidden) $('.be-over').hidden = true; else this.close();
+	if (!$('.be-over').hidden) $('.be-over').hidden = true; else if (view) closeView(); else this.close();
 	return false;
 };
 win.onRemove = function () {
 	Renderer.stop(renderSprites);
+	closeView();
 	keyControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };

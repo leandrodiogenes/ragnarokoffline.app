@@ -9,7 +9,7 @@ from selo import add_after
 def apply(root: Path, rb: Path):
     dst = rb / "src/UI/Components/BestiarioWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("BestiarioWindow.js", "BestiarioWindow.html", "BestiarioWindow.css", "BestiarioConta.js"):
+    for name in ("BestiarioWindow.js", "BestiarioWindow.html", "BestiarioWindow.css", "BestiarioConta.js", "MobSprite.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
     for file, edits in {
@@ -25,6 +25,8 @@ def apply(root: Path, rb: Path):
         ],
         "src/Plugins/Ragnarok/ExtensionBridge.mjs": [
             ("    component('ForjaWindow')" + request, "\n    component('BestiarioWindow')" + request, "component('BestiarioWindow')?.setTransport"),
+            ("        if (command === 'botui') component('BotWindow')?.serverEvent?.(text);",
+             "\n        if (command === 'bestiario') component('BestiarioWindow')?.serverEvent?.(text);", "command === 'bestiario'"),
         ],
         "src/UI/UIScale.js": [
             ("\tForjaIcon: TOP_RIGHT,", "\n\tBestiarioIcon: TOP_RIGHT,", "BestiarioIcon: TOP_RIGHT"),

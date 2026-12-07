@@ -3,17 +3,22 @@
   <div class="be-top"><span>Pontos <b class="be-points">0</b></span><div class="be-mark"><div class="be-bar"><i></i></div><small></small></div><button class="be-claim" disabled>Receber Dust</button><button class="be-refresh" title="Atualizar">↻</button></div>
   <div class="be-tabs"><button data-tab="mobs">Monstros</button><button data-tab="maps">Mapas para caçar</button><button data-tab="bonus">Bônus</button></div>
   <div class="be-filters"><input class="be-search" type="search" placeholder="Buscar monstro ou mapa">
-    <select class="be-show" title="Mostrar"><option value="near">Perto do meu nível</option><option value="soon">Quase subindo de rank</option><option value="new">Nunca caçados</option><option value="mvp">MVPs</option><option value="all">Todos</option></select>
+    <select class="be-show" title="Mostrar"><option value="near">Perto do meu nível</option><option value="here">Neste mapa</option><option value="soon">Quase subindo de rank</option><option value="new">Nunca caçados</option><option value="mvp">MVPs</option><option value="all">Todos</option></select>
     <select class="be-race" title="Raça"></select><select class="be-element" title="Elemento"></select><select class="be-size" title="Tamanho"></select>
     <label class="be-near"><input type="checkbox">Só perto do meu nível</label></div>
   <div class="be-main"><div class="be-left"><div class="be-list"></div><div class="be-pages"><button class="be-prev">‹</button><span></span><button class="be-next">›</button></div></div><div class="be-detail"></div><div class="be-wide"></div></div>
   <div class="be-footer"><label class="be-only" title="Desmarcado: os outros monstros do mapa continuam como você deixou no Auto Caça"><input type="checkbox">Auto Caça só nos alvos</label><span class="be-keys">Atalho: <button class="be-key" title="Gravar a tecla que abre e fecha esta janela"></button><button class="be-key-clear">Limpar</button></span><span class="be-message" role="status"></span></div>
+  <div class="be-view" hidden><div class="be-view-box"><h3><span class="be-view-title"></span><button class="be-view-close">Fechar</button></h3><div class="be-acts"></div>
+    <canvas class="be-stage" width="760" height="460" title="Arraste para girar; roda do mouse para o zoom"></canvas><div class="be-sheet" hidden><canvas></canvas></div>
+    <div class="be-turn"><button class="be-left-turn" title="Girar para a esquerda">↺</button><button class="be-spin">Girar sozinho</button><button class="be-right-turn" title="Girar para a direita">↻</button><button class="be-play">Pausar</button><span>Arraste para girar, roda do mouse para o zoom</span></div></div></div>
+  <div class="be-resize" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
   <div class="be-over" hidden><div class="be-box" role="dialog" aria-label="Como funciona o Bestiário"><h3>Como funciona</h3>
     <p><b>Mate para subir o rank</b> de cada monstro: C, B, A e S. Cada rank dá pontos e Essence Dust, uma vez por conta. MVP vale o triplo de pontos e precisa de menos abates.</p>
     <p><b>Pontos viram bônus permanentes</b> para todos os seus personagens: dano contra a raça do monstro e bônus gerais. Veja na aba Bônus.</p>
     <p><b>O que conta:</b> monstros que nascem no mapa, no manual, no Auto Caça ou com companions. Invocados e mortes por comando não contam.</p>
     <p><b>Ir</b> teleporta. <b>Auto Caça</b> teleporta e liga o bot no monstro. Com "Auto Caça só nos alvos", o bot ignora os outros monstros, e essa lista fica salva para aquele mapa.</p>
     <p><b>Mapas para caçar</b> ordena os mapas por quantos pontos rendem a cada 100 abates, contando os ranks que ainda faltam.</p>
+    <p><b>Imagem:</b> clique no monstro do detalhe para ver em tamanho grande, trocar a animação e girar. O rank B libera a folha de sprites, com todos os quadros.</p>
     <p><b>Drops:</b> chance com as taxas do servidor, sem os seus bônus.</p>
     <button class="be-help-done">Entendi</button></div></div>
 </div>
