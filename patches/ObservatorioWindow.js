@@ -23,9 +23,9 @@ const KINDS = {
 
 // Nome interno do NPC no servidor -> nome para o jogador; os demais aparecem como são.
 const NPCS = { CompanionLife: 'Serviços de companion', CashPointRewards: 'Recompensas de cash', cacadas_ctrl: 'Caçadas', AffixWorkshopController: 'Oficina de Afixos', SeloIndestrutivel: 'Selo de Indestrutibilidade', mercado_ctrl: 'Mercado Central', MidgardKit39: 'Kit de teste',
-	'forge:refine': 'Forja: refino', 'forge:grade': 'Forja: grade', 'forge:enchant': 'Forja: encantamento', 'forge:buy': 'Forja: compra de materiais' };
+	'forge:refine': 'Forja: refino', 'forge:grade': 'Forja: grade', 'forge:enchant': 'Forja: encantamento', 'forge:official': 'Forja: encantamento oficial', 'forge:buy': 'Forja: compra de materiais' };
 // Oficinas: origem do Dust e da Essence, e operações da Forja.
-const WORK = { recycle: 'Reciclagem manual', recycle_auto: 'Reciclagem automática', refine: 'Refino', grade: 'Grade', enchant: 'Encantamento', cards: 'Oficina de Cartas', buy: 'Trocas na aba Materiais' };
+const WORK = { recycle: 'Reciclagem manual', recycle_auto: 'Reciclagem automática', refine: 'Refino', grade: 'Grade', enchant: 'Encantamento', official: 'Encantamento oficial', cards: 'Oficina de Cartas', buy: 'Trocas na aba Materiais' };
 const GRADE = ['', 'D', 'C', 'B', 'A'];
 
 const win = new GUIComponent('ObservatorioWindow', css);
@@ -188,7 +188,7 @@ function drawWork() {
 	const pick = (metric, kind) => data.work.filter(m => m.metric === metric && (!kind || m.kind === kind));
 	if (!data.work.length) return empty('Nenhuma operação nas oficinas neste período.');
 	const box = el('div', 'ob-work'), title = text => el('h4', '', text), percent = (hit, n) => `${fmt(hit)} (${Math.round(hit / n * 100)}%)`;
-	const ops = ['refine', 'grade', 'enchant'].map(kind => ({ kind, rows: pick('workshop', kind) })).filter(o => o.rows.length);
+	const ops = ['refine', 'grade', 'enchant', 'official'].map(kind => ({ kind, rows: pick('workshop', kind) })).filter(o => o.rows.length);
 	if (ops.length) {
 		const zeny = kind => total(data.money.filter(m => m.metric === 'zeny' && m.detail === `forge:${kind}`), 'spent');
 		box.append(title('Forja'), table([{ label: 'Operação' }, { label: 'Tentativas' }, { label: 'Sucessos' }, { label: 'Essence Dust' }, { label: 'Zeny' }],
@@ -206,7 +206,7 @@ function drawWork() {
 		pair.append(flows('Entrou', list, 'gain'), flows('Saiu', list, 'spent'));
 		box.append(title(metric === 'dust' && recycled ? `${label} · ${fmt(recycled)} itens reciclados` : label), pair);
 	}
-	const used = ['refine', 'grade', 'buy'].map(kind => [kind, pick('material', kind)]).filter(([, list]) => list.length);
+	const used = ['refine', 'grade', 'official', 'buy'].map(kind => [kind, pick('material', kind)]).filter(([, list]) => list.length);
 	if (used.length) {
 		const pair = el('div', 'ob-flows');
 		pair.append(...used.map(([kind, list]) => flows(WORK[kind], list, 'spent')));

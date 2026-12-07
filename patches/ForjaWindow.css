@@ -74,3 +74,4 @@ button.fj-row:hover:enabled{background:#2b2219}button.fj-row.on{background:#4d38
 .fj-cost small{display:block}.fj-buy .fj-note{margin:10px 0 0}.fj-buy .fj-go{width:100%}
 .fj-line{display:flex;align-items:center;gap:10px;padding:7px 8px;border-top:1px solid #302619}.fj-line.on{background:#2b2219}.fj-line.on .fj-name{color:#9fd8ff}
 .fj-line .fj-travel{flex-wrap:wrap;justify-content:flex-end;max-width:210px}.fj-line button{padding:5px 9px}
+.fj-filter-official{width:100%;margin:4px 0 6px}.fj-right .fj-group{margin:10px 0 0;padding-left:0}.fj-pay .fj-go{width:100%;margin:8px 0 4px}

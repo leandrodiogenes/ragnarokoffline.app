@@ -16,6 +16,14 @@
 //   @forgeui <req> etry <uid> <item> <c0.c1.c2.c3> <posição: -1 = nova> <linha> <nível alvo> <falhas> <chance> <dust> <zeny>
 //   @forgeui <req> erem <uid> <item> <c0.c1.c2.c3> <posição> <zeny>   -> ok|{"hit":0|1}
 //     Encantamento (DEC-17): grade D libera 1, C libera 2; nível máximo = grade. Custos em ebase_, einc_, edust_, ezeny_ (1 a 4), eremove_1.
+//   elist também traz "official":[[idx,"uid",item,vestido em,refino,grade,[c0..c3]]]: peças do item_enchant.yml (DEC-18).
+//   @forgeui <req> oget <uid>
+//     -> ok|{"groups":[{"id","refine":refino que falta ou 0,"ok":0|1,"order":[posições],"spot":próxima ou -1,"n":ordinal,"seal":para onde o Selo vai ou -1,
+//            "last":posição removível ou -1,"pick":[op],"roll":op|null,"pool":[[item,peso]],"up":[op]}],"have":{material:qtd},"remove":zeny}
+//        op = [argumento,resultado,zeny oficial,[[material,qtd]],dust,zeny com dust]
+//   @forgeui <req> otry <uid> <item> <c0.c1.c2.c3> <grupo> <p|r|u> <argumento> <m|d> <dust> <zeny>   m = materiais, d = dust
+//   @forgeui <req> orem <uid> <item> <c0.c1.c2.c3> <grupo> <zeny>   -> ok|{"got":encantamento}. Remove o último da ordem.
+//     Preços em opick_, opickz_ (1 a 3), oroll_1, orollz_1, oup_1 (por nível) e oremove_1.
 //   @forgeui <req> src <item>
 //     -> ok|{"spots":[[mapa,chance média por abate em 0,001%,monstros no mapa,dá para teleportar,
 //                     [[monstro,nível,chance em 0,001%,qtd,"nome"]]]],"have":n,"level":nível do personagem}

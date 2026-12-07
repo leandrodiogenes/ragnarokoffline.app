@@ -9,6 +9,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <common/random.hpp>
@@ -186,6 +187,16 @@ bool known_key(const std::string& key, int64& fallback, int64& low, int64& high)
 		fallback = name == "ebase" ? c.base : name == "einc" ? c.inc : name == "edust" ? c.dust : c.zeny;
 		return true;
 	}
+	// Encantamento oficial pago com dust: escolher o 1º, 2º e 3º, sortear, subir (por nível) e remover.
+	const struct { const char* key; int64 fallback; } official_keys[] = { { "opick_1", 500 }, { "opick_2", 500 }, { "opick_3", 1000 }, { "opickz_1", 5000000 }, { "opickz_2", 5000000 },
+		{ "opickz_3", 10000000 }, { "oroll_1", 200 }, { "orollz_1", 2000000 }, { "oup_1", 100 }, { "oremove_1", 1000000 } };
+	for (const auto& k : official_keys)
+		if (key == k.key) {
+			low = 0;
+			high = k.fallback > 1000 ? 999999999 : 1000000;
+			fallback = k.fallback;
+			return true;
+		}
 	if (key == "eremove_1") {
 		low = 0;
 		high = 999999999;
@@ -441,6 +452,314 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + ",\"grade\":" + std::to_string(it.enchantgrade) + "}";
 }
 
+bool is_material(const item& it) {
+	return it.nameid != 0 && it.amount > 0 && it.equip == 0 && it.equipSwitch == 0 && it.expire_time == 0;
+}
+int64 count_material(const map_session_data* sd, t_itemid id) {
+	int64 n = 0;
+	for (const item& it : sd->inventory.u.items_inventory)
+		n += it.nameid == id && is_material(it) ? it.amount : 0;
+	return n;
+}
+void take_material(map_session_data* sd, t_itemid id, int64 rest, e_log_pick_type type) {
+	for (int32 i = 0; i < MAX_INVENTORY && rest > 0; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		if (it.nameid != id || !is_material(it))
+			continue;
+		const int32 take = static_cast<int32>(std::min<int64>(rest, it.amount));
+		pc_delitem(sd, i, take, 0, 0, type);
+		rest -= take;
+	}
+}
+
+// ------------------------------------------------------------------ encantamentos oficiais (DEC-18), regras do item_enchant.yml
+
+using t_materials = std::unordered_map<t_itemid, uint16>;
+
+bool is_seal(t_itemid card) {
+	return card >= 59901 && card <= 59906;
+}
+bool official_ok(const item& it, const item_data* id) {
+	return it.nameid != 0 && it.amount == 1 && id != nullptr && it.unique_id != 0 && it.identify != 0 && it.attribute == 0 && it.expire_time == 0 && it.equipSwitch == 0 && !itemdb_isspecial(it.card[0]);
+}
+bool is_target(const s_item_enchant& g, t_itemid id) {
+	return std::find(g.target_item_ids.begin(), g.target_item_ids.end(), id) != g.target_item_ids.end();
+}
+std::string requirement(const s_item_enchant& g, const item& it) {
+	if (it.refine < g.minimumRefine)
+		return "Exige refino +" + std::to_string(g.minimumRefine) + ".";
+	if (it.enchantgrade < g.minimumEnchantgrade)
+		return "Exige uma grade maior.";
+	if (!g.allowRandomOptions)
+		for (const s_item_randomoption& o : it.option)
+			if (o.id != 0)
+				return "Este encantamento recusa itens com afixos.";
+	return "";
+}
+
+/// Próxima posição na ordem do grupo. O Selo não conta como ocupada: `seal_to` diz para onde ele vai (-1 = não precisa).
+bool next_spot(const s_item_enchant& g, const item& it, const item_data& id, int32& spot, int32& ordinal, int32& seal_to) {
+	spot = seal_to = -1;
+	ordinal = 0;
+	for (const uint16 k : g.order) {
+		++ordinal;
+		if (k < MAX_SLOTS && k >= id.slots && (it.card[k] == 0 || is_seal(it.card[k]))) {
+			spot = k;
+			break;
+		}
+	}
+	if (spot < 0 || it.card[spot] == 0)
+		return spot >= 0;
+	int32 best = -1;  // fora da ordem do grupo é melhor; senão, a última da ordem. A posição 0 marca itens forjados
+	for (int32 k = std::max<int32>(1, id.slots); k < MAX_SLOTS; ++k) {
+		if (it.card[k] != 0)
+			continue;
+		const int32 rank = static_cast<int32>(std::find(g.order.begin(), g.order.end(), static_cast<uint16>(k)) - g.order.begin());
+		if (rank > best) {
+			best = rank;
+			seal_to = k;
+		}
+	}
+	return seal_to >= 0;
+}
+
+/// Sorteio da grade do item; se o grupo não define essa grade, vale a maior abaixo dela.
+std::shared_ptr<s_item_enchant_normal> roll_table(const s_item_enchant_slot& s, int32 grade) {
+	for (int32 g = grade; g >= 0; --g)
+		if (const auto found = s.normal.enchants.find(static_cast<uint16>(g)); found != s.normal.enchants.end() && !found->second->enchants.empty())
+			return found->second;
+	return nullptr;
+}
+
+/// Nível que a melhoria alcança: 2 para a primeira da cadeia.
+int32 upgrade_level(const s_item_enchant_slot& s, t_itemid from) {
+	int32 level = 2;
+	for (bool again = true; again && level < 30;) {
+		again = false;
+		for (const auto& [key, u] : s.upgrade.enchants)
+			if (u->upgrade_item_id == from && u->enchant_item_id != from) {
+				from = u->enchant_item_id;
+				++level;
+				again = true;
+				break;
+			}
+	}
+	return level;
+}
+
+bool belongs(const s_item_enchant_slot& s, t_itemid card) {
+	if (s.perfect.enchants.count(card) || s.upgrade.enchants.count(card))
+		return true;
+	for (const auto& [key, u] : s.upgrade.enchants)
+		if (u->upgrade_item_id == card)
+			return true;
+	for (const auto& [grade, table] : s.normal.enchants)
+		if (table->enchants.count(card))
+			return true;
+	return false;
+}
+
+/// Último encantamento na ordem do grupo; -1 = nenhum, ou é pedra de outra origem.
+int32 last_spot(const s_item_enchant& g, const item& it, const item_data& id) {
+	for (auto k = g.order.rbegin(); k != g.order.rend(); ++k)
+		if (*k < MAX_SLOTS && *k >= id.slots && it.card[*k] != 0 && !is_seal(it.card[*k])) {
+			const auto s = g.slots.find(*k);
+			return s != g.slots.end() && belongs(*s->second, it.card[*k]) ? *k : -1;
+		}
+	return -1;
+}
+
+/// Uma operação: 'p' escolher (arg = encantamento), 'r' sortear, 'u' subir (arg = posição).
+struct s_official {
+	int32 spot = -1, ordinal = 0, seal_to = -1, dust = 0;
+	int64 zeny = 0, dust_zeny = 0;  ///< com materiais e com dust
+	t_itemid result = 0;            ///< 0 = sorteio
+	const t_materials* materials = nullptr;
+	std::shared_ptr<s_item_enchant_normal> table;
+};
+bool official_step(const s_item_enchant& g, const item& it, const item_data& id, char op, uint32 arg, s_official& o) {
+	if (op == 'u') {
+		const auto s = arg < MAX_SLOTS && arg >= id.slots ? g.slots.find(static_cast<uint16>(arg)) : g.slots.end();
+		if (s == g.slots.end() || it.card[arg] == 0)
+			return false;
+		const auto u = s->second->upgrade.enchants.find(it.card[arg]);
+		if (u == s->second->upgrade.enchants.end())
+			return false;
+		o.spot = static_cast<int32>(arg);
+		o.result = u->second->upgrade_item_id;
+		o.materials = &u->second->materials;
+		o.zeny = o.dust_zeny = u->second->zeny;
+		o.dust = cfg("oup", 1) * upgrade_level(*s->second, it.card[arg]);
+		return true;
+	}
+	if (!next_spot(g, it, id, o.spot, o.ordinal, o.seal_to))
+		return false;
+	const auto s = g.slots.find(static_cast<uint16>(o.spot));
+	if (s == g.slots.end())
+		return false;
+	if (op == 'r') {
+		o.table = roll_table(*s->second, it.enchantgrade);
+		o.materials = &s->second->normal.materials;
+		o.zeny = s->second->normal.zeny;
+		o.dust = cfg("oroll", 1);
+		o.dust_zeny = std::max<int64>(o.zeny, cfg("orollz", 1));
+		return o.table != nullptr;
+	}
+	const auto p = s->second->perfect.enchants.find(arg);
+	if (op != 'p' || p == s->second->perfect.enchants.end())
+		return false;
+	const int32 n = std::min(o.ordinal, 3);
+	o.result = p->second->item_id;
+	o.materials = &p->second->materials;
+	o.zeny = p->second->zeny;
+	o.dust = cfg("opick", n);
+	o.dust_zeny = std::max<int64>(o.zeny, cfg("opickz", n));
+	return true;
+}
+
+/// Tudo o que dá para fazer numa peça com encantamento oficial.
+std::string official_get(map_session_data* sd, std::istringstream& in) {
+	uint64 uid = 0;
+	in >> uid;
+	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
+	if (i < 0 || !official_ok(sd->inventory.u.items_inventory[i], sd->inventory_data[i]))
+		return "err|O item mudou.";
+	const item& it = sd->inventory.u.items_inventory[i];
+	const item_data& id = *sd->inventory_data[i];
+	std::map<t_itemid, int64> have;
+	auto row = [&have](const s_official& o, uint32 arg) {
+		std::string mats;
+		for (const auto& [m, n] : *o.materials) {
+			have[m] = 0;
+			mats += (mats.empty() ? "[" : ",[") + std::to_string(m) + "," + std::to_string(n) + "]";
+		}
+		return "[" + std::to_string(arg) + "," + std::to_string(o.result) + "," + std::to_string(o.zeny) + ",[" + mats + "]," + std::to_string(o.dust) + "," + std::to_string(o.dust_zeny) + "]";
+	};
+	std::string groups;
+	for (const auto& [key, g] : item_enchant_db) {
+		if (!is_target(*g, it.nameid))
+			continue;
+		std::string pick, up, roll = "null", pool;
+		int32 spot = -1, ordinal = 0, seal_to = -1;
+		const bool room = next_spot(*g, it, id, spot, ordinal, seal_to);
+		if (const auto s = room ? g->slots.find(static_cast<uint16>(spot)) : g->slots.end(); s != g->slots.end()) {
+			std::map<t_itemid, int32> sorted;
+			for (const auto& [card, p] : s->second->perfect.enchants)
+				sorted[card] = 1;
+			for (const auto& [card, one] : sorted)
+				if (s_official o; official_step(*g, it, id, 'p', card, o))
+					pick += (pick.empty() ? "" : ",") + row(o, card);
+			if (s_official o; official_step(*g, it, id, 'r', 0, o)) {
+				roll = row(o, 0);
+				for (const auto& [card, e] : o.table->enchants)
+					pool += (pool.empty() ? "[" : ",[") + std::to_string(card) + "," + std::to_string(e->chance) + "]";
+			}
+		}
+		for (const uint16 k : g->order)
+			if (s_official o; official_step(*g, it, id, 'u', k, o))
+				up += (up.empty() ? "" : ",") + row(o, k);
+		std::string order;
+		for (const uint16 k : g->order)
+			order += (order.empty() ? "" : ",") + std::to_string(k);
+		const std::string need = requirement(*g, it);
+		groups += (groups.empty() ? "{" : ",{") + std::string("\"id\":") + std::to_string(key) + ",\"refine\":" + std::to_string(it.refine < g->minimumRefine ? g->minimumRefine : 0)
+			+ ",\"ok\":" + (need.empty() ? "1" : "0") + ",\"order\":[" + order + "],\"spot\":" + std::to_string(room ? spot : -1) + ",\"n\":" + std::to_string(ordinal) + ",\"seal\":" + std::to_string(room ? seal_to : -1)
+			+ ",\"last\":" + std::to_string(last_spot(*g, it, id)) + ",\"pick\":[" + pick + "],\"roll\":" + roll + ",\"pool\":[" + pool + "],\"up\":[" + up + "]}";
+	}
+	std::string stock;
+	for (const auto& [m, n] : have)
+		stock += (stock.empty() ? "\"" : ",\"") + std::to_string(m) + "\":" + std::to_string(count_material(sd, m));
+	return "ok|{\"groups\":[" + groups + "],\"have\":{" + stock + "},\"remove\":" + std::to_string(cfg("oremove", 1)) + "}";
+}
+
+std::string official(map_session_data* sd, std::istringstream& in, bool remove) {
+	static const char* const CHANGED = "err|O item mudou ou não pode ser tirado do corpo agora. Nada foi gasto.";
+	uint64 uid = 0, group = 0;
+	t_itemid nameid = 0;
+	std::string cards, now;
+	char op = 'x', pay = 'm';
+	uint32 arg = 0;
+	int64 dust = 0, zeny = -1;
+	in >> uid >> nameid >> cards >> group;
+	if (!remove)
+		in >> op >> arg >> pay >> dust;
+	in >> zeny;
+	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
+	const std::shared_ptr<s_item_enchant> g = item_enchant_db.find(group);
+	if (i < 0 || g == nullptr || !official_ok(sd->inventory.u.items_inventory[i], sd->inventory_data[i]))
+		return CHANGED;
+	const item& it = sd->inventory.u.items_inventory[i];
+	const item_data& id = *sd->inventory_data[i];
+	for (int32 k = 0; k < MAX_SLOTS; ++k)
+		now += (k ? "." : "") + std::to_string(it.card[k]);
+	if (it.nameid != nameid || now != cards || !is_target(*g, nameid) || !can_reequip(sd, i))
+		return CHANGED;
+	s_official o;
+	if (remove) {
+		o.spot = last_spot(*g, it, id);
+		o.zeny = cfg("oremove", 1);
+		if (o.spot < 0)
+			return "err|Não há encantamento oficial para remover. Nada foi gasto.";
+	} else {
+		if (const std::string need = requirement(*g, it); !need.empty())
+			return "err|" + need + " Nada foi gasto.";
+		if (!official_step(*g, it, id, op, arg, o) || (pay != 'd' && pay != 'm'))
+			return CHANGED;
+	}
+	const bool with_dust = !remove && pay == 'd';
+	const int64 price = with_dust ? o.dust_zeny : o.zeny, balance = pc_readaccountreg(sd, dust_reg()), spent = with_dust ? o.dust : 0;
+	if (zeny != price || dust != spent)
+		return CHANGED;
+	if (balance < spent)
+		return "err|Essence Dust insuficiente. Nada foi gasto.";
+	if (!remove && !with_dust)
+		for (const auto& [m, n] : *o.materials)
+			if (count_material(sd, m) < n)
+				return "err|Faltam materiais. Nada foi gasto.";
+	const zeny_source_scope source("forge:official");
+	if (static_cast<int64>(sd->status.zeny) < price || (price > 0 && pc_payzeny(sd, static_cast<int32>(price), LOG_TYPE_ENCHANT) != 0))
+		return "err|Zeny insuficiente. Nada foi gasto.";
+	if (spent > 0) {
+		pc_setaccountreg(sd, dust_reg(), balance - spent);
+		obs_workshop(*sd, "dust", "official", "", 1, -spent);
+	}
+	if (!remove && !with_dust)
+		for (const auto& [m, n] : *o.materials) {
+			take_material(sd, m, n, LOG_TYPE_ENCHANT);
+			obs_workshop(*sd, "material", "official", std::to_string(m), 1, -static_cast<int64>(n));
+		}
+	if (!remove) {
+		obs_workshop(*sd, "workshop", "official", "", 1, 1);
+		if (o.table != nullptr) {
+			int64 sum = 0;
+			for (const auto& [card, e] : o.table->enchants)
+				sum += e->chance;
+			int64 roll = rnd_value<int64>(1, std::max<int64>(1, sum));
+			for (const auto& [card, e] : o.table->enchants) {
+				o.result = card;
+				if ((roll -= e->chance) <= 0)
+					break;
+			}
+		}
+	}
+	const t_itemid before = it.card[o.spot];
+	std::map<int32, t_itemid> changes = { { o.spot, o.result } };
+	if (o.seal_to >= 0)
+		changes[o.seal_to] = before;  // o Selo dá lugar ao encantamento
+	write_cards(sd, i, changes);
+	if (!remove)
+		clif_misceffect(*sd, NOTIFYEFFECT_REFINE_SUCCESS);
+	s_event e;
+	e.operation_id = new_operation_id("official", sd->status.char_id);
+	e.event_type = remove ? "official.remove" : "official.enchant";
+	e.source = MODULE;
+	fill_actor(e, sd);
+	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"group\":" + std::to_string(group) + ",\"op\":\"" + std::string(1, op) + "\",\"before\":\"" + cards + "\",\"spot\":"
+		+ std::to_string(o.spot) + ",\"after\":" + std::to_string(o.result) + ",\"zeny\":" + std::to_string(price) + ",\"dust\":" + std::to_string(spent) + ",\"dust_after\":" + std::to_string(balance - spent) + "}";
+	value_save(sd, std::move(e));
+	return "ok|{\"got\":" + std::to_string(o.result) + "}";
+}
+
 /// Linha e nível de um encantamento nosso nesta peça; linha -1 = carta, Selo ou pedra de outra origem.
 std::pair<int32, int32> line_of(int32 piece, t_itemid card) {
 	for (int32 l = 0; l < LINES && card != 0; ++l)
@@ -462,16 +781,20 @@ int32 free_spot(const item& it, const item_data& id) {
 	return -1;
 }
 
-/// Tipo da peça que aceita encantamento; KIND_NONE = não aceita (inclui quem tem encantamento oficial no item_enchant.yml).
-int32 enchantable(const item& it, const item_data* id) {
+const std::set<t_itemid>& official_items() {
 	static const std::set<t_itemid> official = []() {
 		std::set<t_itemid> out;
 		for (const auto& [key, group] : item_enchant_db)
 			out.insert(group->target_item_ids.begin(), group->target_item_ids.end());
 		return out;
 	}();
+	return official;
+}
+
+/// Tipo da peça que aceita encantamento; KIND_NONE = não aceita (inclui quem tem encantamento oficial no item_enchant.yml).
+int32 enchantable(const item& it, const item_data* id) {
 	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0 || it.equipSwitch != 0
-		|| itemdb_isspecial(it.card[0]) || official.count(it.nameid))
+		|| itemdb_isspecial(it.card[0]) || official_items().count(it.nameid))
 		return KIND_NONE;
 	return piece_of(*id);
 }
@@ -523,7 +846,15 @@ std::string enchant_list(map_session_data* sd) {
 			+ std::to_string(it.refine) + "," + std::to_string(it.enchantgrade) + ",[" + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + ","
 			+ std::to_string(it.card[3]) + "]," + std::to_string(piece) + "," + std::to_string(tier_of(id)) + "," + (free_spot(it, id) >= 0 ? "1" : "0") + ",[" + lines + "]]";
 	}
-	return "ok|{\"gear\":[" + gear + "],\"remove\":" + std::to_string(cfg("eremove", 1)) + "}";
+	std::string official;  // peças com encantamento próprio do jogo
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		if (official_ok(it, sd->inventory_data[i]) && official_items().count(it.nameid))
+			official += (official.empty() ? "[" : ",[") + std::to_string(i) + ",\"" + std::to_string(it.unique_id) + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.equip) + ","
+				+ std::to_string(it.refine) + "," + std::to_string(it.enchantgrade) + ",[" + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + ","
+				+ std::to_string(it.card[3]) + "]]";
+	}
+	return "ok|{\"gear\":[" + gear + "],\"official\":[" + official + "],\"remove\":" + std::to_string(cfg("eremove", 1)) + "}";
 }
 
 /// Sobe uma linha da peça, põe uma nova num espaço livre, troca a que está em `from` ou remove.
@@ -642,10 +973,6 @@ constexpr s_recipe RECIPES[] = {
 };
 constexpr int32 MAX_BUY = 10000;
 
-bool is_material(const item& it) {
-	return it.nameid != 0 && it.amount > 0 && it.equip == 0 && it.equipSwitch == 0 && it.expire_time == 0;
-}
-
 /// Conta de uma compra: o que sai da mochila, o que falta e o zeny.
 struct s_quote {
 	std::map<t_itemid, int64> have, use, lack;
@@ -763,15 +1090,7 @@ std::string shop(map_session_data* sd, std::istringstream& in, const std::string
 		return "err|Zeny insuficiente. Nada foi gasto.";
 	for (const auto& [id, amount] : q.use) {
 		obs_workshop(*sd, "material", "buy", std::to_string(id), 1, -amount);
-		int64 rest = amount;
-		for (int32 i = 0; i < MAX_INVENTORY && rest > 0; ++i) {
-			const item& it = sd->inventory.u.items_inventory[i];
-			if (it.nameid != id || !is_material(it))
-				continue;
-			const int32 take = static_cast<int32>(std::min<int64>(rest, it.amount));
-			pc_delitem(sd, i, take, 0, 0, LOG_TYPE_BARTER);
-			rest -= take;
-		}
+		take_material(sd, id, amount, LOG_TYPE_BARTER);
 	}
 	item made = {};
 	made.nameid = r.item;
@@ -895,7 +1214,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 std::string settings() {
 	std::string now, def;
 	for (const char* name : { "base", "inc", "dust", "ore", "tier", "tzeny", "tdust", "tore", "gmin", "gbase", "ginc", "gjewel", "gdust", "gzeny",
-		"gk1a", "gk1b", "gk2a", "gk2b", "gk3a", "gk3b", "gk4a", "gk5a", "gk5b", "gk6a", "gk7a", "ebase", "einc", "edust", "ezeny", "eremove" })
+		"gk1a", "gk1b", "gk2a", "gk2b", "gk3a", "gk3b", "gk4a", "gk5a", "gk5b", "gk6a", "gk7a", "ebase", "einc", "edust", "ezeny", "eremove", "opick", "opickz", "oroll", "orollz", "oup", "oremove" })
 		for (int32 n = 1; n <= MAX_REFINE; ++n) {
 			const std::string key = std::string(name) + "_" + std::to_string(n);
 			int64 fallback = 0, low = 0, high = 0;
@@ -974,6 +1293,8 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = sources(sd, in);
 	else if (verb == "elist")
 		out = enchant_list(sd);
+	else if (verb == "oget")
+		out = official_get(sd, in);
 	else if (verb == "shop" || verb == "quote")
 		out = shop(sd, in, verb);
 	else if (verb == "cfg" || verb == "cfgset")
@@ -994,7 +1315,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 			return 0;
 		}
 	} else if (out.empty())
-		out = verb == "buy" ? shop(sd, in, verb) : verb == "etry" || verb == "erem" ? enchant(sd, in, verb == "erem") : verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
+		out = verb == "buy" ? shop(sd, in, verb) : verb == "otry" || verb == "orem" ? official(sd, in, verb == "orem") : verb == "etry" || verb == "erem" ? enchant(sd, in, verb == "erem") : verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

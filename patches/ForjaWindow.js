@@ -10,6 +10,7 @@ import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName, resetGrades, setEnchantText, setGrade } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { followLock, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
+import DB from 'DB/DBManager.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
@@ -71,7 +72,7 @@ function shape(raw) {
 	};
 	const sort = (a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR');
 	return { ...raw, refine: raw.gear.map(make(false)).sort(sort), grade: raw.grades.map(make(true)).sort(sort),
-		enchant: raw.ench.gear.map(makeEnchant).sort((a, b) => !!b.level - !!a.level || sort(a, b)) };
+		enchant: [...raw.ench.gear.map(makeEnchant), ...raw.ench.official.map(r => ({ ...makeEnchant([...r, 0, 0, 0, []]), official: true }))].sort((a, b) => !!(b.level || b.official) - !!(a.level || a.official) || sort(a, b)) };
 }
 /** Itens da aba aberta (Refino ou Grade). */
 const gears = () => prefs.tab === 'shop' ? [] : prefs.tab === 'enchant' ? data?.enchant || [] : data?.[prefs.tab === 'grade' ? 'grade' : 'refine'] || [];
@@ -95,7 +96,7 @@ async function refresh() {
 		if (mine !== epoch) return;
 		setMessage(error.message, 'error');
 	}
-	if (win.__active) { draw(); if (prefs.tab === 'shop') askQuote(); }
+	if (win.__active) { draw(); if (prefs.tab === 'shop') askQuote(); else if (prefs.tab === 'enchant' && current()?.official) readOfficial(current()); }
 }
 
 // Mochila mudou: só com a janela aberta, agrupado.
@@ -183,7 +184,8 @@ async function enchant(gear, line, from) {
 }
 function drawEnchant() {
 	const gear = current(), box = $('.fj-right');
-	if (!gear) { box.replaceChildren(el('div', 'fj-empty', 'Escolha um equipamento com grade à esquerda. A grade D libera um encantamento e a C, dois.')); return; }
+	if (gear?.official) { drawOfficial(gear); return; }
+	if (!gear) { box.replaceChildren(el('div', 'fj-empty', 'Escolha um equipamento à esquerda. Peças com encantamento oficial do jogo usam as opções delas; nas outras, a grade D libera um encantamento e a C, dois.')); return; }
 	const head = el('h3'), limit = Math.min(gear.level, SPOTS), room = gear.own.length < limit && gear.free;
 	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
 	const why = !gear.level ? 'Suba esta peça para a grade D na aba Grade para liberar o primeiro encantamento.'
@@ -212,6 +214,122 @@ function drawEnchant() {
 	box.scrollTop = top;
 }
 
+// ---------------------------------------------------------------- Encantamento oficial
+const isSeal = id => id >= 59901 && id <= 59906;
+let off = null, offEpoch = 0;   // { uid, cards, raw, filter }
+const officialCount = g => { const n = g.cards.slice(Number(DB.getItemInfo(g.id)?.slotCount) || 0).filter(c => c && !isSeal(c)).length; return n ? `${n} encantamento${n > 1 ? 's' : ''}` : 'vazio'; };
+/** Descrição do encantamento numa linha, sem códigos de cor. */
+function effect(id) {
+	const lines = DB.getItemInfo(id)?.identifiedDescriptionName || [];
+	return (Array.isArray(lines) ? lines : String(lines).split('\n')).map(l => l.replace(/\^[0-9a-fA-F]{6}/g, '').trim()).map(l => /^_{4,}/.test(l) ? '·' : l).filter(Boolean).join(' ');
+}
+async function readOfficial(gear) {
+	const mine = ++offEpoch, cards = gear.cards.join('.');
+	try {
+		const raw = await request(`oget ${gear.uid}`);
+		if (mine !== offEpoch) return;
+		off = { uid: gear.uid, cards, raw, filter: off?.uid === gear.uid ? off.filter : '' };
+	} catch (error) { if (mine !== offEpoch) return; off = { uid: gear.uid, cards, raw: null, error: error.message }; }
+	if (win.__active && prefs.tab === 'enchant' && current()?.uid === gear.uid) drawOfficial(current());
+}
+async function official(gear, line, done) {
+	if (busy) return;
+	busy = true;
+	$('.fj-pay').hidden = true;
+	draw();
+	const [verb, ...rest] = line.split(' ');
+	try {
+		const follow = gear.real && followLock(gear.real);
+		const r = await request(`${verb} ${gear.uid} ${gear.id} ${gear.cards.join('.')} ${rest.join(' ')}`);
+		if (follow) {
+			await new Promise(ok => setTimeout(ok, 80));   // o item volta para a mochila ou para o corpo
+			const now = gear.equip ? worn(gear.index) || bag(gear.index) : bag(gear.index);
+			if (now) follow(now);
+		}
+		setMessage(r.got ? `${done}: ${itemName(plain(r.got))}.` : `${done}.`, 'good');
+	} catch (error) { setMessage(error.message, 'error'); }
+	busy = false;
+	if (win.__active) await refresh();
+}
+/** Escolha do pagamento: Dust no lugar dos materiais, ou o custo original. */
+function openPay(gear, group, op, [arg, result, zeny, mats, dust, dustZeny], title) {
+	const body = $('.fj-pay-body'), out = [], way = (head, rows, ok, text, line) => {
+		const b = btn(text, () => official(gear, line, title));
+		b.className = 'fj-go'; b.disabled = !ok;
+		out.push(el('h4', '', head), ...rows, b);
+	};
+	$('.fj-pay-title').textContent = result ? `${title}: ${itemName(plain(result))}` : title;
+	if (result) out.push(el('p', '', effect(result)));
+	if (group.seal >= 0 && op !== 'u') out.push(el('p', 'warn', 'O Selo muda de posição e continua na peça.'));
+	way('Com Essence Dust', [costRow('Essence Dust', data.dust, dust), costRow('Zeny', data.zeny, dustZeny)], data.dust >= dust && data.zeny >= dustZeny, 'Pagar com Dust', `otry ${group.id} ${op} ${arg} d ${dust} ${dustZeny}`);
+	const have = off.raw.have, rows = mats.map(([id, n]) => { const row = costRow(itemName(plain(id)), have[id] || 0, n, plain(id)); row.append(btn('Como conseguir?', () => { $('.fj-pay').hidden = true; openSource(id); })); return row; });
+	way('Com os materiais originais', [...rows, costRow('Zeny', data.zeny, zeny)], data.zeny >= zeny && mats.every(([id, n]) => (have[id] || 0) >= n), 'Pagar com materiais', `otry ${group.id} ${op} ${arg} m 0 ${zeny}`);
+	body.replaceChildren(...out);
+	$('.fj-pay .fj-box').scrollTop = 0;
+	$('.fj-pay').hidden = false;
+	$('.fj-pay-no').focus();
+}
+function drawOfficial(gear) {
+	const box = $('.fj-right'), head = el('h3'), out = [head], fresh = off?.uid === gear.uid && off.cards === gear.cards.join('.');
+	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
+	if (!fresh || !off.raw) {
+		box.replaceChildren(head, el('div', 'fj-note', fresh ? off.error : 'Lendo as opções…'));
+		if (!fresh) readOfficial(gear);
+		return;
+	}
+	const top = box.dataset.official === gear.uid ? box.scrollTop : 0;
+	for (const g of off.raw.groups) {
+		out.push(el('div', 'fj-note', `${off.raw.groups.length > 1 ? `Lista ${g.id}. ` : ''}Encantamento do próprio jogo: ${g.order.length} ${g.order.length > 1 ? 'espaços, preenchidos em ordem' : 'espaço'}. Não depende de grade.`));
+		if (!g.ok) out.push(el('div', 'fj-note bad', g.refine ? `Exige refino +${g.refine}; o item está +${gear.refine}.` : 'A peça não atende às exigências deste encantamento.'));
+		g.order.forEach((k, i) => {
+			const card = gear.cards[k], seal = isSeal(card), up = g.up.find(u => u[0] === k), row = el('div', `fj-line${card ? ' on' : ''}`), info = el('div', 'fj-name', !card ? `${i + 1}º: vazio` : seal ? `${i + 1}º: ocupado pelo Selo` : `${i + 1}º: ${itemName(plain(card))}`), acts = el('span', 'fj-travel');
+			if (card && !seal) { row.append(ItemSlot.create(plain(card))); info.append(el('small', '', effect(card))); }
+			const add = (text, fn, hide) => { if (hide) return; const b = btn(text, fn); b.disabled = busy || (text === 'Subir' && !g.ok); acts.append(b); };
+			add('Subir', () => openPay(gear, g, 'u', up, 'Subir'), !up);
+			add('Remover', () => confirm(`Remover ${itemName(plain(card))}?`, `Custa ${fmt(off.raw.remove)} zeny.`, 'Você perde este encantamento; materiais e Dust não voltam.', 'Remover', () => official(gear, `orem ${g.id} ${off.raw.remove}`, 'Encantamento removido')), g.last !== k);
+			row.append(info, acts);
+			out.push(row);
+		});
+		if (g.spot < 0) {
+			const sealed = g.order.some(k => isSeal(gear.cards[k]));
+			out.push(el('div', 'fj-note', sealed ? 'O Selo ocupa o último espaço. Para usá-lo, remova o Selo da peça.' : 'Todos os espaços estão preenchidos.'));
+			continue;
+		}
+		out.push(el('h4', 'fj-group', `Opções para o ${g.n}º espaço`));
+		if (g.roll) {
+			const row = el('div', 'fj-line'), info = el('div', 'fj-name', `Sortear entre ${fmt(g.pool.length)}`), sum = g.pool.reduce((s, p) => s + p[1], 0) || 1, b = btn('Sortear', () => openPay(gear, g, 'r', g.roll, 'Sortear'));
+			info.append(el('small', '', 'Sempre dá um encantamento; passe o mouse para ver as chances.'));
+			info.title = [...g.pool].sort((x, y) => y[1] - x[1]).map(([id, n]) => `${itemName(plain(id))}: ${(n / sum * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`).join('\n');
+			b.disabled = busy || !g.ok;
+			row.append(info, b);
+			out.push(row);
+		}
+		const list = el('div'), paint = () => {
+			const text = (off.filter || '').toLowerCase(), rows = g.pick.map(p => [p, itemName(plain(p[1])), effect(p[1])]).filter(([, name, fx]) => !text || `${name} ${fx}`.toLowerCase().includes(text));
+			list.replaceChildren(...rows.map(([p, name, fx]) => {
+				const row = el('div', 'fj-line'), info = el('div', 'fj-name', name), b = btn('Escolher', () => openPay(gear, g, 'p', p, 'Encantar'));
+				info.append(el('small', '', fx));
+				b.disabled = busy || !g.ok;
+				row.append(ItemSlot.create(plain(p[1])), info, b);
+				return row;
+			}));
+			if (!rows.length) list.append(el('div', 'fj-note', g.pick.length ? 'Nenhuma opção com esse texto.' : g.roll ? 'Este espaço só tem sorteio.' : 'Nenhuma opção para este espaço.'));
+		};
+		if (g.pick.length > 10) {
+			const input = el('input', 'fj-filter-official');
+			Object.assign(input, { type: 'search', placeholder: 'Filtrar pelo nome ou efeito (em inglês)', value: off.filter || '' });
+			input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+			input.addEventListener('input', () => { off.filter = input.value; paint(); });
+			out.push(input);
+		}
+		paint();
+		out.push(list);
+	}
+	box.replaceChildren(...out);
+	box.dataset.official = gear.uid;
+	box.scrollTop = top;
+}
+
 // ---------------------------------------------------------------- desenho
 function drawGear() {
 	const text = $('.fj-search').value.trim().toLowerCase();
@@ -221,7 +339,7 @@ function drawGear() {
 	const enchanting = prefs.tab === 'enchant';
 	$('.fj-gear').replaceChildren(...(rows.length ? rows.map(g => {
 		const row = el('button', `fj-row${g.uid === picked ? ' on' : ''}`), name = el('div', 'fj-name', itemName(g.item));
-		if (enchanting) name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.level ? `Grade ${GRADES[g.level]}` : 'Sem grade'}${g.own.map(l => ` · ${ENCHANTS[l.line][2][l.now - 1]}`).join('')}${g.locked ? ' · travado' : ''}`));
+		if (enchanting) name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.official ? `Oficial: ${officialCount(g)}` : g.level ? `Grade ${GRADES[g.level]}` : 'Sem grade'}${g.own.map(l => ` · ${ENCHANTS[l.line][2][l.now - 1]}`).join('')}${g.locked ? ' · travado' : ''}`));
 		else name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.grade ? `+${g.refine}, ${GRADES[g.tier]} → ${goal(g)}` : `+${g.refine} → +${g.refine + 1}`}: ${g.refine < g.min ? `precisa de +${g.min}` : pct(g.chance)}${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
 		row.append(ItemSlot.create(g.item), name);
 		row.addEventListener('click', () => { picked = g.uid; draw(); });
@@ -484,6 +602,7 @@ const TIER_FIELDS = [['tier', 'Chance %', 1, 1000], ['tzeny', 'Zeny %', 0, 10000
 const LEVEL_FIELDS = [['base', 'Chance base %', 0, 100], ['inc', 'Soma por falha %', 0, 100], ['ore', 'Minérios (x)', 1, 1000], ['dust', 'Dust', 0, 100000]];
 const GRADE_FIELDS = [['gmin', 'Refino mínimo', 0, 20], ['gbase', 'Chance base %', 0, 100], ['ginc', 'Soma por falha %', 0, 100], ['gjewel', 'Joias', 0, 1000], ['gdust', 'Dust', 0, 1000000], ['gzeny', 'Zeny', 0, 999999999]];
 const ENCHANT_FIELDS = [['ebase', 'Chance base %', 0, 100], ['einc', 'Soma por falha %', 0, 100], ['edust', 'Dust', 0, 1000000], ['ezeny', 'Zeny', 0, 999999999]], REMOVE_FIELD = ['eremove', 'Remover', 0, 999999999];
+const OFFICIAL_FIELDS = [[['opick', 'Dust', 0, 1000000], 3], [['opickz', 'Zeny', 0, 999999999], 3], [['oroll', 'Dust', 0, 1000000], 1], [['orollz', 'Zeny', 0, 999999999], 1], [['oup', 'Dust', 0, 1000000], 1], [['oremove', 'Zeny', 0, 999999999], 1]];
 const BONUS_FIELDS = [['gk1a', 'Arma física: ATK %', 0, 100], ['gk1b', 'Arma física: HIT', 0, 1000], ['gk2a', 'Arma mágica: MATK %', 0, 100], ['gk2b', 'Arma mágica: conjuração variável -%', 0, 100],
 	['gk3a', 'Armadura: HP %', 0, 100], ['gk3b', 'Armadura: DEF', 0, 1000], ['gk4a', 'Escudo: dano físico e mágico recebido -%', 0, 50], ['gk5a', 'Capa: dano de todos os elementos -%', 0, 50],
 	['gk5b', 'Capa: FLEE', 0, 1000], ['gk6a', 'Botas: HP e SP %', 0, 100], ['gk7a', 'Capacete: todos os atributos', 0, 100]];
@@ -501,7 +620,7 @@ async function openConfig() {
 	showConfig(true);
 }
 const wrong = ([, , low, high], v) => !Number.isInteger(v) || v < low || v > high;
-const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS]), ...[...GRADE_FIELDS, ...BONUS_FIELDS, ...ENCHANT_FIELDS].map(f => [f, 4]), [REMOVE_FIELD, 1]].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
+const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS]), ...[...GRADE_FIELDS, ...BONUS_FIELDS, ...ENCHANT_FIELDS].map(f => [f, 4]), [REMOVE_FIELD, 1], ...OFFICIAL_FIELDS].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
 const changes = () => Object.keys(config.edit).filter(k => config.edit[k] !== config.now[k]);
 function field(f, n) {
 	const key = `${f[0]}_${n}`, input = el('input', f[3] > 999999 ? 'big' : '');
@@ -552,7 +671,12 @@ function drawConfig() {
 	ench.open = !!$('.fj-config-body .fj-ench')?.open;
 	remove.append('Zeny para remover um encantamento:', field(REMOVE_FIELD, 1));
 	ench.append(el('summary', '', 'Encantamento'), el('p', '', 'A chance usa o percentual da faixa do item.'),
-		grid(['Nível', ...ENCHANT_FIELDS.map(f => f[1])], [1, 2, 3, 4].map(n => [`Nível ${n}`, ...ENCHANT_FIELDS.map(f => field(f, n))])), remove);
+		grid(['Nível', ...ENCHANT_FIELDS.map(f => f[1])], [1, 2, 3, 4].map(n => [`Nível ${n}`, ...ENCHANT_FIELDS.map(f => field(f, n))])), remove,
+		el('h4', '', 'Encantamento oficial, pago com Dust'), grid(['Operação', 'Dust', 'Zeny'], [
+			...[1, 2, 3].map(n => [`Escolher o ${n}º`, field(OFFICIAL_FIELDS[0][0], n), field(OFFICIAL_FIELDS[1][0], n)]),
+			['Sortear', field(OFFICIAL_FIELDS[2][0], 1), field(OFFICIAL_FIELDS[3][0], 1)],
+			['Subir, vezes o nível', field(OFFICIAL_FIELDS[4][0], 1), 'oficial'], ['Remover', '', field(OFFICIAL_FIELDS[5][0], 1)]]),
+		el('p', 'fj-note', 'Se o zeny oficial for maior, vale o oficial.'));
 	$('.fj-config-body').replaceChildren(
 		grid(['Faixa do item', ...TIER_FIELDS.map(f => f[1])], TIERS.slice(1).map((label, i) => [label, ...TIER_FIELDS.map(f => field(f, i + 1))])),
 		el('p', 'fj-note', 'Zeny % é sobre a tabela do jogo; Dust % e minérios, sobre a curva abaixo. 100 = sem mudança.'),
@@ -625,6 +749,7 @@ win.init = function () {
 	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); if (prefs.tab === 'shop') askQuote(); else if (prefs.tab === 'enchant' && !busy) refresh(); }));
 	$('.fj-confirm-no').addEventListener('click', () => { $('.fj-confirm').hidden = true; });
 	$('.fj-confirm-yes').addEventListener('click', () => { $('.fj-confirm').hidden = true; onYes?.(); });
+	$('.fj-pay-no').addEventListener('click', () => { $('.fj-pay').hidden = true; });
 	$('.fj-admin').addEventListener('click', openConfig);
 	$('.fj-config-cancel').addEventListener('click', () => showConfig(false));
 	$('.fj-config-default').addEventListener('click', () => { config.edit = { ...config.def }; drawConfig(); });
@@ -644,6 +769,7 @@ win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (!$('.fj-help-back').hidden) $('.fj-help-back').hidden = true;
 	else if (!$('.fj-confirm').hidden) $('.fj-confirm').hidden = true;
+	else if (!$('.fj-pay').hidden) $('.fj-pay').hidden = true;
 	else if (!$('.fj-source').hidden) closeSource();
 	else if (!$('.fj-config').hidden) showConfig(false);
 	else this.close();

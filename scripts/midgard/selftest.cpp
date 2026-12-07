@@ -500,6 +500,63 @@ void midgard_selftest() {
 	sd->inventory.u.items_inventory[2].enchantgrade = 4;
 	forge("164 etry 8003 450270 0.0.0.0 -1 6 1 0 1000 50 250000");
 	check("encantar: peca com encantamento oficial recusada", sd->inventory.u.items_inventory[2].card[3] == 0);
+	// ---- Encantamento oficial (DEC-18): Snowflower Boots 470115 (grupo 28) e Dim Glacier Armor 450270 (grupo 95, com Selo)
+	for (int32 i = 0; i < 30; ++i)
+		put(i, 0, 0, 0);
+	sd->status.zeny = 100000000;
+	pc_setaccountreg(sd, dust_var, 2100);
+	put(0, 470115, 1, 8101);
+	put(1, 450270, 1, 8102);
+	put(2, 1000738, 1, 0);                  // Ice Magic Stone (Physical Force)
+	item& boots = sd->inventory.u.items_inventory[0];
+	item& plate = sd->inventory.u.items_inventory[1];
+	boots.refine = plate.refine = 10;
+	boots.option[0].id = 1;
+	plate.card[3] = 59902;
+	forge("170 elist");
+	forge("171 oget 8101");
+	forge("172 otry 8101 470115 0.0.0.0 28 p 311119 d 500 5000000");
+	check("oficial: opcao de outra posicao recusada", boots.card[3] == 0 && sd->status.zeny == 100000000);
+	forge("173 otry 8101 470115 0.0.0.0 28 p 311113 d 1 5000000");
+	check("oficial: preco diferente recusado", boots.card[3] == 0 && sd->status.zeny == 100000000);
+	forge("174 otry 8101 470115 0.0.0.0 28 p 311113 m 0 0");
+	check("oficial: sem material recusado", boots.card[3] == 0);
+	forge("175 otry 8101 470115 0.0.0.0 28 p 311113 d 500 5000000");
+	check("oficial: escolhe com dust e preserva o item", boots.card[3] == 311113 && boots.refine == 10 && boots.option[0].id == 1 && sd->status.zeny == 95000000 && pc_readaccountreg(sd, dust_var) == 1600);
+	forge("176 otry 8101 470115 0.0.0.0 28 p 311113 d 500 5000000");
+	check("oficial: pedido repetido nao cobra", sd->status.zeny == 95000000);
+	forge("177 otry 8101 470115 0.0.0.311113 28 p 311119 m 0 0");
+	check("oficial: escolhe com material", boots.card[2] == 311119 && total(1000738) == 0 && sd->status.zeny == 95000000 && pc_readaccountreg(sd, dust_var) == 1600);
+	forge("178 otry 8101 470115 0.0.311119.311113 28 p 311122 d 1000 10000000");
+	check("oficial: terceiro custa mais", boots.card[1] == 311122 && boots.card[0] == 0 && pc_readaccountreg(sd, dust_var) == 600);
+	forge("179 orem 8101 470115 0.311122.311119.311113 28 1000000");
+	check("oficial: remove so o ultimo", boots.card[1] == 0 && boots.card[2] == 311119 && boots.card[3] == 311113 && sd->status.zeny == 84000000);
+	forge("180 oget 8102");
+	const size_t first = midgard::ui_last_reply.find("\"pick\":[[") + 9;
+	const std::string def = midgard::ui_last_reply.substr(first, midgard::ui_last_reply.find(',', first) - first);
+	forge("181 otry 8102 450270 0.0.0.59902 95 p " + def + " d 500 5000000");
+	check("oficial: o Selo muda de lugar", std::to_string(plate.card[3]) == def && plate.card[1] == 59902 && plate.card[2] == 0);
+	forge("182 otry 8102 450270 0.59902.0." + def + " 95 u 3 d 100 1600000");
+	check("oficial: preco de subir errado recusado", std::to_string(plate.card[3]) == def);
+	pc_setaccountreg(sd, dust_var, 1000);
+	forge("183 otry 8102 450270 0.59902.0." + def + " 95 u 3 d 200 1600000");
+	check("oficial: sobe de nivel", plate.card[3] != 0 && std::to_string(plate.card[3]) != def && plate.card[1] == 59902 && pc_readaccountreg(sd, dust_var) == 800);
+	plate.card[2] = 4832;                   // pedra qualquer ocupando a segunda
+	forge("184 oget 8102");
+	check("oficial: com Selo nao cabe o terceiro", midgard::ui_last_reply.find("\"spot\":-1") != std::string::npos);
+	forge("185 orem 8102 450270 0.59902.4832." + std::to_string(plate.card[3]) + " 95 1000000");
+	check("oficial: pedra de fora nao e removida", plate.card[2] == 4832 && plate.card[1] == 59902);
+	for (const auto& [key, g] : item_enchant_db)
+		if (key == 1)
+			put(3, g->target_item_ids.front(), 1, 8103);
+	item& suit = sd->inventory.u.items_inventory[3];
+	const std::string s0 = "8103 " + std::to_string(suit.nameid) + " 0.0.0.0 1 r 0 d 200 2000000";
+	forge("186 otry " + s0);
+	check("oficial: refino minimo", suit.card[3] == 0);
+	suit.refine = 7;
+	forge("187 otry " + s0);
+	check("oficial: sorteio", suit.card[3] != 0 && suit.card[2] == 0 && pc_readaccountreg(sd, dust_var) == 600);
+
 	// ---- Observatório: as oficinas entram nas métricas
 	midgard::observatory_flush();
 	auto sum = [](const char* what, const char* where) {
