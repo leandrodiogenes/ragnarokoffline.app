@@ -32,14 +32,10 @@ def apply(root: Path, rb: Path):
 
     path = rb / "src/UI/Components/Equipment/EquipmentCommon.js"
     s = path.read_text(encoding="utf-8")
-    s = add_before(s, "	Component.getNumber = function () {",
-                   "	// cartas: item vestido pelo índice
-	Component.getWorn = index => _list[index] || null;
-
-",
+    s = add_before(s, "\tComponent.getNumber = function () {",
+                   "\t// cartas: item vestido pelo índice\n\tComponent.getWorn = index => _list[index] || null;\n\n",
                    "Component.getWorn = ", path)
-    path.write_text(s, encoding="utf-8", newline="
-")
+    path.write_text(s, encoding="utf-8", newline="\n")
 
     path = rb / "src/Plugins/Ragnarok/ExtensionBridge.mjs"
     s = path.read_text(encoding="utf-8")
