@@ -136,7 +136,8 @@ function refresh(message = '', tone = '', quiet = false) {
 // ---------------------------------------------------------------- a mochila mudou
 const recyclable = item => [4, 5, 6, 12].includes(Number(item?.type));   // armadura, arma, carta, shadow
 /** Reciclando, confirmando ou digitando a quantidade: espera terminar. */
-const occupied = () => busy || !$('.rc-confirm').hidden || !$('.rc-editor').hidden || !!root().activeElement?.classList.contains('rc-qty');
+const asking = () => ['.rc-confirm', '.rc-editor', '.rc-drop'].some(s => !$(s).hidden);
+const occupied = () => busy || asking() || !!root().activeElement?.classList.contains('rc-qty');
 /** Agrupa as mudanças. Janela fechada: só anota, sem pedir nem desenhar. */
 function changed(wait = 500) {
 	dirty = autoDirty = true;
@@ -186,7 +187,7 @@ async function autoRequest(line) {
 }
 /** Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
 async function autoTick() {
-	if (!ask || !icon.__active || !Session.Entity || autoBusy || busy || (win.__active && (!$('.rc-confirm').hidden || !$('.rc-editor').hidden))) return;
+	if (!ask || !icon.__active || !Session.Entity || autoBusy || busy || (win.__active && asking())) return;
 	autoBusy = true;
 	try {
 		if (!auto || autoGid !== Session.GID) await autoRequest('get');
@@ -318,10 +319,10 @@ function drawAuto() {
 	return box;
 }
 
-function sum() {
+function sum(chosen = picks) {
 	const out = { rows: 0, units: 0, dust: 0, card: 0, warn: [] };
 	for (const row of data?.rows || []) {
-		const qty = picks.get(row.index) || 0;
+		const qty = chosen.get(row.index) || 0;
 		if (!qty) continue;
 		out.rows++; out.units += qty; out[row.card ? 'card' : 'dust'] += qty * row.gain;
 		if (qty > safeQty(row)) out.warn.push(row);
@@ -449,12 +450,13 @@ async function confirm() {
 	$('.rc-confirm').hidden = false;
 	$('.rc-cancel').focus();
 }
-async function recycle() {
+/** `chosen`: índice -> unidades. O item arrastado vai sozinho, sem mexer no que está marcado. */
+async function recycle(chosen = picks) {
 	if (busy || !data) return;
 	busy = true;
 	$('.rc-confirm').hidden = true;
-	const s = sum(), { token } = data;
-	const parts = data.rows.filter(r => picks.has(r.index)).map(r => `${r.index - INDEX}${picks.get(r.index) > 1 ? `:${picks.get(r.index)}` : ''}`);
+	const s = sum(chosen), { token } = data;
+	const parts = data.rows.filter(r => chosen.has(r.index)).map(r => `${r.index - INDEX}${chosen.get(r.index) > 1 ? `:${chosen.get(r.index)}` : ''}`);
 	setMessage('Reciclando…');
 	drawTotal();
 	let message = '', tone = 'good';
@@ -463,7 +465,76 @@ async function recycle() {
 		message = `${plural(done.n, 'item reciclado', 'itens reciclados')}: ${gains(done)}.`;
 	} catch (error) { message = error.message; tone = 'error'; }
 	busy = false;
-	if (win.__active) refresh(message, tone);
+	if (!win.__active) return;
+	if (chosen === picks) { refresh(message, tone); return; }
+	setMessage(message, tone);
+	refresh('', '', true);
+}
+
+// ---------------------------------------------------------------- arrastar da mochila
+// Mesmo mecanismo do Auto Store (AutoStoreWindow.js).
+let dropped = null;   // { id, row } na pergunta aberta
+function draggedItem(event) {
+	let drag = window._OBJ_DRAG_;
+	if (!drag && event?.dataTransfer) try { drag = JSON.parse(event.dataTransfer.getData('Text')); } catch (_e) { drag = null; }
+	return drag?.type === 'item' && drag.from === 'Inventory' && drag.data?.ITID > 0 ? drag.data : null;
+}
+function initDrop() {
+	const box = $('#ReciclagemWindow'), stop = () => box.classList.remove('rc-dragging', 'rc-dragover');
+	// O _OBJ_DRAG_ é preenchido pelo próprio item, depois deste listener.
+	document.addEventListener('dragstart', () => setTimeout(() => { if (win.__active && draggedItem()) box.classList.add('rc-dragging'); }), true);
+	document.addEventListener('dragend', stop, true);
+	document.addEventListener('drop', () => setTimeout(stop), true);
+	box.addEventListener('dragover', event => {
+		if (!draggedItem()) return;
+		event.preventDefault(); event.stopImmediatePropagation();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+		box.classList.add('rc-dragging', 'rc-dragover');
+	});
+	box.addEventListener('dragleave', event => { if (!box.contains(event.relatedTarget)) box.classList.remove('rc-dragover'); });
+	box.addEventListener('drop', event => {
+		const item = draggedItem(event);
+		stop();
+		if (!item) return;
+		event.preventDefault(); event.stopImmediatePropagation();   // senão o jogo solta o item no chão
+		delete window._OBJ_DRAG_;
+		dropItem(item.index, item.ITID);
+	});
+}
+async function dropItem(index, id) {
+	if (busy || asking()) return;
+	const item = bag(index);
+	if (!item || item.ITID !== id) { setMessage('O item saiu da mochila.', 'error'); return; }
+	if (!recyclable(item)) { setMessage('Só equipamentos e cartas podem ser reciclados.', 'error'); return; }
+	if (!data || dirty) refresh('', '', !!data);
+	while (loading) await loading;
+	if (!win.__active || !data || busy || asking()) return;
+	const sig = signature(item), row = data.rows.find(r => r.index === index && r.sig === sig) || null;
+	const why = isLocked(item) ? 'lock' : data.locked.find(l => l.index === index)?.why;
+	const line = el('div', 'rc-row'), name = el('div', 'rc-name', itemName(item)), gain = el('span', 'rc-gain');
+	dropped = { id, card: Number(item.type) === 6, row: why === 'lock' ? null : row, qty: 1 };
+	line.append(ItemSlot.create(item), name);
+	if (dropped.row) {
+		if (row.pct < 100) name.append(el('small', '', `Origem desconhecida: vale ${row.pct}%`));
+		if (row.warn.length) name.append(el('small', 'warn', `Atenção: ${row.warn.join(', ')}`));
+		const show = () => { gain.textContent = gains({ [row.card ? 'card' : 'dust']: row.gain * dropped.qty }); };
+		if (row.count > 1) {
+			const qty = el('input', 'rc-qty');
+			Object.assign(qty, { type: 'number', min: 1, max: row.count, value: 1, title: `Quantas reciclar (você tem ${row.count})` });
+			qty.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+			qty.addEventListener('input', () => { dropped.qty = Math.max(1, Math.min(row.count, data.max, Math.floor(Number(qty.value) || 1))); show(); });
+			qty.addEventListener('blur', () => { qty.value = dropped.qty; });
+			line.append(qty);
+		}
+		show();
+		line.append(gain);
+	}
+	$('.rc-drop-item').replaceChildren(line);
+	$('.rc-drop-text').textContent = dropped.row ? 'Reciclar destrói o item. Não dá para desfazer.' : `Este item não pode ser reciclado agora: ${WHY[why] || 'a mochila mudou, tente de novo'}.`;
+	$('.rc-drop-go').disabled = !dropped.row;
+	$('.rc-drop-rule').textContent = rules.has(id) ? 'Editar regra' : 'Criar regra';
+	$('.rc-drop').hidden = false;
+	$('.rc-drop-cancel').focus();
 }
 
 win.setTransport = fn => { ask = fn; };
@@ -494,7 +565,11 @@ win.init = function () {
 	$('.rc-ed-cancel').addEventListener('click', () => { $('.rc-editor').hidden = true; resume(); });
 	$('.rc-ed-save').addEventListener('click', () => saveEditor().then(resume));
 	$('.rc-cancel').addEventListener('click', () => { $('.rc-confirm').hidden = true; resume(); });
-	$('.rc-yes').addEventListener('click', recycle);
+	$('.rc-yes').addEventListener('click', () => recycle());
+	$('.rc-drop-cancel').addEventListener('click', () => { $('.rc-drop').hidden = true; resume(); });
+	$('.rc-drop-rule').addEventListener('click', () => { $('.rc-drop').hidden = true; openEditor(dropped.id, dropped.card); });
+	$('.rc-drop-go').addEventListener('click', () => { $('.rc-drop').hidden = true; if (dropped.row) recycle(new Map([[dropped.row.index, dropped.qty]])); });
+	initDrop();
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; $('.rc-body').scrollTop = 0; draw(); if (tab === 'auto') autoRequest('get').catch(error => setMessage(error.message, 'error')); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.rc-key'), clear: $('.rc-key-clear'), theme: 'dark',
