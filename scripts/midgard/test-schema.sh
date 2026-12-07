@@ -115,7 +115,7 @@ OnInit:
 }
 NPC
 # Taxas do servidor do jogo, para as listas de drop saírem iguais.
-grep -E "^item_rate" "$DATA/state/conf/battle_conf.txt" | tr -d "" | slim exec -i "$MAPC" sh -c 'cat >> /rathena/conf/import/battle_conf.txt'
+grep -E "^item_rate" "$DATA/state/conf/battle_conf.txt" | tr -d '\015' | slim exec -i "$MAPC" sh -c 'cat >> /rathena/conf/import/battle_conf.txt'
 # Cash Shop com um item, para a regra de caixas da reciclagem (selftest.cpp).
 cat <<'YML' | slim exec -i "$MAPC" sh -c 'cat > /rathena/db/import/item_cash.yml'
 Header:
@@ -130,7 +130,11 @@ YML
 # NPC do teste in-game (test-item-npc.txt): aqui só valida sintaxe e carga.
 slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/midgard_item.txt && echo "npc: npc/test/midgard_item.txt" >> /rathena/conf/import/map_conf.txt' < "$HERE/test-item-npc.txt"
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
-slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_' | cut -c1-9000 | head -4000" | sed 's/^/  [5] /'
+for try in 1 2 3; do  # a leitura às vezes volta vazia
+  out="$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_' | cut -c1-9000 | head -4000")"
+  [ -n "$out" ] && break
+done
+printf '%s\n' "$out" | sed 's/^/  [5] /'
 bad=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' | grep -vE 'MGT' | head -15")
 if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi
 echo "  eventos test.*:$(sql "SELECT GROUP_CONCAT(CONCAT(event_type,'|',source,'|',char_id,'|',payload) SEPARATOR ' ; ') FROM midgard_event WHERE event_type LIKE 'test.%'")"
