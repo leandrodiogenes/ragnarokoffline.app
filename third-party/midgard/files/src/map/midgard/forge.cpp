@@ -244,6 +244,19 @@ std::string attempt(map_session_data* sd, std::istringstream& in) {
 	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + "}";
 }
 
+/// Mapa de monstros que aceita teleporte (castelo e instância não).
+bool can_visit(const std::string& name) {
+	const int16 m = map_mapname2mapid(name.c_str());
+	if (m < 0 || map_getmapflag(m, MF_NOWARPTO))
+		return false;
+	const uint16 index = map_id2index(m);
+	for (const auto& [mob_id, list] : mob_spawn_data)
+		for (const spawn_info& s : list)
+			if (s.mapindex == index)
+				return true;
+	return false;
+}
+
 /// Onde caçar o item: monstro + mapa, dos que mais rendem (chance × quantidade no mapa), com as taxas deste servidor.
 /// Monstro 0 = qualquer um do mapa.
 std::string sources(map_session_data* sd, std::istringstream& in) {
@@ -291,7 +304,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 	std::sort(spots.begin(), spots.end(), [](const s_spot& a, const s_spot& b) { return a.worth != b.worth ? a.worth > b.worth : a.mob != b.mob ? a.mob < b.mob : a.map < b.map; });
 	std::string out;
 	for (size_t i = 0; i < spots.size() && i < 15; ++i)
-		out += (i ? ",[" : "[") + std::to_string(spots[i].mob) + "," + std::to_string(spots[i].rate) + ",\"" + spots[i].map + "\"," + std::to_string(spots[i].qty) + "]";
+		out += (i ? ",[" : "[") + std::to_string(spots[i].mob) + "," + std::to_string(spots[i].rate) + ",\"" + spots[i].map + "\"," + std::to_string(spots[i].qty) + (can_visit(spots[i].map) ? ",1]" : ",0]");
 	int32 have = 0;
 	for (int32 i = 0; i < MAX_INVENTORY; ++i)
 		if (sd->inventory.u.items_inventory[i].nameid == id)
@@ -374,7 +387,20 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "cfg" ? settings() : change_settings(sd, in);
 	else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
 		out = "err|Feche armazém, loja, troca, correio ou conversa com NPC. Nada foi gasto.";
-	else
+	if (out.empty() && verb == "go") {
+		std::string name;
+		in >> name;
+		if (map_getmapflag(sd->m, MF_NOWARP))
+			out = "err|Não é possível se teleportar deste mapa.";
+		else if (!can_visit(name))
+			out = "err|Esse mapa não aceita teleporte.";
+		else {
+			ui_reply(fd, req.c_str(), "ok|1");  // antes: a troca de mapa pode engolir a resposta
+			if (pc_setpos(sd, map_id2index(map_mapname2mapid(name.c_str())), 0, 0, CLR_TELEPORT) != SETPOS_OK)
+				clif_displaymessage(fd, "Forja: não foi possível teleportar.");
+			return 0;
+		}
+	} else if (out.empty())
 		out = verb == "try" ? attempt(sd, in) : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;

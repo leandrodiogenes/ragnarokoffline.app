@@ -47,7 +47,7 @@ async function request(line) {
 	if (!ask) throw Error('Servidor indisponível.');
 	const text = String(await ask(CMD, line, 12000)), cut = text.indexOf('|');
 	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
-	return JSON.parse(text.slice(cut + 1));
+	return JSON.parse(text.slice(cut + 1) || '0');
 }
 const quiet = fn => { try { return fn() || null; } catch (_e) { return null; } };
 const bag = index => quiet(() => Inventory.getItemByIndex(index));
@@ -202,10 +202,33 @@ async function openSource(id, back = false) {
 		if (ways.some(w => !w.where)) out.push(el('p', 'fj-note', SMELTER_NOTE));
 	}
 	if (raw.spots.length) out.push(el('h4', '', 'Melhores lugares para caçar'), el('p', '', 'Pela chance e pela quantidade de monstros no mapa.'),
-		grid(['Monstro', 'Chance', 'No mapa', 'Mapa'], raw.spots.map(([mob, n, map, qty]) => [mob ? mobName(mob) : 'Qualquer monstro', `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}%`, fmt(qty), mapName(map)])));
+		grid(['Monstro', 'Chance', 'No mapa', 'Mapa', ''], raw.spots.map(([mob, n, map, qty, warp]) => [mob ? mobName(mob) : 'Qualquer monstro', `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}%`, fmt(qty), mapName(map), travel(mob, map, warp)])));
 	else out.push(el('p', '', 'Nenhum monstro dropa este item.'));
 	out.push(el('h4', '', 'Mercado Central'), el('p', '', 'Também pode estar à venda no Mercado Central; procure pelo nome.'));
 	body.replaceChildren(...out);
+}
+/** "Ir" só teleporta; "Auto Caça" deixa o bot armado (mesmo pedido das Caçadas) e ele liga ao chegar. */
+function travel(mob, map, warp) {
+	if (!warp) return 'sem teleporte';
+	const box = el('span', 'fj-travel'), hunt = btn('Auto Caça', () => go(map, mob, true)), walk = btn('Ir', () => go(map, mob, false));
+	walk.title = 'Teleporta; o Auto Caça fica como está';
+	hunt.title = 'Teleporta e chega com o Auto Caça ligado, com este monstro marcado como alvo';
+	box.append(walk, hunt);
+	return box;
+}
+async function go(map, mob, bot) {
+	if (busy) return;
+	busy = true;
+	try {
+		if (bot) {
+			const r = String(await ask('botui', `cacada 1 ${map} -1 ${mob}`, 6000));
+			if (!r.startsWith('ok')) throw Error(`Auto Caça: ${r.split('|')[1] || 'pedido recusado'}`);
+		}
+		await request(`go ${map}`);
+		closeSource();
+		setMessage(`Boa caçada em ${mapName(map)}!`, 'good');
+	} catch (error) { closeSource(); setMessage(error.message, 'error'); }
+	busy = false;
 }
 function closeSource() { trail = []; $('.fj-source').hidden = true; }
 

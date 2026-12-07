@@ -7,7 +7,8 @@
 //     -> ok|{"hit":0|1,"refine":n,"failures":n}. Se refino, falhas ou custo não baterem, nada acontece:
 //        repetir um pedido não cobra duas vezes.
 //   @forgeui <req> src <item>
-//     -> ok|{"spots":[[monstro (0 = qualquer um),chance em 0,001%,mapa,qtd no mapa]],"have":n}
+//     -> ok|{"spots":[[monstro (0 = qualquer um),chance em 0,001%,mapa,qtd no mapa,dá para teleportar]],"have":n}
+//   @forgeui <req> go <mapa>  -> ok|1 e teleporta. Só mapas com monstros, com as travas de teleporte das Caçadas.
 //   Só GM nível 99:
 //   @forgeui <req> cfg        -> ok|{"now":{chave:valor},"def":{chave:padrão},"native":{grupo:[zeny de +1 a +20]}}
 //   @forgeui <req> cfgset <chave>=<valor>,...

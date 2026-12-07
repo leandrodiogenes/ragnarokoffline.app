@@ -294,4 +294,6 @@ void midgard_selftest() {
 	forge("88 src 6223");
 	forge("88 src 6224");
 	forge("89 cfg");
+	forge("90 go prontera");
+	forge("91 go naoexiste");
 }
