@@ -239,22 +239,32 @@ void midgard_selftest() {
 	pc_setaccountreg(sd, dust_var, 11);
 	auto ores = []() { return static_cast<int32>(sd->inventory.u.items_inventory[1].amount); };
 	forge("70 list");
-	forge("71 try 6001 1201 3 0 100 0");
+	forge("71 try 6001 1201 3 0 1000 0");
 	check("forja: +4 garantido, sem dust", blade.refine == 4 && ores() == 3 && pc_readaccountreg(sd, dust_var) == 11 && sd->status.zeny < 1000000);
 	const int32 zeny = sd->status.zeny;
-	forge("72 try 6001 1201 3 0 100 0");
+	forge("72 try 6001 1201 3 0 1000 0");
 	check("forja: pedido repetido nao cobra", blade.refine == 4 && ores() == 3 && sd->status.zeny == zeny);
-	forge("73 try 6001 1201 4 0 100 5");
+	forge("73 try 6001 1201 4 0 1000 5");
 	check("forja: chance inventada recusada", blade.refine == 4 && ores() == 3 && sd->status.zeny == zeny);
 	forge("74 try 6001 1201 4 0 0 5");
 	check("forja: falha cobra e preserva o item", blade.refine == 4 && blade.card[0] == 4004 && blade.option[0].id == 1 && ores() == 2 && pc_readaccountreg(sd, dust_var) == 6);
 	forge("75 try 6001 1201 4 0 0 5");
 	check("forja: contador antigo recusado", ores() == 2 && pc_readaccountreg(sd, dust_var) == 6);
 	forge("76 list");
-	forge("77 try 6001 1201 4 1 100 5");
+	forge("77 try 6001 1201 4 1 1000 5");
 	check("forja: garantia apos a falha", blade.refine == 5 && blade.card[0] == 4004 && blade.option[0].id == 1 && ores() == 1 && pc_readaccountreg(sd, dust_var) == 1);
-	forge("78 try 6001 1201 5 0 70 5");
+	forge("78 try 6001 1201 5 0 1000 5");
 	check("forja: sem dust recusado", blade.refine == 5 && ores() == 1 && pc_readaccountreg(sd, dust_var) == 1);
 	blade.refine = 20;
 	forge("79 list");
+	// Faixas: um item por faixa e um shadow, todos em +9 (alvo +10, base 20%).
+	const int32 low[6] = { 1, 31, 61, 100, 151, 200 }, high[6] = { 30, 60, 99, 150, 199, 999 };
+	for (int32 k = 0; k < 7; ++k)
+		for (const auto& [id, data] : item_db)
+			if (!data->flag.no_refine && !(data->equip & EQP_COSTUME) && (k == 6 ? data->type == IT_SHADOWGEAR : data->type == IT_WEAPON && data->elv >= low[k] && data->elv <= high[k])) {
+				put(k, id, 1, 6100 + k);
+				sd->inventory.u.items_inventory[k].refine = 9;
+				break;
+			}
+	forge("80 list");
 }

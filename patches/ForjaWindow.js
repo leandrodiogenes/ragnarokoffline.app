@@ -16,6 +16,8 @@ import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
 const CMD = 'forgeui';
+const TIERS = ['', 'T1 (nível 1 a 30)', 'T2 (31 a 60)', 'T3 (61 a 99)', 'T4 (100 a 150)', 'T5 (151 a 199)', 'T6 (200 ou mais)', 'Shadow'];
+const pct = n => `${(n / 10).toLocaleString('pt-BR')}%`;   // o servidor manda décimos de 1%
 const INDEX = 2;          // índice do client = servidor + 2
 
 const win = new GUIComponent('ForjaWindow', css);
@@ -49,10 +51,10 @@ const bag = index => quiet(() => Inventory.getItemByIndex(index));
 const worn = index => quiet(() => Equipment.getUI().getWorn(index));   // scripts/mochila/cartas.py
 
 function shape(raw) {
-	const gear = raw.gear.map(([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust]) => {
+	const gear = raw.gear.map(([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust, tier]) => {
 		const index = i + INDEX, real = equip ? worn(index) : bag(index);
 		const item = real?.ITID === id ? real : { ITID: id, IsIdentified: 1, RefiningLevel: refine, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
-		return { uid, id, equip, refine, chance, failures, inc, ore, zeny, dust, item, locked: real ? (equip ? lockedVersion(real) : isLocked(real)) : false };
+		return { uid, id, equip, refine, chance, failures, inc, ore, zeny, dust, tier, item, locked: real ? (equip ? lockedVersion(real) : isLocked(real)) : false };
 	}).sort((a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR'));
 	return { ...raw, gear };
 }
@@ -108,7 +110,7 @@ async function refine() {
 	const name = itemName(plain(gear.id));
 	try {
 		const r = await request(`try ${gear.uid} ${gear.id} ${gear.refine} ${gear.failures} ${gear.chance} ${gear.dust}`);
-		log.unshift({ hit: r.hit, text: r.hit ? `${name} subiu para +${r.refine} (${gear.chance}%)` : `${name}: falhou em +${gear.refine + 1} (${gear.chance}%)` });
+		log.unshift({ hit: r.hit, text: r.hit ? `${name} subiu para +${r.refine} (${pct(gear.chance)})` : `${name}: falhou em +${gear.refine + 1} (${pct(gear.chance)})` });
 		log = log.slice(0, 30);
 		setMessage(r.hit ? `Sucesso! ${name} agora é +${r.refine}.` : 'Falhou. O item está intacto e a próxima chance aumentou.', r.hit ? 'good' : '');
 	} catch (error) { setMessage(error.message, 'error'); }
@@ -124,7 +126,7 @@ function drawGear() {
 	const top = $('.fj-gear').scrollTop;
 	$('.fj-gear').replaceChildren(...(rows.length ? rows.map(g => {
 		const row = el('button', `fj-row${g.uid === picked ? ' on' : ''}`), name = el('div', 'fj-name', itemName(g.item));
-		name.append(el('small', g.locked ? 'warn' : '', `${g.equip ? 'Vestido · ' : ''}+${g.refine} → +${g.refine + 1}: ${g.chance}%${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
+		name.append(el('small', g.locked ? 'warn' : '', `${g.equip ? 'Vestido · ' : ''}+${g.refine} → +${g.refine + 1}: ${pct(g.chance)}${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
 		row.append(ItemSlot.create(g.item), name);
 		row.addEventListener('click', () => { picked = g.uid; draw(); });
 		return row;
@@ -143,16 +145,16 @@ function drawDetail() {
 	const head = el('h3'), next = el('div', 'fj-next'), meter = el('div', 'fj-meter'), fill = el('i'), button = el('button', 'fj-go', busy ? 'Refinando…' : `Refinar para +${gear.refine + 1}`);
 	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
 	next.append(`+${gear.refine}`, el('i', '', '→'), `+${gear.refine + 1}`);
-	fill.style.width = `${gear.chance}%`;
+	fill.style.width = `${gear.chance / 10}%`;
 	meter.append(fill);
-	const more = gear.chance >= 100 ? 1 : gear.inc ? Math.ceil((100 - gear.chance) / gear.inc) + 1 : 0;
+	const more = gear.chance >= 1000 ? 1 : gear.inc ? Math.ceil((1000 - gear.chance) / gear.inc) + 1 : 0;
 	const ore = data.ore[gear.ore] || 0;
 	const costs = [costRow(itemName(plain(gear.ore)), ore, 1, plain(gear.ore)), costRow('Zeny', data.zeny, gear.zeny)];
 	if (gear.dust) costs.push(costRow('Essence Dust', data.dust, gear.dust));
 	button.disabled = busy || gear.locked || ore < 1 || data.zeny < gear.zeny || data.dust < gear.dust;
 	button.addEventListener('click', refine);
-	const out = [head, next, el('div', 'fj-chance', `${gear.chance}% de chance`), meter,
-		el('div', 'fj-note', gear.chance >= 100 ? 'Sucesso garantido.' : `Cada falha soma ${gear.inc}%. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
+	const out = [head, next, el('div', 'fj-chance', `${pct(gear.chance)} de chance`), meter,
+		el('div', 'fj-note', gear.chance >= 1000 ? `Faixa ${TIERS[gear.tier]}. Sucesso garantido.` : `Faixa ${TIERS[gear.tier]}. Cada falha soma ${pct(gear.inc)}. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
 	if (gear.locked) out.push(el('div', 'fj-note warn', `Item travado. ${gear.equip ? 'Tire do corpo e destrave' : 'Destrave'} com Alt+clique na mochila para refinar.`));
 	out.push(button);
 	if (log.length) {

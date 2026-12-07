@@ -46,6 +46,13 @@ constexpr s_curve CURVE[MAX_REFINE + 1] = {
 	{ 3, 3, 150 }, { 2, 2, 150 },                                  // +19 e +20
 };
 
+/// Percentual aplicado à chance: 1–30, 31–60, 61–99, 100–150, 151–199, 200+ e shadow.
+constexpr int32 TIERS[8] = { 0, 150, 130, 115, 100, 85, 70, 80 };
+
+int32 tier_of(const item_data& id) {
+	return id.type == IT_SHADOWGEAR ? 7 : id.elv >= 200 ? 6 : id.elv >= 151 ? 5 : id.elv >= 100 ? 4 : id.elv >= 61 ? 3 : id.elv >= 31 ? 2 : 1;
+}
+
 /// Falhas no nível alvo. Vale sobre o SQL, que só recebe a mudança depois de o personagem ser salvo.
 struct s_count {
 	int32 target = 0, failures = 0;
@@ -53,7 +60,7 @@ struct s_count {
 std::map<uint64, s_count> g_counts;
 
 struct s_step {
-	int32 target = 0, chance = 0, inc = 0, failures = 0, dust = 0;
+	int32 target = 0, chance = 0, inc = 0, failures = 0, dust = 0, tier = 0;
 	t_itemid ore = 0;
 	uint32 zeny = 0;
 };
@@ -104,11 +111,13 @@ bool next_step(item& it, const item_data* id, s_step& s) {
 	s.ore = cost->nameid;
 	s.zeny = cost->zeny;
 	const s_curve& c = CURVE[s.target];
-	s.inc = cfg("inc_", s.target, c.inc, 0, 100);
+	s.tier = tier_of(*id);
+	const int32 pct = cfg("tier_", s.tier, TIERS[s.tier], 1, 1000), base = cfg("base_", s.target, c.base, 0, 100);
+	s.inc = cfg("inc_", s.target, c.inc, 0, 100) * pct / 10;
 	s.dust = cfg("dust_", s.target, c.dust, 0, 1000000);
 	const auto n = g_counts.find(it.unique_id);
 	s.failures = n != g_counts.end() && n->second.target == s.target ? n->second.failures : 0;
-	s.chance = static_cast<int32>(std::min<int64>(100, cfg("base_", s.target, c.base, 0, 100) + static_cast<int64>(s.failures) * s.inc));
+	s.chance = base >= 100 ? 1000 : static_cast<int32>(std::min<int64>(1000, base * pct / 10 + static_cast<int64>(s.failures) * s.inc));
 	return true;
 }
 
@@ -132,7 +141,7 @@ std::string list(map_session_data* sd) {
 		gear += (gear.empty() ? "[" : ",[") + std::to_string(i) + ",\"" + std::to_string(it.unique_id) + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.equip) + ","
 			+ std::to_string(it.refine) + ",[" + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + "," + std::to_string(it.card[3]) + "],"
 			+ std::to_string(s.chance) + "," + std::to_string(s.failures) + "," + std::to_string(s.inc) + "," + std::to_string(s.ore) + "," + std::to_string(s.zeny) + ","
-			+ std::to_string(s.dust) + "]";
+			+ std::to_string(s.dust) + "," + std::to_string(s.tier) + "]";
 	}
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
 		const auto o = ores.find(sd->inventory.u.items_inventory[i].nameid);
@@ -170,7 +179,7 @@ std::string attempt(map_session_data* sd, std::istringstream& in) {
 	if (s.dust > 0)
 		pc_setaccountreg(sd, dust_reg(), balance - s.dust);
 
-	const bool hit = rnd_value(1, 100) <= s.chance;
+	const bool hit = rnd_value(1, 1000) <= s.chance;
 	if (hit) {
 		const uint32 equip = it.equip;
 		log_pick_pc(sd, LOG_TYPE_OTHER, -1, &it);
@@ -197,7 +206,7 @@ std::string attempt(map_session_data* sd, std::istringstream& in) {
 	e.event_type = "refine.attempt";
 	e.source = MODULE;
 	fill_actor(e, sd);
-	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"target\":" + std::to_string(s.target) + ",\"chance\":" + std::to_string(s.chance)
+	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"tier\":" + std::to_string(s.tier) + ",\"target\":" + std::to_string(s.target) + ",\"chance\":" + std::to_string(s.chance)
 		+ ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"ore\":" + std::to_string(s.ore) + ",\"zeny\":" + std::to_string(s.zeny)
 		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + "}";
 	const s_count& n = g_counts[uid];
