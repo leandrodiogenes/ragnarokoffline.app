@@ -296,4 +296,5 @@ void midgard_selftest() {
 	forge("89 cfg");
 	forge("90 go prontera");
 	forge("91 go naoexiste");
+	forge("92 npc 8");
 }

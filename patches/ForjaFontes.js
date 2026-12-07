@@ -2,15 +2,24 @@
  * Como conseguir os materiais da Forja: NPCs e trocas, conferidos em vendor/rathena/npc/re/merchants
  * (refine.txt, barters/refine.yml) e no mod eden-rework-2021. Monstros e drops de mapa vêm do servidor (@forgeui src).
  */
-const SMELTERS = 'Dietrich em Prontera (prt_in 63,69), Hakhim em Payon (137,178), Abdula em Morroc (morocc_in 72,32), Xenophon em Alberta (alberta_in 21,63), Delight em Juno (yuno_in01 164,27), Matestein em Einbroch (ein_in01 18,82) ou Fruel em Lighthalzen (lhz_in02 281,24)';
-export const SMELTER_NOTE = `Vendedor de minérios: ${SMELTERS}.`;
+/** [nome, lugar, coordenada, grupo]. O índice vai no "@forgeui npc": mesma ordem do SELLERS em forge.cpp. */
+export const SELLERS = [
+	['Dietrich', 'Prontera, ferreiro', 'prt_in 63,69', 'ore'],
+	['Hakhim', 'Payon', 'payon 137,178', 'ore'],
+	['Abdula', 'Morroc, ferreiro', 'morocc_in 72,32', 'ore'],
+	['Xenophon', 'Alberta, ferreiro', 'alberta_in 21,63', 'ore'],
+	['Delight', 'Juno, ferreiro', 'yuno_in01 164,27', 'ore'],
+	['Matestein', 'Einbroch, ferreiro', 'ein_in01 18,82', 'ore'],
+	['Fruel', 'Lighthalzen, ferreiro', 'lhz_in02 281,24', 'ore'],
+	['Dus the Smith', 'Mercado do Eden', 'paramk 53,104', 'eden']
+];
 
 const buy = zeny => ({ menu: 'View basic smelting ores', zeny, items: [] });
 const advanced = (items, zeny = 0) => ({ menu: 'View advanced smelting ores', zeny, items });
 const ether = (dust, ore, zeny) => ({ menu: 'View Ether smelting ores', zeny, items: [[1000322, dust], [ore, 1]] });
-const EDEN = { where: 'Dus the Smith, no mercado do Eden (paramk 53,104)', zeny: 80000, items: [] };
+const EDEN = { group: 'eden', zeny: 80000, items: [] };
 
-/** item -> trocas e lojas; `where` ausente = vendedor de minérios. items: [id, quantidade]. */
+/** item -> trocas e lojas; `group` = vendedores em SELLERS (ausente: 'ore'). items: [id, quantidade]. */
 export const WAYS = {
 	1010: [buy(200)],                                                        // Phracon
 	1011: [buy(1000)],                                                       // Emveretarcon

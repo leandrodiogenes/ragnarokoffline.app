@@ -14,7 +14,7 @@ import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { LEVELS, SHADOW, climb, step } from './ForjaConta.js';
-import { SMELTER_NOTE, WAYS } from './ForjaFontes.js';
+import { SELLERS, WAYS } from './ForjaFontes.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
@@ -185,21 +185,26 @@ async function openSource(id, back = false) {
 	$('.fj-source-title').textContent = `Como conseguir: ${name(id)}`;
 	$('.fj-source-back').hidden = trail.length < 2;
 	body.replaceChildren(el('p', '', 'Procurando…'));
+	$('.fj-source .fj-box').scrollTop = 0;
 	$('.fj-source').hidden = false;
 	let raw;
 	try { raw = await request(`src ${id}`); } catch (error) { body.replaceChildren(el('p', 'bad', error.message)); return; }
 	if (trail.at(-1) !== id) return;
 	const out = [el('p', '', `Na mochila: ${fmt(raw.have)}.`)], ways = WAYS[id] || [];
-	if (ways.length) {
-		out.push(el('h4', '', 'Comprar ou trocar em NPC'));
-		for (const w of ways) {
-			const price = w.zeny ? `${fmt(w.zeny)} zeny` : '', line = el('p');
-			line.append(w.items.length ? 'Trocar ' : 'Comprar por ');
-			w.items.forEach(([item, n], i) => line.append(i ? ' + ' : '', `${fmt(n)} `, btn(name(item), () => openSource(item))));
-			line.append(`${w.items.length && price ? ' + ' : ''}${price}. ${w.where || `Vendedor de minérios, opção "${w.menu}"`}.`);
+	for (const group of ['ore', 'eden']) {
+		const list = ways.filter(w => (w.group || 'ore') === group);
+		if (!list.length) continue;
+		out.push(el('h4', '', group === 'ore' ? 'No vendedor de minérios' : 'No mercado do Eden'));
+		for (const w of list) {
+			const line = el('div', 'fj-way'), price = w.zeny ? `${fmt(w.zeny)} zeny` : '';
+			line.append(el('b', '', w.items.length ? 'Trocar' : 'Comprar'));
+			w.items.forEach(([item, n]) => line.append(`${fmt(n)}x`, btn(name(item), () => openSource(item)), '+'));
+			if (price) line.append(price); else line.lastChild.remove();
+			if (w.menu) line.append(el('small', '', `Opção no NPC: "${w.menu}"`));
 			out.push(line);
 		}
-		if (ways.some(w => !w.where)) out.push(el('p', 'fj-note', SMELTER_NOTE));
+		out.push(grid(['Vendedor', 'Onde', 'Coordenada', ''], SELLERS.map((s, i) => [...s, i]).filter(s => s[3] === group)
+			.map(([npc, place, at, , i]) => [npc, place, at, btn('Ir até lá', () => leave(`npc ${i}`, `Você está ao lado de ${npc}.`))])));
 	}
 	if (raw.spots.length) out.push(el('h4', '', 'Melhores lugares para caçar'), el('p', '', 'Pela chance e pela quantidade de monstros no mapa.'),
 		grid(['Monstro', 'Chance', 'No mapa', 'Mapa', ''], raw.spots.map(([mob, n, map, qty, warp]) => [mob ? mobName(mob) : 'Qualquer monstro', `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}%`, fmt(qty), mapName(map), travel(mob, map, warp)])));
@@ -224,11 +229,19 @@ async function go(map, mob, bot) {
 			const r = String(await ask('botui', `cacada 1 ${map} -1 ${mob}`, 6000));
 			if (!r.startsWith('ok')) throw Error(`Auto Caça: ${r.split('|')[1] || 'pedido recusado'}`);
 		}
-		await request(`go ${map}`);
-		closeSource();
-		setMessage(`Boa caçada em ${mapName(map)}!`, 'good');
-	} catch (error) { closeSource(); setMessage(error.message, 'error'); }
+	} catch (error) { busy = false; closeSource(); setMessage(error.message, 'error'); return; }
 	busy = false;
+	await leave(`go ${map}`, `Boa caçada em ${mapName(map)}!`);
+}
+/** Teleporta e fecha a orientação; a Forja continua aberta no destino. */
+async function leave(line, message) {
+	if (busy) return;
+	busy = true;
+	let tone = 'good';
+	try { await request(line); } catch (error) { message = error.message; tone = 'error'; }
+	busy = false;
+	closeSource();
+	setMessage(message, tone);
 }
 function closeSource() { trail = []; $('.fj-source').hidden = true; }
 
