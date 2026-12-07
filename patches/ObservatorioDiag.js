@@ -8,7 +8,7 @@
  *            money: [{ metric, kind, detail, qty, gain, spent }], cfg }
  * Saída: [{ id, title, status: 'alert' | 'ok' | 'unknown', value, limit, sample, advice }]
  */
-const WORKSHOPS = ['AffixWorkshopController', 'SeloIndestrutivel', 'Affix Smith', 'Universal Enchanter'];
+const WORKSHOPS = ['AffixWorkshopController', 'SeloIndestrutivel', 'Affix Smith', 'Universal Enchanter', 'forge:refine', 'forge:grade', 'forge:enchant'];
 const PASSIVE_CASH = ['CashPointRewards'];
 const n = v => Math.round(v).toLocaleString('pt-BR');
 const pct = (part, whole) => (whole > 0 ? Math.round(part / whole * 100) : 0);

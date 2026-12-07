@@ -500,6 +500,23 @@ void midgard_selftest() {
 	sd->inventory.u.items_inventory[2].enchantgrade = 4;
 	forge("164 etry 8003 450270 0.0.0.0 -1 6 1 0 1000 50 250000");
 	check("encantar: peca com encantamento oficial recusada", sd->inventory.u.items_inventory[2].card[3] == 0);
+	// ---- Observatório: as oficinas entram nas métricas
+	midgard::observatory_flush();
+	auto sum = [](const char* what, const char* where) {
+		int64 n = -1;
+		char* data = nullptr;
+		if (SQL_SUCCESS == Sql_QueryStr(mmysql_handle, (std::string("SELECT COALESCE(SUM(") + what + "), 0) FROM `midgard_metric_hour` WHERE `char_id` = 150999 AND " + where).c_str()) && SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			Sql_GetData(mmysql_handle, 0, &data, nullptr);
+			n = data != nullptr ? std::atoll(data) : -1;
+			Sql_FreeResult(mmysql_handle);
+		}
+		return n;
+	};
+	check("observatorio: encantamentos e dust", sum("`qty`", "`metric`='workshop' AND `kind`='enchant'") == 5 && sum("`amount_in`", "`metric`='workshop' AND `kind`='enchant'") == 4 && sum("`amount_out`", "`metric`='dust' AND `kind`='enchant'") == 300);
+	check("observatorio: zeny por origem", sum("`amount_out`", "`metric`='zeny' AND `detail`='forge:enchant'") == 1600000 && sum("`amount_out`", "`metric`='zeny' AND `detail`='forge:buy'") == 712000 && sum("`qty`", "`metric`='zeny' AND `kind`='consume' AND `detail`=''") == 0);
+	check("observatorio: materiais, reciclagem e essencia", sum("`amount_out`", "`metric`='material' AND `kind`='buy' AND `detail`='1000322'") == 25 && sum("`amount_in`", "`metric`='essence' AND `kind`='recycle'") == 18 && sum("`amount_out`", "`metric`='essence' AND `kind`='cards'") == 6);
+	ShowInfo("MGT oficinas: enc %d, dust %d, zeny %d, buy %d, ess %d/%d\n", (int32)sum("`qty`", "`metric`='workshop' AND `kind`='enchant'"), (int32)sum("`amount_out`", "`metric`='dust' AND `kind`='enchant'"),
+		(int32)sum("`amount_out`", "`metric`='zeny' AND `detail`='forge:enchant'"), (int32)sum("`amount_out`", "`metric`='zeny' AND `detail`='forge:buy'"), (int32)sum("`amount_in`", "`metric`='essence'"), (int32)sum("`amount_out`", "`metric`='essence'"));
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

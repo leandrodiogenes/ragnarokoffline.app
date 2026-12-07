@@ -186,6 +186,44 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`unique_id`, `mode`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
+		// Histórico das oficinas, tirado dos eventos, e zeny da Forja que estava sem origem (#77).
+		{ 8, "oficinas no Observatório", {
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'workshop', SUBSTRING_INDEX(e.`event_type`, '.', 1) k, COALESCE(JSON_VALUE(`payload`, '$.target'), '') d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" COUNT(*), SUM(JSON_VALUE(`payload`, '$.hit')), 0 FROM `midgard_event` e WHERE e.`event_type` IN ('refine.attempt', 'grade.attempt', 'enchant.attempt') GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'dust', SUBSTRING_INDEX(e.`event_type`, '.', 1) k, '' d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" COUNT(*), 0, SUM(JSON_VALUE(`payload`, '$.dust')) FROM `midgard_event` e WHERE e.`event_type` IN ('refine.attempt', 'grade.attempt', 'enchant.attempt') AND JSON_VALUE(`payload`, '$.dust') > 0 GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'material', SUBSTRING_INDEX(e.`event_type`, '.', 1) k, JSON_VALUE(`payload`, '$.ore') d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" COUNT(*), 0, SUM(COALESCE(JSON_VALUE(`payload`, '$.ores'), 1)) FROM `midgard_event` e WHERE e.`event_type` IN ('refine.attempt', 'grade.attempt') GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'workshop', 'recycle' k, '' d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" SUM(JSON_LENGTH(`payload`, '$.items')), 0, 0 FROM `midgard_event` e WHERE e.`event_type` LIKE 'recycling.%' GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'dust', IF(e.`event_type` = 'recycling.auto', 'recycle_auto', 'recycle') k, '' d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" COUNT(*), SUM(JSON_VALUE(`payload`, '$.dust')), 0 FROM `midgard_event` e WHERE e.`event_type` LIKE 'recycling.%' AND JSON_VALUE(`payload`, '$.dust') > 0 GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'essence', IF(e.`event_type` = 'recycling.auto', 'recycle_auto', 'recycle') k, '' d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" COUNT(*), SUM(JSON_VALUE(`payload`, '$.card')), 0 FROM `midgard_event` e WHERE e.`event_type` LIKE 'recycling.%' AND JSON_VALUE(`payload`, '$.card') > 0 GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'essence', 'cards' k, '' d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" COUNT(*), 0, SUM(JSON_VALUE(`payload`, '$.cost')) FROM `midgard_event` e WHERE e.`event_type` IN ('cards.remove', 'cards.move') GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			// Todo o zeny de 'consume' desde então era da Forja (mesma soma dos eventos): troca pelo valor separado.
+			"INSERT IGNORE INTO `midgard_metric_hour` (`hour`, `account_id`, `char_id`, `metric`, `kind`, `detail`, `map`, `auto`, `qty`, `amount_in`, `amount_out`)"
+			" SELECT DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') h, e.`account_id`, e.`char_id`, 'zeny', 'consume' k, CONCAT('forge:', SUBSTRING_INDEX(e.`event_type`, '.', 1)) d, e.`map`,"
+			" COALESCE((SELECT MAX(o.`auto`) FROM `midgard_metric_hour` o WHERE o.`char_id` = e.`char_id` AND o.`metric` = 'online' AND o.`hour` = DATE_FORMAT(e.`created_at`, '%Y-%m-%d %H:00:00') AND o.`map` = e.`map`), 0) a,"
+			" COUNT(*), 0, SUM(JSON_VALUE(`payload`, '$.zeny')) FROM `midgard_event` e WHERE e.`event_type` IN ('refine.attempt', 'grade.attempt', 'enchant.attempt', 'enchant.remove') AND JSON_VALUE(`payload`, '$.zeny') > 0 GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
+			"DELETE FROM `midgard_metric_hour` WHERE `metric` = 'zeny' AND `kind` = 'consume' AND `detail` = '' AND `hour` >= '2026-12-07 03:00:00'",
+			"UPDATE IGNORE `midgard_metric_hour` SET `detail` = 'forge:buy' WHERE `metric` = 'zeny' AND `kind` = 'barter' AND `detail` = '' AND `hour` >= '2026-12-07 18:00:00'",
+		} },
 	};
 	return steps;
 }

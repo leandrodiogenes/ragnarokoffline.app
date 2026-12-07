@@ -67,9 +67,12 @@ echo "== caso 3: banco com versão mais nova que o binário"
 sql "UPDATE midgard_schema SET version=99 WHERE module='core'"
 run_map 3
 echo "== caso 3b: banco em v1 (como o do jogo em 2026-12-06) sobe para a versão atual sem perder linhas"
-sql "ALTER TABLE midgard_item_origin DROP COLUMN detail; INSERT INTO midgard_item_origin (unique_id,nameid,origin,created_at) VALUES (1,1201,'gm',UTC_TIMESTAMP(3)); DROP TABLE midgard_metric_hour; UPDATE midgard_schema SET version=1 WHERE module='core'"
+sql "ALTER TABLE midgard_item_origin DROP COLUMN detail; INSERT INTO midgard_item_origin (unique_id,nameid,origin,created_at) VALUES (1,1201,'gm',UTC_TIMESTAMP(3)); DROP TABLE midgard_metric_hour; INSERT INTO midgard_event (operation_id,event_type,source,account_id,char_id,map,created_at,payload) VALUES ('h1','refine.attempt','refine',2,150001,'prontera','2026-12-07 04:10:00','{\"target\":10,\"hit\":0,\"ore\":984,\"dust\":10}'),('h2','refine.attempt','refine',2,150001,'prontera','2026-12-07 04:20:00','{\"target\":10,\"hit\":1,\"ore\":984,\"ores\":3,\"dust\":10,\"zeny\":5000}'),('h3','recycling.auto','recycling',2,150001,'prontera','2026-12-07 04:30:00','{\"dust\":7,\"card\":2,\"items\":[{},{}]}'),('h4','cards.move','cards',2,150001,'prontera','2026-12-07 04:30:00','{\"cost\":3}'); UPDATE midgard_schema SET version=1 WHERE module='core'"
 run_map 3b
 echo "  v1 migrado: $(sql "SELECT CONCAT('v',(SELECT version FROM midgard_schema WHERE module='core'),' linhas=',COUNT(*),' detail=[',MAX(detail),']') FROM midgard_item_origin")"
+
+echo "  histórico das oficinas: $(sql "SELECT GROUP_CONCAT(CONCAT_WS(':',metric,kind,detail,qty,amount_in,amount_out) ORDER BY metric,kind SEPARATOR ' ') FROM midgard_metric_hour WHERE char_id=150001")"
+hist=$(sql "SELECT COUNT(*) FROM midgard_metric_hour WHERE char_id=150001"); [ "$hist" = 8 ] || echo "FALHA: histórico das oficinas com $hist linhas, esperado 8"
 
 echo "== caso 4: script de remoção e nova subida"
 # Lido do repositório (o encadeamento exec|exec do docker-slim falha de vez em quando).

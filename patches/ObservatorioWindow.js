@@ -22,7 +22,11 @@ const KINDS = {
 };
 
 // Nome interno do NPC no servidor -> nome para o jogador; os demais aparecem como são.
-const NPCS = { CompanionLife: 'Serviços de companion', CashPointRewards: 'Recompensas de cash', cacadas_ctrl: 'Caçadas', AffixWorkshopController: 'Oficina de Afixos', SeloIndestrutivel: 'Selo de Indestrutibilidade', mercado_ctrl: 'Mercado Central', MidgardKit39: 'Kit de teste' };
+const NPCS = { CompanionLife: 'Serviços de companion', CashPointRewards: 'Recompensas de cash', cacadas_ctrl: 'Caçadas', AffixWorkshopController: 'Oficina de Afixos', SeloIndestrutivel: 'Selo de Indestrutibilidade', mercado_ctrl: 'Mercado Central', MidgardKit39: 'Kit de teste',
+	'forge:refine': 'Forja: refino', 'forge:grade': 'Forja: grade', 'forge:enchant': 'Forja: encantamento', 'forge:buy': 'Forja: compra de materiais' };
+// Oficinas: origem do Dust e da Essence, e operações da Forja.
+const WORK = { recycle: 'Reciclagem manual', recycle_auto: 'Reciclagem automática', refine: 'Refino', grade: 'Grade', enchant: 'Encantamento', cards: 'Oficina de Cartas', buy: 'Trocas na aba Materiais' };
+const GRADE = ['', 'D', 'C', 'B', 'A'];
 
 const win = new GUIComponent('ObservatorioWindow', css);
 win.render = () => html;
@@ -71,6 +75,7 @@ function shape(raw) {
 		chars: raw.chars.map(([name, id]) => ({ name, id })),
 		maps: raw.maps.map(([map, auto, manual, kills, mvps, exp, job, zeny, loot, deaths]) => ({ map, min: auto + manual, auto, manual, kills, mvps, exp, job, gain: zeny + loot, deaths })),
 		money: raw.money.map(([metric, kind, detail, qty, gain, spent]) => ({ metric, kind, detail, qty, gain, spent })),
+		work: raw.work.map(([metric, kind, detail, qty, gain, spent]) => ({ metric, kind, detail, qty, gain, spent })),
 		mobs: raw.mobs.map(([kind, id, qty]) => ({ kind, id, qty }))
 	};
 }
@@ -154,6 +159,8 @@ function drawMaps() {
 }
 function sourceName(m) {
 	if (m.detail.startsWith('item:')) return `Uso de ${DB.getItemInfo(+m.detail.slice(5))?.identifiedDisplayName || `item #${m.detail.slice(5)}`}`;
+	if (m.metric === 'dust' || m.metric === 'essence') return WORK[m.kind] || m.kind;
+	if (m.metric === 'material') return DB.getItemInfo(+m.detail)?.identifiedDisplayName || `Item #${m.detail}`;
 	return NPCS[m.detail] || m.detail || KINDS[m.kind] || m.kind;
 }
 function flows(title, list, key) {
@@ -175,6 +182,36 @@ function drawMoney(metric) {
 	const list = data.money.filter(m => m.metric === metric), box = el('div', 'ob-flows');
 	if (!list.length) return empty(`Nenhum movimento de ${metric} neste período.`);
 	box.append(flows('Entrou', list, 'gain'), flows('Saiu', list, 'spent'));
+	return box;
+}
+function drawWork() {
+	const pick = (metric, kind) => data.work.filter(m => m.metric === metric && (!kind || m.kind === kind));
+	if (!data.work.length) return empty('Nenhuma operação nas oficinas neste período.');
+	const box = el('div', 'ob-work'), title = text => el('h4', '', text), percent = (hit, n) => `${fmt(hit)} (${Math.round(hit / n * 100)}%)`;
+	const ops = ['refine', 'grade', 'enchant'].map(kind => ({ kind, rows: pick('workshop', kind) })).filter(o => o.rows.length);
+	if (ops.length) {
+		const zeny = kind => total(data.money.filter(m => m.metric === 'zeny' && m.detail === `forge:${kind}`), 'spent');
+		box.append(title('Forja'), table([{ label: 'Operação' }, { label: 'Tentativas' }, { label: 'Sucessos' }, { label: 'Essence Dust' }, { label: 'Zeny' }],
+			ops.map(({ kind, rows }) => row([WORK[kind], fmt(total(rows, 'qty')), percent(total(rows, 'gain'), total(rows, 'qty')), fmt(total(pick('dust', kind), 'spent')), fmt(zeny(kind))]))));
+		const details = el('details'), name = (kind, n) => !n ? WORK[kind] : kind === 'refine' ? `Refino para +${n}` : kind === 'grade' ? `Grade ${GRADE[n] || n}` : `Encantamento nível ${n}`;
+		details.open = !!root().querySelector('.ob-work details')?.open;
+		details.append(el('summary', '', 'Sucessos por nível'), table([{ label: 'Alvo' }, { label: 'Tentativas' }, { label: 'Sucessos' }],
+			ops.flatMap(o => [...o.rows].sort((a, b) => a.detail - b.detail).map(r => row([name(o.kind, +r.detail), fmt(r.qty), percent(r.gain, r.qty)])))));
+		box.append(details);
+	}
+	const recycled = total(pick('workshop', 'recycle'), 'qty');
+	for (const [metric, label] of [['dust', 'Essence Dust'], ['essence', 'Card Essence']]) {
+		const list = pick(metric), pair = el('div', 'ob-flows');
+		if (!list.length) continue;
+		pair.append(flows('Entrou', list, 'gain'), flows('Saiu', list, 'spent'));
+		box.append(title(metric === 'dust' && recycled ? `${label} · ${fmt(recycled)} itens reciclados` : label), pair);
+	}
+	const used = ['refine', 'grade', 'buy'].map(kind => [kind, pick('material', kind)]).filter(([, list]) => list.length);
+	if (used.length) {
+		const pair = el('div', 'ob-flows');
+		pair.append(...used.map(([kind, list]) => flows(WORK[kind], list, 'spent')));
+		box.append(title('Materiais gastos'), pair);
+	}
 	return box;
 }
 function drawMobs() {
@@ -201,9 +238,10 @@ function drawBody() {
 	root().querySelectorAll('.ob-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === prefs.tab));
 	const body = $('.ob-body');
 	if (!data) { body.replaceChildren(empty(loading ? 'Carregando…' : 'Sem dados. Clique em ↻ para tentar de novo.')); return; }
-	body.replaceChildren(prefs.tab === 'zeny' || prefs.tab === 'cash' ? drawMoney(prefs.tab) : prefs.tab === 'mobs' ? drawMobs() : prefs.tab === 'diag' ? drawDiag() : drawMaps());
+	body.replaceChildren(prefs.tab === 'zeny' || prefs.tab === 'cash' ? drawMoney(prefs.tab) : prefs.tab === 'work' ? drawWork() : prefs.tab === 'mobs' ? drawMobs() : prefs.tab === 'diag' ? drawDiag() : drawMaps());
 	$('.ob-note').textContent = prefs.tab === 'maps' ? 'Loot = valor de venda no NPC, vendido ou não. Gastos não descontados.'
 		: prefs.tab === 'diag' ? 'Últimos 7 dias, conta inteira. Só informa; nada é alterado no jogo.'
+		: prefs.tab === 'work' ? 'Forja, Reciclagem e Oficina de Cartas. Afixos e Selo aparecem na aba Zeny.'
 		: prefs.tab === 'mobs' ? 'Até 100 monstros mais abatidos.' : 'Passe o mouse numa linha para ver o número de transações.';
 }
 function draw() {

@@ -254,6 +254,13 @@ std::string count_sql(t_counts& counts, uint64 uid) {
 			+ std::to_string(n.failures) + ", UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `target` = VALUES(`target`), `failures` = VALUES(`failures`), `updated_at` = VALUES(`updated_at`)";
 }
 
+/// Observatório: tentativa, sucesso e dust.
+void count_attempt(const map_session_data* sd, const char* kind, const s_step& s, bool hit) {
+	obs_workshop(*sd, "workshop", kind, std::to_string(s.target), 1, hit ? 1 : 0);
+	if (s.dust > 0)
+		obs_workshop(*sd, "dust", kind, "", 1, -s.dust);
+}
+
 /// A próxima etapa do item. false = a Forja não refina este item.
 bool next_step(item& it, const item_data* id, s_step& s) {
 	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0
@@ -382,6 +389,7 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 		return grade ? "err|Falta a joia. Nada foi gasto." : "err|Falta o minério. Nada foi gasto.";
 	if (balance < s.dust)
 		return "err|Essence Dust insuficiente. Nada foi gasto.";
+	const zeny_source_scope source(grade ? "forge:grade" : "forge:refine");
 	if (static_cast<int64>(sd->status.zeny) < s.zeny || (s.zeny > 0 && pc_payzeny(sd, s.zeny, LOG_TYPE_CONSUME) != 0))
 		return "err|Zeny insuficiente. Nada foi gasto.";
 	if (s.ores > 0)
@@ -414,6 +422,10 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 		counts[uid] = { s.target, s.failures + 1 };
 	}
 	clif_misceffect(*sd, hit ? NOTIFYEFFECT_REFINE_SUCCESS : NOTIFYEFFECT_REFINE_FAILURE);
+
+	count_attempt(sd, grade ? "grade" : "refine", s, hit);
+	if (s.ores > 0)
+		obs_workshop(*sd, "material", grade ? "grade" : "refine", std::to_string(s.ore), 1, -s.ores);
 
 	s_event e;
 	e.operation_id = new_operation_id("refine", sd->status.char_id);
@@ -577,6 +589,7 @@ std::string enchant(map_session_data* sd, std::istringstream& in, bool remove) {
 			return "err|Essence Dust insuficiente. Nada foi gasto.";
 		hit = rnd_value(1, 1000) <= s.chance;
 	}
+	const zeny_source_scope source("forge:enchant");
 	if (static_cast<int64>(sd->status.zeny) < s.zeny || (s.zeny > 0 && pc_payzeny(sd, s.zeny, LOG_TYPE_CONSUME) != 0))
 		return "err|Zeny insuficiente. Nada foi gasto.";
 	if (s.dust > 0)
@@ -593,6 +606,7 @@ std::string enchant(map_session_data* sd, std::istringstream& in, bool remove) {
 		+ ",\"chance\":" + std::to_string(s.chance) + ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"zeny\":" + std::to_string(s.zeny)
 		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + "}";
 	if (!remove) {
+		count_attempt(sd, "enchant", s, hit);
 		clif_misceffect(*sd, hit ? NOTIFYEFFECT_REFINE_SUCCESS : NOTIFYEFFECT_REFINE_FAILURE);
 		g_enchant[line][uid] = hit ? s_count{} : s_count{ target, s.failures + 1 };
 		e.after_sql = count_sql(g_enchant[line], uid);
@@ -744,9 +758,11 @@ std::string shop(map_session_data* sd, std::istringstream& in, const std::string
 		return "err|O preço ou a mochila mudou. Nada foi gasto.";
 	if (!why.empty())
 		return "err|" + why + " Nada foi gasto.";
+	const zeny_source_scope source("forge:buy");
 	if (q.zeny > 0 && pc_payzeny(sd, static_cast<int32>(q.zeny), LOG_TYPE_BARTER) != 0)
 		return "err|Zeny insuficiente. Nada foi gasto.";
 	for (const auto& [id, amount] : q.use) {
+		obs_workshop(*sd, "material", "buy", std::to_string(id), 1, -amount);
 		int64 rest = amount;
 		for (int32 i = 0; i < MAX_INVENTORY && rest > 0; ++i) {
 			const item& it = sd->inventory.u.items_inventory[i];

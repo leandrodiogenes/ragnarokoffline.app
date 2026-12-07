@@ -13,8 +13,12 @@
 //   exp     base, job                             mob ou other        ganhos      EXP / -
 //   death   mob, player, other                    id do monstro       mortes      -
 //   online  -                                     -                   minutos     -
+//   dust, essence       recycle, recycle_auto, refine, grade, enchant, cards   -   operações   saldo que entrou / saiu
+//   workshop  refine, grade, enchant, recycle     nível alvo          tentativas  sucessos (recycle: itens reciclados em qty)
+//   material  refine, grade, buy                  id do item          operações   - / unidades gastas
 //   loot    -                                     -                   itens pegos valor de venda no NPC (com o bônus do personagem)
 //
+// Zeny gasto na Forja tem detail forge:refine, forge:grade, forge:enchant ou forge:buy.
 // 'bank' (depósito/saque) é transferência, não ganho. Movimentos de storage, troca, loja de
 // jogador e correio não entram em 'item'. "summon" = monstro que não veio de um spawn do mapa.
 
@@ -49,6 +53,8 @@ void obs_transfer(const map_session_data& sd);
 void obs_account_zeny(uint32 account_id, int64 amount, const char* source, const map_session_data* sd);
 void obs_cash(const map_session_data& sd, uint32 log_type, int64 amount);
 void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const item* it);
+/// Oficinas do Midgard: linhas dust, essence, workshop e material da tabela acima.
+void obs_workshop(const map_session_data& sd, const char* metric, const char* kind, const std::string& detail, int64 qty, int64 amount);
 void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job);
 void obs_death(const map_session_data& sd, block_list* src);
 /// `sd` = quem o rAthena considera dono do abate (first_sd em mob_dead).
@@ -66,6 +72,15 @@ public:
 	~kill_ignore_scope();
 	kill_ignore_scope(const kill_ignore_scope&) = delete;
 	kill_ignore_scope& operator=(const kill_ignore_scope&) = delete;
+};
+
+/// Enquanto existir, o zeny gasto fica com este detail ("forge:refine").
+class zeny_source_scope {
+public:
+	explicit zeny_source_scope(const char* source);
+	~zeny_source_scope();
+	zeny_source_scope(const zeny_source_scope&) = delete;
+	zeny_source_scope& operator=(const zeny_source_scope&) = delete;
 };
 
 /// Resposta às janelas do Midgard: "@@reply <req> <parte>/<total> ..." (fd 0 = testes, vai para o log).

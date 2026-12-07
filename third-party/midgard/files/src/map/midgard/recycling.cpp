@@ -327,6 +327,13 @@ void go(const int32 fd, map_session_data* sd, const char* req, const char* token
 		pc_setaccountreg(sd, card_reg, new_card);
 	clif_updatestatus(*sd, SP_WEIGHT);
 
+	const char* kind = batch.automatic ? "recycle_auto" : "recycle";
+	obs_workshop(*sd, "workshop", "recycle", "", units, 0);
+	if (got_dust > 0)
+		obs_workshop(*sd, "dust", kind, "", 1, got_dust);
+	if (got_card > 0)
+		obs_workshop(*sd, "essence", kind, "", 1, got_card);
+
 	s_event event;
 	event.operation_id = new_operation_id("recycle", sd->status.char_id);
 	event.event_type = batch.automatic ? "recycling.auto" : "recycling.batch";

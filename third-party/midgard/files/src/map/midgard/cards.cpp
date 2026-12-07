@@ -201,6 +201,8 @@ std::string remove(map_session_data* sd, std::istringstream& in) {
 	}
 	if (cost > 0)
 		pc_setaccountreg(sd, balance_reg(), balance - cost);
+	if (cost > 0)
+		obs_workshop(*sd, "essence", "cards", "", 1, -static_cast<int64>(cost));
 	journal(sd, "cards.remove", "{\"gear\":" + gear_json(inv(sd, g)) + ",\"cards\":[" + json + "],\"cost\":" + std::to_string(cost) + ",\"after\":" + std::to_string(balance - cost) + "}");
 	return "ok|1";
 }
@@ -228,6 +230,8 @@ std::string transfer(map_session_data* sd, std::istringstream& in) {
 	write_cards(sd, to, { { slot2, card } });
 	if (price > 0)
 		pc_setaccountreg(sd, balance_reg(), balance - price);
+	if (price > 0)
+		obs_workshop(*sd, "essence", "cards", "", 1, -static_cast<int64>(price));
 	journal(sd, "cards.move", "{\"from\":" + gear_json(inv(sd, from)) + ",\"to\":" + gear_json(inv(sd, to)) + ",\"card\":" + std::to_string(card)
 		+ ",\"cost\":" + std::to_string(price) + ",\"after\":" + std::to_string(balance - price) + "}");
 	return "ok|1";

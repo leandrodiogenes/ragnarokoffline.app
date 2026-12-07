@@ -51,6 +51,7 @@ bool g_timer = false;
 bool g_full_warned = false;
 int32 g_kill_ignore = 0;
 uint32 g_transfer_char = 0;
+const char* g_zeny_source = nullptr;
 
 std::string current_hour() {
 	std::time_t t = std::time(nullptr);
@@ -214,7 +215,7 @@ void obs_zeny(const map_session_data& sd, uint32 log_type, int64 amount) {
 	if (transfer)
 		g_transfer_char = 0;
 	if (amount != 0 && counts(sd))
-		add(sd, "zeny", transfer ? "bank" : type_name(log_type), script_source(sd, log_type), 1, amount);
+		add(sd, "zeny", transfer ? "bank" : type_name(log_type), g_zeny_source != nullptr ? g_zeny_source : script_source(sd, log_type), 1, amount);
 }
 
 void obs_transfer(const map_session_data& sd) {
@@ -255,6 +256,11 @@ void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const i
 		const item_data* id = itemdb_search(it->nameid);
 		add(sd, "loot", "", "", amount, id != nullptr ? static_cast<int64>(pc_modifysellvalue(&sd, id->value_sell)) * amount : 0);
 	}
+}
+
+void obs_workshop(const map_session_data& sd, const char* metric, const char* kind, const std::string& detail, int64 qty, int64 amount) {
+	if (counts(sd))
+		add(sd, metric, kind, detail, qty, amount);
 }
 
 void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job) {
@@ -398,6 +404,10 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 	out += ",\"money\":";
 	ok = ok && json_rows("SELECT `metric`, `kind`, `detail`, SUM(`qty`), SUM(`amount_in`), SUM(`amount_out`)" + where
 		+ " AND `metric` IN ('zeny','cash') AND `kind` <> 'bank' GROUP BY 1, 2, 3 ORDER BY SUM(`amount_in` + `amount_out`) DESC LIMIT 200", 6, 3, out);
+	// métrica, tipo, detalhe, operações, entrou (ou sucessos), saiu
+	out += ",\"work\":";
+	ok = ok && json_rows("SELECT `metric`, `kind`, `detail`, SUM(`qty`), SUM(`amount_in`), SUM(`amount_out`)" + where
+		+ " AND `metric` IN ('dust','essence','workshop','material') GROUP BY 1, 2, 3 ORDER BY 6 DESC LIMIT 300", 6, 3, out);
 	out += ",\"mobs\":";
 	ok = ok && json_rows("SELECT `kind`, `detail`, SUM(`qty`)" + where
 		+ " AND `metric` = 'kill' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100", 3, 1, out);
@@ -418,5 +428,7 @@ void ui_reply(const int32 fd, const char* req, const std::string& payload) {
 
 kill_ignore_scope::kill_ignore_scope() { ++g_kill_ignore; }
 kill_ignore_scope::~kill_ignore_scope() { --g_kill_ignore; }
+zeny_source_scope::zeny_source_scope(const char* source) { g_zeny_source = source; }
+zeny_source_scope::~zeny_source_scope() { g_zeny_source = nullptr; }
 
 }  // namespace midgard
