@@ -299,7 +299,6 @@ void midgard_selftest() {
 	forge("89 cfg");
 	forge("90 go prontera");
 	forge("91 go naoexiste");
-	forge("92 npc 12");
 
 	// ---- Grade (DEC-14): arco nv 5 gradável (700024), joia D = 1000325
 	for (int32 i = 0; i < 12; ++i)
@@ -404,6 +403,41 @@ void midgard_selftest() {
 	midgard::forge_bonus(*sd);
 	check("grade comum: modulo desligado nao da bonus", sd->matk_rate == 0);
 	midgard::set_config_int("refine", "enabled", 1, "teste");
+	// ---- Loja de materiais: receita 0 = joia D (3 Etel Stone + 720 + 100 mil), 11 = Oridecon por 5 brutos
+	for (int32 i = 0; i < 30; ++i)
+		put(i, 0, 0, 0);
+	auto total = [](t_itemid id) { int32 n = 0; for (const item& it : sd->inventory.u.items_inventory) n += it.nameid == id ? it.amount : 0; return n; };
+	sd->status.zeny = 1000000;
+	put(0, 1000322, 31, 0);
+	put(1, 1000323, 1, 0);
+	forge("120 shop");
+	forge("121 quote 0 2 0");
+	forge("122 buy 0 2 0 200000 0");
+	check("loja: sem cadeia faltam materiais", total(1000325) == 0 && sd->status.zeny == 1000000 && total(1000323) == 1);
+	forge("123 quote 0 2 1");                 // 5 pedras + 2 joias comuns + 2 joias D = 712 mil, 25 Etel Dust
+	forge("124 buy 0 2 1 700000 0");
+	check("loja: preco diferente recusado", total(1000325) == 0 && sd->status.zeny == 1000000);
+	forge("125 buy 0 2 1 712000 0");
+	check("loja: compra em cadeia", total(1000325) == 2 && sd->status.zeny == 288000 && total(1000322) == 6 && total(1000323) == 0 && total(720) == 0);
+	forge("126 buy 0 2 1 712000 0");
+	check("loja: pedido repetido nao cobra", total(1000325) == 2 && sd->status.zeny == 288000);
+	forge("127 quote 18 1 1");                // Etherdeocon sem Oridecon: cadeia pede o bruto, nunca paga 80 mil
+	check("loja: cadeia nao compra minerio caro", midgard::ui_last_reply.find("\"lack\":{\"756\":5}") != std::string::npos);
+	put(5, 756, 7, 0);
+	put(6, 756, 4, 0);
+	sd->inventory.u.items_inventory[6].bound = 1;
+	forge("128 buy 11 2 0 0 0");
+	check("loja: junta pilhas separadas", total(984) == 2 && total(756) == 1);
+	forge("129 quote 12 99 0");
+	forge("130 buy 12 99 0 7920000 2");
+	check("loja: sem zeny recusado", total(984) == 2 && sd->status.zeny == 288000);
+	forge("131 buy 10 -5 0 0 0");
+	forge("132 buy 99 1 0 0 0");
+	const int32 limit = sd->max_weight;
+	sd->max_weight = sd->weight;
+	forge("133 buy 9 1 0 200 0");
+	sd->max_weight = limit;
+	check("loja: peso e quantidade invalidos recusados", total(1010) == 0 && total(1011) == 0 && sd->status.zeny == 288000);
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

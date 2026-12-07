@@ -717,7 +717,7 @@ OnRequest:
 			.@out$ = callsub(S_WeekStatus);
 		}
 	} else if (.@op$ == "warp") {
-		// Teleporte para o mapa de uma caçada do quadro ("b") ou ativa ("a").
+		// Teleporte para o mapa de uma caçada do quadro ("b"), ativa ("a"), semanal ("w") ou entregue ("d").
 		// Só vai para o mapa que a própria caçada pede (o servidor confere).
 		.@where$ = .@atcmd_parameters$[2];
 		.@i = atoi(.@atcmd_parameters$[3]);
@@ -725,6 +725,7 @@ OnRequest:
 		if (.@where$ == "b" && .@i >= 0 && .@i < 15) .@rec$ = cc_bd$[.@i];
 		if (.@where$ == "a" && .@i >= 0 && .@i < 50) .@rec$ = cc_ac$[.@i];
 		if (.@where$ == "w" && .@i >= 0 && .@i < 10) .@rec$ = cc_wr$[.@i];
+		if (.@where$ == "d" && .@i >= 0 && .@i < 50) .@rec$ = cc_cd$[.@i];
 		if (!.tp_on) {
 			.@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
 		} else if (.@rec$ == "") {

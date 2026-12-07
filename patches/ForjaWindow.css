@@ -66,3 +66,9 @@ button.fj-row:hover:enabled{background:#2b2219}button.fj-row.on{background:#4d38
 .fj-gain small { margin-left: auto; white-space: nowrap; }
 .fj-gain .now { color: #9fd8ff; }
 .fj-gain .goal { background: #3a2c1c; color: #ffe3c2; }
+.fj-group{padding:8px 10px 4px;color:#ffd9ab;font-weight:bold}
+.fj-here{margin-left:auto}
+.fj-amount{display:flex;align-items:center;gap:6px;margin:10px 0}.fj-amount input{width:80px;text-align:right}
+.fj-choose{display:flex;flex-direction:column;gap:5px}.fj-choose button{text-align:left}.fj-choose .on{border-color:#eeb277;background:#4d3822}
+.fj-right .fj-pick{cursor:pointer;margin-bottom:10px}.fj-right .fj-pick input{width:16px;height:16px;accent-color:#c9803b}
+.fj-cost small{display:block}.fj-buy .fj-note{margin:10px 0 0}.fj-buy .fj-go{width:100%}

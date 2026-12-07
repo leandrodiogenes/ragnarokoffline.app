@@ -14,7 +14,6 @@ import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { LEVELS, PIECES, SHADOW, bonusText, climb, step, tries } from './ForjaConta.js';
-import { GROUPS, SELLERS, WAYS } from './ForjaFontes.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
@@ -35,9 +34,11 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('ForjaWindow', { x: 300, y: 90, hotkey: null, filter: 'all', near: true, tab: 'refine' }, 1.0);
 prefs.near ??= true;
+prefs.chain ??= true;
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, dirty = false, timer = null, hookedUI = null;
 let data = null, picked = '';
+let buy = { id: 0, way: 0, n: 1, quote: null };   // aba Materiais; chain (comprar o que faltar) fica em prefs
 let log = [];   // tentativas desta sessão, as mais novas primeiro
 
 const root = () => win.getRoot();
@@ -66,7 +67,7 @@ function shape(raw) {
 	return { ...raw, refine: raw.gear.map(make(false)).sort(sort), grade: raw.grades.map(make(true)).sort(sort) };
 }
 /** Itens da aba aberta (Refino ou Grade). */
-const gears = () => data?.[prefs.tab === 'grade' ? 'grade' : 'refine'] || [];
+const gears = () => prefs.tab === 'shop' ? [] : data?.[prefs.tab === 'grade' ? 'grade' : 'refine'] || [];
 const current = () => gears().find(g => g.uid === picked) || null;
 const goal = g => g.grade ? `grade ${GRADES[g.tier + 1]}` : `+${g.refine + 1}`;
 
@@ -77,6 +78,7 @@ async function refresh() {
 	if (!data) setMessage('Lendo os itens…');
 	try {
 		const raw = await request('list');
+		raw.shop = await request('shop');
 		if (mine !== epoch) return;
 		if (!data) setMessage('');
 		data = shape(raw);
@@ -85,7 +87,7 @@ async function refresh() {
 		if (mine !== epoch) return;
 		setMessage(error.message, 'error');
 	}
-	if (win.__active) draw();
+	if (win.__active) { draw(); if (prefs.tab === 'shop') askQuote(); }
 }
 
 // Mochila mudou: só com a janela aberta, agrupado.
@@ -102,7 +104,7 @@ function hookInventory() {
 		if (typeof original !== 'function') continue;
 		ui[name] = function (...args) {
 			const item = name === 'addItem' ? args[0] : name === 'setItems' ? null : bag(args[0]);
-			const hit = name === 'setItems' || [4, 5, 12].includes(Number(item?.type)) || (item && data?.ore[item.ITID] !== undefined);
+			const hit = name === 'setItems' || [4, 5, 12].includes(Number(item?.type)) || (item && (data?.ore[item.ITID] ?? data?.shop.have[item.ITID]) !== undefined);
 			const result = original.apply(this, args);
 			if (hit) changed();
 			return result;
@@ -175,6 +177,7 @@ function drawDetail() {
 	const more = gear.chance >= 1000 ? 1 : gear.inc ? Math.ceil((1000 - gear.chance) / gear.inc) + 1 : 0;
 	const ore = data.ore[gear.ore] || 0;
 	const costs = [costRow(itemName(plain(gear.ore)), ore, gear.ores, plain(gear.ore)), costRow('Zeny', data.zeny, gear.zeny)];
+	if (waysOf(gear.ore).length) costs[0].append(btn('Comprar', () => openShop(gear.ore, Math.max(1, gear.ores - ore))));
 	costs[0].append(btn('Como conseguir?', () => openSource(gear.ore)));
 	if (gear.dust) costs.push(costRow('Essence Dust', data.dust, gear.dust));
 	button.disabled = busy || gear.refine < gear.min || ore < gear.ores || data.zeny < gear.zeny || data.dust < gear.dust;
@@ -213,6 +216,111 @@ function btn(text, click) {
 	return b;
 }
 
+// ---------------------------------------------------------------- Materiais
+const SHOP = { 'Joias de grade': [1000325, 1000326, 1000327, 1000328], 'Ingredientes das joias': [1000323, 720, 728, 719, 1000321],
+	'Minérios de refino': [1010, 1011, 984, 985, 6224, 6223, 1000332, 1000331, 1000368, 1000370], 'Minérios de shadow': [25729, 25731] };
+const JEWEL = { 1000325: 'grade D', 1000326: 'grade C', 1000327: 'grade B', 1000328: 'grade A' };
+/** Receitas do item; `way` é o índice que o servidor usa. */
+const waysOf = id => (data?.shop.ways || []).map(([item, zeny, items], way) => ({ item, zeny, items, way })).filter(w => w.item === id);
+function openShop(id, n = 1, way = waysOf(id)[0].way) {
+	prefs.tab = 'shop'; prefs.save?.();
+	$('.fj-search').value = '';
+	buy = { id, way, n, quote: null };
+	draw();
+	root().querySelector('.fj-gear .on')?.scrollIntoView({ block: 'nearest' });
+	askQuote();
+}
+let quoting = 0;
+/** Preço e falta vêm sempre do servidor. */
+async function askQuote() {
+	const mine = ++quoting;
+	if (!buy.id || !Number.isInteger(buy.n) || buy.n < 1) { buy.quote = null; drawShop(); return; }
+	let quote = null;
+	try { quote = await request(`quote ${buy.way} ${buy.n} ${prefs.chain ? 1 : 0}`); } catch (error) { if (mine === quoting) setMessage(error.message, 'error'); }
+	if (mine !== quoting) return;
+	buy.quote = quote;
+	drawShop();
+}
+async function purchase() {
+	if (busy || !buy.quote?.ok) return;
+	busy = true;
+	drawShop();
+	const { id, n, way, quote } = buy;
+	try {
+		await request(`buy ${way} ${n} ${prefs.chain ? 1 : 0} ${quote.zeny} ${data.shop.have[id]}`);
+		setMessage(`Comprado: ${fmt(n)}x ${itemName(plain(id))}.`, 'good');
+		buy.n = 1;
+	} catch (error) { setMessage(error.message, 'error'); }
+	busy = false;
+	buy.quote = null;
+	if (win.__active) await refresh();
+}
+function drawShopList() {
+	const text = $('.fj-search').value.trim().toLowerCase(), out = [];
+	for (const [group, ids] of Object.entries(SHOP)) {
+		const rows = ids.filter(id => waysOf(id).length && itemName(plain(id)).toLowerCase().includes(text));
+		if (rows.length) out.push(el('div', 'fj-group', group));
+		out.push(...rows.map(id => {
+			const row = el('button', `fj-row${id === buy.id ? ' on' : ''}`), name = el('div', 'fj-name', itemName(plain(id)));
+			name.append(el('small', '', `${JEWEL[id] ? `Para ${JEWEL[id]} · ` : ''}Você tem ${fmt(data.shop.have[id])}${data.shop.kafra[id] ? ` · armazém: ${fmt(data.shop.kafra[id])}` : ''}`));
+			row.append(ItemSlot.create(plain(id)), name);
+			row.addEventListener('click', () => openShop(id));
+			return row;
+		}));
+	}
+	const box = $('.fj-gear'), top = box.scrollTop;
+	box.replaceChildren(...(out.length ? out : [el('div', 'fj-empty', data ? 'Nenhum material com esse nome.' : 'Sem dados.')]));
+	box.scrollTop = top;
+}
+/** Lado direito da aba Materiais. O campo de quantidade é mantido enquanto se digita. */
+function drawShop() {
+	if (!win.__active || prefs.tab !== 'shop') return;
+	const box = $('.fj-right'), ways = waysOf(buy.id), shop = data?.shop;
+	if (!ways.length) { box.replaceChildren(el('div', 'fj-empty', 'Escolha um material à esquerda. Os preços e as trocas são os mesmos dos NPCs.')); return; }
+	if (box.dataset.buy !== String(buy.way) || !box.querySelector('.fj-buy')) {
+		const head = el('h3'), amount = el('div', 'fj-amount'), input = el('input'), label = el('label', 'fj-pick'), chain = el('input');
+		const set = n => { buy.n = Math.max(1, Math.min(10000, n)); input.value = buy.n; askQuote(); };
+		head.append(ItemSlot.create(plain(buy.id)), el('span', '', itemName(plain(buy.id))));
+		Object.assign(input, { type: 'number', min: 1, max: 10000, value: buy.n });
+		input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+		input.addEventListener('input', () => { buy.n = Number(input.value); if (buy.n > 10000) set(buy.n); else askQuote(); });
+		const most = btn('Máximo', () => set(buy.quote?.max || 1));
+		most.title = 'O máximo que dá com os materiais, o zeny e o peso de agora';
+		amount.append('Quantidade', btn('-', () => set((buy.n || 1) - 1)), input, btn('+', () => set((buy.n || 0) + 1)), most);
+		chain.type = 'checkbox'; chain.checked = !!prefs.chain;
+		chain.addEventListener('change', () => { prefs.chain = chain.checked; prefs.save?.(); askQuote(); });
+		label.append(chain, 'Comprar também os ingredientes que faltarem');
+		const choose = el('div', 'fj-choose');
+		if (ways.length > 1) choose.append(...ways.map(w => {
+			const b = btn(w.items.length ? `Trocar ${w.items.map(([i, n]) => `${n}x ${itemName(plain(i))}`).join(' + ')}${w.zeny ? ` + ${fmt(w.zeny)} zeny` : ''}` : `Comprar por ${fmt(w.zeny)} zeny`, () => openShop(buy.id, buy.n || 1, w.way));
+			b.classList.toggle('on', w.way === buy.way);
+			return b;
+		}));
+		box.dataset.buy = String(buy.way);
+		label.hidden = !ways.find(w => w.way === buy.way).items.some(([i]) => waysOf(i).length);
+		box.replaceChildren(head, choose, amount, label, el('div', 'fj-buy'));
+	}
+	const input = box.querySelector('.fj-amount input');
+	if (Number(input.value) !== buy.n && Number.isInteger(buy.n)) input.value = buy.n;
+	const q = buy.quote, out = [], go = el('button', 'fj-go', busy ? 'Comprando…' : 'Comprar');
+	if (q) {
+		for (const id of new Set([...Object.keys(q.use), ...Object.keys(q.lack)].map(Number))) {
+			const row = costRow(itemName(plain(id)), shop.have[id], (q.use[id] || 0) + (q.lack[id] || 0), plain(id));
+			if (q.lack[id] && shop.kafra[id]) row.querySelector(':scope > span:last-of-type').append(el('small', 'warn', `No armazém: ${fmt(shop.kafra[id])}`));
+			if (q.lack[id] && waysOf(id).length) row.append(btn('Comprar', () => openShop(id, q.lack[id])));
+			if (q.lack[id]) row.append(btn('Como conseguir?', () => openSource(id)));
+			out.push(row);
+		}
+		out.push(costRow('Zeny', shop.zeny, q.zeny));
+		if (!busy) go.textContent = `Comprar ${fmt(buy.n)}${q.zeny ? ` por ${fmt(q.zeny)} zeny` : ''}`;
+		if (!q.ok && !Object.keys(q.lack).length && q.zeny <= shop.zeny) out.push(el('div', 'fj-note bad', 'Não cabe na mochila ou passa do peso.'));
+	}
+	if (shop.kafra[buy.id]) out.push(el('div', 'fj-note warn', `Você já tem ${fmt(shop.kafra[buy.id])} na primeira página do armazém.`));
+	go.disabled = busy || !q?.ok;
+	go.addEventListener('click', purchase);
+	box.querySelector('.fj-buy').replaceChildren(...out, go);
+}
+
 // ---------------------------------------------------------------- Como conseguir?
 let trail = [];   // itens abertos, para o botão Voltar
 async function openSource(id, back = false) {
@@ -226,21 +334,19 @@ async function openSource(id, back = false) {
 	let raw;
 	try { raw = await request(`src ${id}`); } catch (error) { body.replaceChildren(el('p', 'bad', error.message)); return; }
 	if (trail.at(-1) !== id) return;
-	const out = [el('p', '', `Na mochila: ${fmt(raw.have)}.`)], ways = WAYS[id] || [];
-	for (const group of Object.keys(GROUPS)) {
-		const list = ways.filter(w => (w.group || 'ore') === group);
-		if (!list.length) continue;
-		out.push(el('h4', '', GROUPS[group]));
-		for (const w of list) {
-			const line = el('div', 'fj-way'), price = w.zeny ? `${fmt(w.zeny)} zeny` : '';
+	const out = [el('p', '', `Na mochila: ${fmt(raw.have)}.`)], ways = waysOf(id);
+	if (ways.length) {
+		out.push(el('h4', '', 'Comprar ou trocar'));
+		for (const w of ways) {
+			const line = el('div', 'fj-way');
 			line.append(el('b', '', w.items.length ? 'Trocar' : 'Comprar'));
 			w.items.forEach(([item, n]) => line.append(`${fmt(n)}x`, btn(name(item), () => openSource(item)), '+'));
-			if (price) line.append(price); else line.lastChild.remove();
-			if (w.menu) line.append(el('small', '', `Opção no NPC: "${w.menu}"`));
+			if (w.zeny) line.append(`${fmt(w.zeny)} zeny`); else line.lastChild.remove();
+			const here = btn('Comprar aqui', () => { closeSource(); openShop(id, 1, w.way); });
+			here.className = 'fj-here';
+			line.append(here);
 			out.push(line);
 		}
-		out.push(grid(['Vendedor', 'Onde', 'Coordenada', ''], SELLERS.map((s, i) => [...s, i]).filter(s => s[3] === group)
-			.map(([npc, place, at, , i]) => [npc, place, at, btn('Ir até lá', () => leave(`npc ${i}`, `Você está ao lado de ${npc}.`))])));
 	}
 	if (raw.spots.length) out.push(...drawSpots(raw));
 	else out.push(el('p', '', 'Nenhum monstro dropa este item.'));
@@ -401,9 +507,11 @@ async function saveConfig() {
 function draw() {
 	if (!win.__active) return;
 	$('.fj-filter').value = prefs.filter;
-	root().querySelectorAll('.fj-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (prefs.tab === 'grade' ? 'grade' : 'refine')));
+	root().querySelectorAll('.fj-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (['grade', 'shop'].includes(prefs.tab) ? prefs.tab : 'refine')));
+	$('.fj-filter').hidden = prefs.tab === 'shop';
 	$('.fj-admin').hidden = !data?.admin;
 	if (data) { $('.fj-dust').textContent = fmt(data.dust); $('.fj-zeny').textContent = fmt(data.zeny); }
+	if (prefs.tab === 'shop') { drawShopList(); drawShop(); return; }
 	drawGear();
 	drawDetail();
 }
@@ -438,7 +546,7 @@ win.init = function () {
 	$('.fj-help-done').addEventListener('click', () => { $('.fj-help-back').hidden = true; });
 	$('.fj-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.fj-recycle').addEventListener('click', () => UIManager.getComponent('ReciclagemWindow').openTab('gear'));
-	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); }));
+	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); if (prefs.tab === 'shop') askQuote(); }));
 	$('.fj-confirm-no').addEventListener('click', () => { $('.fj-confirm').hidden = true; });
 	$('.fj-confirm-yes').addEventListener('click', () => { $('.fj-confirm').hidden = true; refine(); });
 	$('.fj-admin').addEventListener('click', openConfig);
@@ -447,7 +555,7 @@ win.init = function () {
 	$('.fj-config-save').addEventListener('click', saveConfig);
 	$('.fj-source-done').addEventListener('click', closeSource);
 	$('.fj-source-back').addEventListener('click', () => { trail.pop(); openSource(trail.at(-1), true); });
-	$('.fj-search').addEventListener('input', drawGear);
+	$('.fj-search').addEventListener('input', () => prefs.tab === 'shop' ? drawShopList() : drawGear());
 	$('.fj-filter').addEventListener('change', event => { prefs.filter = event.target.value; prefs.save?.(); drawGear(); });
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.fj-key'), clear: $('.fj-key-clear'), theme: 'dark',

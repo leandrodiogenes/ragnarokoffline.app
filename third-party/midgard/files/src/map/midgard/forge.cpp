@@ -374,10 +374,177 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + ",\"grade\":" + std::to_string(it.enchantgrade) + "}";
 }
 
-/// Vendedores de material (npc/re/merchants/refine.txt e mod eden-rework-2021). Mesma ordem do ForjaFontes.js.
-constexpr struct { const char* map; int16 x, y; } SELLERS[] = { { "prt_in", 63, 69 }, { "payon", 137, 178 }, { "morocc_in", 72, 32 }, { "alberta_in", 21, 63 },
-	{ "yuno_in01", 164, 27 }, { "ein_in01", 18, 82 }, { "lhz_in02", 281, 24 }, { "paramk", 53, 104 },
-	{ "paramk", 34, 184 }, { "grademk", 34, 184 }, { "morocc", 154, 55 }, { "lhz_in02", 105, 21 } };
+/// Compras e trocas da aba Materiais, pelos preços dos NPCs: npc/re/merchants/refine.txt, barters/{refine,enchantgrade}.yml,
+/// joalherias e mod eden-rework-2021. A ordem é a da janela; a primeira receita do item é a usada na compra em cadeia.
+struct s_recipe {
+	t_itemid item;
+	uint32 zeny;
+	struct { t_itemid id; int32 amount; } need[2];
+};
+constexpr s_recipe RECIPES[] = {
+	{ 1000325, 100000, { { 1000323, 3 }, { 720, 1 } } },        // Etel Skyblue Jewel (D)
+	{ 1000326, 200000, { { 1000323, 6 }, { 728, 1 } } },        // Etel Topaz (C)
+	{ 1000327, 300000, { { 1000323, 10 }, { 719, 1 } } },       // Etel Violet Jewel (B)
+	{ 1000328, 500000, { { 1000323, 15 }, { 1000321, 1 } } },   // Etel Amber (A)
+	{ 1000323, 100000, { { 1000322, 5 } } },                    // Etel Stone
+	{ 720, 6000, {} }, { 728, 4500, {} }, { 719, 6000, {} }, { 1000321, 45000, {} },
+	{ 1010, 200, {} }, { 1011, 1000, {} },                      // Phracon, Emveretarcon
+	{ 984, 0, { { 756, 5 } } }, { 984, 80000, {} },             // Oridecon
+	{ 985, 0, { { 757, 5 } } }, { 985, 80000, {} },             // Elunium
+	{ 6224, 50000, { { 984, 3 } } },                            // Bradium
+	{ 6223, 50000, { { 985, 3 } } }, { 6223, 50000, { { 6090, 1 } } },  // Carnium
+	{ 1000332, 10000, { { 1000322, 1 }, { 984, 1 } } },         // Etherdeocon
+	{ 1000331, 10000, { { 1000322, 1 }, { 985, 1 } } },         // Ethernium
+	{ 1000368, 50000, { { 1000322, 3 }, { 6224, 1 } } },        // Etel Bradium
+	{ 1000370, 50000, { { 1000322, 3 }, { 6223, 1 } } },        // Etel Carnium
+	{ 25729, 0, { { 25728, 20 } } }, { 25731, 0, { { 25730, 20 } } },  // Shadowdecon, Zelunium
+};
+constexpr int32 MAX_BUY = 10000;
+
+bool is_material(const item& it) {
+	return it.nameid != 0 && it.amount > 0 && it.equip == 0 && it.equipSwitch == 0 && it.expire_time == 0;
+}
+
+/// Conta de uma compra: o que sai da mochila, o que falta e o zeny.
+struct s_quote {
+	std::map<t_itemid, int64> have, use, lack;
+	int64 zeny = 0;
+};
+void quote(s_quote& q, const s_recipe& r, int64 n, bool chain) {
+	q.zeny += r.zeny * n;
+	for (const auto& need : r.need) {
+		if (need.id == 0)
+			continue;
+		int64 rest = need.amount * n;
+		const int64 take = std::min(q.have[need.id], rest);
+		q.have[need.id] -= take;
+		if (take > 0)
+			q.use[need.id] += take;
+		rest -= take;
+		const s_recipe* next = nullptr;
+		for (const s_recipe& other : RECIPES)
+			if (chain && next == nullptr && other.item == need.id)
+				next = &other;
+		if (rest > 0 && next != nullptr)
+			quote(q, *next, rest, chain);
+		else if (rest > 0)
+			q.lack[need.id] += rest;
+	}
+}
+
+/// Motivo para não comprar; vazio = pode.
+std::string refusal(map_session_data* sd, const s_recipe& r, int32 n, const s_quote& q) {
+	const std::shared_ptr<item_data> id = item_db.find(r.item);
+	if (id == nullptr)
+		return "Item desconhecido.";
+	if (!q.lack.empty())
+		return "Faltam materiais.";
+	if (q.zeny > static_cast<int64>(sd->status.zeny))
+		return "Zeny insuficiente.";
+	int64 weight = static_cast<int64>(sd->weight) + static_cast<int64>(id->weight) * n;
+	for (const auto& [need, amount] : q.use)
+		if (const std::shared_ptr<item_data> data = item_db.find(need); data != nullptr)
+			weight -= amount * data->weight;
+	if (weight > sd->max_weight)
+		return "Peso demais para carregar.";
+	const char add = pc_checkadditem(sd, r.item, n);
+	if (add == CHKADDITEM_OVERAMOUNT || (add == CHKADDITEM_NEW && pc_inventoryblank(sd) < id->inventorySlotNeeded(n)))
+		return "Sem espaço na mochila.";
+	return "";
+}
+
+/// list: receitas e estoque. quote e buy: <receita> <quantidade> <cadeia>; buy repete zeny e estoque do item, e recusa se mudaram.
+std::string shop(map_session_data* sd, std::istringstream& in, const std::string& verb) {
+	std::map<t_itemid, int64> have, kafra;
+	for (const s_recipe& r : RECIPES) {
+		have[r.item] = 0;
+		for (const auto& need : r.need)
+			if (need.id != 0)
+				have[need.id] = 0;
+	}
+	kafra = have;
+	for (const item& it : sd->inventory.u.items_inventory)
+		if (is_material(it) && have.count(it.nameid))
+			have[it.nameid] += it.amount;
+	for (const item& it : sd->storage.u.items_storage)  // só a página 1, que fica na memória
+		if (is_material(it) && kafra.count(it.nameid))
+			kafra[it.nameid] += it.amount;
+	auto pairs = [](const std::map<t_itemid, int64>& list) {
+		std::string out;
+		for (const auto& [id, n] : list)
+			out += (out.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(n);
+		return "{" + out + "}";
+	};
+	if (verb == "shop") {
+		std::string ways;
+		for (const s_recipe& r : RECIPES) {
+			ways += (ways.empty() ? "[" : ",[") + std::to_string(r.item) + "," + std::to_string(r.zeny) + ",[";
+			for (const auto& need : r.need)
+				if (need.id != 0)
+					ways += (ways.back() == '[' ? "[" : ",[") + std::to_string(need.id) + "," + std::to_string(need.amount) + "]";
+			ways += "]]";
+		}
+		return "ok|{\"ways\":[" + ways + "],\"have\":" + pairs(have) + ",\"kafra\":" + pairs(kafra) + ",\"zeny\":" + std::to_string(sd->status.zeny) + "}";
+	}
+	size_t way = 0;
+	int32 n = 0, chain = 0;
+	in >> way >> n >> chain;
+	if (in.fail() || way >= std::size(RECIPES) || n < 1 || n > MAX_BUY)
+		return "err|Quantidade inválida.";
+	const s_recipe& r = RECIPES[way];
+	auto price = [&](int32 amount) {
+		s_quote q;
+		q.have = have;
+		quote(q, r, amount, chain != 0);
+		return q;
+	};
+	const s_quote q = price(n);
+	const std::string why = refusal(sd, r, n, q);
+	if (verb == "quote") {
+		int32 low = 0, high = MAX_BUY;  // maior quantidade possível
+		while (low < high) {
+			const int32 mid = (low + high + 1) / 2;
+			if (refusal(sd, r, mid, price(mid)).empty())
+				low = mid;
+			else
+				high = mid - 1;
+		}
+		return "ok|{\"zeny\":" + std::to_string(q.zeny) + ",\"use\":" + pairs(q.use) + ",\"lack\":" + pairs(q.lack) + ",\"max\":" + std::to_string(low) + ",\"ok\":" + (why.empty() ? "1" : "0") + "}";
+	}
+	int64 zeny = -1, stock = -1;
+	in >> zeny >> stock;
+	if (in.fail() || zeny != q.zeny || stock != have[r.item])
+		return "err|O preço ou a mochila mudou. Nada foi gasto.";
+	if (!why.empty())
+		return "err|" + why + " Nada foi gasto.";
+	if (q.zeny > 0 && pc_payzeny(sd, static_cast<int32>(q.zeny), LOG_TYPE_BARTER) != 0)
+		return "err|Zeny insuficiente. Nada foi gasto.";
+	for (const auto& [id, amount] : q.use) {
+		int64 rest = amount;
+		for (int32 i = 0; i < MAX_INVENTORY && rest > 0; ++i) {
+			const item& it = sd->inventory.u.items_inventory[i];
+			if (it.nameid != id || !is_material(it))
+				continue;
+			const int32 take = static_cast<int32>(std::min<int64>(rest, it.amount));
+			pc_delitem(sd, i, take, 0, 0, LOG_TYPE_BARTER);
+			rest -= take;
+		}
+	}
+	item made = {};
+	made.nameid = r.item;
+	made.identify = 1;
+	const bool added = pc_additem(sd, &made, n, LOG_TYPE_BARTER) == ADDITEM_SUCCESS;
+	if (!added)
+		ShowError("Midgard: compra de %d x %u (CID %u) paga e não entregue.\n", n, r.item, sd->status.char_id);
+	s_event e;
+	e.operation_id = new_operation_id("shop", sd->status.char_id);
+	e.event_type = "forge.buy";
+	e.source = MODULE;
+	fill_actor(e, sd);
+	e.payload = "{\"id\":" + std::to_string(r.item) + ",\"n\":" + std::to_string(n) + ",\"zeny\":" + std::to_string(q.zeny) + ",\"use\":" + pairs(q.use) + ",\"added\":" + (added ? "1}" : "0}");
+	value_save(sd, std::move(e));
+	return added ? "ok|" + std::to_string(n) : "err|O item não entrou na mochila; a compra ficou no log do servidor.";
+}
 
 /// Mapa de monstros que aceita teleporte. GM com permissão vai a qualquer um, como no @warp.
 bool can_visit(map_session_data* sd, const std::string& name) {
@@ -562,37 +729,27 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "ok|{\"kind\":" + std::to_string(kind) + ",\"values\":" + (kind != KIND_NONE ? bonus_json(kind) : "[]") + "}";
 	} else if (verb == "src")
 		out = sources(sd, in);
+	else if (verb == "shop" || verb == "quote")
+		out = shop(sd, in, verb);
 	else if (verb == "cfg" || verb == "cfgset")
 		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "cfg" ? settings() : change_settings(sd, in);
 	else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
 		out = "err|Feche armazém, loja, troca, correio ou conversa com NPC. Nada foi gasto.";
-	if (out.empty() && (verb == "go" || verb == "npc")) {
+	if (out.empty() && verb == "go") {
 		std::string name;
-		size_t seller = 0;
-		int16 x = 0, y = 0;
-		bool allowed = false;
-		if (verb == "go") {
-			in >> name;
-			allowed = can_visit(sd, name);
-		} else if (in >> seller && seller < std::size(SELLERS)) {
-			name = SELLERS[seller].map;
-			x = SELLERS[seller].x;
-			y = SELLERS[seller].y;
-			const int16 m = map_mapname2mapid(name.c_str());
-			allowed = m >= 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE)) && map_search_freecell(nullptr, m, &x, &y, 2, 2, 1) != 0;
-		}
+		in >> name;
 		if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
 			out = "err|Não é possível se teleportar deste mapa.";
-		else if (!allowed)
+		else if (!can_visit(sd, name))
 			out = "err|Esse mapa não aceita teleporte.";
 		else {
 			ui_reply(fd, req.c_str(), "ok|1");  // antes: a troca de mapa pode engolir a resposta
-			if (pc_setpos(sd, map_id2index(map_mapname2mapid(name.c_str())), x, y, CLR_TELEPORT) != SETPOS_OK)
+			if (pc_setpos(sd, map_id2index(map_mapname2mapid(name.c_str())), 0, 0, CLR_TELEPORT) != SETPOS_OK)
 				clif_displaymessage(fd, "Forja: não foi possível teleportar.");
 			return 0;
 		}
 	} else if (out.empty())
-		out = verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
+		out = verb == "buy" ? shop(sd, in, verb) : verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

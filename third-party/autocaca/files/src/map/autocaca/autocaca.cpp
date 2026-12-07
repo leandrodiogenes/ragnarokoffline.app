@@ -4230,6 +4230,7 @@ void mvph_step(t_tick now) {
 		// fase 0: algum MVP da lista vivo (ou nascendo em 30 s)?
 		const std::vector<int32> want = parse_ids(cfg_str(sd, "mvp.lista"));
 		const MvpSpawn* best = nullptr;
+		const MvpSpawn* same_alive = nullptr;
 		int64 best_due = 0, next_due = 0;
 		const MvpSpawn* next = nullptr;
 		const std::vector<MvpSpawn> all = mvp_spawns();
@@ -4240,6 +4241,8 @@ void mvph_step(t_tick now) {
 			if (sk != h.skip.end() && DIFF_TICK(sk->second, now) > 0)
 				continue;
 			const int64 due = mvp_due(sp);
+			if (sp.mob == h.cur.mob && due <= unix && mvp_alive(map_mapname2mapid(sp.map.c_str()), sp.mob))
+				same_alive = &sp;
 			if (due <= unix + 30) {
 				if (best == nullptr || due < best_due) {
 					best = &sp;
@@ -4250,8 +4253,8 @@ void mvph_step(t_tick now) {
 				next_due = due;
 			}
 		}
-		if (best != nullptr) {
-			mvph_go(sd, h, *best, now);
+		if (same_alive != nullptr || best != nullptr) {
+			mvph_go(sd, h, *(same_alive != nullptr ? same_alive : best), now);
 			++it;
 			continue;
 		}
@@ -4515,9 +4518,26 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		}
 		std::vector<int32> ids = parse_ids(cfg_str(sd, "mvp.lista"));
 		ids.erase(std::remove(ids.begin(), ids.end(), mob), ids.end());
-		if (on != 0 && ids.size() < 60)
+		if (on != 0 && ids.size() < static_cast<size_t>(MAX_IGNORE))
 			ids.push_back(mob);
 		cfg_put_str(sd, "mvp.lista", join_ids(ids));
+		ui_reply(sd, req, mvph_reply(sd));
+	} else if (strcmp(verb, "mvph-lista") == 0) {
+		std::vector<int32> ids = parse_ids(rest);
+		if (ids.empty()) {
+			ui_reply(sd, req, "erro|lista de MVPs invalida");
+			return 0;
+		}
+		for (int32 id : ids) {
+			if (mob_db.find(id) == nullptr) {
+				ui_reply(sd, req, "erro|MVP invalido");
+				return 0;
+			}
+		}
+		cfg_put_str(sd, "mvp.lista", join_ids(ids));
+		ui_reply(sd, req, mvph_reply(sd));
+	} else if (strcmp(verb, "mvph-limpar") == 0) {
+		cfg_put_str(sd, "mvp.lista", "");
 		ui_reply(sd, req, mvph_reply(sd));
 	} else if (strcmp(verb, "mvph-opt") == 0) {
 		int32 mx = 3, modo = 0;

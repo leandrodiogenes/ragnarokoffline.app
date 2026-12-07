@@ -540,7 +540,7 @@ function drawList() {
 			q.addEventListener('click', event => { event.stopPropagation(); filaAsk(`fila-set ${index} ${pos >= 0 ? 0 : 1}`); });
 			card.append(q);
 		}
-		if (state.tp && !completedDaily) {
+		if (state.tp) {
 			const go = el('span', 'cw-card-go', '➜');
 			go.title = `Ir caçar em ${mapName(h.map)}${state.tpCost ? ` (${fmt(state.tpCost)}z)` : ''}`;
 			go.addEventListener('click', event => { event.stopPropagation(); doWarp(tab, index, h); });
@@ -692,7 +692,7 @@ function drawDetail() {
 
 	// Ações
 	const actions = $('.cw-detail-actions');
-	if (state.tp && !(selected.tab === 'active' && selected.index >= 60)) {
+	if (state.tp) {
 		const go = el('button', 'cw-btn go', state.tpCost ? `Ir caçar (${fmt(state.tpCost)}z)` : 'Ir caçar');
 		go.title = `Teleporta para ${mapName(h.map)}`;
 		go.addEventListener('click', () => doWarp(selected.tab, selected.index, h));
@@ -1257,6 +1257,7 @@ const mvpPrefs = Preferences.get('CacadasMvp', { fav: [], notify: 'all', trackHi
 if (!Array.isArray(mvpPrefs.fav)) mvpPrefs.fav = [];
 function isFav(mob) { return mvpPrefs.fav.includes(mob); }
 function toggleFav(mob) {
+	if (isFav(mob) && mvpPrefs.fav.length === 1) saveMtPosition();
 	mvpPrefs.fav = isFav(mob) ? mvpPrefs.fav.filter(x => x !== mob) : [...mvpPrefs.fav, mob];
 	mvpPrefs.save?.();
 	CacadasMvpTracker.update();
@@ -1395,6 +1396,14 @@ function drawMvphBar(list) {
 	go.title = 'Vai atrás do MVP marcado que estiver vivo (ou nascendo em 30 s); sem nenhum, grinda no mapa de fallback ou espera.';
 	go.addEventListener('click', () => mvphAsk(mvph.on ? 'mvph-parar' : 'mvph-iniciar', mvph.on ? 'Caça de MVPs desligada.' : 'Caça de MVPs ligada.'));
 	bar.append(modo, lim, go);
+	const spawnIds = mvpData.list.filter(m => m.maps.length).map(m => m.mob);
+	const all = el('button', 'cw-btn small', 'Marcar todos com spawn');
+	all.disabled = !spawnIds.length || spawnIds.every(id => mvph.ids.includes(id));
+	all.addEventListener('click', () => mvphAsk(`mvph-lista ${spawnIds.join(',')}`, `${spawnIds.length} MVPs com spawn marcados.`));
+	const clear = el('button', 'cw-btn small', 'Desmarcar todos');
+	clear.disabled = !mvph.ids.length;
+	clear.addEventListener('click', () => mvphAsk('mvph-limpar', 'MVPs desmarcados.'));
+	bar.append(all, clear);
 	list.append(bar);
 }
 
@@ -1652,7 +1661,7 @@ function askGoMode(h, slot) {
 		const box = el('div', 'cw-go-box');
 		box.append(el('h4', '', `Ir caçar em ${mapName(h.map)}`));
 		const mobs = h.type === 2 ? 'qualquer monstro do mapa' : h.objectives.map(o => mobName(o.id)).join(', ');
-		box.append(el('p', 'cw-go-sub', `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' Caçada ainda não aceita: o bot não para sozinho.'}`));
+		box.append(el('p', 'cw-go-sub', `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' O bot não para sozinho nesta caçada.'}`));
 		const done = value => { shade.remove(); resolve(value); };
 		for (const [key, label, hint] of GO_MODES) {
 			const b = el('button', `cw-go-opt${key === position.goMode ? ' last' : ''}`);
@@ -1672,7 +1681,8 @@ function askGoMode(h, slot) {
 async function doWarp(whichTab, index, h) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }
 	const weeklyActive = whichTab === 'active' && index >= 50 && index < 60;
-	const slot = whichTab === 'active' ? index : whichTab === 'week' && h.wstate >= 1 && h.wstate <= 3 ? 50 + index : -1;
+	const completedDaily = whichTab === 'active' && index >= 60;
+	const slot = whichTab === 'active' && !completedDaily ? index : whichTab === 'week' && h.wstate >= 1 && h.wstate <= 3 ? 50 + index : -1;
 	const mode = await askGoMode(h, slot);
 	if (!mode) return;
 	if (mode !== 'manual') {
@@ -1687,7 +1697,9 @@ async function doWarp(whichTab, index, h) {
 	}
 	message('Teleportando...');
 	try {
-		const p = String(await ask(CMD, `warp ${whichTab === 'board' ? 'b' : whichTab === 'week' || weeklyActive ? 'w' : 'a'} ${weeklyActive ? index - 50 : index}`, 8000)).split('|');
+		const where = whichTab === 'board' ? 'b' : whichTab === 'week' || weeklyActive ? 'w' : completedDaily ? 'd' : 'a';
+		const warpIndex = weeklyActive ? index - 50 : completedDaily ? index - 60 : index;
+		const p = String(await ask(CMD, `warp ${where} ${warpIndex}`, 8000)).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível teleportar.');
 		// A janela fica aberta (keepOpen) e volta sozinha quando o mapa carregar.
 		message(`Boa caçada em ${mapName(h.map)}!`, 'ok');
@@ -2146,7 +2158,18 @@ CacadasMvpTracker.init = function () {
 	box.addEventListener('mouseenter', () => { mtHover = true; });
 	box.addEventListener('mouseleave', () => { mtHover = false; this.update(); });
 };
+function saveMtPosition() {
+	const host = CacadasMvpTracker._host;
+	if (!host || host.style.display === 'none') return;
+	const x = parseFloat(host.style.left), y = parseFloat(host.style.top);
+	if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+	mvpPrefs.x = x;
+	mvpPrefs.y = y;
+	mvpPrefs.save?.();
+}
+CacadasMvpTracker.onDragStop = (_event, { moved, cancelled }) => { if (moved && !cancelled) saveMtPosition(); };
 CacadasMvpTracker.setHidden = function (hidden) {
+	if (hidden) saveMtPosition();
 	mvpPrefs.trackHidden = !!hidden;
 	mvpPrefs.save?.();
 	this.update();
@@ -2215,9 +2238,7 @@ CacadasMvpTracker.onRemove = function () {
 	Renderer.stop(renderMtSprites);
 	clearInterval(mtClock);
 	clearInterval(mtPoll);
-	mvpPrefs.x = this._host.offsetLeft;
-	mvpPrefs.y = this._host.offsetTop;
-	mvpPrefs.save?.();
+	saveMtPosition();
 };
 
 /** Abre a janela na semanal do slot (clique no rastreador). */

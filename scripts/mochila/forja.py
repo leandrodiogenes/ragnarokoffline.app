@@ -13,8 +13,7 @@ def apply(root: Path, rb: Path):
     for suffix in ("js", "html", "css"):
         name = f"ForjaWindow.{suffix}"
         shutil.copyfile(root / "patches" / name, dst / name)
-    for name in ("ForjaFontes.js", "ForjaConta.js"):
-        shutil.copyfile(root / "patches" / name, dst / name)
+    shutil.copyfile(root / "patches/ForjaConta.js", dst / "ForjaConta.js")
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
     for file, edits in {
         "src/Engine/MapEngine.js": [

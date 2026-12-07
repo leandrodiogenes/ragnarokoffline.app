@@ -15,7 +15,11 @@
 //     -> ok|{"spots":[[mapa,chance média por abate em 0,001%,monstros no mapa,dá para teleportar,
 //                     [[monstro,nível,chance em 0,001%,qtd,"nome"]]]],"have":n,"level":nível do personagem}
 //   @forgeui <req> go <mapa>  -> ok|1 e teleporta. Só mapas com monstros, com as travas de teleporte das Caçadas.
-//   @forgeui <req> npc <n>    -> idem, para o lado do vendedor n de SELLERS (mesma ordem do ForjaFontes.js).
+//   @forgeui <req> shop       -> ok|{"ways":[[item,zeny,[[ingrediente,qtd]]]],"have":{item:mochila},"kafra":{item:página 1},"zeny":n}
+//   @forgeui <req> quote <receita> <qtd> <cadeia 0|1>
+//     -> ok|{"zeny":total,"use":{sai da mochila},"lack":{falta},"max":maior quantidade possível,"ok":0|1}
+//        Cadeia: fabrica também os ingredientes que faltam, pela primeira receita de cada um.
+//   @forgeui <req> buy <receita> <qtd> <cadeia> <zeny> <estoque atual do item>  -> ok|qtd. Repetir o pedido é recusado.
 //   Só GM nível 99:
 //   @forgeui <req> cfg        -> ok|{"now":{chave:valor},"def":{chave:padrão},"native":{grupo:[zeny de +1 a +20]}}
 //   @forgeui <req> cfgset <chave>=<valor>,...
