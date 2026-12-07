@@ -8,12 +8,12 @@ import Preferences from 'Core/Preferences.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
-import { itemName, resetGrades, setGrade } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import { itemName, resetGrades, setEnchantText, setGrade } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { followLock, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { LEVELS, PIECES, SHADOW, bonusText, climb, step, tries } from './ForjaConta.js';
+import { ENCHANTS, LEVELS, PIECES, SHADOW, bonusText, climb, enchantText, step, tries } from './ForjaConta.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
@@ -63,11 +63,18 @@ function shape(raw) {
 		const item = real || { ITID: id, IsIdentified: 1, RefiningLevel: refine, enchantgrade: grade ? tier : 0, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
 		return { uid, id, index, ores, equip, refine, chance, failures, inc, ore, zeny, dust, tier, min, kind, band, grade, item, real, locked: !!(real && followLock(real)) };
 	};
+	const makeEnchant = ([i, uid, id, equip, refine, level, cards, piece, band, free, lines]) => {
+		const index = i + INDEX, found = equip ? worn(index) : bag(index), real = found?.ITID === id ? found : null;
+		const item = real || { ITID: id, IsIdentified: 1, RefiningLevel: refine, enchantgrade: level, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
+		const all = lines.map(([line, spot, now, chance, failures, inc, dust, zeny]) => ({ line, spot, now, chance, failures, inc, dust, zeny }));
+		return { uid, id, index, equip, refine, level, cards, band, free, item, real, lines: all, own: all.filter(l => l.now), failures: all.some(l => l.failures), locked: !!(real && followLock(real)) };
+	};
 	const sort = (a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR');
-	return { ...raw, refine: raw.gear.map(make(false)).sort(sort), grade: raw.grades.map(make(true)).sort(sort) };
+	return { ...raw, refine: raw.gear.map(make(false)).sort(sort), grade: raw.grades.map(make(true)).sort(sort),
+		enchant: raw.ench.gear.map(makeEnchant).sort((a, b) => !!b.level - !!a.level || sort(a, b)) };
 }
 /** Itens da aba aberta (Refino ou Grade). */
-const gears = () => prefs.tab === 'shop' ? [] : data?.[prefs.tab === 'grade' ? 'grade' : 'refine'] || [];
+const gears = () => prefs.tab === 'shop' ? [] : prefs.tab === 'enchant' ? data?.enchant || [] : data?.[prefs.tab === 'grade' ? 'grade' : 'refine'] || [];
 const current = () => gears().find(g => g.uid === picked) || null;
 const goal = g => g.grade ? `grade ${GRADES[g.tier + 1]}` : `+${g.refine + 1}`;
 
@@ -79,10 +86,11 @@ async function refresh() {
 	try {
 		const raw = await request('list');
 		raw.shop = await request('shop');
+		raw.ench = !data || prefs.tab === 'enchant' ? await request('elist') : data.ench;   // lista grande: só na aba dela
 		if (mine !== epoch) return;
 		if (!data) setMessage('');
 		data = shape(raw);
-		if (![...data.refine, ...data.grade].some(g => g.uid === picked)) picked = '';
+		if (![...data.refine, ...data.grade, ...data.enchant].some(g => g.uid === picked)) picked = '';
 	} catch (error) {
 		if (mine !== epoch) return;
 		setMessage(error.message, 'error');
@@ -138,11 +146,70 @@ async function refine() {
 }
 
 /** Grade custa caro e zera o refino: cada tentativa é confirmada. */
-function askGrade(gear) {
-	$('.fj-confirm-title').textContent = `Tentar ${goal(gear)}?`;
-	$('.fj-confirm-text').textContent = `${itemName(gear.item)}: ${pct(gear.chance)} de chance. Gasta ${fmt(gear.ores)}x ${itemName(plain(gear.ore))}, ${fmt(gear.dust)} de Essence Dust e ${fmt(gear.zeny)} zeny.`;
+const askGrade = gear => confirm(`Tentar ${goal(gear)}?`, `${itemName(gear.item)}: ${pct(gear.chance)} de chance. Gasta ${fmt(gear.ores)}x ${itemName(plain(gear.ore))}, ${fmt(gear.dust)} de Essence Dust e ${fmt(gear.zeny)} zeny.`,
+	'Se der certo, o refino volta para +0. Cartas, afixos, Selo e encantamentos continuam.', 'Tentar', refine);
+let onYes = null;
+function confirm(title, text, warn, yes, fn) {
+	$('.fj-confirm-title').textContent = title;
+	$('.fj-confirm-text').textContent = text;
+	$('.fj-confirm-warn').textContent = warn;
+	$('.fj-confirm-yes').textContent = yes;
+	onYes = fn;
 	$('.fj-confirm').hidden = false;
 	$('.fj-confirm-no').focus();
+}
+
+// ---------------------------------------------------------------- Encantamento
+const SPOTS = 2;   // grade D libera um, C libera dois (forge.cpp)
+/** Sobe, põe, troca (from = posição) ou remove (line = null). O servidor confere tudo de novo. */
+async function enchant(gear, line, from) {
+	if (busy) return;
+	busy = true;
+	draw();
+	const old = gear.own.find(l => l.spot === from), target = line && (line.now || 0) + 1, head = `${gear.uid} ${gear.id} ${gear.cards.join('.')} ${from}`;
+	try {
+		const follow = gear.real && followLock(gear.real);
+		const r = await request(line ? `etry ${head} ${line.line} ${target} ${line.failures} ${line.chance} ${line.dust} ${line.zeny}` : `erem ${head} ${data.ench.remove}`);
+		if (r.hit && follow) {
+			await new Promise(done => setTimeout(done, 80));   // o item volta para a mochila ou para o corpo
+			const now = gear.equip ? worn(gear.index) || bag(gear.index) : bag(gear.index);
+			if (now) follow(now);
+		}
+		const what = line ? ENCHANTS[line.line][2][target - 1] : ENCHANTS[old.line][0];
+		setMessage(!line ? `Removido: ${what}.` : r.hit ? `Encantado: ${what}.` : 'Falhou. Nada foi perdido na peça e a próxima chance aumentou.', r.hit ? 'good' : '');
+	} catch (error) { setMessage(error.message, 'error'); }
+	busy = false;
+	if (win.__active) await refresh();
+}
+function drawEnchant() {
+	const gear = current(), box = $('.fj-right');
+	if (!gear) { box.replaceChildren(el('div', 'fj-empty', 'Escolha um equipamento com grade à esquerda. A grade D libera um encantamento e a C, dois.')); return; }
+	const head = el('h3'), limit = Math.min(gear.level, SPOTS), room = gear.own.length < limit && gear.free;
+	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
+	const why = !gear.level ? 'Suba esta peça para a grade D na aba Grade para liberar o primeiro encantamento.'
+		: `Grade ${GRADES[gear.level]}: ${limit === 1 ? '1 encantamento' : `${limit} encantamentos`}, até o nível ${gear.level}. Faixa ${TIERS[gear.band]}.`;
+	const out = [head, el('div', `fj-note${gear.level ? '' : ' warn'}`, why)];
+	if (gear.level && gear.own.length < limit && !gear.free) out.push(el('div', 'fj-note warn', 'Sem posição livre: cartas, Selo e encantamentos dividem 4 posições.'));
+	for (const l of gear.lines) {
+		const [name, , texts] = ENCHANTS[l.line], row = el('div', `fj-line${l.now ? ' on' : ''}`), info = el('div', 'fj-name', l.now ? texts[l.now - 1] : name), acts = el('span', 'fj-travel');
+		const max = l.now >= 4, locked = l.now + 1 > gear.level, poor = data.dust < l.dust || data.zeny < l.zeny;
+		info.append(el('small', '', max ? 'Nível máximo' : `${l.now ? `Nível ${l.now}. ` : ''}Próximo: ${texts[l.now]}`));
+		if (!max && gear.level) info.append(el('small', locked ? 'warn' : poor ? 'bad' : '', locked ? `Precisa de grade ${GRADES[l.now + 1]}` : `${pct(l.chance)} · ${fmt(l.dust)} Dust · ${fmt(l.zeny)} zeny${l.failures ? ` · ${fmt(l.failures)} ${l.failures === 1 ? 'falha' : 'falhas'}` : ''}`));
+		const add = (text, fn, off) => { const b = btn(text, fn); b.disabled = busy || off; acts.append(b); return b; };
+		if (l.now && !max) add('Subir', () => enchant(gear, l, l.spot), locked || poor);
+		else if (!l.now && room) add('Encantar', () => enchant(gear, l, -1), poor);
+		else if (!l.now && gear.level) gear.own.forEach(o => {
+			const b = add(gear.own.length > 1 ? `Trocar ${ENCHANTS[o.line][0]}` : 'Trocar', () => confirm(`Trocar ${ENCHANTS[o.line][0]} por ${name}?`,
+				`${pct(l.chance)} de chance. Gasta ${fmt(l.dust)} de Essence Dust e ${fmt(l.zeny)} zeny.`, `Você perde "${ENCHANTS[o.line][2][o.now - 1]}" (nível ${o.now}) e começa do nível 1.`, 'Trocar', () => enchant(gear, l, o.spot)), poor);
+			b.title = `Tira ${ENCHANTS[o.line][2][o.now - 1]}`;
+		});
+		if (l.now) add('Remover', () => confirm(`Remover ${name}?`, `Custa ${fmt(data.ench.remove)} zeny.`, `Você perde "${texts[l.now - 1]}" e o que gastou nele.`, 'Remover', () => enchant(gear, null, l.spot)), data.zeny < data.ench.remove);
+		row.append(info, acts);
+		out.push(row);
+	}
+	const top = box.scrollTop;
+	box.replaceChildren(...out);
+	box.scrollTop = top;
 }
 
 // ---------------------------------------------------------------- desenho
@@ -151,13 +218,15 @@ function drawGear() {
 	const rows = gears().filter(g => (prefs.filter === 'all' || (prefs.filter === 'worn' && g.equip) || (prefs.filter === 'bag' && !g.equip) || (prefs.filter === 'count' && g.failures))
 		&& (!text || itemName(g.item).toLowerCase().includes(text)));
 	const top = $('.fj-gear').scrollTop;
+	const enchanting = prefs.tab === 'enchant';
 	$('.fj-gear').replaceChildren(...(rows.length ? rows.map(g => {
 		const row = el('button', `fj-row${g.uid === picked ? ' on' : ''}`), name = el('div', 'fj-name', itemName(g.item));
-		name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.grade ? `+${g.refine}, ${GRADES[g.tier]} → ${goal(g)}` : `+${g.refine} → +${g.refine + 1}`}: ${g.refine < g.min ? `precisa de +${g.min}` : pct(g.chance)}${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
+		if (enchanting) name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.level ? `Grade ${GRADES[g.level]}` : 'Sem grade'}${g.own.map(l => ` · ${ENCHANTS[l.line][2][l.now - 1]}`).join('')}${g.locked ? ' · travado' : ''}`));
+		else name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.grade ? `+${g.refine}, ${GRADES[g.tier]} → ${goal(g)}` : `+${g.refine} → +${g.refine + 1}`}: ${g.refine < g.min ? `precisa de +${g.min}` : pct(g.chance)}${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
 		row.append(ItemSlot.create(g.item), name);
 		row.addEventListener('click', () => { picked = g.uid; draw(); });
 		return row;
-	}) : [el('div', 'fj-empty', data ? prefs.tab === 'grade' ? 'Nenhum equipamento aceita grade neste filtro. Acessório, shadow, visual e peça sem refino não têm grade.' : 'Nenhum equipamento refinável neste filtro.' : 'Sem dados.')]));
+	}) : [el('div', 'fj-empty', data ? enchanting ? 'Nenhum equipamento aceita encantamento neste filtro.' : prefs.tab === 'grade' ? 'Nenhum equipamento aceita grade neste filtro. Acessório, shadow, visual e peça sem refino não têm grade.' : 'Nenhum equipamento refinável neste filtro.' : 'Sem dados.')]));
 	$('.fj-gear').scrollTop = top;
 }
 function costRow(label, have, need, item = null) {
@@ -414,6 +483,7 @@ const KINDS = { armor1: 'Armadura nível 1', armor2: 'Armadura nível 2', weapon
 const TIER_FIELDS = [['tier', 'Chance %', 1, 1000], ['tzeny', 'Zeny %', 0, 10000], ['tore', 'Minérios por tentativa', 1, 1000], ['tdust', 'Dust %', 0, 10000]];
 const LEVEL_FIELDS = [['base', 'Chance base %', 0, 100], ['inc', 'Soma por falha %', 0, 100], ['ore', 'Minérios (x)', 1, 1000], ['dust', 'Dust', 0, 100000]];
 const GRADE_FIELDS = [['gmin', 'Refino mínimo', 0, 20], ['gbase', 'Chance base %', 0, 100], ['ginc', 'Soma por falha %', 0, 100], ['gjewel', 'Joias', 0, 1000], ['gdust', 'Dust', 0, 1000000], ['gzeny', 'Zeny', 0, 999999999]];
+const ENCHANT_FIELDS = [['ebase', 'Chance base %', 0, 100], ['einc', 'Soma por falha %', 0, 100], ['edust', 'Dust', 0, 1000000], ['ezeny', 'Zeny', 0, 999999999]], REMOVE_FIELD = ['eremove', 'Remover', 0, 999999999];
 const BONUS_FIELDS = [['gk1a', 'Arma física: ATK %', 0, 100], ['gk1b', 'Arma física: HIT', 0, 1000], ['gk2a', 'Arma mágica: MATK %', 0, 100], ['gk2b', 'Arma mágica: conjuração variável -%', 0, 100],
 	['gk3a', 'Armadura: HP %', 0, 100], ['gk3b', 'Armadura: DEF', 0, 1000], ['gk4a', 'Escudo: dano físico e mágico recebido -%', 0, 50], ['gk5a', 'Capa: dano de todos os elementos -%', 0, 50],
 	['gk5b', 'Capa: FLEE', 0, 1000], ['gk6a', 'Botas: HP e SP %', 0, 100], ['gk7a', 'Capacete: todos os atributos', 0, 100]];
@@ -431,7 +501,7 @@ async function openConfig() {
 	showConfig(true);
 }
 const wrong = ([, , low, high], v) => !Number.isInteger(v) || v < low || v > high;
-const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS]), ...[...GRADE_FIELDS, ...BONUS_FIELDS].map(f => [f, 4])].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
+const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS]), ...[...GRADE_FIELDS, ...BONUS_FIELDS, ...ENCHANT_FIELDS].map(f => [f, 4]), [REMOVE_FIELD, 1]].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
 const changes = () => Object.keys(config.edit).filter(k => config.edit[k] !== config.now[k]);
 function field(f, n) {
 	const key = `${f[0]}_${n}`, input = el('input', f[3] > 999999 ? 'big' : '');
@@ -478,10 +548,15 @@ function drawConfig() {
 	bonus.open = !!$('.fj-config-body .fj-bonus')?.open;
 	bonus.append(el('summary', '', 'Bônus de grade do equipamento comum'), el('p', '', 'Total em cada grade. Não muda os itens que já têm grade no jogo. A chance usa o percentual da faixa do item.'),
 		grid(['Peça', 'D', 'C', 'B', 'A'], BONUS_FIELDS.map(f => [f[1], ...[1, 2, 3, 4].map(g => field(f, g))])));
+	const ench = el('details', 'fj-ench'), remove = el('div', 'fj-pick');
+	ench.open = !!$('.fj-config-body .fj-ench')?.open;
+	remove.append('Zeny para remover um encantamento:', field(REMOVE_FIELD, 1));
+	ench.append(el('summary', '', 'Encantamento'), el('p', '', 'A chance usa o percentual da faixa do item.'),
+		grid(['Nível', ...ENCHANT_FIELDS.map(f => f[1])], [1, 2, 3, 4].map(n => [`Nível ${n}`, ...ENCHANT_FIELDS.map(f => field(f, n))])), remove);
 	$('.fj-config-body').replaceChildren(
 		grid(['Faixa do item', ...TIER_FIELDS.map(f => f[1])], TIERS.slice(1).map((label, i) => [label, ...TIER_FIELDS.map(f => field(f, i + 1))])),
 		el('p', 'fj-note', 'Zeny % é sobre a tabela do jogo; Dust % e minérios, sobre a curva abaixo. 100 = sem mudança.'),
-		el('h4', '', 'Prévia'), pick, el('div', 'fj-preview'), levels, grades, bonus);
+		el('h4', '', 'Prévia'), pick, el('div', 'fj-preview'), levels, grades, bonus, ench);
 	drawPreview();
 }
 async function saveConfig() {
@@ -507,17 +582,18 @@ async function saveConfig() {
 function draw() {
 	if (!win.__active) return;
 	$('.fj-filter').value = prefs.filter;
-	root().querySelectorAll('.fj-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (['grade', 'shop'].includes(prefs.tab) ? prefs.tab : 'refine')));
+	root().querySelectorAll('.fj-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (['grade', 'enchant', 'shop'].includes(prefs.tab) ? prefs.tab : 'refine')));
 	$('.fj-filter').hidden = prefs.tab === 'shop';
 	$('.fj-admin').hidden = !data?.admin;
 	if (data) { $('.fj-dust').textContent = fmt(data.dust); $('.fj-zeny').textContent = fmt(data.zeny); }
 	if (prefs.tab === 'shop') { drawShopList(); drawShop(); return; }
 	drawGear();
-	drawDetail();
+	if (prefs.tab === 'enchant') drawEnchant(); else drawDetail();
 }
 
 win.setTransport = fn => { ask = fn; };
 // Tooltip de item com grade: bônus da Forja; null = grade nativa (a descrição do item já mostra).
+setEnchantText(enchantText);
 setGrade(async id => {
 	const r = await request(`bonus ${id}`);
 	return r.kind ? r.values.map(v => bonusText(r.kind, v)) : null;
@@ -546,9 +622,9 @@ win.init = function () {
 	$('.fj-help-done').addEventListener('click', () => { $('.fj-help-back').hidden = true; });
 	$('.fj-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.fj-recycle').addEventListener('click', () => UIManager.getComponent('ReciclagemWindow').openTab('gear'));
-	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); if (prefs.tab === 'shop') askQuote(); }));
+	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); if (prefs.tab === 'shop') askQuote(); else if (prefs.tab === 'enchant' && !busy) refresh(); }));
 	$('.fj-confirm-no').addEventListener('click', () => { $('.fj-confirm').hidden = true; });
-	$('.fj-confirm-yes').addEventListener('click', () => { $('.fj-confirm').hidden = true; refine(); });
+	$('.fj-confirm-yes').addEventListener('click', () => { $('.fj-confirm').hidden = true; onYes?.(); });
 	$('.fj-admin').addEventListener('click', openConfig);
 	$('.fj-config-cancel').addEventListener('click', () => showConfig(false));
 	$('.fj-config-default').addEventListener('click', () => { config.edit = { ...config.def }; drawConfig(); });

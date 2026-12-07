@@ -83,6 +83,8 @@ int32 find_gear(map_session_data* sd, std::istringstream& in) {
 	return now == cards && can_reequip(sd, i) ? i : -1;
 }
 
+}  // namespace
+
 /// Troca as cartas no próprio item. Vestido, sai e volta para a mesma posição.
 void write_cards(map_session_data* sd, int32 i, const std::map<int32, t_itemid>& changes) {
 	item& it = inv(sd, i);
@@ -99,6 +101,8 @@ void write_cards(map_session_data* sd, int32 i, const std::map<int32, t_itemid>&
 	if (equip && !pc_equipitem(sd, i, equip))
 		ShowWarning("Midgard: item %u (CID %u) não voltou para o corpo; ficou na mochila.\n", it.nameid, sd->status.char_id);
 }
+
+namespace {
 
 /// Cabe tudo na mochila? (cartas repetidas no mesmo item contam juntas)
 bool room_for(map_session_data* sd, const std::vector<t_itemid>& cards) {

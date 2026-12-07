@@ -24,6 +24,25 @@ export function bonusText(kind, values) {
 	const text = PIECES[kind].slice(1).map((f, i) => values[i] ? f(values[i]) : '').filter(Boolean).join(', ');
 	return text ? text[0].toUpperCase() + text.slice(1) : 'Sem bônus';
 }
+/** Encantamentos, na ordem do ENCHANTS em forge.cpp: [nome, itens do nível 1 ao 4, texto de cada nível]. */
+const each = (values, f) => values.map(f), stat = (name, id) => [name, [id, id + 1, id + 2, id + 4], each([2, 3, 4, 6], n => `${name} +${n}`)];
+export const ENCHANTS = [
+	['Dano físico', [4766, 4767, 4894, 4895], each([2, 3, 4, 5], n => `Dano físico +${n}%`)],
+	['Dano à distância', [4832, 4833, 4834, 4835], each([2, 4, 6, 8], n => `Dano à distância +${n}%`)],
+	['Dano crítico', [4863, 4864, 4865, 4866], each([1, 2, 3, 4], n => `Dano crítico +${2 + 2 * n}%, CRIT +${n}`)],
+	['Velocidade de ataque', [4869, 4872, 4873, 4881], each([4, 6, 8, 10], n => `Velocidade de ataque +${n}%`)],
+	['MATK', [4896, 4897, 4898, 4899], each([2, 3, 4, 5], n => `MATK +${n}%`)],
+	['Conjuração', [4815, 4814, 4813, 4812], each([1, 2, 3, 4], n => `MATK +${3 + 3 * n}, conjuração variável -${2 + 2 * n}%`)],
+	['HP máximo', [4862, 4867, 4868, 4900], each([2, 3, 4, 5], n => `HP máximo +${n}%`)],
+	['DEF', [4792, 4793, 4794, 4893], each([6, 9, 12, 15], n => `DEF +${n}`)],
+	['MDEF', [4787, 4788, 4789, 4790], each([4, 6, 8, 10], n => `MDEF +${n}`)],
+	stat('STR', 4701), stat('AGI', 4731), stat('VIT', 4741), stat('INT', 4711), stat('DEX', 4721), stat('LUK', 4751)
+];
+/** Texto do efeito de um item de encantamento da Forja, ou ''. */
+export function enchantText(id) {
+	for (const [, ids, texts] of ENCHANTS) if (ids.includes(id)) return texts[ids.indexOf(id)];
+	return '';
+}
 /** Tentativas em média e no máximo. Sem garantia possível (incremento 0): Infinity. */
 export function tries(chance, inc) {
 	if (chance >= 1000) return { mean: 1, max: 1 };

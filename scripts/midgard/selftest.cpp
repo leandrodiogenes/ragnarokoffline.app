@@ -438,6 +438,68 @@ void midgard_selftest() {
 	forge("133 buy 9 1 0 200 0");
 	sd->max_weight = limit;
 	check("loja: peso e quantidade invalidos recusados", total(1010) == 0 && total(1011) == 0 && sd->status.zeny == 288000);
+	// ---- Encantamento (DEC-17): arco 700024 (2 vagas, grade nativa, Selo na 3): sobra a posição 2
+	for (int32 i = 0; i < 30; ++i)
+		put(i, 0, 0, 0);
+	sd->status.zeny = 100000000;
+	pc_setaccountreg(sd, dust_var, 10000);
+	midgard::set_config_int("refine", "ebase_2", 0, "teste");
+	midgard::set_config_int("refine", "einc_2", 100, "teste");
+	put(0, 700024, 1, 8001);
+	item& eb = sd->inventory.u.items_inventory[0];
+	eb.card[0] = 4399;
+	eb.card[1] = 4117;
+	eb.card[3] = 59901;
+	eb.refine = 10;
+	eb.option[0].id = 1;
+	const std::string b0 = "8001 700024 4399.4117.0.59901 ";
+	forge("140 elist");
+	forge("141 etry " + b0 + "-1 1 1 0 1000 50 250000");
+	check("encantar: sem grade recusado", eb.card[2] == 0 && sd->status.zeny == 100000000);
+	eb.enchantgrade = 1;
+	forge("142 etry " + b0 + "-1 4 1 0 1000 50 250000");
+	check("encantar: linha de outra peca recusada", eb.card[2] == 0 && sd->status.zeny == 100000000);
+	forge("143 etry " + b0 + "-1 1 1 0 1000 50 250000");
+	check("encantar: nivel 1 e mantem cartas, Selo, refino e afixo", eb.card[0] == 4399 && eb.card[1] == 4117 && eb.card[2] == 4832 && eb.card[3] == 59901 && eb.refine == 10 && eb.option[0].id == 1
+		&& eb.enchantgrade == 1 && sd->status.zeny == 99750000 && pc_readaccountreg(sd, dust_var) == 9950);
+	forge("144 etry " + b0 + "-1 1 1 0 1000 50 250000");
+	check("encantar: pedido repetido nao cobra", sd->status.zeny == 99750000);
+	const std::string b1 = "8001 700024 4399.4117.4832.59901 ";
+	forge("145 etry " + b1 + "2 1 2 0 0 100 500000");
+	check("encantar: nivel acima da grade recusado", eb.card[2] == 4832 && sd->status.zeny == 99750000);
+	eb.enchantgrade = 2;
+	forge("146 etry " + b1 + "-1 0 1 0 1000 50 250000");
+	check("encantar: sem posicao livre recusado", eb.card[2] == 4832 && sd->status.zeny == 99750000);
+	forge("147 etry " + b1 + "3 0 1 0 1000 50 250000");
+	forge("148 erem " + b1 + "3 100000");
+	forge("149 erem " + b1 + "1 100000");
+	check("encantar: Selo e carta nunca sao alterados", eb.card[3] == 59901 && eb.card[1] == 4117 && sd->status.zeny == 99750000);
+	forge("150 elist");
+	forge("151 etry " + b1 + "2 1 2 0 0 100 500000");
+	check("encantar: falha preserva e cobra", eb.card[2] == 4832 && sd->status.zeny == 99250000 && pc_readaccountreg(sd, dust_var) == 9850);
+	forge("152 etry " + b1 + "2 0 1 0 1000 50 250000");
+	check("encantar: trocar de linha recomeca no nivel 1", eb.card[2] == 4766 && sd->status.zeny == 99000000);
+	forge("153 erem 8001 700024 4399.4117.4766.59901 2 100000");
+	check("encantar: remove so o encantamento", eb.card[2] == 0 && eb.card[3] == 59901 && eb.card[0] == 4399 && sd->status.zeny == 98900000);
+	// Capacete comum de 1 vaga: dois encantamentos, sem repetir a linha
+	wear(EQI_HEAD_TOP, 1, EQP_HEAD_TOP, false, [](const item_data& d) { return d.type == IT_ARMOR && d.equip == EQP_HEAD_TOP && d.slots == 1; });
+	for (int32 i = 0; i < EQI_MAX; ++i)
+		sd->equip_index[i] = -1;
+	item& hat = sd->inventory.u.items_inventory[1];
+	hat.equip = 0;
+	hat.unique_id = 8002;
+	hat.enchantgrade = 2;
+	const std::string h0 = "8002 " + std::to_string(hat.nameid);
+	forge("160 etry " + h0 + " 0.0.0.0 -1 9 1 0 1000 50 250000");
+	forge("161 etry " + h0 + " 0.0.0.4701 -1 9 1 0 1000 50 250000");
+	check("encantar: linha repetida recusada", hat.card[3] == 4701 && hat.card[2] == 0);
+	forge("162 etry " + h0 + " 0.0.0.4701 -1 13 1 0 1000 50 250000");
+	forge("163 etry " + h0 + " 0.0.4721.4701 -1 14 1 0 1000 50 250000");
+	check("encantar: no maximo dois por peca", hat.card[3] == 4701 && hat.card[2] == 4721 && hat.card[1] == 0 && hat.card[0] == 0);
+	put(2, 450270, 1, 8003);
+	sd->inventory.u.items_inventory[2].enchantgrade = 4;
+	forge("164 etry 8003 450270 0.0.0.0 -1 6 1 0 1000 50 250000");
+	check("encantar: peca com encantamento oficial recusada", sd->inventory.u.items_inventory[2].card[3] == 0);
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

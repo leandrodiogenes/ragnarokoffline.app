@@ -1399,7 +1399,7 @@ function drawMvphBar(list) {
 	const spawnIds = mvpData.list.filter(m => m.maps.length).map(m => m.mob);
 	const all = el('button', 'cw-btn small', 'Marcar todos com spawn');
 	all.disabled = !spawnIds.length || spawnIds.every(id => mvph.ids.includes(id));
-	all.addEventListener('click', () => mvphAsk(`mvph-lista ${spawnIds.join(',')}`, `${spawnIds.length} MVPs com spawn marcados.`));
+	all.addEventListener('click', () => mvphAsk('mvph-todos', `${spawnIds.length} MVPs com spawn marcados.`));
 	const clear = el('button', 'cw-btn small', 'Desmarcar todos');
 	clear.disabled = !mvph.ids.length;
 	clear.addEventListener('click', () => mvphAsk('mvph-limpar', 'MVPs desmarcados.'));

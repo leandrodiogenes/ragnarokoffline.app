@@ -4522,17 +4522,11 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 			ids.push_back(mob);
 		cfg_put_str(sd, "mvp.lista", join_ids(ids));
 		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-lista") == 0) {
-		std::vector<int32> ids = parse_ids(rest);
-		if (ids.empty()) {
-			ui_reply(sd, req, "erro|lista de MVPs invalida");
-			return 0;
-		}
-		for (int32 id : ids) {
-			if (mob_db.find(id) == nullptr) {
-				ui_reply(sd, req, "erro|MVP invalido");
-				return 0;
-			}
+	} else if (strcmp(verb, "mvph-todos") == 0) {
+		std::vector<int32> ids;
+		for (const MvpSpawn& sp : mvp_spawns()) {
+			if (std::find(ids.begin(), ids.end(), sp.mob) == ids.end())
+				ids.push_back(sp.mob);
 		}
 		cfg_put_str(sd, "mvp.lista", join_ids(ids));
 		ui_reply(sd, req, mvph_reply(sd));

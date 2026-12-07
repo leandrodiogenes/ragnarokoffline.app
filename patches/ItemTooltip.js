@@ -288,6 +288,25 @@ function cards(item) {
 	return wrap;
 }
 
+// Encantamentos: itens-carta além das vagas, menos o Selo. A Forja registra o
+// texto do efeito dos dela; os outros mostram só o nome.
+let enchantFn = null;
+export function setEnchantText(fn) { enchantFn = fn; }
+function enchants(item) {
+	const ids = [item.slot?.card1, item.slot?.card2, item.slot?.card3, item.slot?.card4].map(x => Number(x) || 0);
+	if (![4, 5].includes(Number(item.type)) || [0x00ff, 0x00fe, 0xff00].includes(ids[0])) return null;
+	const list = ids.slice(Number(info(item)?.slotCount) || 0).filter(id => id && !(id >= 59901 && id <= 59906));
+	if (!list.length) return null;
+	const wrap = el('div', 'cards');
+	wrap.append(el('div', 'sec', 'Encantamentos'));
+	for (const id of list) {
+		const row = el('div', 'slot full');
+		row.append(el('i', '', '▪'), el('span', '', enchantFn?.(id) || DB.getItemInfo(id)?.identifiedDisplayName || `Encantamento #${id}`));
+		wrap.append(row);
+	}
+	return wrap;
+}
+
 // Selo de Indestrutibilidade (mod selo-indestrutivel): item-carta 59901-59906
 // gravado num espaço além dos slots, por isso não aparece em "Cartas".
 function seal(item) {
@@ -416,7 +435,7 @@ function note(item, options) {
  * Builders for the box, in order. Each gets (item, options) and returns a
  * node or null. Push a new one to grow the tooltip everywhere at once.
  */
-export const sections = [header, market, body, cards, seal, grade, runes, note];
+export const sections = [header, market, body, cards, enchants, seal, grade, runes, note];
 
 // ---------------------------------------------------------------------------
 // "Informação do Mercado" (mod mercado-central). Quem sabe perguntar ao
@@ -606,4 +625,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, redraw };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, redraw };

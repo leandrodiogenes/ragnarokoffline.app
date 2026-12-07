@@ -72,3 +72,5 @@ button.fj-row:hover:enabled{background:#2b2219}button.fj-row.on{background:#4d38
 .fj-choose{display:flex;flex-direction:column;gap:5px}.fj-choose button{text-align:left}.fj-choose .on{border-color:#eeb277;background:#4d3822}
 .fj-right .fj-pick{cursor:pointer;margin-bottom:10px}.fj-right .fj-pick input{width:16px;height:16px;accent-color:#c9803b}
 .fj-cost small{display:block}.fj-buy .fj-note{margin:10px 0 0}.fj-buy .fj-go{width:100%}
+.fj-line{display:flex;align-items:center;gap:10px;padding:7px 8px;border-top:1px solid #302619}.fj-line.on{background:#2b2219}.fj-line.on .fj-name{color:#9fd8ff}
+.fj-line .fj-travel{flex-wrap:wrap;justify-content:flex-end;max-width:210px}.fj-line button{padding:5px 9px}

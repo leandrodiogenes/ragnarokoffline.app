@@ -1,4 +1,4 @@
-// Midgard -- Forja: refino (DEC-13), grade (DEC-14) e bônus de grade do equipamento comum (DEC-15). Ver forge.hpp.
+// Midgard -- Forja: refino (DEC-13), grade (DEC-14), bônus de grade do equipamento comum (DEC-15) e encantamento (DEC-17). Ver forge.hpp.
 
 #include "forge.hpp"
 
@@ -6,6 +6,7 @@
 #include <iterator>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "../status.hpp"
+#include "cards.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -74,9 +76,9 @@ constexpr s_bonus BONUS[KIND_MAX][2] = { {},
 	{ { { 1, 2, 3, 4 }, 100 }, {} },                               // todos os atributos
 };
 
-/// Tipo de peça que ganha o bônus da Forja; KIND_NONE = grade nativa, acessório, shadow, visual ou sem refino.
-int32 kind_of(const item_data& id) {
-	if (id.flag.gradable || id.flag.no_refine || (id.equip & EQP_COSTUME))
+/// Tipo da peça; KIND_NONE = acessório, shadow, visual ou sem refino.
+int32 piece_of(const item_data& id) {
+	if (id.flag.no_refine || (id.equip & EQP_COSTUME))
 		return KIND_NONE;
 	if (id.type == IT_WEAPON)  // várias armas físicas têm um pouco de MATK: só conta como mágica se ele não for menor que o ATK
 		return id.subtype == W_STAFF || id.subtype == W_2HSTAFF || (id.matk > 0 && id.matk >= id.atk) ? KIND_MAGIC : KIND_WEAPON;
@@ -85,6 +87,35 @@ int32 kind_of(const item_data& id) {
 	return id.equip & EQP_ARMOR ? KIND_ARMOR : id.equip & EQP_HAND_L ? KIND_SHIELD : id.equip & EQP_GARMENT ? KIND_GARMENT
 		: id.equip & EQP_SHOES ? KIND_SHOES : id.equip & EQP_HEAD_TOP ? KIND_HEAD : KIND_NONE;
 }
+
+/// Tipo de peça que ganha o bônus da Forja: quem tem grade nativa fica com os bônus dele.
+int32 kind_of(const item_data& id) {
+	return id.flag.gradable ? KIND_NONE : piece_of(id);
+}
+
+/// Encantamentos (DEC-17): itens do próprio jogo, do nível 1 ao 4. Mesma ordem do ENCHANTS em ForjaConta.js.
+constexpr int32 MAX_ENCHANT = 4, ENCHANT_SPOTS = 2;
+constexpr int32 STATS = 1 << KIND_GARMENT | 1 << KIND_SHOES | 1 << KIND_HEAD, BODY = 1 << KIND_ARMOR | 1 << KIND_SHIELD;
+constexpr struct { int32 kinds; t_itemid id[MAX_ENCHANT]; } ENCHANTS[] = {
+	{ 1 << KIND_WEAPON, { 4766, 4767, 4894, 4895 } },  // dano físico
+	{ 1 << KIND_WEAPON, { 4832, 4833, 4834, 4835 } },  // dano à distância
+	{ 1 << KIND_WEAPON, { 4863, 4864, 4865, 4866 } },  // dano crítico
+	{ 1 << KIND_WEAPON, { 4869, 4872, 4873, 4881 } },  // velocidade de ataque
+	{ 1 << KIND_MAGIC, { 4896, 4897, 4898, 4899 } },   // MATK %
+	{ 1 << KIND_MAGIC, { 4815, 4814, 4813, 4812 } },   // MATK e conjuração variável
+	{ BODY, { 4862, 4867, 4868, 4900 } },              // HP %
+	{ BODY, { 4792, 4793, 4794, 4893 } },              // DEF
+	{ BODY, { 4787, 4788, 4789, 4790 } },              // MDEF
+	{ STATS, { 4701, 4702, 4703, 4705 } },             // STR
+	{ STATS, { 4731, 4732, 4733, 4735 } },             // AGI
+	{ STATS, { 4741, 4742, 4743, 4745 } },             // VIT
+	{ STATS, { 4711, 4712, 4713, 4715 } },             // INT
+	{ STATS, { 4721, 4722, 4723, 4725 } },             // DEX
+	{ STATS, { 4751, 4752, 4753, 4755 } },             // LUK
+};
+constexpr int32 LINES = static_cast<int32>(std::size(ENCHANTS));
+/// Nível alvo: chance base, soma por falha, dust e zeny por tentativa.
+constexpr struct { int32 base, inc, dust, zeny; } ENCHANT_COST[MAX_ENCHANT + 1] = { {}, { 100, 0, 50, 250000 }, { 60, 10, 100, 500000 }, { 40, 8, 200, 1000000 }, { 20, 5, 400, 2000000 } };
 
 int32 tier_of(const item_data& id) {
 	return id.type == IT_SHADOWGEAR ? 7 : id.elv >= 200 ? 6 : id.elv >= 151 ? 5 : id.elv >= 100 ? 4 : id.elv >= 61 ? 3 : id.elv >= 31 ? 2 : 1;
@@ -95,8 +126,11 @@ struct s_count {
 	int32 target = 0, failures = 0;
 };
 using t_counts = std::map<uint64, s_count>;
-t_counts g_refine, g_grade;
-const char* mode_of(const t_counts& counts) {
+t_counts g_refine, g_grade, g_enchant[LINES];
+std::string mode_of(const t_counts& counts) {
+	for (int32 l = 0; l < LINES; ++l)
+		if (&counts == &g_enchant[l])
+			return "enchant" + std::to_string(l);
 	return &counts == &g_grade ? "grade" : "refine";
 }
 
@@ -143,6 +177,21 @@ bool known_key(const std::string& key, int64& fallback, int64& low, int64& high)
 			}
 		return false;
 	}
+	if (name == "ebase" || name == "einc" || name == "edust" || name == "ezeny") {
+		if (n < 1 || n > MAX_ENCHANT)
+			return false;
+		const auto& c = ENCHANT_COST[n];
+		low = 0;
+		high = name == "ebase" || name == "einc" ? 100 : name == "edust" ? 1000000 : 999999999;
+		fallback = name == "ebase" ? c.base : name == "einc" ? c.inc : name == "edust" ? c.dust : c.zeny;
+		return true;
+	}
+	if (key == "eremove_1") {
+		low = 0;
+		high = 999999999;
+		fallback = 100000;
+		return true;
+	}
 	if (n < 1 || n > 7 || (name != "tier" && name != "tzeny" && name != "tdust" && name != "tore"))
 		return false;
 	low = name == "tier" || name == "tore" ? 1 : 0;
@@ -178,7 +227,7 @@ bool load_counts(t_counts& counts, const std::vector<uint64>& uids) {
 			in += (in.empty() ? "" : ",") + std::to_string(uid);
 	if (in.empty())
 		return true;
-	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT `unique_id`, `target`, `failures` FROM `midgard_enhancement` WHERE `mode` = '" + std::string(mode_of(counts)) + "' AND `unique_id` IN (" + in + ")").c_str())) {
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT `unique_id`, `target`, `failures` FROM `midgard_enhancement` WHERE `mode` = '" + mode_of(counts) + "' AND `unique_id` IN (" + in + ")").c_str())) {
 		Sql_ShowDebug(mmysql_handle);
 		return false;
 	}
@@ -194,6 +243,15 @@ bool load_counts(t_counts& counts, const std::vector<uint64>& uids) {
 		if (uid != 0 && !counts.count(uid))
 			counts[uid] = found.count(uid) ? found[uid] : s_count{};
 	return true;
+}
+
+/// SQL que grava o contador do item, para rodar depois de o personagem ser salvo.
+std::string count_sql(t_counts& counts, uint64 uid) {
+	const s_count& n = counts[uid];
+	const std::string mode = mode_of(counts), id = std::to_string(uid);
+	return n.failures == 0 ? "DELETE FROM `midgard_enhancement` WHERE `mode` = '" + mode + "' AND `unique_id` = " + id
+		: "INSERT INTO `midgard_enhancement` (`unique_id`, `mode`, `target`, `failures`, `updated_at`) VALUES (" + id + ", '" + mode + "', " + std::to_string(n.target) + ", "
+			+ std::to_string(n.failures) + ", UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `target` = VALUES(`target`), `failures` = VALUES(`failures`), `updated_at` = VALUES(`updated_at`)";
 }
 
 /// A próxima etapa do item. false = a Forja não refina este item.
@@ -366,12 +424,181 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 		+ ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"ore\":" + std::to_string(s.ore) + ",\"ores\":" + std::to_string(s.ores) + ",\"zeny\":" + std::to_string(s.zeny)
 		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + "}";
 	const s_count& n = counts[uid];
-	const std::string mode = mode_of(counts);
-	e.after_sql = n.failures == 0 ? "DELETE FROM `midgard_enhancement` WHERE `mode` = '" + mode + "' AND `unique_id` = " + std::to_string(uid)
-		: "INSERT INTO `midgard_enhancement` (`unique_id`, `mode`, `target`, `failures`, `updated_at`) VALUES (" + std::to_string(uid) + ", '" + mode + "', " + std::to_string(n.target) + ", "
-			+ std::to_string(n.failures) + ", UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `target` = VALUES(`target`), `failures` = VALUES(`failures`), `updated_at` = VALUES(`updated_at`)";
+	e.after_sql = count_sql(counts, uid);
 	value_save(sd, std::move(e));
 	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + ",\"grade\":" + std::to_string(it.enchantgrade) + "}";
+}
+
+/// Linha e nível de um encantamento nosso nesta peça; linha -1 = carta, Selo ou pedra de outra origem.
+std::pair<int32, int32> line_of(int32 piece, t_itemid card) {
+	for (int32 l = 0; l < LINES && card != 0; ++l)
+		if (ENCHANTS[l].kinds & 1 << piece)
+			for (int32 n = 0; n < MAX_ENCHANT; ++n)
+				if (ENCHANTS[l].id[n] == card)
+					return { l, n + 1 };
+	return { -1, 0 };
+}
+
+/// Posições de encantamento: as de carta além das vagas. A 0 nunca entra: ela marca itens forjados.
+int32 first_spot(const item_data& id) {
+	return std::max<int32>(1, id.slots);
+}
+int32 free_spot(const item& it, const item_data& id) {
+	for (int32 k = MAX_SLOTS - 1; k >= first_spot(id); --k)
+		if (it.card[k] == 0)
+			return k;
+	return -1;
+}
+
+/// Tipo da peça que aceita encantamento; KIND_NONE = não aceita (inclui quem tem encantamento oficial no item_enchant.yml).
+int32 enchantable(const item& it, const item_data* id) {
+	static const std::set<t_itemid> official = []() {
+		std::set<t_itemid> out;
+		for (const auto& [key, group] : item_enchant_db)
+			out.insert(group->target_item_ids.begin(), group->target_item_ids.end());
+		return out;
+	}();
+	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0 || it.equipSwitch != 0
+		|| itemdb_isspecial(it.card[0]) || official.count(it.nameid))
+		return KIND_NONE;
+	return piece_of(*id);
+}
+
+s_step enchant_step(const item& it, const item_data& id, int32 line, int32 target) {
+	s_step s;
+	s.target = target;
+	s.tier = tier_of(id);
+	s.dust = cfg("edust", target);
+	s.zeny = cfg("ezeny", target);
+	const int32 pct = cfg("tier", s.tier), base = cfg("ebase", target);
+	s.inc = cfg("einc", target) * pct / 10;
+	const auto n = g_enchant[line].find(it.unique_id);
+	s.failures = n != g_enchant[line].end() && n->second.target == target ? n->second.failures : 0;
+	s.chance = base >= 100 ? 1000 : static_cast<int32>(std::min<int64>(1000, base * pct / 10 + static_cast<int64>(s.failures) * s.inc));
+	return s;
+}
+
+std::string enchant_list(map_session_data* sd) {
+	std::vector<uint64> uids;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i)
+		if (enchantable(sd->inventory.u.items_inventory[i], sd->inventory_data[i]) != KIND_NONE)
+			uids.push_back(sd->inventory.u.items_inventory[i].unique_id);
+	for (t_counts& c : g_enchant)
+		if (!load_counts(c, uids))
+			return "err|Não consegui ler os contadores; veja o log do servidor.";
+	std::string gear;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		const int32 piece = enchantable(it, sd->inventory_data[i]);
+		if (piece == KIND_NONE)
+			continue;
+		const item_data& id = *sd->inventory_data[i];
+		std::string lines;
+		for (int32 l = 0; l < LINES; ++l) {
+			if (!(ENCHANTS[l].kinds & 1 << piece))
+				continue;
+			int32 spot = -1, level = 0;
+			for (int32 k = first_spot(id); k < MAX_SLOTS; ++k)
+				if (const auto [line, n] = line_of(piece, it.card[k]); line == l) {
+					spot = k;
+					level = n;
+				}
+			const s_step s = level < MAX_ENCHANT ? enchant_step(it, id, l, level + 1) : s_step{};
+			lines += (lines.empty() ? "[" : ",[") + std::to_string(l) + "," + std::to_string(spot) + "," + std::to_string(level) + "," + std::to_string(s.chance) + ","
+				+ std::to_string(s.failures) + "," + std::to_string(s.inc) + "," + std::to_string(s.dust) + "," + std::to_string(s.zeny) + "]";
+		}
+		gear += (gear.empty() ? "[" : ",[") + std::to_string(i) + ",\"" + std::to_string(it.unique_id) + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.equip) + ","
+			+ std::to_string(it.refine) + "," + std::to_string(it.enchantgrade) + ",[" + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + ","
+			+ std::to_string(it.card[3]) + "]," + std::to_string(piece) + "," + std::to_string(tier_of(id)) + "," + (free_spot(it, id) >= 0 ? "1" : "0") + ",[" + lines + "]]";
+	}
+	return "ok|{\"gear\":[" + gear + "],\"remove\":" + std::to_string(cfg("eremove", 1)) + "}";
+}
+
+/// Sobe uma linha da peça, põe uma nova num espaço livre, troca a que está em `from` ou remove.
+std::string enchant(map_session_data* sd, std::istringstream& in, bool remove) {
+	uint64 uid = 0;
+	t_itemid nameid = 0;
+	std::string cards, now;
+	int32 from = -1, line = -1, target = 0, failures = -1, chance = -1, dust = 0;
+	int64 zeny = -1;
+	in >> uid >> nameid >> cards >> from;
+	if (!remove)
+		in >> line >> target >> failures >> chance >> dust;
+	in >> zeny;
+	static const char* const CHANGED = "err|O item mudou ou não pode ser tirado do corpo agora. Nada foi gasto.";
+	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
+	if (i < 0)
+		return CHANGED;
+	const item& it = sd->inventory.u.items_inventory[i];
+	const int32 piece = enchantable(it, sd->inventory_data[i]);
+	for (int32 k = 0; k < MAX_SLOTS; ++k)
+		now += (k ? "." : "") + std::to_string(it.card[k]);
+	if (piece == KIND_NONE || it.nameid != nameid || now != cards || !can_reequip(sd, i))
+		return CHANGED;
+	const item_data& id = *sd->inventory_data[i];
+	if (from != -1 && (from < first_spot(id) || from >= MAX_SLOTS || line_of(piece, it.card[from]).first < 0))
+		return "err|Esse encantamento não é da Forja. Nada foi gasto.";
+	const t_itemid before = from >= 0 ? it.card[from] : 0;
+	const int64 balance = pc_readaccountreg(sd, dust_reg());
+	s_step s;
+	bool hit = true;
+	if (remove) {
+		if (from < 0 || zeny != cfg("eremove", 1))
+			return CHANGED;
+		s.zeny = static_cast<uint32>(zeny);
+	} else {
+		if (line < 0 || line >= LINES || !(ENCHANTS[line].kinds & 1 << piece) || target < 1 || target > MAX_ENCHANT || !load_counts(g_enchant[line], { uid }))
+			return CHANGED;
+		int32 used = 0, level = 0;
+		for (int32 k = first_spot(id); k < MAX_SLOTS; ++k) {
+			const auto [l, n] = line_of(piece, it.card[k]);
+			used += l >= 0 ? 1 : 0;
+			if (l == line) {
+				level = n;
+				if (from != k)
+					return "err|A peça já tem esse encantamento. Nada foi gasto.";
+			}
+		}
+		if (target != level + 1)
+			return CHANGED;
+		if (target > it.enchantgrade)
+			return "err|A grade do item não permite esse nível. Nada foi gasto.";
+		if (from < 0) {
+			if (used >= std::min<int32>(it.enchantgrade, ENCHANT_SPOTS))
+				return "err|A grade do item não libera outro encantamento. Nada foi gasto.";
+			from = free_spot(it, id);
+			if (from < 0)
+				return "err|Sem posição livre: cartas, Selo e encantamentos dividem 4 posições. Nada foi gasto.";
+		}
+		s = enchant_step(it, id, line, target);
+		if (s.failures != failures || s.chance != chance || s.dust != dust || s.zeny != zeny)
+			return CHANGED;
+		if (balance < s.dust)
+			return "err|Essence Dust insuficiente. Nada foi gasto.";
+		hit = rnd_value(1, 1000) <= s.chance;
+	}
+	if (static_cast<int64>(sd->status.zeny) < s.zeny || (s.zeny > 0 && pc_payzeny(sd, s.zeny, LOG_TYPE_CONSUME) != 0))
+		return "err|Zeny insuficiente. Nada foi gasto.";
+	if (s.dust > 0)
+		pc_setaccountreg(sd, dust_reg(), balance - s.dust);
+	const t_itemid after = remove ? 0 : ENCHANTS[line].id[target - 1];
+	if (hit)
+		write_cards(sd, i, { { from, after } });
+	s_event e;
+	e.operation_id = new_operation_id("enchant", sd->status.char_id);
+	e.event_type = remove ? "enchant.remove" : "enchant.attempt";
+	e.source = MODULE;
+	fill_actor(e, sd);
+	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"spot\":" + std::to_string(from) + ",\"before\":" + std::to_string(before) + ",\"after\":" + std::to_string(after)
+		+ ",\"chance\":" + std::to_string(s.chance) + ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"zeny\":" + std::to_string(s.zeny)
+		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + "}";
+	if (!remove) {
+		clif_misceffect(*sd, hit ? NOTIFYEFFECT_REFINE_SUCCESS : NOTIFYEFFECT_REFINE_FAILURE);
+		g_enchant[line][uid] = hit ? s_count{} : s_count{ target, s.failures + 1 };
+		e.after_sql = count_sql(g_enchant[line], uid);
+	}
+	value_save(sd, std::move(e));
+	return std::string("ok|{\"hit\":") + (hit ? "1}" : "0}");
 }
 
 /// Compras e trocas da aba Materiais, pelos preços dos NPCs: npc/re/merchants/refine.txt, barters/{refine,enchantgrade}.yml,
@@ -652,7 +879,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 std::string settings() {
 	std::string now, def;
 	for (const char* name : { "base", "inc", "dust", "ore", "tier", "tzeny", "tdust", "tore", "gmin", "gbase", "ginc", "gjewel", "gdust", "gzeny",
-		"gk1a", "gk1b", "gk2a", "gk2b", "gk3a", "gk3b", "gk4a", "gk5a", "gk5b", "gk6a", "gk7a" })
+		"gk1a", "gk1b", "gk2a", "gk2b", "gk3a", "gk3b", "gk4a", "gk5a", "gk5b", "gk6a", "gk7a", "ebase", "einc", "edust", "ezeny", "eremove" })
 		for (int32 n = 1; n <= MAX_REFINE; ++n) {
 			const std::string key = std::string(name) + "_" + std::to_string(n);
 			int64 fallback = 0, low = 0, high = 0;
@@ -729,6 +956,8 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "ok|{\"kind\":" + std::to_string(kind) + ",\"values\":" + (kind != KIND_NONE ? bonus_json(kind) : "[]") + "}";
 	} else if (verb == "src")
 		out = sources(sd, in);
+	else if (verb == "elist")
+		out = enchant_list(sd);
 	else if (verb == "shop" || verb == "quote")
 		out = shop(sd, in, verb);
 	else if (verb == "cfg" || verb == "cfgset")
@@ -749,7 +978,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 			return 0;
 		}
 	} else if (out.empty())
-		out = verb == "buy" ? shop(sd, in, verb) : verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
+		out = verb == "buy" ? shop(sd, in, verb) : verb == "etry" || verb == "erem" ? enchant(sd, in, verb == "erem") : verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }
@@ -805,6 +1034,8 @@ void forge_bonus(map_session_data& sd) {
 void forge_final() {
 	g_refine.clear();
 	g_grade.clear();
+	for (t_counts& c : g_enchant)
+		c.clear();
 }
 
 }  // namespace midgard

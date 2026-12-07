@@ -11,6 +11,11 @@
 //   @forgeui <req> gtry <uid> <item> <refino> <falhas> <chance> <dust> <zeny> <qtd de joia> <grade atual>
 //     -> ok|{"hit","refine","failures","grade"}. Subir de grade zera o refino, como no nativo.
 //   @forgeui <req> bonus <item>  -> ok|{"kind":tipo de peça,"values":[[a,b] de D a A]}. Para o tooltip.
+//   @forgeui <req> elist      -> ok|{"gear":[[idx,"uid",item,vestido em,refino,grade,[c0..c3],tipo de peça,faixa,há posição livre,
+//                                      [[linha,posição ou -1,nível,chance,falhas,incremento,dust,zeny]]]],"remove":zeny}
+//   @forgeui <req> etry <uid> <item> <c0.c1.c2.c3> <posição: -1 = nova> <linha> <nível alvo> <falhas> <chance> <dust> <zeny>
+//   @forgeui <req> erem <uid> <item> <c0.c1.c2.c3> <posição> <zeny>   -> ok|{"hit":0|1}
+//     Encantamento (DEC-17): grade D libera 1, C libera 2; nível máximo = grade. Custos em ebase_, einc_, edust_, ezeny_ (1 a 4), eremove_1.
 //   @forgeui <req> src <item>
 //     -> ok|{"spots":[[mapa,chance média por abate em 0,001%,monstros no mapa,dá para teleportar,
 //                     [[monstro,nível,chance em 0,001%,qtd,"nome"]]]],"have":n,"level":nível do personagem}

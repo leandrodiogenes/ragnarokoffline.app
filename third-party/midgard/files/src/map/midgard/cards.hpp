@@ -14,12 +14,17 @@
 #ifndef MIDGARD_CARDS_HPP
 #define MIDGARD_CARDS_HPP
 
+#include <map>
+
 #include <common/cbasetypes.hpp>
+#include <common/mmo.hpp>
 
 class map_session_data;
 
 namespace midgard {
 
+/// Troca posições de carta no próprio item. Vestido, sai e volta para a mesma posição.
+void write_cards(map_session_data* sd, int32 i, const std::map<int32, t_itemid>& changes);
 int32 cards_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard
