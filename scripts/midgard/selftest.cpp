@@ -327,8 +327,85 @@ void midgard_selftest() {
 	forge("104 gtry 7001 700024 11 1 1000 100 500000 1 0");
 	check("grade: sobe, zera o refino e mantem cartas, Selo e afixo", bow.enchantgrade == 1 && bow.refine == 0 && bow.card[0] == 4399 && bow.card[3] == 59901 && bow.option[0].id == 1 && jewels() == 1);
 	forge("105 list");
+
+	// ---- Grade do equipamento comum (DEC-15): Knife é T1 (150%)
+	pc_setaccountreg(sd, dust_var, 1000);
+	midgard::set_config_int("refine", "tier_1", 150, "teste");
+	midgard::set_config_int("refine", "gbase_1", 60, "teste");
+	midgard::set_config_int("refine", "ginc_1", 10, "teste");
+	put(1, 1000325, 30, 0);
 	put(2, 1201, 1, 7002);
-	sd->inventory.u.items_inventory[2].refine = 15;
+	item& common = sd->inventory.u.items_inventory[2];
+	common.refine = 15;
+	common.card[0] = 4004;
 	forge("106 gtry 7002 1201 15 0 600 100 500000 1 0");
-	check("grade: item comum recusado", sd->inventory.u.items_inventory[2].enchantgrade == 0 && jewels() == 1);
+	check("grade comum: chance sem a faixa recusada", common.enchantgrade == 0 && jewels() == 30);
+	forge("107 list");
+	for (int32 f = 0; f < 2 && common.enchantgrade == 0; ++f)
+		forge("108 gtry 7002 1201 15 " + std::to_string(f) + " " + std::to_string(std::min(1000, 900 + f * 150)) + " 100 500000 1 0");
+	check("grade comum: sobe em ate 2 tentativas, refino volta a 0 e carta fica", common.enchantgrade == 1 && common.refine == 0 && common.card[0] == 4004 && jewels() >= 28);
+
+	// Bônus: uma peça de cada tipo, grade A; mais uma nativa e um acessório, que não somam nada.
+	for (int32 i = 0; i < EQI_MAX; ++i)
+		sd->equip_index[i] = -1;
+	auto wear = [](int32 slot, int32 i, uint32 pos, bool native, auto fits) {
+		for (const auto& [id, data] : item_db)
+			if (data->flag.gradable == native && (pos == EQP_ACC_L || !data->flag.no_refine) && fits(*data)) {
+				put(i, id, 1, 7100 + i);
+				sd->inventory.u.items_inventory[i].enchantgrade = 4;
+				sd->inventory.u.items_inventory[i].equip = pos;
+				sd->equip_index[slot] = static_cast<int16>(i);
+				return;
+			}
+		check("grade comum: item de teste nao encontrado", false);
+	};
+	auto armor_at = [](uint32 pos) { return [pos](const item_data& d) { return d.type == IT_ARMOR && d.equip == pos; }; };
+	auto clear = []() {
+		sd->bonus = {};
+		sd->indexed_bonus = {};
+		sd->base_status = {};
+		sd->hprate = sd->sprate = sd->matk_rate = 0;
+	};
+	wear(EQI_HAND_R, 20, EQP_HAND_R, false, [](const item_data& d) { return d.type == IT_WEAPON && d.subtype == W_1HSWORD && d.matk == 0; });
+	wear(EQI_ARMOR, 21, EQP_ARMOR, false, armor_at(EQP_ARMOR));
+	wear(EQI_HAND_L, 22, EQP_HAND_L, false, armor_at(EQP_HAND_L));
+	wear(EQI_GARMENT, 23, EQP_GARMENT, false, armor_at(EQP_GARMENT));
+	wear(EQI_SHOES, 24, EQP_SHOES, false, armor_at(EQP_SHOES));
+	wear(EQI_HEAD_TOP, 25, EQP_HEAD_TOP, false, armor_at(EQP_HEAD_TOP));
+	wear(EQI_ACC_L, 26, EQP_ACC_L, false, [](const item_data& d) { return d.type == IT_ARMOR && (d.equip & EQP_ACC_L) != 0; });
+	auto full = []() {
+		return sd->bonus.atk_rate == 10 && sd->base_status.hit == 20 && sd->hprate == 8 + 5 && sd->sprate == 5 && sd->base_status.def == 50
+			&& sd->bonus.near_attack_def_rate == 5 && sd->bonus.long_attack_def_rate == 5 && sd->bonus.magic_def_rate == 5
+			&& sd->indexed_bonus.subele_script[ELE_ALL] == 5 && sd->base_status.flee == 15 && sd->indexed_bonus.param_bonus[0] == 4 && sd->matk_rate == 0;
+	};
+	clear();
+	midgard::forge_bonus(*sd);
+	check("grade comum: bonus de cada peca", full());
+	clear();
+	midgard::forge_bonus(*sd);
+	check("grade comum: recalcular da o mesmo", full());
+	wear(EQI_ARMOR, 21, EQP_ARMOR, true, armor_at(EQP_ARMOR));
+	wear(EQI_HAND_R, 20, EQP_HAND_R, false, [](const item_data& d) { return d.type == IT_WEAPON && d.subtype == W_2HSTAFF; });
+	sd->inventory.u.items_inventory[20].equip = EQP_ARMS;
+	sd->equip_index[EQI_HAND_L] = 20;
+	clear();
+	midgard::forge_bonus(*sd);
+	check("grade comum: cajado de 2 maos conta uma vez e armadura nativa nao soma", sd->matk_rate == 10 && sd->bonus.varcastrate == 5 && sd->bonus.atk_rate == 0 && sd->hprate == 5 && sd->base_status.def == 0);
+	forge("109 cfgset gk2a_4=12,gk6a_4=0");
+	clear();
+	midgard::forge_bonus(*sd);
+	check("grade comum: valor configurado", sd->matk_rate == 12 && sd->hprate == 0);
+	forge("110 cfgset gk4b_1=3");
+	check("grade comum: chave sem uso recusada", midgard::ui_last_reply.rfind("err|", 0) == 0);
+	forge("111 bonus 1201");
+	forge("112 bonus 700024");
+	midgard::set_config_int("refine", "enabled", 0, "teste");
+	clear();
+	midgard::forge_bonus(*sd);
+	check("grade comum: modulo desligado nao da bonus", sd->matk_rate == 0);
+	midgard::set_config_int("refine", "enabled", 1, "teste");
+	int32 count = 0;
+	for (const auto& [id, data] : item_db)
+		count += data->flag.gradable ? 1 : 0;
+	ShowInfo("MGT itens com grade nativa: %d\n", count);
 }

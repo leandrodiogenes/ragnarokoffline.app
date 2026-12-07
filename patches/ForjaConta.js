@@ -10,6 +10,20 @@ export function step(cfg, tier, target, zeny = 0) {
 		zeny: Math.floor(zeny * cfg[`tzeny_${tier}`] / 100)
 	};
 }
+/** Bônus de grade do equipamento comum, por tipo de peça (mesma ordem do forge.cpp): [nome, texto de a, texto de b]. */
+export const PIECES = [null,
+	['Arma física', n => `ATK +${n}%`, n => `HIT +${n}`],
+	['Arma mágica', n => `MATK +${n}%`, n => `conjuração variável -${n}%`],
+	['Armadura', n => `HP máximo +${n}%`, n => `DEF +${n}`],
+	['Escudo', n => `dano físico e mágico recebido -${n}%`],
+	['Capa', n => `dano recebido de todos os elementos -${n}%`, n => `FLEE +${n}`],
+	['Botas', n => `HP e SP máximos +${n}%`],
+	['Capacete', n => `todos os atributos +${n}`]
+];
+export function bonusText(kind, values) {
+	const text = PIECES[kind].slice(1).map((f, i) => values[i] ? f(values[i]) : '').filter(Boolean).join(', ');
+	return text ? text[0].toUpperCase() + text.slice(1) : 'Sem bônus';
+}
 /** Tentativas em média e no máximo. Sem garantia possível (incremento 0): Infinity. */
 export function tries(chance, inc) {
 	if (chance >= 1000) return { mean: 1, max: 1 };

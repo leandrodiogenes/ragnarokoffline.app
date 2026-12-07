@@ -3,12 +3,14 @@
 //   @forgeui <req> list
 //     -> ok|{"dust":n,"zeny":n,"ore":{minério:qtd},
 //            "gear":[[idx,"uid",item,vestido em,refino,[c0..c3],chance,falhas,incremento,minério,zeny,dust,faixa,qtd de minério]],
-//            "grades":[[igual, com grade atual no lugar da faixa, e refino mínimo no fim]],"admin":0|1}
+//            "grades":[[igual, com grade atual no lugar da faixa, e no fim: refino mínimo, tipo de peça (0 = grade nativa) e faixa]],
+//            "bonus":[por tipo, de 1 a 7: [[a,b] de D a A]],"admin":0|1}
 //   @forgeui <req> try <uid> <item> <refino> <falhas> <chance> <dust> <zeny> <qtd de minério>
 //     -> ok|{"hit":0|1,"refine":n,"failures":n}. Se refino, falhas ou custo não baterem, nada acontece:
 //        repetir um pedido não cobra duas vezes.
 //   @forgeui <req> gtry <uid> <item> <refino> <falhas> <chance> <dust> <zeny> <qtd de joia> <grade atual>
 //     -> ok|{"hit","refine","failures","grade"}. Subir de grade zera o refino, como no nativo.
+//   @forgeui <req> bonus <item>  -> ok|{"kind":tipo de peça,"values":[[a,b] de D a A]}. Para o tooltip.
 //   @forgeui <req> src <item>
 //     -> ok|{"spots":[[mapa,chance média por abate em 0,001%,monstros no mapa,dá para teleportar,
 //                     [[monstro,nível,chance em 0,001%,qtd,"nome"]]]],"have":n,"level":nível do personagem}
@@ -24,6 +26,8 @@
 // midgard_config, módulo 'refine': base_<nível>, inc_<nível>, dust_<nível>, ore_<nível> (nível alvo, 1 a 20) e, por faixa
 // (1 a 7): tier_ (chance %), tzeny_ (% do zeny nativo), tdust_ (% do dust), tore_ (minérios por tentativa). Grade alvo (1 D a 4 A): gmin_ (refino),
 // gbase_, ginc_ (%), gjewel_, gdust_, gzeny_. A joia é a do enchantgrade.yml.
+// Equipamento comum (DEC-15): chance da grade × tier_ da faixa; bônus em gk<tipo>a_<grade> e gk<tipo>b_<grade>, tipos e
+// padrões em BONUS (forge.cpp). Com o módulo desligado, esse bônus some; a grade continua no item.
 
 #ifndef MIDGARD_FORGE_HPP
 #define MIDGARD_FORGE_HPP
@@ -35,6 +39,8 @@ class map_session_data;
 namespace midgard {
 
 int32 forge_ui(const int32 fd, map_session_data* sd, const char* message);
+/// Soma os bônus de grade do equipamento comum vestido. Chamado pelo status_calc_pc_sub; não acessa SQL.
+void forge_bonus(map_session_data& sd);
 void forge_final();
 
 }  // namespace midgard

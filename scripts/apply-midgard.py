@@ -271,6 +271,24 @@ for name, edits in {
         text = text.replace(anchor, block, 1)
     path.write_text(text, encoding='utf-8', newline='\n')
 
+# Bônus de grade do equipamento comum (DEC-15), junto dos bônus temporários. A grade nativa, que reforça o refino,
+# continua só para os itens Gradable: ninguém recebe as duas.
+path = server / 'src/map/status.cpp'
+text = path.read_text(encoding='utf-8')
+grade = '\t\tif( sd->inventory.u.items_inventory[index].enchantgrade > 0 ){\n'
+for marker, anchor, block in [
+    ('#include "midgard/forge.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/forge.hpp" // Midgard\n'),
+    ('midgard::forge_bonus(', '\tpc_bonus_script(sd);\n', '\tpc_bonus_script(sd);\n\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n'),
+    ('enchantgrade > 0 && sd->inventory_data[index]->flag.gradable ){ // Midgard', grade,
+     grade.replace(' ){', ' && sd->inventory_data[index]->flag.gradable ){ // Midgard')),
+]:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'status.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+path.write_text(text, encoding='utf-8', newline='\n')
+
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(getitemuid', '''
 // Midgard: identidade e alteração de item no lugar (M0-14)
 BUILDIN_DEF(getitemuid, "i?"),

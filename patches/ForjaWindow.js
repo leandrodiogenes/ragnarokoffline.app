@@ -8,12 +8,12 @@ import Preferences from 'Core/Preferences.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
-import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import { itemName, resetGrades, setGrade } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { followLock, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { LEVELS, SHADOW, climb, step, tries } from './ForjaConta.js';
+import { LEVELS, PIECES, SHADOW, bonusText, climb, step, tries } from './ForjaConta.js';
 import { GROUPS, SELLERS, WAYS } from './ForjaFontes.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
@@ -57,10 +57,10 @@ const bag = index => quiet(() => Inventory.getItemByIndex(index));
 const worn = index => quiet(() => Equipment.getUI().getWorn(index));   // scripts/mochila/cartas.py
 
 function shape(raw) {
-	const make = grade => ([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust, tier, ores, min = 0]) => {
+	const make = grade => ([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust, tier, ores, min = 0, kind = 0, band = tier]) => {
 		const index = i + INDEX, found = equip ? worn(index) : bag(index), real = found?.ITID === id ? found : null;
 		const item = real || { ITID: id, IsIdentified: 1, RefiningLevel: refine, enchantgrade: grade ? tier : 0, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
-		return { uid, id, index, ores, equip, refine, chance, failures, inc, ore, zeny, dust, tier, min, grade, item, real, locked: !!(real && followLock(real)) };
+		return { uid, id, index, ores, equip, refine, chance, failures, inc, ore, zeny, dust, tier, min, kind, band, grade, item, real, locked: !!(real && followLock(real)) };
 	};
 	const sort = (a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR');
 	return { ...raw, refine: raw.gear.map(make(false)).sort(sort), grade: raw.grades.map(make(true)).sort(sort) };
@@ -155,7 +155,7 @@ function drawGear() {
 		row.append(ItemSlot.create(g.item), name);
 		row.addEventListener('click', () => { picked = g.uid; draw(); });
 		return row;
-	}) : [el('div', 'fj-empty', data ? prefs.tab === 'grade' ? 'Nenhum equipamento aceita grade neste filtro. Só armas nível 5 e armaduras nível 2 que o jogo libera.' : 'Nenhum equipamento refinável neste filtro.' : 'Sem dados.')]));
+	}) : [el('div', 'fj-empty', data ? prefs.tab === 'grade' ? 'Nenhum equipamento aceita grade neste filtro. Acessório, shadow, visual e peça sem refino não têm grade.' : 'Nenhum equipamento refinável neste filtro.' : 'Sem dados.')]));
 	$('.fj-gear').scrollTop = top;
 }
 function costRow(label, have, need, item = null) {
@@ -179,8 +179,10 @@ function drawDetail() {
 	if (gear.dust) costs.push(costRow('Essence Dust', data.dust, gear.dust));
 	button.disabled = busy || gear.refine < gear.min || ore < gear.ores || data.zeny < gear.zeny || data.dust < gear.dust;
 	button.addEventListener('click', () => gear.grade ? askGrade(gear) : refine());
+	const band = !gear.grade || gear.kind ? `Faixa ${TIERS[gear.band]}. ` : '';
 	const out = [head, next, el('div', 'fj-chance', `${pct(gear.chance)} de chance`), meter,
-		el('div', 'fj-note', gear.chance >= 1000 ? `${gear.grade ? '' : `Faixa ${TIERS[gear.tier]}. `}Sucesso garantido.` : `${gear.grade ? '' : `Faixa ${TIERS[gear.tier]}. `}Cada falha soma ${pct(gear.inc)}. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
+		el('div', 'fj-note', gear.chance >= 1000 ? `${band}Sucesso garantido.` : `${band}Cada falha soma ${pct(gear.inc)}. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
+	if (gear.grade) out.splice(2, 0, gainBox(gear));
 	if (gear.grade) out.push(el('div', `fj-note${gear.refine < gear.min ? ' bad' : ' warn'}`, gear.refine < gear.min ? `Esta grade exige refino +${gear.min}; o item está +${gear.refine}.` : 'Se subir de grade, o refino volta para +0.'));
 	out.push(button);
 	const mine = log.filter(l => l.uid === gear.uid && l.grade === gear.grade).slice(0, 30);
@@ -192,6 +194,18 @@ function drawDetail() {
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
 	box.scrollTop = top;
+}
+/** O que o item ganha em cada grade. */
+function gainBox(gear) {
+	const box = el('div', 'fj-gain');
+	if (!gear.kind) { box.append(el('div', '', 'Bônus de grade do próprio item: veja na descrição dele.')); return box; }
+	box.append(el('div', '', `Bônus por grade (${PIECES[gear.kind][0].toLowerCase()}):`));
+	data.bonus[gear.kind - 1].forEach((values, i) => {
+		const row = el('div', i + 1 === gear.tier ? 'now' : i === gear.tier ? 'goal' : '');
+		row.append(el('b', '', GRADES[i + 1]), bonusText(gear.kind, values), i + 1 === gear.tier ? el('small', '', 'atual') : i === gear.tier ? el('small', '', 'próxima') : '');
+		box.append(row);
+	});
+	return box;
 }
 function btn(text, click) {
 	const b = el('button', '', text);
@@ -294,6 +308,9 @@ const KINDS = { armor1: 'Armadura nível 1', armor2: 'Armadura nível 2', weapon
 const TIER_FIELDS = [['tier', 'Chance %', 1, 1000], ['tzeny', 'Zeny %', 0, 10000], ['tore', 'Minérios por tentativa', 1, 1000], ['tdust', 'Dust %', 0, 10000]];
 const LEVEL_FIELDS = [['base', 'Chance base %', 0, 100], ['inc', 'Soma por falha %', 0, 100], ['ore', 'Minérios (x)', 1, 1000], ['dust', 'Dust', 0, 100000]];
 const GRADE_FIELDS = [['gmin', 'Refino mínimo', 0, 20], ['gbase', 'Chance base %', 0, 100], ['ginc', 'Soma por falha %', 0, 100], ['gjewel', 'Joias', 0, 1000], ['gdust', 'Dust', 0, 1000000], ['gzeny', 'Zeny', 0, 999999999]];
+const BONUS_FIELDS = [['gk1a', 'Arma física: ATK %', 0, 100], ['gk1b', 'Arma física: HIT', 0, 1000], ['gk2a', 'Arma mágica: MATK %', 0, 100], ['gk2b', 'Arma mágica: conjuração variável -%', 0, 100],
+	['gk3a', 'Armadura: HP %', 0, 100], ['gk3b', 'Armadura: DEF', 0, 1000], ['gk4a', 'Escudo: dano físico e mágico recebido -%', 0, 50], ['gk5a', 'Capa: dano de todos os elementos -%', 0, 50],
+	['gk5b', 'Capa: FLEE', 0, 1000], ['gk6a', 'Botas: HP e SP %', 0, 100], ['gk7a', 'Capacete: todos os atributos', 0, 100]];
 let config = null;   // { now, def, native, edit, kind }
 /** A janela cresce com o painel aberto, para os campos e a prévia aparecerem juntos. */
 function showConfig(on) {
@@ -308,7 +325,7 @@ async function openConfig() {
 	showConfig(true);
 }
 const wrong = ([, , low, high], v) => !Number.isInteger(v) || v < low || v > high;
-const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS]), ...GRADE_FIELDS.map(f => [f, 4])].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
+const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS]), ...[...GRADE_FIELDS, ...BONUS_FIELDS].map(f => [f, 4])].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
 const changes = () => Object.keys(config.edit).filter(k => config.edit[k] !== config.now[k]);
 function field(f, n) {
 	const key = `${f[0]}_${n}`, input = el('input', f[3] > 999999 ? 'big' : '');
@@ -348,14 +365,17 @@ function drawConfig() {
 	levels.open = !!$('.fj-config-body details')?.open;
 	levels.append(summary, el('p', '', 'Vale para todas as faixas, antes dos percentuais acima. Base 100% é sempre garantida.'),
 		grid(['Refino', ...LEVEL_FIELDS.map(f => f[1])], Array.from({ length: LEVELS }, (_, i) => [`+${i + 1}`, ...LEVEL_FIELDS.map(f => field(f, i + 1))])));
-	const grades = el('details');
-	grades.open = !!$('.fj-config-body details:last-child')?.open;
+	const grades = el('details', 'fj-grades'), bonus = el('details', 'fj-bonus');
+	grades.open = !!$('.fj-config-body .fj-grades')?.open;
 	grades.append(el('summary', '', 'Grade (D, C, B, A)'), grid(['Grade', ...GRADE_FIELDS.map(f => f[1])], [1, 2, 3, 4].map(g => [GRADES[g], ...GRADE_FIELDS.map(f => field(f, g))])),
 		el('h4', '', 'Prévia: gasto médio para subir'), el('div', 'fj-grade-preview'));
+	bonus.open = !!$('.fj-config-body .fj-bonus')?.open;
+	bonus.append(el('summary', '', 'Bônus de grade do equipamento comum'), el('p', '', 'Total em cada grade. Não muda os itens que já têm grade no jogo. A chance usa o percentual da faixa do item.'),
+		grid(['Peça', 'D', 'C', 'B', 'A'], BONUS_FIELDS.map(f => [f[1], ...[1, 2, 3, 4].map(g => field(f, g))])));
 	$('.fj-config-body').replaceChildren(
 		grid(['Faixa do item', ...TIER_FIELDS.map(f => f[1])], TIERS.slice(1).map((label, i) => [label, ...TIER_FIELDS.map(f => field(f, i + 1))])),
 		el('p', 'fj-note', 'Zeny % é sobre a tabela do jogo; Dust % e minérios, sobre a curva abaixo. 100 = sem mudança.'),
-		el('h4', '', 'Prévia'), pick, el('div', 'fj-preview'), levels, grades);
+		el('h4', '', 'Prévia'), pick, el('div', 'fj-preview'), levels, grades, bonus);
 	drawPreview();
 }
 async function saveConfig() {
@@ -367,6 +387,7 @@ async function saveConfig() {
 			while (i < list.length && line.length + list[i].length < 150) line += `,${list[i++]}`;
 			await request(`cfgset ${line}`);
 		}
+		resetGrades();
 		showConfig(false);
 		setMessage('Configuração da Forja salva.', 'good');
 		refresh();
@@ -388,6 +409,11 @@ function draw() {
 }
 
 win.setTransport = fn => { ask = fn; };
+// Tooltip de item com grade: bônus da Forja; null = grade nativa (a descrição do item já mostra).
+setGrade(async id => {
+	const r = await request(`bonus ${id}`);
+	return r.kind ? r.values.map(v => bonusText(r.kind, v)) : null;
+});
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); };
 /** Menu do item (ItemMenu): abre já com o equipamento escolhido. */
 win.openFor = async function (item) {

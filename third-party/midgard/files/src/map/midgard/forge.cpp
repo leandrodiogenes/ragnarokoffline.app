@@ -1,4 +1,4 @@
-// Midgard -- Forja: refino (DEC-13) e grade (DEC-14) seguros. Ver forge.hpp.
+// Midgard -- Forja: refino (DEC-13), grade (DEC-14) e bônus de grade do equipamento comum (DEC-15). Ver forge.hpp.
 
 #include "forge.hpp"
 
@@ -59,6 +59,33 @@ constexpr s_grade GRADES[MAX_ENCHANTGRADE + 1] = { {}, { 9, 60, 10, 1, 100, 5000
 /// Percentual aplicado à chance: 1–30, 31–60, 61–99, 100–150, 151–199, 200+ e shadow.
 constexpr int32 TIERS[8] = { 0, 150, 130, 115, 100, 85, 70, 80 };
 
+/// Bônus de grade do equipamento comum (DEC-15): dois valores por tipo de peça, total em cada grade (D, C, B, A).
+enum e_kind : int32 { KIND_NONE, KIND_WEAPON, KIND_MAGIC, KIND_ARMOR, KIND_SHIELD, KIND_GARMENT, KIND_SHOES, KIND_HEAD, KIND_MAX };
+struct s_bonus {
+	int32 value[MAX_ENCHANTGRADE], high;  ///< high 0 = tipo sem este valor
+};
+constexpr s_bonus BONUS[KIND_MAX][2] = { {},
+	{ { { 2, 4, 7, 10 }, 100 }, { { 5, 10, 15, 20 }, 1000 } },     // ATK %, HIT
+	{ { { 2, 4, 7, 10 }, 100 }, { { 1, 2, 3, 5 }, 100 } },         // MATK %, conjuração variável -%
+	{ { { 2, 4, 6, 8 }, 100 }, { { 10, 20, 35, 50 }, 1000 } },     // HP %, DEF
+	{ { { 1, 2, 3, 5 }, 50 }, {} },                                // dano físico e mágico recebido -%
+	{ { { 1, 2, 3, 5 }, 50 }, { { 3, 6, 9, 15 }, 1000 } },         // dano de todos os elementos recebido -%, FLEE
+	{ { { 1, 2, 3, 5 }, 100 }, {} },                               // HP e SP %
+	{ { { 1, 2, 3, 4 }, 100 }, {} },                               // todos os atributos
+};
+
+/// Tipo de peça que ganha o bônus da Forja; KIND_NONE = grade nativa, acessório, shadow, visual ou sem refino.
+int32 kind_of(const item_data& id) {
+	if (id.flag.gradable || id.flag.no_refine || (id.equip & EQP_COSTUME))
+		return KIND_NONE;
+	if (id.type == IT_WEAPON)  // várias armas físicas têm um pouco de MATK: só conta como mágica se ele não for menor que o ATK
+		return id.subtype == W_STAFF || id.subtype == W_2HSTAFF || (id.matk > 0 && id.matk >= id.atk) ? KIND_MAGIC : KIND_WEAPON;
+	if (id.type != IT_ARMOR)
+		return KIND_NONE;
+	return id.equip & EQP_ARMOR ? KIND_ARMOR : id.equip & EQP_HAND_L ? KIND_SHIELD : id.equip & EQP_GARMENT ? KIND_GARMENT
+		: id.equip & EQP_SHOES ? KIND_SHOES : id.equip & EQP_HEAD_TOP ? KIND_HEAD : KIND_NONE;
+}
+
 int32 tier_of(const item_data& id) {
 	return id.type == IT_SHADOWGEAR ? 7 : id.elv >= 200 ? 6 : id.elv >= 151 ? 5 : id.elv >= 100 ? 4 : id.elv >= 61 ? 3 : id.elv >= 31 ? 2 : 1;
 }
@@ -97,6 +124,13 @@ bool known_key(const std::string& key, int64& fallback, int64& low, int64& high)
 	if (name.size() > 1 && name[0] == 'g') {
 		if (n < 1 || n > MAX_ENCHANTGRADE)
 			return false;
+		if (name.size() == 4 && name[1] == 'k' && name[2] > '0' && name[2] < '0' + KIND_MAX && (name[3] == 'a' || name[3] == 'b')) {
+			const s_bonus& b = BONUS[name[2] - '0'][name[3] - 'a'];
+			fallback = b.value[n - 1];
+			low = 0;
+			high = b.high;
+			return b.high > 0;
+		}
 		const s_grade& g = GRADES[n];
 		const struct { const char* name; int64 fallback, low, high; } fields[] = { { "gmin", g.min, 0, MAX_REFINE }, { "gbase", g.base, 0, 100 }, { "ginc", g.inc, 0, 100 },
 			{ "gjewel", g.jewels, 0, 1000 }, { "gdust", g.dust, 0, 1000000 }, { "gzeny", g.zeny, 0, 999999999 } };
@@ -120,6 +154,17 @@ int32 cfg(const char* name, int32 n) {
 	int64 fallback = 0, low = 0, high = 0;
 	const std::string key = std::string(name) + "_" + std::to_string(n);
 	return known_key(key, fallback, low, high) ? static_cast<int32>(std::clamp(config_int(MODULE, key.c_str(), fallback), low, high)) : 0;
+}
+int32 bonus(int32 kind, int32 part, int32 grade) {
+	const char name[] = { 'g', 'k', static_cast<char>('0' + kind), static_cast<char>('a' + part), 0 };
+	return cfg(name, grade);
+}
+/// [[a,b] de D a A]. O texto é montado no client (ForjaConta.js).
+std::string bonus_json(int32 kind) {
+	std::string out;
+	for (int32 g = 1; g <= MAX_ENCHANTGRADE; ++g)
+		out += (g > 1 ? ",[" : "[") + std::to_string(bonus(kind, 0, g)) + "," + std::to_string(bonus(kind, 1, g)) + "]";
+	return "[" + out + "]";
 }
 int64 dust_reg() {
 	return reference_uid(add_str("#MG_DUST"), 0);
@@ -174,15 +219,19 @@ bool next_step(item& it, const item_data* id, s_step& s) {
 	return true;
 }
 
-/// A próxima grade. Só itens que o jogo já aceita (Gradable: arma nv 5, armadura nv 2). Refino baixo não impede de listar.
+/// A próxima grade: item que o jogo já aceita (Gradable) ou equipamento comum refinável (kind_of), que usa a joia
+/// da arma nv 5 ou armadura nv 2 e a chance da faixa dele. Refino baixo não impede de listar.
 bool next_grade(item& it, const item_data* id, s_step& s, int32& min_refine) {
 	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0 || it.equipSwitch != 0
-		|| !id->flag.gradable || it.enchantgrade >= MAX_ENCHANTGRADE)
+		|| it.enchantgrade >= MAX_ENCHANTGRADE)
+		return false;
+	const int32 kind = kind_of(*id);
+	if (!id->flag.gradable && kind == KIND_NONE)
 		return false;
 	const std::shared_ptr<s_enchantgrade> db = enchantgrade_db.find(id->type);
 	if (db == nullptr)
 		return false;
-	const auto level = db->levels.find(id->type == IT_WEAPON ? id->weapon_level : id->armor_level);
+	const auto level = db->levels.find(static_cast<uint16>(kind != KIND_NONE ? (id->type == IT_WEAPON ? 5 : 2) : id->type == IT_WEAPON ? id->weapon_level : id->armor_level));
 	if (level == db->levels.end())
 		return false;
 	const auto now = level->second.find(static_cast<e_enchantgrade>(it.enchantgrade));
@@ -194,11 +243,12 @@ bool next_grade(item& it, const item_data* id, s_step& s, int32& min_refine) {
 	s.ores = cfg("gjewel", s.target);
 	s.dust = cfg("gdust", s.target);
 	s.zeny = cfg("gzeny", s.target);
-	s.inc = cfg("ginc", s.target) * 10;
+	const int32 pct = kind != KIND_NONE ? cfg("tier", tier_of(*id)) : 100, base = cfg("gbase", s.target);
+	s.inc = cfg("ginc", s.target) * pct / 10;
 	min_refine = cfg("gmin", s.target);
 	const auto n = g_grade.find(it.unique_id);
 	s.failures = n != g_grade.end() && n->second.target == s.target ? n->second.failures : 0;
-	s.chance = static_cast<int32>(std::min<int64>(1000, cfg("gbase", s.target) * 10 + static_cast<int64>(s.failures) * s.inc));
+	s.chance = base >= 100 ? 1000 : static_cast<int32>(std::min<int64>(1000, base * pct / 10 + static_cast<int64>(s.failures) * s.inc));
 	return true;
 }
 
@@ -231,7 +281,8 @@ std::string list(map_session_data* sd) {
 		}
 		if (next_grade(it, sd->inventory_data[i], grade, min_refine)) {
 			row(grades, i, it, grade);
-			grades += "," + std::to_string(min_refine) + "]";
+			const item_data& id = *sd->inventory_data[i];
+			grades += "," + std::to_string(min_refine) + "," + std::to_string(kind_of(id)) + "," + std::to_string(tier_of(id)) + "]";
 		}
 	}
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
@@ -241,7 +292,10 @@ std::string list(map_session_data* sd) {
 	}
 	for (const auto& [id, n] : ores)
 		ore += (ore.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(n);
-	return "ok|{\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"gear\":[" + gear + "],\"grades\":[" + grades + "],\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1}" : "0}");
+	std::string bonuses;
+	for (int32 k = 1; k < KIND_MAX; ++k)
+		bonuses += (k > 1 ? "," : "") + bonus_json(k);
+	return "ok|{\"bonus\":[" + bonuses + "],\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"gear\":[" + gear + "],\"grades\":[" + grades + "],\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1}" : "0}");
 }
 
 std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
@@ -430,7 +484,8 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 
 std::string settings() {
 	std::string now, def;
-	for (const char* name : { "base", "inc", "dust", "ore", "tier", "tzeny", "tdust", "tore", "gmin", "gbase", "ginc", "gjewel", "gdust", "gzeny" })
+	for (const char* name : { "base", "inc", "dust", "ore", "tier", "tzeny", "tdust", "tore", "gmin", "gbase", "ginc", "gjewel", "gdust", "gzeny",
+		"gk1a", "gk1b", "gk2a", "gk2b", "gk3a", "gk3b", "gk4a", "gk5a", "gk5b", "gk6a", "gk7a" })
 		for (int32 n = 1; n <= MAX_REFINE; ++n) {
 			const std::string key = std::string(name) + "_" + std::to_string(n);
 			int64 fallback = 0, low = 0, high = 0;
@@ -478,6 +533,8 @@ std::string change_settings(map_session_data* sd, std::istringstream& in) {
 	for (const auto& [key, value] : changes)
 		if (config_int(MODULE, key.c_str(), -1) != value && !set_config_int(MODULE, key.c_str(), value, by.c_str()))
 			return "err|Não consegui salvar " + key + "; veja o log do servidor.";
+	if (sd->state.active)
+		status_calc_pc(sd, SCO_NONE);  // bônus de grade podem ter mudado
 	return "ok|" + std::to_string(changes.size());
 }
 
@@ -497,7 +554,13 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "err|Personagem ainda carregando.";
 	else if (verb == "list")
 		out = list(sd);
-	else if (verb == "src")
+	else if (verb == "bonus") {
+		t_itemid id = 0;
+		in >> id;
+		const std::shared_ptr<item_data> data = in.fail() ? nullptr : item_db.find(id);
+		const int32 kind = data != nullptr ? kind_of(*data) : KIND_NONE;
+		out = "ok|{\"kind\":" + std::to_string(kind) + ",\"values\":" + (kind != KIND_NONE ? bonus_json(kind) : "[]") + "}";
+	} else if (verb == "src")
 		out = sources(sd, in);
 	else if (verb == "cfg" || verb == "cfgset")
 		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "cfg" ? settings() : change_settings(sd, in);
@@ -532,6 +595,54 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
+}
+
+void forge_bonus(map_session_data& sd) {
+	if (!enabled(MODULE))
+		return;
+	for (int32 i = 0; i < EQI_MAX; ++i) {
+		const int16 index = sd.equip_index[i];
+		if (index < 0 || i == EQI_AMMO || sd.inventory_data[index] == nullptr || pc_is_same_equip_index(static_cast<equip_index>(i), sd.equip_index, index))
+			continue;
+		const item_data& id = *sd.inventory_data[index];
+		const int32 grade = std::min<int32>(sd.inventory.u.items_inventory[index].enchantgrade, MAX_ENCHANTGRADE);
+		if (grade == 0 || (!pc_has_permission(&sd, PC_PERM_USE_ALL_EQUIPMENT) && itemdb_isNoEquip(sd.inventory_data[index], sd.m)))
+			continue;
+		const int32 kind = kind_of(id);
+		if (kind == KIND_NONE)
+			continue;
+		const int32 a = bonus(kind, 0, grade), b = bonus(kind, 1, grade);
+		switch (kind) {
+			case KIND_WEAPON:
+				pc_bonus(&sd, SP_ATK_RATE, a);
+				pc_bonus(&sd, SP_HIT, b);
+				break;
+			case KIND_MAGIC:
+				pc_bonus(&sd, SP_MATK_RATE, a);
+				pc_bonus(&sd, SP_VARCASTRATE, -b);
+				break;
+			case KIND_ARMOR:
+				pc_bonus(&sd, SP_MAXHPRATE, a);
+				pc_bonus(&sd, SP_DEF1, b);
+				break;
+			case KIND_SHIELD:
+				pc_bonus(&sd, SP_NEAR_ATK_DEF, a);
+				pc_bonus(&sd, SP_LONG_ATK_DEF, a);
+				pc_bonus(&sd, SP_MAGIC_ATK_DEF, a);
+				break;
+			case KIND_GARMENT:
+				pc_bonus2(&sd, SP_SUBELE, ELE_ALL, a);
+				pc_bonus(&sd, SP_FLEE1, b);
+				break;
+			case KIND_SHOES:
+				pc_bonus(&sd, SP_MAXHPRATE, a);
+				pc_bonus(&sd, SP_MAXSPRATE, a);
+				break;
+			case KIND_HEAD:
+				pc_bonus(&sd, SP_ALL_STATS, a);
+				break;
+		}
+	}
 }
 
 void forge_final() {

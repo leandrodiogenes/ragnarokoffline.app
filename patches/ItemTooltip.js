@@ -379,6 +379,33 @@ function runes(item) {
 	return wrap;
 }
 
+// ---------------------------------------------------------------------------
+// Grade do equipamento comum (Forja do Midgard). A Forja registra um provedor
+// id -> [texto de D, C, B, A] ou null (grade nativa). Guardado por item até a
+// configuração mudar (resetGrades); só itens com grade perguntam.
+// ---------------------------------------------------------------------------
+const GRADE_NAMES = ['', 'D', 'C', 'B', 'A'];
+let gradeFn = null;
+const gradeCache = new Map();   // id -> { texts, failed: quando a pergunta falhou }
+export function setGrade(fn) { gradeFn = fn; }
+export function resetGrades() { gradeCache.clear(); }
+
+function grade(item) {
+	const level = Number(item.enchantgrade) || 0, id = item.ITID;
+	if (!gradeFn || !GRADE_NAMES[level]) return null;
+	const hit = gradeCache.get(id);
+	if (!hit || (hit.failed && Date.now() - hit.failed > 30000)) {
+		const mine = { texts: null };
+		gradeCache.set(id, mine);
+		Promise.resolve(gradeFn(id)).then(texts => { mine.texts = texts; if (texts) redraw(); }).catch(() => { mine.failed = Date.now(); });
+		return null;
+	}
+	if (!hit.texts) return null;
+	const wrap = el('div', 'seal');
+	wrap.append(el('b', '', `Grade ${GRADE_NAMES[level]}`), el('span', '', hit.texts[level - 1]));
+	return wrap;
+}
+
 function note(item, options) {
 	const text = typeof options.note === 'function' ? options.note() : options.note;
 	if (!text) return null;
@@ -389,7 +416,7 @@ function note(item, options) {
  * Builders for the box, in order. Each gets (item, options) and returns a
  * node or null. Push a new one to grow the tooltip everywhere at once.
  */
-export const sections = [header, market, body, cards, seal, runes, note];
+export const sections = [header, market, body, cards, seal, grade, runes, note];
 
 // ---------------------------------------------------------------------------
 // "Informação do Mercado" (mod mercado-central). Quem sabe perguntar ao
@@ -579,4 +606,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, redraw };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, redraw };

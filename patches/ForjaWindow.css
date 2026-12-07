@@ -13,7 +13,7 @@ button:disabled{opacity:.5;cursor:default}
 .fj-top b{font-size:17px;margin-left:5px;color:#f5d38b}.fj-recycle{margin-left:auto}.fj-refresh{margin-left:-10px}
 .fj-tabs{display:flex;gap:4px;padding:0 12px 8px}.fj-tabs button{min-width:110px}
 .fj-box td input.big{width:100px}
-.fj-main{display:grid;grid-template-columns:330px 1fr;gap:10px;padding:0 12px;height:420px}
+.fj-main{display:grid;grid-template-columns:330px 1fr;gap:10px;padding:0 12px;height:510px}
 .fj-left,.fj-right{display:flex;flex-direction:column;min-width:0;min-height:0}
 .fj-bar{display:flex;gap:6px;margin-bottom:6px}.fj-search{flex:1;min-width:0}.fj-filter{max-width:150px}
 .fj-gear,.fj-right{overflow:auto;background:#1a1511;border:1px solid #55442f;border-radius:6px}
@@ -60,3 +60,9 @@ button.fj-row:hover:enabled{background:#2b2219}button.fj-row.on{background:#4d38
 .fj-config-message{margin-right:auto;color:#f3a59a}
 .fj-pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:#bfae9c}
 .fj-box details{margin-top:12px}.fj-box summary{cursor:pointer;color:#ffd9ab;font-weight:bold}
+.fj-gain { margin: 6px 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #b9ad9c; }
+.fj-gain div { display: flex; gap: 8px; align-items: baseline; padding: 2px 6px; border-radius: 4px; }
+.fj-gain b { width: 12px; }
+.fj-gain small { margin-left: auto; white-space: nowrap; }
+.fj-gain .now { color: #9fd8ff; }
+.fj-gain .goal { background: #3a2c1c; color: #ffe3c2; }
