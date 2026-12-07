@@ -1,7 +1,7 @@
 <div id="ReciclagemWindow">
   <div class="rc-title"><b>Central de Reciclagem</b><button class="rc-help" title="Como funciona">?</button><button class="rc-close" title="Fechar (Esc)">×</button></div>
   <div class="rc-balance"><span>Essence Dust <b class="rc-dust">0</b></span><span>Card Essence <b class="rc-card">0</b></span><small>Saldo da conta, sem ocupar a mochila</small></div>
-  <div class="rc-tabs"><button data-tab="gear">Equipamentos</button><button data-tab="card">Cartas</button><button data-tab="locked">Protegidos</button><input class="rc-search" type="search" placeholder="Buscar item"><button class="rc-refresh" title="Ler a mochila de novo">↻</button></div>
+  <div class="rc-tabs"><button data-tab="gear">Equipamentos</button><button data-tab="card">Cartas</button><button data-tab="locked">Protegidos</button><button data-tab="auto">Automático</button><input class="rc-search" type="search" placeholder="Buscar item"><button class="rc-refresh" title="Ler a mochila de novo">↻</button></div>
   <div class="rc-filters"><label>Ordenar: <select class="rc-sort"><option value="bag">Ordem da mochila</option><option value="name">Nome</option><option value="high">Maior rendimento</option><option value="low">Menor rendimento</option><option value="affix">Menos afixos</option></select></label><label class="rc-plain-box"><input class="rc-plain" type="checkbox"> Só sem afixos</label></div>
   <div class="rc-body"></div>
   <div class="rc-tools"><button class="rc-safe" title="Marca os itens desta aba que não pedem atenção">Marcar sem aviso</button><button class="rc-clear">Desmarcar tudo</button><span class="rc-message" role="status"></span></div>
@@ -12,5 +12,6 @@
     <p><b>Origem:</b> o que caiu de monstro, da Affix Forge ou dos chests vale 100%. Item sem origem registrada vale metade. Item de loja, Cash Shop, Mercado ou GM não recicla.</p>
     <p><b>Nunca entram:</b> equipados, favoritos, travados (Alt+clique), alugados, vinculados, visuais, com carta, Selo, encantamento ou grade, e refino +7 ou mais.</p>
     <p><b>Com aviso:</b> afixo raro ou épico, carta de MVP e carta que falta no álbum. Esses só entram se você marcar um por um.</p>
+    <p><b>Automático:</b> a cada 8 segundos recicla drops comuns, sem afixo e sem refino, que caíram depois de você ligar. Se o item for equipado, alterado ou guardado, não é mais reciclado sozinho. Drops raros, de MVP e itens com regra no Auto Sell ou Auto Store ficam de fora.</p>
     <div class="rc-actions"><button class="rc-help-done">Entendi</button></div></div></div>
 </div>

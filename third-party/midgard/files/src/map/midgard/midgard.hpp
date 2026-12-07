@@ -103,6 +103,9 @@ private:
 	int32 prev_ref_;
 };
 
+/// O item sendo entregue agora veio direto de um monstro comum (drop ou roubo)?
+bool origin_is_drop();
+
 /// Chamado pelo pc_additem quando o item da posição `idx` acabou de ganhar o unique_id.
 void item_born(map_session_data* sd, int32 idx, uint32 log_type);
 

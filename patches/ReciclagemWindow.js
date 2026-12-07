@@ -11,6 +11,8 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { affixesOf, nameOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 import { isLocked, onChange as onMarksChange, signature } from 'UI/Components/ItemMarks/ItemMarks.js';
+import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import Session from 'Engine/SessionStorage.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import html from './ReciclagemWindow.html?raw';
@@ -19,6 +21,8 @@ import css from './ReciclagemWindow.css?raw';
 const CMD = 'recui';
 const INDEX = 2;          // índice do client = servidor + 2
 const LINE = 120;         // caracteres de seleção por pedido (a linha do chat é curta)
+const AUTO_MS = 8000;     // mesmo ritmo do Auto Sell e do Auto Store
+const LEVELS = [[49, 'até o nível 49'], [99, 'até o nível 99'], [149, 'até o nível 149'], [199, 'até o nível 199'], [999, 'de qualquer nível']];
 const WHY = {
 	lock: 'Travado (Alt+clique na mochila destrava)', equip: 'Equipado', switch: 'Na troca rápida', fav: 'Favorito', rent: 'Alugado', bound: 'Vinculado',
 	grade: 'Tem grade', costume: 'Visual', card: 'Tem carta, Selo ou encantamento', refine: 'Refino alto', enchant: 'Encantamento ou carta fora do álbum',
@@ -38,6 +42,7 @@ const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
+let auto = null, autoGid = 0, autoBusy = false, autoDirty = true;   // ajustes da automática deste personagem
 let loading = null, dirty = false, timer = null, hookedUI = null;
 const picks = new Map();   // índice do client -> unidades
 
@@ -132,7 +137,7 @@ const recyclable = item => [4, 5, 6, 12].includes(Number(item?.type));   // arma
 const occupied = () => busy || !$('.rc-confirm').hidden || !!root().activeElement?.classList.contains('rc-qty');
 /** Agrupa as mudanças. Janela fechada: só anota, sem pedir nem desenhar. */
 function changed(wait = 500) {
-	dirty = true;
+	dirty = autoDirty = true;
 	if (!win.__active || timer) return;
 	timer = setTimeout(() => {
 		timer = null;
@@ -156,6 +161,97 @@ function hookInventory() {
 	}
 	if (!hookedUI) onMarksChange(() => changed());
 	hookedUI = ui;
+}
+
+// ---------------------------------------------------------------- automática (DEC-10)
+/** Marca no servidor e recicla. Ele confere unique_id e estado de cada item contra a lista do token. */
+async function send(token, parts, rows, dust, card) {
+	for (let i = 0; i < parts.length;) {
+		let line = parts[i++];
+		while (i < parts.length && line.length + parts[i].length < LINE) line += `,${parts[i++]}`;
+		await request(`sel ${token} ${line}`);
+	}
+	return JSON.parse(await request(`go ${token} ${rows} ${dust} ${card}`));
+}
+async function autoRequest(line) {
+	const gid = Session.GID;
+	const raw = JSON.parse(await request(`auto ${line}`));
+	if (gid !== Session.GID) return;
+	if (autoGid !== gid) autoDirty = true;
+	auto = raw; autoGid = gid;
+	if (win.__active && tab === 'auto') draw();
+}
+/** Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
+async function autoTick() {
+	if (!ask || !icon.__active || !Session.Entity || autoBusy || busy || (win.__active && !$('.rc-confirm').hidden)) return;
+	autoBusy = true;
+	try {
+		if (!auto || autoGid !== Session.GID) await autoRequest('get');
+		if (!auto?.on || !autoDirty) return;
+		autoDirty = false;
+		const raw = JSON.parse(await request('auto list')), parts = [];
+		let dust = 0, card = 0;
+		for (const [i, id, gain, isCard, qty] of raw.items) {
+			const item = bag(i + INDEX);
+			// O client precisa ver o mesmo item, e sem trava.
+			if (!item || item.ITID !== id || isLocked(item) || (!isCard && (affixesOf(item).length || item.RefiningLevel))) continue;
+			parts.push(qty > 1 ? `${i}:${qty}` : String(i));
+			if (isCard) card += gain * qty; else dust += gain * qty;
+		}
+		if (!parts.length) return;
+		const done = await send(raw.token, parts, parts.length, dust, card);
+		ChatBox.addText(`Reciclagem automática: ${plural(done.n, 'item', 'itens')}, ${gains(done)}.`, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
+		if (win.__active && tab === 'auto') await autoRequest('get');
+	} catch (error) {
+		autoDirty = true;   // armazém aberto, troca de mapa, mochila mudou: tenta de novo na próxima volta
+		// Módulo desligado no servidor: para de perguntar. Outra falha (troca de mapa) tenta de novo.
+		if (error.message.startsWith('A Reciclagem está desligada')) { auto = { on: 0, level: 99, cards: 0, keep: [], like: [], log: [] }; autoGid = Session.GID; }
+	} finally { autoBusy = false; }
+}
+setInterval(autoTick, AUTO_MS);
+
+async function autoSave(line) {
+	try { await autoRequest(line); setMessage('Ajuste salvo.', 'good'); } catch (error) { setMessage(error.message, 'error'); draw(); }
+}
+function autoItem(id, label, keep) {
+	const line = el('div', 'rc-row'), item = { ITID: id, IsIdentified: 1 }, button = el('button', '', label);
+	button.addEventListener('click', () => autoSave(`keep ${id} ${keep}`));
+	line.append(ItemSlot.create(item), el('div', 'rc-name', itemName(item)), button);
+	return line;
+}
+function check(text, on, change) {
+	const label = el('label'), box = el('input');
+	box.type = 'checkbox'; box.checked = !!on;
+	box.addEventListener('change', () => change(box.checked));
+	label.append(box, text);
+	return label;
+}
+function drawAuto() {
+	if (!auto) return el('div', 'rc-empty', 'Lendo os ajustes…');
+	const box = el('div', 'rc-auto'), save = next => { const a = { ...auto, ...next }; return autoSave(`set ${a.on ? 1 : 0} ${a.level} ${a.cards ? 1 : 0}`); };
+	const level = el('label', '', 'Reciclar equipamentos '), select = el('select');
+	select.append(...LEVELS.map(([n, text]) => { const o = el('option', '', text); o.value = n; return o; }));
+	select.value = String(auto.level);
+	select.addEventListener('change', () => save({ level: Number(select.value) }));
+	level.append(select);
+	box.append(
+		el('p', `rc-state${auto.on ? ' on' : ''}`, auto.on ? 'Ligada neste personagem' : 'Desligada neste personagem'),
+		check('Reciclar sozinha, a cada 8 segundos', auto.on, on => save({ on })), level,
+		check('Incluir cartas normais que sobram do álbum (fica 1 na mochila)', auto.cards, cards => save({ cards })),
+		el('p', '', 'Só vale para o que cair de agora em diante, sem afixo e sem refino. Mudar um ajuste recomeça a contagem.'));
+	const known = new Set(auto.keep), recent = [...new Set(auto.log.flatMap(l => l[3] || []))].filter(id => !known.has(id));
+	if (auto.log.length) {
+		box.append(el('h4', '', 'Últimas reciclagens'));
+		for (const [at, dust, card, ids, qty] of auto.log) {
+			const names = new Map();
+			(ids || []).forEach((id, i) => names.set(id, (names.get(id) || 0) + Number(qty[i] || 1)));
+			box.append(el('p', '', `${new Date(at * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${[...names].map(([id, n]) => `${n > 1 ? `${n}x ` : ''}${itemName({ ITID: id, IsIdentified: 1 })}`).join(', ')} (${gains({ dust, card })})`));
+		}
+	}
+	if (auto.keep.length) box.append(el('h4', '', 'Nunca reciclar sozinha'), ...auto.keep.map(id => autoItem(id, 'Permitir', 0)));
+	const like = [...new Set([...recent, ...auto.like])];
+	if (like.length) box.append(el('h4', '', 'Exemplos do que entraria'), el('p', '', 'Reciclados há pouco ou iguais aos da sua mochila. Os que já estão na mochila não serão tocados.'), ...like.map(id => autoItem(id, 'Nunca reciclar', 1)));
+	return box;
 }
 
 function sum() {
@@ -231,8 +327,11 @@ function drawRow(row) {
 }
 function draw() {
 	if (!win.__active) return;
+	const autoTab = tab === 'auto';
+	$('.rc-filters').style.visibility = $('.rc-search').style.visibility = autoTab ? 'hidden' : '';
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => {
 		b.classList.toggle('on', b.dataset.tab === tab);
+		if (b.dataset.tab === 'auto') return;
 		const n = !data ? '' : ` (${b.dataset.tab === 'locked' ? data.locked.filter(r => r.item).length : data.rows.filter(r => r.card === (b.dataset.tab === 'card')).length})`;
 		b.textContent = { gear: 'Equipamentos', card: 'Cartas', locked: 'Protegidos' }[b.dataset.tab] + n;
 	});
@@ -240,6 +339,14 @@ function draw() {
 	$('.rc-sort').value = SORTS[prefs.sort] ? prefs.sort : 'bag';
 	$('.rc-plain').checked = !!prefs.plain;
 	$('.rc-plain-box').hidden = tab === 'card';
+	if (autoTab) {
+		const top = $('.rc-body').scrollTop;
+		$('.rc-body').replaceChildren(drawAuto());
+		$('.rc-body').scrollTop = top;
+		$('.rc-safe').disabled = true;
+		drawTotal();
+		return;
+	}
 	const rows = visible(), top = $('.rc-body').scrollTop;
 	$('.rc-body').replaceChildren(...(rows.length ? rows.map(drawRow)
 		: [el('div', 'rc-empty', !data ? 'Sem dados da mochila.' : $('.rc-search').value || (prefs.plain && tab !== 'card') ? 'Nenhum item com esta busca ou filtro.' : tab === 'locked' ? 'Nenhum item protegido.' : 'Nada para reciclar aqui. Veja a aba Protegidos.')]));
@@ -286,12 +393,7 @@ async function recycle() {
 	drawTotal();
 	let message = '', tone = 'good';
 	try {
-		for (let i = 0; i < parts.length;) {
-			let line = parts[i++];
-			while (i < parts.length && line.length + parts[i].length < LINE) line += `,${parts[i++]}`;
-			await request(`sel ${token} ${line}`);
-		}
-		const done = JSON.parse(await request(`go ${token} ${s.rows} ${s.dust} ${s.card}`));
+		const done = await send(token, parts, s.rows, s.dust, s.card);
 		message = `${plural(done.n, 'item reciclado', 'itens reciclados')}: ${gains(done)}.`;
 	} catch (error) { message = error.message; tone = 'error'; }
 	busy = false;
@@ -317,7 +419,7 @@ win.init = function () {
 	$('.rc-go').addEventListener('click', () => { if (data && !busy) confirm(); });
 	$('.rc-cancel').addEventListener('click', () => { $('.rc-confirm').hidden = true; resume(); });
 	$('.rc-yes').addEventListener('click', recycle);
-	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; $('.rc-body').scrollTop = 0; draw(); }));
+	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; $('.rc-body').scrollTop = 0; draw(); if (tab === 'auto') autoRequest('get').catch(error => setMessage(error.message, 'error')); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.rc-key'), clear: $('.rc-key-clear'), theme: 'dark',
 		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
@@ -350,6 +452,6 @@ icon.init = function () {
 	button.addEventListener('click', () => win.toggle());
 };
 // Trocar de mapa desmonta as janelas. A seleção continua: o lote do servidor não depende do mapa.
-icon.onAppend = function () { if (keepOpen && !win.__active) win.append(); };
+icon.onAppend = function () { hookInventory(); autoDirty = true; if (keepOpen && !win.__active) win.append(); };
 export const reciclagemIcon = UIManager.addComponent(icon);
 export default UIManager.addComponent(win);

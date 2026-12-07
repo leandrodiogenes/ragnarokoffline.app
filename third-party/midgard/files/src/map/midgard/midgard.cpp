@@ -742,9 +742,14 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 	o.char_id = actor.char_id;
 	o.map = actor.map;
 	o.created_at = utc_ms(now_ms());
+	recycling_born(sd, it, o.origin, o.ref, o.detail);
 	g_origins.push_back(std::move(o));
 	if (g_origins.size() >= FLUSH_AT)
 		flush_origins();
+}
+
+bool origin_is_drop() {
+	return g_scope_origin != nullptr && (!std::strcmp(g_scope_origin, "mob_drop") || !std::strcmp(g_scope_origin, "steal"));
 }
 
 void flush_item_origins() {

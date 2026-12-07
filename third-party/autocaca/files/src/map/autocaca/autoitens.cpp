@@ -1124,3 +1124,23 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 	g_mod = MOD;
 	return 0;
 }
+
+bool autoitens_has_rule(map_session_data* sd, uint32 nameid) {
+	const std::string id = std::to_string(nameid);
+	const char* prev = g_mod;
+	bool found = false;
+	for (int32 sc = 0; sc < 3 && !found; ++sc) {
+		g_mod = MOD;
+		found = ms_exists(sd, sc, "autosell.rule." + id);
+		if (!found)
+			for (const std::string& k : ms_keys(sd, sc, "autosell.srule"))
+				if (k.compare(0, id.size() + 1, id + "_") == 0) {
+					found = true;
+					break;
+				}
+		g_mod = MOD_STORE;
+		found = found || ms_exists(sd, sc, "autostore.rule." + id);
+	}
+	g_mod = prev;
+	return found;
+}

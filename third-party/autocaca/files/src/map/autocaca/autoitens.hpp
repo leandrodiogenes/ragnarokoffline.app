@@ -25,6 +25,10 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 /// de uma Kafra") longe de uma; `why` diz o motivo.
 bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const char** why);
 
+/// Ha regra (ativa ou pausada, de qualquer escopo) do Auto Sell ou do Auto Store para este item?
+/// A reciclagem automatica do Midgard nao toca nele.
+bool autoitens_has_rule(map_session_data* sd, uint32 nameid);
+
 /// Guarda `amount` do item no indice `idx` da mochila no armazem, sem a Kafra aberta.
 /// 0 = ok, 1 = nao pode (equipado, nao armazenavel, vinculado...), 2 = armazem cheio/pilha no limite.
 int32 autoitens_storage_put(map_session_data* sd, int32 idx, int32 amount);

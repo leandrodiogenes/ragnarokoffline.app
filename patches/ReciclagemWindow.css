@@ -13,7 +13,7 @@ button.on,.rc-yes,.rc-go:enabled,.rc-help-done{background:#2f7a45;border-color:#
 .rc-balance{display:flex;gap:22px;align-items:baseline;padding:10px 12px}
 .rc-balance b{font-size:17px;margin-left:5px;color:#f5d38b}.rc-balance small{margin-left:auto;color:#a9b8ab}
 .rc-tabs{display:flex;gap:4px;padding:0 12px 6px}
-.rc-search{margin-left:auto;width:150px}
+.rc-search{margin-left:auto;width:120px;min-width:0}
 .rc-filters{display:flex;gap:18px;align-items:center;min-height:30px;padding:0 12px 6px;color:#a9b8ab}
 .rc-plain-box{display:flex;gap:6px;align-items:center;cursor:pointer}.rc-plain{width:16px;height:16px;margin:0;accent-color:#4fae6a}
 .rc-hidden-note{color:#f5c26b}
@@ -27,6 +27,10 @@ label.rc-row{cursor:pointer}label.rc-row:hover{background:#202a23}
 .rc-name small{display:block;color:#a9b8ab;margin-top:2px}.rc-name small.warn{color:#f5c26b}
 .rc-qty{width:58px;text-align:right}
 .rc-gain{min-width:64px;text-align:right;white-space:nowrap;color:#f5d38b}
+.rc-auto{padding:12px;line-height:1.5}.rc-auto h4{margin:16px 0 4px;font-size:13px;color:#dff5e2}.rc-auto p{margin:0 0 6px;color:#a9b8ab}
+.rc-auto>label{display:flex;gap:8px;align-items:center;margin-bottom:9px;cursor:pointer}.rc-auto input{width:16px;height:16px;margin:0;accent-color:#4fae6a}
+.rc-auto .rc-row{padding:4px 0}.rc-auto .rc-row button{flex:none;padding:4px 8px}
+.rc-state{font-weight:bold;color:#a9b8ab}.rc-state.on{color:#9ad8a0}
 .rc-empty{padding:30px;text-align:center;color:#a9b8ab;line-height:1.6}
 .rc-tools{display:flex;gap:6px;align-items:center;padding:8px 12px;min-height:44px}
 .rc-message{margin-left:6px;color:#a9b8ab}.rc-message.error{color:#f3a59a}.rc-message.good{color:#9ad8a0}

@@ -102,4 +102,55 @@ void midgard_selftest() {
 	cmd("16 sel " + t + " 9:1");
 	cmd("17 go " + t + " 1 0 1");
 	check("segundo lote (salvamento agrupado)", reg("#MG_CARD") == 18);
+
+	// ---- automática (DEC-10). Faca 1201 é vendida em loja (chance -1 ou alta); o drop é simulado pelo recycling_born.
+	auto born = [](int32 i, const char* origin, const char* detail = "") { midgard::recycling_born(sd, sd->inventory.u.items_inventory[i], origin, 0, detail); };
+	auto autolist = [&n](int32 want) { std::string t; t_tick a; do { a = gettick(); cmd("30 auto list"); ++n; t = "a" + token(n); } while (gettick() != a); ShowInfo("MGT esperado %d item(ns) na lista acima\n", want); return t; };
+	itemdb_search(1201)->maxchance = 1000;
+	itemdb_search(1202)->maxchance = 5;
+	for (int32 i = 0; i < 12; ++i)
+		put(i, 0, 0, 0);
+	put(0, 1201, 1, 2001);
+	born(0, "mob_drop");
+	autolist(0);                            // desligada
+	cmd("31 auto set 1 99 1");
+	autolist(0);                            // caiu antes de ligar
+	put(1, 1201, 1, 2002); born(1, "mob_drop");
+	put(2, 1201, 1, 2003); born(2, "npc_shop");
+	put(3, 1201, 1, 2004); born(3, "mvp");
+	put(4, 1202, 1, 2005); born(4, "mob_drop");                                                    // raro
+	put(5, 1201, 1, 2006); sd->inventory.u.items_inventory[5].option[0].id = 1; born(5, "script", "AffixForge_Drops");
+	sd->inventory.u.items_inventory[5].option[0].id = 0;                                            // afixo extraído depois
+	put(6, 1201, 1, 2007); born(6, "mob_drop"); sd->inventory.u.items_inventory[6].refine = 1;     // mexido depois
+	put(7, 1201, 1, 2008); born(7, "mob_drop"); put(7, 1201, 1, 2009);                             // outro item igual no lugar
+	t = autolist(1);
+	sd->inventory.u.items_inventory[6].refine = 0;                                                  // voltou: continua fora
+	t = autolist(1);
+	const int64 dust = reg("#MG_DUST");
+	cmd("32 sel " + t + " 1");
+	cmd("33 go " + t + " 1 1 0");
+	check("automatica recicla so o drop intacto", sd->inventory.u.items_inventory[1].nameid == 0 && left() == 7 && reg("#MG_DUST") == dust + 1);
+	put(8, 1201, 1, 2010); born(8, "mob_drop");
+	t = autolist(1);
+	put(8, 1201, 1, 2011);
+	cmd("34 sel " + t + " 8");
+	cmd("35 go " + t + " 1 1 0");
+	check("automatica recusa unique_id trocado", sd->inventory.u.items_inventory[8].unique_id == 2011);
+	put(8, 1201, 1, 2012); born(8, "mob_drop");
+	cmd("36 auto keep 1201 1");
+	autolist(0);
+	cmd("37 auto keep 1201 0");
+	autolist(0);                            // liberar vale só para os próximos
+	put(9, 4001, 12, 0);                    // álbum tem 4, faltam 6; mantém 1
+	autolist(0);                            // sacadas do armazém: não são drop
+	midgard::recycling_moved(*sd, 3, sd->inventory.u.items_inventory[9], true);
+	t = autolist(1);                        // 3 caídas
+	midgard::recycling_moved(*sd, -2, sd->inventory.u.items_inventory[9], false);
+	t = autolist(1);                        // sobra 1
+	cmd("38 sel " + t + " 9:1");
+	cmd("39 go " + t + " 1 0 1");
+	check("automatica de cartas", sd->inventory.u.items_inventory[9].amount == 11);
+	autolist(0);
+	midgard::flush_events();
+	cmd("40 auto get");
 }
