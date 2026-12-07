@@ -146,4 +146,5 @@ echo "  config teste: $(sql "SELECT GROUP_CONCAT(CONCAT(cfg_key,'=',value_int,' 
 echo "  histórico: $(sql "SELECT GROUP_CONCAT(CONCAT(id,':',module,'.',cfg_key,'=',value_int,' v',version) ORDER BY id SEPARATOR ' ; ') FROM midgard_config_history")"
 echo "  created_at UTC (diferença p/ UTC_TIMESTAMP em s): $(sql "SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), UTC_TIMESTAMP()) FROM midgard_event WHERE event_type='test.ok'")"
 echo "  lotes reciclados (esperado 2): $(sql "SELECT COUNT(*), LEFT(GROUP_CONCAT(payload SEPARATOR ' ; '),700) FROM midgard_event WHERE event_type='recycling.batch'")"
+claimed=$(sql "SELECT COALESCE(MAX(claimed),0) FROM midgard_bestiary WHERE account_id=2000001 AND mob_id=1002"); [ "$claimed" = 1 ] && echo "  bestiário: recompensa marcada no banco" || echo "FALHA: recompensa do bestiário não marcada ($claimed)"
 echo "== fim"

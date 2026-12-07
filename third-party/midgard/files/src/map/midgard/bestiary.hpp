@@ -1,0 +1,35 @@
+// Midgard -- Bestiário (DEC-19): abates por conta viram ranks, bônus permanentes e Essence Dust.
+// Conta abate de monstro que nasceu no mapa; Auto Caça e companions valem. Invocado e morte por comando, não.
+//   @bestui <req> list     -> ok|{"kills":[[monstro,abates,ranks já recebidos]],"total":pontos,"race":[pontos por raça, 0 Formless a 9 Dragon],
+//                              "level":nível,"dust":a receber,"c":[abates por rank],"m":[MVP],"dc":[dust por rank],"dm":[MVP],"rt":[pontos por nível de raça],"gt":[pontos por marco]}
+//   @bestui <req> cat      -> ok|[[monstro,"nome",nível,raça,elemento,nível do elemento,tamanho,MVP 0|1,mapas]]   (todos os que nascem em algum mapa)
+//   @bestui <req> maps     -> ok|[["mapa",dá para teleportar,[[monstro,qtd]]]]
+//   @bestui <req> get <monstro>
+//     -> ok|{"hp","sp","atk":[mín,máx],"def","mdef","hit","flee","str","agi","vit","int","dex","luk","exp","job","mexp","range","speed","aggro":0|1,
+//            "drops":[[item,chance em 0,001%]],"mvp":[[item,chance]],"extra":[[item,chance,mapas com esse drop]],"maps":[["mapa",qtd,monstros no mapa,dá para teleportar]]}
+//   @bestui <req> claim    -> ok|dust recebido. Cada rank paga uma vez por conta.
+// O teleporte usa "@forgeui go" e o Auto Caça, "@botui cacada".
+// Módulo 'bestiary', ligado por padrão (@midgard disable bestiary suspende contagem e bônus). Chaves: c_, m_ (abates), dc_, dm_ (dust), 1 a 4; rt_ (1 a 5); gt_ (1 a 6).
+
+#ifndef MIDGARD_BESTIARY_HPP
+#define MIDGARD_BESTIARY_HPP
+
+#include <common/cbasetypes.hpp>
+
+class map_session_data;
+class mob_data;
+
+namespace midgard {
+
+void bestiary_init();
+void bestiary_final();
+/// Grava os abates que ainda estão na memória (junto com o Observatório, a cada minuto).
+void bestiary_flush();
+void bestiary_kill(const mob_data& md, map_session_data* sd);
+/// Soma os bônus da conta. Chamado pelo status_calc_pc_sub; não acessa SQL.
+void bestiary_bonus(map_session_data& sd);
+int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message);
+
+}  // namespace midgard
+
+#endif  // MIDGARD_BESTIARY_HPP

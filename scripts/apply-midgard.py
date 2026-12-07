@@ -108,6 +108,17 @@ ACMD_FUNC(forgeui)
 }
 ''')
 
+# @bestui: ponte do Bestiário.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(bestui)', 'ACMD_DEF(bestui), // Midgard: Bestiario')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_bestui', '''
+/* @bestui -- Bestiario. Marker: atcommand_midgard_bestui */
+#include "../map/midgard/bestiary.hpp"
+ACMD_FUNC(bestui)
+{
+	return midgard::bestiary_ui(fd, sd, message);
+}
+''')
+
 # Comandos de script para os NPCs nativos do Midgard (npc/native_mods/midgard/).
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_enabled', '''
 // Midgard (núcleo nativo)
@@ -279,6 +290,9 @@ grade = '\t\tif( sd->inventory.u.items_inventory[index].enchantgrade > 0 ){\n'
 for marker, anchor, block in [
     ('#include "midgard/forge.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/forge.hpp" // Midgard\n'),
     ('midgard::forge_bonus(', '\tpc_bonus_script(sd);\n', '\tpc_bonus_script(sd);\n\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n'),
+    ('#include "midgard/bestiary.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/bestiary.hpp" // Midgard\n'),
+    ('midgard::bestiary_bonus(', '\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n',
+     '\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n\tmidgard::bestiary_bonus(*sd); // Midgard: Bestiario\n'),
     ('enchantgrade > 0 && sd->inventory_data[index]->flag.gradable ){ // Midgard', grade,
      grade.replace(' ){', ' && sd->inventory_data[index]->flag.gradable ){ // Midgard')),
 ]:

@@ -39,6 +39,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "bestiary.hpp"
 #include "forge.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
@@ -223,6 +224,18 @@ const std::vector<s_step>& core_steps() {
 			" COUNT(*), 0, SUM(JSON_VALUE(`payload`, '$.zeny')) FROM `midgard_event` e WHERE e.`event_type` IN ('refine.attempt', 'grade.attempt', 'enchant.attempt', 'enchant.remove') AND JSON_VALUE(`payload`, '$.zeny') > 0 GROUP BY h, e.`account_id`, e.`char_id`, k, d, e.`map`, a",
 			"DELETE FROM `midgard_metric_hour` WHERE `metric` = 'zeny' AND `kind` = 'consume' AND `detail` = '' AND `hour` >= '2026-12-07 03:00:00'",
 			"UPDATE IGNORE `midgard_metric_hour` SET `detail` = 'forge:buy' WHERE `metric` = 'zeny' AND `kind` = 'barter' AND `detail` = '' AND `hour` >= '2026-12-07 18:00:00'",
+		} },
+		// Bestiário (DEC-19): abates por conta, começando pelo que o Observatório já contou.
+		{ 9, "bestiário", {
+			"CREATE TABLE IF NOT EXISTS `midgard_bestiary` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `mob_id` int unsigned NOT NULL,"
+			" `kills` bigint unsigned NOT NULL DEFAULT '0',"
+			" `claimed` tinyint unsigned NOT NULL DEFAULT '0',"
+			" PRIMARY KEY (`account_id`, `mob_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+			"INSERT IGNORE INTO `midgard_bestiary` (`account_id`, `mob_id`, `kills`) SELECT `account_id`, CAST(`detail` AS UNSIGNED) m, SUM(`qty`) FROM `midgard_metric_hour`"
+			" WHERE `metric` = 'kill' AND `kind` IN ('mob', 'mvp') GROUP BY `account_id`, m",
 		} },
 	};
 	return steps;
@@ -543,6 +556,7 @@ void init() {
 		ShowError("Midgard: não consegui ler `midgard_config`. Midgard desligado.\n");
 		return;
 	}
+	bestiary_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
 		add_timer_func_list(save_timer, "midgard_save_timer");
@@ -570,6 +584,7 @@ void final() {
 	g_saves.clear();
 	recycling_final();
 	forge_final();
+	bestiary_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
@@ -878,7 +893,7 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
-		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "teste")) {
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "bestiary") && std::strcmp(a, "teste")) {
 			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling, cards, refine.");
 			return -1;
 		}

@@ -229,14 +229,24 @@ function effectBlocks(id) {
 	return blocks.filter(b => b.length);
 }
 const effectText = id => effectBlocks(id).flat().map(l => l[0]).join(' ');
+/** Tabela de duas colunas: condição à esquerda, efeito à direita. */
 function effect(id) {
 	const box = el('div', 'fj-effect');
 	for (const block of effectBlocks(id)) {
-		const part = el('div');
-		part.append(...block.map(([text, when]) => el(when ? 'b' : 'span', '', text)));
-		box.append(part);
+		const when = block.filter(l => l[1]).map(l => l[0].replace(/:$/, '').replace(/^Refine Level /, 'Refino ')).join(' ');
+		box.append(el('b', '', when || 'Sempre'), el('span', '', block.filter(l => !l[1]).map(l => l[0]).join('\n')));
 	}
 	return box;
+}
+/** Cartão de um encantamento: ícone, nome e botões em cima; efeito embaixo. */
+function enchantCard(title, id, buttons, on = false) {
+	const card = el('div', `fj-card${on ? ' on' : ''}`), head = el('div', 'fj-card-head'), acts = el('span', 'fj-travel');
+	acts.append(...buttons);
+	if (id) head.append(ItemSlot.create(plain(id)));
+	head.append(el('span', 'fj-name', title), acts);
+	card.append(head);
+	if (id) card.append(effect(id));
+	return card;
 }
 async function readOfficial(gear) {
 	const mine = ++offEpoch, cards = gear.cards.join('.');
@@ -297,13 +307,11 @@ function drawOfficial(gear) {
 		out.push(el('div', 'fj-note', `${off.raw.groups.length > 1 ? `Lista ${g.id}. ` : ''}Encantamento do próprio jogo: ${g.order.length} ${g.order.length > 1 ? 'espaços, preenchidos em ordem' : 'espaço'}. Não depende de grade.`));
 		if (!g.ok) out.push(el('div', 'fj-note bad', g.refine ? `Exige refino +${g.refine}; o item está +${gear.refine}.` : 'A peça não atende às exigências deste encantamento.'));
 		g.order.forEach((k, i) => {
-			const card = gear.cards[k], seal = isSeal(card), up = g.up.find(u => u[0] === k), row = el('div', `fj-line${card ? ' on' : ''}`), info = el('div', 'fj-name', !card ? `${i + 1}º: vazio` : seal ? `${i + 1}º: ocupado pelo Selo` : `${i + 1}º: ${itemName(plain(card))}`), acts = el('span', 'fj-travel');
-			if (card && !seal) { row.append(ItemSlot.create(plain(card))); info.append(effect(card)); }
-			const add = (text, fn, hide) => { if (hide) return; const b = btn(text, fn); b.disabled = busy || (text === 'Subir' && !g.ok); acts.append(b); };
-			add('Subir', () => openPay(gear, g, 'u', up, 'Subir'), !up);
-			add('Remover', () => confirm(`Remover ${itemName(plain(card))}?`, `Custa ${fmt(off.raw.remove)} zeny.`, 'Você perde este encantamento; materiais e Dust não voltam.', 'Remover', () => official(gear, `orem ${g.id} ${off.raw.remove}`, 'Encantamento removido')), g.last !== k);
-			row.append(info, acts);
-			out.push(row);
+			const card = gear.cards[k], seal = isSeal(card), up = g.up.find(u => u[0] === k), buttons = [];
+			const add = (text, fn, off = false) => { const b = btn(text, fn); b.disabled = busy || off; buttons.push(b); };
+			if (up) add('Subir', () => openPay(gear, g, 'u', up, 'Subir'), !g.ok);
+			if (g.last === k) add('Remover', () => confirm(`Remover ${itemName(plain(card))}?`, `Custa ${fmt(off.raw.remove)} zeny.`, 'Você perde este encantamento; materiais e Dust não voltam.', 'Remover', () => official(gear, `orem ${g.id} ${off.raw.remove}`, 'Encantamento removido')));
+			out.push(enchantCard(!card ? `${i + 1}º espaço: vazio` : seal ? `${i + 1}º espaço: ocupado pelo Selo` : `${i + 1}º: ${itemName(plain(card))}`, card && !seal ? card : 0, buttons, !!card));
 		});
 		if (g.spot < 0) {
 			const sealed = g.order.some(k => isSeal(gear.cards[k]));
@@ -312,7 +320,7 @@ function drawOfficial(gear) {
 		}
 		out.push(el('h4', 'fj-group', `Opções para o ${g.n}º espaço`));
 		if (g.roll) {
-			const row = el('div', 'fj-line'), info = el('div', 'fj-name', `Sortear entre ${fmt(g.pool.length)}`), sum = g.pool.reduce((s, p) => s + p[1], 0) || 1, b = btn('Sortear', () => openPay(gear, g, 'r', g.roll, 'Sortear'));
+			const row = el('div', 'fj-card fj-card-head'), info = el('div', 'fj-name', `Sortear entre ${fmt(g.pool.length)}`), sum = g.pool.reduce((s, p) => s + p[1], 0) || 1, b = btn('Sortear', () => openPay(gear, g, 'r', g.roll, 'Sortear'));
 			info.append(el('small', '', 'Sempre dá um encantamento; passe o mouse para ver as chances.'));
 			info.title = [...g.pool].sort((x, y) => y[1] - x[1]).map(([id, n]) => `${itemName(plain(id))}: ${(n / sum * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`).join('\n');
 			b.disabled = busy || !g.ok;
@@ -322,11 +330,9 @@ function drawOfficial(gear) {
 		const list = el('div'), paint = () => {
 			const text = (off.filter || '').toLowerCase(), rows = g.pick.map(p => [p, itemName(plain(p[1])), effectText(p[1])]).filter(([, name, fx]) => !text || `${name} ${fx}`.toLowerCase().includes(text));
 			list.replaceChildren(...rows.map(([p, name]) => {
-				const row = el('div', 'fj-line'), info = el('div', 'fj-name', name), b = btn('Escolher', () => openPay(gear, g, 'p', p, 'Encantar'));
-				info.append(effect(p[1]));
+				const b = btn('Escolher', () => openPay(gear, g, 'p', p, 'Encantar'));
 				b.disabled = busy || !g.ok;
-				row.append(ItemSlot.create(plain(p[1])), info, b);
-				return row;
+				return enchantCard(name, p[1], [b]);
 			}));
 			if (!rows.length) list.append(el('div', 'fj-note', g.pick.length ? 'Nenhuma opção com esse texto.' : g.roll ? 'Este espaço só tem sorteio.' : 'Nenhuma opção para este espaço.'));
 		};

@@ -1,0 +1,321 @@
+/**
+ * Bestiário do Midgard (DEC-19): ranks por abate, bônus da conta e atalhos para caçar.
+ * Protocolo em third-party/midgard/files/src/map/midgard/bestiary.hpp. O teleporte é o da Forja
+ * (@forgeui go) e o Auto Caça, o pedido das Caçadas (@botui cacada).
+ */
+import GUIComponent from 'UI/GUIComponent.js';
+import UIManager from 'UI/UIManager.js';
+import Preferences from 'Core/Preferences.js';
+import Renderer from 'Renderer/Renderer.js';
+import Entity from 'Renderer/Entity/Entity.js';
+import SpriteRenderer from 'Renderer/SpriteRenderer.js';
+import Camera from 'Renderer/Camera.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
+import html from './BestiarioWindow.html?raw';
+import css from './BestiarioWindow.css?raw';
+
+const CMD = 'bestui', PAGE = 24, FRAME = 100;
+const ABOVE = 15, BELOW = 60;   // "perto do meu nível"
+const MARKS = ['HP máximo +1%', 'ATK e MATK +10', 'Todos os atributos +2', 'HP e SP máximos +3%', 'ATK e MATK +30', 'Todos os atributos +5'];
+
+const win = new GUIComponent('BestiarioWindow', css);
+win.render = () => html;
+const icon = new GUIComponent('BestiarioIcon', ':host{right:3px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #8fae6a;border-radius:8px;background:linear-gradient(#4c6331,#212a18);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#607d3e}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button title="Bestiário"><svg viewBox="0 0 24 24" fill="none" stroke="#e6f7cf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/><path stroke="#f5d38b" d="M6 9h2M6 12h3M16 9h2M15 12h3"/></svg></button>';
+icon.needFocus = false;
+icon.mouseMode = GUIComponent.MouseMode.CROSS;
+
+const prefs = Preferences.get('BestiarioWindow', { x: 180, y: 70, hotkey: null, tab: 'mobs', show: 'near', near: true, only: false }, 1.0);
+let hotkey = normalizeHotkey(prefs.hotkey);
+let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
+let cat = null, maps = null, data = null, picked = 0, info = null, page = 0;
+
+const root = () => win.getRoot();
+const $ = sel => root().querySelector(sel);
+const fmt = n => Number(n || 0).toLocaleString('pt-BR');
+const chance = n => `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+const plain = id => ({ ITID: id, IsIdentified: 1 });
+function setMessage(text, tone = '') { const box = $('.be-message'); box.textContent = text; box.className = `be-message ${tone}`; }
+function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
+
+async function request(line, cmd = CMD) {
+	if (!ask) throw Error('Servidor indisponível.');
+	const text = String(await ask(cmd, line, 15000)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1) || '0');
+}
+const nameOf = m => { const own = mobName(m.id); return own.startsWith('Monstro #') ? m.name || own : own; };
+const near = level => level <= data.level + ABOVE && level >= data.level - BELOW;
+
+/** Junta o catálogo (fixo) com os abates da conta. */
+function merge(raw) {
+	const kills = new Map(raw.kills.map(([id, n]) => [id, n]));
+	data = raw;
+	for (const m of cat) {
+		m.kills = kills.get(m.id) || 0;
+		m.steps = m.mvp ? raw.m : raw.c;
+		m.rank = rankOf(m.kills, m.steps);
+		m.next = m.steps[m.rank] || 0;
+		m.from = m.rank ? m.steps[m.rank - 1] : 0;
+	}
+}
+async function refresh(quiet = false) {
+	const mine = ++epoch;
+	if (!quiet) setMessage('Carregando…');
+	try {
+		if (!cat) cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp }));
+		if (prefs.tab === 'maps' && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
+		const raw = await request('list');
+		if (mine !== epoch) return;
+		merge(raw);
+		if (!quiet) setMessage('');
+	} catch (error) { if (mine === epoch && (!quiet || !data)) setMessage(error.message, 'error'); return; }
+	if (win.__active) draw();
+}
+async function claim() {
+	if (busy) return;
+	busy = true;
+	try { setMessage(`Você recebeu ${fmt(await request('claim'))} de Essence Dust.`, 'good'); } catch (error) { setMessage(error.message, 'error'); }
+	busy = false;
+	await refresh(true);
+}
+/** Teleporta; com alvos, o Auto Caça liga ao chegar. */
+async function travel(map, targets = null) {
+	if (busy) return;
+	busy = true;
+	try {
+		if (targets) {
+			const r = String(await ask('botui', `cacada ${prefs.only ? 2 : 1} ${map} -1 ${targets.slice(0, 25).join(',')}`, 6000));
+			if (!r.startsWith('ok')) throw Error(`Auto Caça: ${r.split('|')[1] || 'pedido recusado'}`);
+		}
+		await request(`go ${map}`, 'forgeui');
+		setMessage(`Boa caçada em ${mapName(map)}!`, 'good');
+	} catch (error) { setMessage(error.message, 'error'); }
+	busy = false;
+}
+
+// ---------------------------------------------------------------- sprites
+let sprites = [], seq = 0, last = 0;   // [{ canvas, entity }]
+const buffer = document.createElement('canvas');
+buffer.width = buffer.height = 260;
+function sprite(id, size) {
+	const canvas = el('canvas'), entity = new Entity();
+	canvas.width = canvas.height = size;
+	entity.set({ GID: `bestiario_${++seq}`, objecttype: Entity.TYPE_MOB, job: id, action: 0, direction: 0, hideShadow: true });
+	sprites.push({ canvas, entity });
+	return canvas;
+}
+function renderSprites() {
+	const now = Date.now();
+	if (!win.__active || now - last < FRAME) return;
+	last = now;
+	sprites = sprites.filter(s => s.canvas.isConnected);
+	const ctx = buffer.getContext('2d'), direction = Camera.direction;
+	Camera.direction = 0;
+	try {
+		for (const s of sprites) {
+			ctx.clearRect(0, 0, buffer.width, buffer.height);
+			SpriteRenderer.bind2DContext(ctx, buffer.width / 2, buffer.height - 20);
+			try { s.entity.renderEntity(ctx); } catch (_e) { continue; }   // sprite ausente: fica vazio
+			const out = s.canvas.getContext('2d');
+			out.clearRect(0, 0, s.canvas.width, s.canvas.height);
+			out.drawImage(buffer, 0, 0, s.canvas.width, s.canvas.height);
+		}
+	} finally { Camera.direction = direction; }
+}
+
+// ---------------------------------------------------------------- desenho
+const badge = rank => el('span', `be-rank r${rank}`, RANKS[rank]);
+function bar(m) {
+	const box = el('div', 'be-bar'), fill = el('i');
+	fill.style.width = `${m.next ? Math.min(100, (m.kills - m.from) / (m.next - m.from) * 100) : 100}%`;
+	box.append(fill);
+	return box;
+}
+function grid(head, rows) {
+	const t = el('table'), tr = el('tr');
+	tr.append(...head.map(h => el('th', '', h)));
+	t.append(tr, ...rows.map(cells => { const r = el('tr'); r.append(...cells.map(c => { const td = el('td'); td.append(...[].concat(c)); return td; })); return r; }));
+	return t;
+}
+function filtered() {
+	const text = $('.be-search').value.trim().toLowerCase(), race = $('.be-race').value, element = $('.be-element').value, size = $('.be-size').value;
+	const left = m => m.next - m.kills, show = prefs.show;
+	const shown = { all: () => true, near: m => near(m.level) && !m.mvp, soon: m => m.kills && m.next && !m.mvp, new: m => !m.kills, mvp: m => m.mvp }[show];
+	// Busca por texto procura em todos.
+	const list = cat.filter(m => (text ? nameOf(m).toLowerCase().includes(text) || String(m.id) === text : shown(m))
+		&& (race === '' || m.race === +race) && (element === '' || m.element === +element) && (size === '' || m.size === +size));
+	const order = show === 'soon' ? (a, b) => left(a) - left(b) : show === 'near' ? (a, b) => Math.abs(a.level - data.level) - Math.abs(b.level - data.level) : (a, b) => a.level - b.level;
+	return list.sort((a, b) => order(a, b) || a.id - b.id);
+}
+function drawMobs() {
+	const list = filtered(), pages = Math.max(1, Math.ceil(list.length / PAGE));
+	page = Math.max(0, Math.min(page, pages - 1));
+	$('.be-list').replaceChildren(...(list.length ? list.slice(page * PAGE, (page + 1) * PAGE).map(m => {
+		const card = btn('', () => pick(m.id), `be-card${m.id === picked ? ' on' : ''}${m.kills ? '' : ' new'}`);
+		card.dataset.id = m.id;
+		card.append(badge(m.rank), sprite(m.id, 152), el('b', '', nameOf(m)), el('small', m.mvp ? 'be-mvp' : '', `${m.mvp ? 'MVP · ' : ''}Nv ${m.level} · ${RACES[m.race] || ''}`),
+			el('small', '', m.next ? `${fmt(m.kills)} / ${fmt(m.next)}` : `${fmt(m.kills)} abates`), bar(m));
+		card.title = nameOf(m);
+		return card;
+	}) : [el('div', 'be-empty', 'Nenhum monstro com esses filtros.')]));
+	$('.be-pages span').textContent = `${page + 1} de ${pages} · ${fmt(list.length)} monstros`;
+	$('.be-prev').disabled = page === 0;
+	$('.be-next').disabled = page >= pages - 1;
+}
+async function pick(id) {
+	picked = id; info = null;
+	root().querySelectorAll('.be-card').forEach(c => c.classList.toggle('on', +c.dataset.id === id));
+	drawDetail();
+	$('.be-detail').scrollTop = 0;
+	try { const raw = await request(`get ${id}`); if (picked === id) { info = raw; drawDetail(); } } catch (error) { setMessage(error.message, 'error'); }
+}
+function drops(title, list) {
+	if (!list.length) return [];
+	const box = el('div', 'be-drops');
+	box.append(...[...list].sort((a, b) => b[1] - a[1]).map(([id, rate, count]) => {
+		const row = el('div', 'be-drop'), text = el('span', '', itemName(plain(id)));
+		text.append(el('small', '', chance(rate) + (count && info.maps.length > count ? ` em ${fmt(count)} de ${fmt(info.maps.length)} mapas` : '')));
+		row.append(ItemSlot.create(plain(id)), text);
+		return row;
+	}));
+	return [el('h4', '', title), box];
+}
+function drawDetail() {
+	const m = cat.find(x => x.id === picked), box = $('.be-detail');
+	if (!m) { box.replaceChildren(el('div', 'be-empty', 'Escolha um monstro para ver mapas, drops e atributos.')); return; }
+	const weak = elementWeak(m.element + 20 * m.elementLevel).slice(0, 4);
+	const head = el('div', 'be-head'), text = el('div', 'be-info'), steps = el('div', 'be-steps'), dust = m.mvp ? data.dm : data.dc;
+	text.append(el('h3', '', nameOf(m)), el('div', m.mvp ? 'be-mvp' : '', `${m.mvp ? 'MVP · ' : ''}Nível ${m.level}`), el('div', '', `${RACES[m.race] || 'Raça desconhecida'} · ${ELEMENTS[m.element] || ''} ${m.elementLevel} · ${SIZES[m.size] || ''}`),
+		el('div', '', `${fmt(m.kills)} abates${m.next ? `, faltam ${fmt(m.next - m.kills)} para o rank ${RANKS[m.rank + 1]}` : ', rank máximo'}`), bar(m), el('div', 'be-have', weak.length ? `Fraco contra ${weak.map(w => `${w.name} (${w.pct}%)`).join(', ')}` : 'Sem fraqueza elemental'), el('div', '', `#${m.id}`));
+	head.append(sprite(m.id, 260), text);
+	m.steps.forEach((n, i) => {
+		const s = el('div', `be-step${m.rank > i ? ' done' : ''}`);
+		s.append(badge(i + 1), el('small', '', `${fmt(n)} ${n === 1 ? 'abate' : 'abates'}`), el('small', '', `+${pointsOf(i + 1, m.mvp) - pointsOf(i, m.mvp)} pts, ${fmt(dust[i])} Dust`));
+		steps.append(s);
+	});
+	const out = [head, steps];
+	if (!info) out.push(el('div', 'be-empty', 'Lendo mapas e drops…'));
+	else {
+		out.push(el('h4', '', 'Onde encontrar'), info.maps.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], [...info.maps].sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
+			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? [btn('Ir', () => travel(map)), btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt')] : 'sem teleporte'])) : el('div', '', 'Não nasce em nenhum mapa.'));
+		out.push(...drops('Drops', info.drops), ...drops('Prêmio de MVP', info.mvp), ...drops('Drops extras do mapa', info.extra));
+		const stats = el('div', 'be-stats');
+		for (const [label, value] of [['HP', fmt(info.hp)], ['ATK', `${fmt(info.atk[0])} a ${fmt(info.atk[1])}`], ['DEF', fmt(info.def)], ['MDEF', fmt(info.mdef)], ['EXP base', fmt(info.exp)], ['EXP classe', fmt(info.job)],
+			['HIT', fmt(info.hit)], ['FLEE', fmt(info.flee)], ['STR', info.str], ['AGI', info.agi], ['VIT', info.vit], ['INT', info.int], ['DEX', info.dex], ['LUK', info.luk],
+			['Alcance', info.range], ['Agressivo', info.aggro ? 'sim' : 'não'], ...(info.mexp ? [['EXP de MVP', fmt(info.mexp)]] : [])]) stats.append(el('span', '', label), el('b', '', String(value)));
+		out.push(el('h4', '', 'Atributos'), stats);
+	}
+	const top = box.scrollTop;
+	box.replaceChildren(...out);
+	box.scrollTop = top;
+}
+function drawMaps() {
+	const box = $('.be-wide');
+	if (!maps) { box.replaceChildren(el('div', 'be-empty', 'Lendo os mapas…')); return; }
+	const text = $('.be-search').value.trim().toLowerCase();
+	const rows = bestMaps(maps, new Map(cat.map(m => [m.id, m]))).filter(r => (!prefs.near || near(r.level)) && (!text || mapName(r.map).toLowerCase().includes(text) || r.mobs.some(x => nameOf(x.mob).toLowerCase().includes(text)))).slice(0, 40);
+	box.replaceChildren(rows.length ? grid(['Mapa', 'Nível máximo', 'Pontos por 100 abates', 'Abates que faltam para o próximo rank', ''], rows.map(r => {
+		const list = el('div', 'be-chips');
+		for (const { mob, qty } of r.mobs) {
+			const chip = el('span', 'be-chip');
+			chip.append(badge(mob.rank), ` ${nameOf(mob)}: ${fmt(mob.next - mob.kills)}`);
+			chip.title = `Nível ${mob.level}, ${fmt(qty)} no mapa; faltam ${fmt(mob.next - mob.kills)} abates para o rank ${RANKS[mob.rank + 1]}`;
+			list.append(chip);
+		}
+		return [mapName(r.map), fmt(r.level), r.score.toLocaleString('pt-BR', { maximumFractionDigits: 1 }), list, r.warp ? [btn('Ir', () => travel(r.map)), btn('Auto Caça', () => travel(r.map, r.mobs.map(x => x.mob.id)), 'be-hunt')] : 'sem teleporte'];
+	})) : el('div', 'be-empty', 'Nenhum mapa com esses filtros.'));
+}
+function drawBonus() {
+	const total = data.total, level = (steps, n) => steps.filter(s => n >= s).length;
+	$('.be-wide').replaceChildren(el('h4', '', 'Contra cada raça: dano físico e mágico'), grid(['Raça', 'Pontos', 'Bônus atual', 'Próximo'], data.race.map((n, r) => {
+		const l = level(data.rt, n);
+		return [RACES[r] || `Raça ${r}`, fmt(n), el('span', l ? 'be-have' : '', l ? `+${l}%` : 'nenhum'), l < data.rt.length ? `+${l + 1}% com ${fmt(data.rt[l])} pontos` : 'máximo'];
+	})), el('h4', '', 'Pelo total de pontos'), grid(['Pontos', 'Bônus', ''], data.gt.map((n, i) => {
+		const replaced = total >= (data.gt[i + 3] ?? Infinity);   // 1º e 4º, 2º e 5º, 3º e 6º são do mesmo tipo
+		return [fmt(n), MARKS[i], el('span', total >= n && !replaced ? 'be-have' : '', total < n ? `faltam ${fmt(n - total)}` : replaced ? 'trocado pelo maior' : 'ativo')];
+	})), el('p', '', 'Vale para todos os personagens da conta. O marco maior substitui o menor do mesmo tipo.'));
+}
+function draw() {
+	if (!win.__active) return;
+	const tab = prefs.tab;
+	root().querySelectorAll('.be-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+	$('.be-left').hidden = $('.be-detail').hidden = tab !== 'mobs';
+	$('.be-wide').hidden = tab === 'mobs';
+	$('.be-filters').style.visibility = tab === 'bonus' ? 'hidden' : '';
+	for (const s of ['.be-show', '.be-race', '.be-element', '.be-size']) $(s).hidden = tab !== 'mobs';
+	$('.be-near').hidden = tab !== 'maps';
+	$('.be-show').value = prefs.show;
+	$('.be-near input').checked = prefs.near;
+	$('.be-only input').checked = prefs.only;
+	if (!data) return;
+	const next = data.gt.findIndex(n => data.total < n), from = next > 0 ? data.gt[next - 1] : 0;
+	$('.be-points').textContent = fmt(data.total);
+	$('.be-mark i').style.width = `${next < 0 ? 100 : (data.total - from) / (data.gt[next] - from) * 100}%`;
+	$('.be-mark small').textContent = next < 0 ? 'Todos os marcos alcançados' : `Próximo: ${MARKS[next]} com ${fmt(data.gt[next])} pontos`;
+	$('.be-claim').textContent = data.dust ? `Receber ${fmt(data.dust)} Dust` : 'Nada a receber';
+	$('.be-claim').disabled = busy || !data.dust;
+	if (tab === 'mobs') { drawMobs(); drawDetail(); } else if (tab === 'maps') drawMaps(); else drawBonus();
+}
+
+win.setTransport = fn => { ask = fn; };
+win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
+win.close = function () { keepOpen = false; this.remove(); };
+win.toggle = function () { if (this.__active) this.close(); else this.open(); };
+win.init = function () {
+	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
+	this.draggable('.be-title');
+	const options = (sel, label, list) => $(sel).append(...[['', label], ...list].map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
+	options('.be-race', 'Todas as raças', Array.from({ length: 10 }, (_, i) => [i, RACES[i]]));
+	options('.be-element', 'Todos os elementos', Array.from({ length: 10 }, (_, i) => [i, ELEMENTS[i]]));
+	options('.be-size', 'Todos os tamanhos', [0, 1, 2].map(i => [i, SIZES[i]]));
+	const again = () => { page = 0; if (data) draw(); };
+	for (const s of ['.be-race', '.be-element', '.be-size']) $(s).addEventListener('change', again);
+	$('.be-search').addEventListener('input', again);
+	$('.be-show').addEventListener('change', event => { prefs.show = event.target.value; prefs.save?.(); again(); });
+	$('.be-near input').addEventListener('change', event => { prefs.near = event.target.checked; prefs.save?.(); again(); });
+	$('.be-only input').addEventListener('change', event => { prefs.only = event.target.checked; prefs.save?.(); });
+	$('.be-prev').addEventListener('click', () => { page--; drawMobs(); });
+	$('.be-next').addEventListener('click', () => { page++; drawMobs(); });
+	$('.be-claim').addEventListener('click', claim);
+	$('.be-refresh').addEventListener('click', () => refresh());
+	$('.be-close').addEventListener('click', () => this.close());
+	$('.be-help').addEventListener('click', () => { $('.be-over').hidden = false; });
+	$('.be-help-done').addEventListener('click', () => { $('.be-over').hidden = true; });
+	root().querySelectorAll('.be-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(true); }));
+	keyControl = mountHotkeyControl({
+		root: root(), record: $('.be-key'), clear: $('.be-key-clear'), theme: 'dark',
+		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+	});
+};
+// Renderer.stop() limpa os callbacks no teleporte: registra de novo.
+win.onAppend = function () { Renderer.render(renderSprites); draw(); };
+win.onKeyDown = function (event) {
+	if (event.key !== 'Escape') return true;
+	if (!$('.be-over').hidden) $('.be-over').hidden = true; else this.close();
+	return false;
+};
+win.onRemove = function () {
+	Renderer.stop(renderSprites);
+	keyControl?.cancel?.();
+	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
+};
+// Só vale dentro do mapa: o ícone está montado.
+document.addEventListener('keydown', event => {
+	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
+	event.preventDefault(); event.stopPropagation();
+	win.toggle();
+}, true);
+icon.init = function () {
+	const b = this.getRoot().querySelector('button');
+	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
+	b.addEventListener('click', () => win.toggle());
+};
+// Ao voltar de uma troca de mapa, espera o personagem entrar.
+icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
+export const bestiarioIcon = UIManager.addComponent(icon);
+export default UIManager.addComponent(win);

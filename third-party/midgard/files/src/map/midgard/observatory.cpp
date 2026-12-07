@@ -28,6 +28,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "bestiary.hpp"
 #include "midgard.hpp"
 
 namespace midgard {
@@ -147,6 +148,7 @@ TIMER_FUNC(observatory_timer) {
 		mapit_free(iter);
 	}
 	observatory_flush();
+	bestiary_flush();
 	return 0;
 }
 
@@ -283,7 +285,10 @@ void obs_death(const map_session_data& sd, block_list* src) {
 }
 
 void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script) {
-	if (sd == nullptr || by_script || g_kill_ignore > 0 || !counts(*sd))
+	if (sd == nullptr || by_script || g_kill_ignore > 0)
+		return;
+	bestiary_kill(md, const_cast<map_session_data*>(sd));
+	if (!counts(*sd))
 		return;
 	const bool mvp = md.get_bosstype() == BOSSTYPE_MVP;
 	const bool summoned = md.spawn == nullptr;

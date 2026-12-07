@@ -11,10 +11,12 @@
 #include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../mapreg.hpp"
+#include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
+#include "bestiary.hpp"
 #include "cards.hpp"
 #include "forge.hpp"
 #include "midgard.hpp"
@@ -574,6 +576,50 @@ void midgard_selftest() {
 	check("observatorio: materiais, reciclagem e essencia", sum("`amount_out`", "`metric`='material' AND `kind`='buy' AND `detail`='1000322'") == 25 && sum("`amount_in`", "`metric`='essence' AND `kind`='recycle'") == 18 && sum("`amount_out`", "`metric`='essence' AND `kind`='cards'") == 6);
 	ShowInfo("MGT oficinas: enc %d, dust %d, zeny %d, buy %d, ess %d/%d\n", (int32)sum("`qty`", "`metric`='workshop' AND `kind`='enchant'"), (int32)sum("`amount_out`", "`metric`='dust' AND `kind`='enchant'"),
 		(int32)sum("`amount_out`", "`metric`='zeny' AND `detail`='forge:enchant'"), (int32)sum("`amount_out`", "`metric`='zeny' AND `detail`='forge:buy'"), (int32)sum("`amount_in`", "`metric`='essence'"), (int32)sum("`amount_out`", "`metric`='essence'"));
+	// ---- Bestiário (DEC-19)
+	auto best = [](const std::string& s) { midgard::bestiary_ui(0, sd, s.c_str()); };
+	auto has = [](const char* text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
+	mob_data* md = new mob_data();
+	spawn_data* spawn = new spawn_data();
+	md->spawn = spawn;
+	md->mob_id = 1002;                      // Poring: Plant
+	pc_setaccountreg(sd, dust_var, 0);
+	for (int32 k = 0; k < 24; ++k)
+		midgard::bestiary_kill(*md, sd);
+	md->spawn = nullptr;
+	midgard::bestiary_kill(*md, sd);
+	best("200 list");
+	check("bestiario: invocado nao conta", has("[1002,24,0]") && has("\"total\":0") && has("\"dust\":0,"));
+	md->spawn = spawn;
+	midgard::bestiary_kill(*md, sd);
+	best("201 list");
+	check("bestiario: rank C", has("[1002,25,0]") && has("\"total\":1,") && has("\"dust\":5,"));
+	best("202 claim");
+	best("203 claim");
+	check("bestiario: recompensa uma vez so", pc_readaccountreg(sd, dust_var) == 5 && has("err|"));
+	md->mob_id = 1038;                      // Osiris: MVP, Undead
+	for (int32 k = 0; k < 20; ++k)
+		midgard::bestiary_kill(*md, sd);
+	best("204 list");
+	check("bestiario: MVP vale o triplo", has("\"total\":19,") && has("\"dust\":70,"));
+	midgard::set_config_int("bestiary", "gt_1", 10, "teste");
+	midgard::set_config_int("bestiary", "gt_2", 15, "teste");
+	clear();
+	midgard::bestiary_bonus(*sd);
+	check("bestiario: bonus de raca e marcos", sd->right_weapon.addrace[RC_UNDEAD] == 1 && sd->indexed_bonus.magic_addrace[RC_UNDEAD] == 1 && sd->right_weapon.addrace[RC_PLANT] == 0 && sd->hprate == 1 && sd->bonus.eatk == 10 && sd->bonus.ematk == 10);
+	midgard::bestiary_flush();
+	midgard::bestiary_init();
+	best("205 list");
+	check("bestiario: gravado e relido do banco", has("[1002,25,") && has("[1038,20,0]") && has("\"total\":19,"));
+	midgard::set_config_int("bestiary", "enabled", 0, "teste");
+	clear();
+	midgard::bestiary_bonus(*sd);
+	midgard::bestiary_kill(*md, sd);
+	check("bestiario: desligado nao da bonus", sd->hprate == 0);
+	midgard::set_config_int("bestiary", "enabled", 1, "teste");
+	best("206 get 1002");
+	best("207 cat");
+	best("208 maps");
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;
