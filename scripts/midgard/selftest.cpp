@@ -13,6 +13,7 @@
 #include "../mapreg.hpp"
 #include "../mod_store.hpp"
 #include "../pc.hpp"
+#include "../pc_groups.hpp"
 #include "../script.hpp"
 #include "cards.hpp"
 #include "forge.hpp"
@@ -50,6 +51,7 @@ void midgard_selftest() {
 	sd->status.account_id = 2000001;
 	sd->status.char_id = 150999;
 	sd->vars_ok = true;
+	sd->group = player_group_db.find(0);
 	sd->regs.vars = i64db_alloc(DB_OPT_BASE);
 	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"
 		" (901,1201,'mob_drop',1002,'',NOW()),(902,1201,'npc_shop',0,'',NOW()),(903,1201,'script',55003,'item',NOW()),"
@@ -239,21 +241,21 @@ void midgard_selftest() {
 	pc_setaccountreg(sd, dust_var, 11);
 	auto ores = []() { return static_cast<int32>(sd->inventory.u.items_inventory[1].amount); };
 	forge("70 list");
-	forge("71 try 6001 1201 3 0 1000 0");
+	forge("71 try 6001 1201 3 0 1000 0 50 1");
 	check("forja: +4 garantido, sem dust", blade.refine == 4 && ores() == 3 && pc_readaccountreg(sd, dust_var) == 11 && sd->status.zeny < 1000000);
 	const int32 zeny = sd->status.zeny;
-	forge("72 try 6001 1201 3 0 1000 0");
+	forge("72 try 6001 1201 3 0 1000 0 50 1");
 	check("forja: pedido repetido nao cobra", blade.refine == 4 && ores() == 3 && sd->status.zeny == zeny);
-	forge("73 try 6001 1201 4 0 1000 5");
+	forge("73 try 6001 1201 4 0 1000 5 50 1");
 	check("forja: chance inventada recusada", blade.refine == 4 && ores() == 3 && sd->status.zeny == zeny);
-	forge("74 try 6001 1201 4 0 0 5");
+	forge("74 try 6001 1201 4 0 0 5 50 1");
 	check("forja: falha cobra e preserva o item", blade.refine == 4 && blade.card[0] == 4004 && blade.option[0].id == 1 && ores() == 2 && pc_readaccountreg(sd, dust_var) == 6);
-	forge("75 try 6001 1201 4 0 0 5");
+	forge("75 try 6001 1201 4 0 0 5 50 1");
 	check("forja: contador antigo recusado", ores() == 2 && pc_readaccountreg(sd, dust_var) == 6);
 	forge("76 list");
-	forge("77 try 6001 1201 4 1 1000 5");
+	forge("77 try 6001 1201 4 1 1000 5 50 1");
 	check("forja: garantia apos a falha", blade.refine == 5 && blade.card[0] == 4004 && blade.option[0].id == 1 && ores() == 1 && pc_readaccountreg(sd, dust_var) == 1);
-	forge("78 try 6001 1201 5 0 1000 5");
+	forge("78 try 6001 1201 5 0 1000 5 50 1");
 	check("forja: sem dust recusado", blade.refine == 5 && ores() == 1 && pc_readaccountreg(sd, dust_var) == 1);
 	blade.refine = 20;
 	forge("79 list");
@@ -267,4 +269,29 @@ void midgard_selftest() {
 				break;
 			}
 	forge("80 list");
+
+	// ---- Forja: admin e fontes
+	forge("81 cfgset tier_1=500");
+	check("forja: jogador comum nao configura", midgard::config_int("refine", "tier_1", 0) == 0);
+	sd->group = player_group_db.find(99);
+	forge("82 cfgset tier_1=200,tore_1=2,xx_1=3");
+	check("forja: chave desconhecida nao salva nada", midgard::config_int("refine", "tore_1", 0) == 0);
+	forge("83 cfgset tier_1=0");
+	forge("84 cfgset tier_1=200,tore_1=2,tzeny_1=300,tdust_1=250,ore_10=3");
+	check("forja: salva por faixa", midgard::config_int("refine", "tier_1", 0) == 200 && midgard::config_int("refine", "tdust_1", 0) == 250);
+	for (int32 i = 1; i < 12; ++i)
+		put(i, 0, 0, 0);
+	forge("85 list");                      // T1 +10: chance 400, 6 minerios, zeny 3x, dust 25
+	const uint64 uid = sd->inventory.u.items_inventory[0].unique_id;
+	const t_itemid who = sd->inventory.u.items_inventory[0].nameid;
+	put(1, 984, 7, 0);
+	pc_setaccountreg(sd, dust_var, 25);
+	forge("86 try " + std::to_string(uid) + " " + std::to_string(who) + " 9 0 400 25 15000 6");
+	check("forja: cobra a quantidade configurada", sd->inventory.u.items_inventory[1].amount == 1 && pc_readaccountreg(sd, dust_var) == 0);
+	forge("87 src 1000322");
+	forge("88 src 984");
+	forge("88 src 985");
+	forge("88 src 6223");
+	forge("88 src 6224");
+	forge("89 cfg");
 }

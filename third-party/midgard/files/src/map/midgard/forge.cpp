@@ -19,6 +19,7 @@
 #include "../itemdb.hpp"
 #include "../log.hpp"
 #include "../map.hpp"
+#include "../mob.hpp"
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
@@ -31,6 +32,7 @@ namespace midgard {
 namespace {
 
 constexpr const char* MODULE = "refine";
+constexpr int32 ADMIN = 99;
 
 struct s_curve {
 	int32 base, inc, dust;
@@ -60,13 +62,37 @@ struct s_count {
 std::map<uint64, s_count> g_counts;
 
 struct s_step {
-	int32 target = 0, chance = 0, inc = 0, failures = 0, dust = 0, tier = 0;
+	int32 target = 0, chance = 0, inc = 0, failures = 0, dust = 0, tier = 0, ores = 1;
 	t_itemid ore = 0;
 	uint32 zeny = 0;
 };
 
-int32 cfg(const char* key, int32 level, int64 fallback, int64 low, int64 high) {
-	return static_cast<int32>(std::clamp(config_int(MODULE, (key + std::to_string(level)).c_str(), fallback), low, high));
+/// Chave de configuração editável: padrão e limites. false = não existe.
+bool known_key(const std::string& key, int64& fallback, int64& low, int64& high) {
+	const size_t cut = key.rfind('_');
+	const std::string name = key.substr(0, cut == std::string::npos ? 0 : cut);
+	const int32 n = cut == std::string::npos ? 0 : std::atoi(key.c_str() + cut + 1);
+	if (key != name + "_" + std::to_string(n))
+		return false;
+	if (name == "base" || name == "inc" || name == "dust" || name == "ore") {
+		if (n < 1 || n > MAX_REFINE)
+			return false;
+		low = name == "ore" ? 1 : 0;
+		high = name == "dust" ? 100000 : name == "ore" ? 1000 : 100;
+		fallback = name == "base" ? CURVE[n].base : name == "inc" ? CURVE[n].inc : name == "dust" ? CURVE[n].dust : 1;
+		return true;
+	}
+	if (n < 1 || n > 7 || (name != "tier" && name != "tzeny" && name != "tdust" && name != "tore"))
+		return false;
+	low = name == "tier" || name == "tore" ? 1 : 0;
+	high = name == "tore" ? 1000 : name == "tier" ? 1000 : 10000;
+	fallback = name == "tier" ? TIERS[n] : name == "tore" ? 1 : 100;
+	return true;
+}
+int32 cfg(const char* name, int32 n) {
+	int64 fallback = 0, low = 0, high = 0;
+	const std::string key = std::string(name) + "_" + std::to_string(n);
+	return known_key(key, fallback, low, high) ? static_cast<int32>(std::clamp(config_int(MODULE, key.c_str(), fallback), low, high)) : 0;
 }
 int64 dust_reg() {
 	return reference_uid(add_str("#MG_DUST"), 0);
@@ -109,12 +135,12 @@ bool next_step(item& it, const item_data* id, s_step& s) {
 		return false;
 	s.target = it.refine + 1;
 	s.ore = cost->nameid;
-	s.zeny = cost->zeny;
-	const s_curve& c = CURVE[s.target];
 	s.tier = tier_of(*id);
-	const int32 pct = cfg("tier_", s.tier, TIERS[s.tier], 1, 1000), base = cfg("base_", s.target, c.base, 0, 100);
-	s.inc = cfg("inc_", s.target, c.inc, 0, 100) * pct / 10;
-	s.dust = cfg("dust_", s.target, c.dust, 0, 1000000);
+	s.zeny = static_cast<uint32>(std::min<int64>(MAX_ZENY, static_cast<int64>(cost->zeny) * cfg("tzeny", s.tier) / 100));
+	s.ores = cfg("ore", s.target) * cfg("tore", s.tier);
+	s.dust = (cfg("dust", s.target) * cfg("tdust", s.tier) + 99) / 100;
+	const int32 pct = cfg("tier", s.tier), base = cfg("base", s.target);
+	s.inc = cfg("inc", s.target) * pct / 10;
 	const auto n = g_counts.find(it.unique_id);
 	s.failures = n != g_counts.end() && n->second.target == s.target ? n->second.failures : 0;
 	s.chance = base >= 100 ? 1000 : static_cast<int32>(std::min<int64>(1000, base * pct / 10 + static_cast<int64>(s.failures) * s.inc));
@@ -141,7 +167,7 @@ std::string list(map_session_data* sd) {
 		gear += (gear.empty() ? "[" : ",[") + std::to_string(i) + ",\"" + std::to_string(it.unique_id) + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.equip) + ","
 			+ std::to_string(it.refine) + ",[" + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + "," + std::to_string(it.card[3]) + "],"
 			+ std::to_string(s.chance) + "," + std::to_string(s.failures) + "," + std::to_string(s.inc) + "," + std::to_string(s.ore) + "," + std::to_string(s.zeny) + ","
-			+ std::to_string(s.dust) + "," + std::to_string(s.tier) + "]";
+			+ std::to_string(s.dust) + "," + std::to_string(s.tier) + "," + std::to_string(s.ores) + "]";
 	}
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
 		const auto o = ores.find(sd->inventory.u.items_inventory[i].nameid);
@@ -150,32 +176,33 @@ std::string list(map_session_data* sd) {
 	}
 	for (const auto& [id, n] : ores)
 		ore += (ore.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(n);
-	return "ok|{\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"gear\":[" + gear + "]}";
+	return "ok|{\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"gear\":[" + gear + "],\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1}" : "0}");
 }
 
 std::string attempt(map_session_data* sd, std::istringstream& in) {
 	static const char* const CHANGED = "err|O item mudou ou não pode ser tirado do corpo agora. Nada foi gasto.";
 	uint64 uid = 0;
 	t_itemid nameid = 0;
-	int32 refine = -1, failures = -1, chance = -1, dust = -1;
-	in >> uid >> nameid >> refine >> failures >> chance >> dust;
+	int32 refine = -1, failures = -1, chance = -1, dust = -1, ores = -1;
+	int64 zeny = -1;
+	in >> uid >> nameid >> refine >> failures >> chance >> dust >> zeny >> ores;
 	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
 	s_step s;
 	if (i < 0 || !load_counts({ uid }))
 		return CHANGED;
 	item& it = sd->inventory.u.items_inventory[i];
 	const item_data* id = sd->inventory_data[i];
-	if (it.nameid != nameid || it.refine != refine || !next_step(it, id, s) || s.failures != failures || s.chance != chance || s.dust != dust || !can_reequip(sd, i))
+	if (it.nameid != nameid || it.refine != refine || !next_step(it, id, s) || s.failures != failures || s.chance != chance || s.dust != dust || s.zeny != zeny || s.ores != ores || !can_reequip(sd, i))
 		return CHANGED;
 	const int64 balance = pc_readaccountreg(sd, dust_reg());
 	const int16 ore = pc_search_inventory(sd, s.ore);
-	if (ore < 0)
+	if (ore < 0 || sd->inventory.u.items_inventory[ore].amount < s.ores)
 		return "err|Falta o minério. Nada foi gasto.";
 	if (balance < s.dust)
 		return "err|Essence Dust insuficiente. Nada foi gasto.";
 	if (static_cast<int64>(sd->status.zeny) < s.zeny || (s.zeny > 0 && pc_payzeny(sd, s.zeny, LOG_TYPE_CONSUME) != 0))
 		return "err|Zeny insuficiente. Nada foi gasto.";
-	pc_delitem(sd, ore, 1, 0, 0, LOG_TYPE_CONSUME);
+	pc_delitem(sd, ore, s.ores, 0, 0, LOG_TYPE_CONSUME);
 	if (s.dust > 0)
 		pc_setaccountreg(sd, dust_reg(), balance - s.dust);
 
@@ -207,7 +234,7 @@ std::string attempt(map_session_data* sd, std::istringstream& in) {
 	e.source = MODULE;
 	fill_actor(e, sd);
 	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"tier\":" + std::to_string(s.tier) + ",\"target\":" + std::to_string(s.target) + ",\"chance\":" + std::to_string(s.chance)
-		+ ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"ore\":" + std::to_string(s.ore) + ",\"zeny\":" + std::to_string(s.zeny)
+		+ ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"ore\":" + std::to_string(s.ore) + ",\"ores\":" + std::to_string(s.ores) + ",\"zeny\":" + std::to_string(s.zeny)
 		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + "}";
 	const s_count& n = g_counts[uid];
 	e.after_sql = n.failures == 0 ? "DELETE FROM `midgard_enhancement` WHERE `mode` = 'refine' AND `unique_id` = " + std::to_string(uid)
@@ -215,6 +242,114 @@ std::string attempt(map_session_data* sd, std::istringstream& in) {
 			+ std::to_string(n.failures) + ", UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `target` = VALUES(`target`), `failures` = VALUES(`failures`), `updated_at` = VALUES(`updated_at`)";
 	value_save(sd, std::move(e));
 	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + "}";
+}
+
+/// Onde caçar o item: monstro + mapa, dos que mais rendem (chance × quantidade no mapa), com as taxas deste servidor.
+/// Monstro 0 = qualquer um do mapa.
+std::string sources(map_session_data* sd, std::istringstream& in) {
+	t_itemid id = 0;
+	in >> id;
+	if (in.fail() || !item_db.exists(id))
+		return "err|Item desconhecido.";
+	struct s_spot {
+		uint64 worth;
+		uint32 mob, rate, qty;  // rate em 0,001%
+		std::string map;
+	};
+	std::vector<s_spot> spots;
+	for (const auto& [mob_id, mob] : mob_db) {
+		uint32 rate = 0;
+		for (const auto& d : mob->dropitem)
+			if (d != nullptr && d->nameid == id)
+				rate = std::max(rate, d->rate);
+		if (rate > 0)
+			for (const spawn_info& s : mob_get_spawns(static_cast<uint16>(mob_id)))
+				spots.push_back({ static_cast<uint64>(rate) * 10 * s.qty, static_cast<uint32>(mob_id), rate * 10, s.qty, mapindex_id2name(s.mapindex) });
+	}
+	for (const auto& [m, drops] : map_drop_db) {
+		const map_data* md = map_getmapdata(drops->mapid);
+		if (md == nullptr)
+			continue;
+		uint32 any = 0;
+		for (const auto& [k, d] : drops->globals)
+			if (d->nameid == id)
+				any = std::max(any, d->rate);
+		uint32 total = 0;
+		for (const auto& [mob_id, list] : mob_spawn_data)
+			for (const spawn_info& s : list)
+				if (s.mapindex == md->index) {
+					total += s.qty;
+					const auto own = drops->specific.find(mob_id);
+					if (own != drops->specific.end())
+						for (const auto& [k, d] : own->second)
+							if (d->nameid == id)
+								spots.push_back({ static_cast<uint64>(d->rate) * s.qty, mob_id, d->rate, s.qty, md->name });
+				}
+		if (any > 0 && total > 0)
+			spots.push_back({ static_cast<uint64>(any) * total, 0, any, total, md->name });
+	}
+	std::sort(spots.begin(), spots.end(), [](const s_spot& a, const s_spot& b) { return a.worth != b.worth ? a.worth > b.worth : a.mob != b.mob ? a.mob < b.mob : a.map < b.map; });
+	std::string out;
+	for (size_t i = 0; i < spots.size() && i < 15; ++i)
+		out += (i ? ",[" : "[") + std::to_string(spots[i].mob) + "," + std::to_string(spots[i].rate) + ",\"" + spots[i].map + "\"," + std::to_string(spots[i].qty) + "]";
+	int32 have = 0;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i)
+		if (sd->inventory.u.items_inventory[i].nameid == id)
+			have += sd->inventory.u.items_inventory[i].amount;
+	return "ok|{\"spots\":[" + out + "],\"have\":" + std::to_string(have) + "}";
+}
+
+std::string settings() {
+	std::string now, def;
+	for (const char* name : { "base", "inc", "dust", "ore", "tier", "tzeny", "tdust", "tore" })
+		for (int32 n = 1; n <= MAX_REFINE; ++n) {
+			const std::string key = std::string(name) + "_" + std::to_string(n);
+			int64 fallback = 0, low = 0, high = 0;
+			if (!known_key(key, fallback, low, high))
+				continue;
+			now += (now.empty() ? "\"" : ",\"") + key + "\":" + std::to_string(cfg(name, n));
+			def += (def.empty() ? "\"" : ",\"") + key + "\":" + std::to_string(fallback);
+		}
+	std::string native;
+	const struct { const char* name; e_refine_type type; uint16 level; } groups[] = { { "armor1", REFINE_TYPE_ARMOR, 1 }, { "armor2", REFINE_TYPE_ARMOR, 2 },
+		{ "weapon4", REFINE_TYPE_WEAPON, 4 }, { "weapon5", REFINE_TYPE_WEAPON, 5 }, { "shadow", REFINE_TYPE_SHADOW_ARMOR, 1 } };
+	for (const auto& g : groups) {
+		const std::shared_ptr<s_refine_info> info = refine_db.find(g.type);
+		const std::shared_ptr<s_refine_levels_info> levels = info != nullptr ? rathena::util::umap_find(info->levels, g.level) : nullptr;
+		native += (native.empty() ? "\"" : ",\"") + std::string(g.name) + "\":[";
+		for (uint16 n = 0; n < MAX_REFINE; ++n) {
+			const std::shared_ptr<s_refine_level_info> step = levels != nullptr ? rathena::util::umap_find(levels->levels, n) : nullptr;
+			const std::shared_ptr<s_refine_cost> cost = step != nullptr ? rathena::util::umap_find(step->costs, static_cast<uint16>(REFINE_COST_NORMAL)) : nullptr;
+			native += (n ? "," : "") + std::to_string(cost != nullptr ? cost->zeny : 0);
+		}
+		native += "]";
+	}
+	return "ok|{\"now\":{" + now + "},\"def\":{" + def + "},\"native\":{" + native + "}}";
+}
+
+std::string change_settings(map_session_data* sd, std::istringstream& in) {
+	std::string text, part;
+	in >> text;
+	std::vector<std::pair<std::string, int64>> changes;
+	std::istringstream parts(text);
+	while (std::getline(parts, part, ',')) {
+		const size_t eq = part.find('=');
+		int64 fallback = 0, low = 0, high = 0;
+		if (eq == std::string::npos || !known_key(part.substr(0, eq), fallback, low, high))
+			return "err|Ajuste desconhecido. Nada foi salvo.";
+		const std::string number = part.substr(eq + 1);
+		const int64 value = number.empty() || number.size() > 9 || number.find_first_not_of("0123456789") != std::string::npos ? -1 : std::atoll(number.c_str());
+		if (value < low || value > high)
+			return "err|Valor fora do limite em " + part.substr(0, eq) + " (" + std::to_string(low) + " a " + std::to_string(high) + "). Nada foi salvo.";
+		changes.emplace_back(part.substr(0, eq), value);
+	}
+	if (changes.empty())
+		return "err|Nenhum ajuste recebido.";
+	const std::string by = "gm:" + std::to_string(sd->status.char_id);
+	for (const auto& [key, value] : changes)
+		if (config_int(MODULE, key.c_str(), -1) != value && !set_config_int(MODULE, key.c_str(), value, by.c_str()))
+			return "err|Não consegui salvar " + key + "; veja o log do servidor.";
+	return "ok|" + std::to_string(changes.size());
 }
 
 }  // namespace
@@ -233,6 +368,10 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "err|Personagem ainda carregando.";
 	else if (verb == "list")
 		out = list(sd);
+	else if (verb == "src")
+		out = sources(sd, in);
+	else if (verb == "cfg" || verb == "cfgset")
+		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "cfg" ? settings() : change_settings(sd, in);
 	else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
 		out = "err|Feche armazém, loja, troca, correio ou conversa com NPC. Nada foi gasto.";
 	else

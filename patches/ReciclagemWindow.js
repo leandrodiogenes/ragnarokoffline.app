@@ -565,6 +565,12 @@ async function dropItem(index, id) {
 
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); autoRequest('get').catch(() => {}); };
+/** Menu do item (ItemMenu): mesma pergunta de quando o item é solto na janela. */
+win.openFor = async function (item) {
+	if (!this.__active) this.open();
+	await loading;
+	dropItem(item.index, item.ITID);
+};
 /** Abre já numa aba (Oficina de Cartas). */
 win.openTab = function (name) { tab = name; this.open(); };
 win.close = function () { keepOpen = false; this.remove(); };
@@ -632,5 +638,6 @@ icon.init = function () {
 };
 // Trocar de mapa desmonta as janelas. A seleção continua: o lote do servidor não depende do mapa.
 icon.onAppend = function () { hookInventory(); autoDirty = true; if (keepOpen && !win.__active) win.append(); };
+globalThis.__reciclagemWindow = win;
 export const reciclagemIcon = UIManager.addComponent(icon);
 export default UIManager.addComponent(win);

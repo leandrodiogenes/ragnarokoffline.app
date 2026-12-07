@@ -39,6 +39,8 @@ const autoSell = () => globalThis.__autoSellWindow;
 const autoStore = () => globalThis.__autoStoreWindow;
 const loja = () => globalThis.__lojaWindow;
 const oficina = () => globalThis.__affixWorkshop;
+const reciclagem = () => globalThis.__reciclagemWindow;
+const forja = () => globalThis.__forjaWindow;
 const recycleBin = () => globalThis.__recycleBin;
 
 function visible(c) {
@@ -152,6 +154,16 @@ function affixEntry(item, equipped) {
 	};
 }
 
+/** Abre a Forja (refino seguro) com a peça escolhida. Só arma, armadura e shadow; visual não refina. */
+function enchantEntry(item) {
+	if (![4, 5, 12].includes(Number(item.type)) || !forja()?.openFor) return null;
+	return {
+		label: 'Encantar…', icon: '⚒', disabled: !item.IsIdentified,
+		hint: item.IsIdentified ? 'Abre a Forja com este item: o refino nunca quebra nem reduz' : 'Identifique o item primeiro',
+		action: () => forja().openFor(item),
+	};
+}
+
 function ruleEntries(item, from) {
 	return [
 		{
@@ -206,6 +218,7 @@ function inventoryEntries(item) {
 		out.push({ label: 'Selar como indestrutível…', icon: '⛨', action: () => selo().openFor(item.index) });
 	}
 	out.push(affixEntry(item, false));
+	out.push(enchantEntry(item));
 	out.push('-');
 
 	out.push({
@@ -230,6 +243,13 @@ function inventoryEntries(item) {
 	}
 	out.push(...ruleEntries(item, 'Inventory'));
 	out.push('-');
+	if ([4, 5, 6, 12].includes(type) && reciclagem()?.openFor) {
+		out.push({
+			label: 'Reciclar…', icon: '♻', disabled: locked || fav,
+			hint: locked ? 'Item travado' : fav ? 'Tire dos Favoritos antes de reciclar' : 'Pergunta se quer reciclar agora ou criar uma regra',
+			action: () => reciclagem().openFor(item),
+		});
+	}
 	out.push({
 		label: 'Descartar…', icon: '⤓', danger: true, disabled: locked || fav || !recycleBin()?.discard,
 		hint: locked ? 'Item travado' : fav ? 'Tire dos Favoritos antes de descartar' : 'Guarda nos Descartes recuperáveis',
@@ -280,6 +300,7 @@ function equipmentEntries(item) {
 		out.push({ label: 'Selar como indestrutível', icon: '⛨', disabled: true, hint: 'Desequipe a peça para selar' });
 	}
 	out.push(affixEntry(item, true));
+	out.push(enchantEntry(item));
 	return out;
 }
 

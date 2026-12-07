@@ -12,6 +12,9 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { isLocked, lockedVersion, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { LEVELS, SHADOW, climb, step } from './ForjaConta.js';
+import { SMELTER_NOTE, WAYS } from './ForjaFontes.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
@@ -51,10 +54,10 @@ const bag = index => quiet(() => Inventory.getItemByIndex(index));
 const worn = index => quiet(() => Equipment.getUI().getWorn(index));   // scripts/mochila/cartas.py
 
 function shape(raw) {
-	const gear = raw.gear.map(([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust, tier]) => {
+	const gear = raw.gear.map(([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust, tier, ores]) => {
 		const index = i + INDEX, real = equip ? worn(index) : bag(index);
 		const item = real?.ITID === id ? real : { ITID: id, IsIdentified: 1, RefiningLevel: refine, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
-		return { uid, id, equip, refine, chance, failures, inc, ore, zeny, dust, tier, item, locked: real ? (equip ? lockedVersion(real) : isLocked(real)) : false };
+		return { uid, id, index, ores, equip, refine, chance, failures, inc, ore, zeny, dust, tier, item, locked: real ? (equip ? lockedVersion(real) : isLocked(real)) : false };
 	}).sort((a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR'));
 	return { ...raw, gear };
 }
@@ -109,9 +112,9 @@ async function refine() {
 	draw();
 	const name = itemName(plain(gear.id));
 	try {
-		const r = await request(`try ${gear.uid} ${gear.id} ${gear.refine} ${gear.failures} ${gear.chance} ${gear.dust}`);
-		log.unshift({ hit: r.hit, text: r.hit ? `${name} subiu para +${r.refine} (${pct(gear.chance)})` : `${name}: falhou em +${gear.refine + 1} (${pct(gear.chance)})` });
-		log = log.slice(0, 30);
+		const r = await request(`try ${gear.uid} ${gear.id} ${gear.refine} ${gear.failures} ${gear.chance} ${gear.dust} ${gear.zeny} ${gear.ores}`);
+		log.unshift({ uid: gear.uid, hit: r.hit, text: r.hit ? `${name} subiu para +${r.refine} (${pct(gear.chance)})` : `${name}: falhou em +${gear.refine + 1} (${pct(gear.chance)})` });
+		log = log.slice(0, 200);
 		setMessage(r.hit ? `Sucesso! ${name} agora é +${r.refine}.` : 'Falhou. O item está intacto e a próxima chance aumentou.', r.hit ? 'good' : '');
 	} catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
@@ -149,26 +152,146 @@ function drawDetail() {
 	meter.append(fill);
 	const more = gear.chance >= 1000 ? 1 : gear.inc ? Math.ceil((1000 - gear.chance) / gear.inc) + 1 : 0;
 	const ore = data.ore[gear.ore] || 0;
-	const costs = [costRow(itemName(plain(gear.ore)), ore, 1, plain(gear.ore)), costRow('Zeny', data.zeny, gear.zeny)];
+	const costs = [costRow(itemName(plain(gear.ore)), ore, gear.ores, plain(gear.ore)), costRow('Zeny', data.zeny, gear.zeny)];
+	costs[0].append(btn('Como conseguir?', () => openSource(gear.ore)));
 	if (gear.dust) costs.push(costRow('Essence Dust', data.dust, gear.dust));
-	button.disabled = busy || gear.locked || ore < 1 || data.zeny < gear.zeny || data.dust < gear.dust;
+	button.disabled = busy || gear.locked || ore < gear.ores || data.zeny < gear.zeny || data.dust < gear.dust;
 	button.addEventListener('click', refine);
 	const out = [head, next, el('div', 'fj-chance', `${pct(gear.chance)} de chance`), meter,
 		el('div', 'fj-note', gear.chance >= 1000 ? `Faixa ${TIERS[gear.tier]}. Sucesso garantido.` : `Faixa ${TIERS[gear.tier]}. Cada falha soma ${pct(gear.inc)}. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
 	if (gear.locked) out.push(el('div', 'fj-note warn', `Item travado. ${gear.equip ? 'Tire do corpo e destrave' : 'Destrave'} com Alt+clique na mochila para refinar.`));
 	out.push(button);
-	if (log.length) {
+	const mine = log.filter(l => l.uid === gear.uid).slice(0, 30);
+	if (mine.length) {
 		const list = el('div', 'fj-log');
-		list.append(...log.map(l => el('div', l.hit ? 'good' : '', l.text)));
+		list.append(...mine.map(l => el('div', l.hit ? 'good' : '', l.text)));
 		out.push(list);
 	}
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
 	box.scrollTop = top;
 }
+function btn(text, click) {
+	const b = el('button', '', text);
+	b.addEventListener('click', click);
+	return b;
+}
+
+// ---------------------------------------------------------------- Como conseguir?
+let trail = [];   // itens abertos, para o botão Voltar
+async function openSource(id, back = false) {
+	if (!back) trail.push(id);
+	const body = $('.fj-source-body'), name = i => itemName(plain(i));
+	$('.fj-source-title').textContent = `Como conseguir: ${name(id)}`;
+	$('.fj-source-back').hidden = trail.length < 2;
+	body.replaceChildren(el('p', '', 'Procurando…'));
+	$('.fj-source').hidden = false;
+	let raw;
+	try { raw = await request(`src ${id}`); } catch (error) { body.replaceChildren(el('p', 'bad', error.message)); return; }
+	if (trail.at(-1) !== id) return;
+	const out = [el('p', '', `Na mochila: ${fmt(raw.have)}.`)], ways = WAYS[id] || [];
+	if (ways.length) {
+		out.push(el('h4', '', 'Comprar ou trocar em NPC'));
+		for (const w of ways) {
+			const price = w.zeny ? `${fmt(w.zeny)} zeny` : '', line = el('p');
+			line.append(w.items.length ? 'Trocar ' : 'Comprar por ');
+			w.items.forEach(([item, n], i) => line.append(i ? ' + ' : '', `${fmt(n)} `, btn(name(item), () => openSource(item))));
+			line.append(`${w.items.length && price ? ' + ' : ''}${price}. ${w.where || `Vendedor de minérios, opção "${w.menu}"`}.`);
+			out.push(line);
+		}
+		if (ways.some(w => !w.where)) out.push(el('p', 'fj-note', SMELTER_NOTE));
+	}
+	if (raw.spots.length) out.push(el('h4', '', 'Melhores lugares para caçar'), el('p', '', 'Pela chance e pela quantidade de monstros no mapa.'),
+		grid(['Monstro', 'Chance', 'No mapa', 'Mapa'], raw.spots.map(([mob, n, map, qty]) => [mob ? mobName(mob) : 'Qualquer monstro', `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}%`, fmt(qty), mapName(map)])));
+	else out.push(el('p', '', 'Nenhum monstro dropa este item.'));
+	out.push(el('h4', '', 'Mercado Central'), el('p', '', 'Também pode estar à venda no Mercado Central; procure pelo nome.'));
+	body.replaceChildren(...out);
+}
+function closeSource() { trail = []; $('.fj-source').hidden = true; }
+
+// ---------------------------------------------------------------- painel de admin
+const KINDS = { armor1: 'Armadura nível 1', armor2: 'Armadura nível 2', weapon4: 'Arma nível 4', weapon5: 'Arma nível 5' };
+const TIER_FIELDS = [['tier', 'Chance %', 1, 1000], ['tzeny', 'Zeny %', 0, 10000], ['tore', 'Minérios por tentativa', 1, 1000], ['tdust', 'Dust %', 0, 10000]];
+const LEVEL_FIELDS = [['base', 'Chance base %', 0, 100], ['inc', 'Soma por falha %', 0, 100], ['ore', 'Minérios (x)', 1, 1000], ['dust', 'Dust', 0, 100000]];
+let config = null;   // { now, def, native, edit, kind }
+/** A janela cresce com o painel aberto, para os campos e a prévia aparecerem juntos. */
+function showConfig(on) {
+	$('.fj-config').hidden = !on;
+	$('#ForjaWindow').classList.toggle('fj-configuring', on);
+	win._host.style.width = on ? '980px' : '';
+	if (!on) config = null;
+}
+async function openConfig() {
+	try { const raw = await request('cfg'); config = { ...raw, edit: { ...raw.now }, kind: 'armor1' }; } catch (error) { setMessage(error.message, 'error'); return; }
+	drawConfig();
+	showConfig(true);
+}
+const wrong = ([, , low, high], v) => !Number.isInteger(v) || v < low || v > high;
+const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS])].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
+const changes = () => Object.keys(config.edit).filter(k => config.edit[k] !== config.now[k]);
+function field(f, n) {
+	const key = `${f[0]}_${n}`, input = el('input');
+	Object.assign(input, { type: 'number', min: f[2], max: f[3], value: config.edit[key] });
+	const paint = () => { input.classList.toggle('changed', config.edit[key] !== config.now[key]); input.classList.toggle('wrong', wrong(f, config.edit[key])); };
+	input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+	input.addEventListener('input', () => { config.edit[key] = input.value === '' ? NaN : Number(input.value); paint(); drawPreview(); });
+	paint();
+	return input;
+}
+function grid(head, rows) {
+	const t = el('table'), tr = el('tr');
+	tr.append(...head.map(h => el('th', '', h)));
+	t.append(tr, ...rows.map(cells => { const r = el('tr'); r.append(...cells.map(c => { const td = el('td'); td.append(c); return td; })); return r; }));
+	return t;
+}
+function drawPreview() {
+	const box = $('.fj-preview'), bad = invalid(), n = v => Number.isFinite(v) ? fmt(Math.round(v)) : 'sem limite';
+	$('.fj-config-save').disabled = bad || !changes().length;
+	$('.fj-config-message').textContent = bad ? 'Corrija os valores em vermelho.' : '';
+	if (bad) return;
+	box.replaceChildren(grid(['Faixa', '1ª tentativa de +10', 'Tentativas até +10', 'Dust até +10', 'Minérios até +10', 'Zeny até +10', 'Dust +10 a +15', 'Minérios +10 a +15', 'Zeny +10 a +15'], TIERS.slice(1).map((label, i) => {
+		const tier = i + 1, zeny = config.native[tier === SHADOW ? 'shadow' : config.kind], a = climb(config.edit, tier, 0, 10, zeny), b = tier === SHADOW ? null : climb(config.edit, tier, 10, 15, zeny);
+		return [label, pct(step(config.edit, tier, 10).chance), `${n(a.mean)} (máx. ${n(a.max)})`, n(a.dust), n(a.ore), n(a.zeny), ...(b ? [n(b.dust), n(b.ore), n(b.zeny)] : ['não passa de +10', '', ''])];
+	})));
+}
+function drawConfig() {
+	const kind = el('select'), pick = el('div', 'fj-pick'), levels = el('details'), summary = el('summary', '', 'Curva por nível de refino (+1 a +20)');
+	kind.append(...Object.entries(KINDS).map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
+	kind.value = config.kind;
+	kind.addEventListener('change', () => { config.kind = kind.value; drawPreview(); });
+	pick.append('Zeny da prévia para:', kind, 'Médias; valores ainda não salvos já entram na conta.');
+	levels.open = !!$('.fj-config-body details')?.open;
+	levels.append(summary, el('p', '', 'Vale para todas as faixas, antes dos percentuais acima. Base 100% é sempre garantida.'),
+		grid(['Refino', ...LEVEL_FIELDS.map(f => f[1])], Array.from({ length: LEVELS }, (_, i) => [`+${i + 1}`, ...LEVEL_FIELDS.map(f => field(f, i + 1))])));
+	$('.fj-config-body').replaceChildren(
+		grid(['Faixa do item', ...TIER_FIELDS.map(f => f[1])], TIERS.slice(1).map((label, i) => [label, ...TIER_FIELDS.map(f => field(f, i + 1))])),
+		el('p', 'fj-note', 'Zeny % é sobre a tabela do jogo; Dust % e minérios, sobre a curva abaixo. 100 = sem mudança.'),
+		el('h4', '', 'Prévia'), pick, el('div', 'fj-preview'), levels);
+	drawPreview();
+}
+async function saveConfig() {
+	const list = changes().map(k => `${k}=${config.edit[k]}`);
+	$('.fj-config-save').disabled = true;
+	try {
+		for (let i = 0; i < list.length;) {
+			let line = list[i++];
+			while (i < list.length && line.length + list[i].length < 150) line += `,${list[i++]}`;
+			await request(`cfgset ${line}`);
+		}
+		showConfig(false);
+		setMessage('Configuração da Forja salva.', 'good');
+		refresh();
+	} catch (error) {
+		try { config.now = (await request('cfg')).now; } catch (_e) { /* mantém o que já tinha */ }
+		drawConfig();
+		$('.fj-config-message').textContent = error.message;
+	}
+}
+
 function draw() {
 	if (!win.__active) return;
 	$('.fj-filter').value = prefs.filter;
+	$('.fj-admin').hidden = !data?.admin;
 	if (data) { $('.fj-dust').textContent = fmt(data.dust); $('.fj-zeny').textContent = fmt(data.zeny); }
 	drawGear();
 	drawDetail();
@@ -176,6 +299,18 @@ function draw() {
 
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); };
+/** Menu do item (ItemMenu): abre já com o equipamento escolhido. */
+win.openFor = async function (item) {
+	keepOpen = true;
+	if (!this.__active) this.append();
+	if (busy) return;
+	prefs.filter = 'all';
+	$('.fj-search').value = '';
+	await refresh();
+	const gear = data?.gear.find(g => g.index === item.index && g.id === item.ITID);
+	if (gear) { picked = gear.uid; draw(); root().querySelector('.fj-gear .on')?.scrollIntoView({ block: 'nearest' }); }
+	else if (data) setMessage(`${itemName(item)} não pode ser refinado aqui. Veja os limites em "?".`, 'error');
+};
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
@@ -186,6 +321,12 @@ win.init = function () {
 	$('.fj-help-done').addEventListener('click', () => { $('.fj-help-back').hidden = true; });
 	$('.fj-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.fj-recycle').addEventListener('click', () => UIManager.getComponent('ReciclagemWindow').openTab('gear'));
+	$('.fj-admin').addEventListener('click', openConfig);
+	$('.fj-config-cancel').addEventListener('click', () => showConfig(false));
+	$('.fj-config-default').addEventListener('click', () => { config.edit = { ...config.def }; drawConfig(); });
+	$('.fj-config-save').addEventListener('click', saveConfig);
+	$('.fj-source-done').addEventListener('click', closeSource);
+	$('.fj-source-back').addEventListener('click', () => { trail.pop(); openSource(trail.at(-1), true); });
 	$('.fj-search').addEventListener('input', drawGear);
 	$('.fj-filter').addEventListener('change', event => { prefs.filter = event.target.value; prefs.save?.(); drawGear(); });
 	keyControl = mountHotkeyControl({
@@ -198,13 +339,17 @@ win.onAppend = function () { hookInventory(); draw(); if (dirty) changed(2500); 
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (!$('.fj-help-back').hidden) $('.fj-help-back').hidden = true;
+	else if (!$('.fj-source').hidden) closeSource();
+	else if (!$('.fj-config').hidden) showConfig(false);
 	else this.close();
 	return false;
 };
 win.onRemove = function () {
 	keyControl?.cancel?.();
 	clearTimeout(timer); timer = null;
-	$('.fj-help-back').hidden = true;
+	root().querySelectorAll('.fj-over').forEach(o => { o.hidden = true; });
+	trail = [];
+	showConfig(false);
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
@@ -219,5 +364,6 @@ icon.init = function () {
 	b.addEventListener('click', () => win.toggle());
 };
 icon.onAppend = function () { hookInventory(); if (keepOpen && !win.__active) win.append(); };
+globalThis.__forjaWindow = win;
 export const forjaIcon = UIManager.addComponent(icon);
 export default UIManager.addComponent(win);
