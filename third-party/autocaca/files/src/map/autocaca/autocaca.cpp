@@ -60,6 +60,8 @@
 #include "../battle.hpp"
 #include "../homunculus.hpp"
 #include "../itemdb.hpp"
+#include "../mercenary.hpp"
+#include "../elemental.hpp"
 #include "../party.hpp"
 #include "../log.hpp"
 #include "../skill.hpp"
@@ -98,6 +100,9 @@ constexpr int32 DEFEND_RADIUS = 20;        // quem esta te atacando conta ate aq
 constexpr int32 HUNT_CANDIDATES = 8;       // quantos candidatos ganham um A*
 constexpr t_tick TARGET_STUCK_MS = 6000;   // sem acertar e sem andar: desiste do alvo
 constexpr t_tick TARGET_SKIP_MS = 20000;
+constexpr int32 TARGET_NEAR = 3;             // perto do alvo, mas sem conseguir atacar...
+constexpr t_tick TARGET_NEAR_MS = 8000;      // ...por este tempo: desiste (andar em volta nao e progresso)
+constexpr t_tick TARGET_RECHECK_MS = 400;    // o alvo da luta anda: refaz a rota mais cedo que a do explorar
 constexpr t_tick RETARGET_MS = 1000;       // reavalia (alguem comecou a te bater?)
 constexpr t_tick MANUAL_PAUSE_MS = 3000;   // voce mexeu: o bot espera isso depois do ultimo comando seu
 
@@ -165,6 +170,9 @@ struct Bot {
 	int32 target = 0;                 // GID do alvo atual
 	bool target_aggro = false;        // o alvo esta te atacando
 	t_tick target_since = 0, target_progress = 0, retarget_at = 0;
+	int32 refused = 0;                // ultimo monstro perto que a luta recusou (so para o @bot status)
+	const char* refused_why = "";
+	t_tick target_near = 0;           // desde quando esta perto do alvo sem atacar (0 = nao esta)
 	uint32 target_hp = 0;
 	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
@@ -411,6 +419,8 @@ bool wanted(const Bot& b, int32 mob_id) {
 }
 
 /// Monstro vivo da lista mais perto pelo caminho real. Falso se nao ha nenhum alcancavel.
+const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md);
+
 bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_tick now) {
 	struct Cand { int32 d; int32 gid; Cell c; };
 	std::vector<Cand> cands;
@@ -421,6 +431,10 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id))
 			continue;
 		++b.alive;
+		// A luta ja olhou tudo que esta na tela e nao quis nada: ir ate um desses era chegar, ser recusado e
+		// escolher o mesmo de novo (parado ou num vai e volta ao lado dele).
+		if (b.mode == Mode::Hunt && (cheb(sd->x, sd->y, md->x, md->y) <= ENGAGE_RADIUS || refuse_reason(sd, b, md) != nullptr))
+			continue;
 		auto sk = b.skip_mob.find(md->id);
 		if (sk != b.skip_mob.end() && sk->second > now)
 			continue;
@@ -569,12 +583,20 @@ SkillWhy slot_gear(map_session_data* sd, uint16 id) {
 	return SkillWhy::None;
 }
 
-int32 enemies_on(map_session_data* sd) {
+/// O monstro esta batendo no seu mercenario, homunculo ou elemental?
+bool attacks_my_unit(const map_session_data* sd, const mob_data* md) {
+	if (md->target_id == 0)
+		return false;
+	return (sd->md != nullptr && md->target_id == sd->md->id) || (sd->hd != nullptr && md->target_id == sd->hd->id)
+		|| (sd->ed != nullptr && md->target_id == sd->ed->id);
+}
+
+int32 enemies_on(map_session_data* sd, bool units = false) {  // units: conta tambem quem ataca o seu mercenario
 	int32 n = 0;
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
-		if (md->m == sd->m && md->target_id == sd->id && md->status.hp > 0)
+		if (md->m == sd->m && md->status.hp > 0 && (md->target_id == sd->id || (units && attacks_my_unit(sd, md))))
 			++n;
 	}
 	mapit_free(it);
@@ -594,7 +616,7 @@ bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r
 			continue;
 		if ((md->get_bosstype() == BOSSTYPE_MVP && !(b.hunt_mvp && wanted(b, md->mob_id))) || taken_by_other(sd, md))
 			veto = true;
-		else if (!wanted(b, md->mob_id) && md->target_id != sd->id)
+		else if (!wanted(b, md->mob_id) && md->target_id != sd->id && !attacks_my_unit(sd, md))
 			veto = true;
 	}
 	mapit_free(it);
@@ -794,16 +816,19 @@ bool same_party(map_session_data* a, map_session_data* b) {
 
 /// Outro jogador (fora do seu grupo) ja esta nesse monstro?
 bool taken_by_other(map_session_data* sd, mob_data* md) {
+	if (md->target_id == sd->id || attacks_my_unit(sd, md))
+		return false;  // esta te batendo (ou no seu mercenario): e seu, nao importa quem bateu antes
 	if (md->target_id != 0 && md->target_id != sd->id) {
 		map_session_data* o = map_id2sd(md->target_id);
 		if (o != nullptr && !same_party(sd, o))
 			return true;
 	}
 	for (const s_dmglog& d : md->dmglog) {
-		if (d.id == sd->status.char_id || d.dmg <= 0)
+		if (d.id == sd->status.char_id || d.dmg <= 0 || d.flag == MDLF_SELF)
 			continue;
+		// So conta quem ainda esta neste mapa: quem saiu do jogo nao segura o monstro.
 		map_session_data* o = map_charid2sd(d.id);
-		if (o == nullptr || !same_party(sd, o))
+		if (o != nullptr && o->m == sd->m && !same_party(sd, o))
 			return true;
 	}
 	return false;
@@ -815,6 +840,17 @@ bool taken_by_bot(map_session_data* sd, int32 gid) {
 		if (kv.first != sd->status.char_id && kv.second.mode == Mode::Hunt && kv.second.target == gid)
 			return true;
 	return false;
+}
+
+/// Por que a luta nao aceita esse monstro (nullptr = aceita). Vale para lutar e para escolher aonde ir.
+const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
+	if (taken_by_other(sd, md))
+		return "de outro jogador";
+	if (taken_by_bot(sd, md->id))
+		return "de outro personagem com o bot";
+	if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md) && !(b.mun_on && b.ammo_manual == 0 && best_ammo(sd, b, md) >= 0))
+		return "imune ao seu ataque";
+	return nullptr;
 }
 
 /// Melhor alvo por perto: quem te ataca primeiro, depois o de menor caminho real. 0 = nenhum.
@@ -829,19 +865,21 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 			continue;
 		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
 		// Tanque: quem ataca alguem do grupo conta como se atacasse voce.
-		const bool aggro = md->target_id == sd->id || (b.posture == 0 && attacks_ally(sd, md));
+		const bool on_unit = attacks_my_unit(sd, md);
+		const bool aggro = md->target_id == sd->id || on_unit || (b.posture == 0 && attacks_ally(sd, md));
 		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS))
 			continue;
 		// Desmarcado so entra se estiver te atacando E a defesa estiver ligada.
 		if (!wanted(b, md->mob_id) && !(aggro && b.defend))
 			continue;
 		auto sk = b.skip_mob.find(md->id);
-		if (sk != b.skip_mob.end() && sk->second > now && !aggro)
+		if (sk != b.skip_mob.end() && sk->second > now && (!aggro || on_unit))
 			continue;
-		if (taken_by_other(sd, md) || taken_by_bot(sd, md->id))
+		if (const char* why = refuse_reason(sd, b, md)) {
+			b.refused = md->mob_id;
+			b.refused_why = why;
 			continue;
-		if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md) && !(b.mun_on && b.ammo_manual == 0 && best_ammo(sd, b, md) >= 0))
-			continue;
+		}
 		if (!aggro && near_warp(g, md->x, md->y, MOB_WARP_GAP))
 			continue;
 		Cell c;
@@ -900,8 +938,17 @@ void set_target(Bot& b, mob_data* md, bool aggro, t_tick now) {
 	b.target_since = b.target_progress = now;
 	b.target_hp = md->status.hp;
 	b.target_hit = false;
+	b.target_near = 0;
 	b.goal_mob = 0;
 	reset_route(b);
+}
+
+/// Ainda preso na animacao do golpe (ou do dano)? Pedir para andar agora NAO e recusado: o
+/// unit_walktoxy agenda o passo para depois. Um pedido por tick empilhava passos velhos, que
+/// disparavam com o alvo ja no alcance, cancelavam o ataque e puxavam o personagem de volta.
+bool walk_delayed(map_session_data* sd, t_tick now) {
+	const unit_data* ud = unit_bl2ud(sd);
+	return ud != nullptr && DIFF_TICK(ud->canmove_tick, now) > 0;
 }
 
 /// Um tick do modo cacar. Verdadeiro = cuidou do tick (o seguidor de rota nao roda).
@@ -988,8 +1035,11 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// o bot achava que alcancava na diagonal, o servidor tentava perseguir sozinho, falhava,
 	// e o personagem ficava parado com o alvo marcado ate desistir.
 	const int32 range = std::max<int32>(1, status_get_range(sd));
-	const bool in_range = b.atk_mode != 2 && battle_check_range(sd, md, range);
 	unit_data* ud = unit_bl2ud(sd);
+	const bool attacking = ud != nullptr && ud->target == md->id && ud->attacktimer != INVALID_TIMER;
+	// Contra alvo andando o servidor da 1 celula a mais: com o ataque ja correndo, nao o cancela por isso.
+	const bool in_range = b.atk_mode != 2 && (battle_check_range(sd, md, range)
+		|| (attacking && unit_is_walking(md) && battle_check_range(sd, md, range + 1)));
 
 	if (in_range && b.posture == 2 && range >= 4 && cheb(sd->x, sd->y, md->x, md->y) <= 1 && kite_away(sd, b, md, now))
 		return true;
@@ -998,15 +1048,30 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		reset_route(b);
 		if (ud != nullptr && ud->target == md->id)
 			b.target_hit = true;  // o ataque esta nele: se morrer, o abate e seu
-		if (ud != nullptr && (ud->target != md->id || ud->attacktimer == INVALID_TIMER) && ud->walktimer == INVALID_TIMER)
+		if (attacking)
+			b.target_near = 0;
+		if (ud != nullptr && !attacking) {
+			// Chegou: para aqui. Atacar andando so guarda o pedido, e o personagem seguia ate a celula do
+			// monstro, de onde o servidor o empurra (official_cell_stack_limit).
+			if (ud->walktimer != INVALID_TIMER)
+				unit_stop_walking(sd, USW_FIXPOS);
 			unit_attack(sd, md->id, 1);
-		else if (ud != nullptr && ud->target != md->id)
-			unit_attack(sd, md->id, 1);
+		}
 		b.state = "atacando";
 		return true;
 	}
 	// Fora do alcance: quem aproxima e a nossa rota (o seguidor so pede trechos que o servidor
 	// aceita), nao a perseguicao do servidor. Assim que entrar no alcance, ataca.
+
+	// Andando em volta do alvo sem nunca atacar: cada passo contava como progresso e nao desistia nunca.
+	if (cheb(sd->x, sd->y, md->x, md->y) > TARGET_NEAR) {
+		b.target_near = 0;
+	} else if (b.target_near == 0) {
+		b.target_near = now;
+	} else if (DIFF_TICK(now, b.target_near) > TARGET_NEAR_MS) {
+		drop_target(b, now, "alvo fora de alcance, procurando outro");
+		return true;
+	}
 
 	// Longe ou atras de obstaculo: rota global ate ele (o seguidor cuida; o alvo e rastreado).
 	b.state = "indo ate o alvo";
@@ -1251,7 +1316,7 @@ bool attacks_ally(map_session_data* sd, const mob_data* md) {
 
 /// Postura "a distancia": monstro colado em voce -> recua uns passos (o servidor tem que aceitar).
 bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now) {
-	if (DIFF_TICK(now, b.kite_at) < 1500)
+	if (DIFF_TICK(now, b.kite_at) < 1500 || walk_delayed(sd, now))
 		return false;
 	const NavGrid* g = nav_grid(sd->m);
 	if (g == nullptr)
@@ -1402,7 +1467,7 @@ bool collect_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		b.loot_gid = 0;
 		return false;
 	}
-	if (enemies_on(sd) > 0) {
+	if (enemies_on(sd, true) > 0) {
 		b.loot_gid = 0;
 		return false;
 	}
@@ -1549,7 +1614,7 @@ bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 		}
 		return false;
 	}
-	if (b.moc_repor && b.target == 0 && DIFF_TICK(now, b.moc_restock_at) >= 30000 && enemies_on(sd) == 0) {
+	if (b.moc_repor && b.target == 0 && DIFF_TICK(now, b.moc_restock_at) >= 30000 && enemies_on(sd, true) == 0) {
 		b.moc_restock_at = now;
 		int32 stored = 0, restocked = 0;
 		const char* why = "";
@@ -1992,8 +2057,7 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 
 	// Descanso: sentado ate o limiar de levantar; levanta se alguem atacar.
 	if (b.resting) {
-		if (aggro < 0)
-			aggro = enemies_on(sd);
+		aggro = enemies_on(sd, true);
 		const bool hp_ok = b.sit_hp == 0 || hp >= b.stand_at;
 		const bool sp_ok = b.sit_sp == 0 || sp >= b.stand_at;
 		if (aggro > 0 || (hp_ok && sp_ok)) {
@@ -2008,8 +2072,7 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 	}
 	const bool low = (b.sit_hp > 0 && hp < b.sit_hp) || (b.sit_sp > 0 && sp < b.sit_sp);
 	if (low && b.target == 0) {
-		if (aggro < 0)
-			aggro = enemies_on(sd);
+		aggro = enemies_on(sd, true);
 		if (aggro == 0) {
 			b.resting = true;
 			b.goal_mob = 0;
@@ -2195,9 +2258,10 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			reset_route(b);
 			return;
 		}
-		if (DIFF_TICK(now, b.mob_check) >= MOB_RECHECK_MS) {
+		const bool fighting = b.mode == Mode::Hunt && b.goal_mob == b.target;
+		if (DIFF_TICK(now, b.mob_check) >= (fighting ? TARGET_RECHECK_MS : MOB_RECHECK_MS)) {
 			b.mob_check = now;
-			if (cheb(md->x, md->y, b.goal.x, b.goal.y) > 4) {
+			if (cheb(md->x, md->y, b.goal.x, b.goal.y) > (fighting ? 1 : 4)) {
 				Cell c;
 				if (nav_nearest_walkable(*g, md->x, md->y, g->region_at(sd->x, sd->y), 2, c)) {
 					const int32 gid = b.goal_mob;
@@ -2220,7 +2284,14 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 			b.ri = k;
 	while (b.wi < b.wpi.size() && static_cast<size_t>(b.wpi[b.wi]) <= b.ri)
 		++b.wi;
-	if (b.ri >= last) {
+	unit_data* ud = unit_bl2ud(sd);
+	const bool walking = ud != nullptr && ud->walktimer != INVALID_TIMER;
+	// Destino ocupado (monstro, jogador): o servidor empurra quem para ali para a celula do lado.
+	// Encostado nele ja e chegar; insistir era um vai e volta sem fim.
+	const Cell end = b.route[last];
+	const bool beside = !walking && cheb(sd->x, sd->y, end.x, end.y) == 1
+		&& map_count_oncell(sd->m, end.x, end.y, BL_CHAR | BL_NPC, 1) > 0;
+	if (b.ri >= last || beside) {
 		// Fim da rota.
 		if (b.mode == Mode::Explore) {
 			++b.goals_done;
@@ -2255,8 +2326,8 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		show_marks(sd, b);
 
 	// Ja andando para um ponto da rota ainda longe: deixa andar.
-	unit_data* ud = unit_bl2ud(sd);
-	const bool walking = ud != nullptr && ud->walktimer != INVALID_TIMER;
+	if (walk_delayed(sd, now))
+		return;  // no proximo tick ele anda (ou ataca, se o alvo chegar)
 	if (walking && b.issued.x >= 0 && cheb(sd->x, sd->y, b.issued.x, b.issued.y) > 3)
 		return;
 
@@ -3696,7 +3767,7 @@ bool prep_check(map_session_data* sd, Bot& b, t_tick now) {
 			return true;
 		}
 	}
-	if (b.target != 0 || DIFF_TICK(now, b.prep_last) < 60000 || enemies_on(sd) > 0)
+	if (b.target != 0 || DIFF_TICK(now, b.prep_last) < 60000 || enemies_on(sd, true) > 0)
 		return false;
 	if (b.prep_keep && !prep_buffs_ok(sd, 60000)) {
 		start_prep(sd, b, "buffs acabando");
@@ -4254,6 +4325,8 @@ void cmd_status(map_session_data* sd) {
 		mob_data* tm = b.target ? map_id2md(b.target) : nullptr;
 		say(sd, "[Auto Caca] estado: %s%s%s | abates %d | alvos largados %d | pausas manuais %d | atacar sem dano: %s",
 			b.state, tm ? " - " : "", tm ? tm->name : "", b.kills, b.targets_dropped, b.manual_pauses, b.sem_dano ? "sim" : "nao");
+		if (b.refused != 0)
+			say(sd, "[Auto Caca] ultimo monstro recusado: %d (%s)", b.refused, b.refused_why);
 	}
 	say(sd, "[Auto Caca] %s | destino (%d,%d) | trecho %d/%d (rota %d celulas) | passos %d",
 		mode_name(b.mode), b.goal.x, b.goal.y, static_cast<int32>(b.wi), static_cast<int32>(b.wps.size()), b.route_cells, b.steps);
@@ -4586,4 +4659,10 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 bool autocaca_is_hunting(int32 char_id) {
 	auto it = autocaca::g_bots.find(char_id);
 	return it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt;
+}
+
+bool autocaca_is_driving(int32 char_id) {
+	auto it = autocaca::g_bots.find(char_id);
+	return it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt
+		&& DIFF_TICK(it->second.manual_until, gettick()) <= 0;
 }
