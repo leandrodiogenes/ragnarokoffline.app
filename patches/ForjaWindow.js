@@ -218,10 +218,25 @@ function drawEnchant() {
 const isSeal = id => id >= 59901 && id <= 59906;
 let off = null, offEpoch = 0;   // { uid, cards, raw, filter }
 const officialCount = g => { const n = g.cards.slice(Number(DB.getItemInfo(g.id)?.slotCount) || 0).filter(c => c && !isSeal(c)).length; return n ? `${n} encantamento${n > 1 ? 's' : ''}` : 'vazio'; };
-/** Descrição do encantamento numa linha, sem códigos de cor. */
+/** Descrição do encantamento em blocos, como no tooltip: [[linha, é condição ("Refine Level +7:")]]. */
+function effectBlocks(id) {
+	const lines = DB.getItemInfo(id)?.identifiedDescriptionName || [], blocks = [[]];
+	for (const raw of Array.isArray(lines) ? lines : String(lines).split('\n')) {
+		const text = raw.replace(/\^[0-9a-fA-F]{6}/g, '').trim();
+		if (/^_{4,}/.test(text)) blocks.push([]);
+		else if (text) blocks.at(-1).push([text, text.endsWith(':')]);
+	}
+	return blocks.filter(b => b.length);
+}
+const effectText = id => effectBlocks(id).flat().map(l => l[0]).join(' ');
 function effect(id) {
-	const lines = DB.getItemInfo(id)?.identifiedDescriptionName || [];
-	return (Array.isArray(lines) ? lines : String(lines).split('\n')).map(l => l.replace(/\^[0-9a-fA-F]{6}/g, '').trim()).map(l => /^_{4,}/.test(l) ? '·' : l).filter(Boolean).join(' ');
+	const box = el('div', 'fj-effect');
+	for (const block of effectBlocks(id)) {
+		const part = el('div');
+		part.append(...block.map(([text, when]) => el(when ? 'b' : 'span', '', text)));
+		box.append(part);
+	}
+	return box;
 }
 async function readOfficial(gear) {
 	const mine = ++offEpoch, cards = gear.cards.join('.');
@@ -259,7 +274,7 @@ function openPay(gear, group, op, [arg, result, zeny, mats, dust, dustZeny], tit
 		out.push(el('h4', '', head), ...rows, b);
 	};
 	$('.fj-pay-title').textContent = result ? `${title}: ${itemName(plain(result))}` : title;
-	if (result) out.push(el('p', '', effect(result)));
+	if (result) out.push(effect(result));
 	if (group.seal >= 0 && op !== 'u') out.push(el('p', 'warn', 'O Selo muda de posição e continua na peça.'));
 	way('Com Essence Dust', [costRow('Essence Dust', data.dust, dust), costRow('Zeny', data.zeny, dustZeny)], data.dust >= dust && data.zeny >= dustZeny, 'Pagar com Dust', `otry ${group.id} ${op} ${arg} d ${dust} ${dustZeny}`);
 	const have = off.raw.have, rows = mats.map(([id, n]) => { const row = costRow(itemName(plain(id)), have[id] || 0, n, plain(id)); row.append(btn('Como conseguir?', () => { $('.fj-pay').hidden = true; openSource(id); })); return row; });
@@ -283,7 +298,7 @@ function drawOfficial(gear) {
 		if (!g.ok) out.push(el('div', 'fj-note bad', g.refine ? `Exige refino +${g.refine}; o item está +${gear.refine}.` : 'A peça não atende às exigências deste encantamento.'));
 		g.order.forEach((k, i) => {
 			const card = gear.cards[k], seal = isSeal(card), up = g.up.find(u => u[0] === k), row = el('div', `fj-line${card ? ' on' : ''}`), info = el('div', 'fj-name', !card ? `${i + 1}º: vazio` : seal ? `${i + 1}º: ocupado pelo Selo` : `${i + 1}º: ${itemName(plain(card))}`), acts = el('span', 'fj-travel');
-			if (card && !seal) { row.append(ItemSlot.create(plain(card))); info.append(el('small', '', effect(card))); }
+			if (card && !seal) { row.append(ItemSlot.create(plain(card))); info.append(effect(card)); }
 			const add = (text, fn, hide) => { if (hide) return; const b = btn(text, fn); b.disabled = busy || (text === 'Subir' && !g.ok); acts.append(b); };
 			add('Subir', () => openPay(gear, g, 'u', up, 'Subir'), !up);
 			add('Remover', () => confirm(`Remover ${itemName(plain(card))}?`, `Custa ${fmt(off.raw.remove)} zeny.`, 'Você perde este encantamento; materiais e Dust não voltam.', 'Remover', () => official(gear, `orem ${g.id} ${off.raw.remove}`, 'Encantamento removido')), g.last !== k);
@@ -305,10 +320,10 @@ function drawOfficial(gear) {
 			out.push(row);
 		}
 		const list = el('div'), paint = () => {
-			const text = (off.filter || '').toLowerCase(), rows = g.pick.map(p => [p, itemName(plain(p[1])), effect(p[1])]).filter(([, name, fx]) => !text || `${name} ${fx}`.toLowerCase().includes(text));
-			list.replaceChildren(...rows.map(([p, name, fx]) => {
+			const text = (off.filter || '').toLowerCase(), rows = g.pick.map(p => [p, itemName(plain(p[1])), effectText(p[1])]).filter(([, name, fx]) => !text || `${name} ${fx}`.toLowerCase().includes(text));
+			list.replaceChildren(...rows.map(([p, name]) => {
 				const row = el('div', 'fj-line'), info = el('div', 'fj-name', name), b = btn('Escolher', () => openPay(gear, g, 'p', p, 'Encantar'));
-				info.append(el('small', '', fx));
+				info.append(effect(p[1]));
 				b.disabled = busy || !g.ok;
 				row.append(ItemSlot.create(plain(p[1])), info, b);
 				return row;
