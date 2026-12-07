@@ -293,11 +293,20 @@ def apply(root, rb):
     path = base / "InventoryV3/InventoryV3.html"
     s = path.read_text(encoding="utf-8")
     if 'data-tabid="10"' not in s:
-        s = _sub(s, '<button class="armor tab" data-tab="armor" data-tabid="5">Armaduras</button>',
-                 '<button class="armor tab" data-tab="armor" data-tabid="5">Armaduras</button>\n'
+        s = _sub(s, '<button class="arms tab" data-tab="arms" data-tabid="6">Armas</button>',
+                 '<button class="arms tab" data-tab="arms" data-tabid="6">Armas</button>\n'
                  '\t\t\t\t<button class="costume tab" data-tab="costume" data-tabid="10">Costume</button>',
                  "InventoryV3.html (costume)")
         path.write_text(s, encoding="utf-8", newline="\n")
+    # Reposiciona também o vendor já aplicado pela versão anterior do patch.
+    old_order = ('\t\t\t\t<button class="armor tab" data-tab="armor" data-tabid="5">Armaduras</button>\n'
+                 '\t\t\t\t<button class="costume tab" data-tab="costume" data-tabid="10">Costume</button>\n'
+                 '\t\t\t\t<button class="arms tab" data-tab="arms" data-tabid="6">Armas</button>')
+    if old_order in s:
+        new_order = ('\t\t\t\t<button class="armor tab" data-tab="armor" data-tabid="5">Armaduras</button>\n'
+                     '\t\t\t\t<button class="arms tab" data-tab="arms" data-tabid="6">Armas</button>\n'
+                     '\t\t\t\t<button class="costume tab" data-tab="costume" data-tabid="10">Costume</button>')
+        path.write_text(s.replace(old_order, new_order), encoding="utf-8", newline="\n")
     path = base / "InventoryCommon.js"
     s = path.read_text(encoding="utf-8")
     if "inventory-tabs: costume" not in s:

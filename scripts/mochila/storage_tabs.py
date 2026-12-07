@@ -176,4 +176,8 @@ def apply(root, rb):
     if "#Storage .tabs .costume::after" not in s:
         s += "#Storage .tabs .costume::after { content: 'Costume' !important; }\n"
         path.write_text(s, encoding="utf-8", newline="\n")
+    if "#Storage .tabs .costume { order: 1" not in s:
+        s += ("#Storage .tabs .costume { order: 1 !important; }\n"
+              "#Storage .tabs .ammo, #Storage .tabs .card, #Storage .tabs .etc { order: 2 !important; }\n")
+        path.write_text(s, encoding="utf-8", newline="\n")
     print("storage tabs: Todos + Costume + remembered tab + type/level sort")
