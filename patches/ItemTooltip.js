@@ -429,7 +429,7 @@ function market(item, options) {
 	const id = item.ITID;
 	const hit = marketCache.get(id);
 	if (!hit || Date.now() - hit.at > 120000) askMarket(id);
-	// Sempre as mesmas 4 linhas (título + 3): consultando, com dados ou sem
+	// Sempre as mesmas 5 linhas (título + 4): consultando, com dados ou sem
 	// negociação, a seção tem a mesma altura e o tooltip não "pula" ao carregar.
 	const wrap = el('div', 'market');
 	const mhead = el('div', 'mhead');
@@ -446,16 +446,19 @@ function market(item, options) {
 		row('Preço base', '…', 'wait');
 		row('Variação', '…', 'wait');
 		row('Estoque', '…', 'wait');
+		row('NPC paga', '…', 'wait');
 	} else if (!m || !m.P) {
 		row('Preço base', '-');
 		row('Variação', '-');
 		wrap.append(el('div', 'mrow wait', 'Não negociado no mercado'));
+		row('NPC paga', m ? `${fmt(m.npc)} Zeny` : '-');
 	} else {
 		row('Preço base', `${fmt(m.P)} Zeny`);
 		const v = m.idx ? (m.idx - 1000) / 10 : 0;
 		if (Math.abs(v) >= 0.1) row('Variação', `${v > 0 ? '▲ +' : '▼ -'}${Math.abs(v).toFixed(v >= 10 || v <= -10 ? 0 : 1)}%`, v > 0 ? 'up' : 'down');
 		else row('Variação', '-');
 		row('Estoque', fmt(m.stock));
+		row('NPC paga', `${fmt(m.npc)} Zeny`);
 	}
 	// a nota não depende da resposta: aparece já na consulta (mesma altura)
 	if (item.RefiningLevel || (item.slot?.card1 && ![0x00ff, 0x00fe, 0xff00].includes(item.slot.card1))) {
@@ -465,11 +468,11 @@ function market(item, options) {
 }
 
 // ---------------------------------------------------------------------------
-function place(x, y) {
+function place(x, y, offsetY = 18) {
 	const node = ensure();
 	const w = node.offsetWidth, h = node.offsetHeight;
 	const vw = window.innerWidth, vh = window.innerHeight;
-	let left = x + 14, top = y + 18;
+	let left = x + 14, top = y + offsetY;
 	if (left + w > vw - 4) left = x - w - 10;
 	if (top + h > vh - 4) top = Math.max(4, vh - h - 4);
 	node.style.left = `${Math.max(4, left)}px`;
@@ -515,7 +518,7 @@ export function show(item, x, y, options = {}) {
 	}
 	node.replaceChildren(...tips);
 	node.style.display = 'flex';
-	place(x, y);
+	place(x, y, options.offsetY ?? 18);
 }
 
 /** Redesenha o que está na tela (arte, mercado ou banco de afixos chegou). */
@@ -531,7 +534,7 @@ export function redraw(id) {
 export function move(x, y) {
 	if (box?.style.display === 'flex') {
 		if (lastShow) { lastShow.x = x; lastShow.y = y; }
-		place(x, y);
+		place(x, y, lastShow?.options.offsetY ?? 18);
 	}
 }
 
@@ -547,7 +550,7 @@ export function hide() {
  */
 export function showAt(item, slotEl, text) {
 	const r = slotEl.getBoundingClientRect();
-	show(item, r.right - 8, r.top - 2, { note: text });
+	show(item, r.right - 8, r.bottom, { note: text, offsetY: 0 });
 	current = slotEl;
 }
 globalThis.__itemTooltip = { showAt, hide };

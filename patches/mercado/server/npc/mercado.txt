@@ -1292,7 +1292,7 @@ S_BuildIds:
 // Para o tooltip "Informação do Mercado" (valores do último tick; 0 = sem dado).
 S_Info:
 	.@id = getarg(0);
-	if (!$@mci_r[.@id]) return "ok|" + .@id + "|0";
+	if (!$@mci_r[.@id]) return "ok|" + .@id + "|0|0|0|0|" + getiteminfo(.@id, ITEMINFO_SELL) + "|0|0";
 	.@I = $@mce_I[.@id];
 	if (.@I <= 0) .@I = 1000000;
 	return "ok|" + .@id + "|" + callsub(S_P, .@id) + "|" + $@mcMin[.@id] + "|" + $@mcS[.@id] + "|" + (.@I / 1000) + "|" + getiteminfo(.@id, ITEMINFO_SELL) + "|" + ($@mci_d[.@id] * .dem / 10000) + "|" + ($@mci_rar[.@id] == 2);
