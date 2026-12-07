@@ -10,7 +10,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { affixesOf, nameOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
-import { isLocked } from 'UI/Components/ItemMarks/ItemMarks.js';
+import { isLocked, onChange as onMarksChange, signature } from 'UI/Components/ItemMarks/ItemMarks.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import html from './ReciclagemWindow.html?raw';
@@ -38,6 +38,7 @@ const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
+let loading = null, dirty = false, timer = null, hookedUI = null;
 const picks = new Map();   // índice do client -> unidades
 
 const root = () => win.getRoot();
@@ -82,29 +83,79 @@ function shape(raw) {
 		if (!item) continue;
 		if (isLocked(item)) { locked.push({ index, item, why: 'lock' }); continue; }
 		const row = { index, item, gain, card: !!card, pct: card ? 100 : a, tier: card ? a : 0, missing: card ? b : 0, nosell: !card && !!b, count: card ? item.count || 1 : 1 };
+		row.sig = signature(item);
 		row.warn = cautions(row, item);
 		rows.push(row);
 	}
 	return { ...raw, rows, locked };
 }
 
-async function refresh(message = '', tone = '') {
-	if (!ask) { setMessage('Servidor indisponível.', 'error'); return; }
+/** Lê a lista de novo. `quiet` (a mochila mudou): mantém a lista na tela, a mensagem e o que está marcado. */
+function refresh(message = '', tone = '', quiet = false) {
 	const mine = ++epoch;
-	picks.clear();
-	data = null;
-	setMessage(message || 'Lendo a mochila…', tone);
-	draw();
-	try {
-		const raw = JSON.parse(await request('list'));
-		if (mine !== epoch) return;
-		data = shape(raw);
-		if (!message) setMessage('');
-	} catch (error) {
-		if (mine !== epoch) return;
-		setMessage(error.message, 'error');
+	dirty = false;
+	clearTimeout(timer); timer = null;
+	if (!quiet) {
+		picks.clear();
+		data = null;
+		setMessage(message || 'Lendo a mochila…', tone);
+		draw();
 	}
-	if (win.__active) draw();
+	const job = (async () => {
+		try {
+			const raw = JSON.parse(await request('list'));
+			if (mine !== epoch) return;
+			const old = new Map((data?.rows || []).map(r => [r.index, r.sig]));
+			data = shape(raw);
+			const now = new Map(data.rows.map(r => [r.index, r]));
+			for (const [index, qty] of picks) {
+				const row = now.get(index);
+				if (!row || row.sig !== old.get(index)) picks.delete(index);
+				else picks.set(index, Math.min(qty, row.count));
+			}
+			if (!quiet && !message) setMessage('');
+		} catch (error) {
+			if (mine !== epoch) return;
+			if (quiet) dirty = true;
+			else setMessage(error.message, 'error');
+		}
+		if (win.__active) draw();
+	})();
+	loading = job;
+	job.then(() => { if (loading === job) loading = null; });
+	return job;
+}
+
+// ---------------------------------------------------------------- a mochila mudou
+const recyclable = item => [4, 5, 6, 12].includes(Number(item?.type));   // armadura, arma, carta, shadow
+/** Reciclando, confirmando ou digitando a quantidade: espera terminar. */
+const occupied = () => busy || !$('.rc-confirm').hidden || !!root().activeElement?.classList.contains('rc-qty');
+/** Agrupa as mudanças. Janela fechada: só anota, sem pedir nem desenhar. */
+function changed(wait = 500) {
+	dirty = true;
+	if (!win.__active || timer) return;
+	timer = setTimeout(() => {
+		timer = null;
+		if (win.__active && dirty && !occupied()) refresh('', '', true);
+	}, wait);
+}
+function resume() { if (dirty) changed(); }
+function hookInventory() {
+	const ui = Inventory.getUI?.();
+	if (!ui || ui === hookedUI) return;
+	for (const key of ['addItem', 'removeItem', 'updateItem', 'setItems', 'updatePlaceETCTab']) {
+		const original = ui[key];
+		if (typeof original !== 'function') continue;
+		ui[key] = function (...args) {
+			// Antes da chamada: o removeItem tira o item da lista.
+			const hit = key === 'setItems' || recyclable(key === 'addItem' ? args[0] : bag(args[0]));
+			const result = original.apply(this, args);
+			if (hit) changed();
+			return result;
+		};
+	}
+	if (!hookedUI) onMarksChange(() => changed());
+	hookedUI = ui;
 }
 
 function sum() {
@@ -148,7 +199,7 @@ function drawRow(row) {
 		qty.addEventListener('click', event => event.preventDefault());
 		qty.addEventListener('keydown', event => event.stopPropagation());
 		qty.addEventListener('input', () => set(Math.floor(Number(qty.value) || 0), false));
-		qty.addEventListener('blur', () => set(picks.get(row.index) || 0));
+		qty.addEventListener('blur', () => { set(picks.get(row.index) || 0); setTimeout(resume); });
 		line.append(qty);
 	}
 	const set = (n, write = true) => {
@@ -173,9 +224,10 @@ function draw() {
 		b.textContent = { gear: 'Equipamentos', card: 'Cartas', locked: 'Protegidos' }[b.dataset.tab] + n;
 	});
 	if (data) { $('.rc-dust').textContent = fmt(data.dust); $('.rc-card').textContent = fmt(data.card); }
-	const rows = visible();
+	const rows = visible(), top = $('.rc-body').scrollTop;
 	$('.rc-body').replaceChildren(...(rows.length ? rows.map(drawRow)
 		: [el('div', 'rc-empty', !data ? 'Sem dados da mochila.' : $('.rc-search').value ? 'Nenhum item com esse nome.' : tab === 'locked' ? 'Nenhum item protegido.' : 'Nada para reciclar aqui. Veja a aba Protegidos.')]));
+	$('.rc-body').scrollTop = top;
 	$('.rc-safe').disabled = tab === 'locked' || !rows.length;
 	drawTotal();
 }
@@ -192,7 +244,9 @@ function pickSafe() {
 	setMessage(left ? `Limite de ${fmt(data.max)} por vez: ${plural(left, 'ficou', 'ficaram')} de fora.` : '');
 	draw();
 }
-function confirm() {
+async function confirm() {
+	while (loading) await loading;   // a lista nova troca o token do lote
+	if (!win.__active || !data || busy || $('.rc-go').disabled) return;
 	// A trava pode ter mudado com a janela aberta.
 	for (const row of data.rows) if (picks.has(row.index) && (!bag(row.index) || isLocked(bag(row.index)))) picks.delete(row.index);
 	const s = sum();
@@ -240,7 +294,7 @@ win.init = function () {
 	$('.rc-safe').addEventListener('click', () => { if (data && !busy) pickSafe(); });
 	$('.rc-clear').addEventListener('click', () => { if (!busy) { picks.clear(); draw(); } });
 	$('.rc-go').addEventListener('click', () => { if (data && !busy) confirm(); });
-	$('.rc-cancel').addEventListener('click', () => { $('.rc-confirm').hidden = true; });
+	$('.rc-cancel').addEventListener('click', () => { $('.rc-confirm').hidden = true; resume(); });
 	$('.rc-yes').addEventListener('click', recycle);
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; $('.rc-body').scrollTop = 0; draw(); }));
 	keyControl = mountHotkeyControl({
@@ -248,16 +302,18 @@ win.init = function () {
 		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
 	});
 };
-win.onAppend = function () { draw(); };
+// Ao voltar de uma troca de mapa, espera o personagem entrar.
+win.onAppend = function () { hookInventory(); draw(); if (dirty) changed(2500); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	const over = [...root().querySelectorAll('.rc-over')].find(o => !o.hidden);
-	if (over) over.hidden = true;
+	if (over) { over.hidden = true; resume(); }
 	else this.close();
 	return false;
 };
 win.onRemove = function () {
 	keyControl?.cancel?.();
+	clearTimeout(timer); timer = null;
 	root().querySelectorAll('.rc-over').forEach(o => { o.hidden = true; });
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
