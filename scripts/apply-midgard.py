@@ -97,6 +97,17 @@ ACMD_FUNC(cardui)
 }
 ''')
 
+# @forgeui: ponte da Forja.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(forgeui)', 'ACMD_DEF(forgeui), // Midgard: Forja')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_forgeui', '''
+/* @forgeui -- Forja. Marker: atcommand_midgard_forgeui */
+#include "../map/midgard/forge.hpp"
+ACMD_FUNC(forgeui)
+{
+	return midgard::forge_ui(fd, sd, message);
+}
+''')
+
 # Comandos de script para os NPCs nativos do Midgard (npc/native_mods/midgard/).
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_enabled', '''
 // Midgard (núcleo nativo)
@@ -300,7 +311,7 @@ BUILDIN_FUNC(setitemidx)
 	item& it = sd->inventory.u.items_inventory[idx];
 	const int32 refine = script_getnum(st, 4), grade = script_getnum(st, 10);
 	if (itemdb_isstackable2(sd->inventory_data[idx]) || it.amount != 1 || it.equipSwitch != 0
-		|| refine < 0 || refine > MAX_REFINE || grade < 0 || grade > MAX_ENCHANTGRADE) {
+		|| refine < 0 || refine > MAX_REFINE || grade < 0 || grade > MAX_ENCHANTGRADE || !midgard::can_reequip(sd, idx)) {
 		ShowWarning("buildin_setitemidx: item %u no índice %d recusado (empilhável, em troca rápida ou valor fora do limite; CID: %u).\\n",
 			it.nameid, idx, sd->status.char_id);
 		script_pushint(st, 0);
@@ -321,7 +332,7 @@ BUILDIN_FUNC(setitemidx)
 	const uint32 equip = it.equip;
 	log_pick_pc(sd, LOG_TYPE_SCRIPT, -1, &it);
 	if (equip)
-		pc_unequipitem(sd, idx, 2);
+		pc_unequipitem(sd, idx, 2 | 4);
 	it.identify = next.identify;
 	it.refine = next.refine;
 	it.attribute = next.attribute;
@@ -380,4 +391,12 @@ if 'midgard::item_touched(' not in body:
     if body.count(old) != 1:
         sys.exit('script.inc: âncora do setitemidx não encontrada')
     inc.write_text(body.replace(old, old + '\tmidgard::item_touched(it.unique_id);\n'), encoding='utf-8', newline='\n')
+# Checkout com o setitemidx que derrubava a munição.
+body = inc.read_text(encoding='utf-8')
+for old, new in [('|| refine < 0 || refine > MAX_REFINE || grade < 0 || grade > MAX_ENCHANTGRADE) {', '|| refine < 0 || refine > MAX_REFINE || grade < 0 || grade > MAX_ENCHANTGRADE || !midgard::can_reequip(sd, idx)) {'), ('pc_unequipitem(sd, idx, 2);', 'pc_unequipitem(sd, idx, 2 | 4);')]:
+    if new not in body:
+        if body.count(old) != 1:
+            sys.exit(f'script.inc: âncora do setitemidx não encontrada: {old}')
+        body = body.replace(old, new)
+inc.write_text(body, encoding='utf-8', newline='\n')
 print('midgard aplicado em', server)

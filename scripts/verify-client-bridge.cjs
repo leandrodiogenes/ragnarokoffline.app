@@ -12,7 +12,7 @@ const source = fs.readFileSync(file, 'utf8');
 const transports = [
     'BountyWindow', 'WarehouseManager', 'CacadasWindow', 'AffixWorkshop', 'MercadoStreet',
     'MercadoWindow', 'AutoSellWindow', 'AutoStoreWindow', 'SeloWindow', 'BotWindow',
-    'ObservatorioWindow', 'ReciclagemWindow', 'CartasWindow',
+    'ObservatorioWindow', 'ReciclagemWindow', 'CartasWindow', 'ForjaWindow',
 ];
 const events = [
     ['bountyui', 'BountyWindow'], ['cacadas', 'CacadasWindow'],

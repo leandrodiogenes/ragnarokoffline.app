@@ -15,6 +15,7 @@
 #include "../pc.hpp"
 #include "../script.hpp"
 #include "cards.hpp"
+#include "forge.hpp"
 #include "midgard.hpp"
 #include "recycling.hpp"
 
@@ -219,4 +220,41 @@ void midgard_selftest() {
 	check("cartas: remove uma vez so", cards(0, 0) == 0 && pc_readaccountreg(sd, essence) == 1 && have() == 1);
 	ui("62 rem " + b + " 0.0." + c + ".0 4 3");
 	check("cartas: sem essencia recusado", cards(1, 2) == sword_card && pc_readaccountreg(sd, essence) == 1 && have() == 1);
+
+	// ---- Forja (DEC-13)
+	auto forge = [](const std::string& s) { midgard::forge_ui(0, sd, s.c_str()); };
+	const int64 dust_var = reference_uid(add_str("#MG_DUST"), 0);
+	midgard::set_config_int("refine", "enabled", 1, "teste");
+	midgard::set_config_int("refine", "base_5", 0, "teste");
+	midgard::set_config_int("refine", "inc_5", 100, "teste");
+	for (int32 i = 0; i < 12; ++i)
+		put(i, 0, 0, 0);
+	put(0, 1201, 1, 6001);                 // Knife: arma nv 1, Phracon 1010
+	put(1, 1010, 4, 0);
+	item& blade = sd->inventory.u.items_inventory[0];
+	blade.refine = 3;
+	blade.card[0] = 4004;
+	blade.option[0].id = 1;
+	sd->status.zeny = 1000000;
+	pc_setaccountreg(sd, dust_var, 11);
+	auto ores = []() { return static_cast<int32>(sd->inventory.u.items_inventory[1].amount); };
+	forge("70 list");
+	forge("71 try 6001 1201 3 0 100 0");
+	check("forja: +4 garantido, sem dust", blade.refine == 4 && ores() == 3 && pc_readaccountreg(sd, dust_var) == 11 && sd->status.zeny < 1000000);
+	const int32 zeny = sd->status.zeny;
+	forge("72 try 6001 1201 3 0 100 0");
+	check("forja: pedido repetido nao cobra", blade.refine == 4 && ores() == 3 && sd->status.zeny == zeny);
+	forge("73 try 6001 1201 4 0 100 5");
+	check("forja: chance inventada recusada", blade.refine == 4 && ores() == 3 && sd->status.zeny == zeny);
+	forge("74 try 6001 1201 4 0 0 5");
+	check("forja: falha cobra e preserva o item", blade.refine == 4 && blade.card[0] == 4004 && blade.option[0].id == 1 && ores() == 2 && pc_readaccountreg(sd, dust_var) == 6);
+	forge("75 try 6001 1201 4 0 0 5");
+	check("forja: contador antigo recusado", ores() == 2 && pc_readaccountreg(sd, dust_var) == 6);
+	forge("76 list");
+	forge("77 try 6001 1201 4 1 100 5");
+	check("forja: garantia apos a falha", blade.refine == 5 && blade.card[0] == 4004 && blade.option[0].id == 1 && ores() == 1 && pc_readaccountreg(sd, dust_var) == 1);
+	forge("78 try 6001 1201 5 0 70 5");
+	check("forja: sem dust recusado", blade.refine == 5 && ores() == 1 && pc_readaccountreg(sd, dust_var) == 1);
+	blade.refine = 20;
+	forge("79 list");
 }

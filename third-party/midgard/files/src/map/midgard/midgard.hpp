@@ -52,6 +52,7 @@ struct s_event {
 	uint32 char_id = 0;
 	std::string map;
 	std::string payload;       ///< JSON ou vazio (o banco recusa JSON inválido)
+	std::string after_sql;     ///< só em value_save: comando rodado depois de salvar o personagem
 	std::string created_at;    ///< preenchido pelo núcleo (UTC, ms)
 };
 
@@ -77,6 +78,8 @@ void fill_actor(s_event& event, map_session_data* sd);
 /// (kit inicial, criado direto pelo char-server) ganha um na hora; empilhável sem id = "0".
 /// "" se a posição não tem item.
 std::string item_uid(map_session_data* sd, int32 idx);
+/// Vestido, o item pode sair e voltar agora para a mesma posição? (fora do corpo: sempre)
+bool can_reequip(map_session_data* sd, int32 idx);
 /// Registra que o item foi alterado no lugar (setitemidx). Vale para sempre.
 void item_touched(uint64 uid);
 /// Posição na mochila do item com esse unique_id, ou -1 (0 nunca casa).

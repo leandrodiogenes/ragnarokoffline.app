@@ -80,7 +80,7 @@ int32 find_gear(map_session_data* sd, std::istringstream& in) {
 	std::string now;
 	for (int32 k = 0; k < MAX_SLOTS; ++k)
 		now += (k ? "." : "") + std::to_string(inv(sd, i).card[k]);
-	return now == cards ? i : -1;
+	return now == cards && can_reequip(sd, i) ? i : -1;
 }
 
 /// Troca as cartas no próprio item. Vestido, sai e volta para a mesma posição.
@@ -89,15 +89,15 @@ void write_cards(map_session_data* sd, int32 i, const std::map<int32, t_itemid>&
 	const uint32 equip = it.equip;
 	log_pick_pc(sd, LOG_TYPE_OTHER, -1, &it);
 	if (equip)
-		pc_unequipitem(sd, i, 2);
+		pc_unequipitem(sd, i, 2 | 4);  // 4 = não derruba a munição
 	for (const auto& [slot, card] : changes)
 		it.card[slot] = card;
 	item_touched(it.unique_id);
 	clif_delitem(*sd, i, 1, 3);
 	log_pick_pc(sd, LOG_TYPE_OTHER, 1, &it);
 	clif_additem(sd, i, 1, 0);
-	if (equip)
-		pc_equipitem(sd, i, equip);
+	if (equip && !pc_equipitem(sd, i, equip))
+		ShowWarning("Midgard: item %u (CID %u) não voltou para o corpo; ficou na mochila.\n", it.nameid, sd->status.char_id);
 }
 
 /// Cabe tudo na mochila? (cartas repetidas no mesmo item contam juntas)
@@ -130,7 +130,7 @@ std::string gear_json(const item& it) {
 	return "{\"uid\":\"" + std::to_string(it.unique_id) + "\",\"id\":" + std::to_string(it.nameid) + "}";
 }
 
-const char* const CHANGED = "err|O item mudou desde a última leitura. Nada foi feito.";
+const char* const CHANGED = "err|O item mudou ou não pode ser tirado do corpo agora. Nada foi feito.";
 const char* const POOR = "err|Card Essence insuficiente. Nada foi feito.";
 
 std::string insert(map_session_data* sd, std::istringstream& in) {

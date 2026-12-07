@@ -39,6 +39,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "forge.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
 
@@ -172,6 +173,17 @@ const std::vector<s_step>& core_steps() {
 			" `unique_id` bigint unsigned NOT NULL,"
 			" `touched_at` datetime NOT NULL,"
 			" PRIMARY KEY (`unique_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
+		// Falhas acumuladas por item e modalidade; valem só para o nível alvo (DEC-13).
+		{ 7, "contador de aprimoramento", {
+			"CREATE TABLE IF NOT EXISTS `midgard_enhancement` ("
+			" `unique_id` bigint unsigned NOT NULL,"
+			" `mode` varchar(16) NOT NULL,"
+			" `target` int NOT NULL,"
+			" `failures` int unsigned NOT NULL,"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`unique_id`, `mode`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
 	};
@@ -443,9 +455,12 @@ void run_save(map_session_data* sd, s_save& s) {
 	}
 	s.last = gettick();
 	s.saved = true;
-	for (s_event& e : s.events)
+	for (s_event& e : s.events) {
+		if (!e.after_sql.empty())
+			exec(e.after_sql.c_str());
 		if (record_event(e) != EVENT_WRITTEN)
 			ShowError("Midgard: evento %s não gravado: %s\n", e.operation_id.c_str(), e.payload.c_str());
+	}
 	s.events.clear();
 }
 
@@ -516,6 +531,7 @@ void final() {
 	}
 	g_saves.clear();
 	recycling_final();
+	forge_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
@@ -672,6 +688,11 @@ std::string item_uid(map_session_data* sd, int32 idx) {
 	return std::to_string(static_cast<unsigned long long>(it.unique_id));
 }
 
+bool can_reequip(map_session_data* sd, int32 idx) {
+	return sd->inventory.u.items_inventory[idx].equip == 0 || (DIFF_TICK(sd->canequip_tick, gettick()) <= 0 && pc_isequip(sd, idx) == ITEM_EQUIP_ACK_OK
+		&& (sd->sc.empty() || (!sd->sc.cant.equip && sd->sc.getSCE(SC_PYROCLASTIC) == nullptr)));
+}
+
 void item_touched(uint64 uid) {
 	if (g_ready && uid != 0)
 		exec(("INSERT IGNORE INTO `midgard_item_touched` VALUES (" + std::to_string(uid) + ", UTC_TIMESTAMP())").c_str());
@@ -819,8 +840,8 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
-		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "teste")) {
-			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling, cards.");
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "teste")) {
+			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling, cards, refine.");
 			return -1;
 		}
 		int64 value = set ? static_cast<int64>(v) : (en ? 1 : 0);
