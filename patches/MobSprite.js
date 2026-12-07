@@ -23,6 +23,12 @@ export function loadMob(id) {
 export const actionCount = mob => Math.max(1, Math.min(ACTIONS.length, Math.floor(mob.act.actions.length / 8)));
 const actionOf = (mob, action, direction) => mob.act.actions[action * 8 + direction] || mob.act.actions[direction] || mob.act.actions[0];
 
+/** Quadros da animação e duração de cada um, em ms. */
+export function timing(mob, action, direction) {
+	const act = actionOf(mob, action, direction);
+	return { count: act.animations.length, delay: Math.max(40, act.delay || 150) };
+}
+
 const images = new WeakMap();   // quadro do SPR -> Map(cor -> canvas)
 function image(spr, frame, color) {
 	const key = color.join();
@@ -88,7 +94,7 @@ export function drawMob(canvas, mob, { action = 0, direction = 0, time = Date.no
 	ctx.translate(canvas.width / 2, canvas.height / 2);
 	ctx.scale(scale, scale);
 	ctx.translate(-(box.x1 + box.x2) / 2, -(box.y1 + box.y2) / 2);
-	paint(ctx, mob, list[Math.floor(time / Math.max(40, act.delay || 150)) % list.length]);
+	paint(ctx, mob, list[Math.floor(time / timing(mob, action, direction).delay) % list.length]);
 }
 /** Folha de sprites: cada ação, de frente e de costas, com os quadros em sequência. Monstro grande é reduzido para caberem 8 por linha. */
 export function drawSheet(canvas, mob) {

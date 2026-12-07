@@ -45,3 +45,4 @@ td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .be-stage{flex:1;min-height:0;width:100%;margin-top:8px;object-fit:contain;background:radial-gradient(#3c4a30,#12160f);border-radius:6px;cursor:grab}
 .be-sheet{flex:1;min-height:0;margin-top:8px;overflow:auto;background:#fff;border-radius:6px;text-align:center}
 .be-sheet canvas{display:block;max-width:100%;margin:auto}
+.be-frames{display:flex;align-items:center;gap:8px;padding-top:8px}.be-frame{flex:1;padding:0;accent-color:#8dbb55;cursor:pointer}.be-frame-text{min-width:105px;text-align:right;color:#d5edb0;font-variant-numeric:tabular-nums}

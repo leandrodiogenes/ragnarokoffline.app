@@ -12,7 +12,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
-import { ACTIONS, actionCount, bounds, drawMob, drawSheet, loadMob } from './MobSprite.js';
+import { ACTIONS, actionCount, bounds, drawMob, drawSheet, loadMob, timing } from './MobSprite.js';
 import { RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
 import html from './BestiarioWindow.html?raw';
 import css from './BestiarioWindow.css?raw';
@@ -129,6 +129,19 @@ function drawView(now) {
 	view.at = now;
 	if (view.spin && now - view.turned > 700) { view.direction = (view.direction + 1) % 8; view.turned = now; }
 	drawMob($('.be-stage'), view.mob, { action: view.action, direction: view.direction, time: view.time, box: view.box, max: 6, zoom: view.zoom });
+	const { count, delay } = timing(view.mob, view.action, view.direction), frame = count ? Math.floor(view.time / delay) % count : 0, slider = $('.be-frame');
+	slider.max = Math.max(0, count - 1);
+	slider.value = frame;
+	$('.be-frame-text').textContent = `Quadro ${frame + (count ? 1 : 0)} de ${count}`;
+}
+/** Para a animação e mostra um quadro; passa do fim para o começo e vice-versa. */
+function showFrame(n) {
+	if (!view?.mob) return;
+	const { count, delay } = timing(view.mob, view.action, view.direction);
+	if (!count) return;
+	view.play = false;
+	view.time = ((n % count + count) % count + 0.5) * delay;   // meio do quadro: sem erro de arredondamento
+	$('.be-play').textContent = 'Continuar';
 }
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
 async function openView(m) {
@@ -149,7 +162,7 @@ function paintView(m) {
 	const { mob } = view, acts = $('.be-acts'), open = m.rank >= SHEET_RANK;
 	$('.be-stage').hidden = view.sheet;
 	$('.be-sheet').hidden = !view.sheet;
-	$('.be-turn').hidden = view.sheet;
+	$('.be-turn').hidden = $('.be-frames').hidden = view.sheet;
 	if (!mob) { acts.replaceChildren(el('span', '', 'Carregando a imagem…')); loadMob(m.id).then(found => { if (!found && view?.id === m.id) acts.replaceChildren(el('span', '', 'Este monstro não tem imagem em sprite.')); }); return; }
 	const sheet = btn(open ? 'Folha de sprites' : `Folha de sprites (rank ${RANKS[SHEET_RANK]})`, () => {
 		view.sheet = true;
@@ -344,6 +357,11 @@ function initResize() {
 }
 function initView() {
 	const stage = $('.be-stage'), turn = n => { if (view) { view.direction = (view.direction + n + 8) % 8; view.spin = false; $('.be-spin').classList.remove('on'); } };
+	const slider = $('.be-frame');
+	slider.addEventListener('input', () => showFrame(+slider.value));
+	slider.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
+	$('.be-frame-prev').addEventListener('click', () => showFrame(+slider.value - 1));
+	$('.be-frame-next').addEventListener('click', () => showFrame(+slider.value + 1));
 	$('.be-view-close').addEventListener('click', closeView);
 	$('.be-left-turn').addEventListener('click', () => turn(1));
 	$('.be-right-turn').addEventListener('click', () => turn(-1));
