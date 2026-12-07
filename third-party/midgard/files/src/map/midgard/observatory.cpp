@@ -29,7 +29,6 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "midgard.hpp"
-#include "recycling.hpp"
 
 namespace midgard {
 
@@ -236,8 +235,6 @@ void obs_cash(const map_session_data& sd, uint32 log_type, int64 amount) {
 }
 
 void obs_item(const map_session_data& sd, uint32 log_type, int32 amount, const item* it) {
-	if (it != nullptr && amount != 0)
-		recycling_moved(sd, amount, *it, log_type == LOG_TYPE_PICKDROP_PLAYER && origin_is_drop());
 	if (it == nullptr || amount == 0 || !counts(sd))
 		return;
 	switch (log_type) {

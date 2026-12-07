@@ -5,31 +5,26 @@
 //   @recui <req> sel <token> <idx>[:<qtd>],...     -> ok|<linhas escolhidas até agora>
 //   @recui <req> go <token> <linhas> <dust> <card> -> ok|{...}; recusa se a prévia não bater
 //
-// Automática (DEC-10), desligada por padrão, por personagem. O client chama a cada 8 s, como o Auto Sell,
-// e tira da lista o que está travado (só ele conhece as travas):
-//   @recui <req> auto get | set <0|1> <nível máx.> <cartas 0|1> | keep <item> <0|1> -> ok|{ajustes, prévia, histórico}
-//   @recui <req> auto list   -> ok|{"token":"a...","items":[[idx, item, ganho, carta, qtd]]}; depois sel e go
-// Só entra equipamento cujo drop o servidor viu, com o unique_id e o estado idênticos aos do drop. Se mudou
-// (Oficina, refino, equipado, armazém...), sai para sempre. Essa memória some ao reiniciar o servidor.
+// Automática (DEC-10), desligada por padrão, por personagem. Regras por item no formato do Auto Sell: recicla
+// quando houver mais que <gatilho>, mantendo <manter>. Escopo 2 = personagem, 1 = conta.
+// O client chama a cada 8 s; ele conta as cópias e tira as travadas (só ele conhece as travas):
+//   @recui <req> auto get | on <0|1> | set <item> <gatilho> <manter> <ativa> <com afixos> <escopo> | del <item>
+//                            -> ok|{"on","rules":[[item,gatilho,manter,ativa,afixos,escopo,tem regra no Auto Sell/Store]],"log"}
+//   @recui <req> auto list   -> ok|{"token":"a...","items":[[idx, item, ganho, carta, qtd possível]]}; depois sel e go
+// Nunca entra: protegido, refinado, quebrado, com regra no Auto Sell/Store, sem origem válida, ou equipamento já
+// alterado no lugar (Oficina, Selo...: `midgard_item_touched`), que pode estar sem afixo só por um momento.
 // Números em midgard_config, módulo 'recycling' (ver recycling.cpp).
 
 #ifndef MIDGARD_RECYCLING_HPP
 #define MIDGARD_RECYCLING_HPP
 
-#include <string>
-
 #include <common/cbasetypes.hpp>
 
-struct item;
 class map_session_data;
 
 namespace midgard {
 
 int32 recycling_ui(const int32 fd, map_session_data* sd, const char* message);
-/// Equipamento acabou de nascer na mochila (item_born).
-void recycling_born(map_session_data* sd, const item& it, const std::string& origin, int32 ref, const std::string& detail);
-/// Todo movimento de item do jogador (log_pick_pc). `drop` = veio de monstro.
-void recycling_moved(const map_session_data& sd, int32 amount, const item& it, bool drop);
 void recycling_final();
 
 }  // namespace midgard

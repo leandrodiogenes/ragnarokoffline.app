@@ -77,6 +77,8 @@ void fill_actor(s_event& event, map_session_data* sd);
 /// (kit inicial, criado direto pelo char-server) ganha um na hora; empilhável sem id = "0".
 /// "" se a posição não tem item.
 std::string item_uid(map_session_data* sd, int32 idx);
+/// Registra que o item foi alterado no lugar (setitemidx). Vale para sempre.
+void item_touched(uint64 uid);
 /// Posição na mochila do item com esse unique_id, ou -1 (0 nunca casa).
 int32 item_index_by_uid(map_session_data* sd, uint64 uid);
 
@@ -102,9 +104,6 @@ private:
 	const char* prev_origin_;
 	int32 prev_ref_;
 };
-
-/// O item sendo entregue agora veio direto de um monstro comum (drop ou roubo)?
-bool origin_is_drop();
 
 /// Chamado pelo pc_additem quando o item da posição `idx` acabou de ganhar o unique_id.
 void item_born(map_session_data* sd, int32 idx, uint32 log_type);

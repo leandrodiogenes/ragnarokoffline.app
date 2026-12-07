@@ -318,6 +318,7 @@ BUILDIN_FUNC(setitemidx)
 	it.enchantgrade = next.enchantgrade;
 	memcpy(it.option, next.option, sizeof(it.option));
 	midgard::item_uid(sd, idx); // kit inicial sem id ganha um agora
+	midgard::item_touched(it.unique_id);
 	clif_delitem(*sd, idx, 1, 3);
 	log_pick_pc(sd, LOG_TYPE_SCRIPT, 1, &it);
 	clif_additem(sd, idx, 1, 0);
@@ -361,4 +362,11 @@ body = inc.read_text(encoding='utf-8')
 inc.write_text(body.replace('script_getnum64(st, 3), nd != nullptr ? nd->exname : "");',
                             'script_getnum64(st, 3), nd != nullptr ? nd->exname : "", map_id2sd(st->rid));'),
                encoding='utf-8', newline='\n')
+# Checkout que já tinha o setitemidx sem o registro de item alterado.
+body = inc.read_text(encoding='utf-8')
+if 'midgard::item_touched(' not in body:
+    old = '\tmidgard::item_uid(sd, idx); // kit inicial sem id ganha um agora\n'
+    if body.count(old) != 1:
+        sys.exit('script.inc: âncora do setitemidx não encontrada')
+    inc.write_text(body.replace(old, old + '\tmidgard::item_touched(it.unique_id);\n'), encoding='utf-8', newline='\n')
 print('midgard aplicado em', server)

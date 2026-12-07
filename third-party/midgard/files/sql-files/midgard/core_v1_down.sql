@@ -10,3 +10,4 @@ DROP TABLE IF EXISTS `midgard_item_origin`;
 DROP TABLE IF EXISTS `midgard_event`;
 DELETE FROM `midgard_schema` WHERE `module` = 'core';
 DROP TABLE IF EXISTS `midgard_schema`;
+DROP TABLE IF EXISTS `midgard_item_touched`;

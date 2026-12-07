@@ -166,6 +166,14 @@ const std::vector<s_step>& core_steps() {
 			"(`char_id` = 150006 AND `hour` = '2026-12-06 20:00:00' AND `amount_in` = 2500000)"
 			" OR (`char_id` = 150001 AND `hour` = '2026-12-06 23:00:00' AND `map` = 'nif_dun02' AND `qty` = 2 AND `amount_in` = 2100000))",
 		} },
+		// A reciclagem automática não toca em item que já passou pela Oficina, Selo etc. (DEC-10).
+		{ 6, "itens alterados no lugar", {
+			"CREATE TABLE IF NOT EXISTS `midgard_item_touched` ("
+			" `unique_id` bigint unsigned NOT NULL,"
+			" `touched_at` datetime NOT NULL,"
+			" PRIMARY KEY (`unique_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
 	};
 	return steps;
 }
@@ -664,6 +672,11 @@ std::string item_uid(map_session_data* sd, int32 idx) {
 	return std::to_string(static_cast<unsigned long long>(it.unique_id));
 }
 
+void item_touched(uint64 uid) {
+	if (g_ready && uid != 0)
+		exec(("INSERT IGNORE INTO `midgard_item_touched` VALUES (" + std::to_string(uid) + ", UTC_TIMESTAMP())").c_str());
+}
+
 int32 item_index_by_uid(map_session_data* sd, uint64 uid) {
 	if (sd == nullptr || uid == 0)
 		return -1;
@@ -742,14 +755,9 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 	o.char_id = actor.char_id;
 	o.map = actor.map;
 	o.created_at = utc_ms(now_ms());
-	recycling_born(sd, it, o.origin, o.ref, o.detail);
 	g_origins.push_back(std::move(o));
 	if (g_origins.size() >= FLUSH_AT)
 		flush_origins();
-}
-
-bool origin_is_drop() {
-	return g_scope_origin != nullptr && (!std::strcmp(g_scope_origin, "mob_drop") || !std::strcmp(g_scope_origin, "steal"));
 }
 
 void flush_item_origins() {

@@ -1,4 +1,4 @@
-:host{width:620px}
+:host{width:680px}
 #ReciclagemWindow{position:relative;color:#e6ebe4;background:linear-gradient(#252d27,#191e1a);border:1px solid #7da282;border-radius:8px;box-shadow:0 12px 32px #000b;font:12px Arial,sans-serif;overflow:hidden}
 #ReciclagemWindow *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -6,7 +6,7 @@ button,input,select{font:inherit;color:#e6ebe4;background:#2f3a32;border:1px sol
 button{cursor:pointer}
 button:hover:enabled{background:#3e4d42;border-color:#9cc7a2}
 button:disabled{opacity:.5;cursor:default}
-button.on,.rc-yes,.rc-go:enabled,.rc-help-done{background:#2f7a45;border-color:#7fd097;color:#fff}
+button.on,.rc-yes,.rc-go:enabled,.rc-help-done,.rc-ed-save{background:#2f7a45;border-color:#7fd097;color:#fff}
 .rc-title{height:36px;display:flex;align-items:center;justify-content:center;background:linear-gradient(#34493a,#222d25);border-bottom:1px solid #55755b;cursor:move;font:bold 16px Georgia,serif;color:#dff5e2}
 .rc-close,.rc-help{position:absolute;top:5px;border-radius:50%;padding:0;width:25px;height:25px;line-height:21px}
 .rc-close{right:8px;font:20px Arial}.rc-help{right:39px;font:bold 15px Arial}
@@ -28,7 +28,10 @@ label.rc-row{cursor:pointer}label.rc-row:hover{background:#202a23}
 .rc-qty{width:58px;text-align:right}
 .rc-gain{min-width:64px;text-align:right;white-space:nowrap;color:#f5d38b}
 .rc-auto{padding:12px;line-height:1.5}.rc-auto h4{margin:16px 0 4px;font-size:13px;color:#dff5e2}.rc-auto p{margin:0 0 6px;color:#a9b8ab}
-.rc-auto>label{display:flex;gap:8px;align-items:center;margin-bottom:9px;cursor:pointer}.rc-auto input{width:16px;height:16px;margin:0;accent-color:#4fae6a}
+.rc-auto>label,.rc-tick{display:flex;gap:8px;align-items:center;margin-bottom:9px;cursor:pointer}.rc-auto input,.rc-tick input{width:16px;height:16px;margin:0;accent-color:#4fae6a}
+.rc-fields{display:flex;gap:10px;margin-bottom:12px}.rc-fields label{flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:4px;color:#a9b8ab}.rc-fields input,.rc-fields select{width:100%}
+.rc-ed-note{color:#a9b8ab}
+.rc-row button{flex:none;padding:4px 8px}.rc-name small.rule{color:#9ad8a0}
 .rc-auto .rc-row{padding:4px 0}.rc-auto .rc-row button{flex:none;padding:4px 8px}
 .rc-state{font-weight:bold;color:#a9b8ab}.rc-state.on{color:#9ad8a0}
 .rc-empty{padding:30px;text-align:center;color:#a9b8ab;line-height:1.6}

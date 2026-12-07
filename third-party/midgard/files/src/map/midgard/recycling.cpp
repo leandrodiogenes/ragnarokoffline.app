@@ -328,43 +328,69 @@ void go(const int32 fd, map_session_data* sd, const char* req, const char* token
 
 // ---------------------------------------------------------------- automática (DEC-10)
 
-/// Só em memória, por personagem, e só com a automática ligada.
-struct s_fresh {
-	std::map<uint64, item> gear;         ///< unique_id -> o equipamento como caiu
-	std::map<t_itemid, int32> cards;     ///< cópias caídas de monstro que ainda não saíram
+constexpr int32 MAX_QTY = 100000;
+
+struct s_rule {
+	int32 trigger = 0, keep = 0, scope = 2;
+	bool active = false, affix = false;
 };
-std::map<uint32, s_fresh> g_fresh;
-constexpr size_t FRESH_LIMIT = 2000;
 
 int64 reg(const char* name, int64 index = 0) {
 	return reference_uid(add_str(name), static_cast<uint32>(index));
 }
-bool auto_on(const map_session_data* sd) {
-	return sd->vars_ok && pc_readregistry(sd, reg("MG_RAUTO")) != 0;
+/// Personagem (2) ou conta (1): array por id do item, uma regra por número.
+const char* rule_var(int32 scope) {
+	return scope == 2 ? "MG_RRULE" : "#MG_RRULE";
+}
+int64 pack(const s_rule& r) {
+	return (1LL << 42) | (static_cast<int64>(r.keep) << 22) | (static_cast<int64>(r.trigger) << 2) | (r.affix ? 2 : 0) | (r.active ? 1 : 0);
+}
+s_rule unpack(int64 v, int32 scope) {
+	s_rule r;
+	r.active = v & 1;
+	r.affix = v & 2;
+	r.trigger = static_cast<int32>((v >> 2) & 0xFFFFF);
+	r.keep = static_cast<int32>((v >> 22) & 0xFFFFF);
+	r.scope = scope;
+	return r;
 }
 
-/// Pode ser reciclado sem ninguém olhar? Não considera travas, que são do client.
-bool auto_gear_ok(const item& it, const item_data& id) {
-	if (!is_gear(id) || *protected_why(it, id) != '\0' || it.refine != 0 || it.attribute != 0 || id.flag.trade_restriction.sell)
+/// A regra do personagem vale sobre a da conta.
+std::map<t_itemid, s_rule> read_rules(map_session_data* sd) {
+	std::map<t_itemid, s_rule> out;
+	const int32 chr = add_str(rule_var(2)), acc = add_str(rule_var(1));
+	DBIterator* iter = db_iterator(sd->regs.vars);
+	DBKey key;
+	for (DBData* d = iter->first(iter, &key); iter->exists(iter); d = iter->next(iter, &key)) {
+		const int32 var = script_getvarid(key.i64);
+		if (var != chr && var != acc)
+			continue;
+		const script_reg_num* p = static_cast<const script_reg_num*>(db_data2ptr(d));
+		const t_itemid id = script_getvaridx(key.i64);
+		if (p != nullptr && p->value != 0 && (var == chr || !out.count(id)))
+			out[id] = unpack(p->value, var == chr ? 2 : 1);
+	}
+	dbi_destroy(iter);
+	return out;
+}
+
+bool read_touched(const std::vector<uint64>& uids, std::set<uint64>& out) {
+	if (uids.empty())
+		return true;
+	std::string sql = "SELECT `unique_id` FROM `midgard_item_touched` WHERE `unique_id` IN (";
+	for (size_t i = 0; i < uids.size(); ++i)
+		sql += (i ? "," : "") + std::to_string(uids[i]);
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, (sql + ")").c_str())) {
+		Sql_ShowDebug(mmysql_handle);
 		return false;
-	for (const s_item_randomoption& o : it.option)
-		if (o.id != 0)
-			return false;
-	// Drop raro (chance máxima entre os monstros, em 0,01%, já com as taxas do servidor). 0 = nenhum monstro dropa.
-	return id.maxchance == -1 || id.maxchance > cfg("auto_rare", 50);
-}
-bool auto_allowed(map_session_data* sd, t_itemid nameid) {
-	return pc_readaccountreg(sd, reg("#MG_RKEEP", nameid)) == 0 && !autoitens_has_rule(sd, nameid);
-}
-int32 auto_level(map_session_data* sd) {
-	const int64 level = pc_readregistry(sd, reg("MG_RAUTO_LV"));
-	return level > 0 ? static_cast<int32>(level) : 99;
-}
-
-/// Continua como caiu? Identificar não conta como mudança.
-bool untouched(item now, item then) {
-	now.identify = then.identify = 0;
-	return same(now, then);
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d = nullptr;
+		Sql_GetData(mmysql_handle, 0, &d, nullptr);
+		out.insert(std::strtoull(d != nullptr ? d : "0", nullptr, 10));
+	}
+	Sql_FreeResult(mmysql_handle);
+	return true;
 }
 
 void auto_list(const int32 fd, map_session_data* sd, const char* req) {
@@ -373,54 +399,67 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 	s_batch batch;
 	batch.automatic = true;
 	batch.token = "a" + std::to_string(++g_token) + "x" + std::to_string(gettick() % 100000);
+	// Só o que tem regra ativa e passa nas proteções; origem, álbum e itens alterados são lidos para esses.
+	std::vector<uint64> uids;
+	std::map<t_itemid, bool> allowed;
+	if (pc_readregistry(sd, reg("MG_RAUTO")) != 0)
+		for (const auto& [id, r] : read_rules(sd))
+			if (r.active)
+				allowed[id] = r.affix;
+	bool cards = false;
+	for (int32 i = 0; i < MAX_INVENTORY && !allowed.empty(); ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		const item_data* id = sd->inventory_data[i];
+		const auto rule = allowed.find(it.nameid);
+		if (it.nameid == 0 || it.amount <= 0 || id == nullptr || rule == allowed.end() || *protected_why(it, *id) != '\0' || it.refine != 0 || it.attribute != 0)
+			continue;
+		s_entry e;
+		e.it = it;
+		e.card = id->type == IT_CARD;
+		const bool affixes = std::any_of(std::begin(it.option), std::end(it.option), [](const s_item_randomoption& o) { return o.id != 0; });
+		if (!e.card && (!is_gear(*id) || it.unique_id == 0 || (affixes && !rule->second)))
+			continue;
+		if (autoitens_has_rule(sd, it.nameid)) {
+			allowed.erase(rule);
+			continue;
+		}
+		if (e.card)
+			cards = true;
+		else
+			uids.push_back(it.unique_id);
+		batch.items.emplace(i, e);
+	}
+	flush_item_origins();
+	std::map<uint64, s_origin_row> origins;
+	std::set<uint64> touched;
+	std::map<t_itemid, int32> album;
+	if (!read_origins(uids, origins) || !read_touched(uids, touched) || (cards && !read_album(sd, album))) {
+		ui_reply(fd, req, "err|Não consegui ler os dados dos itens; veja o log do servidor.");
+		return;
+	}
+	const int32 need[4] = { 0, cfg("need_normal", 10), cfg("need_boss", 3), cfg("need_mvp", 1) };
+	const int32 essence[4] = { 0, cfg("card_normal", 1), cfg("card_boss", 5), cfg("card_mvp", 15) };
 	std::string items;
-	int32 room = cfg("max_batch", 200);
-	auto add = [&](int32 i, s_entry e, int32 qty) {
-		items += (items.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(e.it.nameid) + "," + std::to_string(e.gain) + ","
+	for (auto b = batch.items.begin(); b != batch.items.end();) {
+		s_entry& e = b->second;
+		int32 qty = 1;
+		if (e.card) {
+			const int64 tier = mapreg_readreg(reg("$@ICUI_tier", e.it.nameid));
+			const auto have = album.find(e.it.nameid);
+			qty = tier < 1 || tier > 3 ? 0 : e.it.amount - std::max(0, need[tier] - (have != album.end() ? have->second : 0));
+			e.gain = qty > 0 ? essence[tier] : 0;
+		} else if (!touched.count(e.it.unique_id)) {
+			const auto o = origins.find(e.it.unique_id);
+			e.pct = origin_pct(o != origins.end() ? &o->second : nullptr);
+			e.gain = (dust_of(sd->inventory_data[b->first]->elv) * e.pct + 99) / 100;
+		}
+		if (qty <= 0 || e.gain <= 0) {
+			b = batch.items.erase(b);
+			continue;
+		}
+		items += (items.empty() ? "[" : ",[") + std::to_string(b->first) + "," + std::to_string(e.it.nameid) + "," + std::to_string(e.gain) + ","
 			+ (e.card ? "1," : "0,") + std::to_string(qty) + "]";
-		batch.items.emplace(i, std::move(e));
-		room -= qty;
-	};
-	if (auto_on(sd)) {
-		s_fresh& fresh = g_fresh[sd->status.char_id];
-		const int32 level = auto_level(sd);
-		std::map<uint64, int32> where;
-		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
-			const item& it = sd->inventory.u.items_inventory[i];
-			if (it.nameid != 0 && it.unique_id != 0)
-				where[it.unique_id] = i;
-		}
-		for (auto g = fresh.gear.begin(); g != fresh.gear.end();) {
-			const auto w = where.find(g->first);
-			if (w == where.end() || !untouched(sd->inventory.u.items_inventory[w->second], g->second)) {
-				g = fresh.gear.erase(g);  // saiu da mochila ou mudou: não é mais da automática
-				continue;
-			}
-			const item_data* id = sd->inventory_data[w->second];
-			s_entry e;
-			e.it = sd->inventory.u.items_inventory[w->second];
-			if (room > 0 && id != nullptr && id->elv <= level && auto_gear_ok(e.it, *id) && (e.gain = dust_of(id->elv)) > 0 && auto_allowed(sd, e.it.nameid))
-				add(w->second, e, 1);
-			++g;
-		}
-		std::map<t_itemid, int32> album;
-		if (pc_readregistry(sd, reg("MG_RAUTO_CARD")) != 0 && !fresh.cards.empty() && read_album(sd, album))
-			for (int32 i = 0; i < MAX_INVENTORY && room > 0; ++i) {
-				const item& it = sd->inventory.u.items_inventory[i];
-				const auto c = fresh.cards.find(it.nameid);
-				if (it.nameid == 0 || c == fresh.cards.end() || sd->inventory_data[i] == nullptr || *protected_why(it, *sd->inventory_data[i]) != '\0'
-					|| mapreg_readreg(reg("$@ICUI_tier", it.nameid)) != 1 || !auto_allowed(sd, it.nameid))
-					continue;
-				const auto have = album.find(it.nameid);
-				const int32 missing = std::max(0, cfg("need_normal", 10) - (have != album.end() ? have->second : 0));
-				const int32 qty = std::min({ c->second, it.amount - missing - 1, room });
-				s_entry e;
-				e.it = it;
-				e.card = true;
-				e.gain = cfg("card_normal", 1);
-				if (qty > 0 && e.gain > 0)
-					add(i, e, qty);
-			}
+		++b;
 	}
 	const std::string out = "ok|{\"token\":\"" + batch.token + "\",\"items\":[" + items + "]}";
 	if (!batch.items.empty())
@@ -428,28 +467,11 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 	ui_reply(fd, req, out);
 }
 
-/// Ajustes, "nunca reciclar", equipamentos da mochila do tipo que entraria (só exemplo) e os últimos lotes.
 void auto_get(const int32 fd, map_session_data* sd, const char* req) {
-	std::string keep, like;
-	const int64 keep_var = add_str("#MG_RKEEP");
-	DBIterator* iter = db_iterator(sd->regs.vars);
-	DBKey key;
-	for (DBData* d = iter->first(iter, &key); iter->exists(iter); d = iter->next(iter, &key)) {
-		const script_reg_num* p = static_cast<const script_reg_num*>(db_data2ptr(d));
-		if (script_getvarid(key.i64) == keep_var && p != nullptr && p->value != 0)
-			keep += (keep.empty() ? "" : ",") + std::to_string(script_getvaridx(key.i64));
-	}
-	dbi_destroy(iter);
-	const int32 level = auto_level(sd);
-	std::set<t_itemid> shown;
-	for (int32 i = 0; i < MAX_INVENTORY && shown.size() < 60; ++i) {
-		const item& it = sd->inventory.u.items_inventory[i];
-		const item_data* id = sd->inventory_data[i];
-		if (it.nameid != 0 && id != nullptr && id->elv <= level && !shown.count(it.nameid) && auto_gear_ok(it, *id) && auto_allowed(sd, it.nameid)) {
-			shown.insert(it.nameid);
-			like += (like.empty() ? "" : ",") + std::to_string(it.nameid);
-		}
-	}
+	std::string rules;
+	for (const auto& [id, r] : read_rules(sd))
+		rules += (rules.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(r.trigger) + "," + std::to_string(r.keep) + ","
+			+ (r.active ? "1," : "0,") + (r.affix ? "1," : "0,") + std::to_string(r.scope) + (autoitens_has_rule(sd, id) ? ",1]" : ",0]");
 	std::string log;
 	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT TIMESTAMPDIFF(SECOND, '1970-01-01', `created_at`), JSON_VALUE(`payload`, '$.dust'), JSON_VALUE(`payload`, '$.card'),"
 		" JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].id')), JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].n')) FROM `midgard_event`"
@@ -467,31 +489,35 @@ void auto_get(const int32 fd, map_session_data* sd, const char* req) {
 		}
 		Sql_FreeResult(mmysql_handle);
 	}
-	ui_reply(fd, req, "ok|{\"on\":" + std::to_string(auto_on(sd) ? 1 : 0) + ",\"level\":" + std::to_string(level) + ",\"cards\":"
-		+ std::to_string(pc_readregistry(sd, reg("MG_RAUTO_CARD")) != 0 ? 1 : 0) + ",\"keep\":[" + keep + "],\"like\":[" + like + "],\"log\":[" + log + "]}");
+	ui_reply(fd, req, "ok|{\"on\":" + std::string(pc_readregistry(sd, reg("MG_RAUTO")) != 0 ? "1" : "0") + ",\"rules\":[" + rules + "],\"log\":[" + log + "]}");
 }
 
 void automatic(const int32 fd, map_session_data* sd, const char* req, const char* op, const char* rest) {
-	int32 a = 0, b = 0, c = 0;
+	int32 id = 0, active = 0, affix = 0;
+	s_rule r;
 	if (!std::strcmp(op, "list")) {
 		auto_list(fd, sd, req);
 		return;
 	}
-	if (!std::strcmp(op, "set") && std::sscanf(rest, "%d %d %d", &a, &b, &c) == 3 && b >= 1 && b <= 999) {
-		pc_setregistry(sd, reg("MG_RAUTO"), a ? 1 : 0);
-		pc_setregistry(sd, reg("MG_RAUTO_LV"), b);
-		pc_setregistry(sd, reg("MG_RAUTO_CARD"), c ? 1 : 0);
-		g_fresh.erase(sd->status.char_id);  // ajuste novo só vale para o que cair daqui em diante
-	} else if (!std::strcmp(op, "keep") && std::sscanf(rest, "%d %d", &a, &b) == 2 && a > 0 && item_db.exists(static_cast<t_itemid>(a))) {
-		pc_setaccountreg(sd, reg("#MG_RKEEP", a), b ? 1 : 0);
-		if (!b) {
-			const auto f = g_fresh.find(sd->status.char_id);
-			if (f != g_fresh.end()) {
-				f->second.cards.erase(static_cast<t_itemid>(a));
-				for (auto g = f->second.gear.begin(); g != f->second.gear.end();)
-					g = g->second.nameid == static_cast<t_itemid>(a) ? f->second.gear.erase(g) : std::next(g);
-			}
+	if (!std::strcmp(op, "on") && std::sscanf(rest, "%d", &active) == 1) {
+		pc_setregistry(sd, reg("MG_RAUTO"), active ? 1 : 0);
+	} else if (!std::strcmp(op, "set") && std::sscanf(rest, "%d %d %d %d %d %d", &id, &r.trigger, &r.keep, &active, &affix, &r.scope) == 6) {
+		const std::shared_ptr<item_data> data = id > 0 ? item_db.find(static_cast<t_itemid>(id)) : nullptr;
+		if (data == nullptr || (!is_gear(*data) && data->type != IT_CARD)) {
+			ui_reply(fd, req, "err|Só equipamentos e cartas podem ter regra de reciclagem.");
+			return;
 		}
+		if (r.trigger < 0 || r.trigger > MAX_QTY || r.keep < 0 || r.keep > MAX_QTY || (r.scope != 1 && r.scope != 2)) {
+			ui_reply(fd, req, "err|Use quantidades de 0 a 100000.");
+			return;
+		}
+		r.active = active != 0;
+		r.affix = affix != 0;
+		pc_setregistry(sd, reg(rule_var(r.scope), id), pack(r));
+		pc_setregistry(sd, reg(rule_var(3 - r.scope), id), 0);
+	} else if (!std::strcmp(op, "del") && std::sscanf(rest, "%d", &id) == 1 && id > 0) {
+		pc_setregistry(sd, reg(rule_var(1), id), 0);
+		pc_setregistry(sd, reg(rule_var(2), id), 0);
 	} else if (std::strcmp(op, "get") != 0) {
 		ui_reply(fd, req, "err|Ajuste inválido.");
 		return;
@@ -500,31 +526,6 @@ void automatic(const int32 fd, map_session_data* sd, const char* req, const char
 }
 
 }  // namespace
-
-void recycling_born(map_session_data* sd, const item& it, const std::string& origin, int32 ref, const std::string& detail) {
-	const item_data* id = itemdb_search(it.nameid);
-	s_origin_row o;
-	o.origin = origin;
-	o.ref = ref;
-	o.detail = detail;
-	if (id == nullptr || origin == "mvp" || origin_pct(&o) != 100 || !enabled(MODULE) || !auto_on(sd) || !auto_gear_ok(it, *id))
-		return;
-	s_fresh& fresh = g_fresh[sd->status.char_id];
-	if (fresh.gear.size() < FRESH_LIMIT)
-		fresh.gear[it.unique_id] = it;
-}
-
-void recycling_moved(const map_session_data& sd, int32 amount, const item& it, bool drop) {
-	if (amount < 0) {
-		const auto f = g_fresh.find(sd.status.char_id);
-		if (f == g_fresh.end())
-			return;
-		const auto c = f->second.cards.find(it.nameid);
-		if (c != f->second.cards.end() && (c->second += amount) <= 0)
-			f->second.cards.erase(c);
-	} else if (drop && itemdb_type(it.nameid) == IT_CARD && enabled(MODULE) && !population_engine_is_population_pc(sd.id) && auto_on(&sd))
-		g_fresh[sd.status.char_id].cards[it.nameid] += amount;
-}
 
 int32 recycling_ui(const int32 fd, map_session_data* sd, const char* message) {
 	char req[16] = "", verb[8] = "", token[24] = "", rest[256] = "";
@@ -555,7 +556,6 @@ int32 recycling_ui(const int32 fd, map_session_data* sd, const char* message) {
 
 void recycling_final() {
 	g_batches.clear();
-	g_fresh.clear();
 }
 
 }  // namespace midgard

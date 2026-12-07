@@ -14,6 +14,7 @@ import { isLocked, onChange as onMarksChange, signature } from 'UI/Components/It
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Session from 'Engine/SessionStorage.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import html from './ReciclagemWindow.html?raw';
 import css from './ReciclagemWindow.css?raw';
@@ -22,7 +23,6 @@ const CMD = 'recui';
 const INDEX = 2;          // índice do client = servidor + 2
 const LINE = 120;         // caracteres de seleção por pedido (a linha do chat é curta)
 const AUTO_MS = 8000;     // mesmo ritmo do Auto Sell e do Auto Store
-const LEVELS = [[49, 'até o nível 49'], [99, 'até o nível 99'], [149, 'até o nível 149'], [199, 'até o nível 199'], [999, 'de qualquer nível']];
 const WHY = {
 	lock: 'Travado (Alt+clique na mochila destrava)', equip: 'Equipado', switch: 'Na troca rápida', fav: 'Favorito', rent: 'Alugado', bound: 'Vinculado',
 	grade: 'Tem grade', costume: 'Visual', card: 'Tem carta, Selo ou encantamento', refine: 'Refino alto', enchant: 'Encantamento ou carta fora do álbum',
@@ -42,6 +42,8 @@ const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
+let batchArmed = null;
+let rules = new Map(), editing = null;   // regras da automática por id; { id, item } no editor
 let auto = null, autoGid = 0, autoBusy = false, autoDirty = true;   // ajustes da automática deste personagem
 let loading = null, dirty = false, timer = null, hookedUI = null;
 const picks = new Map();   // índice do client -> unidades
@@ -134,7 +136,7 @@ function refresh(message = '', tone = '', quiet = false) {
 // ---------------------------------------------------------------- a mochila mudou
 const recyclable = item => [4, 5, 6, 12].includes(Number(item?.type));   // armadura, arma, carta, shadow
 /** Reciclando, confirmando ou digitando a quantidade: espera terminar. */
-const occupied = () => busy || !$('.rc-confirm').hidden || !!root().activeElement?.classList.contains('rc-qty');
+const occupied = () => busy || !$('.rc-confirm').hidden || !$('.rc-editor').hidden || !!root().activeElement?.classList.contains('rc-qty');
 /** Agrupa as mudanças. Janela fechada: só anota, sem pedir nem desenhar. */
 function changed(wait = 500) {
 	dirty = autoDirty = true;
@@ -179,25 +181,39 @@ async function autoRequest(line) {
 	if (gid !== Session.GID) return;
 	if (autoGid !== gid) autoDirty = true;
 	auto = raw; autoGid = gid;
-	if (win.__active && tab === 'auto') draw();
+	rules = new Map(raw.rules.map(([id, trigger, keep, active, affix, scope, blocked]) => [id, { id, trigger, keep, active, affix, scope, blocked }]));
+	if (win.__active) draw();
 }
 /** Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
 async function autoTick() {
-	if (!ask || !icon.__active || !Session.Entity || autoBusy || busy || (win.__active && !$('.rc-confirm').hidden)) return;
+	if (!ask || !icon.__active || !Session.Entity || autoBusy || busy || (win.__active && (!$('.rc-confirm').hidden || !$('.rc-editor').hidden))) return;
 	autoBusy = true;
 	try {
 		if (!auto || autoGid !== Session.GID) await autoRequest('get');
 		if (!auto?.on || !autoDirty) return;
 		autoDirty = false;
-		const raw = JSON.parse(await request('auto list')), parts = [];
-		let dust = 0, card = 0;
+		const raw = JSON.parse(await request('auto list')), parts = [], groups = new Map();
 		for (const [i, id, gain, isCard, qty] of raw.items) {
 			const item = bag(i + INDEX);
-			// O client precisa ver o mesmo item, e sem trava.
-			if (!item || item.ITID !== id || isLocked(item) || (!isCard && (affixesOf(item).length || item.RefiningLevel))) continue;
-			parts.push(qty > 1 ? `${i}:${qty}` : String(i));
-			if (isCard) card += gain * qty; else dust += gain * qty;
+			// O client precisa ver o mesmo item, sem trava e sem afixo que peça atenção.
+			if (!item || item.ITID !== id || isLocked(item) || (!isCard && (item.RefiningLevel || affixesOf(item).some(o => ![1, 2].includes(tierOf(o)))))) continue;
+			if (!groups.has(id)) groups.set(id, []);
+			groups.get(id).push({ i, gain, isCard, qty });
 		}
+		let dust = 0, card = 0, room = data?.max || 200;
+		for (const [id, list] of groups) {
+			const rule = rules.get(id), have = list.reduce((n, c) => n + c.qty, 0);
+			if (!rule?.active || have <= rule.trigger) continue;
+			let left = have - rule.keep;
+			for (const c of list.reverse()) {   // como o Auto Sell: as últimas da mochila primeiro
+				const n = Math.min(c.qty, left, room);
+				if (n <= 0) break;
+				left -= n; room -= n;
+				parts.push(n > 1 ? `${c.i}:${n}` : String(c.i));
+				if (c.isCard) card += c.gain * n; else dust += c.gain * n;
+			}
+		}
+		if (room <= 0) autoDirty = true;
 		if (!parts.length) return;
 		const done = await send(raw.token, parts, parts.length, dust, card);
 		ChatBox.addText(`Reciclagem automática: ${plural(done.n, 'item', 'itens')}, ${gains(done)}.`, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
@@ -205,18 +221,69 @@ async function autoTick() {
 	} catch (error) {
 		autoDirty = true;   // armazém aberto, troca de mapa, mochila mudou: tenta de novo na próxima volta
 		// Módulo desligado no servidor: para de perguntar. Outra falha (troca de mapa) tenta de novo.
-		if (error.message.startsWith('A Reciclagem está desligada')) { auto = { on: 0, level: 99, cards: 0, keep: [], like: [], log: [] }; autoGid = Session.GID; }
+		if (error.message.startsWith('A Reciclagem está desligada')) { auto = { on: 0, rules: [], log: [] }; rules = new Map(); autoGid = Session.GID; }
 	} finally { autoBusy = false; }
 }
 setInterval(autoTick, AUTO_MS);
 
-async function autoSave(line) {
-	try { await autoRequest(line); setMessage('Ajuste salvo.', 'good'); } catch (error) { setMessage(error.message, 'error'); draw(); }
+async function autoSave(line, message = 'Ajuste salvo.') {
+	try {
+		await autoRequest(line);
+		autoDirty = true;
+		setMessage(message, 'good');
+		return true;
+	} catch (error) { setMessage(error.message, 'error'); draw(); return false; }
 }
-function autoItem(id, label, keep) {
-	const line = el('div', 'rc-row'), item = { ITID: id, IsIdentified: 1 }, button = el('button', '', label);
-	button.addEventListener('click', () => autoSave(`keep ${id} ${keep}`));
-	line.append(ItemSlot.create(item), el('div', 'rc-name', itemName(item)), button);
+const ruleText = r => `${r.blocked ? 'Parada: já tem regra no Auto Sell ou Auto Store' : `Mais que ${fmt(r.trigger)}, manter ${fmt(r.keep)}`} · ${r.scope === 2 ? 'Personagem' : 'Conta'}${r.affix ? ' · com afixos comuns' : ''}${r.active ? '' : ' · pausada'}`;
+const plainItem = id => ({ ITID: id, IsIdentified: 1 });
+function openEditor(id, isCard = false) {
+	const rule = rules.get(id) || { trigger: 0, keep: 0, scope: 2, affix: 0, active: 1 };
+	editing = { id };
+	$('.rc-ed-name').textContent = itemName(plainItem(id));
+	$('.rc-ed-trigger').value = rule.trigger;
+	$('.rc-ed-keep').value = rule.keep;
+	$('.rc-ed-scope').value = String(rule.scope);
+	$('.rc-ed-affix').checked = !!rule.affix;
+	$('.rc-ed-affix-box').hidden = isCard;
+	$('.rc-ed-active').checked = !!rule.active;
+	$('.rc-ed-note').textContent = rule.blocked ? 'Este item já tem regra no Auto Sell ou Auto Store. Enquanto ela existir, a reciclagem não mexe nele.'
+		: `${isCard ? 'Cópias que faltam no álbum são guardadas e não entram na conta.' : 'Conta só as cópias sem refino, carta, trava ou favorito.'}${auto?.on ? ' Começa a valer em até 8 segundos, inclusive para o que já está na mochila.' : ' A reciclagem automática está desligada; ligue na aba Automático.'}`;
+	$('.rc-editor').hidden = false;
+	$('.rc-ed-trigger').focus();
+}
+async function saveEditor() {
+	const trigger = Number($('.rc-ed-trigger').value || 0), keep = Number($('.rc-ed-keep').value || 0), { id } = editing;
+	$('.rc-editor').hidden = true;
+	if (![trigger, keep].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) { setMessage('Use quantidades inteiras de 0 a 100000.', 'error'); return; }
+	await autoSave(`set ${id} ${trigger} ${keep} ${$('.rc-ed-active').checked ? 1 : 0} ${$('.rc-ed-affix').checked ? 1 : 0} ${$('.rc-ed-scope').value}`, `Regra salva: ${itemName(plainItem(id))}.`);
+}
+/** Regra 0/0 (reciclar todas as cópias, sem afixo) para cada item marcado que ainda não tem. */
+async function batchRules() {
+	const ids = [...new Set(data.rows.filter(r => picks.has(r.index)).map(r => r.item.ITID))].filter(id => !rules.has(id));
+	if (!ids.length) { setMessage('Os itens marcados já têm regra.', 'error'); return; }
+	busy = true;
+	let done = 0, failed = '';
+	for (const id of ids) try { await autoRequest(`set ${id} 0 0 1 0 2`); done++; } catch (error) { failed = error.message; }
+	busy = false;
+	autoDirty = true;
+	if (!failed) picks.clear();
+	setMessage(failed || `${plural(done, 'regra criada', 'regras criadas')}${auto.on ? '' : '. A automática está desligada'}.`, failed ? 'error' : 'good');
+	draw();
+}
+function ruleButton(id, isCard) {
+	const button = el('button', '', rules.has(id) ? 'Editar regra' : 'Regra');
+	button.addEventListener('click', event => { event.preventDefault(); openEditor(id, isCard); });
+	return button;
+}
+function autoItem(id) {
+	const line = el('div', 'rc-row'), name = el('div', 'rc-name', itemName(plainItem(id))), rule = rules.get(id);
+	if (rule) name.append(el('small', rule.blocked ? 'warn' : rule.active ? 'rule' : '', ruleText(rule)));
+	line.append(ItemSlot.create(plainItem(id)), name, ruleButton(id));
+	if (rule) {
+		const remove = el('button', '', 'Remover');
+		remove.addEventListener('click', () => autoSave(`del ${id}`, 'Regra removida.'));
+		line.append(remove);
+	}
 	return line;
 }
 function check(text, on, change) {
@@ -227,30 +294,27 @@ function check(text, on, change) {
 	return label;
 }
 function drawAuto() {
-	if (!auto) return el('div', 'rc-empty', 'Lendo os ajustes…');
-	const box = el('div', 'rc-auto'), save = next => { const a = { ...auto, ...next }; return autoSave(`set ${a.on ? 1 : 0} ${a.level} ${a.cards ? 1 : 0}`); };
-	const level = el('label', '', 'Reciclar equipamentos '), select = el('select');
-	select.append(...LEVELS.map(([n, text]) => { const o = el('option', '', text); o.value = n; return o; }));
-	select.value = String(auto.level);
-	select.addEventListener('change', () => save({ level: Number(select.value) }));
-	level.append(select);
+	if (!auto) return el('div', 'rc-empty', 'Lendo as regras…');
+	const box = el('div', 'rc-auto'), text = $('.rc-search').value.trim(), low = text.toLowerCase();
 	box.append(
 		el('p', `rc-state${auto.on ? ' on' : ''}`, auto.on ? 'Ligada neste personagem' : 'Desligada neste personagem'),
-		check('Reciclar sozinha, a cada 8 segundos', auto.on, on => save({ on })), level,
-		check('Incluir cartas normais que sobram do álbum (fica 1 na mochila)', auto.cards, cards => save({ cards })),
-		el('p', '', 'Só vale para o que cair de agora em diante, sem afixo e sem refino. Mudar um ajuste recomeça a contagem.'));
-	const known = new Set(auto.keep), recent = [...new Set(auto.log.flatMap(l => l[3] || []))].filter(id => !known.has(id));
-	if (auto.log.length) {
-		box.append(el('h4', '', 'Últimas reciclagens'));
-		for (const [at, dust, card, ids, qty] of auto.log) {
-			const names = new Map();
-			(ids || []).forEach((id, i) => names.set(id, (names.get(id) || 0) + Number(qty[i] || 1)));
-			box.append(el('p', '', `${new Date(at * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${[...names].map(([id, n]) => `${n > 1 ? `${n}x ` : ''}${itemName({ ITID: id, IsIdentified: 1 })}`).join(', ')} (${gains({ dust, card })})`));
-		}
+		check('Reciclar pelas regras, a cada 8 segundos', auto.on, on => autoSave(`on ${on ? 1 : 0}`)));
+	const mine = [...rules.keys()].filter(id => !text || itemName(plainItem(id)).toLowerCase().includes(low) || String(id) === text.replace('#', ''))
+		.sort((a, b) => itemName(plainItem(a)).localeCompare(itemName(plainItem(b)), 'pt-BR'));
+	box.append(el('h4', '', `Minhas regras (${rules.size})`));
+	if (mine.length) box.append(...mine.map(autoItem));
+	else box.append(el('p', '', rules.size ? 'Nenhuma regra com esse nome.' : 'Nenhuma ainda. Use o botão Regra nas abas Equipamentos e Cartas, ou busque um item acima.'));
+	if (text) {
+		const found = searchItems(text.replace(/^#/, ''), 30).map(x => x.id).filter(id => !rules.has(id));
+		box.append(el('h4', '', 'Catálogo'), ...(found.length ? found.map(autoItem) : [el('p', '', 'Nada encontrado.')]));
+		return box;
 	}
-	if (auto.keep.length) box.append(el('h4', '', 'Nunca reciclar sozinha'), ...auto.keep.map(id => autoItem(id, 'Permitir', 0)));
-	const like = [...new Set([...recent, ...auto.like])];
-	if (like.length) box.append(el('h4', '', 'Exemplos do que entraria'), el('p', '', 'Reciclados há pouco ou iguais aos da sua mochila. Os que já estão na mochila não serão tocados.'), ...like.map(id => autoItem(id, 'Nunca reciclar', 1)));
+	if (auto.log.length) box.append(el('h4', '', 'Últimas reciclagens'));
+	for (const [at, dust, card, ids, qty] of auto.log) {
+		const names = new Map();
+		(ids || []).forEach((id, i) => names.set(id, (names.get(id) || 0) + Number(qty[i] || 1)));
+		box.append(el('p', '', `${new Date(at * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${[...names].map(([id, n]) => `${n > 1 ? `${n}x ` : ''}${itemName(plainItem(id))}`).join(', ')} (${gains({ dust, card })})`));
+	}
 	return box;
 }
 
@@ -269,6 +333,7 @@ function gains(s) { return [s.dust && `+${fmt(s.dust)} Essence Dust`, s.card && 
 function drawTotal() {
 	const s = sum(), over = data && s.units > data.max;
 	$('.rc-total').textContent = !s.units ? 'Nada marcado' : over ? `${fmt(s.units)} itens: o limite por vez é ${fmt(data.max)}` : `${plural(s.units, 'item', 'itens')}: ${gains(s)}`;
+	$('.rc-batch').disabled = busy || !s.units;
 	$('.rc-go').disabled = busy || !s.units || over;
 }
 const affixes = row => affixesOf(row.item).length;
@@ -321,14 +386,15 @@ function drawRow(row) {
 		drawTotal();
 	};
 	box.addEventListener('change', () => set(box.checked ? safeQty(row) || 1 : 0));
-	line.append(gain);
+	if (rules.has(row.item.ITID)) name.append(el('small', 'rule', `Regra: ${ruleText(rules.get(row.item.ITID))}`));
+	line.append(gain, ruleButton(row.item.ITID, row.card));
 	set(picks.get(row.index) || 0);
 	return line;
 }
 function draw() {
 	if (!win.__active) return;
 	const autoTab = tab === 'auto';
-	$('.rc-filters').style.visibility = $('.rc-search').style.visibility = autoTab ? 'hidden' : '';
+	$('.rc-filters').style.visibility = autoTab ? 'hidden' : '';
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => {
 		b.classList.toggle('on', b.dataset.tab === tab);
 		if (b.dataset.tab === 'auto') return;
@@ -401,7 +467,7 @@ async function recycle() {
 }
 
 win.setTransport = fn => { ask = fn; };
-win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); };
+win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); autoRequest('get').catch(() => {}); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
@@ -417,6 +483,16 @@ win.init = function () {
 	$('.rc-safe').addEventListener('click', () => { if (data && !busy) pickSafe(); });
 	$('.rc-clear').addEventListener('click', () => { if (!busy) { picks.clear(); draw(); } });
 	$('.rc-go').addEventListener('click', () => { if (data && !busy) confirm(); });
+	$('.rc-batch').addEventListener('click', event => {
+		if (!data || busy) return;
+		// Segundo clique em 4 s: com a automática ligada, a regra 0/0 recicla os itens logo em seguida.
+		const button = event.currentTarget, reset = () => { clearTimeout(batchArmed); batchArmed = null; button.textContent = 'Criar regra 0/0 dos marcados'; };
+		if (batchArmed) { reset(); batchRules(); return; }
+		button.textContent = auto?.on ? 'Reciclar todas as cópias?' : 'Confirmar regras?';
+		batchArmed = setTimeout(reset, 4000);
+	});
+	$('.rc-ed-cancel').addEventListener('click', () => { $('.rc-editor').hidden = true; resume(); });
+	$('.rc-ed-save').addEventListener('click', () => saveEditor().then(resume));
 	$('.rc-cancel').addEventListener('click', () => { $('.rc-confirm').hidden = true; resume(); });
 	$('.rc-yes').addEventListener('click', recycle);
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; $('.rc-body').scrollTop = 0; draw(); if (tab === 'auto') autoRequest('get').catch(error => setMessage(error.message, 'error')); }));
