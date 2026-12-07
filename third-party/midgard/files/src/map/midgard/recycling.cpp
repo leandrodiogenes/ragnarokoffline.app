@@ -576,6 +576,27 @@ int32 recycling_ui(const int32 fd, map_session_data* sd, const char* message) {
 	return 0;
 }
 
+int32 card_tier(t_itemid id) {
+	return static_cast<int32>(mapreg_readreg(reference_uid(add_str("$@ICUI_tier"), id)));
+}
+
+int32 card_need(int32 tier) {
+	return tier == 3 ? cfg("need_mvp", 1) : tier == 2 ? cfg("need_boss", 3) : cfg("need_normal", 10);
+}
+
+bool card_album(map_session_data* sd, std::map<t_itemid, int32>& out) {
+	return read_album(sd, out);
+}
+
+std::set<t_itemid> recycling_ruled(map_session_data* sd) {
+	std::set<t_itemid> out;
+	if (enabled(MODULE) && pc_readregistry(sd, reg("MG_RAUTO")) != 0)
+		for (const auto& [id, r] : read_rules(sd))
+			if (r.active)
+				out.insert(id);
+	return out;
+}
+
 void recycling_final() {
 	g_batches.clear();
 }

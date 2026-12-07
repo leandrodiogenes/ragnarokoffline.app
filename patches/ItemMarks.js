@@ -181,6 +181,8 @@ export function get(item) {
 
 export const isLocked = item => get(item) === 'lock';
 export const isTrash = item => get(item) === 'trash';
+/** Existe trava para esta versão exata, mesmo com a cópia vestida (aí `get` não responde)? */
+export const lockedVersion = item => store().lock[signature(item)] !== undefined;
 
 /**
  * Se o item está travado, avisa no chat que `action` foi bloqueado e devolve

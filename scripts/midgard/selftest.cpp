@@ -14,6 +14,7 @@
 #include "../mod_store.hpp"
 #include "../pc.hpp"
 #include "../script.hpp"
+#include "cards.hpp"
 #include "midgard.hpp"
 #include "recycling.hpp"
 
@@ -169,4 +170,53 @@ void midgard_selftest() {
 	autolist("so o 1 (caixa 12623); 2 = caixa de NPC, 3 = Cash Shop; touched = 4");
 	cmd("43 auto del 1201");
 	cmd("44 auto get");
+
+	// ---- Oficina de Cartas (DEC-12)
+	auto ui = [](const std::string& s) { midgard::cards_ui(0, sd, s.c_str()); };
+	const int64 essence = reference_uid(add_str("#MG_CARD"), 0);
+	midgard::set_config_int("cards", "enabled", 1, "teste");
+	for (int32 i = 0; i < 12; ++i)
+		put(i, 0, 0, 0);
+	sd->weight = 10000;  // o personagem falso nao soma o peso do put()
+	sd->max_weight = 100000;
+	sd->status.inventory_slots = 100;
+	t_itemid knife = 0, armor = 0, sword_card = 4004;  // arma e armadura com vagas; carta de arma (Drops)
+	for (const auto& [id, data] : item_db) {
+		if (knife == 0 && data->type == IT_WEAPON && data->slots == 3)
+			knife = id;
+		if (armor == 0 && data->type == IT_ARMOR && data->slots == 1 && data->equip == EQP_ARMOR)
+			armor = id;
+	}
+	put(0, knife, 1, 5001);
+	put(1, knife, 1, 5002);
+	put(2, armor, 1, 5003);
+	put(3, sword_card, 2, 0);
+	sd->inventory.u.items_inventory[0].card[3] = 59901;  // Selo além das vagas
+	const std::string a = "5001 " + std::to_string(knife), b = "5002 " + std::to_string(knife), ar = "5003 " + std::to_string(armor), c = std::to_string(sword_card);
+	auto cards = [](int32 i, int32 k) { return sd->inventory.u.items_inventory[i].card[k]; };
+	auto have = [&]() { int32 q = 0; for (int32 i = 0; i < MAX_INVENTORY; ++i) if (sd->inventory.u.items_inventory[i].nameid == sword_card) q += sd->inventory.u.items_inventory[i].amount; return q; };
+	pc_setaccountreg(sd, essence, 7);
+	ui("50 list");
+	ui("51 ins " + ar + " 0.0.0.0 0 " + c);
+	check("cartas: nao encaixa na armadura", cards(2, 0) == 0 && have() == 2);
+	ui("52 ins " + a + " 0.0.0.59901 3 " + c);
+	check("cartas: vaga do Selo recusada", cards(0, 3) == 59901 && have() == 2);
+	ui("53 ins " + a + " 0.0.0.59901 0 " + c);
+	check("cartas: insere", cards(0, 0) == sword_card && cards(0, 3) == 59901 && have() == 1);
+	ui("54 ins " + a + " 0.0.0.59901 0 " + c);
+	check("cartas: repetir nao insere de novo", have() == 1);
+	ui("55 ins " + a + " " + c + ".0.0.59901 1 " + c);
+	ui("56 rem " + a + " " + c + "." + c + ".0.59901 8 3");
+	check("cartas: nao remove o Selo", cards(0, 3) == 59901 && pc_readaccountreg(sd, essence) == 7);
+	ui("57 rem " + a + " " + c + "." + c + ".0.59901 1 0");
+	check("cartas: preco diferente recusado", cards(0, 0) == sword_card && pc_readaccountreg(sd, essence) == 7);
+	ui("58 mov " + a + " " + c + "." + c + ".0.59901 1 3 " + ar + " 0.0.0.0 0");
+	check("cartas: transferencia que nao encaixa nao cobra", cards(0, 1) == sword_card && pc_readaccountreg(sd, essence) == 7);
+	ui("59 mov " + a + " " + c + "." + c + ".0.59901 1 3 " + b + " 0.0.0.0 2");
+	check("cartas: transfere", cards(0, 1) == 0 && cards(1, 2) == sword_card && pc_readaccountreg(sd, essence) == 4 && have() == 0);
+	ui("60 rem " + a + " " + c + ".0.0.59901 1 3");
+	ui("61 rem " + a + " " + c + ".0.0.59901 1 3");
+	check("cartas: remove uma vez so", cards(0, 0) == 0 && pc_readaccountreg(sd, essence) == 1 && have() == 1);
+	ui("62 rem " + b + " 0.0." + c + ".0 4 3");
+	check("cartas: sem essencia recusado", cards(1, 2) == sword_card && pc_readaccountreg(sd, essence) == 1 && have() == 1);
 }

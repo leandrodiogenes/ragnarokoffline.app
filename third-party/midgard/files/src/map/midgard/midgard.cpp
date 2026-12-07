@@ -819,8 +819,8 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
-		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "teste")) {
-			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling.");
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "teste")) {
+			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling, cards.");
 			return -1;
 		}
 		int64 value = set ? static_cast<int64>(v) : (en ? 1 : 0);

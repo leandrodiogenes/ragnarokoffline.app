@@ -19,7 +19,11 @@
 #ifndef MIDGARD_RECYCLING_HPP
 #define MIDGARD_RECYCLING_HPP
 
+#include <map>
+#include <set>
+
 #include <common/cbasetypes.hpp>
+#include <common/mmo.hpp>
 
 class map_session_data;
 
@@ -27,6 +31,16 @@ namespace midgard {
 
 int32 recycling_ui(const int32 fd, map_session_data* sd, const char* message);
 void recycling_final();
+
+// Usado também pela Oficina de Cartas (cards.cpp).
+/// 1 normal, 2 miniboss, 3 MVP, pelo álbum; 0 = fora dele.
+int32 card_tier(t_itemid id);
+/// Cópias que o álbum pede para esse nível.
+int32 card_need(int32 tier);
+/// Cópias já entregues ao álbum. false = não consegui ler.
+bool card_album(map_session_data* sd, std::map<t_itemid, int32>& out);
+/// Itens com regra ativa, se a reciclagem automática está ligada neste personagem.
+std::set<t_itemid> recycling_ruled(map_session_data* sd);
 
 }  // namespace midgard
 

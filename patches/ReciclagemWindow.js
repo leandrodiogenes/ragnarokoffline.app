@@ -565,6 +565,8 @@ async function dropItem(index, id) {
 
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); autoRequest('get').catch(() => {}); };
+/** Abre já numa aba (Oficina de Cartas). */
+win.openTab = function (name) { tab = name; this.open(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {

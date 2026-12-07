@@ -86,6 +86,17 @@ ACMD_FUNC(recui)
 }
 ''')
 
+# @cardui: ponte da Oficina de Cartas.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(cardui)', 'ACMD_DEF(cardui), // Midgard: Oficina de Cartas')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_cardui', '''
+/* @cardui -- Oficina de Cartas. Marker: atcommand_midgard_cardui */
+#include "../map/midgard/cards.hpp"
+ACMD_FUNC(cardui)
+{
+	return midgard::cards_ui(fd, sd, message);
+}
+''')
+
 # Comandos de script para os NPCs nativos do Midgard (npc/native_mods/midgard/).
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_enabled', '''
 // Midgard (núcleo nativo)
