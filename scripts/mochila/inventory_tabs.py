@@ -289,4 +289,22 @@ def apply(root, rb):
 }}
 """
         path.write_text(s, encoding="utf-8", newline="\n")
-    print("inventory tabs: Todos + Kafra categories, remembered tab, tab weight")
+    # Costume é categoria própria; preserva os ids das abas já salvas.
+    path = base / "InventoryV3/InventoryV3.html"
+    s = path.read_text(encoding="utf-8")
+    if 'data-tabid="10"' not in s:
+        s = _sub(s, '<button class="armor tab" data-tab="armor" data-tabid="5">Armaduras</button>',
+                 '<button class="armor tab" data-tab="armor" data-tabid="5">Armaduras</button>\n'
+                 '\t\t\t\t<button class="costume tab" data-tab="costume" data-tabid="10">Costume</button>',
+                 "InventoryV3.html (costume)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+    path = base / "InventoryCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "inventory-tabs: costume" not in s:
+        s = _sub(s, "\tfunction _invKafraTab(item) {\n\t\tswitch (item.type) {",
+                 "\tfunction _invKafraTab(item) {\n"
+                 "\t\t// inventory-tabs: costume — slots visuais ou flag do ItemInfo\n"
+                 "\t\tif (((Number(item.location) || 0) & 0x3c00) || DB.getItemInfo(item.ITID)?.costume === true) return 10;\n"
+                 "\t\tswitch (item.type) {", "InventoryCommon.js (costume)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+    print("inventory tabs: Todos + Kafra categories + Costume, remembered tab, tab weight")

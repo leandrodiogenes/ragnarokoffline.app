@@ -583,6 +583,8 @@ S_ChestValue:
 		setarray .@lo[1], 2, 4, 6, 8, 10, 12;
 		setarray .@hi[1], 5, 8, 12, 16, 20, 25;
 	} else return 0;
+	// rand(a, a) encerra o script sem responder (afixo 15 no T5 vai de 5 a 5).
+	if (.@lo[.@tier] == .@hi[.@tier]) return .@lo[.@tier];
 	return rand(.@lo[.@tier], .@hi[.@tier]);
 
 S_Reply:

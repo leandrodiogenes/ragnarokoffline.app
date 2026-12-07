@@ -109,6 +109,7 @@ OnInit:
 	debugmes "MGT observatory=" + midgard_enabled("observatory");
 	atcommand "@midgard enable recycling";
 	atcommand "@midgard enable origin";
+	debugmes "MGT rand_igual=" + rand(5,5) + " rand_um=" + rand(1) + " (esperado 5 e 0)";
 	atcommand "@midgard selftest";
 	debugmes "MGT teste_ligado=" + midgard_enabled("teste");
 	end;

@@ -47,7 +47,7 @@ if (!position.catW) position.catW = 150;   // largura da lista de categorias (Co
 
 const CATS = [
 	[0, 'Todos'], [1, 'Armas'], [2, 'Equipamentos'], [3, 'Acessórios'], [5, 'Cartas'],
-	[6, 'Consumíveis'], [7, 'Materiais'], [8, 'Munição'], [4, 'Visuais'], [9, 'Pets']
+	[6, 'Consumíveis'], [7, 'Materiais'], [8, 'Munição'], [4, 'Costume'], [9, 'Pets']
 ];
 const PER_PAGE = 40;
 
@@ -637,9 +637,21 @@ function drawWh() {
 // Abas de categoria do Armazém e do seletor do Vender (como as do inventário).
 // Tipos do item (rAthena): 0 cura, 2 usável, 11 uso c/ atraso, 18 cash -> Itens;
 // 4 armadura, 5 arma, 8 equip. de pet, 10 munição, 12 sombra -> Equip.; 6 carta.
-const CAT_TABS = [['all', 'Tudo'], ['use', 'Itens'], ['equip', 'Equip.'], ['card', 'Cartas'], ['etc', 'Etc.']];
+const CAT_TABS = [['all', 'Tudo'], ['use', 'Itens'], ['equip', 'Equip.'], ['costume', 'Costume'], ['card', 'Cartas'], ['etc', 'Etc.']];
 const catTab = { wh: 'all', sell: 'all' };
+let costumeRefs = { lista: null, catalog: null, ids: new Set() };
+function costumeFromCatalog(id) {
+	if (costumeRefs.lista !== lista || costumeRefs.catalog !== catalog) {
+		const ids = new Set();
+		for (const item of lista) if (item.cat === 4) ids.add(item.id);
+		for (const item of catalog || []) if (item.cat === 4) ids.add(item.id);
+		costumeRefs = { lista, catalog, ids };
+	}
+	return costumeRefs.ids.has(id);
+}
 function itemTab(item) {
+	const id = item?.ITID;
+	if (((Number(item?.location) || 0) & 0x3c00) || DB.getItemInfo(id)?.costume === true || costumeFromCatalog(id)) return 'costume';
 	const t = item?.type;
 	if ([0, 2, 11, 18].includes(t)) return 'use';
 	if ([4, 5, 8, 10, 12].includes(t)) return 'equip';

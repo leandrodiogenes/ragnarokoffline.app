@@ -150,4 +150,30 @@ def apply(root, rb):
               "#Storage .tabs .all { order: -1 !important; }\n"
               "#Storage .tabs .all::after { content: 'Todos' !important; }\n")
         path.write_text(s, encoding="utf-8", newline="\n")
-    print("storage tabs: Todos + remembered tab + type/level sort")
+    # A posição 7 segue sendo Todos; Costume usa a posição 8.
+    path = base / "StorageV3/Storage.html"
+    s = path.read_text(encoding="utf-8")
+    if 'class="costume" title="Itens Costume"' not in s:
+        s = _sub(s, '<button class="all" title="Todos os itens"></button>',
+                 '<button class="all" title="Todos os itens"></button>\n'
+                 '\t\t\t\t\t\t<button class="costume" title="Itens Costume"></button>',
+                 "Storage.html (costume)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+    path = base / "StorageCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "storage-tabs: costume" not in s:
+        s = _sub(s, "\tfunction getItemTab(item) {\n\t\tswitch (item.type) {",
+                 "\tfunction getItemTab(item) {\n"
+                 "\t\t// storage-tabs: costume — slots visuais ou flag do ItemInfo\n"
+                 "\t\tif (((Number(item.location) || 0) & 0x3c00) || DB.getItemInfo(item.ITID)?.costume === true) return 8;\n"
+                 "\t\tswitch (item.type) {", "StorageCommon.js (costume)")
+        s = _sub(s, "if (idx === 7) { requestFilter(); return; } // 'Todos' não tem bitmap de aba",
+                 "if (idx >= 7) { requestFilter(); return; } // 'Todos' e 'Costume' não têm bitmap de aba",
+                 "StorageCommon.js (costume switch)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+    path = base / "StorageV3/Storage.css"
+    s = path.read_text(encoding="utf-8")
+    if "#Storage .tabs .costume::after" not in s:
+        s += "#Storage .tabs .costume::after { content: 'Costume' !important; }\n"
+        path.write_text(s, encoding="utf-8", newline="\n")
+    print("storage tabs: Todos + Costume + remembered tab + type/level sort")

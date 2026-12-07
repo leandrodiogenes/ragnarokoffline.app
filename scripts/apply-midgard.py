@@ -181,6 +181,21 @@ for marker, anchor, block in [
     text = text.replace(anchor, block, 1)
 script_cpp.write_text(text, encoding='utf-8', newline='\n')
 
+# rand(a, a) e rand(1) encerravam o script no meio (o reroll de afixos ficava sem resposta): devolvem o único valor possível.
+text = script_cpp.read_text(encoding='utf-8')
+if 'Midgard: rand de um valor' not in text:
+    at = text.index('BUILDIN_FUNC(rand)')
+    small, equal = 'if( maximum < 1 ){', 'if( minimum == maximum ){'
+    for anchor in (small, equal):
+        if text.count(anchor, at, at + 2500) != 1:
+            sys.exit(f'script.cpp: âncora do rand não encontrada: {anchor!r}')
+    i = text.index(small, at)
+    text = text[:i] + 'if( maximum < 0 ){' + text[i + len(small):]
+    i = text.index(equal, at)
+    text = (text[:i] + 'if( minimum == maximum ){ // Midgard: rand de um valor só\n\t\tscript_pushint64( st, minimum );\n\t\treturn SCRIPT_CMD_SUCCESS;\n'
+            + text[i + len(equal):])
+    script_cpp.write_text(text, encoding='utf-8', newline='\n')
+
 # Proveniência (M0-15): nascimento no pc_additem e contexto onde ainda se conhece o monstro.
 uid_line = ('\t\t\tsd->inventory.u.items_inventory[i].unique_id = item->unique_id ? '
             'item->unique_id : pc_generate_unique_id(sd);\n')
