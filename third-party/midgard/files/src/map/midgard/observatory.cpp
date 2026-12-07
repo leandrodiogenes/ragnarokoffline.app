@@ -408,7 +408,11 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 	return 0;
 }
 
+std::string ui_last_reply;
+
 void ui_reply(const int32 fd, const char* req, const std::string& payload) {
+	if (fd == 0)
+		ui_last_reply = payload;
 	reply(fd, req, payload);
 }
 

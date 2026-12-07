@@ -69,6 +69,7 @@ public:
 };
 
 /// Resposta às janelas do Midgard: "@@reply <req> <parte>/<total> ..." (fd 0 = testes, vai para o log).
+extern std::string ui_last_reply;  ///< última resposta com fd 0; só os testes leem
 void ui_reply(const int32 fd, const char* req, const std::string& payload);
 
 }  // namespace midgard

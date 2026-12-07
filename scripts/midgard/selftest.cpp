@@ -18,6 +18,7 @@
 #include "cards.hpp"
 #include "forge.hpp"
 #include "midgard.hpp"
+#include "observatory.hpp"
 #include "recycling.hpp"
 
 namespace {
@@ -34,7 +35,10 @@ void put(int32 i, t_itemid id, int32 amount, uint64 uid) {
 	sd->inventory_data[i] = itemdb_search(id);
 }
 void cmd(const std::string& s) { midgard::recycling_ui(0, sd, s.c_str()); }
-std::string token(int n) { return std::to_string(n) + "x" + std::to_string(gettick() % 100000); }
+std::string token() {
+	const size_t i = midgard::ui_last_reply.find("\"token\":\"") + 9;
+	return midgard::ui_last_reply.substr(i, midgard::ui_last_reply.find('"', i) - i);
+}
 int64 reg(const char* n) { return pc_readaccountreg(sd, reference_uid(add_str(n), 0)); }
 void check(const char* what, bool ok) { ShowInfo("MGT reciclagem %s: %s\n", what, ok ? "OK" : "FALHA"); }
 int32 left() {
@@ -71,10 +75,8 @@ void midgard_selftest() {
 	sd->inventory.u.items_inventory[0].option[0].id = 1;
 	sd->inventory.u.items_inventory[0].option[0].value = 5;
 	const int32 all = left();
-	int32 n = 0;
 
-	// `list` e `token` no mesmo milissegundo quase sempre; a janela lê o token da resposta.
-	auto fresh = [&n]() { std::string t; t_tick a; do { a = gettick(); cmd("1 list"); ++n; t = token(n); } while (gettick() != a); return t; };
+	auto fresh = []() { cmd("1 list"); return token(); };
 	std::string t = fresh();
 	cmd("2 sel " + t + " 1");
 	cmd("3 go " + t + " 1 1 0");
@@ -111,7 +113,7 @@ void midgard_selftest() {
 	check("segundo lote (salvamento agrupado)", reg("#MG_CARD") == 18);
 
 	// ---- automática por regras (DEC-10)
-	auto autolist = [&n](const char* want) { std::string t; t_tick a; do { a = gettick(); cmd("30 auto list"); ++n; t = "a" + token(n); } while (gettick() != a); ShowInfo("MGT esperado acima: %s\n", want); return t; };
+	auto autolist = [](const char* want) { cmd("30 auto list"); ShowInfo("MGT esperado acima: %s\n", want); return token(); };
 	for (int32 i = 0; i < 12; ++i)
 		put(i, 0, 0, 0);
 	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"
