@@ -1013,6 +1013,8 @@ S_Ordem:
 	.@pr = getarg(2);
 	.@aid = getcharid(3);
 	if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia esse item.";
+	// Referência 1 = linha sem preço na tabela: a ordem sairia quase de graça. Preço no Admin libera.
+	if ($@mci_r[.@id] <= 1 && $@mci_ovr[.@id] <= 0) return "err|Sem preço de referência para " + getitemname(.@id) + ": ordem de compra bloqueada. Defina o preço no Painel Admin para liberar.";
 	if (.@q < 1 || .@pr < 1) return "err|Preço e quantidade precisam ser maiores que zero.";
 	if (!.an_ord && callsub(S_Mine, .@aid, .@id, "a")) return "err|Você tem um anúncio de " + getitemname(.@id) + " à venda: não dá para comprar e vender o mesmo item ao mesmo tempo.";
 	.@total = .@q * .@pr;
@@ -1200,6 +1202,7 @@ S_PlayerMarket:
 		.@pr = atoi(.@o$[4]);
 		.@P = callsub(S_P, .@id);
 		if (.@P < 1 || .@q < 1) continue;
+		if ($@mci_r[.@id] <= 1 && $@mci_ovr[.@id] <= 0) continue;   // sem preço de referência (ver S_Ordem)
 		// aceita 100% com o preço >= P×(1-spread); cai 15 pontos a cada 5% abaixo
 		.@lim = .@P * (100 - .spread) / 100;
 		.@slope = 300;
