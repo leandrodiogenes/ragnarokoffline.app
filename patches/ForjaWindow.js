@@ -21,6 +21,7 @@ import css from './ForjaWindow.css?raw';
 const CMD = 'forgeui';
 const TIERS = ['', 'T1 (nível 1 a 30)', 'T2 (31 a 60)', 'T3 (61 a 99)', 'T4 (100 a 150)', 'T5 (151 a 199)', 'T6 (200 ou mais)', 'Shadow'];
 const pct = n => `${(n / 10).toLocaleString('pt-BR')}%`;   // o servidor manda décimos de 1%
+const NEAR = 15;          // níveis acima do personagem; mesmo valor do NEAR_LEVEL em forge.cpp
 const INDEX = 2;          // índice do client = servidor + 2
 
 const win = new GUIComponent('ForjaWindow', css);
@@ -31,7 +32,8 @@ icon.render = () => '<button title="Forja"><svg viewBox="0 0 24 24" fill="none" 
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('ForjaWindow', { x: 300, y: 90, hotkey: null, filter: 'all' }, 1.0);
+const prefs = Preferences.get('ForjaWindow', { x: 300, y: 90, hotkey: null, filter: 'all', near: true }, 1.0);
+prefs.near ??= true;
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, dirty = false, timer = null, hookedUI = null;
 let data = null, picked = '';
@@ -206,18 +208,40 @@ async function openSource(id, back = false) {
 		out.push(grid(['Vendedor', 'Onde', 'Coordenada', ''], SELLERS.map((s, i) => [...s, i]).filter(s => s[3] === group)
 			.map(([npc, place, at, , i]) => [npc, place, at, btn('Ir até lá', () => leave(`npc ${i}`, `Você está ao lado de ${npc}.`))])));
 	}
-	if (raw.spots.length) out.push(el('h4', '', 'Melhores lugares para caçar'), el('p', '', 'Pela chance e pela quantidade de monstros no mapa.'),
-		grid(['Monstro', 'Chance', 'No mapa', 'Mapa', ''], raw.spots.map(([mob, n, map, qty, warp]) => [mob ? mobName(mob) : 'Qualquer monstro', `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}%`, fmt(qty), mapName(map), travel(mob, map, warp)])));
+	if (raw.spots.length) out.push(...drawSpots(raw));
 	else out.push(el('p', '', 'Nenhum monstro dropa este item.'));
 	out.push(el('h4', '', 'Mercado Central'), el('p', '', 'Também pode estar à venda no Mercado Central; procure pelo nome.'));
 	body.replaceChildren(...out);
+}
+/** Alvos do Auto Caça: sem MVP e miniboss, que nascem poucos por mapa. 0 = nenhum alvo novo. */
+const targets = mobs => mobs.filter(m => m[3] >= 5).map(m => m[0]).join(',') || '0';
+/** Mapas de farm, com filtro pelo nível (média dos monstros que dropam). */
+function drawSpots(raw) {
+	const head = el('h4', '', 'Melhores mapas para caçar'), label = el('label', 'fj-pick'), box = el('input'), host = el('div');
+	const rate = n => `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+	const level = mobs => mobs.reduce((s, m) => s + m[1] * m[3], 0) / mobs.reduce((s, m) => s + m[3], 0);
+	const paint = () => {
+		const rows = raw.spots.filter(s => !prefs.near || level(s[4]) <= raw.level + NEAR).slice(0, 15);
+		host.replaceChildren(rows.length ? grid(['Mapa e monstros', 'Nível', 'Chance por abate', 'Monstros', ''], rows.map(([map, chance, total, warp, mobs]) => {
+			const where = el('div'), levels = mobs.map(m => m[1]), low = Math.min(...levels), high = Math.max(...levels);
+			const names = mobs.map(([id, lv, n, qty, name]) => { const own = mobName(id); return { text: own.startsWith('Monstro #') ? name || own : own, tip: `nível ${lv}, ${rate(n)}, ${fmt(qty)} no mapa` }; });
+			where.append(el('b', '', mapName(map)), el('small', '', names.slice(0, 3).map(n => n.text).join(', ') + (names.length > 3 ? ` e mais ${names.length - 3}` : '')));
+			where.title = names.map(n => `${n.text}: ${n.tip}`).join('\n');
+			return [where, low === high ? String(low) : `${low} a ${high}`, rate(chance), fmt(total), travel(targets(mobs), map, warp)];
+		})) : el('p', '', 'Nenhum mapa perto do seu nível. Desmarque o filtro para ver todos.'));
+	};
+	box.type = 'checkbox'; box.checked = prefs.near;
+	box.addEventListener('change', () => { prefs.near = box.checked; prefs.save?.(); paint(); });
+	label.append(box, `Só perto do meu nível (até ${fmt(raw.level + NEAR)})`);
+	paint();
+	return [head, label, host, el('p', 'fj-note', 'Chance média ao matar qualquer monstro do mapa, sem os seus bônus de drop. Passe o mouse no mapa para ver cada monstro.')];
 }
 /** "Ir" só teleporta; "Auto Caça" deixa o bot armado (mesmo pedido das Caçadas) e ele liga ao chegar. */
 function travel(mob, map, warp) {
 	if (!warp) return 'sem teleporte';
 	const box = el('span', 'fj-travel'), hunt = btn('Auto Caça', () => go(map, mob, true)), walk = btn('Ir', () => go(map, mob, false));
 	walk.title = 'Teleporta; o Auto Caça fica como está';
-	hunt.title = 'Teleporta e chega com o Auto Caça ligado, com este monstro marcado como alvo';
+	hunt.title = 'Teleporta e chega com o Auto Caça ligado, com os monstros que dropam o item marcados como alvo';
 	box.append(walk, hunt);
 	return box;
 }

@@ -51,6 +51,7 @@ void midgard_selftest() {
 	sd->status.account_id = 2000001;
 	sd->status.char_id = 150999;
 	sd->vars_ok = true;
+	sd->status.base_level = 242;
 	sd->group = player_group_db.find(0);
 	sd->regs.vars = i64db_alloc(DB_OPT_BASE);
 	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"

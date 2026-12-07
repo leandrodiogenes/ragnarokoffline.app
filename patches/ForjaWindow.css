@@ -45,7 +45,7 @@ button.fj-row:hover:enabled{background:#2b2219}button.fj-row.on{background:#4d38
 .fj-way small{margin-left:auto;color:#bfae9c}
 .fj-cost button,.fj-source-body button{padding:4px 8px}
 .fj-wide{width:100%}
-.fj-source .fj-box{width:min(720px,100%)}.fj-travel{display:inline-flex;gap:4px;white-space:nowrap}
+.fj-source .fj-box{width:min(720px,100%)}.fj-source td small{display:block;color:#bfae9c;margin-top:2px}.fj-source label input{width:16px;height:16px;accent-color:#c9803b}.fj-source label{margin-bottom:6px;cursor:pointer}.fj-travel{display:inline-flex;gap:4px;white-space:nowrap}
 .fj-configuring{min-height:min(760px,96vh)}
 .fj-wide td:first-child{white-space:nowrap}
 .fj-box h4{margin:12px 0 5px;font-size:13px;color:#ffd9ab}

@@ -34,6 +34,7 @@ namespace {
 
 constexpr const char* MODULE = "refine";
 constexpr int32 ADMIN = 99;
+constexpr uint32 NEAR_LEVEL = 15;  ///< mapa "perto do meu nível": mesmo valor no ForjaWindow.js
 
 struct s_curve {
 	int32 base, inc, dust;
@@ -249,10 +250,10 @@ std::string attempt(map_session_data* sd, std::istringstream& in) {
 constexpr struct { const char* map; int16 x, y; } SELLERS[] = { { "prt_in", 63, 69 }, { "payon", 137, 178 }, { "morocc_in", 72, 32 }, { "alberta_in", 21, 63 },
 	{ "yuno_in01", 164, 27 }, { "ein_in01", 18, 82 }, { "lhz_in02", 281, 24 }, { "paramk", 53, 104 } };
 
-/// Mapa de monstros que aceita teleporte (castelo e instância não).
-bool can_visit(const std::string& name) {
+/// Mapa de monstros que aceita teleporte. GM com permissão vai a qualquer um, como no @warp.
+bool can_visit(map_session_data* sd, const std::string& name) {
 	const int16 m = map_mapname2mapid(name.c_str());
-	if (m < 0 || map_getmapflag(m, MF_NOWARPTO))
+	if (m < 0 || (map_getmapflag(m, MF_NOWARPTO) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE)))
 		return false;
 	const uint16 index = map_id2index(m);
 	for (const auto& [mob_id, list] : mob_spawn_data)
@@ -262,59 +263,94 @@ bool can_visit(const std::string& name) {
 	return false;
 }
 
-/// Onde caçar o item: monstro + mapa, dos que mais rendem (chance × quantidade no mapa), com as taxas deste servidor.
-/// Monstro 0 = qualquer um do mapa.
+/// Onde caçar o item, por mapa, da maior para a menor chance média por abate (todos os monstros do mapa contam).
+/// Drop de monstro já vem com as taxas do servidor; drop de mapa (map_drops.yml) não usa essas taxas.
 std::string sources(map_session_data* sd, std::istringstream& in) {
 	t_itemid id = 0;
 	in >> id;
 	if (in.fail() || !item_db.exists(id))
 		return "err|Item desconhecido.";
-	struct s_spot {
-		uint64 worth;
-		uint32 mob, rate, qty;  // rate em 0,001%
-		std::string map;
+	struct s_mob {
+		uint32 id, level, rate, qty;  // rate em 0,001%
+		std::string name;
 	};
-	std::vector<s_spot> spots;
-	for (const auto& [mob_id, mob] : mob_db) {
-		uint32 rate = 0;
+	struct s_spot {
+		uint64 sum = 0;  // chance × quantidade
+		uint32 total = 0;
+		std::vector<s_mob> mobs;
+	};
+	std::map<uint16, s_spot> spots;
+	for (const auto& [mob_id, list] : mob_spawn_data) {
+		const std::shared_ptr<s_mob_db> mob = mob_db.find(mob_id);
+		if (mob == nullptr)
+			continue;
+		uint32 own = 0;
 		for (const auto& d : mob->dropitem)
 			if (d != nullptr && d->nameid == id)
-				rate = std::max(rate, d->rate);
-		if (rate > 0)
-			for (const spawn_info& s : mob_get_spawns(static_cast<uint16>(mob_id)))
-				spots.push_back({ static_cast<uint64>(rate) * 10 * s.qty, static_cast<uint32>(mob_id), rate * 10, s.qty, mapindex_id2name(s.mapindex) });
+				own = std::max(own, d->rate * 10);
+		std::map<uint16, uint32> here;  // o mesmo monstro pode ter vários spawns no mapa
+		for (const spawn_info& s : list)
+			here[s.mapindex] += s.qty;
+		for (const auto& [index, qty] : here) {
+			uint32 rate = own;
+			const int16 m = map_mapindex2mapid(index);
+			const std::shared_ptr<s_map_drops> drops = m >= 0 ? map_drop_db.find(m) : nullptr;
+			if (drops != nullptr) {
+				for (const auto& [k, d] : drops->globals)
+					if (d->nameid == id)
+						rate += d->rate;
+				const auto extra = drops->specific.find(mob_id);
+				if (extra != drops->specific.end())
+					for (const auto& [k, d] : extra->second)
+						if (d->nameid == id)
+							rate += d->rate;
+			}
+			s_spot& spot = spots[index];
+			spot.total += qty;
+			if (rate == 0)
+				continue;
+			rate = std::min<uint32>(rate, 100000);
+			spot.sum += static_cast<uint64>(rate) * qty;
+			std::string name;
+			for (const char c : std::string(mob->jname.c_str()))  // sem os zeros de preenchimento
+				name += static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7e || c == '"' || c == '\\' ? '?' : c;
+			spot.mobs.push_back({ mob_id, mob->lv, rate, qty, name });
+		}
 	}
-	for (const auto& [m, drops] : map_drop_db) {
-		const map_data* md = map_getmapdata(drops->mapid);
-		if (md == nullptr)
-			continue;
-		uint32 any = 0;
-		for (const auto& [k, d] : drops->globals)
-			if (d->nameid == id)
-				any = std::max(any, d->rate);
-		uint32 total = 0;
-		for (const auto& [mob_id, list] : mob_spawn_data)
-			for (const spawn_info& s : list)
-				if (s.mapindex == md->index) {
-					total += s.qty;
-					const auto own = drops->specific.find(mob_id);
-					if (own != drops->specific.end())
-						for (const auto& [k, d] : own->second)
-							if (d->nameid == id)
-								spots.push_back({ static_cast<uint64>(d->rate) * s.qty, mob_id, d->rate, s.qty, md->name });
-				}
-		if (any > 0 && total > 0)
-			spots.push_back({ static_cast<uint64>(any) * total, 0, any, total, md->name });
-	}
-	std::sort(spots.begin(), spots.end(), [](const s_spot& a, const s_spot& b) { return a.worth != b.worth ? a.worth > b.worth : a.mob != b.mob ? a.mob < b.mob : a.map < b.map; });
+	std::vector<std::pair<uint64, uint16>> order;
+	for (const auto& [index, spot] : spots)
+		if (spot.sum > 0 && spot.total >= 10)  // sala de chefe não é lugar de farm
+			order.emplace_back(spot.sum / spot.total, index);
+	std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
+	// Os 12 melhores no geral e os 12 melhores para o nível do personagem.
 	std::string out;
-	for (size_t i = 0; i < spots.size() && i < 15; ++i)
-		out += (i ? ",[" : "[") + std::to_string(spots[i].mob) + "," + std::to_string(spots[i].rate) + ",\"" + spots[i].map + "\"," + std::to_string(spots[i].qty) + (can_visit(spots[i].map) ? ",1]" : ",0]");
+	int32 all = 0, fit = 0;
+	for (const auto& [chance, index] : order) {
+		s_spot& spot = spots[index];
+		uint64 levels = 0, count = 0;
+		for (const s_mob& m : spot.mobs) {
+			levels += static_cast<uint64>(m.level) * m.qty;
+			count += m.qty;
+		}
+		const bool near_level = levels / count <= sd->status.base_level + NEAR_LEVEL;
+		if (!(all < 12 || (near_level && fit < 15)))
+			continue;
+		++all;
+		fit += near_level ? 1 : 0;
+		std::sort(spot.mobs.begin(), spot.mobs.end(), [](const s_mob& a, const s_mob& b) { return static_cast<uint64>(a.rate) * a.qty > static_cast<uint64>(b.rate) * b.qty; });
+		std::string mobs;
+		for (size_t k = 0; k < spot.mobs.size() && k < 8; ++k) {
+			const s_mob& m = spot.mobs[k];
+			mobs += (k ? ",[" : "[") + std::to_string(m.id) + "," + std::to_string(m.level) + "," + std::to_string(m.rate) + "," + std::to_string(m.qty) + ",\"" + m.name + "\"]";
+		}
+		const std::string name = mapindex_id2name(index);
+		out += (out.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(chance) + "," + std::to_string(spot.total) + (can_visit(sd, name) ? ",1,[" : ",0,[") + mobs + "]]";
+	}
 	int32 have = 0;
 	for (int32 i = 0; i < MAX_INVENTORY; ++i)
 		if (sd->inventory.u.items_inventory[i].nameid == id)
 			have += sd->inventory.u.items_inventory[i].amount;
-	return "ok|{\"spots\":[" + out + "],\"have\":" + std::to_string(have) + "}";
+	return "ok|{\"spots\":[" + out + "],\"have\":" + std::to_string(have) + ",\"level\":" + std::to_string(sd->status.base_level) + "}";
 }
 
 std::string settings() {
@@ -399,7 +435,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		bool allowed = false;
 		if (verb == "go") {
 			in >> name;
-			allowed = can_visit(name);
+			allowed = can_visit(sd, name);
 		} else if (in >> seller && seller < std::size(SELLERS)) {
 			name = SELLERS[seller].map;
 			x = SELLERS[seller].x;
@@ -407,7 +443,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 			const int16 m = map_mapname2mapid(name.c_str());
 			allowed = m >= 0 && !map_getmapflag(m, MF_NOWARPTO) && map_search_freecell(nullptr, m, &x, &y, 2, 2, 1) != 0;
 		}
-		if (map_getmapflag(sd->m, MF_NOWARP))
+		if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
 			out = "err|Não é possível se teleportar deste mapa.";
 		else if (!allowed)
 			out = "err|Esse mapa não aceita teleporte.";

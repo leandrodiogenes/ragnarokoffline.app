@@ -30,7 +30,13 @@ sql() { printf '%s\n' "$1" | slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.
 echo "tabelas base: $(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ragnarok'")"
 
 MAPC=$(slim run -d --name midgard-test-map --network "$NET" --entrypoint sh ragnarokmac/rathena:20221005 -c 'sleep 1800' | tr -d '\r\n')
-slim exec midgard-build cat /src/rathena/map-server | slim exec -i "$MAPC" sh -c 'cat > /rathena/map-server-midgard && chmod +x /rathena/map-server-midgard'
+# O encadeamento exec|exec às vezes trava: passa por arquivo, sem símbolos de debug, com limite de tempo.
+BIN="$(mktemp)"
+for try in 1 2 3; do
+  timeout 60 env MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" exec midgard-build sh -c 'strip -o /tmp/map-test /src/rathena/map-server && gzip -1c /tmp/map-test' > "$BIN" && gzip -t "$BIN" 2>/dev/null     && timeout 60 env MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" exec -i "$MAPC" sh -c 'gzip -dc > /rathena/map-server-midgard && chmod +x /rathena/map-server-midgard' < "$BIN" && break
+  echo "transferência do binário falhou ($try)"
+done
+rm -f "$BIN"
 slim exec "$MAPC" sh -c 'test -s /rathena/map-server-midgard && head -c 4 /rathena/map-server-midgard | grep -q ELF'   || { echo "FALHA: binário do map-server não chegou ao container de teste (rode build-test.sh)"; exit 1; }
 {
   for k in login_server char_server map_server ipban_db log_db; do
@@ -108,6 +114,8 @@ OnInit:
 	end;
 }
 NPC
+# Taxas do servidor do jogo, para as listas de drop saírem iguais.
+grep -E "^item_rate" "$DATA/state/conf/battle_conf.txt" | tr -d "" | slim exec -i "$MAPC" sh -c 'cat >> /rathena/conf/import/battle_conf.txt'
 # Cash Shop com um item, para a regra de caixas da reciclagem (selftest.cpp).
 cat <<'YML' | slim exec -i "$MAPC" sh -c 'cat > /rathena/db/import/item_cash.yml'
 Header:
@@ -122,7 +130,7 @@ YML
 # NPC do teste in-game (test-item-npc.txt): aqui só valida sintaxe e carga.
 slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/midgard_item.txt && echo "npc: npc/test/midgard_item.txt" >> /rathena/conf/import/map_conf.txt' < "$HERE/test-item-npc.txt"
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
-slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_' | cut -c1-600 | head -4000" | sed 's/^/  [5] /'
+slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|Midgard|MidgardTest|midgard_' | cut -c1-9000 | head -4000" | sed 's/^/  [5] /'
 bad=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' | grep -vE 'MGT' | head -15")
 if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi
 echo "  eventos test.*:$(sql "SELECT GROUP_CONCAT(CONCAT(event_type,'|',source,'|',char_id,'|',payload) SEPARATOR ' ; ') FROM midgard_event WHERE event_type LIKE 'test.%'")"
