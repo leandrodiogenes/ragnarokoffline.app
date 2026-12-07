@@ -10,7 +10,8 @@
 // O client chama a cada 8 s; ele conta as cópias e tira as travadas (só ele conhece as travas):
 //   @recui <req> auto get | on <0|1> | set <item> <gatilho> <manter> <ativa> <com afixos> <escopo> | del <item>
 //                            -> ok|{"on","rules":[[item,gatilho,manter,ativa,afixos,escopo,tem regra no Auto Sell/Store]],"log"}
-//   @recui <req> auto list   -> ok|{"token":"a...","items":[[idx, item, ganho, carta, qtd possível]]}; depois sel e go
+//   @recui <req> auto list   -> ok|{"token":"a...","items":[[idx, item, ganho, carta, qtd possível]],
+//                               "touched":[idx alterados no lugar]}; depois sel e go
 // Nunca entra: protegido, refinado, quebrado, com regra no Auto Sell/Store, sem origem válida, ou equipamento já
 // alterado no lugar (Oficina, Selo...: `midgard_item_touched`), que pode estar sem afixo só por um momento.
 // Números em midgard_config, módulo 'recycling' (ver recycling.cpp).

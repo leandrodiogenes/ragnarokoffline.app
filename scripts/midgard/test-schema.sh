@@ -108,6 +108,17 @@ OnInit:
 	end;
 }
 NPC
+# Cash Shop com um item, para a regra de caixas da reciclagem (selftest.cpp).
+cat <<'YML' | slim exec -i "$MAPC" sh -c 'cat > /rathena/db/import/item_cash.yml'
+Header:
+  Type: ITEM_CASH_DB
+  Version: 1
+Body:
+  - Tab: New
+    Items:
+      - Item: Old_Blue_Box
+        Price: 100
+YML
 # NPC do teste in-game (test-item-npc.txt): aqui só valida sintaxe e carga.
 slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/midgard_item.txt && echo "npc: npc/test/midgard_item.txt" >> /rathena/conf/import/map_conf.txt' < "$HERE/test-item-npc.txt"
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1

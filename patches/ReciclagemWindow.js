@@ -26,7 +26,7 @@ const AUTO_MS = 8000;     // mesmo ritmo do Auto Sell e do Auto Store
 const WHY = {
 	lock: 'Travado (Alt+clique na mochila destrava)', equip: 'Equipado', switch: 'Na troca rápida', fav: 'Favorito', rent: 'Alugado', bound: 'Vinculado',
 	grade: 'Tem grade', costume: 'Visual', card: 'Tem carta, Selo ou encantamento', refine: 'Refino alto', enchant: 'Encantamento ou carta fora do álbum',
-	origin: 'Veio de loja, Cash Shop, Mercado, NPC ou GM', unknown: 'Origem desconhecida', zero: 'Sem valor de reciclagem'
+	origin: 'Veio de loja, Cash Shop, Mercado, NPC, GM ou de uma caixa vendida', unknown: 'Origem desconhecida', zero: 'Sem valor de reciclagem'
 };
 
 const win = new GUIComponent('ReciclagemWindow', css);
@@ -42,7 +42,7 @@ const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
-let batchArmed = null;
+let batchArmed = null, touched = new Set();   // touched: índices do client com item já alterado na Oficina, Selo...
 let rules = new Map(), editing = null;   // regras da automática por id; { id, item } no editor
 let auto = null, autoGid = 0, autoBusy = false, autoDirty = true;   // ajustes da automática deste personagem
 let loading = null, dirty = false, timer = null, hookedUI = null;
@@ -194,6 +194,8 @@ async function autoTick() {
 		if (!auto?.on || !autoDirty) return;
 		autoDirty = false;
 		const raw = JSON.parse(await request('auto list')), parts = [], groups = new Map();
+		touched = new Set((raw.touched || []).map(i => i + INDEX));
+		if (win.__active && tab === 'auto' && touched.size) draw();
 		for (const [i, id, gain, isCard, qty] of raw.items) {
 			const item = bag(i + INDEX);
 			// O client precisa ver o mesmo item, sem trava e sem afixo que peça atenção.
@@ -276,9 +278,33 @@ function ruleButton(id, isCard) {
 	button.addEventListener('click', event => { event.preventDefault(); openEditor(id, isCard); });
 	return button;
 }
+/** O que a regra encontra na mochila agora e por que o resto fica de fora. */
+function ruleStock(rule) {
+	if (!data) return '';
+	let ready = 0, total = 0;
+	const out = new Map(), skip = (why, n) => out.set(why, (out.get(why) || 0) + n);
+	for (const l of data.locked) if (l.item?.ITID === rule.id) { total += l.item.count || 1; skip((WHY[l.why] || l.why).toLowerCase(), l.item.count || 1); }
+	for (const row of data.rows) {
+		if (row.item.ITID !== rule.id) continue;
+		total += row.count;
+		const tiers = row.card ? [] : affixesOf(row.item).map(tierOf);
+		if (row.card) {
+			const hold = Math.min(row.count, row.missing);
+			if (hold) skip('para o álbum', hold);
+			ready += row.count - hold;
+		} else if (touched.has(row.index)) skip('já alterado na Oficina', 1);
+		else if (row.item.RefiningLevel) skip('refinado', 1);
+		else if (row.item.IsDamaged) skip('quebrado', 1);
+		else if (tiers.some(t => t !== 1 && t !== 2)) skip('afixo raro ou épico', 1);
+		else if (tiers.length && !rule.affix) skip('com afixo', 1);
+		else ready++;
+	}
+	if (!total) return 'Nenhuma cópia na mochila';
+	return `Na mochila: ${fmt(total)}, ${plural(ready, 'conta para a regra', 'contam para a regra')}${out.size ? `. Fora: ${[...out].map(([why, n]) => `${fmt(n)} ${why}`).join('; ')}` : ''}`;
+}
 function autoItem(id) {
 	const line = el('div', 'rc-row'), name = el('div', 'rc-name', itemName(plainItem(id))), rule = rules.get(id);
-	if (rule) name.append(el('small', rule.blocked ? 'warn' : rule.active ? 'rule' : '', ruleText(rule)));
+	if (rule) name.append(el('small', rule.blocked ? 'warn' : rule.active ? 'rule' : '', ruleText(rule)), el('small', '', ruleStock(rule)));
 	line.append(ItemSlot.create(plainItem(id)), name, ruleButton(id));
 	if (rule) {
 		const remove = el('button', '', 'Remover');

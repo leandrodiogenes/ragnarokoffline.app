@@ -7,6 +7,7 @@
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
 
+#include "../cashshop.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../mapreg.hpp"
@@ -149,6 +150,23 @@ void midgard_selftest() {
 	value.text = "0:0:0";
 	check("regra do Auto Sell criada", mod_store::target("auto-sell", mod_store::SCOPE_CHAR, sd, target, error) && mod_store::set(target, "autosell.rule.4001", value, error));
 	autolist("vazio (Auto Sell tem regra, mesmo pausada)");
+	// Conteúdo de caixa: vale se a caixa não se compra em NPC nem no Cash Shop.
+	t_itemid sold = 0;
+	for (const auto& tab : cash_shop_db)
+		for (const auto& c : tab.second->items)
+			if (sold == 0 && itemdb_search(c->nameid)->maxchance != -1)
+				sold = c->nameid;
+	itemdb_search(12107)->maxchance = -1;
+	Sql_QueryStr(mmysql_handle, ("INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"
+		" (3001,1201,'script',12623,'item',NOW()),(3002,1201,'script',12107,'item',NOW()),(3003,1201,'script'," + std::to_string(sold) + ",'item',NOW())").c_str());
+	for (int32 i = 0; i < 12; ++i)
+		put(i, 0, 0, 0);
+	for (int32 i = 1; i <= 3; ++i)
+		put(i, 1201, 1, 3000 + i);
+	put(4, 1201, 1, 2005);
+	cmd("42 auto set 1201 0 0 1 0 2");
+	ShowInfo("MGT caixa do Cash Shop usada no teste: %u\n", sold);
+	autolist("so o 1 (caixa 12623); 2 = caixa de NPC, 3 = Cash Shop; touched = 4");
 	cmd("43 auto del 1201");
 	cmd("44 auto get");
 }

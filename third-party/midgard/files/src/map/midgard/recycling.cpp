@@ -21,6 +21,7 @@
 #include <common/timer.hpp>
 
 #include "../autocaca/autoitens.hpp"
+#include "../cashshop.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -69,13 +70,27 @@ int32 dust_of(uint16 level) {
 		: level >= 50 ? cfg("dust_50", 2) : cfg("dust_1", 1);
 }
 
+/// Caixa cujo conteúdo recicla: qualquer uma que não se compre em loja de NPC nem no Cash Shop.
+bool box_ok(int32 box) {
+	if (box >= 55000 && box <= 55005)  // chests de equipamento do arpg
+		return true;
+	const std::shared_ptr<item_data> id = box > 0 ? item_db.find(static_cast<t_itemid>(box)) : nullptr;
+	if (id == nullptr || id->maxchance == -1)  // -1 = vendida por NPC
+		return false;
+	for (const auto& tab : cash_shop_db)
+		for (const std::shared_ptr<s_cash_item>& sold : tab.second->items)
+			if (sold->nameid == id->nameid)
+				return false;
+	return true;
+}
+
 /// 100, o percentual da origem desconhecida, ou 0 (não recicla).
 int32 origin_pct(const s_origin_row* o) {
 	if (o == nullptr)
 		return std::min(100, cfg("unknown_pct", 50));
 	if (o->origin == "mob_drop" || o->origin == "mvp" || o->origin == "steal")
 		return 100;
-	if (o->origin == "script" && (o->detail == "AffixForge_Drops" || (o->detail == "item" && o->ref >= 55000 && o->ref <= 55005)))
+	if (o->origin == "script" && (o->detail == "AffixForge_Drops" || (o->detail == "item" && box_ok(o->ref))))
 		return 100;
 	return 0;
 }
@@ -401,6 +416,7 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 	batch.token = "a" + std::to_string(++g_token) + "x" + std::to_string(gettick() % 100000);
 	// Só o que tem regra ativa e passa nas proteções; origem, álbum e itens alterados são lidos para esses.
 	std::vector<uint64> uids;
+	std::vector<std::pair<int32, uint64>> slots;
 	std::map<t_itemid, bool> allowed;
 	if (pc_readregistry(sd, reg("MG_RAUTO")) != 0)
 		for (const auto& [id, r] : read_rules(sd))
@@ -425,8 +441,10 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 		}
 		if (e.card)
 			cards = true;
-		else
+		else {
 			uids.push_back(it.unique_id);
+			slots.emplace_back(i, it.unique_id);
+		}
 		batch.items.emplace(i, e);
 	}
 	flush_item_origins();
@@ -461,7 +479,11 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 			+ (e.card ? "1," : "0,") + std::to_string(qty) + "]";
 		++b;
 	}
-	const std::string out = "ok|{\"token\":\"" + batch.token + "\",\"items\":[" + items + "]}";
+	std::string altered;
+	for (const auto& [i, uid] : slots)
+		if (touched.count(uid))
+			altered += (altered.empty() ? "" : ",") + std::to_string(i);
+	const std::string out = "ok|{\"token\":\"" + batch.token + "\",\"items\":[" + items + "],\"touched\":[" + altered + "]}";
 	if (!batch.items.empty())
 		g_batches[key] = std::move(batch);
 	ui_reply(fd, req, out);
