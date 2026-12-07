@@ -2,7 +2,7 @@
 #ReciclagemWindow{position:relative;color:#e6ebe4;background:linear-gradient(#252d27,#191e1a);border:1px solid #7da282;border-radius:8px;box-shadow:0 12px 32px #000b;font:12px Arial,sans-serif;overflow:hidden}
 #ReciclagemWindow *{box-sizing:border-box}
 [hidden]{display:none!important}
-button,input{font:inherit;color:#e6ebe4;background:#2f3a32;border:1px solid #586b5c;border-radius:5px;padding:6px 10px}
+button,input,select{font:inherit;color:#e6ebe4;background:#2f3a32;border:1px solid #586b5c;border-radius:5px;padding:6px 10px}
 button{cursor:pointer}
 button:hover:enabled{background:#3e4d42;border-color:#9cc7a2}
 button:disabled{opacity:.5;cursor:default}
@@ -14,6 +14,9 @@ button.on,.rc-yes,.rc-go:enabled,.rc-help-done{background:#2f7a45;border-color:#
 .rc-balance b{font-size:17px;margin-left:5px;color:#f5d38b}.rc-balance small{margin-left:auto;color:#a9b8ab}
 .rc-tabs{display:flex;gap:4px;padding:0 12px 6px}
 .rc-search{margin-left:auto;width:150px}
+.rc-filters{display:flex;gap:18px;align-items:center;min-height:30px;padding:0 12px 6px;color:#a9b8ab}
+.rc-plain-box{display:flex;gap:6px;align-items:center;cursor:pointer}.rc-plain{width:16px;height:16px;margin:0;accent-color:#4fae6a}
+.rc-hidden-note{color:#f5c26b}
 .rc-body{height:360px;overflow:auto;margin:0 12px;background:#141815;border:1px solid #3d4a40;border-radius:6px}
 .rc-row{display:flex;align-items:center;gap:10px;min-height:46px;padding:4px 10px;border-top:1px solid #263029}
 .rc-row:first-child{border-top:0}

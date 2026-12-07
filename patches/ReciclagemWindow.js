@@ -34,7 +34,7 @@ icon.render = () => '<button title="Central de Reciclagem"><svg viewBox="0 0 24 
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null }, 1.0);
+const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false }, 1.0);
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
@@ -175,10 +175,23 @@ function drawTotal() {
 	$('.rc-total').textContent = !s.units ? 'Nada marcado' : over ? `${fmt(s.units)} itens: o limite por vez é ${fmt(data.max)}` : `${plural(s.units, 'item', 'itens')}: ${gains(s)}`;
 	$('.rc-go').disabled = busy || !s.units || over;
 }
-function visible() {
+const affixes = row => affixesOf(row.item).length;
+const byName = (a, b) => itemName(a.item).localeCompare(itemName(b.item), 'pt-BR') || a.index - b.index;
+const SORTS = {
+	bag: (a, b) => a.index - b.index,
+	name: byName,
+	high: (a, b) => (b.gain || 0) - (a.gain || 0) || byName(a, b),
+	low: (a, b) => (a.gain || 0) - (b.gain || 0) || byName(a, b),
+	affix: (a, b) => affixes(a) - affixes(b) || byName(a, b)
+};
+/** Busca e "Só sem afixos" (carta não tem afixo, então sempre passa). */
+function passes(row) {
 	const text = $('.rc-search').value.trim().toLowerCase();
+	return (!prefs.plain || !affixes(row)) && (!text || itemName(row.item).toLowerCase().includes(text));
+}
+function visible() {
 	const list = !data ? [] : tab === 'locked' ? data.locked.filter(r => r.item) : data.rows.filter(r => r.card === (tab === 'card'));
-	return text ? list.filter(r => itemName(r.item).toLowerCase().includes(text)) : list;
+	return list.filter(passes).sort(SORTS[prefs.sort] || SORTS.bag);
 }
 function drawRow(row) {
 	const lock = tab === 'locked', line = el(lock ? 'div' : 'label', 'rc-row'), name = el('div', 'rc-name', itemName(row.item));
@@ -224,9 +237,12 @@ function draw() {
 		b.textContent = { gear: 'Equipamentos', card: 'Cartas', locked: 'Protegidos' }[b.dataset.tab] + n;
 	});
 	if (data) { $('.rc-dust').textContent = fmt(data.dust); $('.rc-card').textContent = fmt(data.card); }
+	$('.rc-sort').value = SORTS[prefs.sort] ? prefs.sort : 'bag';
+	$('.rc-plain').checked = !!prefs.plain;
+	$('.rc-plain-box').hidden = tab === 'card';
 	const rows = visible(), top = $('.rc-body').scrollTop;
 	$('.rc-body').replaceChildren(...(rows.length ? rows.map(drawRow)
-		: [el('div', 'rc-empty', !data ? 'Sem dados da mochila.' : $('.rc-search').value ? 'Nenhum item com esse nome.' : tab === 'locked' ? 'Nenhum item protegido.' : 'Nada para reciclar aqui. Veja a aba Protegidos.')]));
+		: [el('div', 'rc-empty', !data ? 'Sem dados da mochila.' : $('.rc-search').value || (prefs.plain && tab !== 'card') ? 'Nenhum item com esta busca ou filtro.' : tab === 'locked' ? 'Nenhum item protegido.' : 'Nada para reciclar aqui. Veja a aba Protegidos.')]));
 	$('.rc-body').scrollTop = top;
 	$('.rc-safe').disabled = tab === 'locked' || !rows.length;
 	drawTotal();
@@ -253,6 +269,9 @@ async function confirm() {
 	draw();
 	if (!s.units) { setMessage('Os itens marcados foram travados ou saíram da mochila.', 'error'); return; }
 	$('.rc-confirm-text').textContent = `${plural(s.units, 'item', 'itens')} por ${gains(s)}.`;
+	const hidden = data.rows.filter(r => picks.has(r.index) && !passes(r)).length, note = $('.rc-hidden-note');
+	note.hidden = !hidden;
+	note.textContent = `Inclui ${plural(hidden, 'item marcado que a busca ou o filtro está escondendo', 'itens marcados que a busca ou o filtro está escondendo')}.`;
 	$('.rc-warn').replaceChildren(...s.warn.map(r => el('div', '', `${itemName(r.item)}: ${r.warn.join(', ')}`)));
 	$('.rc-confirm').hidden = false;
 	$('.rc-cancel').focus();
@@ -291,6 +310,8 @@ win.init = function () {
 	$('.rc-help-done').addEventListener('click', () => { $('.rc-help-back').hidden = true; });
 	$('.rc-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.rc-search').addEventListener('input', draw);
+	$('.rc-sort').addEventListener('change', event => { prefs.sort = event.target.value; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
+	$('.rc-plain').addEventListener('change', event => { prefs.plain = event.target.checked; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
 	$('.rc-safe').addEventListener('click', () => { if (data && !busy) pickSafe(); });
 	$('.rc-clear').addEventListener('click', () => { if (!busy) { picks.clear(); draw(); } });
 	$('.rc-go').addEventListener('click', () => { if (data && !busy) confirm(); });
