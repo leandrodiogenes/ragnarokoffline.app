@@ -10,7 +10,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { isLocked, lockedVersion, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
+import { followLock, isLocked, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import html from './CartasWindow.html?raw';
@@ -58,7 +58,7 @@ function shape(raw) {
 	const gear = raw.gear.map(([i, uid, id, slots, equip, weapon, loc, cards, tiers, refine]) => {
 		const index = i + INDEX, real = equip ? worn(index) : bag(index);
 		const item = real?.ITID === id ? real : { ITID: id, IsIdentified: 1, RefiningLevel: refine, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
-		return { uid, id, index, slots, equip, weapon, loc, cards, tiers, item, locked: real ? (equip ? lockedVersion(real) : isLocked(real)) : false };
+		return { uid, id, index, slots, equip, weapon, loc, cards, tiers, item, real: real?.ITID === id ? real : null, locked: !!(real?.ITID === id && followLock(real)) };
 	}).sort((a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR'));
 	const cards = raw.cards.map(([i, id, count, loc, tier, missing]) => ({ id, count, loc, tier, missing, locked: !!bag(i + INDEX) && isLocked(bag(i + INDEX)) }));
 	return { ...raw, gear, cards, auto: new Set(raw.auto) };
@@ -118,8 +118,8 @@ function hookInventory() {
 }
 
 // ---------------------------------------------------------------- operações
-function confirm(title, text, line, done, warn = '') {
-	pending = { line, done };
+function confirm(items, title, text, line, done, warn = '') {
+	pending = { items, line, done };
 	$('.ct-confirm-title').textContent = title;
 	$('.ct-confirm-text').textContent = text;
 	$('.ct-warn').textContent = warn;
@@ -128,28 +128,34 @@ function confirm(title, text, line, done, warn = '') {
 }
 async function run() {
 	if (busy || !pending) return;
-	const { line, done } = pending;
+	const { line, done, items } = pending;
+	const locks = items.filter(g => g.real).map(g => [followLock(g.real), g]);
 	pending = null; busy = true;
 	$('.ct-confirm').hidden = true;
 	setMessage('Aplicando…');
 	let message = done, tone = 'good';
-	try { await request(line); slot = -1; moving = false; } catch (error) { message = error.message; tone = 'error'; }
+	try {
+		await request(line);
+		slot = -1; moving = false;
+		await new Promise(done => setTimeout(done, 80));   // o item volta para a mochila ou para o corpo
+		for (const [follow, g] of locks) { const now = g.equip ? worn(g.index) || bag(g.index) : bag(g.index); if (follow && now) follow(now); }
+	} catch (error) { message = error.message; tone = 'error'; }
 	busy = false;
 	if (win.__active) refresh(message, tone);
 }
 const autoWarn = ids => ids.some(id => data.auto.has(id)) ? 'Atenção: esta carta tem regra no Auto Sell, Auto Store ou na reciclagem automática. De volta à mochila, ela pode sair de lá sozinha.' : '';
 function askInsert(gear, c) {
-	confirm('Inserir esta carta?', `${itemName(card(c.id))} em ${itemName(gear.item)}. É grátis; tirar depois custa ${fmt(cost(c.tier))} de Card Essence.`,
+	confirm([gear], 'Inserir esta carta?', `${itemName(card(c.id))} em ${itemName(gear.item)}. É grátis; tirar depois custa ${fmt(cost(c.tier))} de Card Essence.`,
 		`ins ${key(gear)} ${slot} ${c.id}`, 'Carta inserida.', c.missing && c.count <= c.missing ? `O álbum ainda pede ${fmt(c.missing)} desta carta.` : '');
 }
 function askRemove(gear, slots) {
 	const ids = slots.map(k => gear.cards[k]), price = slots.reduce((n, k) => n + cost(gear.tiers[k]), 0);
-	confirm(slots.length > 1 ? 'Remover todas as cartas?' : 'Remover esta carta?', `${ids.map(id => itemName(card(id))).join(', ')}, de ${itemName(gear.item)}. Custa ${fmt(price)} de Card Essence.`,
+	confirm([gear], slots.length > 1 ? 'Remover todas as cartas?' : 'Remover esta carta?', `${ids.map(id => itemName(card(id))).join(', ')}, de ${itemName(gear.item)}. Custa ${fmt(price)} de Card Essence.`,
 		`rem ${key(gear)} ${slots.reduce((m, k) => m | 1 << k, 0)} ${price}`, `${slots.length > 1 ? 'Cartas removidas' : 'Carta removida'}: −${fmt(price)} Card Essence.`, autoWarn(ids));
 }
 function askMove(gear, target) {
 	const price = cost(gear.tiers[slot]);
-	confirm('Transferir esta carta?', `${itemName(card(gear.cards[slot]))}, de ${itemName(gear.item)} para ${itemName(target.item)}. Custa ${fmt(price)} de Card Essence.`,
+	confirm([gear, target], 'Transferir esta carta?', `${itemName(card(gear.cards[slot]))}, de ${itemName(gear.item)} para ${itemName(target.item)}. Custa ${fmt(price)} de Card Essence.`,
 		`mov ${key(gear)} ${slot} ${price} ${key(target)} ${free(target)}`, `Carta transferida: −${fmt(price)} Card Essence.`);
 }
 
@@ -167,7 +173,7 @@ function drawGear() {
 	const top = $('.ct-gear').scrollTop;
 	$('.ct-gear').replaceChildren(...(rows.length ? rows.map(g => {
 		const row = el('button', `ct-row${g.uid === picked ? ' on' : ''}`), name = el('div', 'ct-name', itemName(g.item)), used = g.tiers.filter(Boolean).length;
-		name.append(el('small', g.locked ? 'warn' : '', `${g.equip ? 'Vestido · ' : ''}${used} de ${g.slots} ${g.slots === 1 ? 'vaga' : 'vagas'}${g.locked ? ' · travado' : ''}`));
+		name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${used} de ${g.slots} ${g.slots === 1 ? 'vaga' : 'vagas'}${g.locked ? ' · travado' : ''}`));
 		row.append(ItemSlot.create(g.item), name);
 		row.addEventListener('click', () => { picked = g.uid; slot = -1; moving = false; draw(); });
 		return row;
@@ -184,7 +190,7 @@ function drawCards(gear) {
 	}) : [el('div', 'ct-empty', 'Nenhuma carta da mochila cabe neste equipamento.')])];
 }
 function drawTargets(gear) {
-	const list = data.gear.filter(g => g !== gear && !g.locked && free(g) >= 0 && fits(g, data.locs[gear.cards[slot]]));
+	const list = data.gear.filter(g => g !== gear && free(g) >= 0 && fits(g, data.locs[gear.cards[slot]]));
 	return [el('h4', '', 'Transferir para'), ...(list.length ? list.map(g => {
 		const row = el('div', 'ct-row'), name = el('div', 'ct-name', itemName(g.item));
 		name.append(el('small', '', g.equip ? 'Vestido' : 'Na mochila'));
@@ -198,20 +204,19 @@ function drawDetail() {
 	const head = el('h3');
 	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
 	const out = [head];
-	if (gear.locked) out.push(el('p', 'ct-warn', `Item travado. ${gear.equip ? 'Tire do corpo e destrave' : 'Destrave'} com Alt+clique na mochila para mexer nas cartas.`));
 	for (let k = 0; k < gear.slots; k++) {
 		const id = gear.cards[k], tier = gear.tiers[k], line = el('div', `ct-row ct-slot${slot === k ? ' on' : ''}`);
 		if (!id) {
 			const name = el('div', 'ct-name', 'Vaga livre');
-			line.append(el('span', 'ct-blank'), name, button('Escolher carta', () => { slot = slot === k ? -1 : k; moving = false; draw(); }, gear.locked || busy));
+			line.append(el('span', 'ct-blank'), name, button('Escolher carta', () => { slot = slot === k ? -1 : k; moving = false; draw(); }, busy));
 		} else {
 			const name = el('div', 'ct-name', itemName(card(id)));
 			name.append(el('small', '', tier ? `${TIERS[tier]} · ${fmt(cost(tier))} de Card Essence` : 'Encantamento ou Selo: não pode sair'));
 			line.append(ItemSlot.create(card(id)), name);
 			if (tier) {
 				const poor = data.card < cost(tier), why = poor ? 'Card Essence insuficiente' : '';
-				line.append(button('Transferir', () => { moving = !(moving && slot === k); slot = moving ? k : -1; draw(); }, gear.locked || busy || poor, why),
-					button('Remover', () => askRemove(gear, [k]), gear.locked || busy || poor, why));
+				line.append(button('Transferir', () => { moving = !(moving && slot === k); slot = moving ? k : -1; draw(); }, busy || poor, why),
+					button('Remover', () => askRemove(gear, [k]), busy || poor, why));
 			}
 		}
 		out.push(line);
@@ -219,9 +224,9 @@ function drawDetail() {
 	const all = gear.tiers.map((t, k) => t ? k : -1).filter(k => k >= 0);
 	if (all.length > 1) {
 		const price = all.reduce((n, k) => n + cost(gear.tiers[k]), 0);
-		out.push(button(`Remover todas (${fmt(price)})`, () => askRemove(gear, all), gear.locked || busy || data.card < price, data.card < price ? 'Card Essence insuficiente' : ''));
+		out.push(button(`Remover todas (${fmt(price)})`, () => askRemove(gear, all), busy || data.card < price, data.card < price ? 'Card Essence insuficiente' : ''));
 	}
-	if (slot >= 0 && !gear.locked) out.push(...(moving ? drawTargets(gear) : gear.cards[slot] ? [] : drawCards(gear)));
+	if (slot >= 0) out.push(...(moving ? drawTargets(gear) : gear.cards[slot] ? [] : drawCards(gear)));
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
 	box.scrollTop = top;

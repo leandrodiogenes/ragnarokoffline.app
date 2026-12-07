@@ -9,18 +9,19 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { isLocked, lockedVersion, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
+import { followLock, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { LEVELS, SHADOW, climb, step } from './ForjaConta.js';
-import { SELLERS, WAYS } from './ForjaFontes.js';
+import { LEVELS, SHADOW, climb, step, tries } from './ForjaConta.js';
+import { GROUPS, SELLERS, WAYS } from './ForjaFontes.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
 const CMD = 'forgeui';
 const TIERS = ['', 'T1 (nível 1 a 30)', 'T2 (31 a 60)', 'T3 (61 a 99)', 'T4 (100 a 150)', 'T5 (151 a 199)', 'T6 (200 ou mais)', 'Shadow'];
 const pct = n => `${(n / 10).toLocaleString('pt-BR')}%`;   // o servidor manda décimos de 1%
+const GRADES = ['sem grade', 'D', 'C', 'B', 'A'];
 const NEAR = 15;          // níveis acima do personagem; mesmo valor do NEAR_LEVEL em forge.cpp
 const INDEX = 2;          // índice do client = servidor + 2
 
@@ -32,7 +33,7 @@ icon.render = () => '<button title="Forja"><svg viewBox="0 0 24 24" fill="none" 
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('ForjaWindow', { x: 300, y: 90, hotkey: null, filter: 'all', near: true }, 1.0);
+const prefs = Preferences.get('ForjaWindow', { x: 300, y: 90, hotkey: null, filter: 'all', near: true, tab: 'refine' }, 1.0);
 prefs.near ??= true;
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, dirty = false, timer = null, hookedUI = null;
@@ -56,14 +57,18 @@ const bag = index => quiet(() => Inventory.getItemByIndex(index));
 const worn = index => quiet(() => Equipment.getUI().getWorn(index));   // scripts/mochila/cartas.py
 
 function shape(raw) {
-	const gear = raw.gear.map(([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust, tier, ores]) => {
-		const index = i + INDEX, real = equip ? worn(index) : bag(index);
-		const item = real?.ITID === id ? real : { ITID: id, IsIdentified: 1, RefiningLevel: refine, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
-		return { uid, id, index, ores, equip, refine, chance, failures, inc, ore, zeny, dust, tier, item, locked: real ? (equip ? lockedVersion(real) : isLocked(real)) : false };
-	}).sort((a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR'));
-	return { ...raw, gear };
+	const make = grade => ([i, uid, id, equip, refine, cards, chance, failures, inc, ore, zeny, dust, tier, ores, min = 0]) => {
+		const index = i + INDEX, found = equip ? worn(index) : bag(index), real = found?.ITID === id ? found : null;
+		const item = real || { ITID: id, IsIdentified: 1, RefiningLevel: refine, enchantgrade: grade ? tier : 0, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
+		return { uid, id, index, ores, equip, refine, chance, failures, inc, ore, zeny, dust, tier, min, grade, item, real, locked: !!(real && followLock(real)) };
+	};
+	const sort = (a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR');
+	return { ...raw, refine: raw.gear.map(make(false)).sort(sort), grade: raw.grades.map(make(true)).sort(sort) };
 }
-const current = () => data?.gear.find(g => g.uid === picked) || null;
+/** Itens da aba aberta (Refino ou Grade). */
+const gears = () => data?.[prefs.tab === 'grade' ? 'grade' : 'refine'] || [];
+const current = () => gears().find(g => g.uid === picked) || null;
+const goal = g => g.grade ? `grade ${GRADES[g.tier + 1]}` : `+${g.refine + 1}`;
 
 async function refresh() {
 	const mine = ++epoch;
@@ -75,7 +80,7 @@ async function refresh() {
 		if (mine !== epoch) return;
 		if (!data) setMessage('');
 		data = shape(raw);
-		if (!current()) picked = '';
+		if (![...data.refine, ...data.grade].some(g => g.uid === picked)) picked = '';
 	} catch (error) {
 		if (mine !== epoch) return;
 		setMessage(error.message, 'error');
@@ -114,28 +119,43 @@ async function refine() {
 	draw();
 	const name = itemName(plain(gear.id));
 	try {
-		const r = await request(`try ${gear.uid} ${gear.id} ${gear.refine} ${gear.failures} ${gear.chance} ${gear.dust} ${gear.zeny} ${gear.ores}`);
-		log.unshift({ uid: gear.uid, hit: r.hit, text: r.hit ? `${name} subiu para +${r.refine} (${pct(gear.chance)})` : `${name}: falhou em +${gear.refine + 1} (${pct(gear.chance)})` });
+		const follow = gear.real && followLock(gear.real);
+		const r = await request(`${gear.grade ? 'gtry' : 'try'} ${gear.uid} ${gear.id} ${gear.refine} ${gear.failures} ${gear.chance} ${gear.dust} ${gear.zeny} ${gear.ores}${gear.grade ? ` ${gear.tier}` : ''}`);
+		if (r.hit && follow) {
+			await new Promise(done => setTimeout(done, 80));   // o item volta para a mochila ou para o corpo
+			const now = gear.equip ? worn(gear.index) || bag(gear.index) : bag(gear.index);
+			if (now) follow(now);
+		}
+		const got = gear.grade ? `grade ${GRADES[r.grade]}` : `+${r.refine}`;
+		log.unshift({ uid: gear.uid, grade: gear.grade, hit: r.hit, text: r.hit ? `${name} subiu para ${got} (${pct(gear.chance)})` : `${name}: falhou em ${goal(gear)} (${pct(gear.chance)})` });
 		log = log.slice(0, 200);
-		setMessage(r.hit ? `Sucesso! ${name} agora é +${r.refine}.` : 'Falhou. O item está intacto e a próxima chance aumentou.', r.hit ? 'good' : '');
+		setMessage(r.hit ? `Sucesso! ${name} agora é ${got}.${gear.grade ? ' O refino voltou para +0.' : ''}` : 'Falhou. O item está intacto e a próxima chance aumentou.', r.hit ? 'good' : '');
 	} catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
 	if (win.__active) await refresh();
 }
 
+/** Grade custa caro e zera o refino: cada tentativa é confirmada. */
+function askGrade(gear) {
+	$('.fj-confirm-title').textContent = `Tentar ${goal(gear)}?`;
+	$('.fj-confirm-text').textContent = `${itemName(gear.item)}: ${pct(gear.chance)} de chance. Gasta ${fmt(gear.ores)}x ${itemName(plain(gear.ore))}, ${fmt(gear.dust)} de Essence Dust e ${fmt(gear.zeny)} zeny.`;
+	$('.fj-confirm').hidden = false;
+	$('.fj-confirm-no').focus();
+}
+
 // ---------------------------------------------------------------- desenho
 function drawGear() {
 	const text = $('.fj-search').value.trim().toLowerCase();
-	const rows = (data?.gear || []).filter(g => (prefs.filter === 'all' || (prefs.filter === 'worn' && g.equip) || (prefs.filter === 'bag' && !g.equip) || (prefs.filter === 'count' && g.failures))
+	const rows = gears().filter(g => (prefs.filter === 'all' || (prefs.filter === 'worn' && g.equip) || (prefs.filter === 'bag' && !g.equip) || (prefs.filter === 'count' && g.failures))
 		&& (!text || itemName(g.item).toLowerCase().includes(text)));
 	const top = $('.fj-gear').scrollTop;
 	$('.fj-gear').replaceChildren(...(rows.length ? rows.map(g => {
 		const row = el('button', `fj-row${g.uid === picked ? ' on' : ''}`), name = el('div', 'fj-name', itemName(g.item));
-		name.append(el('small', g.locked ? 'warn' : '', `${g.equip ? 'Vestido · ' : ''}+${g.refine} → +${g.refine + 1}: ${pct(g.chance)}${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
+		name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.grade ? `+${g.refine}, ${GRADES[g.tier]} → ${goal(g)}` : `+${g.refine} → +${g.refine + 1}`}: ${g.refine < g.min ? `precisa de +${g.min}` : pct(g.chance)}${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
 		row.append(ItemSlot.create(g.item), name);
 		row.addEventListener('click', () => { picked = g.uid; draw(); });
 		return row;
-	}) : [el('div', 'fj-empty', data ? 'Nenhum equipamento refinável neste filtro.' : 'Sem dados.')]));
+	}) : [el('div', 'fj-empty', data ? prefs.tab === 'grade' ? 'Nenhum equipamento aceita grade neste filtro. Só armas nível 5 e armaduras nível 2 que o jogo libera.' : 'Nenhum equipamento refinável neste filtro.' : 'Sem dados.')]));
 	$('.fj-gear').scrollTop = top;
 }
 function costRow(label, have, need, item = null) {
@@ -147,9 +167,9 @@ function costRow(label, have, need, item = null) {
 function drawDetail() {
 	const gear = current(), box = $('.fj-right');
 	if (!gear) { box.replaceChildren(el('div', 'fj-empty', 'Escolha um equipamento à esquerda. Aqui o refino nunca quebra nem reduz.')); return; }
-	const head = el('h3'), next = el('div', 'fj-next'), meter = el('div', 'fj-meter'), fill = el('i'), button = el('button', 'fj-go', busy ? 'Refinando…' : `Refinar para +${gear.refine + 1}`);
+	const head = el('h3'), next = el('div', 'fj-next'), meter = el('div', 'fj-meter'), fill = el('i'), button = el('button', 'fj-go', busy ? 'Refinando…' : gear.grade ? `Tentar ${goal(gear)}` : `Refinar para +${gear.refine + 1}`);
 	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
-	next.append(`+${gear.refine}`, el('i', '', '→'), `+${gear.refine + 1}`);
+	next.append(gear.grade ? GRADES[gear.tier] : `+${gear.refine}`, el('i', '', '→'), gear.grade ? GRADES[gear.tier + 1] : `+${gear.refine + 1}`);
 	fill.style.width = `${gear.chance / 10}%`;
 	meter.append(fill);
 	const more = gear.chance >= 1000 ? 1 : gear.inc ? Math.ceil((1000 - gear.chance) / gear.inc) + 1 : 0;
@@ -157,13 +177,13 @@ function drawDetail() {
 	const costs = [costRow(itemName(plain(gear.ore)), ore, gear.ores, plain(gear.ore)), costRow('Zeny', data.zeny, gear.zeny)];
 	costs[0].append(btn('Como conseguir?', () => openSource(gear.ore)));
 	if (gear.dust) costs.push(costRow('Essence Dust', data.dust, gear.dust));
-	button.disabled = busy || gear.locked || ore < gear.ores || data.zeny < gear.zeny || data.dust < gear.dust;
-	button.addEventListener('click', refine);
+	button.disabled = busy || gear.refine < gear.min || ore < gear.ores || data.zeny < gear.zeny || data.dust < gear.dust;
+	button.addEventListener('click', () => gear.grade ? askGrade(gear) : refine());
 	const out = [head, next, el('div', 'fj-chance', `${pct(gear.chance)} de chance`), meter,
-		el('div', 'fj-note', gear.chance >= 1000 ? `Faixa ${TIERS[gear.tier]}. Sucesso garantido.` : `Faixa ${TIERS[gear.tier]}. Cada falha soma ${pct(gear.inc)}. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
-	if (gear.locked) out.push(el('div', 'fj-note warn', `Item travado. ${gear.equip ? 'Tire do corpo e destrave' : 'Destrave'} com Alt+clique na mochila para refinar.`));
+		el('div', 'fj-note', gear.chance >= 1000 ? `${gear.grade ? '' : `Faixa ${TIERS[gear.tier]}. `}Sucesso garantido.` : `${gear.grade ? '' : `Faixa ${TIERS[gear.tier]}. `}Cada falha soma ${pct(gear.inc)}. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
+	if (gear.grade) out.push(el('div', `fj-note${gear.refine < gear.min ? ' bad' : ' warn'}`, gear.refine < gear.min ? `Esta grade exige refino +${gear.min}; o item está +${gear.refine}.` : 'Se subir de grade, o refino volta para +0.'));
 	out.push(button);
-	const mine = log.filter(l => l.uid === gear.uid).slice(0, 30);
+	const mine = log.filter(l => l.uid === gear.uid && l.grade === gear.grade).slice(0, 30);
 	if (mine.length) {
 		const list = el('div', 'fj-log');
 		list.append(...mine.map(l => el('div', l.hit ? 'good' : '', l.text)));
@@ -193,10 +213,10 @@ async function openSource(id, back = false) {
 	try { raw = await request(`src ${id}`); } catch (error) { body.replaceChildren(el('p', 'bad', error.message)); return; }
 	if (trail.at(-1) !== id) return;
 	const out = [el('p', '', `Na mochila: ${fmt(raw.have)}.`)], ways = WAYS[id] || [];
-	for (const group of ['ore', 'eden']) {
+	for (const group of Object.keys(GROUPS)) {
 		const list = ways.filter(w => (w.group || 'ore') === group);
 		if (!list.length) continue;
-		out.push(el('h4', '', group === 'ore' ? 'No vendedor de minérios' : 'No mercado do Eden'));
+		out.push(el('h4', '', GROUPS[group]));
 		for (const w of list) {
 			const line = el('div', 'fj-way'), price = w.zeny ? `${fmt(w.zeny)} zeny` : '';
 			line.append(el('b', '', w.items.length ? 'Trocar' : 'Comprar'));
@@ -273,6 +293,7 @@ function closeSource() { trail = []; $('.fj-source').hidden = true; }
 const KINDS = { armor1: 'Armadura nível 1', armor2: 'Armadura nível 2', weapon4: 'Arma nível 4', weapon5: 'Arma nível 5' };
 const TIER_FIELDS = [['tier', 'Chance %', 1, 1000], ['tzeny', 'Zeny %', 0, 10000], ['tore', 'Minérios por tentativa', 1, 1000], ['tdust', 'Dust %', 0, 10000]];
 const LEVEL_FIELDS = [['base', 'Chance base %', 0, 100], ['inc', 'Soma por falha %', 0, 100], ['ore', 'Minérios (x)', 1, 1000], ['dust', 'Dust', 0, 100000]];
+const GRADE_FIELDS = [['gmin', 'Refino mínimo', 0, 20], ['gbase', 'Chance base %', 0, 100], ['ginc', 'Soma por falha %', 0, 100], ['gjewel', 'Joias', 0, 1000], ['gdust', 'Dust', 0, 1000000], ['gzeny', 'Zeny', 0, 999999999]];
 let config = null;   // { now, def, native, edit, kind }
 /** A janela cresce com o painel aberto, para os campos e a prévia aparecerem juntos. */
 function showConfig(on) {
@@ -287,10 +308,10 @@ async function openConfig() {
 	showConfig(true);
 }
 const wrong = ([, , low, high], v) => !Number.isInteger(v) || v < low || v > high;
-const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS])].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
+const invalid = () => [...TIER_FIELDS.map(f => [f, SHADOW]), ...LEVEL_FIELDS.map(f => [f, LEVELS]), ...GRADE_FIELDS.map(f => [f, 4])].some(([f, n]) => Array.from({ length: n }, (_, i) => config.edit[`${f[0]}_${i + 1}`]).some(v => wrong(f, v)));
 const changes = () => Object.keys(config.edit).filter(k => config.edit[k] !== config.now[k]);
 function field(f, n) {
-	const key = `${f[0]}_${n}`, input = el('input');
+	const key = `${f[0]}_${n}`, input = el('input', f[3] > 999999 ? 'big' : '');
 	Object.assign(input, { type: 'number', min: f[2], max: f[3], value: config.edit[key] });
 	const paint = () => { input.classList.toggle('changed', config.edit[key] !== config.now[key]); input.classList.toggle('wrong', wrong(f, config.edit[key])); };
 	input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
@@ -309,6 +330,10 @@ function drawPreview() {
 	$('.fj-config-save').disabled = bad || !changes().length;
 	$('.fj-config-message').textContent = bad ? 'Corrija os valores em vermelho.' : '';
 	if (bad) return;
+	$('.fj-grade-preview').replaceChildren(grid(['Grade', 'Tentativas', 'Joias', 'Dust', 'Zeny'], [1, 2, 3, 4].map(g => {
+		const c = config.edit, t = tries(Math.min(1000, c[`gbase_${g}`] * 10), c[`ginc_${g}`] * 10);
+		return [GRADES[g], `${t.mean.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} (máx. ${n(t.max)})`, ...['gjewel', 'gdust', 'gzeny'].map(k => n(c[`${k}_${g}`] * t.mean))];
+	})));
 	box.replaceChildren(grid(['Faixa', '1ª tentativa de +10', 'Tentativas até +10', 'Dust até +10', 'Minérios até +10', 'Zeny até +10', 'Dust +10 a +15', 'Minérios +10 a +15', 'Zeny +10 a +15'], TIERS.slice(1).map((label, i) => {
 		const tier = i + 1, zeny = config.native[tier === SHADOW ? 'shadow' : config.kind], a = climb(config.edit, tier, 0, 10, zeny), b = tier === SHADOW ? null : climb(config.edit, tier, 10, 15, zeny);
 		return [label, pct(step(config.edit, tier, 10).chance), `${n(a.mean)} (máx. ${n(a.max)})`, n(a.dust), n(a.ore), n(a.zeny), ...(b ? [n(b.dust), n(b.ore), n(b.zeny)] : ['não passa de +10', '', ''])];
@@ -323,10 +348,14 @@ function drawConfig() {
 	levels.open = !!$('.fj-config-body details')?.open;
 	levels.append(summary, el('p', '', 'Vale para todas as faixas, antes dos percentuais acima. Base 100% é sempre garantida.'),
 		grid(['Refino', ...LEVEL_FIELDS.map(f => f[1])], Array.from({ length: LEVELS }, (_, i) => [`+${i + 1}`, ...LEVEL_FIELDS.map(f => field(f, i + 1))])));
+	const grades = el('details');
+	grades.open = !!$('.fj-config-body details:last-child')?.open;
+	grades.append(el('summary', '', 'Grade (D, C, B, A)'), grid(['Grade', ...GRADE_FIELDS.map(f => f[1])], [1, 2, 3, 4].map(g => [GRADES[g], ...GRADE_FIELDS.map(f => field(f, g))])),
+		el('h4', '', 'Prévia: gasto médio para subir'), el('div', 'fj-grade-preview'));
 	$('.fj-config-body').replaceChildren(
 		grid(['Faixa do item', ...TIER_FIELDS.map(f => f[1])], TIERS.slice(1).map((label, i) => [label, ...TIER_FIELDS.map(f => field(f, i + 1))])),
 		el('p', 'fj-note', 'Zeny % é sobre a tabela do jogo; Dust % e minérios, sobre a curva abaixo. 100 = sem mudança.'),
-		el('h4', '', 'Prévia'), pick, el('div', 'fj-preview'), levels);
+		el('h4', '', 'Prévia'), pick, el('div', 'fj-preview'), levels, grades);
 	drawPreview();
 }
 async function saveConfig() {
@@ -351,6 +380,7 @@ async function saveConfig() {
 function draw() {
 	if (!win.__active) return;
 	$('.fj-filter').value = prefs.filter;
+	root().querySelectorAll('.fj-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (prefs.tab === 'grade' ? 'grade' : 'refine')));
 	$('.fj-admin').hidden = !data?.admin;
 	if (data) { $('.fj-dust').textContent = fmt(data.dust); $('.fj-zeny').textContent = fmt(data.zeny); }
 	drawGear();
@@ -365,9 +395,10 @@ win.openFor = async function (item) {
 	if (!this.__active) this.append();
 	if (busy) return;
 	prefs.filter = 'all';
+	prefs.tab = 'refine';
 	$('.fj-search').value = '';
 	await refresh();
-	const gear = data?.gear.find(g => g.index === item.index && g.id === item.ITID);
+	const gear = data?.refine.find(g => g.index === item.index && g.id === item.ITID);
 	if (gear) { picked = gear.uid; draw(); root().querySelector('.fj-gear .on')?.scrollIntoView({ block: 'nearest' }); }
 	else if (data) setMessage(`${itemName(item)} não pode ser refinado aqui. Veja os limites em "?".`, 'error');
 };
@@ -381,6 +412,9 @@ win.init = function () {
 	$('.fj-help-done').addEventListener('click', () => { $('.fj-help-back').hidden = true; });
 	$('.fj-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.fj-recycle').addEventListener('click', () => UIManager.getComponent('ReciclagemWindow').openTab('gear'));
+	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); }));
+	$('.fj-confirm-no').addEventListener('click', () => { $('.fj-confirm').hidden = true; });
+	$('.fj-confirm-yes').addEventListener('click', () => { $('.fj-confirm').hidden = true; refine(); });
 	$('.fj-admin').addEventListener('click', openConfig);
 	$('.fj-config-cancel').addEventListener('click', () => showConfig(false));
 	$('.fj-config-default').addEventListener('click', () => { config.edit = { ...config.def }; drawConfig(); });
@@ -399,6 +433,7 @@ win.onAppend = function () { hookInventory(); draw(); if (dirty) changed(2500); 
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (!$('.fj-help-back').hidden) $('.fj-help-back').hidden = true;
+	else if (!$('.fj-confirm').hidden) $('.fj-confirm').hidden = true;
 	else if (!$('.fj-source').hidden) closeSource();
 	else if (!$('.fj-config').hidden) showConfig(false);
 	else this.close();

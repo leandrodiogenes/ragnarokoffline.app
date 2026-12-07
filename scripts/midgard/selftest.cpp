@@ -299,5 +299,36 @@ void midgard_selftest() {
 	forge("89 cfg");
 	forge("90 go prontera");
 	forge("91 go naoexiste");
-	forge("92 npc 8");
+	forge("92 npc 12");
+
+	// ---- Grade (DEC-14): arco nv 5 gradável (700024), joia D = 1000325
+	for (int32 i = 0; i < 12; ++i)
+		put(i, 0, 0, 0);
+	put(0, 700024, 1, 7001);
+	put(1, 1000325, 3, 0);
+	item& bow = sd->inventory.u.items_inventory[0];
+	bow.refine = 8;
+	bow.card[0] = 4399;
+	bow.card[3] = 59901;
+	bow.option[0].id = 1;
+	sd->status.zeny = 100000000;
+	pc_setaccountreg(sd, dust_var, 250);
+	midgard::set_config_int("refine", "gbase_1", 0, "teste");
+	midgard::set_config_int("refine", "ginc_1", 100, "teste");
+	auto jewels = []() { return static_cast<int32>(sd->inventory.u.items_inventory[1].amount); };
+	forge("100 list");
+	forge("101 gtry 7001 700024 8 0 0 100 500000 1 0");
+	check("grade: refino baixo recusado", jewels() == 3 && sd->status.zeny == 100000000);
+	bow.refine = 11;
+	forge("102 gtry 7001 700024 11 0 0 100 500000 1 0");
+	check("grade: falha preserva tudo e cobra", bow.enchantgrade == 0 && bow.refine == 11 && bow.card[0] == 4399 && jewels() == 2 && pc_readaccountreg(sd, dust_var) == 150);
+	forge("103 gtry 7001 700024 11 0 0 100 500000 1 0");
+	check("grade: pedido repetido nao cobra", jewels() == 2 && pc_readaccountreg(sd, dust_var) == 150);
+	forge("104 gtry 7001 700024 11 1 1000 100 500000 1 0");
+	check("grade: sobe, zera o refino e mantem cartas, Selo e afixo", bow.enchantgrade == 1 && bow.refine == 0 && bow.card[0] == 4399 && bow.card[3] == 59901 && bow.option[0].id == 1 && jewels() == 1);
+	forge("105 list");
+	put(2, 1201, 1, 7002);
+	sd->inventory.u.items_inventory[2].refine = 15;
+	forge("106 gtry 7002 1201 15 0 600 100 500000 1 0");
+	check("grade: item comum recusado", sd->inventory.u.items_inventory[2].enchantgrade == 0 && jewels() == 1);
 }

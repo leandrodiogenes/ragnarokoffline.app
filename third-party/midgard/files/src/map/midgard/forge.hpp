@@ -1,11 +1,14 @@
-// Midgard -- Forja, refino seguro (DEC-13). Falha nunca quebra nem reduz: soma chance na próxima tentativa.
+// Midgard -- Forja: refino (DEC-13) e grade (DEC-14) seguros. Falha nunca quebra nem reduz: soma chance na próxima tentativa.
 // Índices do servidor; o client soma 2.
 //   @forgeui <req> list
 //     -> ok|{"dust":n,"zeny":n,"ore":{minério:qtd},
-//            "gear":[[idx,"uid",item,vestido em,refino,[c0..c3],chance,falhas,incremento,minério,zeny,dust,faixa,qtd de minério]],"admin":0|1}
+//            "gear":[[idx,"uid",item,vestido em,refino,[c0..c3],chance,falhas,incremento,minério,zeny,dust,faixa,qtd de minério]],
+//            "grades":[[igual, com grade atual no lugar da faixa, e refino mínimo no fim]],"admin":0|1}
 //   @forgeui <req> try <uid> <item> <refino> <falhas> <chance> <dust> <zeny> <qtd de minério>
 //     -> ok|{"hit":0|1,"refine":n,"failures":n}. Se refino, falhas ou custo não baterem, nada acontece:
 //        repetir um pedido não cobra duas vezes.
+//   @forgeui <req> gtry <uid> <item> <refino> <falhas> <chance> <dust> <zeny> <qtd de joia> <grade atual>
+//     -> ok|{"hit","refine","failures","grade"}. Subir de grade zera o refino, como no nativo.
 //   @forgeui <req> src <item>
 //     -> ok|{"spots":[[mapa,chance média por abate em 0,001%,monstros no mapa,dá para teleportar,
 //                     [[monstro,nível,chance em 0,001%,qtd,"nome"]]]],"have":n,"level":nível do personagem}
@@ -19,7 +22,8 @@
 // nível com base 100% é garantido em qualquer faixa.
 // Contador em `midgard_enhancement`, por unique_id; vale só para o próximo nível.
 // midgard_config, módulo 'refine': base_<nível>, inc_<nível>, dust_<nível>, ore_<nível> (nível alvo, 1 a 20) e, por faixa
-// (1 a 7): tier_ (chance %), tzeny_ (% do zeny nativo), tdust_ (% do dust), tore_ (minérios por tentativa).
+// (1 a 7): tier_ (chance %), tzeny_ (% do zeny nativo), tdust_ (% do dust), tore_ (minérios por tentativa). Grade alvo (1 D a 4 A): gmin_ (refino),
+// gbase_, ginc_ (%), gjewel_, gdust_, gzeny_. A joia é a do enchantgrade.yml.
 
 #ifndef MIDGARD_FORGE_HPP
 #define MIDGARD_FORGE_HPP

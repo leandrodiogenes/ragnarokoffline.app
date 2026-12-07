@@ -1,4 +1,4 @@
-// Midgard -- Forja, refino seguro (DEC-13). Ver forge.hpp.
+// Midgard -- Forja: refino (DEC-13) e grade (DEC-14) seguros. Ver forge.hpp.
 
 #include "forge.hpp"
 
@@ -50,6 +50,12 @@ constexpr s_curve CURVE[MAX_REFINE + 1] = {
 	{ 3, 3, 150 }, { 2, 2, 150 },                                  // +19 e +20
 };
 
+/// Grade alvo: refino mínimo, chance base, soma por falha, joias, dust e zeny por tentativa.
+struct s_grade {
+	int32 min, base, inc, jewels, dust, zeny;
+};
+constexpr s_grade GRADES[MAX_ENCHANTGRADE + 1] = { {}, { 9, 60, 10, 1, 100, 500000 }, { 10, 40, 8, 1, 200, 1000000 }, { 11, 20, 5, 1, 400, 2000000 }, { 11, 10, 5, 2, 800, 4000000 } };
+
 /// Percentual aplicado à chance: 1–30, 31–60, 61–99, 100–150, 151–199, 200+ e shadow.
 constexpr int32 TIERS[8] = { 0, 150, 130, 115, 100, 85, 70, 80 };
 
@@ -61,7 +67,11 @@ int32 tier_of(const item_data& id) {
 struct s_count {
 	int32 target = 0, failures = 0;
 };
-std::map<uint64, s_count> g_counts;
+using t_counts = std::map<uint64, s_count>;
+t_counts g_refine, g_grade;
+const char* mode_of(const t_counts& counts) {
+	return &counts == &g_grade ? "grade" : "refine";
+}
 
 struct s_step {
 	int32 target = 0, chance = 0, inc = 0, failures = 0, dust = 0, tier = 0, ores = 1;
@@ -84,6 +94,21 @@ bool known_key(const std::string& key, int64& fallback, int64& low, int64& high)
 		fallback = name == "base" ? CURVE[n].base : name == "inc" ? CURVE[n].inc : name == "dust" ? CURVE[n].dust : 1;
 		return true;
 	}
+	if (name.size() > 1 && name[0] == 'g') {
+		if (n < 1 || n > MAX_ENCHANTGRADE)
+			return false;
+		const s_grade& g = GRADES[n];
+		const struct { const char* name; int64 fallback, low, high; } fields[] = { { "gmin", g.min, 0, MAX_REFINE }, { "gbase", g.base, 0, 100 }, { "ginc", g.inc, 0, 100 },
+			{ "gjewel", g.jewels, 0, 1000 }, { "gdust", g.dust, 0, 1000000 }, { "gzeny", g.zeny, 0, 999999999 } };
+		for (const auto& f : fields)
+			if (name == f.name) {
+				fallback = f.fallback;
+				low = f.low;
+				high = f.high;
+				return true;
+			}
+		return false;
+	}
 	if (n < 1 || n > 7 || (name != "tier" && name != "tzeny" && name != "tdust" && name != "tore"))
 		return false;
 	low = name == "tier" || name == "tore" ? 1 : 0;
@@ -101,14 +126,14 @@ int64 dust_reg() {
 }
 
 /// Lê do SQL os contadores que ainda não estão na memória.
-bool load_counts(const std::vector<uint64>& uids) {
+bool load_counts(t_counts& counts, const std::vector<uint64>& uids) {
 	std::string in;
 	for (const uint64 uid : uids)
-		if (uid != 0 && !g_counts.count(uid))
+		if (uid != 0 && !counts.count(uid))
 			in += (in.empty() ? "" : ",") + std::to_string(uid);
 	if (in.empty())
 		return true;
-	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT `unique_id`, `target`, `failures` FROM `midgard_enhancement` WHERE `mode` = 'refine' AND `unique_id` IN (" + in + ")").c_str())) {
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT `unique_id`, `target`, `failures` FROM `midgard_enhancement` WHERE `mode` = '" + std::string(mode_of(counts)) + "' AND `unique_id` IN (" + in + ")").c_str())) {
 		Sql_ShowDebug(mmysql_handle);
 		return false;
 	}
@@ -121,8 +146,8 @@ bool load_counts(const std::vector<uint64>& uids) {
 	}
 	Sql_FreeResult(mmysql_handle);
 	for (const uint64 uid : uids)
-		if (uid != 0 && !g_counts.count(uid))
-			g_counts[uid] = found.count(uid) ? found[uid] : s_count{};
+		if (uid != 0 && !counts.count(uid))
+			counts[uid] = found.count(uid) ? found[uid] : s_count{};
 	return true;
 }
 
@@ -143,9 +168,37 @@ bool next_step(item& it, const item_data* id, s_step& s) {
 	s.dust = (cfg("dust", s.target) * cfg("tdust", s.tier) + 99) / 100;
 	const int32 pct = cfg("tier", s.tier), base = cfg("base", s.target);
 	s.inc = cfg("inc", s.target) * pct / 10;
-	const auto n = g_counts.find(it.unique_id);
-	s.failures = n != g_counts.end() && n->second.target == s.target ? n->second.failures : 0;
+	const auto n = g_refine.find(it.unique_id);
+	s.failures = n != g_refine.end() && n->second.target == s.target ? n->second.failures : 0;
 	s.chance = base >= 100 ? 1000 : static_cast<int32>(std::min<int64>(1000, base * pct / 10 + static_cast<int64>(s.failures) * s.inc));
+	return true;
+}
+
+/// A próxima grade. Só itens que o jogo já aceita (Gradable: arma nv 5, armadura nv 2). Refino baixo não impede de listar.
+bool next_grade(item& it, const item_data* id, s_step& s, int32& min_refine) {
+	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0 || it.equipSwitch != 0
+		|| !id->flag.gradable || it.enchantgrade >= MAX_ENCHANTGRADE)
+		return false;
+	const std::shared_ptr<s_enchantgrade> db = enchantgrade_db.find(id->type);
+	if (db == nullptr)
+		return false;
+	const auto level = db->levels.find(id->type == IT_WEAPON ? id->weapon_level : id->armor_level);
+	if (level == db->levels.end())
+		return false;
+	const auto now = level->second.find(static_cast<e_enchantgrade>(it.enchantgrade));
+	if (now == level->second.end() || now->second->options.empty())
+		return false;
+	s.target = it.enchantgrade + 1;
+	s.tier = it.enchantgrade;
+	s.ore = now->second->options.begin()->second->item;
+	s.ores = cfg("gjewel", s.target);
+	s.dust = cfg("gdust", s.target);
+	s.zeny = cfg("gzeny", s.target);
+	s.inc = cfg("ginc", s.target) * 10;
+	min_refine = cfg("gmin", s.target);
+	const auto n = g_grade.find(it.unique_id);
+	s.failures = n != g_grade.end() && n->second.target == s.target ? n->second.failures : 0;
+	s.chance = static_cast<int32>(std::min<int64>(1000, cfg("gbase", s.target) * 10 + static_cast<int64>(s.failures) * s.inc));
 	return true;
 }
 
@@ -156,20 +209,30 @@ std::string list(map_session_data* sd) {
 		if (id != nullptr && (id->type == IT_WEAPON || id->type == IT_ARMOR || id->type == IT_SHADOWGEAR))
 			uids.push_back(std::strtoull(item_uid(sd, i).c_str(), nullptr, 10));
 	}
-	if (!load_counts(uids))
+	if (!load_counts(g_refine, uids) || !load_counts(g_grade, uids))
 		return "err|Não consegui ler os contadores; veja o log do servidor.";
 	std::string gear, ore;
 	std::map<t_itemid, int32> ores;
-	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
-		item& it = sd->inventory.u.items_inventory[i];
-		s_step s;
-		if (!next_step(it, sd->inventory_data[i], s))
-			continue;
+	std::string grades;
+	auto row = [&](std::string& out, int32 i, const item& it, const s_step& s) {
 		ores[s.ore] = 0;
-		gear += (gear.empty() ? "[" : ",[") + std::to_string(i) + ",\"" + std::to_string(it.unique_id) + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.equip) + ","
+		out += (out.empty() ? "[" : ",[") + std::to_string(i) + ",\"" + std::to_string(it.unique_id) + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.equip) + ","
 			+ std::to_string(it.refine) + ",[" + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + "," + std::to_string(it.card[3]) + "],"
 			+ std::to_string(s.chance) + "," + std::to_string(s.failures) + "," + std::to_string(s.inc) + "," + std::to_string(s.ore) + "," + std::to_string(s.zeny) + ","
-			+ std::to_string(s.dust) + "," + std::to_string(s.tier) + "," + std::to_string(s.ores) + "]";
+			+ std::to_string(s.dust) + "," + std::to_string(s.tier) + "," + std::to_string(s.ores);
+	};
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		item& it = sd->inventory.u.items_inventory[i];
+		s_step refine, grade;
+		int32 min_refine = 0;
+		if (next_step(it, sd->inventory_data[i], refine)) {
+			row(gear, i, it, refine);
+			gear += "]";
+		}
+		if (next_grade(it, sd->inventory_data[i], grade, min_refine)) {
+			row(grades, i, it, grade);
+			grades += "," + std::to_string(min_refine) + "]";
+		}
 	}
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
 		const auto o = ores.find(sd->inventory.u.items_inventory[i].nameid);
@@ -178,33 +241,39 @@ std::string list(map_session_data* sd) {
 	}
 	for (const auto& [id, n] : ores)
 		ore += (ore.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(n);
-	return "ok|{\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"gear\":[" + gear + "],\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1}" : "0}");
+	return "ok|{\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"gear\":[" + gear + "],\"grades\":[" + grades + "],\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1}" : "0}");
 }
 
-std::string attempt(map_session_data* sd, std::istringstream& in) {
+std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 	static const char* const CHANGED = "err|O item mudou ou não pode ser tirado do corpo agora. Nada foi gasto.";
 	uint64 uid = 0;
 	t_itemid nameid = 0;
-	int32 refine = -1, failures = -1, chance = -1, dust = -1, ores = -1;
+	t_counts& counts = grade ? g_grade : g_refine;
+	int32 refine = -1, failures = -1, chance = -1, dust = -1, ores = -1, old_grade = -1, min_refine = 0;
 	int64 zeny = -1;
 	in >> uid >> nameid >> refine >> failures >> chance >> dust >> zeny >> ores;
+	if (grade)
+		in >> old_grade;
 	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
 	s_step s;
-	if (i < 0 || !load_counts({ uid }))
+	if (i < 0 || !load_counts(counts, { uid }))
 		return CHANGED;
 	item& it = sd->inventory.u.items_inventory[i];
 	const item_data* id = sd->inventory_data[i];
-	if (it.nameid != nameid || it.refine != refine || !next_step(it, id, s) || s.failures != failures || s.chance != chance || s.dust != dust || s.zeny != zeny || s.ores != ores || !can_reequip(sd, i))
+	if (it.nameid != nameid || it.refine != refine || !(grade ? next_grade(it, id, s, min_refine) && it.enchantgrade == old_grade : next_step(it, id, s)) || s.failures != failures || s.chance != chance || s.dust != dust || s.zeny != zeny || s.ores != ores || !can_reequip(sd, i))
 		return CHANGED;
 	const int64 balance = pc_readaccountreg(sd, dust_reg());
-	const int16 ore = pc_search_inventory(sd, s.ore);
-	if (ore < 0 || sd->inventory.u.items_inventory[ore].amount < s.ores)
-		return "err|Falta o minério. Nada foi gasto.";
+	if (it.refine < min_refine)
+		return "err|Esta grade exige refino +" + std::to_string(min_refine) + ". Nada foi gasto.";
+	const int16 ore = s.ores > 0 ? pc_search_inventory(sd, s.ore) : -1;
+	if (s.ores > 0 && (ore < 0 || sd->inventory.u.items_inventory[ore].amount < s.ores))
+		return grade ? "err|Falta a joia. Nada foi gasto." : "err|Falta o minério. Nada foi gasto.";
 	if (balance < s.dust)
 		return "err|Essence Dust insuficiente. Nada foi gasto.";
 	if (static_cast<int64>(sd->status.zeny) < s.zeny || (s.zeny > 0 && pc_payzeny(sd, s.zeny, LOG_TYPE_CONSUME) != 0))
 		return "err|Zeny insuficiente. Nada foi gasto.";
-	pc_delitem(sd, ore, s.ores, 0, 0, LOG_TYPE_CONSUME);
+	if (s.ores > 0)
+		pc_delitem(sd, ore, s.ores, 0, 0, LOG_TYPE_CONSUME);
 	if (s.dust > 0)
 		pc_setaccountreg(sd, dust_reg(), balance - s.dust);
 
@@ -214,41 +283,47 @@ std::string attempt(map_session_data* sd, std::istringstream& in) {
 		log_pick_pc(sd, LOG_TYPE_OTHER, -1, &it);
 		if (equip)
 			pc_unequipitem(sd, i, 2 | 4);  // 4 = não derruba a munição
-		it.refine = static_cast<char>(s.target);
+		if (grade) {
+			it.enchantgrade = static_cast<uint8>(s.target);
+			it.refine = 0;  // como no nativo (decisão do usuário, DEC-14)
+		} else
+			it.refine = static_cast<char>(s.target);
 		item_touched(uid);
 		clif_delitem(*sd, i, 1, 3);
 		log_pick_pc(sd, LOG_TYPE_OTHER, 1, &it);
 		clif_additem(sd, i, 1, 0);
 		if (equip && !pc_equipitem(sd, i, equip))
 			ShowWarning("Midgard: item %u (CID %u) não voltou para o corpo; ficou na mochila.\n", it.nameid, sd->status.char_id);
-		if (id->type == IT_WEAPON)
+		if (id->type == IT_WEAPON && !grade)
 			achievement_update_objective(sd, AG_ENCHANT_SUCCESS, 2, id->weapon_level, it.refine);
-		g_counts[uid] = {};
+		counts[uid] = {};
 	} else {
 		achievement_update_objective(sd, AG_ENCHANT_FAIL, 1, 1);
-		g_counts[uid] = { s.target, s.failures + 1 };
+		counts[uid] = { s.target, s.failures + 1 };
 	}
 	clif_misceffect(*sd, hit ? NOTIFYEFFECT_REFINE_SUCCESS : NOTIFYEFFECT_REFINE_FAILURE);
 
 	s_event e;
 	e.operation_id = new_operation_id("refine", sd->status.char_id);
-	e.event_type = "refine.attempt";
+	e.event_type = grade ? "grade.attempt" : "refine.attempt";
 	e.source = MODULE;
 	fill_actor(e, sd);
-	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"tier\":" + std::to_string(s.tier) + ",\"target\":" + std::to_string(s.target) + ",\"chance\":" + std::to_string(s.chance)
+	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"tier\":" + std::to_string(s.tier) + ",\"refine\":" + std::to_string(refine) + ",\"target\":" + std::to_string(s.target) + ",\"chance\":" + std::to_string(s.chance)
 		+ ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"ore\":" + std::to_string(s.ore) + ",\"ores\":" + std::to_string(s.ores) + ",\"zeny\":" + std::to_string(s.zeny)
 		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + "}";
-	const s_count& n = g_counts[uid];
-	e.after_sql = n.failures == 0 ? "DELETE FROM `midgard_enhancement` WHERE `mode` = 'refine' AND `unique_id` = " + std::to_string(uid)
-		: "INSERT INTO `midgard_enhancement` (`unique_id`, `mode`, `target`, `failures`, `updated_at`) VALUES (" + std::to_string(uid) + ", 'refine', " + std::to_string(n.target) + ", "
+	const s_count& n = counts[uid];
+	const std::string mode = mode_of(counts);
+	e.after_sql = n.failures == 0 ? "DELETE FROM `midgard_enhancement` WHERE `mode` = '" + mode + "' AND `unique_id` = " + std::to_string(uid)
+		: "INSERT INTO `midgard_enhancement` (`unique_id`, `mode`, `target`, `failures`, `updated_at`) VALUES (" + std::to_string(uid) + ", '" + mode + "', " + std::to_string(n.target) + ", "
 			+ std::to_string(n.failures) + ", UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `target` = VALUES(`target`), `failures` = VALUES(`failures`), `updated_at` = VALUES(`updated_at`)";
 	value_save(sd, std::move(e));
-	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + "}";
+	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + ",\"grade\":" + std::to_string(it.enchantgrade) + "}";
 }
 
 /// Vendedores de material (npc/re/merchants/refine.txt e mod eden-rework-2021). Mesma ordem do ForjaFontes.js.
 constexpr struct { const char* map; int16 x, y; } SELLERS[] = { { "prt_in", 63, 69 }, { "payon", 137, 178 }, { "morocc_in", 72, 32 }, { "alberta_in", 21, 63 },
-	{ "yuno_in01", 164, 27 }, { "ein_in01", 18, 82 }, { "lhz_in02", 281, 24 }, { "paramk", 53, 104 } };
+	{ "yuno_in01", 164, 27 }, { "ein_in01", 18, 82 }, { "lhz_in02", 281, 24 }, { "paramk", 53, 104 },
+	{ "paramk", 34, 184 }, { "grademk", 34, 184 }, { "morocc", 154, 55 }, { "lhz_in02", 105, 21 } };
 
 /// Mapa de monstros que aceita teleporte. GM com permissão vai a qualquer um, como no @warp.
 bool can_visit(map_session_data* sd, const std::string& name) {
@@ -355,7 +430,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 
 std::string settings() {
 	std::string now, def;
-	for (const char* name : { "base", "inc", "dust", "ore", "tier", "tzeny", "tdust", "tore" })
+	for (const char* name : { "base", "inc", "dust", "ore", "tier", "tzeny", "tdust", "tore", "gmin", "gbase", "ginc", "gjewel", "gdust", "gzeny" })
 		for (int32 n = 1; n <= MAX_REFINE; ++n) {
 			const std::string key = std::string(name) + "_" + std::to_string(n);
 			int64 fallback = 0, low = 0, high = 0;
@@ -441,7 +516,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 			x = SELLERS[seller].x;
 			y = SELLERS[seller].y;
 			const int16 m = map_mapname2mapid(name.c_str());
-			allowed = m >= 0 && !map_getmapflag(m, MF_NOWARPTO) && map_search_freecell(nullptr, m, &x, &y, 2, 2, 1) != 0;
+			allowed = m >= 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE)) && map_search_freecell(nullptr, m, &x, &y, 2, 2, 1) != 0;
 		}
 		if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
 			out = "err|Não é possível se teleportar deste mapa.";
@@ -454,13 +529,14 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 			return 0;
 		}
 	} else if (out.empty())
-		out = verb == "try" ? attempt(sd, in) : "err|Pedido desconhecido.";
+		out = verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }
 
 void forge_final() {
-	g_counts.clear();
+	g_refine.clear();
+	g_grade.clear();
 }
 
 }  // namespace midgard

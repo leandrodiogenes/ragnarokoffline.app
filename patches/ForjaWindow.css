@@ -11,6 +11,8 @@ button:disabled{opacity:.5;cursor:default}
 .fj-close{right:8px;font:20px Arial}.fj-help{right:39px;font:bold 15px Arial}
 .fj-top{display:flex;gap:18px;align-items:center;padding:8px 12px}
 .fj-top b{font-size:17px;margin-left:5px;color:#f5d38b}.fj-recycle{margin-left:auto}.fj-refresh{margin-left:-10px}
+.fj-tabs{display:flex;gap:4px;padding:0 12px 8px}.fj-tabs button{min-width:110px}
+.fj-box td input.big{width:100px}
 .fj-main{display:grid;grid-template-columns:330px 1fr;gap:10px;padding:0 12px;height:420px}
 .fj-left,.fj-right{display:flex;flex-direction:column;min-width:0;min-height:0}
 .fj-bar{display:flex;gap:6px;margin-bottom:6px}.fj-search{flex:1;min-width:0}.fj-filter{max-width:150px}
@@ -30,7 +32,7 @@ button.fj-row:hover:enabled{background:#2b2219}button.fj-row.on{background:#4d38
 .fj-cost{display:flex;align-items:center;gap:10px;min-height:40px;border-top:1px solid #302619}
 .fj-cost span{flex:1}.fj-cost b{white-space:nowrap;font-weight:normal;color:#9ad8a0}
 .fj-go{margin-top:14px;padding:10px;font-size:14px}
-.fj-go:enabled,.fj-help-done,.fj-config-save:enabled,.fj-source-done{background:#9c5a22;border-color:#eeb277;color:#fff;font-weight:bold}
+.fj-go:enabled,.fj-help-done,.fj-confirm-yes,.fj-tabs button.on,.fj-config-save:enabled,.fj-source-done{background:#9c5a22;border-color:#eeb277;color:#fff;font-weight:bold}
 .fj-log{margin-top:12px;color:#bfae9c;line-height:1.6}.fj-log .good{color:#9ad8a0}
 .fj-empty{padding:26px;text-align:center;color:#bfae9c;line-height:1.6}
 .fj-footer{display:flex;align-items:center;gap:14px;min-height:42px;padding:6px 12px;color:#bfae9c}

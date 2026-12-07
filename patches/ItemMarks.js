@@ -181,8 +181,31 @@ export function get(item) {
 
 export const isLocked = item => get(item) === 'lock';
 export const isTrash = item => get(item) === 'trash';
-/** Existe trava para esta versão exata, mesmo com a cópia vestida (aí `get` não responde)? */
-export const lockedVersion = item => store().lock[signature(item)] !== undefined;
+/**
+ * Trava que acompanha o item quando uma oficina muda a versão dele (refino, cartas, grade).
+ * Chame antes, com o item da mochila ou vestido; devolve null se esta cópia não está travada. Depois da
+ * mudança, chame a função devolvida com o item novo (mesmo índice): a trava sai da versão antiga e vai para a nova.
+ */
+export function followLock(item) {
+	const old = signature(item), n = store().lock[old], index = item?.index;
+	if (!old || n === undefined) return null;
+	const inBag = inInventory(item, old);
+	// Vestida: foi clicada nesta sessão, ou há mais travas do que cópias na mochila.
+	if (n !== ALL && !(inBag ? assigned('lock', old).has(index) : pickSet('lock', old).has(index) || copiesOf(old).length < n)) return null;
+	const gid = prefsGid;
+	return now => {
+		const sig = signature(now), p = store();
+		if (!sig || sig === old || gid !== prefsGid) return;
+		if (n !== ALL) {
+			// Valores absolutos: o gancho do removeItem pode já ter descontado a versão antiga.
+			if (n > 1) p.lock[old] = n - 1; else delete p.lock[old];
+			picked.lock.get(old)?.delete(index);
+		}
+		if (p.lock[sig] !== ALL) p.lock[sig] = n === ALL ? ALL : (p.lock[sig] || 0) + 1;
+		pickSet('lock', sig).add(index);
+		save();
+	};
+}
 
 /**
  * Se o item está travado, avisa no chat que `action` foi bloqueado e devolve
@@ -405,6 +428,6 @@ ${p}.content .item.mk-trash { border-color: #d77a6e !important; box-shadow: inse
 export const CSS = css('');
 export const ICONS = { lock: LOCK_SVG, trash: TRASH_SVG };
 
-const ItemMarks = { signature, get, isLocked, isTrash, refuse, lockedIds, autoSellLocks, toggleLock, toggleTrash, onChange, paint, paintAll, CSS, ICONS };
+const ItemMarks = { signature, get, isLocked, isTrash, refuse, followLock, lockedIds, autoSellLocks, toggleLock, toggleTrash, onChange, paint, paintAll, CSS, ICONS };
 globalThis.__itemMarks = ItemMarks;
 export default ItemMarks;

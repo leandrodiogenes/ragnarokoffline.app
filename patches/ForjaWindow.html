@@ -1,11 +1,13 @@
 <div id="ForjaWindow">
   <div class="fj-title"><b>Forja</b><button class="fj-help" title="Como funciona">?</button><button class="fj-close" title="Fechar (Esc)">×</button></div>
   <div class="fj-top"><span>Essence Dust <b class="fj-dust">0</b></span><span>Zeny <b class="fj-zeny">0</b></span><button class="fj-recycle" title="Abre a Central de Reciclagem">Reciclar equipamentos</button><button class="fj-admin" hidden title="Chances e custos por faixa">Configurar</button><button class="fj-refresh" title="Ler os itens de novo">↻</button></div>
+  <div class="fj-tabs"><button data-tab="refine">Refino</button><button data-tab="grade">Grade</button></div>
   <div class="fj-main">
     <div class="fj-left"><div class="fj-bar"><input class="fj-search" type="search" placeholder="Buscar equipamento"><select class="fj-filter"><option value="all">Todos</option><option value="worn">Vestidos</option><option value="bag">Na mochila</option><option value="count">Com chance acumulada</option></select></div><div class="fj-gear"></div></div>
     <div class="fj-right"></div>
   </div>
   <div class="fj-footer"><span class="fj-keys">Atalho: <button class="fj-key" title="Gravar a tecla que abre e fecha esta janela"></button><button class="fj-key-clear">Limpar</button></span><span class="fj-message" role="status"></span></div>
+  <div class="fj-over fj-confirm" hidden><div class="fj-box" role="dialog" aria-label="Confirmar grade"><h3 class="fj-confirm-title"></h3><p class="fj-confirm-text"></p><p class="warn">Se der certo, o refino volta para +0. Cartas, afixos e Selo continuam.</p><div class="fj-actions"><button class="fj-confirm-no">Cancelar</button><button class="fj-confirm-yes">Tentar</button></div></div></div>
   <div class="fj-over fj-source" hidden><div class="fj-box" role="dialog" aria-label="Como conseguir"><h3 class="fj-source-title"></h3><div class="fj-source-body"></div><div class="fj-actions"><button class="fj-source-back" hidden>Voltar</button><button class="fj-source-done">Fechar</button></div></div></div>
   <div class="fj-over fj-config" hidden><div class="fj-box fj-wide" role="dialog" aria-label="Configurar a Forja"><h3>Configurar a Forja</h3>
     <div class="fj-config-body"></div>
@@ -15,7 +17,8 @@
     <p><b>Cada falha aumenta a próxima chance</b>, até 100%. Esse acúmulo fica no item, mesmo no armazém ou com outro personagem, e zera quando ele sobe de nível.</p>
     <p><b>A chance depende do item:</b> quanto mais alto o nível exigido, mais difícil. As faixas são as mesmas dos chests T1 a T6; shadow tem a dele. Até o +4 é sempre garantido.</p>
     <p><b>Custo:</b> minério comum, zeny e, a partir do +5, Essence Dust, que vem da Central de Reciclagem. Use <b>Como conseguir?</b> ao lado do minério para ver onde ele cai ou é trocado.</p>
-    <p><b>Limite:</b> +20; equipamento shadow, +10. Item alugado, quebrado, visual ou na troca rápida não aparece. Item travado precisa ser destravado antes (Alt+clique na mochila).</p>
+    <p><b>Limite:</b> +20; equipamento shadow, +10. Item alugado, quebrado, visual ou na troca rápida não aparece. Item travado pode ser usado e continua travado.</p>
+    <p><b>Grade (D, C, B, A):</b> libera bônus extras do próprio item. Também nunca quebra e acumula chance, mas <b>subir de grade volta o refino para +0</b>. Só para armas nível 5 e armaduras nível 2 que o jogo aceita.</p>
     <p>Os refinadores dos NPCs continuam com as regras deles: lá o item ainda pode quebrar.</p>
     <div class="fj-actions"><button class="fj-help-done">Entendi</button></div></div></div>
 </div>
