@@ -1,8 +1,8 @@
-:host{width:980px}
+:host{width:980px;--sv-back:#2a2235;--sv-edge:#c8b0f0;--sv-text:#b9aecb;--sv-on:#7450a8;--sv-light:#4d3f63}
 #LegadoWindow{position:relative;color:#eee8dc;background:linear-gradient(#2d2538,#1a1621);border:1px solid #a48bd0;border-radius:8px;box-shadow:0 12px 32px #000b;font:12px Arial,sans-serif;overflow:hidden}
 #LegadoWindow *{box-sizing:border-box}
 [hidden]{display:none!important}
-button{font:inherit;color:#eee8dc;background:#41364f;border:1px solid #79659b;border-radius:5px;padding:6px 10px;cursor:pointer}
+button,input,select{font:inherit;color:#eee8dc;background:#41364f;border:1px solid #79659b;border-radius:5px;padding:6px 10px}button,select{cursor:pointer}
 button:hover:enabled{background:#54466a;border-color:#c8b0f0}button:disabled{opacity:.5;cursor:default}
 .lg-title{height:36px;display:flex;align-items:center;justify-content:center;background:linear-gradient(#574375,#2e2440);border-bottom:1px solid #79659b;cursor:move;font:bold 16px Georgia,serif;color:#f5ecff}
 .lg-close,.lg-help{position:absolute;top:5px;border-radius:50%;padding:0;width:25px;height:25px;line-height:21px}.lg-close{right:8px;font:20px Arial}.lg-help{right:39px;font:bold 15px Arial}
@@ -11,7 +11,7 @@ button:hover:enabled{background:#54466a;border-color:#c8b0f0}button:disabled{opa
 .lg-total{padding:4px 14px 10px;color:#9ad8a0;line-height:1.5}
 .lg-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:0 14px;max-height:72vh;overflow:auto}
 .lg-card{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 6px;text-align:center;background:#211b2b;border:1px solid #453a57;border-radius:6px}
-.lg-card.mine{border-color:#f5d38b}.lg-card canvas{width:100px;height:100px}.lg-card.none canvas{filter:brightness(.2)}
+.lg-card.mine{border-color:#f5d38b}.lg-art{padding:0;border-color:transparent;background:none}.lg-art canvas{display:block;width:110px;height:110px}.lg-card.none canvas{filter:brightness(.4)}
 .lg-card b{font:bold 13px Georgia,serif;color:#f5ecff}.lg-card small{color:#b9aecb}.lg-card .now{color:#9ad8a0}
 .lg-steps{display:flex;gap:3px;margin:2px 0}.lg-steps span{width:22px;padding:2px 0;border-radius:4px;background:#37303f;color:#8d849b;font:bold 11px Arial;cursor:help}
 .lg-steps .r1{background:#4d5a3c;color:#dcebc0}.lg-steps .r2{background:#5a4a35;color:#f0d6ae}.lg-steps .r3{background:#3f5f7c;color:#d7ecff}.lg-steps .r4{background:#8a6a18;color:#fff0c2}.lg-steps .r5{background:#8c3f74;color:#ffe0f5}

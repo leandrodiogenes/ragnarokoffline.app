@@ -12,6 +12,9 @@ def apply(root: Path, rb: Path):
     dst.mkdir(parents=True, exist_ok=True)
     for name in ("BestiarioWindow.js", "BestiarioWindow.html", "BestiarioWindow.css", "BestiarioConta.js", "MobSprite.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
+    viewer = rb / "src/UI/Components/SpriteViewer"   # também usado pelo Legado
+    viewer.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "patches/SpriteViewer.js", viewer / "SpriteViewer.js")
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
     for file, edits in {
         "src/Engine/MapEngine.js": [

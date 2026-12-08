@@ -5,8 +5,9 @@
  */
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
+import { paintSheet } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 
-export const ACTIONS = ['Parado', 'Andando', 'Atacando', 'Apanhando', 'Morrendo', 'Especial 1', 'Especial 2', 'Especial 3'];
+const ACTIONS = ['Parado', 'Andando', 'Atacando', 'Apanhando', 'Morrendo', 'Especial 1', 'Especial 2', 'Especial 3'];
 
 const cache = new Map();   // monstro -> Promise<{ spr, act } | null>
 const load = path => new Promise(resolve => { try { Client.loadFile(path, data => resolve(data || null), () => resolve(null)); } catch (_e) { resolve(null); } });
@@ -20,11 +21,11 @@ export function loadMob(id) {
 	}
 	return cache.get(id);
 }
-export const actionCount = mob => Math.max(1, Math.min(ACTIONS.length, Math.floor(mob.act.actions.length / 8)));
+const actionCount = mob => Math.max(1, Math.min(ACTIONS.length, Math.floor(mob.act.actions.length / 8)));
 const actionOf = (mob, action, direction) => mob.act.actions[action * 8 + direction] || mob.act.actions[direction] || mob.act.actions[0];
 
 /** Quadros da animação e duração de cada um, em ms. */
-export function timing(mob, action, direction) {
+function timing(mob, action, direction) {
 	const act = actionOf(mob, action, direction);
 	return { count: act.animations.length, delay: Math.max(40, act.delay || 150) };
 }
@@ -96,31 +97,28 @@ export function drawMob(canvas, mob, { action = 0, direction = 0, time = Date.no
 	ctx.translate(-(box.x1 + box.x2) / 2, -(box.y1 + box.y2) / 2);
 	paint(ctx, mob, list[Math.floor(time / timing(mob, action, direction).delay) % list.length]);
 }
-/** Folha de sprites: cada ação, de frente e de costas, com os quadros em sequência. Monstro grande é reduzido para caberem 8 por linha. */
-export function drawSheet(canvas, mob) {
-	const GAP = 10, TITLE = 26, WIDTH = 900, rows = [];
+/** Folha de sprites: cada ação, de frente e de costas, com os quadros em sequência. */
+function sheet(canvas, mob) {
+	const rows = [];
 	for (let a = 0; a < actionCount(mob); a++) {
-		let first = true;
+		let title = ACTIONS[a];
 		for (const d of [0, 4]) {
 			const seen = new Set(), list = actionOf(mob, a, d).animations.filter(anim => { const key = JSON.stringify(anim.layers); if (!layers(mob, anim).length || seen.has(key)) return false; seen.add(key); return true; });
 			if (!list.length) continue;
-			const box = list.reduce((b, anim) => grow(b, mob, anim), empty()), scale = Math.min(1, ((WIDTH - GAP) / 8 - GAP - 1) / (box.x2 - box.x1)), w = Math.ceil((box.x2 - box.x1) * scale) + GAP, h = Math.ceil((box.y2 - box.y1) * scale) + GAP, fit = Math.max(1, Math.floor((WIDTH - GAP) / w));
-			for (let i = 0; i < list.length; i += fit) { rows.push({ title: first ? ACTIONS[a] : '', list: list.slice(i, i + fit), box, scale, w, h }); first = false; }
+			rows.push({ title, count: list.length, box: list.reduce((b, anim) => grow(b, mob, anim), empty()), draw: (ctx, i) => paint(ctx, mob, list[i]) });
+			title = '';
 		}
 	}
-	canvas.width = Math.max(WIDTH, ...rows.map(r => r.w + GAP));
-	canvas.height = rows.reduce((s, r) => s + r.h + (r.title ? TITLE : 0), GAP);
-	const ctx = canvas.getContext('2d');
-	ctx.fillStyle = '#fff';
-	ctx.fillRect(0, 0, canvas.width, canvas.height);
-	let y = GAP / 2;
-	for (const r of rows) {
-		if (r.title) {
-			ctx.fillStyle = '#2c3a1f'; ctx.fillRect(0, y, canvas.width, TITLE - 6);
-			ctx.fillStyle = '#e6f7cf'; ctx.font = 'bold 13px Arial'; ctx.fillText(r.title, 10, y + 15);
-			y += TITLE;
-		}
-		r.list.forEach((anim, i) => { ctx.save(); ctx.translate(GAP + i * r.w, y); ctx.scale(r.scale, r.scale); ctx.translate(-r.box.x1, -r.box.y1); paint(ctx, mob, anim); ctx.restore(); });
-		y += r.h;
-	}
+	paintSheet(canvas, rows);
+}
+const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
+/** Fonte para o SpriteViewer, ou null se o monstro não tem sprite. */
+export async function mobSource(id) {
+	const mob = await loadMob(id), boxes = [];
+	return mob && {
+		actions: ACTIONS.slice(0, actionCount(mob)),
+		frames: (action, direction) => timing(mob, action, direction),
+		draw: (canvas, { action, direction, time, zoom }) => drawMob(canvas, mob, { action, direction, time, zoom, max: 6, box: boxes[action] ||= bounds(mob, action, ALL) }),
+		sheet: canvas => sheet(canvas, mob)
+	};
 }

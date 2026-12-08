@@ -18,7 +18,8 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
-import { ACTIONS, actionCount, bounds, drawMob, drawSheet, loadMob, timing } from './MobSprite.js';
+import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
+import { bounds, drawMob, loadMob, mobSource } from './MobSprite.js';
 import { RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
 import html from './BestiarioWindow.html?raw';
 import css from './BestiarioWindow.css?raw';
@@ -34,7 +35,7 @@ const STARS = [[1, 'Veloz', s => `Matar em até ${s} segundos, contados do prime
 const SHIELD = [0, 1, 2, 3, 5];
 const clock = ms => ms >= 60000 ? `${Math.floor(ms / 60000)} min ${Math.floor(ms / 1000) % 60} s` : `${(ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
 
-const win = new GUIComponent('BestiarioWindow', css);
+const win = new GUIComponent('BestiarioWindow', css + viewerCss);
 win.render = () => html;
 const icon = new GUIComponent('BestiarioIcon', ':host{right:3px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #8fae6a;border-radius:8px;background:linear-gradient(#4c6331,#212a18);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#607d3e}svg{width:28px;height:28px;pointer-events:none}');
 icon.render = () => '<button title="Bestiário"><svg viewBox="0 0 24 24" fill="none" stroke="#e6f7cf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/><path stroke="#f5d38b" d="M6 9h2M6 12h3M16 9h2M15 12h3"/></svg></button>';
@@ -126,9 +127,11 @@ async function readAlive() {
 		aliveSkew = +now - Date.now() / 1000;
 		alive = found;
 	} catch (_e) { return; }   // sem resposta: fica como estava, e sem dado o botão continua ativo
-	if (!win.__active || view) return;
+	if (!win.__active || viewer.active) return;
 	if (prefs.tab === 'mvps') drawMvps(); else if (prefs.tab === 'mobs' && info && cat.find(m => m.id === picked)?.mvp) drawDetail();
 }
+/** Mapa escondido pela opção "Esconder Bossnia". */
+const hiddenMap = map => prefs.noBossnia && /^bossnia/.test(map);
 /** Botão do Auto Caça; de MVP, só ativo com ele vivo. Mapa fora do relógio das Caçadas fica ativo. */
 function huntButtons(map, m) {
 	const hunt = btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt'), state = m.mvp ? alive?.get(`${m.id}:${map}`) : null, out = [btn('Ir', () => travel(map)), hunt];
@@ -174,71 +177,23 @@ function sprite(id, size) {
 	});
 	return canvas;
 }
-let view = null;   // visualizador: { id, mob, action, direction, spin, play, zoom, time, at, turned, sheet }
+let viewer = null;
 function renderSprites() {
 	const now = Date.now();
 	if (!win.__active) return;
-	if (view?.mob && !view.sheet) drawView(now);
+	viewer.render(now);
 	if (now - last < FRAME) return;
 	last = now;
 	sprites = sprites.filter(s => s.canvas.isConnected);
-	if (!view) for (const s of sprites) drawMob(s.canvas, s.mob, { box: s.box, time: now });
+	if (!viewer.active) for (const s of sprites) drawMob(s.canvas, s.mob, { box: s.box, time: now });
 }
-function drawView(now) {
-	if (view.play) view.time += now - view.at;
-	view.at = now;
-	if (view.spin && now - view.turned > 700) { view.direction = (view.direction + 1) % 8; view.turned = now; }
-	drawMob($('.be-stage'), view.mob, { action: view.action, direction: view.direction, time: view.time, box: view.box, max: 6, zoom: view.zoom });
-	const { count, delay } = timing(view.mob, view.action, view.direction), frame = count ? Math.floor(view.time / delay) % count : 0, slider = $('.be-frame');
-	slider.max = Math.max(0, count - 1);
-	slider.value = frame;
-	$('.be-frame-text').textContent = `Quadro ${frame + (count ? 1 : 0)} de ${count}`;
-}
-/** Para a animação e mostra um quadro; passa do fim para o começo e vice-versa. */
-function showFrame(n) {
-	if (!view?.mob) return;
-	const { count, delay } = timing(view.mob, view.action, view.direction);
-	if (!count) return;
-	view.play = false;
-	view.time = ((n % count + count) % count + 0.5) * delay;   // meio do quadro: sem erro de arredondamento
-	$('.be-play').textContent = 'Continuar';
-}
-const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
-async function openView(m) {
-	view = { id: m.id, mob: null, action: 0, direction: 0, spin: false, play: true, zoom: 1, time: 0, at: Date.now(), turned: 0, sheet: false };
-	const mine = view;
-	$('.be-view-title').textContent = nameOf(m);
-	$('.be-view').hidden = false;
-	paintView(m);
-	const mob = await loadMob(m.id);
-	if (view !== mine) return;
-	view.mob = mob;
-	if (mob) view.box = bounds(mob, 0, ALL);
-	paintView(m);
-}
-function closeView() { view = null; $('.be-view').hidden = true; }
-/** Botões do visualizador. A folha é a recompensa do rank B. */
-function paintView(m) {
-	const { mob } = view, acts = $('.be-acts'), open = m.rank >= SHEET_RANK;
-	$('.be-stage').hidden = view.sheet;
-	$('.be-sheet').hidden = $('.be-save').hidden = !view.sheet;
-	$('.be-turn').hidden = $('.be-frames').hidden = view.sheet;
-	if (!mob) { acts.replaceChildren(el('span', '', 'Carregando a imagem…')); loadMob(m.id).then(found => { if (!found && view?.id === m.id) acts.replaceChildren(el('span', '', 'Este monstro não tem imagem em sprite.')); }); return; }
-	const sheet = btn(open ? 'Folha de sprites' : `Folha de sprites (rank ${RANKS[SHEET_RANK]})`, () => {
-		view.sheet = true;
-		drawSheet($('.be-sheet canvas'), mob);
-		paintView(m);
-	}, view.sheet ? 'on' : '');
-	sheet.disabled = !open;
-	sheet.title = open ? 'Todos os quadros, de frente e de costas' : `Faltam ${fmt(m.steps[SHEET_RANK - 1] - m.kills)} abates para liberar`;
-	acts.replaceChildren(...Array.from({ length: actionCount(mob) }, (_, i) => btn(ACTIONS[i], () => { Object.assign(view, { action: i, sheet: false, time: 0, box: bounds(mob, i, ALL) }); paintView(m); }, !view.sheet && view.action === i ? 'on' : '')), sheet);
-	$('.be-spin').classList.toggle('on', view.spin);
-	$('.be-play').textContent = view.play ? 'Pausar' : 'Continuar';
+function openView(m) {
+	viewer.open(nameOf(m), mobSource(m.id), { missing: 'Este monstro não tem imagem em sprite.', sheetLock: m.rank >= SHEET_RANK ? '' : `rank ${RANKS[SHEET_RANK]}, faltam ${fmt(m.steps[SHEET_RANK - 1] - m.kills)} abates` });
 }
 /** Aviso do servidor: "rank <monstro> <rank> <pontos> <dust> <bônus melhorou>". */
 win.serverEvent = function (text) {
 	const [verb, id, rank, points, dust, better] = String(text || '').trim().split(/\s+/);
-	if (verb === 'mvp') { mvpToast(...String(text).trim().split(/\s+/).slice(1).map(Number)); if (this.__active && !view) refresh(true); return; }
+	if (verb === 'mvp') { mvpToast(...String(text).trim().split(/\s+/).slice(1).map(Number)); if (this.__active && !viewer.active) refresh(true); return; }
 	if (verb !== 'rank') return;
 	if (mobRank.ranks.has(+id)) { mobRank.ranks.set(+id, +rank); redrawNames(new Set([+id])); }
 	const m = cat?.find(x => x.id === +id) || { id: +id, name: '' }, canvas = el('canvas');
@@ -246,7 +201,7 @@ win.serverEvent = function (text) {
 	loadMob(m.id).then(mob => { if (mob) drawMob(canvas, mob, { time: 0 }); });
 	screenToast({ icon: canvas, title: `${nameOf(m)} chegou ao rank ${RANKS[rank]}!`, cls: 'rank', click: () => { prefs.tab = 'mobs'; this.open(); pickLater = m.id; },
 		text: `+${points} pontos, ${dust} Dust a receber${+better ? ' · bônus melhorado!' : ''}${+rank === SHEET_RANK ? ' · folha de sprites liberada' : ''} · clique para ver` });
-	if (this.__active && !view) refresh(true);
+	if (this.__active && !viewer.active) refresh(true);
 };
 let pickLater = 0;
 /** Estrela nova ou recorde de tempo num MVP. */
@@ -351,8 +306,9 @@ function drawDetail() {
 			['HIT', fmt(info.hit)], ['FLEE', fmt(info.flee)], ['STR', info.str], ['AGI', info.agi], ['VIT', info.vit], ['INT', info.int], ['DEX', info.dex], ['LUK', info.luk],
 			['Alcance', info.range], ['Agressivo', info.aggro ? 'sim' : 'não'], ...(info.mexp ? [['EXP de MVP', fmt(info.mexp)]] : [])]) stats.append(el('span', '', label), el('b', '', String(value)));
 		out.push(el('h4', '', 'Atributos'), stats);
-		out.push(el('h4', '', 'Onde encontrar'), info.maps.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], [...info.maps].sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
-			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : 'sem teleporte'])) : el('div', '', 'Não nasce em nenhum mapa.'));
+		const places = info.maps.filter(([map]) => !hiddenMap(map));
+		out.push(el('h4', '', 'Onde encontrar'), places.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], places.sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
+			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : 'sem teleporte'])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : 'Não nasce em nenhum mapa.'));
 	}
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
@@ -388,7 +344,7 @@ function starBox(m) {
 async function drawMvps() {
 	const box = $('.be-wide'), top = box.dataset.tab === 'mvps' ? box.scrollTop : 0, text = $('.be-search').value.trim().toLowerCase(), want = prefs.mvp || 'all';
 	const where = new Map();
-	for (const { map, warp, mobs } of maps || []) for (const [id] of mobs) where.set(id, [...(where.get(id) || []), { map, warp }]);
+	for (const { map, warp, mobs } of maps || []) if (!hiddenMap(map)) for (const [id] of mobs) where.set(id, [...(where.get(id) || []), { map, warp }]);
 	const rows = cat.filter(m => m.mvp && (!text || nameOf(m).toLowerCase().includes(text) || (where.get(m.id) || []).some(w => mapName(w.map).toLowerCase().includes(text)))
 		&& (want === 'all' || (want === 'new' ? !m.kills : want === 'left' ? m.mastery.stars !== 7 : !(m.mastery.stars & +want))))
 		.sort((a, b) => a.level - b.level || a.id - b.id);
@@ -440,6 +396,8 @@ function draw() {
 	$('.be-filters').style.visibility = tab === 'bonus' ? 'hidden' : '';
 	for (const s of ['.be-show', '.be-race', '.be-element', '.be-size']) $(s).hidden = tab !== 'mobs';
 	$('.be-near').hidden = tab !== 'maps';
+	$('.be-bossnia').hidden = tab !== 'mobs' && tab !== 'mvps';
+	$('.be-bossnia input').checked = !!prefs.noBossnia;
 	$('.be-show').value = prefs.show;
 	$('.be-near input').checked = prefs.near;
 	$('.be-only input').checked = prefs.only;
@@ -478,40 +436,11 @@ function initResize() {
 	handle.addEventListener('dblclick', () => { prefs.w = SIZE.w; prefs.h = SIZE.h; prefs.save?.(); applySize(SIZE.w, SIZE.h); });
 	applySize(prefs.w || SIZE.w, prefs.h || SIZE.h);
 }
-function initView() {
-	const stage = $('.be-stage'), turn = n => { if (view) { view.direction = (view.direction + n + 8) % 8; view.spin = false; $('.be-spin').classList.remove('on'); } };
-	$('.be-save').addEventListener('click', () => $('.be-sheet canvas').toBlob(blob => {
-		if (!blob) { setMessage('Não consegui gerar a imagem.', 'error'); return; }
-		const link = el('a'), url = URL.createObjectURL(blob);
-		link.href = url;
-		link.download = `${$('.be-view-title').textContent.replace(/[^\p{L}\p{N} _-]/gu, '') || 'monstro'} - folha de sprites.png`;
-		link.click();
-		setTimeout(() => URL.revokeObjectURL(url), 60000);
-	}));
-	const slider = $('.be-frame');
-	slider.addEventListener('input', () => showFrame(+slider.value));
-	slider.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
-	$('.be-frame-prev').addEventListener('click', () => showFrame(+slider.value - 1));
-	$('.be-frame-next').addEventListener('click', () => showFrame(+slider.value + 1));
-	$('.be-view-close').addEventListener('click', closeView);
-	$('.be-left-turn').addEventListener('click', () => turn(1));
-	$('.be-right-turn').addEventListener('click', () => turn(-1));
-	$('.be-spin').addEventListener('click', event => { view.spin = !view.spin; event.target.classList.toggle('on', view.spin); });
-	$('.be-play').addEventListener('click', event => { view.play = !view.play; event.target.textContent = view.play ? 'Pausar' : 'Continuar'; });
-	stage.addEventListener('wheel', event => { event.preventDefault(); event.stopPropagation(); if (view) view.zoom = Math.max(0.4, Math.min(4, view.zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: false });
-	stage.addEventListener('mousedown', event => {
-		event.preventDefault(); event.stopImmediatePropagation();
-		let x = event.clientX;
-		const move = ev => { if (Math.abs(ev.clientX - x) >= 35) { turn(ev.clientX > x ? -1 : 1); x = ev.clientX; } };
-		const up = () => { document.removeEventListener('mousemove', move, true); document.removeEventListener('mouseup', up, true); };
-		document.addEventListener('mousemove', move, true); document.addEventListener('mouseup', up, true);
-	});
-}
 win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.be-title');
 	initResize();
-	initView();
+	viewer = createViewer($('#BestiarioWindow'), text => setMessage(text, 'error'));
 	const options = (sel, label, list) => $(sel).append(...[['', label], ...list].map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
 	options('.be-race', 'Todas as raças', Array.from({ length: 10 }, (_, i) => [i, RACES[i]]));
 	options('.be-element', 'Todos os elementos', Array.from({ length: 10 }, (_, i) => [i, ELEMENTS[i]]));
@@ -521,6 +450,7 @@ win.init = function () {
 	$('.be-search').addEventListener('input', again);
 	$('.be-show').addEventListener('change', event => { prefs.show = event.target.value; prefs.save?.(); again(); if (prefs.show === 'here' && !maps) refresh(true); });
 	$('.be-near input').addEventListener('change', event => { prefs.near = event.target.checked; prefs.save?.(); again(); });
+	$('.be-bossnia input').addEventListener('change', event => { prefs.noBossnia = event.target.checked; prefs.save?.(); if (data) draw(); });
 	$('.be-only input').addEventListener('change', event => { prefs.only = event.target.checked; prefs.save?.(); });
 	$('.be-names').addEventListener('change', event => { mobRank.always = prefs.names = Number(event.target.value); prefs.save?.(); });
 	$('.be-prev').addEventListener('click', () => { page--; drawMobs(); });
@@ -545,13 +475,13 @@ win.onAppend = function () {
 };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	if (!$('.be-over').hidden) $('.be-over').hidden = true; else if (view) closeView(); else this.close();
+	if (!$('.be-over').hidden) $('.be-over').hidden = true; else if (viewer.active) viewer.close(); else this.close();
 	return false;
 };
 win.onRemove = function () {
 	Renderer.stop(renderSprites);
 	clearInterval(aliveTimer);
-	closeView();
+	viewer.close();
 	keyControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };

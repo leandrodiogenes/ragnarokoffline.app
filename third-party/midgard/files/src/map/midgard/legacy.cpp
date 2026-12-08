@@ -146,6 +146,32 @@ std::string list(map_session_data* sd) {
 		+ ",\"now\":" + std::to_string(exp_bonus(a, *sd)) + ",\"top\":" + std::to_string(a.top) + ",\"mine\":" + std::to_string(legacy_path(sd->status.class_)) + ",\"owed\":" + std::to_string(owed(a)) + "}";
 }
 
+/// Personagens que existem na conta, com a aparência (a do online, ao vivo).
+std::string chars(map_session_data* sd) {
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `char_id`, `class`, `base_level`, `job_level`, IF(`sex` = 'F', 0, 1), `hair`, `hair_color`, `clothes_color`, `body`, `weapon`, `shield`, `head_bottom`, `head_top`, `head_mid`, `robe`, `name` "
+			"FROM `char` WHERE `account_id` = %u ORDER BY `base_level` DESC, `char_id`", sd->status.account_id)) {
+		Sql_ShowDebug(mmysql_handle);
+		return "err|Não consegui ler os personagens.";
+	}
+	std::string out;
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		std::array<int32, 15> v{};
+		char* d = nullptr;
+		for (size_t i = 0; i < v.size(); ++i) {
+			Sql_GetData(mmysql_handle, i, &d, nullptr);
+			v[i] = d != nullptr ? std::atoi(d) : 0;
+		}
+		Sql_GetData(mmysql_handle, v.size(), &d, nullptr);
+		const mmo_charstatus& s = sd->status;
+		if (static_cast<uint32>(v[0]) == s.char_id)
+			v = { v[0], s.class_, static_cast<int32>(s.base_level), static_cast<int32>(s.job_level), s.sex == SEX_FEMALE ? 0 : 1, s.hair, s.hair_color, s.clothes_color, s.body, static_cast<int32>(s.weapon), static_cast<int32>(s.shield),
+				static_cast<int32>(s.head_bottom), static_cast<int32>(s.head_top), static_cast<int32>(s.head_mid), static_cast<int32>(s.robe) };
+		out += (out.empty() ? "[" : ",[") + std::to_string(legacy_path(static_cast<uint16>(v[1]))) + ",\"" + clean(d) + "\",\"" + clean(job_name(v[1])) + "\"," + numbers(v) + "]";
+	}
+	Sql_FreeResult(mmysql_handle);
+	return "ok|[" + out + "]";
+}
+
 std::string claim(map_session_data* sd) {
 	s_account& a = g_accounts[sd->status.account_id];
 	const int64 dust = owed(a);
@@ -277,7 +303,7 @@ int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message) {
 	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
 		out = "err|Personagem ainda carregando.";
 	else
-		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : "err|Pedido desconhecido.";
+		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : verb == "chars" ? chars(sd) : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

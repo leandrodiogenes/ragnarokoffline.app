@@ -6,11 +6,10 @@ import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
-import Entity from 'Renderer/Entity/Entity.js';
-import SpriteRenderer from 'Renderer/SpriteRenderer.js';
-import Camera from 'Renderer/Camera.js';
 import { el, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
+import { POSES, charSource, drawChar, loadChar, makeChar } from './CharSprite.js';
 import html from './LegadoWindow.html?raw';
 import css from './LegadoWindow.css?raw';
 
@@ -25,16 +24,16 @@ const PATHS = [
 	['Night Watch', 4306, 0, 'Gunslinger', 'CRIT'], ['Hyper Novice', 4307, 1, 'Super Novice', 'todos os atributos'], ['Spirit Handler', 4308, 0, 'Summoner (Doram)', 'HP máximo', '%']
 ];
 
-const win = new GUIComponent('LegadoWindow', css);
+const win = new GUIComponent('LegadoWindow', css + viewerCss);
 win.render = () => html;
 const icon = new GUIComponent('LegadoIcon', ':host{right:3px;top:173px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #a48bd0;border-radius:8px;background:linear-gradient(#5c477d,#261f33);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#745b9c}svg{width:28px;height:28px;pointer-events:none}');
 icon.render = () => '<button title="Legado de classes"><svg viewBox="0 0 24 24" fill="none" stroke="#f0e4ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path stroke="#f5d38b" d="M12 8l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8L8 10.9l2.8-.3z"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('LegadoWindow', { x: 220, y: 60, hotkey: null }, 1.0);
+const prefs = Preferences.get('LegadoWindow', { x: 220, y: 60, hotkey: null, pose: 0, pick: {} }, 1.0);
 let hotkey = normalizeHotkey(prefs.hotkey);
-let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, data = null;
+let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, data = null, chars = [];
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
@@ -49,8 +48,14 @@ async function request(line) {
 async function refresh(quiet = false) {
 	const mine = ++epoch;
 	if (!quiet) setMessage('Carregando…');
-	try { const raw = await request('list'); if (mine !== epoch) return; data = raw; if (!quiet) setMessage(''); }
-	catch (error) { if (mine === epoch && win.__active) setMessage(error.message, 'error'); return; }
+	try {
+		const raw = await request('list'), list = await request('chars');
+		if (mine !== epoch) return;
+		data = raw;
+		chars = list.map(([path, name, job, [id, jobId, level, jobLevel, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe]]) =>
+			({ path, name, job, id, level, jobLevel, look: { job: jobId, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe } }));
+		if (!quiet) setMessage('');
+	} catch (error) { if (mine === epoch && win.__active) setMessage(error.message, 'error'); return; }
 	if (win.__active) draw();
 }
 async function claim() {
@@ -61,34 +66,51 @@ async function claim() {
 	await refresh(true);
 }
 
-// ---------------------------------------------------------------- personagens (como no Estilista)
-let figures = [], last = 0;
-const buffer = document.createElement('canvas');
-buffer.width = buffer.height = 130;
-function figure([, job, sex], i) {
-	const canvas = el('canvas'), entity = new Entity();
+// ---------------------------------------------------------------- personagens
+let figures = [], last = 0, viewer = null;
+const people = new Map();   // aparência -> { entity, ready }: redesenhar a lista não recarrega
+const own = i => chars.filter(c => c.path === i);
+/** Personagem mostrado no caminho: o escolhido, senão o de maior nível; null = modelo da classe. */
+const shown = i => { const list = own(i), id = prefs.pick?.[i]; return id === 0 ? null : list.find(c => c.id === id) || list[0] || null; };
+function person(i) {
+	const [, job, sex] = PATHS[i], look = shown(i)?.look || { job, sex, head: i % 12 + 1, headpalette: i % 8, bodypalette: 0 }, key = JSON.stringify(look);
+	if (!people.has(key)) {
+		const p = { entity: makeChar(look, people.size), ready: false };
+		people.set(key, p);
+		loadChar(p.entity).then(ok => { p.ready = ok; if (!ok) people.delete(key); });   // pode ser passageiro (mapa carregando)
+	}
+	return people.get(key);
+}
+function figure(i) {
+	const button = el('button', 'lg-art'), canvas = el('canvas');
 	canvas.width = canvas.height = 200;
-	entity.set({ GID: `legado_${i}`, objecttype: Entity.TYPE_PC, job, sex, name: '', hideShadow: true, head: i % 12 + 1, headpalette: i % 8, bodypalette: 0, action: 0, direction: 0 });
-	figures.push({ canvas, entity });
-	return canvas;
+	button.title = 'Ver grande, com animações e folha de sprites';
+	button.append(canvas);
+	button.addEventListener('click', () => openView(i));
+	figures.push({ canvas, person: person(i) });
+	return button;
 }
 function renderFigures() {
 	const now = Date.now();
-	if (!win.__active || now - last < FRAME) return;
+	if (!win.__active) return;
+	viewer.render(now);
+	if (viewer.active || now - last < FRAME) return;
 	last = now;
-	const ctx = buffer.getContext('2d'), direction = Camera.direction;
-	Camera.direction = 0;
-	try {
-		for (const f of figures) {
-			ctx.clearRect(0, 0, buffer.width, buffer.height);
-			SpriteRenderer.bind2DContext(ctx, buffer.width / 2, buffer.height - 8);
-			try { f.entity.renderEntity(ctx); } catch (_e) { continue; }   // sprite ausente: fica vazio
-			const out = f.canvas.getContext('2d');
-			out.imageSmoothingEnabled = false;
-			out.clearRect(0, 0, f.canvas.width, f.canvas.height);
-			out.drawImage(buffer, 0, 0, f.canvas.width, f.canvas.height);
-		}
-	} finally { Camera.direction = direction; }
+	for (const { canvas, person: p } of figures) if (p.ready) drawChar(canvas, p.entity, { action: POSES[prefs.pose]?.[1] ?? 0, time: now });
+}
+/** Detalhes: animações, folha e qual personagem representa o caminho. */
+function openView(i) {
+	const list = own(i), who = shown(i), extra = [];
+	if (list.length) {
+		const label = el('label', '', 'Mostrar '), select = el('select');
+		for (const [value, text] of [...list.map(c => [c.id, `${c.name}, nível ${c.level}`]), [0, 'Modelo da classe']]) { const o = el('option', '', text); o.value = value; select.append(o); }
+		select.value = String(who?.id || 0);
+		select.addEventListener('change', () => { prefs.pick = { ...prefs.pick, [i]: Number(select.value) }; prefs.save?.(); draw(); openView(i); });
+		label.append(select);
+		extra.push(label);
+	}
+	extra.push(el('span', '', who ? `${who.job}, nível ${who.level}, nível de classe ${who.jobLevel}` : `${PATHS[i][0]} (${PATHS[i][3]})`));
+	viewer.open(who?.name || PATHS[i][0], charSource(person(i).entity), { extra, missing: 'Não encontrei a imagem desta classe.' });
 }
 
 // ---------------------------------------------------------------- desenho
@@ -105,7 +127,7 @@ function totals() {
 }
 function card(path, i) {
 	const [level, who] = data.paths[i], rank = rankOf(level), next = data.lv[rank], from = rank ? data.lv[rank - 1] : 0, values = data.bonus[i];
-	const box = el('div', `lg-card${rank ? '' : ' none'}${data.mine === i ? ' mine' : ''}`), steps = el('div', 'lg-steps'), bar = el('div', 'lg-bar'), fill = el('i');
+	const box = el('div', `lg-card${rank || own(i).length ? '' : ' none'}${data.mine === i ? ' mine' : ''}`), steps = el('div', 'lg-steps'), bar = el('div', 'lg-bar'), fill = el('i');
 	data.lv.forEach((need, r) => {
 		const s = el('span', rank > r ? `r${r + 1}` : '', RANKS[r + 1]);
 		s.title = `Rank ${RANKS[r + 1]}: nível ${need}. ${values[r] ? bonusText(path, values[r]) : 'Sem bônus'}, ${fmt(data.dust[r])} Dust`;
@@ -114,7 +136,7 @@ function card(path, i) {
 	fill.style.width = `${next ? Math.max(0, Math.min(100, (level - from) / (next - from) * 100)) : 100}%`;
 	bar.append(fill);
 	const now = values[rank - 1] || 0;
-	box.append(figure(path, i), el('b', '', path[0]), el('small', '', path[3]), steps, el('span', now ? 'now' : '', now ? bonusText(path, now) : `Dará ${path[4]}`),
+	box.append(figure(i), el('b', '', path[0]), el('small', '', path[3]), steps, el('span', now ? 'now' : '', now ? bonusText(path, now) : `Dará ${path[4]}`),
 		el('small', '', level ? `${who}, nível ${level}${next ? `; rank ${RANKS[rank + 1]} no ${next}` : ''}` : `Rank D no nível ${next}`), bar);
 	if (data.mine === i) box.title = 'Caminho deste personagem';
 	return box;
@@ -147,6 +169,10 @@ win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.lg-title');
+	viewer = createViewer($('#LegadoWindow'), text => setMessage(text, 'error'));
+	POSES.forEach(([name], i) => { const o = el('option', '', name); o.value = i; $('.lg-pose').append(o); });
+	$('.lg-pose').value = String(prefs.pose || 0);
+	$('.lg-pose').addEventListener('change', event => { prefs.pose = Number(event.target.value); prefs.save?.(); });
 	$('.lg-claim').addEventListener('click', claim);
 	$('.lg-refresh').addEventListener('click', () => refresh());
 	$('.lg-close').addEventListener('click', () => this.close());
@@ -161,11 +187,12 @@ win.init = function () {
 win.onAppend = function () { Renderer.render(renderFigures); draw(); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	if (!$('.lg-over').hidden) $('.lg-over').hidden = true; else this.close();
+	if (!$('.lg-over').hidden) $('.lg-over').hidden = true; else if (viewer.active) viewer.close(); else this.close();
 	return false;
 };
 win.onRemove = function () {
 	Renderer.stop(renderFigures);
+	viewer.close();
 	keyControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };

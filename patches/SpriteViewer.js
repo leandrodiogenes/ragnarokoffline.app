@@ -1,0 +1,134 @@
+/**
+ * Visualizador de sprites: animações, rotação, zoom, quadro a quadro e folha com "Salvar imagem".
+ * Usado pelo Bestiário (MobSprite.js) e pelo Legado (CharSprite.js). A janela soma `viewerCss` ao CSS dela.
+ * Fonte: { actions: [nome], frames(ação, direção) -> { count, delay }, draw(canvas, { action, direction, time, zoom, play }), sheet(canvas) }
+ */
+import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
+
+export const viewerCss = `.sv{position:absolute;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;background:#000b;padding:12px}
+.sv-box{display:flex;flex-direction:column;width:min(960px,100%);height:100%;padding:12px 14px;background:var(--sv-back);border:1px solid var(--sv-edge);border-radius:8px}
+.sv h3{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px;font:bold 18px Georgia,serif}.sv h3 button{font:12px Arial,sans-serif}
+.sv-extra:empty{display:none}.sv-extra{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:8px;color:var(--sv-text)}
+.sv-acts,.sv-turn{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sv-turn{justify-content:center;padding-top:8px}.sv-turn span{color:var(--sv-text)}.sv .on{background:var(--sv-on);border-color:var(--sv-edge);color:#fff}
+.sv-stage{flex:1;min-height:0;width:100%;margin-top:8px;object-fit:contain;background:radial-gradient(var(--sv-light),#12100f);border-radius:6px;cursor:grab}
+.sv-sheet{flex:1;min-height:0;margin-top:8px;overflow:auto;background:#fff;border-radius:6px;text-align:center}.sv-sheet canvas{display:block;max-width:100%;margin:auto}
+.sv-frames{display:flex;align-items:center;gap:8px;padding-top:8px}.sv-frame{flex:1;padding:0;accent-color:var(--sv-edge);cursor:pointer}.sv-frame-text{min-width:105px;text-align:right;font-variant-numeric:tabular-nums}`;
+
+const HTML = `<div class="sv-box"><h3><span class="sv-title"></span><span><button class="sv-save" title="Salva a folha como PNG">Salvar imagem</button> <button class="sv-close">Fechar</button></span></h3><div class="sv-extra"></div><div class="sv-acts"></div>
+<canvas class="sv-stage" width="760" height="460" title="Arraste para girar; roda do mouse para o zoom"></canvas><div class="sv-sheet"><canvas></canvas></div>
+<div class="sv-frames"><button class="sv-prev" title="Quadro anterior">‹</button><input class="sv-frame" type="range" min="0" max="0" value="0" title="Arraste para ver quadro a quadro"><button class="sv-next" title="Próximo quadro">›</button><span class="sv-frame-text"></span></div>
+<div class="sv-turn"><button class="sv-left" title="Girar para a esquerda">↺</button><button class="sv-spin">Girar sozinho</button><button class="sv-right" title="Girar para a direita">↻</button><button class="sv-play">Pausar</button><span>Arraste para girar, roda do mouse para o zoom</span></div></div>`;
+
+/** Cria o visualizador dentro de `parent`. `fail(texto)` mostra um erro na janela. */
+export function createViewer(parent, fail) {
+	const box = el('div', 'sv'), $ = sel => box.querySelector(sel);
+	let view = null;   // { source, sheetLock, action, direction, spin, play, zoom, time, at, turned, sheet }
+	box.hidden = true;
+	box.innerHTML = HTML;
+	parent.append(box);
+
+	function paint() {
+		const { source, sheet } = view, acts = $('.sv-acts'), button = (text, click, on) => { const b = el('button', on ? 'on' : '', text); b.addEventListener('click', click); return b; };
+		$('.sv-stage').hidden = sheet;
+		$('.sv-sheet').hidden = $('.sv-save').hidden = !sheet;
+		$('.sv-turn').hidden = $('.sv-frames').hidden = sheet || !source;
+		$('.sv-spin').classList.toggle('on', view.spin);
+		$('.sv-play').textContent = view.play ? 'Pausar' : 'Continuar';
+		if (!source) { acts.replaceChildren(el('span', '', source === null ? view.missing : 'Carregando a imagem…')); return; }
+		const all = button(view.sheetLock ? `Folha de sprites (${view.sheetLock})` : 'Folha de sprites', () => { view.sheet = true; paint(); source.sheet($('.sv-sheet canvas')); }, sheet);
+		all.disabled = !!view.sheetLock;
+		all.title = 'Todos os quadros, de frente e de costas';
+		acts.replaceChildren(...source.actions.map((name, i) => button(name, () => { Object.assign(view, { action: i, sheet: false, time: 0 }); paint(); }, !sheet && view.action === i)), all);
+	}
+	/** Para a animação e mostra um quadro; passa do fim para o começo e vice-versa. */
+	function show(n) {
+		if (!view?.source) return;
+		const { count, delay } = view.source.frames(view.action, view.direction);
+		if (!count) return;
+		view.play = false;
+		view.time = ((n % count + count) % count + 0.5) * delay;   // meio do quadro: sem erro de arredondamento
+		$('.sv-play').textContent = 'Continuar';
+	}
+	const turn = n => { if (view) { view.direction = (view.direction + n + 8) % 8; view.spin = false; $('.sv-spin').classList.remove('on'); } };
+	const stage = $('.sv-stage'), slider = $('.sv-frame');
+	slider.addEventListener('input', () => show(+slider.value));
+	slider.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
+	$('.sv-prev').addEventListener('click', () => show(+slider.value - 1));
+	$('.sv-next').addEventListener('click', () => show(+slider.value + 1));
+	$('.sv-close').addEventListener('click', () => api.close());
+	$('.sv-left').addEventListener('click', () => turn(1));
+	$('.sv-right').addEventListener('click', () => turn(-1));
+	$('.sv-spin').addEventListener('click', event => { view.spin = !view.spin; event.target.classList.toggle('on', view.spin); });
+	$('.sv-play').addEventListener('click', event => { view.play = !view.play; event.target.textContent = view.play ? 'Pausar' : 'Continuar'; });
+	stage.addEventListener('wheel', event => { event.preventDefault(); event.stopPropagation(); if (view) view.zoom = Math.max(0.4, Math.min(4, view.zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: false });
+	stage.addEventListener('mousedown', event => {
+		event.preventDefault(); event.stopImmediatePropagation();
+		let x = event.clientX;
+		const move = ev => { if (Math.abs(ev.clientX - x) >= 35) { turn(ev.clientX > x ? -1 : 1); x = ev.clientX; } };
+		const up = () => { document.removeEventListener('mousemove', move, true); document.removeEventListener('mouseup', up, true); };
+		document.addEventListener('mousemove', move, true); document.addEventListener('mouseup', up, true);
+	});
+	$('.sv-save').addEventListener('click', () => $('.sv-sheet canvas').toBlob(blob => {
+		if (!blob) { fail('Não consegui gerar a imagem.'); return; }
+		const link = el('a'), url = URL.createObjectURL(blob);
+		link.href = url;
+		link.download = `${$('.sv-title').textContent.replace(/[^\p{L}\p{N} _-]/gu, '') || 'sprite'} - folha de sprites.png`;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(url), 60000);
+	}));
+
+	const api = {
+		get active() { return !!view; },
+		/** `loading`: Promise da fonte, ou de null se não há imagem. `extra`: elementos acima dos botões; `sheetLock`: motivo da folha bloqueada; `action`: animação inicial. */
+		async open(title, loading, { extra = [], sheetLock = '', missing = 'Sem imagem em sprite.', action = 0 } = {}) {
+			const mine = view = { source: undefined, sheetLock, missing, action, direction: 0, spin: false, play: true, zoom: 1, time: 0, at: Date.now(), turned: 0, sheet: false };
+			$('.sv-title').textContent = title;
+			$('.sv-extra').replaceChildren(...extra);
+			stage.getContext('2d').clearRect(0, 0, stage.width, stage.height);
+			box.hidden = false;
+			paint();
+			const source = await loading;
+			if (view !== mine) return;
+			view.source = source;
+			paint();
+		},
+		close() { view = null; box.hidden = true; },
+		/** Chamado a cada quadro da tela. */
+		render(now = Date.now()) {
+			if (!view?.source || view.sheet) return;
+			if (view.play) view.time += now - view.at;
+			view.at = now;
+			if (view.spin && now - view.turned > 700) { view.direction = (view.direction + 1) % 8; view.turned = now; }
+			view.source.draw(stage, view);
+			const { count, delay } = view.source.frames(view.action, view.direction), frame = count ? Math.floor(view.time / delay) % count : 0;
+			slider.max = Math.max(0, count - 1);
+			slider.value = frame;
+			$('.sv-frame-text').textContent = `Quadro ${frame + (count ? 1 : 0)} de ${count}`;
+		}
+	};
+	return api;
+}
+
+/** Folha: linhas { title, count, box, draw(ctx, i) } sobre fundo branco, reduzidas para caberem 8 por linha. */
+export function paintSheet(canvas, list) {
+	const GAP = 10, TITLE = 26, WIDTH = 900, rows = [];
+	for (const { title, count, box, draw } of list) {
+		const scale = Math.min(1, ((WIDTH - GAP) / 8 - GAP - 1) / (box.x2 - box.x1)), w = Math.ceil((box.x2 - box.x1) * scale) + GAP, h = Math.ceil((box.y2 - box.y1) * scale) + GAP, fit = Math.max(1, Math.floor((WIDTH - GAP) / w));
+		for (let i = 0; i < count; i += fit) rows.push({ title: i ? '' : title, from: i, to: Math.min(count, i + fit), box, scale, w, h, draw });
+	}
+	canvas.width = Math.max(WIDTH, ...rows.map(r => r.w + GAP));
+	canvas.height = rows.reduce((s, r) => s + r.h + (r.title ? TITLE : 0), GAP);
+	const ctx = canvas.getContext('2d');
+	ctx.fillStyle = '#fff';
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	let y = GAP / 2;
+	for (const r of rows) {
+		if (r.title) {
+			ctx.fillStyle = '#2c3a1f'; ctx.fillRect(0, y, canvas.width, TITLE - 6);
+			ctx.fillStyle = '#e6f7cf'; ctx.font = 'bold 13px Arial'; ctx.fillText(r.title, 10, y + 15);
+			y += TITLE;
+		}
+		for (let i = r.from; i < r.to; i++) { ctx.save(); ctx.translate(GAP + (i - r.from) * r.w, y); ctx.scale(r.scale, r.scale); ctx.translate(-r.box.x1, -r.box.y1); r.draw(ctx, i); ctx.restore(); }
+		y += r.h;
+	}
+}

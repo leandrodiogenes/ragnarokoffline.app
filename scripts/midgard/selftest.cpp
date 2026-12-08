@@ -686,6 +686,8 @@ void midgard_selftest() {
 	clear();
 	midgard::legacy_bonus(*sd);
 	check("legado: personagem menor recebe tudo e EXP", sd->indexed_bonus.param_bonus[4] == 4 && sd->bonus.eatk == 3 && sd->indexed_bonus.expaddrace[RC_ALL] == 25);
+	leg("209 chars");
+	check("legado: personagens da conta com aparencia", has("ok|[") && !has("err|"));
 	leg("210 list");
 	check("legado: dust a receber", has("\"owed\":3100}"));
 	leg("211 claim");
