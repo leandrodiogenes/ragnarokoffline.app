@@ -26,6 +26,7 @@
 #include "legacy.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
+#include "powers.hpp"
 #include "recycling.hpp"
 
 namespace {
@@ -706,7 +707,7 @@ void midgard_selftest() {
 	leg("209 chars");
 	check("legado: personagens da conta com aparencia", has("ok|[") && !has("err|"));
 	leg("210 list");
-	check("legado: dust a receber", has("\"owed\":3100}"));
+	check("legado: dust a receber", has("\"owed\":3100,"));
 	leg("211 claim");
 	leg("212 claim");
 	check("legado: paga uma vez so", pc_readaccountreg(sd, dust_var) == 3100 && has("err|"));
@@ -830,6 +831,33 @@ void midgard_selftest() {
 	midgard::item_born(sd, 1, LOG_TYPE_NPC);
 	midgard::flush_item_origins();
 	check("heranca: vale uma vez e so para o mesmo item", rows("SELECT COUNT(*) FROM `midgard_item_origin` WHERE `unique_id` IN (7003, 7004) AND `origin` = 'npc_shop'") == 2);
+	// ---- Poderes do Legado (DEC-26); aqui todos os caminhos estao no rank S
+	sd->reseff.clear();
+	sd->indexed_bonus.ignore_def_by_race[RC_ALL] = 0;
+	sd->bonus.delayrate = 0;
+	sd->bonus.double_rate = 0;
+	sd->battle_status.patk = sd->base_status.patk = 0;
+	sd->percent_hp_regen.clear();
+	midgard::legacy_bonus(*sd);
+	check("poderes: bonus nativos no rank S", sd->indexed_bonus.ignore_def_by_race[RC_ALL] == 15 && sd->reseff.size() == 5 && sd->bonus.delayrate == 15 && sd->bonus.double_rate == 25 && sd->base_status.patk == 8
+		&& sd->percent_hp_regen.size() == 1 && sd->bonus.get_zeny_rate == 25);
+	check("poderes: Discount e Overcharge 10, velocidade 15", midgard::power_skill(sd, MC_DISCOUNT) == 10 && midgard::power_skill(sd, MC_OVERCHARGE) == 10 && midgard::power_speed(*sd) == 15
+		&& pc_modifybuyvalue(sd, 1000) == 760 && pc_modifysellvalue(sd, 1000) == 1240);
+	const std::shared_ptr<s_player_group> group = sd->group;
+	sd->group = player_group_db.find(0);
+	leg("260 pset 4,1,1,2,3,4,5");
+	check("poderes: configurar exige GM", has("err|") && midgard::power_skill(sd, MC_OVERCHARGE) == 10);
+	sd->group = player_group_db.find(99);
+	leg("261 pset 4,1,1,2,3,4,11");
+	check("poderes: valor fora do limite recusado", has("err|Use de 0 a 10"));
+	leg("262 pset 4,1,1,2,3,4,5");
+	check("poderes: valor novo vale na hora", has("ok|1") && midgard::power_skill(sd, MC_OVERCHARGE) == 5 && pc_modifysellvalue(sd, 1000) == 1150);
+	leg("263 pset 4,0,1,2,3,4,5");
+	check("poderes: desligar um poder", midgard::power_skill(sd, MC_OVERCHARGE) == 0 && pc_modifysellvalue(sd, 1000) == 1000);
+	leg("264 pcfg");
+	check("poderes: painel mostra atual e padrao", has("\"def\":[[3,6,9,12,15]") && has("[1,2,3,4,5]") && has("\"on\":[1,1,1,1,0,1,"));
+	sd->group = group;
+	check("poderes: morte sem agressor nao gasta a Segunda chance", !midgard::power_second_chance(*sd, nullptr) && !midgard::power_second_chance(*sd, sd));
 	// ---- Compêndio (DEC-24): anota sem aplicar
 	sd->indexed_bonus.dropaddrace[RC_ALL] = 0;
 	midgard::compendium_ui(0, sd, "250 bonus");

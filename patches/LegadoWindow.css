@@ -1,4 +1,4 @@
-:host{width:980px;--sv-back:#2a2235;--sv-edge:#c8b0f0;--sv-text:#b9aecb;--sv-on:#7450a8;--sv-light:#4d3f63}
+:host{width:1260px;--sv-back:#2a2235;--sv-edge:#c8b0f0;--sv-text:#b9aecb;--sv-on:#7450a8;--sv-light:#4d3f63}
 #LegadoWindow{position:relative;color:#eee8dc;background:linear-gradient(#2d2538,#1a1621);border:1px solid #a48bd0;border-radius:8px;box-shadow:0 12px 32px #000b;font:12px Arial,sans-serif;overflow:hidden}
 #LegadoWindow *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -11,8 +11,9 @@ button:hover:enabled{background:#54466a;border-color:#c8b0f0}button:disabled{opa
 .lg-total{padding:4px 14px 10px;color:#9ad8a0;line-height:1.5}
 .lg-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:0 14px;max-height:72vh;overflow:auto}
 .lg-card{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 6px;text-align:center;background:#211b2b;border:1px solid #453a57;border-radius:6px}
-.lg-card.mine{border-color:#f5d38b}.lg-art{padding:0;border-color:transparent;background:none}.lg-art canvas{display:block;width:110px;height:110px}.lg-card.none canvas{filter:brightness(.4)}
-.lg-card b{font:bold 13px Georgia,serif;color:#f5ecff}.lg-card small{color:#b9aecb}.lg-card .now{color:#9ad8a0}
+.lg-card.mine{border-color:#f5d38b}.lg-art{padding:0;border-color:transparent;background:none}.lg-art canvas{display:block;width:120px;height:120px}.lg-card.none canvas{filter:brightness(.4)}
+.lg-name,.lg-line{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lg-name{height:18px;font:bold 14px/18px Georgia,serif;color:#f5ecff}.lg-line{height:15px;line-height:15px;color:#b9aecb}
+.lg-effect{width:100%;height:52px;padding:4px 6px;margin-top:3px;background:#191420;border-radius:5px;color:#9c92ab;overflow:hidden}.lg-effect small{display:block;height:14px;font-size:11px;color:#8d849b}.lg-effect span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:14px}.lg-effect.now span{color:#9ad8a0}.lg-effect.now small{color:#c9bfd8}
 .lg-steps{display:flex;gap:3px;margin:2px 0}.lg-steps span{width:22px;padding:2px 0;border-radius:4px;background:#37303f;color:#8d849b;font:bold 11px Arial;cursor:help}
 .lg-steps .r1{background:#4d5a3c;color:#dcebc0}.lg-steps .r2{background:#5a4a35;color:#f0d6ae}.lg-steps .r3{background:#3f5f7c;color:#d7ecff}.lg-steps .r4{background:#8a6a18;color:#fff0c2}.lg-steps .r5{background:#8c3f74;color:#ffe0f5}
 .lg-bar{width:100%;height:5px;border-radius:3px;background:#37303f;overflow:hidden}.lg-bar i{display:block;height:100%;background:#a07be0}
@@ -26,3 +27,6 @@ button:hover:enabled{background:#54466a;border-color:#c8b0f0}button:disabled{opa
 .tb-hint{padding:8px 2px;color:#b9aecb;line-height:1.5}.tb-tools{display:flex;flex-wrap:wrap;gap:6px}
 .tb-tray{display:flex;flex-wrap:wrap;gap:6px;min-height:58px;max-height:190px;overflow:auto}.tb-piece{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:92px;cursor:grab}.tb-piece small{color:#9ad8a0}.tb-none{color:#b9aecb}
 .tb-bonus div{display:flex;gap:8px;align-items:center;padding:3px 0}.tb-bonus i{width:12px;height:12px;border-radius:3px}.tb-bonus b{width:66px}.tb-bonus .off span,.tb-pairs .off{color:#9c92ab}.tb-bonus span,.tb-pairs .won{color:#9ad8a0}.tb-pairs div{padding:2px 0}.tb-grow{display:block;margin-top:12px;color:#b9aecb;line-height:1.5}
+.lg-config-box{display:flex;flex-direction:column;width:980px;max-width:96%}.lg-config-list{flex:1;min-height:0;overflow:auto}.lg-config-list table{width:100%;border-collapse:collapse}.lg-config-list th{padding:4px;text-align:left;color:#c9bfd8}.lg-config-list td{padding:3px 4px;border-top:1px solid #453a57}
+.lg-config-list td small{display:block;color:#b9aecb}.lg-config-list input[type=number]{width:62px;padding:4px 6px}.lg-config-list input[type=checkbox]{width:16px;height:16px;accent-color:#a07be0}.lg-config-list .wrong{border-color:#f3a59a;background:#5e2f2f}.lg-config-list .off{opacity:.5}
+.lg-config-foot{display:flex;gap:8px;align-items:center;padding-top:10px}.lg-config-message{flex:1;color:#f3a59a}

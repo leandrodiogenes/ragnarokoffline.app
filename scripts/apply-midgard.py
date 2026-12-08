@@ -257,6 +257,11 @@ for name, edits in {
          + '\t\tif (midgard_new && !itemdb_isstackable2(id))\n\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n'),
         ('midgard_take(', take,
          '\tmidgard::origin_scope midgard_take(fitem->mob_id ? "mob_drop" : "ground", fitem->mob_id); // Midgard\n' + take),
+        ('#include "midgard/powers.hpp"', include, include + '#include "midgard/powers.hpp" // Midgard\n'),
+        ('midgard::power_skill(sd, MC_DISCOUNT)', '\tif((skill=pc_checkskill(sd,MC_DISCOUNT))>0)', '\tif((skill=max(static_cast<int32>(pc_checkskill(sd,MC_DISCOUNT)), midgard::power_skill(sd, MC_DISCOUNT)))>0)'),
+        ('midgard::power_skill(sd, MC_OVERCHARGE)', '\tif((skill=pc_checkskill(sd,MC_OVERCHARGE))>0)', '\tif((skill=max(static_cast<int32>(pc_checkskill(sd,MC_OVERCHARGE)), midgard::power_skill(sd, MC_OVERCHARGE)))>0)'),
+        ('midgard::power_second_chance(', '\t// Activate Steel body if a super novice dies at 99+% exp [celest]\n',
+         '\tif (midgard::power_second_chance(*sd, src)) // Midgard: poder do Hyper Novice\n\t\treturn 0;\n\n\t// Activate Steel body if a super novice dies at 99+% exp [celest]\n'),
         ('midgard_steal(', steal, '\tmidgard::origin_scope midgard_steal("steal", md->mob_id); // Midgard\n' + steal),
     ],
     'mob.cpp': [
@@ -335,6 +340,9 @@ for marker, anchor, block in [
     ('#include "midgard/arsenal.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/arsenal.hpp" // Midgard\n'),
     ('midgard::arsenal_bonus(', '\tmidgard::legacy_bonus(*sd); // Midgard: Legado de classes\n',
      '\tmidgard::legacy_bonus(*sd); // Midgard: Legado de classes\n\tmidgard::arsenal_bonus(*sd); // Midgard: Arsenal\n'),
+    ('#include "midgard/powers.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/powers.hpp" // Midgard\n'),
+    ('midgard::power_speed(', '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n',
+     '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n\t\tif( sd )\n\t\t\tval += midgard::power_speed(*sd); // Midgard: poder do Sky Emperor\n'),
     ('enchantgrade > 0 && sd->inventory_data[index]->flag.gradable ){ // Midgard', grade,
      grade.replace(' ){', ' && sd->inventory_data[index]->flag.gradable ){ // Midgard')),
 ]:

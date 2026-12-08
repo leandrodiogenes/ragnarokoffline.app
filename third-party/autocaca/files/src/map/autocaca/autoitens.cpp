@@ -28,6 +28,7 @@
 #include <common/timer.hpp>
 
 #include "../clif.hpp"
+#include "../midgard/powers.hpp"
 #include "../intif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -290,7 +291,7 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 		return true;
 
 	static const int32 OC[11] = { 0, 7, 9, 11, 13, 15, 17, 19, 21, 23, 24 };
-	const int32 oc = OC[std::clamp<int32>(pc_checkskill(sd, MC_OVERCHARGE), 0, 10)];
+	const int32 oc = OC[std::clamp<int32>(std::max<int32>(pc_checkskill(sd, MC_OVERCHARGE), midgard::power_skill(sd, MC_OVERCHARGE)), 0, 10)];
 
 	// Copias cobertas por regra de assinatura (ativa ou pausada): a regra por ID nao mexe nelas.
 	std::set<int32> covered;

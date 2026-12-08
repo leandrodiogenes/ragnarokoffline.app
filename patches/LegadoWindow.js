@@ -11,6 +11,7 @@ import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, nor
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { POSES, charSource, drawChar, loadChar, makeChar } from './CharSprite.js';
 import { createBoard } from './LegadoTabuleiro.js';
+import { POWERS, createPowerConfig } from './LegadoPoderes.js';
 import html from './LegadoWindow.html?raw';
 import css from './LegadoWindow.css?raw';
 
@@ -34,7 +35,7 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('LegadoWindow', { x: 220, y: 60, hotkey: null, pose: 0, pick: {}, tab: 'list' }, 1.0);
 let hotkey = normalizeHotkey(prefs.hotkey);
-let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, data = null, chars = [], board = null;
+let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, data = null, chars = [], board = null, config = null;
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
@@ -128,19 +129,29 @@ function totals() {
 	});
 	return [...sum].map(([name, { value, unit }]) => `${name} +${value}${unit}`).join(', ');
 }
+/** Linha de efeito do cartão: rótulo e texto em altura fixa, para os cartões ficarem alinhados. */
+function effect(label, text, on) {
+	const line = el('div', `lg-effect${on ? ' now' : ''}`);
+	line.title = `${label}: ${text}`;
+	line.append(el('small', '', label), el('span', '', text));
+	return line;
+}
 function card(path, i) {
-	const [level, who] = data.paths[i], rank = rankOf(level), next = data.lv[rank], from = rank ? data.lv[rank - 1] : 0, values = data.bonus[i];
+	const [level, who] = data.paths[i], rank = rankOf(level), next = data.lv[rank], from = rank ? data.lv[rank - 1] : 0, values = data.bonus[i], power = data.power[i], on = data.pon[i], [powerName, powerText] = POWERS[i];
 	const box = el('div', `lg-card${rank || own(i).length ? '' : ' none'}${data.mine === i ? ' mine' : ''}`), steps = el('div', 'lg-steps'), bar = el('div', 'lg-bar'), fill = el('i');
 	data.lv.forEach((need, r) => {
 		const s = el('span', rank > r ? `r${r + 1}` : '', RANKS[r + 1]);
-		s.title = `Rank ${RANKS[r + 1]}: nível ${need}. ${values[r] ? bonusText(path, values[r]) : 'Sem bônus'}, ${fmt(data.dust[r])} Dust`;
+		s.title = `Rank ${RANKS[r + 1]}, no nível ${need}\n${values[r] ? bonusText(path, values[r]) : 'Sem atributo'}\n${powerName}: ${powerText(power[r])}\n${fmt(data.dust[r])} Dust`;
 		steps.append(s);
 	});
 	fill.style.width = `${next ? Math.max(0, Math.min(100, (level - from) / (next - from) * 100)) : 100}%`;
 	bar.append(fill);
-	const now = values[rank - 1] || 0;
-	box.append(figure(i), el('b', '', path[0]), el('small', '', path[3]), steps, el('span', now ? 'now' : '', now ? bonusText(path, now) : `Dará ${path[4]}`),
-		el('small', '', level ? `${who}, nível ${level}${next ? `; rank ${RANKS[rank + 1]} no ${next}` : ''}` : `Rank D no nível ${next}`), bar);
+	const now = values[rank - 1] || 0, first = values.find(Boolean), title = el('b', 'lg-name', path[0]), line = el('small', 'lg-line', path[3]);
+	title.title = path[0]; line.title = path[3];
+	box.append(figure(i), title, line, steps,
+		effect('Atributo', now ? bonusText(path, now) : `${bonusText(path, first)} no rank ${RANKS[values.indexOf(first) + 1]}`, now),
+		effect(powerName, !on ? 'Desligado' : powerText(power[Math.max(0, rank - 1)]), rank && on),
+		el('small', 'lg-line', level ? `${who}, nível ${level}` : 'Nenhum personagem'), el('small', 'lg-line', next ? `Rank ${RANKS[rank + 1]} no nível ${next}` : 'Rank máximo'), bar);
 	if (data.mine === i) box.title = 'Caminho deste personagem';
 	return box;
 }
@@ -156,15 +167,17 @@ function draw() {
 	$('.lg-total').textContent = sum ? `Bônus de todos os personagens: ${sum}` : 'Nenhum bônus ainda: leve um personagem ao nível 90.';
 	$('.lg-claim').textContent = data.owed ? `Receber ${fmt(data.owed)} Dust` : 'Nada a receber';
 	$('.lg-claim').disabled = busy || !data.owed;
+	$('.lg-admin').hidden = !data.admin;
 	figures = [];
 	const grid = $('.lg-grid'), top = grid.scrollTop;
 	grid.replaceChildren(...PATHS.map(card));
 	grid.scrollTop = top;
 }
 
-/** Aviso do servidor: "rank <caminho> <rank> <dust>". */
+/** Avisos do servidor: "rank <caminho> <rank> <dust>" e "chance <minutos>". */
 win.serverEvent = function (text) {
 	const [verb, path, rank, dust] = String(text || '').trim().split(/\s+/);
+	if (verb === 'chance') { screenToast({ icon: '★', cls: 'fav', title: 'Segunda chance!', text: `O poder do Hyper Novice salvou você. Volta em ${path} min` }); return; }
 	if (verb !== 'rank' || !PATHS[path]) return;
 	screenToast({ icon: '★', cls: 'fav', title: `Legado: ${PATHS[path][0]} chegou ao rank ${RANKS[rank]}!`, text: `${fmt(dust)} Dust a receber · bônus para todos os personagens · clique para ver`, click: () => this.open() });
 	if (this.__active) refresh(true);
@@ -180,6 +193,8 @@ win.init = function () {
 	this.draggable('.lg-title');
 	board = createBoard($('.lg-board'), { request, chars: () => chars, nameOf: i => PATHS[i][0], say: setMessage });
 	root().querySelectorAll('.lg-tabs button').forEach(b => b.addEventListener('click', () => { board.cancel(); prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(); }));
+	config = createPowerConfig($('.lg-config'), { request, nameOf: i => PATHS[i][0], saved: () => { setMessage('Poderes salvos. Já estão valendo.', 'good'); refresh(true); } });
+	$('.lg-admin').addEventListener('click', () => config.open().catch(error => setMessage(error.message, 'error')));
 	viewer = createViewer($('#LegadoWindow'), text => setMessage(text, 'error'));
 	POSES.forEach(([name], i) => { const o = el('option', '', name); o.value = i; $('.lg-pose').append(o); });
 	$('.lg-pose').value = String(prefs.pose || 0);
@@ -198,7 +213,7 @@ win.init = function () {
 win.onAppend = function () { Renderer.render(renderFigures); draw(); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	if (!$('.lg-over').hidden) $('.lg-over').hidden = true; else if (viewer.active) viewer.close(); else this.close();
+	if (!$('.lg-over').hidden) $('.lg-over').hidden = true; else if (!$('.lg-config').hidden) $('.lg-config').hidden = true; else if (viewer.active) viewer.close(); else this.close();
 	return false;
 };
 win.onRemove = function () {

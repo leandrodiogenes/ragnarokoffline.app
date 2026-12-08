@@ -9,7 +9,7 @@ from selo import add_after
 def apply(root: Path, rb: Path):
     dst = rb / "src/UI/Components/LegadoWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("LegadoWindow.js", "LegadoWindow.html", "LegadoWindow.css", "CharSprite.js", "LegadoTabuleiro.js"):
+    for name in ("LegadoWindow.js", "LegadoWindow.html", "LegadoWindow.css", "CharSprite.js", "LegadoTabuleiro.js", "LegadoPoderes.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
     for file, edits in {

@@ -22,6 +22,7 @@
 #include "compendium.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
+#include "powers.hpp"
 
 namespace midgard {
 
@@ -152,7 +153,7 @@ std::string list(map_session_data* sd) {
 		bonus += (i ? "," : "") + numbers(PATHS[i].value);
 	}
 	return "ok|{\"paths\":[" + paths + "],\"bonus\":[" + bonus + "],\"lv\":" + numbers(g_config.level) + ",\"dust\":" + numbers(g_config.dust) + ",\"ranks\":" + std::to_string(total_ranks(a)) + ",\"exp\":" + numbers(g_config.exp)
-		+ ",\"now\":" + std::to_string(exp_bonus(a, *sd)) + ",\"top\":" + std::to_string(a.top) + ",\"mine\":" + std::to_string(legacy_path(sd->status.class_)) + ",\"owed\":" + std::to_string(owed(a)) + "}";
+		+ ",\"now\":" + std::to_string(exp_bonus(a, *sd)) + ",\"top\":" + std::to_string(a.top) + ",\"mine\":" + std::to_string(legacy_path(sd->status.class_)) + ",\"owed\":" + std::to_string(owed(a)) + ",\"admin\":" + (pc_get_group_level(sd) >= 99 ? "1," : "0,") + power_json() + "}";
 }
 
 /// Personagens que existem na conta, com a aparência (a do online, ao vivo).
@@ -299,6 +300,14 @@ void legacy_bonus(map_session_data& sd) {
 	if (const int32 exp = exp_bonus(a, sd); exp > 0)
 		give_bonus2(sd, "legacy", SP_EXP_ADDRACE, RC_ALL, exp);
 	board_bonus(sd, ranks_of(a));
+	power_bonus(sd, ranks_of(a));
+}
+
+bool legacy_ranks(const map_session_data& sd, board_ranks& out) {
+	const auto found = active() && !population_engine_is_population_pc(sd.id) ? g_accounts.find(sd.status.account_id) : g_accounts.end();
+	if (found != g_accounts.end())
+		out = ranks_of(found->second);
+	return found != g_accounts.end();
 }
 
 int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message) {
@@ -315,7 +324,7 @@ int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message) {
 	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
 		out = "err|Personagem ainda carregando.";
 	else
-		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : verb == "chars" ? chars(sd) : board_ui(sd, verb, arg, ranks_of(g_accounts[sd->status.account_id]));
+		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : verb == "chars" ? chars(sd) : verb == "pcfg" || verb == "pset" ? power_ui(sd, verb, arg) : board_ui(sd, verb, arg, ranks_of(g_accounts[sd->status.account_id]));
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

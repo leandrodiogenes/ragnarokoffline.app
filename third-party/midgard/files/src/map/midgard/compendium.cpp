@@ -73,6 +73,12 @@ void give_bonus2(map_session_data& sd, const char* source, int32 type, int32 sub
 		pc_bonus2(&sd, type, sub, value);
 }
 
+bool note_bonus(const char* source, const std::string& name, int32 value) {
+	if (g_rows != nullptr)
+		note(source, name, -1, value);
+	return g_rows != nullptr;
+}
+
 int32 compendium_ui(const int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)
 		return -1;

@@ -11,6 +11,7 @@ import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, nor
 import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { MARKS, RANKS, rankOf } from 'UI/Components/BestiarioWindow/BestiarioConta.js';
 import LegadoWindow, { PATHS } from 'UI/Components/LegadoWindow/LegadoWindow.js';
+import { POWERS } from 'UI/Components/LegadoWindow/LegadoPoderes.js';
 import { decode } from 'UI/Components/LegadoWindow/LegadoTabuleiro.js';
 import ArsenalWindow, { markText } from 'UI/Components/ArsenalWindow/ArsenalWindow.js';
 import html from './CompendioWindow.html?raw';
@@ -19,7 +20,7 @@ import css from './CompendioWindow.css?raw';
 const ROWS = 6;                    // linhas por assunto nos próximos passos
 const ABOVE = 15, BELOW = 60;      // "perto do meu nível", como no Bestiário
 const STARS = [[1, 'Veloz'], [2, 'Sem cair'], [4, 'Na mão']], CLASS_RANKS = ['D', 'C', 'B', 'A', 'S'];
-const SOURCES = { forge: 'Grade da Forja', bestiary: 'Bestiário', mvp: 'MVPs', legacy: 'Legado', board: 'Tabuleiro', arsenal: 'Arsenal' };
+const SOURCES = { forge: 'Grade da Forja', bestiary: 'Bestiário', mvp: 'MVPs', legacy: 'Legado', board: 'Tabuleiro', arsenal: 'Arsenal', power: 'Poderes do Legado' };
 const CLASSES = { 0: 'monstros comuns', 1: 'chefes', 6: 'qualquer monstro' };   // e_classAE do rAthena
 
 /** Atributo -> [grupo, texto(sub), sufixo, sinal]. Ordem da tela. */
@@ -37,7 +38,7 @@ const SIX = ['str', 'agi', 'vit', 'int', 'dex', 'luk'];
 /** Soma as linhas do servidor por atributo, guardando quanto veio de cada origem. "Todos os atributos" vira os seis. */
 export function sumBonus(rows) {
 	const out = new Map();
-	for (const [source, name, sub, value] of rows) for (const stat of name === 'all' ? SIX : [name]) {
+	for (const [source, name, sub, value] of rows) if (source !== 'power') for (const stat of name === 'all' ? SIX : [name]) {
 		const key = `${stat}:${sub}`, row = out.get(key) || { stat, sub, total: 0, from: new Map() };
 		row.total += value;
 		row.from.set(source, (row.from.get(source) || 0) + value);
@@ -158,13 +159,14 @@ function drawSum() {
 	return [cards];
 }
 function drawBonus() {
-	const rows = sumBonus(now.bonus.rows), groups = new Map();
-	if (!rows.length) return [el('div', 'cp-empty', 'Este personagem ainda não tem bônus do Midgard.')];
+	const rows = sumBonus(now.bonus.rows), groups = new Map(), powers = now.bonus.rows.filter(r => r[0] === 'power').map(([, name, , value]) => [Number(name.slice(2)), value]);
+	if (!rows.length && !powers.length) return [el('div', 'cp-empty', 'Este personagem ainda não tem bônus do Midgard.')];
 	for (const r of rows) {
 		const [group, label, unit = '', sign = 1] = STATS[r.stat] || ['Outros', r.stat], value = n => `${n * sign > 0 ? '+' : ''}${fmt(n * sign)}${unit}`;
 		if (!groups.has(group)) groups.set(group, []);
 		groups.get(group).push([typeof label === 'function' ? label(r.sub) : label, el('b', 'cp-have', value(r.total)), [...r.from].map(([source, n]) => `${SOURCES[source] || source} ${value(n)}`).join(', ')]);
 	}
+	if (powers.length) groups.set(SOURCES.power, powers.map(([i, value]) => [POWERS[i][0], el('span', 'cp-have', POWERS[i][1](value)), PATHS[i][0]]));
 	return [...[...groups].flatMap(([name, list]) => [el('h4', '', name), grid(list)]), el('p', '', 'Só os bônus do Midgard neste personagem. Equipamentos, cartas, afixos e álbum de cartas não entram nesta conta.')];
 }
 function drawNext() {
