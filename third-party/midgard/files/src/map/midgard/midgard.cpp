@@ -295,6 +295,14 @@ const std::vector<s_step>& core_steps() {
 			" SELECT c.`account_id`, p.`nameid`, '', 0, MIN(p.`time`) FROM `picklog` p JOIN `char` c ON c.`char_id` = p.`char_id`"
 			" WHERE p.`type` = 'P' AND p.`amount` > 0 GROUP BY c.`account_id`, p.`nameid`",
 		} },
+		// #100: as peças Lava tiradas da bolsa dos companions ficaram sem origem de loot; o Arsenal recebe os drops com afixo já guardados.
+		{ 15, "loot dos companions e drops com afixo", {
+			"UPDATE `midgard_item_origin` SET `detail` = 'CompanionLoot' WHERE `origin` = 'script' AND `detail` = 'CompanionLife'"
+			" AND `nameid` IN (15378, 15379, 15380, 20935, 20936, 20937, 22199, 22200, 22201)",
+			"INSERT IGNORE INTO `midgard_arsenal` (`account_id`, `nameid`, `map`, `claimed`, `first_at`)"
+			" SELECT `account_id`, `nameid`, '', 0, MIN(`created_at`) FROM `midgard_item_origin`"
+			" WHERE `origin` = 'script' AND `detail` IN ('AffixForge_Drops', 'CompanionLoot') AND `account_id` > 0 GROUP BY `account_id`, `nameid`",
+		} },
 	};
 	return steps;
 }
@@ -867,6 +875,11 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 				npc_data* nd = map_id2nd(sd->st->oid);
 				if (nd != nullptr)
 					o.detail = nd->exname;
+				// Loot que os companions acharam (bolsa do grupo) e drop com afixo são de monstro; o resto do CompanionLife é troca de equipamento.
+				if (o.detail == "CompanionLife" && pc_readreg(sd, reference_uid(add_str("@mg_loot"), 0)) != 0)
+					o.detail = "CompanionLoot";
+				if (o.detail == "CompanionLoot" || o.detail == "AffixForge_Drops")
+					arsenal_found(*sd, sd->inventory.u.items_inventory[idx].nameid);
 			}
 			break;
 		// Transferência de item legado sem id: a origem continua desconhecida.

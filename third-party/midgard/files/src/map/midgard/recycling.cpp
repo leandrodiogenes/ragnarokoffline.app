@@ -91,7 +91,9 @@ int32 origin_pct(const s_origin_row* o) {
 		return std::min(100, cfg("unknown_pct", 50));
 	if (o->origin == "mob_drop" || o->origin == "mvp" || o->origin == "steal")
 		return 100;
-	if (o->origin == "script" && (o->detail == "AffixForge_Drops" || (o->detail == "item" && box_ok(o->ref))))
+	if (o->origin == "script" && o->detail == "mercado_ctrl")  // pedido do usuário: o que vem do Mercado também recicla
+		return std::min(100, cfg("market_pct", 100));
+	if (o->origin == "script" && (o->detail == "AffixForge_Drops" || o->detail == "CompanionLoot" || (o->detail == "item" && box_ok(o->ref))))
 		return 100;
 	return 0;
 }
@@ -356,7 +358,8 @@ constexpr int32 MAX_QTY = 100000;
 
 struct s_rule {
 	int32 trigger = 0, keep = 0, scope = 2;
-	bool active = false, affix = false;
+	int32 affix = 0;  ///< 0 sem afixo, 1 até incomum, 2 até raro, 3 todos; a raridade só o client conhece
+	bool active = false;
 };
 
 int64 reg(const char* name, int64 index = 0) {
@@ -367,12 +370,12 @@ const char* rule_var(int32 scope) {
 	return scope == 2 ? "MG_RRULE" : "#MG_RRULE";
 }
 int64 pack(const s_rule& r) {
-	return (1LL << 42) | (static_cast<int64>(r.keep) << 22) | (static_cast<int64>(r.trigger) << 2) | (r.affix ? 2 : 0) | (r.active ? 1 : 0);
+	return (1LL << 42) | (static_cast<int64>(std::max(0, r.affix - 1)) << 43) | (static_cast<int64>(r.keep) << 22) | (static_cast<int64>(r.trigger) << 2) | (r.affix ? 2 : 0) | (r.active ? 1 : 0);
 }
 s_rule unpack(int64 v, int32 scope) {
 	s_rule r;
 	r.active = v & 1;
-	r.affix = v & 2;
+	r.affix = v & 2 ? 1 + static_cast<int32>((v >> 43) & 3) : 0;
 	r.trigger = static_cast<int32>((v >> 2) & 0xFFFFF);
 	r.keep = static_cast<int32>((v >> 22) & 0xFFFFF);
 	r.scope = scope;
@@ -430,7 +433,7 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 	if (pc_readregistry(sd, reg("MG_RAUTO")) != 0)
 		for (const auto& [id, r] : read_rules(sd))
 			if (r.active)
-				allowed[id] = r.affix;
+				allowed[id] = r.affix > 0;
 	bool cards = false;
 	for (int32 i = 0; i < MAX_INVENTORY && !allowed.empty(); ++i) {
 		const item& it = sd->inventory.u.items_inventory[i];
@@ -502,7 +505,7 @@ void auto_get(const int32 fd, map_session_data* sd, const char* req) {
 	std::string rules;
 	for (const auto& [id, r] : read_rules(sd))
 		rules += (rules.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(r.trigger) + "," + std::to_string(r.keep) + ","
-			+ (r.active ? "1," : "0,") + (r.affix ? "1," : "0,") + std::to_string(r.scope) + (autoitens_has_rule(sd, id) ? ",1]" : ",0]");
+			+ (r.active ? "1," : "0,") + std::to_string(r.affix) + "," + std::to_string(r.scope) + (autoitens_has_rule(sd, id) ? ",1]" : ",0]");
 	std::string log;
 	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT TIMESTAMPDIFF(SECOND, '1970-01-01', `created_at`), JSON_VALUE(`payload`, '$.dust'), JSON_VALUE(`payload`, '$.card'),"
 		" JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].id')), JSON_COMPACT(JSON_EXTRACT(`payload`, '$.items[*].n')) FROM `midgard_event`"
@@ -524,7 +527,7 @@ void auto_get(const int32 fd, map_session_data* sd, const char* req) {
 }
 
 void automatic(const int32 fd, map_session_data* sd, const char* req, const char* op, const char* rest) {
-	int32 id = 0, active = 0, affix = 0;
+	int32 id = 0, active = 0;
 	s_rule r;
 	if (!std::strcmp(op, "list")) {
 		auto_list(fd, sd, req);
@@ -532,7 +535,7 @@ void automatic(const int32 fd, map_session_data* sd, const char* req, const char
 	}
 	if (!std::strcmp(op, "on") && std::sscanf(rest, "%d", &active) == 1) {
 		pc_setregistry(sd, reg("MG_RAUTO"), active ? 1 : 0);
-	} else if (!std::strcmp(op, "set") && std::sscanf(rest, "%d %d %d %d %d %d", &id, &r.trigger, &r.keep, &active, &affix, &r.scope) == 6) {
+	} else if (!std::strcmp(op, "set") && std::sscanf(rest, "%d %d %d %d %d %d", &id, &r.trigger, &r.keep, &active, &r.affix, &r.scope) == 6) {
 		const std::shared_ptr<item_data> data = id > 0 ? item_db.find(static_cast<t_itemid>(id)) : nullptr;
 		if (data == nullptr || (!is_gear(*data) && data->type != IT_CARD)) {
 			ui_reply(fd, req, "err|Só equipamentos e cartas podem ter regra de reciclagem.");
@@ -543,7 +546,7 @@ void automatic(const int32 fd, map_session_data* sd, const char* req, const char
 			return;
 		}
 		r.active = active != 0;
-		r.affix = affix != 0;
+		r.affix = std::clamp(r.affix, 0, 3);
 		pc_setregistry(sd, reg(rule_var(r.scope), id), pack(r));
 		pc_setregistry(sd, reg(rule_var(3 - r.scope), id), 0);
 	} else if (!std::strcmp(op, "del") && std::sscanf(rest, "%d", &id) == 1 && id > 0) {

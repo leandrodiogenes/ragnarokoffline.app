@@ -1,5 +1,5 @@
 // Midgard -- Arsenal (DEC-23): álbum dos equipamentos que caem de monstros que nascem nos mapas, com os drops extras de mapa.
-// Registra quando a conta recebe o item de um monstro (chão, autoloot, roubo ou prêmio de MVP), uma vez, sem gastar o item. Compra, caixa, troca, comando e item que outro jogador largou, não.
+// Registra quando a conta recebe o item de um monstro (chão, autoloot, roubo, prêmio de MVP, drop com afixo ou bolsa dos companions), uma vez, sem gastar o item. Compra, caixa, troca, comando e item que outro jogador largou, não.
 // Raridade pela maior chance sem a taxa do servidor: 0 comum, 1 incomum, 2 raro.
 //   @arsui <req> cat          -> ok|[[item,raridade,maior chance em 0,001% (com a taxa do servidor),menor nível de monstro que derruba,tipo (0 arma, 1 armadura, 2 sombra)]]
 //   @arsui <req> maps         -> ok|[["mapa",dá para teleportar,[item]]]   só mapas com 3 equipamentos ou mais

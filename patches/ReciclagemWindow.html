@@ -12,7 +12,7 @@
     <p class="rc-drop-text"></p><div class="rc-actions"><button class="rc-drop-cancel">Cancelar</button><button class="rc-drop-rule">Criar regra</button><button class="rc-drop-go">Reciclar agora</button></div></div></div>
   <div class="rc-over rc-editor" hidden><div class="rc-box" role="dialog" aria-label="Regra de reciclagem"><h3 class="rc-ed-name"></h3>
     <div class="rc-fields"><label>Reciclar quando tiver mais que<input class="rc-ed-trigger" type="number" min="0" max="100000"></label><label>Manter na mochila<input class="rc-ed-keep" type="number" min="0" max="100000"></label><label>Aplicar em<select class="rc-ed-scope"><option value="2">Este personagem</option><option value="1">Toda a conta</option></select></label></div>
-    <label class="rc-tick rc-ed-affix-box"><input class="rc-ed-affix" type="checkbox"> Incluir cópias com afixo comum ou incomum</label>
+    <label class="rc-tick rc-ed-affix-box">Cópias com afixo <select class="rc-ed-affix"><option value="0">Não reciclar</option><option value="1">Comum e incomum</option><option value="2">Até raro</option><option value="3">Todos, inclusive épico</option></select></label>
     <label class="rc-tick"><input class="rc-ed-active" type="checkbox"> Regra ativa</label>
     <p class="rc-ed-note"></p><div class="rc-actions"><button class="rc-ed-cancel">Cancelar</button><button class="rc-ed-save">Salvar regra</button></div></div></div>
   <div class="rc-over rc-help-back" hidden><div class="rc-box" role="dialog" aria-label="Como funciona a reciclagem"><h3>Como funciona</h3>
@@ -20,6 +20,6 @@
     <p><b>Origem:</b> o que caiu de monstro, da Affix Forge ou dos chests vale 100%. Item sem origem registrada vale metade. Item de loja, Cash Shop, Mercado ou GM não recicla.</p>
     <p><b>Nunca entram:</b> equipados, favoritos, travados (Alt+clique), alugados, vinculados, visuais, com carta, Selo, encantamento ou grade, e refino +7 ou mais.</p>
     <p><b>Com aviso:</b> afixo raro ou épico, carta de MVP e carta que falta no álbum. Esses só entram se você marcar um por um.</p>
-    <p><b>Automático:</b> você cria uma regra por item, como no Auto Sell: reciclar quando tiver mais que X, mantendo Y. Sem regra, nada é reciclado sozinho. Refinado, travado, com afixo raro ou épico, já alterado na Oficina ou com regra no Auto Sell ou Auto Store nunca entra.</p>
+    <p><b>Automático:</b> você cria uma regra por item, como no Auto Sell: reciclar quando tiver mais que X, mantendo Y. Sem regra, nada é reciclado sozinho. Cada regra diz quais afixos aceita: nenhum, até incomum, até raro ou todos. Refinado, travado, já alterado na Oficina ou com regra no Auto Sell ou Auto Store nunca entra.</p>
     <div class="rc-actions"><button class="rc-help-done">Entendi</button></div></div></div>
 </div>

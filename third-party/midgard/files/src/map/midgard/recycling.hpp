@@ -8,7 +8,8 @@
 // Automática (DEC-10), desligada por padrão, por personagem. Regras por item no formato do Auto Sell: recicla
 // quando houver mais que <gatilho>, mantendo <manter>. Escopo 2 = personagem, 1 = conta.
 // O client chama a cada 8 s; ele conta as cópias e tira as travadas (só ele conhece as travas):
-//   @recui <req> auto get | on <0|1> | set <item> <gatilho> <manter> <ativa> <com afixos> <escopo> | del <item>
+//   @recui <req> auto get | on <0|1> | set <item> <gatilho> <manter> <ativa> <afixos> <escopo> | del <item>
+//                            (afixos: 0 nenhum, 1 até incomum, 2 até raro, 3 todos; o client filtra pela raridade)
 //                            -> ok|{"on","rules":[[item,gatilho,manter,ativa,afixos,escopo,tem regra no Auto Sell/Store]],"log"}
 //   @recui <req> auto list   -> ok|{"token":"a...","items":[[idx, item, ganho, carta, qtd possível]],
 //                               "touched":[idx alterados no lugar]}; depois sel e go

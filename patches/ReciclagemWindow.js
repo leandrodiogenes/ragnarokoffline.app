@@ -26,7 +26,7 @@ const AUTO_MS = 8000;     // mesmo ritmo do Auto Sell e do Auto Store
 const WHY = {
 	lock: 'Travado (Alt+clique na mochila destrava)', equip: 'Equipado', switch: 'Na troca rápida', fav: 'Favorito', rent: 'Alugado', bound: 'Vinculado',
 	grade: 'Tem grade', costume: 'Visual', card: 'Tem carta, Selo ou encantamento', refine: 'Refino alto', enchant: 'Encantamento ou carta fora do álbum',
-	origin: 'Veio de loja, Cash Shop, Mercado, NPC, GM ou de uma caixa vendida', unknown: 'Origem desconhecida', zero: 'Sem valor de reciclagem'
+	origin: 'Veio de loja, Cash Shop, NPC, GM ou de uma caixa vendida', unknown: 'Origem desconhecida', zero: 'Sem valor de reciclagem'
 };
 
 const win = new GUIComponent('ReciclagemWindow', css);
@@ -198,8 +198,8 @@ async function autoTick() {
 		if (win.__active && tab === 'auto' && touched.size) draw();
 		for (const [i, id, gain, isCard, qty] of raw.items) {
 			const item = bag(i + INDEX);
-			// O client precisa ver o mesmo item, sem trava e sem afixo que peça atenção.
-			if (!item || item.ITID !== id || isLocked(item) || (!isCard && (item.RefiningLevel || affixesOf(item).some(o => ![1, 2].includes(tierOf(o)))))) continue;
+			// O client precisa ver o mesmo item, sem trava e só com afixos que a regra aceita.
+			if (!item || item.ITID !== id || isLocked(item) || (!isCard && (item.RefiningLevel || !rules.has(id) || !affixOk(rules.get(id), item)))) continue;
 			if (!groups.has(id)) groups.set(id, []);
 			groups.get(id).push({ i, gain, isCard, qty });
 		}
@@ -237,7 +237,10 @@ async function autoSave(line, message = 'Ajuste salvo.') {
 		return true;
 	} catch (error) { setMessage(error.message, 'error'); draw(); return false; }
 }
-const ruleText = r => `${r.blocked ? 'Parada: já tem regra no Auto Sell ou Auto Store' : `Mais que ${fmt(r.trigger)}, manter ${fmt(r.keep)}`} · ${r.scope === 2 ? 'Personagem' : 'Conta'}${r.affix ? ' · com afixos comuns' : ''}${r.active ? '' : ' · pausada'}`;
+/** Afixos que a regra aceita, por nível (0 a 3): texto e maior raridade. Afixo sem raridade conhecida só entra no 3. */
+const AFFIX = [['', 0], [' · afixos até incomum', 2], [' · afixos até raro', 3], [' · todos os afixos', 4]];
+const affixOk = (rule, item) => affixesOf(item).map(tierOf).every(t => rule.affix === 3 || (t > 0 && t <= AFFIX[rule.affix][1]));
+const ruleText = r => `${r.blocked ? 'Parada: já tem regra no Auto Sell ou Auto Store' : `Mais que ${fmt(r.trigger)}, manter ${fmt(r.keep)}`} · ${r.scope === 2 ? 'Personagem' : 'Conta'}${AFFIX[r.affix][0]}${r.active ? '' : ' · pausada'}`;
 const plainItem = id => ({ ITID: id, IsIdentified: 1 });
 function openEditor(id, isCard = false) {
 	const rule = rules.get(id) || { trigger: 0, keep: 0, scope: 2, affix: 0, active: 1 };
@@ -246,7 +249,7 @@ function openEditor(id, isCard = false) {
 	$('.rc-ed-trigger').value = rule.trigger;
 	$('.rc-ed-keep').value = rule.keep;
 	$('.rc-ed-scope').value = String(rule.scope);
-	$('.rc-ed-affix').checked = !!rule.affix;
+	$('.rc-ed-affix').value = String(rule.affix);
 	$('.rc-ed-affix-box').hidden = isCard;
 	$('.rc-ed-active').checked = !!rule.active;
 	$('.rc-ed-note').textContent = rule.blocked ? 'Este item já tem regra no Auto Sell ou Auto Store. Enquanto ela existir, a reciclagem não mexe nele.'
@@ -258,7 +261,7 @@ async function saveEditor() {
 	const trigger = Number($('.rc-ed-trigger').value || 0), keep = Number($('.rc-ed-keep').value || 0), { id } = editing;
 	$('.rc-editor').hidden = true;
 	if (![trigger, keep].every(n => Number.isInteger(n) && n >= 0 && n <= 100000)) { setMessage('Use quantidades inteiras de 0 a 100000.', 'error'); return; }
-	await autoSave(`set ${id} ${trigger} ${keep} ${$('.rc-ed-active').checked ? 1 : 0} ${$('.rc-ed-affix').checked ? 1 : 0} ${$('.rc-ed-scope').value}`, `Regra salva: ${itemName(plainItem(id))}.`);
+	await autoSave(`set ${id} ${trigger} ${keep} ${$('.rc-ed-active').checked ? 1 : 0} ${$('.rc-ed-affix').value} ${$('.rc-ed-scope').value}`, `Regra salva: ${itemName(plainItem(id))}.`);
 }
 /** Regra 0/0 (reciclar todas as cópias, sem afixo) para cada item marcado que ainda não tem. */
 async function batchRules() {
@@ -295,8 +298,7 @@ function ruleStock(rule) {
 		} else if (touched.has(row.index)) skip('já alterado na Oficina', 1);
 		else if (row.item.RefiningLevel) skip('refinado', 1);
 		else if (row.item.IsDamaged) skip('quebrado', 1);
-		else if (tiers.some(t => t !== 1 && t !== 2)) skip('afixo raro ou épico', 1);
-		else if (tiers.length && !rule.affix) skip('com afixo', 1);
+		else if (!affixOk(rule, row.item)) skip(!rule.affix ? 'com afixo' : `com afixo ${tiers.includes(4) ? 'épico' : tiers.includes(3) ? 'raro' : 'desconhecido'}`, 1);
 		else ready++;
 	}
 	if (!total) return 'Nenhuma cópia na mochila';

@@ -181,6 +181,20 @@ void midgard_selftest() {
 	cmd("42 auto set 1201 0 0 1 0 2");
 	ShowInfo("MGT caixa do Cash Shop usada no teste: %u\n", sold);
 	autolist("so o 1 (caixa 12623); 2 = caixa de NPC, 3 = Cash Shop; touched = 4");
+	// #100: Mercado e bolsa dos companions reciclam; troca de equipamento com companion, não. Níveis de afixo da regra.
+	auto said = [](const char* text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
+	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`detail`,`created_at`) VALUES"
+		" (3005,1201,'script','mercado_ctrl',NOW()),(3006,1201,'script','CompanionLoot',NOW()),(3007,1201,'script','CompanionLife',NOW())");
+	for (int32 i = 5; i <= 7; ++i)
+		put(i, 1201, 1, 3000 + i);
+	cmd("43 auto set 1201 7 2 1 3 2");
+	check("regra guarda o nivel de afixo", said("[1201,7,2,1,3,2,"));
+	cmd("43 auto set 1201 7 2 1 2 1");
+	check("regra da conta com afixo ate raro", said("[1201,7,2,1,2,1,"));
+	cmd("43 auto list");
+	check("mercado e companion reciclam, troca nao", said("[5,1201,1,0,1]") && said("[6,1201,1,0,1]") && !said("[7,1201"));
+	for (int32 i = 5; i <= 7; ++i)
+		put(i, 0, 0, 0);
 	cmd("43 auto del 1201");
 	cmd("44 auto get");
 
