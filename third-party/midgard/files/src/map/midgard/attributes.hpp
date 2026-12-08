@@ -2,7 +2,7 @@
 //   @statui <req> get -> ok|{"cap":[12 tetos],"aspd":[teto,antes dos bônus],"aspdmax":0|1,"cast":[DEX*2+INT, total que zera],"hp":n,"sp":n,"el":[ataque,armadura,nível],"size":[P,M,G],"rescap":n,"rows":[["nome",sub,valor,extra]]}
 //     Só vêm linhas diferentes de zero. sub = raça, classe, elemento, tamanho, habilidade, monstro, item ou efeito (-1 = não usa).
 //     Listas por raça/classe/elemento/tamanho vêm cruas: a janela soma "todos" a cada uma, como a batalha faz.
-//     extra = filtro BF_* (bônus condicionais), nível (magia automática) ou % do dano (roubo de HP e SP).
+//     extra = filtro BF_* (bônus condicionais), nível (magia automática) ou zeny máximo.
 // Depois de um "get", o primeiro recálculo do personagem manda "@@event atributos changed" uma vez; o próximo só sai após outro "get".
 //   @statui <req> from <nome> <sub,sub...> <extra> -> ok|[[tipo e_trace,"nome",índice do client,item,[ids],valor]] ou wait| (tente de novo)
 //     De onde vem um bônus (#105). Recalcula o personagem uma vez e compara os valores antes e depois de cada origem; nada fica ligado

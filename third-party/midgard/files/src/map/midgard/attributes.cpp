@@ -57,6 +57,11 @@ struct Rows {
 		for (const s_item_bonus& it : values)
 			add(name, it.id, it.val);
 	}
+	/// sub = intervalo em ms.
+	void timed(const char* name, const std::vector<s_regen>& values) {
+		for (const s_regen& it : values)
+			add(name, it.rate, it.value);
+	}
 	void autospells(const char* name, const std::vector<s_autospell>& values) {
 		for (const s_autospell& it : values)
 			add(name, it.id, it.rate, it.lv, true);
@@ -195,8 +200,16 @@ void collect(map_session_data& sd, const status_data& st, Rows& r) {
 	r.one("sprate", sd.sprate - 100);
 	r.one("hprecov", sd.hprecov_rate - 100);
 	r.one("sprecov", sd.sprecov_rate - 100);
-	r.add("hpdrain", -1, rw.hp_drain_rate.rate, rw.hp_drain_rate.per);
-	r.add("spdrain", -1, rw.sp_drain_rate.rate, rw.sp_drain_rate.per);
+	r.one("hpdrain", rw.hp_drain_rate.rate);  // chance em décimos de %; o quanto rouba vai separado, para ter a própria origem
+	r.one("spdrain", rw.sp_drain_rate.rate);
+	r.one("hpdrainper", rw.hp_drain_rate.per);
+	r.one("spdrainper", rw.sp_drain_rate.per);
+	r.timed("hploss", sd.hp_loss);
+	r.timed("sploss", sd.sp_loss);
+	r.timed("hptick", sd.hp_regen);
+	r.timed("sptick", sd.sp_regen);
+	r.timed("hptickper", sd.percent_hp_regen);
+	r.timed("sptickper", sd.percent_sp_regen);
 	r.list("hphit", rw.hp_drain_class);
 	r.list("sphit", rw.sp_drain_class);
 	r.one("hpkill", b.hp_gain_value);

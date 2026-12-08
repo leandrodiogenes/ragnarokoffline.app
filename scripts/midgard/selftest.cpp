@@ -889,10 +889,15 @@ void midgard_selftest() {
 	pc_bonus2(sd, SP_SUBELE, ELE_FIRE, 9);
 	pc_bonus2(sd, SP_SKILL_ATK, RA_ARROWSTORM, 45);
 	pc_bonus3(sd, SP_SUBRACE, RC_ANGEL, 6, BF_WEAPON);
+	sd->right_weapon.hp_drain_rate = {};
+	sd->hp_loss.clear();
+	pc_bonus2(sd, SP_HP_DRAIN_RATE, 40, 9);  // Cursed Book +10
+	pc_bonus2(sd, SP_HP_LOSS_RATE, 10, 5000);
 	midgard::attributes_ui(0, sd, "271 get");
 	check("atributos: soma os afixos de ATK e distancia", has("[\"atkrate\",-1,23]") && has("[\"long\",-1,12]") && has("[\"matkrate\",-1,10]") && has("[\"hprate\",-1,7]"));
 	check("atributos: conjuracao, atraso e ASPD com o sinal certo", has("[\"varcast\",-1,20]") && has("[\"delay\",-1,5]") && has("[\"aspdflat\",-1,2]"));
 	check("atributos: raca, elemento, habilidade e condicional", has("[\"idefrace\",12,50]") && has("[\"idefrace\",10,-50]") && has("[\"subele\",3,9]") && has(("[\"sk\"," + std::to_string(RA_ARROWSTORM) + ",45]").c_str()) && has("[\"subraceif\",8,6,"));
+	check("atributos: roubo de HP separa chance e quantidade, e mostra a perda", has("[\"hpdrain\",-1,40]") && has("[\"hpdrainper\",-1,9]") && has("[\"hploss\",5000,10]"));
 	midgard::attributes_ui(0, sd, "272 set");
 	check("atributos: pedido desconhecido recusado", has("err|"));
 	midgard::attributes_ui(0, sd, "273 from atkrate -1 0");

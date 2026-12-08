@@ -69,7 +69,7 @@ const MAIN = new Set(['atak', 'matak', 'def', 'mdef', 'hit', 'flee', 'flee2', 'c
 /** Valores em duas partes: a comparação soma as duas. */
 const PAIRS = { atak: 'atak2', matak: 'matak2', def: 'def2', mdef: 'mdef2' };
 /** Bônus em que o número maior é pior (tempo, custo). */
-const WORSE = new Set(['spuse', 'skcool', 'skdelay', 'skvarms', 'skfixms', 'fixcast', 'varcastms', 'fixcastms']);
+const WORSE = new Set(['spuse', 'skcool', 'skdelay', 'skvarms', 'skfixms', 'fixcast', 'varcastms', 'fixcastms', 'hploss', 'sploss']);
 const MIDGARD = { forge: 'Grade da Forja', bestiary: 'Bestiário', mvp: 'MVPs', legacy: 'Legado de classes', board: 'Tabuleiro', arsenal: 'Arsenal' };
 /** Atributo (STR, POW...) como linha clicável. */
 export const statRowOf = (s, v) => ({ key: s.key, label: s.name, value: signed(v[`${s.key}2`] || 0, ''), help: `${s.help}.`, from: { name: s.key, subs: '-1', extra: 0, text: x => signed(x, ''), raw: Number(v[`${s.key}2`]) || 0 } });
@@ -146,8 +146,11 @@ export function build(v, data, skillName, mobName, renewal = true) {
 	] };
 	const matkp = one('matkrate', 'MATK %', 'Aumenta o MATK na hora da magia. Não aparece no número de MATK.');
 	const hp = one('hprate', 'HP máximo %', 'Já está no seu HP máximo.');
-	const tenth = x => `${n1(x / 10)}%`, steal = (name, label, what) => raw(name).map(r => src(row(name, label, tenth(r.value), `A cada golpe, ${tenth(r.value)} de chance de recuperar ${n1(r.extra)}% do dano${what}.`), name, '-1', 0, tenth, r.value));
-	const drain = steal('hpdrain', 'Roubo de HP', ' causado');
+	/** Roubo: em destaque, o quanto rouba (é o que sobe com o refino); a chance vai ao lado e tem a própria linha na aba Utilidade. */
+	const tenth = x => `${n1(x / 10)}%`, steal = (what, name) => { const per = get(`${name}per`), text = x => `${n1(x)}%`; return per ? [src(row(`${name}per`, `Roubo de ${what}`, text(per), `A cada golpe, ${tenth(get(name))} de chance de recuperar ${what} igual a ${n1(per)}% do dano.`, `${tenth(get(name))} de chance`), `${name}per`, '-1', 0, text, per)] : []; };
+	const stealChance = (what, name) => raw(name).map(r => src(row(name, `Chance de roubar ${what}`, tenth(r.value), 'Chance a cada golpe. Acima de 100% não muda nada.'), name, '-1', 0, tenth, r.value));
+	const timed = (name, label, unit, dir, help) => each(name, r => `${label}, a cada ${n1(r.sub / 1000)} s`, r => signed(r.value * dir, unit), help);
+	const drain = [...steal('HP', 'hpdrain'), ...steal('SP', 'spdrain')];
 	const skills = skill('sk', 'Dano por habilidade', r => signed(r.value), 'Aumenta só o dano desta habilidade, no fim da conta.');
 	/** ASPD % vale sobre o que falta para 195; o direto soma inteiro (status_calc_bl_main). */
 	const aspdRate = one('aspdrate', 'ASPD % dos itens', ['Vale só sobre o que falta para 195: quanto mais rápido você já é, menos rende.', 'Já está no número de ASPD.'], { note: aspdNote }), aspdFlat = one('aspdflat', 'ASPD direto dos itens', 'Soma inteiro. Já está no número de ASPD.', { unit: '', note: aspdNote });
@@ -246,8 +249,10 @@ export function build(v, data, skillName, mobName, renewal = true) {
 		],
 		Utilidade: [
 			{ title: 'Vida e SP', rows: [...hp, ...one('hpflat', 'HP extra', 'Já está no seu HP máximo.', { unit: '' }), ...one('sprate', 'SP máximo %', 'Já está no seu SP máximo.'), ...one('spflat', 'SP extra', 'Já está no seu SP máximo.', { unit: '' }),
-				...one('hprecov', 'Recuperação natural de HP', 'HP que volta sozinho com o tempo.'), ...one('sprecov', 'Recuperação natural de SP', 'SP que volta sozinho com o tempo.')] },
-			{ title: 'Roubo e ganho', rows: [...drain, ...steal('spdrain', 'Roubo de SP', ' como SP'), ...list('hphit', 'class', 'HP por golpe: ', 'Vale no ataque normal.', { unit: '' }), ...list('sphit', 'class', 'SP por golpe: ', 'Vale no ataque normal.', { unit: '' }),
+				...one('hprecov', 'Recuperação natural de HP', 'HP que volta sozinho com o tempo.'), ...one('sprecov', 'Recuperação natural de SP', 'SP que volta sozinho com o tempo.'),
+				...timed('hptick', 'Recupera HP', '', 1, 'Bônus de itens.'), ...timed('hptickper', 'Recupera HP', '%', 1, 'Parte do HP máximo.'), ...timed('sptick', 'Recupera SP', '', 1, 'Bônus de itens.'), ...timed('sptickper', 'Recupera SP', '%', 1, 'Parte do SP máximo.'),
+				...timed('hploss', 'Perde HP', '', -1, 'Custo de um item que você está usando.'), ...timed('sploss', 'Perde SP', '', -1, 'Custo de um item que você está usando.')] },
+			{ title: 'Roubo e ganho', rows: [...drain, ...stealChance('HP', 'hpdrain'), ...stealChance('SP', 'spdrain'), ...list('hphit', 'class', 'HP por golpe: ', 'Vale no ataque normal.', { unit: '' }), ...list('sphit', 'class', 'SP por golpe: ', 'Vale no ataque normal.', { unit: '' }),
 				...[['hpkill', 'HP por abate corpo a corpo'], ['spkill', 'SP por abate corpo a corpo'], ['hpkilllong', 'HP por abate à distância'], ['spkilllong', 'SP por abate à distância'], ['hpkillmagic', 'HP por abate com magia'], ['spkillmagic', 'SP por abate com magia']].flatMap(([name, label]) => one(name, label, 'Ao derrotar um inimigo.', { unit: '' }))] },
 			{ title: 'Cura', rows: [...(renewal ? [plain('hplus', 'H.Plus', V('hplus'), 'Aumenta a cura que você faz, em porcentagem.')] : []), ...one('heal', 'Cura feita', 'Cura das suas habilidades.'), ...one('healed', 'Cura recebida', 'Cura das habilidades que você recebe.'),
 				...one('itemheal', 'HP de poções', 'HP recuperado por itens.'), ...one('itemsp', 'SP de poções', 'SP recuperado por itens.')] },
