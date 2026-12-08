@@ -440,6 +440,23 @@ BUILDIN_FUNC(setitemidx)
 }
 ''')
 
+# Item recriado por NPC herda a origem (Lixeira e companions, #40 e #41).
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_inherit', '''
+// Midgard: item recriado por NPC
+BUILDIN_DEF(midgard_inherit, "si"),
+''')
+add_once(custom / 'script.inc', 'buildin_midgard_inherit', '''
+/* Midgard: item recriado por NPC. Marker: buildin_midgard_inherit */
+#include "../map/midgard/midgard.hpp"
+
+/// midgard_inherit "<unique_id antigo>", <item>; -> o proximo getitem desse equipamento herda a origem do antigo
+BUILDIN_FUNC(midgard_inherit)
+{
+	midgard::item_inherit(strtoull(script_getstr(st, 2), nullptr, 10), script_getnum(st, 3));
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+
 # Observatório: dinheiro que o NPC guarda fora do personagem (saldo do Mercado).
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(midgard_transfer', '''
 // Midgard: Observatorio

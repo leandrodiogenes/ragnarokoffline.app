@@ -805,6 +805,31 @@ void midgard_selftest() {
 	check("arsenal: mostra quem derruba e os mapas", has("\"mobs\":[[") && has(",0,[[\""));
 	ars("248 maps");
 	check("arsenal: colecoes por mapa", has("ok|[[\""));
+	// ---- Item recriado por NPC herda a origem (#40, #41)
+	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`created_at`) VALUES (7001,1202,'mob_drop',1002,NOW())");
+	midgard::item_touched(7001);
+	auto rows = [](const char* sql) {
+		char* d = nullptr;
+		int32 n = -1;
+		if (SQL_SUCCESS == Sql_QueryStr(mmysql_handle, sql) && SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			Sql_GetData(mmysql_handle, 0, &d, nullptr);
+			n = d != nullptr ? std::atoi(d) : -1;
+		}
+		Sql_FreeResult(mmysql_handle);
+		return n;
+	};
+	put(1, 1202, 1, 7002);
+	midgard::item_inherit(7001, 1202);
+	midgard::item_born(sd, 1, LOG_TYPE_SCRIPT);
+	check("heranca: origem e marca de alterado", rows("SELECT COUNT(*) FROM `midgard_item_origin` WHERE `unique_id` = 7002 AND `origin` = 'mob_drop' AND `origin_ref` = 1002") == 1
+		&& rows("SELECT COUNT(*) FROM `midgard_item_touched` WHERE `unique_id` = 7002") == 1);
+	put(1, 1202, 1, 7003);
+	midgard::item_born(sd, 1, LOG_TYPE_NPC);
+	midgard::item_inherit(7001, 1201);
+	put(1, 1202, 1, 7004);
+	midgard::item_born(sd, 1, LOG_TYPE_NPC);
+	midgard::flush_item_origins();
+	check("heranca: vale uma vez e so para o mesmo item", rows("SELECT COUNT(*) FROM `midgard_item_origin` WHERE `unique_id` IN (7003, 7004) AND `origin` = 'npc_shop'") == 2);
 	// ---- Compêndio (DEC-24): anota sem aplicar
 	sd->indexed_bonus.dropaddrace[RC_ALL] = 0;
 	midgard::compendium_ui(0, sd, "250 bonus");

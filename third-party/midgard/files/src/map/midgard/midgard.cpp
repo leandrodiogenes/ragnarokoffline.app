@@ -844,7 +844,33 @@ origin_scope::~origin_scope() {
 	g_scope_ref = prev_ref_;
 }
 
+static struct {
+	uint64 uid = 0;
+	uint32 nameid = 0;
+	t_tick tick = 0;
+} g_inherit;
+
+void item_inherit(uint64 uid, uint32 nameid) {
+	g_inherit.uid = uid;
+	g_inherit.nameid = nameid;
+	g_inherit.tick = gettick();
+}
+
 void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
+	if (g_inherit.uid != 0 && sd != nullptr && idx >= 0 && idx < MAX_INVENTORY) {
+		const item& it = sd->inventory.u.items_inventory[idx];
+		const std::string old = std::to_string(g_inherit.uid), fresh = std::to_string(it.unique_id);
+		const bool same = g_inherit.tick == gettick() && g_inherit.nameid == it.nameid && it.unique_id != 0;
+		g_inherit.uid = 0;
+		if (same && g_ready && enabled("origin")) {
+			flush_origins();
+			// Sem linha antiga, o item segue como origem desconhecida, como era.
+			exec(("INSERT IGNORE INTO `midgard_item_origin` (`unique_id`, `nameid`, `origin`, `origin_ref`, `detail`, `account_id`, `char_id`, `map`, `event_id`, `created_at`) SELECT " + fresh
+				+ ", `nameid`, `origin`, `origin_ref`, `detail`, `account_id`, `char_id`, `map`, `event_id`, `created_at` FROM `midgard_item_origin` WHERE `unique_id` = " + old).c_str());
+			exec(("INSERT IGNORE INTO `midgard_item_touched` SELECT " + fresh + ", UTC_TIMESTAMP() FROM `midgard_item_touched` WHERE `unique_id` = " + old).c_str());
+			return;
+		}
+	}
 	// Arsenal: só o que veio de monstro ("ground" = item que alguém largou).
 	if (sd != nullptr && idx >= 0 && idx < MAX_INVENTORY && g_scope_origin != nullptr && std::strcmp(g_scope_origin, "ground"))
 		arsenal_found(*sd, sd->inventory.u.items_inventory[idx].nameid);

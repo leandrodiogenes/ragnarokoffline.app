@@ -893,7 +893,7 @@ S_Inv:
 	getinventorylist;
 	.@out$ = "";
 	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
-		if (@inventorylist_equip[.@j] || @inventorylist_bound[.@j] || @inventorylist_expire[.@j] || !@inventorylist_identify[.@j]) continue;
+		if (@inventorylist_equip[.@j] || @inventorylist_bound[.@j] || @inventorylist_expire[.@j] || !@inventorylist_identify[.@j] || @inventorylist_enchantgrade[.@j]) continue;
 		.@opts$ = "";
 		for (.@o = 1; .@o <= 5; .@o++) {
 			.@oi = getd("@inventorylist_option_id" + .@o + "[" + .@j + "]");
@@ -977,6 +977,7 @@ S_Anunciar:
 		.@why$ = callsub(S_CanList, .@aid, .@id);
 		if (.@why$ != "") return .@why$;
 		if (@inventorylist_equip[.@j] || @inventorylist_bound[.@j] || @inventorylist_expire[.@j] || !@inventorylist_identify[.@j]) return "err|Esse item não pode ser anunciado.";
+		if (@inventorylist_enchantgrade[.@j]) return "err|Item com grade não pode ser anunciado: ele perderia a grade.";
 		if (getarg(3, 0) && @inventorylist_favorite[.@j]) return "err|Esse item está nos favoritos com a trava de venda ligada.";
 		if (@inventorylist_amount[.@j] < .@q) .@q = @inventorylist_amount[.@j];
 		.@opts$ = "";
@@ -1070,7 +1071,7 @@ S_VenderOrdem:
 	if (.@id < 1) return "err|Essa ordem já foi preenchida.";
 	getinventorylist;
 	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
-		if (@inventorylist_id[.@j] != .@id || @inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j]) continue;
+		if (@inventorylist_id[.@j] != .@id || @inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j] || @inventorylist_enchantgrade[.@j]) continue;
 		if (getarg(3, 0) && @inventorylist_favorite[.@j]) continue;   // favorito com a trava de venda
 		if (@inventorylist_amount[.@j] >= .@q) break;
 	}
@@ -1478,6 +1479,7 @@ S_WhPut:
 	.@id = @inventorylist_id[.@j];
 	if (@inventorylist_equip[.@j]) return "err|Tire o item antes de guardar.";
 	if (@inventorylist_bound[.@j]) return "err|Item vinculado não vai para o mercado.";
+	if (@inventorylist_enchantgrade[.@j]) return "err|Item com grade não vai para o mercado: ele perderia a grade.";
 	if (@inventorylist_expire[.@j]) return "err|Item alugado não vai para o mercado.";
 	if (!@inventorylist_identify[.@j]) return "err|Identifique o item antes de guardar.";
 	if (.@q < 1 || .@q > @inventorylist_amount[.@j]) .@q = @inventorylist_amount[.@j];
@@ -1599,8 +1601,8 @@ S_SellTo:
 		for (.@j = 0; .@j < @inventorylist_count; .@j++)
 			if (@inventorylist_idx[.@j] == .@idx[.@i]) break;
 		if (.@j >= @inventorylist_count || @inventorylist_id[.@j] != .@id[.@i]) return "err|O item mudou de lugar na mochila; abra a loja de novo.";
-		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j])
-			return "err|" + getitemname(.@id[.@i]) + " equipado, refinado ou com carta não entra aqui.";
+		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j] || @inventorylist_enchantgrade[.@j])
+			return "err|" + getitemname(.@id[.@i]) + " equipado, refinado, com grade ou com carta não entra aqui.";
 		if (getarg(2, 0) && @inventorylist_favorite[.@j])
 			return "err|" + getitemname(.@id[.@i]) + " está nos favoritos com a trava de venda ligada.";
 		if (@inventorylist_amount[.@j] < .@q[.@i]) return "err|Você só tem " + @inventorylist_amount[.@j] + ".";

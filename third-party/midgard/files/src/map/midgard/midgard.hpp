@@ -108,6 +108,10 @@ private:
 	int32 prev_ref_;
 };
 
+/// Um NPC vai recriar agora o equipamento `uid` (Lixeira, companions): o próximo `nameid` que nascer neste instante herda a origem e a
+/// marca de alterado dele, em vez de nascer como "script". O unique_id continua novo, então nunca há id repetido.
+void item_inherit(uint64 uid, uint32 nameid);
+
 /// Chamado pelo pc_additem quando o item da posição `idx` acabou de ganhar o unique_id.
 void item_born(map_session_data* sd, int32 idx, uint32 log_type);
 

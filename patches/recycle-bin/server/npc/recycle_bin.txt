@@ -55,7 +55,7 @@ S_Discard:
 		if (.@opts$ != "") .@opts$ += "/";
 		.@opts$ += .@oi + "." + getd("@inventorylist_option_value" + .@o + "[" + .@j + "]") + "." + getd("@inventorylist_option_parameter" + .@o + "[" + .@j + "]");
 	}
-	.@record$ = @inventorylist_id[.@j] + ":" + .@q + ":" + @inventorylist_identify[.@j] + ":" + @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + @inventorylist_enchantgrade[.@j] + ":" + .@opts$;
+	.@record$ = @inventorylist_id[.@j] + ":" + .@q + ":" + @inventorylist_identify[.@j] + ":" + @inventorylist_refine[.@j] + ":" + @inventorylist_attribute[.@j] + ":" + @inventorylist_card1[.@j] + ":" + @inventorylist_card2[.@j] + ":" + @inventorylist_card3[.@j] + ":" + @inventorylist_card4[.@j] + ":" + @inventorylist_enchantgrade[.@j] + ":" + .@opts$ + ":" + @inventorylist_uniqueid$[.@j];
 	.@prefix$ = "r." + getcharid(0) + ".i";
 	.@key = modstore_inc("r." + getcharid(0) + ".n", 1);
 	if (.@key < 1 || !modstore_set(.@prefix$ + "." + .@key, .@record$))
@@ -93,6 +93,7 @@ S_Restore:
 			.@opar[.@o] = atoi(.@ov$[2]);
 		}
 	}
+	if (.@f$[11] != "" && .@f$[11] != "0") midgard_inherit .@f$[11], .@id; // Midgard: mantém a origem
 	getitem4 .@id, .@q, atoi(.@f$[2]), atoi(.@f$[3]), atoi(.@f$[4]), atoi(.@f$[5]), atoi(.@f$[6]), atoi(.@f$[7]), atoi(.@f$[8]), atoi(.@f$[9]), .@oid, .@oval, .@opar;
 	modstore_delete .@path$;
 	return "ok|Item recuperado.";
