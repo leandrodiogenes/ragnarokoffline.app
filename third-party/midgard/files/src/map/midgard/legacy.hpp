@@ -6,6 +6,7 @@
 //   @legui <req> chars  -> ok|[[caminho ou -1,"nome","classe",[char_id,classe,nível,nível de classe,sexo (1 = M),cabelo,cor do cabelo,cor da roupa,roupa,arma,escudo,
 //                           chapéu baixo,topo,meio,capa]]], do maior nível para o menor.
 //   @legui <req> claim  -> ok|dust recebido. Cada rank paga uma vez por conta.
+// Os pedidos do tabuleiro (board, btry, bsave, bauto) estão em board.hpp.
 // Ao subir de rank: "@@event legado rank <caminho> <rank> <dust>".
 // Módulo 'legacy', ligado por padrão (@midgard disable legacy suspende os bônus). Chaves: lv_ e dust_ (1 a 5), exp_1 (% por rank) e exp_2 (máximo).
 

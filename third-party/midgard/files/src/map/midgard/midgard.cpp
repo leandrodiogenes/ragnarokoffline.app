@@ -270,6 +270,15 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`account_id`, `path`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
+		// Tabuleiro de Legado (DEC-22), um por personagem.
+		{ 13, "tabuleiro de legado", {
+			"CREATE TABLE IF NOT EXISTS `midgard_board` ("
+			" `char_id` int unsigned NOT NULL,"
+			" `account_id` int unsigned NOT NULL,"
+			" `layout` varchar(100) NOT NULL DEFAULT '-',"
+			" PRIMARY KEY (`char_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
 	};
 	return steps;
 }

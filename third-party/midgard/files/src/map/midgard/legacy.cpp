@@ -18,6 +18,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "board.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -53,6 +54,7 @@ constexpr struct {
 	{ MAPID_SPIRIT_HANDLER, MAPID_SUMMONER, SP_MAXHPRATE, { 1, 1, 2, 2, 3 } },
 };
 constexpr int32 COUNT = static_cast<int32>(std::size(PATHS));
+static_assert(COUNT == BOARD_PATHS);
 
 struct s_config {
 	std::array<int32, RANKS> level = { 90, 150, 200, 230, 260 }, dust = { 200, 400, 800, 1500, 3000 };
@@ -111,6 +113,12 @@ bool record(s_account& a, uint16 job, int32 level, const char* name) {
 	a.paths[p].who = clean(name);
 	a.paths[p].dirty = true;
 	return true;
+}
+board_ranks ranks_of(const s_account& a) {
+	board_ranks out;
+	for (int32 i = 0; i < COUNT; ++i)
+		out[i] = rank_of(a.paths[i].level);
+	return out;
 }
 int32 total_ranks(const s_account& a) {
 	int32 n = 0;
@@ -215,6 +223,7 @@ int32 legacy_path(uint16 job) {
 void legacy_init() {
 	g_accounts.clear();
 	g_config_seen = UINT32_MAX;
+	board_init();
 	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `account_id`, `path`, `level`, `who`, `claimed` FROM `midgard_legacy`")) {
 		Sql_ShowDebug(mmysql_handle);
 		return;
@@ -288,22 +297,24 @@ void legacy_bonus(map_session_data& sd) {
 			pc_bonus(&sd, PATHS[i].type, PATHS[i].value[rank - 1]);
 	if (const int32 exp = exp_bonus(a, sd); exp > 0)
 		pc_bonus2(&sd, SP_EXP_ADDRACE, RC_ALL, exp);
+	board_bonus(sd, ranks_of(a));
 }
 
 int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)
 		return -1;
 	std::istringstream in(message);
-	std::string req, verb, out;
+	std::string req, verb, arg, out;
 	in >> req >> verb;
 	if (in.fail() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
+	in >> arg;
 	if (!active())
 		out = "err|O Legado está desligado. Ligue com @midgard enable legacy.";
 	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
 		out = "err|Personagem ainda carregando.";
 	else
-		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : verb == "chars" ? chars(sd) : "err|Pedido desconhecido.";
+		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : verb == "chars" ? chars(sd) : board_ui(sd, verb, arg, ranks_of(g_accounts[sd->status.account_id]));
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

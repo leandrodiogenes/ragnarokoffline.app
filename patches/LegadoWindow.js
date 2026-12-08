@@ -10,6 +10,7 @@ import { el, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { POSES, charSource, drawChar, loadChar, makeChar } from './CharSprite.js';
+import { createBoard } from './LegadoTabuleiro.js';
 import html from './LegadoWindow.html?raw';
 import css from './LegadoWindow.css?raw';
 
@@ -31,9 +32,9 @@ icon.render = () => '<button title="Legado de classes"><svg viewBox="0 0 24 24" 
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('LegadoWindow', { x: 220, y: 60, hotkey: null, pose: 0, pick: {} }, 1.0);
+const prefs = Preferences.get('LegadoWindow', { x: 220, y: 60, hotkey: null, pose: 0, pick: {}, tab: 'list' }, 1.0);
 let hotkey = normalizeHotkey(prefs.hotkey);
-let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, data = null, chars = [];
+let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, data = null, chars = [], board = null;
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
@@ -54,6 +55,7 @@ async function refresh(quiet = false) {
 		data = raw;
 		chars = list.map(([path, name, job, [id, jobId, level, jobLevel, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe]]) =>
 			({ path, name, job, id, level, jobLevel, look: { job: jobId, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe } }));
+		if (prefs.tab === 'board') await board.refresh();
 		if (!quiet) setMessage('');
 	} catch (error) { if (mine === epoch && win.__active) setMessage(error.message, 'error'); return; }
 	if (win.__active) draw();
@@ -93,6 +95,7 @@ function figure(i) {
 function renderFigures() {
 	const now = Date.now();
 	if (!win.__active) return;
+	if (prefs.tab === 'board') return;
 	viewer.render(now);
 	if (viewer.active || now - last < FRAME) return;
 	last = now;
@@ -142,6 +145,10 @@ function card(path, i) {
 	return box;
 }
 function draw() {
+	const onBoard = prefs.tab === 'board';
+	root().querySelectorAll('.lg-tabs button').forEach(b => b.classList.toggle('on', (b.dataset.tab === 'board') === onBoard));
+	$('.lg-board').hidden = !onBoard;
+	$('.lg-grid').hidden = $('.lg-total').hidden = $('.lg-pose').parentNode.hidden = onBoard;
 	if (!win.__active || !data) return;
 	const sum = totals(), full = Math.min(data.exp[1], data.ranks * data.exp[0]);
 	$('.lg-ranks').textContent = `${fmt(data.ranks)} de ${fmt(PATHS.length * data.lv.length)}`;
@@ -169,6 +176,8 @@ win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.lg-title');
+	board = createBoard($('.lg-board'), { request, chars: () => chars, nameOf: i => PATHS[i][0], say: setMessage });
+	root().querySelectorAll('.lg-tabs button').forEach(b => b.addEventListener('click', () => { board.cancel(); prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(); }));
 	viewer = createViewer($('#LegadoWindow'), text => setMessage(text, 'error'));
 	POSES.forEach(([name], i) => { const o = el('option', '', name); o.value = i; $('.lg-pose').append(o); });
 	$('.lg-pose').value = String(prefs.pose || 0);
@@ -193,6 +202,7 @@ win.onKeyDown = function (event) {
 win.onRemove = function () {
 	Renderer.stop(renderFigures);
 	viewer.close();
+	board.cancel();
 	keyControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };

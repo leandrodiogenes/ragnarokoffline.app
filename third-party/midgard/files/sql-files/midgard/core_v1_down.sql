@@ -15,3 +15,4 @@ DROP TABLE IF EXISTS `midgard_enhancement`;
 DROP TABLE IF EXISTS `midgard_bestiary`;
 DROP TABLE IF EXISTS `midgard_mvp`;
 DROP TABLE IF EXISTS `midgard_legacy`;
+DROP TABLE IF EXISTS `midgard_board`;

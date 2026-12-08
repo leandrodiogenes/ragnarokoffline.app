@@ -701,6 +701,48 @@ void midgard_selftest() {
 	midgard::legacy_bonus(*sd);
 	leg("213 list");
 	check("legado: rank nao diminui e volta do banco", has("[247,") && has("[94,") && sd->indexed_bonus.param_bonus[4] == 4);
+	// ---- Tabuleiro (DEC-22): Windhawk com 4 casas e Meister com 1
+	leg("220 board");
+	check("tabuleiro: 5x5 com as pecas da conta", has("\"r\":2,") && has("\"have\":2,") && has("\"saved\":{}") && has("\"loose\":[]"));
+	leg("221 btry e10fei40ed");
+	check("tabuleiro: pecas ligadas contam por regiao", has("\"cells\":[5,0,0,0]") && has("\"loose\":[]"));
+	leg("222 btry i40ed");
+	check("tabuleiro: peca solta nao vale", has("\"cells\":[0,0,0,0]") && has("\"loose\":[8]"));
+	leg("223 bsave i40ed");
+	check("tabuleiro: salvar recusa peca solta", has("err|"));
+	leg("224 btry e20fec10gfi40ffi40fg");
+	check("tabuleiro: sem rank, em cima do centro e fora da borda nao valem", has("\"cells\":[0,0,0,0]") && has("\"loose\":[4,2,8,8]"));
+	leg("225 bsave i49ff");
+	check("tabuleiro: texto invalido recusado", has("err|Tabuleiro"));
+	sd->canlog_tick = gettick();
+	leg("226 bsave e10fei40ed");
+	check("tabuleiro: nao muda em luta", has("err|Em luta"));
+	sd->canlog_tick = 0;
+	leg("227 bsave e10fei40ed");
+	midgard::legacy_init();
+	clear();
+	midgard::legacy_bonus(*sd);
+	check("tabuleiro: salvo, relido e com ATK +10", sd->bonus.eatk == 3 + 10);
+	leg("228 bauto 0");
+	const std::string idea = midgard::ui_last_reply.substr(midgard::ui_last_reply.find("ok|\"") + 4);
+	leg("229 btry " + idea.substr(0, idea.find('"')));
+	check("tabuleiro: sugestao de ataque valida e completa", has("\"cells\":[5,0,0,0]") && has("\"loose\":[]"));
+	const t_tick began = gettick_nocache();
+	std::string packed;
+	sd->status.base_level = 260;
+	for (const auto& [job, path] : jobs)
+		if (path >= 0) {
+			sd->status.class_ = static_cast<int16>(job);
+			midgard::legacy_bonus(*sd);
+		}
+	leg("230 board");
+	check("tabuleiro: 11x11 com as 18 classes", has("\"r\":5,") && has("\"have\":18,"));
+	leg("231 bauto 4");
+	packed = midgard::ui_last_reply.substr(midgard::ui_last_reply.find("ok|\"") + 4);
+	packed = packed.substr(0, packed.find('"'));
+	leg("232 bsave " + packed);
+	check("tabuleiro: 18 pecas cabem e salvam", has("ok|") && has("\"loose\":[]") && packed.size() == 90);
+	ShowInfo("MGT tabuleiro cheio: %s em %d ms: %s\n", packed.c_str(), static_cast<int32>(gettick_nocache() - began), midgard::ui_last_reply.c_str());
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;
