@@ -31,6 +31,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "arsenal.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -315,6 +316,7 @@ void go(const int32 fd, map_session_data* sd, const char* req, const char* token
 		ui_reply(fd, req, "err|A prévia não bate com o servidor. Nada foi reciclado.");
 		return;
 	}
+	got_dust += arsenal_recycle(*sd, got_dust);
 	const t_tick start = gettick_nocache();
 	const int64 dust_reg = balance_reg("#MG_DUST"), card_reg = balance_reg("#MG_CARD");
 	const int64 new_dust = pc_readaccountreg(sd, dust_reg) + got_dust, new_card = pc_readaccountreg(sd, card_reg) + got_card;

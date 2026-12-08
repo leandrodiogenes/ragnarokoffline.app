@@ -10,6 +10,7 @@
 
 #include "../cashshop.hpp"
 #include "../itemdb.hpp"
+#include "../log.hpp"
 #include "../map.hpp"
 #include "../mapreg.hpp"
 #include "../mob.hpp"
@@ -17,6 +18,7 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
+#include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "cards.hpp"
 #include "forge.hpp"
@@ -743,6 +745,51 @@ void midgard_selftest() {
 	leg("232 bsave " + packed);
 	check("tabuleiro: 18 pecas cabem e salvam", has("ok|") && has("\"loose\":[]") && packed.size() == 90);
 	ShowInfo("MGT tabuleiro cheio: %s em %d ms: %s\n", packed.c_str(), static_cast<int32>(gettick_nocache() - began), midgard::ui_last_reply.c_str());
+	// ---- Arsenal (DEC-23)
+	auto ars = [](const std::string& s) { midgard::arsenal_ui(0, sd, s.c_str()); };
+	ars("240 cat");
+	check("arsenal: catalogo com arma e sem carta", has("[1202,") && !has("[4001,"));
+	ars("241 list");
+	check("arsenal: comeca vazio", has("\"have\":[]") && has("\"points\":0,") && has("\"now\":[0,0]"));
+	{
+		midgard::origin_scope ground("ground", 0);
+		midgard::item_born(sd, 0, LOG_TYPE_PICKDROP_PLAYER);
+	}
+	midgard::item_born(sd, 0, LOG_TYPE_NPC);
+	ars("242 list");
+	check("arsenal: item largado e comprado nao contam", has("\"have\":[]"));
+	const t_itemid held = sd->inventory.u.items_inventory[0].nameid;
+	sd->inventory.u.items_inventory[0].nameid = 1202;
+	midgard::set_config_int("arsenal", "gt_1", 1, "teste");
+	midgard::set_config_int("arsenal", "gt_2", 1, "teste");
+	midgard::set_config_int("arsenal", "gt_3", 1, "teste");
+	{
+		midgard::origin_scope drop("mob_drop", 1002);
+		midgard::item_born(sd, 0, LOG_TYPE_PICKDROP_PLAYER);
+		midgard::item_born(sd, 0, LOG_TYPE_PICKDROP_PLAYER);
+	}
+	sd->inventory.u.items_inventory[0].nameid = held;
+	ars("243 list");
+	check("arsenal: drop de monstro registra uma vez e os marcos somam", has("\"have\":[1202]") && has("\"now\":[9,5]"));
+	sd->indexed_bonus.dropaddrace[RC_ALL] = 0;
+	midgard::arsenal_bonus(*sd);
+	check("arsenal: bonus de drop 3 + 6", sd->indexed_bonus.dropaddrace[RC_ALL] == 9);
+	int64 extra = 0;
+	for (int32 i = 0; i < 20; ++i)
+		extra += midgard::arsenal_recycle(*sd, 4);
+	check("arsenal: reciclagem guarda a fracao (5% de 80 = 4)", extra == 4);
+	midgard::arsenal_flush();
+	ars("244 claim");
+	const bool paid = has("ok|");
+	ars("245 claim");
+	check("arsenal: paga uma vez so", paid && has("err|"));
+	midgard::arsenal_init();
+	ars("246 list");
+	check("arsenal: gravado e relido do banco", has("\"have\":[1202]"));
+	ars("247 get 1202");
+	check("arsenal: mostra quem derruba e os mapas", has("\"mobs\":[[") && has(",0,[[\""));
+	ars("248 maps");
+	check("arsenal: colecoes por mapa", has("ok|[[\""));
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

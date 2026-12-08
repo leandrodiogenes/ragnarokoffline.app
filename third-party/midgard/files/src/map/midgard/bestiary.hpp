@@ -19,6 +19,8 @@
 #ifndef MIDGARD_BESTIARY_HPP
 #define MIDGARD_BESTIARY_HPP
 
+#include <map>
+
 #include <common/cbasetypes.hpp>
 
 class block_list;
@@ -26,6 +28,10 @@ class map_session_data;
 class mob_data;
 
 namespace midgard {
+
+/// Quantos de cada monstro nascem em cada mapa (mapindex), com os MVPs do mod cacadas.
+std::map<uint16, std::map<uint32, uint32>> mob_spawns();
+bool can_warp(map_session_data* sd, uint16 index);
 
 void bestiary_init();
 void bestiary_final();

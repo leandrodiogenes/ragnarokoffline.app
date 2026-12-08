@@ -28,6 +28,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "legacy.hpp"
 #include "midgard.hpp"
@@ -151,6 +152,7 @@ TIMER_FUNC(observatory_timer) {
 	observatory_flush();
 	bestiary_flush();
 	legacy_flush();
+	arsenal_flush();
 	return 0;
 }
 

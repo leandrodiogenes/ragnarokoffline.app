@@ -41,6 +41,7 @@
 #include "../script.hpp"
 #include "bestiary.hpp"
 #include "forge.hpp"
+#include "arsenal.hpp"
 #include "legacy.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
@@ -278,6 +279,21 @@ const std::vector<s_step>& core_steps() {
 			" `layout` varchar(100) NOT NULL DEFAULT '-',"
 			" PRIMARY KEY (`char_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
+		// Arsenal (DEC-23): nameid com mapa vazio = item registrado; nameid 0 com mapa = coleção do mapa já paga.
+		// O histórico vem do que os personagens já pegaram do chão.
+		{ 14, "arsenal", {
+			"CREATE TABLE IF NOT EXISTS `midgard_arsenal` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `nameid` int unsigned NOT NULL,"
+			" `map` varchar(16) NOT NULL DEFAULT '',"
+			" `claimed` tinyint unsigned NOT NULL DEFAULT '0',"
+			" `first_at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `nameid`, `map`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+			"INSERT IGNORE INTO `midgard_arsenal` (`account_id`, `nameid`, `map`, `claimed`, `first_at`)"
+			" SELECT c.`account_id`, p.`nameid`, '', 0, MIN(p.`time`) FROM `picklog` p JOIN `char` c ON c.`char_id` = p.`char_id`"
+			" WHERE p.`type` = 'P' AND p.`amount` > 0 GROUP BY c.`account_id`, p.`nameid`",
 		} },
 	};
 	return steps;
@@ -600,6 +616,7 @@ void init() {
 	}
 	bestiary_init();
 	legacy_init();
+	arsenal_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
 		add_timer_func_list(save_timer, "midgard_save_timer");
@@ -629,6 +646,7 @@ void final() {
 	forge_final();
 	bestiary_final();
 	legacy_final();
+	arsenal_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
@@ -819,6 +837,9 @@ origin_scope::~origin_scope() {
 }
 
 void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
+	// Arsenal: só o que veio de monstro ("ground" = item que alguém largou).
+	if (sd != nullptr && idx >= 0 && idx < MAX_INVENTORY && g_scope_origin != nullptr && std::strcmp(g_scope_origin, "ground"))
+		arsenal_found(*sd, sd->inventory.u.items_inventory[idx].nameid);
 	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY || !enabled("origin") || population_engine_is_population_pc(sd->id))
 		return;
 	s_origin o;
@@ -937,7 +958,7 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
-		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "bestiary") && std::strcmp(a, "legacy") && std::strcmp(a, "teste")) {
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "bestiary") && std::strcmp(a, "legacy") && std::strcmp(a, "arsenal") && std::strcmp(a, "teste")) {
 			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling, cards, refine.");
 			return -1;
 		}

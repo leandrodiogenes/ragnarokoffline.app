@@ -32,6 +32,29 @@
 
 namespace midgard {
 
+bool can_warp(map_session_data* sd, uint16 index) {
+	const int16 m = map_mapindex2mapid(index);
+	return m >= 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
+}
+/// Quantos de cada monstro nascem em cada mapa, com os MVPs que o mod cacadas faz nascer ($@ccm_map$, $@ccm_mob).
+std::map<uint16, std::map<uint32, uint32>> mob_spawns() {
+	std::map<uint16, std::map<uint32, uint32>> out;
+	for (const auto& [mob_id, list] : mob_spawn_data)
+		if (mob_db.exists(mob_id))
+			for (const spawn_info& s : list)
+				out[s.mapindex][mob_id] += s.qty;
+	const int64 mobs = add_str("$@ccm_mob"), maps = add_str("$@ccm_map$");
+	for (uint32 i = 0; i < 500; ++i) {
+		const uint32 id = static_cast<uint32>(mapreg_readreg(reference_uid(mobs, i)));
+		if (id == 0)
+			break;
+		const char* name = mapreg_readregstr(reference_uid(maps, i));
+		if (const int16 m = name != nullptr ? map_mapname2mapid(name) : -1; m >= 0 && mob_db.exists(id))
+			++out[map_id2index(m)][id];
+	}
+	return out;
+}
+
 namespace {
 
 constexpr const char* MODULE = "bestiary";
@@ -167,29 +190,6 @@ template <typename T> std::string numbers(const T& list) {
 		out += (out.empty() ? "" : ",") + std::to_string(n);
 	return "[" + out + "]";
 }
-bool can_warp(map_session_data* sd, uint16 index) {
-	const int16 m = map_mapindex2mapid(index);
-	return m >= 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
-}
-/// Quantos de cada monstro nascem em cada mapa, com os MVPs que o mod cacadas faz nascer ($@ccm_map$, $@ccm_mob).
-std::map<uint16, std::map<uint32, uint32>> spawns() {
-	std::map<uint16, std::map<uint32, uint32>> out;
-	for (const auto& [mob_id, list] : mob_spawn_data)
-		if (mob_db.exists(mob_id))
-			for (const spawn_info& s : list)
-				out[s.mapindex][mob_id] += s.qty;
-	const int64 mobs = add_str("$@ccm_mob"), maps = add_str("$@ccm_map$");
-	for (uint32 i = 0; i < 500; ++i) {
-		const uint32 id = static_cast<uint32>(mapreg_readreg(reference_uid(mobs, i)));
-		if (id == 0)
-			break;
-		const char* name = mapreg_readregstr(reference_uid(maps, i));
-		if (const int16 m = name != nullptr ? map_mapname2mapid(name) : -1; m >= 0 && mob_db.exists(id))
-			++out[map_id2index(m)][id];
-	}
-	return out;
-}
-
 std::string list(map_session_data* sd) {
 	const s_account& a = g_accounts[sd->status.account_id];
 	std::string kills;
@@ -207,7 +207,7 @@ std::string list(map_session_data* sd) {
 std::string catalog() {
 	std::string out;
 	std::map<uint32, int32> all;  // monstro -> mapas
-	for (const auto& [index, mobs] : spawns())
+	for (const auto& [index, mobs] : mob_spawns())
 		for (const auto& [id, qty] : mobs)
 			++all[id];
 	for (const auto& [id, count] : all) {
@@ -222,7 +222,7 @@ std::string catalog() {
 
 std::string all_maps(map_session_data* sd) {
 	std::string out;
-	for (const auto& [index, mobs] : spawns()) {
+	for (const auto& [index, mobs] : mob_spawns()) {
 		std::string row;
 		for (const auto& [id, qty] : mobs)
 			row += (row.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(qty) + "]";
@@ -247,7 +247,7 @@ std::string details(map_session_data* sd, std::istringstream& in) {
 	};
 	std::map<t_itemid, std::pair<uint32, int32>> extra;  // drop de mapa: maior chance e em quantos mapas
 	std::string maps;
-	for (const auto& [index, mobs] : spawns()) {
+	for (const auto& [index, mobs] : mob_spawns()) {
 		const auto here = mobs.find(id);
 		if (here == mobs.end())
 			continue;
