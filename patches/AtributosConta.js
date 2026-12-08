@@ -8,7 +8,7 @@ const EFFECTS = { 0: 'Petrificação', 1: 'Congelamento', 2: 'Atordoamento', 3: 
 const KINDS = { race: [RACES, 12, 'Todas as raças'], class: [CLASSES, 6, 'Qualquer monstro'], ele: [ELEMENTS, 10, 'Todos os elementos'], size: [SIZES, 3, 'Todos os tamanhos'] };
 const EQUIP = [[0x2, 'Arma'], [0x10, 'Armadura'], [0x100, 'Elmo'], [0x20, 'Escudo'], [0x4, 'Capa'], [0x40, 'Calçado']];
 
-export const TABS = ['Resumo', 'Ataque', 'Contra alvos', 'Magia', 'Defesa', 'Habilidades', 'Utilidade'];
+export const TABS = ['Resumo', 'Ataque', 'Contra alvos', 'Magia', 'Defesa', 'Habilidades', 'Utilidade', 'Buffs', 'Presets'];
 const stat = (key, id, cap, help) => ({ key, id, cap, name: key.toUpperCase(), help });
 export const BASE = [
 	stat('str', 13, 0, 'Força: ATK corpo a corpo e peso'), stat('agi', 14, 1, 'Agilidade: ASPD e esquiva'), stat('vit', 15, 2, 'Vitalidade: HP, DEF e resistência a efeitos'),
@@ -27,6 +27,28 @@ export function costOf(s, from, n, renewal = true) {
 }
 /** next = custo informado pelo servidor; 0 quer dizer que o atributo está no máximo. */
 export const canAdd = (s, value, added, left, next, cap, renewal = true) => next > 0 && (!cap || value + added < cap[s.cap]) && costOf(s, value + added, 1, renewal) <= left;
+
+const floor = s => s.id >= 219 ? 0 : 1;
+/** Menor valor do atributo: 1; talento: 0. */
+export const minOf = floor;
+/** Pontos que faltam para sair de `now` e chegar em `want` (listas na ordem BASE + TRAITS), em texto; vazio = dá. */
+export function missingText(now, want, points, cap, renewal = true) {
+	const all = [...BASE, ...TRAITS], left = [...points];
+	for (const [i, s] of all.entries()) {
+		if (cap && want[i] > now[i] && want[i] > cap[s.cap]) return `${s.name} passa do máximo (${cap[s.cap]})`;
+		left[i < 6 ? 0 : 1] += costOf(s, floor(s), now[i] - floor(s), renewal) - costOf(s, floor(s), want[i] - floor(s), renewal);
+	}
+	return [['atributo', left[0]], ['talento', left[1]]].filter(([, n]) => n < 0).map(([t, n]) => `Faltam ${n1(-n)} pontos de ${t}`).join('. ');
+}
+/** Nome do preset em base64url: vai pelo chat e fica numa variável do personagem. */
+export const encodeName = text => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const decodeName = text => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+export function parsePreset(line) { const [slot, name, values] = line.split(' '); return { slot: Number(slot), name: decodeName(name), values: values.split(',').map(Number) }; }
+/** Linhas do cartão de tempos: [texto, valor, destaque]. */
+export function timesOf([, , v0, v1, f0, f1, d0, d1, c0, c1]) {
+	const sec = x => `${n1(x / 1000)} s`, both = (a, b) => a === b ? sec(a) : `${sec(a)} → ${sec(b)}`;
+	return [['Barra de conjuração', both(v0 + f0, v1 + f1), true], ['Parte variável', both(v0, v1)], ['Parte fixa', both(f0, f1)], ['Pós-conjuração', both(d0, d1), d0 !== d1], ['Recarga', both(c0, c1), c0 !== c1]];
+}
 
 const n1 = x => Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const signed = (x, unit = '%') => `${x > 0 ? '+' : x < 0 ? '−' : ''}${n1(Math.abs(x))}${unit}`;
@@ -109,7 +131,15 @@ export function build(v, data, skillName, mobName, renewal = true) {
 	const DEF = 'Ignora esta parte da DEF do alvo. O máximo é 100%. Raça e classe somam.', MDEF = 'Ignora esta parte da MDEF do alvo. O máximo é 100%. Raça e classe somam.';
 	const pierce = [...list('idefrace', 'race', 'Ignora DEF: ', DEF, { max: 100 }), ...list('idefclass', 'class', 'Ignora DEF: ', DEF, { max: 100 })];
 	const ele = list('ele', 'ele', 'Contra: ', CARD), size = list('size', 'size', 'Contra: ', CARD), race = list('race', 'race', 'Contra: ', CARD), klass = list('class', 'class', 'Contra: ', CARD);
-	const cast = one('varcast', 'Conjuração variável', noCast ? ['Sua DEX e INT já zeram a conjuração variável.', 'Este bônus não muda nada agora, a menos que sua DEX ou INT caia.'] : 'Reduz a conjuração variável de todas as habilidades.', { dir: -1, note: noCast ? 'sem efeito' : '' });
+	const cast = one('varcast', 'Variável, por itens', noCast ? ['Sua DEX e INT já zeram a conjuração variável.', 'Este bônus não muda nada agora, a menos que sua DEX ou INT caia.'] : 'Reduz a conjuração variável de todas as habilidades.', { dir: -1, note: noCast ? 'sem efeito' : '' });
+	const always = (rows, key, label, help) => rows.length ? rows : [row(key, label, '0%', help)];
+	const stats = data ? Math.min(100, Math.sqrt(Math.max(0, data.cast[0]) / data.cast[1]) * 100) : 0;
+	const casting = { title: 'Conjuração', rows: !data ? [] : [
+		row('caststat', 'Variável, por DEX e INT', signed(-Math.round(stats * 10) / 10), [`DEX × 2 + INT = ${n1(data.cast[0])}. Com ${n1(data.cast[1])}, a conjuração variável zera.`, 'DEX e INT não mudam a conjuração fixa.'], noCast ? 'zerada' : ''),
+		...always(cast, 'varcast', 'Variável, por itens', 'Nenhum bônus de itens agora.'),
+		...always(one('fixcast', 'Fixa, por itens', 'Só o maior bônus vale. DEX e INT não mudam a conjuração fixa.'), 'fixcast', 'Fixa, por itens', ['Nenhum bônus de itens agora.', 'DEX e INT não mudam a conjuração fixa. O efeito dos buffs aparece no tempo da habilidade, na aba Magia.']),
+		...always(one('delay', 'Pós-conjuração', 'Espera depois de usar uma habilidade.', { dir: -1 }), 'delay', 'Pós-conjuração', 'Nenhum bônus de itens agora.')
+	] };
 	const matkp = one('matkrate', 'MATK %', 'Aumenta o MATK na hora da magia. Não aparece no número de MATK.');
 	const hp = one('hprate', 'HP máximo %', 'Já está no seu HP máximo.');
 	const tenth = x => `${n1(x / 10)}%`, steal = (name, label, what) => raw(name).map(r => src(row(name, label, tenth(r.value), `A cada golpe, ${tenth(r.value)} de chance de recuperar ${n1(r.extra)}% do dano${what}.`), name, '-1', 0, tenth, r.value));
@@ -132,8 +162,9 @@ export function build(v, data, skillName, mobName, renewal = true) {
 				...(renewal ? [plain('res', 'Res', V('res'), 'Reduz o dano físico antes da DEF.'), plain('mres', 'M.Res', V('mres'), 'Reduz o dano mágico antes da MDEF.')] : []),
 				...(data ? [plain('hpsp', 'HP / SP máximo', `${n1(data.hp)} / ${n1(data.sp)}`, 'Já com todos os bônus.')] : [])
 			] },
-			{ title: 'O que a janela antiga não mostrava', rows: [...atk, ...melee, ...far, ...critatk, ...matkp, ...pierce.slice(0, 1), ...ele.slice(0, 1), ...size.slice(0, 1), ...race.slice(0, 1), ...klass.slice(0, 1)] },
-			{ title: 'Vale a pena olhar', rows: [...(noCast ? cast : []), ...skills.rows.slice(0, 5), ...drain, ...hp] }
+			{ title: 'Bônus escondidos', rows: [...atk, ...melee, ...far, ...critatk, ...matkp, ...pierce.slice(0, 1), ...ele.slice(0, 1), ...size.slice(0, 1), ...race.slice(0, 1), ...klass.slice(0, 1)] },
+			casting,
+			{ title: 'Vale a pena olhar', rows: [...skills.rows.slice(0, 5), ...drain, ...hp] }
 		],
 		Ataque: [
 			{ title: 'Dano', rows: [...main, ...atk, ...one('watkrate', 'ATK da arma %', 'Já está no número de ATK.'), ...melee, ...far, ...one('weaponatk', 'ATK com a arma atual', 'ATK extra por usar este tipo de arma.', { unit: '' }),
@@ -161,9 +192,9 @@ export function build(v, data, skillName, mobName, renewal = true) {
 				...(renewal ? [plain('smatk', 'S.Matk', V('smatk'), `Multiplica o dano mágico: ${signed(v.smatk || 0)}.`)] : []), ...matkp, ...one('wmatkrate', 'MATK da arma %', 'Aumenta o MATK da arma.'),
 				...one('matkhidden', 'MATK extra', 'Soma no MATK na hora da magia.', { unit: '' }), ...list('matkele', 'ele', 'Magias de: ', 'Aumenta as magias deste elemento.')
 			] },
-			{ title: 'Conjuração e atraso', rows: [
-				...cast, ...one('varcastms', 'Conjuração variável (tempo)', 'Vale para todas as habilidades.', { unit: ' s', div: 1000 }), ...one('fixcast', 'Conjuração fixa', 'Só o maior bônus vale. DEX e INT não mudam a conjuração fixa.'),
-				...one('fixcastms', 'Conjuração fixa (tempo)', 'Vale para todas as habilidades.', { unit: ' s', div: 1000 }), ...one('delay', 'Pós-conjuração', 'Espera depois de usar uma habilidade.', { dir: -1 }),
+			{ ...casting, rows: [
+				...casting.rows, ...one('varcastms', 'Conjuração variável (tempo)', 'Vale para todas as habilidades.', { unit: ' s', div: 1000 }),
+				...one('fixcastms', 'Conjuração fixa (tempo)', 'Vale para todas as habilidades.', { unit: ' s', div: 1000 }),
 				...one('spuse', 'Custo de SP', 'Vale para todas as habilidades.'), ...flag('nocancel', 'Conjuração não é interrompida', 'Levar dano não cancela a habilidade.'), ...flag('nogem', 'Não gasta gemas', 'Habilidades não gastam gemas.')
 			] },
 			{ title: 'Contra alvos', rows: [...list('mele', 'ele', 'Contra: ', MCARD), ...list('mrace', 'race', 'Contra: ', MCARD), ...list('mclass', 'class', 'Contra: ', MCARD), ...list('msize', 'size', 'Contra: ', MCARD), ...each('mmob', r => mobName(r.sub), r => signed(r.value), 'Dano mágico extra só contra este monstro.')] },

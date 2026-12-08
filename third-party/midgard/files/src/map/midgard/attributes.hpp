@@ -7,6 +7,7 @@
 //   @statui <req> from <nome> <sub,sub...> <extra> -> ok|[[tipo e_trace,"nome",índice do client,item,[ids],valor]] ou wait| (tente de novo)
 //     De onde vem um bônus (#105). Recalcula o personagem uma vez e compara os valores antes e depois de cada origem; nada fica ligado
 //     entre um pedido e outro. Valores na unidade crua da linha. Aceita também str..crt, atak, matak, def, mdef, hit, flee, flee2, critical, patk...
+//   Pontos, presets, buffs e tempos de conjuração: attributes_edit.hpp.
 // Funciona com o Midgard desligado.
 
 #ifndef MIDGARD_ATTRIBUTES_HPP

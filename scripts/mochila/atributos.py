@@ -9,7 +9,7 @@ from selo import add_after
 def apply(root: Path, rb: Path):
     dst = rb / "src/UI/Components/AtributosWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("AtributosWindow.js", "AtributosWindow.html", "AtributosWindow.css", "AtributosConta.js"):
+    for name in ("AtributosWindow.js", "AtributosWindow.html", "AtributosWindow.css", "AtributosConta.js", "AtributosAbas.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
     for file, edits in {
@@ -22,6 +22,10 @@ def apply(root: Path, rb: Path):
             ("    component('CompendioWindow')" + request, "\n    component('AtributosWindow')" + request, "component('AtributosWindow')?.setTransport"),
             ("        if (command === 'botui') component('BotWindow')?.serverEvent?.(text);",
              "\n        if (command === 'atributos') component('AtributosWindow')?.serverEvent?.(text);", "command === 'atributos'"),
+        ],
+        # Ícone e fim de cada buff, para a aba Buffs.
+        "src/UI/Components/StatusIcons/StatusIcons.js": [
+            ("let _status = {};", "\nStatusIcons.look = index => _status[index] || null; // atributos", "StatusIcons.look = "),
         ],
         "src/UI/UIScale.js": [
             ("\tCompendioWindow: TOP_LEFT,", "\n\tAtributosWindow: TOP_LEFT,", "AtributosWindow: TOP_LEFT"),

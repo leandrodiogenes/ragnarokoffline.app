@@ -369,6 +369,10 @@ for marker, anchor, block in [
     ('midgard::power_speed(', '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n',
      '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n\t\tif( sd )\n\t\t\tval += midgard::power_speed(*sd); // Midgard: poder do Sky Emperor\n'),
     ('#include "midgard/attributes.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/attributes.hpp" // Midgard\n'),
+    ('#include "midgard/attributes_edit.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/attributes_edit.hpp" // Midgard\n'),
+    ('midgard::buff_blocked(', '\tif (status_change_isDisabledOnMap(type, map_getmapdata(bl->m)))\n',
+     '\tif (bl->type == BL_PC && midgard::buff_blocked(*BL_CAST(BL_PC, bl), type)) // Midgard: buff tirado na janela Atributos\n\t\treturn false;\n\n'
+     '\tif (status_change_isDisabledOnMap(type, map_getmapdata(bl->m)))\n'),
     ('midgard::attributes_changed(', '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t} else if( bl->type == BL_HOM ) {\n',
      '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t\tmidgard::attributes_changed(*sd); // Midgard: janela Atributos\n\t} else if( bl->type == BL_HOM ) {\n'),
     origin(1, '// Parse equipment', 'trace_begin(*sd)'),

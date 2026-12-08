@@ -11,7 +11,8 @@ import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import { el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { POWERS } from 'UI/Components/LegadoWindow/LegadoPoderes.js';
-import { BASE, TRAITS, TABS, build, canAdd, costOf, search, sourcesOf, statRowOf } from './AtributosConta.js';
+import { createPanels } from './AtributosAbas.js';
+import { BASE, TRAITS, TABS, build, canAdd, costOf, minOf, missingText, search, sourcesOf, statRowOf } from './AtributosConta.js';
 import html from './AtributosWindow.html?raw';
 import css from './AtributosWindow.css?raw';
 
@@ -20,7 +21,7 @@ win.render = () => html;
 const prefs = Preferences.get('AtributosWindow', { x: 120, y: 120, show: false, compact: false, tab: 'Resumo' }, 1.0);
 
 let ask = null, data = null, error = '', who = null;
-let v = {}, add = {}, selected = '';
+let v = {}, goal = null, sending = false, selected = '';   // goal: valores pedidos que o servidor ainda não confirmou
 let origin = null, wanted = null, tracing = false;   // { key, list | error } da linha escolhida; linha a pedir; pedido em andamento
 const GAP = 400;                   // ms entre pedidos quando o servidor recalcula sem parar (combate)
 let busy = false, again = false, timer = 0, frame = 0, asked = 0;
@@ -49,7 +50,7 @@ async function refresh() {
 		const text = String(await ask('statui', 'get', 8000)), cut = text.indexOf('|');
 		if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
 		const got = JSON.parse(text.slice(cut + 1));
-		if (gid === Session.GID) { data = got; error = ''; if (selected) { wanted = selected; } }
+		if (gid === Session.GID) { data = got; error = ''; if (selected) wanted = selected; if (!isCompact()) panels.load(prefs.tab); }
 	} catch (e) { if (gid === Session.GID) { error = e.message; later(5000); } }
 	busy = false;
 	if (again) { again = false; later(100); }
@@ -78,47 +79,74 @@ win.setTransport = fn => { ask = fn; if (visible()) later(500); };
 win.serverEvent = text => { if (text === 'changed' && visible() && !isCompact()) later(Math.max(0, asked + GAP - Date.now())); };
 
 // ---------------------------------------------------------------- pontos
-const points = k => num(k ? 'trait_point' : 'statuspoint');
-const spent = list => list.reduce((sum, s) => sum + costOf(s, num(s.key), add[s.key] || 0, Session.isRenewal), 0);
-const left = k => points(k) - spent(k ? TRAITS : BASE);
-const mayAdd = (s, k) => canAdd(s, num(s.key), add[s.key] || 0, left(k), num(`${s.key}3`), data?.cap, Session.isRenewal);
+const ALL = [...BASE, ...TRAITS];
+const val = s => goal?.[s.key] ?? num(s.key);
+const values = () => ALL.map(val);
+const left = k => num(k ? 'trait_point' : 'statuspoint') + (k ? TRAITS : BASE).reduce((sum, s) => sum + costOf(s, minOf(s), num(s.key) - minOf(s), Session.isRenewal) - costOf(s, minOf(s), val(s) - minOf(s), Session.isRenewal), 0);
+const mayAdd = (s, k) => canAdd(s, val(s), 0, left(k), val(s) === num(s.key) ? num(`${s.key}3`) : 1, data?.cap, Session.isRenewal);
+const mayDrop = s => val(s) > minOf(s);
+let sayTimer = 0;
+function say(text, tone = '') {
+	const box = $('.at-message');
+	box.textContent = text; box.className = `at-message ${tone}`;
+	clearTimeout(sayTimer);
+	if (text) sayTimer = setTimeout(() => say(''), 6000);
+}
+async function request(line) {
+	if (!ask) throw Error('Servidor indisponível.');
+	const text = String(await ask('statui', line, 8000)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1));
+}
+/** Cada clique vale na hora. Cliques seguidos se juntam: vai um pedido por vez, sempre com o valor mais novo. */
+async function send(done = '') {
+	if (sending) return;
+	sending = true;
+	const gid = Session.GID;
+	try {
+		for (let last = ''; gid === Session.GID && goal && last !== values().join();) { last = values().join(); await request(`set ${last}`); }
+		if (done) say(done, 'good');
+	} catch (e) { say(e.message, 'error'); }
+	goal = null; sending = false;
+	redraw();
+}
 function change(s, k, delta, event) {
-	for (let n = event.shiftKey ? 10 : 1; n > 0 && (delta < 0 ? add[s.key] > 0 : mayAdd(s, k)); n--) add[s.key] = (add[s.key] || 0) + delta;
+	for (let n = event.shiftKey ? 10 : 1; n > 0 && (delta < 0 ? mayDrop(s) : mayAdd(s, k)); n--) goal = { ...goal, [s.key]: val(s) + delta };
+	if (goal) send();
 	redraw();
 }
-const pending = () => Object.values(add).some(n => n > 0);
-function undo() { add = {}; redraw(); }
-function apply() {
-	const list = [...BASE, ...TRAITS].filter(s => add[s.key] > 0).map(s => [s.id, add[s.key]]);
-	add = {};
-	for (const [id, n] of list) win.onRequestUpdate(id, n);
-	redraw();
-}
+const panels = createPanels({
+	request, values, say, redraw: () => redraw(), skillName: id => DB.getSkillName(id), prefs,
+	open: tab => visible() && (!tab || (!isCompact() && prefs.tab === tab)),
+	missing: want => missingText(values(), want, [left(0), left(1)], data?.cap, Session.isRenewal),
+	apply: (want, name) => { goal = Object.fromEntries(ALL.map((s, i) => [s.key, want[i]])); send(`Preset "${name}" aplicado.`); redraw(); }
+});
+function openTab(tab) { prefs.tab = tab; prefs.save?.(); $('.at-search').value = ''; draw(); panels.load(tab); }
 
 // ---------------------------------------------------------------- desenho
 /** Com o botão do mouse apertado não redesenha: trocar o botão da tela no meio do clique perderia o clique. */
 let held = false;
-function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (visible() && !held) draw(); }); }
+/** Com a lista de habilidades aberta também não: redesenhar a fecharia. */
+function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (visible() && !held && !root().activeElement?.matches('select')) draw(); }); }
 for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, () => { if (held) { held = false; setTimeout(redraw); } }, true);
 function statRow(s, k) {
-	const row = el('div', 'at-stat'), base = el('span', '', fmt(num(s.key))), n = add[s.key] || 0, bonus = num(`${s.key}2`);
+	const row = el('div', 'at-stat'), now = val(s), base = el('span', '', fmt(now)), bonus = num(`${s.key}2`);
 	row.title = s.help;
-	if (n) base.append(' ', el('span', 'at-add', `+${n}`));
 	if (bonus) base.append(' ', el('small', '', `${bonus > 0 ? '+' : ''}${fmt(bonus)}`));
-	const minus = btn('−', e => change(s, k, -1, e)), plus = btn('+', e => change(s, k, 1, e)), atMax = !num(`${s.key}3`) || (data?.cap && num(s.key) + n >= data.cap[s.cap]);
-	minus.disabled = !n; plus.disabled = !mayAdd(s, k);
-	minus.title = plus.title = 'Com Shift: 10 de uma vez';
-	const cost = el('i', '', atMax ? 'máx' : fmt(costOf(s, num(s.key) + n, 1, Session.isRenewal)));
+	const minus = btn('−', e => change(s, k, -1, e)), plus = btn('+', e => change(s, k, 1, e)), atMax = data?.cap ? now >= data.cap[s.cap] : !num(`${s.key}3`);
+	minus.disabled = !mayDrop(s); plus.disabled = !mayAdd(s, k);
+	minus.title = 'Tirar 1 ponto e receber o custo de volta. Com Shift: 10'; plus.title = 'Somar 1 ponto. Com Shift: 10';
+	const cost = el('i', '', atMax ? 'máx' : fmt(costOf(s, now, 1, Session.isRenewal)));
 	cost.title = 'Custo do próximo ponto';
 	const label = btn(s.name, () => select(s.key), `at-name${selected === s.key ? ' on' : ''}`);
-	row.append(label, base, el('span', 'at-total', fmt(num(s.key) + n + bonus)), minus, plus, cost);
+	row.append(label, base, el('span', 'at-total', fmt(now + bonus)), minus, plus, cost);
 	return row;
 }
 function drawMini() {
 	const cell = (s, k) => {
-		const c = el('div', 'at-cell'), n = add[s.key] || 0;
+		const c = el('div', 'at-cell');
 		c.title = s.help;
-		c.append(el('span', '', s.name), el('b', n ? 'at-add' : '', fmt(num(s.key) + n + num(`${s.key}2`))));
+		c.append(el('span', '', s.name), el('b', '', fmt(val(s) + num(`${s.key}2`))));
 		if (mayAdd(s, k)) c.append(btn('+', e => change(s, k, 1, e)));
 		return c;
 	};
@@ -130,7 +158,7 @@ function drawMini() {
 	BASE.forEach((s, i) => grid.append(cell(s, 0), ...(re ? [cell(TRAITS[i], 1)] : [])));
 	grid.append(plain('ATK', `${fmt(num('atak'))} + ${fmt(num('atak2'))}`, true), plain('DEF', `${fmt(num('def'))} + ${fmt(num('def2'))}`, true));
 	for (const [name, key] of [...(re ? [['P.Atk', 'patk']] : [['Esquiva', 'flee']]), ['ASPD', 'aspd'], ['Crítico', 'critical'], ['Precisão', 'hit']]) grid.append(plain(name, fmt(num(key))));
-	foot.append(...(pending() ? [btn('Desfazer', undo), btn('Confirmar', apply, 'at-apply')] : [btn('Abrir completa', openFull)]));
+	foot.append(btn('Abrir completa', openFull));
 	$('.at-mini').replaceChildren(head, grid, foot);
 }
 function select(key) { selected = wanted = key; draw(); }
@@ -174,10 +202,17 @@ function drawFull() {
 	$('.at-s0').replaceChildren(...BASE.map(s => statRow(s, 0)));
 	$('.at-s1').replaceChildren(...TRAITS.map(s => statRow(s, 1)));
 	$('.at-traits').style.display = Session.isRenewal ? '' : 'none';
-	$('.at-undo').disabled = $('.at-confirm .at-apply').disabled = !pending();
 
 	const query = $('.at-search').value.trim(), all = tabs = build(v, data, skillName, mobName, Session.isRenewal), where = query ? `?${query}` : prefs.tab;
 	root().querySelectorAll('.at-tabs button').forEach(b => b.classList.toggle('on', !query && b.textContent === prefs.tab));
+	const solo = !query && panels.has(prefs.tab);
+	$('.at-main').classList.toggle('solo', solo);
+	if (solo) {
+		const panel = panels.draw(prefs.tab), host = $('.at-cards');
+		if (panel.parentNode !== host) host.replaceChildren(panel);
+		host.dataset.where = where;
+		return;
+	}
 	const cards = query ? [{ title: 'Resultado', rows: search(all, query) }] : all[prefs.tab] || all.Resumo, box = $('.at-cards'), top = box.dataset.where === where ? box.scrollTop : 0;
 	const out = cards.filter(c => c.steps || c.rows.length).map(c => {
 		const card = el('div', `at-card${c.steps || query ? ' wide' : ''}`), steps = el('div', 'at-steps');
@@ -185,6 +220,7 @@ function drawFull() {
 		card.append(el('h3', '', c.title), ...(c.steps ? [steps] : c.rows.map(rowNode)));
 		return card;
 	});
+	if (data && !query && prefs.tab === 'Magia') out.splice(2, 0, panels.castCard());
 	if (!data) out.push(el('div', 'at-empty', error ? `Não consegui ler os bônus: ${error}` : 'Lendo os bônus…'));
 	else if (!out.length) out.push(el('div', 'at-empty', query ? 'Nenhum atributo encontrado.' : 'Nenhum bônus deste tipo agora.'));
 	box.replaceChildren(...out);
@@ -222,15 +258,14 @@ win.init = function () {
 	root().querySelectorAll('.at-title button').forEach(b => b.addEventListener('mousedown', event => event.stopImmediatePropagation()));
 	$('.at-close').addEventListener('click', () => this.toggle());
 	$('.at-mode').addEventListener('click', () => setCompact(!prefs.compact));
-	$('.at-undo').addEventListener('click', undo);
-	$('.at-confirm .at-apply').addEventListener('click', apply);
-	for (const tab of TABS) $('.at-tabs').insertBefore(btn(tab, () => { prefs.tab = tab; prefs.save?.(); $('.at-search').value = ''; draw(); }), $('.at-search'));
+	$('.at-presets').addEventListener('click', () => openTab('Presets'));
+	for (const tab of TABS) $('.at-tabs').insertBefore(btn(tab, () => openTab(tab)), $('.at-search'));
 	$('.at-search').addEventListener('input', redraw);
 };
 win.toggle = function () {
 	if (anchor) { this.unembed(); return; }
 	if (this._host.style.display === 'none') { show(); this.focus(); }
-	else { remember(); add = {}; this._host.style.display = 'none'; }
+	else { remember(); panels.close(); this._host.style.display = 'none'; }
 };
 win.embed = function (host) {
 	if (!this.__loaded) this.prepare();
@@ -247,7 +282,7 @@ win.embed = function (host) {
 	if (!data) later(500);
 };
 win.unembed = function () {
-	observer?.disconnect(); observer = null; anchor = null; add = {};
+	observer?.disconnect(); observer = null; anchor = null;
 	this._host.style.display = 'none';
 	place();
 };
@@ -256,7 +291,7 @@ const fixPosition = win._fixPositionOverflow;
 win._fixPositionOverflow = function () { if (!anchor) fixPosition.call(this); };
 win.onShortCut = function (key) { if (key.cmd === 'TOGGLE') this.toggle(); };
 win.onAppend = function () {
-	if (who !== Session.GID) { who = Session.GID; data = null; error = ''; selected = ''; origin = wanted = null; }
+	if (who !== Session.GID) { who = Session.GID; data = null; error = ''; selected = ''; origin = wanted = goal = null; panels.reset(); }
 	if (!anchor) {
 		place();
 		if (!prefs.show) { this._host.style.display = 'none'; return; }
@@ -265,7 +300,7 @@ win.onAppend = function () {
 	later(2500);   // pedido enviado durante a troca de mapa se perde
 };
 win.onRemove = function () {
-	clearTimeout(timer); timer = 0; add = {};
+	clearTimeout(timer); timer = 0;
 	if (!anchor) {
 		if (this._host.style.display !== 'none') remember();
 		prefs.show = this._host.style.display !== 'none';
@@ -279,6 +314,7 @@ win.update = function (type, value) {
 	v[type] = now;
 	redraw();
 };
+/** Contrato da janela nativa; aqui os pontos vão pelo @statui set. */
 win.onRequestUpdate = function (/* id, quantidade */) {};
 
 export default UIManager.addComponent(win);

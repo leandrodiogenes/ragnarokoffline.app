@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const { BASE, TRAITS, TABS, build, canAdd, costOf, search, sourcesOf, statRowOf } = await import(`data:text/javascript,${encodeURIComponent(read('../../patches/AtributosConta.js'))}`);
+const { BASE, TRAITS, TABS, build, canAdd, costOf, search, sourcesOf, statRowOf, missingText, encodeName, parsePreset, timesOf } = await import(`data:text/javascript,${encodeURIComponent(read('../../patches/AtributosConta.js'))}`);
 const [str, agi] = BASE, pow = TRAITS[0];
 
 // Custos conferidos com o print do jogo: STR 1 = 2, AGI 120 = 32, VIT 52 = 7, INT 45 = 6, LUK 72 = 9.
@@ -23,7 +23,7 @@ const data = { cap, aspdmax: 1, cast: [679, 530], hp: 137127, sp: 9409, el: [0, 
 	['sk', 2233, 45], ['sk', 5336, 60], ['skcool', 2233, -700], ['hpdrain', -1, 40, 4], ['reseff', 2, 10000], ['ratioclass', -1, 1 << 6], ['unbreakable', -1, 0x12], ['novidade', -1, 7]
 ] };
 const tabs = build({ atak: 744, atak2: 1106, crate: 4 }, data, id => `S${id}`, id => `M${id}`), rows = Object.values(tabs).flat().flatMap(c => c.rows || []), value = key => rows.find(r => r.key === key)?.value;
-assert.deepEqual(Object.keys(tabs), TABS);
+assert.deepEqual([...Object.keys(tabs), 'Buffs', 'Presets'], TABS);
 assert.equal(value('atkrate'), '+90%');
 assert.equal(value('atak'), '744 + 1.106');
 assert.equal(value('varcast'), '−55%');
@@ -42,7 +42,20 @@ assert.equal(rows.find(r => r.key === 'ratioclass').label, 'Contra: qualquer mon
 assert.equal(value('unbreakable'), 'Arma, Armadura');
 assert.equal(tabs.Habilidades[0].rows[0].label, 'S5336');
 assert.ok(rows.some(r => r.label === 'novidade'));
-assert.equal(search(tabs, 'conjuracao variavel').length, 1);
+assert.equal(search(tabs, 'conjuracao variavel').length, 2);      // por DEX e INT, por itens
+
+// Pontos e presets: mesmo custo do servidor (selftest "pontos:").
+const at = (...x) => [...x, ...Array(12 - x.length).fill(0)], ones = at(1, 1, 1, 1, 1, 1);
+assert.equal(missingText(at(5, 1, 1, 1, 1, 1), at(5, 9, 1, 1, 1, 1), [2, 0]), 'Faltam 14 pontos de atributo');
+assert.equal(missingText(at(5, 1, 1, 1, 1, 1), ones, [0, 0]), '');
+assert.equal(missingText(at(9, 1, 1, 1, 1, 1), at(1, 9, 1, 1, 1, 1), [0, 0]), '');
+assert.equal(missingText(ones, at(1, 1, 1, 1, 1, 1, 3), [0, 1], cap), 'Faltam 2 pontos de talento');
+assert.equal(missingText(ones, at(151, 1, 1, 1, 1, 1), [9999, 0], cap), 'STR passa do máximo (150)');
+assert.deepEqual(parsePreset(`3 ${encodeName('Crítico à ção 1')} ${ones}`), { slot: 3, name: 'Crítico à ção 1', values: ones });
+assert.match(encodeName('ÿþ?>~ção'), /^[A-Za-z0-9_-]+$/);
+assert.deepEqual(timesOf([5330, 10, 1000, 0, 500, 500, 150, 142, 700, 700]).map(t => t[1]), ['1,5 s → 0,5 s', '1 s → 0 s', '0,5 s', '0,15 s → 0,14 s', '0,7 s']);
+assert.equal(value('caststat'), '−100%');
+assert.equal(value('fixcast'), '0%');            // aparece mesmo zerada
 
 // De onde vem: do maior para o menor, com o resto que não é de item.
 const pick = key => rows.find(r => r.key === key).from, parts = (from, list) => sourcesOf(from, list, id => `I${id}`, id => `S${id}`, id => `P${id}`).map(s => `${s.title}|${s.note}|${s.value}`);

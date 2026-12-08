@@ -17,6 +17,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../status.hpp"
+#include "attributes_edit.hpp"
 #include "observatory.hpp"
 
 namespace midgard {
@@ -375,8 +376,13 @@ int32 attributes_ui(const int32 fd, map_session_data* sd, const char* message) {
 	in >> req >> verb;
 	if (in.fail() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
-	if (population_engine_is_population_pc(sd->id) || (verb != "get" && verb != "from")) {
+	if (population_engine_is_population_pc(sd->id)) {
 		ui_reply(fd, req.c_str(), "err|Pedido desconhecido.");
+		return 0;
+	}
+	if (verb != "get" && verb != "from") {
+		const std::string out = attributes_edit(*sd, verb, in);
+		ui_reply(fd, req.c_str(), out.empty() ? "err|Pedido desconhecido." : out);
 		return 0;
 	}
 	if (verb == "from") {
