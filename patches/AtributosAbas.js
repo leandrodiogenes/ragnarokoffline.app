@@ -8,6 +8,7 @@ import Session from 'Engine/SessionStorage.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import StatusTable from 'DB/Status/StatusInfo.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { hotkeyLabel, matchesHotkey, mountHotkeyControl, normalizeHotkey, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { BASE, TRAITS, compareTabs, encodeName, parsePreset, timesOf } from './AtributosConta.js';
 
 const MAX = 20;
@@ -17,6 +18,7 @@ export function createPanels(ctx) {
 	let presets = null, buffs = null, casts = null, busy = false, poll = 0, keep = 0, retry = 0;
 	let name = '', editing = null, last = -1;   // nome digitado; { slot, text } renomeando; vaga do preset em uso
 	let compare = null;   // { a, b, all, result }: diálogo aberto. a e b: vaga, ou -1 = atributos atuais
+	let over = -1, keying = -1, keyControl = null;   // vaga com "Salvar por cima" a confirmar; vaga com o editor de atalho aberto
 	const marked = new Set();
 	const box = { Presets: el('div', 'at-drawer-in'), Buffs: el('div', 'at-panel') }, looks = {};
 	const btn = (text, click, cls = '', off = false) => { const b = el('button', cls, text); b.disabled = off; b.addEventListener('click', click); return b; };
@@ -30,6 +32,17 @@ export function createPanels(ctx) {
 	}
 	const takePresets = got => { presets = got.list.map(parsePreset); last = got.last; };
 	const write = (p, use = 0) => `psave ${p.slot} ${encodeName(p.name)} ${p.values.join(',')} ${p.auto ? 1 : 0} ${use}`;
+	// Atalhos: neste computador, por personagem e vaga.
+	const keys = () => { ctx.prefs.keys = ctx.prefs.keys || {}; return ctx.prefs.keys[Session.GID] = ctx.prefs.keys[Session.GID] || {}; };
+	/** Uma tecla serve a um preset só: gravar em outro tira do primeiro. */
+	function setKey(slot, key) {
+		const all = keys();
+		for (const other of Object.keys(all)) if (Number(other) === slot || (key && sameHotkey(normalizeHotkey(all[other]), key))) delete all[other];
+		if (key) all[slot] = key;
+		ctx.prefs.save?.();
+		ctx.redraw();
+	}
+	const stopKeys = () => { keyControl?.cancel(); keyControl = null; keying = -1; };
 	const takeBuffs = got => {
 		buffs = got;
 		for (const type of marked) if (!got.on.some(b => b[0] === type)) marked.delete(type);
@@ -50,7 +63,7 @@ export function createPanels(ctx) {
 		if (row && text && text !== row.name) act(write({ ...row, name: text }), takePresets); else ctx.redraw();
 	}
 	function presetCard(p, now) {
-		const used = p.slot === last, same = p.values.join() === now, lack = same ? '' : ctx.missing(p.values), card = el('div', `at-preset${used ? ' on' : ''}`), head = el('div', 'at-preset-head'), foot = el('div', 'at-foot'), auto = el('label', 'at-auto'), check = el('input');
+		const used = p.slot === last, same = p.values.join() === now, lack = same ? '' : ctx.missing(p.values), key = normalizeHotkey(keys()[p.slot]), card = el('div', `at-preset${used ? ' on' : ''}`), head = el('div', 'at-preset-head'), foot = el('div', 'at-foot'), extra = [];
 		if (editing?.slot === p.slot) {
 			const input = el('input', 'at-input');
 			input.type = 'text'; input.maxLength = 24; input.value = editing.text;
@@ -59,19 +72,30 @@ export function createPanels(ctx) {
 			head.append(input, btn('Salvar', () => rename(p.slot), 'at-go'));
 			requestAnimationFrame(() => input.focus());
 		} else {
-			const more = btn('⋯', event => globalThis.__popupMenu?.open(event.clientX, event.clientY, [{ title: p.name }, { label: 'Renomear', action: () => { editing = { slot: p.slot, text: p.name }; ctx.redraw(); } },
-				{ label: 'Excluir', danger: true, submenu: [{ label: 'Confirmar exclusão', danger: true, action: () => act(`pdel ${p.slot}`, takePresets) }] }]), 'at-more');
-			more.title = 'Renomear ou excluir';
+			const more = btn('⋯', event => globalThis.__popupMenu?.open(event.clientX, event.clientY, [{ title: p.name },
+				{ label: 'Salvar sozinho', checked: p.auto, hint: 'Enquanto este preset estiver em uso, cada + e − já grava nele', action: () => act(write({ ...p, auto: !p.auto }), takePresets) },
+				{ label: key ? `Atalho: ${hotkeyLabel(key)}` : 'Definir atalho', action: () => { stopKeys(); keying = p.slot; ctx.redraw(); } },
+				{ label: 'Renomear', action: () => { editing = { slot: p.slot, text: p.name }; ctx.redraw(); } }, '-',
+				{ label: 'Excluir', danger: true, submenu: [{ label: 'Confirmar exclusão', danger: true, action: () => act(`pdel ${p.slot}`, got => { takePresets(got); setKey(p.slot, null); }) }] }]), 'at-more');
+			more.title = 'Salvar sozinho, atalho, renomear e excluir';
 			head.append(el('b', 'at-text', p.name), ...(used ? [el('em', '', same ? 'Em uso' : 'Em uso, alterado')] : []), more);
 		}
-		const over = btn('Salvar por cima', () => act(write({ ...p, values: ctx.values() }, 1), got => { takePresets(got); ctx.say(`Preset "${p.name}" atualizado.`, 'good'); }), used && !same ? 'at-go' : '', same && used);
-		over.title = 'Troca os valores deste preset pelos seus atributos atuais';
-		foot.append(btn(used ? same ? 'Em uso' : 'Voltar ao salvo' : 'Usar', () => ctx.apply(p), used || lack ? '' : 'at-go', (used && same) || Boolean(lack)), over);
-		check.type = 'checkbox'; check.checked = p.auto;
-		check.addEventListener('change', () => act(write({ ...p, auto: check.checked }), takePresets));
-		auto.title = 'Enquanto este preset estiver em uso, cada + e − já grava nele. Os valores anteriores se perdem.';
-		auto.append(check, ' Salvar sozinho');
-		card.append(head, valuesGrid(p.values.slice(0, 6), BASE), ...(Session.isRenewal ? [valuesGrid(p.values.slice(6), TRAITS)] : []), ...(lack ? [el('small', 'at-no', lack)] : []), foot, auto);
+		// Um clique pede a confirmação; outro, em até 4 s, grava.
+		const save = over === p.slot ? btn('Confirmar?', () => { over = -1; act(write({ ...p, values: ctx.values() }, 1), got => { takePresets(got); ctx.say(`Preset "${p.name}" atualizado.`, 'good'); }); }, 'at-danger')
+			: btn('Salvar por cima', () => { over = p.slot; ctx.redraw(); setTimeout(() => { if (over === p.slot) { over = -1; ctx.redraw(); } }, 4000); }, used && !same ? 'at-go' : '', same && used);
+		save.title = 'Troca os valores deste preset pelos seus atributos atuais';
+		foot.append(btn(used ? same ? 'Em uso' : 'Voltar ao salvo' : 'Usar', () => ctx.apply(p), used || lack ? '' : 'at-go', (used && same) || Boolean(lack)), save);
+		if (keying === p.slot) {
+			const line = el('div', 'at-keys'), record = el('button'), clear = el('button', '', 'Limpar');
+			line.append(record, clear, btn('Pronto', () => { stopKeys(); ctx.redraw(); }));
+			keyControl = mountHotkeyControl({ root: ctx.dialog().getRootNode(), record, clear, theme: 'dark', emptyLabel: 'Clique e aperte a tecla', get: () => normalizeHotkey(keys()[p.slot]), set: value => setKey(p.slot, value) });
+			extra.push(line);
+		} else if (p.auto || key) {
+			const line = el('div', 'at-auto');
+			line.append(el('span', '', p.auto ? 'Salva sozinho' : ''), ...(key ? [el('b', '', hotkeyLabel(key))] : []));
+			extra.push(line);
+		}
+		card.append(head, valuesGrid(p.values.slice(0, 6), BASE), ...(Session.isRenewal ? [valuesGrid(p.values.slice(6), TRAITS)] : []), ...(lack ? [el('small', 'at-no', lack)] : []), foot, ...extra);
 		return card;
 	}
 	function drawPresets() {
@@ -185,6 +209,22 @@ export function createPanels(ctx) {
 
 	return {
 		has: tab => tab === 'Buffs',
+		stopKeys,
+		/** Tecla de um preset: troca para ele. A lista é lida do servidor na primeira vez. */
+		hotkey(event) {
+			const hit = Object.entries(keys()).find(([, key]) => matchesHotkey(normalizeHotkey(key), event));
+			if (!hit) return false;
+			const use = () => {
+				const p = presets?.find(x => x.slot === Number(hit[0]));
+				if (!p) return;
+				const lack = ctx.missing(p.values);
+				if (lack) ctx.say(`${p.name}: ${lack}.`, 'error');
+				else if (p.slot === last && p.values.join() === ctx.values().join()) ctx.say(`Preset "${p.name}" já está em uso.`);
+				else ctx.apply(p);
+			};
+			if (presets) use(); else act('presets', takePresets).then(use);
+			return true;
+		},
 		/** Esc: fecha o diálogo antes da janela. */
 		escape() { if (!compare) return false; closeCompare(); return true; },
 		/** Mudança à mão aceita pelo servidor: ele já gravou no preset em uso, se tem Salvar sozinho. */
@@ -201,7 +241,7 @@ export function createPanels(ctx) {
 			if (tab === 'Buffs') poll = setInterval(() => { if (!ctx.open('Buffs')) { clearInterval(poll); poll = 0; } else act('buffs', takeBuffs); }, 2000);
 		},
 		draw(tab) {
-			const ready = tab === 'Presets' ? presets : buffs, look = !ready ? '' : tab === 'Presets' ? JSON.stringify([presets, ctx.values(), presets.map(p => ctx.missing(p.values)), editing?.slot, last])
+			const ready = tab === 'Presets' ? presets : buffs, look = !ready ? '' : tab === 'Presets' ? JSON.stringify([presets, ctx.values(), presets.map(p => ctx.missing(p.values)), editing?.slot, last, over, keying, keys()])
 				: JSON.stringify([shownBuffs().map(b => [b.type, Boolean(b.look.img)]), buffs.off, [...marked]]);
 			if (looks[tab] !== look) {
 				looks[tab] = look;
@@ -216,10 +256,10 @@ export function createPanels(ctx) {
 		close() {
 			clearInterval(poll); clearInterval(keep); poll = keep = 0;
 			if (buffs?.off.length) ctx.request('bfree').catch(() => {});
-			buffs = null; marked.clear(); editing = null; delete looks.Buffs;
+			buffs = null; marked.clear(); editing = null; stopKeys(); delete looks.Buffs;
 			if (compare) closeCompare();
 		},
 		/** Outro personagem. */
-		reset() { clearInterval(poll); clearInterval(keep); poll = keep = 0; presets = buffs = casts = editing = null; last = -1; name = ''; marked.clear(); if (compare) closeCompare(); }
+		reset() { clearInterval(poll); clearInterval(keep); poll = keep = 0; presets = buffs = casts = editing = null; last = over = -1; name = ''; stopKeys(); marked.clear(); if (compare) closeCompare(); }
 	};
 }

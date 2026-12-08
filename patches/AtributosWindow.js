@@ -9,8 +9,9 @@ import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
 import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
-import { el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { el, fmt, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { POWERS } from 'UI/Components/LegadoWindow/LegadoPoderes.js';
+import { hotkeyTyping, isRecordingHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { createPanels } from './AtributosAbas.js';
 import { BASE, TRAITS, TABS, build, canAdd, costOf, minOf, missingText, search, sourcesOf, statRowOf } from './AtributosConta.js';
 import html from './AtributosWindow.html?raw';
@@ -100,6 +101,8 @@ function say(text, tone = '') {
 	const box = $('.at-message');
 	box.textContent = text; box.className = `at-message ${tone}`;
 	clearTimeout(sayTimer);
+	// Preset trocado pelo atalho com a janela fechada ou compacta: avisa na tela.
+	if (text && (!visible() || isCompact())) screenToast({ icon: '◆', title: 'Atributos', text });
 	if (text) sayTimer = setTimeout(() => say(''), 6000);
 }
 async function request(line) {
@@ -130,7 +133,7 @@ const panels = createPanels({
 	dialog: () => $('.at-over'), build: (x, d) => build(x, d, skillName, mobName, Session.isRenewal),
 	open: tab => visible() && (!tab || (!isCompact() && prefs.tab === tab)),
 	missing: want => missingText(values(), want, [left(0), left(1)], data?.cap, Session.isRenewal),
-	apply: p => { if (sending) return; goal = Object.fromEntries(ALL.map((s, i) => [s.key, p.values[i]])); send(`Preset "${p.name}" aplicado.`, p.slot); redraw(); }
+	apply: p => { if (sending) return false; goal = Object.fromEntries(ALL.map((s, i) => [s.key, p.values[i]])); send(`Preset "${p.name}" aplicado.`, p.slot); redraw(); return true; }
 });
 /** A gaveta abre para a esquerda: o resto da janela fica onde está. */
 function toggleDrawer() {
@@ -211,7 +214,7 @@ function drawInfo() {
 	if (info.dataset.look === look) return;
 	const top = info.dataset.key === selected ? info.scrollTop : 0;
 	if (info.matches(':hover')) globalThis.__itemTooltip?.hide?.();
-	info.replaceChildren(...(row ? [el('h3', '', row.label), el('div', 'at-value', row.value), ...[].concat(row.help || []).map(t => el('p', '', t)), ...originNodes(row)]
+	$('.at-detail').replaceChildren(...(row ? [el('h3', '', row.label), el('div', 'at-value', row.value), ...[].concat(row.help || []).map(t => el('p', '', t)), ...originNodes(row)]
 		: [el('h3', '', 'Detalhes'), el('p', '', 'Clique num valor, ou no nome de um atributo, para ver o que ele faz e de onde vem.'), el('p', '', 'Em dourado: o que a janela antiga não mostrava.')]));
 	info.dataset.look = look; info.dataset.key = selected; info.scrollTop = top;
 }
@@ -230,9 +233,10 @@ function drawFull() {
 	const solo = !query && panels.has(prefs.tab);
 	$('.at-main').classList.toggle('solo', solo);
 	if (solo) {
-		const panel = panels.draw(prefs.tab), host = $('.at-cards');
-		if (panel.parentNode !== host) host.replaceChildren(panel);
-		host.dataset.where = where;
+		const panel = panels.draw(prefs.tab), body = $('.at-body');
+		body.className = 'at-body';
+		if (panel.parentNode !== body) body.replaceChildren(panel);
+		$('.at-cards').dataset.where = where;
 		return;
 	}
 	const cards = query ? [{ title: 'Resultado', rows: search(all, query) }] : all[prefs.tab] || all.Resumo, box = $('.at-cards'), top = box.dataset.where === where ? box.scrollTop : 0;
@@ -245,9 +249,9 @@ function drawFull() {
 	if (data && !query && prefs.tab === 'Magia') out.splice(2, 0, panels.castCard());
 	if (!data) out.push(el('div', 'at-empty', error ? `Não consegui ler os bônus: ${error}` : 'Lendo os bônus…'));
 	else if (!out.length) out.push(el('div', 'at-empty', query ? 'Nenhum atributo encontrado.' : 'Nenhum bônus deste tipo agora.'));
-	const cols = el('div', 'at-cols');
-	cols.append(...out);
-	box.replaceChildren(cols);
+	// A barra de rolagem do jogo mora dentro de quem rola (.at-cards, .at-info): troque só o conteúdo.
+	$('.at-body').className = 'at-body at-cols';
+	$('.at-body').replaceChildren(...out);
 	box.dataset.where = where; box.scrollTop = top;
 	drawInfo();
 	if (wanted) trace();
@@ -330,6 +334,11 @@ win.unembed = function () {
 win.isEmbedded = () => anchor !== null;
 const fixPosition = win._fixPositionOverflow;
 win._fixPositionOverflow = function () { if (!anchor) fixPosition.call(this); };
+/** Atalhos dos presets: valem dentro do mapa, mesmo com a janela fechada. */
+document.addEventListener('keydown', event => {
+	if (!win.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !panels.hotkey(event)) return;
+	event.preventDefault(); event.stopPropagation();
+}, true);
 /** Esc (EscapeRouter): primeiro o diálogo de comparação. */
 win.escapeAction = function () { if (!panels.escape()) this.toggle(); };
 win.onShortCut = function (key) { if (key.cmd === 'TOGGLE') this.toggle(); };
@@ -343,7 +352,7 @@ win.onAppend = function () {
 	later(2500);   // pedido enviado durante a troca de mapa se perde
 };
 win.onRemove = function () {
-	clearTimeout(timer); timer = 0;
+	clearTimeout(timer); timer = 0; panels.stopKeys();
 	if (!anchor) {
 		if (this._host.style.display !== 'none') remember();
 		prefs.show = this._host.style.display !== 'none';
