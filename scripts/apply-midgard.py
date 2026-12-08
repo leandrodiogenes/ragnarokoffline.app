@@ -130,6 +130,17 @@ ACMD_FUNC(statui)
 }
 ''')
 
+# @questui: ponte do Guia de Quests.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(questui)', 'ACMD_DEF(questui), // Guia de Quests')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_questui', '''
+/* @questui -- Guia de Quests. Marker: atcommand_midgard_questui */
+#include "../map/midgard/quest_guide.hpp"
+ACMD_FUNC(questui)
+{
+	return midgard::quest_guide_ui(fd, sd, message);
+}
+''')
+
 # @arsui: ponte do Arsenal.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(arsui)', 'ACMD_DEF(arsui), // Midgard: Arsenal')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_arsui', '''
@@ -257,6 +268,7 @@ uid_line = ('\t\t\tsd->inventory.u.items_inventory[i].unique_id = item->unique_i
 guid = '\tif (id->flag.guid && !item->unique_id)\n'
 take = '\tif ((flag = party_share_loot(p,sd,&fitem->item, fitem->first_get_charid))) {\n'
 steal = '\tflag = pc_additem(sd,&tmp_item,1,LOG_TYPE_PICKDROP_PLAYER);\n'
+reg_end = '\n\treturn true;\n}\n\n/**\n * Serves the following variable types:\n * - \'type$\' (permanent str char reg)'
 loot = '\t\tif (party_share_loot(party_search(sd->status.party_id),\n\t\t\tsd, &ditem->item_data, sd->status.char_id) == 0\n'
 mvp = '\t\t\t\tif((temp = pc_additem(mvp_sd,&item,1,LOG_TYPE_PICKDROP_PLAYER)) != 0) {\n'
 include = '#include "midgard/midgard.hpp" // Midgard\n'
@@ -278,6 +290,9 @@ for name, edits in {
         ('midgard::trace_source(', '\t\t\tif (entry->script)\n\t\t\t\trun_script(entry->script, 0, sd->id, 0);\n',
          '\t\t\tmidgard::trace_source(*sd, entry->flag & 2048 ? midgard::TRACE_ALBUM : midgard::TRACE_TEMP); // Midgard: origem do bonus\n'
          '\t\t\tif (entry->script)\n\t\t\t\trun_script(entry->script, 0, sd->id, 0);\n'),
+        ('#include "midgard/quest_guide.hpp"', include, include + '#include "midgard/quest_guide.hpp" // Midgard\n'),
+        ('midgard::quest_var_changed(', '\tif (!reg_load && p)\n\t\tsd->vars_dirty = true;\n' + reg_end,
+         '\tif (!reg_load && p) {\n\t\tsd->vars_dirty = true;\n\t\tif (index == 0)\n\t\t\tmidgard::quest_var_changed(*sd, regname, val); // Guia de Quests\n\t}\n' + reg_end),
         ('midgard_steal(', steal, '\tmidgard::origin_scope midgard_steal("steal", md->mob_id); // Midgard\n' + steal),
     ],
     'mob.cpp': [

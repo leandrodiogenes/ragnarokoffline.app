@@ -1,0 +1,8 @@
+:host{width:290px}
+[hidden]{display:none!important}
+#GuiaQuestsWidget{box-sizing:border-box;padding:9px 12px 10px;color:#e8eee4;background:rgba(24,29,21,.92);border:1px solid #8fae6a;border-radius:8px;box-shadow:0 4px 14px #0008;font:13px/1.35 Arial,sans-serif;cursor:move}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:12px;font-weight:bold;color:#f5d38b}.head span:first-child{flex:1}
+b{display:block;margin-bottom:3px;font-size:14px}p{margin:0 0 3px;color:#c9d6ba}
+.foot{display:flex;gap:5px;margin-top:8px}
+button{font:inherit;color:#e8eee4;background:#36412d;border:1px solid #667a50;border-radius:5px;padding:4px 9px;cursor:pointer}button:hover{background:#47563a;border-color:#b3d187}
+.go{background:#5d7f34;border-color:#c0e08f;color:#fff;font-weight:bold}.close{padding:0 6px;font-size:14px;line-height:17px}

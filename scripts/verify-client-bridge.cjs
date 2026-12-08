@@ -12,12 +12,12 @@ const source = fs.readFileSync(file, 'utf8');
 const transports = [
     'BountyWindow', 'WarehouseManager', 'CacadasWindow', 'AffixWorkshop', 'MercadoStreet',
     'MercadoWindow', 'AutoSellWindow', 'AutoStoreWindow', 'SeloWindow', 'BotWindow',
-    'ObservatorioWindow', 'ReciclagemWindow', 'CartasWindow', 'ForjaWindow',
+    'ObservatorioWindow', 'ReciclagemWindow', 'CartasWindow', 'ForjaWindow', 'GuiaQuestsWindow',
 ];
 const events = [
     ['bountyui', 'BountyWindow'], ['cacadas', 'CacadasWindow'],
     ['affixworkshop', 'AffixWorkshop'], ['mercado', 'MercadoStreet'],
-    ['mercado', 'MercadoWindow'], ['selo', 'SeloWindow'], ['botui', 'BotWindow'], ['alvo', 'AlvoWidget'],
+    ['mercado', 'MercadoWindow'], ['selo', 'SeloWindow'], ['botui', 'BotWindow'], ['alvo', 'AlvoWidget'], ['quests', 'GuiaQuestsWindow'],
 ];
 const missing = [];
 

@@ -29,6 +29,7 @@
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "powers.hpp"
+#include "quest_guide.hpp"
 #include "recycling.hpp"
 
 namespace {
@@ -1024,6 +1025,20 @@ void midgard_selftest() {
 	map_deliddb(sd);
 	sd->prev = prev;
 	sd->state.active = 0;
+	// ---- Guia de Quests
+	auto quest = [](const char* text) { midgard::quest_guide_ui(0, sd, text); };
+	quest("300 get");
+	check("quests: personagem novo nao tem variavel", has("\"lv\":") && has("\"vars\":{}") && has("\"quests\":["));
+	pc_setglobalreg(sd, add_str("ep16_royal"), 3);
+	pc_setglobalreg(sd, add_str("outra_variavel"), 9);
+	quest("301 get");
+	check("quests: so as variaveis de historia", has("\"vars\":{\"ep16_royal\":3}"));
+	quest("302 go prt_cas_q 26 30");
+	check("quests: mapa bloqueado recusa", has("err|"));
+	quest("303 go prontera 9999 10");
+	check("quests: ponto fora do mapa recusado", has("err|Destino"));
+	quest("304 go naoexiste 10 10");
+	check("quests: mapa desconhecido recusado", has("err|Destino"));
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;
