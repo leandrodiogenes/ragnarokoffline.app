@@ -110,6 +110,34 @@ async function refresh(quiet = false) {
 	if (!win.__active) return;
 	draw();
 	if (pickLater) { pick(pickLater); pickLater = 0; }
+	if (prefs.tab === 'mvps') readAlive();
+}
+// ---------------------------------------------------------------- MVP vivo ou morto (relógio das Caçadas)
+let alive = null, aliveSkew = 0, aliveTimer = null;   // "monstro:mapa" -> { on, next }; next = segundos unix, 0 = desligado
+async function readAlive() {
+	if (!ask) return;
+	try {
+		const [ok, now, text = ''] = String(await ask('cacadasui', 'mvpstate', 8000)).split('|'), found = new Map();
+		if (ok !== 'ok') return;
+		for (const row of text.split('~').filter(Boolean)) {
+			const [, mob, map, state, next] = row.split(':'), key = `${mob}:${map}`, old = found.get(key), cur = { on: +state === 1, next: +state === 0 ? +next : 0 };
+			if (!old || cur.on || (!old.on && cur.next && (!old.next || cur.next < old.next))) found.set(key, cur);
+		}
+		aliveSkew = +now - Date.now() / 1000;
+		alive = found;
+	} catch (_e) { return; }   // sem resposta: fica como estava, e sem dado o botão continua ativo
+	if (!win.__active || view) return;
+	if (prefs.tab === 'mvps') drawMvps(); else if (prefs.tab === 'mobs' && info && cat.find(m => m.id === picked)?.mvp) drawDetail();
+}
+/** Botão do Auto Caça; de MVP, só ativo com ele vivo. Mapa fora do relógio das Caçadas fica ativo. */
+function huntButtons(map, m) {
+	const hunt = btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt'), state = m.mvp ? alive?.get(`${m.id}:${map}`) : null, out = [btn('Ir', () => travel(map)), hunt];
+	if (!state) return out;
+	if (state.on) return [el('small', 'be-have', 'vivo'), ...out];
+	const left = Math.ceil((state.next - Date.now() / 1000 - aliveSkew) / 60);
+	hunt.disabled = true;
+	hunt.title = 'O MVP está morto';
+	return [el('small', 'be-dead', !state.next ? 'desligado' : left > 90 ? `nasce em ${Math.floor(left / 60)} h ${left % 60} min` : left > 0 ? `nasce em ${left} min` : 'nascendo'), ...out];
 }
 async function claim() {
 	if (busy) return;
@@ -280,7 +308,7 @@ async function pick(id) {
 	root().querySelectorAll('.be-card').forEach(c => c.classList.toggle('on', +c.dataset.id === id));
 	drawDetail();
 	$('.be-detail').scrollTop = 0;
-	try { const raw = await request(`get ${id}`); if (picked === id) { info = raw; drawDetail(); } } catch (error) { setMessage(error.message, 'error'); }
+	try { const raw = await request(`get ${id}`); if (picked === id) { info = raw; drawDetail(); if (cat.find(m => m.id === id)?.mvp) readAlive(); } } catch (error) { setMessage(error.message, 'error'); }
 }
 function drops(title, list) {
 	if (!list.length) return [];
@@ -324,7 +352,7 @@ function drawDetail() {
 			['Alcance', info.range], ['Agressivo', info.aggro ? 'sim' : 'não'], ...(info.mexp ? [['EXP de MVP', fmt(info.mexp)]] : [])]) stats.append(el('span', '', label), el('b', '', String(value)));
 		out.push(el('h4', '', 'Atributos'), stats);
 		out.push(el('h4', '', 'Onde encontrar'), info.maps.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], [...info.maps].sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
-			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? [btn('Ir', () => travel(map)), btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt')] : 'sem teleporte'])) : el('div', '', 'Não nasce em nenhum mapa.'));
+			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : 'sem teleporte'])) : el('div', '', 'Não nasce em nenhum mapa.'));
 	}
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
@@ -381,7 +409,7 @@ async function drawMvps() {
 		for (const { map, warp } of where.get(m.id) || []) {
 			const line = el('div');
 			line.append(el('span', '', mapName(map)));
-			if (warp) line.append(btn('Ir', () => travel(map)), btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt'));
+			if (warp) line.append(...huntButtons(map, m));
 			places.append(line);
 		}
 		return [name, fmt(m.level), starBox(m), fmt(m.kills), best, m.mastery.first ? m.mastery.first.split('-').reverse().join('/') : '-', places.childNodes.length ? places : maps ? '-' : '…'];
@@ -509,7 +537,12 @@ win.init = function () {
 	});
 };
 // Renderer.stop() limpa os callbacks no teleporte: registra de novo.
-win.onAppend = function () { Renderer.render(renderSprites); draw(); };
+win.onAppend = function () {
+	Renderer.render(renderSprites);
+	draw();
+	clearInterval(aliveTimer);
+	aliveTimer = setInterval(() => { if (prefs.tab === 'mvps' || (prefs.tab === 'mobs' && cat?.find(m => m.id === picked)?.mvp)) readAlive(); }, 30000);
+};
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (!$('.be-over').hidden) $('.be-over').hidden = true; else if (view) closeView(); else this.close();
@@ -517,6 +550,7 @@ win.onKeyDown = function (event) {
 };
 win.onRemove = function () {
 	Renderer.stop(renderSprites);
+	clearInterval(aliveTimer);
 	closeView();
 	keyControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
