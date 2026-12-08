@@ -28,6 +28,8 @@ import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { fmt, el, mobName, mapName, parseHunt, huntTitle, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak, screenToast } from './CacadasShared.js';
+import { MVP_PLACE } from 'UI/Components/BestiarioWindow/MvpLugares.js';
+import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
@@ -296,7 +298,7 @@ function draw() {
 	const canTrade = week.frags.filter(f => f.n >= week.need).length;
 	$('.cw-tab[data-tab="frag"] .count').textContent = String(week.frags.length);
 	$('.cw-tab[data-tab="frag"]').classList.toggle('alert', canTrade > 0);
-	$('.cw-tab[data-tab="mvp"] .count').textContent = mvpData.loaded ? String(mvpData.list.length) : '·';
+	$('.cw-tab[data-tab="mvp"] .count').textContent = mvpData.loaded ? String(mvpData.list.filter(mvpListed).length) : '·';
 	root().querySelectorAll('.cw-tab').forEach(t => t.classList.toggle('selected', t.dataset.tab === tab));
 	$('.cw-done').textContent = `Concluídas: ${fmt(state.done)}`;
 	$('.cw-admin').style.display = state.admin ? '' : 'none';
@@ -1298,7 +1300,7 @@ function mvpMatches(m, q) {
 	if (!q) return true;
 	q = q.toLowerCase();
 	if (mobName(m.mob).toLowerCase().includes(q) || String(m.mob) === q || String(m.lv) === q) return true;
-	return m.maps.some(x => x.map.toLowerCase().includes(q) || mapName(x.map).toLowerCase().includes(q));
+	return m.maps.some(x => x.map.toLowerCase().includes(q) || mapName(x.map).toLowerCase().includes(q)) || !!MVP_PLACE.get(m.mob)?.text.toLowerCase().includes(q);
 }
 /** Abre a aba MVPs já no MVP pedido (vindo dos Fragmentos). */
 function openMvp(mob) {
@@ -1403,12 +1405,14 @@ function drawMvpList(list) {
 	const empty = el('div', 'cw-empty', 'Nenhum MVP encontrado.');
 	const order = [
 		...mvpData.list.map((m, index) => ({ m, index, sec: 'fav' })).filter(x => isFav(x.m.mob)),
-		...mvpData.list.map((m, index) => ({ m, index, sec: m.maps.length ? '1' : '0' })).filter(x => !isFav(x.m.mob))
+		...mvpData.list.map((m, index) => ({ m, index, sec: m.maps.length ? '1' : '0' }))
+			.filter(x => !isFav(x.m.mob) && mvpListed(x.m))
+			.sort((a, b) => b.sec - a.sec || a.index - b.index)
 	];
 	const SECTIONS = {
 		fav: ['★ Favoritos', 'no topo e no rastreador de MVPs', 'fav'],
 		1: ['Nascem em mapas', 'ordem por nível · ☆ favorita', ''],
-		0: ['Só invocados', 'eventos, invocações e chefes de caçada', 'common']
+		0: ['Instâncias e condições especiais', 'clique para ver como encontrar', 'common']
 	};
 	let lastSec = null;
 	for (const { m, index, sec } of order) {
@@ -1421,7 +1425,7 @@ function drawMvpList(list) {
 			rows.append(head);
 		}
 		const spawns = m.maps.length > 0;
-		const card = el('button', 'cw-card mvp-row' + (selected.tab === 'mvp' && selected.index === index ? ' selected' : '') + (spawns ? '' : ' done') + (sec === 'fav' ? ' fav' : ''));
+		const card = el('button', 'cw-card mvp-row' + (selected.tab === 'mvp' && selected.index === index ? ' selected' : '') + (spawns || MVP_PLACE.has(m.mob) ? '' : ' done') + (sec === 'fav' ? ' fav' : ''));
 		card.dataset.section = sec;
 		card.append(starButton(m.mob));
 		const body = el('div', 'cw-card-body');
@@ -1432,7 +1436,7 @@ function drawMvpList(list) {
 		where.append(el('span', 'cw-lv', `Nv ${m.lv}`));
 		where.append(el('span', 'cw-mapname', spawns
 			? (m.maps.length === 1 ? mapName(m.maps[0].map) : `${m.maps.length} mapas: ${m.maps.map(x => x.map).join(', ')}`)
-			: 'não nasce sozinho'));
+			: MVP_PLACE.get(m.mob)?.text.split(/[:.(,]/)[0] || 'não aparece no jogo'));
 		body.append(where);
 		card.append(cardIcon(m.card), body);
 		const fr = fragsOf(m.mob);
@@ -1541,7 +1545,7 @@ function drawMvpDetail() {
 	$('.cw-stage').classList.remove('map-only');
 	hideMobTip();
 	if (!m) { $('.cw-stage-label').textContent = mvpData.loaded ? 'Escolha um MVP na lista.' : 'Lendo os MVPs...'; setSprite(0); return; }
-	const mapSel = m.maps.find(x => x.map === mvpMapSel.get(m.mob)) || m.maps[0] || null;
+	const mapSel = m.maps.find(x => x.map === mvpMapSel.get(m.mob)) || m.maps[0] || null, place = MVP_PLACE.get(m.mob);
 	$('.cw-stage-label').textContent = spriteMob && spriteMob !== m.mob
 		? `${mobName(spriteMob)}${mobCache.get(mobKey(spriteMob))?.lv ? ` · Nv ${mobCache.get(mobKey(spriteMob)).lv}` : ''}`
 		: `MVP ${mobName(m.mob)} · Nv ${m.lv}`;
@@ -1552,7 +1556,7 @@ function drawMvpDetail() {
 		t.append(starButton(m.mob), document.createTextNode(mobName(m.mob)));
 		body.append(t);
 	}
-	body.append(el('div', 'cw-detail-where', m.maps.length ? `Nasce em ${m.maps.length} mapa(s)` : 'Não nasce sozinho: só por invocação, evento ou chefe de caçada.'));
+	body.append(el('div', 'cw-detail-where', m.maps.length ? `Nasce em ${m.maps.length} mapa(s)` : MVP_PLACE.has(m.mob) ? 'Instância ou condição especial' : 'Nenhum lugar do jogo cria este MVP.'));
 	if (spriteMob !== m.mob) {
 		const back = el('button', 'cw-btn small', `◂ Voltar ao ${mobName(m.mob)}`);
 		back.addEventListener('click', () => { setSprite(m.mob); drawDetail(); });
@@ -1560,6 +1564,7 @@ function drawMvpDetail() {
 	}
 	body.append(el('div', 'cw-heading', 'Ficha'));
 	body.append(bossStats(m.mob, ''));
+	if (place) body.append(el('div', 'cw-heading', 'Como encontrar'), el('div', 'cw-note', place.text));
 	if (m.card) {
 		body.append(el('div', 'cw-heading', 'Carta'));
 		const line = cardLine(m.card);
@@ -1597,7 +1602,26 @@ function drawMvpDetail() {
 		go.addEventListener('click', () => mvpWarp(m, mapSel.map));
 		actions.append(go);
 	}
+	if (place?.go) {
+		const go = el('button', 'cw-btn go', 'Ir até a entrada');
+		go.title = mapName(place.go[0]);
+		go.addEventListener('click', async () => {
+			try {
+				const r = String(await ask('questui', `go ${place.go.join(' ')}`, 8000)).split('|');
+				if (r[0] !== 'ok') throw Error(r[1] || 'Não foi possível teleportar.');
+				message(`Boa caçada! ${mobName(m.mob)}.`, 'ok');
+			} catch (error) { message(error.message, 'error'); }
+		});
+		actions.append(go);
+	}
+	if (place?.guide) {
+		const guide = el('button', 'cw-btn', 'Guia de Quests');
+		guide.addEventListener('click', () => GuiaQuestsWindow.open());
+		actions.append(guide);
+	}
 }
+/** Sem mapa nem lugar são cópias de evento que nenhum script cria: só aparecem se forem favoritas ou tiverem fragmentos. */
+function mvpListed(m) { return m.maps.length > 0 || MVP_PLACE.has(m.mob) || isFav(m.mob) || fragsOf(m.mob) > 0; }
 async function mvpWarp(m, map) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }
 	message('Teleportando...');

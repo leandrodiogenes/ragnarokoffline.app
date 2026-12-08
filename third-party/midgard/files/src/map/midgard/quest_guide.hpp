@@ -1,7 +1,7 @@
 // Guia de Quests (épico 12 do backlog; só usa a ponte do Midgard). O servidor informa o progresso e teleporta; os passos ficam na janela (GuiaQuestsDados.js).
 //   @questui <req> get -> ok|{"lv":nível,"vars":{"ep16_royal":3},"quests":[[id,estado]]}
 //     vars: só as de WATCHED (quest_guide.cpp) diferentes de 0. estado: 0 inativa, 1 em andamento, 2 concluída.
-//   @questui <req> go <mapa> <x> <y> -> ok|1 e teleporta para uma célula livre com visão do ponto
+//   @questui <req> go <mapa> <x> <y> -> ok|1 e teleporta para uma célula livre com visão do ponto (0 0 = lugar sorteado do mapa)
 // Avisos: "@@event quests <variável> <valor>" quando uma variável de WATCHED muda, "@@event quests log" quando o registro de quests muda
 
 #ifndef MIDGARD_QUEST_GUIDE_HPP

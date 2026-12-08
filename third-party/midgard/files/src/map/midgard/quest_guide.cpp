@@ -80,7 +80,7 @@ int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message) 
 		int32 tx = 0, ty = 0;
 		in >> name >> tx >> ty;
 		const int16 m = in.fail() ? -1 : map_mapname2mapid(name.c_str());
-		if (m < 0 || map_getmapdata(m)->instance_id > 0 || tx <= 0 || ty <= 0 || tx >= map_getmapdata(m)->xs || ty >= map_getmapdata(m)->ys)
+		if (m < 0 || map_getmapdata(m)->instance_id > 0 || tx < 0 || ty < 0 || tx >= map_getmapdata(m)->xs || ty >= map_getmapdata(m)->ys)
 			out = "err|Destino inválido.";
 		else if (pc_cant_act(sd) || pc_isdead(sd))
 			out = "err|Feche armazém, loja, troca ou conversa com NPC antes de viajar.";
@@ -90,7 +90,8 @@ int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message) 
 			out = "err|Esse mapa não aceita teleporte.";
 		else {
 			int16 x = static_cast<int16>(tx), y = static_cast<int16>(ty);
-			beside(m, x, y);
+			if (x > 0 && y > 0)  // 0,0 = lugar sorteado
+				beside(m, x, y);
 			ui_reply(fd, req.c_str(), "ok|1");  // antes: a troca de mapa pode engolir a resposta
 			if (pc_setpos(sd, map_id2index(m), x, y, CLR_TELEPORT) != SETPOS_OK)
 				clif_displaymessage(fd, "Guia de Quests: não foi possível teleportar.");
