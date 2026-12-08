@@ -599,7 +599,7 @@ export function showAt(item, slotEl, text) {
 	show(item, r.right - 8, r.bottom, { note: text, offsetY: 0 });
 	current = slotEl;
 }
-globalThis.__itemTooltip = { showAt, hide };
+globalThis.__itemTooltip = { showAt, hide, itemName };
 
 /**
  * Show the tooltip while the mouse is over `el`. `item` is an id, an item, or
