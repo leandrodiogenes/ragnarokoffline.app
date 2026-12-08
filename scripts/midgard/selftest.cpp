@@ -8,6 +8,7 @@
 #include <common/sql.hpp>
 #include <common/strlib.hpp>
 
+#include "../battle.hpp"
 #include "../cashshop.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -21,6 +22,7 @@
 #include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "cards.hpp"
+#include "attributes.hpp"
 #include "compendium.hpp"
 #include "forge.hpp"
 #include "legacy.hpp"
@@ -865,6 +867,34 @@ void midgard_selftest() {
 		&& has("[\"mvp\",\"class\",") && !has("\"sp1") && !has("\"sp2") && sd->indexed_bonus.dropaddrace[RC_ALL] == 0);
 	midgard::arsenal_bonus(*sd);
 	check("compendio: depois dele o bonus volta a ser aplicado", sd->indexed_bonus.dropaddrace[RC_ALL] == 9);
+	// ---- Janela Atributos (#104): lê o que já foi calculado
+	sd->indexed_bonus = {};
+	sd->bonus = {};
+	sd->skillatk.clear();
+	sd->subrace3.clear();
+	sd->matk_rate = sd->hprate = sd->sprate = sd->dsprate = 100;
+	sd->state.lr_flag = LR_FLAG_NONE;
+	midgard::attributes_ui(0, sd, "270 get");
+	check("atributos: sem bonus nao manda linha", !has("\"atkrate\"") && !has("\"long\"") && !has("\"hprate\"") && has("\"rows\":["));
+	pc_bonus(sd, SP_ATK_RATE, 15);
+	pc_bonus(sd, SP_ATK_RATE, 8);
+	pc_bonus(sd, SP_LONG_ATK_RATE, 12);
+	pc_bonus(sd, SP_MATK_RATE, 10);
+	pc_bonus(sd, SP_MAXHPRATE, 7);
+	pc_bonus(sd, SP_VARCASTRATE, -20);
+	pc_bonus(sd, SP_DELAYRATE, -5);
+	pc_bonus(sd, SP_ASPD, 2);
+	pc_bonus2(sd, SP_IGNORE_DEF_RACE_RATE, RC_ALL, 50);
+	pc_bonus2(sd, SP_IGNORE_DEF_RACE_RATE, RC_PLAYER_HUMAN, -50);
+	pc_bonus2(sd, SP_SUBELE, ELE_FIRE, 9);
+	pc_bonus2(sd, SP_SKILL_ATK, RA_ARROWSTORM, 45);
+	pc_bonus3(sd, SP_SUBRACE, RC_ANGEL, 6, BF_WEAPON);
+	midgard::attributes_ui(0, sd, "271 get");
+	check("atributos: soma os afixos de ATK e distancia", has("[\"atkrate\",-1,23]") && has("[\"long\",-1,12]") && has("[\"matkrate\",-1,10]") && has("[\"hprate\",-1,7]"));
+	check("atributos: conjuracao, atraso e ASPD com o sinal certo", has("[\"varcast\",-1,20]") && has("[\"delay\",-1,5]") && has("[\"aspdflat\",-1,2]"));
+	check("atributos: raca, elemento, habilidade e condicional", has("[\"idefrace\",12,50]") && has("[\"idefrace\",10,-50]") && has("[\"subele\",3,9]") && has(("[\"sk\"," + std::to_string(RA_ARROWSTORM) + ",45]").c_str()) && has("[\"subraceif\",8,6,"));
+	midgard::attributes_ui(0, sd, "272 set");
+	check("atributos: pedido desconhecido recusado", has("err|"));
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

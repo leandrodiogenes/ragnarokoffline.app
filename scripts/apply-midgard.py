@@ -119,6 +119,17 @@ ACMD_FUNC(compui)
 }
 ''')
 
+# @statui: ponte da janela Atributos.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(statui)', 'ACMD_DEF(statui), // Midgard: janela Atributos')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_statui', '''
+/* @statui -- janela Atributos. Marker: atcommand_midgard_statui */
+#include "../map/midgard/attributes.hpp"
+ACMD_FUNC(statui)
+{
+	return midgard::attributes_ui(fd, sd, message);
+}
+''')
+
 # @arsui: ponte do Arsenal.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(arsui)', 'ACMD_DEF(arsui), // Midgard: Arsenal')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_arsui', '''
@@ -343,6 +354,9 @@ for marker, anchor, block in [
     ('#include "midgard/powers.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/powers.hpp" // Midgard\n'),
     ('midgard::power_speed(', '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n',
      '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n\t\tif( sd )\n\t\t\tval += midgard::power_speed(*sd); // Midgard: poder do Sky Emperor\n'),
+    ('#include "midgard/attributes.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/attributes.hpp" // Midgard\n'),
+    ('midgard::attributes_changed(', '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t} else if( bl->type == BL_HOM ) {\n',
+     '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t\tmidgard::attributes_changed(*sd); // Midgard: janela Atributos\n\t} else if( bl->type == BL_HOM ) {\n'),
     ('enchantgrade > 0 && sd->inventory_data[index]->flag.gradable ){ // Midgard', grade,
      grade.replace(' ){', ' && sd->inventory_data[index]->flag.gradable ){ // Midgard')),
 ]:

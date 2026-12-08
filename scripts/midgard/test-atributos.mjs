@@ -1,0 +1,55 @@
+// Contas da janela Atributos (#104): node scripts/midgard/test-atributos.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const { BASE, TRAITS, TABS, build, canAdd, costOf, search } = await import(`data:text/javascript,${encodeURIComponent(read('../../patches/AtributosConta.js'))}`);
+const [str, agi] = BASE, pow = TRAITS[0];
+
+// Custos conferidos com o print do jogo: STR 1 = 2, AGI 120 = 32, VIT 52 = 7, INT 45 = 6, LUK 72 = 9.
+for (const [from, cost] of [[1, 2], [120, 32], [52, 7], [45, 6], [72, 9]]) assert.equal(costOf(str, from, 1), cost);
+assert.equal(costOf(str, 99, 2), 11 + 16);
+assert.equal(costOf(pow, 106, 4), 4);
+assert.equal(costOf(str, 1, 0), 0);
+const cap = Array(12).fill(150);
+assert.equal(canAdd(str, 1, 0, 3, 2, cap), true);
+assert.equal(canAdd(str, 1, 0, 1, 2, cap), false);
+assert.equal(canAdd(agi, 150, 0, 999, 0, cap), false);
+assert.equal(canAdd(agi, 148, 2, 999, 56, cap), false);
+
+const data = { cap, aspdmax: 1, cast: [679, 530], hp: 137127, sp: 9409, el: [0, 0, 1], size: [100, 100, 75], rescap: 50, rows: [
+	['atkrate', -1, 90], ['long', -1, 197], ['critatk', -1, 26], ['varcast', -1, 55], ['delay', -1, 5],
+	['idefrace', 12, 50], ['idefrace', 10, -50], ['idefclass', 1, 120], ['ele', 10, 25], ['ele', 3, 10], ['subele', 5, 12], ['subraceif', 8, 6, 0x351],
+	['sk', 2233, 45], ['sk', 5336, 60], ['skcool', 2233, -700], ['hpdrain', -1, 40, 4], ['reseff', 2, 10000], ['ratioclass', -1, 1 << 6], ['unbreakable', -1, 0x12], ['novidade', -1, 7]
+] };
+const tabs = build({ atak: 744, atak2: 1106, crate: 4 }, data, id => `S${id}`, id => `M${id}`), rows = Object.values(tabs).flat().flatMap(c => c.rows || []), value = key => rows.find(r => r.key === key)?.value;
+assert.deepEqual(Object.keys(tabs), TABS);
+assert.equal(value('atkrate'), '+90%');
+assert.equal(value('atak'), '744 + 1.106');
+assert.equal(value('varcast'), '−55%');
+assert.equal(rows.find(r => r.key === 'varcast').note, 'sem efeito');
+assert.equal(value('delay'), '−5%');
+assert.equal(value('idefrace:12'), '+50%');
+assert.equal(value('idefrace:10'), '0%');        // "todas as raças" menos jogadores
+assert.equal(value('idefclass:1'), '+100%');     // teto
+assert.equal(value('ele:3'), '+35%');            // todos + fogo
+assert.equal(value('subele:5'), '−12%');
+assert.equal(rows.find(r => r.key.startsWith('subraceif')).label, 'De: Anjo (físico)');
+assert.equal(value('skcool:2233:0'), '−0,7 s');
+assert.equal(value('hpdrain'), '4%');
+assert.equal(value('reseff:2:0'), '100%');
+assert.equal(rows.find(r => r.key === 'ratioclass').label, 'Contra: qualquer monstro');
+assert.equal(value('unbreakable'), 'Arma, Armadura');
+assert.equal(tabs.Habilidades[0].rows[0].label, 'S5336');
+assert.ok(rows.some(r => r.label === 'novidade'));
+assert.equal(search(tabs, 'conjuracao variavel').length, 1);
+
+// Todo nome mandado pelo servidor tem texto na janela (nada cai em "Outros").
+const source = read('../../third-party/midgard/files/src/map/midgard/attributes.cpp');
+const names = [...new Set([...source.matchAll(/(?:r\.(?:one|add|list|items|autospells)\(|against\(r, )"(\w+)"/g)].map(m => m[1]))];
+assert.ok(names.length > 100, `só ${names.length} nomes`);
+const every = build({}, { ...data, rows: names.map(n => [n, 0, 1, 1]) }, String, String);
+assert.deepEqual(every.Utilidade.find(c => c.title === 'Outros')?.rows.map(r => r.label) || [], []);
+// Sem resposta do servidor a janela ainda abre.
+assert.ok(build({}, null, String, String).Resumo[0].rows.length);
+console.log(`atributos: OK (${names.length} nomes)`);
