@@ -60,6 +60,14 @@ namespace {
 
 constexpr const char* MODULE = "bestiary";
 constexpr int32 RANKS = 4, RACES = RC_DRAGON + 1, RACE_LEVELS = 5, MARKS = 6;
+/// MVPs que só existem em instância ou por script de mapa (#132). Entram no catálogo sem mapa; a janela diz onde ficam (MvpLugares.js).
+constexpr uint32 SCRIPTED[] = {
+	1373, 1646, 1647, 1648, 1649, 1650, 1651, 1708, 1779, 1874, 1956, 1957, 1980, 2022, 2131, 2187, 2188, 2189, 2190, 2194,
+	2235, 2236, 2237, 2238, 2239, 2240, 2241, 2319, 2475, 2476, 2529, 2532, 2533, 2534, 2535, 2942, 2996, 3000, 3029, 3073,
+	3097, 3124, 3181, 3188, 3190, 3220, 3221, 3222, 3223, 3224, 3225, 3240, 3241, 3242, 3243, 3244, 3245, 3246, 3254, 3426,
+	3427, 3428, 3429, 3430, 3450, 3473, 3621, 3628, 3658, 3659, 3757, 3758, 3796, 3804, 3810, 20273, 20277, 20340, 20346, 20620,
+	20621, 20642, 20659, 20667, 20668, 20811, 20843, 21314, 21316, 21317, 21360, 21361, 21395, 21533
+};
 constexpr int32 POINTS[RANKS + 1] = { 0, 1, 3, 6, 10 };  ///< total no rank; MVP vale o triplo
 
 struct s_config {
@@ -211,6 +219,8 @@ std::string catalog() {
 	for (const auto& [index, mobs] : mob_spawns())
 		for (const auto& [id, qty] : mobs)
 			++all[id];
+	for (const uint32 id : SCRIPTED)
+		all.try_emplace(id, 0);
 	for (const auto& [id, count] : all) {
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
 		if (mob == nullptr)
@@ -391,9 +401,15 @@ bool natural_spawn(const mob_data& md) {
 	return md.spawn != nullptr || std::strcmp(md.npc_event, "cacadas_mvp::OnMvpDead") == 0;
 }
 
+/// Vale para o Bestiário: nasceu no mapa, ou é MVP criado pelo script de uma instância, mapa ou evento (DEC-28).
+/// Chefe das Caçadas fica de fora; Bloody Branch, @summon e escravos não têm evento de script.
+static bool counted_spawn(const mob_data& md) {
+	return natural_spawn(md) || (md.npc_event[0] != '\0' && md.master_id == 0 && md.get_bosstype() == BOSSTYPE_MVP && std::strncmp(md.npc_event, "cacadas_", 8) != 0);
+}
+
 /// Dano num MVP: começa ou continua a luta. `damage` já saiu do HP.
 void mvp_hit(const mob_data& md, block_list* src, int64 damage) {
-	if (damage <= 0 || src == nullptr || src->id == md.id || !natural_spawn(md) || !active())
+	if (damage <= 0 || src == nullptr || src->id == md.id || !counted_spawn(md) || !active())
 		return;
 	block_list* master = battle_get_master(src);
 	map_session_data* sd = BL_CAST(BL_PC, master != nullptr ? master : src);
@@ -464,13 +480,13 @@ static void mvp_end(const mob_data& md, map_session_data* sd, bool counts) {
 void bestiary_kill(const mob_data& md, map_session_data* sd, bool counts) {
 	// Conta e encerra a luta; `counts` falso = morte por comando ou script.
 	if (md.get_bosstype() == BOSSTYPE_MVP)
-		mvp_end(md, sd, counts && sd != nullptr && natural_spawn(md) && active() && !population_engine_is_population_pc(sd->id));
+		mvp_end(md, sd, counts && sd != nullptr && counted_spawn(md) && active() && !population_engine_is_population_pc(sd->id));
 	if (counts)
 		bestiary_kill(md, sd);
 }
 
 void bestiary_kill(const mob_data& md, map_session_data* sd) {
-	if (sd == nullptr || !natural_spawn(md) || !active() || population_engine_is_population_pc(sd->id))
+	if (sd == nullptr || !counted_spawn(md) || !active() || population_engine_is_population_pc(sd->id))
 		return;
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(md.mob_id);
 	if (mob == nullptr)

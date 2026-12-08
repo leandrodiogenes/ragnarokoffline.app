@@ -10,7 +10,7 @@ from selo import add_after
 def apply(root: Path, rb: Path):
     dst = rb / "src/UI/Components/BestiarioWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("BestiarioWindow.js", "BestiarioWindow.html", "BestiarioWindow.css", "BestiarioConta.js", "MobSprite.js"):
+    for name in ("BestiarioWindow.js", "BestiarioWindow.html", "BestiarioWindow.css", "BestiarioConta.js", "MvpLugares.js", "MobSprite.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
     viewer = rb / "src/UI/Components/SpriteViewer"   # também usado pelo Legado
     viewer.mkdir(parents=True, exist_ok=True)

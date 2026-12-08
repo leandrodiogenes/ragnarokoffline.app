@@ -33,6 +33,7 @@ table{width:100%;border-collapse:collapse}th{color:#d5edb0;text-align:right;padd
 td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .be-drops{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}.be-drop{display:flex;align-items:center;gap:8px;min-width:0}.be-drop>span:last-child{min-width:0;overflow-wrap:anywhere}.be-drop small{display:block;color:#f5d38b}
 .be-chips{text-align:left}.be-chip{display:inline-block;margin:2px 8px 2px 0;white-space:nowrap}
+.be-place{white-space:normal;max-width:340px;margin-left:auto;text-align:right;line-height:1.4}.be-detail .be-place{max-width:none;margin:6px 0 0;text-align:left}
 .be-empty{grid-column:1/-1;padding:26px;text-align:center;color:#b5c3a5}
 .be-footer{display:flex;align-items:center;gap:16px;min-height:44px;padding:6px 12px;color:#b5c3a5}.be-keys button{padding:4px 8px;margin-left:4px}.be-message{margin-left:auto;text-align:right}.be-message.error{color:#f3a59a}.be-message.good{color:#9ad8a0}
 .be-over{position:absolute;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;background:#000b}.be-box{width:540px;max-height:92%;overflow:auto;background:#2a3322;border:1px solid #c0e08f;border-radius:8px;padding:16px 18px;line-height:1.5}.be-box h3{margin:0 0 8px;font:bold 18px Georgia,serif}.be-box p{margin:0 0 10px}

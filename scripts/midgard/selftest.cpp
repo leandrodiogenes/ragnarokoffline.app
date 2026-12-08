@@ -695,6 +695,22 @@ void midgard_selftest() {
 	best("206 get 1002");
 	best("207 cat");
 	best("208 maps");
+	// MVP de instância (DEC-28): conta por evento de script, e chefe das Caçadas ou sem evento não.
+	md->spawn = nullptr;
+	md->mob_id = 20346;
+	md->db = mob_db.find(20346);
+	for (const char* event : { "", "cacadas_ctrl::OnChampDead", "#os_occupation_control#1::OnBossKill" }) {
+		safestrncpy(md->npc_event, event, sizeof(md->npc_event));
+		midgard::bestiary_kill(*md, sd, true);
+	}
+	best("2046 list");
+	check("bestiario: MVP de instancia conta uma vez, invocado e Cacadas nao", has("[20346,1,0]"));
+	best("2047 cat");
+	check("bestiario: MVP de instancia no catalogo", has("[20346,\"Miguel\",115,"));
+	md->npc_event[0] = 0;
+	md->spawn = spawn;
+	md->mob_id = 1038;
+	md->db = mob_db.find(1038);
 	// ---- Legado (DEC-21)
 	auto leg = [](const std::string& s) { midgard::legacy_ui(0, sd, s.c_str()); };
 	bool mapped = true;  // os 18 caminhos, pela 4ª classe; Windhawk, Warlock, Blacksmith e Alchemist são os do usuário

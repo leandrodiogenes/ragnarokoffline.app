@@ -21,6 +21,7 @@ import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, nor
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { bounds, drawMob, loadMob, mobSource } from './MobSprite.js';
 import { MARKS, RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
+import { MVP_PLACE } from './MvpLugares.js';
 import html from './BestiarioWindow.html?raw';
 import css from './BestiarioWindow.css?raw';
 
@@ -310,7 +311,8 @@ function drawDetail() {
 		out.push(el('h4', '', 'Atributos'), stats);
 		const places = info.maps.filter(([map]) => !hiddenMap(map));
 		out.push(el('h4', '', 'Onde encontrar'), places.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], places.sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
-			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : 'sem teleporte'])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : 'Não nasce em nenhum mapa.'));
+			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : 'sem teleporte'])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : MVP_PLACE.has(m.id) ? '' : 'Não nasce em nenhum mapa.'));
+		if (MVP_PLACE.has(m.id)) out.push(el('p', 'be-place', MVP_PLACE.get(m.id)));
 	}
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
@@ -347,7 +349,7 @@ async function drawMvps() {
 	const box = $('.be-wide'), top = box.dataset.tab === 'mvps' ? box.scrollTop : 0, text = $('.be-search').value.trim().toLowerCase(), want = prefs.mvp || 'all';
 	const where = new Map();
 	for (const { map, warp, mobs } of maps || []) if (!hiddenMap(map)) for (const [id] of mobs) where.set(id, [...(where.get(id) || []), { map, warp }]);
-	const rows = cat.filter(m => m.mvp && (!text || nameOf(m).toLowerCase().includes(text) || (where.get(m.id) || []).some(w => mapName(w.map).toLowerCase().includes(text)))
+	const rows = cat.filter(m => m.mvp && (!text || nameOf(m).toLowerCase().includes(text) || (where.get(m.id) || []).some(w => mapName(w.map).toLowerCase().includes(text)) || (MVP_PLACE.get(m.id) || '').toLowerCase().includes(text))
 		&& (want === 'all' || (want === 'new' ? !m.kills : want === 'left' ? m.mastery.stars !== 7 : !(m.mastery.stars & +want))))
 		.sort((a, b) => a.level - b.level || a.id - b.id);
 	const next = (steps, n) => steps.find(s => n < s), st = next(data.st, data.stars), vt = next(data.vt, data.variety), level = (steps, n) => steps.filter(s => n >= s).length;
@@ -370,6 +372,7 @@ async function drawMvps() {
 			if (warp) line.append(...huntButtons(map, m));
 			places.append(line);
 		}
+		if (MVP_PLACE.has(m.id)) places.append(el('small', 'be-place', MVP_PLACE.get(m.id)));
 		return [name, fmt(m.level), starBox(m), fmt(m.kills), best, m.mastery.first ? m.mastery.first.split('-').reverse().join('/') : '-', places.childNodes.length ? places : maps ? '-' : '…'];
 	})) : el('div', 'be-empty', 'Nenhum MVP com esses filtros.'));
 	box.dataset.tab = 'mvps';
