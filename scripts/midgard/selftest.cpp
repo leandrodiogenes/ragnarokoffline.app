@@ -6,6 +6,7 @@
 #include <common/db.hpp>
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
+#include <common/strlib.hpp>
 
 #include "../cashshop.hpp"
 #include "../itemdb.hpp"
@@ -602,6 +603,19 @@ void midgard_selftest() {
 		midgard::bestiary_kill(*md, sd);
 	best("204 list");
 	check("bestiario: MVP vale o triplo", has("\"total\":19,") && has("\"dust\":70,"));
+	// MVP com respawn pelas Caçadas: nasce por script, mas conta; e aparece no catálogo com o mapa.
+	md->spawn = nullptr;
+	midgard::bestiary_kill(*md, sd);
+	safestrncpy(md->npc_event, "cacadas_mvp::OnMvpDead", sizeof(md->npc_event));
+	midgard::bestiary_kill(*md, sd);
+	md->npc_event[0] = 0;
+	md->spawn = spawn;
+	best("2041 list");
+	check("bestiario: MVP das Cacadas conta, invocado nao", has("[1038,21,0]"));
+	mapreg_setreg(reference_uid(add_str("$@ccm_mob"), 0), 1038);
+	mapreg_setregstr(reference_uid(add_str("$@ccm_map$"), 0), "moc_pryd04");
+	best("2042 get 1038");
+	check("bestiario: mapa do MVP das Cacadas", has("[\"moc_pryd04\","));
 	midgard::set_config_int("bestiary", "gt_1", 10, "teste");
 	midgard::set_config_int("bestiary", "gt_2", 15, "teste");
 	clear();
@@ -610,7 +624,7 @@ void midgard_selftest() {
 	midgard::bestiary_flush();
 	midgard::bestiary_init();
 	best("205 list");
-	check("bestiario: gravado e relido do banco", has("[1002,25,") && has("[1038,20,0]") && has("\"total\":19,"));
+	check("bestiario: gravado e relido do banco", has("[1002,25,") && has("[1038,21,0]") && has("\"total\":19,"));
 	midgard::set_config_int("bestiary", "enabled", 0, "teste");
 	clear();
 	midgard::bestiary_bonus(*sd);

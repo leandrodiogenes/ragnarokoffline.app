@@ -237,6 +237,12 @@ const std::vector<s_step>& core_steps() {
 			"INSERT IGNORE INTO `midgard_bestiary` (`account_id`, `mob_id`, `kills`) SELECT `account_id`, CAST(`detail` AS UNSIGNED) m, SUM(`qty`) FROM `midgard_metric_hour`"
 			" WHERE `metric` = 'kill' AND `kind` IN ('mob', 'mvp') GROUP BY `account_id`, m",
 		} },
+		// MVP dos mapas normais nasce por script (mod cacadas) e era contado como invocado. Todos os 'mvp_summon' até aqui eram deles.
+		{ 10, "MVPs das Caçadas no bestiário", {
+			"INSERT INTO `midgard_bestiary` (`account_id`, `mob_id`, `kills`) SELECT `account_id`, CAST(`detail` AS UNSIGNED) m, SUM(`qty`) FROM `midgard_metric_hour`"
+			" WHERE `metric` = 'kill' AND `kind` = 'mvp_summon' GROUP BY `account_id`, m ON DUPLICATE KEY UPDATE `kills` = `kills` + VALUES(`kills`)",
+			"UPDATE IGNORE `midgard_metric_hour` SET `kind` = 'mvp' WHERE `metric` = 'kill' AND `kind` = 'mvp_summon'",
+		} },
 	};
 	return steps;
 }

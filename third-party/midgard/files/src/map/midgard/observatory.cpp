@@ -291,7 +291,7 @@ void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script) {
 	if (!counts(*sd))
 		return;
 	const bool mvp = md.get_bosstype() == BOSSTYPE_MVP;
-	const bool summoned = md.spawn == nullptr;
+	const bool summoned = !natural_spawn(md);
 	add(*sd, "kill", mvp ? (summoned ? "mvp_summon" : "mvp") : (summoned ? "summon" : "mob"), std::to_string(md.mob_id), 1, 0);
 }
 

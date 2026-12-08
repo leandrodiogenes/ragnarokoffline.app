@@ -5,8 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <map>
-#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -17,6 +17,7 @@
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
+#include "../mapreg.hpp"
 #include "../mob.hpp"
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
@@ -134,13 +135,22 @@ bool can_warp(map_session_data* sd, uint16 index) {
 	const int16 m = map_mapindex2mapid(index);
 	return m >= 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
 }
-/// Quantos de cada monstro nascem em cada mapa.
+/// Quantos de cada monstro nascem em cada mapa, com os MVPs que o mod cacadas faz nascer ($@ccm_map$, $@ccm_mob).
 std::map<uint16, std::map<uint32, uint32>> spawns() {
 	std::map<uint16, std::map<uint32, uint32>> out;
 	for (const auto& [mob_id, list] : mob_spawn_data)
 		if (mob_db.exists(mob_id))
 			for (const spawn_info& s : list)
 				out[s.mapindex][mob_id] += s.qty;
+	const int64 mobs = add_str("$@ccm_mob"), maps = add_str("$@ccm_map$");
+	for (uint32 i = 0; i < 500; ++i) {
+		const uint32 id = static_cast<uint32>(mapreg_readreg(reference_uid(mobs, i)));
+		if (id == 0)
+			break;
+		const char* name = mapreg_readregstr(reference_uid(maps, i));
+		if (const int16 m = name != nullptr ? map_mapname2mapid(name) : -1; m >= 0 && mob_db.exists(id))
+			++out[map_id2index(m)][id];
+	}
 	return out;
 }
 
@@ -156,15 +166,16 @@ std::string list(map_session_data* sd) {
 
 std::string catalog() {
 	std::string out;
-	for (const auto& [id, list] : std::map<uint32, std::vector<spawn_info>>(mob_spawn_data.begin(), mob_spawn_data.end())) {
+	std::map<uint32, int32> all;  // monstro -> mapas
+	for (const auto& [index, mobs] : spawns())
+		for (const auto& [id, qty] : mobs)
+			++all[id];
+	for (const auto& [id, count] : all) {
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
 		if (mob == nullptr)
 			continue;
-		std::set<uint16> maps;
-		for (const spawn_info& s : list)
-			maps.insert(s.mapindex);
 		out += (out.empty() ? "[" : ",[") + std::to_string(id) + ",\"" + clean(mob->jname) + "\"," + std::to_string(mob->lv) + "," + std::to_string(mob->status.race) + "," + std::to_string(mob->status.def_ele) + ","
-			+ std::to_string(mob->status.ele_lv) + "," + std::to_string(mob->status.size) + (is_mvp(*mob) ? ",1," : ",0,") + std::to_string(maps.size()) + "]";
+			+ std::to_string(mob->status.ele_lv) + "," + std::to_string(mob->status.size) + (is_mvp(*mob) ? ",1," : ",0,") + std::to_string(count) + "]";
 	}
 	return "ok|[" + out + "]";
 }
@@ -303,8 +314,12 @@ void bestiary_final() {
 	g_accounts.clear();
 }
 
+bool natural_spawn(const mob_data& md) {
+	return md.spawn != nullptr || std::strcmp(md.npc_event, "cacadas_mvp::OnMvpDead") == 0;
+}
+
 void bestiary_kill(const mob_data& md, map_session_data* sd) {
-	if (sd == nullptr || md.spawn == nullptr || !active() || population_engine_is_population_pc(sd->id))
+	if (sd == nullptr || !natural_spawn(md) || !active() || population_engine_is_population_pc(sd->id))
 		return;
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(md.mob_id);
 	if (mob == nullptr)

@@ -26,6 +26,8 @@ void bestiary_init();
 void bestiary_final();
 /// Grava os abates que ainda estão na memória (junto com o Observatório, a cada minuto).
 void bestiary_flush();
+/// Nasceu no mapa, e não invocado. Inclui os MVPs com respawn controlado pelo mod cacadas, que nascem por script.
+bool natural_spawn(const mob_data& md);
 void bestiary_kill(const mob_data& md, map_session_data* sd);
 /// Soma os bônus da conta. Chamado pelo status_calc_pc_sub; não acessa SQL.
 void bestiary_bonus(map_session_data& sd);
