@@ -13,7 +13,7 @@
 
 /* ---- Arrastar item da mochila/armazém para a janela ---- */
 #AutoStoreWindow .st-dropzone {
-	display: none; position: absolute; inset: 36px 0 0 0; z-index: 20; pointer-events: none;
+	display: none; position: absolute; inset: 36px 0 0 0; z-index: 110; pointer-events: none;
 	align-items: center; justify-content: center; padding: 14px;
 	background: #0f131acc; border: 2px dashed #c9a35a; border-radius: 0 0 8px 8px;
 }

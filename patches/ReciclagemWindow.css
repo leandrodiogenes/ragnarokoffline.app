@@ -41,7 +41,7 @@ label.rc-row{cursor:pointer}label.rc-row:hover{background:#202a23}
 .rc-keys button{padding:4px 8px;margin-left:4px}
 .rc-total{margin-left:auto;text-align:right;color:#e6ebe4}
 .rc-go{font-weight:bold}
-.rc-dropzone{display:none;position:absolute;inset:36px 0 0 0;z-index:90;pointer-events:none;align-items:center;justify-content:center;padding:14px;background:#0f1a12cc;border:2px dashed #7da282;border-radius:0 0 8px 8px}
+.rc-dropzone{display:none;position:absolute;inset:36px 0 0 0;z-index:110;pointer-events:none;align-items:center;justify-content:center;padding:14px;background:#0f1a12cc;border:2px dashed #7da282;border-radius:0 0 8px 8px}
 .rc-dropzone div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 28px;border-radius:10px;background:#222c25;border:1px solid #7da282;box-shadow:0 6px 18px #000a}
 .rc-dropzone b{font:bold 18px Georgia,serif;color:#dff5e2}
 .rc-dragging .rc-dropzone{display:flex}

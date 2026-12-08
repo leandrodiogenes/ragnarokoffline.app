@@ -347,7 +347,7 @@
 
 /* ---- Ir caçar: Manual / Bot automático / Bot apenas alvos ---- */
 #CacadasWindow .cw-go-dialog {
-	position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+	position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
 	background: #0b0e13b3; border-radius: inherit;
 }
 #CacadasWindow .cw-go-box {

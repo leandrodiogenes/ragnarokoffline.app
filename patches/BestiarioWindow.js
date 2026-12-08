@@ -8,6 +8,12 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
+import EntityManager from 'Renderer/EntityManager.js';
+import Entity from 'Renderer/Entity/Entity.js';
+import { mobRank } from 'Renderer/Entity/MobRank.js';
+import Network from 'Network/NetworkManager.js';
+import PACKET from 'Network/PacketStructure.js';
+import PACKETVER from 'Network/PacketVerManager.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
@@ -30,7 +36,8 @@ icon.render = () => '<button title="Bestiário"><svg viewBox="0 0 24 24" fill="n
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('BestiarioWindow', { x: 180, y: 70, hotkey: null, tab: 'mobs', show: 'near', near: true, only: false }, 1.0);
+const prefs = Preferences.get('BestiarioWindow', { x: 180, y: 70, hotkey: null, tab: 'mobs', show: 'near', near: true, only: false, names: -1 }, 1.0);
+mobRank.always = prefs.names ?? -1;
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, maps = null, data = null, picked = 0, info = null, page = 0;
@@ -64,6 +71,24 @@ function merge(raw) {
 		m.from = m.rank ? m.steps[m.rank - 1] : 0;
 	}
 }
+/** Leva os ranks para o nome dos monstros no mapa e redesenha os que mudaram. */
+function syncRanks() {
+	const changed = new Set();
+	for (const m of cat) if (mobRank.ranks.get(m.id) !== m.rank) { mobRank.ranks.set(m.id, m.rank); changed.add(m.id); }
+	if (changed.size) redrawNames(changed);
+}
+function redrawNames(ids) {
+	EntityManager.forEach(entity => {
+		if (entity.objecttype === Entity.TYPE_MOB && ids.has(entity.job) && entity.display.load === entity.display.TYPE.COMPLETE) entity.display.refresh(entity);
+	});
+}
+// O mesmo pedido que o jogo faz ao passar o mouse (EntityControl.onMouseOver).
+mobRank.ask = entity => {
+	entity.display.load = entity.display.TYPE.LOADING;
+	const pkt = PACKETVER.value >= 20180307 ? new PACKET.CZ.REQNAME2() : new PACKET.CZ.REQNAME();
+	pkt.AID = entity.GID;
+	Network.sendPacket(pkt);
+};
 async function refresh(quiet = false) {
 	const mine = ++epoch;
 	if (!quiet) setMessage('Carregando…');
@@ -73,8 +98,9 @@ async function refresh(quiet = false) {
 		const raw = await request('list');
 		if (mine !== epoch) return;
 		merge(raw);
+		syncRanks();
 		if (!quiet) setMessage('');
-	} catch (error) { if (mine === epoch && (!quiet || !data)) setMessage(error.message, 'error'); return; }
+	} catch (error) { if (mine === epoch && win.__active && (!quiet || !data)) setMessage(error.message, 'error'); return; }
 	if (!win.__active) return;
 	draw();
 	if (pickLater) { pick(pickLater); pickLater = 0; }
@@ -161,7 +187,7 @@ function closeView() { view = null; $('.be-view').hidden = true; }
 function paintView(m) {
 	const { mob } = view, acts = $('.be-acts'), open = m.rank >= SHEET_RANK;
 	$('.be-stage').hidden = view.sheet;
-	$('.be-sheet').hidden = !view.sheet;
+	$('.be-sheet').hidden = $('.be-save').hidden = !view.sheet;
 	$('.be-turn').hidden = $('.be-frames').hidden = view.sheet;
 	if (!mob) { acts.replaceChildren(el('span', '', 'Carregando a imagem…')); loadMob(m.id).then(found => { if (!found && view?.id === m.id) acts.replaceChildren(el('span', '', 'Este monstro não tem imagem em sprite.')); }); return; }
 	const sheet = btn(open ? 'Folha de sprites' : `Folha de sprites (rank ${RANKS[SHEET_RANK]})`, () => {
@@ -179,6 +205,7 @@ function paintView(m) {
 win.serverEvent = function (text) {
 	const [verb, id, rank, points, dust, better] = String(text || '').trim().split(/\s+/);
 	if (verb !== 'rank') return;
+	if (mobRank.ranks.has(+id)) { mobRank.ranks.set(+id, +rank); redrawNames(new Set([+id])); }
 	const m = cat?.find(x => x.id === +id) || { id: +id, name: '' }, canvas = el('canvas');
 	canvas.width = canvas.height = 112;
 	loadMob(m.id).then(mob => { if (mob) drawMob(canvas, mob, { time: 0 }); });
@@ -270,14 +297,14 @@ function drawDetail() {
 	const out = [head, steps];
 	if (!info) out.push(el('div', 'be-empty', 'Lendo mapas e drops…'));
 	else {
-		out.push(el('h4', '', 'Onde encontrar'), info.maps.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], [...info.maps].sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
-			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? [btn('Ir', () => travel(map)), btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt')] : 'sem teleporte'])) : el('div', '', 'Não nasce em nenhum mapa.'));
 		out.push(...drops('Drops', info.drops), ...drops('Prêmio de MVP', info.mvp), ...drops('Drops extras do mapa', info.extra));
 		const stats = el('div', 'be-stats');
 		for (const [label, value] of [['HP', fmt(info.hp)], ['ATK', `${fmt(info.atk[0])} a ${fmt(info.atk[1])}`], ['DEF', fmt(info.def)], ['MDEF', fmt(info.mdef)], ['EXP base', fmt(info.exp)], ['EXP classe', fmt(info.job)],
 			['HIT', fmt(info.hit)], ['FLEE', fmt(info.flee)], ['STR', info.str], ['AGI', info.agi], ['VIT', info.vit], ['INT', info.int], ['DEX', info.dex], ['LUK', info.luk],
 			['Alcance', info.range], ['Agressivo', info.aggro ? 'sim' : 'não'], ...(info.mexp ? [['EXP de MVP', fmt(info.mexp)]] : [])]) stats.append(el('span', '', label), el('b', '', String(value)));
 		out.push(el('h4', '', 'Atributos'), stats);
+		out.push(el('h4', '', 'Onde encontrar'), info.maps.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], [...info.maps].sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
+			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? [btn('Ir', () => travel(map)), btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt')] : 'sem teleporte'])) : el('div', '', 'Não nasce em nenhum mapa.'));
 	}
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
@@ -321,6 +348,7 @@ function draw() {
 	$('.be-show').value = prefs.show;
 	$('.be-near input').checked = prefs.near;
 	$('.be-only input').checked = prefs.only;
+	$('.be-names').value = String(mobRank.always);
 	if (!data) return;
 	const next = data.gt.findIndex(n => data.total < n), from = next > 0 ? data.gt[next - 1] : 0;
 	$('.be-points').textContent = fmt(data.total);
@@ -357,6 +385,14 @@ function initResize() {
 }
 function initView() {
 	const stage = $('.be-stage'), turn = n => { if (view) { view.direction = (view.direction + n + 8) % 8; view.spin = false; $('.be-spin').classList.remove('on'); } };
+	$('.be-save').addEventListener('click', () => $('.be-sheet canvas').toBlob(blob => {
+		if (!blob) { setMessage('Não consegui gerar a imagem.', 'error'); return; }
+		const link = el('a'), url = URL.createObjectURL(blob);
+		link.href = url;
+		link.download = `${$('.be-view-title').textContent.replace(/[^\p{L}\p{N} _-]/gu, '') || 'monstro'} - folha de sprites.png`;
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(url), 60000);
+	}));
 	const slider = $('.be-frame');
 	slider.addEventListener('input', () => showFrame(+slider.value));
 	slider.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
@@ -391,6 +427,7 @@ win.init = function () {
 	$('.be-show').addEventListener('change', event => { prefs.show = event.target.value; prefs.save?.(); again(); if (prefs.show === 'here' && !maps) refresh(true); });
 	$('.be-near input').addEventListener('change', event => { prefs.near = event.target.checked; prefs.save?.(); again(); });
 	$('.be-only input').addEventListener('change', event => { prefs.only = event.target.checked; prefs.save?.(); });
+	$('.be-names').addEventListener('change', event => { mobRank.always = prefs.names = Number(event.target.value); prefs.save?.(); });
 	$('.be-prev').addEventListener('click', () => { page--; drawMobs(); });
 	$('.be-next').addEventListener('click', () => { page++; drawMobs(); });
 	$('.be-claim').addEventListener('click', claim);
@@ -429,6 +466,9 @@ icon.init = function () {
 	b.addEventListener('click', () => win.toggle());
 };
 // Ao voltar de uma troca de mapa, espera o personagem entrar.
-icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
+icon.onAppend = function () {
+	if (keepOpen && !win.__active) win.append();
+	setTimeout(() => { if (icon.__active && (win.__active || !data)) refresh(true); }, 2500);   // sem a janela: só até ter os ranks dos nomes
+};
 export const bestiarioIcon = UIManager.addComponent(icon);
 export default UIManager.addComponent(win);
