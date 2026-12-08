@@ -17,7 +17,7 @@ const transports = [
 const events = [
     ['bountyui', 'BountyWindow'], ['cacadas', 'CacadasWindow'],
     ['affixworkshop', 'AffixWorkshop'], ['mercado', 'MercadoStreet'],
-    ['mercado', 'MercadoWindow'], ['selo', 'SeloWindow'], ['botui', 'BotWindow'],
+    ['mercado', 'MercadoWindow'], ['selo', 'SeloWindow'], ['botui', 'BotWindow'], ['alvo', 'AlvoWidget'],
 ];
 const missing = [];
 

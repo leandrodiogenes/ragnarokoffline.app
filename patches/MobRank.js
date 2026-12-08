@@ -9,6 +9,7 @@ export const mobRank = {
 };
 const LETTERS = ['-', 'C', 'B', 'A', 'S'];
 const COLORS = [['#3a3f36', '#c3ccb8'], ['#5a4a35', '#f0d6ae'], ['#3f5f7c', '#d7ecff'], ['#8a6a18', '#fff0c2'], ['#8c3f74', '#ffe0f5']];   // as da janela
+export const rankColors = rank => COLORS[rank] || COLORS[0];   // [fundo, texto]
 const isMob = entity => entity && entity.objecttype === entity.constructor.TYPE_MOB;
 
 /** Rank para o selo, ou -1. */

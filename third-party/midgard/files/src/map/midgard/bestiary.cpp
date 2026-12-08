@@ -530,6 +530,22 @@ void bestiary_bonus(map_session_data& sd) {
 		give_bonus(sd, "bestiary", SP_ALL_STATS, n >= 6 ? 5 : 2);
 }
 
+std::string bestiary_target(const map_session_data& sd, const mob_data& md) {
+	const bool mvp = is_mvp(*md.db);
+	int32 rank = 0;
+	if (active())
+		if (const auto a = g_accounts.find(sd.status.account_id); a != g_accounts.end())
+			if (const auto e = a->second.mobs.find(md.mob_id); e != a->second.mobs.end())
+				rank = rank_of(e->second.kills, mvp);
+	const int64 hp = md.status.hp, max = md.status.max_hp;
+	const int32 band = hp * 4 > max * 3 ? 4 : hp * 2 > max ? 3 : hp * 4 > max ? 2 : 1;
+	std::string out;
+	for (const int64 n : { static_cast<int64>(md.id), static_cast<int64>(md.mob_id), static_cast<int64>(md.level), static_cast<int64>(mvp), static_cast<int64>(rank),
+			static_cast<int64>(band), rank > 0 ? hp : 0, rank > 0 ? max : 0 })
+		out += std::to_string(n) + " ";
+	return out + md.name;
+}
+
 int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)
 		return -1;

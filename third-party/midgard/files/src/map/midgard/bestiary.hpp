@@ -20,6 +20,7 @@
 #define MIDGARD_BESTIARY_HPP
 
 #include <map>
+#include <string>
 
 #include <common/cbasetypes.hpp>
 
@@ -46,6 +47,9 @@ void mvp_hit(const mob_data& md, block_list* src, int64 damage);
 void mvp_player_dead(const map_session_data& sd);
 /// Soma os bônus da conta. Chamado pelo status_calc_pc_sub; não acessa SQL.
 void bestiary_bonus(map_session_data& sd);
+/// Alvo do Auto Caça na tela (#116): "<gid> <monstro> <nível> <mvp 0|1> <rank> <faixa de HP 1 a 4> <hp> <hp máximo> <nome>".
+/// O HP é a recompensa do rank C: abaixo dele, hp e hp máximo vão 0 e só a faixa (cor da barra) é informada.
+std::string bestiary_target(const map_session_data& sd, const mob_data& md);
 int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

@@ -36,6 +36,7 @@ if (!prefs.profiles) {
 	prefs.save();
 }
 const entries = new Map();
+const panels = [];   // abas extras da janela: { label, build }
 
 function profile() { return prefs.profiles[prefs.corner]; }
 
@@ -130,9 +131,11 @@ input,select{height:27px;box-sizing:border-box;padding:3px 7px;border:1px solid 
 .entry{display:flex;align-items:center;gap:5px;min-height:30px;padding:2px 7px;border-bottom:1px solid #353942}
 .entry input{width:16px;height:16px;margin:0 4px 0 0;padding:0}.entry:last-child{border-bottom:0}.entry span{flex:1}.entry button,.footer button{border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;cursor:pointer}
 .entry button{width:27px;height:25px}.entry button:disabled{opacity:.35;cursor:default}
+.tabs{display:flex;gap:6px;padding:8px 12px 0;flex:none}.tabs:empty{display:none}.tabs button{padding:6px 12px;border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;font:13px Arial;cursor:pointer}.tabs button.on{background:#59482b;color:#fff0c8}
+[hidden]{display:none!important}.check{flex-direction:row;align-items:center;gap:7px;margin-bottom:12px}.check input{width:16px;height:16px;margin:0}.reset-target{padding:6px 10px;border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;cursor:pointer}
 .footer{display:flex;align-items:center;justify-content:space-between;margin-top:11px}.footer button{padding:6px 10px}.count{font-size:12px;color:#b6ac99}`;
 const settings = new GUIComponent('HudButtonSettings', css);
-settings.render = () => `<section id="HudButtonSettings"><div class="title"><span>Atalhos da HUD</span><button class="close" title="Fechar">×</button></div><div class="body"><div class="grid">
+settings.render = () => `<section id="HudButtonSettings"><div class="title"><span>Atalhos da HUD</span><button class="close" title="Fechar">×</button></div><div class="tabs"></div><div class="body"><div class="grid">
 <label>Canto da tela<select name="corner"><option value="top-left">Superior esquerdo</option><option value="top-right">Superior direito</option><option value="bottom-left">Inferior esquerdo</option><option value="bottom-right">Inferior direito</option></select></label>
 <label>Preenchimento<select name="flow"><option value="rows">Por linhas</option><option value="columns">Por colunas</option></select></label>
 <label>Colunas<input name="columns" type="number" min="1" max="12"></label><label>Linhas<input name="rows" type="number" min="1" max="12"></label>
@@ -140,9 +143,30 @@ settings.render = () => `<section id="HudButtonSettings"><div class="title"><spa
 <label><span class="y-label">Margem superior (px)</span><input name="anchorY" type="number" min="0" max="1600"></label></div>
 <p class="hint">Desmarque um botão para escondê-lo; a janela dele ainda abre pelo atalho e pelo Compêndio. Ajuste as margens para afastá-la de outras janelas.</p>
 <div class="order"></div><div class="footer"><span class="count"></span><button class="reset">Restaurar este canto</button></div></div></section>`;
+/** Com abas extras, o corpo original vira a aba "Atalhos". */
+function drawPanels(root) {
+	if (!panels.length) return;
+	const tabs = root.querySelector('.tabs'), list = [['Atalhos', root.querySelector('.body')]];
+	for (const { label, build } of panels) {
+		const body = document.createElement('div');
+		body.className = 'body';
+		body.append(build());
+		list[0][1].parentNode.append(body);
+		list.push([label, body]);
+	}
+	const pick = index => list.forEach(([, body], i) => { body.hidden = i !== index; tabs.children[i].className = i === index ? 'on' : ''; });
+	list.forEach(([label], i) => {
+		const button = document.createElement('button');
+		button.textContent = label;
+		button.addEventListener('click', () => pick(i));
+		tabs.append(button);
+	});
+	pick(0);
+}
 settings.init = function () {
 	this.draggable('.title');
 	const root = this.getRoot();
+	drawPanels(root);
 	root.querySelector('.close').addEventListener('click', () => this.remove());
 	for (const key of ['corner', 'flow', 'columns', 'rows', 'anchorX', 'anchorY']) {
 		root.querySelector(`[name="${key}"]`).addEventListener('change', event => {
@@ -212,4 +236,6 @@ settings.onKeyDown = function (event) { if (event.key === 'Escape') { this.remov
 
 UIManager.addComponent(settings);
 export { settings };
-export default { register, layout, update, ordered };
+/** Aba extra na janela Atalhos da HUD; chame ao carregar o módulo, antes do prepare(). */
+function addPanel(label, build) { panels.push({ label, build }); }
+export default { register, addPanel, layout, update, ordered };

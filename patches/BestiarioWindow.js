@@ -25,6 +25,7 @@ import html from './BestiarioWindow.html?raw';
 import css from './BestiarioWindow.css?raw';
 
 const CMD = 'bestui', PAGE = 24, FRAME = 100;
+const REWARDS = ['', 'HP do alvo', 'Folha de sprites'];   // o que cada rank libera: C, no AlvoWidget; B, no visualizador
 const SHEET_RANK = 2;           // rank B libera a folha de sprites
 const SIZE = { w: 1040, h: 540, minW: 860, minH: 360 };   // h = área da lista
 const ABOVE = 15, BELOW = 60;   // "perto do meu nível"
@@ -199,7 +200,7 @@ win.serverEvent = function (text) {
 	canvas.width = canvas.height = 112;
 	loadMob(m.id).then(mob => { if (mob) drawMob(canvas, mob, { time: 0 }); });
 	screenToast({ icon: canvas, title: `${nameOf(m)} chegou ao rank ${RANKS[rank]}!`, cls: 'rank', click: () => { prefs.tab = 'mobs'; this.open(); pickLater = m.id; },
-		text: `+${points} pontos, ${dust} Dust a receber${+better ? ' · bônus melhorado!' : ''}${+rank === SHEET_RANK ? ' · folha de sprites liberada' : ''} · clique para ver` });
+		text: `+${points} pontos, ${dust} Dust a receber${+better ? ' · bônus melhorado!' : ''}${REWARDS[rank] ? ` · liberado: ${REWARDS[rank]}` : ''} · clique para ver` });
 	if (this.__active && !viewer.active) refresh(true);
 };
 let pickLater = 0;
@@ -289,6 +290,8 @@ function drawDetail() {
 	m.steps.forEach((n, i) => {
 		const s = el('div', `be-step${m.rank > i ? ' done' : ''}`);
 		s.append(badge(i + 1), el('small', '', `${fmt(n)} ${n === 1 ? 'abate' : 'abates'}`), el('small', '', `+${pointsOf(i + 1, m.mvp) - pointsOf(i, m.mvp)} pts, ${fmt(dust[i])} Dust`));
+		if (REWARDS[i + 1]) s.append(el('small', '', REWARDS[i + 1]));
+		if (i === 0) s.title = 'O alvo do Auto Caça na tela passa a mostrar o HP deste monstro';
 		steps.append(s);
 	});
 	const out = [head, steps];

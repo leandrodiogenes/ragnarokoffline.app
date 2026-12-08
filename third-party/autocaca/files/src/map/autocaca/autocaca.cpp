@@ -55,6 +55,7 @@
 #include "../clif.hpp"
 #include "../map.hpp"
 #include "../mapreg.hpp"
+#include "../midgard/bestiary.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -168,6 +169,7 @@ struct Bot {
 	int32 mobs_reached = 0;
 	// cacar
 	int32 target = 0;                 // GID do alvo atual
+	int32 attacked = 0;               // GID do ultimo monstro que o bot comecou a atacar (widget do alvo)
 	bool target_aggro = false;        // o alvo esta te atacando
 	t_tick target_since = 0, target_progress = 0, retarget_at = 0;
 	int32 refused = 0;                // ultimo monstro perto que a luta recusou (so para o @bot status)
@@ -272,6 +274,10 @@ std::unordered_map<int32, Bot> g_bots;  // char_id -> estado
 std::unordered_map<int32, bool> g_show; // char_id -> rota no minimapa (@bot rota)
 int32 g_timer = INVALID_TIMER;
 std::unordered_map<int32, t_tick> g_menu;  // char_id -> ultimo status enviado (janela aberta)
+
+/// Alvo mostrado na tela (AlvoWidget, #116): char_id -> GID e a ultima linha enviada.
+struct TargetLine { int32 gid = 0; std::string line; };
+std::unordered_map<int32, TargetLine> g_target;
 
 void push_status(map_session_data* sd);
 bool named(const item_data* id, std::initializer_list<const char*> parts);
@@ -1008,6 +1014,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	if (cast != 0) {
 		b.goal_mob = 0;
 		reset_route(b);
+		b.attacked = b.target;
 		b.state = "usando habilidade";
 		return true;
 	}
@@ -1044,6 +1051,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	if (in_range && b.posture == 2 && range >= 4 && cheb(sd->x, sd->y, md->x, md->y) <= 1 && kite_away(sd, b, md, now))
 		return true;
 	if (in_range) {
+		b.attacked = md->id;
 		b.goal_mob = 0;
 		reset_route(b);
 		if (ud != nullptr && ud->target == md->id)
@@ -2373,6 +2381,25 @@ void prep_step(t_tick now);
 void mvph_step(t_tick now);
 bool prep_buffs_ok(map_session_data* sd, t_tick min_ms);
 
+/// Manda o alvo para a tela, so quando muda (no maximo uma vez por tick). Sem alvo: "0 <morreu>".
+void push_target(map_session_data* sd, const Bot& b, t_tick now) {
+	const bool fighting = b.mode == Mode::Hunt && b.target != 0 && b.attacked == b.target && !pc_isdead(sd)
+		&& DIFF_TICK(b.manual_until, now) <= 0;
+	const mob_data* md = fighting ? map_id2md(b.target) : nullptr;
+	auto it = g_target.find(sd->status.char_id);
+	if (md != nullptr && md->status.hp > 0) {
+		std::string line = "@@event alvo " + midgard::bestiary_target(*sd, *md);
+		if (it != g_target.end() && it->second.line == line)
+			return;
+		clif_displaymessage(sd->fd, line.c_str());
+		g_target[sd->status.char_id] = { md->id, std::move(line) };
+	} else if (it != g_target.end()) {
+		const mob_data* old = map_id2md(it->second.gid);
+		clif_displaymessage(sd->fd, old == nullptr || old->status.hp == 0 ? "@@event alvo 0 1" : "@@event alvo 0 0");
+		g_target.erase(it);
+	}
+}
+
 TIMER_FUNC(autocaca_timer) {
 	for (auto it = g_menu.begin(); it != g_menu.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
@@ -2390,10 +2417,15 @@ TIMER_FUNC(autocaca_timer) {
 	for (auto it = g_bots.begin(); it != g_bots.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
 		if (sd == nullptr || it->second.mode == Mode::None) {
+			if (sd != nullptr)
+				push_target(sd, it->second, tick);
+			else
+				g_target.erase(it->first);
 			it = g_bots.erase(it);
 			continue;
 		}
 		step(sd, it->second, tick);
+		push_target(sd, it->second, tick);
 		++it;
 	}
 	return 0;
