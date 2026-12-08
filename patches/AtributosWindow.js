@@ -20,7 +20,8 @@ const prefs = Preferences.get('AtributosWindow', { x: 120, y: 120, show: false, 
 
 let ask = null, data = null, error = '', who = null;
 let v = {}, add = {}, selected = '';
-let busy = false, again = false, timer = 0, frame = 0;
+const GAP = 400;                   // ms entre pedidos quando o servidor recalcula sem parar (combate)
+let busy = false, again = false, timer = 0, frame = 0, asked = 0;
 let anchor = null, observer = null;
 
 const root = () => win.getRoot();
@@ -37,7 +38,7 @@ async function refresh() {
 	clearTimeout(timer); timer = 0;
 	if (!visible() || !ask) return;
 	if (busy) { again = true; return; }
-	busy = true;
+	busy = true; asked = Date.now();
 	const gid = Session.GID;
 	try {
 		const text = String(await ask('statui', 'get', 8000)), cut = text.indexOf('|');
@@ -51,8 +52,8 @@ async function refresh() {
 }
 function later(ms) { if (!timer) timer = setTimeout(refresh, ms); }
 win.setTransport = fn => { ask = fn; if (visible()) later(500); };
-/** "changed": o servidor recalculou. Espera para juntar mudanças seguidas: no máximo um pedido a cada 1,5 s. */
-win.serverEvent = text => { if (text === 'changed' && visible() && !isCompact()) later(1500); };
+/** "changed": o servidor recalculou (troca de item, buff, ponto). Pede na hora; mudanças seguidas respeitam o GAP. */
+win.serverEvent = text => { if (text === 'changed' && visible() && !isCompact()) later(Math.max(0, asked + GAP - Date.now())); };
 
 // ---------------------------------------------------------------- pontos
 const points = k => num(k ? 'trait_point' : 'statuspoint');
