@@ -1,5 +1,7 @@
 /** Contas do Bestiário, sem UI. Pontos iguais aos do servidor (POINTS em bestiary.cpp). */
 export const RANKS = ['-', 'C', 'B', 'A', 'S'];
+/** Bônus de cada marco de pontos. */
+export const MARKS = ['HP máximo +1%', 'ATK e MATK +10', 'Todos os atributos +2', 'HP e SP máximos +3%', 'ATK e MATK +30', 'Todos os atributos +5'];
 const POINTS = [0, 1, 3, 6, 10];
 export const pointsOf = (rank, mvp) => POINTS[rank] * (mvp ? 3 : 1);
 export const rankOf = (kills, steps) => steps.filter(n => kills >= n).length;

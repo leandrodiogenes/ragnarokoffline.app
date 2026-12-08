@@ -20,7 +20,7 @@ import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName, screenToast 
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { bounds, drawMob, loadMob, mobSource } from './MobSprite.js';
-import { RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
+import { MARKS, RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
 import html from './BestiarioWindow.html?raw';
 import css from './BestiarioWindow.css?raw';
 
@@ -28,7 +28,6 @@ const CMD = 'bestui', PAGE = 24, FRAME = 100;
 const SHEET_RANK = 2;           // rank B libera a folha de sprites
 const SIZE = { w: 1040, h: 540, minW: 860, minH: 360 };   // h = área da lista
 const ABOVE = 15, BELOW = 60;   // "perto do meu nível"
-const MARKS = ['HP máximo +1%', 'ATK e MATK +10', 'Todos os atributos +2', 'HP e SP máximos +3%', 'ATK e MATK +30', 'Todos os atributos +5'];
 
 // Maestria de MVPs (DEC-20): bit da estrela, nome, letra e como ganhar.
 const STARS = [[1, 'Veloz', s => `Matar em até ${s} segundos, contados do primeiro dano`], [2, 'Sem cair', () => 'Nenhum personagem seu morre durante a luta'], [4, 'Na mão', () => 'Auto Caça desligado do começo ao fim da luta']];
@@ -414,6 +413,8 @@ function draw() {
 
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
+/** Abre numa aba; com `id`, mostra o monstro. Usado pelo Compêndio. */
+win.openTab = function (tab, id = 0) { prefs.tab = tab; pickLater = id; this.open(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 function applySize(w, h) {

@@ -16,7 +16,7 @@ import css from './LegadoWindow.css?raw';
 
 const CMD = 'legui', RANKS = ['-', 'D', 'C', 'B', 'A', 'S'], FRAME = 120;
 /** Mesma ordem do PATHS em legacy.cpp: [4ª classe, id do sprite, sexo, caminho, atributo, sufixo]. */
-const PATHS = [
+export const PATHS = [
 	['Dragon Knight', 4252, 1, 'Swordman, Knight', 'STR'], ['Imperial Guard', 4258, 1, 'Swordman, Crusader', 'VIT'], ['Arch Mage', 4255, 0, 'Mage, Wizard', 'INT'],
 	['Elemental Master', 4261, 0, 'Mage, Sage', 'MATK'], ['Meister', 4253, 1, 'Merchant, Blacksmith', 'ATK'], ['Biolo', 4259, 0, 'Merchant, Alchemist', 'HP máximo', '%'],
 	['Cardinal', 4256, 0, 'Acolyte, Priest', 'SP máximo', '%'], ['Inquisitor', 4262, 1, 'Acolyte, Monk', 'DEF'], ['Windhawk', 4257, 1, 'Archer, Hunter', 'DEX'],
@@ -171,6 +171,8 @@ win.serverEvent = function (text) {
 };
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
+/** Abre numa aba ('list' ou 'board'). Usado pelo Compêndio. */
+win.openTab = function (tab) { prefs.tab = tab; this.open(); draw(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {

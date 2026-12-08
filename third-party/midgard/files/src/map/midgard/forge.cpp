@@ -28,6 +28,7 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "cards.hpp"
+#include "compendium.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -1337,32 +1338,32 @@ void forge_bonus(map_session_data& sd) {
 		const int32 a = bonus(kind, 0, grade), b = bonus(kind, 1, grade);
 		switch (kind) {
 			case KIND_WEAPON:
-				pc_bonus(&sd, SP_ATK_RATE, a);
-				pc_bonus(&sd, SP_HIT, b);
+				give_bonus(sd, "forge", SP_ATK_RATE, a);
+				give_bonus(sd, "forge", SP_HIT, b);
 				break;
 			case KIND_MAGIC:
-				pc_bonus(&sd, SP_MATK_RATE, a);
-				pc_bonus(&sd, SP_VARCASTRATE, -b);
+				give_bonus(sd, "forge", SP_MATK_RATE, a);
+				give_bonus(sd, "forge", SP_VARCASTRATE, -b);
 				break;
 			case KIND_ARMOR:
-				pc_bonus(&sd, SP_MAXHPRATE, a);
-				pc_bonus(&sd, SP_DEF1, b);
+				give_bonus(sd, "forge", SP_MAXHPRATE, a);
+				give_bonus(sd, "forge", SP_DEF1, b);
 				break;
 			case KIND_SHIELD:
-				pc_bonus(&sd, SP_NEAR_ATK_DEF, a);
-				pc_bonus(&sd, SP_LONG_ATK_DEF, a);
-				pc_bonus(&sd, SP_MAGIC_ATK_DEF, a);
+				give_bonus(sd, "forge", SP_NEAR_ATK_DEF, a);
+				give_bonus(sd, "forge", SP_LONG_ATK_DEF, a);
+				give_bonus(sd, "forge", SP_MAGIC_ATK_DEF, a);
 				break;
 			case KIND_GARMENT:
-				pc_bonus2(&sd, SP_SUBELE, ELE_ALL, a);
-				pc_bonus(&sd, SP_FLEE1, b);
+				give_bonus2(sd, "forge", SP_SUBELE, ELE_ALL, a);
+				give_bonus(sd, "forge", SP_FLEE1, b);
 				break;
 			case KIND_SHOES:
-				pc_bonus(&sd, SP_MAXHPRATE, a);
-				pc_bonus(&sd, SP_MAXSPRATE, a);
+				give_bonus(sd, "forge", SP_MAXHPRATE, a);
+				give_bonus(sd, "forge", SP_MAXSPRATE, a);
 				break;
 			case KIND_HEAD:
-				pc_bonus(&sd, SP_ALL_STATS, a);
+				give_bonus(sd, "forge", SP_ALL_STATS, a);
 				break;
 		}
 	}

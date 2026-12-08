@@ -108,6 +108,17 @@ ACMD_FUNC(forgeui)
 }
 ''')
 
+# @compui: ponte do Compêndio.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(compui)', 'ACMD_DEF(compui), // Midgard: Compendio')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_compui', '''
+/* @compui -- Compendio. Marker: atcommand_midgard_compui */
+#include "../map/midgard/compendium.hpp"
+ACMD_FUNC(compui)
+{
+	return midgard::compendium_ui(fd, sd, message);
+}
+''')
+
 # @arsui: ponte do Arsenal.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(arsui)', 'ACMD_DEF(arsui), // Midgard: Arsenal')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_arsui', '''

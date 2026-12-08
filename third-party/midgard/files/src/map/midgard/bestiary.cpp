@@ -27,6 +27,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "../status.hpp"
+#include "compendium.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -506,27 +507,27 @@ void bestiary_bonus(map_session_data& sd) {
 	const s_account& a = found->second;
 	for (int32 r = 0; r < RACES; ++r)
 		if (const int32 n = level_of(g_config.race, a.race[r]); n > 0) {
-			pc_bonus2(&sd, SP_ADDRACE, r, n);
-			pc_bonus2(&sd, SP_MAGIC_ADDRACE, r, n);
+			give_bonus2(sd, "bestiary", SP_ADDRACE, r, n);
+			give_bonus2(sd, "bestiary", SP_MAGIC_ADDRACE, r, n);
 		}
 	if (const int32 n = level_of(g_config.stars, a.stars); n > 0) {
-		pc_bonus2(&sd, SP_ADDCLASS, CLASS_BOSS, n);
-		pc_bonus2(&sd, SP_MAGIC_ADDCLASS, CLASS_BOSS, n);
+		give_bonus2(sd, "mvp", SP_ADDCLASS, CLASS_BOSS, n);
+		give_bonus2(sd, "mvp", SP_MAGIC_ADDCLASS, CLASS_BOSS, n);
 	}
 	if (const int32 n = level_of(g_config.variety, a.variety); n > 0)
-		pc_bonus2(&sd, SP_SUBCLASS, CLASS_BOSS, SHIELD[n]);
+		give_bonus2(sd, "mvp", SP_SUBCLASS, CLASS_BOSS, SHIELD[n]);
 	// 1 HP +1%, 2 ATK e MATK +10, 3 atributos +2, 4 HP e SP +3%, 5 ATK e MATK +30, 6 atributos +5. O maior substitui o menor.
 	const int32 n = level_of(g_config.marks, a.total);
 	if (n >= 1)
-		pc_bonus(&sd, SP_MAXHPRATE, n >= 4 ? 3 : 1);
+		give_bonus(sd, "bestiary", SP_MAXHPRATE, n >= 4 ? 3 : 1);
 	if (n >= 4)
-		pc_bonus(&sd, SP_MAXSPRATE, 3);
+		give_bonus(sd, "bestiary", SP_MAXSPRATE, 3);
 	if (n >= 2) {
-		pc_bonus(&sd, SP_BASE_ATK, n >= 5 ? 30 : 10);
-		pc_bonus(&sd, SP_EMATK, n >= 5 ? 30 : 10);
+		give_bonus(sd, "bestiary", SP_BASE_ATK, n >= 5 ? 30 : 10);
+		give_bonus(sd, "bestiary", SP_EMATK, n >= 5 ? 30 : 10);
 	}
 	if (n >= 3)
-		pc_bonus(&sd, SP_ALL_STATS, n >= 6 ? 5 : 2);
+		give_bonus(sd, "bestiary", SP_ALL_STATS, n >= 6 ? 5 : 2);
 }
 
 int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message) {

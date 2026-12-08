@@ -193,14 +193,15 @@ function drawMaps() {
 		return [mapName(m.map), `${m.items.length - m.missing.length} de ${m.items.length}`, m.missing.length ? chips : el('span', 'ar-have', paid.has(m.map) ? '✓ Completo' : `✓ Completo: ${data.map} Dust a receber`), m.warp ? btn('Ir', () => travel(m.map)) : 'sem teleporte'];
 	})) : el('div', 'ar-empty', 'Nenhum mapa com esses filtros.'));
 }
-function markText(n) {
+/** Bônus do marco `n` (1 a 6) na resposta do list. */
+export function markText(data, n) {
 	const drop = DROP_AT.indexOf(n), recycle = RECYCLE_AT.indexOf(n);
 	return [drop >= 0 && `drop +${data.drop[drop]}%`, recycle >= 0 && `Dust da Reciclagem +${data.recycle[recycle]}%`].filter(Boolean).join(' e ');
 }
 function drawBonus() {
 	const total = [...cat.values()], count = tier => total.filter(i => i.tier === tier), done = maps.filter(m => m.items.every(id => have.has(id))).length;
 	$('.ar-wide').replaceChildren(el('h4', '', 'Seus bônus agora'), el('p', 'ar-have', `Drop +${data.now[0]}% e Dust da Reciclagem +${data.now[1]}%`),
-		el('h4', '', 'Marcos: os bônus se somam'), grid(['Pontos', 'Bônus', ''], data.marks.map((n, i) => [fmt(n), markText(i + 1), el('span', data.points >= n ? 'ar-have' : '', data.points >= n ? 'ativo' : `faltam ${fmt(n - data.points)}`)])),
+		el('h4', '', 'Marcos: os bônus se somam'), grid(['Pontos', 'Bônus', ''], data.marks.map((n, i) => [fmt(n), markText(data, i + 1), el('span', data.points >= n ? 'ar-have' : '', data.points >= n ? 'ativo' : `faltam ${fmt(n - data.points)}`)])),
 		el('h4', '', 'Seu álbum'), grid(['', 'Você tem', 'Pontos cada', 'Dust cada'], [...TIERS.map((name, t) => [name, `${fmt(count(t).filter(i => have.has(i.id)).length)} de ${fmt(count(t).length)}`, data.pts[t], data.pay[t]]), ['Mapas completos', `${fmt(done)} de ${fmt(maps.length)}`, '-', data.map]]),
 		el('p', '', 'Vale para todos os personagens da conta. O drop multiplica a chance: com +33%, um item de 1% passa a 1,33%. Ele soma com o bônus de drop de equipamentos e cartas.'));
 }
@@ -221,7 +222,7 @@ function draw() {
 	$('.ar-points').textContent = fmt(data.points);
 	$('.ar-count').textContent = `${fmt(have.size)} de ${fmt(cat.size)}`;
 	$('.ar-mark i').style.width = `${next < 0 ? 100 : (data.points - from) / (data.marks[next] - from) * 100}%`;
-	$('.ar-mark small').textContent = next < 0 ? 'Todos os marcos alcançados' : `Próximo: ${markText(next + 1)} com ${fmt(data.marks[next])} pontos`;
+	$('.ar-mark small').textContent = next < 0 ? 'Todos os marcos alcançados' : `Próximo: ${markText(data, next + 1)} com ${fmt(data.marks[next])} pontos`;
 	$('.ar-claim').textContent = data.dust ? `Receber ${fmt(data.dust)} Dust` : 'Nada a receber';
 	$('.ar-claim').disabled = !data.dust;
 	if (tab === 'items') { drawItems(); drawDetail(); } else if (tab === 'maps') drawMaps(); else drawBonus();
@@ -229,6 +230,8 @@ function draw() {
 
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
+/** Abre numa aba; com `id`, mostra o item. Usado pelo Compêndio. */
+win.openTab = function (tab, id = 0) { prefs.tab = tab; pickLater = id; this.open(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {

@@ -1,0 +1,19 @@
+:host{width:940px}
+#CompendioWindow{position:relative;color:#e4eef4;background:linear-gradient(#1f3440,#131d24);border:1px solid #7fb0c9;border-radius:8px;box-shadow:0 12px 32px #000b;font:12px Arial,sans-serif;overflow:hidden}
+#CompendioWindow *{box-sizing:border-box}
+button{font:inherit;color:#e4eef4;background:#2c4756;border:1px solid #54809a;border-radius:5px;padding:6px 10px;cursor:pointer}
+button:hover:enabled{background:#3a5d70;border-color:#a5d4ec}button:disabled{opacity:.5;cursor:default}
+.cp-title{height:36px;display:flex;align-items:center;justify-content:center;background:linear-gradient(#2f5f78,#1a3340);border-bottom:1px solid #54809a;cursor:move;font:bold 16px Georgia,serif;color:#eef9ff}
+.cp-close{position:absolute;top:5px;right:8px;border-radius:50%;padding:0;width:25px;height:25px;line-height:21px;font:20px Arial}
+.cp-top{display:flex;gap:12px;align-items:center;padding:10px 12px}.cp-tabs{display:flex;gap:4px;flex:1}.cp-tabs button{min-width:120px}.cp-balance b{font-size:18px;margin-left:5px;color:#f5d38b}
+.cp-tabs .on,.cp-claim:enabled,.cp-hunt{background:#2f7ea3;border-color:#b3e2fa;color:#fff;font-weight:bold}
+.cp-main{height:min(540px,68vh);overflow:auto;margin:0 12px;padding:12px;background:#0e161b;border:1px solid #2f4a59;border-radius:6px}
+.cp-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cp-card{display:flex;flex-direction:column;gap:5px;padding:12px;background:#17252e;border:1px solid #2f4a59;border-radius:6px;color:#b4c8d3}.cp-card h3{margin:0;font:bold 15px Georgia,serif;color:#eef9ff}.cp-card b{font-size:17px;color:#f5d38b}
+.cp-foot{display:flex;gap:6px;margin-top:auto;padding-top:6px}
+.cp-bar{height:8px;border-radius:4px;background:#253a46;overflow:hidden}.cp-bar i{display:block;height:100%;background:#58a9cf}
+h4{margin:16px 0 4px;color:#a5d4ec;font-size:13px}h4:first-child{margin-top:0}
+table{width:100%;border-collapse:collapse}td{padding:5px 6px;border-top:1px solid #203039}td:first-child{width:34%}td:last-child{text-align:right}td button{padding:4px 8px;margin-left:4px}
+.cp-link{margin:0;padding:2px 4px;border-color:transparent;background:none;color:#e4eef4;font-weight:bold;text-align:left}
+.cp-have{color:#9ad8a0}.cp-none{color:#93a9b5;padding:4px 6px}.cp-empty{padding:30px;text-align:center;color:#b4c8d3}p{color:#93a9b5}
+.cp-footer{display:flex;align-items:center;gap:16px;min-height:44px;padding:6px 12px;color:#93a9b5}.cp-keys button{padding:4px 8px;margin-left:4px}.cp-message{margin-left:auto;text-align:right}.cp-message.error{color:#f3a59a}.cp-message.good{color:#9ad8a0}

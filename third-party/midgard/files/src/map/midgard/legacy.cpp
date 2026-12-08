@@ -19,6 +19,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "board.hpp"
+#include "compendium.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -294,9 +295,9 @@ void legacy_bonus(map_session_data& sd) {
 		}
 	for (int32 i = 0; i < COUNT; ++i)
 		if (const int32 rank = rank_of(a.paths[i].level); rank > 0 && PATHS[i].value[rank - 1] > 0)
-			pc_bonus(&sd, PATHS[i].type, PATHS[i].value[rank - 1]);
+			give_bonus(sd, "legacy", PATHS[i].type, PATHS[i].value[rank - 1]);
 	if (const int32 exp = exp_bonus(a, sd); exp > 0)
-		pc_bonus2(&sd, SP_EXP_ADDRACE, RC_ALL, exp);
+		give_bonus2(sd, "legacy", SP_EXP_ADDRACE, RC_ALL, exp);
 	board_bonus(sd, ranks_of(a));
 }
 

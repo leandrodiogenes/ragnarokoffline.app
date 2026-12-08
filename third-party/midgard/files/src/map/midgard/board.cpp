@@ -16,6 +16,7 @@
 #include "../map.hpp"
 #include "../pc.hpp"
 #include "../status.hpp"
+#include "compendium.hpp"
 #include "midgard.hpp"
 
 namespace midgard {
@@ -364,11 +365,11 @@ void board_bonus(map_session_data& sd, const board_ranks& ranks) {
 	const s_config& c = config();
 	auto add = [&sd](int32 type, int32 value) {
 		if (value > 0)
-			pc_bonus(&sd, type, value);
+			give_bonus(sd, "board", type, value);
 	};
 	auto add_all = [&sd](int32 type, int32 value) {
 		if (value > 0)
-			pc_bonus2(&sd, type, CLASS_ALL, value);
+			give_bonus2(sd, "board", type, CLASS_ALL, value);
 	};
 	add(SP_BASE_ATK, r.cells[0] * c.per[0]);
 	add(SP_EMATK, r.cells[0] * c.per[0]);

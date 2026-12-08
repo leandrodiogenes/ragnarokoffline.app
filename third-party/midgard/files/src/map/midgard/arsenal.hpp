@@ -28,6 +28,8 @@ void arsenal_flush();
 void arsenal_found(map_session_data& sd, t_itemid nameid);
 /// Soma o bônus de drop da conta. Chamado pelo status_calc_pc_sub; não acessa SQL.
 void arsenal_bonus(map_session_data& sd);
+/// % de dust extra da Reciclagem.
+int32 arsenal_recycle_rate(const map_session_data& sd);
 /// Dust extra da Reciclagem sobre `dust`. A fração que sobra vale na próxima vez.
 int64 arsenal_recycle(const map_session_data& sd, int64 dust);
 int32 arsenal_ui(const int32 fd, map_session_data* sd, const char* message);

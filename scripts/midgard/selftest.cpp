@@ -21,6 +21,7 @@
 #include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "cards.hpp"
+#include "compendium.hpp"
 #include "forge.hpp"
 #include "legacy.hpp"
 #include "midgard.hpp"
@@ -790,6 +791,13 @@ void midgard_selftest() {
 	check("arsenal: mostra quem derruba e os mapas", has("\"mobs\":[[") && has(",0,[[\""));
 	ars("248 maps");
 	check("arsenal: colecoes por mapa", has("ok|[[\""));
+	// ---- Compêndio (DEC-24): anota sem aplicar
+	sd->indexed_bonus.dropaddrace[RC_ALL] = 0;
+	midgard::compendium_ui(0, sd, "250 bonus");
+	check("compendio: soma com origem, sem aplicar", has("[\"arsenal\",\"drop\",12,9]") && has("[\"arsenal\",\"recycle\",-1,5]") && has("[\"legacy\",\"dex\",-1,5]") && has("[\"board\",\"atk\",-1,")
+		&& has("[\"mvp\",\"class\",") && !has("\"sp1") && !has("\"sp2") && sd->indexed_bonus.dropaddrace[RC_ALL] == 0);
+	midgard::arsenal_bonus(*sd);
+	check("compendio: depois dele o bonus volta a ser aplicado", sd->indexed_bonus.dropaddrace[RC_ALL] == 9);
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

@@ -25,6 +25,7 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "bestiary.hpp"
+#include "compendium.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -380,7 +381,12 @@ void arsenal_bonus(map_session_data& sd) {
 	if (found == g_accounts.end())
 		return;
 	if (const int32 drop = bonus_of(found->second.points, DROP_AT, g_config.drop); drop > 0)
-		pc_bonus2(&sd, SP_DROP_ADDRACE, RC_ALL, drop);
+		give_bonus2(sd, "arsenal", SP_DROP_ADDRACE, RC_ALL, drop);
+}
+
+int32 arsenal_recycle_rate(const map_session_data& sd) {
+	const auto found = active() ? g_accounts.find(sd.status.account_id) : g_accounts.end();
+	return found == g_accounts.end() ? 0 : bonus_of(found->second.points, RECYCLE_AT, g_config.recycle);
 }
 
 int64 arsenal_recycle(const map_session_data& sd, int64 dust) {
@@ -390,7 +396,7 @@ int64 arsenal_recycle(const map_session_data& sd, int64 dust) {
 	if (found == g_accounts.end())
 		return 0;
 	s_account& a = found->second;
-	const int64 cents = dust * bonus_of(a.points, RECYCLE_AT, g_config.recycle) + a.rest;
+	const int64 cents = dust * arsenal_recycle_rate(sd) + a.rest;
 	a.rest = static_cast<int32>(cents % 100);
 	return cents / 100;
 }

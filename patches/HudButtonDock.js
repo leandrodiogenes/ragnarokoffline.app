@@ -44,6 +44,14 @@ function number(value, fallback, min, max) {
 	return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
 }
 
+const isHidden = id => Array.isArray(prefs.hidden) && prefs.hidden.includes(id);
+function setHidden(id, hidden) {
+	prefs.hidden = (prefs.hidden || []).filter(other => other !== id);
+	if (hidden) prefs.hidden.push(id);
+	prefs.save();
+	layout();
+}
+
 function ordered() {
 	const saved = Array.isArray(profile().order) ? profile().order : [];
 	return [...entries.values()].sort((a, b) => {
@@ -66,7 +74,9 @@ function shape(count) {
 }
 
 function layout() {
-	const list = ordered();
+	const list = ordered().filter(entry => !isHidden(entry.id));
+	// O atalho de teclado da janela continua valendo: o botão só não aparece.
+	for (const { id, icon } of entries.values()) if (icon._host) icon._host.style.display = isHidden(id) ? 'none' : '';
 	const { columns, rows } = shape(list.length);
 	const corner = prefs.corner;
 	const active = profile();
@@ -118,7 +128,7 @@ input,select{height:27px;box-sizing:border-box;padding:3px 7px;border:1px solid 
 .hint{margin:10px 0 8px;color:#aba99e;font-size:12px}
 .order{border:1px solid #4b4a46;border-radius:5px;background:#1a1e25;max-height:240px;overflow:auto}
 .entry{display:flex;align-items:center;gap:5px;min-height:30px;padding:2px 7px;border-bottom:1px solid #353942}
-.entry:last-child{border-bottom:0}.entry span{flex:1}.entry button,.footer button{border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;cursor:pointer}
+.entry input{width:16px;height:16px;margin:0 4px 0 0;padding:0}.entry:last-child{border-bottom:0}.entry span{flex:1}.entry button,.footer button{border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;cursor:pointer}
 .entry button{width:27px;height:25px}.entry button:disabled{opacity:.35;cursor:default}
 .footer{display:flex;align-items:center;justify-content:space-between;margin-top:11px}.footer button{padding:6px 10px}.count{font-size:12px;color:#b6ac99}`;
 const settings = new GUIComponent('HudButtonSettings', css);
@@ -128,7 +138,7 @@ settings.render = () => `<section id="HudButtonSettings"><div class="title"><spa
 <label>Colunas<input name="columns" type="number" min="1" max="12"></label><label>Linhas<input name="rows" type="number" min="1" max="12"></label>
 <label><span class="x-label">Margem direita (px)</span><input name="anchorX" type="number" min="0" max="2400"></label>
 <label><span class="y-label">Margem superior (px)</span><input name="anchorY" type="number" min="0" max="1600"></label></div>
-<p class="hint">A grade muda imediatamente. Ajuste as margens para afastá-la de outras janelas.</p>
+<p class="hint">Desmarque um botão para escondê-lo; a janela dele ainda abre pelo atalho e pelo Compêndio. Ajuste as margens para afastá-la de outras janelas.</p>
 <div class="order"></div><div class="footer"><span class="count"></span><button class="reset">Restaurar este canto</button></div></div></section>`;
 settings.init = function () {
 	this.draggable('.title');
@@ -163,7 +173,7 @@ settings.init = function () {
 settings.refresh = function () {
 	const root = this.getRoot();
 	const list = ordered();
-	const size = shape(list.length);
+	const size = shape(list.filter(entry => !isHidden(entry.id)).length);
 	const active = profile();
 	root.querySelector('[name="corner"]').value = prefs.corner;
 	for (const key of ['flow', 'anchorX', 'anchorY']) root.querySelector(`[name="${key}"]`).value = active[key];
@@ -171,7 +181,7 @@ settings.refresh = function () {
 	root.querySelector('.y-label').textContent = `Margem ${prefs.corner.startsWith('top') ? 'superior' : 'inferior'} (px)`;
 	root.querySelector('[name="columns"]').value = size.columns;
 	root.querySelector('[name="rows"]').value = size.rows;
-	root.querySelector('.count').textContent = `${list.length} atalhos · ${size.columns} colunas × ${size.rows} linhas`;
+	root.querySelector('.count').textContent = `${list.filter(entry => !isHidden(entry.id)).length} de ${list.length} atalhos · ${size.columns} colunas × ${size.rows} linhas`;
 	const box = root.querySelector('.order');
 	box.replaceChildren();
 	list.forEach((entry, index) => {
@@ -179,7 +189,12 @@ settings.refresh = function () {
 		line.className = 'entry';
 		const label = document.createElement('span');
 		label.textContent = entry.label;
-		line.append(label);
+		const show = document.createElement('input');
+		show.type = 'checkbox';
+		show.title = 'Mostrar este botão na tela';
+		show.checked = !isHidden(entry.id);
+		show.addEventListener('change', () => { setHidden(entry.id, !show.checked); this.refresh(); });
+		line.append(show, label);
 		for (const [move, symbol, title] of [[-1, '↑', 'Subir'], [1, '↓', 'Descer']]) {
 			const button = document.createElement('button');
 			button.textContent = symbol;
