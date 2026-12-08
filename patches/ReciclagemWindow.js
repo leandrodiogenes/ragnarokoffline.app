@@ -240,7 +240,7 @@ async function autoSave(line, message = 'Ajuste salvo.') {
 /** Afixos que a regra aceita, por nível (0 a 3): texto e maior raridade. Afixo sem raridade conhecida só entra no 3. */
 const AFFIX = [['', 0], [' · afixos até incomum', 2], [' · afixos até raro', 3], [' · todos os afixos', 4]];
 const affixOk = (rule, item) => affixesOf(item).map(tierOf).every(t => rule.affix === 3 || (t > 0 && t <= AFFIX[rule.affix][1]));
-const ruleText = r => `${r.blocked ? 'Parada: já tem regra no Auto Sell ou Auto Store' : `Mais que ${fmt(r.trigger)}, manter ${fmt(r.keep)}`} · ${r.scope === 2 ? 'Personagem' : 'Conta'}${AFFIX[r.affix][0]}${r.active ? '' : ' · pausada'}`;
+const ruleText = r => `${r.blocked ? 'Parada: já tem regra no Auto Sell ou Auto Store' : `Mais que ${fmt(r.trigger)}, manter ${fmt(r.keep)}`} · ${r.scope === 2 ? 'Personagem' : 'Conta'}${AFFIX[r.affix][0]}${r.active ? '' : ' · desligada'}`;
 const plainItem = id => ({ ITID: id, IsIdentified: 1 });
 function openEditor(id, isCard = false) {
 	const rule = rules.get(id) || { trigger: 0, keep: 0, scope: 2, affix: 0, active: 1 };
@@ -307,6 +307,13 @@ function ruleStock(rule) {
 function autoItem(id) {
 	const line = el('div', 'rc-row'), name = el('div', 'rc-name', itemName(plainItem(id))), rule = rules.get(id);
 	if (rule) name.append(el('small', rule.blocked ? 'warn' : rule.active ? 'rule' : '', ruleText(rule)), el('small', '', ruleStock(rule)));
+	if (rule) {
+		const on = el('input');
+		on.type = 'checkbox'; on.checked = !!rule.active; on.title = 'Regra ligada';
+		line.classList.toggle('paused', !rule.active);
+		on.addEventListener('change', () => { on.disabled = true; autoSave(`set ${id} ${rule.trigger} ${rule.keep} ${on.checked ? 1 : 0} ${rule.affix} ${rule.scope}`, `${itemName(plainItem(id))}: regra ${on.checked ? 'ligada' : 'desligada'}.`); });
+		line.append(on);
+	}
 	line.append(ItemSlot.create(plainItem(id)), name, ruleButton(id));
 	if (rule) {
 		const remove = el('button', '', 'Remover');
@@ -330,7 +337,7 @@ function drawAuto() {
 		check('Reciclar pelas regras, a cada 8 segundos', auto.on, on => autoSave(`on ${on ? 1 : 0}`)));
 	const mine = [...rules.keys()].filter(id => !text || itemName(plainItem(id)).toLowerCase().includes(low) || String(id) === text.replace('#', ''))
 		.sort((a, b) => itemName(plainItem(a)).localeCompare(itemName(plainItem(b)), 'pt-BR'));
-	box.append(el('h4', '', `Minhas regras (${rules.size})`));
+	box.append(el('h4', '', `Minhas regras (${[...rules.values()].filter(r => r.active).length} de ${rules.size} ligadas)`));
 	if (mine.length) box.append(...mine.map(autoItem));
 	else box.append(el('p', '', rules.size ? 'Nenhuma regra com esse nome.' : 'Nenhuma ainda. Use o botão Regra nas abas Equipamentos e Cartas, ou busque um item acima.'));
 	if (text) {

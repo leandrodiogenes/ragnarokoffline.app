@@ -52,3 +52,4 @@ label.rc-row{cursor:pointer}label.rc-row:hover{background:#202a23}
 .rc-box h3{margin:0 0 8px;color:#dff5e2;font:bold 18px Georgia,serif}.rc-box p{margin:0 0 10px}
 .rc-warn{max-height:150px;overflow:auto;color:#f5c26b;margin-bottom:10px}
 .rc-actions{display:flex;justify-content:flex-end;gap:8px}
+.rc-row.paused .islot,.rc-row.paused .rc-name{opacity:.55}
