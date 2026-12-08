@@ -10,7 +10,8 @@ import Session from 'Engine/SessionStorage.js';
 import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import { el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { BASE, TRAITS, TABS, build, canAdd, costOf, search } from './AtributosConta.js';
+import { POWERS } from 'UI/Components/LegadoWindow/LegadoPoderes.js';
+import { BASE, TRAITS, TABS, build, canAdd, costOf, search, sourcesOf, statRowOf } from './AtributosConta.js';
 import html from './AtributosWindow.html?raw';
 import css from './AtributosWindow.css?raw';
 
@@ -20,6 +21,7 @@ const prefs = Preferences.get('AtributosWindow', { x: 120, y: 120, show: false, 
 
 let ask = null, data = null, error = '', who = null;
 let v = {}, add = {}, selected = '';
+let origin = null, wanted = null, tracing = false;   // { key, list | error } da linha escolhida; linha a pedir; pedido em andamento
 const GAP = 400;                   // ms entre pedidos quando o servidor recalcula sem parar (combate)
 let busy = false, again = false, timer = 0, frame = 0, asked = 0;
 let anchor = null, observer = null;
@@ -31,6 +33,9 @@ const isCompact = () => Boolean(anchor) || prefs.compact;
 const btn = (text, click, cls = '') => { const b = el('button', cls, text); b.addEventListener('click', click); return b; };
 const num = key => Number(v[key]) || 0;
 const skillName = id => DB.getSkillName(id) || `Habilidade #${id}`;
+/** Peça vestida pelo índice. Sem import: Equipamento, Mochila e ItemSlot importam esta janela, direta ou indiretamente. */
+const worn = (index, id) => { let item = null; try { item = index ? UIManager.getComponent('Equipment').getWorn(index) : null; } catch (_e) { /* ainda não montado */ } return item?.ITID === id ? item : null; };
+const itemName = (id, index) => globalThis.__itemTooltip?.itemName(worn(index, id) || id) || `Item #${id}`;
 
 // ---------------------------------------------------------------- servidor
 /** Um pedido por vez. */
@@ -44,10 +49,27 @@ async function refresh() {
 		const text = String(await ask('statui', 'get', 8000)), cut = text.indexOf('|');
 		if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
 		const got = JSON.parse(text.slice(cut + 1));
-		if (gid === Session.GID) { data = got; error = ''; }
+		if (gid === Session.GID) { data = got; error = ''; if (selected) { wanted = selected; } }
 	} catch (e) { if (gid === Session.GID) { error = e.message; later(5000); } }
 	busy = false;
 	if (again) { again = false; later(100); }
+	redraw();
+}
+/** "De onde vem" da linha escolhida. "wait" = o servidor adiou o recálculo: tenta de novo, mantendo a lista na tela. */
+async function trace() {
+	const row = wanted && rowOf(wanted);
+	if (tracing || !ask || !visible() || isCompact()) return;
+	wanted = null;
+	if (!row?.from) return;
+	tracing = true;
+	const { name, subs, extra } = row.from;
+	try {
+		const text = String(await ask('statui', `from ${name} ${subs} ${extra}`, 8000)), cut = text.indexOf('|'), state = text.slice(0, cut);
+		if (state === 'ok') origin = { key: row.key, list: JSON.parse(text.slice(cut + 1)) };
+		else if (state === 'wait') setTimeout(() => { if (selected === row.key) { wanted = wanted || selected; redraw(); } }, 500);
+		else throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	} catch (e) { if (origin?.key !== row.key) origin = { key: row.key, error: e.message }; }
+	tracing = false;
 	redraw();
 }
 function later(ms) { if (!timer) timer = setTimeout(refresh, ms); }
@@ -88,7 +110,8 @@ function statRow(s, k) {
 	minus.title = plus.title = 'Com Shift: 10 de uma vez';
 	const cost = el('i', '', atMax ? 'máx' : fmt(costOf(s, num(s.key) + n, 1, Session.isRenewal)));
 	cost.title = 'Custo do próximo ponto';
-	row.append(el('b', '', s.name), base, el('span', 'at-total', fmt(num(s.key) + n + bonus)), minus, plus, cost);
+	const label = btn(s.name, () => select(s.key), `at-name${selected === s.key ? ' on' : ''}`);
+	row.append(label, base, el('span', 'at-total', fmt(num(s.key) + n + bonus)), minus, plus, cost);
 	return row;
 }
 function drawMini() {
@@ -110,13 +133,39 @@ function drawMini() {
 	foot.append(...(pending() ? [btn('Desfazer', undo), btn('Confirmar', apply, 'at-apply')] : [btn('Abrir completa', openFull)]));
 	$('.at-mini').replaceChildren(head, grid, foot);
 }
+function select(key) { selected = wanted = key; draw(); }
+let tabs = {};
+const rowOf = key => { const s = [...BASE, ...TRAITS].find(x => x.key === key); return s ? statRowOf(s, v) : Object.values(tabs).flat().flatMap(c => c.rows || []).find(r => r.key === key); };
+function sourceNode(s) {
+	const box = el('div', 'at-source'), text = el('div', 'at-text');
+	if (s.item && globalThis.__itemSlot) box.append(globalThis.__itemSlot.create(worn(s.index, s.item) || s.item, { count: 0 }));
+	text.append(s.title, el('small', '', s.note));
+	box.append(text, el('b', '', s.value));
+	return box;
+}
+function originNodes(row) {
+	if (!row.from) return [];
+	const list = origin?.key === row.key ? origin.list : null, nodes = list ? sourcesOf(row.from, list, itemName, skillName, i => POWERS[i]?.[0] || 'Poder').map(sourceNode) : [];
+	return [el('h4', '', 'De onde vem'), ...(nodes.length ? nodes : [el('p', '', list ? 'Nada de itens ou bônus. Vem dos seus atributos, habilidades e buffs.' : origin?.key === row.key ? `Não consegui ler: ${origin.error}` : 'Lendo…')]),
+		...(nodes.length && row.from.raw === undefined && row.from.text(1) !== 'Sim' ? [el('p', '', 'O resto vem dos seus atributos, habilidades e buffs.')] : [])];
+}
 function rowNode(r) {
 	const b = el('button', `at-row${r.key === selected ? ' on' : ''}`), value = el('b', r.hidden ? 'new' : '');
 	if (r.note) value.append(el('em', '', r.note), ' ');
 	value.append(r.value);
 	b.append(el('span', '', r.label), value);
-	b.addEventListener('click', () => { selected = r.key; draw(); });
+	b.addEventListener('click', () => select(r.key));
 	return b;
+}
+/** Só refaz o painel quando algo mudou: refazer sempre piscaria os ícones e o tooltip durante o combate. */
+function drawInfo() {
+	const row = selected && rowOf(selected), info = $('.at-info'), look = JSON.stringify([selected, row?.label, row?.value, row?.help, row?.from?.raw, origin?.key === selected ? origin : 0]);
+	if (info.dataset.look === look) return;
+	const top = info.dataset.key === selected ? info.scrollTop : 0;
+	if (info.matches(':hover')) globalThis.__itemTooltip?.hide?.();
+	info.replaceChildren(...(row ? [el('h3', '', row.label), el('div', 'at-value', row.value), ...[].concat(row.help || []).map(t => el('p', '', t)), ...originNodes(row)]
+		: [el('h3', '', 'Detalhes'), el('p', '', 'Clique num valor, ou no nome de um atributo, para ver o que ele faz e de onde vem.'), el('p', '', 'Em dourado: o que a janela antiga não mostrava.')]));
+	info.dataset.look = look; info.dataset.key = selected; info.scrollTop = top;
 }
 function drawFull() {
 	const e = Session.Entity;
@@ -127,7 +176,7 @@ function drawFull() {
 	$('.at-traits').style.display = Session.isRenewal ? '' : 'none';
 	$('.at-undo').disabled = $('.at-confirm .at-apply').disabled = !pending();
 
-	const query = $('.at-search').value.trim(), all = build(v, data, skillName, mobName, Session.isRenewal), where = query ? `?${query}` : prefs.tab;
+	const query = $('.at-search').value.trim(), all = tabs = build(v, data, skillName, mobName, Session.isRenewal), where = query ? `?${query}` : prefs.tab;
 	root().querySelectorAll('.at-tabs button').forEach(b => b.classList.toggle('on', !query && b.textContent === prefs.tab));
 	const cards = query ? [{ title: 'Resultado', rows: search(all, query) }] : all[prefs.tab] || all.Resumo, box = $('.at-cards'), top = box.dataset.where === where ? box.scrollTop : 0;
 	const out = cards.filter(c => c.steps || c.rows.length).map(c => {
@@ -140,9 +189,8 @@ function drawFull() {
 	else if (!out.length) out.push(el('div', 'at-empty', query ? 'Nenhum atributo encontrado.' : 'Nenhum bônus deste tipo agora.'));
 	box.replaceChildren(...out);
 	box.dataset.where = where; box.scrollTop = top;
-	const row = Object.values(all).flat().flatMap(c => c.rows || []).find(r => r.key === selected);
-	$('.at-info').replaceChildren(...(row ? [el('h3', '', row.label), el('div', 'at-value', row.value), ...[].concat(row.help || []).map(t => el('p', '', t))]
-		: [el('h3', '', 'Detalhes'), el('p', '', 'Clique num valor para ver o que ele faz.'), el('p', '', 'Em dourado: o que a janela antiga não mostrava.')]));
+	drawInfo();
+	if (wanted) trace();
 }
 function draw() {
 	win._host.classList.toggle('compact', isCompact());
@@ -208,7 +256,7 @@ const fixPosition = win._fixPositionOverflow;
 win._fixPositionOverflow = function () { if (!anchor) fixPosition.call(this); };
 win.onShortCut = function (key) { if (key.cmd === 'TOGGLE') this.toggle(); };
 win.onAppend = function () {
-	if (who !== Session.GID) { who = Session.GID; data = null; error = ''; selected = ''; }
+	if (who !== Session.GID) { who = Session.GID; data = null; error = ''; selected = ''; origin = wanted = null; }
 	if (!anchor) {
 		place();
 		if (!prefs.show) { this._host.style.display = 'none'; return; }

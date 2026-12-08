@@ -895,6 +895,45 @@ void midgard_selftest() {
 	check("atributos: raca, elemento, habilidade e condicional", has("[\"idefrace\",12,50]") && has("[\"idefrace\",10,-50]") && has("[\"subele\",3,9]") && has(("[\"sk\"," + std::to_string(RA_ARROWSTORM) + ",45]").c_str()) && has("[\"subraceif\",8,6,"));
 	midgard::attributes_ui(0, sd, "272 set");
 	check("atributos: pedido desconhecido recusado", has("err|"));
+	midgard::attributes_ui(0, sd, "273 from atkrate -1 0");
+	check("origem: personagem inativo nao recalcula", has("wait|"));
+	// Recálculo de verdade: arma com dois afixos e carta.
+	for (int32 i = 0; i < EQI_MAX; ++i)
+		sd->equip_index[i] = -1;
+	put(0, 1201, 1, 901);
+	item& traced = sd->inventory.u.items_inventory[0];
+	traced.equip = EQP_HAND_R;
+	traced.card[0] = 4043;  // Andre Card: ATK +20
+	traced.option[0].id = 13;  // ATK 15%
+	traced.option[0].value = 15;
+	traced.option[1].id = 166;  // distância 12%
+	traced.option[1].value = 12;
+	sd->equip_index[EQI_HAND_R] = 0;
+	sd->status.job_level = 1;
+	sd->type = BL_PC;
+	sd->id = sd->status.account_id;
+	sd->state.active = 1;
+	sd->regen.sregen = &sd->sregen;  // o login faz isto
+	sd->regen.ssregen = &sd->ssregen;
+	block_list anchor{};
+	block_list* const prev = sd->prev;
+	sd->prev = &anchor;
+	map_addiddb(sd);
+	midgard::attributes_ui(0, sd, "274 from atkrate -1 0");
+	check("origem: afixo da arma", has("[3,\"\",2,1201,[13],15]"));
+	midgard::attributes_ui(0, sd, "275 from long -1 0");
+	check("origem: cada afixo no seu bonus", has("[3,\"\",2,1201,[166],12]") && !has(",15]"));
+	midgard::attributes_ui(0, sd, "276 from atak -1 0");
+	check("origem: ATK da peca e da carta", has("[1,\"\",2,1201,[0],") && has("[2,\"\",2,1201,[4043],20]"));
+	midgard::attributes_ui(0, sd, "277 from dex -1 0");
+	check("origem: bonus do Midgard com o nome do sistema", has("[9,\"legacy\",0,0,[0],7]"));
+	midgard::attributes_ui(0, sd, "278 from idefrace 12,0 0");
+	check("origem: poder do Legado", has("[9,\"power\",0,0,[0],15]"));
+	midgard::attributes_ui(0, sd, "279 get");
+	check("origem: depois dela o total continua igual", has("[\"atkrate\",-1,") && has("[\"long\",-1,"));
+	map_deliddb(sd);
+	sd->prev = prev;
+	sd->state.active = 0;
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

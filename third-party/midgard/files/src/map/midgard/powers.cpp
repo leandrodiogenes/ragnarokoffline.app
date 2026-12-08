@@ -16,6 +16,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../status.hpp"
+#include "attributes.hpp"
 #include "compendium.hpp"
 #include "legacy.hpp"
 #include "midgard.hpp"
@@ -143,6 +144,7 @@ void power_bonus(map_session_data& sd, const board_ranks& ranks) {
 		const int32 v = value_of(i, ranks);
 		if (v <= 0 || note_bonus("power", "pw" + std::to_string(i), v))
 			continue;
+		trace_source(sd, TRACE_MIDGARD, -1, i, "power");
 		switch (i) {
 			case PIERCE:
 				pc_bonus2(&sd, SP_IGNORE_DEF_RACE_RATE, RC_ALL, v);

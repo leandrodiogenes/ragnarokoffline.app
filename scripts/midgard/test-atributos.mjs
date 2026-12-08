@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const { BASE, TRAITS, TABS, build, canAdd, costOf, search } = await import(`data:text/javascript,${encodeURIComponent(read('../../patches/AtributosConta.js'))}`);
+const { BASE, TRAITS, TABS, build, canAdd, costOf, search, sourcesOf, statRowOf } = await import(`data:text/javascript,${encodeURIComponent(read('../../patches/AtributosConta.js'))}`);
 const [str, agi] = BASE, pow = TRAITS[0];
 
 // Custos conferidos com o print do jogo: STR 1 = 2, AGI 120 = 32, VIT 52 = 7, INT 45 = 6, LUK 72 = 9.
@@ -44,8 +44,18 @@ assert.equal(tabs.Habilidades[0].rows[0].label, 'S5336');
 assert.ok(rows.some(r => r.label === 'novidade'));
 assert.equal(search(tabs, 'conjuracao variavel').length, 1);
 
+// De onde vem: do maior para o menor, com o resto que não é de item.
+const pick = key => rows.find(r => r.key === key).from, parts = (from, list) => sourcesOf(from, list, id => `I${id}`, id => `S${id}`, id => `P${id}`).map(s => `${s.title}|${s.note}|${s.value}`);
+assert.deepEqual(parts(pick('atkrate'), [[3, '', 2, 10, [13], 15], [1, '', 3, 11, [0], 60], [4, '', 0, 0, [7, 8], 5]]), ['I11|Efeito da peça|+60%', 'I10|Afixo|+15%', 'I7 + I8|Conjunto|+5%', 'Classe, habilidades e buffs|O que não vem de itens|+10%']);
+assert.deepEqual(parts(pick('varcast'), [[2, '', 2, 10, [4001], 55]]), ['I4001|Carta em I10|−55%']);
+assert.equal(pick('ele:3').subs, '10,3');
+assert.equal(pick('subraceif:8:0').extra, 0x351);
+assert.deepEqual(parts(pick('idefrace:12'), [[9, 'power', 0, 0, [0], 50]]), ['P0|Poder do Legado|+50%']);
+assert.deepEqual(parts(pick('atak'), [[9, 'board', 0, 0, [0], 8]]), ['Tabuleiro|Midgard|+8']);
+assert.deepEqual(parts(statRowOf(str, { str2: 39 }).from, [[3, '', 2, 10, [3], 36]]), ['I10|Afixo|+36', 'Classe, habilidades e buffs|O que não vem de itens|+3']);
+
 // Todo nome mandado pelo servidor tem texto na janela (nada cai em "Outros").
-const source = read('../../third-party/midgard/files/src/map/midgard/attributes.cpp');
+const source = read('../../third-party/midgard/files/src/map/midgard/attributes.cpp').split('if (r.sums == nullptr)')[0];
 const names = [...new Set([...source.matchAll(/(?:r\.(?:one|add|list|items|autospells)\(|against\(r, )"(\w+)"/g)].map(m => m[1]))];
 assert.ok(names.length > 100, `só ${names.length} nomes`);
 const every = build({}, { ...data, rows: names.map(n => [n, 0, 1, 1]) }, String, String);

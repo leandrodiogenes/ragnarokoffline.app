@@ -10,6 +10,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "arsenal.hpp"
+#include "attributes.hpp"
 #include "bestiary.hpp"
 #include "forge.hpp"
 #include "legacy.hpp"
@@ -62,15 +63,19 @@ std::string bonus(map_session_data* sd) {
 void give_bonus(map_session_data& sd, const char* source, int32 type, int32 value) {
 	if (g_rows != nullptr)
 		note(source, type, -1, value);
-	else
+	else {
+		trace_source(sd, TRACE_MIDGARD, -1, 0, source);
 		pc_bonus(&sd, type, value);
+	}
 }
 
 void give_bonus2(map_session_data& sd, const char* source, int32 type, int32 sub, int32 value) {
 	if (g_rows != nullptr)
 		note(source, type, sub, value);
-	else
+	else {
+		trace_source(sd, TRACE_MIDGARD, -1, 0, source);
 		pc_bonus2(&sd, type, sub, value);
+	}
 }
 
 bool note_bonus(const char* source, const std::string& name, int32 value) {

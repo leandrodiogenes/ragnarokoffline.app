@@ -15,7 +15,7 @@ h4{display:flex;justify-content:space-between;margin:12px 0 4px;color:#a5d4ec;fo
 .at-confirm{display:flex;gap:6px;margin-top:auto;padding-top:8px}.at-confirm button{flex:1}.at-apply:enabled,.at-tabs .on{background:#2f7ea3;border-color:#b3e2fa;color:#fff;font-weight:bold}
 .at-right{display:flex;flex-direction:column;min-width:0;min-height:0}
 .at-tabs{display:flex;gap:4px;padding:12px 12px 8px}.at-search{margin-left:auto;width:170px;padding:6px 8px;font:inherit;color:#fff;background:#0e161b;border:1px solid #54809a;border-radius:5px}
-.at-main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:10px;padding:0 12px 12px;min-height:0}
+.at-main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:10px;padding:0 12px 12px;min-height:0}
 .at-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-content:start;overflow:auto}
 .at-card,.at-info{padding:10px;background:#0e161b;border:1px solid #2f4a59;border-radius:6px}.at-card.wide,.at-empty{grid-column:1/-1}
 h3{margin:0 0 6px;font:bold 14px Georgia,serif;color:#eef9ff}
@@ -28,3 +28,5 @@ h3{margin:0 0 6px;font:bold 14px Georgia,serif;color:#eef9ff}
 .at-mini h4{margin:2px 0 6px}.at-grid{display:grid;grid-template-columns:1fr 1fr;column-gap:12px}
 .at-cell{display:grid;grid-template-columns:1fr auto 20px;gap:4px;align-items:center;height:26px;border-top:1px solid #243943}.at-cell button{height:18px;padding:0;line-height:14px}.at-cell b{text-align:right}.at-cell.two{grid-template-columns:1fr auto}
 .at-foot{display:flex;gap:6px;margin-top:8px}.at-foot button{flex:1;padding:5px}
+.at-stat .at-name{padding:0;border-color:transparent;background:none;font-weight:bold;text-align:left}.at-stat .at-name:hover,.at-stat .at-name.on{color:#f5d38b}
+.at-info h4{margin:12px 0 4px}.at-source{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #203039}.at-text{flex:1;min-width:0;overflow-wrap:anywhere}.at-source>span{flex:none}.at-source small{display:block;margin-top:2px;color:#93a9b5}.at-source b{white-space:nowrap;color:#f5d38b}

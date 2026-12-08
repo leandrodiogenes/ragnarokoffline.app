@@ -2,13 +2,17 @@
 
 #include "attributes.hpp"
 
+#include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 
 #include "../battle.hpp"
 #include "../clif.hpp"
+#include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../pc.hpp"
 #include "../population_engine.hpp"
@@ -21,11 +25,20 @@ namespace {
 
 std::unordered_set<uint32> g_armed;  ///< personagens cuja janela espera o aviso de mudança
 
+using Key = std::tuple<std::string_view, int32, int32>;  ///< nome, sub, filtro/nível (só onde ele separa bônus diferentes)
+using Sums = std::map<Key, int64>;
+using Source = std::tuple<int32, std::string, int32, uint32>;  ///< tipo (e_trace), nome, índice na mochila, id
+
 struct Rows {
 	std::string out;
-	void add(const char* name, int32 sub, int64 value, int32 extra = 0) {
+	Sums* sums = nullptr;  ///< rastreando a origem: soma aqui em vez de escrever a resposta
+	void add(const char* name, int32 sub, int64 value, int32 extra = 0, bool apart = false) {
 		if (value == 0)
 			return;
+		if (sums != nullptr) {
+			(*sums)[{ name, sub, apart ? extra : 0 }] += value;
+			return;
+		}
 		out += (out.empty() ? "[\"" : ",[\"") + std::string(name) + "\"," + std::to_string(sub) + "," + std::to_string(value)
 			+ (extra != 0 ? "," + std::to_string(extra) : "") + "]";
 	}
@@ -40,7 +53,7 @@ struct Rows {
 	}
 	void autospells(const char* name, const std::vector<s_autospell>& values) {
 		for (const s_autospell& it : values)
-			add(name, it.id, it.rate, it.lv);
+			add(name, it.id, it.rate, it.lv, true);
 	}
 };
 
@@ -50,13 +63,21 @@ template <typename T, size_t N> void against(Rows& r, const char* name, const T 
 		r.add(name, static_cast<int32>(i), right[i] + (ranged ? arrow[i] : battle_config.left_cardfix_to_right ? left[i] : 0));
 }
 
-std::string get(map_session_data& sd) {
+/// Rastro de um recálculo: tudo que mudou desde a última troca de origem pertence à origem anterior.
+struct {
+	map_session_data* sd = nullptr;
+	bool done = false;
+	Source source;
+	Sums last;
+	std::map<Key, std::map<Source, int64>> from;
+} g_trace;
+
+/// st: battle_status para a janela; base_status durante o recálculo.
+void collect(map_session_data& sd, const status_data& st, Rows& r) {
 	const auto& b = sd.bonus;
 	const auto& x = sd.indexed_bonus;
-	const status_data& st = sd.battle_status;
 	const weapon_data &rw = sd.right_weapon, &lw = sd.left_weapon;
 	const bool ranged = sd.status.weapon == W_BOW || sd.status.weapon == W_MUSICAL || sd.status.weapon == W_WHIP || (sd.status.weapon >= W_REVOLVER && sd.status.weapon <= W_GRENADE);
-	Rows r;
 
 	// Ataque
 	r.one("atkrate", b.atk_rate);
@@ -67,9 +88,9 @@ std::string get(map_session_data& sd) {
 	r.one("noncrit", b.non_crit_atk_rate);
 	r.one("critlong", b.critical_rangeatk / 10);
 	r.one("skillratio", b.skill_ratio);
-	r.one("double", b.double_rate);
-	r.one("perfecthit", b.perfect_hit);
-	r.one("splash", b.splash_range);
+	r.one("double", b.double_rate + (r.sums ? b.double_add_rate : 0));  // os "add" só entram no total no fim do recálculo
+	r.one("perfecthit", b.perfect_hit + (r.sums ? b.perfect_hit_add : 0));
+	r.one("splash", b.splash_range + (r.sums ? b.splash_add_range : 0));
 	r.one("range", st.rhw.range);
 	r.one("nosize", sd.special_state.no_sizefix);
 	r.one("breakweapon", b.break_weapon_rate / 100);
@@ -79,7 +100,7 @@ std::string get(map_session_data& sd) {
 	against(r, "ele", rw.addele, lw.addele, x.arrow_addele, ranged);
 	against(r, "size", rw.addsize, lw.addsize, x.arrow_addsize, ranged);
 	for (const s_addele2& it : rw.addele2)
-		r.add("eleif", it.ele, it.rate, it.flag);
+		r.add("eleif", it.ele, it.rate, it.flag, true);
 	r.items("mob", rw.add_dmg);
 	r.list("critrace", x.critaddrace, 10);
 	r.list("idefrace", x.ignore_def_by_race);
@@ -136,13 +157,13 @@ std::string get(map_session_data& sd) {
 	r.one("nomisc", sd.special_state.no_misc_damage);
 	r.list("subrace", x.subrace);
 	for (const s_addrace2& it : sd.subrace3)
-		r.add("subraceif", it.race, it.rate, it.flag);
+		r.add("subraceif", it.race, it.rate, it.flag, true);
 	r.list("subclass", x.subclass);
 	r.list("wsubclass", x.weapon_subclass);
 	for (int32 i = 0; i < ELE_MAX; ++i)
 		r.add("subele", i, x.subele[i] + x.subele_script[i]);
 	for (const s_addele2& it : sd.subele2)
-		r.add("subeleif", it.ele, it.rate, it.flag);
+		r.add("subeleif", it.ele, it.rate, it.flag, true);
 	r.list("subsize", x.subsize);
 	r.list("wsubsize", x.weapon_subsize);
 	r.list("msubsize", x.magic_subsize);
@@ -211,9 +232,37 @@ std::string get(map_session_data& sd) {
 	r.autospells("autohit", sd.autospell2);
 	r.autospells("autoskill", sd.autospell3);
 	for (const s_addeffect& it : sd.addeff)
-		r.add("eff", it.sc, it.rate + (ranged ? it.arrow_rate : 0), it.flag);
+		r.add("eff", it.sc, it.rate + (ranged ? it.arrow_rate : 0), it.flag, true);
 	for (const s_addeffect& it : sd.addeff_atked)
-		r.add("effhit", it.sc, it.rate, it.flag);
+		r.add("effhit", it.sc, it.rate, it.flag, true);
+
+	if (r.sums == nullptr)
+		return;
+	// Valores que a janela já recebe por pacote: aqui só para saber de onde vêm.
+	static constexpr const char* PARAMS[PARAM_MAX] = { "str", "agi", "vit", "int", "dex", "luk", "pow", "sta", "wis", "spl", "con", "crt" };
+	for (int32 i = 0; i < PARAM_MAX; ++i)
+		r.one(PARAMS[i], x.param_bonus[i] + x.param_equip[i]);
+	r.one("atak", b.eatk + st.rhw.atk + st.rhw.atk2 + st.lhw.atk + st.lhw.atk2);
+	r.one("matak", b.ematk + st.rhw.matk + st.lhw.matk);
+	r.one("def", st.def);
+	r.one("mdef", st.mdef);
+	r.one("hit", st.hit);
+	r.one("flee", st.flee);
+	r.one("flee2", st.flee2 / 10);
+	r.one("critical", st.cri / 10);
+	r.one("patk", st.patk);
+	r.one("smatk", st.smatk);
+	r.one("res", st.res);
+	r.one("mres", st.mres);
+	r.one("hplus", st.hplus);
+	r.one("crate", st.crate);
+}
+
+std::string get(map_session_data& sd) {
+	const status_data& st = sd.battle_status;
+	const weapon_data& rw = sd.right_weapon;
+	Rows r;
+	collect(sd, st, r);
 
 	std::ostringstream out;
 	out << "ok|{\"cap\":[";
@@ -225,9 +274,95 @@ std::string get(map_session_data& sd) {
 	return out.str();
 }
 
+void trace_close() {
+	Sums now;
+	Rows r;
+	r.sums = &now;
+	collect(*g_trace.sd, g_trace.sd->base_status, r);
+	for (const auto& [key, value] : now) {
+		const auto old = g_trace.last.find(key);
+		if (const int64 diff = value - (old != g_trace.last.end() ? old->second : 0); diff != 0)
+			g_trace.from[key][g_trace.source] += diff;
+	}
+	for (const auto& [key, value] : g_trace.last)
+		if (now.find(key) == now.end())
+			g_trace.from[key][g_trace.source] -= value;
+	g_trace.last = std::move(now);
+}
+
+/// Recalcula o personagem anotando a origem. Falso = o servidor adiou o recálculo (dano a caminho).
+bool trace(map_session_data& sd) {
+	g_trace = {};
+	g_trace.sd = &sd;
+	status_calc_pc(&sd, SCO_NONE);
+	g_trace.sd = nullptr;
+	return g_trace.done;
+}
+
+std::string from(map_session_data& sd, std::istringstream& in) {
+	std::string name, subs;
+	int32 extra = 0;
+	in >> name >> subs >> extra;
+	if (in.fail() || name.size() > 20 || subs.size() > 20)
+		return "err|Pedido inválido.";
+	if (!sd.state.active || sd.prev == nullptr || !trace(sd))
+		return "wait|";
+	std::map<Source, int64> total;
+	std::istringstream list(subs);
+	for (std::string sub; std::getline(list, sub, ',');)
+		if (const auto it = g_trace.from.find({ name, std::atoi(sub.c_str()), extra }); it != g_trace.from.end())
+			for (const auto& [source, value] : it->second)
+				total[source] += value;
+	std::string out;
+	for (const auto& [source, value] : total) {
+		const auto& [kind, text, index, id] = source;
+		if (value == 0)
+			continue;
+		std::string ids = std::to_string(id);
+		if (kind == TRACE_COMBO)
+			if (const std::shared_ptr<s_item_combo> combo = itemdb_combo.find(id); combo != nullptr) {
+				ids.clear();
+				for (const t_itemid nameid : combo->nameid)
+					ids += (ids.empty() ? "" : ",") + std::to_string(nameid);
+			}
+		const bool worn = index >= 0 && index < MAX_INVENTORY;
+		out += (out.empty() ? "[" : ",[") + std::to_string(kind) + ",\"" + text + "\"," + std::to_string(worn ? index + 2 : 0) + ","
+			+ std::to_string(worn ? sd.inventory.u.items_inventory[index].nameid : 0) + ",[" + ids + "]," + std::to_string(value) + "]";
+	}
+	g_trace = {};
+	return "ok|[" + out + "]";
+}
+
 }  // namespace
 
+void trace_begin(map_session_data& sd) {
+	if (g_trace.sd != &sd)
+		return;
+	g_trace.done = false;
+	g_trace.from.clear();
+	g_trace.last.clear();
+	g_trace.source = { TRACE_NONE, "", -1, 0 };
+	trace_close();  // ponto de partida: não é bônus de ninguém
+	g_trace.from.clear();
+}
+
+void trace_source(map_session_data& sd, e_trace kind, int32 index, uint32 id, const char* name) {
+	if (g_trace.sd != &sd || g_trace.done)
+		return;
+	trace_close();
+	g_trace.source = { kind, name, index, id };
+}
+
+void trace_end(map_session_data& sd) {
+	if (g_trace.sd != &sd || g_trace.done)
+		return;
+	trace_close();
+	g_trace.done = true;
+}
+
 void attributes_changed(map_session_data& sd) {
+	if (g_trace.sd == &sd)  // recálculo pedido pela própria janela
+		return;
 	if (!g_armed.empty() && sd.state.active && sd.fd > 0 && g_armed.erase(sd.status.char_id) > 0)
 		clif_displaymessage(sd.fd, "@@event atributos changed");
 }
@@ -240,8 +375,12 @@ int32 attributes_ui(const int32 fd, map_session_data* sd, const char* message) {
 	in >> req >> verb;
 	if (in.fail() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
-	if (population_engine_is_population_pc(sd->id) || verb != "get") {
+	if (population_engine_is_population_pc(sd->id) || (verb != "get" && verb != "from")) {
 		ui_reply(fd, req.c_str(), "err|Pedido desconhecido.");
+		return 0;
+	}
+	if (verb == "from") {
+		ui_reply(fd, req.c_str(), from(*sd, in));
 		return 0;
 	}
 	ui_reply(fd, req.c_str(), get(*sd));

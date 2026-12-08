@@ -273,6 +273,11 @@ for name, edits in {
         ('midgard::power_skill(sd, MC_OVERCHARGE)', '\tif((skill=pc_checkskill(sd,MC_OVERCHARGE))>0)', '\tif((skill=max(static_cast<int32>(pc_checkskill(sd,MC_OVERCHARGE)), midgard::power_skill(sd, MC_OVERCHARGE)))>0)'),
         ('midgard::power_second_chance(', '\t// Activate Steel body if a super novice dies at 99+% exp [celest]\n',
          '\tif (midgard::power_second_chance(*sd, src)) // Midgard: poder do Hyper Novice\n\t\treturn 0;\n\n\t// Activate Steel body if a super novice dies at 99+% exp [celest]\n'),
+        ('#include "midgard/attributes.hpp"', include, include + '#include "midgard/attributes.hpp" // Midgard\n'),
+        # Álbum (item-collection-ui): bonus_script permanente, com a marca 2048. Os outros são temporários.
+        ('midgard::trace_source(', '\t\t\tif (entry->script)\n\t\t\t\trun_script(entry->script, 0, sd->id, 0);\n',
+         '\t\t\tmidgard::trace_source(*sd, entry->flag & 2048 ? midgard::TRACE_ALBUM : midgard::TRACE_TEMP); // Midgard: origem do bonus\n'
+         '\t\t\tif (entry->script)\n\t\t\t\trun_script(entry->script, 0, sd->id, 0);\n'),
         ('midgard_steal(', steal, '\tmidgard::origin_scope midgard_steal("steal", md->mob_id); // Midgard\n' + steal),
     ],
     'mob.cpp': [
@@ -339,6 +344,15 @@ for name, edits in {
 path = server / 'src/map/status.cpp'
 text = path.read_text(encoding='utf-8')
 grade = '\t\tif( sd->inventory.u.items_inventory[index].enchantgrade > 0 ){\n'
+
+
+def origin(tabs: int, anchor: str, call: str, after: bool = False) -> tuple:
+    """Janela Atributos, "De onde vem" (attributes.hpp): troca a origem logo antes (ou depois) da linha âncora."""
+    line, hook = '\t' * tabs + anchor + '\n', '\t' * tabs + f'midgard::{call}; // Midgard: origem do bonus\n'
+    both = line + hook if after else hook + line
+    return both, line, both
+
+
 for marker, anchor, block in [
     ('#include "midgard/forge.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/forge.hpp" // Midgard\n'),
     ('midgard::forge_bonus(', '\tpc_bonus_script(sd);\n', '\tpc_bonus_script(sd);\n\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n'),
@@ -357,6 +371,18 @@ for marker, anchor, block in [
     ('#include "midgard/attributes.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/attributes.hpp" // Midgard\n'),
     ('midgard::attributes_changed(', '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t} else if( bl->type == BL_HOM ) {\n',
      '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t\tmidgard::attributes_changed(*sd); // Midgard: janela Atributos\n\t} else if( bl->type == BL_HOM ) {\n'),
+    origin(1, '// Parse equipment', 'trace_begin(*sd)'),
+    origin(2, 'base_status->def += sd->inventory_data[index]->def;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),
+    origin(3, 'sd->bonus.arrow_atk += sd->inventory_data[index]->atk;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),
+    origin(3, 'run_script(combo->bonus, 0, sd->id, 0);', 'trace_source(*sd, midgard::TRACE_COMBO, -1, combo->id)'),
+    origin(1, 'base_status->def += (refinedef+50)/100;', 'trace_source(*sd, midgard::TRACE_REFINE)'),
+    origin(4, 'current_equip_card_id= c;', 'trace_source(*sd, midgard::TRACE_CARD, index, c)', after=True),
+    origin(4, 'current_equip_opt_index = j;', 'trace_source(*sd, midgard::TRACE_OPTION, index, opt_id)', after=True),
+    origin(3, 'std::shared_ptr<item_data> data = item_db.find(sc->getSCE(SC_ITEMSCRIPT)->val1);', 'trace_source(*sd, midgard::TRACE_TEMP)'),
+    origin(4, 'run_script( scdb->script, 0, sd->id, 0 );', 'trace_source(*sd, midgard::TRACE_BUFF, -1, scdb->skill_id)'),
+    origin(1, 'skill_lua_bonus(sd);', 'trace_source(*sd, midgard::TRACE_SKILL)'),
+    origin(1, 'if( sd->pd ) { // Pet Bonus', 'trace_source(*sd, midgard::TRACE_PET)'),
+    origin(1, '// param_bonus now holds card bonuses.', 'trace_end(*sd)'),
     ('enchantgrade > 0 && sd->inventory_data[index]->flag.gradable ){ // Midgard', grade,
      grade.replace(' ){', ' && sd->inventory_data[index]->flag.gradable ){ // Midgard')),
 ]:

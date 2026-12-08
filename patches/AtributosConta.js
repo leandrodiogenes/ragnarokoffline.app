@@ -40,6 +40,30 @@ const CARD = 'Multiplica o ATK da arma e dos equipamentos. Raça, classe, elemen
 const MCARD = 'Multiplica o dano mágico. Raça, classe, elemento e tamanho multiplicam entre si.';
 const STEPS = ['Arma e equipamento × elemento, raça, tamanho e classe', 'Soma o ATK % e o ATK dos atributos', '× P.Atk, depois soma a maestria', '× dano crítico, × corpo a corpo ou distância', '× força da habilidade', 'Res e DEF do alvo', '× bônus da habilidade'];
 
+/** Linhas em que o filtro ou o nível separa bônus diferentes (attributes.cpp, parâmetro "apart"). */
+const APART = new Set(['auto', 'autohit', 'autoskill', 'eff', 'effhit']);
+/** Valores dos pacotes que o servidor também sabe dizer de onde vêm. */
+const MAIN = new Set(['atak', 'matak', 'def', 'mdef', 'hit', 'flee', 'flee2', 'critical', 'patk', 'smatk', 'res', 'mres', 'hplus', 'crate']);
+const MIDGARD = { forge: 'Grade da Forja', bestiary: 'Bestiário', mvp: 'MVPs', legacy: 'Legado de classes', board: 'Tabuleiro', arsenal: 'Arsenal' };
+/** Atributo (STR, POW...) como linha clicável. */
+export const statRowOf = (s, v) => ({ key: s.key, label: s.name, value: signed(v[`${s.key}2`] || 0, ''), help: `${s.help}.`, from: { name: s.key, subs: '-1', extra: 0, text: x => signed(x, ''), raw: Number(v[`${s.key}2`]) || 0 } });
+/** Resposta do "from" -> [{ title, note, value, index, item }], do maior para o menor. Tipos: e_trace (attributes.hpp). */
+export function sourcesOf(from, list, itemName, skillName, powerName) {
+	const out = list.map(([kind, name, index, worn, ids, value]) => {
+		const piece = worn ? itemName(worn, index) : '';
+		const [title, note, item = 0, slot = 0] = {
+			1: [piece, 'Efeito da peça', worn, index], 2: [itemName(ids[0]), `Carta em ${piece}`, ids[0]], 3: [piece, 'Afixo', worn, index],
+			4: [ids.map(id => itemName(id)).join(' + '), 'Conjunto', ids[0]], 5: ['Refino das armaduras', 'Soma das peças'], 6: [(ids[0] && skillName(ids[0])) || 'Buff', 'Buff ativo'],
+			7: ['Coleção de itens', 'Álbum'], 8: ['Efeito temporário', 'Item usado ou bônus por tempo'], 9: name === 'power' ? [powerName(ids[0]), 'Poder do Legado'] : [MIDGARD[name] || name, 'Midgard'],
+			10: ['Habilidades', 'Passivas'], 11: ['Pet', 'Bônus do pet']
+		}[kind] || ['Outros', ''];
+		return { title, note, value: from.text(value), item, index: slot, n: value };
+	}).sort((a, b) => Math.abs(b.n) - Math.abs(a.n));
+	const rest = from.raw === undefined ? 0 : from.raw - out.reduce((sum, r) => sum + r.n, 0);
+	if (rest) out.push({ title: 'Classe, habilidades e buffs', note: 'O que não vem de itens', value: from.text(rest), item: 0, index: 0, n: rest });
+	return out;
+}
+
 /** v = valores dos pacotes; data = resposta do @statui (nulo enquanto carrega). Devolve { aba: [{ title, rows | steps }] }. */
 export function build(v, data, skillName, mobName, renewal = true) {
 	const by = new Map(), used = new Set();
@@ -48,30 +72,33 @@ export function build(v, data, skillName, mobName, renewal = true) {
 	const raw = name => { used.add(name); return by.get(name) || []; };
 	const get = name => raw(name)[0]?.value || 0;
 	const V = key => n1(v[key] || 0), pair = (a, b) => `${V(a)} ${v[b] < 0 ? '−' : '+'} ${n1(Math.abs(v[b] || 0))}`;
-	const plain = (key, label, value, help, note = '') => ({ key, label, value, help, note });
+	const plain = (key, label, value, help, note = '') => ({ key, label, value, help, note, ...(MAIN.has(key) ? { from: { name: key, subs: '-1', extra: 0, text: x => signed(x, '') } } : {}) });
 	const row = (key, label, value, help, note = '') => ({ key, label, value, help, note, hidden: true });
+	/** Origem da linha (@statui from): nome, subs, filtro; text = valor de cada origem; raw = total cru, para achar o resto. */
+	const src = (r, name, subs, extra, text, raw) => ({ ...r, from: { name, subs, extra, text, raw } });
+	const yes = () => 'Sim';
 	/** Bônus simples; some quando é zero. dir = -1 quando o valor do servidor é uma redução. */
-	const one = (name, label, help, { unit = '%', dir = 1, div = 1, note = '' } = {}) => { const x = get(name); return x ? [row(name, label, signed(x * dir / div, unit), help, note)] : []; };
-	const flag = (name, label, help) => get(name) ? [row(name, label, 'Sim', help)] : [];
+	const one = (name, label, help, { unit = '%', dir = 1, div = 1, note = '' } = {}) => { const x = get(name), text = y => signed(y * dir / div, unit); return x ? [src(row(name, label, text(x), help, note), name, '-1', 0, text, x)] : []; };
+	const flag = (name, label, help) => get(name) ? [src(row(name, label, 'Sim', help), name, '-1', 0, yes)] : [];
 	/** Lista por alvo: cada linha já traz o "todos" somado, como a batalha faz. */
 	const list = (name, kind, label, help, { dir = 1, max = Infinity, unit = '%' } = {}) => {
-		const [names, ALL, every] = KINDS[kind], rows = raw(name), all = rows.find(r => r.sub === ALL)?.value || 0, text = x => signed(Math.min(x, max) * dir, unit);
-		return [...(all ? [row(`${name}:${ALL}`, label + every.toLowerCase(), text(all), help)] : []),
-			...rows.filter(r => r.sub !== ALL && names[r.sub]).map(r => row(`${name}:${r.sub}`, label + names[r.sub], text(all + r.value), help))];
+		const [names, ALL, every] = KINDS[kind], rows = raw(name), all = rows.find(r => r.sub === ALL)?.value || 0, text = x => signed(Math.min(x, max) * dir, unit), each1 = x => signed(x * dir, unit);
+		return [...(all ? [src(row(`${name}:${ALL}`, label + every.toLowerCase(), text(all), help), name, `${ALL}`, 0, each1, all)] : []),
+			...rows.filter(r => r.sub !== ALL && names[r.sub]).map(r => src(row(`${name}:${r.sub}`, label + names[r.sub], text(all + r.value), help), name, `${ALL},${r.sub}`, 0, each1, all + r.value))];
 	};
 	const when = (name, kind, label, help, dir = 1) => {
 		const [names, ALL, every] = KINDS[kind];
-		return raw(name).map((r, i) => { const only = condition(r.extra); return row(`${name}:${r.sub}:${i}`, label + (r.sub === ALL ? every.toLowerCase() : names[r.sub]) + (only ? ` (${only})` : ''), signed(r.value * dir), help); });
+		return raw(name).map((r, i) => { const only = condition(r.extra); return src(row(`${name}:${r.sub}:${i}`, label + (r.sub === ALL ? every.toLowerCase() : names[r.sub]) + (only ? ` (${only})` : ''), signed(r.value * dir), help), name, `${r.sub}`, r.extra, x => signed(x * dir), r.value); });
 	};
 	/** Máscara de bits: um alvo por bit. */
 	const mask = (name, label, help) => ['race', 'class', 'ele'].flatMap(kind => {
 		const bits = get(name + kind), [names, ALL, every] = KINDS[kind];
-		return bits & (1 << ALL) ? [row(name + kind, label + every.toLowerCase(), 'Sim', help)] : names.flatMap((n, i) => n && bits & (1 << i) ? [row(`${name}${kind}:${i}`, label + n, 'Sim', help)] : []);
+		return bits & (1 << ALL) ? [src(row(name + kind, label + every.toLowerCase(), 'Sim', help), name + kind, '-1', 0, yes)] : names.flatMap((n, i) => n && bits & (1 << i) ? [src(row(`${name}${kind}:${i}`, label + n, 'Sim', help), name + kind, '-1', 0, yes)] : []);
 	});
-	const each = (name, label, text, help) => raw(name).map((r, i) => row(`${name}:${r.sub}:${i}`, label(r), text(r), help));
+	const each = (name, label, text, help) => raw(name).map((r, i) => src(row(`${name}:${r.sub}:${i}`, label(r), text(r), help), name, `${r.sub}`, APART.has(name) ? r.extra : 0, x => text({ ...r, value: x }), r.value));
 	const skill = (name, title, text, help) => ({ title, rows: each(name, r => skillName(r.sub), text, help) });
 	const effect = r => EFFECTS[r.sub] || `Efeito #${r.sub}`;
-	const gear = (name, label, help) => { const bits = get(name); return bits ? [row(name, label, EQUIP.filter(([bit]) => bits & bit).map(p => p[1]).join(', ') || 'Sim', help)] : []; };
+	const gear = (name, label, help) => { const bits = get(name); return bits ? [src(row(name, label, EQUIP.filter(([bit]) => bits & bit).map(p => p[1]).join(', ') || 'Sim', help), name, '-1', 0, yes)] : []; };
 	const ms = r => signed(r.value / 1000, ' s'), chance = r => `${n1(r.value / 100)}%`;
 	const taken = (name, label, help = 'Muda o dano recebido deste tipo.') => one(name, label, help, { dir: -1 });
 
@@ -85,7 +112,7 @@ export function build(v, data, skillName, mobName, renewal = true) {
 	const cast = one('varcast', 'Conjuração variável', noCast ? ['Sua DEX e INT já zeram a conjuração variável.', 'Este bônus não muda nada agora, a menos que sua DEX ou INT caia.'] : 'Reduz a conjuração variável de todas as habilidades.', { dir: -1, note: noCast ? 'sem efeito' : '' });
 	const matkp = one('matkrate', 'MATK %', 'Aumenta o MATK na hora da magia. Não aparece no número de MATK.');
 	const hp = one('hprate', 'HP máximo %', 'Já está no seu HP máximo.');
-	const steal = (name, label, what) => raw(name).map(r => row(name, label, `${n1(r.value / 10)}%`, `A cada golpe, ${n1(r.value / 10)}% de chance de recuperar ${n1(r.extra)}% do dano${what}.`));
+	const tenth = x => `${n1(x / 10)}%`, steal = (name, label, what) => raw(name).map(r => src(row(name, label, tenth(r.value), `A cada golpe, ${tenth(r.value)} de chance de recuperar ${n1(r.extra)}% do dano${what}.`), name, '-1', 0, tenth, r.value));
 	const drain = steal('hpdrain', 'Roubo de HP', ' causado');
 	const skills = skill('sk', 'Dano por habilidade', r => signed(r.value), 'Aumenta só o dano desta habilidade, no fim da conta.');
 	const main = [
@@ -101,8 +128,8 @@ export function build(v, data, skillName, mobName, renewal = true) {
 			{ title: 'Valores principais', rows: main },
 			{ title: 'Defesa', rows: [
 				plain('def', 'DEF', pair('def', 'def2'), renewal ? 'DEF dos atributos + DEF dos equipamentos.' : 'DEF dos equipamentos + DEF dos atributos.'), plain('mdef', 'MDEF', pair('mdef', 'mdef2'), renewal ? 'MDEF dos atributos + MDEF dos equipamentos.' : 'MDEF dos equipamentos + MDEF dos atributos.'),
-				plain('flee', 'Esquiva', pair('flee', 'flee2'), 'Esquiva normal + esquiva perfeita.'),
-				...(renewal ? [plain('res', 'Res / M.Res', `${V('res')} / ${V('mres')}`, 'Reduzem o dano físico e o mágico antes da DEF.')] : []),
+				plain('flee', 'Esquiva', V('flee'), 'Comparada com a precisão do inimigo, dá a chance de escapar do golpe.'), plain('flee2', 'Esquiva perfeita', V('flee2'), 'Chance de escapar de qualquer golpe normal.'),
+				...(renewal ? [plain('res', 'Res', V('res'), 'Reduz o dano físico antes da DEF.'), plain('mres', 'M.Res', V('mres'), 'Reduz o dano mágico antes da MDEF.')] : []),
 				...(data ? [plain('hpsp', 'HP / SP máximo', `${n1(data.hp)} / ${n1(data.sp)}`, 'Já com todos os bônus.')] : [])
 			] },
 			{ title: 'O que a janela antiga não mostrava', rows: [...atk, ...melee, ...far, ...critatk, ...matkp, ...pierce.slice(0, 1), ...ele.slice(0, 1), ...size.slice(0, 1), ...race.slice(0, 1), ...klass.slice(0, 1)] },
@@ -115,14 +142,14 @@ export function build(v, data, skillName, mobName, renewal = true) {
 				...critatk, ...(renewal ? [plain('crate', 'C.Rate', V('crate'), `Aumenta o golpe crítico no fim da conta: ${critical}.`)] : []), ...one('noncrit', 'Dano sem crítico', 'Aumenta o golpe que não foi crítico.'),
 				...one('critlong', 'Crítico à distância', 'Chance extra de crítico em ataques à distância.', { unit: '' }), ...list('critrace', 'race', 'Crítico contra: ', 'Chance extra de crítico contra este alvo.', { unit: '' }),
 				...one('double', 'Golpe duplo', 'Chance de acertar duas vezes no ataque normal.'), ...one('perfecthit', 'Acerto garantido', 'Chance de acertar ignorando a esquiva do alvo.'),
-				...one('splash', 'Área do ataque normal', 'O ataque normal atinge as casas em volta do alvo.', { unit: ' casas' }), ...raw('range').map(r => row('range', 'Alcance', `${n1(r.value)} casas`, 'Alcance da arma com os bônus de equipamento.')),
+				...one('splash', 'Área do ataque normal', 'O ataque normal atinge as casas em volta do alvo.', { unit: ' casas' }), ...raw('range').map(r => src(row('range', 'Alcance', `${n1(r.value)} casas`, 'Alcance da arma com os bônus de equipamento.'), 'range', '-1', 0, x => signed(x, ' casas'), r.value)),
 				...one('breakweapon', 'Quebrar a arma do alvo', 'Chance por golpe.'), ...one('breakarmor', 'Quebrar a armadura do alvo', 'Chance por golpe.')
 			] },
 			...(renewal ? [{ title: 'Ordem da conta do dano físico', steps: [...STEPS, `Se for crítico: ${critical}`] }] : [])
 		],
 		'Contra alvos': [
 			{ title: 'Elemento', rows: [...(data ? [row('el', 'Elemento do seu ataque', ELEMENTS[data.el[0]] || 'Especial', 'Elemento da arma ou da munição.')] : []), ...ele, ...when('eleif', 'ele', 'Contra: ', CARD)] },
-			{ title: 'Tamanho', rows: [...size, ...(get('nosize') ? [row('nosize', 'Penalidade de tamanho', 'Sem', 'Sua arma bate 100% em qualquer tamanho.')] : (data?.size || []).map((x, i) => row(`sizefix:${i}`, `Sua arma contra ${SIZES[i].toLowerCase()}`, `${x}%`, 'Quanto do ATK da arma vale contra este tamanho.')))] },
+			{ title: 'Tamanho', rows: [...size, ...(get('nosize') ? [src(row('nosize', 'Penalidade de tamanho', 'Sem', 'Sua arma bate 100% em qualquer tamanho.'), 'nosize', '-1', 0, yes)] : (data?.size || []).map((x, i) => row(`sizefix:${i}`, `Sua arma contra ${SIZES[i].toLowerCase()}`, `${x}%`, 'Quanto do ATK da arma vale contra este tamanho.')))] },
 			{ title: 'Raça', rows: race },
 			{ title: 'Classe e monstro', rows: [...klass, ...each('mob', r => mobName(r.sub), r => signed(r.value), 'Dano físico extra só contra este monstro.')] },
 			{ title: 'Ignora defesa', rows: [...pierce, ...mask('fulldef', 'Ignora toda a DEF: ', 'A DEF deste alvo não conta.'), ...list('iresrace', 'race', 'Ignora Res: ', `Ignora esta parte da Res do alvo. O máximo é ${rescap}%.`, { max: rescap })] },
@@ -182,7 +209,7 @@ export function build(v, data, skillName, mobName, renewal = true) {
 				...one('itemheal', 'HP de poções', 'HP recuperado por itens.'), ...one('itemsp', 'SP de poções', 'SP recuperado por itens.')] },
 			{ title: 'Velocidade e peso', rows: [...one('aspdrate', 'ASPD %', 'Já está no número de ASPD.', { note: aspdNote }), ...one('aspdflat', 'ASPD extra', 'Já está no número de ASPD.', { unit: '', note: aspdNote }), ...one('speed', 'Velocidade de andar', 'Bônus de equipamentos e cartas.'), ...one('weight', 'Peso máximo', 'Carga extra.', { unit: '' })] },
 			{ title: 'EXP e drops', rows: [...list('exprace', 'race', 'EXP: ', 'EXP extra ao derrotar.'), ...list('expclass', 'class', 'EXP: ', 'EXP extra ao derrotar.'), ...list('droprace', 'race', 'Drop: ', 'Aumenta a chance de drop.'), ...list('dropclass', 'class', 'Drop: ', 'Aumenta a chance de drop.'),
-				...raw('zeny').map(r => row('zeny', 'Zeny ao derrotar', `${n1(r.value)}%`, r.extra > 0 ? `Chance de ganhar até ${n1(r.extra)} zeny.` : `Chance de ganhar até ${n1(-r.extra)} zeny por nível do monstro.`)), ...one('steal', 'Chance de Furto', 'Sucesso da habilidade Steal.', { div: 100 })] }
+				...raw('zeny').map(r => src(row('zeny', 'Zeny ao derrotar', `${n1(r.value)}%`, r.extra > 0 ? `Chance de ganhar até ${n1(r.extra)} zeny.` : `Chance de ganhar até ${n1(-r.extra)} zeny por nível do monstro.`), 'zeny', '-1', 0, x => `${n1(x)}%`, r.value)), ...one('steal', 'Chance de Furto', 'Sucesso da habilidade Steal.', { div: 100 })] }
 		]
 	};
 	// Nome novo no servidor sem texto aqui: aparece assim mesmo.
