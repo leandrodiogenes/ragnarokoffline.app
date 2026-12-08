@@ -19,6 +19,7 @@
 #include "../script.hpp"
 #include "../skill.hpp"
 #include "../status.hpp"
+#include "attributes.hpp"
 
 #ifdef RENEWAL_CAST
 int32 skill_get_fixed_cast(uint16 skill_id, uint16 skill_lv);  // skill.cpp; o skill.hpp não declara
@@ -68,7 +69,81 @@ int64 cost(int32 param, int32 value) {
 	return sum;
 }
 
-std::string set_stats(map_session_data& sd, const std::string& text) {
+// ---------------------------------------------------------------- presets
+
+struct s_preset {
+	std::string name, values;
+	bool self_save = false;
+};
+
+int64 preset_reg(int32 slot) { return reference_uid(add_str("MG_ATRP$"), slot); }
+int64 last_reg() { return reference_uid(add_str("MG_ATRL"), 0); }
+int32 last_preset(map_session_data& sd) { return static_cast<int32>(pc_readregistry(&sd, last_reg())) - 1; }
+void use_preset(map_session_data& sd, int32 slot) { pc_setregistry(&sd, last_reg(), slot + 1); }
+
+/// Falso = vaga livre. Preset da primeira versão não tem a marca de salvar sozinho.
+bool read_preset(map_session_data& sd, int32 slot, s_preset& out) {
+	const char* text = slot >= 0 && slot < PRESETS ? pc_readregistry_str(&sd, preset_reg(slot)) : nullptr;
+	if (text == nullptr || *text == '\0')
+		return false;
+	std::istringstream in(text);
+	int32 self_save = 0;
+	in >> out.name >> out.values >> self_save;
+	out.self_save = self_save != 0;
+	return true;
+}
+void write_preset(map_session_data& sd, int32 slot, const s_preset& p) { pc_setregistry_str(&sd, preset_reg(slot), (p.name + " " + p.values + (p.self_save ? " 1" : " 0")).c_str()); }
+
+std::string presets(map_session_data& sd) {
+	std::string out;
+	s_preset p;
+	for (int32 i = 0; i < PRESETS; ++i)
+		if (read_preset(sd, i, p))
+			out += (out.empty() ? "\"" : ",\"") + std::to_string(i) + " " + p.name + " " + p.values + (p.self_save ? " 1\"" : " 0\"");
+	return "ok|{\"last\":" + std::to_string(read_preset(sd, last_preset(sd), p) ? last_preset(sd) : -1) + ",\"list\":[" + out + "]}";
+}
+
+std::string save_preset(map_session_data& sd, std::istringstream& in) {
+	int32 slot = -1, self_save = 0, use = 0;
+	s_preset p, old;
+	in >> slot >> p.name >> p.values >> self_save >> use;
+	Stats stats;
+	if (in.fail() || p.name.size() > 140 || p.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos || !parse(p.values, stats) || slot < -1 || slot >= PRESETS)
+		return "err|Pedido inválido.";
+	for (int32 i = 0; slot < 0 && i < PRESETS; ++i)
+		if (!read_preset(sd, i, old))
+			slot = i;
+	if (slot < 0)
+		return "err|Limite de " + std::to_string(PRESETS) + " presets. Exclua um para salvar outro.";
+	p.self_save = self_save != 0;
+	write_preset(sd, slot, p);
+	if (use != 0)
+		use_preset(sd, slot);
+	return presets(sd);
+}
+
+// ---------------------------------------------------------------- pontos
+
+void write_stats(map_session_data& sd, const Stats& want) {
+	for (int32 i = 0; i < PARAM_MAX; ++i)
+		pc_setstat(&sd, sp_of(i), want[i]);
+}
+void send_stats(map_session_data& sd) {
+	for (int32 i = 0; i < PARAM_MAX; ++i) {
+#ifndef RENEWAL
+		if (i >= PARAM_POW)
+			break;
+#endif
+		clif_updatestatus(sd, static_cast<_sp>(sp_of(i)));
+		clif_updatestatus(sd, static_cast<_sp>(i < PARAM_POW ? SP_USTR + i : SP_UPOW + i - PARAM_POW));
+	}
+	clif_updatestatus(sd, SP_STATUSPOINT);
+#ifdef RENEWAL
+	clif_updatestatus(sd, SP_TRAITPOINT);
+#endif
+}
+
+std::string set_stats(map_session_data& sd, const std::string& text, int32 slot) {
 	Stats want;
 	if (!parse(text, want))
 		return "err|Pedido inválido.";
@@ -85,56 +160,60 @@ std::string set_stats(map_session_data& sd, const std::string& text) {
 		return "err|Faltam " + std::to_string(-left[0]) + " pontos de atributo.";
 	if (left[1] < 0)
 		return "err|Faltam " + std::to_string(-left[1]) + " pontos de talento.";
-	for (int32 i = 0; i < PARAM_MAX; ++i)
-		pc_setstat(&sd, sp_of(i), want[i]);
+	write_stats(sd, want);
 	sd.status.status_point = static_cast<uint32>(left[0]);
 	sd.status.trait_point = static_cast<uint32>(left[1]);
 	status_calc_pc(&sd, SCO_FORCE);
-	for (int32 i = 0; i < PARAM_MAX; ++i) {
-#ifndef RENEWAL
-		if (i >= PARAM_POW)
-			break;
-#endif
-		clif_updatestatus(sd, static_cast<_sp>(sp_of(i)));
-		clif_updatestatus(sd, static_cast<_sp>(i < PARAM_POW ? SP_USTR + i : SP_UPOW + i - PARAM_POW));
+	send_stats(sd);
+	if (sd.vars_ok) {
+		s_preset p;
+		if (slot >= 0) {
+			if (read_preset(sd, slot, p))
+				use_preset(sd, slot);
+		} else if (const int32 last = last_preset(sd); read_preset(sd, last, p) && p.self_save) {
+			p.values = text;
+			write_preset(sd, last, p);
+		}
 	}
-	clif_updatestatus(sd, SP_STATUSPOINT);
-#ifdef RENEWAL
-	clif_updatestatus(sd, SP_TRAITPOINT);
-#endif
 	return "ok|1";
 }
 
-// ---------------------------------------------------------------- presets
-
-int64 preset_reg(int32 slot) { return reference_uid(add_str("MG_ATRP$"), slot); }
-std::string preset(map_session_data& sd, int32 slot) {
-	const char* text = pc_readregistry_str(&sd, preset_reg(slot));
-	return text != nullptr ? text : "";
-}
-
-std::string presets(map_session_data& sd) {
-	std::string out;
-	for (int32 i = 0; i < PRESETS; ++i)
-		if (const std::string text = preset(sd, i); !text.empty())
-			out += (out.empty() ? "\"" : ",\"") + std::to_string(i) + " " + text + "\"";
-	return "ok|[" + out + "]";
-}
-
-std::string save_preset(map_session_data& sd, std::istringstream& in) {
-	int32 slot = -1;
-	std::string name, values;
-	in >> slot >> name >> values;
-	Stats stats;
-	if (in.fail() || name.size() > 140 || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos || !parse(values, stats) || slot < -1 || slot >= PRESETS)
+std::string compare(map_session_data& sd, std::istringstream& in) {
+	std::string text[2];
+	in >> text[0] >> text[1];
+	Stats mine, want[2];
+	if (!parse(text[0], want[0]) || !parse(text[1], want[1]))
 		return "err|Pedido inválido.";
-	for (int32 i = 0; slot < 0 && i < PRESETS; ++i)
-		if (preset(sd, i).empty())
-			slot = i;
-	if (slot < 0)
-		return "err|Limite de " + std::to_string(PRESETS) + " presets. Exclua um para salvar outro.";
-	pc_setregistry_str(&sd, preset_reg(slot), (name + " " + values).c_str());
-	return presets(sd);
+	if (!sd.state.active || sd.prev == nullptr || status_isdead(sd))
+		return "err|Espere o personagem estar vivo e no mapa.";
+	for (int32 i = 0; i < PARAM_MAX; ++i) {
+		mine[i] = pc_getstat(&sd, sp_of(i));
+		const int32 top = std::max<int32>(mine[i], pc_maxparameter(&sd, static_cast<e_params>(i)));
+		if (std::max(want[0][i], want[1][i]) > top || std::min(want[0][i], want[1][i]) < (i < PARAM_POW ? 1 : 0))
+			return "err|Preset com valor fora do limite do personagem.";
+	}
+	// Menos VIT ou INT baixa o máximo e cortaria o HP e o SP atuais: guarda e devolve.
+	const uint32 hp = sd.battle_status.hp, sp = sd.battle_status.sp, ap = sd.battle_status.ap;
+	std::string out[2];
+	attributes_quiet(true);
+	for (int32 i = 0; i < 2; ++i) {
+		write_stats(sd, want[i]);
+		status_calc_pc(&sd, SCO_FORCE);
+		out[i] = attributes_snapshot(sd);
+	}
+	write_stats(sd, mine);
+	status_calc_pc(&sd, SCO_FORCE);
+	attributes_quiet(false);
+	sd.battle_status.hp = std::min(hp, sd.battle_status.max_hp);
+	sd.battle_status.sp = std::min(sp, sd.battle_status.max_sp);
+	sd.battle_status.ap = std::min(ap, sd.battle_status.max_ap);
+	send_stats(sd);
+	clif_updatestatus(sd, SP_HP);
+	clif_updatestatus(sd, SP_SP);
+#ifdef RENEWAL
+	clif_updatestatus(sd, SP_AP);
+#endif
+	return "ok|[" + out[0] + "," + out[1] + "]";
 }
 
 // ---------------------------------------------------------------- buffs
@@ -247,9 +326,14 @@ bool buff_blocked(const map_session_data& sd, int32 type) {
 std::string attributes_edit(map_session_data& sd, const std::string& verb, std::istringstream& in) {
 	std::string arg;
 	if (verb == "set") {
+		int32 slot = -1;
 		in >> arg;
-		return set_stats(sd, arg);
+		if (!(in >> slot))
+			slot = -1;
+		return set_stats(sd, arg, slot);
 	}
+	if (verb == "compare")
+		return compare(sd, in);
 	if (verb == "buffs")
 		return buffs(sd);
 	if (verb == "bdrop")
@@ -277,6 +361,8 @@ std::string attributes_edit(map_session_data& sd, const std::string& verb, std::
 		if (in.fail() || slot < 0 || slot >= PRESETS)
 			return "err|Pedido inválido.";
 		pc_setregistry_str(&sd, preset_reg(slot), "");
+		if (last_preset(sd) == slot)
+			use_preset(sd, -1);
 	}
 	return presets(sd);
 }

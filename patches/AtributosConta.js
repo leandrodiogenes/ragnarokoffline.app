@@ -8,7 +8,7 @@ const EFFECTS = { 0: 'Petrificação', 1: 'Congelamento', 2: 'Atordoamento', 3: 
 const KINDS = { race: [RACES, 12, 'Todas as raças'], class: [CLASSES, 6, 'Qualquer monstro'], ele: [ELEMENTS, 10, 'Todos os elementos'], size: [SIZES, 3, 'Todos os tamanhos'] };
 const EQUIP = [[0x2, 'Arma'], [0x10, 'Armadura'], [0x100, 'Elmo'], [0x20, 'Escudo'], [0x4, 'Capa'], [0x40, 'Calçado']];
 
-export const TABS = ['Resumo', 'Ataque', 'Contra alvos', 'Magia', 'Defesa', 'Habilidades', 'Utilidade', 'Buffs', 'Presets'];
+export const TABS = ['Resumo', 'Ataque', 'Contra alvos', 'Magia', 'Defesa', 'Habilidades', 'Utilidade', 'Buffs'];
 const stat = (key, id, cap, help) => ({ key, id, cap, name: key.toUpperCase(), help });
 export const BASE = [
 	stat('str', 13, 0, 'Força: ATK corpo a corpo e peso'), stat('agi', 14, 1, 'Agilidade: ASPD e esquiva'), stat('vit', 15, 2, 'Vitalidade: HP, DEF e resistência a efeitos'),
@@ -43,7 +43,7 @@ export function missingText(now, want, points, cap, renewal = true) {
 /** Nome do preset em base64url: vai pelo chat e fica numa variável do personagem. */
 export const encodeName = text => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const decodeName = text => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
-export function parsePreset(line) { const [slot, name, values] = line.split(' '); return { slot: Number(slot), name: decodeName(name), values: values.split(',').map(Number) }; }
+export function parsePreset(line) { const [slot, name, values, auto] = line.split(' '); return { slot: Number(slot), name: decodeName(name), values: values.split(',').map(Number), auto: auto === '1' }; }
 /** Linhas do cartão de tempos: [texto, valor, destaque]. */
 export function timesOf([, , v0, v1, f0, f1, d0, d1, c0, c1]) {
 	const sec = x => `${n1(x / 1000)} s`, both = (a, b) => a === b ? sec(a) : `${sec(a)} → ${sec(b)}`;
@@ -66,6 +66,10 @@ const STEPS = ['Arma e equipamento × elemento, raça, tamanho e classe', 'Soma 
 const APART = new Set(['auto', 'autohit', 'autoskill', 'eff', 'effhit']);
 /** Valores dos pacotes que o servidor também sabe dizer de onde vêm. */
 const MAIN = new Set(['atak', 'matak', 'def', 'mdef', 'hit', 'flee', 'flee2', 'critical', 'patk', 'smatk', 'res', 'mres', 'hplus', 'crate']);
+/** Valores em duas partes: a comparação soma as duas. */
+const PAIRS = { atak: 'atak2', matak: 'matak2', def: 'def2', mdef: 'mdef2' };
+/** Bônus em que o número maior é pior (tempo, custo). */
+const WORSE = new Set(['spuse', 'skcool', 'skdelay', 'skvarms', 'skfixms', 'fixcast', 'varcastms', 'fixcastms']);
 const MIDGARD = { forge: 'Grade da Forja', bestiary: 'Bestiário', mvp: 'MVPs', legacy: 'Legado de classes', board: 'Tabuleiro', arsenal: 'Arsenal' };
 /** Atributo (STR, POW...) como linha clicável. */
 export const statRowOf = (s, v) => ({ key: s.key, label: s.name, value: signed(v[`${s.key}2`] || 0, ''), help: `${s.help}.`, from: { name: s.key, subs: '-1', extra: 0, text: x => signed(x, ''), raw: Number(v[`${s.key}2`]) || 0 } });
@@ -94,7 +98,7 @@ export function build(v, data, skillName, mobName, renewal = true) {
 	const raw = name => { used.add(name); return by.get(name) || []; };
 	const get = name => raw(name)[0]?.value || 0;
 	const V = key => n1(v[key] || 0), pair = (a, b) => `${V(a)} ${v[b] < 0 ? '−' : '+'} ${n1(Math.abs(v[b] || 0))}`;
-	const plain = (key, label, value, help, note = '') => ({ key, label, value, help, note, ...(MAIN.has(key) ? { from: { name: key, subs: '-1', extra: 0, text: x => signed(x, '') } } : {}) });
+	const plain = (key, label, value, help, note = '') => ({ key, label, value, help, note, n: (Number(v[key]) || 0) + (Number(v[PAIRS[key]]) || 0), ...(MAIN.has(key) ? { from: { name: key, subs: '-1', extra: 0, text: x => signed(x, '') } } : {}) });
 	const row = (key, label, value, help, note = '') => ({ key, label, value, help, note, hidden: true });
 	/** Origem da linha (@statui from): nome, subs, filtro; text = valor de cada origem; raw = total cru, para achar o resto. */
 	const src = (r, name, subs, extra, text, raw) => ({ ...r, from: { name, subs, extra, text, raw } });
@@ -132,10 +136,10 @@ export function build(v, data, skillName, mobName, renewal = true) {
 	const pierce = [...list('idefrace', 'race', 'Ignora DEF: ', DEF, { max: 100 }), ...list('idefclass', 'class', 'Ignora DEF: ', DEF, { max: 100 })];
 	const ele = list('ele', 'ele', 'Contra: ', CARD), size = list('size', 'size', 'Contra: ', CARD), race = list('race', 'race', 'Contra: ', CARD), klass = list('class', 'class', 'Contra: ', CARD);
 	const cast = one('varcast', 'Variável, por itens', noCast ? ['Sua DEX e INT já zeram a conjuração variável.', 'Este bônus não muda nada agora, a menos que sua DEX ou INT caia.'] : 'Reduz a conjuração variável de todas as habilidades.', { dir: -1, note: noCast ? 'sem efeito' : '' });
-	const always = (rows, key, label, help) => rows.length ? rows : [row(key, label, '0%', help)];
+	const always = (rows, key, label, help) => rows.length ? rows : [{ ...row(key, label, '0%', help), n: 0 }];
 	const stats = data ? Math.min(100, Math.sqrt(Math.max(0, data.cast[0]) / data.cast[1]) * 100) : 0;
 	const casting = { title: 'Conjuração', rows: !data ? [] : [
-		row('caststat', 'Variável, por DEX e INT', signed(-Math.round(stats * 10) / 10), [`DEX × 2 + INT = ${n1(data.cast[0])}. Com ${n1(data.cast[1])}, a conjuração variável zera.`, 'DEX e INT não mudam a conjuração fixa.'], noCast ? 'zerada' : ''),
+		{ n: Math.round(stats * 10) / 10, delta: x => signed(-x), ...row('caststat', 'Variável, por DEX e INT', signed(-Math.round(stats * 10) / 10), [`DEX × 2 + INT = ${n1(data.cast[0])}. Com ${n1(data.cast[1])}, a conjuração variável zera.`, 'DEX e INT não mudam a conjuração fixa.'], noCast ? 'zerada' : '') },
 		...always(cast, 'varcast', 'Variável, por itens', 'Nenhum bônus de itens agora.'),
 		...always(one('fixcast', 'Fixa, por itens', 'Só o maior bônus vale. DEX e INT não mudam a conjuração fixa.'), 'fixcast', 'Fixa, por itens', ['Nenhum bônus de itens agora.', 'DEX e INT não mudam a conjuração fixa. O efeito dos buffs aparece no tempo da habilidade, na aba Magia.']),
 		...always(one('delay', 'Pós-conjuração', 'Espera depois de usar uma habilidade.', { dir: -1 }), 'delay', 'Pós-conjuração', 'Nenhum bônus de itens agora.')
@@ -145,12 +149,20 @@ export function build(v, data, skillName, mobName, renewal = true) {
 	const tenth = x => `${n1(x / 10)}%`, steal = (name, label, what) => raw(name).map(r => src(row(name, label, tenth(r.value), `A cada golpe, ${tenth(r.value)} de chance de recuperar ${n1(r.extra)}% do dano${what}.`), name, '-1', 0, tenth, r.value));
 	const drain = steal('hpdrain', 'Roubo de HP', ' causado');
 	const skills = skill('sk', 'Dano por habilidade', r => signed(r.value), 'Aumenta só o dano desta habilidade, no fim da conta.');
+	/** ASPD % vale sobre o que falta para 195; o direto soma inteiro (status_calc_bl_main). */
+	const aspdRate = one('aspdrate', 'ASPD % dos itens', ['Vale só sobre o que falta para 195: quanto mais rápido você já é, menos rende.', 'Já está no número de ASPD.'], { note: aspdNote }), aspdFlat = one('aspdflat', 'ASPD direto dos itens', 'Soma inteiro. Já está no número de ASPD.', { unit: '', note: aspdNote });
+	const aspd = { ...plain('aspd', 'ASPD', V('aspd'), `Velocidade de ataque.${data?.aspd ? ` O máximo do servidor é ${data.aspd[0]}.` : ''}`, !data?.aspd ? '' : data.aspdmax ? 'no máximo' : `máximo ${data.aspd[0]}`), parts: [...aspdRate, ...aspdFlat].map(x => x.from) };
+	if (renewal && data?.aspd) {
+		const base = data.aspd[1], rate = Math.trunc(Math.max(195 - base, 2) * get('aspdrate') / 100), direct = get('aspdflat'), rest = (Number(v.aspd) || 0) - base - rate - direct;
+		aspd.steps = [['Classe, arma, AGI e DEX', 'Ponto de partida', n1(base)], ...(rate || get('aspdrate') ? [['ASPD % dos itens', `${n1(get('aspdrate'))}% do que falta para 195`, signed(rate, '')]] : []), ...(direct ? [['ASPD direto dos itens', 'Soma inteiro', signed(direct, '')]] : []),
+			...(rest ? [rest < 0 && data.aspdmax ? ['Acima do máximo', `O servidor para em ${data.aspd[0]}`, signed(rest, '')] : ['Buffs e arredondamento', '', signed(rest, '')]] : [])];
+	}
 	const main = [
 		plain('atak', 'ATK', pair('atak', 'atak2'), 'ATK dos atributos + ATK da arma e dos equipamentos.'),
 		...(renewal ? [plain('patk', 'P.Atk', V('patk'), `Multiplica o dano físico: ${signed(v.patk || 0)}.`)] : []),
 		plain('critical', 'Crítico', V('critical'), 'Chance de crítico, antes de descontar a defesa do alvo contra crítico.'),
 		plain('hit', 'Precisão', V('hit'), 'Comparada com a esquiva do alvo, dá a chance de acertar.'),
-		plain('aspd', 'ASPD', V('aspd'), 'Velocidade de ataque.', data?.aspdmax ? 'no máximo' : '')
+		aspd
 	];
 
 	const tabs = {
@@ -160,7 +172,7 @@ export function build(v, data, skillName, mobName, renewal = true) {
 				plain('def', 'DEF', pair('def', 'def2'), renewal ? 'DEF dos atributos + DEF dos equipamentos.' : 'DEF dos equipamentos + DEF dos atributos.'), plain('mdef', 'MDEF', pair('mdef', 'mdef2'), renewal ? 'MDEF dos atributos + MDEF dos equipamentos.' : 'MDEF dos equipamentos + MDEF dos atributos.'),
 				plain('flee', 'Esquiva', V('flee'), 'Comparada com a precisão do inimigo, dá a chance de escapar do golpe.'), plain('flee2', 'Esquiva perfeita', V('flee2'), 'Chance de escapar de qualquer golpe normal.'),
 				...(renewal ? [plain('res', 'Res', V('res'), 'Reduz o dano físico antes da DEF.'), plain('mres', 'M.Res', V('mres'), 'Reduz o dano mágico antes da MDEF.')] : []),
-				...(data ? [plain('hpsp', 'HP / SP máximo', `${n1(data.hp)} / ${n1(data.sp)}`, 'Já com todos os bônus.')] : [])
+				...(data ? [{ ...plain('hp', 'HP máximo', n1(data.hp), 'Já com todos os bônus.'), n: data.hp }, { ...plain('sp', 'SP máximo', n1(data.sp), 'Já com todos os bônus.'), n: data.sp }] : [])
 			] },
 			{ title: 'Bônus escondidos', rows: [...atk, ...melee, ...far, ...critatk, ...matkp, ...pierce.slice(0, 1), ...ele.slice(0, 1), ...size.slice(0, 1), ...race.slice(0, 1), ...klass.slice(0, 1)] },
 			casting,
@@ -176,6 +188,7 @@ export function build(v, data, skillName, mobName, renewal = true) {
 				...one('splash', 'Área do ataque normal', 'O ataque normal atinge as casas em volta do alvo.', { unit: ' casas' }), ...raw('range').map(r => src(row('range', 'Alcance', `${n1(r.value)} casas`, 'Alcance da arma com os bônus de equipamento.'), 'range', '-1', 0, x => signed(x, ' casas'), r.value)),
 				...one('breakweapon', 'Quebrar a arma do alvo', 'Chance por golpe.'), ...one('breakarmor', 'Quebrar a armadura do alvo', 'Chance por golpe.')
 			] },
+			{ title: 'ASPD', rows: [...aspdRate, ...aspdFlat] },
 			...(renewal ? [{ title: 'Ordem da conta do dano físico', steps: [...STEPS, `Se for crítico: ${critical}`] }] : [])
 		],
 		'Contra alvos': [
@@ -238,7 +251,7 @@ export function build(v, data, skillName, mobName, renewal = true) {
 				...[['hpkill', 'HP por abate corpo a corpo'], ['spkill', 'SP por abate corpo a corpo'], ['hpkilllong', 'HP por abate à distância'], ['spkilllong', 'SP por abate à distância'], ['hpkillmagic', 'HP por abate com magia'], ['spkillmagic', 'SP por abate com magia']].flatMap(([name, label]) => one(name, label, 'Ao derrotar um inimigo.', { unit: '' }))] },
 			{ title: 'Cura', rows: [...(renewal ? [plain('hplus', 'H.Plus', V('hplus'), 'Aumenta a cura que você faz, em porcentagem.')] : []), ...one('heal', 'Cura feita', 'Cura das suas habilidades.'), ...one('healed', 'Cura recebida', 'Cura das habilidades que você recebe.'),
 				...one('itemheal', 'HP de poções', 'HP recuperado por itens.'), ...one('itemsp', 'SP de poções', 'SP recuperado por itens.')] },
-			{ title: 'Velocidade e peso', rows: [...one('aspdrate', 'ASPD %', 'Já está no número de ASPD.', { note: aspdNote }), ...one('aspdflat', 'ASPD extra', 'Já está no número de ASPD.', { unit: '', note: aspdNote }), ...one('speed', 'Velocidade de andar', 'Bônus de equipamentos e cartas.'), ...one('weight', 'Peso máximo', 'Carga extra.', { unit: '' })] },
+			{ title: 'Velocidade e peso', rows: [...one('speed', 'Velocidade de andar', 'Bônus de equipamentos e cartas.'), ...one('weight', 'Peso máximo', 'Carga extra.', { unit: '' })] },
 			{ title: 'EXP e drops', rows: [...list('exprace', 'race', 'EXP: ', 'EXP extra ao derrotar.'), ...list('expclass', 'class', 'EXP: ', 'EXP extra ao derrotar.'), ...list('droprace', 'race', 'Drop: ', 'Aumenta a chance de drop.'), ...list('dropclass', 'class', 'Drop: ', 'Aumenta a chance de drop.'),
 				...raw('zeny').map(r => src(row('zeny', 'Zeny ao derrotar', `${n1(r.value)}%`, r.extra > 0 ? `Chance de ganhar até ${n1(r.extra)} zeny.` : `Chance de ganhar até ${n1(-r.extra)} zeny por nível do monstro.`), 'zeny', '-1', 0, x => `${n1(x)}%`, r.value)), ...one('steal', 'Chance de Furto', 'Sucesso da habilidade Steal.', { div: 100 })] }
 		]
@@ -254,4 +267,25 @@ const bare = text => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 export function search(tabs, query) {
 	const seen = new Set(), want = bare(query);
 	return Object.values(tabs).flat().flatMap(c => (c.rows || []).map(r => [c.title, r])).filter(([title, r]) => bare(`${title} ${r.label}`).includes(want) && !seen.has(r.key) && seen.add(r.key)).map(([, r]) => r);
+}
+
+/** Uma linha por bônus, sem repetir entre abas. O índice da lista muda de um preset para o outro, por isso não entra na chave. */
+function flatten(tabs) {
+	const out = new Map();
+	for (const r of Object.values(tabs).flat().flatMap(c => c.rows || [])) {
+		const n = r.from?.raw ?? r.n, key = r.hidden && r.from ? `${r.from.name}|${r.from.subs}|${r.from.extra}` : r.key;
+		if (!out.has(key) && (n !== undefined || r.from)) out.set(key, { ...r, n: n ?? 1, flag: n === undefined });
+	}
+	return out;
+}
+/** Compara duas montagens do build(). Cada linha: { label, a, b, delta, good }. */
+export function compareTabs(one, two) {
+	const A = flatten(one), B = flatten(two), out = { better: [], worse: [], added: [], removed: [] };
+	for (const key of new Set([...A.keys(), ...B.keys()])) {
+		const a = A.get(key), b = B.get(key), row = b || a, sign = WORSE.has(row.from?.name) ? -1 : 1, diff = (b?.n || 0) - (a?.n || 0);
+		if (a && b && (a.flag ? a.value === b.value : !diff)) continue;
+		const good = diff * sign > 0, line = { label: row.label, a: a?.value ?? '—', b: b?.value ?? '—', good, delta: row.flag ? '' : (row.delta || (row.from?.raw !== undefined ? row.from.text : x => signed(x, '')))(diff) };
+		out[!a ? 'added' : !b ? 'removed' : good ? 'better' : 'worse'].push(line);
+	}
+	return out;
 }

@@ -19,6 +19,8 @@ import css from './AtributosWindow.css?raw';
 const win = new GUIComponent('AtributosWindow', css);
 win.render = () => html;
 const prefs = Preferences.get('AtributosWindow', { x: 120, y: 120, show: false, compact: false, tab: 'Resumo' }, 1.0);
+const WIDTH = 1180, HEIGHT = 590, DRAWER = 300;   // tamanho padrão e mínimo (sem a barra de título); largura da gaveta
+if (prefs.tab === 'Presets') prefs.tab = 'Resumo';
 
 let ask = null, data = null, error = '', who = null;
 let v = {}, goal = null, sending = false, selected = '';   // goal: valores pedidos que o servidor ainda não confirmou
@@ -56,19 +58,27 @@ async function refresh() {
 	if (again) { again = false; later(100); }
 	redraw();
 }
+const partsOf = row => row.parts || (row.from ? [row.from] : []);
 /** "De onde vem" da linha escolhida. "wait" = o servidor adiou o recálculo: tenta de novo, mantendo a lista na tela. */
 async function trace() {
 	const row = wanted && rowOf(wanted);
 	if (tracing || !ask || !visible() || isCompact()) return;
 	wanted = null;
-	if (!row?.from) return;
+	const parts = row ? partsOf(row) : [];
+	if (!parts.length) return;
 	tracing = true;
-	const { name, subs, extra } = row.from;
 	try {
-		const text = String(await ask('statui', `from ${name} ${subs} ${extra}`, 8000)), cut = text.indexOf('|'), state = text.slice(0, cut);
-		if (state === 'ok') origin = { key: row.key, list: JSON.parse(text.slice(cut + 1)) };
-		else if (state === 'wait') setTimeout(() => { if (selected === row.key) { wanted = wanted || selected; redraw(); } }, 500);
-		else throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+		const lists = [];
+		let state = 'ok';
+		for (const { name, subs, extra } of parts) {
+			const text = String(await ask('statui', `from ${name} ${subs} ${extra}`, 8000)), cut = text.indexOf('|');
+			state = text.slice(0, cut);
+			if (state === 'wait') break;
+			if (state !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+			lists.push(JSON.parse(text.slice(cut + 1)));
+		}
+		if (state === 'ok') origin = { key: row.key, lists };
+		else setTimeout(() => { if (selected === row.key) { wanted = wanted || selected; redraw(); } }, 500);
 	} catch (e) { if (origin?.key !== row.key) origin = { key: row.key, error: e.message }; }
 	tracing = false;
 	redraw();
@@ -99,12 +109,12 @@ async function request(line) {
 	return JSON.parse(text.slice(cut + 1));
 }
 /** Cada clique vale na hora. Cliques seguidos se juntam: vai um pedido por vez, sempre com o valor mais novo. */
-async function send(done = '') {
+async function send(done = '', slot = -1) {
 	if (sending) return;
 	sending = true;
 	const gid = Session.GID;
 	try {
-		for (let last = ''; gid === Session.GID && goal && last !== values().join();) { last = values().join(); await request(`set ${last}`); }
+		for (let last = ''; gid === Session.GID && goal && last !== values().join();) { last = values().join(); const sent = values(); await request(`set ${last}${slot >= 0 ? ` ${slot}` : ''}`); panels.changed(sent, slot); slot = -1; }
 		if (done) say(done, 'good');
 	} catch (e) { say(e.message, 'error'); }
 	goal = null; sending = false;
@@ -117,10 +127,19 @@ function change(s, k, delta, event) {
 }
 const panels = createPanels({
 	request, values, say, redraw: () => redraw(), skillName: id => DB.getSkillName(id), prefs,
+	dialog: () => $('.at-over'), build: (x, d) => build(x, d, skillName, mobName, Session.isRenewal),
 	open: tab => visible() && (!tab || (!isCompact() && prefs.tab === tab)),
 	missing: want => missingText(values(), want, [left(0), left(1)], data?.cap, Session.isRenewal),
-	apply: (want, name) => { goal = Object.fromEntries(ALL.map((s, i) => [s.key, want[i]])); send(`Preset "${name}" aplicado.`); redraw(); }
+	apply: p => { if (sending) return; goal = Object.fromEntries(ALL.map((s, i) => [s.key, p.values[i]])); send(`Preset "${p.name}" aplicado.`, p.slot); redraw(); }
 });
+/** A gaveta abre para a esquerda: o resto da janela fica onde está. */
+function toggleDrawer() {
+	prefs.drawer = !prefs.drawer; prefs.save?.();
+	win._host.style.left = `${Math.max(0, (parseInt(win._host.style.left, 10) || 0) + (prefs.drawer ? -DRAWER : DRAWER))}px`;
+	draw();
+	win._fixPositionOverflow();
+	if (prefs.drawer) panels.load(prefs.tab);
+}
 function openTab(tab) { prefs.tab = tab; prefs.save?.(); $('.at-search').value = ''; draw(); panels.load(tab); }
 
 // ---------------------------------------------------------------- desenho
@@ -172,10 +191,11 @@ function sourceNode(s) {
 	return box;
 }
 function originNodes(row) {
-	if (!row.from) return [];
-	const list = origin?.key === row.key ? origin.list : null, nodes = list ? sourcesOf(row.from, list, itemName, skillName, i => POWERS[i]?.[0] || 'Poder').map(sourceNode) : [];
-	return [el('h4', '', 'De onde vem'), ...(nodes.length ? nodes : [el('p', '', list ? 'Nada de itens ou bônus. Vem dos seus atributos, habilidades e buffs.' : origin?.key === row.key ? `Não consegui ler: ${origin.error}` : 'Lendo…')]),
-		...(nodes.length && row.from.raw === undefined && row.from.text(1) !== 'Sim' ? [el('p', '', 'O resto vem dos seus atributos, habilidades e buffs.')] : [])];
+	const parts = partsOf(row), lists = origin?.key === row.key ? origin.lists : null, steps = row.steps ? [el('h4', '', 'Como chega nesse valor'), ...row.steps.map(([title, note, value]) => sourceNode({ title, note, value }))] : [];
+	if (!parts.length) return steps;
+	const nodes = lists?.length === parts.length ? parts.flatMap((from, i) => sourcesOf(from, lists[i], itemName, skillName, n => POWERS[n]?.[0] || 'Poder')).map(sourceNode) : [];
+	return [...steps, el('h4', '', 'De onde vem'), ...(nodes.length ? nodes : [el('p', '', lists ? 'Nada de itens ou bônus. Vem dos seus atributos, habilidades e buffs.' : origin?.key === row.key ? `Não consegui ler: ${origin.error}` : 'Lendo…')]),
+		...(nodes.length && !row.parts && row.from.raw === undefined && row.from.text(1) !== 'Sim' ? [el('p', '', 'O resto vem dos seus atributos, habilidades e buffs.')] : [])];
 }
 function rowNode(r) {
 	const b = el('button', `at-row${r.key === selected ? ' on' : ''}`), value = el('b', r.hidden ? 'new' : '');
@@ -187,7 +207,7 @@ function rowNode(r) {
 }
 /** Só refaz o painel quando algo mudou: refazer sempre piscaria os ícones e o tooltip durante o combate. */
 function drawInfo() {
-	const row = selected && rowOf(selected), info = $('.at-info'), look = JSON.stringify([selected, row?.label, row?.value, row?.help, row?.from?.raw, origin?.key === selected ? origin : 0]);
+	const row = selected && rowOf(selected), info = $('.at-info'), look = JSON.stringify([selected, row?.label, row?.value, row?.help, row?.from?.raw, row?.steps, row && partsOf(row).map(p => p.raw), origin?.key === selected ? origin : 0]);
 	if (info.dataset.look === look) return;
 	const top = info.dataset.key === selected ? info.scrollTop : 0;
 	if (info.matches(':hover')) globalThis.__itemTooltip?.hide?.();
@@ -205,6 +225,8 @@ function drawFull() {
 
 	const query = $('.at-search').value.trim(), all = tabs = build(v, data, skillName, mobName, Session.isRenewal), where = query ? `?${query}` : prefs.tab;
 	root().querySelectorAll('.at-tabs button').forEach(b => b.classList.toggle('on', !query && b.textContent === prefs.tab));
+	$('.at-presets').textContent = prefs.drawer ? '« Esconder presets' : '» Presets';
+	if (prefs.drawer) { const panel = panels.draw('Presets'); if (!panel.parentNode) $('.at-drawer').append(panel); }
 	const solo = !query && panels.has(prefs.tab);
 	$('.at-main').classList.toggle('solo', solo);
 	if (solo) {
@@ -223,7 +245,9 @@ function drawFull() {
 	if (data && !query && prefs.tab === 'Magia') out.splice(2, 0, panels.castCard());
 	if (!data) out.push(el('div', 'at-empty', error ? `Não consegui ler os bônus: ${error}` : 'Lendo os bônus…'));
 	else if (!out.length) out.push(el('div', 'at-empty', query ? 'Nenhum atributo encontrado.' : 'Nenhum bônus deste tipo agora.'));
-	box.replaceChildren(...out);
+	const cols = el('div', 'at-cols');
+	cols.append(...out);
+	box.replaceChildren(cols);
 	box.dataset.where = where; box.scrollTop = top;
 	drawInfo();
 	if (wanted) trace();
@@ -231,6 +255,9 @@ function drawFull() {
 function draw() {
 	win._host.classList.toggle('compact', isCompact());
 	win._host.classList.toggle('embed', Boolean(anchor));
+	win._host.classList.toggle('drawer', Boolean(prefs.drawer) && !isCompact());
+	win._host.style.width = isCompact() ? '' : `${Math.max(WIDTH, prefs.w || 0) + (prefs.drawer ? DRAWER : 0)}px`;
+	$('.at-full').style.height = `${Math.max(HEIGHT, prefs.h || 0)}px`;
 	$('.at-mode').textContent = isCompact() ? 'Completa' : 'Compacta';
 	if (isCompact()) drawMini(); else drawFull();
 }
@@ -258,7 +285,21 @@ win.init = function () {
 	root().querySelectorAll('.at-title button').forEach(b => b.addEventListener('mousedown', event => event.stopImmediatePropagation()));
 	$('.at-close').addEventListener('click', () => this.toggle());
 	$('.at-mode').addEventListener('click', () => setCompact(!prefs.compact));
-	$('.at-presets').addEventListener('click', () => openTab('Presets'));
+	$('.at-presets').addEventListener('click', toggleDrawer);
+	const grip = $('.at-resize');
+	grip.addEventListener('pointerdown', event => {
+		event.preventDefault(); event.stopPropagation();
+		grip.setPointerCapture(event.pointerId);
+		const scale = this.scale || 1, box = this._host.getBoundingClientRect(), extra = prefs.drawer ? DRAWER : 0, from = { x: event.clientX, y: event.clientY, w: Math.max(WIDTH, prefs.w || 0), h: Math.max(HEIGHT, prefs.h || 0) };
+		const most = { w: (window.innerWidth - box.left) / scale - extra, h: (window.innerHeight - box.top) / scale - 38 };
+		const move = e => {
+			prefs.w = Math.round(Math.max(WIDTH, Math.min(most.w, from.w + (e.clientX - from.x) / scale))); prefs.h = Math.round(Math.max(HEIGHT, Math.min(most.h, from.h + (e.clientY - from.y) / scale)));
+			this._host.style.width = `${prefs.w + extra}px`; $('.at-full').style.height = `${prefs.h}px`;
+		};
+		grip.addEventListener('pointermove', move);
+		grip.addEventListener('lostpointercapture', () => { grip.removeEventListener('pointermove', move); prefs.save?.(); redraw(); }, { once: true });
+	});
+	grip.addEventListener('dblclick', () => { prefs.w = prefs.h = 0; prefs.save?.(); draw(); });
 	for (const tab of TABS) $('.at-tabs').insertBefore(btn(tab, () => openTab(tab)), $('.at-search'));
 	$('.at-search').addEventListener('input', redraw);
 };
@@ -289,6 +330,8 @@ win.unembed = function () {
 win.isEmbedded = () => anchor !== null;
 const fixPosition = win._fixPositionOverflow;
 win._fixPositionOverflow = function () { if (!anchor) fixPosition.call(this); };
+/** Esc (EscapeRouter): primeiro o diálogo de comparação. */
+win.escapeAction = function () { if (!panels.escape()) this.toggle(); };
 win.onShortCut = function (key) { if (key.cmd === 'TOGGLE') this.toggle(); };
 win.onAppend = function () {
 	if (who !== Session.GID) { who = Session.GID; data = null; error = ''; selected = ''; origin = wanted = goal = null; panels.reset(); }

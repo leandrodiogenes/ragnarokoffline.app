@@ -20,10 +20,15 @@
 #include "attributes_edit.hpp"
 #include "observatory.hpp"
 
+#ifdef RENEWAL_ASPD
+int32 status_base_amotion_pc(map_session_data* sd, struct status_data* status);  // status.cpp; o status.hpp pode nao declarar
+#endif
+
 namespace midgard {
 
 namespace {
 
+bool g_quiet = false;  ///< comparando presets: os recálculos do meio não são mudança de verdade
 std::unordered_set<uint32> g_armed;  ///< personagens cuja janela espera o aviso de mudança
 
 using Key = std::tuple<std::string_view, int32, int32>;  ///< nome, sub, filtro/nível (só onde ele separa bônus diferentes)
@@ -259,20 +264,42 @@ void collect(map_session_data& sd, const status_data& st, Rows& r) {
 	r.one("crate", st.crate);
 }
 
-std::string get(map_session_data& sd) {
+std::string values_json(map_session_data& sd) {
 	const status_data& st = sd.battle_status;
 	const weapon_data& rw = sd.right_weapon;
 	Rows r;
 	collect(sd, st, r);
 
+	const int32 fastest = pc_maxaspd(&sd) / AMOTION_DIVIDER_PC;  // pc_maxaspd vem na unidade do adelay
+	const int32 aspd_cap = (AMOTION_ZERO_ASPD - fastest) / AMOTION_INTERVAL;
+#ifdef RENEWAL_ASPD
+	const int32 aspd_base = status_base_amotion_pc(&sd, &sd.battle_status);  // classe, arma, AGI e DEX, antes dos bônus
+#else
+	const int32 aspd_base = 0;
+#endif
 	std::ostringstream out;
-	out << "ok|{\"cap\":[";
+	out << "{\"cap\":[";
 	for (int32 i = 0; i < PARAM_MAX; ++i)
 		out << (i ? "," : "") << pc_maxparameter(&sd, static_cast<e_params>(i));
-	out << "],\"aspdmax\":" << (st.amotion <= pc_maxaspd(&sd) ? 1 : 0) << ",\"cast\":[" << status_cast_dex(&sd) * 2 + status_get_int(&sd) << ',' << battle_config.vcast_stat_scale << "],\"hp\":" << st.max_hp << ",\"sp\":" << st.max_sp
+	out << "],\"aspd\":[" << aspd_cap << "," << aspd_base << "],\"aspdmax\":" << (st.amotion <= fastest ? 1 : 0) << ",\"cast\":[" << status_cast_dex(&sd) * 2 + status_get_int(&sd) << ',' << battle_config.vcast_stat_scale << "],\"hp\":" << st.max_hp << ",\"sp\":" << st.max_sp
 		<< ",\"el\":[" << static_cast<int32>(st.rhw.ele) << ',' << static_cast<int32>(st.def_ele) << ',' << static_cast<int32>(st.ele_lv)
 		<< "],\"size\":[" << rw.atkmods[SZ_SMALL] << ',' << rw.atkmods[SZ_MEDIUM] << ',' << rw.atkmods[SZ_BIG] << "],\"rescap\":" << battle_config.max_res_mres_ignored << ",\"rows\":[" << r.out << "]}";
 	return out.str();
+}
+
+/// Os números que a janela recebe por pacote, com os mesmos nomes (WinStats.update).
+std::string packets_json(map_session_data& sd) {
+	const status_data& st = sd.battle_status;
+	const std::pair<const char*, int64> list[] = {
+		{ "atak", pc_leftside_atk(&sd) }, { "atak2", pc_rightside_atk(&sd) }, { "matak", pc_leftside_matk(&sd) }, { "matak2", pc_rightside_matk(&sd) },
+		{ "def", pc_leftside_def(&sd) }, { "def2", pc_rightside_def(&sd) }, { "mdef", pc_leftside_mdef(&sd) }, { "mdef2", pc_rightside_mdef(&sd) },
+		{ "hit", st.hit }, { "flee", st.flee }, { "flee2", st.flee2 / 10 }, { "critical", st.cri / 10 }, { "aspd", (AMOTION_ZERO_ASPD - st.amotion) / AMOTION_INTERVAL },
+		{ "patk", st.patk }, { "smatk", st.smatk }, { "res", st.res }, { "mres", st.mres }, { "hplus", st.hplus }, { "crate", st.crate },
+	};
+	std::string out;
+	for (const auto& [name, value] : list)
+		out += (out.empty() ? "\"" : ",\"") + std::string(name) + "\":" + std::to_string(value);
+	return "{" + out + "}";
 }
 
 void trace_close() {
@@ -336,6 +363,9 @@ std::string from(map_session_data& sd, std::istringstream& in) {
 
 }  // namespace
 
+std::string attributes_snapshot(map_session_data& sd) { return "{\"v\":" + packets_json(sd) + ",\"data\":" + values_json(sd) + "}"; }
+void attributes_quiet(bool on) { g_quiet = on; }
+
 void trace_begin(map_session_data& sd) {
 	if (g_trace.sd != &sd)
 		return;
@@ -362,7 +392,7 @@ void trace_end(map_session_data& sd) {
 }
 
 void attributes_changed(map_session_data& sd) {
-	if (g_trace.sd == &sd)  // recálculo pedido pela própria janela
+	if (g_trace.sd == &sd || g_quiet)  // recálculo pedido pela própria janela
 		return;
 	if (!g_armed.empty() && sd.state.active && sd.fd > 0 && g_armed.erase(sd.status.char_id) > 0)
 		clif_displaymessage(sd.fd, "@@event atributos changed");
@@ -389,7 +419,7 @@ int32 attributes_ui(const int32 fd, map_session_data* sd, const char* message) {
 		ui_reply(fd, req.c_str(), from(*sd, in));
 		return 0;
 	}
-	ui_reply(fd, req.c_str(), get(*sd));
+	ui_reply(fd, req.c_str(), "ok|" + values_json(*sd));
 	g_armed.insert(sd->status.char_id);
 	return 0;
 }
