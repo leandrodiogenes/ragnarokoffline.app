@@ -2,7 +2,7 @@
 //   @questui <req> get -> ok|{"lv":nível,"vars":{"ep16_royal":3},"quests":[[id,estado]]}
 //     vars: só as de WATCHED (quest_guide.cpp) diferentes de 0. estado: 0 inativa, 1 em andamento, 2 concluída.
 //   @questui <req> go <mapa> <x> <y> -> ok|1 e teleporta para uma célula livre com visão do ponto
-// Aviso quando uma variável de WATCHED muda: "@@event quests <variável> <valor>"
+// Avisos: "@@event quests <variável> <valor>" quando uma variável de WATCHED muda, "@@event quests log" quando o registro de quests muda
 
 #ifndef MIDGARD_QUEST_GUIDE_HPP
 #define MIDGARD_QUEST_GUIDE_HPP
@@ -15,6 +15,8 @@ namespace midgard {
 
 /// Chamado pelo pc_setregistry depois de gravar uma variável do personagem.
 void quest_var_changed(map_session_data& sd, const char* name, int64 value);
+/// Chamado pelo quest.cpp depois de criar, trocar, apagar ou concluir uma quest.
+void quest_log_changed(map_session_data& sd);
 int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

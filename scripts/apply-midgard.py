@@ -8,6 +8,7 @@ src/map, então src/map/midgard/*.cpp entra sozinho.
 Projeto: ro-source/docs/midgard/ (DEC-03, DEC-07; tarefa M0-12).
 """
 from pathlib import Path
+import re
 import sys
 
 root, server = map(Path, sys.argv[1:])
@@ -310,6 +311,16 @@ for name, edits in {
             sys.exit(f'{name}: âncora não encontrada ou repetida: {anchor!r}')
         text = text.replace(anchor, block, 1)
     path.write_text(text, encoding='utf-8', newline='\n')
+
+# Guia de Quests: aviso quando o registro de quests muda (criar, trocar, apagar e concluir).
+quest_cpp = server / 'src/map/quest.cpp'
+text = quest_cpp.read_text(encoding='utf-8')
+if 'midgard::quest_log_changed' not in text:
+    text = text.replace('#include "quest.hpp"\n', '#include "quest.hpp"\n#include "midgard/quest_guide.hpp" // Midgard\n', 1)
+    text, found = re.subn(r'(\tif ?\( ?save_settings&CHARSAVE_QUEST ?\)\n\t\tchrif_save\()', r'\tmidgard::quest_log_changed(*sd); // Guia de Quests\n\n\1', text)
+    if found != 4 or text.count('midgard/quest_guide.hpp') != 1:
+        sys.exit(f'quest.cpp: esperava 4 pontos do registro de quests, achei {found}')
+    quest_cpp.write_text(text, encoding='utf-8', newline='\n')
 
 # Observatório (F1): pontos de medição. Só contam; não mudam o resultado de nada.
 obs = '#include "midgard/observatory.hpp" // Midgard\n'

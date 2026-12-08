@@ -7,6 +7,7 @@ import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Client from 'Core/Client.js';
+import DB from 'DB/DBManager.js';
 import Session from 'Engine/SessionStorage.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
 import MiniMap from 'UI/Components/MiniMap/MiniMap.js';
@@ -82,7 +83,7 @@ async function act(work) {
 	try { await work(); } catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
 }
-const go = ({ map, x, y }, near = NEAR[map]) => act(async () => { const to = near || { map, x, y }; await request(`go ${to.map} ${to.x} ${to.y}`); setMessage(near ? `Daqui siga a marca no minimapa.` : '', 'good'); });
+const go = ({ map, x, y, land }, near = NEAR[map]) => act(async () => { const to = near || { map, x: land?.[0] ?? x, y: land?.[1] ?? y }; await request(`go ${to.map} ${to.x} ${to.y}`); setMessage(near ? `Daqui siga a marca no minimapa.` : '', 'good'); });
 /** Vai ao mapa e liga o Auto Caça só nos alvos. */
 const hunt = ([map, mobs]) => act(async () => {
 	const r = String(await ask('botui', `cacada 2 ${map} -1 ${mobs.join(',')}`, 6000));
@@ -95,7 +96,7 @@ const owned = id => (Inventory.getUI()?.list || []).reduce((n, item) => n + (ite
 const lands = {}, loading = new Map();
 /** Terreno do mapa: tamanho, áreas ligadas e planta. */
 function loadLand(map) {
-	if (!loading.has(map)) loading.set(map, new Promise(resolve => Client.loadFile(`data/${map}.gat`, gat => {
+	if (!loading.has(map)) loading.set(map, new Promise(resolve => Client.loadFile(`data/${DB.mapalias[`${map}.gat`] || `${map}.gat`}`, gat => {
 		lands[map] = areas(gat.width, gat.height, i => gat.cells[i * 5 + 4] & WALKABLE);
 		resolve(lands[map]);
 	}, () => { loading.delete(map); resolve(null); })));
@@ -108,11 +109,12 @@ function stops(s) {
 	if (!pos) return [];
 	if (!LINKED.has(s.map)) return s.map === map ? targets : [];
 	if (!LINKED.has(map)) return [];
+	const same = s.map === map ? targets : [];
 	const missing = [...LINKED].filter(m => !lands[m]);
 	if (missing.length) { missing.forEach(loadLand); return []; }
 	const from = { map, x: Math.round(pos[0]), y: Math.round(pos[1]) }, out = new Map();
 	for (const t of targets) { const stop = nextStop(from, t, state, lands); if (stop) out.set(`${stop.x},${stop.y}`, stop); }
-	return [...out.values()];
+	return out.size ? [...out.values()] : same;   // sem caminho conhecido: mostra o alvo
 }
 function showMarks(list) {
 	const mini = MiniMap.getUI?.();
@@ -134,7 +136,8 @@ function tick() {
 function actions(s) {
 	const out = [btn(NEAR[s.map] ? 'Ir até perto' : 'Ir', () => go(s), 'go')];
 	out[0].title = NEAR[s.map] ? `O mapa não aceita teleporte. Leva até ${NEAR[s.map].name}` : `${mapName(s.map)} ${s.x},${s.y}`;
-	if (s.need?.[3]) out.push(btn('Auto Caça', () => hunt(s.need[3])));
+	const prey = s.hunt || s.need?.[3];
+	if (prey) out.push(btn('Auto Caça', () => hunt(prey)));
 	return out;
 }
 function drawBoard(list = []) {
@@ -234,7 +237,7 @@ function drawEpisodes() {
 }
 function drawGoals() {
 	const rows = GOALS.map(g => {
-		const left = EPISODES.slice(0, g.until + 1).filter(e => !e.done(state)), price = left.reduce((n, e) => n + (e.skip || 0), 0), row = el('div', `gq-goal${prefs.goal === g.id ? ' on' : ''}`), text = el('div'), foot = el('div', 'gq-acts');
+		const left = g.ready?.(state) ? [] : EPISODES.slice(0, g.until + 1).filter(e => !e.done(state)), price = left.reduce((n, e) => n + (e.skip || 0), 0), row = el('div', `gq-goal${prefs.goal === g.id ? ' on' : ''}`), text = el('div'), foot = el('div', 'gq-acts');
 		text.append(el('b', '', g.name), el('p', '', left.length ? `Falta: ${left.map(e => e.name).join(', ')}.` : `Liberado. ${g.after}`));
 		if (price) text.append(el('p', 'gq-dim', `Pulando com tickets da Valkyrie: ${price} milhões de zeny${left[0].skip ? '' : ', depois do Novo Mundo'}.`));
 		if (left.length) foot.append(btn(prefs.goal === g.id ? 'Seguindo' : 'Seguir', () => { prefs.goal = g.id; prefs.tab = 'episodes'; prefs.save?.(); pick = { episode: now.episode, step: Math.max(0, now.step) }; draw(); }, 'go'));

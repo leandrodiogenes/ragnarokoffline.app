@@ -1,18 +1,21 @@
 /**
  * Guia de Quests: episódios, passos e passagens. Sem imports do client: scripts/midgard/test-guia.mjs roda isto no Node.
- * Cada passo foi lido do script do servidor (npc/quests/quests_13_1.txt e npc/re/quests/quests_16_1.txt).
+ * Cada passo foi lido do script do servidor (npc/quests/quests_13_1.txt e npc/re/quests/quests_16_1, 16_2 e 17_1).
  *
- * Passo: { at: valor da variável da história em que ele é o atual, title, text, map, x, y,
+ * Passo: { at: valor da variável da história em que ele começa, ou função(estado) que diz se já começou; title, text, map, x, y,
+ *          land: ponto onde o Ir deixa (NPC que só aparece ao pisar ali), hunt: mapa e monstros para o Auto Caça,
  *          need: [item, quantidade, dica, mapa e monstros para o Auto Caça], list: [[nome, x, y, feito(estado)]], inst: aviso da instância }
  * Estado (servidor, quest_guide.hpp): { lv, vars, quests: Map(id -> 0|1|2) }.
  */
 const step = (at, title, text, map, x, y, extra) => ({ at, title, text, map, x, y, ...extra });
 const done = (s, id) => s.quests.get(id) === 2, v = (s, name) => s.vars[name] || 0;
 
+const BASE_DOOR = { map: 'einbech', x: 215, y: 80, name: 'a porta da base, em Einbech' }, SWAT = { map: 'ein_fild04', x: 284, y: 332, name: 'Rookie, em ein_fild04' };
 const CASTLE = { map: 'prontera', x: 156, y: 327, name: 'o portão do castelo' };
 /** Mapa que não aceita teleporte -> de onde seguir a pé. */
 export const NEAR = {
 	prt_cas: CASTLE, prt_cas_q: CASTLE, prt_lib: CASTLE, prt_lib_q: CASTLE, prt_q: CASTLE, prt_pri00: CASTLE,
+	rebel_in: BASE_DOOR, que_swat: SWAT, slabw01: SWAT,
 	moc_fild22b: { map: 'moc_fild20', x: 349, y: 179, name: 'o Rift Guard, em moc_fild20' }
 };
 
@@ -46,6 +49,13 @@ export const WARPS = [
 	['prt_lib_q', 91, 85, 'prt_lib', 88, 80, 'Fale com Nillem e aceite voltar.', story(22, 22)],
 	['prt_lib_q', 9, 25, 'prt_q', 155, 354, '', story(21)], ['prt_q', 155, 358, 'prt_lib_q', 89, 43],
 	['prt_q', 157, 334, 'prt_lib', 88, 80, 'Fale com Nillem e escolha voltar ao seu tempo.', story(22, 22)],
+	['einbech', 215, 84, 'rebel_in', 21, 41, 'A porta da base é a parede marcada em rosa no minimapa.', s => v(s, 'terra_gloria_main') >= 14], ['rebel_in', 18, 43, 'einbech', 215, 80],
+	['rebel_in', 21, 45, 'rebel_in', 40, 43, 'Fale com Lazy.', s => v(s, 'terra_gloria_main') === 14], ['rebel_in', 27, 45, 'rebel_in', 40, 43, 'Fale com Eri para entrar.', s => v(s, 'terra_gloria_main') >= 15],
+	['rebel_in', 34, 43, 'rebel_in', 21, 41], ['rebel_in', 88, 80, 'rebel_in', 209, 82], ['rebel_in', 209, 77, 'rebel_in', 87, 75], ['rebel_in', 155, 84, 'rebel_in', 119, 41],
+	['rebel_in', 126, 41, 'rebel_in', 158, 83, 'Entre na sala das senhoras, pela porta entre os guardas.', s => v(s, 'terra_gloria_lady_part') > 0 && ![8, 9].includes(v(s, 'terra_gloria_lady_part'))],
+	['rebel_in', 177, 30, 'rebel_in', 68, 76, 'Fale com Sorita para sair da sala de espera.'],
+	['ein_fild04', 284, 332, 'que_swat', 155, 50, 'Fale com Rookie e aceite entrar na base militar.', s => v(s, 'terra_gloria_main') >= 20],
+	['que_swat', 155, 61, 'slabw01', 14, 88], ['slabw01', 10, 88, 'que_swat', 155, 58], ['que_swat', 150, 58, 'ein_fild04', 279, 339, 'Fale com Rookie e escolha sair.', s => v(s, 'terra_gloria_main') >= 23],
 	['moc_fild20', 349, 179, 'moc_fild22b', 38, 195, 'Fale com o Rift Guard e aceite entrar.', s => v(s, 'ep13_ryu') > 19]
 ];
 
@@ -104,22 +114,121 @@ const ROYAL = [
 	step(23, 'Fale com Friedrich Heine', 'Fim do episódio. Ele também libera Bijou para repetir todo dia.', Q, 21, 83)
 ];
 
+// ---------------------------------------------------------------- 16.2 (npc/re/quests/quests_16_2.txt e instâncias)
+const BASE = 'rebel_in', tg = s => v(s, 'terra_gloria_main'), lady = s => v(s, 'terra_gloria_lady_part');
+/** Na base rebelde (terra_gloria_main 16) a ordem é Elena e depois a conversa com os líderes, contada em terra_gloria_lady_part. */
+const leaders = n => s => tg(s) > 16 || (tg(s) === 16 && done(s, 14602) && lady(s) >= n);
+const TERRA = [
+	step(0, 'Fale com Nihil no seu quarto do castelo', 'É o mesmo quarto do 16.1. Ele aparece quando você entra.', Q, 21, 39),
+	step(1, 'Fale com Spica', 'Ela está no mesmo quarto.', Q, 23, 36),
+	step(2, 'Fale com Nihil de novo', 'Ele te manda atrás de Bruno, em Lighthalzen.', Q, 21, 39),
+	step(3, 'Encontre Crux no aeroporto de Lighthalzen', 'Ele conta onde procurar.', 'lhz_airport', 189, 39),
+	step(4, 'Procure Bruno no norte da cidade', 'Não há NPC: pise no ponto marcado e a cena começa sozinha.', 'lighthalzen', 186, 293, { land: [186, 293] }),
+	step(5, 'Pegue Bruno na favela', 'Fale com ele e derrote o mercenário que aparece.', 'lighthalzen', 309, 263),
+	step(6, 'Volte a Nihil', 'Ele está no seu quarto do castelo.', Q, 21, 39),
+	step(7, 'Encontre Crux no aeroporto de Juno', 'Ele vai te levar a Lighthalzen.', 'y_airport', 168, 41),
+	step(8, 'Fale com Philopontess no hotel', 'Ele aparece quando você entra no quarto do hotel de Lighthalzen.', 'lhz_in02', 239, 148, { land: [238, 150] }),
+	step(9, 'Fale com o Unusual person', 'É Lazy, na estação de trem de Einbroch.', 'einbroch', 239, 269),
+	step(10, 'Siga Lazy até o buraco', 'Ele espera ao lado de um buraco pequeno na estação. Use o buraco para ir a Einbech.', 'einbroch', 270, 267),
+	step(11, 'Fale com Lazy em Einbech', 'Ele está perto de onde você chega.', 'einbech', 46, 208),
+	step(12, 'Siga o rastro em Einbech', 'Lazy aparece quando você passa pelo caminho. Siga até a marca.', 'einbech', 76, 131, { land: [94, 127] }),
+	step(13, 'Vá ao canto sudeste de Einbech', 'Lazy aparece quando você chega perto.', 'einbech', 217, 82, { land: [200, 79] }),
+	step(14, 'Entre na base rebelde e fale com Lazy', 'A porta é a parede ao lado dele, em 215,84.', BASE, 21, 45),
+	step(15, 'Tome o chá com Lazy', 'Siga pelo corredor até o salão.', BASE, 86, 61),
+	step(16, 'Convença Elena', 'Aceite lutar, vá à sala de espera e entre na sala de Ivan. Você tem 2 minutos para vencer. Depois fale com ela de novo. Sacerdotes podem insistir na conversa, sem luta.', BASE, 70, 78),
+	step(leaders(0), 'Fale com o líder Rupert', 'Ele está no segundo andar.', BASE, 122, 71),
+	step(leaders(1), 'Passe pelos guardas das senhoras', 'Diga que Rookie te mandou e, no fim, escolha "Shout at him".', BASE, 125, 44),
+	step(leaders(2), 'Fale com Dien', 'Ela está na sala das senhoras.', BASE, 164, 88),
+	step(leaders(3), 'Fale com Dien outra vez', 'Ela passa a te apoiar.', BASE, 164, 88),
+	step(leaders(4), 'Convença Est', 'Ela é a Special Force commander.', BASE, 210, 89),
+	step(leaders(5), 'Volte a Rupert', 'Conte que você tem apoio.', BASE, 122, 71),
+	step(leaders(6), 'Fale com o Rebellion Guard leader', 'Ele está ao lado de Rupert. Se não aparecer, fale com Rupert.', BASE, 119, 68),
+	step(leaders(7), 'Fale com Rupert', 'Ele está ao lado.', BASE, 122, 71),
+	step(leaders(8), 'Fale com Dien, ao lado de Rupert', 'Se ela não aparecer, fale com Rupert.', BASE, 121, 69),
+	step(leaders(9), 'Feche o acordo com Rupert', 'É a última conversa com os líderes.', BASE, 122, 71),
+	step(leaders(10), 'Conte a Lazy que deu certo', 'Ele continua no salão.', BASE, 86, 61),
+	step(17, 'Fale com o Rebellion Squadder', 'Ele fica no corredor de entrada e pode te levar até a saída.', BASE, 65, 46),
+	step(18, 'Encontre Nihil no hotel de Einbroch', 'Ele aparece quando você entra no quarto.', 'ein_in01', 269, 285, { land: [273, 275] }),
+	step(19, 'Tome a base dos Heart Hunters', 'Fale com Julian para criar a instância e entre pelo Striker Unit Commander, ao lado.', 'ein_fild04', 281, 337, { inst: 'Instância com o MVP Heart Hunter Ebel, nível 110. Precisa de um grupo com você como líder.' }),
+	step(20, 'Encontre Rookie no laboratório', 'Ele está no fim do corredor do laboratório Werner.', 'slabw01', 236, 91),
+	step(21, 'Entre na sala central', 'Fale com Rookie para criar a instância e entre pelo portal em 246,88.', 'slabw01', 236, 91, { inst: 'Instância com o MVP Pet Child, nível 120. Precisa de um grupo com você como líder.' }),
+	step(22, 'Leve a Star of Blessing a Nihil', 'Ele está no hotel de Einbroch. Não guarde nem venda a estrela.', 'ein_in01', 269, 285, { land: [273, 275] }),
+	step(23, 'Fale com Skia no castelo', 'Ela está no seu quarto.', Q, 18, 37),
+	step(24, 'Fale com Philopontess na base militar', 'Rookie, em ein_fild04, te leva até lá. Fim do episódio.', 'que_swat', 145, 57)
+];
+
+// ---------------------------------------------------------------- 17.1 (npc/re/quests/quests_17_1.txt): anda por quests, não por uma variável
+const PUB = 'pub_cat', R = 'sp_rudus', COR = 'sp_cor', LH = 'lighthalzen', ROOM = { land: [150, 105] }, TABLE = { land: [107, 65] }, CAMP = { land: [160, 84] };
+const has = (...ids) => s => ids.some(id => s.quests.get(id) > 0), fin = id => s => done(s, id);
+const ILLUSION = [
+	step(s => tg(s) >= 25, 'Fale com Nihil no seu quarto do castelo', 'Ele aparece quando você entra.', Q, 21, 39),
+	step(s => tg(s) >= 26, 'Fale com Philofontes no bar Cat on a Bullet', 'O bar fica em Einbroch. Ele está no fundo.', PUB, 93, 105),
+	step(has(7851), 'Fale com Elena em Rudus', 'É a nova área de operações.', R, 184, 360),
+	step(has(7852), 'Fale com Rookie perto do muro', 'Ele pede para investigar os arredores.', R, 193, 284),
+	step(has(7853), 'Investigue os 3 pontos do muro', 'Clique no NPC ou no buraco de cada ponto.', R, 304, 266, { list: [['Muro na ferrovia', 304, 266, has(7854)], ['Torre de vigia', 122, 286, has(7855)], ['Buraco pequeno', 27, 300, has(7856)]] }),
+	step(has(7857), 'Conte a Rookie o que você viu', 'Ele continua perto do muro.', R, 193, 284),
+	step(has(7858), 'Mate 10 Dolor, 10 Venenum e 10 Twin Caput', 'Todos ficam em Rudus. Depois fale com Elena, no ponto marcado.', R, 184, 360, { hunt: [R, [20361, 20363, 20365]] }),
+	step(has(7859), 'Conte a Philofontes no bar', 'Ele te leva à sala secreta.', PUB, 93, 105),
+	step(has(7860), 'Fale com Philofontes na sala secreta', 'Se você saiu, o Retired Rebellion, em 104,106, te leva de volta.', PUB, 160, 102, ROOM),
+	step(fin(7860), 'Fale com o Middle-Aged Man', 'Ele está na mesma sala.', PUB, 163, 102, ROOM),
+	step(has(7861), 'Fale com o Republic Guard', 'Ele está em frente ao laboratório de Lighthalzen.', LH, 56, 270),
+	step(has(7862), 'Retome o laboratório Regenschirm', 'Fale com Oscar para criar a instância e entrar. Siga até o fim.', LH, 55, 278, { inst: 'Precisa de um grupo com você como líder. Pode ser só você.' }),
+	step(fin(7862), 'Volte a Philofontes no bar', 'Ele te manda falar com Lazy.', PUB, 93, 105),
+	step(has(7864), 'Fale com Lazy no bar', 'Ele aparece quando você chega perto da mesa.', PUB, 106, 69, TABLE),
+	step(has(17000), 'Fale com Lazy na outra mesa', 'Ele mudou de lugar, ali perto.', PUB, 105, 58, TABLE),
+	step(has(17001), 'Fale com Kaya Tos', 'Ele está na primeira mesa.', PUB, 109, 71, TABLE),
+	step(has(17002), 'Volte a Lazy', 'Ele está na segunda mesa.', PUB, 105, 58, TABLE),
+	step(has(17003), 'Encontre Lazy em Einbroch', 'Ele está no lado oeste da cidade.', 'einbroch', 42, 208),
+	step(has(17004), 'Encontre Lazy em Lighthalzen', 'Ele está no centro da cidade.', LH, 259, 215),
+	step(has(17005), 'Encontre Lazy na favela de Lighthalzen', 'Ele está no leste da cidade.', LH, 336, 266),
+	step(has(17006), 'Encontre Lazy em frente à Rekenber', 'Ele está no oeste da cidade.', LH, 108, 163),
+	step(has(17007), 'Fale com a Staff da Rekenber', 'É o prédio da empresa, em Lighthalzen.', W, 107, 137),
+	step(has(17008), 'Fale com o segundo Staff', 'Ele está em outra sala do prédio.', W, 163, 258),
+	step(has(17009), 'Fale com o Laboratory Staff', 'Ele está dentro do Regenschirm.', 'rgsr_in', 161, 85),
+	step(has(17010), 'Fale com o Staff do arquivo', 'Também no Regenschirm.', 'rgsr_in', 12, 46),
+	step(has(17011), 'Fale com o Secretary', 'De volta ao prédio da Rekenber.', W, 80, 210),
+	step(has(17012), 'Fale com o último Staff', 'Também na Rekenber.', W, 32, 264),
+	step(has(17013), 'Encontre Kaya Tos no campo', 'Ele aparece quando você chega perto.', 'ein_fild01', 95, 146, { land: [91, 133] }),
+	step(has(17014), 'Conte tudo a Philofontes no bar', 'Ele prepara a segunda operação.', PUB, 93, 105),
+	step(has(7865), 'Fale com o Rebellion Crew na mina', 'A mina abandonada fica em ein_fild03.', 'ein_fild03', 278, 269),
+	step(has(11596), 'Investigue o primeiro ponto', 'Não há NPC: pise no ponto marcado.', 'ein_fild03', 347, 219, { land: [347, 219] }),
+	step(has(11597), 'Investigue o segundo ponto', 'Pise no ponto marcado.', 'ein_fild03', 268, 207, { land: [268, 207] }),
+	step(has(11598), 'Investigue o terceiro ponto', 'Pise no ponto marcado.', 'ein_fild03', 218, 266, { land: [218, 266] }),
+	step(has(11599), 'Volte ao Rebellion Crew', 'Escolha "I\'m going inside".', 'ein_fild03', 278, 269),
+	step(has(11600), 'Entre na mina', 'Fale com o Rebellion Crew: "Open the gate" e depois "Go inside". Siga até falar com Dien no fim.', 'ein_fild03', 278, 269, { inst: 'Instância Sealed OS. Precisa de um grupo com você como líder.' }),
+	step(has(11601), 'Fale com o Rebellion Crew na base', 'É a base escondida em Einbech.', BASE, 68, 41),
+	step(has(11602), 'Pegue o amuleto no quarto de Dien', 'Clique na caixa de enfeites, na sala das senhoras.', BASE, 161, 91),
+	step(has(11603), 'Entregue o amuleto a Dien', 'Ela está em Os e te leva a Cor. A partir daqui o Miguel fica liberado.', 'sp_os', 252, 359),
+	step(fin(11603), 'Fale com a Advance Squad em Cor', 'Se você quer só o Miguel, veja a aba Objetivos: ele já está liberado.', COR, 168, 81),
+	step(has(17015), 'Fale com Kaya', 'Ele está no mesmo grupo.', COR, 165, 79, CAMP),
+	step(has(17016), 'Fale com Tes', 'Ele está no mesmo grupo.', COR, 166, 81, CAMP),
+	step(has(17017), 'Fale com Tes no acampamento', 'Ele foi para o lado oeste de Cor.', COR, 122, 141),
+	step(has(17018), 'Fale com Aas', 'Ela está ao lado. Se não aparecer, fale com Tes.', COR, 135, 147),
+	step(has(17019), 'Fale com Elena', 'Ela procura o pesquisador que fugiu.', COR, 110, 130),
+	step(has(16353), 'Siga Elena', 'Ela está no local da explosão.', COR, 180, 169),
+	step(has(16354), 'Capture Elyumina', 'Fale com Elena para criar a instância e entrar. Resolva as duas caixas e derrote EL1-A17T.', COR, 180, 169, { inst: 'Instância com o MVP EL1-A17T, nível 118. Precisa de um grupo com você como líder.' }),
+	step(has(16357), 'Volte a Elena', 'Conte que deu certo.', COR, 180, 169),
+	step(has(16358), 'Fale com Goni', 'Ele está na tenda do interrogatório.', COR, 136, 210),
+	step(has(16359), 'Fale com Rookie', 'Ele está na mesma tenda. Se não aparecer, fale com Goni.', COR, 135, 216),
+	step(has(16360), 'Encontre Rookie na entrada da mansão', 'Fim do episódio.', COR, 255, 285)
+];
+
 /** skip: preço, em milhões de zeny, do ticket da Valkyrie (mod standart-npc) que pula a história. */
 export const EPISODES = [
 	{ id: 'new', name: 'Novo Mundo', info: 'Nível 70. Libera o 16.1', level: 70, steps: NEW_WORLD, at: s => v(s, 'ep13_ryu'), done: s => v(s, 'ep13_ryu') >= 100 || v(s, 'ep13_start') >= 100 },
 	{ id: '16.1', name: '16.1 Banquete Real', info: 'Nível 100. MVP Bijou', level: 100, skip: 4, steps: ROYAL, at: s => v(s, 'ep16_royal'), done: s => v(s, 'ep16_royal') >= 24 },
-	{ id: '16.2', name: '16.2 Terra Gloria', info: 'MVPs Ebel e Pet Child', skip: 4, done: s => v(s, 'terra_gloria_main') >= 25 },
-	{ id: '17.1', name: '17.1 Illusion', info: 'MVPs Miguel e EL1-A17T', skip: 5, done: s => done(s, 16360) && done(s, 11603) },
+	{ id: '16.2', name: '16.2 Terra Gloria', info: 'MVPs Ebel e Pet Child', skip: 4, steps: TERRA, at: tg, done: s => v(s, 'terra_gloria_main') >= 25 },
+	{ id: '17.1', name: '17.1 Illusion', info: 'MVPs Miguel e EL1-A17T', skip: 5, steps: ILLUSION, done: s => done(s, 16360) && done(s, 11603) },
 	{ id: '17.2', name: '17.2 Legado do Sábio', info: 'MVPs Red Pepper e Sweety', skip: 5, done: s => v(s, 'ep17_2_main') >= 36 },
 	{ id: '18', name: '18 Direction of Prayer', info: 'MVPs Schulang e Freyja', skip: 6, done: s => v(s, 'ep18_main') >= 57 },
 	{ id: '19', name: '19 Issgard', info: 'Nível 200. MVP Juncea', level: 200, skip: 7, done: s => v(s, 'ep19_main') >= 100 }
 ];
 export const VALKYRIE = { map: P, x: 128, y: 193 };
-/** Objetivos: até qual episódio (inclusive) e o que fazer depois. */
+/** Objetivos: até qual episódio (inclusive), o que fazer depois e, se libera antes do fim dele, ready(estado). */
 export const GOALS = [
 	{ id: 'bijou', name: 'Enfrentar a Bijou', until: 1, after: 'Fale com Friedrich Heine no castelo, uma vez por dia, e depois com Nillem.' },
-	{ id: 'ebel', name: 'Enfrentar Heart Hunter Ebel', until: 2, after: 'Fale com Julian, em ein_fild04 281,337.', go: ['ein_fild04', 281, 337] },
-	{ id: 'miguel', name: 'Enfrentar o Miguel', until: 3, after: 'Fale com Est, em sp_cor 163,56, e entre em grupo. Depois repita com o Operation Officer, ao lado.', go: ['sp_cor', 163, 56] }
+	{ id: 'ebel', name: 'Enfrentar Heart Hunter Ebel', until: 2, ready: s => v(s, 'terra_gloria_main') >= 20, after: 'Fale com Julian, em ein_fild04 281,337.', go: ['ein_fild04', 281, 337] },
+	{ id: 'miguel', name: 'Enfrentar o Miguel', until: 3, ready: s => done(s, 11603), after: 'Fale com Est, em sp_cor 163,56, e entre em grupo. Depois repita com o Operation Officer, ao lado.', go: ['sp_cor', 162, 56] }
 ];
 
 /** Episódio e passo atuais: o primeiro não concluído. step -1 = passos ainda não montados; episode -1 = tudo feito. */
@@ -128,8 +237,8 @@ export function current(state) {
 	if (episode < 0) return { episode, step: -1 };
 	const { steps, at } = EPISODES[episode];
 	if (!steps) return { episode, step: -1 };
-	const value = at(state), found = steps.findIndex(s => s.at >= value);
-	return { episode, step: found < 0 ? steps.length - 1 : found };
+	const value = at?.(state) ?? 0, found = steps.findLastIndex(s => typeof s.at === 'function' ? s.at(state) : s.at <= value);
+	return { episode, step: Math.max(0, found) };
 }
 /** Pontos do passo: os da lista que faltam ou, sem lista pendente, o próprio alvo. */
 export function points(s, state) {

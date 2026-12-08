@@ -23,7 +23,7 @@ namespace {
 
 constexpr int32 REACH = 4;  ///< distância máxima do ponto ao teleportar
 /// Variáveis de história que a janela acompanha, do Novo Mundo ao episódio 19.
-constexpr const char* WATCHED[] = { "ep13_ryu", "ep13_start", "ep16_royal", "ep16_wal", "ep16_wig", "ep16_lug", "ep16_gaobs", "terra_gloria_main", "ep17_2_main", "ep18_main", "ep19_main" };
+constexpr const char* WATCHED[] = { "ep13_ryu", "ep13_start", "ep16_royal", "ep16_wal", "ep16_wig", "ep16_lug", "ep16_gaobs", "terra_gloria_main", "terra_gloria_lady_part", "ep17_2_main", "ep18_main", "ep19_main" };
 
 std::string progress(map_session_data* sd) {
 	std::string vars, quests;
@@ -56,6 +56,11 @@ void quest_var_changed(map_session_data& sd, const char* name, int64 value) {
 	if (sd.fd <= 0 || !sd.state.active || !std::any_of(std::begin(WATCHED), std::end(WATCHED), [name](const char* w) { return std::strcmp(w, name) == 0; }))
 		return;
 	clif_displaymessage(sd.fd, ("@@event quests " + std::string(name) + " " + std::to_string(value)).c_str());
+}
+
+void quest_log_changed(map_session_data& sd) {
+	if (sd.fd > 0 && sd.state.active && !population_engine_is_population_pc(sd.id))
+		clif_displaymessage(sd.fd, "@@event quests log");
 }
 
 int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message) {
