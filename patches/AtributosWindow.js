@@ -188,7 +188,13 @@ let tabs = {};
 const rowOf = key => { const s = [...BASE, ...TRAITS].find(x => x.key === key); return s ? statRowOf(s, v) : Object.values(tabs).flat().flatMap(c => c.rows || []).find(r => r.key === key); };
 function sourceNode(s) {
 	const box = el('div', 'at-source'), text = el('div', 'at-text');
-	if (s.item && globalThis.__itemSlot) box.append(globalThis.__itemSlot.create(worn(s.index, s.item) || s.item, { count: 0 }));
+	// Conjunto: uma fileira com todas as peças, para não parecer que o bônus é só da primeira.
+	if (s.set && globalThis.__itemSlot) {
+		const row = el('div', 'at-set');
+		row.append(...s.set.map(id => globalThis.__itemSlot.create(id, { count: 0 })));
+		box.classList.add('wrap');
+		box.append(row);
+	} else if (s.item && globalThis.__itemSlot) box.append(globalThis.__itemSlot.create(worn(s.index, s.item) || s.item, { count: 0 }));
 	text.append(s.title, el('small', '', s.note));
 	box.append(text, el('b', '', s.value));
 	return box;

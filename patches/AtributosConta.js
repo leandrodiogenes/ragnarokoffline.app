@@ -83,7 +83,7 @@ export function sourcesOf(from, list, itemName, skillName, powerName) {
 			7: ['Coleção de itens', 'Álbum'], 8: ['Efeito temporário', 'Item usado ou bônus por tempo'], 9: name === 'power' ? [powerName(ids[0]), 'Poder do Legado'] : [MIDGARD[name] || name, 'Midgard'],
 			10: ['Habilidades', 'Passivas'], 11: ['Pet', 'Bônus do pet']
 		}[kind] || ['Outros', ''];
-		return { title, note, value: from.text(value), item, index: slot, n: value };
+		return { title, note, value: from.text(value), item, index: slot, n: value, ...(kind === 4 ? { set: ids } : {}) };
 	}).sort((a, b) => Math.abs(b.n) - Math.abs(a.n));
 	const rest = from.raw === undefined ? 0 : from.raw - out.reduce((sum, r) => sum + r.n, 0);
 	if (rest) out.push({ title: 'Classe, habilidades e buffs', note: 'O que não vem de itens', value: from.text(rest), item: 0, index: 0, n: rest });
