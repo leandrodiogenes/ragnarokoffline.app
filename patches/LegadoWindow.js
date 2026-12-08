@@ -119,7 +119,6 @@ function openView(i) {
 
 // ---------------------------------------------------------------- desenho
 const rankOf = level => data.lv.filter(n => level >= n).length;
-const bonusText = ([, , , , name, unit = ''], value) => `${name} +${value}${unit}`;
 /** Soma dos bônus da conta, juntando caminhos que dão o mesmo atributo. */
 function totals() {
 	const sum = new Map();
@@ -129,31 +128,36 @@ function totals() {
 	});
 	return [...sum].map(([name, { value, unit }]) => `${name} +${value}${unit}`).join(', ');
 }
-/** Linha de efeito do cartão: rótulo e texto em altura fixa, para os cartões ficarem alinhados. */
-function effect(label, text, on) {
-	const line = el('div', `lg-effect${on ? ' now' : ''}`);
-	line.title = `${label}: ${text}`;
-	line.append(el('small', '', label), el('span', '', text));
-	return line;
-}
-function card(path, i) {
-	const [level, who] = data.paths[i], rank = rankOf(level), next = data.lv[rank], from = rank ? data.lv[rank - 1] : 0, values = data.bonus[i], power = data.power[i], on = data.pon[i], [powerName, powerText] = POWERS[i];
-	const box = el('div', `lg-card${rank || own(i).length ? '' : ' none'}${data.mine === i ? ' mine' : ''}`), steps = el('div', 'lg-steps'), bar = el('div', 'lg-bar'), fill = el('i');
-	data.lv.forEach((need, r) => {
-		const s = el('span', rank > r ? `r${r + 1}` : '', RANKS[r + 1]);
-		s.title = `Rank ${RANKS[r + 1]}, no nível ${need}\n${values[r] ? bonusText(path, values[r]) : 'Sem atributo'}\n${powerName}: ${powerText(power[r])}\n${fmt(data.dust[r])} Dust`;
-		steps.append(s);
-	});
+/** Cartão: personagem à esquerda; à direita, o que cada rank dá. A cor do rank é a da classe r1 a r5 (D a S). */
+function card(i) {
+	const path = PATHS[i], [level, who] = data.paths[i], rank = rankOf(level), next = data.lv[rank], from = rank ? data.lv[rank - 1] : 0, [powerName, , , what, column, short] = POWERS[i], on = data.pon[i];
+	const box = el('div', `lg-card r${rank}${data.mine === i ? ' mine' : ''}${rank || own(i).length ? '' : ' none'}`), left = el('div', 'lg-who'), right = el('div', 'lg-gain'), bar = el('div', 'lg-bar'), fill = el('i');
 	fill.style.width = `${next ? Math.max(0, Math.min(100, (level - from) / (next - from) * 100)) : 100}%`;
+	bar.className = `lg-bar r${Math.min(RANKS.length - 1, rank + 1)}`;
 	bar.append(fill);
-	const now = values[rank - 1] || 0, first = values.find(Boolean), title = el('b', 'lg-name', path[0]), line = el('small', 'lg-line', path[3]);
-	title.title = path[0]; line.title = path[3];
-	box.append(figure(i), title, line, steps,
-		effect('Atributo', now ? bonusText(path, now) : `${bonusText(path, first)} no rank ${RANKS[values.indexOf(first) + 1]}`, now),
-		effect(powerName, !on ? 'Desligado' : powerText(power[Math.max(0, rank - 1)]), rank && on),
-		el('small', 'lg-line', level ? `${who}, nível ${level}` : 'Nenhum personagem'), el('small', 'lg-line', next ? `Rank ${RANKS[rank + 1]} no nível ${next}` : 'Rank máximo'), bar);
-	if (data.mine === i) box.title = 'Caminho deste personagem';
+	const gap = next - level, left1 = el('small', 'lg-line', level ? `${who}, nível ${level}` : path[3]);
+	left1.title = path[3];
+	left.append(figure(i), el('b', 'lg-name', path[0]), left1, bar, el('small', 'lg-line', !next ? 'Rank máximo' : !level ? `Rank D no nível ${next}` : `${gap === 1 ? 'Falta 1 nível' : `Faltam ${gap} níveis`} para o ${RANKS[rank + 1]}`));
+	const power = el('p', 'lg-power'), table = el('table'), head = el('tr');
+	power.append(el('b', '', powerName), on ? `: ${what}` : ': desligado no Configurar');
+	power.title = power.textContent;
+	head.append(...['Rank', 'Nível', path[4][0].toUpperCase() + path[4].slice(1), column, 'Dust'].map(text => el('th', '', text)));
+	table.append(head, ...data.lv.map((need, r) => {
+		const row = el('tr', `r${r + 1} ${r + 1 === rank ? 'now' : r < rank ? 'past' : r === rank ? 'next' : 'far'}`), value = data.bonus[i][r], tag = r + 1 === rank ? 'Atual' : r === rank ? 'Próximo' : '';
+		const badge = el('td');
+		badge.append(el('span', 'lg-rank', RANKS[r + 1]), el('small', '', tag));
+		row.append(badge, ...[need, value ? `+${value}${path[5] || ''}` : '-', on ? short(data.power[i][r]) : '-', `${fmt(data.dust[r])}${r < rank ? ' ✓' : ''}`].map(text => el('td', '', String(text))));
+		if (r < rank) row.lastChild.title = data.paths[i][2] > r ? 'Dust já recebido' : 'Dust a receber no botão do topo';
+		return row;
+	}));
+	right.append(power, table);
+	box.append(left, right);
 	return box;
+}
+/** Primeiro as classes em que você já tem nível, da mais perto do próximo rank para a mais longe. */
+function order() {
+	const gap = i => { const [level] = data.paths[i], next = data.lv[rankOf(level)]; return level ? next ? next - level : 1000 : 2000; };
+	return PATHS.map((_, i) => i).sort((a, b) => gap(a) - gap(b) || a - b);
 }
 function draw() {
 	const onBoard = prefs.tab === 'board';
@@ -170,7 +174,7 @@ function draw() {
 	$('.lg-admin').hidden = !data.admin;
 	figures = [];
 	const grid = $('.lg-grid'), top = grid.scrollTop;
-	grid.replaceChildren(...PATHS.map(card));
+	grid.replaceChildren(...order().map(card));
 	grid.scrollTop = top;
 }
 
