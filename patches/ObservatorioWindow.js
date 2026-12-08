@@ -25,7 +25,7 @@ const KINDS = {
 const NPCS = { CompanionLife: 'Serviços de companion', CashPointRewards: 'Recompensas de cash', cacadas_ctrl: 'Caçadas', AffixWorkshopController: 'Oficina de Afixos', SeloIndestrutivel: 'Selo de Indestrutibilidade', mercado_ctrl: 'Mercado Central', MidgardKit39: 'Kit de teste',
 	'forge:refine': 'Forja: refino', 'forge:grade': 'Forja: grade', 'forge:enchant': 'Forja: encantamento', 'forge:official': 'Forja: encantamento oficial', 'forge:buy': 'Forja: compra de materiais' };
 // Oficinas: origem do Dust e da Essence, e operações da Forja.
-const WORK = { recycle: 'Reciclagem manual', recycle_auto: 'Reciclagem automática', bestiary: 'Bestiário', refine: 'Refino', grade: 'Grade', enchant: 'Encantamento', official: 'Encantamento oficial', cards: 'Oficina de Cartas', buy: 'Trocas na aba Materiais' };
+const WORK = { recycle: 'Reciclagem manual', recycle_auto: 'Reciclagem automática', bestiary: 'Bestiário', legacy: 'Legado de classes', refine: 'Refino', grade: 'Grade', enchant: 'Encantamento', official: 'Encantamento oficial', cards: 'Oficina de Cartas', buy: 'Trocas na aba Materiais' };
 const GRADE = ['', 'D', 'C', 'B', 'A'];
 
 const win = new GUIComponent('ObservatorioWindow', css);

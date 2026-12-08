@@ -20,6 +20,7 @@
 #include "bestiary.hpp"
 #include "cards.hpp"
 #include "forge.hpp"
+#include "legacy.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
@@ -663,6 +664,41 @@ void midgard_selftest() {
 	best("206 get 1002");
 	best("207 cat");
 	best("208 maps");
+	// ---- Legado (DEC-21)
+	auto leg = [](const std::string& s) { midgard::legacy_ui(0, sd, s.c_str()); };
+	bool mapped = true;  // os 18 caminhos, pela 4ª classe; Windhawk, Warlock, Blacksmith e Alchemist são os do usuário
+	const std::pair<int32, int32> jobs[] = { { 4252, 0 }, { 4258, 1 }, { 4255, 2 }, { 4261, 3 }, { 4253, 4 }, { 4259, 5 }, { 4256, 6 }, { 4262, 7 }, { 4257, 8 }, { 4263, 9 }, { 4264, 9 }, { 4254, 10 }, { 4260, 11 },
+		{ 4302, 12 }, { 4303, 13 }, { 4304, 14 }, { 4305, 14 }, { 4306, 15 }, { 4307, 16 }, { 4308, 17 }, { 4061, 2 }, { 10, 4 }, { 18, 5 }, { 24, 15 }, { 25, 14 }, { 23, 16 }, { 0, -1 }, { 1, -1 } };
+	for (const auto& [job, path] : jobs)
+		if (midgard::legacy_path(static_cast<uint16>(job)) != path) {
+			mapped = false;
+			ShowInfo("MGT legado: job %d caminho %d, esperado %d\n", job, midgard::legacy_path(static_cast<uint16>(job)), path);
+		}
+	check("legado: classes nos caminhos certos", mapped);
+	pc_setaccountreg(sd, dust_var, 0);
+	sd->status.class_ = 4257;
+	sd->status.base_level = 247;
+	clear();
+	midgard::legacy_bonus(*sd);
+	check("legado: Windhawk 247 da DEX +4 e nenhum EXP para o maior", sd->indexed_bonus.param_bonus[4] == 4 && sd->indexed_bonus.expaddrace[RC_ALL] == 0);
+	sd->status.class_ = 10;
+	sd->status.base_level = 94;
+	clear();
+	midgard::legacy_bonus(*sd);
+	check("legado: personagem menor recebe tudo e EXP", sd->indexed_bonus.param_bonus[4] == 4 && sd->bonus.eatk == 3 && sd->indexed_bonus.expaddrace[RC_ALL] == 25);
+	leg("210 list");
+	check("legado: dust a receber", has("\"owed\":3100}"));
+	leg("211 claim");
+	leg("212 claim");
+	check("legado: paga uma vez so", pc_readaccountreg(sd, dust_var) == 3100 && has("err|"));
+	sd->status.class_ = 4257;
+	sd->status.base_level = 1;
+	midgard::legacy_flush();
+	midgard::legacy_init();
+	clear();
+	midgard::legacy_bonus(*sd);
+	leg("213 list");
+	check("legado: rank nao diminui e volta do banco", has("[247,") && has("[94,") && sd->indexed_bonus.param_bonus[4] == 4);
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

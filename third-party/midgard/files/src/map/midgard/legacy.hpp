@@ -1,0 +1,31 @@
+// Midgard -- Legado de classes (DEC-21): cada caminho de classe evoluído fortalece a conta inteira.
+// O rank do caminho vem do maior nível de base já alcançado nele e nunca diminui, mesmo se o personagem for apagado.
+//   @legui <req> list   -> ok|{"paths":[[nível,"personagem",ranks já recebidos]],"bonus":[[valor de D a S]],"lv":[nível por rank],"dust":[dust por rank],
+//                           "ranks":total,"exp":[% por rank, máximo],"now":% de EXP deste personagem,"top":maior nível da conta,"mine":caminho deste personagem ou -1,"owed":dust a receber}
+//                         Caminhos na ordem de PATHS (legacy.cpp), a mesma do LegadoWindow.js.
+//   @legui <req> claim  -> ok|dust recebido. Cada rank paga uma vez por conta.
+// Ao subir de rank: "@@event legado rank <caminho> <rank> <dust>".
+// Módulo 'legacy', ligado por padrão (@midgard disable legacy suspende os bônus). Chaves: lv_ e dust_ (1 a 5), exp_1 (% por rank) e exp_2 (máximo).
+
+#ifndef MIDGARD_LEGACY_HPP
+#define MIDGARD_LEGACY_HPP
+
+#include <common/cbasetypes.hpp>
+
+class map_session_data;
+
+namespace midgard {
+
+void legacy_init();
+void legacy_final();
+/// Grava os níveis que subiram (junto com o Observatório, a cada minuto).
+void legacy_flush();
+/// Registra o nível do personagem e soma os bônus da conta. Chamado pelo status_calc_pc_sub; não acessa SQL.
+void legacy_bonus(map_session_data& sd);
+int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message);
+/// Caminho de uma classe (id de job), ou -1.
+int32 legacy_path(uint16 job);
+
+}  // namespace midgard
+
+#endif  // MIDGARD_LEGACY_HPP

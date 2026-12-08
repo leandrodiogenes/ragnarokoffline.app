@@ -41,6 +41,7 @@
 #include "../script.hpp"
 #include "bestiary.hpp"
 #include "forge.hpp"
+#include "legacy.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
 
@@ -257,6 +258,17 @@ const std::vector<s_step>& core_steps() {
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 			"INSERT IGNORE INTO `midgard_mvp` (`account_id`, `mob_id`, `first_at`) SELECT `account_id`, CAST(`detail` AS UNSIGNED) m, MIN(`hour`) FROM `midgard_metric_hour`"
 			" WHERE `metric` = 'kill' AND `kind` = 'mvp' GROUP BY `account_id`, m",
+		} },
+		// Legado de classes (DEC-21). Os personagens atuais entram no boot (legacy_init).
+		{ 12, "legado de classes", {
+			"CREATE TABLE IF NOT EXISTS `midgard_legacy` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `path` tinyint unsigned NOT NULL,"
+			" `level` smallint unsigned NOT NULL DEFAULT '0',"
+			" `who` varchar(30) NOT NULL DEFAULT '',"
+			" `claimed` tinyint unsigned NOT NULL DEFAULT '0',"
+			" PRIMARY KEY (`account_id`, `path`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
 	};
 	return steps;
@@ -578,6 +590,7 @@ void init() {
 		return;
 	}
 	bestiary_init();
+	legacy_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
 		add_timer_func_list(save_timer, "midgard_save_timer");
@@ -606,6 +619,7 @@ void final() {
 	recycling_final();
 	forge_final();
 	bestiary_final();
+	legacy_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
@@ -914,7 +928,7 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
-		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "bestiary") && std::strcmp(a, "teste")) {
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "bestiary") && std::strcmp(a, "legacy") && std::strcmp(a, "teste")) {
 			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling, cards, refine.");
 			return -1;
 		}

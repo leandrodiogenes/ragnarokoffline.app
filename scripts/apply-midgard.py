@@ -108,6 +108,17 @@ ACMD_FUNC(forgeui)
 }
 ''')
 
+# @legui: ponte do Legado.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(legui)', 'ACMD_DEF(legui), // Midgard: Legado')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_legui', '''
+/* @legui -- Legado de classes. Marker: atcommand_midgard_legui */
+#include "../map/midgard/legacy.hpp"
+ACMD_FUNC(legui)
+{
+	return midgard::legacy_ui(fd, sd, message);
+}
+''')
+
 # @bestui: ponte do Bestiário.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(bestui)', 'ACMD_DEF(bestui), // Midgard: Bestiario')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_bestui', '''
@@ -296,6 +307,9 @@ for marker, anchor, block in [
     ('#include "midgard/bestiary.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/bestiary.hpp" // Midgard\n'),
     ('midgard::bestiary_bonus(', '\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n',
      '\tmidgard::forge_bonus(*sd); // Midgard: grade do equipamento comum\n\tmidgard::bestiary_bonus(*sd); // Midgard: Bestiario\n'),
+    ('#include "midgard/legacy.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/legacy.hpp" // Midgard\n'),
+    ('midgard::legacy_bonus(', '\tmidgard::bestiary_bonus(*sd); // Midgard: Bestiario\n',
+     '\tmidgard::bestiary_bonus(*sd); // Midgard: Bestiario\n\tmidgard::legacy_bonus(*sd); // Midgard: Legado de classes\n'),
     ('enchantgrade > 0 && sd->inventory_data[index]->flag.gradable ){ // Midgard', grade,
      grade.replace(' ){', ' && sd->inventory_data[index]->flag.gradable ){ // Midgard')),
 ]:

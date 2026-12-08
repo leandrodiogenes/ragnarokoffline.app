@@ -29,6 +29,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "bestiary.hpp"
+#include "legacy.hpp"
 #include "midgard.hpp"
 
 namespace midgard {
@@ -149,6 +150,7 @@ TIMER_FUNC(observatory_timer) {
 	}
 	observatory_flush();
 	bestiary_flush();
+	legacy_flush();
 	return 0;
 }
 
