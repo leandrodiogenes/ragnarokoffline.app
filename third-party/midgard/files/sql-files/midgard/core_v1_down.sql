@@ -13,3 +13,4 @@ DROP TABLE IF EXISTS `midgard_schema`;
 DROP TABLE IF EXISTS `midgard_item_touched`;
 DROP TABLE IF EXISTS `midgard_enhancement`;
 DROP TABLE IF EXISTS `midgard_bestiary`;
+DROP TABLE IF EXISTS `midgard_mvp`;

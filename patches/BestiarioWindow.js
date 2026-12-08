@@ -29,6 +29,11 @@ const SIZE = { w: 1040, h: 540, minW: 860, minH: 360 };   // h = área da lista
 const ABOVE = 15, BELOW = 60;   // "perto do meu nível"
 const MARKS = ['HP máximo +1%', 'ATK e MATK +10', 'Todos os atributos +2', 'HP e SP máximos +3%', 'ATK e MATK +30', 'Todos os atributos +5'];
 
+// Maestria de MVPs (DEC-20): bit da estrela, nome, letra e como ganhar.
+const STARS = [[1, 'Veloz', s => `Matar em até ${s} segundos, contados do primeiro dano`], [2, 'Sem cair', () => 'Nenhum personagem seu morre durante a luta'], [4, 'Na mão', () => 'Auto Caça desligado do começo ao fim da luta']];
+const SHIELD = [0, 1, 2, 3, 5];
+const clock = ms => ms >= 60000 ? `${Math.floor(ms / 60000)} min ${Math.floor(ms / 1000) % 60} s` : `${(ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
+
 const win = new GUIComponent('BestiarioWindow', css);
 win.render = () => html;
 const icon = new GUIComponent('BestiarioIcon', ':host{right:3px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #8fae6a;border-radius:8px;background:linear-gradient(#4c6331,#212a18);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#607d3e}svg{width:28px;height:28px;pointer-events:none}');
@@ -61,11 +66,12 @@ const near = level => level <= data.level + ABOVE && level >= data.level - BELOW
 
 /** Junta o catálogo (fixo) com os abates da conta. */
 function merge(raw) {
-	const kills = new Map(raw.kills.map(([id, n]) => [id, n]));
+	const kills = new Map(raw.kills.map(([id, n]) => [id, n])), mvps = new Map(raw.mvps.map(([id, stars, best, who, first]) => [id, { stars, best, who, first }]));
 	data = raw;
 	for (const m of cat) {
 		m.kills = kills.get(m.id) || 0;
 		m.steps = m.mvp ? raw.m : raw.c;
+		m.mastery = m.mvp ? mvps.get(m.id) || { stars: 0, best: 0, who: '', first: '' } : null;
 		m.rank = rankOf(m.kills, m.steps);
 		m.next = m.steps[m.rank] || 0;
 		m.from = m.rank ? m.steps[m.rank - 1] : 0;
@@ -94,7 +100,7 @@ async function refresh(quiet = false) {
 	if (!quiet) setMessage('Carregando…');
 	try {
 		if (!cat) cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp }));
-		if ((prefs.tab === 'maps' || prefs.show === 'here') && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
+		if ((prefs.tab === 'maps' || prefs.tab === 'mvps' || prefs.show === 'here') && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
 		const raw = await request('list');
 		if (mine !== epoch) return;
 		merge(raw);
@@ -204,6 +210,7 @@ function paintView(m) {
 /** Aviso do servidor: "rank <monstro> <rank> <pontos> <dust> <bônus melhorou>". */
 win.serverEvent = function (text) {
 	const [verb, id, rank, points, dust, better] = String(text || '').trim().split(/\s+/);
+	if (verb === 'mvp') { mvpToast(...String(text).trim().split(/\s+/).slice(1).map(Number)); if (this.__active && !view) refresh(true); return; }
 	if (verb !== 'rank') return;
 	if (mobRank.ranks.has(+id)) { mobRank.ranks.set(+id, +rank); redrawNames(new Set([+id])); }
 	const m = cat?.find(x => x.id === +id) || { id: +id, name: '' }, canvas = el('canvas');
@@ -214,6 +221,14 @@ win.serverEvent = function (text) {
 	if (this.__active && !view) refresh(true);
 };
 let pickLater = 0;
+/** Estrela nova ou recorde de tempo num MVP. */
+function mvpToast(id, stars, ms, record, dust) {
+	const m = cat?.find(x => x.id === id) || { id, name: '' }, canvas = el('canvas'), won = STARS.filter(s => stars & s[0]).map(s => s[1]);
+	canvas.width = canvas.height = 112;
+	loadMob(id).then(mob => { if (mob) drawMob(canvas, mob, { time: 0 }); });
+	screenToast({ icon: canvas, cls: 'fav', title: won.length ? `${nameOf(m)}: ${won.length > 1 ? 'estrelas' : 'estrela'} ${won.join(', ')}!` : `${nameOf(m)}: novo recorde!`,
+		text: `Luta de ${clock(ms)}${won.length && record ? ', novo recorde' : ''}${dust ? ` · ${dust} Dust a receber` : ''} · clique para ver`, click: () => { prefs.tab = 'mvps'; win.open(); } });
+}
 
 // ---------------------------------------------------------------- desenho
 const badge = rank => el('span', `be-rank r${rank}`, RANKS[rank]);
@@ -295,6 +310,11 @@ function drawDetail() {
 		steps.append(s);
 	});
 	const out = [head, steps];
+	if (m.mvp) {
+		const line = el('div', 'be-mastery');
+		line.append(starBox(m), el('span', '', m.mastery.best ? `Melhor luta: ${clock(m.mastery.best)}, com ${m.mastery.who}` : 'Nenhuma luta cronometrada ainda'));
+		out.push(line);
+	}
 	if (!info) out.push(el('div', 'be-empty', 'Lendo mapas e drops…'));
 	else {
 		out.push(...drops('Drops', info.drops), ...drops('Prêmio de MVP', info.mvp), ...drops('Drops extras do mapa', info.extra));
@@ -312,6 +332,7 @@ function drawDetail() {
 }
 function drawMaps() {
 	const box = $('.be-wide');
+	box.dataset.tab = 'maps';
 	if (!maps) { box.replaceChildren(el('div', 'be-empty', 'Lendo os mapas…')); return; }
 	const text = $('.be-search').value.trim().toLowerCase();
 	const rows = bestMaps(maps, new Map(cat.map(m => [m.id, m]))).filter(r => (!prefs.near || near(r.level)) && (!text || mapName(r.map).toLowerCase().includes(text) || r.mobs.some(x => nameOf(x.mob).toLowerCase().includes(text)))).slice(0, 40);
@@ -326,15 +347,61 @@ function drawMaps() {
 		return [mapName(r.map), fmt(r.level), r.score.toLocaleString('pt-BR', { maximumFractionDigits: 1 }), list, r.warp ? [btn('Ir', () => travel(r.map)), btn('Auto Caça', () => travel(r.map, r.mobs.map(x => x.mob.id)), 'be-hunt')] : 'sem teleporte'];
 	})) : el('div', 'be-empty', 'Nenhum mapa com esses filtros.'));
 }
+function starBox(m) {
+	const box = el('span', 'be-stars');
+	for (const [bit, name, how] of STARS) {
+		const s = el('span', m.mastery.stars & bit ? 'won' : '', '★');
+		s.title = `${name}: ${how(data.star[0])}${m.mastery.stars & bit ? ' (conquistada)' : ''}`;
+		box.append(s);
+	}
+	return box;
+}
+/** Aba MVPs: estrelas, recordes e onde caçar. */
+async function drawMvps() {
+	const box = $('.be-wide'), top = box.dataset.tab === 'mvps' ? box.scrollTop : 0, text = $('.be-search').value.trim().toLowerCase(), want = prefs.mvp || 'all';
+	const where = new Map();
+	for (const { map, warp, mobs } of maps || []) for (const [id] of mobs) where.set(id, [...(where.get(id) || []), { map, warp }]);
+	const rows = cat.filter(m => m.mvp && (!text || nameOf(m).toLowerCase().includes(text) || (where.get(m.id) || []).some(w => mapName(w.map).toLowerCase().includes(text)))
+		&& (want === 'all' || (want === 'new' ? !m.kills : want === 'left' ? m.mastery.stars !== 7 : !(m.mastery.stars & +want))))
+		.sort((a, b) => a.level - b.level || a.id - b.id);
+	const next = (steps, n) => steps.find(s => n < s), st = next(data.st, data.stars), vt = next(data.vt, data.variety), level = (steps, n) => steps.filter(s => n >= s).length;
+	const goal = (title, n, now, more) => { const c = el('div', 'be-goal'); c.append(el('span', '', title), el('b', '', fmt(n)), el('div', 'be-have', now), el('small', '', more)); return c; };
+	const goals = el('div', 'be-goals'), sl = level(data.st, data.stars), vl = level(data.vt, data.variety);
+	goals.append(goal('Estrelas', data.stars, sl ? `Dano contra chefes +${sl}%` : 'Sem bônus ainda', st ? `+${sl + 1}% com ${fmt(st)} estrelas` : 'Máximo'),
+		goal('MVPs diferentes', data.variety, vl ? `Dano recebido de chefes -${SHIELD[vl]}%` : 'Sem bônus ainda', vt ? `-${SHIELD[vl + 1]}% com ${fmt(vt)}` : 'Máximo'));
+	const show = el('select');
+	for (const [value, label] of [['all', 'Todos os MVPs'], ['left', 'Faltando estrela'], ...STARS.map(([bit, name]) => [String(bit), `Falta: ${name}`]), ['new', 'Nunca mortos']]) { const o = el('option', '', label); o.value = value; show.append(o); }
+	show.value = want;
+	show.addEventListener('change', () => { prefs.mvp = show.value; prefs.save?.(); drawMvps(); });
+	goals.append(show);
+	box.replaceChildren(goals, rows.length ? grid(['MVP', 'Nível', 'Estrelas', 'Abates', 'Melhor luta', 'Primeiro abate', 'Onde'], rows.map(m => {
+		const name = btn(nameOf(m), () => { prefs.tab = 'mobs'; pickLater = m.id; refresh(true); }, 'be-link'), best = el('span', '', m.mastery.best ? clock(m.mastery.best) : '-'), places = el('div', 'be-places');
+		name.title = 'Ver no álbum';
+		if (m.mastery.best) best.append(el('small', '', m.mastery.who));
+		for (const { map, warp } of where.get(m.id) || []) {
+			const line = el('div');
+			line.append(el('span', '', mapName(map)));
+			if (warp) line.append(btn('Ir', () => travel(map)), btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt'));
+			places.append(line);
+		}
+		return [name, fmt(m.level), starBox(m), fmt(m.kills), best, m.mastery.first ? m.mastery.first.split('-').reverse().join('/') : '-', places.childNodes.length ? places : maps ? '-' : '…'];
+	})) : el('div', 'be-empty', 'Nenhum MVP com esses filtros.'));
+	box.dataset.tab = 'mvps';
+	box.scrollTop = top;
+}
 function drawBonus() {
-	const total = data.total, level = (steps, n) => steps.filter(s => n >= s).length;
+	const total = data.total, level = (steps, n) => steps.filter(s => n >= s).length, sl = level(data.st, data.stars), vl = level(data.vt, data.variety);
+	$('.be-wide').dataset.tab = 'bonus';
 	$('.be-wide').replaceChildren(el('h4', '', 'Contra cada raça: dano físico e mágico'), grid(['Raça', 'Pontos', 'Bônus atual', 'Próximo'], data.race.map((n, r) => {
 		const l = level(data.rt, n);
 		return [RACES[r] || `Raça ${r}`, fmt(n), el('span', l ? 'be-have' : '', l ? `+${l}%` : 'nenhum'), l < data.rt.length ? `+${l + 1}% com ${fmt(data.rt[l])} pontos` : 'máximo'];
 	})), el('h4', '', 'Pelo total de pontos'), grid(['Pontos', 'Bônus', ''], data.gt.map((n, i) => {
 		const replaced = total >= (data.gt[i + 3] ?? Infinity);   // 1º e 4º, 2º e 5º, 3º e 6º são do mesmo tipo
 		return [fmt(n), MARKS[i], el('span', total >= n && !replaced ? 'be-have' : '', total < n ? `faltam ${fmt(n - total)}` : replaced ? 'trocado pelo maior' : 'ativo')];
-	})), el('p', '', 'Vale para todos os personagens da conta. O marco maior substitui o menor do mesmo tipo.'));
+	})), el('h4', '', 'Contra chefes (aba MVPs)'), grid(['De onde', 'Você tem', 'Bônus atual', 'Próximo'], [
+		['Estrelas', fmt(data.stars), el('span', sl ? 'be-have' : '', sl ? `dano +${sl}%` : 'nenhum'), sl < data.st.length ? `+${sl + 1}% com ${fmt(data.st[sl])}` : 'máximo'],
+		['MVPs diferentes', fmt(data.variety), el('span', vl ? 'be-have' : '', vl ? `dano recebido -${SHIELD[vl]}%` : 'nenhum'), vl < data.vt.length ? `-${SHIELD[vl + 1]}% com ${fmt(data.vt[vl])}` : 'máximo']]),
+	el('p', '', 'Vale para todos os personagens da conta. O marco maior substitui o menor do mesmo tipo.'));
 }
 function draw() {
 	if (!win.__active) return;
@@ -356,7 +423,7 @@ function draw() {
 	$('.be-mark small').textContent = next < 0 ? 'Todos os marcos alcançados' : `Próximo: ${MARKS[next]} com ${fmt(data.gt[next])} pontos`;
 	$('.be-claim').textContent = data.dust ? `Receber ${fmt(data.dust)} Dust` : 'Nada a receber';
 	$('.be-claim').disabled = busy || !data.dust;
-	if (tab === 'mobs') { drawMobs(); drawDetail(); } else if (tab === 'maps') drawMaps(); else drawBonus();
+	if (tab === 'mobs') { drawMobs(); drawDetail(); } else if (tab === 'maps') drawMaps(); else if (tab === 'mvps') drawMvps(); else drawBonus();
 }
 
 win.setTransport = fn => { ask = fn; };

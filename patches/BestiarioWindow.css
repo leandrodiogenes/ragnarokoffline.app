@@ -47,3 +47,7 @@ td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .be-sheet canvas{display:block;max-width:100%;margin:auto}
 .be-frames{display:flex;align-items:center;gap:8px;padding-top:8px}.be-frame{flex:1;padding:0;accent-color:#8dbb55;cursor:pointer}.be-frame-text{min-width:105px;text-align:right;color:#d5edb0;font-variant-numeric:tabular-nums}
 .be-view h3 button{font:12px Arial,sans-serif}
+.be-goals{display:flex;gap:10px;align-items:stretch;margin-bottom:10px}.be-goal{flex:1;padding:8px 12px;background:#20271a;border:1px solid #42502f;border-radius:6px}.be-goal b{margin-left:8px;font-size:17px;color:#f5d38b}.be-goal small{color:#b5c3a5}.be-goals select{align-self:center}
+.be-stars{white-space:nowrap;font-size:17px;letter-spacing:3px;color:#48523c;cursor:help}.be-stars .won{color:#ffd56a;text-shadow:0 0 6px #ffd56a88}
+.be-link{padding:2px 6px;border-color:transparent;background:none;text-align:left;font-weight:bold}.be-places div{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin:2px 0}.be-places span{margin-right:4px;white-space:normal}
+.be-wide td small{display:block;color:#b5c3a5}.be-mastery{display:flex;align-items:center;gap:12px;margin:8px 0;color:#c9d6ba}

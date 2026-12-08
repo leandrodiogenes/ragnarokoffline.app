@@ -243,6 +243,21 @@ const std::vector<s_step>& core_steps() {
 			" WHERE `metric` = 'kill' AND `kind` = 'mvp_summon' GROUP BY `account_id`, m ON DUPLICATE KEY UPDATE `kills` = `kills` + VALUES(`kills`)",
 			"UPDATE IGNORE `midgard_metric_hour` SET `kind` = 'mvp' WHERE `metric` = 'kill' AND `kind` = 'mvp_summon'",
 		} },
+		// Maestria de MVPs (DEC-20). O primeiro abate vem do Observatório; estrelas e tempo começam do zero.
+		{ 11, "maestria de MVPs", {
+			"CREATE TABLE IF NOT EXISTS `midgard_mvp` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `mob_id` int unsigned NOT NULL,"
+			" `stars` tinyint unsigned NOT NULL DEFAULT '0',"
+			" `claimed` tinyint unsigned NOT NULL DEFAULT '0',"
+			" `best_ms` int unsigned NOT NULL DEFAULT '0',"
+			" `best_char` varchar(30) NOT NULL DEFAULT '',"
+			" `first_at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `mob_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+			"INSERT IGNORE INTO `midgard_mvp` (`account_id`, `mob_id`, `first_at`) SELECT `account_id`, CAST(`detail` AS UNSIGNED) m, MIN(`hour`) FROM `midgard_metric_hour`"
+			" WHERE `metric` = 'kill' AND `kind` = 'mvp' GROUP BY `account_id`, m",
+		} },
 	};
 	return steps;
 }

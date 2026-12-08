@@ -1369,8 +1369,16 @@ int32 ammo_score(map_session_data* sd, const item_data* id, mob_data* md) {
 	const status_data* ts = status_get_status_data(*md);
 	const status_data* st = status_get_status_data(*sd);
 	int32 ele = ammo_element(id);
-	if (ele == ELE_NEUTRAL && st != nullptr)
-		ele = st->rhw.ele;  // flecha neutra: vale o elemento da arma (encantamento)
+	if (ele == ELE_NEUTRAL && st != nullptr) {
+		// Com arco, a flecha elemental equipada altera rhw.ele. Nao atribua esse
+		// elemento a uma candidata neutra: a pontuacao mudaria a cada troca.
+		const int16 cur = sd->equip_index[EQI_AMMO];
+		const item_data* equipped = cur >= 0 ? sd->inventory_data[cur] : nullptr;
+		if (equipped == nullptr || ammo_element(equipped) == ELE_NEUTRAL)
+			ele = st->rhw.ele;  // arma/encantamento sem flecha elemental
+		else
+			ele = status_get_attack_sc_element(sd, status_get_sc(sd));  // encantamento ativo, ou neutro
+	}
 	const int64 attr = ts ? battle_attr_fix(sd, md, 100, ele, ts->def_ele, ts->ele_lv) : 100;
 	if (attr <= 0)
 		return 0;

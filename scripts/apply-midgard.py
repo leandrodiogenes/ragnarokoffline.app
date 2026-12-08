@@ -250,6 +250,7 @@ pick = '\tlog_pick(sd->status.char_id, sd->m, type, amount, itm);\n'
 kill = '\tif( !rebirth ) { // Only trigger event on final kill\n'
 exp = '\t// Give EXP for Base Level\n\tif (base_exp) {\n'
 dead = '\tpc_setdead(sd);\n\n\tclif_party_dead( *sd );\n'
+mvp_log = '\t\treturn; //Do not log non-damaging effects from non-enemies.\n'
 gm_kill = '\tif (flag)\n\t\tstatus_zap(bl,md->status.hp, 0);\n\telse\n\t\tstatus_kill(bl);\n\treturn 1;\n'
 for name, edits in {
     'log.cpp': [
@@ -260,6 +261,8 @@ for name, edits in {
     ],
     'mob.cpp': [
         (obs, '#include "mob.hpp"\n', '#include "mob.hpp"\n' + obs),
+        ('#include "midgard/bestiary.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/bestiary.hpp" // Midgard\n'),
+        ('midgard::mvp_hit(', mvp_log, mvp_log + '\n\tif (md->get_bosstype() == BOSSTYPE_MVP)\n\t\tmidgard::mvp_hit(*md, src, damage); // Midgard: luta com MVP\n'),
         ('midgard::obs_kill(', kill, kill + '\t\tmidgard::obs_kill(*md, first_sd, md->state.npc_killmonster); // Midgard\n'),
     ],
     'pc.cpp': [

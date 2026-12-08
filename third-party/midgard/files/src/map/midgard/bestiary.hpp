@@ -2,6 +2,8 @@
 // Conta abate de monstro que nasceu no mapa; Auto Caça e companions valem. Invocado e morte por comando, não.
 //   @bestui <req> list     -> ok|{"kills":[[monstro,abates,ranks já recebidos]],"total":pontos,"race":[pontos por raça, 0 Formless a 9 Dragon],
 //                              "level":nível,"dust":a receber,"c":[abates por rank],"m":[MVP],"dc":[dust por rank],"dm":[MVP],"rt":[pontos por nível de raça],"gt":[pontos por marco]}
+//        Maestria (DEC-20): "mvps":[[monstro,estrelas,melhor luta em ms,"personagem","primeiro dia"]],"stars":total,"variety":MVPs diferentes,"st":[passos de estrelas],
+//        "vt":[passos de variedade],"star":[segundos da Veloz,dust por estrela]. Estrelas: 1 Veloz, 2 Sem cair, 4 Na mão.
 //   @bestui <req> cat      -> ok|[[monstro,"nome",nível,raça,elemento,nível do elemento,tamanho,MVP 0|1,mapas]]   (todos os que nascem em algum mapa)
 //   @bestui <req> maps     -> ok|[["mapa",dá para teleportar,[[monstro,qtd]]]]
 //   @bestui <req> get <monstro>
@@ -9,14 +11,17 @@
 //            "drops":[[item,chance em 0,001%]],"mvp":[[item,chance]],"extra":[[item,chance,mapas com esse drop]],"maps":[["mapa",qtd,monstros no mapa,dá para teleportar]]}
 //   @bestui <req> claim    -> ok|dust recebido. Cada rank paga uma vez por conta.
 // Ao subir de rank: "@@event bestiario rank <monstro> <rank> <pontos> <dust> <bônus melhorou 0|1>" (aviso na tela).
+// Estrela ou recorde: "@@event bestiario mvp <monstro> <estrelas novas> <ms> <recorde 0|1> <dust>".
 // O teleporte usa "@forgeui go" e o Auto Caça, "@botui cacada".
-// Módulo 'bestiary', ligado por padrão (@midgard disable bestiary suspende contagem e bônus). Chaves: c_, m_ (abates), dc_, dm_ (dust), 1 a 4; rt_ (1 a 5); gt_ (1 a 6).
+// Módulo 'bestiary', ligado por padrão (@midgard disable bestiary suspende contagem e bônus). Chaves: c_, m_ (abates), dc_, dm_ (dust), 1 a 4; rt_ (1 a 5); gt_ (1 a 6);
+// st_ (1 a 5), vt_ (1 a 4), star_1 (segundos da Veloz) e star_2 (dust por estrela).
 
 #ifndef MIDGARD_BESTIARY_HPP
 #define MIDGARD_BESTIARY_HPP
 
 #include <common/cbasetypes.hpp>
 
+class block_list;
 class map_session_data;
 class mob_data;
 
@@ -29,6 +34,10 @@ void bestiary_flush();
 /// Nasceu no mapa, e não invocado. Inclui os MVPs com respawn controlado pelo mod cacadas, que nascem por script.
 bool natural_spawn(const mob_data& md);
 void bestiary_kill(const mob_data& md, map_session_data* sd);
+/// Toda morte de monstro passa aqui: encerra a luta do MVP (DEC-20) e, se `counts`, conta o abate.
+void bestiary_kill(const mob_data& md, map_session_data* sd, bool counts);
+void mvp_hit(const mob_data& md, block_list* src, int64 damage);
+void mvp_player_dead(const map_session_data& sd);
 /// Soma os bônus da conta. Chamado pelo status_calc_pc_sub; não acessa SQL.
 void bestiary_bonus(map_session_data& sd);
 int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message);

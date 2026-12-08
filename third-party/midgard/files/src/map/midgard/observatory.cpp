@@ -276,6 +276,7 @@ void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uin
 }
 
 void obs_death(const map_session_data& sd, block_list* src) {
+	mvp_player_dead(sd);
 	if (!counts(sd))
 		return;
 	if (src != nullptr && src->type == BL_MOB)
@@ -285,9 +286,10 @@ void obs_death(const map_session_data& sd, block_list* src) {
 }
 
 void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script) {
-	if (sd == nullptr || by_script || g_kill_ignore > 0)
+	const bool ignored = by_script || g_kill_ignore > 0;
+	bestiary_kill(md, const_cast<map_session_data*>(sd), !ignored);
+	if (sd == nullptr || ignored)
 		return;
-	bestiary_kill(md, const_cast<map_session_data*>(sd));
 	if (!counts(*sd))
 		return;
 	const bool mvp = md.get_bosstype() == BOSSTYPE_MVP;

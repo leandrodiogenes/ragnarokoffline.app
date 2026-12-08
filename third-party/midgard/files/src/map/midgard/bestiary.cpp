@@ -1,4 +1,4 @@
-// Midgard -- Bestiário (DEC-19). Ver bestiary.hpp.
+// Midgard -- Bestiário (DEC-19) e Maestria de MVPs (DEC-20). Ver bestiary.hpp.
 
 #include "bestiary.hpp"
 
@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
 #include <sstream>
 #include <string>
@@ -14,6 +15,8 @@
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
 
+#include "../autocaca/autocaca.hpp"
+#include "../battle.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
@@ -40,7 +43,12 @@ struct s_config {
 	std::array<int32, RANKS> dust[2] = { { 5, 15, 40, 100 }, { 10, 20, 40, 80 } };
 	std::array<int32, RACE_LEVELS> race = { 10, 30, 60, 100, 150 };
 	std::array<int32, MARKS> marks = { 100, 250, 500, 1000, 2000, 4000 };
+	std::array<int32, 5> stars = { 15, 40, 80, 130, 180 };   ///< estrelas: dano contra chefes +1% a +5%
+	std::array<int32, 4> variety = { 10, 25, 40, 60 };       ///< MVPs diferentes: dano recebido de chefes, SHIELD
+	std::array<int32, 2> star = { 60, 20 };                  ///< segundos da estrela Veloz e dust por estrela
 };
+constexpr int32 SHIELD[5] = { 0, 1, 2, 3, 5 };
+enum e_star : int32 { STAR_FAST = 1, STAR_ALIVE = 2, STAR_MANUAL = 4 };
 s_config g_config;
 bool g_on = false;
 uint32 g_config_seen = UINT32_MAX;
@@ -49,12 +57,31 @@ struct s_entry {
 	int64 kills = 0, pending = 0;  ///< pending = ainda não gravado
 	int32 claimed = 0;
 };
+struct s_mvp {
+	int32 stars = 0, claimed = 0;  ///< e_star; claimed = dust já recebido
+	uint32 best = 0;               ///< melhor luta, em ms
+	std::string who, first;        ///< personagem do recorde e dia do primeiro abate
+};
 struct s_account {
 	std::map<uint32, s_entry> mobs;
-	int32 total = 0;
+	std::map<uint32, s_mvp> mvps;
+	int32 total = 0, stars = 0, variety = 0;
 	std::array<int32, RACES> race = {};
 };
 std::map<uint32, s_account> g_accounts;
+
+/// Luta em andamento com um MVP.
+struct s_fight {
+	uint32 mob_id = 0;
+	int16 m = -1;
+	t_tick start = 0, last = 0;
+	bool died = false, automatic = false;
+};
+std::map<int32, s_fight> g_fights;  ///< id do MVP no mapa
+constexpr t_tick FIGHT_GAP = 30000;  ///< sem dano por este tempo e com o MVP recuperado, a luta recomeça
+int32 count_stars(int32 mask) {
+	return (mask & 1) + (mask >> 1 & 1) + (mask >> 2 & 1);
+}
 
 int32 rank_of(int64 kills, bool mvp) {
 	int32 r = 0;
@@ -71,8 +98,12 @@ bool is_mvp(const s_mob_db& mob) {
 void recount(s_account& a) {
 	a.total = 0;
 	a.race.fill(0);
+	a.stars = a.variety = 0;
+	for (const auto& [id, v] : a.mvps)
+		a.stars += count_stars(v.stars);
 	for (const auto& [id, e] : a.mobs)
 		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr) {
+			a.variety += is_mvp(*mob) && e.kills > 0 ? 1 : 0;
 			const int32 p = points_of(rank_of(e.kills, is_mvp(*mob)), is_mvp(*mob));
 			a.total += p;
 			if (mob->status.race >= 0 && mob->status.race < RACES)
@@ -95,6 +126,9 @@ bool active() {
 		read(g_config.dust[1], def.dust[1], "dm_");
 		read(g_config.race, def.race, "rt_");
 		read(g_config.marks, def.marks, "gt_");
+		read(g_config.stars, def.stars, "st_");
+		read(g_config.variety, def.variety, "vt_");
+		read(g_config.star, def.star, "star_");
 		g_on = ready() && config_int(MODULE, "enabled", 1) != 0;
 		for (auto& [id, a] : g_accounts)
 			recount(a);
@@ -112,6 +146,8 @@ template <size_t N> int32 level_of(const std::array<int32, N>& steps, int32 poin
 /// Dust dos ranks alcançados e ainda não recebidos.
 int64 owed(const s_account& a) {
 	int64 dust = 0;
+	for (const auto& [id, v] : a.mvps)
+		dust += static_cast<int64>(count_stars(v.stars & ~v.claimed)) * g_config.star[1];
 	for (const auto& [id, e] : a.mobs)
 		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr)
 			for (int32 r = e.claimed; r < rank_of(e.kills, is_mvp(*mob)); ++r)
@@ -159,7 +195,11 @@ std::string list(map_session_data* sd) {
 	std::string kills;
 	for (const auto& [id, e] : a.mobs)
 		kills += (kills.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(e.kills) + "," + std::to_string(e.claimed) + "]";
-	return "ok|{\"kills\":[" + kills + "],\"total\":" + std::to_string(a.total) + ",\"race\":" + numbers(a.race) + ",\"level\":" + std::to_string(sd->status.base_level) + ",\"dust\":" + std::to_string(owed(a))
+	std::string mvps;
+	for (const auto& [id, v] : a.mvps)
+		mvps += (mvps.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(v.stars) + "," + std::to_string(v.best) + ",\"" + v.who + "\",\"" + v.first + "\"]";
+	return "ok|{\"mvps\":[" + mvps + "],\"stars\":" + std::to_string(a.stars) + ",\"variety\":" + std::to_string(a.variety) + ",\"st\":" + numbers(g_config.stars) + ",\"vt\":" + numbers(g_config.variety)
+		+ ",\"star\":" + numbers(g_config.star) + ",\"kills\":[" + kills + "],\"total\":" + std::to_string(a.total) + ",\"race\":" + numbers(a.race) + ",\"level\":" + std::to_string(sd->status.base_level) + ",\"dust\":" + std::to_string(owed(a))
 		+ ",\"c\":" + numbers(g_config.kills[0]) + ",\"m\":" + numbers(g_config.kills[1]) + ",\"dc\":" + numbers(g_config.dust[0]) + ",\"dm\":" + numbers(g_config.dust[1])
 		+ ",\"rt\":" + numbers(g_config.race) + ",\"gt\":" + numbers(g_config.marks) + "}";
 }
@@ -254,6 +294,12 @@ std::string claim(map_session_data* sd) {
 				e.claimed = rank;
 				rows += (rows.empty() ? "(" : ",(") + std::to_string(sd->status.account_id) + "," + std::to_string(id) + ",0," + std::to_string(rank) + ")";
 			}
+	std::string stars;
+	for (auto& [id, v] : a.mvps)
+		if (v.stars & ~v.claimed) {
+			v.claimed = v.stars;
+			stars += (stars.empty() ? "" : ",") + std::to_string(id);
+		}
 	const int64 reg = reference_uid(add_str("#MG_DUST"), 0), balance = pc_readaccountreg(sd, reg) + dust;
 	pc_setaccountreg(sd, reg, balance);
 	obs_workshop(*sd, "dust", "bestiary", "", 1, dust);
@@ -264,7 +310,16 @@ std::string claim(map_session_data* sd) {
 	fill_actor(e, sd);
 	e.payload = "{\"dust\":" + std::to_string(dust) + ",\"dust_after\":" + std::to_string(balance) + ",\"points\":" + std::to_string(a.total) + "}";
 	// Só marca como recebido depois de o saldo do personagem ser salvo.
-	e.after_sql = "INSERT INTO `midgard_bestiary` (`account_id`, `mob_id`, `kills`, `claimed`) VALUES " + rows + " ON DUPLICATE KEY UPDATE `claimed` = GREATEST(`claimed`, VALUES(`claimed`))";
+	if (!rows.empty())
+		e.after_sql = "INSERT INTO `midgard_bestiary` (`account_id`, `mob_id`, `kills`, `claimed`) VALUES " + rows + " ON DUPLICATE KEY UPDATE `claimed` = GREATEST(`claimed`, VALUES(`claimed`))";
+	if (!stars.empty()) {
+		s_event s = e;
+		s.operation_id = new_operation_id("bestiary", sd->status.char_id);
+		s.event_type = "bestiary.stars";
+		s.payload = "{\"mvps\":[" + stars + "]}";
+		s.after_sql = "UPDATE `midgard_mvp` SET `claimed` = `stars` WHERE `account_id` = " + std::to_string(sd->status.account_id) + " AND `mob_id` IN (" + stars + ")";
+		value_save(sd, std::move(s));
+	}
 	value_save(sd, std::move(e));
 	return "ok|" + std::to_string(dust);
 }
@@ -286,6 +341,22 @@ void bestiary_init() {
 		s_entry& e = g_accounts[std::strtoul(d[0], nullptr, 10)].mobs[std::strtoul(d[1], nullptr, 10)];
 		e.kills = std::atoll(d[2]);
 		e.claimed = std::atoi(d[3]);
+	}
+	Sql_FreeResult(mmysql_handle);
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `account_id`, `mob_id`, `stars`, `claimed`, `best_ms`, `best_char`, DATE_FORMAT(`first_at`, '%Y-%m-%d') FROM `midgard_mvp`")) {
+		Sql_ShowDebug(mmysql_handle);
+		return;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[7] = {};
+		for (size_t i = 0; i < 7; ++i)
+			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+		s_mvp& v = g_accounts[std::strtoul(d[0], nullptr, 10)].mvps[std::strtoul(d[1], nullptr, 10)];
+		v.stars = std::atoi(d[2]);
+		v.claimed = std::atoi(d[3]);
+		v.best = static_cast<uint32>(std::strtoul(d[4], nullptr, 10));
+		v.who = d[5] != nullptr ? d[5] : "";
+		v.first = d[6] != nullptr ? d[6] : "";
 	}
 	Sql_FreeResult(mmysql_handle);
 }
@@ -312,10 +383,89 @@ void bestiary_flush() {
 void bestiary_final() {
 	bestiary_flush();
 	g_accounts.clear();
+	g_fights.clear();
 }
 
 bool natural_spawn(const mob_data& md) {
 	return md.spawn != nullptr || std::strcmp(md.npc_event, "cacadas_mvp::OnMvpDead") == 0;
+}
+
+/// Dano num MVP: começa ou continua a luta. `damage` já saiu do HP.
+void mvp_hit(const mob_data& md, block_list* src, int64 damage) {
+	if (damage <= 0 || src == nullptr || src->id == md.id || !natural_spawn(md) || !active())
+		return;
+	block_list* master = battle_get_master(src);
+	map_session_data* sd = BL_CAST(BL_PC, master != nullptr ? master : src);
+	if (sd != nullptr && population_engine_is_population_pc(sd->id))
+		sd = population_engine_companion_loot_owner(sd);
+	if (sd == nullptr)
+		return;
+	const t_tick now = gettick();
+	s_fight& f = g_fights[md.id];
+	if (f.start == 0 || f.mob_id != md.mob_id || (DIFF_TICK(now, f.last) > FIGHT_GAP && static_cast<int64>(md.status.hp) + damage >= static_cast<int64>(md.status.max_hp) / 100 * 99)) {
+		f = {};
+		f.mob_id = md.mob_id;
+		f.m = md.m;
+		f.start = now;
+	}
+	f.last = now;
+	f.automatic = f.automatic || autocaca_is_hunting(sd->status.char_id);
+}
+
+/// Personagem do jogador caiu: as lutas em andamento no mapa perdem a estrela "Sem cair".
+void mvp_player_dead(const map_session_data& sd) {
+	if (!population_engine_is_population_pc(sd.id))
+		for (auto& [id, f] : g_fights)
+			f.died = f.died || (f.m == sd.m && DIFF_TICK(gettick(), f.last) <= FIGHT_GAP);
+}
+
+/// Fim da luta, com qualquer desfecho. Grava estrelas e recorde de quem levou o abate.
+static void mvp_end(const mob_data& md, map_session_data* sd, bool counts) {
+	const auto found = g_fights.find(md.id);
+	if (found == g_fights.end())
+		return;
+	const s_fight f = found->second;
+	g_fights.erase(found);
+	if (!counts || sd == nullptr || f.mob_id != md.mob_id)
+		return;
+	s_account& a = g_accounts[sd->status.account_id];
+	s_mvp& v = a.mvps[md.mob_id];
+	const uint32 ms = static_cast<uint32>(std::max<t_tick>(1, DIFF_TICK(gettick(), f.start)));
+	const int32 mask = (ms <= static_cast<uint32>(g_config.star[0]) * 1000 ? STAR_FAST : 0) | (f.died ? 0 : STAR_ALIVE)
+		| (f.automatic || autocaca_is_hunting(sd->status.char_id) ? 0 : STAR_MANUAL);
+	const int32 fresh = mask & ~v.stars;
+	const bool first = v.best == 0, record = first || ms < v.best;
+	v.stars |= mask;
+	if (record) {
+		v.best = ms;
+		v.who.clear();
+		for (const char c : std::string(sd->status.name))  // vai para o SQL e para o JSON
+			v.who += static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7e || c == '"' || c == '\\' || c == '\'' ? '?' : c;
+	}
+	if (v.first.empty()) {
+		const std::time_t t = std::time(nullptr);
+		char day[16] = "";
+		std::strftime(day, sizeof(day), "%Y-%m-%d", std::gmtime(&t));
+		v.first = day;
+	}
+	const std::string stars = std::to_string(v.stars), best = std::to_string(v.best);
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("INSERT INTO `midgard_mvp` (`account_id`, `mob_id`, `stars`, `claimed`, `best_ms`, `best_char`, `first_at`) VALUES (" + std::to_string(sd->status.account_id) + "," + std::to_string(md.mob_id)
+			+ "," + stars + ",0," + best + ",'" + v.who + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `stars` = " + stars + ", `best_ms` = " + best + ", `best_char` = '" + v.who + "'").c_str()))
+		Sql_ShowDebug(mmysql_handle);
+	const int32 before = level_of(g_config.stars, a.stars);
+	recount(a);
+	if (sd->fd > 0 && (fresh != 0 || (record && !first)))
+		clif_displaymessage(sd->fd, ("@@event bestiario mvp " + std::to_string(md.mob_id) + " " + std::to_string(fresh) + " " + std::to_string(ms) + (record && !first ? " 1 " : " 0 ") + std::to_string(count_stars(fresh) * g_config.star[1])).c_str());
+	if (level_of(g_config.stars, a.stars) != before && sd->state.active)
+		status_calc_pc(sd, SCO_NONE);
+}
+
+void bestiary_kill(const mob_data& md, map_session_data* sd, bool counts) {
+	// Conta e encerra a luta; `counts` falso = morte por comando ou script.
+	if (md.get_bosstype() == BOSSTYPE_MVP)
+		mvp_end(md, sd, counts && sd != nullptr && natural_spawn(md) && active() && !population_engine_is_population_pc(sd->id));
+	if (counts)
+		bestiary_kill(md, sd);
 }
 
 void bestiary_kill(const mob_data& md, map_session_data* sd) {
@@ -335,8 +485,9 @@ void bestiary_kill(const mob_data& md, map_session_data* sd) {
 		return;
 	const int32 marks = level_of(g_config.marks, a.total);
 	const std::array<int32, RACES> race = a.race;
+	const int32 variety = level_of(g_config.variety, a.variety);
 	recount(a);
-	bool better = level_of(g_config.marks, a.total) != marks;
+	bool better = level_of(g_config.marks, a.total) != marks || level_of(g_config.variety, a.variety) != variety;
 	for (int32 r = 0; r < RACES; ++r)
 		better = better || level_of(g_config.race, a.race[r]) != level_of(g_config.race, race[r]);
 	if (sd->fd > 0)
@@ -358,6 +509,12 @@ void bestiary_bonus(map_session_data& sd) {
 			pc_bonus2(&sd, SP_ADDRACE, r, n);
 			pc_bonus2(&sd, SP_MAGIC_ADDRACE, r, n);
 		}
+	if (const int32 n = level_of(g_config.stars, a.stars); n > 0) {
+		pc_bonus2(&sd, SP_ADDCLASS, CLASS_BOSS, n);
+		pc_bonus2(&sd, SP_MAGIC_ADDCLASS, CLASS_BOSS, n);
+	}
+	if (const int32 n = level_of(g_config.variety, a.variety); n > 0)
+		pc_bonus2(&sd, SP_SUBCLASS, CLASS_BOSS, SHIELD[n]);
 	// 1 HP +1%, 2 ATK e MATK +10, 3 atributos +2, 4 HP e SP +3%, 5 ATK e MATK +30, 6 atributos +5. O maior substitui o menor.
 	const int32 n = level_of(g_config.marks, a.total);
 	if (n >= 1)
