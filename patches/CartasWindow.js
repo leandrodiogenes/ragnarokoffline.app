@@ -244,6 +244,19 @@ function draw() {
 
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); };
+/** Menu do item (ItemMenu): abre já com o equipamento escolhido. */
+win.openFor = async function (item) {
+	keepOpen = true;
+	if (!this.__active) this.append();
+	if (busy) return;
+	prefs.filter = 'all';
+	$('.ct-search').value = '';
+	await refresh();
+	const gear = data?.gear.find(g => g.index === item.index && g.id === item.ITID);
+	if (gear) { picked = gear.uid; slot = -1; moving = false; draw(); root().querySelector('.ct-row.on')?.scrollIntoView({ block: 'nearest' }); }
+	else if (data) setMessage(`${itemName(item)} não tem vaga de carta ou não pode ser alterado aqui.`, 'error');
+};
+globalThis.__cartasWindow = win;
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {

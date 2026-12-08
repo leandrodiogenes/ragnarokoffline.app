@@ -744,18 +744,19 @@ setGrade(async id => {
 	return r.kind ? r.values.map(v => bonusText(r.kind, v)) : null;
 });
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); };
-/** Menu do item (ItemMenu): abre já com o equipamento escolhido. */
-win.openFor = async function (item) {
+/** Menu do item (ItemMenu): abre na aba pedida (refine, grade ou enchant) já com o equipamento escolhido. */
+const REFUSED = { refine: 'não pode ser refinado', grade: 'não aceita grade, ou já está na A,', enchant: 'não aceita encantamento' };
+win.openFor = async function (item, tab = 'refine') {
 	keepOpen = true;
 	if (!this.__active) this.append();
 	if (busy) return;
 	prefs.filter = 'all';
-	prefs.tab = 'refine';
+	prefs.tab = tab;
 	$('.fj-search').value = '';
 	await refresh();
-	const gear = data?.refine.find(g => g.index === item.index && g.id === item.ITID);
-	if (gear) { picked = gear.uid; draw(); root().querySelector('.fj-gear .on')?.scrollIntoView({ block: 'nearest' }); }
-	else if (data) setMessage(`${itemName(item)} não pode ser refinado aqui. Veja os limites em "?".`, 'error');
+	const gear = data?.[tab].find(g => g.index === item.index && g.id === item.ITID);
+	if (gear) { picked = gear.uid; setMessage(''); draw(); root().querySelector('.fj-gear .on')?.scrollIntoView({ block: 'nearest' }); }
+	else if (data) setMessage(`${itemName(item)} ${REFUSED[tab]} aqui. Veja os limites em "?".`, 'error');
 };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };

@@ -41,6 +41,7 @@ const loja = () => globalThis.__lojaWindow;
 const oficina = () => globalThis.__affixWorkshop;
 const reciclagem = () => globalThis.__reciclagemWindow;
 const forja = () => globalThis.__forjaWindow;
+const cartas = () => globalThis.__cartasWindow;
 const recycleBin = () => globalThis.__recycleBin;
 
 function visible(c) {
@@ -154,13 +155,18 @@ function affixEntry(item, equipped) {
 	};
 }
 
-/** Abre a Forja (refino seguro) com a peça escolhida. Só arma, armadura e shadow; visual não refina. */
-function enchantEntry(item) {
+/** "Forja ▸": refino, grade, encantamento e cartas, já com a peça escolhida. Vale também para peça vestida. */
+function forgeEntry(item) {
 	if (![4, 5, 12].includes(Number(item.type)) || !forja()?.openFor) return null;
+	const known = !!item.IsIdentified, shadow = Number(item.type) === 12, open = tab => () => forja().openFor(item, tab);
 	return {
-		label: 'Encantar…', icon: '⚒', disabled: !item.IsIdentified,
-		hint: item.IsIdentified ? 'Abre a Forja com este item: o refino nunca quebra nem reduz' : 'Identifique o item primeiro',
-		action: () => forja().openFor(item),
+		label: 'Forja', icon: '⚒', disabled: !known, hint: known ? 'Melhorar esta peça' : 'Identifique o item primeiro',
+		submenu: [
+			{ label: 'Refino', hint: 'Nunca quebra nem reduz', action: open('refine') },
+			{ label: 'Grade', disabled: shadow, hint: shadow ? 'Shadow não tem grade' : 'De D a A; subir volta o refino para +0', action: open('grade') },
+			{ label: 'Encantamento', hint: 'Universal ou o oficial do item', action: open('enchant') },
+			{ label: 'Cartas', disabled: shadow || !cartas()?.openFor, hint: shadow ? 'Shadow não usa cartas' : 'Inserir, remover ou transferir na Oficina de Cartas', action: () => cartas().openFor(item) },
+		],
 	};
 }
 
@@ -218,7 +224,7 @@ function inventoryEntries(item) {
 		out.push({ label: 'Selar como indestrutível…', icon: '⛨', action: () => selo().openFor(item.index) });
 	}
 	out.push(affixEntry(item, false));
-	out.push(enchantEntry(item));
+	out.push(forgeEntry(item));
 	out.push('-');
 
 	out.push({
@@ -300,7 +306,7 @@ function equipmentEntries(item) {
 		out.push({ label: 'Selar como indestrutível', icon: '⛨', disabled: true, hint: 'Desequipe a peça para selar' });
 	}
 	out.push(affixEntry(item, true));
-	out.push(enchantEntry(item));
+	out.push(forgeEntry(item));
 	return out;
 }
 
