@@ -4,7 +4,9 @@
     fonte única das cores/nomes de raridade dos afixos (variáveis --affix-tN);
   - patches/ItemSlot.js     → src/UI/Components/ItemSlot/: ícone de item padrão
     das janelas nossas (ícone, quantidade, +refino, bolinhas de afixo, tooltip,
-    clique direito).
+    clique direito);
+  - patches/DropChance.js   → src/UI/Components/DropChance/: jeito único de mostrar
+    chance de drop (com os bônus do personagem e "sem bônus").
 Só instala os módulos (quem usa importa). Idempotente.
 """
 import shutil
@@ -19,4 +21,8 @@ def apply(root, rb):
     dst = rb / "src/UI/Components/ItemSlot"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches" / "ItemSlot.js", dst / "ItemSlot.js")
-    print("installed AffixRarity + ItemSlot")
+
+    dst = rb / "src/UI/Components/DropChance"
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "patches" / "DropChance.js", dst / "DropChance.js")
+    print("installed AffixRarity + ItemSlot + DropChance")

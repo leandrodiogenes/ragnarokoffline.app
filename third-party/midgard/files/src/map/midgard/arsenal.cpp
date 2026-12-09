@@ -216,6 +216,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 		return "err|Este item não está no Arsenal.";
 	struct s_source {
 		uint32 rate[2] = {};  ///< drop comum e prêmio de MVP
+		uint32 mine = 0;      ///< drop comum com os bônus do personagem (como o @mobinfo), em 0,001%
 		std::string maps;
 	};
 	std::map<uint32, s_source> mobs;
@@ -234,16 +235,19 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 			const std::shared_ptr<s_mob_db> mob = mob_db.find(mob_id);
 			if (mob == nullptr)
 				continue;
-			uint32 rate[2] = {};
+			uint32 rate[2] = {}, mine = 0;
 			for (const std::shared_ptr<s_mob_drop>& d : mob->dropitem)
-				if (d != nullptr && d->nameid == id)
+				if (d != nullptr && d->nameid == id) {
 					rate[0] = std::max(rate[0], d->rate * 10);
+					mine = std::max<uint32>(mine, static_cast<uint32>(drop_with_bonus(sd, mob, d->rate)) * 10);
+				}
 			for (const std::shared_ptr<s_mob_drop>& d : mob->mvpitem)
 				if (d != nullptr && d->nameid == id)
 					rate[1] = std::max(rate[1], d->rate * 10);
 			if (rate[0] || rate[1]) {
 				s_source& s = mobs[mob_id];
 				std::copy(std::begin(rate), std::end(rate), s.rate);
+				s.mine = mine;
 				s.maps += (s.maps.empty() ? "[\"" : ",[\"") + name + "\"," + std::to_string(qty) + "," + std::to_string(total) + "," + warp_flag(sd, index) + "]";
 			}
 			if (drops != nullptr)
@@ -261,7 +265,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(mob_id);
 		for (int32 prize = 0; prize < 2; ++prize)
 			if (s.rate[prize])
-				out += (out.empty() ? "[" : ",[") + std::to_string(mob_id) + "," + std::to_string(mob->lv) + (mob->get_bosstype() == BOSSTYPE_MVP ? ",1," : ",0,") + std::to_string(s.rate[prize]) + "," + std::to_string(prize) + ",[" + s.maps + "]]";
+				out += (out.empty() ? "[" : ",[") + std::to_string(mob_id) + "," + std::to_string(mob->lv) + (mob->get_bosstype() == BOSSTYPE_MVP ? ",1," : ",0,") + std::to_string(s.rate[prize]) + "," + std::to_string(prize) + ",[" + s.maps + "]," + std::to_string(prize ? s.rate[1] : s.mine) + "]";
 	}
 	return "ok|{\"mobs\":[" + out + "],\"extra\":[" + extra + "]}";
 }

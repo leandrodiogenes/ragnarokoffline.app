@@ -41,6 +41,7 @@
 #include "../script.hpp"
 #include "bestiary.hpp"
 #include "forge.hpp"
+#include "album.hpp"
 #include "arsenal.hpp"
 #include "legacy.hpp"
 #include "observatory.hpp"
@@ -303,13 +304,68 @@ const std::vector<s_step>& core_steps() {
 			" SELECT `account_id`, `nameid`, '', 0, MIN(`created_at`) FROM `midgard_item_origin`"
 			" WHERE `origin` = 'script' AND `detail` IN ('AffixForge_Drops', 'CompanionLoot') AND `account_id` > 0 GROUP BY `account_id`, `nameid`",
 		} },
+		// Álbum de Cartas (DEC-29): cópias por conta, combos ativos e definição dos combos. A migração do mod item-collection-ui é a #156.
+		{ 16, "album de cartas", {
+			"CREATE TABLE IF NOT EXISTS `midgard_album` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `nameid` int unsigned NOT NULL,"
+			" `copies` int unsigned NOT NULL DEFAULT '0',"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `nameid`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+			"CREATE TABLE IF NOT EXISTS `midgard_album_combo` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `combo_id` int unsigned NOT NULL,"
+			" `active` tinyint unsigned NOT NULL DEFAULT '0',"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `combo_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+			"CREATE TABLE IF NOT EXISTS `midgard_album_combo_def` ("
+			" `combo_id` int unsigned NOT NULL,"
+			" `name` varchar(60) NOT NULL,"
+			" `need` tinyint unsigned NOT NULL DEFAULT '3',"
+			" `cards` varchar(200) NOT NULL DEFAULT '',"
+			" `bonus` varchar(500) NOT NULL DEFAULT '[]',"
+			" `script` varchar(440) NOT NULL DEFAULT '',"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`combo_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		} },
+		// Álbum (#155): os 15 combos propostos (patches/album/combos_propostos.json). Depois ficam editáveis pela janela (GM).
+		{ 17, "combos do album", {
+			"INSERT IGNORE INTO `midgard_album_combo_def` (`combo_id`, `name`, `need`, `cards`, `bonus`, `script`, `updated_at`) VALUES "
+			"(1000,'Campos de Prontera',3,'4001,4006,4002,4003,4014,4009,4010','13:3,19:3','',UTC_TIMESTAMP()),"
+			"(1001,'Esgotos de Prontera',3,'4016,4026,4050,4012,4020,4028,4296,4128','9:3,6:5','',UTC_TIMESTAMP()),"
+			"(1002,'Bosque de Payon',3,'4044,4074,300127,4052,4100,4103,4131','9:3,16:5','',UTC_TIMESTAMP()),"
+			"(1003,'Pirâmides de Morroc',3,'4106,4116,4107,4112,4097,4144','11:4,20:5','',UTC_TIMESTAMP()),"
+			"(1004,'Esfinge',3,'4099,4104,4126,4081,4236','10:4,19:5','',UTC_TIMESTAMP()),"
+			"(1005,'Fúria dos Orcs',3,'4066,4256,4255,4322,4375,4085,4071,4135,4143','8:5,0:25','',UTC_TIMESTAMP()),"
+			"(1006,'Glast Heim',3,'4133,4136,4190,4141,4140,4320,4168','4:5,24:5','',UTC_TIMESTAMP()),"
+			"(1007,'Torre de Geffen',3,'4109,4102,4127,4110,4122,4171,4142','11:3,1:20','',UTC_TIMESTAMP()),"
+			"(1008,'Mar de Byalan',3,'4049,4055,4095,4093,4027,4089,4077,4137','12:3,7:10','',UTC_TIMESTAMP()),"
+			"(1009,'Torre do Relógio',3,'4299,4244,4313,4185,4205,4237,4238','12:2,18:3','',UTC_TIMESTAMP()),"
+			"(1010,'Formigueiro',3,'4043,4013,4018,4053,4087,4198,4146','19:5,5:5','',UTC_TIMESTAMP()),"
+			"(1011,'Laboratório de Lighthalzen',1,'4346,4347,4349,4351,4350,4348','14:2','',UTC_TIMESTAMP()),"
+			"(1012,'Jardim Selvagem',3,'4080,4030,4280,4083,4035,4079,4224','21:20,10:2','',UTC_TIMESTAMP()),"
+			"(1013,'Ninho de Dragões',3,'4118,4120,4279,4158,4178,4380,4381,4384,4386','25:5,8:2','',UTC_TIMESTAMP()),"
+			"(1014,'Caçadores de MVP',1,'4147,4142,4131,4121,4132,4123,4146,4144,4128','14:3,26:5','',UTC_TIMESTAMP())",
+		} },
+		// Álbum (#156): traz o álbum do mod item-collection-ui (mod store da conta, client.c.<carta> = cópias), lido na primeira subida
+		// com este binário. Não apaga nada do mod; linha que já existe no Álbum fica como está. @albui migrate repete e mostra o relatório.
+		{ 18, "album do item-collection-ui", {
+			"INSERT IGNORE INTO `midgard_album` (`account_id`, `nameid`, `copies`, `updated_at`)"
+			" SELECT `owner`, CAST(SUBSTRING(`path`, 10) AS UNSIGNED), GREATEST(0, IF(`kind` = 's', CAST(`str` AS SIGNED), `num`)), UTC_TIMESTAMP()"
+			" FROM `mod_store` WHERE `mod_name` = 'item-collection-ui' AND `scope` = 1 AND `path` LIKE 'client.c.%'"
+			" AND CAST(SUBSTRING(`path`, 10) AS UNSIGNED) > 0",
+		} },
 	};
 	return steps;
 }
 
 struct s_cfg {
-	bool has_int = false;
+	bool has_int = false, has_str = false;
 	int64 value_int = 0;
+	std::string value_str;
 	uint32 version = 0;
 };
 
@@ -523,16 +579,18 @@ TIMER_FUNC(flush_timer) {
 
 bool load_config() {
 	std::map<std::pair<std::string, std::string>, s_cfg> fresh;
-	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `module`, `cfg_key`, `value_int`, `version` FROM `midgard_config`")) {
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `module`, `cfg_key`, `value_int`, `version`, `value_str` FROM `midgard_config`")) {
 		Sql_ShowDebug(mmysql_handle);
 		return false;
 	}
 	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
-		char* d[4] = {};
-		for (size_t i = 0; i < 4; ++i)
+		char* d[5] = {};
+		for (size_t i = 0; i < 5; ++i)
 			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
 		s_cfg c;
 		c.has_int = d[2] != nullptr;
+		c.has_str = d[4] != nullptr;
+		c.value_str = d[4] ? d[4] : "";
 		c.value_int = d[2] ? std::strtoll(d[2], nullptr, 10) : 0;
 		c.version = d[3] ? static_cast<uint32>(std::strtoul(d[3], nullptr, 10)) : 0;
 		fresh[{ d[0] ? d[0] : "", d[1] ? d[1] : "" }] = c;
@@ -625,6 +683,7 @@ void init() {
 	bestiary_init();
 	legacy_init();
 	arsenal_init();
+	album_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
 		add_timer_func_list(save_timer, "midgard_save_timer");
@@ -655,6 +714,7 @@ void final() {
 	bestiary_final();
 	legacy_final();
 	arsenal_final();
+	album_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
@@ -683,6 +743,11 @@ int64 config_int(const char* module, const char* key, int64 fallback) {
 	return it->second.value_int;
 }
 
+std::string config_str(const char* module, const char* key, const std::string& fallback) {
+	auto it = g_config.find({ module ? module : "", key ? key : "" });
+	return it == g_config.end() || !it->second.has_str ? fallback : it->second.value_str;
+}
+
 uint32 config_version() {
 	return g_config_version;
 }
@@ -691,7 +756,8 @@ bool reload_config() {
 	return g_ready && load_config();
 }
 
-bool set_config_int(const char* module, const char* key, int64 value, const char* by) {
+/// Grava valor inteiro (text == nullptr) ou texto (até 1024 letras).
+bool set_config(const char* module, const char* key, int64 value, const std::string* text, const char* by) {
 	if (!g_ready)
 		return false;
 	std::string m = module ? module : "", k = key ? key : "", who = by ? by : "";
@@ -699,15 +765,17 @@ bool set_config_int(const char* module, const char* key, int64 value, const char
 		return false;
 	if (who.size() > 32)
 		who.resize(32);
+	if (text != nullptr && text->size() > 1024)
+		return false;
 	const std::string now = utc_ms(now_ms());
 	if (!exec("START TRANSACTION"))
 		return false;
 	bool ok = SQL_SUCCESS == Sql_Query(mmysql_handle,
 			"INSERT INTO `midgard_config` (`module`, `cfg_key`, `value_int`, `value_str`, `version`, `updated_at`, `updated_by`)"
-			" VALUES ('%s', '%s', %" PRId64 ", NULL, 1, '%s', '%s')"
-			" ON DUPLICATE KEY UPDATE `value_int` = VALUES(`value_int`), `value_str` = NULL, `version` = `version` + 1,"
+			" VALUES ('%s', '%s', %s, %s, 1, '%s', '%s')"
+			" ON DUPLICATE KEY UPDATE `value_int` = VALUES(`value_int`), `value_str` = VALUES(`value_str`), `version` = `version` + 1,"
 			" `updated_at` = VALUES(`updated_at`), `updated_by` = VALUES(`updated_by`)",
-			m.c_str(), k.c_str(), value, now.c_str(), esc(who).c_str())
+			m.c_str(), k.c_str(), text ? "NULL" : std::to_string(value).c_str(), text ? ("'" + esc(*text) + "'").c_str() : "NULL", now.c_str(), esc(who).c_str())
 		&& SQL_SUCCESS == Sql_Query(mmysql_handle,
 			"INSERT INTO `midgard_config_history` (`module`, `cfg_key`, `version`, `value_int`, `value_str`, `changed_at`, `changed_by`)"
 			" SELECT `module`, `cfg_key`, `version`, `value_int`, `value_str`, `updated_at`, `updated_by`"
@@ -723,6 +791,14 @@ bool set_config_int(const char* module, const char* key, int64 value, const char
 		return false;
 	}
 	return load_config();
+}
+
+bool set_config_int(const char* module, const char* key, int64 value, const char* by) {
+	return set_config(module, key, value, nullptr, by);
+}
+
+bool set_config_str(const char* module, const char* key, const std::string& value, const char* by) {
+	return set_config(module, key, 0, &value, by);
 }
 
 // ------------------------------------------------------------------ eventos (API)
@@ -997,7 +1073,7 @@ int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {
 	bool dis = !std::strcmp(cmd, "disable") && n >= 2;
 	if (set || en || dis) {
 		const char* key = set ? b : "enabled";
-		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "bestiary") && std::strcmp(a, "legacy") && std::strcmp(a, "arsenal") && std::strcmp(a, "teste")) {
+		if (en && std::strcmp(a, "origin") && std::strcmp(a, "observatory") && std::strcmp(a, "recycling") && std::strcmp(a, "cards") && std::strcmp(a, "refine") && std::strcmp(a, "bestiary") && std::strcmp(a, "legacy") && std::strcmp(a, "arsenal") && std::strcmp(a, "album") && std::strcmp(a, "teste")) {
 			clif_displaymessage(fd, "Midgard: módulo desconhecido. Módulos: origin, observatory, recycling, cards, refine.");
 			return -1;
 		}

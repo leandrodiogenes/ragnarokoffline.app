@@ -19,6 +19,7 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
+#include "album.hpp"
 #include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "cards.hpp"
@@ -72,8 +73,6 @@ void midgard_selftest() {
 	Sql_QueryStr(mmysql_handle, "INSERT INTO `midgard_item_origin` (`unique_id`,`nameid`,`origin`,`origin_ref`,`detail`,`created_at`) VALUES"
 		" (901,1201,'mob_drop',1002,'',NOW()),(902,1201,'npc_shop',0,'',NOW()),(903,1201,'script',55003,'item',NOW()),"
 		"(904,1201,'script',0,'mercado_ctrl',NOW()),(905,1201,'script',0,'AffixForge_Drops',NOW())");
-	mapreg_setreg(reference_uid(add_str("$@ICUI_tier"), 4001), 1);
-	mapreg_setreg(reference_uid(add_str("$@ICUI_tier"), 4047), 3);
 	for (int32 i = 0; i < 5; ++i)
 		put(i, 1201, 1, 901 + i);          // drop, loja, chest, Mercado, Affix Forge
 	put(5, 1201, 1, 999);                  // origem desconhecida
@@ -81,7 +80,7 @@ void midgard_selftest() {
 	put(7, 1201, 1, 997); sd->inventory.u.items_inventory[7].refine = 7;
 	put(8, 1201, 1, 996); sd->inventory.u.items_inventory[8].card[0] = 4001;
 	put(9, 4001, 12, 0);
-	put(10, 4047, 1, 0);
+	put(10, 4147, 1, 0);  // Baphomet: carta de MVP no Álbum nativo
 	put(11, 501, 50, 0);                   // poção: ignorada
 	sd->inventory.u.items_inventory[0].option[0].id = 1;
 	sd->inventory.u.items_inventory[0].option[0].value = 5;
@@ -92,6 +91,8 @@ void midgard_selftest() {
 	cmd("2 sel " + t + " 1");
 	cmd("3 go " + t + " 1 1 0");
 	check("item de loja recusado", left() == all);
+	cmd("19 list");
+	check("carta na lista mostra o combo do Album que ainda a pede", midgard::ui_last_reply.find("Caçadores de MVP") != std::string::npos);
 	t = fresh();
 	cmd("4 sel " + t + " 9:13");
 	cmd("5 go " + t + " 1 0 13");
@@ -1055,6 +1056,149 @@ void midgard_selftest() {
 	check("quests: ponto fora do mapa recusado", has("err|Destino"));
 	quest("304 go naoexiste 10 10");
 	check("quests: mapa desconhecido recusado", has("err|Destino"));
+	// ---- Álbum de Cartas (DEC-29)
+	auto alb = [](const std::string& s) { midgard::album_ui(0, sd, s.c_str()); };
+	alb("320 cat");
+	check("album: catalogo tem carta comum e de MVP e nao tem encantamento", has("[4001,1,1,") && has("[4147,3,") && !has("[4700,"));
+	check("album: carta de monstro de mapa tem fonte natural", (midgard::album_source(4001) & midgard::ALBUM_MAP) != 0 && midgard::album_tier(4001) == 1);
+	check("album: carta sem monstro nem caixa fica sem fonte natural", midgard::album_source(4552) >= 0 && (midgard::album_source(4552) & midgard::ALBUM_NATURAL) == 0);
+	check("album: item que nao e carta fica fora", midgard::album_source(1201) == -1 && midgard::album_tier(4700) == 0);
+	alb("321 get 4001");
+	check("album: get lista quem derruba e a origem", has("\"mobs\":[[") && has("\"src\":"));
+	alb("322 get 1201");
+	check("album: get de item que nao e carta recusa", has("err|"));
+	// chance com os bônus do personagem, como o @mobinfo (#167)
+	{
+		int32 base = 0;
+		if (const auto poring = mob_db.find(1002); poring != nullptr)
+			for (const auto& d : poring->dropitem)
+				if (d != nullptr && d->nameid == 4001)
+					base = static_cast<int32>(d->rate);
+		sd->type = BL_PC;
+		sd->indexed_bonus.dropaddrace[RC_ALL] = 100;
+		alb("325 get 4001");
+		const std::string row = "[1002," + std::to_string(mob_db.find(1002)->lv) + ",0," + std::to_string(base) + ",[";
+		const size_t at = midgard::ui_last_reply.find(row);
+		const size_t end = at == std::string::npos ? at : midgard::ui_last_reply.find("]]", at);
+		const std::string tail = "," + std::to_string(base * 2) + "]";
+		check("album: chance com +100% de drop dobra a do servidor", base > 0 && end != std::string::npos && midgard::ui_last_reply.compare(end + 2, tail.size(), tail) == 0);
+		midgard::bestiary_ui(0, sd, "326 get 1002");
+		check("bestiario: drop com +100% mostra o dobro", has(("[4001," + std::to_string(base * 10) + ",0," + std::to_string(base * 20) + "]").c_str()));
+		sd->indexed_bonus.dropaddrace[RC_ALL] = 0;
+	}
+	alb("323 list");
+	check("album: conta comeca com o que veio do banco (4001 = 4)", has("\"have\":{\"4001\":4}") && has("\"zeny\":"));
+	alb("324 cfg");
+	check("album: configuracao padrao 10/3/1", has("\"need\":[0,10,3,1]") && has("\"mvp\":[[5,"));
+	// depositar e sacar (#153)
+	sd->status.zeny = 100000;
+	sd->max_weight = 100000;
+	put(95, 4001, 5, 0);
+	put(96, 4147, 1, 0);
+	midgard::set_config_int("album", "extras", 0, "teste");
+	alb("330 dep 4001 3");
+	check("album: deposita 3 e cobra 3.000", has("\"have\":7,") && has("\"bag\":2,") && sd->status.zeny == 97000);
+	alb("331 dep 4001 9");
+	check("album: deposito acima da mochila recusa sem cobrar", has("err|") && sd->status.zeny == 97000 && sd->inventory.u.items_inventory[95].amount == 2);
+	put(97, 4001, 9, 0);
+	alb("332 dep 4001 8");
+	check("album: sem extras nao passa da meta", has("err|") && sd->status.zeny == 97000);
+	alb("333 depm 4001:1,4002:1");
+	check("album: lote com carta ausente nao faz nada", has("err|") && sd->status.zeny == 97000);
+	alb("334 depm 4001:3,4147:1");
+	check("album: lote completa normal e MVP", has("ok|") && sd->status.zeny == 93000);
+	alb("335 list");
+	check("album: list mostra as copias", has("\"4001\":10") && has("\"4147\":1"));
+	alb("336 wd 4001 2");
+	check("album: saque devolve 2 e cobra 20.000", has("\"have\":8,") && sd->status.zeny == 73000);
+	alb("337 wd 4147 5");
+	check("album: saque acima do album recusa", has("err|") && sd->status.zeny == 73000);
+	midgard::set_config_int("album", "extras", 1, "teste");
+	alb("338 dep 4001 4");
+	check("album: com extras guarda alem da meta", has("\"have\":12,"));
+	// bônus (#154): Poring completa (armadura, Max HP +10) e Baphomet completa (MVP, x3)
+	alb("340 list");
+	check("album: bonus das cartas completas", has("[\"Max HP\",10]") && has("[\"ATK\",3]") && has("[\"MATK\",3]"));
+	const auto plain = sd->group;
+	sd->group = player_group_db.find(0);  // testes anteriores deixam o personagem como GM
+	alb("341 cfg mvp 1=27:7");
+	check("album: jogador comum nao configura", has("err|"));
+	sd->group = player_group_db.find(99);
+	alb("342 cfg mvp 1=27:7");
+	check("album: GM configura a colecao de MVPs", sd->group != nullptr && has("\"mvp\":[[1,[[\"Chance de drop %\",7]]]]"));
+	alb("343 cfg marks 1=x:9");
+	check("album: lista invalida recusada", has("err|"));
+	sd->indexed_bonus.dropaddrace[RC_ALL] = 0;
+	midgard::album_bonus(*sd);
+	check("album: drop da colecao de MVPs aplicado", sd->indexed_bonus.dropaddrace[RC_ALL] == 7);
+	alb("344 cfg base 10 3 1 2 4 6 1000 10000 1 9999");
+	alb("345 list");
+	check("album: multiplicador novo vale na hora", has("[\"Max HP\",20]") && has("[\"ATK\",6]"));
+	alb("346 cfg reset");
+	check("album: reset volta ao padrao", has("\"mult\":[0,1,2,3]") && has("\"mvp\":[[5,"));
+	sd->group = plain;
+	alb("347 wd 4001 5");
+	alb("348 list");
+	check("album: carta incompleta perde o bonus", !has("[\"Max HP\",") && has("[\"ATK\",3]"));
+	// combos (#155)
+	alb("350 combos");
+	check("album: os 15 combos propostos vem do schema", has("[1000,\"Campos de Prontera\",[4001,") && has("[1014,"));
+	sd->group = player_group_db.find(0);
+	alb("351 combo save 0 3 4001,4147 0:5 Teste Combo");
+	check("album: jogador comum nao cria combo", has("err|"));
+	sd->group = player_group_db.find(99);
+	alb("352 combo save 0 3 4001 0:5 Sozinho");
+	check("album: combo com uma carta recusado", has("err|"));
+	alb("353 combo save 0 3 4001,4147 0:5 Teste Combo");
+	const size_t at = midgard::ui_last_reply.find("\"id\":");
+	const int32 combo = at == std::string::npos ? 0 : std::atoi(midgard::ui_last_reply.c_str() + at + 5);
+	check("album: GM cria combo com id novo", combo >= 1015);
+	alb("354 combo on " + std::to_string(combo));
+	alb("355 list");
+	check("album: combo ativo soma o bonus", has("[\"ATK\",8]"));
+	alb("356 combo script " + std::to_string(combo) + " 0 1 626f6e757320624c756b2c34");  // "bonus bLuk,4" sem ;
+	check("album: script com erro recusado", has("err|"));
+	alb("357 combo script " + std::to_string(combo) + " 0 2 626f6e75732062");  // "bonus b" + "Luk,4;"
+	alb("358 combo script " + std::to_string(combo) + " 1 2 4c756b2c343b");
+	check("album: script em duas partes aceito", has("ok|{\"id\":"));
+	map_addiddb(sd);
+	sd->indexed_bonus.param_bonus[SP_LUK - SP_STR] = 0;
+	midgard::album_bonus(*sd);
+	check("album: script do combo roda como o de um item", sd->indexed_bonus.param_bonus[SP_LUK - SP_STR] == 4);
+	map_deliddb(sd);
+	alb("359 combo off " + std::to_string(combo));
+	alb("360 list");
+	check("album: combo desligado tira o bonus", has("[\"ATK\",3]"));
+	alb("361 combo del " + std::to_string(combo));
+	alb("362 combos");
+	check("album: combo apagado some", !has(("[" + std::to_string(combo) + ",").c_str()));
+	// migração do item-collection-ui (#156): o test-schema grava 4001 = 4 no mod; o Álbum já tem 7
+	Sql_QueryStr(mmysql_handle, "INSERT INTO `mod_store` (`mod_name`,`scope`,`owner`,`path`,`kind`,`num`,`str`) VALUES"
+		" ('item-collection-ui',1,2000001,'client.c.4002','i',6,NULL),('item-collection-ui',1,2000001,'client.c.1201','i',2,NULL),"
+		"('item-collection-ui',1,2000001,'client.c.4003','s',0,'3'),('item-collection-ui',1,2000001,'client.a.1','i',1,NULL)");
+	sd->group = player_group_db.find(0);
+	alb("370 migrate");
+	check("album: jogador comum nao migra", has("err|"));
+	sd->group = player_group_db.find(99);
+	alb("371 migrate_check");
+	check("album: conferencia nao grava", has("\"raised\":3,") && has("\"written\":0"));
+	alb("372 migrate");
+	check("album: migracao traz as cartas do mod", has("\"cards\":4,") && has("\"kept\":1,") && has("\"raised\":3,") && has("\"outside\":[1201]") && has("\"combos\":1,"));
+	alb("373 list");
+	check("album: valores do mod no album sem baixar o que ja tinha", has("\"4001\":7") && has("\"4002\":6") && has("\"4003\":3"));
+	alb("374 migrate");
+	check("album: repetir a migracao nao muda nada", has("\"raised\":0,") && has("\"kept\":4,"));
+	sd->group = plain;
+	sd->group = plain;
+	{
+		int32 all = 0, loose = 0;
+		for (const auto& [id, item] : item_db)
+			if (const int32 src = midgard::album_source(id); src >= 0) {
+				++all;
+				loose += (src & midgard::ALBUM_NATURAL) ? 0 : 1;
+			}
+		ShowInfo("MGT album: %d cartas, %d sem fonte natural\n", all, loose);
+	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
 		count += data->flag.gradable ? 1 : 0;

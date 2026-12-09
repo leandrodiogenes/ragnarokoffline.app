@@ -8,6 +8,7 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, itemIconImg, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
@@ -159,10 +160,10 @@ function drawDetail() {
 	else {
 		let hidden = false;
 		const shown = list => list.filter(([map]) => { const no = hiddenMap(map); hidden ||= no; return !no; });
-		for (const [mob, level, mvp, rate, prize, where] of [...info.mobs].sort((a, b) => b[3] - a[3])) {
+		for (const [mob, level, mvp, rate, prize, where, mine = rate] of [...info.mobs].sort((a, b) => (b[6] ?? b[3]) - (a[6] ?? a[3]))) {
 			const places = shown(where).sort((a, b) => b[1] - a[1]);
 			if (!places.length) continue;
-			const title = el('h4', mvp ? 'ar-mvp' : '', `${mobName(mob)}${mvp ? ' (MVP)' : ''}, nível ${level}: ${chance(rate)}${prize ? ' no prêmio de MVP' : ''}`);
+			const title = el('h4', mvp ? 'ar-mvp' : '', `${mobName(mob)}${mvp ? ' (MVP)' : ''}, nível ${level}: ${DropChance.text(rate, mine, 'm')}${prize ? ' no prêmio de MVP' : ''}`);
 			out.push(title, grid(['Mapa', 'Qtd', ''], places.map(([map, qty, total, warp]) => [mapName(map), `${fmt(qty)} de ${fmt(total)}`, warp ? huntButtons(map, mob, mvp) : 'sem teleporte'])));
 		}
 		const extra = shown(info.extra).sort((a, b) => b[1] - a[1]);

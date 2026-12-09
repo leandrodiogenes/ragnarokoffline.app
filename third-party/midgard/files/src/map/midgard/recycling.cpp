@@ -31,6 +31,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "album.hpp"
 #include "arsenal.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -152,17 +153,9 @@ bool read_origins(const std::vector<uint64>& uids, std::map<uint64, s_origin_row
 	return true;
 }
 
-/// Cópias de cada carta já entregues ao álbum (mod item-collection-ui, por conta).
+/// Cópias de cada carta guardadas no Álbum de Cartas (DEC-29), por conta.
 bool read_album(map_session_data* sd, std::map<t_itemid, int32>& out) {
-	mod_store::s_target t;
-	std::string error;
-	std::vector<std::pair<std::string, mod_store::s_value>> rows;
-	if (!mod_store::target("item-collection-ui", mod_store::SCOPE_ACCOUNT, sd, t, error) || !mod_store::read(t, "client.c", rows, error))
-		return false;
-	for (const auto& [id, value] : rows)
-		out[static_cast<t_itemid>(std::strtoul(id.c_str(), nullptr, 10))] =
-			static_cast<int32>(value.is_string ? std::atoi(value.text.c_str()) : value.number);
-	return true;
+	return album_copies(sd, out);
 }
 
 int64 balance_reg(const char* name) {
@@ -191,7 +184,7 @@ void list(const int32 fd, map_session_data* sd, const char* req) {
 	}
 	s_batch batch;
 	batch.token = std::to_string(++g_token) + "x" + std::to_string(gettick() % 100000);
-	const int32 need[4] = { 0, cfg("need_normal", 10), cfg("need_boss", 3), cfg("need_mvp", 1) };
+	const int32 need[4] = { 0, album_need(1), album_need(2), album_need(3) };
 	const int32 essence[4] = { 0, cfg("card_normal", 1), cfg("card_boss", 5), cfg("card_mvp", 15) };
 	// itens: [índice, ganho por unidade, tipo (0 equipamento, 1 carta), percentual | nível da carta, nosell | faltam no álbum]
 	std::string items, locked;
@@ -206,7 +199,7 @@ void list(const int32 fd, map_session_data* sd, const char* req) {
 		std::string why = protected_why(it, *id);
 		int32 a = 0, b = 0;
 		if (why.empty() && e.card) {
-			const int64 tier = mapreg_readreg(reference_uid(add_str("$@ICUI_tier"), it.nameid));
+			const int64 tier = album_tier(it.nameid);
 			if (tier < 1 || tier > 3)
 				why = "enchant";
 			else {
@@ -231,7 +224,7 @@ void list(const int32 fd, map_session_data* sd, const char* req) {
 			continue;
 		}
 		items += (items.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(e.gain) + "," + (e.card ? "1," : "0,")
-			+ std::to_string(a) + "," + std::to_string(b) + "]";
+			+ std::to_string(a) + "," + std::to_string(b) + (e.card ? ",\"" + album_combo_need(sd, it.nameid) + "\"]" : "]");
 		batch.items.emplace(i, e);
 	}
 	const std::string out = "ok|{\"token\":\"" + batch.token + "\",\"dust\":" + std::to_string(pc_readaccountreg(sd, balance_reg("#MG_DUST")))
@@ -467,14 +460,14 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 		ui_reply(fd, req, "err|Não consegui ler os dados dos itens; veja o log do servidor.");
 		return;
 	}
-	const int32 need[4] = { 0, cfg("need_normal", 10), cfg("need_boss", 3), cfg("need_mvp", 1) };
+	const int32 need[4] = { 0, album_need(1), album_need(2), album_need(3) };
 	const int32 essence[4] = { 0, cfg("card_normal", 1), cfg("card_boss", 5), cfg("card_mvp", 15) };
 	std::string items;
 	for (auto b = batch.items.begin(); b != batch.items.end();) {
 		s_entry& e = b->second;
 		int32 qty = 1;
 		if (e.card) {
-			const int64 tier = mapreg_readreg(reg("$@ICUI_tier", e.it.nameid));
+			const int64 tier = album_tier(e.it.nameid);
 			const auto have = album.find(e.it.nameid);
 			qty = tier < 1 || tier > 3 ? 0 : e.it.amount - std::max(0, need[tier] - (have != album.end() ? have->second : 0));
 			e.gain = qty > 0 ? essence[tier] : 0;
@@ -589,11 +582,11 @@ int32 recycling_ui(const int32 fd, map_session_data* sd, const char* message) {
 }
 
 int32 card_tier(t_itemid id) {
-	return static_cast<int32>(mapreg_readreg(reference_uid(add_str("$@ICUI_tier"), id)));
+	return album_tier(id);
 }
 
 int32 card_need(int32 tier) {
-	return tier == 3 ? cfg("need_mvp", 1) : tier == 2 ? cfg("need_boss", 3) : cfg("need_normal", 10);
+	return album_need(tier);
 }
 
 bool card_album(map_session_data* sd, std::map<t_itemid, int32>& out) {

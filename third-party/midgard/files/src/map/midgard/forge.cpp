@@ -29,6 +29,7 @@
 #include "../status.hpp"
 #include "cards.hpp"
 #include "compendium.hpp"
+#include "bestiary.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -1123,7 +1124,7 @@ bool can_visit(map_session_data* sd, const std::string& name) {
 }
 
 /// Onde caçar o item, por mapa, da maior para a menor chance média por abate (todos os monstros do mapa contam).
-/// Drop de monstro já vem com as taxas do servidor; drop de mapa (map_drops.yml) não usa essas taxas.
+/// Drop de monstro já vem com as taxas do servidor e os bônus de drop do personagem (#167); drop de mapa (map_drops.yml) não usa essas taxas.
 std::string sources(map_session_data* sd, std::istringstream& in) {
 	t_itemid id = 0;
 	in >> id;
@@ -1146,7 +1147,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 		uint32 own = 0;
 		for (const auto& d : mob->dropitem)
 			if (d != nullptr && d->nameid == id)
-				own = std::max(own, d->rate * 10);
+				own = std::max<uint32>(own, static_cast<uint32>(drop_with_bonus(sd, mob, d->rate)) * 10);  // com os bônus do personagem, como o @mobinfo (#167)
 		std::map<uint16, uint32> here;  // o mesmo monstro pode ter vários spawns no mapa
 		for (const spawn_info& s : list)
 			here[s.mapindex] += s.qty;

@@ -21,6 +21,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "album.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "recycling.hpp"
@@ -274,7 +275,7 @@ std::string list(map_session_data* sd) {
 			const auto have = album.find(it.nameid);
 			cards += (cards.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(it.nameid) + "," + std::to_string(it.amount) + ","
 				+ std::to_string(id->equip) + "," + std::to_string(tier) + ","
-				+ std::to_string(card_tier(it.nameid) > 0 ? std::max(0, card_need(tier) - (have != album.end() ? have->second : 0)) : 0) + "]";
+				+ std::to_string(card_tier(it.nameid) > 0 ? std::max(0, card_need(tier) - (have != album.end() ? have->second : 0)) : 0) + ",\"" + album_combo_need(sd, it.nameid) + "\"]";
 		}
 	}
 	return "ok|{\"card\":" + std::to_string(pc_readaccountreg(sd, balance_reg())) + ",\"cost\":[" + std::to_string(cost_of(1)) + "," + std::to_string(cost_of(2)) + ","

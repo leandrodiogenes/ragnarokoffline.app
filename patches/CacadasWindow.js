@@ -26,6 +26,7 @@ import SpriteRenderer from 'Renderer/SpriteRenderer.js';
 import Camera from 'Renderer/Camera.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { fmt, el, mobName, mapName, parseHunt, huntTitle, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak, screenToast } from './CacadasShared.js';
 import { MVP_PLACE } from 'UI/Components/BestiarioWindow/MvpLugares.js';
@@ -1497,24 +1498,27 @@ function drawMvpList(list) {
 	list.append(search, opts, rows, empty);
 	filter();
 }
-// drops: "item:chance" (chance em 1/10000)
+// Drops do MVP com a chance do servidor e a com os bônus do personagem (#167), em 0,001%.
+// Vêm do Bestiário (@bestui get, a mesma conta do @mobinfo); sem ele, do NPC das Caçadas (mobdrops, só a do servidor).
 const dropCache = new Map();
+function parseReply(text) {
+	const s = String(text), cut = s.indexOf('|');
+	if (s.slice(0, cut) !== 'ok') throw Error(s.slice(cut + 1));
+	return s.slice(cut + 1);
+}
 function loadDrops(mob) {
 	if (!dropCache.has(mob)) {
-		const p = (ask ? Promise.resolve(ask(CMD, `mobdrops ${mob}`, 8000)) : Promise.reject(Error('sem servidor')))
-			.then(text => {
+		const p = (ask ? Promise.resolve(ask('bestui', `get ${mob}`, 8000)) : Promise.reject(Error('sem servidor')))
+			.then(text => JSON.parse(parseReply(text)).drops.map(([id, rate, , mine = rate]) => ({ id, rate, mine })))
+			.catch(() => Promise.resolve(ask(CMD, `mobdrops ${mob}`, 8000)).then(text => {
 				const r = String(text).split('|');
 				if (r[0] !== 'ok') return [];
-				return (r[2] || '').split(',').filter(Boolean).map(t => { const [id, rate] = t.split(':').map(Number); return { id, rate }; });
-			})
+				return (r[2] || '').split(',').filter(Boolean).map(t => { const [id, rate] = t.split(':').map(Number); return { id, rate: rate * 10, mine: rate * 10 }; });
+			}))
 			.catch(() => { dropCache.delete(mob); return []; });
 		dropCache.set(mob, p);
 	}
 	return dropCache.get(mob);
-}
-function pct(rate) {
-	const v = rate / 100;
-	return v >= 10 ? `${Math.round(v)}%` : v >= 1 ? `${v.toFixed(1).replace('.', ',')}%` : `${v.toFixed(2).replace('.', ',')}%`;
 }
 function mvpDrops(m) {
 	const box = el('div', 'cw-drops');
@@ -1524,7 +1528,7 @@ function mvpDrops(m) {
 		box.replaceChildren();
 		for (const d of list) {
 			const chip = el('span', 'cw-drop' + (d.id === m.card ? ' card' : ''));
-			chip.append(itemIconImg(d.id), el('span', 'cw-drop-name', DB.getItemInfo(d.id)?.identifiedDisplayName || `#${d.id}`), el('b', '', pct(d.rate)));
+			chip.append(itemIconImg(d.id), el('span', 'cw-drop-name', DB.getItemInfo(d.id)?.identifiedDisplayName || `#${d.id}`), el('b', '', DropChance.text(d.rate, d.mine, 'm')));
 			ItemTooltip.attach(chip, d.id);
 			chip.addEventListener('contextmenu', event => { ItemTooltip.hide(); showItemInfo(d.id, event); });
 			box.append(chip);

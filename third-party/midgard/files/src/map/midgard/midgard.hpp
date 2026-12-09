@@ -37,9 +37,13 @@ uint32 schema_version(const char* module);
 /// Módulo ligado? Falso se o núcleo não está pronto ou se não há flag.
 bool enabled(const char* module);
 int64 config_int(const char* module, const char* key, int64 fallback);
+/// Valor em texto (até 1024 letras); `fallback` se a chave não existe ou é numérica.
+std::string config_str(const char* module, const char* key, const std::string& fallback);
 uint32 config_version();
 /// Grava (transação: valor + histórico) e recarrega o cache. `by` = quem mudou.
 bool set_config_int(const char* module, const char* key, int64 value, const char* by);
+/// Igual, para texto (listas de bônus do Álbum, por exemplo).
+bool set_config_str(const char* module, const char* key, const std::string& value, const char* by);
 bool reload_config();
 
 // ------------------------------------------------------------------ eventos

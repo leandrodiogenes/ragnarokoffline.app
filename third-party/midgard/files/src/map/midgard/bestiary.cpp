@@ -33,6 +33,10 @@
 
 namespace midgard {
 
+int32 drop_with_bonus(map_session_data* sd, const std::shared_ptr<s_mob_db>& mob, int32 rate) {
+	return sd == nullptr || mob == nullptr || rate <= 0 ? rate : mob_getdroprate(sd, mob, rate, 100);
+}
+
 bool can_warp(map_session_data* sd, uint16 index) {
 	const int16 m = map_mapindex2mapid(index);
 	return m >= 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
@@ -249,11 +253,13 @@ std::string details(map_session_data* sd, std::istringstream& in) {
 	if (mob == nullptr)
 		return "err|Monstro desconhecido.";
 	const status_data& s = mob->status;
-	auto drops = [](const std::vector<std::shared_ptr<s_mob_drop>>& list) {
+	// [item, chance em 0,001%, 0, chance com os bônus do personagem]; o prêmio de MVP não leva bônus de drop.
+	auto drops = [sd, &mob](const std::vector<std::shared_ptr<s_mob_drop>>& list, bool bonus) {
 		std::string out;
 		for (const std::shared_ptr<s_mob_drop>& d : list)
 			if (d != nullptr && d->nameid != 0 && d->rate > 0)
-				out += (out.empty() ? "[" : ",[") + std::to_string(d->nameid) + "," + std::to_string(d->rate * 10) + "]";
+				out += (out.empty() ? "[" : ",[") + std::to_string(d->nameid) + "," + std::to_string(d->rate * 10) + ",0,"
+					+ std::to_string((bonus ? drop_with_bonus(sd, mob, d->rate) : d->rate) * 10) + "]";
 		return "[" + out + "]";
 	};
 	std::map<t_itemid, std::pair<uint32, int32>> extra;  // drop de mapa: maior chance e em quantos mapas
@@ -290,7 +296,7 @@ std::string details(map_session_data* sd, std::istringstream& in) {
 	std::string out;
 	for (const auto& [name, value] : fields)
 		out += "\"" + std::string(name) + "\":" + std::to_string(value) + ",";
-	return "ok|{" + out + "\"atk\":[" + std::to_string(s.rhw.atk) + "," + std::to_string(s.rhw.atk2) + "],\"drops\":" + drops(mob->dropitem) + ",\"mvp\":" + drops(mob->mvpitem) + ",\"extra\":[" + more + "],\"maps\":[" + maps + "]}";
+	return "ok|{" + out + "\"atk\":[" + std::to_string(s.rhw.atk) + "," + std::to_string(s.rhw.atk2) + "],\"drops\":" + drops(mob->dropitem, true) + ",\"mvp\":" + drops(mob->mvpitem, false) + ",\"extra\":[" + more + "],\"maps\":[" + maps + "]}";
 }
 
 std::string claim(map_session_data* sd) {

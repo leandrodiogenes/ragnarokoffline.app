@@ -9,6 +9,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "album.hpp"
 #include "arsenal.hpp"
 #include "attributes.hpp"
 #include "bestiary.hpp"
@@ -52,6 +53,7 @@ std::string bonus(map_session_data* sd) {
 	bestiary_bonus(*sd);
 	legacy_bonus(*sd);
 	arsenal_bonus(*sd);
+	album_bonus(*sd);
 	if (const int32 recycle = arsenal_recycle_rate(*sd); recycle > 0)
 		note("arsenal", std::string("recycle"), -1, recycle);
 	g_rows = nullptr;

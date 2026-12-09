@@ -3,7 +3,7 @@
 //   @cardui <req> list
 //     -> ok|{"card":saldo,"cost":[normal,miniboss,MVP],
 //            "gear":[[idx,"uid",item,slots,equipado em,é arma,locais,[c0..c3],[nível da carta removível por vaga],refino]],
-//            "cards":[[idx,item,qtd,locais,nível,faltam no álbum]],"auto":[cartas com regra automática],"locs":{carta inserida: locais}}
+//            "cards":[[idx,item,qtd,locais,nível,faltam no álbum,"combos que ainda pedem a carta"]],"auto":[cartas com regra automática],"locs":{carta inserida: locais}}
 //   Nas operações, <eq> = "<uid> <item> <c0.c1.c2.c3>": se algo não bater, nada acontece. Por isso repetir um
 //   pedido não cobra nem move duas vezes.
 //   @cardui <req> ins <eq> <vaga> <carta>

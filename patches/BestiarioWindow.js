@@ -15,6 +15,7 @@ import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 import PACKETVER from 'Network/PacketVerManager.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
@@ -278,9 +279,10 @@ async function pick(id) {
 function drops(title, list) {
 	if (!list.length) return [];
 	const box = el('div', 'be-drops');
-	box.append(...[...list].sort((a, b) => b[1] - a[1]).map(([id, rate, count]) => {
+	// Drop comum: [item, chance, 0, chance com os seus bônus] (como o @mobinfo); extra do mapa: [item, chance, mapas].
+	box.append(...[...list].sort((a, b) => (b[3] ?? b[1]) - (a[3] ?? a[1])).map(([id, rate, count, mine = rate]) => {
 		const row = el('div', 'be-drop'), text = el('span', '', itemName(plain(id)));
-		text.append(el('small', '', chance(rate) + (count && info.maps.length > count ? ` em ${fmt(count)} de ${fmt(info.maps.length)} mapas` : '')));
+		text.append(el('small', '', DropChance.text(rate, mine, 'm') + (count && info.maps.length > count ? ` em ${fmt(count)} de ${fmt(info.maps.length)} mapas` : '')));
 		row.append(ItemSlot.create(plain(id)), text);
 		return row;
 	}));

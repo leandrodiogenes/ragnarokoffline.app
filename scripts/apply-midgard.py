@@ -153,6 +153,17 @@ ACMD_FUNC(arsui)
 }
 ''')
 
+# @albui: ponte do Álbum de Cartas.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(albui)', 'ACMD_DEF(albui), // Midgard: Album de Cartas')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_albui', '''
+/* @albui -- Album de Cartas. Marker: atcommand_midgard_albui */
+#include "../map/midgard/album.hpp"
+ACMD_FUNC(albui)
+{
+	return midgard::album_ui(fd, sd, message);
+}
+''')
+
 # @legui: ponte do Legado.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(legui)', 'ACMD_DEF(legui), // Midgard: Legado')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_legui', '''
@@ -391,6 +402,9 @@ for marker, anchor, block in [
     ('#include "midgard/arsenal.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/arsenal.hpp" // Midgard\n'),
     ('midgard::arsenal_bonus(', '\tmidgard::legacy_bonus(*sd); // Midgard: Legado de classes\n',
      '\tmidgard::legacy_bonus(*sd); // Midgard: Legado de classes\n\tmidgard::arsenal_bonus(*sd); // Midgard: Arsenal\n'),
+    ('#include "midgard/album.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/album.hpp" // Midgard\n'),
+    ('midgard::album_bonus(', '\tmidgard::arsenal_bonus(*sd); // Midgard: Arsenal\n',
+     '\tmidgard::arsenal_bonus(*sd); // Midgard: Arsenal\n\tmidgard::album_bonus(*sd); // Midgard: Album de Cartas\n'),
     ('#include "midgard/powers.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/powers.hpp" // Midgard\n'),
     ('midgard::power_speed(', '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n',
      '\t\t\tval = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );\n\t\tif( sd )\n\t\t\tval += midgard::power_speed(*sd); // Midgard: poder do Sky Emperor\n'),

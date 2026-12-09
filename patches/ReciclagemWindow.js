@@ -69,6 +69,7 @@ function cautions(row, item) {
 	if (row.card) {
 		if (row.tier === 3) out.push('carta de MVP');
 		if (row.missing) out.push(`${row.missing === 1 ? 'falta 1 cópia' : `faltam ${row.missing} cópias`} no álbum`);
+		if (row.combo) out.push(`falta para o combo ${row.combo}`);
 		return out;
 	}
 	const tiers = affixesOf(item).map(tierOf), top = Math.max(0, ...tiers);
@@ -85,11 +86,11 @@ function safeQty(row) {
 
 function shape(raw) {
 	const rows = [], locked = raw.locked.map(([i, why]) => ({ index: i + INDEX, item: bag(i + INDEX), why }));
-	for (const [i, gain, card, a, b] of raw.items) {
+	for (const [i, gain, card, a, b, combo = ''] of raw.items) {
 		const index = i + INDEX, item = bag(index);
 		if (!item) continue;
 		if (isLocked(item)) { locked.push({ index, item, why: 'lock' }); continue; }
-		const row = { index, item, gain, card: !!card, pct: card ? 100 : a, tier: card ? a : 0, missing: card ? b : 0, nosell: !card && !!b, count: card ? item.count || 1 : 1 };
+		const row = { index, item, gain, card: !!card, pct: card ? 100 : a, tier: card ? a : 0, missing: card ? b : 0, combo: card ? combo : '', nosell: !card && !!b, count: card ? item.count || 1 : 1 };
 		row.sig = signature(item);
 		row.warn = cautions(row, item);
 		rows.push(row);

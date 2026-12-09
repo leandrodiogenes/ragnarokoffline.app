@@ -111,3 +111,10 @@
 	margin: -9px -10px 7px; padding: 3px 10px; border-radius: 6px 6px 0 0;
 	background: #3a3420; color: #f0d27a; font: bold 11px Arial, sans-serif; letter-spacing: .3px;
 }
+.tip .album { margin-top: 6px; padding: 5px 8px; border: 1px solid #b99b5a; border-radius: 4px; background: #262a46; display: flex; flex-direction: column; gap: 2px; }
+.tip .album .ahead { display: flex; justify-content: space-between; gap: 8px; }
+.tip .album b { color: #f2d283; }
+.tip .album em { font-style: normal; color: #dcdaf0; }
+.tip .album em.ok { color: #9ad8a0; }
+.tip .album span { color: #c9c6df; font-size: 11px; }
+.tip .album span.loose { color: #ffcf8f; }

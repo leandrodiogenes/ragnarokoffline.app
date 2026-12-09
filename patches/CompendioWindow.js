@@ -20,7 +20,7 @@ import css from './CompendioWindow.css?raw';
 const ROWS = 6;                    // linhas por assunto nos próximos passos
 const ABOVE = 15, BELOW = 60;      // "perto do meu nível", como no Bestiário
 const STARS = [[1, 'Veloz'], [2, 'Sem cair'], [4, 'Na mão']], CLASS_RANKS = ['D', 'C', 'B', 'A', 'S'];
-const SOURCES = { forge: 'Grade da Forja', bestiary: 'Bestiário', mvp: 'MVPs', legacy: 'Legado', board: 'Tabuleiro', arsenal: 'Arsenal', power: 'Poderes do Legado' };
+const SOURCES = { forge: 'Grade da Forja', bestiary: 'Bestiário', mvp: 'MVPs', legacy: 'Legado', board: 'Tabuleiro', arsenal: 'Arsenal', album: 'Álbum de Cartas', power: 'Poderes do Legado' };
 const CLASSES = { 0: 'monstros comuns', 1: 'chefes', 6: 'qualquer monstro' };   // e_classAE do rAthena
 
 /** Atributo -> [grupo, texto(sub), sufixo, sinal]. Ordem da tela. */

@@ -425,6 +425,29 @@ function grade(item) {
 	return wrap;
 }
 
+// ---------------------------------------------------------------------------
+// Álbum de Cartas (Midgard, DEC-29). A AlbumWindow registra um provedor
+// id -> { have, need, extra, tier, done, bonus, combos, source, natural } ou null
+// (não é carta do álbum, ou ainda carregando: o provedor chama redraw ao chegar).
+// ---------------------------------------------------------------------------
+let albumFn = null;
+export function setAlbum(fn) { albumFn = fn; }
+
+function album(item) {
+	if (!albumFn) return null;
+	let d = null;
+	try { d = albumFn(item.ITID); } catch (_e) { d = null; }
+	if (!d) return null;
+	const wrap = el('div', 'album');
+	const head = el('div', 'ahead');
+	head.append(el('b', '', 'Álbum de Cartas'), el('em', d.done ? 'ok' : '', d.done ? `✓ ${d.have}${d.extra ? ` (+${d.extra} extras)` : ''}` : `${d.have} de ${d.need}`));
+	wrap.append(head);
+	if (d.bonus) wrap.append(el('span', '', `${d.done ? 'Dá' : 'Ao completar'}: ${d.bonus}`));
+	if (d.combos) wrap.append(el('span', '', `Combos: ${d.combos}`));
+	if (!d.natural) wrap.append(el('span', 'loose', d.source));
+	return wrap;
+}
+
 function note(item, options) {
 	const text = typeof options.note === 'function' ? options.note() : options.note;
 	if (!text) return null;
@@ -435,7 +458,7 @@ function note(item, options) {
  * Builders for the box, in order. Each gets (item, options) and returns a
  * node or null. Push a new one to grow the tooltip everywhere at once.
  */
-export const sections = [header, market, body, cards, enchants, seal, grade, runes, note];
+export const sections = [header, market, body, cards, enchants, seal, grade, runes, album, note];
 
 // ---------------------------------------------------------------------------
 // "Informação do Mercado" (mod mercado-central). Quem sabe perguntar ao
@@ -625,4 +648,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, redraw };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, redraw };

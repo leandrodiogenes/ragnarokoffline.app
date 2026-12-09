@@ -8,6 +8,7 @@ import Preferences from 'Core/Preferences.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { itemName, resetGrades, setEnchantText, setGrade } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { followLock, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import DB from 'DB/DBManager.js';
@@ -566,11 +567,11 @@ const targets = mobs => mobs.filter(m => m[3] >= 5).map(m => m[0]).join(',') || 
 /** Mapas de farm, com filtro pelo nível (média dos monstros que dropam). */
 function drawSpots(raw) {
 	const head = el('h4', '', 'Melhores mapas para caçar'), label = el('label', 'fj-pick'), box = el('input'), host = el('div');
-	const rate = n => `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+	const rate = n => DropChance.percent(n, 'm');  // o servidor já manda com os bônus de drop do personagem (#167)
 	const level = mobs => mobs.reduce((s, m) => s + m[1] * m[3], 0) / mobs.reduce((s, m) => s + m[3], 0);
 	const paint = () => {
 		const rows = raw.spots.filter(s => !prefs.near || level(s[4]) <= raw.level + NEAR).slice(0, 15);
-		host.replaceChildren(rows.length ? grid(['Mapa e monstros', 'Nível', 'Chance por abate', 'Monstros', ''], rows.map(([map, chance, total, warp, mobs]) => {
+		host.replaceChildren(rows.length ? grid(['Mapa e monstros', 'Nível', 'Chance por abate (com seus bônus)', 'Monstros', ''], rows.map(([map, chance, total, warp, mobs]) => {
 			const where = el('div'), levels = mobs.map(m => m[1]), low = Math.min(...levels), high = Math.max(...levels);
 			const names = mobs.map(([id, lv, n, qty, name]) => { const own = mobName(id); return { text: own.startsWith('Monstro #') ? name || own : own, tip: `nível ${lv}, ${rate(n)}, ${fmt(qty)} no mapa` }; });
 			where.append(el('b', '', mapName(map)), el('small', '', names.slice(0, 3).map(n => n.text).join(', ') + (names.length > 3 ? ` e mais ${names.length - 3}` : '')));

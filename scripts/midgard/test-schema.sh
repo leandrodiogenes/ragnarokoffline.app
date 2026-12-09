@@ -87,6 +87,7 @@ echo "== caso 5: flags, config e eventos pelos comandos de script (NPC de teste 
 sql "INSERT INTO midgard_config (module,cfg_key,value_int,version,updated_at) VALUES ('ligado','enabled',1,1,UTC_TIMESTAMP(3)),('teste','valor',42,1,UTC_TIMESTAMP(3));"
 sql "INSERT INTO ragnarok.char (char_id,account_id,name) VALUES (5,0,'Teste'); INSERT INTO midgard_metric_hour VALUES (UTC_TIMESTAMP(),0,5,'kill','mob','1002','prt_fild08',1,7,0,0),(UTC_TIMESTAMP(),0,5,'zeny','script','NPC \"x\"','prontera',0,1,0,500),(UTC_TIMESTAMP(),9,9,'kill','mob','1','outra_conta',0,99,0,0);"
 sql "INSERT INTO mod_store (mod_name,scope,owner,path,kind,num) VALUES ('item-collection-ui',1,2000001,'client.c.4001','i',4);"  # álbum do selftest: faltam 6
+sql "INSERT INTO midgard_album (account_id,nameid,copies,updated_at) VALUES (2000001,4001,4,UTC_TIMESTAMP());"  # Álbum nativo (#158): a Reciclagem lê daqui
 cat <<'NPC' | slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/test && cat > /rathena/npc/test/midgard_test.txt && echo "npc: npc/test/midgard_test.txt" >> /rathena/conf/import/map_conf.txt'
 -	script	MidgardTest	-1,{
 OnInit:

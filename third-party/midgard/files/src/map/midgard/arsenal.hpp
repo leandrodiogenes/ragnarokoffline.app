@@ -5,7 +5,7 @@
 //   @arsui <req> maps         -> ok|[["mapa",dá para teleportar,[item]]]   só mapas com 3 equipamentos ou mais
 //   @arsui <req> list         -> ok|{"have":[item],"paid":["mapa já pago"],"points":pontos,"dust":a receber,"level":nível,"pts":[por raridade],"pay":[dust por raridade],"map":dust por mapa,
 //                                 "marks":[pontos],"drop":[% dos marcos 1, 3, 5 e 6],"recycle":[% dos marcos 2, 4 e 6],"now":[% de drop, % de dust da Reciclagem]}
-//   @arsui <req> get <item>   -> ok|{"mobs":[[monstro,nível,MVP 0|1,chance em 0,001%,prêmio de MVP 0|1,[["mapa",qtd,monstros no mapa,dá para teleportar]]]],"extra":[["mapa",chance,dá para teleportar,[monstros; vazio = todos]]]}
+//   @arsui <req> get <item>   -> ok|{"mobs":[[monstro,nível,MVP 0|1,chance em 0,001%,prêmio de MVP 0|1,[["mapa",qtd,monstros no mapa,dá para teleportar]],chance com os bônus do personagem]],"extra":[["mapa",chance,dá para teleportar,[monstros; vazio = todos]]]}
 //   @arsui <req> claim        -> ok|dust recebido. Cada item e cada mapa paga uma vez por conta.
 // Item novo: "@@event arsenal item <item> <raridade> <pontos> <dust> <bônus melhorou 0|1>". Mapa completo: "@@event arsenal map <mapa> <dust>".
 // Os bônus dos marcos se somam. Módulo 'arsenal', ligado por padrão. Chaves: lim_ (1 e 2, em 0,001%), pts_ e pay_ (1 a 3), map_1 (dust), gt_ (1 a 6), drop_ (1 a 4), rec_ (1 a 3).

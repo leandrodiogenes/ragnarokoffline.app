@@ -1,7 +1,7 @@
 // Midgard -- Compêndio (DEC-24): soma dos bônus do Midgard, com a origem de cada um.
 // Todo módulo que dá bônus usa give_bonus/give_bonus2; a janela roda as mesmas funções, mas anotando em vez de aplicar.
 //   @compui <req> bonus -> ok|{"dust":saldo,"rows":[["origem","atributo",sub,valor]]}
-//     Origens: forge, bestiary, mvp, legacy, board, arsenal, power. Atributos: nomes em NAMES (compendium.cpp) ou pw<caminho> (poderes); sub = raça, classe ou elemento (-1 = não usa).
+//     Origens: forge, bestiary, mvp, legacy, board, arsenal, album, power. Atributos: nomes em NAMES (compendium.cpp) ou pw<caminho> (poderes); sub = raça, classe ou elemento (-1 = não usa).
 
 #ifndef MIDGARD_COMPENDIUM_HPP
 #define MIDGARD_COMPENDIUM_HPP

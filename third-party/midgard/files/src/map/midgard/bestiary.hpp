@@ -8,7 +8,7 @@
 //   @bestui <req> maps     -> ok|[["mapa",dá para teleportar,[[monstro,qtd]]]]
 //   @bestui <req> get <monstro>
 //     -> ok|{"hp","sp","atk":[mín,máx],"def","mdef","hit","flee","str","agi","vit","int","dex","luk","exp","job","mexp","range","speed","aggro":0|1,
-//            "drops":[[item,chance em 0,001%]],"mvp":[[item,chance]],"extra":[[item,chance,mapas com esse drop]],"maps":[["mapa",qtd,monstros no mapa,dá para teleportar]]}
+//            "drops":[[item,chance em 0,001%,0,chance com os bônus do personagem]],"mvp":[[item,chance,0,chance]],"extra":[[item,chance,mapas com esse drop]],"maps":[["mapa",qtd,monstros no mapa,dá para teleportar]]}
 //   @bestui <req> claim    -> ok|dust recebido. Cada rank paga uma vez por conta.
 // Ao subir de rank: "@@event bestiario rank <monstro> <rank> <pontos> <dust> <bônus melhorou 0|1>" (aviso na tela).
 // Estrela ou recorde: "@@event bestiario mvp <monstro> <estrelas novas> <ms> <recorde 0|1> <dust>".
@@ -20,6 +20,7 @@
 #define MIDGARD_BESTIARY_HPP
 
 #include <map>
+#include <memory>
 #include <string>
 
 #include <common/cbasetypes.hpp>
@@ -27,12 +28,16 @@
 class block_list;
 class map_session_data;
 class mob_data;
+struct s_mob_db;
 
 namespace midgard {
 
 /// Quantos de cada monstro nascem em cada mapa (mapindex), com os MVPs do mod cacadas.
 std::map<uint16, std::map<uint32, uint32>> mob_spawns();
 bool can_warp(map_session_data* sd, uint16 index);
+/// Chance de drop para este personagem, como no @mobinfo (mob_getdroprate: bônus de drop por raça/classe, buffs, VIP e teto).
+/// `rate` e o retorno em 0,01%, já com a taxa do servidor.
+int32 drop_with_bonus(map_session_data* sd, const std::shared_ptr<s_mob_db>& mob, int32 rate);
 
 void bestiary_init();
 void bestiary_final();

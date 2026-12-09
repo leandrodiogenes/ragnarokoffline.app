@@ -60,7 +60,7 @@ function shape(raw) {
 		const item = real?.ITID === id ? real : { ITID: id, IsIdentified: 1, RefiningLevel: refine, slot: { card1: cards[0], card2: cards[1], card3: cards[2], card4: cards[3] } };
 		return { uid, id, index, slots, equip, weapon, loc, cards, tiers, item, real: real?.ITID === id ? real : null, locked: !!(real?.ITID === id && followLock(real)) };
 	}).sort((a, b) => !!b.equip - !!a.equip || itemName(a.item).localeCompare(itemName(b.item), 'pt-BR'));
-	const cards = raw.cards.map(([i, id, count, loc, tier, missing]) => ({ id, count, loc, tier, missing, locked: !!bag(i + INDEX) && isLocked(bag(i + INDEX)) }));
+	const cards = raw.cards.map(([i, id, count, loc, tier, missing, combo = '']) => ({ id, count, loc, tier, missing, combo, locked: !!bag(i + INDEX) && isLocked(bag(i + INDEX)) }));
 	return { ...raw, gear, cards, auto: new Set(raw.auto) };
 }
 /** Mesmas regras de encaixe do servidor, só para montar a lista. */
@@ -160,6 +160,17 @@ function askMove(gear, target) {
 }
 
 // ---------------------------------------------------------------- desenho
+/** Deposita no Álbum as cópias que faltam desta carta. */
+async function toAlbum(c) {
+	if (busy || !ask) return;
+	busy = true;
+	try {
+		const text = String(await ask('albui', `dep ${c.id} ${Math.min(c.count, c.missing)}`, 12000)), cut = text.indexOf('|');
+		if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'O álbum recusou.');
+		busy = false;
+		await refresh(JSON.parse(text.slice(cut + 1)).text, 'good');
+	} catch (error) { busy = false; setMessage(error.message, 'error'); }
+}
 function button(text, click, disabled = false, title = '') {
 	const b = el('button', '', text);
 	b.disabled = disabled; b.title = title;
@@ -184,8 +195,11 @@ function drawCards(gear) {
 	const list = data.cards.filter(c => fits(gear, c.loc)).sort((a, b) => itemName(card(a.id)).localeCompare(itemName(card(b.id)), 'pt-BR'));
 	return [el('h4', '', 'Cartas que cabem'), ...(list.length ? list.map(c => {
 		const row = el('div', 'ct-row'), name = el('div', 'ct-name', itemName(card(c.id)));
-		name.append(el('small', '', `${TIERS[c.tier]} · ${fmt(c.count)} na mochila${c.missing ? ` · faltam ${fmt(c.missing)} no álbum` : ''}`));
-		row.append(ItemSlot.create(card(c.id)), name, button(c.locked ? 'Travada' : 'Inserir', () => askInsert(gear, c), c.locked || busy));
+		name.append(el('small', '', `${TIERS[c.tier]} · ${fmt(c.count)} na mochila${c.missing ? ` · faltam ${fmt(c.missing)} no álbum` : ''}${c.combo ? ` · falta para o combo ${c.combo}` : ''}`));
+		row.append(ItemSlot.create(card(c.id)), name);
+		// Depositar direto no Álbum de Cartas (DEC-29), só o que falta para completar.
+		if (c.missing && !c.locked) row.append(button(`Álbum +${fmt(Math.min(c.count, c.missing))}`, () => toAlbum(c), busy, 'Depositar no Álbum de Cartas as cópias que faltam (cobra a taxa do álbum)'));
+		row.append(button(c.locked ? 'Travada' : 'Inserir', () => askInsert(gear, c), c.locked || busy));
 		return row;
 	}) : [el('div', 'ct-empty', 'Nenhuma carta da mochila cabe neste equipamento.')])];
 }

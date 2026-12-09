@@ -1,7 +1,7 @@
 // Midgard -- Central de Reciclagem (DEC-09): equipamento vira Essence Dust, carta vira Card Essence.
 // Os materiais ficam na conta (#MG_DUST, #MG_CARD), não na mochila.
 // Protocolo da janela (índices do servidor; o client soma 2):
-//   @recui <req> list                              -> ok|{token, saldos, itens, protegidos}
+//   @recui <req> list                              -> ok|{token, saldos, itens, protegidos}; carta: [idx,ganho,1,tier,faltam no Álbum,"combos que ainda pedem"]
 //   @recui <req> sel <token> <idx>[:<qtd>],...     -> ok|<linhas escolhidas até agora>
 //   @recui <req> go <token> <linhas> <dust> <card> -> ok|{...}; recusa se a prévia não bater
 //

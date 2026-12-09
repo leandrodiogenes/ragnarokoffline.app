@@ -1,0 +1,27 @@
+<div id="AlbumWindow">
+  <div class="al-title"><b>Álbum de Cartas</b><button class="al-help" title="Como funciona">?</button><button class="al-close" title="Fechar (Esc)">×</button></div>
+  <div class="al-top">
+    <div class="al-stat"><small>Completas</small><b class="al-done">0</b></div>
+    <div class="al-stat"><small>Em andamento</small><b class="al-going">0</b></div>
+    <div class="al-stat"><small>MVPs completos</small><b class="al-mvps">0</b></div>
+    <div class="al-stat" title="Cartas que nenhum monstro nem caixa dá neste servidor"><small>Sem fonte natural</small><b class="al-nonat">0</b></div>
+    <div class="al-mark"><div class="al-bar"><i></i></div><small></small></div>
+    <button class="al-bag" title="Depositar de uma vez as cartas da mochila que o álbum ainda precisa">Depositar da mochila <span class="al-bag-n"></span></button>
+    <button class="al-refresh" title="Atualizar">↻</button>
+  </div>
+  <div class="al-tabs"><button data-tab="cards">Cartas</button><button data-tab="combos">Combos</button><button data-tab="bonus">Bônus</button></div>
+  <div class="al-filters"><input class="al-search" type="search" placeholder="Buscar carta, monstro ou ID">
+    <select class="al-show" title="Mostrar"><option value="going">Em andamento</option><option value="missing">Faltando</option><option value="have">No álbum (1 ou mais)</option><option value="done">Completas</option><option value="extra">Com extras</option><option value="bag">Na mochila</option><option value="loose">Sem fonte natural</option><option value="all">Todas</option></select>
+    <select class="al-ftier" title="Tipo de carta"></select><select class="al-cat" title="Onde a carta vai"></select>
+    <select class="al-sort" title="Ordem"><option value="close">Mais perto de completar</option><option value="name">Nome</option><option value="id">ID</option></select>
+    <span class="al-sizes" title="Tamanho das cartas"><button data-size="s">P</button><button data-size="m">M</button><button data-size="l">G</button></span></div>
+  <div class="al-main">
+    <div class="al-left"><div class="al-grid"></div><div class="al-foot"></div></div>
+    <div class="al-split" title="Arraste para mudar a largura do detalhe"></div>
+    <div class="al-detail"></div>
+    <div class="al-wide"></div>
+  </div>
+  <div class="al-footer"><span class="al-zeny"></span><span class="al-keys">Atalho: <button class="al-key" title="Gravar a tecla que abre e fecha esta janela"></button><button class="al-key-clear">Limpar</button></span><span class="al-message" role="status"></span></div>
+  <div class="al-over" hidden><div class="al-box" role="dialog"></div></div>
+  <div class="al-grip" title="Arraste para redimensionar a janela"></div>
+</div>
