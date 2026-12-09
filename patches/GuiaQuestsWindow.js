@@ -304,11 +304,9 @@ board.onAppend = function () {
 	const read = tries => setTimeout(async () => { if (this.__active && !await refresh(true) && tries) read(tries - 1); }, 2500);
 	read(4);
 };
-board.onRemove = function () {
-	clearInterval(timer);
-	if (!this._host.offsetWidth) return;   // escondido mede 0
-	prefs.boardX = this._host.offsetLeft; prefs.boardY = this._host.offsetTop; prefs.save?.();
-};
+board.onRemove = () => clearInterval(timer);
+// Salva ao soltar: fechar o jogo sem trocar de mapa não perde a posição.
+board.onDragStop = function () { prefs.boardX = this._host.offsetLeft; prefs.boardY = this._host.offsetTop; prefs.save?.(); };
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
