@@ -663,7 +663,7 @@ OnRequest:
 				.@mid = $@cc_mvp[.@i];
 				if (getmonsterinfo(.@mid, MOB_LV) < 1) continue;
 				.mvpl$ += (.mvpl$ == "" ? "" : "~") + .@mid + ":" + getmonsterinfo(.@mid, MOB_LV) + ":" + callsub(S_MobCard, .@mid)
-					+ ":" + replacestr(replacestr($@cc_mvpsp$[.@i], ":", "="), ",", ";");
+					+ ":" + replacestr(replacestr(callfunc("F_CCM_Where", .@i), ":", "="), ",", ";");
 			}
 			freeloop(0);
 		}
@@ -688,7 +688,7 @@ OnRequest:
 		.@ok = 0;
 		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++) {
 			if ($@cc_mvp[.@i] != .@mid) continue;
-			if (compare("," + $@cc_mvpsp$[.@i], "," + .@mp$ + ":")) .@ok = 1;
+			if (compare("," + callfunc("F_CCM_Where", .@i), "," + .@mp$ + ":")) .@ok = 1;
 			break;
 		}
 		if (!.tp_on) .@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
@@ -2033,16 +2033,29 @@ S_GenMvp:
 	.@used$ = getarg(0);
 	.@wk = getarg(1, 0);  // 1 = semanal: abates × wk_cnt% e 2 fragmentos
 	.@n = 0;
+	freeloop(1);
 	for (.@try = 0; .@try < 2 && .@n < 1; .@try++) {
 		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++) {
-			if ($@cc_mvpsp$[.@i] == "") continue;
 			if (.mvpc[.@i] < 1) continue;  // sem card: fragmento inútil
+			.@where$ = callfunc("F_CCM_Where", .@i);
+			if (.@where$ == "") continue;
 			if (!.@try) {
 				deletearray .@sp$;
-				explode(.@sp$, $@cc_mvpsp$[.@i], ",");
+				explode(.@sp$, .@where$, ",");
 				deletearray .@kv$;
 				explode(.@kv$, .@sp$[0], ":");
 				if (compare(.@used$, "|" + .@kv$[0] + "|")) continue;
+			}
+			// Grupo (um vivo por vez: lhz_dun03, lhz_dun04, lhz_dun_n): o mapa vale uma opção só, com um MVP dele ao acaso (#149)
+			if ($@cc_mvpsp$[.@i] == "") {
+				for (.@k = 0; .@k < .@n; .@k++) if (.@gm$[.@k] == .@where$) break;
+				if (.@k < .@n) {
+					.@gn[.@k]++;
+					if (rand(.@gn[.@k]) == 0) .@c[.@k] = .@i;
+					continue;
+				}
+				.@gm$[.@n] = .@where$;
+				.@gn[.@n] = 1;
 			}
 			.@c[.@n] = .@i;
 			.@n++;
@@ -2051,8 +2064,9 @@ S_GenMvp:
 	if (.@n < 1) return "";
 	.@i = .@c[callsub(S_Rnd, .@n, "S_GenMvp")];
 	.@mob = $@cc_mvp[.@i];
+	.@where$ = callfunc("F_CCM_Where", .@i);
 	deletearray .@sp$;
-	explode(.@sp$, $@cc_mvpsp$[.@i], ",");
+	explode(.@sp$, .@where$, ",");
 	deletearray .@kv$;
 	explode(.@kv$, .@sp$[0], ":");
 	.@map$ = .@kv$[0];

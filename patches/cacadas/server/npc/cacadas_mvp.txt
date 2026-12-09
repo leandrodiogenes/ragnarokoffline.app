@@ -13,6 +13,9 @@
 // Config: $ccm_mul (% do tempo de respawn), $ccm_offclock (1 = o relógio corre
 // com o servidor desligado), $ccm_ann (anunciar quando nasce).
 // Tabela (gerada): F_CCM_Table -> $@ccm_map$/x/y/xs/ys/mob/d1/d2/key$.
+// Grupos ($@ccm_grp$ = NPC do servidor que cria o MVP; #144): um vivo por vez. O
+// sorteado é o único com $ccm_n_ de verdade; os outros ficam com 2147483647, que o
+// bot lê como "não vai nascer". $@ccm_bykill = nasce por abates (lhz_dun_n), não por tempo.
 // Pedidos (pela ponte do cacadas_ctrl): "mvpstate" (todos) e "adm_mr*" (admin).
 // =============================================================================
 -	script	cacadas_mvp	-1,{
@@ -22,6 +25,13 @@ OnInit:
 	callfunc "F_CCM_Table";
 	deletearray $@ccm_gid;
 	$@ccm_rm = 0;
+	$@ccm_prog = 0;
+	$@ccm_pause = 0;
+	// Os MVPs destes mapas são alvo de teleporte e auto-caça; lhz_dun_n também deixa sair.
+	removemapflag "lhz_dun03", MF_NOWARPTO;
+	removemapflag "lhz_dun04", MF_NOWARPTO;
+	removemapflag "lhz_dun_n", MF_NOWARPTO;
+	removemapflag "lhz_dun_n", MF_NOWARP;
 	if (!$ccm_set) {
 		$ccm_set = 1;
 		$ccm_mul = 100;
@@ -35,7 +45,7 @@ OnInit:
 		freeloop(1);
 		for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++) {
 			.@v$ = "$ccm_n_" + $@ccm_key$[.@i];
-			if (getd(.@v$) > $ccm_hb) setd .@v$, getd(.@v$) + .@gap;
+			if (getd(.@v$) > $ccm_hb && getd(.@v$) < 2147483647) setd .@v$, getd(.@v$) + .@gap;
 		}
 		freeloop(0);
 	}
@@ -78,6 +88,77 @@ function	script	F_CCM_Find	{
 	return -1;
 }
 
+// Morte avisada pelo script do servidor (grupos).
+function	script	F_CCM_Died	{
+	.@g = 0;
+	.@who$ = "";
+	if (playerattached()) {
+		.@g = killedgid;
+		.@who$ = strcharinfo(0);
+	}
+	callfunc "F_CCM_Dead", .@g, .@who$;
+	return;
+}
+
+// Só o spawn i do grupo fica com hora para nascer (getarg(1)); os outros saem do sorteio.
+function	script	F_CCM_Only	{
+	.@i = getarg(0);
+	if ($@ccm_grp$[.@i] == "") return;
+	for (.@j = 0; .@j < getarraysize($@ccm_mob); .@j++)
+		if ($@ccm_grp$[.@j] == $@ccm_grp$[.@i]) setd "$ccm_n_" + $@ccm_key$[.@j], (.@j == .@i ? getarg(1) : 2147483647);
+	return;
+}
+
+// Sorteia quem do grupo do spawn i nasce na hora getarg(1). Desligados pelo admin ficam de fora.
+function	script	F_CCM_Draw	{
+	.@n = 0;
+	for (.@j = 0; .@j < getarraysize($@ccm_mob); .@j++) {
+		if ($@ccm_grp$[.@j] != $@ccm_grp$[getarg(0)] || getd("$ccm_x_" + $@ccm_key$[.@j])) continue;
+		.@c[.@n] = .@j;
+		.@n++;
+	}
+	if (.@n) callfunc "F_CCM_Only", .@c[rand(.@n)], getarg(1);
+	return;
+}
+
+// Antes de cada ciclo: todo grupo por tempo tem exatamente um sorteado (primeiro boot, admin desligou o sorteado).
+// Por abates: sem ninguém vivo, ninguém tem hora (o MVP vivo some quando o servidor reinicia).
+function	script	F_CCM_Groups	{
+	.@all = getarraysize($@ccm_mob);
+	for (.@i = 0; .@i < .@all; .@i++) {
+		if ($@ccm_grp$[.@i] == "" || $@ccm_grp$[.@i] == .@last$) continue;
+		.@last$ = $@ccm_grp$[.@i];
+		.@n = 0; .@alive = 0; .@when = 0;
+		for (.@j = .@i; .@j < .@all; .@j++) {
+			if ($@ccm_grp$[.@j] != .@last$) break;
+			if ($@ccm_gid[.@j] > 0) .@alive = 1;
+			.@t = getd("$ccm_n_" + $@ccm_key$[.@j]);
+			if (.@t >= 2147483647) continue;
+			.@when = max(.@when, .@t);
+			if (!getd("$ccm_x_" + $@ccm_key$[.@j])) .@n++;
+		}
+		if (.@alive) continue;
+		if ($@ccm_bykill[.@i]) {
+			if (.@n) callfunc "F_CCM_Only", .@i, 2147483647;
+		} else if (.@n != 1) callfunc "F_CCM_Draw", .@i, .@when;
+	}
+	return;
+}
+
+// O script de um grupo por abates criou o MVP: getarg = grupo, monstro, GID.
+function	script	F_CCM_Born	{
+	for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++)
+		if ($@ccm_grp$[.@i] == getarg(0) && $@ccm_mob[.@i] == getarg(1)) break;
+	if (.@i >= getarraysize($@ccm_mob) || getarg(2) < 1) return;
+	$@ccm_gid[.@i] = getarg(2);
+	$@ccm_prog = 0;
+	callfunc "F_CCM_Only", .@i, 0;
+	setd "$ccm_s_" + $@ccm_key$[.@i], gettimetick(2);
+	$@ccm_nt$ = $@ccm_mob[.@i] + ":" + $@ccm_map$[.@i];
+	callfunc "F_CCM_Flush";
+	return;
+}
+
 // Tempo até nascer de novo, em segundos (padrão do spawn ou o do admin, × $ccm_mul%).
 function	script	F_CCM_Delay	{
 	.@i = getarg(0);
@@ -96,11 +177,15 @@ function	script	F_CCM_Spawn	{
 	.@x = $@ccm_x[.@i]; .@y = $@ccm_y[.@i];
 	.@xs = $@ccm_xs[.@i]; .@ys = $@ccm_ys[.@i];
 	deletearray $@mobid;
-	if (.@x > 0 && (.@xs > 0 || .@ys > 0))
+	$@ccm_new = 0;
+	if ($@ccm_grp$[.@i] != "") {
+		$@ccm_want = $@ccm_mob[.@i];
+		donpcevent $@ccm_grp$[.@i] + "::OnCcmSpawn";
+	} else if (.@x > 0 && (.@xs > 0 || .@ys > 0))
 		areamonster .@m$, max(1, .@x - .@xs), max(1, .@y - .@ys), .@x + .@xs, .@y + .@ys, "--ja--", $@ccm_mob[.@i], 1, "cacadas_mvp::OnMvpDead";
 	else
 		monster .@m$, .@x, .@y, "--ja--", $@ccm_mob[.@i], 1, "cacadas_mvp::OnMvpDead";
-	.@g = $@mobid[0];
+	.@g = ($@ccm_grp$[.@i] != "") ? $@ccm_new : $@mobid[0];
 	if (.@g < 1) return 0;
 	$@ccm_gid[.@i] = .@g;
 	.@k$ = $@ccm_key$[.@i];
@@ -127,14 +212,22 @@ function	script	F_CCM_Dead	{
 	$@ccm_gid[.@i] = 0;
 	.@now = gettimetick(2);
 	.@k$ = $@ccm_key$[.@i];
-	if ($@ccm_rm == .@g) {
+	.@rm = ($@ccm_rm == .@g);
+	if (.@rm) {
 		$@ccm_rm = 0;  // removido pelo admin: sem abate, sem loot
 	} else {
 		setd "$ccm_d_" + .@k$, .@now;
 		setd "$ccm_k_" + .@k$ + "$", getarg(1);
 		setd "$ccm_c_" + .@k$, getd("$ccm_c_" + .@k$) + 1;
 	}
-	setd "$ccm_n_" + .@k$, .@now + callfunc("F_CCM_Delay", .@i);
+	if ($@ccm_bykill[.@i]) {
+		$@ccm_pause = .@now + $@ccm_d1[.@i];  // o script só volta a contar abates depois disso
+		callfunc "F_CCM_Only", .@i, 2147483647;
+		return;
+	}
+	.@t = .@now + callfunc("F_CCM_Delay", .@i);
+	if ($@ccm_grp$[.@i] != "" && !.@rm) callfunc "F_CCM_Draw", .@i, .@t;
+	else setd "$ccm_n_" + .@k$, .@t;
 	return;
 }
 
@@ -149,6 +242,7 @@ function	script	F_CCM_Tick	{
 	$@ccm_nt$ = "";
 	.@now = gettimetick(2);
 	freeloop(1);
+	callfunc "F_CCM_Groups";
 	for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++) {
 		.@g = $@ccm_gid[.@i];
 		if (.@g > 0) {
@@ -183,8 +277,17 @@ function	script	F_CCM_Remove	{
 		$@ccm_rm = 0;
 		setd "$ccm_n_" + $@ccm_key$[.@i], gettimetick(2) + callfunc("F_CCM_Delay", .@i);
 	}
-	if (!getarg(1)) setd "$ccm_n_" + $@ccm_key$[.@i], gettimetick(2);
+	if (!getarg(1) && !$@ccm_bykill[.@i]) setd "$ccm_n_" + $@ccm_key$[.@i], gettimetick(2);
 	return 1;
+}
+
+// Onde nasce o MVP $@cc_mvp[i]: "mapa:qtd,...". Inclui os grupos, que ficam fora de $@cc_mvpsp$:
+// no sorteio das caçadas de MVP (S_GenMvp) o mapa do grupo vale uma opção só.
+function	script	F_CCM_Where	{
+	if ($@cc_mvpsp$[getarg(0)] != "") return $@cc_mvpsp$[getarg(0)];
+	for (.@j = 0; .@j < getarraysize($@ccm_mob); .@j++)
+		if ($@ccm_mob[.@j] == $@cc_mvp[getarg(0)] && $@ccm_grp$[.@j] != "") return $@ccm_map$[.@j] + ":1";
+	return "";
 }
 
 // Nome sem os separadores do protocolo.
@@ -193,19 +296,38 @@ function	script	F_CCM_Clean	{
 }
 
 // Estado de todos: "ok|agora|i:mob:mapa:estado:nasce:morte:abates:matador:nasceu~..."
-// estado: 1 vivo, 0 morto (esperando), 2 desligado, 3 mapa inexistente.
+// estado: 1 vivo, 0 morto (esperando), 2 desligado, 3 mapa inexistente,
+// 4 outro do grupo está vivo, 5 nasce por abates ("nasce" = abates feitos, ou -hora em que a contagem volta).
+// Grupo morto: todos mostram a mesma hora (quem foi sorteado só se sabe quando nasce).
 function	script	F_CCM_State	{
 	.@now = gettimetick(2);
 	.@o$ = "";
 	freeloop(1);
 	for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++) {
+		if ($@ccm_grp$[.@i] != "" && $@ccm_grp$[.@i] != .@grp$) {  // começo de um grupo: alguém vivo? que horas nasce?
+			.@grp$ = $@ccm_grp$[.@i];
+			.@galive = 0;
+			.@gnext = 2147483647;
+			for (.@j = .@i; .@j < getarraysize($@ccm_mob); .@j++) {
+				if ($@ccm_grp$[.@j] != .@grp$) break;
+				if ($@ccm_gid[.@j] > 0) .@galive = 1;
+				.@gnext = min(.@gnext, getd("$ccm_n_" + $@ccm_key$[.@j]));
+			}
+		}
 		.@k$ = $@ccm_key$[.@i];
+		.@next = getd("$ccm_n_" + .@k$);
 		.@st = 0;
 		if ($@ccm_gid[.@i] > 0) .@st = 1;
 		else if (getd("$ccm_x_" + .@k$)) .@st = 2;
 		else if (getmapusers($@ccm_map$[.@i]) < 0) .@st = 3;
+		else if ($@ccm_grp$[.@i] != "" && .@galive) .@st = 4;
+		else if ($@ccm_bykill[.@i]) {
+			.@st = 5;
+			.@next = ($@ccm_pause > .@now) ? -$@ccm_pause : $@ccm_prog;
+		} else if ($@ccm_grp$[.@i] != "") .@next = .@gnext;
+		if (.@st == 2 || .@st == 4) .@next = 0;
 		.@o$ += (.@i ? "~" : "") + .@i + ":" + $@ccm_mob[.@i] + ":" + $@ccm_map$[.@i] + ":" + .@st
-			+ ":" + getd("$ccm_n_" + .@k$) + ":" + getd("$ccm_d_" + .@k$) + ":" + getd("$ccm_c_" + .@k$)
+			+ ":" + .@next + ":" + getd("$ccm_d_" + .@k$) + ":" + getd("$ccm_c_" + .@k$)
 			+ ":" + callfunc("F_CCM_Clean", getd("$ccm_k_" + .@k$ + "$")) + ":" + getd("$ccm_s_" + .@k$);
 		if (getarg(0, 0))  // admin: + x, y, área, tempo padrão (s), variação, tempo próprio (min)
 			.@o$ += ":" + $@ccm_x[.@i] + ":" + $@ccm_y[.@i] + ":" + $@ccm_xs[.@i] + ":" + $@ccm_ys[.@i]
@@ -240,7 +362,7 @@ function	script	F_CCM_Admin	{
 				setd "$ccm_d_" + .@k$, 0;
 				setd "$ccm_c_" + .@k$, 0;
 				setd "$ccm_k_" + .@k$ + "$", "";
-			} else if ($@ccm_gid[.@j] < 1) {
+			} else if ($@ccm_gid[.@j] < 1 && getd("$ccm_n_" + .@k$) < 2147483647) {
 				setd "$ccm_n_" + .@k$, 0;
 			}
 		}
@@ -250,10 +372,17 @@ function	script	F_CCM_Admin	{
 	}
 	if (.@i < 0 || .@i >= .@n || .@p$[0] == "") return "err|Spawn inválido.";
 	.@k$ = $@ccm_key$[.@i];
+	if (.@op$ == "adm_mr_spawn" || .@op$ == "adm_mr_next") {
+		if ($@ccm_bykill[.@i]) return "err|Esse MVP só nasce pelos abates no mapa.";
+		if ($@ccm_grp$[.@i] != "")
+			for (.@j = 0; .@j < .@n; .@j++)
+				if ($@ccm_grp$[.@j] == $@ccm_grp$[.@i] && $@ccm_gid[.@j] > 0) return "err|Já há um MVP deste grupo vivo.";
+	}
 	if (.@op$ == "adm_mr_spawn") {
 		if ($@ccm_gid[.@i] > 0) return "err|Esse MVP já está vivo.";
 		if (getmapusers($@ccm_map$[.@i]) < 0) return "err|O mapa " + $@ccm_map$[.@i] + " não existe neste servidor.";
 		$@ccm_nt$ = "";
+		callfunc "F_CCM_Only", .@i, gettimetick(2);
 		if (callfunc("F_CCM_Spawn", .@i) < 1) return "err|Não consegui spawnar.";
 		callfunc "F_CCM_Flush";
 		return "ok|spawn";
@@ -268,6 +397,7 @@ function	script	F_CCM_Admin	{
 			setd "$ccm_x_" + .@k$, 0;
 		} else {
 			setd "$ccm_x_" + .@k$, 1;
+			// (grupo: o F_CCM_Groups do ciclo sorteia outro)
 			callfunc "F_CCM_Remove", .@i, 0;
 		}
 		callfunc "F_CCM_Tick";
@@ -280,7 +410,9 @@ function	script	F_CCM_Admin	{
 	if (.@op$ == "adm_mr_next") {
 		// morto: nasce daqui a N minutos (0 = agora)
 		if ($@ccm_gid[.@i] > 0) return "err|Esse MVP está vivo.";
-		setd "$ccm_n_" + .@k$, gettimetick(2) + cap_value(atoi(.@p$[1]), 0, 100000) * 60;
+		.@t = gettimetick(2) + cap_value(atoi(.@p$[1]), 0, 100000) * 60;
+		setd "$ccm_n_" + .@k$, .@t;
+		callfunc "F_CCM_Only", .@i, .@t;
 		callfunc "F_CCM_Tick";
 		return "ok|next";
 	}

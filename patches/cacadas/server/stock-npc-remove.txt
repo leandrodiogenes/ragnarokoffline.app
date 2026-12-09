@@ -48,6 +48,7 @@ npc/re/mobs/fields/jor_back.txt
 npc/re/mobs/fields/lutie.txt
 npc/re/mobs/fields/mjolnir.txt
 npc/re/mobs/fields/morocc.txt
+npc/re/mobs/fields/niflheim.txt
 npc/re/mobs/fields/payon.txt
 npc/re/mobs/fields/rachel.txt
 npc/re/mobs/fields/veins.txt

@@ -1,14 +1,14 @@
 /**
- * Onde achar os MVPs que não nascem sozinhos no mapa (#132): instâncias e chefes criados por script. Sem imports do client.
+ * Onde achar os MVPs que não nascem sozinhos no mapa (#132): instâncias e chefes criados por script. Os de niflheim e lhz_dun* têm mapa e relógio nas Caçadas (#144). Sem imports do client.
  * Linha: texto, ponto do botão Ir (0,0 = qualquer lugar do mapa; null = sem botão) e os ids. Mapa do ponto sempre aceita teleporte.
  * Os mesmos ids estão em SCRIPTED (bestiary.cpp), que os põe no catálogo do Bestiário; scripts/midgard/test-mvps.mjs confere.
  */
 const PLACES = [
-	['Niflheim, ponto sorteado. Volta em 133 min.', ['niflheim', 202, 174], 1373],
+	['Niflheim, ponto sorteado. Volta em 133 min.', null, 1373],
 	['abbey03: a primeira forma vira este MVP com menos de 50% do HP.', ['abbey03', 0, 0], 1874],
-	['lhz_dun03: um dos seis, sorteado. Volta em 100 a 130 min. Desça pela passagem do centro de lhz_dun02.', ['lhz_dun02', 149, 142], 1646, 1647, 1648, 1649, 1650, 1651],
-	['lhz_dun04: um dos sete, sorteado. Volta em 100 a 130 min. Desça por lhz_dun02 e, em lhz_dun03, pela passagem em 239,78.', ['lhz_dun02', 149, 142], 2235, 2236, 2237, 2238, 2239, 2240, 2241],
-	['lhz_dun_n: um dos treze, depois de cerca de 5.700 abates no mapa. Entrada com Sentimental Fragment.', null, 3220, 3221, 3222, 3223, 3224, 3225, 3240, 3241, 3242, 3243, 3244, 3245, 3246],
+	['lhz_dun03: um dos seis, sorteado. Volta em 100 a 130 min.', null, 1646, 1647, 1648, 1649, 1650, 1651],
+	['lhz_dun04: um dos sete, sorteado. Volta em 100 a 130 min.', null, 2235, 2236, 2237, 2238, 2239, 2240, 2241],
+	['lhz_dun_n: um dos treze, depois de 5.720 abates no mapa: 440 de cada monstro comum, mais os chefes que aparecem.', null, 3220, 3221, 3222, 3223, 3224, 3225, 3240, 3241, 3242, 3243, 3244, 3245, 3246],
 	['Torre de Thanatos: use os 5 amuletos nas estátuas de tha_t12 e depois os 4 Fragmentos nos selos da sala.', ['tha_t12', 130, 60], 1708],
 	['ice_dun03: apague as 4 chamas com Freezing Snow Powder, da quest do colar de gelo em Rachel.', ['ice_dun03', 150, 120], 1779],
 	['Evento das masmorras de guilda arug_dun01 e schg_dun01.', null, 1980],

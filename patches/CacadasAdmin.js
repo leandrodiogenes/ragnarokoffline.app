@@ -1899,6 +1899,8 @@ function mrStateText(r) {
 	if (r.st === 1) return { cls: 'alive', text: 'Vivo', sub: r.born ? `há ${mrDur(now - r.born)}` : '' };
 	if (r.st === 2) return { cls: 'off', text: 'Desligado', sub: '' };
 	if (r.st === 3) return { cls: 'off', text: 'Sem mapa', sub: 'mapa não existe' };
+	if (r.st === 4) return { cls: 'off', text: 'Fora', sub: 'outro do grupo está vivo' };
+	if (r.st === 5) return { cls: 'off', text: 'Por abates', sub: r.next < 0 ? 'contagem em pausa' : `${r.next} de 5720` };
 	const left = r.next - now;
 	return left <= 15 ? { cls: 'soon', text: 'Nascendo', sub: 'próximo ciclo (15s)' } : { cls: 'dead', text: 'Morto', sub: `nasce em ${mrDur(left)}` };
 }

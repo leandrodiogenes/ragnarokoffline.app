@@ -1256,7 +1256,10 @@ function respawnBadge(rows) {
 	if (!rows.length) return null;
 	const alive = rows.filter(r => r.st === 1).length;
 	if (alive) return { cls: 'alive', text: rows.length > 1 ? `Vivo ${alive}/${rows.length}` : 'Vivo' };
-	const waiting = rows.filter(r => r.st === 0);
+	const waiting = rows.filter(r => r.st === 0), other = rows.find(r => r.st === 4), kills = rows.find(r => r.st === 5);
+	// um só vivo por grupo (lhz_dun03, lhz_dun04, lhz_dun_n): quem está no lugar dele
+	if (!waiting.length && other) return { cls: 'dead', text: `Vivo: ${mobName(mvpState.rows.find(r => r.map === other.map && r.st === 1)?.mob || 0)}` };
+	if (!waiting.length && kills) return { cls: 'dead', text: kills.next < 0 ? `Contagem volta em ${dur(-kills.next - serverNow())}` : `${fmt(kills.next)}/5.720 abates` };
 	if (!waiting.length) return { cls: 'off', text: 'Desligado' };
 	const left = Math.min(...waiting.map(r => r.next)) - serverNow();
 	return left <= 15 ? { cls: 'soon', text: 'Nascendo...' } : { cls: 'dead', text: `Nasce em ${dur(left)}` };
@@ -2248,7 +2251,7 @@ CacadasMvpTracker.update = function () {
 			const line = el('div', 'mt-map' + (x.st === 1 ? ' alive' : ''));
 			const txt = x.st === 1 ? (x.born ? `vivo há ${dur(now - x.born)}` : 'vivo')
 				: x.st === 0 ? (x.next - now <= 15 ? 'nascendo...' : `em ${dur(x.next - now)}`)
-				: x.st === 2 ? 'desligado' : 'sem mapa';
+				: x.st === 2 ? 'desligado' : x.st === 3 ? 'sem mapa' : respawnBadge([x]).text;
 			line.append(el('span', '', x.map), el('b', '', txt));
 			const go = el('button', 'mt-go', 'Ir ➜');
 			go.title = `Teleportar para ${mapName(x.map)}${mvpData.cost ? ` (${fmt(mvpData.cost)} zeny)` : ''}`;

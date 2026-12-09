@@ -71,6 +71,7 @@ S_Regular:
 	.@mob_id = getarg(0);
 	if (.lhz_dun_n[.@mob_id] < 110 && .lhz_dun_n_boss == 0) {
 		.lhz_dun_n[.@mob_id]++;
+		$@ccm_prog++;  // [cacadas] abates de 5720 (13 tipos x 4 x 110)
 		if (.lhz_dun_n[.@mob_id] == 110) {
 			.@mini_boss = .@mob_id + 6 + (.@mob_id > 3219);	// mini boss version ID: regular ID +6 for non-transcendent, +7 for others
 			monster "lhz_dun_n",0,0,"--en--",.@mini_boss,1, "lhz_dun_n::OnMiniDead" + .@mini_boss;
@@ -107,7 +108,9 @@ S_Mini:
 					end;
 			}
 			// MvP monster seems to only spawn at 12 o'clock
-			monster "lhz_dun_n",140,230,"--en--", F_Rand(3220,3221,3222,3223,3224,3225,3240,3241,3242,3243,3244,3245,3246),1, "lhz_dun_n::OnMyMVPDead";
+			.@mvp = callfunc("F_Rand",3220,3221,3222,3223,3224,3225,3240,3241,3242,3243,3244,3245,3246);
+			monster "lhz_dun_n",140,230,"--en--", .@mvp,1, "lhz_dun_n::OnMyMVPDead";
+			callfunc "F_CCM_Born", "lhz_dun_n", .@mvp, $@mobid[0];  // [cacadas]
 			mapannounce "lhz_dun_n", "Voice of Reaper: It's been a while.", bc_map;	// unknown message
 			.lhz_dun_n_boss = 1;
 			deletearray .lhz_dun_n;
@@ -115,6 +118,7 @@ S_Mini:
 	}
 	end;
 OnMyMVPDead:
+	callfunc "F_CCM_Died";
 	initnpctimer;
 	.lhz_dun_n_delay = 0;
 	killmonster "lhz_dun_n", "lhz_dun_n::OnMyMVPDead";

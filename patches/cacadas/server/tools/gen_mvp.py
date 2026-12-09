@@ -34,6 +34,49 @@ REMOVE = HERE / "stock-npc-remove.txt"
 LINE = re.compile(r"^([^/\t][^\t]*)\t(boss_monster|monster)\t([^\t]*)\t([^\t]*)$")
 CHUNK = 30
 
+# MVPs que o servidor cria por script em mapa aberto (#144). Um só vivo por grupo; o script continua dono do
+# lugar e dos ajudantes, e o relógio das Caçadas diz quando e qual. (npc, mapa, ids, delay1 s, delay2 s, por abates)
+GROUPS = [
+    ("mvp_niflheim", "niflheim", [1373], 7980, 0, 0),
+    ("mvp_lhz_dun03", "lhz_dun03", range(1646, 1652), 6000, 1800, 0),
+    ("mvp_lhz_dun04", "lhz_dun04", range(2235, 2242), 6000, 1800, 0),
+    ("lhz_dun_n", "lhz_dun_n", [*range(3220, 3226), *range(3240, 3247)], 6000, 0, 1),
+]
+LHZ_TIMER = ("OnTimer6000000: // delay1 = 6000000 ms (100 min)\n\tstopnpctimer;\n"
+             "\tsleep rand(0,30)*60000; // 0 to 30 minutes\nOnInit:\n")
+ASK = "\tend;\nOnCcmSpawn:  // [cacadas] chamado por F_CCM_Spawn\n"
+NEW = " $@ccm_new = $@mobid[0];"
+N_MOBS = "F_Rand(3220,3221,3222,3223,3224,3225,3240,3241,3242,3243,3244,3245,3246)"
+# callfunc: o mod carrega antes do Global_Functions, e `F_Rand(` direto não compila (o NPC inteiro sumia)
+N_CALL = N_MOBS.replace("F_Rand(", 'callfunc("F_Rand",')
+N_BOSS = f'\t\t\tmonster "lhz_dun_n",140,230,"--en--", {N_MOBS},1, "lhz_dun_n::OnMyMVPDead";\n'
+# arquivo -> [(trecho original, trecho novo, quantas vezes)]
+SCRIPT_PATCHES = {
+    "npc/re/mobs/fields/niflheim.txt": [
+        ("OnTimer7980000: // delay1 = 7980000 ms (133 min)\n\tstopnpctimer;\nOnInit:\n", ASK, 1),
+        ('"Lord Of Death",1373,1,strnpcinfo(3)+"::OnLoDDead";', '"Lord Of Death",1373,1,strnpcinfo(3)+"::OnLoDDead";' + NEW, 7),
+        ("OnLoDDead:\n", 'OnLoDDead:\n\tcallfunc "F_CCM_Died";\n', 1),
+        ("\tinitnpctimer;\nOnInvasionMonsters:", "OnInvasionMonsters:", 1),
+    ],
+    "npc/re/mobs/dungeons/lhz_dun.txt": [
+        (LHZ_TIMER, ASK, 2),
+        ("set .@mob,rand(1646,1651);", "set .@mob,$@ccm_want;", 1),
+        ("set .@mob,rand(2235,2241);", "set .@mob,$@ccm_want;", 1),
+        ('.@mob,1,strnpcinfo(3)+"::OnMyMVPDead";', '.@mob,1,strnpcinfo(3)+"::OnMyMVPDead";' + NEW, 1),
+        ('.@mob,1,strnpcinfo(3)+"::OnLhzMvPDead";', '.@mob,1,strnpcinfo(3)+"::OnLhzMvPDead";' + NEW, 1),
+        ("OnMyMVPDead:\n", 'OnMyMVPDead:\n\tcallfunc "F_CCM_Died";\n', 1),
+        ("OnLhzMvPDead:\n", 'OnLhzMvPDead:\n\tcallfunc "F_CCM_Died";\n', 1),
+        ("\tinitnpctimer;\nOnMy99Dead:", "OnMy99Dead:", 2),
+    ],
+    "npc/re/mobs/dungeons/lhz_dun_n.txt": [
+        ("\t\t.lhz_dun_n[.@mob_id]++;\n\t\tif (.lhz_dun_n[.@mob_id] == 110)",
+         "\t\t.lhz_dun_n[.@mob_id]++;\n\t\t$@ccm_prog++;  // [cacadas] abates de 5720 (13 tipos x 4 x 110)\n\t\tif (.lhz_dun_n[.@mob_id] == 110)", 1),
+        (N_BOSS, f'\t\t\t.@mvp = {N_CALL};\n' + N_BOSS.replace(N_MOBS, ".@mvp")
+         + '\t\t\tcallfunc "F_CCM_Born", "lhz_dun_n", .@mvp, $@mobid[0];  // [cacadas]\n', 1),
+        ("OnMyMVPDead:\n", 'OnMyMVPDead:\n\tcallfunc "F_CCM_Died";\n', 1),
+    ],
+}
+
 
 def image_npc_files(images, wanted):
     """{caminho relativo a /rathena: bytes} dos arquivos pedidos (camada de cima vence)."""
@@ -155,6 +198,14 @@ def main():
         for npc, label in sorted(kill_labels(lines)):
             if inject_kill_hook(lines, npc, label):
                 touched = True
+        if rel in SCRIPT_PATCHES:
+            text = "\n".join(lines)
+            for old, new, times in SCRIPT_PATCHES[rel]:
+                if text.count(old) != times:
+                    sys.exit(f"{rel}: o script mudou, esperava {times}x: {old!r}")
+                text = text.replace(old, new)
+            lines = text.split("\n")
+            touched = True
         if touched:
             changed[rel] = "\n".join(lines)
 
@@ -178,9 +229,12 @@ def main():
         k = seen[(s[0], s[5])]
         seen[(s[0], s[5])] += 1
         rows.append(s + (f"{s[0]}_{s[5]}_{k}",))
+    rows = [r + ("", 0) for r in rows]
+    for npc, mp, ids, d1, d2, by_kills in GROUPS:
+        rows += [(mp, 0, 0, 0, 0, mid, d1, d2, "", f"{mp}_{mid}_0", npc, by_kills) for mid in ids]
     arrays = [("$@ccm_map$", 0, True), ("$@ccm_x", 1, False), ("$@ccm_y", 2, False), ("$@ccm_xs", 3, False),
               ("$@ccm_ys", 4, False), ("$@ccm_mob", 5, False), ("$@ccm_d1", 6, False), ("$@ccm_d2", 7, False),
-              ("$@ccm_key$", 9, True)]
+              ("$@ccm_key$", 9, True), ("$@ccm_grp$", 10, True), ("$@ccm_bykill", 11, False)]
     out = [
         "// GERADO por tools/gen_mvp.py a partir dos scripts de spawn da imagem do servidor -- NAO EDITAR A MAO.",
         f"// {len(rows)} spawns de MVP em {len(changed)} scripts. Tempos em segundos (delay1 + rand(delay2)).",

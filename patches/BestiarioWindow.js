@@ -123,7 +123,7 @@ async function readAlive() {
 		const [ok, now, text = ''] = String(await ask('cacadasui', 'mvpstate', 8000)).split('|'), found = new Map();
 		if (ok !== 'ok') return;
 		for (const row of text.split('~').filter(Boolean)) {
-			const [, mob, map, state, next] = row.split(':'), key = `${mob}:${map}`, old = found.get(key), cur = { on: +state === 1, next: +state === 0 ? +next : 0 };
+			const [, mob, map, state, next] = row.split(':'), key = `${mob}:${map}`, old = found.get(key), cur = { on: +state === 1, next: +state === 0 ? +next : 0, why: { 4: 'outro do grupo está vivo', 5: 'nasce por abates' }[state] };
 			if (!old || cur.on || (!old.on && cur.next && (!old.next || cur.next < old.next))) found.set(key, cur);
 		}
 		aliveSkew = +now - Date.now() / 1000;
@@ -142,7 +142,7 @@ function huntButtons(map, m) {
 	const left = Math.ceil((state.next - Date.now() / 1000 - aliveSkew) / 60);
 	hunt.disabled = true;
 	hunt.title = 'O MVP está morto';
-	return [el('small', 'be-dead', !state.next ? 'desligado' : left > 90 ? `nasce em ${Math.floor(left / 60)} h ${left % 60} min` : left > 0 ? `nasce em ${left} min` : 'nascendo'), ...out];
+	return [el('small', 'be-dead', state.why ? state.why : !state.next ? 'desligado' : left > 90 ? `nasce em ${Math.floor(left / 60)} h ${left % 60} min` : left > 0 ? `nasce em ${left} min` : 'nascendo'), ...out];
 }
 /** MVP de instância ou de script: como achar, Ir até a entrada e, se for de episódio, o Guia de Quests. */
 function placeBox(id) {
