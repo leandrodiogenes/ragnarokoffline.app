@@ -30,8 +30,8 @@ export function makeChar(look, id) {
 export async function loadChar(entity) {
 	const has = part => { const f = entity.files[part]; return !f?.spr || !f.act || (Client.loadFile(f.spr) && Client.loadFile(f.act) && (!f.pal || Client.loadFile(f.pal))); };
 	await new Promise(resolve => setTimeout(resolve, 50));   // a roupa alternativa troca o corpo com atraso
-	for (let i = 0; i < 40 && !PARTS.every(has); i++) await new Promise(resolve => setTimeout(resolve, 100));
-	return !!actionOf(entity, 0, 0);
+	for (let i = 0; i < 40 && !PARTS.map(has).every(Boolean); i++) await new Promise(resolve => setTimeout(resolve, 100));
+	return !!entity.files.body.spr && !!entity.files.body.act && !!has('body') && !!actionOf(entity, 0, 0);
 }
 const realAction = (entity, action) => action === ATTACK ? [5, 10, 11][DB.getWeaponAction(entity.weapon, entity._job, entity._sex)] ?? 5 : action;
 function actionOf(entity, action, direction) {

@@ -71,16 +71,27 @@ async function claim() {
 
 // ---------------------------------------------------------------- personagens
 let figures = [], last = 0, viewer = null;
-const people = new Map();   // aparência -> { entity, ready }: redesenhar a lista não recarrega
+const people = new Map();   // aparência -> { entity, ready, loading, retryAt }
+function loadPerson(p) {
+	p.loading = true;
+	loadChar(p.entity).then(ok => {
+		p.ready = ok;
+		p.loading = false;
+		p.retryAt = ok ? 0 : Date.now() + 2000;
+	}).catch(() => {
+		p.loading = false;
+		p.retryAt = Date.now() + 2000;
+	});
+}
 const own = i => chars.filter(c => c.path === i);
 /** Personagem mostrado no caminho: o escolhido, senão o de maior nível; null = modelo da classe. */
 const shown = i => { const list = own(i), id = prefs.pick?.[i]; return id === 0 ? null : list.find(c => c.id === id) || list[0] || null; };
 function person(i) {
 	const [, job, sex] = PATHS[i], look = shown(i)?.look || { job, sex, head: i % 12 + 1, headpalette: i % 8, bodypalette: 0 }, key = JSON.stringify(look);
 	if (!people.has(key)) {
-		const p = { entity: makeChar(look, people.size), ready: false };
+		const p = { entity: makeChar(look, people.size), ready: false, loading: false, retryAt: 0 };
 		people.set(key, p);
-		loadChar(p.entity).then(ok => { p.ready = ok; if (!ok) people.delete(key); });   // pode ser passageiro (mapa carregando)
+		loadPerson(p);
 	}
 	return people.get(key);
 }
@@ -100,7 +111,10 @@ function renderFigures() {
 	viewer.render(now);
 	if (viewer.active || now - last < FRAME) return;
 	last = now;
-	for (const { canvas, person: p } of figures) if (p.ready) drawChar(canvas, p.entity, { action: POSES[prefs.pose]?.[1] ?? 0, time: now });
+	for (const { canvas, person: p } of figures) {
+		if (p.ready) drawChar(canvas, p.entity, { action: POSES[prefs.pose]?.[1] ?? 0, time: now });
+		else if (!p.loading && now >= p.retryAt) loadPerson(p);
+	}
 }
 /** Detalhes: animações, folha e qual personagem representa o caminho. */
 function openView(i) {
