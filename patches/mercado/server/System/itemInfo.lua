@@ -267,3 +267,13 @@ add(560086, "Celestial Annihilation", "Midgard_Knuckle_JP", 2, "Knuckle", {
     "Grade B: MaxHP +7%. A: P.ATK +10.",
     "Knuckle | ATK 230 | Weight 150 | Weapon Lv. 5 | Required Lv. 240 | Inquisitor"
 })
+
+-- rAthena has these drops, but the pinned English client table predates them.
+add(1002696, "Old Watering Can", "Old_Watering_Pot", 0, "Item", {
+    "An old watering can once used to water young sprouts.",
+    "Weight 1"
+})
+add(1002697, "Rusty Trowel", "Rusty_Trowel", 0, "Item", {
+    "A trowel once used to tend young sprouts. It has rusted with age.",
+    "Weight 1"
+})
