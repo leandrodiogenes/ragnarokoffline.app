@@ -178,7 +178,7 @@ function bar(done, goal) {
 function listOf(t) {
 	if (t === 'board') return state.board;
 	if (t === 'active') return Array.from({ length: 50 }, (_, i) => state.active[i] || null)
-		.concat(Array.from({ length: 10 }, (_, i) => week.entries[i]?.wstate >= 1 && week.entries[i]?.wstate <= 3 ? week.entries[i] : null), state.doneToday);
+		.concat(Array.from({ length: 10 }, (_, i) => week.entries[i]?.wstate >= 1 ? week.entries[i] : null), state.doneToday);
 	if (t === 'week') return week.entries;
 	if (t === 'frag') return week.frags;
 	if (t === 'mvp') return mvpData.list;
@@ -383,12 +383,15 @@ function drawFilaBar(list) {
 	list.append(bar);
 }
 
+let drawnTab = '';  // aba que está desenhada na lista
 function drawList() {
 	const list = $('.cw-list');
+	const scroll = drawnTab === tab ? list.scrollTop : 0;  // antes de esvaziar: lista vazia devolve 0
 	list.replaceChildren();
+	if (drawnTab !== tab) { drawnTab = tab; list.scrollTop = 0; }  // aba nova começa do topo
 	thumbs = [];  // as miniaturas são recriadas junto com os cartões
 	if (tab === 'frag') { drawFragList(list); return; }
-	if (tab === 'mvp') { const st = list.scrollTop; drawMvpList(list); list.scrollTop = st; return; }
+	if (tab === 'mvp') { drawMvpList(list); list.scrollTop = scroll; return; }
 	if (tab === 'active') {
 		if (!fila.loaded && ask) { fila.loaded = true; filaAsk('fila'); }
 		drawFilaBar(list);
@@ -415,15 +418,22 @@ function drawList() {
 	const hasMvp = order.length > 0;
 	items.forEach((h, index) => { if (h && index < split) order.push(index); });
 	// agrupa por mapa dentro de cada seção: mapas com mais caçadas primeiro
-	const secOf = i => (i >= split ? 'mvp' : 'common');
+	// Ativas: semanais em andamento no topo, depois as diárias e, no fim, as entregues
+	const secOf = i => (tab !== 'active' ? (i >= split ? 'mvp' : 'common')
+		: i >= 60 || items[i].wstate === 4 ? 'done' : i >= 50 ? 'week' : 'common');
+	const SEC_RANK = { mvp: 0, week: 0, common: 1, done: 2 };
+	const heads = hasMvp || order.some(i => secOf(i) !== 'common');
+	// semanais de MVP primeiro (pelo mapa inteiro, para não partir o grupo do mapa)
+	const mvpMaps = new Set(order.filter(i => items[i].boss?.kind === 'm').map(i => `${secOf(i)}|${items[i].map}`));
+	const bossRank = i => (secOf(i) === 'week' && !mvpMaps.has(`week|${items[i].map}`) ? 1 : 0);
 	const mapCount = {};
 	order.forEach(i => { const k = secOf(i) + '|' + items[i].map; mapCount[k] = (mapCount[k] || 0) + 1; });
 	const firstSeen = {};
 	order.forEach((i, pos) => { const k = secOf(i) + '|' + items[i].map; if (!(k in firstSeen)) firstSeen[k] = pos; });
-	const secRank = i => (secOf(i) === 'mvp' ? 0 : 1);
 	order.sort((a, b) => {
 		const ka = secOf(a) + '|' + items[a].map, kb = secOf(b) + '|' + items[b].map;
-		return (secRank(a) - secRank(b))
+		return (SEC_RANK[secOf(a)] - SEC_RANK[secOf(b)])
+			|| (bossRank(a) - bossRank(b))
 			|| (mapCount[kb] - mapCount[ka])
 			|| (firstSeen[ka] - firstSeen[kb])
 			|| (a - b);
@@ -432,6 +442,15 @@ function drawList() {
 	const other = tab === 'board' ? state.active : tab === 'active' ? state.board : null;
 	const otherOn = {};
 	(other || []).forEach(o => { if (o) otherOn[o.map] = (otherOn[o.map] || 0) + 1; });
+	// Ativas: diária e semanal no mesmo mapa ficam em seções separadas; o selo avisa
+	const crossChip = (sec, map) => {
+		if (tab !== 'active' || sec === 'done') return null;
+		const n = mapCount[`${sec === 'week' ? 'common' : 'week'}|${map}`];
+		if (!n) return null;
+		const c = el('span', 'cw-samemap', `+${n} ${sec === 'week' ? (n > 1 ? 'diárias' : 'diária') : (n > 1 ? 'semanais' : 'semanal')} aqui`);
+		c.title = 'Você tem outra caçada ativa neste mapa: dá para fazer as duas no mesmo lugar';
+		return c;
+	};
 	const otherLabel = n => (tab === 'board' ? `${n} já ativa${n > 1 ? 's' : ''} aqui` : `+${n} no quadro`);
 	const otherTitle = tab === 'board'
 		? 'Você já tem caçada(s) ativa(s) neste mapa: aceitar esta rende mais no mesmo lugar'
@@ -442,8 +461,8 @@ function drawList() {
 	order.forEach(index => {
 		const h = items[index];
 		const activeWeekly = tab === 'active' && index >= 50 && index < 60;
-		const completedDaily = tab === 'active' && index >= 60;
-		const sec = index >= split ? 'mvp' : 'common';
+		const delivered = tab === 'active' && secOf(index) === 'done';
+		const sec = secOf(index);
 		const gk = sec + '|' + h.map;
 		if (sec !== section) { groupKey = ''; target = list; }
 		if (gk !== groupKey) {
@@ -459,16 +478,19 @@ function drawList() {
 					o.title = otherTitle;
 					gh.append(o);
 				}
+				const cross = crossChip(sec, h.map);
+				if (cross) gh.append(cross);
 				grp.append(gh);
 				target = grp;
 			}
 		}
-		if (sec !== section && hasMvp) {
-			section = sec;
-			const head = el('div', 'cw-section' + (sec === 'mvp' ? '' : ' common'));
+		if (sec !== section && heads) {
+			const head = el('div', 'cw-section' + (sec === 'mvp' || sec === 'week' ? '' : ' common'));
 			if (sec === 'mvp') head.append(el('span', '', tab === 'week' ? 'Semanais de MVP' : 'Caçadas de MVP'),
 				el('small', '', tab === 'week' ? 'chefe final é um MVP · dá fragmentos' : 'aparecem com chance · chefe final é um MVP · dão fragmento'));
-			else head.append(el('span', '', tab === 'week' ? 'Semanais' : 'Caçadas'));
+			else if (sec === 'week') head.append(el('span', '', 'Semanais'), el('small', '', 'não ocupam vaga das diárias'));
+			else if (sec === 'done') head.append(el('span', '', 'Entregues'), el('small', '', 'diárias de hoje e semanais desta semana'));
+			else head.append(el('span', '', tab === 'week' ? 'Semanais' : tab === 'active' ? 'Diárias' : 'Caçadas'));
 			list.append(head);
 		}
 		section = sec;
@@ -476,9 +498,9 @@ function drawList() {
 		shown++;
 		const card = el('button', 'cw-card');
 		if (selected.tab === tab && selected.index === index) card.classList.add('selected');
-		if (tab === 'week' || activeWeekly ? (h.wstate === 3 || needsBoss(h)) : tab === 'active' && !completedDaily ? (dailyReady(h) || dailyNeedsBoss(h)) : false) card.classList.add('ready');
+		if (tab === 'week' || activeWeekly ? (h.wstate === 3 || needsBoss(h)) : tab === 'active' && !delivered ? (dailyReady(h) || dailyNeedsBoss(h)) : false) card.classList.add('ready');
 		if (index >= split || h.boss?.kind === 'm') card.classList.add('mvp');
-		if ((tab === 'week' && h.wstate === 4) || completedDaily) card.classList.add('done');
+		if ((tab === 'week' && h.wstate === 4) || delivered) card.classList.add('done');
 		// caçada de MVP: o próprio MVP animado no lugar do minimapa
 		card.append(h.boss?.kind === 'm' ? mvpThumb(h.boss.mob) : minimap(h.map, 'cw-card-map'));
 		const body = el('div', 'cw-card-body');
@@ -495,16 +517,18 @@ function drawList() {
 			o.title = otherTitle;
 			where.append(o);
 		}
+		const cross = mapCount[gk] === 1 && crossChip(sec, h.map);
+		if (cross) where.append(cross);
 		body.append(where);
 		body.append(rewardChips(h));
-		if (tab === 'active' && !completedDaily) {
+		if (tab === 'active' && !delivered) {
 			const row = el('div', 'cw-card-prog');
 			const lbl = activeWeekly ? (h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : `${totalDone(h)}/${totalGoal(h)}`)
 				: dailyNeedsBoss(h) ? (h.astate === 2 ? 'Chefe no mapa' : 'Invocar chefe') : h.complete ? 'Pronta!' : `${totalDone(h)}/${totalGoal(h)}`;
 			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', lbl));
 			body.append(row);
 		}
-		if (completedDaily) body.append(el('div', 'cw-card-prog', 'Entregue ✓'));
+		if (delivered) body.append(el('div', 'cw-card-prog', 'Entregue ✓'));
 		if (tab === 'week' && h.wstate >= 1 && h.wstate <= 3) {
 			const row = el('div', 'cw-card-prog');
 			const label = h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : `${totalDone(h)}/${totalGoal(h)}`;
@@ -535,7 +559,7 @@ function drawList() {
 			chal.title = 'Desafio: sem morrer';
 			card.insertBefore(chal, kind);
 		}
-		if (tab === 'active' && !completedDaily) {
+		if (tab === 'active' && !delivered) {
 			const pos = fila.slots.indexOf(index);
 			const q = el('span', `cw-q${pos >= 0 ? ' on' : ''}`, pos >= 0 ? `🤖${pos + 1}` : '🤖');
 			q.title = pos >= 0 ? `Na fila do bot (${pos + 1}º). Clique para tirar.` : 'Pôr na fila do bot';
@@ -1596,7 +1620,7 @@ function drawMvpDetail() {
 	body.append(mvpDrops(m));
 
 	if (mapSel) {
-		const go = el('button', 'cw-btn go', `Teleportar para ${mapSel.map}${mvpData.cost ? ` (${compact(mvpData.cost)} z)` : ''}`);
+		const go = el('button', 'cw-btn go', `Ir caçar em ${mapSel.map}${mvpData.cost ? ` (${compact(mvpData.cost)} z)` : ''}`);
 		go.disabled = !mvpData.tp;
 		go.title = mvpData.tp ? mapName(mapSel.map) : 'O teleporte das caçadas está desligado nas configurações do mod.';
 		go.addEventListener('click', () => mvpWarp(m, mapSel.map));
@@ -1624,6 +1648,21 @@ function drawMvpDetail() {
 function mvpListed(m) { return m.maps.length > 0 || MVP_PLACE.has(m.mob) || isFav(m.mob) || fragsOf(m.mob) > 0; }
 async function mvpWarp(m, map) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }
+	if (!mvpData.tp) { message('O teleporte das caçadas está desligado nas configurações do mod.', 'error'); return; }
+	const rows = spawnsOf(m.mob, map), badge = respawnBadge(rows);
+	const mode = await askGoMode({ map, type: 1, objectives: [{ id: m.mob }] }, -1, {
+		dead: rows.length > 0 && !rows.some(r => r.st === 1),
+		note: `${badge ? ` ${badge.text}.` : ''} O bot não para sozinho depois de matar o MVP.${mvph.on ? ' Ir com o bot desliga a "Caça de MVPs com o bot".' : ''}`
+	});
+	if (!mode) return;
+	if (mode !== 'manual') {
+		try {
+			// a caça de MVPs ligada levaria o personagem para outro mapa
+			if (mvph.on) { parseMvph(await ask('botui', 'mvph-parar', 6000)); drawList(); }
+			const r = String(await ask('botui', `cacada ${mode === 'alvos' ? 2 : 1} ${map} -1 ${m.mob}`, 6000));
+			if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'o bot não aceitou o pedido');
+		} catch (error) { message(`Auto Caça: ${error.message}`, 'error'); return; }
+	}
 	message('Teleportando...');
 	try {
 		const p = String(await ask(CMD, `mvpwarp ${m.mob} ${map}`, 8000)).split('|');
@@ -1644,8 +1683,14 @@ const GO_MODES = [
 	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Os monstros da caçada que estiverem desmarcados na lista do bot passam a ser alvo.'],
 	['alvos', 'Bot apenas alvos', 'Teleporta e liga o bot deixando marcados SÓ os monstros da caçada na lista do bot para esse mapa.']
 ];
+const MVP_GO_MODES = [
+	GO_MODES[0],
+	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Caça o MVP e os outros monstros marcados na lista do bot para esse mapa.'],
+	['alvos', 'Bot apenas o MVP', 'Teleporta e liga o bot deixando marcado SÓ o MVP na lista do bot para esse mapa.']
+];
 
-function askGoMode(h, slot) {
+/** `mvp` (aba MVPs): { note, dead } — com ele morto, "apenas alvos" não teria o que caçar. */
+function askGoMode(h, slot, mvp = null) {
 	return new Promise(resolve => {
 		const host = $('#CacadasWindow');
 		host.querySelector('.cw-go-dialog')?.remove();
@@ -1653,11 +1698,12 @@ function askGoMode(h, slot) {
 		const box = el('div', 'cw-go-box');
 		box.append(el('h4', '', `Ir caçar em ${mapName(h.map)}`));
 		const mobs = h.type === 2 ? 'qualquer monstro do mapa' : h.objectives.map(o => mobName(o.id)).join(', ');
-		box.append(el('p', 'cw-go-sub', `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' O bot não para sozinho nesta caçada.'}`));
+		box.append(el('p', 'cw-go-sub', mvp ? `Alvo: ${mobs}.${mvp.note}` : `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' O bot não para sozinho nesta caçada.'}`));
 		const done = value => { shade.remove(); resolve(value); };
-		for (const [key, label, hint] of GO_MODES) {
+		for (const [key, label, hint] of mvp ? MVP_GO_MODES : GO_MODES) {
 			const b = el('button', `cw-go-opt${key === position.goMode ? ' last' : ''}`);
 			b.append(el('b', '', label), el('small', '', hint));
+			if (mvp?.dead && key === 'alvos') { b.disabled = true; b.title = 'O MVP está morto'; }
 			b.addEventListener('click', () => { position.goMode = key; position.save?.(); done(key); });
 			box.append(b);
 		}
@@ -1674,7 +1720,7 @@ async function doWarp(whichTab, index, h) {
 	if (!ask) { message('Servidor indisponível.', 'error'); return; }
 	const weeklyActive = whichTab === 'active' && index >= 50 && index < 60;
 	const completedDaily = whichTab === 'active' && index >= 60;
-	const slot = whichTab === 'active' && !completedDaily ? index : whichTab === 'week' && h.wstate >= 1 && h.wstate <= 3 ? 50 + index : -1;
+	const slot = whichTab === 'active' && !completedDaily && h.wstate !== 4 ? index : whichTab === 'week' && h.wstate >= 1 && h.wstate <= 3 ? 50 + index : -1;
 	const mode = await askGoMode(h, slot);
 	if (!mode) return;
 	if (mode !== 'manual') {
