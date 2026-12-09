@@ -229,7 +229,9 @@
 					</div>
 					<p class="bw-hint">Na ordem da lista: sai a primeira que alguém precisa agora. <b>Buff</b>: renova quando o efeito
 						acaba (no meio da luta só nas posturas de suporte). <b>Cura</b>: quando o HP de quem recebe cai abaixo do limiar.
-						<b>Limpeza</b>: quando alguém fica com status ruim. <b>Ressurreição</b>: aliado caído ao alcance.</p>
+						<b>Limpeza</b>: quando alguém fica com status ruim. <b>Ressurreição</b>: aliado caído ao alcance.
+						<b>Chão</b>: sai onde você está, lutando e parado, e renova quando acaba (Safety Wall só com golpe de perto,
+						Pneuma só com ataque de longe). Gasta gema ou item a cada uso.</p>
 					<div class="bw-sup-list"></div>
 					<h4 class="bw-sub">Outras habilidades de suporte que você tem</h4>
 					<div class="bw-sup-learn"></div>
@@ -262,6 +264,10 @@
 						<div class="bw-pot" data-pot="hp"></div>
 						<div class="bw-pot" data-pot="sp"></div>
 					</div>
+					<h4 class="bw-sub">Nunca usar</h4>
+					<p class="bw-hint">Clique num item de cura da mochila para o bot nunca beber (clique de novo para liberar). O automático já não
+						toca nos que curam em porcentagem (Semente de Yggdrasil, doces de evento), na Geleia Real nem em ração de pet.</p>
+					<div class="bw-items bw-nao"></div>
 				</div>
 				<div class="bw-card">
 					<h4>Recuperação total</h4>
@@ -332,6 +338,17 @@
 						<div>
 							<b>Poções de velocidade</b>
 							<p class="bw-hint">Manter as marcadas sempre ativas: o bot bebe de novo quando o efeito acaba, na ordem da lista.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-list-on"><i></i></label>
+					</div>
+					<div class="bw-items"></div>
+				</div>
+				<div class="bw-card" data-list="buf">
+					<div class="bw-row">
+						<div>
+							<b>Comidas e outros buffs</b>
+							<p class="bw-hint">Manter os marcados sempre ativos (atributos, ATK/MATK, HIT/FLEE, resistência...). Se dois dão o mesmo
+								efeito, o bot usa o primeiro da ordem e só passa ao outro quando ele acabar na mochila.</p>
 						</div>
 						<label class="bw-switch"><input type="checkbox" class="bw-list-on"><i></i></label>
 					</div>
@@ -412,7 +429,7 @@
 						<tr><td>Buffs, curas e ressurreições</td><td class="bw-s-su">0</td></tr>
 						<tr><td>Poções de cura usadas</td><td class="bw-s-pt">0</td></tr>
 						<tr><td>Asas de Mosca usadas</td><td class="bw-s-w">0</td></tr>
-						<tr><td>Poções de velocidade, curas de status e bônus de EXP usados</td><td class="bw-s-it">0</td></tr>
+						<tr><td>Poções de velocidade, comidas e buffs, curas de status e bônus de EXP usados</td><td class="bw-s-it">0</td></tr>
 						<tr><td>EXP de base por hora</td><td class="bw-s-xh">0</td></tr>
 						<tr><td>EXP de classe por hora</td><td class="bw-s-jh">0</td></tr>
 						<tr><td>Zeny ganho (por hora)</td><td class="bw-s-zh">0</td></tr>

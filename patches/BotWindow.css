@@ -187,6 +187,9 @@
 #BotWindow .bw-tag.c1 { background: #2f6a3f; color: #d8f7df; }
 #BotWindow .bw-tag.c2 { background: #6a5a2f; color: #f7efd8; }
 #BotWindow .bw-tag.c3 { background: #6a2f3a; color: #f7d8de; }
+#BotWindow .bw-tag.c4 { background: #5a4632; color: #f4e3cf; }
+#BotWindow .bw-item.never { border-color: #8a4a42; opacity: .7; }
+#BotWindow .bw-item.never span { text-decoration: line-through; }
 #BotWindow .bw-postures { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 #BotWindow .bw-posture {
 	display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; cursor: pointer;

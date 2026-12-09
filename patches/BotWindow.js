@@ -186,6 +186,7 @@ function sobFrom(sob) {
 		hp: potFrom(sob?.hp), sp: potFrom(sob?.sp),
 		full: { on: !!full[0], hp: Number(full[1]) || 0, sp: Number(full[2]) || 0, item: Number(full[3]) || 607 },
 		sit: { hp: Number(sit[0]) || 0, sp: Number(sit[1]) || 0, stand: Number(sit[2]) || 100 },
+		nao: (sob?.nao || []).map(Number),
 		token: sob ? !!sob.token : true
 	};
 }
@@ -195,7 +196,7 @@ function listFrom(a) {
 function conFrom(con) {
 	const a = con?.asa || [0, 14, 0, 0, 0, 0];
 	return {
-		vel: listFrom(con?.vel), cura: listFrom(con?.cura), exp: listFrom(con?.exp),
+		vel: listFrom(con?.vel), cura: listFrom(con?.cura), exp: listFrom(con?.exp), buf: listFrom(con?.buf),
 		asa: { mvp: !!a[0], dist: Number(a[1]) || 14, hp: Number(a[2]) || 0, cercado: Number(a[3]) || 0, semalvo: Number(a[4]) || 0, reserva: Number(a[5]) || 0 }
 	};
 }
@@ -221,6 +222,8 @@ const potKey = p => `${p.on ? 1 : 0}:${p.any ? 1 : 0}:${p.pct}:${p.item}`;
 const sobKey = d => `hp=${potKey(d.hp)};sp=${potKey(d.sp)};full=${d.full.on ? 1 : 0}:${d.full.hp}:${d.full.sp}:${d.full.item};sit=${d.sit.hp}:${d.sit.sp}:${d.sit.stand};token=${d.token ? 1 : 0}`;
 const listKey = l => `${l.on ? 1 : 0}:${l.ids.join(',')}`;
 const conKey = d => `vel=${listKey(d.vel)};cura=${listKey(d.cura)};exp=${listKey(d.exp)};asa=${d.asa.mvp ? 1 : 0}:${d.asa.dist}:${d.asa.hp}:${d.asa.cercado}:${d.asa.semalvo}:${d.asa.reserva}`;
+const bufKey = d => `buf=${listKey(d.buf)}`;
+const naoKey = d => `nao=${d.nao.join(',')}`;
 
 function dirtyGroups() {
 	if (!server || !draft) return [];
@@ -230,6 +233,8 @@ function dirtyGroups() {
 	if (atkKey(s) !== atkKey(draft)) out.push(atkKey(draft));
 	if (sobKey(s) !== sobKey(draft)) out.push(sobKey(draft));
 	if (conKey(s) !== conKey(draft)) out.push(conKey(draft));
+	if (bufKey(s) !== bufKey(draft)) out.push(bufKey(draft));
+	if (naoKey(s) !== naoKey(draft)) out.push(naoKey(draft));
 	if (supKey(s) !== supKey(draft)) out.push(supKey(draft));
 	if (grpKey(s) !== grpKey(draft)) out.push(grpKey(draft));
 	if (munKey(s) !== munKey(draft)) out.push(munKey(draft));
@@ -561,7 +566,7 @@ function showItemInfo(id, event) {
 	ItemInfo.uid = id;
 	ItemInfo.setItem({ ITID: id, IsIdentified: 1, count: 1, type: DB.getItemInfo(id).type ?? 0 });
 }
-const invOf = key => (server?.inv?.[key] || []).map(([id, n]) => ({ id, n }));
+const invOf = key => (server?.inv?.[key] || []).map(([id, n, auto]) => ({ id, n, auto }));
 
 function drawPot(key) {
 	const box = $(`.bw-pot[data-pot="${key}"]`);
@@ -585,7 +590,12 @@ function drawPot(key) {
 	sel.disabled = !pot.on;
 	sel.append(new Option('Qualquer poção compatível', '0'));
 	const have = invOf(key);
-	for (const { id, n } of have) sel.append(new Option(`${itemName(id)} (${n})`, String(id)));
+	for (const { id, n } of have) {
+		const never = draft.nao.includes(id);
+		const opt = new Option(`${itemName(id)} (${never ? 'nunca usar' : n})`, String(id));
+		opt.disabled = never;
+		sel.append(opt);
+	}
 	if (pot.item && !have.some(h => h.id === pot.item)) sel.append(new Option(`${itemName(pot.item)} (acabou)`, String(pot.item)));
 	sel.value = String(pot.item || 0);
 	sel.addEventListener('change', () => { pot.item = Number(sel.value); drawFoot(); });
@@ -603,6 +613,33 @@ function drawPot(key) {
 	slider.append(txt, range);
 	box.append(sw, sw2, el('p', 'bw-hint', 'Se a escolhida acabar, bebe outra compatível da mochila em vez de parar.'), sel, slider);
 	if (!have.length) box.append(el('p', 'bw-hint', `Nenhuma poção de ${label} na mochila.`));
+}
+
+// Itens de cura da mochila: clicar marca "nunca usar". Os de porcentagem só saem se você os escolher acima.
+function drawNever() {
+	const box = $('.bw-nao');
+	box.replaceChildren();
+	const shown = new Map();
+	for (const h of [...invOf('hp'), ...invOf('sp')]) shown.set(h.id, h);
+	for (const id of draft.nao) if (!shown.has(id)) shown.set(id, { id, n: 0, auto: 1 });
+	if (!shown.size) box.append(el('div', 'bw-empty', 'Nenhum item de cura na mochila.'));
+	for (const { id, n, auto } of shown.values()) {
+		const never = draft.nao.includes(id);
+		const chip = itemChip(id, n, { note: never ? 'nunca usar' : auto ? `×${n}` : `×${n} · só se escolhido` });
+		chip.classList.toggle('never', never);
+		chip.addEventListener('click', () => {
+			if (never) {
+				draft.nao = draft.nao.filter(x => x !== id);
+			} else {
+				if (draft.nao.length >= 16) { message('No máximo 16 itens em "Nunca usar".', 'error'); return; }
+				draft.nao.push(id);
+				for (const k of ['hp', 'sp']) if (draft[k].item === id) draft[k].item = 0;
+			}
+			drawSob();
+			drawFoot();
+		});
+		box.append(chip);
+	}
 }
 
 function drawFull() {
@@ -658,6 +695,7 @@ function drawSob() {
 	drawPrep();
 	drawPot('hp');
 	drawPot('sp');
+	drawNever();
 	drawFull();
 	for (const k of ['hp', 'sp']) {
 		const v = draft.sit[k];
@@ -688,6 +726,7 @@ function drawList(key) {
 		box.append(el('div', 'bw-empty', {
 			vel: 'Nenhuma poção de velocidade na mochila (Concentração, Despertar, Fúria, Aceleração).',
 			cura: 'Nenhum item que tire status na mochila (Poção Verde, Panaceia, Geleia Real, Água Benta, Erva Verde).',
+			buf: 'Nenhum item de buff na mochila (comidas de atributo, poções de ATK/MATK, HIT/FLEE, resistência...).',
 			exp: 'Nenhum bônus de EXP na mochila (Manual de Batalha, Chiclete, Manual de Classe).'
 		}[key]));
 		return;
@@ -702,6 +741,7 @@ function drawList(key) {
 		chip.addEventListener('click', () => {
 			if (order >= 0) list.ids.splice(order, 1);
 			else if (list.ids.length < 16) list.ids.push(id);
+			else { message('No máximo 16 itens na lista.', 'error'); return; }
 			drawList(key);
 			drawFoot();
 		});
@@ -713,6 +753,7 @@ function drawCon() {
 	drawList('vel');
 	drawList('cura');
 	drawList('exp');
+	drawList('buf');
 	const a = draft.asa;
 	const wing = server?.inv?.wing || [0, 0];
 	$('.bw-wing-count').textContent = `${wing[0]} na mochila${wing[1] ? ' + infinita' : ''}`;
@@ -732,7 +773,8 @@ function drawCon() {
 	$('.bw-asa-reserva').value = String(a.reserva);
 }
 
-const SUP_CAT = ['BUFF', 'CURA', 'LIMPEZA', 'RESSURREIÇÃO'];
+const SUP_CAT = ['BUFF', 'CURA', 'LIMPEZA', 'RESSURREIÇÃO', 'CHÃO'];
+const supWhere = info => (info[5] ? 'no chão, onde você está' : `alcance ${info[4]}${info[3] ? ' · só em você' : ''}`);
 const MAX_SUP = 12;
 const DEST = ['Em mim', 'No grupo', 'No líder', 'Eu + líder', 'No homúnculo'];
 const supLearn = id => (server?.suplearn || []).find(l => l[0] === id);
@@ -749,7 +791,7 @@ function drawSupRow(x, i) {
 	if (info) title.append(el('span', `bw-tag c${info[2]}`, SUP_CAT[info[2]]));
 	title.append(skillName(x.id));
 	name.append(title);
-	name.append(el('small', info ? '' : 'warn', info ? `alcance ${info[4]}${info[3] ? ' · só em você' : ''}` : 'Você não tem mais esta habilidade: o bot pula'));
+	name.append(el('small', info ? '' : 'warn', info ? supWhere(info) : 'Você não tem mais esta habilidade: o bot pula'));
 
 	const dest = el('select');
 	const selfOnly = info ? !!info[3] : false;
@@ -803,7 +845,8 @@ function drawSup() {
 	const inList = new Set(draft.sup.map(x => x.id));
 	const rest = (server?.suplearn || []).filter(l => !inList.has(l[0]) && !skillName(l[0]).startsWith('CPO:'));
 	if (!rest.length) learn.append(el('div', 'bw-empty', (server?.suplearn || []).length ? 'Todas já estão na lista.' : 'Você ainda não tem habilidade de suporte.'));
-	for (const [id, lv, cat, self, reach] of rest) {
+	for (const info of rest) {
+		const [id, lv, cat] = info;
 		const chip = el('div', 'bw-learn');
 		const img = el('img');
 		img.alt = '';
@@ -811,7 +854,7 @@ function drawSup() {
 		const name = el('div', 'bw-sk-name');
 		const t = el('b');
 		t.append(el('span', `bw-tag c${cat}`, SUP_CAT[cat]), skillName(id));
-		name.append(t, el('small', '', `Nv ${lv} · alcance ${reach}${self ? ' · só em você' : ''}`));
+		name.append(t, el('small', '', `Nv ${lv} · ${supWhere(info)}`));
 		const add = el('button', 'bw-btn', '+ Usar');
 		add.disabled = draft.sup.length >= MAX_SUP;
 		add.addEventListener('click', () => {
