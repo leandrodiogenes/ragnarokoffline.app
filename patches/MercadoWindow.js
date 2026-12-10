@@ -1082,6 +1082,16 @@ async function sellToOrder(o, q) {
 // ---------------------------------------------------------------------------
 const when = ts => new Date(ts * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const TIPO = { V: 'Vendeu', O: 'Ordem cheia', A: 'Anunciou', X: 'Cancelou' };
+// preço unitário e total (preço × quantidade) em colunas separadas (#215)
+function priceCells(price, qty) {
+	return [el('span', 'mw-price', `${fmt(price)} z`), el('span', 'mw-price mw-total', `${fmt(price * qty)} z`)];
+}
+// cabeçalho das listas do Gerenciar
+function mhead(last) {
+	const row = el('div', 'mw-mrow mw-mhead');
+	row.append(el('span'), el('span', '', 'Item'), el('span', '', 'Data'), el('span', '', 'Qtd'), el('span', '', 'Preço un.'), el('span', '', 'Total'), el('span', '', last));
+	return row;
+}
 
 async function refreshSaldo() {
 	try {
@@ -1116,31 +1126,34 @@ function drawMeus() {
 	const empty = t => box.append(el('div', 'mw-empty', t));
 	if (sub === 'anuncios') {
 		if (!meus.an.length) return empty('Nenhum anúncio. Anuncie pela aba Vender: os compradores do mercado compram com o tempo, e o zeny cai no seu saldo.');
+		box.append(mhead(''));
 		for (const a of meus.an) {
 			const row = el('div', 'mw-mrow');
 			const act = el('span', 'mw-buy');
 			act.append(confirmButton('Cancelar', () => 'Voltar ao Armazém?', () => manage(`cancelar ${a.n}`), 'mw-btn'));
-			row.append(iconBox(a.item.ITID), el('span', 'mw-name', itemName(a.item)), el('span', 'mw-seller', when(a.at)), el('span', '', fmt(a.qty)), el('span', 'mw-price', `${fmt(a.price)} z`), act);
+			row.append(iconBox(a.item.ITID), el('span', 'mw-name', itemName(a.item)), el('span', 'mw-seller', when(a.at)), el('span', '', fmt(a.qty)), ...priceCells(a.price, a.qty), act);
 			ItemTooltip.attach(row.children[1], () => a.item);
 			row.addEventListener('contextmenu', e => itemInfo(a.item, e));
 			box.append(row);
 		}
 	} else if (sub === 'ordens') {
 		if (!meus.or.length) return empty('Nenhuma ordem. Crie pelo detalhe de um item na aba Comprar: os vendedores do mercado enchem com o tempo e os itens chegam no Armazém.');
+		box.append(mhead(''));
 		for (const o of meus.or) {
 			const row = el('div', 'mw-mrow');
 			const act = el('span', 'mw-buy');
 			act.append(confirmButton('Cancelar', () => `+${fmt(o.qty * o.price)} z?`, () => manage(`cancelarordem ${o.n}`), 'mw-btn'));
-			row.append(iconBox(o.id), el('span', 'mw-name', baseName(o.id)), el('span', 'mw-seller', when(o.at)), el('span', '', fmt(o.qty)), el('span', 'mw-price', `${fmt(o.price)} z`), act);
+			row.append(iconBox(o.id), el('span', 'mw-name', baseName(o.id)), el('span', 'mw-seller', when(o.at)), el('span', '', fmt(o.qty)), ...priceCells(o.price, o.qty), act);
 			ItemTooltip.attach(row.children[1], o.id);
 			box.append(row);
 		}
 	} else {
 		if (!meus.hi.length) return empty('Nada ainda.');
+		box.append(mhead('Tipo'));
 		for (const h of meus.hi) {
 			const row = el('div', 'mw-mrow');
 			const tag = el('span', `mw-tag ${h.tipo}`, TIPO[h.tipo] || h.tipo);
-			row.append(iconBox(h.id), el('span', 'mw-name', baseName(h.id)), el('span', 'mw-seller', when(h.at)), el('span', '', fmt(h.qty)), el('span', 'mw-price', `${fmt(h.price)} z`), tag);
+			row.append(iconBox(h.id), el('span', 'mw-name', baseName(h.id)), el('span', 'mw-seller', when(h.at)), el('span', '', fmt(h.qty)), ...priceCells(h.price, h.qty), tag);
 			ItemTooltip.attach(row.children[1], h.id);
 			box.append(row);
 		}
