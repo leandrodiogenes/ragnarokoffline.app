@@ -2,6 +2,7 @@
  * Álbum de Cartas (DEC-29): coleção de cartas da conta, substitui o mod item-collection-ui.
  * Protocolo (@albui, módulo 'album'; detalhe final no album.hpp). Bônus são pares [tipo, valor]; tipos em KINDS.
  *   cat                 -> ok|[[carta,tier 1 normal|2 chefe|3 MVP,onde vai 0..7,origem]]   origem: 1 mapa, 2 fora de mapa, 4 caixa, 8 barracas
+ *   here                -> ok|{"map":"mapa atual","cards":[cartas derrubadas por monstros do mapa, inclusive MVPs das Caçadas]}
  *   cfg                 -> ok|{"need":[0,n,c,m],"fee":[depósito,saque],"extras":0|1,"max":9999,"per":[[bônus] por onde vai],"mult":[0,1,2,3],
  *                             "marks":[[cartas completas,[bônus]]],"mvp":[[MVPs completos,[bônus]]],"gm":0|1}
  *   list                -> ok|{"have":{carta:cópias},"bag":{carta:qtd},"zeny":z,"active":[combo],"now":[bônus]}
@@ -50,7 +51,7 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const prefs = Preferences.get('AlbumWindow', { x: 160, y: 50, hotkey: null, tab: 'cards', show: 'going', sort: 'close', size: 's', comboShow: 'all', w: 0, mh: 0, dw: 0 }, 1.0);
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
-let cat = null, combos = null, cfg = null, data = null, picked = 0, info = null, pickLater = 0, openMaps = new Set();
+let cat = null, combos = null, cfg = null, data = null, here = null, picked = 0, info = null, pickLater = 0, openMaps = new Set();
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
@@ -84,8 +85,10 @@ async function refresh(quiet = false) {
 	try {
 		await loadBase();
 		const raw = await request('list');
+		const local = await request('here');
 		if (mine !== epoch) return;
 		data = raw;
+		here = { map: local.map, cards: new Set(local.cards) };
 		tipAt = Date.now();
 		bagDirty = false;
 		// Abriu sem nada em andamento (álbum novo): mostra o que falta, sem gravar a escolha.
@@ -218,7 +221,7 @@ function tile(c) {
 function filtered() {
 	const text = $('.al-search').value.trim().toLowerCase(), tier = $('.al-ftier').value, where = $('.al-cat').value, show = prefs.show;
 	const match = c => !text || c.name.toLowerCase().includes(text) || String(c.id) === text;
-	const list = [...cat.values()].filter(c => match(c) && (text || show === 'all'
+	const list = [...cat.values()].filter(c => match(c) && (show === 'here' ? here?.cards.has(c.id) : text || show === 'all'
 		|| (show === 'have' ? have(c.id) > 0 : show === 'loose' ? !natural(c) : show === 'done' ? isDone(c.id) : show === 'extra' ? extra(c.id) > 0 : show === 'bag' ? bag(c.id) > 0 : show === 'missing' ? !isDone(c.id) : have(c.id) > 0 && !isDone(c.id)))
 		&& (tier === '' || c.tier === +tier) && (where === '' || c.where === +where));
 	const close = c => (isDone(c.id) ? -1 : have(c.id) / need(c.id) + missingOnly(c.id) / need(c.id) / 2);
@@ -231,13 +234,13 @@ function filtered() {
 function drawCards() {
 	const list = filtered(), grid = $('.al-grid');
 	grid.className = `al-grid ${prefs.size}`;
-	const empty = { have: 'Nenhuma carta guardada no álbum ainda.', loose: 'Todas as cartas com esses filtros têm fonte natural.', done: 'Nenhuma carta completa com esses filtros.', extra: 'Nenhuma carta com cópias além da meta.', bag: 'Nenhuma carta na mochila.', going: 'Nenhuma carta em andamento. Escolha "Faltando" para ver as que ainda não tem.' }[prefs.show] || 'Nenhuma carta com esses filtros.';
+	const empty = { have: 'Nenhuma carta guardada no álbum ainda.', loose: 'Todas as cartas com esses filtros têm fonte natural.', done: 'Nenhuma carta completa com esses filtros.', extra: 'Nenhuma carta com cópias além da meta.', bag: 'Nenhuma carta na mochila.', going: 'Nenhuma carta em andamento. Escolha "Faltando" para ver as que ainda não tem.', here: 'Nenhum monstro deste mapa derruba cartas com esses filtros.' }[prefs.show] || 'Nenhuma carta com esses filtros.';
 	// As sem fonte natural vão por último, depois de um separador.
 	const main = list.filter(natural), loose = list.filter(c => !natural(c)), shop = loose.filter(c => c.src & SHOP).length;
 	const sep = el('div', 'al-sep');
 	sep.append(el('b', '', `Sem fonte natural neste servidor · ${fmt(loose.length)} cartas`), el('small', '', `Nenhum monstro nem caixa dá estas cartas${shop ? `; ${fmt(shop)} aparecem só nas barracas da população` : ''}. Contam para o álbum normalmente.`));
 	grid.replaceChildren(...(list.length ? [...main.map(tile), ...(loose.length ? [sep] : []), ...loose.map(tile)] : [el('div', 'al-empty', empty)]));
-	$('.al-foot').textContent = `${fmt(list.length)} cartas`;
+	$('.al-foot').textContent = `${fmt(list.length)} cartas${prefs.show === 'here' && here ? ` · ${mapName(here.map)}` : ''}`;
 	root().querySelectorAll('.al-sizes button').forEach(b => b.classList.toggle('on', b.dataset.size === prefs.size));
 }
 async function pick(id) {

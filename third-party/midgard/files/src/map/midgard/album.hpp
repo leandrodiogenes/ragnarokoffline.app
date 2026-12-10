@@ -5,6 +5,7 @@
 // Origem (bits): 1 monstro de mapa, 2 monstro fora de mapa (instância/evento/script), 4 caixa (item_group), 8 barracas da população.
 //   Natural = 1, 2 ou 4. Só 8 ou nada = "sem fonte natural" (a janela mostra à parte).
 //   @albui <req> cat          -> ok|[[carta,tier,onde vai,origem]]
+//   @albui <req> here         -> ok|{"map":"mapa atual","cards":[ids das cartas dos monstros locais, inclusive MVPs das Caçadas]}
 //   @albui <req> cfg          -> ok|{"need":[0,n,c,m],"fee":[depósito,saque],"extras":0|1,"max":n,"mult":[0,1,2,3],"per":[...],"marks":[...],"mvp":[...],"gm":0|1}
 //   @albui <req> list         -> ok|{"have":{carta:cópias},"bag":{carta:qtd},"zeny":z,"active":[combo],"now":[[bônus,valor]]}
 //   @albui <req> get <carta>  -> ok|{"mobs":[[monstro,nível,MVP 0|1,chance em 0,01%,[["mapa",qtd,dá para teleportar]],chance com os bônus do personagem]],"src":origem,"boxes":n,"shop":[menor,maior]}

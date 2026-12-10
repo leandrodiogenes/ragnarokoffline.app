@@ -1063,6 +1063,8 @@ void midgard_selftest() {
 	auto alb = [](const std::string& s) { midgard::album_ui(0, sd, s.c_str()); };
 	alb("320 cat");
 	check("album: catalogo tem carta comum e de MVP e nao tem encantamento", has("[4001,1,1,") && has("[4147,3,") && !has("[4700,"));
+	alb("319 here");
+	check("album: filtro do mapa devolve mapa e cartas", has("\"map\":\"") && has("\",\"cards\":["));
 	check("album: carta de monstro de mapa tem fonte natural", (midgard::album_source(4001) & midgard::ALBUM_MAP) != 0 && midgard::album_tier(4001) == 1);
 	check("album: carta sem monstro nem caixa fica sem fonte natural", midgard::album_source(4552) >= 0 && (midgard::album_source(4552) & midgard::ALBUM_NATURAL) == 0);
 	check("album: item que nao e carta fica fora", midgard::album_source(1201) == -1 && midgard::album_tier(4700) == 0);

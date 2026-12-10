@@ -279,6 +279,23 @@ std::string catalog() {
 	return "ok|[" + out + "]";
 }
 
+std::string cards_here(map_session_data* sd) {
+	const uint16 index = map_id2index(sd->m);
+	const auto spawns = mob_spawns();  // inclui os MVPs de $@ccm_map$/$@ccm_mob das Caçadas
+	std::set<t_itemid> cards;
+	if (const auto found = spawns.find(index); found != spawns.end())
+		for (const auto& [mob_id, qty] : found->second)
+			if (const auto mob = mob_db.find(mob_id); mob != nullptr)
+				each_drop(*mob, [&](const s_mob_drop& d, bool) {
+				if (g_catalog.count(d.nameid))
+					cards.insert(d.nameid);
+			});
+	std::string out;
+	for (const t_itemid id : cards)
+		out += (out.empty() ? "" : ",") + std::to_string(id);
+	return "ok|{\"map\":\"" + std::string(mapindex_id2name(index)) + "\",\"cards\":[" + out + "]}";
+}
+
 std::string bonus_json(const t_bonus& list) {
 	std::string out;
 	for (const auto& [k, v] : list)
@@ -1039,6 +1056,8 @@ int32 album_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "err|Personagem ainda carregando.";
 	else if (verb == "cat")
 		out = catalog();
+	else if (verb == "here")
+		out = cards_here(sd);
 	else if (verb == "cfg") {
 		std::string what;
 		out = (in >> what) ? config_set(sd, what, in) : config_json(sd);
