@@ -1292,7 +1292,12 @@ const ADM = {
 	sealed_preco_pct: ['Preço das cartas Sealed (%)', '% sobre o preço da carta normal correspondente (150 = 50% mais cara)'],
 	anuncio_repetido: ['Anunciar item já anunciado (0/1)', '1 = pode criar outro anúncio de um item que já tem anúncio seu; 0 = um anúncio por item'],
 	anuncio_e_ordem: ['Anúncio e ordem do mesmo item (0/1)', '1 = pode vender e ter ordem de compra do mesmo item ao mesmo tempo; 0 = bloqueia (proteção)'],
-	extras_peso: ['Itens extras: frequência nas lojas', 'peso do tema dos itens marcados em Preço de itens › "Lojas fake vendem"; os temas normais têm peso 1 a 3 (0 = nenhuma loja vende os extras)']
+	extras_peso: ['Itens extras: frequência nas lojas', 'peso do tema dos itens marcados em Preço de itens › "Lojas fake vendem"; os temas normais têm peso 1 a 3 (0 = nenhuma loja vende os extras)'],
+	lote_k_pct: ['Tamanho das compras (%)', 'quantas unidades cada comprador leva dos seus anúncios; item mais procurado sai em compras maiores. 50 = padrão (~5 un. num item comum), 100 = o dobro, 0 = sempre 1 unidade'],
+	lote_valor_base: ['Gasto máximo por compra (base)', 'zeny que um comprador gasta numa compra; item caro sai em menos unidades. Soma com o valor por nível abaixo'],
+	lote_valor_nivel: ['Gasto máximo por compra (por nível)', 'somado ao gasto máximo a cada nível do personagem (Lv 152: 20.000 + 500 × 152 = 96.000 z)'],
+	lote_max: ['Compra média máxima (unidades)', 'limite da compra média de um comprador; atacadistas podem levar até 4× isso'],
+	atacado_pct: ['Compradores atacadistas (%)', 'chance de um comprador levar de 2× a 4× a compra média']
 };
 async function refreshAdmin() {
 	try {
