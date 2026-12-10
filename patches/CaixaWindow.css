@@ -1,0 +1,35 @@
+/* Caixa de Itens (#191). Tema claro, como a Mochila ao lado. Sem crase nos comentários. */
+#CaixaWindow {
+	position: relative; width: 352px; padding: 0 0 6px; border: 1px solid #8e9ab3; border-radius: 6px;
+	background: #f4f6fb; color: #23293a; font: 11.5px Tahoma, Arial, sans-serif; box-shadow: 0 3px 12px #0005; user-select: none;
+}
+.cx-title { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 4px 0 8px; border-radius: 5px 5px 0 0;
+	background: linear-gradient(#e4e9f4, #c9d2e6); border-bottom: 1px solid #a8b3ca; cursor: move; }
+.cx-title b { flex: 1; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cx-title button { width: 18px; height: 18px; padding: 0; border: 1px solid #98a4bd; border-radius: 3px; background: #fff; color: #23293a; cursor: pointer; line-height: 14px; }
+.cx-title button:hover { background: #e9eefb; }
+.cx-name { display: flex; gap: 4px; padding: 6px 8px 4px; }
+.cx-name-input { flex: 1; min-width: 0; height: 20px; padding: 0 6px; border: 1px solid #a8b3ca; border-radius: 3px; background: #fff; color: #23293a; font: inherit; user-select: text; }
+.cx-name button, .cx-bar button, .cx-footer button, .cx-dialog button { height: 20px; padding: 0 8px; border: 1px solid #98a4bd; border-radius: 3px;
+	background: linear-gradient(#fff, #e6ebf5); color: #23293a; font: inherit; cursor: pointer; }
+.cx-name button:hover, .cx-bar button:hover, .cx-footer button:hover, .cx-dialog button:hover { background: #e2e9f8; }
+.cx-bar button:disabled { opacity: .5; cursor: default; }
+.cx-grid { display: grid; grid-template-columns: repeat(8, 40px); gap: 2px; justify-content: center; padding: 4px 8px; }
+.cx-cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: 1px solid #c3cbdc; border-radius: 4px; background: #fff; box-sizing: border-box; }
+.cx-cell.drop { border-color: #4d79d6; background: #e7efff; }
+.cx-cell .islot { cursor: grab; }
+.cx-grid.busy { opacity: .6; pointer-events: none; }
+.cx-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px 0; }
+.cx-count { flex: 1; color: #4b556b; }
+.cx-footer { display: flex; align-items: center; padding: 4px 8px 0; color: #4b556b; }
+.cx-footer button { height: 18px; margin-left: 3px; padding: 0 6px; }
+.cx-message { min-height: 14px; padding: 3px 8px 0; color: #4b556b; }
+.cx-message.error { color: #b3261e; }
+.cx-message.good { color: #1f7a33; }
+/* Diálogo por cima da janela: z-index 110 (a barra de rolagem do client usa 100). */
+.cx-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: #1b2233aa; }
+.cx-over[hidden] { display: none; }
+.cx-dialog { width: 250px; padding: 10px; border: 1px solid #8e9ab3; border-radius: 6px; background: #f4f6fb; box-shadow: 0 3px 12px #0006; }
+.cx-dialog p { margin: 0 0 8px; line-height: 1.4; }
+.cx-dialog input { width: 80px; height: 20px; padding: 0 4px; border: 1px solid #a8b3ca; border-radius: 3px; font: inherit; user-select: text; }
+.cx-dialog .cx-row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }

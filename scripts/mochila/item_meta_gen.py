@@ -6,7 +6,8 @@ Rodar de novo quando o banco de itens do servidor ou os mods ligados mudarem.
 O resultado é versionado e copiado para o client pelo item_slot.py.
 
 Fontes, na ordem em que o map-server carrega:
-  1. db/re/item_db.yml do checkout do rAthena (com os Imports do Footer);
+  1. db/re/item_db.yml do checkout do rAthena (com os Imports do Footer), mais os
+     itens nativos de patches/*/server/db/item_db.yml (Bounty, Caixa de Itens);
   2. db/item_db.yml de cada mod listado em state/mods/enabled.txt (vão para o
      db/import a cada start e sobrescrevem campo a campo, como o rAthena faz).
 
@@ -145,7 +146,9 @@ def db_files():
     data = load_yaml(base)
     for imp in ((data.get("Footer") or {}).get("Imports") or []):
         files.append(RATHENA / imp["Path"])
-    enabled = [l.strip() for l in (MODS / "enabled.txt").read_text(encoding="utf-8").splitlines()
+    # Itens nativos que a imagem põe na tabela base (Bounty Marker, Caixa de Itens #187).
+    files.extend(sorted(APP.glob("patches/*/server/db/item_db.yml")))
+    enabled =[l.strip() for l in (MODS / "enabled.txt").read_text(encoding="utf-8").splitlines()
                if l.strip() and not l.startswith("#")]
     for mod in enabled:
         p = MODS / mod / "db/item_db.yml"

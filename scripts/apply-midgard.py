@@ -164,6 +164,32 @@ ACMD_FUNC(albui)
 }
 ''')
 
+# @caixa: ponte da Caixa de Itens (#186).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(caixa)', 'ACMD_DEF(caixa), // Midgard: Caixa de Itens')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_caixa', '''
+/* @caixa -- Caixa de Itens. Marker: atcommand_midgard_caixa */
+#include "../map/midgard/caixa.hpp"
+ACMD_FUNC(caixa)
+{
+	return midgard::caixa_ui(fd, sd, message);
+}
+''')
+# caixa_usar: script do item Caixa de Itens (#187, patches/caixa/server/db/item_db.yml).
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(caixa_usar', 'BUILDIN_DEF(caixa_usar, ""), // Midgard: Caixa de Itens')
+add_once(custom / 'script.inc', 'buildin_midgard_caixa', '''
+/*==========================================
+ * caixa_usar -- abre a janela da Caixa de Itens usada agora. Marker: buildin_midgard_caixa
+ *------------------------------------------*/
+#include "../map/midgard/caixa.hpp"
+BUILDIN_FUNC(caixa_usar)
+{
+	map_session_data* sd;
+	if (script_rid2sd(sd))
+		midgard::caixa_use(sd);
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+
 # @legui: ponte do Legado.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(legui)', 'ACMD_DEF(legui), // Midgard: Legado')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_legui', '''

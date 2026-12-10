@@ -1,0 +1,33 @@
+Header:
+  Type: ITEM_DB
+  Version: 3
+Body:
+  # Caixa de Itens (#185, #187): guarda até 40 itens (módulo `caixa` do Midgard, caixa.hpp).
+  # UniqueId: cada caixa é única (o conteúdo é pela unique_id). NoConsume: usar só abre a janela.
+  # Só vai até a Kafra: não cai, não troca, não vende, não vai para carrinho, correio, leilão nem clã.
+  # O id é o `caixa.item_id` do Midgard (padrão 59910): mudar aqui exige mudar a config.
+  - Id: 59910
+    AegisName: Caixa_de_Itens
+    Name: Caixa de Itens
+    Type: Usable
+    Buy: 10000
+    Weight: 10
+    Flags:
+      UniqueId: true
+      NoConsume: true
+    # Uma por pilha: @item/getitem com quantidade > 1 criariam várias caixas com o MESMO id (um conteúdo só).
+    # A loja de NPC já entrega uma por vez. Com o limite, pedir mais de uma de uma vez é recusado.
+    Stack:
+      Amount: 1
+      Inventory: true
+      Storage: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      caixa_usar;

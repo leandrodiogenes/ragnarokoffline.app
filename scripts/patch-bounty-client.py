@@ -39,9 +39,13 @@ if "50071: { ClassNum: 0, identifiedDisplayName: 'Bounty Marker'" not in source:
     anchor = 'export default {\n'
     if source.count(anchor) != 1:
         sys.exit('ItemTable anchor changed')
+    # The client keeps resource names as the CP949 bytes read as latin1 (as the GRF's
+    # itemInfo reaches DBManager); Korean as UTF-8 points at a file that does not exist
+    # and the icon is blank. So the name goes in as '\xNN' escapes.
+    resource = ''.join('\\x%02x' % b for b in '돋보기'.encode('cp949'))
     native_item = ("\t50071: { ClassNum: 0, identifiedDisplayName: 'Bounty Marker', "
                    "unidentifiedDisplayName: 'Bounty Marker', "
-                   "identifiedResourceName: '돋보기', unidentifiedResourceName: '돋보기', "
+                   f"identifiedResourceName: '{resource}', unidentifiedResourceName: '{resource}', "
                    "identifiedDescriptionName: ['Use to choose a monster drop for a guaranteed bounty.', "
                    "'Progress is saved on this character.'], slotCount: 0 },\n")
     source = source.replace(anchor, anchor + native_item, 1)

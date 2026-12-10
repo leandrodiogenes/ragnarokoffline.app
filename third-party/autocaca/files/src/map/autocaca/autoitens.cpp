@@ -324,6 +324,10 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 			return;
 		int32 left = have - keep;
 		const bool discard = data->value_sell <= 0;
+		// Travas do item_db (#188): NoSell nunca vende (o NPC do rAthena também recusa) e NoDrop nunca
+		// descarta. Ex.: a Caixa de Itens (59910) tem as duas e guarda outros itens.
+		if (discard ? data->flag.trade_restriction.drop : data->flag.trade_restriction.sell)
+			return;
 		const int64 unit = discard ? 0 : static_cast<int64>(data->value_sell) * (100 + oc) / 100;
 		if (!discard && unit <= 0)
 			return;

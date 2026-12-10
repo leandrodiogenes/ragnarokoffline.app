@@ -38,6 +38,14 @@ for try in 1 2 3; do
 done
 rm -f "$BIN"
 slim exec "$MAPC" sh -c 'test -s /rathena/map-server-midgard && head -c 4 /rathena/map-server-midgard | grep -q ELF'   || { echo "FALHA: binário do map-server não chegou ao container de teste (rode build-test.sh)"; exit 1; }
+# Itens nativos (Caixa de Itens, #187): a mesma tabela base que o bake-bounty-image.py põe na imagem.
+DBT="$(mktemp -d)"; mkdir -p "$DBT/db/re" "$DBT/db/pre-re" "$DBT/npc"
+for era in re pre-re; do slim exec "$MAPC" cat "/rathena/db/$era/item_db.yml" > "$DBT/db/$era/item_db.yml"; done
+python "$(cygpath -w "$HERE/../apply-caixa-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-caixa-server"; exit 1; }
+for era in re pre-re; do slim exec -i "$MAPC" sh -c "cat > /rathena/db/$era/item_db.yml" < "$DBT/db/$era/item_db.yml"; done
+# NPC vendedor (#189): carrega junto para conferir o script (o boot acusa erro de sintaxe no log).
+slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/native_mods/caixa && cat > /rathena/npc/native_mods/caixa/caixa.txt && echo "npc: npc/native_mods/caixa/caixa.txt" >> /rathena/conf/import/map_conf.txt' < "$DBT/npc/native_mods/caixa/caixa.txt"
+rm -rf "$DBT"
 {
   for k in login_server char_server map_server ipban_db log_db; do
     echo "${k}_ip: midgard-test-db"; echo "${k}_id: ragnarok"; echo "${k}_pw: $PW"; echo "${k}_db: ragnarok"
@@ -156,5 +164,6 @@ echo "  created_at UTC (diferença p/ UTC_TIMESTAMP em s): $(sql "SELECT TIMESTA
 echo "  lotes reciclados (esperado 2): $(sql "SELECT COUNT(*), LEFT(GROUP_CONCAT(payload SEPARATOR ' ; '),700) FROM midgard_event WHERE event_type='recycling.batch'")"
 [ "$(sql "SELECT COALESCE(MAX(claimed),0) FROM midgard_arsenal WHERE account_id=2000001 AND nameid=1202")" = 1 ] || echo "FALHA: recompensa do arsenal não marcada"
 [ "$(sql "SELECT COALESCE(MAX(claimed),0) FROM midgard_legacy WHERE account_id=2000001 AND path=8")" = 4 ] || echo "FALHA: recompensa do legado não marcada"
+[ "$(sql "SELECT COUNT(*) FROM midgard_box WHERE account_id=2000001 AND name='Kit Mago' AND items LIKE '0,501,1,%'")" = 1 ] && echo "  caixa: recuperada gravada no banco" || echo "FALHA: caixa recuperada não gravada"
 claimed=$(sql "SELECT COALESCE(MAX(claimed),0) FROM midgard_bestiary WHERE account_id=2000001 AND mob_id=1002"); [ "$claimed" = 1 ] && echo "  bestiário: recompensa marcada no banco" || echo "FALHA: recompensa do bestiário não marcada ($claimed)"
 echo "== fim"

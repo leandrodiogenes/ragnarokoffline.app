@@ -32,6 +32,7 @@
 .tip .art img { max-width: 100%; max-height: 100%; image-rendering: auto; }
 .tip .name { font: bold 13px Arial, sans-serif; color: #fff; padding-top: 2px; word-break: break-word; }
 .tip .name.grey { color: #aaa; }
+.tip .name .sub { margin-top: 2px; font: 12px Arial, sans-serif; color: #f2d283; }
 
 /* Informação do Mercado */
 .tip .market { margin-top: 9px; }

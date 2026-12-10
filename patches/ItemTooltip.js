@@ -242,9 +242,18 @@ function header(item) {
 	}
 	const name = el('div', 'name', itemName(item));
 	if (item.IsIdentified === 0) name.classList.add('grey');
+	for (const fn of subtitleFns) {
+		let text = null;
+		try { text = fn(item); } catch (_e) { text = null; }
+		if (text) name.append(el('div', 'sub', text));
+	}
 	head.append(art, name);
 	return head;
 }
+
+// Linha logo abaixo do nome (ex.: o nome dado à Caixa de Itens, #191). Provedor: item -> texto ou null.
+const subtitleFns = [];
+export function addSubtitle(fn) { if (typeof fn === 'function' && !subtitleFns.includes(fn)) subtitleFns.push(fn); }
 
 function body(item) {
 	const inf = info(item);
@@ -671,4 +680,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, redraw };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, addSubtitle, redraw };

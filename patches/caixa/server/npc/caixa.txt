@@ -1,0 +1,17 @@
+//===== Caixa de Itens (#185, #189) =========================
+// Vendedor da Caixa de Itens em Prontera. Preço = config caixa.preco do Midgard (padrão 10.000 z),
+// lido a cada clique: mudar pelo menu Esc > Caixa de Itens (#190, @caixa cfg preco) vale na hora.
+// Loja de NPC comum: o rAthena entrega item com UniqueId um por vez, cada caixa com o seu id.
+// Instalado na imagem por scripts/apply-caixa-server.py (npc/native_mods/caixa/).
+//============================================================
+
+-	shop	caixa_shop	-1,59910:10000
+
+prontera,163,185,4	script	Vendedor de Caixas#caixa	4_M_HUMERCHANT,{
+	.@id = midgard_config_int("caixa", "item_id", 59910);
+	.@preco = midgard_config_int("caixa", "preco", 10000);
+	if (.@preco < 1) .@preco = 1;
+	npcshopitem "caixa_shop", .@id, .@preco;
+	callshop "caixa_shop", 1;
+	end;
+}

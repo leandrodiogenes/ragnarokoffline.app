@@ -20,3 +20,4 @@ DROP TABLE IF EXISTS `midgard_arsenal`;
 DROP TABLE IF EXISTS `midgard_album`;
 DROP TABLE IF EXISTS `midgard_album_combo`;
 DROP TABLE IF EXISTS `midgard_album_combo_def`;
+DROP TABLE IF EXISTS `midgard_box`;

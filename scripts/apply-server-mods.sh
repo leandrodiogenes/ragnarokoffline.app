@@ -56,6 +56,7 @@ if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ]; then
     python3 "$ROOT/scripts/apply-bounty-server.py" "$ROOT" "$TARGET"
     python3 "$ROOT/scripts/apply-warehouse-iteminfo.py" "$TARGET"
     python3 "$ROOT/scripts/apply-warehouse-server.py" "$ROOT" "$TARGET"
+    python3 "$ROOT/scripts/apply-caixa-server.py" "$ROOT" "$TARGET"
     exit 0
 fi
 if [ -f "$STAMP" ]; then
@@ -77,3 +78,4 @@ echo "$WANT" > "$STAMP"
 python3 "$ROOT/scripts/apply-bounty-server.py" "$ROOT" "$TARGET"
 python3 "$ROOT/scripts/apply-warehouse-iteminfo.py" "$TARGET"
 python3 "$ROOT/scripts/apply-warehouse-server.py" "$ROOT" "$TARGET"
+python3 "$ROOT/scripts/apply-caixa-server.py" "$ROOT" "$TARGET"

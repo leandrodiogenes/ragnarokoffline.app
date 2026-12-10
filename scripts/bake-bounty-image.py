@@ -85,10 +85,13 @@ def main():
         python = sys.executable
         subprocess.run([python, str(root / 'scripts/apply-bounty-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-warehouse-server.py'), str(root), str(tree / 'rathena')], check=True)
+        # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
+        subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
 
         changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
         changed.append('rathena/npc/custom/bounty_ui.txt')
         changed.append('rathena/npc/native_mods/storage-manager/warehouse_check.txt')
+        changed.append('rathena/npc/native_mods/caixa/caixa.txt')  # Caixa de Itens (#189)
         print('layer files:', *changed, sep='\n  ')
 
         # One deterministic layer: the directory, then the files.

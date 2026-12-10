@@ -1,5 +1,6 @@
 // Só entra no build de teste (build-test.sh); nunca no servidor do jogo.
 // Recicla itens de um personagem falso e confere mochila, saldos e recusas. Chamado por `@midgard selftest`.
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -22,6 +23,7 @@
 #include "album.hpp"
 #include "arsenal.hpp"
 #include "bestiary.hpp"
+#include "caixa.hpp"
 #include "cards.hpp"
 #include "attributes.hpp"
 #include "compendium.hpp"
@@ -1204,6 +1206,105 @@ void midgard_selftest() {
 	check("album: valores do mod no album sem baixar o que ja tinha", has("\"4001\":7") && has("\"4002\":6") && has("\"4003\":3"));
 	alb("374 migrate");
 	check("album: repetir a migracao nao muda nada", has("\"raised\":0,") && has("\"kept\":4,"));
+	// ---- Caixa de Itens (#186). Índice do cliente = servidor + 2.
+	{
+		auto cx = [](const std::string& s) { midgard::caixa_ui(0, sd, s.c_str()); };
+		auto hex = [](const std::string& s) { std::string o; char b[3]; for (const char c : s) { snprintf(b, sizeof(b), "%02x", static_cast<unsigned char>(c)); o += b; } return o; };
+		const int64 save_ms = midgard::config_int("core", "save_ms", 2000);
+		midgard::set_config_int("core", "save_ms", 0, "teste");   // grava a caixa na hora
+		{  // o item nativo (#187), posto na tabela base pelo test-schema (apply-caixa-server.py)
+			const std::shared_ptr<item_data> box_item = item_db.find(59910);
+			check("caixa: item 59910 carregado com UniqueId, NoConsume e script", box_item != nullptr && box_item->flag.guid
+				&& (box_item->flag.delay_consume & DELAYCONSUME_NOCONSUME) && box_item->script != nullptr);
+			item probe{};
+			probe.nameid = 59910;
+			probe.amount = 1;
+			check("caixa: item nao cai, nao troca, nao vende, nao vai ao carrinho; vai para a Kafra", box_item != nullptr
+				&& !itemdb_isdropable(&probe, 0) && !itemdb_cantrade(&probe, 0, 0) && !itemdb_cansell(&probe, 0)
+				&& !itemdb_cancartstore(&probe, 0) && itemdb_canstore(&probe, 0) && !itemdb_canguildstore(&probe, 0));
+		}
+		midgard::set_config_int("caixa", "cap", 3, "teste");
+		const uint32 weight = sd->weight, max_weight = sd->max_weight;
+		const uint32 char_id = sd->status.char_id;
+		sd->status.char_id = 150998;  // sem salvamento do Álbum na fila: a caixa grava na hora (save_ms 0)
+		const uint16 slots = sd->status.inventory_slots;
+		sd->status.inventory_slots = MAX_INVENTORY;  // o teste usa as posições 300+
+		sd->weight = 0;
+		sd->max_weight = 100000;
+		put(300, 59910, 1, 0);                                                   // a caixa
+		put(301, 501, 20, 0);                                                  // poção
+		put(302, 1201, 1, 7001); sd->inventory.u.items_inventory[302].refine = 5;
+		sd->inventory.u.items_inventory[302].option[0] = { 1, 5, 0 };
+		put(303, 1201, 1, 7002); sd->inventory.u.items_inventory[303].equip = EQP_HAND_R;
+		put(304, 1201, 1, 7003); sd->inventory.u.items_inventory[304].expire_time = 999;
+		put(305, 59910, 1, 7004);                                                // outra caixa
+		put(306, 502, 5, 0);
+		put(307, 503, 5, 0);
+		cx("400 abrir 304");
+		check("caixa: item que nao e caixa nao abre", has("err|"));
+		cx("401 abrir 302");
+		const uint64 box = sd->inventory.u.items_inventory[300].unique_id;
+		const std::string uid = std::to_string(static_cast<unsigned long long>(box));
+		check("caixa: abre vazia e ganha identidade", has("\"usados\":0") && has("\"cap\":3") && box != 0);
+		cx("402 guardar " + uid + " 303:5,304:1,305:1,306:1,307:1");
+		check("caixa: guarda pocao e equipamento", has("\"usados\":2") && sd->inventory.u.items_inventory[301].amount == 15 && sd->inventory.u.items_inventory[302].nameid == 0);
+		check("caixa: recusa equipado, alugado e outra caixa", has("desequipe") && has("alugado") && has("outra") && sd->inventory.u.items_inventory[303].nameid == 1201
+			&& sd->inventory.u.items_inventory[304].nameid == 1201 && sd->inventory.u.items_inventory[305].nameid == 59910);
+		cx("403 guardar " + uid + " 303:5");
+		check("caixa: mesma pilha junta no mesmo espaco", has("\"usados\":2") && has("[0,501,10,") && sd->inventory.u.items_inventory[301].amount == 10);
+		cx("404 guardar " + uid + " 308:5,309:5");
+		check("caixa: cheia guarda so o que cabe", has("\"usados\":3") && has("cheia") && sd->inventory.u.items_inventory[306].nameid == 0 && sd->inventory.u.items_inventory[307].amount == 5);
+		cx("405 nome " + uid + " " + hex("Kit Mago"));
+		check("caixa: nome salvo", has("\"nome\":\"Kit Mago\""));
+		cx("406 nome " + uid + " " + hex(std::string(25, 'a')));
+		check("caixa: nome longo recusado", has("err|"));
+		cx("407 lista");
+		check("caixa: lista mostra a caixa da mochila", has(("[302,\"" + uid + "\",\"Kit Mago\",3]").c_str()));
+		midgard::caixa_final();  // esquece a memória: a próxima leitura vem do banco
+		cx("408 abrir 302");
+		check("caixa: conteudo volta do banco com refino, opcao e id", has("\"nome\":\"Kit Mago\"") && has("1201,1,1,5,0,0,0,0,0,0,0,\"7001\",[[1,5,0]]"));
+		sd->weight = 0;  // o put() não soma peso e o pc_delitem desconta
+		cx("409 retirar " + uid + " 1:1");
+		const int32 back = midgard::item_index_by_uid(sd, 7001);
+		check("caixa: equipamento volta com o mesmo id, refino e opcao", back >= 0 && sd->inventory.u.items_inventory[back].refine == 5
+			&& sd->inventory.u.items_inventory[back].option[0].id == 1 && has("\"usados\":2"));
+		sd->weight = 0;
+		sd->max_weight = itemdb_weight(501) * 3;
+		cx("410 tudo " + uid);
+		check("caixa: sem peso retira so parte da pilha", has("[0,501,7,") && has("ficaram") && sd->inventory.u.items_inventory[301].amount == 13);
+		sd->max_weight = 100000;
+		cx("411 tudo " + uid);
+		check("caixa: retirar tudo esvazia", has("\"usados\":0") && has("\"it\":[]"));
+		cx("412 guardar " + uid + " 303:1");
+		sd->inventory.u.items_inventory[300] = {};  // a caixa some (vendida, apagada)
+		sd->inventory_data[300] = nullptr;
+		cx("413 perdidas");
+		check("caixa: caixa sumida com itens aparece como perdida", has(("[\"" + uid + "\",\"Kit Mago\",1]").c_str()));
+		cx("414 recuperar " + uid);
+		check("caixa: recuperar da uma caixa nova com o conteudo", has("Caixa recuperada") && has("\"usados\":1") && has("\"nome\":\"Kit Mago\"") && !has(("\"uid\":\"" + uid + "\"").c_str()));
+		map_addiddb(sd);  // no jogo o dono está online: a caixa nova está na mochila dele
+		cx("415 perdidas");
+		map_deliddb(sd);
+		check("caixa: recuperada sai da lista", has("ok|[]"));
+		cx("416 recuperar " + uid);
+		check("caixa: nao recupera duas vezes", has("err|"));
+		sd->group = player_group_db.find(0);
+		cx("417 cfg preco 5000");
+		check("caixa: jogador comum nao muda o preco", has("err|"));
+		sd->group = player_group_db.find(99);
+		cx("418 cfg preco 0");
+		check("caixa: preco zero recusado", has("err|"));
+		cx("419 cfg preco 5000");
+		check("caixa: GM muda o preco e vale na hora", has("\"preco\":5000") && has("\"gm\":1") && midgard::config_int("caixa", "preco", 0) == 5000);
+		midgard::set_config_int("caixa", "preco", 10000, "teste");
+		sd->group = plain;
+		midgard::set_config_int("caixa", "cap", 40, "teste");
+		midgard::set_config_int("core", "save_ms", save_ms, "teste");
+		sd->weight = weight;
+		sd->max_weight = max_weight;
+		sd->status.char_id = char_id;
+		sd->status.inventory_slots = slots;
+	}
 	sd->group = plain;
 	sd->group = plain;
 	{

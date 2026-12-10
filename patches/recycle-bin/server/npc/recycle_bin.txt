@@ -43,6 +43,7 @@ S_Discard:
 	for (.@j = 0; .@j < @inventorylist_count; .@j++)
 		if (@inventorylist_idx[.@j] == .@idx) break;
 	if (.@j >= @inventorylist_count) return "err|O item mudou de lugar. Tente novamente.";
+	if (@inventorylist_id[.@j] == midgard_config_int("caixa", "item_id", 59910)) return "err|A Caixa de Itens não pode ser descartada (#188).";
 	if (@inventorylist_favorite[.@j]) return "err|Tire o item dos Favoritos antes de descartar.";
 	if (@inventorylist_equip[.@j]) return "err|Retire o equipamento antes de descartar.";
 	if (@inventorylist_bound[.@j] || @inventorylist_expire[.@j])

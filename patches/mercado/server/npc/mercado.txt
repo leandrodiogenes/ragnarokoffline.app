@@ -937,6 +937,7 @@ S_Mine:
 
 // "" = pode anunciar; senão a mensagem de erro
 S_CanList:
+	if (getarg(1) == midgard_config_int("caixa", "item_id", 59910)) return "err|A Caixa de Itens não pode ser anunciada (#188).";
 	if (!.an_rep && callsub(S_Mine, getarg(0), getarg(1), "a")) return "err|Você já tem um anúncio de " + getitemname(getarg(1)) + " (anúncio repetido desligado no Admin).";
 	if (!.an_ord && callsub(S_Mine, getarg(0), getarg(1), "o")) return "err|Você tem uma ordem de compra de " + getitemname(getarg(1)) + ": não dá para anunciar e comprar o mesmo item ao mesmo tempo.";
 	return "";
@@ -1477,6 +1478,7 @@ S_WhPut:
 		if (@inventorylist_idx[.@j] == .@idx) break;
 	if (.@j >= @inventorylist_count) return "err|O item mudou de lugar na mochila.";
 	.@id = @inventorylist_id[.@j];
+	if (.@id == midgard_config_int("caixa", "item_id", 59910)) return "err|A Caixa de Itens não vai para o mercado (#188).";
 	if (@inventorylist_equip[.@j]) return "err|Tire o item antes de guardar.";
 	if (@inventorylist_bound[.@j]) return "err|Item vinculado não vai para o mercado.";
 	if (@inventorylist_enchantgrade[.@j]) return "err|Item com grade não vai para o mercado: ele perderia a grade.";

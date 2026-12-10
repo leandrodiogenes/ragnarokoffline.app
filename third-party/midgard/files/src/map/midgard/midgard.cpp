@@ -40,6 +40,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "bestiary.hpp"
+#include "caixa.hpp"
 #include "forge.hpp"
 #include "album.hpp"
 #include "arsenal.hpp"
@@ -380,6 +381,21 @@ const std::vector<s_step>& core_steps() {
 			"(1030,'Pesadelo de Midgard',1,'300262,300377,300248,300281,300217,300021,300007','14:10,27:10,28:10','',UTC_TIMESTAMP()),"
 			"(1031,'Caçadores de Tesouro',3,'4196,4206,4219,4215,4415,4468,4152,4326,4376','27:15,13:10','',UTC_TIMESTAMP()),"
 			"(1032,'Sábios da Caça',2,'4151,4164,4204,4221,4235,4245,4249,4267,4275','28:10','',UTC_TIMESTAMP())",
+		} },
+		// Caixa de Itens (#186): conteúdo de cada caixa pela unique_id dela, num texto só (caixa.cpp: encode/decode).
+		// Uma linha por caixa: cada operação regrava a caixa inteira num comando, depois de salvar o personagem.
+		{ 20, "caixa de itens", {
+			"CREATE TABLE IF NOT EXISTS `midgard_box` ("
+			" `uid` bigint unsigned NOT NULL,"
+			" `account_id` int unsigned NOT NULL DEFAULT '0',"
+			" `char_id` int unsigned NOT NULL DEFAULT '0',"
+			" `name` varchar(100) NOT NULL DEFAULT '',"
+			" `items` text NOT NULL,"
+			" `created_at` datetime NOT NULL,"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`uid`),"
+			" KEY `account_id` (`account_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		} },
 	};
 	return steps;
@@ -738,6 +754,7 @@ void final() {
 	legacy_final();
 	arsenal_final();
 	album_final();
+	caixa_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
