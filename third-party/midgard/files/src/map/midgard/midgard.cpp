@@ -331,7 +331,7 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`combo_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		} },
-		// Álbum (#155): os 15 combos propostos (patches/album/combos_propostos.json). Depois ficam editáveis pela janela (GM).
+		// Álbum (#155): os 15 combos propostos (patches/album/combos_propostos.json, junto com os do passo 19). Depois ficam editáveis pela janela (GM).
 		{ 17, "combos do album", {
 			"INSERT IGNORE INTO `midgard_album_combo_def` (`combo_id`, `name`, `need`, `cards`, `bonus`, `script`, `updated_at`) VALUES "
 			"(1000,'Campos de Prontera',3,'4001,4006,4002,4003,4014,4009,4010','13:3,19:3','',UTC_TIMESTAMP()),"
@@ -357,6 +357,29 @@ const std::vector<s_step>& core_steps() {
 			" SELECT `owner`, CAST(SUBSTRING(`path`, 10) AS UNSIGNED), GREATEST(0, IF(`kind` = 's', CAST(`str` AS SIGNED), `num`)), UTC_TIMESTAMP()"
 			" FROM `mod_store` WHERE `mod_name` = 'item-collection-ui' AND `scope` = 1 AND `path` LIKE 'client.c.%'"
 			" AND CAST(SUBSTRING(`path`, 10) AS UNSIGNED) > 0",
+		} },
+		// Álbum (#180): mais 18 combos aprovados em 2026-12-09, na escala que o usuário deu aos 15 primeiros. Regionais com uma
+		// carta de MVP (3 cópias), só de MVP (1 cópia), um de drop e um de EXP. Cartas de monstros que nascem no servidor.
+		{ 19, "combos novos do album", {
+			"INSERT IGNORE INTO `midgard_album_combo_def` (`combo_id`, `name`, `need`, `cards`, `bonus`, `script`, `updated_at`) VALUES "
+			"(1015,'Niflheim',3,'4176,4181,4191,4193,4214,4278,4294,4321,4276','23:50,19:15','',UTC_TIMESTAMP()),"
+			"(1016,'Mina de Einbroch',3,'4332,4333,4334,4335,4336,4337,4338,4339,4340,4342','10:30,2:3000','',UTC_TIMESTAMP()),"
+			"(1017,'Vulcão de Thor',3,'4426,4427,4428,4429,4431,4432,4433,4434,4430','0:150,16:15','',UTC_TIMESTAMP()),"
+			"(1018,'Templo de Odin',3,'4389,4390,4404,4405,4406,4407','1:150,20:20','',UTC_TIMESTAMP()),"
+			"(1019,'Amatsu',3,'4160,4172,4175,4208,4230,4286,4287,4263','6:40,15:10','',UTC_TIMESTAMP()),"
+			"(1020,'Gonryun',3,'4117,4154,4217,4232,4233,4258,4262,4281,4327,4330','13:30,16:10','',UTC_TIMESTAMP()),"
+			"(1021,'Ilha da Tartaruga',3,'4220,4227,4246,4311,4315,4319,4331,4305','4:60,19:20','',UTC_TIMESTAMP()),"
+			"(1022,'Abadia',3,'4435,4436,4437,4438,4439,4440,4441','1:100,22:30','',UTC_TIMESTAMP()),"
+			"(1023,'Kiel Hyre',3,'4253,4400,4401,4402,4403','18:5,7:30','',UTC_TIMESTAMP()),"
+			"(1024,'Heróis do Laboratório',1,'4357,4359,4361,4363,4365,4367','14:15,19:10','',UTC_TIMESTAMP()),"
+			"(1025,'Transcendentais',1,'4560,4561,4562,4563,4564,4565,4566','0:80,1:80,18:5','',UTC_TIMESTAMP()),"
+			"(1026,'Senhores das Trevas',1,'4147,4168,4276,4134,4142','23:30,26:20','',UTC_TIMESTAMP()),"
+			"(1027,'Dinastia dos Faraós',1,'4144,4236,4148,4652','11:20,1:80','',UTC_TIMESTAMP()),"
+			"(1028,'Rainhas Insetos',1,'4146,4128,4132,4507,4509','6:30,15:8','',UTC_TIMESTAMP()),"
+			"(1029,'Guardiões dos Feudos',1,'4578,4574,4580,4576','14:10,26:20','',UTC_TIMESTAMP()),"
+			"(1030,'Pesadelo de Midgard',1,'300262,300377,300248,300281,300217,300021,300007','14:10,27:10,28:10','',UTC_TIMESTAMP()),"
+			"(1031,'Caçadores de Tesouro',3,'4196,4206,4219,4215,4415,4468,4152,4326,4376','27:15,13:10','',UTC_TIMESTAMP()),"
+			"(1032,'Sábios da Caça',2,'4151,4164,4204,4221,4235,4245,4249,4267,4275','28:10','',UTC_TIMESTAMP())",
 		} },
 	};
 	return steps;

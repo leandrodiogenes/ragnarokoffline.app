@@ -1143,6 +1143,22 @@ void midgard_selftest() {
 	// combos (#155)
 	alb("350 combos");
 	check("album: os 15 combos propostos vem do schema", has("[1000,\"Campos de Prontera\",[4001,") && has("[1014,"));
+	check("album: os 18 combos do passo 19 vem do schema", has("[1015,") && has("[1030,") && has("[1032,"));
+	{  // toda carta dos combos do schema existe no catálogo (o INSERT do schema não passa pela validação do combo save)
+		bool all = true;
+		for (const t_itemid id : { 4176, 4181, 4191, 4193, 4214, 4278, 4294, 4321, 4276, 4332, 4333, 4334, 4335, 4336, 4337, 4338, 4339, 4340, 4342,
+				4426, 4427, 4428, 4429, 4431, 4432, 4433, 4434, 4430, 4389, 4390, 4404, 4405, 4406, 4407, 4160, 4172, 4175, 4208, 4230, 4286, 4287, 4263,
+				4117, 4154, 4217, 4232, 4233, 4258, 4262, 4281, 4327, 4330, 4220, 4227, 4246, 4311, 4315, 4319, 4331, 4305, 4435, 4436, 4437, 4438, 4439,
+				4440, 4441, 4253, 4400, 4401, 4402, 4403, 4357, 4359, 4361, 4363, 4365, 4367, 4560, 4561, 4562, 4563, 4564, 4565, 4566, 4147, 4168, 4134,
+				4142, 4144, 4236, 4148, 4652, 4146, 4128, 4132, 4507, 4509, 4578, 4574, 4580, 4576, 300262, 300377, 300248, 300281, 300217, 300021, 300007,
+				4196, 4206, 4219, 4215, 4415, 4468, 4152, 4326, 4376, 4151, 4164, 4204, 4221, 4235, 4245, 4249, 4267, 4275 })
+			if (const int32 src = midgard::album_source(id); src < 0) {
+				ShowWarning("album: carta %u do combo fora do catálogo\n", id);
+				all = false;
+			} else if (!(src & midgard::ALBUM_MAP))
+				ShowInfo("album: carta %u do combo sem spawn em mapa (fonte %d)\n", id, src);
+		check("album: cartas dos combos novos estao no catalogo", all);
+	}
 	sd->group = player_group_db.find(0);
 	alb("351 combo save 0 3 4001,4147 0:5 Teste Combo");
 	check("album: jogador comum nao cria combo", has("err|"));

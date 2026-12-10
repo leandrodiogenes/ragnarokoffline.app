@@ -12,6 +12,7 @@ rm -rf "$S/rathena"
 (cd "$APP/vendor" && tar --exclude=.git -cf - rathena) | tar -xf - -C "$S"
 python "$(cygpath -w "$APP/scripts/apply-autocaca.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"
 python "$(cygpath -w "$APP/scripts/apply-midgard.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"
+python "$(cygpath -w "$APP/scripts/apply-inventario.py")" "$(cygpath -w "$APP")" "$(cygpath -w "$S/rathena")"   # o @vendaui entra no atcommand.inc
 cp "$HERE/selftest.cpp" "$S/rathena/src/map/midgard/selftest.cpp"   # só no teste
 DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
 export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
@@ -35,7 +36,7 @@ if [ "${1:-}" = "--full" ] || ! slim exec midgard-build test -f /src/rathena/con
 else
   echo "== enviando só o Midgard e o map.cpp"
   # Só troca o arquivo cujo conteúdo mudou: o make não recompila o resto.
-  (cd "$S" && tar -cf - rathena/src/map/midgard rathena/src/map/map.cpp rathena/src/map/script.cpp rathena/src/map/status.cpp rathena/src/map/pc.cpp rathena/src/map/quest.cpp rathena/src/map/mob.cpp rathena/src/map/log.cpp rathena/src/map/atcommand.cpp rathena/src/map/autocaca rathena/src/custom rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'mkdir -p /tmp/in && rm -rf /tmp/in/rathena && tar -x -C /tmp/in && cd /tmp/in && find rathena -type f | while read -r f; do cmp -s "$f" "/src/$f" || { mkdir -p "/src/$(dirname "$f")" && cp "$f" "/src/$f"; }; done'
+  (cd "$S" && tar -cf - rathena/src/map/midgard rathena/src/map/map.cpp rathena/src/map/script.cpp rathena/src/map/status.cpp rathena/src/map/pc.cpp rathena/src/map/quest.cpp rathena/src/map/mob.cpp rathena/src/map/log.cpp rathena/src/map/atcommand.cpp rathena/src/map/autocaca rathena/src/map/inventario rathena/src/custom rathena/sql-files/midgard) | slim exec -i midgard-build sh -c 'mkdir -p /tmp/in && rm -rf /tmp/in/rathena && tar -x -C /tmp/in && cd /tmp/in && find rathena -type f | while read -r f; do cmp -s "$f" "/src/$f" || { mkdir -p "/src/$(dirname "$f")" && cp "$f" "/src/$f"; }; done'
 fi
 echo "== make map ($(date +%T))"
 slim exec midgard-build sh -c 'rm -f /tmp/make.rc'
