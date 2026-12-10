@@ -332,6 +332,11 @@ for name, edits in {
         ('midgard::quest_var_changed(', '\tif (!reg_load && p)\n\t\tsd->vars_dirty = true;\n' + reg_end,
          '\tif (!reg_load && p) {\n\t\tsd->vars_dirty = true;\n\t\tif (index == 0)\n\t\t\tmidgard::quest_var_changed(*sd, regname, val); // Guia de Quests\n\t}\n' + reg_end),
         ('midgard_steal(', steal, '\tmidgard::origin_scope midgard_steal("steal", md->mob_id); // Midgard\n' + steal),
+        # #198: nome trocado na seleção de personagem atualiza Legado, Bestiário e Mercado.
+        ('#include "midgard/name_change.hpp"', include, include + '#include "midgard/name_change.hpp" // Midgard\n'),
+        ('midgard::name_check(', '\tsd->die_counter = static_cast<int32>(pc_readglobalreg(sd, add_str(PCDIECOUNTER_VAR)));\n',
+         '\tsd->die_counter = static_cast<int32>(pc_readglobalreg(sd, add_str(PCDIECOUNTER_VAR)));\n'
+         '\tmidgard::name_check(*sd); // Midgard: nome trocado na seleção (#198)\n'),
     ],
     'mob.cpp': [
         (include, '#include "mob.hpp"\n', '#include "mob.hpp"\n' + include),

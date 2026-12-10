@@ -29,6 +29,7 @@
 #include "compendium.hpp"
 #include "forge.hpp"
 #include "legacy.hpp"
+#include "name_change.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "powers.hpp"
@@ -1307,6 +1308,49 @@ void midgard_selftest() {
 	}
 	sd->group = plain;
 	sd->group = plain;
+	{  // #198: nome trocado na seleção de personagem
+		const int64 nome = add_str("MG_NOME$");
+		const std::string acc = std::to_string(sd->status.account_id), saved = sd->status.name, name = "Novo Nome";
+		safestrncpy(sd->status.name, name.c_str(), NAME_LENGTH);
+		mod_store::s_target mercado;
+		std::string error;
+		mod_store::s_value v;
+		v.is_string = true;
+		v.text = acc + "|Velho Nome|501:1:10:0:0:0:0:0:0|0";
+		mod_store::target("mercado-central", mod_store::SCOPE_GLOBAL, nullptr, mercado, error);
+		mod_store::set(mercado, "a.990001", v, error);
+		v.text = "1|Velho Nome|501|1|10|0";  // outra conta: não muda
+		mod_store::set(mercado, "o.990001", v, error);
+		Sql_Query(mmysql_handle, "REPLACE INTO `midgard_legacy` (`account_id`, `path`, `level`, `who`, `claimed`) VALUES (%u, 90, 99, 'Velho Nome', 0)", sd->status.account_id);
+		auto legacy_who = [&]() {
+			std::string out;
+			char* d = nullptr;
+			if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT `who` FROM `midgard_legacy` WHERE `account_id` = %u AND `path` = 90", sd->status.account_id) && SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+				Sql_GetData(mmysql_handle, 0, &d, nullptr);
+				out = d != nullptr ? d : "";
+			}
+			Sql_FreeResult(mmysql_handle);
+			return out;
+		};
+		auto store = [&](const char* path) {
+			mod_store::s_value got;
+			bool found = false;
+			mod_store::get(mercado, path, got, found, error);
+			return found ? got.text : std::string();
+		};
+		pc_setglobalreg_str(sd, nome, "");
+		midgard::name_check(*sd);
+		check("nome: primeiro login so guarda o nome", name == pc_readglobalreg_str(sd, nome) && legacy_who() == "Velho Nome");
+		pc_setglobalreg_str(sd, nome, "Velho Nome");
+		midgard::name_check(*sd);
+		check("nome: troca atualiza Legado e Mercado da conta", legacy_who() == name && store("a.990001") == acc + "|" + name + "|501:1:10:0:0:0:0:0:0|0"
+			&& store("o.990001") == "1|Velho Nome|501|1|10|0" && name == pc_readglobalreg_str(sd, nome));
+		int32 removed = 0;
+		mod_store::remove(mercado, "a.990001", removed, error);
+		mod_store::remove(mercado, "o.990001", removed, error);
+		Sql_Query(mmysql_handle, "DELETE FROM `midgard_legacy` WHERE `account_id` = %u AND `path` = 90", sd->status.account_id);
+		safestrncpy(sd->status.name, saved.c_str(), NAME_LENGTH);
+	}
 	{
 		int32 all = 0, loose = 0;
 		for (const auto& [id, item] : item_db)

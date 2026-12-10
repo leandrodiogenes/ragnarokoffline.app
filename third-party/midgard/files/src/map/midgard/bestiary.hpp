@@ -43,6 +43,8 @@ void bestiary_init();
 void bestiary_final();
 /// Grava os abates que ainda estão na memória (junto com o Observatório, a cada minuto).
 void bestiary_flush();
+/// Personagem renomeado: troca o nome dos recordes de MVP da conta (memória e banco). name_change.hpp.
+void bestiary_renamed(uint32 account, const char* old_name, const char* new_name);
 /// Nasceu no mapa, e não invocado. Inclui os MVPs com respawn controlado pelo mod cacadas, que nascem por script.
 bool natural_spawn(const mob_data& md);
 void bestiary_kill(const mob_data& md, map_session_data* sd);

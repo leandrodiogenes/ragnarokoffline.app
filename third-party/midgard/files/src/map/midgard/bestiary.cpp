@@ -343,6 +343,23 @@ std::string claim(map_session_data* sd) {
 
 }  // namespace
 
+void bestiary_renamed(uint32 account, const char* old_name, const char* new_name) {
+	// Mesma limpeza do recorde (bestiary_kill): só ASCII visível, sem aspas nem barra.
+	auto clean = [](const char* in) {
+		std::string out;
+		for (; in != nullptr && *in != '\0'; ++in)
+			out += static_cast<unsigned char>(*in) < 0x20 || static_cast<unsigned char>(*in) > 0x7e || *in == '"' || *in == '\\' || *in == '\'' ? '?' : *in;
+		return out;
+	};
+	const std::string from = clean(old_name), to = clean(new_name);
+	if (const auto it = g_accounts.find(account); it != g_accounts.end())
+		for (auto& [id, v] : it->second.mvps)
+			if (v.who == from)
+				v.who = to;
+	if (ready() && SQL_ERROR == Sql_Query(mmysql_handle, "UPDATE `midgard_mvp` SET `best_char` = '%s' WHERE `account_id` = %u AND `best_char` = '%s'", to.c_str(), account, from.c_str()))
+		Sql_ShowDebug(mmysql_handle);
+}
+
 /// Tudo em memória desde o boot: o cálculo de status não pode consultar o banco.
 void bestiary_init() {
 	g_accounts.clear();

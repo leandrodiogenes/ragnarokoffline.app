@@ -32,6 +32,8 @@ int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message);
 bool legacy_ranks(const map_session_data& sd, board_ranks& out);
 /// Caminho de uma classe (id de job), ou -1.
 int32 legacy_path(uint16 job);
+/// Personagem renomeado: troca o nome dos recordes da conta (memória e banco). name_change.hpp.
+void legacy_renamed(uint32 account, const char* old_name, const char* new_name);
 
 }  // namespace midgard
 

@@ -221,6 +221,17 @@ int32 legacy_path(uint16 job) {
 	return -1;
 }
 
+void legacy_renamed(uint32 account, const char* old_name, const char* new_name) {
+	const std::string from = clean(old_name), to = clean(new_name);
+	if (const auto it = g_accounts.find(account); it != g_accounts.end())
+		for (s_path& p : it->second.paths)
+			if (p.who == from)
+				p.who = to;
+	// clean() já tira aspas e barras: pode ir direto para o SQL.
+	if (ready() && SQL_ERROR == Sql_Query(mmysql_handle, "UPDATE `midgard_legacy` SET `who` = '%s' WHERE `account_id` = %u AND `who` = '%s'", to.c_str(), account, from.c_str()))
+		Sql_ShowDebug(mmysql_handle);
+}
+
 /// Tudo em memória desde o boot: o cálculo de status não pode consultar o banco.
 void legacy_init() {
 	g_accounts.clear();
