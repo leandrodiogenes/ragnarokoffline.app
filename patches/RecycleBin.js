@@ -2,6 +2,8 @@
 import DB from 'DB/DBManager.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
+import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 
 const LIMIT = 100;
 let ask = null;
@@ -47,14 +49,21 @@ function parseItem(fields) {
 function render() {
 	const grid = $('.rb-grid');
 	if (!grid) return;
-	grid.replaceChildren();
-	for (const item of entries) {
-		const slot = ItemSlot.create(item, { light: true, note: 'Clique para recuperar na mochila' });
-		slot.classList.add('rb-item');
-		slot.title = 'Recuperar ' + (DB.getItemInfo(item.ITID)?.identifiedDisplayName || `item ${item.ITID}`);
-		slot.addEventListener('click', () => recover(item.key));
-		grid.append(slot);
-	}
+	// #212: grade padrão (ItemGrid). "Ordem" = o mais recente primeiro.
+	const q = ($('.rb-search')?.value || '').trim().toLowerCase();
+	const list = entries.filter(item => !q || String(itemName(item) || '').toLowerCase().includes(q));
+	ItemGrid.render('rb', grid, list, {
+		itemOf: item => item,
+		keyOf: item => item.key,
+		cell: item => {
+			const slot = ItemSlot.create(item, { light: true, note: 'Clique para recuperar na mochila' });
+			slot.classList.add('rb-item');
+			slot.title = 'Recuperar ' + (DB.getItemInfo(item.ITID)?.identifiedDisplayName || `item ${item.ITID}`);
+			slot.addEventListener('click', () => recover(item.key));
+			return slot;
+		},
+		empty: ({ total }) => !entries.length ? 'Nenhum item descartado.' : !total ? 'Nada com esse nome.' : 'Nenhum item passa nos filtros avançados.',
+	});
 	const count = $('.rb-count');
 	if (count) count.textContent = `${entries.length} / ${LIMIT}`;
 	if (!entries.length) status('Nenhum item descartado.');
@@ -123,8 +132,20 @@ function attach(inventory) {
 	title.insertBefore(button, title.querySelector('.mini'));
 	const area = document.createElement('section');
 	area.className = 'rb-area';
-	area.innerHTML = '<div class="rb-head"><strong>Descartes recuperáveis</strong><span class="rb-count"></span></div><p class="rb-hint">Clique no item para recuperar. Ao descartar o 101º, o mais antigo é eliminado.</p><div class="rb-grid"></div><div class="rb-status" role="status"></div>';
+	area.innerHTML = '<div class="rb-head"><strong>Descartes recuperáveis</strong><span class="rb-count"></span></div><p class="rb-hint">Clique no item para recuperar. Ao descartar o 101º, o mais antigo é eliminado.</p><div class="rb-tools"><input class="rb-search" type="text" placeholder="Filtrar os descartes..." spellcheck="false"></div><div class="rb-grid"></div><div class="rb-status" role="status"></div>';
 	panel.before(area);
+	// #212: grade padrão (UI-PADROES.md → "Grade de itens")
+	ItemGrid.register('rb', {
+		label: 'Descartes recuperáveis',
+		host: () => component?.getRoot()?.querySelector('#InventoryV3 .rb-area'),
+		refresh: () => render(),
+		items: () => entries,
+	});
+	const search = area.querySelector('.rb-search');
+	for (const type of ['keydown', 'keyup', 'keypress']) search.addEventListener(type, event => event.stopPropagation());
+	search.addEventListener('input', () => render());
+	search.addEventListener('mousedown', event => event.stopPropagation());
+	ItemGrid.controls('rb', area.querySelector('.rb-tools'), { sort: true });
 	const style = document.createElement('style');
 	style.textContent = `
 #InventoryV3 .rb-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid #aeb8ca; border-radius: 5px; background: #f7f9fc; color: #765c38; font: 16px Arial; }
@@ -135,6 +156,9 @@ function attach(inventory) {
 #InventoryV3 .rb-head { display: flex; justify-content: space-between; padding: 9px 10px 5px; font-size: 12px; color: #7a5a1e; }
 #InventoryV3 .rb-hint { margin: 0; padding: 0 10px 7px; color: #5d687b; }
 #InventoryV3 .rb-grid { flex: 1; min-height: 160px; overflow: auto; display: grid; align-content: start; justify-content: start; grid-template-columns: repeat(auto-fill, 40px); grid-auto-rows: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23ffffff' fill-opacity='.45' stroke='%23c3ccd9'/%3E%3C/svg%3E"); }
+#InventoryV3 .rb-area { position: relative; }
+#InventoryV3 .rb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 6px; }
+#InventoryV3 .rb-search { flex: 1 1 100px; min-width: 80px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #b7c0d0; border-radius: 5px; background: #fff; color: #26354e; font: 11px Tahoma, Arial, sans-serif; user-select: text; }
 #InventoryV3 .rb-item { width: 36px; height: 36px; margin: 2px; cursor: pointer; }
 #InventoryV3 .rb-status { min-height: 24px; padding: 5px 9px; border-top: 1px solid #c3ccd9; color: #6b5260; }
 `;

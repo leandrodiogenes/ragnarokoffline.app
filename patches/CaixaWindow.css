@@ -33,3 +33,10 @@
 .cx-dialog p { margin: 0 0 8px; line-height: 1.4; }
 .cx-dialog input { width: 80px; height: 20px; padding: 0 4px; border: 1px solid #a8b3ca; border-radius: 3px; font: inherit; user-select: text; }
 .cx-dialog .cx-row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+/* #212: barra da grade padrão (ItemGrid: Ordenar, Agrupar, Filtros) */
+.cx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 4px; }
+.cx-search { flex: 1 1 90px; min-width: 70px; height: 20px; padding: 0 6px; border: 1px solid #a8b3ca; border-radius: 3px; background: #fff; color: #23293a; font: inherit; user-select: text; }
+.cx-tools select.igrid-ctl { max-width: 96px; }
+.cx-grid.igrid-grouped .igrid-gh { margin: 3px 0 0; }
+.cx-grid .igrid-empty { grid-column: 1 / -1; }
+

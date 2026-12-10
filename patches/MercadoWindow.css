@@ -282,3 +282,22 @@
 #MercadoWindow .mw-cats { border-right: none; }
 
 /* ---- Botão flutuante ---- */
+
+/* #164: Armazém na "Grade de itens" padrão (ItemGrid). O diálogo de filtros abre
+   dentro da página do Armazém; cabeçalhos de seção no tema escuro. */
+#MercadoWindow .mw-page[data-page="armazem"] { position: relative; }
+#MercadoWindow .mw-whtools { display: inline-flex; flex: 0 0 auto; }
+#MercadoWindow .mw-whtools select.igrid-ctl { height: 26px; font-size: 12px; }
+#MercadoWindow .mw-whtools button.igrid-ctl { height: 26px; font-size: 12px; }
+#MercadoWindow .mw-whgrid .igrid-gh { height: 22px; margin: 6px 0 0; }
+#MercadoWindow .mw-whgrid.igrid-grouped { grid-auto-rows: auto !important; }
+#MercadoWindow .mw-page[data-page="armazem"] .mw-hint { flex: 1 1 200px; }
+/* Vender: mesma barra padrão (ItemGrid, contexto 'sell') */
+#MercadoWindow .mw-sellsrc { position: relative; }
+#MercadoWindow .mw-sellsrc .mw-bar { flex-wrap: wrap; }
+#MercadoWindow .mw-sellsearch { flex: 1 1 120px; min-width: 0; }
+#MercadoWindow .mw-selltools { display: inline-flex; flex: 0 0 auto; }
+#MercadoWindow .mw-selltools select.igrid-ctl, #MercadoWindow .mw-selltools button.igrid-ctl { height: 26px; font-size: 12px; }
+#MercadoWindow .mw-sellgrid .igrid-gh { height: 22px; margin: 6px 0 0; }
+#MercadoWindow .mw-sellgrid.igrid-grouped { grid-auto-rows: auto !important; }
+

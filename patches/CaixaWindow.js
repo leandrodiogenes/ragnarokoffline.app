@@ -20,6 +20,7 @@ import Session from 'Engine/SessionStorage.js';
 import DB from 'DB/DBManager.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import html from './CaixaWindow.html?raw';
@@ -105,21 +106,36 @@ function draw() {
 	if (root().activeElement !== input) input.value = name;
 	const grid = $('.cx-grid');
 	const items = new Map(box.it.map(row => [row[0], asItem(row)]));
-	const total = Math.max(box.cap, ...box.it.map(row => row[0] + 1));
-	grid.replaceChildren();
-	for (let s = 0; s < total; s++) {
-		const cell = el('div', 'cx-cell');
-		cell.dataset.slot = s;
-		const item = items.get(s);
-		if (item) {
-			cell.append(ItemSlot.create(item, { light: true, menu: cellMenu }));
-			cell.draggable = true;
-			cell.addEventListener('dblclick', () => withdraw(item, 0));
-		}
-		grid.append(cell);
+	const q = ($('.cx-search')?.value || '').trim().toLowerCase();
+	if (ItemGrid.isPlain('cx') && !q) {
+		// sem ordem/grupo/filtro/busca: a grade "crua", com os espaços vazios no lugar
+		const total = Math.max(box.cap, ...box.it.map(row => row[0] + 1));
+		grid.replaceChildren();
+		grid.classList.remove('igrid-grouped');
+		for (let s = 0; s < total; s++) grid.append(cxCell(s, items.get(s)));
+		ItemGrid.syncControls('cx');
+	} else {
+		// #212: grade padrão (ItemGrid) — busca, Ordenar, Agrupar e Filtros avançados
+		const entries = [...items].map(([slot, item]) => ({ key: slot, item }))
+			.filter(e => !q || String(itemName(e.item) || '').toLowerCase().includes(q));
+		ItemGrid.render('cx', grid, entries, {
+			cell: e => cxCell(e.key, e.item),
+			empty: ({ total }) => !items.size ? 'Caixa vazia.' : !total ? 'Nada com esse nome.' : 'Nenhum item passa nos filtros avançados.',
+		});
 	}
 	$('.cx-count').textContent = `${box.usados}/${box.cap} espaços`;
 	$('.cx-all').disabled = box.usados === 0;
+}
+/** Uma célula da grade (espaço `s` da caixa; sem item = espaço vazio). */
+function cxCell(s, item) {
+	const cell = el('div', 'cx-cell');
+	cell.dataset.slot = s;
+	if (item) {
+		cell.append(ItemSlot.create(item, { light: true, menu: cellMenu }));
+		cell.draggable = true;
+		cell.addEventListener('dblclick', () => withdraw(item, 0));
+	}
+	return cell;
 }
 function cellMenu(item) {
 	const n = item.count || 1;
@@ -378,6 +394,20 @@ win.init = function () {
 		if (event.key === 'Escape') { input.value = box?.nome || ''; input.blur(); }
 	});
 	$('.cx-name-save').addEventListener('click', saveName);
+	// #212: grade padrão (UI-PADROES.md → "Grade de itens")
+	ItemGrid.register('cx', {
+		label: 'Caixa de Itens',
+		host: () => $('#CaixaWindow'),
+		refresh: () => draw(),
+		items: () => (box?.it || []).map(asItem),
+	});
+	const search = $('.cx-search');
+	for (const type of ['keydown', 'keyup', 'keypress']) search.addEventListener(type, event => {
+		event.stopPropagation();
+		if (type === 'keydown' && event.key === 'Escape') { search.value = ''; draw(); search.blur(); }
+	});
+	search.addEventListener('input', () => draw());
+	ItemGrid.controls('cx', $('.cx-tools'), { sort: true });
 	$('.cx-all').addEventListener('click', withdrawAll);
 	$('.cx-close').addEventListener('click', () => this.close());
 	$('.cx-help').addEventListener('click', help);

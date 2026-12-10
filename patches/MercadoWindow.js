@@ -28,6 +28,8 @@ import PACKET from 'Network/PacketStructure.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
+import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import html from './MercadoWindow.html?raw';
 import css from './MercadoWindow.css?raw';
@@ -289,6 +291,7 @@ async function doFetchPrices(ids) {
 			for (const r of (p[1] || '').split(';').filter(Boolean)) {
 				const [id, price] = r.split(',').map(Number);
 				priceCache.set(id, price);
+				MarketPrices.set(id, price);   // #209: as outras grades ordenam por ele
 			}
 			for (const id of chunk) if (!priceCache.has(id)) priceCache.set(id, 0);
 			got = true;
@@ -595,43 +598,55 @@ async function refreshWh(quiet) {
 	} catch (e) { message(e.message, 'error'); }
 }
 
+// #164: a grade do Armazém é uma "Grade de itens" padrão (ItemGrid): Ordenar
+// (inclui preço do Mercado), Agrupar lembrado por aba, Filtros avançados.
+ItemGrid.register('wh', {
+	label: 'Armazém do Mercado',
+	theme: 'dark',
+	host: () => root()?.querySelector('.mw-page[data-page="armazem"]'),
+	refresh: () => drawWh(),
+	groupKey: () => `wh:${catTab.wh}`,
+	items: () => wh.map(w => w.item),
+});
+function whCell(w) {
+	const cell = el('div', 'mw-cell');
+	cell.draggable = true;
+	ItemSlot.fill(cell, w.item, { count: w.item.count, tooltip: false, info: false });
+	if (w.fav) { const st = el('u', 'mw-favmark', '★'); st.title = 'Favorito (volta favorito para a mochila)'; cell.append(st); }
+	ItemTooltip.attach(cell, () => w.item, { note: () => [w.item.count > 1 ? `${fmt(w.item.count)} un.` : '', w.fav ? '★ Favorito' : ''].filter(Boolean).join(' · ') });
+	cell.addEventListener('dragstart', event => {
+		ItemTooltip.hide();
+		event.dataTransfer.setData('Text', JSON.stringify((window._OBJ_DRAG_ = {
+			type: 'item', from: 'MercadoArmazem',
+			data: Object.assign({}, w.item, { index: w.key })
+		})));
+	});
+	cell.addEventListener('dragend', () => { delete window._OBJ_DRAG_; });
+	cell.addEventListener('dblclick', () => askCount(w.item.count, n => take(w.key, n, w)));
+	cell.addEventListener('contextmenu', e => itemInfo(w.item, e));
+	// Ctrl+clique: saca a pilha inteira, sem perguntar (como o quick-move na Kafra)
+	cell.addEventListener('click', e => {
+		if (!e.ctrlKey || e.button !== 0) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		take(w.key, w.item.count || 1, w);
+	});
+	return cell;
+}
+
 function drawWh() {
 	const grid = $('.mw-whgrid');
 	if (!grid) return;
 	const q = ($('.mw-whsearch')?.value || '').trim().toLowerCase();
-	grid.textContent = '';
 	drawCatTabs('wh', wh.map(w => w.item), drawWh);
 	const list = wh.filter(w => inTab('wh', w.item) && matches(itemName(w.item), terms(q)));
-	if (!list.length) {
-		const empty = el('div', 'mw-empty', wh.length ? 'Nada com esse nome.' : 'Vazio. Compre pela aba Comprar ou arraste itens da mochila para cá.');
-		empty.style.gridColumn = '1 / -1';
-		grid.append(empty);
-	}
-	for (const w of list) {
-		const cell = el('div', 'mw-cell');
-		cell.draggable = true;
-		ItemSlot.fill(cell, w.item, { count: w.item.count, tooltip: false, info: false });
-		if (w.fav) { const st = el('u', 'mw-favmark', '★'); st.title = 'Favorito (volta favorito para a mochila)'; cell.append(st); }
-		ItemTooltip.attach(cell, () => w.item, { note: () => [w.item.count > 1 ? `${fmt(w.item.count)} un.` : '', w.fav ? '★ Favorito' : ''].filter(Boolean).join(' · ') });
-		cell.addEventListener('dragstart', event => {
-			ItemTooltip.hide();
-			event.dataTransfer.setData('Text', JSON.stringify((window._OBJ_DRAG_ = {
-				type: 'item', from: 'MercadoArmazem',
-				data: Object.assign({}, w.item, { index: w.key })
-			})));
-		});
-		cell.addEventListener('dragend', () => { delete window._OBJ_DRAG_; });
-		cell.addEventListener('dblclick', () => askCount(w.item.count, n => take(w.key, n, w)));
-		cell.addEventListener('contextmenu', e => itemInfo(w.item, e));
-		// Ctrl+clique: saca a pilha inteira, sem perguntar (como o quick-move na Kafra)
-		cell.addEventListener('click', e => {
-			if (!e.ctrlKey || e.button !== 0) return;
-			e.preventDefault();
-			e.stopImmediatePropagation();
-			take(w.key, w.item.count || 1, w);
-		});
-		grid.append(cell);
-	}
+	ItemGrid.render('wh', grid, list, {
+		itemOf: w => w.item,
+		keyOf: w => w.key,
+		cell: whCell,
+		empty: ({ total }) => !wh.length ? 'Vazio. Compre pela aba Comprar ou arraste itens da mochila para cá.'
+			: !total ? 'Nada com esse nome.' : 'Nenhum item passa nos filtros avançados.',
+	});
 }
 
 // Abas de categoria do Armazém e do seletor do Vender (como as do inventário).
@@ -887,26 +902,36 @@ async function refreshSell() {
 	} catch (e) { message(e.message, 'error'); }
 }
 
+// A grade do Vender também é a "Grade de itens" padrão (ItemGrid, contexto 'sell'):
+// Agrupar lembrado por origem (Mochila/Armazém) + aba.
+ItemGrid.register('sell', {
+	label: 'Vender',
+	theme: 'dark',
+	host: () => root()?.querySelector('.mw-sellsrc'),
+	refresh: () => drawSellGrid(),
+	groupKey: () => `sell:${sellSrc}:${catTab.sell}`,
+	items: () => sellItems.map(x => x.item),
+});
 function drawSellGrid() {
 	const grid = $('.mw-sellgrid');
 	if (!grid) return;
 	const q = ($('.mw-sellsearch')?.value || '').trim().toLowerCase();
-	grid.textContent = '';
 	drawCatTabs('sell', sellItems.map(x => x.item), drawSellGrid);
 	const list = sellItems.filter(s => inTab('sell', s.item) && matches(itemName(s.item), terms(q)));
-	if (!list.length) {
-		const empty = el('div', 'mw-empty', sellItems.length ? 'Nada com esse nome.' : 'Nada que possa ser anunciado aqui.');
-		empty.style.gridColumn = '1 / -1';
-		grid.append(empty);
-	}
-	for (const s of list) {
-		const cell = el('div', `mw-cell${sellSel?.key === s.key ? ' sel' : ''}`);
-		ItemSlot.fill(cell, s.item, { count: sellCount(s.item), tooltip: false, info: false });
-		ItemTooltip.attach(cell, () => s.item);
-		cell.addEventListener('contextmenu', e => itemInfo(s.item, e));
-		cell.addEventListener('click', () => selectSell(s));
-		grid.append(cell);
-	}
+	ItemGrid.render('sell', grid, list, {
+		itemOf: s => s.item,
+		keyOf: s => s.key,
+		cell: s => {
+			const cell = el('div', `mw-cell${sellSel?.key === s.key ? ' sel' : ''}`);
+			ItemSlot.fill(cell, s.item, { count: sellCount(s.item), tooltip: false, info: false });
+			ItemTooltip.attach(cell, () => s.item);
+			cell.addEventListener('contextmenu', e => itemInfo(s.item, e));
+			cell.addEventListener('click', () => selectSell(s));
+			return cell;
+		},
+		empty: ({ total }) => !sellItems.length ? 'Nada que possa ser anunciado aqui.'
+			: !total ? 'Nada com esse nome.' : 'Nenhum item passa nos filtros avançados.',
+	});
 }
 
 async function selectSell(s) {
@@ -1508,6 +1533,8 @@ function showTab(name) {
 }
 
 MercadoWindow.setTransport = fn => { ask = fn; };
+/** #209: a fila de pedidos da janela, usada pelo MarketPrices (preço base para ordenar). */
+MercadoWindow.marketRequest = (line, timeout) => request(line, timeout);
 
 // "Informação do Mercado" no tooltip de item do jogo inteiro (ItemTooltip):
 // pergunta ao servidor pela mesma fila de pedidos da janela.
@@ -1515,6 +1542,7 @@ ItemTooltip.setMarket(async id => {
 	if (!ask) return null;
 	const p = (await request(`info ${id}`, 10000)).split('|');
 	if (p[0] !== 'ok') return null;
+	MarketPrices.set(id, +p[2]);   // #209
 	return { P: +p[2], min: +p[3], stock: +p[4], idx: +p[5], npc: +p[6], dem: +p[7], mvp: p[8] === '1' };
 });
 
@@ -1563,6 +1591,8 @@ MercadoWindow.init = function () {
 		typing = setTimeout(() => { page = 0; drawRows(); }, 150);
 	});
 	$('.mw-whsearch').addEventListener('input', () => drawWh());
+	ItemGrid.controls('wh', $('.mw-whtools'), { sort: true });   // #164
+	ItemGrid.controls('sell', $('.mw-selltools'), { sort: true });
 	// Vender / Gerenciar
 	$('.mw-src').addEventListener('change', e => { sellSrc = e.target.value; selectSell(null); refreshSell(); });
 	$('.mw-sellsearch').addEventListener('input', () => drawSellGrid());

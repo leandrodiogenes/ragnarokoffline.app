@@ -28,292 +28,48 @@
  * Ganchos instalados por scripts/mochila/inventory_plus.py (InventoryCommon/StorageCommon):
  *   attachInventory/attachStorage, useOk(item, w), groupSort(list, w), decorate(w),
  *   grouped(w). w = 'inv' | 'st'. Doc: ro-source/MOCHILA-PROJECT.md.
+ *
+ * #208: Uso, Agrupar, faixas e os filtros avançados (#210/#211) agora são do ItemGrid
+ * (UI-PADROES.md → "Grade de itens"); aqui as janelas nativas só se registram
+ * (contextos 'inv' e 'st') e os nomes antigos repassam para ele.
  */
 import Preferences from 'Core/Preferences.js';
 import UIManager from 'UI/UIManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
-import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import Session from 'Engine/SessionStorage.js';
 
-const DEFAULT_BANDS = [
-	{ name: 'T1', min: 1, max: 30 }, { name: 'T2', min: 31, max: 60 }, { name: 'T3', min: 61, max: 99 },
-	{ name: 'T4', min: 100, max: 150 }, { name: 'T5', min: 151, max: 199 }, { name: 'T6', min: 200, max: 0 },
-];
-const prefs = Preferences.get('InventarioPlus', {
-	inv: { use: 'all', group: 'none' }, st: { use: 'all', group: 'none' }, groupBy: {},
-	bands: DEFAULT_BANDS, folded: { inv: [], st: [] },
-}, 1.0);
-if (!Array.isArray(prefs.bands) || !prefs.bands.length) prefs.bands = DEFAULT_BANDS;
-if (!prefs.folded || typeof prefs.folded !== 'object') prefs.folded = { inv: [], st: [] };
-if (!prefs.groupBy || typeof prefs.groupBy !== 'object') prefs.groupBy = {};
-let saveT = 0;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { prefs.save(); } catch (_e) {} }, 300); };
-
+// Uso, Agrupar, faixas e filtros avançados moraram aqui até a #208; agora são o
+// ItemGrid (padrão único das grades). Ficam só os nomes que os ganchos do
+// inventory_plus.py já chamam nas janelas nativas (__inventarioPlus.useOk etc.).
+const prefs = ItemGrid.prefs;
 const comps = { inv: null, st: null };
 const say = (t, err) => ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 
-// ---------------------------------------------------------------------------
-// #173 Filtro de uso
-// ---------------------------------------------------------------------------
-/** O item passa no filtro "Uso" da janela? (não-equipamento sempre passa) */
-function useOk(item, w) {
-	const mode = prefs[w]?.use || 'all';
-	if (mode === 'all' || !item) return true;
-	const ok = mode === 'now' ? ItemMeta.canEquipNow(item) : ItemMeta.canEquipLater(item);
-	return ok !== false;
-}
-
-// ---------------------------------------------------------------------------
-// #172 Agrupar
-// ---------------------------------------------------------------------------
-const SLOT_GROUPS = [
-	['Topo', n => n === 'Head_Top'], ['Meio', n => n === 'Head_Mid'], ['Baixo', n => n === 'Head_Low'],
-	['Armadura', n => n === 'Armor'], ['Arma', n => n === 'Right_Hand' || n === 'Both_Hand'], ['Escudo', n => n === 'Left_Hand'],
-	['Capa', n => n === 'Garment'], ['Calçado', n => n === 'Shoes'], ['Acessório', n => /Accessory$/.test(n) && !/^Shadow/.test(n)],
-	['Visual', n => /^Costume_/.test(n)], ['Sombra', n => /^Shadow_/.test(n)], ['Munição', n => n === 'Ammo'],
-];
-// Visual e Sombra divididos pela posição (como o agrupar por tipo)
-const SUB_SLOT = [
-	['Costume_Head_Top', 'Topo'], ['Costume_Head_Mid', 'Meio'], ['Costume_Head_Low', 'Baixo'], ['Costume_Garment', 'Capa'],
-	['Shadow_Armor', 'Armadura'], ['Shadow_Weapon', 'Arma'], ['Shadow_Shield', 'Escudo'], ['Shadow_Shoes', 'Calçado'],
-	['Shadow_Right_Accessory', 'Acessório'], ['Shadow_Left_Accessory', 'Acessório'],
-];
-function subSlot(loc, prefix) {
-	const names = [];
-	for (const [key, label] of SUB_SLOT) if (key.startsWith(prefix) && loc.includes(key) && !names.includes(label)) names.push(label);
-	const order = SUB_SLOT.findIndex(([key]) => key.startsWith(prefix) && loc.includes(key));
-	return { names, order: Math.max(0, order) };
-}
-const OTHER = { key: 'zz', label: 'Outros itens', order: 999 };
-
-/** { key, label, order, extra } do item no modo de agrupamento. */
-function groupOf(item, mode) {
-	const meta = ItemMeta.get(item);
-	if (mode === 'npc') {
-		if (!ItemMeta.known(item)) return { key: 'n:unknown', label: 'Sem dados do servidor', order: 2 };
-		return ItemMeta.sellPrice(item) > 0
-			? { key: 'n:yes', label: 'Vende ao NPC', order: 0 }
-			: { key: 'n:no', label: 'Sem preço no NPC (pode ter uso)', order: 1 };
-	}
-	if (mode === 'type') {
-		const t = ItemMeta.typeText(item);
-		return t ? { key: `t:${t}`, label: t, order: meta?.equip ? 0 : 1, sortLabel: true } : OTHER;
-	}
-	if (!meta?.equip) return OTHER;
-	if (mode === 'level') {
-		const b = ItemMeta.bandOf(item, prefs.bands);
-		if (b < 0) return OTHER;
-		const band = prefs.bands[b];
-		return { key: `l:${b}`, label: `${band.name} · ${band.min}${band.max ? `–${band.max}` : '+'}`, order: b };
-	}
-	if (mode === 'slot') {
-		const loc = meta.loc || [];
-		const i = SLOT_GROUPS.findIndex(([, test]) => loc.some(test));
-		if (i < 0) return OTHER;
-		const base = SLOT_GROUPS[i][0];
-		if (base === 'Visual' || base === 'Sombra') {
-			const sub = subSlot(loc, base === 'Visual' ? 'Costume_' : 'Shadow_');
-			const label = sub.names.length ? `${base} · ${sub.names.join(' + ')}` : base;
-			return { key: `s:${i}:${label}`, label, order: i + sub.order / 100 };
-		}
-		return { key: `s:${i}`, label: base, order: i };
-	}
-	if (mode === 'class') {
-		const fam = ItemMeta.families(item);
-		if (!fam) return OTHER;
-		if (fam.all) return { key: 'c:all', label: 'Todas as classes', order: 0 };
-		if (!fam.list.length) return { key: 'c:none', label: 'Nenhuma classe', order: 998 };
-		const mine = ItemMeta.playerFamily();
-		const extra = fam.list.length - 1;
-		if (mine && fam.list.includes(mine)) {
-			return { key: 'c:mine', label: `Minha família — ${ItemMeta.familyName(mine)}`, order: 1, extra };
-		}
-		const first = ItemMeta.FAMILIES.find(f => fam.list.includes(f.key));
-		return { key: `c:${first.key}`, label: first.name, order: 2 + ItemMeta.FAMILIES.indexOf(first), extra };
-	}
-	return OTHER;
-}
-
-const lastGroups = { inv: new Map(), st: new Map() };
-/** Chave da escolha de agrupamento: aba da Mochila; página + aba da Kafra. */
-function groupKey(w) {
-	const comp = comps[w];
-	const tab = comp?.ipTab?.() ?? 'x';
-	if (w === 'st') return `st:${comp?.stCurrentPage?.() || 1}:${tab}`;
-	return `inv:${tab}`;
-}
-function groupMode(w) { return prefs.groupBy[groupKey(w)] || 'none'; }
-function grouped(w) { return groupMode(w) !== 'none'; }
-
+/** O item passa nos filtros avançados (Uso + afixos) da janela? */
+const useOk = (item, w) => ItemGrid.passes(item, w);
 /** Ordena (estável) por grupo, mantendo a ordem escolhida dentro de cada grupo. */
-function groupSort(list, w) {
-	const mode = groupMode(w);
-	lastGroups[w] = new Map();
-	if (mode === 'none') return list;
-	const withG = list.map((item, i) => {
-		const g = groupOf(item, mode);
-		lastGroups[w].set(item.index, g);
-		return { item, i, g };
-	});
-	withG.sort((a, b) => (a.g.order - b.g.order) || (a.g.sortLabel ? a.g.label.localeCompare(b.g.label) : 0) || (a.i - b.i));
-	return withG.map(x => x.item);
-}
-
+const groupSort = (list, w) => ItemGrid.groupSort(list, w);
+const grouped = w => ItemGrid.grouped(w);
+const groupOf = ItemGrid.groupOf;
+const syncControls = w => ItemGrid.syncControls(w);
 /** Depois do requestFilter: cabeçalhos das seções, recolher e selo "+N". */
 function decorate(w) {
-	const comp = comps[w];
-	const content = comp?.getRoot?.()?.querySelector('.container .content');
+	const content = comps[w]?.getRoot?.()?.querySelector('.container .content');
 	if (!content) return;
-	content.querySelectorAll('.ip-gh').forEach(n => n.remove());
-	content.querySelectorAll('.ip-plus').forEach(n => n.remove());
-	const on = grouped(w);
-	content.classList.toggle('ip-grouped', on);
-	syncControls(w);
-	if (!on) return;
-	const folded = new Set(prefs.folded[w] || []);
-	const items = Array.from(content.querySelectorAll('.item[data-index]'));
-	const counts = new Map();
-	for (const node of items) {
-		const g = lastGroups[w].get(Number(node.dataset.index));
-		if (g) counts.set(g.key, (counts.get(g.key) || 0) + 1);
-	}
-	let lastKey = null;
-	for (const node of items) {
-		const g = lastGroups[w].get(Number(node.dataset.index)) || OTHER;
-		const hidden = folded.has(g.key);
-		node.style.display = hidden ? 'none' : '';
-		if (g.key !== lastKey) {
-			lastKey = g.key;
-			const head = el('div', 'ip-gh' + (hidden ? ' folded' : ''));
-			head.append(el('b', '', `${hidden ? '▸' : '▾'} ${g.label}`), el('span', '', String(counts.get(g.key) || 0)));
-			head.title = hidden ? 'Mostrar a seção' : 'Recolher a seção';
-			head.addEventListener('mousedown', e => e.stopPropagation());
-			head.addEventListener('click', () => {
-				const list = new Set(prefs.folded[w] || []);
-				if (list.has(g.key)) list.delete(g.key); else list.add(g.key);
-				prefs.folded[w] = [...list];
-				save();
-				decorate(w);
-			});
-			node.before(head);
-		}
-		if (g.extra > 0 && !hidden) {
-			const plus = el('span', 'ip-plus', `+${g.extra}`);
-			plus.title = `Também serve a mais ${g.extra} ${g.extra === 1 ? 'família' : 'famílias'} de classe`;
-			node.append(plus);
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Controles na barra (Uso, Agrupar, faixas)
-// ---------------------------------------------------------------------------
-const USE_OPTS = [['all', 'Uso: todos'], ['now', 'Posso usar'], ['later', 'Poderei usar']];
-const GROUP_OPTS = [['none', 'Sem grupos'], ['level', 'Agrupar: nível'], ['slot', 'Agrupar: slot'], ['type', 'Agrupar: tipo'],
-	['class', 'Agrupar: classe'], ['npc', 'Agrupar: preço NPC']];
-
-/** A aba/página mudou: o seletor mostra a escolha guardada para ela. */
-function syncControls(w) {
-	const root = comps[w]?.getRoot?.();
-	const group = root?.querySelector('.ip-group');
-	if (!group) return;
-	const mode = groupMode(w);
-	if (group.value !== mode) group.value = mode;
-	const gear = root.querySelector('.ip-gear');
-	if (gear) gear.hidden = mode !== 'level';
-}
-
-function select(cls, opts, value, title) {
-	const s = el('select', cls);
-	s.title = title;
-	for (const [v, label] of opts) { const o = el('option', '', label); o.value = v; s.append(o); }
-	s.value = value;
-	['keydown', 'keyup', 'keypress'].forEach(t => s.addEventListener(t, e => e.stopPropagation()));
-	s.addEventListener('mousedown', e => e.stopPropagation());
-	return s;
-}
-
-function refresh(w) { comps[w]?.ipRefresh?.(); }
-
-function bandsText() {
-	return prefs.bands.map(b => `${b.name} ${b.min}${b.max ? `-${b.max}` : '+'}`).join(', ');
-}
-function parseBands(text) {
-	const out = [];
-	for (const part of String(text).split(',')) {
-		const m = /^\s*(\S+)\s+(\d+)\s*(?:-\s*(\d+)|\+)\s*$/.exec(part);
-		if (!m) return null;
-		out.push({ name: m[1].slice(0, 8), min: +m[2], max: m[3] ? +m[3] : 0 });
-	}
-	return out.length ? out : null;
-}
-function editBands(anchor, w) {
-	const root = comps[w]?.getRoot?.();
-	if (!root) return;
-	root.querySelector('.ip-bands')?.remove();
-	const box = el('div', 'ip-bands');
-	box.append(el('b', '', 'Faixas de nível'), el('p', '', 'Nome, mínimo e máximo, separados por vírgula. Ex.: T1 1-30, T6 200+'));
-	const input = el('input');
-	input.value = bandsText();
-	['keydown', 'keyup', 'keypress'].forEach(t => input.addEventListener(t, e => e.stopPropagation()));
-	const row = el('div', 'ip-bands-row');
-	const ok = el('button', '', 'Salvar'), reset = el('button', '', 'Padrão'), close = el('button', '', '×');
-	row.append(ok, reset, close);
-	const msg = el('small', '');
-	box.append(input, row, msg);
-	box.addEventListener('mousedown', e => e.stopPropagation());
-	ok.addEventListener('click', () => {
-		const b = parseBands(input.value);
-		if (!b) { msg.textContent = 'Formato inválido.'; return; }
-		prefs.bands = b; save(); box.remove(); refresh('inv'); refresh('st');
-	});
-	reset.addEventListener('click', () => { input.value = DEFAULT_BANDS.map(b => `${b.name} ${b.min}${b.max ? `-${b.max}` : '+'}`).join(', '); });
-	close.addEventListener('click', () => box.remove());
-	anchor.closest('#InventoryV3, #Storage')?.append(box);
-	input.focus();
-}
-
-function controls(w, bar) {
-	const use = select('ip-use', USE_OPTS, prefs[w].use, 'Mostrar só equipamentos que o personagem pode usar agora ou depois de evoluir');
-	const group = select('ip-group', GROUP_OPTS, groupMode(w), 'Dividir o grid em seções (lembrado por aba' + (w === 'st' ? ' e por página' : '') + ')');
-	const gear = el('button', 'ip-gear', '⚙');
-	gear.title = 'Editar as faixas de nível';
-	gear.hidden = groupMode(w) !== 'level';
-	gear.addEventListener('mousedown', e => e.stopPropagation());
-	gear.addEventListener('click', () => editBands(gear, w));
-	use.addEventListener('change', () => { prefs[w].use = use.value; save(); refresh(w); });
-	group.addEventListener('change', () => {
-		const key = groupKey(w);
-		if (group.value === 'none') delete prefs.groupBy[key]; else prefs.groupBy[key] = group.value;
-		gear.hidden = group.value !== 'level';
-		save(); refresh(w);
-	});
-	bar.append(use, group, gear);
+	ItemGrid.decorate(w, content, Array.from(content.querySelectorAll('.item[data-index]')), n => Number(n.dataset.index));
 }
 
 const STYLE = `
-:is(#InventoryV3, #Storage) .ip-use, :is(#InventoryV3, #Storage) .ip-group { height: 22px; max-width: 112px; border: 1px solid #b7c0d0; border-radius: 5px; background: #fff; color: #26354e; font: 11px Tahoma, Arial, sans-serif; }
 :is(#InventoryV3, #Storage) .ip-gear, :is(#InventoryV3, #Storage) .ip-btn { height: 22px; padding: 0 6px; border: 1px solid #b7c0d0; border-radius: 5px; background: #f7f9fc; color: #384d73; font: 11px Tahoma, Arial, sans-serif; cursor: pointer; }
 :is(#InventoryV3, #Storage) .ip-gear:hover, :is(#InventoryV3, #Storage) .ip-btn:hover { background: #e5ecfa; }
 :is(#InventoryV3, #Storage) .ip-btn.confirm { background: #fff1c9; border-color: #c9a64a; color: #6b4d0c; font-weight: bold; }
-:is(#InventoryV3, #Storage) .ip-gear[hidden] { display: none; }
-:is(#InventoryV3, #Storage) .content.ip-grouped { background-image: none !important; grid-auto-rows: auto !important; align-content: start !important; }
-:is(#InventoryV3, #Storage) .content.ip-grouped .slot { display: none !important; }
-:is(#InventoryV3, #Storage) .ip-gh { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; height: 20px; margin: 4px 4px 1px 2px; padding: 0 6px; border-bottom: 1px solid #c3ccd9; color: #3a4d72; font: bold 11px Tahoma, Arial, sans-serif; cursor: pointer; user-select: none; }
-:is(#InventoryV3, #Storage) .ip-gh span { color: #6b778d; font-weight: normal; }
-:is(#InventoryV3, #Storage) .ip-gh:hover { background: #e3eaf6; }
-:is(#InventoryV3, #Storage) .ip-gh.folded { opacity: .75; }
-:is(#InventoryV3, #Storage) .item .ip-plus { position: absolute; right: 1px; top: 1px; padding: 0 2px; border-radius: 3px; background: #2f66c8; color: #fff; font: bold 8px/10px Tahoma, Arial, sans-serif; pointer-events: none; z-index: 2; }
-:is(#InventoryV3, #Storage) .ip-bands { position: absolute; top: 70px; left: 10px; right: 10px; z-index: 110; padding: 10px; background: #f8faff; border: 1px solid #8a9ab5; border-radius: 7px; box-shadow: 0 6px 18px #0005; color: #26354e; font: 11px Tahoma, Arial, sans-serif; }
-:is(#InventoryV3, #Storage) .ip-bands p { margin: 4px 0 6px; color: #5b6780; }
-:is(#InventoryV3, #Storage) .ip-bands input { width: 100%; box-sizing: border-box; height: 24px; border: 1px solid #b7c0d0; border-radius: 5px; padding: 0 6px; }
 :is(#InventoryV3, #Storage) .ip-bands-row { display: flex; gap: 6px; margin-top: 6px; }
 :is(#InventoryV3, #Storage) .ip-bands-row button { height: 22px; border: 1px solid #b7c0d0; border-radius: 5px; background: #fff; cursor: pointer; }
-:is(#InventoryV3, #Storage) .ip-bands small { color: #b0413e; }
 #InventoryV3 .ip-area { display: none; position: absolute; top: 0; right: calc(100% + 6px); padding: 0 6px 6px; background: #e9ecf2; border: 1px solid #9aa5b8; border-radius: 10px; box-shadow: 0 10px 36px rgba(0, 0, 0, .35); color: #2b3140; font: 11px Tahoma, Arial, sans-serif; }
 #InventoryV3.ip-area-on .ip-area { display: block; }
 #InventoryV3 .ip-area-head { display: flex; align-items: center; gap: 6px; height: 30px; color: #7a5a1e; font-size: 12px; }
@@ -621,9 +377,18 @@ function attachArea(inventory, root) {
 // ---------------------------------------------------------------------------
 function attachInventory(inventory) {
 	comps.inv = inventory;
+	ItemGrid.register('inv', {   // #208: padrão único das grades
+		label: 'Mochila',
+		groupKey: () => `inv:${inventory.ipTab?.() ?? 'x'}`,
+		refresh: () => inventory.ipRefresh?.(),
+		host: () => inventory.getRoot?.()?.querySelector('#InventoryV3'),
+		sortMode: () => inventory._invSort || 'default',
+		items: () => (Inventory.list || []).filter(Boolean),
+	});
 	const root = inventory.getRoot?.();
 	if (!root || root.querySelector('.ip-sell')) return;
 	style(root);
+	ItemGrid.style(root);   // CSS da grade padrão na raiz da janela (a barra ainda está fora da página)
 	const title = root.querySelector('#InventoryV3 .titlebar .right');
 	if (title) {
 		const sell = el('button', 'ip-sell', 'z');
@@ -636,7 +401,7 @@ function attachInventory(inventory) {
 	}
 	const bar = root.querySelector('#InventoryV3 .inv-toolbar');
 	if (bar) {
-		controls('inv', bar);
+		ItemGrid.controls('inv', bar);
 		const qs = el('button', 'ip-btn ip-qs', 'Guardar repetidos');
 		qs.title = QS_TITLE;
 		qs.addEventListener('mousedown', e => e.stopPropagation());
@@ -651,12 +416,21 @@ function attachInventory(inventory) {
 
 function attachStorage(st) {
 	comps.st = st;
+	ItemGrid.register('st', {   // #208: padrão único das grades
+		label: 'Kafra',
+		groupKey: () => `st:${st.stCurrentPage?.() || 1}:${st.ipTab?.() ?? 'x'}`,
+		refresh: () => st.ipRefresh?.(),
+		host: () => st.getRoot?.()?.querySelector('#Storage'),
+		sortMode: () => st._stSort || 'default',
+		items: () => (st.stList?.() || []).filter(Boolean),
+	});
 	const root = st.getRoot?.();
 	if (!root || root.querySelector('.ip-st-sell')) return;
 	style(root);
+	ItemGrid.style(root);
 	const bar = root.querySelector('#Storage .st-toolbar');
 	if (!bar) return;
-	controls('st', bar);
+	ItemGrid.controls('st', bar);
 	const count = root.querySelector('#Storage .st-count');
 	const cell = root.querySelector('#Storage .item_num_display')?.closest('tr')?.lastElementChild;
 	if (count && cell) { cell.classList.add('ip-st-countcell'); cell.append(count); }
