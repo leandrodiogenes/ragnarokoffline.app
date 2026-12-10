@@ -21,6 +21,14 @@ test('storage shortcut opens, focuses, then closes through the native callback',
     assert.deepEqual(calls, ['open', 'focus', 'dom-focus', 'close']);
 });
 
+test('storage shortcut reopens the last page', async () => {
+    const { storageCommand } = await logic;
+    assert.equal(storageCommand({ stLastPage: () => 4 }), '@kafrapage 4');
+    assert.equal(storageCommand({ stLastPage: () => 1 }), '@storage');
+    assert.equal(storageCommand({}), '@storage');
+    assert.equal(storageCommand(null), '@storage');
+});
+
 test('storage shortcut does not remove the window without a server close callback', async () => {
     const { activateStorage } = await logic;
     assert.equal(activateStorage({ storage: { focus() {} }, visible: () => true,

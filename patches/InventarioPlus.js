@@ -375,8 +375,19 @@ function attachArea(inventory, root) {
 // ---------------------------------------------------------------------------
 // Ligação com as janelas
 // ---------------------------------------------------------------------------
+/** A lista da janela nativa mudou: avisa o diálogo de filtros aberto (contagem de afixos). */
+function watchItems(component, w) {
+	for (const fn of ['addItem', 'removeItem', 'updateItem', 'setItems', 'stOnCount']) {
+		const orig = component[fn];
+		if (typeof orig !== 'function' || orig.__igWatched) continue;
+		component[fn] = function (...args) { const r = orig.apply(this, args); ItemGrid.itemsChanged(w); return r; };
+		component[fn].__igWatched = true;
+	}
+}
+
 function attachInventory(inventory) {
 	comps.inv = inventory;
+	watchItems(inventory, 'inv');
 	ItemGrid.register('inv', {   // #208: padrão único das grades
 		label: 'Mochila',
 		groupKey: () => `inv:${inventory.ipTab?.() ?? 'x'}`,
@@ -421,6 +432,7 @@ function attachInventory(inventory) {
 
 function attachStorage(st) {
 	comps.st = st;
+	watchItems(st, 'st');
 	ItemGrid.register('st', {   // #208: padrão único das grades
 		label: 'Kafra',
 		groupKey: () => `st:${st.stCurrentPage?.() || 1}:${st.ipTab?.() ?? 'x'}`,

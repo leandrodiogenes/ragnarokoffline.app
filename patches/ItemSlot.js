@@ -91,6 +91,8 @@ export function iconUrl(item) {
 		urlCache.set(path, new Promise(resolve => {
 			try { Client.loadFile(path, url => resolve(url || ''), () => resolve('')); } catch (_e) { resolve(''); }
 		}));
+		// falhou: a próxima janela que desenhar o item tenta de novo
+		urlCache.get(path).then(url => { if (!url) urlCache.delete(path); });
 	}
 	return urlCache.get(path);
 }

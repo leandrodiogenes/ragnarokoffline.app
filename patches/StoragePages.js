@@ -12,6 +12,12 @@
  * momento, o engine fecha antes (não mistura itens). Sem esse pacote, ao abrir: página pedida
  * pelo clique, senão 1. Eventos recentes ficam em localStorage 'StoragePagesDebug'.
  *
+ * Aba lembrada por página (#232): `meta[página].tab` = última aba CLICADA nela; nunca clicada =
+ * Itens (0). Passar pela página sem clicar (índice, mover itens) não muda nada.
+ *
+ * Última página aberta: `pref.last` (as idas e vindas da fila não contam); o atalho de teclado
+ * do storage abre nela (`stLastPage`).
+ *
  * Arrastar para o botão de uma página (#60): item da Kafra vai para aquela página (retira →
  * troca → guarda → volta); item da Mochila é guardado nela (troca → guarda → volta). Pilha
  * inteira; Shift ao soltar pede a quantidade. Os pedidos entram numa fila (`enqueue`), então
@@ -383,13 +389,24 @@ export function installPages(Component) {
 	function setPage(page, why) {
 		cur = Math.min(Math.max(1, page || 1), MAX_PAGES);
 		if (pref.list.indexOf(cur) === -1) { pref.list.push(cur); save(); }  // aberta por @kafrapage digitado
+		if (!queued && pref.last !== cur) { pref.last = cur; save(); }  // última aberta pelo jogador
 		editing = 0;
+		Component.stSetTab?.(Number(meta(cur).tab) || 0);  // #232: antes de os itens chegarem
 		trace('page', why);
 		render();
 		setTitle();
 		pageChanged = true;  // a venda da Kafra relista quando a contagem da página chegar
 		globalThis.__inventarioPlus?.syncControls?.('st');
 	}
+
+	/** Última página aberta (se foi ocultada da lista, a 1). */
+	Component.stLastPage = () => (pref.list.indexOf(pref.last) !== -1 ? pref.last : 1);
+
+	/** #232: o jogador clicou numa aba: é a desta página. */
+	Component.stTabPicked = function stTabPicked(idx) {
+		meta(cur).tab = idx;
+		save();
+	};
 
 	/**
 	 * Início da lista de um depósito (SPLIT_SEND_ITEMLIST_SET invType 2): é o servidor dizendo

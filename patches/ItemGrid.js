@@ -521,6 +521,7 @@ export function controls(ctx, bar, { sort = false } = {}) {
 /** A aba/página mudou ou um filtro mudou: a barra mostra o estado guardado. */
 export function syncControls(ctx) {
 	const c = info(ctx);
+	itemsChanged(ctx);
 	const mode = groupMode(ctx);
 	if (c.groupEl && c.groupEl.value !== mode) c.groupEl.value = mode;
 	if (c.gearEl) c.gearEl.hidden = mode !== 'level';
@@ -535,7 +536,14 @@ export function syncControls(ctx) {
 // ---------------------------------------------------------------------------
 // Diálogos (z-index >= 100, dentro da janela; Esc fecha o diálogo primeiro)
 // ---------------------------------------------------------------------------
-let dialog = null;   // { node, ctx }
+let dialog = null;   // { node, ctx, recount? }
+let recountT = 0;
+/** Os itens da janela mudaram (outra página, item novo...): o diálogo de filtros aberto reconta os afixos. */
+export function itemsChanged(ctx) {
+	if (dialog?.ctx !== ctx || !dialog.recount) return;
+	clearTimeout(recountT);
+	recountT = setTimeout(() => { if (dialog?.ctx === ctx) dialog.recount?.(); }, 80);
+}
 function onEsc(e) {
 	if (e.key !== 'Escape' || !dialog) return;
 	if (!dialog.node.isConnected) { closeDialog(); return; }   // a janela fechou com o diálogo aberto
@@ -689,16 +697,14 @@ export function openFilters(ctx) {
 	affBox.append(opts, findRow, list);
 
 	// contagem: quantos itens da janela têm cada afixo
-	const counts = new Map();
-	for (const it of c.items?.() || []) {
-		const seen = new Set();
-		for (const o of AffixRarity.affixesOf(it)) {
-			const id = Number(o.index);
-			if (seen.has(id)) continue;
-			seen.add(id);
-			counts.set(id, (counts.get(id) || 0) + 1);
+	const countAffixes = () => {
+		const out = new Map();
+		for (const it of c.items?.() || []) {
+			for (const id of new Set(AffixRarity.affixesOf(it).map(o => Number(o.index)))) out.set(id, (out.get(id) || 0) + 1);
 		}
-	}
+		return out;
+	};
+	let counts = countAffixes();
 	const names = new Map();
 	const nameOf = id => { if (!names.has(id)) names.set(id, affixName(id)); return names.get(id); };
 	function drawList() {
@@ -735,6 +741,14 @@ export function openFilters(ctx) {
 	find.addEventListener('input', drawList);
 	all.addEventListener('change', drawList);
 	drawList();
+	dialog.recount = () => {
+		const now = countAffixes();
+		if (now.size === counts.size && [...now].every(([id, n]) => counts.get(id) === n)) return;   // igual: não mexe na lista
+		counts = now;
+		const top = list.scrollTop;
+		drawList();
+		list.scrollTop = top;
+	};
 
 	const foot = el('div', 'igrid-row igrid-foot');
 	const clear = button('igrid-btn', 'Limpar filtros');
@@ -834,7 +848,7 @@ export function style(root) {
 }
 
 const ItemGrid = {
-	register, controls, syncControls, render, decorate, passes, draws, mark, activeFilters, isPlain, sortList, sortMode, groupSort,
+	register, controls, syncControls, render, decorate, passes, draws, mark, itemsChanged, activeFilters, isPlain, sortList, sortMode, groupSort,
 	groupOf, grouped, groupMode, groupKey, marketValue, wantMarket, openFilters, editBands, closeDialog, affixName, style,
 	prefs, SORT_OPTS, GROUP_OPTS, DEFAULT_BANDS,
 };

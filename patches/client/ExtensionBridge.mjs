@@ -12,6 +12,7 @@ import * as MenuButtons from './MenuButtons.mjs';
 import { installEscapeRouter, isFrontmost, pressEscape } from './EscapeRouter.mjs';
 import { installHotkeyCapture } from './HotkeyControl.mjs';
 import { installStorageShortcut } from './StorageShortcut.mjs';
+import { storageCommand } from './StorageShortcutLogic.mjs';
 import { createAccount } from './RememberLogin.mjs';
 import { createHostRoutes } from './HostRoutes.mjs';
 import { startPresence } from './DiscordPresence.mjs';
@@ -302,7 +303,7 @@ export function init() {
         getStorage: () => component('Storage'),
         visible,
         frontmost: isFrontmost,
-        open: () => serverCommand('@storage'),
+        open: () => serverCommand(storageCommand(component('Storage'))),
         inMap: () => Boolean(component('Escape')?.__active && Session.Entity),
     });
     installEscapeRouter({

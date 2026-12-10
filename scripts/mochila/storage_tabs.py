@@ -16,6 +16,8 @@ como o 8º botão (id 7) e aparece em primeiro só pelo CSS (`order: -1`).
      tipo, mantém a ordem da Kafra.
   5. Ordenação "Nível" (nível requerido, maior primeiro; empate = nome), só nas
      abas Armaduras(2)/Armas(3) — nas outras a opção some e volta para "Ordem".
+  6. Aba por página (#232): o clique avisa o StoragePages (stTabPicked) e ele põe a
+     aba da página que abre (stSetTab). `_preferences.tab` é só a aba do momento.
 Idempotente; falha alto se uma âncora mudar. Doc: ro-source/UI-PADROES.md.
 """
 import sys
@@ -140,6 +142,26 @@ def apply(root, rb):
                  "\t\t_stSortOptions();\n"
                  "\t\tif ((Component._stSort || 'default') !== 'default') requestFilter();\n",
                  "StorageCommon.js (resort on setItems)")
+        path.write_text(s, encoding="utf-8", newline="\n")
+
+    # ---- aba por página (#232) ----
+    path = base / "StorageCommon.js"
+    s = path.read_text(encoding="utf-8")
+    if "storage-tabs: pagina" not in s:
+        s = _sub(s, "\tfunction onSwitchTab(idx) {\n\t\t_preferences.tab = idx;\n",
+                 "\t// storage-tabs: pagina — aba da página que abre (StoragePages), sem contar como clique\n"
+                 "\tComponent.stSetTab = function stSetTab(idx) {\n"
+                 "\t\tif (!(idx >= 0 && idx <= 8) || _preferences.tab === idx) return;\n"
+                 "\t\t_preferences.tab = idx;\n"
+                 "\t\tconst root = Component.getRoot();\n"
+                 "\t\tif (!root) return;\n"
+                 "\t\troot.querySelectorAll('.tabs button').forEach((b, i) => b.classList.toggle('selected', i === idx));\n"
+                 "\t\t_stSortOptions();\n"
+                 "\t\tif (_list.length) requestFilter();\n"
+                 "\t};\n"
+                 "\tfunction onSwitchTab(idx) {\n\t\t_preferences.tab = idx;\n"
+                 "\t\tComponent.stTabPicked?.(idx);\n",
+                 "StorageCommon.js (aba por página)")
         path.write_text(s, encoding="utf-8", newline="\n")
 
     # ---- CSS ----
