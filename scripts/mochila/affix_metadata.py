@@ -44,6 +44,8 @@ for tier in range(1, 7):
     if 'callfunc("F_AffixBreakproofOption", .@rolled_item)' in block:
         for oid in (185, 186, 501, 502, 503, 504):
             data.setdefault(str(oid), {})[f"T{tier}"] = [0, 0]
+    if '.@OptID[3] = 505;' in block:
+        data.setdefault("505", {})[f"T{tier}"] = [0, 0]
 
 assert all(str(x) in data and all(f"T{tier}" in data[str(x)] for tier in range(1, 7)) for x in range(3, 9))
 output = APP / "patches/AffixMetadata.json"

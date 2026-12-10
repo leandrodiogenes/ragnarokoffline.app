@@ -501,7 +501,7 @@ S_Reroll:
 		if (@aw_id[.@j] < 1 || (.@mask & (1 << .@j))) continue;
 		.@id = 0;
 		for (.@tries = 0; .@tries < 200 && !.@id; .@tries++) {
-			.@candidate = callsub(S_ChestPick, .@j, .@item);
+			.@candidate = callsub(S_ChestPick, .@j, .@item, .@chest);
 			.@duplicate = 0;
 			for (.@u = 0; .@u < 5; .@u++)
 				if (@aw_goid[.@u] == .@candidate) .@duplicate = 1;
@@ -522,10 +522,12 @@ S_Reroll:
 S_ChestPick:
 	.@slot = getarg(0);
 	.@item = getarg(1);
+	.@chest = getarg(2);
 	if (.@slot >= 4) .@slot = rand(0, 3);
 	if (.@slot == 3) {
 		.@special = rand(1, 100);
 		if (.@special <= 5 && getiteminfo(.@item, ITEMINFO_EQUIPLEVELMIN) > 1) return 500;
+		if (.@chest == 6 && .@special >= 11 && .@special <= 15) return 505;
 		if (.@special >= 6 && .@special <= 10) {
 			.@breakproof = callfunc("F_AffixBreakproofOption", .@item);
 			if (.@breakproof) return .@breakproof;
@@ -542,7 +544,7 @@ S_ChestPick:
 S_ChestValue:
 	.@id = getarg(0);
 	.@tier = getarg(1);
-	if (.@id == 185 || .@id == 186 || (.@id >= 501 && .@id <= 504)) return 0;
+	if (.@id == 505 || .@id == 185 || .@id == 186 || (.@id >= 501 && .@id <= 504)) return 0;
 	if (.@id >= 3 && .@id <= 8) {
 		setarray .@lo[1], 2, 4, 5, 8, 12, 20;
 		setarray .@hi[1], 4, 6, 10, 12, 20, 30;
