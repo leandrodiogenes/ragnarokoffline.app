@@ -17,7 +17,7 @@
  *   // só a <img> do ícone
  *   box.append(ItemSlot.img(item));
  *
- *   // nível requerido (lido da descrição; 0 = não diz)
+ *   // nível requerido EFETIVO (ItemMeta, com o afixo 500; sem dado = descrição; 0 = não diz)
  *   ItemSlot.requiredLevel(item)   // ou globalThis.__itemSlot.requiredLevel(item)
  *
  * `item`: id ou objeto como o inventário guarda ({ ITID, IsIdentified, count,
@@ -38,6 +38,7 @@ import DB from 'DB/DBManager.js';
 import Client from 'Core/Client.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import { decorate, stackable } from 'UI/Components/ItemBadges/ItemBadges.js';
 
@@ -112,6 +113,8 @@ export function img(item, className = 'is-img') {
  */
 const levelCache = new Map();
 export function requiredLevel(item) {
+	const meta = ItemMeta.requiredLevel(asItem(item));  // #169: nível efetivo da cópia
+	if (meta !== null) return meta;
 	const id = asItem(item).ITID;
 	if (levelCache.has(id)) return levelCache.get(id);
 	let lv = 0;

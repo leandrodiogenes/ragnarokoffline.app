@@ -8,6 +8,10 @@
  * janela nativa nem abre. Os resultados (ZC.PC_PURCHASE_RESULT / SELL_RESULT)
  * avisam `onResult` para fechar e escrever o recibo.
  *
+ * Venda de bolso (#170) e da Kafra (#171): `openPocket('inv'|'kafra')` lista e
+ * vende pelo comando nativo @vendaui (third-party/inventario), sem NPC por perto.
+ * Na Kafra vale a página aberta; o item sai do depósito direto (peso não conta).
+ *
  * Lista moderna (estilo roclassic): a quantidade é escolhida na própria linha,
  * sem carrinho separado. Venda tem categorias, "Tudo (N)" por linha, "Marcar a
  * lista inteira" e aceita itens arrastados da mochila (ou Alt+clique direito).
@@ -72,6 +76,10 @@ let dealNAID = 0;       // NPC da última escolha Comprar/Vender (ZC.SELECT_DEAL
 let shopNAID = 0;       // NPC da loja aberta (0 = não dá para recarregar)
 let reopening = 0;      // timer: esperando a lista nova depois de comprar/vender
 let showLocked = false; // venda: mostrar os travados (apagados, sem venda)
+let via = 'npc';        // 'npc' (pacote da loja) | 'inv' (bolso) | 'kafra' (#170/#171)
+let ask = null;         // transporte do @vendaui (ExtensionBridge)
+let pocketBusy = false;
+let pocketSid = -1;      // depósito da lista (o servidor recusa se a página trocou)
 
 const root = () => LojaWindow.getRoot();
 const $ = s => root()?.querySelector(s);
@@ -96,6 +104,8 @@ function isStackable(type) {
 
 /** Peso do item (em décimos, como o Session) lido da descrição; 0 se não achar. */
 function weightOf(id) {
+	const mw = globalThis.__itemMeta?.weight?.(id);  // #169: tabela do servidor
+	if (mw != null) return Math.round(mw * 10);
 	const info = DB.getItemInfo(id);
 	const raw = info?.identifiedDescriptionName;
 	const text = (Array.isArray(raw) ? raw.join('\n') : String(raw || '')).replace(/\^[0-9a-fA-F]{6}/g, '');
@@ -145,12 +155,12 @@ function say(text, error) {
 function open(newMode, list) {
 	// recarga depois de comprar/vender: mantém categoria, busca e rolagem
 	const refresh = !!reopening && LojaWindow.__active && newMode === mode;
-	clearTimeout(reopening);
+	if (reopening > 0) clearTimeout(reopening);
 	reopening = 0;
 	const scroll = refresh ? $('.lw-list')?.scrollTop || 0 : 0;
 	if (!refresh) {
 		// NPC desta loja (só se veio da escolha Comprar/Vender; callshop direto não tem)
-		shopNAID = dealNAID;
+		shopNAID = via === 'npc' ? dealNAID : 0;
 		cat = 'all';
 		showLocked = false;
 	}
@@ -161,7 +171,8 @@ function open(newMode, list) {
 	closeSent = false;
 	rows = list;
 	refreshMarks();
-	$('.lw-title').textContent = mode === 'sell' ? 'Vender itens' : 'Loja';
+	$('.lw-title').textContent = mode !== 'sell' ? 'Loja'
+		: via === 'kafra' ? `Vender da Kafra${kafraPageName()}` : via === 'inv' ? 'Vender itens (bolso)' : 'Vender itens';
 	$('.lw-go').textContent = mode === 'sell' ? 'Vender' : 'Comprar';
 	if (!refresh) $('.lw-search').value = '';
 	root().querySelectorAll('[data-mode]').forEach(n => { n.hidden = n.dataset.mode !== mode; });
@@ -180,6 +191,7 @@ LojaWindow.setDealNAID = function (id) { dealNAID = id || 0; };
 
 LojaWindow.openBuy = function (itemList) {
 	if (!prefs.enabled) return false;
+	via = 'npc';
 	const list = (itemList || []).map((x, i) => {
 		const item = { ITID: x.ITID, IsIdentified: 1, count: 1, type: x.type };
 		const price = x.discountprice || x.price;
@@ -194,6 +206,7 @@ LojaWindow.openBuy = function (itemList) {
 
 LojaWindow.openSell = function (itemList) {
 	if (!prefs.enabled) return false;
+	via = 'npc';
 	// mesma regra do NpcStore: com a trava de venda da aba Fav ligada, os
 	// favoritos nem aparecem
 	const v0 = UIManager.getComponent('Inventory')?.name === 'InventoryV0';
@@ -209,6 +222,73 @@ LojaWindow.openSell = function (itemList) {
 		});
 	});
 	return open('sell', list);
+};
+
+// ---------------------------------------------------------------------------
+// Venda de bolso (#170) e da Kafra (#171): @vendaui
+// ---------------------------------------------------------------------------
+function storageUI() { return UIManager.getComponent('Storage'); }
+function kafraPageName() {
+	try {
+		const pages = storageUI()?.stPages?.();
+		const page = pages?.list?.find(x => x.id === pages.cur);
+		return page ? ` — ${page.name}` : '';
+	} catch (_e) { return ''; }
+}
+async function pocketRequest(line) {
+	if (!ask) throw Error('Servidor indisponível (feche e abra o jogo depois de instalar).');
+	const text = String(await ask('vendaui', line, 15000)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1) || '0');
+}
+
+/** Abre a venda sem NPC: 'inv' = mochila (bolso), 'kafra' = página aberta da Kafra. */
+LojaWindow.openPocket = async function (src = 'inv', refresh = false) {
+	if (pocketBusy) return false;
+	if (src === 'kafra' && !storageUI()?.__active) { say('Abra a Kafra para vender os itens dela.', true); return false; }
+	pocketBusy = true;
+	try {
+		if (!refresh && this.__active && via === 'npc') this.remove();
+		const data = await pocketRequest(`lista ${src}`);
+		const v0 = UIManager.getComponent('Inventory')?.name === 'InventoryV0';
+		const list = [];
+		(data.it || []).forEach(([index, price, itid, amount, ident, refine, c1, c2, c3, c4, base], i) => {
+			// a janela da Kafra/Mochila tem o item completo (afixos, tipo); sem ela, monta pelo servidor
+			let it = src === 'kafra' ? storageUI()?.getItemByIndex?.(index) : Inventory.getItemByIndex(index);
+			if (!it || (itid && it.ITID !== itid)) {
+				if (!itid) return;
+				it = { index, ITID: itid, count: amount || 1, IsIdentified: ident, RefiningLevel: refine,
+					slot: { card1: c1, card2: c2, card3: c3, card4: c4 }, type: DB.getItemInfo(itid)?.type };
+			}
+			if (src === 'inv' && !v0 && Inventory.npcsalelock && it.PlaceETCTab >= 1) return;
+			list.push({
+				key: `${src}${index}`, index, order: i, item: it, price, base: base || price,
+				max: it.count || 1, have: it.count || 1, weight: src === 'kafra' ? 0 : weightOf(it.ITID),
+				cat: catOf(it.type), qty: 0, valuable: valuableReason(it), stackable: true
+			});
+		});
+		via = src;
+		pocketSid = Number(data.sid ?? -1);
+		if (!list.length) {
+			say(data.seen
+				? `Venda: nenhum dos ${data.seen} itens ${src === 'kafra' ? 'desta página' : 'da mochila'} pode ser vendido ao NPC.`
+				: `Venda: o servidor não viu itens (${src}, flag ${data.flag}, depósito ${data.sid}, página carregada ${data.pid} com ${data.pamount} itens).`, !data.seen);
+		}
+		if (refresh) reopening = reopening || -1;  // open() mantém busca, categoria e rolagem
+		return open('sell', list);
+	} catch (e) {
+		say(`Venda: ${e.message}`, true);
+		return false;
+	} finally {
+		pocketBusy = false;
+	}
+};
+LojaWindow.setTransport = fn => { ask = fn; };
+/** StoragePages avisa a troca de página: a venda da Kafra aberta passa a listar a página nova. */
+LojaWindow.onStoragePage = function () {
+	if (!this.__active || via !== 'kafra' || mode !== 'sell') return;
+	clearTimeout(this._pageT);
+	this._pageT = setTimeout(() => { if (this.__active && via === 'kafra' && storageUI()?.__active) this.openPocket('kafra', false); }, 150);
 };
 
 LojaWindow.setEnabled = function (on) {
@@ -319,7 +399,7 @@ function drawRows() {
 	ItemTooltip.hide();
 	const shown = visible();
 	if (!rows.length) {
-		list.append(el('div', 'lw-empty', mode === 'sell' ? 'Nada na mochila que esta loja compre.' : 'Esta loja não tem itens.'));
+		list.append(el('div', 'lw-empty', mode === 'sell' ? (via === 'kafra' ? 'Nada nesta página da Kafra que o NPC compre.' : 'Nada na mochila que esta loja compre.') : 'Esta loja não tem itens.'));
 		return;
 	}
 	if (!shown.length) {
@@ -577,6 +657,7 @@ function submit() {
 	disarm();
 	const picked = rows.filter(r => r.qty > 0);
 	if (!picked.length) return;
+	if (via !== 'npc') { submitPocket(picked, t); return; }
 	let pkt;
 	if (mode === 'sell') {
 		pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
@@ -589,6 +670,23 @@ function submit() {
 	go.disabled = true;
 	go.textContent = 'Enviando…';
 	Network.sendPacket(pkt);
+}
+
+async function submitPocket(picked, t) {
+	const go = $('.lw-go');
+	go.disabled = true;
+	go.textContent = 'Enviando…';
+	const src = via;
+	try {
+		const r = await pocketRequest(`vender ${src} ${pocketSid} ${picked.map(x => `${x.index}:${x.qty}:${x.item.ITID}`).join(',')}`);
+		say(`Vendeu ${fmt(r.q)} ${r.q === 1 ? 'item' : 'itens'} por ${fmt(r.z)} z${src === 'kafra' ? ' (da Kafra)' : ''}.`);
+	} catch (e) {
+		const what = $('.lw-sum-what');
+		if (what) { what.textContent = e.message; what.classList.add('error'); }
+		say(`Venda: ${e.message}`, true);
+	}
+	// a lista do servidor muda (itens vendidos, quantidades): pede de novo
+	if (LojaWindow.__active && via === src) await LojaWindow.openPocket(src, true);
 }
 
 /** Chamado pelo onBuyResult/onSellResult do Store.js (patch do loja.py). */
@@ -624,6 +722,7 @@ LojaWindow.onResult = function (kind, result) {
 function sendClose() {
 	if (closeSent) return;
 	closeSent = true;
+	if (via !== 'npc') return;  // bolso/Kafra: não há trato com NPC aberto
 	let pkt;
 	if (PACKETVER.value < 20131223) pkt = mode === 'sell' ? new PACKET.CZ.PC_SELL_ITEMLIST() : new PACKET.CZ.PC_PURCHASE_ITEMLIST();
 	else pkt = new PACKET.CZ.NPC_TRADE_QUIT();
@@ -633,8 +732,14 @@ function sendClose() {
 // ---------------------------------------------------------------------------
 // Mochila -> loja (arrastar ou Alt+clique direito)
 // ---------------------------------------------------------------------------
-function takeFromInventory(index) {
+function takeFromInventory(index, from = 'Inventory') {
 	if (mode !== 'sell') return false;
+	if ((via === 'kafra') !== (from === 'Storage')) {
+		const what = $('.lw-sum-what');
+		what.textContent = via === 'kafra' ? 'Esta venda é dos itens da Kafra aberta.' : 'Esta venda é dos itens da mochila.';
+		what.classList.add('error');
+		return true;
+	}
 	const r = rows.find(x => x.index === Number(index));
 	if (!r || r.mark === 'lock') {
 		const what = $('.lw-sum-what');
@@ -658,6 +763,11 @@ function takeFromInventory(index) {
 LojaWindow.inventoryTransferPriority = InventoryItemTransferPriority.NPC_STORE;
 /** Menu do item: a loja está aberta no modo venda (aceita item da mochila). */
 LojaWindow.canReceive = function () { return !!this.__active && mode === 'sell'; };
+/** Kafra (Alt/Ctrl+botão direito): na venda da Kafra, marca a pilha em vez de retirar. */
+LojaWindow.receiveStorageItemStack = function (item) {
+	if (!item || !this.__active || mode !== 'sell' || via !== 'kafra') return false;
+	return takeFromInventory(item.index, 'Storage');
+};
 LojaWindow.receiveInventoryItemStack = function (item) {
 	return item && this.__active && mode === 'sell' ? takeFromInventory(item.index) : false;
 };
@@ -668,7 +778,7 @@ function onDrop(event) {
 	$('.lw-list').classList.remove('dropping');
 	let data;
 	try { data = JSON.parse(event.dataTransfer.getData('Text')); } catch (e) { return; }
-	if (data?.type === 'item' && data.from === 'Inventory') takeFromInventory(data.index);
+	if (data?.type === 'item' && (data.from === 'Inventory' || data.from === 'Storage')) takeFromInventory(data.index ?? data.data?.index, data.from);
 }
 
 // ---------------------------------------------------------------------------

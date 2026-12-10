@@ -35,6 +35,7 @@ import Client from 'Core/Client.js';
 import css from './ItemTooltip.css?raw';
 import { tierOf, nameOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
+import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 
 let host = null;
 let box = null;
@@ -248,7 +249,8 @@ function header(item) {
 function body(item) {
 	const inf = info(item);
 	if (!inf) return null;
-	const { effect, stats } = description(item, inf);
+	const { effect, stats: parsed } = description(item, inf);
+	const stats = metaStats(item, parsed);
 	const wrap = el('div', 'body');
 	const eff = effect.map(blockHtml).filter(Boolean);
 	if (eff.length) {
@@ -267,6 +269,25 @@ function body(item) {
 		wrap.append(s);
 	}
 	return wrap.childNodes.length ? wrap : null;
+}
+
+// #169: Tipo, Posição, Peso, Nível necessário e Quem equipa vêm do item_db do
+// servidor (ItemMeta), não da descrição. O nível é o EFETIVO da cópia (afixo 500).
+const META_LABELS = new Set(['Tipo', 'Posição', 'Peso', 'Nível necessário', 'Quem equipa']);
+function metaStats(item, parsed) {
+	const m = ItemMeta.get(item);
+	if (!m) return parsed;
+	const rest = parsed.filter(([label]) => !META_LABELS.has(label));
+	const head = [['Tipo', ItemMeta.typeText(item)]];
+	const tail = [['Peso', (Math.round(m.weight * 10) / 10).toLocaleString('pt-BR')]];
+	if (m.equip) {
+		const base = ItemMeta.requiredBase(item), lv = ItemMeta.requiredLevel(item);
+		if (lv) tail.push(['Nível necessário', lv !== base ? `${lv} (base ${base}, −${base - lv} pelo afixo)` : String(lv)]);
+		if (m.elvMax) tail.push(['Nível máximo', String(m.elvMax)]);
+		const who = ItemMeta.jobsText(item);
+		if (who) tail.push(['Quem equipa', who]);
+	}
+	return [...head, ...rest, ...tail];
 }
 
 function cards(item) {
@@ -511,23 +532,25 @@ function market(item, options) {
 		wrap.append(r);
 	};
 	const m = hit?.data;
+	// #169: o preço do NPC vem da tabela (sem esperar o servidor); sem dado, do Mercado
+	const npc = ItemMeta.known(item) ? `${fmt(ItemMeta.sellPrice(item))} Zeny` : null;
 	if (!hit) {
 		row('Preço base', '…', 'wait');
 		row('Variação', '…', 'wait');
 		row('Estoque', '…', 'wait');
-		row('NPC paga', '…', 'wait');
+		row('NPC paga', npc || '…', npc ? '' : 'wait');
 	} else if (!m || !m.P) {
 		row('Preço base', '-');
 		row('Variação', '-');
 		wrap.append(el('div', 'mrow wait', 'Não negociado no mercado'));
-		row('NPC paga', m ? `${fmt(m.npc)} Zeny` : '-');
+		row('NPC paga', npc || (m ? `${fmt(m.npc)} Zeny` : '-'));
 	} else {
 		row('Preço base', `${fmt(m.P)} Zeny`);
 		const v = m.idx ? (m.idx - 1000) / 10 : 0;
 		if (Math.abs(v) >= 0.1) row('Variação', `${v > 0 ? '▲ +' : '▼ -'}${Math.abs(v).toFixed(v >= 10 || v <= -10 ? 0 : 1)}%`, v > 0 ? 'up' : 'down');
 		else row('Variação', '-');
 		row('Estoque', fmt(m.stock));
-		row('NPC paga', `${fmt(m.npc)} Zeny`);
+		row('NPC paga', npc || `${fmt(m.npc)} Zeny`);
 	}
 	// a nota não depende da resposta: aparece já na consulta (mesma altura)
 	if (item.RefiningLevel || (item.slot?.card1 && ![0x00ff, 0x00fe, 0xff00].includes(item.slot.card1))) {

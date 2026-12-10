@@ -1,0 +1,332 @@
+/**
+ * UI/Components/ItemMeta/ItemMeta.js — dados de item que o client não tem (#169).
+ *
+ * Fonte única para preço de venda ao NPC, peso, nível requerido (com o afixo
+ * 500 de redução), posição, tipo e quem equipa. Tabela gerada do item_db do
+ * servidor por scripts/mochila/item_meta_gen.py (patches/ItemMeta.json).
+ * Item fora da tabela devolve null/0 e quem chama usa o que tinha antes
+ * (texto da descrição).
+ *
+ *   import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';   // ou globalThis.__itemMeta
+ *   ItemMeta.sellPrice(item)       // zeny por unidade (0 = NPC não compra)
+ *   ItemMeta.weight(item)          // peso por unidade (já dividido por 10)
+ *   ItemMeta.requiredLevel(item)   // nível efetivo desta cópia (afixo 500 aplicado)
+ *   ItemMeta.canEquipNow(item)     // classe, nível, sexo do personagem logado
+ *   ItemMeta.canEquipLater(item)   // classe atual ou futura, nível qualquer
+ *   ItemMeta.families(item)        // famílias de classe que equipam (para agrupar)
+ *
+ * Regra de classe = a do rAthena renewal (pc_job_can_use_item + pc_isItemClass).
+ */
+import Session from 'Engine/SessionStorage.js';
+import META from './ItemMeta.json';
+
+const TYPES = META.types;
+const T = name => TYPES.indexOf(name);
+const EQUIP = new Set(['Armor', 'Weapon', 'Ammo', 'Shadowgear', 'Petarmor'].map(T));
+const J = META.jobl, IJ = META.itemj, M = META.mapid;
+const B21 = J['2_1'], B22 = J['2_2'];
+
+/** Linha crua da tabela ou null. */
+function row(itid) { return META.i[String(itid)] || null; }
+const idOf = item => (item && typeof item === 'object' ? item.ITID : Number(item)) || 0;
+
+/** Dados do item (id ou item) ou null. */
+export function get(item) {
+	const r = row(idOf(item));
+	if (!r) return null;
+	const equip = EQUIP.has(r[2]);
+	const out = {
+		sell: r[0], weight: r[1] / 10, type: TYPES[r[2]], subtype: r[3] >= 0 ? META.subtypes[r[3]] : '',
+		equip, noSell: !!(r[9] & 1),
+	};
+	if (r.length > 4) {
+		out.elvMin = r[4]; out.elvMax = r[5];
+		out.loc = META.loc.filter((_n, i) => r[6] & (1 << i));
+		out.set = r[7] >= 0 ? META.sets[r[7]] : null;
+		out.gender = r[8];
+	}
+	return out;
+}
+
+/** Zeny pago pelo NPC por unidade (sem Overcharge); 0 se não compra ou sem dado. */
+export function sellPrice(item) {
+	const r = row(idOf(item));
+	return r && !(r[9] & 1) ? r[0] : 0;
+}
+/** true quando o item está na tabela (dá para confiar no preço 0). */
+export function known(item) { return !!row(idOf(item)); }
+
+/** Peso por unidade, ou null sem dado. */
+export function weight(item) {
+	const r = row(idOf(item));
+	return r ? r[1] / 10 : null;
+}
+
+/** Nível base requerido do item, sem afixo (0 = não exige; null = sem dado). */
+export function requiredBase(item) {
+	const r = row(idOf(item));
+	if (!r) return null;
+	return r.length > 4 ? r[4] : 0;
+}
+
+/** Redução de nível do afixo 500 nesta cópia (0 se não tem). */
+export function levelReduction(item) {
+	const o = item && typeof item === 'object' ? item.Options : null;
+	if (!o) return 0;
+	for (let k = 0; k < o.length; k++) {
+		if (o[k] && Number(o[k].index) === 500 && Number(o[k].value) > 0) return Number(o[k].value);
+	}
+	return 0;
+}
+
+/**
+ * Nível efetivo desta cópia: igual ao pc_isequip do fork (máximo entre 1 e
+ * base − redução, só se o item exige nível). null = sem dado.
+ */
+export function requiredLevel(item) {
+	const base = requiredBase(item);
+	if (base === null) return null;
+	if (!base) return 0;
+	const red = levelReduction(item);
+	return red ? (red >= base ? 1 : base - red) : base;
+}
+
+// ---------------------------------------------------------------------------
+// Classes
+// ---------------------------------------------------------------------------
+function jobCanUse(set, cls) {
+	const job = 1 << (cls & 0xff);
+	const index = (cls & B21) ? 1 : (cls & B22) ? 2 : 0;
+	return (set[index] & job) !== 0;
+}
+function itemClass(upper, cls) {
+	const U = J.UPPER, BB = J.BABY, TH = J.THIRD, F = J.FOURTH;
+	if ((upper & IJ.NORMAL) && !(cls & (U | BB | TH | F))) return true;
+	if ((upper & IJ.UPPER) && (cls & U) && !(cls & TH)) return true;
+	if ((upper & IJ.BABY) && (cls & BB) && !(cls & TH)) return true;
+	if ((upper & IJ.THIRD) && (cls & TH) && !(cls & (U | BB)) && !(cls & F)) return true;
+	if ((upper & IJ.THIRD_UPPER) && (cls & TH) && (cls & U) && !(cls & F)) return true;
+	if ((upper & IJ.THIRD_BABY) && (cls & TH) && (cls & BB) && !(cls & F)) return true;
+	if ((upper & IJ.FOURTH) && (cls & F)) return true;
+	return false;
+}
+/** A classe (mapid do rAthena) pode equipar o conjunto do item? */
+function classOk(set, cls) { return !!set && jobCanUse(set, cls) && itemClass(set[3], cls); }
+
+/** Personagem logado: { mapid, level, sex } ou null. */
+export function player() {
+	const e = Session.Entity;
+	if (!e) return null;
+	const job = e._job ?? e.job;
+	const mapid = META.jobs[String(job)];
+	if (mapid === undefined) return null;
+	return { mapid, level: e.clevel || 0, sex: e.sex };
+}
+
+const ODD = new Set(['WEDDING', 'XMAS', 'SUMMER', 'HANBOK', 'OKTOBERFEST', 'SUMMER2', 'GANGSI'].map(n => M[n]).filter(v => v !== undefined));
+const ALL_CLASSES = [...new Set(Object.values(META.jobs))].filter(m => !ODD.has(m & 0xff));
+const tier = m => (m & J.FOURTH) ? 4 : (m & J.THIRD) ? 3 : (m & (B21 | B22)) ? 2 : ((m & 0xff) === M.NOVICE ? 0 : 1);
+
+/** `t` é a classe atual ou uma evolução possível a partir de `cur`? */
+function reachable(cur, t) {
+	if (cur === t) return true;
+	const baby = J.BABY, up = J.UPPER;
+	if (!!(cur & baby) !== !!(t & baby)) return false;
+	if ((cur & 0xff) !== (t & 0xff) && tier(cur) !== 0) return false;
+	const rebirth = (t & up) && !(cur & up) && !(cur & baby);
+	if ((cur & up) && !(t & up) && !(t & J.FOURTH)) return false;
+	const cb = cur & (B21 | B22), tb = t & (B21 | B22);
+	if (cb && tb && cb !== tb) return false;
+	if (cb && !tb && !rebirth) return false;
+	if (tier(t) < tier(cur)) return !!rebirth;
+	if (tier(t) === tier(cur)) return !!rebirth;
+	return true;
+}
+let futureCache = { key: -1, list: [] };
+function futureClasses(cur) {
+	if (futureCache.key !== cur) futureCache = { key: cur, list: ALL_CLASSES.filter(t => reachable(cur, t)) };
+	return futureCache.list;
+}
+
+/** Equipamento? (só eles têm regra de classe) */
+export function isEquip(item) {
+	const r = row(idOf(item));
+	return !!r && EQUIP.has(r[2]);
+}
+
+/** O personagem pode equipar agora? null = não é equipamento ou sem dado. */
+export function canEquipNow(item) {
+	const r = row(idOf(item));
+	if (!r || !EQUIP.has(r[2]) || r.length <= 4) return null;
+	const p = player();
+	if (!p) return null;
+	if (r[8] !== 2 && p.sex !== r[8]) return false;
+	if (!classOk(META.sets[r[7]], p.mapid)) return false;
+	const lv = requiredLevel(item);
+	if (lv && p.level < lv) return false;
+	if (r[5] && p.level > r[5]) return false;
+	return true;
+}
+
+/** Pode equipar agora ou depois de evoluir (classe futura, nível qualquer)? */
+export function canEquipLater(item) {
+	const r = row(idOf(item));
+	if (!r || !EQUIP.has(r[2]) || r.length <= 4) return null;
+	const p = player();
+	if (!p) return null;
+	if (r[8] !== 2 && p.sex !== r[8]) return false;
+	if (r[5] && p.level > r[5]) return false;
+	const set = META.sets[r[7]];
+	return futureClasses(p.mapid).some(c => classOk(set, c));
+}
+
+// ---------------------------------------------------------------------------
+// Famílias (agrupar por classe, "Quem equipa")
+// ---------------------------------------------------------------------------
+/** key, nome, bit da família e em qual índice do class_base ela aparece. */
+export const FAMILIES = [
+	['SWORDMAN', 'Espadachim'], ['MAGE', 'Mago'], ['ARCHER', 'Arqueiro'], ['ACOLYTE', 'Noviço'],
+	['MERCHANT', 'Mercador'], ['THIEF', 'Gatuno'], ['TAEKWON', 'Taekwon'], ['NINJA', 'Ninja'],
+	['GUNSLINGER', 'Justiceiro'], ['SUMMONER', 'Invocador'], ['DRUID', 'Druida'],
+	['NOVICE', 'Aprendiz'], ['SUPER_NOVICE', 'Superaprendiz'],
+].filter(([k]) => M[k] !== undefined).map(([key, name]) => ({ key, name, mapid: M[key] }));
+const MAIN = FAMILIES.filter(f => f.key !== 'NOVICE' && f.key !== 'SUPER_NOVICE' && f.key !== 'DRUID');
+
+function famOk(set, f) {
+	const bit = 1 << (f.mapid & 0xff);
+	if (f.key === 'NOVICE') return (set[0] & bit) !== 0;
+	if (f.key === 'SUPER_NOVICE') return (set[1] & bit) !== 0;
+	return ((set[0] | set[1] | set[2]) & bit) !== 0;
+}
+
+/** Família do personagem logado (key) ou ''. */
+export function playerFamily() {
+	const p = player();
+	if (!p) return '';
+	const fam = p.mapid & 0xff;
+	if (fam === (M.NOVICE & 0xff)) return (p.mapid & B21) ? 'SUPER_NOVICE' : 'NOVICE';
+	return FAMILIES.find(f => (f.mapid & 0xff) === fam)?.key || '';
+}
+
+/**
+ * Famílias que equipam o item: { all: true } quando serve a todas as
+ * famílias principais (Aprendiz/Superaprendiz não contam), senão
+ * { all: false, list: [keys] }. null = não é equipamento ou sem dado.
+ */
+export function families(item) {
+	const r = row(idOf(item));
+	if (!r || !EQUIP.has(r[2]) || r.length <= 4) return null;
+	const set = META.sets[r[7]];
+	const list = FAMILIES.filter(f => famOk(set, f)).map(f => f.key);
+	const all = MAIN.every(f => list.includes(f.key));
+	return { all, list };
+}
+export const familyName = key => FAMILIES.find(f => f.key === key)?.name || key;
+
+// segunda classe de cada família (rótulo do "Quem equipa" quando só parte da família serve)
+const SECOND = {
+	KNIGHT: 'Cavaleiro', CRUSADER: 'Templário', WIZARD: 'Bruxo', SAGE: 'Sábio', HUNTER: 'Caçador',
+	BARDDANCER: 'Bardo/Odalisca', PRIEST: 'Sacerdote', MONK: 'Monge', BLACKSMITH: 'Ferreiro', ALCHEMIST: 'Alquimista',
+	ASSASSIN: 'Mercenário', ROGUE: 'Arruaceiro', STAR_GLADIATOR: 'Mestre Taekwon', SOUL_LINKER: 'Espiritualista',
+	REBELLION: 'Insurgente', KAGEROUOBORO: 'Kagerou/Oboro', SPIRIT_HANDLER: 'Mestre Espiritual',
+};
+const UPPER_TXT = [['NORMAL', 'normais'], ['UPPER', 'transcendentais'], ['BABY', 'bebês'], ['THIRD', '3ª classe'],
+	['THIRD_UPPER', '3ª trans.'], ['THIRD_BABY', '3ª bebê'], ['FOURTH', '4ª classe']];
+
+/** Texto "Quem equipa" (pt-BR) ou null. */
+export function jobsText(item) {
+	const r = row(idOf(item));
+	if (!r || !EQUIP.has(r[2]) || r.length <= 4) return null;
+	const set = META.sets[r[7]];
+	const fams = families(item);
+	let text;
+	if (fams.all) {
+		const noNovice = !fams.list.includes('NOVICE');
+		text = noNovice ? 'Todas as classes, exceto Aprendiz' : 'Todas as classes';
+	} else if (!fams.list.length) {
+		text = 'Nenhuma classe';
+	} else {
+		const parts = [];
+		for (const key of fams.list) {
+			const f = FAMILIES.find(x => x.key === key);
+			if (key === 'NOVICE' || key === 'SUPER_NOVICE') { parts.push(f.name); continue; }
+			const bit = 1 << (f.mapid & 0xff);
+			const has = [set[0] & bit, set[1] & bit, set[2] & bit].map(Boolean);
+			if (has[0] && (has[1] || !secondName(f, 1)) && (has[2] || !secondName(f, 2))) { parts.push(f.name); continue; }
+			const names = [];
+			if (has[0]) names.push(f.name);
+			if (has[1] && secondName(f, 1)) names.push(secondName(f, 1));
+			if (has[2] && secondName(f, 2)) names.push(secondName(f, 2));
+			parts.push(...names);
+		}
+		text = parts.join(', ');
+	}
+	const up = set[3];
+	if ((up & IJ.ALL) !== IJ.ALL) {
+		const only = UPPER_TXT.filter(([k]) => up & IJ[k]).map(([, t]) => t);
+		text += only.length ? ` (só ${only.join(', ')})` : ' (nenhuma)';
+	}
+	if (r[8] !== 2) text += r[8] === 0 ? ' · só feminino' : ' · só masculino';
+	return text;
+}
+function secondName(f, branch) {
+	const want = (f.mapid & 0xff) | (branch === 1 ? B21 : B22);
+	const key = Object.keys(M).find(k => M[k] === want);
+	return key ? SECOND[key] || null : null;
+}
+
+const LOC_TXT = {
+	Head_Top: 'Topo', Head_Mid: 'Meio', Head_Low: 'Baixo', Armor: 'Armadura', Right_Hand: 'Mão direita',
+	Left_Hand: 'Escudo', Both_Hand: 'Duas mãos', Garment: 'Capa', Shoes: 'Calçado', Right_Accessory: 'Acessório',
+	Left_Accessory: 'Acessório', Both_Accessory: 'Acessório', Ammo: 'Munição',
+	Costume_Head_Top: 'Visual topo', Costume_Head_Mid: 'Visual meio', Costume_Head_Low: 'Visual baixo', Costume_Garment: 'Visual capa',
+	Shadow_Armor: 'Sombra armadura', Shadow_Weapon: 'Sombra arma', Shadow_Shield: 'Sombra escudo', Shadow_Shoes: 'Sombra calçado',
+	Shadow_Right_Accessory: 'Sombra acessório', Shadow_Left_Accessory: 'Sombra acessório',
+};
+/** Posições do equipamento em pt-BR (sem repetir) ou []. */
+export function locations(item) {
+	const m = get(item);
+	if (!m?.loc) return [];
+	return [...new Set(m.loc.map(n => LOC_TXT[n] || n))];
+}
+
+const TYPE_TXT = {
+	Healing: 'Cura', Usable: 'Usável', Etc: 'Diversos', Armor: 'Armadura', Weapon: 'Arma', Card: 'Carta',
+	Petegg: 'Ovo de mascote', Petarmor: 'Acessório de mascote', Ammo: 'Munição', Delayconsume: 'Usável',
+	Shadowgear: 'Equipamento sombrio', Cash: 'Cash',
+};
+const SUB_TXT = {
+	'1hSword': 'Espada', '2hSword': 'Espada de duas mãos', Dagger: 'Adaga', Katar: 'Katar', '1hAxe': 'Machado',
+	'2hAxe': 'Machado de duas mãos', Huuma: 'Shuriken Huuma', Mace: 'Maça', '1hSpear': 'Lança', '2hSpear': 'Lança de duas mãos',
+	'2hStaff': 'Cajado de duas mãos', Staff: 'Cajado', Book: 'Livro', Bow: 'Arco', Knuckle: 'Soqueira', Musical: 'Instrumento',
+	Whip: 'Chicote', Revolver: 'Revólver', Rifle: 'Rifle', Shotgun: 'Escopeta', Gatling: 'Metralhadora', Grenade: 'Lança-granadas',
+	Arrow: 'Flecha', Bullet: 'Bala', Shell: 'Cartucho', Shuriken: 'Shuriken', Kunai: 'Kunai', Throwweapon: 'Arremesso',
+	Cannonball: 'Bala de canhão', CannonBall: 'Bala de canhão', Enchant: 'Encantamento', Card: 'Carta',
+};
+/** Tipo legível: "Arma · Adaga", "Armadura · Topo", "Carta"... ou ''. */
+export function typeText(item) {
+	const m = get(item);
+	if (!m) return '';
+	const base = TYPE_TXT[m.type] || m.type;
+	if (m.type === 'Weapon' || m.type === 'Ammo') return m.subtype ? `${base} · ${SUB_TXT[m.subtype] || m.subtype}` : base;
+	if (m.type === 'Armor' || m.type === 'Shadowgear') {
+		const l = locations(item).filter(x => x !== base);
+		return l.length ? `${base} · ${l.join(', ')}` : base;
+	}
+	return base;
+}
+
+/** Faixa de nível de um equipamento pelo nível efetivo: índice em `bands` ([{name,min,max}]) ou -1. */
+export function bandOf(item, bands) {
+	const lv = requiredLevel(item);
+	if (lv === null) return -1;
+	const v = lv || 1;
+	return bands.findIndex(b => v >= b.min && (!b.max || v <= b.max));
+}
+
+const ItemMeta = {
+	get, known, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, typeText, bandOf,
+};
+globalThis.__itemMeta = ItemMeta;
+export default ItemMeta;

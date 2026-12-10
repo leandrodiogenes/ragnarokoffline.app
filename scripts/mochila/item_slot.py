@@ -18,6 +18,11 @@ def apply(root, rb):
     shutil.copyfile(root / "patches" / "AffixRarity.js", dst / "AffixRarity.js")
     shutil.copyfile(root / "patches" / "AffixMetadata.json", dst / "AffixMetadata.json")
 
+    dst = rb / "src/UI/Components/ItemMeta"  # #169: preço/peso/nível/classes do item_db
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "patches" / "ItemMeta.js", dst / "ItemMeta.js")
+    shutil.copyfile(root / "patches" / "ItemMeta.json", dst / "ItemMeta.json")
+
     dst = rb / "src/UI/Components/ItemSlot"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches" / "ItemSlot.js", dst / "ItemSlot.js")
@@ -25,4 +30,4 @@ def apply(root, rb):
     dst = rb / "src/UI/Components/DropChance"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches" / "DropChance.js", dst / "DropChance.js")
-    print("installed AffixRarity + ItemSlot + DropChance")
+    print("installed AffixRarity + ItemMeta + ItemSlot + DropChance")

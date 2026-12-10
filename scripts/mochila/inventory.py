@@ -207,6 +207,8 @@ def apply(root, rb):
             "\tfunction _invUnitWeight(item) {\n"
             "\t\tif (item.ITID in _invWeightCache) { return _invWeightCache[item.ITID]; }\n"
             "\t\tlet w = 0;\n"
+            "\t\tconst _mw = globalThis.__itemMeta?.weight?.(item); // #169: tabela do servidor\n"
+            "\t\tif (_mw != null) { _invWeightCache[item.ITID] = _mw; return _mw; }\n"
             "\t\ttry {\n"
             "\t\t\tconst it = DB.getItemInfo(item.ITID);\n"
             "\t\t\tlet d = it.identifiedDescriptionName || it.unidentifiedDescriptionName || '';\n"

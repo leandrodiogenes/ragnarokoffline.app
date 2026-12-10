@@ -12,6 +12,15 @@
  * momento, o engine fecha antes (não mistura itens). Sem esse pacote, ao abrir: página pedida
  * pelo clique, senão 1. Eventos recentes ficam em localStorage 'StoragePagesDebug'.
  *
+ * Arrastar para o botão de uma página (#60): item da Kafra vai para aquela página (retira →
+ * troca → guarda → volta); item da Mochila é guardado nela (troca → guarda → volta). Pilha
+ * inteira; Shift ao soltar pede a quantidade. Os pedidos entram numa fila (`enqueue`), então
+ * dá para arrastar vários seguidos. A fila também serve ao "Guardar repetidos" (#174).
+ *
+ * Índice das páginas (#174): a cada contagem da página aberta, guarda {ITID: qtd} dela em
+ * Preferences 'StoragePagesIndex' (por conta). `stIndex()` devolve o índice e
+ * `stReindex()` visita as páginas visíveis em sequência para atualizar tudo.
+ *
  * Ligado pelo scripts/mochila/storage.py (StorageCommon.js + Engine/MapEngine/Storage.js).
  */
 import Client from 'Core/Client.js';
@@ -22,6 +31,8 @@ import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import AutoStoreWindow from 'UI/Components/AutoSellWindow/AutoStoreWindow.js';
 import { runNow } from 'UI/Components/AutoSellWindow/AutoStorePane.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
+import InputBox from 'UI/Components/InputBox/InputBox.js';
+import Session from 'Engine/SessionStorage.js';
 
 export const MAX_PAGES = 20;
 const COLORS = ['#2f66c8', '#2e9b6a', '#c8792f', '#a24fc4', '#c83f5b', '#3a9fb0', '#7d8a2e', '#6b7385'];
@@ -291,6 +302,30 @@ export function installPages(Component) {
 			const row = e.target.closest('.sp-pg');
 			if (row && !e.target.closest('input')) goPage(+row.dataset.id);
 		});
+		// #60: soltar item no botão da página
+		const rowOf = e => e.target.closest?.('.sp-pg');
+		list.addEventListener('dragover', e => {
+			const row = rowOf(e);
+			if (!row) return;
+			e.preventDefault(); e.stopImmediatePropagation();
+			list.querySelectorAll('.sp-pg.drop').forEach(n => { if (n !== row) n.classList.remove('drop'); });
+			row.classList.add('drop');
+		});
+		list.addEventListener('dragleave', e => {
+			const row = rowOf(e);
+			if (row && !row.contains(e.relatedTarget)) row.classList.remove('drop');
+		});
+		list.addEventListener('drop', e => {
+			const row = rowOf(e);
+			list.querySelectorAll('.sp-pg.drop').forEach(n => n.classList.remove('drop'));
+			if (!row) return;
+			e.preventDefault(); e.stopImmediatePropagation();
+			let data = null;
+			try { data = JSON.parse(e.dataTransfer.getData('Text')); } catch (_e) { return; }
+			const item = data?.data || null;
+			if (data?.type !== 'item' || !item || (data.from !== 'Storage' && data.from !== 'Inventory')) return;
+			dropOnPage(+row.dataset.id, data.from, item, e.shiftKey);
+		});
 		list.addEventListener('dblclick', e => {
 			const row = e.target.closest('.sp-pg');
 			if (row && !pref.folded) { editing = +row.dataset.id; render(); }
@@ -326,6 +361,8 @@ export function installPages(Component) {
 		trace('page', why);
 		render();
 		setTitle();
+		pageChanged = true;  // a venda da Kafra relista quando a contagem da página chegar
+		globalThis.__inventarioPlus?.syncControls?.('st');
 	}
 
 	/**
@@ -353,6 +390,8 @@ export function installPages(Component) {
 	Component.stOnCount = function stOnCount(used, max) {
 		trace('count', used);
 		countSeen++;
+		snapshotSoon();
+		if (pageChanged) { pageChanged = false; globalThis.__lojaWindow?.onStoragePage?.(); }
 		const m = meta(cur);
 		if (m.used === used && m.max === max) return;
 		m.used = used; m.max = max;
@@ -360,11 +399,20 @@ export function installPages(Component) {
 	};
 
 	// ---- Menu do item (ItemMenu): páginas e "Mover para a página" ----
-	let countSeen = 0, moving = false;
+	let countSeen = 0, queue = Promise.resolve(), queued = 0, pageChanged = false;
+	/** Fila de operações entre páginas: uma por vez, na ordem pedida. */
+	function enqueue(fn) {
+		queued++;
+		const run = queue.then(fn).finally(() => { queued--; });
+		queue = run.catch(() => {});
+		return run;
+	}
+	Component.stEnqueue = enqueue;
+	Component.stBusy = () => queued > 0;
 	const sleep = ms => new Promise(r => setTimeout(r, ms));
 	async function waitFor(fn, ms) {
 		const t0 = Date.now();
-		while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(100); }
+		while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(50); }
 		return null;
 	}
 	const isOpen = () => !!(Component._host && Component._host.isConnected && Component._host.style.display !== 'none');
@@ -372,20 +420,122 @@ export function installPages(Component) {
 
 	Component.stPages = () => ({ cur, list: pref.list.map(id => ({ id, name: nameOf(id) })) });
 
+	// ---- Índice das páginas (#174) ----
+	const index = Preferences.get('StoragePagesIndex', { byAccount: {} }, 1.0);
+	if (!index.byAccount || typeof index.byAccount !== 'object') index.byAccount = {};
+	const accountIndex = () => {
+		const aid = String(Session.AID || 0);
+		return index.byAccount[aid] || (index.byAccount[aid] = {});
+	};
+	let snapT = 0, idxSaveT = 0;
+	function snapshot() {
+		if (!isOpen() || typeof Component.stList !== 'function') return;
+		const counts = {};
+		for (const it of Component.stList()) if (it) counts[it.ITID] = (counts[it.ITID] || 0) + (it.count || 1);
+		accountIndex()[cur] = { at: Date.now(), items: counts };
+		clearTimeout(idxSaveT);
+		idxSaveT = setTimeout(() => { try { index.save(); } catch (_e) {} }, 500);
+	}
+	function snapshotSoon() { clearTimeout(snapT); snapT = setTimeout(snapshot, 300); }
+	/** { página: { at, items: { ITID: qtd } } } da conta logada (página aberta = ao vivo). */
+	Component.stIndex = () => { snapshot(); return accountIndex(); };
+	/** Visita as páginas visíveis para atualizar o índice; volta para a página de origem. */
+	Component.stReindex = () => enqueue(async () => {
+		if (!isOpen()) { say('Abra a Kafra para atualizar o índice.', true); return; }
+		const from = cur;
+		for (const id of pref.list) {
+			if (!await openPage(id)) { say(`Índice: a página ${nameOf(id)} não abriu.`, true); continue; }
+			await sleep(150);
+			snapshot();
+		}
+		await openPage(from);
+		say(`Índice da Kafra atualizado (${pref.list.length} páginas).`);
+	});
+
 	/**
 	 * Move o item (pilha inteira) do depósito aberto para a página `target`:
 	 * retira para a mochila → troca de página → guarda → volta para a página de origem.
 	 * Não existe mover direto entre depósitos no servidor; se algo falhar no meio, o
 	 * item fica na mochila (nunca some) e o chat avisa.
 	 */
-	Component.stMoveToPage = async function stMoveToPage(item, target) {
-		const say = (t, err) => ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
-		if (moving) { say('Já estou movendo um item, espere terminar.', true); return; }
-		if (!item || !target || target === cur) return;
-		moving = true;
-		const from = cur, count = item.count || 1, sig = sigOf(item);
-		let label = '';
-		try { const d = document.createElement('div'); d.innerHTML = DB.getItemName(item); label = d.textContent; } catch (_e) { label = `#${item.ITID}`; }
+	const say = (t, err) => ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
+	function labelOf(item) {
+		try { const d = document.createElement('div'); d.innerHTML = DB.getItemName(item); return d.textContent; } catch (_e) { return `#${item.ITID}`; }
+	}
+	/** Abre a página `target` (se não é a atual) e espera a lista dela chegar. */
+	async function openPage(target) {
+		if (cur === target && isOpen()) return true;
+		const seen = countSeen;
+		switchAt = 0; goPage(target);
+		if (!await waitFor(() => cur === target && countSeen > seen && isOpen(), 8000)) return false;
+		await sleep(250);
+		return true;
+	}
+	Component.stOpenPage = openPage;
+	Component.stCurrentPage = () => cur;
+	Component.stPageName = id => nameOf(id);
+
+	/**
+	 * Guarda `count` do item da MOCHILA na página `target` e volta para a página de origem
+	 * (`back` = false fica na página). Retorna true se a página aceitou. Use dentro do enqueue.
+	 */
+	async function storeToPage(invItem, target, count, back = true) {
+		if (!isOpen()) throw new Error('a Kafra fechou');
+		const from = cur, sig = sigOf(invItem);
+		const inv = (Inventory.list || []).find(i => i && i.index === invItem.index && sigOf(i) === sig)
+			|| (Inventory.list || []).find(i => i && sigOf(i) === sig);
+		if (!inv) throw new Error('o item não está mais na mochila');
+		const n = Math.min(count || inv.count || 1, inv.count || 1);
+		if (!await openPage(target)) throw new Error(`a página ${nameOf(target)} não abriu`);
+		// confirmação = o item saiu (ou diminuiu) na mochila: empilhar na Kafra não manda contagem de vagas
+		const before = inv.count || 1;
+		Component.reqAddItem(inv.index, n);
+		const ok = !!await waitFor(() => { const now = Inventory.getItemByIndex(inv.index); return !now || sigOf(now) !== sig || (now.count || 1) < before; }, 3000);
+		if (back && from !== target) { await sleep(300); await openPage(from); }
+		if (!ok) throw new Error(`${nameOf(target)} não aceitou (cheia ou item que não vai para a Kafra?)`);
+		return true;
+	}
+	Component.stStoreToPage = storeToPage;
+
+	/** #60: item solto no botão de uma página. */
+	function dropOnPage(target, from, item, askQty) {
+		const run = count => {
+			if (from === 'Storage') {
+				if (target === cur) return;
+				Component.stMoveToPage(item, target, count);
+				return;
+			}
+			const label = labelOf(item);
+			enqueue(async () => {
+				try {
+					await storeToPage(item, target, count);
+					say(`${label} guardado em ${nameOf(target)}.`);
+				} catch (e) { say(`Guardar ${label}: ${e.message}`, true); }
+			});
+		};
+		if (askQty && (item.count || 1) > 1) {
+			InputBox.append();
+			InputBox.setType('number', false, item.count);
+			InputBox.onSubmitRequest = value => { InputBox.remove(); const n = parseInt(value, 10); if (n > 0) run(n); };
+			return;
+		}
+		run(item.count || 1);
+	}
+
+	Component.stMoveToPage = function stMoveToPage(item, target, amount) {
+		if (!item || !target || target === cur) return Promise.resolve();
+		const label = labelOf(item);
+		if (queued) say(`${label}: na fila (${queued} antes).`);
+		return enqueue(() => moveToPage(item, target, amount, label));
+	};
+	async function moveToPage(item0, target, amount, label) {
+		if (!isOpen()) { say(`Mover ${label}: a Kafra fechou.`, true); return; }
+		// a fila pode ter trocado de página: acha o item de novo na página aberta
+		const sig0 = sigOf(item0);
+		const item = (Component.getItemByIndex?.(item0.index)?.ITID === item0.ITID ? Component.getItemByIndex(item0.index) : null);
+		if (!item || sigOf(item) !== sig0) { say(`Mover ${label}: o item não está mais nesta página.`, true); return; }
+		if (target === cur) return;
+		const from = cur, count = Math.min(amount || item.count || 1, item.count || 1), sig = sig0;
 		try {
 			const before = new Map((Inventory.list || []).filter(Boolean).map(i => [i.index, i.count || 1]));
 			Component.reqRemoveItem(item.index, count);
@@ -398,18 +548,16 @@ export function installPages(Component) {
 				throw new Error(`a página ${nameOf(target)} não abriu; o item ficou na mochila`);
 			}
 			await sleep(250);
-			const seen2 = countSeen;
+			const had = inv.count || 1;
 			Component.reqAddItem(inv.index, count);
-			if (!await waitFor(() => countSeen > seen2, 4000)) throw new Error('a página não aceitou o item (cheia?); confira a mochila');
+			if (!await waitFor(() => { const now = Inventory.getItemByIndex(inv.index); return !now || sigOf(now) !== sig || (now.count || 1) < had; }, 3000)) throw new Error('a página não aceitou o item (cheia?); confira a mochila');
 			say(`${label} movido para ${nameOf(target)}.`);
 			await sleep(300);
-			switchAt = 0; goPage(from);
+			await openPage(from);
 		} catch (e) {
 			say(`Mover ${label}: ${e.message}`, true);
-		} finally {
-			moving = false;
 		}
-	};
+	}
 
 	Component.stOnAppend = function stOnAppend() { render(); setTitle(); };
 	Component.stOnRemove = function stOnRemove() {
