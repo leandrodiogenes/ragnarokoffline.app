@@ -1289,6 +1289,8 @@ void midgard_selftest() {
 		check("caixa: recuperada sai da lista", has("ok|[]"));
 		cx("416 recuperar " + uid);
 		check("caixa: nao recupera duas vezes", has("err|"));
+		check("log: pedido de janela fora do atcommandlog, comando digitado dentro", midgard::quiet_command("@caixa 12 abrir 302")
+			&& midgard::quiet_command("@albui 3 list") && !midgard::quiet_command("@midgard status") && !midgard::quiet_command("@caixas 1") && !midgard::quiet_command("caixa 1"));
 		sd->group = player_group_db.find(0);
 		cx("417 cfg preco 5000");
 		check("caixa: jogador comum nao muda o preco", has("err|"));

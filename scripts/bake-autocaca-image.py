@@ -26,6 +26,33 @@ LAYER_TAG = 'autocaca map-server layer (scripts/bake-autocaca-image.py)'
 OWNER = 1000  # usuario `rathena` da imagem, dono de /rathena
 
 
+def drop_own_layers(config, layers, oci, image, tag):
+    """Tira TODAS as camadas deste script, em qualquer posição: com dois scripts se alternando,
+    a camada antiga nem sempre é a última e ficava empilhada (só a de cima vale). Devolve quantas."""
+    hist, keep_layers, keep_diff, keep_oci = [], [], [], []
+    diff, oci_layers, i, dropped = config['rootfs']['diff_ids'], oci['layers'], 0, 0
+    for h in config['history']:
+        if h.get('empty_layer'):
+            hist.append(h)
+            continue
+        if i >= len(layers):
+            raise SystemExit('histórico da imagem não bate com as camadas')
+        if h.get('created_by') == tag:
+            image.get('LayerSources', {}).pop('sha256:' + layers[i].rsplit('/', 1)[1], None)
+            dropped += 1
+        else:
+            hist.append(h)
+            keep_layers.append(layers[i])
+            keep_diff.append(diff[i])
+            keep_oci.append(oci_layers[i])
+        i += 1
+    if i != len(layers) or len(diff) != len(layers) or len(oci_layers) != len(layers):
+        raise SystemExit('histórico da imagem não bate com as camadas')
+    config['history'], config['rootfs']['diff_ids'], oci['layers'] = hist, keep_diff, keep_oci
+    layers[:] = keep_layers
+    return dropped
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -60,13 +87,9 @@ def main():
         oci = json.loads((blobs / entry['digest'].split(':', 1)[1]).read_text())
 
         layers = list(image['Layers'])
-        if config['history'][-1].get('created_by') == LAYER_TAG:
-            dropped = layers.pop()
-            config['history'].pop()
-            config['rootfs']['diff_ids'].pop()
-            oci['layers'].pop()
-            image.get('LayerSources', {}).pop('sha256:' + dropped.rsplit('/', 1)[1], None)
-            print('substituindo a camada Auto Caca de um bake anterior')
+        dropped = drop_own_layers(config, layers, oci, image, LAYER_TAG)
+        if dropped:
+            print(f'substituindo {dropped} camada(s) Auto Caca de bakes anteriores')
 
         mtime = int(time.time())
         raw = io.BytesIO()

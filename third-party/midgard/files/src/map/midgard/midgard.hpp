@@ -129,6 +129,12 @@ void flush_item_origins();
 /// salvamento): o primeiro é imediato, os seguintes se agrupam num só.
 void value_save(map_session_data* sd, s_event event);
 
+// ------------------------------------------------------------------ log de comandos
+
+/// true para os pedidos que as janelas mandam sozinhas ("@caixa 12 abrir 302", "@albui 3 list"...): o
+/// log_atcommand não os grava (o atcommandlog passava de 200 mil linhas). Comandos digitados continuam no log.
+bool quiet_command(const char* message);
+
 // ------------------------------------------------------------------ administração
 
 /// @midgard status | reload | flush | get <módulo> <chave> | set <módulo> <chave> <inteiro>

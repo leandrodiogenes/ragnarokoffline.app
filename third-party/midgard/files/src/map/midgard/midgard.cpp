@@ -937,6 +937,22 @@ void item_touched(uint64 uid) {
 		exec(("INSERT IGNORE INTO `midgard_item_touched` VALUES (" + std::to_string(uid) + ", UTC_TIMESTAMP())").c_str());
 }
 
+bool quiet_command(const char* message) {
+	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
+	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa" };
+	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
+		return false;
+	const char* name = message + 1;
+	size_t len = 0;
+	while (name[len] != '\0' && name[len] != ' ')
+		++len;
+	for (const char* q : QUIET)
+		if (std::strlen(q) == len && std::strncmp(name, q, len) == 0)
+			return true;
+	return false;
+}
+
 int32 item_index_by_uid(map_session_data* sd, uint64 uid) {
 	if (sd == nullptr || uid == 0)
 		return -1;

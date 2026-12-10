@@ -30,6 +30,33 @@ TOUCHED = ['db/re/item_db.yml', 'db/pre-re/item_db.yml', 'db/extension_db.yml', 
 OWNER = 1000  # the image's `rathena` user, which owns /rathena
 
 
+def drop_own_layers(config, layers, oci, image, tag):
+    """Tira TODAS as camadas deste script, em qualquer posição: com dois scripts se alternando,
+    a camada antiga nem sempre é a última e ficava empilhada (só a de cima vale). Devolve quantas."""
+    hist, keep_layers, keep_diff, keep_oci = [], [], [], []
+    diff, oci_layers, i, dropped = config['rootfs']['diff_ids'], oci['layers'], 0, 0
+    for h in config['history']:
+        if h.get('empty_layer'):
+            hist.append(h)
+            continue
+        if i >= len(layers):
+            raise SystemExit('histórico da imagem não bate com as camadas')
+        if h.get('created_by') == tag:
+            image.get('LayerSources', {}).pop('sha256:' + layers[i].rsplit('/', 1)[1], None)
+            dropped += 1
+        else:
+            hist.append(h)
+            keep_layers.append(layers[i])
+            keep_diff.append(diff[i])
+            keep_oci.append(oci_layers[i])
+        i += 1
+    if i != len(layers) or len(diff) != len(layers) or len(oci_layers) != len(layers):
+        raise SystemExit('histórico da imagem não bate com as camadas')
+    config['history'], config['rootfs']['diff_ids'], oci['layers'] = hist, keep_diff, keep_oci
+    layers[:] = keep_layers
+    return dropped
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -52,15 +79,11 @@ def main():
         old_manifest_digest = entry['digest'].split(':', 1)[1]
         oci = json.loads((blobs / old_manifest_digest).read_text())
 
-        # Drop a layer an earlier run of this script added.
+        # Drop every layer an earlier run of this script added.
         layers = list(image['Layers'])
-        if config['history'][-1].get('created_by') == LAYER_TAG:
-            dropped = layers.pop()
-            config['history'].pop()
-            config['rootfs']['diff_ids'].pop()
-            oci['layers'].pop()
-            image.get('LayerSources', {}).pop('sha256:' + dropped.rsplit('/', 1)[1], None)
-            print('replacing the bounty layer of an earlier bake')
+        dropped = drop_own_layers(config, layers, oci, image, LAYER_TAG)
+        if dropped:
+            print(f'replacing {dropped} bounty layer(s) of earlier bakes')
 
         # The merged view of the files we change: the topmost layer wins.
         tree = work / 'tree'

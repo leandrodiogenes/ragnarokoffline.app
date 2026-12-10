@@ -169,7 +169,8 @@ cmd_daily() {
   exec >> "$AUTO/backup.log" 2>&1
   "$DOCKER" ps --format '{{.Names}}' 2>/dev/null | grep -q ragnarok-map || exit 0   # jogo fechado
   # já fez há menos de 20 h
-  if [ -n "$(find "$AUTO" -maxdepth 1 -type d -name 'ok-*' -mmin -1200 | head -1)" ]; then exit 0; fi
+  # BACKUP_FORCE=1: botão "Fazer backup agora" do launcher (ro-source/launcher), mesmo com backup recente.
+  if [ -z "${BACKUP_FORCE:-}" ] && [ -n "$(find "$AUTO" -maxdepth 1 -type d -name 'ok-*' -mmin -1200 | head -1)" ]; then exit 0; fi
   if ! mkdir "$AUTO/.lock" 2>/dev/null; then
     [ -n "$(find "$AUTO/.lock" -maxdepth 0 -mmin +60)" ] || exit 0   # outra execução em andamento
   fi
@@ -194,6 +195,8 @@ cmd_daily() {
         echo "ok: backup do dia pronto"
         exit 0
       fi
+      # O erro do dump vai para o log antes de a pasta sumir (o launcher mostra em "Ver erro").
+      [ -s "$dir/db-hot.err" ] && head -5 "$dir/db-hot.err" | sed 's/^/  > /'
       echo "tentativa $try falhou"
       rm -rf "$dir"
     done

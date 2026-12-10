@@ -380,6 +380,12 @@ for name, edits in {
         ('midgard::obs_zeny(', zeny, zeny + '\tmidgard::obs_zeny(target_sd, type, amount); // Midgard\n'),
         ('midgard::obs_cash(', cash, cash + '\tmidgard::obs_cash(*sd, type, amount); // Midgard\n'),
         ('midgard::obs_item(', pick, '\tmidgard::obs_item(*sd, type, amount, itm); // Midgard\n' + pick),
+        # Pedidos automáticos das janelas (@caixa, @albui...) não vão para o atcommandlog: eram centenas de milhares de linhas.
+        ('#include "midgard/midgard.hpp" // Midgard: quiet_command', '#include "log.hpp"\n',
+         '#include "log.hpp"\n#include "midgard/midgard.hpp" // Midgard: quiet_command\n'),
+        ('midgard::quiet_command(', 'void log_atcommand( map_session_data* sd, const char* message )\n{\n\tnullpo_retv(sd);\n',
+         'void log_atcommand( map_session_data* sd, const char* message )\n{\n\tnullpo_retv(sd);\n'
+         '\tif (midgard::quiet_command(message)) // Midgard: pedido de janela, nao vai para o atcommandlog\n\t\treturn;\n'),
     ],
     'mob.cpp': [
         (obs, '#include "mob.hpp"\n', '#include "mob.hpp"\n' + obs),
