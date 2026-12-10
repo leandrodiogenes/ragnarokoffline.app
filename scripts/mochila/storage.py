@@ -264,7 +264,7 @@ def _apply_slot_order(storage_common):
         sys.exit("StorageCommon.js: addItemSub append anchor not unique for slot order")
     fix = (
         "\t\t\tif (content) {\n"
-        "\t\t\t\tconst _stSlot = content.querySelector('.slot');\n"
+        "\t\t\t\tconst _stSlot = content.lastElementChild?.classList.contains('slot') ? content.querySelector('.slot') : null;\n"
         "\t\t\t\tif (_stSlot) {\n"
         "\t\t\t\t\tcontent.replaceChild(itemEl, _stSlot);\n"
         "\t\t\t\t} else {\n"
@@ -288,6 +288,11 @@ def _apply_slot_order(storage_common):
         "\t\t\t}\n"
         "\t\t}\n"
     ), 1)
+    # deposito grande (#220): o icone vai direto no elemento, sem procurar na grade a cada item
+    icon_anchor = "const icon = root.querySelector(`.item[data-index=\"${item.index}\"] .icon`);\n"
+    if _sc.count(icon_anchor) != 1:
+        sys.exit("StorageCommon.js: icon lookup anchor not unique")
+    _sc = _sc.replace(icon_anchor, "const icon = iconDiv;\n")
     storage_common.write_text(_sc + "\n/* storage-slot-order */\n")
     print("StorageCommon.js inserts new items before the empty slots")
 

@@ -35,6 +35,7 @@ import InputBox from 'UI/Components/InputBox/InputBox.js';
 import Session from 'Engine/SessionStorage.js';
 
 export const MAX_PAGES = 20;
+const MIN_SLOTS = 100, MAX_SLOTS = 5000; // limites do @kafraslots (servidor: inventario/kafra.cpp e MAX_STORAGE)
 const COLORS = ['#2f66c8', '#2e9b6a', '#c8792f', '#a24fc4', '#c83f5b', '#3a9fb0', '#7d8a2e', '#6b7385'];
 
 export function installPages(Component) {
@@ -202,8 +203,33 @@ export function installPages(Component) {
 		item('↑ Mover para cima', () => { pref.list.splice(ix, 1); pref.list.splice(ix - 1, 0, id); save(); render(); }, ix <= 0);
 		item('↓ Mover para baixo', () => { pref.list.splice(ix, 1); pref.list.splice(ix + 1, 0, id); save(); render(); }, ix >= pref.list.length - 1);
 		menu.appendChild(el('hr'));
+		item('Slots por depósito…', () => openSlots(e));
 		item('Ocultar página', () => { pref.list.splice(pref.list.indexOf(id), 1); save(); render(); }, id === 1 || id === cur);
 		place(menu, e.clientX, e.clientY);
+	}
+
+	/** Limite de itens de TODAS as páginas (servidor: @kafraslots, só GM; responde no chat e reenvia a contagem). */
+	function openSlots(e) {
+		closeMenus();
+		picker = el('div', 'sp-picker');
+		guard(picker);
+		picker.appendChild(el('div', 'sp-ph', `Slots por depósito (${MIN_SLOTS} a ${MAX_SLOTS})`));
+		const inp = el('input', 'sp-ps');
+		inp.type = 'number'; inp.min = MIN_SLOTS; inp.max = MAX_SLOTS;
+		inp.value = meta(cur).max || 2000;
+		picker.appendChild(inp);
+		const hint = el('div', 'sp-pe', 'Vale para todos. Enter salva.');
+		picker.appendChild(hint);
+		inp.addEventListener('keydown', ev => {
+			if (ev.key === 'Escape') { closeMenus(); return; }
+			if (ev.key !== 'Enter') return;
+			const n = Number(inp.value);
+			if (!Number.isInteger(n) || n < MIN_SLOTS || n > MAX_SLOTS) { hint.textContent = `Use de ${MIN_SLOTS} a ${MAX_SLOTS}.`; return; }
+			closeMenus();
+			ChatBox.onRequestTalk('', '@kafraslots ' + n, ChatBox.TYPE.PUBLIC);
+		});
+		place(picker, e.clientX, e.clientY);
+		setTimeout(() => { inp.focus(); inp.select(); }, 0);
 	}
 
 	function openPicker(id, e) {
