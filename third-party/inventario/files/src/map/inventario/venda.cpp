@@ -14,6 +14,11 @@
 //          "it":[[índice, preço com bônus, id, qtd, identificado, refino, c1..c4, preço base], ...]}
 //   @vendaui <req> vender inv|kafra <sid> <índice>:<qtd>:<id do item>,...
 //       ok|{"n":<itens>,"q":<unidades>,"z":<zeny ganho>,"zeny":<zeny agora>}
+//   pacote nativo CZ_PC_SELL_ITEMLIST (#196), o caminho da janela: {0xFFFF, sid + 2}, {índice, qtd}...
+//       a lista acima arma a venda (origem, sid e o id do item em cada índice); a resposta vai
+//       como @@event vendaui ok|{...} ou err|<texto>.
+//       NUNCA mandar listas longas como comando de chat: o rAthena descarta em silêncio
+//       mensagem de chat acima de 254 caracteres (CHAT_SIZE_MAX), e o pedido morria em timeout.
 // Índices do cliente: mochila = servidor + 2; Kafra = servidor + 1.
 // sid = depósito aberto (0 = principal, N = página storage_N; -1 = mochila). Se a
 // página trocou ou o item do índice não é mais o mesmo id, nada é vendido.
@@ -23,6 +28,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <common/showmsg.hpp>
@@ -33,6 +39,7 @@
 #include "../log.hpp"
 #include "../intif.hpp"
 #include "../npc.hpp"
+#include "../packets.hpp"
 #include "../pc.hpp"
 #include "../pet.hpp"
 #include "../skill.hpp"
@@ -40,6 +47,21 @@
 
 namespace inventario {
 namespace {
+
+/// Venda armada pela última `lista` de cada personagem (#196): origem, depósito e o id do
+/// item em cada índice do cliente. O pacote nativo só traz índice e quantidade.
+struct Armed {
+	bool kafra = false;
+	int32 sid = -1;
+	std::unordered_map<int32, t_itemid> ids;
+};
+std::unordered_map<int32, Armed> armed;  // char_id -> venda armada
+
+struct Want {
+	int32 idx;        // índice do servidor
+	int32 amount;
+	t_itemid nameid;  // id esperado naquele índice
+};
 
 void reply(const int32 fd, const std::string& req, const std::string& payload) {
 	if (fd == 0) {
@@ -110,6 +132,8 @@ const char* busy(map_session_data* sd) {
 std::string list(map_session_data* sd, const std::string& src) {
 	std::string rows;
 	int32 seen = 0, kept = 0;
+	Armed arm;
+	arm.kafra = src != "inv";
 	// [índice do cliente, preço com bônus, id, qtd, identificado, refino, c1, c2, c3, c4, preço base]
 	auto add = [&](int32 idx, int32 price, const item& it, const item_data* data) {
 		rows += (kept ? ",[" : "[") + std::to_string(idx) + "," + std::to_string(price) + "," + std::to_string(it.nameid) + ","
@@ -117,6 +141,7 @@ std::string list(map_session_data* sd, const std::string& src) {
 		for (int32 c = 0; c < 4; c++)
 			rows += "," + std::to_string(it.card[c]);
 		rows += "," + std::to_string(data ? static_cast<int64>(data->value_sell) : 0) + "]";
+		arm.ids[idx] = it.nameid;
 		kept++;
 	};
 	if (src == "inv") {
@@ -144,6 +169,8 @@ std::string list(map_session_data* sd, const std::string& src) {
 				add(i + 1, price, it, data);
 		}
 	}
+	arm.sid = arm.kafra ? storage_sid(sd) : -1;
+	armed[sd->status.char_id] = std::move(arm);
 	ShowInfo("vendaui lista %s: AID %d flag %d sid %d premium(stor_id %d, amount %d, max %d) storage(amount %d) vistos %d vendaveis %d\n",
 		src.c_str(), sd->status.account_id, sd->state.storage_flag, storage_sid(sd), sd->premiumStorage.stor_id,
 		sd->premiumStorage.amount, sd->premiumStorage.max_amount, sd->storage.amount, seen, kept);
@@ -153,20 +180,24 @@ std::string list(map_session_data* sd, const std::string& src) {
 		+ ",\"seen\":" + std::to_string(seen) + ",\"it\":[" + rows + "]}";
 }
 
-std::string sell(map_session_data* sd, const std::string& src, int32 sid, const std::string& spec) {
-	if (const char* why = busy(sd))
-		return std::string("err|") + why;
-	s_storage* stor = nullptr;
-	if (src == "kafra") {
-		if ((stor = open_storage(sd)) == nullptr)
-			return "err|A Kafra fechou; abra de novo.";
-		if (storage_sid(sd) != sid)
-			return "err|A página da Kafra mudou; reabra a venda.";
-	}
+/// Junta índices repetidos e descarta quantidades <= 0.
+void add_want(std::vector<Want>& want, int32 idx, int32 amount, t_itemid nameid) {
+	if (amount <= 0)
+		return;
+	auto hit = std::find_if(want.begin(), want.end(), [idx](const Want& w) { return w.idx == idx; });
+	if (hit != want.end())
+		hit->amount += amount;
+	else
+		want.push_back({ idx, amount, nameid });
+}
 
+std::string sell_core(map_session_data* sd, bool kafra, int32 sid, const std::vector<Want>& want);
+
+/// Caminho antigo (texto): só para listas curtas; a janela usa o pacote nativo (#196).
+std::string sell(map_session_data* sd, const std::string& src, int32 sid, const std::string& spec) {
+	const bool kafra = src == "kafra";
 	// <índice>:<qtd>:<id>,... (índices repetidos somam)
-	std::vector<std::pair<int32, int32>> want;
-	std::vector<t_itemid> ids;
+	std::vector<Want> want;
 	std::istringstream in(spec);
 	std::string part;
 	while (std::getline(in, part, ',')) {
@@ -176,18 +207,23 @@ std::string sell(map_session_data* sd, const std::string& src, int32 sid, const 
 		const size_t colon2 = part.find(':', colon + 1);
 		if (colon2 == std::string::npos)
 			return "err|Pedido inválido.";
-		const int32 idx = std::atoi(part.substr(0, colon).c_str()) - (stor ? 1 : 2);
+		const int32 idx = std::atoi(part.substr(0, colon).c_str()) - (kafra ? 1 : 2);
 		const int32 amount = std::atoi(part.substr(colon + 1, colon2 - colon - 1).c_str());
 		const t_itemid nameid = static_cast<t_itemid>(std::strtoul(part.substr(colon2 + 1).c_str(), nullptr, 10));
-		if (amount <= 0)
-			continue;
-		auto hit = std::find_if(want.begin(), want.end(), [idx](const auto& w) { return w.first == idx; });
-		if (hit != want.end()) {
-			hit->second += amount;
-		} else {
-			want.emplace_back(idx, amount);
-			ids.push_back(nameid);
-		}
+		add_want(want, idx, amount, nameid);
+	}
+	return sell_core(sd, kafra, sid, want);
+}
+
+std::string sell_core(map_session_data* sd, bool kafra, int32 sid, const std::vector<Want>& want) {
+	if (const char* why = busy(sd))
+		return std::string("err|") + why;
+	s_storage* stor = nullptr;
+	if (kafra) {
+		if ((stor = open_storage(sd)) == nullptr)
+			return "err|A Kafra fechou; abra de novo.";
+		if (storage_sid(sd) != sid)
+			return "err|A página da Kafra mudou; reabra a venda.";
 	}
 	if (want.empty())
 		return "err|Nada para vender.";
@@ -195,8 +231,7 @@ std::string sell(map_session_data* sd, const std::string& src, int32 sid, const 
 	// confere tudo antes de apagar qualquer coisa
 	double z = 0;
 	int32 units = 0;
-	for (size_t w = 0; w < want.size(); ++w) {
-		const auto& [idx, amount] = want[w];
+	for (const auto& [idx, amount, nameid] : want) {
 		const item* it;
 		const item_data* data;
 		if (stor) {
@@ -210,7 +245,7 @@ std::string sell(map_session_data* sd, const std::string& src, int32 sid, const 
 			it = &sd->inventory.u.items_inventory[idx];
 			data = sd->inventory_data[idx];
 		}
-		if (it->nameid == 0 || it->nameid != ids[w] || it->amount < amount)
+		if (it->nameid == 0 || it->nameid != nameid || it->amount < amount)
 			return "err|Os itens mudaram; reabra a venda.";
 		const int32 price = unit_price(sd, *it, data, stor != nullptr);
 		if (price < 0)
@@ -219,7 +254,7 @@ std::string sell(map_session_data* sd, const std::string& src, int32 sid, const 
 		units += amount;
 	}
 
-	for (const auto& [idx, amount] : want) {
+	for (const auto& [idx, amount, nameid] : want) {
 		if (stor) {
 			item copy = stor->u.items_storage[idx];
 			copy.amount = amount;
@@ -258,6 +293,35 @@ std::string sell(map_session_data* sd, const std::string& src, int32 sid, const 
 }
 
 }  // namespace
+
+bool venda_pacote(map_session_data* sd, int32 n, const PACKET_CZ_PC_SELL_ITEMLIST_sub* list) {
+	if (sd == nullptr || n < 1 || list[0].index != 0xFFFF)
+		return false;
+	const bool kafra = list[0].amount >= 2;
+	const int32 sid = static_cast<int32>(list[0].amount) - 2;
+	std::string out;
+	auto arm = armed.find(sd->status.char_id);
+	if (!sd->state.active || !sd->vars_ok)
+		out = "err|Personagem ainda carregando.";
+	else if (arm == armed.end() || arm->second.kafra != kafra || arm->second.sid != sid)
+		out = "err|A lista mudou; reabra a venda.";
+	else {
+		std::vector<Want> want;
+		for (int32 i = 1; i < n && out.empty(); i++) {
+			auto id = arm->second.ids.find(list[i].index);
+			if (id == arm->second.ids.end())
+				out = "err|Os itens mudaram; reabra a venda.";
+			else
+				add_want(want, list[i].index - (kafra ? 1 : 2), list[i].amount, id->second);
+		}
+		if (out.empty())
+			out = sell_core(sd, kafra, sid, want);
+	}
+	ShowInfo("vendaui pacote: AID %d %s sid %d entradas %d -> %.60s\n", sd->status.account_id,
+		kafra ? "kafra" : "inv", sid, n - 1, out.c_str());
+	clif_displaymessage(sd->fd, ("@@event vendaui " + out).c_str());
+	return true;
+}
 
 int32 venda_ui(const int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)

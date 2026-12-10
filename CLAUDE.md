@@ -365,6 +365,13 @@ Para uma janela sobreviver ao teleporte:
   `GameEngine`), e a janela ficaria presa nessas telas.
 - Pedidos ao servidor (`@@reply`) enviados durante o warp podem se perder:
   espere o mapa (~2,5 s) e faça os pedidos automáticos sem mostrar erro.
+- **O pedido inteiro (`@comando <req> <texto>`) cabe em 254 bytes, nunca mais.** Ele
+  vai como chat, e o rAthena descarta em silêncio a mensagem maior que isso
+  (`CHAT_SIZE_MAX`). Fica só `sent a message too long` no log do map-server, e a janela
+  vê um timeout. Lista de tamanho variável vai por pacote nativo (exemplo: venda de
+  bolso #196, `CZ_PC_SELL_ITEMLIST` com a marca `{0xFFFF, sid+2}` e resposta
+  `@@event vendaui`) ou em lotes medidos em bytes. A resposta `@@reply` não tem esse
+  problema, porque vem em partes de 180 caracteres.
 - A **rolagem** é guardada por todas as janelas (`scripts/mochila/scroll_memory.py`):
   o `remove()` feito pelo `removeComponents` guarda a rolagem dos elementos rolados,
   o próximo `append()` a devolve e a reaplica por até 10 s enquanto a lista chega

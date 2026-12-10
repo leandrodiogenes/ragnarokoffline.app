@@ -80,6 +80,7 @@ let via = 'npc';        // 'npc' (pacote da loja) | 'inv' (bolso) | 'kafra' (#17
 let ask = null;         // transporte do @vendaui (ExtensionBridge)
 let pocketBusy = false;
 let pocketSid = -1;      // depósito da lista (o servidor recusa se a página trocou)
+let pocketWait = null;   // #196: espera o @@event vendaui da venda pelo pacote
 
 const root = () => LojaWindow.getRoot();
 const $ = s => root()?.querySelector(s);
@@ -284,6 +285,8 @@ LojaWindow.openPocket = async function (src = 'inv', refresh = false) {
 	}
 };
 LojaWindow.setTransport = fn => { ask = fn; };
+/** ExtensionBridge: `@@event vendaui ok|{...}` / `err|...`, resposta da venda pelo pacote (#196). */
+LojaWindow.serverEvent = text => { pocketWait?.(String(text || '')); };
 /** StoragePages avisa a troca de página: a venda da Kafra aberta passa a listar a página nova. */
 LojaWindow.onStoragePage = function () {
 	if (!this.__active || via !== 'kafra' || mode !== 'sell') return;
@@ -678,7 +681,24 @@ async function submitPocket(picked, t) {
 	go.textContent = 'Enviando…';
 	const src = via;
 	try {
-		const r = await pocketRequest(`vender ${src} ${pocketSid} ${picked.map(x => `${x.index}:${x.qty}:${x.item.ITID}`).join(',')}`);
+		// #196: um envio só, pelo pacote nativo de venda. NÃO mandar a lista como @vendaui
+		// (chat): o rAthena descarta mensagem acima de 254 caracteres e o pedido morre em
+		// timeout (~13 itens). 1ª entrada = marca {0xFFFF, sid + 2}; o servidor confere a
+		// origem, a página e o id de cada índice contra a última `lista`.
+		const pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
+		pkt.itemList.push({ index: 0xFFFF, count: pocketSid + 2 });
+		for (const x of picked) pkt.itemList.push({ index: x.index, count: x.qty });
+		const r = await new Promise((resolve, reject) => {
+			const timer = setTimeout(() => { pocketWait = null; reject(Error('O servidor não respondeu à venda.')); }, 15000);
+			pocketWait = text => {
+				clearTimeout(timer);
+				pocketWait = null;
+				const cut = String(text).indexOf('|');
+				if (text.slice(0, cut) !== 'ok') reject(Error(text.slice(cut + 1) || 'Resposta inválida do servidor.'));
+				else resolve(JSON.parse(text.slice(cut + 1) || '0'));
+			};
+			Network.sendPacket(pkt);
+		});
 		say(`Vendeu ${fmt(r.q)} ${r.q === 1 ? 'item' : 'itens'} por ${fmt(r.z)} z${src === 'kafra' ? ' (da Kafra)' : ''}.`);
 	} catch (e) {
 		const what = $('.lw-sum-what');

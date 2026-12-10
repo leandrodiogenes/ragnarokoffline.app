@@ -177,6 +177,11 @@ def _module(root, rb):
             "    // Any other set() is the client targeting for itself.",
             "    globalThis.__lojaWindow?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));\n",
             "__lojaWindow?.setTransport", before=True)
+    # #196: o resultado da venda pelo pacote nativo volta como @@event vendaui
+    _insert(rb / "src/Plugins/Ragnarok/ExtensionBridge.mjs",
+            "        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);\n",
+            "        if (command === 'vendaui') globalThis.__lojaWindow?.serverEvent?.(text); // #196\n",
+            "__lojaWindow?.serverEvent")
 
 
 def apply(root, rb):

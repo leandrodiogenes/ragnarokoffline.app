@@ -5,7 +5,7 @@
 Copia third-party/inventario/files (LF) e registra o @vendaui nos .inc de
 src/custom. O Makefile do map compila qualquer .cpp em src/map, então
 src/map/inventario/*.cpp entra sozinho. Idempotente.
-Backlog: #170 (venda de bolso) e #171 (vender da Kafra). Doc: ro-source/MOCHILA-PROJECT.md.
+Backlog: #170 (venda de bolso), #171 (vender da Kafra) e #196 (pacote nativo). Doc: ro-source/MOCHILA-PROJECT.md.
 """
 from pathlib import Path
 import sys
@@ -52,4 +52,23 @@ if marker not in text:
         sys.exit('apply-inventario: âncora do storage_fromsql não encontrada ou repetida em char.cpp')
     text = text.replace(anchor, '\t' + marker + '\n' + anchor)
     char_cpp.write_text(text, encoding='utf-8', newline='\n')
-print('applied inventario (@vendaui, storage_fromsql zerado)')
+# #196: a janela vende pelo pacote nativo CZ_PC_SELL_ITEMLIST (um envio só, sem o limite de
+# 254 caracteres do chat). Pacote com a marca {0xFFFF, ...} na 1ª entrada vai para o
+# inventario::venda_pacote; o resto segue o fluxo normal da loja de NPC.
+clif_cpp = server / 'src/map/clif.cpp'
+text = clif_cpp.read_text(encoding='utf-8')
+marker = 'inventario::venda_pacote'
+anchor = ('\tint32 n = ( p->packetLength - sizeof( *p ) ) / sizeof( p->sellList[0] );\n'
+          '\t\n'
+          '\tif (sd->state.trading || !sd->npc_shopid)\n')
+if marker not in text:
+    if text.count(anchor) != 1:
+        sys.exit('apply-inventario: âncora do clif_parse_NpcSellListSend não encontrada ou repetida em clif.cpp')
+    text = text.replace(anchor, anchor.replace('\t\n', '\tif (inventario::venda_pacote(sd, n, p->sellList)) // #196\n\t\treturn;\n\n', 1))
+    # 1º include do arquivo (o clif.hpp aparece de novo na lista em ordem alfabética)
+    inc = '#include "clif.hpp"\n'
+    if inc not in text[:400]:
+        sys.exit('apply-inventario: include do clif.hpp não encontrado no topo do clif.cpp')
+    text = text.replace(inc, inc + '#include "inventario/venda.hpp" // #196\n', 1)
+    clif_cpp.write_text(text, encoding='utf-8', newline='\n')
+print('applied inventario (@vendaui, storage_fromsql zerado, venda pelo pacote nativo)')

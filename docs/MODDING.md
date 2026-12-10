@@ -2743,7 +2743,13 @@ const level = await api.server.request('mymod', 'Poring');   // "1"
 ```
 
 A long answer can be split: `@@reply <n> 1/3 …`, `2/3 …`, `3/3 …`, and the
-parts are joined in order. A request that gets no answer rejects after its
+parts are joined in order. **The request itself cannot be split:** it travels as
+a chat line, and rAthena silently drops any chat message longer than 254 bytes
+after "Name : " (`CHAT_SIZE_MAX`; non-ASCII letters take 2 bytes). The script
+never runs, the request just times out, and the only trace is
+`sent a message too long` in the map-server log. Never put a list of variable
+length in a request. Send it as a native packet or in batches whose byte length
+you check. A request that gets no answer rejects after its
 timeout (5 seconds by default). Only the server can send these lines, because
 anything a player says arrives with their name in front of it.
 
