@@ -2,6 +2,8 @@
  * ItemBadges — selos de canto nos slots de item, iguais em toda janela.
  *
  *   - "+N" (nível de refino) no canto de cima à esquerda, como no Mercado;
+ *   - ícone da grade (D/C/B/A) no meio à esquerda (#175). No botão do Equipamento
+ *     (28px) quem desenha é a própria janela nativa;
  *   - bolinhas embaixo à esquerda, uma por afixo (runa) preenchido, na cor da
  *     raridade (AffixRarity — fonte única das cores), com borda preta;
  *   - quantidade escondida em item que não empilha (equipamento, ovo de
@@ -19,6 +21,8 @@
  * Instalado por scripts/mochila/badges.py. Doc: ro-source/MOCHILA-PROJECT.md.
  */
 
+import DB from 'DB/DBManager.js';
+import Client from 'Core/Client.js';
 import { affixesOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 
 // ItemType: ARMOR 4, WEAPON 5, PETEGG 7, PETARMOR 8, SHADOWGEAR 12
@@ -41,6 +45,11 @@ i.ib-ref {
 	/* contorno de 1px preto: lê bem em tema claro e escuro sem cobrir o ícone */
 	text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
 		0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000;
+}
+/* grade: 12px; a 15px do topo no slot de 36px (onde a Mochila nativa punha) */
+i.ib-grade {
+	position: absolute; left: 1px; top: calc(50% - 3px); z-index: 2; pointer-events: none;
+	width: 12px; height: 12px; background: center / contain no-repeat;
 }
 .ib-nostack > .amount { display: none !important; }
 /* bolinhas dos afixos (runas): uma por afixo, cor da raridade (AffixRarity) */
@@ -117,7 +126,25 @@ export function decorate(el, item) {
 			dots.replaceChildren(...tiers.map(t => { const d = document.createElement('i'); d.className = `t${t}`; return d; }));
 		}
 	}
-	if (text || affs.length) {
+	// grade (o botão do Equipamento já tem a nativa)
+	const level = el.tagName === 'BUTTON' ? 0 : Math.max(0, Math.min(4, Number(item?.enchantgrade) || 0));
+	let grade = el.querySelector(':scope > i.ib-grade');
+	if (!level) grade?.remove();
+	else {
+		if (!grade) {
+			grade = document.createElement('i');
+			grade.className = 'ib-grade';
+			el.append(grade);
+		}
+		if (grade.dataset.k !== String(level)) {
+			const node = grade;
+			node.dataset.k = String(level);
+			Client.loadFile(`${DB.INTERFACE_PATH}grade_enchant/grade_icon${level}.bmp`, url => {
+				if (node.dataset.k === String(level)) node.style.backgroundImage = `url(${url})`;
+			});
+		}
+	}
+	if (text || affs.length || level) {
 		const pos = getComputedStyle(el).position;
 		if (!pos || pos === 'static') el.classList.add('ib-host');
 	}

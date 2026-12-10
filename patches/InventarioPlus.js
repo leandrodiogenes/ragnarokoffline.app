@@ -61,7 +61,7 @@ const syncControls = w => ItemGrid.syncControls(w);
 function decorate(w) {
 	const content = comps[w]?.getRoot?.()?.querySelector('.container .content');
 	if (!content) return;
-	ItemGrid.decorate(w, content, Array.from(content.querySelectorAll('.item[data-index]')), n => Number(n.dataset.index));
+	ItemGrid.decorate(w, content, Array.from(content.querySelectorAll('.item[data-index]:not(.igrid-copy)')), n => Number(n.dataset.index));
 }
 
 const STYLE = `
@@ -382,6 +382,11 @@ function attachInventory(inventory) {
 		groupKey: () => `inv:${inventory.ipTab?.() ?? 'x'}`,
 		refresh: () => inventory.ipRefresh?.(),
 		host: () => inventory.getRoot?.()?.querySelector('#InventoryV3'),
+		dock: true,   // Filtros colado à direita da Mochila (o Organizar fica à esquerda)
+		dockLeft: () => {
+			const box = inventory.getRoot?.()?.querySelector('.ip-area');
+			return box?.offsetWidth ? box.offsetWidth + 6 : 0;
+		},
 		sortMode: () => inventory._invSort || 'default',
 		items: () => (Inventory.list || []).filter(Boolean),
 	});
@@ -421,6 +426,7 @@ function attachStorage(st) {
 		groupKey: () => `st:${st.stCurrentPage?.() || 1}:${st.ipTab?.() ?? 'x'}`,
 		refresh: () => st.ipRefresh?.(),
 		host: () => st.getRoot?.()?.querySelector('#Storage'),
+		dock: true,   // Filtros colado à direita, como na Mochila
 		sortMode: () => st._stSort || 'default',
 		items: () => (st.stList?.() || []).filter(Boolean),
 	});

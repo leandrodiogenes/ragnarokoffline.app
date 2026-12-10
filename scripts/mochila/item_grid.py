@@ -7,7 +7,11 @@
     Mercado por item, em lotes de 20 IDs (cabe nos 254 bytes do chat).
   - Mochila e Kafra nativas: opções "Mercado" e "Mercado (un.)" no Ordenar.
 
-Roda DEPOIS do inventory_plus.py (usa as opções "Valor NPC" como âncora).
+  - #233: Mochila e Kafra desenham também os itens reprovados pelos filtros avançados
+    (ItemGrid.draws) e os escurecem (ItemGrid.mark). _invMatch/_stMatch continuam
+    estritos: "Guardar repetidos" e a contagem só veem os aprovados.
+
+Roda DEPOIS do inventory_plus.py e do badges.py (usa as opções "Valor NPC" como âncora).
 Idempotente; falha alto se uma âncora mudar.
 """
 import shutil
@@ -64,4 +68,21 @@ def apply(root, rb):
     _patch(st / "StorageV3/Storage.html", 'value="market"', NPC_UNIT, NPC_UNIT + MARKET_OPTIONS)
     _patch(inv / "InventoryCommon.js", "item-grid #209", INV_ANCHOR, SORT_INV + INV_ANCHOR)
     _patch(st / "StorageCommon.js", "item-grid #209", ST_ANCHOR, SORT_ST + ST_ANCHOR)
+    # #233: o desenho tem a própria checagem
+    inv_js, st_js = inv / "InventoryCommon.js", st / "StorageCommon.js"
+    for path, match, name, ctx, search in ((inv_js, "_invMatch", "_invName", "inv", "_invSearch"),
+                                          (st_js, "_stMatch", "_stName", "st", "_stSearch")):
+        _patch(path, "function _igDraws", f"\tfunction {match}(item) {{\n",
+               "\tfunction _igDraws(item) { /* item-grid #233 */\n"
+               f"\t\tconst q = (Component.{search} || '').trim().toLowerCase();\n"
+               f"\t\treturn (!q || {name}(item).indexOf(q) !== -1) && (globalThis.__itemGrid?.draws?.(item, '{ctx}') ?? true);\n"
+               f"\t}}\n\tfunction {match}(item) {{\n")
+    _patch(inv_js, "&& _igDraws(item)", "\t\tif (_invInTab(item, tab) && _invMatch(item)) {\n",
+           "\t\tif (_invInTab(item, tab) && _igDraws(item)) {\n")
+    _patch(st_js, "&& _igDraws(item)", "tab === _preferences.tab) && _stMatch(item)) {", "tab === _preferences.tab) && _igDraws(item)) {")
+    badge = "\t\t\tglobalThis.__itemBadges?.decorate(root.querySelector(`.item[data-index=\"${item.index}\"]`), item);\n"
+    _patch(inv_js, "__itemGrid?.mark", badge, badge +
+           "\t\t\tglobalThis.__itemGrid?.mark?.(root.querySelector(`.item[data-index=\"${item.index}\"]`), item, 'inv'); // item-grid #233\n")
+    badge = "\t\t\tglobalThis.__itemBadges?.decorate(itemEl, item); // item-badges\n"
+    _patch(st_js, "__itemGrid?.mark", badge, badge + "\t\t\tglobalThis.__itemGrid?.mark?.(itemEl, item, 'st'); // item-grid #233\n")
     print("item grid: ItemGrid + MarketPrices; market sort in Inventory/Storage")

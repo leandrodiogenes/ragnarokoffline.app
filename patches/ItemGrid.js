@@ -9,6 +9,8 @@
  *         label: 'Armazém do Mercado',           // título do diálogo de filtros
  *         theme: 'dark',                          // 'light' (padrão) ou 'dark'
  *         host: () => elemento posicionado onde os diálogos abrem,
+ *         dock: true,                             // Filtros abre colado do lado de fora da janela (direita)
+ *         dockLeft: () => px,                     // espaço já ocupado à esquerda, se precisar abrir desse lado
  *         refresh: () => redesenha a grade,
  *         groupKey: () => `wh:${aba}`,            // memória do agrupar (por aba/página)
  *         items: () => todos os itens da janela,  // contagem de afixos no diálogo
@@ -26,6 +28,8 @@
  *   groupBy[groupKey]  agrupar, por aba (Mochila `inv:<aba>`, Kafra `st:<página>:<aba>`,
  *                      Armazém `wh:<aba>`); sortBy[ctx] ordenar (só grades nossas);
  *   filters[ctx]       filtros avançados, POR JANELA: { use, affixes[], affixMode, minTier };
+ *   view[ctx]          exibição, POR JANELA: { dim (#233: escurece em vez de ocultar),
+ *                      split (#234: agrupar por classe repete o item em cada classe) };
  *   folded[ctx]        seções recolhidas; bands  faixas de nível (todas as grades).
  *
  * Doc e checklist de grade nova: ro-source/UI-PADROES.md → "Grade de itens".
@@ -47,7 +51,7 @@ export const DEFAULT_BANDS = [
 ];
 const prefs = Preferences.get('InventarioPlus', {
 	inv: { use: 'all', group: 'none' }, st: { use: 'all', group: 'none' }, groupBy: {},
-	bands: DEFAULT_BANDS, folded: { inv: [], st: [] }, sortBy: {}, filters: {},
+	bands: DEFAULT_BANDS, folded: { inv: [], st: [] }, sortBy: {}, filters: {}, view: {},
 }, 1.0);
 const obj = v => v && typeof v === 'object' && !Array.isArray(v);
 if (!Array.isArray(prefs.bands) || !prefs.bands.length) prefs.bands = DEFAULT_BANDS;
@@ -55,6 +59,7 @@ if (!obj(prefs.folded)) prefs.folded = { inv: [], st: [] };
 if (!obj(prefs.groupBy)) prefs.groupBy = {};
 if (!obj(prefs.sortBy)) prefs.sortBy = {};
 if (!obj(prefs.filters)) prefs.filters = {};
+if (!obj(prefs.view)) prefs.view = {};
 let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { prefs.save(); } catch (_e) {} }, 300); };
 
@@ -67,6 +72,13 @@ function filt(ctx) {
 	if (f.affixMode !== 'all') f.affixMode = 'any';
 	f.minTier = Math.max(0, Math.min(4, Number(f.minTier) || 0));
 	return f;
+}
+
+/** Exibição da janela (#233, #234). "Limpar filtros" não mexe nela. */
+function view(ctx) {
+	let v = prefs.view[ctx];
+	if (!obj(v)) v = prefs.view[ctx] = { dim: false, split: false };
+	return v;
 }
 
 // ---------------------------------------------------------------------------
@@ -105,6 +117,10 @@ function affixOk(item, ctx) {
 }
 /** O item passa nos filtros avançados da janela? */
 export function passes(item, ctx) { return useOk(item, ctx) && affixOk(item, ctx); }
+/** #233: a grade desenha o item? (reprovado também aparece, escurecido, no modo Escurecer) */
+export function draws(item, ctx) { return view(ctx).dim || passes(item, ctx); }
+/** #233: escurece a célula de um item reprovado pelos filtros avançados. */
+export function mark(node, item, ctx) { node?.classList.toggle('igrid-dim', view(ctx).dim && !passes(item, ctx)); }
 /** Quantos filtros avançados estão ligados (0 = nenhum). */
 export function activeFilters(ctx) {
 	const f = filt(ctx);
@@ -261,7 +277,17 @@ export function groupOf(item, mode) {
 	return OTHER;
 }
 
-const lastGroups = new Map();   // ctx -> Map(chave do item -> grupo)
+/** Grupos em que o item aparece (o 1º é o principal). Mais de um só no modo "Repetir em cada classe" (#234). */
+function groupsOf(item, mode, ctx) {
+	const main = groupOf(item, mode);
+	if (mode !== 'class' || !view(ctx).split || !main.extra) return [main];
+	const mine = ItemMeta.playerFamily(), list = ItemMeta.families(item).list;
+	const rest = ItemMeta.FAMILIES.filter(f => list.includes(f.key) && main.key !== `c:${f.key}` && !(main.key === 'c:mine' && f.key === mine))
+		.map(f => ({ key: `c:${f.key}`, label: f.name, order: 2 + ItemMeta.FAMILIES.indexOf(f), extra: main.extra }));
+	return [main, ...rest];
+}
+
+const lastGroups = new Map();   // ctx -> Map(chave do item -> { groups, i })
 export function groupKey(ctx) { return info(ctx).groupKey(); }
 export function groupMode(ctx) { return prefs.groupBy[groupKey(ctx)] || 'none'; }
 export function grouped(ctx) { return groupMode(ctx) !== 'none'; }
@@ -273,59 +299,119 @@ export function groupSort(list, ctx, { itemOf = x => x, keyOf = x => x.index } =
 	lastGroups.set(ctx, map);
 	if (mode === 'none') return list;
 	const rows = list.map((x, i) => {
-		const g = groupOf(itemOf(x), mode);
-		map.set(keyOf(x), g);
-		return { x, i, g };
+		const groups = groupsOf(itemOf(x), mode, ctx);
+		map.set(keyOf(x), { groups, i });
+		return { x, i, g: groups[0] };
 	});
 	rows.sort((a, b) => (a.g.order - b.g.order) || (a.g.sortLabel ? a.g.label.localeCompare(b.g.label) : 0) || (a.i - b.i));
 	return rows.map(r => r.x);
 }
 
+// ---------------------------------------------------------------------------
+// Cópias (#234): o mesmo item em mais de uma seção
+// ---------------------------------------------------------------------------
+// As janelas nativas só atualizam a 1ª célula `.item[data-index]` que acham (ícone
+// que carrega depois, quantidade, remoção). As cópias delas são clones que espelham
+// a célula original: um MutationObserver por grade repete nelas o que muda nela.
+const mirrors = new WeakMap();   // content -> MutationObserver
+function mirrorCopies(content, copiesOf) {
+	mirrors.get(content)?.disconnect();   // descarta também o que estava pendente
+	mirrors.delete(content);
+	if (!copiesOf.size) return;
+	const watch = new MutationObserver(records => {
+		const touched = new Set();
+		for (const r of records) {
+			for (const n of r.removedNodes) {
+				if (!copiesOf.has(n) || content.contains(n)) continue;
+				copiesOf.get(n).forEach(c => c.remove());
+				copiesOf.delete(n);
+			}
+			const node = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+			const cell = node?.closest('[data-ig-src]');
+			if (cell && copiesOf.has(cell)) touched.add(cell);
+		}
+		for (const cell of touched) for (const copy of copiesOf.get(cell)) {
+			copy.className = `${cell.className} igrid-copy`;   // o display (seção recolhida) é de cada uma
+			copy.replaceChildren(...Array.from(cell.childNodes, n => n.cloneNode(true)));
+		}
+	});
+	watch.observe(content, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] });
+	mirrors.set(content, watch);
+}
+
 /**
  * Depois de desenhar: cabeçalhos das seções (clique recolhe, lembrado), selo "+N"
  * e a barra ressincronizada. `nodes` = células na ordem; `keyOfNode` = a mesma
- * chave usada no groupSort.
+ * chave usada no groupSort; `copyOf(node)` monta outra célula do mesmo item (grades
+ * nossas; sem ela a cópia é um clone espelhado, que serve às nativas).
  */
-export function decorate(ctx, content, nodes, keyOfNode) {
+export function decorate(ctx, content, nodes, keyOfNode, copyOf) {
 	if (!content) return;
-	content.querySelectorAll('.igrid-gh, .igrid-plus').forEach(n => n.remove());
+	mirrors.get(content)?.disconnect();
+	mirrors.delete(content);
+	content.querySelectorAll('.igrid-gh, .igrid-plus, .igrid-copy').forEach(n => n.remove());
 	const on = grouped(ctx);
 	content.classList.toggle('igrid-grouped', on);
 	syncControls(ctx);
 	if (!on) return;
 	const groups = lastGroups.get(ctx) || new Map();
-	const folded = new Set(prefs.folded[ctx] || []);
-	const counts = new Map();
+	let cells = [];
+	const copiesOf = new Map();   // célula -> cópias espelhadas
 	for (const node of nodes) {
-		const g = groups.get(keyOfNode(node));
-		if (g) counts.set(g.key, (counts.get(g.key) || 0) + 1);
-	}
-	let lastKey = null;
-	for (const node of nodes) {
-		const g = groups.get(keyOfNode(node)) || OTHER;
-		const hidden = folded.has(g.key);
-		node.style.display = hidden ? 'none' : '';
-		if (g.key !== lastKey) {
-			lastKey = g.key;
-			const head = el('div', 'igrid-gh' + (hidden ? ' folded' : ''));
-			head.append(el('b', '', `${hidden ? '▸' : '▾'} ${g.label}`), el('span', '', String(counts.get(g.key) || 0)));
-			head.title = hidden ? 'Mostrar a seção' : 'Recolher a seção';
-			head.addEventListener('mousedown', e => e.stopPropagation());
-			head.addEventListener('click', () => {
-				const list = new Set(prefs.folded[ctx] || []);
-				if (list.has(g.key)) list.delete(g.key); else list.add(g.key);
-				prefs.folded[ctx] = [...list];
-				save();
-				decorate(ctx, content, nodes, keyOfNode);
-			});
-			node.before(head);
-		}
-		if (g.extra > 0 && !hidden) {
-			const plus = el('span', 'igrid-plus', `+${g.extra}`);
-			plus.title = `Também serve a mais ${g.extra} ${g.extra === 1 ? 'família' : 'famílias'} de classe`;
+		if (node.parentNode !== content) continue;   // o item saiu desde o último desenho
+		const hit = groups.get(keyOfNode(node)) || { groups: [OTHER], i: cells.length };
+		const [main, ...rest] = hit.groups;
+		if (main.extra > 0) {
+			const plus = el('span', 'igrid-plus', `+${main.extra}`);
 			node.append(plus);
 		}
+		cells.push({ node, g: main, i: hit.i });
+		for (const g of rest) {
+			const copy = copyOf ? copyOf(node) : node.cloneNode(true);
+			copy.classList.add('igrid-copy');
+			if (copyOf) copy.append(el('span', 'igrid-plus', `+${main.extra}`));
+			else {
+				if (!copiesOf.has(node)) copiesOf.set(node, []);
+				copiesOf.get(node).push(copy);
+				node.dataset.igSrc = '1';
+				delete copy.dataset.igSrc;
+			}
+			cells.push({ node: copy, g, i: hit.i });
+		}
 	}
+	if (cells.some(c => c.node.classList.contains('igrid-copy'))) {
+		// a célula original fica na 1ª seção dela: é a 1ª no DOM, a que as nativas acham
+		cells = cells.sort((a, b) => (a.g.order - b.g.order) || (a.i - b.i));
+		content.append(...cells.map(c => c.node));
+	}
+	const sections = new Map();
+	for (const c of cells) {
+		if (!sections.has(c.g.key)) sections.set(c.g.key, { g: c.g, nodes: [] });
+		sections.get(c.g.key).nodes.push(c.node);
+	}
+	for (const { g, nodes: list } of sections.values()) {
+		const head = el('div', 'igrid-gh');
+		const name = el('b'), dim = list.filter(n => n.classList.contains('igrid-dim')).length;
+		head.append(name, el('span', '', dim ? `${list.length - dim}/${list.length}` : String(list.length)));
+		const fold = () => {
+			const hidden = (prefs.folded[ctx] || []).includes(g.key);
+			head.classList.toggle('folded', hidden);
+			name.textContent = `${hidden ? '▸' : '▾'} ${g.label}`;
+			head.title = hidden ? 'Mostrar a seção' : 'Recolher a seção';
+			for (const n of list) n.style.display = hidden ? 'none' : '';
+		};
+		head.addEventListener('mousedown', e => e.stopPropagation());
+		head.addEventListener('click', () => {
+			const keys = new Set(prefs.folded[ctx] || []);
+			if (keys.has(g.key)) keys.delete(g.key); else keys.add(g.key);
+			prefs.folded[ctx] = [...keys];
+			save();
+			fold();
+		});
+		list[0].before(head);
+		fold();
+	}
+	mirrorCopies(content, copiesOf);
 }
 
 // ---------------------------------------------------------------------------
@@ -337,11 +423,11 @@ export function isPlain(ctx) { return sortMode(ctx) === 'default' && !grouped(ct
 /**
  * Filtra (avançado), ordena, agrupa e desenha. `entries` já vem com a busca/aba da
  * janela aplicadas. `cell(entry)` monta a célula (eventos da janela ficam nela).
- * Devolve { shown, total, hidden } (hidden = escondidos pelos filtros avançados).
+ * Devolve { shown, total, hidden } (hidden = escondidos pelos filtros avançados; 0 no Escurecer).
  */
 export function render(ctx, grid, entries, { itemOf = e => e.item ?? e, keyOf = e => e.key, cell, empty } = {}) {
 	const key = e => String(keyOf(e));
-	const kept = entries.filter(e => passes(itemOf(e), ctx));
+	const kept = entries.filter(e => draws(itemOf(e), ctx));   // #233: no Escurecer, todos
 	const list = groupSort(sortList(kept, sortMode(ctx), itemOf), ctx, { itemOf, keyOf: key });
 	grid.replaceChildren();
 	if (!list.length) {
@@ -351,13 +437,20 @@ export function render(ctx, grid, entries, { itemOf = e => e.item ?? e, keyOf = 
 		n.style.gridColumn = '1 / -1';
 		grid.append(n);
 	}
-	const nodes = list.map(e => {
+	const entryOf = new Map();
+	const build = e => {
 		const n = cell(e);
 		n.dataset.igKey = key(e);
+		mark(n, itemOf(e), ctx);
+		return n;
+	};
+	const nodes = list.map(e => {
+		const n = build(e);
+		entryOf.set(n, e);
 		grid.append(n);
 		return n;
 	});
-	decorate(ctx, grid, nodes, n => n.dataset.igKey);
+	decorate(ctx, grid, nodes, n => n.dataset.igKey, n => build(entryOf.get(n)));
 	if (!nodes.length) syncControls(ctx);
 	return { shown: list.length, total: entries.length, hidden: entries.length - kept.length };
 }
@@ -456,13 +549,27 @@ export function closeDialog() {
 	dialog = null;
 	window.removeEventListener('keydown', onEsc, true);
 }
-function openDialog(ctx, title, cls) {
+const DOCK_W = 360, DOCK_GAP = 6;
+/**
+ * Lado em que o painel cabe fora da janela: 'right', 'left' ou '' (nenhum: abre por
+ * cima da janela). `left` conta o que já está colado à esquerda (painel Organizar).
+ */
+function dockSide(c, host) {
+	const r = host.getBoundingClientRect();
+	const scale = host.offsetWidth ? r.width / host.offsetWidth : 1;
+	const need = (DOCK_W + DOCK_GAP) * scale;
+	if (r.right + need <= window.innerWidth) return 'right';
+	return r.left - (c.dockLeft?.() || 0) * scale >= need ? 'left' : '';
+}
+function openDialog(ctx, title, cls, dock = false) {
 	closeDialog();
 	const c = info(ctx);
 	const host = c.host?.();
 	if (!host) return null;
 	style(host);
-	const over = el('div', `igrid-over${c.theme === 'dark' ? ' igrid-dark' : ''}`);
+	const side = dock && c.dock ? dockSide(c, host) : '';
+	const over = el('div', `igrid-over${c.theme === 'dark' ? ' igrid-dark' : ''}${side ? ` igrid-dock igrid-dock-${side}` : ''}`);
+	if (side === 'left') over.style.right = `calc(100% + ${DOCK_GAP + (c.dockLeft?.() || 0)}px)`;
 	const panel = el('div', `igrid-panel ${cls || ''}`);
 	const head = el('div', 'igrid-phead');
 	const close = button('igrid-x', '×', 'Fechar (Esc)');
@@ -516,17 +623,38 @@ export function editBands(ctx) {
 const USE_OPTS = [['all', 'Todos'], ['now', 'Posso usar'], ['later', 'Poderei usar']];
 const TIER_OPTS = [[0, 'Qualquer'], [2, 'Incomum ou melhor'], [3, 'Raro ou melhor'], [4, 'Só Épico']];
 
-/** Diálogo de filtros avançados da janela (Uso + afixos). As mudanças valem na hora. */
+/** Diálogo de filtros avançados da janela (Exibição + Uso + afixos). As mudanças valem na hora. */
 export function openFilters(ctx) {
 	const c = info(ctx);
-	const panel = openDialog(ctx, `Filtros avançados — ${c.label}`, 'igrid-filters');
+	// colado à janela o botão continua à mostra: clicar de novo fecha
+	const open = dialog?.ctx === ctx && dialog.node.isConnected && dialog.node.classList.contains('igrid-dock');
+	if (open && dialog.node.querySelector('.igrid-filters')) { closeDialog(); return; }
+	const panel = openDialog(ctx, `Filtros avançados — ${c.label}`, 'igrid-filters', true);
 	if (!panel) return;
 	const f = filt(ctx);
 	const changed = () => { save(); syncControls(ctx); refresh(ctx); };
 
+	// Exibição (#233, #234): por janela; "Limpar filtros" não mexe
+	const v = view(ctx);
+	const viewBox = el('section', 'igrid-sec');
+	viewBox.append(el('h4', '', 'Exibição'));
+	const choice = (label, key, names, hint) => {
+		const seg = el('div', 'igrid-seg');
+		const btns = names.map((text, i) => {
+			const b = button('igrid-btn', text);
+			b.classList.toggle('on', !!v[key] === !!i);
+			b.addEventListener('click', () => { v[key] = !!i; btns.forEach(x => x.classList.toggle('on', x === b)); changed(); });
+			return b;
+		});
+		seg.append(...btns);
+		viewBox.append(el('p', 'igrid-hint', `${label}${hint}`), seg);
+	};
+	choice('Itens fora do filtro', 'dim', ['Ocultar', 'Escurecer'], ' (a busca e as abas sempre ocultam)');
+	choice('Agrupar por classe', 'split', ['Item uma vez', 'Repetir em cada classe'], ' (o "+N" diz a quantas outras classes o item serve)');
+
 	// Uso (equipamentos)
 	const useBox = el('section', 'igrid-sec');
-	useBox.append(el('h4', '', 'Uso'), el('p', 'igrid-hint', 'Esconde só equipamentos. "Poderei usar" inclui as classes futuras do personagem, em qualquer nível.'));
+	useBox.append(el('h4', '', 'Uso'), el('p', 'igrid-hint', 'Filtra só equipamentos. "Poderei usar" inclui as classes futuras do personagem, em qualquer nível.'));
 	const seg = el('div', 'igrid-seg');
 	const segBtns = USE_OPTS.map(([v, label]) => {
 		const b = button('igrid-btn', label);
@@ -619,7 +747,7 @@ export function openFilters(ctx) {
 	});
 	close.addEventListener('click', closeDialog);
 	foot.append(clear, close);
-	panel.append(useBox, affBox, foot);
+	panel.append(viewBox, useBox, affBox, foot);
 }
 
 // ---------------------------------------------------------------------------
@@ -647,10 +775,16 @@ button.igrid-ctl:hover { background: var(--ig-hover, #e5ecfa); }
 .igrid-gh span { color: var(--ig-muted, #6b778d); font-weight: normal; }
 .igrid-gh:hover { background: var(--ig-headbg, #e3eaf6); }
 .igrid-gh.folded { opacity: .75; }
-.igrid-plus { position: absolute; right: 1px; top: 1px; padding: 0 2px; border-radius: 3px; background: #2f66c8; color: #fff; font: bold 8px/10px Tahoma, Arial, sans-serif; pointer-events: none; z-index: 2; }
+.igrid-dim { opacity: .3 !important; filter: grayscale(1) !important; }
+.igrid-dim:hover { opacity: 1 !important; filter: none !important; }
+/* "+N" (#234): no meio à direita, na altura da grade do ItemBadges e acima das bolinhas de afixo */
+.igrid-plus { position: absolute; right: 1px; top: calc(50% - 3px); min-width: 12px; height: 12px; box-sizing: border-box; padding: 0 1px; border: 1px solid #000; border-radius: 3px; background: linear-gradient(#4f8cf0, #2353a8); color: #fff; font: bold 8px/10px Tahoma, Arial, sans-serif; text-align: center; text-shadow: 0 1px 0 #0008; pointer-events: none; z-index: 3; }
 .igrid-empty { padding: 14px 10px; color: var(--ig-muted, #6b778d); font: 12px Tahoma, Arial, sans-serif; }
 .igrid-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: flex-start; justify-content: center; padding-top: 8px; background: rgba(15, 20, 30, .25); border-radius: inherit; }
 .igrid-panel { display: flex; flex-direction: column; gap: 6px; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; padding: 10px; overflow: auto; background: var(--ig-panel, #f8faff); border: 1px solid var(--ig-bd2, #8a9ab5); border-radius: 8px; box-shadow: 0 8px 26px #0006; color: var(--ig-fg, #26354e); font: 11px Tahoma, Arial, sans-serif; }
+.igrid-dock { inset: auto; top: 0; padding: 0; background: none; border-radius: 0; }
+.igrid-dock-right { left: calc(100% + 6px); }
+.igrid-dock .igrid-panel { width: 360px; max-height: min(640px, 90vh); }
 .igrid-panel > * { flex-shrink: 0; }
 .igrid-phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .igrid-x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: 16px Arial; cursor: pointer; }
@@ -700,7 +834,7 @@ export function style(root) {
 }
 
 const ItemGrid = {
-	register, controls, syncControls, render, decorate, passes, activeFilters, isPlain, sortList, sortMode, groupSort,
+	register, controls, syncControls, render, decorate, passes, draws, mark, activeFilters, isPlain, sortList, sortMode, groupSort,
 	groupOf, grouped, groupMode, groupKey, marketValue, wantMarket, openFilters, editBands, closeDialog, affixName, style,
 	prefs, SORT_OPTS, GROUP_OPTS, DEFAULT_BANDS,
 };

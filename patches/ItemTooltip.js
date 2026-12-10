@@ -585,7 +585,8 @@ function place(x, y, offsetY = 18) {
  * arma + escudo para uma arma de duas mãos). Vazio se `it` já está vestido.
  */
 function equippedFor(it) {
-	const loc = Number(it.location) || 0;
+	// #175: pacote da Kafra e itens criados só pelo ID vêm sem posição: usa a da tabela
+	const loc = Number(it.location) || ItemMeta.locationMask(it);
 	if (!loc || it.WearState || !Equipment?.isInEquipList) return [];
 	const out = [];
 	for (let bit = 1; bit <= loc; bit <<= 1) {
@@ -594,7 +595,8 @@ function equippedFor(it) {
 		try { eq = Equipment.isInEquipList(bit); } catch (e) { eq = 0; }
 		if (!eq) continue;
 		// o próprio item está vestido (janela de equipamento): sem comparação
-		if (eq === it || (it.index !== undefined && eq.index === it.index)) return [];
+		// (mesmo ID também: o índice da Kafra/Carrinho não é o da mochila e pode coincidir)
+		if (eq === it || (it.index !== undefined && eq.index === it.index && eq.ITID === it.ITID)) return [];
 		if (!out.includes(eq)) out.push(eq);
 	}
 	return out.slice(0, 2);

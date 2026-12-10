@@ -290,6 +290,19 @@ export function locations(item) {
 	return [...new Set(m.loc.map(n => LOC_TXT[n] || n))];
 }
 
+// bits de posição do rAthena (os mesmos do item.location do client)
+const LOC_BIT = {
+	Head_Low: 0x1, Right_Hand: 0x2, Garment: 0x4, Right_Accessory: 0x8, Armor: 0x10, Left_Hand: 0x20, Shoes: 0x40,
+	Left_Accessory: 0x80, Head_Top: 0x100, Head_Mid: 0x200, Both_Hand: 0x22, Both_Accessory: 0x88,
+	Costume_Head_Top: 0x400, Costume_Head_Mid: 0x800, Costume_Head_Low: 0x1000, Costume_Garment: 0x2000, Ammo: 0x8000,
+	Shadow_Armor: 0x10000, Shadow_Weapon: 0x20000, Shadow_Shield: 0x40000, Shadow_Shoes: 0x80000,
+	Shadow_Right_Accessory: 0x100000, Shadow_Left_Accessory: 0x200000,
+};
+/** Posição do equipamento como máscara de bits (item sem `location`); 0 = não equipa/sem dado. */
+export function locationMask(item) {
+	return (get(item)?.loc || []).reduce((mask, n) => mask | (LOC_BIT[n] || 0), 0);
+}
+
 const TYPE_TXT = {
 	Healing: 'Cura', Usable: 'Usável', Etc: 'Diversos', Armor: 'Armadura', Weapon: 'Arma', Card: 'Carta',
 	Petegg: 'Ovo de mascote', Petarmor: 'Acessório de mascote', Ammo: 'Munição', Delayconsume: 'Usável',
@@ -326,7 +339,7 @@ export function bandOf(item, bands) {
 
 const ItemMeta = {
 	get, known, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
-	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, typeText, bandOf,
+	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;
 export default ItemMeta;

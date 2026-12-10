@@ -1,4 +1,4 @@
-"""Selos de canto nos slots de item (ItemBadges): "+N" do refino e quantidade
+"""Selos de canto nos slots de item (ItemBadges): "+N" do refino, grade e quantidade
 escondida em item que não empilha. Ver patches/ItemBadges.js.
 
   1. copia patches/ItemBadges.js para src/UI/Components/ItemBadges/;
@@ -31,7 +31,46 @@ def _patch(rb, rel, fn):
     path.write_text(fn(s), encoding="utf-8", newline="\n")
 
 
+def _replace(rb, rel, old, new, count=1):
+    """Troca `old` por `new`; já trocado = não faz nada; nem um nem outro = erro."""
+    path = rb / rel
+    s = path.read_text(encoding="utf-8")
+    if new and new in s:
+        return
+    if s.count(old) != count:
+        sys.exit(f"badges: anchor found {s.count(old)}x (expected {count}) in {rel}: {old!r}")
+    path.write_text(s.replace(old, new), encoding="utf-8", newline="\n")
+
+
+# #175: estes pacotes liam a grade como `grade`; todo o resto do client usa `enchantgrade`
+GRADE_PACKETS = ("ADD_EXCHANGE_ITEM5", "ADD_ITEM_TO_STORE4", "ADD_ITEM_TO_CART4")
+
+
+def _grade(rb):
+    path = rb / "src/Network/PacketStructure.js"
+    s = path.read_text(encoding="utf-8")
+    for name in GRADE_PACKETS:
+        start = s.find(f"PACKET.ZC.{name} = function")
+        end = s.find(f"PACKET.ZC.{name}.size", start)
+        if start < 0 or end < 0:
+            sys.exit(f"badges: packet {name} not found in PacketStructure.js")
+        body = s[start:end]
+        if "enchantgrade" in body:
+            continue
+        line = "\tthis.grade = fp.readUChar();\n"
+        if body.count(line) != 1:
+            sys.exit(f"badges: grade field not found in {name}")
+        s = s[:start] + body.replace(line, line + "\tthis.enchantgrade = this.grade; // item-badges #175\n") + s[end:]
+    path.write_text(s, encoding="utf-8", newline="\n")
+    # o ItemBadges desenha a grade na Mochila e no Carrinho: tira o ícone nativo
+    _replace(rb, "src/UI/Components/Inventory/InventoryCommon.js",
+             """(enchantGrade ? '<div class="grade"></div>' : '') +""", "'' + /* grade: item-badges #175 */")
+    _replace(rb, "src/UI/Components/CartItems/CartItems.js",
+             """'<div class="grade"></div>' +""", "'' + /* grade: item-badges #175 */")
+
+
 def apply(root, rb):
+    _grade(rb)
     dst = rb / "src/UI/Components/ItemBadges"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches" / "ItemBadges.js", dst / "ItemBadges.js")
