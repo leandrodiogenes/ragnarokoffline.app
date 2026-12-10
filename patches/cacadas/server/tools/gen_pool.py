@@ -10,11 +10,13 @@ podem virar alvo de caçada.
 
 Regras (o que fica de fora):
   - só scripts carregados na era renewal e só campos/cavernas
-    (npc/re/mobs/fields|dungeons, mais alguns mapas soltos de campo);
+    (npc/re/mobs/fields|dungeons, alguns mapas soltos de campo e o
+    npc/re/world_sync/spawns.txt menos quest/PvP/evento/interiores: MAP_SKIP);
   - MVPs, spawns com nome/nível trocado (eventos, variações) e monstros raros
     no mapa (menos de MIN_AMOUNT no total daquele mapa);
   - mapas com menos de MIN_MAP_TOTAL monstros no total.
-O NPC ainda descarta, ao carregar, monstros que não dão EXP (plantas etc.).
+O NPC ainda descarta, ao carregar, monstros que não dão EXP (plantas etc.)
+e mapas que o servidor não carregou (getmapusers < 0).
 
 Saída: uma function F_CC_Pool que preenche os arrays globais temporários
   $@cc_pmap$[]  nome do mapa
@@ -31,10 +33,15 @@ import sys
 DEFAULT_INDEX = Path(r"J:\Games\Ragnarok Offline\resources\payload\mods\navigation-server-monsters\mob-index.tsv")
 OUT = Path(__file__).resolve().parent.parent / "npc" / "cacadas_pool.txt"
 ERA = "renewal"
-FILE_OK = re.compile(r"^npc/re/mobs/(fields|dungeons)/|^npc/re/custom/lasagna/|^npc/re/mobs/(tra_fild_123|verus|int_land)\.txt$")
+FILE_OK = re.compile(r"^npc/re/mobs/(fields|dungeons)/|^npc/re/custom/lasagna/|^npc/re/mobs/(tra_fild_123|verus|int_land)\.txt$"
+                     r"|^npc/re/world_sync/spawns\.txt$")
+# world_sync copia os spawns das tabelas oficiais: inclui mapas de quest, teste de
+# classe, PvP, evento e interiores. Esses ficam fora (#193).
+MAP_SKIP = re.compile(r"^(que_|job_|job\d|pvp_|bossnia|evt_|iz_ac01|iz_dun0\dt|jor_que|mosk_que|ch1_que|new_\d"
+                      r"|sec_in|prt_cas|jawaii|ver_tunn|ygg_roots|alb_ship|tur_dun05)|_in\d*$")
 MIN_AMOUNT = 3      # monstro com menos que isso no mapa = raro/chefe local
 MIN_MAP_TOTAL = 15  # mapa quase vazio não serve pra caçada
-MAX_MOBS_PER_MAP = 10
+MAX_MOBS_PER_MAP = 16
 CHUNK = 40
 
 
@@ -70,7 +77,7 @@ def main():
             if mid and mid in mobs and mobs[mid]["mvp"] and not level:
                 mvp_spawns[mid][mapname] += amount
                 continue
-            if not FILE_OK.search(current or ""):
+            if not FILE_OK.search(current or "") or MAP_SKIP.search(mapname):
                 continue
             if not mid or mid not in mobs or mobs[mid]["mvp"]:
                 continue

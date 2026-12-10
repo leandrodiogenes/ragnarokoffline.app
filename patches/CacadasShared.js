@@ -21,7 +21,9 @@ export function el(tag, className, text) {
 	return node;
 }
 
-export function mobName(id) { return MonsterNameTable[id] || `Monstro #${id}`; }
+// Nomes que o servidor manda (MVPs novos que a tabela do client não tem).
+export const serverMobNames = new Map();
+export function mobName(id) { return MonsterNameTable[id] || serverMobNames.get(+id) || `Monstro #${id}`; }
 
 export function mapName(map) {
 	const name = DB.getMapName(`${map}.rsw`, '');
@@ -75,10 +77,14 @@ export function parseHunt(text) {
 	hunt.lvHi = lvHi || 0;
 	hunt.bossLv = Number(blv) || 0;
 	hunt.raw = rec;  // para saber se a caçada da mesma posição mudou
-	// chefe final (campo 8): "c" = campeão do monstro; "m<mob>:<fragmentos>" = MVP
+	// chefe final (campo 8): "c" = campeão do monstro; "m<mob>:<fragmentos>" = MVP;
+	// "m<mob>:<frag>+<mob>:<frag>" = vários MVPs juntos (semanal). mob/frags = o 1º.
 	const boss = f[8] || '';
 	hunt.boss = boss === 'c' ? { kind: 'c' }
-		: boss[0] === 'm' ? (() => { const [mob, fr] = boss.slice(1).split(':').map(Number); return { kind: 'm', mob, frags: fr || 1 }; })()
+		: boss[0] === 'm' ? (() => {
+			const mobs = boss.slice(1).split('+').map(t => { const [mob, fr] = t.split(':').map(Number); return { mob: mob || 0, frags: fr || 1 }; }).filter(b => b.mob);
+			return { kind: 'm', mob: mobs[0]?.mob || 0, frags: mobs[0]?.frags || 1, mobs };
+		})()
 		: null;
 	return hunt;
 }
@@ -101,10 +107,17 @@ export function serializeHunt(h) {
 	for (const b of r.buffs) rw.push(`s${b.sc | 0}:${Math.max(1, b.sec | 0)}:${b.val | 0}:${cleanLabel(b.label)}`);
 	const classes = String(h.classes || '').replace(/[^f0-9,]/g, '');
 	const flags = (h.noDeath ? 'd' : '') + (h.autoReward ? 'a' : '') + (h.autoCount ? 'q' : '') + (h.weekly ? 'w' : '');
-	const boss = !h.boss ? '' : h.boss.kind === 'm' ? `m${h.boss.mob | 0}:${Math.max(1, h.boss.frags | 0)}` : 'c';
+	const boss = !h.boss ? '' : h.boss.kind === 'm' ? `m${bossList(h).map(b => `${b.mob | 0}:${Math.max(1, b.frags | 0)}`).join('+')}` : 'c';
 	const parts = [h.type === 2 ? 2 : 1, map, h.minLv | 0, h.maxLv | 0, classes, flags, objs, rw.join(',') || 'z0'];
 	if (boss) parts.push(boss);
 	return parts.join('/');
+}
+
+/** MVPs do chefe: [{mob, frags}] (o 1º vem de boss.mob/frags, que o painel edita). */
+export function bossList(h) {
+	if (h?.boss?.kind !== 'm') return [];
+	const rest = (h.boss.mobs || []).slice(1).filter(b => b.mob && b.mob !== h.boss.mob);
+	return [{ mob: h.boss.mob | 0, frags: Math.max(1, h.boss.frags | 0) }, ...rest].filter(b => b.mob);
 }
 
 export function huntTitle(h) {

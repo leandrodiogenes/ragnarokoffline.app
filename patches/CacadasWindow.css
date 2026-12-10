@@ -164,7 +164,10 @@
 #CacadasWindow .cw-btn.glow { box-shadow: 0 0 10px #f2c96b88; }
 
 /* Mensagem */
-#CacadasWindow .cw-message { min-height: 26px; padding: 4px 14px 8px; color: #ffd47c; }
+#CacadasWindow .cw-footer { display: flex; align-items: center; gap: 12px; padding: 0 14px 0 0; }
+#CacadasWindow .cw-message { flex: 1; min-width: 0; min-height: 26px; padding: 4px 14px 8px; color: #ffd47c; }
+#CacadasWindow .cw-keys { flex: none; display: flex; align-items: center; color: #b9ae96; font-size: 11px; padding-bottom: 4px; margin-right: 18px; }
+#CacadasWindow .cw-keys button { margin-left: 4px; }
 #CacadasWindow .cw-message[data-kind="error"] { color: #ff9b8a; }
 #CacadasWindow .cw-message[data-kind="ok"] { color: #7ee08f; }
 
@@ -224,6 +227,13 @@
 #CacadasWindow .cw-card.done { opacity: .55; }
 #CacadasWindow .cw-obj.boss { border-color: #9a7a35; background: #2d2818; }
 #CacadasWindow .cw-obj.boss .cw-obj-name { color: #ffcf6e; font-weight: bold; }
+#CacadasWindow .cw-obj.boss.dead { opacity: .55; }
+#CacadasWindow .cw-obj.boss.dead .cw-obj-name { text-decoration: line-through; }
+/* semanal com vários MVPs: selo "×N" encostado na miniatura do MVP */
+#CacadasWindow .cw-mvpx {
+	flex: none; align-self: flex-end; margin-left: -22px; margin-right: 2px; padding: 0 5px; border-radius: 8px;
+	font-size: 11px; font-weight: bold; line-height: 16px; color: #ffe2a8; background: #7a3b8c; border: 1px solid #c58ad6;
+}
 #CacadasWindow .cw-note { color: #a99f8a; font-size: 11px; margin-top: 5px; line-height: 1.4; }
 #CacadasWindow .cw-boss-stats { margin-top: 6px; padding: 7px 9px; background: #23272e; border: 1px solid #353941; border-radius: 5px; }
 #CacadasWindow .cw-stats { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }

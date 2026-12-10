@@ -20,6 +20,7 @@
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import Preferences from 'Core/Preferences.js';
+import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Renderer from 'Renderer/Renderer.js';
 import Entity from 'Renderer/Entity/Entity.js';
 import SpriteRenderer from 'Renderer/SpriteRenderer.js';
@@ -28,7 +29,7 @@ import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
-import { fmt, el, mobName, mapName, parseHunt, huntTitle, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak, screenToast } from './CacadasShared.js';
+import { fmt, el, mobName, serverMobNames, mapName, parseHunt, huntTitle, bossList, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak, screenToast } from './CacadasShared.js';
 import { MVP_PLACE } from 'UI/Components/BestiarioWindow/MvpLugares.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
@@ -40,6 +41,8 @@ const CacadasWindow = new GUIComponent('CacadasWindow', css);
 CacadasWindow.render = () => html;
 // Posição e tamanho (largura da janela, altura da área das colunas), lembrados.
 const position = Preferences.get('CacadasWindow', { x: 260, y: 110, w: 880, h: 610 }, 1.0);
+let hotkey = normalizeHotkey(position.hotkey);
+let keyControl = null;
 const SIZE = { minW: 720, maxW: 2600, minH: 360, maxH: 1600, defW: 880, defH: 610 };
 
 // ---------------------------------------------------------------------------
@@ -76,7 +79,11 @@ function parseStatus(text) {
 		})(),
 		active: (p[7] || '').split('~').map(t => {
 			const h = parseHunt(t);
-			if (h) h.astate = +(t.split('@')[2] || 0);  // chefe: 0 ainda não, 2 invocado, 3 derrotado
+			if (h) {
+				const at = t.split('@');
+				h.astate = +(at[2] || 0);  // chefe: 0 ainda não, 2 invocado, 3 derrotado
+				h.bmask = +(at[3] || 0);   // vários MVPs: bit k = k-ésimo já derrotado
+			}
 			return h;
 		}),
 		doneToday: (p[17] || '').split('~').map(parseHunt).filter(Boolean).map(h => {
@@ -195,9 +202,9 @@ function parseWeek(text) {
 		key: +p[1] || 0, left: +p[2] || 0, n: +p[3] || 3, need: +p[4] || 5,
 		entries: (p[5] || '').split('~').map(t => {
 			if (!t || t === '-') return null;
-			const [rec, st, prog = ''] = t.split('#');
+			const [rec, st, prog = '', mask = ''] = t.split('#');
 			const h = parseHunt(prog ? `${rec}@${prog}` : rec);
-			if (h) h.wstate = +st || 0;
+			if (h) { h.wstate = +st || 0; h.bmask = +mask || 0; }
 			return h;
 		}),
 		frags: (p[6] || '').split(',').filter(Boolean).map(t => { const [mob, n] = t.split(':').map(Number); return { mob, n }; }),
@@ -281,7 +288,14 @@ function mvpSplit(t) { return t === 'board' ? 10 : t === 'week' ? 5 : Infinity; 
 function needsBoss(h) { return h && h.boss && h.wstate === 1 && h.complete; }
 function bossLabel(h) {
 	if (!h?.boss) return '';
+	const list = bossList(h);
+	if (list.length > 1) return `${list.length} MVPs juntos: ${list.map(b => mobName(b.mob)).join(', ')}`;
 	return h.boss.kind === 'm' ? `MVP ${mobName(h.boss.mob)}` : 'Campeão (versão forte do monstro mais forte)';
+}
+/** Quantos MVPs do chefe ainda faltam (vários MVPs: pela máscara do servidor). */
+function bossLeft(h) {
+	const list = bossList(h);
+	return list.filter((b, k) => !((h.bmask || 0) & (1 << k))).length;
 }
 
 function draw() {
@@ -504,6 +518,11 @@ function drawList() {
 		if ((tab === 'week' && h.wstate === 4) || delivered) card.classList.add('done');
 		// caçada de MVP: o próprio MVP animado no lugar do minimapa
 		card.append(h.boss?.kind === 'm' ? mvpThumb(h.boss.mob) : minimap(h.map, 'cw-card-map'));
+		if (bossList(h).length > 1) {
+			const mx = el('span', 'cw-mvpx', `×${bossList(h).length}`);
+			mx.title = bossLabel(h);
+			card.append(mx);
+		}
 		const body = el('div', 'cw-card-body');
 		body.append(el('div', 'cw-card-title', huntTitle(h)));
 		const where = el('div', 'cw-card-where');
@@ -551,7 +570,7 @@ function drawList() {
 			card.append(mark);
 		}
 		if (tab === 'week' || activeWeekly) {
-			const st = el('span', 'cw-kind wk s' + (h.wstate || 0), h.boss ? (h.boss.kind === 'm' ? 'MVP' : 'Campeão') : 'Semanal');
+			const st = el('span', 'cw-kind wk s' + (h.wstate || 0), h.boss ? (h.boss.kind === 'm' ? (bossList(h).length > 1 ? `${bossList(h).length} MVPs` : 'MVP') : 'Campeão') : 'Semanal');
 			st.title = `${WSTATE[h.wstate || 0]}${h.boss ? ` · Chefe: ${bossLabel(h)}` : ''}`;
 			card.insertBefore(st, kind);
 		}
@@ -629,7 +648,7 @@ function drawDetail() {
 	const stageMap = $('.cw-stage-map');
 	stageMap.replaceChildren(minimap(h.map, 'cw-stage-minimap'));
 	$('.cw-stage').classList.toggle('map-only', h.type === 2 && spriteMob === 0);
-	if (spriteMob && h.boss && spriteMob === bossMob(h)) $('.cw-stage-label').textContent = h.boss.kind === 'm' ? `MVP ${mobName(spriteMob)}` : `Campeão ${mobName(spriteMob)}`;
+	if (spriteMob && h.boss && (spriteMob === bossMob(h) || bossList(h).some(b => b.mob === spriteMob))) $('.cw-stage-label').textContent = h.boss.kind === 'm' ? `MVP ${mobName(spriteMob)}` : `Campeão ${mobName(spriteMob)}`;
 
 	body.append(el('div', 'cw-detail-title', huntTitle(h)));
 	body.append(el('div', 'cw-detail-where', `Onde: ${mapName(h.map)}`));
@@ -668,22 +687,36 @@ function drawDetail() {
 		body.append(mapEnemies(h));
 	}
 
-	// Chefe final (semanais): campeão ou MVP
+	// Chefe final (semanais): campeão, MVP ou vários MVPs juntos
 	if (h.boss) {
-		body.append(el('div', 'cw-heading', 'Chefe final'));
-		const bossRow = el('button', 'cw-obj boss');
+		const list = bossList(h);
+		const multi = list.length > 1;
+		body.append(el('div', 'cw-heading', multi ? `Chefe final: ${list.length} MVPs juntos` : 'Chefe final'));
 		const bm = bossMob(h);
-		if (bm && bm === spriteMob) bossRow.classList.add('selected');
 		const bst = tab === 'week' || (tab === 'active' && selected.index >= 50 && selected.index < 60)
 			? (h.wstate >= 3 ? 3 : h.wstate === 2 ? 2 : 0) : (h.astate || 0);
-		bossRow.append(el('span', 'cw-obj-name', h.boss.kind === 'm' ? `MVP ${mobName(h.boss.mob)}` : `Campeão ${bm ? mobName(bm) : ''}`.trim()),
-			el('span', 'cw-obj-count', bst === 3 ? 'derrotado' : bst === 2 ? 'no mapa' : 'depois dos abates'));
-		if (bm) bossRow.addEventListener('click', () => { setSprite(bm); drawDetail(); });
-		body.append(bossRow);
-		if (bm) body.append(bossStats(bm, h.boss.kind === 'm' ? 'm' : 'c'));
-		body.append(el('div', 'cw-note', h.boss.kind === 'm'
-			? `Ao completar os abates, invoque o MVP no mapa ${h.map} e derrote-o. Recompensa extra: ${h.boss.frags} fragmento(s) de ${mobName(h.boss.mob)} (${week.need || 5} = 1 card).`
-			: `Ao completar os abates, invoque o campeão no mapa ${h.map}: uma versão bem mais forte do monstro. Derrote-o para entregar.`));
+		const rows = multi ? list.map((b, k) => ({ mob: b.mob, dead: bst === 3 || ((h.bmask || 0) & (1 << k)) }))
+			: [{ mob: bm, dead: bst === 3 }];
+		for (const r of rows) {
+			const bossRow = el('button', 'cw-obj boss' + (r.dead ? ' dead' : ''));
+			if (r.mob && r.mob === spriteMob) bossRow.classList.add('selected');
+			bossRow.append(el('span', 'cw-obj-name', h.boss.kind === 'm' ? `MVP ${mobName(r.mob)}` : `Campeão ${r.mob ? mobName(r.mob) : ''}`.trim()),
+				el('span', 'cw-obj-count', r.dead ? 'derrotado' : bst === 2 ? 'no mapa' : 'depois dos abates'));
+			if (r.mob) {
+				bossRow.addEventListener('click', () => { setSprite(r.mob); drawDetail(); });
+				mobTip(bossRow, r.mob);
+			}
+			body.append(bossRow);
+		}
+		loadMobs(rows.map(r => r.mob));  // ficha no tooltip de cada MVP
+		const statMob = rows.some(r => r.mob === spriteMob) ? spriteMob : bm;
+		if (statMob) body.append(bossStats(statMob, h.boss.kind === 'm' ? 'm' : 'c'));
+		const need = week.need || 5;
+		body.append(el('div', 'cw-note', multi
+			? `Ao completar os abates, invoque os ${list.length} MVPs juntos no mapa ${h.map} e derrote todos (cada um tem menos HP que o normal). Recompensa extra: ${list.map(b => `${b.frags} fragmento(s) de ${mobName(b.mob)}`).join(', ')} (${need} = 1 card). Se sair do mapa, invoque de novo: voltam só os que faltam.`
+			: h.boss.kind === 'm'
+				? `Ao completar os abates, invoque o MVP no mapa ${h.map} e derrote-o. Recompensa extra: ${h.boss.frags} fragmento(s) de ${mobName(h.boss.mob)} (${need} = 1 card).`
+				: `Ao completar os abates, invoque o campeão no mapa ${h.map}: uma versão bem mais forte do monstro. Derrote-o para entregar.`));
 	}
 
 	// Requisitos (só aparecem se a caçada tiver)
@@ -1210,7 +1243,8 @@ function loadMvps() {
 		const p = String(text).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
 		const list = (p[4] || '').split('~').filter(Boolean).map(t => {
-			const [mob, lv, card, sp = ''] = t.split(':');
+			const [mob, lv, card, sp = '', nm = ''] = t.split(':');
+			if (nm) serverMobNames.set(+mob, nm);
 			const maps = sp.split(';').filter(Boolean).map(x => { const [map, qty] = x.split('='); return { map, qty: +qty || 1 }; });
 			return { mob: +mob, lv: +lv, card: +card, maps };
 		}).sort((a, b) => (b.maps.length > 0) - (a.maps.length > 0) || a.lv - b.lv || mobName(a.mob).localeCompare(mobName(b.mob)));
@@ -1810,9 +1844,24 @@ CacadasWindow.open = function () {
 	refresh();
 	refreshWeek();
 	refreshFila();
+	loadMvps();  // traz também os nomes dos MVPs que o client não conhece
 };
 CacadasWindow.close = function () { keepOpen = false; this.remove(); };
 CacadasWindow.toggle = function () { if (this.__active) this.close(); else this.open(); };
+// Atalho: fechada abre; aberta atrás de outra janela vem para frente; já na frente fecha.
+function onTop(comp) {
+	const mine = parseInt(comp._host?.style.zIndex, 10) || 50;
+	const all = UIManager.components || {};
+	return !Object.values(all).some(o => o !== comp && o?.__active && o.needFocus
+		&& (parseInt(o._host ? o._host.style.zIndex : o.ui?.css?.('zIndex'), 10) || 0) > mine);
+}
+document.addEventListener('keydown', event => {
+	if (!CacadasIcon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
+	event.preventDefault(); event.stopPropagation();
+	if (!CacadasWindow.__active) CacadasWindow.open();
+	else if (!onTop(CacadasWindow)) CacadasWindow.focus();
+	else CacadasWindow.close();
+}, true);
 
 function applySize(w, h) {
 	const host = CacadasWindow._host;
@@ -1857,6 +1906,10 @@ CacadasWindow.init = function () {
 	$('.cw-refresh').addEventListener('click', () => refresh());
 	$('.cw-track').addEventListener('click', () => CacadasTracker.setHidden(!CacadasTracker.isHidden()));
 	$('.cw-admin').addEventListener('click', () => CacadasAdmin.open());
+	keyControl = mountHotkeyControl({
+		root: root(), record: $('.cw-key'), clear: $('.cw-key-clear'), theme: 'dark',
+		get: () => hotkey, set: value => { hotkey = value; position.hotkey = value; position.save?.(); }
+	});
 	root().querySelectorAll('.cw-tab').forEach(t => t.addEventListener('click', () => {
 		tab = t.dataset.tab;
 		if (tab === 'week' || tab === 'frag' || tab === 'active') refreshWeek();
@@ -1891,6 +1944,7 @@ CacadasWindow.onKeyDown = function (event) {
 };
 
 CacadasWindow.onRemove = function () {
+	keyControl?.cancel?.();
 	Renderer.stop(renderSprite);
 	clearInterval(clock);
 	ItemTooltip.hide();
@@ -1989,6 +2043,12 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-hunt.week{border-left-color:#ffcf6e}
 #CacadasTracker .ct-name .wk{color:#ffcf6e}
 #CacadasTracker .ct-ready.boss{color:#ffcf6e}`;
+/** Texto do rastreador com o chefe invocado ("faltam N" com vários MVPs). */
+function bossOnMap(h) {
+	if (bossList(h).length < 2) return 'Chefe no mapa: derrote-o!';
+	const left = bossLeft(h);
+	return `MVPs no mapa: falta${left > 1 ? 'm' : ''} ${left} de ${bossList(h).length}`;
+}
 const CacadasTracker = new GUIComponent('CacadasTracker', trackerCss);
 CacadasTracker.render = () => '<div id="CacadasTracker"><div class="ct-head"><span class="ct-title">Caçadas</span>'
 	+ '<button class="ct-min" title="Recolher">−</button><button class="ct-hide" title="Esconder (volta pelo botão Rastreador da janela)">×</button></div>'
@@ -2034,7 +2094,7 @@ CacadasTracker.update = function () {
 		if (h.noDeath) name.append(el('span', 'chal', '☠'));
 		name.append(document.createTextNode(huntTitle(h)));
 		card.append(name);
-		if (dailyNeedsBoss(h)) card.append(el('div', 'ct-ready boss', h.astate === 2 ? 'Chefe no mapa: derrote-o!' : `Abates completos: invoque o chefe em ${h.map}`));
+		if (dailyNeedsBoss(h)) card.append(el('div', 'ct-ready boss', h.astate === 2 ? bossOnMap(h) : `Abates completos: invoque o chefe em ${h.map}`));
 		else if (h.complete) card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
 		for (const o of h.objectives) {
 			const row = el('div', 'ct-obj' + (o.done >= o.goal ? ' full' : ''));
@@ -2056,7 +2116,7 @@ CacadasTracker.update = function () {
 		name.append(el('span', 'wk', 'Semanal · '), document.createTextNode(huntTitle(h)));
 		card.append(name);
 		if (h.wstate === 3) card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
-		else if (h.wstate === 2) card.append(el('div', 'ct-ready boss', 'Chefe no mapa: derrote-o!'));
+		else if (h.wstate === 2) card.append(el('div', 'ct-ready boss', bossOnMap(h)));
 		else if (needsBoss(h)) card.append(el('div', 'ct-ready boss', `Abates completos: invoque o chefe em ${h.map}`));
 		else for (const o of h.objectives) {
 			const row = el('div', 'ct-obj' + (o.done >= o.goal ? ' full' : ''));

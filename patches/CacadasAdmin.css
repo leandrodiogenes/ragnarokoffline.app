@@ -256,6 +256,11 @@
 #CacadasAdmin .ca-rlabel small { color: #7f786c; font-size: 10.5px; margin-top: 1px; }
 #CacadasAdmin .ca-rctl { display: flex; align-items: center; gap: 6px; flex: none; }
 #CacadasAdmin .ca-runit { color: #8f877a; font-size: 11px; }
+#CacadasAdmin .ca-rrow.wide { flex-wrap: wrap; row-gap: 6px; }
+#CacadasAdmin .ca-rrow.wide .ca-rlabel { flex: 1 1 100%; }
+#CacadasAdmin .ca-rrow.wide .ca-rctl { flex: 1 1 100%; flex-wrap: wrap; gap: 6px 8px; }
+#CacadasAdmin .ca-rrow.wide .ca-runit { margin-left: 6px; }
+#CacadasAdmin .ca-rrow.wide .ca-runit:first-child { margin-left: 0; }
 #CacadasAdmin .ca-rctl .ca-select { width: 170px; }
 #CacadasAdmin .ca-sec .ca-rows { margin: 6px 0 2px 30px; }
 #CacadasAdmin .ca-buffrow { flex-wrap: wrap; }

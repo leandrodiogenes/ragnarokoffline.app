@@ -730,8 +730,21 @@ function drawForm() {
 			const mvp = el('div', 'ca-inline');
 			mvp.append(field('MVP (ID)', numberInput(h.boss.mob, v => { h.boss.mob = v; drawForm(); }, { min: 0, max: 99999, width: 80 }),
 				el('span', 'ca-map-label', h.boss.mob ? mobName(h.boss.mob) : 'busque um monstro e use "Definir como MVP final"')),
-				field('Fragmentos', numberInput(h.boss.frags, v => { h.boss.frags = Math.max(1, v); }, { min: 1, max: 99, width: 56 })));
+				field('Fragmentos', numberInput(h.boss.frags, v => { h.boss.frags = Math.max(1, v); (h.boss.mobs || []).forEach(b => { b.frags = h.boss.frags; }); }, { min: 1, max: 99, width: 56 })));
 			box.append(mvp);
+			// MVPs extras invocados junto (até 4; cada um dá os mesmos fragmentos do principal)
+			const extras = (h.boss.mobs || []).slice(1).map(b => b.mob).filter(Boolean);
+			const ex = el('input', 'ca-num');
+			ex.type = 'text';
+			ex.style.width = '160px';
+			ex.placeholder = 'ex.: 1039,1871';
+			ex.value = extras.join(',');
+			ex.addEventListener('change', () => {
+				const ids = [...new Set(ex.value.split(/[^0-9]+/).map(Number).filter(n => n > 0 && n !== h.boss.mob))].slice(0, 4);
+				h.boss.mobs = [{ mob: h.boss.mob, frags: h.boss.frags }, ...ids.map(mob => ({ mob, frags: h.boss.frags }))];
+				drawForm();
+			});
+			box.append(field('MVPs extras (IDs)', ex, el('span', 'ca-map-label', extras.length ? extras.map(mobName).join(', ') : 'opcional: invocados junto com o principal')));
 		} else if (h.boss?.kind === 'c') {
 			box.append(el('div', 'ca-note', 'O campeão é uma versão bem mais forte (HP × "HP do campeão" nas Regras → Semanal) do monstro de nível mais alto da caçada, com nome "Campeão ...".'));
 		}
@@ -1071,6 +1084,15 @@ async function loadRules() {
 	rules.d_box_max = p[52] === undefined ? 3 : +p[52] || 0;
 	rules.wk_box_min = p[53] === undefined ? 1 : +p[53] || 0;
 	rules.wk_box_max = p[54] === undefined ? 3 : +p[54] || 0;
+	// variedade do sorteio (#193/#194) e semanal com vários MVPs (#195)
+	const kv = (i, d) => (p[i] === undefined || p[i] === '' ? d : +p[i] || 0);
+	rules.min_maps = kv(55, 0);
+	rules.hist_maps = kv(56, 30);
+	rules.hist_mvps = kv(57, 20);
+	rules.hist_w = kv(58, 15);
+	[60, 30, 10, 0, 0].forEach((d, k) => { rules[`wk_mvpx${k + 1}`] = kv(59 + k, d); });
+	rules.wk_mvpx_hp = kv(64, 70);
+	rules.wk_mvpx_box = kv(65, 100);
 	// listas de itens da semanal: "índice#alvos=itens~..." (alvos: -1 todas, família, 100000+classe)
 	rules.wi = (p[39] || '').split('~').filter(Boolean).map(t => {
 		const [head, items = '', cnt = ''] = t.split('=');
@@ -1149,6 +1171,8 @@ function ruleRow(label, hint, ...controls) {
 	r.append(left, right);
 	return r;
 }
+/** Regra com muitos controles: eles descem para a linha de baixo do rótulo. */
+function wideRow(r) { r.classList.add('wide'); return r; }
 /** Um cartão de seção. */
 function section(icon, title, desc) {
 	const sec = el('div', 'ca-sec');
@@ -1345,6 +1369,15 @@ function drawRules() {
 	s4.append(list);
 	box.append(s4);
 
+	// Variedade do sorteio
+	const sv = section('↻', 'Variedade do sorteio', 'Evita que o quadro mostre sempre os mesmos mapas e MVPs. Cada personagem guarda os últimos mapas e MVPs que apareceram para ele (diárias e semanais).');
+	sv.append(
+		ruleRow('Mapas mínimos no sorteio', 'se a faixa de nível tiver menos, ela alarga (10 níveis para baixo, 5 para cima, até 4 vezes). 0 = 2× o tamanho do quadro', num('min_maps', 200)),
+		ruleRow('Histórico de mapas', 'quantos mapas recentes o personagem lembra (0 = desliga)', num('hist_maps', 60)),
+		ruleRow('Peso de mapa repetido', 'chance de um mapa do histórico em relação a um novo (0 = só se não houver outro)', num('hist_w', 100), '%'),
+		ruleRow('Histórico de MVPs', 'MVPs recentes ficam fora do sorteio enquanto houver outro (0 = desliga)', num('hist_mvps', 60)));
+	box.append(sv);
+
 	// Semanal
 	const sw = section('★', 'Semanal', 'Caçadas maiores, 1 vez por semana por personagem (vira segunda 0h), com chefe final. Não ocupam as vagas das diárias.');
 	sw.append(
@@ -1360,7 +1393,11 @@ function drawRules() {
 		ruleRow('Fragmentos por card', 'troca na aba Fragmentos da janela', num('frag_need', 100, 1)),
 		ruleRow('Semanais de MVP', 'vagas na seção de MVP (catálogo semanal com chefe MVP)', num('wk_mvp_n', 5)),
 		ruleRow('Chance de cada semanal de MVP', 'por vaga, a cada semana', num('wk_mvp_pct', 100), '%'),
-		ruleRow('Caixas por semanal de MVP', 'mínimo – máximo, sorteadas em cada semanal de MVP (a lista fica em "MVP no quadro do dia")', num('wk_box_min', 100), '–', num('wk_box_max', 100)));
+		ruleRow('Caixas por semanal de MVP', 'mínimo – máximo, sorteadas em cada semanal de MVP (a lista fica em "MVP no quadro do dia")', num('wk_box_min', 100), '–', num('wk_box_max', 100)),
+		wideRow(ruleRow('Vários MVPs juntos', 'peso de cada semanal de MVP gerada vir com 1, 2, 3, 4 ou 5 MVPs (0 = nunca)',
+			...[1, 2, 3, 4, 5].flatMap(q => [`${q} MVP${q > 1 ? 's' : ''}:`, num(`wk_mvpx${q}`, 1000)]))),
+		ruleRow('HP de cada MVP no grupo', 'com 2 ou mais MVPs, sobre o "HP do MVP"', num('wk_mvpx_hp', 100, 10), '%'),
+		ruleRow('Caixas por MVP a mais', 'cada MVP extra rende este % das caixas sorteadas', num('wk_mvpx_box', 1000), '%'));
 	box.append(sw);
 
 	// MVP no quadro do dia
@@ -1438,7 +1475,8 @@ async function saveRules() {
 		const mbx = rules.mvpbox.map(it => `${it.id | 0}:${Math.max(1, it.qty | 0)}:${Math.max(0, it.w | 0)}`).join(',');
 		if (mbx.length > 180) { message('Caixas de MVP demais. Tire algumas.', 'error'); return; }
 		await request('adm_buffs_set', `${rules.chbonus | 0} ${rules.chsc | 0} ${Math.max(1, rules.chsec | 0)} ${rules.chval | 0} ${rules.bfpct | 0} ${list || '-'} ${rules.chitn | 0} ${chit || '-'}`);
-		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills', 'wk_rr', 'mvp_hp', 'd_box_min', 'd_box_max', 'wk_box_min', 'wk_box_max']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
+		for (const k of [...KV_KEYS, ...KV_MVP, 'reset_hour', 'itn_min', 'party_kills', 'wk_rr', 'mvp_hp', 'd_box_min', 'd_box_max', 'wk_box_min', 'wk_box_max',
+			'min_maps', 'hist_maps', 'hist_mvps', 'hist_w', 'wk_mvpx1', 'wk_mvpx2', 'wk_mvpx3', 'wk_mvpx4', 'wk_mvpx5', 'wk_mvpx_hp', 'wk_mvpx_box']) await request('adm_kv_set', `${k} ${rules[k] | 0}`);
 		await request('adm_mvpbox_set', mbx || '-');
 		await loadRules();
 		sim = null;
