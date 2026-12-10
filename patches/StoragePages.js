@@ -23,6 +23,9 @@
  * inteira; Shift ao soltar pede a quantidade. Os pedidos entram numa fila (`enqueue`), então
  * dá para arrastar vários seguidos. A fila também serve ao "Guardar repetidos" (#174).
  *
+ * Arrastar a própria página (#239) muda a ordem da lista (`pref.list`); a linha azul mostra
+ * onde ela vai cair. Soltar fora da lista ou Esc não muda nada.
+ *
  * Índice das páginas (#174): a cada contagem da página aberta, guarda {ITID: qtd} dela em
  * Preferences 'StoragePagesIndex' (por conta). `stIndex()` devolve o índice e
  * `stReindex()` visita as páginas visíveis em sequência para atualizar tudo.
@@ -86,7 +89,7 @@ export function installPages(Component) {
 		if (ic) {
 			b.classList.add('ic');
 			b.style.borderColor = colorOf(id);
-			const img = el('img'); img.alt = '';
+			const img = el('img'); img.alt = ''; img.draggable = false;  // arrasta a página, não a figura
 			loadIcon(ic, img);
 			b.appendChild(img);
 		} else {
@@ -105,6 +108,7 @@ export function installPages(Component) {
 		for (const id of pref.list) {
 			const row = el('div', 'sp-pg' + (id === cur ? ' on' : ''));
 			row.dataset.id = id;
+			row.draggable = editing !== id;  // #239
 			row.title = pref.folded ? nameOf(id) : '';
 			row.appendChild(badge(id));
 			const t = el('div', 'sp-t');
@@ -333,6 +337,56 @@ export function installPages(Component) {
 		list.addEventListener('click', e => {
 			const row = e.target.closest('.sp-pg');
 			if (row && !e.target.closest('input')) goPage(+row.dataset.id);
+		});
+		// #239: arrastar a página muda a ordem. O tipo próprio no dataTransfer separa do arrastar item
+		const PAGE = 'application/x-ro-storage-page';
+		const isPage = e => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes(PAGE);
+		const clearMarks = () => list.querySelectorAll('.sp-pg').forEach(n => n.classList.remove('drop', 'ins-before', 'ins-after', 'dragging'));
+		/** Onde cai, pela altura do mouse: { row, after } (vale também entre as linhas e abaixo da última). */
+		const slotAt = y => {
+			const rows = Array.from(list.querySelectorAll('.sp-pg'));
+			for (const row of rows) {
+				const r = row.getBoundingClientRect();
+				if (y < r.top + r.height / 2) return { row, after: false };
+			}
+			return { row: rows[rows.length - 1], after: true };
+		};
+		list.addEventListener('dragstart', e => {
+			const row = e.target.closest?.('.sp-pg');
+			if (!row || editing) { e.preventDefault(); return; }
+			e.stopPropagation();
+			closeMenus();
+			e.dataTransfer.setData(PAGE, row.dataset.id);
+			e.dataTransfer.effectAllowed = 'move';
+			row.classList.add('dragging');
+		});
+		list.addEventListener('dragend', clearMarks);
+		list.addEventListener('dragover', e => {
+			if (!isPage(e)) return;
+			e.preventDefault(); e.stopImmediatePropagation();
+			e.dataTransfer.dropEffect = 'move';
+			const { row, after } = slotAt(e.clientY);
+			list.querySelectorAll('.sp-pg').forEach(n => {
+				n.classList.toggle('ins-before', n === row && !after);
+				n.classList.toggle('ins-after', n === row && after);
+			});
+		});
+		list.addEventListener('dragleave', e => {
+			if (isPage(e) && !list.contains(e.relatedTarget)) list.querySelectorAll('.sp-pg').forEach(n => n.classList.remove('ins-before', 'ins-after'));
+		});
+		list.addEventListener('drop', e => {
+			if (!isPage(e)) return;
+			e.preventDefault(); e.stopImmediatePropagation();
+			const id = Number(e.dataTransfer.getData(PAGE)), from = pref.list.indexOf(id);
+			const { row, after } = slotAt(e.clientY);
+			clearMarks();
+			if (from === -1 || !row) return;
+			let to = pref.list.indexOf(+row.dataset.id) + (after ? 1 : 0);
+			if (to > from) to--;   // tirar a página antes desloca o resto
+			if (to === from) return;
+			pref.list.splice(from, 1);
+			pref.list.splice(to, 0, id);
+			save(); render();
 		});
 		// #60: soltar item no botão da página
 		const rowOf = e => e.target.closest?.('.sp-pg');
