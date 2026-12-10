@@ -18,6 +18,15 @@ struct Cell {
 	int16 x, y;
 };
 
+/// Portal que leva para outro ponto do MESMO mapa (#130): salas ligadas so por warp.
+struct Portal {
+	Cell in;          ///< centro da area de toque (pisar aqui teleporta)
+	Cell stand;       ///< celula andavel ao lado, na regiao de origem
+	Cell out;         ///< onde o portal deixa
+	int32 from = -1;  ///< regiao de origem
+	int32 to = -1;    ///< regiao de chegada
+};
+
 /// Grade de um mapa, montada uma vez e guardada.
 struct NavGrid {
 	int16 m = -1;
@@ -27,6 +36,7 @@ struct NavGrid {
 	std::vector<int32> region;    ///< componente conexo (4 vizinhos); -1 = nao andavel
 	int32 regions = 0;
 	int32 walkable = 0;
+	std::vector<Portal> portals;  ///< so os warps simples (NPC warp) para o proprio mapa
 
 	int32 idx(int32 x, int32 y) const { return x + y * xs; }
 	bool inside(int32 x, int32 y) const { return x >= 0 && y >= 0 && x < xs && y < ys; }
@@ -36,6 +46,10 @@ struct NavGrid {
 
 /// Grade do mapa m (monta na primeira vez).
 const NavGrid* nav_grid(int16 m);
+
+/// Portais (indices em g.portals) para ir da regiao `from` ate a regiao `to`, pelo menor numero de saltos.
+/// Vazio = mesma regiao ou sem ligacao. `skip(i)` tira um portal (recusado ha pouco).
+std::vector<int32> nav_region_path(const NavGrid& g, int32 from, int32 to, const std::vector<uint8_t>* skip = nullptr);
 
 /// Esquece as grades guardadas (para @bot recarregar).
 void nav_clear();

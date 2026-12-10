@@ -153,6 +153,10 @@
 #BotWindow .bw-slider b { color: #8fc0f2; }
 #BotWindow .bw-slider input { width: 100%; accent-color: #2f6fb3; }
 #BotWindow .bw-slider.off { opacity: .45; }
+#BotWindow .bw-sk-ele { min-width: 38px; text-align: center; font: bold 10px Arial; color: #c9c2b4; }
+#BotWindow .bw-sk-ele.forte { color: #7ee08f; }
+#BotWindow .bw-sk-ele.fraca { color: #f2b46b; }
+#BotWindow .bw-sk-ele.nula { color: #ff8a7a; text-decoration: line-through; }
 
 /* ---- Sobrevivência / Consumíveis ---- */
 #BotWindow .bw-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }

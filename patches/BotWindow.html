@@ -144,6 +144,19 @@
 				<div class="bw-card">
 					<div class="bw-row">
 						<div>
+							<b>Prioridade por elemento</b>
+							<p class="bw-hint">Ligado, o bot usa primeiro as habilidades fortes contra o elemento do alvo, depois as normais e só tapa a recarga com as fracas. As que não ferem o alvo ficam de fora. Ao lado de cada habilidade aparece a eficácia contra o alvo atual.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-ele-on"><i></i></label>
+					</div>
+					<div class="bw-slider">
+						<span>Fraca abaixo de <b class="bw-ele-val">50%</b> (acima disso conta como normal)</span>
+						<input type="range" class="bw-ele" min="10" max="100" step="5" value="50">
+					</div>
+				</div>
+				<div class="bw-card">
+					<div class="bw-row">
+						<div>
 							<b>Guardar SP para os buffs</b>
 							<p class="bw-hint">Ligado, o bot não usa habilidade de ataque com o SP abaixo do limite: o SP fica para os buffs e as curas.</p>
 						</div>

@@ -10,6 +10,7 @@
 
 #include "../battle.hpp"
 #include "../map.hpp"
+#include "../npc.hpp"
 #include "../path.hpp"
 #include "../unit.hpp"
 
@@ -23,6 +24,10 @@ std::unordered_map<int16, NavGrid> g_grids;
 constexpr int32 OBSTACLE_LEG = 14;
 // Trecho com obstaculo que o cliente ainda desenha sem engasgar.
 constexpr int32 CLIENT_BENT_LEG = 8;
+
+int32 cheb(int32 ax, int32 ay, int32 bx, int32 by) {
+	return std::max(std::abs(ax - bx), std::abs(ay - by));
+}
 
 void build(NavGrid& g, int16 m) {
 	struct map_data* md = map_getmapdata(m);
@@ -75,10 +80,40 @@ void build(NavGrid& g, int16 m) {
 			}
 		}
 	}
-}
 
-int32 cheb(int32 ax, int32 ay, int32 bx, int32 by) {
-	return std::max(std::abs(ax - bx), std::abs(ay - by));
+	// Portais para o proprio mapa (#130). So o NPC warp simples: o de script pode ter condicao.
+	const uint16 here = md->index;
+	for (int32 i = 0; i < md->npc_num; ++i) {
+		const npc_data* nd = md->npc[i];
+		if (nd == nullptr || nd->subtype != NPCTYPE_WARP || nd->u.warp.mapindex != here)
+			continue;
+		Portal p;
+		p.in = { nd->x, nd->y };
+		p.out = { nd->u.warp.x, nd->u.warp.y };
+		// lado de fora da area de toque, o mais perto do centro
+		const int32 rx = std::max<int32>(nd->u.warp.xs, 0), ry = std::max<int32>(nd->u.warp.ys, 0);
+		int32 best = -1;
+		for (int32 y = nd->y - ry - 2; y <= nd->y + ry + 2; ++y)
+			for (int32 x = nd->x - rx - 2; x <= nd->x + rx + 2; ++x) {
+				if (!g.ok(x, y))
+					continue;
+				const int32 d = cheb(x, y, nd->x, nd->y);
+				if (best < 0 || d < best) {
+					best = d;
+					p.stand = { static_cast<int16>(x), static_cast<int16>(y) };
+				}
+			}
+		if (best < 0)
+			continue;
+		p.from = g.region_at(p.stand.x, p.stand.y);
+		for (int32 r = 0; r <= 3 && p.to < 0; ++r)
+			for (int32 y = p.out.y - r; y <= p.out.y + r && p.to < 0; ++y)
+				for (int32 x = p.out.x - r; x <= p.out.x + r && p.to < 0; ++x)
+					if (g.ok(x, y))
+						p.to = g.region_at(x, y);
+		if (p.from >= 0 && p.to >= 0 && p.from != p.to)
+			g.portals.push_back(p);
+	}
 }
 
 int32 octile(int32 dx, int32 dy) {
@@ -98,6 +133,32 @@ const NavGrid* nav_grid(int16 m) {
 		build(it->second, m);
 	}
 	return it->second.xs > 0 ? &it->second : nullptr;
+}
+
+std::vector<int32> nav_region_path(const NavGrid& g, int32 from, int32 to, const std::vector<uint8_t>* skip) {
+	if (from < 0 || to < 0 || from == to || g.portals.empty())
+		return {};
+	std::unordered_map<int32, int32> via;  // regiao -> portal que chegou nela
+	std::deque<int32> q{ from };
+	via[from] = -1;
+	while (!q.empty() && via.find(to) == via.end()) {
+		const int32 r = q.front();
+		q.pop_front();
+		for (int32 i = 0; i < static_cast<int32>(g.portals.size()); ++i) {
+			const Portal& p = g.portals[i];
+			if (p.from != r || via.count(p.to) || (skip != nullptr && i < static_cast<int32>(skip->size()) && (*skip)[i]))
+				continue;
+			via[p.to] = i;
+			q.push_back(p.to);
+		}
+	}
+	if (via.find(to) == via.end())
+		return {};
+	std::vector<int32> path;
+	for (int32 r = to; via[r] >= 0; r = g.portals[via[r]].from)
+		path.push_back(via[r]);
+	std::reverse(path.begin(), path.end());
+	return path;
 }
 
 void nav_clear() {

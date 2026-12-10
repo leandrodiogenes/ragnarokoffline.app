@@ -118,6 +118,7 @@ struct SkillSlot {
 	int16 hpmin = -1, hpmax = -1;  // % de HP do alvo (-1 = sem limite)
 	int16 emin = -1, emax = -1;    // monstros te atacando (-1 = sem limite)
 	bool efx = false;              // so quando o efeito (status) da skill no alvo acabou
+	bool noele = false;            // ignora o elemento: fica sempre na ordem da lista (#129)
 };
 constexpr size_t MAX_ATK_SKILLS = 8;
 constexpr t_tick SKILL_RETRY_MS = 3000;  // o servidor recusou: tenta essa de novo depois disso
@@ -133,7 +134,7 @@ struct SupSlot {
 constexpr size_t MAX_SUP_SKILLS = 12;
 
 /// Por que nenhuma habilidade saiu agora (o mais util para mostrar).
-enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Empty };
+enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Element, Empty };
 
 struct Bot {
 	Mode mode = Mode::None;
@@ -180,12 +181,17 @@ struct Bot {
 	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
 	bool hunt_mvp = false;            // cacar MVP (desligado: MVP nunca e alvo)
+	int32 portal = -1;                // #130: a rota atual termina neste portal (g.portals)
+	int32 portal_go = -1;             // ...e o bot ja pisou nele: espera chegar do outro lado
+	t_tick portal_at = 0;
+	std::unordered_map<int32, t_tick> portal_bad;  // portal -> nao usar ate
 	bool defend = true;               // enfrentar monstro desmarcado que te ataca
 	std::unordered_map<uint16, int32> skill_fails;  // recusas seguidas por habilidade (o intervalo dobra)
 	int32 kills = 0, targets_dropped = 0, manual_pauses = 0;
 	// ataque (F4)
 	int32 atk_mode = 0;                          // 0 basico, 1 habilidades e basico, 2 so habilidades
 	int32 guard_sp = 0;                          // % de SP guardado para os buffs (0 = desligado)
+	int32 ele_thr = 50;                          // #129: eficacia abaixo disto = Fraca (0 = sem prioridade por elemento)
 	std::vector<SkillSlot> skills;
 	size_t rot = 0;
 	std::unordered_map<uint16, t_tick> skill_retry;
@@ -253,6 +259,7 @@ struct Bot {
 	int32 prep_every = 0;          // a cada N minutos (0 = nao)
 	int32 prep_retreat = 0;        // recuar com HP abaixo de X% (0 = nao)
 	std::string prep_map = "arpg_hub", prep_npc = "Master Buffer#hub";
+	bool in_fallback = false;         // ligado no mapa de fallback (sem alvo vivo por 10 s: vai descansar e para)
 	bool prep_checked = false;
 	t_tick prep_last = 0;
 	// mapa de fallback (F9b-4): grindar aqui quando a fila acabar / passar do limite de mortes
@@ -343,6 +350,7 @@ void reset_route(Bot& b) {
 	b.route_cells = 0;
 	b.issued = { -1, -1 };
 	b.walk_fail = 0;
+	b.portal = -1;
 }
 
 /// Guarda a rota (celula por celula) e os fins de trecho que o servidor aceita (minimapa).
@@ -490,6 +498,51 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 	return !b.wps.empty();
 }
 
+/// Alvo em outra sala ligada por portal (#130): vai ate o primeiro portal do caminho. Falso se nao ha.
+bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_tick now) {
+	if (g.portals.empty() || b.mode != Mode::Hunt)
+		return false;
+	std::vector<uint8_t> skip(g.portals.size(), 0);
+	for (const auto& kv : b.portal_bad)
+		if (kv.first >= 0 && kv.first < static_cast<int32>(skip.size()) && DIFF_TICK(kv.second, now) > 0)
+			skip[kv.first] = 1;
+	std::vector<int32> best;
+	s_mapiterator* it = mapit_geteachmob();
+	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+		mob_data* md = reinterpret_cast<mob_data*>(bl);
+		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id))
+			continue;
+		auto sk = b.skip_mob.find(md->id);
+		if (sk != b.skip_mob.end() && sk->second > now)
+			continue;
+		Cell c;
+		if (!nav_nearest_walkable(g, md->x, md->y, -1, 2, c) || near_warp(g, md->x, md->y, MOB_WARP_GAP))
+			continue;
+		const int32 r = g.region_at(c.x, c.y);
+		if (r == region)
+			continue;
+		std::vector<int32> path = nav_region_path(g, region, r, &skip);
+		if (!path.empty() && (best.empty() || path.size() < best.size()))
+			best = std::move(path);
+	}
+	mapit_free(it);
+	if (best.empty())
+		return false;
+	const Portal& p = g.portals[best[0]];
+	reset_route(b);
+	b.goal = p.stand;
+	b.goal_mob = 0;
+	b.cur_bucket = -1;
+	b.stuck_goal = 0;
+	if (!plan(sd, b, g) && !(sd->x == p.stand.x && sd->y == p.stand.y)) {
+		b.portal_bad[best[0]] = now + 60000;
+		return false;
+	}
+	b.portal = best[0];
+	b.state = "indo ao portal";
+	return true;
+}
+
 /// Escolhe o proximo destino: monstro vivo da lista; senao, o quadrado a visitar.
 bool explore_next(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	const int32 region = g.region_at(sd->x, sd->y);
@@ -503,6 +556,13 @@ bool explore_next(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	b.goal_mob = 0;
 	if (mob_goal(sd, b, g, reg, now))
 		return true;
+	if (portal_goal(sd, b, g, reg, now))
+		return true;
+	// Caçando, o servidor ja sabe onde esta cada monstro vivo: sem alvo alcancavel, patrulhar nao acha nada. E a
+	// patrulha sem "visto" (so o modo explorar marca) ia e voltava entre os dois quadrados mais perto (mag_dun03
+	// so com o MVP marcado e ele morto). Espera parado; a Asa por "sem monstro por N s" continua valendo.
+	if (b.mode == Mode::Hunt)
+		return false;
 
 	for (int32 attempt = 0; attempt < 6; ++attempt) {
 		int32 best = -1;
@@ -668,6 +728,31 @@ bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r
 	return veto;
 }
 
+int32 attack_element(map_session_data* sd);
+
+/// Eficacia do elemento da habilidade contra o alvo, em % (100 = normal, 0 = nao fere, negativo = cura). #129
+int32 skill_eff(map_session_data* sd, uint16 id, uint16 lv, mob_data* md) {
+	if (!skill_damages(id) || skill_get_nk(id, NK_IGNOREELEMENT))
+		return 100;
+	int32 ele = skill_get_ele(id, lv);
+	if (ele == ELE_WEAPON || ele == ELE_ENDOWED)
+		ele = attack_element(sd);
+	else if (ele < ELE_NEUTRAL || ele >= ELE_ALL)
+		return 100;  // aleatorio
+	const status_data* ts = status_get_status_data(*md);
+	if (ts == nullptr)
+		return 100;
+	return static_cast<int32>(battle_attr_fix(sd, md, 100, ele, ts->def_ele, ts->ele_lv));
+}
+
+/// Faixa da habilidade contra o alvo: 0 Forte (>100%), 1 Normal, 2 Fraca (abaixo do limite), 3 nula (nao fere ou cura).
+int32 skill_tier(map_session_data* sd, const Bot& b, const SkillSlot& sl, uint16 lv, mob_data* md) {
+	if (b.ele_thr <= 0 || sl.noele)
+		return 1;
+	const int32 eff = skill_eff(sd, sl.id, lv, md);
+	return eff <= 0 ? 3 : eff > 100 ? 0 : eff >= b.ele_thr ? 1 : 2;
+}
+
 /// Tenta uma habilidade do rodizio no alvo. 1 = lancou, 2 = ocupado conjurando, 0 = nenhuma serve agora
 /// (b.skill_why diz por que).
 int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
@@ -693,6 +778,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 				case SkillWhy::GuardSp: return 5;
 				case SkillWhy::Range: return 4;
 				case SkillWhy::Area: return 3;
+				case SkillWhy::Element: return 2;
 				case SkillWhy::Cond: return 2;
 				case SkillWhy::Item: return 1;
 				case SkillWhy::Gear: return 1;
@@ -704,10 +790,20 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 	};
 
 	const size_t n = b.skills.size();
+	// Prioridade por elemento (#129): primeiro as Fortes, depois as Normais e, so se nenhuma servir, as Fracas.
+	// Dentro de cada faixa vale a ordem da lista (rodizio). Nula (nao fere ou cura o alvo) nunca sai.
+	int32 tiers[MAX_ATK_SKILLS];
+	for (size_t k = 0; k < n && k < MAX_ATK_SKILLS; ++k) {
+		const uint16 lv = slot_level(sd, b.skills[k]);
+		tiers[k] = lv == 0 ? 1 : skill_tier(sd, b, b.skills[k], lv, md);
+		if (b.skills[k].on && tiers[k] == 3)
+			note(SkillWhy::Element);
+	}
+	for (int32 tier = 0; tier < 3; ++tier)
 	for (size_t k = 0; k < n; ++k) {
 		const size_t idx = (b.rot + k) % n;
 		const SkillSlot& sl = b.skills[idx];
-		if (!sl.on)
+		if (!sl.on || idx >= MAX_ATK_SKILLS || tiers[idx] != tier)
 			continue;
 		const uint16 lv = slot_level(sd, sl);
 		const int32 kind = skill_kind(sl.id);
@@ -823,6 +919,7 @@ const char* why_state(SkillWhy w) {
 		case SkillWhy::GuardSp: return "guardando SP para os buffs";
 		case SkillWhy::Cond: return "condicao da habilidade nao vale agora";
 		case SkillWhy::Area: return "habilidade vetada na area";
+		case SkillWhy::Element: return "habilidades sem efeito neste elemento";
 		case SkillWhy::Gear: return "habilidades da lista nao servem nesta arma";
 		case SkillWhy::Item: return "habilidades puladas por falta de item";
 		case SkillWhy::Range: return "indo ate o alvo";
@@ -1330,7 +1427,8 @@ bool is_dead(block_list* bl) {
 }
 
 /// Usa a primeira habilidade de suporte da lista que alguem precisa agora. Verdadeiro = lancou.
-bool support_step(map_session_data* sd, Bot& b, t_tick now) {
+/// buffs_only: so os buffs (categoria 0), sem cura, limpeza, ressurreicao ou campo (preparo, #1).
+bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 	if (b.sups.empty())
 		return false;
 	unit_data* ud = unit_bl2ud(sd);
@@ -1342,7 +1440,7 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now) {
 			continue;
 		const int32 cat = support_cat(sl.id);
 		const uint16 learned = pc_checkskill(sd, sl.id);
-		if (cat < 0 || learned == 0)
+		if (cat < 0 || learned == 0 || (buffs_only && cat != 0))
 			continue;
 		uint16 lv = sl.lv == 0 ? learned : std::min<uint16>(sl.lv, learned);
 		if (sl.id == AM_POTIONPITCHER)
@@ -1728,6 +1826,7 @@ bool cacada_step(map_session_data* sd, Bot& b, t_tick now);
 int64 cfg_int(map_session_data* sd, const std::string& path, int64 def);
 void start_prep(map_session_data* sd, Bot& b, const char* why);
 bool go_fallback(map_session_data* sd, const std::string& fmap, const char* why);
+void go_rest(map_session_data* sd, Bot& b);
 bool fila_next(map_session_data* sd, const char* why);
 bool mvph_on_death(map_session_data* sd, Bot& b);
 bool mvph_active(int32 char_id);
@@ -2398,7 +2497,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 
 	bool follow_now = false;
 	if (b.mode == Mode::Hunt) {
-		if (support_step(sd, b, now))
+		if (support_step(sd, b, now, false))
 			return;
 		// So suporte: nunca ataca; segue o lider (ou fica onde esta).
 		if (b.posture == 4) {
@@ -2417,7 +2516,34 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	if (b.mode == Mode::Hunt && !follow_now && hunt_step(sd, b, *g, now))
 		return;
 
+	// Pisou num portal do proprio mapa (#130): espera aparecer do outro lado.
+	if (b.portal_go >= 0) {
+		const int32 pi = b.portal_go;
+		if (pi < static_cast<int32>(g->portals.size()) && g->region_at(sd->x, sd->y) == g->portals[pi].to) {
+			b.portal_go = -1;
+			reset_route(b);
+			return;
+		}
+		if (DIFF_TICK(now, b.portal_at) < 4000) {
+			b.state = "entrando no portal";
+			return;
+		}
+		b.portal_go = -1;
+		b.portal_bad[pi] = now + 60000;  // nao levou: tenta outro caminho
+		reset_route(b);
+		return;
+	}
+
 	// Sem rota: planeja (ir) ou escolhe o proximo lugar (explorar).
+	if (b.wps.empty() && b.portal >= 0 && b.mode == Mode::Hunt) {
+		// ja esta ao lado do portal (rota vazia): pisa nele
+		const int32 pi = b.portal;
+		reset_route(b);
+		b.portal_go = pi;
+		b.portal_at = now;
+		unit_walktoxy(sd, g->portals[pi].in.x, g->portals[pi].in.y, 4);
+		return;
+	}
 	if (b.wps.empty()) {
 		if (b.mode == Mode::Goto) {
 			if (cheb(sd->x, sd->y, b.goal.x, b.goal.y) <= 1) {
@@ -2435,6 +2561,12 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		} else if (!explore_next(sd, b, *g, now)) {
 			if (b.mode == Mode::Hunt) {
 				b.state = "sem alvo valido";
+				// No mapa de fallback sem nada vivo para cacar (ex.: so o MVP marcado, e ele morreu): esperar ali nao
+				// rende nada. Vai ao ponto de descanso (NPC do preparo) e para; a caca de MVPs continua esperando.
+				if (b.in_fallback && b.no_target_since != 0 && DIFF_TICK(now, b.no_target_since) >= 10000) {
+					go_rest(sd, b);
+					return;
+				}
 				return;  // espera nascer monstro (ou a asa, com "sem monstro por N s")
 			}
 			stop(sd, b, "nada mais para explorar a partir daqui");
@@ -2492,6 +2624,15 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	const Cell end = b.route[last];
 	const bool beside = !walking && cheb(sd->x, sd->y, end.x, end.y) == 1
 		&& map_count_oncell(sd->m, end.x, end.y, BL_CHAR | BL_NPC, 1) > 0;
+	if ((b.ri >= last || beside) && b.portal >= 0) {
+		// Ao lado do portal (#130): pisa nele de proposito.
+		const int32 pi = b.portal;
+		reset_route(b);
+		b.portal_go = pi;
+		b.portal_at = now;
+		unit_walktoxy(sd, g->portals[pi].in.x, g->portals[pi].in.y, 4);
+		return;
+	}
 	if (b.ri >= last || beside) {
 		// Fim da rota.
 		if (b.mode == Mode::Explore) {
@@ -2727,8 +2868,8 @@ std::vector<SkillSlot> parse_skills(const std::string& text) {
 		size_t j = text.find('|', i);
 		if (j == std::string::npos)
 			j = text.size();
-		int32 v[8] = { 0, 0, 1, -1, -1, -1, -1, 0 };
-		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) >= 1 && v[0] > 0) {
+		int32 v[9] = { 0, 0, 1, -1, -1, -1, -1, 0, 0 };
+		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]) >= 1 && v[0] > 0) {
 			SkillSlot sl;
 			sl.id = static_cast<uint16>(v[0]);
 			sl.lv = static_cast<uint16>(std::max(0, v[1]));
@@ -2738,6 +2879,7 @@ std::vector<SkillSlot> parse_skills(const std::string& text) {
 			sl.emin = static_cast<int16>(v[5]);
 			sl.emax = static_cast<int16>(v[6]);
 			sl.efx = v[7] != 0;
+			sl.noele = v[8] != 0;
 			out.push_back(sl);
 		}
 		i = j + 1;
@@ -2758,8 +2900,8 @@ std::string skills_text(const std::vector<SkillSlot>& list, char sep, bool json)
 		if (!out.empty())
 			out += sep;
 		char buf[96];
-		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d,%d,%d,%d]" : "%d:%d:%d:%d:%d:%d:%d:%d",
-			sl.id, sl.lv, sl.on ? 1 : 0, sl.hpmin, sl.hpmax, sl.emin, sl.emax, sl.efx ? 1 : 0);
+		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d,%d,%d,%d,%d]" : "%d:%d:%d:%d:%d:%d:%d:%d:%d",
+			sl.id, sl.lv, sl.on ? 1 : 0, sl.hpmin, sl.hpmax, sl.emin, sl.emax, sl.efx ? 1 : 0, sl.noele ? 1 : 0);
 		out += buf;
 	}
 	return out;
@@ -2956,6 +3098,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	}
 	b.atk_mode = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.modo", 0), 0, 2));
 	b.guard_sp = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.gsp", 0), 0, 95));
+	b.ele_thr = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "atk.ele", 50), 0, 100));
 	b.skills = saved_skills(sd);
 	if (b.rot >= b.skills.size())
 		b.rot = 0;
@@ -2971,7 +3114,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -3110,6 +3253,7 @@ const char* state_code(const Bot* b) {
 	if (s == "guardando SP para os buffs") return "guardando-sp";
 	if (s == "condicao da habilidade nao vale agora") return "condicao-da-habilidade";
 	if (s == "habilidade vetada na area") return "habilidade-vetada-na-area";
+	if (s == "habilidades sem efeito neste elemento") return "habilidade-sem-efeito-elemento";
 	if (s == "habilidades da lista nao servem nesta arma") return "habilidade-sem-arma";
 	if (s == "habilidades puladas por falta de item") return "habilidade-sem-item";
 	if (s == "nenhuma habilidade serve") return "sem-acao-viavel";
@@ -3133,6 +3277,7 @@ const char* state_code(const Bot* b) {
 	if (s == "vendendo") return "vendendo";
 	if (s == "guardando itens") return "guardando-itens";
 	if (s == "repondo") return "repondo";
+	if (s == "indo ao portal" || s == "entrando no portal") return "indo-portal";
 	return b->goal_mob != 0 || !b->wps.empty() ? "patrulhando" : "procurando-alvo";
 }
 
@@ -3173,6 +3318,22 @@ void push_status(map_session_data* sd) {
 	g_menu[sd->status.char_id] = gettick();
 	const std::string line = "@@event botui " + status_json(sd);
 	clif_displaymessage(sd->fd, line.c_str());
+	// Eficacia contra o alvo numa linha propria (a mensagem corta em 255 letras): {"ef":[[id,%],...]} (#129)
+	auto it = g_bots.find(sd->status.char_id);
+	const Bot* b = (it != g_bots.end() && it->second.mode != Mode::None) ? &it->second : nullptr;
+	std::string ef;
+	mob_data* tm = (b != nullptr && b->target != 0) ? map_id2md(b->target) : nullptr;
+	if (tm != nullptr)
+		for (const SkillSlot& sl : b->skills) {
+			const uint16 lv = slot_level(sd, sl);
+			if (lv == 0 || !skill_damages(sl.id))
+				continue;
+			ef += (ef.empty() ? "" : ",") + std::string("[") + std::to_string(sl.id) + "," + std::to_string(skill_eff(sd, sl.id, lv, tm)) + "]";
+		}
+	if (b != nullptr) {
+		const std::string efl = "@@event botui {\"ef\":[" + ef + "]}";
+		clif_displaymessage(sd->fd, efl.c_str());
+	}
 }
 
 /// Resposta de um pedido da janela, em partes que cabem numa linha.
@@ -3187,6 +3348,37 @@ void ui_reply(map_session_data* sd, const char* req, const std::string& payload)
 }
 
 /// Tudo que a janela precisa: config, monstros do mapa, status.
+// ---------------------------------------------------------------- caça de MVPs (F9b-5)
+// Lista: mvp.lista (mob_id,...), mvp.max (mortes ate desistir; padrao 3). O respawn vem do relogio persistente das
+// Caçadas (npc/cacadas_mvp.txt): tabela $@ccm_mob/$@ccm_map$/$@ccm_key$ e $ccm_n_<chave> = quando nasce (unix, s),
+// $ccm_x_<chave> = 1 desligado pelo admin.
+
+struct MvpSpawn { int32 mob = 0; std::string map, key; };
+
+std::vector<MvpSpawn> mvp_spawns() {
+	std::vector<MvpSpawn> out;
+	const int64 mob_ref = add_str("$@ccm_mob"), map_ref = add_str("$@ccm_map$"), key_ref = add_str("$@ccm_key$");
+	for (int32 i = 0; i < 512; ++i) {
+		const int32 mob = static_cast<int32>(mapreg_readreg(reference_uid(mob_ref, i)));
+		if (mob <= 0)
+			break;
+		const char* mp = mapreg_readregstr(reference_uid(map_ref, i));
+		const char* ky = mapreg_readregstr(reference_uid(key_ref, i));
+		if (mp == nullptr || ky == nullptr || !*mp || !*ky)
+			continue;
+		out.push_back({ mob, mp, ky });
+	}
+	return out;
+}
+
+int64 mvp_due(const MvpSpawn& sp) {
+	return mapreg_readreg(add_str(("$ccm_n_" + sp.key).c_str()));
+}
+
+bool mvp_off(const MvpSpawn& sp) {
+	return mapreg_readreg(add_str(("$ccm_x_" + sp.key).c_str())) != 0;
+}
+
 std::string state_json(map_session_data* sd) {
 	struct map_data* md = map_getmapdata(sd->m);
 	const std::vector<int32> ign = parse_ids(cfg_str(sd, map_key(sd->m)));
@@ -3214,6 +3406,20 @@ std::string state_json(map_session_data* sd) {
 			ids.push_back(mb->mob_id);
 	}
 	mapit_free(it);
+	// MVPs que as Caçadas fazem nascer (#88): nao tem linha de spawn e somem ao morrer. Entram com a hora de nascer.
+	std::unordered_map<int32, int64> due;
+	if (md != nullptr)
+		for (const MvpSpawn& sp : mvp_spawns()) {
+			if (sp.map != md->name || mvp_off(sp))
+				continue;
+			if (std::find(ids.begin(), ids.end(), sp.mob) == ids.end())
+				ids.push_back(sp.mob);
+			const int64 n = mvp_due(sp);
+			auto d = due.find(sp.mob);
+			if (d == due.end() || n < d->second)
+				due[sp.mob] = n;
+		}
+	const int64 unix_now = static_cast<int64>(time(nullptr));
 
 	std::string mobs;
 	for (int32 id : ids) {
@@ -3223,7 +3429,12 @@ std::string state_json(map_session_data* sd) {
 		if (!mobs.empty())
 			mobs += ',';
 		mobs += "[" + std::to_string(id) + "," + std::to_string(alive[id]) + "," + std::to_string(db->lv) + ","
-			+ (db->get_bosstype() == BOSSTYPE_MVP ? "1" : "0") + "]";
+			+ (db->get_bosstype() == BOSSTYPE_MVP ? "1" : "0");
+		// 5o campo: segundos ate nascer (-1 = sem relogio, -2 = sorteado entre os do grupo)
+		auto d = due.find(id);
+		if (d != due.end() && alive[id] == 0)
+			mobs += "," + std::to_string(d->second >= 2147483647 ? -2 : std::max<int64>(0, d->second - unix_now));
+		mobs += "]";
 	}
 	// Habilidades de ataque que o personagem tem: [id, nivel, tipo, causa dano, alcance, arma ok]
 	std::string learn;
@@ -3383,6 +3594,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"mobs\":[" + mobs + "]"
 		+ ",\"atk\":{\"modo\":" + std::to_string(cfg_int(sd, "atk.modo", 0))
 		+ ",\"gsp\":" + std::to_string(cfg_int(sd, "atk.gsp", 0))
+		+ ",\"ele\":" + std::to_string(cfg_int(sd, "atk.ele", 50))
 		+ ",\"sk\":[" + skills_text(saved_skills(sd), ',', true) + "]}"
 		+ ",\"learn\":[" + learn + "]"
 		+ f5
@@ -3393,7 +3605,7 @@ std::string state_json(map_session_data* sd) {
 
 /// Valida tudo antes de gravar qualquer coisa. Formato: semdano=0;rota=1;ign=1002,1063
 bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
-	int32 semdano = -1, rota = -1, modo = -1, gsp = -1, token = -1;
+	int32 semdano = -1, rota = -1, modo = -1, gsp = -1, ele = -1, token = -1;
 	std::string ign, sk;
 	bool has_ign = false, has_sk = false;
 	std::vector<std::pair<std::string, std::string>> f5;  // chave do mod store -> valor ja validado
@@ -3638,6 +3850,17 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			modo = atoi(v.c_str());
+		} else if (k == "ele") {
+			for (char c : v)
+				if (!ISDIGIT(c)) {
+					problem = "limite do elemento tem que ser um numero";
+					return false;
+				}
+			ele = atoi(v.c_str());
+			if (v.empty() || ele < 0 || ele > 100) {
+				problem = "limite do elemento vai de 0 a 100%";
+				return false;
+			}
 		} else if (k == "gsp") {
 			for (char c : v)
 				if (!ISDIGIT(c)) {
@@ -3725,6 +3948,8 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 		cfg_put_int(sd, "atk.modo", modo);
 	if (gsp >= 0)
 		cfg_put_int(sd, "atk.gsp", gsp);
+	if (ele >= 0)
+		cfg_put_int(sd, "atk.ele", ele);
 	if (has_sk)
 		cfg_put_str(sd, "atk.sk", sk);
 	cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
@@ -3901,6 +4126,9 @@ std::vector<int32> map_mob_ids(int16 m) {
 void apply_pending(map_session_data* sd, const Pending& p) {
 	if (p.mode == 0) {
 		cmd_cacar(sd, nullptr);
+		auto fb = g_bots.find(sd->status.char_id);
+		if (fb != g_bots.end() && fb->second.mode == Mode::Hunt)
+			fb->second.in_fallback = true;
 		say(sd, "[Auto Caca] mapa de fallback: cacando com a lista salva deste mapa.");
 		return;
 	}
@@ -3959,12 +4187,15 @@ bool prep_buffs_ok(map_session_data* sd, t_tick min_ms) {
 }
 
 struct Prep {
-	int32 phase = 0;            // 0 sair, 1 indo ao NPC, 2 buffado (espera), 3 voltando
+	int32 phase = 0;            // 0 sair, 1 indo ao NPC, 2 buffado (espera), 4 buffs da aba Suporte, 3 voltando
 	std::string back;           // mapa da caça
 	std::string npc;
 	int32 cc_slot = -1, deaths = 0;
 	bool cc_fila = false;
 	t_tick at = 0, arrived = 0;
+	std::shared_ptr<Bot> sup;    // fase 4: a aba Suporte do personagem (#1)
+	t_tick sup_last = 0;
+	int32 sup_casts = 0;
 };
 std::unordered_map<int32, Prep> g_prep;  // char_id -> rotina em andamento
 
@@ -4092,6 +4323,32 @@ void prep_step(t_tick now) {
 				++it;
 				continue;
 			}
+			// Os buffs da aba Suporte saem aqui, depois dos do NPC e antes de voltar (#1).
+			p.sup = std::make_shared<Bot>();
+			load_cfg(sd, *p.sup);
+			p.phase = 4;
+			p.at = now;
+			p.sup_last = 0;
+			p.sup_casts = 0;
+		}
+		if (p.phase == 4) {
+			unit_data* ud = unit_bl2ud(sd);
+			const bool busy = (ud != nullptr && (ud->skilltimer != INVALID_TIMER || DIFF_TICK(ud->canact_tick, now) > 0))
+				|| (p.sup_last != 0 && DIFF_TICK(now, p.sup_last) < 1000);  // o efeito pega depois da conjuracao
+			const bool timeout = DIFF_TICK(now, p.at) > 15000;
+			if (!timeout && (busy || support_step(sd, *p.sup, now, true))) {
+				if (!busy) {
+					p.sup_last = now;
+					++p.sup_casts;
+				}
+				++it;
+				continue;
+			}
+			if (timeout)
+				say(sd, "[Auto Caca] preparo: buffs da aba Suporte incompletos depois de 15 s (%d usados); voltando.", p.sup_casts);
+			else if (p.sup_casts > 0)
+				say(sd, "[Auto Caca] preparo: %d buff(s) da aba Suporte usados.", p.sup_casts);
+			p.sup.reset();
 			const int16 bm = map_mapname2mapid(p.back.c_str());
 			if (bm < 0 || pc_setpos(sd, map_id2index(bm), 0, 0, CLR_TELEPORT) != SETPOS_OK) {
 				prep_fail(sd, "nao foi possivel voltar ao mapa de caca");
@@ -4136,6 +4393,26 @@ void prep_step(t_tick now) {
 // ---------------------------------------------------------------- mapa de fallback (F9b-4)
 
 /// Vai grindar no mapa de fallback (revive se estiver caido). Verdadeiro = foi.
+/// Sem alvo no fallback: vai para perto do NPC do preparo (ou para o mapa dele) e desliga o bot.
+void go_rest(map_session_data* sd, Bot& b) {
+	npc_data* nd = npc_name2id(b.prep_npc.c_str());
+	int16 m = nd != nullptr && nd->m >= 0 ? nd->m : map_mapname2mapid(b.prep_map.c_str());
+	int16 x = 0, y = 0;
+	if (nd != nullptr && nd->m == m)
+		for (int32 r = 2; r <= 4 && x == 0; ++r)
+			for (int32 dx = -r; dx <= r && x == 0; ++dx)
+				for (int32 dy = -r; dy <= r && x == 0; ++dy)
+					if (map_getcell(m, nd->x + dx, nd->y + dy, CELL_CHKPASS)) {
+						x = static_cast<int16>(nd->x + dx);
+						y = static_cast<int16>(nd->y + dy);
+					}
+	const std::string where = m >= 0 ? map_getmapdata(m)->name : "?";
+	stop(sd, b, mvph_active(sd->status.char_id) ? "nada vivo no mapa de fallback; a caca de MVPs espera o proximo"
+		: "nada vivo no mapa de fallback");
+	if (m >= 0 && sd->m != m && pc_setpos(sd, map_id2index(m), x, y, CLR_TELEPORT) == SETPOS_OK)
+		say(sd, "[Auto Caca] descansando em %s.", where.c_str());
+}
+
 bool go_fallback(map_session_data* sd, const std::string& fmap, const char* why) {
 	const int16 m = fmap.empty() ? -1 : map_mapname2mapid(fmap.c_str());
 	if (m < 0)
@@ -4317,37 +4594,6 @@ std::string fila_reply(map_session_data* sd) {
 	for (int32 sl : fila_slots(sd))
 		slots += (slots.empty() ? "" : ",") + std::to_string(sl);
 	return "ok|" + slots + "|" + std::to_string(cfg_int(sd, "cc.ent", 1)) + "|" + std::to_string(cfg_int(sd, "cc.modo", 2));
-}
-
-// ---------------------------------------------------------------- caça de MVPs (F9b-5)
-// Lista: mvp.lista (mob_id,...), mvp.max (mortes ate desistir; padrao 3). O respawn vem do relogio persistente das
-// Caçadas (npc/cacadas_mvp.txt): tabela $@ccm_mob/$@ccm_map$/$@ccm_key$ e $ccm_n_<chave> = quando nasce (unix, s),
-// $ccm_x_<chave> = 1 desligado pelo admin.
-
-struct MvpSpawn { int32 mob = 0; std::string map, key; };
-
-std::vector<MvpSpawn> mvp_spawns() {
-	std::vector<MvpSpawn> out;
-	const int64 mob_ref = add_str("$@ccm_mob"), map_ref = add_str("$@ccm_map$"), key_ref = add_str("$@ccm_key$");
-	for (int32 i = 0; i < 512; ++i) {
-		const int32 mob = static_cast<int32>(mapreg_readreg(reference_uid(mob_ref, i)));
-		if (mob <= 0)
-			break;
-		const char* mp = mapreg_readregstr(reference_uid(map_ref, i));
-		const char* ky = mapreg_readregstr(reference_uid(key_ref, i));
-		if (mp == nullptr || ky == nullptr || !*mp || !*ky)
-			continue;
-		out.push_back({ mob, mp, ky });
-	}
-	return out;
-}
-
-int64 mvp_due(const MvpSpawn& sp) {
-	return mapreg_readreg(add_str(("$ccm_n_" + sp.key).c_str()));
-}
-
-bool mvp_off(const MvpSpawn& sp) {
-	return mapreg_readreg(add_str(("$ccm_x_" + sp.key).c_str())) != 0;
 }
 
 bool mvp_alive(int16 m, int32 mob) {

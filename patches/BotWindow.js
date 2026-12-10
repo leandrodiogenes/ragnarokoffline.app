@@ -50,6 +50,7 @@ const SOON = {
 const STATES = {
 	desligado: ['Desligado', 'O bot está desligado: você controla o personagem. Ligue o Auto Caça para ele voltar a agir.'],
 	'procurando-alvo': ['Procurando alvo', 'O bot está olhando em volta e ainda não escolheu um monstro.'],
+	'indo-portal': ['Indo pelo portal', 'Os monstros da lista estão em outra sala deste mapa: o bot vai até o portal que leva até lá e entra nele.'],
 	patrulhando: ['Indo até os monstros', 'Nenhum monstro da lista na tela: o bot anda até o próximo monstro vivo do mapa pelo caminho mais curto.'],
 	'indo-ate-alvo': ['Indo até {alvo}', 'O bot escolheu {alvo} e está andando até ele.'],
 	atacando: ['Atacando {alvo}', 'O bot está lutando contra {alvo}.'],
@@ -63,6 +64,7 @@ const STATES = {
 	'guardando-sp': ['Guardando SP para os buffs', 'O SP está abaixo do limite de "Guardar SP para os buffs" (aba Ataque): o bot não usa habilidade de ataque até o SP voltar.'],
 	'condicao-da-habilidade': ['Condição da habilidade não vale agora', 'Todas as habilidades da lista estão fora por uma condição sua (HP do alvo, inimigos, efeito no alvo).'],
 	'habilidade-vetada-na-area': ['Habilidade vetada na área', 'Há um monstro desmarcado, de outro jogador ou MVP na área da habilidade: o bot espera ele sair ou usa outra.'],
+	'habilidade-sem-efeito-elemento': ['Habilidades sem efeito neste elemento', 'As habilidades da lista não ferem o elemento deste monstro (ou o curam). O bot usa o ataque básico ou espera outro alvo.'],
 	'habilidade-sem-arma': ['Habilidades não servem nesta arma', 'As habilidades da lista pedem outra arma ou munição. Equipe a certa ou mude a lista.'],
 	'habilidade-sem-item': ['Falta item para as habilidades', 'As habilidades da lista gastam um item que não está na mochila.'],
 	'sem-acao-viavel': ['Sem ação possível', 'Em "Só habilidades" o bot não usa o ataque básico, e nenhuma habilidade ligada da lista causa dano. Ponha uma habilidade de dano ou mude o modo de ataque.'],
@@ -146,13 +148,13 @@ async function request(verb, text, timeout = 6000) {
 // Rascunho
 // ---------------------------------------------------------------------------
 const MAX_SKILLS = 8;
-const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4], emin: a[5], emax: a[6], efx: !!a[7] });
+const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4], emin: a[5], emax: a[6], efx: !!a[7], noele: !!a[8] });
 
 function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
 		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
-		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), sk: (atk?.sk || []).map(slotFrom),
+		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), ele: Number(atk?.ele ?? 50), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
 		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir,
@@ -203,14 +205,14 @@ function conFrom(con) {
 
 // Os dois grupos que o servidor grava (um pedido cada: a linha de comando tem limite de tamanho).
 const huntKey = d => `defender=${d.defender ? 1 : 0};mvp=${d.mvp ? 1 : 0};semdano=${d.semdano ? 1 : 0};rota=${d.rota ? 1 : 0};ign=${[...d.ign].sort((a, b) => a - b).join(',')}`;
-// Cada habilidade "id:nv:on:hpmin:hpmax:emin:emax:efeito", sem os campos vazios do fim (cabe na linha).
+// Cada habilidade "id:nv:on:hpmin:hpmax:emin:emax:efeito:sem-elemento", sem os campos vazios do fim (cabe na linha).
 function slotKey(s) {
-	const v = [s.id, s.lv, s.on ? 1 : 0, s.hpmin, s.hpmax, s.emin, s.emax, s.efx ? 1 : 0];
-	const def = [null, 0, 1, -1, -1, -1, -1, 0];
+	const v = [s.id, s.lv, s.on ? 1 : 0, s.hpmin, s.hpmax, s.emin, s.emax, s.efx ? 1 : 0, s.noele ? 1 : 0];
+	const def = [null, 0, 1, -1, -1, -1, -1, 0, 0];
 	while (v.length > 1 && v[v.length - 1] === def[v.length - 1]) v.pop();
 	return v.join(':');
 }
-const atkKey = d => `modo=${d.modo};gsp=${d.gsp};sk=${d.sk.map(slotKey).join('|')}`;
+const atkKey = d => `modo=${d.modo};gsp=${d.gsp};ele=${d.ele};sk=${d.sk.map(slotKey).join('|')}`;
 const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}`).join('|')}`;
 const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
 const munKey = d => `mun=${d.mun.on ? 1 : 0}:${d.mun.modo}:${d.mun.fixa};perm=${d.mun.perm.join(',')};pm=${[...d.mun.pm].sort((a, b) => a[0] - b[0]).map(([m, i]) => `${m}-${i}`).join(',')}`;
@@ -287,7 +289,7 @@ function spriteFor(id) {
 function drawMobs() {
 	const box = $('.bw-mobs');
 	box.replaceChildren();
-	const mobs = (server?.mobs || []).map(([id, alive, lv, mvp]) => ({ id, alive, lv, mvp: !!mvp }));
+	const mobs = (server?.mobs || []).map(([id, alive, lv, mvp, due]) => ({ id, alive, lv, mvp: !!mvp, due: due ?? -1 }));
 	if (!mobs.length) {
 		box.append(el('div', 'bw-empty', server?.town ? 'Cidade: o bot não caça aqui.' : 'Nenhum monstro neste mapa.'));
 		return;
@@ -307,7 +309,7 @@ function drawMobs() {
 			const on = !draft.ign.has(mob.id);
 			check.checked = on;
 			card.classList.toggle('off', !on);
-			text.append(el('small', mob.mvp ? 'mvp' : '', `${mob.mvp ? 'MVP · ' : ''}Nv ${mob.lv} · ${mob.alive} vivo${mob.alive === 1 ? '' : 's'}`));
+			text.append(el('small', mob.mvp ? 'mvp' : '', `${mob.mvp ? 'MVP · ' : ''}Nv ${mob.lv} · ${mob.alive ? `${mob.alive} vivo${mob.alive === 1 ? '' : 's'}` : mvpWait(mob.due)}`));
 			check.addEventListener('change', () => {
 				if (check.checked) draft.ign.delete(mob.id); else draft.ign.add(mob.id);
 				card.classList.toggle('off', !check.checked);
@@ -318,6 +320,15 @@ function drawMobs() {
 		card.append(check, spriteFor(mob.id).canvas, text);
 		box.append(card);
 	}
+}
+
+/** MVP morto (relógio das Caçadas): quando nasce. */
+function mvpWait(due) {
+	if (due === -2) return 'outro do grupo nasce no lugar';
+	if (due < 0) return '0 vivos';
+	if (due < 60) return 'nascendo';
+	const m = Math.ceil(due / 60);
+	return m < 90 ? `nasce em ${m} min` : `nasce em ${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 function fill(template, alvo) {
@@ -398,11 +409,25 @@ function skillIcon(img, id) {
 }
 const learnOf = id => (server?.learn || []).find(l => l[0] === id);
 
+let eleNow = new Map();  // habilidade -> eficácia (%) contra o alvo atual
+/** Selo da eficácia: Forte, Normal, Fraca ou Nula, pelo limite da aba (#129). */
+function paintEle(span) {
+	const pct = eleNow.get(Number(span.dataset.id));
+	const s = draft?.sk?.find(x => x.id === Number(span.dataset.id));
+	span.textContent = pct === undefined ? '' : `${pct}%`;
+	span.className = 'bw-sk-ele' + (pct === undefined ? '' : pct <= 0 ? ' nula' : pct > 100 ? ' forte' : pct < (draft?.ele || 0) ? ' fraca' : '');
+	span.title = pct === undefined ? '' : s?.noele || !draft?.ele ? `Contra o alvo atual: ${pct}% (sem prioridade por elemento)`
+		: pct <= 0 ? `Contra o alvo atual: ${pct}%. Não fere: o bot não usa.`
+		: pct > 100 ? `Contra o alvo atual: ${pct}%. Forte: sai primeiro.`
+		: pct < draft.ele ? `Contra o alvo atual: ${pct}%. Fraca: só quando nenhuma melhor serve.` : `Contra o alvo atual: ${pct}%.`;
+}
+
 function condSummary(s) {
 	const parts = [];
 	if (s.hpmin >= 0 || s.hpmax >= 0) parts.push(`alvo ${s.hpmin >= 0 ? s.hpmin : 0}–${s.hpmax >= 0 ? s.hpmax : 100}% HP`);
 	if (s.emin >= 0 || s.emax >= 0) parts.push(`${s.emin >= 0 ? s.emin : 0}–${s.emax >= 0 ? s.emax : '∞'} inimigos`);
 	if (s.efx) parts.push('só sem o efeito');
+	if (s.noele) parts.push('ignora o elemento');
 	return parts.join(' · ');
 }
 
@@ -476,7 +501,11 @@ function drawSkillRow(s, i) {
 	del.title = 'Tirar do rodízio';
 	del.addEventListener('click', () => { draft.sk.splice(i, 1); openCond.delete(s.id); drawAtk(); drawFoot(); });
 
-	main.append(el('span', 'bw-sk-n', String(i + 1)), img, name, level, condBtn, sw, up, down, del);
+	// Eficácia contra o alvo atual (#129): atualizada pelo status ao vivo, sem redesenhar a lista
+	const ele = el('span', 'bw-sk-ele');
+	ele.dataset.id = String(s.id);
+	paintEle(ele);
+	main.append(el('span', 'bw-sk-n', String(i + 1)), img, name, ele, level, condBtn, sw, up, down, del);
 	row.append(main);
 
 	if (openCond.has(s.id)) {
@@ -493,7 +522,13 @@ function drawSkillRow(s, i) {
 		fxIn.checked = s.efx;
 		fxIn.addEventListener('change', () => { s.efx = fxIn.checked; drawFoot(); });
 		fx.append(fxIn, 'Só quando o efeito dela no alvo acabou');
-		box.append(hp, en, fx, el('small', '', 'Vazio = sem limite.'));
+		const ne = el('label');
+		const neIn = el('input');
+		neIn.type = 'checkbox';
+		neIn.checked = s.noele;
+		neIn.addEventListener('change', () => { s.noele = neIn.checked; drawFoot(); });
+		ne.append(neIn, 'Ignorar o elemento: fica sempre na ordem da lista');
+		box.append(hp, en, fx, ne, el('small', '', 'Vazio = sem limite.'));
 		row.append(box);
 	}
 	return row;
@@ -529,7 +564,7 @@ function drawAtk() {
 		add.disabled = draft.sk.length >= MAX_SKILLS;
 		add.title = add.disabled ? `Até ${MAX_SKILLS} habilidades. Tire uma da lista para pôr outra.` : 'Pôr no fim do rodízio';
 		add.addEventListener('click', () => {
-			draft.sk.push({ id, lv: 0, on: true, hpmin: -1, hpmax: -1, emin: -1, emax: -1, efx: false });
+			draft.sk.push({ id, lv: 0, on: true, hpmin: -1, hpmax: -1, emin: -1, emax: -1, efx: false, noele: false });
 			drawAtk();
 			drawFoot();
 		});
@@ -540,6 +575,13 @@ function drawAtk() {
 	$('.bw-sk-warn').textContent = noDamage
 		? 'Em "Só habilidades" o bot não usa o ataque básico, e nenhuma habilidade ligada da lista causa dano: ele vai ficar sem ação. Ponha uma habilidade de dano ou mude o modo.'
 		: '';
+
+	$('.bw-ele-on').checked = draft.ele > 0;
+	const eleSlider = $('.bw-ele');
+	eleSlider.value = String(draft.ele > 0 ? draft.ele : Number(eleSlider.value) || 50);
+	$('.bw-ele-val').textContent = `${eleSlider.value}%`;
+	eleSlider.disabled = draft.ele === 0;
+	eleSlider.closest('.bw-slider').classList.toggle('off', draft.ele === 0);
 
 	$('.bw-gsp-on').checked = draft.gsp > 0;
 	const slider = $('.bw-gsp');
@@ -1231,6 +1273,11 @@ BotWindow.serverEvent = function (text) {
 	let data;
 	try { data = JSON.parse(text); } catch { return; }
 	if (data.open) { this.open(); return; }
+	if (data.ef) {  // eficácia das habilidades contra o alvo (linha própria, #129)
+		eleNow = new Map(data.ef);
+		if (this.__active) root().querySelectorAll('.bw-sk-ele').forEach(paintEle);
+		return;
+	}
 	live = data;
 	if (this.__active) drawLive();
 	else BotIcon.update(!!data.on, data.s);
@@ -1343,6 +1390,15 @@ BotWindow.init = function () {
 		drawAtk();
 		drawFoot();
 	}));
+	$('.bw-ele-on').addEventListener('change', e => {
+		draft.ele = e.target.checked ? (Number($('.bw-ele').value) || 50) : 0;
+		drawAtk();
+		drawFoot();
+	});
+	$('.bw-ele').addEventListener('input', e => {
+		$('.bw-ele-val').textContent = `${e.target.value}%`;
+		if (draft.ele > 0) { draft.ele = Number(e.target.value); drawFoot(); }
+	});
 	$('.bw-gsp-on').addEventListener('change', e => {
 		draft.gsp = e.target.checked ? (Number($('.bw-gsp').value) || 30) : 0;
 		drawAtk();
