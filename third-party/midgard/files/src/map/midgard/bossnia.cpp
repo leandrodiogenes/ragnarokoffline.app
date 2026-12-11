@@ -259,8 +259,9 @@ bool ensure_instance(map_session_data* sd) {
     auto it = g_instance.find(sd->status.char_id);
     if (it != g_instance.end() && instances.find(it->second) != instances.end()) return true;
     g_instance.erase(sd->status.char_id);
-    if (sd->instance_id > 0) return false; // outra instância do personagem está aberta.
-    const int32 id = instance_create(sd->status.char_id, INSTANCE, IM_CHAR);
+    // IM_NONE: sem a janela nativa Memorial Dungeon (que voltava a cada teleporte) e sem ocupar a vaga de instância do
+    // personagem. Quem controla o dono e o prazo é este módulo.
+    const int32 id = instance_create(sd->status.char_id, INSTANCE, IM_NONE);
     if (id <= 0) return false;
     g_instance[sd->status.char_id] = id;
     // instance_create já cria o mapa quando a fila está vazia; aqui só força se ficou esperando a vez.
@@ -366,7 +367,7 @@ std::string start(map_session_data* sd, int32 mode, int32 choice) {
     daily(sd); expire(sd);
     const bool over = active_run(sd) && cleared(sd); // todos derrotados: pode começar outra sem esperar o prazo.
     if (active_run(sd) && !over) return "err|Você já tem uma rodada ativa. Continue nela.";
-    if (sd->instance_id > 0 && !over) return "err|Saia da instância atual antes de entrar na Bossnia.";
+    if (sd->m >= 0 && map[sd->m].instance_id > 0 && !over) return "err|Saia da instância atual antes de entrar na Bossnia.";
     // Sem exigir distância do NPC: ele só abre a janela, que também abre pelo atalho da HUD.
     if (pc_isdead(sd)) return "err|Reviva antes de começar a rodada.";
     if (sd->state.trading || sd->state.vending || sd->state.buyingstore || sd->state.storage_flag) return "err|Feche a loja, a troca ou o armazém antes de começar.";
