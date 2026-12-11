@@ -13,6 +13,7 @@
 // eventos frequentes devem ir por queue_event() (gravação em lote por timer).
 
 #include "midgard.hpp"
+#include "bossnia.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -723,6 +724,7 @@ void init() {
 	legacy_init();
 	arsenal_init();
 	album_init();
+	bossnia_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
 		add_timer_func_list(save_timer, "midgard_save_timer");
@@ -754,6 +756,7 @@ void final() {
 	legacy_final();
 	arsenal_final();
 	album_final();
+	bossnia_final();
 	caixa_final();
 	g_queue.clear();
 	g_origins.clear();
@@ -940,7 +943,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

@@ -40,6 +40,7 @@ const near = level => level <= data.level + ABOVE && level >= data.level - BELOW
 // Começa igual à opção do Bestiário; depois é própria.
 const noBossnia = () => prefs.noBossnia ?? !!Preferences.get('BestiarioWindow', {}, 1.0).noBossnia;
 const hiddenMap = map => noBossnia() && /^bossnia/.test(map);
+const accessNote = map => /^bossnia/.test(map) ? 'Guardião em Prontera (140,180)' : 'sem teleporte';
 function setMessage(text, tone = '') { const box = $('.ar-message'); box.textContent = text; box.className = `ar-message ${tone}`; }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 
@@ -164,11 +165,11 @@ function drawDetail() {
 			const places = shown(where).sort((a, b) => b[1] - a[1]);
 			if (!places.length) continue;
 			const title = el('h4', mvp ? 'ar-mvp' : '', `${mobName(mob)}${mvp ? ' (MVP)' : ''}, nível ${level}: ${DropChance.text(rate, mine, 'm')}${prize ? ' no prêmio de MVP' : ''}`);
-			out.push(title, grid(['Mapa', 'Qtd', ''], places.map(([map, qty, total, warp]) => [mapName(map), `${fmt(qty)} de ${fmt(total)}`, warp ? huntButtons(map, mob, mvp) : 'sem teleporte'])));
+			out.push(title, grid(['Mapa', 'Qtd', ''], places.map(([map, qty, total, warp]) => [mapName(map), `${fmt(qty)} de ${fmt(total)}`, warp ? huntButtons(map, mob, mvp) : accessNote(map)])));
 		}
 		const extra = shown(info.extra).sort((a, b) => b[1] - a[1]);
 		if (extra.length) out.push(el('h4', '', 'Drop extra do mapa'), grid(['Mapa', 'De quem', 'Chance', ''], extra.map(([map, rate, warp, mobs]) =>
-			[mapName(map), mobs.length ? mobs.map(mobName).join(', ') : 'qualquer monstro', chance(rate), warp ? mobs.length ? huntButtons(map, mobs[0], false) : btn('Ir', () => travel(map)) : 'sem teleporte'])));
+			[mapName(map), mobs.length ? mobs.map(mobName).join(', ') : 'qualquer monstro', chance(rate), warp ? mobs.length ? huntButtons(map, mobs[0], false) : btn('Ir', () => travel(map)) : accessNote(map)])));
 		if (out.length === 1) out.push(el('div', 'ar-empty', hidden ? 'Só na Bossnia, escondida nesta lista.' : 'Ninguém derruba este item agora.'));
 	}
 	const top = box.scrollTop;
@@ -191,7 +192,7 @@ function drawMaps() {
 			chips.append(chip);
 		}
 		if (m.missing.length > 12) chips.append(el('span', 'ar-miss', `e mais ${m.missing.length - 12}`));
-		return [mapName(m.map), `${m.items.length - m.missing.length} de ${m.items.length}`, m.missing.length ? chips : el('span', 'ar-have', paid.has(m.map) ? '✓ Completo' : `✓ Completo: ${data.map} Dust a receber`), m.warp ? btn('Ir', () => travel(m.map)) : 'sem teleporte'];
+		return [mapName(m.map), `${m.items.length - m.missing.length} de ${m.items.length}`, m.missing.length ? chips : el('span', 'ar-have', paid.has(m.map) ? '✓ Completo' : `✓ Completo: ${data.map} Dust a receber`), m.warp ? btn('Ir', () => travel(m.map)) : accessNote(m.map)];
 	})) : el('div', 'ar-empty', 'Nenhum mapa com esses filtros.'));
 }
 /** Bônus do marco `n` (1 a 6) na resposta do list. */

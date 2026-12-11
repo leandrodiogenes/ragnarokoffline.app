@@ -164,6 +164,17 @@ ACMD_FUNC(albui)
 }
 ''')
 
+# @bossui: ponte da Bossnia nativa.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(bossui)', 'ACMD_DEF(bossui), // Midgard: Bossnia')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_bossui', '''
+/* @bossui -- Bossnia nativa. Marker: atcommand_midgard_bossui */
+#include "../map/midgard/bossnia.hpp"
+ACMD_FUNC(bossui)
+{
+	return midgard::bossnia_ui(fd, sd, message);
+}
+''')
+
 # @caixa: ponte da Caixa de Itens (#186).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(caixa)', 'ACMD_DEF(caixa), // Midgard: Caixa de Itens')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_caixa', '''

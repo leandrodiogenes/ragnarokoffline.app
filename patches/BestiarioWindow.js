@@ -135,6 +135,7 @@ async function readAlive() {
 }
 /** Mapa escondido pela opção "Esconder Bossnia". */
 const hiddenMap = map => prefs.noBossnia && /^bossnia/.test(map);
+const accessNote = map => /^bossnia/.test(map) ? 'Guardião em Prontera (140,180)' : 'sem teleporte';
 /** Botão do Auto Caça; de MVP, só ativo com ele vivo. Mapa fora do relógio das Caçadas fica ativo. */
 function huntButtons(map, m) {
 	const hunt = btn('Auto Caça', () => travel(map, [m.id]), 'be-hunt'), state = m.mvp ? alive?.get(`${m.id}:${map}`) : null, out = [btn('Ir', () => travel(map)), hunt];
@@ -322,7 +323,7 @@ function drawDetail() {
 		out.push(el('h4', '', 'Atributos'), stats);
 		const places = info.maps.filter(([map]) => !hiddenMap(map));
 		out.push(el('h4', '', 'Onde encontrar'), places.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], places.sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
-			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : 'sem teleporte'])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : MVP_PLACE.has(m.id) ? '' : 'Não nasce em nenhum mapa.'));
+			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : accessNote(map)])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : MVP_PLACE.has(m.id) ? '' : 'Não nasce em nenhum mapa.'));
 		if (MVP_PLACE.has(m.id)) out.push(placeBox(m.id));
 	}
 	const top = box.scrollTop;
@@ -343,7 +344,7 @@ function drawMaps() {
 			chip.title = `Nível ${mob.level}, ${fmt(qty)} no mapa; faltam ${fmt(mob.next - mob.kills)} abates para o rank ${RANKS[mob.rank + 1]}`;
 			list.append(chip);
 		}
-		return [mapName(r.map), fmt(r.level), r.score.toLocaleString('pt-BR', { maximumFractionDigits: 1 }), list, r.warp ? [btn('Ir', () => travel(r.map)), btn('Auto Caça', () => travel(r.map, r.mobs.map(x => x.mob.id)), 'be-hunt')] : 'sem teleporte'];
+		return [mapName(r.map), fmt(r.level), r.score.toLocaleString('pt-BR', { maximumFractionDigits: 1 }), list, r.warp ? [btn('Ir', () => travel(r.map)), btn('Auto Caça', () => travel(r.map, r.mobs.map(x => x.mob.id)), 'be-hunt')] : accessNote(r.map)];
 	})) : el('div', 'be-empty', 'Nenhum mapa com esses filtros.'));
 }
 function starBox(m) {

@@ -28,6 +28,7 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "compendium.hpp"
+#include "bossnia.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -39,7 +40,7 @@ int32 drop_with_bonus(map_session_data* sd, const std::shared_ptr<s_mob_db>& mob
 
 bool can_warp(map_session_data* sd, uint16 index) {
 	const int16 m = map_mapindex2mapid(index);
-	return m >= 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
+	return m >= 0 && std::strcmp(mapindex_id2name(index), "bossnia_01") != 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
 }
 /// Quantos de cada monstro nascem em cada mapa, com os MVPs que o mod cacadas faz nascer ($@ccm_map$, $@ccm_mob).
 std::map<uint16, std::map<uint32, uint32>> mob_spawns() {
@@ -57,6 +58,8 @@ std::map<uint16, std::map<uint32, uint32>> mob_spawns() {
 		if (const int16 m = name != nullptr ? map_mapname2mapid(name) : -1; m >= 0 && mob_db.exists(id))
 			++out[map_id2index(m)][id];
 	}
+	if (const int16 m = map_mapname2mapid("bossnia_01"); m >= 0)
+		for (int32 id : bossnia_pool()) out[map_id2index(m)][id] = 1;
 	return out;
 }
 
@@ -421,7 +424,7 @@ void bestiary_final() {
 }
 
 bool natural_spawn(const mob_data& md) {
-	return md.spawn != nullptr || std::strcmp(md.npc_event, "cacadas_mvp::OnMvpDead") == 0;
+	return md.spawn != nullptr || bossnia_counts(md) || std::strcmp(md.npc_event, "cacadas_mvp::OnMvpDead") == 0;
 }
 
 /// Vale para o Bestiário: nasceu no mapa, ou é MVP criado pelo script de uma instância, mapa ou evento (DEC-28).

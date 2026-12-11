@@ -110,18 +110,20 @@ def main():
         subprocess.run([python, str(root / 'scripts/apply-warehouse-server.py'), str(root), str(tree / 'rathena')], check=True)
         # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
         subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
+        subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
 
         changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
         changed.append('rathena/npc/custom/bounty_ui.txt')
         changed.append('rathena/npc/native_mods/storage-manager/warehouse_check.txt')
         changed.append('rathena/npc/native_mods/caixa/caixa.txt')  # Caixa de Itens (#189)
+        changed.append('rathena/npc/native_mods/bossnia/bossnia.txt')
         print('layer files:', *changed, sep='\n  ')
 
         # One deterministic layer: the directory, then the files.
         mtime = int(time.time())
         raw = io.BytesIO()
         with tarfile.open(fileobj=raw, mode='w', format=tarfile.PAX_FORMAT) as tar:
-            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/', 'rathena/npc/native_mods/', 'rathena/npc/native_mods/storage-manager/'):
+            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/', 'rathena/npc/native_mods/', 'rathena/npc/native_mods/storage-manager/', 'rathena/npc/native_mods/bossnia/'):
                 info = tarfile.TarInfo(d)
                 info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, mtime
                 info.uid = info.gid = OWNER

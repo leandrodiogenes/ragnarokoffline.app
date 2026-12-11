@@ -1,0 +1,8 @@
+// Bossnia nativa: a entrada abre a janela; regras, cobrança e arena ficam no map-server compilado.
+prontera,140,180,4	script	Guardião da Bossnia	10068,{
+	mes "[Guardião da Bossnia]";
+	mes "Escolha um modo e consulte suas entradas na janela da Bossnia.";
+	close2;
+	dispbottom "@@event bossnia abrir";
+	end;
+}
