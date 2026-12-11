@@ -667,15 +667,15 @@ function submit() {
 	let pkt;
 	if (mode === 'sell') {
 		pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
-		for (const r of picked) pkt.itemList.push({ index: r.index, count: r.qty });
-	} else {
-		pkt = new PACKET.CZ.PC_PURCHASE_ITEMLIST();
 		if (picked.length > SELL_CHUNK) {   // #249: o NPC encerra a venda a cada pedido; o resto fica para o próximo clique
 			say(`Venda: os primeiros ${SELL_CHUNK} itens de ${fmt(picked.length)}; marque o resto de novo e repita.`);
 			picked = picked.slice(0, SELL_CHUNK);
 			t.count = picked.reduce((n, r) => n + r.qty, 0);
 			t.total = picked.reduce((n, r) => n + r.qty * r.price, 0);
 		}
+		for (const r of picked) pkt.itemList.push({ index: r.index, count: r.qty });
+	} else {
+		pkt = new PACKET.CZ.PC_PURCHASE_ITEMLIST();
 		for (const r of picked) pkt.itemList.push({ ITID: r.item.ITID, count: r.qty });
 	}
 	pending = { mode, count: t.count, total: t.total };
@@ -684,9 +684,6 @@ function submit() {
 	Network.sendPacket(pkt);
 }
 
-async function submitPocket(picked, t) {
-	const go = $('.lw-go');
-	go.disabled = true;
 /** #249: o socket do servidor derruba o jogador com pacote acima de 2 KB (4 bytes por item). */
 const SELL_CHUNK = 400;
 /** Vende um pedaço e espera o resultado: { q, z }. */
@@ -706,6 +703,9 @@ function sellPart(part) {
 		Network.sendPacket(pkt);
 	});
 }
+async function submitPocket(picked, t) {
+	const go = $('.lw-go');
+	go.disabled = true;
 	go.textContent = 'Enviando…';
 	const src = via, r = { q: 0, z: 0 };
 	try {
