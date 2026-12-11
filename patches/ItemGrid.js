@@ -26,7 +26,8 @@
  *
  * Memória (Preferences 'InventarioPlus', a mesma de antes — nada se perde):
  *   groupBy[groupKey]  agrupar, por aba (Mochila `inv:<aba>`, Kafra `st:<página>:<aba>`,
- *                      Armazém `wh:<aba>`); sortBy[ctx] ordenar (só grades nossas);
+ *                      Armazém `wh:<aba>`); sortBy[ctx] ordenar (grades nossas);
+ *                      sortBy[groupKey] ordenar da Mochila e da Kafra, por aba/depósito (#263);
  *   filters[ctx]       filtros avançados, POR JANELA: { use, affixes[], affixMode, minTier };
  *   view[ctx]          exibição, POR JANELA: { dim (#233: escurece em vez de ocultar),
  *                      split (#234: agrupar por classe repete o item em cada classe) };
@@ -169,6 +170,18 @@ export function sortMode(ctx) {
 function setSort(ctx, mode) {
 	if (mode === 'default') delete prefs.sortBy[ctx]; else prefs.sortBy[ctx] = mode;
 	save();
+}
+
+/**
+ * #263: nas janelas nativas o seletor é delas e lê/grava `component[prop]`; aqui essa propriedade
+ * passa a ser a ordem salva da aba (e do depósito) aberta, na mesma chave do agrupar.
+ */
+export function bindSort(ctx, component, prop) {
+	Object.defineProperty(component, prop, {
+		configurable: true,
+		get: () => prefs.sortBy[groupKey(ctx)] || 'default',
+		set: mode => setSort(groupKey(ctx), mode || 'default'),
+	});
 }
 
 /** Ordena uma cópia; 'default' mantém a ordem recebida. Empate: nome, depois a ordem original. */
@@ -852,7 +865,7 @@ export function style(root) {
 }
 
 const ItemGrid = {
-	register, controls, syncControls, render, decorate, passes, draws, mark, itemsChanged, activeFilters, isPlain, sortList, sortMode, groupSort,
+	register, controls, syncControls, render, decorate, passes, draws, mark, itemsChanged, activeFilters, isPlain, sortList, sortMode, bindSort, groupSort,
 	groupOf, grouped, groupMode, groupKey, marketValue, wantMarket, openFilters, editBands, closeDialog, affixName, style,
 	prefs, SORT_OPTS, GROUP_OPTS, DEFAULT_BANDS,
 };

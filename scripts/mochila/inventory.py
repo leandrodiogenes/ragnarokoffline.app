@@ -16,7 +16,7 @@ def apply(root, rb):
         inv_css.write_text(_s + "\n\n" + _theme)
         print("appended the Mochila theme to InventoryV3.css")
 
-    # Alarga o limite de colunas do inventario (6-8 -> 6-16) pra um grid largo estilo
+    # Alarga o limite de colunas do inventario (6-8 -> 6-128) pra um grid largo estilo
     # roclassic. A matematica continua em 32px (nossas celulas tambem sao 32px).
     inv_common = rb / "src/UI/Components/Inventory/InventoryCommon.js"
     _c = inv_common.read_text()
@@ -26,13 +26,13 @@ def apply(root, rb):
         _b1 = "width = Math.min(Math.max(width, 6), 8);"
         if _b1 not in _c:
             sys.exit("InventoryCommon.js: resize() clamp not found to widen")
-        _c = _c.replace(_b1, "width = Math.min(Math.max(width, 6), 16); /* mochila-widen */", 1)
+        _c = _c.replace(_b1, "width = Math.min(Math.max(width, 6), 128); /* mochila-widen */", 1)
         _b2 = "w = Math.min(Math.max(w, 6), resizableHeight ? 8 : 9);"
         if _b2 not in _c:
             sys.exit("InventoryCommon.js: onResize() clamp not found to widen")
-        _c = _c.replace(_b2, "w = Math.min(Math.max(w, 6), resizableHeight ? 8 : 16);", 1)
+        _c = _c.replace(_b2, "w = Math.min(Math.max(w, 6), resizableHeight ? 8 : 128);", 1)
         inv_common.write_text(_c)
-        print("widened the inventory column range (6-16)")
+        print("widened the inventory column range (6-128)")
 
     # A largura inicial da V3 e 7 colunas; dobra para 14 sem alterar as
     # preferencias padrao das outras versoes do inventario.
@@ -100,8 +100,8 @@ def apply(root, rb):
         _reps = [
             ("\tlet _height = 0;\n", "\tlet _height = 0;\n\tlet _width = 0; /* mochila-persist */\n"),
             (
-                "\t\twidth = Math.min(Math.max(width, 6), 16); /* mochila-widen */\n",
-                "\t\twidth = Math.min(Math.max(width, 6), 16); /* mochila-widen */\n\t\t_width = width;\n",
+                "\t\twidth = Math.min(Math.max(width, 6), 128); /* mochila-widen */\n",
+                "\t\twidth = Math.min(Math.max(width, 6), 128); /* mochila-widen */\n\t\t_width = width;\n",
             ),
             (
                 "\t\t_preferences.width = Math.floor((this._host.offsetWidth - 8) / 40);\n",

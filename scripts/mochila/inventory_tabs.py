@@ -218,6 +218,7 @@ def apply(root, rb):
         s = _sub(s, "\t/** Marca a aba salva; aba que não existe mais (ex.: a antiga Equip) vira Todos. */\n",
                  "\tfunction _invSortOptions() { // inventory-tabs: nivel só em Armaduras/Armas\n"
                  "\t\tconst sel = Component.getRoot()?.querySelector('.inv-sort');\n"
+                 "\t\tif (sel) sel.value = Component._invSort || 'default'; // #263\n"
                  "\t\tconst opt = sel?.querySelector('option[value=\"level\"]');\n"
                  "\t\tif (!opt) return;\n"
                  "\t\tconst gear = _preferences.tab === 5 || _preferences.tab === 6;\n"
@@ -250,7 +251,7 @@ def apply(root, rb):
                  "\t\tComponent.setItems = function (...args) {\n"
                  "\t\t\tconst r = _origSetItems.apply(this, args);\n"
                  "\t\t\tconst sel = Component.getRoot()?.querySelector('.inv-sort');\n"
-                 "\t\t\tif (sel) Component._invSort = sel.value;\n"
+                 "\t\t\tif (sel) sel.value = Component._invSort || 'default'; // #263: a ordem salva desta aba\n"
                  "\t\t\tif ((Component._invSort || 'default') !== 'default') requestFilter();\n"
                  "\t\t\treturn r;\n"
                  "\t\t};\n"

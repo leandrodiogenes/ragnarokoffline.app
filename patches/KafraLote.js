@@ -10,6 +10,7 @@
  *  - destino + "Tudo" ou "Só o que já existe lá" (pelo id do item);
  *  - arrastar um item marcado para um depósito da barra lateral, ou da Mochila para a grade da
  *    Kafra, leva todos os marcados;
+ *  - "Sempre guardar em" fixa todos os marcados num depósito (KafraOrganizar; vale com a Kafra fechada);
  *  - as marcas sobrevivem a aba, busca, ordem e filtro; somem ao trocar de depósito ou fechar.
  * Mochila: favorito, vestido, travado e lixo não entram.
  *
@@ -26,6 +27,7 @@ import Preferences from 'Core/Preferences.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 
 const MARK = 0xFFFE, LAST = 1, EXISTING = 2, UNDO = 4, PLAN = 8, CHUNK = 100, MAX_ITEMS = 5000;
 const pref = Preferences.get('KafraLote', { dest: {}, mode: 'all' }, 1.0);
@@ -165,6 +167,7 @@ function sync(c) {
 	c.go.disabled = !!waiting || !list.length;
 	c.undo.disabled = !!waiting || !canUndo || !st;
 	c.none.disabled = !n;
+	c.pin.disabled = !!waiting || !n || !globalThis.__kafraOrganizar;
 }
 const syncAll = () => { for (const c of Object.values(ctxs)) sync(c); };
 
@@ -184,6 +187,20 @@ function go(c) {
 	}
 	disarm(c);
 	move(c, target, list);
+}
+
+/** "Sempre guardar em" para todos os marcados (pelo id do item). */
+function pinMenu(c, event) {
+	const org = globalThis.__kafraOrganizar;
+	const ids = [...new Set(marked(c).map(index => itemAt(c, index).ITID))];
+	if (!org || !ids.length) return;
+	const title = `Sempre guardar ${plural(ids.length, 'item', 'itens')} em`;
+	const entries = org.pinEntries(ids, async page => {
+		message(c, 'Salvando…');
+		try { message(c, await org.pin(ids, page)); } catch (e) { message(c, e.message, true); }
+	});
+	const r = c.pin.getBoundingClientRect();
+	PopupMenu.open(event.clientX || r.left, event.clientY || r.bottom, [{ title }, ...entries]);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,8 +365,9 @@ function attach(key, comp) {
 	c.mode.addEventListener('change', () => { pref.mode = c.mode.value; save(); disarm(c); syncAll(); });
 	c.go = btn('kl-go', 'Mover', '', () => go(c));
 	c.undo = btn('', 'Desfazer', 'Devolve o último lote movido', () => undo(c));
+	c.pin = btn('', '📌 Sempre guardar em…', 'Os itens marcados passam a morar no depósito escolhido (o Organizar leva eles para lá)', e => pinMenu(c, e));
 	c.msg = el('span', 'kl-msg');
-	c.bar.append(c.count, mark, c.none, el('span', '', '→'), c.dest, c.mode, c.go, c.undo, c.msg);
+	c.bar.append(c.count, mark, c.none, el('span', '', '→'), c.dest, c.mode, c.go, c.undo, c.pin, c.msg);
 	tools.append(c.toggle, c.bar);
 	for (const t of ['keydown', 'keyup', 'keypress']) c.bar.addEventListener(t, e => { if (e.key !== 'Escape') e.stopPropagation(); });
 

@@ -101,6 +101,7 @@ def apply(root, rb):
         s = _sub(s, "\tfunction _stSortList(list) {\n",
                  "\tfunction _stSortOptions() { // storage-tabs: nivel só em Armaduras/Armas\n"
                  "\t\tconst sel = Component.getRoot()?.querySelector('.st-sort');\n"
+                 "\t\tif (sel) sel.value = Component._stSort || 'default'; // #263\n"
                  "\t\tconst opt = sel?.querySelector('option[value=\"level\"]');\n"
                  "\t\tif (!opt) return;\n"
                  "\t\tconst gear = _preferences.tab === 2 || _preferences.tab === 3;\n"
@@ -138,7 +139,7 @@ def apply(root, rb):
                  "\t\t}\n"
                  "\t\t// storage-tabs: reordena — a ordenação do select vale também ao reabrir\n"
                  "\t\tconst _sel = this.getRoot()?.querySelector('.st-sort');\n"
-                 "\t\tif (_sel) Component._stSort = _sel.value;\n"
+                 "\t\tif (_sel) _sel.value = Component._stSort || 'default'; // #263: a ordem salva desta página e aba\n"
                  "\t\t_stSortOptions();\n"
                  "\t\tif ((Component._stSort || 'default') !== 'default') requestFilter();\n",
                  "StorageCommon.js (resort on setItems)")

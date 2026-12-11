@@ -52,9 +52,10 @@ win.render = () => `<div id="KafraOrganizar">
 		<div class="ko-body ko-homes"></div>
 	</div>
 	<div class="ko-foot"><span class="ko-msg" role="status"></span><button class="ko-btn ko-keep" title="Os itens desmarcados passam a morar no depósito em que estão e não aparecem mais aqui">Fixar desmarcados</button><button class="ko-btn ko-undo">Desfazer</button><button class="ko-btn main ko-go" disabled>Executar</button></div>
+	<div class="ko-grip" title="Redimensionar"></div>
 </div>`;
 
-const prefs = Preferences.get('KafraOrganizar', { x: 260, y: 120 }, 1.0);
+const prefs = Preferences.get('KafraOrganizar', { x: 260, y: 120, w: 720, h: 520 }, 1.0);
 let ask = null;
 let homes = null;        // { pages: Map(página -> {cats, name}), pins: Map(item -> página) }
 let plan = null;         // { token, scope, groups: [{src,dst,cat,rows:[{seq,id,n,refine,index,off}],open}], sem, cheio }
@@ -128,7 +129,7 @@ async function preview(scope) {
 		const marks = globalThis.__itemMarks;
 		plan = { token: d.t, scope, sem: d.sem, cheio: d.cheio, hidden: [], groups: [] };
 		for (const [src, dst, cat, rows] of d.g) {
-			const g = { src, dst, cat, open: false, rows: [] };
+			const g = { src, dst, cat, open: true, rows: [] };
 			for (const [seq, id, n, refine, index] of rows) {
 				const r = { seq, id, n, refine, index, off: src === 0 && (cat === CONSUMIVEL || cat === MUNICAO) };
 				// travado ou lixo: nem aparece (e vai como recusado)
@@ -307,16 +308,35 @@ async function keepOff() {
 	drawPlan();
 }
 
-async function setPin(id, page) {
+/** Fixa os itens (ids) num depósito (0 = tira) e devolve o texto do resultado; erro = exceção. */
+win.pin = async function (ids, page) {
+	const what = ids.length === 1 ? itemName(ids[0]) : `${ids.length} itens`;
 	try {
-		await pinAll([id], page);
-		const text = page ? `${itemName(id)}: sempre em ${pageName(page)}.` : `${itemName(id)}: não está mais fixado.`;
+		await pinAll(ids, page);
+		const many = ids.length > 1;
+		const text = page ? `${what}: sempre em ${pageName(page)}.` : `${what}: não ${many ? 'estão mais fixados' : 'está mais fixado'}.`;
 		say(`Kafra: ${text}`);
 		message(text);
-	} catch (e) { say(`Kafra: ${e.message}`, true); message(e.message, true); }
-	plan = null;
-	drawHomes(); drawPlan();
-}
+		return text;
+	} catch (e) {
+		say(`Kafra: ${e.message}`, true);
+		message(e.message, true);
+		throw e;
+	} finally {
+		plan = null;
+		drawHomes(); drawPlan();
+	}
+};
+const setPin = (id, page) => win.pin([id], page).catch(() => {});
+/** Entradas do menu: os depósitos (✓ onde todos já estão fixados) e "Não fixar". */
+win.pinEntries = function (ids, choose) {
+	if (!homes && ask) loadHomes().catch(() => {});   // a marca aparece na próxima vez
+	const now = homes ? ids.map(id => homes.pins.get(id) || 0) : [];
+	return [
+		...pages().map(p => ({ label: p.name, checked: now.length > 0 && now.every(x => x === p.id), action: () => choose(p.id) })),
+		'-', { label: 'Não fixar', disabled: !!homes && now.every(x => !x), action: () => choose(0) },
+	];
+};
 
 /** Casas sugeridas pelo que já está em cada depósito: { página: {cats, name} }. */
 export function suggest(rows, visible) {
@@ -413,16 +433,10 @@ win.setTransport = fn => { ask = fn; };
 
 /** Menu do item (#245): "Sempre guardar em ▸". */
 win.menuEntry = function (item) {
-	const list = pages();
-	if (!item?.ITID || !list.length) return null;
-	const now = homes?.pins.get(item.ITID) || 0;
-	if (!homes && ask) loadHomes().catch(() => {});   // a marca aparece na próxima vez
+	if (!item?.ITID || !pages().length) return null;
 	return {
 		label: 'Sempre guardar em', icon: '📌', hint: 'O Organizar manda este item para o depósito escolhido',
-		submenu: [
-			...list.map(p => ({ label: p.name, checked: p.id === now, action: () => setPin(item.ITID, p.id) })),
-			'-', { label: 'Não fixar', disabled: !!homes && !now, action: () => setPin(item.ITID, 0) },
-		],
+		submenu: win.pinEntries([item.ITID], page => setPin(item.ITID, page)),
 	};
 };
 
@@ -431,6 +445,7 @@ win.init = function () {
 	this._host.style.top = `${prefs.y}px`;
 	this.draggable('.ko-title');
 	const root = this.getRoot();
+	mountResize($('.ko-grip'));
 	root.querySelectorAll('.ko-title button').forEach(b => b.addEventListener('mousedown', e => e.stopPropagation()));
 	root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { message(''); show(b.dataset.tab); }));
 	root.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => preview(b.dataset.scope)));
@@ -441,7 +456,36 @@ win.init = function () {
 	$('.ko-suggest').addEventListener('click', askSuggest);
 	root.querySelectorAll('.ko-body').forEach(b => b.addEventListener('wheel', e => e.stopPropagation()));
 };
+const MIN_W = 520, MIN_H = 320;
+function applySize() {
+	const box = $('#KafraOrganizar'), s = win.scale || 1;
+	prefs.w = Math.round(Math.max(MIN_W, Math.min(prefs.w || 720, window.innerWidth / s)));
+	prefs.h = Math.round(Math.max(MIN_H, Math.min(prefs.h || 520, window.innerHeight / s)));
+	box.style.width = `${prefs.w}px`;
+	box.style.height = `${prefs.h}px`;
+}
+/** Canto de baixo à direita: arrasta para redimensionar; o tamanho fica salvo. */
+function mountResize(grip) {
+	let from = null;
+	grip.addEventListener('mousedown', e => e.stopPropagation());
+	grip.addEventListener('pointerdown', e => {
+		if (e.button !== 0) return;
+		e.preventDefault(); e.stopPropagation();
+		from = { x: e.clientX, y: e.clientY, w: prefs.w, h: prefs.h, s: win.scale || 1 };
+		try { grip.setPointerCapture(e.pointerId); } catch (_e) { /* sem captura */ }
+	});
+	grip.addEventListener('pointermove', e => {
+		if (!from) return;
+		prefs.w = from.w + (e.clientX - from.x) / from.s;
+		prefs.h = from.h + (e.clientY - from.y) / from.s;
+		applySize();
+	});
+	const end = () => { if (from) { from = null; prefs.save?.(); } };
+	grip.addEventListener('pointerup', end);
+	grip.addEventListener('pointercancel', end);
+}
 win.onAppend = function () {
+	applySize();
 	const r = this._host.getBoundingClientRect();
 	this._host.style.left = `${Math.max(0, Math.min(prefs.x, window.innerWidth - r.width))}px`;
 	this._host.style.top = `${Math.max(0, Math.min(prefs.y, window.innerHeight - r.height))}px`;

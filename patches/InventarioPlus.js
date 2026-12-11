@@ -402,6 +402,7 @@ function attachInventory(inventory) {
 		sortMode: () => inventory._invSort || 'default',
 		items: () => (Inventory.list || []).filter(Boolean),
 	});
+	ItemGrid.bindSort('inv', inventory, '_invSort');   // #263: ordem por aba
 	const root = inventory.getRoot?.();
 	if (!root || root.querySelector('.ip-sell')) return;
 	style(root);
@@ -453,6 +454,7 @@ function attachStorage(st) {
 		sortMode: () => st._stSort || 'default',
 		items: () => (st.stList?.() || []).filter(Boolean),
 	});
+	ItemGrid.bindSort('st', st, '_stSort');   // #263: ordem por depósito e aba
 	const root = st.getRoot?.();
 	if (!root || root.querySelector('.ip-st-sell')) return;
 	style(root);
