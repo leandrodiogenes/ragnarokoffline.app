@@ -97,6 +97,8 @@
 }
 #LojaWindow .lw-btn:hover:not(:disabled) { background: #4a4031; }
 #LojaWindow .lw-btn:disabled { opacity: .4; cursor: default; }
+#LojaWindow .lw-markgroup:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#LojaWindow .lw-sep { width: 1px; height: 18px; background: #6e5c39; }
 
 /* ---- Lista ---- */
 #LojaWindow .lw-list {

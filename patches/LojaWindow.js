@@ -574,6 +574,9 @@ function updateMarkAll(shown = visible()) {
 	btn.textContent = full ? `Desmarcar tudo (${fmt(shown.length)})` : `Marcar tudo (${fmt(shown.length)})`;
 	btn.title = 'Marca todos os itens da lista (respeita a busca e a categoria)';
 	btn.disabled = !shown.length;
+	const one = $('.lw-keepone');
+	one.title = 'Tira 1 da quantidade de cada item selecionado da lista, para ficar com 1 unidade. Quem tem só 1 selecionado é desmarcado.';
+	one.disabled = !shown.some(r => r.qty > 0);
 }
 
 function totals() {
@@ -876,6 +879,13 @@ LojaWindow.init = function () {
 		const shown = visible().filter(r => r.mark !== 'lock');
 		const full = shown.every(r => r.qty === r.max);
 		for (const r of shown) { r.qty = full ? 0 : r.max; paintRow(r); }
+		disarm();
+		updateFoot();
+		refreshChipMarks();
+	});
+	// #252: "Marcar tudo" e depois "−1" deixa uma unidade de cada item (respeita o filtro)
+	$('.lw-keepone').addEventListener('click', () => {
+		for (const r of visible()) if (r.qty > 0) { r.qty--; paintRow(r); }
 		disarm();
 		updateFoot();
 		refreshChipMarks();
