@@ -1,6 +1,6 @@
 /**
  * Bossnia nativa (#253): rodadas individuais de MVPs. Servidor: @bossui (midgard/bossnia.cpp), que valida tudo.
- *   state | start <modo> <escolha> | enter | leave | cfg <chave> <valor> | cfg mob|special <id> <0|1> | cfg note <id> <hex UTF-8|->
+ *   state | start <modo> <escolha> | enter | leave | cfg <chave> <valor> | cfg mob|special <id> <0|1> | cfg note <id> <hex UTF-8|-> | cfg tune <id> <vida em milhões> <0|1>
  * O visual segue o esqueleto das outras janelas do Midgard (Arsenal, Bestiário, Álbum).
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -8,7 +8,7 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
-import { RACES, el, fmt } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { RACES, el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import html from './BossniaWindow.html?raw';
 import css from './BossniaWindow.css?raw';
@@ -37,12 +37,24 @@ const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const setting = key => data?.settings.find(s => s[0] === key)?.[2] ?? 0;
 const ofMode = (prefix, m = mode) => setting(prefix + MODES[m].key);
-const toMob = ([id, name, mobRace, seen, card, missing, note]) => ({ id, name, race: mobRace, card, missing, note, seen: seen === data.today && !setting('repeat_mvp') });
+const toMob = ([id, name, mobRace, seen, card, missing, note, life, strip, baseLife, immune]) => ({ id, name, race: mobRace, card, missing, note, life, strip, baseLife, immune, seen: seen === data.today && !setting('repeat_mvp') });
 const mobs = () => data.pool.map(toMob);
 /** Só saem no Alvo escolhido; cada um tem um aviso. */
 const specials = () => (data.specials || []).map(toMob);
-const targetMob = () => (special ? specials() : mobs()).find(m => m.id === target);
+const targetMob = () => (special ? specials() : mobs()).find(m => m.id === target) || [...mobs(), ...specials()].find(m => m.id === target);
 const free = () => mobs().filter(m => !m.seen);
+const lifeText = n => n >= 1000 ? `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} bi` : n >= 1 ? `${fmt(n)} mi` : 'menos de 1 mi';
+/** "Vida 15 bi · Imune a magia", como está na Bossnia agora. */
+function traits(m) {
+	const kinds = m.strip || !m.immune ? [] : ['corpo a corpo', 'distância', 'magia', 'outros'].filter((_, i) => m.immune & 1 << i);
+	return [`Vida ${lifeText(m.life || m.baseLife)}`, kinds.length === 4 ? 'Imune a tudo' : kinds.length && `Imune a ${kinds.join(', ')}`].filter(Boolean).join(' · ');
+}
+const fold = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Acha pelo nome do servidor, pelo nome do jogo ou pelo ID; todas as palavras, em qualquer ordem. */
+function found(m, q) {
+	const text = `${fold(m.name)} ${fold(mobName(m.id))} ${m.id}`;
+	return q.split(/\s+/).every(word => text.includes(word));
+}
 /** MVPs que a rodada vai ter: com menos disponíveis que o configurado, vêm os que houver. */
 const size = () => Math.min(ofMode('mobs_'), mode === 1 ? free().filter(m => m.id !== target).length + 1 : mode === 2 ? free().filter(m => m.race === race).length : free().length);
 const left = () => data ? Math.max(0, data.end - data.now - Math.floor((Date.now() - readAt) / 1000)) : 0;
@@ -153,19 +165,21 @@ function blocked() {
 	return '';
 }
 function drawPick() {
-	const pickSpecial = mode === 1 && special, all = pickSpecial ? specials() : mobs(), q = $('.bn-search').value.trim().toLowerCase(), onlyCard = $('.bn-card input').checked;
+	// Com busca, o Alvo escolhido procura nas duas partes.
+	const q = fold($('.bn-search').value.trim()), both = mode === 1 && !!q, pickSpecial = mode === 1 && (special || both);
+	const all = both ? [...mobs(), ...specials()] : pickSpecial ? specials() : mobs(), onlyCard = $('.bn-card input').checked;
 	if (all.find(m => m.id === target)?.seen !== false) target = 0;
 	$('.bn-kind').hidden = mode !== 1;
-	root().querySelectorAll('.bn-kind button').forEach(b => b.classList.toggle('on', (b.dataset.kind === 'special') === special));
+	root().querySelectorAll('.bn-kind button').forEach(b => b.classList.toggle('on', !both && (b.dataset.kind === 'special') === special));
 	const cells = $('.bn-pick .bn-cells');
 	cells.classList.toggle('special', pickSpecial);
-	const list = all.filter(m => (race < 0 || m.race === race) && (!onlyCard || m.missing) && (!q || m.name.toLowerCase().includes(q) || String(m.id) === q));
+	const list = all.filter(m => (race < 0 || m.race === race) && (!onlyCard || m.missing) && (!q || found(m, q)));
 	cells.replaceChildren(...(list.length ? list.map(m => {
 		const b = btn('', () => { target = m.id; root().querySelectorAll('.bn-pick .bn-mob').forEach(n => n.classList.toggle('on', n === b)); drawInfo(); drawGo(); }, `bn-mob${mode === 1 && m.id === target ? ' on' : ''}${m.seen ? ' off' : ''}`);
 		b.disabled = mode !== 1 || m.seen;
 		b.title = `${m.name} (${m.id})`;
 		b.append(sprite(m.id, 92, 80, false), el('b', '', m.name), m.seen ? el('small', 'seen', 'Já saiu hoje') : m.missing ? el('small', 'good', 'Carta faltando') : el('small', '', RACES[m.race] || ''));
-		if (pickSpecial && m.note) b.append(el('em', 'bn-warn', `⚠ ${m.note}`));
+		if (m.baseLife !== undefined) b.append(el('small', '', traits(m)), el('em', 'bn-warn', m.note ? `⚠ ${m.note}` : ''));
 		if (m.card) b.append(cardSlot(m.card));
 		return b;
 	}) : [el('div', 'bn-empty', 'Nenhum MVP com esses filtros.')]));
@@ -179,8 +193,8 @@ function drawGo() {
 function confirm() {
 	if (blocked()) return;
 	$('.bn-confirm p').textContent = `${MODES[mode].name}: ${plural(size(), 'MVP', 'MVPs')} em ${fmt(ofMode('minutes_'))} minutos, por ${fmt(ofMode('cost_'))} z. O tempo começa a contar assim que você entrar.`;
-	const note = mode === 1 && special ? targetMob()?.note : '';
-	$('.bn-confirm .bn-warn').textContent = note ? `⚠ ${targetMob().name}: ${note}` : '';
+	const m = mode === 1 ? targetMob() : null;
+	$('.bn-confirm .bn-warn').textContent = m?.baseLife !== undefined ? `⚠ ${m.name}: ${traits(m)}${m.note ? `. ${m.note}` : ''}` : '';
 	$('.bn-confirm').hidden = false;
 }
 
@@ -240,17 +254,29 @@ function drawConfig() {
 	addSpecial.append(idSpecial, btn('Adicionar', () => { if (Number(idSpecial.value) > 0) change(`cfg special ${Number(idSpecial.value)} 1`, 'MVP adicionado aos Especiais.'); }));
 	const rows = el('div', 'bn-rows');
 	rows.append(...specials().map(m => {
-		const row = el('div'), note = el('input'), ok = btn('Salvar', () => {
+		const row = el('div'), note = el('input'), life = el('input'), strip = el('select');
+		const ok = btn('Salvar', () => act(async () => {
 			const bytes = new TextEncoder().encode(note.value.trim());
-			if (bytes.length > 90) { setMessage('Aviso longo demais: use até uns 85 caracteres.', 'error'); return; }
-			change(`cfg note ${m.id} ${Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') || '-'}`, 'Aviso salvo.');
-		}), x = btn('×', () => change(`cfg special ${m.id} 0`, `${m.name} saiu dos Especiais.`));
-		note.value = m.note || ''; note.placeholder = 'Sem aviso'; note.maxLength = 90; x.title = 'Tirar dos Especiais'; ok.disabled = true;
-		note.addEventListener('input', () => { ok.disabled = note.value.trim() === (m.note || ''); });
-		row.append(el('span', '', `${m.name} (${m.id})`), note, ok, x);
+			if (bytes.length > 90) throw Error('Aviso longo demais: use até uns 85 caracteres.');
+			if (!life.validity.valid) throw Error(`Use uma vida de 0 a ${fmt(life.max)} milhões (0 = original).`);
+			if (changed(life) || changed(strip)) take(await request(`cfg tune ${m.id} ${Number(life.value)} ${strip.value}`));
+			if (changed(note)) take(await request(`cfg note ${m.id} ${Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') || '-'}`));
+			draw();
+			setMessage(`${m.name} salvo. Vale para a próxima rodada.`, 'good');
+		})), x = btn('×', () => change(`cfg special ${m.id} 0`, `${m.name} saiu dos Especiais.`));
+		const changed = input => input.value.trim() !== input.dataset.was;
+		life.type = 'number'; life.min = 0; life.max = 200000; life.title = `Vida em milhões, já com a redução de dano. 0 = original (${lifeText(m.baseLife)})`;
+		strip.append(...[[0, 'Imunidade original'], [1, 'Sem imunidade']].map(([v, t]) => { const o = el('option', '', t); o.value = v; return o; }));
+		strip.style.visibility = m.immune ? '' : 'hidden';
+		note.placeholder = 'Sem aviso'; note.maxLength = 90; x.title = 'Tirar dos Especiais'; ok.disabled = true;
+		for (const [input, value] of [[note, m.note || ''], [life, m.life], [strip, m.strip]]) {
+			input.value = input.dataset.was = String(value);
+			input.addEventListener('input', () => { input.classList.toggle('changed', changed(input)); ok.disabled = ![note, life, strip].some(changed); });
+		}
+		row.append(el('span', '', `${m.name} (${m.id})`), note, life, strip, ok, x);
 		return row;
 	}));
-	box.replaceChildren(el('h4', '', 'Modos'), table, el('h4', '', 'Geral'), general, bar, el('h4', '', `MVPs no sorteio (${fmt(data.pool.length)})`), add, chips, el('h4', '', `Especiais: só no Alvo escolhido (${fmt(data.specials?.length || 0)})`), addSpecial, rows);
+	box.replaceChildren(el('h4', '', 'Modos'), table, el('h4', '', 'Geral'), general, bar, el('h4', '', `MVPs no sorteio (${fmt(data.pool.length)})`), add, chips, el('h4', '', `Especiais: só no Alvo escolhido (${fmt(data.specials?.length || 0)})`), addSpecial, el('p', '', 'Vida em milhões, já contando a redução de dano: 15000 = 15 bilhões; 0 = a original. Só muda o MVP dentro da Bossnia.'), rows);
 }
 
 // ---------------------------------------------------------------- janela

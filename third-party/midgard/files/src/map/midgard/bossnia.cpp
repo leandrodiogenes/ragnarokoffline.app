@@ -41,66 +41,69 @@ constexpr int32 BOSS_SLOTS = 8;
 constexpr const char* DEFAULT_POOL = "1039,1046,1059,1087,1190,1112,1115,1252,1272,1373,1583,1623,1157,1038,1159,1147,1086,1150,1251,1511,1492,1685,1688,1630,1418,1312,1389,1779,1785,1832,1708,1719,1734,1751,1768,1871,1874,2022,1956,2068,1646,1647,1648,1649,1650,1651,2165,2251,2253,2255,2362,2236,2237,2238,2239,2240,2241,20273,20277,3796,20340,20346,20381,20419,20421,20422,20601,20648,20811,20843,20934,20943,21301,21395,1658,1885,1917,1957,2188,2189,2194,2235,2319,2475,2476,2529,2942,2996,3000,3029,3073,3097,3124,3181,3254,3426,3427,3428,3429,3430,3450,3473,3621,3628,3659,3757,3758,3804,20620,20642,20659,20667,20668,21314,21533,3220,3221,3222,3223,3224,3225,3240,3241,3242,3243,3244,3245,3246";
 
 // Especiais: só saem no Alvo escolhido, nunca em sorteio. O aviso padrão pode ser trocado pelo GM (chave note.<id>).
-struct Special { int32 id; const char* note; };
+/// life: vida em milhões já contando a redução de dano (0 = a original); strip: tira a imunidade a dano. Trocáveis pelo GM (life.<id>, strip.<id>).
+struct Special { int32 id; const char* note; int32 life; int32 strip; };
+constexpr int32 LIFE_MAX = 200000; // milhões
+constexpr uint64 HP_MAX = 2000000000; // acima disso a vida vira redução de dano (mínimo 1%)
 const Special SPECIALS[] = {
-    {1399, "Versão de evento, sem carta."},
-    {1502, "Evento: 95 milhões de HP, sem carta."},
-    {1518, "Versão de evento, sem carta."},
-    {1766, "Versão de evento, sem carta."},
-    {1767, "Versão de evento, sem carta."},
-    {1813, "Versão de evento, sem carta."},
-    {1817, "Versão de evento, sem carta."},
-    {1876, "99 milhões de HP e quase sem drops."},
-    {1980, "Versão de evento, sem carta."},
-    {2052, "100 milhões de HP e imune a corpo a corpo."},
-    {2075, "Imune a todo dano: não dá para matar."},
-    {2094, "Cópia de evento: mesma carta do original."},
-    {2095, "Cópia de evento: a carta é de um monstro comum."},
-    {2096, "Cópia de evento: mesma carta do original."},
-    {2097, "Cópia de evento: mesma carta do original."},
-    {2098, "Cópia de evento: a carta é de um monstro comum."},
-    {2099, "Cópia de evento: mesma carta do original."},
-    {2100, "Cópia de evento: mesma carta do original."},
-    {2101, "Cópia de evento: a carta é de um monstro comum."},
-    {2102, "Cópia de evento: a carta é de um monstro comum."},
-    {2103, "Cópia de evento: mesma carta do original."},
-    {2104, "Cópia de evento: mesma carta do original."},
-    {2105, "Cópia de evento: a carta é de um monstro comum."},
-    {2106, "Cópia de evento: a carta é de um monstro comum."},
-    {2107, "Cópia de evento: mesma carta do original."},
-    {2108, "Cópia de evento: a carta é de um monstro comum."},
-    {2109, "Cópia de evento: mesma carta do original."},
-    {2110, "Cópia de evento: mesma carta do original."},
-    {2111, "Cópia de evento: mesma carta do original."},
-    {2112, "Versão de evento, sem carta."},
-    {2113, "Cópia de evento: mesma carta do original."},
-    {2131, "Versão de evento, sem carta."},
-    {2187, "Imune a ataque físico. Só magia funciona."},
-    {2190, "Imune a ataque físico. Só magia funciona."},
-    {2212, "100 milhões de HP e imune a corpo a corpo."},
-    {2306, "100 milhões de HP e imune a magia."},
-    {2341, "Versão de evento, sem carta."},
-    {2352, "Versão de evento, sem carta."},
-    {2441, "Versão de evento, sem carta."},
-    {2442, "Versão de evento, sem carta."},
-    {2483, "Cópia de evento: mesma carta do original."},
-    {2532, "Cópia: mesma carta da Faceworm Queen."},
-    {2533, "Cópia: mesma carta da Faceworm Queen."},
-    {2534, "Cópia: mesma carta da Faceworm Queen."},
-    {2535, "Cópia: mesma carta da Faceworm Queen."},
-    {2564, "Uma das cartas cai com 5% de base."},
-    {3188, "Versão fraca do Ferlock, com a mesma carta."},
-    {3190, "Imune a todo dano: não dá para matar."},
-    {3658, "Versão fraca do Lich Lord, com a mesma carta."},
-    {3810, "Versão de evento, sem carta."},
-    {20621, "1 bilhão de HP."},
-    {21316, "2 bilhões de HP e só entra 10% do dano."},
-    {21317, "2 bilhões de HP e só entra 10% do dano."},
-    {21360, "2 bilhões de HP e só entra 1% do dano. Quase impossível."},
-    {21361, "2 bilhões de HP e só entra 1% do dano. Quase impossível."},
-    {21532, "Sem drops: só pelo combate."},
-    {21588, "500 milhões de HP, só entra 10% do dano e não dá nada."},
-    {26710, "2 bilhões de HP e só entra 1% do dano. Quase impossível."},
+    {1399, "Versão de evento, sem carta.", 0, 0},
+    {1502, "Evento, sem carta.", 0, 0},
+    {1518, "Versão de evento, sem carta.", 0, 0},
+    {1766, "Versão de evento, sem carta.", 0, 0},
+    {1767, "Versão de evento, sem carta.", 0, 0},
+    {1813, "Versão de evento, sem carta.", 0, 0},
+    {1817, "Versão de evento, sem carta.", 0, 0},
+    {1876, "Evento, quase sem drops.", 0, 0},
+    {1980, "Versão de evento, sem carta.", 0, 0},
+    {2052, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2075, "Imune no jogo normal; aqui dá para matar.", 5000, 1},
+    {2094, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2095, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2096, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2097, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2098, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2099, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2100, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2101, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2102, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2103, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2104, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2105, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2106, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2107, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2108, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2109, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2110, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2111, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2112, "Versão de evento, sem carta.", 0, 0},
+    {2113, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2131, "Versão de evento, sem carta.", 0, 0},
+    {2187, "Só magia funciona no jogo normal; aqui tudo funciona.", 2000, 1},
+    {2190, "Só magia funciona no jogo normal; aqui tudo funciona.", 2000, 1},
+    {2212, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2306, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2341, "Versão de evento, sem carta.", 0, 0},
+    {2352, "Versão de evento, sem carta.", 0, 0},
+    {2441, "Versão de evento, sem carta.", 0, 0},
+    {2442, "Versão de evento, sem carta.", 0, 0},
+    {2483, "Cópia de evento: mesma carta do original.", 0, 0},
+    {2532, "Cópia: mesma carta da Faceworm Queen.", 0, 0},
+    {2533, "Cópia: mesma carta da Faceworm Queen.", 0, 0},
+    {2534, "Cópia: mesma carta da Faceworm Queen.", 0, 0},
+    {2535, "Cópia: mesma carta da Faceworm Queen.", 0, 0},
+    {2564, "Uma das cartas cai com 5% de base.", 0, 0},
+    {3188, "Versão fraca do Ferlock, com a mesma carta.", 0, 0},
+    {3190, "Imune nas instâncias; aqui dá para matar.", 15000, 1},
+    {3658, "Versão fraca do Lich Lord, com a mesma carta.", 0, 0},
+    {3810, "Versão de evento, sem carta.", 0, 0},
+    {20621, "Muita vida.", 0, 0},
+    {21316, "Luta longa e perigosa.", 0, 0},
+    {21317, "Luta longa e perigosa.", 0, 0},
+    {21360, "Versão difícil: luta longa e muito perigosa.", 30000, 0},
+    {21361, "Versão difícil: luta longa e muito perigosa.", 30000, 0},
+    {21532, "Sem drops: só pelo combate.", 0, 0},
+    {21588, "Muita vida e não dá nada.", 0, 0},
+    {26710, "Defesa alta e golpes muito fortes.", 25000, 0},
 };
 struct Setting { const char* key; const char* label; int32 fallback, lo, hi; };
 const Setting SETTINGS[] = {
@@ -195,6 +198,43 @@ std::string special_note(int32 id) {
     for (const Special& x : SPECIALS) if (x.id == id) fallback = x.note;
     return config_str(MODULE, ("note." + std::to_string(id)).c_str(), fallback);
 }
+int32 special_int(int32 id, const char* prefix, int32 Special::*field) {
+    int32 fallback = 0;
+    for (const Special& x : SPECIALS) if (x.id == id) fallback = x.*field;
+    return static_cast<int32>(config_int(MODULE, (prefix + std::to_string(id)).c_str(), fallback));
+}
+int32 special_life(int32 id) { return special_int(id, "life.", &Special::life); }
+bool special_strip(int32 id) { return special_int(id, "strip.", &Special::strip) != 0; }
+constexpr int32 IMMUNE = MD_IGNOREMELEE | MD_IGNORERANGED | MD_IGNOREMAGIC | MD_IGNOREMISC;
+/// Monstro comum não tem base_status próprio (nullptr); sem ele, um debuff recalcularia tudo do banco.
+status_data& own_status(mob_data& md) {
+    if (md.base_status == nullptr) {
+        md.base_status = static_cast<status_data*>(aCalloc(1, sizeof(status_data)));
+        memcpy(md.base_status, &md.db->status, sizeof(status_data));
+    }
+    return *md.base_status;
+}
+void set_hp(mob_data& md, uint32 hp) {
+    status_data& base = own_status(md);
+    base.hp = base.max_hp = hp;
+    status_set_maxhp(&md, hp, 0);
+    status_set_hp(&md, hp, 0);
+}
+/// Vida e imunidade do Especial, só neste monstro da arena: o banco e as instâncias não mudam.
+void tune(mob_data& md) {
+    if (special_strip(md.mob_id)) {
+        status_data& base = own_status(md);
+        base.mode = static_cast<e_mode>(base.mode & ~IMMUNE);
+        md.status.mode = static_cast<e_mode>(md.status.mode & ~IMMUNE);
+    }
+    if (const int32 life = special_life(md.mob_id); life > 0) {
+        const uint64 total = static_cast<uint64>(life) * 1000000;
+        uint64 percent = 100;
+        if (total > HP_MAX) percent = std::max<uint64>(1, HP_MAX * 100 / total);
+        md.damagetaken = static_cast<uint16>(percent);
+        set_hp(md, static_cast<uint32>(std::min<uint64>(HP_MAX, total * percent / 100)));
+    }
+}
 void shuffle(std::vector<int32>& ids) {
     std::random_device device;
     std::mt19937 rng(device());
@@ -235,17 +275,9 @@ bool ensure_instance(map_session_data* sd) {
             mob_data* md = mob_once_spawn_sub(nullptr, m, 0, 0, nullptr, mob, "", 0, AI_NONE);
             if (md != nullptr) {
                 mob_spawn(md);
-                if (run_mode(sd) == 3 && reg(sd, "BG_HP") > 100) {
-                    const uint32 hp = static_cast<uint32>(std::min<uint64>(INT32_MAX, static_cast<uint64>(md->status.max_hp) * reg(sd, "BG_HP") / 100));
-                    // Monstro comum não tem base_status próprio (nullptr); sem ele, um debuff recalcularia o HP do banco.
-                    if (md->base_status == nullptr) {
-                        md->base_status = static_cast<status_data*>(aCalloc(1, sizeof(status_data)));
-                        memcpy(md->base_status, &md->db->status, sizeof(status_data));
-                    }
-                    md->base_status->hp = md->base_status->max_hp = hp;
-                    status_set_maxhp(md, hp, 0);
-                    status_set_hp(md, hp, 0);
-                }
+                if (run_mode(sd) == 1 && has(specials(), mob)) tune(*md);
+                if (run_mode(sd) == 3 && reg(sd, "BG_HP") > 100)
+                    set_hp(*md, static_cast<uint32>(std::min<uint64>(INT32_MAX, static_cast<uint64>(md->status.max_hp) * reg(sd, "BG_HP") / 100)));
             }
         }
     }
@@ -305,9 +337,14 @@ std::string state(map_session_data* sd) {
                 if (item && item->type == IT_CARD) { card = drop->nameid; break; }
             }
             const bool missing = card != 0 && album_on && album[card] < album_need(3);
-            out << '[' << ids[i] << ',' << json(mob->jname) << ',' << static_cast<int32>(mob->status.race) << ',' << reg(sd, seen_key(ids[i]).c_str(), true)
+            out << '[' << ids[i] << ',' << json(mob->name) << ',' << static_cast<int32>(mob->status.race) << ',' << reg(sd, seen_key(ids[i]).c_str(), true)
                 << ',' << card << ',' << (missing ? 1 : 0);
-            if (notes) out << ',' << json(special_note(ids[i]));
+            if (notes) {
+                const uint64 base = static_cast<uint64>(mob->status.max_hp) * 100 / std::max<uint16>(1, mob->damagetaken) / 1000000;
+                const int32 mode = mob->status.mode;
+                out << ',' << json(special_note(ids[i])) << ',' << special_life(ids[i]) << ',' << (special_strip(ids[i]) ? 1 : 0) << ',' << base
+                    << ',' << ((mode & MD_IGNOREMELEE ? 1 : 0) | (mode & MD_IGNORERANGED ? 2 : 0) | (mode & MD_IGNOREMAGIC ? 4 : 0) | (mode & MD_IGNOREMISC ? 8 : 0));
+            }
             out << ']';
         }
     };
@@ -458,7 +495,14 @@ int32 bossnia_ui(int32 fd, map_session_data* sd, const char* message) {
         if (pc_get_group_level(sd) < 99) out = "err|Somente GM 99 pode configurar.";
         else {
             std::string key, value; in >> key >> value;
-            if (key == "note") { // texto em hex: o acento não sobrevive ao chat.
+            if (key == "tune") { // vida em milhões (0 = original) e imunidade (1 = tira)
+                const int32 id = std::atoi(value.c_str());
+                int64 life = -1; int32 strip = -1;
+                in >> life >> strip;
+                if (in.fail() || !has(specials(), id) || life < 0 || life > LIFE_MAX || (strip != 0 && strip != 1)) out = "err|Vida ou imunidade inválida.";
+                else out = set_config_int(MODULE, ("life." + std::to_string(id)).c_str(), life, sd->status.name)
+                    && set_config_int(MODULE, ("strip." + std::to_string(id)).c_str(), strip, sd->status.name) ? state(sd) : "err|Não foi possível salvar.";
+            } else if (key == "note") { // texto em hex: o acento não sobrevive ao chat.
                 const int32 id = std::atoi(value.c_str());
                 std::string hex, text;
                 in >> hex;
