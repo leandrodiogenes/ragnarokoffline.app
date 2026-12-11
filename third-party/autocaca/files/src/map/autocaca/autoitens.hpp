@@ -43,3 +43,10 @@ bool autoitens_premium_received(map_session_data* sd, const s_storage* p);
 
 /// O Auto Store espera uma página extra do char-server? O lote da Kafra (#240) só começa depois.
 bool autoitens_waiting(uint32 account_id);
+
+/// Auto-ID nativo (#143): liga o timer que identifica a mochila de quem esta com ele ligado. Chamado no
+/// do_init do map-server (apply-autocaca.py), uma vez.
+void autoitens_init();
+
+/// Comando @autoid [on|off|msg] (o mesmo do antigo NPC do mod auto-identify).
+int32 autoid_atcommand(const int32 fd, map_session_data* sd, const char* message);

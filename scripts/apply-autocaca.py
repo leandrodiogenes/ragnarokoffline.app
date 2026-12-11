@@ -91,6 +91,27 @@ ACMD_FUNC(autostore)
 }
 ''')
 
+add_once(server / 'src/custom/atcommand_def.inc', 'ACMD_DEF(autoid)', 'ACMD_DEF(autoid), // Itens automaticos: Auto-ID')
+add_once(server / 'src/custom/atcommand.inc', 'atcommand_autoitens_autoid', '''
+/* @autoid -- Auto-ID no source (#143; o NPC do mod auto-identify saiu). Marker: atcommand_autoitens_autoid */
+ACMD_FUNC(autoid)
+{
+	return autoid_atcommand(fd, sd, message);
+}
+''')
+
+# Auto-ID (#143): o timer do servidor nasce no do_init do map-server (o primeiro disparo e 2 s depois).
+mapcpp = server / 'src/map/map.cpp'
+text = mapcpp.read_text(encoding='utf-8')
+if 'autoitens_init()' not in text:
+    inc = '#include "map.hpp"\n'
+    call = '\tdo_init_pc();\n'
+    if text.count(inc) != 1 or text.count(call) != 1:
+        sys.exit('map.cpp: #include "map.hpp" ou do_init_pc() nao encontrados')
+    text = text.replace(inc, inc + '#include "autocaca/autoitens.hpp" // Auto-ID nativo (#143)\n', 1)
+    text = text.replace(call, call + '\tautoitens_init(); // Auto-ID nativo (#143)\n', 1)
+    mapcpp.write_text(text, encoding='utf-8', newline='\n')
+
 add_once(server / 'src/custom/atcommand.inc', 'atcommand_autocaca_ui', '''
 /* @botui -- ponte da janela do Auto Caca. Marker: atcommand_autocaca_ui */
 ACMD_FUNC(botui)

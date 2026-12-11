@@ -21,9 +21,7 @@ import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
-import Entity from 'Renderer/Entity/Entity.js';
-import SpriteRenderer from 'Renderer/SpriteRenderer.js';
-import Camera from 'Renderer/Camera.js';
+import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Client from 'Core/Client.js';
@@ -103,11 +101,13 @@ let busy = false;
 let tab = prefs.tab || 'cacada';
 let keepOpen = false;       // aberta pelo jogador e não fechada por ele: volta depois da Asa/troca de mapa
 let paneScroll = 0;         // onde a rolagem estava quando a Asa desmontou a janela
-const sprites = new Map();  // mob id -> { entity, canvas }
+const sprites = new Map();  // mob id -> { canvas, mob, box } (MobSprite do Bestiário: cabe inteiro no quadro)
+const serverNames = new Map(); // nomes que o servidor manda (#266): monstros que a tabela do client não tem
+let lastFrame = 0;
 
 const root = () => BotWindow.getRoot();
 const $ = s => root()?.querySelector(s);
-const mobName = id => MonsterNameTable[id] || `Monstro #${id}`;
+const mobName = id => MonsterNameTable[id] || serverNames.get(+id) || `Monstro #${id}`;
 
 function el(tag, className, text) {
 	const node = document.createElement(tag);
@@ -153,7 +153,7 @@ const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4
 function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
-		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
+		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, mvpprio: !!cfg?.mvpprio, defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), ele: Number(atk?.ele ?? 50), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
@@ -226,6 +226,8 @@ const listKey = l => `${l.on ? 1 : 0}:${l.ids.join(',')}`;
 const conKey = d => `vel=${listKey(d.vel)};cura=${listKey(d.cura)};exp=${listKey(d.exp)};asa=${d.asa.mvp ? 1 : 0}:${d.asa.dist}:${d.asa.hp}:${d.asa.cercado}:${d.asa.semalvo}:${d.asa.reserva}`;
 const bufKey = d => `buf=${listKey(d.buf)}`;
 const naoKey = d => `nao=${d.nao.join(',')}`;
+// Grupo próprio (#267): a linha da Caçada leva a lista de ignorados e não pode crescer (254 bytes por pedido).
+const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0}`;
 
 function dirtyGroups() {
 	if (!server || !draft) return [];
@@ -237,6 +239,7 @@ function dirtyGroups() {
 	if (conKey(s) !== conKey(draft)) out.push(conKey(draft));
 	if (bufKey(s) !== bufKey(draft)) out.push(bufKey(draft));
 	if (naoKey(s) !== naoKey(draft)) out.push(naoKey(draft));
+	if (prioKey(s) !== prioKey(draft)) out.push(prioKey(draft));
 	if (supKey(s) !== supKey(draft)) out.push(supKey(draft));
 	if (grpKey(s) !== grpKey(draft)) out.push(grpKey(draft));
 	if (munKey(s) !== munKey(draft)) out.push(munKey(draft));
@@ -248,9 +251,16 @@ function dirtyGroups() {
 }
 const isDirty = () => dirtyGroups().length > 0;
 
+/** Guarda os nomes que vêm na lista de monstros (6º campo, #266). */
+function learnNames(data) {
+	for (const row of data?.mobs || [])
+		if (row[5]) serverNames.set(+row[0], row[5]);
+}
+
 function accept(data, { keepDraft = false } = {}) {
 	if (!data) return;
 	server = data;
+	learnNames(data);
 	live = data.st || live;
 	if (!keepDraft || !draft) draft = draftFrom(data);
 	draw();
@@ -275,13 +285,17 @@ function drawTabs() {
 function spriteFor(id) {
 	let s = sprites.get(id);
 	if (!s) {
-		const entity = new Entity();
-		entity.set({ GID: `autocaca_${id}`, objecttype: Entity.TYPE_MOB, job: id, action: 0, direction: 0, hideShadow: true });
 		const canvas = el('canvas');
 		canvas.width = 88;
 		canvas.height = 88;
-		s = { entity, canvas };
+		s = { canvas, mob: null, box: null };
 		sprites.set(id, s);
+		loadMob(id).then(mob => {
+			if (!mob) { sprites.delete(id); canvas.title = 'Sem imagem'; return; }
+			s.mob = mob;
+			s.box = bounds(mob, 0);
+			drawMob(canvas, mob, { box: s.box });
+		});
 	}
 	return s;
 }
@@ -1137,11 +1151,19 @@ async function profAction(action, arg, okText) {
 	}
 }
 
+/** "Priorizar MVPs" (#267) só vale com "Caçar MVPs" ligado. */
+function drawPrio() {
+	$('.bw-mvpprio').checked = draft.mvpprio;
+	$('.bw-mvpprio').disabled = !draft.mvp;
+	$('.bw-mvpprio-card').classList.toggle('bw-faded', !draft.mvp);
+}
+
 function draw() {
 	if (!BotWindow.__active || !draft) return;
 	drawTabs();
 	$('.bw-semdano').checked = draft.semdano;
 	$('.bw-mvp').checked = draft.mvp;
+	drawPrio();
 	drawFb();
 	$('.bw-defender').checked = draft.defender;
 	drawKeys();
@@ -1163,21 +1185,11 @@ function draw() {
 // O sprite de cada monstro, desenhado a cada quadro enquanto a aba Caçada está à vista.
 function renderSprites() {
 	if (!BotWindow.__active || tab !== 'cacada') return;
-	const cameraDirection = Camera.direction;
-	Camera.direction = 0;
-	try {
-		for (const { entity, canvas } of sprites.values()) {
-			if (!canvas.isConnected) continue;
-			const ctx = canvas.getContext('2d');
-			ctx.clearRect(0, 0, canvas.width, canvas.height);
-			SpriteRenderer.bind2DContext(ctx, canvas.width / 2, canvas.height - 6);
-			entity.renderEntity(ctx);
-		}
-	} catch {
-		// sprite ainda carregando: tenta no próximo quadro
-	} finally {
-		Camera.direction = cameraDirection;
-	}
+	const now = Date.now();
+	if (now - lastFrame < 100) return;
+	lastFrame = now;
+	for (const { canvas, mob, box } of sprites.values())
+		if (mob && canvas.isConnected) drawMob(canvas, mob, { box, time: now });
 }
 
 // ---------------------------------------------------------------------------
@@ -1278,9 +1290,10 @@ BotWindow.serverEvent = function (text) {
 		if (this.__active) root().querySelectorAll('.bw-sk-ele').forEach(paintEle);
 		return;
 	}
-	live = data;
+	// O status chega em várias linhas, cada uma com parte dos campos (limite de 255 letras, #150): junta ao último.
+	live = { ...(live || {}), ...data };
 	if (this.__active) drawLive();
-	else BotIcon.update(!!data.on, data.s);
+	else BotIcon.update(!!live.on, live.s);
 };
 
 BotWindow.open = async function () {
@@ -1346,7 +1359,8 @@ BotWindow.init = function () {
 	}));
 	$('.bw-on').addEventListener('change', e => toggleOn(e.target.checked));
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
-	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawMobs(); drawFoot(); });
+	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawPrio(); drawMobs(); drawFoot(); });
+	$('.bw-mvpprio').addEventListener('change', e => { draft.mvpprio = e.target.checked; drawFoot(); });
 	$('.bw-defender').addEventListener('change', e => { draft.defender = e.target.checked; drawFoot(); });
 	ItemTooltip.attach($('.bw-full-preview'), () => draft?.full?.item || 607);
 	$('.bw-full-on').addEventListener('change', e => {
@@ -1577,6 +1591,7 @@ async function toggleFromKey() {
 		ChatBox.addText(text, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
 		if (r.data) {
 			server = r.data;
+			learnNames(server);
 			live = r.data.st || live;
 			if (BotWindow.__active) drawLive(); else BotIcon.update(!!live?.on, live?.s);
 		}
@@ -1658,6 +1673,7 @@ BotIcon.onAppend = function () {
 				request('menu', '1').catch(() => {});
 			} else {
 				server = r.data;
+				learnNames(server);
 				live = r.data.st;
 				BotIcon.update(!!live?.on, live?.s);
 			}

@@ -16,6 +16,7 @@
 #include "../inventario/lote.hpp"  // #240
 
 #include <algorithm>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -1159,4 +1160,102 @@ bool autoitens_has_rule(map_session_data* sd, uint32 nameid) {
 	}
 	g_mod = prev;
 	return found;
+}
+
+// ---------------------------------------------------------------- Auto-ID nativo (#143)
+// Antes era o NPC do mod auto-identify: addtimer de 2 s que so se rearmava ao disparar. Com um dialogo de
+// NPC aberto o evento entra na fila do personagem (MAX_EVENTQUEUE vagas); fila cheia = evento descartado e
+// a cadeia parava ate relogar. Aqui um timer do servidor passa pelos jogadores sem usar essa fila.
+// Config no mod store do mod antigo (namespace "auto-identify", escopo char): autoid.enabled e autoid.msg,
+// os dois ligados por padrao, entao a escolha de cada personagem continua valendo.
+
+namespace {
+
+constexpr t_tick AUTOID_MS = 2000;
+int32 g_autoid_timer = INVALID_TIMER;
+
+mod_store::s_target autoid_doc(map_session_data* sd) {
+	mod_store::s_target t;
+	t.mod = "auto-identify";
+	t.scope = mod_store::SCOPE_CHAR;
+	t.owner = sd->status.char_id;
+	return t;
+}
+
+bool autoid_flag(map_session_data* sd, const char* key) {
+	mod_store::s_value v;
+	bool found = false;
+	std::string err;
+	if (!mod_store::get(autoid_doc(sd), key, v, found, err) || !found)
+		return true;
+	return v.is_string ? atoi(v.text.c_str()) != 0 : v.number != 0;
+}
+
+void autoid_set(map_session_data* sd, const char* key, bool on) {
+	mod_store::s_value v;
+	v.number = on ? 1 : 0;
+	std::string err;
+	mod_store::set(autoid_doc(sd), key, v, err);
+}
+
+void autoid_say(map_session_data* sd, unsigned long rgb, const std::string& text) {
+	clif_messagecolor(sd, rgb, text.c_str(), true, SELF);
+}
+
+/// Identifica tudo da mochila (o identifyall do script). Quantos itens.
+int32 autoid_run(map_session_data* sd) {
+	if (pc_identifyall(sd, false) <= 0)
+		return 0;
+	const int32 n = pc_identifyall(sd, true);
+	if (n > 0 && autoid_flag(sd, "autoid.msg"))
+		autoid_say(sd, 0x99CCFF, "[Auto-ID] " + std::to_string(n) + " item(ns) identificado(s).");
+	return n;
+}
+
+int32 autoid_each(map_session_data* sd, va_list) {
+	// Bots do population-engine nao tem mochila de verdade nem documento no mod store: nem carrega.
+	if (sd == nullptr || !sd->state.active || sd->state.autotrade || IS_POPULATION_ENGINE_ACCOUNT_ID(sd->status.account_id))
+		return 0;
+	if (autoid_flag(sd, "autoid.enabled"))
+		autoid_run(sd);
+	return 0;
+}
+
+TIMER_FUNC(autoid_timer) {
+	map_foreachpc(autoid_each);
+	return 0;
+}
+
+}  // namespace
+
+void autoitens_init() {
+	if (g_autoid_timer != INVALID_TIMER)
+		return;
+	add_timer_func_list(autoid_timer, "autoid_timer");
+	g_autoid_timer = add_timer_interval(gettick() + AUTOID_MS, autoid_timer, 0, 0, AUTOID_MS);
+}
+
+int32 autoid_atcommand(const int32 fd, map_session_data* sd, const char* message) {
+	nullpo_retr(-1, sd);
+	char arg[16] = "";
+	if (message != nullptr)
+		sscanf(message, "%15s", arg);
+	for (char* c = arg; *c; ++c)
+		*c = static_cast<char>(tolower(static_cast<unsigned char>(*c)));
+	const std::string a = arg;
+	if (a == "msg") {
+		const bool m = !autoid_flag(sd, "autoid.msg");
+		autoid_set(sd, "autoid.msg", m);
+		autoid_say(sd, 0x99CCFF, m ? "[Auto-ID] Aviso no chat: ligado." : "[Auto-ID] Aviso no chat: desligado.");
+		return 0;
+	}
+	const bool on = a == "on" ? true : a == "off" ? false : !autoid_flag(sd, "autoid.enabled");
+	autoid_set(sd, "autoid.enabled", on);
+	if (on) {
+		autoid_say(sd, 0x99FF99, "[Auto-ID] Identificacao automatica LIGADA.");
+		autoid_run(sd);
+	} else {
+		autoid_say(sd, 0xFFCC66, "[Auto-ID] Identificacao automatica DESLIGADA.");
+	}
+	return 0;
 }

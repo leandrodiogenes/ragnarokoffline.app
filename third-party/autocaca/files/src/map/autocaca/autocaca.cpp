@@ -181,6 +181,7 @@ struct Bot {
 	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
 	bool hunt_mvp = false;            // cacar MVP (desligado: MVP nunca e alvo)
+	bool mvp_first = false;           // #267: com hunt_mvp, MVP marcado no mapa passa na frente dos outros
 	int32 portal = -1;                // #130: a rota atual termina neste portal (g.portals)
 	int32 portal_go = -1;             // ...e o bot ja pisou nele: espera chegar do outro lado
 	t_tick portal_at = 0;
@@ -435,11 +436,16 @@ bool wanted(const Bot& b, int32 mob_id) {
 	return std::find(b.ignore.begin(), b.ignore.end(), mob_id) == b.ignore.end();
 }
 
+/// #267: "Priorizar MVPs" ligado (so vale com "Cacar MVPs") e este e um MVP marcado.
+bool mvp_priority(const Bot& b, const mob_data* md) {
+	return b.hunt_mvp && b.mvp_first && md->get_bosstype() == BOSSTYPE_MVP && wanted(b, md->mob_id);
+}
+
 /// Monstro vivo da lista mais perto pelo caminho real. Falso se nao ha nenhum alcancavel.
 const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md);
 
 bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_tick now) {
-	struct Cand { int32 d; int32 gid; Cell c; };
+	struct Cand { int32 d; int32 gid; Cell c; bool mvp; };
 	std::vector<Cand> cands;
 	b.alive = 0;
 	s_mapiterator* it = mapit_geteachmob();
@@ -460,9 +466,12 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 			continue;  // em outra parte do mapa, sem caminho a pe
 		if (near_warp(g, md->x, md->y, MOB_WARP_GAP))
 			continue;
-		cands.push_back({ cheb(sd->x, sd->y, c.x, c.y), md->id, c });
+		cands.push_back({ cheb(sd->x, sd->y, c.x, c.y), md->id, c, mvp_priority(b, md) });
 	}
 	mapit_free(it);
+	// #267: com um MVP priorizado alcancavel, so ele conta (se o caminho falhar, ele fica de fora por MOB_BAD_MS).
+	if (std::any_of(cands.begin(), cands.end(), [](const Cand& c) { return c.mvp; }))
+		cands.erase(std::remove_if(cands.begin(), cands.end(), [](const Cand& c) { return !c.mvp; }), cands.end());
 	if (cands.empty())
 		return false;
 	std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& c) { return a.d < c.d; });
@@ -507,10 +516,14 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 		if (kv.first >= 0 && kv.first < static_cast<int32>(skip.size()) && DIFF_TICK(kv.second, now) > 0)
 			skip[kv.first] = 1;
 	std::vector<int32> best;
+	bool best_mvp = false;  // #267: sala com MVP priorizado ganha de qualquer outra
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id))
+			continue;
+		const bool mvp = mvp_priority(b, md);
+		if (best_mvp && !mvp)
 			continue;
 		auto sk = b.skip_mob.find(md->id);
 		if (sk != b.skip_mob.end() && sk->second > now)
@@ -522,8 +535,10 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 		if (r == region)
 			continue;
 		std::vector<int32> path = nav_region_path(g, region, r, &skip);
-		if (!path.empty() && (best.empty() || path.size() < best.size()))
+		if (!path.empty() && (best.empty() || (mvp && !best_mvp) || path.size() < best.size())) {
 			best = std::move(path);
+			best_mvp = mvp;
+		}
 	}
 	mapit_free(it);
 	if (best.empty())
@@ -998,19 +1013,26 @@ const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
 /// Melhor alvo por perto: quem te ataca primeiro, depois o de menor caminho real. 0 = nenhum.
 int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool* aggro_out) {
 	const int32 region = g.region_at(sd->x, sd->y);
-	struct Cand { int32 d; int32 gid; Cell c; bool aggro; };
+	struct Cand { int32 d; int32 gid; Cell c; bool aggro; bool mvp; };
 	std::vector<Cand> cands;
+	bool mvp_out = false;  // #267: MVP priorizado no mapa, fora da tela: largar o resto e ir ate ele
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp))
 			continue;
 		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
+		const bool mvp = mvp_priority(b, md);
 		// Tanque: quem ataca alguem do grupo conta como se atacasse voce.
 		const bool on_unit = attacks_my_unit(sd, md);
 		const bool aggro = md->target_id == sd->id || on_unit || (b.posture == 0 && attacks_ally(sd, md));
-		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS))
+		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS)) {
+			if (mvp && !mvp_out) {
+				auto sk = b.skip_mob.find(md->id);
+				mvp_out = (sk == b.skip_mob.end() || sk->second <= now) && refuse_reason(sd, b, md) == nullptr;
+			}
 			continue;
+		}
 		// Desmarcado so entra se estiver te atacando E a defesa estiver ligada.
 		if (!wanted(b, md->mob_id) && !(aggro && b.defend))
 			continue;
@@ -1027,9 +1049,14 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 		Cell c;
 		if (!nav_nearest_walkable(g, md->x, md->y, region, 1, c))
 			continue;  // outra sala / atras da parede sem passagem
-		cands.push_back({ d, md->id, c, aggro });
+		cands.push_back({ d, md->id, c, aggro, mvp });
 	}
 	mapit_free(it);
+	// #267: MVP priorizado na tela vem antes de tudo, ate de quem te ataca. Com ele fora da tela, so se defende
+	// (o resto fica para depois): sem alvo aqui, o explorar (mob_goal) leva ate o MVP.
+	const bool mvp_here = std::any_of(cands.begin(), cands.end(), [](const Cand& c) { return c.mvp; });
+	if (mvp_here || mvp_out)
+		cands.erase(std::remove_if(cands.begin(), cands.end(), [mvp_here](const Cand& c) { return mvp_here ? !c.mvp : !c.aggro; }), cands.end());
 	if (cands.empty())
 		return 0;
 	std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& c) {
@@ -1106,11 +1133,16 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		md = nullptr;
 	}
 	// Reavalia: sem alvo, ou alguem comecou a te bater e o alvo atual nao e ele.
-	if (b.target == 0 || (!b.target_aggro && DIFF_TICK(now, b.retarget_at) >= RETARGET_MS)) {
+	// #267: com MVP priorizado, quem nao e MVP tambem e reavaliado (um MVP que apareceu toma o lugar).
+	const bool on_mvp = md != nullptr && mvp_priority(b, md);
+	const bool prio = b.hunt_mvp && b.mvp_first;
+	if (b.target == 0 || ((!b.target_aggro || (prio && !on_mvp)) && DIFF_TICK(now, b.retarget_at) >= RETARGET_MS)) {
 		b.retarget_at = now;
 		bool aggro = false;
 		const int32 pick = hunt_pick(sd, b, g, now, &aggro);
-		if (pick != 0 && (b.target == 0 || (aggro && pick != b.target))) {
+		mob_data* pm = pick != 0 ? map_id2md(pick) : nullptr;
+		const bool pick_mvp = pm != nullptr && mvp_priority(b, pm);
+		if (pick != 0 && (b.target == 0 || (pick != b.target && (prio ? !on_mvp && (pick_mvp || (aggro && !b.target_aggro)) : aggro)))) {
 			mob_data* nm = map_id2md(pick);
 			if (nm != nullptr) {
 				set_target(b, nm, aggro, now);
@@ -3105,6 +3137,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.sem_dano = cfg_int(sd, "cfg.semdano", 0) != 0;
 	b.show = cfg_int(sd, "cfg.rota", 0) != 0;
 	b.hunt_mvp = cfg_int(sd, "cfg.mvp", 0) != 0;
+	b.mvp_first = cfg_int(sd, "cfg.mvpprio", 0) != 0;
 	b.defend = cfg_int(sd, "cfg.defender", 1) != 0;
 	g_show[sd->status.char_id] = b.show;
 	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
@@ -3114,7 +3147,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -3316,8 +3349,28 @@ void push_status(map_session_data* sd) {
 	if (g_menu.find(sd->status.char_id) == g_menu.end())
 		return;
 	g_menu[sd->status.char_id] = gettick();
-	const std::string line = "@@event botui " + status_json(sd);
-	clif_displaymessage(sd->fd, line.c_str());
+	// O status inteiro passa de 255 letras com valores reais e o clif_displaymessage corta o resto (o JSON.parse da
+	// janela falhava e o painel parava). Vai em varias linhas, cada uma um objeto {..} com parte dos campos, que a
+	// janela junta ao ultimo status (#150). Os valores sao numeros ou textos sem virgula (codigo do estado, mapa).
+	const std::string full = status_json(sd);
+	const std::string head = "@@event botui {";
+	constexpr size_t LIMIT = CHAT_SIZE_MAX - 16;
+	std::string line = head;
+	size_t from = 1;
+	while (from < full.size() - 1) {
+		size_t comma = full.find(',', from);
+		if (comma == std::string::npos)
+			comma = full.size() - 1;
+		const std::string field = full.substr(from, comma - from);
+		if (line.size() > head.size() && line.size() + 1 + field.size() + 1 > LIMIT) {
+			clif_displaymessage(sd->fd, (line + "}").c_str());
+			line = head;
+		}
+		line += (line.size() > head.size() ? "," : "") + field;
+		from = comma + 1;
+	}
+	if (line.size() > head.size())
+		clif_displaymessage(sd->fd, (line + "}").c_str());
 	// Eficacia contra o alvo numa linha propria (a mensagem corta em 255 letras): {"ef":[[id,%],...]} (#129)
 	auto it = g_bots.find(sd->status.char_id);
 	const Bot* b = (it != g_bots.end() && it->second.mode != Mode::None) ? &it->second : nullptr;
@@ -3432,9 +3485,14 @@ std::string state_json(map_session_data* sd) {
 			+ (db->get_bosstype() == BOSSTYPE_MVP ? "1" : "0");
 		// 5o campo: segundos ate nascer (-1 = sem relogio, -2 = sorteado entre os do grupo)
 		auto d = due.find(id);
-		if (d != due.end() && alive[id] == 0)
-			mobs += "," + std::to_string(d->second >= 2147483647 ? -2 : std::max<int64>(0, d->second - unix_now));
-		mobs += "]";
+		mobs += "," + std::to_string(d != due.end() && alive[id] == 0
+			? (d->second >= 2147483647 ? -2 : std::max<int64>(0, d->second - unix_now)) : -1);
+		// 6o campo: nome do monstro (#266): monstros novos que a tabela do client nao conhece
+		mobs += ",\"";
+		for (char c : db->jname.empty() ? db->name : db->jname)
+			if (c != '"' && c != '\\' && static_cast<unsigned char>(c) >= 0x20)
+				mobs += c;
+		mobs += "\"]";
 	}
 	// Habilidades de ataque que o personagem tem: [id, nivel, tipo, causa dano, alcance, arma ok]
 	std::string learn;
@@ -3589,6 +3647,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"cfg\":{\"semdano\":" + std::to_string(cfg_int(sd, "cfg.semdano", 0))
 		+ ",\"rota\":" + std::to_string(cfg_int(sd, "cfg.rota", 0))
 		+ ",\"mvp\":" + std::to_string(cfg_int(sd, "cfg.mvp", 0))
+		+ ",\"mvpprio\":" + std::to_string(cfg_int(sd, "cfg.mvpprio", 0))
 		+ ",\"defender\":" + std::to_string(cfg_int(sd, "cfg.defender", 1))
 		+ ",\"ign\":[" + join_ids(ign) + "]}"
 		+ ",\"mobs\":[" + mobs + "]"
@@ -3662,7 +3721,7 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 			return false;
 		}
 		const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
-		if (k == "mvp" || k == "defender") {
+		if (k == "mvp" || k == "mvpprio" || k == "defender") {
 			if (v != "0" && v != "1") {
 				problem = k + " tem que ser 0 ou 1";
 				return false;
