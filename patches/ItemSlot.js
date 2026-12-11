@@ -51,7 +51,7 @@ const CSS = `
 .islot.light { background: linear-gradient(#ffffff, #e9eef6); border-color: #b7c0d0; border-radius: 5px; }
 .islot > img.is-img, .islot > img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
 b.is-count {
-	position: absolute; right: 2px; bottom: 0; z-index: 2; pointer-events: none;
+	position: absolute; left: 2px; bottom: 0; z-index: 2; pointer-events: none;
 	color: #fff; font: bold 10px/12px Arial, sans-serif;
 	text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
 		0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000;

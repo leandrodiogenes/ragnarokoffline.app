@@ -168,13 +168,11 @@
 	right: auto !important;
 	left: 2px !important;
 	color: #fff !important;
-	background: rgba(15, 20, 35, .8) !important;
-	padding: 0 3px !important;
-	border-radius: 3px !important;
-	font-size: 10px !important;
-	font-weight: bold !important;
-	text-shadow: none !important;
-	line-height: 13px !important;
+	background: none !important;
+	padding: 0 !important;
+	font: bold 10px/12px Arial, sans-serif !important;
+	text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+		0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000 !important;
 }
 
 /* ── Footer ── */

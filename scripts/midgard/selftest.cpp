@@ -2,6 +2,8 @@
 // Recicla itens de um personagem falso e confere mochila, saldos e recusas. Chamado por `@midgard selftest`.
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <vector>
 #include <string>
 
 #include <common/db.hpp>
@@ -20,6 +22,9 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
+#include "../inventario/lote.hpp"
+#include "../packets.hpp"
+#include "../storage.hpp"
 #include "album.hpp"
 #include "arsenal.hpp"
 #include "bestiary.hpp"
@@ -1363,6 +1368,98 @@ void midgard_selftest() {
 				loose += (src & midgard::ALBUM_NATURAL) ? 0 : 1;
 			}
 		ShowInfo("MGT album: %d cartas, %d sem fonte natural\n", all, loose);
+	}
+	{  // #240/#242: mover em lote na Kafra
+		auto src = std::make_unique<s_storage>(), dst = std::make_unique<s_storage>();
+		src->max_amount = dst->max_amount = 100;
+		auto fill = [](s_storage& st, int32 i, t_itemid id, int32 n) {
+			item& it = st.u.items_storage[i];
+			it = {};
+			it.nameid = id;
+			it.amount = static_cast<int16>(n);
+			it.identify = 1;
+			st.amount++;
+		};
+		auto reset = [&]() {
+			std::memset(static_cast<void*>(&src->u), 0, sizeof(src->u));
+			std::memset(static_cast<void*>(&dst->u), 0, sizeof(dst->u));
+			src->amount = dst->amount = 0;
+			fill(*src, 0, 501, 30);
+			fill(*src, 1, 909, 40);
+			fill(*src, 2, 1201, 1);
+			src->u.items_storage[2].refine = 7;
+			src->u.items_storage[2].option[0].id = 500;
+			fill(*dst, 0, 501, 5);
+		};
+		const std::vector<inventario::LotePedido> all3 = { { 0, 30, 501 }, { 1, 40, 909 }, { 2, 1, 1201 } };
+		reset();
+		auto r = inventario::lote_mover(*src, *dst, all3, true);
+		check("lote: so o que ja existe", r.items == 1 && r.units == 30 && r.absent == 2 && src->amount == 2 && dst->amount == 1 && dst->u.items_storage[0].amount == 35);
+		reset();
+		r = inventario::lote_mover(*src, *dst, all3, false);
+		check("lote: tudo, soma a pilha e preserva o equipamento", r.items == 3 && src->amount == 0 && dst->amount == 3 && dst->u.items_storage[2].refine == 7 && dst->u.items_storage[2].option[0].id == 500 && src->dirty && dst->dirty);
+		reset();
+		r = inventario::lote_mover(*src, *dst, { { 0, 10, 501 }, { 1, 5, 501 }, { 9, 1, 501 } }, false);
+		check("lote: quantidade parcial; item trocado e slot vazio recusados", r.items == 1 && r.units == 10 && r.refused == 2 && src->u.items_storage[0].amount == 20 && src->u.items_storage[1].amount == 40);
+		reset();
+		dst->u.items_storage[0].amount = MAX_AMOUNT - 10;
+		dst->max_amount = 1;
+		r = inventario::lote_mover(*src, *dst, all3, false);
+		check("lote: destino cheio leva so o que cabe", r.units == 10 && r.full == 3 && dst->u.items_storage[0].amount == MAX_AMOUNT && src->u.items_storage[0].amount == 20 && src->amount == 3 && dst->amount == 1);
+		dst->max_amount = 100;
+		reset();
+		dst->u.items_storage[0].amount = MAX_AMOUNT - 10;
+		r = inventario::lote_mover(*src, *dst, { { 0, 30, 501 } }, false);
+		check("lote: pilha no limite abre outra", r.units == 30 && r.moved.size() == 2 && dst->amount == 2 && dst->u.items_storage[1].amount == 20);
+		reset();
+		src->u.items_storage[2].bound = BOUND_CHAR;
+		fill(*dst, 1, 1201, 1);
+		r = inventario::lote_mover(*src, *dst, all3, true);
+		check("lote: equipamento existe pelo id e nao empilha", r.items == 2 && dst->amount == 3 && dst->u.items_storage[1].amount == 1);
+
+		// fluxo inteiro: mochila -> principal pelo pacote, confirmação do char-server, desfazer
+		const auto bag = sd->inventory.u.items_inventory[400];
+		for (int32 i = 400; i < 404; ++i)
+			put(i, 0, 0, 0), sd->inventory_data[i] = nullptr;
+		put(400, 909, 12, 0);
+		put(401, 1201, 1, 7100);
+		put(402, 501, 3, 0); sd->inventory.u.items_inventory[402].favorite = 1;
+		std::memset(static_cast<void*>(&sd->storage.u), 0, sizeof(sd->storage.u));
+		sd->storage.amount = 0; sd->storage.max_amount = 100; sd->storage.stor_id = 0;
+		const bool active = sd->state.active;
+		const int32 bl_id = sd->id, w = sd->weight, mw = sd->max_weight, slots = sd->status.inventory_slots;
+		sd->type = BL_PC; sd->permissions.set(PC_PERM_TRADE); sd->state.active = 1; sd->state.storage_flag = 1; sd->id = sd->status.account_id; sd->max_weight = 1000000; sd->status.inventory_slots = MAX_INVENTORY;
+		map_addiddb(sd);
+		auto send = [&](std::vector<std::pair<int32, int32>> rows) {
+			std::vector<PACKET_CZ_PC_SELL_ITEMLIST_sub> l;
+			for (auto [a, b] : rows)
+				l.push_back({ static_cast<uint16>(a), static_cast<uint16>(b) });
+			return inventario::lote_pacote(sd, static_cast<int32>(l.size()), l.data());
+		};
+		auto& st = sd->storage.u.items_storage;
+		check("lote: pacote comum de venda passa direto", !send({ { 3, 1 }, { 4, 1 } }));
+		send({ { 0xFFFE, 0 }, { 0, 0 }, { 402, 12 }, { 909, 0 } });               // 1º pacote: ainda não executa
+		check("lote: espera o ultimo pacote", st[0].nameid == 0 && !inventario::lote_ocupado(sd->status.account_id));
+		send({ { 0xFFFE, 1 }, { 0, 0 }, { 403, 1 }, { 1201, 0 }, { 404, 3 }, { 501, 0 } });
+		check("lote: mochila vai para a Kafra, favorito fica", st[0].nameid == 909 && st[0].amount == 12 && st[1].nameid == 1201 && st[1].unique_id == 7100
+			&& sd->inventory.u.items_inventory[400].nameid == 0 && sd->inventory.u.items_inventory[401].nameid == 0 && sd->inventory.u.items_inventory[402].amount == 3);
+		check("lote: ocupado ate a gravacao", inventario::lote_ocupado(sd->status.account_id));
+		inventario::lote_gravado(sd->status.account_id, 0, false);
+		check("lote: gravacao que falhou continua pendente", inventario::lote_ocupado(sd->status.account_id));
+		inventario::lote_gravado(sd->status.account_id, 0, true);
+		check("lote: gravado libera", !inventario::lote_ocupado(sd->status.account_id));
+		st[0].amount -= 2;  // duas unidades já usadas
+		send({ { 0xFFFE, 5 }, { 0, 0 } });
+		int32 back = 0, eq = 0;
+		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+			const item& it = sd->inventory.u.items_inventory[i];
+			back += it.nameid == 909 ? it.amount : 0;
+			eq += it.unique_id == 7100 ? 1 : 0;
+		}
+		check("lote: desfazer devolve o que ainda existe", st[0].nameid == 0 && st[1].nameid == 0 && sd->storage.amount == 0 && back >= 10 && eq == 1 && !inventario::lote_ocupado(sd->status.account_id));
+		map_deliddb(sd);
+		sd->permissions.reset(PC_PERM_TRADE); sd->state.active = active; sd->state.storage_flag = 0; sd->id = bl_id; sd->weight = w; sd->max_weight = mw; sd->status.inventory_slots = slots;
+		sd->inventory.u.items_inventory[400] = bag;
 	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)

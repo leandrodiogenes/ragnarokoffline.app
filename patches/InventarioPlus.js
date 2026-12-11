@@ -38,6 +38,7 @@ import UIManager from 'UI/UIManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
+import KafraLote from 'UI/Components/KafraLote/KafraLote.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import Session from 'Engine/SessionStorage.js';
@@ -79,7 +80,7 @@ const STYLE = `
 #InventoryV3 .ip-cell { position: relative; width: 40px; height: 40px; box-sizing: border-box; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23ffffff' fill-opacity='.45' stroke='%23c3ccd9'/%3E%3C/svg%3E"); }
 #InventoryV3 .ip-cell .islot { margin: 2px; }
 #InventoryV3 .ip-cell.ghost .islot { opacity: .35; }
-#InventoryV3 .ip-cell .ip-zero { position: absolute; right: 4px; bottom: 2px; color: #b0413e; font: bold 10px Tahoma, Arial, sans-serif; text-shadow: 0 0 2px #fff; pointer-events: none; }
+#InventoryV3 .ip-cell .ip-zero { position: absolute; left: 4px; bottom: 2px; color: #b0413e; font: bold 10px Tahoma, Arial, sans-serif; text-shadow: 0 0 2px #fff; pointer-events: none; }
 #InventoryV3 .ip-area-hint { max-width: 220px; margin: 5px 0 0; color: #6b778d; font-size: 10px; }
 #InventoryV3 .ip-area-cfg { position: absolute; top: 32px; left: 6px; right: 6px; z-index: 110; display: flex; flex-direction: column; gap: 5px; padding: 9px; background: #f8faff; border: 1px solid #8a9ab5; border-radius: 7px; box-shadow: 0 6px 18px #0005; }
 #InventoryV3 .ip-area-cfg input { width: 48px; margin-left: 4px; }
@@ -423,6 +424,7 @@ function attachInventory(inventory) {
 		qs.addEventListener('mousedown', e => e.stopPropagation());
 		qs.addEventListener('click', () => quickStore(qs));
 		bar.append(qs);
+		KafraLote.attach('inv', inventory);   // #241: marcar e mover em lote
 	}
 	// peso da aba no rodapé, à direita (pedido do usuário)
 	const weight = root.querySelector('#InventoryV3 .inv-tabweight'), footer = root.querySelector('#InventoryV3 .footer');
@@ -466,6 +468,7 @@ function attachStorage(st) {
 	const key = tb?.querySelector('.st-key-open') || tb?.querySelector('.sp-tbb');
 	if (tb) { tb.insertBefore(reindex, key); tb.insertBefore(sell, key); }
 	else bar.append(reindex, sell);
+	KafraLote.attach('st', st);   // #241
 	syncControls('st');
 }
 

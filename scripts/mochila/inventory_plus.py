@@ -12,6 +12,8 @@ eles deixam). Os dados vêm do ItemMeta (#169, instalado pelo item_slot.py).
         item novo/lista nova re-renderiza quando há grupos);
   #174  "Guardar repetidos" (Component.ipVisible = aba + busca + uso; lista da Kafra
         exposta em Component.stList para o índice das páginas).
+  #241  marcar itens e mover em lote (patches/KafraLote.js): soltar um item marcado na grade
+        da Kafra leva o lote; a resposta do servidor chega por @@event kafralote.
 Idempotente; falha alto se uma âncora mudar. Doc: ro-source/MOCHILA-PROJECT.md.
 """
 import shutil
@@ -113,6 +115,11 @@ ST_HOOKS = [
      "\tComponent.transferItemToOtherUI = function transferItemToOtherUI(item) {\n"
      "\t\t// inventory-plus: Alt/Ctrl+botão direito com a venda da Kafra aberta marca o item na venda\n"
      "\t\tif (item && globalThis.__lojaWindow?.receiveStorageItemStack?.(item)) return true;\n"),
+    ("__kafraLote?.drop",
+     "\t\tconst item = data.data;\n\n\t\tif (item.count > 1) {\n",
+     "\t\tconst item = data.data;\n"
+     "\t\tif (globalThis.__kafraLote?.drop?.(data.from, item, Component.stCurrentPage?.())) return false; // inventory-plus #241\n\n"
+     "\t\tif (item.count > 1) {\n"),
     ("_list.push(item);\n\t\t\tif (globalThis.__inventarioPlus?.grouped",
      "\t\tif (this.addItemSub(item)) {\n\t\t\t_list.push(item);\n\t\t}\n\t};\n",
      "\t\tif (this.addItemSub(item)) {\n\t\t\t_list.push(item);\n"
@@ -160,6 +167,9 @@ def _module(root, rb):
     dst = rb / "src/UI/Components/InventarioPlus"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches/InventarioPlus.js", dst / "InventarioPlus.js")
+    lote = rb / "src/UI/Components/KafraLote"
+    lote.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "patches/KafraLote.js", lote / "KafraLote.js")
     _insert(rb / "src/Engine/MapEngine.js",
             "import CashShopIcon from 'UI/Components/CashShopIcon/CashShopIcon.js';",
             "\nimport 'UI/Components/InventarioPlus/InventarioPlus.js'; // inventory-plus",
@@ -182,6 +192,11 @@ def _module(root, rb):
             "        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);\n",
             "        if (command === 'vendaui') globalThis.__lojaWindow?.serverEvent?.(text); // #196\n",
             "__lojaWindow?.serverEvent")
+    # #240: resultado do lote da Kafra
+    _insert(rb / "src/Plugins/Ragnarok/ExtensionBridge.mjs",
+            "        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);\n",
+            "        if (command === 'kafralote') globalThis.__kafraLote?.serverEvent?.(text); // #240\n",
+            "__kafraLote?.serverEvent")
 
 
 def apply(root, rb):

@@ -255,7 +255,7 @@
 }
 /* nome OCULTO visualmente, mas mantido no DOM (busca/tooltip/auto-store leem o texto) */
 #Storage .content .item .name { display: none !important; }
-/* quantidade: badge embaixo-esquerda, como no inventario */
+/* quantidade embaixo-esquerda, branca com contorno preto (igual ao ItemSlot) */
 #Storage .content .item .amount {
 	position: absolute !important;
 	top: auto !important;
@@ -263,14 +263,12 @@
 	right: auto !important;
 	left: 2px !important;
 	color: #fff !important;
-	background: rgba(15, 20, 35, .8) !important;
-	padding: 0 3px !important;
-	border-radius: 3px !important;
-	font-size: 10px !important;
-	font-weight: bold !important;
-	line-height: 13px !important;
+	background: none !important;
+	padding: 0 !important;
+	font: bold 10px/12px Arial, sans-serif !important;
 	text-align: left !important;
-	text-shadow: none !important;
+	text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+		0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000 !important;
 }
 
 /* ── Footer (tfoot: flex child do panel, linhas internas viram flex horizontal) ── */

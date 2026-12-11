@@ -4,6 +4,8 @@
  *   - "+N" (nível de refino) no canto de cima à esquerda, como no Mercado;
  *   - ícone da grade (D/C/B/A) no meio à esquerda (#175). No botão do Equipamento
  *     (28px) quem desenha é a própria janela nativa;
+ *   - "▼" à direita: item com redução de nível (#248; o nível fica no tooltip), verde se o
+ *     personagem logado já pode equipar;
  *   - bolinhas embaixo à esquerda, uma por afixo (runa) preenchido, na cor da
  *     raridade (AffixRarity — fonte única das cores), com borda preta;
  *   - quantidade escondida em item que não empilha (equipamento, ovo de
@@ -51,6 +53,13 @@ i.ib-grade {
 	position: absolute; left: 1px; top: calc(50% - 3px); z-index: 2; pointer-events: none;
 	width: 12px; height: 12px; background: center / contain no-repeat;
 }
+/* nível reduzido: abaixo do canto da trava, à direita */
+i.ib-lv {
+	position: absolute; right: 2px; top: 13px; z-index: 2; pointer-events: none;
+	background: none; color: #ffd27a; font: bold 9px/10px Arial, sans-serif; font-style: normal;
+	text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
+}
+i.ib-lv.ok { color: #5fe08a; }
 .ib-nostack > .amount { display: none !important; }
 /* bolinhas dos afixos (runas): uma por afixo, cor da raridade (AffixRarity) */
 span.ib-aff {
@@ -144,7 +153,21 @@ export function decorate(el, item) {
 			});
 		}
 	}
-	if (text || affs.length || level) {
+	// nível reduzido (#248); os 28px do botão do Equipamento não comportam
+	const meta = globalThis.__itemMeta;
+	const lv = item && el.tagName !== 'BUTTON' && meta?.levelReduction(item) > 0 ? meta.requiredLevel(item) : 0;
+	let low = el.querySelector(':scope > i.ib-lv');
+	if (!lv) low?.remove();
+	else {
+		if (!low) {
+			low = document.createElement('i');
+			low.className = 'ib-lv';
+			el.append(low);
+		}
+		low.textContent = '▼';
+		low.classList.toggle('ok', meta.canEquipNow(item) === true);
+	}
+	if (text || affs.length || level || lv) {
 		const pos = getComputedStyle(el).position;
 		if (!pos || pos === 'static') el.classList.add('ib-host');
 	}

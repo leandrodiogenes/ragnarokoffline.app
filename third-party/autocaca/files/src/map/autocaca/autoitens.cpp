@@ -13,6 +13,8 @@
 // janela fechada o cliente nao tem o que desenhar; ao abrir a Kafra ele recebe a lista inteira.
 #include "autoitens.hpp"
 
+#include "../inventario/lote.hpp"  // #240
+
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -873,6 +875,11 @@ int32 continue_job(map_session_data* sd, std::vector<Task>& tasks, int32& stored
 
 }  // namespace
 
+bool autoitens_waiting(uint32 account_id) {
+	auto j = g_jobs.find(account_id);
+	return j != g_jobs.end() && DIFF_TICK(gettick(), j->second.since) < 15000;
+}
+
 bool autoitens_premium_received(map_session_data* sd, const s_storage* p) {
 	if (sd == nullptr || p == nullptr)
 		return false;
@@ -926,6 +933,10 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 			*why = "longe de uma Kafra";
 		g_mod = MOD;
 		return false;
+	}
+	if (inventario::lote_ocupado(sd->status.account_id)) {  // #240: as paginas sao do lote agora
+		g_mod = MOD;
+		return true;
 	}
 	auto j = g_jobs.find(sd->status.account_id);
 	if (j != g_jobs.end()) {

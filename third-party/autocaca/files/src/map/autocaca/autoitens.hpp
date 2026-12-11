@@ -40,3 +40,6 @@ int32 autoitens_storage_take(map_session_data* sd, int32 sidx, int32 amount);
 /// (premium, stor_id > 0) chegou do char-server. Se foi o Auto Store que pediu, guarda/repoe nela
 /// e salva SEM abrir a janela, e devolve true (o rAthena nao abre). Senao devolve false.
 bool autoitens_premium_received(map_session_data* sd, const s_storage* p);
+
+/// O Auto Store espera uma página extra do char-server? O lote da Kafra (#240) só começa depois.
+bool autoitens_waiting(uint32 account_id);

@@ -1,0 +1,383 @@
+/**
+ * UI/Components/KafraLote/KafraLote.js — marcar itens na grade e mover em lote (#241, #242).
+ *
+ * Mochila ('inv') e Kafra ('st'): o botão "Selecionar" da barra liga o modo de seleção.
+ *  - clique esquerdo marca/desmarca, e a moldura do marcado fica azul (não usa nem equipa);
+ *    Shift+clique marca o intervalo desde o último clique;
+ *  - "Marcar visíveis" = o que está na tela (aba, busca, filtros avançados; seção recolhida e
+ *    item escurecido ficam de fora). "Mover" sem nada marcado vale para os visíveis e pede
+ *    confirmação;
+ *  - destino + "Tudo" ou "Só o que já existe lá" (pelo id do item);
+ *  - arrastar um item marcado para um depósito da barra lateral, ou da Mochila para a grade da
+ *    Kafra, leva todos os marcados;
+ *  - as marcas sobrevivem a aba, busca, ordem e filtro; somem ao trocar de depósito ou fechar.
+ * Mochila: favorito, vestido, travado e lixo não entram.
+ *
+ * O servidor (third-party/inventario/lote.cpp) move direto entre os depósitos, sem passar pela
+ * mochila. O pedido vai pelo pacote CZ_PC_SELL_ITEMLIST com a marca 0xFFFE, em pedaços de CHUNK
+ * itens: NUNCA como comando de chat (254 bytes), e o socket do servidor derruba pacote > 2 KB.
+ * Resposta: @@event kafralote (ExtensionBridge → serverEvent).
+ *
+ * Ligado por InventarioPlus.attach*; instalado por scripts/mochila/inventory_plus.py.
+ * Doc: ro-source/KAFRA-PROJECT.md.
+ */
+import UIManager from 'UI/UIManager.js';
+import Preferences from 'Core/Preferences.js';
+import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import Network from 'Network/NetworkManager.js';
+import PACKET from 'Network/PacketStructure.js';
+
+const MARK = 0xFFFE, LAST = 1, EXISTING = 2, UNDO = 4, CHUNK = 100, MAX_ITEMS = 5000;
+const pref = Preferences.get('KafraLote', { dest: {}, mode: 'all' }, 1.0);
+if (!pref.dest || typeof pref.dest !== 'object') pref.dest = {};
+const save = () => { try { pref.save(); } catch (_e) { /* sem disco */ } };
+const say = (t, err) => ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+const ctxs = {};          // 'inv' | 'st' -> estado da janela
+let waiting = null;       // pedido em andamento
+let canUndo = false;
+
+const kafra = () => { const st = UIManager.getComponent('Storage'); return st?.__active ? st : null; };
+const pageName = (st, id) => st.stPageName?.(id) || `Storage ${id}`;
+
+const CSS = `
+.kl-toggle.on { background: #2f66c8 !important; border-color: #2f66c8 !important; color: #fff !important; }
+.kl-bar { display: none; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 6px; box-sizing: border-box; background: #dfe9fb; border: 1px solid #a9c0ea; border-radius: 6px; color: #2b3f66; font: 11px Tahoma, Arial, sans-serif; }
+.kl-bar.on { display: flex; }
+.kl-bar b { min-width: 78px; }
+.kl-bar button, .kl-bar select { height: 22px; padding: 0 7px; border: 1px solid #9bb0d6; border-radius: 5px; background: #fff; color: #2b3f66; font: 11px Tahoma, Arial, sans-serif; }
+.kl-bar select { max-width: 150px; padding: 0 3px; }
+.kl-bar button:hover:not(:disabled) { background: #edf3ff; }
+.kl-bar button:disabled { opacity: .45; }
+.kl-bar button.kl-go { background: #2f66c8; border-color: #2f66c8; color: #fff; font-weight: bold; }
+.kl-bar button.kl-go:hover:not(:disabled) { background: #3f78dd; }
+.kl-bar button.kl-go.confirm { background: #fff1c9; border-color: #c9a64a; color: #6b4d0c; }
+.kl-bar .kl-msg { flex: 1 1 100%; color: #46597f; }
+.kl-bar .kl-msg:empty { display: none; }
+.kl-bar .kl-msg.err { color: #b3261e; }
+:is(#InventoryV3, #Storage) .kl-mode .item[data-index].kl-on { border-color: #2f66c8 !important; background: #cfe0ff !important; box-shadow: inset 0 0 0 1px #2f66c8 !important; }
+.kl-mode .item[data-index].kl-no { opacity: .45; }
+`;
+
+// ---------------------------------------------------------------------------
+// Marcas
+// ---------------------------------------------------------------------------
+const contentOf = c => c.comp.getRoot?.()?.querySelector('.container .content');
+const itemAt = (c, index) => c.comp.getItemByIndex?.(index) || null;
+
+/** O item pode ir num lote? (Mochila: só o que o servidor e as travas deixam) */
+function movable(c, item) {
+	if (!item) return false;
+	if (c.key === 'st') return true;
+	return !item.WearState && !item.PlaceETCTab && !globalThis.__itemMarks?.get?.(item);
+}
+/** Índices na tela, na ordem (sem cópias do "repetir por classe"). */
+function visible(c) {
+	const seen = new Set();
+	contentOf(c)?.querySelectorAll('.item[data-index]').forEach(n => {
+		if (n.style.display === 'none' || n.classList.contains('igrid-dim')) return;
+		seen.add(Number(n.dataset.index));
+	});
+	return [...seen].filter(i => movable(c, itemAt(c, i)));
+}
+/** Marcados que ainda são o mesmo item. */
+function marked(c) {
+	for (const [index, id] of c.marks) {
+		const item = itemAt(c, index);
+		if (!item || item.ITID !== id || !movable(c, item)) c.marks.delete(index);
+	}
+	return [...c.marks.keys()];
+}
+function setMark(c, index, on) {
+	const item = itemAt(c, index);
+	if (on && movable(c, item)) c.marks.set(index, item.ITID);
+	else c.marks.delete(index);
+}
+function clear(c) { c.marks.clear(); c.last = null; }
+
+function paint(c) {
+	const content = contentOf(c);
+	if (!content) return;
+	content.classList.toggle('kl-mode', c.on);
+	if (c.on) {
+		marked(c);
+		content.querySelectorAll('.item[data-index]').forEach(n => {
+			const index = Number(n.dataset.index);
+			n.classList.toggle('kl-on', c.marks.has(index));
+			n.classList.toggle('kl-no', !movable(c, itemAt(c, index)));
+		});
+	}
+	sync(c);
+}
+function paintSoon(c) {
+	if (c.raf) return;
+	c.raf = requestAnimationFrame(() => { c.raf = 0; paint(c); });
+}
+
+function setMode(c, on) {
+	c.on = !!on;
+	if (!c.on) clear(c);
+	message(c, '');
+	disarm(c);
+	c.toggle.classList.toggle('on', c.on);
+	c.bar.classList.toggle('on', c.on);
+	paint(c);
+}
+
+// ---------------------------------------------------------------------------
+// Barra
+// ---------------------------------------------------------------------------
+function message(c, text, err) {
+	c.msg.textContent = text;
+	c.msg.classList.toggle('err', !!err);
+}
+function disarm(c) {
+	clearTimeout(c.armed);
+	c.armed = 0;
+	c.go.classList.remove('confirm');
+}
+/** Depósitos de destino (na Kafra, menos o que está aberto). */
+function dests(c) {
+	const st = kafra();
+	if (!st) return [];
+	const pages = st.stPages?.() || { cur: 1, list: [] };
+	return pages.list.filter(p => c.key === 'inv' || p.id !== pages.cur);
+}
+function sync(c) {
+	if (!c.on) return;
+	const n = c.marks.size, list = dests(c), st = kafra();
+	c.count.textContent = n ? plural(n, 'marcado', 'marcados') : 'Nada marcado';
+	const key = list.map(p => `${p.id}:${p.name}`).join('|');
+	if (c.destKey !== key) {
+		c.destKey = key;
+		c.dest.replaceChildren(...(list.length ? list : [{ id: 0, name: 'Abra a Kafra' }]).map(p => {
+			const o = el('option', '', p.name);
+			o.value = String(p.id);
+			return o;
+		}));
+		const want = String(pref.dest[c.key] || (c.key === 'inv' && st?.stCurrentPage?.()) || '');
+		if (list.some(p => String(p.id) === want)) c.dest.value = want;
+	}
+	c.mode.value = pref.mode === 'existing' ? 'existing' : 'all';
+	if (!c.armed) c.go.textContent = waiting ? 'Movendo…' : n ? `Mover ${n}` : 'Mover visíveis';
+	c.go.disabled = !!waiting || !list.length;
+	c.undo.disabled = !!waiting || !canUndo || !st;
+	c.none.disabled = !n;
+}
+const syncAll = () => { for (const c of Object.values(ctxs)) sync(c); };
+
+function go(c) {
+	if (waiting) return;
+	const target = Number(c.dest.value) || 0;
+	const picks = marked(c), all = !picks.length;
+	const list = all ? visible(c) : picks;
+	if (!target) { message(c, 'Abra a Kafra e escolha o depósito de destino.', true); return; }
+	if (!list.length) { message(c, 'Nenhum item para mover nesta tela.', true); return; }
+	if (all && !c.armed) {
+		c.go.classList.add('confirm');
+		c.go.textContent = `Confirmar: ${plural(list.length, 'item', 'itens')}`;
+		message(c, `Nada marcado: vai mover tudo o que está na tela para ${pageName(kafra(), target)}.`);
+		c.armed = setTimeout(() => { disarm(c); message(c, ''); sync(c); }, 5000);
+		return;
+	}
+	disarm(c);
+	move(c, target, list);
+}
+
+// ---------------------------------------------------------------------------
+// Pedido
+// ---------------------------------------------------------------------------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function sendRows(rows) {
+	const pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
+	for (const [index, count] of rows) pkt.itemList.push({ index, count });
+	Network.sendPacket(pkt);
+}
+function reply(c, total) {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => { waiting = null; syncAll(); reject(Error('O servidor não respondeu; confira os depósitos.')); }, 30000 + total * 5);
+		waiting = text => {
+			clearTimeout(timer);
+			waiting = null;
+			const cut = String(text).indexOf('|'), kind = text.slice(0, cut), body = text.slice(cut + 1);
+			if (kind !== 'ok') { reject(Error(body || 'Resposta inválida do servidor.')); return; }
+			try { resolve(JSON.parse(body)); } catch (_e) { reject(Error('Resposta inválida do servidor.')); }
+		};
+		syncAll();
+	});
+}
+
+async function move(c, target, indexes) {
+	const st = kafra();
+	if (!st) { message(c, 'Abra a Kafra antes.', true); return; }
+	if (waiting || st.stBusy?.()) { message(c, 'A Kafra ainda está movendo itens; espere terminar.', true); return; }
+	const cur = st.stCurrentPage?.() || 1;
+	if (c.key === 'st' && target === cur) return;
+	const rows = indexes.map(index => ({ index, item: itemAt(c, index) })).filter(r => movable(c, r.item))
+		.slice(0, MAX_ITEMS).map(r => ({ index: r.index, id: r.item.ITID, count: r.item.count || 1 }));
+	if (!rows.length) { message(c, 'Nenhum item para mover.', true); return; }
+	pref.dest[c.key] = target;
+	save();
+	message(c, `Movendo ${plural(rows.length, 'item', 'itens')}…`);
+	const flags = pref.mode === 'existing' ? EXISTING : 0;
+	const done = reply(c, rows.length);
+	try {
+		for (let at = 0; at < rows.length; at += CHUNK) {
+			if (at) await sleep(60);   // um pacote por vez: o buffer de leitura do servidor tem 2 KB
+			const part = rows.slice(at, at + CHUNK);
+			const out = [[MARK, flags | (at + CHUNK >= rows.length ? LAST : 0)], [c.key === 'inv' ? 0 : cur, target - 1]];
+			for (const r of part) out.push([r.index, r.count], [r.id & 0xFFFF, r.id >>> 16]);
+			sendRows(out);
+		}
+		const r = await done;
+		canUndo = !!r.undo;
+		noteIndex(c, st, target, rows, r.total);
+		const text = summary(r, pageName(st, target));
+		say(`Kafra: ${text}`, !r.n);
+		message(c, text, !r.n);
+	} catch (e) {
+		say(`Kafra: ${e.message}`, true);
+		message(c, e.message, true);
+	}
+	for (const x of Object.values(ctxs)) paint(x);
+}
+
+function summary(r, name) {
+	const extra = [];
+	if (r.fora) extra.push(`${r.fora} não ${r.fora === 1 ? 'existe' : 'existem'} lá`);
+	if (r.cheio) extra.push(`${r.cheio} sem espaço`);
+	if (r.recusado) extra.push(r.volta ? `${r.recusado} já não ${r.recusado === 1 ? 'estava' : 'estavam'} lá` : `${plural(r.recusado, 'recusado', 'recusados')}`);
+	const head = r.n ? `${plural(r.n, 'item', 'itens')} (${plural(r.q, 'unidade', 'unidades')}) ${r.volta ? 'de volta em' : 'para'} ${name}` : 'nada foi movido';
+	return head + (extra.length ? `; ${extra.join(', ')}` : '') + '.';
+}
+
+/** Índice das páginas (#174): soma no destino o que saiu daqui (a lista local já foi atualizada). */
+function noteIndex(c, st, target, rows, used) {
+	const got = {};
+	for (const r of rows) {
+		const now = itemAt(c, r.index);
+		const n = r.count - (now && now.ITID === r.id ? now.count || 1 : 0);
+		if (n > 0) got[r.id] = (got[r.id] || 0) + n;
+	}
+	st.stIndexAdd?.(target, got, used);
+}
+
+async function undo(c) {
+	const st = kafra();
+	if (waiting || !st) return;
+	message(c, 'Desfazendo…');
+	const done = reply(c, 500);
+	sendRows([[MARK, LAST | UNDO], [0, 0]]);
+	try {
+		const r = await done;
+		canUndo = !!r.undo;
+		const text = summary(r, r.para ? pageName(st, r.para) : 'Mochila');
+		say(`Kafra: ${text}`, !r.n);
+		message(c, text, !r.n);
+	} catch (e) {
+		say(`Kafra: ${e.message}`, true);
+		message(c, e.message, true);
+	}
+	for (const x of Object.values(ctxs)) paint(x);
+}
+
+/** ExtensionBridge: `@@event kafralote ok|{...}` ou `err|...`. */
+function serverEvent(text) { if (waiting) waiting(String(text)); }
+
+// ---------------------------------------------------------------------------
+// Ligação com as janelas
+// ---------------------------------------------------------------------------
+function attach(key, comp) {
+	const root = comp.getRoot?.();
+	const tools = root?.querySelector(key === 'inv' ? '#InventoryV3 .inv-toolbar' : '#Storage .st-toolbar');
+	const content = root?.querySelector('.container .content');
+	if (!tools || !content || root.querySelector('.kl-bar')) return;
+	const style = document.createElement('style');
+	style.textContent = CSS;
+	root.append(style);
+
+	const c = ctxs[key] = { key, comp, on: false, marks: new Map(), last: null, armed: 0, raf: 0, destKey: null };
+	const btn = (cls, text, title, fn) => {
+		const b = el('button', cls, text);
+		b.type = 'button';
+		if (title) b.title = title;
+		b.addEventListener('mousedown', e => e.stopPropagation());
+		b.addEventListener('click', fn);
+		return b;
+	};
+	c.toggle = btn('ip-btn kl-toggle', '☑ Selecionar', 'Marcar itens na grade para mover em lote', () => setMode(c, !c.on));
+	c.bar = el('div', 'kl-bar');
+	c.bar.addEventListener('mousedown', e => e.stopPropagation());
+	c.count = el('b');
+	const mark = btn('', 'Marcar visíveis', 'Marca o que está na tela (aba, busca e filtros)', () => { for (const i of visible(c)) setMark(c, i, true); paint(c); });
+	c.none = btn('', 'Limpar', 'Desmarca tudo', () => { clear(c); paint(c); });
+	c.dest = el('select');
+	c.dest.title = 'Depósito de destino';
+	c.dest.addEventListener('change', () => { pref.dest[key] = Number(c.dest.value) || 0; save(); disarm(c); sync(c); });
+	c.mode = el('select');
+	c.mode.title = 'O que mover';
+	for (const [v, t] of [['all', 'Tudo'], ['existing', 'Só o que já existe lá']]) { const o = el('option', '', t); o.value = v; c.mode.append(o); }
+	c.mode.addEventListener('change', () => { pref.mode = c.mode.value; save(); disarm(c); syncAll(); });
+	c.go = btn('kl-go', 'Mover', '', () => go(c));
+	c.undo = btn('', 'Desfazer', 'Devolve o último lote movido', () => undo(c));
+	c.msg = el('span', 'kl-msg');
+	c.bar.append(c.count, mark, c.none, el('span', '', '→'), c.dest, c.mode, c.go, c.undo, c.msg);
+	tools.append(c.toggle, c.bar);
+	for (const t of ['keydown', 'keyup', 'keypress']) c.bar.addEventListener(t, e => { if (e.key !== 'Escape') e.stopPropagation(); });
+
+	// clique esquerdo marca; Alt/Ctrl+clique continuam com a função da janela
+	const cellOf = e => c.on && e.button === 0 && !e.altKey && !e.ctrlKey ? e.target.closest?.('.item[data-index]') : null;
+	content.addEventListener('click', e => {
+		const cell = cellOf(e);
+		if (!cell) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		const index = Number(cell.dataset.index), on = !c.marks.has(index);
+		const order = e.shiftKey && c.last !== null ? visible(c) : null;
+		const a = order ? order.indexOf(c.last) : -1, b = order ? order.indexOf(index) : -1;
+		if (a >= 0 && b >= 0) for (const i of order.slice(Math.min(a, b), Math.max(a, b) + 1)) setMark(c, i, true);
+		else setMark(c, index, on);
+		c.last = index;
+		message(c, '');
+		disarm(c);
+		paint(c);
+	}, true);
+	content.addEventListener('dblclick', e => {
+		if (!cellOf(e)) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	}, true);
+	new MutationObserver(() => { if (c.on) paintSoon(c); }).observe(content, { childList: true });
+	paint(c);
+}
+
+/**
+ * Soltou um item numa página da barra lateral ou na grade da Kafra (`target` = página aberta).
+ * true = era um item marcado: o lote inteiro vai.
+ */
+function drop(from, item, target) {
+	const c = ctxs[from === 'Inventory' ? 'inv' : from === 'Storage' ? 'st' : ''];
+	if (!c?.on || !item || !target) return false;
+	const picks = marked(c);
+	if (picks.length < 2 || !picks.includes(item.index)) return false;
+	move(c, target, picks);
+	return true;
+}
+
+/** Trocou de depósito (as marcas são da página) ou renomeou/reordenou a lista. */
+function pageChanged() {
+	const c = ctxs.st;
+	if (c) { clear(c); disarm(c); message(c, ''); paint(c); }
+	if (ctxs.inv) sync(ctxs.inv);
+}
+/** A Kafra fechou. */
+function closed() {
+	if (ctxs.st) clear(ctxs.st);
+	if (ctxs.inv) sync(ctxs.inv);
+}
+
+const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent };
+globalThis.__kafraLote = KafraLote;
+export default KafraLote;

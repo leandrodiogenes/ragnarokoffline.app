@@ -227,6 +227,8 @@ function subSlot(loc, prefix) {
 	const order = SUB_SLOT.findIndex(([key]) => key.startsWith(prefix) && loc.includes(key));
 	return { names, order: Math.max(0, order) };
 }
+/** Item com redução de nível que vale (afixo 500 e nível exigido)? */
+const reduced = item => ItemMeta.levelReduction(item) > 0 && ItemMeta.requiredBase(item) > 0;
 const OTHER = { key: 'zz', label: 'Outros itens', order: 999 };
 
 /** { key, label, order, extra } do item no modo de agrupamento. */
@@ -247,6 +249,8 @@ export function groupOf(item, mode) {
 		const b = ItemMeta.bandOf(item, prefs.bands);
 		if (b < 0) return OTHER;
 		const band = prefs.bands[b];
+		// #248: com redução de nível (afixo 500) = seção própria logo abaixo do tier, do menor nível efetivo para o maior
+		if (reduced(item)) return { key: `l:${b}r`, label: `${band.name} · nível reduzido`, order: b + 0.5, rank: ItemMeta.requiredLevel(item) };
 		return { key: `l:${b}`, label: `${band.name} · ${band.min}${band.max ? `–${band.max}` : '+'}`, order: b };
 	}
 	if (mode === 'slot') {
@@ -303,7 +307,7 @@ export function groupSort(list, ctx, { itemOf = x => x, keyOf = x => x.index } =
 		map.set(keyOf(x), { groups, i });
 		return { x, i, g: groups[0] };
 	});
-	rows.sort((a, b) => (a.g.order - b.g.order) || (a.g.sortLabel ? a.g.label.localeCompare(b.g.label) : 0) || (a.i - b.i));
+	rows.sort((a, b) => (a.g.order - b.g.order) || (a.g.sortLabel ? a.g.label.localeCompare(b.g.label) : 0) || ((a.g.rank || 0) - (b.g.rank || 0)) || (a.i - b.i));
 	return rows.map(r => r.x);
 }
 

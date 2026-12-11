@@ -101,6 +101,7 @@ export function installPages(Component) {
 
 	function render() {
 		if (!list) return;
+		globalThis.__kafraLote?.sync?.();  // #241: nomes e ordem dos destinos
 		side.classList.toggle('folded', !!pref.folded);
 		side.querySelector('.sp-fold').textContent = pref.folded ? '»' : '«';
 		side.querySelector('.sp-fold').title = pref.folded ? 'Expandir' : 'Recolher';
@@ -449,6 +450,7 @@ export function installPages(Component) {
 		trace('page', why);
 		render();
 		setTitle();
+		globalThis.__kafraLote?.pageChanged?.();  // #241: as marcas são da página
 		pageChanged = true;  // a venda da Kafra relista quando a contagem da página chegar
 		globalThis.__inventarioPlus?.syncControls?.('st');
 	}
@@ -536,6 +538,14 @@ export function installPages(Component) {
 	function snapshotSoon() { clearTimeout(snapT); snapT = setTimeout(snapshot, 300); }
 	/** { página: { at, items: { ITID: qtd } } } da conta logada (página aberta = ao vivo). */
 	Component.stIndex = () => { snapshot(); return accountIndex(); };
+	/** #240: um lote pôs `items` ({ITID: qtd}) na página, que não está aberta; `used` = vagas ocupadas nela. */
+	Component.stIndexAdd = (page, items, used) => {
+		const entry = accountIndex()[page];
+		if (entry?.items) for (const [id, n] of Object.entries(items)) entry.items[id] = (entry.items[id] || 0) + n;
+		clearTimeout(idxSaveT);
+		idxSaveT = setTimeout(() => { try { index.save(); } catch (_e) {} }, 500);
+		if (used !== undefined && page !== cur) { meta(page).used = used; save(); render(); }
+	};
 	/** Visita as páginas visíveis para atualizar o índice; volta para a página de origem. */
 	Component.stReindex = () => enqueue(async () => {
 		if (!isOpen()) { say('Abra a Kafra para atualizar o índice.', true); return; }
@@ -596,6 +606,7 @@ export function installPages(Component) {
 
 	/** #60: item solto no botão de uma página. */
 	function dropOnPage(target, from, item, askQty) {
+		if (globalThis.__kafraLote?.drop?.(from, item, target)) return;  // #241: item marcado leva o lote
 		const run = count => {
 			if (from === 'Storage') {
 				if (target === cur) return;
@@ -660,6 +671,7 @@ export function installPages(Component) {
 	Component.stOnRemove = function stOnRemove() {
 		trace('remove');
 		closeMenus(); editing = 0;
+		globalThis.__kafraLote?.closed?.();
 		listName = null;  // o proximo deposito precisa mandar o nome de novo
 	};
 }

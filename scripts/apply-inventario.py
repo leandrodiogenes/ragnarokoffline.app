@@ -71,4 +71,34 @@ if marker not in text:
         sys.exit('apply-inventario: include do clif.hpp não encontrado no topo do clif.cpp')
     text = text.replace(inc, inc + '#include "inventario/venda.hpp" // #196\n', 1)
     clif_cpp.write_text(text, encoding='utf-8', newline='\n')
-print('applied inventario (@vendaui, storage_fromsql zerado, venda pelo pacote nativo)')
+
+
+def patch(name, marker, *edits):
+    path = server / 'src/map' / name
+    text = path.read_text(encoding='utf-8')
+    if marker in text:
+        return
+    for old, new in edits:
+        if text.count(old) != 1:
+            sys.exit(f'apply-inventario: âncora não encontrada ou repetida em {name}: {old[:60]!r}')
+        text = text.replace(old, new)
+    path.write_text(text, encoding='utf-8', newline='\n')
+
+
+# #240: mover itens em lote pelo mesmo pacote (marca 0xFFFE). KAFRA-PROJECT.md
+patch('clif.cpp', 'inventario::lote_pacote',
+      ('\tif (inventario::venda_pacote(sd, n, p->sellList)) // #196\n',
+       '\tif (inventario::venda_pacote(sd, n, p->sellList) || inventario::lote_pacote(sd, n, p->sellList)) // #196, #240\n'),
+      ('#include "inventario/venda.hpp" // #196\n', '#include "inventario/venda.hpp" // #196\n#include "inventario/lote.hpp" // #240\n'))
+# Página pedida pelo lote não abre a janela (o gancho do Auto Store vem do apply-autocaca.py).
+# E o aviso "gravado" de uma página só limpa o dirty da MESMA página: o rAthena limpava o da que
+# estivesse em memória, qualquer que fosse.
+patch('intif.cpp', 'inventario::lote_recebida',
+      ('&& autoitens_premium_received(sd, p))', '&& (inventario::lote_recebida(sd, p) || autoitens_premium_received(sd, p)))'),
+      ('#include "intif.hpp"\n', '#include "intif.hpp"\n#include "inventario/lote.hpp" // #240\n'),
+      ('static void intif_parse_StorageSaved(int32 fd)\n{\n',
+       'static void intif_parse_StorageSaved(int32 fd)\n{\n'
+       '\tif (RFIFOB(fd, 7) == TABLE_STORAGE)\n\t\tinventario::lote_gravado(RFIFOL(fd, 2), RFIFOB(fd, 8), RFIFOB(fd, 6) != 0); // #240\n'),
+      ('\t\t\t\t\t\tif( sd ){\n\t\t\t\t\t\t\tstor = &sd->premiumStorage;',
+       '\t\t\t\t\t\tif( sd && sd->premiumStorage.stor_id == RFIFOB( fd, 8 ) ){\n\t\t\t\t\t\t\tstor = &sd->premiumStorage;'))
+print('applied inventario (@vendaui, storage_fromsql zerado, venda e lote pelo pacote nativo)')

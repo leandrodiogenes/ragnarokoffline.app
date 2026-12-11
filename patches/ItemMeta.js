@@ -329,9 +329,9 @@ export function typeText(item) {
 	return base;
 }
 
-/** Faixa de nível de um equipamento pelo nível efetivo: índice em `bands` ([{name,min,max}]) ou -1. */
+/** Faixa de nível de um equipamento pelo nível BASE (#248: o afixo de redução não muda de tier): índice em `bands` ([{name,min,max}]) ou -1. */
 export function bandOf(item, bands) {
-	const lv = requiredLevel(item);
+	const lv = requiredBase(item);
 	if (lv === null) return -1;
 	const v = lv || 1;
 	return bands.findIndex(b => v >= b.min && (!b.max || v <= b.max));
