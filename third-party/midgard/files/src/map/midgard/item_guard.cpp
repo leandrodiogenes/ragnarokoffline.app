@@ -167,6 +167,25 @@ int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 		ui_reply(fd, req, "ok|" + inventory_marks(sd));
 		return 0;
 	}
+	if (!std::strcmp(verb, "mark")) {  // menu do item (#290): pôr ou tirar a marca sem passar pela Kafra
+		if (std::sscanf(message, "%*s %*s %d %d", &a, &b) != 2 || a < 0 || a >= MAX_INVENTORY || (b != 0 && b != 1)) {
+			ui_reply(fd, req, "err|Pedido inválido.");
+			return 0;
+		}
+		item& it = sd->inventory.u.items_inventory[a];
+		if (it.nameid == 0 || it.amount <= 0 || !gear(sd->inventory_data[a])) {
+			ui_reply(fd, req, "err|Só equipamento pode ser marcado. A mochila mudou?");
+			return 0;
+		}
+		if (it.unique_id == 0)
+			item_uid(sd, a);  // equipamento antigo sem id ganha um agora
+		const std::string uid = std::to_string(it.unique_id);
+		if (b ? g_kafra.insert(it.unique_id).second : g_kafra.erase(it.unique_id) != 0)
+			run(b ? "INSERT IGNORE INTO `midgard_item_kafra` VALUES (" + uid + ", UTC_TIMESTAMP())"
+				: "DELETE FROM `midgard_item_kafra` WHERE `unique_id` = " + uid);
+		ui_reply(fd, req, "ok|" + inventory_marks(sd));
+		return 0;
+	}
 	const s_guard* loaded = load(account);
 	if (loaded == nullptr) {
 		ui_reply(fd, req, "err|Não consegui ler as proteções; veja o log do servidor.");

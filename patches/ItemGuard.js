@@ -12,12 +12,15 @@
  *   ItemGuard.onChange(fn)
  *
  * Motivos:
- *  - kafra: equipamento da mochila que já saiu da Kafra (o servidor diz quais posições); liga/desliga por módulo;
+ *  - kafra: equipamento da mochila que já saiu da Kafra ou foi marcado à mão no menu do item (#290); o servidor diz
+ *    quais posições; liga/desliga por módulo;
  *  - affix: afixo da lista da conta, com valor mínimo opcional, nos módulos marcados;
  *  - refine: refinado (+1 ou mais). A automática e o Auto Sell por ID já não tocavam nele; aqui só aparece.
+ * A marca da Kafra vale para o objeto da Mochila e para o item vestido (getWorn, scripts/mochila/cartas.py).
  * A transport vem da ReciclagemWindow (setTransport). Instalado por scripts/mochila/item_slot.py.
  */
 import Inventory from 'UI/Components/Inventory/Inventory.js';
+import Equipment from 'UI/Components/Equipment/Equipment.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemBadges from 'UI/Components/ItemBadges/ItemBadges.js';
 import { affixesOf, tierOf, META } from 'UI/Components/AffixRarity/AffixRarity.js';
@@ -73,11 +76,17 @@ async function readInv() {
 		changed();
 	} catch (_e) { /* troca de mapa: a próxima mudança da mochila pergunta de novo */ }
 }
-function soon(ms = 1200) { clearTimeout(invTimer); invTimer = setTimeout(readInv, ms); }
+/** Relê as posições marcadas logo depois de entrar equipamento; 200 ms ainda juntam uma retirada em lote numa leitura. */
+function soon(ms = 200) { clearTimeout(invTimer); invTimer = setTimeout(readInv, ms); }
 
-/** O mesmo objeto que a mochila guarda nessa posição (a Kafra e o carrinho têm os seus). */
+/**
+ * O mesmo objeto que a mochila guarda nessa posição, ou o item vestido (a janela de Equipamento tem a lista dela,
+ * mas o índice é o mesmo da mochila no servidor). A Kafra e o carrinho têm os seus objetos: ali a marca da Kafra não vale.
+ */
 function inBag(item) {
-	try { return !!item && Inventory.getItemByIndex(item.index) === item; } catch (_e) { return false; }
+	if (!item) return false;
+	try { if (Inventory.getItemByIndex(item.index) === item) return true; } catch (_e) { /* mochila ainda não montada */ }
+	try { return Equipment.getUI().getWorn(item.index) === item; } catch (_e) { return false; }
 }
 const isGear = item => GEAR.has(Number(item?.type));
 
@@ -96,7 +105,7 @@ const optText = (opt, value) => affixName(opt).replace(/\bN\b/, String(value));
 export function reasons(item, module = BOTH) {
 	const out = [];
 	if (!item || !isGear(item)) return out;
-	if ((state.kafra & module) && inBag(item) && state.inv.has(item.index)) out.push({ code: 'kafra', text: 'passou pela Kafra' });
+	if ((state.kafra & module) && inBag(item) && state.inv.has(item.index)) out.push({ code: 'kafra', text: 'marcado (saiu da Kafra ou à mão)' });
 	for (const o of affixesOf(item)) {
 		const rule = state.affix.get(Number(o.index));
 		if (rule && (rule.mods & module) && Number(o.value) >= rule.min) out.push({ code: 'affix', opt: Number(o.index), text: `afixo protegido: ${optText(o.index, o.value)}` });
@@ -113,21 +122,29 @@ export const affixRules = () => [...state.affix].map(([opt, r]) => ({ opt, ...r 
 export async function setAffix(opt, min, mods) { take(await request(`set ${opt} ${Math.max(0, Math.floor(min) || 0)} ${mods & BOTH}`)); }
 export async function setKafra(bits) { take(await request(`kafra ${bits & BOTH}`)); }
 
+/** Menu do item (#290): equipamento da Mochila ou vestido pode receber ou perder a marca à mão. */
+export const canMark = item => !!item && isGear(item) && inBag(item);
+export const isMarked = item => canMark(item) && state.inv.has(item.index);
+export async function setMark(item, on) {
+	if (!canMark(item)) throw Error('Só equipamento da mochila ou vestido.');
+	const list = await request(`mark ${item.index - INDEX} ${on ? 1 : 0}`);
+	state.inv = new Set(list.map(i => i + INDEX));
+	changed();
+}
+
 // ---------------------------------------------------------------- mochila e personagem
 function hook() {
 	const ui = Inventory.getUI?.();
 	if (!ui || ui === hooked) return;
-	for (const key of ['addItem', 'removeItem', 'setItems']) {
+	// Só a entrada de equipamento relê do servidor. A saída não mexe na marca: equipar também tira o item da lista
+	// da Mochila do client, e a posição no servidor continua a mesma (apagar aqui sumia com a marca ao equipar).
+	// Posição que ficou vaga e recebeu outra coisa não confunde: só equipamento ganha a marca, e equipamento novo relê.
+	for (const key of ['addItem', 'setItems']) {
 		const original = ui[key];
 		if (typeof original !== 'function') continue;
 		ui[key] = function (...args) {
 			const result = original.apply(this, args);
-			if (key === 'setItems' || (key === 'addItem' && isGear(args[0]))) soon();
-			else if (key === 'removeItem' && state.inv.has(args[0])) {
-				let still = null;
-				try { still = Inventory.getItemByIndex(args[0]); } catch (_e) { still = null; }
-				if (!still) { state.inv.delete(args[0]); changed(); }
-			}
+			if (key === 'setItems' || isGear(args[0])) soon();
 			return result;
 		};
 	}
@@ -272,8 +289,8 @@ export function openPanel(host) {
 	actions.append(done);
 	box.append(el('h3', '', 'Proteções'),
 		el('p', '', 'Valem para a conta inteira. Item protegido nunca é reciclado nem vendido sozinho, mesmo que a regra dele mande. Refinados (+1 ou mais) já ficam de fora.'),
-		swatch, el('h4', '', 'Equipamento que já saiu da Kafra'), kafraBox,
-		el('p', '', 'Conta a partir de agora: o item ganha a marca quando sai da Kafra.'),
+		swatch, el('h4', '', 'Equipamento marcado (saiu da Kafra ou marcado no menu do item)'), kafraBox,
+		el('p', '', 'O item ganha a marca quando sai da Kafra (a partir de agora). Pelo clique direito no equipamento dá para pôr ou tirar a marca à mão.'),
 		el('h4', '', 'Afixos protegidos'), list);
 	const addRow = el('div', 'ig-add');
 	addRow.append(search, pick, min, add);
@@ -290,6 +307,6 @@ export function openPanel(host) {
 	return over;
 }
 
-const ItemGuard = { RECYCLE, SELL, BOTH, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, load, setTransport, onChange, openPanel, closePanel, panelOpen };
+const ItemGuard = { RECYCLE, SELL, BOTH, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, canMark, isMarked, setMark, load, setTransport, onChange, openPanel, closePanel, panelOpen };
 globalThis.__itemGuard = ItemGuard;
 export default ItemGuard;

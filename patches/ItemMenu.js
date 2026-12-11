@@ -35,6 +35,7 @@ const PET_EGG = 7;
 
 const marks = () => globalThis.__itemMarks;
 const selo = () => globalThis.__seloWindow;
+const guard = () => globalThis.__itemGuard;   // proteções (#290)
 const autoSell = () => globalThis.__autoSellWindow;
 const autoStore = () => globalThis.__autoStoreWindow;
 const loja = () => globalThis.__lojaWindow;
@@ -100,6 +101,28 @@ function detailEntry(item, compare = true) {
 		label: 'Ver detalhe', icon: '🔍',
 		hint: compare ? 'Abre ao lado o equipamento vestido no mesmo slot (atalho: Shift+botão direito)' : 'Atalho: Shift+botão direito',
 		action: () => showInfo(item, compare),
+	};
+}
+
+/**
+ * Marca de proteção (#290): a mesma de quem saiu da Kafra, posta ou tirada à mão. Só equipamento da Mochila ou vestido.
+ * Com a proteção de marcados ligada no módulo, a Reciclagem automática e o Auto Sell não mexem no item.
+ */
+function guardEntry(item) {
+	const g = guard();
+	if (!g?.canMark?.(item)) return null;
+	const on = g.isMarked(item);
+	// Já protegido por outro motivo (refino, afixo): a marca laranja já está lá e marcar à mão não muda nada.
+	const other = on ? [] : (g.reasons?.(item) || []).filter(r => r.code !== 'kafra');
+	if (other.length) {
+		return { label: `Já protegido (${other[0].text})`, icon: '🛡', disabled: true, hint: `Protegido por: ${other.map(r => r.text).join('; ')}. A marca à mão não muda nada.` };
+	}
+	return {
+		label: on ? 'Tirar a marca de proteção' : 'Marcar como protegido', icon: '🛡',
+		hint: 'Marca laranja: a Reciclagem automática e o Auto Sell não mexem no item (ajuste em Proteções)',
+		action: () => g.setMark(item, !on).then(
+			() => ChatBox.addText(`${plainName(item)}: ${on ? 'marca de proteção tirada' : 'marcado como protegido'}.`, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG),
+			error => ChatBox.addText(`Proteção: ${error.message}`, ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG)),
 	};
 }
 
@@ -219,6 +242,7 @@ function inventoryEntries(item) {
 		},
 	});
 	out.push(...markEntries(item, true));
+	out.push(guardEntry(item));
 	const seal = selo()?.sealState?.(item);
 	if (seal === 'open') {
 		out.push({ label: 'Selar como indestrutível…', icon: '⛨', action: () => selo().openFor(item.index) });
@@ -304,6 +328,7 @@ function equipmentEntries(item) {
 	out.push({ label: 'Desequipar', icon: '⚔', action: () => Equipment.onUnEquip(item.index) });
 	out.push('-');
 	out.push(...markEntries(item, false));
+	out.push(guardEntry(item));
 	if (selo()?.sealState?.(item) === 'open') {
 		out.push({ label: 'Selar como indestrutível', icon: '⛨', disabled: true, hint: 'Desequipe a peça para selar' });
 	}

@@ -3,7 +3,7 @@
 // Duas proteções, da conta inteira, valendo para cada módulo à parte (bits: 1 Reciclagem, 2 Auto Sell):
 //  - Kafra: equipamento que já saiu da Kafra pelo menos uma vez (pc_additem com LOG_TYPE_STORAGE/GSTORAGE;
 //    a Caixa de Itens também usa esse tipo e não conta). Marca em `midgard_item_kafra`, só daqui para a frente.
-//    Liga/desliga por módulo; nasce ligada nos dois.
+//    Liga/desliga por módulo; nasce ligada nos dois. A mesma marca pode ser posta ou tirada à mão pelo menu do item (#290).
 //  - Afixos protegidos: lista de afixos (id da opção aleatória) com valor mínimo opcional (0 = qualquer valor).
 //    Cada linha diz em quais módulos vale.
 // A reciclagem manual continua liberada: a janela só avisa. O refino já era proteção da automática
@@ -14,6 +14,7 @@
 // Protocolo da janela:
 //   @guardui <req> get                         -> ok|{"kafra":3,"affix":[[opção,mínimo,bits],...],"inv":[idx da mochila marcados]}
 //   @guardui <req> inv                         -> ok|[idx,...]   (índices do servidor; o client soma 2)
+//   @guardui <req> mark <idx> <0|1>            -> ok|[idx,...]   põe/tira a marca à mão (menu do item, #290); só equipamento
 //   @guardui <req> set <opção> <mínimo> <bits> -> como o get; bits 0 apaga a linha
 //   @guardui <req> kafra <bits>                -> como o get
 

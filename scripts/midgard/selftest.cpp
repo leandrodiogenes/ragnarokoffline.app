@@ -227,6 +227,14 @@ void midgard_selftest() {
 		&& !midgard::guarded(sd, sd->inventory.u.items_inventory[5], midgard::GUARD_SELL));
 	midgard::item_guard_ui(0, sd, "51 set 1 0 0");
 	midgard::item_guard_ui(0, sd, "52 kafra 3");
+	// #290: pôr e tirar a marca à mão pelo menu do item.
+	midgard::item_guard_ui(0, sd, "53 mark 5 1");
+	check("guarda: marca a mao", midgard::item_kafra(sd->inventory.u.items_inventory[5].unique_id) && said("ok|[5,6]"));
+	midgard::item_guard_ui(0, sd, "54 mark 6 0");
+	check("guarda: tira a marca a mao", !midgard::item_kafra(sd->inventory.u.items_inventory[6].unique_id) && said("ok|[5]"));
+	midgard::item_guard_ui(0, sd, "55 mark 11 1");
+	check("guarda: so equipamento recebe a marca", said("err|"));
+	midgard::item_guard_ui(0, sd, "56 mark 5 0");
 	for (int32 i = 5; i <= 7; ++i)
 		put(i, 0, 0, 0);
 	cmd("43 auto del 1201");

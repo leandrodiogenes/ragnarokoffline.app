@@ -4,7 +4,7 @@
  * nome do item (so icone) e emoldura os icones, igual ao inventario. */
 
 #EquipmentV4 {
-	width: 280px !important;
+	width: 340px !important;
 	background: #e9ecf2 !important;
 	border: 1px solid #9aa5b8 !important;
 	border-radius: 10px !important;
@@ -87,53 +87,97 @@
 #EquipmentV4 .item span,
 #EquipmentV4 .item a { display: none !important; }
 
-/* Moldura SO nos slots laterais (col1/col3), NAO no ammo/boneco (col2), e SEM
- * forcar altura de linha, pra nao estourar a altura da janela. */
-#EquipmentV4 .col1 .item button,
-#EquipmentV4 .col3 .item button {
+/* Slot igual ao da Mochila (36px, emoldurado), nos laterais e no ammo. O ItemBadges poe o botao
+ * dentro de <ins class="ib-under">: a moldura e os selos ("+N", bolinhas de afixo, marca de status)
+ * ficam no invólucro e o botao fica so com o icone de 24px, transparente, por cima da marca. */
+#EquipmentV4 :is(.col1, .col3, .ammo) .item ins.ib-under {
+	display: block !important;
 	float: none !important;
-	width: 28px !important;
-	height: 28px !important;
+	width: 36px !important;
+	height: 36px !important;
 	margin: 1px !important;
-	background-size: 24px 24px !important;
-	background-position: center !important;
 	border: 1px solid #b7c0d0 !important;
 	border-radius: 5px !important;
-	background-color: #fff !important;
+	background: linear-gradient(#ffffff, #e9eef6) !important;
 	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1) !important;
 	box-sizing: border-box !important;
 }
-#EquipmentV4 .col1 .item button:hover,
-#EquipmentV4 .col3 .item button:hover { border-color: #5f84c8 !important; }
+#EquipmentV4 :is(.col1, .col3, .ammo) .item:hover ins.ib-under {
+	border-color: #5f84c8 !important;
+	box-shadow: inset 0 0 0 1px #bcd3f5, 0 2px 6px rgba(40, 70, 140, .28) !important;
+}
+/* icone no mesmo lugar da Mochila (InventoryV3: top 2px, left 5px), longe das bolinhas */
+#EquipmentV4 :is(.col1, .col3, .ammo) .item button {
+	position: absolute !important;
+	top: 2px !important;
+	left: 5px !important;
+	float: none !important;
+	width: 24px !important;
+	height: 24px !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	background-size: 24px 24px !important;
+	background-position: center !important;
+	background-color: transparent !important;
+	border: none !important;
+	box-shadow: none !important;
+}
+/* o tema esconde todo span do slot (nome); as bolinhas de afixo do ItemBadges voltam */
+#EquipmentV4 .item span.ib-aff { display: flex !important; width: auto !important; height: auto !important; }
 /* slots encostados no boneco (centro) */
 #EquipmentV4 .col1 .item { float: right !important; margin-right: 8px !important; }
 #EquipmentV4 .col3 .item { float: left !important; margin-left: 8px !important; }
 
-/* Ammo (flecha): mesmo slot emoldurado dos outros, mas CENTRALIZADO abaixo do
- * boneco (entre os dois slots de acessorio), em vez de sobre o boneco. */
-#EquipmentV4 .ammo {
-	top: auto !important;
-	bottom: 2px !important;
-	left: 50% !important;
-	transform: translateX(-50%) !important;
-}
-#EquipmentV4 .ammo .item button {
-	float: none !important;
-	width: 28px !important;
-	height: 28px !important;
-	margin: 0 auto !important;
-	background-size: 24px 24px !important;
-	background-position: center !important;
-	border: 1px solid #b7c0d0 !important;
-	border-radius: 5px !important;
-	background-color: #fff !important;
-	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1) !important;
+/* ── Layout (#289): 5 slots de cada lado, boneco num painel no meio, municao embaixo dele ── */
+#EquipmentV4 .titlebar,
+#EquipmentV4 .tab-manager { width: auto !important; }
+#EquipmentV4 table.content {
+	display: table !important;
+	table-layout: fixed !important;
+	width: 100% !important;
+	height: auto !important;
+	padding: 6px 6px 4px !important;
 	box-sizing: border-box !important;
+	border-spacing: 0 !important;
 }
-#EquipmentV4 .ammo .item button:hover { border-color: #5f84c8 !important; }
-
-/* Altura: a janela abraca o conteudo (tira o espaco morto embaixo). */
-#EquipmentV4 table.content { height: auto !important; }
+#EquipmentV4 table.content.hide { display: none !important; }
+#EquipmentV4 td.col1,
+#EquipmentV4 td.col3 {
+	width: 46px !important;
+	min-width: 0 !important;
+	height: 44px !important;
+	padding: 0 !important;
+	vertical-align: middle !important;
+	background-image: none !important;
+}
+#EquipmentV4 .col1 .item { float: right !important; margin: 0 4px 0 0 !important; padding: 0 !important; }
+#EquipmentV4 .col3 .item { float: left !important; margin: 0 0 0 4px !important; padding: 0 !important; }
+/* painel do boneco: canvas de 160x180 (equipment.py), sem cortar asas e costumes */
+#EquipmentV4 .col2.ammo_container {
+	position: relative !important;
+	display: flex !important;
+	flex-direction: column !important;
+	align-items: center !important;
+	justify-content: flex-end !important;
+	gap: 2px !important;
+	height: 220px !important;
+	margin: 0 6px !important;
+	border: 1px solid #cfd6e2 !important;
+	border-radius: 8px !important;
+	background: radial-gradient(ellipse at 50% 62%, #ffffff 0, #f3f6fb 45%, #e2e8f2 100%) !important;
+	overflow: hidden !important;
+}
+#EquipmentV4 .col2.ammo_container canvas { display: block !important; flex: none !important; order: 1 !important; }
+/* Municao (flecha): mesmo slot dos outros, embaixo do boneco */
+#EquipmentV4 .ammo {
+	position: static !important;
+	order: 2 !important;
+	transform: none !important;
+	min-height: 0 !important;
+	margin-bottom: 3px !important;
+}
+#EquipmentV4 .ammo:empty { display: none !important; }
+#EquipmentV4 .ammo .item ins.ib-under { margin: 0 auto !important; }
 #EquipmentV4 .panel,
 #EquipmentV4 .panel.has-attachment-controls { height: auto !important; }
 
@@ -156,3 +200,8 @@
 #EquipmentV4 .footer .remove_equip:hover { background: #fff !important; }
 #EquipmentV4 .footer .switch_equip::after { content: '\21C4 Trocar' !important; }
 #EquipmentV4 .footer .remove_equip::after { content: '\2715 Tirar' !important; }
+
+/* Abas na largura toda; Montaria/Carrinho centralizados embaixo dos slots (#289) */
+#EquipmentV4 .tab-manager .tab { flex: 1 1 0 !important; max-width: none !important; }
+#EquipmentV4 .mount-control { left: 50% !important; transform: translateX(calc(-100% - 8px)) !important; }
+#EquipmentV4 .cart-control { left: 50% !important; transform: translateX(8px) !important; }

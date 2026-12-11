@@ -116,6 +116,9 @@ const CSS = `
 .ib-host { position: relative; }
 /* marca de status (#287): z-index -1 num contexto isolado = acima do fundo do slot e abaixo de todo o resto */
 .ib-flagged { isolation: isolate; }
+/* Mochila/Kafra: o brilho de "item novo" (.new_item, 32px, posicionado) cobriria a marca. Ali o ícone tem z-index 2:
+   a marca sobe para 1, acima do brilho e ainda abaixo do ícone, da quantidade e dos selos. */
+.ib-flagged:has(> .new_item) > i.ib-flag { z-index: 1; }
 ins.ib-under { position: relative; display: inline-block; text-decoration: none; line-height: 0; vertical-align: top; }
 ins.ib-under > button { position: relative; z-index: 1; }
 i.ib-flag {
@@ -158,7 +161,6 @@ span.ib-aff > i.t2 { background: var(--affix-t2); }
 span.ib-aff > i.t3 { background: var(--affix-t3); }
 span.ib-aff > i.t4 { background: var(--affix-t4); }
 /* 5 bolinhas = 30px: cabem no slot de 36px; no botão do Equipamento (28px) encolhem */
-button > span.ib-aff { transform: scale(.8); transform-origin: left bottom; }
 `;
 
 function ensureStyle(el, tries = 0) {
@@ -180,11 +182,14 @@ function ensureStyle(el, tries = 0) {
 /** Selos de um slot. `item` pode ser null (slot vazio: limpa). */
 export function decorate(el, item) {
 	if (!el) return;
+	// Equipamento: o ícone é o fundo do <button>. Tudo (marca, "+N", bolinhas, "▼") vai no invólucro, que
+	// a janela emoldura como o slot da Mochila; o botão fica só com o ícone, por cima da marca.
+	if (el.tagName === 'BUTTON') el = flagHost(el, true) || el;
 	ensureStyle(el);
 	el.__ibItem = item;
 	if (item) live.add(el); else live.delete(el);
 	if (live.size > 4000) for (const old of live) if (!old.isConnected) live.delete(old);
-	const flagged = paintFlag(el, item) && el.tagName !== 'BUTTON';   // no botão a marca está no invólucro
+	const flagged = paintFlag(el, item);
 	const nostack = !!item && !stackable(item);
 	el.classList.toggle('ib-nostack', nostack);
 	// inline !important: os temas das janelas estilizam .amount com !important
@@ -221,8 +226,8 @@ export function decorate(el, item) {
 			dots.replaceChildren(...tiers.map(t => { const d = document.createElement('i'); d.className = `t${t}`; return d; }));
 		}
 	}
-	// grade (o botão do Equipamento já tem a nativa)
-	const level = el.tagName === 'BUTTON' ? 0 : Math.max(0, Math.min(4, Number(item?.enchantgrade) || 0));
+	// grade (no Equipamento a nativa fica dentro do botão)
+	const level = el.classList.contains('ib-under') ? 0 : Math.max(0, Math.min(4, Number(item?.enchantgrade) || 0));
 	let grade = el.querySelector(':scope > i.ib-grade');
 	if (!level) grade?.remove();
 	else {
@@ -239,9 +244,9 @@ export function decorate(el, item) {
 			});
 		}
 	}
-	// nível reduzido (#248); os 28px do botão do Equipamento não comportam
+	// nível reduzido (#248); no Equipamento também (slot de 36px desde a padronização)
 	const meta = globalThis.__itemMeta;
-	const lv = item && el.tagName !== 'BUTTON' && meta?.levelReduction(item) > 0 ? meta.requiredLevel(item) : 0;
+	const lv = item && meta?.levelReduction(item) > 0 ? meta.requiredLevel(item) : 0;
 	let low = el.querySelector(':scope > i.ib-lv');
 	if (!lv) low?.remove();
 	else {

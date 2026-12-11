@@ -42,7 +42,7 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, view: 'list', cat: '' }, 1.0);
-const GUARD_TEXT = { kafra: 'passou pela Kafra', affix: 'afixo protegido' };
+const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', affix: 'afixo protegido' };
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
@@ -313,7 +313,7 @@ function ruleStock(rule) {
 			ready += row.count - hold;
 		} else if (touched.has(row.index)) skip('já alterado na Oficina', 1);
 		else if (row.item.RefiningLevel) skip('refinado', 1);
-		else if (row.guard) skip(row.guard === 'kafra' ? 'protegido: saiu da Kafra' : 'protegido: afixo', 1);
+		else if (row.guard) skip(row.guard === 'kafra' ? 'protegido: marcado' : 'protegido: afixo', 1);
 		else if (row.item.IsDamaged) skip('quebrado', 1);
 		else if (!affixOk(rule, row.item)) skip(!rule.affix ? 'com afixo' : `com afixo ${tiers.includes(4) ? 'épico' : tiers.includes(3) ? 'raro' : 'desconhecido'}`, 1);
 		else ready++;
