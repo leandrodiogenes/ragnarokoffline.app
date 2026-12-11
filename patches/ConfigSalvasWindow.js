@@ -1,7 +1,8 @@
 /**
  * Configurações salvas (#277): cópias das configurações deste client (posição das janelas, atalhos, gráficos...)
  * guardadas pelo launcher no PC do servidor. Regras e transporte: Plugins/Ragnarok/ConfigStore.mjs.
- * Abre pelo menu Esc, pelo atalho gravado na janela (também na tela de login) e sozinha num client novo (#276).
+ * Abre pelo menu Esc, pelo atalho gravado na janela (também na seleção de personagem) e sozinha num client novo (#276),
+ * na seleção de personagem: no login ela sumiria (com o login lembrado a tela passa direto e a troca fecha as janelas).
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
@@ -124,7 +125,7 @@ function askRestore(copy, version) {
 		return box;
 	});
 	if (other) nodes.push(el('p', 'warn', `Esta cópia é de uma tela ${screenText(copy.tela)}; esta tem ${screenText(here)}. As janelas podem ficar fora do lugar, por isso vêm desmarcadas.`));
-	nodes.push(el('p', '', `O jogo recarrega e volta para o login.${ConfigStore.device().fresh ? '' : ' As configurações de agora ficam guardadas em "Versões anteriores" deste client.'}`));
+	nodes.push(el('p', '', `O jogo recarrega e volta para o login (com o login lembrado, entra sozinho).${ConfigStore.device().fresh ? '' : ' As configurações de agora ficam guardadas em "Versões anteriores" deste client.'}`));
 	dialog('Recuperar configurações', nodes, [button('Cancelar', closeDialog), button('Recuperar e recarregar', () => {
 		const groups = checks.filter(c => c.checked).map(c => c.value);
 		if (!groups.length) return;
@@ -252,18 +253,18 @@ document.addEventListener('keydown', event => {
 }, true);
 
 // ---------------------------------------------------------------- client novo (#276)
-// Espera a tela de login aparecer; sem cópia nenhuma no servidor, começa do zero em silêncio.
+// Espera a seleção de personagem (ou o mapa); sem cópia nenhuma no servidor, começa do zero em silêncio.
 async function offer() {
 	if (!ConfigStore.device().fresh || !ConfigStore.available()) return;
-	const ready = () => Object.values(UIManager.components).some(c => c.__active && (/^WinLogin/.test(c.name) || c.name === 'Escape'));
-	for (let i = 0; i < 240 && !ready(); i++) await new Promise(done => setTimeout(done, 500));
+	const ready = () => Object.values(UIManager.components).some(c => c.__active && (/^CharSelect/.test(c.name) || c.name === 'Escape'));
+	while (!ready()) await new Promise(done => setTimeout(done, 500));   // espera o tempo que o jogador levar para logar
 	let found;
 	try { found = await ConfigStore.list(); } catch { return; }   // launcher fechado: pergunta na próxima vez
 	if (!ConfigStore.device().fresh) return;
 	if (!found.length) { ConfigStore.dismissFresh(); return; }
 	copies = found;
 	win.open();
-	// Acima da janela de login (centralizada) e na frente dela; essa posição não é lembrada.
+	// No alto, longe da lista de personagens (centralizada); essa posição não é lembrada.
 	offered = true;
 	win._host.style.top = '12px';
 	setTimeout(() => { if (win.__active) win.focus(); }, 800);
