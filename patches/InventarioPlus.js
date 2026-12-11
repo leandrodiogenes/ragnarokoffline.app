@@ -42,6 +42,7 @@ import KafraLote from 'UI/Components/KafraLote/KafraLote.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import Session from 'Engine/SessionStorage.js';
+import ClientData from 'Plugins/Ragnarok/ClientData.mjs';
 
 // Uso, Agrupar, faixas e filtros avançados moraram aqui até a #208; agora são o
 // ItemGrid (padrão único das grades). Ficam só os nomes que os ganchos do
@@ -207,7 +208,29 @@ function area() {
 	return areaPref;
 }
 let areaSaveT = 0;
-const areaSave = () => { clearTimeout(areaSaveT); areaSaveT = setTimeout(() => { try { area().save(); } catch (_e) {} }, 300); };
+const areaSave = () => { clearTimeout(areaSaveT); areaSaveT = setTimeout(() => { try { area().save(); ClientData.touch('area'); } catch (_e) {} }, 300); };
+// #280: o painel no banco, por personagem. Chaves: show, cols, rows e c<posição> = assinatura do item.
+ClientData.bind('area', {
+	owner: () => Number(Session.GID) || 0,
+	read() {
+		const a = area(), cells = Object.keys(a.cells).filter(k => a.cells[k]);
+		const out = {};
+		if (!cells.length && a.show && a.cols === 4 && a.rows === 6) return out;   // nunca usado: nada a guardar
+		out.show = a.show ? '1' : '0'; out.cols = String(a.cols); out.rows = String(a.rows);
+		for (const k of cells) out[`c${k}`] = ClientData.pack(a.cells[k]);
+		return out;
+	},
+	apply(data) {
+		const a = area(), num = (v, d) => Math.min(AREA_MAX, Math.max(AREA_MIN, parseInt(v, 10) || d));
+		a.show = data.show !== '0';
+		a.cols = num(data.cols, 4);
+		a.rows = num(data.rows, 6);
+		a.cells = {};
+		for (const key of Object.keys(data)) if (/^c\d+$/.test(key)) a.cells[key.slice(1)] = ClientData.unpack(data[key]);
+		areaSave();
+		renderArea();
+	},
+});
 const sigOf = item => globalThis.__itemMarks?.signature?.(item) || String(item.ITID);
 
 /** assinatura -> { item, count } com o que está na mochila agora (sem os vestidos). */

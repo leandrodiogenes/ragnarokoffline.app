@@ -7,7 +7,8 @@
  *   Alt+Shift+clique esquerdo  = lixo/tira do lixo (entra no "Marcar lixo" da loja)
  * Trava e lixo se excluem (marcar um tira o outro).
  *
- * Guardado no client, por personagem (Preferences `ItemMarks_<GID>`):
+ * Guardado no servidor, por personagem (#279: ClientData, espaço `marks`, chaves `l:<assinatura>` e
+ * `t:<assinatura>`), com cópia local em Preferences `ItemMarks_<GID>`:
  *   { lock: { <assinatura>: n }, trash: { <assinatura>: n } }
  * O client não recebe o id único do item (o servidor tem `unique_id`, mas nem
  * o pacote nem o getinventorylist deste rAthena o expõem), então a marca usa a
@@ -30,6 +31,7 @@ import Session from 'Engine/SessionStorage.js';
 import DB from 'DB/DBManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
+import ClientData from 'Plugins/Ragnarok/ClientData.mjs';
 
 const ALL = -1;
 const KINDS = ['lock', 'trash'];
@@ -59,8 +61,33 @@ function store() {
 
 function save() {
 	store().save?.();
+	ClientData.touch('marks');
 	listeners.forEach(fn => { try { fn(); } catch (e) { console.error('[ItemMarks]', e); } });
 }
+
+// #279: as marcas no banco, para valerem em qualquer navegador.
+ClientData.bind('marks', {
+	owner: () => Number(Session.GID) || 0,
+	read() {
+		const p = store(), out = {};
+		for (const [kind, letter] of [['lock', 'l'], ['trash', 't']])
+			for (const sig of Object.keys(p[kind])) out[`${letter}:${ClientData.pack(sig).replace(/%3A/g, ':').replace(/%2F/g, '/')}`] = String(p[kind][sig]);
+		return out;
+	},
+	apply(data) {
+		const p = store();
+		p.lock = {}; p.trash = {};
+		for (const key of Object.keys(data)) {
+			const n = parseInt(data[key], 10), kind = key[0] === 'l' ? 'lock' : 'trash';
+			if (n === ALL || n > 0) p[kind][ClientData.unpack(key.slice(2))] = n;
+		}
+		picked = { lock: new Map(), trash: new Map() };
+		save();
+		try { const root = Inventory.getUI?.()?.getRoot?.(); if (root) paintAll(root, i => Inventory.getItemByIndex(i)); } catch (e) { /* mochila ainda não montada */ }
+	},
+});
+/** As travas deste personagem já vieram do servidor? (o Auto Sell espera) */
+export const ready = () => ClientData.ready('marks');
 
 // Tipos com instância própria (refino, cartas/encantos, runas, quebra...):
 // armadura 4, arma 5, armadura de pet 8, shadow 12.
@@ -428,6 +455,6 @@ ${p}.content .item.mk-trash { border-color: #d77a6e !important; box-shadow: inse
 export const CSS = css('');
 export const ICONS = { lock: LOCK_SVG, trash: TRASH_SVG };
 
-const ItemMarks = { signature, get, isLocked, isTrash, refuse, followLock, lockedIds, autoSellLocks, toggleLock, toggleTrash, onChange, paint, paintAll, CSS, ICONS };
+const ItemMarks = { signature, get, isLocked, isTrash, refuse, followLock, lockedIds, autoSellLocks, toggleLock, toggleTrash, onChange, ready, paint, paintAll, CSS, ICONS };
 globalThis.__itemMarks = ItemMarks;
 export default ItemMarks;

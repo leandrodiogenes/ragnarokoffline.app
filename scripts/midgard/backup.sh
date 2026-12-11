@@ -85,8 +85,11 @@ cmd_snapshot() {
   gzip -9 "$dir/db-hot.sql"
 
   # Estado do app que não está no banco. modbuild/ e conf/ são regenerados a cada start.
+  # client-configs: cópias das configurações do client (#282); só existe depois da primeira cópia.
+  local configs=""
+  [ -d "$APPDATA_DIR/state/client-configs" ] && configs="client-configs"
   ( cd "$APPDATA_DIR/state" && tar -czf "$dir/state.tar.gz" \
-      mods mod-settings.json settings.json image-bundle.id modmaps.txt 2>/dev/null ) \
+      mods mod-settings.json settings.json image-bundle.id modmaps.txt $configs 2>/dev/null ) \
     || die "falha ao empacotar state/"
   if [ "$with_image" = 1 ]; then
     cp "$APPDATA_DIR/runtime/dist/images.tar.gz" "$dir/images.tar.gz"

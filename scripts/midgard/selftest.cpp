@@ -32,6 +32,7 @@
 #include "caixa.hpp"
 #include "cards.hpp"
 #include "attributes.hpp"
+#include "client_data.hpp"
 #include "compendium.hpp"
 #include "forge.hpp"
 #include "legacy.hpp"
@@ -1065,6 +1066,36 @@ void midgard_selftest() {
 	check("quests: ponto fora do mapa recusado", has("err|Destino"));
 	quest("304 go naoexiste 10 10");
 	check("quests: mapa desconhecido recusado", has("err|Destino"));
+	// ---- Dados do client (#279, #280)
+	auto cdata = [](const std::string& s) { midgard::client_data_ui(0, sd, s.c_str()); };
+	auto cdata_said = [](const char* text) { return midgard::ui_last_reply == text; };
+	cdata("400 get marks");
+	check("dados do client: comeca vazio", cdata_said("ok|{}"));
+	cdata("401 set marks l:1750 -1 l:e:20991:13:0.0.0.59905::1.0.0.0.0 1 t:501 -1");
+	check("dados do client: grava varios pares", cdata_said("ok|1"));
+	cdata("402 get marks");
+	check("dados do client: le de volta", cdata_said("ok|{\"l:1750\":\"-1\",\"l:e:20991:13:0.0.0.59905::1.0.0.0.0\":\"1\",\"t:501\":\"-1\"}"));
+	cdata("403 set marks l:1750 2");
+	cdata("404 del marks t:501 l:nada");
+	cdata("405 get marks");
+	check("dados do client: troca e apaga", has("\"l:1750\":\"2\"") && !has("t:501"));
+	cdata("406 get area");
+	check("dados do client: espacos separados", cdata_said("ok|{}"));
+	cdata("407 set marks l:'x 1");
+	check("dados do client: aspas recusadas", has("err|"));
+	cdata("408 set marks l:1750");
+	check("dados do client: par incompleto recusado", has("err|"));
+	cdata("409 set outro a 1");
+	check("dados do client: espaco desconhecido recusado", has("err|Espa"));
+	cdata("410 set marks " + std::string(161, 'a') + " 1");
+	check("dados do client: chave grande recusada", has("err|"));
+	cdata("411 set pages list 1,2,4 p2 T1%20-%201%E2%80%9330");
+	sd->status.char_id = 150998;
+	cdata("412 get pages");
+	check("dados do client: paginas sao da conta", has("\"list\":\"1,2,4\"") && has("T1%20-%201%E2%80%9330"));
+	cdata("413 get marks");
+	check("dados do client: travas sao do personagem", cdata_said("ok|{}"));
+	sd->status.char_id = 150999;
 	// ---- Álbum de Cartas (DEC-29)
 	auto alb = [](const std::string& s) { midgard::album_ui(0, sd, s.c_str()); };
 	alb("320 cat");

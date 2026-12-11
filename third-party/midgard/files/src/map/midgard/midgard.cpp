@@ -398,6 +398,18 @@ const std::vector<s_step>& core_steps() {
 			" KEY `account_id` (`account_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		} },
+		// Dados que moravam só no navegador (#279, #280): chave e valor, protocolo em client_data.hpp. scope 1 = conta, 2 = personagem.
+		{ 21, "dados do client", {
+			"CREATE TABLE IF NOT EXISTS `midgard_client_data` ("
+			" `scope` tinyint unsigned NOT NULL,"
+			" `owner` int unsigned NOT NULL,"
+			" `space` varchar(16) NOT NULL,"
+			" `k` varchar(160) NOT NULL,"
+			" `v` varchar(200) NOT NULL,"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`scope`, `owner`, `space`, `k`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -943,7 +955,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

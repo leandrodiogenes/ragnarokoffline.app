@@ -68,7 +68,7 @@ WarehouseManager.init = function () {
 	content = initContent(null, {
 		ui: { window: () => ({ body: this.getRoot().querySelector('.wm-content'), isOpen: () => this.__active }) },
 		items: { get: item, search: searchItems, icon: itemIcon },
-		preferences: { get: (key, fallback) => prefs[key] ?? fallback, set: (key, value) => { prefs[key] = value; } },
+		preferences: { get: (key, fallback) => prefs[key] ?? fallback, set: (key, value) => { prefs[key] = value; prefs.save(); } },
 		server: { request: serverRequest },
 		store: { get: rulesFromServer }
 	});
@@ -76,7 +76,10 @@ WarehouseManager.init = function () {
 WarehouseManager.open = function () { keepOpen = true; if (!this.__active) this.append(); content?.refreshWindow(); };
 WarehouseManager.close = function () { keepOpen = false; this.remove(); };
 WarehouseManager.onAppend = function () { content?.onMapEnter(); };
-WarehouseManager.onRemove = function () { content?.onMapLeave(); };
+WarehouseManager.onRemove = function () {
+	content?.onMapLeave();
+	position.x = this._host.offsetLeft; position.y = this._host.offsetTop; position.save();
+};
 WarehouseManager.onKeyDown = function (event) { if (event.key === 'Escape') { this.close(); return false; } return true; };
 
 const iconCss = ':host { right: 351px; top: 69px; width: 48px; height: 48px; z-index: 60; } #WarehouseManagerIcon button { width: 43px; height: 43px; padding: 0; border: 1px solid #b89149; border-radius: 8px; background: linear-gradient(#61533b,#252b32); color: #ffe3a3; cursor: pointer; box-shadow: 0 2px 6px #0008; display: flex; align-items: center; justify-content: center; } #WarehouseManagerIcon button:hover { border-color: #ffe1a0; background: linear-gradient(#7a6a4b,#2e353d); } #WarehouseManagerIcon svg { width: 30px; height: 30px; pointer-events: none; filter: drop-shadow(0 1px 1px #000); }';

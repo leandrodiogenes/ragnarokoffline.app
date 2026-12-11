@@ -307,6 +307,7 @@ async function syncLocks() {
 
 async function tick() {
 	if (!ask || ticking || busy || !Session.Entity) return;
+	if (!ItemMarks.ready()) return;   // #279: sem as travas do servidor, venderia item travado
 	ticking = true;
 	try {
 		checkCharacter();

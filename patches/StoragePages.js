@@ -10,7 +10,7 @@
  * invType 2, "Storage" = 1, "Storage N" = N), que o servidor manda logo antes dos itens e da
  * contagem — assim a contagem nunca cai na página errada. Se a janela ainda está aberta nesse
  * momento, o engine fecha antes (não mistura itens). Sem esse pacote, ao abrir: página pedida
- * pelo clique, senão 1. Eventos recentes ficam em localStorage 'StoragePagesDebug'.
+ * pelo clique, senão 1. Eventos recentes ficam em globalThis.__storagePagesLog (memória).
  *
  * Aba lembrada por página (#232): `meta[página].tab` = última aba CLICADA nela; nunca clicada =
  * Itens (0). Passar pela página sem clicar (índice, mover itens) não muda nada.
@@ -42,17 +42,52 @@ import { runNow } from 'UI/Components/AutoSellWindow/AutoStorePane.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import InputBox from 'UI/Components/InputBox/InputBox.js';
 import Session from 'Engine/SessionStorage.js';
+import ClientData from 'Plugins/Ragnarok/ClientData.mjs';
 
 export const MAX_PAGES = 20;
 const MIN_SLOTS = 100, MAX_SLOTS = 5000; // limites do @kafraslots (servidor: inventario/kafra.cpp e MAX_STORAGE)
 const COLORS = ['#2f66c8', '#2e9b6a', '#c8792f', '#a24fc4', '#c83f5b', '#3a9fb0', '#7d8a2e', '#6b7385'];
 
-export function installPages(Component) {
-	const pref = Preferences.get('StoragePages', { list: [1, 2, 3, 4], meta: {}, folded: false }, 1.0);
-	if (!Array.isArray(pref.list) || !pref.list.length) pref.list = [1];
-	if (!pref.meta || typeof pref.meta !== 'object') pref.meta = {};
-	if (pref.list.indexOf(1) === -1) pref.list.unshift(1);
+// Um só para todas as versões da janela (a V0 e a V3 são criadas juntas).
+const pref = Preferences.get('StoragePages', { list: [1, 2, 3, 4], meta: {}, folded: false }, 1.0);
+if (!Array.isArray(pref.list) || !pref.list.length) pref.list = [1];
+if (!pref.meta || typeof pref.meta !== 'object') pref.meta = {};
+if (pref.list.indexOf(1) === -1) pref.list.unshift(1);
+const views = [];   // redesenho de cada janela
 
+// #280: as páginas no banco, por conta. Vagas usadas, última página e barra recolhida ficam locais.
+// Chaves: list = ordem; p<N>.name|icon|color|tab.
+const FIELDS = ['name', 'icon', 'color', 'tab'];
+ClientData.bind('pages', {
+	owner: () => Number(Session.AID) || 0,
+	read() {
+		const out = {};
+		for (const id of Object.keys(pref.meta)) for (const f of FIELDS) {
+			const v = pref.meta[id]?.[f];
+			if (v === undefined || v === null || v === '') continue;
+			const text = ClientData.pack(v);
+			if (text.length <= 190) out[`p${id}.${f}`] = text;
+		}
+		const order = pref.list.join(',');
+		if (Object.keys(out).length || order !== '1,2,3,4') out.list = order;   // nunca mexeu: nada a guardar
+		return out;
+	},
+	apply(data) {
+		const ids = String(data.list || '').split(',').map(Number).filter((n, i, all) => n >= 1 && n <= MAX_PAGES && all.indexOf(n) === i);
+		if (ids.length) pref.list.splice(0, pref.list.length, ...(ids.includes(1) ? ids : [1, ...ids]));
+		for (const id of Object.keys(pref.meta)) for (const f of FIELDS) delete pref.meta[id][f];
+		for (const key of Object.keys(data)) {
+			const m = /^p(\d+)\.(name|icon|color|tab)$/.exec(key);
+			if (!m) continue;
+			const text = ClientData.unpack(data[key]), page = pref.meta[m[1]] || (pref.meta[m[1]] = {});
+			page[m[2]] = m[2] === 'icon' || m[2] === 'tab' ? Number(text) || 0 : text;
+		}
+		try { pref.save(); } catch (_e) { /* cheio */ }
+		views.forEach(draw => { try { draw(); } catch (_e) { /* janela ainda não montada */ } });
+	},
+});
+
+export function installPages(Component) {
 	let root = null, side = null, list = null, menu = null, picker = null;
 	let cur = 1, pending = 0, listName = null, switchAt = 0, editing = 0, saveT = 0;
 	const iconCache = {};
@@ -60,7 +95,7 @@ export function installPages(Component) {
 	const meta = id => pref.meta[id] || (pref.meta[id] = {});
 	const nameOf = id => meta(id).name || `Storage ${id}`;
 	const colorOf = id => meta(id).color || COLORS[(id - 1) % COLORS.length];
-	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { pref.save(); } catch (_e) {} }, 300); };
+	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { pref.save(); ClientData.touch('pages'); } catch (_e) {} }, 300); };
 	const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 	const scale = () => Component.scale || 1;
 	// teclado digitado aqui nao pode virar atalho do jogo; clique nao pode arrastar a janela
@@ -431,13 +466,14 @@ export function installPages(Component) {
 		render();
 	};
 
-	// Diagnostico: ultimos eventos em localStorage 'StoragePagesDebug' (lido do disco do app).
-	const dbg = [];
+	views.push(() => { render(); setTitle(); });
+
+	// Diagnostico: ultimos eventos em globalThis.__storagePagesLog (so na memoria; #281).
+	const dbg = globalThis.__storagePagesLog = [];
 	function trace(ev, extra) {
 		try {
 			dbg.push([Date.now() % 1e7, ev, cur, pending, listName, extra === undefined ? '' : extra]);
 			if (dbg.length > 120) dbg.splice(0, dbg.length - 120);
-			localStorage.setItem('StoragePagesDebug', JSON.stringify(dbg));
 		} catch (_e) {}
 	}
 	Component.stTrace = trace;

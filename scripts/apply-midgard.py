@@ -164,6 +164,17 @@ ACMD_FUNC(albui)
 }
 ''')
 
+# @cdata: travas, painel Organizar e páginas da Kafra guardados pelo client (#279, #280).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(cdata)', 'ACMD_DEF(cdata), // Midgard: dados do client')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_cdata', '''
+/* @cdata -- dados do client no banco. Marker: atcommand_midgard_cdata */
+#include "../map/midgard/client_data.hpp"
+ACMD_FUNC(cdata)
+{
+	return midgard::client_data_ui(fd, sd, message);
+}
+''')
+
 # @bossui: ponte da Bossnia nativa.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(bossui)', 'ACMD_DEF(bossui), // Midgard: Bossnia')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_bossui', '''
