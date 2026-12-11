@@ -164,6 +164,7 @@ function blocked() {
 	if (size() < 1) return 'Todos os MVPs desta escolha já saíram hoje.';
 	return '';
 }
+let pickKey = '';
 function drawPick() {
 	// Com busca, o Alvo escolhido procura nas duas partes.
 	const q = fold($('.bn-search').value.trim()), both = mode === 1 && !!q, pickSpecial = mode === 1 && (special || both);
@@ -173,6 +174,10 @@ function drawPick() {
 	root().querySelectorAll('.bn-kind button').forEach(b => b.classList.toggle('on', !both && (b.dataset.kind === 'special') === special));
 	const cells = $('.bn-pick .bn-cells');
 	cells.classList.toggle('special', pickSpecial);
+	// Mudou o filtro: volta ao topo. A barra de rolagem do client mora dentro da lista e segura a posição antiga,
+	// então uma lista mais curta ficaria fora da vista.
+	const key = [mode, special, q, race, onlyCard].join('|');
+	if (key !== pickKey) { pickKey = key; $('.bn-pick').scrollTop = 0; }
 	const list = all.filter(m => (race < 0 || m.race === race) && (!onlyCard || m.missing) && (!q || found(m, q)));
 	cells.replaceChildren(...(list.length ? list.map(m => {
 		const b = btn('', () => { target = m.id; root().querySelectorAll('.bn-pick .bn-mob').forEach(n => n.classList.toggle('on', n === b)); drawInfo(); drawGo(); }, `bn-mob${mode === 1 && m.id === target ? ' on' : ''}${m.seen ? ' off' : ''}`);

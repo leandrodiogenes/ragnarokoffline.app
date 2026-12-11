@@ -8,6 +8,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -421,6 +422,18 @@ void bestiary_final() {
 	bestiary_flush();
 	g_accounts.clear();
 	g_fights.clear();
+}
+
+bool bestiary_lists(int32 mob_id) {
+	// Montado no primeiro abate, com os NPCs já carregados. Os mapas não mudam com o servidor no ar.
+	static const std::set<uint32> listed = [] {
+		std::set<uint32> out(std::begin(SCRIPTED), std::end(SCRIPTED));
+		for (const auto& [index, mobs] : mob_spawns())
+			for (const auto& [id, count] : mobs)
+				out.insert(id);
+		return out;
+	}();
+	return listed.count(static_cast<uint32>(mob_id)) > 0;
 }
 
 bool natural_spawn(const mob_data& md) {

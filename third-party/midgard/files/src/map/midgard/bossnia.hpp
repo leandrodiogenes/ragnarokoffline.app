@@ -13,7 +13,7 @@ void bossnia_final();
 void bossnia_kill(const mob_data& md, map_session_data* sd);
 void bossnia_death(map_session_data& sd);
 bool bossnia_spawn(const mob_data& md);
-/// Da arena e do sorteio normal: vale como monstro de mapa (Bestiário). Os Especiais não.
+/// Da arena e com ficha no Bestiário: vale como monstro de mapa. As cópias de evento não têm ficha e não contam.
 bool bossnia_counts(const mob_data& md);
 std::vector<int32> bossnia_pool();
 int32 bossnia_ui(int32 fd, map_session_data* sd, const char* message);

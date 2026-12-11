@@ -437,7 +437,7 @@ void bossnia_init() {
     }
 }
 void bossnia_final() { g_instance.clear(); }
-bool bossnia_counts(const mob_data& md) { return bossnia_spawn(md) && has(pool(), md.mob_id); }
+bool bossnia_counts(const mob_data& md) { return bossnia_spawn(md) && (has(pool(), md.mob_id) || bestiary_lists(md.mob_id)); }
 std::vector<int32> bossnia_pool() { return cfg("enabled") ? pool() : std::vector<int32>{}; }
 bool bossnia_spawn(const mob_data& md) {
     if (md.m < 0 || map[md.m].instance_id <= 0) return false;

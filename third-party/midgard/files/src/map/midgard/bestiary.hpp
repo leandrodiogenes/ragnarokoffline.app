@@ -47,6 +47,8 @@ void bestiary_flush();
 void bestiary_renamed(uint32 account, const char* old_name, const char* new_name);
 /// Nasceu no mapa, e não invocado. Inclui os MVPs com respawn controlado pelo mod cacadas, que nascem por script.
 bool natural_spawn(const mob_data& md);
+/// O monstro tem ficha no Bestiário sem depender da Bossnia (nasce em mapa ou está em SCRIPTED).
+bool bestiary_lists(int32 mob_id);
 void bestiary_kill(const mob_data& md, map_session_data* sd);
 /// Toda morte de monstro passa aqui: encerra a luta do MVP (DEC-20) e, se `counts`, conta o abate.
 void bestiary_kill(const mob_data& md, map_session_data* sd, bool counts);
