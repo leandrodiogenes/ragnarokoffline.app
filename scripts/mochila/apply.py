@@ -4,11 +4,11 @@ Cada modulo expoe apply(root, rb) idempotente (guardas proprios)."""
 import sys
 from pathlib import Path
 
-import inventory, equipment, storage, tooltip, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, renomear
+import inventory, equipment, storage, tooltip, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, renomear, kafra_organizar
 
 def main():
     root, rb = Path(sys.argv[1]), Path(sys.argv[2])
-    for mod in (tooltip, inventory, equipment, storage, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, renomear):
+    for mod in (tooltip, inventory, equipment, storage, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, renomear, kafra_organizar):
         mod.apply(root, rb)
 
 if __name__ == "__main__":

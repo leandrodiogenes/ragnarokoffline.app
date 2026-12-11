@@ -658,7 +658,7 @@ function submit() {
 		return;
 	}
 	disarm();
-	const picked = rows.filter(r => r.qty > 0);
+	let picked = rows.filter(r => r.qty > 0);
 	if (!picked.length) return;
 	if (via !== 'npc') { submitPocket(picked, t); return; }
 	let pkt;
@@ -667,6 +667,12 @@ function submit() {
 		for (const r of picked) pkt.itemList.push({ index: r.index, count: r.qty });
 	} else {
 		pkt = new PACKET.CZ.PC_PURCHASE_ITEMLIST();
+		if (picked.length > SELL_CHUNK) {   // #249: o NPC encerra a venda a cada pedido; o resto fica para o próximo clique
+			say(`Venda: os primeiros ${SELL_CHUNK} itens de ${fmt(picked.length)}; marque o resto de novo e repita.`);
+			picked = picked.slice(0, SELL_CHUNK);
+			t.count = picked.reduce((n, r) => n + r.qty, 0);
+			t.total = picked.reduce((n, r) => n + r.qty * r.price, 0);
+		}
 		for (const r of picked) pkt.itemList.push({ ITID: r.item.ITID, count: r.qty });
 	}
 	pending = { mode, count: t.count, total: t.total };
@@ -678,32 +684,43 @@ function submit() {
 async function submitPocket(picked, t) {
 	const go = $('.lw-go');
 	go.disabled = true;
+/** #249: o socket do servidor derruba o jogador com pacote acima de 2 KB (4 bytes por item). */
+const SELL_CHUNK = 400;
+/** Vende um pedaço e espera o resultado: { q, z }. */
+function sellPart(part) {
+	const pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
+	pkt.itemList.push({ index: 0xFFFF, count: pocketSid + 2 });
+	for (const x of part) pkt.itemList.push({ index: x.index, count: x.qty });
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => { pocketWait = null; reject(Error('O servidor não respondeu à venda.')); }, 15000);
+		pocketWait = text => {
+			clearTimeout(timer);
+			pocketWait = null;
+			const cut = String(text).indexOf('|');
+			if (text.slice(0, cut) !== 'ok') reject(Error(text.slice(cut + 1) || 'Resposta inválida do servidor.'));
+			else resolve(JSON.parse(text.slice(cut + 1) || '0'));
+		};
+		Network.sendPacket(pkt);
+	});
+}
 	go.textContent = 'Enviando…';
-	const src = via;
+	const src = via, r = { q: 0, z: 0 };
 	try {
-		// #196: um envio só, pelo pacote nativo de venda. NÃO mandar a lista como @vendaui
-		// (chat): o rAthena descarta mensagem acima de 254 caracteres e o pedido morre em
-		// timeout (~13 itens). 1ª entrada = marca {0xFFFF, sid + 2}; o servidor confere a
-		// origem, a página e o id de cada índice contra a última `lista`.
-		const pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
-		pkt.itemList.push({ index: 0xFFFF, count: pocketSid + 2 });
-		for (const x of picked) pkt.itemList.push({ index: x.index, count: x.qty });
-		const r = await new Promise((resolve, reject) => {
-			const timer = setTimeout(() => { pocketWait = null; reject(Error('O servidor não respondeu à venda.')); }, 15000);
-			pocketWait = text => {
-				clearTimeout(timer);
-				pocketWait = null;
-				const cut = String(text).indexOf('|');
-				if (text.slice(0, cut) !== 'ok') reject(Error(text.slice(cut + 1) || 'Resposta inválida do servidor.'));
-				else resolve(JSON.parse(text.slice(cut + 1) || '0'));
-			};
-			Network.sendPacket(pkt);
-		});
+		// #196: pelo pacote nativo de venda. NÃO mandar a lista como @vendaui (chat): o rAthena
+		// descarta mensagem acima de 254 caracteres e o pedido morre em timeout (~13 itens).
+		// 1ª entrada = marca {0xFFFF, sid + 2}; o servidor confere a origem, a página e o id de
+		// cada índice contra a última `lista`. Em pedaços de SELL_CHUNK (#249): se um falhar, os
+		// anteriores já foram vendidos.
+		for (let at = 0; at < picked.length; at += SELL_CHUNK) {
+			const part = await sellPart(picked.slice(at, at + SELL_CHUNK));
+			r.q += part.q;
+			r.z += part.z;
+		}
 		say(`Vendeu ${fmt(r.q)} ${r.q === 1 ? 'item' : 'itens'} por ${fmt(r.z)} z${src === 'kafra' ? ' (da Kafra)' : ''}.`);
 	} catch (e) {
 		const what = $('.lw-sum-what');
 		if (what) { what.textContent = e.message; what.classList.add('error'); }
-		say(`Venda: ${e.message}`, true);
+		say(`Venda: ${e.message}${r.q ? ` (antes disso vendeu ${fmt(r.q)} por ${fmt(r.z)} z)` : ''}`, true);
 	}
 	// a lista do servidor muda (itens vendidos, quantidades): pede de novo
 	if (LojaWindow.__active && via === src) await LojaWindow.openPocket(src, true);

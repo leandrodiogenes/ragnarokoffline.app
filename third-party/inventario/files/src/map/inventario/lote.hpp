@@ -2,6 +2,7 @@
 // Doc: ro-source/KAFRA-PROJECT.md.
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include <common/cbasetypes.hpp>
@@ -38,6 +39,24 @@ struct LoteResultado {
 	int32 full = 0;                 // ficaram (inteiros ou em parte): destino cheio ou pilha no limite
 	int32 refused = 0;              // recusados: mudaram, equipados, não armazenáveis...
 };
+/// Um trecho: itens de uma origem para um destino (-1 = mochila, 0 = depósito principal, N = storage_N).
+struct Lote {
+	int32 src, dst;
+	bool only_existing;
+	std::vector<LotePedido> picks;  // por slot (a janela acabou de mostrar)
+	std::vector<LoteMovido> keys;   // ou pela identidade do item (amount = quanto; from = slot provável)
+};
+/// Move vários lotes em sequência; a resposta vai em @@event kafralote e o desfazer devolve todos.
+void lote_iniciar(map_session_data* sd, std::vector<Lote> lots);
+/// Carrega todos os depósitos (sem abrir janela) e entrega: page(sid) = o depósito; ou error != nullptr.
+using LotePaginas = std::function<s_storage*(int32 sid)>;
+using LoteLeitor = std::function<void(map_session_data* sd, const LotePaginas& page, const char* error)>;
+/// nullptr = começou; senão o motivo (o leitor não é chamado).
+const char* lote_ler(map_session_data* sd, LoteLeitor reader);
+bool lote_pode_guardar(map_session_data* sd, int32 idx);
+/// Depósito na tela: 0, N ou negativo (nenhum).
+int32 lote_aberta(map_session_data* sd);
+
 /// Põe até `amount` de `it` no depósito; devolve quanto coube. Cada slot tocado entra em `out`.
 int32 lote_guardar(s_storage& dst, const item& it, int32 amount, int32 from, std::vector<LoteMovido>& out);
 /// Depósito -> depósito.

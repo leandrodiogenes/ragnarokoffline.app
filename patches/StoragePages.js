@@ -214,6 +214,7 @@ export function installPages(Component) {
 		item('↑ Mover para cima', () => { pref.list.splice(ix, 1); pref.list.splice(ix - 1, 0, id); save(); render(); }, ix <= 0);
 		item('↓ Mover para baixo', () => { pref.list.splice(ix, 1); pref.list.splice(ix + 1, 0, id); save(); render(); }, ix >= pref.list.length - 1);
 		menu.appendChild(el('hr'));
+		item('O que mora aqui…', () => globalThis.__kafraOrganizar?.open({ tab: 'homes', page: id }));  // #244
 		item('Slots por depósito…', () => openSlots(e));
 		item('Ocultar página', () => { pref.list.splice(pref.list.indexOf(id), 1); save(); render(); }, id === 1 || id === cur);
 		place(menu, e.clientX, e.clientY);
@@ -538,13 +539,18 @@ export function installPages(Component) {
 	function snapshotSoon() { clearTimeout(snapT); snapT = setTimeout(snapshot, 300); }
 	/** { página: { at, items: { ITID: qtd } } } da conta logada (página aberta = ao vivo). */
 	Component.stIndex = () => { snapshot(); return accountIndex(); };
-	/** #240: um lote pôs `items` ({ITID: qtd}) na página, que não está aberta; `used` = vagas ocupadas nela. */
-	Component.stIndexAdd = (page, items, used) => {
+	/** Vagas ocupadas numa página que não está aberta (o servidor avisa depois de um lote). */
+	Component.stSetUsed = (page, used) => {
+		if (page === cur && isOpen()) return;
+		meta(page).used = used;
+		save(); render();
+	};
+	/** #240: um lote pôs `items` ({ITID: qtd}) na página. */
+	Component.stIndexAdd = (page, items) => {
 		const entry = accountIndex()[page];
 		if (entry?.items) for (const [id, n] of Object.entries(items)) entry.items[id] = (entry.items[id] || 0) + n;
 		clearTimeout(idxSaveT);
 		idxSaveT = setTimeout(() => { try { index.save(); } catch (_e) {} }, 500);
-		if (used !== undefined && page !== cur) { meta(page).used = used; save(); render(); }
 	};
 	/** Visita as páginas visíveis para atualizar o índice; volta para a página de origem. */
 	Component.stReindex = () => enqueue(async () => {

@@ -150,7 +150,7 @@ for f in "${extra[@]}"; do
 done
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
 for try in 1 2 3; do  # a leitura às vezes volta vazia
-  out="$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|kafralote|Midgard|MidgardTest|midgard_|CRASH_FRAME' | cut -c1-9000 | head -4000")"
+  out="$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' | cut -c1-9000 | head -4000")"
   [ -n "$out" ] && break
 done
 printf '%s\n' "$out" | sed 's/^/  [5] /'

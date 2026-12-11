@@ -247,6 +247,7 @@ function inventoryEntries(item) {
 			action: () => loja().receiveInventoryItemStack(item),
 		});
 	}
+	out.push(globalThis.__kafraOrganizar?.menuEntry?.(item));   // #245
 	out.push(...ruleEntries(item, 'Inventory'));
 	out.push('-');
 	if ([4, 5, 6, 12].includes(type) && reciclagem()?.openFor) {
@@ -290,6 +291,7 @@ function storageEntries(item) {
 		});
 	}
 	out.push('-');
+	out.push(globalThis.__kafraOrganizar?.menuEntry?.(item));   // #245
 	out.push(...ruleEntries(item, 'Storage'));
 	return out;
 }

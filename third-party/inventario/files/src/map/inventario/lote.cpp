@@ -5,13 +5,16 @@
 //   {origem + 1, destino}        0 = mochila; 1 = depósito principal; N + 1 = página storage_N
 //   {índice, qtd} {id & 0xFFFF, id >> 16}     um par por item; índice do cliente (mochila + 2, Kafra + 1)
 // O socket do cliente derruba pacote acima de 2 KB: a janela divide a lista em vários pacotes.
-// Resposta: @@event kafralote ok|{"n","q","fora","cheio","recusado","de","para","undo","volta","total"} ou err|<texto>.
+//   {0xFFFE, 8 | último} {plano, 0} {linha recusada, 0}...   executa a prévia do Organizar (casas.cpp)
+// Resposta: @@event kafralote ok|{"n","q","fora","cheio","recusado","de","para","undo","volta","lotes","parou"} ou err|<texto>; antes dela,
+// vagas|<página>:<ocupadas>,... dos depósitos tocados.
 //
 // O rAthena só tem UMA página extra em memória (sd->premiumStorage). Se a origem ou o destino não é o
 // depósito principal nem essa página, o lote pede a página ao char-server e a guarda num buffer próprio.
 // Com tudo em mãos, a troca acontece na memória de uma vez; grava-se o DESTINO e, só depois de o
 // char-server confirmar, a origem. Uma queda nesse meio duplica itens, nunca os perde.
 #include "lote.hpp"
+#include "casas.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -38,7 +41,7 @@ namespace inventario {
 namespace {
 
 constexpr uint16 MARK = 0xFFFE;
-constexpr int32 FLAG_LAST = 1, FLAG_EXISTING = 2, FLAG_UNDO = 4;
+constexpr int32 FLAG_LAST = 1, FLAG_EXISTING = 2, FLAG_UNDO = 4, FLAG_PLAN = 8;
 constexpr int32 BAG = -1, NONE = -2;
 constexpr int32 WAIT_FREE = 16000, WAIT_LOAD = 10000, WAIT_SAVE = 15000, STEP = 250;
 constexpr int32 RELIST = 20;  // mais que isso de item novo na página aberta: reenvia a página inteira
@@ -46,18 +49,18 @@ constexpr int32 RELIST = 20;  // mais que isso de item novo na página aberta: r
 struct Job {
 	enum e_phase { QUEUE, LOAD, SAVE } phase = QUEUE;
 	uint32 char_id = 0;
-	int32 src = NONE, dst = NONE, screen = NONE;
-	bool only_existing = false, undo = false;
-	std::vector<LotePedido> picks;   // lote
-	std::vector<item> keys;          // desfazer: o item e a quantidade
-	std::map<int32, std::unique_ptr<s_storage>> pages;  // páginas que não estavam em memória
-	int32 waiting = NONE;            // página pedida ao char-server
+	int32 screen = NONE;
+	std::vector<int32> need;                            // páginas que precisam estar em mãos
+	std::map<int32, std::unique_ptr<s_storage>> pages;  // as que não estavam em memória
+	int32 waiting = NONE;                               // página pedida ao char-server
 	t_tick since = 0;
-	LoteResultado res;
-};
-struct Undo {
-	int32 src, dst;
-	std::vector<LoteMovido> moved;
+	LoteLeitor reader;        // só ler as páginas (prévia)
+	std::vector<Lote> lots;   // ou mover, um lote por vez
+	size_t at = 0;
+	bool undo = false;
+	bool multi = false;       // vários lotes: a página aberta é reenviada só no fim
+	LoteResultado cur, total;
+	std::vector<Lote> done;   // já feitos, prontos para o desfazer
 };
 struct Draft {
 	int32 src = NONE, dst = NONE;
@@ -66,7 +69,8 @@ struct Draft {
 };
 std::unordered_map<uint32, Job> jobs;      // conta -> lote em andamento
 std::unordered_map<uint32, Draft> drafts;  // personagem -> lote chegando em vários pacotes
-std::unordered_map<uint32, Undo> undos;    // personagem -> último lote
+std::unordered_map<uint32, std::vector<Lote>> undos;  // personagem -> como voltar o último pedido
+std::unordered_map<uint32, std::set<int32>> refused;  // personagem -> linhas da prévia que ele desmarcou
 std::set<std::pair<uint32, int32>> late;   // páginas pedidas que estouraram o tempo: não podem abrir a janela
 
 void answer(map_session_data* sd, const std::string& text) {
@@ -172,10 +176,34 @@ LoteResultado bag_to_storage(map_session_data* sd, s_storage& dst, const std::ve
 	return r;
 }
 
-/// Desfazer: cada item pela identidade (o slot pode ter mudado).
-LoteResultado undo_move(map_session_data* sd, s_storage& src, s_storage* dst, const std::vector<item>& keys) {
+/// Itens da mochila pela identidade: de preferência no mesmo slot.
+std::vector<LotePedido> bag_picks(map_session_data* sd, const std::vector<LoteMovido>& keys, int32& missing) {
+	std::vector<LotePedido> out;
+	std::set<int32> used;
+	for (const LoteMovido& k : keys) {
+		auto fits = [&](int32 i) {
+			const item& it = sd->inventory.u.items_inventory[i];
+			return it.nameid == k.it.nameid && !used.count(i) && same_copy(it, k.it);
+		};
+		int32 at = k.from >= 0 && k.from < MAX_INVENTORY && fits(k.from) ? k.from : -1;
+		for (int32 i = 0; i < MAX_INVENTORY && at < 0; ++i)
+			if (fits(i))
+				at = i;
+		if (at < 0) {
+			missing++;
+			continue;
+		}
+		used.insert(at);
+		out.push_back({ at, k.it.amount, k.it.nameid });
+	}
+	return out;
+}
+
+/// Cada item pela identidade (o slot pode ter mudado): desfazer e organizar.
+LoteResultado key_move(map_session_data* sd, s_storage& src, s_storage* dst, const std::vector<LoteMovido>& keys) {
 	LoteResultado r;
-	for (const item& key : keys) {
+	for (const LoteMovido& k : keys) {
+		const item& key = k.it;
 		int32 left = key.amount, placed = 0;
 		bool full = false;
 		for (int32 i = 0; i < MAX_STORAGE && left > 0 && !full; ++i) {
@@ -214,104 +242,129 @@ LoteResultado undo_move(map_session_data* sd, s_storage& src, s_storage* dst, co
 	return r;
 }
 
-/// Atualiza a janela da Kafra aberta.
-void show(map_session_data* sd, const Job& j, const s_storage* stor) {
-	if (stor == nullptr)
+/// A página na tela.
+s_storage* screen_storage(map_session_data* sd, const Job& j) {
+	return j.screen == 0 ? &sd->storage : &sd->premiumStorage;
+}
+
+void resend(map_session_data* sd, const s_storage& stor) {
+	clif_storagelist(sd, stor.u.items_storage, ARRAYLENGTH(stor.u.items_storage), storage_getName(stor.stor_id));
+	clif_updatestorageamount(*sd, stor.amount, stor.max_amount);
+}
+
+/// Mostra o lote na janela da Kafra aberta.
+void show(map_session_data* sd, const Job& j, const Lote& l) {
+	const s_storage& stor = *screen_storage(sd, j);
+	if (l.src != j.screen && l.dst != j.screen)
 		return;
-	if (j.dst == j.screen && j.res.moved.size() > static_cast<size_t>(RELIST)) {
-		clif_storagelist(sd, stor->u.items_storage, ARRAYLENGTH(stor->u.items_storage), storage_getName(stor->stor_id));
-	} else
-		for (const LoteMovido& m : j.res.moved) {
-			if (j.src == j.screen)
-				clif_storageitemremoved(*sd, static_cast<uint16>(m.from), m.it.amount);
-			else if (j.dst == j.screen)
-				clif_storageitemadded(sd, &m.it, m.to, m.it.amount);
-		}
-	clif_updatestorageamount(*sd, stor->amount, stor->max_amount);
+	if (l.dst == j.screen && j.cur.moved.size() > static_cast<size_t>(RELIST))
+		return resend(sd, stor);
+	for (const LoteMovido& m : j.cur.moved) {
+		if (l.src == j.screen)
+			clif_storageitemremoved(*sd, static_cast<uint16>(m.from), m.it.amount);
+		else
+			clif_storageitemadded(sd, &m.it, m.to, m.it.amount);
+	}
+	clif_updatestorageamount(*sd, stor.amount, stor.max_amount);
 }
 
 void fail(map_session_data* sd, uint32 aid, const char* text) {
+	Job j = std::move(jobs[aid]);
 	jobs.erase(aid);
-	if (sd)
+	if (sd == nullptr)
+		return;
+	if (j.reader)
+		j.reader(sd, nullptr, text);
+	else
 		answer(sd, std::string("err|") + text);
 }
 
-void save_source(map_session_data* sd, const Job& j) {
-	if (j.src == BAG)
-		return;  // já foi junto (chrif_save)
-	if (j.src == 0)
-		intif_storage_save(sd, &sd->storage);
-	else if (sd->premiumStorage.stor_id == j.src && sd->premiumStorage.max_amount > 0)
-		intif_storage_save(sd, &sd->premiumStorage);
-	else if (auto hit = j.pages.find(j.src); hit != j.pages.end())
-		intif_storage_save(sd, hit->second.get());
-}
-
-/// O destino está gravado: grava a origem, guarda o desfazer e responde.
-void finish(map_session_data* sd, uint32 aid) {
+/// Fim: guarda o desfazer e responde. `stopped` = parou no meio (a Kafra mudou de página...).
+void finish(map_session_data* sd, uint32 aid, bool stopped) {
 	Job j = std::move(jobs[aid]);
 	jobs.erase(aid);
-	if (j.src == BAG)
-		chrif_save(sd, CSAVE_INVENTORY | CSAVE_CART);
-	else
-		save_source(sd, j);
-	const LoteResultado& r = j.res;
-	const bool can_undo = !j.undo && !r.moved.empty();
-	if (can_undo)
-		undos[sd->status.char_id] = { j.src, j.dst, r.moved };
-	else
-		undos.erase(sd->status.char_id);
-	const s_storage* dst = j.dst == BAG ? nullptr : page_of(sd, j, j.dst);
-	const std::string total = dst ? ",\"total\":" + std::to_string(dst->amount) : "";
-	answer(sd, "ok|{\"n\":" + std::to_string(r.items) + total + ",\"q\":" + std::to_string(r.units) + ",\"fora\":" + std::to_string(r.absent)
-		+ ",\"cheio\":" + std::to_string(r.full) + ",\"recusado\":" + std::to_string(r.refused) + ",\"de\":" + std::to_string(j.src + 1)
-		+ ",\"para\":" + std::to_string(j.dst + 1) + ",\"undo\":" + (can_undo ? "1" : "0") + ",\"volta\":" + (j.undo ? "1" : "0") + "}");
+	const bool moved = !j.done.empty();
+	if (j.multi && moved && open_sid(sd) == j.screen)
+		resend(sd, *screen_storage(sd, j));
+	const bool can_undo = moved ? !j.undo : undos.count(sd->status.char_id) > 0;
+	if (moved) {
+		if (j.undo)
+			undos.erase(sd->status.char_id);
+		else {
+			std::reverse(j.done.begin(), j.done.end());
+			undos[sd->status.char_id] = j.done;
+		}
+	}
+	std::set<int32> touched;
+	for (const Lote& l : j.done)
+		touched.insert({ l.src, l.dst });
+	std::string used;
+	for (const int32 sid : touched)
+		if (const s_storage* st = sid == BAG ? nullptr : page_of(sd, j, sid))
+			used += (used.empty() ? "vagas|" : ",") + std::to_string(sid + 1) + ":" + std::to_string(st->amount);
+	if (!used.empty())
+		answer(sd, used);
+	const LoteResultado& r = j.total;
+	const Lote& l = j.lots.front();
+	answer(sd, "ok|{\"n\":" + std::to_string(r.items) + ",\"q\":" + std::to_string(r.units)
+		+ ",\"fora\":" + std::to_string(r.absent) + ",\"cheio\":" + std::to_string(r.full) + ",\"recusado\":" + std::to_string(r.refused)
+		+ ",\"de\":" + std::to_string(l.src + 1) + ",\"para\":" + std::to_string(l.dst + 1)
+		+ ",\"undo\":" + (can_undo ? "1" : "0") + ",\"volta\":" + (j.undo ? "1" : "0") + ",\"lotes\":" + std::to_string(j.done.size())
+		+ ",\"parou\":" + (stopped ? "1" : "0") + "}");
 }
 
-/// Com as duas pontas em memória, troca tudo de uma vez e manda gravar o destino.
-void execute(map_session_data* sd, uint32 aid) {
+/// Faz o próximo lote: troca tudo na memória de uma vez e manda gravar o destino.
+void run(map_session_data* sd, uint32 aid) {
 	Job& j = jobs[aid];
-	if (open_sid(sd) != j.screen)
-		return fail(sd, aid, "A Kafra mudou de página; nada foi movido.");
-	if (const char* why = busy(sd))
-		return fail(sd, aid, why);
-	s_storage* src = j.src == BAG ? nullptr : page_of(sd, j, j.src);
-	s_storage* dst = j.dst == BAG ? nullptr : page_of(sd, j, j.dst);
-	if ((j.src != BAG && src == nullptr) || (j.dst != BAG && dst == nullptr))
-		return fail(sd, aid, "Um dos depósitos não abriu; nada foi movido.");
-
-	if (j.undo)
-		j.res = undo_move(sd, *src, dst, j.keys);
-	else if (src == nullptr)
-		j.res = bag_to_storage(sd, *dst, j.picks, j.only_existing);
-	else
-		j.res = lote_mover(*src, *dst, j.picks, j.only_existing);
-
-	if (j.res.moved.empty()) {  // nada mudou: não mexe no desfazer anterior, salvo se era ele
-		const LoteResultado r = j.res;
-		const std::string ends = ",\"de\":" + std::to_string(j.src + 1) + ",\"para\":" + std::to_string(j.dst + 1);
-		const bool undo = j.undo;
-		jobs.erase(aid);
-		answer(sd, "ok|{\"n\":0,\"q\":0,\"fora\":" + std::to_string(r.absent) + ",\"cheio\":" + std::to_string(r.full)
-			+ ",\"recusado\":" + std::to_string(r.refused) + ends + ",\"undo\":" + (undos.count(sd->status.char_id) ? "1" : "0")
-			+ ",\"volta\":" + (undo ? "1" : "0") + "}");
-		return;
+	for (; j.at < j.lots.size(); ++j.at) {
+		const Lote& l = j.lots[j.at];
+		const char* why = open_sid(sd) != j.screen ? "A Kafra mudou de página; nada foi movido." : busy(sd);
+		s_storage* src = why || l.src == BAG ? nullptr : page_of(sd, j, l.src);
+		s_storage* dst = why || l.dst == BAG ? nullptr : page_of(sd, j, l.dst);
+		if (why == nullptr && ((l.src != BAG && src == nullptr) || (l.dst != BAG && dst == nullptr)))
+			why = "Um dos depósitos não abriu; nada foi movido.";
+		if (why) {
+			if (j.done.empty())
+				return fail(sd, aid, why);
+			return finish(sd, aid, true);
+		}
+		if (src == nullptr) {
+			int32 missing = 0;
+			const std::vector<LotePedido> picks = l.keys.empty() ? l.picks : bag_picks(sd, l.keys, missing);
+			j.cur = bag_to_storage(sd, *dst, picks, l.only_existing);
+			j.cur.refused += missing;
+		} else if (!l.keys.empty())
+			j.cur = key_move(sd, *src, dst, l.keys);
+		else
+			j.cur = lote_mover(*src, *dst, l.picks, l.only_existing);
+		j.total.items += j.cur.items;
+		j.total.units += j.cur.units;
+		j.total.absent += j.cur.absent;
+		j.total.full += j.cur.full;
+		j.total.refused += j.cur.refused;
+		if (j.cur.moved.empty())
+			continue;
+		if (!j.multi)
+			show(sd, j, l);
+		j.done.push_back({ l.dst, l.src, false, {}, j.cur.moved });
+		if (dst == nullptr) {  // desfazer para a mochila: ela primeiro, o depósito depois (mesma conexão, na ordem)
+			chrif_save(sd, CSAVE_INVENTORY | CSAVE_CART);
+			intif_storage_save(sd, src);
+			continue;
+		}
+		j.phase = Job::SAVE;
+		j.since = gettick();
+		intif_storage_save(sd, dst);
+		return;  // continua em lote_gravado
 	}
-	show(sd, j, j.screen == 0 ? &sd->storage : &sd->premiumStorage);
-	if (dst == nullptr) {  // desfazer para a mochila: ela primeiro, o depósito depois (mesma conexão, na ordem)
-		chrif_save(sd, CSAVE_INVENTORY | CSAVE_CART);
-		return finish(sd, aid);
-	}
-	j.phase = Job::SAVE;
-	j.since = gettick();
-	intif_storage_save(sd, dst);
+	finish(sd, aid, false);
 }
 
-/// Pede a próxima página que falta; com todas, executa.
+/// Pede a próxima página que falta; com todas, segue.
 void advance(map_session_data* sd, uint32 aid) {
 	Job& j = jobs[aid];
-	for (const int32 sid : { j.src, j.dst }) {
-		if (sid == BAG || page_of(sd, j, sid))
+	for (const int32 sid : j.need) {
+		if (page_of(sd, j, sid))
 			continue;
 		j.phase = Job::LOAD;
 		j.waiting = sid;
@@ -320,7 +373,11 @@ void advance(map_session_data* sd, uint32 aid) {
 			fail(sd, aid, "O servidor de personagens não respondeu; nada foi movido.");
 		return;
 	}
-	execute(sd, aid);
+	if (!j.reader)
+		return run(sd, aid);
+	Job done = std::move(j);
+	jobs.erase(aid);
+	done.reader(sd, [&](int32 sid) { return page_of(sd, done, sid); }, nullptr);
 }
 
 TIMER_FUNC(lote_timer) {
@@ -331,11 +388,7 @@ TIMER_FUNC(lote_timer) {
 	Job& j = hit->second;
 	map_session_data* sd = map_id2sd(aid);
 	if (sd == nullptr || sd->status.char_id != j.char_id) {
-		ShowInfo("kafralote: AID %u saiu no meio do lote.\n", aid);
-		// saiu do jogo: o que já estava trocado foi salvo na saída (origem) e na hora (destino)
-		if (j.phase == Job::LOAD)
-			late.erase({ aid, j.waiting });
-		jobs.erase(hit);
+		jobs.erase(hit);  // saiu do jogo: o destino já foi gravado; a origem, na saída
 		return 0;
 	}
 	const int32 age = static_cast<int32>(DIFF_TICK(gettick(), j.since));
@@ -348,7 +401,7 @@ TIMER_FUNC(lote_timer) {
 		late.insert({ aid, j.waiting });  // se ainda chegar, não pode abrir por cima da página atual
 		fail(sd, aid, "O depósito não respondeu; nada foi movido.");
 	} else if (j.phase == Job::SAVE && age > WAIT_SAVE) {
-		if (s_storage* dst = page_of(sd, j, j.dst)) {  // sem confirmação: grava de novo (é a página inteira)
+		if (s_storage* dst = page_of(sd, j, j.lots[j.at].dst)) {  // sem confirmação: grava de novo (é a página inteira)
 			j.since = gettick();
 			intif_storage_save(sd, dst);
 		}
@@ -358,24 +411,39 @@ TIMER_FUNC(lote_timer) {
 	return 0;
 }
 
-void start(map_session_data* sd, Job j) {
+/// Confere e põe na fila. nullptr = começou; senão o motivo.
+const char* start(map_session_data* sd, Job j) {
 	const uint32 aid = sd->status.account_id;
 	if (jobs.count(aid))
-		return answer(sd, "err|Ainda estou movendo o lote anterior.");
+		return "Ainda estou movendo o lote anterior.";
 	j.char_id = sd->status.char_id;
 	j.screen = open_sid(sd);
 	if (j.screen == NONE)
-		return answer(sd, "err|Abra a Kafra antes.");
+		return "Abra a Kafra antes.";
 	if (const char* why = busy(sd))
-		return answer(sd, std::string("err|") + why);
-	for (const int32 sid : { j.src, j.dst })
-		if (sid != BAG && sid != 0 && (sid < 0 || sid > UINT8_MAX || !storage_exists(static_cast<uint8>(sid))))
-			return answer(sd, "err|Esse depósito não existe.");
-	if (j.src == j.dst)
-		return answer(sd, "err|A origem e o destino são o mesmo depósito.");
+		return why;
+	std::set<int32> need(j.need.begin(), j.need.end());
+	for (const Lote& l : j.lots) {
+		if (l.src == l.dst)
+			return "A origem e o destino são o mesmo depósito.";
+		for (const int32 sid : { l.src, l.dst })
+			if (sid != BAG)
+				need.insert(sid);
+	}
+	for (const int32 sid : need)
+		if (sid != 0 && (sid < 0 || sid > UINT8_MAX || !storage_exists(static_cast<uint8>(sid))))
+			return "Esse depósito não existe.";
+	j.need.assign(need.begin(), need.end());
+	j.multi = j.lots.size() > 1;
 	j.since = gettick();
 	jobs[aid] = std::move(j);
 	lote_timer(0, gettick(), static_cast<int32>(aid), 0);
+	return nullptr;
+}
+
+void start_or_tell(map_session_data* sd, Job j) {
+	if (const char* why = start(sd, std::move(j)))
+		answer(sd, std::string("err|") + why);
 }
 
 }  // namespace
@@ -451,6 +519,21 @@ bool lote_pacote(map_session_data* sd, int32 n, const PACKET_CZ_PC_SELL_ITEMLIST
 	}
 	const int32 flags = list[0].amount;
 	const uint32 cid = sd->status.char_id;
+	if (flags & FLAG_PLAN) {
+		std::set<int32>& no = refused[cid];
+		for (int32 i = 2; i < n; ++i)
+			no.insert(list[i].index);
+		if (flags & FLAG_LAST) {
+			const std::set<int32> skip = std::move(no);
+			refused.erase(cid);
+			std::vector<Lote> lots;
+			if (const char* why = casas_lotes(sd, list[1].index, skip, lots))
+				answer(sd, std::string("err|") + why);
+			else
+				lote_iniciar(sd, std::move(lots));
+		}
+		return true;
+	}
 	if (flags & FLAG_UNDO) {
 		drafts.erase(cid);
 		auto u = undos.find(cid);
@@ -460,11 +543,8 @@ bool lote_pacote(map_session_data* sd, int32 n, const PACKET_CZ_PC_SELL_ITEMLIST
 		}
 		Job j;
 		j.undo = true;
-		j.src = u->second.dst;
-		j.dst = u->second.src;
-		for (const LoteMovido& m : u->second.moved)
-			j.keys.push_back(m.it);
-		start(sd, std::move(j));
+		j.lots = u->second;
+		start_or_tell(sd, std::move(j));
 		return true;
 	}
 	const int32 src = static_cast<int32>(list[1].index) - 1, dst = list[1].amount;
@@ -491,11 +571,8 @@ bool lote_pacote(map_session_data* sd, int32 n, const PACKET_CZ_PC_SELL_ITEMLIST
 		return true;
 	}
 	Job j;
-	j.src = ready.src;
-	j.dst = ready.dst;
-	j.only_existing = ready.only_existing;
-	j.picks = std::move(ready.picks);
-	start(sd, std::move(j));
+	j.lots.push_back({ ready.src, ready.dst, ready.only_existing, std::move(ready.picks), {} });
+	start_or_tell(sd, std::move(j));
 	return true;
 }
 
@@ -520,15 +597,51 @@ bool lote_recebida(map_session_data* sd, const s_storage* p) {
 
 void lote_gravado(uint32 account_id, uint8 stor_id, bool ok) {
 	auto hit = jobs.find(account_id);
-	if (hit == jobs.end() || hit->second.phase != Job::SAVE || hit->second.dst != stor_id)
+	if (hit == jobs.end() || hit->second.phase != Job::SAVE || hit->second.lots[hit->second.at].dst != stor_id)
 		return;
 	map_session_data* sd = map_id2sd(account_id);
 	if (sd == nullptr)
 		return;
-	if (ok)
-		finish(sd, account_id);
+	if (ok) {
+		Job& j = hit->second;
+		const Lote& l = j.lots[j.at];
+		if (l.src == BAG)
+			chrif_save(sd, CSAVE_INVENTORY | CSAVE_CART);
+		else if (s_storage* src = page_of(sd, j, l.src))
+			intif_storage_save(sd, src);
+		j.phase = Job::QUEUE;
+		j.since = gettick();
+		j.at++;
+		run(sd, account_id);
+	}
 	else  // continua em SAVE: o timer grava de novo; a origem só é gravada depois
 		ShowError("kafralote: o char-server nao gravou a pagina %d da conta %u; tentando de novo.\n", stor_id, account_id);
+}
+
+void lote_iniciar(map_session_data* sd, std::vector<Lote> lots) {
+	if (lots.empty())
+		return answer(sd, "err|Nada para mover.");
+	Job j;
+	j.lots = std::move(lots);
+	start_or_tell(sd, std::move(j));
+}
+
+const char* lote_ler(map_session_data* sd, LoteLeitor reader) {
+	Job j;
+	j.reader = std::move(reader);
+	j.need.push_back(0);
+	for (int32 sid = 1; sid <= UINT8_MAX; ++sid)
+		if (storage_exists(static_cast<uint8>(sid)))
+			j.need.push_back(sid);
+	return start(sd, std::move(j));
+}
+
+bool lote_pode_guardar(map_session_data* sd, int32 idx) {
+	return can_store(sd, idx);
+}
+
+int32 lote_aberta(map_session_data* sd) {
+	return open_sid(sd);
 }
 
 bool lote_ocupado(uint32 account_id) {

@@ -22,6 +22,7 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
+#include "../inventario/casas.hpp"
 #include "../inventario/lote.hpp"
 #include "../packets.hpp"
 #include "../storage.hpp"
@@ -1460,6 +1461,83 @@ void midgard_selftest() {
 		map_deliddb(sd);
 		sd->permissions.reset(PC_PERM_TRADE); sd->state.active = active; sd->state.storage_flag = 0; sd->id = bl_id; sd->weight = w; sd->max_weight = mw; sd->status.inventory_slots = slots;
 		sd->inventory.u.items_inventory[400] = bag;
+	}
+	{  // #243/#244/#246: casas da Kafra
+		using namespace inventario;
+		check("casas: categorias", casa_categoria(909) == CASA_ETC && casa_categoria(501) == CASA_CONSUMIVEL && casa_categoria(4001) == CASA_CARTA
+			&& casa_categoria(1201) == CASA_T1 && casa_categoria(619) == CASA_PET && casa_categoria(1750) == CASA_MUNICAO && casa_categoria(55003) == CASA_T4);
+		std::map<int32, std::unique_ptr<s_storage>> own;
+		Depositos st;
+		for (int32 p = 1; p <= 4; ++p) {
+			own[p] = std::make_unique<s_storage>();
+			own[p]->max_amount = 100;
+			st[p] = own[p].get();
+		}
+		auto fill = [&](int32 page, t_itemid id, int32 n) {
+			item& it = own[page]->u.items_storage[own[page]->amount++];
+			it.nameid = id;
+			it.amount = static_cast<int16>(n);
+			it.identify = 1;
+		};
+		Casas c;
+		c.pages[1].cats = 1u << CASA_CONSUMIVEL;
+		c.pages[2].cats = 1u << CASA_ETC;
+		c.pages[3].cats = 1u << CASA_ETC_SEM_PRECO;
+		fill(1, 501, 10);
+		fill(1, 909, 5);    // etc com preço: vai para a 2
+		fill(1, 985, 3);    // etc com preço: vai para a 2
+		fill(1, 1201, 1);   // T1: ninguém é casa
+		fill(2, 909, 50);
+		fill(3, 985, 2);    // etc com preço no lugar errado: vai para a 2
+		fill(3, 501, 1);    // poção no lugar errado: vai para a 1
+		auto dst = [](const Plano& p, int32 src, t_itemid id) {
+			for (const PlanoLinha& r : p.rows)
+				if (r.src == src && r.it.nameid == id)
+					return r.dst;
+			return 0;
+		};
+		Plano p = plano_organizar(c, st, { 1, 2, 3, 4 }, {});
+		check("casas: organizar pela categoria", dst(p, 1, 909) == 2 && dst(p, 1, 985) == 2 && dst(p, 3, 985) == 2 && dst(p, 3, 501) == 1
+			&& dst(p, 1, 501) == 0 && dst(p, 2, 909) == 0 && p.rows.size() == 4 && p.homeless == 1);
+		c.pins[985] = 3;
+		p = plano_organizar(c, st, { 1, 2, 3, 4 }, {});
+		check("casas: fixado vence", dst(p, 1, 985) == 3 && dst(p, 3, 985) == 0);
+		c.pages[4].name = "knife";
+		p = plano_organizar(c, st, { 1 }, {});
+		check("casas: nome de equipamento", dst(p, 1, 1201) == 4 && p.homeless == 0);
+		std::map<int32, item> bag;
+		bag[7] = own[2]->u.items_storage[0];
+		own[2]->max_amount = 1;
+		p = plano_organizar(c, st, { 0 }, bag);
+		check("casas: mochila, pilha cabe em deposito cheio", p.rows.size() == 1 && p.rows[0].dst == 2 && p.rows[0].idx == 7 && p.full == 0);
+		own[2]->u.items_storage[0].nameid = 910;
+		p = plano_organizar(c, st, { 0 }, bag);
+		check("casas: deposito cheio avisa", p.rows.empty() && p.full == 1);
+		own[2]->u.items_storage[0].nameid = 909;
+		p = plano_juntar(c, st);
+		check("casas: juntar repetidos", p.rows.size() == 3 && dst(p, 1, 909) == 2 && dst(p, 1, 985) == 3 && dst(p, 3, 501) == 1);
+		p = plano_juntar(Casas(), st);
+		check("casas: juntar sem casa vai para quem tem mais", p.rows.size() == 3 && dst(p, 1, 909) == 2 && dst(p, 3, 985) == 1 && dst(p, 3, 501) == 1);
+		// banco: casas e itens fixados
+		const uint32 aid = sd->status.account_id;
+		const bool active = sd->state.active;
+		sd->state.active = 1;
+		casas_ui(0, sd, "1 casa 1 4096 6c617661");
+		casas_ui(0, sd, "2 fixar 1 909,910");
+		casas_ui(0, sd, "3 fixar 1 911,999999999");
+		casas_ui(0, sd, "4 casas");
+		sd->state.active = active;
+		int32 homes = 0, pins = 0;
+		char* d = nullptr;
+		if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT (SELECT COUNT(*) FROM `kafra_home` WHERE `account_id` = %u AND `page` = 1 AND `cats` = 4096 AND `name` = 'lava'), (SELECT COUNT(*) FROM `kafra_pin` WHERE `account_id` = %u)", aid, aid)
+			&& SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			Sql_GetData(mmysql_handle, 0, &d, nullptr);
+			homes = d ? atoi(d) : 0;
+			Sql_GetData(mmysql_handle, 1, &d, nullptr);
+			pins = d ? atoi(d) : 0;
+		}
+		Sql_FreeResult(mmysql_handle);
+		check("casas: gravadas no banco, item inexistente recusado", homes == 1 && pins == 2);
 	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)

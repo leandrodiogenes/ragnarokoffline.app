@@ -40,6 +40,15 @@ ACMD_FUNC(vendaui)
 	return inventario::venda_ui(fd, sd, message);
 }
 ''')
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(kafraui)', 'ACMD_DEF(kafraui), // Inventario: casas da Kafra e prévia do Organizar')
+add_once(custom / 'atcommand.inc', 'atcommand_inventario_kafraui', '''
+/* @kafraui -- casas da Kafra e prévia do Organizar (#244, #246). Marker: atcommand_inventario_kafraui */
+#include "../map/inventario/casas.hpp"
+ACMD_FUNC(kafraui)
+{
+	return inventario::casas_ui(fd, sd, message);
+}
+''')
 # #177: o char-server carrega mochila/carrinho/depósito num `struct item` que não é zerado,
 # e as tabelas de depósito não têm `favorite` nem `equip_switch`: esses campos chegavam com
 # lixo nas páginas da Kafra. Zera o struct antes de ler as linhas.

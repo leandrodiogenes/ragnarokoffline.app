@@ -27,7 +27,7 @@ import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 
-const MARK = 0xFFFE, LAST = 1, EXISTING = 2, UNDO = 4, CHUNK = 100, MAX_ITEMS = 5000;
+const MARK = 0xFFFE, LAST = 1, EXISTING = 2, UNDO = 4, PLAN = 8, CHUNK = 100, MAX_ITEMS = 5000;
 const pref = Preferences.get('KafraLote', { dest: {}, mode: 'all' }, 1.0);
 if (!pref.dest || typeof pref.dest !== 'object') pref.dest = {};
 const save = () => { try { pref.save(); } catch (_e) { /* sem disco */ } };
@@ -233,7 +233,7 @@ async function move(c, target, indexes) {
 		}
 		const r = await done;
 		canUndo = !!r.undo;
-		noteIndex(c, st, target, rows, r.total);
+		noteIndex(c, st, target, rows);
 		const text = summary(r, pageName(st, target));
 		say(`Kafra: ${text}`, !r.n);
 		message(c, text, !r.n);
@@ -245,37 +245,32 @@ async function move(c, target, indexes) {
 }
 
 function summary(r, name) {
+	if (r.lotes > 1) name = plural(r.lotes, 'destino', 'destinos');
 	const extra = [];
 	if (r.fora) extra.push(`${r.fora} não ${r.fora === 1 ? 'existe' : 'existem'} lá`);
 	if (r.cheio) extra.push(`${r.cheio} sem espaço`);
 	if (r.recusado) extra.push(r.volta ? `${r.recusado} já não ${r.recusado === 1 ? 'estava' : 'estavam'} lá` : `${plural(r.recusado, 'recusado', 'recusados')}`);
 	const head = r.n ? `${plural(r.n, 'item', 'itens')} (${plural(r.q, 'unidade', 'unidades')}) ${r.volta ? 'de volta em' : 'para'} ${name}` : 'nada foi movido';
+	if (r.parou) extra.push('parou no meio porque a Kafra mudou de página');
 	return head + (extra.length ? `; ${extra.join(', ')}` : '') + '.';
 }
 
 /** Índice das páginas (#174): soma no destino o que saiu daqui (a lista local já foi atualizada). */
-function noteIndex(c, st, target, rows, used) {
+function noteIndex(c, st, target, rows) {
 	const got = {};
 	for (const r of rows) {
 		const now = itemAt(c, r.index);
 		const n = r.count - (now && now.ITID === r.id ? now.count || 1 : 0);
 		if (n > 0) got[r.id] = (got[r.id] || 0) + n;
 	}
-	st.stIndexAdd?.(target, got, used);
+	st.stIndexAdd?.(target, got);
 }
 
 async function undo(c) {
-	const st = kafra();
-	if (waiting || !st) return;
+	if (waiting || !kafra()) return;
 	message(c, 'Desfazendo…');
-	const done = reply(c, 500);
-	sendRows([[MARK, LAST | UNDO], [0, 0]]);
 	try {
-		const r = await done;
-		canUndo = !!r.undo;
-		const text = summary(r, r.para ? pageName(st, r.para) : 'Mochila');
-		say(`Kafra: ${text}`, !r.n);
-		message(c, text, !r.n);
+		message(c, await undoLast());
 	} catch (e) {
 		say(`Kafra: ${e.message}`, true);
 		message(c, e.message, true);
@@ -283,8 +278,39 @@ async function undo(c) {
 	for (const x of Object.values(ctxs)) paint(x);
 }
 
+/** Pedido sem janela própria (Organizar): devolve o resumo, que também vai para o chat. */
+async function plain(total, send) {
+	const st = kafra();
+	if (!st) throw Error('Abra a Kafra antes.');
+	if (waiting || st.stBusy?.()) throw Error('A Kafra ainda está movendo itens; espere terminar.');
+	const done = reply(null, total);
+	await send();
+	const r = await done;
+	canUndo = !!r.undo;
+	const text = summary(r, r.para ? pageName(st, r.para) : 'Mochila');
+	say(`Kafra: ${text}`, !r.n);
+	for (const x of Object.values(ctxs)) paint(x);
+	return text;
+}
+const undoLast = () => plain(5000, () => sendRows([[MARK, LAST | UNDO], [0, 0]]));
+/** Executa a prévia do Organizar (#246); `off` = linhas desmarcadas. */
+const runPlan = (token, off, total) => plain(total, async () => {
+	for (let at = 0; !at || at < off.length; at += CHUNK) {
+		if (at) await sleep(60);
+		sendRows([[MARK, PLAN | (at + CHUNK >= off.length ? LAST : 0)], [token, 0], ...off.slice(at, at + CHUNK).map(seq => [seq, 0])]);
+	}
+});
+
 /** ExtensionBridge: `@@event kafralote ok|{...}` ou `err|...`. */
-function serverEvent(text) { if (waiting) waiting(String(text)); }
+function serverEvent(text) {
+	text = String(text);
+	if (text.startsWith('vagas|')) {   // ocupação dos depósitos tocados, que podem não estar abertos
+		const st = UIManager.getComponent('Storage');
+		for (const part of text.slice(6).split(',')) { const [page, used] = part.split(':').map(Number); st?.stSetUsed?.(page, used); }
+		return;
+	}
+	if (waiting) waiting(text);
+}
 
 // ---------------------------------------------------------------------------
 // Ligação com as janelas
@@ -378,6 +404,6 @@ function closed() {
 	if (ctxs.inv) sync(ctxs.inv);
 }
 
-const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent };
+const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, undoLast, canUndo: () => canUndo && !waiting };
 globalThis.__kafraLote = KafraLote;
 export default KafraLote;

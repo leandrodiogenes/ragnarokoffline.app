@@ -424,6 +424,15 @@ function attachInventory(inventory) {
 		qs.addEventListener('mousedown', e => e.stopPropagation());
 		qs.addEventListener('click', () => quickStore(qs));
 		bar.append(qs);
+		const store = el('button', 'ip-btn', 'Guardar nas casas');   // #246
+		store.type = 'button';
+		store.title = 'Com a Kafra aberta: manda cada item da mochila para o depósito onde ele mora (mostra a prévia antes)';
+		store.addEventListener('mousedown', e => e.stopPropagation());
+		store.addEventListener('click', () => {
+			if (!storage()?.__active) { say('Abra a Kafra para guardar os itens.', true); return; }
+			globalThis.__kafraOrganizar?.open({ scope: 'mochila' });
+		});
+		bar.append(store);
 		KafraLote.attach('inv', inventory);   // #241: marcar e mover em lote
 	}
 	// peso da aba no rodapé, à direita (pedido do usuário)
@@ -469,6 +478,12 @@ function attachStorage(st) {
 	if (tb) { tb.insertBefore(reindex, key); tb.insertBefore(sell, key); }
 	else bar.append(reindex, sell);
 	KafraLote.attach('st', st);   // #241
+	const org = el('button', 'sp-tbb ip-tb', 'Organizar');   // #246
+	org.type = 'button';
+	org.title = 'Mandar cada item para o depósito onde ele mora, juntar repetidos';
+	org.addEventListener('mousedown', e => e.stopPropagation());
+	org.addEventListener('click', () => globalThis.__kafraOrganizar?.open());
+	reindex.before(org);
 	syncControls('st');
 }
 

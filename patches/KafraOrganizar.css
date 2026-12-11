@@ -1,0 +1,58 @@
+/* Organizar a Kafra (#243, #244, #246). Tema claro, como a Kafra ao lado. Sem crase nos comentários. */
+#KafraOrganizar {
+	position: relative; display: flex; flex-direction: column; width: 720px; height: 520px; box-sizing: border-box;
+	border: 1px solid #9aa5b8; border-radius: 10px; background: #e9ecf2; color: #2b3140;
+	font: 11.5px Tahoma, Arial, sans-serif; box-shadow: 0 10px 36px #0006; user-select: none;
+}
+#KafraOrganizar * { box-sizing: border-box; }
+.ko-title { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 12px; border-radius: 10px 10px 0 0;
+	background: linear-gradient(#f7f9fc, #dde3ee); border-bottom: 1px solid #a7b0c2; cursor: move; }
+.ko-title b { color: #7a5a1e; font-size: 13px; letter-spacing: .04em; }
+.ko-tabs { display: flex; gap: 4px; flex: 1; align-self: flex-end; }
+.ko-tabs button { padding: 5px 14px; border: 1px solid #b7c0d0; border-bottom: none; border-radius: 6px 6px 0 0; background: #dde3ee; color: #4a5578; font: inherit; }
+.ko-tabs button.on { background: #fff; color: #2f66c8; font-weight: bold; }
+.ko-x { width: 20px; height: 20px; padding: 0; border: 1px solid #aeb8ca; border-radius: 5px; background: #f7f9fc; color: #6b7385; font: bold 13px/16px Tahoma; }
+.ko-x:hover { background: #ffe3e0; color: #b3261e; }
+.ko-page { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.ko-page.on { display: flex; }
+.ko-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: #edf2fa; border-bottom: 1px solid #bdc7d9; }
+.ko-bar .grow { flex: 1; }
+.ko-btn { height: 24px; padding: 0 10px; border: 1px solid #9bb0d6; border-radius: 5px; background: #fff; color: #2b3f66; font: 11px Tahoma, Arial, sans-serif; }
+.ko-btn:hover:not(:disabled) { background: #edf3ff; }
+.ko-btn:disabled { opacity: .45; }
+.ko-btn.main { background: #2f66c8; border-color: #2f66c8; color: #fff; font-weight: bold; }
+.ko-btn.main:hover:not(:disabled) { background: #3f78dd; }
+.ko-btn.sel { background: #dbe6f8; border-color: #2f66c8; color: #2f66c8; font-weight: bold; }
+.ko-sep { width: 1px; height: 18px; background: #bdc7d9; }
+.ko-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; background: #fff; }
+.ko-empty { padding: 40px 30px; color: #5d6880; text-align: center; line-height: 1.6; }
+.ko-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #e2e7ef; border-top: 1px solid #b9c1d0; border-radius: 0 0 10px 10px; }
+.ko-msg { flex: 1; min-width: 0; color: #46597f; }
+.ko-msg.err { color: #b3261e; }
+/* prévia */
+.ko-g { margin-bottom: 6px; border: 1px solid #d3dae6; border-radius: 6px; overflow: hidden; }
+.ko-gh { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #f3f6fb; }
+.ko-gh:hover { background: #e9f0fb; }
+.ko-gh .way { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ko-gh .cat { color: #5d6880; white-space: nowrap; }
+.ko-gh .n { margin-left: auto; color: #2f66c8; font-weight: bold; white-space: nowrap; }
+.ko-gh .ar { width: 12px; color: #8a93a6; }
+.ko-gh input { margin: 0; }
+.ko-g.off .way, .ko-g.off .n { opacity: .5; }
+.ko-items { display: grid; grid-template-columns: repeat(auto-fill, 40px); gap: 2px; padding: 6px 8px; border-top: 1px solid #e3e8f0; }
+.ko-items .islot.off { opacity: .28; filter: grayscale(1); }
+.ko-items .islot:hover { border-color: #5f84c8; }
+/* casas */
+.ko-h { display: flex; align-items: flex-start; gap: 8px; padding: 7px 4px; border-bottom: 1px solid #e3e8f0; }
+.ko-h .nm { flex: 0 0 128px; padding-top: 3px; font-weight: bold; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ko-h.hl { background: #fff8e3; }
+.ko-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 3px; }
+.ko-chip { height: 20px; padding: 0 7px; border: 1px solid #ccd4e1; border-radius: 10px; background: #f7f9fc; color: #6b778d; font: 10.5px Tahoma, Arial, sans-serif; }
+.ko-chip:hover { border-color: #5f84c8; }
+.ko-chip.on { background: #2f66c8; border-color: #2f66c8; color: #fff; }
+.ko-h input[type=text] { flex: 0 0 92px; width: 92px; height: 21px; padding: 0 6px; border: 1px solid #b7c0d0; border-radius: 4px; background: #fff; color: #2b3140; font: 11px Tahoma, Arial, sans-serif; user-select: text; }
+.ko-sub { margin: 14px 0 6px; color: #7a5a1e; font-weight: bold; }
+.ko-pins { display: flex; flex-wrap: wrap; gap: 6px; }
+.ko-pin { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 3px; border: 1px solid #d3dae6; border-radius: 6px; background: #f7f9fc; }
+.ko-pin button { width: 16px; height: 16px; padding: 0; border: none; background: none; color: #b3261e; font: bold 12px/14px Tahoma; }
+.ko-tip { margin: 0 0 6px; color: #5d6880; line-height: 1.5; }
