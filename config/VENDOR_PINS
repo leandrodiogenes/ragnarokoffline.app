@@ -10,7 +10,7 @@
 #
 #   name              url                                                commit                                    branch
 roBrowserLegacy   https://github.com/Flux159/roBrowserLegacy.git   85e03aaa7f3391e1bb94a7ea94cb64abab948521  ragnarokoffline
-ROenglishRE       https://github.com/llchrisll/ROenglishRE.git     66cdfec631603fda6a90ba4bbe26ab07b5204c84
+ROenglishRE       https://github.com/llchrisll/ROenglishRE.git     0684eddba47f87f6c77a14c25416e86a35d30461
 rathena           https://github.com/leandrodiogenes/rathena.git   8307c571fa2bc6d634e13362d90a91f5562159b4  ragnarokoffline
 #
 # The upstream commit our rAthena fork is based on, without our fixes. Only the

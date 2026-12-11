@@ -464,6 +464,9 @@ pub fn link(cfg: &Config, args: &[String]) -> Result<(), String> {
         &cfg.root.join("client-assets/data"),
         &server_root.join("data"),
     )?;
+    // Item tables of our own (scripts/item_catalog.py): itemInfo_fix.lua repairs
+    // what the translation ships broken, itemInfo_server.lua names what no table does.
+    copy_over(&cfg.root.join("client-assets/System"), &merged)?;
     let (plugins, tables) = overlay_mods(cfg, &server_root, &merged)?;
     // After the mods' own client files, so its table is the one served.
     let navigation_npcs = crate::navnpc::stage(cfg, &server_root)?;
@@ -477,7 +480,7 @@ pub fn link(cfg: &Config, args: &[String]) -> Result<(), String> {
     // itemInfo filename aliases; v8: the English quest table sent once; v9: a
     // mod's achievement table kept aside instead of over the base), so a
     // client holding the old staging drops it.
-    fnv(&mut fingerprint, b"owned-assets-v9");
+    fnv(&mut fingerprint, b"owned-assets-v11");
     fnv(&mut fingerprint, text.as_str().as_bytes());
     // Config.local.js carries it, and that file is an ordinary HTTP request
     // the shell only re-fetches when this fingerprint moves. Left out at the
@@ -503,6 +506,11 @@ pub fn link(cfg: &Config, args: &[String]) -> Result<(), String> {
         &mut fingerprint,
         &cfg.root.join("client-assets/data"),
         Path::new("client-data"),
+    );
+    hash_tree(
+        &mut fingerprint,
+        &cfg.root.join("client-assets/System"),
+        Path::new("client-tables"),
     );
     for source in archives.iter().copied().chain(bgm.iter()).chain(ai.iter()) {
         fnv(&mut fingerprint, source.to_string_lossy().as_bytes());

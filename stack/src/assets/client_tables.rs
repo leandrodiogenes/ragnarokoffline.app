@@ -34,8 +34,9 @@ enum Order {
     /// base has to be named: the key replaces the client's default list rather
     /// than adding to it. After the base comes `fallback`, when there is one:
     /// a table for whatever the base does not define, which puts the key in
-    /// the config even when no mod added to it.
-    LastModFirst { base: fn(&Path) -> Vec<String>, fallback: fn(&Path) -> Option<String> },
+    /// the config even when no mod added to it. `repair` goes between the mods
+    /// and the base, and `last_resort` after everything.
+    LastModFirst { base: fn(&Path) -> Vec<String>, fallback: fn(&Path) -> Option<String>, repair: fn(&Path) -> Option<String>, last_resort: fn(&Path) -> Option<String> },
     /// Written by the caller, not by `config_entries`, because the entry
     /// depends on more than the mods: see [`ModTables::package_supplements`].
     ByCaller,
@@ -81,7 +82,7 @@ pub const ITEMS: ListTable = ListTable {
     ext: "lua",
     dir: "System",
     config_key: "customItemInfo",
-    order: Order::LastModFirst { base: base_item_tables, fallback: client_item_fallback },
+    order: Order::LastModFirst { base: base_item_tables, fallback: client_item_fallback, repair: item_repairs, last_resort: server_item_fallback },
 };
 
 /// `customQuestInfo`: quest titles, summaries and descriptions
@@ -359,12 +360,14 @@ impl ModTables {
                 Order::ByCaller => continue,
                 Order::ModOrder if files.is_empty() => continue,
                 Order::ModOrder => files.iter().map(path).collect(),
-                Order::LastModFirst { base, fallback } => {
+                Order::LastModFirst { base, fallback, repair, last_resort } => {
                     let fallback = fallback(web);
-                    if files.is_empty() && fallback.is_none() {
+                    let last_resort = last_resort(web);
+                    let repair = repair(web);
+                    if files.is_empty() && fallback.is_none() && repair.is_none() && last_resort.is_none() {
                         continue;
                     }
-                    files.iter().rev().map(path).chain(base(web)).chain(fallback).collect()
+                    files.iter().rev().map(path).chain(repair).chain(base(web)).chain(fallback).chain(last_resort).collect()
                 }
             };
             let list = names.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(", ");
@@ -852,6 +855,16 @@ fn client_item_fallback(web: &Path) -> Option<String> {
         .map(|file| format!("System/{file}"))
 }
 
+/// Entries the base ships with art or a description missing (scripts/item_catalog.py).
+fn item_repairs(web: &Path) -> Option<String> {
+    web.join("System/itemInfo_fix.lua").is_file().then(|| "System/itemInfo_fix.lua".to_string())
+}
+
+/// Items no other table names (scripts/item_catalog.py).
+fn server_item_fallback(web: &Path) -> Option<String> {
+    web.join("System/itemInfo_server.lua").is_file().then(|| "System/itemInfo_server.lua".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -859,6 +872,20 @@ mod tests {
     fn write(p: &Path, body: &str) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, body).unwrap();
+    }
+
+    #[test]
+    fn server_item_names_are_only_the_last_resort() {
+        let web = tmp("server-item-fallback");
+        write(&web.join("System/itemInfo.lua"), "base");
+        write(&web.join("System/itemInfo_client.lub"), "client");
+        write(&web.join("System/itemInfo_server.lua"), "server");
+        write(&web.join("System/itemInfo_fix.lua"), "fix");
+        let mut tables = ModTables::default();
+        tables.lists.insert(ITEMS.config_key, vec!["itemInfo-example.lua".to_string()]);
+        assert!(tables.config_entries(&web).iter().any(|entry| entry ==
+            "\tcustomItemInfo: ['System/itemInfo-example.lua', 'System/itemInfo_fix.lua', 'System/itemInfo.lua', 'System/itemInfo_client.lub', 'System/itemInfo_server.lua'],\n"));
+        fs::remove_dir_all(web).unwrap();
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {
