@@ -177,3 +177,7 @@
 	position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
 	background: linear-gradient(135deg, transparent 50%, #8f7748 50%, #8f7748 60%, transparent 60%, transparent 70%, #8f7748 70%, #8f7748 80%, transparent 80%);
 }
+
+/* Proteções (#284, #285): mesmo painel da Central de Reciclagem (ItemGuard) */
+#AutoSellWindow .aw-guard { margin-left: auto; display: inline-flex; align-items: center; }
+#AutoSellWindow .aw-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--ib-flag-guard, #ff8a1f); clip-path: polygon(0 0, 100% 0, 100% 100%); }

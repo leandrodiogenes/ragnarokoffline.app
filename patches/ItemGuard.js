@@ -1,0 +1,295 @@
+/**
+ * ItemGuard — proteções de item contra a reciclagem automática e o Auto Sell (#284, #285, #288).
+ *
+ * Quem decide é o servidor (third-party/midgard/.../item_guard.hpp, ponte @guardui). Aqui ficam a cópia
+ * das proteções da conta, para a janela avisar e o slot mostrar a marca laranja (ItemBadges, #287), e o
+ * painel que edita as proteções (Central de Reciclagem e Auto Sell abrem o mesmo).
+ *
+ *   import ItemGuard, { RECYCLE, SELL } from 'UI/Components/ItemGuard/ItemGuard.js';
+ *   ItemGuard.reasons(item, RECYCLE)   // [{ code: 'kafra' | 'affix' | 'refine', text }]
+ *   ItemGuard.guarded(item)            // algum motivo, em qualquer módulo
+ *   ItemGuard.openPanel(hostEl)        // diálogo de proteções por cima de `hostEl` (position relativa)
+ *   ItemGuard.onChange(fn)
+ *
+ * Motivos:
+ *  - kafra: equipamento da mochila que já saiu da Kafra (o servidor diz quais posições); liga/desliga por módulo;
+ *  - affix: afixo da lista da conta, com valor mínimo opcional, nos módulos marcados;
+ *  - refine: refinado (+1 ou mais). A automática e o Auto Sell por ID já não tocavam nele; aqui só aparece.
+ * A transport vem da ReciclagemWindow (setTransport). Instalado por scripts/mochila/item_slot.py.
+ */
+import Inventory from 'UI/Components/Inventory/Inventory.js';
+import Session from 'Engine/SessionStorage.js';
+import ItemBadges from 'UI/Components/ItemBadges/ItemBadges.js';
+import { affixesOf, tierOf, META } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { affixName } from 'UI/Components/ItemGrid/ItemGrid.js';
+
+export const RECYCLE = 1, SELL = 2, BOTH = 3;
+const INDEX = 2;                    // índice do client = servidor + 2
+const GEAR = new Set([4, 5, 12]);   // armadura, arma, shadow
+const COLOR = '#ff8a1f';            // marca laranja do slot (#287)
+
+let ask = null, gid = 0, busy = false, off = false, invTimer = 0, hooked = null;
+const state = { kafra: BOTH, affix: new Map(), inv: new Set() };
+const listeners = new Set();
+
+function changed() {
+	ItemBadges.refreshFlags();
+	for (const fn of listeners) try { fn(); } catch (e) { console.error('[ItemGuard]', e); }
+}
+export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export function setTransport(fn) { ask = fn; }
+
+async function request(line) {
+	if (!ask) throw Error('Servidor indisponível.');
+	const text = String(await ask('guardui', line, 10000)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1));
+}
+function take(raw) {
+	state.kafra = Number(raw.kafra) & BOTH;
+	state.affix = new Map((raw.affix || []).map(([opt, min, mods]) => [opt, { min, mods }]));
+	state.inv = new Set((raw.inv || []).map(i => i + INDEX));
+	changed();
+}
+export async function load() {
+	const mine = Session.GID;
+	try {
+		const raw = await request('get');
+		if (mine !== Session.GID) return;
+		gid = mine;
+		take(raw);
+	} catch (error) {
+		// Servidor sem @guardui (build antigo): para de perguntar. Outra falha (troca de mapa) tenta de novo.
+		if (/desconhecid|unknown/i.test(error.message)) { off = true; gid = mine; }
+		throw error;
+	}
+}
+async function readInv() {
+	if (!ask || off || !gid || gid !== Session.GID) return;
+	try {
+		const list = await request('inv');
+		if (gid !== Session.GID) return;
+		state.inv = new Set(list.map(i => i + INDEX));
+		changed();
+	} catch (_e) { /* troca de mapa: a próxima mudança da mochila pergunta de novo */ }
+}
+function soon(ms = 1200) { clearTimeout(invTimer); invTimer = setTimeout(readInv, ms); }
+
+/** O mesmo objeto que a mochila guarda nessa posição (a Kafra e o carrinho têm os seus). */
+function inBag(item) {
+	try { return !!item && Inventory.getItemByIndex(item.index) === item; } catch (_e) { return false; }
+}
+const isGear = item => GEAR.has(Number(item?.type));
+
+/** Valor mínimo e máximo conhecidos de um afixo (forja e chests); null sem dado. */
+export function rangeOf(opt) {
+	const m = META?.[opt];
+	if (!m) return null;
+	let lo = Infinity, hi = -Infinity;
+	if (Array.isArray(m.forge)) { lo = Math.min(lo, m.forge[1]); hi = Math.max(hi, m.forge[2]); }
+	for (const [k, v] of Object.entries(m)) if (/^T\d$/.test(k) && Array.isArray(v)) { lo = Math.min(lo, v[0]); hi = Math.max(hi, v[1]); }
+	return Number.isFinite(lo) && Number.isFinite(hi) ? { lo, hi } : null;
+}
+const optText = (opt, value) => affixName(opt).replace(/\bN\b/, String(value));
+
+/** Por que o módulo (RECYCLE, SELL ou BOTH = qualquer um) não mexe sozinho neste item. */
+export function reasons(item, module = BOTH) {
+	const out = [];
+	if (!item || !isGear(item)) return out;
+	if ((state.kafra & module) && inBag(item) && state.inv.has(item.index)) out.push({ code: 'kafra', text: 'passou pela Kafra' });
+	for (const o of affixesOf(item)) {
+		const rule = state.affix.get(Number(o.index));
+		if (rule && (rule.mods & module) && Number(o.value) >= rule.min) out.push({ code: 'affix', opt: Number(o.index), text: `afixo protegido: ${optText(o.index, o.value)}` });
+	}
+	const refine = Number(item.RefiningLevel) || 0;
+	if (refine > 0) out.push({ code: 'refine', text: `refinado +${refine}` });
+	return out;
+}
+export const guarded = (item, module = BOTH) => reasons(item, module).length > 0;
+export const describe = (item, module = BOTH) => reasons(item, module).map(r => r.text).join('; ');
+export const kafraBits = () => state.kafra;
+export const affixRules = () => [...state.affix].map(([opt, r]) => ({ opt, ...r }));
+
+export async function setAffix(opt, min, mods) { take(await request(`set ${opt} ${Math.max(0, Math.floor(min) || 0)} ${mods & BOTH}`)); }
+export async function setKafra(bits) { take(await request(`kafra ${bits & BOTH}`)); }
+
+// ---------------------------------------------------------------- mochila e personagem
+function hook() {
+	const ui = Inventory.getUI?.();
+	if (!ui || ui === hooked) return;
+	for (const key of ['addItem', 'removeItem', 'setItems']) {
+		const original = ui[key];
+		if (typeof original !== 'function') continue;
+		ui[key] = function (...args) {
+			const result = original.apply(this, args);
+			if (key === 'setItems' || (key === 'addItem' && isGear(args[0]))) soon();
+			else if (key === 'removeItem' && state.inv.has(args[0])) {
+				let still = null;
+				try { still = Inventory.getItemByIndex(args[0]); } catch (_e) { still = null; }
+				if (!still) { state.inv.delete(args[0]); changed(); }
+			}
+			return result;
+		};
+	}
+	hooked = ui;
+}
+setInterval(() => {
+	hook();
+	if (!ask || busy || !Session.Entity || !Session.GID || Session.GID === gid) return;
+	if (off && gid === Session.GID) return;
+	busy = true;
+	load().catch(() => {}).finally(() => { busy = false; });
+}, 1500);
+
+ItemBadges.addFlag('guard', { color: COLOR, rank: 10, label: 'Protegido da venda e da reciclagem automáticas', test: item => guarded(item) });
+
+// ---------------------------------------------------------------- painel de proteções
+const CSS = `
+.ig-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center; padding: 14px; background: #000b; }
+.ig-box { width: min(560px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box; padding: 14px 16px; border: 1px solid #9cc7a2; border-radius: 8px;
+	background: #243028; color: #e6ebe4; font: 12px Arial, sans-serif; line-height: 1.45; }
+.ig-box * { box-sizing: border-box; }
+.ig-box h3 { margin: 0 0 6px; color: #dff5e2; font: bold 17px Georgia, serif; }
+.ig-box h4 { margin: 14px 0 4px; color: #dff5e2; font-size: 13px; }
+.ig-box p { margin: 0 0 8px; color: #a9b8ab; }
+.ig-box button, .ig-box input, .ig-box select { font: inherit; color: #e6ebe4; background: #2f3a32; border: 1px solid #586b5c; border-radius: 5px; padding: 4px 8px; }
+.ig-box button { cursor: pointer; } .ig-box button:hover:enabled { background: #3e4d42; border-color: #9cc7a2; } .ig-box button:disabled { opacity: .5; cursor: default; }
+.ig-box input[type=checkbox] { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: #4fae6a; }
+.ig-kafra { display: flex; gap: 18px; flex-wrap: wrap; }
+.ig-kafra label, .ig-mod { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; }
+.ig-swatch { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 4px; background: ${COLOR}; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.ig-list { border: 1px solid #3d4a40; border-radius: 6px; background: #141815; max-height: 210px; overflow: auto; }
+.ig-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-top: 1px solid #263029; }
+.ig-row:first-child { border-top: 0; }
+.ig-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ig-name small { display: block; color: #a9b8ab; }
+.ig-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid #000; }
+.ig-min { width: 70px; text-align: right; }
+.ig-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.ig-add input[type=search] { flex: 1 1 160px; min-width: 0; }
+.ig-add select { flex: 1 1 200px; min-width: 0; }
+.ig-empty { padding: 12px; color: #a9b8ab; text-align: center; }
+.ig-msg { min-height: 18px; margin-top: 8px; color: #a9b8ab; } .ig-msg.error { color: #f3a59a; } .ig-msg.good { color: #9ad8a0; }
+.ig-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.ig-done { background: #2f7a45 !important; border-color: #7fd097 !important; color: #fff !important; }
+`;
+function el(tag, cls, text) {
+	const n = document.createElement(tag);
+	if (cls) n.className = cls;
+	if (text !== undefined) n.textContent = text;
+	return n;
+}
+function ensureStyle(host) {
+	const root = host.getRootNode?.();
+	const target = root instanceof ShadowRoot ? root : document.head;
+	if (target.querySelector?.('style[data-item-guard]')) return;
+	const style = el('style');
+	style.dataset.itemGuard = '1';
+	style.textContent = CSS;
+	target.append(style);
+}
+const stop = node => ['keydown', 'keyup', 'keypress'].forEach(t => node.addEventListener(t, e => { if (e.key !== 'Escape') e.stopPropagation(); }));
+let panel = null;   // { over, close }
+export const panelOpen = () => !!panel?.over.isConnected;
+export function closePanel() { panel?.close(); }
+
+/** Diálogo das proteções por cima de `host` (a janela; precisa de position relativa/absoluta). Esc: a janela chama closePanel(). */
+export function openPanel(host) {
+	closePanel();
+	ensureStyle(host);
+	const over = el('div', 'ig-over'), box = el('div', 'ig-box'), msg = el('p', 'ig-msg');
+	over.append(box);
+	box.setAttribute('role', 'dialog');
+	const say = (text, tone = '') => { msg.textContent = text; msg.className = `ig-msg ${tone}`; };
+	const run = async (job, done) => { try { await job(); say(done, 'good'); } catch (error) { say(error.message, 'error'); } draw(); };
+
+	const kafraBox = el('div', 'ig-kafra'), list = el('div', 'ig-list');
+	const search = el('input'), pick = el('select'), min = el('input', 'ig-min'), add = el('button', '', 'Proteger');
+	search.type = 'search'; search.placeholder = 'Buscar afixo';
+	min.type = 'number'; min.min = 0; min.placeholder = 'mín.'; min.title = 'Valor mínimo (vazio ou 0 = qualquer valor)';
+	[search, min].forEach(stop);
+	const known = Object.keys(META || {}).map(Number).filter(n => n > 0)
+		.map(opt => ({ opt, name: affixName(opt), tier: tierOf(opt) })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+	const fillPick = () => {
+		const low = search.value.trim().toLowerCase(), had = pick.value;
+		pick.replaceChildren(...known.filter(k => !state.affix.has(k.opt) && (!low || k.name.toLowerCase().includes(low))).map(k => {
+			const o = el('option', '', k.name);
+			o.value = String(k.opt);
+			o.style.color = `var(--affix-t${k.tier})`;
+			return o;
+		}));
+		if ([...pick.options].some(o => o.value === had)) pick.value = had;
+		syncMin();
+	};
+	const syncMin = () => {
+		const r = rangeOf(Number(pick.value));
+		min.hidden = !!r && r.lo === r.hi;
+		min.title = r ? `Valor mínimo (faixa conhecida ${r.lo} a ${r.hi}; vazio = qualquer valor)` : 'Valor mínimo (vazio = qualquer valor)';
+	};
+	search.addEventListener('input', fillPick);
+	pick.addEventListener('change', syncMin);
+	add.addEventListener('click', () => {
+		const opt = Number(pick.value);
+		if (!opt) { say('Escolha um afixo.', 'error'); return; }
+		run(() => setAffix(opt, min.hidden ? 0 : Number(min.value) || 0, BOTH), `${affixName(opt)} protegido.`).then(() => { min.value = ''; fillPick(); });
+	});
+
+	function modBox(text, on, change) {
+		const label = el('label', 'ig-mod'), box = el('input');
+		box.type = 'checkbox'; box.checked = on;
+		box.addEventListener('change', () => change(box.checked));
+		label.append(box, text);
+		return label;
+	}
+	function draw() {
+		kafraBox.replaceChildren(
+			modBox('Não reciclar sozinho', !!(state.kafra & RECYCLE), on => run(() => setKafra(on ? state.kafra | RECYCLE : state.kafra & ~RECYCLE), 'Ajuste salvo.')),
+			modBox('Não vender sozinho (Auto Sell)', !!(state.kafra & SELL), on => run(() => setKafra(on ? state.kafra | SELL : state.kafra & ~SELL), 'Ajuste salvo.')));
+		const rules = affixRules().sort((a, b) => affixName(a.opt).localeCompare(affixName(b.opt), 'pt-BR'));
+		list.replaceChildren(...(rules.length ? rules.map(r => {
+			const row = el('div', 'ig-row'), dot = el('i', 'ig-dot'), name = el('div', 'ig-name', affixName(r.opt)), range = rangeOf(r.opt);
+			dot.style.background = `var(--affix-t${tierOf(r.opt)})`;
+			name.append(el('small', '', r.min > 0 ? `Valor ${r.min} ou mais` : 'Qualquer valor'));
+			const value = el('input', 'ig-min');
+			value.type = 'number'; value.min = 0; value.value = r.min || ''; value.placeholder = 'qualquer';
+			value.title = range ? `Valor mínimo (faixa conhecida ${range.lo} a ${range.hi})` : 'Valor mínimo';
+			value.hidden = !!range && range.lo === range.hi;
+			stop(value);
+			value.addEventListener('change', () => run(() => setAffix(r.opt, Number(value.value) || 0, r.mods), 'Valor salvo.'));
+			const remove = el('button', '', 'Remover');
+			remove.addEventListener('click', () => run(() => setAffix(r.opt, 0, 0), `${affixName(r.opt)} saiu da lista.`).then(fillPick));
+			row.append(dot, name, value,
+				modBox('Reciclagem', !!(r.mods & RECYCLE), on => run(() => setAffix(r.opt, r.min, on ? r.mods | RECYCLE : r.mods & ~RECYCLE), 'Ajuste salvo.')),
+				modBox('Auto Sell', !!(r.mods & SELL), on => run(() => setAffix(r.opt, r.min, on ? r.mods | SELL : r.mods & ~SELL), 'Ajuste salvo.')),
+				remove);
+			return row;
+		}) : [el('div', 'ig-empty', 'Nenhum afixo protegido.')]));
+	}
+
+	const swatch = el('p');
+	swatch.append(el('span', 'ig-swatch'), 'Itens protegidos ganham esta marca no canto do ícone. A reciclagem manual continua liberada, com aviso.');
+	const done = el('button', 'ig-done', 'Fechar'), actions = el('div', 'ig-actions');
+	actions.append(done);
+	box.append(el('h3', '', 'Proteções'),
+		el('p', '', 'Valem para a conta inteira. Item protegido nunca é reciclado nem vendido sozinho, mesmo que a regra dele mande. Refinados (+1 ou mais) já ficam de fora.'),
+		swatch, el('h4', '', 'Equipamento que já saiu da Kafra'), kafraBox,
+		el('p', '', 'Conta a partir de agora: o item ganha a marca quando sai da Kafra.'),
+		el('h4', '', 'Afixos protegidos'), list);
+	const addRow = el('div', 'ig-add');
+	addRow.append(search, pick, min, add);
+	box.append(addRow, msg, actions);
+	const close = () => { over.remove(); off2(); if (panel?.over === over) panel = null; };
+	const off2 = onChange(() => { if (over.isConnected) draw(); });
+	done.addEventListener('click', close);
+	over.addEventListener('mousedown', event => { event.stopPropagation(); if (event.target === over) close(); });
+	panel = { over, close };
+	draw();
+	fillPick();
+	host.append(over);
+	if (!off && Session.GID) load().catch(error => say(error.message, 'error'));
+	return over;
+}
+
+const ItemGuard = { RECYCLE, SELL, BOTH, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, load, setTransport, onChange, openPanel, closePanel, panelOpen };
+globalThis.__itemGuard = ItemGuard;
+export default ItemGuard;

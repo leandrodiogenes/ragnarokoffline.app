@@ -13,6 +13,13 @@
  * Instalado por scripts/mochila/item_slot.py.
  */
 import metadata from './AffixMetadata.json';
+import RandomOption from 'DB/Items/ItemRandomOptionTable.js';
+
+// Nomes dos afixos (gerados de affix-forge pelo affix_metadata.py) entram na tabela do DB onde ela não tem o id.
+// O .lub da Forge é asset com cache de 24 h: num navegador comum, a cópia velha deixava 500-505 como
+// "UNKNOWN RANDOM OPTION" (o webview do client limpa o cache e não sofria disso). O .lub carregado depois ainda vence.
+for (const [id, m] of Object.entries(metadata || {}))
+	if (m?.name && !(id in RandomOption)) RandomOption[id] = m.name;
 
 export const TIERS = [
 	{ name: '', color: '#b9c0c8' },          // 0: sem metadado

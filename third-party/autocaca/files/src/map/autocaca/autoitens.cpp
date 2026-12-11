@@ -5,6 +5,7 @@
 // vender na hora (autosell_run). Regras: por ID (gatilho:manter:ativa) vendem copias sem refino,
 // carta, encanto, vinculo, aluguel e favorito; por ASSINATURA (refino + 4 cartas + 5 runas) so a
 // versao exata. Travas da mochila (autosell.lock/lslot) nunca sao tocadas. Sem preco = descarta.
+// Protecoes do Midgard (item_guard.hpp, #284/#285) valem para as duas: equipamento que ja saiu da Kafra e afixo protegido.
 // Overcharge como na loja de verdade (o NPC ja aplicava).
 //
 // A0 -- Armazem sem a Kafra: o armazem do personagem fica em memoria desde o login
@@ -31,6 +32,7 @@
 #include <common/timer.hpp>
 
 #include "../clif.hpp"
+#include "../midgard/item_guard.hpp"
 #include "../midgard/powers.hpp"
 #include "../intif.hpp"
 #include "../itemdb.hpp"
@@ -363,13 +365,16 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 	for (const SRule& r : srules) {
 		if (!r.on)
 			continue;
-		sell_from(r.id, r.trig, r.keep, [&](int32 i) { return sig_sellable(sd, i) && core_of(inv(sd, i)) == r.core; });
+		sell_from(r.id, r.trig, r.keep, [&](int32 i) {
+			return sig_sellable(sd, i) && core_of(inv(sd, i)) == r.core && !midgard::guarded(sd, inv(sd, i), midgard::GUARD_SELL);
+		});
 	}
 	for (const Rule& r : rules) {
 		if (ms_int(sd, 0, "autosell.lock." + std::to_string(r.id)) != 0)
 			continue;  // travado na mochila: nunca vende nem descarta
 		sell_from(r.id, r.trig, r.keep, [&](int32 i) {
-			return safe_slot(inv(sd, i)) && !covered.count(i) && ms_int(sd, 0, "autosell.lslot." + std::to_string(i)) == 0;
+			return safe_slot(inv(sd, i)) && !covered.count(i) && ms_int(sd, 0, "autosell.lslot." + std::to_string(i)) == 0
+				&& !midgard::guarded(sd, inv(sd, i), midgard::GUARD_SELL);  // passou pela Kafra, afixo protegido (#284, #285)
 		});
 	}
 	return true;

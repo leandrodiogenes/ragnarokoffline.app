@@ -2,6 +2,7 @@
 // Os materiais ficam na conta (#MG_DUST, #MG_CARD), não na mochila.
 // Protocolo da janela (índices do servidor; o client soma 2):
 //   @recui <req> list                              -> ok|{token, saldos, itens, protegidos}; carta: [idx,ganho,1,tier,faltam no Álbum,"combos que ainda pedem"]
+//                                                     equipamento: [idx,ganho,0,pct,nosell,"proteção da automática"] ("", "kafra" ou "affix:<opção>", item_guard.hpp)
 //   @recui <req> sel <token> <idx>[:<qtd>],...     -> ok|<linhas escolhidas até agora>
 //   @recui <req> go <token> <linhas> <dust> <card> -> ok|{...}; recusa se a prévia não bater
 //
@@ -13,7 +14,8 @@
 //                            -> ok|{"on","rules":[[item,gatilho,manter,ativa,afixos,escopo,tem regra no Auto Sell/Store]],"log"}
 //   @recui <req> auto list   -> ok|{"token":"a...","items":[[idx, item, ganho, carta, qtd possível]],
 //                               "touched":[idx alterados no lugar]}; depois sel e go
-// Nunca entra: protegido, refinado, quebrado, com regra no Auto Sell/Store, sem origem válida, ou equipamento já
+// Nunca entra: protegido, refinado, quebrado, com regra no Auto Sell/Store, sem origem válida, protegido pelo item_guard
+// (passou pela Kafra, afixo protegido: #284, #285), ou equipamento já
 // alterado no lugar (Oficina, Selo...: `midgard_item_touched`), que pode estar sem afixo só por um momento.
 // Números em midgard_config, módulo 'recycling' (ver recycling.cpp).
 

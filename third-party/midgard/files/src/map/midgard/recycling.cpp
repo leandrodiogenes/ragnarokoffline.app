@@ -33,6 +33,7 @@
 #include "../script.hpp"
 #include "album.hpp"
 #include "arsenal.hpp"
+#include "item_guard.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -186,7 +187,8 @@ void list(const int32 fd, map_session_data* sd, const char* req) {
 	batch.token = std::to_string(++g_token) + "x" + std::to_string(gettick() % 100000);
 	const int32 need[4] = { 0, album_need(1), album_need(2), album_need(3) };
 	const int32 essence[4] = { 0, cfg("card_normal", 1), cfg("card_boss", 5), cfg("card_mvp", 15) };
-	// itens: [índice, ganho por unidade, tipo (0 equipamento, 1 carta), percentual | nível da carta, nosell | faltam no álbum]
+	// itens: [índice, ganho por unidade, tipo (0 equipamento, 1 carta), percentual | nível da carta, nosell | faltam no álbum,
+	//         proteção da automática ("", "kafra", "affix:<opção>") | combos que ainda pedem a carta]
 	std::string items, locked;
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
 		const item& it = sd->inventory.u.items_inventory[i];
@@ -224,7 +226,7 @@ void list(const int32 fd, map_session_data* sd, const char* req) {
 			continue;
 		}
 		items += (items.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(e.gain) + "," + (e.card ? "1," : "0,")
-			+ std::to_string(a) + "," + std::to_string(b) + (e.card ? ",\"" + album_combo_need(sd, it.nameid) + "\"]" : "]");
+			+ std::to_string(a) + "," + std::to_string(b) + ",\"" + (e.card ? album_combo_need(sd, it.nameid) : guard_why(sd, it, GUARD_RECYCLE)) + "\"]";
 		batch.items.emplace(i, e);
 	}
 	const std::string out = "ok|{\"token\":\"" + batch.token + "\",\"dust\":" + std::to_string(pc_readaccountreg(sd, balance_reg("#MG_DUST")))
@@ -438,7 +440,7 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 		e.it = it;
 		e.card = id->type == IT_CARD;
 		const bool affixes = std::any_of(std::begin(it.option), std::end(it.option), [](const s_item_randomoption& o) { return o.id != 0; });
-		if (!e.card && (!is_gear(*id) || it.unique_id == 0 || (affixes && !rule->second)))
+		if (!e.card && (!is_gear(*id) || it.unique_id == 0 || (affixes && !rule->second) || guarded(sd, it, GUARD_RECYCLE)))
 			continue;
 		if (autoitens_has_rule(sd, it.nameid)) {
 			allowed.erase(rule);

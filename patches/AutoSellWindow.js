@@ -31,6 +31,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { makeHudIcon } from './HudIcon.js';
 import html from './AutoSellWindow.html?raw';
@@ -837,6 +838,7 @@ AutoSellWindow.init = function () {
 	root().querySelectorAll('.aw-mode').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 	$('.aw-ed-save').addEventListener('click', saveEditor);
 	$('.aw-ed-cancel').addEventListener('click', closeEditor);
+	$('.aw-guard').addEventListener('click', () => ItemGuard.openPanel($('#AutoSellWindow')));
 	// o jogo não pode ler as teclas digitadas nos campos
 	root().querySelectorAll('input, select').forEach(i => i.addEventListener('keydown', e => {
 		e.stopPropagation();
@@ -854,12 +856,13 @@ AutoSellWindow.onAppend = function () {
 };
 
 AutoSellWindow.onKeyDown = function (event) {
-	if (event.key === 'Escape') { if (editor) closeEditor(); else this.remove(); return false; }
+	if (event.key === 'Escape') { if (ItemGuard.panelOpen()) ItemGuard.closePanel(); else if (editor) closeEditor(); else this.remove(); return false; }
 	return true;
 };
 
 AutoSellWindow.onRemove = function () {
 	ItemTooltip.hide();
+	ItemGuard.closePanel();
 	prefs.x = this._host.offsetLeft;
 	prefs.y = this._host.offsetTop;
 	prefs.save?.();

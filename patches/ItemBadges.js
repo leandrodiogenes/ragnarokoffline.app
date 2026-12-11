@@ -9,7 +9,13 @@
  *   - bolinhas embaixo à esquerda, uma por afixo (runa) preenchido, na cor da
  *     raridade (AffixRarity — fonte única das cores), com borda preta;
  *   - quantidade escondida em item que não empilha (equipamento, ovo de
- *     mascote, roupa de mascote, shadow) — o "1" ali não diz nada.
+ *     mascote, roupa de mascote, shadow) — o "1" ali não diz nada;
+ *   - marca de status (#287): triângulo colorido no canto de cima à direita, POR BAIXO de
+ *     tudo o que a moldura tem (ícone, trava, "▼"...). Genérica: quem quiser uma indicação
+ *     registra uma cor e um teste; vale a de maior `rank` que o item passar.
+ *       addFlag('guard', { color: '#ff8a1f', rank: 10, label: 'Protegido...', test: item => bool })
+ *       refreshFlags()   // o dado do teste mudou (ex.: chegou do servidor): redesenha os slots vivos
+ *     A cor vira a variável CSS --ib-flag-<nome> no :root.
  *
  * Uso (atalho global, sem import, para não criar dependência circular):
  *   globalThis.__itemBadges?.decorate(slotEl, item);           // um slot
@@ -27,6 +33,73 @@ import DB from 'DB/DBManager.js';
 import Client from 'Core/Client.js';
 import { affixesOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 
+// ---------------------------------------------------------------- marcas de status (#287)
+const flags = new Map();   // nome -> { name, color, rank, label, test }
+const live = new Set();    // slots já decorados (os desconectados saem no refreshFlags)
+
+/** Registra (ou troca) uma marca. `test(item)` devolve true quando o item a merece. */
+export function addFlag(name, { color, rank = 0, label = '', test }) {
+	flags.set(name, { name, color, rank, label, test });
+	document.documentElement.style.setProperty(`--ib-flag-${name}`, color);
+	refreshFlags();
+}
+export function removeFlag(name) {
+	if (flags.delete(name)) refreshFlags();
+}
+/** Marca de maior rank que o item passa, ou null. */
+export function flagOf(item) {
+	let best = null;
+	if (!item) return null;
+	for (const f of flags.values()) {
+		let on = false;
+		try { on = !!f.test(item); } catch (_e) { on = false; }
+		if (on && (!best || f.rank > best.rank)) best = f;
+	}
+	return best;
+}
+/**
+ * Onde a marca entra. Quase sempre no próprio slot, que tem o ícone num filho. No Equipamento o ícone é o
+ * FUNDO do <button> e nada dentro dele fica abaixo do próprio fundo: o botão vai para dentro de um invólucro
+ * (<ins>, que nenhum CSS das janelas estiliza; um <span> pegaria o ".item span" de 80px) e a marca fica atrás
+ * dele. O fundo do botão é transparente, então ela aparece só em volta do ícone.
+ */
+function flagHost(el, need) {
+	if (el.tagName !== 'BUTTON') return el;
+	const parent = el.parentElement;
+	if (parent?.classList.contains('ib-under')) return parent;
+	if (!need || !parent) return null;
+	const wrap = document.createElement('ins');
+	wrap.className = 'ib-under';
+	wrap.style.cssFloat = getComputedStyle(el).cssFloat || 'none';   // as colunas do Equipamento flutuam o botão
+	el.replaceWith(wrap);
+	wrap.append(el);
+	return wrap;
+}
+function paintFlag(el, item) {
+	const f = flagOf(item), host = flagHost(el, !!f);
+	if (!host) return false;
+	let mark = host.querySelector(':scope > i.ib-flag');
+	host.classList.toggle('ib-flagged', !!f);
+	if (!f) { mark?.remove(); return false; }
+	if (!mark) {
+		mark = document.createElement('i');
+		mark.className = 'ib-flag';
+		host.prepend(mark);   // primeiro filho: por baixo de tudo, mesmo onde o z-index empata
+	}
+	if (mark.dataset.f !== f.name) {
+		mark.dataset.f = f.name;
+		mark.style.background = `var(--ib-flag-${f.name})`;
+	}
+	return true;
+}
+/** Redesenha só as marcas dos slots que ainda estão na tela. */
+export function refreshFlags() {
+	for (const el of live) {
+		if (!el.isConnected) { live.delete(el); continue; }
+		paintFlag(el, el.__ibItem);
+	}
+}
+
 // ItemType: ARMOR 4, WEAPON 5, PETEGG 7, PETARMOR 8, SHADOWGEAR 12
 const NON_STACK = new Set([4, 5, 7, 8, 12]);
 
@@ -41,6 +114,15 @@ export function refineText(item) {
 
 const CSS = `
 .ib-host { position: relative; }
+/* marca de status (#287): z-index -1 num contexto isolado = acima do fundo do slot e abaixo de todo o resto */
+.ib-flagged { isolation: isolate; }
+ins.ib-under { position: relative; display: inline-block; text-decoration: none; line-height: 0; vertical-align: top; }
+ins.ib-under > button { position: relative; z-index: 1; }
+i.ib-flag {
+	position: absolute; top: 0; right: 0; z-index: -1; pointer-events: none;
+	width: 11px !important; height: 11px !important; box-sizing: border-box !important; margin: 0; padding: 0;
+	clip-path: polygon(0 0, 100% 0, 100% 100%); border-top-right-radius: inherit;
+}
 i.ib-ref {
 	position: absolute; left: 2px; top: 0; z-index: 2; pointer-events: none;
 	background: none; color: #fff; font: bold 9px/11px Arial, sans-serif; font-style: normal;
@@ -99,6 +181,10 @@ function ensureStyle(el, tries = 0) {
 export function decorate(el, item) {
 	if (!el) return;
 	ensureStyle(el);
+	el.__ibItem = item;
+	if (item) live.add(el); else live.delete(el);
+	if (live.size > 4000) for (const old of live) if (!old.isConnected) live.delete(old);
+	const flagged = paintFlag(el, item) && el.tagName !== 'BUTTON';   // no botão a marca está no invólucro
 	const nostack = !!item && !stackable(item);
 	el.classList.toggle('ib-nostack', nostack);
 	// inline !important: os temas das janelas estilizam .amount com !important
@@ -167,7 +253,7 @@ export function decorate(el, item) {
 		low.textContent = '▼';
 		low.classList.toggle('ok', meta.canEquipNow(item) === true);
 	}
-	if (text || affs.length || level || lv) {
+	if (text || affs.length || level || lv || flagged) {
 		const pos = getComputedStyle(el).position;
 		if (!pos || pos === 'static') el.classList.add('ib-host');
 	}
@@ -182,6 +268,6 @@ export function decorateAll(root, getItem) {
 	});
 }
 
-const ItemBadges = { decorate, decorateAll, stackable, refineText };
+const ItemBadges = { decorate, decorateAll, stackable, refineText, addFlag, removeFlag, flagOf, refreshFlags };
 globalThis.__itemBadges = ItemBadges;
 export default ItemBadges;

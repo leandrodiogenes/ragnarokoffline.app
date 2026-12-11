@@ -41,6 +41,7 @@
 #include "observatory.hpp"
 #include "powers.hpp"
 #include "quest_guide.hpp"
+#include "item_guard.hpp"
 #include "recycling.hpp"
 
 namespace {
@@ -208,6 +209,24 @@ void midgard_selftest() {
 	check("regra da conta com afixo ate raro", said("[1201,7,2,1,2,1,"));
 	cmd("43 auto list");
 	check("mercado e companion reciclam, troca nao", said("[5,1201,1,0,1]") && said("[6,1201,1,0,1]") && !said("[7,1201"));
+	// #284, #285: proteções (item_guard). O 6 sai da Kafra; o 5 tem afixo 1 com valor 20.
+	sd->inventory.u.items_inventory[5].option[0].id = 1;
+	sd->inventory.u.items_inventory[5].option[0].value = 20;
+	midgard::item_from_storage(sd, 6);
+	midgard::item_guard_ui(0, sd, "45 set 1 18 1");
+	check("guarda: afixo protegido com valor minimo", said("\"affix\":[[1,18,1]]") && said("\"kafra\":3") && said("\"inv\":[6]"));
+	cmd("46 auto list");
+	check("guarda: Kafra e afixo ficam fora da automatica", !said("[5,1201") && !said("[6,1201"));
+	cmd("47 list");
+	check("guarda: lista manual mostra o motivo", said(",\"affix:1\"]") && said(",\"kafra\"]"));
+	midgard::item_guard_ui(0, sd, "48 kafra 2");
+	midgard::item_guard_ui(0, sd, "49 set 1 21 1");
+	cmd("50 auto list");
+	check("guarda: Kafra desligada e valor abaixo do minimo liberam", said("[5,1201") && said("[6,1201"));
+	check("guarda: Auto Sell usa o seu bit", midgard::guarded(sd, sd->inventory.u.items_inventory[6], midgard::GUARD_SELL)
+		&& !midgard::guarded(sd, sd->inventory.u.items_inventory[5], midgard::GUARD_SELL));
+	midgard::item_guard_ui(0, sd, "51 set 1 0 0");
+	midgard::item_guard_ui(0, sd, "52 kafra 3");
 	for (int32 i = 5; i <= 7; ++i)
 		put(i, 0, 0, 0);
 	cmd("43 auto del 1201");

@@ -11,6 +11,9 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { affixesOf, nameOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 import { isLocked, onChange as onMarksChange, signature } from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
+import ItemGuard, { RECYCLE } from 'UI/Components/ItemGuard/ItemGuard.js';
+import { CATEGORIES, categoryOf } from 'UI/Components/ItemCategory/ItemCategory.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Session from 'Engine/SessionStorage.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
@@ -38,7 +41,8 @@ icon.render = () => '<button title="Central de Reciclagem"><svg viewBox="0 0 24 
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false }, 1.0);
+const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, view: 'list', cat: '' }, 1.0);
+const GUARD_TEXT = { kafra: 'passou pela Kafra', affix: 'afixo protegido' };
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
@@ -76,7 +80,16 @@ function cautions(row, item) {
 	if (top >= 3) out.push(`afixo ${nameOf(top).toLowerCase()}`);
 	else if (tiers.includes(0)) out.push('afixo sem raridade conhecida');
 	if (row.nosell) out.push('não pode ser vendido em loja');
+	// Proteções (#284, #285, #288): a automática não mexe; aqui só pedem confirmação um por um.
+	out.push(...row.guards);
 	return out;
+}
+/** Motivos de proteção da cópia: os do client (refino, afixo, Kafra) e o que o servidor disse, se o client ainda não sabe. */
+function guardsOf(item, server) {
+	const list = ItemGuard.reasons(item, RECYCLE);
+	const code = String(server || '').split(':')[0];
+	if (code && !list.some(r => r.code === code)) list.unshift({ code, text: GUARD_TEXT[code] || 'protegido' });
+	return list.map(r => r.text);
 }
 /** Unidades que entram sem pedir atenção. */
 function safeQty(row) {
@@ -86,11 +99,13 @@ function safeQty(row) {
 
 function shape(raw) {
 	const rows = [], locked = raw.locked.map(([i, why]) => ({ index: i + INDEX, item: bag(i + INDEX), why }));
-	for (const [i, gain, card, a, b, combo = ''] of raw.items) {
+	for (const [i, gain, card, a, b, extra = ''] of raw.items) {
 		const index = i + INDEX, item = bag(index);
 		if (!item) continue;
 		if (isLocked(item)) { locked.push({ index, item, why: 'lock' }); continue; }
-		const row = { index, item, gain, card: !!card, pct: card ? 100 : a, tier: card ? a : 0, missing: card ? b : 0, combo: card ? combo : '', nosell: !card && !!b, count: card ? item.count || 1 : 1 };
+		const row = { index, item, gain, card: !!card, pct: card ? 100 : a, tier: card ? a : 0, missing: card ? b : 0, combo: card ? extra : '', nosell: !card && !!b, count: card ? item.count || 1 : 1 };
+		row.guard = card ? '' : extra;
+		row.guards = card ? [] : guardsOf(item, extra);
 		row.sig = signature(item);
 		row.warn = cautions(row, item);
 		rows.push(row);
@@ -137,7 +152,7 @@ function refresh(message = '', tone = '', quiet = false) {
 // ---------------------------------------------------------------- a mochila mudou
 const recyclable = item => [4, 5, 6, 12].includes(Number(item?.type));   // armadura, arma, carta, shadow
 /** Reciclando, confirmando ou digitando a quantidade: espera terminar. */
-const asking = () => ['.rc-confirm', '.rc-editor', '.rc-drop'].some(s => !$(s).hidden);
+const asking = () => ['.rc-confirm', '.rc-editor', '.rc-drop'].some(s => !$(s).hidden) || ItemGuard.panelOpen();
 const occupied = () => busy || asking() || !!root().activeElement?.classList.contains('rc-qty');
 /** Agrupa as mudanças. Janela fechada: só anota, sem pedir nem desenhar. */
 function changed(wait = 500) {
@@ -298,6 +313,7 @@ function ruleStock(rule) {
 			ready += row.count - hold;
 		} else if (touched.has(row.index)) skip('já alterado na Oficina', 1);
 		else if (row.item.RefiningLevel) skip('refinado', 1);
+		else if (row.guard) skip(row.guard === 'kafra' ? 'protegido: saiu da Kafra' : 'protegido: afixo', 1);
 		else if (row.item.IsDamaged) skip('quebrado', 1);
 		else if (!affixOk(rule, row.item)) skip(!rule.affix ? 'com afixo' : `com afixo ${tiers.includes(4) ? 'épico' : tiers.includes(3) ? 'raro' : 'desconhecido'}`, 1);
 		else ready++;
@@ -305,17 +321,42 @@ function ruleStock(rule) {
 	if (!total) return 'Nenhuma cópia na mochila';
 	return `Na mochila: ${fmt(total)}, ${plural(ready, 'conta para a regra', 'contam para a regra')}${out.size ? `. Fora: ${[...out].map(([why, n]) => `${fmt(n)} ${why}`).join('; ')}` : ''}`;
 }
+// ---------------------------------------------------------------- desenho (#166: Lista ou Cards, categoria)
+const cards = () => prefs.view === 'cards';
+const catOk = item => !prefs.cat || categoryOf(item) === prefs.cat;
+const isCardId = id => categoryOf(plainItem(id)) === 'card';
+function ruleToggle(id, rule) {
+	const on = el('input');
+	on.type = 'checkbox'; on.checked = !!rule.active; on.title = 'Regra ligada';
+	on.addEventListener('click', event => event.stopPropagation());
+	on.addEventListener('change', () => { on.disabled = true; autoSave(`set ${id} ${rule.trigger} ${rule.keep} ${on.checked ? 1 : 0} ${rule.affix} ${rule.scope}`, `${itemName(plainItem(id))}: regra ${on.checked ? 'ligada' : 'desligada'}.`); });
+	return on;
+}
+function ruleMenu(id) {
+	const rule = rules.get(id);
+	return [{ title: itemName(plainItem(id)) },
+		{ label: rule ? 'Editar regra' : 'Criar regra', action: () => openEditor(id, isCardId(id)) },
+		rule && { label: rule.active ? 'Desligar regra' : 'Ligar regra', action: () => autoSave(`set ${id} ${rule.trigger} ${rule.keep} ${rule.active ? 0 : 1} ${rule.affix} ${rule.scope}`) },
+		rule && { label: 'Remover regra', danger: true, action: () => autoSave(`del ${id}`, 'Regra removida.') }];
+}
 function autoItem(id) {
-	const line = el('div', 'rc-row'), name = el('div', 'rc-name', itemName(plainItem(id))), rule = rules.get(id);
-	if (rule) name.append(el('small', rule.blocked ? 'warn' : rule.active ? 'rule' : '', ruleText(rule)), el('small', '', ruleStock(rule)));
-	if (rule) {
-		const on = el('input');
-		on.type = 'checkbox'; on.checked = !!rule.active; on.title = 'Regra ligada';
-		line.classList.toggle('paused', !rule.active);
-		on.addEventListener('change', () => { on.disabled = true; autoSave(`set ${id} ${rule.trigger} ${rule.keep} ${on.checked ? 1 : 0} ${rule.affix} ${rule.scope}`, `${itemName(plainItem(id))}: regra ${on.checked ? 'ligada' : 'desligada'}.`); });
-		line.append(on);
+	const rule = rules.get(id);
+	if (cards()) {
+		const card = el('div', `rc-tile${rule && !rule.active ? ' paused' : ''}`);
+		card.title = 'Clique para editar a regra';
+		card.append(ItemSlot.create(plainItem(id), { note: () => rule ? `${ruleText(rule)}. ${ruleStock(rule)}` : 'Sem regra', menu: () => ruleMenu(id) }),
+			el('small', rule ? (rule.blocked ? 'warn' : 'rule') : '', !rule ? 'Sem regra' : rule.blocked ? 'Parada' : `>${fmt(rule.trigger)} · ${fmt(rule.keep)}`));
+		if (rule) card.append(ruleToggle(id, rule));
+		card.addEventListener('click', () => openEditor(id, isCardId(id)));
+		return card;
 	}
-	line.append(ItemSlot.create(plainItem(id)), name, ruleButton(id));
+	const line = el('div', 'rc-row'), name = el('div', 'rc-name', itemName(plainItem(id)));
+	if (rule) {
+		name.append(el('small', rule.blocked ? 'warn' : rule.active ? 'rule' : '', ruleText(rule)), el('small', '', ruleStock(rule)));
+		line.classList.toggle('paused', !rule.active);
+		line.append(ruleToggle(id, rule));
+	}
+	line.append(ItemSlot.create(plainItem(id), { menu: () => ruleMenu(id) }), name, ruleButton(id, isCardId(id)));
 	if (rule) {
 		const remove = el('button', '', 'Remover');
 		remove.addEventListener('click', () => autoSave(`del ${id}`, 'Regra removida.'));
@@ -323,36 +364,44 @@ function autoItem(id) {
 	}
 	return line;
 }
-function check(text, on, change) {
-	const label = el('label'), box = el('input');
-	box.type = 'checkbox'; box.checked = !!on;
-	box.addEventListener('change', () => change(box.checked));
-	label.append(box, text);
-	return label;
-}
+const holder = () => el('div', cards() ? 'rc-grid-cards' : 'rc-grid-list');
 function drawAuto() {
-	if (!auto) return el('div', 'rc-empty', 'Lendo as regras…');
-	const box = el('div', 'rc-auto'), text = $('.rc-search').value.trim(), low = text.toLowerCase();
-	box.append(
-		el('p', `rc-state${auto.on ? ' on' : ''}`, auto.on ? 'Ligada neste personagem' : 'Desligada neste personagem'),
-		check('Reciclar pelas regras, a cada 8 segundos', auto.on, on => autoSave(`on ${on ? 1 : 0}`)));
-	const mine = [...rules.keys()].filter(id => !text || itemName(plainItem(id)).toLowerCase().includes(low) || String(id) === text.replace('#', ''))
+	if (!auto) return [el('div', 'rc-empty', 'Lendo as regras…')];
+	const text = $('.rc-search').value.trim(), low = text.toLowerCase();
+	const named = id => !text || itemName(plainItem(id)).toLowerCase().includes(low) || String(id) === text.replace('#', '');
+	const mine = [...rules.keys()].filter(id => named(id) && catOk(plainItem(id)))
 		.sort((a, b) => itemName(plainItem(a)).localeCompare(itemName(plainItem(b)), 'pt-BR'));
-	box.append(el('h4', '', `Minhas regras (${[...rules.values()].filter(r => r.active).length} de ${rules.size} ligadas)`));
-	if (mine.length) box.append(...mine.map(autoItem));
-	else box.append(el('p', '', rules.size ? 'Nenhuma regra com esse nome.' : 'Nenhuma ainda. Use o botão Regra nas abas Equipamentos e Cartas, ou busque um item acima.'));
+	const out = [el('h4', 'rc-h', `Minhas regras (${[...rules.values()].filter(r => r.active).length} de ${rules.size} ligadas)`)];
+	const grid = holder();
+	if (mine.length) ItemGrid.render('rc', grid, mine.map(id => ({ key: id, item: plainItem(id), id })), { cell: e => autoItem(e.id), empty: 'Nenhuma regra passa nos filtros avançados.' });
+	else grid.append(el('p', 'rc-note', rules.size ? 'Nenhuma regra com esse nome ou categoria.' : 'Nenhuma ainda. Use o botão Regra nas abas Equipamentos e Cartas, ou busque um item acima.'));
+	out.push(grid);
 	if (text) {
-		const found = searchItems(text.replace(/^#/, ''), 30).map(x => x.id).filter(id => !rules.has(id));
-		box.append(el('h4', '', 'Catálogo'), ...(found.length ? found.map(autoItem) : [el('p', '', 'Nada encontrado.')]));
-		return box;
+		const found = searchItems(text.replace(/^#/, ''), 30).map(x => x.id).filter(id => !rules.has(id) && catOk(plainItem(id)));
+		const more = holder();
+		more.append(...(found.length ? found.map(autoItem) : [el('p', 'rc-note', 'Nada encontrado.')]));
+		out.push(el('h4', 'rc-h', 'Catálogo'), more);
 	}
-	if (auto.log.length) box.append(el('h4', '', 'Últimas reciclagens'));
-	for (const [at, dust, card, ids, qty] of auto.log) {
+	return out;
+}
+function drawLog() {
+	const box = $('.rc-log-list');
+	if (!auto?.log?.length) { box.replaceChildren(el('p', '', 'A reciclagem automática ainda não reciclou nada neste personagem.')); return; }
+	box.replaceChildren(...auto.log.map(([at, dust, card, ids, qty]) => {
 		const names = new Map();
 		(ids || []).forEach((id, i) => names.set(id, (names.get(id) || 0) + Number(qty[i] || 1)));
-		box.append(el('p', '', `${new Date(at * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${[...names].map(([id, n]) => `${n > 1 ? `${n}x ` : ''}${itemName(plainItem(id))}`).join(', ')} (${gains({ dust, card })})`));
-	}
-	return box;
+		const line = el('div', 'rc-log-row');
+		line.append(el('b', '', new Date(at * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })),
+			el('span', '', [...names].map(([id, n]) => `${n > 1 ? `${n}x ` : ''}${itemName(plainItem(id))}`).join(', ')),
+			el('em', '', gains({ dust, card })));
+		return line;
+	}));
+}
+async function openLog() {
+	$('.rc-logbox').hidden = false;
+	drawLog();
+	try { await autoRequest('get'); } catch (error) { setMessage(error.message, 'error'); }
+	if (!$('.rc-logbox').hidden) drawLog();
 }
 
 function sum(chosen = picks) {
@@ -382,27 +431,89 @@ const SORTS = {
 	low: (a, b) => (a.gain || 0) - (b.gain || 0) || byName(a, b),
 	affix: (a, b) => affixes(a) - affixes(b) || byName(a, b)
 };
-/** Busca e "Só sem afixos" (carta não tem afixo, então sempre passa). */
+/** Busca, categoria e "Só sem afixos" (carta não tem afixo, então sempre passa). */
 function passes(row) {
 	const text = $('.rc-search').value.trim().toLowerCase();
-	return (!prefs.plain || !affixes(row)) && (!text || itemName(row.item).toLowerCase().includes(text));
+	return (!prefs.plain || tab === 'locked' || !affixes(row)) && catOk(row.item) && (!text || itemName(row.item).toLowerCase().includes(text));
+}
+/** Também os filtros avançados do ItemGrid (Uso, afixos). */
+const shown = row => passes(row) && ItemGrid.passes(row.item, 'rc');
+function tabRows() {
+	return !data ? [] : tab === 'locked' ? data.locked.filter(r => r.item) : data.rows.filter(r => r.card === (tab === 'card'));
 }
 function visible() {
-	const list = !data ? [] : tab === 'locked' ? data.locked.filter(r => r.item) : data.rows.filter(r => r.card === (tab === 'card'));
-	return list.filter(passes).sort(SORTS[prefs.sort] || SORTS.bag);
+	return tabRows().filter(passes).sort(SORTS[prefs.sort] || SORTS.bag);
+}
+/** Seletor de categoria: só as que esta aba tem (e a escolhida, mesmo vazia). */
+function fillCats() {
+	const select = $('.rc-cat'), count = new Map();
+	const items = tab === 'auto' ? [...rules.keys()].map(plainItem) : tabRows().map(r => r.item);
+	for (const item of items) { const c = categoryOf(item); count.set(c, (count.get(c) || 0) + 1); }
+	const opts = [['', `Todas (${items.length})`], ...CATEGORIES.filter(c => count.has(c.id) || c.id === prefs.cat).map(c => [c.id, `${c.label} (${count.get(c.id) || 0})`])];
+	const key = opts.map(o => o.join(':')).join('|');
+	if (select.dataset.k !== key) {
+		select.dataset.k = key;
+		select.replaceChildren(...opts.map(([v, label]) => { const o = el('option', '', label); o.value = v; return o; }));
+	}
+	select.value = prefs.cat || '';
+}
+/** Marcar ou desmarcar uma linha ou card. */
+function pick(row, n) {
+	n = Math.max(0, Math.min(row.count, n));
+	if (n) picks.set(row.index, n); else picks.delete(row.index);
+	return n;
+}
+function cardNote(row) {
+	const out = [row.card ? `+${fmt(row.gain)} Card Essence por unidade` : `+${fmt(row.gain)} Essence Dust`];
+	if (row.pct < 100) out.push(`Origem desconhecida: vale ${row.pct}%`);
+	const other = row.warn.filter(w => !row.guards.includes(w));
+	if (other.length) out.push(`Atenção: ${other.join(', ')}`);
+	if (row.guards.length) out.push(`Protegido da automática: ${row.guards.join(', ')}`);
+	if (rules.has(row.item.ITID)) out.push(`Regra: ${ruleText(rules.get(row.item.ITID))}`);
+	if (row.count > 1) out.push(`Você tem ${fmt(row.count)}. Clique marca ${fmt(safeQty(row) || 1)}; na Lista dá para escolher a quantidade.`);
+	return out.join(' · ');
+}
+function rowMenu(row) {
+	const on = picks.has(row.index);
+	return [{ title: itemName(row.item) },
+		{ label: on ? 'Desmarcar' : 'Marcar para reciclar', action: () => { pick(row, on ? 0 : safeQty(row) || 1); draw(); } },
+		{ label: rules.has(row.item.ITID) ? 'Editar regra' : 'Criar regra', action: () => openEditor(row.item.ITID, row.card) }];
+}
+function drawCard(row) {
+	const card = el('div', 'rc-tile'), gain = el('small', 'rc-gain'), check = el('i', 'rc-check');
+	const paint = () => {
+		const n = picks.get(row.index) || 0;
+		card.classList.toggle('picked', n > 0);
+		gain.textContent = `+${fmt(row.gain * (n || 1))}`;
+		check.textContent = n > 1 ? String(n) : n ? '✓' : '';
+	};
+	card.classList.toggle('warn', row.warn.length > 0);
+	card.title = row.warn.length ? `Atenção: ${row.warn.join(', ')}` : '';
+	card.append(ItemSlot.create(row.item, { note: () => cardNote(row), menu: () => rowMenu(row) }), gain, check);
+	card.addEventListener('click', () => { pick(row, picks.has(row.index) ? 0 : safeQty(row) || 1); paint(); drawTotal(); });
+	paint();
+	return card;
+}
+function drawLocked(row) {
+	if (cards()) {
+		const card = el('div', 'rc-tile locked');
+		card.append(ItemSlot.create(row.item, { note: () => WHY[row.why] || row.why }), el('small', '', (WHY[row.why] || row.why).split(' (')[0]));
+		return card;
+	}
+	const line = el('div', 'rc-row'), name = el('div', 'rc-name', itemName(row.item));
+	name.append(el('small', '', WHY[row.why] || row.why));
+	line.append(ItemSlot.create(row.item), name);
+	return line;
 }
 function drawRow(row) {
-	const lock = tab === 'locked', line = el(lock ? 'div' : 'label', 'rc-row'), name = el('div', 'rc-name', itemName(row.item));
-	if (lock) {
-		name.append(el('small', '', WHY[row.why] || row.why));
-		line.append(ItemSlot.create(row.item), name);
-		return line;
-	}
+	const line = el('label', 'rc-row'), name = el('div', 'rc-name', itemName(row.item));
 	const box = el('input'), gain = el('span', 'rc-gain');
 	box.type = 'checkbox';
 	if (row.pct < 100) name.append(el('small', '', `Origem desconhecida: vale ${row.pct}%`));
-	if (row.warn.length) name.append(el('small', 'warn', `Atenção: ${row.warn.join(', ')}`));
-	line.append(box, ItemSlot.create(row.item), name);
+	const other = row.warn.filter(w => !row.guards.includes(w));
+	if (other.length) name.append(el('small', 'warn', `Atenção: ${other.join(', ')}`));
+	if (row.guards.length) name.append(el('small', 'guard', `Protegido da automática: ${row.guards.join(', ')}`));
+	line.append(box, ItemSlot.create(row.item, { menu: () => rowMenu(row) }), name);
 	let qty = null;
 	if (row.count > 1) {
 		qty = el('input', 'rc-qty');
@@ -414,8 +525,7 @@ function drawRow(row) {
 		line.append(qty);
 	}
 	const set = (n, write = true) => {
-		n = Math.max(0, Math.min(row.count, n));
-		if (n) picks.set(row.index, n); else picks.delete(row.index);
+		n = pick(row, n);
 		box.checked = n > 0;
 		line.classList.toggle('picked', n > 0);
 		if (qty && write) qty.value = n;
@@ -428,10 +538,14 @@ function drawRow(row) {
 	set(picks.get(row.index) || 0);
 	return line;
 }
+function emptyText() {
+	if (!data) return 'Sem dados da mochila.';
+	if ($('.rc-search').value || prefs.cat || (prefs.plain && tab === 'gear')) return 'Nenhum item com esta busca, categoria ou filtro.';
+	return tab === 'locked' ? 'Nenhum item protegido.' : 'Nada para reciclar aqui. Veja a aba Protegidos.';
+}
 function draw() {
 	if (!win.__active) return;
-	const autoTab = tab === 'auto';
-	$('.rc-filters').style.visibility = autoTab ? 'hidden' : '';
+	const autoTab = tab === 'auto', body = $('.rc-body');
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => {
 		b.classList.toggle('on', b.dataset.tab === tab);
 		if (b.dataset.tab === 'auto') return;
@@ -439,28 +553,40 @@ function draw() {
 		b.textContent = { gear: 'Equipamentos', card: 'Cartas', locked: 'Protegidos' }[b.dataset.tab] + n;
 	});
 	if (data) { $('.rc-dust').textContent = fmt(data.dust); $('.rc-card').textContent = fmt(data.card); }
+	const box = $('.rc-auto-box');
+	box.checked = !!auto?.on; box.disabled = !auto;
+	$('.rc-auto-state').textContent = !auto ? '' : auto.on ? '· ligada neste personagem' : '· desligada neste personagem';
+	$('.rc-auto-on').classList.toggle('on', !!auto?.on);
+	root().querySelectorAll('.rc-view [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === (cards() ? 'cards' : 'list')));
 	$('.rc-sort').value = SORTS[prefs.sort] ? prefs.sort : 'bag';
+	$('.rc-sort').hidden = autoTab;
 	$('.rc-plain').checked = !!prefs.plain;
-	$('.rc-plain-box').hidden = tab === 'card';
+	$('.rc-plain-box').hidden = tab !== 'gear';
+	fillCats();
+	ItemGrid.syncControls('rc');
+	const top = body.scrollTop;
+	body.classList.toggle('rc-cards', cards());
 	if (autoTab) {
-		const top = $('.rc-body').scrollTop;
-		$('.rc-body').replaceChildren(drawAuto());
-		$('.rc-body').scrollTop = top;
+		body.replaceChildren(...drawAuto());
 		$('.rc-safe').disabled = true;
-		drawTotal();
-		return;
+	} else {
+		const rows = visible(), grid = holder();
+		if (!data) grid.append(el('div', 'rc-empty', emptyText()));
+		else ItemGrid.render('rc', grid, rows.map(row => ({ key: row.index, item: row.item, row })), {
+			cell: e => tab === 'locked' ? drawLocked(e.row) : cards() ? drawCard(e.row) : drawRow(e.row),
+			empty: ({ total }) => total ? 'Nenhum item passa nos filtros avançados.' : emptyText(),
+		});
+		body.replaceChildren(grid);
+		$('.rc-safe').disabled = tab === 'locked' || !rows.some(shown);
 	}
-	const rows = visible(), top = $('.rc-body').scrollTop;
-	$('.rc-body').replaceChildren(...(rows.length ? rows.map(drawRow)
-		: [el('div', 'rc-empty', !data ? 'Sem dados da mochila.' : $('.rc-search').value || (prefs.plain && tab !== 'card') ? 'Nenhum item com esta busca ou filtro.' : tab === 'locked' ? 'Nenhum item protegido.' : 'Nada para reciclar aqui. Veja a aba Protegidos.')]));
-	$('.rc-body').scrollTop = top;
-	$('.rc-safe').disabled = tab === 'locked' || !rows.length;
+	body.scrollTop = top;
 	drawTotal();
 }
+
 /** Marca o que está visível e não pede atenção, até o limite do lote. */
 function pickSafe() {
 	let room = data.max - sum().units, left = 0;
-	for (const row of visible()) {
+	for (const row of visible().filter(shown)) {
 		const want = safeQty(row) - (picks.get(row.index) || 0);
 		if (want <= 0) continue;
 		const n = Math.min(want, room);
@@ -479,7 +605,7 @@ async function confirm() {
 	draw();
 	if (!s.units) { setMessage('Os itens marcados foram travados ou saíram da mochila.', 'error'); return; }
 	$('.rc-confirm-text').textContent = `${plural(s.units, 'item', 'itens')} por ${gains(s)}.`;
-	const hidden = data.rows.filter(r => picks.has(r.index) && !passes(r)).length, note = $('.rc-hidden-note');
+	const hidden = data.rows.filter(r => picks.has(r.index) && (!shown(r) || r.card !== (tab === 'card'))).length, note = $('.rc-hidden-note');
 	note.hidden = !hidden;
 	note.textContent = `Inclui ${plural(hidden, 'item marcado que a busca ou o filtro está escondendo', 'itens marcados que a busca ou o filtro está escondendo')}.`;
 	$('.rc-warn').replaceChildren(...s.warn.map(r => el('div', '', `${itemName(r.item)}: ${r.warn.join(', ')}`)));
@@ -573,7 +699,17 @@ async function dropItem(index, id) {
 	$('.rc-drop-cancel').focus();
 }
 
-win.setTransport = fn => { ask = fn; };
+win.setTransport = fn => { ask = fn; ItemGuard.setTransport(fn); };
+/** As proteções mudaram (painel, servidor): os avisos das linhas acompanham. */
+ItemGuard.onChange(() => {
+	if (!data) return;
+	for (const row of data.rows) {
+		if (row.card) continue;
+		row.guards = guardsOf(row.item, row.guard);
+		row.warn = cautions(row, row.item);
+	}
+	if (win.__active && !busy) draw();
+});
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); if (!busy) refresh(); autoRequest('get').catch(() => {}); };
 /** Menu do item (ItemMenu): mesma pergunta de quando o item é solto na janela. */
 win.openFor = async function (item) {
@@ -593,6 +729,18 @@ win.init = function () {
 	$('.rc-help-done').addEventListener('click', () => { $('.rc-help-back').hidden = true; });
 	$('.rc-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.rc-search').addEventListener('input', draw);
+	$('.rc-auto-box').addEventListener('change', event => { event.target.disabled = true; autoSave(`on ${event.target.checked ? 1 : 0}`, event.target.checked ? 'Reciclagem automática ligada.' : 'Reciclagem automática desligada.'); });
+	$('.rc-guard').addEventListener('click', () => ItemGuard.openPanel($('#ReciclagemWindow')));
+	$('.rc-log').addEventListener('click', () => openLog());
+	$('.rc-log-done').addEventListener('click', () => { $('.rc-logbox').hidden = true; resume(); });
+	root().querySelectorAll('.rc-view [data-view]').forEach(b => b.addEventListener('click', () => { prefs.view = b.dataset.view; prefs.save?.(); draw(); }));
+	$('.rc-cat').addEventListener('change', event => { prefs.cat = event.target.value; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
+	ItemGrid.register('rc', {
+		label: 'Central de Reciclagem', theme: 'dark', host: () => $('#ReciclagemWindow'), refresh: () => draw(),
+		groupKey: () => `rc:${tab}`, sortMode: () => 'default',   // a ordem é a da janela (rendimento, afixos)
+		items: () => tab === 'auto' ? [...rules.keys()].map(plainItem) : tabRows().map(r => r.item),
+	});
+	ItemGrid.controls('rc', $('.rc-grid'));
 	$('.rc-sort').addEventListener('change', event => { prefs.sort = event.target.value; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
 	$('.rc-plain').addEventListener('change', event => { prefs.plain = event.target.checked; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
 	$('.rc-safe').addEventListener('click', () => { if (data && !busy) pickSafe(); });
@@ -624,6 +772,7 @@ win.init = function () {
 win.onAppend = function () { hookInventory(); draw(); if (dirty) changed(2500); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
+	if (ItemGuard.panelOpen()) { ItemGuard.closePanel(); resume(); return false; }
 	const over = [...root().querySelectorAll('.rc-over')].find(o => !o.hidden);
 	if (over) { over.hidden = true; resume(); }
 	else this.close();
@@ -633,6 +782,7 @@ win.onRemove = function () {
 	keyControl?.cancel?.();
 	clearTimeout(timer); timer = null;
 	root().querySelectorAll('.rc-over').forEach(o => { o.hidden = true; });
+	ItemGuard.closePanel();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.

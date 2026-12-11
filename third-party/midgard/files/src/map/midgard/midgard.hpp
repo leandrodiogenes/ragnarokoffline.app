@@ -122,6 +122,9 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type);
 /// Grava agora as origens ainda na memória (antes de consultar `midgard_item_origin`).
 void flush_item_origins();
 
+/// Origem do origin_scope ativo agora (nullptr = nenhum). Ex.: "caixa" quando a Caixa de Itens devolve um item.
+const char* current_origin_scope();
+
 // ------------------------------------------------------------------ gravação após operação de valor (DEC-08)
 
 /// Salva personagem, variáveis e mochila juntos e só então grava `event` no journal.

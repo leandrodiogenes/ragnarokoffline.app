@@ -47,6 +47,13 @@ for tier in range(1, 7):
     if '.@OptID[3] = 505;' in block:
         data.setdefault("505", {})[f"T{tier}"] = [0, 0]
 
+# Nome de cada afixo, para o client não depender do .lub servido como asset (cache de 24 h: um navegador
+# comum fica com a tabela antiga e mostra "UNKNOWN RANDOM OPTION" para 500-505). AffixRarity soma ao DB.
+names_text = (STATE / "affix-forge/data/luafiles514/lua files/datainfo/addrandomoptionnametable.lub").read_text(encoding="utf-8")
+for oid, name in re.findall(r'^\s*\[(\d+)\]\s*=\s*"([^"]*)"', names_text, re.M):
+    if oid in data:
+        data[oid]["name"] = name
+
 assert all(str(x) in data and all(f"T{tier}" in data[str(x)] for tier in range(1, 7)) for x in range(3, 9))
 output = APP / "patches/AffixMetadata.json"
 output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

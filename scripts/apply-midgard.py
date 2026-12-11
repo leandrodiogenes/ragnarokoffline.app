@@ -164,6 +164,17 @@ ACMD_FUNC(albui)
 }
 ''')
 
+# @guardui: proteções contra a reciclagem automática e o Auto Sell (marca da Kafra e afixos protegidos, #284, #285).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(guardui)', 'ACMD_DEF(guardui), // Midgard: protecoes de item')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_guardui', '''
+/* @guardui -- protecoes de item. Marker: atcommand_midgard_guardui */
+#include "../map/midgard/item_guard.hpp"
+ACMD_FUNC(guardui)
+{
+	return midgard::item_guard_ui(fd, sd, message);
+}
+''')
+
 # @cdata: travas, painel Organizar e páginas da Kafra guardados pelo client (#279, #280).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(cdata)', 'ACMD_DEF(cdata), // Midgard: dados do client')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_cdata', '''
@@ -338,6 +349,12 @@ for name, edits in {
         ('midgard_new = ', guid, '\tconst bool midgard_new = item->unique_id == 0; // Midgard: item nascendo\n' + guid),
         ('midgard::item_born(', uid_line, uid_line
          + '\t\tif (midgard_new && !itemdb_isstackable2(id))\n\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n'),
+        # Marca da Kafra (#284): equipamento que entra na mochila vindo do armazém.
+        ('#include "midgard/item_guard.hpp"', include, include + '#include "midgard/item_guard.hpp" // Midgard\n'),
+        ('midgard::item_from_storage(', '\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n',
+         '\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n'
+         '\t\tif (log_type == LOG_TYPE_STORAGE || log_type == LOG_TYPE_GSTORAGE)\n'
+         '\t\t\tmidgard::item_from_storage(sd, i); // Midgard: passou pela Kafra (#284)\n'),
         ('midgard_take(', take,
          '\tmidgard::origin_scope midgard_take(fitem->mob_id ? "mob_drop" : "ground", fitem->mob_id); // Midgard\n' + take),
         ('#include "midgard/powers.hpp"', include, include + '#include "midgard/powers.hpp" // Midgard\n'),

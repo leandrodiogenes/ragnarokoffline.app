@@ -6,7 +6,10 @@
     das janelas nossas (ícone, quantidade, +refino, bolinhas de afixo, tooltip,
     clique direito);
   - patches/DropChance.js   → src/UI/Components/DropChance/: jeito único de mostrar
-    chance de drop (com os bônus do personagem e "sem bônus").
+    chance de drop (com os bônus do personagem e "sem bônus");
+  - patches/ItemCategory.js → categorias das abas da Mochila/Kafra (filtro de listas, #166);
+  - patches/ItemGuard.js    → proteções contra reciclagem automática e Auto Sell (#284, #285):
+    marca laranja no slot (ItemBadges.addFlag) e painel de edição.
 Só instala os módulos (quem usa importa). Idempotente.
 """
 import shutil
@@ -30,4 +33,10 @@ def apply(root, rb):
     dst = rb / "src/UI/Components/DropChance"
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches" / "DropChance.js", dst / "DropChance.js")
-    print("installed AffixRarity + ItemMeta + ItemSlot + DropChance")
+
+    # #166: categorias das abas da Mochila/Kafra para filtrar listas; #284/#285: proteções (marca laranja, painel)
+    for name in ("ItemCategory", "ItemGuard"):
+        dst = rb / f"src/UI/Components/{name}"
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / "patches" / f"{name}.js", dst / f"{name}.js")
+    print("installed AffixRarity + ItemMeta + ItemSlot + DropChance + ItemCategory + ItemGuard")

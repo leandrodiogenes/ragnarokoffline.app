@@ -42,6 +42,7 @@
 #include "../script.hpp"
 #include "bestiary.hpp"
 #include "caixa.hpp"
+#include "item_guard.hpp"
 #include "forge.hpp"
 #include "album.hpp"
 #include "arsenal.hpp"
@@ -410,6 +411,14 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`scope`, `owner`, `space`, `k`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Equipamento que já saiu da Kafra (#284): a reciclagem automática e o Auto Sell podem deixá-lo de fora (item_guard.hpp).
+		{ 22, "marca da Kafra", {
+			"CREATE TABLE IF NOT EXISTS `midgard_item_kafra` ("
+			" `unique_id` bigint unsigned NOT NULL,"
+			" `marked_at` datetime NOT NULL,"
+			" PRIMARY KEY (`unique_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
 	};
 	return steps;
 }
@@ -737,6 +746,7 @@ void init() {
 	arsenal_init();
 	album_init();
 	bossnia_init();
+	item_guard_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
 		add_timer_func_list(save_timer, "midgard_save_timer");
@@ -770,6 +780,7 @@ void final() {
 	album_final();
 	bossnia_final();
 	caixa_final();
+	item_guard_final();
 	g_queue.clear();
 	g_origins.clear();
 	g_ready = false;
@@ -955,7 +966,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;
@@ -1008,6 +1019,7 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 		const item& it = sd->inventory.u.items_inventory[idx];
 		const std::string old = std::to_string(g_inherit.uid), fresh = std::to_string(it.unique_id);
 		const bool same = g_inherit.tick == gettick() && g_inherit.nameid == it.nameid && it.unique_id != 0;
+		const uint64 g_inherit_old = g_inherit.uid;
 		g_inherit.uid = 0;
 		if (same && g_ready && enabled("origin")) {
 			flush_origins();
@@ -1015,6 +1027,7 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 			exec(("INSERT IGNORE INTO `midgard_item_origin` (`unique_id`, `nameid`, `origin`, `origin_ref`, `detail`, `account_id`, `char_id`, `map`, `event_id`, `created_at`) SELECT " + fresh
 				+ ", `nameid`, `origin`, `origin_ref`, `detail`, `account_id`, `char_id`, `map`, `event_id`, `created_at` FROM `midgard_item_origin` WHERE `unique_id` = " + old).c_str());
 			exec(("INSERT IGNORE INTO `midgard_item_touched` SELECT " + fresh + ", UTC_TIMESTAMP() FROM `midgard_item_touched` WHERE `unique_id` = " + old).c_str());
+			item_kafra_inherit(g_inherit_old, it.unique_id);
 			return;
 		}
 	}
@@ -1087,6 +1100,10 @@ void item_born(map_session_data* sd, int32 idx, uint32 log_type) {
 
 void flush_item_origins() {
 	flush_origins();
+}
+
+const char* current_origin_scope() {
+	return g_scope_origin;
 }
 
 // ------------------------------------------------------------------ @midgard
