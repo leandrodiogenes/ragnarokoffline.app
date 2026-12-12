@@ -20,7 +20,10 @@ import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { RACES, ELEMENTS, SIZES, el, elementWeak, mapImage, mobName, minimap, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
-import { drawPins, mapOfSection, midgard, regionOf, worldById, worldOf, worlds, PIN_CSS } from './AtlasMundo.js';
+import { drawPins, hotPins, mapOfSection, midgard, regionOf, worldById, worldOf, worlds, PIN_CSS } from './AtlasMundo.js';
+import WorldData from 'UI/Components/Tooltips/WorldData.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './AtlasWindow.html?raw';
 import css from './AtlasWindow.css?raw';
 
@@ -55,7 +58,7 @@ kbd{font:11px Arial;padding:0 5px;border:1px solid #4a5265;border-bottom-width:2
 `);
 quick.render = () => '<div class="pal"><input placeholder="Para onde? Digite um título, favorito ou mapa"><div class="opts"></div><div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> escolher</span><span><kbd>Enter</kbd> teleportar</span><span><kbd>Esc</kbd> fechar</span><span style="margin-left:auto">Favoritos e títulos primeiro</span></div></div>';
 
-const prefs = Preferences.get('AtlasWindow', { x: 120, y: 40, w: 0, h: 0, split: 0, splitWorld: 0, world: '', rsrc: '1', hotkey: null, quickKey: null, tab: 'all', kind: '', sort: 'rel', drops: 'all', near: false }, 1.0);
+const prefs = Preferences.get('AtlasWindow', { x: 120, y: 40, w: 0, h: 0, split: 0, splitWorld: 0, world: '', rsrc: '1', hotkey: null, quickKey: null, tab: 'all', kind: '', sort: 'rel', drops: 'all', near: false, pinNames: 'fit', pinFilter: 'all', pinList: true }, 1.0);
 let hotkey = normalizeHotkey(prefs.hotkey), quickKey = normalizeHotkey(prefs.quickKey);
 let ask = null, keepOpen = false, keyControl = null, quickControl = null, epoch = 0;
 /** Catálogo (uma vez por sessão), dados da conta e caches por mapa/item. */
@@ -95,6 +98,7 @@ async function loadCat(force = false) {
 		({ id, kind, warp: !!warp, flags, lvAvg, lvMin, lvMax, tot, race, racePct, ele, eleLv, elePct, expHp: expHp / 100, mvp, mobs: list, display: display(id) }));
 	cat = { lv: raw.lv, cur: raw.cur, maps, byId: new Map(maps.map(m => [m.id, m])), mobs, items: new Set(raw.items), mobMaps: new Map(), itemIndex: null };
 	for (const m of maps) for (const [id] of m.mobs) (cat.mobMaps.get(id) || cat.mobMaps.set(id, []).get(id)).push(m.id);
+	WorldData.emit('cat');
 }
 async function loadAcct() {
 	const raw = await request('data');
@@ -105,6 +109,7 @@ async function loadAcct() {
 		groups: raw.groups.map(([id, n, c]) => ({ id, n, c })),
 		recent: raw.recent.map(([map, secs, src]) => [map, secs, src ? 1 : 0]),
 	};
+	WorldData.emit('acct');
 }
 /** Recentes de uma origem (#356): 1 = teleportes pelo Atlas, 0 = todo mapa em que entrou. */
 const recentOf = src => (acct?.recent || []).filter(r => r[2] === src);
@@ -239,7 +244,6 @@ function row(m, { drag = false, extra = null, when = null } = {}) {
 function empty(text) { const d = el('div', 'at-empty'); d.innerHTML = text; return d; }
 function drawList() {
 	const box = $('.at-list'), top = box.scrollTop;
-	hideMapTip();
 	box.classList.toggle('at-world', ui.tab === 'world');
 	$('.at-body').classList.toggle('world', ui.tab === 'world');
 	$('.at-filters').hidden = ui.tab === 'world';
@@ -368,25 +372,82 @@ function drawWorld(box) {
 		reg.dataset.map = target;
 		if ((s.type || 0) === 1 && s.name) reg.dataset.label = s.name.replace(/\s+1$/, '');   // balão de dungeon: o nome dela
 		if (s.moblevel) reg.dataset.lv = s.moblevel;
-		reg.addEventListener('click', () => { hideMapTip(); select(target); });
+		reg.addEventListener('click', () => select(target));
 		map.append(reg);
 	}
 	const legend = el('div', 'at-wlegend');
-	legend.innerHTML = 'Ponto verde: você está aqui<br>Balões: favoritos (cor do grupo) e mapas com título<br>Clique numa região para ver a ficha';
+	legend.innerHTML = 'Ponto verde: você está aqui<br>Pino: ★ favorito, ✎ só título (número = mapas marcados ali)<br>Clique numa região para ver a ficha';
 	map.append(legend);
-	drawPins(map, pins(world), { onPick: id => { hideMapTip(); select(id); }, current: worldOf(curMap()) === world ? regionOf(curMap(), world) : null, ownTip: true });
-	// Dica própria (#374): aparece na hora e segue o mouse; o title do navegador demorava e só tinha o nome.
-	map.addEventListener('pointermove', e => {
-		if (e.pointerType !== 'mouse') return;
-		const t = e.target.closest('.at-reg,.atlas-tag');
-		if (t?.dataset.map) mapTip(e, t.dataset.map, t.dataset.label, t.dataset.lv); else hideMapTip();
-	});
-	map.addEventListener('pointerleave', hideMapTip);
-	const wrap = el('div', 'at-wwrap'), wbox = el('div', 'at-wbox');
+	// #376: contorno + pino por quadro, nomes quando cabem, filtro e lista ao lado
+	const all = pins(world), show = pinFilter();
+	drawPins(map, all, { onPick: id => select(id), current: worldOf(curMap()) === world ? regionOf(curMap(), world) : null, names: prefs.pinNames || 'fit', show });
+	const filt = el('div', 'at-wbar at-wfilt'), chip = (key, label, n, color) => {
+		const b = btn('', () => { prefs.pinFilter = key; prefs.save?.(); drawList(); }, (prefs.pinFilter || 'all') === key ? 'on' : '');
+		if (color) { const d = el('i', 'gd'); d.style.background = color; b.append(d); }
+		b.append(label, el('small', '', String(n)));
+		filt.append(b);
+	};
+	filt.append(el('span', 'lbl', 'Mostrar'));
+	chip('all', 'Todos', all.length);
+	chip('fav', '★ Favoritos', all.filter(p => p.fav).length);
+	chip('title', '✎ Com título', all.filter(p => p.titled).length);
+	for (const g of acct.groups) { const n = all.filter(p => p.fav && p.group === g.id).length; if (n) chip(`g${g.id}`, g.n, n, g.c); }
+	filt.append(el('span', 'sep'), el('span', 'lbl', 'Nomes'));
+	for (const [k, n] of [['off', 'ocultos'], ['fit', 'quando cabem'], ['all', 'todos']])
+		filt.append(btn(n, () => { prefs.pinNames = k; prefs.save?.(); drawList(); }, (prefs.pinNames || 'fit') === k ? 'on' : ''));
+	filt.append(el('span', 'sep'), btn('Lista', () => { prefs.pinList = !prefs.pinList; prefs.save?.(); drawList(); }, prefs.pinList !== false ? 'on' : ''));
+	// Tooltip de mapa (#374 -> MapTooltip, #375): o pino e o balão trazem os outros marcados do mesmo quadro.
+	MapTooltip.delegate(map, '.at-reg,.atlas-pin,.atlas-tag', t => t.dataset.map || null, t => ({ label: t.dataset.label, lv: t.dataset.lv,
+		marks: t.dataset.reg ? marksOf(t.dataset.reg, all, show) : null, foot: ['Clique: ficha'] }));
+	const wrap = el('div', 'at-wwrap'), wbox = el('div', 'at-wbox'), row = el('div', 'at-wrow');
 	wrap.append(map);
-	wbox.append(bar, wrap);
+	row.append(wrap);
+	if (prefs.pinList !== false) row.append(markList(all, show, map));
+	wbox.append(bar, filt, row);
 	box.replaceChildren(wbox);
+	// lista e mapa conversam: passar o mouse num acende o outro
+	wbox.addEventListener('pointerover', e => {
+		const t = e.target.closest('[data-reg]');
+		hotPins(map, t && !t.classList.contains('atlas-reg') ? t.dataset.reg : '');
+		wbox.querySelectorAll('.at-wit').forEach(n => n.classList.toggle('hot', !!t && n.dataset.reg === t.dataset.reg));
+	});
 }
+/** Filtro das marcas (#376): Todos, Favoritos, Com título ou um grupo. */
+function pinFilter() {
+	const f = prefs.pinFilter || 'all';
+	if (f === 'fav') return p => p.fav;
+	if (f === 'title') return p => p.titled;
+	if (f.startsWith('g')) return p => p.fav && p.group === +f.slice(1);
+	return () => true;
+}
+/** Lista "Marcados neste mundo", por grupo; o clique abre a ficha. */
+function markList(all, show, map) {
+	const side = el('div', 'at-wside'), list = el('div', 'at-wlist'), shown = all.filter(show), h = el('h4', '', 'Marcados neste mundo');
+	h.append(el('small', '', `${shown.length} de ${all.length}`));
+	for (const g of [...acct.groups, NO_GROUP, { id: -1, n: 'Só título', c: '#dcdcdc' }]) {
+		const items = shown.filter(p => (g.id === -1 ? !p.fav : p.fav && p.group === g.id));
+		if (!items.length) continue;
+		const gh = el('div', 'at-wgh'), d = el('i', 'gd');
+		d.style.background = g.c;
+		gh.append(d, `${g.n} · ${items.length}`);
+		list.append(gh);
+		for (const p of items) {
+			const it = el('div', `at-wit${p.key === ui.sel ? ' on' : ''}`), dot = el('i', 'gd'), tx = el('div');
+			it.dataset.map = p.key;
+			it.dataset.reg = regionKeyOf(p);
+			dot.style.background = p.color;
+			tx.append(el('b', '', p.label), el('small', '', `${p.region.name || ''}${p.region.name ? ' · ' : ''}${p.key}`));
+			it.append(dot, tx);
+			it.addEventListener('click', () => select(p.key));
+			list.append(it);
+		}
+	}
+	if (!list.childElementCount) list.append(empty(all.length ? 'Nada neste filtro.' : 'Favorite ou dê título a um mapa para marcá-lo aqui.'));
+	MapTooltip.delegate(list, '.at-wit', n => n.dataset.map, { foot: ['Clique: ficha'] });
+	side.append(h, list);
+	return side;
+}
+const regionKeyOf = p => `${p.region.id || ''}_${p.region.left}_${p.region.top}_${p.region.width}`;
 /** Marcas do mapa-múndi: favoritos e mapas com título. */
 function pins(world) {
 	const out = [];
@@ -395,9 +456,15 @@ function pins(world) {
 		const region = regionOf(id, world);
 		if (!region) continue;
 		const label = titleOf(id) || display(id);
-		out.push({ key: id, region, label, title: `${label} (${display(id)})`, color: acct.favs.has(id) ? groupOf(id).c : '#c9c9c9' });
+		const fav = acct.favs.has(id);
+		out.push({ key: id, region, label, title: `${label} (${display(id)})`, color: fav ? groupOf(id).c : '#dcdcdc', fav, group: fav ? acct.favs.get(id).g : null, titled: !!titleOf(id) });
 	}
 	return out;
+}
+
+/** Marcados no mesmo quadro do mapa-múndi (o tooltip do pino lista todos; os do filtro primeiro). */
+function marksOf(reg, all, show = () => true) {
+	return all.filter(p => regionKeyOf(p) === reg).sort((a, b) => show(b) - show(a)).map(p => ({ map: p.key, label: p.label, color: p.color }));
 }
 
 // ---------------------------------------------------------------- ficha
@@ -695,83 +762,6 @@ function groupDialog(g, then) {
 	layer(d);
 	setTimeout(() => input.focus());
 }
-let mtip = null;
-function mobTip(e, id) {
-	const info = cat.mobs.get(id), d = details.get(ui.sel), row = d?.mobs.find(x => x[0] === id);
-	if (!info) return;
-	if (!mtip) mtip = layer(el('div', 'at-mtip'));
-	if (mtip.dataset.id !== String(id)) {
-		mtip.dataset.id = id;
-		const h = el('div', 'h'), name = el('div');
-		name.append(el('b', '', mobLabel(id)), el('small', '', `${info.mvp ? 'MVP · ' : ''}Nível ${info.lv} · ${RACES[info.race] || ''}`));
-		h.append(sprite(id, 38), name);
-		const st = el('div', 'st');
-		for (const [k, v] of [['HP', fmt(row?.[2])], ['Elemento', `${ELEMENTS[info.ele]} ${info.eleLv}`], ['EXP', fmt(row?.[3])], ['Tamanho', SIZES[info.size]], ['EXP classe', fmt(row?.[4])], ['Rank', RANKS[row?.[7] || 0]]]) st.append(el('span', '', k), el('b', '', v));
-		const where = el('div', 'w'), maps = cat.mobMaps.get(id) || [], hd = el('div', 'hd');
-		hd.append(el('span', '', 'Nasce em'), el('span', '', `${maps.length} ${maps.length === 1 ? 'mapa' : 'mapas'}`));
-		where.append(hd);
-		for (const map of maps.slice(0, 4)) { const r = el('div'); r.append(el('span', '', titleOf(map) || display(map)), el('span', '', String(mapInfo(map).mobs.find(x => x[0] === id)?.[1] || ''))); where.append(r); }
-		mtip.replaceChildren(h, st, where);
-		lazy.get(h.firstChild)?.(); seenBy.unobserve(h.firstChild);
-	}
-	const w = mtip.offsetWidth, hh = mtip.offsetHeight;
-	let x = e.clientX + 18, y = e.clientY + 14;
-	if (x + w > innerWidth - 6) x = e.clientX - w - 14;
-	if (y + hh > innerHeight - 6) y = Math.max(6, innerHeight - hh - 6);
-	mtip.style.left = `${x}px`; mtip.style.top = `${y}px`;
-}
-function hideMobTip() { mtip?.remove(); mtip = null; }
-/** Põe a dica perto do mouse sem sair da tela. */
-function placeTip(tip, e) {
-	const w = tip.offsetWidth, hh = tip.offsetHeight;
-	let x = e.clientX + 18, y = e.clientY + 14;
-	if (x + w > innerWidth - 6) x = e.clientX - w - 14;
-	if (y + hh > innerHeight - 6) y = Math.max(6, innerHeight - hh - 6);
-	tip.style.left = `${x}px`; tip.style.top = `${y}px`;
-}
-// ---------------------------------------------------------------- dica do mapa-múndi (#374)
-let ptip = null;
-function mapTip(e, id, label = '', lv = '') {
-	if (!ptip) ptip = layer(el('div', 'at-mtip at-ptip'));
-	const key = `${id}|${label}`;
-	if (ptip.dataset.key !== key) {
-		ptip.dataset.key = key;
-		const m = mapInfo(id), title = titleOf(id), fav = acct?.favs.get(id), here = id === curMap();
-		const h = el('div', 'h'), pic = el('div', 'pic'), img = el('img'), name = el('div');
-		img.alt = '';
-		mapImage(id).then(url => { if (url && ptip?.dataset.key === key) img.src = url; else if (!url) pic.classList.add('none'); });
-		pic.append(img);
-		if (title) name.append(el('em', '', title));
-		name.append(el('b', '', label || display(id)), el('small', '', `${label && label !== display(id) ? `${display(id)} · ` : ''}${id}`));
-		h.append(pic, name);
-		const tags = el('div', 'tg');
-		const tag = (text, cls = '') => tags.append(el('span', cls, text));
-		tag(KINDS[m.kind]?.[0] || 'Outro', KINDS[m.kind]?.[1] || 'k3');
-		if (here) tag('você está aqui', 'here');
-		if (fav) { const g = groupOf(id), t = el('span', 'fav', `★ ${g.n}`); t.style.borderColor = g.c; t.style.color = g.c; tags.append(t); }
-		if (!m.warp) tag('sem teleporte', 'no');
-		if (m.mvp) tag(`MVP ${m.mvp > 1 ? `×${m.mvp}` : ''}`.trim(), 'mvp');
-		const out = [h, tags];
-		if (m.tot) {
-			const st = el('div', 'st');
-			for (const [k, v] of [['Nível', m.lvMin === m.lvMax ? String(m.lvAvg) : `${m.lvAvg} (${m.lvMin}–${m.lvMax})`], ['Monstros', `${fmt(m.tot)} · ${m.mobs.length} tipos`],
-				['Raça', m.race != null ? `${RACES[m.race] || '—'} ${m.racePct ? `${m.racePct}%` : ''}` : '—'], ['Elemento', m.ele != null ? `${ELEMENTS[m.ele] || '—'} ${m.eleLv || ''}` : '—']]) st.append(el('span', '', k), el('b', '', v));
-			out.push(st);
-			const w = el('div', 'w'), hd = el('div', 'hd');
-			hd.append(el('span', '', 'Mais comuns'), el('span', '', 'no mapa'));
-			w.append(hd);
-			for (const [mob, qty] of m.mobs.slice().sort((a, b) => b[1] - a[1]).slice(0, 4)) { const r = el('div'); r.append(el('span', '', mobLabel(mob)), el('span', '', fmt(qty))); w.append(r); }
-			out.push(w);
-		} else if (lv) out.push(el('div', 'sub', lv));
-		else out.push(el('div', 'sub', 'Sem monstros.'));
-		const note = noteOf(id);
-		if (note) out.push(el('div', 'note', note.length > 110 ? `${note.slice(0, 110)}…` : note));
-		out.push(el('div', 'foot', 'Clique para ver a ficha'));
-		ptip.replaceChildren(...out);
-	}
-	placeTip(ptip, e);
-}
-function hideMapTip() { ptip?.remove(); ptip = null; }
 
 // ---------------------------------------------------------------- busca
 let opts = [], optAt = -1;
@@ -793,6 +783,7 @@ function suggest() {
 		for (const x of list) {
 			const o = make(x), row = el('div', 'at-opt'), pic = el('span', 'pic'), text = el('span');
 			row.dataset.o = opts.length;
+			if (o.k === 'mob') row.dataset.mob = o.id; else if (o.k === 'map') row.dataset.map = o.id;
 			pic.append(o.pic || '');
 			text.innerHTML = o.html;
 			row.append(pic, text);
@@ -945,7 +936,43 @@ ItemTooltip.setAtlas?.(id => {
 });
 
 // ---------------------------------------------------------------- componente
-win.setTransport = fn => { ask = fn; };
+win.setTransport = fn => { ask = fn; WorldData.setTransport(fn); };
+// Tooltips de monstro e de mapa (#371, #375): o Atlas é o dono do catálogo, da conta e das ações.
+WorldData.setAtlas({
+	cat: () => cat,
+	acct: () => acct,
+	loadCat: () => loadCat(),
+	loadAcct: () => loadAcct(),
+	detail: async id => {
+		const hit = details.get(id);
+		if (hit && Date.now() - hit.at < 60000) return hit;
+		const raw = await request(`map ${id}`);
+		details.set(id, { at: Date.now(), ...raw });
+		return details.get(id);
+	},
+	actions: {
+		open: id => win.open(id),
+		route,
+		async go(id) { await request(`go ${id}`); return `Indo para ${titleOf(id) || display(id)}…`; },
+		async toggleFav(id) {
+			if (!acct) await loadAcct();
+			const had = acct.favs.has(id);
+			toggleFav(id);
+			return had ? 'Tirado dos favoritos.' : 'Favoritado (sem grupo). Grupo e escopo: no Atlas.';
+		},
+		async setTarget(map, mob, on) {
+			const f = acct?.favs.get(map);
+			if (!f) throw Error('Favorite o mapa no Atlas para guardar alvos.');
+			const list = new Set(f.tg || []);
+			if (on) list.add(mob); else list.delete(mob);
+			if (list.size > 12) throw Error('No máximo 12 alvos.');
+			setTargets(map, [...list]);
+			WorldData.emit('acct');
+			return on ? `Alvo do Auto Caça em ${titleOf(map) || display(map)}.` : 'Tirado dos alvos.';
+		},
+		findMob(id) { ui.mob = id; ui.tab = 'all'; win.open(); draw(); },
+	},
+});
 win.open = function (map = null) {
 	keepOpen = true;
 	if (map) { ui.sel = map; if (ui.tab === 'world' || ui.tab === 'sugg') ui.tab = 'all'; }
@@ -1079,6 +1106,8 @@ win.init = function () {
 		if (e.key === 'Escape' && !drop.hidden) { drop.hidden = true; e.stopPropagation(); }
 		if (e.key === 'Backspace' && !q.value) { if (ui.text) ui.text = ''; else if (ui.mob) ui.mob = 0; else if (ui.item) ui.item = 0; else return; draw(); }
 	});
+	MobTooltip.delegate(drop, '.at-opt[data-mob]', r => +r.dataset.mob, { foot: ['Clique: mapas onde nasce'] });
+	MapTooltip.delegate(drop, '.at-opt[data-map]', r => r.dataset.map, { foot: ['Clique: ficha'] });
 	drop.addEventListener('mousedown', e => { const o = e.target.closest('[data-o]'); if (o) { e.preventDefault(); pickOpt(opts[+o.dataset.o]); } });
 	q.addEventListener('blur', () => setTimeout(() => { drop.hidden = true; }, 150));
 	// lista: estrela, seleção, duplo clique teleporta, arrastar favoritos
@@ -1089,6 +1118,7 @@ win.init = function () {
 		const r = e.target.closest('.at-row');
 		if (r) pick(r.dataset.map);
 	});
+	MapTooltip.delegate(list, '.at-row[data-map]', r => r.dataset.map, { foot: ['Clique: ficha', 'Clique duplo: teleportar'] });
 	list.addEventListener('dblclick', e => { const r = e.target.closest('.at-row'); if (r && !e.target.closest('button') && mapInfo(r.dataset.map).warp) teleport(r.dataset.map); });
 	let dragId = null;
 	list.addEventListener('dragstart', e => { const r = e.target.closest('.at-row'); if (r) { dragId = r.dataset.map; e.dataTransfer.effectAllowed = 'move'; } });
@@ -1124,8 +1154,7 @@ win.init = function () {
 		setTargets(ui.sel, [...set]);
 		if (f) drawDetail();
 	});
-	detail.addEventListener('mousemove', e => { const tr = e.target.closest('tr[data-mob]'); if (tr) mobTip(e, +tr.dataset.mob); else hideMobTip(); });
-	detail.addEventListener('mouseleave', hideMobTip);
+	MobTooltip.delegate(detail, 'tr[data-mob]', tr => +tr.dataset.mob, { foot: ['Clique direito: Bestiário, onde nasce'] });
 	keyControl = mountHotkeyControl({ root: root(), record: $('.at-key'), clear: $('.at-key-clear'), theme: 'dark', get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); } });
 	quickControl = mountHotkeyControl({ root: root(), record: $('.at-qkey'), clear: $('.at-qkey-clear'), theme: 'dark', get: () => quickKey, set: value => { quickKey = value; prefs.quickKey = value; prefs.save?.(); } });
 };
@@ -1133,8 +1162,6 @@ win.onAppend = function () { applySize(prefs.w || 0, prefs.h || 0); clearInterva
 win.onRemove = function () {
 	clearInterval(win._anim);
 	keyControl?.cancel?.(); quickControl?.cancel?.();
-	hideMobTip();
-	hideMapTip();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 win.onKeyDown = function (event) {
@@ -1167,13 +1194,30 @@ icon.onAppend = function () {
 	if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2600); }
 };
 // Mapa-múndi do jogo (#343): o WorldMap.js chama ao desenhar o mundo e ao clicar num quadro (instalado por atlas.py).
+// Marcas (#376) com a mesma escolha de "Nomes" e filtro da aba do Atlas; tooltip de mapa novo (#375) nos quadros e pinos.
+const wiredViews = new WeakSet();
+function sectionMap(node) {
+	const dungeon = node.classList.contains('is-dungeon') || node.classList.contains('is-dungeon-stacked');
+	return cat ? mapOfSection({ id: node.id, type: dungeon ? 1 : 0, name: node.getAttribute('data-displayname') || '' }, cat.maps.map(m => m.id)) : node.id;
+}
 globalThis.__atlasWorld = async (mapView, world) => {
 	if (!world) return;
 	const host = mapView.getRootNode();
 	if (host && !host.querySelector?.('#atlas-pin-css')) { const st = document.createElement('style'); st.id = 'atlas-pin-css'; st.textContent = PIN_CSS; (host.head || host).append(st); }
-	const list = await win.worldPinsOf(world);
-	if (mapView.isConnected) drawPins(mapView, list, { onPick: id => win.showMap(id), current: null });
+	if (!wiredViews.has(mapView)) {
+		wiredViews.add(mapView);
+		MapTooltip.delegate(mapView, '.section,.atlas-pin,.atlas-tag', t => (t.classList.contains('section') ? sectionMap(t) : t.dataset.map || null), t => {
+			const sec = t.classList.contains('section'), dungeon = sec && /is-dungeon/.test(t.className), pinsNow = mapView.__atlasPins;
+			return { label: dungeon ? t.getAttribute('data-displayname') : undefined, lv: sec ? t.querySelector('.level-range-text')?.textContent : undefined,
+				marks: t.dataset.reg && pinsNow ? marksOf(t.dataset.reg, pinsNow.list, pinsNow.show) : null, foot: ['Clique: ficha no Atlas', 'Ctrl+clique: rota'] };
+		});
+	}
+	const list = await win.worldPinsOf(world), show = pinFilter();
+	mapView.__atlasPins = { list, show };
+	if (mapView.isConnected) drawPins(mapView, list, { onPick: id => win.showMap(id), current: worldOf(curMap()) === world ? regionOf(curMap(), world) : null, names: prefs.pinNames || 'fit', show });
 };
+// O tooltip nativo do quadro dá lugar ao tooltip de mapa (com o Atlas ligado ao servidor).
+globalThis.__atlasTooltip = () => !!ask;
 globalThis.__atlasSection = el => {
 	if (!ask || !el?.id) return false;
 	const dungeon = el.classList.contains('is-dungeon') || el.classList.contains('is-dungeon-stacked');

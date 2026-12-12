@@ -32,6 +32,9 @@ def apply(root: Path, rb: Path):
              "\n\tglobalThis.__atlasWorld?.(mapView, map); // Atlas: balões dos favoritos", '__atlasWorld'),
             (add_after, "\tconst section = e.target.closest('.section');\n\tif (!section) return;\n",
              "\t// Atlas: o quadro abre a ficha do mapa; Ctrl+clique mantém a rota do jogo.\n\tif (!e.ctrlKey && globalThis.__atlasSection?.(section)) return;\n", '__atlasSection'),
+            # #375: o quadro mostra o tooltip de mapa do jogo (MapTooltip) no lugar do nativo, com o Atlas ligado
+            (add_after, "function showTooltip(section) {\n",
+             "\tif (globalThis.__atlasTooltip?.()) return; // Atlas: tooltip de mapa novo (#375)\n", '__atlasTooltip'),
         ],
     }.items():
         path = rb / file

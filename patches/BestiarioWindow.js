@@ -24,6 +24,9 @@ import { bounds, drawMob, loadMob, mobSource } from './MobSprite.js';
 import { MARKS, RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
 import { MVP_PLACE } from './MvpLugares.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import html from './BestiarioWindow.html?raw';
 import css from './BestiarioWindow.css?raw';
 
@@ -209,6 +212,7 @@ win.serverEvent = function (text) {
 	const [verb, id, rank, points, dust, better] = String(text || '').trim().split(/\s+/);
 	if (verb === 'mvp') { mvpToast(...String(text).trim().split(/\s+/).slice(1).map(Number)); if (this.__active && !viewer.active) refresh(true); return; }
 	if (verb !== 'rank') return;
+	WorldData.resetRanks();
 	if (mobRank.ranks.has(+id)) { mobRank.ranks.set(+id, +rank); redrawNames(new Set([+id])); }
 	const m = cat?.find(x => x.id === +id) || { id: +id, name: '' }, canvas = el('canvas');
 	canvas.width = canvas.height = 112;
@@ -235,6 +239,8 @@ function bar(m) {
 	box.append(fill);
 	return box;
 }
+/** Nome do mapa com o tooltip de mapa (#375). */
+function mapCell(map) { const s = el('span', 'be-map', mapName(map)); s.dataset.map = map; return s; }
 function grid(head, rows) {
 	const t = el('table'), tr = el('tr');
 	tr.append(...head.map(h => el('th', '', h)));
@@ -328,7 +334,7 @@ function drawDetail() {
 		out.push(el('h4', '', 'Atributos'), stats);
 		const places = info.maps.filter(([map]) => !hiddenMap(map));
 		out.push(el('h4', '', 'Onde encontrar'), places.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], places.sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
-			[mapName(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : accessNote(map)])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : MVP_PLACE.has(m.id) ? '' : 'Não nasce em nenhum mapa.'));
+			[mapCell(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : accessNote(map)])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : MVP_PLACE.has(m.id) ? '' : 'Não nasce em nenhum mapa.'));
 		if (MVP_PLACE.has(m.id)) out.push(placeBox(m.id));
 	}
 	const top = box.scrollTop;
@@ -346,10 +352,10 @@ function drawMaps() {
 		for (const { mob, qty } of r.mobs) {
 			const chip = el('span', 'be-chip');
 			chip.append(badge(mob.rank), ` ${nameOf(mob)}: ${fmt(mob.next - mob.kills)}`);
-			chip.title = `Nível ${mob.level}, ${fmt(qty)} no mapa; faltam ${fmt(mob.next - mob.kills)} abates para o rank ${RANKS[mob.rank + 1]}`;
+			chip.dataset.mob = mob.id;   // tooltip de monstro (#371) no lugar do title
 			list.append(chip);
 		}
-		return [mapName(r.map), fmt(r.level), r.score.toLocaleString('pt-BR', { maximumFractionDigits: 1 }), list, r.warp ? [btn('Ir', () => travel(r.map)), btn('Auto Caça', () => travel(r.map, r.mobs.map(x => x.mob.id)), 'be-hunt')] : accessNote(r.map)];
+		return [mapCell(r.map), fmt(r.level), r.score.toLocaleString('pt-BR', { maximumFractionDigits: 1 }), list, r.warp ? [btn('Ir', () => travel(r.map)), btn('Auto Caça', () => travel(r.map, r.mobs.map(x => x.mob.id)), 'be-hunt')] : accessNote(r.map)];
 	})) : el('div', 'be-empty', 'Nenhum mapa com esses filtros.'));
 }
 function starBox(m) {
@@ -463,6 +469,10 @@ function initResize() {
 	applySize(prefs.w || SIZE.w, prefs.h || SIZE.h);
 }
 win.init = function () {
+	// tooltips (#371, #375): cartões da grade e chips de monstro; nomes de mapa
+	MobTooltip.delegate(this.getRoot(), '.be-card[data-id]', n => +n.dataset.id, { foot: ['Clique: ficha'] });
+	MobTooltip.delegate(this.getRoot(), '.be-chip[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.be-title');
 	initResize();

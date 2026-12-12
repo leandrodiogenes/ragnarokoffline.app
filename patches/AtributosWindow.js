@@ -372,6 +372,8 @@ win.update = function (type, value) {
 	v[type] = now;
 	redraw();
 };
+/** Valor atual de um atributo (hit, flee, ...): o tooltip de monstro usa (#371), mesmo com a janela fechada. */
+win.stat = key => num(key);
 /** Contrato da janela nativa; aqui os pontos vão pelo @statui set. */
 win.onRequestUpdate = function (/* id, quantidade */) {};
 

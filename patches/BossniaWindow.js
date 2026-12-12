@@ -12,6 +12,7 @@ import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { RACES, el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import html from './BossniaWindow.html?raw';
 import css from './BossniaWindow.css?raw';
 
@@ -202,7 +203,6 @@ function pickCell(m) {
 	b.dataset.id = m.id;
 	// Sem `disabled`: botão desativado não recebe o clique direito do menu.
 	b.setAttribute('aria-disabled', String(lock));
-	b.title = `${m.name} (${m.id})`;
 	b.append(sprite(m.id, 92, 80, false), el('b', '', m.name), m.seen ? el('small', 'seen', 'Já saiu hoje') : m.missing ? el('small', 'good', 'Carta faltando') : el('small', '', RACES[m.race] || ''));
 	if (m.baseLife !== undefined) b.append(el('small', '', traits(m)), el('em', 'bn-warn', m.note ? `⚠ ${m.note}` : ''));
 	if (m.card) b.append(cardSlot(m.card));
@@ -250,6 +250,7 @@ function drawRun() {
 	head.append(el('h3', '', `${on ? '' : 'Última rodada: '}${MODES[data.mode]?.name || 'Bossnia'}`), el('span', '', `${dead} de ${data.mobs.length} derrotados, ${plural(data.falls, 'morte', 'mortes')}`), el('b', 'bn-clock', on ? clock(left()) : ''));
 	cells.replaceChildren(...data.mobs.map(([id, down]) => {
 		const m = names.get(id), box = el('div', `bn-mob${down ? ' dead' : ''}`);
+		box.dataset.id = id;
 		box.append(sprite(id, 150, 130, !down), el('b', '', m?.name || `MVP ${id}`), el('small', down ? 'good' : '', down ? 'Derrotado' : on ? 'Vivo' : 'Escapou'));
 		if (m?.card) box.append(cardSlot(m.card));
 		box.addEventListener('contextmenu', event => mobMenu(event, m || { id, name: `MVP ${id}` }));
@@ -359,6 +360,8 @@ win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 /** "@@event bossnia abrir": o NPC de Prontera. */
 win.serverEvent = function (text) { if (text.trim() === 'abrir') this.open(); };
 win.init = function () {
+	// tooltip de monstro (#371) nos chefes da lista e da rodada
+	MobTooltip.delegate(this.getRoot(), '.bn-mob[data-id]', n => +n.dataset.id, { foot: ['Clique direito: Bestiário'] });
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.bn-title');
 	root().querySelectorAll('.bn-tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; draw(); }));

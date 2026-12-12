@@ -7,7 +7,7 @@
 //   @bestui <req> cat      -> ok|[[monstro,"nome",nível,raça,elemento,nível do elemento,tamanho,MVP 0|1,mapas]]   (todos os que nascem em algum mapa)
 //   @bestui <req> maps     -> ok|[["mapa",dá para teleportar,[[monstro,qtd]]]]
 //   @bestui <req> get <monstro>
-//     -> ok|{"hp","sp","atk":[mín,máx],"def","mdef","hit","flee","str","agi","vit","int","dex","luk","exp","job","mexp","range","speed","aggro":0|1,
+//     -> ok|{"hp","sp","atk":[mín,máx],"def","mdef","hit","flee","str","agi","vit","int","dex","luk","exp","job","mexp","range","speed","aggro":0|1,"matk":[mín,máx] (#371),
 //            "drops":[[item,chance em 0,001%,0,chance com os bônus do personagem]],"mvp":[[item,chance,0,chance]],"extra":[[item,chance,mapas com esse drop]],"maps":[["mapa",qtd,monstros no mapa,dá para teleportar]]}
 //   @bestui <req> claim    -> ok|dust recebido. Cada rank paga uma vez por conta.
 // Ao subir de rank: "@@event bestiario rank <monstro> <rank> <pontos> <dust> <bônus melhorou 0|1>" (aviso na tela).

@@ -36,6 +36,8 @@ import css from './ItemTooltip.css?raw';
 import { tierOf, nameOf, isPerfect, PERFECT } from 'UI/Components/AffixRarity/AffixRarity.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import { placeBoxes } from 'UI/Components/Tooltips/HoverPlace.js';
+import TooltipPrefs from 'UI/Components/Tooltips/TooltipPrefs.js';
 
 let host = null;
 let box = null;
@@ -550,7 +552,7 @@ const isPct = id => { try { return /%%|%$/.test(String(DB.getOptionName(id) || '
 function runes(item) {
 	const opts = (item.Options || []).filter(o => o && o.index > 0);
 	if (!opts.length) return null;
-	const bank = bankFn ? bankFn() : null;
+	const bank = bankFn && !TooltipPrefs.isOff('item.bank') ? bankFn() : null;
 	const index = bank?.entries ? bankLookup(bank.entries) : null;
 	const wrap = el('div', 'runes');
 	const head = el('div', 'sec rhead');
@@ -615,7 +617,7 @@ export function resetGrades() { gradeCache.clear(); }
 
 function grade(item) {
 	const level = Number(item.enchantgrade) || 0, id = item.ITID;
-	if (!gradeFn || !GRADE_NAMES[level]) return null;
+	if (!gradeFn || !GRADE_NAMES[level] || TooltipPrefs.isOff('item.grade')) return null;
 	const hit = gradeCache.get(id);
 	if (!hit || (hit.failed && Date.now() - hit.failed > 30000)) {
 		const mine = { texts: null };
@@ -636,9 +638,11 @@ function grade(item) {
 // ---------------------------------------------------------------------------
 let albumFn = null;
 export function setAlbum(fn) { albumFn = fn; }
+/** Dado do Álbum de uma carta (o tooltip de monstro e o de mapa mostram "1/3"), ou null. */
+export function albumOf(id) { try { return albumFn ? albumFn(Number(id)) : null; } catch (_e) { return null; } }
 
 function album(item) {
-	if (!albumFn) return null;
+	if (!albumFn || TooltipPrefs.isOff('item.album')) return null;
 	let d = null;
 	try { d = albumFn(item.ITID); } catch (_e) { d = null; }
 	if (!d) return null;
@@ -661,7 +665,7 @@ let atlasFn = null;
 export function setAtlas(fn) { atlasFn = fn; }
 
 function atlas(item) {
-	if (!atlasFn) return null;
+	if (!atlasFn || TooltipPrefs.isOff('item.atlas')) return null;
 	let d = null;
 	try { d = atlasFn(item.ITID); } catch (_e) { d = null; }
 	if (!d?.where?.length) return null;
@@ -733,7 +737,7 @@ function fetchMarket(id) {
 }
 
 function market(item, options) {
-	if (!marketFn || options.market === false) return null;
+	if (!marketFn || options.market === false || TooltipPrefs.isOff('item.market')) return null;
 	const id = item.ITID;
 	const hit = marketCache.get(id);
 	if (!hit || Date.now() - hit.at > 120000) askMarket(id);
@@ -774,92 +778,9 @@ function market(item, options) {
 }
 
 // ---------------------------------------------------------------------------
-/**
- * #313: posiciona cada caixa (item + "Equipado") sem nunca cobrir o cursor/slot na horizontal.
- * Ordem: tudo à direita; tudo à esquerda (o item mais perto do cursor); dividir (item do lado com
- * mais espaço, Equipado do outro); estreitar caixas de 2 colunas (Equipado primeiro) e tentar de
- * novo; empilhar (Equipado embaixo do item) no lado com mais espaço. Só sem espaço nenhum encosta
- * na borda, como antes. No slot, cada passo tenta antes com folga de ~1 slot (#314).
- */
+// #313/#314: a posição saiu para HoverPlace.js (#371), a mesma do tooltip de monstro e de mapa.
 function place(x, y, offsetY = 18, rect = null) {
-	const node = ensure();
-	const tips = [...node.children];
-	if (!tips.length) return;
-	const vw = window.innerWidth, vh = window.innerHeight, M = 4, G = 6;
-	// #314: no slot, primeiro com folga de ~1 slot de cada lado (os vizinhos continuam à vista);
-	// se nada couber assim, cada passo tenta de novo com a folga antiga (6 px)
-	const near = rect ? { left: rect.left - 6, right: rect.right + 6 } : { left: x - 10, right: x + 14 };
-	const anchors = rect ? [{ left: rect.left - rect.width - 12, right: rect.right + rect.width + 12 }, near] : [near];
-	let a = near, R = 0, L = 0;
-	const use = an => { a = an; R = vw - M - a.right; L = a.left - M; };
-	use(near);
-	const top0 = y + offsetY;
-	// cada mousemove recomeça do layout escolhido pela altura (o estreitar não "gruda")
-	for (const t of tips) if (t.dataset.base) t.className = t.dataset.base;
-	const put = (t, left, top) => {
-		const h = t.offsetHeight;
-		const tp = top ?? (top0 + h > vh - M ? vh - h - M : top0);
-		t.style.left = `${Math.round(Math.max(M, left))}px`;
-		t.style.top = `${Math.round(Math.max(M, tp))}px`;
-	};
-	const span = list => list.reduce((s, t) => s + t.offsetWidth, 0) + G * Math.max(0, list.length - 1);
-	const toRight = (list, start) => { let l = start; for (const t of list) { put(t, l); l += t.offsetWidth + G; } };
-	const toLeft = (list, end) => { let r = end; for (const t of list) { r -= t.offsetWidth; put(t, r); r -= G; } };
-	const attemptAt = () => {
-		const W = span(tips);
-		if (W <= R) { toRight(tips, a.right); return true; }
-		if (W <= L) { toLeft(tips, a.left); return true; }
-		if (tips.length < 2) return false;
-		const [main, ...rest] = tips;
-		const wr = span(rest);
-		const first = R >= L ? 'R' : 'L';
-		for (const side of [first, first === 'R' ? 'L' : 'R']) {
-			const mine = side === 'R' ? R : L, other = side === 'R' ? L : R;
-			if (main.offsetWidth > mine || wr > other) continue;
-			if (side === 'R') { toRight([main], a.right); toLeft(rest, a.left); }
-			else { toLeft([main], a.left); toRight(rest, a.right); }
-			return true;
-		}
-		return false;
-	};
-	const attempt = () => {
-		for (const an of anchors) { use(an); if (attemptAt()) return true; }
-		return false;
-	};
-	if (attempt()) return;
-	// O Equipado cede espaço primeiro (estreita; depois vira resumo) e só então o item do hover
-	// estreita: texto em 2 colunas -> 2 colunas -> 1 coluna, só no que couber na altura.
-	const fits = t => t.offsetHeight <= vh - 2 * M;
-	const narrow = t => {
-		let ok = t.className;
-		while (t.classList.contains('split') || t.classList.contains('wide')) {
-			t.classList.remove(t.classList.contains('split') ? 'split' : 'wide');
-			if (!fits(t)) continue;
-			ok = t.className;
-			if (attempt()) return true;
-		}
-		t.className = ok;
-		return false;
-	};
-	for (const t of tips.slice(1)) if (narrow(t)) return;
-	// Equipado em resumo (sem a descrição: painel com atributos, cartas e runas)
-	for (const t of tips.slice(1)) {
-		t.classList.remove('wide', 'split');
-		t.classList.add('brief');
-		if (attempt()) return;
-	}
-	if (narrow(tips[0])) return;
-	const colW = Math.max(...tips.map(t => t.offsetWidth));
-	const H = tips.reduce((s, t) => s + t.offsetHeight, 0) + G * (tips.length - 1);
-	if (tips.length > 1 && colW <= Math.max(R, L) && H <= vh - 2 * M) {
-		const right = R >= L;
-		let top = top0 + H > vh - M ? vh - H - M : top0;
-		for (const t of tips) { put(t, right ? a.right : a.left - t.offsetWidth, top); top += t.offsetHeight + G; }
-		return;
-	}
-	// sem espaço nenhum: item no lado maior, Equipado no outro (pode passar da borda)
-	if (R >= L) { toRight([tips[0]], Math.min(a.right, vw - M - tips[0].offsetWidth)); toLeft(tips.slice(1), a.left); }
-	else { toLeft([tips[0]], Math.max(a.left, M + tips[0].offsetWidth)); toRight(tips.slice(1), a.right); }
+	placeBoxes([...ensure().children], x, y, offsetY, rect);
 }
 
 /**
@@ -933,7 +854,7 @@ function layout(tip) {
 		return;
 	}
 	const right = tip.querySelector(':scope > .right');
-	if (!right || tip.offsetHeight <= limit || right.offsetHeight < RIGHT_MIN) return;
+	if (!right || tip.offsetHeight <= limit || right.offsetHeight < RIGHT_MIN || TooltipPrefs.isOff('item.wide')) return;
 	tip.classList.add('wide');
 	if (right.offsetHeight > Math.min(SPLIT_AT, window.innerHeight - 60)) tip.classList.add('split');
 }
@@ -945,7 +866,7 @@ export function show(item, x, y, options = {}) {
 	if (!it) { hide(); return; }
 	lastShow = { item, x, y, options };
 	const tips = [tipNode(it, options)];
-	if (options.compare !== false) {
+	if (options.compare !== false && TooltipPrefs.compare()) {
 		for (const eq of equippedFor(it)) tips.push(tipNode(eq, { market: false }, 'Equipado'));
 	}
 	node.replaceChildren(...tips);
@@ -987,6 +908,8 @@ export function showAt(item, slotEl, text) {
 	show(item, r.right - 8, r.bottom, { note: text, offsetY: 0, anchorRect: r });   // #313: nunca por cima do slot
 	current = slotEl;
 }
+// Esc → Tooltips mudou, ou Shift no modo "Equipado só com Shift": redesenha o que está na tela.
+TooltipPrefs.onChange(what => { if (what === 'prefs' || TooltipPrefs.prefs.item.compare === 'shift') redraw(); });
 // show/move/attach também: o chat (#323) usa sem import, por causa do ciclo ChatBox <-> janelas.
 globalThis.__itemTooltip = { showAt, hide, itemName, show, move, attach };
 
@@ -1014,4 +937,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, setAtlas, addSubtitle, redraw };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };

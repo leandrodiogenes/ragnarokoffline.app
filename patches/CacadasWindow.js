@@ -33,6 +33,9 @@ import { fmt, el, mobName, serverMobNames, mapName, parseHunt, huntTitle, bossLi
 import { MVP_PLACE } from 'UI/Components/BestiarioWindow/MvpLugares.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
 
@@ -531,7 +534,9 @@ function drawList() {
 		if (dif) where.append(dif);
 		const lv = levelText(h);
 		if (lv) where.append(el('span', 'cw-lv', lv));
-		where.append(el('span', 'cw-mapname', mapLabel(h.map)));
+		const mapEl = el('span', 'cw-mapname', mapLabel(h.map));
+		mapEl.dataset.map = h.map;   // tooltip de mapa (#375)
+		where.append(mapEl);
 		if (mapCount[gk] === 1 && otherOn[h.map]) {
 			const o = el('span', 'cw-samemap', otherLabel(otherOn[h.map]));
 			o.title = otherTitle;
@@ -871,6 +876,7 @@ thumbBuf.width = 200;
 thumbBuf.height = 200;
 function mvpThumb(mob) {
 	const canvas = el('canvas', 'cw-card-map cw-thumb');
+	canvas.dataset.mob = mob;   // tooltip de monstro (#371)
 	canvas.width = 104;   // 2x o tamanho na tela (52px), mais nítido
 	canvas.height = 104;
 	const entity = new Entity();
@@ -1271,6 +1277,7 @@ function loadMvpState(force = false) {
 			return { i: +f[0], mob: +f[1], map: f[2], st: +f[3], next: +f[4], death: +f[5], kills: +f[6], killer: f[7] || '', born: +f[8] };
 		});
 		mvpState = { at: Date.now(), offset: (+p[1] || 0) - Date.now() / 1000, rows };
+		WorldData.emit('mvp');
 		if (CacadasWindow.__active && tab === 'mvp') { drawList(); drawDetail(); }
 		CacadasMvpTracker.update();
 	}).catch(() => {}).finally(() => { mvpStateLoading = null; });
@@ -1492,13 +1499,17 @@ function drawMvpList(list) {
 		card.append(starButton(m.mob));
 		const body = el('div', 'cw-card-body');
 		const title = el('div', 'cw-card-title');
-		title.append(el('span', '', mobName(m.mob)));
+		const nameEl = el('span', '', mobName(m.mob));
+		nameEl.dataset.mob = m.mob;
+		title.append(nameEl);
 		body.append(title);
 		const where = el('div', 'cw-card-where');
 		where.append(el('span', 'cw-lv', `Nv ${m.lv}`));
-		where.append(el('span', 'cw-mapname', spawns
+		const mapsEl = el('span', 'cw-mapname', spawns
 			? (m.maps.length === 1 ? mapName(m.maps[0].map) : `${m.maps.length} mapas: ${m.maps.map(x => x.map).join(', ')}`)
-			: MVP_PLACE.get(m.mob)?.text.split(/[:.(,]/)[0] || 'não aparece no jogo'));
+			: MVP_PLACE.get(m.mob)?.text.split(/[:.(,]/)[0] || 'não aparece no jogo');
+		if (m.maps.length === 1) mapsEl.dataset.map = m.maps[0].map;
+		where.append(mapsEl);
 		body.append(where);
 		card.append(cardIcon(m.card), body);
 		const fr = fragsOf(m.mob);
@@ -1874,6 +1885,9 @@ function applySize(w, h) {
 }
 
 CacadasWindow.init = function () {
+	// tooltips de monstro e de mapa (#371, #375) em toda a janela: cartões, MVPs, mapas
+	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${position.x}px`;
 	this._host.style.top = `${position.y}px`;
 	applySize(position.w, position.h);
@@ -2202,6 +2216,7 @@ function mtSprite(mob) {
 	let t = mtSprites.get(mob);
 	if (!t) {
 		const canvas = el('canvas', 'mt-sprite');
+		canvas.dataset.mob = mob;   // tooltip de monstro (#371)
 		canvas.width = 80;   // 2x o tamanho na tela
 		canvas.height = 80;
 		const entity = new Entity();
@@ -2260,6 +2275,9 @@ CacadasMvpTracker.init = function () {
 	});
 	r.querySelector('.mt-hide').addEventListener('click', () => CacadasMvpTracker.setHidden(true));
 	const box = r.querySelector('#CacadasMvpTracker');
+	// tooltips de monstro e de mapa (#371, #375): o MVP (sprite e nome) e cada linha de mapa
+	MobTooltip.delegate(box, '[data-mob]', n => +n.dataset.mob, { foot: ['Clique: MVP nas Caçadas'] });
+	MapTooltip.delegate(box, '.mt-map[data-map]', n => n.dataset.map, { foot: ['Ir ➜: teleportar'] });
 	box.addEventListener('mouseenter', () => { mtHover = true; });
 	box.addEventListener('mouseleave', () => { mtHover = false; this.update(); });
 };
@@ -2307,12 +2325,15 @@ CacadasMvpTracker.update = function () {
 		top.append(mtSprite(mob), info);
 		card.append(top);
 		const name = el('div', 'mt-name');
-		name.append(el('span', '', mobName(mob)));
+		const nameEl = el('span', '', mobName(mob));
+		nameEl.dataset.mob = mob;
+		name.append(nameEl);
 		if (badge) name.append(el('i', 'mt-rs ' + badge.cls, badge.text));
 		info.append(name);
 		if (!rows.length) info.append(el('div', 'mt-map', mvpState.at ? 'Respawn não controlado pelo mod' : 'Lendo...'));
 		for (const x of rows) {
 			const line = el('div', 'mt-map' + (x.st === 1 ? ' alive' : ''));
+			line.dataset.map = x.map;
 			const txt = x.st === 1 ? (x.born ? `vivo há ${dur(now - x.born)}` : 'vivo')
 				: x.st === 0 ? (x.next - now <= 15 ? 'nascendo...' : `em ${dur(x.next - now)}`)
 				: x.st === 2 ? 'desligado' : x.st === 3 ? 'sem mapa' : respawnBadge([x]).text;
@@ -2372,6 +2393,37 @@ function drawTrackToggle() {
 	t.classList.toggle('on', !CacadasTracker.isHidden());
 	t.title = CacadasTracker.isHidden() ? 'Mostrar o rastreador na tela' : 'Esconder o rastreador da tela';
 }
+
+// ---------------------------------------------------------------------------
+// Tooltips de monstro e de mapa (#371, #375): MVP vivo/morto, MVP favorito e caçadas em andamento.
+// ---------------------------------------------------------------------------
+WorldData.setMvpState((mob, map) => {
+	if (!mvpState.at) { if (ask) loadMvpState(); return null; }
+	const now = serverNow();
+	return spawnsOf(mob, map).map(r => {
+		const b = respawnBadge([r]);
+		const text = r.st === 1 ? (r.born ? `vivo há ${dur(now - r.born)}` : 'vivo')
+			: r.st === 0 ? (r.next - now <= 15 ? 'nascendo...' : `nasce em ${dur(r.next - now)}`) : b?.text || '';
+		return { map: r.map, alive: r.st === 1, soon: b?.cls === 'soon', text };
+	});
+});
+/** Caçadas em andamento (diárias e semanais) que pedem este monstro ou este mapa. */
+function huntsNow() {
+	return [...state.active.filter(Boolean).map(h => ['Caçada', h]), ...week.entries.filter(h => h && h.wstate !== 4).map(h => ['Semanal', h])];
+}
+MobTooltip.addChip({ id: 'mvpfav', order: 30, label: 'MVP favorito', provider: 'Caçadas', render: id => (mvpPrefs.fav.includes(Number(id)) ? [['★ MVP favorito', 'hunt']] : null) });
+MobTooltip.addChip({ id: 'hunt', order: 50, label: 'Caçada em andamento', provider: 'Caçadas', render(id) {
+	const out = [];
+	for (const [kind, h] of huntsNow()) {
+		const o = h.objectives.find(x => x.id === Number(id));
+		if (o) out.push([`${kind}: ${Math.min(o.done, o.goal)}/${o.goal}`, 'hunt']);
+		else if (bossList(h).some(b => b.mob === Number(id))) out.push([`${kind}: chefe final`, 'hunt']);
+	}
+	return out.slice(0, 2);
+} });
+MapTooltip.addChip({ id: 'hunt', order: 70, label: 'Caçada em andamento', provider: 'Caçadas', render(id) {
+	return huntsNow().filter(([, h]) => h.map === id).slice(0, 2).map(([kind, h]) => [`${kind}: ${huntTitle(h)} ${totalDone(h)}/${totalGoal(h)}`, 'hunt']);
+} });
 
 export default UIManager.addComponent(CacadasWindow);
 export const cacadasIcon = UIManager.addComponent(CacadasIcon);

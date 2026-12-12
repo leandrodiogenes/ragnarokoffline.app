@@ -300,7 +300,7 @@ std::string details(map_session_data* sd, std::istringstream& in) {
 	std::string out;
 	for (const auto& [name, value] : fields)
 		out += "\"" + std::string(name) + "\":" + std::to_string(value) + ",";
-	return "ok|{" + out + "\"atk\":[" + std::to_string(s.rhw.atk) + "," + std::to_string(s.rhw.atk2) + "],\"drops\":" + drops(mob->dropitem, true) + ",\"mvp\":" + drops(mob->mvpitem, false) + ",\"extra\":[" + more + "],\"maps\":[" + maps + "]}";
+	return "ok|{" + out + "\"atk\":[" + std::to_string(s.rhw.atk) + "," + std::to_string(s.rhw.atk2) + "],\"matk\":[" + std::to_string(s.matk_min) + "," + std::to_string(s.matk_max) + "],\"drops\":" + drops(mob->dropitem, true) + ",\"mvp\":" + drops(mob->mvpitem, false) + ",\"extra\":[" + more + "],\"maps\":[" + maps + "]}";
 }
 
 std::string claim(map_session_data* sd) {

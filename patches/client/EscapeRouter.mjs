@@ -67,6 +67,10 @@ export function createEscapeRouter({ components, pluginWindows, popup, focused }
         event.stopImmediatePropagation();
         if (event.repeat) return; // Holding Esc is still one physical press.
         try {
+            // Camadas flutuantes fora das janelas (tooltip fixado, #371): cada uma fecha com um Esc.
+            for (const layer of globalThis.__escapeLayers || []) {
+                if (layer.isOpen?.()) { layer.close(); return; }
+            }
             const contextMenu = popup();
             if (contextMenu?.isOpen()) {
                 contextMenu.close();

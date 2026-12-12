@@ -1,6 +1,7 @@
 /**
  * Atlas (épico 22, #342, #343): marcas dos títulos e favoritos no mapa-múndi.
- * Cada marca é um balão ligado por uma linha ao quadro do mapa, como os balões de dungeon do mapa-múndi do jogo.
+ * #376: cada quadro marcado ganha contorno na cor do grupo e um pino (★ favorito, ✎ só título, com contador); os nomes vão em
+ * balões só quando cabem sem cobrir outro (escolha "Nomes"), na lista "Marcados neste mundo" e no tooltip de mapa.
  * Usado pela aba Mapa-múndi do Atlas e pelo WorldMap nativo (worldDecorate, chamado pelo WorldMap.js).
  * Coordenadas na arte do mapa-múndi (1280 × 1024, igual em todos os mundos), em % para acompanhar o tamanho da janela.
  */
@@ -59,93 +60,154 @@ export function mapOfSection(section, known) {
 	return hits[0] || section.id;
 }
 
-// ---------------------------------------------------------------- balões
+// ---------------------------------------------------------------- marcas (#376): contorno, pino, nome quando cabe
 const pct = (v, total) => `${(v / total * 100).toFixed(3)}%`;
-/** Distância do centro até a borda de um retângulo w × h na direção `rad` (o mesmo cálculo das linhas do jogo). */
-function radius(w, h, rad) {
-	const c = Math.abs(Math.cos(rad)), s = Math.abs(Math.sin(rad));
-	return w * s <= h * c ? w / (2 * (c || 1e-6)) : h / (2 * (s || 1e-6));
-}
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const regionKey = r => `${r.id || ''}_${r.left}_${r.top}_${r.width}`;
+let measure = null;
+/** Largura do texto do balão em px de tela (fonte bold 11px Arial). */
+function textWidth(text) {
+	if (!measure) { measure = document.createElement('canvas').getContext('2d'); measure.font = 'bold 11px Arial'; }
+	return measure.measureText(text).width;
+}
 
 /**
- * Posições dos balões: cada marca procura, ao redor do quadro, um lugar que não cubra outro balão nem outro quadro marcado.
- * pins: [{ key, region, label, color }] -> [{ ...pin, box: {x,y,w,h}, line: [x1,y1,x2,y2] }]
+ * Marcas agrupadas por quadro: pins [{ key, region, label, color, fav, group }] -> [{ region, list }] (o 1º da lista é o que aparece).
+ * `show(pin)` = passa no filtro.
  */
-export function layout(pins) {
-	const placed = [], rects = pins.map(p => ({ x: p.region.left, y: p.region.top, w: p.region.width, h: p.region.height }));
-	const dirs = [-90, -45, -135, 0, 180, 45, 135, 90];
-	for (const pin of pins) {
-		const r = pin.region, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-		const w = Math.min(170, 14 + pin.label.length * 6.2), h = 17;
+export function regionsOf(pins, show = () => true) {
+	const byReg = new Map();
+	for (const p of pins) {
+		const k = regionKey(p.region);
+		(byReg.get(k) || byReg.set(k, { key: k, region: p.region, list: [] }).get(k)).list.push(p);
+	}
+	for (const g of byReg.values()) g.list.sort((a, b) => show(b) - show(a) || !!b.fav - !!a.fav);
+	return [...byReg.values()];
+}
+
+/**
+ * Balões de nome: mede o texto de verdade e só põe onde não cobre outro balão nem outro quadro marcado ("quando cabem").
+ * k = px de tela por px da arte. names 'all': o que não coube vai em cima do quadro mesmo assim.
+ */
+export function layoutTags(groups, k, names = 'fit') {
+	const placed = [], rects = groups.map(g => ({ x: g.region.left, y: g.region.top, w: g.region.width, h: g.region.height }));
+	const out = [];
+	for (const g of groups) {
+		const first = g.list[0], text = g.list.length > 1 ? `${first.label} +${g.list.length - 1}` : first.label;
+		const w = (textWidth(text) + 16) / k, h = 18 / k, r = g.region, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
 		let best = null;
-		for (const dist of [34, 52, 74, 100]) {
-			for (const deg of dirs) {
-				const rad = deg * Math.PI / 180, reach = radius(r.width, r.height, rad) + dist;
-				const bx = cx + Math.cos(rad) * reach - w / 2, by = cy + Math.sin(rad) * reach - h / 2;
-				const box = { x: Math.max(2, Math.min(BASE_W - w - 2, bx)), y: Math.max(2, Math.min(BASE_H - h - 2, by)), w, h };
-				if (placed.some(p => overlaps(p.box, box)) || rects.some(q => overlaps(q, box))) continue;
+		for (const d of [26, 44, 66, 92]) {
+			for (const deg of [-90, -45, -135, 0, 180, 45, 135, 90]) {
+				const rad = deg * Math.PI / 180, bx = cx + Math.cos(rad) * (r.width / 2 + d), by = cy + Math.sin(rad) * (r.height / 2 + d);
+				const box = { x: bx - w / 2, y: by - h / 2, w, h };
+				if (box.x < 2 || box.y < 2 || box.x + w > BASE_W - 2 || box.y + h > BASE_H - 2) continue;
+				if (placed.some(q => overlaps(q, box)) || rects.some(q => overlaps(q, box))) continue;
 				best = box; break;
 			}
 			if (best) break;
 		}
-		if (!best) best = { x: Math.max(2, Math.min(BASE_W - w - 2, cx - w / 2)), y: Math.max(2, r.top - h - 30 - placed.length % 4 * 19), w, h };
-		// Linha do meio do balão até a borda do quadro.
-		const bx = best.x + w / 2, by = best.y + h / 2, rad = Math.atan2(by - cy, bx - cx);
-		const sx = cx + Math.cos(rad) * radius(r.width, r.height, rad), sy = cy + Math.sin(rad) * radius(r.width, r.height, rad);
-		const ex = bx - Math.cos(rad) * radius(w, h, rad), ey = by - Math.sin(rad) * radius(w, h, rad);
-		placed.push({ ...pin, box: best, line: [sx, sy, ex, ey] });
+		if (!best && names === 'all') best = { x: Math.max(2, Math.min(BASE_W - w - 2, cx - w / 2)), y: Math.max(2, r.top - h - 6 - placed.length % 3 * h), w, h };
+		if (!best) continue;
+		placed.push(best);
+		out.push({ g, text, box: best });
 	}
-	return placed;
+	return out;
 }
 
-/** Desenha as marcas dentro de `host` (que cobre a arte inteira). `onPick(map)` no clique do balão.
- *  `ownTip`: quem desenha mostra a dica própria (#374); o balão leva `data-map` e fica sem o title do navegador. */
-export function drawPins(host, pins, { onPick, current, ownTip = false } = {}) {
+/**
+ * Desenha as marcas dentro de `host` (que cobre a arte inteira): contorno do quadro na cor do grupo, um pino por quadro
+ * (★ favorito, ✎ só título, número quando há vários mapas marcados ali) e, pela escolha "Nomes", balões que não cobrem nada.
+ *   pins: [{ key: mapa, region, label, color, fav }]
+ *   opts: { onPick(map), current: quadro do "você está aqui", names: 'off'|'fit'|'all', show(pin) (filtro) }
+ * Pino, balão e contorno levam data-reg (quadro) e data-map (o 1º mapa que passa no filtro): o tooltip de mapa usa.
+ */
+export function drawPins(host, pins, { onPick, current, names = 'fit', show = () => true } = {}) {
 	host.querySelectorAll('.atlas-marks').forEach(n => n.remove());
 	const layer = document.createElement('div');
 	layer.className = 'atlas-marks';
-	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-	svg.setAttribute('viewBox', `0 0 ${BASE_W} ${BASE_H}`);
-	svg.setAttribute('preserveAspectRatio', 'none');
-	const done = new Set();
-	for (const p of layout(pins)) {
-		const r = p.region, key = `${r.left}_${r.top}_${r.width}`;
-		if (!done.has(key)) {
-			done.add(key);
-			const rect = document.createElementNS(svg.namespaceURI, 'rect');
-			for (const [k, v] of Object.entries({ x: r.left, y: r.top, width: r.width, height: r.height, rx: 2, fill: p.color, 'fill-opacity': 0.28, stroke: p.color, 'stroke-width': 1.5 })) rect.setAttribute(k, v);
-			svg.append(rect);
-		}
-		const line = document.createElementNS(svg.namespaceURI, 'line');
-		const [x1, y1, x2, y2] = p.line;
-		for (const [k, v] of Object.entries({ x1, y1, x2, y2, stroke: p.color, 'stroke-width': 1.5 })) line.setAttribute(k, v);
-		svg.append(line);
-		const tag = document.createElement('button');
-		tag.className = 'atlas-tag';
-		tag.textContent = p.label;
-		if (ownTip) tag.dataset.map = p.key; else tag.title = p.title || p.label;
-		tag.style.cssText = `left:${pct(p.box.x, BASE_W)};top:${pct(p.box.y, BASE_H)};max-width:${pct(p.box.w, BASE_W)};background:${p.color}`;
-		tag.addEventListener('mousedown', e => e.stopPropagation());
-		tag.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onPick?.(p.key); });
-		layer.append(tag);
+	const groups = regionsOf(pins, show);
+	const mk = (tag, cls) => { const n = document.createElement(tag); n.className = cls; return n; };
+	for (const g of groups) {
+		const r = g.region, on = g.list.some(show), first = g.list[0], color = first.color;
+		const box = mk('div', `atlas-reg${on ? '' : ' dim'}`);
+		box.dataset.reg = g.key;
+		box.style.cssText = `left:${pct(r.left, BASE_W)};top:${pct(r.top, BASE_H)};width:${pct(r.width, BASE_W)};height:${pct(r.height, BASE_H)};--c:${color}`;
+		const pin = mk('button', `atlas-pin${g.list.some(p => p.fav) ? '' : ' title'}${on ? '' : ' dim'}`);
+		pin.dataset.reg = g.key;
+		pin.dataset.map = first.key;
+		pin.style.cssText = `left:${pct(r.left + r.width - 4, BASE_W)};top:${pct(r.top + 4, BASE_H)};--c:${color}`;
+		const icon = mk('span', '');
+		icon.textContent = g.list.some(p => p.fav) ? '★' : '✎';
+		pin.append(icon);
+		if (g.list.length > 1) { const n = mk('i', ''); n.textContent = String(g.list.length); pin.append(n); }
+		layer.append(box, pin);
 	}
+	const draw = () => {
+		layer.querySelectorAll('.atlas-tag,svg').forEach(n => n.remove());
+		if (names === 'off') return;
+		const k = (host.clientWidth || BASE_W) / BASE_W;
+		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		svg.setAttribute('viewBox', `0 0 ${BASE_W} ${BASE_H}`);
+		svg.setAttribute('preserveAspectRatio', 'none');
+		for (const t of layoutTags(groups.filter(g => g.list.some(show)), k, names)) {
+			const r = t.g.region, first = t.g.list[0], line = document.createElementNS(svg.namespaceURI, 'line');
+			for (const [a, v] of Object.entries({ x1: r.left + r.width - 4, y1: r.top + 4, x2: t.box.x + t.box.w / 2, y2: t.box.y + t.box.h / 2, stroke: first.color, 'stroke-width': 1.3 / k }))
+				line.setAttribute(a, v);
+			svg.append(line);
+			const tag = mk('button', `atlas-tag${t.g.list.some(p => p.fav) ? '' : ' title'}`);
+			tag.textContent = t.text;
+			tag.dataset.reg = t.g.key;
+			tag.dataset.map = first.key;
+			tag.style.cssText = `left:${pct(t.box.x + t.box.w / 2, BASE_W)};top:${pct(t.box.y + t.box.h / 2, BASE_H)};--c:${first.color}`;
+			layer.append(tag);
+		}
+		layer.prepend(svg);
+	};
 	if (current) {
-		const dot = document.createElement('i');
-		dot.className = 'atlas-here';
-		if (!ownTip) dot.title = 'Você está aqui';
+		const dot = mk('i', 'atlas-here');
 		dot.style.cssText = `left:${pct(current.left + current.width / 2, BASE_W)};top:${pct(current.top + current.height / 2, BASE_H)}`;
 		layer.append(dot);
 	}
-	layer.prepend(svg);
+	layer.addEventListener('mousedown', e => { if (e.target.closest('.atlas-pin,.atlas-tag')) e.stopPropagation(); });
+	layer.addEventListener('click', e => {
+		const t = e.target.closest('.atlas-pin,.atlas-tag');
+		if (!t) return;
+		e.preventDefault(); e.stopPropagation();
+		onPick?.(t.dataset.map);
+	});
 	host.append(layer);
+	// o tamanho do texto depende do tamanho do mapa na tela: mede depois de montado e quando muda
+	draw();
+	if (!host.clientWidth) requestAnimationFrame(draw);
+	if (typeof ResizeObserver === 'function') {
+		let w = host.clientWidth;
+		const ro = new ResizeObserver(() => { if (!layer.isConnected) { ro.disconnect(); return; } if (host.clientWidth !== w) { w = host.clientWidth; draw(); } });
+		ro.observe(host);
+	}
+	return layer;
+}
+
+/** Acende (ou apaga, reg = '') as marcas de um quadro: pino, contorno e balão (lista e mapa conversam). */
+export function hotPins(host, reg) {
+	host.querySelectorAll('.atlas-marks [data-reg]').forEach(n => n.classList.toggle('hot', !!reg && n.dataset.reg === reg));
 }
 
 export const PIN_CSS = `
 .atlas-marks{position:absolute;inset:0;pointer-events:none;z-index:3}
-.atlas-marks svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.atlas-tag{position:absolute;pointer-events:auto;display:block;box-sizing:border-box;height:1.66%;min-height:15px;padding:0 6px;border:1px solid #000a;border-radius:3px;
-	font:bold 10px/13px Arial,sans-serif;color:#1d1608;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;box-shadow:0 1px 3px #000c;text-align:center}
-.atlas-tag:hover{filter:brightness(1.15);outline:1px solid #fff}
-.atlas-here{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#5ee08a;border:2px solid #fff;box-sizing:border-box;box-shadow:0 0 0 4px #5ee08a55;pointer-events:none}
+.atlas-marks svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1}
+.atlas-reg{position:absolute;border-radius:3px;pointer-events:none;box-shadow:inset 0 0 0 1.5px var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);transition:box-shadow .15s,background .15s}
+.atlas-reg.hot{box-shadow:inset 0 0 0 2px #fff,0 0 0 3px var(--c),0 0 18px 4px var(--c);background:color-mix(in srgb,var(--c) 35%,transparent);z-index:2}
+.atlas-reg.dim,.atlas-pin.dim{opacity:.25}.atlas-pin.dim{pointer-events:none}
+.atlas-pin{position:absolute;z-index:3;pointer-events:auto;width:22px;height:22px;margin:-11px 0 0 -11px;padding:0;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--c);
+	border:2px solid #fff;box-shadow:0 2px 5px #000c;cursor:pointer;display:grid;place-items:center;transition:transform .12s;box-sizing:border-box}
+.atlas-pin span{transform:rotate(45deg);font:bold 11px/1 Arial;color:#1d1608}
+.atlas-pin:hover,.atlas-pin.hot{transform:rotate(-45deg) scale(1.25);z-index:5}
+.atlas-pin.title{background:#dcdcdc}
+.atlas-pin i{position:absolute;right:-9px;top:-9px;transform:rotate(45deg);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#141821;color:#fff;
+	border:1px solid #fff;font:bold 10px/14px Arial;font-style:normal;text-align:center;box-sizing:border-box}
+.atlas-tag{position:absolute;z-index:4;pointer-events:auto;transform:translate(-50%,-50%);white-space:nowrap;padding:2px 7px;border-radius:4px;font:bold 11px/14px Arial,sans-serif;color:#1d1608;
+	background:var(--c);border:1px solid #000a;box-shadow:0 1px 4px #000c;cursor:pointer;box-sizing:border-box}
+.atlas-tag.title{background:#dcdcdc}
+.atlas-tag:hover,.atlas-tag.hot{outline:2px solid #fff;z-index:6}
+.atlas-here{position:absolute;z-index:3;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#5ee08a;border:2px solid #fff;box-sizing:border-box;box-shadow:0 0 0 4px #5ee08a55;pointer-events:none}
 `;
