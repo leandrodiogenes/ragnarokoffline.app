@@ -305,7 +305,7 @@ function spriteFor(id) {
 function drawMobs() {
 	const box = $('.bw-mobs');
 	box.replaceChildren();
-	const mobs = (server?.mobs || []).map(([id, alive, lv, mvp, due]) => ({ id, alive, lv, mvp: !!mvp, due: due ?? -1 }));
+	const mobs = mobRows();
 	if (!mobs.length) {
 		box.append(el('div', 'bw-empty', server?.town ? 'Cidade: o bot não caça aqui.' : 'Nenhum monstro neste mapa.'));
 		return;
@@ -325,7 +325,7 @@ function drawMobs() {
 			const on = !draft.ign.has(mob.id);
 			check.checked = on;
 			card.classList.toggle('off', !on);
-			text.append(el('small', mob.mvp ? 'mvp' : '', `${mob.mvp ? 'MVP · ' : ''}Nv ${mob.lv} · ${mob.alive ? `${mob.alive} vivo${mob.alive === 1 ? '' : 's'}` : mvpWait(mob.due)}`));
+			text.append(el('small', `bw-mob-n${mob.mvp ? ' mvp' : ''}`, mobLine(mob)));
 			check.addEventListener('change', () => {
 				if (check.checked) draft.ign.delete(mob.id); else draft.ign.add(mob.id);
 				card.classList.toggle('off', !check.checked);
@@ -337,6 +337,43 @@ function drawMobs() {
 		box.append(card);
 	}
 }
+
+function mobRows() {
+	return (server?.mobs || []).map(([id, alive, lv, mvp, due]) => ({ id, alive, lv, mvp: !!mvp, due: due ?? -1 }));
+}
+function mobLine(mob) {
+	return `${mob.mvp ? 'MVP · ' : ''}Nv ${mob.lv} · ${mob.alive ? `${mob.alive} vivo${mob.alive === 1 ? '' : 's'}` : mvpWait(mob.due)}`;
+}
+
+/**
+ * Contador de vivos (#387): a lista de monstros só vinha no `get` (abrir a janela, teleporte, salvar), e o
+ * status de 1 s não traz os vivos. Com a aba Caçada na tela, pede o `get` de novo a cada MOB_POLL_MS e troca
+ * só os números (rascunho, marcações e rolagem ficam). Se a lista de monstros mudou, redesenha a lista.
+ */
+const MOB_POLL_MS = 4000;
+let mobPolling = false;
+setInterval(async () => {
+	if (mobPolling || busy || !ask || !server || !BotWindow.__active || tab !== 'cacada' || document.hidden) return;
+	mobPolling = true;
+	try {
+		const r = await request('get');
+		if (r.kind !== 'ok' || !r.data?.mobs || !BotWindow.__active || busy) return;
+		learnNames(r.data);
+		const before = (server.mobs || []).map(m => m[0]).sort((a, b) => a - b).join(',');
+		server.mobs = r.data.mobs;
+		server.town = r.data.town;
+		const now = server.mobs.map(m => m[0]).sort((a, b) => a - b).join(',');
+		if (now !== before) { drawMobs(); return; }
+		for (const mob of mobRows()) {
+			const small = root().querySelector(`.bw-mob[data-mob="${mob.id}"] .bw-mob-n`);
+			if (small) small.textContent = mobLine(mob);
+		}
+	} catch {
+		// sem resposta: os números da tela continuam até a próxima vez
+	} finally {
+		mobPolling = false;
+	}
+}, MOB_POLL_MS);
 
 /** MVP morto (relógio das Caçadas): quando nasce. */
 function mvpWait(due) {

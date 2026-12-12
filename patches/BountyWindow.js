@@ -153,10 +153,25 @@ function repeatCount(value) {
   const n = Math.floor(Number(value));
   return Number.isFinite(n) ? Math.min(999, Math.max(0, n)) : 0;
 }
+// Confirmation inside the window. Never window.confirm(): the browser's own
+// dialog blocks the page, freezing the game loop and input until it closes (#389).
+let confirmDone = null;
+function confirmBox(title, text, warn, yes) {
+  confirmDone?.(false);
+  const box = root().querySelector('.bm-confirm');
+  box.querySelector('h3').textContent = title;
+  box.querySelector('.bm-confirm-text').textContent = text || '';
+  const w = box.querySelector('.bm-confirm-warn'); w.textContent = warn || ''; w.hidden = !warn;
+  box.querySelector('.bm-confirm-yes').textContent = yes;
+  box.hidden = false;
+  box.querySelector('.bm-confirm-no').focus();
+  return new Promise(resolve => { confirmDone = answer => { confirmDone = null; box.hidden = true; resolve(answer); }; });
+}
 async function cancelBounty() {
   const what = `${name(active.mob)} → ${clientItem(active.item)?.name || `Item #${active.item}`}`;
-  const pending = active.repeat ? `\nAs ${active.repeat} repetição(ões) pendentes também são canceladas (não gastaram marcador).` : '';
-  if (!window.confirm(`Cancelar a caçada ${what} (${active.progress}/${active.goal})?\nO progresso é perdido e o Bounty Marker desta caçada não é devolvido.${pending}`)) return;
+  const pending = active.repeat ? ` As ${active.repeat} repetição(ões) pendentes também são canceladas (não gastaram marcador).` : '';
+  if (!await confirmBox(`Cancelar a caçada (${active.progress}/${active.goal})?`, `${what}.`,
+    `O progresso é perdido e o Bounty Marker desta caçada não é devolvido.${pending}`, 'Cancelar caçada')) return;
   try {
     parseStatus(await ask('bountyui', 'cancel', 5000));
     message('Caçada cancelada.');
@@ -266,8 +281,8 @@ async function selectMonster(mob) {
 async function setBounty(mob, item, goal, itemName) {
   if (active.mob && active.goal) { message('Conclua a caçada atual primeiro.'); return; }
   const times = repeatCount(root().querySelector('.repeat-count').value);
-  const extra = times ? `\nRepetir ${times} vez(es): mais ${times} Bounty Marker, um no início de cada repetição.` : '';
-  if (!window.confirm(`Usar um Bounty Marker para caçar ${selectedName}?\n${itemName}: ${goal} abates.${extra}`)) return;
+  const extra = times ? `Repetir ${times} vez(es): mais ${times} Bounty Marker, um no início de cada repetição.` : '';
+  if (!await confirmBox(`Usar um Bounty Marker para caçar ${selectedName}?`, `${itemName}: ${goal} abates.`, extra, 'Usar')) return;
   message('Registrando caçada...');
   try {
     parseStatus(await ask('bountyui', `set ${mob} ${item} ${times}`, 5000));
@@ -303,14 +318,18 @@ BountyWindow.init = function() {
   r.querySelector('.map').addEventListener('click', mapMonsters);
   r.querySelector('.refresh').addEventListener('click', refresh);
   guardKeys(r.querySelector('.search')); guardKeys(r.querySelector('.repeat-count'));
+  r.querySelector('.bm-confirm').addEventListener('mousedown', event => event.stopPropagation());
+  r.querySelector('.bm-confirm-no').addEventListener('click', () => confirmDone?.(false));
+  r.querySelector('.bm-confirm-yes').addEventListener('click', () => confirmDone?.(true));
   showMonsters([]);
 };
 BountyWindow.onAppend = function() { Renderer.render(renderSprite); };
 BountyWindow.onKeyDown = function(event) {
-  if (event.key === 'Escape') { this.close(); return false; }
+  if (event.key === 'Escape') { if (confirmDone) confirmDone(false); else this.close(); return false; }
   return true;
 };
 BountyWindow.onRemove = function() {
+  confirmDone?.(false);
   // On a teleport the window comes straight back (see keepOpen): keep the
   // chosen monster's sprite and any drop list still loading.
   Renderer.stop(renderSprite);

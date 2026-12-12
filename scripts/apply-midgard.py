@@ -515,6 +515,11 @@ for marker, anchor, block in [
     ('midgard::buff_blocked(', '\tif (status_change_isDisabledOnMap(type, map_getmapdata(bl->m)))\n',
      '\tif (bl->type == BL_PC && midgard::buff_blocked(*BL_CAST(BL_PC, bl), type)) // Midgard: buff tirado na janela Atributos\n\t\treturn false;\n\n'
      '\tif (status_change_isDisabledOnMap(type, map_getmapdata(bl->m)))\n'),
+    # #379: monstro da arena da Bossnia não fica invencível (NPC_INVINCIBLE do Evil Fanatics; a quest que tira não existe ali).
+    ('#include "midgard/bossnia.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/bossnia.hpp" // Midgard\n'),
+    ('midgard::bossnia_sc_blocked(', '\tif (status_change_isDisabledOnMap(type, map_getmapdata(bl->m)))\n',
+     '\tif (bl->type == BL_MOB && midgard::bossnia_sc_blocked(*BL_CAST(BL_MOB, bl), type)) // Midgard: Bossnia (#379)\n\t\treturn false;\n\n'
+     '\tif (status_change_isDisabledOnMap(type, map_getmapdata(bl->m)))\n'),
     ('midgard::attributes_changed(', '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t} else if( bl->type == BL_HOM ) {\n',
      '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t\tmidgard::attributes_changed(*sd); // Midgard: janela Atributos\n\t} else if( bl->type == BL_HOM ) {\n'),
     origin(1, '// Parse equipment', 'trace_begin(*sd)'),

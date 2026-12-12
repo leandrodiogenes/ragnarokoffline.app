@@ -38,7 +38,7 @@ function searchItems(text, limit = 50) {
 	}
 	return searchItemsBase(q, limit);
 }
-import {
+import { nextLevelExp,
 	fmt, el, mobName, mapName, parseHunt, serializeHunt, huntTitle, minimap, itemIconImg,
 	itemArt, itemDescription, showItemInfo, FAMILIES, RACES, ELEMENTS, SIZES,
 	CLASSES, CLASS_KEY, classListName
@@ -125,7 +125,7 @@ async function loadMeta() {
 	const p = await request('adm_meta');
 	meta = {
 		qrate: +p[0] || 100, expBonus: +p[1] || 0, zenyMul: +p[2] || 0, lv: +p[3] || 1,
-		nextBase: +p[4] || 0, nextJob: +p[5] || 0, catPct: +p[6] || 0,
+		nextBase: nextLevelExp(+p[4]), nextJob: nextLevelExp(+p[5], true), catPct: +p[6] || 0,
 		buffs: (p[7] || '').split('~').filter(Boolean).map(t => {
 			const [sc, sec, val, ...label] = t.split(':');
 			return { sc: +sc, sec: +sec || 1800, val: +val || 0, label: label.join(':') };

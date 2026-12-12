@@ -9,6 +9,7 @@
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
+import BasicInfo from 'UI/Components/BasicInfo/BasicInfo.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import { itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 
@@ -24,6 +25,20 @@ export function el(tag, className, text) {
 // Nomes que o servidor manda (MVPs novos que a tabela do client não tem).
 export const serverMobNames = new Map();
 export function mobName(id) { return MonsterNameTable[id] || serverMobNames.get(+id) || `Monstro #${id}`; }
+
+/**
+ * EXP que falta para o próximo nível (base ou classe) — #396.
+ * O readparam(NextBaseExp) do rAthena corta o valor para 32 bits: do nível ~250
+ * em diante ele passa de 2,1 bi e chega negativo ou errado. O client recebe o
+ * mesmo número inteiro no pacote 0xacb (64 bits) e o guarda no BasicInfo: ele
+ * vale primeiro; o do servidor só se o client ainda não tiver o dele.
+ */
+export function nextLevelExp(serverValue, job) {
+	const own = Number(job ? BasicInfo.job_exp_next : BasicInfo.base_exp_next);
+	if (own > 1) return own;
+	const v = Number(serverValue);
+	return v > 0 ? v : 0;
+}
 
 export function mapName(map) {
 	const name = DB.getMapName(`${map}.rsw`, '');

@@ -35,3 +35,12 @@
 #BountyWindow .drop.locked { opacity:.45; cursor:default; }
 #BountyWindow .repeat-row .cancel { margin-left:6px; border-color:#8a4b45; background:#4a2c2c; }
 #BountyWindow .repeat-row .cancel:hover { background:#6a3a38; }
+#BountyWindow .bm-confirm { position:absolute; inset:0; z-index:110; display:flex; align-items:center; justify-content:center; background:#0009; }
+#BountyWindow .bm-confirm[hidden],#BountyWindow .bm-confirm-warn[hidden] { display:none; }
+#BountyWindow .bm-box { width:380px; max-width:90%; background:#222b35; border:1px solid #b89149; border-radius:5px; padding:14px; box-shadow:0 8px 24px #000a; }
+#BountyWindow .bm-box h3 { margin:0 0 8px; font-size:13px; color:#ffe3a3; }
+#BountyWindow .bm-box p { margin:0 0 8px; line-height:1.4; }
+#BountyWindow .bm-confirm-warn { color:#ffb38a; }
+#BountyWindow .bm-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }
+#BountyWindow .bm-actions .bm-confirm-yes { background:#7a5a22; border-color:#eeb277; color:#fff; font-weight:bold; }
+#BountyWindow .bm-actions .bm-confirm-yes:hover { background:#9c7230; }

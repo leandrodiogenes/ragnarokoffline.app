@@ -29,7 +29,7 @@ import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
-import { fmt, el, mobName, serverMobNames, mapName, parseHunt, huntTitle, bossList, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak, screenToast } from './CacadasShared.js';
+import { fmt, el, mobName, serverMobNames, nextLevelExp, mapName, parseHunt, huntTitle, bossList, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak, screenToast } from './CacadasShared.js';
 import { MVP_PLACE } from 'UI/Components/BestiarioWindow/MvpLugares.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
@@ -145,7 +145,7 @@ function rewardChips(h) {
 }
 /** "(7,4%)" do próximo nível do personagem (base ou classe), ou "". */
 function levelPct(exp, job) {
-	const next = job ? state.nextJob : state.nextBase;
+	const next = nextLevelExp(job ? state.nextJob : state.nextBase, job);
 	if (!next || !exp) return '';
 	const pct = exp * 100 / next;
 	return `${pct.toLocaleString('pt-BR', { maximumFractionDigits: pct < 10 ? 1 : 0 })}%`;
@@ -324,7 +324,22 @@ function draw() {
 	drawTrackToggle();
 	drawList();
 	drawDetail();
+	askUnknownNames();
 }
+
+/**
+ * Monstro que a tabela do client não conhece aparece como "Monstro #22220" (#403). O catálogo do Atlas
+ * traz o nome do servidor (como no Observatório, #402): pede uma vez e redesenha quando chegar.
+ */
+function askUnknownNames() {
+	const hunts = [...state.board, ...state.active, ...state.doneToday, ...week.entries].filter(Boolean);
+	if (hunts.some(h => h.objectives.some(o => o.id && mobName(o.id).startsWith('Monstro #')))) WorldData.cat();
+}
+WorldData.onChange(what => {
+	if (what !== 'cat') return;
+	if (CacadasWindow.__active) draw();
+	CacadasTracker.update?.();
+});
 
 function drawClock() {
 	const c = $('.cw-clock');
