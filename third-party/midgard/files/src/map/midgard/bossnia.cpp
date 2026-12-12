@@ -110,12 +110,11 @@ const Special SPECIALS[] = {
 struct Setting { const char* key; const char* label; int32 fallback, lo, hi; };
 const Setting SETTINGS[] = {
     {"enabled", "Bossnia ligada (0/1)", 1, 0, 1},
-    {"daily_account", "Entradas por conta/dia", 4, 0, 50},
     {"reset_utc", "Reinício diário (hora UTC)", 3, 0, 23},
-    {"daily_free", "Caça livre por personagem/dia", 1, 0, 20},
-    {"daily_target", "Alvo por personagem/dia", 1, 0, 20},
-    {"daily_theme", "Temática por personagem/dia", 1, 0, 20},
-    {"daily_challenge", "Desafio por personagem/dia", 1, 0, 20},
+    {"daily_free", "Caça livre por conta/dia", 1, 0, 20},
+    {"daily_target", "Alvo por conta/dia", 1, 0, 20},
+    {"daily_theme", "Temática por conta/dia", 1, 0, 20},
+    {"daily_challenge", "Desafio por conta/dia", 1, 0, 20},
     {"mobs_free", "MVPs na caça livre", 3, 1, BOSS_SLOTS},
     {"mobs_target", "MVPs no alvo", 1, 1, BOSS_SLOTS},
     {"mobs_theme", "MVPs na temática", 3, 1, BOSS_SLOTS},
@@ -156,13 +155,10 @@ int32 today() {
 }
 void daily(map_session_data* sd) {
     const int32 day = today();
-    if (reg(sd, "BG_DAY") != day) {
-        set(sd, "BG_DAY", day);
-        for (int32 i = 0; i < 4; ++i) set(sd, slot_key("BG_USED", i).c_str(), 0);
-    }
+    // Cota de cada modo é da conta (#320): trocar de personagem não dá entradas novas.
     if (reg(sd, "#BG_DAY", true) != day) {
         set(sd, "#BG_DAY", day, true);
-        set(sd, "#BG_USED", 0, true);
+        for (int32 i = 0; i < 4; ++i) set(sd, slot_key("#BG_USED", i).c_str(), 0, true);
     }
 }
 std::string seen_key(int32 id) { return "#BG_M" + std::to_string(id); }
@@ -321,9 +317,8 @@ std::string state(map_session_data* sd) {
     out << "ok|{\"gm\":" << (pc_get_group_level(sd) >= 99 ? 1 : 0)
         << ",\"now\":" << std::time(nullptr) << ",\"end\":" << reg(sd, "BG_END")
         << ",\"mode\":" << mode << ",\"today\":" << today() << ",\"falls\":" << reg(sd, "BG_FALL")
-        << ",\"usedAccount\":" << reg(sd, "#BG_USED", true)
         << ",\"used\":[";
-    for (int32 i = 0; i < 4; ++i) { if (i) out << ','; out << reg(sd, slot_key("BG_USED", i).c_str()); }
+    for (int32 i = 0; i < 4; ++i) { if (i) out << ','; out << reg(sd, slot_key("#BG_USED", i).c_str(), true); }
     out << "],\"mobs\":[";
     for (int32 i = 0; i < count && i < BOSS_SLOTS; ++i) {
         if (i) out << ',';
@@ -374,8 +369,8 @@ std::string start(map_session_data* sd, int32 mode, int32 choice) {
     if (pc_isdead(sd)) return "err|Reviva antes de começar a rodada.";
     if (sd->state.trading || sd->state.vending || sd->state.buyingstore || sd->state.storage_flag) return "err|Feche a loja, a troca ou o armazém antes de começar.";
     const std::string suffix = MODE_KEY[mode];
-    if (reg(sd, "#BG_USED", true) >= cfg("daily_account") || reg(sd, slot_key("BG_USED", mode).c_str()) >= cfg(("daily_" + suffix).c_str()))
-        return "err|As entradas deste modo ou da conta acabaram hoje.";
+    if (reg(sd, slot_key("#BG_USED", mode).c_str(), true) >= cfg(("daily_" + suffix).c_str()))
+        return "err|As entradas deste modo acabaram hoje.";
     const int32 cost = cfg(("cost_" + suffix).c_str());
     if (sd->status.zeny < cost) return "err|Zeny insuficiente.";
     int32 needed = cfg(("mobs_" + suffix).c_str());
@@ -411,8 +406,7 @@ std::string start(map_session_data* sd, int32 mode, int32 choice) {
         return "err|Não foi possível cobrar a entrada.";
     }
     set(sd, "BG_COST", cost);
-    set(sd, "#BG_USED", reg(sd, "#BG_USED", true) + 1, true);
-    set(sd, slot_key("BG_USED", mode).c_str(), reg(sd, slot_key("BG_USED", mode).c_str()) + 1);
+    set(sd, slot_key("#BG_USED", mode).c_str(), reg(sd, slot_key("#BG_USED", mode).c_str(), true) + 1, true);
     for (int32 id : candidates) set(sd, seen_key(id).c_str(), today(), true);
     return state(sd);
 }

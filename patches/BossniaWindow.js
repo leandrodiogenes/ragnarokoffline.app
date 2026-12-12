@@ -21,7 +21,7 @@ const MODES = [
 	{ key: 'theme', name: 'Rodada temática', text: 'MVPs sorteados de uma raça só.' },
 	{ key: 'challenge', name: 'Desafio', text: 'MVPs sorteados com mais HP.' },
 ];
-const COLUMNS = [['daily_', 'Entradas por dia'], ['mobs_', 'MVPs'], ['cost_', 'Preço (z)'], ['minutes_', 'Duração (min)']];
+const COLUMNS = [['daily_', 'Entradas por conta/dia'], ['mobs_', 'MVPs'], ['cost_', 'Preço (z)'], ['minutes_', 'Duração (min)']];
 
 const win = new GUIComponent('BossniaWindow', css);
 win.render = () => html;
@@ -164,7 +164,6 @@ function drawRaces() {
 function blocked() {
 	if (!setting('enabled')) return 'A Bossnia está desligada.';
 	if (active() && !cleared()) return 'Você já tem uma rodada em andamento.';
-	if (data.usedAccount >= setting('daily_account')) return 'As entradas da conta acabaram hoje.';
 	if (usedUp(mode)) return 'As entradas deste modo acabaram hoje.';
 	if (mode === 1 && !target) return 'Clique no MVP que você quer enfrentar.';
 	if (size() < 1) return 'Todos os MVPs desta escolha já saíram hoje.';
@@ -327,7 +326,8 @@ function drawConfig() {
 // ---------------------------------------------------------------- janela
 function drawTop() {
 	const on = active(), s = left();
-	$('.bn-used').textContent = `${fmt(data.usedAccount)} de ${fmt(setting('daily_account'))}`;
+	// Sem teto geral (#320): o topo soma as cotas dos modos, que valem para a conta toda.
+	$('.bn-used').textContent = `${fmt(MODES.reduce((n, m, i) => n + (data.used[i] || 0), 0))} de ${fmt(MODES.reduce((n, m, i) => n + ofMode('daily_', i), 0))}`;
 	$('.bn-total').textContent = fmt(data.pool.length);
 	$('.bn-mark i').style.width = on ? `${Math.min(100, s / (setting(`minutes_${MODES[data.mode]?.key}`) * 60 || 1) * 100)}%` : '0';
 	$('.bn-mark small').textContent = on ? `${MODES[data.mode]?.name}: ${clock(s)} restantes` : 'Nenhuma rodada em andamento';
