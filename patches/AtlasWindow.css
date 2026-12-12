@@ -155,7 +155,7 @@ table.at-mobs .nm{font-weight:bold;color:#eef1f6}
 .at-actions .info{margin-left:auto;font-size:11px;color:var(--dim);max-width:280px;text-align:right}
 .at-actions label{color:var(--mut)}
 
-.at-world{display:flex;align-items:center;justify-content:center;background:#0a0c11;overflow:hidden!important}
+.at-world{display:block;background:#0a0c11;overflow:hidden!important}
 .at-wmap{position:relative;flex:none;width:min(100cqw,calc(100cqh * 1.25));height:auto;aspect-ratio:1280/1024;background:#0a0c11 center/100% 100% no-repeat}
 .at-reg{position:absolute;border:1px solid transparent;border-radius:2px;cursor:pointer;z-index:2}
 .at-reg:hover{border-color:#ffffffaa;background:#ffffff1c}
@@ -194,7 +194,7 @@ table.at-mobs .nm{font-weight:bold;color:#eef1f6}
 .at-rs[data-d=e]:hover,.at-rs[data-d=s]:hover{background:#e3c17133}
 #AtlasWindow.resizing{user-select:none}
 /* Mundos do mapa-múndi (#355) */
-.at-wbox{position:relative;height:100%;display:flex;flex-direction:column;min-height:0}
+.at-wbox{position:relative;width:100%;height:100%;display:flex;flex-direction:column;min-height:0}
 .at-wbar{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid var(--line);background:#12151d}
 .at-wbar button{padding:3px 9px;border-radius:12px;background:#1c2130;color:var(--mut)}
 .at-wbar button.on{background:var(--sel);border-color:var(--gold2);color:var(--gold)}
