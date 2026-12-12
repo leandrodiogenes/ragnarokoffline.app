@@ -159,11 +159,8 @@ def apply(root, rb):
              "ChatBox.addText(DB.getMessage(1614).replace('%d', pkt.amount), ChatBox.TYPE.INFO, ChatBox.FILTER.EXP);",
              "ChatBox.addText(DB.getMessage(1614).replace('%d', pkt.amount), ChatBox.TYPE.INFO, ChatBox.FILTER.EXP, null, false, { kind: 'exp', job: pkt.amount });")
 
-    # Toque no chat é toque de interface, não no chão (#333): o host das janelas do chat
-    # leva [data-ui-touch]. Sem barrar os eventos, o arrastar de janela segue o dedo.
-    _replace(rb / 'src/Core/Mobile.js',
-             ".event_add_cursor, td.tab, .draggable';",
-             ".event_add_cursor, td.tab, .draggable, [data-ui-touch]';")
+    # Toque no chat é toque de interface, não no chão (#333): o host das janelas do chat leva
+    # [data-ui-touch], que o touch.py acrescenta ao seletor do Core/Mobile.js.
 
     for relative, name in FILE_FILTER.items():
         path = rb / relative

@@ -13,6 +13,7 @@
  */
 
 import WheelSteps from 'UI/WheelSteps.js';
+import TouchScroll from 'UI/TouchScroll.js';
 import { BY_ID, stripTags } from './ChatChannels.js';
 
 const ITEM_LINK = /(<ITEMLINK>.*?<\/ITEMLINK>|<ITEML>.*?<\/ITEML>|<ITEM>.*?<\/ITEM>)/gi;
@@ -377,28 +378,9 @@ export class ChatLog {
 			window.addEventListener('pointercancel', stop);
 			window.addEventListener('blur', stop);
 		});
-		// Toque: arrastar o dedo no log rola (o log não tem rolagem nativa). Até 8 px é um
-		// toque comum (link, nome, item); passou disso, vira rolagem.
-		let drag = null;
-		scroller.addEventListener('pointerdown', event => {
-			if (event.pointerType !== 'touch') return;
-			const rect = scroller.getBoundingClientRect();
-			drag = { id: event.pointerId, y: event.clientY, top: scroller.scrollTop, scale: rect.height / scroller.offsetHeight || 1, moved: false };
-		});
-		const dragMove = event => {
-			if (!drag || event.pointerId !== drag.id) return;
-			const dy = event.clientY - drag.y;
-			if (!drag.moved && Math.abs(dy) < 8) return;
-			drag.moved = true;
-			scroller.scrollTop = drag.top - dy / drag.scale;
-			this._afterScroll();
-		};
-		const dragEnd = event => {
-			if (drag && event.pointerId === drag.id) drag = null;
-		};
-		scroller.addEventListener('pointermove', dragMove);
-		scroller.addEventListener('pointerup', dragEnd);
-		scroller.addEventListener('pointercancel', dragEnd);
+		// Toque: arrastar o dedo no log rola (o log não tem rolagem nativa). Helper do épico
+		// Toque (patches/touch/TouchScroll.js): até 8 px é toque comum (link, nome, item).
+		TouchScroll.attach(scroller, { onScroll: () => this._afterScroll() });
 		// Itens: hover = tooltip; clique = detalhe; Shift+clique = link na entrada.
 		scroller.addEventListener('mouseover', event => {
 			const chip = event.target.closest?.('.cl-item');

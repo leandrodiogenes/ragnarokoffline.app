@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Teste de toque (épico 28)</title>
+<style>body { background: #222; color: #ddd; font: 13px sans-serif; }</style>
+</head>
+<body>
+<p>Página de teste do <code>TouchScroll</code> (patches/touch/). Rode <code>window.runTouchTests()</code> no console.</p>
+<div id="win"></div>
+<script type="module">
+import TouchScroll from './src/TouchScroll.js';
+
+// Janela em shadow root, como as do jogo: lista com overflow hidden (a barra do jogo faz isso)
+// e uma lista dentro da lista.
+const host = document.getElementById('win');
+const root = host.attachShadow({ mode: 'open' });
+const rows = n => Array.from({ length: n }, (_, i) => `<button class="row" data-i="${i}">linha ${i}</button>`).join('');
+root.innerHTML = `
+<style>
+	.list { overflow: hidden; height: 200px; width: 260px; border: 1px solid #666; }
+	.inner { overflow: hidden; height: 80px; border: 1px solid #a84; }
+	.row { display: block; width: 100%; height: 24px; }
+</style>
+<div class="list" id="outer">${rows(5)}<div class="inner" id="inner">${rows(10)}</div><div class="inner" id="short">${rows(2)}</div>${rows(20)}</div>
+<div class="list" id="fits">${rows(3)}</div>`;
+const $ = id => root.getElementById(id);
+for (const id of ['outer', 'inner', 'short', 'fits']) TouchScroll.attach($(id));
+
+let clicks = 0;
+root.addEventListener('click', () => clicks++);
+
+let pid = 10;
+function drag(target, dy, { steps = 6, click = true } = {}) {
+	const id = ++pid;
+	const r = target.getBoundingClientRect();
+	const x = r.left + 20, y = r.top + 10;
+	const fire = (type, cy) => target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: cy, bubbles: true, composed: true }));
+	fire('pointerdown', y);
+	for (let i = 1; i <= steps; i++) fire('pointermove', y + (dy * i) / steps);
+	fire('pointerup', y + dy);
+	if (click) target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+}
+function ownsAt(target) {
+	const ev = new Event('touchstart', { bubbles: true, composed: true });
+	let result;
+	root.addEventListener('touchstart', e => { result = TouchScroll.owns(e); }, { once: true });
+	target.dispatchEvent(ev);
+	return result;
+}
+
+window.runTouchTests = () => {
+	const out = [];
+	const ok = (name, cond, extra = '') => out.push(`${cond ? 'OK  ' : 'FAIL'} ${name} ${extra}`);
+	const outer = $('outer'), inner = $('inner'), short = $('short'), fits = $('fits');
+	const rowIn = el => el.querySelector('.row');
+	const reset = () => { outer.scrollTop = 0; inner.scrollTop = 0; clicks = 0; delete window._OBJ_DRAG_; };
+
+	reset(); drag(rowIn(outer), -5);
+	ok('toque de 5 px não rola e vira clique', outer.scrollTop === 0 && clicks === 1, `top=${outer.scrollTop} clicks=${clicks}`);
+
+	reset(); drag(rowIn(outer), -60);
+	ok('arrastar 60 px rola a lista', outer.scrollTop === 60, `top=${outer.scrollTop}`);
+	ok('soltar depois de rolar não clica', clicks === 0, `clicks=${clicks}`);
+
+	reset(); drag(rowIn(inner), -40);
+	ok('lista de dentro rola sozinha', inner.scrollTop === 40 && outer.scrollTop === 0, `inner=${inner.scrollTop} outer=${outer.scrollTop}`);
+
+	reset(); drag(rowIn(short), -40);
+	ok('lista de dentro sem rolagem passa para a de fora', outer.scrollTop === 40, `outer=${outer.scrollTop}`);
+
+	reset(); drag(rowIn(outer), 60);
+	ok('arrastar para baixo no topo fica no topo', outer.scrollTop === 0, `top=${outer.scrollTop}`);
+
+	reset(); window._OBJ_DRAG_ = { x: 1 }; drag(rowIn(outer), -60);
+	ok('arrastando item não rola', outer.scrollTop === 0, `top=${outer.scrollTop}`);
+
+	reset();
+	ok('owns: toque em lista que rola', ownsAt(rowIn(outer)) === true);
+	ok('owns: toque em lista que cabe', ownsAt(rowIn(fits)) === false);
+	ok('touch-action none na lista', getComputedStyle(outer).touchAction === 'none');
+
+	reset();
+	return out.join('\n');
+};
+</script>
+</body>
+</html>
