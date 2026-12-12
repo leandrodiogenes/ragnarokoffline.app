@@ -185,10 +185,11 @@ export function canEquipLater(item) {
 // ---------------------------------------------------------------------------
 /** key, nome, bit da família e em qual índice do class_base ela aparece. */
 export const FAMILIES = [
-	['SWORDMAN', 'Espadachim'], ['MAGE', 'Mago'], ['ARCHER', 'Arqueiro'], ['ACOLYTE', 'Noviço'],
-	['MERCHANT', 'Mercador'], ['THIEF', 'Gatuno'], ['TAEKWON', 'Taekwon'], ['NINJA', 'Ninja'],
-	['GUNSLINGER', 'Justiceiro'], ['SUMMONER', 'Invocador'], ['DRUID', 'Druida'],
-	['NOVICE', 'Aprendiz'], ['SUPER_NOVICE', 'Superaprendiz'],
+	// #312: nomes de classe como o jogo mostra (inglês), não traduzidos
+	['SWORDMAN', 'Swordman'], ['MAGE', 'Mage'], ['ARCHER', 'Archer'], ['ACOLYTE', 'Acolyte'],
+	['MERCHANT', 'Merchant'], ['THIEF', 'Thief'], ['TAEKWON', 'Taekwon'], ['NINJA', 'Ninja'],
+	['GUNSLINGER', 'Gunslinger'], ['SUMMONER', 'Summoner'], ['DRUID', 'Druid'],
+	['NOVICE', 'Novice'], ['SUPER_NOVICE', 'Super Novice'],
 ].filter(([k]) => M[k] !== undefined).map(([key, name]) => ({ key, name, mapid: M[key] }));
 const MAIN = FAMILIES.filter(f => f.key !== 'NOVICE' && f.key !== 'SUPER_NOVICE' && f.key !== 'DRUID');
 
@@ -210,7 +211,7 @@ export function playerFamily() {
 
 /**
  * Famílias que equipam o item: { all: true } quando serve a todas as
- * famílias principais (Aprendiz/Superaprendiz não contam), senão
+ * famílias principais (Novice/Super Novice não contam), senão
  * { all: false, list: [keys] }. null = não é equipamento ou sem dado.
  */
 export function families(item) {
@@ -225,15 +226,15 @@ export const familyName = key => FAMILIES.find(f => f.key === key)?.name || key;
 
 // segunda classe de cada família (rótulo do "Quem equipa" quando só parte da família serve)
 const SECOND = {
-	KNIGHT: 'Cavaleiro', CRUSADER: 'Templário', WIZARD: 'Bruxo', SAGE: 'Sábio', HUNTER: 'Caçador',
-	BARDDANCER: 'Bardo/Odalisca', PRIEST: 'Sacerdote', MONK: 'Monge', BLACKSMITH: 'Ferreiro', ALCHEMIST: 'Alquimista',
-	ASSASSIN: 'Mercenário', ROGUE: 'Arruaceiro', STAR_GLADIATOR: 'Mestre Taekwon', SOUL_LINKER: 'Espiritualista',
-	REBELLION: 'Insurgente', KAGEROUOBORO: 'Kagerou/Oboro', SPIRIT_HANDLER: 'Mestre Espiritual',
+	KNIGHT: 'Knight', CRUSADER: 'Crusader', WIZARD: 'Wizard', SAGE: 'Sage', HUNTER: 'Hunter',
+	BARDDANCER: 'Bard / Dancer', PRIEST: 'Priest', MONK: 'Monk', BLACKSMITH: 'Blacksmith', ALCHEMIST: 'Alchemist',
+	ASSASSIN: 'Assassin', ROGUE: 'Rogue', STAR_GLADIATOR: 'Star Gladiator', SOUL_LINKER: 'Soul Linker',
+	REBELLION: 'Rebellion', KAGEROUOBORO: 'Kagerou / Oboro', SPIRIT_HANDLER: 'Spirit Handler',
 };
 const UPPER_TXT = [['NORMAL', 'normais'], ['UPPER', 'transcendentais'], ['BABY', 'bebês'], ['THIRD', '3ª classe'],
 	['THIRD_UPPER', '3ª trans.'], ['THIRD_BABY', '3ª bebê'], ['FOURTH', '4ª classe']];
 
-/** Texto "Quem equipa" (pt-BR) ou null. */
+/** Texto "Quem equipa" (frase em pt-BR, nomes de classe como no jogo) ou null. */
 export function jobsText(item) {
 	const r = row(idOf(item));
 	if (!r || !EQUIP.has(r[2]) || r.length <= 4) return null;
@@ -242,7 +243,7 @@ export function jobsText(item) {
 	let text;
 	if (fams.all) {
 		const noNovice = !fams.list.includes('NOVICE');
-		text = noNovice ? 'Todas as classes, exceto Aprendiz' : 'Todas as classes';
+		text = noNovice ? 'Todas as classes, exceto Novice' : 'Todas as classes';
 	} else if (!fams.list.length) {
 		text = 'Nenhuma classe';
 	} else {

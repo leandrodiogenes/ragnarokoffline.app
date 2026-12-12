@@ -126,7 +126,8 @@ const LABELS = {
 	'base level': 'Nível necessário', 'level requirement': 'Nível necessário', 'required lv': 'Nível necessário', 'req. level': 'Nível necessário',
 	jobs: 'Quem equipa', job: 'Quem equipa', 'applicable job': 'Quem equipa', 'applicable jobs': 'Quem equipa',
 	property: 'Propriedade', element: 'Propriedade', location: 'Posição', position: 'Posição', slot: 'Slots', slots: 'Slots',
-	'equipped on': 'Posição', refinable: 'Refinável', 'cannot be refined': 'Refinável', durability: 'Durabilidade'
+	'equipped on': 'Posição', refinable: 'Refinável', 'cannot be refined': 'Refinável', durability: 'Durabilidade',
+	'insert into': 'Encaixa em', 'insert on': 'Encaixa em'
 };
 const VALUES = {
 	card: 'Carta', armor: 'Armadura', accessory: 'Acessório', weapon: 'Arma', headgear: 'Chapéu', shield: 'Escudo',
@@ -194,23 +195,50 @@ function description(item, inf) {
 	const arr = Array.isArray(lines) ? lines : String(lines).split('\n');
 	const statRe = /^\s*([A-Za-z][A-Za-z .]{1,24}?)\s*:\s*(.+)$/;
 	const known = l => { const m = statRe.exec(strip(l)); return !!(m && LABELS[m[1].trim().toLowerCase()]); };
+	const filled = b => b.filter(l => strip(l).trim());
+	// "Requirement:" + "Base Level 230" + classes: o bloco de requisitos (#307)
+	const isReq = b => /^requirements?\s*:/i.test(strip(filled(b)[0] || '').trim());
 	// separa em blocos pelas linhas "_____"
 	const blocks = [[]];
 	for (const l of arr) {
 		if (/^_{4,}/.test(strip(l).trim())) blocks.push([]);
 		else blocks[blocks.length - 1].push(l);
 	}
-	const last = blocks[blocks.length - 1];
-	if (blocks.length > 1 && last.some(known)) {
-		// o último bloco é o dos atributos (Peso, Defesa...); os do meio são texto
-		return { effect: blocks.slice(0, -1), stats: parseStats(last, statRe) };
+	// #307: os blocos do fim que são só atributos ou requisitos viram atributos (antes só o
+	// último contava, e "Type/Defense/Weight" + "Requirement" apareciam duas vezes)
+	let end = blocks.length;
+	const tail = [];
+	while (end > 1) {
+		const b = blocks[end - 1], f = filled(b);
+		const last = end === blocks.length;
+		if (!f.length || isReq(b) || (last ? f.some(known) : f.every(known))) { tail.unshift(b); end--; }
+		else break;
+	}
+	if (tail.length) {
+		const stats = [];
+		for (const b of tail) stats.push(...(isReq(b) ? parseReq(filled(b)) : parseStats(b, statRe)));
+		return { effect: blocks.slice(0, end), stats };
 	}
 	// sem bloco de atributos: os atributos são as últimas linhas "Rótulo : valor" conhecidas
+	const last = blocks[blocks.length - 1];
 	let cut = last.length;
 	for (let i = last.length - 1; i >= 0; i--) {
 		if (known(last[i])) cut = i; else if (strip(last[i]).trim()) break;
 	}
 	return { effect: [...blocks.slice(0, -1), last.slice(0, cut)], stats: parseStats(last.slice(cut), statRe) };
+}
+/** "Requirement: None" | "Requirement:" / "Base Level 230" / "Meister" -> atributos. */
+function parseReq(lines) {
+	const out = [], jobs = [];
+	const first = strip(lines[0]).trim().replace(/^requirements?\s*:\s*/i, '');
+	for (const raw of [first, ...lines.slice(1).map(l => strip(l).trim())]) {
+		if (!raw || /^none$/i.test(raw)) continue;
+		const lv = /^base level\s*:?\s*(\d+)/i.exec(raw);
+		if (lv) out.push(['Nível necessário', lv[1]]);
+		else jobs.push(VALUES[raw.toLowerCase()] || raw);
+	}
+	if (jobs.length) out.push(['Quem equipa', jobs.join(', ')]);
+	return out;
 }
 function parseStats(lines, re) {
 	const out = [];
@@ -255,29 +283,168 @@ function header(item) {
 const subtitleFns = [];
 export function addSubtitle(fn) { if (typeof fn === 'function' && !subtitleFns.includes(fn)) subtitleFns.push(fn); }
 
-function body(item) {
+// Atributos em grade de 2 por linha (#307); valor longo ocupa a linha toda.
+const SHORT = { 'Nível necessário': 'Nível nec.', 'Nível da Armadura': 'Nível arm.', 'Nível da Arma': 'Nível arma', 'Nível máximo': 'Nível máx.' };
+function stats(item) {
 	const inf = info(item);
 	if (!inf) return null;
-	const { effect, stats: parsed } = description(item, inf);
-	const stats = metaStats(item, parsed);
-	const wrap = el('div', 'body');
-	const eff = effect.map(blockHtml).filter(Boolean);
-	if (eff.length) {
-		const d = el('div', 'desc');
-		d.innerHTML = eff.join('<div class="dsep"></div>');
-		wrap.append(d);
+	const list = metaStats(item, description(item, inf).stats);
+	if (!list.length) return null;
+	const grid = el('div', 'sgrid');
+	for (const [label, value] of list) {
+		const v = String(value);
+		const cell = el('div', !label || v.length > 13 || label === 'Quem equipa' ? 'st full' : 'st');
+		if (label) cell.append(el('span', 'lab', SHORT[label] || label));
+		cell.append(el('span', 'val', v));
+		grid.append(cell);
 	}
-	if (stats.length) {
-		const s = el('div', 'stats');
-		for (const [label, value] of stats) {
-			const row = el('div', 'stat');
-			if (label) row.append(el('span', 'lab', `${label}: `));
-			row.append(el('span', 'val', value));
-			s.append(row);
+	return grid;
+}
+
+// ---------------------------------------------------------------------------
+// #308: o que vale agora. A descrição é cortada em trechos pelos cabeçalhos
+// conhecidos (refino, "a cada N refinos", grade, conjunto); cada trecho acende
+// (verde), apaga (não alcançado) ou fica neutro. Nada é escondido.
+// ---------------------------------------------------------------------------
+const REFINE_AT = [/^refine level\s*\+?(\d+)/i, /^when refined to\s*\+?(\d+)/i, /^at refine level\s*\+?(\d+)/i,
+	/^if (?:the )?refine(?:d| level| rate)?(?: is)?\s*\+?(\d+)\s*or (?:higher|more)/i];
+const REFINE_EVERY = /^(?:for each|for every|every)\s+(\d+)\s+refine levels?/i;
+const GRADE_LINE = /^\[grade\s+([dcba])\]/i;
+const SET_LINE = /^when equipped (?:together )?with\s+(.+?)\s*:?\s*$/i;
+const GRADE_IX = { d: 1, c: 2, b: 3, a: 4 };
+
+function headOf(t) {
+	for (const re of REFINE_AT) { const m = re.exec(t); if (m) return { kind: 'at', n: Number(m[1]) }; }
+	let m = REFINE_EVERY.exec(t);
+	if (m) return { kind: 'every', n: Number(m[1]) };
+	if ((m = GRADE_LINE.exec(t))) return { kind: 'grade', g: GRADE_IX[m[1].toLowerCase()], name: m[1].toUpperCase() };
+	if ((m = SET_LINE.exec(t))) return { kind: 'set', pieces: m[1] };
+	return null;
+}
+function segments(lines) {
+	const out = [];
+	let cur = { head: null, lines: [] }, inSet = false;
+	for (const l of lines) {
+		const h = inSet ? null : headOf(strip(l).trim());
+		if (h) {
+			if (cur.lines.length) out.push(cur);
+			cur = { head: h, lines: [l] };
+			// dentro de um conjunto, "For each 3 Refine Levels of equipped Weapon" é de outra peça
+			inSet = h.kind === 'set';
+		} else cur.lines.push(l);
+	}
+	if (cur.lines.length) out.push(cur);
+	return out;
+}
+/** Nome (minúsculo, sem "[1]") -> está numa mão (arma), de tudo que está vestido, cartas inclusas. */
+function wornNames() {
+	const names = new Map();
+	if (!Equipment?.isInEquipList) return names;
+	const seen = new Set();
+	const add = (id, hand) => {
+		const n = DB.getItemInfo(id)?.identifiedDisplayName;
+		if (n) { const k = n.replace(/\s*\[\d+\]\s*$/, '').toLowerCase(); names.set(k, names.get(k) || hand); }
+	};
+	for (let bit = 0; bit < 23; bit++) {
+		const mask = 1 << bit;
+		let eq = null;
+		try { eq = Equipment.isInEquipList(mask); } catch (e) { eq = null; }
+		if (!eq || seen.has(eq)) continue;
+		seen.add(eq);
+		add(eq.ITID, mask === 2 || (mask === 32 && ItemMeta.get(eq)?.type === 'Weapon'));
+		const c1 = eq.slot?.card1;
+		if (![0x00ff, 0x00fe, 0xff00].includes(c1)) for (const k of ['card1', 'card2', 'card3', 'card4']) if (eq.slot?.[k]) add(eq.slot[k], false);
+	}
+	return names;
+}
+function pieceWorn(piece, worn) {
+	let p = strip(piece).toLowerCase().trim();
+	// "any Dim Glacier weapon": qualquer arma vestida com esse nome
+	const weapon = /\bweapons?$/.test(p) && /^(?:any|a|an)\s/.test(p);
+	p = p.replace(/^(?:any|a|an)\s+/, '').replace(/\s+(?:class\s+)?weapons?$/, '').trim();
+	if (!p) return false;
+	for (const [n, hand] of worn) {
+		if (weapon && !hand) continue;
+		if (n.includes(p) || (n.length > 4 && p.includes(n))) return true;
+	}
+	return false;
+}
+// "POW +1, CON +1" ×5 -> "POW +5, CON +5"; "by 5%" ×3 -> "+15%"
+function multiplied(lines, k) {
+	const parts = [];
+	const num = v => String(Math.round(v * 10) / 10).replace('.', ',');
+	for (const raw of lines) {
+		const t = strip(raw);
+		const neg = /\b(decreas|reduc)/i.test(t);
+		for (const m of t.matchAll(/(?:([A-Za-z][A-Za-z.]{0,10})\s*)?([+\-−])\s?(\d+(?:\.\d+)?)(%?)/g)) {
+			parts.push(`${m[1] ? `${m[1]} ` : ''}${m[2] === '+' ? '+' : '−'}${num(Number(m[3]) * k)}${m[4]}`);
 		}
-		wrap.append(s);
+		for (const m of t.matchAll(/\bby\s+(\d+(?:\.\d+)?)(%?)/gi)) parts.push(`${neg ? '−' : '+'}${num(Number(m[1]) * k)}${m[2]}`);
 	}
-	return wrap.childNodes.length ? wrap : null;
+	return parts.slice(0, 4).join(', ');
+}
+function segHtml(seg, ctx) {
+	const html = blockHtml(seg.lines);
+	if (!html) return '';
+	const h = seg.head;
+	if (!h) return `<div class="seg">${html}</div>`;
+	let state = '', tag = '', extra = '';
+	if (h.kind === 'at' || h.kind === 'every') {
+		if (ctx.isCard) { state = 'neutral'; tag = '<span class="tag no">refino do equipamento</span>'; }
+		else if (ctx.refine !== null) {
+			if (h.kind === 'at') {
+				state = ctx.refine >= h.n ? 'on' : 'off';
+				tag = state === 'on' ? '<span class="tag ok">✓ ativo</span>' : `<span class="tag no">falta +${h.n - ctx.refine}</span>`;
+			} else {
+				const k = Math.floor(ctx.refine / h.n);
+				state = k > 0 ? 'on' : 'off';
+				tag = k > 0 ? `<span class="tag ok">+${ctx.refine}</span>` : `<span class="tag no">falta +${h.n - ctx.refine}</span>`;
+				const calc = k > 1 ? multiplied(seg.lines.slice(1), k) : '';   // ×1 repetiria o texto
+				if (calc) extra = ` <span class="calc">→ ${escape(calc)}</span>`;
+			}
+		}
+	} else if (h.kind === 'grade') {
+		if (ctx.grade !== null) {
+			state = ctx.grade >= h.g ? 'on' : 'off';
+			tag = state === 'on' ? '<span class="tag ok">✓</span>' : `<span class="tag no">grade ${h.name}</span>`;
+		}
+	} else if (h.kind === 'set') {
+		const pieces = strip(h.pieces).split(/\s*,\s*|\s+and\s+/i).map(s => s.trim()).filter(Boolean);
+		if (pieces.length && ctx.worn) {
+			const have = pieces.map(p => pieceWorn(p, ctx.worn));
+			const n = have.filter(Boolean).length;
+			state = n === pieces.length ? 'on' : 'off';
+			tag = state === 'on' ? '<span class="tag ok">conjunto ✓</span>' : `<span class="tag no">conjunto ${n + 1}/${pieces.length + 1}</span>`;
+			extra = `<div class="pieces">${pieces.map((p, i) => `<span class="pc ${have[i] ? 'y' : 'n'}">${have[i] ? '✓' : '✗'} ${escape(p)}</span>`).join('')}</div>`;
+		}
+	}
+	if (!state) return `<div class="seg">${html}</div>`;
+	if (h.kind === 'set') {
+		// as peças logo abaixo da linha "When equipped with ...:"
+		const cut = html.indexOf('<br>');
+		return `<div class="seg blk ${state}">${tag}${cut < 0 ? html + extra : html.slice(0, cut) + extra + html.slice(cut + 4)}</div>`;
+	}
+	return `<div class="seg blk ${state}">${tag}${html}${extra}</div>`;
+}
+
+function desc(item) {
+	const inf = info(item);
+	if (!inf) return null;
+	const { effect } = description(item, inf);
+	// refino/grade só de uma cópia de verdade (item criado só pelo id fica neutro)
+	const copy = typeof item.RefiningLevel === 'number';
+	const ctx = {
+		isCard: isCard(item, inf),
+		refine: copy ? item.RefiningLevel : null,
+		grade: copy ? Number(item.enchantgrade) || 0 : null,
+		worn: null,
+	};
+	if (effect.some(b => b.some(l => SET_LINE.test(strip(l).trim())))) ctx.worn = wornNames();
+	const eff = effect.map(b => segments(b).map(s => segHtml(s, ctx)).join('')).filter(Boolean);
+	if (!eff.length) return null;
+	const d = el('div', 'desc');
+	d.innerHTML = eff.join('<div class="dsep"></div>');
+	return d;
 }
 
 // #169: Tipo, Posição, Peso, Nível necessário e Quem equipa vêm do item_db do
@@ -311,8 +478,14 @@ function cards(item) {
 	wrap.append(el('div', 'sec', `Cartas (${used}/${slots})`));
 	for (let i = 0; i < slots; i++) {
 		const cid = ids[i];
+		const cinf = cid ? DB.getItemInfo(cid) : null;
 		const row = el('div', cid ? 'slot full' : 'slot free');
-		row.append(el('i', '', '▪'), el('span', '', cid ? (DB.getItemInfo(cid)?.identifiedDisplayName || `Carta #${cid}`) : 'Vaga livre'));
+		// #310: os mesmos ícones do Ver detalhe (ItemInfo nativo): o da carta e o da vaga vazia
+		const file = cid ? (cinf?.identifiedResourceName ? `item/${cinf.identifiedResourceName}.bmp` : null) : 'empty_card_slot.bmp';
+		const url = file ? loadArt(`${DB.INTERFACE_PATH}${file}`) : null;
+		const icon = el('span', 'cicon');
+		if (url) icon.style.backgroundImage = `url(${url})`;
+		row.append(icon, el('span', '', cid ? (cinf?.identifiedDisplayName || `Carta #${cid}`) : 'Vaga livre'));
 		wrap.append(row);
 	}
 	return wrap;
@@ -486,10 +659,19 @@ function note(item, options) {
 }
 
 /**
- * Builders for the box, in order. Each gets (item, options) and returns a
- * node or null. Push a new one to grow the tooltip everywhere at once.
+ * Builders do painel da esquerda, em ordem. Cada um recebe (item, options) e
+ * devolve um nó ou null. Acrescente um aqui para o tooltip crescer em toda tela.
+ * A descrição do client (`desc`) é a coluna da direita (#307): fica embaixo
+ * quando a caixa cabe em uma coluna e ao lado quando passaria de TWO_COLUMNS_AT.
  */
-export const sections = [header, market, body, cards, enchants, seal, grade, runes, album, note];
+export const sections = [header, market, stats, cards, enchants, runes, seal, grade, album, note];
+
+// #307 (decisão do usuário: regra por altura). Em 1 coluna a caixa passaria
+// disso? Abre a 2ª coluna. A descrição maior que SPLIT_AT divide em 2 colunas.
+const TWO_COLUMNS_AT = 650;
+const SPLIT_AT = 1250;
+const RIGHT_MIN = 110;   // descrição curta demais não compensa a 2ª coluna
+const CARD_SPLIT_AT = 600;
 
 // ---------------------------------------------------------------------------
 // "Informação do Mercado" (mod mercado-central). Quem sabe perguntar ao
@@ -529,39 +711,35 @@ function market(item, options) {
 	const id = item.ITID;
 	const hit = marketCache.get(id);
 	if (!hit || Date.now() - hit.at > 120000) askMarket(id);
-	// Sempre as mesmas 5 linhas (título + 4): consultando, com dados ou sem
-	// negociação, a seção tem a mesma altura e o tooltip não "pula" ao carregar.
+	// #307: título + UMA linha ("Base 44.721 z · ▲ 4% · 3 à venda · NPC paga 0 z").
+	// Consultando, com dados ou sem negociação, a altura é a mesma (não "pula").
 	const wrap = el('div', 'market');
 	const mhead = el('div', 'mhead');
 	mhead.append(el('span', '', 'Informação do Mercado'), el('span', 'idbadge', `#${id}`));
 	wrap.append(mhead);
-	const row = (label, value, cls) => {
-		const r = el('div', 'mrow');
-		r.append(el('span', 'lab', `${label}: `));
-		r.append(el('b', cls || '', value));
-		wrap.append(r);
+	const line = el('div', 'mrow');
+	const part = (label, value, cls) => {
+		if (line.childNodes.length) line.append(el('span', 'dim', ' · '));
+		if (label) line.append(el('span', 'lab', value === undefined ? label : `${label} `));
+		if (value !== undefined) line.append(el('b', cls || '', value));
 	};
 	const m = hit?.data;
 	// #169: o preço do NPC vem da tabela (sem esperar o servidor); sem dado, do Mercado
-	const npc = ItemMeta.known(item) ? `${fmt(ItemMeta.sellPrice(item))} Zeny` : null;
+	const npc = ItemMeta.known(item) ? `${fmt(ItemMeta.sellPrice(item))} z` : null;
+	// #311: "NPC paga" primeiro. Ele vem na hora (ItemMeta); o resto chega depois do
+	// servidor e cresce para a direita, sem empurrar o que já estava na tela.
+	part('NPC paga', npc || (m ? `${fmt(m.npc)} z` : hit ? '-' : '…'), npc || hit ? '' : 'wait');
 	if (!hit) {
-		row('Preço base', '…', 'wait');
-		row('Variação', '…', 'wait');
-		row('Estoque', '…', 'wait');
-		row('NPC paga', npc || '…', npc ? '' : 'wait');
+		part('Base', '…', 'wait');
 	} else if (!m || !m.P) {
-		row('Preço base', '-');
-		row('Variação', '-');
-		wrap.append(el('div', 'mrow wait', 'Não negociado no mercado'));
-		row('NPC paga', npc || (m ? `${fmt(m.npc)} Zeny` : '-'));
+		line.append(el('span', 'dim', ' · '), el('span', 'wait', 'Não negociado no mercado'));
 	} else {
-		row('Preço base', `${fmt(m.P)} Zeny`);
+		part('Base', `${fmt(m.P)} z`);
 		const v = m.idx ? (m.idx - 1000) / 10 : 0;
-		if (Math.abs(v) >= 0.1) row('Variação', `${v > 0 ? '▲ +' : '▼ -'}${Math.abs(v).toFixed(v >= 10 || v <= -10 ? 0 : 1)}%`, v > 0 ? 'up' : 'down');
-		else row('Variação', '-');
-		row('Estoque', fmt(m.stock));
-		row('NPC paga', npc || `${fmt(m.npc)} Zeny`);
+		if (Math.abs(v) >= 0.1) part('', `${v > 0 ? '▲ +' : '▼ -'}${Math.abs(v).toFixed(v >= 10 || v <= -10 ? 0 : 1)}%`, v > 0 ? 'up' : 'down');
+		part(m.stock ? `${fmt(m.stock)} à venda` : 'sem estoque');
 	}
+	wrap.append(line);
 	// a nota não depende da resposta: aparece já na consulta (mesma altura)
 	if (item.RefiningLevel || (item.slot?.card1 && ![0x00ff, 0x00fe, 0xff00].includes(item.slot.card1))) {
 		wrap.append(el('div', 'mnote', 'preço do item base (sem refino/carta)'));
@@ -604,10 +782,57 @@ function equippedFor(it) {
 }
 
 function tipNode(it, options, label) {
+	const inf = info(it);
+	if (isCard(it, inf) && inf?.illustResourcesName) {
+		const art = loadArt(`${DB.INTERFACE_PATH}cardbmp/${inf.illustResourcesName}.bmp`);
+		if (art !== null) return cardNode(it, options, inf, art);   // sem ilustração: layout comum
+	}
 	const tip = el('div', label ? 'tip cmp' : 'tip');
 	if (label) tip.append(el('div', 'cmphead', label));
-	tip.append(...sections.map(build => build(it, options)).filter(Boolean));
+	const left = el('div', 'left'), right = el('div', 'right');
+	left.append(...sections.map(build => build(it, options)).filter(Boolean));
+	const d = desc(it);
+	if (d) right.append(d);
+	tip.append(left);
+	if (d) tip.append(right);
 	return tip;
+}
+
+// #309: carta com a ilustração em 300x400 à esquerda e o texto ao lado.
+function cardNode(it, options, inf, art) {
+	const tip = el('div', 'tip cardtip');
+	const big = el('div', 'big');
+	if (art) { const img = el('img'); img.src = art; img.alt = ''; big.append(img); }
+	const text = el('div', 'ctext');
+	const name = el('div', 'ctitle', itemName(it));
+	for (const fn of subtitleFns) {
+		let sub = null;
+		try { sub = fn(it); } catch (_e) { sub = null; }
+		if (sub) name.append(el('div', 'sub', sub));
+	}
+	const parsed = description(it, inf).stats;
+	const where = parsed.find(([l]) => l === 'Encaixa em' || l === 'Utilização')?.[1];
+	const chips = el('div', 'chips');
+	chips.append(el('span', 'chip gold', where ? `Carta · ${where}` : 'Carta'));
+	if (/^sealed\b/i.test(inf.identifiedDisplayName || '')) chips.append(el('span', 'chip', 'Selada'));
+	const m = ItemMeta.get(it);
+	if (m) chips.append(el('span', 'chip', `Peso ${(Math.round(m.weight * 10) / 10).toLocaleString('pt-BR')}`));
+	text.append(name, chips, ...[market(it, options), desc(it), album(it), note(it, options)].filter(Boolean));
+	tip.append(big, text);
+	return tip;
+}
+
+/** Depois de na tela: decide 1 ou 2 colunas pela altura (#307) e divide texto enorme. */
+function layout(tip) {
+	const limit = Math.min(TWO_COLUMNS_AT, window.innerHeight * 0.6);
+	if (tip.classList.contains('cardtip')) {
+		if (tip.querySelector('.ctext').offsetHeight > CARD_SPLIT_AT) tip.classList.add('split');
+		return;
+	}
+	const right = tip.querySelector(':scope > .right');
+	if (!right || tip.offsetHeight <= limit || right.offsetHeight < RIGHT_MIN) return;
+	tip.classList.add('wide');
+	if (right.offsetHeight > Math.min(SPLIT_AT, window.innerHeight - 60)) tip.classList.add('split');
 }
 
 /** Show the tooltip for `item` at the mouse position (client coordinates). */
@@ -622,6 +847,7 @@ export function show(item, x, y, options = {}) {
 	}
 	node.replaceChildren(...tips);
 	node.style.display = 'flex';
+	tips.forEach(layout);
 	place(x, y, options.offsetY ?? 18);
 }
 
