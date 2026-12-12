@@ -748,15 +748,83 @@ function market(item, options) {
 }
 
 // ---------------------------------------------------------------------------
-function place(x, y, offsetY = 18) {
+/**
+ * #313: posiciona cada caixa (item + "Equipado") sem nunca cobrir o cursor/slot na horizontal.
+ * Ordem: tudo à direita; tudo à esquerda (o item mais perto do cursor); dividir (item do lado com
+ * mais espaço, Equipado do outro); estreitar caixas de 2 colunas (Equipado primeiro) e tentar de
+ * novo; empilhar (Equipado embaixo do item) no lado com mais espaço. Só sem espaço nenhum encosta
+ * na borda, como antes.
+ */
+function place(x, y, offsetY = 18, rect = null) {
 	const node = ensure();
-	const w = node.offsetWidth, h = node.offsetHeight;
-	const vw = window.innerWidth, vh = window.innerHeight;
-	let left = x + 14, top = y + offsetY;
-	if (left + w > vw - 4) left = x - w - 10;
-	if (top + h > vh - 4) top = Math.max(4, vh - h - 4);
-	node.style.left = `${Math.max(4, left)}px`;
-	node.style.top = `${Math.max(4, top)}px`;
+	const tips = [...node.children];
+	if (!tips.length) return;
+	const vw = window.innerWidth, vh = window.innerHeight, M = 4, G = 6;
+	const a = rect ? { left: rect.left - 6, right: rect.right + 6 } : { left: x - 10, right: x + 14 };
+	const R = vw - M - a.right, L = a.left - M;
+	const top0 = y + offsetY;
+	// cada mousemove recomeça do layout escolhido pela altura (o estreitar não "gruda")
+	for (const t of tips) if (t.dataset.base) t.className = t.dataset.base;
+	const put = (t, left, top) => {
+		const h = t.offsetHeight;
+		const tp = top ?? (top0 + h > vh - M ? vh - h - M : top0);
+		t.style.left = `${Math.round(Math.max(M, left))}px`;
+		t.style.top = `${Math.round(Math.max(M, tp))}px`;
+	};
+	const span = list => list.reduce((s, t) => s + t.offsetWidth, 0) + G * Math.max(0, list.length - 1);
+	const toRight = (list, start) => { let l = start; for (const t of list) { put(t, l); l += t.offsetWidth + G; } };
+	const toLeft = (list, end) => { let r = end; for (const t of list) { r -= t.offsetWidth; put(t, r); r -= G; } };
+	const attempt = () => {
+		const W = span(tips);
+		if (W <= R) { toRight(tips, a.right); return true; }
+		if (W <= L) { toLeft(tips, a.left); return true; }
+		if (tips.length < 2) return false;
+		const [main, ...rest] = tips;
+		const wr = span(rest);
+		const first = R >= L ? 'R' : 'L';
+		for (const side of [first, first === 'R' ? 'L' : 'R']) {
+			const mine = side === 'R' ? R : L, other = side === 'R' ? L : R;
+			if (main.offsetWidth > mine || wr > other) continue;
+			if (side === 'R') { toRight([main], a.right); toLeft(rest, a.left); }
+			else { toLeft([main], a.left); toRight(rest, a.right); }
+			return true;
+		}
+		return false;
+	};
+	if (attempt()) return;
+	// O Equipado cede espaço primeiro (estreita; depois vira resumo) e só então o item do hover
+	// estreita: texto em 2 colunas -> 2 colunas -> 1 coluna, só no que couber na altura.
+	const fits = t => t.offsetHeight <= vh - 2 * M;
+	const narrow = t => {
+		let ok = t.className;
+		while (t.classList.contains('split') || t.classList.contains('wide')) {
+			t.classList.remove(t.classList.contains('split') ? 'split' : 'wide');
+			if (!fits(t)) continue;
+			ok = t.className;
+			if (attempt()) return true;
+		}
+		t.className = ok;
+		return false;
+	};
+	for (const t of tips.slice(1)) if (narrow(t)) return;
+	// Equipado em resumo (sem a descrição: painel com atributos, cartas e runas)
+	for (const t of tips.slice(1)) {
+		t.classList.remove('wide', 'split');
+		t.classList.add('brief');
+		if (attempt()) return;
+	}
+	if (narrow(tips[0])) return;
+	const colW = Math.max(...tips.map(t => t.offsetWidth));
+	const H = tips.reduce((s, t) => s + t.offsetHeight, 0) + G * (tips.length - 1);
+	if (tips.length > 1 && colW <= Math.max(R, L) && H <= vh - 2 * M) {
+		const right = R >= L;
+		let top = top0 + H > vh - M ? vh - H - M : top0;
+		for (const t of tips) { put(t, right ? a.right : a.left - t.offsetWidth, top); top += t.offsetHeight + G; }
+		return;
+	}
+	// sem espaço nenhum: item no lado maior, Equipado no outro (pode passar da borda)
+	if (R >= L) { toRight([tips[0]], Math.min(a.right, vw - M - tips[0].offsetWidth)); toLeft(tips.slice(1), a.left); }
+	else { toLeft([tips[0]], Math.max(a.left, M + tips[0].offsetWidth)); toRight(tips.slice(1), a.right); }
 }
 
 /**
@@ -846,14 +914,15 @@ export function show(item, x, y, options = {}) {
 		for (const eq of equippedFor(it)) tips.push(tipNode(eq, { market: false }, 'Equipado'));
 	}
 	node.replaceChildren(...tips);
-	node.style.display = 'flex';
+	node.style.display = 'block';
 	tips.forEach(layout);
-	place(x, y, options.offsetY ?? 18);
+	for (const t of tips) t.dataset.base = t.className;
+	place(x, y, options.offsetY ?? 18, options.anchorRect);
 }
 
 /** Redesenha o que está na tela (arte, mercado ou banco de afixos chegou). */
 export function redraw(id) {
-	if (!lastShow || box?.style.display !== 'flex') return;
+	if (!lastShow || box?.style.display !== 'block') return;
 	if (id !== undefined && asItem(lastShow.item)?.ITID !== id) return;
 	const keep = current;
 	show(lastShow.item, lastShow.x, lastShow.y, lastShow.options);
@@ -862,9 +931,9 @@ export function redraw(id) {
 
 /** Follow the mouse while shown. */
 export function move(x, y) {
-	if (box?.style.display === 'flex') {
+	if (box?.style.display === 'block') {
 		if (lastShow) { lastShow.x = x; lastShow.y = y; }
-		place(x, y, lastShow?.options.offsetY ?? 18);
+		place(x, y, lastShow?.options.offsetY ?? 18, lastShow?.options.anchorRect);
 	}
 }
 
@@ -880,7 +949,7 @@ export function hide() {
  */
 export function showAt(item, slotEl, text) {
 	const r = slotEl.getBoundingClientRect();
-	show(item, r.right - 8, r.bottom, { note: text, offsetY: 0 });
+	show(item, r.right - 8, r.bottom, { note: text, offsetY: 0, anchorRect: r });   // #313: nunca por cima do slot
 	current = slotEl;
 }
 globalThis.__itemTooltip = { showAt, hide, itemName };

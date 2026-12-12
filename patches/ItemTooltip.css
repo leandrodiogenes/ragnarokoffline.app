@@ -3,10 +3,16 @@
 .group {
 	display: none;
 	position: fixed;
-	gap: 6px;
-	align-items: flex-start;
+	left: 0;
+	top: 0;
 	pointer-events: none;
 }
+/* #313: cada caixa é posicionada sozinha (place() divide item e "Equipado" em volta do cursor) */
+.group > .tip { position: fixed; left: 0; top: 0; }
+/* sem espaço na tela: o "Equipado" mostra só o painel (sem a descrição) */
+.tip.cmp.brief { width: 350px; display: block; }
+.tip.cmp.brief > .right { display: none; }
+.tip.cmp.brief > .left { padding-right: 0; border-right: 0; }
 .tip {
 	position: relative;
 	flex: none;
