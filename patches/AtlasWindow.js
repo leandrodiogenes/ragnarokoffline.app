@@ -18,7 +18,7 @@ import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import Navigation from 'UI/Components/Navigation/Navigation.js';
 import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
-import { RACES, ELEMENTS, SIZES, el, elementWeak, mapImage, mobName, minimap, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { RACES, ELEMENTS, SIZES, el, elementWeak, mapImage, mobName, minimap, screenToast, serverMobNames } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { drawPins, hotPins, mapOfSection, midgard, regionOf, worldById, worldOf, worlds, PIN_CSS } from './AtlasMundo.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
@@ -98,6 +98,8 @@ async function loadCat(force = false) {
 		({ id, kind, warp: !!warp, flags, lvAvg, lvMin, lvMax, tot, race, racePct, ele, eleLv, elePct, expHp: expHp / 100, mvp, mobs: list, display: display(id) }));
 	cat = { lv: raw.lv, cur: raw.cur, maps, byId: new Map(maps.map(m => [m.id, m])), mobs, items: new Set(raw.items), mobMaps: new Map(), itemIndex: null };
 	for (const m of maps) for (const [id] of m.mobs) (cat.mobMaps.get(id) || cat.mobMaps.set(id, []).get(id)).push(m.id);
+	// monstro que a tabela do client não conhece (ex.: #22470 Anemone): o nome do servidor vale para o mobName de todas as janelas
+	for (const m of mobs.values()) if (m.name && mobName(m.id).startsWith('Monstro #')) serverMobNames.set(m.id, m.name);
 	WorldData.emit('cat');
 }
 async function loadAcct() {

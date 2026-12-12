@@ -12,6 +12,7 @@ import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, nor
 import { diagnose } from './ObservatorioDiag.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import html from './ObservatorioWindow.html?raw';
 import css from './ObservatorioWindow.css?raw';
 /** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
@@ -221,6 +222,8 @@ function drawWork() {
 }
 function drawMobs() {
 	if (!data.mobs.length) return empty('Nenhum abate neste período.');
+	// nome que a tabela do client não tem vem do catálogo do Atlas; pede e redesenha quando chegar
+	if (data.mobs.some(m => mobName(m.id).startsWith('Monstro #'))) WorldData.cat();
 	const all = total(data.maps, 'kills') || 1;
 	const tag = { mvp: 'MVP', mvp_summon: 'MVP invocado', summon: 'invocado' };
 	return table([{ label: 'Monstro' }, { label: 'Abates' }, { label: '% do total' }],
@@ -315,4 +318,6 @@ icon.onAppend = function () {
 	warpTimer = setTimeout(() => { if (keepOpen) refresh(true); }, 2500);
 };
 export const observatorioIcon = UIManager.addComponent(icon);
+WorldData.onChange(what => { if (what === 'cat' && win.__active && data) draw(); });
+
 export default UIManager.addComponent(win);
