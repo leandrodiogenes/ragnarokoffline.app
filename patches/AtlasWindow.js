@@ -239,6 +239,7 @@ function row(m, { drag = false, extra = null, when = null } = {}) {
 function empty(text) { const d = el('div', 'at-empty'); d.innerHTML = text; return d; }
 function drawList() {
 	const box = $('.at-list'), top = box.scrollTop;
+	hideMapTip();
 	box.classList.toggle('at-world', ui.tab === 'world');
 	$('.at-body').classList.toggle('world', ui.tab === 'world');
 	$('.at-filters').hidden = ui.tab === 'world';
@@ -364,14 +365,23 @@ function drawWorld(box) {
 		if (!(s.width > 0 && s.height > 0)) continue;
 		const target = mapOfSection(s, known), reg = el('div', `at-reg${s === selRegion ? ' on' : ''}`);
 		reg.style.cssText = `left:${pct(s.left, 1280)};top:${pct(s.top, 1024)};width:${pct(s.width, 1280)};height:${pct(s.height, 1024)}`;
-		reg.title = `${s.name || display(target)}${titleOf(target) ? ` — ${titleOf(target)}` : ''}`;
-		reg.addEventListener('click', () => select(target));
+		reg.dataset.map = target;
+		if ((s.type || 0) === 1 && s.name) reg.dataset.label = s.name.replace(/\s+1$/, '');   // balão de dungeon: o nome dela
+		if (s.moblevel) reg.dataset.lv = s.moblevel;
+		reg.addEventListener('click', () => { hideMapTip(); select(target); });
 		map.append(reg);
 	}
 	const legend = el('div', 'at-wlegend');
 	legend.innerHTML = 'Ponto verde: você está aqui<br>Balões: favoritos (cor do grupo) e mapas com título<br>Clique numa região para ver a ficha';
 	map.append(legend);
-	drawPins(map, pins(world), { onPick: select, current: worldOf(curMap()) === world ? regionOf(curMap(), world) : null });
+	drawPins(map, pins(world), { onPick: id => { hideMapTip(); select(id); }, current: worldOf(curMap()) === world ? regionOf(curMap(), world) : null, ownTip: true });
+	// Dica própria (#374): aparece na hora e segue o mouse; o title do navegador demorava e só tinha o nome.
+	map.addEventListener('pointermove', e => {
+		if (e.pointerType !== 'mouse') return;
+		const t = e.target.closest('.at-reg,.atlas-tag');
+		if (t?.dataset.map) mapTip(e, t.dataset.map, t.dataset.label, t.dataset.lv); else hideMapTip();
+	});
+	map.addEventListener('pointerleave', hideMapTip);
 	const wrap = el('div', 'at-wwrap'), wbox = el('div', 'at-wbox');
 	wrap.append(map);
 	wbox.append(bar, wrap);
@@ -711,6 +721,57 @@ function mobTip(e, id) {
 	mtip.style.left = `${x}px`; mtip.style.top = `${y}px`;
 }
 function hideMobTip() { mtip?.remove(); mtip = null; }
+/** Põe a dica perto do mouse sem sair da tela. */
+function placeTip(tip, e) {
+	const w = tip.offsetWidth, hh = tip.offsetHeight;
+	let x = e.clientX + 18, y = e.clientY + 14;
+	if (x + w > innerWidth - 6) x = e.clientX - w - 14;
+	if (y + hh > innerHeight - 6) y = Math.max(6, innerHeight - hh - 6);
+	tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+}
+// ---------------------------------------------------------------- dica do mapa-múndi (#374)
+let ptip = null;
+function mapTip(e, id, label = '', lv = '') {
+	if (!ptip) ptip = layer(el('div', 'at-mtip at-ptip'));
+	const key = `${id}|${label}`;
+	if (ptip.dataset.key !== key) {
+		ptip.dataset.key = key;
+		const m = mapInfo(id), title = titleOf(id), fav = acct?.favs.get(id), here = id === curMap();
+		const h = el('div', 'h'), pic = el('div', 'pic'), img = el('img'), name = el('div');
+		img.alt = '';
+		mapImage(id).then(url => { if (url && ptip?.dataset.key === key) img.src = url; else if (!url) pic.classList.add('none'); });
+		pic.append(img);
+		if (title) name.append(el('em', '', title));
+		name.append(el('b', '', label || display(id)), el('small', '', `${label && label !== display(id) ? `${display(id)} · ` : ''}${id}`));
+		h.append(pic, name);
+		const tags = el('div', 'tg');
+		const tag = (text, cls = '') => tags.append(el('span', cls, text));
+		tag(KINDS[m.kind]?.[0] || 'Outro', KINDS[m.kind]?.[1] || 'k3');
+		if (here) tag('você está aqui', 'here');
+		if (fav) { const g = groupOf(id), t = el('span', 'fav', `★ ${g.n}`); t.style.borderColor = g.c; t.style.color = g.c; tags.append(t); }
+		if (!m.warp) tag('sem teleporte', 'no');
+		if (m.mvp) tag(`MVP ${m.mvp > 1 ? `×${m.mvp}` : ''}`.trim(), 'mvp');
+		const out = [h, tags];
+		if (m.tot) {
+			const st = el('div', 'st');
+			for (const [k, v] of [['Nível', m.lvMin === m.lvMax ? String(m.lvAvg) : `${m.lvAvg} (${m.lvMin}–${m.lvMax})`], ['Monstros', `${fmt(m.tot)} · ${m.mobs.length} tipos`],
+				['Raça', m.race != null ? `${RACES[m.race] || '—'} ${m.racePct ? `${m.racePct}%` : ''}` : '—'], ['Elemento', m.ele != null ? `${ELEMENTS[m.ele] || '—'} ${m.eleLv || ''}` : '—']]) st.append(el('span', '', k), el('b', '', v));
+			out.push(st);
+			const w = el('div', 'w'), hd = el('div', 'hd');
+			hd.append(el('span', '', 'Mais comuns'), el('span', '', 'no mapa'));
+			w.append(hd);
+			for (const [mob, qty] of m.mobs.slice().sort((a, b) => b[1] - a[1]).slice(0, 4)) { const r = el('div'); r.append(el('span', '', mobLabel(mob)), el('span', '', fmt(qty))); w.append(r); }
+			out.push(w);
+		} else if (lv) out.push(el('div', 'sub', lv));
+		else out.push(el('div', 'sub', 'Sem monstros.'));
+		const note = noteOf(id);
+		if (note) out.push(el('div', 'note', note.length > 110 ? `${note.slice(0, 110)}…` : note));
+		out.push(el('div', 'foot', 'Clique para ver a ficha'));
+		ptip.replaceChildren(...out);
+	}
+	placeTip(ptip, e);
+}
+function hideMapTip() { ptip?.remove(); ptip = null; }
 
 // ---------------------------------------------------------------- busca
 let opts = [], optAt = -1;
@@ -1073,6 +1134,7 @@ win.onRemove = function () {
 	clearInterval(win._anim);
 	keyControl?.cancel?.(); quickControl?.cancel?.();
 	hideMobTip();
+	hideMapTip();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 win.onKeyDown = function (event) {

@@ -99,8 +99,9 @@ export function layout(pins) {
 	return placed;
 }
 
-/** Desenha as marcas dentro de `host` (que cobre a arte inteira). `onPick(map)` no clique do balão. */
-export function drawPins(host, pins, { onPick, current } = {}) {
+/** Desenha as marcas dentro de `host` (que cobre a arte inteira). `onPick(map)` no clique do balão.
+ *  `ownTip`: quem desenha mostra a dica própria (#374); o balão leva `data-map` e fica sem o title do navegador. */
+export function drawPins(host, pins, { onPick, current, ownTip = false } = {}) {
 	host.querySelectorAll('.atlas-marks').forEach(n => n.remove());
 	const layer = document.createElement('div');
 	layer.className = 'atlas-marks';
@@ -123,7 +124,7 @@ export function drawPins(host, pins, { onPick, current } = {}) {
 		const tag = document.createElement('button');
 		tag.className = 'atlas-tag';
 		tag.textContent = p.label;
-		tag.title = p.title || p.label;
+		if (ownTip) tag.dataset.map = p.key; else tag.title = p.title || p.label;
 		tag.style.cssText = `left:${pct(p.box.x, BASE_W)};top:${pct(p.box.y, BASE_H)};max-width:${pct(p.box.w, BASE_W)};background:${p.color}`;
 		tag.addEventListener('mousedown', e => e.stopPropagation());
 		tag.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onPick?.(p.key); });
@@ -132,7 +133,7 @@ export function drawPins(host, pins, { onPick, current } = {}) {
 	if (current) {
 		const dot = document.createElement('i');
 		dot.className = 'atlas-here';
-		dot.title = 'Você está aqui';
+		if (!ownTip) dot.title = 'Você está aqui';
 		dot.style.cssText = `left:${pct(current.left + current.width / 2, BASE_W)};top:${pct(current.top + current.height / 2, BASE_H)}`;
 		layer.append(dot);
 	}
