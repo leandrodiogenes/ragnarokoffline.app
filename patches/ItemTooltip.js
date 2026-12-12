@@ -753,15 +753,20 @@ function market(item, options) {
  * Ordem: tudo à direita; tudo à esquerda (o item mais perto do cursor); dividir (item do lado com
  * mais espaço, Equipado do outro); estreitar caixas de 2 colunas (Equipado primeiro) e tentar de
  * novo; empilhar (Equipado embaixo do item) no lado com mais espaço. Só sem espaço nenhum encosta
- * na borda, como antes.
+ * na borda, como antes. No slot, cada passo tenta antes com folga de ~1 slot (#314).
  */
 function place(x, y, offsetY = 18, rect = null) {
 	const node = ensure();
 	const tips = [...node.children];
 	if (!tips.length) return;
 	const vw = window.innerWidth, vh = window.innerHeight, M = 4, G = 6;
-	const a = rect ? { left: rect.left - 6, right: rect.right + 6 } : { left: x - 10, right: x + 14 };
-	const R = vw - M - a.right, L = a.left - M;
+	// #314: no slot, primeiro com folga de ~1 slot de cada lado (os vizinhos continuam à vista);
+	// se nada couber assim, cada passo tenta de novo com a folga antiga (6 px)
+	const near = rect ? { left: rect.left - 6, right: rect.right + 6 } : { left: x - 10, right: x + 14 };
+	const anchors = rect ? [{ left: rect.left - rect.width - 12, right: rect.right + rect.width + 12 }, near] : [near];
+	let a = near, R = 0, L = 0;
+	const use = an => { a = an; R = vw - M - a.right; L = a.left - M; };
+	use(near);
 	const top0 = y + offsetY;
 	// cada mousemove recomeça do layout escolhido pela altura (o estreitar não "gruda")
 	for (const t of tips) if (t.dataset.base) t.className = t.dataset.base;
@@ -774,7 +779,7 @@ function place(x, y, offsetY = 18, rect = null) {
 	const span = list => list.reduce((s, t) => s + t.offsetWidth, 0) + G * Math.max(0, list.length - 1);
 	const toRight = (list, start) => { let l = start; for (const t of list) { put(t, l); l += t.offsetWidth + G; } };
 	const toLeft = (list, end) => { let r = end; for (const t of list) { r -= t.offsetWidth; put(t, r); r -= G; } };
-	const attempt = () => {
+	const attemptAt = () => {
 		const W = span(tips);
 		if (W <= R) { toRight(tips, a.right); return true; }
 		if (W <= L) { toLeft(tips, a.left); return true; }
@@ -789,6 +794,10 @@ function place(x, y, offsetY = 18, rect = null) {
 			else { toLeft([main], a.left); toRight(rest, a.right); }
 			return true;
 		}
+		return false;
+	};
+	const attempt = () => {
+		for (const an of anchors) { use(an); if (attemptAt()) return true; }
 		return false;
 	};
 	if (attempt()) return;
