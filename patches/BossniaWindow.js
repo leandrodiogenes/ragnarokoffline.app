@@ -7,6 +7,8 @@ import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { RACES, el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
@@ -31,7 +33,11 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const prefs = Preferences.get('BossniaWindow', { x: 200, y: 70, hotkey: null, mode: 0 }, 1.1);
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, ticker = null, anim = null;
-let data = null, readAt = 0, tab = 'play', mode = prefs.mode || 0, target = 0, race = -1, special = false;
+let data = null, readAt = 0, tab = 'play', mode = prefs.mode || 0, target = 0, race = -1;
+/** Aba da lista: normal, special (só no Alvo escolhido) ou fav. */
+let kind = 'normal';
+/** MVPs favoritos (#315-#317): têm a aba Favoritos, em todos os modos. */
+const favs = new Set(Array.isArray(prefs.fav) ? prefs.fav.map(Number) : []);
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
@@ -41,7 +47,7 @@ const toMob = ([id, name, mobRace, seen, card, missing, note, life, strip, baseL
 const mobs = () => data.pool.map(toMob);
 /** Só saem no Alvo escolhido; cada um tem um aviso. */
 const specials = () => (data.specials || []).map(toMob);
-const targetMob = () => (special ? specials() : mobs()).find(m => m.id === target) || [...mobs(), ...specials()].find(m => m.id === target);
+const targetMob = () => (kind === 'special' ? specials() : mobs()).find(m => m.id === target) || [...mobs(), ...specials()].find(m => m.id === target);
 const free = () => mobs().filter(m => !m.seen);
 const lifeText = n => n >= 1000 ? `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} bi` : n >= 1 ? `${fmt(n)} mi` : 'menos de 1 mi';
 /** "Vida 15 bi · Imune a magia", como está na Bossnia agora. */
@@ -166,28 +172,61 @@ function blocked() {
 }
 let pickKey = '';
 function drawPick() {
-	// Com busca, o Alvo escolhido procura nas duas partes.
-	const q = fold($('.bn-search').value.trim()), both = mode === 1 && !!q, pickSpecial = mode === 1 && (special || both);
-	const all = both ? [...mobs(), ...specials()] : pickSpecial ? specials() : mobs(), onlyCard = $('.bn-card input').checked;
+	const chosen = mode === 1, q = fold($('.bn-search').value.trim()), onlyCard = $('.bn-card input').checked;
+	if (!chosen && kind === 'special') kind = 'normal';
+	// Especiais só existem no Alvo escolhido. Com busca, o Alvo escolhido procura nas duas partes (fora dos Favoritos).
+	const every = chosen ? [...mobs(), ...specials()] : mobs(), faved = every.filter(m => favs.has(m.id)), both = chosen && !!q && kind !== 'fav';
+	const all = kind === 'fav' ? faved : both ? every : kind === 'special' ? specials() : mobs();
 	if (all.find(m => m.id === target)?.seen !== false) target = 0;
-	$('.bn-kind').hidden = mode !== 1;
-	root().querySelectorAll('.bn-kind button').forEach(b => b.classList.toggle('on', !both && (b.dataset.kind === 'special') === special));
+	$('.bn-kind [data-kind=special]').hidden = !chosen;
+	// A contagem fica no título: a linha de filtros não tem espaço para crescer.
+	$('.bn-kind [data-kind=fav]').title = `Os MVPs que você marcou com a estrela: ${plural(faved.length, 'favorito', 'favoritos')}${chosen ? '' : ' neste modo'}`;
+	root().querySelectorAll('.bn-kind button').forEach(b => b.classList.toggle('on', !both && b.dataset.kind === kind));
 	const cells = $('.bn-pick .bn-cells');
-	cells.classList.toggle('special', pickSpecial);
+	cells.classList.toggle('special', chosen && (kind === 'special' || both || (kind === 'fav' && all.some(m => m.baseLife !== undefined))));
 	// Mudou o filtro: volta ao topo. A barra de rolagem do client mora dentro da lista e segura a posição antiga,
 	// então uma lista mais curta ficaria fora da vista.
-	const key = [mode, special, q, race, onlyCard].join('|');
+	const key = [mode, kind, q, race, onlyCard].join('|');
 	if (key !== pickKey) { pickKey = key; $('.bn-pick').scrollTop = 0; }
 	const list = all.filter(m => (race < 0 || m.race === race) && (!onlyCard || m.missing) && (!q || found(m, q)));
-	cells.replaceChildren(...(list.length ? list.map(m => {
-		const b = btn('', () => { target = m.id; root().querySelectorAll('.bn-pick .bn-mob').forEach(n => n.classList.toggle('on', n === b)); drawInfo(); drawGo(); }, `bn-mob${mode === 1 && m.id === target ? ' on' : ''}${m.seen ? ' off' : ''}`);
-		b.disabled = mode !== 1 || m.seen;
-		b.title = `${m.name} (${m.id})`;
-		b.append(sprite(m.id, 92, 80, false), el('b', '', m.name), m.seen ? el('small', 'seen', 'Já saiu hoje') : m.missing ? el('small', 'good', 'Carta faltando') : el('small', '', RACES[m.race] || ''));
-		if (m.baseLife !== undefined) b.append(el('small', '', traits(m)), el('em', 'bn-warn', m.note ? `⚠ ${m.note}` : ''));
-		if (m.card) b.append(cardSlot(m.card));
-		return b;
-	}) : [el('div', 'bn-empty', 'Nenhum MVP com esses filtros.')]));
+	cells.replaceChildren(...(list.length ? list.map(pickCell) : [el('div', 'bn-empty', kind === 'fav' && !all.length
+		? 'Nenhum favorito ainda. Clique na estrela de um MVP, ou com o botão direito nele, para favoritar.' : 'Nenhum MVP com esses filtros.')]));
+}
+function pickCell(m) {
+	const cell = el('div', 'bn-cell');
+	const lock = mode !== 1 || m.seen, b = btn('', () => {
+		if (lock) return;
+		target = m.id;
+		root().querySelectorAll('.bn-pick .bn-mob').forEach(n => n.classList.toggle('on', Number(n.dataset.id) === m.id));
+		drawInfo(); drawGo();
+	}, `bn-mob${mode === 1 && m.id === target ? ' on' : ''}${m.seen ? ' off' : ''}${lock ? ' lock' : ''}`);
+	b.dataset.id = m.id;
+	// Sem `disabled`: botão desativado não recebe o clique direito do menu.
+	b.setAttribute('aria-disabled', String(lock));
+	b.title = `${m.name} (${m.id})`;
+	b.append(sprite(m.id, 92, 80, false), el('b', '', m.name), m.seen ? el('small', 'seen', 'Já saiu hoje') : m.missing ? el('small', 'good', 'Carta faltando') : el('small', '', RACES[m.race] || ''));
+	if (m.baseLife !== undefined) b.append(el('small', '', traits(m)), el('em', 'bn-warn', m.note ? `⚠ ${m.note}` : ''));
+	if (m.card) b.append(cardSlot(m.card));
+	const on = favs.has(m.id), star = btn(on ? '★' : '☆', () => toggleFav(m.id), `bn-fav${on ? ' on' : ''}`);
+	star.title = on ? 'Tirar dos favoritos' : 'Favoritar: aparece também no topo da lista';
+	cell.append(b, star);
+	cell.addEventListener('contextmenu', event => mobMenu(event, m));
+	return cell;
+}
+function toggleFav(id) {
+	if (!favs.delete(id)) favs.add(id);
+	prefs.fav = [...favs]; prefs.save?.();
+	if (tab === 'play') drawPick();
+}
+/** Clique direito num MVP, em qualquer modo e na Minha rodada (#316). */
+function mobMenu(event, m) {
+	event.preventDefault(); event.stopPropagation();
+	const on = favs.has(m.id);
+	PopupMenu.open(event.clientX, event.clientY, [
+		{ title: m.name },
+		{ label: on ? 'Desfavoritar' : 'Favoritar', icon: on ? '☆' : '★', action: () => toggleFav(m.id) },
+		{ label: 'Ver no Bestiário', icon: '📖', action: () => BestiarioWindow.showMob(m.id) },
+	]);
 }
 function drawGo() {
 	const why = blocked(), n = size(), drawn = plural(n, 'MVP sorteado', 'MVPs sorteados');
@@ -214,6 +253,7 @@ function drawRun() {
 		const m = names.get(id), box = el('div', `bn-mob${down ? ' dead' : ''}`);
 		box.append(sprite(id, 150, 130, !down), el('b', '', m?.name || `MVP ${id}`), el('small', down ? 'good' : '', down ? 'Derrotado' : on ? 'Vivo' : 'Escapou'));
 		if (m?.card) box.append(cardSlot(m.card));
+		box.addEventListener('contextmenu', event => mobMenu(event, m || { id, name: `MVP ${id}` }));
 		return box;
 	}));
 	if (!on) return;
@@ -328,7 +368,7 @@ win.init = function () {
 	$('.bn-search').addEventListener('input', () => { if (data) drawPick(); });
 	$('.bn-card input').addEventListener('change', () => { if (data) drawPick(); });
 	$('.bn-race').addEventListener('change', event => { race = Number(event.target.value); drawPick(); drawGo(); });
-	root().querySelectorAll('.bn-kind button').forEach(b => b.addEventListener('click', () => { special = b.dataset.kind === 'special'; target = 0; drawPick(); drawInfo(); drawGo(); }));
+	root().querySelectorAll('.bn-kind button').forEach(b => b.addEventListener('click', () => { kind = b.dataset.kind; drawPick(); drawInfo(); drawGo(); }));
 	$('.bn-start').addEventListener('click', confirm);
 	$('.bn-cancel').addEventListener('click', () => { $('.bn-confirm').hidden = true; });
 	$('.bn-confirm .bn-yes').addEventListener('click', start);

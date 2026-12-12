@@ -50,6 +50,8 @@ mobRank.always = prefs.names ?? -1;
 let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, maps = null, data = null, picked = 0, info = null, page = 0;
+/** Monstro único pedido por outra janela (Bossnia, #316); qualquer filtro mexido volta à lista normal. */
+let solo = 0;
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
@@ -245,6 +247,7 @@ function hereMobs() {
 	return new Map(maps?.find(x => x.map === name)?.mobs || []);
 }
 function filtered() {
+	if (solo) return cat.filter(m => m.id === solo);
 	const text = $('.be-search').value.trim().toLowerCase(), race = $('.be-race').value, element = $('.be-element').value, size = $('.be-size').value;
 	const left = m => m.next - m.kills, show = prefs.show;
 	const here = show === 'here' ? hereMobs() : null;
@@ -256,7 +259,9 @@ function filtered() {
 	return list.sort((a, b) => order(a, b) || a.id - b.id);
 }
 function drawMobs() {
-	const list = filtered(), pages = Math.max(1, Math.ceil(list.length / PAGE));
+	const list = filtered(), pages = Math.max(1, Math.ceil(list.length / PAGE)), only = $('.be-solo');
+	only.hidden = !solo;
+	if (solo) only.textContent = `Só ${nameOf(list[0] || { id: solo, name: '' })} ×`;
 	page = Math.max(0, Math.min(page, pages - 1));
 	$('.be-list').replaceChildren(...(list.length ? list.slice(page * PAGE, (page + 1) * PAGE).map(m => {
 		const card = btn('', () => pick(m.id), `be-card${m.id === picked ? ' on' : ''}${m.kills ? '' : ' new'}`);
@@ -432,7 +437,9 @@ function draw() {
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
 /** Abre numa aba; com `id`, mostra o monstro. Usado pelo Compêndio. */
-win.openTab = function (tab, id = 0) { prefs.tab = tab; pickLater = id; this.open(); };
+win.openTab = function (tab, id = 0) { solo = 0; prefs.tab = tab; pickLater = id; this.open(); };
+/** Abre (ou traz para a frente) mostrando só este monstro, já escolhido. Usado pela Bossnia. */
+win.showMob = function (id) { solo = id; page = 0; prefs.tab = 'mobs'; pickLater = id; if (this.__active) this.focus(); this.open(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 function applySize(w, h) {
@@ -464,7 +471,8 @@ win.init = function () {
 	options('.be-race', 'Todas as raças', Array.from({ length: 10 }, (_, i) => [i, RACES[i]]));
 	options('.be-element', 'Todos os elementos', Array.from({ length: 10 }, (_, i) => [i, ELEMENTS[i]]));
 	options('.be-size', 'Todos os tamanhos', [0, 1, 2].map(i => [i, SIZES[i]]));
-	const again = () => { page = 0; if (data) draw(); };
+	const again = () => { solo = 0; page = 0; if (data) draw(); };
+	$('.be-solo').addEventListener('click', again);
 	for (const s of ['.be-race', '.be-element', '.be-size']) $(s).addEventListener('change', again);
 	$('.be-search').addEventListener('input', again);
 	$('.be-show').addEventListener('change', event => { prefs.show = event.target.value; prefs.save?.(); again(); if (prefs.show === 'here' && !maps) refresh(true); });
@@ -479,7 +487,7 @@ win.init = function () {
 	$('.be-close').addEventListener('click', () => this.close());
 	$('.be-help').addEventListener('click', () => { $('.be-over').hidden = false; });
 	$('.be-help-done').addEventListener('click', () => { $('.be-over').hidden = true; });
-	root().querySelectorAll('.be-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(true); }));
+	root().querySelectorAll('.be-tabs button').forEach(b => b.addEventListener('click', () => { solo = 0; prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(true); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.be-key'), clear: $('.be-key-clear'), theme: 'dark',
 		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }

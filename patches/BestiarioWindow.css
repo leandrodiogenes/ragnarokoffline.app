@@ -44,3 +44,4 @@ td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .be-link{padding:2px 6px;border-color:transparent;background:none;text-align:left;font-weight:bold}.be-places div{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin:2px 0}.be-places span{margin-right:4px;white-space:normal}
 .be-wide td small{display:block;color:#b5c3a5}.be-mastery{display:flex;align-items:center;gap:12px;margin:8px 0;color:#c9d6ba}
 td small.be-have,td small.be-dead{display:inline;margin-right:4px}.be-dead{color:#f3a59a!important}td small.be-have{color:#9ad8a0}
+.be-solo{flex:none;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:bold}

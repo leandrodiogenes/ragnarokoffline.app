@@ -41,13 +41,15 @@ constexpr int32 BOSS_SLOTS = 8;
 constexpr const char* DEFAULT_POOL = "1039,1046,1059,1087,1190,1112,1115,1252,1272,1373,1583,1623,1157,1038,1159,1147,1086,1150,1251,1511,1492,1685,1688,1630,1418,1312,1389,1779,1785,1832,1708,1719,1734,1751,1768,1871,1874,2022,1956,2068,1646,1647,1648,1649,1650,1651,2165,2251,2253,2255,2362,2236,2237,2238,2239,2240,2241,20273,20277,3796,20340,20346,20381,20419,20421,20422,20601,20648,20811,20843,20934,20943,21301,21395,1658,1885,1917,1957,2188,2189,2194,2235,2319,2475,2476,2529,2942,2996,3000,3029,3073,3097,3124,3181,3254,3426,3427,3428,3429,3430,3450,3473,3621,3628,3659,3757,3758,3804,20620,20642,20659,20667,20668,21314,21533,3220,3221,3222,3223,3224,3225,3240,3241,3242,3243,3244,3245,3246";
 
 // Especiais: só saem no Alvo escolhido, nunca em sorteio. O aviso padrão pode ser trocado pelo GM (chave note.<id>).
+// Aviso que fala da carta: confira nos drops do mob_db do servidor, pelo nome do item (#318). O nome interno engana:
+// Apocalips_H_Card é a Vesper Card (o Vesper é APOCALIPS_H), não a do Apocalypse.
 /// life: vida em milhões já contando a redução de dano (0 = a original); strip: tira a imunidade a dano. Trocáveis pelo GM (life.<id>, strip.<id>).
 struct Special { int32 id; const char* note; int32 life; int32 strip; };
 constexpr int32 LIFE_MAX = 200000; // milhões
 constexpr uint64 HP_MAX = 2000000000; // acima disso a vida vira redução de dano (mínimo 1%)
 const Special SPECIALS[] = {
     {1399, "Versão de evento, sem carta.", 0, 0},
-    {1502, "Evento, sem carta.", 0, 0},
+    {1502, "Evento: a carta é a do Santa Poring.", 0, 0},
     {1518, "Versão de evento, sem carta.", 0, 0},
     {1766, "Versão de evento, sem carta.", 0, 0},
     {1767, "Versão de evento, sem carta.", 0, 0},
@@ -58,20 +60,20 @@ const Special SPECIALS[] = {
     {2052, "Cópia de evento: mesma carta do original.", 0, 0},
     {2075, "Imune no jogo normal; aqui dá para matar.", 5000, 1},
     {2094, "Cópia de evento: mesma carta do original.", 0, 0},
-    {2095, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2095, "Cópia de evento: a carta é a do Bigfoot, não a do Eddga.", 0, 0},
     {2096, "Cópia de evento: mesma carta do original.", 0, 0},
     {2097, "Cópia de evento: mesma carta do original.", 0, 0},
-    {2098, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2098, "Cópia de evento: a carta é a do Nightmare, não a do Doppelganger.", 0, 0},
     {2099, "Cópia de evento: mesma carta do original.", 0, 0},
     {2100, "Cópia de evento: mesma carta do original.", 0, 0},
-    {2101, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
-    {2102, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2101, "Cópia de evento: a carta é a do Wanderer, não a do Lord of the Dead.", 0, 0},
+    {2102, "Cópia de evento: a carta é a do Dark Illusion, não a do Dark Lord.", 0, 0},
     {2103, "Cópia de evento: mesma carta do original.", 0, 0},
     {2104, "Cópia de evento: mesma carta do original.", 0, 0},
-    {2105, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
-    {2106, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2105, "Cópia de evento: a carta é a do Assaulter, não a do Turtle General.", 0, 0},
+    {2106, "Cópia de evento: mesma carta do original.", 0, 0},
     {2107, "Cópia de evento: mesma carta do original.", 0, 0},
-    {2108, "Cópia de evento: a carta é de um monstro comum.", 0, 0},
+    {2108, "Cópia de evento: a carta é a do Echio, não a do Gloom Under Night.", 0, 0},
     {2109, "Cópia de evento: mesma carta do original.", 0, 0},
     {2110, "Cópia de evento: mesma carta do original.", 0, 0},
     {2111, "Cópia de evento: mesma carta do original.", 0, 0},
