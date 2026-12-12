@@ -441,6 +441,15 @@ bool mvp_priority(const Bot& b, const mob_data* md) {
 	return b.hunt_mvp && b.mvp_first && md->get_bosstype() == BOSSTYPE_MVP && wanted(b, md->mob_id);
 }
 
+/// Monstro colado em warp fica de fora (o client, perseguindo no ataque, podia pisar no warp). O MVP marcado nao:
+/// ele fica parado no mesmo canto e seria ignorado para sempre, com o bot em "sem alvo valido" (#329: Baphomet a
+/// 1 celula do warp no prt_maze03). A rota do bot ja nao pisa em warp (nav_server_leg).
+bool warp_blocked(const NavGrid& g, const Bot& b, const mob_data* md) {
+	if (b.hunt_mvp && md->get_bosstype() == BOSSTYPE_MVP && wanted(b, md->mob_id))
+		return false;
+	return near_warp(g, md->x, md->y, MOB_WARP_GAP);
+}
+
 /// Monstro vivo da lista mais perto pelo caminho real. Falso se nao ha nenhum alcancavel.
 const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md);
 
@@ -464,7 +473,7 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 		Cell c;
 		if (!nav_nearest_walkable(g, md->x, md->y, region, 2, c))
 			continue;  // em outra parte do mapa, sem caminho a pe
-		if (near_warp(g, md->x, md->y, MOB_WARP_GAP))
+		if (warp_blocked(g, b, md))
 			continue;
 		cands.push_back({ cheb(sd->x, sd->y, c.x, c.y), md->id, c, mvp_priority(b, md) });
 	}
@@ -529,7 +538,7 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 		if (sk != b.skip_mob.end() && sk->second > now)
 			continue;
 		Cell c;
-		if (!nav_nearest_walkable(g, md->x, md->y, -1, 2, c) || near_warp(g, md->x, md->y, MOB_WARP_GAP))
+		if (!nav_nearest_walkable(g, md->x, md->y, -1, 2, c) || warp_blocked(g, b, md))
 			continue;
 		const int32 r = g.region_at(c.x, c.y);
 		if (r == region)
@@ -1044,7 +1053,7 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 			b.refused_why = why;
 			continue;
 		}
-		if (!aggro && near_warp(g, md->x, md->y, MOB_WARP_GAP))
+		if (!aggro && warp_blocked(g, b, md))
 			continue;
 		Cell c;
 		if (!nav_nearest_walkable(g, md->x, md->y, region, 1, c))
