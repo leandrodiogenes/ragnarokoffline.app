@@ -40,6 +40,42 @@ export function tierOf(opt) {
 export const nameOf = tier => TIERS[tier]?.name || '';
 export const colorOf = tier => TIERS[tier]?.color || TIERS[0].color;
 
+/**
+ * Afixo PERFEITO (#292): valor no teto do afixo, qualquer raridade. Cor laranja "mítica" própria
+ * (`var(--affix-perfect)`), que vence a cor do tier onde a tela conhece o valor do afixo.
+ * Teto = maior máximo das Caixas ARPG (T1..T6), que é o teto mapeado por nós; afixo que só existe
+ * na Forge usa o cap configurado dela (sem cap, o máximo da faixa quando não escala). Afixo de
+ * efeito fixo (sem variação de valor) nunca é perfeito. A Forge pode rolar acima do teto das
+ * caixas (ex.: Ranged +25% com cap 25): conta como perfeito também.
+ */
+export const PERFECT = { name: 'Perfeito', color: '#ff9b2f' };
+const ceilings = new Map();
+export function ceilingOf(opt) {
+	const id = typeof opt === 'object' && opt ? (opt.index ?? opt.id) : opt;
+	if (ceilings.has(id)) return ceilings.get(id);
+	const m = metadata?.[id];
+	let ceil = 0;
+	const ranges = [1, 2, 3, 4, 5, 6].map(t => m?.[`T${t}`]).filter(Array.isArray);
+	if (ranges.length) {
+		const low = Math.min(...ranges.map(r => +r[0])), high = Math.max(...ranges.map(r => +r[1]));
+		if (low < high) ceil = high;
+	} else if (Array.isArray(m?.forge)) {
+		const [, low, high, kind, cap] = m.forge.map(Number);
+		const top = kind === 2 ? (cap > 0 ? Math.min(high, cap) : high) : cap;
+		if (high > 0 && top > low) ceil = top;
+	}
+	ceilings.set(id, ceil);
+	return ceil;
+}
+/** true se o afixo ({index|id, value}) está no teto do valor. */
+export function isPerfect(opt) {
+	if (!opt || typeof opt !== 'object') return false;
+	const ceil = ceilingOf(opt);
+	return ceil > 0 && Number(opt.value) >= ceil;
+}
+/** Classe de cor pronta: 'perfect' ou 't0'..'t4'. */
+export const rarityKey = opt => isPerfect(opt) ? 'perfect' : `t${tierOf(opt)}`;
+
 /** Afixos de um item no formato do inventário (Options[1..5] com index > 0). */
 export function affixesOf(item) {
 	const out = [];
@@ -54,10 +90,10 @@ export function affixesOf(item) {
 	if (typeof document === 'undefined' || document.getElementById('affix-rarity-vars')) return;
 	const style = document.createElement('style');
 	style.id = 'affix-rarity-vars';
-	style.textContent = `:root { ${TIERS.map((t, i) => `--affix-t${i}: ${t.color};`).join(' ')} }`;
+	style.textContent = `:root { ${TIERS.map((t, i) => `--affix-t${i}: ${t.color};`).join(' ')} --affix-perfect: ${PERFECT.color}; }`;
 	(document.head || document.documentElement).appendChild(style);
 })();
 
-const AffixRarity = { TIERS, META, tierOf, nameOf, colorOf, affixesOf };
+const AffixRarity = { TIERS, META, PERFECT, tierOf, nameOf, colorOf, affixesOf, ceilingOf, isPerfect, rarityKey };
 globalThis.__affixRarity = AffixRarity;
 export default AffixRarity;

@@ -31,7 +31,7 @@
 
 import DB from 'DB/DBManager.js';
 import Client from 'Core/Client.js';
-import { affixesOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { affixesOf, rarityKey } from 'UI/Components/AffixRarity/AffixRarity.js';
 
 // ---------------------------------------------------------------- marcas de status (#287)
 const flags = new Map();   // nome -> { name, color, rank, label, test }
@@ -160,6 +160,8 @@ span.ib-aff > i.t1 { background: var(--affix-t1); }
 span.ib-aff > i.t2 { background: var(--affix-t2); }
 span.ib-aff > i.t3 { background: var(--affix-t3); }
 span.ib-aff > i.t4 { background: var(--affix-t4); }
+/* afixo perfeito (#292): valor no teto, qualquer raridade */
+span.ib-aff > i.perfect { background: var(--affix-perfect); box-shadow: 0 0 3px var(--affix-perfect); }
 /* 5 bolinhas = 30px: cabem no slot de 36px; no botão do Equipamento (28px) encolhem */
 `;
 
@@ -219,11 +221,11 @@ export function decorate(el, item) {
 			dots.className = 'ib-aff';
 			el.append(dots);
 		}
-		const tiers = affs.map(tierOf);
-		const key = tiers.join(',');
+		const keys = affs.map(rarityKey);
+		const key = keys.join(',');
 		if (dots.dataset.k !== key) {
 			dots.dataset.k = key;
-			dots.replaceChildren(...tiers.map(t => { const d = document.createElement('i'); d.className = `t${t}`; return d; }));
+			dots.replaceChildren(...keys.map(k => { const d = document.createElement('i'); d.className = k; return d; }));
 		}
 	}
 	// grade (no Equipamento a nativa fica dentro do botão)

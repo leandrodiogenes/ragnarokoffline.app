@@ -181,7 +181,7 @@ const CSS = `
 .ig-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ig-name small { display: block; color: #a9b8ab; }
 .ig-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid #000; }
-.ig-min { width: 70px; text-align: right; }
+.ig-min { width: 84px; text-align: right; }
 .ig-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .ig-add input[type=search] { flex: 1 1 160px; min-width: 0; }
 .ig-add select { flex: 1 1 200px; min-width: 0; }
@@ -241,6 +241,7 @@ export function openPanel(host) {
 	const syncMin = () => {
 		const r = rangeOf(Number(pick.value));
 		min.hidden = !!r && r.lo === r.hi;
+		min.placeholder = r ? `mín. ${r.lo}–${r.hi}` : 'mín.';
 		min.title = r ? `Valor mínimo (faixa conhecida ${r.lo} a ${r.hi}; vazio = qualquer valor)` : 'Valor mínimo (vazio = qualquer valor)';
 	};
 	search.addEventListener('input', fillPick);
@@ -291,7 +292,9 @@ export function openPanel(host) {
 		el('p', '', 'Valem para a conta inteira. Item protegido nunca é reciclado nem vendido sozinho, mesmo que a regra dele mande. Refinados (+1 ou mais) já ficam de fora.'),
 		swatch, el('h4', '', 'Equipamento marcado (saiu da Kafra ou marcado no menu do item)'), kafraBox,
 		el('p', '', 'O item ganha a marca quando sai da Kafra (a partir de agora). Pelo clique direito no equipamento dá para pôr ou tirar a marca à mão.'),
-		el('h4', '', 'Afixos protegidos'), list);
+		el('h4', '', 'Afixos protegidos'),
+		el('p', '', 'O valor mínimo é o número do afixo, sem o sinal. Em afixos de redução (Variable Casting Time -9%, After Skill Delay -N%) o 9 vale como 9: número maior é sempre melhor.'),
+		list);
 	const addRow = el('div', 'ig-add');
 	addRow.append(search, pick, min, add);
 	box.append(addRow, msg, actions);

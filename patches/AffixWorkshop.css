@@ -75,6 +75,7 @@ button:disabled{opacity:.42;cursor:default}
 .aw-option.empty{color:#87949d;border-style:dashed}
 /* cores de raridade: fonte única em AffixRarity.js */
 .aw-tier-1{color:var(--affix-t1)}.aw-tier-2{color:var(--affix-t2)}.aw-tier-3{color:var(--affix-t3)}.aw-tier-4{color:var(--affix-t4)}
+.aw-perfect{color:var(--affix-perfect)}
 .aw-affix-info{flex:none;width:19px;height:19px;padding:0;border:1px solid #647484;border-radius:50%;background:#263643;color:#b8d6f4;font:bold 12px/17px Arial;text-align:center}
 .aw-affix-info:hover,.aw-affix-info:focus{background:#31516d;border-color:#8ec7f6;color:#fff}
 .aw-affix-tooltip[hidden],.aw-bank-back[hidden]{display:none}
@@ -95,6 +96,7 @@ button:disabled{opacity:.42;cursor:default}
 .aw-bank-toolbar{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #45515b}
 .aw-bank-search{flex:1;min-width:0;background:#14191f;border:1px solid #667783;border-radius:5px;color:#f5eee3;padding:8px 10px}
 .aw-bank-count{white-space:nowrap;color:#c9d5dc}
+.aw-bank-rarity{color:#f5eee3;background:#14191f;border:1px solid #667783;border-radius:5px;padding:7px 8px}
 .aw-bank-list{flex:1;min-height:0;overflow:auto;padding:10px 14px}
 .aw-bank-type{margin-bottom:7px;border:1px solid #4c5b66;border-radius:6px;background:#222b34}
 .aw-bank-type-head{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;align-items:center;gap:8px;padding:5px 9px}

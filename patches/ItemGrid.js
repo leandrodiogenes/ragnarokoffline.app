@@ -64,6 +64,8 @@ if (!obj(prefs.view)) prefs.view = {};
 let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { prefs.save(); } catch (_e) {} }, 300); };
 
+// minTier 5 = "Com afixo perfeito" (#294): valor no teto, de qualquer raridade (AffixRarity.isPerfect).
+const PERFECT_TIER = 5;
 /** Filtros avançados da janela (o "Uso" antigo de inv/st migra para cá). */
 function filt(ctx) {
 	let f = prefs.filters[ctx];
@@ -71,7 +73,7 @@ function filt(ctx) {
 	if (!['all', 'now', 'later'].includes(f.use)) f.use = 'all';
 	if (!Array.isArray(f.affixes)) f.affixes = [];
 	if (f.affixMode !== 'all') f.affixMode = 'any';
-	f.minTier = Math.max(0, Math.min(4, Number(f.minTier) || 0));
+	f.minTier = Math.max(0, Math.min(PERFECT_TIER, Number(f.minTier) || 0));
 	return f;
 }
 
@@ -111,7 +113,8 @@ function affixOk(item, ctx) {
 	const f = filt(ctx);
 	if (!f.affixes.length && !f.minTier) return true;
 	const opts = AffixRarity.affixesOf(item);
-	if (f.minTier && !opts.some(o => AffixRarity.tierOf(o) >= f.minTier)) return false;
+	if (f.minTier === PERFECT_TIER ? !opts.some(AffixRarity.isPerfect)
+		: f.minTier && !opts.some(o => AffixRarity.tierOf(o) >= f.minTier)) return false;
 	if (!f.affixes.length) return true;
 	const have = new Set(opts.map(o => Number(o.index)));
 	return f.affixMode === 'all' ? f.affixes.every(id => have.has(id)) : f.affixes.some(id => have.has(id));
@@ -646,7 +649,7 @@ export function editBands(ctx) {
 }
 
 const USE_OPTS = [['all', 'Todos'], ['now', 'Posso usar'], ['later', 'Poderei usar']];
-const TIER_OPTS = [[0, 'Qualquer'], [2, 'Incomum ou melhor'], [3, 'Raro ou melhor'], [4, 'Só Épico']];
+const TIER_OPTS = [[0, 'Qualquer'], [2, 'Incomum ou melhor'], [3, 'Raro ou melhor'], [4, 'Só Épico'], [PERFECT_TIER, 'Com afixo perfeito']];
 
 /** Diálogo de filtros avançados da janela (Exibição + Uso + afixos). As mudanças valem na hora. */
 export function openFilters(ctx) {
@@ -696,7 +699,7 @@ export function openFilters(ctx) {
 	const opts = el('div', 'igrid-row');
 	const mode = select('igrid-ctl', [['any', 'Tem qualquer um dos marcados'], ['all', 'Tem todos os marcados']], f.affixMode, 'Como combinar os afixos marcados');
 	mode.addEventListener('change', () => { f.affixMode = mode.value; changed(); });
-	const tier = select('igrid-ctl', TIER_OPTS.map(([v, l]) => [String(v), `Raridade: ${l}`]), String(f.minTier), 'Só itens com pelo menos um afixo desta raridade');
+	const tier = select('igrid-ctl', TIER_OPTS.map(([v, l]) => [String(v), `Raridade: ${l}`]), String(f.minTier), 'Só itens com pelo menos um afixo desta raridade (Perfeito: valor no teto, qualquer raridade)');
 	tier.addEventListener('change', () => { f.minTier = Number(tier.value) || 0; changed(); });
 	opts.append(mode, tier);
 	const findRow = el('div', 'igrid-row');

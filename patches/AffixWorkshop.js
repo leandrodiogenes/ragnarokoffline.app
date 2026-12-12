@@ -10,7 +10,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import html from './AffixWorkshop.html?raw';
 import css from './AffixWorkshop.css?raw';
-import { META as metadata } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { META as metadata, isPerfect, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 
 const CMD = 'affixworkshopui';
 const costKeys = ['moveall', 'moveone', 'remove', 'reroll', 'extract', 'apply', 'convert'];
@@ -35,6 +35,7 @@ let signatureRequests = new Map(), signatureErrors = new Map(), signatureEpoch =
 let search = '', filter = 'all', message = '', messageError = false, modalAction = null;
 let activeRole = 'source';
 let bankSearch = '', bankExpanded = new Set(), bankCollapsedSearch = new Set();
+let bankTier = '';   // filtro de raridade do banco (#295): '' = todas, '1'..'4' = só aquele tier, 'perfect' = só rolagens no teto
 
 function root() { return window.getRoot(); }
 function el(tag, className = '', content = '') { const node = document.createElement(tag); node.className = className; node.textContent = content; return node; }
@@ -67,7 +68,9 @@ function bankOption(key) {
   const [id, value, param] = key.split('_').map(Number);
   return Number.isInteger(id) && id > 0 && Number.isInteger(value) && Number.isInteger(param) ? { id, value, param } : null;
 }
-function rarity(o) {
+// byValue: o afixo tem valor próprio (linha do item/banco) e pode ser perfeito (#292); cabeçalho de tipo não.
+function rarity(o, byValue = true) {
+  if (byValue && isPerfect(o)) return 'aw-perfect';
   const tier = metadata[o?.id]?.forge?.[0];
   return tier ? `aw-tier-${tier}` : '';
 }
@@ -79,7 +82,7 @@ function showAffixTooltip(anchor, o) {
   const data = metadata[o?.id];
   if (!data || !anchor.isConnected) return;
   const tip = root().querySelector('.aw-affix-tooltip');
-  tip.replaceChildren(el('h4', rarity(o), optionTypeName(o.id)));
+  tip.replaceChildren(el('h4', rarity(o, false), optionTypeName(o.id)));
   if (data.forge) {
     const [tier, low, high, kind, cap] = data.forge;
     tip.append(el('b', '', 'Affix Forge'));
@@ -630,19 +633,22 @@ function drawBankDialog() {
   for (const id of ids) {
     const entries = groups.get(id);
     entries.sort((a, b) => b.option.value - a.option.value || a.option.param - b.option.param);
+    if (bankTier && bankTier !== 'perfect' && String(tierOf(id)) !== bankTier) continue;
     const typeMatches = bankSearchText(optionTypeName(id)).includes(q);
-    const visible = q && !typeMatches ? entries.filter(x => bankSearchText(optName(x.option)).includes(q)) : entries;
+    let visible = q && !typeMatches ? entries.filter(x => bankSearchText(optName(x.option)).includes(q)) : entries;
+    if (bankTier === 'perfect') visible = visible.filter(x => isPerfect(x.option));
     if (!visible.length) continue;
     shownTypes++; shownRolls += visible.length;
     const unitCount = entries.reduce((n, x) => n + x.qty, 0);
     const card = el('section', 'aw-bank-type');
     const head = el('div', 'aw-bank-type-head');
-    const expanded = q ? !bankCollapsedSearch.has(id) : bankExpanded.has(id);
+    const narrowed = q || bankTier === 'perfect';   // busca ou "só perfeitos": tipos já vêm abertos
+    const expanded = narrowed ? !bankCollapsedSearch.has(id) : bankExpanded.has(id);
     const toggle = el('button', 'aw-bank-type-toggle');
     toggle.type = 'button'; toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.append(el('span', 'aw-bank-chevron', expanded ? '▾' : '▸'), el('strong', rarity(entries[0].option), optionTypeName(id)));
+    toggle.append(el('span', 'aw-bank-chevron', expanded ? '▾' : '▸'), el('strong', rarity(entries[0].option, false), optionTypeName(id)));
     toggle.addEventListener('click', () => {
-      const set = q ? bankCollapsedSearch : bankExpanded;
+      const set = narrowed ? bankCollapsedSearch : bankExpanded;
       if (set.has(id)) set.delete(id); else set.add(id);
       drawBankDialog();
     });
@@ -667,7 +673,7 @@ function drawBankDialog() {
     list.append(card);
   }
   root().querySelector('.aw-bank-count').textContent = `${shownTypes} tipo(s) • ${shownRolls} rolagem(ns)`;
-  if (!shownTypes) list.append(el('div', 'aw-hint', bankData.size ? 'Nenhum afixo corresponde à busca.' : 'Banco vazio. Extraia equipamentos ou converta pergaminhos antigos.'));
+  if (!shownTypes) list.append(el('div', 'aw-hint', bankData.size ? 'Nenhum afixo corresponde à busca ou ao filtro de raridade.' : 'Banco vazio. Extraia equipamentos ou converta pergaminhos antigos.'));
   list.scrollTop = oldScroll;
 }
 function openBankDialog() {
@@ -945,6 +951,7 @@ window.init = function () {
   root().querySelector('.aw-bank-back').addEventListener('click', event => { if (event.target === event.currentTarget) hideBankDialog(); });
   root().querySelector('.aw-bank-search').addEventListener('input', event => { bankSearch = event.target.value; bankCollapsedSearch.clear(); root().querySelector('.aw-bank-list').scrollTop = 0; drawBankDialog(); });
   root().querySelector('.aw-bank-list').addEventListener('scroll', hideAffixTooltip);
+  root().querySelector('.aw-bank-rarity').addEventListener('change', event => { bankTier = event.target.value; bankCollapsedSearch.clear(); root().querySelector('.aw-bank-list').scrollTop = 0; drawBankDialog(); });
   root().querySelector('.aw-search').addEventListener('input', event => { search = event.target.value; draw(); });
   root().querySelector('.aw-filter').addEventListener('change', event => { filter = event.target.value; draw(); });
   root().querySelectorAll('.aw-tabs button').forEach(button => button.addEventListener('click', () => { mode = button.dataset.mode; resetSelection(); draw(); }));

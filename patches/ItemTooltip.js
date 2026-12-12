@@ -33,7 +33,7 @@
 import DB from 'DB/DBManager.js';
 import Client from 'Core/Client.js';
 import css from './ItemTooltip.css?raw';
-import { tierOf, nameOf } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { tierOf, nameOf, isPerfect, PERFECT } from 'UI/Components/AffixRarity/AffixRarity.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 
@@ -388,11 +388,12 @@ function runes(item) {
 		let text;
 		try { text = String(DB.getOptionName(o.index) || `Opção #${o.index}`).replace('%d', o.value).replace('%%', '%'); }
 		catch (e) { text = `Opção #${o.index} ${o.value}`; }
-		const tier = tierOf(o);
-		const row = el('div', `rune t${tier}`);
+		const tier = tierOf(o), perfect = isPerfect(o);
+		const row = el('div', `rune t${tier}${perfect ? ' perfect' : ''}`);
 		const rt = el('span', 'rt', strip(text));
 		row.append(el('i', '', '◆'), rt);
-		if (tier) row.append(el('b', '', nameOf(tier)));
+		// perfeito (#292): cor própria e o nome junto da raridade ("Comum • Perfeito")
+		if (tier || perfect) row.append(el('b', '', [nameOf(tier), perfect && PERFECT.name].filter(Boolean).join(' • ')));
 		if (index) {
 			const have = index.get(`${o.index}_${Number(o.param) || 0}`);
 			const value = Number(o.value) || 0;

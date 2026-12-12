@@ -78,6 +78,7 @@
 .tip .rune.t2 i, .tip .rune.t2 > b { color: var(--affix-t2); }
 .tip .rune.t3 i, .tip .rune.t3 > b { color: var(--affix-t3); }
 .tip .rune.t4 i, .tip .rune.t4 > b { color: var(--affix-t4); }
+.tip .rune.perfect i, .tip .rune.perfect > b, .tip .rune.perfect .rt { color: var(--affix-perfect); }   /* #292 */
 
 /* Runas × banco da Oficina de Afixos */
 .tip .rhead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
