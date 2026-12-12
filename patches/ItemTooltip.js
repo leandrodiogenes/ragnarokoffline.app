@@ -961,7 +961,8 @@ export function showAt(item, slotEl, text) {
 	show(item, r.right - 8, r.bottom, { note: text, offsetY: 0, anchorRect: r });   // #313: nunca por cima do slot
 	current = slotEl;
 }
-globalThis.__itemTooltip = { showAt, hide, itemName };
+// show/move/attach também: o chat (#323) usa sem import, por causa do ciclo ChatBox <-> janelas.
+globalThis.__itemTooltip = { showAt, hide, itemName, show, move, attach };
 
 /**
  * Show the tooltip while the mouse is over `el`. `item` is an id, an item, or

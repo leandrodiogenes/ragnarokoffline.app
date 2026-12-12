@@ -1,0 +1,1 @@
+export default { get(name, defaults) { const o = JSON.parse(localStorage.getItem('h:' + name) || 'null') || structuredClone(defaults); Object.defineProperty(o, 'save', { value() { localStorage.setItem('h:' + name, JSON.stringify(o)); }, enumerable: false }); return o; } };

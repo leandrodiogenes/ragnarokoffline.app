@@ -99,7 +99,10 @@ function skillList() {
 
 function chat(count = 20) {
     const box = UIManager.getComponent('ChatBox')?.getRoot?.();
-    const lines = box ? Array.from(box.querySelectorAll('.content div, .content span.msg, .content > *')) : [];
+    // Chat novo (#322): cada linha é um .chat-message dentro do log da aba ativa.
+    const rows = box ? box.querySelectorAll('.content.active .chat-message') : [];
+    const lines = rows.length ? Array.from(rows)
+        : box ? Array.from(box.querySelectorAll('.content div, .content span.msg, .content > *')) : [];
     return lines.map(line => line.textContent.trim()).filter(Boolean).slice(-count);
 }
 

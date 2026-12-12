@@ -1,0 +1,35 @@
+<div id="chatbox">
+	<div class="cb-rz rz-n" data-rz="n"></div>
+	<div class="cb-rz rz-e" data-rz="e"></div>
+	<div class="cb-rz rz-w" data-rz="w"></div>
+	<div class="cb-rz rz-ne" data-rz="ne"></div>
+	<div class="cb-rz rz-nw" data-rz="nw"></div>
+	<div class="cb-head">
+		<div class="cb-tabs"></div>
+		<button class="cb-btn cb-add" type="button" title="Nova aba">+</button>
+		<div class="cb-drag" title="Arraste para mover"></div>
+		<button class="cb-btn cb-find" type="button" title="Buscar nesta aba (Ctrl+F)"></button>
+		<button class="cb-btn cb-copy" type="button" title="Copiar as mensagens desta aba (com horário e canal)"></button>
+		<button class="cb-btn cb-clear" type="button" title="Limpar esta aba (clique duas vezes para confirmar)"></button>
+		<button class="cb-btn cb-gear" type="button" title="Configurar aba"></button>
+		<button class="cb-btn cb-detach" type="button" title="Destacar aba em janela própria"></button>
+		<button class="cb-btn cb-lock" type="button" title="Travar posição e tamanho"></button>
+	</div>
+	<div class="cb-body">
+		<div class="cb-search">
+			<input type="text" class="cb-query" placeholder="Buscar nesta aba" spellcheck="false" />
+			<span class="cb-hits"></span>
+			<button class="cb-btn cb-unsearch" type="button" title="Fechar busca">×</button>
+		</div>
+		<div class="contentwrapper"></div>
+	</div>
+	<div class="cb-foot">
+		<div class="battlemode"><button class="bmtoggle" type="button">Enter para conversar</button></div>
+		<div class="input">
+			<button class="filter cb-target" type="button" title="Canal de envio"></button>
+			<input type="text" class="username" placeholder="Sussurro" spellcheck="false" title="Nome para sussurrar (vazio = canal escolhido)" />
+			<button class="list cb-recent" type="button" title="Sussurros recentes"></button>
+			<div class="wrapper"><div contenteditable="true" class="message input-chatbox" spellcheck="false"></div></div>
+		</div>
+	</div>
+</div>
