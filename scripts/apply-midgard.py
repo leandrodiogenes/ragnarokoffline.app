@@ -197,6 +197,21 @@ ACMD_FUNC(bossui)
 }
 ''')
 
+# @atlasui e @ir: Atlas de mapas (épico 22, atlas.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(atlasui)', 'ACMD_DEF(atlasui), // Midgard: Atlas de mapas\nACMD_DEF(ir), // Midgard: teleporte pelo Atlas')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_atlas', '''
+/* @atlasui e @ir -- Atlas de mapas. Marker: atcommand_midgard_atlas */
+#include "../map/midgard/atlas.hpp"
+ACMD_FUNC(atlasui)
+{
+	return midgard::atlas_ui(fd, sd, message);
+}
+ACMD_FUNC(ir)
+{
+	return midgard::atlas_go(fd, sd, message);
+}
+''')
+
 # @caixa: ponte da Caixa de Itens (#186).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(caixa)', 'ACMD_DEF(caixa), // Midgard: Caixa de Itens')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_caixa', '''
@@ -402,6 +417,17 @@ if 'midgard::quest_log_changed' not in text:
     if found != 4 or text.count('midgard/quest_guide.hpp') != 1:
         sys.exit(f'quest.cpp: esperava 4 pontos do registro de quests, achei {found}')
     quest_cpp.write_text(text, encoding='utf-8', newline='\n')
+
+# Atlas (#356): todo mapa carregado vira recente (e o teleporte pelo Atlas ganha a origem 1).
+clif_cpp = server / 'src/map/clif.cpp'
+text = clif_cpp.read_text(encoding='utf-8')
+if 'midgard::atlas_map_loaded' not in text:
+    anchor = "\t// Don't trigger NPC event or opening vending/buyingstore will be failed\n"
+    if text.count(anchor) != 1 or text.count('#include "clif.hpp"\n') < 1:
+        sys.exit('clif.cpp: âncora do Atlas não encontrada ou repetida')
+    text = text.replace('#include "clif.hpp"\n', '#include "clif.hpp"\n#include "midgard/atlas.hpp" // Midgard\n', 1)
+    text = text.replace(anchor, '\tmidgard::atlas_map_loaded(*sd); // Midgard: recentes do Atlas\n\n' + anchor, 1)
+    clif_cpp.write_text(text, encoding='utf-8', newline='\n')
 
 # Observatório (F1): pontos de medição. Só contam; não mudam o resultado de nada.
 obs = '#include "midgard/observatory.hpp" // Midgard\n'

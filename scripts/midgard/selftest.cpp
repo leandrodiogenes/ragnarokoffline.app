@@ -27,6 +27,7 @@
 #include "../packets.hpp"
 #include "../storage.hpp"
 #include "album.hpp"
+#include "atlas.hpp"
 #include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "caixa.hpp"
@@ -1611,6 +1612,71 @@ void midgard_selftest() {
 		}
 		Sql_FreeResult(mmysql_handle);
 		check("casas: gravadas no banco, item inexistente recusado", homes == 1 && pins == 2);
+	}
+	{  // Atlas de mapas (épico 22): catálogo, ficha, onde cai, títulos, notas em partes, favoritos, grupos e recusas.
+		auto at = [](const std::string& s) { midgard::atlas_ui(0, sd, s.c_str()); };
+		auto has = [](const std::string& text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
+		auto hex = [](const std::string& s) { std::string out; char b[3]; for (const unsigned char c : s) { std::snprintf(b, sizeof b, "%02x", c); out += b; } return out; };
+		const int16 here = sd->m;
+		sd->m = map_mapname2mapid("prt_fild08");
+		at("1 cat");
+		{
+			const size_t f = midgard::ui_last_reply.find("[\"prt_fild08\","), p = midgard::ui_last_reply.find("[\"prontera\",");
+			ShowInfo("MGT atlas cat: %s | %s\n", f == std::string::npos ? "-" : midgard::ui_last_reply.substr(f, 60).c_str(), p == std::string::npos ? "-" : midgard::ui_last_reply.substr(p, 30).c_str());
+		}
+		check("atlas: catalogo com mapas, monstros e itens", has("ok|{\"lv\":") &&has("[\"prt_fild08\",1,1,") && has("\"mobs\":[[") && has("\"items\":[") && has("[\"prontera\",0,"));
+		at("2 map prt_fild08");
+		check("atlas: ficha com monstros e drops", has("ok|{\"mobs\":[[1002,") && has("\"drops\":[[") && has("\"hist\":"));
+		at("3 item 909");
+		check("atlas: onde cai o Jellopy", has("[\"prt_fild08\","));
+		at("4 title prt_fild08 " + hex("Farm de jellopy é bom"));
+		const std::string note = "Levar poção. Cuidado com o Poporing; ação rápida, ótimo para começar. 0123456789 abcdefghij klmnopqrst uvwxyz ÀÉÍÓÚ àéíóú ç";
+		const std::string nh = hex(note);
+		at("5 note prt_fild08 1 2 " + nh.substr(0, 200));
+		const bool first = has("ok|0");
+		at("6 note prt_fild08 2 2 " + nh.substr(200));
+		at("7 data");
+		check("atlas: titulo e nota em duas partes, com acento", first && has("[\"prt_fild08\",\"Farm de jellopy é bom\",\"" + note + "\"]"));
+		check("atlas: tres grupos para comecar", has("[1,\"Farm\",\"#e0a33a\"]") && has("[3,\"MVP\",\"#e05a5a\"]"));
+		at("8 fav prt_fild08 1 1");
+		at("9 targets prt_fild08 1002,1113");
+		at("10 data");
+		check("atlas: favorito do personagem com alvos", has("[\"prt_fild08\",1,1,0,[1002,1113]]"));
+		at("11 group 0 #112233 " + hex("Teste"));
+		check("atlas: grupo novo", has("ok|4"));
+		at("12 move prt_fild08 4 0");
+		at("13 fav prt_fild08 0 4");
+		at("14 data");
+		check("atlas: mover e trocar para a conta mantem os alvos", has("[\"prt_fild08\",0,4,0,[1002,1113]]") && !has("[\"prt_fild08\",1,"));
+		at("15 ungroup 4");
+		at("16 data");
+		check("atlas: apagar grupo deixa o favorito sem grupo", has("[\"prt_fild08\",0,0,") && !has("[4,\"Teste\""));
+		at("17 title prt_fild08 zz");
+		const bool bad_hex = has("err|");
+		at("18 map naoexiste");
+		const bool bad_map = has("err|");
+		at("19 targets prt_fild08 1,2,3,4,5,6,7,8,9,10,11,12,13");
+		const bool many = has("err|");
+		at("20 title prt_fild08 " + hex(std::string(41, 'a')));
+		check("atlas: recusas (hex, mapa, alvos demais, titulo longo)", bad_hex && bad_map && many && has("err|"));
+		at("21 visit");
+		midgard::atlas_map_loaded(*sd);  // gancho do clif_parse_LoadEndAck (#356)
+		at("22 data");
+		check("atlas: recente gravado com origem 0", has("\"recent\":[[\"prt_fild08\",") && has(",0]]}") && !has(",1]]}"));
+		at("22 clearrecent 1");
+		at("22 data");
+		const bool kept = has("\"recent\":[[\"prt_fild08\",");
+		at("22 clearrecent 0");
+		at("22 data");
+		check("atlas: limpar recentes por origem", kept && has("\"recent\":[]"));
+		at("23 sugg");
+		check("atlas: sugestoes", has("ok|{\"level\":[") && has("\"cards\":[") && has("\"rank\":["));
+		at("24 title prt_fild08 -");
+		at("25 note prt_fild08 1 1 -");
+		at("26 unfav prt_fild08");
+		at("27 data");
+		check("atlas: apagar titulo, nota e favorito", has("\"titles\":[]") && has("\"favs\":[]"));
+		sd->m = here;
 	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)

@@ -419,6 +419,56 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`unique_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
+		// Atlas de mapas (épico 22, atlas.hpp): títulos e notas da conta, favoritos (char_id 0 = da conta), grupos e recentes.
+		// Traz os favoritos do mod world-map-teleport (worldfav.<mapa> no mod store): os globais viram favoritos de toda conta que
+		// tem personagem; os de personagem continuam do personagem.
+		{ 23, "Atlas de mapas", {
+			"CREATE TABLE IF NOT EXISTS `midgard_atlas_note` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `map` varchar(16) CHARACTER SET ascii NOT NULL,"
+			" `title` varchar(40) NOT NULL DEFAULT '',"
+			" `note` varchar(180) NOT NULL DEFAULT '',"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `map`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			"CREATE TABLE IF NOT EXISTS `midgard_atlas_fav` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `char_id` int unsigned NOT NULL DEFAULT '0',"
+			" `map` varchar(16) CHARACTER SET ascii NOT NULL,"
+			" `grp` smallint unsigned NOT NULL DEFAULT '0',"
+			" `ord` smallint unsigned NOT NULL DEFAULT '0',"
+			" `targets` varchar(120) CHARACTER SET ascii NOT NULL DEFAULT '',"
+			" `added_at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `char_id`, `map`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			"CREATE TABLE IF NOT EXISTS `midgard_atlas_group` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `id` smallint unsigned NOT NULL,"
+			" `name` varchar(20) NOT NULL,"
+			" `color` char(7) CHARACTER SET ascii NOT NULL,"
+			" PRIMARY KEY (`account_id`, `id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+			"CREATE TABLE IF NOT EXISTS `midgard_atlas_recent` ("
+			" `char_id` int unsigned NOT NULL,"
+			" `map` varchar(16) CHARACTER SET ascii NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`char_id`, `map`),"
+			" KEY `char_at` (`char_id`, `at`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+			"INSERT IGNORE INTO `midgard_atlas_fav` (`account_id`, `char_id`, `map`, `grp`, `ord`, `targets`, `added_at`)"
+			" SELECT `c`.`account_id`, `c`.`char_id`, SUBSTRING(`m`.`path`, 10), 0, 0, '', UTC_TIMESTAMP()"
+			" FROM `mod_store` `m` JOIN `char` `c` ON `c`.`char_id` = `m`.`owner`"
+			" WHERE `m`.`mod_name` = 'world-map-teleport' AND `m`.`scope` = 2 AND `m`.`path` LIKE 'worldfav.%' AND CHAR_LENGTH(`m`.`path`) BETWEEN 10 AND 24",
+			"INSERT IGNORE INTO `midgard_atlas_fav` (`account_id`, `char_id`, `map`, `grp`, `ord`, `targets`, `added_at`)"
+			" SELECT DISTINCT `c`.`account_id`, 0, SUBSTRING(`m`.`path`, 10), 0, 0, '', UTC_TIMESTAMP()"
+			" FROM `mod_store` `m` JOIN `char` `c`"
+			" WHERE `m`.`mod_name` = 'world-map-teleport' AND `m`.`scope` = 0 AND `m`.`path` LIKE 'worldfav.%' AND CHAR_LENGTH(`m`.`path`) BETWEEN 10 AND 24",
+		} },
+		// Atlas (#356): recentes com origem. 0 = todo mapa em que entrou (gravado pelo servidor ao carregar), 1 = teleporte pelo Atlas.
+		{ 24, "Atlas: origem dos recentes", {
+			"ALTER TABLE `midgard_atlas_recent` ADD COLUMN `src` tinyint unsigned NOT NULL DEFAULT '0' AFTER `char_id`,"
+			" DROP PRIMARY KEY, ADD PRIMARY KEY (`char_id`, `src`, `map`)",
+		} },
 	};
 	return steps;
 }
@@ -966,7 +1016,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

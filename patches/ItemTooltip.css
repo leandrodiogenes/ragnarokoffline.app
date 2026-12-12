@@ -175,3 +175,13 @@
 .tip .album em.ok { color: #9ad8a0; }
 .tip .album span { color: #c9c6df; font-size: 11px; }
 .tip .album span.loose { color: #ffcf8f; }
+/* Atlas: onde cai (#344) */
+.tip .atlas { margin-top: 6px; padding: 5px 8px; border: 1px solid #5d6a86; border-radius: 4px; background: #1b2130; display: flex; flex-direction: column; gap: 1px; }
+.tip .atlas .ahead { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 1px; }
+.tip .atlas b { color: #e3c171; }
+.tip .atlas em { font-style: normal; color: #8a93a6; font-size: 11px; }
+.tip .atlas .aline { display: flex; justify-content: space-between; gap: 8px; color: #dfe4ee; }
+.tip .atlas .aline span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tip .atlas .aline i { font-style: normal; color: #f0d68a; white-space: nowrap; }
+.tip .atlas .aline.here span { color: #9ad8a0; }
+.tip .atlas .more { color: #8a93a6; font-size: 11px; }

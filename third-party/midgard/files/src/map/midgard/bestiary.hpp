@@ -59,6 +59,12 @@ void bestiary_bonus(map_session_data& sd);
 /// Alvo do Auto Caça na tela (#116): "<gid> <monstro> <nível> <mvp 0|1> <rank> <faixa de HP 1 a 4> <hp> <hp máximo> <nome>".
 /// O HP é a recompensa do rank C: abaixo dele, hp e hp máximo vão 0 e só a faixa (cor da barra) é informada.
 std::string bestiary_target(const map_session_data& sd, const mob_data& md);
+/// Rank da conta no monstro (0 a 4), abates e abates do próximo rank (0 = rank máximo). Usado pelo Atlas; não acessa SQL.
+struct s_bestiary_rank {
+	int32 rank = 0;
+	int64 kills = 0, next = 0;
+};
+s_bestiary_rank bestiary_rank(uint32 account_id, uint32 mob_id);
 int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

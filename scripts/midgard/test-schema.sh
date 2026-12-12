@@ -89,7 +89,11 @@ left=$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='r
 echo "  tabelas após remoção: $left"
 [ "$left" = "0" ] || { echo "FALHA: remoção deixou tabelas"; exit 1; }
 echo "  tabelas base intactas: $(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ragnarok'")"
+# Favoritos do mod world-map-teleport: o passo 23 (Atlas) traz os de personagem e os globais.
+sql "INSERT INTO ragnarok.char (char_id,account_id,name) VALUES (7,7,'Atlas'); INSERT INTO mod_store (mod_name,scope,owner,path,kind,num) VALUES ('world-map-teleport',2,7,'worldfav.prontera','i',1),('world-map-teleport',0,0,'worldfav.payon','i',1);"
 run_map 4
+atl=$(sql "SELECT GROUP_CONCAT(CONCAT(account_id,':',char_id,':',map) ORDER BY char_id) FROM midgard_atlas_fav WHERE account_id=7")
+[ "$atl" = "7:0:payon,7:7:prontera" ] && echo "  atlas: favoritos do mod migrados" || echo "FALHA: migração do Atlas ($atl)"
 echo "  versão: $(sql "SELECT CONCAT(module,' v',version) FROM midgard_schema")"
 echo "== caso 5: flags, config e eventos pelos comandos de script (NPC de teste no OnInit)"
 sql "INSERT INTO midgard_config (module,cfg_key,value_int,version,updated_at) VALUES ('ligado','enabled',1,1,UTC_TIMESTAMP(3)),('teste','valor',42,1,UTC_TIMESTAMP(3));"

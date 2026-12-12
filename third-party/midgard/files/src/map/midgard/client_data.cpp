@@ -29,7 +29,7 @@ struct s_space {
 	const char* name;
 	bool account;
 };
-constexpr s_space SPACES[] = { { "marks", false }, { "area", false }, { "pages", true } };
+constexpr s_space SPACES[] = { { "marks", false }, { "area", false }, { "pages", true }, { "atlas", true } };  // atlas: aba e origem dos recentes (#354)
 
 /// Só o que cabe sem escape no SQL e no JSON (sem aspas, barra invertida nem espaço).
 bool valid(const std::string& s, size_t max) {

@@ -585,6 +585,20 @@ void bestiary_bonus(map_session_data& sd) {
 		give_bonus(sd, "bestiary", SP_ALL_STATS, n >= 6 ? 5 : 2);
 }
 
+s_bestiary_rank bestiary_rank(uint32 account_id, uint32 mob_id) {
+	s_bestiary_rank out;
+	const std::shared_ptr<s_mob_db> mob = mob_db.find(mob_id);
+	if (mob == nullptr || !active())
+		return out;
+	const bool mvp = is_mvp(*mob);
+	if (const auto a = g_accounts.find(account_id); a != g_accounts.end())
+		if (const auto e = a->second.mobs.find(mob_id); e != a->second.mobs.end())
+			out.kills = e->second.kills;
+	out.rank = rank_of(out.kills, mvp);
+	out.next = out.rank < RANKS ? g_config.kills[mvp][out.rank] : 0;
+	return out;
+}
+
 std::string bestiary_target(const map_session_data& sd, const mob_data& md) {
 	const bool mvp = is_mvp(*md.db);
 	int32 rank = 0;

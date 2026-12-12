@@ -652,6 +652,32 @@ function album(item) {
 	return wrap;
 }
 
+// ---------------------------------------------------------------------------
+// Atlas de mapas (#344): onde o item cai. A AtlasWindow registra um provedor
+// id -> { where: [[mapa ou título, por 100 abates, é o mapa atual]], more } ou null
+// (item que não cai de monstro de mapa, ou ainda perguntando: o provedor chama redraw).
+// ---------------------------------------------------------------------------
+let atlasFn = null;
+export function setAtlas(fn) { atlasFn = fn; }
+
+function atlas(item) {
+	if (!atlasFn) return null;
+	let d = null;
+	try { d = atlasFn(item.ITID); } catch (_e) { d = null; }
+	if (!d?.where?.length) return null;
+	const wrap = el('div', 'atlas');
+	const head = el('div', 'ahead');
+	head.append(el('b', '', 'Atlas: onde cai'), el('em', '', 'a cada 100 abates'));
+	wrap.append(head);
+	for (const [label, per, here] of d.where) {
+		const line = el('div', `aline${here ? ' here' : ''}`);
+		line.append(el('span', '', label), el('i', '', per > 0 && per < 0.01 ? '<0,01' : per.toLocaleString('pt-BR', { maximumFractionDigits: per >= 10 ? 0 : per >= 1 ? 1 : 2 })));
+		wrap.append(line);
+	}
+	if (d.more) wrap.append(el('span', 'more', `e mais ${d.more} ${d.more === 1 ? 'mapa' : 'mapas'} no Atlas`));
+	return wrap;
+}
+
 function note(item, options) {
 	const text = typeof options.note === 'function' ? options.note() : options.note;
 	if (!text) return null;
@@ -664,7 +690,7 @@ function note(item, options) {
  * A descrição do client (`desc`) é a coluna da direita (#307): fica embaixo
  * quando a caixa cabe em uma coluna e ao lado quando passaria de TWO_COLUMNS_AT.
  */
-export const sections = [header, market, stats, cards, enchants, runes, seal, grade, album, note];
+export const sections = [header, market, stats, cards, enchants, runes, seal, grade, album, atlas, note];
 
 // #307 (decisão do usuário: regra por altura). Em 1 coluna a caixa passaria
 // disso? Abre a 2ª coluna. A descrição maior que SPLIT_AT divide em 2 colunas.
@@ -988,4 +1014,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, addSubtitle, redraw };
+export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, setAtlas, addSubtitle, redraw };
