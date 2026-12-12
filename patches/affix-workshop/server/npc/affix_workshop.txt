@@ -593,9 +593,31 @@ S_Reply:
 	.@req = getarg(0);
 	.@line$ = getarg(1);
 	.@len = getstrlen(.@line$);
-	.@parts = (.@len + 179) / 180;
-	if (.@parts < 1) .@parts = 1;
-	for (.@i = 0; .@i < .@parts; .@i++)
-		dispbottom "@@reply " + .@req + " " + (.@i + 1) + "/" + .@parts + " " + substr(.@line$, .@i * 180, min(.@len, (.@i + 1) * 180) - 1);
+	if (.@len < 1) {
+		dispbottom "@@reply " + .@req + " 1/1 ";
+		return;
+	}
+	// Linhas de até 180 bytes, cortadas só antes de um caractere ASCII: o client lê cada linha como UTF-8
+	// e, se ela vier partida no meio de um acento, cai para windows-1252 na linha inteira (#335).
+	.@ascii$ = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,.:;|[]{}()-_+=!?/'*#%&<>@~^$\"\\";
+	.@n = 0;
+	.@cut[0] = 0;
+	while (.@cut[.@n] < .@len) {
+		.@end = .@cut[.@n] + 180;
+		if (.@end >= .@len)
+			.@end = .@len;
+		else {
+			.@back = .@end;
+			for (.@k = 0; .@k < 32; .@k++) {
+				if (strpos(.@ascii$, charat(.@line$, .@back)) >= 0) break;
+				.@back--;
+			}
+			if (.@k < 32) .@end = .@back;
+		}
+		.@n++;
+		.@cut[.@n] = .@end;
+	}
+	for (.@i = 0; .@i < .@n; .@i++)
+		dispbottom "@@reply " + .@req + " " + (.@i + 1) + "/" + .@n + " " + substr(.@line$, .@cut[.@i], .@cut[.@i + 1] - 1);
 	return;
 }
