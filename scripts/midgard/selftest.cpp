@@ -41,6 +41,7 @@
 #include "observatory.hpp"
 #include "powers.hpp"
 #include "quest_guide.hpp"
+#include "affix_ceiling.hpp"
 #include "item_guard.hpp"
 #include "recycling.hpp"
 
@@ -227,6 +228,20 @@ void midgard_selftest() {
 		&& !midgard::guarded(sd, sd->inventory.u.items_inventory[5], midgard::GUARD_SELL));
 	midgard::item_guard_ui(0, sd, "51 set 1 0 0");
 	midgard::item_guard_ui(0, sd, "52 kafra 3");
+	// #319: afixo perfeito. 166 (Ranged Physical Damage) tem teto 20 nas Caixas ARPG; 185 é efeito fixo.
+	item& perfect = sd->inventory.u.items_inventory[5];
+	perfect.option[0].id = 166;
+	perfect.option[0].value = 19;
+	midgard::item_guard_ui(0, sd, "57 perfect 1");
+	check("guarda: perfeito no estado", said("\"perfect\":1"));
+	check("guarda: teto gerado", midgard::affix_ceiling(166) == 20 && midgard::affix_ceiling(185) == 0);
+	check("guarda: abaixo do teto nao e perfeito", !midgard::guarded(sd, perfect, midgard::GUARD_RECYCLE));
+	perfect.option[0].value = 20;
+	check("guarda: perfeito protege so o modulo marcado", midgard::guard_why(sd, perfect, midgard::GUARD_RECYCLE) == "perfect:166"
+		&& !midgard::guarded(sd, perfect, midgard::GUARD_SELL));
+	midgard::item_guard_ui(0, sd, "58 perfect 0");
+	check("guarda: perfeito desligado libera", !midgard::guarded(sd, perfect, midgard::GUARD_RECYCLE));
+	perfect.option[0].id = 1;
 	// #290: pôr e tirar a marca à mão pelo menu do item.
 	midgard::item_guard_ui(0, sd, "53 mark 5 1");
 	check("guarda: marca a mao", midgard::item_kafra(sd->inventory.u.items_inventory[5].unique_id) && said("ok|[5,6]"));

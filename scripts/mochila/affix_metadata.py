@@ -54,7 +54,47 @@ for oid, name in re.findall(r'^\s*\[(\d+)\]\s*=\s*"([^"]*)"', names_text, re.M):
     if oid in data:
         data[oid]["name"] = name
 
+# Teto do valor (#292, #319): o afixo nesse valor ou acima é "perfeito". Fonte única para o client (AffixRarity lê
+# `ceil`) e para o servidor (affix_ceiling.hpp, proteção de afixo perfeito no item_guard).
+# Teto = maior máximo das Caixas ARPG T1-T6; afixo só da Forge usa o cap dela (kind 2 sem cap: o máximo da faixa).
+# Sem variação de valor (efeito fixo) = sem teto.
+def ceiling(entry):
+    ranges = [entry[f"T{tier}"] for tier in range(1, 7) if f"T{tier}" in entry]
+    if ranges:
+        low, high = min(r[0] for r in ranges), max(r[1] for r in ranges)
+        return high if low < high else 0
+    if "forge" in entry:
+        _, low, high, kind, cap = entry["forge"]
+        top = (min(high, cap) if cap > 0 else high) if kind == 2 else cap
+        return top if high > 0 and top > low else 0
+    return 0
+
+
+for entry in data.values():
+    if ceiling(entry):
+        entry["ceil"] = ceiling(entry)
+
 assert all(str(x) in data and all(f"T{tier}" in data[str(x)] for tier in range(1, 7)) for x in range(3, 9))
 output = APP / "patches/AffixMetadata.json"
 output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 print(f"{len(data)} option IDs -> {output}")
+
+rows = sorted((int(k), v["ceil"]) for k, v in data.items() if v.get("ceil"))
+header = APP / "third-party/midgard/files/src/map/midgard/affix_ceiling.hpp"
+header.write_text(
+    "// Midgard -- teto do valor de cada afixo (#319). GERADO por scripts/mochila/affix_metadata.py: não edite à mão.\n"
+    "// Mesmo número do client (AffixMetadata.json, campo ceil): valor >= teto = afixo perfeito.\n\n"
+    "#ifndef MIDGARD_AFFIX_CEILING_HPP\n#define MIDGARD_AFFIX_CEILING_HPP\n\n"
+    "#include <algorithm>\n#include <iterator>\n\n#include <common/cbasetypes.hpp>\n\nnamespace midgard {\n\n"
+    "struct s_affix_ceiling { int32 id; int32 ceil; };\n\n"
+    "inline constexpr s_affix_ceiling AFFIX_CEILINGS[] = {\n"
+    + "".join(f"\t{{ {i}, {c} }},\n" for i, c in rows)
+    + "};\n\n"
+    "/// Teto do afixo; 0 = efeito fixo ou sem dado (nunca perfeito).\n"
+    "inline int32 affix_ceiling(int32 id) {\n"
+    "\tconst auto end = std::end(AFFIX_CEILINGS);\n"
+    "\tconst auto it = std::lower_bound(std::begin(AFFIX_CEILINGS), end, id, [](const s_affix_ceiling& a, int32 v) { return a.id < v; });\n"
+    "\treturn it != end && it->id == id ? it->ceil : 0;\n"
+    "}\n\n}  // namespace midgard\n\n#endif  // MIDGARD_AFFIX_CEILING_HPP\n",
+    encoding="utf-8", newline="\n")
+print(f"{len(rows)} tetos -> {header}")

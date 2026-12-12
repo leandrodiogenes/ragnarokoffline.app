@@ -15,6 +15,7 @@
  *  - kafra: equipamento da mochila que já saiu da Kafra ou foi marcado à mão no menu do item (#290); o servidor diz
  *    quais posições; liga/desliga por módulo;
  *  - affix: afixo da lista da conta, com valor mínimo opcional, nos módulos marcados;
+ *  - perfect: algum afixo no teto (AffixRarity.isPerfect, a bolinha laranja), nos módulos marcados (#319);
  *  - refine: refinado (+1 ou mais). A automática e o Auto Sell por ID já não tocavam nele; aqui só aparece.
  * A marca da Kafra vale para o objeto da Mochila e para o item vestido (getWorn, scripts/mochila/cartas.py).
  * A transport vem da ReciclagemWindow (setTransport). Instalado por scripts/mochila/item_slot.py.
@@ -23,7 +24,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemBadges from 'UI/Components/ItemBadges/ItemBadges.js';
-import { affixesOf, tierOf, META } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { affixesOf, tierOf, isPerfect, META } from 'UI/Components/AffixRarity/AffixRarity.js';
 import { affixName } from 'UI/Components/ItemGrid/ItemGrid.js';
 
 export const RECYCLE = 1, SELL = 2, BOTH = 3;
@@ -32,7 +33,7 @@ const GEAR = new Set([4, 5, 12]);   // armadura, arma, shadow
 const COLOR = '#ff8a1f';            // marca laranja do slot (#287)
 
 let ask = null, gid = 0, busy = false, off = false, invTimer = 0, hooked = null;
-const state = { kafra: BOTH, affix: new Map(), inv: new Set() };
+const state = { kafra: BOTH, perfect: 0, affix: new Map(), inv: new Set() };
 const listeners = new Set();
 
 function changed() {
@@ -50,6 +51,7 @@ async function request(line) {
 }
 function take(raw) {
 	state.kafra = Number(raw.kafra) & BOTH;
+	state.perfect = Number(raw.perfect) & BOTH;   // servidor sem #319 não manda: 0
 	state.affix = new Map((raw.affix || []).map(([opt, min, mods]) => [opt, { min, mods }]));
 	state.inv = new Set((raw.inv || []).map(i => i + INDEX));
 	changed();
@@ -110,6 +112,8 @@ export function reasons(item, module = BOTH) {
 		const rule = state.affix.get(Number(o.index));
 		if (rule && (rule.mods & module) && Number(o.value) >= rule.min) out.push({ code: 'affix', opt: Number(o.index), text: `afixo protegido: ${optText(o.index, o.value)}` });
 	}
+	const top = (state.perfect & module) && affixesOf(item).find(isPerfect);
+	if (top) out.push({ code: 'perfect', opt: Number(top.index), text: `afixo perfeito: ${optText(top.index, top.value)}` });
 	const refine = Number(item.RefiningLevel) || 0;
 	if (refine > 0) out.push({ code: 'refine', text: `refinado +${refine}` });
 	return out;
@@ -121,6 +125,11 @@ export const affixRules = () => [...state.affix].map(([opt, r]) => ({ opt, ...r 
 
 export async function setAffix(opt, min, mods) { take(await request(`set ${opt} ${Math.max(0, Math.floor(min) || 0)} ${mods & BOTH}`)); }
 export async function setKafra(bits) { take(await request(`kafra ${bits & BOTH}`)); }
+export const perfectBits = () => state.perfect;
+export async function setPerfect(bits) {
+	try { take(await request(`perfect ${bits & BOTH}`)); }
+	catch (error) { throw /desconhecid/i.test(error.message) ? Error('O servidor ainda não tem esta opção: ele precisa ser atualizado.') : error; }
+}
 
 /** Menu do item (#290): equipamento da Mochila ou vestido pode receber ou perder a marca à mão. */
 export const canMark = item => !!item && isGear(item) && inBag(item);
@@ -181,6 +190,7 @@ const CSS = `
 .ig-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ig-name small { display: block; color: #a9b8ab; }
 .ig-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid #000; }
+h4 > .ig-perfect { display: inline-block; margin-right: 6px; vertical-align: 0; background: var(--affix-perfect); box-shadow: 0 0 3px var(--affix-perfect); }
 .ig-min { width: 84px; text-align: right; }
 .ig-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .ig-add input[type=search] { flex: 1 1 160px; min-width: 0; }
@@ -220,7 +230,7 @@ export function openPanel(host) {
 	const say = (text, tone = '') => { msg.textContent = text; msg.className = `ig-msg ${tone}`; };
 	const run = async (job, done) => { try { await job(); say(done, 'good'); } catch (error) { say(error.message, 'error'); } draw(); };
 
-	const kafraBox = el('div', 'ig-kafra'), list = el('div', 'ig-list');
+	const kafraBox = el('div', 'ig-kafra'), perfectBox = el('div', 'ig-kafra'), list = el('div', 'ig-list');
 	const search = el('input'), pick = el('select'), min = el('input', 'ig-min'), add = el('button', '', 'Proteger');
 	search.type = 'search'; search.placeholder = 'Buscar afixo';
 	min.type = 'number'; min.min = 0; min.placeholder = 'mín.'; min.title = 'Valor mínimo (vazio ou 0 = qualquer valor)';
@@ -263,6 +273,9 @@ export function openPanel(host) {
 		kafraBox.replaceChildren(
 			modBox('Não reciclar sozinho', !!(state.kafra & RECYCLE), on => run(() => setKafra(on ? state.kafra | RECYCLE : state.kafra & ~RECYCLE), 'Ajuste salvo.')),
 			modBox('Não vender sozinho (Auto Sell)', !!(state.kafra & SELL), on => run(() => setKafra(on ? state.kafra | SELL : state.kafra & ~SELL), 'Ajuste salvo.')));
+		perfectBox.replaceChildren(
+			modBox('Não reciclar sozinho', !!(state.perfect & RECYCLE), on => run(() => setPerfect(on ? state.perfect | RECYCLE : state.perfect & ~RECYCLE), 'Ajuste salvo.')),
+			modBox('Não vender sozinho (Auto Sell)', !!(state.perfect & SELL), on => run(() => setPerfect(on ? state.perfect | SELL : state.perfect & ~SELL), 'Ajuste salvo.')));
 		const rules = affixRules().sort((a, b) => affixName(a.opt).localeCompare(affixName(b.opt), 'pt-BR'));
 		list.replaceChildren(...(rules.length ? rules.map(r => {
 			const row = el('div', 'ig-row'), dot = el('i', 'ig-dot'), name = el('div', 'ig-name', affixName(r.opt)), range = rangeOf(r.opt);
@@ -286,12 +299,16 @@ export function openPanel(host) {
 
 	const swatch = el('p');
 	swatch.append(el('span', 'ig-swatch'), 'Itens protegidos ganham esta marca no canto do ícone. A reciclagem manual continua liberada, com aviso.');
+	const perfectTitle = el('h4');   // #319
+	perfectTitle.append(el('i', 'ig-dot ig-perfect'), 'Afixo perfeito');
 	const done = el('button', 'ig-done', 'Fechar'), actions = el('div', 'ig-actions');
 	actions.append(done);
 	box.append(el('h3', '', 'Proteções'),
 		el('p', '', 'Valem para a conta inteira. Item protegido nunca é reciclado nem vendido sozinho, mesmo que a regra dele mande. Refinados (+1 ou mais) já ficam de fora.'),
 		swatch, el('h4', '', 'Equipamento marcado (saiu da Kafra ou marcado no menu do item)'), kafraBox,
 		el('p', '', 'O item ganha a marca quando sai da Kafra (a partir de agora). Pelo clique direito no equipamento dá para pôr ou tirar a marca à mão.'),
+		perfectTitle, perfectBox,
+		el('p', '', 'Item com qualquer afixo no valor máximo, de qualquer raridade (a bolinha laranja no slot). Afixos de efeito fixo não contam.'),
 		el('h4', '', 'Afixos protegidos'),
 		el('p', '', 'O valor mínimo é o número do afixo, sem o sinal. Em afixos de redução (Variable Casting Time -9%, After Skill Delay -N%) o 9 vale como 9: número maior é sempre melhor.'),
 		list);

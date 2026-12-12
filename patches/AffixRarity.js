@@ -47,25 +47,13 @@ export const colorOf = tier => TIERS[tier]?.color || TIERS[0].color;
  * na Forge usa o cap configurado dela (sem cap, o máximo da faixa quando não escala). Afixo de
  * efeito fixo (sem variação de valor) nunca é perfeito. A Forge pode rolar acima do teto das
  * caixas (ex.: Ranged +25% com cap 25): conta como perfeito também.
+ * O teto vem pronto no campo `ceil` do AffixMetadata.json (affix_metadata.py), o mesmo número que o
+ * servidor usa na proteção de afixo perfeito (affix_ceiling.hpp, #319).
  */
 export const PERFECT = { name: 'Perfeito', color: '#ff9b2f' };
-const ceilings = new Map();
 export function ceilingOf(opt) {
 	const id = typeof opt === 'object' && opt ? (opt.index ?? opt.id) : opt;
-	if (ceilings.has(id)) return ceilings.get(id);
-	const m = metadata?.[id];
-	let ceil = 0;
-	const ranges = [1, 2, 3, 4, 5, 6].map(t => m?.[`T${t}`]).filter(Array.isArray);
-	if (ranges.length) {
-		const low = Math.min(...ranges.map(r => +r[0])), high = Math.max(...ranges.map(r => +r[1]));
-		if (low < high) ceil = high;
-	} else if (Array.isArray(m?.forge)) {
-		const [, low, high, kind, cap] = m.forge.map(Number);
-		const top = kind === 2 ? (cap > 0 ? Math.min(high, cap) : high) : cap;
-		if (high > 0 && top > low) ceil = top;
-	}
-	ceilings.set(id, ceil);
-	return ceil;
+	return Number(metadata?.[id]?.ceil) || 0;
 }
 /** true se o afixo ({index|id, value}) está no teto do valor. */
 export function isPerfect(opt) {

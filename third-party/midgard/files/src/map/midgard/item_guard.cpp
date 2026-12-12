@@ -18,6 +18,7 @@
 #include "../map.hpp"
 #include "../pc.hpp"
 #include "../population_engine.hpp"
+#include "affix_ceiling.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -34,6 +35,7 @@ struct s_rule {
 };
 struct s_guard {
 	int32 kafra = ALL;
+	int32 perfect = 0;  ///< afixo perfeito (#319): nasce desligado nos dois módulos
 	std::map<int32, s_rule> affix;
 };
 
@@ -71,6 +73,8 @@ const s_guard* load(uint32 account) {
 			continue;
 		if (!std::strcmp(k, "kafra"))
 			g.kafra = std::atoi(v) & ALL;
+		else if (!std::strcmp(k, "perfect"))
+			g.perfect = std::atoi(v) & ALL;
 		else if (k[0] == 'a') {
 			s_rule r;
 			if (std::sscanf(v, "%d_%d", &r.min, &r.mods) == 2 && (r.mods & ALL))
@@ -103,7 +107,8 @@ std::string state(map_session_data* sd, const s_guard& g) {
 	std::string affix;
 	for (const auto& [opt, r] : g.affix)
 		affix += (affix.empty() ? "[" : ",[") + std::to_string(opt) + "," + std::to_string(r.min) + "," + std::to_string(r.mods) + "]";
-	return "ok|{\"kafra\":" + std::to_string(g.kafra) + ",\"affix\":[" + affix + "],\"inv\":" + inventory_marks(sd) + "}";
+	return "ok|{\"kafra\":" + std::to_string(g.kafra) + ",\"perfect\":" + std::to_string(g.perfect) + ",\"affix\":[" + affix + "],\"inv\":"
+		+ inventory_marks(sd) + "}";
 }
 
 }  // namespace
@@ -122,6 +127,13 @@ std::string guard_why(map_session_data* sd, const item& it, int32 module) {
 		const auto r = g->affix.find(o.id);
 		if (r != g->affix.end() && (r->second.mods & module) && o.value >= r->second.min)
 			return "affix:" + std::to_string(o.id);
+	}
+	if (g->perfect & module) {
+		for (const s_item_randomoption& o : it.option) {
+			const int32 ceil = o.id != 0 ? affix_ceiling(o.id) : 0;
+			if (ceil > 0 && o.value >= ceil)
+				return "perfect:" + std::to_string(o.id);
+		}
 	}
 	return "";
 }
@@ -220,6 +232,16 @@ int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 			return 0;
 		}
 		g.kafra = a;
+	} else if (!std::strcmp(verb, "perfect")) {  // afixo perfeito (#319)
+		if (std::sscanf(message, "%*s %*s %d", &a) != 1 || a < 0 || a > ALL) {
+			ui_reply(fd, req, "err|Ajuste inválido.");
+			return 0;
+		}
+		if (!save(account, "perfect", std::to_string(a))) {
+			ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
+			return 0;
+		}
+		g.perfect = a;
 	} else if (std::strcmp(verb, "get") != 0) {
 		ui_reply(fd, req, "err|Pedido desconhecido.");
 		return 0;
