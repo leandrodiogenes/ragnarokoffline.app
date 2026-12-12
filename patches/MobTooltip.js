@@ -13,7 +13,7 @@
  */
 import DB from 'DB/DBManager.js';
 import UIManager from 'UI/UIManager.js';
-import HoverCard, { actions, createTip, footer, section } from 'UI/Components/Tooltips/HoverCard.js';
+import HoverCard, { actions, createTip, footer, section, sk, skGrid, skRows } from 'UI/Components/Tooltips/HoverCard.js';
 import TooltipPrefs from 'UI/Components/Tooltips/TooltipPrefs.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import ItemTooltip, { itemName, albumOf } from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -93,7 +93,9 @@ MobTooltip.addSection({ id: 'head', order: 0, label: 'Cabeçalho', provider: 'ba
 	const h = el('div', 'h'), pic = el('div', 'pic'), n = el('div', 'n'), b = el('b', '', mobLabel(id));
 	pic.append(mobSprite(id, 66));
 	if (m?.mvp) b.append(el('span', 'badge mvp', 'MVP'));
-	n.append(b, el('div', 'l1', m ? `Nível ${m.lv} · ${RACES[m.race] || '?'} · ${SIZES[m.size] || '?'}` : 'Lendo…'));
+	const l1 = el('div', 'l1', m ? `Nível ${m.lv} · ${RACES[m.race] || '?'} · ${SIZES[m.size] || '?'}` : null);
+	if (!m) l1.append(sk(150));
+	n.append(b, l1);
 	n.append(el('div', 'l2', `#${id}${d ? (d.aggro ? ' · agressivo' : ' · passivo') : ''}`));
 	h.append(pic, n);
 	return h;
@@ -101,7 +103,7 @@ MobTooltip.addSection({ id: 'head', order: 0, label: 'Cabeçalho', provider: 'ba
 MobTooltip.addSection({ id: 'chips', order: 1, label: 'Etiquetas', provider: 'vários' });
 MobTooltip.addChip({ id: 'rank', order: 10, label: 'Rank do Bestiário', provider: 'Bestiário', render(id) {
 	const r = WorldData.rank(id, !!info(id)?.mvp);
-	if (!r) return null;
+	if (!r) return WorldData.ranksLoading() ? [['', 'sk']] : null;
 	return [[`Bestiário ${RANKS[r.rank]}${r.next ? ` · faltam ${fmt(r.next - r.kills)} p/ ${RANKS[r.rank + 1]}` : ' · máximo'}`, '', rankColors(r.rank)[1]]];
 } });
 MobTooltip.addChip({ id: 'level', order: 20, label: 'Nível perto do seu', provider: 'base', render(id) {
@@ -115,7 +117,12 @@ MobTooltip.addChip({ id: 'target', order: 40, label: 'Alvo do Auto Caça', provi
 } });
 MobTooltip.addSection({ id: 'stats', order: 10, label: 'Atributos', provider: 'Bestiário (get)', render(id, ctx) {
 	const m = info(id), d = detail(id), s = section('Atributos'), g = el('div', 'grid');
-	if (!d) { s.append(el('div', 'wait', 'Lendo atributos…')); return s; }
+	if (!d) {
+		const labels = ['HP', 'Elemento', 'EXP base', 'EXP classe', 'ATK', 'MATK', 'DEF', 'MDEF'];
+		if (ctx.full) labels.push('Alcance', 'Velocidade', 'HIT', 'FLEE', ...(m?.mvp ? ['EXP de MVP'] : []));
+		s.append(skGrid(labels));
+		return s;
+	}
 	const rows = [['HP', fmt(d.hp)], ['Elemento', m ? `${ELEMENTS[m.ele] || '?'} ${m.eleLv}` : '—'], ['EXP base', fmt(d.exp)], ['EXP classe', fmt(d.job)],
 		['ATK', `${fmt(d.atk?.[0])}–${fmt(d.atk?.[1])}`]];
 	if (d.matk) rows.push(['MATK', Array.isArray(d.matk) ? `${fmt(d.matk[0])}–${fmt(d.matk[1])}` : fmt(d.matk)]);   // servidor novo (#371)
@@ -127,7 +134,13 @@ MobTooltip.addSection({ id: 'stats', order: 10, label: 'Atributos', provider: 'B
 } });
 MobTooltip.addSection({ id: 'you', order: 20, label: 'Para você (acerto e esquiva)', provider: 'base + Atributos', render(id) {
 	const d = detail(id), me = WorldData.me();
-	if (!d || !me.hit) return null;
+	if (!me.hit) return null;
+	if (!d) {
+		const s = section('Para você', `HIT ${fmt(me.hit)} · FLEE ${fmt(me.flee)}`), g = el('div', 'you');
+		for (const label of ['Acerto: ', 'Esquiva: ']) { const a = el('span', '', label), b = el('b'); a.append(sk(28)); b.append(sk(110)); g.append(a, b); }
+		s.append(g);
+		return s;
+	}
 	// renewal: acerto = 80 + seu HIT − FLEE dele (5% a 100%); esquiva = 100 − (80 + HIT dele − seu FLEE) (até 95%)
 	const hitPct = Math.max(5, Math.min(100, 80 + me.hit - d.flee)), dodge = Math.max(0, Math.min(95, 100 - (80 + d.hit - me.flee)));
 	const s = section('Para você', `HIT ${fmt(me.hit)} · FLEE ${fmt(me.flee)}`), g = el('div', 'you');
@@ -150,7 +163,13 @@ MobTooltip.addSection({ id: 'weak', order: 30, label: 'Fraquezas', provider: 'ba
 MobTooltip.addSection({ id: 'rank', order: 40, label: 'Barra do rank (no Shift)', provider: 'Bestiário', render(id, ctx) {
 	if (!ctx.full) return null;
 	const r = WorldData.rank(id, !!info(id)?.mvp);
-	if (!r) return null;
+	if (!r) {
+		if (!WorldData.ranksLoading()) return null;
+		const s = section('Bestiário'), line = el('div', 'row'), bar = el('div', 'bar');
+		line.append(sk('70%'));
+		s.append(line, bar);
+		return s;
+	}
 	const s = section('Bestiário', `${fmt(r.kills)} abates`), line = el('div', 'row'), t = el('span', 't');
 	t.append(rankChip(r.rank), ` ${r.next ? `faltam ${fmt(r.next - r.kills)} para o rank ${RANKS[r.rank + 1]}` : 'rank máximo'}`);
 	line.append(t);
@@ -161,8 +180,9 @@ MobTooltip.addSection({ id: 'rank', order: 40, label: 'Barra do rank (no Shift)'
 MobTooltip.addSection({ id: 'mvp', order: 50, label: 'MVP vivo/morto', provider: 'Caçadas', render(id) {
 	if (!info(id)?.mvp) return null;
 	const rows = WorldData.mvpState(id);
-	if (!rows) return null;
+	if (rows === undefined) return null;   // ninguém informa MVP
 	const s = section('MVP');
+	if (rows === null) { const line = el('div', 'mvpst'); line.append(sk(8, 'dot'), sk('55%')); s.append(line); return s; }
 	if (!rows.length) { s.append(el('div', 'more', 'Respawn não controlado pelo servidor.')); return s; }
 	for (const r of rows.slice(0, 4)) {
 		const line = el('div', 'mvpst'), dot = el('span', 'dot'), map = el('span', 'here', mapLabel(r.map));
@@ -175,7 +195,12 @@ MobTooltip.addSection({ id: 'mvp', order: 50, label: 'MVP vivo/morto', provider:
 } });
 MobTooltip.addSection({ id: 'drops', order: 60, label: 'Drops', provider: 'Bestiário (get) + Álbum', render(id, ctx) {
 	const d = detail(id);
-	if (!d) return null;
+	if (!d) {
+		const s = section('Drops', 'com seus bônus');
+		s.append(...skRows(5));
+		for (const w of ['32%', '62%']) { const m = el('div', 'more'); m.append(sk(w)); s.append(m); }
+		return s;
+	}
 	const list = (d.drops || []).map(([it, rate, , mine = rate]) => ({ it, rate, mine, card: isCard(it) }));
 	if (!list.length) return null;
 	list.sort((a, b) => b.card - a.card || b.mine - a.mine);
@@ -210,11 +235,12 @@ MobTooltip.addSection({ id: 'drops', order: 60, label: 'Drops', provider: 'Besti
 MobTooltip.addSection({ id: 'maps', order: 70, label: 'Onde nasce', provider: 'Atlas (catálogo)', render(id, ctx) {
 	const d = detail(id), cat = WorldData.cat(), me = WorldData.me();
 	// a ficha do Bestiário traz a quantidade; sem ela, o catálogo do Atlas
-	let list = d?.maps?.map(([map, qty]) => [map, qty]) || (cat?.mobMaps.get(Number(id)) || []).map(map => [map, cat.byId.get(map)?.mobs.find(x => x[0] === Number(id))?.[1] || 0]);
+	let list = cat ? (cat.mobMaps.get(Number(id)) || []).map(map => [map, cat.byId.get(map)?.mobs.find(x => x[0] === Number(id))?.[1] || 0])
+		: d?.maps?.map(([map, qty]) => [map, qty]) || [];
 	list = list.filter(([map]) => !/^bossnia_/.test(map));
 	list.sort((a, b) => (b[0] === me.map) - (a[0] === me.map) || !!WorldData.fav(b[0]) - !!WorldData.fav(a[0]) || b[1] - a[1]);
 	const s = section('Onde nasce', `${list.length} ${list.length === 1 ? 'mapa' : 'mapas'}`);
-	if (!list.length) { s.append(el('div', 'more', d || cat ? 'Não nasce sozinho em mapa (instância ou script).' : 'Lendo…')); return s; }
+	if (!list.length) { if (d || cat) s.append(el('div', 'more', 'Não nasce sozinho em mapa (instância ou script).')); else s.append(...skRows(3)); return s; }
 	for (const [map, qty] of ctx.full ? list : list.slice(0, 3)) {
 		const r = el('div', 'row'), t = el('span', 't', mapLabel(map));
 		r.dataset.tipMap = map;

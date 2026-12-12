@@ -2398,7 +2398,7 @@ function drawTrackToggle() {
 // Tooltips de monstro e de mapa (#371, #375): MVP vivo/morto, MVP favorito e caçadas em andamento.
 // ---------------------------------------------------------------------------
 WorldData.setMvpState((mob, map) => {
-	if (!mvpState.at) { if (ask) loadMvpState(); return null; }
+	if (!mvpState.at) { if (!ask) return undefined; loadMvpState(); return null; }   // null: lendo (o tooltip mostra o lugar)
 	const now = serverNow();
 	return spawnsOf(mob, map).map(r => {
 		const b = respawnBadge([r]);

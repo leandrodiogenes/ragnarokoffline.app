@@ -8,7 +8,7 @@
  * Dados: catálogo do Atlas (nível, raça, elemento, monstros), ficha @atlasui map (drops por 100 abates, Álbum,
  * agressivos, histórico) e conta (título, nota, favorito). Dentro: monstro = [data-tip-mob], item = [data-tip-item].
  */
-import { actions, createTip, footer, section } from 'UI/Components/Tooltips/HoverCard.js';
+import { actions, createTip, footer, section, sk } from 'UI/Components/Tooltips/HoverCard.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import { itemName, albumOf } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -82,7 +82,12 @@ function aggroPct(m, d) {
 }
 MapTooltip.addSection({ id: 'mobs', order: 20, label: 'Monstros', provider: 'Atlas (catálogo)', render(id, ctx) {
 	const m = info(id), d = detail(id);
-	if (!m) { const s = section('Monstros'); s.append(el('div', 'wait', WorldData.cat() ? 'Mapa fora do catálogo.' : 'Lendo…')); return s; }
+	if (!m) {
+		const s = section('Monstros');
+		if (WorldData.cat()) s.append(el('div', 'more', ctx.opts.lv || 'Mapa fora do catálogo.'));
+		else { const g = el('div', 'grid'); for (const l of ['Nível', 'Raça', 'Elemento', 'EXP por HP']) { const b = el('b'); b.append(sk('70%')); g.append(el('span', '', l), b); } s.append(g); }
+		return s;
+	}
 	if (!m.tot && !m.mobs.length) { const s = section('Monstros'); s.append(el('div', 'more', m.kind === 0 ? 'Cidade: sem monstros.' : 'Sem monstros.')); return s; }
 	const s = section('Monstros', `${fmt(m.tot)} · ${m.mobs.length} tipos`), g = el('div', 'grid');
 	const agr = aggroPct(m, d);
@@ -91,6 +96,7 @@ MapTooltip.addSection({ id: 'mobs', order: 20, label: 'Monstros', provider: 'Atl
 		el('span', '', 'Elemento'), el('b', '', m.ele != null ? `${ELEMENTS[m.ele] || '—'} ${m.eleLv || ''}${m.elePct ? ` · ${m.elePct}%` : ''}` : '—'),
 		el('span', '', 'EXP por HP'), el('b', '', m.expHp ? m.expHp.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : '—'));
 	if (agr != null) g.append(el('span', '', 'Agressivos'), el('b', agr > 50 ? 'warn' : '', `${agr}%`));
+	else if (!d) { const b = el('b'); b.append(sk(30)); g.append(el('span', '', 'Agressivos'), b); }
 	s.append(g);
 	if (m.ele != null) {
 		const w = weakChips(m.ele, m.eleLv, 3);
@@ -108,6 +114,7 @@ MapTooltip.addSection({ id: 'mobs', order: 20, label: 'Monstros', provider: 'Atl
 		if (x) r.append(el('span', 'm', `Nv ${x.lv}`));
 		const rank = row ? row[7] : WorldData.rank(mob, !!x?.mvp)?.rank;
 		if (rank != null) r.append(rankChip(rank));
+		else if (!row && WorldData.ranksLoading()) r.append(sk(16, 'rk'));
 		r.append(el('span', 'r', `×${qty}`));
 		s.append(r);
 	}
@@ -127,7 +134,14 @@ MapTooltip.addSection({ id: 'drops', order: 40, label: 'Destaques de drop', prov
 	const m = info(id);
 	if (!m?.tot) return null;
 	const d = detail(id);
-	if (!d) { const s = section('Destaques de drop'); s.append(el('div', 'wait', 'Lendo drops…')); return s; }
+	if (!d) {
+		const s = section('Destaques de drop', 'por 100 abates'), box = el('div', 'icons');
+		const types = m.mobs.filter(([mob]) => !WorldData.mobInfo(mob)?.mvp).length;
+		for (let i = 0; i < Math.min(30, types + (ctx.full ? 12 : 6)); i++) box.append(el('div', 'sk'));
+		s.append(box);
+		if (ctx.full) { const t = el('div', 'more'); t.append(sk('90%')); s.append(t); }
+		return s;
+	}
 	const album = new Map((d.album || []).map(([card, have, need]) => [card, { have, need }]));
 	const all = (d.drops || []).map(([it, per, , type]) => ({ it, per: per / 1000, card: type === 6 }));
 	const cards = all.filter(x => x.card).sort((a, b) => b.per - a.per);
@@ -147,7 +161,7 @@ MapTooltip.addSection({ id: 'drops', order: 40, label: 'Destaques de drop', prov
 	if (ctx.full) s.append(el('div', 'more', 'Número: quantos caem a cada 100 abates no mapa, com seus bônus. Borda roxa: carta; etiqueta: cópias no Álbum ou ✓ completa.'));
 	return s;
 } });
-MapTooltip.addSection({ id: 'history', order: 50, label: 'Seu histórico', provider: 'Atlas (Observatório)', render(id) {
+MapTooltip.addSection({ id: 'history', order: 80, label: 'Seu histórico', provider: 'Atlas (Observatório)', render(id) {
 	const h = detail(id)?.hist;
 	if (!h || !h.min) return null;
 	const s = section('Seu histórico aqui', h.last != null ? `última vez ${ago(h.last)}` : ''), g = el('div', 'grid'), hrs = h.min / 60;
@@ -156,7 +170,7 @@ MapTooltip.addSection({ id: 'history', order: 50, label: 'Seu histórico', provi
 	s.append(g);
 	return s;
 } });
-MapTooltip.addSection({ id: 'mvp', order: 60, label: 'MVP vivo/morto', provider: 'base + Caçadas', render(id) {
+MapTooltip.addSection({ id: 'mvp', order: 34, label: 'MVP vivo/morto', provider: 'base + Caçadas', render(id) {
 	const m = info(id);
 	if (!m?.mvp) return null;
 	const mvps = m.mobs.map(([mob]) => mob).filter(mob => WorldData.mobInfo(mob)?.mvp);
@@ -171,7 +185,7 @@ MapTooltip.addSection({ id: 'mvp', order: 60, label: 'MVP vivo/morto', provider:
 	}
 	return s;
 } });
-MapTooltip.addSection({ id: 'note', order: 70, label: 'Sua nota', provider: 'Atlas', render(id) {
+MapTooltip.addSection({ id: 'note', order: 36, label: 'Sua nota', provider: 'Atlas', render(id) {
 	const n = WorldData.note(id);
 	if (!n) return null;
 	const s = el('div', 's');

@@ -55,6 +55,7 @@ function lazyCache(name, ttl, fetch) {
 		peek: key => hit.get(key)?.data ?? null,
 		set(key, data) { hit.set(key, { at: Date.now(), data }); },
 		loading: key => asking.has(key),
+		failedRecently: key => Date.now() - (failed.get(key) || 0) < 30000,
 		clear() { hit.clear(); },
 	};
 }
@@ -117,6 +118,8 @@ const WorldData = {
 		const rank = steps.filter(n => kills >= n).length;
 		return { rank, kills, next: steps[rank] || 0 };
 	},
+	/** Ranks ainda chegando (para o tooltip mostrar o lugar deles). */
+	ranksLoading() { return !!ask && !ranks.peek('all') && !ranks.failedRecently('all'); },
 	/** O Bestiário avisa quando um rank muda: relê na próxima vez. */
 	resetRanks() { ranks.clear(); },
 
@@ -131,7 +134,8 @@ const WorldData = {
 	 * Quem registra avisa com WorldData.emit('mvp') quando o estado muda.
 	 */
 	setMvpState(fn) { mvpFn = fn; emit('mvp'); },
-	mvpState(mob, map) { try { return mvpFn ? mvpFn(Number(mob), map) : null; } catch (_e) { return null; } },
+	/** [] = sem spawn controlado; null = ainda lendo; undefined = ninguém informa. */
+	mvpState(mob, map) { try { return mvpFn ? mvpFn(Number(mob), map) : undefined; } catch (_e) { return undefined; } },
 	/** Ações do Atlas (rodapé do tooltip fixado). */
 	get actions() { return atlas?.actions || null; },
 };

@@ -77,6 +77,13 @@ kbd{font:10px Arial;padding:0 4px;border:1px solid #4a5265;border-bottom-width:2
 .acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.acts button{font:11px Arial;color:#e8eefc;background:linear-gradient(#34405e,#1a2030);border:1px solid #5d6a86;border-radius:4px;padding:3px 8px;cursor:pointer}
 .acts button:hover{background:#435377}.acts button:disabled{opacity:.45;cursor:default}
 .toast{margin-top:5px;color:#8ff0a0;font-size:10.5px}.toast.bad{color:#ff8a7a}
+/* skeleton: o lugar do que ainda está chegando, do mesmo tamanho (nada pula quando o dado chega) */
+.sk{display:inline-block;height:9px;width:60%;border-radius:3px;vertical-align:middle;background:linear-gradient(90deg,#252a35 25%,#363e50 37%,#252a35 63%);background-size:400% 100%;animation:hcsk 1.3s ease infinite}
+@keyframes hcsk{0%{background-position:100% 50%}100%{background-position:0 50%}}
+.row .sk.ic{width:22px;height:22px;border-radius:4px}
+.chips span.sk{width:130px;height:17px;border-radius:9px;border:0;padding:0}
+.icons .sk{display:block;width:30px;height:30px;border-radius:4px}
+.rk.sk{width:16px;height:15px;min-width:0;padding:0}
 `;
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -113,11 +120,13 @@ function ensure() {
 	wirePinBox();
 }
 
-function fill(box, nodes, base) {
+/** keepWide: dado chegou no mesmo tooltip; a escolha de 2 colunas não volta atrás (nada pula de lugar). */
+function fill(box, nodes, base, keepWide = false) {
+	const wasWide = keepWide && (box.dataset.base || '').split(' ').includes('wide');
 	box.className = base;
 	box.replaceChildren(...nodes);
 	box.classList.add('on');
-	if (box.offsetHeight > Math.min(TWO_COLUMNS_AT, window.innerHeight * 0.6) + (base.includes('pin') ? 30 : 0)) box.classList.add('wide');
+	if (wasWide || box.offsetHeight > Math.min(TWO_COLUMNS_AT, window.innerHeight * 0.6) + (base.includes('pin') ? 30 : 0)) box.classList.add('wide');
 	box.dataset.base = box.className;
 }
 /** Segue o cursor (sem rect) ou fica ao lado do elemento (rect), sem sair da tela. */
@@ -176,7 +185,7 @@ function placePin() {
 	if (pinAnchor) place(pinBox, pinAnchor.x || 0, pinAnchor.y || 0, pinAnchor.rect || null);
 	else clampPin();
 }
-function redrawPin() {
+function redrawPin(keepWide = false) {
 	if (!pinned || !pinBox) return;
 	const bar = el('div', 'pbar');
 	if (pinned.history.length) {
@@ -193,7 +202,7 @@ function redrawPin() {
 	const nodes = pinned.tip.render(pinned.id, pinned.opts, true);
 	if (pinMsg) nodes.push(el('div', `toast${pinMsg.bad ? ' bad' : ''}`, pinMsg.text));
 	const scroll = pinBox.scrollTop;
-	fill(pinBox, [bar, ...nodes], 'hc pin');
+	fill(pinBox, [bar, ...nodes], 'hc pin', keepWide);
 	pinBox.scrollTop = scroll;
 }
 function unpin() {
@@ -251,7 +260,7 @@ document.addEventListener('keydown', e => {
 // Esc fecha a fixada antes de qualquer janela (EscapeRouter).
 (globalThis.__escapeLayers ||= []).push({ isOpen: () => !!pinned, close: unpin });
 // Shift (completo) ou opção mudou: redesenha o que está na tela.
-TooltipPrefs.onChange(() => { for (const tip of tips.values()) tip.tip.redraw(); });
+TooltipPrefs.onChange(() => { for (const tip of tips.values()) tip.tip.redraw(undefined, false); });
 
 /** "Clique: …  ·  Shift: tudo  ·  F: fixar" (opção "Linha de atalhos no rodapé"). */
 export function footer(kind, parts = []) {
@@ -283,6 +292,30 @@ export function actions(list) {
 	}
 	return box;
 }
+/** Skeleton: barra animada (w = px ou %). */
+export function sk(w = '60%', cls = '') {
+	const i = el('i', `sk${cls ? ` ${cls}` : ''}`);
+	i.style.width = typeof w === 'number' ? `${w}px` : w;
+	return i;
+}
+/** Skeleton de uma grade "rótulo valor rótulo valor" com os rótulos reais. */
+export function skGrid(labels, cls = 'grid') {
+	const g = el('div', cls);
+	labels.forEach((label, i) => { const b = el('b'); b.append(sk(`${55 + (i * 17) % 35}%`)); g.append(el('span', '', label), b); });
+	return g;
+}
+/** Skeleton de n linhas com ícone, texto e valor (drops, mapas). */
+export function skRows(n) {
+	const out = [];
+	for (let i = 0; i < n; i++) {
+		const r = el('div', 'row'), t = el('span', 't');
+		t.append(sk(`${45 + (i * 23) % 40}%`));
+		r.append(sk(22, 'ic'), t, sk(34));
+		out.push(r);
+	}
+	return out;
+}
+
 /** Título de seção: "Drops ........ 12 itens". */
 export function section(title, right = '') {
 	const s = el('div', 's'), h = el('div', 'sh');
@@ -336,13 +369,13 @@ export function createTip(kind, { selector, idOf }) {
 		},
 		move: moveLive,
 		hide() { hideLive(tip); },
-		/** Dado novo chegou (id opcional): redesenha a viva e a fixada deste tipo. */
-		redraw(id) {
+		/** Dado novo chegou (id opcional): redesenha a viva e a fixada deste tipo. sticky = mantém 2 colunas (false: Shift/opção mudou). */
+		redraw(id, sticky = true) {
 			if (owner === tip && cur && (id === undefined || cur.id === id) && live.classList.contains('on')) {
-				fill(live, tip.render(cur.id, cur.opts || {}, false), 'hc');
+				fill(live, tip.render(cur.id, cur.opts || {}, false), 'hc', sticky);
 				place(live, at?.x || 0, at?.y || 0, cur.rect);
 			}
-			if (pinned?.tip === tip && (id === undefined || pinned.id === id)) { redrawPin(); placePin(); }
+			if (pinned?.tip === tip && (id === undefined || pinned.id === id)) { redrawPin(sticky); placePin(); }
 		},
 		/** Mostrando este id agora (viva ou fixada)? Para pedir dado ao servidor só do que ainda está na tela. */
 		showing(id) { return (owner === tip && cur?.id === id) || (pinned?.tip === tip && pinned.id === id); },
