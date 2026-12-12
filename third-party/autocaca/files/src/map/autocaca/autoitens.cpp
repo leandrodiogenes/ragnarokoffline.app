@@ -28,8 +28,10 @@
 #include <vector>
 
 #include <common/nullpo.hpp>
+#include <common/sql.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
+#include <common/utilities.hpp>
 
 #include "../clif.hpp"
 #include "../midgard/item_guard.hpp"
@@ -1030,20 +1032,57 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 		}
 		reply(sd, req, out);
 	} else if (op == "storage") {
-		// ok|usados|maximo|id:quantidade:tipo,... (somado por item)
-		s_storage* stor = &sd->storage;
-		std::vector<std::pair<int32, int32>> sum;
-		for (int32 i = 0; i < stor->max_amount; ++i) {
-			const item& it = stor->u.items_storage[i];
-			if (it.nameid == 0)
-				continue;
-			auto f = std::find_if(sum.begin(), sum.end(), [&](const std::pair<int32, int32>& x) { return x.first == static_cast<int32>(it.nameid); });
-			if (f == sum.end())
-				sum.emplace_back(static_cast<int32>(it.nameid), it.amount);
-			else
-				f->second += it.amount;
+		// storage [pagina] -> ok|usados|maximo|id:quantidade:tipo,... (somado por item). Sem a Kafra (#378): a principal e a
+		// extra em memoria vem de la; as outras paginas, do banco (o servidor grava a pagina a cada mudanca).
+		int64 page = 1;
+		if (!arg(2).empty() && (!is_number(arg(2), page) || page < 1 || page > 20 || (page > 1 && !storage_exists(static_cast<uint8>(page - 1))))) {
+			reply(sd, req, "err|Esse armazem nao existe.");
+			g_mod = MOD;
+			return 0;
 		}
-		std::string out = "ok|" + std::to_string(stor->amount) + "|" + std::to_string(stor->max_amount) + "|";
+		std::vector<std::pair<int32, int32>> sum;
+		auto add = [&](int32 id, int32 n) {
+			auto f = std::find_if(sum.begin(), sum.end(), [&](const std::pair<int32, int32>& x) { return x.first == id; });
+			if (f == sum.end())
+				sum.emplace_back(id, n);
+			else
+				f->second += n;
+		};
+		int32 used = 0, max = 0;
+		if (s_storage* stor = page_storage(sd, static_cast<int32>(page))) {
+			max = std::min<int32>(stor->max_amount, MAX_STORAGE);
+			for (int32 i = 0; i < max; ++i) {
+				const item& it = stor->u.items_storage[i];
+				if (it.nameid == 0)
+					continue;
+				used++;
+				add(static_cast<int32>(it.nameid), it.amount);
+			}
+		} else {
+			const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
+			if (!table || SQL_SUCCESS != Sql_Query(mmysql_handle, "SELECT `nameid`, SUM(`amount`), COUNT(*) FROM `%s` WHERE `account_id` = %u GROUP BY `nameid`",
+					table->table, sd->status.account_id)) {
+				if (table)
+					Sql_ShowDebug(mmysql_handle);
+				reply(sd, req, "err|Nao consegui ler esse armazem.");
+				g_mod = MOD;
+				return 0;
+			}
+			max = std::min<int32>(table->max_num, MAX_STORAGE);
+			char* d = nullptr;
+			while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+				int32 v[3] = {};
+				for (int32 c = 0; c < 3; ++c) {
+					Sql_GetData(mmysql_handle, c, &d, nullptr);
+					v[c] = d ? std::atoi(d) : 0;
+				}
+				used += v[2];
+				if (v[0] > 0)
+					add(v[0], v[1]);
+			}
+			Sql_FreeResult(mmysql_handle);
+		}
+		std::string out = "ok|" + std::to_string(used) + "|" + std::to_string(max) + "|";
 		for (const auto& x : sum) {
 			std::shared_ptr<item_data> d = item_db.find(static_cast<t_itemid>(x.first));
 			out += std::to_string(x.first) + ":" + std::to_string(x.second) + ":" + std::to_string(d ? static_cast<int32>(d->type) : 0) + ",";

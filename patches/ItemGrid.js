@@ -15,8 +15,10 @@
  *         groupKey: () => `wh:${aba}`,            // memória do agrupar (por aba/página)
  *         items: () => todos os itens da janela,  // contagem de afixos no diálogo
  *         sortMode: () => ...,                    // só janelas nativas (ordem fica nelas)
+ *         sortByKey: true,                        // ordem lembrada por groupKey (aba/depósito), não por janela
  *       });
  *       ItemGrid.controls('wh', barra, { sort: true });   // Ordenar + Agrupar + ⚙ + Filtros
+ *       ItemGrid.controls('as', barra, { sort: true, tools: false });   // só o Ordenar (lista sem grade)
  *     Funções: passes(item, ctx) (filtros avançados), sortList, groupSort,
  *     decorate (cabeçalhos das seções), marketValue (#209), activeFilters, isPlain.
  *
@@ -27,7 +29,8 @@
  * Memória (Preferences 'InventarioPlus', a mesma de antes — nada se perde):
  *   groupBy[groupKey]  agrupar, por aba (Mochila `inv:<aba>`, Kafra `st:<página>:<aba>`,
  *                      Armazém `wh:<aba>`); sortBy[ctx] ordenar (grades nossas);
- *                      sortBy[groupKey] ordenar da Mochila e da Kafra, por aba/depósito (#263);
+ *                      sortBy[groupKey] ordenar da Mochila e da Kafra, por aba/depósito (#263),
+ *                      e das grades nossas com sortByKey (Auto Store, #383);
  *   filters[ctx]       filtros avançados, POR JANELA: { use, affixes[], affixMode, minTier };
  *   view[ctx]          exibição, POR JANELA: { dim (#233: escurece em vez de ocultar),
  *                      split (#234: agrupar por classe repete o item em cada classe) };
@@ -166,9 +169,11 @@ export function marketValue(item, mode) {
 /** Pede de uma vez os preços de uma lista (antes de ordenar). */
 export function wantMarket(list, itemOf = x => x) { MarketPrices.want((list || []).map(x => itemOf(x)?.ITID)); }
 
+/** Onde a ordem da grade é guardada: por janela (padrão) ou por aba/depósito (sortByKey). */
+const sortSlot = ctx => (info(ctx).sortByKey ? groupKey(ctx) : ctx);
 export function sortMode(ctx) {
 	const c = info(ctx);
-	return (typeof c.sortMode === 'function' ? c.sortMode() : prefs.sortBy[ctx]) || 'default';
+	return (typeof c.sortMode === 'function' ? c.sortMode() : prefs.sortBy[sortSlot(ctx)]) || 'default';
 }
 function setSort(ctx, mode) {
 	if (mode === 'default') delete prefs.sortBy[ctx]; else prefs.sortBy[ctx] = mode;
@@ -509,16 +514,21 @@ function button(cls, text, title) {
  * Põe os controles padrão na barra da janela. `sort: true` inclui o Ordenar (grades
  * nossas; as nativas têm o seletor delas com as mesmas opções).
  */
-export function controls(ctx, bar, { sort = false } = {}) {
+export function controls(ctx, bar, { sort = false, tools = true } = {}) {
 	const c = info(ctx);
 	const theme = c.theme === 'dark' ? ' igrid-dark' : '';
 	style(bar);
 	const box = el('span', 'igrid-bar' + theme);
 	if (sort) {
 		const s = select('igrid-ctl igrid-sort', SORT_OPTS, sortMode(ctx), 'Ordenar (Mercado = preço base do Mercado Central)');
-		s.addEventListener('change', () => { setSort(ctx, s.value); refresh(ctx); });
+		s.addEventListener('change', () => { setSort(sortSlot(ctx), s.value); refresh(ctx); });
 		box.append(s);
 		c.sortEl = s;
+	}
+	if (!tools) {   // só o Ordenar (lista que não é grade: sem agrupar nem filtros)
+		bar.append(box);
+		syncControls(ctx);
+		return box;
 	}
 	const group = select('igrid-ctl igrid-group', GROUP_OPTS, groupMode(ctx), 'Dividir a grade em seções (lembrado por aba)');
 	const gear = button('igrid-ctl igrid-gear', '⚙', 'Editar as faixas de nível');

@@ -5,6 +5,9 @@
 //   @kafraui <req> casa <página> <categorias> <nome hex|->   -> <casas>
 //   @kafraui <req> fixar <página|0> <item>,<item>,...   -> <casas>   (0 = tirar)
 //   @kafraui <req> conteudo                   -> {"c":[[página,total,[14 contagens],"1ª palavra hex",quantos],...]}
+//   @kafraui <req> onde <item>                -> {"s":página sugerida|0,"r":motivo,"c":categoria,"n":"nome da casa hex",
+//        "cheio":0|1,"h":[casas do item],"t":[[página,quantidade do item,vagas],...]}   (#359, sem a Kafra aberta)
+//        motivo: 0 nada, 1 fixado (Sempre guardar em), 2 casa por nome, 3 casa por categoria, 4 onde já tem mais
 //   @kafraui <req> plano organizar mochila|aberto|tudo  ou  plano juntar
 //        -> {"t":plano,"g":[[de,para,categoria,[[linha,item,qtd,refino,índice do cliente],...]],...],"sem":n,"cheio":n}
 // Executar a prévia: pacote do lote (lote.cpp, FLAG_PLAN) com as linhas desmarcadas.
@@ -17,12 +20,14 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <sstream>
 #include <tuple>
 #include <unordered_map>
 
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
+#include <common/utilities.hpp>
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
@@ -31,6 +36,9 @@
 #include "../storage.hpp"
 
 namespace inventario {
+
+std::string casas_ultima;
+
 namespace {
 
 constexpr int32 MAX_PAGE = 20;
@@ -46,6 +54,7 @@ int32 last_token = 0;
 
 void reply(const int32 fd, const std::string& req, const std::string& payload) {
 	if (fd == 0) {
+		casas_ultima = payload;
 		ShowInfo("kafraui: %s\n", payload.c_str());
 		return;
 	}
@@ -148,6 +157,42 @@ bool is_gear(t_itemid id) {
 	return d->type == IT_ARMOR || d->type == IT_WEAPON || d->type == IT_SHADOWGEAR;
 }
 
+/// Por que o item mora onde mora (ordem de homes_of).
+enum Por : int32 { POR_NADA, POR_FIXADO, POR_NOME, POR_CATEGORIA, POR_TEM };
+
+/// Páginas onde o item pode morar, na ordem de preferência, só entre as que `ok` aceita.
+std::vector<int32> homes_of(const Casas& casas, t_itemid id, const std::function<bool(int32)>& ok, Por* why = nullptr) {
+	std::vector<int32> out;
+	auto add = [&](int32 page) {
+		if (ok(page) && std::find(out.begin(), out.end(), page) == out.end())
+			out.push_back(page);
+	};
+	auto found = [&](Por p) {
+		if (why)
+			*why = out.empty() ? POR_NADA : p;
+		return !out.empty();
+	};
+	if (auto pin = casas.pins.find(id); pin != casas.pins.end())
+		add(pin->second);
+	if (found(POR_FIXADO))
+		return out;
+	// nome do equipamento, senão a categoria
+	if (is_gear(id)) {
+		const std::string name = lower(itemdb_search(id)->ename);
+		for (const auto& [page, c] : casas.pages)
+			if (!c.name.empty() && name.find(c.name) != std::string::npos)
+				add(page);
+	}
+	if (found(POR_NOME))
+		return out;
+	const uint32 bit = 1u << casa_categoria(id);
+	for (const auto& [page, c] : casas.pages)
+		if (c.cats & bit)
+			add(page);
+	found(POR_CATEGORIA);
+	return out;
+}
+
 /// Escolhe a casa de cada item e controla as vagas.
 class Chooser {
 public:
@@ -162,29 +207,7 @@ public:
 
 	/// Páginas onde o item pode morar, na ordem de preferência.
 	std::vector<int32> homes(const item& it) const {
-		std::vector<int32> out;
-		auto add = [&](int32 page) {
-			if (free_.count(page) && std::find(out.begin(), out.end(), page) == out.end())
-				out.push_back(page);
-		};
-		if (auto pin = casas_.pins.find(it.nameid); pin != casas_.pins.end())
-			add(pin->second);
-		if (!out.empty())
-			return out;
-		// nome do equipamento, senão a categoria
-		if (is_gear(it.nameid)) {
-			const std::string name = lower(itemdb_search(it.nameid)->ename);
-			for (const auto& [page, c] : casas_.pages)
-				if (!c.name.empty() && name.find(c.name) != std::string::npos)
-					add(page);
-		}
-		if (out.empty()) {
-			const uint32 bit = 1u << casa_categoria(it.nameid);
-			for (const auto& [page, c] : casas_.pages)
-				if (c.cats & bit)
-					add(page);
-		}
-		return out;
+		return homes_of(casas_, it.nameid, [this](int32 page) { return free_.count(page) > 0; });
 	}
 
 	/// Reserva lugar na primeira casa com espaço; 0 = nenhuma.
@@ -268,6 +291,96 @@ std::string conteudo_json(const Depositos& stores) {
 		out += (out.empty() ? "[" : ",[") + std::to_string(page) + "," + std::to_string(total) + ",[" + counts + "],\"" + to_hex(word.substr(0, MAX_NAME)) + "\"," + std::to_string(best) + "]";
 	}
 	return "ok|{\"c\":[" + out + "]}";
+}
+
+/// Quanto do item e quantas vagas em cada depósito. Sem a Kafra aberta: o principal e a página extra em
+/// memória vêm de lá; as outras, do banco (o servidor grava a página a cada mudança).
+struct Onde {
+	int32 qtd = 0, livre = 0;
+};
+std::map<int32, Onde> onde_contar(map_session_data* sd, t_itemid id) {
+	std::map<int32, Onde> out;
+	auto from_memory = [id](const s_storage& st, Onde& o) {
+		const int32 max = std::min<int32>(st.max_amount, MAX_STORAGE);
+		int32 used = 0;
+		for (int32 i = 0; i < max; ++i)
+			if (const item& it = st.u.items_storage[i]; it.nameid) {
+				used++;
+				if (it.nameid == id)
+					o.qtd += it.amount;
+			}
+		o.livre = std::max(0, max - used);
+	};
+	const std::string aid = std::to_string(sd->status.account_id), nid = std::to_string(id);
+	for (int32 page = 1; page <= MAX_PAGE; ++page) {
+		if (!valid_page(page))
+			continue;
+		const uint8 sid = static_cast<uint8>(page - 1);
+		if (page == 1) {
+			from_memory(sd->storage, out[page]);
+			continue;
+		}
+		if (sd->premiumStorage.stor_id == sid && sd->premiumStorage.max_amount > 0) {
+			from_memory(sd->premiumStorage, out[page]);
+			continue;
+		}
+		const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(sid));
+		if (!table || !query("SELECT COUNT(*), COALESCE(SUM(CASE WHEN `nameid` = " + nid + " THEN `amount` ELSE 0 END), 0) FROM `"
+				+ std::string(table->table) + "` WHERE `account_id` = " + aid))
+			continue;
+		Onde& o = out[page];
+		if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			char* d = nullptr;
+			Sql_GetData(mmysql_handle, 0, &d, nullptr);
+			const int32 used = d ? std::atoi(d) : 0;
+			Sql_GetData(mmysql_handle, 1, &d, nullptr);
+			o.qtd = d ? std::atoi(d) : 0;
+			o.livre = std::max(0, std::min<int32>(table->max_num, MAX_STORAGE) - used);
+		}
+		Sql_FreeResult(mmysql_handle);
+	}
+	return out;
+}
+
+/// Depósito sugerido para guardar o item (#359): a mesma ordem do Organizar; sem casa, onde já tem mais.
+std::string onde_json(map_session_data* sd, const Casas& casas, t_itemid id) {
+	const std::map<int32, Onde> where = onde_contar(sd, id);
+	Por why = POR_NADA;
+	const std::vector<int32> homes = homes_of(casas, id, [&](int32 page) { return where.count(page) > 0; }, &why);
+	const bool stack = itemdb_isstackable2(itemdb_search(id));
+	int32 best = 0;
+	bool full = false;
+	for (const int32 page : homes)
+		if ((stack && where.at(page).qtd > 0) || where.at(page).livre > 0) {
+			best = page;
+			break;
+		}
+	if (best == 0 && !homes.empty()) {
+		best = homes.front();
+		full = true;
+	}
+	if (best == 0) {
+		int32 most = 0;
+		for (const auto& [page, o] : where)
+			if (o.qtd > most) {
+				most = o.qtd;
+				best = page;
+			}
+		if (best)
+			why = POR_TEM;
+	}
+	std::string name;
+	if (why == POR_NOME)
+		if (auto c = casas.pages.find(best); c != casas.pages.end())
+			name = c->second.name;
+	std::string h, t;
+	for (const int32 page : homes)
+		h += (h.empty() ? "" : ",") + std::to_string(page);
+	for (const auto& [page, o] : where)
+		t += (t.empty() ? "[" : ",[") + std::to_string(page) + "," + std::to_string(o.qtd) + "," + std::to_string(o.livre) + "]";
+	return "ok|{\"s\":" + std::to_string(best) + ",\"r\":" + std::to_string(static_cast<int32>(why)) + ",\"c\":"
+		+ std::to_string(static_cast<int32>(casa_categoria(id))) + ",\"n\":\"" + to_hex(name) + "\",\"cheio\":" + (full ? "1" : "0")
+		+ ",\"h\":[" + h + "],\"t\":[" + t + "]}";
 }
 
 }  // namespace
@@ -473,6 +586,15 @@ int32 casas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		});
 		if (why)
 			reply(fd, req, std::string("err|") + why);
+		return 0;
+	} else if (verb == "onde") {
+		uint32 id = 0;
+		in >> id;
+		if (!in || !item_db.exists(id)) {
+			reply(fd, req, "err|Item inválido.");
+			return 0;
+		}
+		reply(fd, req, onde_json(sd, casas, static_cast<t_itemid>(id)));
 		return 0;
 	} else if (verb != "casas") {
 		reply(fd, req, "err|Pedido desconhecido.");

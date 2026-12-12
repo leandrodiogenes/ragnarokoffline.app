@@ -26,3 +26,42 @@
 #AutoStoreWindow.st-dragging .st-dropzone { display: flex; }
 #AutoStoreWindow.st-over .st-dropzone { background: #2a2416d9; border-color: #ffe39a; border-style: solid; }
 #AutoStoreWindow.st-over .st-dropzone div { border-color: #ffe39a; transform: scale(1.04); }
+
+/* ---- Depósito sugerido no editor (#359) ---- */
+#AutoStoreWindow .st-ed-sugg {
+	display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 5px;
+	background: #2a2416; border: 1px solid #6e5c39; color: #d8d1c2; font-size: 11.5px;
+}
+#AutoStoreWindow .st-ed-sugg[hidden], #AutoStoreWindow .st-ed-pinbox[hidden] { display: none; }
+#AutoStoreWindow .st-ed-star { flex: none; color: #ffe3a3; font-weight: bold; }
+#AutoStoreWindow .st-ed-why { flex: 1; min-width: 0; line-height: 1.4; }
+#AutoStoreWindow .st-ed-use { flex: none; }
+#AutoStoreWindow .st-ed-pinbox { white-space: normal; font-size: 11.5px; color: #ffe3a3; }
+
+/* ---- Abas de categoria e escolha do armazém (#378) ---- */
+#AutoStoreWindow .st-cats { flex: none; display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 0 2px; }
+#AutoStoreWindow .st-cat {
+	height: 24px; padding: 0 9px; border: 1px solid #3a3d44; border-radius: 5px 5px 0 0; background: #23272e;
+	color: #cfc6b4; font: bold 11.5px Arial, sans-serif; cursor: pointer;
+}
+#AutoStoreWindow .st-cat em { font-style: normal; font-weight: normal; color: #8f877a; margin-left: 5px; }
+#AutoStoreWindow .st-cat:hover { background: #2d323a; }
+#AutoStoreWindow .st-cat.on { background: #3a3326; border-color: #c9a35a; color: #ffe3a3; }
+#AutoStoreWindow .st-cat.none:not(.on) { opacity: .45; }
+#AutoStoreWindow .st-storpick { display: flex; align-items: center; gap: 6px; color: #9d9583; font-size: 11px; white-space: nowrap; }
+#AutoStoreWindow .st-storpick select {
+	height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4;
+	font: bold 12px Arial, sans-serif; outline: none;
+}
+#AutoStoreWindow .st-storpick select:focus { border-color: #c9a35a; }
+#AutoStoreWindow .st-sort { flex: none; display: flex; align-items: center; }
+
+/* ---- Marcar itens e regra em lote (#385) ---- */
+#AutoStoreWindow .st-list .aw-row.pick { grid-template-columns: 24px 36px minmax(0, 1fr) auto; cursor: pointer; }
+#AutoStoreWindow .st-pickbox { display: flex; align-items: center; justify-content: center; }
+#AutoStoreWindow .st-pickbox input { width: 17px; height: 17px; margin: 0; accent-color: #c9a35a; pointer-events: none; }
+#AutoStoreWindow .st-list .aw-row.pick.on { background: #2a2416; box-shadow: inset 3px 0 #c9a35a; }
+#AutoStoreWindow .st-batch { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 0; color: #b9b09e; font-size: 11.5px; }
+#AutoStoreWindow .st-batch .st-b-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#AutoStoreWindow .st-batch b { color: #ffe3a3; }
+#AutoStoreWindow .st-batch .aw-btn:disabled { opacity: .45; cursor: default; }

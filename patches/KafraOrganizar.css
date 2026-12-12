@@ -33,13 +33,14 @@
 	background: linear-gradient(135deg, transparent 50%, #8e9ab3 50%, #8e9ab3 58%, transparent 58%, transparent 70%, #8e9ab3 70%, #8e9ab3 78%, transparent 78%); }
 /* prévia */
 .ko-g { margin-bottom: 6px; border: 1px solid #d3dae6; border-radius: 6px; overflow: hidden; }
-.ko-gh { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #f3f6fb; }
+.ko-gh { display: flex; align-items: center; gap: 8px; padding: 7px 8px; background: #f3f6fb; cursor: pointer; user-select: none; }
 .ko-gh:hover { background: #e9f0fb; }
 .ko-gh .way { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ko-gh .cat { color: #5d6880; white-space: nowrap; }
 .ko-gh .n { margin-left: auto; color: #2f66c8; font-weight: bold; white-space: nowrap; }
-.ko-gh .ar { width: 12px; color: #8a93a6; }
-.ko-gh input { margin: 0; }
+.ko-gh .ar { flex: none; width: 26px; height: 26px; margin: -4px 0; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: #6f7a90; font-size: 14px; }
+.ko-gh .ar:hover { background: #d6e0f1; color: #2f66c8; }
+.ko-gh input { flex: none; margin: 0; width: 18px; height: 18px; cursor: pointer; }
 .ko-g.off .way, .ko-g.off .n { opacity: .5; }
 .ko-items { display: grid; grid-template-columns: repeat(auto-fill, 40px); gap: 2px; padding: 6px 8px; border-top: 1px solid #e3e8f0; }
 .ko-items .islot.off { opacity: .28; filter: grayscale(1); }

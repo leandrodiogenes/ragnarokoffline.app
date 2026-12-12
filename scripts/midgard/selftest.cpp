@@ -1600,6 +1600,13 @@ void midgard_selftest() {
 		casas_ui(0, sd, "2 fixar 1 909,910");
 		casas_ui(0, sd, "3 fixar 1 911,999999999");
 		casas_ui(0, sd, "4 casas");
+		// #359: depósito sugerido (909 fixado no 1; 912 é etc com preço, a casa do 1)
+		casas_ui(0, sd, "5 onde 909");
+		const bool onde_fixado = casas_ultima.find("\"s\":1,\"r\":1,") != std::string::npos;
+		casas_ui(0, sd, "6 onde 912");
+		const bool onde_categoria = casas_ultima.find("\"s\":1,\"r\":3,") != std::string::npos && casas_ultima.find("\"h\":[1]") != std::string::npos;
+		casas_ui(0, sd, "7 onde 999999999");
+		check("casas: onde sugere fixado > categoria e recusa item inexistente", onde_fixado && onde_categoria && casas_ultima.rfind("err|", 0) == 0);
 		sd->state.active = active;
 		int32 homes = 0, pins = 0;
 		char* d = nullptr;

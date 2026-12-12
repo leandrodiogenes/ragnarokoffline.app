@@ -11,11 +11,16 @@
  * A AutoStoreWindow monta o conteúdo (mountStorePane) e o ciclo de 8 s dela chama storeTick().
  */
 import Client from 'Core/Client.js';
+import Preferences from 'Core/Preferences.js';
+import Session from 'Engine/SessionStorage.js';
 import DB from 'DB/DBManager.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import { CASA_NOMES } from 'UI/Components/KafraOrganizar/KafraOrganizar.js';
+import { CATEGORIES, categoryOf } from 'UI/Components/ItemCategory/ItemCategory.js';
+import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 
 const CMD = 'autostore';
 const SCOPE = { 0: 'Global', 1: 'Conta', 2: 'Personagem' };
@@ -28,13 +33,31 @@ let busy = false;
 let loaded = false;
 let enabled = false, kafra = false, nearKafra = false;
 let storUsed = 0, storMax = 0;
-let editor = null;         // { id, rule }
+let editor = null;         // { id, fresh, touched, hint } — hint = sugestão do servidor (#359)
 const rules = new Map();   // id -> { id, trigger, keep, active, mode, scope, rmin }
 const ignores = new Set();
-let bag = [];              // [{ id, n }]
-let stor = [];             // [{ id, n }]
+let bag = [];              // [{ id, n, type }] na ordem da mochila
+let stor = [];             // [{ id, n }] do armazém escolhido (storPage)
+let storPage = 1;          // página da Kafra mostrada na aba Armazém (#378)
+const cat = { inv: '', stor: '' };  // aba de categoria de cada lista ('' = Todos)
+const picked = new Set();  // itens marcados para a regra em lote (#385); vale entre listas e abas
+let shown = [];            // itens marcáveis na lista desenhada agora ("Marcar todos")
 
 const $ = s => box?.querySelector(s);
+
+// Último "Aplicar em" escolhido (#384): regra nova já vem com ele. localStorage, por conta.
+const uiPrefs = Preferences.get('AutoStorePane', { scope: {} }, 1.0);
+if (!uiPrefs.scope || typeof uiPrefs.scope !== 'object') uiPrefs.scope = {};
+const validScope = v => [0, 1, 2].includes(Number(v));
+const lastScope = () => {
+	const v = uiPrefs.scope[Number(Session.AID) || 0];
+	return validScope(v) ? Number(v) : 2;
+};
+function rememberScope(v) {
+	if (!validScope(v)) return;
+	uiPrefs.scope[Number(Session.AID) || 0] = Number(v);
+	uiPrefs.save?.();
+}
 
 // Paginas da Kafra (StoragePages.js, no client): ordem/nomes das paginas visiveis. Pagina 1 =
 // armazem principal; o servidor transborda o Guardar para as paginas seguintes dessa ordem.
@@ -105,9 +128,21 @@ function request(line, timeout = 9000) {
 }
 
 const parseItems = body => body.split(',').filter(Boolean).map(e => {
-	const [id, n] = e.split(':').map(Number);
-	return { id, n };
+	const [id, n, type] = e.split(':').map(Number);
+	return { id, n, type };
 }).filter(x => x.id > 0);
+
+// Ordenar (#383): o seletor do ItemGrid, o mesmo da Mochila/Kafra, lembrado por lista + aba (+ armazém).
+const SORT = 'as';
+const itemOf = x => ({ ITID: x.id, count: x.n, type: x.type, IsIdentified: 1 });
+ItemGrid.register(SORT, {
+	label: 'Auto Store',
+	theme: 'dark',
+	sortByKey: true,
+	host: () => box,
+	refresh: () => draw(),
+	groupKey: () => (src === 'stor' ? `as:st:${storPage}:${cat.stor || 'all'}` : `as:inv:${cat.inv || 'all'}`),
+});
 
 async function sync() {
 	await syncPages().catch(() => {});
@@ -124,11 +159,21 @@ async function sync() {
 	ignores.clear();
 	for (const x of (await request('ignores')).split(',')) if (Number(x) > 0) ignores.add(Number(x));
 	bag = parseItems(await request('inventory'));
-	const s = (await request('storage')).split('|');
+	await loadStorage();
+	loaded = true;
+}
+
+async function loadStorage() {
+	let body;
+	try { body = await request(`storage ${storPage}`); } catch (e) {
+		if (storPage === 1) throw e;
+		storPage = 1;  // a página sumiu da Kafra: volta para a principal
+		body = await request('storage 1');
+	}
+	const s = body.split('|');
 	storUsed = Number(s[0]) || 0;
 	storMax = Number(s[1]) || 0;
 	stor = parseItems(s[2] || '');
-	loaded = true;
 }
 
 function setEnabled(on) {
@@ -169,6 +214,117 @@ export async function runNow() {
 }
 
 // ---------------------------------------------------------------------------
+// Depósito sugerido (#359): @kafraui onde <item> — a mesma ordem do Organizar da Kafra
+// (Sempre guardar em > casa por nome > casa por categoria) e, sem casa, onde já tem mais.
+// ---------------------------------------------------------------------------
+const POR = { FIXADO: 1, NOME: 2, CATEGORIA: 3, TEM: 4 };
+const fromHex = h => decodeURIComponent(String(h || '').replace(/../g, '%$&'));
+
+async function askKafra(line) {
+	const ask = getAsk();
+	if (!ask) throw new Error('Servidor indisponível.');
+	const text = String(await ask('kafraui', line, 9000)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw new Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1));
+}
+
+async function loadHint(id) {
+	let d;
+	try { d = await askKafra(`onde ${id}`); } catch (_e) { return; }  // sem sugestão: o editor segue igual
+	if (editor?.id !== id) return;
+	editor.hint = { s: d.s, r: d.r, cat: d.c, name: fromHex(d.n), full: d.cheio === 1, homes: d.h || [], at: new Map((d.t || []).map(([pg, n, free]) => [pg, { n, free }])) };
+	fillPages();
+	if (editor.fresh && !editor.touched) pickSuggested();
+	drawEditor();
+}
+
+/** Página que a sugestão indica para o modo: Guardar = a casa; Repor = onde há mais do item. */
+function suggestedPage(mode) {
+	const h = editor?.hint;
+	if (!h) return 0;
+	if (mode !== 1) return h.s;
+	let best = 0, most = 0;
+	for (const [pg, x] of h.at) if (x.n > most) { most = x.n; best = pg; }
+	return best;
+}
+
+function pickSuggested() {
+	const pg = suggestedPage(Number($('.st-mode').value));
+	if (pg) $('.st-page').value = String(pg);
+}
+
+function fillPages() {
+	const pages = storagePages();
+	const sel = $('.st-page');
+	const keep = sel.value || String(editor?.want || 1);
+	const h = editor?.hint;
+	const mode = Number($('.st-mode').value);
+	const star = suggestedPage(mode);
+	const opts = [...new Set([...pages.list, ...(keep === 'auto' ? [] : [Number(keep)]), ...(star ? [star] : [])])].map(n => {
+		const x = h?.at.get(n);
+		const extra = [n === star ? '★ sugerido' : '', x?.n ? `tem ${fmt(x.n)}` : ''].filter(Boolean).join(' · ');
+		const o = el('option', '', `${n} · ${pages.name(n)}${extra ? `  (${extra})` : ''}`);
+		o.value = String(n);
+		return o;
+	});
+	if (editor?.batch) {   // lote: cada item no seu depósito (#359)
+		const o = el('option', '', mode === 1 ? '★ Onde há mais de cada item' : '★ Casa de cada item');
+		o.value = 'auto';
+		opts.unshift(o);
+	}
+	sel.replaceChildren(...opts);
+	sel.value = keep;
+}
+
+function whyText(h, mode) {
+	const at = pg => h.at.get(pg) || { n: 0, free: 0 };
+	if (mode === 1) {
+		const pg = suggestedPage(1);
+		return pg ? `${storagePages().name(pg)}: é onde há mais (${fmt(at(pg).n)}); o Repor começa por ele.` : 'Nenhum depósito tem este item agora.';
+	}
+	const name = storagePages().name(h.s);
+	const why = h.r === POR.FIXADO ? 'você fixou este item lá (Sempre guardar em)'
+		: h.r === POR.NOME ? `casa do conjunto "${h.name}"`
+		: h.r === POR.CATEGORIA ? `casa de ${CASA_NOMES[h.cat] || 'outra categoria'}`
+		: h.r === POR.TEM ? `o item não tem casa e é onde já há mais (${fmt(at(h.s).n)})` : '';
+	if (!h.s) return `Sem sugestão: o item não tem casa (${CASA_NOMES[h.cat] || '?'}) e não está em nenhum depósito.`;
+	const info = h.r === POR.TEM ? '' : ` · tem ${fmt(at(h.s).n)} lá`;
+	return `${name}: ${why}${info} · ${fmt(at(h.s).free)} vagas${h.full ? ' · cheio: vai para os depósitos seguintes' : ''}.`;
+}
+
+/** Linha da sugestão e a caixinha de fixar, abaixo dos campos. */
+function drawHint() {
+	const box = $('.st-ed-sugg'), pin = $('.st-ed-pinbox');
+	if (editor?.batch) {
+		pin.hidden = true;
+		box.hidden = $('.st-page').value !== 'auto';
+		$('.st-ed-use').hidden = true;
+		$('.st-ed-why').textContent = Number($('.st-mode').value) === 1
+			? 'Cada item repõe começando pelo depósito onde há mais dele.'
+			: 'Cada item vai para a casa dele (Sempre guardar em, conjunto ou categoria); sem casa, para onde já tem mais; sem nada, Storage 1.';
+		return;
+	}
+	const h = editor?.hint;
+	if (!h) { box.hidden = true; pin.hidden = true; return; }
+	const mode = Number($('.st-mode').value), chosen = Number($('.st-page').value) || 1;
+	const best = suggestedPage(mode);
+	box.hidden = false;
+	$('.st-ed-why').textContent = whyText(h, mode);
+	const use = $('.st-ed-use');
+	use.hidden = !best || best === chosen;
+	use.textContent = `Usar ${storagePages().name(best)}`;
+	// Guardar fora da casa: sem fixar, o Organizar da Kafra leva o item de volta para a casa.
+	const conflict = mode !== 1 && h.homes.length > 0 && !h.homes.includes(chosen);
+	pin.hidden = !conflict;
+	if (conflict) {
+		const back = storagePages().name(h.homes[0]);
+		$('.st-ed-pintext').textContent = h.r === POR.FIXADO
+			? `Mudar o "Sempre guardar em" deste item para ${storagePages().name(chosen)} (hoje: ${back})`
+			: `Fixar o item em ${storagePages().name(chosen)} (senão o Organizar da Kafra leva de volta para ${back})`;
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Desenho
 // ---------------------------------------------------------------------------
 function ruleText(r) {
@@ -179,8 +335,27 @@ function ruleText(r) {
 }
 const MODE_TAG = ['GUARDAR', 'REPOR', 'GUARDAR E REPOR'];
 
-function itemRow(id, sub, actions, tag) {
+function itemRow(id, sub, actions, tag, pickable = false) {
 	const row = el('div', 'aw-row st-row');
+	if (pickable) {
+		// a linha inteira marca (a caixinha é só o desenho); botões e menu do item seguem normais
+		shown.push(id);
+		const mark = el('span', 'st-pickbox');
+		const check = el('input');
+		check.type = 'checkbox';
+		check.tabIndex = -1;
+		mark.append(check);
+		row.append(mark);
+		row.classList.add('pick');
+		const paint = () => { check.checked = picked.has(id); row.classList.toggle('on', check.checked); };
+		paint();
+		row.addEventListener('click', e => {
+			if (e.target.closest('button')) return;
+			if (picked.has(id)) picked.delete(id); else picked.add(id);
+			paint();
+			drawBatch();
+		});
+	}
 	const ic = el('span', 'aw-icon');
 	ic.append(icon(id));
 	const info = el('div', 'aw-info');
@@ -209,7 +384,8 @@ function draw() {
 	$('.st-enabled').checked = enabled;
 	$('.st-kafra').checked = kafra;
 	$('.st-kafrainfo').textContent = kafra ? (nearKafra ? 'Perto de uma Kafra: guarda e repõe.' : 'Longe de uma Kafra: espera chegar perto de uma.') : 'Guarda e repõe de qualquer lugar.';
-	$('.st-storinfo').textContent = storMax ? `Armazém ${fmt(storUsed)}/${fmt(storMax)}` : '';
+	$('.st-storinfo').textContent = storMax ? `${storagePages().name(storPage)} ${fmt(storUsed)}/${fmt(storMax)}` : '';
+	drawStorPick();
 	$('.st-n-rules').textContent = String(rules.size);
 	$('.st-n-ign').textContent = String(ignores.size);
 	box.querySelectorAll('.st-src').forEach(b => b.classList.toggle('on', b.dataset.src === src));
@@ -217,6 +393,7 @@ function draw() {
 	const match = id => !q || nameOf(id).toLowerCase().includes(q) || String(id) === q.replace(/^#/, '');
 	const list = $('.st-list');
 	list.replaceChildren();
+	shown = [];
 
 	if (src === 'rules') {
 		const rows = [...rules.values()].filter(r => match(r.id)).sort((a, b) => a.mode - b.mode || nameOf(a.id).localeCompare(nameOf(b.id)));
@@ -227,70 +404,189 @@ function draw() {
 				button(r.active ? 'Pausar' : 'Ativar', '', () => saveRule({ ...r, active: !r.active }), r.active ? 'Pausar a regra' : 'Ativar a regra'),
 				button('Editar', '', () => openEditor(r.id)),
 				button('×', 'danger', () => removeRule(r.id), 'Apagar a regra')
-			], tag);
+			], tag, true);
 			if (!r.active) row.classList.add('off');
 			list.append(row);
 		}
 	} else if (src === 'inv' || src === 'stor') {
-		const items = (src === 'inv' ? bag : stor).filter(x => match(x.id) && !ignores.has(x.id));
-		if (!items.length) list.append(el('div', 'aw-empty', src === 'inv' ? 'Nada na mochila (fora o que está equipado).' : 'O armazém está vazio.'));
-		for (const x of items.sort((a, b) => nameOf(a.id).localeCompare(nameOf(b.id)))) {
+		const all = (src === 'inv' ? bag : stor).filter(x => match(x.id) && !ignores.has(x.id));
+		const items = drawCats(all);
+		ItemGrid.syncControls(SORT);
+		const where = src === 'inv' ? 'na mochila' : `em ${storagePages().name(storPage)}`;
+		if (!items.length) list.append(el('div', 'aw-empty', all.length ? 'Nada nesta categoria.'
+			: src === 'inv' ? 'Nada na mochila (fora o que está equipado).' : `${storagePages().name(storPage)} está vazio.`));
+		for (const x of ItemGrid.sortList(items, ItemGrid.sortMode(SORT), itemOf)) {
 			const r = rules.get(x.id);
-			list.append(itemRow(x.id, `${fmt(x.n)} ${src === 'inv' ? 'na mochila' : 'no armazém'}${r ? ` · ${ruleText(r)}` : ''}`, [
+			list.append(itemRow(x.id, `${fmt(x.n)} ${where}${r ? ` · ${ruleText(r)}` : ''}`, [
 				button(r ? 'Editar regra' : '+ Regra', r ? '' : 'gold', () => openEditor(x.id, src === 'stor' ? 1 : 0)),
 				button('Ignorar', '', () => setIgnore(x.id, true), 'Esconder este item das listas')
-			]));
+			], null, true));
 		}
 	} else if (src === 'catalog') {
 		if (q.length < 2) list.append(el('div', 'aw-empty', 'Digite o nome (ou #id) de qualquer item do jogo.'));
 		else for (const it of searchItems(q.replace(/^#/, ''), 60)) {
 			const r = rules.get(it.id);
-			list.append(itemRow(it.id, r ? ruleText(r) : `#${it.id}`, [button(r ? 'Editar regra' : '+ Regra', r ? '' : 'gold', () => openEditor(it.id, 0))]));
+			list.append(itemRow(it.id, r ? ruleText(r) : `#${it.id}`, [button(r ? 'Editar regra' : '+ Regra', r ? '' : 'gold', () => openEditor(it.id, 0))], null, true));
 		}
 	} else {
 		const items = [...ignores].filter(match);
 		if (!items.length) list.append(el('div', 'aw-empty', 'Nenhum item ignorado.'));
 		for (const id of items) list.append(itemRow(id, 'Escondido das listas de Mochila e Armazém', [button('Voltar a mostrar', '', () => setIgnore(id, false))]));
 	}
+	if (src !== 'inv' && src !== 'stor') $('.st-cats').hidden = true;
+	$('.st-sort').hidden = src !== 'inv' && src !== 'stor';
+	drawBatch();
 	drawEditor();
+}
+
+/** Barra do lote (#385): marcar/desmarcar todos e criar a regra para os marcados. */
+function drawBatch() {
+	const bar = $('.st-batch');
+	bar.hidden = src === 'ignored' || (!shown.length && !picked.size);
+	if (bar.hidden) return;
+	const over = [...picked].filter(id => rules.has(id)).length;
+	const info = el('span', 'st-b-info');
+	if (picked.size) {
+		info.append(el('b', '', `${fmt(picked.size)} ${picked.size === 1 ? 'marcado' : 'marcados'}`));
+		if (over) info.append(` · ${fmt(over)} já ${over === 1 ? 'tem regra (será substituída)' : 'têm regra (serão substituídas)'}`);
+	} else {
+		info.append('Clique nos itens para marcar e criar a mesma regra para todos.');
+	}
+	const go = button(picked.size ? `Regra para os marcados (${fmt(picked.size)})` : 'Regra para os marcados', 'gold', openBatch,
+		'Abre o editor uma vez e salva a mesma regra para cada item marcado');
+	go.disabled = !picked.size;
+	bar.replaceChildren(
+		button('Marcar todos', '', () => { for (const id of shown) picked.add(id); draw(); }, 'Marca todos os itens desta lista (com a busca e a aba de agora)'),
+		button('Desmarcar todos', '', () => { picked.clear(); draw(); }, 'Desmarca tudo, em todas as listas'),
+		info, el('span', 'aw-grow'), go);
+}
+
+/** Editor para todos os marcados: mesma regra; a página pode ser a casa de cada item. */
+function openBatch() {
+	if (!picked.size) return;
+	const ids = [...picked];
+	const first = rules.get(ids.find(id => rules.has(id)));
+	const r = src === 'rules' ? first : null;
+	const mode = r ? r.mode : (src === 'stor' ? 1 : 0);
+	editor = { batch: true, ids, fresh: true, touched: false, hint: null, want: r ? String(r.page || 1) : 'auto' };
+	$('.st-mode').value = String(mode);
+	$('.st-trigger').value = String(r ? r.trigger : (mode === 1 ? 50 : 0));
+	$('.st-keep').value = String(r ? r.keep : 0);
+	$('.st-rmin').value = String(r?.rmin || (r ? Math.max(1, Math.floor(r.keep / 2)) : 1));
+	$('.st-scope').value = String(r ? r.scope : lastScope());
+	$('.st-page').value = '';
+	fillPages();
+	$('.st-active').checked = r ? r.active : true;
+	drawEditor();
+	$('.st-trigger').focus();
+}
+
+/** Página da "casa de cada item" (#359): Guardar = casa (ou onde tem mais); Repor = onde tem mais. */
+async function autoPage(id, mode) {
+	try {
+		const d = await askKafra(`onde ${id}`);
+		if (mode !== 1) return d.s || 1;
+		let best = 1, most = 0;
+		for (const [pg, n] of d.t || []) if (n > most) { most = n; best = pg; }
+		return best;
+	} catch (_e) {
+		return 1;
+	}
+}
+
+/** Abas de categoria da Mochila/Kafra (ItemCategory) sobre a lista; devolve só os da aba escolhida. */
+function drawCats(items) {
+	const bar = $('.st-cats');
+	const count = new Map();
+	const of = new Map(items.map(x => [x.id, categoryOf(x.id)]));
+	for (const c of of.values()) count.set(c, (count.get(c) || 0) + 1);
+	const tabs = [{ id: '', label: 'Todos' }, ...CATEGORIES];
+	bar.hidden = false;
+	bar.replaceChildren(...tabs.map(t => {
+		const n = t.id ? count.get(t.id) || 0 : items.length;
+		const b = el('button', `st-cat${cat[src] === t.id ? ' on' : ''}${n ? '' : ' none'}`);
+		b.append(t.label, el('em', '', String(n)));
+		b.addEventListener('click', () => { cat[src] = t.id; $('.st-list').scrollTop = 0; draw(); });
+		return b;
+	}));
+	return cat[src] ? items.filter(x => of.get(x.id) === cat[src]) : items;
+}
+
+/** Seletor do armazém (aba Armazém): as páginas da barra lateral da Kafra. */
+function drawStorPick() {
+	const pick = $('.st-storpick');
+	pick.hidden = src !== 'stor';
+	if (pick.hidden) return;
+	const pages = storagePages();
+	const sel = $('.st-storsel');
+	const want = String(storPage);
+	if (sel.dataset.sig !== `${pages.list.join(',')}|${want}`) {
+		sel.replaceChildren(...[...new Set([...pages.list, storPage])].map(n => {
+			const o = el('option', '', `${n} · ${pages.name(n)}`);
+			o.value = String(n);
+			return o;
+		}));
+		sel.dataset.sig = `${pages.list.join(',')}|${want}`;
+	}
+	sel.value = want;
+}
+
+async function chooseStorage(page) {
+	if (busy || page === storPage) return;
+	busy = true;
+	const before = storPage;
+	storPage = page;
+	status(`Lendo ${storagePages().name(page)}…`);
+	try {
+		await loadStorage();
+		status('');
+	} catch (e) {
+		storPage = before;
+		status(e.message, 'error');
+	} finally {
+		busy = false;
+		draw();
+	}
 }
 
 function drawEditor() {
 	const ed = $('.st-editor');
 	ed.hidden = !editor;
 	if (!editor) return;
-	const id = editor.id;
-	$('.st-ed-name').textContent = nameOf(id);
-	const have = bag.find(x => x.id === id)?.n || 0, inStor = stor.find(x => x.id === id)?.n || 0;
-	$('.st-ed-sub').textContent = `#${id} · ${fmt(have)} na mochila · ${fmt(inStor)} no armazém`;
+	const id = editor.batch ? editor.ids[0] : editor.id;
+	if (editor.batch) {
+		const over = editor.ids.filter(x => rules.has(x)).length;
+		$('.st-ed-name').textContent = `Regra para ${fmt(editor.ids.length)} ${editor.ids.length === 1 ? 'item' : 'itens'}`;
+		$('.st-ed-sub').textContent = over ? `${fmt(over)} já ${over === 1 ? 'tem regra: ela será substituída' : 'têm regra: elas serão substituídas'}` : 'Nenhum deles tem regra ainda.';
+	} else {
+		$('.st-ed-name').textContent = nameOf(id);
+		const have = bag.find(x => x.id === id)?.n || 0, inStor = stor.find(x => x.id === id)?.n || 0;
+		$('.st-ed-sub').textContent = `#${id} · ${fmt(have)} na mochila · ${fmt(inStor)} em ${storagePages().name(storPage)}`;
+	}
 	const ic = $('.st-ed-icon');
 	ic.replaceChildren(icon(id));
 	const mode = Number($('.st-mode').value);
 	$('.st-l-trigger').firstChild.textContent = mode === 1 ? 'Repor até (na mochila)' : 'Guardar quando tiver mais que';
 	$('.st-l-keep').hidden = mode === 1;
 	$('.st-l-rmin').hidden = mode !== 2;
+	drawHint();
 }
 
 function openEditor(id, mode = 0) {
 	const r = rules.get(id);
-	editor = { id };
+	editor = { id, fresh: !r, touched: false, hint: null, want: r ? (r.page || 1) : 1 };
 	$('.st-mode').value = String(r ? r.mode : mode);
 	$('.st-trigger').value = String(r ? r.trigger : (mode === 1 ? 50 : 0));
 	$('.st-keep').value = String(r ? r.keep : 0);
 	$('.st-rmin').value = String(r?.rmin || (r ? Math.max(1, Math.floor(r.keep / 2)) : 1));
-	$('.st-scope').value = String(r ? r.scope : 2);
-	const pages = storagePages();
-	const pageSel = $('.st-page');
-	const want = r ? (r.page || 1) : 1;
-	pageSel.replaceChildren(...[...new Set([...pages.list, want])].map(n => {
-		const o = el('option', '', `${n} · ${pages.name(n)}`);
-		o.value = String(n);
-		return o;
-	}));
-	pageSel.value = String(want);
+	$('.st-scope').value = String(r ? r.scope : lastScope());
+	$('.st-page').value = '';
+	fillPages();
+	$('.st-pin').checked = true;
 	$('.st-active').checked = r ? r.active : true;
 	drawEditor();
 	$('.st-trigger').focus();
+	loadHint(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -311,8 +607,9 @@ async function act(fn, ok) {
 	}
 }
 
+const ruleLine = r => `set ${r.id} ${r.trigger} ${r.keep} ${r.active ? 1 : 0} ${r.scope} ${r.mode} ${r.mode === 2 ? r.rmin : 0} ${r.page || 1}`;
 function saveRule(r) {
-	return act(() => request(`set ${r.id} ${r.trigger} ${r.keep} ${r.active ? 1 : 0} ${r.scope} ${r.mode} ${r.mode === 2 ? r.rmin : 0} ${r.page || 1}`), 'Regra salva.');
+	return act(() => request(ruleLine(r)), 'Regra salva.');
 }
 
 function saveEditor() {
@@ -328,10 +625,40 @@ function saveEditor() {
 	if (!Number.isFinite(trigger) || !Number.isFinite(keep) || !Number.isFinite(rmin)) { status('Use números de 0 a 100000.', 'error'); return; }
 	if (mode === 1 && trigger < 1) { status('Repor até: pelo menos 1.', 'error'); return; }
 	if (mode === 2 && (rmin < 1 || rmin > trigger)) { status('"Repor até" precisa ser de 1 até o "Guardar quando tiver mais que" (senão guarda e repõe sem parar).', 'error'); return; }
+	if (editor.batch) { saveBatch({ trigger, keep, active: $('.st-active').checked, scope: Number($('.st-scope').value), mode, rmin }); return; }
 	const page = Number($('.st-page').value) || 1;
 	const r = { id: editor.id, trigger, keep, active: $('.st-active').checked, scope: Number($('.st-scope').value), mode, rmin, page };
+	const pin = !$('.st-ed-pinbox').hidden && $('.st-pin').checked;
 	editor = null;
-	saveRule(r);
+	if (!pin) { saveRule(r); return; }
+	act(async () => {
+		await request(ruleLine(r));
+		await askKafra(`fixar ${page} ${r.id}`);
+	}, `Regra salva. ${nameOf(r.id)} fixado em ${storagePages().name(page)}.`);
+}
+
+/** Salva a mesma regra para cada marcado (um pedido por item: nada de lista no chat). */
+async function saveBatch(base) {
+	if (busy || !editor?.batch) return;
+	const ids = editor.ids.slice();
+	const auto = $('.st-page').value === 'auto';
+	const fixed = Number($('.st-page').value) || 1;
+	editor = null;
+	let done = 0, error = null;
+	await act(async () => {
+		for (const id of ids) {
+			status(`Salvando ${fmt(done + 1)} de ${fmt(ids.length)}…`);
+			try {
+				const page = auto ? await autoPage(id, base.mode) : fixed;
+				await request(ruleLine({ ...base, id, page }));
+			} catch (e) { error = e; break; }
+			done++;
+			picked.delete(id);
+		}
+	});
+	const what = `${fmt(done)} ${done === 1 ? 'regra salva' : 'regras salvas'}`;
+	if (error) status(`${what}; parou em ${nameOf(ids[done])}: ${error.message}`, 'error');
+	else status(`${what}.`, 'ok');
 }
 
 function removeRule(id) {
@@ -379,7 +706,11 @@ const HTML = `
 	</div>
 	<div class="aw-bar">
 		<label class="aw-searchbox"><i class="aw-lupa"></i><input class="aw-search st-search" type="text" placeholder="Buscar por nome ou #id..." spellcheck="false"></label>
+		<span class="st-sort" hidden title="Ordenar (lembrado por aba e por armazém)"></span>
+		<label class="st-storpick" hidden title="Qual página da Kafra mostrar (não precisa da Kafra aberta)">Armazém<select class="st-storsel"></select></label>
 	</div>
+	<div class="st-cats" hidden></div>
+	<div class="st-batch" hidden></div>
 	<div class="aw-list st-list"></div>
 	<div class="aw-editor st-editor" hidden>
 		<div class="aw-ed-head">
@@ -406,6 +737,11 @@ const HTML = `
 			<button class="aw-btn st-ed-cancel">Cancelar</button>
 			<button class="aw-btn gold st-ed-save">Salvar regra</button>
 		</div>
+		<div class="st-ed-sugg" hidden>
+			<span class="st-ed-star">★ Sugestão</span><span class="st-ed-why"></span>
+			<button class="aw-btn st-ed-use" hidden></button>
+		</div>
+		<label class="aw-check st-ed-pinbox" hidden><input type="checkbox" class="st-pin" checked> <span class="st-ed-pintext"></span></label>
 	</div>
 	<div class="aw-status st-status"></div>`;
 
@@ -420,6 +756,9 @@ export function mountStorePane(container, askGetter, stateListener) {
 	box.innerHTML = HTML;
 	box.querySelectorAll('.st-src').forEach(b => b.addEventListener('click', () => { src = b.dataset.src; editor = null; draw(); }));
 	$('.st-refresh').addEventListener('click', () => refresh());
+	$('.st-storsel').addEventListener('change', e => chooseStorage(Number(e.target.value) || 1));
+	$('.st-scope').addEventListener('change', e => rememberScope(e.target.value));
+	ItemGrid.controls(SORT, $('.st-sort'), { sort: true, tools: false });
 	$('.st-run').addEventListener('click', () => act(async () => {
 		const p = (await request('tick')).split('|');
 		const s = Number(p[0]) || 0, r = Number(p[1]) || 0;
@@ -430,7 +769,19 @@ export function mountStorePane(container, askGetter, stateListener) {
 	$('.st-kafra').addEventListener('change', e => act(() => request(`kafra ${e.target.checked ? 1 : 0}`), e.target.checked ? 'Só perto de uma Kafra.' : 'De qualquer lugar.'));
 	let typingTimer = 0;
 	$('.st-search').addEventListener('input', () => { clearTimeout(typingTimer); typingTimer = setTimeout(draw, 200); });
-	$('.st-mode').addEventListener('change', drawEditor);
+	$('.st-mode').addEventListener('change', () => {
+		if (editor?.hint || editor?.batch) fillPages();
+		if (editor?.fresh && !editor.touched) pickSuggested();
+		drawEditor();
+	});
+	$('.st-page').addEventListener('change', () => { if (editor) editor.touched = true; drawHint(); });
+	$('.st-ed-use').addEventListener('click', () => {
+		const pg = suggestedPage(Number($('.st-mode').value));
+		if (!pg || !editor) return;
+		editor.touched = true;
+		$('.st-page').value = String(pg);
+		drawHint();
+	});
 	$('.st-ed-save').addEventListener('click', saveEditor);
 	$('.st-ed-cancel').addEventListener('click', () => { editor = null; drawEditor(); });
 	box.querySelectorAll('input, select').forEach(i => i.addEventListener('keydown', e => {

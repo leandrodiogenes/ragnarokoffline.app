@@ -4,11 +4,12 @@
  *  - Aba "Casas" (#244): o que mora em cada depósito (categorias e nome do equipamento)
  *    e os itens fixados (#245, menu do item → "Sempre guardar em"). Salva na hora, por conta.
  *  - Aba "Organizar" (#246): monta a prévia (este depósito, todos ou a mochila) ou "Juntar repetidos"
- *    (#243); desmarcar um grupo ou um item (clique no ícone) tira ele da mudança, e "Fixar desmarcados"
- *    faz os desmarcados morarem onde estão (não aparecem mais). Executar e Desfazer
+ *    (#243); tudo vem desmarcado (#369): marque o grupo (clique na linha) ou o item (clique no ícone).
+ *    Com os marcados: Executar move, "Fixar marcados onde estão" faz eles morarem onde estão (saem da
+ *    lista). A setinha abre e fecha o grupo. Executar e Desfazer
  *    usam o mesmo caminho do mover em lote (KafraLote → third-party/inventario/lote.cpp).
  *
- * Mochila: travado e lixo (marcas do client) saem da prévia; consumível e munição vêm desmarcados.
+ * Mochila: travado e lixo (marcas do client) saem da prévia.
  * Servidor: @kafraui (protocolo em third-party/inventario/.../casas.cpp). Pedidos curtos pelo chat
  * (nome em hex, no máximo 40 bytes); a lista de recusados vai no pacote do lote.
  * Precisa da Kafra aberta. Instalado por scripts/mochila/kafra_organizar.py. Doc: ro-source/KAFRA-PROJECT.md.
@@ -31,7 +32,9 @@ const CATS = [
 	['Sombra', 'Shadow gear'], ['Visual', 'Costume'], ['Consumíveis', 'Cura, uso e cash'], ['Munição', ''], ['Cartas', ''],
 	['Pets', 'Ovos, equipamentos de pet e domadores'], ['Etc com preço', 'Etc que o NPC compra'], ['Etc sem preço', 'Etc que o NPC não compra'],
 ];
-const CONSUMIVEL = 8, MUNICAO = 9, PETS = 11;
+const PETS = 11;
+/** Nome curto de cada casa (índice = e_casa do servidor); o Auto Store usa na sugestão de depósito (#359). */
+export const CASA_NOMES = CATS.map(c => c[0]);
 const bit = i => (1 << i) >>> 0;
 
 const win = new GUIComponent('KafraOrganizar', css);
@@ -44,6 +47,9 @@ win.render = () => `<div id="KafraOrganizar">
 			<button class="ko-btn" data-scope="mochila" title="Guarda os itens da mochila nas casas deles">Mochila</button>
 			<i class="ko-sep"></i>
 			<button class="ko-btn" data-scope="juntar" title="Junta os itens iguais espalhados em vários depósitos">Juntar repetidos</button>
+			<span class="grow"></span>
+			<button class="ko-btn ko-all" title="Marca todos os grupos da prévia">Marcar tudo</button>
+			<button class="ko-btn ko-none" title="Desmarca todos os grupos da prévia">Desmarcar tudo</button>
 		</div>
 		<div class="ko-body ko-plan"></div>
 	</div>
@@ -51,7 +57,7 @@ win.render = () => `<div id="KafraOrganizar">
 		<div class="ko-bar"><span>Marque o que mora em cada depósito. Salva na hora.</span><span class="grow"></span><button class="ko-btn ko-suggest" title="Preenche olhando o que já está em cada depósito">Sugerir pelo conteúdo</button></div>
 		<div class="ko-body ko-homes"></div>
 	</div>
-	<div class="ko-foot"><span class="ko-msg" role="status"></span><button class="ko-btn ko-keep" title="Os itens desmarcados passam a morar no depósito em que estão e não aparecem mais aqui">Fixar desmarcados</button><button class="ko-btn ko-undo">Desfazer</button><button class="ko-btn main ko-go" disabled>Executar</button></div>
+	<div class="ko-foot"><span class="ko-msg" role="status"></span><button class="ko-btn ko-keep" title="Os itens marcados passam a morar no depósito em que estão e saem da lista (Sempre guardar em)">Fixar marcados onde estão</button><button class="ko-btn ko-undo">Desfazer</button><button class="ko-btn main ko-go" disabled>Executar</button></div>
 	<div class="ko-grip" title="Redimensionar"></div>
 </div>`;
 
@@ -131,7 +137,7 @@ async function preview(scope) {
 		for (const [src, dst, cat, rows] of d.g) {
 			const g = { src, dst, cat, open: true, rows: [] };
 			for (const [seq, id, n, refine, index] of rows) {
-				const r = { seq, id, n, refine, index, off: src === 0 && (cat === CONSUMIVEL || cat === MUNICAO) };
+				const r = { seq, id, n, refine, index, off: true };  // tudo começa desmarcado (#369)
 				// travado ou lixo: nem aparece (e vai como recusado)
 				if (src === 0 && marks?.get?.(Inventory.getItemByIndex?.(index))) { plan.hidden.push(seq); continue; }
 				g.rows.push(r);
@@ -142,7 +148,7 @@ async function preview(scope) {
 		const extra = [];
 		if (d.sem) extra.push(`${d.sem} sem casa`);
 		if (d.cheio) extra.push(`${d.cheio} com a casa cheia`);
-		message(plan.groups.length ? `Confira e clique em Executar.${extra.length ? ` Ficam: ${extra.join(', ')}.` : ''}`
+		message(plan.groups.length ? `Marque o que quer mover e clique em Executar.${extra.length ? ` Ficam: ${extra.join(', ')}.` : ''}`
 			: `Nada para mover.${extra.length ? ` Ficam: ${extra.join(', ')}.` : ' Está tudo no lugar.'}`);
 	});
 	drawPlan();
@@ -176,16 +182,20 @@ function drawPlan() {
 			items.remove();
 			if (!g.open) return;
 			items.replaceChildren(...g.rows.map(r => {
-				const slot = ItemSlot.create(itemOf(g, r), { light: true, count: r.n, note: () => (r.off ? 'Fica onde está (clique para incluir)' : 'Clique para deixar onde está') });
+				const slot = ItemSlot.create(itemOf(g, r), { light: true, count: r.n, note: () => (r.off ? 'Desmarcado: fica onde está (clique para marcar)' : 'Marcado (clique para desmarcar)') });
 				slot.classList.toggle('off', r.off);
 				slot.addEventListener('click', () => { r.off = !r.off; slot.classList.toggle('off', r.off); paint(); });
 				return slot;
 			}));
 			box.append(items);
 		};
+		// a linha inteira marca e desmarca; só a setinha abre e fecha o grupo (#369)
+		const mark = on => { for (const r of g.rows) r.off = !on; fill(); paint(); };
 		check.addEventListener('click', e => e.stopPropagation());
-		check.addEventListener('change', () => { for (const r of g.rows) r.off = !check.checked; fill(); paint(); });
-		head.addEventListener('click', () => { g.open = !g.open; fill(); paint(); });
+		check.addEventListener('change', () => mark(check.checked));
+		head.addEventListener('click', () => mark(g.rows.some(r => r.off)));
+		arrow.title = 'Abrir ou fechar o grupo';
+		arrow.addEventListener('click', e => { e.stopPropagation(); g.open = !g.open; fill(); paint(); });
 		head.append(check, arrow, el('span', 'way', `${pageName(g.src)} → ${pageName(g.dst)}`), el('span', 'cat', CATS[g.cat]?.[0] || ''), count);
 		box.append(head);
 		body.append(box);
@@ -289,18 +299,19 @@ async function pinAll(ids, page) {
 		takeHomes(await request(`fixar ${page} ${part}`));
 	}
 }
-/** Os desmarcados da prévia passam a morar onde estão e saem da lista. */
-async function keepOff() {
+/** Os marcados da prévia (que estão num depósito) passam a morar onde estão e saem da lista. */
+const pinnable = () => (plan ? plan.groups.reduce((sum, g) => sum + (g.src ? g.rows.filter(r => !r.off).length : 0), 0) : 0);
+async function keepPicked() {
 	if (!plan) return;
 	const p = plan, by = new Map();
-	for (const g of p.groups) if (g.src) for (const r of g.rows) if (r.off) by.set(g.src, [...(by.get(g.src) || []), r.id]);
+	for (const g of p.groups) if (g.src) for (const r of g.rows) if (!r.off) by.set(g.src, [...(by.get(g.src) || []), r.id]);
 	const n = [...by.values()].reduce((sum, l) => sum + new Set(l).size, 0);
 	if (!n) return;
 	await work(async () => {
 		for (const [page, ids] of by) await pinAll(ids, page);
 		for (const g of p.groups) if (g.src) {
-			p.hidden.push(...g.rows.filter(r => r.off).map(r => r.seq));
-			g.rows = g.rows.filter(r => !r.off);
+			p.hidden.push(...g.rows.filter(r => !r.off).map(r => r.seq));
+			g.rows = g.rows.filter(r => r.off);
 		}
 		p.groups = p.groups.filter(g => g.rows.length);
 		message(`${plural(n, 'item fixado', 'itens fixados')} onde ${n === 1 ? 'está' : 'estão'}. Para desfazer: aba Casas.`);
@@ -399,10 +410,14 @@ function sync() {
 	const back = $('.ko-undo');
 	back.style.display = go.style.display;
 	const keep = $('.ko-keep');
-	const off = plan ? plan.groups.reduce((sum, g) => sum + (g.src ? g.rows.filter(r => r.off).length : 0), 0) : 0;
-	keep.style.display = tab === 'plan' && off ? '' : 'none';
+	const pin = pinnable();
+	keep.style.display = tab === 'plan' && pin ? '' : 'none';
 	keep.disabled = busy;
-	keep.textContent = `Fixar desmarcados (${off})`;
+	keep.textContent = `Fixar marcados onde estão (${pin})`;
+	for (const b of [$('.ko-all'), $('.ko-none')]) {
+		b.style.display = plan?.groups.length ? '' : 'none';
+		b.disabled = busy;
+	}
 	back.disabled = busy || !KafraLote.canUndo();
 	win.getRoot().querySelectorAll('[data-scope]').forEach(b => { b.disabled = busy; b.classList.toggle('sel', plan?.scope === b.dataset.scope); });
 	$('.ko-suggest').disabled = busy;
@@ -451,7 +466,10 @@ win.init = function () {
 	root.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => preview(b.dataset.scope)));
 	$('.ko-x').addEventListener('click', () => this.close());
 	$('.ko-go').addEventListener('click', execute);
-	$('.ko-keep').addEventListener('click', keepOff);
+	$('.ko-keep').addEventListener('click', keepPicked);
+	const markAll = on => { if (!plan || busy) return; for (const g of plan.groups) for (const r of g.rows) r.off = !on; drawPlan(); };
+	$('.ko-all').addEventListener('click', () => markAll(true));
+	$('.ko-none').addEventListener('click', () => markAll(false));
 	$('.ko-undo').addEventListener('click', undo);
 	$('.ko-suggest').addEventListener('click', askSuggest);
 	root.querySelectorAll('.ko-body').forEach(b => b.addEventListener('wheel', e => e.stopPropagation()));

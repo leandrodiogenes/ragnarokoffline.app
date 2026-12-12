@@ -18,6 +18,8 @@ namespace inventario {
 
 /// Comando @kafraui (protocolo em casas.cpp).
 int32 casas_ui(const int32 fd, map_session_data* sd, const char* message);
+/// Última resposta do @kafraui com fd 0 (selftest).
+extern std::string casas_ultima;
 /// Lotes da prévia `token`, menos as linhas desmarcadas. nullptr = ok; senão o motivo.
 const char* casas_lotes(map_session_data* sd, int32 token, const std::set<int32>& skip, std::vector<Lote>& out);
 
