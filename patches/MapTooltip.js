@@ -12,7 +12,7 @@ import { actions, createTip, footer, section, sk } from 'UI/Components/Tooltips/
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import { itemName, albumOf } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
-import { ABOVE, BELOW, RANKS, el, fmt, mapDisplay, mapLabel, mapPic, mobLabel, mobSprite, rankChip, weakChips } from 'UI/Components/Tooltips/MobTooltip.js';
+import MobTooltip, { ABOVE, BELOW, RANKS, el, fmt, mapDisplay, mapLabel, mapPic, mobLabel, mobSprite, rankChip, weakChips } from 'UI/Components/Tooltips/MobTooltip.js';
 import { RACES, ELEMENTS, itemIconImg } from 'UI/Components/CacadasWindow/CacadasShared.js';
 
 const KINDS = [['Cidade', 'k0'], ['Campo', 'k1'], ['Dungeon', 'k2'], ['Outro', '']];
@@ -209,5 +209,54 @@ WorldData.onChange((what, key) => {
 	if (what === 'map' || what === 'mappic') MapTooltip.redraw(key);
 	else if (what === 'cat' || what === 'acct' || what === 'ranks' || what === 'mvp' || what === 'sprite') MapTooltip.redraw();
 });
+
+// ---------------------------------------------------------------- nomes no texto (chat, #394)
+// Avisos do sistema citam monstro e mapa ("Baphomet nasceu em prt_maze03"). Com o catálogo do Atlas, acha os nomes
+// (monstros que nascem em mapa, id de mapa e nome de mapa que não se repete) e o chat os marca com data-tip-chat-*.
+let names = null;   // { cat, re, entries: Map(texto minúsculo -> [tipo, id]) }
+function buildNames(cat) {
+	const entries = new Map(), clash = new Set();
+	// mesmo nome em vários monstros (versões de evento/instância): fica o que nasce em mais mapas; monstro x mapa: nenhum
+	const spread = id => cat.mobMaps.get(id)?.length || 0;
+	const add = (text, kind, id) => {
+		const k = String(text || '').trim().toLowerCase();
+		if (k.length < 4) return;
+		const had = entries.get(k);
+		if (!had || (had[0] === kind && had[1] === id)) { entries.set(k, [kind, id]); return; }
+		if (had[0] !== kind || kind === 'map') { clash.add(k); return; }
+		if (spread(id) > spread(had[1]) || (spread(id) === spread(had[1]) && id < had[1])) entries.set(k, [kind, id]);
+	};
+	for (const [id, m] of cat.mobs) { add(mobLabel(id), 'mob', id); add(m.name, 'mob', id); }
+	for (const m of cat.maps) { add(m.id, 'map', m.id); if (m.kind !== 3) add(mapDisplay(m.id), 'map', m.id); }
+	for (const k of clash) entries.delete(k);
+	const esc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const keys = [...entries.keys()].sort((x, y) => y.length - x.length).map(esc);
+	return { cat, entries, re: keys.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(${keys.join('|')})(?![\\p{L}\\p{N}_])`, 'giu') : null };
+}
+/** Texto -> [[pedaço, 'mob'|'map'|'', id]] ou null (nada a marcar, ou catálogo ainda chegando). */
+export function linkify(text) {
+	const cat = WorldData.cat();
+	if (!cat || !text) return null;
+	if (names?.cat !== cat) names = buildNames(cat);
+	if (!names.re) return null;
+	const out = [];
+	let last = 0, hit = false;
+	names.re.lastIndex = 0;
+	for (let m = names.re.exec(text); m; m = names.re.exec(text)) {
+		const found = names.entries.get(m[1].toLowerCase());
+		if (!found) continue;
+		if (m.index > last) out.push([text.slice(last, m.index), '', null]);
+		out.push([m[1], found[0], found[1]]);
+		last = m.index + m[1].length;
+		hit = true;
+	}
+	if (!hit) return null;
+	if (last < text.length) out.push([text.slice(last), '', null]);
+	return out;
+}
+// O chat (sem import, por causa do ciclo ChatBox <-> janelas) usa pelo globalThis; o mouse é ligado aqui, no document.
+globalThis.__worldTips = { linkify };
+MobTooltip.delegate(document, '[data-tip-chat-mob]', n => Number(n.dataset.tipChatMob));
+MapTooltip.delegate(document, '[data-tip-chat-map]', n => n.dataset.tipChatMap);
 
 export default MapTooltip;

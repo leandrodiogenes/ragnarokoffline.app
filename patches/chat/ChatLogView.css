@@ -186,3 +186,8 @@
 	transition: opacity 0.18s, transform 0.18s;
 }
 .cl-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* #394: nome de monstro e de mapa nos avisos, com o tooltip deles */
+.cl-mob, .cl-map { border-bottom: 1px dotted currentColor; }
+.cl-mob { color: #ffb8a8; }
+.cl-map { color: #a8d8ff; }

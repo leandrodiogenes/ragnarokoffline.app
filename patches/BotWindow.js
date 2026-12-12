@@ -31,6 +31,8 @@ import { itemIcon, searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
 
@@ -330,7 +332,7 @@ function drawMobs() {
 				drawFoot();
 			});
 		}
-		card.title = `${mobName(mob.id)} · #${mob.id}`;
+		card.dataset.mob = mob.id;   // tooltip de monstro (#390) no lugar do title
 		card.append(check, spriteFor(mob.id).canvas, text);
 		box.append(card);
 	}
@@ -390,6 +392,7 @@ function drawLive() {
 	$('.bw-s-c').textContent = st.c ? `${st.c}${st.sk ? ` (última: ${skillName(st.sk)})` : ''}` : '0';
 	$('.bw-s-pos').textContent = st.m ? `${st.m} (${st.x}, ${st.y})` : '—';
 	$('.bw-map').textContent = st.m || server?.map || '—';
+	$('.bw-map').dataset.map = st.m || server?.map || '';
 	const sw = $('.bw-on');
 	if (!busy) sw.checked = on;
 	sw.disabled = busy || (!!server?.town && !on);
@@ -1005,7 +1008,9 @@ function drawMun() {
 	const mobs = (server?.mobs || []).filter(x => !x[3]).map(x => x[0]);
 	for (const mob of new Set([...mobs, ...m.pm.keys()])) {
 		const row = el('div', 'bw-rule');
-		row.append(el('span', '', mobName(mob)));
+		const nameEl = el('span', '', mobName(mob));
+		nameEl.dataset.mob = mob;
+		row.append(nameEl);
 		const sel = el('select', 'bw-sel');
 		sel.append(new Option('Como o geral', '0'));
 		for (const a of inv) sel.append(new Option(itemName(a.id), String(a.id)));
@@ -1345,6 +1350,10 @@ BotWindow.close = function () {
 BotWindow.toggle = function () { if (this.__active) this.close(); else this.open(); };
 
 BotWindow.init = function () {
+	// tooltips (#390): monstros da aba Caçada e das regras de munição; o mapa atual no topo
+	MobTooltip.delegate(root(), '.bw-mob[data-mob]', n => +n.dataset.mob, { foot: ['Clique: caçar ou ignorar'] });
+	MobTooltip.delegate(root(), '.bw-rule [data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(root(), '.bw-map[data-map]', n => n.dataset.map || null);
 	this._host.style.left = `${prefs.x}px`;
 	this._host.style.top = `${prefs.y}px`;
 	this.draggable('.bw-titlebar');

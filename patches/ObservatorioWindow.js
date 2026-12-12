@@ -10,8 +10,13 @@ import { el, mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.
 import DB from 'DB/DBManager.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { diagnose } from './ObservatorioDiag.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './ObservatorioWindow.html?raw';
 import css from './ObservatorioWindow.css?raw';
+/** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
+const mapCell = map => { const s = el('span', 'tip-map', mapName(map)); s.dataset.map = map; return s; };
+const mobCell = (id, text = mobName(id)) => { const s = el('span', 'tip-mob', text); s.dataset.mob = id; return s; };
 
 const CMD = 'obsui';
 const SMALL_SAMPLE = 10;   // minutos
@@ -155,7 +160,7 @@ function drawMaps() {
 		.sort((a, b) => (a.min < SMALL_SAMPLE) - (b.min < SMALL_SAMPLE) || key(b) - key(a));
 	if (!maps.length) return empty('Nenhum mapa com abates neste período.');
 	return table([{ label: 'Mapa' }, { label: 'Tempo', sort: 'time' }, { label: 'EXP/h', sort: 'exp' }, { label: 'Abates/h', sort: 'kills' }, { label: 'Zeny + loot/h', sort: 'gain' }, { label: 'Mortes' }],
-		maps.map(m => row([m.min < SMALL_SAMPLE ? [mapName(m.map), el('small', '', 'amostra pequena')] : mapName(m.map), time(m.min), short(m.perHour.exp), fmt(m.perHour.kills), short(m.perHour.gain), fmt(m.deaths)], m.min < SMALL_SAMPLE)));
+		maps.map(m => row([m.min < SMALL_SAMPLE ? [mapCell(m.map), el('small', '', 'amostra pequena')] : mapCell(m.map), time(m.min), short(m.perHour.exp), fmt(m.perHour.kills), short(m.perHour.gain), fmt(m.deaths)], m.min < SMALL_SAMPLE)));
 }
 function sourceName(m) {
 	if (m.detail.startsWith('item:')) return `Uso de ${DB.getItemInfo(+m.detail.slice(5))?.identifiedDisplayName || `item #${m.detail.slice(5)}`}`;
@@ -219,7 +224,7 @@ function drawMobs() {
 	const all = total(data.maps, 'kills') || 1;
 	const tag = { mvp: 'MVP', mvp_summon: 'MVP invocado', summon: 'invocado' };
 	return table([{ label: 'Monstro' }, { label: 'Abates' }, { label: '% do total' }],
-		data.mobs.map(m => row([tag[m.kind] ? [mobName(m.id), el('small', '', tag[m.kind])] : mobName(m.id), fmt(m.qty), `${(m.qty / all * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`])));
+		data.mobs.map(m => row([tag[m.kind] ? [mobCell(m.id), el('small', '', tag[m.kind])] : mobCell(m.id), fmt(m.qty), `${(m.qty / all * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`])));
 }
 function drawDiag() {
 	if (!diag) return empty(diagError || 'Analisando…');
@@ -261,6 +266,9 @@ win.open = function () { keepOpen = true; if (!this.__active) this.append(); dra
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
+	// tooltips de monstro e de mapa (#371, #375)
+	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.ob-title');
 	$('.ob-close').addEventListener('click', () => this.close());

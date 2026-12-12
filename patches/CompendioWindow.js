@@ -14,8 +14,14 @@ import LegadoWindow, { PATHS } from 'UI/Components/LegadoWindow/LegadoWindow.js'
 import { POWERS } from 'UI/Components/LegadoWindow/LegadoPoderes.js';
 import { decode } from 'UI/Components/LegadoWindow/LegadoTabuleiro.js';
 import ArsenalWindow, { markText } from 'UI/Components/ArsenalWindow/ArsenalWindow.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './CompendioWindow.html?raw';
 import css from './CompendioWindow.css?raw';
+/** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
+const withMob = (node, id) => { node.dataset.mob = id; return node; };
+const mapCell = map => { const s = el('span', 'tip-map', mapName(map)); s.dataset.map = map; return s; };
+const mobCell = (id, text = mobName(id)) => { const s = el('span', 'tip-mob', text); s.dataset.mob = id; return s; };
 
 const ROWS = 6;                    // linhas por assunto nos próximos passos
 const ABOVE = 15, BELOW = 60;      // "perto do meu nível", como no Bestiário
@@ -179,18 +185,18 @@ function drawNext() {
 
 	section('Monstros quase subindo de rank', best.kills.map(([id, kills]) => ({ ...mobs.get(id), kills, rank: rankOf(kills, best.c), next: nextOf(best.c, kills) })).filter(m => m.id && !m.mvp && m.next && near(m.level) && where.has(m.id))
 		.map(m => ({ ...m, left: m.next - m.kills, place: where.get(m.id).reduce((a, b) => b.qty > a.qty ? b : a) })).sort((a, b) => a.left - b.left || b.level - a.level).slice(0, ROWS)
-		.map(m => [btn(nameOf(m), () => BestiarioWindow.openTab('mobs', m.id), 'cp-link'), `${m.left === 1 ? 'Falta 1 abate' : `Faltam ${fmt(m.left)} abates`} para o rank ${RANKS[m.rank + 1]}`, mapName(m.place.map), btn('Auto Caça', () => act(() => travel(m.place.map, [m.id])), 'cp-hunt')]), 'Nenhum monstro perto do seu nível com rank pela metade.');
+		.map(m => [withMob(btn(nameOf(m), () => BestiarioWindow.openTab('mobs', m.id), 'cp-link'), m.id), `${m.left === 1 ? 'Falta 1 abate' : `Faltam ${fmt(m.left)} abates`} para o rank ${RANKS[m.rank + 1]}`, mapCell(m.place.map), btn('Auto Caça', () => act(() => travel(m.place.map, [m.id])), 'cp-hunt')]), 'Nenhum monstro perto do seu nível com rank pela metade.');
 
 	const items = new Map(fixed.items.map(([id, tier, rate, level]) => [id, { id, rate, level }])), have = new Set(ars.have);
 	section('Mapas do Arsenal quase completos', fixed.sets.filter(([map, warp]) => warp && !hiddenMap(map)).map(([map, , list]) => ({ map, missing: list.filter(id => !have.has(id)).map(id => items.get(id)) }))
 		.filter(m => m.missing.length > 0 && m.missing.length <= 2 && m.missing.every(i => near(i.level))).map(m => ({ ...m, rate: Math.min(...m.missing.map(i => i.rate)) })).sort((a, b) => b.rate - a.rate).slice(0, ROWS)
-		.map(m => [mapName(m.map), m.missing.flatMap((i, n) => [...(n ? [' '] : []), btn(`${itemName({ ITID: i.id, IsIdentified: 1 })} (${(i.rate / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%)`, () => ArsenalWindow.openTab('items', i.id), 'cp-link')]),
+		.map(m => [mapCell(m.map), m.missing.flatMap((i, n) => [...(n ? [' '] : []), btn(`${itemName({ ITID: i.id, IsIdentified: 1 })} (${(i.rate / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%)`, () => ArsenalWindow.openTab('items', i.id), 'cp-link')]),
 			btn('Auto Caça', () => act(async () => travel(m.map, await droppers(m.map, m.missing.map(i => i.id)))), 'cp-hunt')]), 'Nenhum mapa perto do seu nível faltando só 1 ou 2 itens.');
 
 	const done = new Map(best.mvps.map(([id, stars]) => [id, stars])), live = new Map();
 	for (const row of (alive || '').split('|')[2]?.split('~') || []) { const [, mob, map, state] = row.split(':'); if (+state === 1 && !hiddenMap(map)) live.set(+mob, map); }
 	section('MVPs vivos com estrela faltando', [...live].map(([id, map]) => ({ ...mobs.get(id), map, missing: STARS.filter(([bit]) => !((done.get(id) || 0) & bit)) })).filter(m => m.id && m.missing.length && m.level <= best.level + ABOVE).sort((a, b) => a.level - b.level).slice(0, ROWS)
-		.map(m => [btn(nameOf(m), () => BestiarioWindow.openTab('mobs', m.id), 'cp-link'), `Nível ${m.level}. Falta: ${m.missing.map(s => s[1]).join(', ')}`, mapName(m.map), [btn('Ir', () => act(() => travel(m.map))), btn('Auto Caça', () => act(() => travel(m.map, [m.id])), 'cp-hunt')]]), 'Nenhum MVP vivo agora com estrela faltando no seu nível.');
+		.map(m => [withMob(btn(nameOf(m), () => BestiarioWindow.openTab('mobs', m.id), 'cp-link'), m.id), `Nível ${m.level}. Falta: ${m.missing.map(s => s[1]).join(', ')}`, mapCell(m.map), [btn('Ir', () => act(() => travel(m.map))), btn('Auto Caça', () => act(() => travel(m.map, [m.id])), 'cp-hunt')]]), 'Nenhum MVP vivo agora com estrela faltando no seu nível.');
 
 	if (legacy) section('Classes perto do próximo rank', legacy.paths.map(([level, who], i) => ({ i, level, who, next: nextOf(legacy.lv, level) })).filter(p => p.level && p.next).sort((a, b) => (a.next - a.level) - (b.next - b.level)).slice(0, ROWS)
 		.map(p => [PATHS[p.i][0], `${p.who}, nível ${p.level}: ${p.next - p.level === 1 ? 'falta 1 nível' : `faltam ${p.next - p.level} níveis`} para o rank ${CLASS_RANKS[legacy.lv.indexOf(p.next)]}`]), 'Nenhuma classe em andamento.');
@@ -214,6 +220,9 @@ win.open = function () { keepOpen = true; if (!this.__active) this.append(); ref
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
+	// tooltips de monstro e de mapa (#371, #375)
+	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.cp-title');
 	$('.cp-claim').addEventListener('click', claimAll);

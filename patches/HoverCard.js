@@ -390,7 +390,7 @@ export function createTip(kind, { selector, idOf }) {
 			const optsOf = t => (typeof opts === 'function' ? opts(t) : opts);
 			const find = e => {
 				const t = sel ? e.composedPath()[0]?.closest?.(sel) : root;
-				return t && (t === root || root.contains(t)) ? t : null;
+				return t && (t === root || root === document || root.contains(t)) ? t : null;
 			};
 			const idOf2 = t => { const id = getId(t); return id === '' || id == null || Number.isNaN(id) ? null : id; };
 			const onMove = e => {

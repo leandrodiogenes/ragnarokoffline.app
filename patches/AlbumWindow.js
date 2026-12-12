@@ -28,8 +28,13 @@ import DropChance from 'UI/Components/DropChance/DropChance.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, mapName, mobName, cardArt, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './AlbumWindow.html?raw';
 import css from './AlbumWindow.css?raw';
+/** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
+const mapCell = map => { const s = el('span', 'tip-map', mapName(map)); s.dataset.map = map; return s; };
+const mobCell = (id, text = mobName(id)) => { const s = el('span', 'tip-mob', text); s.dataset.mob = id; return s; };
 
 const CMD = 'albui';
 const TIERS = ['', 'Normal', 'Chefe', 'MVP'];
@@ -348,8 +353,9 @@ function dropTable() {
 	const mapped = info.mobs.filter(m => m[4].length), loose = info.mobs.filter(m => !m[4].length);
 	for (const [mob, level, mvp, rate, where, mine = rate] of mapped) {
 		const tr = el('tr'), who = el('td', 'al-mob'), place = el('td', 'al-where'), [map, qty, warp] = where[0];
+		who.dataset.mob = mob;
 		who.append(el('b', mvp ? 'al-mvp' : '', `${mobName(mob)}${mvp ? ' · MVP' : ''}`), el('small', '', `nível ${level}`));
-		place.append(mapName(map), el('small', '', ` · ${fmt(qty)}×`));
+		place.append(mapCell(map), el('small', '', ` · ${fmt(qty)}×`));
 		const key = `${mob}`;
 		if (where.length > 1) place.append(btn(openMaps.has(key) ? 'menos' : `+${where.length - 1}`, () => { openMaps.has(key) ? openMaps.delete(key) : openMaps.add(key); drawDetail(); }, 'al-more'));
 		const rateCell = el('td', 'al-rate');
@@ -358,7 +364,7 @@ function dropTable() {
 		t.append(tr);
 		if (openMaps.has(key)) for (const [m2, q2, w2] of where.slice(1)) {
 			const sub = el('tr', 'al-sub'), p2 = el('td', 'al-where');
-			p2.append(mapName(m2), el('small', '', ` · ${fmt(q2)}×`));
+			p2.append(mapCell(m2), el('small', '', ` · ${fmt(q2)}×`));
 			sub.append(el('td'), el('td'), p2, actions(m2, mob, w2));
 			t.append(sub);
 		}
@@ -686,6 +692,9 @@ win.openCard = function (id) { pickLater = id; this.open(); };
 win.close = function () { keepOpen = false; ItemTooltip.hide(); this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
+	// tooltips de monstro e de mapa (#371, #375)
+	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.al-title');
 	resizable(this._host);

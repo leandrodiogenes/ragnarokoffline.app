@@ -23,6 +23,25 @@ const LOOT_MS = 20000;
 const LOOT_LOOKBACK = 8;
 
 let DB = null;
+/** Monstros e mapas nos avisos (#394): texto -> [[texto, 'mob'|'map'|'', id]]. Vem dos tooltips (MapTooltip) pelo globalThis. */
+/** Canais de aviso em que nome de monstro/mapa vira tooltip; loot, EXP, zeny e combate ficam de fora (muitas linhas, sem nomes). */
+const LINK_CHANNELS = new Set(['system', 'announce', 'hunt', 'bot', 'event', 'quest', 'midgard', 'social', 'market', 'mail', 'error']);
+const worldNames = text => globalThis.__worldTips?.linkify?.(text) || null;
+function plainNodes(text, links) {
+	const parts = links ? worldNames(text) : null;
+	if (!parts) return document.createTextNode(text);
+	const fragment = document.createDocumentFragment();
+	for (const [part, kind, id] of parts) {
+		if (!kind) { fragment.appendChild(document.createTextNode(part)); continue; }
+		const span = document.createElement('span');
+		span.className = kind === 'mob' ? 'cl-mob' : 'cl-map';
+		span.dataset[kind === 'mob' ? 'tipChatMob' : 'tipChatMap'] = id;
+		span.textContent = part;
+		fragment.appendChild(span);
+	}
+	return fragment;
+}
+
 /** O DBManager entra por injeção (ChatBox.js) para este módulo não puxar o banco nos testes. */
 export function setDatabase(db) {
 	DB = db;
@@ -92,7 +111,7 @@ export function itemChip(item, { link } = {}) {
 }
 
 /** Texto puro -> nós, com links de item e zeny destacados. */
-function richText(text, { zeny = false } = {}) {
+function richText(text, { zeny = false, links = false } = {}) {
 	const fragment = document.createDocumentFragment();
 	const parts = String(text).split(ITEM_LINK);
 	parts.forEach((part, index) => {
@@ -105,12 +124,12 @@ function richText(text, { zeny = false } = {}) {
 			}
 		}
 		if (!zeny) {
-			fragment.appendChild(document.createTextNode(part));
+			fragment.appendChild(plainNodes(part, links));
 			return;
 		}
 		let last = 0;
 		part.replace(ZENY, (match, amount, unit, offset) => {
-			if (offset > last) fragment.appendChild(document.createTextNode(part.slice(last, offset)));
+			if (offset > last) fragment.appendChild(plainNodes(part.slice(last, offset), links));
 			const span = document.createElement('span');
 			span.className = 'cl-zeny';
 			span.textContent = amount + unit;
@@ -118,7 +137,7 @@ function richText(text, { zeny = false } = {}) {
 			last = offset + match.length;
 			return match;
 		});
-		if (last < part.length) fragment.appendChild(document.createTextNode(part.slice(last)));
+		if (last < part.length) fragment.appendChild(plainNodes(part.slice(last), links));
 	});
 	return fragment;
 }
@@ -193,7 +212,7 @@ function buildBody(message) {
 		return body;
 	}
 	const zeny = message.channel === 'zeny' || message.channel === 'market' || message.channel === 'loot';
-	body.appendChild(richText(message.text, { zeny }));
+	body.appendChild(richText(message.text, { zeny, links: LINK_CHANNELS.has(message.channel || 'system') }));
 	return body;
 }
 

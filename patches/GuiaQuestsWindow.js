@@ -17,6 +17,8 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, mapImage, mapName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { EPISODES, GOALS, NEAR, VALKYRIE, WARPS, areas, current, nextStop, points } from './GuiaQuestsDados.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './GuiaQuestsWindow.html?raw';
 import css from './GuiaQuestsWindow.css?raw';
 import boardCss from './GuiaQuestsWidget.css?raw';
@@ -212,7 +214,9 @@ function drawDetail() {
 		if (s.inst) out.push(el('div', 'gq-inst', s.inst));
 		buttons.append(...actions(s));
 		canvas.width = canvas.height = 230;
-		place.append(canvas, el('small', '', targets.length > 1 ? mapName(s.map) : `${mapName(s.map)} ${s.x},${s.y}`));
+		const where = el('small', '', targets.length > 1 ? mapName(s.map) : `${mapName(s.map)} ${s.x},${s.y}`);
+		where.dataset.map = s.map;   // tooltip de mapa (#395)
+		place.append(canvas, where);
 		paintMap(canvas, s.map, targets);
 		out.push(buttons, place);
 	}
@@ -262,6 +266,9 @@ win.open = function () { keepOpen = true; if (!this.__active) this.append(); ref
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
+	// tooltips de monstro e de mapa (#371, #375)
+	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.gq-title');
 	$('.gq-close').addEventListener('click', () => this.close());

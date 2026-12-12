@@ -12,8 +12,13 @@ import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, itemIconImg, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './ArsenalWindow.html?raw';
 import css from './ArsenalWindow.css?raw';
+/** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
+const mapCell = map => { const s = el('span', 'tip-map', mapName(map)); s.dataset.map = map; return s; };
+const mobCell = (id, text = mobName(id)) => { const s = el('span', 'tip-mob', text); s.dataset.mob = id; return s; };
 
 const CMD = 'arsui', PAGE = 60;
 const TIERS = ['Comum', 'Incomum', 'Raro'], TYPES = ['Armas', 'Armaduras e acessórios', 'Shadow'];
@@ -164,12 +169,13 @@ function drawDetail() {
 		for (const [mob, level, mvp, rate, prize, where, mine = rate] of [...info.mobs].sort((a, b) => (b[6] ?? b[3]) - (a[6] ?? a[3]))) {
 			const places = shown(where).sort((a, b) => b[1] - a[1]);
 			if (!places.length) continue;
-			const title = el('h4', mvp ? 'ar-mvp' : '', `${mobName(mob)}${mvp ? ' (MVP)' : ''}, nível ${level}: ${DropChance.text(rate, mine, 'm')}${prize ? ' no prêmio de MVP' : ''}`);
-			out.push(title, grid(['Mapa', 'Qtd', ''], places.map(([map, qty, total, warp]) => [mapName(map), `${fmt(qty)} de ${fmt(total)}`, warp ? huntButtons(map, mob, mvp) : accessNote(map)])));
+			const title = el('h4', mvp ? 'ar-mvp' : '');
+			title.append(mobCell(mob, `${mobName(mob)}${mvp ? ' (MVP)' : ''}`), `, nível ${level}: ${DropChance.text(rate, mine, 'm')}${prize ? ' no prêmio de MVP' : ''}`);
+			out.push(title, grid(['Mapa', 'Qtd', ''], places.map(([map, qty, total, warp]) => [mapCell(map), `${fmt(qty)} de ${fmt(total)}`, warp ? huntButtons(map, mob, mvp) : accessNote(map)])));
 		}
 		const extra = shown(info.extra).sort((a, b) => b[1] - a[1]);
 		if (extra.length) out.push(el('h4', '', 'Drop extra do mapa'), grid(['Mapa', 'De quem', 'Chance', ''], extra.map(([map, rate, warp, mobs]) =>
-			[mapName(map), mobs.length ? mobs.map(mobName).join(', ') : 'qualquer monstro', chance(rate), warp ? mobs.length ? huntButtons(map, mobs[0], false) : btn('Ir', () => travel(map)) : accessNote(map)])));
+			[mapCell(map), mobs.length ? mobs.flatMap((id, i) => [...(i ? [', '] : []), mobCell(id)]) : 'qualquer monstro', chance(rate), warp ? mobs.length ? huntButtons(map, mobs[0], false) : btn('Ir', () => travel(map)) : accessNote(map)])));
 		if (out.length === 1) out.push(el('div', 'ar-empty', hidden ? 'Só na Bossnia, escondida nesta lista.' : 'Ninguém derruba este item agora.'));
 	}
 	const top = box.scrollTop;
@@ -192,7 +198,7 @@ function drawMaps() {
 			chips.append(chip);
 		}
 		if (m.missing.length > 12) chips.append(el('span', 'ar-miss', `e mais ${m.missing.length - 12}`));
-		return [mapName(m.map), `${m.items.length - m.missing.length} de ${m.items.length}`, m.missing.length ? chips : el('span', 'ar-have', paid.has(m.map) ? '✓ Completo' : `✓ Completo: ${data.map} Dust a receber`), m.warp ? btn('Ir', () => travel(m.map)) : accessNote(m.map)];
+		return [mapCell(m.map), `${m.items.length - m.missing.length} de ${m.items.length}`, m.missing.length ? chips : el('span', 'ar-have', paid.has(m.map) ? '✓ Completo' : `✓ Completo: ${data.map} Dust a receber`), m.warp ? btn('Ir', () => travel(m.map)) : accessNote(m.map)];
 	})) : el('div', 'ar-empty', 'Nenhum mapa com esses filtros.'));
 }
 /** Bônus do marco `n` (1 a 6) na resposta do list. */
@@ -237,6 +243,9 @@ win.openTab = function (tab, id = 0) { prefs.tab = tab; pickLater = id; this.ope
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
+	// tooltips de monstro e de mapa (#371, #375)
+	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.ar-title');
 	const options = (sel, label, list) => $(sel).append(...[['', label], ...list.map((text, i) => [i, text])].map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));

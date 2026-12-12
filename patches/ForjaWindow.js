@@ -16,6 +16,8 @@ import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { ENCHANTS, LEVELS, PIECES, SHADOW, bonusText, climb, enchantText, step, tries } from './ForjaConta.js';
+import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
@@ -574,8 +576,10 @@ function drawSpots(raw) {
 		host.replaceChildren(rows.length ? grid(['Mapa e monstros', 'Nível', 'Chance por abate (com seus bônus)', 'Monstros', ''], rows.map(([map, chance, total, warp, mobs]) => {
 			const where = el('div'), levels = mobs.map(m => m[1]), low = Math.min(...levels), high = Math.max(...levels);
 			const names = mobs.map(([id, lv, n, qty, name]) => { const own = mobName(id); return { text: own.startsWith('Monstro #') ? name || own : own, tip: `nível ${lv}, ${rate(n)}, ${fmt(qty)} no mapa` }; });
-			where.append(el('b', '', mapName(map)), el('small', '', names.slice(0, 3).map(n => n.text).join(', ') + (names.length > 3 ? ` e mais ${names.length - 3}` : '')));
-			where.title = names.map(n => `${n.text}: ${n.tip}`).join('\n');
+			const mapEl = el('b', '', mapName(map)), mobsEl = el('small', '', names.slice(0, 3).map(n => n.text).join(', ') + (names.length > 3 ? ` e mais ${names.length - 3}` : ''));
+			mapEl.dataset.map = map;   // tooltip de mapa (#393)
+			mobsEl.title = names.map(n => `${n.text}: ${n.tip}`).join('\n');
+			where.append(mapEl, mobsEl);
 			return [where, low === high ? String(low) : `${low} a ${high}`, rate(chance), fmt(total), travel(targets(mobs), map, warp)];
 		})) : el('p', '', 'Nenhum mapa perto do seu nível. Desmarque o filtro para ver todos.'));
 	};
@@ -762,6 +766,9 @@ win.openFor = async function (item, tab = 'refine') {
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
+	// tooltips de monstro e de mapa (#371, #375)
+	MobTooltip.delegate(this.getRoot(), '[data-mob]', n => +n.dataset.mob);
+	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.fj-title');
 	$('.fj-close').addEventListener('click', () => this.close());
