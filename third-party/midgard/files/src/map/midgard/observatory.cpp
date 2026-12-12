@@ -352,11 +352,21 @@ void reply(const int32 fd, const char* req, const std::string& payload) {
 		ShowInfo("Midgard ui: %s\n", payload.c_str());
 		return;
 	}
+	// Corte só entre caracteres UTF-8: o client lê cada linha como UTF-8 e, se ela vier partida no meio de
+	// um acento, cai para windows-1252 na linha inteira ("CÃ³pia", #334).
 	constexpr size_t CHUNK = 180;
-	const size_t parts = std::max<size_t>(1, (payload.size() + CHUNK - 1) / CHUNK);
+	std::vector<size_t> cuts{0};
+	while (cuts.back() < payload.size()) {
+		size_t end = std::min(payload.size(), cuts.back() + CHUNK);
+		size_t back = end;
+		while (back < payload.size() && back > cuts.back() && (static_cast<unsigned char>(payload[back]) & 0xC0) == 0x80)
+			--back;
+		cuts.push_back(back > cuts.back() ? back : end);
+	}
+	const size_t parts = std::max<size_t>(1, cuts.size() - 1);
 	for (size_t i = 0; i < parts; ++i)
 		clif_displaymessage(fd, (std::string("@@reply ") + req + " " + std::to_string(i + 1) + "/" + std::to_string(parts) + " "
-			+ payload.substr(i * CHUNK, CHUNK)).c_str());
+			+ (i + 1 < cuts.size() ? payload.substr(cuts[i], cuts[i + 1] - cuts[i]) : std::string())).c_str());
 }
 
 }  // namespace
