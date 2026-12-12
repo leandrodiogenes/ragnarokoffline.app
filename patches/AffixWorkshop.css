@@ -84,6 +84,7 @@ button:disabled{opacity:.42;cursor:default}
 .aw-affix-tooltip b{display:block;margin-top:8px;color:#f1cf8e}
 .aw-affix-tooltip small{display:block;margin-top:9px;color:#aebbc5}
 .aw-tip-ranges{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 8px}
+.aw-tip-note{color:#ffb866}
 .aw-bank-picker{min-width:0}
 .aw-bank-picked{display:flex;align-items:center;gap:7px;margin:7px 0;padding:8px;border:1px solid #5b7791;border-radius:5px;background:#263849;overflow-wrap:anywhere}
 .aw-bank-picked span{min-width:0;flex:1}.aw-bank-picked strong{color:#f1d08d;white-space:nowrap;margin:0}

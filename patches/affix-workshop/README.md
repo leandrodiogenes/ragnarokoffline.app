@@ -44,6 +44,13 @@ Janela nativa em `patches/AffixWorkshop.{js,html,css}`, integrada ao build por
   Forge e das caixas ARPG T1–T6. A cor indica a raridade do tipo no pool Forge,
   não a origem do item. A UI distingue faixas base, faixas das caixas e caps
   absolutos. Atributos como DEX não têm cap absoluto no Forge.
+- O teto de "perfeito" é o topo das Caixas ARPG (T6), não um limite do jogo. A Forge
+  multiplica o sorteio por (100 + 2×nível do monstro)% nos afixos planos e
+  (100 + nível)% nos percentuais; sem cap, passa do topo das caixas (DEF 10–20 vira
+  66–133 em monstro nível 283). O `?` mostra a faixa da Forge nos níveis 1, 100, 200 e
+  283 (`MAX_MOB_LEVEL` em `AffixWorkshop.js`, maior nível dos mob_db em 2026-12-12),
+  de onde começa o perfeito e um aviso quando o valor do item passa do topo das
+  caixas (#397). A tabela assume `value_mult` 100.
 - Favoritos e equipamentos de aluguel são bloqueados: os comandos de recriação
   usados pelos NPCs originais não preservam esses dados.
 

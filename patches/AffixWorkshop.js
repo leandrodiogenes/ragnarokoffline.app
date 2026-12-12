@@ -10,7 +10,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import html from './AffixWorkshop.html?raw';
 import css from './AffixWorkshop.css?raw';
-import { META as metadata, isPerfect, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
+import { META as metadata, isPerfect, tierOf, ceilingOf } from 'UI/Components/AffixRarity/AffixRarity.js';
 
 const CMD = 'affixworkshopui';
 const costKeys = ['moveall', 'moveone', 'remove', 'reroll', 'extract', 'apply', 'convert'];
@@ -74,6 +74,16 @@ function rarity(o, byValue = true) {
   const tier = metadata[o?.id]?.forge?.[0];
   return tier ? `aw-tier-${tier}` : '';
 }
+// Escala da Affix Forge (affix_drops.txt, value_mult 100): sorteio × (100 + 2×nível)% nos planos (kind 0)
+// e × (100 + nível)% nos percentuais (kind 1), com divisão inteira, cap quando há e mínimo 1.
+// MAX_MOB_LEVEL: maior nível nos mob_db do rAthena e dos mods em 2026-12-12 (#397).
+const MAX_MOB_LEVEL = 283;
+const FORGE_LEVELS = [1, 100, 200, MAX_MOB_LEVEL];
+function forgeRange(low, high, kind, cap, lv) {
+  const mult = kind === 0 ? 100 + lv * 2 : kind === 1 ? 100 + lv : 100;
+  const roll = v => Math.max(1, cap > 0 ? Math.min(cap, Math.floor(v * mult / 100)) : Math.floor(v * mult / 100));
+  return [roll(low), roll(high)];
+}
 function hideAffixTooltip() {
   const tip = root().querySelector('.aw-affix-tooltip');
   if (tip) tip.hidden = true;
@@ -90,8 +100,16 @@ function showAffixTooltip(anchor, o) {
     if (low === 0 && high === 0) {
       tip.append(el('div', '', 'Efeito fixo (sem valor aleatório)'));
     } else {
-      tip.append(el('div', '', `Faixa base: ${low}–${high}${kind === 0 ? ' • escala com o nível' : kind === 1 ? ' • escala percentual' : ''}`));
-      tip.append(el('div', '', cap ? `Cap configurado: ${optName({ ...o, value: cap })}` : 'Sem cap absoluto configurado'));
+      tip.append(el('div', '', `Faixa base: ${low}–${high}${kind === 0 ? ' × (1 + 2% por nível do monstro)' : kind === 1 ? ' × (1 + 1% por nível do monstro)' : ''}`));
+      if (kind === 0 || kind === 1) {
+        const grid = el('div', 'aw-tip-ranges');
+        for (const lv of FORGE_LEVELS) {
+          const [a, b] = forgeRange(low, high, kind, cap, lv);
+          grid.append(el('span', '', `Nv ${lv}${lv === MAX_MOB_LEVEL ? ' (máx.)' : ''}: ${a}–${b}`));
+        }
+        tip.append(grid);
+      }
+      tip.append(el('div', '', cap ? `Cap da Forge: ${cap} (limite real)` : kind === 2 ? 'Não escala com o nível' : 'Sem cap: cresce com o nível do monstro'));
     }
   }
   const chests = Array.from({ length: 6 }, (_, i) => ({ tier: i + 1, range: data[`T${i + 1}`] })).filter(x => x.range);
@@ -100,6 +118,14 @@ function showAffixTooltip(anchor, o) {
     const grid = el('div', 'aw-tip-ranges');
     for (const x of chests) grid.append(el('span', '', x.range[0] === 0 && x.range[1] === 0 ? `T${x.tier}: efeito fixo` : `T${x.tier}: ${x.range[0]}–${x.range[1]}`));
     tip.append(grid);
+  }
+  const ceil = ceilingOf(o);
+  if (ceil) {
+    tip.append(el('b', '', 'Perfeito'));
+    tip.append(el('div', '', `A partir de ${ceil} (${chests.length ? 'topo das Caixas ARPG' : 'teto da Forge'}).`));
+    const top = data.forge && (data.forge[3] === 0 || data.forge[3] === 1) ? forgeRange(data.forge[1], data.forge[2], data.forge[3], data.forge[4], MAX_MOB_LEVEL)[1] : 0;
+    if (top > ceil) tip.append(el('div', 'aw-tip-note', `A Forge passa disso em monstros de nível alto: até ${top}.`));
+    if (Number(o.value) > ceil) tip.append(el('div', 'aw-tip-note', `Este valor (${o.value}) está acima do topo das caixas: só a Forge chega aqui.`));
   }
   tip.append(el('small', '', 'A origem da rolagem deste item não é registrada.'));
   tip.hidden = false;
