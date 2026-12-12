@@ -1,3 +1,4 @@
+import Mouse from './Mouse.js';
 let zTop = 50;
 export default class GUIComponent {
 	static MouseMode = { CROSS: 0, STOP: 1, FREEZE: 2 };
@@ -18,15 +19,39 @@ export default class GUIComponent {
 	focus() { if (this._host) this._host.style.zIndex = String(++zTop); }
 	_fixPositionOverflow() {}
 	cancelDrag() { this._stopDrag && this._stopDrag(); }
+	// Como o GUIComponent.draggable do jogo: lê Mouse.screen num laço de quadros (quem o
+	// atualiza é o mousemove/touchmove na janela) e só para no mouseup/touchend da janela.
 	draggable(handle) {
 		const el = typeof handle === 'string' ? this._shadow.querySelector(handle) : handle;
 		if (!el) return;
-		el.addEventListener('mousedown', e => {
-			if (e.button !== 0 || (this.canStartDrag && !this.canStartDrag(e))) return;
-			const sx = e.clientX, sy = e.clientY, l = parseFloat(this._host.style.left) || 0, t = parseFloat(this._host.style.top) || 0; let moved = false;
-			const mv = m => { moved = true; this._host.style.left = l + m.clientX - sx + 'px'; this._host.style.top = t + m.clientY - sy + 'px'; };
-			const up = ev => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); this.onDragStop && this.onDragStop(ev, { moved, cancelled: false }); };
-			this._stopDrag = up; window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
-		});
+		const host = () => this._host;
+		const onStart = e => {
+			if (this.canStartDrag && !this.canStartDrag(e)) return;
+			this.cancelDrag();
+			if (e.type === 'touchstart') { Mouse.screen.x = e.touches[0].pageX; Mouse.screen.y = e.touches[0].pageY; }
+			else if (e.which !== 1) return;
+			const x = host().offsetLeft - Mouse.screen.x, y = host().offsetTop - Mouse.screen.y;
+			const sx = Mouse.screen.x, sy = Mouse.screen.y; let lx = sx, ly = sy, moved = false, raf;
+			const end = (ev, cancelled = false) => {
+				if (!(ev.type === 'touchend' || ev.which === 1 || ev.isTrigger)) return;
+				cancelAnimationFrame(raf); window.removeEventListener('mouseup', end); window.removeEventListener('touchend', end);
+				this._stopDrag = null; window.__dragging = false;
+				this.onDragStop && this.onDragStop(ev, { moved, cancelled });
+			};
+			this._stopDrag = () => end({ isTrigger: true }, true);
+			window.addEventListener('mouseup', end); window.addEventListener('touchend', end);
+			window.__dragging = true;
+			const loop = () => {
+				const mx = Mouse.screen.x, my = Mouse.screen.y;
+				if ((mx !== lx || my !== ly) && (moved || Math.hypot(mx - sx, my - sy) >= (this.dragThreshold || 0))) {
+					moved = true; lx = mx; ly = my;
+					host().style.left = mx + x + 'px'; host().style.top = my + y + 'px';
+				}
+				raf = requestAnimationFrame(loop);
+			};
+			raf = requestAnimationFrame(loop);
+		};
+		el.addEventListener('mousedown', onStart);
+		el.addEventListener('touchstart', onStart);
 	}
 }

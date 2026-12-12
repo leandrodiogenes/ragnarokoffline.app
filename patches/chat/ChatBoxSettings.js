@@ -136,8 +136,8 @@ ChatBoxSettings.init = function init() {
 	// Botão direito, roda do mouse e toque aqui não chegam ao mapa.
 	root.querySelector('.cs').addEventListener('mousedown', event => event.stopPropagation());
 	root.querySelector('.cs').addEventListener('wheel', event => event.stopPropagation());
-	for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'])
-		this._host.addEventListener(type, event => event.stopPropagation(), { passive: true });
+	// Toque: interface, não chão (ver keepTouches no ChatBox.js, #333).
+	this._host.setAttribute('data-ui-touch', '');
 };
 
 function paintValues() {

@@ -1,4 +1,5 @@
 import 'PATCHES/PopupMenu.js';
+import './stubs/Mobile.js';
 const COLORS = { 501: '#d33', 7031: '#996', 2501: '#55a', 4035: '#c9a33a', 11517: '#6a4' };
 globalThis.__itemSlot = {
 	img(item, cls) { const i = document.createElement('img'); i.className = cls; const c = document.createElement('canvas'); c.width = c.height = 18; const g = c.getContext('2d'); g.fillStyle = COLORS[item.ITID] || '#888'; g.beginPath(); g.arc(9, 9, 7, 0, 7); g.fill(); i.src = c.toDataURL(); return i; },
@@ -55,6 +56,3 @@ window.feed = function feed() {
 };
 window.feed();
 
-// Simula o Core/Mobile.js: conta toques que chegariam ao mapa (listener na janela, fase de bolha).
-window.__mapTouches = 0;
-window.addEventListener('touchstart', () => { window.__mapTouches++; }, { passive: false });

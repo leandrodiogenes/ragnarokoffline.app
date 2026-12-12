@@ -118,7 +118,7 @@
 .fc.locked .cb-rz { display: none; }
 
 /* toque: pega e bordas maiores e visíveis (como no hover do mouse) */
-.cb-rz { touch-action: none; }
+.cb-rz, .fc-drag, .fc-title { touch-action: none; }
 .fc.touched .rz-ne::before { opacity: 0.85; }
 .fc.touched .rz-ne { top: -14px; right: -14px; width: 40px; height: 40px; }
 .fc.touched .rz-ne::before { top: 20px; right: 20px; }

@@ -41,6 +41,8 @@ import Session from 'Engine/SessionStorage.js';
 import EntityManager from 'Renderer/EntityManager.js';
 import { CHANNELS, BY_ID, EXTRA_FILTERS, classify, stripTags } from './ChatChannels.js';
 import { ChatLog, setDatabase, plainOf } from './ChatLogView.js';
+import ChatCompleter from './ChatCompleter.js';
+import COMMANDS from './ChatCommands.json';
 
 setDatabase(DB);
 
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 const _historyMessage = new History();
 const _historyNickName = new History(true);
+let _completer = null;
 
 const _preferences = Preferences.get(
 	'ChatV2',
@@ -82,7 +85,8 @@ const _preferences = Preferences.get(
 		magnet_left: true,
 		magnet_right: false,
 		layout: null,
-		settings: {}
+		settings: {},
+		cmdUse: {} // #328: quantas vezes cada @comando / comando foi enviado
 	},
 	1.0
 );
@@ -294,15 +298,15 @@ ChatBox.bindTouchWake = bindTouchWake;
 /**
  * O toque no chat fica no chat. O Core/Mobile.js escuta touchstart na janela e trata
  * como toque no chão (anda e cancela o toque) tudo que não for controle (botão, campo,
- * link...); as linhas do log são texto e o personagem andava. Barrar no host deixa o
- * navegador entregar o toque ao chat como mouse (clique em item/nome continua valendo),
- * igual ao clique do mouse, que nunca chega ao mapa.
+ * link...); as linhas do log são texto e o personagem andava. O host ganha
+ * [data-ui-touch], que o chat.py põe no seletor de UI do Mobile.js: o toque vira toque
+ * de interface (o navegador entrega como mouse, clique em item/nome continua valendo).
+ * Não barrar os eventos de toque (#333): o Mobile.js atualiza Mouse.screen no touchmove
+ * e o arrastar de janela do GUIComponent só termina no touchend da janela; sem eles a
+ * janela não andava com o dedo e ficava presa ao mouse até o próximo clique.
  */
 function keepTouches(host) {
-	if (!host || host.__chatTouchGuard) return;
-	host.__chatTouchGuard = true;
-	for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'])
-		host.addEventListener(type, event => event.stopPropagation(), { passive: true });
+	host?.setAttribute('data-ui-touch', '');
 }
 ChatBox.keepTouches = keepTouches;
 
@@ -428,6 +432,16 @@ function bindInput(root) {
 			}, 1000);
 		});
 	}
+
+	_completer = new ChatCompleter({
+		input: inputChatbox,
+		anchor: root.querySelector('.cb-foot'),
+		commands: COMMANDS,
+		slash: () => Commands.list?.() || [],
+		usage: _preferences.cmdUse || (_preferences.cmdUse = {}),
+		onUsage: () => _preferences.save()
+	});
+	ChatBox.completer = _completer; // página de teste e AgentHook
 
 	inputChatbox.addEventListener('click', () => setCaretToEnd(inputChatbox));
 	inputChatbox.addEventListener('focus', () => {
@@ -1112,17 +1126,35 @@ ChatBox.onKeyDown = function onKeyDown(event) {
 					return true;
 				}
 				if (event.which === KEYS.ESCAPE || event.key === 'Escape') {
+					if (activeElement === messageBox && _completer?.onEscape()) {
+						event.stopImmediatePropagation();
+						return false;
+					}
 					activeElement.dataset.skipRestoreFocus = '1';
 					this.setInputActive(false);
 					event.stopImmediatePropagation();
 					return false;
 				}
-				// Tab no nome do sussurro vai para a mensagem.
+				// Tab no nome do sussurro: completa com um nome recente (#328); já completo ou
+				// vazio, vai para a mensagem.
 				if (event.key === 'Tab' && activeElement === nickBox) {
 					event.preventDefault();
 					event.stopImmediatePropagation();
-					messageBox.focus();
+					if (!completeNick(nickBox)) messageBox.focus();
 					return false;
+				}
+				// Tab / Esc na lista de comandos (#328).
+				if (activeElement === messageBox && _completer) {
+					if (event.key === 'Tab' && _completer.onTab(event.shiftKey)) {
+						event.preventDefault();
+						event.stopImmediatePropagation();
+						return false;
+					}
+					if (event.key === 'Tab') {
+						event.preventDefault();
+						event.stopImmediatePropagation();
+						return false;
+					}
 				}
 				event.stopImmediatePropagation();
 				return true;
@@ -1142,6 +1174,10 @@ ChatBox.onKeyDown = function onKeyDown(event) {
 			return true;
 
 		case KEYS.UP:
+			if (activeElement === messageBox && _completer?.isOpen) {
+				_completer.move(-1);
+				break;
+			}
 			if (!document.querySelector('#NpcMenu')) {
 				if (activeElement === messageBox) {
 					if (shouldLetChatInputHandleVerticalArrows(messageBox, 'up')) {
@@ -1162,6 +1198,10 @@ ChatBox.onKeyDown = function onKeyDown(event) {
 			return true;
 
 		case KEYS.DOWN:
+			if (activeElement === messageBox && _completer?.isOpen) {
+				_completer.move(1);
+				break;
+			}
 			if (!document.querySelector('#NpcMenu')) {
 				if (activeElement === messageBox) {
 					if (shouldLetChatInputHandleVerticalArrows(messageBox, 'down')) {
@@ -1188,6 +1228,10 @@ ChatBox.onKeyDown = function onKeyDown(event) {
 		case KEYS.ENTER: {
 			if (activeElement && activeElement.tagName === 'BUTTON' && !root.contains(activeElement)) return true;
 			if (document.querySelector('#NpcMenu, #NpcBox')) return true;
+			if (activeElement === messageBox && _completer?.onEnter()) {
+				event.stopImmediatePropagation();
+				return false;
+			}
 			if (activeElement === messageBox || activeElement === nickBox) {
 				this.submit();
 				event.stopImmediatePropagation();
@@ -1256,6 +1300,8 @@ ChatBox.submit = function submit() {
 		_historyNickName.previous();
 	}
 	_historyMessage.push(text);
+	_completer?.record(text);
+	_completer?.close();
 	$text.innerHTML = '';
 	if (text[0] === '/') {
 		Commands.processCommand.call(this, text.substr(1));
@@ -1263,6 +1309,20 @@ ChatBox.submit = function submit() {
 	}
 	this.onRequestTalk(user, text, ChatBox.sendTo);
 };
+
+/** Tab no campo de sussurro: completa com o nome recente mais novo que começa com o digitado. */
+function completeNick(nickBox) {
+	const typed = nickBox.value.slice(0, nickBox.selectionStart ?? nickBox.value.length).trim();
+	if (!typed) return false;
+	const lower = typed.toLowerCase();
+	const names = [..._historyNickName.list].reverse();
+	const found = names.find(name => name.toLowerCase().startsWith(lower) && name.length > typed.length);
+	if (!found || nickBox.value === found) return false;
+	nickBox.value = found;
+	nickBox.setSelectionRange(found.length, found.length);
+	updateTargetButton();
+	return true;
+}
 
 function isComposedAltCharacter(event) {
 	if (event.ctrlKey || event.metaKey || !event.key) return false;

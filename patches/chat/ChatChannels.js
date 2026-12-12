@@ -121,13 +121,14 @@ export const MARKER = /^@@chat ([a-z]{2,12}) ?/;
  * (texto esmaecido antes da mensagem) e decide o canal.
  */
 const SOURCE_CHANNEL = [
-	[/^(companions?|auto[- ]?ca[cç]a|auto[- ]?hunt|bot|huntcraft|autoloot)$/i, 'bot'],
+	[/^(companions?|auto[- ]?ca[cç]a|auto[- ]?hunt|bot|huntcraft|autoloot|cpo debug|pop quiz)$/i, 'bot'],
 	[/^(loot)$/i, 'loot'],
 	[/^(auto-?id|stack fix|auto[- ]?store|auto[- ]?sell|selo|reciclagem)$/i, 'system'],
 	[/^(mercado|prontera market|mercado central|loja|vending)$/i, 'market'],
 	[/^(mvp|ca[cç]adas?|bounty|bounty marker|bossnia|hunting mission)$/i, 'hunt'],
 	[/^(midgard|observat[oó]rio|forja|arsenal|comp[eê]ndio|legado|tabuleiro|poderes|besti[aá]rio|guia de quests|caixa|caixa de itens|oficina de cartas|reciclagem|rune tablet)$/i, 'midgard'],
-	[/^(royal nightmare|halloween town|black sun|pop quiz|evento|event|rn bgm)$/i, 'event']
+	// Eventos e as falas dos NPCs deles nos avisos do mapa ([Casper]: ..., [Nightwing]: ...).
+	[/^(royal nightmare|halloween town|black sun|evento|event|rn bgm|casper|blair|nightwing|nightmare queen|goddess of nightmare)$/i, 'event']
 ];
 
 /**
@@ -137,9 +138,14 @@ const SOURCE_CHANNEL = [
 const TEXT_RULES = [
 	[/^You got [\d.,]+ zeny\b|\bzeny\b.*\b(obtained|received|gained)\b|^\+?[\d.,]+ ?z(eny)?\b/i, 'zeny'],
 	[/^(You got|You have obtained|Obtained|Voc[eê] obteve|Obteve)\b/i, 'loot'],
+	// #327: drops dos mods (afixo oculto, baús ARPG, "You found X." do Eden, peso no drop).
+	[/\bdropped with .* hidden\b|^You found\b|too heavy to pick up/i, 'loot'],
 	[/experience (gained|earned)|\bexp(erience)? (bonus|gained)|base exp|job exp|rewarded with [\d.,]+ (base|job)/i, 'exp'],
-	[/\b(MVP|Boss monster|is already spawned)\b|apareceu em|nasceu em/i, 'hunt'],
-	[/\b(Caçada|Caçadas|Bounty)\b/i, 'hunt'],
+	[/\b(MVPs?|Boss monster|is already spawned)\b|apareceu em|nasceu em/i, 'hunt'],
+	[/\b(Caçada|Caçadas|Bounty)\b|^Fragmentos (de|trocados)\b|\bderrotado! Falta|^Chefe derrotado/i, 'hunt'],
+	[/\b(Royal Nightmare|Halloween Town|Black Sun)\b/i, 'event'],
+	[/^Fully healed\b|\bReceived .*\bBuffs\b/i, 'status'],
+	[/\bNot quite: it's\b|@cl[a-z]+ /i, 'bot'],
 	[/\b(has been equipped|is taken off|is unequipped|is damaged|has been damaged)\b|^Ammunition\b/i, 'equip'],
 	[/\b(Companion|companions?|roaming)\b/i, 'bot'],
 	[/\b(vend|vending|buyer|comprador|Mercado|Market|shop)\b/i, 'market'],
@@ -154,7 +160,8 @@ const TEXT_RULES = [
  * jogador é "Nome : texto" (espaço antes dos dois pontos) e não cai aqui.
  */
 export function splitSource(text) {
-	const match = /^\[([^\]\n]{1,24})\] +/.exec(text);
+	// "[Origem] texto" e "[Origem]: texto" (falas de NPC nos avisos de evento).
+	const match = /^\[([^\]\n]{1,24})\]:? +/.exec(text);
 	if (match) return { source: match[1].trim(), rest: text.slice(match[0].length) };
 	const colon = /^([A-Za-zÀ-ú][A-Za-zÀ-ú' -]{1,22}): +(?=\S)/.exec(text);
 	if (colon && channelForSource(colon[1].trim())) return { source: colon[1].trim(), rest: text.slice(colon[0].length) };
@@ -217,7 +224,8 @@ export function classify(message) {
 	if (colorType & TYPE.PRIVATE || legacy === 'whisper') return (message.channel = 'whisper');
 	if (colorType & TYPE.ANNOUNCE) {
 		const plain = message.override ? '' : String(message.text || '');
-		return (message.channel = /\b(MVP|Boss)\b|apareceu|nasceu|spawned/i.test(plain) ? 'hunt' : 'announce');
+		if (/\b(MVPs?|Boss)\b|apareceu|nasceu|spawned/i.test(plain)) return (message.channel = 'hunt');
+		return (message.channel = /\b(Royal Nightmare|Halloween Town|Black Sun)\b/i.test(plain) ? 'event' : 'announce');
 	}
 	if (legacy === 'party' || legacy === 'guild' || legacy === 'clan') return (message.channel = legacy);
 	if (legacy === 'local' && message.sender) return (message.channel = 'local');

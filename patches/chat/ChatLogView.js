@@ -174,6 +174,13 @@ function buildBody(message) {
 		body.appendChild(count);
 		return body;
 	}
+	if (meta.item && meta.kind === 'mvpitem') {
+		const label = document.createElement('span');
+		label.className = 'cl-mvp';
+		label.textContent = 'Prêmio de MVP: ';
+		body.append(label, itemChip(meta.item));
+		return body;
+	}
 	if (message.override) {
 		body.appendChild(richHTML(message.text));
 		return body;
@@ -272,6 +279,7 @@ export function plainOf(message) {
 	if (message._exp) return expPlain(message._exp);
 	const meta = message.meta || {};
 	if (meta.item && meta.kind === 'pickup') return `Obteve ${itemName(meta.item)} x${meta.count || 1}`;
+	if (meta.item && meta.kind === 'mvpitem') return `Prêmio de MVP: ${itemName(meta.item)}`;
 	const text = message.override ? stripTags(message.text) : String(message.text || '');
 	return text.replace(ITEM_LINK, part => `<${DB?.getItemNameFromLink?.(part) || 'item'}>`);
 }

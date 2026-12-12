@@ -120,6 +120,7 @@
 .cl-item[data-r='perfect'] { color: var(--affix-perfect, #ff9b2f); }
 .cl-qty { color: #f1ece0; font-weight: 600; }
 .cl-picks { color: #77736b; font-size: 0.88em; }
+.cl-mvp { color: #f0cf8a; font-weight: 600; }
 .cl-zeny { color: #f3c24e; font-weight: 600; }
 .cl-xp-k { color: #a9a3c9; }
 .cl-xp { color: #cbb8ff; font-weight: 600; }

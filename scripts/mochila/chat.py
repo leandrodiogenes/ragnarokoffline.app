@@ -4,13 +4,66 @@ roBrowser pelos de patches/chat/ e reparte as mensagens do Engine por assunto.
 Guia: ro-source/CHAT-PROJECT.md. Idempotente: o build.sh volta o vendor ao
 commit limpo antes de aplicar, e cada troca confere se já foi feita.
 """
+import json
+import re
 import shutil
 
 CHAT_FILES = [
     'ChatBox.js', 'ChatBox.html', 'ChatBox.css',
     'ChatChannels.js', 'ChatLogView.js', 'ChatLogView.css', 'ChatTabStore.js',
-    'FloatingChatWindow.js', 'FloatingChatWindow.css',
+    'FloatingChatWindow.js', 'FloatingChatWindow.css', 'ChatCompleter.js',
 ]
+
+# Autocompletar @comandos (#328). Fora da lista: protocolo das janelas (nome terminado em
+# "ui", dados do client) e o que o catálogo marca como uso interno/técnico.
+INTERNAL_COMMANDS = {'cdata', 'mercadodbg', 'wmget', 'wmset', 'wmstatus'}
+# Descrição dos nossos comandos (o comentário do ACMD_DEF é curto demais para o jogador).
+CUSTOM_TEXT = {
+    'caixa': 'Abre a Caixa de Itens',
+    'bot': 'Liga, desliga e configura o Auto Caça',
+    'autoid': 'Identifica sozinho os itens que você pega (Auto-ID)',
+    'kafraslots': 'Mostra ou muda quantos slots cada página da Kafra tem',
+    'midgard': 'Núcleo do Midgard: estado, recarregar e ligar módulos (GM)',
+}
+CATALOG_ROW = re.compile(r'^\| `@([a-z0-9_]+)`(?: \(também ([^)]*)\))? \| ([^|]*)\|(?: ([^|]*)\|)?')
+
+
+def _internal(name, text=''):
+    return (name in INTERNAL_COMMANDS or (name.endswith('ui') and len(name) > 4)
+            or 'uso interno' in text or 'uso técnico' in text)
+
+
+def build_commands(app_root):
+    """Lista de @comandos para o Tab do chat: COMMANDS-CATALOG.md (nome, apelidos, descrição,
+    acesso) mais os registrados pelos nossos scripts de servidor (ACMD_DEF com comentário)."""
+    commands, skipped = {}, set()
+    catalog = app_root.parent / 'COMMANDS-CATALOG.md'
+    if catalog.exists():
+        for line in catalog.read_text(encoding='utf-8').splitlines():
+            match = CATALOG_ROW.match(line)
+            if not match:
+                continue
+            name, aliases, col2, col3 = match.groups()
+            # Tabela dos nativos: | comando | descrição | acesso |; dos mods: | comando | módulo | descrição |
+            native = (col3 or '').strip() in ('Jogador', 'Opcional', 'Elevado')
+            text = (col2 if native else (col3 or col2)).strip()
+            if _internal(name, text):
+                skipped.add(name)
+                continue
+            access = (col3 or '').strip()
+            commands[name] = {
+                'n': name,
+                'a': re.findall(r'`@([a-z0-9_]+)`', aliases or ''),
+                'd': text.rstrip('.'),
+                'k': 'player' if access in ('Jogador', 'Opcional') else 'gm' if access == 'Elevado' else 'mod',
+            }
+    for script in sorted((app_root / 'scripts').glob('apply-*.py')):
+        for name, note in re.findall(r'ACMD_DEF\((\w+)\),? *// *([^\'"\n]*)', script.read_text(encoding='utf-8')):
+            if name in commands or name in skipped or _internal(name):
+                continue
+            text = CUSTOM_TEXT.get(name) or note.strip().split(': ', 1)[-1]
+            commands[name] = {'n': name, 'a': [], 'd': text, 'k': 'mod'}
+    return sorted(commands.values(), key=lambda c: c['n'])
 SETTINGS_FILES = ['ChatBoxSettings.js', 'ChatBoxSettings.css']
 
 # Arquivos do Engine que só falam de um assunto: PUBLIC_LOG ("Sistema" genérico)
@@ -44,6 +97,16 @@ def apply(root, rb):
         shutil.copyfile(src / name, chat_dir / name)
     for name in SETTINGS_FILES:
         shutil.copyfile(src / name, settings_dir / name)
+    (chat_dir / 'ChatCommands.json').write_text(
+        json.dumps(build_commands(root), ensure_ascii=False, separators=(',', ':')),
+        encoding='utf-8', newline='\n')
+
+    # Os comandos "/" do client também entram no Tab: o ProcessCommand passa a listar os seus.
+    _replace(rb / 'src/Controls/ProcessCommand.js',
+             "\tisEnabled: name => name in CommandStore,",
+             "\tisEnabled: name => name in CommandStore,\n"
+             "\tlist: () => Object.entries(CommandStore).map(([name, c]) => ({ name, description: c.description || '', aliases: c.aliases || [] })),",
+             marker='list: () => Object.entries(CommandStore)')
 
     engine = rb / 'src/Engine/MapEngine'
 
@@ -79,6 +142,15 @@ def apply(root, rb):
              "ChatBox.addText('Boss monster not found.', ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);",
              "ChatBox.addText('Boss monster not found.', ChatBox.TYPE.ERROR, ChatBox.FILTER.HUNT);")
 
+    # Prêmio de MVP: o jogo mandava "Congratulations! The MVP item is" e, noutra linha, só o
+    # nome do item (sem ícone, parecia uma coleta repetida). Vira uma linha com o item.
+    _replace(engine / 'Entity.js',
+             "\tChatBox.addText(DB.getMessage(143), ChatBox.TYPE.BLUE, ChatBox.FILTER.ITEM);\n"
+             "\tChatBox.addText(item.identifiedDisplayName, ChatBox.TYPE.BLUE, ChatBox.FILTER.ITEM);",
+             "\tChatBox.addText(DB.getMessage(143) + ' ' + (item?.identifiedDisplayName || pkt.ITID), ChatBox.TYPE.BLUE, ChatBox.FILTER.ITEM, null, false,\n"
+             "\t\t{ channel: 'loot', kind: 'mvpitem', item: { ITID: pkt.ITID, IsIdentified: 1 } });",
+             marker="kind: 'mvpitem'")
+
     # EXP do abate: a linha leva os números (Base, Job e o @showexp viram uma linha só).
     _replace(engine / 'Entity.js',
              "ChatBox.addText(DB.getMessage(1613).replace('%d', pkt.amount), ChatBox.TYPE.INFO, ChatBox.FILTER.EXP);",
@@ -86,6 +158,12 @@ def apply(root, rb):
     _replace(engine / 'Entity.js',
              "ChatBox.addText(DB.getMessage(1614).replace('%d', pkt.amount), ChatBox.TYPE.INFO, ChatBox.FILTER.EXP);",
              "ChatBox.addText(DB.getMessage(1614).replace('%d', pkt.amount), ChatBox.TYPE.INFO, ChatBox.FILTER.EXP, null, false, { kind: 'exp', job: pkt.amount });")
+
+    # Toque no chat é toque de interface, não no chão (#333): o host das janelas do chat
+    # leva [data-ui-touch]. Sem barrar os eventos, o arrastar de janela segue o dedo.
+    _replace(rb / 'src/Core/Mobile.js',
+             ".event_add_cursor, td.tab, .draggable';",
+             ".event_add_cursor, td.tab, .draggable, [data-ui-touch]';")
 
     for relative, name in FILE_FILTER.items():
         path = rb / relative
