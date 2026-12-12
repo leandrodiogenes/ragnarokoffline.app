@@ -7,7 +7,7 @@
 class map_session_data;
 
 /// Versao do modulo, mostrada pelo @bot ping.
-#define AUTOCACA_VERSION "0.9.16-f9b5"
+#define AUTOCACA_VERSION "0.9.17-f9b5"
 
 /// Corpo do comando @bot (cacar, semdano, ping, ir, explorar, parar, rota, status, mapa).
 int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* message);
@@ -26,3 +26,18 @@ bool autocaca_is_hunting(int32 char_id);
 /// O bot esta no comando agora (cacando e sem pausa manual)? Nesse caso o clif_movetoattack nao pede
 /// ao cliente para perseguir o alvo: o pedido voltava como "controle manual" e pausava o bot.
 bool autocaca_is_driving(int32 char_id);
+
+/// O jogador pediu para andar (CZ_REQUEST_MOVE): ate o bot mandar a propria andada, o portal vale (#331).
+void autocaca_on_player_walk(map_session_data* sd);
+
+/// O jogador mandou atacar (attack = acao de ataque, nao sentar/levantar): na pausa manual o cliente pode
+/// perseguir esse alvo (#330).
+void autocaca_on_player_action(map_session_data* sd, bool attack);
+
+/// Gancho do clif_movetoattack: cacando, o cliente nao persegue o alvo do bot (o caminho dele pisa em portal);
+/// a rota do bot reaproxima. So passa na pausa manual, quando foi voce que mandou atacar (#330).
+bool autocaca_blocks_chase(const map_session_data& sd);
+
+/// Gancho do npc_touch_areanpc: cacando, portal e OnTouch nao disparam, menos na andada pedida por voce e na
+/// travessia de proposito do bot (#331). warp = NPC de warp (so ele avisa no chat).
+bool autocaca_blocks_touch(map_session_data* sd, bool warp);

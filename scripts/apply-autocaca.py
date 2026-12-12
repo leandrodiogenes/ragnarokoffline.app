@@ -63,14 +63,46 @@ if 'autocaca_on_manual' not in text:
         text = text[:brace + 1] + '\n\tautocaca_on_manual(sd); // Auto Caca' + text[brace + 1:]
     clif.write_text(text, encoding='utf-8', newline='\n')
 
-# Alvo fora do alcance: com o bot no comando, quem persegue e ele, nao o cliente.
+# Alvo fora do alcance: cacando, quem persegue e o bot, nao o cliente (#330). O gancho antigo
+# (autocaca_is_driving) deixava o cliente perseguir na pausa manual mesmo com o ataque sendo do bot.
 text = clif.read_text(encoding='utf-8')
-if 'autocaca_is_driving' not in text:
+if 'autocaca_blocks_chase' not in text:
+    old_hook = '\tif (autocaca_is_driving(sd.status.char_id)) // Auto Caca\n'
+    new_hook = '\tif (autocaca_blocks_chase(sd)) // Auto Caca (#330)\n'
     sig = 'void clif_movetoattack( const map_session_data& sd, block_list& bl ){\n'
-    if text.count(sig) != 1:
+    if text.count(old_hook) == 1:
+        text = text.replace(old_hook, new_hook, 1)
+    elif text.count(sig) == 1:
+        text = text.replace(sig, sig + new_hook + '\t\treturn;\n', 1)
+    else:
         sys.exit('clif.cpp: clif_movetoattack nao encontrado')
-    text = text.replace(sig, sig + '\tif (autocaca_is_driving(sd.status.char_id)) // Auto Caca\n\t\treturn;\n', 1)
     clif.write_text(text, encoding='utf-8', newline='\n')
+
+# Portal so com voce no comando (#331): marca a andada pedida pelo jogador e o ataque mandado por ele.
+text = clif.read_text(encoding='utf-8')
+if 'autocaca_on_player_walk' not in text:
+    sig = 'void clif_parse_WalkToXY(int32 fd, map_session_data *sd)\n{\n\tautocaca_on_manual(sd); // Auto Caca\n'
+    if text.count(sig) != 1:
+        sys.exit('clif.cpp: gancho do clif_parse_WalkToXY nao encontrado')
+    text = text.replace(sig, sig + '\tautocaca_on_player_walk(sd); // Auto Caca (#331)\n', 1)
+    sig = 'void clif_parse_ActionRequest_sub( map_session_data& sd, uint8 action_type, int32 target_id, t_tick tick ){\n'
+    if text.count(sig) != 1:
+        sys.exit('clif.cpp: clif_parse_ActionRequest_sub nao encontrado')
+    text = text.replace(sig, sig + '\tautocaca_on_player_action(&sd, action_type == DMG_NORMAL || action_type == DMG_REPEAT); // Auto Caca (#330)\n', 1)
+    clif.write_text(text, encoding='utf-8', newline='\n')
+
+npc = server / 'src/map/npc.cpp'
+text = npc.read_text(encoding='utf-8')
+if 'autocaca_blocks_touch' not in text:
+    inc = '#include "npc.hpp"\n'
+    anchor = '\tif (x < (nd->x - xs) || x > (nd->x + xs) || y < (nd->y - ys) || y > (nd->y + ys))\n\t\treturn 0;\n'
+    if text.count(inc) != 1 or text.count(anchor) != 1:
+        sys.exit('npc.cpp: include do npc.hpp ou teste de area do npc_touch_areanpc nao encontrados')
+    text = text.replace(inc, inc + '#include "autocaca/autocaca.hpp" // Auto Caca: portal bloqueado cacando (#331)\n', 1)
+    text = text.replace(anchor, anchor + (
+        '\tif (autocaca_blocks_touch(sd, nd->subtype == NPCTYPE_WARP)) // Auto Caca (#331): so com voce no comando\n'
+        '\t\treturn 1;\n'), 1)
+    npc.write_text(text, encoding='utf-8', newline='\n')
 
 add_once(server / 'src/custom/atcommand_def.inc', 'ACMD_DEF(autosell)', 'ACMD_DEF(autosell), // Itens automaticos: Auto Sell')
 add_once(server / 'src/custom/atcommand.inc', 'atcommand_autoitens_sell', '''

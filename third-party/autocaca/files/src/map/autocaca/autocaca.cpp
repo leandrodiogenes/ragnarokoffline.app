@@ -274,6 +274,9 @@ struct Bot {
 	int64 idle_ms = 0;
 	int32 deaths = 0;
 	t_tick manual_until = 0;
+	bool player_walk = false;         // #331: a andada atual foi pedida por voce (clique): o portal vale
+	bool player_attack = false;       // #330: nesta pausa manual voce mandou atacar: o cliente pode perseguir
+	t_tick touch_warn = 0;            // #331: ultimo aviso de portal bloqueado
 	const char* state = "procurando alvo";
 	// minimapa
 	bool show = false;
@@ -340,6 +343,12 @@ void show_marks(map_session_data* sd, Bot& b) {
 	}
 	b.marks = id;
 	b.marks_at = gettick();
+}
+
+/// Andada pedida pelo bot. Tira a marca de "andada sua": daqui em diante o portal volta a ficar bloqueado (#331).
+int32 bot_walk(map_session_data* sd, Bot& b, int16 x, int16 y) {
+	b.player_walk = false;
+	return unit_walktoxy(sd, x, y, 4);
 }
 
 void reset_route(Bot& b) {
@@ -1240,6 +1249,7 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 			// monstro, de onde o servidor o empurra (official_cell_stack_limit).
 			if (ud->walktimer != INVALID_TIMER)
 				unit_stop_walking(sd, USW_FIXPOS);
+			b.player_attack = false;
 			unit_attack(sd, md->id, 1);
 		}
 		b.state = "atacando";
@@ -1613,7 +1623,7 @@ bool kite_away(map_session_data* sd, Bot& b, const mob_data* md, t_tick now) {
 				const Cell to{ static_cast<int16>(tx), static_cast<int16>(ty) };
 				if (!g->ok(tx, ty) || !nav_server_leg(*g, { sd->x, sd->y }, to))
 					continue;
-				if (unit_walktoxy(sd, to.x, to.y, 4)) {
+				if (bot_walk(sd, b, to.x, to.y)) {
 					b.kite_at = now;
 					b.state = "recuando";
 					return true;
@@ -2436,6 +2446,8 @@ void stop(map_session_data* sd, Bot& b, const char* why) {
 			say(sd, "[Auto Caca] parado: %s", why);
 	}
 	b.mode = Mode::None;
+	b.player_walk = false;
+	b.player_attack = false;
 	reset_route(b);
 	if (sd != nullptr)
 		push_status(sd);
@@ -2520,6 +2532,14 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		b.goal_mob = 0;
 		return;
 	}
+	// Voce soltou o controle: o ataque volta a ser do bot (#330) e, quando a sua andada acabar, o portal volta a
+	// ficar bloqueado (#331). Andada longa (clique num portal a 20 celulas) passa dos 3 s da pausa e continua valendo.
+	b.player_attack = false;
+	if (b.player_walk) {
+		const unit_data* pud = unit_bl2ud(sd);
+		if (pud == nullptr || pud->walktimer == INVALID_TIMER)
+			b.player_walk = false;
+	}
 
 	if (b.mode == Mode::Hunt && survive(sd, b, now))
 		return;
@@ -2582,7 +2602,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		reset_route(b);
 		b.portal_go = pi;
 		b.portal_at = now;
-		unit_walktoxy(sd, g->portals[pi].in.x, g->portals[pi].in.y, 4);
+		bot_walk(sd, b, g->portals[pi].in.x, g->portals[pi].in.y);
 		return;
 	}
 	if (b.wps.empty()) {
@@ -2671,7 +2691,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		reset_route(b);
 		b.portal_go = pi;
 		b.portal_at = now;
-		unit_walktoxy(sd, g->portals[pi].in.x, g->portals[pi].in.y, 4);
+		bot_walk(sd, b, g->portals[pi].in.x, g->portals[pi].in.y);
 		return;
 	}
 	if (b.ri >= last || beside) {
@@ -2730,7 +2750,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	const Cell t = b.route[j];
 	if (walking && b.issued.x == t.x && b.issued.y == t.y)
 		return;  // ja indo para la
-	if (unit_walktoxy(sd, t.x, t.y, 4)) {
+	if (bot_walk(sd, b, t.x, t.y)) {
 		b.issued = t;
 		b.walk_fail = 0;
 		return;
@@ -5227,6 +5247,48 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 bool autocaca_is_hunting(int32 char_id) {
 	auto it = autocaca::g_bots.find(char_id);
 	return it != autocaca::g_bots.end() && it->second.mode == autocaca::Mode::Hunt;
+}
+
+void autocaca_on_player_walk(map_session_data* sd) {
+	if (sd == nullptr)
+		return;
+	auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it != autocaca::g_bots.end() && it->second.mode != autocaca::Mode::None)
+		it->second.player_walk = true;
+}
+
+void autocaca_on_player_action(map_session_data* sd, bool attack) {
+	if (sd == nullptr || !attack)
+		return;
+	auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it != autocaca::g_bots.end() && it->second.mode != autocaca::Mode::None)
+		it->second.player_attack = true;
+}
+
+bool autocaca_blocks_chase(const map_session_data& sd) {
+	auto it = autocaca::g_bots.find(sd.status.char_id);
+	if (it == autocaca::g_bots.end() || it->second.mode != autocaca::Mode::Hunt)
+		return false;
+	const autocaca::Bot& b = it->second;
+	// Na pausa manual o ataque que segue correndo e o do bot, a menos que voce tenha mandado atacar.
+	return DIFF_TICK(b.manual_until, gettick()) <= 0 || !b.player_attack;
+}
+
+bool autocaca_blocks_touch(map_session_data* sd, bool warp) {
+	if (sd == nullptr)
+		return false;
+	auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it == autocaca::g_bots.end() || it->second.mode != autocaca::Mode::Hunt)
+		return false;
+	autocaca::Bot& b = it->second;
+	if (b.player_walk || b.portal_go >= 0)
+		return false;  // voce clicou para andar ate ali, ou o bot esta atravessando de proposito (#130)
+	const t_tick now = gettick();
+	if (warp && (b.touch_warn == 0 || DIFF_TICK(now, b.touch_warn) >= 10000)) {
+		b.touch_warn = now;
+		autocaca::say(sd, "[Auto Caca] portal bloqueado enquanto o bot caca. Clique no portal para entrar.");
+	}
+	return true;
 }
 
 bool autocaca_is_driving(int32 char_id) {
