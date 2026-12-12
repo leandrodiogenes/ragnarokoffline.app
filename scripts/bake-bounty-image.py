@@ -26,7 +26,8 @@ import time
 
 LAYER_TAG = 'bounty-marker native layer (scripts/bake-bounty-image.py)'
 # Files apply-bounty-server.py reads or writes, relative to /rathena.
-TOUCHED = ['db/re/item_db.yml', 'db/pre-re/item_db.yml', 'db/extension_db.yml', 'npc/scripts_custom.conf']
+TOUCHED = ['db/re/item_db.yml', 'db/pre-re/item_db.yml', 'db/extension_db.yml', 'npc/scripts_custom.conf',
+           'db/re/mob_db_world.yml']  # apply-mobfix-server.py (#386)
 OWNER = 1000  # the image's `rathena` user, which owns /rathena
 
 
@@ -111,6 +112,8 @@ def main():
         # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
         subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
+        # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
+        subprocess.run([python, str(root / 'scripts/apply-mobfix-server.py'), str(root), str(tree / 'rathena')], check=True)
 
         changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
         changed.append('rathena/npc/custom/bounty_ui.txt')

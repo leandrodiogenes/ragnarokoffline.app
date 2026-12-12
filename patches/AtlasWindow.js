@@ -318,8 +318,8 @@ async function drawSugg(box) {
 	};
 	const wrap = el('div', 'at-sugg');
 	wrap.append(
-		...sec('Para o seu nível', `Nv ${cat.lv}: mais EXP por HP de monstro, entre os mapas com teleporte`,
-			sugg.level.map(([map, lv, exp]) => why(map, `Nv médio ${lv} · ≈ ${fmt2(exp / 100)} EXP por HP`)), 'Nenhum mapa perto do seu nível.'),
+		...sec('Para o seu nível', `Nv ${cat.lv}: mais EXP por ponto de dano (EXP somada ÷ HP somado dos monstros comuns), entre os mapas com teleporte`,
+			sugg.level.map(([map, lv, exp]) => why(map, `Nv médio ${lv} · ≈ ${fmt2(exp / 100)} EXP por ponto de dano`)), 'Nenhum mapa perto do seu nível.'),
 		...sec('Cartas que faltam no seu Álbum', 'mapas com mais cartas ainda incompletas', sugg.cards.map(cardsRow), 'Nada a sugerir (ou o Álbum está desligado).'),
 		...sec('Bestiário', 'monstros perto do próximo rank, no seu nível',
 			sugg.rank.map(([map, list]) => why(map, list.map(([id, rank, left]) => `${mobLabel(id)} (${RANKS[rank]}→${RANKS[rank + 1]}, faltam ${fmt(left)})`).join(', '))), 'Nada a sugerir agora.'));

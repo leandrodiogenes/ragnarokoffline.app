@@ -43,6 +43,10 @@ DBT="$(mktemp -d)"; mkdir -p "$DBT/db/re" "$DBT/db/pre-re" "$DBT/npc"
 for era in re pre-re; do slim exec "$MAPC" cat "/rathena/db/$era/item_db.yml" > "$DBT/db/$era/item_db.yml"; done
 python "$(cygpath -w "$HERE/../apply-caixa-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-caixa-server"; exit 1; }
 for era in re pre-re; do slim exec -i "$MAPC" sh -c "cat > /rathena/db/$era/item_db.yml" < "$DBT/db/$era/item_db.yml"; done
+# Correções de monstros (#386, gramas do hero_dun1 viram plantas): a mesma tabela do bake-bounty-image.py.
+slim exec "$MAPC" cat /rathena/db/re/mob_db_world.yml > "$DBT/db/re/mob_db_world.yml"
+python "$(cygpath -w "$HERE/../apply-mobfix-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-mobfix-server"; exit 1; }
+slim exec -i "$MAPC" sh -c "cat > /rathena/db/re/mob_db_world.yml" < "$DBT/db/re/mob_db_world.yml"
 # NPC vendedor (#189): carrega junto para conferir o script (o boot acusa erro de sintaxe no log).
 slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/native_mods/caixa && cat > /rathena/npc/native_mods/caixa/caixa.txt && echo "npc: npc/native_mods/caixa/caixa.txt" >> /rathena/conf/import/map_conf.txt' < "$DBT/npc/native_mods/caixa/caixa.txt"
 rm -rf "$DBT"

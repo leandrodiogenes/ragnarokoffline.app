@@ -1632,6 +1632,22 @@ void midgard_selftest() {
 			ShowInfo("MGT atlas cat: %s | %s\n", f == std::string::npos ? "-" : midgard::ui_last_reply.substr(f, 60).c_str(), p == std::string::npos ? "-" : midgard::ui_last_reply.substr(p, 30).c_str());
 		}
 		check("atlas: catalogo com mapas, monstros e itens", has("ok|{\"lv\":") &&has("[\"prt_fild08\",1,1,") && has("\"mobs\":[[") && has("\"items\":[") && has("[\"prontera\",0,"));
+		{  // #386: as gramas de HP 10 do hero_dun1 não podem dominar o EXP por dano (antes ≈ 125.920).
+			long long exp_hp = -1;
+			if (const size_t f = midgard::ui_last_reply.find("[\"hero_dun1\","); f != std::string::npos) {
+				size_t p = f + 1;
+				for (int k = 0; k < 13 && p != std::string::npos; ++k)
+					p = midgard::ui_last_reply.find(',', p + 1);
+				if (p != std::string::npos)
+					exp_hp = std::atoll(midgard::ui_last_reply.c_str() + p + 1);
+			}
+			ShowInfo("MGT atlas hero_dun1 exp/dano x100: %lld\n", exp_hp);
+			check("atlas: EXP por dano sem distorcao no hero_dun1", exp_hp > 0 && exp_hp < 2000);
+			// apply-mobfix-server.py: as gramas viram plantas (1 de dano por golpe) sem EXP.
+			const std::shared_ptr<s_mob_db> grass = mob_db.find(21895);
+			check("mobfix: grama do hero_dun1 e planta sem EXP", grass != nullptr && grass->base_exp == 0 && grass->job_exp == 0
+				&& status_has_mode(&grass->status, MD_IGNOREMELEE) && status_has_mode(&grass->status, MD_IGNOREMAGIC));
+		}
 		at("2 map prt_fild08");
 		check("atlas: ficha com monstros e drops", has("ok|{\"mobs\":[[1002,") && has("\"drops\":[[") && has("\"hist\":"));
 		at("3 item 909");

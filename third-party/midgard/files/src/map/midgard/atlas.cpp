@@ -184,11 +184,16 @@ struct s_map_info {
 	int32 kind = 3, flags = 0, lv_avg = 0, lv_min = 0, lv_max = 0, race = 0, race_pct = 0, ele = -1, ele_lv = 0, ele_pct = 0, mvps = 0;
 	bool warp = false;
 	uint32 tot = 0;
-	int64 exp_hp = 0;  ///< EXP base por ponto de HP ×100, média dos monstros comuns
+	int64 exp_hp = 0;  ///< EXP base por ponto de dano ×100: EXP somada / HP somado dos monstros comuns (#386)
 	std::vector<std::pair<uint32, uint32>> mobs;  ///< monstro, quantidade (maior primeiro)
 };
 
 bool is_mvp(const s_mob_db& mob) { return mob.get_bosstype() == BOSSTYPE_MVP; }
+/// Leva só 1 de dano por golpe (plantas, ovos): o HP conta golpes, não dano, e fica fora do EXP por HP.
+bool one_damage(const s_mob_db& mob) {
+	return status_has_mode(&mob.status, MD_IGNOREMELEE) || status_has_mode(&mob.status, MD_IGNORERANGED)
+		|| status_has_mode(&mob.status, MD_IGNOREMAGIC) || status_has_mode(&mob.status, MD_IGNOREMISC);
+}
 
 int32 kind_of(const std::string& name, int16 m, bool mobs) {
 	if (map_getmapflag(m, MF_TOWN) || TOWNS.count(name))
@@ -226,7 +231,7 @@ std::vector<s_map_info> catalog(map_session_data* sd) {
 		info.warp = can_warp(sd, info.index);
 		if (here != spawns.end()) {
 			uint64 levels = 0, count = 0;
-			double exp_hp = 0;
+			double exp_sum = 0, hp_sum = 0;
 			std::map<int32, uint64> races, eles;
 			info.lv_min = 9999;
 			for (const auto& [id, qty] : here->second) {
@@ -245,7 +250,11 @@ std::vector<s_map_info> catalog(map_session_data* sd) {
 				info.lv_max = std::max<int32>(info.lv_max, mob->lv);
 				races[mob->status.race] += qty;
 				eles[mob->status.def_ele * 10 + mob->status.ele_lv] += qty;
-				exp_hp += static_cast<double>(mob->base_exp) / std::max<int64>(1, mob->status.max_hp) * qty;
+				// Razão das somas, não média das razões: um monstro de HP minúsculo não domina o mapa (#386).
+				if (!one_damage(*mob)) {
+					exp_sum += static_cast<double>(mob->base_exp) * qty;
+					hp_sum += static_cast<double>(std::max<int64>(1, mob->status.max_hp)) * qty;
+				}
 			}
 			std::sort(info.mobs.begin(), info.mobs.end(), [](const auto& a, const auto& b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
 			if (count > 0) {
@@ -257,7 +266,7 @@ std::vector<s_map_info> catalog(map_session_data* sd) {
 				info.ele = e->first / 10;
 				info.ele_lv = e->first % 10;
 				info.ele_pct = static_cast<int32>(e->second * 100 / count);
-				info.exp_hp = static_cast<int64>(exp_hp / count * 100 + 0.5);
+				info.exp_hp = hp_sum > 0 ? static_cast<int64>(exp_sum / hp_sum * 100 + 0.5) : 0;
 			} else
 				info.lv_min = 0;
 		}
