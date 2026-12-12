@@ -58,6 +58,8 @@ int32 album_source(t_itemid id);
 /// Soma os bônus da conta. Chamado pelo status_calc_pc_sub (e pelo Compêndio); não acessa SQL.
 void album_bonus(map_session_data& sd);
 int32 album_ui(const int32 fd, map_session_data* sd, const char* message);
+/// A base de chefes mudou (#411, chefes.hpp): refaz o tier das cartas e recalcula quem está no jogo.
+void album_chefes_changed();
 
 }  // namespace midgard
 

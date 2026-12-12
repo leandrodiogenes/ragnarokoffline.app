@@ -57,6 +57,7 @@
 #include "../map.hpp"
 #include "../mapreg.hpp"
 #include "../midgard/bestiary.hpp"
+#include "../midgard/chefes.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -182,6 +183,7 @@ struct Bot {
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
 	bool hunt_mvp = false;            // cacar MVP (desligado: MVP nunca e alvo)
 	bool mvp_first = false;           // #267: com hunt_mvp, MVP marcado no mapa passa na frente dos outros
+	bool chefe_first = false;         // #388: chefe marcado passa na frente dos comuns (abaixo do MVP priorizado)
 	int32 portal = -1;                // #130: a rota atual termina neste portal (g.portals)
 	int32 portal_go = -1;             // ...e o bot ja pisou nele: espera chegar do outro lado
 	t_tick portal_at = 0;
@@ -445,9 +447,18 @@ bool wanted(const Bot& b, int32 mob_id) {
 	return std::find(b.ignore.begin(), b.ignore.end(), mob_id) == b.ignore.end();
 }
 
-/// #267: "Priorizar MVPs" ligado (so vale com "Cacar MVPs") e este e um MVP marcado.
-bool mvp_priority(const Bot& b, const mob_data* md) {
-	return b.hunt_mvp && b.mvp_first && md->get_bosstype() == BOSSTYPE_MVP && wanted(b, md->mob_id);
+/// Prioridade do monstro marcado: 2 = MVP com "Priorizar MVPs" (#267, so com "Cacar MVPs"), 1 = chefe com "Priorizar chefes"
+/// (#388; chefe = base unica do midgard/chefes.hpp, a mesma do Album), 0 = o resto. Desmarcado e sempre 0.
+int32 prio_rank(const Bot& b, const mob_data* md) {
+	if (!wanted(b, md->mob_id))
+		return 0;
+	if (md->get_bosstype() == BOSSTYPE_MVP)
+		return b.hunt_mvp && b.mvp_first ? 2 : 0;
+	return b.chefe_first && md->db != nullptr && midgard::is_chefe(*md->db) ? 1 : 0;
+}
+
+bool prio_any(const Bot& b) {
+	return (b.hunt_mvp && b.mvp_first) || b.chefe_first;
 }
 
 /// Monstro colado em warp fica de fora (o client, perseguindo no ataque, podia pisar no warp). O MVP marcado nao:
@@ -463,7 +474,7 @@ bool warp_blocked(const NavGrid& g, const Bot& b, const mob_data* md) {
 const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md);
 
 bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_tick now) {
-	struct Cand { int32 d; int32 gid; Cell c; bool mvp; };
+	struct Cand { int32 d; int32 gid; Cell c; int32 rank; };
 	std::vector<Cand> cands;
 	b.alive = 0;
 	s_mapiterator* it = mapit_geteachmob();
@@ -484,12 +495,16 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 			continue;  // em outra parte do mapa, sem caminho a pe
 		if (warp_blocked(g, b, md))
 			continue;
-		cands.push_back({ cheb(sd->x, sd->y, c.x, c.y), md->id, c, mvp_priority(b, md) });
+		cands.push_back({ cheb(sd->x, sd->y, c.x, c.y), md->id, c, prio_rank(b, md) });
 	}
 	mapit_free(it);
-	// #267: com um MVP priorizado alcancavel, so ele conta (se o caminho falhar, ele fica de fora por MOB_BAD_MS).
-	if (std::any_of(cands.begin(), cands.end(), [](const Cand& c) { return c.mvp; }))
-		cands.erase(std::remove_if(cands.begin(), cands.end(), [](const Cand& c) { return !c.mvp; }), cands.end());
+	// #267/#388: com um alvo priorizado alcancavel, so os de maior prioridade contam (MVP > chefe). Se o caminho falhar, ele fica
+	// de fora por MOB_BAD_MS.
+	int32 top = 0;
+	for (const Cand& c : cands)
+		top = std::max(top, c.rank);
+	if (top > 0)
+		cands.erase(std::remove_if(cands.begin(), cands.end(), [top](const Cand& c) { return c.rank < top; }), cands.end());
 	if (cands.empty())
 		return false;
 	std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& c) { return a.d < c.d; });
@@ -534,14 +549,14 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 		if (kv.first >= 0 && kv.first < static_cast<int32>(skip.size()) && DIFF_TICK(kv.second, now) > 0)
 			skip[kv.first] = 1;
 	std::vector<int32> best;
-	bool best_mvp = false;  // #267: sala com MVP priorizado ganha de qualquer outra
+	int32 best_rank = 0;  // #267/#388: sala com alvo priorizado ganha das outras (MVP > chefe)
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id))
 			continue;
-		const bool mvp = mvp_priority(b, md);
-		if (best_mvp && !mvp)
+		const int32 rank = prio_rank(b, md);
+		if (rank < best_rank)
 			continue;
 		auto sk = b.skip_mob.find(md->id);
 		if (sk != b.skip_mob.end() && sk->second > now)
@@ -553,9 +568,9 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 		if (r == region)
 			continue;
 		std::vector<int32> path = nav_region_path(g, region, r, &skip);
-		if (!path.empty() && (best.empty() || (mvp && !best_mvp) || path.size() < best.size())) {
+		if (!path.empty() && (best.empty() || rank > best_rank || path.size() < best.size())) {
 			best = std::move(path);
-			best_mvp = mvp;
+			best_rank = rank;
 		}
 	}
 	mapit_free(it);
@@ -1031,23 +1046,24 @@ const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
 /// Melhor alvo por perto: quem te ataca primeiro, depois o de menor caminho real. 0 = nenhum.
 int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool* aggro_out) {
 	const int32 region = g.region_at(sd->x, sd->y);
-	struct Cand { int32 d; int32 gid; Cell c; bool aggro; bool mvp; };
+	struct Cand { int32 d; int32 gid; Cell c; bool aggro; int32 rank; };
 	std::vector<Cand> cands;
-	bool mvp_out = false;  // #267: MVP priorizado no mapa, fora da tela: largar o resto e ir ate ele
+	int32 out_rank = 0;  // #267/#388: alvo priorizado no mapa, fora da tela: largar o resto e ir ate ele
 	s_mapiterator* it = mapit_geteachmob();
 	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp))
 			continue;
 		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
-		const bool mvp = mvp_priority(b, md);
+		const int32 rank = prio_rank(b, md);
 		// Tanque: quem ataca alguem do grupo conta como se atacasse voce.
 		const bool on_unit = attacks_my_unit(sd, md);
 		const bool aggro = md->target_id == sd->id || on_unit || (b.posture == 0 && attacks_ally(sd, md));
 		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS)) {
-			if (mvp && !mvp_out) {
+			if (rank > out_rank) {
 				auto sk = b.skip_mob.find(md->id);
-				mvp_out = (sk == b.skip_mob.end() || sk->second <= now) && refuse_reason(sd, b, md) == nullptr;
+				if ((sk == b.skip_mob.end() || sk->second <= now) && refuse_reason(sd, b, md) == nullptr)
+					out_rank = rank;
 			}
 			continue;
 		}
@@ -1067,14 +1083,18 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 		Cell c;
 		if (!nav_nearest_walkable(g, md->x, md->y, region, 1, c))
 			continue;  // outra sala / atras da parede sem passagem
-		cands.push_back({ d, md->id, c, aggro, mvp });
+		cands.push_back({ d, md->id, c, aggro, rank });
 	}
 	mapit_free(it);
-	// #267: MVP priorizado na tela vem antes de tudo, ate de quem te ataca. Com ele fora da tela, so se defende
-	// (o resto fica para depois): sem alvo aqui, o explorar (mob_goal) leva ate o MVP.
-	const bool mvp_here = std::any_of(cands.begin(), cands.end(), [](const Cand& c) { return c.mvp; });
-	if (mvp_here || mvp_out)
-		cands.erase(std::remove_if(cands.begin(), cands.end(), [mvp_here](const Cand& c) { return mvp_here ? !c.mvp : !c.aggro; }), cands.end());
+	// #267/#388: alvo priorizado na tela vem antes de tudo (MVP > chefe), ate de quem te ataca. Com um de prioridade maior fora da
+	// tela, so se defende (o resto fica para depois): sem alvo aqui, o explorar (mob_goal) leva ate ele.
+	int32 here_rank = 0;
+	for (const Cand& c : cands)
+		here_rank = std::max(here_rank, c.rank);
+	if (out_rank > here_rank)
+		cands.erase(std::remove_if(cands.begin(), cands.end(), [](const Cand& c) { return !c.aggro; }), cands.end());
+	else if (here_rank > 0)
+		cands.erase(std::remove_if(cands.begin(), cands.end(), [here_rank](const Cand& c) { return c.rank < here_rank; }), cands.end());
 	if (cands.empty())
 		return 0;
 	std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& c) {
@@ -1151,16 +1171,17 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		md = nullptr;
 	}
 	// Reavalia: sem alvo, ou alguem comecou a te bater e o alvo atual nao e ele.
-	// #267: com MVP priorizado, quem nao e MVP tambem e reavaliado (um MVP que apareceu toma o lugar).
-	const bool on_mvp = md != nullptr && mvp_priority(b, md);
-	const bool prio = b.hunt_mvp && b.mvp_first;
-	if (b.target == 0 || ((!b.target_aggro || (prio && !on_mvp)) && DIFF_TICK(now, b.retarget_at) >= RETARGET_MS)) {
+	// #267/#388: com prioridade ligada, quem esta abaixo do topo tambem e reavaliado (um MVP ou chefe que apareceu toma o lugar).
+	const int32 cur_rank = md != nullptr ? prio_rank(b, md) : 0;
+	const bool prio = prio_any(b);
+	const int32 max_rank = b.hunt_mvp && b.mvp_first ? 2 : 1;
+	if (b.target == 0 || ((!b.target_aggro || (prio && cur_rank < max_rank)) && DIFF_TICK(now, b.retarget_at) >= RETARGET_MS)) {
 		b.retarget_at = now;
 		bool aggro = false;
 		const int32 pick = hunt_pick(sd, b, g, now, &aggro);
 		mob_data* pm = pick != 0 ? map_id2md(pick) : nullptr;
-		const bool pick_mvp = pm != nullptr && mvp_priority(b, pm);
-		if (pick != 0 && (b.target == 0 || (pick != b.target && (prio ? !on_mvp && (pick_mvp || (aggro && !b.target_aggro)) : aggro)))) {
+		const int32 pick_rank = pm != nullptr ? prio_rank(b, pm) : 0;
+		if (pick != 0 && (b.target == 0 || (pick != b.target && (prio ? pick_rank > cur_rank || (cur_rank == 0 && aggro && !b.target_aggro) : aggro)))) {
 			mob_data* nm = map_id2md(pick);
 			if (nm != nullptr) {
 				set_target(b, nm, aggro, now);
@@ -3167,6 +3188,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.show = cfg_int(sd, "cfg.rota", 0) != 0;
 	b.hunt_mvp = cfg_int(sd, "cfg.mvp", 0) != 0;
 	b.mvp_first = cfg_int(sd, "cfg.mvpprio", 0) != 0;
+	b.chefe_first = cfg_int(sd, "cfg.chefeprio", 0) != 0;
 	b.defend = cfg_int(sd, "cfg.defender", 1) != 0;
 	g_show[sd->status.char_id] = b.show;
 	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
@@ -3176,7 +3198,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -3434,8 +3456,10 @@ void ui_reply(map_session_data* sd, const char* req, const std::string& payload)
 // Lista: mvp.lista (mob_id,...), mvp.max (mortes ate desistir; padrao 3). O respawn vem do relogio persistente das
 // Caçadas (npc/cacadas_mvp.txt): tabela $@ccm_mob/$@ccm_map$/$@ccm_key$ e $ccm_n_<chave> = quando nasce (unix, s),
 // $ccm_x_<chave> = 1 desligado pelo admin.
+// #407: a lista aceita chefes (base unica do midgard/chefes.hpp). Chefe nao tem relogio: vivo = nao esta esperando o
+// timer do spawn nativo. Com MVP e chefe vivos, vai no MVP primeiro; entre chefes, na ordem em que foram marcados.
 
-struct MvpSpawn { int32 mob = 0; std::string map, key; };
+struct MvpSpawn { int32 mob = 0; std::string map, key; bool chefe = false; };  // chefe: #407, respawn nativo
 
 std::vector<MvpSpawn> mvp_spawns() {
 	std::vector<MvpSpawn> out;
@@ -3458,7 +3482,44 @@ int64 mvp_due(const MvpSpawn& sp) {
 }
 
 bool mvp_off(const MvpSpawn& sp) {
-	return mapreg_readreg(add_str(("$ccm_x_" + sp.key).c_str())) != 0;
+	return !sp.chefe && mapreg_readreg(add_str(("$ccm_x_" + sp.key).c_str())) != 0;
+}
+
+/// #407: os chefes marcados na fila, um por mapa onde nascem (base unica do midgard/chefes.hpp), na ordem em que foram marcados.
+/// Mapa que nao aceita teleporte (castelo, guilda, quest) fica de fora.
+std::vector<MvpSpawn> chefe_spawns(const std::vector<int32>& want) {
+	std::vector<std::pair<size_t, MvpSpawn>> found;
+	for (const auto& [key, st] : midgard::chefe_states()) {
+		const auto w = std::find(want.begin(), want.end(), static_cast<int32>(key.second));
+		if (st.total <= 0 || w == want.end())
+			continue;
+		map_data* mapdata = map_getmapdata(key.first);
+		if (mapdata == nullptr || mapdata->getMapFlag(MF_NOWARPTO))
+			continue;
+		MvpSpawn sp;
+		sp.mob = static_cast<int32>(key.second);
+		sp.map = mapdata->name;
+		sp.key = "chf_" + std::to_string(sp.mob) + "_" + sp.map;
+		sp.chefe = true;
+		found.push_back({ static_cast<size_t>(w - want.begin()), sp });
+	}
+	std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	std::vector<MvpSpawn> out;
+	for (auto& f : found)
+		out.push_back(std::move(f.second));
+	return out;
+}
+
+/// Quando nasce (unix, s): MVP pelo relogio das Cacadas; chefe com algum vivo = agora, senao agora + o timer do spawn nativo.
+int64 hunt_due(const MvpSpawn& sp, int64 unix) {
+	if (!sp.chefe)
+		return mvp_due(sp);
+	const midgard::s_chefe_state st = midgard::chefe_state(map_mapname2mapid(sp.map.c_str()), static_cast<uint32>(sp.mob));
+	return st.alive() > 0 ? unix : unix + std::max<int64>(st.next, 1);
+}
+
+const char* hunt_kind(const MvpSpawn& sp) {
+	return sp.chefe ? "Chefe" : "MVP";
 }
 
 std::string state_json(map_session_data* sd) {
@@ -3514,14 +3575,21 @@ std::string state_json(map_session_data* sd) {
 			+ (db->get_bosstype() == BOSSTYPE_MVP ? "1" : "0");
 		// 5o campo: segundos ate nascer (-1 = sem relogio, -2 = sorteado entre os do grupo)
 		auto d = due.find(id);
-		mobs += "," + std::to_string(d != due.end() && alive[id] == 0
-			? (d->second >= 2147483647 ? -2 : std::max<int64>(0, d->second - unix_now)) : -1);
+		const bool chefe = midgard::is_chefe(*db);
+		int64 wait = d != due.end() && alive[id] == 0 ? (d->second >= 2147483647 ? -2 : std::max<int64>(0, d->second - unix_now)) : -1;
+		if (wait == -1 && chefe && alive[id] == 0) {  // #388: chefe morto mostra quando renasce (timer do spawn nativo)
+			const midgard::s_chefe_state st = midgard::chefe_state(sd->m, static_cast<uint32>(id));
+			if (st.dead > 0 && st.next > 0)
+				wait = st.next;
+		}
+		mobs += "," + std::to_string(wait);
 		// 6o campo: nome do monstro (#266): monstros novos que a tabela do client nao conhece
 		mobs += ",\"";
 		for (char c : db->jname.empty() ? db->name : db->jname)
 			if (c != '"' && c != '\\' && static_cast<unsigned char>(c) >= 0x20)
 				mobs += c;
-		mobs += "\"]";
+		// 7o campo: chefe (#388, base unica do midgard/chefes.hpp)
+		mobs += std::string("\",") + (chefe ? "1" : "0") + "]";
 	}
 	// Habilidades de ataque que o personagem tem: [id, nivel, tipo, causa dano, alcance, arma ok]
 	std::string learn;
@@ -3677,6 +3745,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"rota\":" + std::to_string(cfg_int(sd, "cfg.rota", 0))
 		+ ",\"mvp\":" + std::to_string(cfg_int(sd, "cfg.mvp", 0))
 		+ ",\"mvpprio\":" + std::to_string(cfg_int(sd, "cfg.mvpprio", 0))
+		+ ",\"chefeprio\":" + std::to_string(cfg_int(sd, "cfg.chefeprio", 0))
 		+ ",\"defender\":" + std::to_string(cfg_int(sd, "cfg.defender", 1))
 		+ ",\"ign\":[" + join_ids(ign) + "]}"
 		+ ",\"mobs\":[" + mobs + "]"
@@ -3750,7 +3819,7 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 			return false;
 		}
 		const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
-		if (k == "mvp" || k == "mvpprio" || k == "defender") {
+		if (k == "mvp" || k == "mvpprio" || k == "chefeprio" || k == "defender") {
 			if (v != "0" && v != "1") {
 				problem = k + " tem que ser 0 ou 1";
 				return false;
@@ -4749,12 +4818,12 @@ bool mvph_go(map_session_data* sd, MvpHunt& h, const MvpSpawn& sp, t_tick now) {
 	h.fb_sent = false;
 	h.wait_said = false;
 	std::shared_ptr<s_mob_db> db = mob_db.find(sp.mob);
-	say(sd, "[Auto Caca] MVP: indo atras de %s em %s.", db ? db->name.c_str() : "?", sp.map.c_str());
+	say(sd, "[Auto Caca] %s: indo atras de %s em %s.", hunt_kind(sp), db ? db->name.c_str() : "?", sp.map.c_str());
 	if (sd->m != m && pc_setpos(sd, map_id2index(m), 0, 0, CLR_TELEPORT) != SETPOS_OK) {
 		g_pending.erase(sd->status.char_id);
 		h.phase = 0;
 		h.skip[sp.key] = now + 600000;
-		say(sd, "[Auto Caca] MVP: nao foi possivel ir para %s.", sp.map.c_str());
+		say(sd, "[Auto Caca] %s: nao foi possivel ir para %s.", hunt_kind(sp), sp.map.c_str());
 		return false;
 	}
 	return true;
@@ -4786,13 +4855,13 @@ void mvph_step(t_tick now) {
 			}
 			const int16 m = map_mapname2mapid(h.cur.map.c_str());
 			std::shared_ptr<s_mob_db> db = mob_db.find(h.cur.mob);
-			if (!mvp_alive(m, h.cur.mob) && mvp_due(h.cur) > unix) {
-				say(sd, "[Auto Caca] MVP: %s derrotado (renasce em %lld min).", db ? db->name.c_str() : "?",
-					static_cast<long long>((mvp_due(h.cur) - unix + 59) / 60));
+			if (!mvp_alive(m, h.cur.mob) && hunt_due(h.cur, unix) > unix) {
+				say(sd, "[Auto Caca] %s: %s derrotado (renasce em %lld min).", hunt_kind(h.cur), db ? db->name.c_str() : "?",
+					static_cast<long long>((hunt_due(h.cur, unix) - unix + 59) / 60));
 				h.phase = 0;
 				stop(sd, bi->second, nullptr);
 			} else if (DIFF_TICK(now, h.since) > 15 * 60000) {
-				say(sd, "[Auto Caca] MVP: %s nao apareceu em 15 min, pulando por 10 min.", db ? db->name.c_str() : "?");
+				say(sd, "[Auto Caca] %s: %s nao apareceu em 15 min, pulando por 10 min.", hunt_kind(h.cur), db ? db->name.c_str() : "?");
 				h.skip[h.cur.key] = now + 600000;
 				h.phase = 0;
 				stop(sd, bi->second, nullptr);
@@ -4827,6 +4896,28 @@ void mvph_step(t_tick now) {
 				next_due = due;
 			}
 		}
+		// #407: sem MVP vivo, os chefes marcados (MVP sempre antes de chefe). Chefe nao tem relogio: vivo e quem nao espera renascer.
+		std::vector<MvpSpawn> chefes;
+		if (same_alive == nullptr && best == nullptr) {
+			chefes = chefe_spawns(want);
+			for (const MvpSpawn& sp : chefes) {
+				auto sk = h.skip.find(sp.key);
+				if (sk != h.skip.end() && DIFF_TICK(sk->second, now) > 0)
+					continue;
+				const int64 due = hunt_due(sp, unix);
+				if (due <= unix) {
+					if (h.cur.chefe && sp.key == h.cur.key)
+						same_alive = &sp;
+					if (best == nullptr) {
+						best = &sp;
+						best_due = due;
+					}
+				} else if (next == nullptr || due < next_due) {
+					next = &sp;
+					next_due = due;
+				}
+			}
+		}
 		if (same_alive != nullptr || best != nullptr) {
 			mvph_go(sd, h, *(same_alive != nullptr ? same_alive : best), now);
 			++it;
@@ -4836,7 +4927,7 @@ void mvph_step(t_tick now) {
 			h.fb_sent = true;
 			Bot cfgb;
 			load_cfg(sd, cfgb);
-			if (!cfgb.fb_map.empty() && go_fallback(sd, cfgb.fb_map, "nenhum MVP da lista vivo agora")) {
+			if (!cfgb.fb_map.empty() && go_fallback(sd, cfgb.fb_map, "nenhum MVP ou chefe da lista vivo agora")) {
 				++it;
 				continue;
 			}
@@ -4845,10 +4936,10 @@ void mvph_step(t_tick now) {
 			h.wait_said = true;
 			if (next != nullptr) {
 				std::shared_ptr<s_mob_db> db = mob_db.find(next->mob);
-				say(sd, "[Auto Caca] MVP: nenhum vivo agora. Proximo: %s em %s, daqui a %lld min. Esperando.",
+				say(sd, "[Auto Caca] Nenhum MVP ou chefe da lista vivo agora. Proximo: %s em %s, daqui a %lld min. Esperando.",
 					db ? db->name.c_str() : "?", next->map.c_str(), static_cast<long long>((next_due - unix + 59) / 60));
 			} else {
-				say(sd, "[Auto Caca] MVP: nenhum MVP da lista tem spawn controlado pelas Cacadas. Esperando.");
+				say(sd, "[Auto Caca] Nenhum MVP ou chefe da lista tem spawn conhecido. Esperando.");
 			}
 		}
 		++it;
@@ -5096,12 +5187,18 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 			ids.push_back(mob);
 		cfg_put_str(sd, "mvp.lista", join_ids(ids));
 		ui_reply(sd, req, mvph_reply(sd));
-	} else if (strcmp(verb, "mvph-todos") == 0) {
-		std::vector<int32> ids;
-		for (const MvpSpawn& sp : mvp_spawns()) {
-			if (std::find(ids.begin(), ids.end(), sp.mob) == ids.end())
-				ids.push_back(sp.mob);
-		}
+	} else if (strcmp(verb, "mvph-todos") == 0 || strcmp(verb, "mvph-chefes") == 0) {
+		// soma aos que já estão marcados: "todos os MVPs" mantém os chefes e "todos os chefes" (#404) mantém os MVPs
+		std::vector<int32> ids = parse_ids(cfg_str(sd, "mvp.lista"));
+		auto add = [&ids](int32 id) { if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id); };
+		if (strcmp(verb, "mvph-todos") == 0)
+			for (const MvpSpawn& sp : mvp_spawns())
+				add(sp.mob);
+		else
+			for (const uint32 id : midgard::chefes_main())
+				add(static_cast<int32>(id));
+		if (ids.size() > static_cast<size_t>(MAX_IGNORE))
+			ids.resize(MAX_IGNORE);
 		cfg_put_str(sd, "mvp.lista", join_ids(ids));
 		ui_reply(sd, req, mvph_reply(sd));
 	} else if (strcmp(verb, "mvph-limpar") == 0) {
@@ -5124,7 +5221,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 			return 0;
 		}
 		if (parse_ids(cfg_str(sd, "mvp.lista")).empty()) {
-			ui_reply(sd, req, "erro|Marque pelo menos um MVP (botao do robo na lista).");
+			ui_reply(sd, req, "erro|Marque pelo menos um MVP ou chefe (botao do robo na lista).");
 			return 0;
 		}
 		g_prep.erase(sd->status.char_id);

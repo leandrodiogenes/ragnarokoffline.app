@@ -26,6 +26,7 @@
 #include "../status.hpp"
 #include "album.hpp"
 #include "bestiary.hpp"
+#include "chefes.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -397,7 +398,7 @@ std::string map_detail(map_session_data* sd, const std::string& name) {
 		if (mob == nullptr)
 			continue;
 		const s_bestiary_rank rank = bestiary_rank(sd->status.account_id, id);
-		const int32 boss = is_mvp(*mob) ? 2 : mob->get_bosstype() == BOSSTYPE_MINIBOSS ? 1 : 0;
+		const int32 boss = is_mvp(*mob) ? 2 : is_chefe(*mob) ? 1 : 0;
 		mobs += (mobs.empty() ? "" : ",") + list_json({ id, qty, mob->status.max_hp, static_cast<int64>(mob->base_exp), static_cast<int64>(mob->job_exp), boss,
 			status_has_mode(&mob->status, MD_AGGRESSIVE) ? 1 : 0, rank.rank, rank.kills, rank.next });
 		for (const auto& d : mob->mvpitem)

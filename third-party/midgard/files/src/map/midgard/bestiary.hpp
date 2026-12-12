@@ -10,6 +10,8 @@
 //     -> ok|{"hp","sp","atk":[mín,máx],"def","mdef","hit","flee","str","agi","vit","int","dex","luk","exp","job","mexp","range","speed","aggro":0|1,"matk":[mín,máx] (#371),
 //            "drops":[[item,chance em 0,001%,0,chance com os bônus do personagem]],"mvp":[[item,chance,0,chance]],"extra":[[item,chance,mapas com esse drop]],"maps":[["mapa",qtd,monstros no mapa,dá para teleportar]]}
 //   @bestui <req> claim    -> ok|dust recebido. Cada rank paga uma vez por conta.
+//   @bestui <req> chefes   -> lista de chefes com o estado ao vivo (#405). Protocolo no chefes.hpp; funciona com o Bestiário desligado.
+//   @bestui <req> chefe-set <monstro> <0|1|2> -> indica (1) ou tira (2) um chefe, 0 volta ao padrão (#411, chefes.hpp).
 // Ao subir de rank: "@@event bestiario rank <monstro> <rank> <pontos> <dust> <bônus melhorou 0|1>" (aviso na tela).
 // Estrela ou recorde: "@@event bestiario mvp <monstro> <estrelas novas> <ms> <recorde 0|1> <dust>".
 // O teleporte usa "@forgeui go" e o Auto Caça, "@botui cacada".

@@ -100,6 +100,7 @@
 #BotWindow .bw-mob-text b { font-size: 12px; line-height: 1.2; color: #f3ead6; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 #BotWindow .bw-mob-text small { font-size: 10px; color: #9b958a; }
 #BotWindow .bw-mob-text small.mvp { color: #e07a6a; font-weight: bold; }
+#BotWindow .bw-mob-text small.chefe { color: #f39a55; font-weight: bold; }
 #BotWindow .bw-empty { color: #807a6e; padding: 10px 2px; }
 
 /* ---- Ataque ---- */

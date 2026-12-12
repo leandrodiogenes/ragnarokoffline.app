@@ -28,6 +28,7 @@
 #include "../storage.hpp"
 #include "album.hpp"
 #include "atlas.hpp"
+#include "chefes.hpp"
 #include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "caixa.hpp"
@@ -1148,6 +1149,20 @@ void midgard_selftest() {
 	check("album: carta de monstro de mapa tem fonte natural", (midgard::album_source(4001) & midgard::ALBUM_MAP) != 0 && midgard::album_tier(4001) == 1);
 	check("album: carta sem monstro nem caixa fica sem fonte natural", midgard::album_source(4552) >= 0 && (midgard::album_source(4552) & midgard::ALBUM_NATURAL) == 0);
 	check("album: item que nao e carta fica fora", midgard::album_source(1201) == -1 && midgard::album_tier(4700) == 0);
+	// ---- Chefes: base única (#405)
+	check("chefes: Angeling e chefe; Baphomet e Poring nao", midgard::is_chefe(1096u) && !midgard::is_chefe(1039u) && !midgard::is_chefe(1002u));
+	check("chefes: album usa a base (carta do Angeling e de chefe)", midgard::album_tier(4054) == 2);
+	midgard::bestiary_ui(0, sd, "330 chefes");
+	check("chefes: lista tem o Angeling com mapas e nao tem MVP", has("\"list\":[") && has("[1096,\"") && !has("[1039,\""));
+	check("chefes: Angeling nasce em pay_fild04 e Poring nao conta", midgard::chefe_state(map_mapname2mapid("pay_fild04"), 1096u).total >= 1
+		&& midgard::chefe_state(map_mapname2mapid("pay_fild04"), 1002u).total == 0);
+	// indicação do jogador (#411): Bloody Knight (classe Normal) vira chefe, e a carta dele também; 0 volta ao padrão
+	midgard::bestiary_ui(0, sd, "331 chefe-set 1268 1");
+	check("chefes: indicar Bloody Knight como chefe", has("\"add\":[1268]") && midgard::is_chefe(1268u) && midgard::album_tier(4320) == 2);
+	midgard::bestiary_ui(0, sd, "332 chefe-set 1268 0");
+	check("chefes: voltar Bloody Knight ao padrao", !midgard::is_chefe(1268u) && midgard::album_tier(4320) == 1);
+	midgard::bestiary_ui(0, sd, "333 chefe-set 1039 1");
+	check("chefes: MVP nao vira chefe", has("err|") && !midgard::is_chefe(1039u));
 	alb("321 get 4001");
 	check("album: get lista quem derruba e a origem", has("\"mobs\":[[") && has("\"src\":"));
 	alb("322 get 1201");

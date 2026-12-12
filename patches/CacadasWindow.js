@@ -31,6 +31,9 @@ import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { item as clientItem } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { fmt, el, mobName, serverMobNames, nextLevelExp, mapName, parseHunt, huntTitle, bossList, minimap, itemIconImg, showItemInfo, cardArt, RACES, SIZES, elementName, elementWeak, screenToast } from './CacadasShared.js';
 import { MVP_PLACE } from 'UI/Components/BestiarioWindow/MvpLugares.js';
+import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
+import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
@@ -316,7 +319,12 @@ function draw() {
 	const canTrade = week.frags.filter(f => f.n >= week.need).length;
 	$('.cw-tab[data-tab="frag"] .count').textContent = String(week.frags.length);
 	$('.cw-tab[data-tab="frag"]').classList.toggle('alert', canTrade > 0);
-	$('.cw-tab[data-tab="mvp"] .count').textContent = mvpData.loaded ? String(mvpData.list.filter(mvpListed).length) : '·';
+	{
+		const { nM, nC } = aliveCounts();
+		const count = $('.cw-tab[data-tab="mvp"] .count');
+		count.textContent = mvpData.loaded || chefeData.loaded ? String(nM + nC) : '·';
+		count.title = `${nM} MVP(s) e ${nC} chefe(s) vivos agora`;
+	}
 	root().querySelectorAll('.cw-tab').forEach(t => t.classList.toggle('selected', t.dataset.tab === tab));
 	$('.cw-done').textContent = `Concluídas: ${fmt(state.done)}`;
 	$('.cw-admin').style.display = state.admin ? '' : 'none';
@@ -419,6 +427,12 @@ function drawFilaBar(list) {
 let drawnTab = '';  // aba que está desenhada na lista
 function drawList() {
 	const list = $('.cw-list');
+	// Aba Chefões: respawn (a cada 20-30 s), abates e cliques só mudam estado. Com a mesma estrutura (cartões, ordem,
+	// filtros, marcações) atualiza os selos no lugar, sem recriar cartões e sprites.
+	if (tab === 'mvp' && drawnTab === 'mvp' && bossDrawnSig && list.querySelector('.cw-boss-rows') && bossDrawnSig === bossSignature()) {
+		refreshBossCells(list);
+		return;
+	}
 	const scroll = drawnTab === tab ? list.scrollTop : 0;  // antes de esvaziar: lista vazia devolve 0
 	list.replaceChildren();
 	if (drawnTab !== tab) { drawnTab = tab; list.scrollTop = 0; }  // aba nova começa do topo
@@ -631,9 +645,10 @@ function selectedHunt() {
 }
 
 function select(whichTab, index) {
-	selected = { tab: whichTab, index };
+	// aba Chefões: `index` é a chave do cartão ("m<mob>" MVP, "c<mob>" chefe)
+	selected = whichTab === 'mvp' ? { tab: 'mvp', index: -1, key: index } : { tab: whichTab, index };
 	if (whichTab === 'frag' || whichTab === 'mvp') {
-		setSprite((whichTab === 'frag' ? week.frags[index] : mvpData.list[index])?.mob || 0);
+		setSprite((whichTab === 'frag' ? week.frags[index] : bossOf(index)?.m)?.mob || 0);
 		drawList();
 		drawDetail();
 		return;
@@ -646,6 +661,8 @@ function select(whichTab, index) {
 
 function drawDetail() {
 	setCardArt(0);
+	$('.cw-detail-actions')?.classList.toggle('boss', tab === 'mvp');
+	if (tab !== 'mvp') bossDetailSig = '';
 	if (tab === 'frag') { drawFragDetail(); return; }
 	if (tab === 'mvp') { drawMvpDetail(); return; }
 	const box = $('.cw-detail');
@@ -921,6 +938,7 @@ function renderThumbs() {
 function renderSprite() {
 	if (!CacadasWindow.__active) return;
 	renderThumbs();
+	if (tab === 'mvp') animateBossSprites();
 	if (!spriteMob) return;
 	const canvas = $('.cw-sprite');
 	if (!canvas) return;
@@ -1271,7 +1289,6 @@ function loadMvps() {
 		}).sort((a, b) => (b.maps.length > 0) - (a.maps.length > 0) || a.lv - b.lv || mobName(a.mob).localeCompare(mobName(b.mob)));
 		mvpData = { loaded: true, need: +p[1] || 5, tp: p[2] === '1', cost: +p[3] || 0, list, byMob: new Map(list.map(m => [m.mob, m])) };
 		if (CacadasWindow.__active) {
-			if (tab === 'mvp' && selected.tab === 'mvp' && selected.index < 0) { selected = { tab: 'mvp', index: 0 }; setSprite(list[0]?.mob || 0); }
 			draw();
 		}
 	}).catch(error => { if (tab === 'mvp') message(error.message, 'error'); })
@@ -1351,7 +1368,7 @@ function toggleFav(mob) {
 }
 function starButton(mob) {
 	const b = el('span', 'cw-star' + (isFav(mob) ? ' on' : ''), isFav(mob) ? '★' : '☆');
-	b.title = isFav(mob) ? 'Tirar dos favoritos' : 'Favoritar: fica no topo e no rastreador de MVPs';
+	b.title = isFav(mob) ? 'Tirar dos favoritos' : 'Favoritar: fica no topo e no rastreador de favoritos';
 	b.addEventListener('click', event => { event.stopPropagation(); toggleFav(mob); });
 	return b;
 }
@@ -1390,9 +1407,10 @@ function mvpMatches(m, q) {
 function openMvp(mob) {
 	tab = 'mvp';
 	mvpQuery = '';
-	loadMvps().then(() => {
-		const i = mvpData.list.findIndex(m => m.mob === mob);
-		select('mvp', i);
+	Promise.all([loadMvps(), loadChefes()]).then(() => {
+		const chefe = chefeData.byMob.has(mob) && !mvpData.byMob.has(mob);
+		if (bossPrefs.view === (chefe ? 'mvp' : 'chefe')) bossPrefs.view = 'all';
+		select('mvp', `${chefe ? 'c' : 'm'}${mob}`);
 		draw();
 	});
 	draw();
@@ -1427,8 +1445,11 @@ async function mvphAsk(line, okText) {
 function drawMvphBar(list) {
 	if (!mvph.loaded && ask) { mvph.loaded = true; mvphAsk('mvph'); }
 	const bar = el('div', 'cw-fila');
-	const names = mvph.ids.map(id => mobName(id));
-	bar.append(el('span', 'cw-fila-t', `Caça de MVPs com o bot${mvph.on ? ' (ligada)' : ''}: ${names.length ? names.join(', ') : 'nenhum marcado (use 🤖 nos MVPs)'}`));
+	const chefeIds = mvph.ids.filter(id => chefeData.byMob.has(id) && !mvpData.byMob.has(id)), mvpIds = mvph.ids.filter(id => !chefeIds.includes(id));
+	const parts = [mvpIds.length && `${mvpIds.length} MVP${mvpIds.length === 1 ? '' : 's'}`, chefeIds.length && `${chefeIds.length} chefe${chefeIds.length === 1 ? '' : 's'}`].filter(Boolean);
+	const title = el('span', 'cw-fila-t', `Caça com o bot${mvph.on ? ' (ligada)' : ''}: ${parts.length ? `${parts.join(' e ')} marcado${mvph.ids.length === 1 ? '' : 's'}` : 'nenhum marcado (use 🤖 nos MVPs e chefes)'} · MVPs antes dos chefes`);
+	if (mvph.ids.length) title.title = mvph.ids.map(id => mobName(id)).join(', ');
+	bar.append(title);
 	const lim = el('label', 'cw-fila-ent');
 	const n = el('input', 'cw-mvph-max');
 	n.type = 'number';
@@ -1438,40 +1459,412 @@ function drawMvphBar(list) {
 	n.addEventListener('keydown', e => e.stopPropagation());
 	n.addEventListener('change', () => mvphAsk(`mvph-opt ${Math.max(0, Math.min(50, Math.round(Number(n.value) || 0)))} ${mvph.modo}`));
 	const modo = el('select', 'cw-fila-modo');
-	modo.append(new Option('Bot apenas o MVP', '2'), new Option('Bot automático (MVP + monstros marcados)', '1'));
+	modo.append(new Option('Bot apenas o alvo', '2'), new Option('Bot automático (alvo + monstros marcados)', '1'));
 	modo.value = String(mvph.modo);
-	modo.title = 'Apenas o MVP: no mapa do MVP, só ele fica marcado na lista do bot. Automático: marca o MVP e mantém os outros monstros marcados desse mapa.';
+	modo.title = 'Apenas o alvo: no mapa do MVP ou chefe, só ele fica marcado na lista do bot. Automático: marca o alvo e mantém os outros monstros marcados desse mapa.';
 	modo.addEventListener('keydown', e => e.stopPropagation());
 	modo.addEventListener('change', () => mvphAsk(`mvph-opt ${mvph.max} ${modo.value}`));
 	lim.append('Parar depois de ', n, ' morte(s) a mais');
-	lim.title = 'Quantas mortes a caça de MVP aguenta (cada uma passa pelo preparo, se ligado). Passou: para, ou vai ao mapa de fallback se "Depois do limite de mortes" estiver ligado na janela do bot.';
-	const go = el('button', 'cw-btn go cw-fila-go', mvph.on ? '■ Desligar a caça de MVPs' : '▶ Caçar MVPs com o bot');
+	lim.title = 'Quantas mortes a caça com o bot aguenta (cada uma passa pelo preparo, se ligado). Passou: para, ou vai ao mapa de fallback se "Depois do limite de mortes" estiver ligado na janela do bot.';
+	const go = el('button', 'cw-btn go cw-fila-go', mvph.on ? '■ Desligar a caça com o bot' : '▶ Caçar com o bot');
 	go.disabled = !mvph.on && !mvph.ids.length;
-	go.title = 'Vai atrás do MVP marcado que estiver vivo (ou nascendo em 30 s); sem nenhum, grinda no mapa de fallback ou espera.';
-	go.addEventListener('click', () => mvphAsk(mvph.on ? 'mvph-parar' : 'mvph-iniciar', mvph.on ? 'Caça de MVPs desligada.' : 'Caça de MVPs ligada.'));
+	go.title = 'Vai atrás do MVP marcado que estiver vivo (ou nascendo em 30 s); sem MVP, do chefe marcado vivo; sem nenhum, grinda no mapa de fallback ou espera.';
+	go.addEventListener('click', () => mvphAsk(mvph.on ? 'mvph-parar' : 'mvph-iniciar', mvph.on ? 'Caça com o bot desligada.' : 'Caça com o bot ligada.'));
 	bar.append(modo, lim, go);
 	const spawnIds = mvpData.list.filter(m => m.maps.length).map(m => m.mob);
-	const all = el('button', 'cw-btn small', 'Marcar todos com spawn');
+	const all = el('button', 'cw-btn small', 'Marcar todos os MVPs com spawn');
 	all.disabled = !spawnIds.length || spawnIds.every(id => mvph.ids.includes(id));
 	all.addEventListener('click', () => mvphAsk('mvph-todos', `${spawnIds.length} MVPs com spawn marcados.`));
+	// #404: chefes da seção principal (com teleporte, fora os "em bando"); o servidor monta a lista
+	const huntable = chefeData.list.filter(c => c.grp === 0 && c.maps.some(x => x.warp)).map(c => c.mob);
+	const allC = el('button', 'cw-btn small', 'Marcar todos os chefes');
+	allC.title = 'Marca os chefes da seção principal (com teleporte; os "em bando" ficam de fora)';
+	allC.disabled = !huntable.length || huntable.every(id => mvph.ids.includes(id));
+	allC.addEventListener('click', () => mvphAsk('mvph-chefes', `${huntable.length} chefes marcados.`));
 	const clear = el('button', 'cw-btn small', 'Desmarcar todos');
 	clear.disabled = !mvph.ids.length;
-	clear.addEventListener('click', () => mvphAsk('mvph-limpar', 'MVPs desmarcados.'));
-	bar.append(all, clear);
+	clear.addEventListener('click', () => mvphAsk('mvph-limpar', 'MVPs e chefes desmarcados.'));
+	bar.append(all, allC, clear);
 	list.append(bar);
 }
 
-function drawMvpList(list) {
-	loadMvpState();
-	if (!mvpData.loaded) {
-		list.append(el('div', 'cw-empty', ask ? 'Lendo os MVPs...' : 'Servidor indisponível.'));
-		loadMvps();
+// ---------------------------------------------------------------------------
+// Aba Chefões (#404, #406): MVPs e chefes numa grade com sprite. Seletor Todos | MVPs | Chefes, filtros (busca, Só vivos,
+// Favoritos, Carta faltando) e ordem. Os chefes vêm do servidor (@bestui chefes: base única com o Álbum, #405) com o estado
+// do spawn nativo; os MVPs, do relógio das Caçadas (mvpstate). A seleção da aba é uma chave: "m<mob>" (MVP) ou "c<mob>" (chefe).
+// ---------------------------------------------------------------------------
+const bossPrefs = Preferences.get('CacadasChefoes', { view: 'all', alive: false, fav: false, card: false, withCard: false, sort: 'lv', inst: false, bando: false, fora: false }, 1.0);
+let chefeData = { loaded: false, at: 0, list: [], byMob: new Map(), miss: new Set(), add: new Set(), del: new Set() };
+let chefeLoading = null;
+function loadChefes(force = false) {
+	if (!ask || chefeLoading) return chefeLoading || Promise.resolve();
+	if (!force && chefeData.loaded && Date.now() - chefeData.at < 20000) return Promise.resolve();
+	chefeLoading = Promise.resolve(ask('bestui', 'chefes', 12000)).then(text => {
+		const d = JSON.parse(parseReply(text));
+		const list = (d.list || []).map(([mob, name, lv, card, grp, maps]) => {
+			if (name) serverMobNames.set(mob, name);
+			return { mob, lv, card, grp, maps: (maps || []).map(([map, total, dead, next, warp]) => ({ map, total, dead, next, warp: !!warp })) };
+		}).sort((a, b) => a.lv - b.lv || mobName(a.mob).localeCompare(mobName(b.mob)));
+		chefeData = { loaded: true, at: Date.now(), list, byMob: new Map(list.map(c => [c.mob, c])), miss: new Set(d.miss || []), add: new Set(d.add || []), del: new Set(d.del || []) };
+		if (CacadasWindow.__active && tab === 'mvp') { drawList(); drawDetail(); }
+		CacadasMvpTracker.update();
+	}).catch(error => { if (tab === 'mvp' && !chefeData.loaded) message(`Chefes: ${error.message}`, 'error'); })
+		.finally(() => { chefeLoading = null; });
+	return chefeLoading;
+}
+const chefeAlive = x => Math.max(0, x.total - x.dead);
+/** Segundos até o próximo chefe do mapa nascer (0 = ninguém esperando). */
+function chefeLeft(x) { return x.dead && x.next ? Math.max(0, x.next - (Date.now() - chefeData.at) / 1000) : 0; }
+function chefeBadge(c, maps = c.maps) {
+	const alive = maps.filter(x => chefeAlive(x) > 0);
+	if (alive.length) return { cls: 'alive', text: maps.length === 1 ? `Vivo ${chefeAlive(maps[0])}/${maps[0].total}` : `Vivo em ${alive.length}/${maps.length} mapas` };
+	const waits = maps.map(chefeLeft).filter(s => s > 0);
+	if (!waits.length) return { cls: 'soon', text: 'Nascendo...' };
+	const left = Math.min(...waits);
+	return left <= 15 ? { cls: 'soon', text: 'Nascendo...' } : { cls: 'dead', text: `Nasce em ${dur(left)}` };
+}
+function bossEntries() {
+	const out = [], view = bossPrefs.view;
+	if (view !== 'chefe') mvpData.list.forEach(m => { if (mvpListed(m)) out.push({ kind: 'mvp', key: `m${m.mob}`, m, sec: m.maps.length ? 'main' : 'inst' }); });
+	if (view !== 'mvp') chefeData.list.forEach(c => out.push({ kind: 'chefe', key: `c${c.mob}`, m: c, sec: c.grp === 1 ? 'bando' : c.grp === 2 ? 'fora' : 'main' }));
+	return out;
+}
+function bossOf(key) {
+	if (typeof key !== 'string' || !key) return null;
+	const mob = Number(key.slice(1));
+	const m = key[0] === 'c' ? chefeData.byMob.get(mob) : mvpData.byMob.get(mob);
+	return m ? { kind: key[0] === 'c' ? 'chefe' : 'mvp', key, m } : null;
+}
+function bossAlive(e) { return e.kind === 'mvp' ? spawnsOf(e.m.mob).some(r => r.st === 1) : e.m.maps.some(x => chefeAlive(x) > 0); }
+function bossBadge(e) { return e.kind === 'mvp' ? respawnBadge(spawnsOf(e.m.mob)) : chefeBadge(e.m); }
+/** Segundos até alguém nascer (-1 = vivo, Infinity = sem relógio). Ordem "vivos e quem nasce antes". */
+function bossWait(e) {
+	if (bossAlive(e)) return -1;
+	const w = e.kind === 'chefe' ? e.m.maps.map(chefeLeft).filter(s => s > 0) : spawnsOf(e.m.mob).filter(r => r.st === 0).map(r => r.next - serverNow());
+	return w.length ? Math.min(...w) : Infinity;
+}
+function bossMissing(e) { return !!e.m.card && chefeData.miss.has(e.m.card); }
+function bossMatches(e, q) {
+	if (!q) return true;
+	if (e.kind === 'mvp') return mvpMatches(e.m, q);
+	q = q.toLowerCase();
+	return mobName(e.m.mob).toLowerCase().includes(q) || String(e.m.mob) === q || String(e.m.lv) === q
+		|| e.m.maps.some(x => x.map.toLowerCase().includes(q) || mapName(x.map).toLowerCase().includes(q));
+}
+function aliveCounts() {
+	const nM = mvpData.list.filter(m => m.maps.length && spawnsOf(m.mob).some(r => r.st === 1)).length;
+	const nC = chefeData.list.filter(c => c.grp === 0 && c.maps.some(x => chefeAlive(x) > 0)).length;
+	return { nM, nC };
+}
+
+// Sprites da grade (MobSprite do Bestiário, como a Bossnia): carregam quando aparecem; parados, animam com o mouse em cima.
+let bossSprites = [];   // [{ canvas, data, box, moving }]
+const bossLazy = new WeakMap();
+const bossSeen = typeof IntersectionObserver === 'function' ? new IntersectionObserver(list => {
+	for (const e of list) if (e.isIntersecting) { bossSeen.unobserve(e.target); bossLazy.get(e.target)?.(); }
+}) : null;
+function bossSprite(mob) {
+	const canvas = el('canvas', 'cw-boss-sprite');
+	canvas.width = 168;   // 2x o tamanho na tela
+	canvas.height = 152;
+	canvas.dataset.mob = mob;   // tooltip de monstro (#371)
+	const start = () => loadMob(mob).then(data => {
+		if (!data) { canvas.title = 'Sem imagem'; return; }
+		const s = { canvas, data, box: bounds(data, 0), moving: false };
+		drawMob(canvas, data, { box: s.box, time: 0 });
+		bossSprites.push(s);
+	});
+	if (bossSeen) { bossLazy.set(canvas, start); bossSeen.observe(canvas); } else start();
+	return canvas;
+}
+function animateBossSprites() {
+	if (!bossSprites.length) return;
+	bossSprites = bossSprites.filter(s => s.canvas.isConnected);
+	const now = Date.now();
+	for (const s of bossSprites) {
+		const hover = s.canvas.parentElement?.matches(':hover');
+		if (hover) { drawMob(s.canvas, s.data, { box: s.box, time: now }); s.moving = true; }
+		else if (s.moving) { drawMob(s.canvas, s.data, { box: s.box, time: 0 }); s.moving = false; }
+	}
+}
+
+function bossCell(e) {
+	const m = e.m, b = bossBadge(e), up = bossAlive(e) || b?.cls === 'soon';
+	const cell = el('button', `cw-boss ${e.kind}${selected.tab === 'mvp' && selected.key === e.key ? ' selected' : ''}${up ? '' : ' dead'}`);
+	cell.dataset.key = e.key;
+	cell.append(starButton(m.mob), bossSprite(m.mob));
+	const name = el('b', 'cw-boss-name', mobName(m.mob));
+	name.dataset.mob = m.mob;
+	cell.append(name);
+	const where = e.kind === 'mvp'
+		? (m.maps.length === 1 ? mapLabel(m.maps[0].map) : m.maps.length ? `${m.maps.length} mapas` : (MVP_PLACE.get(m.mob)?.text.split(/[:.(,]/)[0] || 'não aparece no jogo'))
+		: (m.maps.length === 1 ? mapLabel(m.maps[0].map) : `${m.maps.length} mapas`);
+	cell.append(el('span', 'cw-boss-where', `Nv ${m.lv} · ${where}`));
+	if (b) cell.append(el('span', `cw-rs cw-boss-rs ${b.cls}`, b.text));
+	if (m.card) {
+		const card = cardIcon(m.card, `cw-frag-card cw-boss-card${bossMissing(e) ? ' miss' : ''}`);
+		if (bossMissing(e)) card.dataset.miss = '1';
+		cell.append(card);
+	}
+	if (e.kind === 'mvp') {
+		const fr = fragsOf(m.mob);
+		if (fr) cell.append(el('span', 'cw-boss-frag' + (fr >= week.need ? ' s3' : ''), `${fr}/${week.need}`));
+	}
+	// rodapé: robô à esquerda, selo MVP/CHEFE à direita (nada por cima do selo de estado)
+	const foot = el('div', 'cw-boss-foot');
+	const canBot = e.kind === 'mvp' ? m.maps.length > 0 : m.maps.some(x => x.warp);
+	if (canBot) {
+		const on = mvph.ids.includes(m.mob);
+		const q = el('span', `cw-q cw-boss-bot${on ? ' on' : ''}`, '🤖');
+		q.title = on ? 'Na caça com o bot. Clique para tirar.' : 'Pôr na caça com o bot';
+		q.addEventListener('click', event => { event.stopPropagation(); mvphAsk(`mvph-set ${m.mob} ${on ? 0 : 1}`); });
+		foot.append(q);
+	} else foot.append(el('span'));
+	if (e.kind === 'chefe') {
+		const k = el('span', 'cw-boss-kind chefe', chefeData.add.has(m.mob) ? 'CHEFE ✎' : 'CHEFE');
+		if (chefeData.add.has(m.mob)) k.title = 'Indicado por você como chefe';
+		foot.append(k);
+	} else if (bossPrefs.view === 'all') foot.append(el('span', 'cw-boss-kind mvp', 'MVP'));
+	cell.append(foot);
+	cell.addEventListener('click', () => select('mvp', e.key));
+	cell.addEventListener('dblclick', () => goBoss(e));
+	cell.addEventListener('contextmenu', event => bossMenu(event, e));
+	cell._boss = e;
+	return cell;
+}
+function bossMenu(event, e) {
+	event.preventDefault();
+	event.stopPropagation();
+	const fav = isFav(e.m.mob);
+	const items = [
+		{ title: mobName(e.m.mob) },
+		{ label: fav ? 'Desfavoritar' : 'Favoritar', icon: fav ? '☆' : '★', action: () => toggleFav(e.m.mob) },
+		{ label: 'Ver no Bestiário', icon: '📖', action: () => BestiarioWindow.showMob(e.m.mob) }
+	];
+	if (e.kind === 'chefe' ? e.m.maps.some(x => x.warp) : e.m.maps.length) items.push({ label: 'Ir caçar', icon: '➜', action: () => goBoss(e) });
+	PopupMenu.open(event.clientX, event.clientY, items);
+}
+/** Duplo clique / "Ir caçar" da grade: o mapa escolhido no detalhe, senão o primeiro com o monstro vivo. */
+function goBoss(e) {
+	if (e.kind === 'mvp') {
+		const map = e.m.maps.find(x => x.map === mvpMapSel.get(e.m.mob))?.map || e.m.maps[0]?.map;
+		if (map) mvpWarp(e.m, map);
 		return;
 	}
+	const maps = e.m.maps.filter(x => x.warp);
+	const x = maps.find(y => y.map === chefeMapSel.get(e.m.mob)) || maps.find(y => chefeAlive(y) > 0) || maps[0];
+	if (x) chefeWarp(e.m, x.map);
+}
+
+// ---- Indicar e tirar chefes (#411): a lista do jogador entra na base única do servidor (Álbum, Atlas, aba, bot) ----
+let chefeManageOpen = false;
+let chefeManageQuery = '';
+let chefeManageFocus = false;   // a lista é redesenhada a cada 30 s: o campo de busca volta a ter o foco
+let bestCat = null;   // Promise<[{ id, name, lv, mvp }]> — catálogo do Bestiário (monstros que nascem em mapa)
+function loadBestCat() {
+	if (!bestCat) {
+		bestCat = (ask ? Promise.resolve(ask('bestui', 'cat', 15000)) : Promise.reject(Error('sem servidor')))
+			.then(text => JSON.parse(parseReply(text)).map(([id, name, lv, , , , , mvp]) => { if (name) serverMobNames.set(id, name); return { id, name, lv, mvp: !!mvp }; }))
+			.catch(error => { bestCat = null; throw error; });
+	}
+	return bestCat;
+}
+async function chefeSet(mob, mode, okText) {
+	if (!ask) { message('Servidor indisponível.', 'error'); return; }
+	try {
+		const d = JSON.parse(parseReply(await ask('bestui', `chefe-set ${mob} ${mode}`, 8000)));
+		chefeData.add = new Set(d.add || []);
+		chefeData.del = new Set(d.del || []);
+		message(okText, 'ok');
+		await loadChefes(true);
+		WorldData.emit?.('chefes');
+	} catch (error) { message(`Chefes: ${error.message}`, 'error'); }
+	if (tab === 'mvp') { drawList(); drawDetail(); }
+}
+/** Botão de duas etapas (sem confirm nativo): o 1º clique pede confirmação no próprio botão. */
+function confirmButton(label, confirmLabel, cls, action) {
+	const b = el('button', cls, label);
+	let armed = null;
+	b.addEventListener('click', event => {
+		event.stopPropagation();
+		if (!armed) {
+			b.textContent = confirmLabel;
+			b.classList.add('armed');
+			armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove('armed'); }, 4000);
+			return;
+		}
+		clearTimeout(armed);
+		armed = null;
+		action();
+	});
+	return b;
+}
+function drawChefeManage(list) {
+	const box = el('div', 'cw-chefe-manage');
+	const head = el('div', 'cw-chefe-manage-head');
+	head.append(el('b', '', 'Indicar chefes'), el('small', '', 'O monstro indicado vira chefe em tudo: aba Chefões, Álbum (a carta pede as cópias de carta de chefe), Atlas e "Priorizar chefes" do Auto Caça. Tirar faz o contrário e pode descompletar uma carta no Álbum.'));
+	box.append(head);
 	const search = el('input', 'cw-search');
-	search.placeholder = 'Buscar por MVP, mapa ou nível...';
+	search.placeholder = 'Nome ou número do monstro para indicar como chefe...';
+	search.value = chefeManageQuery;
+	const results = el('div', 'cw-chefe-results');
+	const fill = () => {
+		const q = chefeManageQuery.trim().toLowerCase();
+		if (q.length < 2) { results.replaceChildren(el('div', 'cw-note', 'Digite pelo menos 2 letras.')); return; }
+		results.replaceChildren(el('div', 'cw-note', 'Lendo os monstros...'));
+		loadBestCat().then(cat => {
+			const found = cat.filter(m => !m.mvp && (String(m.id) === q || mobName(m.id).toLowerCase().includes(q) || m.name.toLowerCase().includes(q))).slice(0, 24);
+			results.replaceChildren();
+			if (!found.length) { results.append(el('div', 'cw-note', 'Nenhum monstro (que não seja MVP) com esse nome.')); return; }
+			for (const m of found) {
+				const row = el('div', 'cw-chefe-row');
+				const name = el('span', 'cw-obj-name', mobName(m.id));
+				name.dataset.mob = m.id;
+				row.append(name, el('span', 'cw-lv', `Nv ${m.lv}`));
+				if (chefeData.byMob.has(m.id) || chefeData.add.has(m.id)) row.append(el('span', 'cw-rs small alive', 'já é chefe'));
+				else {
+					const add = el('button', 'cw-btn small go', '+ Indicar como chefe');
+					add.addEventListener('click', () => chefeSet(m.id, 1, `${mobName(m.id)} agora é chefe.`));
+					row.append(add);
+				}
+				results.append(row);
+			}
+		}).catch(error => results.replaceChildren(el('div', 'cw-note', `Não consegui ler os monstros: ${error.message}`)));
+	};
+	search.addEventListener('input', () => { chefeManageQuery = search.value; fill(); });
+	search.addEventListener('keydown', event => event.stopPropagation());
+	search.addEventListener('focus', () => { chefeManageFocus = true; });
+	search.addEventListener('blur', () => { if (search.isConnected) chefeManageFocus = false; });
+	box.append(search, results);
+	const chips = (title, ids, label, hint) => {
+		const row = el('div', 'cw-chefe-chips');
+		row.append(el('span', 'cw-chefe-chips-t', title));
+		if (!ids.size) row.append(el('small', '', 'nenhum'));
+		for (const id of ids) {
+			const chip = el('span', 'cw-chefe-chip');
+			const name = el('span', '', mobName(id));
+			name.dataset.mob = id;
+			const back = el('button', 'cw-chefe-chip-x', label);
+			back.title = hint;
+			back.addEventListener('click', () => chefeSet(id, 0, `${mobName(id)} voltou ao padrão.`));
+			chip.append(name, back);
+			row.append(chip);
+		}
+		return row;
+	};
+	box.append(chips('Indicados por você:', chefeData.add, '×', 'Tirar a indicação (volta a ser monstro comum)'),
+		chips('Tirados dos chefes:', chefeData.del, '↺', 'Voltar a ser chefe'));
+	list.append(box);
+	fill();
+	if (chefeManageFocus) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
+}
+
+/** Cartões visíveis da aba (filtros e ordem), na ordem em que aparecem. */
+function bossVisibleEntries() {
+	const entries = bossEntries().filter(e => (!bossPrefs.alive || bossAlive(e)) && (!bossPrefs.fav || isFav(e.m.mob))
+		&& (!bossPrefs.card || bossMissing(e)) && (!bossPrefs.withCard || !!e.m.card));
+	const cmp = {
+		lv: (a, b) => a.m.lv - b.m.lv || mobName(a.m.mob).localeCompare(mobName(b.m.mob)),
+		due: (a, b) => bossWait(a) - bossWait(b) || a.m.lv - b.m.lv,
+		name: (a, b) => mobName(a.m.mob).localeCompare(mobName(b.m.mob))
+	}[bossPrefs.sort] || ((a, b) => a.m.lv - b.m.lv);
+	return entries.sort(cmp);
+}
+/** O que muda a estrutura da grade. Estado vivo/morto e seleção ficam de fora: refreshBossCells cuida deles. */
+let bossDrawnSig = '';
+function bossSignature() {
+	return JSON.stringify([bossPrefs.view, bossPrefs.alive, bossPrefs.fav, bossPrefs.card, bossPrefs.withCard, bossPrefs.sort, bossPrefs.inst, bossPrefs.bando, bossPrefs.fora,
+		chefeManageOpen, !!mvpQuery.trim(), mvpData.loaded, chefeData.loaded, mvph.loaded, mvph.on, mvph.max, mvph.modo, mvph.ids.join(','),
+		mvpPrefs.fav.join(','), mvpPrefs.notify, mvpPrefs.trackHidden, [...chefeData.add].join(','), [...chefeData.del].join(','), week.need,
+		bossVisibleEntries().map(e => `${e.key}${isFav(e.m.mob) ? '*' : ''}${e.sec}${e.m.card && chefeData.miss.has(e.m.card) ? '!' : ''}${e.kind === 'mvp' ? fragsOf(e.m.mob) : ''}`).join(',')]);
+}
+function segCount(v, nM, nC) {
+	const n = v === 'all' ? nM + nC : v === 'mvp' ? nM : nC;
+	const ok = v === 'all' ? mvpData.loaded && chefeData.loaded : v === 'mvp' ? mvpData.loaded : chefeData.loaded;
+	return ok ? `${fmt(n)} vivo${n === 1 ? '' : 's'}` : '...';
+}
+/** Atualiza no lugar: selos de estado, cinza de morto, seleção e contagens do seletor. */
+function refreshBossCells(list) {
+	const { nM, nC } = aliveCounts();
+	for (const b of list.querySelectorAll('.cw-seg-b')) {
+		const small = b.querySelector('small');
+		if (small) small.textContent = segCount(b.dataset.view, nM, nC);
+	}
+	for (const cell of list.querySelectorAll('.cw-boss')) {
+		const e = bossOf(cell.dataset.key);
+		if (!e) continue;
+		cell._boss = e;   // os dados são trocados a cada leitura do servidor
+		const b = bossBadge(e);
+		cell.classList.toggle('dead', !(bossAlive(e) || b?.cls === 'soon'));
+		cell.classList.toggle('selected', selected.tab === 'mvp' && selected.key === e.key);
+		const rs = cell.querySelector('.cw-boss-rs');
+		if (rs && b) { rs.className = `cw-rs cw-boss-rs ${b.cls}`; rs.textContent = b.text; }
+	}
+}
+/** Detalhe: o mesmo cartão com a mesma escolha só troca os selos (sem recriar minimapa, drops e ficha). */
+let bossDetailSig = '';
+function bossDetailSignature() {
+	const e = bossOf(selected.key), mob = e?.m.mob;
+	return JSON.stringify([selected.key, spriteMob, e?.kind === 'chefe' ? chefeMapSel.get(mob) : mvpMapSel.get(mob), mob && isFav(mob), mob && mvph.ids.includes(mob),
+		[...chefeData.add].join(','), mob && e.m.card && chefeData.miss.has(e.m.card), mvpData.tp, mvpData.cost, mvpData.loaded, chefeData.loaded, week.need, mob && fragsOf(mob), e?.m.maps.length]);
+}
+function refreshBossDetail() {
+	const e = bossOf(selected.key);
+	if (!e) return;
+	for (const s of $('.cw-detail-body').querySelectorAll('[data-bk]')) {
+		const map = s.dataset.bk.startsWith('map:') ? s.dataset.bk.slice(4) : null;
+		const b = e.kind === 'chefe' ? chefeBadge(e.m, map ? e.m.maps.filter(x => x.map === map) : e.m.maps) : respawnBadge(spawnsOf(e.m.mob, map || undefined));
+		if (!b) continue;
+		s.className = `cw-rs small ${b.cls}`;
+		s.textContent = b.text;
+	}
+}
+let bossRefocus = false;   // a busca começou ou sumiu: a lista é redesenhada e o campo volta a ter o foco
+const BOSS_SORTS = [['lv', 'Ordem: nível'], ['due', 'Ordem: vivos e quem nasce antes'], ['name', 'Ordem: nome']];
+function drawMvpList(list) {
+	loadMvpState();
+	loadChefes();
+	if (!mvpData.loaded) loadMvps();
+	if (!mvpData.loaded && !chefeData.loaded) {
+		bossDrawnSig = '';
+		list.append(el('div', 'cw-empty', ask ? 'Lendo os MVPs e chefes...' : 'Servidor indisponível.'));
+		return;
+	}
+	const view = bossPrefs.view;
+	// seletor Todos | MVPs | Chefes
+	const { nM, nC } = aliveCounts();
+	const seg = el('div', 'cw-seg');
+	for (const [v, label, n, ok] of [['all', 'Todos', nM + nC, mvpData.loaded && chefeData.loaded], ['mvp', 'MVPs', nM, mvpData.loaded], ['chefe', 'Chefes', nC, chefeData.loaded]]) {
+		const b = el('button', `cw-seg-b ${v}${view === v ? ' on' : ''}`);
+		b.dataset.view = v;
+		b.append(el('span', '', label), el('small', '', segCount(v, nM, nC)));
+		b.addEventListener('click', () => { if (bossPrefs.view === v) return; bossPrefs.view = v; bossPrefs.save?.(); drawList(); drawDetail(); });
+		seg.append(b);
+	}
+	// filtros
+	const bar = el('div', 'cw-boss-filters');
+	const search = el('input', 'cw-search');
+	search.placeholder = view === 'chefe' ? 'Buscar chefe, mapa ou nível...' : view === 'mvp' ? 'Buscar MVP, mapa ou nível...' : 'Buscar MVP ou chefe, mapa ou nível...';
 	search.value = mvpQuery;
-	// opções: aviso de nascimento e rastreador
+	const chip = (key, label, title) => {
+		const c = el('button', `cw-fchip ${key}${bossPrefs[key] ? ' on' : ''}`, label);
+		c.title = title;
+		c.addEventListener('click', () => { bossPrefs[key] = !bossPrefs[key]; bossPrefs.save?.(); drawList(); });
+		return c;
+	};
+	const sort = el('select', 'cw-fila-modo cw-boss-sort');
+	for (const [v, label] of BOSS_SORTS) sort.append(new Option(label, v));
+	sort.value = bossPrefs.sort;
+	sort.addEventListener('keydown', event => event.stopPropagation());
+	sort.addEventListener('change', () => { bossPrefs.sort = sort.value; bossPrefs.save?.(); drawList(); });
+	const manage = el('button', `cw-fchip manage${chefeManageOpen ? ' on' : ''}`, '✎ Indicar chefes');
+	manage.title = 'Indicar monstros como chefe (ou tirar): vale para a aba, o Álbum, o Atlas e o Auto Caça';
+	manage.addEventListener('click', () => { chefeManageOpen = !chefeManageOpen; drawList(); });
+	bar.append(search, chip('alive', '● Só vivos', 'Mostra só quem está vivo agora (com o mapa vazio, o chefe nasce assim que alguém entra)'),
+		chip('fav', '★ Favoritos', 'Só os favoritos (estrela no cartão)'), chip('withCard', 'Só com carta', 'Esconde quem não tem carta'),
+		chip('card', 'Carta faltando', 'Só quem tem carta que ainda falta completar no Álbum'), sort);
+	if (view !== 'mvp') bar.append(manage);
+	// aviso de nascimento e rastreador
 	const opts = el('div', 'cw-mvp-opts');
 	const onlyFav = el('input');
 	onlyFav.type = 'checkbox';
@@ -1479,84 +1872,82 @@ function drawMvpList(list) {
 	onlyFav.addEventListener('change', () => { mvpPrefs.notify = onlyFav.checked ? 'fav' : 'all'; mvpPrefs.save?.(); });
 	const lab = el('label', 'cw-mvp-check');
 	lab.title = 'Quando um MVP nasce aparece um aviso no topo da tela. Marcado: só dos favoritos.';
-	lab.append(onlyFav, el('span', '', 'Avisar só dos favoritos'));
-	const trk = el('button', 'cw-btn small' + (mvpPrefs.trackHidden ? '' : ' on'), 'Rastreador de MVPs');
-	trk.title = 'Janela flutuante com o respawn dos MVPs favoritos';
+	lab.append(onlyFav, el('span', '', 'Avisar nascimento de MVP só dos favoritos'));
+	const trk = el('button', 'cw-btn small' + (mvpPrefs.trackHidden ? '' : ' on'), 'Rastreador de favoritos');
+	trk.title = 'Janela flutuante com o respawn dos MVPs e chefes favoritos';
 	trk.addEventListener('click', () => { CacadasMvpTracker.setHidden(!mvpPrefs.trackHidden); drawList(); });
 	opts.append(lab, trk);
+	list.append(seg, bar);
+	if (chefeManageOpen && view !== 'mvp') drawChefeManage(list);
 	drawMvphBar(list);
-	const rows = el('div', 'cw-mvp-rows');
-	const empty = el('div', 'cw-empty', 'Nenhum MVP encontrado.');
-	const order = [
-		...mvpData.list.map((m, index) => ({ m, index, sec: 'fav' })).filter(x => isFav(x.m.mob)),
-		...mvpData.list.map((m, index) => ({ m, index, sec: m.maps.length ? '1' : '0' }))
-			.filter(x => !isFav(x.m.mob) && mvpListed(x.m))
-			.sort((a, b) => b.sec - a.sec || a.index - b.index)
+	list.append(opts);
+
+	// cartões
+	const entries = bossVisibleEntries();
+	const mainTitle = view === 'chefe' ? 'Chefes' : view === 'mvp' ? 'Nascem em mapas' : 'MVPs e chefes';
+	const ordText = BOSS_SORTS.find(s => s[0] === bossPrefs.sort)?.[1].replace('Ordem: ', 'ordem: ') || '';
+	const SECTIONS = [
+		['fav', '★ Favoritos', 'no topo e no rastreador', 'fav', false],
+		['main', mainTitle, view === 'all' ? `${ordText} · selo MVP ou CHEFE em cada um` : ordText, '', false],
+		['inst', 'MVPs de instância e condições especiais', 'clique para ver como encontrar', 'common', true],
+		['bando', 'Chefes em bando', 'classe Boss que nasce em grupo de 6 ou mais por mapa', 'common', true],
+		['fora', 'Chefes sem teleporte', 'castelo, calabouço de guilda ou quest', 'common', true]
 	];
-	const SECTIONS = {
-		fav: ['★ Favoritos', 'no topo e no rastreador de MVPs', 'fav'],
-		1: ['Nascem em mapas', 'ordem por nível · ☆ favorita', ''],
-		0: ['Instâncias e condições especiais', 'clique para ver como encontrar', 'common']
-	};
-	let lastSec = null;
-	for (const { m, index, sec } of order) {
-		if (lastSec !== sec) {
-			lastSec = sec;
-			const [title, sub, cls] = SECTIONS[sec];
-			const head = el('div', 'cw-section' + (cls ? ' ' + cls : ''));
-			head.append(el('span', '', title), el('small', '', sub));
-			head.dataset.section = sec;
-			rows.append(head);
-		}
-		const spawns = m.maps.length > 0;
-		const card = el('button', 'cw-card mvp-row' + (selected.tab === 'mvp' && selected.index === index ? ' selected' : '') + (spawns || MVP_PLACE.has(m.mob) ? '' : ' done') + (sec === 'fav' ? ' fav' : ''));
-		card.dataset.section = sec;
-		card.append(starButton(m.mob));
-		const body = el('div', 'cw-card-body');
-		const title = el('div', 'cw-card-title');
-		const nameEl = el('span', '', mobName(m.mob));
-		nameEl.dataset.mob = m.mob;
-		title.append(nameEl);
-		body.append(title);
-		const where = el('div', 'cw-card-where');
-		where.append(el('span', 'cw-lv', `Nv ${m.lv}`));
-		const mapsEl = el('span', 'cw-mapname', spawns
-			? (m.maps.length === 1 ? mapName(m.maps[0].map) : `${m.maps.length} mapas: ${m.maps.map(x => x.map).join(', ')}`)
-			: MVP_PLACE.get(m.mob)?.text.split(/[:.(,]/)[0] || 'não aparece no jogo');
-		if (m.maps.length === 1) mapsEl.dataset.map = m.maps[0].map;
-		where.append(mapsEl);
-		body.append(where);
-		card.append(cardIcon(m.card), body);
-		const fr = fragsOf(m.mob);
-		if (fr) card.append(el('span', 'cw-kind wk' + (fr >= week.need ? ' s3' : ''), `${fr}/${week.need}`));
-		const rb = respawnBadge(spawnsOf(m.mob));
-		if (rb) card.append(el('span', 'cw-rs ' + rb.cls, rb.text));
-		if (spawns) {
-			const on = mvph.ids.includes(m.mob);
-			const q = el('span', `cw-q${on ? ' on' : ''}`, '🤖');
-			q.title = on ? 'Na caça de MVPs do bot. Clique para tirar.' : 'Pôr na caça de MVPs do bot';
-			q.addEventListener('click', event => { event.stopPropagation(); mvphAsk(`mvph-set ${m.mob} ${on ? 0 : 1}`); });
-			card.append(q);
-		}
-		card.addEventListener('click', () => select('mvp', index));
-		card._mvp = m;
-		rows.append(card);
+	const rows = el('div', 'cw-boss-rows');
+	for (const [key, title, sub, cls, fold] of SECTIONS) {
+		const items = entries.filter(e => (isFav(e.m.mob) ? 'fav' : e.sec) === key);
+		if (!items.length) continue;
+		const head = el('div', 'cw-section' + (cls ? ' ' + cls : '') + (fold ? ' fold' : ''));
+		head.dataset.section = key;
+		const open = !fold || bossPrefs[key] || !!mvpQuery.trim();
+		head.append(el('span', '', `${fold ? (open ? '▾ ' : '▸ ') : ''}${title}`), el('small', '', fold ? `${items.length} · ${sub}` : sub));
+		if (fold) head.addEventListener('click', () => { bossPrefs[key] = !bossPrefs[key]; bossPrefs.save?.(); drawList(); });
+		rows.append(head);
+		if (!open) continue;
+		const grid = el('div', 'cw-boss-grid');
+		grid.dataset.section = key;
+		for (const e of items) grid.append(bossCell(e));
+		rows.append(grid);
 	}
+	const empty = el('div', 'cw-empty', bossPrefs.alive || bossPrefs.fav || bossPrefs.card || bossPrefs.withCard
+		? `Nenhum ${view === 'chefe' ? 'chefe' : view === 'mvp' ? 'MVP' : 'MVP ou chefe'} com esses filtros.` : 'Nada encontrado.');
 	const filter = () => {
 		const q = mvpQuery.trim();
 		let n = 0;
-		const seen = {};
-		for (const c of rows.querySelectorAll('.mvp-row')) {
-			const ok = mvpMatches(c._mvp, q);
-			c.style.display = ok ? '' : 'none';
-			if (ok) { n++; seen[c.dataset.section] = 1; }
+		for (const grid of rows.querySelectorAll('.cw-boss-grid')) {
+			let seen = 0;
+			for (const c of grid.children) {
+				const ok = bossMatches(c._boss, q);
+				c.style.display = ok ? '' : 'none';
+				seen += ok ? 1 : 0;
+			}
+			grid.style.display = seen ? '' : 'none';
+			const head = rows.querySelector(`.cw-section[data-section="${grid.dataset.section}"]`);
+			if (head) head.style.display = seen ? '' : 'none';
+			n += seen;
 		}
-		for (const hd of rows.querySelectorAll('.cw-section')) hd.style.display = seen[hd.dataset.section] ? '' : 'none';
-		empty.style.display = n ? 'none' : '';
+		for (const head of rows.querySelectorAll('.cw-section.fold')) if (!rows.querySelector(`.cw-boss-grid[data-section="${head.dataset.section}"]`)) head.style.display = q ? 'none' : '';
+		empty.style.display = n || rows.querySelector('.cw-section.fold:not([style*="none"])') ? 'none' : '';
 	};
-	search.addEventListener('input', () => { mvpQuery = search.value; filter(); });
-	list.append(search, opts, rows, empty);
+	search.addEventListener('input', () => {
+		const was = !!mvpQuery.trim();
+		mvpQuery = search.value;
+		// com busca as seções recolhidas abrem: redesenha quando a busca começa ou some
+		if (was !== !!mvpQuery.trim()) { bossRefocus = true; drawList(); return; }
+		filter();
+	});
+	list.append(rows, empty);
 	filter();
+	if (bossRefocus) { bossRefocus = false; search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
+	bossDrawnSig = bossSignature();
+	// nada escolhido (ou o escolhido sumiu da lista): o primeiro visível
+	if (selected.tab === 'mvp' && !bossOf(selected.key) && entries.length) {
+		const first = rows.querySelector('.cw-boss:not([style*="none"])')?._boss || entries[0];
+		selected = { tab: 'mvp', index: -1, key: first.key };
+		setSprite(first.m.mob);
+		rows.querySelector(`.cw-boss[data-key="${first.key}"]`)?.classList.add('selected');
+		drawDetail();
+	}
 }
 // Drops do MVP com a chance do servidor e a com os bônus do personagem (#167), em 0,001%.
 // Vêm do Bestiário (@bestui get, a mesma conta do @mobinfo); sem ele, do NPC das Caçadas (mobdrops, só a do servidor).
@@ -1624,10 +2015,123 @@ function mapInfo(map, mvp) {
 	});
 	return box;
 }
+// ---- Detalhe e teleporte do chefe (#404) ----
+const chefeMapSel = new Map();   // chefe -> mapa escolhido no detalhe
+function drawChefeDetail(c) {
+	const body = $('.cw-detail-body'), actions = $('.cw-detail-actions');
+	const warpMaps = c.maps.filter(x => x.warp);
+	const mapSel = c.maps.find(x => x.map === chefeMapSel.get(c.mob)) || warpMaps.find(x => chefeAlive(x) > 0) || warpMaps[0] || c.maps[0] || null;
+	$('.cw-stage-label').textContent = spriteMob && spriteMob !== c.mob
+		? `${mobName(spriteMob)}${mobCache.get(mobKey(spriteMob))?.lv ? ` · Nv ${mobCache.get(mobKey(spriteMob)).lv}` : ''}`
+		: `Chefe ${mobName(c.mob)} · Nv ${c.lv}`;
+	if (mapSel) $('.cw-stage-map').append(minimap(mapSel.map, 'cw-stage-minimap'));
+	{
+		const t = el('div', 'cw-detail-title');
+		t.append(starButton(c.mob), document.createTextNode(mobName(c.mob)));
+		body.append(t);
+	}
+	const b = chefeBadge(c);
+	const where = el('div', 'cw-detail-where', `Chefe${chefeData.add.has(c.mob) ? ' indicado por você' : ''} · nasce em ${c.maps.length} mapa${c.maps.length === 1 ? '' : 's'}${c.grp === 1 ? ' · em bando' : c.grp === 2 ? ' · sem teleporte' : ''} `);
+	const wb = el('span', 'cw-rs small ' + b.cls, b.text);
+	wb.dataset.bk = 'all';
+	where.append(wb);
+	body.append(where);
+	if (spriteMob !== c.mob) {
+		const back = el('button', 'cw-btn small', `◂ Voltar ao ${mobName(c.mob)}`);
+		back.addEventListener('click', () => { setSprite(c.mob); drawDetail(); });
+		body.append(back);
+	}
+	body.append(el('div', 'cw-heading', 'Ficha'));
+	body.append(bossStats(c.mob, ''));
+	if (c.card) {
+		body.append(el('div', 'cw-heading', 'Carta'));
+		const line = cardLine(c.card);
+		if (chefeData.miss.has(c.card)) line.append(el('span', 'cw-kind wk', 'Falta no Álbum'));
+		body.append(line);
+	}
+	body.append(el('div', 'cw-heading', 'Onde nasce'));
+	const maps = el('div', 'cw-mvp-maps');
+	for (const x of c.maps) {
+		const row = el('button', 'cw-mvp-map' + (x === mapSel ? ' selected' : ''));
+		const name = el('span', 'cw-obj-name');
+		name.append(el('span', '', mapName(x.map)));
+		const xb = chefeBadge(c, [x]);
+		const xs = el('span', 'cw-rs small ' + xb.cls, xb.text);
+		xs.dataset.bk = `map:${x.map}`;
+		name.append(xs);
+		if (!x.warp) name.append(el('span', 'cw-rs small off', 'sem teleporte'));
+		const mini = minimap(x.map, 'cw-mvp-map-mini');
+		mini.dataset.map = x.map;
+		row.append(mini, name, el('span', 'cw-obj-count', `${x.total}×`));
+		row.addEventListener('click', () => { chefeMapSel.set(c.mob, x.map); drawDetail(); });
+		row.addEventListener('dblclick', () => chefeWarp(c, x.map));
+		maps.append(row);
+	}
+	body.append(maps);
+	if (mapSel) {
+		body.append(el('div', 'cw-note', 'O respawn dos chefes é o do jogo: ao reiniciar o servidor todos voltam vivos. Mapa sem ninguém conta como vivo, porque o chefe nasce quando alguém entra.'));
+		body.append(el('div', 'cw-heading', `Mapa ${mapSel.map}`));
+		body.append(mapInfo(mapSel.map, { mob: c.mob, qty: mapSel.total }));
+	}
+	body.append(el('div', 'cw-heading', 'Drops'));
+	body.append(mvpDrops(c));
+	if (mapSel) {
+		const go = el('button', 'cw-btn go', `➜ Ir caçar em ${mapSel.map}${mvpData.cost ? ` (${compact(mvpData.cost)} z)` : ''}`);
+		go.disabled = !mvpData.tp || !mapSel.warp;
+		go.title = !mvpData.tp ? 'O teleporte das caçadas está desligado nas configurações do mod.' : !mapSel.warp ? 'Esse mapa não aceita teleporte (castelo, guilda ou quest).' : mapName(mapSel.map);
+		go.addEventListener('click', () => chefeWarp(c, mapSel.map));
+		actions.append(go);
+	}
+	if (warpMaps.length) {
+		const on = mvph.ids.includes(c.mob);
+		const bot = el('button', 'cw-btn', on ? '🤖 Tirar do bot' : '🤖 Caçar com o bot');
+		bot.title = on ? 'Tirar da caça com o bot' : 'Pôr na caça com o bot (botão ▶ na barra do bot)';
+		bot.addEventListener('click', () => mvphAsk(`mvph-set ${c.mob} ${on ? 0 : 1}`).then(() => drawDetail()));
+		actions.append(bot);
+	}
+	const best = el('button', 'cw-btn', '📖 Bestiário');
+	best.addEventListener('click', () => BestiarioWindow.showMob(c.mob));
+	actions.append(best);
+	// #411: tirar da base (2 cliques). O indicado volta a monstro comum; o de classe Boss sai da lista de chefes.
+	const mine = chefeData.add.has(c.mob);
+	const out = confirmButton(mine ? 'Tirar a indicação' : 'Não é chefe', mine ? 'Clique de novo para tirar' : 'Clique de novo: deixa de ser chefe', 'cw-btn danger',
+		() => chefeSet(c.mob, mine ? 0 : 2, `${mobName(c.mob)} não é mais chefe. Volta pelo "✎ Indicar chefes".`));
+	out.title = 'Deixa de ser chefe em tudo (aba, Álbum, Atlas e Auto Caça). A carta dele pode passar a pedir mais cópias no Álbum.';
+	actions.append(out);
+}
+async function chefeWarp(c, map) {
+	if (!ask) { message('Servidor indisponível.', 'error'); return; }
+	if (!mvpData.tp) { message('O teleporte das caçadas está desligado nas configurações do mod.', 'error'); return; }
+	const x = c.maps.find(y => y.map === map);
+	if (!x?.warp) { message('Esse mapa não aceita teleporte (castelo, guilda ou quest).', 'error'); return; }
+	const mode = await askGoMode({ map, type: 1, objectives: [{ id: c.mob }] }, -1, {
+		chefe: true,
+		dead: chefeAlive(x) === 0,
+		note: ` ${chefeBadge(c, [x]).text}. O bot não para sozinho depois de matar o chefe.${mvph.on ? ' Ir com o bot desliga a "Caça com o bot".' : ''}`
+	});
+	if (!mode) return;
+	if (mode !== 'manual') {
+		try {
+			if (mvph.on) { parseMvph(await ask('botui', 'mvph-parar', 6000)); drawList(); }
+			const r = String(await ask('botui', `cacada ${mode === 'alvos' ? 2 : 1} ${map} -1 ${c.mob}`, 6000));
+			if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'o bot não aceitou o pedido');
+		} catch (error) { message(`Auto Caça: ${error.message}`, 'error'); return; }
+	}
+	message('Teleportando...');
+	try {
+		const p = String(await ask(CMD, `chfwarp ${c.mob} ${map}`, 8000)).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível teleportar.');
+		message(`Boa caçada! ${mobName(c.mob)} em ${mapName(map)}.`, 'ok');
+	} catch (error) { message(error.message, 'error'); }
+}
 function drawMvpDetail() {
 	const box = $('.cw-detail');
-	const m = selected.tab === 'mvp' ? mvpData.list[selected.index] : null;
-	box.classList.toggle('empty', !m);
+	const boss = selected.tab === 'mvp' ? bossOf(selected.key) : null;
+	const m = boss?.kind === 'mvp' ? boss.m : null;
+	const sig = bossDetailSignature();
+	if (boss && sig === bossDetailSig && $('.cw-detail-body').childElementCount) { refreshBossDetail(); return; }
+	bossDetailSig = boss ? sig : '';
+	box.classList.toggle('empty', !boss);
 	const body = $('.cw-detail-body');
 	body.replaceChildren();
 	const actions = $('.cw-detail-actions');
@@ -1635,7 +2139,8 @@ function drawMvpDetail() {
 	$('.cw-stage-map').replaceChildren();
 	$('.cw-stage').classList.remove('map-only');
 	hideMobTip();
-	if (!m) { $('.cw-stage-label').textContent = mvpData.loaded ? 'Escolha um MVP na lista.' : 'Lendo os MVPs...'; setSprite(0); return; }
+	if (boss?.kind === 'chefe') { drawChefeDetail(boss.m); return; }
+	if (!m) { $('.cw-stage-label').textContent = mvpData.loaded || chefeData.loaded ? 'Escolha um MVP ou chefe na grade.' : 'Lendo os MVPs e chefes...'; setSprite(0); return; }
 	const mapSel = m.maps.find(x => x.map === mvpMapSel.get(m.mob)) || m.maps[0] || null, place = MVP_PLACE.get(m.mob);
 	$('.cw-stage-label').textContent = spriteMob && spriteMob !== m.mob
 		? `${mobName(spriteMob)}${mobCache.get(mobKey(spriteMob))?.lv ? ` · Nv ${mobCache.get(mobKey(spriteMob)).lv}` : ''}`
@@ -1671,7 +2176,11 @@ function drawMvpDetail() {
 			const name = el('span', 'cw-obj-name');
 			name.append(el('span', '', mapName(x.map)));
 			const xb = respawnBadge(spawnsOf(m.mob, x.map));
-			if (xb) name.append(el('span', 'cw-rs small ' + xb.cls, xb.text));
+			if (xb) {
+				const xs = el('span', 'cw-rs small ' + xb.cls, xb.text);
+				xs.dataset.bk = `map:${x.map}`;
+				name.append(xs);
+			}
 			b.append(minimap(x.map, 'cw-mvp-map-mini'), name, el('span', 'cw-obj-count', `${x.qty}×`));
 			b.addEventListener('click', () => { mvpMapSel.set(m.mob, x.map); drawDetail(); });
 			b.addEventListener('dblclick', () => mvpWarp(m, x.map));
@@ -1756,7 +2265,13 @@ const MVP_GO_MODES = [
 	['alvos', 'Bot apenas o MVP', 'Teleporta e liga o bot deixando marcado SÓ o MVP na lista do bot para esse mapa.']
 ];
 
-/** `mvp` (aba MVPs): { note, dead } — com ele morto, "apenas alvos" não teria o que caçar. */
+const CHEFE_GO_MODES = [
+	GO_MODES[0],
+	['auto', 'Bot automático', 'Teleporta e já chega com o bot ligado. Caça o chefe e os outros monstros marcados na lista do bot para esse mapa.'],
+	['alvos', 'Bot apenas o chefe', 'Teleporta e liga o bot deixando marcado SÓ o chefe na lista do bot para esse mapa.']
+];
+
+/** `mvp` (aba Chefões): { note, dead, chefe } — com ele morto, "apenas alvos" não teria o que caçar. */
 function askGoMode(h, slot, mvp = null) {
 	return new Promise(resolve => {
 		const host = $('#CacadasWindow');
@@ -1767,10 +2282,10 @@ function askGoMode(h, slot, mvp = null) {
 		const mobs = h.type === 2 ? 'qualquer monstro do mapa' : h.objectives.map(o => mobName(o.id)).join(', ');
 		box.append(el('p', 'cw-go-sub', mvp ? `Alvo: ${mobs}.${mvp.note}` : `Alvos: ${mobs}.${slot >= 0 ? ' Com o bot, ele para quando a caçada completar.' : ' O bot não para sozinho nesta caçada.'}`));
 		const done = value => { shade.remove(); resolve(value); };
-		for (const [key, label, hint] of mvp ? MVP_GO_MODES : GO_MODES) {
+		for (const [key, label, hint] of mvp ? (mvp.chefe ? CHEFE_GO_MODES : MVP_GO_MODES) : GO_MODES) {
 			const b = el('button', `cw-go-opt${key === position.goMode ? ' last' : ''}`);
 			b.append(el('b', '', label), el('small', '', hint));
-			if (mvp?.dead && key === 'alvos') { b.disabled = true; b.title = 'O MVP está morto'; }
+			if (mvp?.dead && key === 'alvos') { b.disabled = true; b.title = mvp.chefe ? 'O chefe está morto neste mapa' : 'O MVP está morto'; }
 			b.addEventListener('click', () => { position.goMode = key; position.save?.(); done(key); });
 			box.append(b);
 		}
@@ -1943,8 +2458,9 @@ CacadasWindow.init = function () {
 		tab = t.dataset.tab;
 		if (tab === 'week' || tab === 'frag' || tab === 'active') refreshWeek();
 		if (tab === 'frag' || tab === 'mvp') loadMvps();
-		if (tab === 'mvp') loadMvpState(true);
-		select(tab, currentList().findIndex(Boolean));
+		if (tab === 'mvp') { loadMvpState(true); loadChefes(true); }
+		// aba Chefões: mantém o cartão escolhido (chave); a grade escolhe o primeiro se não houver
+		select(tab, tab === 'mvp' ? (selected.tab === 'mvp' ? selected.key : null) : currentList().findIndex(Boolean));
 		draw();
 	}));
 };
@@ -1955,13 +2471,18 @@ CacadasWindow.onAppend = function () {
 	clearInterval(clock);
 	clock = setInterval(() => {
 		drawClock();
-		if (tab === 'mvp' && CacadasWindow.__active) loadMvpState(true);
+		if (tab === 'mvp' && CacadasWindow.__active) { loadMvpState(true); loadChefes(true); }
 	}, 30000);
-	if (selected.index < 0) {
+	if (selected.index < 0 && tab !== 'mvp') {
 		const first = currentList().findIndex(Boolean);
 		if (first >= 0) selected = { tab, index: first };
 	}
-	if (tab === 'frag' || tab === 'mvp') { if (tab === 'mvp') loadMvps(); setSprite(listOf(tab)[selected.index]?.mob || 0); draw(); return; }
+	if (tab === 'frag' || tab === 'mvp') {
+		if (tab === 'mvp') { loadMvps(); loadChefes(true); }
+		setSprite((tab === 'mvp' ? bossOf(selected.key)?.m : listOf(tab)[selected.index])?.mob || 0);
+		draw();
+		return;
+	}
 	const h = selectedHunt();
 	setSprite(h && (spriteMob === bossMob(h) || h.objectives.some(o => o.id === spriteMob)) ? spriteMob : defaultSprite(h));
 	draw();
@@ -2218,8 +2739,8 @@ const mvpTrackerCss = `:host{width:250px}
 #CacadasMvpTracker.collapsed .mt-map{display:none}
 #CacadasMvpTracker .mt-empty{padding:6px 4px;color:#8f877a;text-align:center;line-height:1.4}`;
 const CacadasMvpTracker = new GUIComponent('CacadasMvpTracker', mvpTrackerCss);
-CacadasMvpTracker.render = () => '<div id="CacadasMvpTracker"><div class="mt-head"><span class="mt-title">MVPs favoritos</span>'
-	+ '<button class="mt-min" title="Recolher">−</button><button class="mt-hide" title="Esconder (volta pelo botão Rastreador de MVPs, na aba MVPs)">×</button></div>'
+CacadasMvpTracker.render = () => '<div id="CacadasMvpTracker"><div class="mt-head"><span class="mt-title">Favoritos</span>'
+	+ '<button class="mt-min" title="Recolher">−</button><button class="mt-hide" title="Esconder (volta pelo botão Rastreador de favoritos, na aba Chefões)">×</button></div>'
 	+ '<div class="mt-body"></div><div class="mt-msg"></div></div>';
 CacadasMvpTracker.needFocus = false;
 let mtClock = null;
@@ -2273,7 +2794,7 @@ async function mtWarp(mob, map) {
 	if (!ask) { mtMessage('Servidor indisponível.'); return; }
 	mtMessage('Teleportando...');
 	try {
-		const p = String(await ask(CMD, `mvpwarp ${mob} ${map}`, 8000)).split('|');
+		const p = String(await ask(CMD, `${isChefeFav(mob) ? 'chfwarp' : 'mvpwarp'} ${mob} ${map}`, 8000)).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível teleportar.');
 		mtMessage(`Indo para ${map}...`, 'ok');
 	} catch (error) { mtMessage(error.message); }
@@ -2291,7 +2812,7 @@ CacadasMvpTracker.init = function () {
 	r.querySelector('.mt-hide').addEventListener('click', () => CacadasMvpTracker.setHidden(true));
 	const box = r.querySelector('#CacadasMvpTracker');
 	// tooltips de monstro e de mapa (#371, #375): o MVP (sprite e nome) e cada linha de mapa
-	MobTooltip.delegate(box, '[data-mob]', n => +n.dataset.mob, { foot: ['Clique: MVP nas Caçadas'] });
+	MobTooltip.delegate(box, '[data-mob]', n => +n.dataset.mob, { foot: ['Clique: aba Chefões das Caçadas'] });
 	MapTooltip.delegate(box, '.mt-map[data-map]', n => n.dataset.map, { foot: ['Ir ➜: teleportar'] });
 	box.addEventListener('mouseenter', () => { mtHover = true; });
 	box.addEventListener('mouseleave', () => { mtHover = false; this.update(); });
@@ -2321,17 +2842,19 @@ CacadasMvpTracker.update = function () {
 	if (!mtVisible()) return;
 	if (!mvpData.loaded) loadMvps();
 	if (!mvpState.at) loadMvpState();
+	if (!chefeData.loaded) loadChefes();
 	const box = r.querySelector('#CacadasMvpTracker');
 	if (!box) return;
 	box.classList.toggle('collapsed', !!mvpPrefs.collapsed);
 	r.querySelector('.mt-min').textContent = mvpPrefs.collapsed ? '+' : '−';
 	const favs = mvpPrefs.fav.slice();
-	const aliveN = favs.filter(mob => spawnsOf(mob).some(x => x.st === 1)).length;
-	r.querySelector('.mt-title').textContent = `MVPs favoritos ${aliveN}/${favs.length}`;
+	const aliveN = favs.filter(mob => (isChefeFav(mob) ? chefeData.byMob.get(mob).maps.some(x => chefeAlive(x) > 0) : spawnsOf(mob).some(x => x.st === 1))).length;
+	r.querySelector('.mt-title').textContent = `Favoritos ${aliveN}/${favs.length}`;
 	const body = r.querySelector('.mt-body');
 	body.replaceChildren();
 	const now = serverNow();
 	for (const mob of favs) {
+		if (isChefeFav(mob)) { body.append(mtChefe(chefeData.byMob.get(mob))); continue; }
 		const rows = spawnsOf(mob);
 		const badge = respawnBadge(rows);
 		const card = el('div', 'mt-mvp ' + (badge?.cls || ''));
@@ -2364,13 +2887,44 @@ CacadasMvpTracker.update = function () {
 		body.append(card);
 	}
 };
+/** Favorito que é chefe (os ids de chefe e de MVP não se cruzam). */
+function isChefeFav(mob) { return chefeData.byMob.has(mob) && !mvpData.byMob.has(mob); }
+/** Cartão do rastreador para um chefe favorito (#408): estado de cada mapa pelo spawn nativo. */
+function mtChefe(c) {
+	const badge = chefeBadge(c);
+	const card = el('div', 'mt-mvp ' + badge.cls);
+	const top = el('div', 'mt-top');
+	const info = el('div', 'mt-info');
+	top.append(mtSprite(c.mob), info);
+	card.append(top);
+	const name = el('div', 'mt-name');
+	const nameEl = el('span', '', mobName(c.mob));
+	nameEl.dataset.mob = c.mob;
+	name.append(nameEl, el('i', 'mt-rs ' + badge.cls, badge.text));
+	info.append(name);
+	for (const x of c.maps) {
+		const alive = chefeAlive(x) > 0, left = chefeLeft(x);
+		const line = el('div', 'mt-map' + (alive ? ' alive' : ''));
+		line.dataset.map = x.map;
+		line.append(el('span', '', x.map), el('b', '', alive ? `vivo ${chefeAlive(x)}/${x.total}` : left > 15 ? `em ${dur(left)}` : 'nascendo...'));
+		if (x.warp) {
+			const go = el('button', 'mt-go', 'Ir ➜');
+			go.title = `Teleportar para ${mapName(x.map)}${mvpData.cost ? ` (${fmt(mvpData.cost)} zeny)` : ''}`;
+			go.addEventListener('click', event => { event.stopPropagation(); mtWarp(c.mob, x.map); });
+			line.append(go);
+		}
+		info.append(line);
+	}
+	card.addEventListener('click', () => CacadasWindow.openMvp(c.mob));
+	return card;
+}
 CacadasMvpTracker.onAppend = function () {
 	clearInterval(mtClock);
 	clearInterval(mtPoll);
 	// contagem a cada segundo (só redesenha); relê o servidor a cada 30 s
 	Renderer.render(renderMtSprites);
 	mtClock = setInterval(() => { if (mtVisible() && !mtHover) this.update(); }, 1000);
-	mtPoll = setInterval(() => { if (mtVisible()) loadMvpState(true); }, 30000);
+	mtPoll = setInterval(() => { if (mtVisible()) { loadMvpState(true); if (mvpPrefs.fav.some(isChefeFav)) loadChefes(true); } }, 30000);
 	// no mapa novo a resposta pode se perder: pede um pouco depois
 	setTimeout(() => { if (mtVisible()) { loadMvps(); loadMvpState(true); } }, 2500);
 	this.update();
@@ -2426,7 +2980,7 @@ WorldData.setMvpState((mob, map) => {
 function huntsNow() {
 	return [...state.active.filter(Boolean).map(h => ['Caçada', h]), ...week.entries.filter(h => h && h.wstate !== 4).map(h => ['Semanal', h])];
 }
-MobTooltip.addChip({ id: 'mvpfav', order: 30, label: 'MVP favorito', provider: 'Caçadas', render: id => (mvpPrefs.fav.includes(Number(id)) ? [['★ MVP favorito', 'hunt']] : null) });
+MobTooltip.addChip({ id: 'mvpfav', order: 30, label: 'Favorito (MVP ou chefe)', provider: 'Caçadas', render: id => (mvpPrefs.fav.includes(Number(id)) ? [[isChefeFav(Number(id)) ? '★ Chefe favorito' : '★ MVP favorito', 'hunt']] : null) });
 MobTooltip.addChip({ id: 'hunt', order: 50, label: 'Caçada em andamento', provider: 'Caçadas', render(id) {
 	const out = [];
 	for (const [kind, h] of huntsNow()) {

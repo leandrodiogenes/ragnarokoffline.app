@@ -155,7 +155,7 @@ const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4
 function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
-		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, mvpprio: !!cfg?.mvpprio, defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
+		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, mvpprio: !!cfg?.mvpprio, chefeprio: !!cfg?.chefeprio, defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), ele: Number(atk?.ele ?? 50), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
@@ -229,7 +229,7 @@ const conKey = d => `vel=${listKey(d.vel)};cura=${listKey(d.cura)};exp=${listKey
 const bufKey = d => `buf=${listKey(d.buf)}`;
 const naoKey = d => `nao=${d.nao.join(',')}`;
 // Grupo próprio (#267): a linha da Caçada leva a lista de ignorados e não pode crescer (254 bytes por pedido).
-const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0}`;
+const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0};chefeprio=${d.chefeprio ? 1 : 0}`;  // #388: chefe no mesmo grupo
 
 function dirtyGroups() {
 	if (!server || !draft) return [];
@@ -325,7 +325,7 @@ function drawMobs() {
 			const on = !draft.ign.has(mob.id);
 			check.checked = on;
 			card.classList.toggle('off', !on);
-			text.append(el('small', `bw-mob-n${mob.mvp ? ' mvp' : ''}`, mobLine(mob)));
+			text.append(el('small', `bw-mob-n${mob.mvp ? ' mvp' : mob.chefe ? ' chefe' : ''}`, mobLine(mob)));
 			check.addEventListener('change', () => {
 				if (check.checked) draft.ign.delete(mob.id); else draft.ign.add(mob.id);
 				card.classList.toggle('off', !check.checked);
@@ -339,10 +339,11 @@ function drawMobs() {
 }
 
 function mobRows() {
-	return (server?.mobs || []).map(([id, alive, lv, mvp, due]) => ({ id, alive, lv, mvp: !!mvp, due: due ?? -1 }));
+	// 7º campo: chefe (#388, a mesma base do Álbum)
+	return (server?.mobs || []).map(([id, alive, lv, mvp, due, , chefe]) => ({ id, alive, lv, mvp: !!mvp, chefe: !!chefe, due: due ?? -1 }));
 }
 function mobLine(mob) {
-	return `${mob.mvp ? 'MVP · ' : ''}Nv ${mob.lv} · ${mob.alive ? `${mob.alive} vivo${mob.alive === 1 ? '' : 's'}` : mvpWait(mob.due)}`;
+	return `${mob.mvp ? 'MVP · ' : mob.chefe ? 'Chefe · ' : ''}Nv ${mob.lv} · ${mob.alive ? `${mob.alive} vivo${mob.alive === 1 ? '' : 's'}` : mvpWait(mob.due)}`;
 }
 
 /**
@@ -1198,6 +1199,7 @@ function drawPrio() {
 	$('.bw-mvpprio').checked = draft.mvpprio;
 	$('.bw-mvpprio').disabled = !draft.mvp;
 	$('.bw-mvpprio-card').classList.toggle('bw-faded', !draft.mvp);
+	$('.bw-chefeprio').checked = draft.chefeprio;   // #388: vale sozinho (chefe não precisa de "Caçar MVPs")
 }
 
 function draw() {
@@ -1407,6 +1409,7 @@ BotWindow.init = function () {
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
 	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawPrio(); drawMobs(); drawFoot(); });
 	$('.bw-mvpprio').addEventListener('change', e => { draft.mvpprio = e.target.checked; drawFoot(); });
+	$('.bw-chefeprio').addEventListener('change', e => { draft.chefeprio = e.target.checked; drawFoot(); });
 	$('.bw-defender').addEventListener('change', e => { draft.defender = e.target.checked; drawFoot(); });
 	ItemTooltip.attach($('.bw-full-preview'), () => draft?.full?.item || 607);
 	$('.bw-full-on').addEventListener('change', e => {

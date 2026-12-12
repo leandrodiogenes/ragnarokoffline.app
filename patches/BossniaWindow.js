@@ -131,7 +131,7 @@ function animate() {
 }
 function cardSlot(id) {
 	const box = el('span', 'bn-slot');
-	box.append(ItemSlot.create({ ITID: id, IsIdentified: 1 }, { light: true }));
+	box.append(ItemSlot.create({ ITID: id, IsIdentified: 1 }));   // escuro, como nas Caçadas (fundo translúcido no CSS)
 	return box;
 }
 

@@ -724,6 +724,26 @@ OnRequest:
 			warp .@mp$, 0, 0;
 			end;
 		}
+	} else if (.@op$ == "chfwarp") {
+		// chfwarp <mob> <mapa> (#404): teleporte para o mapa de um chefe da aba Chefões, com o custo do teleporte das caçadas.
+		// A lista de chefes e os mapas vêm do servidor (@bestui chefes); aqui só não aceita MVP nem mapa fechado para teleporte.
+		.@mid = atoi(.@atcmd_parameters$[2]);
+		.@mp$ = .@atcmd_parameters$[3];
+		if (!.tp_on) .@out$ = "err|O teleporte das caçadas está desligado nas configurações do mod.";
+		else if (.@mid < 1 || .@mp$ == "") .@out$ = "err|Pedido inválido.";
+		else if (getmonsterinfo(.@mid, MOB_LV) < 0) .@out$ = "err|Monstro desconhecido.";
+		else if (getmonsterinfo(.@mid, MOB_MVPEXP) > 0) .@out$ = "err|Esse monstro é MVP: use a aba MVPs.";
+		else if (getmapusers(.@mp$) < 0) .@out$ = "err|Mapa desconhecido.";
+		else if (Hp < 1) .@out$ = "err|Você está caído.";
+		else if (getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
+		else if (getmapflag(.@mp$, MF_NOWARPTO)) .@out$ = "err|Esse mapa não aceita teleporte (castelo/instância).";
+		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
+		else {
+			if (.tp_cost > 0) Zeny -= .tp_cost;
+			callsub S_Reply, .@req, "ok|warp|" + .@mp$;
+			warp .@mp$, 0, 0;
+			end;
+		}
 	} else if (.@op$ == "fragtrade") {
 		.@mob = atoi(.@atcmd_parameters$[2]);
 		.@have = getd("#ccf_" + .@mob);

@@ -30,6 +30,7 @@
 #include "../status.hpp"
 #include "compendium.hpp"
 #include "bossnia.hpp"
+#include "chefes.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -623,10 +624,18 @@ int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message) {
 	in >> req >> verb;
 	if (in.fail() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
-	if (!active())
-		out = "err|O Bestiário está desligado. Ligue com @midgard enable bestiary.";
-	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
+	if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
 		out = "err|Personagem ainda carregando.";
+	else if (verb == "chefes")
+		out = chefes_list(sd);  // #405: base única de chefes; não depende do Bestiário ligado
+	else if (verb == "chefe-set") {  // #411: o jogador indica ou tira um chefe
+		uint32 mob = 0;
+		int32 mode = -1;
+		in >> mob >> mode;
+		out = in.fail() ? "err|Pedido inválido." : chefe_set(sd, mob, mode);
+	}
+	else if (!active())
+		out = "err|O Bestiário está desligado. Ligue com @midgard enable bestiary.";
 	else if (verb == "list")
 		out = list(sd);
 	else if (verb == "cat")

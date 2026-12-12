@@ -26,6 +26,7 @@
 #include "../status.hpp"
 #include "attributes.hpp"
 #include "bestiary.hpp"
+#include "chefes.hpp"
 #include "compendium.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -155,8 +156,8 @@ int32 where_of(const item_data& item) {
 	return e & EQP_HAND_R ? 0 : e & EQP_ARMOR ? 1 : e & EQP_HAND_L ? 2 : e & EQP_GARMENT ? 3 : e & EQP_SHOES ? 4 : e & EQP_HELM ? 5 : e & EQP_ACC ? 6 : 7;
 }
 int32 tier_of_mob(const s_mob_db& mob, bool prize) {
-	const e_mob_bosstype boss = mob.get_bosstype();
-	return prize || boss == BOSSTYPE_MVP ? 3 : boss == BOSSTYPE_MINIBOSS ? 2 : 1;
+	// Chefe = base única do chefes.hpp (#405): Álbum, Atlas, Caçadas e Auto Caça usam a mesma regra.
+	return prize || mob.get_bosstype() == BOSSTYPE_MVP ? 3 : is_chefe(mob) ? 2 : 1;
 }
 template <typename F> void each_drop(const s_mob_db& mob, F&& f) {
 	for (const std::shared_ptr<s_mob_drop>& d : mob.dropitem)
@@ -176,27 +177,19 @@ std::set<uint32> spawned_mobs() {
 
 std::string migrate(bool write);
 
-/// Monta o catálogo com os mapas, NPCs e caixas já carregados.
-void build() {
-	g_catalog.clear();
-	for (const auto& [id, item] : item_db)
-		if (item != nullptr && is_album_card(*item)) {
-			s_card& c = g_catalog[id];
-			c.where = where_of(*item);
-			c.tier = item->ename.find("(MVP)") != std::string::npos ? 3 : 1;
-		}
+/// Tier de cada carta pelo monstro de mapa de menor tier que a derruba (sem monstro de mapa: entre todos). Refeito também quando a
+/// base de chefes muda (#411): chefe indicado pelo jogador baixa a carta para o tier 2, chefe tirado sobe para o 1.
+void retier() {
 	const std::set<uint32> spawned = spawned_mobs();
-	std::map<t_itemid, int32> best;  ///< menor tier entre os monstros de mapa (ou entre todos, se nenhum é de mapa)
+	std::map<t_itemid, int32> best;
 	std::map<t_itemid, bool> best_map;
 	for (const auto& [mob_id, mob] : mob_db) {
 		if (mob == nullptr)
 			continue;
 		const bool here = spawned.count(mob_id) != 0;
 		each_drop(*mob, [&](const s_mob_drop& d, bool prize) {
-			const auto c = g_catalog.find(d.nameid);
-			if (c == g_catalog.end())
+			if (g_catalog.find(d.nameid) == g_catalog.end())
 				return;
-			c->second.source |= here ? ALBUM_MAP : ALBUM_MOB;
 			const int32 tier = tier_of_mob(*mob, prize);
 			const auto b = best.find(d.nameid);
 			if (b == best.end() || (here && !best_map[d.nameid]) || (here == best_map[d.nameid] && tier < b->second)) {
@@ -207,6 +200,28 @@ void build() {
 	}
 	for (const auto& [id, tier] : best)
 		g_catalog[id].tier = tier;
+}
+
+/// Monta o catálogo com os mapas, NPCs e caixas já carregados.
+void build() {
+	g_catalog.clear();
+	for (const auto& [id, item] : item_db)
+		if (item != nullptr && is_album_card(*item)) {
+			s_card& c = g_catalog[id];
+			c.where = where_of(*item);
+			c.tier = item->ename.find("(MVP)") != std::string::npos ? 3 : 1;
+		}
+	const std::set<uint32> spawned = spawned_mobs();
+	for (const auto& [mob_id, mob] : mob_db) {
+		if (mob == nullptr)
+			continue;
+		const bool here = spawned.count(mob_id) != 0;
+		each_drop(*mob, [&](const s_mob_drop& d, bool) {
+			if (const auto c = g_catalog.find(d.nameid); c != g_catalog.end())
+				c->second.source |= here ? ALBUM_MAP : ALBUM_MOB;
+		});
+	}
+	retier();  // menor tier entre os monstros de mapa (ou entre todos, se nenhum é de mapa)
 	for (const auto& [gid, group] : itemdb_group)
 		if (group != nullptr)
 			for (const auto& [sub, random] : group->random)
@@ -956,6 +971,13 @@ void album_init() {
 	g_config_seen = UINT32_MAX;
 	if (!load())
 		ShowError("Midgard: não consegui ler as tabelas do Álbum.\n");
+}
+
+void album_chefes_changed() {
+	if (!g_built)
+		return;
+	retier();
+	refresh_all();
 }
 
 void album_final() {
