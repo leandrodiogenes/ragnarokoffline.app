@@ -140,6 +140,7 @@ struct SupSlot {
 	bool on = true;
 	int16 dest = 0;    // 0 eu, 1 grupo, 2 lider, 3 eu + lider, 4 homunculo
 	int16 lim = 60;    // cura: HP abaixo de (%)
+	bool boss = false; // buff so lutando contra chefe/MVP (Calamity Gale e outros de muito AP)
 };
 constexpr size_t MAX_SUP_SKILLS = 12;
 
@@ -212,6 +213,8 @@ struct Bot {
 	bool hunt_mvp = false;            // cacar MVP (desligado: MVP nunca e alvo)
 	bool mvp_first = false;           // #267: com hunt_mvp, MVP marcado no mapa passa na frente dos outros
 	bool chefe_first = false;         // #388: chefe marcado passa na frente dos comuns (abaixo do MVP priorizado)
+	int32 volta_ms = 2000;  // parado em "sem alvo valido" com alvo deixado de lado: tenta de novo depois disto (cfg.volta)
+	t_tick noval_since = 0, noval_last = 0;
 	int32 portal = -1;                // #130: a rota atual termina neste portal (g.portals)
 	int32 portal_go = -1;             // ...e o bot ja pisou nele: espera chegar do outro lado
 	t_tick portal_at = 0;
@@ -2121,6 +2124,9 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 		// #490: alternancia que gasta SP (Maximize Power, Gospel, Force of Vanguard) so lutando; o class_step desliga sem luta.
 		if (rule != nullptr && (rule->roles & ROLE_STANCE) && !in_fight)
 			continue;
+		// "So em chefe/MVP" (buff caro, como o Calamity Gale de 120 AP): so com um chefe/MVP como alvo.
+		if (sl.boss && (tmd == nullptr || !is_boss(tmd)))
+			continue;
 		// #486: Berserk/Frenzy, Sacrifice... so com a protecao padrao valendo; e o limite de zeny por hora (Overthrust Max).
 		if (rule != nullptr && rule->danger != Danger::None && !danger_ok(sd, sl.id, tmd))
 			continue;
@@ -3939,10 +3945,22 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 				return;
 			}
 		} else if (b.mode == Mode::Hunt && b.target != 0) {
+			b.noval_since = 0;
 			return;  // hunt_step ja planeja a rota do alvo
 		} else if (!explore_next(sd, b, *g, now)) {
 			if (b.mode == Mode::Hunt) {
 				b.state = "sem alvo valido";
+				// Monstro que falhou (sem caminho na hora, desistiu da luta) fica de lado 20-60 s. Parado aqui sem mais nada,
+				// isso e tempo perdido (o Baphomet do labirinto anda de sala em sala): depois de "volta" segundos (aba Caca,
+				// padrao 2) esquece as falhas e tenta de novo. Sem caminho de verdade, o nopath_step (#492) cuida.
+				if (b.noval_since == 0 || DIFF_TICK(now, b.noval_last) > 1500) {
+					b.noval_since = now;  // comecou a ficar parado agora
+				} else if (DIFF_TICK(now, b.noval_since) >= std::max(b.volta_ms, 500) && (!b.skip_mob.empty() || !b.portal_bad.empty())) {
+					b.skip_mob.clear();
+					b.portal_bad.clear();
+					b.noval_since = now;
+				}
+				b.noval_last = now;
 				// No mapa de fallback sem nada vivo para cacar (ex.: so o MVP marcado, e ele morreu): esperar ali nao
 				// rende nada. Vai ao ponto de descanso (NPC do preparo) e para; a caca de MVPs continua esperando.
 				if (b.in_fallback && b.no_target_since != 0 && DIFF_TICK(now, b.no_target_since) >= 10000) {
@@ -4323,14 +4341,15 @@ std::vector<SupSlot> parse_sups(const std::string& text) {
 		size_t j = text.find('|', i);
 		if (j == std::string::npos)
 			j = text.size();
-		int32 v[5] = { 0, 0, 1, 0, 60 };
-		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4]) >= 1 && v[0] > 0) {
+		int32 v[6] = { 0, 0, 1, 0, 60, 0 };
+		if (sscanf(text.substr(i, j - i).c_str(), "%d:%d:%d:%d:%d:%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) >= 1 && v[0] > 0) {
 			SupSlot sl;
 			sl.id = static_cast<uint16>(v[0]);
 			sl.lv = static_cast<uint16>(std::max(0, v[1]));
 			sl.on = v[2] != 0;
 			sl.dest = static_cast<int16>(std::clamp(v[3], 0, 4));
 			sl.lim = static_cast<int16>(std::clamp(v[4], 1, 99));
+			sl.boss = v[5] != 0;
 			out.push_back(sl);
 		}
 		i = j + 1;
@@ -4344,7 +4363,8 @@ std::string sups_text(const std::vector<SupSlot>& list, char sep, bool json) {
 		if (!out.empty())
 			out += sep;
 		char buf[64];
-		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d]" : "%d:%d:%d:%d:%d", sl.id, sl.lv, sl.on ? 1 : 0, sl.dest, sl.lim);
+		snprintf(buf, sizeof(buf), json ? "[%d,%d,%d,%d,%d,%d]" : "%d:%d:%d:%d:%d:%d", sl.id, sl.lv, sl.on ? 1 : 0, sl.dest, sl.lim,
+			sl.boss ? 1 : 0);
 		out += buf;
 	}
 	return out;
@@ -4491,6 +4511,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	b.hunt_mvp = cfg_int(sd, "cfg.mvp", 0) != 0;
 	b.mvp_first = cfg_int(sd, "cfg.mvpprio", 0) != 0;
 	b.chefe_first = cfg_int(sd, "cfg.chefeprio", 0) != 0;
+	b.volta_ms = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "cfg.volta", 2), 0, 60)) * 1000;
 	b.defend = cfg_int(sd, "cfg.defender", 1) != 0;
 	// Classes (#485, #486, #488, #489)
 	b.zeny_limit = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "cls.zeny", 50000), 0, 10000000));
@@ -4512,7 +4533,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
-const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
+const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.volta", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo",
 	"cls.zeny", "cls.endow", "cls.hide", "cls.hom" };
 
@@ -5091,7 +5112,17 @@ std::string suggest_json(map_session_data* sd) {
 		int32 order = 9;
 		switch (cat) {
 			case 1: order = 0; s.dest = party && !self ? 1 : 0; s.lim = party ? 70 : 60; break;
-			case 0: order = self ? 1 : 2; s.dest = party && !self ? 1 : 0; break;
+			case 0: {
+				order = self ? 1 : 2;
+				s.dest = party && !self ? 1 : 0;
+				// Buff de 100 AP ou mais (Calamity Gale 120): so contra chefe/MVP; o AP quase nunca sobra para usar sempre.
+				const s_skill_condition need = skill_get_requirement(sd, id, lv);
+				const status_data* st = status_get_status_data(*sd);
+				const int32 ap = std::max(0, need.ap)
+					+ (need.ap_rate > 0 && st != nullptr ? static_cast<int32>(static_cast<int64>(st->max_ap) * need.ap_rate / 100) : 0);
+				s.boss = ap >= 100;
+				break;
+			}
 			case 2: order = 3; s.dest = party && !self ? 1 : 0; break;
 			case 6: order = 4; break;
 			case 5: order = 5; break;
@@ -5342,6 +5373,7 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"mvp\":" + std::to_string(cfg_int(sd, "cfg.mvp", 0))
 		+ ",\"mvpprio\":" + std::to_string(cfg_int(sd, "cfg.mvpprio", 0))
 		+ ",\"chefeprio\":" + std::to_string(cfg_int(sd, "cfg.chefeprio", 0))
+		+ ",\"volta\":" + std::to_string(std::clamp<int64>(cfg_int(sd, "cfg.volta", 2), 0, 60))
 		+ ",\"defender\":" + std::to_string(cfg_int(sd, "cfg.defender", 1))
 		+ ",\"ign\":[" + join_ids(ign) + "]}"
 		+ ",\"mobs\":[" + mobs + "]"
@@ -5447,6 +5479,14 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("#cfg." + k, v);
+		} else if (k == "volta") {
+			int32 n = -1;
+			if (v.empty() || v.size() > 2 || !std::all_of(v.begin(), v.end(), [](char ch) { return ISDIGIT(ch) != 0; })
+				|| (n = atoi(v.c_str())) > 60) {
+				problem = "volta tem que ser de 0 a 60 segundos";
+				return false;
+			}
+			f5.emplace_back("#cfg.volta", std::to_string(n));
 		} else if (k == "semdano" || k == "rota") {
 			if (v != "0" && v != "1") {
 				problem = k + " tem que ser 0 ou 1";

@@ -173,10 +173,10 @@ const slotFrom = a => ({ id: a[0], lv: a[1], on: !!a[2], hpmin: a[3], hpmax: a[4
 function draftFrom(data) {
 	const cfg = data?.cfg, atk = data?.atk;
 	return {
-		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, mvpprio: !!cfg?.mvpprio, chefeprio: !!cfg?.chefeprio, defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
+		semdano: !!cfg?.semdano, rota: !!cfg?.rota, mvp: !!cfg?.mvp, mvpprio: !!cfg?.mvpprio, chefeprio: !!cfg?.chefeprio, volta: Number(cfg?.volta ?? 2), defender: cfg ? cfg.defender !== 0 : true, ign: new Set((cfg?.ign || []).map(Number)),
 		modo: Number(atk?.modo || 0), gsp: Number(atk?.gsp || 0), ele: Number(atk?.ele ?? 50), sk: (atk?.sk || []).map(slotFrom),
 		...sobFrom(data?.sob), ...conFrom(data?.con),
-		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] })),
+		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4], boss: !!a[5] })),
 		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir,
 		mun: {
 			on: !!data?.mun?.on, modo: Number(data?.mun?.modo || 0), fixa: Number(data?.mun?.fixa || 0),
@@ -239,7 +239,8 @@ function slotKey(s) {
 	return v.join(':');
 }
 const atkKey = d => `modo=${d.modo};gsp=${d.gsp};ele=${d.ele};sk=${d.sk.map(slotKey).join('|')}`;
-const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}`).join('|')}`;
+// "id:nv:on:destino:hp" e ":1" no fim quando o buff é só em chefe/MVP.
+const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}${x.boss ? ':1' : ''}`).join('|')}`;
 const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
 const munKey = d => `mun=${d.mun.on ? 1 : 0}:${d.mun.modo}:${d.mun.fixa};perm=${d.mun.perm.join(',')};pm=${[...d.mun.pm].sort((a, b) => a[0] - b[0]).map(([m, i]) => `${m}-${i}`).join(',')}`;
 const colKey = d => `col=${d.col.on ? 1 : 0}:${d.col.raio};cign=${d.col.ign.join(',')}`;
@@ -253,7 +254,7 @@ const conKey = d => `vel=${listKey(d.vel)};cura=${listKey(d.cura)};exp=${listKey
 const bufKey = d => `buf=${listKey(d.buf)}`;
 const naoKey = d => `nao=${d.nao.join(',')}`;
 // Grupo próprio (#267): a linha da Caçada leva a lista de ignorados e não pode crescer (254 bytes por pedido).
-const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0};chefeprio=${d.chefeprio ? 1 : 0}`;  // #388: chefe no mesmo grupo
+const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0};chefeprio=${d.chefeprio ? 1 : 0};volta=${d.volta}`;  // #388: chefe no mesmo grupo; volta (s)
 // Classes (#480, #485, #486, #488, #489): grupo próprio
 const clsKey = d => `zeny=${d.cls.zeny};endow=${d.cls.endow ? 1 : 0}:${d.cls.conv ? 1 : 0};hide=${d.cls.hide ? 1 : 0};hom=${d.cls.hom ? 1 : 0};sugcls=${d.sugcls}`;
 
@@ -607,7 +608,7 @@ async function suggest(part) {
 			draft.sk = (d.sk || []).map(slotFrom);
 			draft.modo = Number(d.modo ?? draft.modo);
 		}
-		if (part !== 'atk') draft.sup = (d.sup || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] }));
+		if (part !== 'atk') draft.sup = (d.sup || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4], boss: !!a[5] }));
 		draft.sugcls = Number(d.cls || draft.sugcls);
 		draw();
 		const perig = (d.perig || []).map(skillName);
@@ -1136,6 +1137,17 @@ function drawSupRow(x, i) {
 		lim.append('HP abaixo de', numberField(x.lim, 1, 99, n => { x.lim = n > 0 ? n : 60; drawFoot(); }), '%');
 		main.append(lim);
 	}
+	if (info && info[2] === 0) {
+		// Buff caro (Calamity Gale, 120 AP): só gasta lutando contra chefe/MVP.
+		const boss = el('label', 'bw-cond bw-boss');
+		boss.title = 'Só usa este buff lutando contra um chefe ou MVP (bom para buff que gasta muito AP ou SP)';
+		const cb = el('input');
+		cb.type = 'checkbox';
+		cb.checked = !!x.boss;
+		cb.addEventListener('change', () => { x.boss = cb.checked; drawFoot(); });
+		boss.append(cb, 'Só em chefe/MVP');
+		main.append(boss);
+	}
 	const sw = el('label', 'bw-switch');
 	const swIn = el('input');
 	swIn.type = 'checkbox';
@@ -1181,7 +1193,7 @@ function drawSup() {
 		const add = el('button', 'bw-btn', '+ Usar');
 		add.disabled = draft.sup.length >= MAX_SUP;
 		add.addEventListener('click', () => addChecked(id, () => {
-			draft.sup.push({ id, lv: 0, on: true, dest: 0, lim: 60 });
+			draft.sup.push({ id, lv: 0, on: true, dest: 0, lim: 60, boss: false });
 			drawSup();
 			drawFoot();
 		}));
@@ -1426,6 +1438,7 @@ function drawPrio() {
 	$('.bw-mvpprio').disabled = !draft.mvp;
 	$('.bw-mvpprio-card').classList.toggle('bw-faded', !draft.mvp);
 	$('.bw-chefeprio').checked = draft.chefeprio;   // #388: vale sozinho (chefe não precisa de "Caçar MVPs")
+	if (root().activeElement !== $('.bw-volta')) $('.bw-volta').value = String(draft.volta);
 }
 
 function draw() {
@@ -1631,6 +1644,7 @@ BotWindow.init = function () {
 	this._host.style.left = `${prefs.x}px`;
 	this._host.style.top = `${prefs.y}px`;
 	this.draggable('.bw-titlebar');
+	initResize();
 	$('.bw-close').addEventListener('click', () => this.close());
 	root().querySelectorAll('.bw-nav button').forEach(b => b.addEventListener('click', () => {
 		tab = b.dataset.tab;
@@ -1830,6 +1844,11 @@ BotWindow.init = function () {
 		drawAtk();
 		drawFoot();
 	});
+	$('.bw-volta').addEventListener('change', e => {
+		draft.volta = clampNum(e.target.value, 0, 60, 2);
+		e.target.value = String(draft.volta);
+		drawFoot();
+	});
 	$('.bw-zeny').addEventListener('change', e => {
 		draft.cls.zeny = clampNum(e.target.value, 0, 10000000, 50000);
 		e.target.value = String(draft.cls.zeny);
@@ -1849,7 +1868,46 @@ BotWindow.init = function () {
 
 BotWindow.onAppend = function () {
 	Renderer.render(renderSprites);
+	applyHeight(prefs.h || 0);
 };
+
+// ---------------------------------------------------------------------------
+// Altura ajustável: pega na borda de baixo (ponteiro: mouse, dedo e caneta). prefs.h = 0 é a altura padrão do CSS.
+// ---------------------------------------------------------------------------
+const HEIGHT = { min: 420 };
+function applyHeight(h) {
+	const box = $('#BotWindow');
+	if (box) box.style.height = h ? `${Math.max(HEIGHT.min, Math.min(window.innerHeight - 20, Math.round(h)))}px` : '';
+}
+function initResize() {
+	const box = $('#BotWindow');
+	const handle = $('.bw-rs');
+	if (!box || !handle) return;
+	handle.addEventListener('pointerdown', event => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const host = BotWindow._host;
+		const scale = host.getBoundingClientRect().height / host.offsetHeight || 1;  // escala da HUD
+		const sy = event.clientY, sh = box.offsetHeight;
+		try { handle.setPointerCapture(event.pointerId); } catch (_e) { /* ponteiro sintético */ }
+		box.classList.add('resizing');
+		const move = ev => applyHeight(sh + (ev.clientY - sy) / scale);
+		const up = () => {
+			handle.removeEventListener('pointermove', move);
+			handle.removeEventListener('pointerup', up);
+			handle.removeEventListener('pointercancel', up);
+			box.classList.remove('resizing');
+			prefs.h = box.offsetHeight;
+			prefs.save?.();
+		};
+		handle.addEventListener('pointermove', move);
+		handle.addEventListener('pointerup', up);
+		handle.addEventListener('pointercancel', up);
+	});
+	handle.addEventListener('dblclick', () => { prefs.h = 0; prefs.save?.(); applyHeight(0); });
+	applyHeight(prefs.h || 0);
+}
 
 BotWindow.onKeyDown = function (event) {
 	if (event.key === 'Escape' && confirmClose) { confirmClose(); return false; }

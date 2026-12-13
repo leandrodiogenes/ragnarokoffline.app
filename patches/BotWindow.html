@@ -80,6 +80,15 @@
 				</div>
 				<div class="bw-card bw-row">
 					<div>
+						<b>Voltar a um alvo deixado de lado</b>
+						<p class="bw-hint">Quando o bot não consegue chegar num monstro, ele o deixa de lado por 20 a 60 s. Se ficar parado em
+							"sem alvo válido" por estes segundos, ele esquece isso e tenta de novo (ex.: o Baphomet que anda pelas salas do
+							labirinto). 0 = na hora.</p>
+					</div>
+					<span><input type="number" class="bw-num bw-volta" min="0" max="60"> s</span>
+				</div>
+				<div class="bw-card bw-row">
+					<div>
 						<b>Atacar mesmo sem causar dano</b>
 						<p class="bw-hint">Desligado, o bot pula o monstro que o seu ataque não fere (ex.: arma Neutra contra Fantasma).
 							Ligado, ataca assim mesmo: serve para segurar o monstro para o grupo.</p>
@@ -584,4 +593,5 @@
 		<button class="bw-btn bw-discard" disabled>Descartar</button>
 		<button class="bw-btn gold bw-save" disabled>Salvar</button>
 	</div>
+	<div class="bw-rs" title="Arraste para mudar a altura (clique duplo: altura padrão)"></div>
 </div>
