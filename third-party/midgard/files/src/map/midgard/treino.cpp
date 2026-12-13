@@ -604,6 +604,13 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 				pc_setglobalreg_str(sd, add_str("TRN_FM$"), map_getmapdata(sd->m)->name);
 				pc_setglobalreg(sd, add_str("TRN_FX"), sd->x);
 				pc_setglobalreg(sd, add_str("TRN_FY"), sd->y);
+				// Desconectar dentro do campo: o rAthena salvaria a posição "na instância" e, no login, mandaria ao client o
+				// nome da cópia (0336#000001), que ele não carrega (mapa preto). nosave com o ponto de origem volta para lá.
+				union u_mapflag_args back = {};
+				back.nosave.map = sd->mapindex;
+				back.nosave.x = sd->x;
+				back.nosave.y = sd->y;
+				map_setmapflag_sub(f->m, MF_NOSAVE, true, &back);
 				ui_reply(fd, req.c_str(), "ok|1");
 				if (instance_enter(sd, f->inst, INSTANCE, ENTER_X, ENTER_Y) != IE_OK)
 					clif_displaymessage(fd, "Campo de Treino: não foi possível entrar.");
