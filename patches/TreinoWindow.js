@@ -11,7 +11,8 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { ELEMENTS, RACES, SIZES, el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import html from './TreinoWindow.html?raw';
 import css from './TreinoWindow.css?raw';
@@ -34,7 +35,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('TreinoWindow', { x: 120, y: 60, hotkey: null, sets: {} }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, poll = null;
 let data = null, live = [], draft = [], sel = 0, tab = 'all', near = false, addMode = false, detTab = 'main';
 /** Filtros da lista (salvos): elemento, nível do elemento, raça, tamanho, faixa de DEF/MDEF e só com dano reduzido. */
@@ -511,7 +511,7 @@ win.init = function () {
 	});
 	keyControl = mountHotkeyControl({
 		root: r, record: $('.tr-key'), clear: $('.tr-key-clear'), theme: 'dark',
-		get: () => hotkey, set: v => { hotkey = v; prefs.hotkey = v; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 win.onAppend = function () { clearInterval(poll); poll = setInterval(tickLive, 1000); if (data) draw(); };
@@ -528,11 +528,6 @@ win.onKeyDown = function (event) {
 	else this.close();
 	return false;
 };
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -558,5 +553,9 @@ MobTooltip.addSection({ id: 'treino', order: 5, label: 'No Campo de Treino', pro
 } });
 
 export const treinoIcon = UIManager.addComponent(icon);
-treinoIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'treino.open', label: 'Abrir o Campo de Treino', module: 'Campo de Treino', group: 'caca', icon: treinoIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

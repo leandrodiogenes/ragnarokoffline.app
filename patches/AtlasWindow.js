@@ -19,7 +19,8 @@ import Navigation from 'UI/Components/Navigation/Navigation.js';
 import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { RACES, ELEMENTS, SIZES, el, elementWeak, mapImage, mobName, minimap, screenToast, serverMobNames } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { drawPins, hotPins, mapOfSection, midgard, regionOf, worldById, worldOf, worlds, PIN_CSS } from './AtlasMundo.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
@@ -60,7 +61,6 @@ kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid 
 quick.render = () => '<div class="pal"><input placeholder="Para onde? Digite um título, favorito ou mapa"><div class="opts"></div><div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> escolher</span><span><kbd>Enter</kbd> teleportar</span><span><kbd>Esc</kbd> fechar</span><span style="margin-left:auto">Favoritos e títulos primeiro</span></div></div>';
 
 const prefs = Preferences.get('AtlasWindow', { x: 120, y: 40, w: 0, h: 0, split: 0, splitWorld: 0, world: '', rsrc: '1', hotkey: null, quickKey: null, tab: 'all', kind: '', sort: 'rel', drops: 'all', near: false, pinNames: 'fit', pinFilter: 'all', pinList: true }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey), quickKey = normalizeHotkey(prefs.quickKey);
 let ask = null, keepOpen = false, keyControl = null, quickControl = null, epoch = 0;
 /** Catálogo (uma vez por sessão), dados da conta e caches por mapa/item. */
 let cat = null, acct = null, acctAt = 0, sugg = null;
@@ -1158,8 +1158,8 @@ win.init = function () {
 		if (f) drawDetail();
 	});
 	MobTooltip.delegate(detail, 'tr[data-mob]', tr => +tr.dataset.mob, { foot: ['Clique direito: Bestiário, onde nasce'] });
-	keyControl = mountHotkeyControl({ root: root(), record: $('.at-key'), clear: $('.at-key-clear'), theme: 'dark', get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); } });
-	quickControl = mountHotkeyControl({ root: root(), record: $('.at-qkey'), clear: $('.at-qkey-clear'), theme: 'dark', get: () => quickKey, set: value => { quickKey = value; prefs.quickKey = value; prefs.save?.(); } });
+	keyControl = mountHotkeyControl({ root: root(), record: $('.at-key'), clear: $('.at-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
+	quickControl = mountHotkeyControl({ root: root(), record: $('.at-qkey'), clear: $('.at-qkey-clear'), theme: 'dark', get: quickKey.key, set: quickKey.set });
 };
 win.onAppend = function () { applySize(prefs.w || 0, prefs.h || 0); clearInterval(win._anim); win._anim = setInterval(animate, 100); draw(); };
 win.onRemove = function () {
@@ -1176,12 +1176,6 @@ win.onKeyDown = function (event) {
 	else this.close();
 	return false;
 };
-// Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event)) return;
-	if (matchesHotkey(hotkey, event)) { event.preventDefault(); event.stopPropagation(); win.toggle(); }
-	else if (matchesHotkey(quickKey, event)) { event.preventDefault(); event.stopPropagation(); quick.toggle(); }
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -1228,6 +1222,14 @@ globalThis.__atlasSection = el => {
 	return true;
 };
 export const atlasIcon = UIManager.addComponent(icon);
-atlasIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalhos pelo hub (#569): Atlas e Teleporte rápido, só no mapa (o ícone está montado). prefs.hotkey/quickKey seguem como cópia.
+const hotkey = Hotkeys.register({
+	id: 'atlas.open', label: 'Abrir o Atlas', module: 'Atlas', group: 'midgard', icon: atlasIcon,
+	legacy: { prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
+const quickKey = Hotkeys.register({
+	id: 'atlas.quick', label: 'Teleporte rápido', module: 'Atlas', group: 'midgard',
+	legacy: { prefs, field: 'quickKey' }, when: () => icon.__active, run: () => quick.toggle(),
+});
 export const atlasQuick = UIManager.addComponent(quick);
 export default UIManager.addComponent(win);

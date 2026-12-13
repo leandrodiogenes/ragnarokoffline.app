@@ -32,7 +32,8 @@ const OLD_MODS = ['huntcraft', 'auto-hunt', 'auto-sell', 'auto-store', 'card-rem
 
 export const kept = key => !NEVER.has(key) && !NEVER_LIKE.test(key);
 
-const WHOLE = { atalhos: new Set(['ShortCutControls', '_MACRO_CMD', 'BotWindowKeys', 'StorageShortcut', 'Controls', 'QuickSpell', 'JoystickKeyboard']),
+// Hotkeys: o hub de atalhos (#565), teclas de todos os módulos e o keyCode aprendido do teclado.
+const WHOLE = { atalhos: new Set(['ShortCutControls', '_MACRO_CMD', 'BotWindowKeys', 'StorageShortcut', 'Controls', 'QuickSpell', 'JoystickKeyboard', 'Hotkeys']),
 	video: new Set(['Graphics', 'Audio', 'Map', 'Camera']),
 	janelas: new Set(['NpcStore', 'Vending', 'HudButtonDock', 'WorldMap', 'MobileUI']) };
 function wholeGroup(key) {

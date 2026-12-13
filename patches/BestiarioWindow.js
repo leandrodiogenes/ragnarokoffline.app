@@ -18,7 +18,8 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { ELEMENTS, RACES, SIZES, el, elementWeak, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { bounds, drawMob, loadMob, mobSource } from './MobSprite.js';
 import { MARKS, RANKS, bestMaps, pointsOf, rankOf } from './BestiarioConta.js';
@@ -50,7 +51,6 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('BestiarioWindow', { x: 180, y: 70, hotkey: null, tab: 'mobs', show: 'near', near: true, only: false, names: -1 }, 1.0);
 mobRank.always = prefs.names ?? -1;
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, maps = null, data = null, picked = 0, info = null, page = 0;
 /** Monstro único pedido por outra janela (Bossnia, #316); qualquer filtro mexido volta à lista normal. */
@@ -500,7 +500,7 @@ win.init = function () {
 	root().querySelectorAll('.be-tabs button').forEach(b => b.addEventListener('click', () => { solo = 0; prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(true); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.be-key'), clear: $('.be-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 // Renderer.stop() limpa os callbacks no teleporte: registra de novo.
@@ -523,11 +523,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -539,5 +534,9 @@ icon.onAppend = function () {
 	setTimeout(() => { if (icon.__active && (win.__active || !data)) refresh(true); }, 2500);   // sem a janela: só até ter os ranks dos nomes
 };
 export const bestiarioIcon = UIManager.addComponent(icon);
-bestiarioIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'bestiario.open', label: 'Abrir o Bestiário', module: 'Bestiário', group: 'midgard', icon: bestiarioIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

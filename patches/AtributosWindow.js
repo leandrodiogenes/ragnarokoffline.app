@@ -11,7 +11,6 @@ import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import { el, fmt, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { POWERS } from 'UI/Components/LegadoWindow/LegadoPoderes.js';
-import { hotkeyTyping, isRecordingHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import { createPanels } from './AtributosAbas.js';
 import { BASE, TRAITS, TABS, build, canAdd, costOf, minOf, missingText, search, sourcesOf, statRowOf } from './AtributosConta.js';
 import html from './AtributosWindow.html?raw';
@@ -132,6 +131,7 @@ const panels = createPanels({
 	request, values, say, redraw: () => redraw(), skillName: id => DB.getSkillName(id), prefs,
 	dialog: () => $('.at-over'), build: (x, d) => build(x, d, skillName, mobName, Session.isRenewal),
 	open: tab => visible() && (!tab || (!isCompact() && prefs.tab === tab)),
+	active: () => win.__active,   // atalhos dos presets: no mapa, mesmo com a janela fechada
 	missing: want => missingText(values(), want, [left(0), left(1)], data?.cap, Session.isRenewal),
 	apply: p => { if (sending) return false; goal = Object.fromEntries(ALL.map((s, i) => [s.key, p.values[i]])); send(`Preset "${p.name}" aplicado.`, p.slot); redraw(); return true; }
 });
@@ -342,11 +342,7 @@ win.unembed = function () {
 win.isEmbedded = () => anchor !== null;
 const fixPosition = win._fixPositionOverflow;
 win._fixPositionOverflow = function () { if (!anchor) fixPosition.call(this); };
-/** Atalhos dos presets: valem dentro do mapa, mesmo com a janela fechada. */
-document.addEventListener('keydown', event => {
-	if (!win.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !panels.hotkey(event)) return;
-	event.preventDefault(); event.stopPropagation();
-}, true);
+/** Atalhos dos presets: registrados no hub pelo AtributosAbas (#572). */
 /** Esc (EscapeRouter): primeiro o diálogo de comparação. */
 win.escapeAction = function () { if (!panels.escape()) this.toggle(); };
 win.onShortCut = function (key) { if (key.cmd === 'TOGGLE') this.toggle(); };

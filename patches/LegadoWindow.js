@@ -7,7 +7,8 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
 import { el, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { POSES, charSource, drawChar, loadChar, makeChar } from './CharSprite.js';
 import { createBoard } from './LegadoTabuleiro.js';
@@ -34,7 +35,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('LegadoWindow', { x: 220, y: 60, hotkey: null, pose: 0, pick: {}, tab: 'list' }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, data = null, chars = [], board = null, config = null;
 
 const root = () => win.getRoot();
@@ -224,7 +224,7 @@ win.init = function () {
 	$('.lg-help-done').addEventListener('click', () => { $('.lg-over').hidden = true; });
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.lg-key'), clear: $('.lg-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 // Renderer.stop() limpa os callbacks no teleporte: registra de novo.
@@ -242,11 +242,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -255,5 +250,9 @@ icon.init = function () {
 // Ao voltar de uma troca de mapa ou de personagem, espera ele entrar.
 icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
 export const legadoIcon = UIManager.addComponent(icon);
-legadoIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'legado.open', label: 'Abrir o Legado', module: 'Legado', group: 'midgard', icon: legadoIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

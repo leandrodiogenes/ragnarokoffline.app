@@ -9,8 +9,9 @@ import { install as installSignIn } from './SignIn.mjs';
 import * as Pregame from './PregameScreens.mjs';
 import * as WindowScale from './WindowScale.mjs';
 import * as MenuButtons from './MenuButtons.mjs';
-import { installEscapeRouter, isFrontmost, pressEscape } from './EscapeRouter.mjs';
+import { installEscapeRouter, isFrontmost, pressEscape, frontmostComponent } from './EscapeRouter.mjs';
 import { installHotkeyCapture } from './HotkeyControl.mjs';
+import { install as installHotkeyHub } from './HotkeyHub.mjs';
 import { installStorageShortcut } from './StorageShortcut.mjs';
 import { storageCommand } from './StorageShortcutLogic.mjs';
 import { createAccount } from './RememberLogin.mjs';
@@ -297,6 +298,9 @@ function serverCommand(text) {
 export function init() {
     if (installed) return;
     installed = true;
+    // Hub de atalhos (#562): o único listener das teclas do client. Vem antes da gravação para aprender o keyCode
+    // de toda tecla (atalhos nativos); enquanto se grava uma tecla ele não age.
+    installHotkeyHub({ frontmost: () => frontmostComponent()?.name || null });
     // The shared recorder owns Esc before the window router sees it.
     installHotkeyCapture();
     installStorageShortcut({

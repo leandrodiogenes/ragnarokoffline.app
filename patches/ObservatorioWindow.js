@@ -8,7 +8,8 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import { el, mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import DB from 'DB/DBManager.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { diagnose } from './ObservatorioDiag.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
@@ -42,7 +43,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('ObservatorioWindow', { x: 220, y: 90, days: 0, mode: 't', tab: 'maps', sort: 'exp', hotkey: null }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, warpTimer = null, keyControl = null;
 let data = null, chr = 0, epoch = 0, loading = false;
 let diag = null, diagError = '', diagLoading = false;
@@ -287,7 +287,7 @@ win.init = function () {
 	root().querySelectorAll('.ob-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); $('.ob-body').scrollTop = 0; drawBody(); if (prefs.tab === 'diag') refreshDiag(); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.ob-key'), clear: $('.ob-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 win.onAppend = function () { draw(); };
@@ -302,11 +302,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const button = this.getRoot().querySelector('button');
 	button.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -318,7 +313,11 @@ icon.onAppend = function () {
 	warpTimer = setTimeout(() => { if (keepOpen) refresh(true); }, 2500);
 };
 export const observatorioIcon = UIManager.addComponent(icon);
-observatorioIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'observatorio.open', label: 'Abrir o Observatório', module: 'Observatório', group: 'midgard', icon: observatorioIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 WorldData.onChange(what => { if (what === 'cat' && win.__active && data) draw(); });
 
 export default UIManager.addComponent(win);

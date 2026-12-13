@@ -27,7 +27,8 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import DropChance from 'UI/Components/DropChance/DropChance.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, mapName, mobName, cardArt, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './AlbumWindow.html?raw';
@@ -55,7 +56,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('AlbumWindow', { x: 160, y: 50, hotkey: null, tab: 'cards', show: 'going', sort: 'close', size: 's', comboShow: 'all', w: 0, mh: 0, dw: 0 }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, combos = null, cfg = null, data = null, here = null, picked = 0, info = null, pickLater = 0, openMaps = new Set();
 
@@ -716,7 +716,7 @@ win.init = function () {
 	root().querySelectorAll('.al-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.al-key'), clear: $('.al-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 win.onAppend = function () { hookInventory(); draw(); };
@@ -730,11 +730,6 @@ win.onRemove = function () {
 	ItemTooltip.hide();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -742,5 +737,9 @@ icon.init = function () {
 };
 icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
 export const albumIcon = UIManager.addComponent(icon);
-albumIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'album.open', label: 'Abrir o Álbum', module: 'Álbum', group: 'midgard', icon: albumIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

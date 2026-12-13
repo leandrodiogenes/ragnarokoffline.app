@@ -18,7 +18,8 @@ import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import Session from 'Engine/SessionStorage.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import html from './ReciclagemWindow.html?raw';
 import css from './ReciclagemWindow.css?raw';
 
@@ -43,7 +44,6 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, view: 'list', cat: '' }, 1.0);
 const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', affix: 'afixo protegido', perfect: 'afixo perfeito' };
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
 let batchArmed = null, touched = new Set();   // touched: índices do client com item já alterado na Oficina, Selo...
@@ -765,7 +765,7 @@ win.init = function () {
 	root().querySelectorAll('.rc-tabs [data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; $('.rc-body').scrollTop = 0; draw(); if (tab === 'auto') autoRequest('get').catch(error => setMessage(error.message, 'error')); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.rc-key'), clear: $('.rc-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 // Ao voltar de uma troca de mapa, espera o personagem entrar.
@@ -786,11 +786,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const button = this.getRoot().querySelector('button');
 	button.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -800,5 +795,9 @@ icon.init = function () {
 icon.onAppend = function () { hookInventory(); autoDirty = true; if (keepOpen && !win.__active) win.append(); };
 globalThis.__reciclagemWindow = win;
 export const reciclagemIcon = UIManager.addComponent(icon);
-reciclagemIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'reciclagem.open', label: 'Abrir a Central de Reciclagem', module: 'Central de Reciclagem', group: 'midgard', icon: reciclagemIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

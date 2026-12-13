@@ -11,7 +11,8 @@ import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { RACES, el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import html from './BossniaWindow.html?raw';
 import css from './BossniaWindow.css?raw';
@@ -32,7 +33,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('BossniaWindow', { x: 200, y: 70, hotkey: null, mode: 0 }, 1.1);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, ticker = null, anim = null;
 let data = null, readAt = 0, tab = 'play', mode = prefs.mode || 0, target = 0, race = -1;
 /** Aba da lista: normal, special (só no Alvo escolhido) ou fav. */
@@ -379,7 +379,7 @@ win.init = function () {
 	$('.bn-help-done').addEventListener('click', () => { $('.bn-helpbox').hidden = true; });
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.bn-key'), clear: $('.bn-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 win.onAppend = function () { clearInterval(ticker); clearInterval(anim); ticker = setInterval(tick, 1000); anim = setInterval(animate, 100); draw(); };
@@ -395,11 +395,6 @@ win.onKeyDown = function (event) {
 	return false;
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -408,5 +403,9 @@ icon.init = function () {
 // Ao voltar de uma troca de mapa ou de personagem, espera ele entrar.
 icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
 export const bossniaIcon = UIManager.addComponent(icon);
-bossniaIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'bossnia.open', label: 'Abrir a Bossnia', module: 'Bossnia', group: 'caca', icon: bossniaIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

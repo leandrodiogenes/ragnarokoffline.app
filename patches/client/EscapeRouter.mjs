@@ -157,6 +157,11 @@ export function isFrontmost(component) {
     return Boolean(component && installedHandler?.frontmost() === component);
 }
 
+// A janela que o Esc fecharia agora (escopo window:X do hub de atalhos, #562).
+export function frontmostComponent() {
+    return installedHandler?.frontmost() || null;
+}
+
 // Agent/plugin menu requests go through the same decision as a physical Esc.
 export function pressEscape() {
     if (!installedHandler) return false;

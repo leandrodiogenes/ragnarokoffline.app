@@ -15,7 +15,8 @@
 import TooltipPrefs from 'UI/Components/Tooltips/TooltipPrefs.js';
 import { placeBoxes } from 'UI/Components/Tooltips/HoverPlace.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { hotkeyLabel, hotkeyTyping, isRecordingHotkey, matchesHotkey, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { hotkeyLabel, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 
 const TWO_COLUMNS_AT = 650;   // como o ItemTooltip (#307): mais alto que isso vira 2 colunas
 const LONG_PRESS = 450;
@@ -250,15 +251,18 @@ document.addEventListener('pointerdown', e => {
 	if (!e.composedPath().includes(pinBox)) unpin();
 }, true);
 // Atalho de fixar (Esc → Tooltips; vazio = sem atalho): fixa o que está embaixo do mouse, ou fecha a fixada.
-document.addEventListener('keydown', e => {
-	const key = normalizeHotkey(TooltipPrefs.prefs.pinKey);
-	if (!key || isRecordingHotkey() || hotkeyTyping(e) || !matchesHotkey(key, e)) return;
-	if (owner) pin();
-	else if (pinned) unpin();
-	else return;   // nada a fazer: a tecla segue para o jogo
-	e.preventDefault();
-	e.stopPropagation();
-}, true);
+// Pelo hub (#572): a tecla continua por conta (TooltipPrefs → @cdata tips). Sem tooltip, devolve false e a tecla segue
+// (para outro atalho na mesma tecla, como o do Menu Esc, ou para o jogo); por isso a prioridade maior.
+Hotkeys.register({
+	id: 'tooltip.pin', label: 'Fixar o tooltip embaixo do mouse', module: 'Tooltips · por conta', group: 'interface',
+	scope: 'always', priority: 5,
+	store: { get: () => TooltipPrefs.prefs.pinKey, set: value => TooltipPrefs.set({ pinKey: normalizeHotkey(value) }) },
+	run: () => {
+		if (owner) pin();
+		else if (pinned) unpin();
+		else return false;
+	},
+});
 // Esc fecha a fixada antes de qualquer janela (EscapeRouter).
 (globalThis.__escapeLayers ||= []).push({ isOpen: () => !!pinned, close: unpin });
 // Shift (completo) ou opção mudou: redesenha o que está na tela.

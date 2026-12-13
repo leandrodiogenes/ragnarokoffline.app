@@ -22,7 +22,8 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import html from './CaixaWindow.html?raw';
 import css from './CaixaWindow.css?raw';
 
@@ -35,7 +36,6 @@ const win = new GUIComponent('CaixaWindow', css);
 win.render = () => html;
 
 const prefs = Preferences.get('CaixaWindow', { x: 200, y: 120, hotkey: null }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keyControl = null, keepOpen = false, queue = Promise.resolve(), cfgRead = false;
 let box = null;                 // última resposta do servidor (a caixa aberta)
 let openIdx = 0;                // índice (do cliente) da caixa aberta, para reabrir
@@ -414,7 +414,7 @@ win.init = function () {
 	$('.cx-over').addEventListener('mousedown', event => { if (event.target === $('.cx-over')) closeDialog(); });
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.cx-key'), clear: $('.cx-key-clear'), theme: 'light',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); },
+		get: hotkey.key, set: hotkey.set,
 	});
 };
 win.onAppend = function () { hookInventory(); draw(); };
@@ -428,12 +428,11 @@ win.onRemove = function () {
 	ItemTooltip.hide();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
-document.addEventListener('keydown', event => {
-	if (event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	if (!ask || !Session.Entity) return;  // só dentro do mapa
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
+// Atalho pelo hub (#570): só dentro do mapa e com a ponte pronta. prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'caixa.open', label: 'Abrir a Caixa de Itens', module: 'Caixa de Itens', group: 'itens',
+	legacy: { prefs, field: 'hotkey' }, when: () => Boolean(ask), run: () => win.toggle(),
+});
 
 // ---------------------------------------------------------------- preço no menu Esc (#190)
 // Esc > "Caixa de Itens": preço do Vendedor de Caixas (Prontera 163,185). Só GM 99 grava (@caixa cfg preco).

@@ -4,11 +4,11 @@ Cada modulo expoe apply(root, rb) idempotente (guardas proprios)."""
 import sys
 from pathlib import Path
 
-import theme, inventory, equipment, storage, tooltip, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, bossnia, treino, atlas, tooltips, carta, renomear, kafra_organizar, configs, hom_aggressive, touch, chat, fit_screen, quest_widget, troca, menu_esc
+import theme, inventory, equipment, storage, tooltip, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, bossnia, treino, atlas, tooltips, atalhos, carta, renomear, kafra_organizar, configs, hom_aggressive, touch, chat, fit_screen, quest_widget, troca, menu_esc
 
 def main():
     root, rb = Path(sys.argv[1]), Path(sys.argv[2])
-    for mod in (theme, tooltip, inventory, equipment, storage, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, bossnia, treino, atlas, tooltips, carta, renomear, kafra_organizar, configs, hom_aggressive, touch, chat, fit_screen, quest_widget, troca, menu_esc):
+    for mod in (theme, tooltip, inventory, equipment, storage, cacadas, affix_workshop, mercado, loja, autosell, selo, bot, scroll_memory, wheel_speed, badges, item_icons, item_menu, item_slot, inventory_tabs, storage_tabs, inventory_plus, item_grid, hud_button_dock, recycle_bin, observatorio, reciclagem, cartas, forja, bestiario, alvo, legado, arsenal, compendio, guia_quests, atributos, album, hidden_window, caixa, bossnia, treino, atlas, tooltips, atalhos, carta, renomear, kafra_organizar, configs, hom_aggressive, touch, chat, fit_screen, quest_widget, troca, menu_esc):
         mod.apply(root, rb)
 
 if __name__ == "__main__":

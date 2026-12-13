@@ -13,7 +13,8 @@ import { itemName, resetGrades, setEnchantText, setGrade } from 'UI/Components/I
 import { followLock, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import DB from 'DB/DBManager.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { ENCHANTS, LEVELS, PIECES, SHADOW, bonusText, climb, enchantText, step, tries } from './ForjaConta.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
@@ -40,7 +41,6 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const prefs = Preferences.get('ForjaWindow', { x: 300, y: 90, hotkey: null, filter: 'all', near: true, tab: 'refine' }, 1.0);
 prefs.near ??= true;
 prefs.chain ??= true;
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, dirty = false, timer = null, hookedUI = null;
 let data = null, picked = '';
 let buy = { id: 0, way: 0, n: 1, quote: null };   // aba Materiais; chain (comprar o que faltar) fica em prefs
@@ -791,7 +791,7 @@ win.init = function () {
 	$('.fj-filter').addEventListener('change', event => { prefs.filter = event.target.value; prefs.save?.(); drawGear(); });
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.fj-key'), clear: $('.fj-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 // Ao voltar de uma troca de mapa, espera o personagem entrar.
@@ -815,11 +815,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -828,5 +823,9 @@ icon.init = function () {
 icon.onAppend = function () { hookInventory(); if (keepOpen && !win.__active) win.append(); };
 globalThis.__forjaWindow = win;
 export const forjaIcon = UIManager.addComponent(icon);
-forjaIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'forja.open', label: 'Abrir a Forja', module: 'Forja', group: 'midgard', icon: forjaIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

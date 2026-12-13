@@ -434,5 +434,8 @@ export function attach({ name, host, shadow, container }, paint) {
 	}).observe(container, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'bg', 'data-background'] });
 	// janela que abre depois (display:none no começo): decide o título alto quando aparecer
 	new ResizeObserver(() => decor(container)).observe(host);
+	// Tecla de atalho mudou (tela Atalhos, épico 40): a letra no canto dos slots da barra se redesenha na hora.
+	// Antes só mudava no próximo hover (a dica mexia no DOM e o observer acima rodava o decor).
+	if (DECOR[name]) window.addEventListener('ro-hotkey-changed', () => requestAnimationFrame(() => decor(container)));
 	return true;
 }

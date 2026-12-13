@@ -11,7 +11,8 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import DropChance from 'UI/Components/DropChance/DropChance.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, itemIconImg, mapName, mobName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './ArsenalWindow.html?raw';
@@ -33,7 +34,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('ArsenalWindow', { x: 200, y: 70, hotkey: null, tab: 'items', show: 'missing', near: true, only: false, noBossnia: null }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, maps = null, data = null, have = new Set(), picked = 0, info = null, page = 0;
 
@@ -266,7 +266,7 @@ win.init = function () {
 	root().querySelectorAll('.ar-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(true); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.ar-key'), clear: $('.ar-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 win.onAppend = draw;
@@ -280,11 +280,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -293,5 +288,9 @@ icon.init = function () {
 // Ao voltar de uma troca de mapa ou de personagem, espera ele entrar.
 icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
 export const arsenalIcon = UIManager.addComponent(icon);
-arsenalIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'arsenal.open', label: 'Abrir o Arsenal', module: 'Arsenal', group: 'midgard', icon: arsenalIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

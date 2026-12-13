@@ -15,7 +15,8 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, mapImage, mapName, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { EPISODES, GOALS, NEAR, VALKYRIE, WARPS, areas, current, nextStop, points } from './GuiaQuestsDados.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
@@ -37,7 +38,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('GuiaQuestsWindow', { x: 180, y: 70, hotkey: null, tab: 'episodes', goal: '', board: true, boardX: null, boardY: 340 }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let state = null, owner = 0, now = { episode: -1, step: -1 }, pick = { episode: 0, step: 0 };
 let timer = null, eventTimer = null, marks = 0, boardKey = '';
@@ -277,7 +277,7 @@ win.init = function () {
 	root().querySelectorAll('.gq-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.gq-key'), clear: $('.gq-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 win.onAppend = draw;
@@ -290,11 +290,6 @@ win.onRemove = function () {
 	keyControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 
 board.canStartDrag = event => !event.composedPath().some(n => n.tagName === 'BUTTON');
 board.init = function () { this.draggable('#GuiaQuestsWidget'); };
@@ -322,6 +317,10 @@ icon.init = function () {
 icon.onAppend = function () { if (keepOpen && !win.__active) win.append(); };
 
 export const guiaQuestsIcon = UIManager.addComponent(icon);
-guiaQuestsIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'guia.open', label: 'Abrir o Guia de Quests', module: 'Guia de Quests', group: 'caca', icon: guiaQuestsIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export const guiaQuestsWidget = UIManager.addComponent(board);
 export default UIManager.addComponent(win);

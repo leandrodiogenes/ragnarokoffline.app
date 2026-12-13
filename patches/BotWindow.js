@@ -28,7 +28,8 @@ import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import { itemIcon, searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
@@ -1680,12 +1681,11 @@ BotWindow.init = function () {
 			root: root(),
 			record: root().querySelector(`.bw-key[data-key="${name}"]`),
 			clear: root().querySelector(`.bw-key-clear[data-key="${name}"]`),
-			get: () => keys[name],
+			get: keys[name].key,   // a função do hub: o HotkeyControl avisa tecla repetida (#564)
 			set(value) {
-				keys[name] = value;
 				const other = name === 'toggle' ? 'open' : 'toggle';
-				if (sameHotkey(keys[other], value)) keys[other] = null;
-				saveKeys();
+				if (sameHotkey(keys[other].key(), value)) keys[other].set(null);
+				keys[name].set(value);
 				drawKeys();
 			},
 			theme: 'dark',
@@ -1932,14 +1932,21 @@ BotWindow.onRemove = function () {
 // Atalhos de teclado (gravados por você; como o Alt+X do Mercado, mas configuráveis)
 // ---------------------------------------------------------------------------
 const keyPrefs = Preferences.get('BotWindowKeys', { toggle: null, open: { code: 'KeyB', alt: true, ctrl: false, shift: false } }, 1.0);
-const keys = { toggle: normalizeHotkey(keyPrefs.toggle), open: normalizeHotkey(keyPrefs.open) };
+// Hub de atalhos (#569): as duas teclas moram no HotkeyHub; BotWindowKeys segue como cópia (escrita dupla).
+// Valem com a ponte pronta (ask), como antes, em qualquer tela.
+const keys = {
+	open: Hotkeys.register({
+		id: 'bot.open', label: 'Abrir o Auto Caça', module: 'Auto Caça', group: 'caca', scope: 'always',
+		default: { code: 'KeyB', alt: true }, legacy: { prefs: keyPrefs, field: 'open' },
+		when: () => Boolean(ask), run: () => BotWindow.toggle(),
+	}),
+	toggle: Hotkeys.register({
+		id: 'bot.toggle', label: 'Ligar / desligar o Auto Caça', module: 'Auto Caça', group: 'caca', scope: 'always',
+		legacy: { prefs: keyPrefs, field: 'toggle' },
+		when: () => Boolean(ask), run: () => { toggleFromKey(); },
+	}),
+};
 const keyControls = {};
-
-function saveKeys() {
-	keyPrefs.toggle = keys.toggle;
-	keyPrefs.open = keys.open;
-	keyPrefs.save?.();
-}
 
 function drawKeys() {
 	Object.values(keyControls).forEach(control => control.refresh());
@@ -1962,18 +1969,6 @@ async function toggleFromKey() {
 	}
 }
 
-addEventListener('keydown', event => {
-	if (isRecordingHotkey() || event.repeat || !ask || hotkeyTyping(event)) return;
-	if (matchesHotkey(keys.open, event)) {
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		BotWindow.toggle();
-	} else if (matchesHotkey(keys.toggle, event)) {
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		toggleFromKey();
-	}
-}, true);
 
 globalThis.__botWindow = BotWindow;
 
@@ -2045,5 +2040,5 @@ BotIcon.onAppend = function () {
 };
 
 export const botIcon = UIManager.addComponent(BotIcon);
-botIcon.hotkey = () => keys.open; // tecla mostrada no botão da HUD (HudButtonDock)
+botIcon.hotkey = () => keys.open.key(); // tecla mostrada no botão da HUD (HudButtonDock): a de abrir
 export default UIManager.addComponent(BotWindow);

@@ -12,7 +12,8 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { followLock, isLocked, onChange as onMarksChange } from 'UI/Components/ItemMarks/ItemMarks.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import html from './CartasWindow.html?raw';
 import css from './CartasWindow.css?raw';
 
@@ -30,7 +31,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('CartasWindow', { x: 280, y: 90, hotkey: null, filter: 'all' }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, dirty = false, timer = null, hookedUI = null;
 let data = null, picked = '', slot = -1, moving = false, pending = null;   // picked = uid do equipamento; slot = vaga aberta
 
@@ -287,7 +287,7 @@ win.init = function () {
 	$('.ct-yes').addEventListener('click', run);
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.ct-key'), clear: $('.ct-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 // Ao voltar de uma troca de mapa, espera o personagem entrar.
@@ -306,11 +306,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -318,5 +313,9 @@ icon.init = function () {
 };
 icon.onAppend = function () { hookInventory(); if (keepOpen && !win.__active) win.append(); };
 export const cartasIcon = UIManager.addComponent(icon);
-cartasIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'cartas.open', label: 'Abrir a Oficina de Cartas', module: 'Oficina de Cartas', group: 'midgard', icon: cartasIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

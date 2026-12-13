@@ -9,7 +9,8 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import { ConfigStore } from 'Plugins/Ragnarok/ConfigStore.mjs';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import html from './ConfigSalvasWindow.html?raw';
 import css from './ConfigSalvasWindow.css?raw';
 
@@ -17,7 +18,6 @@ const win = new GUIComponent('ConfigSalvasWindow', css);
 win.render = () => html;
 
 const prefs = Preferences.get('ConfigSalvasWindow', { x: -1, y: -1, hotkey: null }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let keyControl = null, keepOpen = false, copies = [], busy = false, offered = false;
 
 const root = () => win.getRoot();
@@ -234,7 +234,7 @@ win.init = function () {
 	$('.cs-now').addEventListener('click', () => act(async () => { await ConfigStore.saveNow(); await refresh(); }, 'Salvo agora.'));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.cs-key'), clear: $('.cs-key-clear'), theme: 'light',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); },
+		get: hotkey.key, set: hotkey.set,
 	});
 };
 win.onKeyDown = function (event) {
@@ -246,11 +246,11 @@ win.onRemove = function () {
 	keyControl?.cancel?.();
 	if (!offered) { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.(); }
 };
-document.addEventListener('keydown', event => {
-	if (event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
+// Atalho pelo hub (#570): vale em qualquer tela, como antes (também na seleção de personagem). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'config.open', label: 'Abrir as Configurações salvas', module: 'Configurações salvas', group: 'interface',
+	scope: 'always', legacy: { prefs, field: 'hotkey' }, run: () => win.toggle(),
+});
 
 // ---------------------------------------------------------------- client novo (#276)
 // Espera a seleção de personagem (ou o mapa); sem cópia nenhuma no servidor, começa do zero em silêncio.

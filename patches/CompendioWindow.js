@@ -7,7 +7,8 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { ELEMENTS, RACES, el, fmt, mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import { MARKS, RANKS, rankOf } from 'UI/Components/BestiarioWindow/BestiarioConta.js';
 import LegadoWindow, { PATHS } from 'UI/Components/LegadoWindow/LegadoWindow.js';
@@ -62,7 +63,6 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('CompendioWindow', { x: 240, y: 80, hotkey: null, tab: 'sum' }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let now = null, fixed = null;   // respostas do momento; catálogos, que não mudam
 
@@ -231,7 +231,7 @@ win.init = function () {
 	root().querySelectorAll('.cp-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); refresh(); }));
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.cp-key'), clear: $('.cp-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; prefs.hotkey = value; prefs.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 };
 win.onAppend = draw;
@@ -245,11 +245,6 @@ win.onRemove = function () {
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
 // Só vale dentro do mapa: o ícone está montado.
-document.addEventListener('keydown', event => {
-	if (!icon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	win.toggle();
-}, true);
 icon.init = function () {
 	const b = this.getRoot().querySelector('button');
 	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
@@ -258,5 +253,9 @@ icon.init = function () {
 // Ao voltar de uma troca de mapa ou de personagem, espera ele entrar.
 icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
 export const compendioIcon = UIManager.addComponent(icon);
-compendioIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (épico 40): abre/fecha no mapa; a HUD lê a tecla do hub (icon.hotkey). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'compendio.open', label: 'Abrir o Compêndio', module: 'Compêndio', group: 'midgard', icon: compendioIcon,
+	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
 export default UIManager.addComponent(win);

@@ -20,7 +20,8 @@
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import Preferences from 'Core/Preferences.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import Renderer from 'Renderer/Renderer.js';
 import Entity from 'Renderer/Entity/Entity.js';
 import SpriteRenderer from 'Renderer/SpriteRenderer.js';
@@ -48,7 +49,6 @@ const CacadasWindow = new GUIComponent('CacadasWindow', css);
 CacadasWindow.render = () => html;
 // Posição e tamanho (largura da janela, altura da área das colunas), lembrados.
 const position = Preferences.get('CacadasWindow', { x: 260, y: 110, w: 880, h: 610 }, 1.0);
-let hotkey = normalizeHotkey(position.hotkey);
 let keyControl = null;
 const SIZE = { minW: 720, maxW: 2600, minH: 360, maxH: 1600, defW: 880, defH: 610 };
 
@@ -2507,13 +2507,6 @@ function onTop(comp) {
 	return !Object.values(all).some(o => o !== comp && o?.__active && o.needFocus
 		&& (parseInt(o._host ? o._host.style.zIndex : o.ui?.css?.('zIndex'), 10) || 0) > mine);
 }
-document.addEventListener('keydown', event => {
-	if (!CacadasIcon.__active || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault(); event.stopPropagation();
-	if (!CacadasWindow.__active) CacadasWindow.open();
-	else if (!onTop(CacadasWindow)) CacadasWindow.focus();
-	else CacadasWindow.close();
-}, true);
 
 function applySize(w, h) {
 	const host = CacadasWindow._host;
@@ -2567,7 +2560,7 @@ CacadasWindow.init = function () {
 	$('.cw-admin').addEventListener('click', () => CacadasAdmin.open());
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.cw-key'), clear: $('.cw-key-clear'), theme: 'dark',
-		get: () => hotkey, set: value => { hotkey = value; position.hotkey = value; position.save?.(); }
+		get: hotkey.key, set: hotkey.set
 	});
 	root().querySelectorAll('.cw-tab').forEach(t => t.addEventListener('click', () => {
 		tab = t.dataset.tab;
@@ -3110,7 +3103,16 @@ MapTooltip.addChip({ id: 'hunt', order: 70, label: 'Caçada em andamento', provi
 
 export default UIManager.addComponent(CacadasWindow);
 export const cacadasIcon = UIManager.addComponent(CacadasIcon);
-cacadasIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
+// Atalho pelo hub (#568): abre; se outra janela está na frente, traz para frente; na frente, fecha. position.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'cacadas.open', label: 'Abrir as Caçadas', module: 'Caçadas', group: 'caca', icon: cacadasIcon,
+	legacy: { prefs: position, field: 'hotkey' }, when: () => CacadasIcon.__active,
+	run: () => {
+		if (!CacadasWindow.__active) CacadasWindow.open();
+		else if (!onTop(CacadasWindow)) CacadasWindow.focus();
+		else CacadasWindow.close();
+	},
+});
 export const cacadasTracker = UIManager.addComponent(CacadasTracker);
 export const cacadasMvpTracker = UIManager.addComponent(CacadasMvpTracker);
 export { CacadasAdmin as cacadasAdmin };

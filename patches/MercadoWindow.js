@@ -31,6 +31,7 @@ import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import html from './MercadoWindow.html?raw';
 import css from './MercadoWindow.css?raw';
 
@@ -1676,14 +1677,6 @@ MercadoWindow.depositFromInventory = function (item) {
 
 globalThis.__mercadoWindow = MercadoWindow;
 
-// Alt+X abre/fecha o Mercado (como o Alt+N dos Companions).
-addEventListener('keydown', event => {
-	if (!event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || event.repeat) return;
-	if (event.code !== 'KeyX' || !ask) return;   // sem ponte = ainda fora do jogo
-	event.preventDefault();
-	event.stopPropagation();
-	MercadoWindow.toggle();
-}, true);
 
 // ---------------------------------------------------------------------------
 // Botão flutuante da HUD: à esquerda do Affix Workshop (299px), que fica à
@@ -1715,3 +1708,11 @@ MercadoIcon.onAppend = function () {
 
 export default UIManager.addComponent(MercadoWindow);
 export const mercadoIcon = UIManager.addComponent(MercadoIcon);
+
+// Abrir/fechar o Mercado (#571): era Alt+X fixo no código; agora é do hub, com Alt+X de padrão e trocável na tela Atalhos.
+Hotkeys.register({
+	id: 'mercado.open', label: 'Abrir o Mercado Central', module: 'Mercado', group: 'itens',
+	default: { code: 'KeyX', alt: true }, icon: mercadoIcon,
+	when: () => Boolean(ask),   // sem ponte = ainda fora do jogo
+	run: () => MercadoWindow.toggle(),
+});

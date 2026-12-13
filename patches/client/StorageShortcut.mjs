@@ -1,5 +1,6 @@
 import Preferences from 'Core/Preferences.js';
-import { hotkeyTyping, matchesHotkey, mountHotkeyControl, normalizeHotkey } from './HotkeyControl.mjs';
+import { mountHotkeyControl } from './HotkeyControl.mjs';
+import Hotkeys from './HotkeyHub.mjs';
 import { activateStorage } from './StorageShortcutLogic.mjs';
 
 const preferences = Preferences.get('StorageShortcut', { key: null }, 1.0);
@@ -17,9 +18,22 @@ const STYLE = `
 #Storage .st-key-close:hover{background:var(--ui-bg);border-color:var(--ui-ac)}
 `;
 
-let installed = false;
 let lastOpen = 0;
-let key = normalizeHotkey(preferences.key);
+let deps = null;
+// Hub de atalhos (#570): a tecla e o listener moram no HotkeyHub; `StorageShortcut.key` segue como cópia (escrita dupla).
+const hotkey = Hotkeys.register({
+    id: 'kafra.open', label: 'Abrir a Kafra (última página)', module: 'Kafra', group: 'itens',
+    legacy: { prefs: preferences, field: 'key' },
+    when: () => Boolean(deps?.inMap()),
+    run: () => {
+        const { getStorage, visible, frontmost, open } = deps;
+        activateStorage({ storage: getStorage(), visible, frontmost, open: () => {
+            if (Date.now() - lastOpen < 800) return true;
+            lastOpen = Date.now();
+            return open();
+        } });
+    },
+});
 
 export function attachStorageShortcutUI(storage) {
     const root = storage.getRoot();
@@ -52,8 +66,8 @@ export function attachStorageShortcutUI(storage) {
         root,
         record: panel.querySelector('.st-key-record'),
         clear: panel.querySelector('.st-key-clear'),
-        get: () => key,
-        set(value) { key = value; preferences.key = value; preferences.save?.(); },
+        get: hotkey.key,
+        set: hotkey.set,
         theme: 'light',
         emptyLabel: 'Nenhum atalho',
     });
@@ -76,18 +90,6 @@ export function attachStorageShortcutUI(storage) {
     draw();
 }
 
-export function installStorageShortcut({ getStorage, visible, frontmost, open, inMap }) {
-    if (installed) return;
-    installed = true;
-    window.addEventListener('keydown', event => {
-        if (event.isComposing) return;
-        if (!inMap() || hotkeyTyping(event) || !matchesHotkey(key, event)) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        activateStorage({ storage: getStorage(), visible, frontmost, open: () => {
-            if (Date.now() - lastOpen < 800) return true;
-            lastOpen = Date.now();
-            return open();
-        } });
-    }, true);
+export function installStorageShortcut(dependencies) {
+    deps = dependencies;
 }

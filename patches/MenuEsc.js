@@ -23,7 +23,8 @@ import BattleMode from 'Controls/BattleMode.js';
 import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
 import TouchScroll from 'UI/TouchScroll.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
-import { hotkeyLabel, hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { hotkeyTyping, mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 
 // ---------------------------------------------------------------- ícones (traço simples, 24x24)
 export const P = {
@@ -148,7 +149,7 @@ const MODULES = {
 const LEGACY = {
 	graphics: ['gfx', 'Gráficos', 'monitor', 'video resolucao fps'],
 	sound: ['snd', 'Som', 'sound', 'musica volume'],
-	hotkey: ['keys', 'Teclas de atalho', 'keyboard', 'hotkey'],
+	hotkey: ['keys', 'Atalhos de teclado', 'keyboard', 'hotkey teclas tecla atalho barra de habilidades macros bandeiras conflito repetida'],
 	'hud-layout': ['hud', 'Atalhos da HUD', 'layout', 'icones'],
 	'caixa-cfg': ['cxpre', 'Preço da Caixa', 'tag', 'caixa de itens'],
 	'config-salvas': ['saves', 'Configurações salvas', 'cloud', 'backup copias'],
@@ -215,7 +216,8 @@ function collect() {
 		const hudBtn = iroot?.querySelector('button.ui-hudbtn, button')?.cloneNode(true);
 		hudBtn?.querySelectorAll('.ui-hudname').forEach(x => x.remove());
 		const art = hudBtn?.innerHTML.trim() || '';
-		list.push({ id: `hud:${e.id}`, c, l: e.label, i: art ? null : i, art, kw, badge, note, run() {
+		const k = Hotkeys.label(e.icon?.hotkey?.());   // tecla do módulo, do hub (#573)
+		list.push({ id: `hud:${e.id}`, c, l: e.label, i: art ? null : i, art, kw, badge, note, k, run() {
 			const base = String(e.id).replace(/Icon$/, '');
 			const win = [base, `${base}Window`].map(comp).find(shown);
 			if (win) return win.focus?.();
@@ -368,8 +370,8 @@ function renderCfg() {
 	hkControl?.cancel();
 	hkControl = mountHotkeyControl({
 		root: Esc.getRoot(), record: $('.hk-rec'), clear: $('.hk-clr'), emptyLabel: 'Nenhum',
-		get: () => normalizeHotkey(prefs.hotkey),
-		set: value => { prefs.hotkey = normalizeHotkey(value); save(); },
+		get: menuKey.key,
+		set: menuKey.set,
 	});
 }
 
@@ -404,22 +406,28 @@ function renderLook() {
 	</div>`;
 }
 
-// Atalho secundário (#431): abre no mapa e fecha com o menu aberto. Digitando no chat ou gravando outro atalho, não é com ele.
-// Uma tecla sem Ctrl/Alt/Shift com texto na busca é digitação: vai para a busca.
-function onHotkey(event) {
-	const key = normalizeHotkey(prefs.hotkey);
-	if (!key || !Esc?.__active || isRecordingHotkey() || !matchesHotkey(key, event)) return false;
-	if (visible) {
-		if (!key.alt && !key.ctrl && !key.shift && $('.q').value) return false;
-		hide();
-	} else {
-		if (hotkeyTyping(event)) return false;
-		show();
-	}
-	event.preventDefault();
-	event.stopImmediatePropagation();
-	return true;
-}
+// Atalho secundário (#431), pelo hub (#572): abre no mapa e fecha com o menu aberto (escopo menu: vale com ele aberto).
+// Digitando no chat ou gravando outro atalho, não é com ele. Uma tecla sem Ctrl/Alt/Shift com texto na busca é digitação.
+// prefs.hotkey segue como cópia (escrita dupla).
+const menuKey = Hotkeys.register({
+	id: 'menu.alt', label: 'Abrir / fechar o menu Esc', module: 'Menu Esc', group: 'interface', scope: 'menu', typing: true,
+	legacy: { prefs, field: 'hotkey' },
+	when: () => Boolean(Esc?.__active),
+	run: event => {
+		const key = menuKey.key();
+		if (visible) {
+			if (!key.alt && !key.ctrl && !key.shift && $('.q').value) return false;
+			hide();
+		} else {
+			if (hotkeyTyping(event)) return false;
+			show();
+		}
+	},
+});
+// Com o menu aberto, as teclas sem Ctrl/Alt são dele (busca, 1-0, setas): nenhum atalho do hub age, só o do próprio menu.
+Hotkeys.guard('menuEsc', event => visible && !event.altKey && !event.ctrlKey, { allow: ['menu'] });
+// Outro atalho agiu com o menu aberto (Alt+tecla, Ctrl+tecla): o menu sai da frente, como faz com os atalhos do jogo.
+window.addEventListener('ro-hotkey-run', e => { if (visible && e.detail?.id !== 'menu.alt') hide(); });
 
 function renderHead() {
 	const e = Session.Entity;
@@ -443,9 +451,9 @@ function applyLook() {
 }
 function renderAll() {
 	applyLook();
-	const hk = $('.hk-help'), key = normalizeHotkey(prefs.hotkey);
+	const hk = $('.hk-help'), key = menuKey.key();
 	hk.hidden = !key;
-	hk.textContent = key ? hotkeyLabel(key) : '';
+	hk.textContent = key ? Hotkeys.label(key) : '';
 	renderHead();
 	renderPins();
 	renderTabs();
@@ -564,7 +572,7 @@ function moveFocus(key) {
 	if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); }
 }
 function onKey(event) {
-	if (event.isComposing || onHotkey(event)) return;
+	if (event.isComposing) return;
 	if (!visible || event.key === 'Escape') return;
 	const root = Esc.getRoot();
 	const active = document.activeElement;
@@ -833,7 +841,7 @@ const CSS = `
 .btn:hover{background:var(--tile-h)}
 .btn svg{width:16px;height:16px}
 .btn.pri{background:var(--ac);border-color:var(--ac);color:var(--ui-on-ac);font-weight:600}
-.btn.pri:hover{filter:brightness(1.08)}
+.btn.pri:hover{filter:var(--ui-hov-f)}
 .btn.red{background:color-mix(in srgb,var(--ui-bad) 16%,transparent);border-color:color-mix(in srgb,var(--ui-bad) 50%,transparent);color:var(--ui-bad)}
 .btn.confirm{background:color-mix(in srgb,var(--ui-bad) 85%,transparent);border-color:var(--bad);color:#fff}
 .pins{grid-area:pins;padding:12px 18px 14px;border-bottom:1px solid var(--line)}

@@ -8,7 +8,8 @@ import Session from 'Engine/SessionStorage.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import StatusTable from 'DB/Status/StatusInfo.js';
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyLabel, matchesHotkey, mountHotkeyControl, normalizeHotkey, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { hotkeyLabel, mountHotkeyControl, normalizeHotkey, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { BASE, TRAITS, compareTabs, encodeName, parsePreset, timesOf } from './AtributosConta.js';
 
 const MAX = 20;
@@ -43,6 +44,31 @@ export function createPanels(ctx) {
 		ctx.redraw();
 	}
 	const stopKeys = () => { keyControl?.cancel(); keyControl = null; keying = -1; };
+	/** Tecla de um preset: troca para ele. A lista é lida do servidor na primeira vez. */
+	function usePreset(slot) {
+		const go = () => {
+			const p = presets?.find(x => x.slot === slot);
+			if (!p) return;
+			const lack = ctx.missing(p.values);
+			if (lack) ctx.say(`${p.name}: ${lack}.`, 'error');
+			else if (p.slot === last && p.values.join() === ctx.values().join()) ctx.say(`Preset "${p.name}" já está em uso.`);
+			else ctx.apply(p);
+		};
+		if (presets) go(); else act('presets', takePresets).then(go);
+	}
+	// Hub de atalhos (#572): uma vaga = um registro fixo; a tecla é a do personagem atual (prefs.keys[GID][vaga]), lida na hora.
+	// Vaga sem preset e sem tecla fica escondida na tela Atalhos.
+	for (let slot = 0; slot < MAX; slot++) {
+		const named = () => presets?.find(x => x.slot === slot);
+		Hotkeys.register({
+			id: `atributos.preset.${slot}`, replace: true, module: 'Atributos · por personagem', group: 'personagem',
+			label: () => (named() ? `Preset "${named().name}"` : `Preset da vaga ${slot + 1}`),
+			hidden: () => !named() && !keys()[slot],
+			store: { get: () => normalizeHotkey(keys()[slot]), set: value => setKey(slot, normalizeHotkey(value)) },
+			when: () => ctx.active(),
+			run: () => usePreset(slot),
+		});
+	}
 	const takeBuffs = got => {
 		buffs = got;
 		for (const type of marked) if (!got.on.some(b => b[0] === type)) marked.delete(type);
@@ -210,21 +236,6 @@ export function createPanels(ctx) {
 	return {
 		has: tab => tab === 'Buffs',
 		stopKeys,
-		/** Tecla de um preset: troca para ele. A lista é lida do servidor na primeira vez. */
-		hotkey(event) {
-			const hit = Object.entries(keys()).find(([, key]) => matchesHotkey(normalizeHotkey(key), event));
-			if (!hit) return false;
-			const use = () => {
-				const p = presets?.find(x => x.slot === Number(hit[0]));
-				if (!p) return;
-				const lack = ctx.missing(p.values);
-				if (lack) ctx.say(`${p.name}: ${lack}.`, 'error');
-				else if (p.slot === last && p.values.join() === ctx.values().join()) ctx.say(`Preset "${p.name}" já está em uso.`);
-				else ctx.apply(p);
-			};
-			if (presets) use(); else act('presets', takePresets).then(use);
-			return true;
-		},
 		/** Esc: fecha o diálogo antes da janela. */
 		escape() { if (!compare) return false; closeCompare(); return true; },
 		/** Mudança à mão aceita pelo servidor: ele já gravou no preset em uso, se tem Salvar sozinho. */

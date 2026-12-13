@@ -23,7 +23,8 @@ import Escape from 'UI/Components/Escape/Escape.js';
 import MenuEsc from 'UI/Components/MenuEsc/MenuEsc.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
-import { hotkeyTyping, isRecordingHotkey, matchesHotkey, mountHotkeyControl, normalizeHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import { hotkeyTyping, mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
 
 const WAIT_S = 10;          // prevent_logout do servidor (conf/battle/player.conf)
@@ -34,7 +35,6 @@ const TRAIT_KEYS = ['POW', 'STA', 'WIS', 'SPL', 'CON', 'CRT'];
 const fourth = job => job >= 4252 && job <= 4320;
 
 const prefs = Preferences.get('TrocaPersonagem', { x: -1, y: -1, hotkey: null, known: {}, max: {} }, 1.0);
-let hotkey = normalizeHotkey(prefs.hotkey);
 
 // ---------------------------------------------------------------- lista da conta (#433)
 // Quem existe na conta vem do servidor (`legui chars`, do Legado: lê a tabela `char`), porque a lista da seleção pode chegar
@@ -532,7 +532,7 @@ win.init = function () {
 	keyControl = mountHotkeyControl({
 		root: r, record: r.querySelector('.hk-rec'), clear: r.querySelector('.hk-clr'), emptyLabel: 'Nenhum',
 		theme: UiTheme.isLight() ? 'light' : 'dark',
-		get: () => hotkey, set: value => { hotkey = normalizeHotkey(value); prefs.hotkey = hotkey; prefs.save?.(); },
+		get: hotkey.key, set: hotkey.set,
 	});
 };
 /** Caminho antigo: a tela de seleção (criar, apagar, renomear). */
@@ -574,13 +574,11 @@ win.onKeyDown = function (event) {
 	if (step) { move(step); return false; }
 	return true;
 };
-// Atalho: só no mapa (o Escape está montado).
-document.addEventListener('keydown', event => {
-	if (!hotkey || event.repeat || isRecordingHotkey() || hotkeyTyping(event) || !Escape.__active || !matchesHotkey(hotkey, event)) return;
-	event.preventDefault();
-	event.stopPropagation();
-	win.toggle();
-}, true);
+// Atalho pelo hub (#570): só no mapa (o Escape está montado). prefs.hotkey segue como cópia.
+const hotkey = Hotkeys.register({
+	id: 'troca.open', label: 'Abrir Personagens (troca rápida)', module: 'Personagens', group: 'personagem',
+	legacy: { prefs, field: 'hotkey' }, when: () => Boolean(Escape.__active), run: () => win.toggle(),
+});
 
 const CSS = `
 :host{position:absolute}
