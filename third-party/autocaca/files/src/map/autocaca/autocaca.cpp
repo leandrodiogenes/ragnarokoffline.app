@@ -94,7 +94,6 @@ constexpr uint32 MARK_GOAL = 0xFF00FF;      // magenta
 constexpr t_tick MARK_REFRESH_MS = 3000;    // reenvia (o minimapa limpa as marcas ao recarregar)
 constexpr int32 MOB_CANDIDATES = 6;       // quantos monstros mais perto (linha reta) ganham um A*
 constexpr int32 MOB_REACHED = 3;          // chegou: a esta distancia do monstro
-constexpr int32 MOB_WARP_GAP = 6;         // monstro colado em warp e ignorado
 constexpr t_tick MOB_RECHECK_MS = 1000;   // o monstro anda: confere a posicao dele
 constexpr t_tick MOB_VISITED_MS = 30000;  // F1: depois de chegar, vai para outro (a F2 vai atacar)
 constexpr t_tick MOB_BAD_MS = 60000;      // sem caminho/travou: esquece esse monstro por 1 min
@@ -428,13 +427,6 @@ void mark_seen(Bot& b, int32 x, int32 y, t_tick now) {
 			b.seen[bx + by * b.nbx] = now;
 }
 
-bool near_warp(const NavGrid& g, int32 x, int32 y, int32 r) {
-	for (int32 yy = std::max(0, y - r); yy <= std::min(g.ys - 1, y + r); ++yy)
-		for (int32 xx = std::max(0, x - r); xx <= std::min(g.xs - 1, x + r); ++xx)
-			if (g.npc[g.idx(xx, yy)])
-				return true;
-	return false;
-}
 
 bool mob_valid(const mob_data* md, int16 m, bool mvp_ok = false) {
 	return md != nullptr && md->m == m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
@@ -461,14 +453,9 @@ bool prio_any(const Bot& b) {
 	return (b.hunt_mvp && b.mvp_first) || b.chefe_first;
 }
 
-/// Monstro colado em warp fica de fora (o client, perseguindo no ataque, podia pisar no warp). O MVP marcado nao:
-/// ele fica parado no mesmo canto e seria ignorado para sempre, com o bot em "sem alvo valido" (#329: Baphomet a
-/// 1 celula do warp no prt_maze03). A rota do bot ja nao pisa em warp (nav_server_leg).
-bool warp_blocked(const NavGrid& g, const Bot& b, const mob_data* md) {
-	if (b.hunt_mvp && md->get_bosstype() == BOSSTYPE_MVP && wanted(b, md->mob_id))
-		return false;
-	return near_warp(g, md->x, md->y, MOB_WARP_GAP);
-}
+// Monstro perto de warp e candidato como qualquer outro (#332). A regra antiga (6 celulas) existia porque o client,
+// perseguindo no ataque, podia pisar no warp; isso acabou com #330/#331, e ela deixava MVP e chefe parados num canto
+// para sempre em "sem alvo valido" (#329). A rota do bot nao pisa em warp (g.ok, nav_server_leg): ataca da celula ao lado.
 
 /// Monstro vivo da lista mais perto pelo caminho real. Falso se nao ha nenhum alcancavel.
 const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md);
@@ -493,8 +480,6 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 		Cell c;
 		if (!nav_nearest_walkable(g, md->x, md->y, region, 2, c))
 			continue;  // em outra parte do mapa, sem caminho a pe
-		if (warp_blocked(g, b, md))
-			continue;
 		cands.push_back({ cheb(sd->x, sd->y, c.x, c.y), md->id, c, prio_rank(b, md) });
 	}
 	mapit_free(it);
@@ -562,7 +547,7 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 		if (sk != b.skip_mob.end() && sk->second > now)
 			continue;
 		Cell c;
-		if (!nav_nearest_walkable(g, md->x, md->y, -1, 2, c) || warp_blocked(g, b, md))
+		if (!nav_nearest_walkable(g, md->x, md->y, -1, 2, c))
 			continue;
 		const int32 r = g.region_at(c.x, c.y);
 		if (r == region)
@@ -1078,8 +1063,6 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 			b.refused_why = why;
 			continue;
 		}
-		if (!aggro && warp_blocked(g, b, md))
-			continue;
 		Cell c;
 		if (!nav_nearest_walkable(g, md->x, md->y, region, 1, c))
 			continue;  // outra sala / atras da parede sem passagem
