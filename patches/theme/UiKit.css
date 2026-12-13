@@ -353,7 +353,7 @@
 	border: 1px solid color-mix(in srgb, var(--t, var(--ui-tx-2)) 35%, transparent);
 }
 .ui-tag.ok { --t: var(--ui-ok); } .ui-tag.warn { --t: var(--ui-warn); } .ui-tag.bad { --t: var(--ui-bad); } .ui-tag.info { --t: var(--ui-info); } .ui-tag.ac { --t: var(--ui-ac); }
-.ui-progress { position: relative; height: 8px; border-radius: 4px; background: var(--ui-field); border: 1px solid var(--ui-line); overflow: hidden; }
+.ui-progress { position: relative; height: 8px; border-radius: 4px; background: var(--ui-well); border: 1px solid var(--ui-line); overflow: hidden; }
 .ui-progress > i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--v, 40%); border-radius: 4px; background: var(--b, var(--ui-ac)); }
 .ui-progress.ok { --b: var(--ui-ok); } .ui-progress.exp { --b: var(--ui-exp); } .ui-progress.bad { --b: var(--ui-bad); }
 .ui-progress.lg { height: 14px; }

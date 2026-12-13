@@ -174,10 +174,10 @@
 #MercadoWindow .mw-mrow > :nth-child(6) { text-align: right; }
 #MercadoWindow .mw-total { color: var(--ui-gold); }
 #MercadoWindow .mw-mhead, #MercadoWindow .mw-mhead:nth-child(odd) { background: none; color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 2.5px) var(--ui-font); padding-top: 0; padding-bottom: 2px; }
-#MercadoWindow .mw-tag { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: 8px; background: var(--ui-field); color: var(--ui-tx-2); }
-#MercadoWindow .mw-tag.V { background: var(--ui-field); color: var(--ui-ok); }
-#MercadoWindow .mw-tag.O { background: var(--ui-field); color: var(--ui-info); }
-#MercadoWindow .mw-tag.X { background: var(--ui-field); color: var(--ui-bad); }
+#MercadoWindow .mw-tag { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: 8px; background: var(--ui-well); color: var(--ui-tx-2); }
+#MercadoWindow .mw-tag.V { background: var(--ui-well); color: var(--ui-ok); }
+#MercadoWindow .mw-tag.O { background: var(--ui-well); color: var(--ui-info); }
+#MercadoWindow .mw-tag.X { background: var(--ui-well); color: var(--ui-bad); }
 
 /* ---- Abas de categoria (Armazém / Vender), como as do inventário ---- */
 #MercadoWindow .mw-ctabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid var(--ui-line); }
@@ -230,13 +230,13 @@
 #MercadoWindow .mw-ai-main { min-width: 0; }
 #MercadoWindow .mw-ai-main .mw-name { display: block; }
 #MercadoWindow .mw-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-#MercadoWindow .mw-badge { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 7px; border-radius: 9px; background: var(--ui-field); color: var(--ui-tx-2); border: 1px solid var(--ui-line); white-space: nowrap; }
-#MercadoWindow .mw-badge.price { background: var(--ui-field); color: var(--ui-zeny); border-color: var(--ui-line-2); }
-#MercadoWindow .mw-badge.dem { background: var(--ui-field); color: var(--ui-ok); border-color: var(--ui-line-2); }
-#MercadoWindow .mw-badge.sup { background: var(--ui-field); color: var(--ui-info); border-color: var(--ui-line-2); }
-#MercadoWindow .mw-badge.adj { background: var(--ui-field); color: var(--ui-gold); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 7px; border-radius: 9px; background: var(--ui-well); color: var(--ui-tx-2); border: 1px solid var(--ui-line); white-space: nowrap; }
+#MercadoWindow .mw-badge.price { background: var(--ui-well); color: var(--ui-zeny); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.dem { background: var(--ui-well); color: var(--ui-ok); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.sup { background: var(--ui-well); color: var(--ui-info); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.adj { background: var(--ui-well); color: var(--ui-gold); border-color: var(--ui-line-2); }
 #MercadoWindow .mw-badge.id { color: var(--ui-tx-3); }
-#MercadoWindow .mw-badge.extra { background: var(--ui-field); color: var(--ui-trait); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.extra { background: var(--ui-well); color: var(--ui-trait); border-color: var(--ui-line-2); }
 #MercadoWindow .mw-ai-extrarow { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 2px; white-space: normal; line-height: 1.35; }
 #MercadoWindow .mw-ai-extrarow input[type="checkbox"] { width: auto; height: auto; flex: none; margin: 2px 0 0; padding: 0; }
 #MercadoWindow .mw-ai-extrarow[aria-disabled="true"] { opacity: .55; cursor: default; }
@@ -255,7 +255,7 @@
 #MercadoWindow .mw-star { border: none; background: none; padding: 0 5px 0 0; font-size: calc(var(--ui-fs) + 1px); line-height: 1; color: var(--ui-tx-3); cursor: pointer; vertical-align: -1px; }
 #MercadoWindow .mw-star:hover { color: var(--ui-ac); }
 #MercadoWindow .mw-star.on { color: var(--ui-ac); }
-#MercadoWindow .mw-tag.mine { background: var(--ui-field); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
+#MercadoWindow .mw-tag.mine { background: var(--ui-well); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
 
 /* ---- Largura das categorias ---- */
 #MercadoWindow .mw-vsplit { width: 5px; flex: none; cursor: col-resize; background: var(--ui-tile); border-left: 1px solid var(--ui-line); margin-left: -1px; }

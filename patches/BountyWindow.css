@@ -7,7 +7,7 @@
 #BountyWindow .active-title,.heading { color:var(--ui-ac); font-weight:bold; margin-bottom:5px; }
 #BountyWindow .active-row { display:flex; gap:10px; align-items:center; }
 #BountyWindow .active-row img,#BountyWindow .drop img { width:28px; height:28px; object-fit:contain; image-rendering:pixelated; }
-#BountyWindow .progress { height:8px; background:var(--ui-panel); border-radius:6px; margin-top:6px; overflow:hidden; }
+#BountyWindow .progress { height:8px; background:var(--ui-well); border-radius:6px; margin-top:6px; overflow:hidden; }
 #BountyWindow .progress i { display:block; height:100%; background:var(--ui-ac); }
 #BountyWindow .tools { display:flex; gap:6px; margin-bottom:10px; }
 #BountyWindow .search { flex:1; min-width:0; background:var(--ui-panel); color:var(--ui-tx); border:1px solid var(--ui-line-2); border-radius:3px; padding:6px; }

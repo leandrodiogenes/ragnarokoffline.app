@@ -50,7 +50,7 @@
 .ko-h .nm { flex: 0 0 128px; padding-top: 3px; font-weight: bold; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ko-h.hl { background: var(--ui-bg); }
 .ko-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 3px; }
-.ko-chip { height: 20px; padding: 0 7px; border: 1px solid var(--ui-line); border-radius: 10px; background: var(--ui-panel); color: var(--ui-tx-2); font: calc(var(--ui-fs) - 2.5px) var(--ui-font); }
+.ko-chip { height: 20px; padding: 0 7px; border: 1px solid var(--ui-line); border-radius: 10px; background: var(--ui-well); color: var(--ui-tx-2); font: calc(var(--ui-fs) - 2.5px) var(--ui-font); }
 .ko-chip:hover { border-color: var(--ui-ac); }
 .ko-chip.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
 .ko-h input[type=text] { flex: 0 0 92px; width: 92px; height: 21px; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: 4px; background: var(--ui-panel); color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); user-select: text; }

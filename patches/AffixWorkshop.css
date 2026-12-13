@@ -164,7 +164,7 @@
 .aw-cmp-new .aw-cmp-badge{background:var(--ui-ac);color:var(--ui-on-ac)}
 .aw-cmp-up .aw-cmp-badge{background:var(--ui-ac);color:var(--ui-on-ac)}
 .aw-cmp-eq .aw-cmp-badge{background:var(--ui-tile-h);color:var(--ui-tx)}
-.aw-cmp-down .aw-cmp-badge{background:var(--ui-field);color:var(--ui-bad)}
+.aw-cmp-down .aw-cmp-badge{background:var(--ui-well);color:var(--ui-bad)}
 .aw-cmp-line{display:flex;justify-content:space-between;margin-top:2px;font-size:calc(var(--ui-fs) - 2.5px);color:var(--ui-tx-2)}
 .aw-cmp-best{color:var(--ui-tx)}
 .aw-cmp-best.lo{color:var(--ui-ok)}

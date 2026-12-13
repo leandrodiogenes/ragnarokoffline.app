@@ -65,7 +65,7 @@
 #CacadasAdmin .ca-r-name.link { cursor: pointer; }
 #CacadasAdmin .ca-r-name.link:hover { color: var(--ui-ac); text-decoration: underline; }
 #CacadasAdmin .ca-icon { width: 24px; height: 24px; image-rendering: pixelated; object-fit: contain; flex: none; }
-#CacadasAdmin .ca-mini { flex: none; width: 36px; height: 36px; border-radius: 4px; overflow: hidden; background: var(--ui-panel); border: 1px solid var(--ui-line); }
+#CacadasAdmin .ca-mini { flex: none; width: 36px; height: 36px; border-radius: 4px; overflow: hidden; background: var(--ui-well); border: 1px solid var(--ui-line); }
 #CacadasAdmin .ca-mini.sm { width: 26px; height: 26px; }
 #CacadasAdmin .ca-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #CacadasAdmin .ca-hint { padding: 8px 4px; color: var(--ui-tx-3); line-height: 1.4; }
@@ -118,7 +118,7 @@
 #CacadasAdmin .ca-buff-icon { color: var(--ui-info); }
 #CacadasAdmin .ca-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 #CacadasAdmin .ca-chip {
-	cursor: pointer; padding: 3px 9px; border-radius: 12px; border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx-2); font: calc(var(--ui-fs) - 2px) var(--ui-font);
+	cursor: pointer; padding: 3px 9px; border-radius: 12px; border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx-2); font: calc(var(--ui-fs) - 2px) var(--ui-font);
 }
 #CacadasAdmin .ca-chip.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
 #CacadasAdmin .ca-check { display: flex; align-items: center; gap: 4px; color: var(--ui-bad); cursor: pointer; }

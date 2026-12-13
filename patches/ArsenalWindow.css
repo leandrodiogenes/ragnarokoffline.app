@@ -6,7 +6,7 @@
 input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px}label{cursor:pointer;white-space:nowrap}
 
 .ar-top{display:flex;gap:18px;align-items:center;padding:10px 12px}.ar-top b{font-size:calc(var(--ui-fs) + 5px);margin-left:5px;color:var(--ui-gold)}
-.ar-mark{flex:1}.ar-mark small{color:var(--ui-tx-2)}.ar-bar{height:9px;margin-bottom:3px;border-radius:5px;background:var(--ui-field);overflow:hidden}.ar-bar i{display:block;height:100%;background:var(--ui-warn)}
+.ar-mark{flex:1}.ar-mark small{color:var(--ui-tx-2)}.ar-bar{height:9px;margin-bottom:3px;border-radius:5px;background:var(--ui-well);overflow:hidden}.ar-bar i{display:block;height:100%;background:var(--ui-warn)}
 .ar-claim:enabled,.ar-help-done,.ar-hunt{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
 .ar-tabs{margin:0 12px 8px}.ar-tabs button{min-width:120px}
 .ar-filters{display:flex;gap:8px;align-items:center;padding:0 12px 8px;min-height:38px}.ar-search{flex:1;min-width:0}

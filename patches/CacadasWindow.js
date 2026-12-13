@@ -2694,7 +2694,7 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-obj span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-tx-2)}
 #CacadasTracker .ct-obj b{text-align:right;font-weight:normal;color:var(--ui-tx)}
 #CacadasTracker .ct-obj.full span,#CacadasTracker .ct-obj.full b{color:var(--ui-ok)}
-#CacadasTracker .ct-bar{grid-column:1/3;height:4px;background:var(--ui-panel);border-radius:3px;overflow:hidden}
+#CacadasTracker .ct-bar{grid-column:1/3;height:4px;background:var(--ui-well);border-radius:3px;overflow:hidden}
 #CacadasTracker .ct-bar i{display:block;height:100%;background:var(--ui-ac)}
 #CacadasTracker .ct-obj.full .ct-bar i{background:var(--ui-ok)}
 #CacadasTracker .ct-empty{padding:6px 4px;color:var(--ui-tx-3);text-align:center}

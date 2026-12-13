@@ -6,7 +6,7 @@
 input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px}label{cursor:pointer;white-space:nowrap}
 
 .bn-top{display:flex;gap:18px;align-items:center;padding:10px 12px;white-space:nowrap}.bn-top b{font-size:calc(var(--ui-fs) + 5px);margin-left:5px;color:var(--ui-gold)}
-.bn-mark{flex:1;min-width:0}.bn-mark small{color:var(--ui-tx-2)}.bn-bar{height:9px;margin-bottom:3px;border-radius:5px;background:var(--ui-field);overflow:hidden}.bn-bar i{display:block;height:100%;width:0;background:var(--ui-bad)}
+.bn-mark{flex:1;min-width:0}.bn-mark small{color:var(--ui-tx-2)}.bn-bar{height:9px;margin-bottom:3px;border-radius:5px;background:var(--ui-well);overflow:hidden}.bn-bar i{display:block;height:100%;width:0;background:var(--ui-bad)}
 .bn-enter:enabled,.bn-kind .on,.bn-start:enabled,.bn-yes,.bn-help-done,.bn-save:enabled{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
 .bn-enter:hover:enabled,.bn-start:hover:enabled,.bn-yes:hover:enabled,.bn-save:hover:enabled{background:var(--ui-bad)}
 .bn-tabs{margin:0 12px 8px}.bn-tabs button{min-width:120px}

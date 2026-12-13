@@ -6,9 +6,9 @@
  */
 #AutoStoreWindow .st-list .aw-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
 #AutoStoreWindow .st-list .aw-row.off { opacity: .6; }
-#AutoStoreWindow .st-tag.m0 { background: var(--ui-field); color: var(--ui-info); border-color: var(--ui-line-2); }
-#AutoStoreWindow .st-tag.m1 { background: var(--ui-field); color: var(--ui-ok); border-color: var(--ui-line-2); }
-#AutoStoreWindow .st-tag.m2 { background: var(--ui-field); color: var(--ui-gold); border-color: var(--ui-line-2); }
+#AutoStoreWindow .st-tag.m0 { background: var(--ui-well); color: var(--ui-info); border-color: var(--ui-line-2); }
+#AutoStoreWindow .st-tag.m1 { background: var(--ui-well); color: var(--ui-ok); border-color: var(--ui-line-2); }
+#AutoStoreWindow .st-tag.m2 { background: var(--ui-well); color: var(--ui-gold); border-color: var(--ui-line-2); }
 #AutoStoreWindow .st-tag.off { background: var(--ui-tile); color: var(--ui-tx-3); border-color: var(--ui-line); }
 #AutoStoreWindow .st-ed-icon img { width: 24px; height: 24px; }
 

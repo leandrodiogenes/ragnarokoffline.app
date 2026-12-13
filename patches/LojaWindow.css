@@ -37,7 +37,7 @@
 #LojaWindow .lw-chips { flex: none; display: flex; flex-wrap: wrap; gap: 5px; }
 #LojaWindow .lw-chip {
 	display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 5px 0 10px;
-	border-radius: 12px; border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx);
+	border-radius: 12px; border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx);
 	font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer;
 }
 #LojaWindow .lw-chip:hover { background: var(--ui-field); }

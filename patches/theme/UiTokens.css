@@ -61,6 +61,7 @@
 	--ui-win-line: #2d3750;
 	--ui-panel: #0f141e;
 	--ui-field: rgba(0, 0, 0, .30);
+	--ui-well: rgba(0, 0, 0, .30);   /* peça pequena funda: trilho de barra, badge/tag/chip, moldura de sprite (#525) */
 	--ui-tile: rgba(255, 255, 255, .04);
 	--ui-tile-h: rgba(255, 255, 255, .08);
 	--ui-btn-bg: rgba(255, 255, 255, .055);
@@ -114,8 +115,12 @@
 	--ui-win-line: #9aa5b8;
 	--ui-panel: #ffffff;
 	--ui-field: #ffffff;
-	--ui-tile: #ffffff;
-	--ui-tile-h: #f4f7fc;
+	/* #525: tile e well não podem ser #fff, senão o que fica dentro de um card branco some (só a borda separa).
+	 * tile = cinza claro translúcido: sobre o fundo da janela fica mais claro, sobre o branco fica mais escuro.
+	 * well = tom escuro translúcido: sempre um degrau abaixo do que está atrás (como o field no escuro). */
+	--ui-well: rgba(40, 58, 95, .085);
+	--ui-tile: rgba(236, 240, 246, .9);
+	--ui-tile-h: rgba(226, 231, 240, .9);
 	--ui-btn-bg: linear-gradient(#ffffff, #eef2f8);
 	--ui-btn-bg-h: linear-gradient(#ffffff, #e3eaf6);
 	--ui-line: #cdd4e0;

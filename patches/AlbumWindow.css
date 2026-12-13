@@ -8,7 +8,7 @@ input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px
 
 .al-top{display:flex;gap:18px;align-items:center;padding:10px 12px}
 .al-stat small{display:block;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}.al-stat b{font-size:calc(var(--ui-fs) + 5px);color:var(--ui-gold);white-space:nowrap}
-.al-mark{flex:1;min-width:0}.al-mark small{color:var(--ui-tx)}.al-bar{position:relative;height:10px;margin-bottom:3px;border-radius:5px;background:var(--ui-field);overflow:hidden}.al-bar i{display:block;height:100%;background:var(--ui-ac)}
+.al-mark{flex:1;min-width:0}.al-mark small{color:var(--ui-tx)}.al-bar{position:relative;height:10px;margin-bottom:3px;border-radius:5px;background:var(--ui-well);overflow:hidden}.al-bar i{display:block;height:100%;background:var(--ui-ac)}
 .al-bar u{position:absolute;top:0;bottom:0;width:2px;background:var(--ui-tile)}
 .al-bag,.al-primary,.al-sizes .on{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}.al-bag:hover:enabled,.al-primary:hover:enabled{background:var(--ui-sel)}
 .al-danger:hover:enabled{background:var(--ui-sel);border-color:var(--ui-bad)}
@@ -53,8 +53,8 @@ td button{padding:3px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .al-drops .al-where{text-align:left;color:var(--ui-tx);font-size:calc(var(--ui-fs) - 2px)}.al-drops .al-where small{color:var(--ui-tx-2)}.al-drops .al-more{padding:1px 6px;font-size:calc(var(--ui-fs) - 2px);margin-left:6px}
 .al-drops tr.al-sub td{border-top:0;padding-top:0}.al-drops tr.al-nomap td{color:var(--ui-tx-2)}
 .al-mvp{color:var(--ui-bad)!important}.al-good{color:var(--ui-ok)}.al-dim{color:var(--ui-tx-2)}
-.al-chips{display:flex;flex-wrap:wrap;gap:4px}.al-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:10px;background:var(--ui-field);border:1px solid var(--ui-line-2);font-size:calc(var(--ui-fs) - 2px)}
-.al-chip.drop{background:var(--ui-field);border-color:var(--ui-line-2);color:var(--ui-tx)}
+.al-chips{display:flex;flex-wrap:wrap;gap:4px}.al-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:10px;background:var(--ui-well);border:1px solid var(--ui-line-2);font-size:calc(var(--ui-fs) - 2px)}
+.al-chip.drop{background:var(--ui-well);border-color:var(--ui-line-2);color:var(--ui-tx)}
 .al-empty{grid-column:1/-1;padding:26px;text-align:center;color:var(--ui-tx-2)}
 .al-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.al-toolbar p{flex:1;margin:0}
 .al-combos{display:flex;flex-direction:column;gap:10px}
