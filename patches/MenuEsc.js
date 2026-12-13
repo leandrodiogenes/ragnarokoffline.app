@@ -105,6 +105,7 @@ const NATIVE = [
 	['Inventory', 'TOGGLE', 'char', 'Mochila', 'bag', 'inventario inventory itens'],
 	['SkillList', 'TOGGLE', 'char', 'Habilidades', 'spark', 'skills habilidade'],
 	['Quest', 'TOGGLE', 'char', 'Quests', 'scroll', 'missoes'],
+	['TrocaPersonagem', 'TOGGLE', 'char', 'Personagens', 'swap', 'trocar personagem char conta alt troca'],
 	['WorldMap', 'TOGGLE', 'hunt', 'Mapa-múndi', 'globe', 'world map mundo'],
 	['PartyFriends', 'PARTY', 'social', 'Grupo', 'users', 'party'],
 	['PartyFriends', 'FRIEND', 'social', 'Amigos', 'heart', 'friends'],
@@ -321,7 +322,7 @@ function renderSearch(term) {
 	if (act.length) {
 		h += '<div class="sec" style="margin-top:14px">Sistema</div>' + act.map(a =>
 			`<button class="res act${idx++ === sel ? ' sel' : ''}" data-sysres="${a.sys}"><span class="ic">${svg(a.i)}</span>
-			<span class="t"><b>${hl(a.l, term)}</b><small>Pede confirmação no rodapé</small></span><span class="go">↵</span></button>`).join('');
+			<span class="t"><b>${hl(a.l, term)}</b><small>${a.sys === 'char' && comp('TrocaPersonagem') ? 'Abre a janela Personagens' : 'Pede confirmação no rodapé'}</small></span><span class="go">↵</span></button>`).join('');
 	}
 	body.innerHTML = h;
 }
@@ -462,11 +463,14 @@ function togglePin(id) {
 	renderBody();
 }
 
-// Trocar personagem e Sair: o segundo clique confirma (sem window.confirm). Clica no botão antigo, que avisa os ExitHooks.
+// Sair (e Trocar personagem sem a janela Personagens): o segundo clique confirma (sem window.confirm). Clica no botão antigo, que avisa os ExitHooks.
 const SYS = { char: 'Trocar personagem', exit: 'Sair do jogo' };
 function sysAction(btn) {
 	const k = btn.dataset.sys;
 	const label = btn.querySelector('span');
+	// Trocar personagem abre a janela Personagens (épico 32), que já pergunta antes de sair; sem ela, o caminho antigo.
+	const troca = k === 'char' ? comp('TrocaPersonagem') : null;
+	if (troca?.open) { hide(); troca.open(); return; }
 	if (btn.classList.contains('confirm')) {
 		btn.classList.remove('confirm');
 		label.textContent = SYS[k];
