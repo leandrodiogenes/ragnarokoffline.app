@@ -89,6 +89,24 @@ const STATES = {
 	'guardando-itens': ['Guardando itens no armazém', 'O bot rodou o Auto Store: guardou o excedente das regras "Guardar".'],
 	repondo: ['Repondo do armazém', 'Fora da luta, o bot tirou do armazém o que as regras "Repor" pedem.'],
 	explorando: ['Explorando (teste)', 'Modo de teste @bot explorar: anda até os monstros sem atacar.'],
+	'sem-ap': ['Sem AP para a habilidade', 'As habilidades da lista gastam AP (4ª classe) e o AP acabou. O AP volta lutando; enquanto isso o bot usa o ataque básico.'],
+	'habilidade-sem-montaria': ['Habilidades pedem falcão, montaria ou carrinho', 'As habilidades da lista pedem falcão, Peco, dragão, warg, Madogear, carrinho ou elemental. Monte ou chame o que falta.'],
+	'sem-recurso': ['Faltam esferas, moedas ou zeny', 'As habilidades da lista gastam esferas, moedas, almas ou zeny e faltou. Com o gerador da classe aprendido (Summon Spirit Sphere, Flip Coin...) o bot repõe sozinho.'],
+	'chegando-alcance': ['Chegando ao alcance da habilidade', 'A habilidade pronta alcança menos que o ataque básico: o bot para de bater de longe e chega perto para usá-la.'],
+	'habilidade-alvo': ['Habilidades não servem neste alvo', 'As habilidades da lista só valem contra outro tipo de monstro (cura só fere morto-vivo; Divest só em chefe). O bot usa o ataque básico.'],
+	'habilidade-perigosa': ['Habilidade perigosa esperando a hora', 'A habilidade perigosa da lista só sai com a proteção padrão valendo (HP alto, alvo chefe...). Veja a dica dela na aba Ataque.'],
+	'esperando-combo': ['Esperando o combo', 'As habilidades da lista só saem depois de outra (combo) ou com um status que outra cria. O bot lança a de antes primeiro.'],
+	'limite-zeny': ['Limite de zeny por hora', 'As habilidades que gastam zeny (Mammonite, Cart Termination...) já gastaram o limite da última hora (aba Ataque, Recursos da classe).'],
+	'gerando-recurso': ['Gerando recurso', 'O bot está criando esferas, moedas ou amuletos para as habilidades da lista.'],
+	'encantando-arma': ['Encantando a arma', 'O bot pôs na arma o elemento que mais fere este monstro (Endow, Aspersio, Mild Wind ou conversor).'],
+	homunculo: ['Cuidando do homúnculo', 'O bot chamou de volta ou reviveu o homúnculo.'],
+	cantando: ['Cantando', 'Uma canção ou dança está tocando para o grupo. Enquanto ela toca o jogo não deixa o ataque básico.'],
+	invocando: ['Invocando', 'O bot invocou o elemental, robô, planta ou criatura da aba Suporte.'],
+	escondido: ['Andando escondido', 'Furtividade ligada: o bot se esconde (Cloaking, Camouflage...) para chegar ao próximo monstro e sai ao chegar.'],
+	'desligando-postura': ['Desligando a postura', 'Sem luta há alguns segundos: o bot desligou a alternância que gasta SP (Maximize Power, Gospel...) ou parou a canção.'],
+	preso: ['Sem caminho até o alvo', 'Há monstro vivo da lista no mapa, mas a sala onde você está não tem caminho até ele (ex.: a saída é um portal de script). Em poucos segundos o bot usa a Asa de Mosca.'],
+	'preso-asa': ['Sem caminho: usando a Asa', 'A sala não tinha caminho até os monstros vivos: o bot usou a Asa de Mosca e confere de novo onde caiu.'],
+	'portal-script': ['Indo pelo portal da sala', 'Sem Asa de Mosca (ou mapa sem teleporte) e sem caminho até os monstros: o bot entra no portal da sala, que leva a outra parte do mapa.'],
 	'indo-ponto': ['Indo para um ponto (teste)', 'Modo de teste @bot ir.']
 };
 
@@ -175,7 +193,13 @@ function draftFrom(data) {
 		moc: {
 			on: data?.moc ? !!data.moc.on : true, x: Number(data?.moc?.x || 70), y: Number(data?.moc?.y || 85),
 			acao: Number(data?.moc?.acao || 0), cidade: Number(data?.moc?.cidade || 0), repor: data?.moc ? !!data.moc.repor : true
-		}
+		},
+		// Classes (#480-#489): limite de zeny/h, encanto da arma, furtividade, homúnculo e a classe da última sugestão vista
+		cls: {
+			zeny: Number(data?.cls?.zeny ?? 50000), endow: !!data?.cls?.endow, conv: !!data?.cls?.conv,
+			hide: !!data?.cls?.hide, hom: !!data?.cls?.hom
+		},
+		sugcls: Number(data?.cls?.sug || 0)
 	};
 }
 
@@ -230,6 +254,8 @@ const bufKey = d => `buf=${listKey(d.buf)}`;
 const naoKey = d => `nao=${d.nao.join(',')}`;
 // Grupo próprio (#267): a linha da Caçada leva a lista de ignorados e não pode crescer (254 bytes por pedido).
 const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0};chefeprio=${d.chefeprio ? 1 : 0}`;  // #388: chefe no mesmo grupo
+// Classes (#480, #485, #486, #488, #489): grupo próprio
+const clsKey = d => `zeny=${d.cls.zeny};endow=${d.cls.endow ? 1 : 0}:${d.cls.conv ? 1 : 0};hide=${d.cls.hide ? 1 : 0};hom=${d.cls.hom ? 1 : 0};sugcls=${d.sugcls}`;
 
 function dirtyGroups() {
 	if (!server || !draft) return [];
@@ -249,6 +275,7 @@ function dirtyGroups() {
 	if (mocKey(s) !== mocKey(draft)) out.push(mocKey(draft));
 	if (prepKey(s) !== prepKey(draft)) out.push(prepKey(draft));
 	if (fbKey(s) !== fbKey(draft)) out.push(fbKey(draft));
+	if (clsKey(s) !== clsKey(draft)) out.push(clsKey(draft));
 	return out;
 }
 const isDirty = () => dirtyGroups().length > 0;
@@ -437,6 +464,12 @@ function drawLive() {
 	sw.closest('label').title = server?.town && !on ? 'Cidade: o bot não liga aqui.' : 'Liga e desliga o bot';
 	BotIcon.update(on, st.s);
 	if (draft && tab === 'ataque') {
+		const mi = $('.bw-sk-mi');
+		mi.hidden = !st.mi;
+		if (st.mi) mi.textContent = `Acabou ${itemName(st.mi)}: a habilidade da lista que gasta esse item fica de fora até você repor.`;
+	}
+	if (draft && tab === 'avancado') drawDiag();
+	if (draft && tab === 'ataque') {
 		const pause = $('.bw-mun-pause');
 		pause.hidden = !st.mp;
 		if (st.mp) $('.bw-mun-pause-text').textContent = `Troca automática PAUSADA: você equipou ${itemName(st.mp)} à mão.`;
@@ -455,7 +488,191 @@ const MODE_HINT = [
 	'O bot usa as habilidades da lista quando ficam prontas e o ataque básico entre elas (lutadores, arqueiros).',
 	'O bot nunca usa o ataque básico: só as habilidades da lista, chegando no alcance delas (magos). Sem SP, ele espera.'
 ];
-const KIND = ['No alvo', 'No chão', 'Em volta de você'];
+const KIND = ['No alvo', 'No chão', 'Em volta de você', 'Em você'];
+
+// ---------------------------------------------------------------------------
+// Catálogo de classes (#480): dicas por habilidade, "Sugerir pela classe", perigosas (#486), diagnóstico (#491)
+// Guia por classe: ro-source/docs/classes/.
+// ---------------------------------------------------------------------------
+// Papéis: os mesmos bits do servidor (autocaca_classes.hpp).
+const R = {
+	TARGET: 1 << 0, AREA: 1 << 1, FINISH: 1 << 2, CBUFF: 1 << 3, OBUFF: 1 << 4, DEBUFF: 1 << 5, COMBO: 1 << 6, GEN: 1 << 7,
+	DANGER: 1 << 8, HEALATK: 1 << 9, AMP: 1 << 10, ENDOW: 1 << 11, SONG: 1 << 12, SUMMON: 1 << 13, STEALTH: 1 << 14,
+	STANCE: 1 << 15, UNDEAD: 1 << 16, DEMON: 1 << 17, BOSS: 1 << 18, KEEP: 1 << 19
+};
+const MOUNT = ['', 'pede escudo', 'pede Peco', 'pede falcão', 'pede carrinho', 'pede dragão', 'pede warg', 'pede montar no warg',
+	'pede Madogear', 'pede elemental invocado', 'só escondido', 'pede postura do Star Emperor', 'pede montaria'];
+const RES = ['', 'esfera', 'moeda', 'alma', 'servo', 'amuleto'];
+// Perigosa: o que o bot faz por padrão (#486). O número vem do servidor (Danger).
+const DANGER = [
+	() => '',
+	hp => `Custa HP: o bot só usa com o seu HP acima de ${hp}%.`,
+	hp => `Bloqueia as poções: o bot só usa com o HP acima de ${hp}% e contra chefe/MVP.`,
+	() => 'Gasta tudo (SP e esferas): o bot só usa em chefe/MVP ou com o alvo pela metade do HP.',
+	() => 'Gasta zeny: o bot respeita o limite de zeny por hora (aba Ataque, Recursos da classe).',
+	hp => `Prende você no lugar: o bot só usa contra chefe/MVP e com o HP acima de ${hp}%.`,
+	() => 'Teleporta, se mata ou tira você do lugar: o bot nunca usa sozinho.'
+];
+const catOf = id => (server?.cat || []).find(c => c[0] === id);
+
+/** Dicas curtas da habilidade ("pede falcão", "gasta 12 AP", "só depois de Estin"). */
+function skillHints(id) {
+	const c = catOf(id);
+	if (!c) return [];
+	const [, roles, ap, mount, zeny, res, after, danger, , , item] = c;
+	const out = [];
+	if (after > 0) out.push(`só depois de ${skillName(after)}`);
+	else if (after < 0) out.push(`pede ${skillName(-after)} antes (o bot lança)`);
+	if (ap > 0) out.push(`gasta ${ap} AP`);
+	if (mount) out.push(MOUNT[mount] || 'pede montaria');
+	if (res) {
+		const n = res % 100, t = RES[Math.floor(res / 100)] || 'recurso';
+		out.push(`gasta ${n} ${t}${n > 1 ? 's' : ''}`);
+	}
+	if (zeny > 0) out.push(`gasta ${zeny.toLocaleString('pt-BR')} zeny`);
+	if (item > 0) out.push(`gasta ${itemName(item)}`);
+	if (roles & R.HEALATK) out.push((roles & R.DEMON) ? 'fere só morto-vivo e demônio' : 'fere só morto-vivo');
+	else if (roles & R.UNDEAD) out.push((roles & R.DEMON) ? 'só em morto-vivo e demônio' : 'só contra morto-vivo');
+	if (roles & R.BOSS) out.push('só em chefe/MVP');
+	if (roles & R.AMP) out.push('sai logo antes do golpe forte');
+	else if (roles & R.DEBUFF) out.push('debuff: uma vez por alvo');
+	if (roles & R.GEN) out.push('gera recurso');
+	if (roles & R.ENDOW) out.push('encanta a arma');
+	if (roles & R.STEALTH) out.push('furtividade');
+	if (roles & R.STANCE) out.push('ligada só lutando');
+	if (roles & R.KEEP) out.push('postura: fica ligada');
+	if (danger === 6) out.push('nunca no automático');
+	else if (danger > 0 || (roles & R.DANGER)) out.push('perigosa');
+	return out;
+}
+
+/** Texto da proteção padrão da perigosa ('' = não é perigosa). */
+function dangerText(id) {
+	const c = catOf(id);
+	if (!c) return '';
+	const [, roles, , , zeny, , , danger, , hpmin] = c;
+	if (danger > 0) return DANGER[danger](hpmin);
+	if ((roles & R.DANGER) && zeny > 0) return DANGER[4]();
+	return '';
+}
+
+/** Linha de dicas embaixo do nome (o tooltip mostra a regra completa da perigosa). */
+function appendHints(name, id) {
+	const hints = skillHints(id);
+	if (!hints.length) return;
+	const h = el('small', `bw-hints${dangerText(id) ? ' warn' : ''}`, hints.join(' · '));
+	h.title = [dangerText(id), ...hints].filter(Boolean).join('\n');
+	name.append(h);
+}
+
+/** Confirmação dentro da janela (kit: ui-dialog, z-index 110). Resolve true no botão de confirmar; Esc ou fora cancela. */
+let confirmClose = null;
+function confirmBox(title, text, okLabel) {
+	return new Promise(resolve => {
+		const box = $('.bw-dialog');
+		box.querySelector('h3').textContent = title;
+		box.querySelector('p').textContent = text;
+		box.querySelector('.bw-dialog-ok').textContent = okLabel;
+		box.hidden = false;
+		const done = v => {
+			box.hidden = true;
+			box.onclick = null;
+			confirmClose = null;
+			resolve(v);
+		};
+		box.onclick = e => {
+			if (e.target === box || e.target.closest('.bw-dialog-cancel')) done(false);
+			else if (e.target.closest('.bw-dialog-ok')) done(true);
+		};
+		confirmClose = () => done(false);
+	});
+}
+
+/** "+ Usar" de uma perigosa pede confirmação mostrando a regra padrão (#486). */
+async function addChecked(id, push) {
+	const text = dangerText(id);
+	if (text && !(await confirmBox(`${skillName(id)} é perigosa`, `${text} Pôr na lista assim mesmo?`, 'Pôr na lista'))) return;
+	push();
+}
+
+/** #480: "Sugerir pela classe": o servidor monta com o que você aprendeu e a arma; vai para o rascunho (não salva). */
+async function suggest(part) {
+	if (!draft) return;
+	try {
+		message('Montando a sugestão para a sua classe...');
+		const r = await request('sugerir');
+		if (r.kind !== 'ok' || !r.data) throw new Error(r.text || 'Sem resposta.');
+		const d = r.data;
+		if (part !== 'sup') {
+			draft.sk = (d.sk || []).map(slotFrom);
+			draft.modo = Number(d.modo ?? draft.modo);
+		}
+		if (part !== 'atk') draft.sup = (d.sup || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4] }));
+		draft.sugcls = Number(d.cls || draft.sugcls);
+		draw();
+		const perig = (d.perig || []).map(skillName);
+		const where = part === 'sup' ? 'Suporte' : part === 'atk' ? 'Ataque' : 'Ataque e Suporte';
+		message(`Sugestão montada (${where}). Confira e clique em Salvar.`
+			+ (perig.length ? ` Perigosas que ficaram de fora: ${perig.slice(0, 4).join(', ')}${perig.length > 4 ? '...' : ''}.` : ''), 'ok');
+	} catch (e) {
+		message(`Não foi possível sugerir: ${e.message}`, 'error');
+	}
+}
+
+/** Cartões da classe na aba Ataque: nome, aviso de classe nova e os recursos da classe. */
+function drawCls() {
+	const c = server?.cls || {};
+	$('.bw-cls-name').textContent = c.nome || '—';
+	const fresh = !!c.id && c.id !== draft.sugcls && (server?.learn || []).length > 0;
+	$('.bw-cls-new').hidden = !fresh;
+	$('.bw-cls-new-text').textContent = fresh ? `Você agora é ${c.nome}: há uma sugestão de configuração para a classe nova.` : '';
+	const k = draft.cls;
+	if (root().activeElement !== $('.bw-zeny')) $('.bw-zeny').value = String(k.zeny);
+	$('.bw-endow').checked = k.endow;
+	$('.bw-conv').checked = k.conv;
+	$('.bw-conv').disabled = !k.endow;
+	$('.bw-hide').checked = k.hide;
+	$('.bw-hom').checked = k.hom;
+	$('.bw-hom-hint').textContent = c.temhom ? 'Você tem homúnculo.' : 'Você ainda não tem homúnculo (crie com o Embryo): a opção vale quando tiver.';
+}
+
+let diagNow = [];   // [id, vezes, motivo mais comum, segundos desde a última] (#491)
+const WHY = ['—', 'conjurando', 'recarga', 'sem SP', 'guardando SP', 'longe do alvo', 'condição sua', 'arma ou munição errada', 'falta item',
+	'monstro desmarcado na área', 'elemento não fere', 'lista vazia', 'sem AP', 'falta falcão/montaria/carrinho', 'faltam esferas/zeny',
+	'alvo não serve', 'perigosa esperando', 'fora do combo', 'limite de zeny'];
+
+/** Avançado: por que cada habilidade não saiu (#491). */
+function drawDiag() {
+	const box = $('.bw-diag');
+	if (!box) return;
+	box.replaceChildren();
+	const st = live || {};
+	const total = (st.tb || 0) + (st.ts || 0);
+	$('.bw-diag-split').textContent = total
+		? `Tempo de luta: ataque básico ${Math.round((st.tb || 0) * 100 / total)}% · habilidades ${Math.round((st.ts || 0) * 100 / total)}%.`
+		: 'Ainda sem luta nesta sessão.';
+	if (!diagNow.length) {
+		const row = el('tr');
+		const td = el('td', 'bw-empty', 'Nenhuma habilidade no rodízio (aba Ataque), ou o bot ainda não lutou.');
+		td.colSpan = 4;
+		row.append(td);
+		box.append(row);
+		return;
+	}
+	for (const [id, casts, why, ago] of diagNow) {
+		const row = el('tr');
+		const name = el('td');
+		const img = el('img');
+		img.alt = '';
+		skillIcon(img, id);
+		name.append(img, ` ${skillName(id)}`);
+		row.append(name, el('td', '', casts ? `${casts}×` : 'não saiu'),
+			el('td', '', ago >= 0 ? `há ${since(ago * 1000)}` : '—'),
+			el('td', why >= 0 && why !== 2 ? 'warn' : '', why >= 0 ? WHY[why] || '?' : '—'));
+		box.append(row);
+	}
+}
+
 
 const skillName = id => DB.getSkillName(id) || SkillInfo[id]?.SkillName || `Habilidade #${id}`;
 function skillIcon(img, id) {
@@ -522,8 +739,10 @@ function drawSkillRow(s, i) {
 	else if (info[5] === 0) { sub.textContent = `${detail.join(' · ')} · pede outra arma/munição`; sub.className = 'warn'; }
 	else if (info[5] === 2) { sub.textContent = `${detail.join(' · ')} · falta o item que ela gasta`; sub.className = 'warn'; }
 	else if (info[5] === 3) { sub.textContent = `${detail.join(' · ')} · pede falcão, montaria ou carrinho`; sub.className = 'warn'; }
+	else if (info[5] === 4) { sub.textContent = 'O bot nunca usa esta habilidade sozinho: tire da lista'; sub.className = 'warn'; }
 	else if (!info[3]) sub.textContent += ' · não causa dano';
 	name.append(sub);
+	appendHints(name, s.id);
 
 	const level = el('select');
 	const max = info ? info[1] : Math.max(1, s.lv);
@@ -591,6 +810,7 @@ function drawSkillRow(s, i) {
 }
 
 function drawAtk() {
+	drawCls();
 	root().querySelectorAll('.bw-modes button').forEach(b => b.classList.toggle('on', Number(b.dataset.modo) === draft.modo));
 	$('.bw-mode-hint').textContent = MODE_HINT[draft.modo] || '';
 	$('.bw-sk-count').textContent = `${draft.sk.length} de ${MAX_SKILLS}`;
@@ -614,16 +834,19 @@ function drawAtk() {
 		const name = el('div', 'bw-sk-name');
 		name.append(el('b', '', skillName(id)));
 		const sub = el('small', gear === 1 ? '' : 'warn',
-			gear === 0 ? 'pede outra arma' : gear === 2 ? 'falta o item' : gear === 3 ? 'pede falcão, montaria ou carrinho' : `${KIND[kind]} · Nv ${lv} · alcance ${reach}${dmg ? '' : ' · sem dano'}`);
+			gear === 0 ? 'pede outra arma' : gear === 2 ? 'falta o item' : gear === 3 ? 'pede falcão, montaria ou carrinho'
+				: gear === 4 ? 'nunca no automático' : `${KIND[kind]} · Nv ${lv} · alcance ${reach}${dmg ? '' : ' · sem dano'}`);
 		name.append(sub);
+		appendHints(name, id);
 		const add = el('button', 'bw-btn', '+ Usar');
-		add.disabled = draft.sk.length >= MAX_SKILLS;
-		add.title = add.disabled ? `Até ${MAX_SKILLS} habilidades. Tire uma da lista para pôr outra.` : 'Pôr no fim do rodízio';
-		add.addEventListener('click', () => {
+		add.disabled = draft.sk.length >= MAX_SKILLS || gear === 4;
+		add.title = gear === 4 ? 'O bot nunca usa esta habilidade sozinho (teleporta, se mata ou tira você do lugar).'
+			: add.disabled ? `Até ${MAX_SKILLS} habilidades. Tire uma da lista para pôr outra.` : 'Pôr no fim do rodízio';
+		add.addEventListener('click', () => addChecked(id, () => {
 			draft.sk.push({ id, lv: 0, on: true, hpmin: -1, hpmax: -1, emin: -1, emax: -1, efx: false, noele: false });
 			drawAtk();
 			drawFoot();
-		});
+		}));
 		chip.append(img, name, add);
 		learn.append(chip);
 	}
@@ -871,7 +1094,7 @@ function drawCon() {
 	$('.bw-asa-reserva').value = String(a.reserva);
 }
 
-const SUP_CAT = ['BUFF', 'CURA', 'LIMPEZA', 'RESSURREIÇÃO', 'CHÃO'];
+const SUP_CAT = ['BUFF', 'CURA', 'LIMPEZA', 'RESSURREIÇÃO', 'CHÃO', 'CANÇÃO', 'INVOCAÇÃO'];
 const supWhere = info => (info[5] ? 'no chão, onde você está' : `alcance ${info[4]}${info[3] ? ' · só em você' : ''}`);
 const MAX_SUP = 12;
 const DEST = ['Em mim', 'No grupo', 'No líder', 'Eu + líder', 'No homúnculo'];
@@ -890,6 +1113,7 @@ function drawSupRow(x, i) {
 	title.append(skillName(x.id));
 	name.append(title);
 	name.append(el('small', info ? '' : 'warn', info ? supWhere(info) : 'Você não tem mais esta habilidade: o bot pula'));
+	appendHints(name, x.id);
 
 	const dest = el('select');
 	const selfOnly = info ? !!info[3] : false;
@@ -953,13 +1177,14 @@ function drawSup() {
 		const t = el('b');
 		t.append(el('span', `bw-tag c${cat}`, SUP_CAT[cat]), skillName(id));
 		name.append(t, el('small', '', `Nv ${lv} · ${supWhere(info)}`));
+		appendHints(name, id);
 		const add = el('button', 'bw-btn', '+ Usar');
 		add.disabled = draft.sup.length >= MAX_SUP;
-		add.addEventListener('click', () => {
+		add.addEventListener('click', () => addChecked(id, () => {
 			draft.sup.push({ id, lv: 0, on: true, dest: 0, lim: 60 });
 			drawSup();
 			drawFoot();
-		});
+		}));
 		chip.append(img, name, add);
 		learn.append(chip);
 	}
@@ -1223,6 +1448,7 @@ function draw() {
 	drawCol();
 	drawMoc();
 	drawProf();
+	drawDiag();
 	drawLive();
 	drawFoot();
 }
@@ -1333,6 +1559,11 @@ BotWindow.serverEvent = function (text) {
 	let data;
 	try { data = JSON.parse(text); } catch { return; }
 	if (data.open) { this.open(); return; }
+	if (data.dg) {  // diagnóstico por habilidade (linha própria, #491)
+		diagNow = data.dg;
+		if (this.__active && tab === 'avancado') drawDiag();
+		return;
+	}
 	if (data.ef) {  // eficácia das habilidades contra o alvo (linha própria, #129)
 		eleNow = new Map(data.ef);
 		if (this.__active) root().querySelectorAll('.bw-sk-ele').forEach(paintEle);
@@ -1589,9 +1820,25 @@ BotWindow.init = function () {
 	root().addEventListener('keydown', e => {
 		if (e.target?.matches?.('input, select')) {
 			e.stopPropagation();
-			if (e.key === 'Escape') BotWindow.close();
+			if (e.key === 'Escape') { if (confirmClose) confirmClose(); else BotWindow.close(); }
 		}
 	}, true);
+	// Classes (#480, #485, #486, #488, #489)
+	root().querySelectorAll('.bw-sug').forEach(b => b.addEventListener('click', () => suggest(b.dataset.sug)));
+	$('.bw-cls-later').addEventListener('click', () => {
+		draft.sugcls = Number(server?.cls?.id || 0);
+		drawAtk();
+		drawFoot();
+	});
+	$('.bw-zeny').addEventListener('change', e => {
+		draft.cls.zeny = clampNum(e.target.value, 0, 10000000, 50000);
+		e.target.value = String(draft.cls.zeny);
+		drawFoot();
+	});
+	$('.bw-endow').addEventListener('change', e => { draft.cls.endow = e.target.checked; drawCls(); drawFoot(); });
+	$('.bw-conv').addEventListener('change', e => { draft.cls.conv = e.target.checked; drawFoot(); });
+	$('.bw-hide').addEventListener('change', e => { draft.cls.hide = e.target.checked; drawFoot(); });
+	$('.bw-hom').addEventListener('change', e => { draft.cls.hom = e.target.checked; drawFoot(); });
 	$('.bw-save').addEventListener('click', save);
 	$('.bw-discard').addEventListener('click', () => {
 		draft = draftFrom(server);
@@ -1605,6 +1852,7 @@ BotWindow.onAppend = function () {
 };
 
 BotWindow.onKeyDown = function (event) {
+	if (event.key === 'Escape' && confirmClose) { confirmClose(); return false; }
 	if (event.key === 'Escape') { this.close(); return false; }
 	return true;
 };

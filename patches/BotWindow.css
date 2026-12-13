@@ -294,3 +294,22 @@
 
 /* tema (épico 33): a coluna de seções rola em vez de passar por baixo do status ao vivo */
 #BotWindow .bw-nav { overflow-y: auto; min-height: 0; }
+
+/* ---- Classes (#480-#491): sugestão, dicas, recursos da classe, diagnóstico ---- */
+#BotWindow .bw-cls .bw-btn.gold { height: 28px; padding: 0 14px; }
+#BotWindow .bw-cls-new { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 6px;
+	background: var(--ui-ac-soft); border: 1px solid var(--ui-ac-line); color: var(--ui-tx); font-weight: bold; }
+#BotWindow .bw-cls-new .bw-btn.gold { height: 26px; padding: 0 12px; }
+#BotWindow .bw-sk-name small.bw-hints { color: var(--ui-tx-3); }
+#BotWindow .bw-sk-name small.bw-hints.warn { color: var(--ui-warn); }
+#BotWindow .bw-hint.warn { color: var(--ui-warn); }
+#BotWindow .bw-clsres .bw-row { margin-top: 8px; }
+#BotWindow .bw-clsres .bw-zeny { width: 110px; }
+#BotWindow .bw-tag.c5 { background: var(--ui-tile-h); color: var(--ui-tx); }
+#BotWindow .bw-tag.c6 { background: var(--ui-tile-h); color: var(--ui-tx); }
+#BotWindow .bw-diag-t th { text-align: left; padding: 4px 2px; color: var(--ui-tx-2); font-weight: normal; border-bottom: 1px solid var(--ui-line-2); }
+#BotWindow .bw-diag-t td { font-weight: normal; color: var(--ui-tx); }
+#BotWindow .bw-diag-t td:last-child { text-align: left; font-weight: normal; color: var(--ui-tx-2); }
+#BotWindow .bw-diag-t td.warn { color: var(--ui-warn); }
+#BotWindow .bw-diag-t img { width: 18px; height: 18px; vertical-align: middle; image-rendering: pixelated; }
+#BotWindow .bw-dialog { z-index: 110; }

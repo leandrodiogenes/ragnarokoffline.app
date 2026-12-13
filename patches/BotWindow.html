@@ -109,6 +109,22 @@
 			</section>
 
 			<section class="bw-pane" data-pane="ataque">
+				<div class="bw-card bw-cls">
+					<div class="bw-card-head">
+						<h4>Sua classe: <span class="bw-cls-name">—</span></h4>
+						<span class="bw-grow"></span>
+						<button class="bw-btn gold bw-sug" data-sug="all" title="Monta o Ataque e o Suporte (não salva sozinho)">Sugerir pela classe</button>
+					</div>
+					<p class="bw-hint">O bot conhece o papel de cada habilidade da sua classe (combo, debuff, buff de luta, perigosa...).
+						<b>Sugerir pela classe</b> monta o rodízio, os buffs e os debuffs com o que você aprendeu e a arma equipada.
+						Nada é salvo sozinho: confira e clique em Salvar. As perigosas ficam de fora (ponha à mão, com o aviso).</p>
+					<div class="bw-cls-new" hidden>
+						<span class="bw-cls-new-text"></span>
+						<span class="bw-grow"></span>
+						<button class="bw-btn gold bw-sug" data-sug="all">Ver a sugestão</button>
+						<button class="bw-btn bw-cls-later" title="Some até a próxima troca de classe (salve para valer)">Agora não</button>
+					</div>
+				</div>
 				<div class="bw-card">
 					<h4>Como atacar</h4>
 					<div class="bw-modes">
@@ -127,6 +143,7 @@
 					<p class="bw-hint">Em rodízio, na ordem da lista (1, 2, 3… e volta ao 1), pulando a que está em recarga, sem SP,
 						sem a arma/munição/item certo ou fora da condição. Skill de área nunca sai se pegaria monstro desmarcado,
 						de outro jogador ou MVP.</p>
+					<p class="bw-hint warn bw-sk-mi" hidden></p>
 					<div class="bw-sk-list"></div>
 					<h4 class="bw-sub">Outras habilidades de ataque que você tem</h4>
 					<div class="bw-sk-learn"></div>
@@ -157,6 +174,51 @@
 					<h4 class="bw-sub">Regra por monstro</h4>
 					<p class="bw-hint">Contra estes monstros, esta munição primeiro (se tiver na mochila).</p>
 					<div class="bw-mun-rules"></div>
+				</div>
+				<div class="bw-card bw-clsres">
+					<h4>Recursos da classe</h4>
+					<p class="bw-hint">Combos, esferas, moedas, amuletos, Lex Aeterna e debuffs o bot já trata sozinho pelo catálogo da classe. Aqui ficam
+						as opções que gastam algo seu.</p>
+					<div class="bw-row">
+						<div>
+							<b>Encantar a arma pelo elemento do monstro</b>
+							<p class="bw-hint">Endow (Sage), Aspersio (Priest) ou Mild Wind (Taekwon): o bot põe na arma o elemento que mais fere o alvo,
+								só quando ganha bastante (gasta SP e o item do Endow). Arco e arma de fogo usam a munição elemental acima.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-endow"><i></i></label>
+					</div>
+					<div class="bw-row">
+						<div>
+							<b>Usar conversores elementais</b>
+							<p class="bw-hint">Com o encanto ligado, vale também o Elemental Converter da mochila (fogo, água, vento, terra).</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-conv"><i></i></label>
+					</div>
+					<div class="bw-row">
+						<div>
+							<b>Andar escondido entre um monstro e outro</b>
+							<p class="bw-hint">Cloaking, Cloaking Exceed, Camouflage ou Chase Walk para chegar ao próximo monstro sem ser atacado; sai ao chegar.
+								Gasta SP por tempo (só com 30% ou mais). Cloaking nos níveis 1 e 2 precisa de parede ao lado.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-hide"><i></i></label>
+					</div>
+					<div class="bw-row">
+						<div>
+							<b>Cuidar do homúnculo</b>
+							<p class="bw-hint">Chama de volta, revive, alimenta quando tem fome (comida dele na mochila), manda atacar o seu alvo e usa as
+								habilidades dele (Lif cura você). Nunca usa Bio Explosion, Castling, S.B.R.44 nem Mental Change.
+								<span class="bw-hom-hint"></span></p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-hom"><i></i></label>
+					</div>
+					<div class="bw-row">
+						<div>
+							<b>Limite de zeny por hora</b>
+							<p class="bw-hint">Habilidades que gastam zeny (Mammonite, Cart Termination, Throw Zeny, Rich's Coin...) param quando a última
+								hora passar deste valor. 0 = sem limite.</p>
+						</div>
+						<input type="number" class="bw-num bw-zeny" min="0" max="10000000" step="1000">
+					</div>
 				</div>
 				<div class="bw-card">
 					<div class="bw-row">
@@ -256,12 +318,15 @@
 						<h4>Habilidades de suporte</h4>
 						<span class="bw-grow"></span>
 						<small class="bw-sup-count"></small>
+						<button class="bw-btn bw-sug" data-sug="sup" title="Monta só o Suporte (não salva sozinho)">Sugerir pela classe</button>
 					</div>
 					<p class="bw-hint">Na ordem da lista: sai a primeira que alguém precisa agora. <b>Buff</b>: renova quando o efeito
 						acaba (no meio da luta só nas posturas de suporte). <b>Cura</b>: quando o HP de quem recebe cai abaixo do limiar.
 						<b>Limpeza</b>: quando alguém fica com status ruim. <b>Ressurreição</b>: aliado caído ao alcance.
 						<b>Chão</b>: sai onde você está, lutando e parado, e renova quando acaba (Safety Wall só com golpe de perto,
-						Pneuma só com ataque de longe). Gasta gema ou item a cada uso.</p>
+						Pneuma só com ataque de longe). Gasta gema ou item a cada uso. <b>Canção</b>: toca lutando, uma por vez (enquanto toca o
+						jogo não deixa o ataque básico); o Adaptation a para sem luta. <b>Invocação</b>: elemental, robô, planta ou criatura quando não
+						há nenhum seu. Alternância que gasta SP (Maximize Power, Gospel...) liga só lutando e desliga sem luta.</p>
 					<div class="bw-sup-list"></div>
 					<h4 class="bw-sub">Outras habilidades de suporte que você tem</h4>
 					<div class="bw-sup-learn"></div>
@@ -449,6 +514,16 @@
 					<p class="bw-hint bw-adv-why"></p>
 				</div>
 				<div class="bw-card">
+					<h4>Por que cada habilidade não saiu</h4>
+					<p class="bw-hint">Habilidades do rodízio nesta sessão: quantas vezes saíram, a última vez e o motivo mais comum de ficar de fora
+						(recarga é normal). Uma habilidade que passa 1 min lutando sem sair por outro motivo também avisa no chat.</p>
+					<p class="bw-hint bw-diag-split"></p>
+					<table class="bw-stats bw-diag-t">
+						<thead><tr><th>Habilidade</th><th>Saiu</th><th>Última</th><th>Mais fica de fora por</th></tr></thead>
+						<tbody class="bw-diag"></tbody>
+					</table>
+				</div>
+				<div class="bw-card">
 					<h4>Nesta sessão</h4>
 					<p class="bw-hint bw-adv-since">Bot desligado.</p>
 					<table class="bw-stats">
@@ -490,6 +565,17 @@
 		<i class="bw-dot"></i>
 		<b>Status em tempo real</b>
 		<span class="bw-live-text">—</span>
+	</div>
+
+	<div class="ui-dialog bw-dialog" hidden>
+		<div class="box">
+			<h3></h3>
+			<p></p>
+			<div class="acts">
+				<button class="ui-btn ghost bw-dialog-cancel">Cancelar</button>
+				<button class="ui-btn danger bw-dialog-ok">Confirmar</button>
+			</div>
+		</div>
 	</div>
 
 	<div class="bw-foot">
