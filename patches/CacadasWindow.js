@@ -39,6 +39,7 @@ import CacadasAdmin from './CacadasAdmin.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
 
@@ -1844,7 +1845,7 @@ function drawChefeManage(list) {
 	search.addEventListener('keydown', event => event.stopPropagation());
 	search.addEventListener('focus', () => { chefeManageFocus = true; });
 	search.addEventListener('blur', () => { if (search.isConnected) chefeManageFocus = false; });
-	box.append(search, results);
+	box.append(UiTheme.search(search), results);
 	const chips = (title, ids, label, hint) => {
 		const row = el('div', 'cw-chefe-chips');
 		row.append(el('span', 'cw-chefe-chips-t', title));
@@ -1969,7 +1970,7 @@ function drawMvpList(list) {
 	const manage = el('button', `cw-fchip manage${chefeManageOpen ? ' on' : ''}`, '✎ Indicar chefes');
 	manage.title = 'Indicar monstros como chefe (ou tirar): vale para a aba, o Álbum, o Atlas e o Auto Caça';
 	manage.addEventListener('click', () => { chefeManageOpen = !chefeManageOpen; drawList(); });
-	bar.append(search, chip('alive', '● Só vivos', 'Mostra só quem está vivo agora (com o mapa vazio, o chefe nasce assim que alguém entra)'),
+	bar.append(UiTheme.search(search), chip('alive', '● Só vivos', 'Mostra só quem está vivo agora (com o mapa vazio, o chefe nasce assim que alguém entra)'),
 		chip('fav', '★ Favoritos', 'Só os favoritos (estrela no cartão)'), chip('withCard', 'Só com carta', 'Esconde quem não tem carta'),
 		chip('card', 'Carta faltando', 'Só quem tem carta que ainda falta completar no Álbum'), sort);
 	if (view !== 'mvp') bar.append(manage);

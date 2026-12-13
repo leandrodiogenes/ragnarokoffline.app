@@ -1,0 +1,229 @@
+/*
+ * ClassicSkin.css — pele do tema nas janelas clássicas do jogo (épico 38, #531).
+ *
+ * Entra depois da CSS da janela (vence ela) e só vale com o host marcado: $C = :host([data-classic]),
+ * $D/$L = o mesmo no tema escuro/claro, $S = com "Barra de rolagem: Do tema" (o ClassicSkin.js troca os marcadores).
+ * Opção "Originais do jogo" = host sem data-classic = nada daqui vale (volta ao vivo).
+ * O desenho copia o kit (UiKit.css): título .ui-win-title, botão .ui-btn, .ui-titlebtn, .ui-check/.ui-radio.
+ * Marcas da passada (ClassicSkin.js): data-cbg (fundo), data-ctx (texto), data-ci (texto colorido), data-cbd (borda),
+ * data-cts (sombra branca), data-cl (botão em bitmap com texto), data-cs-sys (botão de sistema), data-cs-bm (bitmap),
+ * data-cs-tall (título que pode crescer).
+ * Guia: UI-PADROES.md → "Janelas clássicas do jogo no tema".
+ */
+
+/* ---------- janela ---------- */
+$C .ui-component-root > div:not(.ro-custom-scrollbar) {
+	background-color: var(--ui-bg) !important;
+	color: var(--ui-tx) !important;
+	border-color: var(--ui-win-line) !important;
+	color-scheme: var(--ui-scheme);
+	scrollbar-color: var(--ui-line-2) transparent;
+	font-family: var(--ui-font);
+}
+$C .ui-component-root > div:has(.titlebar) { box-shadow: var(--ui-shadow); border-radius: var(--ui-r-lg) !important; }
+$C .border { border-color: var(--ui-line) !important; background-color: transparent !important; }
+
+/* ---------- barra de título (desenho do .ui-win-title) ---------- */
+$C .titlebar {
+	background: var(--ui-title-bg) !important;
+	color: var(--ui-title-tx) !important;
+	border-bottom: 1px solid var(--ui-line) !important;
+	box-sizing: border-box;
+	cursor: move;
+}
+$C .ui-component-root > div > .titlebar:first-child,
+$C .ui-component-root > div > .border > .titlebar:first-child { border-radius: calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px) 0 0 !important; }
+$C .titlebar > ui-image, $C .titlebar > .left > ui-image { display: none !important; }
+$C .titlebar :is(.text, .title) {
+	color: var(--ui-title-tx) !important;
+	text-shadow: none !important;
+	font-family: var(--ui-font) !important;
+	font-weight: 600 !important;
+}
+/* título alto: só onde nada depois dele é posicionado por coordenada (data-cs-tall, decidido pelo ClassicSkin.js) */
+$C .titlebar[data-cs-tall] {
+	display: flex !important; align-items: center; gap: 8px;
+	height: auto !important; min-height: calc(var(--ui-h) + 4px);
+	padding: 0 4px 0 12px !important; margin: 0 !important;
+	font: var(--ui-title-font) !important;
+}
+$C .titlebar[data-cs-tall] > :is(.left, .right) {
+	float: none !important; display: flex; align-items: center; gap: 6px;
+	height: auto !important; margin: 0 !important; position: static !important;
+}
+$C .titlebar[data-cs-tall] > .left { flex: 1; min-width: 0; overflow: hidden; line-height: 1.3 !important; }
+$C .titlebar[data-cs-tall] > .left * { line-height: inherit !important; }
+$C .titlebar[data-cs-tall] > .left > :not([data-cs-sys]) { width: auto !important; height: auto !important; vertical-align: baseline !important; text-shadow: none !important; }
+$C .titlebar[data-cs-tall] > .clear { display: none !important; }
+$C .titlebar[data-cs-tall] :is(.text, .title) {
+	font: inherit !important; width: auto !important; height: auto !important; display: inline !important;
+	vertical-align: baseline !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+$C .titlebar[data-cs-tall] > .right { font: 400 calc(var(--ui-fs) - 1px) var(--ui-font); color: var(--ui-tx-2); }
+/* janela de altura fixa cresce o tanto que o título cresceu (medido pelo ClassicSkin.js) */
+$C .ui-component-root > [data-cs-grow] { height: calc(var(--cs-h0) + var(--cs-grow)) !important; }
+
+/* botões de sistema (desenho do .ui-titlebtn): fechar, minimizar, bolinha */
+/* position sem peso (:where): botão que a janela posiciona (absolute) fica onde está */
+$C :where([data-cs-sys], [data-cl]) { position: relative; }
+$C [data-cs-sys] {
+	padding: 0 !important;
+	background-image: none !important;
+	background-color: transparent !important;
+	border: 0 !important;
+	border-radius: 4px;
+	color: var(--ui-tx-2);
+	cursor: pointer;
+}
+$C [data-cs-sys]:hover { background-color: var(--ui-tile-h) !important; color: var(--ui-tx); }
+$C [data-cs-sys]::after {
+	content: ""; position: absolute; inset: 0; display: grid; place-items: center;
+	font: 600 13px/1 var(--ui-font); color: currentColor; pointer-events: none;
+}
+$C [data-cs-sys="close"]::after { content: "×"; font-size: 16px; font-weight: 400; }
+$C [data-cs-sys="close"]:hover { background-color: var(--ui-bad) !important; color: #fff; }
+$C [data-cs-sys="mini"]::after { content: "–"; }
+/* a "bolinha" do jogo não faz nada (só impede arrastar ao clicar): some */
+$C [data-cs-sys="base"] { display: none !important; }
+$C .titlebar[data-cs-tall] [data-cs-sys] { width: 26px !important; height: 26px !important; margin: 0 !important; vertical-align: middle; }
+$C .titlebar[data-cs-tall] [data-cs-sys="close"]::after { font-size: 20px; }
+
+/* ---------- botões em bitmap com texto (desenho do .ui-btn) ---------- */
+$C [data-cl] {
+	padding: 0 !important; /* display fica com o jogo (ele esconde e mostra botões) */
+	background-image: none !important;
+	background: var(--ui-btn-bg) !important;
+	border: 1px solid var(--ui-line-2) !important;
+	border-radius: var(--ui-r-md) !important;
+	color: var(--ui-tx) !important;
+	box-sizing: border-box;
+	cursor: pointer;
+}
+$C [data-cl]::after {
+	content: attr(data-cl);
+	position: absolute; inset: 0; display: grid; place-items: center;
+	font: 500 calc(var(--ui-fs) - 1px)/1 var(--ui-font); white-space: nowrap; letter-spacing: 0;
+	pointer-events: none;
+}
+/* rótulo em português maior que o bitmap (Cancel → Cancelar): o botão cresce até caber. Uma cópia invisível do rótulo
+   em fluxo dá a largura (o visível é o ::after, por cima e centralizado). Não mexe no display: o jogo esconde/mostra. */
+$C [data-cl] { min-width: max-content !important; }
+$C [data-cl]:not([data-cl-txt])::before {
+	content: attr(data-cl); display: inline-block; height: 0; overflow: hidden; visibility: hidden; vertical-align: top;
+	padding: 0 10px; font: 600 calc(var(--ui-fs) - 1px)/1 var(--ui-font); white-space: nowrap;
+}
+$C [data-cl]:hover { background: var(--ui-btn-bg-h) !important; border-color: var(--ui-ac-line) !important; }
+$C [data-cl]:active { transform: translateY(1px); }
+$C [data-cl][data-cl-pri] { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; color: var(--ui-on-ac) !important; }
+$C [data-cl][data-cl-pri]::after { font-weight: 600; }
+$C [data-cl][data-cl-pri]:hover { filter: brightness(1.08); }
+$C [data-cl][disabled], $C [data-cl].disabled { opacity: .45; cursor: default; }
+/* botão em bitmap que já traz o texto do jogo (Delete All, Claim All): fica o texto dele */
+$C [data-cl][data-cl-txt]::after { content: none; }
+$C [data-cl][data-cl-txt] { font: 500 calc(var(--ui-fs) - 1px)/1 var(--ui-font) !important; text-align: center; white-space: nowrap; text-shadow: none !important; }
+
+/* ---------- bitmaps de moldura (fundo de painel, barra de botões) ---------- */
+$C :is([data-background*="titlebar"], [data-background*="btnbar"], [data-background*="win_mid"],
+       [data-background*="basewin_bg"], [data-background*="itemwin"], [data-background*="bg_menu"], [data-background*="win_msgbox"],
+       [data-background*="bg_rodex"]) {
+	background-image: none !important;
+}
+$C :is(.footer, .bottom, .btnbar, .btns) > ui-image { display: none !important; }
+$C :is(.footer, .btnbar) {
+	background-image: none !important;
+	background-color: var(--ui-tile) !important;
+	border-top: 1px solid var(--ui-line) !important;
+	color: var(--ui-tx-2) !important;
+}
+
+/* ---------- canto de redimensionar ---------- */
+$C :is(.resize, [data-background*="btn_resize"], ui-button[bg*="btn_resize"]) {
+	background-image: none !important;
+	background: linear-gradient(135deg, transparent 52%, var(--ui-tx-3) 52% 60%, transparent 60% 72%, var(--ui-tx-3) 72% 80%, transparent 80%) !important;
+	border: 0 !important; opacity: .75;
+}
+$C .resize > ui-image { display: none !important; }
+
+/* ---------- campos (desenho do .ui-input) ---------- */
+$C :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+	background: var(--ui-field) !important;
+	color: var(--ui-tx) !important;
+	border: 1px solid var(--ui-line-2) !important;
+	border-radius: var(--ui-r-sm);
+	color-scheme: var(--ui-scheme);
+	outline: 0;
+	font-family: var(--ui-font);
+}
+$C :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select):focus { border-color: var(--ui-ac) !important; box-shadow: 0 0 0 2px var(--ui-ac-soft); }
+
+/* checkbox e rádio nativos (desenho do .ui-check / .ui-radio); rádio escondido de aba fica de fora */
+$C :is(input[type="checkbox"], input[type="radio"]) {
+	-webkit-appearance: none; appearance: none;
+	position: relative; flex: none;
+	width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: -3px;
+	border: 1px solid var(--ui-line-2) !important; border-radius: 4px;
+	background: var(--ui-field) !important; cursor: pointer;
+}
+$C input[type="radio"] { border-radius: 50%; }
+$C :is(input[type="checkbox"], input[type="radio"]):hover { border-color: var(--ui-ac-line); }
+$C input[type="checkbox"]:checked { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; }
+$C input[type="checkbox"]:checked::after {
+	content: ""; position: absolute; left: 4.5px; top: 1px; width: 4px; height: 9px;
+	border: solid var(--ui-on-ac); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+$C input[type="radio"]:checked { border-color: var(--ui-ac) !important; }
+$C input[type="radio"]:checked::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ui-ac); }
+
+/* caixinha em bitmap do jogo (o estado vem do nome do bitmap: data-cs-bm) */
+$C :is([data-cs-bm^="checkbox_"], [data-cs-bm^="bt_check_"], [data-cs-bm^="chk_save"]) {
+	background-image: none !important; background-color: var(--ui-field) !important;
+	border: 1px solid var(--ui-line-2) !important; border-radius: 4px !important; box-sizing: border-box;
+	position: relative; cursor: pointer; color: transparent !important;
+}
+$C :is([data-cs-bm^="checkbox_"], [data-cs-bm^="bt_check_"], [data-cs-bm^="chk_save"]) > * { visibility: hidden; }
+$C :is([data-cs-bm="checkbox_on"], [data-cs-bm="checkbox_1"], [data-cs-bm="bt_check_on"], [data-cs-bm="chk_saveon"], [data-cs-bm^="checkbox_"][data-cs-bm$="_on"]) {
+	background-color: var(--ui-ac) !important; border-color: var(--ui-ac) !important;
+}
+$C :is([data-cs-bm="checkbox_on"], [data-cs-bm="checkbox_1"], [data-cs-bm="bt_check_on"], [data-cs-bm="chk_saveon"], [data-cs-bm^="checkbox_"][data-cs-bm$="_on"])::after {
+	content: ""; position: absolute; left: 50%; top: 45%; width: 4px; height: 8px; margin: -5px 0 0 -2.5px;
+	border: solid var(--ui-on-ac); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+
+/* rádio em bitmap do jogo (a imagem vai no elemento pai do <ui-image>); aba que usa a imagem de rádio (Grupo/Amigos) fica de fora */
+$C :is([data-cs-bm^="radiobtn_"], [data-cs-bm^="btn_radio_"]):not(.switchtab) {
+	background-image: none !important; background-color: var(--ui-field) !important;
+	width: 14px !important; height: 14px !important; box-sizing: border-box;
+	border: 1px solid var(--ui-line-2) !important; border-radius: 50% !important; position: relative;
+}
+$C :is([data-cs-bm="radiobtn_on"], [data-cs-bm="btn_radio_on"]):not(.switchtab) { border-color: var(--ui-ac) !important; }
+$C :is([data-cs-bm="radiobtn_on"], [data-cs-bm="btn_radio_on"]):not(.switchtab)::after {
+	content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ui-ac);
+}
+
+/* ---------- cores fixas marcadas pela passada (ClassicSkin.js) ---------- */
+$C [data-cbg="t"] { background-color: var(--ui-tile) !important; }
+$C [data-cbg="f"] { background-color: var(--ui-field) !important; }
+$C [data-cbg="w"] { background-color: var(--ui-well) !important; }
+$C [data-cbg="s"] { background-color: var(--ui-sel) !important; }
+$C [data-cbg="0"] { background-color: transparent !important; }
+$C [data-ctx="1"] { color: var(--ui-tx) !important; }
+$C [data-ctx="2"] { color: var(--ui-tx-2) !important; }
+$C [data-ctx="3"] { color: var(--ui-tx-3) !important; }
+$C [data-cbd] { border-color: var(--ui-line) !important; }
+$C [data-cts] { text-shadow: none !important; }
+$C [data-cs-hide] { display: none !important; }
+
+/* tooltip de botão do jogo (fundo preto translúcido) */
+$C :is(.overlay, .menu_tip) {
+	background: var(--ui-menu-bg) !important; color: var(--ui-tx) !important; text-shadow: none !important;
+	border: 1px solid var(--ui-line-2) !important; border-radius: var(--ui-r-sm); box-shadow: var(--ui-shadow-sm);
+}
+
+/* ---------- barra de rolagem do tema no lugar da de imagem (segue a opção "Barra de rolagem") ---------- */
+$S [data-ro-scroll] {
+	overflow-y: auto !important;
+	padding-right: var(--ro-pr, 0px) !important;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ui-line-2) transparent;
+}
+$S [data-ro-scroll] > .ro-custom-scrollbar { display: none !important; }

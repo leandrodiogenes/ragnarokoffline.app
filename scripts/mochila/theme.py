@@ -3,15 +3,36 @@
 Copia patches/theme/ (UiTheme.js, UiTokens.css, UiKit.css) para src/UI/Components/UiTheme/ e liga:
 - UI/GUIComponent.js: importa o UiTheme (que põe os tokens no <head> e o tema no <html> ao carregar) e põe o kit em todo
   shadow root como <style>, logo depois do CommonCSS e antes da CSS da janela (a janela vence o kit; o kit vence o CommonCSS).
+- UI/GUIComponent.js (épico 38): depois de montar a janela chama UiTheme.classic(this), que dá a pele do tema às
+  janelas clássicas do jogo (ClassicSkin.js/.css + classic/*.css, copiados junto).
 - UI/Scrollbar.js: marca o elemento que recebeu a barra em imagem do jogo (data-ro-scroll) e guarda o padding original
   (--ro-pr), para a opção "Barra de rolagem: Do tema" trocar a barra só nas janelas do kit, por CSS e ao vivo.
 Roda primeiro no apply.py. Idempotente.
 """
 from pathlib import Path
 import shutil
-from selo import add_after
+from selo import add_after, add_before
 
-FILES = ('UiTheme.js', 'UiTokens.css', 'UiKit.css')
+# Épico 38: função que nomeia as abas da árvore de habilidades (posta antes do Component.addSkill).
+SKILL_TABS_FN = (
+    "\t/** Épico 38: a aba N ganha o nome da classe mais alta da corrente que mora nela (Archer, Hunter...). */\n"
+    "\tfunction labelSkillTabs(root, jobId) {\n"
+    "\t\ttry {\n"
+    "\t\t\tconst names = {};\n"
+    "\t\t\tfor (let j = jobId, n = 0; j !== null && j !== undefined && j in SkillTreeView && n < 16; j = SkillTreeView[j].beforeJob, n++) {\n"
+    "\t\t\t\tconst l = SkillTreeView[j].list;\n"
+    "\t\t\t\tif (!(l in names) && MonsterTable[j]) names[l] = MonsterTable[j];\n"
+    "\t\t\t}\n"
+    "\t\t\troot.querySelectorAll('.tab-label, .tab-label-mini').forEach(lab => {\n"
+    "\t\t\t\tconst m = /tab-(\\d)/.exec(lab.getAttribute('for') || '');\n"
+    "\t\t\t\tconst nm = m && names[m[1]];\n"
+    "\t\t\t\tif (nm) lab.setAttribute('data-cs-job', nm); else lab.removeAttribute('data-cs-job');\n"
+    "\t\t\t});\n"
+    "\t\t} catch (_e) { /* sem nome: fica 1st/2nd */ }\n"
+    "\t}\n\n"
+)
+
+FILES = ('UiTheme.js', 'UiTokens.css', 'UiKit.css', 'ClassicSkin.js', 'ClassicSkin.css')
 
 
 def apply(root: Path, rb: Path):
@@ -20,6 +41,10 @@ def apply(root: Path, rb: Path):
     dst.mkdir(parents=True, exist_ok=True)
     for name in FILES:
         shutil.copyfile(src / name, dst / name)
+    # pele das janelas clássicas (épico 38): um CSS sob medida por janela em classic/
+    (dst / 'classic').mkdir(exist_ok=True)
+    for css in (src / 'classic').glob('*.css'):
+        shutil.copyfile(css, dst / 'classic' / css.name)
 
     path = rb / 'src/UI/GUIComponent.js'
     s = path.read_text(encoding='utf-8')
@@ -29,6 +54,52 @@ def apply(root: Path, rb: Path):
     s = add_after(s, "\t\tcommonStyle.textContent = CommonCSS;\n\t\tthis._shadow.appendChild(commonStyle);\n",
                   "\t\tthis._shadow.appendChild(UiTheme.kitStyle()); // kit ui-*: depois do Common.css, antes da CSS da janela (ela vence)\n",
                   "UiTheme.kitStyle()", path)
+    s = add_after(s, "\t\tthis._processAllDataAttrs(true);\n",
+                  "\t\tUiTheme.classic(this); // janela clássica do jogo ganha a pele do tema (épico 38; opção \"Janelas clássicas\")\n",
+                  "UiTheme.classic(this)", path)
+    s = add_after(s, "\t_Client = ClientMod.default;\n",
+                  "\tUiTheme.watchClient(_Client); // épico 38: nome do arquivo de cada imagem do jogo (estado de caixinha, barra...)\n",
+                  "UiTheme.watchClient(_Client)", path)
+    path.write_bytes(s.encode('utf-8'))
+
+    # Habilidades (épico 38): cada aba da árvore guarda o nome da classe dela (data-cs-job), seguindo a corrente
+    # beforeJob do SkillTreeView; a pele mostra o nome no lugar de "1st/2nd" (sem a pele, nada muda).
+    path = rb / 'src/UI/Components/SkillList/SkillListCommon.js'
+    s = path.read_text(encoding='utf-8')
+    s = add_after(s, "import SkillTreeView from 'DB/Skills/SkillTreeView.js';",
+                  "\nimport MonsterTable from 'DB/Monsters/MonsterTable.js'; // nome da classe nas abas (épico 38)",
+                  "nome da classe nas abas (épico 38)", path)
+    s = add_after(s, "\t\tskillPosition = getSkillPosition(skillJobId);\n",
+                  "\t\tlabelSkillTabs(root, skillJobId); // épico 38: nome da classe em cada aba (data-cs-job)\n",
+                  "labelSkillTabs(root, skillJobId)", path)
+    s = add_before(s, "\tComponent.addSkill = function addSkill(skill) {\n", SKILL_TABS_FN, "function labelSkillTabs(", path)
+    path.write_bytes(s.encode('utf-8'))
+
+    # Basic Information (épico 38): a barra de EXP guarda o número atual e o total (data-cur/data-max) para a pele
+    # mostrar o percentual ao lado do nível e a dica "atual / total - falta" no hover.
+    path = rb / 'src/UI/Components/BasicInfo/BasicInfoCommon.js'
+    s = path.read_text(encoding='utf-8')
+    s = add_after(s, "\t\t\t\t\texpEl.title = `${((val1 / val2) * 100).toFixed(1)}%`;\n",
+                  "\t\t\t\t\texpEl.dataset.cur = val1; // épico 38: números para o percentual e a dica da pele\n"
+                  "\t\t\t\t\texpEl.dataset.max = val2;\n",
+                  "épico 38: números para o percentual", path)
+    path.write_bytes(s.encode('utf-8'))
+
+    # Menu do NPC (épico 38): tecla 1-9 (fileira de cima ou teclado numérico) escolhe a opção daquele número,
+    # como Enter nela. A pele numera as opções.
+    path = rb / 'src/UI/Components/NpcMenu/NpcMenu.js'
+    s = path.read_text(encoding='utf-8')
+    s = add_before(s, "\t\tdefault:\n\t\t\treturn true;\n\t}\n\n\tevent.stopImmediatePropagation();",
+                   "\t\t// épico 38: 1-9 escolhe a opção daquele número\n"
+                   "\t\tcase 49: case 50: case 51: case 52: case 53: case 54: case 55: case 56: case 57:\n"
+                   "\t\tcase 97: case 98: case 99: case 100: case 101: case 102: case 103: case 104: case 105: {\n"
+                   "\t\t\tconst n = event.which >= 97 ? event.which - 96 : event.which - 48;\n"
+                   "\t\t\tif (n > content.querySelectorAll('div[data-index]').length) return true;\n"
+                   "\t\t\t_index = n - 1;\n"
+                   "\t\t\tvalidate();\n"
+                   "\t\t\tbreak;\n"
+                   "\t\t}\n",
+                   "épico 38: 1-9 escolhe", path)
     path.write_bytes(s.encode('utf-8'))
 
     path = rb / 'src/UI/Scrollbar.js'

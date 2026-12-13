@@ -267,11 +267,7 @@
 #CacadasWindow .cw-stage.card .cw-card-art:not([src]) { visibility: hidden; }
 #CacadasWindow .cw-stage.card .cw-sprite { left: auto; right: 6px; top: 30px; transform: none; }
 
-#CacadasWindow .cw-search {
-	position: sticky; top: 0; z-index: 2; flex: none; width: 100%; box-sizing: border-box; padding: 6px 10px;
-	background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: 6px; color: var(--ui-tx); font: inherit; outline: none;
-}
-#CacadasWindow .cw-search:focus { border-color: var(--ui-ac); }
+/* busca: campo do kit (UiTheme.search → label.ui-search), não estilizar o input aqui */
 #CacadasWindow .cw-mvp-rows { display: flex; flex-direction: column; gap: 6px; }
 #CacadasWindow .cw-card.mvp-row { padding: 6px 10px 6px 7px; }
 #CacadasWindow .cw-card.mvp-row.done { opacity: .7; }
@@ -386,7 +382,7 @@
 	position: sticky; top: 0; z-index: 3; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
 	padding: 4px 0; background: var(--ui-tile);
 }
-#CacadasWindow .cw-boss-filters .cw-search { position: static; flex: 1 1 200px; width: auto; min-width: 160px; }
+#CacadasWindow .cw-boss-filters .ui-search { flex: 1 1 200px; min-width: 160px; }
 #CacadasWindow .cw-fchip { flex: none; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; }
 #CacadasWindow .cw-fchip:hover { background: var(--ui-field); }
 #CacadasWindow .cw-fchip.on { border-color: var(--ui-ac); background: var(--ui-field); color: var(--ui-tx); }
@@ -425,7 +421,7 @@
 #CacadasWindow .cw-chefe-manage-head { display: flex; flex-direction: column; gap: 2px; }
 #CacadasWindow .cw-chefe-manage-head b { color: var(--ui-warn); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); }
 #CacadasWindow .cw-chefe-manage-head small { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); line-height: 1.35; }
-#CacadasWindow .cw-chefe-manage .cw-search { position: static; }
+#CacadasWindow .cw-chefe-manage .ui-search { flex: none; }
 #CacadasWindow .cw-chefe-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px; max-height: 200px; overflow-y: auto; }
 #CacadasWindow .cw-chefe-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; background: var(--ui-field); border: 1px solid var(--ui-line); }
 #CacadasWindow .cw-chefe-row .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

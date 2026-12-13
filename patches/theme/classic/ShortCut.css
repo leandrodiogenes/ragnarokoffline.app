@@ -1,0 +1,49 @@
+/*
+ * ShortCut.css — barra de atalhos no tema (épico 38, #533), igual à prévia docs/tema/nativas.
+ * Marcadores: ver ClassicSkin.css. A altura de cada linha (34px) é fixa no JS do jogo (resize, arrastar): o slot do tema
+ * tem 30x30 com 4px de folga nos dois sentidos (área do ícone do jogo continua 24x23 no meio). A tecla de cada slot vem
+ * da preferência do jogo (ShortCutControls) e o ClassicSkin.js põe em data-cs-key.
+ */
+/* o host tem a altura do jogo (linhas x 34px, o JS lê ela): a janela passa 4px dele para a folga de baixo */
+:host([data-classic]#ShortCut) { width: 326px !important; overflow: visible !important; }
+$C #ShortCut {
+	width: 326px !important; height: calc(100% + 4px) !important; padding-top: 2px; box-sizing: border-box;
+	background-image: none !important;
+	border: 1px solid var(--ui-win-line) !important;
+	border-radius: var(--ui-r-lg);
+	box-shadow: var(--ui-shadow-sm);
+	font-family: var(--ui-font);
+}
+$C #ShortCut .row .container {
+	position: relative; isolation: isolate;
+	margin: 6px 0 5px 10px !important; /* passo de 34px nos dois sentidos */
+}
+$C #ShortCut .row .container:first-child { margin-left: 7px !important; } /* slot a 4px da borda, igual à folga entre slots */
+$C #ShortCut .row .container::before {
+	content: ""; position: absolute; left: -3px; right: -3px; top: -4px; bottom: -3px; z-index: -1; border-radius: 6px;
+	background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); box-sizing: border-box;
+}
+$C #ShortCut .row .container:hover { background-color: transparent !important; }
+$C #ShortCut .row .container:hover::before { border-color: var(--ui-ac-line); box-shadow: inset 0 0 0 30px var(--ui-sel); }
+$C #ShortCut .row .container[data-cs-key]::after {
+	content: attr(data-cs-key); position: absolute; left: -3px; top: -4px; z-index: 2; pointer-events: none;
+	padding: 1px 2px; border-radius: 5px 0 4px 0;
+	background: color-mix(in srgb, var(--ui-bg) 82%, transparent);
+	font: 600 8px/1 var(--ui-font); letter-spacing: 0; color: var(--ui-tx-2);
+}
+$C #ShortCut .row .index {
+	position: relative; top: 12px !important; left: 7px !important;
+	color: var(--ui-tx-3) !important; font: 600 10px var(--ui-font) !important; text-shadow: none !important;
+}
+$C #ShortCut .icon .amount {
+	right: -1px !important; top: 15px !important;
+	color: var(--ui-tx) !important; font: 700 10px/1 var(--ui-font);
+	text-shadow: 0 0 2px var(--ui-bg), 0 0 2px var(--ui-bg), 0 0 3px var(--ui-bg) !important;
+}
+$C #ShortCut .icon .name, $C .shortcut-tooltip {
+	background: var(--ui-menu-bg) !important; color: var(--ui-tx) !important; text-shadow: none !important;
+	border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-sm); box-shadow: var(--ui-shadow-sm);
+	font: 600 calc(var(--ui-fs) - 2px) var(--ui-font);
+}
+$C #ShortCut .close { top: 3px !important; right: 3px !important; width: 16px !important; height: 16px !important; }
+$C #ShortCut .resize { right: 2px !important; bottom: 2px !important; }

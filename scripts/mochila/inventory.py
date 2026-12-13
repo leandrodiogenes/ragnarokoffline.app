@@ -176,6 +176,7 @@ def apply(root, rb):
             "\t\tif (_invSearchEl) {\n"
             "\t\t\t_invSearchEl.addEventListener('input', () => { Component._invSearch = _invSearchEl.value; requestFilter(); });\n"
             "\t\t\t_invSearchEl.addEventListener('mousedown', e => e.stopImmediatePropagation());\n"
+            "\t\t\tglobalThis.__uiTheme?.search(_invSearchEl); // campo de busca unico do kit (lupa + limpar); so ASCII aqui: o inventory.py grava sem utf-8\n"
             "\t\t}\n"
             "\t\tconst _invSortEl = root.querySelector('.inv-sort');\n"
             "\t\tif (_invSortEl) {\n"

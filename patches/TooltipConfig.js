@@ -10,6 +10,7 @@ import UIManager from 'UI/UIManager.js';
 import TooltipPrefs from 'UI/Components/Tooltips/TooltipPrefs.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 
 const CSS = `
@@ -58,6 +59,13 @@ win.render = () => `<div id="TooltipConfig" class="ui-win ui-scope">
 		<label><input type="checkbox" data-follow="map"> Seguir o cursor <small>(desligado: ao lado do elemento)</small></label>
 		<details><summary>Seções</summary><div class="tc-sections"></div></details>
 	</div>
+	<div data-kind="skill"><h3>Habilidade</h3>
+		<label><input type="radio" name="mode-skill" value="compact"> Compacto (nível atual e próximo), <kbd>Shift</kbd> mostra todos</label>
+		<label><input type="radio" name="mode-skill" value="full"> Sempre completo</label>
+		<label><input type="checkbox" data-follow="skill"> Seguir o cursor <small>(desligado: ao lado do elemento)</small></label>
+		<label>Descrição <select class="tc-skill-lang"><option value="pt">Português (termos do jogo em inglês)</option><option value="en">Original do jogo (inglês)</option></select></label>
+		<details><summary>Seções</summary><div class="tc-sections"></div></details>
+	</div>
 	<div><h3>Item</h3>
 		<label>Comparar com o equipado <select class="tc-compare"><option value="always">sempre</option><option value="shift">só com Shift</option><option value="never">nunca</option></select></label>
 		<label><input type="checkbox" checked disabled> Ao lado do ícone <small>(fixo)</small></label>
@@ -97,13 +105,14 @@ function fillSections(kind, tip) {
 /** Mostra o que está gravado. As caixas "data-off" ficam marcadas quando a seção aparece. */
 function sync() {
 	const p = TooltipPrefs.prefs, r = win.getRoot();
-	for (const kind of ['mob', 'map']) {
+	for (const kind of ['mob', 'map', 'skill']) {
 		for (const radio of r.querySelectorAll(`input[name="mode-${kind}"]`)) radio.checked = radio.value === p[kind].mode;
 		r.querySelector(`[data-follow="${kind}"]`).checked = !!p[kind].follow;
 	}
 	for (const box of r.querySelectorAll('[data-pref]')) box.checked = !!p[box.dataset.pref];
 	for (const box of r.querySelectorAll('[data-off]')) box.checked = !TooltipPrefs.isOff(box.dataset.off);
 	$('.tc-compare').value = p.item.compare;
+	$('.tc-skill-lang').value = p.skill?.lang === 'en' ? 'en' : 'pt';
 	keyControl?.refresh?.();
 }
 
@@ -127,6 +136,7 @@ win.init = function () {
 		else if (t.dataset.off) TooltipPrefs.setOff(t.dataset.off, !t.checked);
 		else if (t.name?.startsWith('mode-')) TooltipPrefs.setKind(t.name.slice(5), { mode: t.value });
 		else if (t.classList.contains('tc-compare')) TooltipPrefs.setKind('item', { compare: t.value });
+		else if (t.classList.contains('tc-skill-lang')) TooltipPrefs.setKind('skill', { lang: t.value });
 	});
 	keyControl = mountHotkeyControl({
 		root: r, record: r.querySelector('.tc-key'), clear: r.querySelector('.tc-key-clear'), theme: 'dark', emptyLabel: 'nenhum',
@@ -136,6 +146,7 @@ win.init = function () {
 win.onAppend = function () {
 	fillSections('mob', MobTooltip);
 	fillSections('map', MapTooltip);
+	fillSections('skill', SkillTooltip);
 	sync();
 };
 win.onRemove = function () { keyControl?.cancel?.(); };

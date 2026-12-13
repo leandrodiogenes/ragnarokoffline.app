@@ -1,7 +1,7 @@
 /**
  * UI/Components/Tooltips/TooltipPrefs.js — preferências de todos os tooltips de hover (#371, #375).
  *
- * Um lugar só para o tooltip de item (ItemTooltip), o de monstro (MobTooltip) e o de mapa (MapTooltip).
+ * Um lugar só para o tooltip de item (ItemTooltip), o de monstro (MobTooltip), o de mapa (MapTooltip) e o de habilidade (SkillTooltip).
  * A janela Esc → Tooltips (TooltipConfig) edita; os tooltips só leem. Sem dependência de janela: o ItemTooltip importa.
  * Guardado por conta no banco (@cdata, espaço "tips"), com o localStorage ("Tooltips") como cópia local: vale em qualquer PC/client
  * da conta. Ao entrar no mapa vale o do servidor (CONFIG-CLIENT-PROJECT.md, ClientData).
@@ -22,11 +22,12 @@ const DEFAULTS = {
 	pinKey: null, pinMiddle: true, closeOutside: true, hint: true,
 	mob: { mode: 'compact', follow: true },
 	map: { mode: 'compact', follow: true },
+	skill: { mode: 'compact', follow: true, lang: 'pt' },   // tooltip de habilidade (#553); lang: 'pt' (tradução) | 'en' (texto do jogo)
 	item: { compare: 'always' },
 	off: [],
 };
 const prefs = Preferences.get('Tooltips', JSON.parse(JSON.stringify(DEFAULTS)), 1.0);
-for (const kind of ['mob', 'map', 'item']) prefs[kind] = { ...DEFAULTS[kind], ...(prefs[kind] || {}) };
+for (const kind of ['mob', 'map', 'skill', 'item']) prefs[kind] = { ...DEFAULTS[kind], ...(prefs[kind] || {}) };
 if (!Array.isArray(prefs.off)) prefs.off = [];
 
 const listeners = new Set();
@@ -46,7 +47,7 @@ ClientData.bind('tips', {
 	owner: () => Number(Session.AID) || 0,
 	read() {
 		const out = { pk: keyOut(prefs.pinKey), mid: bit(prefs.pinMiddle), out: bit(prefs.closeOutside), hint: bit(prefs.hint),
-			mm: prefs.mob.mode === 'full' ? 'f' : 'c', mf: bit(prefs.mob.follow), pm: prefs.map.mode === 'full' ? 'f' : 'c', pf: bit(prefs.map.follow), ic: prefs.item.compare };
+			mm: prefs.mob.mode === 'full' ? 'f' : 'c', mf: bit(prefs.mob.follow), pm: prefs.map.mode === 'full' ? 'f' : 'c', pf: bit(prefs.map.follow), sm: prefs.skill.mode === 'full' ? 'f' : 'c', sf: bit(prefs.skill.follow), sl: prefs.skill.lang === 'en' ? 'en' : 'pt', ic: prefs.item.compare };
 		for (const k of prefs.off) if (/^[a-z]+(\.[a-zA-Z0-9_-]+)+$/.test(k)) out[`o.${k}`] = '1';
 		return out;
 	},
@@ -59,6 +60,9 @@ ClientData.bind('tips', {
 		if (d.mf !== undefined) prefs.mob = { ...prefs.mob, follow: d.mf === '1' };
 		if (d.pm) prefs.map = { ...prefs.map, mode: d.pm === 'f' ? 'full' : 'compact' };
 		if (d.pf !== undefined) prefs.map = { ...prefs.map, follow: d.pf === '1' };
+		if (d.sm) prefs.skill = { ...prefs.skill, mode: d.sm === 'f' ? 'full' : 'compact' };
+		if (d.sf !== undefined) prefs.skill = { ...prefs.skill, follow: d.sf === '1' };
+		if (d.sl === 'en' || d.sl === 'pt') prefs.skill = { ...prefs.skill, lang: d.sl };
 		if (['always', 'shift', 'never'].includes(d.ic)) prefs.item = { ...prefs.item, compare: d.ic };
 		prefs.off = Object.keys(d).filter(k => k.startsWith('o.') && d[k] === '1').map(k => k.slice(2));
 		prefs.save?.();

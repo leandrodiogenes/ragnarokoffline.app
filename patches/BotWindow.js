@@ -33,6 +33,7 @@ import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
 
@@ -677,6 +678,7 @@ function drawDiag() {
 
 const skillName = id => DB.getSkillName(id) || SkillInfo[id]?.SkillName || `Habilidade #${id}`;
 function skillIcon(img, id) {
+	img.dataset.tipSkill = id; // tooltip de habilidade (#553) em todo ícone desta janela
 	const file = SkillInfo[id]?.Name;
 	if (file) Client.loadFile(`${DB.INTERFACE_PATH}item/${file}.bmp`, url => { if (url) img.src = url; });
 }
@@ -1641,6 +1643,7 @@ BotWindow.init = function () {
 	MobTooltip.delegate(root(), '.bw-mob[data-mob]', n => +n.dataset.mob, { foot: ['Clique: caçar ou ignorar'] });
 	MobTooltip.delegate(root(), '.bw-rule [data-mob]', n => +n.dataset.mob);
 	MapTooltip.delegate(root(), '.bw-map[data-map]', n => n.dataset.map || null);
+	SkillTooltip.delegate(root(), '[data-tip-skill]', n => +n.dataset.tipSkill);   // habilidades (#553)
 	this._host.style.left = `${prefs.x}px`;
 	this._host.style.top = `${prefs.y}px`;
 	this.draggable('.bw-titlebar');

@@ -7,7 +7,7 @@
 
 /* ---- Topo: chave, mapa, perfil ---- */
 #BotWindow .bw-top { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 10px 10px 0; }
-#BotWindow .bw-top > * { min-height: 46px; border-radius: 6px; background: var(--ui-tile); border: 1px solid var(--ui-line); padding: 6px 12px; }
+#BotWindow .bw-top > * { min-height: 46px; border-radius: 6px; background: var(--ui-card); border: 1px solid var(--ui-line); padding: 6px 12px; }
 #BotWindow .bw-box { display: flex; flex-direction: column; justify-content: center; }
 #BotWindow .bw-box small { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); }
 #BotWindow .bw-box b { font: bold calc(var(--ui-fs) + 1px) var(--ui-font); color: var(--ui-tx); }
@@ -31,12 +31,12 @@
 #BotWindow .bw-nav-title { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); text-align: center; letter-spacing: 1px; margin-bottom: 2px; }
 #BotWindow .bw-nav button{
 	display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; border-radius: var(--ui-r-md); cursor: pointer;
-	background: var(--ui-tile); border: 1px solid var(--ui-line); color: var(--ui-tx); text-align: left;
+	background: var(--ui-card); border: 1px solid var(--ui-line); color: var(--ui-tx); text-align: left;
 }
 #BotWindow .bw-nav button b { font: bold var(--ui-fs) var(--ui-font); }
 #BotWindow .bw-nav button small { font-size: calc(var(--ui-fs) - 3px); color: var(--ui-tx-2); }
 #BotWindow .bw-nav button:hover { border-color: var(--ui-ac); }
-#BotWindow .bw-nav button.on { background: var(--ui-sel); border-color: var(--ui-ac); }
+#BotWindow .bw-nav button.on { background: linear-gradient(var(--ui-sel), var(--ui-sel)) var(--ui-card); border-color: var(--ui-ac); }
 #BotWindow .bw-nav button.on small { color: var(--ui-tx); }
 #BotWindow .bw-nav button.soon b::after { content: ' · em breve'; font: calc(var(--ui-fs) - 3px) var(--ui-font); color: var(--ui-tx-3); }
 #BotWindow .bw-nav button.on.soon b::after { color: var(--ui-tx); }
@@ -45,7 +45,7 @@
 #BotWindow .bw-pane { display: none; flex-direction: column; gap: 8px; }
 #BotWindow .bw-pane.on { display: flex; }
 
-#BotWindow .bw-card { border-radius: 6px; background: var(--ui-tile); border: 1px solid var(--ui-line-2); padding: 10px 12px; }
+#BotWindow .bw-card { border-radius: 6px; background: var(--ui-card); border: 1px solid var(--ui-line-2); padding: 10px 12px; }
 #BotWindow .bw-card h4 { margin: 0 0 4px; font: bold var(--ui-fs) var(--ui-font); color: var(--ui-gold); }
 #BotWindow .bw-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
 #BotWindow .bw-card-head h4 { margin: 0; }
@@ -256,7 +256,7 @@
 /* ---- Status ao vivo + rodapé ---- */
 #BotWindow .bw-live {
 	flex: none; display: flex; align-items: center; gap: 8px; margin: 0 10px; padding: 7px 12px; border-radius: 6px;
-	background: var(--ui-tile); border: 1px solid var(--ui-line);
+	background: var(--ui-card); border: 1px solid var(--ui-line);
 }
 #BotWindow .bw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ui-tile-h); flex: none; }
 #BotWindow .bw-dot.on { background: var(--ui-ok); box-shadow: 0 0 6px var(--ui-ok); }

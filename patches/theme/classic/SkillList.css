@@ -1,0 +1,110 @@
+/*
+ * SkillList.css — Habilidades no tema (épico 38, #535), igual à prévia docs/tema/nativas.
+ * Marcadores: ver ClassicSkin.css. As abas eram rótulos verticais fora da janela; aqui viram pastas no topo (o jogo
+ * continua trocando de aba pelos mesmos rádios). Célula com habilidade no molde de slot; vazia tracejada; nível com − / +.
+ */
+$C #SkillListV2 { --ui-mod: #b59cff; }
+$C #SkillListV2 .titlebar[data-cs-tall] { box-shadow: inset 0 var(--ui-strip) 0 var(--ui-mod); }
+
+/* ---- abas (árvore) ---- */
+$C #SkillListV2 .contentbig { height: 424px !important; }
+$C #SkillListV2 .tabs { padding-top: 40px; }
+$C #SkillListV2 .tabs::before {
+	content: ""; position: absolute; left: 0; right: 0; top: 39px; border-top: 1px solid var(--ui-line); display: block;
+}
+$C #SkillListV2 .tab-label {
+	writing-mode: horizontal-tb !important; text-orientation: mixed !important;
+	position: absolute !important; top: 6px; margin: 0 !important; z-index: 1;
+	height: 34px; width: auto !important; min-width: 64px; padding: 0 14px; box-sizing: border-box;
+	display: flex; align-items: center; justify-content: center;
+	border: 1px solid var(--ui-line) !important; border-bottom: 0 !important;
+	border-radius: var(--ui-r-md) var(--ui-r-md) 0 0 !important;
+	background: color-mix(in srgb, var(--ui-tx) 6%, transparent) !important;
+	color: var(--ui-tx-2) !important; font: 400 var(--ui-fs) var(--ui-font); cursor: pointer;
+}
+$C #SkillListV2 .tab-label:hover { color: var(--ui-tx) !important; background: color-mix(in srgb, var(--ui-tx) 11%, transparent) !important; }
+/* posição de cada aba: o ClassicSkin.js mede a largura real (o nome da classe varia) e põe em --cs-left */
+$C #SkillListV2 .tab > .tab-label { left: var(--cs-left, 12px) !important; }
+/* nome da classe (data-cs-job, posto pelo jogo instalado) no lugar de 1st/2nd/3rd */
+$C #SkillListV2 :is(.tab-label, .tab-label-mini)[data-cs-job] { font-size: 0 !important; }
+$C #SkillListV2 :is(.tab-label, .tab-label-mini)[data-cs-job]::before { content: attr(data-cs-job); font-size: var(--ui-fs); }
+$C #SkillListV2 .tab-switch:checked + .tab-label {
+	width: auto !important; z-index: 3;
+	background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important;
+	color: var(--ui-tx) !important; font-weight: 600; box-shadow: 0 1px 0 var(--ui-bg);
+}
+$C #SkillListV2 .tab-switch:checked + .tab-label::after {
+	content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac);
+}
+$C #SkillListV2 .tab-content { top: 40px !important; border-top: 0 !important; height: 380px !important; }
+
+/* ---- abas (lista, "view skill info" desligado): o mesmo desenho, um pouco mais largo para caber os nomes ---- */
+$C #SkillListV2 .content:has(.tabs-mini) { width: 340px !important; }
+$C #SkillListV2 .tabs-mini { position: relative; height: 100%; padding-top: 40px; box-sizing: border-box; }
+$C #SkillListV2 .tabs-mini::before {
+	content: ""; position: absolute; left: -5px; right: -5px; top: 39px; border-top: 1px solid var(--ui-line); display: block;
+}
+$C #SkillListV2 .tab-mini > .tab-label-mini {
+	writing-mode: horizontal-tb !important; text-orientation: mixed !important;
+	position: absolute !important; top: 6px; left: var(--cs-left, 4px) !important; margin: 0 !important; z-index: 1;
+	height: 34px; width: auto !important; min-width: 48px; padding: 0 11px; box-sizing: border-box;
+	display: flex; align-items: center; justify-content: center;
+	border: 1px solid var(--ui-line) !important; border-bottom: 0 !important;
+	border-radius: var(--ui-r-md) var(--ui-r-md) 0 0 !important;
+	background: color-mix(in srgb, var(--ui-tx) 6%, transparent) !important;
+	color: var(--ui-tx-2) !important; font: 400 calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer;
+}
+$C #SkillListV2 .tab-mini > .tab-label-mini:hover { color: var(--ui-tx) !important; background: color-mix(in srgb, var(--ui-tx) 11%, transparent) !important; }
+$C #SkillListV2 .tab-switch-mini:checked + .tab-label-mini {
+	z-index: 3; background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important;
+	color: var(--ui-tx) !important; font-weight: 600; box-shadow: 0 1px 0 var(--ui-bg);
+}
+$C #SkillListV2 .tab-switch-mini:checked + .tab-label-mini::after {
+	content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac);
+}
+$C #SkillListV2 .tab-content-mini { top: 40px !important; bottom: 0 !important; left: 0 !important; right: 0 !important; width: auto !important; height: auto !important; background: var(--ui-bg); }
+$C #SkillListV2 .tab-content-mini table { width: 100%; }
+$C #SkillListV2 .tab-content-mini tr:hover td { background: var(--ui-tile-h); }
+$C #SkillListV2 .content :is(.name, .level, .consume) { color: var(--ui-tx) !important; }
+$C #SkillListV2 .content .consume { color: var(--ui-tx-2) !important; }
+
+/* ---- células da árvore ---- */
+$C #SkillListV2 .skillCol {
+	border: 1px dashed var(--ui-line-2) !important; border-radius: 7px !important;
+	width: 32px !important; height: 32px !important; margin: 13px 15px !important; box-sizing: border-box;
+}
+$C #SkillListV2 .skillCol:has(.skill) { border: 1px solid var(--ui-slot-line) !important; background: var(--ui-slot-bg); }
+$C #SkillListV2 .skillCol .skill { top: -14px; }
+$C #SkillListV2 .skillCol .name { color: var(--ui-tx) !important; font: 500 calc(var(--ui-fs) - 2px) var(--ui-font); }
+$C #SkillListV2 .disabled :is(.name, .icon, .skill) { opacity: .42; filter: grayscale(1); }
+$C #SkillListV2 .selectable { color: var(--ui-tx-2) !important; font: 600 calc(var(--ui-fs) - 2px) var(--ui-font); font-variant-numeric: tabular-nums; }
+$C #SkillListV2 .upgradable { background: var(--ui-sel) !important; border-color: var(--ui-ac-line) !important; }
+$C #SkillListV2 .needleSkill { background: color-mix(in srgb, var(--ui-bad) 22%, transparent) !important; }
+$C #SkillListV2 .counterSkill { color: var(--ui-tx) !important; -webkit-text-stroke: 0 !important; text-shadow: 0 0 2px var(--ui-bg), 0 0 2px var(--ui-bg); font-weight: 700; }
+
+/* nível: setas em bitmap viram − e + */
+$C #SkillListV2 :is(.currentDown, .currentUp) {
+	position: relative; width: 14px !important; height: 14px !important; margin: 0 2px;
+	background-image: none !important; background-color: var(--ui-tile) !important;
+	border: 1px solid var(--ui-line-2) !important; border-radius: 4px; box-sizing: border-box; cursor: pointer;
+}
+$C #SkillListV2 :is(.currentDown, .currentUp)::after {
+	position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px/1 var(--ui-font); color: var(--ui-tx-2);
+}
+$C #SkillListV2 .currentDown::after { content: "−"; }
+$C #SkillListV2 .currentUp::after { content: "+"; }
+$C #SkillListV2 :is(.currentDown, .currentUp):hover { border-color: var(--ui-ac-line) !important; }
+$C #SkillListV2 :is(.currentDown, .currentUp):hover::after { color: var(--ui-ac); }
+$C #SkillListV2 .levelup { background-color: transparent !important; }
+
+/* ---- rodapé: pontos à esquerda, botões do kit à direita ---- */
+$C #SkillListV2 .footer {
+	display: flex; align-items: center; gap: 8px; height: auto !important; min-height: 44px;
+	padding: 0 10px 0 12px; box-sizing: border-box;
+}
+$C #SkillListV2 .footer .text { margin: 0 auto 0 0 !important; padding: 0 !important; color: var(--ui-tx-2) !important; }
+$C #SkillListV2 .footer .btn[data-cl] {
+	position: relative !important; top: auto !important; right: auto !important;
+	width: auto !important; min-width: 74px; height: calc(var(--ui-h) - 4px) !important;
+}
+$C #SkillListV2 .footer .extend { right: 2px !important; bottom: 2px !important; }

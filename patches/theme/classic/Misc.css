@@ -1,0 +1,86 @@
+/*
+ * Misc.css — sob medida curto para Clã, Banco, Reputação, Navegação e Presença diária (épico 38). Ver ClassicSkin.css.
+ * Títulos que eram só desenho no bitmap ganham texto; abas viram pastas; o que era imagem com fundo branco vira kit.
+ */
+
+/* ---------- títulos que o bitmap desenhava ---------- */
+$C #Guild .titlebar[data-cs-tall]::before { content: "Clã"; flex: 1; order: -1; }
+$C #Guild .titlebar[data-cs-tall] > .left { flex: 0 0 auto; }
+
+/* ---------- Clã: abas de pasta (6 abas: a janela cresce para caber) ---------- */
+:host([data-classic]#Guild) { width: auto !important; }
+$C #Guild { width: 500px !important; }
+$C #Guild .tabs {
+	display: flex !important; gap: 2px; padding: 8px 10px 0 !important; height: auto !important;
+	background: none !important; border-bottom: 1px solid var(--ui-line) !important;
+}
+$C #Guild .tabs button {
+	position: relative; height: 32px !important; width: auto !important; padding: 0 11px !important; margin: 0 0 -1px !important;
+	border: 1px solid var(--ui-line) !important; border-bottom: 0 !important; border-radius: var(--ui-r-md) var(--ui-r-md) 0 0 !important;
+	background: color-mix(in srgb, var(--ui-tx) 6%, transparent) !important; background-image: none !important;
+	color: var(--ui-tx-2) !important; font: 400 calc(var(--ui-fs) - 2px) var(--ui-font) !important; white-space: nowrap; cursor: pointer;
+	min-width: 0 !important; max-width: none !important; flex: 0 0 auto; overflow: visible !important; text-overflow: clip !important;
+}
+$C #Guild .tabs button ui-text { overflow: visible !important; text-overflow: clip !important; max-width: none !important; width: auto !important; }
+$C #Guild .tabs button:hover { background: color-mix(in srgb, var(--ui-tx) 11%, transparent) !important; color: var(--ui-tx) !important; }
+$C #Guild .tabs button.active {
+	z-index: 1; background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important;
+	color: var(--ui-tx) !important; font-weight: 600 !important; box-shadow: 0 1px 0 var(--ui-bg);
+}
+$C #Guild .tabs button.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac); }
+$C #Guild .tabs button.denied { opacity: .45; }
+$C #Guild .tabs button :is(ui-text, *) { color: inherit !important; }
+
+/* ---------- Banco: campo e botões no kit (o jogo desenha "sem textura") ---------- */
+$C #Bank .container { background-image: none !important; }
+$C #Bank :is(.inbank, .onhand) { color: var(--ui-zeny) !important; font-weight: 600; }
+$C #Bank :is(.inbanktitle, .onhandtitle) { color: var(--ui-tx-2) !important; }
+$C #Bank input.depo { outline: 0 !important; border-radius: var(--ui-r-sm) !important; }
+$C #Bank .buttons {
+	background-image: none !important; background: var(--ui-btn-bg) !important; border: 1px solid var(--ui-line-2) !important;
+	border-radius: var(--ui-r-sm) !important; color: var(--ui-tx) !important; text-shadow: none !important;
+}
+$C #Bank .buttons:hover { background: var(--ui-btn-bg-h) !important; border-color: var(--ui-ac-line) !important; }
+$C #Bank .buttons { display: inline-grid !important; place-items: center; padding: 0 !important; }
+/* o rótulo estava desenhado no bitmap: vale o texto que o jogo já põe em cada botão (.name) */
+$C #Bank .buttons .name {
+	position: static !important; visibility: visible !important; opacity: 1 !important; display: block !important;
+	color: inherit !important; background: none !important; text-shadow: none !important; padding: 0 !important;
+	font: 600 calc(var(--ui-fs) - 3px)/1 var(--ui-font) !important; white-space: nowrap; border: 0 !important; box-shadow: none !important;
+}
+$C #Bank :is(.deposit, .withdraw) { font-weight: 600; }
+$C #Bank .deposit { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; color: var(--ui-on-ac) !important; }
+
+/* ---------- Reputação: cartões e barras ---------- */
+$C #Reputation .rep_group_wrapper {
+	background-image: none !important; background: var(--ui-tile) !important;
+	border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r-md);
+}
+$C #Reputation .rep_group_wrapper * { border-color: var(--ui-line) !important; }
+$C #Reputation [class*="gauge"], $C #Reputation [class*="bar"] { background-image: none; }
+$C #Reputation [class*="gauge_bg"], $C #Reputation [class*="bar_bg"] { background: var(--ui-well) !important; border-radius: 4px; }
+$C #Reputation .select-arrow::after, $C #Reputation :is(.page_prev, .page_next)::after { font-size: 13px; }
+
+/* ---------- Navegação ---------- */
+$C #Navigation :is(.left, .center, .right)[data-background*="titlebar"] { background: var(--ui-title-bg) !important; }
+$C #Navigation .search-type-frame { background-image: none !important; background: var(--ui-field) !important; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-sm); }
+$C #Navigation .search-button {
+	background-image: none !important; background: var(--ui-btn-bg) !important; border: 1px solid var(--ui-line-2) !important;
+	border-radius: var(--ui-r-sm); color: var(--ui-tx-2); position: relative;
+}
+$C #Navigation .search-button::before { height: auto; visibility: visible; overflow: visible; padding: 0; display: block; /* desfaz a cópia invisível do rótulo ([data-cl]::before) */
+	content: ""; position: absolute; inset: 0; background-color: currentColor;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2211%22 cy=%2211%22 r=%226%22/%3E%3Cpath d=%22M20 20l-4.5-4.5%22/%3E%3C/svg%3E") center / 13px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2211%22 cy=%2211%22 r=%226%22/%3E%3Cpath d=%22M20 20l-4.5-4.5%22/%3E%3C/svg%3E") center / 13px no-repeat;
+}
+$C #Navigation :is(.share-result, .find-result).disabled { opacity: .45; }
+
+/* ---------- Presença diária ---------- */
+$C #CheckAttendance .titlebar { background-image: none !important; background: var(--ui-bg) !important; border-bottom: 0 !important; }
+$C #CheckAttendance .close-container-btn { min-width: 90px; }
+
+/* ---------- Teclas de atalho (macros): a lista (240px) já não cabia no painel (230px) e o rodapé cobria a última ---------- */
+:host([data-classic]#ShortCuts) .ui-component-root > div { height: auto !important; }
+:host([data-classic]#ShortCuts) .panel { height: auto !important; padding-bottom: 36px; }
+
+/* ---------- Criar sala de chat: o campo "Sign" já passava da borda; com "Cancelar" a janela cresce até caber ---------- */
+:host([data-classic]#ChatRoomCreate) .ui-component-root > div { width: auto !important; min-width: max-content; padding-right: 10px; box-sizing: border-box; }

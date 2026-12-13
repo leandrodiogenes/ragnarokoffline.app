@@ -1,0 +1,199 @@
+/*
+ * BasicInfo.css — Basic Information no tema (épico 38, #532), igual à prévia docs/tema/nativas.
+ * Marcadores: ver ClassicSkin.css. O jogo posiciona tudo por coordenada numa caixa de 220x150; aqui a janela vira um
+ * cartão em fluxo (grade): título com o nome e a classe, HP/SP/AP com o número ao lado, Base/Classe, peso e zeny, e o
+ * menu dentro do mesmo cartão, 5 botões por linha, sem rolagem. O JS do jogo continua mexendo nos mesmos elementos.
+ * Número com ponto e HP vermelho: ClassicSkin.js (formatNumbers; bitmap gzered → data-cs-bm).
+ */
+$C { width: 262px !important; height: auto !important; }
+$C #BasicInfoV5 {
+	--ui-mod: #6aa7ff;
+	position: relative !important; width: 262px !important; height: auto !important;
+	display: flex; flex-direction: column;
+	background-image: none !important; background-color: var(--ui-bg) !important;
+	border: 1px solid var(--ui-win-line) !important; border-radius: var(--ui-r-lg);
+	box-shadow: var(--ui-shadow);
+	font: 400 var(--ui-fs)/1.35 var(--ui-font) !important; color: var(--ui-tx) !important;
+}
+/* faixa da cor do módulo (como a .ui-win) */
+$C #BasicInfoV5::before {
+	content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--ui-strip); z-index: 3;
+	background: var(--ui-mod); border-radius: var(--ui-r-lg) var(--ui-r-lg) 0 0; pointer-events: none;
+}
+
+/* botões de sistema: só o minimizar, no canto do título */
+$C #BasicInfoV5 .topbar .left { display: none !important; }
+$C #BasicInfoV5 .topbar .right { top: 7px !important; right: 6px !important; width: 26px !important; height: 26px !important; z-index: 2; }
+$C #BasicInfoV5 .topbar .right::after { font-size: 15px; }
+
+/* corpo grande em grade */
+$C #BasicInfoV5 .large {
+	position: static !important;
+	display: grid; grid-template-columns: 22px 70px 16px 104px; align-items: center; /* 262 de largura: trilho do HP = 70+8+16 = 94px */
+	column-gap: 8px; row-gap: 5px; padding: 0 12px 10px;
+}
+$C #BasicInfoV5.small .large { display: none !important; }
+$C #BasicInfoV5 .large > * {
+	position: static !important; top: auto !important; left: auto !important; right: auto !important;
+	width: auto !important; margin: 0 !important; text-shadow: none !important;
+}
+$C #BasicInfoV5 .large .title { display: none !important; }
+/* título: nome + classe */
+$C #BasicInfoV5 .large .name {
+	grid-row: 1; grid-column: 1 / -1;
+	margin: 0 -12px 4px !important; padding: 0 40px 0 12px; min-height: calc(var(--ui-h) + 8px);
+	display: flex; align-items: center;
+	background: var(--ui-title-bg); border-bottom: 1px solid var(--ui-line);
+	border-radius: calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px) 0 0;
+	font: var(--ui-title-font); color: var(--ui-title-tx) !important; cursor: move;
+}
+$C #BasicInfoV5 .large .job {
+	grid-row: 1; grid-column: 2 / -1; justify-self: end; align-self: center; z-index: 1;
+	margin: -4px 40px 0 0 !important; font: 400 var(--ui-fs) var(--ui-font); color: var(--ui-tx-3) !important;
+	pointer-events: none;
+}
+/* HP / SP / AP: rótulo, barra, número */
+$C #BasicInfoV5 .large :is(.hp_title, .sp_title, .ap_title) { grid-column: 1; color: var(--ui-tx-2) !important; font-size: calc(var(--ui-fs) - 2px); font-weight: 600; }
+$C #BasicInfoV5 .large .hp_title { grid-row: 2; } $C #BasicInfoV5 .large .sp_title { grid-row: 3; } $C #BasicInfoV5 .large .ap_title { grid-row: 4; }
+$C #BasicInfoV5 .large :is(.hp_bar, .sp_bar, .ap_bar) {
+	grid-column: 2 / -1; position: relative !important; height: 16px !important;
+	background: none !important; border: 0 !important; border-radius: 0 !important;
+}
+$C #BasicInfoV5 .large .hp_bar { grid-row: 2; } $C #BasicInfoV5 .large .sp_bar { grid-row: 3; } $C #BasicInfoV5 .large .ap_bar { grid-row: 4; }
+$C #BasicInfoV5 .large :is(.hp_bar, .sp_bar, .ap_bar)::before {
+	content: ""; position: absolute; left: 0; width: 94px; top: 50%; height: 8px; margin-top: -4px;
+	border-radius: 4px; background: var(--ui-well); box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+$C #BasicInfoV5 .large :is(.hp_bar, .sp_bar, .ap_bar) > div { float: none !important; }
+$C #BasicInfoV5 .large :is(.hp_bar_left, .hp_bar_right, .sp_bar_left, .sp_bar_right, .ap_bar_left, .ap_bar_right) { display: none !important; }
+$C #BasicInfoV5 .large :is(.hp_bar_middle, .sp_bar_middle, .ap_bar_middle) {
+	position: absolute !important; left: 0; top: 50%; height: 8px !important; margin-top: -4px;
+	transform: scaleX(.7402); transform-origin: left center; /* o jogo dá 127px para 100%; o trilho tem 94px */
+	border-radius: 4px;
+	background-image: none !important; background-color: var(--cs-bar) !important;
+}
+$C #BasicInfoV5 .large .hp_bar { --cs-bar: var(--ui-hp); }
+$C #BasicInfoV5 .large .sp_bar { --cs-bar: var(--ui-sp); }
+$C #BasicInfoV5 .large .ap_bar { --cs-bar: var(--ui-warn); }
+$C #BasicInfoV5 .large [data-cs-bm^="gzered"] { --cs-bar: var(--ui-bad); }
+$C #BasicInfoV5 .large :is(.hp_bar_perc, .sp_bar_perc, .ap_bar_perc) {
+	position: absolute !important; top: 0 !important; right: 0; left: auto !important; width: 104px !important; height: 16px !important;
+	text-align: right !important; line-height: 16px; white-space: nowrap;
+	color: var(--ui-tx) !important; font-size: calc(var(--ui-fs) - 2px); font-weight: 400; font-variant-numeric: tabular-nums;
+}
+$C #BasicInfoV5 .large :is(.hp_perc, .sp_perc, .ap_perc) { display: none !important; }
+/* Base e Classe */
+$C #BasicInfoV5 .large :is(.blvl, .jlvl) { grid-column: 1 / 3; color: var(--ui-tx-2) !important; font-size: 0 !important; white-space: nowrap; cursor: default; }
+/* "Base Lv. 263" vira "Base 263 2,4%" (o texto do jogo some com font-size 0; rótulo e percentual são nossos) */
+$C #BasicInfoV5 .large :is(.blvl, .jlvl)::before { font-size: calc(var(--ui-fs) - 1px); margin-right: 4px; }
+$C #BasicInfoV5 .large .blvl::before { content: "Base"; }
+$C #BasicInfoV5 .large .jlvl::before { content: "Classe"; }
+$C #BasicInfoV5 .large :is(.blvl_value, .jlvl_value) { font-size: calc(var(--ui-fs) - 1px); }
+#BasicInfoV5 .cs-pct { display: none; }
+$C #BasicInfoV5 .cs-pct { display: inline; margin-left: 6px; font-size: calc(var(--ui-fs) - 2px); color: var(--ui-tx-3); font-variant-numeric: tabular-nums; }
+$C #BasicInfoV5 .large :is(.bexp, .jexp) { cursor: default; }
+/* dica da EXP (aparece na hora; a do navegador demorava) */
+#BasicInfoV5 .cs-tip { display: none; }
+$C #BasicInfoV5 .cs-tip:not([hidden]) {
+	display: block; position: absolute; left: 8px; right: 8px; z-index: 5; pointer-events: none;
+	padding: 6px 9px; background: var(--ui-menu-bg); color: var(--ui-tx); border: 1px solid var(--ui-line-2);
+	border-radius: var(--ui-r-sm); box-shadow: var(--ui-shadow-sm); font: 400 calc(var(--ui-fs) - 1px)/1.35 var(--ui-font);
+	font-variant-numeric: tabular-nums;
+}
+$C #BasicInfoV5 .large .blvl { grid-row: 5; margin-top: 4px !important; } $C #BasicInfoV5 .large .jlvl { grid-row: 6; }
+$C #BasicInfoV5 .large :is(.blvl_value, .jlvl_value) { color: var(--ui-tx) !important; font-weight: 600; }
+$C #BasicInfoV5 .large :is(.bexp, .jexp) {
+	grid-column: 3 / -1; position: relative !important; height: 8px !important;
+	background: var(--ui-well) !important; border: 0 !important; border-radius: 4px; overflow: hidden;
+	box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+$C #BasicInfoV5 .large .bexp { grid-row: 5; margin-top: 4px !important; } $C #BasicInfoV5 .large .jexp { grid-row: 6; }
+$C #BasicInfoV5 .large :is(.bexp, .jexp) div { height: 8px !important; border-radius: 4px; }
+$C #BasicInfoV5 .large .bexp div { background-color: var(--ui-exp) !important; }
+$C #BasicInfoV5 .large .jexp div { background-color: var(--ui-info) !important; }
+/* peso e zeny */
+$C #BasicInfoV5 .large .extra {
+	grid-row: 7; grid-column: 1 / -1; display: grid; grid-template-columns: max-content 1fr; align-items: baseline; column-gap: 4px; row-gap: 2px; margin-top: 4px !important;
+	padding: 0 !important; text-align: left !important; overflow: visible !important;
+	color: var(--ui-tx-2) !important; font-size: calc(var(--ui-fs) - 1px); font-weight: 400;
+}
+/* peso numa linha, zeny na outra: cabe qualquer quantidade de dígitos */
+$C #BasicInfoV5 .large .extra .weight { grid-column: 1 / -1; }
+$C #BasicInfoV5 .large .extra .zeny_value { justify-self: start; }
+$C #BasicInfoV5 :is(.weight_value, .weight_total, .zeny_value) { font-weight: 600; font-variant-numeric: tabular-nums; }
+$C #BasicInfoV5 :is(.weight_value, .weight_total) { color: var(--ui-tx) !important; }
+$C #BasicInfoV5 .weight[style*="red"], $C #BasicInfoV5 .weight[style*="red"] * { color: var(--ui-bad) !important; }
+$C #BasicInfoV5 .zeny_value { color: var(--ui-zeny) !important; }
+
+/* corpo pequeno (minimizado) */
+$C #BasicInfoV5 .small { position: relative !important; height: 78px; }
+$C #BasicInfoV5 .small .line1 { color: var(--ui-title-tx) !important; text-shadow: none !important; font-weight: 600; }
+$C #BasicInfoV5 .small .info-container { background: transparent !important; }
+
+/* menu: cabeçalho "Menu" com a seta (os dois botões do jogo) e os botões em grade */
+$C #BasicInfoV5 .bt_menu {
+	position: relative !important; top: auto !important; left: auto !important;
+	width: auto !important; height: 24px !important; margin: 0 12px;
+	background-image: none !important; background-color: transparent !important;
+	border: 0 !important; border-top: 1px solid var(--ui-line) !important; border-radius: 0;
+	cursor: pointer;
+}
+$C #BasicInfoV5 .bt_menu::before {
+	content: "Menu"; position: absolute; left: 0; top: 0; line-height: 24px;
+	font: 400 calc(var(--ui-fs) - 2px)/24px var(--ui-font); color: var(--ui-tx-3);
+}
+$C #BasicInfoV5 .bt_menu::after {
+	content: ""; position: absolute; right: 8px; top: 8px; width: 6px; height: 6px;
+	border: solid var(--ui-tx-3); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+$C #BasicInfoV5 .btn_close::after { top: 11px; transform: rotate(-135deg); }
+$C #BasicInfoV5 .bt_menu:hover::after { border-color: var(--ui-ac); }
+$C #BasicInfoV5 .bt_menu:hover::before { color: var(--ui-tx); }
+$C #BasicInfoV5 .buttons {
+	position: static !important; top: auto !important; width: auto !important; height: auto !important;
+	overflow: visible !important; padding: 0 12px 12px !important;
+	display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px;
+	background: none !important; border: 0 !important;
+}
+$C #BasicInfoV5 .buttons > .ro-custom-scrollbar, $C #BasicInfoV5 .buttons > .clear { display: none !important; }
+$C #BasicInfoV5 .buttons > div[id] {
+	float: none !important; width: auto !important; height: 34px !important; margin: 0 !important;
+	position: relative; box-sizing: border-box;
+	background-image: none !important; background: var(--ui-btn-bg) !important;
+	border: 1px solid var(--ui-line-2) !important; border-radius: var(--ui-r-md); color: var(--ui-tx-2);
+	cursor: pointer;
+}
+$C #BasicInfoV5 .buttons > div[id]::before {
+	content: ""; position: absolute; inset: 7px; background-color: currentColor;
+	-webkit-mask: var(--cs-ico) center / 18px 18px no-repeat; mask: var(--cs-ico) center / 18px 18px no-repeat;
+}
+$C #BasicInfoV5 .buttons > div[id]:hover { color: var(--ui-tx); background: var(--ui-btn-bg-h) !important; border-color: var(--ui-ac-line) !important; }
+$C #BasicInfoV5 .buttons .btn_overlay { background-image: none !important; position: absolute; inset: 0; }
+$C #BasicInfoV5 .buttons .btn_overlay::after {
+	content: ""; position: absolute; top: 4px; right: 6px; width: 7px; height: 7px; border-radius: 50%;
+	background: var(--ui-bad); box-shadow: 0 0 0 2px var(--ui-bg);
+}
+$C #BasicInfoV5 .menu_tip { font: 600 calc(var(--ui-fs) - 2px) var(--ui-font) !important; padding: 4px 8px !important; }
+
+/* ícones do menu (máscara: a cor é a do texto do botão) */
+$C #BasicInfoV5 .buttons > #info { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%224%22/%3E%3Cpath d=%22M4 21c1-5 5-7 8-7s7 2 8 7%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #equip { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #item { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%225%22 y=%227%22 width=%2214%22 height=%2213%22 rx=%223%22/%3E%3Cpath d=%22M9 7V5h6v2%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #skill { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M13 2L4 14h7l-1 8 9-12h-7z%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #party { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%229%22 cy=%229%22 r=%223%22/%3E%3Ccircle cx=%2217%22 cy=%2210%22 r=%222.5%22/%3E%3Cpath d=%22M3 20c.5-4 3-6 6-6s5.5 2 6 6M15 15c3 0 5 2 6 5%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #guild { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M5 3v18M5 4h12l-2 4 2 4H5%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #battle { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M5 19L19 5M15 5h4v4M5 5l14 14M9 19H5v-4%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #quest { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M6 3h9l3 3v15H6z%22/%3E%3Cpath d=%22M9 10h6M9 14h6%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #map { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z%22/%3E%3Cpath d=%22M9 4v14M15 6v14%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #navigation { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%229%22/%3E%3Cpath d=%22M15.5 8.5l-2 5-5 2 2-5z%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #option { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%223%22/%3E%3Cpath d=%22M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #bank { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #replay { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%229%22/%3E%3Cpath d=%22M10 8l6 4-6 4z%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #mail { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%223%22 y=%226%22 width=%2218%22 height=%2213%22 rx=%222%22/%3E%3Cpath d=%22M3 8l9 6 9-6%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #achievment { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M8 4h8v5a4 4 0 0 1-8 0z%22/%3E%3Cpath d=%22M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #tipbox { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #shortcut { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%223%22 y=%227%22 width=%2218%22 height=%2211%22 rx=%222%22/%3E%3Cpath d=%22M7 11h1M11 11h1M15 11h2M7 14h10%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #companion { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%228%22 cy=%228%22 r=%223%22/%3E%3Cpath d=%22M2 19c.5-4 3-6 6-6s5.5 2 6 6%22/%3E%3Cpath d=%22M17 7l1 2 2 .3-1.5 1.4.4 2.1-1.9-1-1.9 1 .4-2.1L14 9.3l2-.3z%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #attendance { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%224%22 y=%225%22 width=%2216%22 height=%2215%22 rx=%222%22/%3E%3Cpath d=%22M4 10h16M9 3v4M15 3v4M9 15l2 2 4-4%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #agency { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2211%22 cy=%2211%22 r=%226%22/%3E%3Cpath d=%22M20 20l-4.5-4.5%22/%3E%3C/svg%3E"); }
+$C #BasicInfoV5 .buttons > #repute { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z%22/%3E%3C/svg%3E"); }

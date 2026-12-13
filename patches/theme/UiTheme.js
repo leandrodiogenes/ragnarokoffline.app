@@ -9,14 +9,17 @@
  * - Quem desenha com cor no JS/canvas: UiTheme.on(fn) para redesenhar e UiTheme.color('--ui-ac') para ler.
  * - Tooltip/aviso com a opção "Sempre escuros": UiTheme.surface(host) põe o tema certo no host.
  * - Chat com tema próprio (opção "Chat"): UiTheme.chatSurface(host) em cada host do chat.
+ * - Janelas clássicas do jogo (opção "Janelas clássicas", épico 38): o GUIComponent chama UiTheme.classic(componente);
+ *   a pele mora no ClassicSkin.js/.css e só vale com data-classic no host.
  *
  * Não importa janela nenhuma (é importado pelo GUIComponent). Guia: UI-PADROES.md → "Tema e kit".
  */
 import TOKENS from './UiTokens.css?raw';
 import KIT from './UiKit.css?raw';
 import Preferences from 'Core/Preferences.js';
+import { attach as classicAttach, watchClient as classicWatchClient } from './ClassicSkin.js';
 
-export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', accent: 'theme' };
+export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', accent: 'theme', classic: 'theme' };
 export const OPTIONS = {
 	theme: [['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Seguir o Windows']],
 	ident: [['none', 'Mesma para todos'], ['strip', 'Faixa no título'], ['accent', 'Destaque da janela']],
@@ -28,6 +31,7 @@ export const OPTIONS = {
 	chat: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro']],
 	accent: [['theme', 'Do tema'], ['gold', 'Dourado'], ['blue', 'Azul'], ['green', 'Verde'], ['teal', 'Turquesa'],
 		['purple', 'Roxo'], ['pink', 'Rosa'], ['red', 'Vermelho'], ['orange', 'Laranja']],
+	classic: [['theme', 'Do tema'], ['game', 'Originais do jogo']],
 };
 
 const prefs = Preferences.get('UiTheme', { ...DEFAULTS, migrated: false }, 1.0);
@@ -73,6 +77,7 @@ function apply() {
 	html.style.setProperty('--ui-fs', `${Number(o.fs) || 13}px`);
 	document.querySelectorAll('[data-ui-surface]').forEach(paintSurface);
 	for (const host of chatHosts) paintChat(host);
+	for (const host of classicHosts) paintClassic(host);
 	for (const fn of listeners) { try { fn(state()); } catch (e) { console.error('[UiTheme]', e); } }
 }
 
@@ -86,6 +91,14 @@ const chatHosts = new Set();
 function chatTheme(o = current()) { return o.chat === 'dark' || o.chat === 'light' ? o.chat : resolved(o); }
 // Host fora da tela (aba destacada fechada) continua na lista: ao voltar já está no tema certo. São poucos.
 function paintChat(host) { host.setAttribute('data-ui-theme', chatTheme()); }
+
+// Janelas clássicas do jogo com a pele do tema (épico 38): data-classic="dark|light" liga a pele; sem ele, original.
+const classicHosts = new Set();
+function paintClassic(host) {
+	const o = current();
+	if (o.classic === 'theme') host.setAttribute('data-classic', resolved(o)); else host.removeAttribute('data-classic');
+	if (o.sb === 'theme') host.setAttribute('data-cs-sb', ''); else host.removeAttribute('data-cs-sb');
+}
 
 function state() { return { ...current(), resolved: resolved(), chatResolved: chatTheme() }; }
 
@@ -161,6 +174,44 @@ const UiTheme = {
 		host.setAttribute('data-ui-theme', chatTheme());
 		return host;
 	},
+	/**
+	 * Janela clássica do jogo (chamado pelo GUIComponent depois de montar cada janela): se for clássica, ganha a pele do
+	 * tema (ClassicSkin) e passa a seguir a opção "Janelas clássicas". Devolve true se ganhou.
+	 */
+	classic(comp) {
+		try {
+			return classicAttach({ name: comp?.name, host: comp?._host, shadow: comp?._shadow, container: comp?._container },
+				host => { classicHosts.add(host); paintClassic(host); });
+		} catch (e) { console.error('[UiTheme] pele clássica', comp?.name, e); return false; }
+	},
+	/** O GUIComponent passa o Client quando carrega: a pele anota o nome do arquivo de cada imagem do jogo (data-cs-bm). */
+	watchClient(Client) { try { classicWatchClient(Client); } catch (e) { console.error('[UiTheme] watchClient', e); } },
+	/**
+	 * Campo de busca do kit (o único: lupa, campo e "×" dentro de label.ui-search). Recebe o <input> já criado (com
+	 * placeholder e listeners) e devolve o label para pôr no lugar dele; se o input já estiver na página, troca sozinho.
+	 * O "×" limpa e dispara 'input', então quem já ouve o input não muda nada. Guia: UI-PADROES.md → "Campo de busca".
+	 */
+	search(input) {
+		if (!input || input.parentElement?.classList.contains('ui-search')) return input?.parentElement || input;
+		const box = document.createElement('label');
+		box.className = 'ui-search';
+		box.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+			+ '<path d="M11 11l4 4" stroke="currentColor" stroke-width="1.6"/></svg>';
+		const clr = document.createElement('button');
+		clr.type = 'button'; clr.className = 'clr'; clr.title = 'Limpar'; clr.textContent = '×';
+		const sync = () => { clr.style.visibility = input.value ? '' : 'hidden'; };
+		clr.addEventListener('click', e => {
+			e.preventDefault();
+			input.value = '';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			input.focus();
+		});
+		input.addEventListener('input', sync);
+		input.parentNode?.replaceChild(box, input);
+		box.append(input, clr);
+		sync();
+		return box;
+	},
 	/** Host de tooltip/aviso/menu: segue a opção "Tooltips e avisos" (sempre escuros ou o tema). */
 	surface(host) {
 		if (!host) return host;
@@ -171,6 +222,9 @@ const UiTheme = {
 };
 
 media?.addEventListener?.('change', () => { if (current().theme === 'auto') apply(); });
+// Janelas clássicas (épico 38): registra o nome de cada imagem do jogo o quanto antes. O GUIComponent também chama
+// watchClient ao carregar as dependências, mas algumas janelas (Quests) carregam imagens antes disso.
+import('Core/Client.js').then(m => classicWatchClient(m.default)).catch(() => { /* sem Client (página de teste) */ });
 apply();
 globalThis.__uiTheme = UiTheme;
 

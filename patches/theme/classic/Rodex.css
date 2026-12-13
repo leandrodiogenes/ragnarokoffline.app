@@ -1,0 +1,175 @@
+/*
+ * Rodex.css — Correio (lista, ler, escrever) no tema (épico 38). Marcadores: ver ClassicSkin.css.
+ * O jogo desenhava a janela como um bitmap de fundo (com o logo RoDEX) e punha tudo por coordenada em cima.
+ * Aqui o bitmap sai e a janela vira coluna em fluxo: título do kit, ações, busca, abas, lista e rodapé.
+ */
+$C { --cs-ico-refresh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7%22/%3E%3C/svg%3E"); --cs-ico-write: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M4 20h4L19 9l-4-4L4 16z%22/%3E%3Cpath d=%22M14 6l4 4%22/%3E%3C/svg%3E"); --cs-ico-prev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M15 5l-7 7 7 7%22/%3E%3C/svg%3E"); --cs-ico-next: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M9 5l7 7-7 7%22/%3E%3C/svg%3E"); --cs-ico-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2211%22 cy=%2211%22 r=%226%22/%3E%3Cpath d=%22M20 20l-4.5-4.5%22/%3E%3C/svg%3E"); }
+:host([data-classic]#Rodex) { width: 360px !important; height: auto !important; }
+$C #Rodex { --ui-mod: #6aa7ff; position: relative !important; width: 360px !important; height: auto !important; }
+$C #Rodex > .body {
+	position: relative !important; width: auto !important; height: auto !important;
+	display: flex; flex-direction: column; background-image: none !important;
+	border-radius: var(--ui-r-lg); font: 400 var(--ui-fs)/1.35 var(--ui-font);
+}
+$C #Rodex > .body > * { float: none !important; width: auto !important; }
+$C #Rodex .titlebar { box-shadow: inset 0 var(--ui-strip) 0 var(--ui-mod); }
+$C :is(#Rodex, #ReadRodex, #WriteRodex) .titlebar {
+	display: flex !important; align-items: center; gap: 8px; width: auto !important; height: auto !important;
+	min-height: calc(var(--ui-h) + 4px); padding: 0 4px 0 12px !important; margin: 0 !important; font: var(--ui-title-font) !important;
+}
+$C :is(#Rodex, #ReadRodex, #WriteRodex) .titlebar > .right { float: none !important; display: flex; margin: 0 !important; }
+$C :is(#Rodex, #ReadRodex, #WriteRodex) .titlebar [data-cs-sys] { width: 26px !important; height: 26px !important; }
+$C :is(#Rodex, #ReadRodex, #WriteRodex) .titlebar [data-cs-sys="close"]::after { font-size: 20px; }
+$C #Rodex .titlebar::before { content: "Correio"; flex: 1; }
+
+/* ações: Atualizar e Escrever como botões de ícone (o texto do jogo vira dica no hover) */
+$C #Rodex .iconbar { position: absolute !important; top: 7px; right: 38px; width: auto !important; height: auto !important; display: flex; gap: 4px; z-index: 2; }
+$C #Rodex .iconbar button {
+	position: relative !important; top: auto !important; right: auto !important;
+	width: 28px !important; height: 28px !important; padding: 0 !important;
+	background-image: none !important; background: transparent !important; border: 0 !important; border-radius: 6px !important; color: var(--ui-tx-2) !important;
+}
+$C #Rodex .iconbar button::after { content: none !important; }
+$C #Rodex .iconbar button::before { height: auto; visibility: visible; overflow: visible; padding: 0; display: block; /* desfaz a cópia invisível do rótulo ([data-cl]::before) */
+	content: ""; position: absolute; inset: 6px; background-color: currentColor;
+	-webkit-mask: var(--cs-ico) center / 16px no-repeat; mask: var(--cs-ico) center / 16px no-repeat;
+}
+$C #Rodex .iconbar .refresh { --cs-ico: var(--cs-ico-refresh); }
+$C #Rodex .iconbar .write { --cs-ico: var(--cs-ico-write); color: var(--ui-ac) !important; }
+$C #Rodex .iconbar button:hover { background: var(--ui-tile-h) !important; color: var(--ui-tx) !important; }
+$C #Rodex .iconbar button span { top: 30px !important; left: 50% !important; transform: translateX(-50%); position: absolute !important; }
+
+/* busca */
+$C #Rodex .searchbar {
+	position: relative !important; width: auto !important; height: auto !important;
+	display: flex; align-items: center; gap: 6px; padding: 10px 12px 6px;
+}
+$C #Rodex .searchbar > * { position: static !important; width: auto !important; height: auto !important; }
+$C #Rodex .searchbar :is(.search-title, .search-sender) { position: relative !important; width: 16px !important; height: 16px !important; flex: none; margin: 0 !important; }
+$C #Rodex .searchbar > * { margin-top: 0 !important; margin-bottom: 0 !important; top: auto !important; left: auto !important; right: auto !important; }
+$C #Rodex .searchbar .search-text { color: var(--ui-tx-2) !important; margin-right: 6px; white-space: nowrap; }
+$C #Rodex .searchbar .search { flex: 1; min-width: 0; height: calc(var(--ui-h) - 4px) !important; padding: 0 8px !important; border-radius: var(--ui-r-md) !important; }
+$C #Rodex .searchbar .search-btn {
+	position: relative !important; width: calc(var(--ui-h) - 4px) !important; height: calc(var(--ui-h) - 4px) !important; flex: none;
+	background-image: none !important; background: var(--ui-btn-bg) !important; border: 1px solid var(--ui-line-2) !important; border-radius: var(--ui-r-md) !important; color: var(--ui-tx-2) !important;
+}
+$C #Rodex .searchbar .search-btn::after { content: none !important; }
+$C #Rodex .searchbar .search-btn::before { height: auto; visibility: visible; overflow: visible; padding: 0; display: block; /* desfaz a cópia invisível do rótulo ([data-cl]::before) */
+	content: ""; position: absolute; inset: 0; background-color: currentColor;
+	-webkit-mask: var(--cs-ico-search) center / 15px no-repeat; mask: var(--cs-ico-search) center / 15px no-repeat;
+}
+
+/* abas */
+$C #Rodex .navbar { position: relative !important; width: auto !important; height: auto !important; padding: 4px 12px 0; border-bottom: 1px solid var(--ui-line); }
+$C #Rodex .navbar .nav { display: flex; gap: 2px; height: auto !important; letter-spacing: 0 !important; color: var(--ui-tx-2) !important; }
+$C #Rodex .navbar .nav-item {
+	float: none !important; width: auto !important; height: 32px !important; position: relative;
+	padding: 0 12px; margin-bottom: -1px;
+	border: 1px solid var(--ui-line) !important; border-bottom: 0 !important; border-radius: var(--ui-r-md) var(--ui-r-md) 0 0;
+	background: color-mix(in srgb, var(--ui-tx) 6%, transparent); color: var(--ui-tx-2) !important; font-weight: 400 !important; cursor: pointer;
+}
+$C #Rodex .navbar .nav-item:hover { background: color-mix(in srgb, var(--ui-tx) 11%, transparent); color: var(--ui-tx) !important; }
+$C #Rodex .navbar .nav-item.active {
+	z-index: 1; background: var(--ui-bg); border-color: var(--ui-line-2) !important; color: var(--ui-tx) !important;
+	font-weight: 600 !important; box-shadow: 0 1px 0 var(--ui-bg);
+}
+$C #Rodex .navbar .nav-item.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac); }
+
+/* lista */
+$C #Rodex .rodex-list { position: relative !important; width: auto !important; height: 300px !important; overflow-y: auto; padding: 6px 8px; box-sizing: border-box; }
+$C #Rodex .mail-item {
+	float: none !important; width: auto !important; height: 46px !important;
+	display: grid; grid-template-columns: 26px 30px 1fr 30px 56px; align-items: center; gap: 4px;
+	padding: 0 6px; margin-bottom: 4px; box-sizing: border-box;
+	background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: var(--ui-r-md);
+}
+$C #Rodex .mail-item:hover { background: var(--ui-tile-h); }
+$C #Rodex .mail-item > * { float: none !important; width: auto !important; height: 100% !important; }
+$C #Rodex .mail-checkbox { width: 16px !important; height: 16px !important; justify-self: center; }
+$L #Rodex :is(.mail-image, .mail-content) { mix-blend-mode: multiply; }
+$C #Rodex .mail-text { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+$C #Rodex .mail-text :is(.title, .sender) { height: auto !important; float: none !important; white-space: nowrap; overflow: hidden; }
+$C #Rodex .mail-text .title .text { color: var(--ui-tx) !important; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+$C #Rodex .mail-text .title .text.deleted { color: var(--ui-tx-3) !important; }
+$C #Rodex .mail-text .sender .text { color: var(--ui-tx-2) !important; font-weight: 400 !important; font-size: calc(var(--ui-fs) - 1px); }
+$C #Rodex .expire-days { color: var(--ui-warn) !important; font-size: calc(var(--ui-fs) - 2px); font-weight: 600 !important; }
+$C #Rodex .mail-text .text span { font: 600 calc(var(--ui-fs) - 2px) var(--ui-font) !important; padding: 4px 8px !important; }
+
+/* rodapé */
+$C #Rodex .footer {
+	position: relative !important; width: auto !important; height: auto !important;
+	display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+	border-radius: 0 0 calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px);
+}
+$C #Rodex .footer button { position: relative !important; top: auto !important; left: auto !important; right: auto !important; }
+$C #Rodex .footer :is(.delete-all, .retrieve-all) { width: auto !important; height: calc(var(--ui-h) - 4px) !important; padding: 0 12px !important; }
+$C #Rodex .footer .previous-page { margin-left: auto; }
+$C #Rodex .footer :is(.previous-page, .next-page) {
+	width: calc(var(--ui-h) - 4px) !important; height: calc(var(--ui-h) - 4px) !important;
+	background-image: none !important; background: var(--ui-btn-bg) !important; border: 1px solid var(--ui-line-2) !important; border-radius: var(--ui-r-md) !important; color: var(--ui-tx-2) !important;
+}
+$C #Rodex .footer :is(.previous-page, .next-page)::after { content: none !important; }
+$C #Rodex .footer :is(.previous-page, .next-page)::before { height: auto; visibility: visible; overflow: visible; padding: 0; display: block; /* desfaz a cópia invisível do rótulo ([data-cl]::before) */
+	content: ""; position: absolute; inset: 0; background-color: currentColor;
+	-webkit-mask: var(--cs-ico) center / 14px no-repeat; mask: var(--cs-ico) center / 14px no-repeat;
+}
+$C #Rodex .footer .previous-page { --cs-ico: var(--cs-ico-prev); }
+$C #Rodex .footer .next-page { --cs-ico: var(--cs-ico-next); }
+
+/* ---------- ler e escrever carta ---------- */
+:host([data-classic]#ReadRodex), :host([data-classic]#WriteRodex) { width: 340px !important; height: auto !important; }
+$C :is(#ReadRodex, #WriteRodex) { --ui-mod: #6aa7ff; position: relative !important; width: 340px !important; height: auto !important; }
+$C :is(#ReadRodex, #WriteRodex) > .body {
+	position: relative !important; width: auto !important; height: auto !important;
+	display: flex; flex-direction: column; background-image: none !important;
+	border-radius: var(--ui-r-lg); font: 400 var(--ui-fs)/1.4 var(--ui-font);
+}
+$C :is(#ReadRodex, #WriteRodex) > .body > * { position: relative !important; float: none !important; width: auto !important; height: auto !important; }
+$C :is(#ReadRodex, #WriteRodex) .titlebar { box-shadow: inset 0 var(--ui-strip) 0 var(--ui-mod); }
+$C #ReadRodex .titlebar::before { content: "Carta"; flex: 1; }
+$C #WriteRodex .titlebar::before { content: "Nova carta"; flex: 1; }
+/* campos: rótulo pequeno em cima, valor embaixo (os rótulos moravam no bitmap de fundo) */
+$C :is(#ReadRodex, #WriteRodex) :is(.sender, .title) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 12px 0; }
+$C :is(#ReadRodex, #WriteRodex) :is(.sender, .title)::before {
+	flex: 1 1 100%; font: 600 calc(var(--ui-fs) - 2px) var(--ui-font); color: var(--ui-tx-3); text-transform: uppercase; letter-spacing: .4px;
+}
+$C #ReadRodex .sender::before { content: "De"; }
+$C #WriteRodex .sender::before { content: "Para"; }
+$C :is(#ReadRodex, #WriteRodex) .title::before { content: "Assunto"; }
+$C :is(#ReadRodex, #WriteRodex) :is(.sender, .title) > * { position: static !important; top: auto !important; left: auto !important; }
+$C #ReadRodex .sender .name { font-weight: 600; color: var(--ui-tx) !important; }
+$C #ReadRodex .title .title-text { font-weight: 600; color: var(--ui-tx) !important; }
+$C #WriteRodex :is(.sender .name, .title .title-text) { flex: 1; min-width: 0; width: auto !important; height: calc(var(--ui-h) - 4px) !important; padding: 0 8px !important; border-radius: var(--ui-r-md) !important; }
+$C #WriteRodex .sender .validate-name { width: auto !important; height: calc(var(--ui-h) - 4px) !important; padding: 0 10px !important; }
+$C #WriteRodex .sender .baloon { position: absolute !important; z-index: 3; background-image: none !important; background: var(--ui-menu-bg) !important; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-sm); color: var(--ui-tx) !important; }
+/* texto da carta */
+$C :is(#ReadRodex, #WriteRodex) .content { padding: 10px 12px 0; }
+$C :is(#ReadRodex, #WriteRodex) .content .content-text {
+	position: static !important; display: block; width: 100% !important; height: 200px !important; overflow-y: auto; box-sizing: border-box;
+	padding: 8px 10px !important; background: var(--ui-field) !important; border: 1px solid var(--ui-line-2) !important; border-radius: var(--ui-r-md);
+	color: var(--ui-tx) !important; white-space: pre-wrap; resize: none;
+}
+/* anexos e zeny */
+$C :is(#ReadRodex, #WriteRodex) :is(.items, .zeny) { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; min-height: 34px; }
+$C :is(#ReadRodex, #WriteRodex) :is(.items, .zeny) > * { position: relative !important; top: auto !important; left: auto !important; right: auto !important; }
+$C :is(#ReadRodex, #WriteRodex) .items .item-list { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; }
+$C :is(#ReadRodex, #WriteRodex) .items .item-list .item { background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line); border-radius: 5px; padding: 2px; }
+$C :is(#ReadRodex, #WriteRodex) .items .item .amount { color: var(--ui-tx) !important; text-shadow: 0 0 2px var(--ui-bg), 0 0 2px var(--ui-bg) !important; }
+$C :is(#ReadRodex, #WriteRodex) :is(.get-content, .get-zeny) { width: auto !important; min-width: 74px; height: calc(var(--ui-h) - 4px) !important; padding: 0 10px !important; }
+$C :is(#ReadRodex, #WriteRodex) .zeny .value { color: var(--ui-zeny) !important; font-weight: 600; flex: 1; }
+$C #WriteRodex .zeny .value { height: calc(var(--ui-h) - 4px) !important; padding: 0 8px !important; border-radius: var(--ui-r-md) !important; flex: 1; }
+$C #WriteRodex .zeny .character-zeny { color: var(--ui-tx-3) !important; font-size: calc(var(--ui-fs) - 2px); }
+$C #WriteRodex .items .weigth { background-image: none !important; color: var(--ui-tx-3) !important; font-size: calc(var(--ui-fs) - 2px); }
+$C #WriteRodex .items .weigth-text { color: var(--ui-tx-2) !important; }
+$C #WriteRodex .red { color: var(--ui-bad) !important; }
+/* rodapé */
+$C :is(#ReadRodex, #WriteRodex) .footer {
+	display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; margin-top: 10px;
+	border-radius: 0 0 calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px);
+}
+$C :is(#ReadRodex, #WriteRodex) .footer > * { position: relative !important; top: auto !important; left: auto !important; right: auto !important; }
+$C :is(#ReadRodex, #WriteRodex) .footer [data-cl] { width: auto !important; min-width: 86px; height: calc(var(--ui-h) - 2px) !important; padding: 0 12px !important; }
+$C #WriteRodex .footer .send::after { content: "Enviar"; }
+$C #WriteRodex .footer .send { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; color: var(--ui-on-ac) !important; }
+$C #WriteRodex .footer .tax { background-image: none !important; margin-right: auto; color: var(--ui-tx-3) !important; font-size: calc(var(--ui-fs) - 2px); }
+$C #WriteRodex .footer .tax-text { color: var(--ui-tx-2) !important; }

@@ -25,7 +25,10 @@ function shown(component) {
 function onScreen(host) {
     if (!host?.isConnected) return false;
     const vw = window.innerWidth, vh = window.innerHeight;
-    const boxes = [host.getBoundingClientRect(), ...[...(host.shadowRoot?.children || [])].map(el => el.getBoundingClientRect?.()).filter(Boolean)];
+    // Host, filhos do shadow root e os netos: janela clássica com o corpo em position:absolute (Habilidades, Clã) tem host
+    // e .ui-component-root 0x0, e só o filho de dentro tem tamanho.
+    const tops = [...(host.shadowRoot?.children || [])];
+    const boxes = [host, ...tops, ...tops.flatMap(el => [...(el.children || [])])].map(el => el.getBoundingClientRect?.()).filter(Boolean);
     const seen = boxes.some(r => r.width >= 4 && r.height >= 4 && r.right > 0 && r.bottom > 0 && r.left < vw && r.top < vh);
     if (!seen) return false;
     for (let el = host; el && el !== document.documentElement; el = el.parentElement) {

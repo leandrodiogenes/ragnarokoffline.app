@@ -1,0 +1,103 @@
+/*
+ * Quest.css — Quests e detalhe da quest no tema (épico 38, #537). Marcadores: ver ClassicSkin.css.
+ * Nestas janelas a .titlebar do jogo é o corpo inteiro; o título de verdade é a .quest-top-panel / .quest-info-top-panel.
+ * Abas: a coluna era um bitmap com o texto desenhado (sem texto no tema); viram abas verticais do kit com texto, e a
+ * ligada vem do ClassicSkin.js (data-cs-on = a lista que está à mostra). Caixinhas e olho pelo nome do bitmap (data-cs-bm).
+ */
+$C #Quest { --ui-mod: #e9b75c; width: 460px !important; height: auto !important; }
+$C #Quest > .titlebar {
+	display: grid !important; grid-template-columns: 104px 1fr; grid-template-rows: auto 420px auto;
+	width: auto !important; height: auto !important; padding: 0 !important;
+	background: var(--ui-bg) !important; border: 0 !important; color: var(--ui-tx) !important; cursor: default;
+	font: 400 var(--ui-fs)/1.35 var(--ui-font) !important; border-radius: var(--ui-r-lg) !important;
+}
+/* título */
+$C #Quest .quest-top-panel {
+	grid-column: 1 / -1; float: none !important; width: auto !important; height: auto !important;
+	min-height: calc(var(--ui-h) + 8px); display: flex; align-items: center; padding: 0 12px; cursor: move;
+	background: var(--ui-title-bg) !important; border-bottom: 1px solid var(--ui-line);
+	box-shadow: inset 0 var(--ui-strip) 0 var(--ui-mod); border-radius: calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px) 0 0;
+}
+$C #Quest .quest-top-panel-text { margin: 0 !important; font: var(--ui-title-font); color: var(--ui-title-tx) !important; text-shadow: none !important; }
+/* abas verticais com texto */
+$C #Quest .quest-left-panel { float: none !important; width: auto !important; height: auto !important; padding: 8px 6px; border-right: 1px solid var(--ui-line); }
+$C #Quest .quest-menu { background-image: none !important; filter: none !important; display: flex; flex-direction: column; gap: 2px; }
+$C #Quest .quest-menu-item {
+	width: auto !important; height: 32px !important; display: flex; align-items: center; padding: 0 10px;
+	border-radius: var(--ui-r-md); color: var(--ui-tx-2); cursor: pointer; white-space: nowrap;
+}
+$C #Quest .quest-menu-item:hover { background: var(--ui-tile-h); color: var(--ui-tx); }
+$C #Quest .quest-menu-item[data-cs-on] { background: var(--ui-sel); color: var(--ui-tx); font-weight: 600; box-shadow: inset 3px 0 0 var(--ui-ac); }
+$C #Quest #active::before { content: "Ativas"; }
+$C #Quest #feature::before { content: "Recomendadas"; }
+$C #Quest #inactive::before { content: "Pendentes"; }
+$C #Quest #cooldown::before { content: "Recarga"; }
+/* lista */
+$C #Quest .quest-right-panel { float: none !important; width: auto !important; height: 420px !important; }
+$C #Quest .quest-list { margin: 8px !important; }
+$C #Quest .quest-item {
+	width: auto !important; height: auto !important; min-height: 42px; padding: 3px 4px; margin: 0 0 4px !important;
+	background-image: none !important; background-color: var(--ui-tile) !important;
+	border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r-md); box-sizing: border-box;
+}
+/* dentro de cada quest o jogo põe outro <li> com as partes: ele vira a grade */
+$C #Quest .quest-item > li { display: grid; grid-template-columns: 40px 1fr 26px; grid-template-rows: 21px 21px; align-items: center; list-style: none; }
+/* a grade no lugar dos float do jogo (com a barra de rolagem eles quebravam linha) */
+$C #Quest .quest-item > li > * { float: none !important; width: auto !important; height: auto !important; min-width: 0; }
+$C #Quest .quest-item-icon { grid-row: 1 / 3; grid-column: 1; }
+$C #Quest .quest-item-icon-image { margin: 0 4px !important; }
+$C #Quest .quest-item-title { grid-row: 1; grid-column: 2; overflow: hidden; }
+$C #Quest .quest-item-summary { grid-row: 2; grid-column: 2; overflow: hidden; }
+$C #Quest .quest-item-display { grid-row: 1; grid-column: 3; justify-self: center; }
+$C #Quest .quest-item-toggle { grid-row: 2; grid-column: 3; justify-self: center; }
+$C #Quest :is(.quest-item-title-text, .quest-item-summary-text) { margin: 0 4px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+$C #Quest .quest-item:hover { background-color: var(--ui-tile-h) !important; border-color: var(--ui-line-2) !important; }
+$C #Quest .quest-item-title-text { font-weight: 600 !important; }
+$C #Quest .quest-item-summary-text { color: var(--ui-tx-2) !important; }
+$L #Quest .quest-item-icon-image { mix-blend-mode: multiply; }
+/* caixinha (ativa) e olho (mostrar no rastreador): o estado vem do bitmap */
+$C #Quest :is(.quest-item-toggle-image, .quest-item-display-image) { background-color: transparent !important; filter: none !important; mix-blend-mode: normal !important; cursor: pointer; }
+$C #Quest .quest-item-display-image[data-cs-bm^="bt_check"] {
+	background-image: none !important; width: 16px !important; height: 16px !important; margin: 0 !important;
+	border: 1px solid var(--ui-line-2) !important; border-radius: 4px; background-color: var(--ui-field) !important; position: relative;
+}
+$C #Quest .quest-item-display-image[data-cs-bm="bt_check_on"] { background-color: var(--ui-ac) !important; border-color: var(--ui-ac) !important; }
+$C #Quest .quest-item-display-image[data-cs-bm="bt_check_on"]::after {
+	content: ""; position: absolute; left: 4.5px; top: 1px; width: 4px; height: 9px;
+	border: solid var(--ui-on-ac); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+$C #Quest .quest-item-toggle-image[data-cs-bm^="bt_lock"] {
+	background-image: none !important; border: 0 !important; width: 18px !important; height: 18px !important; margin: 0 !important;
+	background-color: var(--ui-ac) !important;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z%22/%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%223%22/%3E%3C/svg%3E") center / 16px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z%22/%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%223%22/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+$C #Quest .quest-item-toggle-image[data-cs-bm="bt_lock"] { background-color: var(--ui-tx-3) !important; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M2 12s3.5-7 10-7c2 0 3.7.6 5.1 1.5M22 12s-3.5 7-10 7c-2 0-3.7-.6-5.1-1.5M4 4l16 16%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M2 12s3.5-7 10-7c2 0 3.7.6 5.1 1.5M22 12s-3.5 7-10 7c-2 0-3.7-.6-5.1-1.5M4 4l16 16%22/%3E%3C/svg%3E"); }
+/* rodapé */
+$C #Quest .quest-bottom-panel {
+	grid-column: 1 / -1; float: none !important; width: auto !important; height: auto !important;
+	display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px;
+	background: var(--ui-tile); border-top: 1px solid var(--ui-line); color: var(--ui-tx-2) !important;
+	border-radius: 0 0 calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px);
+}
+$C #Quest .quest-bottom-panel :is(.toggle-quest-list, .toggle-quest-text) { float: none !important; width: auto !important; height: auto !important; display: flex; align-items: center; }
+$C #Quest .toggle-quest-image { width: 16px !important; height: 16px !important; margin: 0 !important; }
+$C #Quest .close-quest-container { margin-left: auto; width: auto !important; flex: none; float: none !important; }
+$C #Quest .close-quest-container-btn { width: 74px !important; height: calc(var(--ui-h) - 4px) !important; }
+
+/* ---------- detalhe da quest (Quest Information) ---------- */
+$C #QuestInfo { --ui-mod: #e9b75c; }
+$C #QuestInfo > .titlebar { background: var(--ui-bg) !important; border: 0 !important; color: var(--ui-tx) !important; cursor: default; font: 400 var(--ui-fs)/1.4 var(--ui-font) !important; border-radius: var(--ui-r-lg) !important; }
+$C #QuestInfo .quest-info-top-panel {
+	background: var(--ui-title-bg) !important; border-bottom: 1px solid var(--ui-line); cursor: move;
+	box-shadow: inset 0 var(--ui-strip) 0 var(--ui-mod); border-radius: calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px) 0 0;
+}
+$C #QuestInfo .quest-info-top-panel-title { font: var(--ui-title-font) !important; color: var(--ui-title-tx) !important; text-shadow: none !important; }
+$C #QuestInfo .quest-info-title-panel-text { font: 600 calc(var(--ui-fs) + 1px) var(--ui-font) !important; color: var(--ui-ac) !important; }
+$C #QuestInfo :is(.quest-info-description-panel-title, .quest-info-monster-panel-title, .quest-info-reward-panel-title) {
+	border-bottom: 1px solid var(--ui-line) !important; border-top: 0 !important; background: none !important;
+}
+$C #QuestInfo :is(.quest-info-description-panel, .quest-info-monster-panel, .quest-info-reward-panel) { border-color: var(--ui-line) !important; }
+$C #QuestInfo .quest-ui-title-span { font: 600 calc(var(--ui-fs) - 1px) var(--ui-font) !important; color: var(--ui-tx-2) !important; text-transform: uppercase; letter-spacing: .4px; }
+$C #QuestInfo :is(.quest-ui-text-span, .quest-info-reward-li) { color: var(--ui-tx) !important; }
+$C #QuestInfo .quest-info-bottom-panel { background: var(--ui-tile) !important; border-top: 1px solid var(--ui-line); color: var(--ui-tx-2) !important; }
+$C #QuestInfo .quest-info-bottom-btn { width: 74px !important; height: calc(var(--ui-h) - 4px) !important; }

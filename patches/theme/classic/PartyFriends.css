@@ -1,0 +1,94 @@
+/*
+ * PartyFriends.css — Amigos/Grupo no tema (épico 38, #536), igual à prévia docs/tema/nativas.
+ * Marcadores: ver ClassicSkin.css. A janela vira coluna: título, abas Amigos/Grupo no topo (eram os rádios do rodapé),
+ * lista, e as ações embaixo como botões de ícone do kit (máscara SVG no lugar dos bitmaps com fundo branco).
+ */
+$C #PartyFriends { --ui-mod: #5fd38d; display: flex !important; flex-direction: column; height: auto !important; }
+$C #PartyFriends > .titlebar { order: 0; }
+$C #PartyFriends .titlebar[data-cs-tall] { box-shadow: inset 0 var(--ui-strip) 0 var(--ui-mod); }
+$C #PartyFriends .titlebar :is(.partyname, .friendcount, .friendmax) { color: var(--ui-tx-3); font-weight: 400; }
+$C #PartyFriends > .footer { order: 1; }
+$C #PartyFriends { width: 320px !important; }
+$C #PartyFriends > .content { order: 2; flex: none; } /* altura vem do JS do jogo (redimensionar); largura fixa maior que a do jogo (260) para o HP caber */
+:host([data-classic]#PartyFriendsV1) { width: auto !important; }
+$C #PartyFriends > .navigation { order: 3; }
+
+/* abas (os botões Amigos/Grupo do jogo) */
+$C #PartyFriends > :is(.footer, .navigation, .content) { box-sizing: border-box !important; width: 100% !important; }
+$C #PartyFriends > .footer {
+	position: static !important; height: auto !important;
+	display: block; padding: 8px 10px 0 !important;
+	background: none !important; border: 0 !important; border-bottom: 1px solid var(--ui-line) !important;
+}
+$C #PartyFriends > .footer > :is(.friend, .party) { display: flex; align-items: flex-end; gap: 2px; }
+$C #PartyFriends > .footer > :is(.friend, .party)[style*="none"] { display: none; }
+$C #PartyFriends .switchtab {
+	position: relative; display: inline-flex; align-items: center;
+	height: 32px; padding: 0 14px !important; margin: 0 0 -1px !important;
+	border: 1px solid var(--ui-line) !important; border-bottom: 0 !important;
+	border-radius: var(--ui-r-md) var(--ui-r-md) 0 0 !important;
+	background: color-mix(in srgb, var(--ui-tx) 6%, transparent) !important;
+	color: var(--ui-tx-2) !important; font: 400 var(--ui-fs) var(--ui-font) !important; cursor: pointer;
+}
+$C #PartyFriends .switchtab:hover { color: var(--ui-tx) !important; background: color-mix(in srgb, var(--ui-tx) 11%, transparent) !important; }
+$C #PartyFriends .switchtab.on {
+	z-index: 1; background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important;
+	color: var(--ui-tx) !important; font-weight: 600 !important; box-shadow: 0 1px 0 var(--ui-bg);
+}
+$C #PartyFriends .switchtab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac); }
+$C #PartyFriends .switchtab ui-image, $C #PartyFriends > .footer > ui-image { display: none !important; }
+$C #PartyFriends .member-count-container { position: static !important; width: auto !important; margin-left: auto; align-self: center; display: flex; align-items: center; gap: 6px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
+$C #PartyFriends .count-box {
+	position: static !important; width: auto !important; height: auto !important; padding: 1px 8px;
+	background-image: none !important; background: var(--ui-tile) !important; border: 1px solid var(--ui-line) !important; border-radius: 9px;
+}
+$C #PartyFriends .count-box .inner-count { position: static !important; width: auto !important; height: auto !important; color: var(--ui-tx-2) !important; text-shadow: none !important; font-weight: 600; }
+$C #PartyFriends .footer-label { color: var(--ui-tx-3) !important; }
+$C #PartyFriends > .footer .resize { position: absolute !important; right: 2px; bottom: 2px; }
+
+/* lista */
+$C #PartyFriends > .content { background: none !important; padding: 6px 8px; box-sizing: border-box; }
+$C #PartyFriends .content .node {
+	border-radius: var(--ui-r-sm); border: 1px solid transparent; box-sizing: border-box; color: var(--ui-tx) !important;
+}
+$C #PartyFriends .content .node:hover { background: var(--ui-tile-h) !important; }
+$C #PartyFriends .content .node.selected, $C #PartyFriends .content .node .selection { background: var(--ui-sel) !important; border-color: var(--ui-ac-line); }
+$C #PartyFriends .content .party.info-v2 .node { width: auto !important; background: var(--ui-tile) !important; border-color: var(--ui-line); margin-bottom: 4px; }
+$C #PartyFriends .content .party .node.leader .name, $C #PartyFriends .content .party .node .crown { color: var(--ui-gold) !important; }
+$C #PartyFriends .content .party :is(.life, .hp) { background-color: var(--ui-well) !important; border: 0 !important; border-radius: 3px; overflow: hidden; }
+$C #PartyFriends .content .party .node:not(.online) { opacity: .55; }
+
+/* ações embaixo: botões de ícone do kit */
+$C #PartyFriends > .navigation {
+	display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+	height: auto !important; padding: 8px 10px !important;
+	background: var(--ui-tile) !important; border-top: 1px solid var(--ui-line) !important;
+}
+$C #PartyFriends > .navigation > ui-image, $C #PartyFriends > .navigation > .clear { display: none !important; }
+$C #PartyFriends .navigation ui-button {
+	position: relative !important; float: none !important; left: auto !important; top: auto !important;
+	width: 30px !important; height: 30px !important; margin: 0 !important; box-sizing: border-box;
+	background-image: none !important; background: var(--ui-btn-bg) !important;
+	border: 1px solid var(--ui-line-2) !important; border-radius: var(--ui-r-md); color: var(--ui-tx-2);
+	filter: none !important; mix-blend-mode: normal !important; cursor: pointer;
+}
+$C #PartyFriends .navigation ui-button::before {
+	content: ""; position: absolute; inset: 6px; background-color: currentColor;
+	-webkit-mask: var(--cs-ico) center / 16px 16px no-repeat; mask: var(--cs-ico) center / 16px 16px no-repeat;
+}
+$C #PartyFriends .navigation ui-button:hover { color: var(--ui-tx); background: var(--ui-btn-bg-h) !important; border-color: var(--ui-ac-line) !important; }
+$C #PartyFriends .navigation ui-button.leave { color: var(--ui-bad); }
+$C #PartyFriends .navigation .overlay { white-space: nowrap; padding: 4px 8px; font: 600 calc(var(--ui-fs) - 2px) var(--ui-font) !important; }
+
+/* ícones das ações */
+$C #PartyFriends .navigation ui-button.mail { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%223%22 y=%226%22 width=%2218%22 height=%2213%22 rx=%222%22/%3E%3Cpath d=%22M3 8l9 6 9-6%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.privatemessage { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M4 5h16v11H9l-5 4z%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.agency { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2211%22 cy=%2211%22 r=%226%22/%3E%3Cpath d=%22M20 20l-4.5-4.5%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.info { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%223%22/%3E%3Cpath d=%22M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.remove { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.lock.on { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%225%22 y=%2211%22 width=%2214%22 height=%2210%22 rx=%222%22/%3E%3Cpath d=%22M8 11V8a4 4 0 0 1 8 0v3%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.lock.off { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%225%22 y=%2211%22 width=%2214%22 height=%2210%22 rx=%222%22/%3E%3Cpath d=%22M8 11V8a4 4 0 0 1 7.5-2%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.create { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%229%22 cy=%229%22 r=%223%22/%3E%3Cpath d=%22M3 20c.5-4 3-6 6-6s5.5 2 6 6M18 8v6M15 11h6%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.add { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2210%22 cy=%228%22 r=%224%22/%3E%3Cpath d=%22M3 21c1-5 4-7 7-7M18 14v6M15 17h6%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.leave { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10%22/%3E%3C/svg%3E"); }
+$C #PartyFriends .navigation ui-button.sort { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M4 6h16M4 12h10M4 18h5%22/%3E%3C/svg%3E"); }

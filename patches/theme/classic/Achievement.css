@@ -1,0 +1,74 @@
+/*
+ * Achievement.css — Conquistas no tema (épico 38). Marcadores: ver ClassicSkin.css. Só entra nesta janela.
+ * Tudo aqui era bitmap em degradê azul-claro posto pelo JS (fundos, abas, cartões, barras): sai a imagem e entra o kit.
+ */
+$C :is(.bg-summary, .bg-list) { background-image: none !important; background: var(--ui-bg) !important; }
+$C .titlebar :is(.corner, .center) { background-image: none !important; background: transparent !important; }
+$C .titlebar { background: var(--ui-title-bg) !important; border-bottom: 1px solid var(--ui-line) !important; }
+$C .titlebar .title { color: var(--ui-title-tx) !important; text-shadow: none !important; font-weight: 600; }
+$C .ui-component-root > :is(.titlebar, .header, .sidebar, .pane-overview, .pane-listd) { box-shadow: none !important; border-radius: 0 !important; }
+
+/* cabeçalho: pontos, rank e progresso */
+$C .header { background-image: none !important; background: var(--ui-tile) !important; border-bottom: 1px solid var(--ui-line) !important; }
+$C .header .overall-points { background-image: none !important; color: var(--ui-ac) !important; font-weight: 700; }
+$C .header :is(.progress-text, .cat-text) { color: var(--ui-tx-2) !important; text-shadow: none !important; }
+$C :is(.bar-bg) {
+	background-image: none !important; background: var(--ui-well) !important;
+	box-shadow: inset 0 0 0 1px var(--ui-line); border: 0 !important; border-radius: 4px; overflow: hidden;
+}
+$C :is(.bar-fill) { background-image: none !important; background: var(--ui-ac) !important; border-radius: 4px; }
+$C .header .rank-progress .bar-fill { background: var(--ui-exp) !important; }
+
+/* abas laterais (desenho das abas verticais do kit) */
+$C .sidebar { background-image: none !important; background: var(--ui-bg) !important; border-right: 1px solid var(--ui-line) !important; }
+$C .sidebar .tab-bg { display: none !important; }
+$C .sidebar :is(.major-tab, .minor-tab) {
+	background-image: none !important; background: transparent !important; border: 0 !important;
+	border-radius: var(--ui-r-md); margin: 2px 6px; color: var(--ui-tx-2) !important; cursor: pointer; text-shadow: none !important;
+}
+$C .sidebar :is(.major-tab, .minor-tab):hover { background: var(--ui-tile-h) !important; color: var(--ui-tx) !important; }
+$C .sidebar :is(.major-tab, .minor-tab).active { background: var(--ui-sel) !important; color: var(--ui-tx) !important; font-weight: 600; box-shadow: inset 3px 0 0 var(--ui-ac); }
+$C .sidebar .minor-tab { font-size: calc(var(--ui-fs) - 1px); }
+
+/* resumo e listas: cartões */
+$C .pane-overview { background-image: none !important; background: var(--ui-bg) !important; }
+/* as categorias ficam com a imagem do jogo: é nela que mora o ícone (troféu, louro...) */
+$C .pane-overview :is(.name, .category-total-text .name) { color: var(--ui-tx) !important; font-weight: 600; text-shadow: none !important; }
+$C .pane-overview .progress-text { color: var(--ui-tx-2) !important; }
+$C .pane-overview .recent-title { color: var(--ui-tx-2) !important; font-weight: 600; }
+$C .ach-item, $C .ach-item-overview {
+	background-image: none !important; background: var(--ui-tile) !important;
+	border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r-md); box-sizing: border-box;
+}
+$C .ach-item:hover { background: var(--ui-tile-h) !important; }
+$C .ach-item.selected { background: var(--ui-sel) !important; border-color: var(--ui-ac-line) !important; }
+$C .ach-item .title { color: var(--ui-tx) !important; font-weight: 600; text-shadow: none !important; }
+$C .ach-item .desc { color: var(--ui-tx-2) !important; }
+$C .ach-item :is(.reward-pts) { color: var(--ui-ac) !important; font-weight: 700; }
+$C .ach-item .date-completed { color: var(--ui-tx-3) !important; }
+$L .ach-item .icon, $L .pane-overview .cat-image { mix-blend-mode: multiply; }
+
+/* detalhe aberto */
+$C .overlay { background: var(--ui-scrim) !important; }
+$C .detail-view {
+	background-image: none !important; background: var(--ui-bg) !important; color: var(--ui-tx) !important;
+	border: 1px solid var(--ui-win-line); border-radius: var(--ui-r-lg); box-shadow: var(--ui-shadow);
+}
+
+/* ícones das categorias (moravam no bitmap de fundo do resumo, que sai no tema) */
+$C .pane-overview :is(.category-total, .category-general, .category-adventure, .category-battle, .category-quest, .category-memorial, .category-feat)::before {
+	content: ""; position: absolute; left: -36px; top: 0; width: 28px; height: 28px; border-radius: 50%;
+	background: var(--ui-tile); box-shadow: inset 0 0 0 1px var(--ui-line-2);
+}
+$C .pane-overview :is(.category-total, .category-general, .category-adventure, .category-battle, .category-quest, .category-memorial, .category-feat)::after {
+	content: ""; position: absolute; left: -30px; top: 6px; width: 16px; height: 16px; background-color: var(--ui-ac);
+	-webkit-mask: var(--cs-ico) center / contain no-repeat; mask: var(--cs-ico) center / contain no-repeat;
+}
+$C .pane-overview :is(.category-general, .category-adventure, .category-battle, .category-quest, .category-memorial, .category-feat) { position: absolute; }
+$C .pane-overview .category-total { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M8 4h8v5a4 4 0 0 1-8 0z%22/%3E%3Cpath d=%22M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8%22/%3E%3C/svg%3E"); }
+$C .pane-overview .category-general { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M7 20c-3-3-4-8-2-12M17 20c3-3 4-8 2-12M9 21h6%22/%3E%3Cpath d=%22M5 12l-2-1M5 9l-2-2M19 12l2-1M19 9l2-2%22/%3E%3C/svg%3E"); }
+$C .pane-overview .category-adventure { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z%22/%3E%3C/svg%3E"); }
+$C .pane-overview .category-battle { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M14 4h6v6L9 21l-6-6z%22/%3E%3Cpath d=%22M7 13l4 4M4 20l2-2%22/%3E%3C/svg%3E"); }
+$C .pane-overview .category-quest { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M6 3h9l3 3v15H6z%22/%3E%3Cpath d=%22M9 10h6M9 14h6%22/%3E%3C/svg%3E"); }
+$C .pane-overview .category-memorial { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M20 4L9 15M14 4h6v6%22/%3E%3Cpath d=%22M9 15c-2 0-5 1-5 5 4 0 5-3 5-5z%22/%3E%3C/svg%3E"); }
+$C .pane-overview .category-feat { --cs-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx=%2212%22 cy=%229%22 r=%225%22/%3E%3Cpath d=%22M9 13l-2 8 5-3 5 3-2-8%22/%3E%3C/svg%3E"); }

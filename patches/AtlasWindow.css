@@ -13,7 +13,8 @@ small{font-size:calc(var(--ui-fs) - 2px)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--ui-tile-h);border-radius:5px;border:2px solid var(--pane)}::-webkit-scrollbar-track{background:var(--pane)}
 
 #AtlasWindow .at-title{user-select:none}
-.at-close,.at-refresh{position:absolute;top:4px;width:25px;height:25px;padding:0;border-radius:50%;line-height:20px}.at-refresh{right:38px;font:calc(var(--ui-fs) + 1px) var(--ui-font)}
+/* botões do título em fluxo (o título do kit é flex: nome ocupa o resto, ↻ e × vão para a direita) */
+.at-refresh{font:calc(var(--ui-fs) + 1px) var(--ui-font)}
 .at-top{flex:none;display:flex;align-items:flex-end;gap:4px;padding:9px 12px 0}
 .at-tabs{}
 .at-tabs button{min-width:108px;border-radius:5px 5px 0 0}

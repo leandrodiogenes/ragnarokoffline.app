@@ -97,6 +97,7 @@ let pinAnchor = null;   // { x, y, rect }: onde a fixada nasceu; sai quando o jo
 let mouse = { x: 0, y: 0 };
 let pinMsg = null;  // { text, bad }
 const tips = new Map();   // kind -> tip
+const extraCss = [];      // CSS próprio de cada tooltip (addCss), além do comum
 
 function ensure() {
 	if (live && host?.isConnected) return;
@@ -106,7 +107,7 @@ function ensure() {
 	host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147482900;pointer-events:none';
 	globalThis.__uiTheme?.surface(host);   // tema: segue a opção "Tooltips e avisos" (épico 33)
 	const sh = host.attachShadow({ mode: 'open' }), st = el('style');
-	st.textContent = CSS;
+	st.textContent = CSS + extraCss.join('\n');
 	pinBox = el('div', 'hc pin');
 	live = el('div', 'hc');
 	sh.append(st, pinBox, live);   // a viva por cima da fixada
@@ -263,6 +264,13 @@ document.addEventListener('keydown', e => {
 // Shift (completo) ou opção mudou: redesenha o que está na tela.
 TooltipPrefs.onChange(() => { for (const tip of tips.values()) tip.tip.redraw(undefined, false); });
 
+/** CSS próprio de um tooltip (ex.: SkillTooltip), na mesma caixa. Pode vir antes ou depois de a caixa existir. */
+export function addCss(text) {
+	if (extraCss.includes(text)) return;
+	extraCss.push(text);
+	const st = host?.shadowRoot?.querySelector('style');
+	if (st) st.textContent += '\n' + text;
+}
 /** "Clique: …  ·  Shift: tudo  ·  F: fixar" (opção "Linha de atalhos no rodapé"). */
 export function footer(kind, parts = []) {
 	if (!TooltipPrefs.prefs.hint) return null;
@@ -461,7 +469,7 @@ export function createTip(kind, { selector, idOf }) {
 }
 
 export default {
-	createTip, footer, actions, section, CSS,
+	createTip, footer, actions, section, addCss, CSS,
 	get pinned() { return pinned; },
 	unpin,
 	hide() { hideLive(); },
