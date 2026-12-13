@@ -58,6 +58,7 @@ if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ]; then
     python3 "$ROOT/scripts/apply-warehouse-server.py" "$ROOT" "$TARGET"
     python3 "$ROOT/scripts/apply-caixa-server.py" "$ROOT" "$TARGET"
     python3 "$ROOT/scripts/apply-bossnia-server.py" "$ROOT" "$TARGET"
+    python3 "$ROOT/scripts/apply-treino-server.py" "$ROOT" "$TARGET"
     python3 "$ROOT/scripts/apply-mobfix-server.py" "$ROOT" "$TARGET"
     exit 0
 fi
@@ -82,4 +83,5 @@ python3 "$ROOT/scripts/apply-warehouse-iteminfo.py" "$TARGET"
 python3 "$ROOT/scripts/apply-warehouse-server.py" "$ROOT" "$TARGET"
 python3 "$ROOT/scripts/apply-caixa-server.py" "$ROOT" "$TARGET"
 python3 "$ROOT/scripts/apply-bossnia-server.py" "$ROOT" "$TARGET"
+python3 "$ROOT/scripts/apply-treino-server.py" "$ROOT" "$TARGET"
 python3 "$ROOT/scripts/apply-mobfix-server.py" "$ROOT" "$TARGET"

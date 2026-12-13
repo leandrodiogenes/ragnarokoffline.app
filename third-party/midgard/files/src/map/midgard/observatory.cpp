@@ -31,6 +31,7 @@
 #include "arsenal.hpp"
 #include "bestiary.hpp"
 #include "bossnia.hpp"
+#include "treino.hpp"
 #include "legacy.hpp"
 #include "midgard.hpp"
 
@@ -292,7 +293,8 @@ void obs_death(const map_session_data& sd, block_list* src) {
 }
 
 void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script) {
-	const bool ignored = by_script || g_kill_ignore > 0;
+	// Campo de Treino (#500): dummy, acompanhante ou escravo invocado não conta em nada.
+	const bool ignored = by_script || g_kill_ignore > 0 || treino_spawn(md);
 	bestiary_kill(md, const_cast<map_session_data*>(sd), !ignored);
 	if (!ignored) bossnia_kill(md, const_cast<map_session_data*>(sd));
 	if (sd == nullptr || ignored)

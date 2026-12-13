@@ -1,0 +1,16 @@
+// Campo de Treino nativo (épico 35): o Instrutor só abre a janela; instância, dummies e regras ficam no map-server (midgard/treino.cpp).
+// Fica onde estava o Dummy Master do standart-npc (desligado no mesmo reinício: standart-npc.enable_dummies).
+prontera,150,225,5	script	Instrutor de Treino	414,{
+	mes "[Instrutor de Treino]";
+	mes "No Campo de Treino você monta seus dummies com os monstros que já domina no Bestiário (rank B ou mais).";
+	close2;
+	dispbottom "@@event treino abrir";
+	end;
+}
+
+// Evento dos monstros do campo: existir um evento corta o OnNPCKillEvent (Caçadas, Bounty), e nada mais acontece aqui.
+-	script	treino_ctrl	-1,{
+	end;
+OnDummy:
+	end;
+}

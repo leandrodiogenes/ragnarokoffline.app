@@ -112,6 +112,7 @@ def main():
         # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
         subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
+        subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
         # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
         subprocess.run([python, str(root / 'scripts/apply-mobfix-server.py'), str(root), str(tree / 'rathena')], check=True)
 
@@ -120,13 +121,14 @@ def main():
         changed.append('rathena/npc/native_mods/storage-manager/warehouse_check.txt')
         changed.append('rathena/npc/native_mods/caixa/caixa.txt')  # Caixa de Itens (#189)
         changed.append('rathena/npc/native_mods/bossnia/bossnia.txt')
+        changed.append('rathena/npc/native_mods/treino/treino.txt')
         print('layer files:', *changed, sep='\n  ')
 
         # One deterministic layer: the directory, then the files.
         mtime = int(time.time())
         raw = io.BytesIO()
         with tarfile.open(fileobj=raw, mode='w', format=tarfile.PAX_FORMAT) as tar:
-            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/', 'rathena/npc/native_mods/', 'rathena/npc/native_mods/storage-manager/', 'rathena/npc/native_mods/bossnia/'):
+            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/', 'rathena/npc/native_mods/', 'rathena/npc/native_mods/storage-manager/', 'rathena/npc/native_mods/bossnia/', 'rathena/npc/native_mods/treino/'):
                 info = tarfile.TarInfo(d)
                 info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, mtime
                 info.uid = info.gid = OWNER

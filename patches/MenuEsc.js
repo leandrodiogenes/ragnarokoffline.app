@@ -141,6 +141,7 @@ const MODULES = {
 	'Álbum de Cartas': ['item', 'album', 'cartas'],
 	'Bossnia': ['hunt', 'flame', 'chefes'],
 	'Atlas de mapas': ['hunt', 'map', 'teleporte mapa'],
+	'Campo de Treino': ['hunt', 'swords', 'dummy treino dps boneco'],
 };
 
 // Botões do Esc antigo, pela classe. Classe sem linha aqui vira cartão em Configurações com o texto do botão.

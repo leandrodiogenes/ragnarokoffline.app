@@ -197,6 +197,17 @@ ACMD_FUNC(bossui)
 }
 ''')
 
+# @treinoui: Campo de Treino (épico 35, treino.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(treinoui)', 'ACMD_DEF(treinoui), // Midgard: Campo de Treino')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_treinoui', '''
+/* @treinoui -- Campo de Treino. Marker: atcommand_midgard_treinoui */
+#include "../map/midgard/treino.hpp"
+ACMD_FUNC(treinoui)
+{
+	return midgard::treino_ui(fd, sd, message);
+}
+''')
+
 # @atlasui e @ir: Atlas de mapas (épico 22, atlas.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(atlasui)', 'ACMD_DEF(atlasui), // Midgard: Atlas de mapas\nACMD_DEF(ir), // Midgard: teleporte pelo Atlas')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_atlas', '''
@@ -470,6 +481,14 @@ for name, edits in {
         ('#include "midgard/bestiary.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/bestiary.hpp" // Midgard\n'),
         ('midgard::mvp_hit(', mvp_log, mvp_log + '\n\tif (md->get_bosstype() == BOSSTYPE_MVP)\n\t\tmidgard::mvp_hit(*md, src, damage); // Midgard: luta com MVP\n'),
         ('midgard::obs_kill(', kill, kill + '\t\tmidgard::obs_kill(*md, first_sd, md->state.npc_killmonster); // Midgard\n'),
+        # Campo de Treino (#500, #507): monstro do campo nasce com evento (sem OnNPCKillEvent); escolta própria desligada não invoca.
+        ('#include "midgard/treino.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/treino.hpp" // Midgard\n'),
+        ('midgard::treino_on_spawn(', '\tif(map_addblock(md))\n\t\treturn 2;\n\tif( map_getmapdata(md->m)->users )\n\t\tclif_spawn(md);\n',
+         '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n\tif(map_addblock(md))\n\t\treturn 2;\n\tif( map_getmapdata(md->m)->users )\n\t\tclif_spawn(md);\n'),
+        ('midgard::treino_no_skill(', '\tif (!battle_config.mob_skill_rate || md->ud.skilltimer != INVALID_TIMER || ms.empty() || status_has_mode(&md->status,MD_NOCAST))\n\t\treturn 0;\n',
+         '\tif (!battle_config.mob_skill_rate || md->ud.skilltimer != INVALID_TIMER || ms.empty() || status_has_mode(&md->status,MD_NOCAST))\n\t\treturn 0;\n\tif (midgard::treino_no_skill(*md)) // Midgard: Campo de Treino, dummy sem skills\n\t\treturn 0;\n'),
+        ('midgard::treino_block_summon(', 'int32 mob_summonslave(mob_data *md2,int32 *value,int32 amount,uint16 skill_id)\n{\n',
+         'int32 mob_summonslave(mob_data *md2,int32 *value,int32 amount,uint16 skill_id)\n{\n\tif (md2 != nullptr && midgard::treino_block_summon(*md2)) // Midgard: Campo de Treino, escolta desligada\n\t\treturn 0;\n'),
     ],
     'pc.cpp': [
         (obs, '#include "pc.hpp"\n', '#include "pc.hpp"\n' + obs),
@@ -535,6 +554,16 @@ for marker, anchor, block in [
      '\tif (status_change_isDisabledOnMap(type, map_getmapdata(bl->m)))\n'),
     ('midgard::attributes_changed(', '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t} else if( bl->type == BL_HOM ) {\n',
      '\t\t\tclif_updatestatus(*sd, SP_AP);\n#endif\n\t\tmidgard::attributes_changed(*sd); // Midgard: janela Atributos\n\t} else if( bl->type == BL_HOM ) {\n'),
+    # Campo de Treino (#499): o golpe que mataria o dummy "Imortal" enche a vida dele de novo.
+    ('#include "midgard/treino.hpp"', '#include "status.hpp"\n', '#include "status.hpp"\n#include "midgard/treino.hpp" // Midgard\n'),
+    ('midgard::treino_immortal(', '\tif ((uint32)hp >= status->hp) {\n\t\tif (flag&2) return 0;\n',
+     '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp && midgard::treino_immortal(*BL_CAST(BL_MOB, target))) { // Midgard: Campo de Treino\n'
+     '\t\tstatus->hp = status->max_hp;\n\t\tif ((uint32)hp >= status->hp)\n\t\t\thp = status->hp - 1;\n\t}\n\n'
+     '\tif ((uint32)hp >= status->hp) {\n\t\tif (flag&2) return 0;\n'),
+    # Campo de Treino: vida ×N acima de 2 bi fica numa reserva que enche a barra; o dano do golpe é o real.
+    ('midgard::treino_reserve(', '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp && midgard::treino_immortal(*BL_CAST(BL_MOB, target))) { // Midgard: Campo de Treino\n',
+     '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp) // Midgard: Campo de Treino, reserva de vida\n\t\tmidgard::treino_reserve(*BL_CAST(BL_MOB, target), hp);\n'
+     '\tif (target->type == BL_MOB && hp > 0 && (uint32)hp >= status->hp && midgard::treino_immortal(*BL_CAST(BL_MOB, target))) { // Midgard: Campo de Treino\n'),
     origin(1, '// Parse equipment', 'trace_begin(*sd)'),
     origin(2, 'base_status->def += sd->inventory_data[index]->def;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),
     origin(3, 'sd->bonus.arrow_atk += sd->inventory_data[index]->atk;', 'trace_source(*sd, midgard::TRACE_ITEM, index)'),

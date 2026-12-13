@@ -1,0 +1,79 @@
+<div id="TreinoWindow" class="ui-win">
+  <div class="tr-title ui-win-title"><span class="ui-title-text">Campo de Treino</span>
+    <button class="tr-help ui-titlebtn" title="Como funciona">?</button>
+    <button class="tr-close ui-titlebtn ui-x" title="Fechar (Esc)">×</button></div>
+
+  <div class="tr-status">
+    <span class="tr-where ui-tag">Fora do campo</span>
+    <span>Instância só sua · <b>guild_vs2</b></span>
+    <span>· <b class="tr-n-slots">0</b>/10 dummies · <b class="tr-n-field">0</b>/<span class="tr-n-max">100</span> monstros no campo</span>
+    <span class="grow"></span>
+    <span class="ui-muted">Abates aqui não dão exp, drop nem contam no Bestiário, Caçadas ou Álbum</span>
+  </div>
+
+  <div class="tr-body">
+    <div class="tr-col">
+      <h3 class="ui-sec">Monstros liberados</h3>
+      <label class="ui-search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l4 4" stroke="currentColor" stroke-width="1.6"/></svg><input class="tr-q" placeholder="Buscar monstro, elemento, raça…"><button class="clr" title="Limpar">×</button></label>
+      <div class="ui-tabs tr-tabs"><button class="on" data-k="all">Todos</button><button data-k="0">Comuns <span class="c"></span></button><button data-k="1">Chefes <span class="c"></span></button><button data-k="2">MVPs <span class="c"></span></button></div>
+      <div class="tr-filters">
+        <span class="ui-select"><select class="tr-sort" title="Ordem da lista"><option value="lv">Ordenar: nível</option><option value="name">Nome</option><option value="rank">Rank</option><option value="hp">HP</option><option value="def">DEF</option><option value="mdef">MDEF</option></select></span>
+        <span class="ui-select"><select class="tr-f" data-f="ele" title="Elemento"></select></span>
+        <span class="ui-select"><select class="tr-f" data-f="elv" title="Nível do elemento"></select></span>
+        <span class="ui-select"><select class="tr-f" data-f="race" title="Raça"></select></span>
+        <span class="ui-select"><select class="tr-f" data-f="size" title="Tamanho"></select></span>
+        <span class="ui-select"><select class="tr-f" data-f="def" title="Defesa: dano físico (DEF) e mágico (MDEF)"></select></span>
+        <button class="ui-chip tr-chip" data-c="taken" title="Recebem menos dano, como os MVPs da Renewal (−90%)">Dano reduzido</button>
+        <button class="ui-chip tr-near" title="Monstros em C, com quantos abates faltam para o B">Perto do B <span class="n"></span></button>
+        <button class="ui-btn sm ghost tr-fclear" hidden title="Tirar todos os filtros">Limpar filtros</button>
+      </div>
+      <div class="ui-note warn tr-addbar"><span class="grow">Clique para pôr como acompanhante na <b></b></span><button class="ui-btn sm ghost tr-addoff">Pronto</button></div>
+      <div class="ui-panel tr-list"><div class="ui-list"></div></div>
+      <div class="ui-muted tr-hint">Só entram monstros com <b class="rank r2">B</b> ou mais no Bestiário. Clique para pôr na vaga selecionada; arraste para uma vaga.</div>
+    </div>
+
+    <div class="tr-col">
+      <h3 class="ui-sec">Onde cada dummy fica</h3>
+      <div class="tr-map">
+        <svg viewBox="0 0 500 360">
+          <g transform="translate(250 180)">
+            <path class="floor" d="M-30,-170 H30 V-110 H80 V-60 H230 V-20 H80 V60 H40 V170 H-40 V60 H-80 V-20 H-230 V-60 H-80 V-110 H-30 Z"/>
+            <rect class="carpet" x="-12" y="-165" width="24" height="50"/><rect class="carpet" x="-12" y="115" width="24" height="50"/>
+            <rect class="carpet" x="-220" y="-48" width="120" height="16"/><rect class="carpet" x="100" y="-48" width="120" height="16"/>
+            <rect class="seal" x="-22" y="-62" width="44" height="44" rx="4"/><circle class="seal" cx="0" cy="-40" r="14"/>
+          </g>
+          <g class="tr-pins"></g>
+          <g transform="translate(250 330)"><circle class="you" r="6"/><text class="you-t" x="12" y="1">você entra aqui</text></g>
+        </svg>
+        <div class="legend"><span>● com dummy</span><span>◌ vaga vazia ou pausada</span></div>
+      </div>
+      <div class="tr-slots"></div>
+    </div>
+
+    <div class="tr-col tr-det"></div>
+  </div>
+
+  <div class="ui-win-foot">
+    <button class="ui-btn tr-heal" title="HP, SP e AP cheios e recargas de skill zeradas (só dentro do campo)">Curar e zerar recargas</button>
+    <button class="ui-btn ghost tr-buff" title="Os buffs do Master Buffer (arpg_hub), só dentro do campo">Reaplicar buffs</button>
+    <span class="ui-select"><select class="tr-sets"></select></span>
+    <span class="tr-keys">Atalho: <button class="ui-btn sm ghost tr-key" title="Gravar a tecla que abre e fecha esta janela"></button><button class="ui-btn sm ghost tr-key-clear">Limpar</button></span>
+    <span class="grow tr-msg" role="status"></span>
+    <button class="ui-btn danger ghost tr-clearall">Esvaziar todas</button>
+    <button class="ui-btn tr-go">Entrar no campo</button>
+    <button class="ui-btn ghost tr-undo" disabled title="Volta as vagas para o que está salvo no servidor">Desfazer mudanças</button>
+    <button class="ui-btn pri tr-apply" disabled>Aplicar mudanças</button>
+  </div>
+
+  <div class="ui-dialog tr-helpbox" hidden><div class="box"><h3>Como funciona</h3>
+    <p><b>Um campo só seu.</b> Monte até 10 dummies com monstros, chefes e MVPs em que você tem rank B ou mais no Bestiário.</p>
+    <p><b>Monstro de verdade.</b> HP, DEF, MDEF, elemento, raça, tamanho e redução de dano são os do jogo. Por vaga você escolhe se ele revida, a vida (real, multiplicada ou imortal) e o elemento.</p>
+    <p><b>Acompanhantes.</b> Cada vaga pode ter até 3 tipos de monstro em volta do dummy, que renascem um a um ou em onda.</p>
+    <p><b>Nada conta.</b> Sem exp, drop ou carta; abates não contam no Bestiário, Caçadas, Álbum ou Auto Caça. Morrer aqui não tira exp.</p>
+    <p><b>Fica salvo na conta.</b> Mude as vagas e clique em Aplicar mudanças. Monstro morto volta em 2 s igual.</p>
+    <div class="acts"><button class="ui-btn pri tr-help-done">Entendi</button></div></div></div>
+  <div class="ui-dialog tr-savebox" hidden><div class="box"><h3>Salvar conjunto</h3>
+    <p>As 10 vagas atuais ficam guardadas com este nome.</p>
+    <p><input class="ui-input tr-setname" maxlength="30" placeholder="Ex.: MVPs de fogo"></p>
+    <div class="acts"><button class="ui-btn ghost tr-save-no">Cancelar</button><button class="ui-btn pri tr-save-yes">Salvar</button></div></div></div>
+</div>

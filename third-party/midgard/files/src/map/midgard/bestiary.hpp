@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 
@@ -67,6 +68,15 @@ struct s_bestiary_rank {
 	int64 kills = 0, next = 0;
 };
 s_bestiary_rank bestiary_rank(uint32 account_id, uint32 mob_id);
+/// Monstros com abate na conta (Campo de Treino, #498): id, rank (0 a 4), abates e abates do próximo rank. Sem SQL.
+struct s_bestiary_owned {
+	uint32 mob_id = 0;
+	int32 rank = 0;
+	int64 kills = 0, next = 0;
+};
+std::vector<s_bestiary_owned> bestiary_owned(uint32 account_id);
+/// Bestiário ligado (nasce ligado: config "enabled" ausente = 1).
+bool bestiary_on();
 int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

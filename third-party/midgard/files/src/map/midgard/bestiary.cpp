@@ -600,6 +600,29 @@ s_bestiary_rank bestiary_rank(uint32 account_id, uint32 mob_id) {
 	return out;
 }
 
+bool bestiary_on() { return active(); }
+
+std::vector<s_bestiary_owned> bestiary_owned(uint32 account_id) {
+	std::vector<s_bestiary_owned> out;
+	if (!active())
+		return out;
+	const auto a = g_accounts.find(account_id);
+	if (a == g_accounts.end())
+		return out;
+	for (const auto& [id, e] : a->second.mobs) {
+		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+		if (mob == nullptr || e.kills <= 0)
+			continue;
+		s_bestiary_owned o;
+		o.mob_id = id;
+		o.kills = e.kills;
+		o.rank = rank_of(e.kills, is_mvp(*mob));
+		o.next = o.rank < RANKS ? g_config.kills[is_mvp(*mob)][o.rank] : 0;
+		out.push_back(o);
+	}
+	return out;
+}
+
 std::string bestiary_target(const map_session_data& sd, const mob_data& md) {
 	const bool mvp = is_mvp(*md.db);
 	int32 rank = 0;
