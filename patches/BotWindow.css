@@ -300,6 +300,9 @@
 #BotWindow .bw-cls-new { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 6px;
 	background: var(--ui-ac-soft); border: 1px solid var(--ui-ac-line); color: var(--ui-tx); font-weight: bold; }
 #BotWindow .bw-cls-new .bw-btn.gold { height: 26px; padding: 0 12px; }
+#BotWindow .bw-cls-new .bw-cls-new-text { flex: 1; min-width: 0; }
+#BotWindow .bw-cls .bw-btn { flex: none; white-space: nowrap; }
+#BotWindow .bw-cls-new .bw-btn { height: 26px; padding: 0 12px; }
 #BotWindow .bw-sk-name small.bw-hints { color: var(--ui-tx-3); }
 #BotWindow .bw-sk-name small.bw-hints.warn { color: var(--ui-warn); }
 #BotWindow .bw-hint.warn { color: var(--ui-warn); }

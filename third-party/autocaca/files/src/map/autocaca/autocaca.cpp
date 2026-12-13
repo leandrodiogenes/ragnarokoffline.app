@@ -66,6 +66,7 @@
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
+#include "../skills/skill_impl.hpp"
 #include "../homunculus.hpp"
 #include "../itemdb.hpp"
 #include "../mercenary.hpp"
@@ -4954,8 +4955,25 @@ std::string catalog_json(map_session_data* sd) {
 
 /// "Sugerir pela classe" (#480): monta o rodizio e o suporte com o que voce aprendeu e a arma equipada. Nao salva: a janela
 /// poe no rascunho e voce confere. Perigosas ficam de fora (voce poe a mao, com o aviso).
+// Poder de uma habilidade de dano: o multiplicador da propria formula do rAthena (calculateSkillRatio, o mesmo
+// que o battle.cpp usa) vezes os golpes quando eles somam. Calculado contra voce mesmo, so serve para comparar as
+// habilidades entre si. 0 = sem formula conhecida.
+int64 skill_power(map_session_data* sd, uint16 id, uint16 lv) {
+	if (id == KO_KAIHOU)
+		return 0;  // a formula dele gasta os amuletos
+	std::shared_ptr<s_skill_db> db = skill_db.find(id);
+	if (db == nullptr || db->impl == nullptr)
+		return 0;
+	Damage d{};
+	const int32 hits = skill_get_num(id, lv);
+	d.div_ = static_cast<int16>(hits);
+	int32 ratio = 100;
+	db->impl->calculateSkillRatio(&d, sd, sd, lv, ratio, 1);
+	return static_cast<int64>(std::max(ratio, 0)) * (hits > 1 ? hits : 1);
+}
+
 std::string suggest_json(map_session_data* sd) {
-	struct C { uint16 id; uint16 lv; int32 kind; uint32 roles; int32 sp; };
+	struct C { uint16 id; uint16 lv; int32 kind; uint32 roles; int32 sp; int64 pow; };
 	std::vector<C> combos, debuffs, single, area, amp, heal;
 	std::vector<uint16> risky;
 	bool magic = false;
@@ -4976,7 +4994,7 @@ std::string suggest_json(map_session_data* sd) {
 			risky.push_back(id);
 			continue;
 		}
-		const C c{ id, lv, kind, roles, skill_get_sp(id, lv) };
+		const C c{ id, lv, kind, roles, skill_get_sp(id, lv), skill_power(sd, id, lv) };
 		const ClassRule* r = class_rule(id);
 		if (roles & ROLE_AMP)
 			amp.push_back(c);
@@ -4994,9 +5012,25 @@ std::string suggest_json(map_session_data* sd) {
 			magic = true;
 	}
 	auto by_sp = [](const C& a, const C& b) { return a.sp > b.sp; };
-	std::sort(single.begin(), single.end(), by_sp);
-	std::sort(area.begin(), area.end(), by_sp);
 	std::sort(debuffs.begin(), debuffs.end(), by_sp);
+	// Dano: ordem pelo poder (formula real), empate pelo SP. Area forte entra no rodizio principal mesmo com 1 monstro
+	// (Gale Storm, Arrow Storm...); area fraca fica para 2 ou mais. Habilidade com menos de 1/10 do poder da melhor
+	// fica fora (Phantasmic Arrow ao lado de Crescive Bolt).
+	std::vector<C> dmg(single);
+	dmg.insert(dmg.end(), area.begin(), area.end());
+	int64 top_single = 0, top = 0;
+	for (const C& c : single)
+		top_single = std::max(top_single, c.pow);
+	for (const C& c : dmg)
+		top = std::max(top, c.pow);
+	auto is_area = [](const C& c) { return (c.roles & ROLE_AREA) && !(c.roles & ROLE_TARGET); };
+	// Area forte vale 25% a mais na ordem: com poder parecido, a que pega varios vem antes (Gale Storm antes de
+	// Crescive Bolt).
+	auto rank = [&](const C& c) { return is_area(c) && c.pow * 4 >= top_single * 3 ? c.pow * 5 / 4 : c.pow; };
+	std::stable_sort(dmg.begin(), dmg.end(), [&](const C& a, const C& b) {
+		const int64 ra = rank(a), rb = rank(b);
+		return ra != rb ? ra > rb : a.sp > b.sp;
+	});
 	// Cura como ataque: High Heal e Heal primeiro (Aspersio, Resurrection e Sanctuary sao mais caras ou gastam gema).
 	auto heal_rank = [](uint16 id) { return id == AB_HIGHNESSHEAL ? 0 : id == AL_HEAL ? 1 : 2; };
 	std::stable_sort(heal.begin(), heal.end(), [&](const C& a, const C& b) { return heal_rank(a.id) < heal_rank(b.id); });
@@ -5011,8 +5045,22 @@ std::string suggest_json(map_session_data* sd) {
 	};
 	put(combos, 4, -1);
 	put(debuffs, 1, -1);
-	put(single, 3, -1);
-	put(area, 2, 2);   // area com 2 ou mais te atacando
+	size_t taken = 0, weak_area = 0;
+	for (const C& c : dmg) {
+		if (sk.size() >= MAX_ATK_SKILLS || taken >= 4)
+			break;
+		if (top > 0 && c.pow * 10 < top)
+			continue;
+		const bool strong = !is_area(c) || c.pow * 4 >= top_single * 3;  // area com 75% ou mais da melhor de alvo unico
+		if (!strong && weak_area >= 1)
+			continue;
+		SkillSlot s;
+		s.id = c.id;
+		s.emin = strong ? -1 : 2;  // area fraca: com 2 ou mais te atacando
+		sk.push_back(s);
+		++taken;
+		weak_area += strong ? 0 : 1;
+	}
 	put(amp, 1, -1);
 	put(heal, 1, -1);  // so sai contra morto-vivo
 	const int32 w = sd->status.weapon;
