@@ -17,20 +17,20 @@ const BANDS = ['', '#c23a34', '#cc7422', '#b59a1f', '#3f9a4b'];
 const start = () => ({ top: { x: 0, y: 16 }, bottom: { x: 0, y: 120 } });
 
 const css = `:host{width:${WIDTH}px;height:${HEIGHT}px;pointer-events:none}
-#AlvoWidget{width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:8px 14px 8px 8px;background:rgba(24,28,35,.88);border:1px solid #8f7748;border-radius:8px;box-shadow:0 4px 14px #0008;transition:opacity .2s;font-family:Arial,sans-serif}
+#AlvoWidget{width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:8px 14px 8px 8px;background:color-mix(in srgb,var(--ui-bg) 92%,transparent);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:0 4px 14px #0008;transition:opacity .2s;font-family:var(--ui-font)}
 #AlvoWidget.off{opacity:0}
-#AlvoWidget.mvp{border-color:#e0b04a;box-shadow:0 0 0 1px #e0b04a66,0 4px 14px #0008}
-.art{flex:none;box-sizing:border-box;width:60px;height:60px;border-radius:6px;background:#0f1319;border:1px solid #4b4a46}
+#AlvoWidget.mvp{border-color:var(--ui-warn);box-shadow:0 0 0 1px #e0b04a66,0 4px 14px #0008}
+.art{flex:none;box-sizing:border-box;width:60px;height:60px;border-radius:6px;background:var(--ui-panel);border:1px solid var(--ui-line)}
 .info{flex:1;min-width:0}
 .top{display:flex;align-items:center;gap:7px;margin-bottom:6px}
-.rank{flex:none;box-sizing:border-box;width:19px;height:18px;border:1px solid #000;border-radius:3px;font:bold 12px/16px Arial;text-align:center}
-.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:bold 15px/18px Arial;color:#fff3d6}
-.tag{display:none;flex:none;padding:1px 6px;border-radius:3px;background:#e0b04a;color:#2a1d00;font:bold 11px/15px Arial}
+.rank{flex:none;box-sizing:border-box;width:19px;height:18px;border:1px solid var(--ui-line);border-radius:3px;font:bold calc(var(--ui-fs) - 1px)/16px var(--ui-font);text-align:center}
+.name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:bold calc(var(--ui-fs) + 2px)/18px var(--ui-font);color:var(--ui-tx)}
+.tag{display:none;flex:none;padding:1px 6px;border-radius:3px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px)/15px var(--ui-font)}
 .mvp .tag{display:block}
-.lvl{flex:none;color:#d5ccb8;font:13px/18px Arial}
-.bar{position:relative;box-sizing:border-box;height:22px;border:1px solid #000;border-radius:4px;background:#0c0f14;overflow:hidden}
+.lvl{flex:none;color:var(--ui-tx-2);font:var(--ui-fs)/18px var(--ui-font)}
+.bar{position:relative;box-sizing:border-box;height:22px;border:1px solid var(--ui-line);border-radius:4px;background:var(--ui-panel);overflow:hidden}
 .fill{position:absolute;inset:0;transform-origin:0 50%;transition:transform .18s linear,background-color .25s}
-.hp{position:absolute;inset:0;font:bold 13px/20px Arial;text-align:center;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 2px #000;font-variant-numeric:tabular-nums}`;
+.hp{position:absolute;inset:0;font:bold var(--ui-fs)/20px var(--ui-font);text-align:center;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 1px 2px #000;font-variant-numeric:tabular-nums}`;
 
 const prefs = Preferences.get('AlvoWidget', { show: true, edge: 'top', pos: start() }, 1.0);
 const widget = new GUIComponent('AlvoWidget', css);

@@ -55,6 +55,7 @@ function ensure() {
 	host = document.createElement('div');
 	host.id = 'ItemTooltip';
 	host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483000;pointer-events:none';
+	globalThis.__uiTheme?.surface(host);   // tema: segue a opção "Tooltips e avisos" (épico 33)
 	const shadow = host.attachShadow({ mode: 'open' });
 	const style = document.createElement('style');
 	style.textContent = css;
@@ -170,12 +171,24 @@ function lighten(hex) {
 	};
 	return s === 0 ? f(0).repeat(3) : f(h + 1 / 3) + f(h) + f(h - 1 / 3);
 }
-// cores escuras do texto original ficam ilegíveis no fundo escuro
+// Tooltip escuro: as cores escuras do texto original ficam ilegíveis e sobem a luminosidade.
+// Tooltip claro (tema claro com "Tooltips e avisos: Seguem o tema"): as cores originais do jogo, feitas para o fundo branco,
+// voltam; só as quase brancas escurecem.
+function lightTip() {
+	const t = globalThis.__uiTheme?.get?.();
+	return Boolean(t && t.resolved === 'light' && t.tips !== 'dark');
+}
+function darken(hex) {
+	const n = parseInt(hex, 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+	if ((Math.max(r, g, b) + Math.min(r, g, b)) / 510 < 0.7) return hex;
+	return [r, g, b].map(v => Math.round(v * 0.55).toString(16).padStart(2, '0')).join('');
+}
 function readable(line) {
+	const light = lightTip();
 	return line.replace(/\^([0-9a-fA-F]{6})/g, (m, hex) => {
 		const k = hex.toLowerCase();
 		if (k === '000000') return '';
-		return '^' + (READABLE[k] || lighten(k));
+		return '^' + (light ? darken(k) : (READABLE[k] || lighten(k)));
 	});
 }
 // Um BLOCO inteiro de cada vez (como o ItemInfo nativo): as tags

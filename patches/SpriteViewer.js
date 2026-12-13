@@ -5,14 +5,14 @@
  */
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 
-export const viewerCss = `.sv{position:absolute;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;background:#000b;padding:12px}
-.sv-box{display:flex;flex-direction:column;width:min(960px,100%);height:100%;padding:12px 14px;background:var(--sv-back);border:1px solid var(--sv-edge);border-radius:8px}
-.sv h3{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px;font:bold 18px Georgia,serif}.sv h3 button{font:12px Arial,sans-serif}
-.sv-extra:empty{display:none}.sv-extra{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:8px;color:var(--sv-text)}
-.sv-acts,.sv-turn{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sv-turn{justify-content:center;padding-top:8px}.sv-turn span{color:var(--sv-text)}.sv .on{background:var(--sv-on);border-color:var(--sv-edge);color:#fff}
-.sv-stage{flex:1;min-height:0;width:100%;margin-top:8px;object-fit:contain;background:radial-gradient(var(--sv-light),#12100f);border-radius:6px;cursor:grab}
+export const viewerCss = `.sv{position:absolute;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;background:var(--ui-scrim);padding:12px}
+.sv-box{display:flex;flex-direction:column;width:min(960px,100%);height:100%;padding:12px 14px;background:var(--ui-bg);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow)}
+.sv h3{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px;font:var(--ui-title-font)}
+.sv-extra:empty{display:none}.sv-extra{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:8px;color:var(--ui-tx-2)}
+.sv-acts,.sv-turn{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sv-turn{justify-content:center;padding-top:8px}.sv-turn span{color:var(--ui-tx-2)}.sv .on{background:var(--ui-ac-soft);border-color:var(--ui-ac-line);color:var(--ui-ac)}
+.sv-stage{flex:1;min-height:0;width:100%;margin-top:8px;object-fit:contain;background:radial-gradient(var(--ui-tile-h),var(--ui-panel));border-radius:6px;cursor:grab}
 .sv-sheet{flex:1;min-height:0;margin-top:8px;overflow:auto;background:#fff;border-radius:6px;text-align:center}.sv-sheet canvas{display:block;max-width:100%;margin:auto}
-.sv-frames{display:flex;align-items:center;gap:8px;padding-top:8px}.sv-frame{flex:1;padding:0;accent-color:var(--sv-edge);cursor:pointer}.sv-frame-text{min-width:105px;text-align:right;font-variant-numeric:tabular-nums}`;
+.sv-frames{display:flex;align-items:center;gap:8px;padding-top:8px}.sv-frame{flex:1;padding:0;accent-color:var(--ui-ac);cursor:pointer}.sv-frame-text{min-width:105px;text-align:right;font-variant-numeric:tabular-nums}`;
 
 const HTML = `<div class="sv-box"><h3><span class="sv-title"></span><span><button class="sv-save" title="Salva a folha como PNG">Salvar imagem</button> <button class="sv-close">Fechar</button></span></h3><div class="sv-extra"></div><div class="sv-acts"></div>
 <canvas class="sv-stage" width="760" height="460" title="Arraste para girar; roda do mouse para o zoom"></canvas><div class="sv-sheet"><canvas></canvas></div>

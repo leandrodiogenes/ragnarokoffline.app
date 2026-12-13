@@ -2,14 +2,10 @@
 // the shortcut does and where its controls belong in the layout.
 const MODIFIERS = new Set(['AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']);
 const STYLE = `
-button.hk-record,button.hk-clear{height:28px;padding:0 9px;border:1px solid;border-radius:5px;cursor:pointer;font:11px Tahoma,Arial,sans-serif}
-button.hk-record{font-family:Consolas,monospace}
-button.hk-record[data-hotkey-theme="light"],button.hk-clear[data-hotkey-theme="light"]{background:#fff;border-color:#a8b3c7;color:#26354e}
-button.hk-record[data-hotkey-theme="light"]:hover,button.hk-clear[data-hotkey-theme="light"]:hover{background:#e5ecfa;border-color:#5f84c8}
-button.hk-record[data-hotkey-theme="light"].rec{background:#fff3d6;border-color:#b88b3d;color:#5a4116}
-button.hk-record[data-hotkey-theme="dark"],button.hk-clear[data-hotkey-theme="dark"]{background:#2b2f37;border-color:#4a4d55;color:#e9e2d2}
-button.hk-record[data-hotkey-theme="dark"]:hover,button.hk-clear[data-hotkey-theme="dark"]:hover{border-color:#8f7748}
-button.hk-record[data-hotkey-theme="dark"].rec{background:#3a2f1a;border-color:#e2c46c;color:#ffe3a3}
+button.hk-record,button.hk-clear{height:calc(var(--ui-h) - 2px);padding:0 9px;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-md);cursor:pointer;font:calc(var(--ui-fs) - 1px) var(--ui-font);background:var(--ui-btn-bg);color:var(--ui-tx)}
+button.hk-record{font-family:var(--ui-mono)}
+button.hk-record:hover,button.hk-clear:hover{background:var(--ui-btn-bg-h);border-color:var(--ui-ac-line)}
+button.hk-record.rec{background:var(--ui-ac-soft);border-color:var(--ui-ac);color:var(--ui-ac)}
 `;
 
 let active = null;
@@ -66,6 +62,7 @@ export function installHotkeyCapture() {
 }
 
 // root is the window's ShadowRoot; the host supplies its own label and layout.
+// theme: aceito por compatibilidade; as cores seguem o tema global (tokens --ui-*, épico 33).
 export function mountHotkeyControl({ root, record, clear, get, set, theme = 'dark', emptyLabel = 'nenhum' }) {
     if (!root || !record || !clear || !['light', 'dark'].includes(theme)) throw new TypeError('HotkeyControl: invalid mount');
     if (!root.querySelector('style[data-hotkey-control]')) {

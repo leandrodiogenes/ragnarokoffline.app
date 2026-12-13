@@ -31,8 +31,8 @@ const INDEX = 2;          // índice do client = servidor + 2
 const win = new GUIComponent('ForjaWindow', css);
 win.render = () => html;
 
-const icon = new GUIComponent('ForjaIcon', ':host{right:51px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #c08a55;border-radius:8px;background:linear-gradient(#7a5230,#2c2119);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#96683f}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Forja"><svg viewBox="0 0 24 24" fill="none" stroke="#ffe3c2" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12h13c2 0 4-1 5-3H9M8 12c0 3 2 4 3 5h4M7 21h11l-3-4h-4z"/><path stroke="#f5d38b" d="M13 3l1 2M17 2v2M9 4l1 1"/></svg></button>';
+const icon = new GUIComponent('ForjaIcon', ':host{--ui-mod:#c08a55;right:51px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Forja"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12h13c2 0 4-1 5-3H9M8 12c0 3 2 4 3 5h4M7 21h11l-3-4h-4z"/><path style="stroke:var(--ui-gold)" d="M13 3l1 2M17 2v2M9 4l1 1"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

@@ -14,13 +14,12 @@ export const HUD_ROW2_TOP = 69;
 export function makeHudIcon({ name, right, top = HUD_ROW2_TOP, title, svg, onClick, onAppend }) {
 	const css = `:host{right:${right}px;top:${top}px;width:48px;height:48px;z-index:60}
 #${name}{position:relative;width:48px;height:48px}
-#${name} button{width:43px;height:43px;padding:0;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#2c3f5a,#22262d);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}
-#${name} button:hover{border-color:#ffe1a0;background:linear-gradient(#3b5578,#2b3038)}
+#${name} button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
 #${name} svg{width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}
-#${name} i{position:absolute;right:3px;bottom:3px;width:11px;height:11px;border-radius:50%;background:#5b5f66;border:1px solid #111;pointer-events:none}
-#${name} i.on{background:#43b05c;box-shadow:0 0 6px #5fe07a}`;
+#${name} i{position:absolute;right:3px;bottom:3px;width:11px;height:11px;border-radius:50%;background:var(--ui-tx-3);border:1px solid rgba(0,0,0,.85);pointer-events:none}
+#${name} i.on{background:var(--ui-ok);box-shadow:0 0 6px var(--ui-ok)}`;
 	const icon = new GUIComponent(name, css);
-	icon.render = () => `<div id="${name}"><button title="${title}">${svg}</button><i></i></div>`;
+	icon.render = () => `<div id="${name}"><button class="ui-hudbtn" title="${title}">${svg}</button><i></i></div>`;
 	icon.needFocus = false;
 	icon.mouseMode = GUIComponent.MouseMode.CROSS;
 	let state = null;  // null = ainda não sabe

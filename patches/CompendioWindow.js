@@ -56,8 +56,8 @@ export function sumBonus(rows) {
 
 const win = new GUIComponent('CompendioWindow', css);
 win.render = () => html;
-const icon = new GUIComponent('CompendioIcon', ':host{right:3px;top:277px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #7fb0c9;border-radius:8px;background:linear-gradient(#2f5f78,#16262f);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#3c7694}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Compêndio de Midgard"><svg viewBox="0 0 24 24" fill="none" stroke="#dff3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2z"/><path d="M5 18a2 2 0 012-2h12"/><path stroke="#f5d38b" d="M12 7l1 2 2 .3-1.500 1.400.4 2.100L12 11.800l-1.900 1 .4-2.100L9 9.300l2-.3z"/></svg></button>';
+const icon = new GUIComponent('CompendioIcon', ':host{--ui-mod:#7fb0c9;right:3px;top:277px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Compêndio de Midgard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2z"/><path d="M5 18a2 2 0 012-2h12"/><path style="stroke:var(--ui-gold)" d="M12 7l1 2 2 .3-1.500 1.400.4 2.100L12 11.800l-1.900 1 .4-2.100L9 9.300l2-.3z"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

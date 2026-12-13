@@ -1671,23 +1671,22 @@ globalThis.__botWindow = BotWindow;
 // Ícone fixo na HUD, na fila dos ícones dos módulos: 145 Cash, 195 Bounty, 247 Caçadas,
 // 299 Oficina de Afixos, 351 Mercado, 403 Selo, 455 Auto Caça.
 // ---------------------------------------------------------------------------
-const iconCss = `:host{right:455px;top:17px;width:48px;height:48px;z-index:60}
+const iconCss = `:host{--ui-mod:#6a9fd8;right:455px;top:17px;width:48px;height:48px;z-index:60}
 #BotIcon{position:relative;width:48px;height:48px}
-#BotIcon button{width:43px;height:43px;padding:0;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#2c3f5a,#22262d);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}
-#BotIcon button:hover{border-color:#ffe1a0;background:linear-gradient(#3b5578,#2b3038)}
+#BotIcon button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
 #BotIcon svg{width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}
-#BotIcon i{position:absolute;right:3px;bottom:3px;width:11px;height:11px;border-radius:50%;background:#5b5f66;border:1px solid #111;pointer-events:none}
-#BotIcon i.on{background:#43b05c;box-shadow:0 0 6px #5fe07a}
-#BotIcon i.paused{background:#d9a43a;box-shadow:0 0 6px #e2c46c}`;
+#BotIcon i{position:absolute;right:3px;bottom:3px;width:11px;height:11px;border-radius:50%;background:var(--ui-tx-3);border:1px solid var(--ui-line);pointer-events:none}
+#BotIcon i.on{background:var(--ui-ok);box-shadow:0 0 6px var(--ui-ok)}
+#BotIcon i.paused{background:var(--ui-warn);box-shadow:0 0 6px var(--ui-warn)}`;
 // Arte própria: espada na diagonal dentro de uma seta circular (automático).
 const ICON_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true">'
-	+ '<path d="M26 9.5A11.5 11.5 0 1 0 27.5 18" fill="none" stroke="#f2c96b" stroke-width="2.4" stroke-linecap="round"/>'
-	+ '<path d="M27.5 4.5v6h-6" fill="none" stroke="#f2c96b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
-	+ '<path d="M20.5 9.5l-9 9" stroke="#ffe7a8" stroke-width="2.6" stroke-linecap="round"/>'
-	+ '<path d="M10 17l5 5M9.5 22.5l-2 2" stroke="#ffe7a8" stroke-width="2.2" stroke-linecap="round"/>'
+	+ '<path d="M26 9.5A11.5 11.5 0 1 0 27.5 18" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.4" stroke-linecap="round"/>'
+	+ '<path d="M27.5 4.5v6h-6" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+	+ '<path d="M20.5 9.5l-9 9" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'
+	+ '<path d="M10 17l5 5M9.5 22.5l-2 2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
 	+ '</svg>';
 const BotIcon = new GUIComponent('BotIcon', iconCss);
-BotIcon.render = () => `<div id="BotIcon"><button title="Auto Caça">${ICON_SVG}</button><i></i></div>`;
+BotIcon.render = () => `<div id="BotIcon"><button class="ui-hudbtn" title="Auto Caça">${ICON_SVG}</button><i></i></div>`;
 BotIcon.needFocus = false;
 BotIcon.mouseMode = GUIComponent.MouseMode.CROSS;
 let iconTimer = null;

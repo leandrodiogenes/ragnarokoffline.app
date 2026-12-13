@@ -5,19 +5,19 @@
 
 #EquipmentV4 {
 	width: 340px !important;
-	background: #e9ecf2 !important;
-	border: 1px solid #9aa5b8 !important;
+	background: var(--ui-bg) !important;
+	border: 1px solid var(--ui-line-2) !important;
 	border-radius: 10px !important;
 	box-shadow: 0 10px 36px rgba(0, 0, 0, .4) !important;
-	font-family: Tahoma, Arial, sans-serif !important;
-	color: #2b3140 !important;
+	font-family: var(--ui-font) !important;
+	color: var(--ui-tx) !important;
 }
 
 /* ── Titlebar (igual ao inventario) ── */
 #EquipmentV4 .titlebar {
 	height: 34px !important;
-	background: linear-gradient(#f7f9fc, #dde3ee) !important;
-	border-bottom: 1px solid #a7b0c2 !important;
+	background: var(--ui-bg) !important;
+	border-bottom: 1px solid var(--ui-line-2) !important;
 	border-radius: 10px 10px 0 0 !important;
 	display: flex !important;
 	align-items: center !important;
@@ -39,9 +39,9 @@
 }
 #EquipmentV4 .titlebar .clear { display: none !important; }
 #EquipmentV4 .titlebar .text {
-	color: #7a5a1e !important;
+	color: var(--ui-zeny) !important;
 	font-weight: bold !important;
-	font-size: 13px !important;
+	font-size: var(--ui-fs) !important;
 	letter-spacing: .06em !important;
 	text-shadow: none !important;
 	width: auto !important;
@@ -57,22 +57,22 @@
 	gap: 3px !important;
 }
 #EquipmentV4 .tab a {
-	border: 1px solid #b7c0d0 !important;
+	border: 1px solid var(--ui-line-2) !important;
 	border-bottom: none !important;
 	border-radius: 6px 6px 0 0 !important;
-	background: #dde3ee !important;
-	color: #4a5578 !important;
+	background: var(--ui-bg) !important;
+	color: var(--ui-ac) !important;
 }
 #EquipmentV4 .tab a.selected {
-	background: #fff !important;
-	color: #2f66c8 !important;
+	background: var(--ui-panel) !important;
+	color: var(--ui-ac) !important;
 	font-weight: bold !important;
 }
 
 /* ── Painel / conteudo ── */
 #EquipmentV4 .panel {
-	background: #eef1f6 !important;
-	border-top: 1px solid #c7cfdc !important;
+	background: var(--ui-bg) !important;
+	border-top: 1px solid var(--ui-line) !important;
 }
 #EquipmentV4 .content,
 #EquipmentV4 table.content {
@@ -96,14 +96,14 @@
 	width: 36px !important;
 	height: 36px !important;
 	margin: 1px !important;
-	border: 1px solid #b7c0d0 !important;
+	border: 1px solid var(--ui-line-2) !important;
 	border-radius: 5px !important;
-	background: linear-gradient(#ffffff, #e9eef6) !important;
+	background: var(--ui-bg) !important;
 	box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(40, 50, 70, .1) !important;
 	box-sizing: border-box !important;
 }
 #EquipmentV4 :is(.col1, .col3, .ammo) .item:hover ins.ib-under {
-	border-color: #5f84c8 !important;
+	border-color: var(--ui-ac) !important;
 	box-shadow: inset 0 0 0 1px #bcd3f5, 0 2px 6px rgba(40, 70, 140, .28) !important;
 }
 /* icone no mesmo lugar da Mochila (InventoryV3: top 2px, left 5px), longe das bolinhas */
@@ -162,9 +162,9 @@
 	gap: 2px !important;
 	height: 220px !important;
 	margin: 0 6px !important;
-	border: 1px solid #cfd6e2 !important;
+	border: 1px solid var(--ui-line) !important;
 	border-radius: 8px !important;
-	background: radial-gradient(ellipse at 50% 62%, #ffffff 0, #f3f6fb 45%, #e2e8f2 100%) !important;
+	background: radial-gradient(ellipse at 50% 62%, var(--ui-panel) 0, var(--ui-bg) 45%, var(--ui-bg) 100%) !important;
 	overflow: hidden !important;
 }
 #EquipmentV4 .col2.ammo_container canvas { display: block !important; flex: none !important; order: 1 !important; }
@@ -186,18 +186,18 @@
 #EquipmentV4 .footer .switch_equip,
 #EquipmentV4 .footer .remove_equip {
 	background-image: none !important;
-	background: linear-gradient(#f4f6fa, #dde3ee) !important;
-	border: 1px solid #b7c0d0 !important;
+	background: var(--ui-bg) !important;
+	border: 1px solid var(--ui-line-2) !important;
 	border-radius: 4px !important;
 	width: auto !important;
 	min-width: 46px !important;
 	height: 18px !important;
 	padding: 0 6px !important;
-	font-size: 9px !important;
-	color: #3a455c !important;
+	font-size: calc(var(--ui-fs) - 4px) !important;
+	color: var(--ui-tx) !important;
 }
 #EquipmentV4 .footer .switch_equip:hover,
-#EquipmentV4 .footer .remove_equip:hover { background: #fff !important; }
+#EquipmentV4 .footer .remove_equip:hover { background: var(--ui-panel) !important; }
 #EquipmentV4 .footer .switch_equip::after { content: '\21C4 Trocar' !important; }
 #EquipmentV4 .footer .remove_equip::after { content: '\2715 Tirar' !important; }
 
@@ -205,3 +205,35 @@
 #EquipmentV4 .tab-manager .tab { flex: 1 1 0 !important; max-width: none !important; }
 #EquipmentV4 .mount-control { left: 50% !important; transform: translateX(calc(-100% - 8px)) !important; }
 #EquipmentV4 .cart-control { left: 50% !important; transform: translateX(8px) !important; }
+
+/* Tema global (épico 33): rodapé, controles de acessório e seletor de dano vinham com o bitmap claro do jogo. */
+#EquipmentV4 .footer, #EquipmentV4 .attachment-controls, #EquipmentV4 .damageskin-selector {
+	background: var(--ui-bg) !important;
+	color: var(--ui-tx) !important;
+}
+#EquipmentV4 .footer { border-top: 1px solid var(--ui-line) !important; }
+#EquipmentV4 .footer label { color: var(--ui-tx) !important; }
+
+/* ===== Tema global (épico 33): título e abas no padrão do kit (ui-win-title, ui-titlebtn, ui-tabs) ===== */
+#EquipmentV4 .titlebar { height: calc(var(--ui-h) + 8px) !important; background: var(--ui-title-bg) !important; border-bottom: 1px solid var(--ui-line) !important; }
+#EquipmentV4 .titlebar .text { color: var(--ui-title-tx) !important; font: var(--ui-title-font) !important; letter-spacing: 0 !important; text-shadow: none !important; }
+#EquipmentV4 .titlebar .left .base { display: none !important; }
+#EquipmentV4 .titlebar .right .base { width: 26px !important; height: 26px !important; margin: 0 !important; border: 0 !important; border-radius: 6px !important;
+	background: none !important; background-image: none !important; color: var(--ui-tx-2) !important; position: relative !important; cursor: pointer !important; }
+#EquipmentV4 .titlebar .right .base::after { position: absolute; inset: 0; display: grid; place-items: center; font: 400 18px/1 var(--ui-font); }
+#EquipmentV4 .titlebar .right .base.mini::after { content: '\2013'; }
+#EquipmentV4 .titlebar .right .base.close::after { content: '\00D7'; font-size: 20px; }
+#EquipmentV4 .titlebar .right .base:hover { background: var(--ui-tile-h) !important; color: var(--ui-tx) !important; }
+#EquipmentV4 .titlebar .right .base.close:hover { background: var(--ui-bad) !important; color: #fff !important; }
+#EquipmentV4 .tab a { background: color-mix(in srgb, var(--ui-tx) 6%, transparent) !important; background-image: none !important; border: 1px solid var(--ui-line) !important; border-bottom: 0 !important; border-radius: var(--ui-r-md) var(--ui-r-md) 0 0 !important;
+	color: var(--ui-tx-2) !important; box-shadow: none !important; font-weight: 400 !important; }
+#EquipmentV4 .tab a:hover { background: color-mix(in srgb, var(--ui-tx) 11%, transparent) !important; color: var(--ui-tx) !important; }
+#EquipmentV4 .tab a.selected { background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important; color: var(--ui-tx) !important; font-weight: 600 !important; box-shadow: inset 0 -2px 0 var(--ui-ac) !important; }
+#EquipmentV4 .tab-manager { border-bottom: 1px solid var(--ui-line) !important; background: none !important; }
+/* rodada 5: abas do Equipamento (o link ainda tinha o tamanho do bitmap antigo) */
+#EquipmentV4 .tab-manager { display: flex !important; gap: 2px !important; padding: 4px 8px 0 !important; }
+#EquipmentV4 .tab-manager .tab { position: static !important; display: flex !important; height: auto !important; margin: 0 !important; background: none !important; }
+#EquipmentV4 .tab a { display: flex !important; align-items: center !important; justify-content: center !important; width: 100% !important;
+	height: calc(var(--ui-h) + 2px) !important; padding: 0 6px !important; position: static !important; text-decoration: none !important;
+	white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+#EquipmentV4 .tab a span { position: static !important; display: inline !important; color: inherit !important; }

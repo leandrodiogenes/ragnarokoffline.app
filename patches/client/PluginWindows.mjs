@@ -35,15 +35,15 @@ import EntityManager from 'Renderer/EntityManager.js';
 // ---------------------------------------------------------------------------
 
 const STYLE = `
-:host { position: fixed; z-index: 9000; font: 12px/1.4 Tahoma, "Segoe UI", system-ui, sans-serif; color: #333; }
-.frame { display: flex; flex-direction: column; width: 100%; height: 100%; background: #fff;
-	border: 1px solid #6b7a99; border-radius: 4px; box-shadow: 0 4px 18px rgba(0,0,0,.35); overflow: hidden; }
+:host { position: fixed; z-index: 9000; font: calc(var(--ui-fs) - 1px)/1.4 var(--ui-font); color: var(--ui-tx); }
+.frame { display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--ui-panel);
+	border: 1px solid var(--ui-ac); border-radius: 4px; box-shadow: 0 4px 18px rgba(0,0,0,.35); overflow: hidden; }
 .title { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 4px 0 8px; cursor: move; user-select: none;
-	background: linear-gradient(#e9eefb, #c7d1ea); border-bottom: 1px solid #9aa7c4; color: #273256; font-weight: bold; }
+	background: var(--ui-line); border-bottom: 1px solid var(--ui-line-2); color: var(--ui-ac); font-weight: bold; }
 .title span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.close { width: 16px; height: 16px; border: 1px solid #8592b3; border-radius: 3px; background: #f4f6fc; color: #42507a;
-	font: bold 11px/14px sans-serif; text-align: center; cursor: pointer; padding: 0; }
-.close:hover { background: #fff; }
+.close { width: 16px; height: 16px; border: 1px solid var(--ui-ac); border-radius: 3px; background: var(--ui-panel); color: var(--ui-ac);
+	font: bold calc(var(--ui-fs) - 2px)/14px var(--ui-font); text-align: center; cursor: pointer; padding: 0; }
+.close:hover { background: var(--ui-panel); }
 .body { flex: 1; overflow: auto; position: relative; }
 .grip { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 `;

@@ -28,22 +28,22 @@ const CSS = `
 :host { all: initial; }
 .cm {
 	position: fixed; min-width: 170px; max-width: 280px; padding: 3px; box-sizing: border-box;
-	background: #fff; border: 1px solid #9baac2; border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
-	font: 11.5px Tahoma, Arial, sans-serif; color: #2b3140; user-select: none; pointer-events: auto;
+	background: var(--ui-panel); border: 1px solid var(--ui-line-2); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+	font: calc(var(--ui-fs) - 1.5px) var(--ui-font); color: var(--ui-tx); user-select: none; pointer-events: auto;
 }
 .cm .t {
-	padding: 4px 10px 5px; margin-bottom: 2px; border-bottom: 1px solid #e0e5ee; font-weight: bold;
-	color: #1f3e78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+	padding: 4px 10px 5px; margin-bottom: 2px; border-bottom: 1px solid var(--ui-line); font-weight: bold;
+	color: var(--ui-ac); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cm .mi { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
-.cm .mi .ic { width: 14px; text-align: center; flex: none; font-size: 11px; }
+.cm .mi .ic { width: 14px; text-align: center; flex: none; font-size: calc(var(--ui-fs) - 2px); }
 .cm .mi .lb { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.cm .mi .ar { color: #8a93a6; margin-left: 8px; }
-.cm .mi:hover, .cm .mi.open { background: #e4eaf4; color: #2f66c8; }
-.cm .mi.danger { color: #b23a2e; }
-.cm .mi.danger:hover { background: #fbe7e4; color: #b23a2e; }
-.cm .mi.off { opacity: .4; cursor: default; background: none; color: #2b3140; }
-.cm hr { border: none; border-top: 1px solid #e0e5ee; margin: 3px 0; }
+.cm .mi .ar { color: var(--ui-tx-3); margin-left: 8px; }
+.cm .mi:hover, .cm .mi.open { background: var(--ui-bg); color: var(--ui-ac); }
+.cm .mi.danger { color: var(--ui-bad); }
+.cm .mi.danger:hover { background: var(--ui-bg); color: var(--ui-bad); }
+.cm .mi.off { opacity: .4; cursor: default; background: none; color: var(--ui-tx); }
+.cm hr { border: none; border-top: 1px solid var(--ui-line); margin: 3px 0; }
 `;
 
 let host = null, shadow = null, stack = [], onCloseCb = null;

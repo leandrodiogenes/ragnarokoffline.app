@@ -279,14 +279,14 @@ def apply(root, rb):
         s += f"""
 {GUARD}
 #InventoryV3 .tabs {{ flex-wrap: wrap !important; row-gap: 2px !important; }}
-#InventoryV3 .tabs button {{ padding: 4px 9px !important; font: 11px Tahoma, Arial, sans-serif !important; }}
+#InventoryV3 .tabs button {{ padding: 4px 9px !important; font: calc(var(--ui-fs) - 2px) var(--ui-font) !important; }}
 /* a aba marcada vence o ':last-child' cinza do tema (Favoritos não ficava destacada) */
 #InventoryV3 .tabs .tab.selected, #InventoryV3 .tabs .tab.selected:last-child {{
-	background: #fff !important; color: #2f66c8 !important; font-weight: bold !important;
+	background: var(--ui-panel) !important; color: var(--ui-ac) !important; font-weight: bold !important;
 }}
 #InventoryV3 .inv-tabweight {{
 	flex: none !important; align-self: center !important; white-space: nowrap !important;
-	font: 11px Tahoma, Arial, sans-serif !important; color: #4a5578 !important; padding: 0 2px !important;
+	font: calc(var(--ui-fs) - 2px) var(--ui-font) !important; color: var(--ui-tx-2) !important; padding: 0 2px !important;
 }}
 """
         path.write_text(s, encoding="utf-8", newline="\n")

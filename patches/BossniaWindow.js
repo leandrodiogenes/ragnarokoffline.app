@@ -26,8 +26,8 @@ const COLUMNS = [['daily_', 'Entradas por conta/dia'], ['mobs_', 'MVPs'], ['cost
 
 const win = new GUIComponent('BossniaWindow', css);
 win.render = () => html;
-const icon = new GUIComponent('BossniaIcon', ':host{right:3px;top:330px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #c9746a;border-radius:8px;background:linear-gradient(#7a342e,#2e1614);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#96443c}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Bossnia"><svg viewBox="0 0 24 24" fill="none" stroke="#ffe3dd" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path stroke="#f5d38b" d="M5 8L4 2l4 3 4-3 4 3 4-3-1 6z"/><path d="M5 11h14v4l-2 2v4H7v-4l-2-2z"/><path d="M9 14h.01M15 14h.01M10 21v-2M14 21v-2"/></svg></button>';
+const icon = new GUIComponent('BossniaIcon', ':host{--ui-mod:#c9746a;right:3px;top:330px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Bossnia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path style="stroke:var(--ui-gold)" d="M5 8L4 2l4 3 4-3 4 3 4-3-1 6z"/><path d="M5 11h14v4l-2 2v4H7v-4l-2-2z"/><path d="M9 14h.01M15 14h.01M10 21v-2M14 21v-2"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

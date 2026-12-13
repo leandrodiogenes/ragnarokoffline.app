@@ -2594,23 +2594,22 @@ CacadasWindow.onRemove = function () {
 // Botão flutuante da HUD
 // ---------------------------------------------------------------------------
 // Fica à esquerda do Cash Shop (145px) e do botão do Bounty Marker (195px).
-const iconCss = `:host{right:247px;top:17px;width:48px;height:48px;z-index:60}
+const iconCss = `:host{--ui-mod:#c96a5c;right:247px;top:17px;width:48px;height:48px;z-index:60}
 #CacadasIcon{position:relative;width:48px;height:48px}
-#CacadasIcon button{width:43px;height:43px;padding:0;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#5a3b2c,#22262d);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}
-#CacadasIcon button:hover{border-color:#ffe1a0;background:linear-gradient(#78513b,#2b3038)}
+#CacadasIcon button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
 #CacadasIcon svg{width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}
-#CacadasIcon small{position:absolute;right:0;bottom:0;min-width:18px;padding:1px 4px;border-radius:10px;background:#172b32;color:#fff;font:bold 10px Arial;text-align:center;pointer-events:none;display:none}
+#CacadasIcon small{position:absolute;right:0;bottom:0;min-width:18px;padding:1px 4px;border-radius:10px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 3px) var(--ui-font);text-align:center;pointer-events:none;display:none}
 #CacadasIcon small.on{display:block}
-#CacadasIcon small.ready{background:#2f8a3e;box-shadow:0 0 6px #5fe07a}`;
+#CacadasIcon small.ready{background:var(--ui-tile-h);box-shadow:0 0 6px #5fe07a}`;
 // Arte própria: mira dourada com ponta de flecha.
 const ICON_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true">'
-	+ '<circle cx="16" cy="16" r="11" fill="none" stroke="#f2c96b" stroke-width="2.4"/>'
-	+ '<circle cx="16" cy="16" r="5.5" fill="none" stroke="#f2c96b" stroke-width="2"/>'
-	+ '<circle cx="16" cy="16" r="1.8" fill="#ffe7a8"/>'
-	+ '<path d="M16 1.5v6M16 24.5v6M1.5 16h6M24.5 16h6" stroke="#ffe7a8" stroke-width="2.2" stroke-linecap="round"/>'
+	+ '<circle cx="16" cy="16" r="11" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.4"/>'
+	+ '<circle cx="16" cy="16" r="5.5" fill="none" style="stroke:var(--ui-gold)" stroke-width="2"/>'
+	+ '<circle cx="16" cy="16" r="1.8" fill="var(--ui-gold)"/>'
+	+ '<path d="M16 1.5v6M16 24.5v6M1.5 16h6M24.5 16h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
 	+ '</svg>';
 const CacadasIcon = new GUIComponent('CacadasIcon', iconCss);
-CacadasIcon.render = () => `<div id="CacadasIcon"><button title="Caçadas">${ICON_SVG}</button><small></small></div>`;
+CacadasIcon.render = () => `<div id="CacadasIcon"><button class="ui-hudbtn" title="Caçadas">${ICON_SVG}</button><small></small></div>`;
 CacadasIcon.needFocus = false;
 CacadasIcon.mouseMode = GUIComponent.MouseMode.CROSS;
 let iconTimer = null;
@@ -2648,36 +2647,36 @@ CacadasIcon.onAppend = function () {
 // ---------------------------------------------------------------------------
 const trackerPrefs = Preferences.get('CacadasTracker', { x: 12, y: 230, hidden: false, collapsed: false }, 1.0);
 const trackerCss = `:host{width:250px}
-#CacadasTracker{font:11px Arial,sans-serif;color:#e9e2d2;background:#1b1f26e6;border:1px solid #8f7748;border-radius:7px;box-shadow:0 4px 14px #0009;overflow:hidden}
+#CacadasTracker{--ui-mod:#c96a5c;font:calc(var(--ui-fs) - 2px) var(--ui-font);color:var(--ui-tx);background:color-mix(in srgb,var(--ui-bg) 92%,transparent);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm),inset 0 var(--ui-strip) 0 var(--ui-mod,transparent);overflow:hidden}
 #CacadasTracker *{box-sizing:border-box}
-#CacadasTracker .ct-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:linear-gradient(#3a3428,#24221e);border-bottom:1px solid #6e5c39}
-#CacadasTracker .ct-title{flex:1;font:bold 12px Georgia,serif;color:#ffe3a3;text-shadow:0 1px 2px #000}
-#CacadasTracker .ct-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid #6e5c39;background:#2b2a27;color:#f3e5c5;font:bold 12px/14px Arial;cursor:pointer}
-#CacadasTracker .ct-head button:hover{background:#4a4031}
+#CacadasTracker .ct-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:var(--ui-title-bg);border-bottom:1px solid var(--ui-line-2)}
+#CacadasTracker .ct-title{flex:1;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-gold);text-shadow:var(--ui-tx-shadow)}
+#CacadasTracker .ct-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-gold);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
+#CacadasTracker .ct-head button:hover{background:var(--ui-sel)}
 #CacadasTracker .ct-body{padding:6px;display:flex;flex-direction:column;gap:5px;max-height:420px;overflow-y:auto}
 #CacadasTracker.collapsed .ct-obj{display:none}
-#CacadasTracker .ct-hunt{padding:6px 7px;border-radius:5px;background:#262b33;border:1px solid #3d4048;border-left:3px solid #c99232;cursor:pointer}
-#CacadasTracker .ct-hunt:hover{background:#2d333c}
-#CacadasTracker .ct-hunt.ready{border-left-color:#5fe07a;border-color:#4fae5f}
-#CacadasTracker .ct-name{font-weight:bold;color:#f3ead6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#CacadasTracker .ct-name .chal{color:#ff9b8a;margin-right:4px}
-#CacadasTracker .ct-ready{color:#7ee08f;font-weight:bold;margin-top:3px}
+#CacadasTracker .ct-hunt{padding:6px 7px;border-radius:5px;background:var(--ui-field);border:1px solid var(--ui-line);border-left:3px solid var(--ui-line-2);cursor:pointer}
+#CacadasTracker .ct-hunt:hover{background:var(--ui-field)}
+#CacadasTracker .ct-hunt.ready{border-left-color:var(--ui-line-2);border-color:var(--ui-line-2)}
+#CacadasTracker .ct-name{font-weight:bold;color:var(--ui-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#CacadasTracker .ct-name .chal{color:var(--ui-bad);margin-right:4px}
+#CacadasTracker .ct-ready{color:var(--ui-ok);font-weight:bold;margin-top:3px}
 #CacadasTracker .ct-obj{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:2px 6px;margin-top:3px}
-#CacadasTracker .ct-obj span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9c0ad}
-#CacadasTracker .ct-obj b{text-align:right;font-weight:normal;color:#d8d0bf}
-#CacadasTracker .ct-obj.full span,#CacadasTracker .ct-obj.full b{color:#7ee08f}
-#CacadasTracker .ct-bar{grid-column:1/3;height:4px;background:#10141a;border-radius:3px;overflow:hidden}
-#CacadasTracker .ct-bar i{display:block;height:100%;background:linear-gradient(90deg,#c99232,#f2c96b)}
-#CacadasTracker .ct-obj.full .ct-bar i{background:linear-gradient(90deg,#2f8a3e,#6fdc80)}
-#CacadasTracker .ct-empty{padding:6px 4px;color:#8f877a;text-align:center}
-#CacadasTracker .ct-open{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:5px;cursor:pointer;border:1px solid #ffe39a;background:linear-gradient(#f6cf6a,#d9a23a);color:#3a2606;font:bold 11px Arial,sans-serif}
-#CacadasTracker .ct-open:hover{background:linear-gradient(#ffd97a,#e3ad45)}
-#CacadasTracker .ct-open b{padding:1px 7px;border-radius:9px;background:#3a260626;font-size:10px}
+#CacadasTracker .ct-obj span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-tx-2)}
+#CacadasTracker .ct-obj b{text-align:right;font-weight:normal;color:var(--ui-tx)}
+#CacadasTracker .ct-obj.full span,#CacadasTracker .ct-obj.full b{color:var(--ui-ok)}
+#CacadasTracker .ct-bar{grid-column:1/3;height:4px;background:var(--ui-panel);border-radius:3px;overflow:hidden}
+#CacadasTracker .ct-bar i{display:block;height:100%;background:var(--ui-ac)}
+#CacadasTracker .ct-obj.full .ct-bar i{background:var(--ui-ok)}
+#CacadasTracker .ct-empty{padding:6px 4px;color:var(--ui-tx-3);text-align:center}
+#CacadasTracker .ct-open{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
+#CacadasTracker .ct-open:hover{background:var(--ui-ac)}
+#CacadasTracker .ct-open b{padding:1px 7px;border-radius:9px;background:color-mix(in srgb,var(--ui-warn) 15%,transparent);font-size:calc(var(--ui-fs) - 3px)}
 #CacadasTracker .ct-open.ready{box-shadow:0 0 8px #5fe07a}
 #CacadasTracker.collapsed .ct-empty{display:none}
-#CacadasTracker .ct-hunt.week{border-left-color:#ffcf6e}
-#CacadasTracker .ct-name .wk{color:#ffcf6e}
-#CacadasTracker .ct-ready.boss{color:#ffcf6e}`;
+#CacadasTracker .ct-hunt.week{border-left-color:var(--ui-line-2)}
+#CacadasTracker .ct-name .wk{color:var(--ui-gold)}
+#CacadasTracker .ct-ready.boss{color:var(--ui-gold)}`;
 /** Texto do rastreador com o chefe invocado ("faltam N" com vários MVPs). */
 function bossOnMap(h) {
 	if (bossList(h).length < 2) return 'Chefe no mapa: derrote-o!';
@@ -2787,42 +2786,42 @@ CacadasTracker.onRemove = function () {
 // Mesmo jeito do rastreador das caçadas; posição lembrada em CacadasMvp.
 // ---------------------------------------------------------------------------
 const mvpTrackerCss = `:host{width:250px}
-#CacadasMvpTracker{font:11px Arial,sans-serif;color:#e9e2d2;background:#1b1f26e6;border:1px solid #8a5a8f;border-radius:7px;box-shadow:0 4px 14px #0009;overflow:hidden}
+#CacadasMvpTracker{font:calc(var(--ui-fs) - 2px) var(--ui-font);color:var(--ui-tx);background:color-mix(in srgb,var(--ui-bg) 92%,transparent);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm);overflow:hidden}
 #CacadasMvpTracker *{box-sizing:border-box}
-#CacadasMvpTracker .mt-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:linear-gradient(#3e2a44,#241c28);border-bottom:1px solid #6a4a6e}
-#CacadasMvpTracker .mt-title{flex:1;font:bold 12px Georgia,serif;color:#ffc6e8;text-shadow:0 1px 2px #000}
-#CacadasMvpTracker .mt-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid #6a4a6e;background:#2b2530;color:#f3e5f0;font:bold 12px/14px Arial;cursor:pointer}
-#CacadasMvpTracker .mt-head button:hover{background:#4a3550}
+#CacadasMvpTracker .mt-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 9px;cursor:move;background:var(--ui-field);border-bottom:1px solid var(--ui-line-2)}
+#CacadasMvpTracker .mt-title{flex:1;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-tx);text-shadow:var(--ui-tx-shadow)}
+#CacadasMvpTracker .mt-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
+#CacadasMvpTracker .mt-head button:hover{background:var(--ui-sel)}
 #CacadasMvpTracker .mt-body{padding:6px;display:flex;flex-direction:column;gap:4px;max-height:420px;overflow-y:auto}
-#CacadasMvpTracker .mt-mvp{padding:5px 7px;border-radius:5px;background:#262b33;border:1px solid #3d4048;border-left:3px solid #9a6a25;cursor:pointer}
-#CacadasMvpTracker .mt-mvp:hover{background:#2d333c}
-#CacadasMvpTracker .mt-mvp.alive{border-left-color:#5fe07a}
-#CacadasMvpTracker .mt-mvp.off{border-left-color:#4b4a46;opacity:.7}
+#CacadasMvpTracker .mt-mvp{padding:5px 7px;border-radius:5px;background:var(--ui-field);border:1px solid var(--ui-line);border-left:3px solid var(--ui-line-2);cursor:pointer}
+#CacadasMvpTracker .mt-mvp:hover{background:var(--ui-field)}
+#CacadasMvpTracker .mt-mvp.alive{border-left-color:var(--ui-line-2)}
+#CacadasMvpTracker .mt-mvp.off{border-left-color:var(--ui-line);opacity:.7}
 #CacadasMvpTracker .mt-top{display:flex;align-items:center;gap:7px}
-#CacadasMvpTracker .mt-sprite{flex:none;width:40px;height:40px;border-radius:5px;background:radial-gradient(circle at 50% 70%,#4a2f4f 0%,#1a1420 75%);border:1px solid #6a4a6e}
+#CacadasMvpTracker .mt-sprite{flex:none;width:40px;height:40px;border-radius:5px;background:radial-gradient(circle at 50% 70%,var(--ui-field) 0%,var(--ui-panel) 75%);border:1px solid var(--ui-line-2)}
 #CacadasMvpTracker.collapsed .mt-sprite{width:26px;height:26px}
 #CacadasMvpTracker .mt-info{flex:1;min-width:0}
-#CacadasMvpTracker .mt-name{display:flex;align-items:center;gap:6px;font-weight:bold;color:#f3ead6}
+#CacadasMvpTracker .mt-name{display:flex;align-items:center;gap:6px;font-weight:bold;color:var(--ui-tx)}
 #CacadasMvpTracker .mt-name span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#CacadasMvpTracker .mt-rs{flex:none;font-size:10px;font-weight:bold;padding:0 6px;border-radius:8px;border:1px solid}
-#CacadasMvpTracker .mt-rs.alive{color:#8ff0a0;border-color:#3f8a4c;background:#1a2d1f}
-#CacadasMvpTracker .mt-rs.dead{color:#ffc26e;border-color:#9a6a25;background:#33261a}
-#CacadasMvpTracker .mt-rs.soon{color:#bfe0ff;border-color:#3f6fa8;background:#1a2533}
-#CacadasMvpTracker .mt-rs.off{color:#8f877a;border-color:#4b4a46;background:#23272e}
-#CacadasMvpTracker .mt-map{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px;color:#c9c0ad;min-height:17px;border-radius:3px;padding:0 2px}
-#CacadasMvpTracker .mt-map:hover{background:#ffffff0d}
-#CacadasMvpTracker .mt-go{display:none;flex:none;height:16px;padding:0 7px;border-radius:4px;border:1px solid #6ea0f0;background:linear-gradient(#2f6fd0,#1e4f9e);color:#fff;font:bold 10px/14px Arial;cursor:pointer}
-#CacadasMvpTracker .mt-go:hover{background:linear-gradient(#3a7de0,#2559ad)}
+#CacadasMvpTracker .mt-rs{flex:none;font-size:calc(var(--ui-fs) - 3px);font-weight:bold;padding:0 6px;border-radius:8px;border:1px solid}
+#CacadasMvpTracker .mt-rs.alive{color:var(--ui-ok);border-color:var(--ui-line-2);background:var(--ui-tile)}
+#CacadasMvpTracker .mt-rs.dead{color:var(--ui-warn);border-color:var(--ui-line-2);background:var(--ui-tile)}
+#CacadasMvpTracker .mt-rs.soon{color:var(--ui-tx);border-color:var(--ui-line-2);background:var(--ui-tile)}
+#CacadasMvpTracker .mt-rs.off{color:var(--ui-tx-3);border-color:var(--ui-line);background:var(--ui-tile)}
+#CacadasMvpTracker .mt-map{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px;color:var(--ui-tx-2);min-height:17px;border-radius:3px;padding:0 2px}
+#CacadasMvpTracker .mt-map:hover{background:var(--ui-tile-h)}
+#CacadasMvpTracker .mt-go{display:none;flex:none;height:16px;padding:0 7px;border-radius:4px;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 3px)/14px var(--ui-font);cursor:pointer}
+#CacadasMvpTracker .mt-go:hover{background:var(--ui-info)}
 #CacadasMvpTracker .mt-map:hover .mt-go{display:block}
 #CacadasMvpTracker .mt-map:hover b{display:none}
-#CacadasMvpTracker .mt-msg{padding:4px 8px 6px;color:#ffc26e;font-size:10px;text-align:center}
+#CacadasMvpTracker .mt-msg{padding:4px 8px 6px;color:var(--ui-warn);font-size:calc(var(--ui-fs) - 3px);text-align:center}
 #CacadasMvpTracker .mt-msg:empty{display:none}
-#CacadasMvpTracker .mt-msg.ok{color:#8ff0a0}
+#CacadasMvpTracker .mt-msg.ok{color:var(--ui-ok)}
 #CacadasMvpTracker .mt-map span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#CacadasMvpTracker .mt-map b{flex:none;font-weight:normal;color:#d8d0bf}
-#CacadasMvpTracker .mt-map.alive b{color:#7ee08f}
+#CacadasMvpTracker .mt-map b{flex:none;font-weight:normal;color:var(--ui-tx)}
+#CacadasMvpTracker .mt-map.alive b{color:var(--ui-ok)}
 #CacadasMvpTracker.collapsed .mt-map{display:none}
-#CacadasMvpTracker .mt-empty{padding:6px 4px;color:#8f877a;text-align:center;line-height:1.4}`;
+#CacadasMvpTracker .mt-empty{padding:6px 4px;color:var(--ui-tx-3);text-align:center;line-height:1.4}`;
 const CacadasMvpTracker = new GUIComponent('CacadasMvpTracker', mvpTrackerCss);
 CacadasMvpTracker.render = () => '<div id="CacadasMvpTracker"><div class="mt-head"><span class="mt-title">Favoritos</span>'
 	+ '<button class="mt-min" title="Recolher">−</button><button class="mt-hide" title="Esconder (volta pelo botão Rastreador de favoritos, na aba Chefões)">×</button></div>'

@@ -36,8 +36,8 @@ const GRADE = ['', 'D', 'C', 'B', 'A'];
 
 const win = new GUIComponent('ObservatorioWindow', css);
 win.render = () => html;
-const icon = new GUIComponent('ObservatorioIcon', ':host{right:195px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #8fb7d8;border-radius:8px;background:linear-gradient(#35506a,#1d2631);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#45698a}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Observatório"><svg viewBox="0 0 24 24" fill="none" stroke="#d9efff" stroke-width="2" stroke-linecap="round"><path d="M3 21h18M6 17v-5M11 17V8M16 17v-7"/><path stroke="#f5d38b" d="M4 7l6-4 5 3 5-4"/></svg></button>';
+const icon = new GUIComponent('ObservatorioIcon', ':host{--ui-mod:#8fb7d8;right:195px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Observatório"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 21h18M6 17v-5M11 17V8M16 17v-7"/><path style="stroke:var(--ui-gold)" d="M4 7l6-4 5 3 5-4"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

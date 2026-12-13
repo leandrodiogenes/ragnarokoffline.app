@@ -24,8 +24,8 @@ const SHIELD = 0x20, ACC = 0x88;
 const win = new GUIComponent('CartasWindow', css);
 win.render = () => html;
 
-const icon = new GUIComponent('CartasIcon', ':host{right:99px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #9a86bd;border-radius:8px;background:linear-gradient(#54437a,#262031);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#6a569a}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Oficina de Cartas"><svg viewBox="0 0 24 24" fill="none" stroke="#e3d3ff" stroke-width="2" stroke-linejoin="round"><path d="M4 7l8-3 5 13-8 3z"/><path d="M14 4h6v13h-2"/><path stroke="#f5d38b" d="m10.500 9 2 2-1 3-2-2z"/></svg></button>'.replace('10.500', '10.5');
+const icon = new GUIComponent('CartasIcon', ':host{--ui-mod:#9a86bd;right:99px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Oficina de Cartas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7l8-3 5 13-8 3z"/><path d="M14 4h6v13h-2"/><path style="stroke:var(--ui-gold)" d="m10.500 9 2 2-1 3-2-2z"/></svg></button>'.replace('10.500', '10.5');
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

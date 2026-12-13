@@ -32,29 +32,29 @@ const KINDS = [['Cidade', 'k0'], ['Campo', 'k1'], ['Dungeon', 'k2'], ['Outro', '
 const FLAGS = [[1, 'sem Asa de Mosca'], [2, 'sem memo'], [4, 'PvP'], [8, 'GvG'], [16, 'sem Galho'], [32, 'sem salvar'], [64, 'não sai por teleporte']];
 const RANKS = ['—', 'C', 'B', 'A', 'S'];
 const COLORS = ['#e0a33a', '#3cb5a0', '#e05a5a', '#9a7be0', '#5aa0e0', '#9bc95a', '#e07ab8', '#c9c9c9'];
-const NO_GROUP = { id: 0, n: 'Sem grupo', c: '#8a93a6' };
+const NO_GROUP = { id: 0, n: 'Sem grupo', c: '#8a93a6' }; // tema: dado (cor de grupo)
 const BELOW = 15, ABOVE = 10;   // "perto do meu nível": igual ao servidor (atlas.cpp)
 /** Tipo do item no servidor (item_db) -> filtro dos drops. */
 const kindOf = type => type === 6 ? 'card' : [4, 5, 8, 12].includes(type) ? 'equip' : [0, 2, 11, 18].includes(type) ? 'use' : 'etc';
 
 const win = new GUIComponent('AtlasWindow', css + PIN_CSS);
 win.render = () => html;
-const icon = new GUIComponent('AtlasIcon', ':host{right:3px;top:380px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #8a9ec6;border-radius:8px;background:linear-gradient(#34405e,#1a2030);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#435377}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Atlas de mapas"><svg viewBox="0 0 24 24" fill="none" stroke="#e8eefc" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/><path stroke="#f5d38b" d="M18 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/></svg></button>';
+const icon = new GUIComponent('AtlasIcon', ':host{--ui-mod:#8a9ec6;right:3px;top:380px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Atlas de mapas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/><path style="stroke:var(--ui-gold)" d="M18 2.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const quick = new GUIComponent('AtlasRapido', `
 :host{left:calc(50% - 280px);top:90px;width:560px}
-.pal{background:#151922;border:1px solid #5d6a86;border-radius:8px;box-shadow:0 14px 40px #000;overflow:hidden;font:12px Arial,sans-serif;color:#e6e9ef}
+.pal{background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow);overflow:hidden;font:var(--ui-fs)/1.4 var(--ui-font);color:var(--ui-tx)}
 .pal *{box-sizing:border-box}
-input{width:100%;border:0;border-bottom:1px solid #343c4d;background:#0d1016;color:#e6e9ef;padding:12px 14px;font:16px Arial,sans-serif;outline:0}
+input{width:100%;border:0;border-bottom:1px solid var(--ui-line);background:var(--ui-panel);color:var(--ui-tx);padding:12px 14px;font:calc(var(--ui-fs) + 3px) var(--ui-font);outline:0}
 .opts{max-height:360px;overflow:auto;padding:4px 0}
-.opt{display:flex;align-items:center;gap:9px;padding:5px 12px;cursor:pointer}.opt.on,.opt:hover{background:#2a3348}
-.pic{width:34px;height:34px;flex:none;border-radius:4px;overflow:hidden;background:#07090d;border:1px solid #343c4d}.pic img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
-.opt b{display:block;font-size:13px}.opt small{color:#9aa3b5}.opt .r{margin-left:auto;color:#9aa3b5;white-space:nowrap}
-.foot{padding:6px 12px;font-size:11px;color:#6c7488;border-top:1px solid #343c4d;display:flex;gap:14px}
-kbd{font:11px Arial;padding:0 5px;border:1px solid #4a5265;border-bottom-width:2px;border-radius:4px;color:#cfd6e3;background:#1e2330}
-.none{padding:12px;color:#9aa3b5}
+.opt{display:flex;align-items:center;gap:9px;padding:5px 12px;cursor:pointer}.opt.on,.opt:hover{background:var(--ui-sel)}
+.pic{width:34px;height:34px;flex:none;border-radius:4px;overflow:hidden;background:var(--ui-panel);border:1px solid var(--ui-line)}.pic img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+.opt b{display:block;font-size:var(--ui-fs)}.opt small{color:var(--ui-tx-2)}.opt .r{margin-left:auto;color:var(--ui-tx-2);white-space:nowrap}
+.foot{padding:6px 12px;font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-3);border-top:1px solid var(--ui-line);display:flex;gap:14px}
+kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:4px;color:var(--ui-tx);background:var(--ui-tile)}
+.none{padding:12px;color:var(--ui-tx-2)}
 `);
 quick.render = () => '<div class="pal"><input placeholder="Para onde? Digite um título, favorito ou mapa"><div class="opts"></div><div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> escolher</span><span><kbd>Enter</kbd> teleportar</span><span><kbd>Esc</kbd> fechar</span><span style="margin-left:auto">Favoritos e títulos primeiro</span></div></div>';
 
@@ -426,7 +426,7 @@ function pinFilter() {
 function markList(all, show, map) {
 	const side = el('div', 'at-wside'), list = el('div', 'at-wlist'), shown = all.filter(show), h = el('h4', '', 'Marcados neste mundo');
 	h.append(el('small', '', `${shown.length} de ${all.length}`));
-	for (const g of [...acct.groups, NO_GROUP, { id: -1, n: 'Só título', c: '#dcdcdc' }]) {
+	for (const g of [...acct.groups, NO_GROUP, { id: -1, n: 'Só título', c: '#dcdcdc' }]) { // tema: dado (cor de grupo)
 		const items = shown.filter(p => (g.id === -1 ? !p.fav : p.fav && p.group === g.id));
 		if (!items.length) continue;
 		const gh = el('div', 'at-wgh'), d = el('i', 'gd');
@@ -459,7 +459,7 @@ function pins(world) {
 		if (!region) continue;
 		const label = titleOf(id) || display(id);
 		const fav = acct.favs.has(id);
-		out.push({ key: id, region, label, title: `${label} (${display(id)})`, color: fav ? groupOf(id).c : '#dcdcdc', fav, group: fav ? acct.favs.get(id).g : null, titled: !!titleOf(id) });
+		out.push({ key: id, region, label, title: `${label} (${display(id)})`, color: fav ? groupOf(id).c : '#dcdcdc', fav, group: fav ? acct.favs.get(id).g : null, titled: !!titleOf(id) }); // tema: balão do mapa-múndi
 	}
 	return out;
 }

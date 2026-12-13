@@ -75,7 +75,7 @@ export function rankChip(rank) {
 /** Chips de elemento que batem mais forte ("Bata com"). */
 export function weakChips(ele, eleLv, max = 9) {
 	const list = elementWeak(ele + 20 * Math.max(1, eleLv || 1)).sort((a, b) => b.pct - a.pct).slice(0, max);
-	return list.map(w => { const i = ELEMENTS.indexOf(w.name), c = el('span', 'el', `${w.name} ${w.pct}%`); c.style.color = c.style.borderColor = ELE_C[i] || '#ccc'; return c; });
+	return list.map(w => { const i = ELEMENTS.indexOf(w.name), c = el('span', 'el', `${w.name} ${w.pct}%`); c.style.color = c.style.borderColor = globalThis.__uiTheme?.ink?.(ELE_C[i] || '#cccccc', { tip: true }) ?? (ELE_C[i] || '#ccc'); return c; });
 }
 const plain = id => ({ ITID: Number(id), IsIdentified: 1 });
 const sell = id => (ItemMeta.known(plain(id)) ? ItemMeta.sellPrice(plain(id)) : 0);

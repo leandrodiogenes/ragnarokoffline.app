@@ -438,19 +438,19 @@ document.addEventListener('keydown', event => {
 // ---------------------------------------------------------------- preço no menu Esc (#190)
 // Esc > "Caixa de Itens": preço do Vendedor de Caixas (Prontera 163,185). Só GM 99 grava (@caixa cfg preco).
 const CFG_CSS = `
-#CaixaConfig { width: 260px; padding: 0 0 8px; border: 1px solid #8e9ab3; border-radius: 6px; background: #f4f6fb; color: #23293a;
-	font: 11.5px Tahoma, Arial, sans-serif; box-shadow: 0 3px 12px #0005; }
+#CaixaConfig { width: 260px; padding: 0 0 8px; border: 1px solid var(--ui-line-2); border-radius: 6px; background: var(--ui-panel); color: var(--ui-tx);
+	font: calc(var(--ui-fs) - 1.5px) var(--ui-font); box-shadow: 0 3px 12px #0005; }
 #CaixaConfig .cc-title { display: flex; align-items: center; height: 22px; padding: 0 4px 0 8px; border-radius: 5px 5px 0 0; cursor: move;
-	background: linear-gradient(#e4e9f4, #c9d2e6); border-bottom: 1px solid #a8b3ca; }
-#CaixaConfig .cc-title b { flex: 1; font-size: 12px; }
-#CaixaConfig button { height: 20px; padding: 0 8px; border: 1px solid #98a4bd; border-radius: 3px; background: linear-gradient(#fff, #e6ebf5); color: #23293a; font: inherit; cursor: pointer; }
+	background: var(--ui-line); border-bottom: 1px solid var(--ui-line-2); }
+#CaixaConfig .cc-title b { flex: 1; font-size: calc(var(--ui-fs) - 1px); }
+#CaixaConfig button { height: 20px; padding: 0 8px; border: 1px solid var(--ui-line-2); border-radius: 3px; background: var(--ui-bg); color: var(--ui-tx); font: inherit; cursor: pointer; }
 #CaixaConfig .cc-title button { width: 18px; height: 18px; padding: 0; }
-#CaixaConfig p { margin: 8px 10px 4px; line-height: 1.4; color: #4b556b; }
+#CaixaConfig p { margin: 8px 10px 4px; line-height: 1.4; color: var(--ui-tx-2); }
 #CaixaConfig .cc-row { display: flex; align-items: center; gap: 6px; margin: 6px 10px 0; }
-#CaixaConfig input { width: 110px; height: 20px; padding: 0 4px; border: 1px solid #a8b3ca; border-radius: 3px; font: inherit; user-select: text; }
-#CaixaConfig .cc-msg { min-height: 14px; margin: 6px 10px 0; color: #4b556b; }
-#CaixaConfig .cc-msg.error { color: #b3261e; }
-#CaixaConfig .cc-msg.good { color: #1f7a33; }
+#CaixaConfig input { width: 110px; height: 20px; padding: 0 4px; border: 1px solid var(--ui-line-2); border-radius: 3px; font: inherit; user-select: text; }
+#CaixaConfig .cc-msg { min-height: 14px; margin: 6px 10px 0; color: var(--ui-tx-2); }
+#CaixaConfig .cc-msg.error { color: var(--ui-bad); }
+#CaixaConfig .cc-msg.good { color: var(--ui-ok); }
 `;
 const cfgWin = new GUIComponent('CaixaConfig', CFG_CSS);
 cfgWin.render = () => `<div id="CaixaConfig">

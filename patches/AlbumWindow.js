@@ -48,8 +48,8 @@ const NATURAL = 1 | 2 | 4, SHOP = 8;   // origens: monstro de mapa, monstro fora
 
 const win = new GUIComponent('AlbumWindow', css);
 win.render = () => html;
-const icon = new GUIComponent('AlbumIcon', ':host{right:3px;top:275px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #b99b5a;border-radius:8px;background:linear-gradient(#3d4472,#1b1e36);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#4d5590}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Álbum de Cartas"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="11" height="15" rx="1.5" stroke="#bdbbd6" transform="rotate(-8 8 12)"/><rect x="9" y="3" width="11" height="15" rx="1.5" stroke="#f2d283" fill="#2b2f4d"/><path d="M12.500 8.500h4M12.500 11.500h4" stroke="#f2d283"/></svg></button>';
+const icon = new GUIComponent('AlbumIcon', ':host{--ui-mod:#b99b5a;right:3px;top:275px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Álbum de Cartas"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="11" height="15" rx="1.5" style="stroke:var(--ui-tx-2)" transform="rotate(-8 8 12)"/><rect x="9" y="3" width="11" height="15" rx="1.5" style="stroke:var(--ui-gold);fill:var(--ui-bg)"/><path d="M12.500 8.500h4M12.500 11.500h4" style="stroke:var(--ui-gold)"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

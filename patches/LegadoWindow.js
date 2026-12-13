@@ -28,8 +28,8 @@ export const PATHS = [
 
 const win = new GUIComponent('LegadoWindow', css + viewerCss);
 win.render = () => html;
-const icon = new GUIComponent('LegadoIcon', ':host{right:3px;top:173px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #a48bd0;border-radius:8px;background:linear-gradient(#5c477d,#261f33);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#745b9c}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Legado de classes"><svg viewBox="0 0 24 24" fill="none" stroke="#f0e4ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path stroke="#f5d38b" d="M12 8l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8L8 10.9l2.8-.3z"/></svg></button>';
+const icon = new GUIComponent('LegadoIcon', ':host{--ui-mod:#a48bd0;right:3px;top:173px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Legado de classes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path style="stroke:var(--ui-gold)" d="M12 8l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8L8 10.9l2.8-.3z"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

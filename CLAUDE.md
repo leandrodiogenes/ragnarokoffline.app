@@ -384,8 +384,10 @@ restaura transferências; só uma janela de consulta pode continuar visível.
 
 ### Componentes de UI compartilhados (slot, selos, raridade, menu, atalhos)
 
-> **Guia completo: `../UI-PADROES.md`** (no `ro-source`). Leia antes de qualquer
-> tela que mostre item, e registre lá todo componente compartilhado novo.
+> **Guia completo: `../UI-PADROES.md`** (no `ro-source`). Antes de criar ou mexer em
+> qualquer tela ou componente, leia a seção **"Antes de criar qualquer tela ou componente"**
+> (tabela "preciso de → use", proibições, modelo de janela). Cor, fonte, botão, campo, aba e
+> janela vêm do tema global e do kit `ui-*` (`patches/theme/`); registre lá todo componente novo.
 
 - `patches/ItemSlot.js` — ícone de item padrão das janelas nossas (ícone,
   quantidade, "+N", bolinhas de afixo, tooltip, clique direito). Não monte
@@ -404,8 +406,11 @@ restaura transferências; só uma janela de consulta pode continuar visível.
   valores; a troca de canto carrega os campos daquele perfil. Detalhes e padrão
   inicial em `../UI-PADROES.md`.
 - `patches/client/HotkeyControl.mjs` — editor de atalho obrigatório nas novas
-  janelas customizadas do cliente. Monte Gravar/Limpar com tema `light` ou
-  `dark` conforme a janela; use a captura central instalada pela ponte.
+  janelas customizadas do cliente (cores do tema global); use a captura
+  central instalada pela ponte.
+- `patches/theme/` — `UiTokens.css` (cores e medidas por tema), `UiKit.css`
+  (botão, campo, select, switch, abas, cartão, tabela, diálogo) e `UiTheme.js`
+  (API). Instalado por `scripts/mochila/theme.py`, primeiro do `apply.py`.
   Guia e exemplo em `../UI-PADROES.md`.
 - Antes de criar `src/UI/Components/<Nome>/`, confira se o nome já existe no
   vendor: `ContextMenu` colidiu com o nativo e a interface não carregou.

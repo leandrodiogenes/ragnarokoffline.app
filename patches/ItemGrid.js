@@ -796,65 +796,65 @@ export function openFilters(ctx) {
 
 // ---------------------------------------------------------------------------
 // Estilo (uma vez por raiz: as janelas vivem em Shadow DOM). Tema claro por
-// padrão; `.igrid-dark` troca as variáveis.
+// padrão; as variáveis --ig-* seguem o tema global (épico 33); a opção theme do register não muda mais nada.
 // ---------------------------------------------------------------------------
 const STYLE = `
 .igrid-bar { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.igrid-ctl { height: 22px; box-sizing: border-box; border: 1px solid var(--ig-bd, #b7c0d0); border-radius: 5px; background: var(--ig-bg, #fff); color: var(--ig-fg, #26354e); font: 11px Tahoma, Arial, sans-serif; }
+.igrid-ctl { height: 22px; box-sizing: border-box; border: 1px solid var(--ig-bd); border-radius: 5px; background: var(--ig-bg); color: var(--ig-fg); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 select.igrid-ctl { max-width: 120px; padding: 0 2px; }
-button.igrid-ctl { padding: 0 6px; background: var(--ig-btn, #f7f9fc); color: var(--ig-btnfg, #384d73); cursor: pointer; }
-button.igrid-ctl:hover { background: var(--ig-hover, #e5ecfa); }
+button.igrid-ctl { padding: 0 6px; background: var(--ig-btn); color: var(--ig-btnfg); cursor: pointer; }
+button.igrid-ctl:hover { background: var(--ig-hover); }
 .igrid-gear[hidden] { display: none; }
 .igrid-filter { display: inline-flex; align-items: center; gap: 4px; }
 .igrid-filter em { font-style: normal; font-weight: bold; }
-.igrid-filter.on { border-color: var(--ig-accent, #2f66c8); background: var(--ig-on, #dbe6f8); }
-.igrid-filter.on em { min-width: 14px; height: 14px; border-radius: 7px; background: var(--ig-accent, #2f66c8); color: var(--ig-accentfg, #fff); font-size: 9px; line-height: 14px; text-align: center; }
-.igrid-dark { --ig-bg: #12161c; --ig-bd: #4b4a46; --ig-fg: #eee6d4; --ig-btn: #2b2a27; --ig-btnfg: #f3e5c5; --ig-hover: #3a3833; --ig-accent: #c9a35a; --ig-accentfg: #1a1408; --ig-on: #3a3326; --ig-panel: #1b1f26; --ig-line: #3a3d44; --ig-muted: #9a9384; --ig-head: #e9d5a6; --ig-headbg: #2d323a; }
+.igrid-filter.on { border-color: var(--ig-accent); background: var(--ig-on); }
+.igrid-filter.on em { min-width: 14px; height: 14px; border-radius: 7px; background: var(--ig-accent); color: var(--ig-accentfg); font-size: calc(var(--ui-fs) - 4px); line-height: 14px; text-align: center; }
+:host, :root { --ig-bg: var(--ui-field); --ig-bd: var(--ui-line-2); --ig-fg: var(--ui-tx); --ig-btn: var(--ui-btn-bg); --ig-btnfg: var(--ui-tx); --ig-hover: var(--ui-tile-h); --ig-accent: var(--ui-ac); --ig-accentfg: var(--ui-on-ac); --ig-on: var(--ui-ac-soft); --ig-panel: var(--ui-bg); --ig-line: var(--ui-line); --ig-muted: var(--ui-tx-3); --ig-head: var(--ui-tx-2); --ig-headbg: var(--ui-tile-h); }
 .igrid-grouped { background-image: none !important; grid-auto-rows: auto !important; align-content: start !important; }
 .igrid-grouped .slot { display: none !important; }
 /* Mochila/Kafra nativas: o CSS delas desenha os espaços vazios no fundo com !important e ID */
 :is(#InventoryV3, #Storage) .content.igrid-grouped { background-image: none !important; grid-auto-rows: auto !important; align-content: start !important; }
 :is(#InventoryV3, #Storage) .content.igrid-grouped .slot { display: none !important; }
-.igrid-gh { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; height: 20px; margin: 4px 4px 1px 2px; padding: 0 6px; border-bottom: 1px solid var(--ig-line, #c3ccd9); color: var(--ig-head, #3a4d72); font: bold 11px Tahoma, Arial, sans-serif; cursor: pointer; user-select: none; }
-.igrid-gh span { color: var(--ig-muted, #6b778d); font-weight: normal; }
-.igrid-gh:hover { background: var(--ig-headbg, #e3eaf6); }
+.igrid-gh { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; height: 20px; margin: 4px 4px 1px 2px; padding: 0 6px; border-bottom: 1px solid var(--ig-line); color: var(--ig-head); font: bold calc(var(--ui-fs) - 2px) var(--ui-font); cursor: pointer; user-select: none; }
+.igrid-gh span { color: var(--ig-muted); font-weight: normal; }
+.igrid-gh:hover { background: var(--ig-headbg); }
 .igrid-gh.folded { opacity: .75; }
 .igrid-dim { opacity: .3 !important; filter: grayscale(1) !important; }
 .igrid-dim:hover { opacity: 1 !important; filter: none !important; }
 /* "+N" (#234): no meio à direita, na altura da grade do ItemBadges e acima das bolinhas de afixo */
-.igrid-plus { position: absolute; right: 1px; top: calc(50% - 3px); min-width: 12px; height: 12px; box-sizing: border-box; padding: 0 1px; border: 1px solid #000; border-radius: 3px; background: linear-gradient(#4f8cf0, #2353a8); color: #fff; font: bold 8px/10px Tahoma, Arial, sans-serif; text-align: center; text-shadow: 0 1px 0 #0008; pointer-events: none; z-index: 3; }
-.igrid-empty { padding: 14px 10px; color: var(--ig-muted, #6b778d); font: 12px Tahoma, Arial, sans-serif; }
-.igrid-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: flex-start; justify-content: center; padding-top: 8px; background: rgba(15, 20, 30, .25); border-radius: inherit; }
-.igrid-panel { display: flex; flex-direction: column; gap: 6px; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; padding: 10px; overflow: auto; background: var(--ig-panel, #f8faff); border: 1px solid var(--ig-bd2, #8a9ab5); border-radius: 8px; box-shadow: 0 8px 26px #0006; color: var(--ig-fg, #26354e); font: 11px Tahoma, Arial, sans-serif; }
+.igrid-plus { position: absolute; right: 1px; top: calc(50% - 3px); min-width: 12px; height: 12px; box-sizing: border-box; padding: 0 1px; border: 1px solid #000; border-radius: 3px; background: linear-gradient(#4f8cf0, #2353a8); color: #fff; font: bold calc(var(--ui-fs) - 5px)/10px var(--ui-font); text-align: center; text-shadow: 0 1px 0 #0008; pointer-events: none; z-index: 3; } /* tema:amostra (selo sobre o ícone, igual nos dois temas) */
+.igrid-empty { padding: 14px 10px; color: var(--ig-muted); font: calc(var(--ui-fs) - 1px) var(--ui-font); }
+.igrid-over { position: absolute; inset: 0; z-index: 110; display: flex; align-items: flex-start; justify-content: center; padding-top: 8px; background: var(--ui-scrim); border-radius: inherit; }
+.igrid-panel { display: flex; flex-direction: column; gap: 6px; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; padding: 10px; overflow: auto; background: var(--ig-panel); border: 1px solid var(--ig-bd2); border-radius: 8px; box-shadow: 0 8px 26px #0006; color: var(--ig-fg); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 .igrid-dock { inset: auto; top: 0; padding: 0; background: none; border-radius: 0; }
 .igrid-dock-right { left: calc(100% + 6px); }
 .igrid-dock .igrid-panel { width: 360px; max-height: min(640px, 90vh); }
 .igrid-panel > * { flex-shrink: 0; }
-.igrid-phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
-.igrid-x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: 16px Arial; cursor: pointer; }
-.igrid-x:hover { background: var(--ig-hover, #e5ecfa); }
-.igrid-sec { display: flex; flex-direction: column; gap: 5px; min-height: 0; padding-top: 6px; border-top: 1px solid var(--ig-line, #d3dae6); }
-.igrid-sec h4 { margin: 0; font-size: 11px; color: var(--ig-head, #3a4d72); }
-.igrid-hint { margin: 0; color: var(--ig-muted, #5b6780); font-size: 10px; }
-.igrid-err { color: #b0413e; }
+.igrid-phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(var(--ui-fs) - 1px); }
+.igrid-x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: calc(var(--ui-fs) + 3px) var(--ui-font); cursor: pointer; }
+.igrid-x:hover { background: var(--ig-hover); }
+.igrid-sec { display: flex; flex-direction: column; gap: 5px; min-height: 0; padding-top: 6px; border-top: 1px solid var(--ig-line); }
+.igrid-sec h4 { margin: 0; font-size: calc(var(--ui-fs) - 2px); color: var(--ig-head); }
+.igrid-hint { margin: 0; color: var(--ig-muted); font-size: calc(var(--ui-fs) - 3px); }
+.igrid-err { color: var(--ui-bad); }
 .igrid-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .igrid-row select.igrid-ctl { flex: 1 1 140px; max-width: none; }
-.igrid-input { flex: 1 1 120px; min-width: 0; height: 24px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--ig-bd, #b7c0d0); border-radius: 5px; background: var(--ig-bg, #fff); color: var(--ig-fg, #26354e); font: 11px Tahoma, Arial, sans-serif; user-select: text; }
-.igrid-btn { height: 22px; padding: 0 8px; border: 1px solid var(--ig-bd, #b7c0d0); border-radius: 5px; background: var(--ig-btn, #fff); color: var(--ig-btnfg, #26354e); font: 11px Tahoma, Arial, sans-serif; cursor: pointer; }
-.igrid-btn:hover { background: var(--ig-hover, #e5ecfa); }
-.igrid-btn.on, .igrid-btn.primary { border-color: var(--ig-accent, #2f66c8); background: var(--ig-on, #dbe6f8); font-weight: bold; }
+.igrid-input { flex: 1 1 120px; min-width: 0; height: 24px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--ig-bd); border-radius: 5px; background: var(--ig-bg); color: var(--ig-fg); font: calc(var(--ui-fs) - 2px) var(--ui-font); user-select: text; }
+.igrid-btn { height: 22px; padding: 0 8px; border: 1px solid var(--ig-bd); border-radius: 5px; background: var(--ig-btn); color: var(--ig-btnfg); font: calc(var(--ui-fs) - 2px) var(--ui-font); cursor: pointer; }
+.igrid-btn:hover { background: var(--ig-hover); }
+.igrid-btn.on, .igrid-btn.primary { border-color: var(--ig-accent); background: var(--ig-on); font-weight: bold; }
 .igrid-seg { display: flex; gap: 4px; }
 .igrid-seg .igrid-btn { flex: 1; }
 .igrid-check { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; cursor: pointer; }
-.igrid-afflist { min-height: 60px; max-height: 220px; overflow: auto; border: 1px solid var(--ig-line, #d3dae6); border-radius: 5px; background: var(--ig-bg, #fff); }
+.igrid-afflist { min-height: 60px; max-height: 220px; overflow: auto; border: 1px solid var(--ig-line); border-radius: 5px; background: var(--ig-bg); }
 .igrid-aff { display: flex; align-items: center; gap: 5px; padding: 2px 6px; cursor: pointer; }
-.igrid-aff:hover { background: var(--ig-hover, #eef3fb); }
-.igrid-aff.on { background: var(--ig-on, #e3ecfb); }
+.igrid-aff:hover { background: var(--ig-hover); }
+.igrid-aff.on { background: var(--ig-on); }
 .igrid-aff input { margin: 0; }
 .igrid-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px #0004; }
 .igrid-affname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 1px #0007; }
-.igrid-aff em { font-style: normal; color: var(--ig-muted, #6b778d); }
-.igrid-foot { justify-content: flex-end; padding-top: 6px; border-top: 1px solid var(--ig-line, #d3dae6); }
+.igrid-aff em { font-style: normal; color: var(--ig-muted); }
+.igrid-foot { justify-content: flex-end; padding-top: 6px; border-top: 1px solid var(--ig-line); }
 .igrid-bands .igrid-input { flex: none; width: 100%; }
 `;
 /**

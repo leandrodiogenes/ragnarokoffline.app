@@ -46,9 +46,9 @@ const CSS = `
 .islot {
 	position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
 	width: 36px; height: 36px; box-sizing: border-box; border-radius: 7px;
-	background: #12161c; border: 1px solid #3a3d44;
+	background: var(--ui-slot-bg); border: 1px solid var(--ui-slot-line);
 }
-.islot.light { background: linear-gradient(#ffffff, #e9eef6); border-color: #b7c0d0; border-radius: 5px; }
+/* .islot.light: sem efeito desde o tema global (épico 33); a moldura segue --ui-slot-bg/--ui-slot-line */
 .islot > img.is-img, .islot > img { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
 b.is-count {
 	position: absolute; left: 2px; bottom: 0; z-index: 2; pointer-events: none;

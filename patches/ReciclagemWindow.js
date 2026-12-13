@@ -36,8 +36,8 @@ const win = new GUIComponent('ReciclagemWindow', css);
 win.render = () => html;
 win.mouseMode = GUIComponent.MouseMode.STOP;
 
-const icon = new GUIComponent('ReciclagemIcon', ':host{right:147px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #7da282;border-radius:8px;background:linear-gradient(#3a5f45,#1e2a21);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#4a7857}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Central de Reciclagem"><svg viewBox="0 0 24 24" fill="none" stroke="#bfeec8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7.5 12 2l3.5 5.5M18 11l3 6h-6.5M9.5 17H3l3-6"/><path stroke="#f5d38b" d="m12 10 2.5 3-2.5 3-2.5-3z"/></svg></button>';
+const icon = new GUIComponent('ReciclagemIcon', ':host{--ui-mod:#7da282;right:147px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Central de Reciclagem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7.5 12 2l3.5 5.5M18 11l3 6h-6.5M9.5 17H3l3-6"/><path style="stroke:var(--ui-gold)" d="m12 10 2.5 3-2.5 3-2.5-3z"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

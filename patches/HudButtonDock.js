@@ -119,21 +119,21 @@ function update(values) {
 }
 
 const css = `:host{width:440px;height:540px;left:220px;top:90px}
-#HudButtonSettings{height:100%;box-sizing:border-box;display:flex;flex-direction:column;background:#232831;border:1px solid #8f7748;border-radius:8px;color:#e9e2d2;font:13px Arial;box-shadow:0 10px 30px #000a;overflow:hidden}
-.title{height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 11px;background:linear-gradient(#3a3428,#24221e);color:#ffe3a3;font:bold 16px Georgia,serif;cursor:move}
-.title button{width:24px;height:24px;border:1px solid #8f7748;border-radius:50%;background:#2b2a27;color:#f3e5c5;cursor:pointer}
+#HudButtonSettings{height:100%;box-sizing:border-box;display:flex;flex-direction:column;background:var(--ui-tile);border:1px solid var(--ui-line-2);border-radius:8px;color:var(--ui-tx);font:var(--ui-fs) var(--ui-font);box-shadow:0 10px 30px #000a;overflow:hidden}
+.title{height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 11px;background:var(--ui-tile);color:var(--ui-gold);font:bold calc(var(--ui-fs) + 3px) var(--ui-font);cursor:move}
+.title button{width:24px;height:24px;border:1px solid var(--ui-line-2);border-radius:50%;background:var(--ui-tile);color:var(--ui-gold);cursor:pointer}
 .body{padding:12px;overflow:auto;flex:1;min-height:0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px}
-label{display:flex;flex-direction:column;gap:4px;color:#cfc5af}
-input,select{height:27px;box-sizing:border-box;padding:3px 7px;border:1px solid #5d594e;border-radius:4px;background:#171c23;color:#f1e7d2;font:13px Arial}
-.hint{margin:10px 0 8px;color:#aba99e;font-size:12px}
-.order{border:1px solid #4b4a46;border-radius:5px;background:#1a1e25;max-height:240px;overflow:auto}
-.entry{display:flex;align-items:center;gap:5px;min-height:30px;padding:2px 7px;border-bottom:1px solid #353942}
-.entry input{width:16px;height:16px;margin:0 4px 0 0;padding:0}.entry:last-child{border-bottom:0}.entry span{flex:1}.entry button,.footer button{border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;cursor:pointer}
+label{display:flex;flex-direction:column;gap:4px;color:var(--ui-tx-2)}
+input,select{height:27px;box-sizing:border-box;padding:3px 7px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-tile);color:var(--ui-tx);font:var(--ui-fs) var(--ui-font)}
+.hint{margin:10px 0 8px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
+.order{border:1px solid var(--ui-line);border-radius:5px;background:var(--ui-tile);max-height:240px;overflow:auto}
+.entry{display:flex;align-items:center;gap:5px;min-height:30px;padding:2px 7px;border-bottom:1px solid var(--ui-line)}
+.entry input{width:16px;height:16px;margin:0 4px 0 0;padding:0}.entry:last-child{border-bottom:0}.entry span{flex:1}.entry button,.footer button{border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);cursor:pointer}
 .entry button{width:27px;height:25px}.entry button:disabled{opacity:.35;cursor:default}
-.tabs{display:flex;gap:6px;padding:8px 12px 0;flex:none}.tabs:empty{display:none}.tabs button{padding:6px 12px;border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;font:13px Arial;cursor:pointer}.tabs button.on{background:#59482b;color:#fff0c8}
-[hidden]{display:none!important}.check{flex-direction:row;align-items:center;gap:7px;margin-bottom:12px}.check input{width:16px;height:16px;margin:0}.reset-target{padding:6px 10px;border:1px solid #6e5c39;border-radius:4px;background:#2d333d;color:#e9e2d2;cursor:pointer}
-.footer{display:flex;align-items:center;justify-content:space-between;margin-top:11px}.footer button{padding:6px 10px}.count{font-size:12px;color:#b6ac99}`;
+.tabs{display:flex;gap:6px;padding:8px 12px 0;flex:none}.tabs:empty{display:none}.tabs button{padding:6px 12px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);font:var(--ui-fs) var(--ui-font);cursor:pointer}.tabs button.on{background:var(--ui-ac);color:var(--ui-on-ac)}
+[hidden]{display:none!important}.check{flex-direction:row;align-items:center;gap:7px;margin-bottom:12px}.check input{width:16px;height:16px;margin:0}.reset-target{padding:6px 10px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-field);color:var(--ui-tx);cursor:pointer}
+.footer{display:flex;align-items:center;justify-content:space-between;margin-top:11px}.footer button{padding:6px 10px}.count{font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx-2)}`;
 const settings = new GUIComponent('HudButtonSettings', css);
 settings.render = () => `<section id="HudButtonSettings"><div class="title"><span>Atalhos da HUD</span><button class="close" title="Fechar">×</button></div><div class="tabs"></div><div class="body"><div class="grid">
 <label>Canto da tela<select name="corner"><option value="top-left">Superior esquerdo</option><option value="top-right">Superior direito</option><option value="bottom-left">Inferior esquerdo</option><option value="bottom-right">Inferior direito</option></select></label>

@@ -69,7 +69,7 @@ MapTooltip.addSection({ id: 'marks', order: 10, label: 'Marcados na região (map
 		d.style.background = mk.color || '#c9c9c9';
 		r.dataset.tipMap = mk.map;
 		r.append(d, el('span', 't', mk.label || mapLabel(mk.map)), el('span', 'm', mk.map));
-		if (mk.map === id) r.style.background = '#ffffff0d';
+		if (mk.map === id) r.style.background = 'var(--ui-tile-h)';
 		s.append(r);
 	}
 	return s;

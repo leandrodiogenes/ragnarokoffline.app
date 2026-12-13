@@ -154,14 +154,14 @@ span.ib-aff {
 span.ib-aff > i {
 	/* tamanho TOTAL fixo (4px de cor + borda 1px): janelas com "* { box-sizing }" não encolhem */
 	display: block; width: 6px !important; height: 6px !important; box-sizing: border-box !important;
-	border-radius: 50%; border: 1px solid #000; background: var(--affix-t0); margin: 0; padding: 0;
+	border-radius: 50%; border: 1px solid #000; background: var(--affix-dot-t0); margin: 0; padding: 0;
 }
-span.ib-aff > i.t1 { background: var(--affix-t1); }
-span.ib-aff > i.t2 { background: var(--affix-t2); }
-span.ib-aff > i.t3 { background: var(--affix-t3); }
-span.ib-aff > i.t4 { background: var(--affix-t4); }
+span.ib-aff > i.t1 { background: var(--affix-dot-t1); }
+span.ib-aff > i.t2 { background: var(--affix-dot-t2); }
+span.ib-aff > i.t3 { background: var(--affix-dot-t3); }
+span.ib-aff > i.t4 { background: var(--affix-dot-t4); }
 /* afixo perfeito (#292): valor no teto, qualquer raridade */
-span.ib-aff > i.perfect { background: var(--affix-perfect); box-shadow: 0 0 3px var(--affix-perfect); }
+span.ib-aff > i.perfect { background: var(--affix-dot-perfect); box-shadow: 0 0 3px var(--affix-dot-perfect); }
 /* 5 bolinhas = 30px: cabem no slot de 36px; no botão do Equipamento (28px) encolhem */
 `;
 

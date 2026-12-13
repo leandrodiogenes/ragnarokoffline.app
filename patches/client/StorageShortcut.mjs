@@ -4,17 +4,17 @@ import { activateStorage } from './StorageShortcutLogic.mjs';
 
 const preferences = Preferences.get('StorageShortcut', { key: null }, 1.0);
 const STYLE = `
-#Storage .st-key-open{flex:0 0 26px;width:26px;height:22px;padding:0;border:1px solid #9aa8be;border-radius:5px;background:#f8faff;color:#384d73;cursor:pointer;font:16px/20px sans-serif}
+#Storage .st-key-open{flex:0 0 26px;width:26px;height:22px;padding:0;border:1px solid var(--ui-line-2);border-radius:5px;background:var(--ui-panel);color:var(--ui-ac);cursor:pointer;font:calc(var(--ui-fs) + 3px)/20px var(--ui-font)}
 #Storage .titlebar > .st-key-open{position:absolute;top:5px;right:8px}
-#Storage .st-key-open:hover{background:#e5ecfa}
-#Storage .st-key-panel{position:absolute;top:32px;right:8px;z-index:110;width:232px;padding:11px;background:#f8faff;border:1px solid #8a9ab5;border-radius:7px;box-shadow:0 6px 18px #0005;color:#26354e;font:12px/1.4 Tahoma,Arial,sans-serif}
+#Storage .st-key-open:hover{background:var(--ui-bg)}
+#Storage .st-key-panel{position:absolute;top:32px;right:8px;z-index:110;width:232px;padding:11px;background:var(--ui-panel);border:1px solid var(--ui-ac);border-radius:7px;box-shadow:0 6px 18px #0005;color:var(--ui-tx);font:calc(var(--ui-fs) - 1px)/1.4 var(--ui-font)}
 #Storage .st-key-panel[hidden]{display:none!important}
 #Storage .st-key-panel strong{display:block;margin-bottom:5px}
-#Storage .st-key-panel p{margin:0 0 9px;color:#5b6780}
+#Storage .st-key-panel p{margin:0 0 9px;color:var(--ui-tx-2)}
 #Storage .st-key-actions{display:flex;gap:6px}
-#Storage .st-key-record{flex:1;font-family:Consolas,monospace}
-#Storage .st-key-close{height:28px;padding:0 7px;border:1px solid #a8b3c7;border-radius:5px;background:#fff;color:#26354e;cursor:pointer}
-#Storage .st-key-close:hover{background:#e5ecfa;border-color:#5f84c8}
+#Storage .st-key-record{flex:1;font-family:var(--ui-mono)}
+#Storage .st-key-close{height:28px;padding:0 7px;border:1px solid var(--ui-line-2);border-radius:5px;background:var(--ui-panel);color:var(--ui-tx);cursor:pointer}
+#Storage .st-key-close:hover{background:var(--ui-bg);border-color:var(--ui-ac)}
 `;
 
 let installed = false;

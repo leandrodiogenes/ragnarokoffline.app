@@ -13,28 +13,27 @@ import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 
 const CSS = `
-#TooltipConfig{width:860px;max-width:calc(100vw - 20px);background:#151922;color:#e6e9ef;border:1px solid #5d6a86;border-radius:8px;box-shadow:0 14px 40px #000c;font:12px Arial,sans-serif;overflow:hidden}
+#TooltipConfig{--ui-mod:#7d8fb8;width:860px;max-width:calc(100vw - 20px);overflow:hidden;font-size:calc(var(--ui-fs) - 1px)}
 #TooltipConfig *{box-sizing:border-box}
-.tc-title{display:flex;align-items:center;gap:8px;height:30px;padding:0 6px 0 12px;background:linear-gradient(#2b3348,#1d2333);border-bottom:1px solid #3d4a66;cursor:move;touch-action:none}
-.tc-title b{flex:1;font:bold 14px Georgia,serif;color:#f3ead2}.tc-title small{font:11px Arial;color:#8b93a3;font-weight:normal;margin-left:8px}
-.tc-title button{width:22px;height:22px;padding:0;border:1px solid #4d5a78;border-radius:4px;background:#2f3950;color:#dfe6f5;font:bold 13px Arial;cursor:pointer}
+.tc-title{touch-action:none}
+.tc-title b{flex:1}.tc-title small{font:calc(var(--ui-fs) - 2px) var(--ui-font);color:var(--ui-tx-2);font-weight:normal;margin-left:8px}
 .tc-body{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:14px;padding:10px 12px;max-height:calc(100vh - 120px);overflow:auto}
-h3{margin:0 0 6px;font:bold 12px Arial;color:#e3c171}
-label{display:flex;gap:6px;align-items:flex-start;padding:2px 0;cursor:pointer;line-height:1.35}label small{color:#8b93a3}
+h3{margin:0 0 6px;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-gold)}
+label{display:flex;gap:6px;align-items:flex-start;padding:2px 0;cursor:pointer;line-height:1.35}label small{color:var(--ui-tx-2)}
 label input{margin:2px 0 0;flex:none}
 .key{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 4px}
-select{background:#0d1016;color:#e6e9ef;border:1px solid #4a5265;border-radius:4px;font:11px Arial;padding:1px 2px}
-details{margin-top:4px}summary{cursor:pointer;color:#9ad1ff;padding:2px 0}details label{padding-left:8px}
-details .grp{margin:4px 0 1px 8px;color:#8b93a3;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px}
-.rule{margin-top:6px;padding:6px 8px;background:#10131a;border-left:2px solid #c9a24f;color:#cfd6e3;line-height:1.5;font-size:11.5px}
-kbd{font:11px Arial;padding:0 5px;border:1px solid #4a5265;border-bottom-width:2px;border-radius:4px;background:#1e2330}
-.tc-foot{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-top:1px solid #343c4d;color:#8b93a3;font-size:11px}
-.tc-foot button{height:24px;padding:0 10px;border:1px solid #5d6a86;border-radius:4px;background:linear-gradient(#34405e,#1a2030);color:#e8eefc;font:11px Arial;cursor:pointer}
+select{background:var(--ui-panel);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:4px;font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:1px 2px}
+details{margin-top:4px}summary{cursor:pointer;color:var(--ui-info);padding:2px 0}details label{padding-left:8px}
+details .grp{margin:4px 0 1px 8px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2.5px);text-transform:uppercase;letter-spacing:.3px}
+.rule{margin-top:6px;padding:6px 8px;background:var(--ui-panel);border-left:2px solid var(--ui-line-2);color:var(--ui-tx);line-height:1.5;font-size:calc(var(--ui-fs) - 1.5px)}
+kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:4px;background:var(--ui-tile)}
+.tc-foot{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-top:1px solid var(--ui-line);color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
+.tc-foot button{height:24px;padding:0 10px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);font:calc(var(--ui-fs) - 2px) var(--ui-font);cursor:pointer}
 `;
 
 const win = new GUIComponent('TooltipConfig', CSS);
-win.render = () => `<div id="TooltipConfig">
-<div class="tc-title"><b>Tooltips<small>item, monstro e mapa</small></b><button class="tc-close" title="Fechar (Esc)">×</button></div>
+win.render = () => `<div id="TooltipConfig" class="ui-win ui-scope">
+<div class="tc-title ui-win-title"><b>Tooltips<small>item, monstro e mapa</small></b><button class="tc-close ui-titlebtn ui-x" title="Fechar (Esc)">×</button></div>
 <div class="tc-body">
 	<div><h3>Geral</h3>
 		<div>Atalho para fixar</div>

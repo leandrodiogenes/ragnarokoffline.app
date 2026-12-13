@@ -31,8 +31,8 @@ win.render = () => html;
 const board = new GUIComponent('GuiaQuestsWidget', boardCss);
 board.render = () => '<div id="GuiaQuestsWidget" hidden></div>';
 board.needFocus = false;
-const icon = new GUIComponent('GuiaQuestsIcon', ':host{right:3px;top:325px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #8fae6a;border-radius:8px;background:linear-gradient(#46592f,#1d2616);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#5d7f34}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Guia de Quests"><svg viewBox="0 0 24 24" fill="none" stroke="#effadd" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/><path stroke="#f5d38b" stroke-width="2.600" d="M12 8v4.500M12 15.500v.1"/></svg></button>';
+const icon = new GUIComponent('GuiaQuestsIcon', ':host{--ui-mod:#8fae6a;right:3px;top:325px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Guia de Quests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/><path style="stroke:var(--ui-gold)" stroke-width="2.600" d="M12 8v4.500M12 15.500v.1"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

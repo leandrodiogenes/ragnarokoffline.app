@@ -1,247 +1,224 @@
-:host { width: 900px; }
+:host{--ui-mod:#c9a35a; width: 900px; }
 
-#MercadoWindow {
-	position: relative;
-	font: 12px Arial, sans-serif;
-	color: #e9e2d2;
-	background: linear-gradient(#232831, #1a1e25);
-	border: 1px solid #8f7748;
-	border-radius: 8px;
-	box-shadow: 0 10px 30px #000a, inset 0 0 0 1px #0006;
-	overflow: hidden;
-	user-select: none;
-}
+#MercadoWindow{position: relative;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
 #MercadoWindow * { box-sizing: border-box; }
 #MercadoWindow [hidden] { display: none !important; }
 
-/* ---- Barra de título ---- */
-#MercadoWindow .mw-titlebar {
-	height: 36px; display: flex; align-items: center; justify-content: center;
-	position: relative; cursor: move;
-	background: linear-gradient(#3a3428, #24221e);
-	border-bottom: 1px solid #6e5c39;
-}
-#MercadoWindow .mw-title { font: bold 16px Georgia, serif; color: #ffe3a3; letter-spacing: .5px; text-shadow: 0 1px 2px #000; display: flex; align-items: center; gap: 8px; }
+#MercadoWindow .mw-title{display: flex;align-items: center;gap: 8px}
 #MercadoWindow .mw-title-icon {
 	width: 18px; height: 14px; display: inline-block; position: relative;
-	border: 2px solid #f2c96b; border-radius: 3px 3px 5px 5px;
+	border: 2px solid var(--ui-line-2); border-radius: 3px 3px 5px 5px;
 }
 #MercadoWindow .mw-title-icon::before {
 	content: ''; position: absolute; left: 2px; right: 2px; top: -7px; height: 6px;
-	border: 2px solid #f2c96b; border-bottom: none; border-radius: 6px 6px 0 0;
+	border: 2px solid var(--ui-line-2); border-bottom: none; border-radius: 6px 6px 0 0;
 }
-#MercadoWindow .mw-close {
-	position: absolute; right: 8px; top: 6px; width: 24px; height: 24px; padding: 0;
-	border-radius: 50%; border: 1px solid #8f7748; background: #2b2a27; color: #f3e5c5;
-	font-size: 16px; line-height: 20px; cursor: pointer;
-}
-#MercadoWindow .mw-close:hover { background: #4a4031; }
 
 /* ---- Corpo ---- */
 #MercadoWindow .mw-body { display: flex; height: 560px; }
 #MercadoWindow .mw-side {
 	width: 170px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 6px;
-	background: #1b1f26; border-right: 1px solid #3a3d44;
+	background: var(--ui-tile); border-right: 1px solid var(--ui-line);
 }
 #MercadoWindow .mw-nav {
 	text-align: left; padding: 9px 12px; border-radius: 6px; cursor: pointer;
-	border: 1px solid #4b4a46; background: #2a2e35; color: #d8d0bf; font: bold 12px Arial, sans-serif;
+	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1px) var(--ui-font);
 }
-#MercadoWindow .mw-nav:hover:not(:disabled) { background: #343943; }
-#MercadoWindow .mw-nav.on { background: linear-gradient(#6a5530, #4a3c22); border-color: #c9a35a; color: #ffe9b8; }
+#MercadoWindow .mw-nav:hover:not(:disabled) { background: var(--ui-field); }
+#MercadoWindow .mw-nav.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
 #MercadoWindow .mw-nav:disabled { opacity: .45; cursor: default; }
-#MercadoWindow .mw-box { margin-top: 6px; padding: 8px 9px; border-radius: 6px; background: #232831; border: 1px solid #3d4048; }
-#MercadoWindow .mw-box small { display: block; color: #9d9583; font-size: 10px; text-transform: uppercase; letter-spacing: .4px; }
-#MercadoWindow .mw-box b { display: block; margin-top: 2px; font-size: 14px; color: #ffe3a3; }
-#MercadoWindow .mw-whbar { margin-top: 5px; height: 4px; border-radius: 3px; background: #10141a; overflow: hidden; }
-#MercadoWindow .mw-whbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #c99232, #f2c96b); }
-#MercadoWindow .mw-side-hint { margin: auto 0 0; color: #8f877a; font-size: 10.5px; line-height: 1.35; }
+#MercadoWindow .mw-box { margin-top: 6px; padding: 8px 9px; border-radius: 6px; background: var(--ui-bg); border: 1px solid var(--ui-line); }
+#MercadoWindow .mw-box small { display: block; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); text-transform: uppercase; letter-spacing: .4px; }
+#MercadoWindow .mw-box b { display: block; margin-top: 2px; font-size: calc(var(--ui-fs) + 1px); color: var(--ui-gold); }
+#MercadoWindow .mw-whbar { margin-top: 5px; height: 4px; border-radius: 3px; background: var(--ui-panel); overflow: hidden; }
+#MercadoWindow .mw-whbar i { display: block; height: 100%; width: 0; background: var(--ui-ac); }
+#MercadoWindow .mw-side-hint { margin: auto 0 0; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2.5px); line-height: 1.35; }
 
 #MercadoWindow .mw-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #MercadoWindow .mw-page { flex: 1; min-height: 0; display: flex; }
 #MercadoWindow .mw-page[data-page="armazem"] { flex-direction: column; }
-#MercadoWindow .mw-status { height: 26px; flex: none; padding: 5px 12px; border-top: 1px solid #3a3d44; color: #c9c0ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#MercadoWindow .mw-status.ok { color: #7ee08f; }
-#MercadoWindow .mw-status.error { color: #ff8f80; }
+#MercadoWindow .mw-status { height: 26px; flex: none; padding: 5px 12px; border-top: 1px solid var(--ui-line); color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#MercadoWindow .mw-status.ok { color: var(--ui-ok); }
+#MercadoWindow .mw-status.error { color: var(--ui-bad); }
 
 /* ---- Categorias ---- */
-#MercadoWindow .mw-cats { width: 150px; flex: none; padding: 8px 6px; overflow-y: auto; border-right: 1px solid #30333a; }
+#MercadoWindow .mw-cats { width: 150px; flex: none; padding: 8px 6px; overflow-y: auto; border-right: 1px solid var(--ui-line); }
 #MercadoWindow .mw-cat {
 	display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; margin-bottom: 2px;
-	border: none; border-radius: 5px; background: none; color: #cfc6b4; font: 12px Arial, sans-serif; cursor: pointer; text-align: left;
+	border: none; border-radius: 5px; background: none; color: var(--ui-tx-2); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; text-align: left;
 }
-#MercadoWindow .mw-cat:hover { background: #2a2e35; }
-#MercadoWindow .mw-cat.on { background: #3a3326; color: #ffe3a3; font-weight: bold; }
-#MercadoWindow .mw-cat em { font-style: normal; color: #8f877a; font-size: 11px; }
+#MercadoWindow .mw-cat:hover { background: var(--ui-field); }
+#MercadoWindow .mw-cat.on { background: var(--ui-sel); color: var(--ui-ac); font-weight: bold; }
+#MercadoWindow .mw-cat em { font-style: normal; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
 
 /* ---- Lista ---- */
 #MercadoWindow .mw-listarea, #MercadoWindow .mw-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-#MercadoWindow .mw-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #30333a; }
+#MercadoWindow .mw-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--ui-line); }
 #MercadoWindow .mw-page[data-page="gerenciar"] .mw-bar { flex-wrap: wrap; }
-#MercadoWindow input[type="text"], #MercadoWindow select {
-	height: 26px; padding: 0 8px; border-radius: 5px; border: 1px solid #4b4a46;
-	background: #12161c; color: #eee6d4; font: 12px Arial, sans-serif; user-select: text;
+#MercadoWindow input[type="text"], #MercadoWindow select{
+	height: 26px; padding: 0 8px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line);
+	background: var(--ui-panel); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); user-select: text;
 }
 #MercadoWindow .mw-search, #MercadoWindow .mw-whsearch { flex: 1; min-width: 0; }
-#MercadoWindow .mw-check { display: flex; align-items: center; gap: 4px; color: #cfc6b4; white-space: nowrap; cursor: pointer; }
-#MercadoWindow .mw-btn {
-	height: 26px; padding: 0 10px; border-radius: 5px; cursor: pointer;
-	border: 1px solid #6e5c39; background: #2b2a27; color: #f3e5c5; font: bold 12px Arial, sans-serif;
+#MercadoWindow .mw-check { display: flex; align-items: center; gap: 4px; color: var(--ui-tx-2); white-space: nowrap; cursor: pointer; }
+#MercadoWindow .mw-btn{
+	height: 26px; padding: 0 10px; border-radius: var(--ui-r-md); cursor: pointer;
+	border: 1px solid var(--ui-line-2); background: var(--ui-tile); color: var(--ui-gold); font: bold calc(var(--ui-fs) - 1px) var(--ui-font);
 }
-#MercadoWindow .mw-btn:hover:not(:disabled) { background: #4a4031; }
+#MercadoWindow .mw-btn:hover:not(:disabled) { background: var(--ui-sel); }
 #MercadoWindow .mw-btn:disabled { opacity: .4; cursor: default; }
-#MercadoWindow .mw-btn.buy { border-color: #ffe39a; background: linear-gradient(#f6cf6a, #d9a23a); color: #3a2606; }
-#MercadoWindow .mw-btn.buy:hover:not(:disabled) { background: linear-gradient(#ffd97a, #e3ad45); }
-#MercadoWindow .mw-btn.buy.confirm { background: linear-gradient(#ff9b6a, #d9653a); border-color: #ffc2a0; color: #2a0e02; }
-#MercadoWindow .mw-hint { flex: 2; color: #8f877a; font-size: 11px; }
+#MercadoWindow .mw-btn.buy { border-color: var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac); }
+#MercadoWindow .mw-btn.buy:hover:not(:disabled) { background: var(--ui-ac); }
+#MercadoWindow .mw-btn.buy.confirm { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
+#MercadoWindow .mw-hint { flex: 2; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
 
 #MercadoWindow .mw-head, #MercadoWindow .mw-row {
 	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 80px 80px; align-items: center; gap: 8px;
 }
-#MercadoWindow .mw-head, #MercadoWindow .mw-ohead { padding: 5px 12px; color: #8f877a; font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; border-bottom: 1px solid #30333a; }
+#MercadoWindow .mw-head, #MercadoWindow .mw-ohead { padding: 5px 12px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2.5px); text-transform: uppercase; letter-spacing: .4px; border-bottom: 1px solid var(--ui-line); }
 #MercadoWindow .mw-head span:nth-child(n+3), #MercadoWindow .mw-row > :nth-child(n+3) { text-align: right; }
 #MercadoWindow .mw-rows, #MercadoWindow .mw-offers { flex: 1; overflow-y: auto; padding: 4px 6px; }
 #MercadoWindow .mw-row {
 	padding: 4px 6px; border-radius: 5px; cursor: pointer; border: 1px solid transparent;
 }
-#MercadoWindow .mw-row:nth-child(odd) { background: #1f232b; }
-#MercadoWindow .mw-row:hover { background: #2b303a; border-color: #5a4c30; }
-#MercadoWindow .mw-icon { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: #12161c; border: 1px solid #3a3d44; }
+#MercadoWindow .mw-row:nth-child(odd) { background: var(--ui-tile); }
+#MercadoWindow .mw-row:hover { background: var(--ui-field); border-color: var(--ui-line); }
+#MercadoWindow .mw-icon { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--ui-panel); border: 1px solid var(--ui-line); }
 #MercadoWindow .mw-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
-#MercadoWindow .mw-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f3ead6; }
-#MercadoWindow .mw-name small { margin-left: 6px; color: #8fb6ff; font-size: 11px; }
-#MercadoWindow .mw-name em { margin-left: 6px; color: #8f877a; font-style: normal; font-size: 11px; }
-#MercadoWindow .mw-price { color: #ffe3a3; font-weight: bold; }
-#MercadoWindow .up { color: #7ee08f; }
-#MercadoWindow .down { color: #ff8f80; }
-#MercadoWindow .flat { color: #8f877a; }
-#MercadoWindow .mw-empty { padding: 30px; text-align: center; color: #8f877a; }
-#MercadoWindow .mw-pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px; border-top: 1px solid #30333a; }
-#MercadoWindow .mw-pageinfo { color: #cfc6b4; min-width: 120px; text-align: center; }
+#MercadoWindow .mw-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ui-tx); }
+#MercadoWindow .mw-name small { margin-left: 6px; color: var(--ui-info); font-size: calc(var(--ui-fs) - 2px); }
+#MercadoWindow .mw-name em { margin-left: 6px; color: var(--ui-tx-3); font-style: normal; font-size: calc(var(--ui-fs) - 2px); }
+#MercadoWindow .mw-price { color: var(--ui-zeny); font-weight: bold; }
+#MercadoWindow .up { color: var(--ui-ok); }
+#MercadoWindow .down { color: var(--ui-bad); }
+#MercadoWindow .flat { color: var(--ui-tx-3); }
+#MercadoWindow .mw-empty { padding: 30px; text-align: center; color: var(--ui-tx-3); }
+#MercadoWindow .mw-pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px; border-top: 1px solid var(--ui-line); }
+#MercadoWindow .mw-pageinfo { color: var(--ui-tx-2); min-width: 120px; text-align: center; }
 
 /* ---- Detalhe (ofertas) ---- */
-#MercadoWindow .mw-dhead { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #30333a; }
-#MercadoWindow .mw-dname { font: bold 14px Georgia, serif; color: #ffe3a3; }
-#MercadoWindow .mw-dsum { margin-left: auto; color: #9d9583; }
+#MercadoWindow .mw-dhead { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--ui-line); }
+#MercadoWindow .mw-dname { font: bold calc(var(--ui-fs) + 1px) var(--ui-font); color: var(--ui-gold); }
+#MercadoWindow .mw-dsum { margin-left: auto; color: var(--ui-tx-2); }
 #MercadoWindow .mw-ohead, #MercadoWindow .mw-orow {
 	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 50px 100px 230px; align-items: center; gap: 8px;
 }
 #MercadoWindow .mw-ohead span:nth-child(4), #MercadoWindow .mw-ohead span:nth-child(5),
 #MercadoWindow .mw-orow > :nth-child(4), #MercadoWindow .mw-orow > :nth-child(5) { text-align: right; }
 #MercadoWindow .mw-orow { padding: 4px 6px; border-radius: 5px; }
-#MercadoWindow .mw-orow:nth-child(odd) { background: #1f232b; }
-#MercadoWindow .mw-seller { color: #cfc6b4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#MercadoWindow .mw-orow:nth-child(odd) { background: var(--ui-tile); }
+#MercadoWindow .mw-seller { color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #MercadoWindow .mw-buy { display: flex; gap: 5px; justify-content: flex-end; }
-#MercadoWindow .mw-buy input { width: 50px; height: 26px; padding: 0 4px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; }
+#MercadoWindow .mw-buy input{ width: 50px; height: 26px; padding: 0 4px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-tx); text-align: right; }
 
 /* ---- Armazém ---- */
 #MercadoWindow .mw-grid {
 	flex: 1; overflow-y: auto; padding: 10px; display: grid;
 	grid-template-columns: repeat(auto-fill, 44px); grid-auto-rows: 44px; gap: 5px; align-content: start;
 }
-#MercadoWindow .mw-grid.dropping { outline: 2px dashed #f2c96b; outline-offset: -6px; background: #2b281f; }
+#MercadoWindow .mw-grid.dropping { outline: 2px dashed var(--ui-line-2); outline-offset: -6px; background: var(--ui-tile); }
 #MercadoWindow .mw-cell {
 	position: relative; width: 44px; height: 44px; border-radius: 6px; cursor: grab;
-	background: #12161c; border: 1px solid #3a3d44; display: flex; align-items: center; justify-content: center;
+	background: var(--ui-panel); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
 }
-#MercadoWindow .mw-cell:hover { border-color: #c9a35a; background: #1d2128; }
+#MercadoWindow .mw-cell:hover { border-color: var(--ui-ac); background: var(--ui-tile); }
 #MercadoWindow .mw-cell img { width: 26px; height: 26px; image-rendering: pixelated; pointer-events: none; }
 /* quantidade, +refino e bolinhas de afixo: ItemSlot/ItemBadges */
-#MercadoWindow .mw-cell u.mw-favmark { position: absolute; right: 2px; top: 0; font-size: 10px; text-decoration: none; color: #ffd24a; text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
+#MercadoWindow .mw-cell u.mw-favmark { position: absolute; right: 2px; top: 0; font-size: calc(var(--ui-fs) - 3px); text-decoration: none; color: var(--ui-gold); text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
 
 /* ---- Detalhe: criar ordem ---- */
-#MercadoWindow .mw-dorder { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid #30333a; color: #cfc6b4; }
-#MercadoWindow .mw-dorder input, #MercadoWindow .mw-sf input, #MercadoWindow .mw-bar input[type="number"] {
-	width: 90px; height: 26px; padding: 0 6px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; user-select: text;
+#MercadoWindow .mw-dorder { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--ui-line); color: var(--ui-tx-2); }
+#MercadoWindow .mw-dorder input, #MercadoWindow .mw-sf input, #MercadoWindow .mw-bar input[type="number"]{
+	width: 90px; height: 26px; padding: 0 6px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-tx); text-align: right; user-select: text;
 }
-#MercadoWindow .mw-do-hint { color: #8f877a; font-size: 11px; flex: 1; }
+#MercadoWindow .mw-do-hint { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); flex: 1; }
 
 /* ---- Vender ---- */
 #MercadoWindow .mw-page[data-page="vender"], #MercadoWindow .mw-page[data-page="gerenciar"] { flex-direction: column; }
 #MercadoWindow .mw-sell { display: flex; flex: 1; min-height: 0; }
-#MercadoWindow .mw-sellsrc { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid #30333a; }
+#MercadoWindow .mw-sellsrc { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--ui-line); }
 #MercadoWindow .mw-sellgrid .mw-cell { cursor: pointer; }
-#MercadoWindow .mw-sellgrid .mw-cell.sel { border-color: #ffe39a; box-shadow: 0 0 6px #f2c96b88; }
+#MercadoWindow .mw-sellgrid .mw-cell.sel { border-color: var(--ui-ac); box-shadow: 0 0 6px #f2c96b88; }
 #MercadoWindow .mw-sellform { width: 300px; flex: none; padding: 12px; overflow-y: auto; }
-#MercadoWindow .mw-sf-empty { color: #8f877a; text-align: center; margin-top: 40px; }
+#MercadoWindow .mw-sf-empty { color: var(--ui-tx-3); text-align: center; margin-top: 40px; }
 #MercadoWindow .mw-sf { display: flex; flex-direction: column; gap: 8px; }
 #MercadoWindow .mw-sf-head { display: flex; align-items: center; gap: 8px; }
-#MercadoWindow .mw-sf-name { color: #ffe3a3; font: bold 13px Georgia, serif; }
-#MercadoWindow .mw-sf-info { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 8px; border-radius: 6px; background: #1f232b; color: #cfc6b4; font-size: 11.5px; }
-#MercadoWindow .mw-sf-info b { color: #ffe3a3; text-align: right; }
+#MercadoWindow .mw-sf-name { color: var(--ui-gold); font: bold var(--ui-fs) var(--ui-font); }
+#MercadoWindow .mw-sf-info { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 8px; border-radius: 6px; background: var(--ui-tile); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
+#MercadoWindow .mw-sf-info b { color: var(--ui-gold); text-align: right; }
 #MercadoWindow .mw-sf-row { display: flex; align-items: center; justify-content: space-between; }
-#MercadoWindow .mw-sf-total { color: #9d9583; text-align: right; }
-#MercadoWindow .mw-sf-order { color: #cfc6b4; font-size: 11.5px; }
+#MercadoWindow .mw-sf-total { color: var(--ui-tx-2); text-align: right; }
+#MercadoWindow .mw-sf-order { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
 #MercadoWindow .mw-sf-order .mw-btn { margin-top: 5px; width: 100%; }
-#MercadoWindow .mw-sectitle { padding: 6px 12px; border-top: 1px solid #30333a; border-bottom: 1px solid #30333a; color: #ffe3a3; font-weight: bold; }
-#MercadoWindow .mw-sectitle small { color: #8f877a; font-weight: normal; margin-left: 8px; }
+#MercadoWindow .mw-sectitle { padding: 6px 12px; border-top: 1px solid var(--ui-line); border-bottom: 1px solid var(--ui-line); color: var(--ui-gold); font-weight: bold; }
+#MercadoWindow .mw-sectitle small { color: var(--ui-tx-3); font-weight: normal; margin-left: 8px; }
 #MercadoWindow .mw-sectitle { display: flex; align-items: center; gap: 10px; }
 #MercadoWindow .mw-sectitle > span { flex: 1; }
 #MercadoWindow .mw-ordsearch { width: 170px; flex: none; }
 #MercadoWindow .mw-ordrow { grid-template-columns: 34px minmax(0, 1fr) 110px 60px 150px 120px; }
-#MercadoWindow .mw-cmp { display: block; font-size: 10.5px; font-weight: normal; color: #9d9583; }
+#MercadoWindow .mw-cmp { display: block; font-size: calc(var(--ui-fs) - 2.5px); font-weight: normal; color: var(--ui-tx-2); }
 #MercadoWindow .mw-orders { height: 165px; flex: none; overflow-y: auto; padding: 4px 6px; }
 #MercadoWindow .mw-ordrow, #MercadoWindow .mw-mrow {
 	display: grid; grid-template-columns: 34px minmax(0, 1fr) 120px 70px 100px 130px; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px;
 }
-#MercadoWindow .mw-ordrow:nth-child(odd), #MercadoWindow .mw-mrow:nth-child(odd) { background: #1f232b; }
+#MercadoWindow .mw-ordrow:nth-child(odd), #MercadoWindow .mw-mrow:nth-child(odd) { background: var(--ui-tile); }
 #MercadoWindow .mw-ordrow > :nth-child(4), #MercadoWindow .mw-ordrow > :nth-child(5),
 #MercadoWindow .mw-mrow > :nth-child(4), #MercadoWindow .mw-mrow > :nth-child(5) { text-align: right; }
 
 /* ---- Gerenciar ---- */
 #MercadoWindow .mw-subtabs { display: flex; gap: 6px; padding: 8px 10px 4px; }
-#MercadoWindow .mw-sub { padding: 6px 12px; border-radius: 5px; border: 1px solid #4b4a46; background: #2a2e35; color: #d8d0bf; font: bold 11.5px Arial, sans-serif; cursor: pointer; }
-#MercadoWindow .mw-sub.on { background: #3a3326; border-color: #c9a35a; color: #ffe3a3; }
+#MercadoWindow .mw-sub { padding: 6px 12px; border-radius: 5px; border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer; }
+#MercadoWindow .mw-sub.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
 #MercadoWindow .mw-mlist { flex: 1; overflow-y: auto; padding: 4px 6px; }
 #MercadoWindow .mw-mrow { grid-template-columns: 34px minmax(0, 1fr) 110px 60px 95px 115px 120px; }
 #MercadoWindow .mw-mrow > :nth-child(6) { text-align: right; }
-#MercadoWindow .mw-total { color: #fff1c9; }
-#MercadoWindow .mw-mhead, #MercadoWindow .mw-mhead:nth-child(odd) { background: none; color: #9d9583; font: bold 10.5px Arial, sans-serif; padding-top: 0; padding-bottom: 2px; }
-#MercadoWindow .mw-tag { font-size: 10.5px; padding: 1px 6px; border-radius: 8px; background: #2b303a; color: #cfc6b4; }
-#MercadoWindow .mw-tag.V { background: #22432a; color: #9bf0a8; }
-#MercadoWindow .mw-tag.O { background: #23384d; color: #a8d2ff; }
-#MercadoWindow .mw-tag.X { background: #44282a; color: #ffb3a8; }
+#MercadoWindow .mw-total { color: var(--ui-gold); }
+#MercadoWindow .mw-mhead, #MercadoWindow .mw-mhead:nth-child(odd) { background: none; color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 2.5px) var(--ui-font); padding-top: 0; padding-bottom: 2px; }
+#MercadoWindow .mw-tag { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: 8px; background: var(--ui-field); color: var(--ui-tx-2); }
+#MercadoWindow .mw-tag.V { background: var(--ui-field); color: var(--ui-ok); }
+#MercadoWindow .mw-tag.O { background: var(--ui-field); color: var(--ui-info); }
+#MercadoWindow .mw-tag.X { background: var(--ui-field); color: var(--ui-bad); }
 
 /* ---- Abas de categoria (Armazém / Vender), como as do inventário ---- */
-#MercadoWindow .mw-ctabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid #30333a; }
+#MercadoWindow .mw-ctabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid var(--ui-line); }
 #MercadoWindow .mw-ctab {
-	padding: 5px 12px; border: 1px solid #4b4a46; border-bottom: none; border-radius: 6px 6px 0 0;
-	background: #23272e; color: #bdb4a2; font: bold 11.5px Arial, sans-serif; cursor: pointer;
+	padding: 5px 12px; border: 1px solid var(--ui-line); border-bottom: none; border-radius: 6px 6px 0 0;
+	background: var(--ui-tile); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer;
 }
-#MercadoWindow .mw-ctab:hover { background: #2d323a; }
-#MercadoWindow .mw-ctab.on { background: #3a3326; border-color: #c9a35a; color: #ffe3a3; }
-#MercadoWindow .mw-ctab em { font-style: normal; color: #8f877a; font-weight: normal; margin-left: 4px; }
+#MercadoWindow .mw-ctab:hover { background: var(--ui-field); }
+#MercadoWindow .mw-ctab.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
+#MercadoWindow .mw-ctab em { font-style: normal; color: var(--ui-tx-3); font-weight: normal; margin-left: 4px; }
 
 /* ---- Redimensionar ---- */
 #MercadoWindow .mw-resize {
 	position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 5;
-	background: linear-gradient(135deg, transparent 50%, #8f7748 50%, #8f7748 60%, transparent 60%, transparent 70%, #8f7748 70%, #8f7748 80%, transparent 80%);
+	background: linear-gradient(135deg, transparent 50%, var(--ui-tile-h) 50%, var(--ui-tile-h) 60%, transparent 60%, transparent 70%, var(--ui-tile-h) 70%, var(--ui-tile-h) 80%, transparent 80%);
 }
-#MercadoWindow .mw-split { height: 6px; flex: none; cursor: ns-resize; background: #1b1f26; border-top: 1px solid #30333a; }
-#MercadoWindow .mw-split:hover { background: #3a3326; }
-#MercadoWindow .mw-lojas-next { display: block; color: #9d9583; font-size: 10.5px; margin-top: 2px; }
-#MercadoWindow .mw-seller small { display: block; color: #8f877a; font-size: 10px; }
+#MercadoWindow .mw-split { height: 6px; flex: none; cursor: ns-resize; background: var(--ui-tile); border-top: 1px solid var(--ui-line); }
+#MercadoWindow .mw-split:hover { background: var(--ui-sel); }
+#MercadoWindow .mw-lojas-next { display: block; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2.5px); margin-top: 2px; }
+#MercadoWindow .mw-seller small { display: block; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); }
 
 /* ---- Admin ---- */
 #MercadoWindow .mw-page[data-page="admin"] { flex-direction: column; }
 #MercadoWindow .mw-adm { flex: 1; min-height: 0; display: flex; }
 #MercadoWindow .mw-adm-list { flex: 1; overflow-y: auto; padding: 6px 10px; }
 #MercadoWindow .mw-adm-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 60px 64px; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; }
-#MercadoWindow .mw-adm-row:nth-child(odd) { background: #1f232b; }
-#MercadoWindow .mw-adm-row label { color: #e9e2d2; }
-#MercadoWindow .mw-adm-row label small { display: block; color: #8f877a; font-size: 10.5px; }
-#MercadoWindow .mw-adm-row label em { font-style: normal; color: #f2c96b; font-size: 10px; margin-left: 4px; }
-#MercadoWindow .mw-adm-row input { width: 110px; height: 26px; padding: 0 6px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; user-select: text; }
-#MercadoWindow .mw-adm-actions { width: 230px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid #30333a; }
-#MercadoWindow .mw-adm-actions b { color: #ffe3a3; }
+#MercadoWindow .mw-adm-row:nth-child(odd) { background: var(--ui-tile); }
+#MercadoWindow .mw-adm-row label { color: var(--ui-tx); }
+#MercadoWindow .mw-adm-row label small { display: block; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2.5px); }
+#MercadoWindow .mw-adm-row label em { font-style: normal; color: var(--ui-gold); font-size: calc(var(--ui-fs) - 3px); margin-left: 4px; }
+#MercadoWindow .mw-adm-row input{ width: 110px; height: 26px; padding: 0 6px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-tx); text-align: right; user-select: text; }
+#MercadoWindow .mw-adm-actions { width: 230px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--ui-line); }
+#MercadoWindow .mw-adm-actions b { color: var(--ui-gold); }
 #MercadoWindow .mw-adm-ff { display: flex; gap: 6px; }
-#MercadoWindow .mw-adm-ff input { width: 60px; height: 26px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; }
+#MercadoWindow .mw-adm-ff input{ width: 60px; height: 26px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-tx); text-align: right; }
 #MercadoWindow .mw-adm-actions .mw-btn { width: 100%; }
 #MercadoWindow .mw-adm-ff .mw-btn { width: auto; flex: 1; }
 
 /* ---- Admin: preço de itens ---- */
 #MercadoWindow .mw-admitems { flex: 1; min-height: 0; display: flex; }
-#MercadoWindow .mw-ai-left { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid #30333a; padding: 8px 10px; gap: 6px; }
+#MercadoWindow .mw-ai-left { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--ui-line); padding: 8px 10px; gap: 6px; }
 #MercadoWindow .mw-ai-results { height: 200px; flex: none; overflow-y: auto; }
 #MercadoWindow .mw-ai-split { margin: 0 -10px; }
 #MercadoWindow .mw-ai-list { flex: 1; overflow-y: auto; }
@@ -249,40 +226,40 @@
 #MercadoWindow .mw-ai-tools .mw-ai-search { flex: 1; min-width: 0; }
 #MercadoWindow .mw-ai-listsearch { width: 170px; flex: none; }
 #MercadoWindow .mw-ai-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
-#MercadoWindow .mw-ai-row.sel { outline: 1px solid #c9a35a; background: #3a3326; }
+#MercadoWindow .mw-ai-row.sel { outline: 1px solid var(--ui-ac); background: var(--ui-sel); }
 #MercadoWindow .mw-ai-main { min-width: 0; }
 #MercadoWindow .mw-ai-main .mw-name { display: block; }
 #MercadoWindow .mw-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
-#MercadoWindow .mw-badge { font-size: 10.5px; padding: 1px 7px; border-radius: 9px; background: #2b303a; color: #cfc6b4; border: 1px solid #3d4250; white-space: nowrap; }
-#MercadoWindow .mw-badge.price { background: #3a3326; color: #ffe3a3; border-color: #6e5c39; }
-#MercadoWindow .mw-badge.dem { background: #22432a; color: #9bf0a8; border-color: #2f6b3c; }
-#MercadoWindow .mw-badge.sup { background: #23384d; color: #a8d2ff; border-color: #34587a; }
-#MercadoWindow .mw-badge.adj { background: #4a3b22; color: #ffcf6e; border-color: #8f7748; }
-#MercadoWindow .mw-badge.id { color: #8f877a; }
-#MercadoWindow .mw-badge.extra { background: #3b2647; color: #e3b4ff; border-color: #6a4380; }
+#MercadoWindow .mw-badge { font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 7px; border-radius: 9px; background: var(--ui-field); color: var(--ui-tx-2); border: 1px solid var(--ui-line); white-space: nowrap; }
+#MercadoWindow .mw-badge.price { background: var(--ui-field); color: var(--ui-zeny); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.dem { background: var(--ui-field); color: var(--ui-ok); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.sup { background: var(--ui-field); color: var(--ui-info); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.adj { background: var(--ui-field); color: var(--ui-gold); border-color: var(--ui-line-2); }
+#MercadoWindow .mw-badge.id { color: var(--ui-tx-3); }
+#MercadoWindow .mw-badge.extra { background: var(--ui-field); color: var(--ui-trait); border-color: var(--ui-line-2); }
 #MercadoWindow .mw-ai-extrarow { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 2px; white-space: normal; line-height: 1.35; }
 #MercadoWindow .mw-ai-extrarow input[type="checkbox"] { width: auto; height: auto; flex: none; margin: 2px 0 0; padding: 0; }
 #MercadoWindow .mw-ai-extrarow[aria-disabled="true"] { opacity: .55; cursor: default; }
-#MercadoWindow .mw-ai-row:nth-child(odd) { background: #1f232b; }
-#MercadoWindow .mw-ai-row:hover { background: #2b303a; }
+#MercadoWindow .mw-ai-row:nth-child(odd) { background: var(--ui-tile); }
+#MercadoWindow .mw-ai-row:hover { background: var(--ui-field); }
 #MercadoWindow .mw-ai-row > :last-child { text-align: left; }
 #MercadoWindow .mw-ai-form { width: 300px; flex: none; padding: 12px; overflow-y: auto; }
 #MercadoWindow .mw-ai-edit { display: flex; flex-direction: column; gap: 8px; }
-#MercadoWindow .mw-ai-edit input { width: 120px; height: 26px; padding: 0 6px; border-radius: 5px; border: 1px solid #4b4a46; background: #12161c; color: #eee6d4; text-align: right; user-select: text; }
+#MercadoWindow .mw-ai-edit input{ width: 120px; height: 26px; padding: 0 6px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-tx); text-align: right; user-select: text; }
 #MercadoWindow .mw-bar .mw-sub { flex: none; }
 
 /* ---- Subcategorias, favoritos, seu anúncio ---- */
-#MercadoWindow .mw-cat.sub { padding-left: 20px; font-size: 11.5px; color: #b9b09e; }
-#MercadoWindow .mw-cat.sub.on { color: #ffe3a3; }
-#MercadoWindow .mw-cat.fav span { color: #ffcf6e; }
-#MercadoWindow .mw-star { border: none; background: none; padding: 0 5px 0 0; font-size: 14px; line-height: 1; color: #6b6558; cursor: pointer; vertical-align: -1px; }
-#MercadoWindow .mw-star:hover { color: #ffcf6e; }
-#MercadoWindow .mw-star.on { color: #ffcf6e; }
-#MercadoWindow .mw-tag.mine { background: #3a3326; color: #ffe3a3; border: 1px solid #6e5c39; }
+#MercadoWindow .mw-cat.sub { padding-left: 20px; font-size: calc(var(--ui-fs) - 1.5px); color: var(--ui-tx-2); }
+#MercadoWindow .mw-cat.sub.on { color: var(--ui-ac); }
+#MercadoWindow .mw-cat.fav span { color: var(--ui-gold); }
+#MercadoWindow .mw-star { border: none; background: none; padding: 0 5px 0 0; font-size: calc(var(--ui-fs) + 1px); line-height: 1; color: var(--ui-tx-3); cursor: pointer; vertical-align: -1px; }
+#MercadoWindow .mw-star:hover { color: var(--ui-ac); }
+#MercadoWindow .mw-star.on { color: var(--ui-ac); }
+#MercadoWindow .mw-tag.mine { background: var(--ui-field); color: var(--ui-gold); border: 1px solid var(--ui-line-2); }
 
 /* ---- Largura das categorias ---- */
-#MercadoWindow .mw-vsplit { width: 5px; flex: none; cursor: col-resize; background: #1b1f26; border-left: 1px solid #30333a; margin-left: -1px; }
-#MercadoWindow .mw-vsplit:hover { background: #3a3326; }
+#MercadoWindow .mw-vsplit { width: 5px; flex: none; cursor: col-resize; background: var(--ui-tile); border-left: 1px solid var(--ui-line); margin-left: -1px; }
+#MercadoWindow .mw-vsplit:hover { background: var(--ui-sel); }
 #MercadoWindow .mw-cats { border-right: none; }
 
 /* ---- Botão flutuante ---- */
@@ -291,8 +268,8 @@
    dentro da página do Armazém; cabeçalhos de seção no tema escuro. */
 #MercadoWindow .mw-page[data-page="armazem"] { position: relative; }
 #MercadoWindow .mw-whtools { display: inline-flex; flex: 0 0 auto; }
-#MercadoWindow .mw-whtools select.igrid-ctl { height: 26px; font-size: 12px; }
-#MercadoWindow .mw-whtools button.igrid-ctl { height: 26px; font-size: 12px; }
+#MercadoWindow .mw-whtools select.igrid-ctl { height: 26px; font-size: calc(var(--ui-fs) - 1px); }
+#MercadoWindow .mw-whtools button.igrid-ctl { height: 26px; font-size: calc(var(--ui-fs) - 1px); }
 #MercadoWindow .mw-whgrid .igrid-gh { height: 22px; margin: 6px 0 0; }
 #MercadoWindow .mw-whgrid.igrid-grouped { grid-auto-rows: auto !important; }
 #MercadoWindow .mw-page[data-page="armazem"] .mw-hint { flex: 1 1 200px; }
@@ -301,7 +278,7 @@
 #MercadoWindow .mw-sellsrc .mw-bar { flex-wrap: wrap; }
 #MercadoWindow .mw-sellsearch { flex: 1 1 120px; min-width: 0; }
 #MercadoWindow .mw-selltools { display: inline-flex; flex: 0 0 auto; }
-#MercadoWindow .mw-selltools select.igrid-ctl, #MercadoWindow .mw-selltools button.igrid-ctl { height: 26px; font-size: 12px; }
+#MercadoWindow .mw-selltools select.igrid-ctl, #MercadoWindow .mw-selltools button.igrid-ctl { height: 26px; font-size: calc(var(--ui-fs) - 1px); }
 #MercadoWindow .mw-sellgrid .igrid-gh { height: 22px; margin: 6px 0 0; }
 #MercadoWindow .mw-sellgrid.igrid-grouped { grid-auto-rows: auto !important; }
 

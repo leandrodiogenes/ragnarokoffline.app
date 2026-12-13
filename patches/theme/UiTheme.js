@@ -1,0 +1,153 @@
+/**
+ * UI/Components/UiTheme/UiTheme.js — tema global do client (épico 33, #443).
+ *
+ * - Põe os tokens (UiTokens.css) no <head> e o tema + opções do cartão Aparência no <html> (data-ui-*).
+ * - Entrega o kit (UiKit.css): o GUIComponent põe UiTheme.kitStyle() entre o Common.css e a CSS de cada janela;
+ *   host próprio (fora do GUIComponent) chama UiTheme.adopt(shadowRoot).
+ * - Guarda as escolhas em Preferences 'UiTheme' (localStorage, entra nas cópias do launcher).
+ *   Na primeira vez herda o tema que o jogador já tinha escolhido no menu Esc (MenuEsc.prefs.theme).
+ * - Quem desenha com cor no JS/canvas: UiTheme.on(fn) para redesenhar e UiTheme.color('--ui-ac') para ler.
+ * - Tooltip/aviso com a opção "Sempre escuros": UiTheme.surface(host) põe o tema certo no host.
+ *
+ * Não importa janela nenhuma (é importado pelo GUIComponent). Guia: UI-PADROES.md → "Tema e kit".
+ */
+import TOKENS from './UiTokens.css?raw';
+import KIT from './UiKit.css?raw';
+import Preferences from 'Core/Preferences.js';
+
+export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme' };
+export const OPTIONS = {
+	theme: [['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Seguir o Windows']],
+	ident: [['none', 'Mesma para todos'], ['strip', 'Faixa no título'], ['accent', 'Destaque da janela']],
+	fs: [[12, '12'], [13, '13'], [14, '14']],
+	title: [['sans', 'Mesma fonte'], ['serif', 'Serifado']],
+	dens: [['compact', 'Compacta'], ['normal', 'Normal']],
+	tips: [['theme', 'Seguem o tema'], ['dark', 'Sempre escuros']],
+	sb: [['theme', 'Do tema'], ['game', 'Do jogo']],
+};
+
+const prefs = Preferences.get('UiTheme', { ...DEFAULTS, migrated: false }, 1.0);
+if (!prefs.migrated) {
+	// O tema morava nas preferências do menu Esc (épico 31). Lê sem depender do MenuEsc (que importa janelas).
+	try {
+		const old = JSON.parse(localStorage.getItem('MenuEsc') || 'null');
+		if (old && (old.theme === 'light' || old.theme === 'dark')) prefs.theme = old.theme;
+	} catch { /* sem preferência antiga */ }
+	prefs.migrated = true;
+	try { prefs.save(); } catch { /* sem localStorage */ }
+}
+for (const [k, v] of Object.entries(DEFAULTS)) {
+	if (!OPTIONS[k].some(([o]) => String(o) === String(prefs[k]))) prefs[k] = v;
+}
+
+const listeners = new Set();
+const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+let preview = null; // opções aplicadas sem salvar (teste), por cima das salvas
+
+function current() { return preview ? { ...prefs, ...preview } : prefs; }
+function resolved(o = current()) { return o.theme === 'auto' ? (media?.matches ? 'light' : 'dark') : o.theme; }
+
+function ensureTokens() {
+	if (typeof document === 'undefined' || document.getElementById('ui-theme-tokens')) return;
+	const st = document.createElement('style');
+	st.id = 'ui-theme-tokens';
+	st.textContent = TOKENS;
+	(document.head || document.documentElement).prepend(st);
+}
+
+function apply() {
+	if (typeof document === 'undefined') return;
+	ensureTokens();
+	const o = current(), html = document.documentElement, d = html.dataset;
+	d.uiTheme = resolved(o);
+	d.uiIdent = o.ident;
+	d.uiTitle = o.title;
+	d.uiDens = o.dens;
+	d.uiTips = o.tips;
+	d.uiSb = o.sb;
+	html.style.setProperty('--ui-fs', `${Number(o.fs) || 13}px`);
+	document.querySelectorAll('[data-ui-surface]').forEach(paintSurface);
+	for (const fn of listeners) { try { fn(state()); } catch (e) { console.error('[UiTheme]', e); } }
+}
+
+function paintSurface(host) {
+	if (current().tips === 'dark') host.setAttribute('data-ui-theme', 'dark');
+	else host.removeAttribute('data-ui-theme');
+}
+
+function state() { return { ...current(), resolved: resolved() }; }
+
+const UiTheme = {
+	DEFAULTS,
+	OPTIONS,
+	prefs,
+	/** Opções salvas mais o tema já resolvido ('auto' vira 'dark'/'light'). */
+	get: state,
+	/** 'dark' | 'light' em uso agora. */
+	theme: () => resolved(),
+	isLight: () => resolved() === 'light',
+	/** Muda e salva uma ou mais opções: UiTheme.set({ theme: 'light' }). */
+	set(changes) {
+		for (const [k, v] of Object.entries(changes || {})) {
+			if (!(k in DEFAULTS)) continue;
+			const opt = OPTIONS[k].find(([o]) => String(o) === String(v));
+			if (opt) prefs[k] = opt[0];
+		}
+		prefs.save();
+		apply();
+	},
+	/** Volta tudo ao padrão (o tema fica). */
+	reset() { const t = prefs.theme; Object.assign(prefs, DEFAULTS, { theme: t }); prefs.save(); apply(); },
+	/** Aplica sem salvar (teste/print); preview(null) volta às salvas. */
+	preview(changes) { preview = changes ? { ...changes } : null; apply(); },
+	/** Avisado a cada mudança (tema, letra, densidade...). Devolve a função que desliga. */
+	on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+	/** Valor de um token no <html>, ou no elemento dado (que pode estar num host com tema próprio). */
+	color(name, el) {
+		try { return getComputedStyle(el || document.documentElement).getPropertyValue(name).trim(); } catch { return ''; }
+	},
+	/** Um <style> com o kit. O GUIComponent põe logo depois do Common.css do jogo e antes da CSS da janela (ordem que faz
+	 *  a janela vencer o kit e o kit vencer o Common.css; ver o cabeçalho do UiKit.css). */
+	kitStyle() {
+		const st = document.createElement('style');
+		st.setAttribute('data-ui-kit', '');
+		st.textContent = KIT;
+		return st;
+	},
+	/** Host próprio (fora do GUIComponent): põe o kit no começo do shadow root, antes da CSS do host. Idempotente. */
+	adopt(root) {
+		if (root && !root.querySelector?.('style[data-ui-kit]')) root.prepend(UiTheme.kitStyle());
+		return root;
+	},
+	/** true se o tooltip/aviso está claro agora (tema claro e "Tooltips e avisos: Seguem o tema"). */
+	tipLight() { const o = state(); return o.resolved === 'light' && o.tips !== 'dark'; },
+	/**
+	 * Cor que veio pensada para fundo escuro (cor de rank, de elemento, de grupo, de canal) lida num fundo claro:
+	 * no claro escurece mantendo o matiz; no escuro devolve igual. { tip: true } usa o estado do tooltip (tipLight).
+	 */
+	ink(color, { tip = false } = {}) {
+		const light = tip ? UiTheme.tipLight() : resolved() === 'light';
+		const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || '').trim());
+		if (!light || !m) return color;
+		const h = m[1].length === 3 ? m[1].replace(/./g, c => c + c) : m[1];
+		let [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+		const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+		const target = (max - min) < 0.12 ? 0.3 : 0.38;
+		if (l <= target) return color;
+		const k = target / l;
+		return '#' + [r, g, b].map(v => Math.round(Math.min(1, v * k) * 255).toString(16).padStart(2, '0')).join('');
+	},
+	/** Host de tooltip/aviso/menu: segue a opção "Tooltips e avisos" (sempre escuros ou o tema). */
+	surface(host) {
+		if (!host) return host;
+		host.setAttribute('data-ui-surface', '');
+		paintSurface(host);
+		return host;
+	},
+};
+
+media?.addEventListener?.('change', () => { if (current().theme === 'auto') apply(); });
+apply();
+globalThis.__uiTheme = UiTheme;
+
+export default UiTheme;

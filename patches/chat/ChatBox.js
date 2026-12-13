@@ -182,17 +182,34 @@ const myName = () => Session.Entity?.display?.name || Session.character?.name ||
 ChatBox.channelColors = function channelColors(id) {
 	const channel = BY_ID[id] || BY_ID.system;
 	const tag = this.settings.colors[id] || channel.color;
-	const text = channel.group === 'chat' ? tag : channel.text || '#d9d5cb';
+	const text = channel.group === 'chat' ? tag : channel.text || '#d9d5cb'; // tema: texto padrão do canal (o bloco claro é gerado em colorCss)
 	return { tag, text };
 };
 
 ChatBox.tagLabel = id => (BY_ID[id] || BY_ID.system).tag;
 
-/** CSS das cores dos canais, posto em cada shadow root que mostra um log. */
+/** Mesma cor, escura o bastante para ler no fundo claro (tema claro, épico 33). */
+function forLight(hex) {
+	const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex || '').trim());
+	if (!m) return hex;
+	let h = m[1].length === 3 ? m[1].replace(/./g, c => c + c) : m[1];
+	let [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+	const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+	const target = (max - min) < 0.12 ? 0.26 : 0.36;   // cinza vira texto escuro; cor vira a mesma cor mais escura
+	if (l <= target) return hex;
+	const k = target / l;
+	[r, g, b] = [r, g, b].map(v => Math.round(Math.min(1, v * k) * 255));
+	return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+/** CSS das cores dos canais, posto em cada shadow root que mostra um log. Cor escolhida pelo jogador vale nos dois temas. */
 function colorCss() {
 	return CHANNELS.map(channel => {
 		const { tag, text } = ChatBox.channelColors(channel.id);
-		return `.cl-row[data-ch="${channel.id}"]{--tag:${tag};--txt:${text}}`;
+		const own = Boolean(ChatBox.settings?.colors?.[channel.id]);
+		const lt = own ? tag : forLight(tag), lx = own && channel.group === 'chat' ? text : forLight(text);
+		return `.cl-row[data-ch="${channel.id}"]{--tag:${tag};--txt:${text}}`
+			+ `:host-context(html[data-ui-theme="light"]) .cl-row[data-ch="${channel.id}"]{--tag:${lt};--txt:${lx}}`;
 	}).join('\n');
 }
 
@@ -1786,15 +1803,15 @@ ChatBox.saveCurrentTabChat = function saveCurrentTabChat() {
 			const channel = BY_ID[message.channel] || BY_ID.system;
 			const time = row.querySelector('.cl-time')?.textContent || '';
 			const count = row._count > 1 ? ` (×${row._count})` : '';
-			return `<div><span style="color:#888">${time}</span> <b style="color:${this.channelColors(channel.id).tag}">[${this.escapeHTML(channel.tag)}]</b> ${this.escapeHTML(row._plain || '')}${count}</div>`;
+			return `<div><span style="color:#888">${time}</span> <b style="color:${this.channelColors(channel.id).tag}">[${this.escapeHTML(channel.tag)}]</b> ${this.escapeHTML(row._plain || '')}${count}</div>`; // tema: arquivo exportado, página própria
 		})
 		.join('');
-	const html = `<html><head><meta charset="utf-8"><title>Chat ${this.escapeHTML(tab.name)}</title><style>body{background:#151517;color:#ddd;font:13px Segoe UI,Arial}</style></head><body>${lines}</body></html>`;
+	const html = `<html><head><meta charset="utf-8"><title>Chat ${this.escapeHTML(tab.name)}</title><style>body{background:#151517;color:#ddd;font:13px Segoe UI,Arial}</style></head><body>${lines}</body></html>`; // tema: arquivo exportado, página própria
 	const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
 	const node = document.createElement('span');
 	node.append(`Histórico da aba ${tab.name} (${stamp}): `);
 	const link = document.createElement('a');
-	link.style.color = '#f3c24e';
+	link.style.color = 'var(--ui-zeny)';
 	link.download = `Chat ${tab.name} ${stamp.replace(/[/:]/g, '-')}.html`;
 	link.href = url;
 	link.target = '_blank';

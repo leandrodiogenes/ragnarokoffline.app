@@ -27,8 +27,8 @@ const DROP_AT = [1, 3, 5, 6], RECYCLE_AT = [2, 4, 6];   // marco de cada bônus,
 
 const win = new GUIComponent('ArsenalWindow', css);
 win.render = () => html;
-const icon = new GUIComponent('ArsenalIcon', ':host{right:3px;top:225px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #c98d5c;border-radius:8px;background:linear-gradient(#74482a,#2e1e14);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#8f5c38}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Arsenal"><svg viewBox="0 0 24 24" fill="none" stroke="#ffe9d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4l11 11M20 4L9 15"/><path stroke="#f5d38b" d="M12.500 17.500l5-5M17 17l3 3M11.500 17.500l-5-5M7 17l-3 3"/></svg></button>';
+const icon = new GUIComponent('ArsenalIcon', ':host{--ui-mod:#c98d5c;right:3px;top:225px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Arsenal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4l11 11M20 4L9 15"/><path style="stroke:var(--ui-gold)" d="M12.500 17.500l5-5M17 17l3 3M11.500 17.500l-5-5M7 17l-3 3"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

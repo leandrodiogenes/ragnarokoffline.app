@@ -1,0 +1,135 @@
+/*
+ * UiTokens.css — tema global (épico 33, #443). Fonte única das cores e medidas das janelas nossas.
+ *
+ * Entra uma vez no <head> (UiTheme.js). Variáveis CSS atravessam o shadow DOM: toda janela recebe.
+ * - Um bloco por tema em [data-ui-theme="..."]. Tema novo = bloco novo, nada mais muda.
+ * - O <html> recebe data-ui-theme e as opções do cartão Aparência (data-ui-dens, data-ui-title, data-ui-ident...).
+ * - Um host próprio (tooltip "sempre escuro") pode pôr data-ui-theme nele mesmo e ganha o tema só ali.
+ * - Cores de raridade de afixo NÃO moram aqui: são do AffixRarity (fonte única), que publica as duas variantes.
+ * Guia: UI-PADROES.md → "Tema e kit". Plano: TEMA-PROJECT.md.
+ */
+
+/* ---------- medidas e opções (não dependem do tema) ---------- */
+:root {
+	--ui-fs: 13px;
+	--ui-font: "Segoe UI", system-ui, Tahoma, sans-serif;
+	--ui-mono: Consolas, "Cascadia Mono", monospace;
+	--ui-h: 30px;
+	--ui-pad: 12px;
+	--ui-gap: 8px;
+	--ui-r-sm: 4px;
+	--ui-r-md: 7px;
+	--ui-r-lg: 10px;
+	--ui-strip: 3px;
+	--ui-title-font: 600 calc(var(--ui-fs) + 2px)/1.15 var(--ui-font);
+	--ui-z-dialog: 110;
+	--ui-z-menu: 150;
+}
+:root[data-ui-dens="compact"] { --ui-h: 25px; --ui-pad: 8px; --ui-gap: 6px; }
+:root[data-ui-title="serif"] { --ui-title-font: bold calc(var(--ui-fs) + 3px)/1.15 Georgia, "Palatino Linotype", serif; }
+:root:not([data-ui-ident="strip"]) { --ui-strip: 0px; }
+
+/* ---------- tema escuro ---------- */
+[data-ui-theme="dark"] {
+	--ui-scheme: dark;   /* só as janelas do kit usam (color-scheme no <html> mudaria o texto das vanilla) */
+	--ui-bg: #141a26;
+	--ui-title-bg: linear-gradient(#1e2638, #161d2b);
+	--ui-title-tx: #eef1f7;
+	--ui-win-line: #2d3750;
+	--ui-panel: #0f141e;
+	--ui-field: rgba(0, 0, 0, .30);
+	--ui-tile: rgba(255, 255, 255, .04);
+	--ui-tile-h: rgba(255, 255, 255, .08);
+	--ui-btn-bg: rgba(255, 255, 255, .055);
+	--ui-btn-bg-h: rgba(255, 255, 255, .10);
+	--ui-line: rgba(255, 255, 255, .09);
+	--ui-line-2: rgba(255, 255, 255, .17);
+	--ui-tx: #e7ebf3;
+	--ui-tx-2: #9aa5b8;
+	--ui-tx-3: #6b7588;
+	--ui-ac-theme: #e9b75c;
+	--ui-ac: var(--ui-ac-theme);
+	--ui-ac-soft: rgba(233, 183, 92, .15);
+	--ui-ac-line: rgba(233, 183, 92, .45);
+	--ui-on-ac: #231a08;
+	--ui-mod-dark: 0%;
+	--ui-on-mod: #15110a;
+	--ui-ok: #5fd38d;
+	--ui-warn: #f0b14a;
+	--ui-bad: #ef6a6a;
+	--ui-info: #6aa7ff;
+	--ui-shadow: 0 16px 44px rgba(0, 0, 0, .55);
+	--ui-shadow-sm: 0 4px 14px rgba(0, 0, 0, .45);
+	--ui-scrim: rgba(5, 8, 14, .62);
+	--ui-menu-bg: #182031;
+	--ui-slot-bg: linear-gradient(#1d232e, #12161c);
+	--ui-slot-line: #3a4152;
+	--ui-sel: rgba(233, 183, 92, .15);
+	--ui-tx-shadow: 0 1px 2px rgba(0, 0, 0, .6);   /* sombra de título/linha: some no tema claro */
+	--ui-glass-rgb: 12, 12, 15;      /* vidro sobre o jogo (chat): rgba(var(--ui-glass-rgb), alfa) */
+	/* cores de dado (variante clara no outro bloco) */
+	--ui-zeny: #f5d38b;
+	--ui-exp: #b59cff;
+	--ui-up: #5fd38d;
+	--ui-down: #ef6a6a;
+	--ui-gold: #f5d38b;
+	--ui-trait: #c9a6ff;
+	--rank-s: #ffcf5a;
+	--rank-a: #d6a2f9;
+	--rank-b: #81baff;
+	--rank-c: #8bd8a1;
+	--ui-hp: #5fd38d;
+	--ui-sp: #6aa7ff;
+}
+
+/* ---------- tema claro (as cores da Mochila) ---------- */
+[data-ui-theme="light"] {
+	--ui-scheme: light;
+	--ui-bg: #e9ecf2;
+	--ui-title-bg: linear-gradient(#f7f9fc, #dde3ee);
+	--ui-title-tx: #2b3140;
+	--ui-win-line: #9aa5b8;
+	--ui-panel: #ffffff;
+	--ui-field: #ffffff;
+	--ui-tile: #ffffff;
+	--ui-tile-h: #f4f7fc;
+	--ui-btn-bg: linear-gradient(#ffffff, #eef2f8);
+	--ui-btn-bg-h: linear-gradient(#ffffff, #e3eaf6);
+	--ui-line: #cdd4e0;
+	--ui-line-2: #b7c0d0;
+	--ui-tx: #2b3140;
+	--ui-tx-2: #4a5578;
+	--ui-tx-3: #7d879c;
+	--ui-ac-theme: #2f66c8;
+	--ui-ac: var(--ui-ac-theme);
+	--ui-ac-soft: rgba(47, 102, 200, .11);
+	--ui-ac-line: rgba(47, 102, 200, .45);
+	--ui-on-ac: #ffffff;
+	--ui-mod-dark: 38%;
+	--ui-on-mod: #ffffff;
+	--ui-ok: #2e9a5a;
+	--ui-warn: #b9770e;
+	--ui-bad: #d04848;
+	--ui-info: #2f66c8;
+	--ui-shadow: 0 12px 34px rgba(30, 40, 60, .30);
+	--ui-shadow-sm: 0 3px 10px rgba(30, 40, 60, .18);
+	--ui-scrim: rgba(40, 50, 70, .35);
+	--ui-menu-bg: #ffffff;
+	--ui-slot-bg: linear-gradient(#ffffff, #e9eef6);
+	--ui-slot-line: #b7c0d0;
+	--ui-sel: rgba(47, 102, 200, .11);
+	--ui-tx-shadow: none;
+	--ui-glass-rgb: 244, 246, 250;
+	--ui-zeny: #9a6a0c;
+	--ui-exp: #6a4fc9;
+	--ui-up: #23854a;
+	--ui-down: #c23b3b;
+	--ui-gold: #9a6a0c;
+	--ui-trait: #7a3fc4;
+	--rank-s: #b07d00;
+	--rank-a: #8a3cc7;
+	--rank-b: #2160c4;
+	--rank-c: #23854a;
+	--ui-hp: #23854a;
+	--ui-sp: #2160c4;
+}

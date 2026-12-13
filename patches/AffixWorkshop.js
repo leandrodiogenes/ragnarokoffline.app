@@ -19,8 +19,8 @@ const labels = { moveone: 'Mover um afixo', moveall: 'Mover todos os afixos', re
 const tierNames = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
 const window = new GUIComponent('AffixWorkshop', css);
 window.render = () => html;
-const icon = new GUIComponent('AffixWorkshopIcon', ':host{right:299px;top:17px;width:48px;height:48px}button{width:43px;height:43px;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#644927,#202831);color:#f8d992;font:bold 27px Georgia;cursor:pointer;box-shadow:0 2px 6px #0008}button:hover{background:#826034}');
-icon.render = () => '<button title="Oficina de Afixos">✦</button>';
+const icon = new GUIComponent('AffixWorkshopIcon', ':host{--ui-mod:#b89149;right:299px;top:17px;width:48px;height:48px}button{width:43px;height:43px;cursor:pointer;font:bold 24px Georgia,serif}');
+icon.render = () => '<button class="ui-hudbtn" title="Oficina de Afixos">✦</button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const position = Preferences.get('AffixWorkshop', { x: 190, y: 110 }, 1.0);

@@ -1689,19 +1689,18 @@ addEventListener('keydown', event => {
 // Botão flutuante da HUD: à esquerda do Affix Workshop (299px), que fica à
 // esquerda das Caçadas (247px), do Bounty (195px) e do Cash Shop (145px).
 // ---------------------------------------------------------------------------
-const iconCss = `:host{right:351px;top:17px;width:48px;height:48px;z-index:60}
+const iconCss = `:host{--ui-mod:#c9a35a;right:351px;top:17px;width:48px;height:48px;z-index:60}
 #MercadoIcon{position:relative;width:48px;height:48px}
-#MercadoIcon button{width:43px;height:43px;padding:0;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#5a3b2c,#22262d);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}
-#MercadoIcon button:hover{border-color:#ffe1a0;background:linear-gradient(#78513b,#2b3038)}
+#MercadoIcon button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
 #MercadoIcon svg{width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}`;
 const ICON_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true">'
-	+ '<path d="M4 12h24l-2 15H6z" fill="none" stroke="#f2c96b" stroke-width="2.2" stroke-linejoin="round"/>'
-	+ '<path d="M10 12V9a6 6 0 0 1 12 0v3" fill="none" stroke="#f2c96b" stroke-width="2.2"/>'
-	+ '<circle cx="16" cy="19.5" r="3.4" fill="none" stroke="#ffe7a8" stroke-width="1.8"/>'
-	+ '<path d="M16 17.6v3.8" stroke="#ffe7a8" stroke-width="1.6" stroke-linecap="round"/>'
+	+ '<path d="M4 12h24l-2 15H6z" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.2" stroke-linejoin="round"/>'
+	+ '<path d="M10 12V9a6 6 0 0 1 12 0v3" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.2"/>'
+	+ '<circle cx="16" cy="19.5" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+	+ '<path d="M16 17.6v3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'
 	+ '</svg>';
 const MercadoIcon = new GUIComponent('MercadoIcon', iconCss);
-MercadoIcon.render = () => `<div id="MercadoIcon"><button title="Mercado Central">${ICON_SVG}</button></div>`;
+MercadoIcon.render = () => `<div id="MercadoIcon"><button class="ui-hudbtn" title="Mercado Central">${ICON_SVG}</button></div>`;
 MercadoIcon.needFocus = false;
 MercadoIcon.mouseMode = GUIComponent.MouseMode.CROSS;
 MercadoIcon.init = function () {

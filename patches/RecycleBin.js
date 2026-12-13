@@ -148,19 +148,20 @@ function attach(inventory) {
 	ItemGrid.controls('rb', area.querySelector('.rb-tools'), { sort: true });
 	const style = document.createElement('style');
 	style.textContent = `
-#InventoryV3 .rb-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid #aeb8ca; border-radius: 5px; background: #f7f9fc; color: #765c38; font: 16px Arial; }
-#InventoryV3 .rb-toggle:hover, #InventoryV3 .rb-toggle[aria-pressed="true"] { background: #dbe6f8; }
-#InventoryV3 .rb-area { display: none; flex: 1; min-height: 0; background: #eef1f6; color: #2b3140; font: 11px Tahoma,Arial,sans-serif; }
+#InventoryV3 .rb-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-warn); font: calc(var(--ui-fs) + 3px) var(--ui-font); }
+#InventoryV3 .rb-toggle:hover, #InventoryV3 .rb-toggle[aria-pressed="true"] { background: var(--ui-bg); }
+#InventoryV3 .rb-area { display: none; flex: 1; min-height: 0; background: var(--ui-bg); color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 #InventoryV3.rb-open .rb-area { display: flex; flex-direction: column; }
 #InventoryV3.rb-open .panel, #InventoryV3.rb-open .footer { display: none !important; }
-#InventoryV3 .rb-head { display: flex; justify-content: space-between; padding: 9px 10px 5px; font-size: 12px; color: #7a5a1e; }
-#InventoryV3 .rb-hint { margin: 0; padding: 0 10px 7px; color: #5d687b; }
+#InventoryV3 .rb-head { display: flex; justify-content: space-between; padding: 9px 10px 5px; font-size: calc(var(--ui-fs) - 1px); color: var(--ui-zeny); }
+#InventoryV3 .rb-hint { margin: 0; padding: 0 10px 7px; color: var(--ui-tx-2); }
 #InventoryV3 .rb-grid { flex: 1; min-height: 160px; overflow: auto; display: grid; align-content: start; justify-content: start; grid-template-columns: repeat(auto-fill, 40px); grid-auto-rows: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23ffffff' fill-opacity='.45' stroke='%23c3ccd9'/%3E%3C/svg%3E"); }
+:host-context(html[data-ui-theme="dark"]) #InventoryV3 .rb-grid { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23000000' fill-opacity='.22' stroke='%23ffffff' stroke-opacity='.10'/%3E%3C/svg%3E"); } /* tema: molde de slot vazio (SVG) na versão escura */
 #InventoryV3 .rb-area { position: relative; }
 #InventoryV3 .rb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 6px; }
-#InventoryV3 .rb-search { flex: 1 1 100px; min-width: 80px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #b7c0d0; border-radius: 5px; background: #fff; color: #26354e; font: 11px Tahoma, Arial, sans-serif; user-select: text; }
+#InventoryV3 .rb-search { flex: 1 1 100px; min-width: 80px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); user-select: text; }
 #InventoryV3 .rb-item { width: 36px; height: 36px; margin: 2px; cursor: pointer; }
-#InventoryV3 .rb-status { min-height: 24px; padding: 5px 9px; border-top: 1px solid #c3ccd9; color: #6b5260; }
+#InventoryV3 .rb-status { min-height: 24px; padding: 5px 9px; border-top: 1px solid var(--ui-line); color: var(--ui-tx-2); }
 `;
 	root.append(style);
 	root.querySelector('#InventoryV3')?.classList.toggle('rb-open', open);

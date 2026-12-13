@@ -68,35 +68,35 @@ function setPrefs(values) {
 // ---------------------------------------------------------------- camada
 const CSS = `
 :host{all:initial}
-.nc-root{position:fixed;inset:0;pointer-events:none;font:14px/1.45 "Segoe UI",Arial,sans-serif;color:#e9e4d8}
+.nc-root{position:fixed;inset:0;pointer-events:none;font:calc(var(--ui-fs) + 1px)/1.45 var(--ui-font);color:var(--ui-tx)}
 .nc-col{position:absolute;left:50%;top:var(--top,4vh);transform:translateX(-50%);transition:opacity .3s,top .3s}
 .nc-col.paused{opacity:0;visibility:hidden}
 .nc-z{zoom:var(--k,1);display:flex;flex-direction:column;align-items:center;gap:8px}
 .nc-slot{display:flex;flex-direction:column;align-items:center;gap:8px}
 .nc-slot:empty{display:none}
 .nc-t{pointer-events:auto;cursor:pointer;position:relative;display:flex;align-items:center;gap:10px;min-width:300px;max-width:560px;padding:9px 16px 9px 12px;overflow:hidden;
- font:13px Arial,sans-serif;color:#f3ead6;background:linear-gradient(#3a2440f2,#241a2af2);border:1px solid #ff9ad5;border-radius:9px;box-shadow:0 0 18px #ff6ac066,0 6px 18px #000a;animation:nc-in .35s ease-out}
-.nc-t.fav{border-color:#ffd56a;box-shadow:0 0 20px #ffd56a77,0 6px 18px #000a}
-.nc-t.rank{border-color:#b9de84;background:linear-gradient(#34452af2,#1d2618f2);box-shadow:0 0 20px #9fd06066,0 6px 18px #000a}
-.nc-t .ic{flex:none;font-size:22px;color:#ff9ad5;display:grid;place-items:center}.nc-t.fav .ic{color:#ffd56a}.nc-t.rank .ic{color:#b9de84}
+ font:var(--ui-fs) var(--ui-font);color:var(--ui-tx);background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);border-radius:9px;box-shadow:0 0 18px #ff6ac066,0 6px 18px #000a;animation:nc-in .35s ease-out}
+.nc-t.fav{border-color:var(--ui-line-2);box-shadow:0 0 20px #ffd56a77,0 6px 18px #000a}
+.nc-t.rank{border-color:var(--ui-line-2);background:var(--ui-menu-bg);box-shadow:0 0 20px #9fd06066,0 6px 18px #000a}
+.nc-t .ic{flex:none;font-size:calc(var(--ui-fs) + 9px);color:var(--ui-trait);display:grid;place-items:center}.nc-t.fav .ic{color:var(--ui-gold)}.nc-t.rank .ic{color:var(--ui-ok)}
 .nc-t .ic canvas,.nc-t .ic img{width:56px;height:56px}
-.nc-t b{display:block;color:#ffe3a3;font:bold 14px Georgia,serif}
-.nc-t small{display:block;color:#c9c0ad;font-size:11px;margin-top:1px}
+.nc-t b{display:block;color:var(--ui-gold);font:bold calc(var(--ui-fs) + 1px) var(--ui-font)}
+.nc-t small{display:block;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);margin-top:1px}
 .nc-bar{position:absolute;left:0;bottom:0;height:2px;width:100%;background:currentColor;opacity:.3;transform-origin:0 50%;pointer-events:none}
-.nc-t .nc-bar{color:#ff9ad5}.nc-t.fav .nc-bar{color:#ffd56a}.nc-t.rank .nc-bar{color:#b9de84}
+.nc-t .nc-bar{color:var(--ui-trait)}.nc-t.fav .nc-bar{color:var(--ui-gold)}.nc-t.rank .nc-bar{color:var(--ui-ok)}
 .nc-out{animation:nc-out .45s ease-in forwards !important}
 @keyframes nc-in{from{opacity:0;transform:translateY(-14px) scale(.97)}}
 @keyframes nc-out{to{opacity:0;transform:translateY(-10px)}}
 .nc-loot{position:relative;display:flex;flex-direction:column;gap:3px;min-width:260px;max-width:420px;padding:7px 12px 9px;border-radius:9px;overflow:hidden;
- background:linear-gradient(100deg,rgba(28,32,40,.93),rgba(16,18,24,.9));border:1px solid rgba(220,228,240,.35);box-shadow:0 6px 18px #000a;color:#9eabc0;animation:nc-in .3s ease-out;font:13px Arial,sans-serif}
-.nc-loot .hd{display:flex;justify-content:space-between;gap:16px;font:bold 11px Arial;letter-spacing:.08em;text-transform:uppercase;color:#8e96a6}
-.nc-loot .row{display:flex;align-items:center;gap:8px;color:#eef2f8;animation:nc-in .25s ease-out;white-space:nowrap}
+ background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);box-shadow:0 6px 18px #000a;color:var(--ui-tx-2);animation:nc-in .3s ease-out;font:var(--ui-fs) var(--ui-font)}
+.nc-loot .hd{display:flex;justify-content:space-between;gap:16px;font:bold calc(var(--ui-fs) - 2px) var(--ui-font);letter-spacing:.08em;text-transform:uppercase;color:var(--ui-tx-2)}
+.nc-loot .row{display:flex;align-items:center;gap:8px;color:var(--ui-tx);animation:nc-in .25s ease-out;white-space:nowrap}
 .nc-loot .row img{width:24px;height:24px;flex:none;image-rendering:pixelated}
 .nc-loot .row .nm{overflow:hidden;text-overflow:ellipsis;max-width:300px}
-.nc-loot .row .q{margin-left:auto;padding-left:10px;font-weight:bold;color:#ffe9a8}
+.nc-loot .row .q{margin-left:auto;padding-left:10px;font-weight:bold;color:var(--ui-gold)}
 .nc-loot .row.pop .q{animation:nc-pop .35s ease-out}
-@keyframes nc-pop{40%{transform:scale(1.5);color:#fff}}
-.nc-loot .more{font-size:11px;color:#8e96a6}
+@keyframes nc-pop{40%{transform:scale(1.5);color:var(--ui-tx)}}
+.nc-loot .more{font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-2)}
 .nc-loot .more:empty{display:none}
 `;
 const EMPTY = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
@@ -117,6 +117,7 @@ function ensure() {
 	host.setAttribute('data-ui-touch', '');
 	// abaixo da camada da celebração (2147482800: partículas e lendária por cima) e do cursor do jogo
 	host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147482700;pointer-events:none';
+	globalThis.__uiTheme?.surface(host);   // tema: segue a opção "Tooltips e avisos" (épico 33)
 	const sh = host.attachShadow({ mode: 'open' }), st = el('style');
 	st.textContent = CSS + styles.join('\n');
 	root = el('div', 'nc-root');

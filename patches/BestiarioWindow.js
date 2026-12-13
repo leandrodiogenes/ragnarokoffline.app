@@ -43,8 +43,8 @@ const clock = ms => ms >= 60000 ? `${Math.floor(ms / 60000)} min ${Math.floor(ms
 
 const win = new GUIComponent('BestiarioWindow', css + viewerCss);
 win.render = () => html;
-const icon = new GUIComponent('BestiarioIcon', ':host{right:3px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;border:1px solid #8fae6a;border-radius:8px;background:linear-gradient(#4c6331,#212a18);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}button:hover{background:#607d3e}svg{width:28px;height:28px;pointer-events:none}');
-icon.render = () => '<button title="Bestiário"><svg viewBox="0 0 24 24" fill="none" stroke="#e6f7cf" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/><path stroke="#f5d38b" d="M6 9h2M6 12h3M16 9h2M15 12h3"/></svg></button>';
+const icon = new GUIComponent('BestiarioIcon', ':host{--ui-mod:#8fae6a;right:3px;top:121px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Bestiário"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/><path style="stroke:var(--ui-gold)" d="M6 9h2M6 12h3M16 9h2M15 12h3"/></svg></button>';
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 

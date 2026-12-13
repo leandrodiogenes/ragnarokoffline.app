@@ -18,14 +18,13 @@ BountyWindow.render = () => html;
 const MARKER = 50071;
 // The HUD button is the Bounty Marker itself: its icon, the item name on hover
 // (like an inventory slot) and its description on right click.
-const iconCss = `:host{right:195px;top:17px;width:48px;height:48px;z-index:60}
+const iconCss = `:host{--ui-mod:#b8915a;right:195px;top:17px;width:48px;height:48px;z-index:60}
 #BountyIcon{position:relative;width:48px;height:48px}
-#BountyIcon button{width:43px;height:43px;padding:0;border:1px solid #b89149;border-radius:8px;background:linear-gradient(#61533b,#252b32);cursor:pointer;box-shadow:0 2px 6px #0008;display:flex;align-items:center;justify-content:center}
-#BountyIcon button:hover{border-color:#ffe1a0;background:linear-gradient(#7a6a4b,#2e353d)}
+#BountyIcon button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
 #BountyIcon img{width:32px;height:32px;image-rendering:pixelated;pointer-events:none}
-#BountyIcon small{position:absolute;right:0;bottom:0;min-width:22px;padding:1px 3px;border-radius:10px;background:#172b32;color:#fff;font:bold 10px Arial;text-align:center;pointer-events:none}`;
+#BountyIcon small{position:absolute;right:0;bottom:0;min-width:22px;padding:1px 3px;border-radius:10px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold 10px Arial;text-align:center;pointer-events:none}`;
 const BountyIcon = new GUIComponent('BountyIcon', iconCss);
-BountyIcon.render = () => '<div id="BountyIcon"><button><img alt=""></button><small></small></div>';
+BountyIcon.render = () => '<div id="BountyIcon"><button class="ui-hudbtn"><img alt=""></button><small></small></div>';
 BountyIcon.needFocus = false;
 // The Bounty Marker borrows the Magnifier's art (item 611). The client keeps
 // resource names in the GRF's own encoding, as its itemInfo loader decoded
