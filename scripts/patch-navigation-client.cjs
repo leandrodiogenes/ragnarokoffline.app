@@ -627,10 +627,10 @@ patched = patched.replace(naviCommandNeedle, `\t\tnavi: {
 \t\t\t}
 \t\t},`);
 
-const keypressNeedle = `\t\tsearchInput.addEventListener("keypress", (e) => {
-\t\t\tif (e.which === KEYS.ENTER || e.key === "Enter") this.onSearch();
-\t\t});`;
-if (patched.split(keypressNeedle).length !== 2) throw Error('Navigation keypress handler not found');
+// O empacotador renomeia KEYS para KEYS$1, KEYS$2... quando outro módulo também tem um KEYS (a ordem dos módulos muda o nome).
+const keypressFound = patched.match(/\t\tsearchInput\.addEventListener\("keypress", \(e\) => \{\n\t\t\tif \(e\.which === KEYS(?:\$\d+)?\.ENTER \|\| e\.key === "Enter"\) this\.onSearch\(\);\n\t\t\}\);/g) || [];
+if (keypressFound.length !== 1) throw Error('Navigation keypress handler not found');
+const keypressNeedle = keypressFound[0];
 patched = patched.replace(keypressNeedle, `${keypressNeedle}
 \t\tsearchInput.addEventListener("input", () => {
 \t\t\tif (searchInput.value.trim().length >= 2) return;

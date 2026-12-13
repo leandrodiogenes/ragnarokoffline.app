@@ -1156,6 +1156,10 @@ const char* current_origin_scope() {
 	return g_scope_origin;
 }
 
+int32 current_origin_ref() {
+	return g_scope_ref;
+}
+
 // ------------------------------------------------------------------ @midgard
 
 int32 atcommand(const int32 fd, map_session_data* sd, const char* message) {

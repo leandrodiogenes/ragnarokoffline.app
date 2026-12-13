@@ -61,6 +61,37 @@ int32 album_ui(const int32 fd, map_session_data* sd, const char* message);
 /// A base de chefes mudou (#411, chefes.hpp): refaz o tier das cartas e recalcula quem está no jogo.
 void album_chefes_changed();
 
+// ------------------------------------------------------------------ celebração de carta (épico 29, #413)
+// Toda carta do Álbum que entra na mochila passa pelo pc_additem; só as de fonte permitida avisam o client, que mostra a celebração
+// (patches/CartaCelebra.js). Lista de fontes PERMITIDAS, não de exceções: sistema novo que mova carta fica em silêncio.
+//   drop   origin_scope "mob_drop" (autoloot, chão com monstro, Auto Caça, party)  ref = monstro
+//   mvp    origin_scope "mvp" (prêmio de MVP direto na mochila)                    ref = monstro
+//   steal  origin_scope "steal"                                                     ref = monstro
+//   box    script de item (caixa, álbum de cartas: getgroupitem)                    ref = item usado
+//   bounty NPC BountyUIController (meta do Bounty Marker)
+//   frag   NPC cacadas_ctrl (fragmentos das Caçadas; hoje de MVP, de chefe já sai certo: o tier vem da carta)
+//   group  loot achado pelos companions (CompanionLife com @mg_loot)
+//   market loja de rua (LOG_TYPE_VENDING: Mercado Central)
+// Fica de fora: Kafra e Caixa de Itens (STORAGE), retirar do Álbum, Card Remover e Oficina (NPC/OTHER), troca, correio, GM,
+// carta largada e pega de volta ("ground"). Mensagem:
+//   @@event carta <carta> <tier 1-3> <fonte> <ref> <chance base> <chance com bônus> <abates> <no Álbum> <meta> <nova 0|1> <qtd>
+//   chances em 0,01% (0 = sem chance a mostrar); abates do monstro pela conta (Bestiário), já com o abate atual.
+
+/// Fonte da carta pela origem do item, ou nullptr (não celebra). `npc` = exname do NPC do script ("" se não há); `item_script` =
+/// o script é de um item usado; `group_loot` = @mg_loot ligado (companions). Sem estado: o autoteste chama direto.
+const char* album_card_source(uint32 log_type, const char* scope, const char* npc, bool item_script, bool group_loot);
+/// Linha do @@event para a carta que acabou de entrar na posição `idx` (vazio = não celebra). O pc_additem chama album_card_gained.
+std::string album_card_event(map_session_data* sd, int32 idx, int32 amount, uint32 log_type);
+void album_card_gained(map_session_data* sd, int32 idx, int32 amount, uint32 log_type);
+/// Abate ainda não contado (mob_dead antes do bestiary_kill): o número do abate mostrado soma 1.
+class album_kill_pending {
+public:
+	album_kill_pending();
+	~album_kill_pending();
+	album_kill_pending(const album_kill_pending&) = delete;
+	album_kill_pending& operator=(const album_kill_pending&) = delete;
+};
+
 }  // namespace midgard
 
 #endif  // MIDGARD_ALBUM_HPP

@@ -1324,6 +1324,9 @@ async function toggleOn(want) {
 // ---------------------------------------------------------------------------
 BotWindow.setTransport = fn => { ask = fn; };
 
+/** Bot ligado agora (último status do servidor). A celebração de carta (#415) não espera o fim da luta com o bot jogando. */
+BotWindow.isOn = () => !!live?.on;
+
 /** `@@event botui <json>`: status ao vivo, ou {"open":1} (@bot janela). */
 BotWindow.serverEvent = function (text) {
 	let data;

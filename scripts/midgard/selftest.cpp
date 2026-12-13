@@ -1190,6 +1190,46 @@ void midgard_selftest() {
 	check("album: conta comeca com o que veio do banco (4001 = 4)", has("\"have\":{\"4001\":4}") && has("\"zeny\":"));
 	alb("324 cfg");
 	check("album: configuracao padrao 10/3/1", has("\"need\":[0,10,3,1]") && has("\"mvp\":[[5,"));
+	// celebração de carta (épico 29, #413): lista de fontes permitidas
+	{
+		using midgard::album_card_source;
+		auto is = [](const char* got, const char* want) { return want == nullptr ? got == nullptr : got != nullptr && std::strcmp(got, want) == 0; };
+		check("carta: drop, MVP e roubo celebram", is(album_card_source(LOG_TYPE_PICKDROP_PLAYER, "mob_drop", nullptr, false, false), "drop")
+			&& is(album_card_source(LOG_TYPE_PICKDROP_PLAYER, "mvp", nullptr, false, false), "mvp") && is(album_card_source(LOG_TYPE_PICKDROP_PLAYER, "steal", nullptr, false, false), "steal"));
+		check("carta: largada e pega de volta, Caixa de Itens e Album nao", is(album_card_source(LOG_TYPE_PICKDROP_PLAYER, "ground", nullptr, false, false), nullptr)
+			&& is(album_card_source(LOG_TYPE_PICKDROP_PLAYER, "caixa", nullptr, false, false), nullptr) && is(album_card_source(LOG_TYPE_PICKDROP_PLAYER, "album", nullptr, false, false), nullptr)
+			&& is(album_card_source(LOG_TYPE_PICKDROP_PLAYER, nullptr, nullptr, false, false), nullptr));
+		check("carta: caixa, Bounty, fragmentos e companions celebram", is(album_card_source(LOG_TYPE_SCRIPT, nullptr, nullptr, true, false), "box")
+			&& is(album_card_source(LOG_TYPE_SCRIPT, nullptr, "BountyUIController", false, false), "bounty") && is(album_card_source(LOG_TYPE_SCRIPT, nullptr, "cacadas_ctrl", false, false), "frag")
+			&& is(album_card_source(LOG_TYPE_SCRIPT, nullptr, "CompanionLife", false, true), "group"));
+		check("carta: Card Remover, Lixeira e companions trocando item nao", is(album_card_source(LOG_TYPE_SCRIPT, nullptr, "cardremover#mod", false, false), nullptr)
+			&& is(album_card_source(LOG_TYPE_SCRIPT, nullptr, "RecycleBin", false, false), nullptr) && is(album_card_source(LOG_TYPE_SCRIPT, nullptr, "CompanionLife", false, false), nullptr));
+		check("carta: Mercado celebra; Kafra, troca, correio, GM e Oficina nao", is(album_card_source(LOG_TYPE_VENDING, nullptr, nullptr, false, false), "market")
+			&& is(album_card_source(LOG_TYPE_STORAGE, "caixa", nullptr, false, false), nullptr) && is(album_card_source(LOG_TYPE_TRADE, nullptr, nullptr, false, false), nullptr)
+			&& is(album_card_source(LOG_TYPE_MAIL, nullptr, nullptr, false, false), nullptr) && is(album_card_source(LOG_TYPE_COMMAND, nullptr, nullptr, false, false), nullptr)
+			&& is(album_card_source(LOG_TYPE_OTHER, nullptr, nullptr, false, false), nullptr));
+		put(97, 4054, 1, 0);
+		std::string ev;
+		{
+			midgard::origin_scope from("mob_drop", 1096);
+			ev = midgard::album_card_event(sd, 97, 1, LOG_TYPE_PICKDROP_PLAYER);
+		}
+		check("carta: aviso do drop do Angeling (chefe, falta no Album)", ev.rfind("@@event carta 4054 2 drop 1096 ", 0) == 0 && ev.size() > 9 && ev.compare(ev.size() - 8, 8, " 0 3 1 1") == 0);
+		put(97, 4001, 1, 0);
+		{
+			midgard::origin_scope from("mob_drop", 1002);
+			ev = midgard::album_card_event(sd, 97, 1, LOG_TYPE_PICKDROP_PLAYER);
+		}
+		check("carta: Poring com 4 no Album nao e nova", ev.rfind("@@event carta 4001 1 drop 1002 ", 0) == 0 && ev.compare(ev.size() - 9, 9, " 4 10 0 1") == 0);
+		check("carta: vinda da Kafra nao avisa", midgard::album_card_event(sd, 97, 1, LOG_TYPE_STORAGE).empty());
+		put(97, 1201, 1, 0);
+		{
+			midgard::origin_scope from("mob_drop", 1002);
+			check("carta: item que nao e carta nao avisa", midgard::album_card_event(sd, 97, 1, LOG_TYPE_PICKDROP_PLAYER).empty());
+		}
+		sd->inventory.u.items_inventory[97] = {};
+		sd->inventory_data[97] = nullptr;
+	}
 	// depositar e sacar (#153)
 	sd->status.zeny = 100000;
 	sd->max_weight = 100000;

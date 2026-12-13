@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <set>
 #include <sstream>
@@ -15,9 +16,11 @@
 #include <common/sql.hpp>
 
 #include "../itemdb.hpp"
+#include "../clif.hpp"
 #include "../log.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
+#include "../npc.hpp"
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
@@ -1102,6 +1105,97 @@ int32 album_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = verb == "combos" ? combos() : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
+}
+
+// ------------------------------------------------------------------ celebração de carta (épico 29, #413)
+
+namespace {
+int32 g_kill_pending = 0;  ///< > 0 dentro do mob_dead, antes do bestiary_kill
+}
+
+album_kill_pending::album_kill_pending() { ++g_kill_pending; }
+album_kill_pending::~album_kill_pending() { --g_kill_pending; }
+
+const char* album_card_source(uint32 log_type, const char* scope, const char* npc, bool item_script, bool group_loot) {
+	switch (log_type) {
+		case LOG_TYPE_PICKDROP_PLAYER:
+			if (scope == nullptr)
+				return nullptr;
+			if (std::strcmp(scope, "mob_drop") == 0)
+				return "drop";
+			if (std::strcmp(scope, "mvp") == 0)
+				return "mvp";
+			if (std::strcmp(scope, "steal") == 0)
+				return "steal";
+			return nullptr;  // "ground" (largada e pega de volta), "caixa", "album" e o resto
+		case LOG_TYPE_SCRIPT:
+			if (item_script)
+				return "box";
+			if (npc == nullptr)
+				return nullptr;
+			if (std::strcmp(npc, "BountyUIController") == 0)
+				return "bounty";
+			if (std::strcmp(npc, "cacadas_ctrl") == 0)
+				return "frag";
+			if (std::strcmp(npc, "CompanionLife") == 0 && group_loot)
+				return "group";
+			return nullptr;  // Card Remover, Lixeira, @juntarpilhas e qualquer NPC que recrie a carta
+		case LOG_TYPE_VENDING:
+			return "market";
+		default:
+			return nullptr;  // Kafra, Caixa de Itens, troca, correio, GM, Oficina de Cartas (OTHER)...
+	}
+}
+
+std::string album_card_event(map_session_data* sd, int32 idx, int32 amount, uint32 log_type) {
+	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY || amount <= 0 || !active() || population_engine_is_population_pc(sd->id))
+		return "";
+	const item& it = sd->inventory.u.items_inventory[idx];
+	const auto c = g_catalog.find(it.nameid);
+	if (c == g_catalog.end())
+		return "";
+	const char* npc = nullptr;
+	bool item_script = false, group_loot = false;
+	if (log_type == LOG_TYPE_SCRIPT && sd->st != nullptr) {
+		item_script = fake_nd != nullptr && sd->st->oid == fake_nd->id;
+		if (const npc_data* nd = item_script ? nullptr : map_id2nd(sd->st->oid); nd != nullptr)
+			npc = nd->exname;
+		group_loot = pc_readreg(sd, reference_uid(add_str("@mg_loot"), 0)) != 0;
+	}
+	const char* src = album_card_source(log_type, current_origin_scope(), npc, item_script, group_loot);
+	if (src == nullptr)
+		return "";
+	const std::string from = src;
+	int32 ref = 0, base = 0, mine = 0;
+	int64 kills = 0;
+	if (from == "drop" || from == "mvp" || from == "steal")
+		ref = current_origin_ref();
+	else if (from == "box")
+		ref = static_cast<int32>(sd->itemid);
+	if ((from == "drop" || from == "mvp") && ref > 0) {
+		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(ref); mob != nullptr) {
+			for (const std::shared_ptr<s_mob_drop>& d : from == "mvp" ? mob->mvpitem : mob->dropitem)
+				if (d != nullptr && d->nameid == it.nameid) {
+					base = d->rate;
+					break;
+				}
+			mine = from == "mvp" ? base : drop_with_bonus(sd, mob, base);  // prêmio de MVP não leva bônus (#167)
+			kills = bestiary_rank(sd->status.account_id, ref).kills + (g_kill_pending > 0 ? 1 : 0);
+		}
+	}
+	const s_account& a = g_accounts[sd->status.account_id];
+	const int32 have = a.copies.count(it.nameid) ? a.copies.at(it.nameid) : 0;
+	const int32 tier = c->second.tier;
+	const bool fresh = have == 0 && it.amount == amount;  // nada no Álbum nem outra cópia na mochila
+	return "@@event carta " + std::to_string(it.nameid) + " " + std::to_string(tier) + " " + from + " " + std::to_string(ref) + " " + std::to_string(base)
+		+ " " + std::to_string(mine) + " " + std::to_string(kills) + " " + std::to_string(have) + " " + std::to_string(need()[std::clamp(tier, 1, 3)])
+		+ (fresh ? " 1 " : " 0 ") + std::to_string(amount);
+}
+
+void album_card_gained(map_session_data* sd, int32 idx, int32 amount, uint32 log_type) {
+	const std::string line = album_card_event(sd, idx, amount, log_type);
+	if (!line.empty() && sd->fd > 0)
+		clif_displaymessage(sd->fd, line.c_str());
 }
 
 }  // namespace midgard

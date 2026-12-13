@@ -124,6 +124,8 @@ void flush_item_origins();
 
 /// Origem do origin_scope ativo agora (nullptr = nenhum). Ex.: "caixa" quando a Caixa de Itens devolve um item.
 const char* current_origin_scope();
+/// Referência do origin_scope ativo (monstro em mob_drop/mvp/steal; 0 = nenhuma). Celebração de carta (album.hpp).
+int32 current_origin_ref();
 
 // ------------------------------------------------------------------ gravação após operação de valor (DEC-08)
 

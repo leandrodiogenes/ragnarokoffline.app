@@ -386,6 +386,11 @@ for name, edits in {
         ('midgard::quest_var_changed(', '\tif (!reg_load && p)\n\t\tsd->vars_dirty = true;\n' + reg_end,
          '\tif (!reg_load && p) {\n\t\tsd->vars_dirty = true;\n\t\tif (index == 0)\n\t\t\tmidgard::quest_var_changed(*sd, regname, val); // Guia de Quests\n\t}\n' + reg_end),
         ('midgard_steal(', steal, '\tmidgard::origin_scope midgard_steal("steal", md->mob_id); // Midgard\n' + steal),
+        # Celebração de carta (épico 29, #413): toda carta que entra na mochila; o Álbum decide pela origem se avisa o client.
+        ('#include "midgard/album.hpp"', include, include + '#include "midgard/album.hpp" // Midgard\n'),
+        ('midgard::album_card_gained(', '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n',
+         '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n'
+         '\tmidgard::album_card_gained(sd, i, amount, log_type); // Midgard: celebração de carta (#413)\n'),
         # #198: nome trocado na seleção de personagem atualiza Legado, Bestiário e Mercado.
         ('#include "midgard/name_change.hpp"', include, include + '#include "midgard/name_change.hpp" // Midgard\n'),
         ('midgard::name_check(', '\tsd->die_counter = static_cast<int32>(pc_readglobalreg(sd, add_str(PCDIECOUNTER_VAR)));\n',
@@ -396,6 +401,14 @@ for name, edits in {
         (include, '#include "mob.hpp"\n', '#include "mob.hpp"\n' + include),
         ('midgard_loot(', loot, '\t\tmidgard::origin_scope midgard_loot("mob_drop", md->mob_id); // Midgard\n' + loot),
         ('midgard_mvp(', mvp, '\t\t\t\tmidgard::origin_scope midgard_mvp("mvp", md->mob_id); // Midgard\n' + mvp),
+        # Celebração de carta (#413): dentro do mob_dead o abate ainda não foi contado no Bestiário.
+        ('#include "midgard/album.hpp"', include, include + '#include "midgard/album.hpp" // Midgard\n'),
+        ('midgard_kill_loot;', '\t\tmidgard::origin_scope midgard_loot("mob_drop", md->mob_id); // Midgard\n',
+         '\t\tmidgard::origin_scope midgard_loot("mob_drop", md->mob_id); // Midgard\n'
+         '\t\tmidgard::album_kill_pending midgard_kill_loot; // Midgard: abate ainda não contado (#413)\n'),
+        ('midgard_kill_mvp;', '\t\t\t\tmidgard::origin_scope midgard_mvp("mvp", md->mob_id); // Midgard\n',
+         '\t\t\t\tmidgard::origin_scope midgard_mvp("mvp", md->mob_id); // Midgard\n'
+         '\t\t\t\tmidgard::album_kill_pending midgard_kill_mvp; // Midgard: abate ainda não contado (#413)\n'),
     ],
 }.items():
     path = server / 'src/map' / name
