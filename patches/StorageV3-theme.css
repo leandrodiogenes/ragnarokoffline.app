@@ -361,9 +361,9 @@
 /* #60: item arrastado sobre o botão da página */
 /* arrastar a página para reordenar (#239): linha onde ela vai cair */
 #Storage .sp-pg.dragging { opacity: .45 !important; }
-#Storage .sp-pg.ins-before { box-shadow: 0 -2px 0 0 #2f66c8 !important; }
-#Storage .sp-pg.ins-after { box-shadow: 0 2px 0 0 #2f66c8 !important; }
-#Storage .sp-pg.drop { background: var(--ui-bg) !important; border-color: var(--ui-ac) !important; box-shadow: 0 0 0 2px rgba(47, 102, 200, .35) !important; }
+#Storage .sp-pg.ins-before { box-shadow: 0 -2px 0 0 var(--ui-ac) !important; }
+#Storage .sp-pg.ins-after { box-shadow: 0 2px 0 0 var(--ui-ac) !important; }
+#Storage .sp-pg.drop { background: var(--ui-bg) !important; border-color: var(--ui-ac) !important; box-shadow: 0 0 0 2px var(--ui-ac-line) !important; }
 #Storage .sp-meta { display: flex !important; align-items: center !important; gap: 4px !important; margin-top: 2px !important; }
 #Storage .sp-bar { flex: 1 1 auto !important; height: 3px !important; border-radius: 2px !important; background: var(--ui-line) !important; overflow: hidden !important; }
 #Storage .sp-bar i { display: block !important; height: 100% !important; background: var(--ui-ac) !important; }

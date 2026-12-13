@@ -29,6 +29,29 @@
 :root[data-ui-title="serif"] { --ui-title-font: bold calc(var(--ui-fs) + 3px)/1.15 Georgia, "Palatino Linotype", serif; }
 :root:not([data-ui-ident="strip"]) { --ui-strip: 0px; }
 
+/* ---------- cor de destaque escolhida pelo jogador (Esc → Aparência → Destaque, #464) ----------
+ * Cada cor tem a versão para o tema escuro (-d, viva) e para o claro (-l, escura o bastante para texto branco em cima),
+ * e a cor do texto sobre ela (-do / -lo). "Do tema" não põe nada: vale o --ui-ac-theme de cada bloco.
+ * Os swatches do Aparência leem --acc-<cor>-d/-l, por isso a paleta fica sempre no :root. */
+:root {
+	--acc-gold-d: #e9b75c;   --acc-gold-do: #231a08;   --acc-gold-l: #9a6a0c;   --acc-gold-lo: #ffffff;
+	--acc-blue-d: #6aa7ff;   --acc-blue-do: #0b1526;   --acc-blue-l: #2f66c8;   --acc-blue-lo: #ffffff;
+	--acc-green-d: #5fd38d;  --acc-green-do: #0b2416;  --acc-green-l: #23854a;  --acc-green-lo: #ffffff;
+	--acc-teal-d: #4fd1c5;   --acc-teal-do: #062522;   --acc-teal-l: #12807a;   --acc-teal-lo: #ffffff;
+	--acc-purple-d: #b59cff; --acc-purple-do: #1a1030; --acc-purple-l: #6a4fc9; --acc-purple-lo: #ffffff;
+	--acc-pink-d: #f28ab8;   --acc-pink-do: #2a0b1a;   --acc-pink-l: #c0407a;   --acc-pink-lo: #ffffff;
+	--acc-red-d: #ef7a6a;    --acc-red-do: #2a0d0a;    --acc-red-l: #c23b3b;    --acc-red-lo: #ffffff;
+	--acc-orange-d: #f39a4c; --acc-orange-do: #2a1505; --acc-orange-l: #b85a12; --acc-orange-lo: #ffffff;
+}
+:root[data-ui-accent="gold"]   { --acc-d: var(--acc-gold-d);   --acc-do: var(--acc-gold-do);   --acc-l: var(--acc-gold-l);   --acc-lo: var(--acc-gold-lo); }
+:root[data-ui-accent="blue"]   { --acc-d: var(--acc-blue-d);   --acc-do: var(--acc-blue-do);   --acc-l: var(--acc-blue-l);   --acc-lo: var(--acc-blue-lo); }
+:root[data-ui-accent="green"]  { --acc-d: var(--acc-green-d);  --acc-do: var(--acc-green-do);  --acc-l: var(--acc-green-l);  --acc-lo: var(--acc-green-lo); }
+:root[data-ui-accent="teal"]   { --acc-d: var(--acc-teal-d);   --acc-do: var(--acc-teal-do);   --acc-l: var(--acc-teal-l);   --acc-lo: var(--acc-teal-lo); }
+:root[data-ui-accent="purple"] { --acc-d: var(--acc-purple-d); --acc-do: var(--acc-purple-do); --acc-l: var(--acc-purple-l); --acc-lo: var(--acc-purple-lo); }
+:root[data-ui-accent="pink"]   { --acc-d: var(--acc-pink-d);   --acc-do: var(--acc-pink-do);   --acc-l: var(--acc-pink-l);   --acc-lo: var(--acc-pink-lo); }
+:root[data-ui-accent="red"]    { --acc-d: var(--acc-red-d);    --acc-do: var(--acc-red-do);    --acc-l: var(--acc-red-l);    --acc-lo: var(--acc-red-lo); }
+:root[data-ui-accent="orange"] { --acc-d: var(--acc-orange-d); --acc-do: var(--acc-orange-do); --acc-l: var(--acc-orange-l); --acc-lo: var(--acc-orange-lo); }
+
 /* ---------- tema escuro ---------- */
 [data-ui-theme="dark"] {
 	--ui-scheme: dark;   /* só as janelas do kit usam (color-scheme no <html> mudaria o texto das vanilla) */
@@ -47,11 +70,11 @@
 	--ui-tx: #e7ebf3;
 	--ui-tx-2: #9aa5b8;
 	--ui-tx-3: #6b7588;
-	--ui-ac-theme: #e9b75c;
+	--ui-ac-theme: var(--acc-d, #e9b75c);
 	--ui-ac: var(--ui-ac-theme);
-	--ui-ac-soft: rgba(233, 183, 92, .15);
-	--ui-ac-line: rgba(233, 183, 92, .45);
-	--ui-on-ac: #231a08;
+	--ui-ac-soft: color-mix(in srgb, var(--ui-ac-theme) 15%, transparent);
+	--ui-ac-line: color-mix(in srgb, var(--ui-ac-theme) 45%, transparent);
+	--ui-on-ac: var(--acc-do, #231a08);
 	--ui-mod-dark: 0%;
 	--ui-on-mod: #15110a;
 	--ui-ok: #5fd38d;
@@ -64,7 +87,7 @@
 	--ui-menu-bg: #182031;
 	--ui-slot-bg: linear-gradient(#1d232e, #12161c);
 	--ui-slot-line: #3a4152;
-	--ui-sel: rgba(233, 183, 92, .15);
+	--ui-sel: color-mix(in srgb, var(--ui-ac-theme) 15%, transparent);
 	--ui-tx-shadow: 0 1px 2px rgba(0, 0, 0, .6);   /* sombra de título/linha: some no tema claro */
 	--ui-glass-rgb: 12, 12, 15;      /* vidro sobre o jogo (chat): rgba(var(--ui-glass-rgb), alfa) */
 	/* cores de dado (variante clara no outro bloco) */
@@ -100,11 +123,11 @@
 	--ui-tx: #2b3140;
 	--ui-tx-2: #4a5578;
 	--ui-tx-3: #7d879c;
-	--ui-ac-theme: #2f66c8;
+	--ui-ac-theme: var(--acc-l, #2f66c8);
 	--ui-ac: var(--ui-ac-theme);
-	--ui-ac-soft: rgba(47, 102, 200, .11);
-	--ui-ac-line: rgba(47, 102, 200, .45);
-	--ui-on-ac: #ffffff;
+	--ui-ac-soft: color-mix(in srgb, var(--ui-ac-theme) 11%, transparent);
+	--ui-ac-line: color-mix(in srgb, var(--ui-ac-theme) 45%, transparent);
+	--ui-on-ac: var(--acc-lo, #ffffff);
 	--ui-mod-dark: 38%;
 	--ui-on-mod: #ffffff;
 	--ui-ok: #2e9a5a;
@@ -117,7 +140,7 @@
 	--ui-menu-bg: #ffffff;
 	--ui-slot-bg: linear-gradient(#ffffff, #e9eef6);
 	--ui-slot-line: #b7c0d0;
-	--ui-sel: rgba(47, 102, 200, .11);
+	--ui-sel: color-mix(in srgb, var(--ui-ac-theme) 11%, transparent);
 	--ui-tx-shadow: none;
 	--ui-glass-rgb: 244, 246, 250;
 	--ui-zeny: #9a6a0c;

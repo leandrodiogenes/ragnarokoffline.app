@@ -59,7 +59,7 @@ const CSS = `
 .kl-bar .kl-msg { flex: 1 1 100%; color: var(--ui-ac); }
 .kl-bar .kl-msg:empty { display: none; }
 .kl-bar .kl-msg.err { color: var(--ui-bad); }
-:is(#InventoryV3, #Storage) .kl-mode .item[data-index].kl-on { border-color: var(--ui-ac) !important; background: var(--ui-ac-soft) !important; box-shadow: inset 0 0 0 1px #2f66c8 !important; }
+:is(#InventoryV3, #Storage) .kl-mode .item[data-index].kl-on { border-color: var(--ui-ac) !important; background: var(--ui-ac-soft) !important; box-shadow: inset 0 0 0 1px var(--ui-ac) !important; }
 .kl-mode .item[data-index].kl-no { opacity: .45; }
 `;
 

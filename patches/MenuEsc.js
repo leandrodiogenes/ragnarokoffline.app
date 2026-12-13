@@ -228,7 +228,7 @@ function collect() {
 		const id = known ? known[0] : (btn.classList.contains('hooked') ? `hook:${label}` : `esc:${cls}`);
 		list.push({ id, c: 'cfg', l: label, i: known ? known[2] : 'gear', kw: known ? known[3] : '', run() { btn.click(); } });
 	});
-	list.push({ id: 'look', c: 'cfg', l: 'Aparência', i: 'palette', kw: 'tema claro escuro letra fonte tamanho densidade cor modulo titulo tooltip aviso barra rolagem visual chat', self: 'look' });
+	list.push({ id: 'look', c: 'cfg', l: 'Aparência', i: 'palette', kw: 'tema claro escuro letra fonte tamanho densidade cor modulo destaque titulo tooltip aviso barra rolagem visual chat', self: 'look' });
 	list.push({ id: 'escm', c: 'cfg', l: 'Menu Esc', i: 'gear', kw: 'layout fixados gaveta painel atalho', self: 'cfg' });
 	ITEMS = list;
 	BY = Object.fromEntries(list.map(x => [x.id, x]));
@@ -380,6 +380,8 @@ function renderLook() {
 	<div class="cfg-top"><button class="back" data-back>${svg('left')}Voltar</button><div><h2>Aparência</h2><div class="sub">Vale para todas as janelas do jogo, fica salvo neste computador e muda na hora.</div></div></div>
 	<div class="card"><h3>Tema</h3>
 		<div class="theme-pick three">${th('dark', 'Escuro', 'Azul-noite com dourado.')}${th('light', 'Claro', 'As cores da Mochila.')}${th('auto', 'Seguir o Windows', 'Muda com o tema do sistema.')}</div>
+		<div class="row"><div class="lab"><b>Cor de destaque</b><small>Botão principal, aba e opção ligadas, campo em foco. Cada cor tem uma versão para o escuro e outra para o claro.</small></div></div>
+		<div class="acc-pick">${opt('accent').map(([v, l]) => `<button class="acc${String(o.accent) === v ? ' on' : ''}" data-look="accent" data-v="${v}" title="${l}" style="--d: var(${v === 'theme' ? '--ui-ac-theme' : `--acc-${v}-d`}); --l: var(${v === 'theme' ? '--ui-ac-theme' : `--acc-${v}-l`})"><i class="${v === 'theme' ? 'th-dot' : ''}"></i><span>${l}</span></button>`).join('')}</div>
 	</div>
 	<div class="card"><h3>Janelas</h3>
 		<div class="row"><div class="lab"><b>Cor por módulo</b><small>Faixa: a cor de cada janela só no título. Destaque: botões e abas também.</small></div>${seg('ident', opt('ident'))}</div>
@@ -806,7 +808,7 @@ const CSS = `
 .char .sub i{font-style:normal;color:var(--tx3);margin:0 5px}
 .menu.lateral .char .sub .map{display:none}
 .search{flex:1;display:flex;align-items:center;gap:8px;min-width:120px;height:38px;padding:0 12px;border-radius:10px;background:var(--ui-field);border:1px solid var(--line)}
-.search:focus-within{border-color:color-mix(in srgb,var(--ui-ac) 55%,transparent);box-shadow:0 0 0 3px rgba(233,183,92,.12)}
+.search:focus-within{border-color:color-mix(in srgb,var(--ui-ac) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-ac) 12%,transparent)}
 .search svg{width:16px;height:16px;color:var(--tx3);flex:none}
 .search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--tx);font:inherit;user-select:text}
 .search input::placeholder{color:var(--tx3)}
@@ -872,7 +874,7 @@ const CSS = `
 	display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px 6px;outline:0;transition:background .12s,border-color .12s,transform .08s}
 .mx.compact .tile{height:76px;gap:6px}
 .tile:hover,.tile:focus-visible{background:var(--tile-h);border-color:var(--line2)}
-.tile:focus-visible{box-shadow:0 0 0 2px rgba(233,183,92,.55)}
+.tile:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--ui-ac) 55%,transparent)}
 .tile:active{transform:scale(.97)}
 .tile .ic{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--ui-tile)}
 .mx.compact .tile .ic{width:30px;height:30px}
@@ -925,6 +927,14 @@ const CSS = `
 .row .lab{flex:1;min-width:0}
 .row .lab b{display:block;font-weight:500}
 .row .lab small{color:var(--tx3);font-size:calc(var(--ui-fs) - 1px)}
+/* cor de destaque (#464): a bolinha mostra a versão do tema em uso; "Do tema" mostra o dourado e o azul lado a lado */
+.acc-pick{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 14px}
+.acc{display:inline-flex;align-items:center;gap:7px;padding:5px 11px 5px 6px;border:1px solid var(--line);border-radius:999px;background:var(--ui-field);color:var(--tx2);cursor:pointer;font-size:calc(var(--ui-fs) - 0.5px)}
+.acc:hover{border-color:var(--line2);color:var(--tx)}
+.acc.on{border-color:var(--ui-ac);color:var(--tx);font-weight:600;box-shadow:0 0 0 1px var(--ui-ac) inset}
+.acc i{width:16px;height:16px;border-radius:50%;background:var(--d);box-shadow:0 0 0 1px color-mix(in srgb,var(--tx) 25%,transparent)}
+:host-context(html[data-ui-theme="light"]) .acc i{background:var(--l)}
+.acc i.th-dot,:host-context(html[data-ui-theme="light"]) .acc i.th-dot{background:linear-gradient(135deg,var(--acc-gold-d) 50%,var(--acc-blue-l) 50%)}
 .seg2{display:inline-flex;padding:3px;gap:3px;border-radius:9px;background:var(--ui-field);border:1px solid var(--line)}
 .seg2 button{border:0;background:none;padding:5px 11px;border-radius:6px;cursor:pointer;color:var(--tx2);font-size:calc(var(--ui-fs) - 0.5px)}
 .seg2 button:hover{color:var(--tx)}

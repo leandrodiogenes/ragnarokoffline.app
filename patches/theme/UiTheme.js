@@ -16,7 +16,7 @@ import TOKENS from './UiTokens.css?raw';
 import KIT from './UiKit.css?raw';
 import Preferences from 'Core/Preferences.js';
 
-export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app' };
+export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', accent: 'theme' };
 export const OPTIONS = {
 	theme: [['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Seguir o Windows']],
 	ident: [['none', 'Mesma para todos'], ['strip', 'Faixa no título'], ['accent', 'Destaque da janela']],
@@ -26,6 +26,8 @@ export const OPTIONS = {
 	tips: [['theme', 'Seguem o tema'], ['dark', 'Sempre escuros']],
 	sb: [['theme', 'Do tema'], ['game', 'Do jogo']],
 	chat: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro']],
+	accent: [['theme', 'Do tema'], ['gold', 'Dourado'], ['blue', 'Azul'], ['green', 'Verde'], ['teal', 'Turquesa'],
+		['purple', 'Roxo'], ['pink', 'Rosa'], ['red', 'Vermelho'], ['orange', 'Laranja']],
 };
 
 const prefs = Preferences.get('UiTheme', { ...DEFAULTS, migrated: false }, 1.0);
@@ -67,6 +69,7 @@ function apply() {
 	d.uiDens = o.dens;
 	d.uiTips = o.tips;
 	d.uiSb = o.sb;
+	d.uiAccent = o.accent; // cor de destaque (#464): paleta --acc-* no UiTokens.css
 	html.style.setProperty('--ui-fs', `${Number(o.fs) || 13}px`);
 	document.querySelectorAll('[data-ui-surface]').forEach(paintSurface);
 	for (const host of chatHosts) paintChat(host);
