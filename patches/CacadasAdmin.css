@@ -76,7 +76,7 @@
 #CacadasAdmin .ca-gen-title { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); margin-bottom: 5px; }
 #CacadasAdmin .ca-gen-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasAdmin .ca-gen-row .ca-num { width: 50px; padding: 3px 4px; }
-#CacadasAdmin .ca-cat-filter { margin-bottom: 6px; }
+#CacadasAdmin .ui-search:has(> .ca-cat-filter) { margin-bottom: 6px; }
 #CacadasAdmin .ca-cat-head {
 	display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px); font-weight: bold;
 }

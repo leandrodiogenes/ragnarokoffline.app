@@ -21,6 +21,7 @@ import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 const CMD = 'forgeui';
 const TIERS = ['', 'T1 (nível 1 a 30)', 'T2 (31 a 60)', 'T3 (61 a 99)', 'T4 (100 a 150)', 'T5 (151 a 199)', 'T6 (200 ou mais)', 'Shadow'];
 const pct = n => `${(n / 10).toLocaleString('pt-BR')}%`;   // o servidor manda décimos de 1%
@@ -344,7 +345,7 @@ function drawOfficial(gear) {
 			Object.assign(input, { type: 'search', placeholder: 'Filtrar pelo nome ou efeito (em inglês)', value: off.filter || '' });
 			input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
 			input.addEventListener('input', () => { off.filter = input.value; paint(); });
-			out.push(input);
+			out.push(UiTheme.search(input));
 		}
 		paint();
 		out.push(list);

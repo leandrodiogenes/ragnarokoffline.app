@@ -583,6 +583,7 @@ function bindHeader(root) {
 	root.querySelector('.cb-clear').addEventListener('click', event => ChatBox.clearTab(ChatBox.activeTab, event.currentTarget));
 	root.querySelector('.cb-unsearch').addEventListener('click', () => ChatBox.toggleSearch(false));
 	const query = root.querySelector('.cb-query');
+	UiTheme.search(query, { clear: false }); // campo de busca do kit (#555); fechar a busca é o × ao lado
 	query.addEventListener('input', () => runSearch());
 	query.addEventListener('keydown', event => {
 		if (event.key === 'Escape') {

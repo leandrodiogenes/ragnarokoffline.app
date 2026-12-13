@@ -89,7 +89,7 @@ const STYLE = `
 #InventoryV3 .ip-area-toggle { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) + 1px) var(--ui-font); }
 #InventoryV3 .ip-area-toggle:hover, #InventoryV3 .ip-area-toggle[aria-pressed="true"] { background: var(--ui-bg); }
 #InventoryV3 .inv-toolbar, #Storage .st-toolbar { flex-wrap: wrap !important; row-gap: 4px !important; height: auto !important; }
-#InventoryV3 .inv-toolbar .ui-search, #Storage .st-search { flex: 1 1 110px !important; min-width: 90px !important; }
+#InventoryV3 .inv-toolbar .ui-search, #Storage .ui-search:has(> .st-search) { flex: 1 1 110px !important; min-width: 90px !important; }
 #InventoryV3 .footer .inv-tabweight { margin-left: auto !important; padding-right: 22px !important; }
 #InventoryV3 .ip-sell { width: 24px; height: 24px; padding: 0; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-zeny); font: bold calc(var(--ui-fs) + 1px) var(--ui-font); }
 #InventoryV3 .ip-sell:hover { background: var(--ui-bg); }

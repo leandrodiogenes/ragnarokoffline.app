@@ -32,6 +32,7 @@ import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import html from './AlbumWindow.html?raw';
 import css from './AlbumWindow.css?raw';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 /** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
 const mapCell = map => { const s = el('span', 'tip-map', mapName(map)); s.dataset.map = map; return s; };
 const mobCell = (id, text = mobName(id)) => { const s = el('span', 'tip-mob', text); s.dataset.mob = id; return s; };
@@ -526,7 +527,7 @@ function comboEditor(k = null) {
 	});
 	search.addEventListener('blur', () => { sugg.hidden = true; });
 	drawPicked();
-	const picker = el('div', 'al-picker'); picker.append(search, sugg);
+	const picker = el('div', 'al-picker'); picker.append(UiTheme.search(search), sugg);
 	const form = el('div', 'al-form'), rows = bonusRows(k?.bonus);
 	form.append(el('label', '', 'Nome'), name, el('label', '', 'Cópias de cada carta'), copies, el('label', '', 'Cartas (até 15)'), picker);
 	const extraForm = el('div', 'al-form');

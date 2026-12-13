@@ -9,7 +9,7 @@
 .fj-box td input.big{width:100px}
 .fj-main{display:grid;grid-template-columns:330px 1fr;gap:10px;padding:0 12px;height:510px}
 .fj-left,.fj-right{display:flex;flex-direction:column;min-width:0;min-height:0}
-.fj-bar{display:flex;gap:6px;margin-bottom:6px}.fj-search{flex:1;min-width:0}.fj-filter{max-width:150px}
+.fj-bar{display:flex;gap:6px;margin-bottom:6px}.fj-bar>.ui-search{flex:1;min-width:0}.fj-filter{max-width:150px}
 .fj-gear,.fj-right{overflow:auto;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px}
 .fj-gear{flex:1}.fj-right{padding:14px}
 .fj-row{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:4px 10px;text-align:left;background:none;border:0;border-top:1px solid var(--ui-line);border-radius:0}
@@ -68,7 +68,7 @@ button.fj-row:hover:enabled{background:var(--ui-tile)}button.fj-row.on{backgroun
 .fj-cost small{display:block}.fj-buy .fj-note{margin:10px 0 0}.fj-buy .fj-go{width:100%}
 .fj-line{display:flex;align-items:center;gap:10px;padding:7px 8px;border-top:1px solid var(--ui-line)}.fj-line.on{background:var(--ui-tile)}.fj-line.on .fj-name{color:var(--ui-info)}
 .fj-line .fj-travel{flex-wrap:wrap;justify-content:flex-end;max-width:210px}.fj-line button{padding:5px 9px}
-.fj-filter-official{width:100%;margin:4px 0 6px}.fj-right .fj-group{margin:10px 0 0;padding-left:0}.fj-pay .fj-go{width:100%;margin:8px 0 4px}
+.ui-search:has(>.fj-filter-official){width:100%;margin:4px 0 6px}.fj-right .fj-group{margin:10px 0 0;padding-left:0}.fj-pay .fj-go{width:100%;margin:8px 0 4px}
 .fj-card{flex-shrink:0;margin:0 0 8px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px;overflow:hidden}.fj-card.on{border-color:var(--ui-ac)}
 .fj-card-head{display:flex;align-items:center;gap:10px;min-height:36px;padding:7px 10px}div>.fj-card-head:not(:last-child){background:var(--ui-tile);border-bottom:1px solid var(--ui-line)}
 .fj-card .fj-name{font-weight:bold;color:var(--ui-tx)}.fj-card .fj-name small{font-weight:normal}.fj-card.on .fj-name{color:var(--ui-info)}.fj-card button{padding:5px 12px}

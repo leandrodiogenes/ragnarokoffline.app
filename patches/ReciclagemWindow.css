@@ -8,7 +8,7 @@ button.on,.rc-yes,.rc-go:enabled,.rc-help-done,.rc-ed-save,.rc-drop-go:enabled{b
 .rc-balance{display:flex;gap:22px;align-items:baseline;padding:10px 12px}
 .rc-balance b{font-size:calc(var(--ui-fs) + 4px);margin-left:5px;color:var(--ui-gold)}.rc-balance small{margin-left:auto;color:var(--ui-tx-2)}
 .rc-tabs{margin:0 12px 6px}
-.rc-search{margin-left:auto;width:120px;min-width:0}
+.ui-search:has(>.rc-search){margin-left:auto;width:150px;flex:none}
 .rc-bar{display:flex;align-items:center;gap:10px;min-height:32px;margin:0 12px 6px;padding:4px 8px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}
 .rc-auto-on{display:flex;gap:7px;align-items:center;cursor:pointer;font-weight:bold;color:var(--ui-tx-2)}.rc-auto-on.on{color:var(--ui-ok)}
 .rc-auto-on small{font-weight:normal;color:var(--ui-tx-2)}

@@ -47,6 +47,7 @@ import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 
 // ---------------------------------------------------------------------------
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 // Preferências
 // ---------------------------------------------------------------------------
 export const DEFAULT_BANDS = [
@@ -722,7 +723,7 @@ export function openFilters(ctx) {
 	all.type = 'checkbox';
 	allLbl.append(all, document.createTextNode('Todos os conhecidos'));
 	allLbl.title = 'Mostrar também afixos que nenhum item desta janela tem';
-	findRow.append(find, allLbl);
+	findRow.append(UiTheme.search(find), allLbl);
 	const list = el('div', 'igrid-afflist');
 	affBox.append(opts, findRow, list);
 

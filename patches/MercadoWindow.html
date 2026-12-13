@@ -38,7 +38,7 @@
 				<div class="mw-vsplit" title="Arraste para mudar a largura das categorias"></div>
 				<div class="mw-listarea">
 					<div class="mw-bar">
-						<input class="mw-search" type="text" placeholder="Buscar item..." spellcheck="false">
+						<input data-ui-search class="mw-search" type="text" placeholder="Buscar item..." spellcheck="false">
 						<select class="mw-sort" title="Ordenar">
 							<option value="preco">Menor preço</option>
 							<option value="precod">Maior preço</option>
@@ -86,7 +86,7 @@
 			<!-- Armazém -->
 			<div class="mw-page" data-page="armazem" hidden>
 				<div class="mw-bar">
-					<input class="mw-whsearch" type="text" placeholder="Filtrar o Armazém..." spellcheck="false">
+					<input data-ui-search class="mw-whsearch" type="text" placeholder="Filtrar o Armazém..." spellcheck="false">
 					<span class="mw-whtools"></span>
 					<span class="mw-hint">Guardar: arraste da mochila ou Ctrl+clique nela · Sacar: arraste para a mochila, clique duplo ou Ctrl+clique aqui</span>
 					<button class="mw-btn mw-whrefresh" title="Atualizar">↻</button>
@@ -104,7 +104,7 @@
 								<option value="m">Mochila</option>
 								<option value="w">Armazém do Mercado</option>
 							</select>
-							<input class="mw-sellsearch" type="text" placeholder="Filtrar..." spellcheck="false">
+							<input data-ui-search class="mw-sellsearch" type="text" placeholder="Filtrar..." spellcheck="false">
 							<span class="mw-selltools"></span>
 						</div>
 						<div class="mw-ctabs" data-for="sell"></div>
@@ -126,7 +126,7 @@
 				<div class="mw-split" title="Arraste para mudar a altura das ordens"></div>
 				<div class="mw-sectitle">
 					<span>Ordens de compra do mercado <small>venda na hora (o item precisa estar na mochila)</small></span>
-					<input class="mw-ordsearch" type="text" placeholder="Buscar..." spellcheck="false">
+					<input data-ui-search class="mw-ordsearch" type="text" placeholder="Buscar..." spellcheck="false">
 					<label class="mw-check"><input class="mw-ordmine" type="checkbox"> Só o que eu tenho</label>
 				</div>
 				<div class="mw-orders"></div>
@@ -162,14 +162,14 @@
 				<div class="mw-admitems" hidden>
 					<div class="mw-ai-left">
 						<div class="mw-ai-tools">
-							<input class="mw-ai-search" type="text" placeholder="Buscar item para ajustar (ex.: temporal manteau)..." spellcheck="false">
+							<input data-ui-search class="mw-ai-search" type="text" placeholder="Buscar item para ajustar (ex.: temporal manteau)..." spellcheck="false">
 							<label class="mw-check"><input class="mw-ai-onlynew" type="checkbox"> Só não ajustados</label>
 						</div>
 						<div class="mw-ai-results"></div>
 						<div class="mw-split mw-ai-split" title="Arraste para mudar a altura do resultado da busca"></div>
 						<div class="mw-sectitle">
 							<span>Itens ajustados / extras das lojas <small class="mw-ai-count"></small></span>
-							<input class="mw-ai-listsearch" type="text" placeholder="Filtrar ajustados..." spellcheck="false">
+							<input data-ui-search class="mw-ai-listsearch" type="text" placeholder="Filtrar ajustados..." spellcheck="false">
 						</div>
 						<div class="mw-ai-list"></div>
 					</div>

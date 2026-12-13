@@ -13,17 +13,7 @@
 #LojaWindow .lw-zeny b { color: var(--ui-zeny); font-size: var(--ui-fs); }
 
 #LojaWindow .lw-bar { flex: none; display: flex; gap: 8px; }
-#LojaWindow .lw-searchbox {
-	flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px;
-	border-radius: 6px; border: 1px solid var(--ui-line); background: var(--ui-bg);
-}
-#LojaWindow .lw-searchbox:focus-within { border-color: var(--ui-ac); }
-#LojaWindow .lw-lupa { width: 11px; height: 11px; flex: none; border: 2px solid var(--ui-line-2); border-radius: 50%; position: relative; margin-top: -2px; }
-#LojaWindow .lw-lupa::after { content: ''; position: absolute; width: 2px; height: 5px; background: var(--ui-line-2); right: -4px; bottom: -5px; transform: rotate(-45deg); }
-#LojaWindow .lw-search {
-	flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: none;
-	color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); user-select: text;
-}
+#LojaWindow .lw-bar > .ui-search { flex: 1; min-width: 0; } /* campo de busca do kit (#555) */
 #LojaWindow .lw-sortbox {
 	flex: none; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px;
 	border-radius: 6px; border: 1px solid var(--ui-line); background: var(--ui-bg); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px);

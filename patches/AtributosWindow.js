@@ -310,7 +310,9 @@ win.init = function () {
 		grip.addEventListener('lostpointercapture', () => { grip.removeEventListener('pointermove', move); prefs.save?.(); redraw(); }, { once: true });
 	});
 	grip.addEventListener('dblclick', () => { prefs.w = prefs.h = 0; prefs.save?.(); draw(); });
-	for (const tab of TABS) $('.at-tabs').insertBefore(btn(tab, () => openTab(tab)), $('.at-search'));
+	// a busca fica dentro da caixa do kit (label.ui-search, #555): as abas entram antes da caixa, não do input
+	const searchBox = $('.at-search').closest('.ui-search') || $('.at-search');
+	for (const tab of TABS) $('.at-tabs').insertBefore(btn(tab, () => openTab(tab)), searchBox);
 	$('.at-search').addEventListener('input', redraw);
 };
 win.toggle = function () {

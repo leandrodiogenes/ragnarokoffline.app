@@ -179,6 +179,8 @@ const UiTheme = {
 	 * tema (ClassicSkin) e passa a seguir a opção "Janelas clássicas". Devolve true se ganhou.
 	 */
 	classic(comp) {
+		// Toda janela passa aqui depois de montar: input marcado com data-ui-search vira o campo de busca do kit (#555).
+		try { UiTheme.searchAll(comp?._container); } catch (e) { console.error('[UiTheme] busca', comp?.name, e); }
 		try {
 			return classicAttach({ name: comp?.name, host: comp?._host, shadow: comp?._shadow, container: comp?._container },
 				host => { classicHosts.add(host); paintClassic(host); });
@@ -188,29 +190,40 @@ const UiTheme = {
 	watchClient(Client) { try { classicWatchClient(Client); } catch (e) { console.error('[UiTheme] watchClient', e); } },
 	/**
 	 * Campo de busca do kit (o único: lupa, campo e "×" dentro de label.ui-search). Recebe o <input> já criado (com
-	 * placeholder e listeners) e devolve o label para pôr no lugar dele; se o input já estiver na página, troca sozinho.
-	 * O "×" limpa e dispara 'input', então quem já ouve o input não muda nada. Guia: UI-PADROES.md → "Campo de busca".
+	 * placeholder e listeners) e devolve o label; se o input já estiver na página, troca sozinho. Input criado por JS:
+	 * insira o que esta função devolve. O "×" limpa e dispara 'input' (quem ouve o input não muda nada) e só aparece com
+	 * texto (CSS :placeholder-shown, então vale também quando o código zera o value). { clear: false } = sem o "×".
+	 * No HTML: <input data-ui-search> e o GUIComponent embrulha ao montar (searchAll). Guia: UI-PADROES.md → "Campo de busca".
 	 */
-	search(input) {
-		if (!input || input.parentElement?.classList.contains('ui-search')) return input?.parentElement || input;
+	search(input, { clear = true } = {}) {
+		if (!input) return input;
+		if (input.parentElement?.classList.contains('ui-search')) return input.parentElement;
 		const box = document.createElement('label');
 		box.className = 'ui-search';
 		box.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/>'
 			+ '<path d="M11 11l4 4" stroke="currentColor" stroke-width="1.6"/></svg>';
-		const clr = document.createElement('button');
-		clr.type = 'button'; clr.className = 'clr'; clr.title = 'Limpar'; clr.textContent = '×';
-		const sync = () => { clr.style.visibility = input.value ? '' : 'hidden'; };
-		clr.addEventListener('click', e => {
-			e.preventDefault();
-			input.value = '';
-			input.dispatchEvent(new Event('input', { bubbles: true }));
-			input.focus();
-		});
-		input.addEventListener('input', sync);
+		if (!input.placeholder) input.placeholder = ' ';
+		input.removeAttribute('data-ui-search');
 		input.parentNode?.replaceChild(box, input);
-		box.append(input, clr);
-		sync();
+		box.append(input);
+		if (clear) {
+			const clr = document.createElement('button');
+			clr.type = 'button'; clr.className = 'clr'; clr.title = 'Limpar'; clr.textContent = '×';
+			clr.addEventListener('mousedown', e => e.preventDefault()); // não tira o foco do campo
+			clr.addEventListener('click', e => {
+				e.preventDefault();
+				input.value = '';
+				input.dispatchEvent(new Event('input', { bubbles: true }));
+				input.focus();
+			});
+			box.append(clr);
+		}
 		return box;
+	},
+	/** Embrulha todo <input data-ui-search> dentro de root (HTML da janela ou trecho montado depois por innerHTML). */
+	searchAll(root) {
+		root?.querySelectorAll?.('input[data-ui-search]').forEach(i => UiTheme.search(i));
+		return root;
 	},
 	/** Host de tooltip/aviso/menu: segue a opção "Tooltips e avisos" (sempre escuros ou o tema). */
 	surface(host) {

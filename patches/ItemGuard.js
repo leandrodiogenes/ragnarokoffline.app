@@ -27,6 +27,7 @@ import ItemBadges from 'UI/Components/ItemBadges/ItemBadges.js';
 import { affixesOf, tierOf, isPerfect, META } from 'UI/Components/AffixRarity/AffixRarity.js';
 import { affixName } from 'UI/Components/ItemGrid/ItemGrid.js';
 
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 export const RECYCLE = 1, SELL = 2, BOTH = 3;
 const INDEX = 2;                    // índice do client = servidor + 2
 const GEAR = new Set([4, 5, 12]);   // armadura, arma, shadow
@@ -313,7 +314,7 @@ export function openPanel(host) {
 		el('p', '', 'O valor mínimo é o número do afixo, sem o sinal. Em afixos de redução (Variable Casting Time -9%, After Skill Delay -N%) o 9 vale como 9: número maior é sempre melhor.'),
 		list);
 	const addRow = el('div', 'ig-add');
-	addRow.append(search, pick, min, add);
+	addRow.append(UiTheme.search(search), pick, min, add);
 	box.append(addRow, msg, actions);
 	const close = () => { over.remove(); off2(); if (panel?.over === over) panel = null; };
 	const off2 = onChange(() => { if (over.isConnected) draw(); });

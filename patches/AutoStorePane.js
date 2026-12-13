@@ -22,6 +22,7 @@ import { CASA_NOMES } from 'UI/Components/KafraOrganizar/KafraOrganizar.js';
 import { CATEGORIES, categoryOf } from 'UI/Components/ItemCategory/ItemCategory.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 const CMD = 'autostore';
 const SCOPE = { 0: 'Global', 1: 'Conta', 2: 'Personagem' };
 
@@ -705,7 +706,7 @@ const HTML = `
 		<button class="aw-btn st-refresh" title="Atualizar">↻</button>
 	</div>
 	<div class="aw-bar">
-		<label class="aw-searchbox"><i class="aw-lupa"></i><input class="aw-search st-search" type="text" placeholder="Buscar por nome ou #id..." spellcheck="false"></label>
+		<input data-ui-search class="aw-search st-search" type="text" placeholder="Buscar por nome ou #id..." spellcheck="false">
 		<span class="st-sort" hidden title="Ordenar (lembrado por aba e por armazém)"></span>
 		<label class="st-storpick" hidden title="Qual página da Kafra mostrar (não precisa da Kafra aberta)">Armazém<select class="st-storsel"></select></label>
 	</div>
@@ -754,6 +755,7 @@ export function mountStorePane(container, askGetter, stateListener) {
 	getAsk = askGetter;
 	if (stateListener) onState = stateListener;
 	box.innerHTML = HTML;
+	UiTheme.searchAll(box);
 	box.querySelectorAll('.st-src').forEach(b => b.addEventListener('click', () => { src = b.dataset.src; editor = null; draw(); }));
 	$('.st-refresh').addEventListener('click', () => refresh());
 	$('.st-storsel').addEventListener('change', e => chooseStorage(Number(e.target.value) || 1));

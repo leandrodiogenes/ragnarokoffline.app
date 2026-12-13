@@ -35,8 +35,8 @@ export default function init(_parameters, api) {
     <style>
       .wm {height:100%; min-height:250px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:12px; background:var(--ui-panel); color:var(--ui-tx); font:calc(var(--ui-fs) + 1px)/1.4 var(--ui-font)}
       .wm * {box-sizing:border-box} .wm input,.wm select,.wm button {font:inherit;color:inherit}
-      .wm input[type=search],.wm select,.wm button {border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-field);padding:5px 8px}
-      .wm input[type=search] {flex:1;min-width:100px} .wm button {cursor:pointer}
+      .wm select,.wm button {border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-field);padding:5px 8px}
+      .wm .bar>.ui-search {flex:1;min-width:100px} .wm button {cursor:pointer}
       .wm button:disabled {opacity:.5;cursor:default} .wm button.primary {background:var(--ui-ac);color:var(--ui-on-ac)}
       .wm .bar,.wm footer {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
       .wm .rows {flex:1;min-height:70px;overflow:auto;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-panel)}
@@ -60,7 +60,7 @@ export default function init(_parameters, api) {
       .wm .bulk input {width:15px;height:15px;accent-color:var(--ui-ac)}
     </style>
     <section class="wm">
-      <div class="bar"><input type="search" aria-label="Pesquisar por nome ou ID" placeholder="Pesquisar por nome ou ID">
+      <div class="bar"><input data-ui-search type="search" aria-label="Pesquisar por nome ou ID" placeholder="Pesquisar por nome ou ID">
         <select aria-label="Itens exibidos"><option value="catalog">Catálogo</option><option value="inventory">Meu inventário</option><option value="rules">Minhas regras</option><option value="selection">Selecionados</option></select>
         <button data-action="refresh">Atualizar</button></div>
       <div class="bar display-options">

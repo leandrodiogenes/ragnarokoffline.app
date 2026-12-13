@@ -144,19 +144,7 @@
 }
 #chatbox.searching .cb-search { display: flex; }
 #chatbox.searching .contentwrapper { top: 30px; }
-.cb-query {
-	flex: 1;
-	height: 20px;
-	padding: 0 8px;
-	border: 1px solid var(--ui-line);
-	border-radius: 10px;
-	background: var(--ui-scrim);
-	color: var(--ui-tx);
-	font: calc(var(--ui-fs) - 1px) var(--ui-font);
-	outline: none;
-	user-select: text;
-}
-.cb-query:focus { border-color: var(--cb-gold-dim); }
+.cb-search > .ui-search { flex: 1; min-width: 0; height: 22px; padding: 0 6px 0 8px; font: calc(var(--ui-fs) - 1px) var(--ui-font); } /* campo de busca do kit (#555) */
 .cb-hits { color: var(--cb-muted); font-size: calc(var(--ui-fs) - 2px); min-width: 40px; text-align: right; }
 .cb-search .cb-btn { margin: 0; width: 20px; height: 20px; line-height: 19px; }
 

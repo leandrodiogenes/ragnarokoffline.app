@@ -81,24 +81,9 @@
 	border-bottom: 1px solid var(--ui-line-2) !important;
 	box-sizing: border-box !important;
 }
-#Storage .st-search {
-	flex: 1 1 auto !important;
-	min-width: 0 !important;
-	height: 25px !important;
-	padding: 0 10px !important;
-	border: 1px solid var(--ui-line-2) !important;
-	border-radius: 12px !important;
-	background: var(--ui-panel) !important;
-	color: var(--ui-tx) !important;
-	font: calc(var(--ui-fs) - 2px) var(--ui-font) !important;
-	outline: none !important;
-	box-shadow: inset 0 1px 2px rgba(40, 50, 70, .08) !important;
-}
-#Storage .st-search::placeholder { color: var(--ui-tx-3) !important; }
-#Storage .st-search:focus {
-	border-color: var(--ui-ac) !important;
-	box-shadow: inset 0 1px 2px rgba(40, 50, 70, .08), 0 0 0 2px color-mix(in srgb, var(--ui-ac) 20%, transparent) !important;
-}
+/* busca: campo único do kit (UiTheme.search embrulha o .st-search em label.ui-search, #555) */
+#Storage .ui-search:has(> .st-search) { flex: 1 1 auto !important; min-width: 0 !important; height: 25px !important; }
+#Storage .ui-search > .st-search { font: calc(var(--ui-fs) - 2px) var(--ui-font) !important; }
 #Storage .st-sort {
 	flex: 0 0 auto !important;
 	height: 27px !important;

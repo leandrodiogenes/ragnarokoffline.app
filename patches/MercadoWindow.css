@@ -59,7 +59,7 @@
 	height: 26px; padding: 0 8px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line);
 	background: var(--ui-panel); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); user-select: text;
 }
-#MercadoWindow .mw-search, #MercadoWindow .mw-whsearch { flex: 1; min-width: 0; }
+#MercadoWindow .ui-search:is(:has(> .mw-search), :has(> .mw-whsearch)) { flex: 1; min-width: 0; }
 #MercadoWindow .mw-check { display: flex; align-items: center; gap: 4px; color: var(--ui-tx-2); white-space: nowrap; cursor: pointer; }
 #MercadoWindow .mw-btn{
 	height: 26px; padding: 0 10px; border-radius: var(--ui-r-md); cursor: pointer;
@@ -154,7 +154,7 @@
 #MercadoWindow .mw-sectitle small { color: var(--ui-tx-3); font-weight: normal; margin-left: 8px; }
 #MercadoWindow .mw-sectitle { display: flex; align-items: center; gap: 10px; }
 #MercadoWindow .mw-sectitle > span { flex: 1; }
-#MercadoWindow .mw-ordsearch { width: 170px; flex: none; }
+#MercadoWindow .ui-search:has(> .mw-ordsearch) { width: 190px; flex: none; }
 #MercadoWindow .mw-ordrow { grid-template-columns: 34px minmax(0, 1fr) 110px 60px 150px 120px; }
 #MercadoWindow .mw-cmp { display: block; font-size: calc(var(--ui-fs) - 2.5px); font-weight: normal; color: var(--ui-tx-2); }
 #MercadoWindow .mw-orders { height: 165px; flex: none; overflow-y: auto; padding: 4px 6px; }
@@ -223,8 +223,8 @@
 #MercadoWindow .mw-ai-split { margin: 0 -10px; }
 #MercadoWindow .mw-ai-list { flex: 1; overflow-y: auto; }
 #MercadoWindow .mw-ai-tools { display: flex; align-items: center; gap: 8px; }
-#MercadoWindow .mw-ai-tools .mw-ai-search { flex: 1; min-width: 0; }
-#MercadoWindow .mw-ai-listsearch { width: 170px; flex: none; }
+#MercadoWindow .mw-ai-tools .ui-search:has(> .mw-ai-search) { flex: 1; min-width: 0; }
+#MercadoWindow .ui-search:has(> .mw-ai-listsearch) { width: 190px; flex: none; }
 #MercadoWindow .mw-ai-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
 #MercadoWindow .mw-ai-row.sel { outline: 1px solid var(--ui-ac); background: var(--ui-sel); }
 #MercadoWindow .mw-ai-main { min-width: 0; }
@@ -276,7 +276,7 @@
 /* Vender: mesma barra padrão (ItemGrid, contexto 'sell') */
 #MercadoWindow .mw-sellsrc { position: relative; }
 #MercadoWindow .mw-sellsrc .mw-bar { flex-wrap: wrap; }
-#MercadoWindow .mw-sellsearch { flex: 1 1 120px; min-width: 0; }
+#MercadoWindow .ui-search:has(> .mw-sellsearch) { flex: 1 1 120px; min-width: 0; }
 #MercadoWindow .mw-selltools { display: inline-flex; flex: 0 0 auto; }
 #MercadoWindow .mw-selltools select.igrid-ctl, #MercadoWindow .mw-selltools button.igrid-ctl { height: 26px; font-size: calc(var(--ui-fs) - 1px); }
 #MercadoWindow .mw-sellgrid .igrid-gh { height: 22px; margin: 6px 0 0; }

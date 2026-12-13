@@ -56,6 +56,7 @@ def apply(root, rb):
             "\t\tif (_stSearchEl) {\n"
             "\t\t\t_stSearchEl.addEventListener('input', () => { Component._stSearch = _stSearchEl.value; requestFilter(); });\n"
             "\t\t\t_stSearchEl.addEventListener('mousedown', e => e.stopImmediatePropagation());\n"
+            "\t\t\tglobalThis.__uiTheme?.search(_stSearchEl); // campo de busca unico do kit (#555); so ASCII aqui\n"
             "\t\t}\n"
             "\t\tconst _stSortEl = root.querySelector('.st-sort');\n"
             "\t\tif (_stSortEl) {\n"

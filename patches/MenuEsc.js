@@ -625,7 +625,7 @@ const HTML = `
 	<div class="menu central dir" role="dialog" aria-label="Menu">
 		<div class="head">
 			<div class="char"><div class="avatar"></div><div><div class="nm"></div><div class="sub"></div></div></div>
-			<label class="search">${svg('search')}<input class="q" placeholder="Buscar janela ou ajuste…" autocomplete="off" spellcheck="false"><kbd>digite</kbd></label>
+			<input class="q" data-ui-search placeholder="Buscar janela ou ajuste…" autocomplete="off" spellcheck="false"><kbd class="q-kbd">digite</kbd>
 			<button class="hbtn b-cfg" title="Configurar este menu">${svg('gear')}</button>
 			<button class="hbtn b-close" title="Fechar (Esc)">${svg('x')}</button>
 		</div>
@@ -755,6 +755,10 @@ function attach(escape) {
 	holder.innerHTML = HTML;
 	mx = holder.firstElementChild;
 	root.appendChild(mx);
+	// busca do topo: campo único do kit (#555), mais alto aqui; a dica "digite" vai para dentro dele
+	const qBox = UiTheme.search(mx.querySelector('.q'));
+	qBox.classList.add('search');
+	qBox.insertBefore(mx.querySelector('.q-kbd'), qBox.querySelector('.clr'));
 	$ = s => mx.querySelector(s);
 	escape.canStartDrag = () => false;
 	escape._host.setAttribute('data-ui-touch', '');
@@ -809,11 +813,9 @@ const CSS = `
 .char .sub{color:var(--tx2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
 .char .sub i{font-style:normal;color:var(--tx3);margin:0 5px}
 .menu.lateral .char .sub .map{display:none}
-.search{flex:1;display:flex;align-items:center;gap:8px;min-width:120px;height:38px;padding:0 12px;border-radius:10px;background:var(--ui-field);border:1px solid var(--line)}
-.search:focus-within{border-color:color-mix(in srgb,var(--ui-ac) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-ac) 12%,transparent)}
-.search svg{width:16px;height:16px;color:var(--tx3);flex:none}
-.search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--tx);font:inherit;user-select:text}
-.search input::placeholder{color:var(--tx3)}
+.search.ui-search{flex:1;gap:8px;min-width:120px;height:38px;padding:0 10px 0 12px;border-radius:10px}
+.search svg{width:16px;height:16px}
+.search input{user-select:text}
 .search kbd{color:var(--tx3);border:1px solid var(--line2);border-radius:4px;padding:3px 5px}
 .mx.nosearch .search{visibility:hidden}
 .hbtn{width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:var(--tile);cursor:pointer;display:grid;place-items:center;color:var(--tx2);flex:none;padding:0}

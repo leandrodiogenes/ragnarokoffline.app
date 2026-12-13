@@ -46,6 +46,7 @@ import { nextLevelExp,
 import html from './CacadasAdmin.html?raw';
 import css from './CacadasAdmin.css?raw';
 
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 const CMD = 'cacadasui';
 const MAX_RECORD = 200;   // o registro vai num comando de chat (limite ~255 com o resto)
 const CacadasAdmin = new GUIComponent('CacadasAdmin', css);
@@ -1711,7 +1712,7 @@ function openWiDialog() {
 		q.maxLength = 600;
 		let timer = null;
 		q.addEventListener('input', () => { wiQuery = q.value.trim(); clearTimeout(timer); timer = setTimeout(drawWiResults, 150); });
-		right.append(q, el('div', 'ca-dlg-results'));
+		right.append(UiTheme.search(q), el('div', 'ca-dlg-results'));
 		body.append(left, mid, right);
 		dlg.append(headDiv, body);
 		back.append(dlg);
@@ -2015,7 +2016,7 @@ function drawMr() {
 	for (const [v, t] of [['all', 'Todos'], ['alive', 'Vivos'], ['dead', 'Mortos'], ['off', 'Desligados']]) {
 		const o = el('option', '', t); o.value = v; if (v === mrState) o.selected = true; sel.append(o);
 	}
-	bar.append(q, sel, el('span', 'ca-hint small', 'Remover = tira do mapa SEM loot e sem contar abate. "Nasce em" vale para MVP morto (0 = agora). Tempo próprio em minutos (0 = o do servidor).'));
+	bar.append(UiTheme.search(q), sel, el('span', 'ca-hint small', 'Remover = tira do mapa SEM loot e sem contar abate. "Nasce em" vale para MVP morto (0 = agora). Tempo próprio em minutos (0 = o do servidor).'));
 	box.append(bar);
 
 	// Tabela

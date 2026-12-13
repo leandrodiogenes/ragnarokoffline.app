@@ -202,7 +202,7 @@
 #EquipmentV4 .footer .remove_equip::after { content: '\2715 Tirar' !important; }
 
 /* Abas na largura toda; Montaria/Carrinho centralizados embaixo dos slots (#289) */
-#EquipmentV4 .tab-manager .tab { flex: 1 1 0 !important; max-width: none !important; }
+#EquipmentV4 .tab-manager > .tab { flex: 1 1 0 !important; max-width: none !important; }
 #EquipmentV4 .mount-control { left: 50% !important; transform: translateX(calc(-100% - 8px)) !important; }
 #EquipmentV4 .cart-control { left: 50% !important; transform: translateX(8px) !important; }
 
@@ -232,7 +232,7 @@
 #EquipmentV4 .tab-manager { border-bottom: 1px solid var(--ui-line) !important; background: none !important; }
 /* rodada 5: abas do Equipamento (o link ainda tinha o tamanho do bitmap antigo) */
 #EquipmentV4 .tab-manager { display: flex !important; gap: 2px !important; padding: 4px 8px 0 !important; }
-#EquipmentV4 .tab-manager .tab { position: static !important; display: flex !important; height: auto !important; margin: 0 !important; background: none !important; }
+#EquipmentV4 .tab-manager > .tab { position: static !important; display: flex !important; height: auto !important; margin: 0 !important; background: none !important; }
 #EquipmentV4 .tab a { display: flex !important; align-items: center !important; justify-content: center !important; width: 100% !important;
 	height: calc(var(--ui-h) + 2px) !important; padding: 0 6px !important; position: static !important; text-decoration: none !important;
 	white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }

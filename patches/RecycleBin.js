@@ -132,7 +132,7 @@ function attach(inventory) {
 	title.insertBefore(button, title.querySelector('.mini'));
 	const area = document.createElement('section');
 	area.className = 'rb-area';
-	area.innerHTML = '<div class="rb-head"><strong>Descartes recuperáveis</strong><span class="rb-count"></span></div><p class="rb-hint">Clique no item para recuperar. Ao descartar o 101º, o mais antigo é eliminado.</p><div class="rb-tools"><input class="rb-search" type="text" placeholder="Filtrar os descartes..." spellcheck="false"></div><div class="rb-grid"></div><div class="rb-status" role="status"></div>';
+	area.innerHTML = '<div class="rb-head"><strong>Descartes recuperáveis</strong><span class="rb-count"></span></div><p class="rb-hint">Clique no item para recuperar. Ao descartar o 101º, o mais antigo é eliminado.</p><div class="rb-tools"><input data-ui-search class="rb-search" type="text" placeholder="Filtrar os descartes..." spellcheck="false"></div><div class="rb-grid"></div><div class="rb-status" role="status"></div>';
 	panel.before(area);
 	// #212: grade padrão (UI-PADROES.md → "Grade de itens")
 	ItemGrid.register('rb', {
@@ -142,6 +142,7 @@ function attach(inventory) {
 		items: () => entries,
 	});
 	const search = area.querySelector('.rb-search');
+	globalThis.__uiTheme?.search(search); // campo de busca único (#555)
 	for (const type of ['keydown', 'keyup', 'keypress']) search.addEventListener(type, event => event.stopPropagation());
 	search.addEventListener('input', () => render());
 	search.addEventListener('mousedown', event => event.stopPropagation());
@@ -159,7 +160,7 @@ function attach(inventory) {
 :host-context(html[data-ui-theme="dark"]) #InventoryV3 .rb-grid { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect x='2' y='2' width='36' height='36' rx='5' fill='%23000000' fill-opacity='.22' stroke='%23ffffff' stroke-opacity='.10'/%3E%3C/svg%3E"); } /* tema: molde de slot vazio (SVG) na versão escura */
 #InventoryV3 .rb-area { position: relative; }
 #InventoryV3 .rb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 8px 6px; }
-#InventoryV3 .rb-search { flex: 1 1 100px; min-width: 80px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); user-select: text; }
+#InventoryV3 .rb-tools > .ui-search { flex: 1 1 100px; min-width: 80px; height: 24px; padding: 0 4px 0 7px; font: calc(var(--ui-fs) - 2px) var(--ui-font); }
 #InventoryV3 .rb-item { width: 36px; height: 36px; margin: 2px; cursor: pointer; }
 #InventoryV3 .rb-status { min-height: 24px; padding: 5px 9px; border-top: 1px solid var(--ui-line); color: var(--ui-tx-2); }
 `;
