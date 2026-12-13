@@ -1395,9 +1395,38 @@ CacadasWindow.openMvp = function (mob) {
 	openMvp(mob);
 };
 
+/** Ícone do aviso "MVP nasceu" (#511): o MVP animado parado; ☠/★ enquanto carrega ou se ele não tem sprite. */
+function mvpToastIcon(mob, fav) {
+	const wrap = el('span');
+	wrap.style.cssText = 'position:relative;display:grid;place-items:center;min-width:56px;min-height:56px';
+	wrap.textContent = fav ? '★' : '☠';
+	loadMob(mob).then(data => {
+		if (!data) return;
+		const canvas = el('canvas');
+		canvas.width = canvas.height = 112;   // 2x os 56 px da tela
+		const box = bounds(data, 0);
+		drawMob(canvas, data, { box, time: 0 });
+		wrap.textContent = '';
+		wrap.append(canvas);
+		if (fav) {
+			const star = el('i', '', '★');
+			star.style.cssText = 'position:absolute;right:-4px;top:-6px;font-size:15px;font-style:normal;color:var(--ui-gold);text-shadow:0 0 3px #000';
+			wrap.append(star);
+		}
+		let seen = false;
+		const born = Date.now();
+		const frame = () => {
+			if (canvas.isConnected) { seen = true; drawMob(canvas, data, { box, time: Date.now() }); }
+			else if (seen || Date.now() - born > 600000) return;   // aviso fechou (ou nunca saiu da fila)
+			requestAnimationFrame(frame);
+		};
+		requestAnimationFrame(frame);
+	}).catch(() => {});
+	return wrap;
+}
 function mvpToast(mob, map) {
 	const fav = isFav(mob);
-	screenToast({ icon: fav ? '★' : '☠', title: `${mobName(mob)} nasceu!`, text: `${mapName(map)} · clique para ver`, cls: fav ? 'fav' : '', click: () => CacadasWindow.openMvp(mob) });
+	screenToast({ icon: mvpToastIcon(mob, fav), title: `${mobName(mob)} nasceu!`, text: `${mapName(map)} · clique para ver`, cls: fav ? 'fav' : '', click: () => CacadasWindow.openMvp(mob) });
 }
 /** Aviso do servidor: "mob:mapa,mob:mapa". */
 function onMvpSpawned(text) {
