@@ -2630,7 +2630,7 @@ const iconCss = `:host{--ui-mod:#c96a5c;right:247px;top:17px;width:48px;height:4
 #CacadasIcon svg{width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}
 #CacadasIcon small{position:absolute;right:0;bottom:0;min-width:18px;padding:1px 4px;border-radius:10px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 3px) var(--ui-font);text-align:center;pointer-events:none;display:none}
 #CacadasIcon small.on{display:block}
-#CacadasIcon small.ready{background:var(--ui-tile-h);box-shadow:0 0 6px var(--ui-ok)}`;
+#CacadasIcon small.ready{background:var(--ui-ok);color:var(--ui-on-mod);box-shadow:0 0 6px var(--ui-ok)}`;
 // Arte própria: mira dourada com ponta de flecha.
 const ICON_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true">'
 	+ '<circle cx="16" cy="16" r="11" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.4"/>'
@@ -3110,6 +3110,7 @@ MapTooltip.addChip({ id: 'hunt', order: 70, label: 'Caçada em andamento', provi
 
 export default UIManager.addComponent(CacadasWindow);
 export const cacadasIcon = UIManager.addComponent(CacadasIcon);
+cacadasIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export const cacadasTracker = UIManager.addComponent(CacadasTracker);
 export const cacadasMvpTracker = UIManager.addComponent(CacadasMvpTracker);
 export { CacadasAdmin as cacadasAdmin };

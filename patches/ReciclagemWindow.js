@@ -800,4 +800,5 @@ icon.init = function () {
 icon.onAppend = function () { hookInventory(); autoDirty = true; if (keepOpen && !win.__active) win.append(); };
 globalThis.__reciclagemWindow = win;
 export const reciclagemIcon = UIManager.addComponent(icon);
+reciclagemIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(win);

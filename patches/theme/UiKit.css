@@ -406,6 +406,13 @@
 :host-context(html:not([data-ui-ident="none"])) .ui-hudbtn { border-color: var(--ui-mod, var(--ui-line-2)); box-shadow: var(--ui-shadow-sm), inset 0 -2px 0 color-mix(in srgb, var(--ui-mod, transparent) 55%, transparent); }
 .ui-hudbtn:hover { border-color: var(--ui-ac); filter: brightness(1.12); }
 .ui-hudbtn svg { color: var(--ui-tx); }
+/* tecla da janela no botão da HUD (HudButtonDock.paintKeys): canto de cima à esquerda; o de baixo à direita é do selo/estado */
+.ui-hudkey {
+	position: absolute; left: -2px; top: -3px; z-index: 1; max-width: 46px; box-sizing: border-box;
+	padding: 1px 3px; border-radius: 4px; border: 1px solid var(--ui-line-2);
+	background: var(--ui-title-bg); color: var(--ui-tx-2); box-shadow: var(--ui-shadow-sm);
+	font: 600 9px/1.1 var(--ui-font); letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+}
 
 /* ---------- nativas redesenhadas (Mochila, Kafra, Equipamento): campos e selects nativos no tema ---------- */
 :is(#InventoryV3, #Storage, #EquipmentV4) { color-scheme: var(--ui-scheme); }

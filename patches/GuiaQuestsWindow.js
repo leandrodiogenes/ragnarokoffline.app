@@ -322,5 +322,6 @@ icon.init = function () {
 icon.onAppend = function () { if (keepOpen && !win.__active) win.append(); };
 
 export const guiaQuestsIcon = UIManager.addComponent(icon);
+guiaQuestsIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export const guiaQuestsWidget = UIManager.addComponent(board);
 export default UIManager.addComponent(win);

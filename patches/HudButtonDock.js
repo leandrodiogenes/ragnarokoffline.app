@@ -2,9 +2,61 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
+import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
-const STEP = 52;
+const STEP = 52;            // grade antiga (só para migrar preferências velhas)
+// Opção A (#561): cada botão é um tile com o nome embaixo; tecla no canto de cima à esquerda, selo/estado à direita.
+const TILE_W = 70, TILE_H = 68, GAP = 6;
+const MAX_GRID = 30;        // colunas ou linhas da grade (Esc → Atalhos da HUD)
+const STEP_X = TILE_W + GAP, STEP_Y = TILE_H + GAP;
+// Nome curto no tile (o nome completo, o "label" do register, fica na dica e na configuração).
+const SHORT = {
+	BotIcon: 'Auto Caça', SeloWindowIcon: 'Selos', MercadoIcon: 'Mercado', AffixWorkshopIcon: 'Afixos', CacadasIcon: 'Caçadas',
+	BountyIcon: 'Bounty', AutoSellIcon: 'Auto Sell', AutoStoreIcon: 'Auto Store', WarehouseManagerIcon: 'Kafra',
+	ObservatorioIcon: 'Observatório', ReciclagemIcon: 'Reciclagem', CartasIcon: 'Cartas', ForjaIcon: 'Forja',
+	BestiarioIcon: 'Bestiário', LegadoIcon: 'Legado', ArsenalIcon: 'Arsenal', CompendioIcon: 'Compêndio',
+	GuiaQuestsIcon: 'Guia', AlbumIcon: 'Álbum', BossniaIcon: 'Bossnia', AtlasIcon: 'Atlas', TreinoIcon: 'Treino',
+};
+// Vence a CSS de cada ícone (que desenha o botão de 43 px): só tamanho e posição; cor e borda continuam do kit (.ui-hudbtn).
+const TILE_CSS = `:host{width:${TILE_W}px!important;height:${TILE_H}px!important}
+[id$="Icon"]{position:relative!important;width:${TILE_W}px!important;height:${TILE_H}px!important}
+button.ui-hudbtn{width:${TILE_W}px!important;height:${TILE_H}px!important;padding:17px 3px 5px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:4px!important;border-radius:9px!important}
+button.ui-hudbtn>svg,button.ui-hudbtn>img{width:26px!important;height:26px!important;flex:none;object-fit:contain}
+.ui-hudglyph{height:26px;font-size:22px;line-height:26px;color:var(--ui-gold);flex:none}
+.ui-hudname{display:block;width:100%;text-align:center;font:600 10.5px/1.15 var(--ui-font);color:var(--ui-tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.ui-hudkey{left:3px!important;top:3px!important;font-size:9.5px!important;box-shadow:none!important}
+[id$="Icon"]>small{top:4px!important;right:4px!important;bottom:auto!important;min-width:17px!important;height:17px!important;line-height:15px!important;padding:0 4px!important;box-shadow:0 0 0 2px var(--ui-title-bg)!important}
+[id$="Icon"]>small:empty{display:none!important}
+.ui-hudname.long{font-size:9.5px;letter-spacing:-.2px}
+[id$="Icon"]>i{top:6px!important;right:6px!important;bottom:auto!important;width:9px!important;height:9px!important;border:0!important;box-shadow:0 0 0 2px var(--ui-title-bg)!important}`;
+
+/** Põe o ícone no formato tile (uma vez por montagem da janela do ícone): estilo, nome curto e caractere embrulhado. */
+function tile(entry) {
+	const root = entry.icon.getRoot?.();
+	const button = root?.querySelector?.('button.ui-hudbtn');
+	if (!button) return;
+	if (!root.querySelector('style[data-hud-tile]')) {
+		const st = document.createElement('style');
+		st.dataset.hudTile = '';
+		st.textContent = TILE_CSS;
+		root.appendChild(st);
+	}
+	if (!button.querySelector('svg, img, .ui-hudglyph')) {
+		const glyph = document.createElement('span');
+		glyph.className = 'ui-hudglyph';
+		glyph.textContent = button.textContent.trim();
+		button.replaceChildren(glyph);
+	}
+	let name = button.querySelector('.ui-hudname');
+	if (!name) {
+		name = document.createElement('span');
+		name.className = 'ui-hudname';
+		button.append(name);
+	}
+	name.textContent = SHORT[entry.id] || entry.label;
+	name.classList.toggle('long', name.textContent.length > 10);
+}
 const defaultCorner = 'top-right';
 const defaultProfile = corner => ({
 	anchorX: corner === 'top-right' ? 195 : 16,
@@ -67,10 +119,10 @@ function ordered() {
 function shape(count) {
 	const active = profile();
 	if (active.flow === 'columns') {
-		const rows = number(active.rows, 2, 1, 12);
+		const rows = number(active.rows, 2, 1, MAX_GRID);
 		return { rows, columns: Math.ceil(count / rows) };
 	}
-	const columns = number(active.columns, 6, 1, 12);
+	const columns = number(active.columns, 6, 1, MAX_GRID);
 	return { columns, rows: Math.ceil(count / columns) };
 }
 
@@ -84,19 +136,46 @@ function layout() {
 	const left = corner.endsWith('left'), top = corner.startsWith('top');
 	const x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400);
 	const y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600);
-	list.forEach(({ icon }, index) => {
+	list.forEach((entry, index) => {
+		const { icon } = entry;
 		if (!icon._host) return;
+		tile(entry);
 		const col = active.flow === 'columns' ? Math.floor(index / rows) : index % columns;
 		const row = active.flow === 'columns' ? index % rows : Math.floor(index / columns);
-		icon._host.style.left = left ? `${x + col * STEP}px` : 'auto';
-		icon._host.style.right = left ? 'auto' : `${x + (columns - 1 - col) * STEP}px`;
-		icon._host.style.top = top ? `${y + row * STEP}px` : 'auto';
-		icon._host.style.bottom = top ? 'auto' : `${y + (rows - 1 - row) * STEP}px`;
-		icon._host.style.width = '48px';
-		icon._host.style.height = '48px';
+		icon._host.style.left = left ? `${x + col * STEP_X}px` : 'auto';
+		icon._host.style.right = left ? 'auto' : `${x + (columns - 1 - col) * STEP_X}px`;
+		icon._host.style.top = top ? `${y + row * STEP_Y}px` : 'auto';
+		icon._host.style.bottom = top ? 'auto' : `${y + (rows - 1 - row) * STEP_Y}px`;
+		icon._host.style.width = `${TILE_W}px`;
+		icon._host.style.height = `${TILE_H}px`;
 	});
+	paintKeys();
 	return { columns, rows };
 }
+
+/**
+ * Tecla de cada janela no próprio botão (selinho .ui-hudkey no canto de cima à esquerda) e na dica do mouse.
+ * A janela informa a tecla com icon.hotkey = () => tecla; a HUD redesenha quando o HotkeyControl avisa 'ro-hotkey-changed'.
+ */
+function paintKeys() {
+	for (const { icon } of entries.values()) {
+		const button = icon.getRoot?.()?.querySelector?.('button.ui-hudbtn');
+		if (!button) continue;
+		const label = typeof icon.hotkey === 'function' ? hotkeyLabel(icon.hotkey(), '') : '';
+		let chip = button.parentElement.querySelector(':scope > .ui-hudkey');
+		if (!label) { chip?.remove(); button.removeAttribute('aria-keyshortcuts'); continue; }
+		if (!chip) {
+			chip = document.createElement('b');
+			chip.className = 'ui-hudkey';
+			button.after(chip);
+		}
+		chip.textContent = label;
+		button.setAttribute('aria-keyshortcuts', label);
+		const base = (button.title || '').replace(/ \[[^\]]*\]$/, '');
+		button.title = base ? `${base} [${label}]` : label;
+	}
+}
+window.addEventListener('ro-hotkey-changed', () => setTimeout(paintKeys, 0));
 
 function register({ icon, label, rank = 100 }) {
 	if (!icon?.name || entries.has(icon.name)) return;
@@ -118,31 +197,36 @@ function update(values) {
 	layout();
 }
 
-const css = `:host{width:440px;height:540px;left:220px;top:90px}
-#HudButtonSettings{height:100%;box-sizing:border-box;display:flex;flex-direction:column;background:var(--ui-tile);border:1px solid var(--ui-line-2);border-radius:8px;color:var(--ui-tx);font:var(--ui-fs) var(--ui-font);box-shadow:0 10px 30px #000a;overflow:hidden}
-.title{height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 11px;background:var(--ui-tile);color:var(--ui-gold);font:bold calc(var(--ui-fs) + 3px) var(--ui-font);cursor:move}
-.title button{width:24px;height:24px;border:1px solid var(--ui-line-2);border-radius:50%;background:var(--ui-tile);color:var(--ui-gold);cursor:pointer}
-.body{padding:12px;overflow:auto;flex:1;min-height:0}
+const css = `:host{width:460px;height:560px;left:220px;top:90px;--ui-mod:#7d8fb8}
+#HudButtonSettings{height:100%;display:flex;flex-direction:column}
+.tabs{padding:0 var(--ui-pad)}.tabs:empty{display:none}
+.body{flex:1;min-height:0;overflow:auto;padding:var(--ui-pad);display:flex;flex-direction:column;gap:10px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px}
-label{display:flex;flex-direction:column;gap:4px;color:var(--ui-tx-2)}
-input,select{height:27px;box-sizing:border-box;padding:3px 7px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-tile);color:var(--ui-tx);font:var(--ui-fs) var(--ui-font)}
-.hint{margin:10px 0 8px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
-.order{border:1px solid var(--ui-line);border-radius:5px;background:var(--ui-tile);max-height:240px;overflow:auto}
-.entry{display:flex;align-items:center;gap:5px;min-height:30px;padding:2px 7px;border-bottom:1px solid var(--ui-line)}
-.entry input{width:16px;height:16px;margin:0 4px 0 0;padding:0}.entry:last-child{border-bottom:0}.entry span{flex:1}.entry button,.footer button{border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);cursor:pointer}
-.entry button{width:27px;height:25px}.entry button:disabled{opacity:.35;cursor:default}
-.tabs{display:flex;gap:6px;padding:8px 12px 0;flex:none}.tabs:empty{display:none}.tabs button{padding:6px 12px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-btn-bg);color:var(--ui-tx);font:var(--ui-fs) var(--ui-font);cursor:pointer}.tabs button.on{background:var(--ui-ac);color:var(--ui-on-ac)}
-[hidden]{display:none!important}.check{flex-direction:row;align-items:center;gap:7px;margin-bottom:12px}.check input{width:16px;height:16px;margin:0}.reset-target{padding:6px 10px;border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-field);color:var(--ui-tx);cursor:pointer}
-.footer{display:flex;align-items:center;justify-content:space-between;margin-top:11px}.footer button{padding:6px 10px}.count{font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx-2)}`;
+.grid .ui-select,.grid .ui-input{width:100%}
+.hint{margin:0;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);line-height:1.35}
+.order{flex:1;min-height:140px;overflow:auto;padding:2px 0}
+.entry{display:flex;align-items:center;gap:6px;min-height:34px;padding:2px 6px 2px 10px;border-bottom:1px solid var(--ui-line)}
+.entry:last-child{border-bottom:0}.entry:hover{background:var(--ui-tile-h)}
+.entry .ui-check{flex:1;min-width:0}
+.entry .ui-iconbtn{width:26px;height:26px;font-size:13px}
+.entry .key{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
+.count{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
+[hidden]{display:none!important}
+.check{display:flex;flex-direction:row;align-items:center;gap:7px;margin-bottom:12px}`;
 const settings = new GUIComponent('HudButtonSettings', css);
-settings.render = () => `<section id="HudButtonSettings"><div class="title"><span>Atalhos da HUD</span><button class="close" title="Fechar">×</button></div><div class="tabs"></div><div class="body"><div class="grid">
-<label>Canto da tela<select name="corner"><option value="top-left">Superior esquerdo</option><option value="top-right">Superior direito</option><option value="bottom-left">Inferior esquerdo</option><option value="bottom-right">Inferior direito</option></select></label>
-<label>Preenchimento<select name="flow"><option value="rows">Por linhas</option><option value="columns">Por colunas</option></select></label>
-<label>Colunas<input name="columns" type="number" min="1" max="12"></label><label>Linhas<input name="rows" type="number" min="1" max="12"></label>
-<label><span class="x-label">Margem direita (px)</span><input name="anchorX" type="number" min="0" max="2400"></label>
-<label><span class="y-label">Margem superior (px)</span><input name="anchorY" type="number" min="0" max="1600"></label></div>
-<p class="hint">Desmarque um botão para escondê-lo; a janela dele ainda abre pelo atalho e pelo Compêndio. Ajuste as margens para afastá-la de outras janelas.</p>
-<div class="order"></div><div class="footer"><span class="count"></span><button class="reset">Restaurar este canto</button></div></div></section>`;
+settings.render = () => `<section id="HudButtonSettings" class="ui-win ui-scope">
+<div class="ui-win-title"><span class="ui-title-text">Atalhos da HUD</span><button class="close ui-titlebtn ui-x" title="Fechar (Esc)">×</button></div>
+<div class="tabs ui-tabs"></div>
+<div class="body"><div class="grid">
+<label class="ui-field"><span>Canto da tela</span><span class="ui-select"><select name="corner"><option value="top-left">Superior esquerdo</option><option value="top-right">Superior direito</option><option value="bottom-left">Inferior esquerdo</option><option value="bottom-right">Inferior direito</option></select></span></label>
+<label class="ui-field"><span>Preenchimento</span><span class="ui-select"><select name="flow"><option value="rows">Por linhas</option><option value="columns">Por colunas</option></select></span></label>
+<label class="ui-field"><span>Colunas</span><input class="ui-input" name="columns" type="number" min="1" max="${MAX_GRID}"></label>
+<label class="ui-field"><span>Linhas</span><input class="ui-input" name="rows" type="number" min="1" max="${MAX_GRID}"></label>
+<label class="ui-field"><span class="x-label">Margem direita (px)</span><input class="ui-input" name="anchorX" type="number" min="0" max="2400"></label>
+<label class="ui-field"><span class="y-label">Margem superior (px)</span><input class="ui-input" name="anchorY" type="number" min="0" max="1600"></label></div>
+<p class="hint">Desmarque um botão para escondê-lo; a janela dele ainda abre pelo atalho de teclado e pelo menu Esc. Ajuste as margens para afastá-lo de outras janelas.</p>
+<div class="order ui-panel"></div></div>
+<div class="foot ui-win-foot"><span class="count"></span><span class="grow"></span><button class="reset ui-btn">Restaurar este canto</button></div></section>`;
 /** Com abas extras, o corpo original vira a aba "Atalhos". */
 function drawPanels(root) {
 	if (!panels.length) return;
@@ -151,10 +235,13 @@ function drawPanels(root) {
 		const body = document.createElement('div');
 		body.className = 'body';
 		body.append(build());
-		list[0][1].parentNode.append(body);
+		root.querySelector('.foot').before(body);
 		list.push([label, body]);
 	}
-	const pick = index => list.forEach(([, body], i) => { body.hidden = i !== index; tabs.children[i].className = i === index ? 'on' : ''; });
+	const pick = index => {
+		list.forEach(([, body], i) => { body.hidden = i !== index; tabs.children[i].className = i === index ? 'on' : ''; });
+		root.querySelector('.foot').hidden = index !== 0;
+	};
 	list.forEach(([label], i) => {
 		const button = document.createElement('button');
 		button.textContent = label;
@@ -164,7 +251,7 @@ function drawPanels(root) {
 	pick(0);
 }
 settings.init = function () {
-	this.draggable('.title');
+	this.draggable('.ui-win-title');
 	const root = this.getRoot();
 	drawPanels(root);
 	root.querySelector('.close').addEventListener('click', () => this.remove());
@@ -211,16 +298,20 @@ settings.refresh = function () {
 	list.forEach((entry, index) => {
 		const line = document.createElement('div');
 		line.className = 'entry';
-		const label = document.createElement('span');
-		label.textContent = entry.label;
+		const check = document.createElement('label');
+		check.className = 'ui-check';
+		check.title = 'Mostrar este botão na tela';
 		const show = document.createElement('input');
 		show.type = 'checkbox';
-		show.title = 'Mostrar este botão na tela';
 		show.checked = !isHidden(entry.id);
 		show.addEventListener('change', () => { setHidden(entry.id, !show.checked); this.refresh(); });
-		line.append(show, label);
+		check.append(show, document.createElement('i'), document.createTextNode(entry.label));
+		line.append(check);
+		const key = typeof entry.icon.hotkey === 'function' ? hotkeyLabel(entry.icon.hotkey(), '') : '';
+		if (key) { const k = document.createElement('span'); k.className = 'key'; k.textContent = key; line.append(k); }
 		for (const [move, symbol, title] of [[-1, '↑', 'Subir'], [1, '↓', 'Descer']]) {
 			const button = document.createElement('button');
+			button.className = 'ui-iconbtn';
 			button.textContent = symbol;
 			button.title = title;
 			button.dataset.move = move;

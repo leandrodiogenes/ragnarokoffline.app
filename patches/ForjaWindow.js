@@ -828,4 +828,5 @@ icon.init = function () {
 icon.onAppend = function () { hookInventory(); if (keepOpen && !win.__active) win.append(); };
 globalThis.__forjaWindow = win;
 export const forjaIcon = UIManager.addComponent(icon);
+forjaIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(win);

@@ -75,7 +75,7 @@ export function mountHotkeyControl({ root, record, clear, get, set, theme = 'dar
     clear.classList.add('hk-clear');
     record.dataset.hotkeyTheme = clear.dataset.hotkeyTheme = theme;
     const control = {
-        set,
+        set(value) { set(value); window.dispatchEvent(new CustomEvent('ro-hotkey-changed')); },
         refresh() {
             record.textContent = active === control ? 'Aperte a combinação…' : hotkeyLabel(get(), emptyLabel);
             record.classList.toggle('rec', active === control);
@@ -94,7 +94,7 @@ export function mountHotkeyControl({ root, record, clear, get, set, theme = 'dar
         const previous = active;
         active = null;
         previous?.refresh();
-        set(null);
+        control.set(null);
         control.refresh();
     });
     control.refresh();

@@ -558,4 +558,5 @@ MobTooltip.addSection({ id: 'treino', order: 5, label: 'No Campo de Treino', pro
 } });
 
 export const treinoIcon = UIManager.addComponent(icon);
+treinoIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(win);

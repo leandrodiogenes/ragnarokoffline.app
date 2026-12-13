@@ -742,4 +742,5 @@ icon.init = function () {
 };
 icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
 export const albumIcon = UIManager.addComponent(icon);
+albumIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(win);

@@ -318,6 +318,7 @@ icon.onAppend = function () {
 	warpTimer = setTimeout(() => { if (keepOpen) refresh(true); }, 2500);
 };
 export const observatorioIcon = UIManager.addComponent(icon);
+observatorioIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 WorldData.onChange(what => { if (what === 'cat' && win.__active && data) draw(); });
 
 export default UIManager.addComponent(win);

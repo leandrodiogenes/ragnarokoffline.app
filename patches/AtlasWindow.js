@@ -1228,5 +1228,6 @@ globalThis.__atlasSection = el => {
 	return true;
 };
 export const atlasIcon = UIManager.addComponent(icon);
+atlasIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export const atlasQuick = UIManager.addComponent(quick);
 export default UIManager.addComponent(win);

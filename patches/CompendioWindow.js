@@ -258,4 +258,5 @@ icon.init = function () {
 // Ao voltar de uma troca de mapa ou de personagem, espera ele entrar.
 icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); setTimeout(() => { if (win.__active) refresh(true); }, 2500); } };
 export const compendioIcon = UIManager.addComponent(icon);
+compendioIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(win);

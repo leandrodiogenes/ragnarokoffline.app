@@ -211,8 +211,11 @@ function collect() {
 		const small = iroot?.querySelector('small.on');
 		const badge = small ? small.textContent.trim() : '';
 		const note = iroot?.querySelector('i.on') ? 'Ligado' : '';
-		const art = i ? '' : (iroot?.querySelector('button')?.innerHTML || '');
-		list.push({ id: `hud:${e.id}`, c, l: e.label, i, art, kw, badge, note, run() {
+		// Ícone igual ao do botão da HUD (a arte do próprio módulo); o nome e a tecla do tile ficam de fora.
+		const hudBtn = iroot?.querySelector('button.ui-hudbtn, button')?.cloneNode(true);
+		hudBtn?.querySelectorAll('.ui-hudname').forEach(x => x.remove());
+		const art = hudBtn?.innerHTML.trim() || '';
+		list.push({ id: `hud:${e.id}`, c, l: e.label, i: art ? null : i, art, kw, badge, note, run() {
 			const base = String(e.id).replace(/Icon$/, '');
 			const win = [base, `${base}Window`].map(comp).find(shown);
 			if (win) return win.focus?.();
@@ -789,7 +792,7 @@ export default MenuEsc;
 const CSS = `
 :host{left:0!important;top:0!important;width:100%!important;height:100%!important;scale:none!important;transform:none!important}
 #Escape{display:none!important}
-.mx{--bg:color-mix(in srgb,var(--ui-bg) 95%,transparent);--bg2:color-mix(in srgb,var(--ui-bg) 92%,var(--ui-tx) 3%);--tile:var(--ui-tile);--tile-h:var(--ui-tile-h);--line:var(--ui-line);--line2:var(--ui-line-2);
+.mx{--bg:color-mix(in srgb,var(--ui-bg) 95%,transparent);--bg2:color-mix(in srgb,var(--ui-bg) 92%,var(--ui-tx) 3%);--tile:var(--ui-card);--tile-h:var(--ui-card-h);--line:var(--ui-line);--line2:var(--ui-line-2);
 	--tx:var(--ui-tx);--tx2:var(--ui-tx-2);--tx3:var(--ui-tx-3);--ac:var(--ui-ac);--ac2:var(--ui-ac-soft);--ok:var(--ui-ok);--bad:var(--ui-bad);--blue:var(--ui-info);--lock:var(--ui-gold);
 	position:absolute;inset:0;font:calc(var(--ui-fs) + 1px)/1.35 var(--ui-font);color:var(--tx);text-align:left;user-select:none}
 .mx *{box-sizing:border-box}
@@ -806,6 +809,9 @@ const CSS = `
 	grid-template-areas:"head head" "pins pins" "tabs body" "foot foot"}
 .menu.lateral.dir{right:0;border-radius:16px 0 0 16px;border-right:0}
 .menu.lateral.esq{left:0;border-radius:0 16px 16px 0;border-left:0}
+/* faixa do topo (personagem, busca, fixados) em cartão: no claro fica branca sobre o cinza da grade (tiles também em --ui-card) */
+.head,.pins{background:var(--ui-card)}
+.menu.central .head{border-radius:16px 16px 0 0}.menu.lateral.dir .head{border-radius:16px 0 0 0}.menu.lateral.esq .head{border-radius:0 16px 0 0}
 .head{grid-area:head;display:flex;align-items:center;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
 .char{display:flex;align-items:center;gap:11px;min-width:0;margin-right:4px}
 .avatar{width:44px;height:44px;border-radius:12px;flex:none;display:grid;place-items:center;font-weight:700;font-size:calc(var(--ui-fs) + 2px);background:var(--ui-ac-soft);border:1px solid var(--line2);color:var(--ui-ac)}
@@ -857,6 +863,7 @@ const CSS = `
 .pin.has-note svg{margin-top:-4px}
 .art{display:grid;place-items:center;width:30px;height:30px;border-radius:7px;background:var(--ui-title-bg);border:1px solid var(--ui-line-2);color:var(--ui-tx);font-size:calc(var(--ui-fs) + 3px);overflow:hidden}
 .art svg,.art img{width:22px!important;height:22px!important;color:var(--ui-tx)}
+.art .ui-hudglyph{color:var(--ui-gold);font-size:18px;line-height:1}.chip .art .ui-hudglyph{font-size:11px}
 .tabs{grid-area:tabs;display:flex;gap:4px;padding:10px 18px 0;border-bottom:1px solid var(--line)}
 .tab{position:relative;display:flex;align-items:center;gap:7px;border:0;background:none;padding:9px 12px 11px;cursor:pointer;color:var(--tx2);border-radius:8px 8px 0 0;white-space:nowrap}
 .tab svg{width:16px;height:16px;opacity:.8;flex:none}
@@ -927,7 +934,7 @@ const CSS = `
 .back{height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--tile);cursor:pointer;display:inline-flex;align-items:center;gap:6px;color:var(--tx2)}
 .back:hover{background:var(--tile-h);color:var(--tx)}
 .back svg{width:14px;height:14px}
-.card{border:1px solid var(--line);border-radius:12px;background:var(--ui-tile);margin-bottom:12px}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--ui-card);margin-bottom:12px}
 .card h3{margin:0;padding:11px 14px 0;font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2)}
 .row{display:flex;align-items:center;gap:16px;padding:11px 14px;border-top:1px solid var(--line)}
 .card h3+.row{border-top:0}

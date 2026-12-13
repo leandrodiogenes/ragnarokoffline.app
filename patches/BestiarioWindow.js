@@ -539,4 +539,5 @@ icon.onAppend = function () {
 	setTimeout(() => { if (icon.__active && (win.__active || !data)) refresh(true); }, 2500);   // sem a janela: só até ter os ranks dos nomes
 };
 export const bestiarioIcon = UIManager.addComponent(icon);
+bestiarioIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(win);

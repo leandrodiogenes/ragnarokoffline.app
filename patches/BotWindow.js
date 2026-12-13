@@ -2045,4 +2045,5 @@ BotIcon.onAppend = function () {
 };
 
 export const botIcon = UIManager.addComponent(BotIcon);
+botIcon.hotkey = () => keys.open; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(BotWindow);

@@ -318,4 +318,5 @@ icon.init = function () {
 };
 icon.onAppend = function () { hookInventory(); if (keepOpen && !win.__active) win.append(); };
 export const cartasIcon = UIManager.addComponent(icon);
+cartasIcon.hotkey = () => hotkey; // tecla mostrada no botão da HUD (HudButtonDock)
 export default UIManager.addComponent(win);
