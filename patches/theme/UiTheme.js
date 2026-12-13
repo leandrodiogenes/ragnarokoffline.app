@@ -8,6 +8,7 @@
  *   Na primeira vez herda o tema que o jogador já tinha escolhido no menu Esc (MenuEsc.prefs.theme).
  * - Quem desenha com cor no JS/canvas: UiTheme.on(fn) para redesenhar e UiTheme.color('--ui-ac') para ler.
  * - Tooltip/aviso com a opção "Sempre escuros": UiTheme.surface(host) põe o tema certo no host.
+ * - Chat com tema próprio (opção "Chat"): UiTheme.chatSurface(host) em cada host do chat.
  *
  * Não importa janela nenhuma (é importado pelo GUIComponent). Guia: UI-PADROES.md → "Tema e kit".
  */
@@ -15,7 +16,7 @@ import TOKENS from './UiTokens.css?raw';
 import KIT from './UiKit.css?raw';
 import Preferences from 'Core/Preferences.js';
 
-export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme' };
+export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app' };
 export const OPTIONS = {
 	theme: [['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Seguir o Windows']],
 	ident: [['none', 'Mesma para todos'], ['strip', 'Faixa no título'], ['accent', 'Destaque da janela']],
@@ -24,6 +25,7 @@ export const OPTIONS = {
 	dens: [['compact', 'Compacta'], ['normal', 'Normal']],
 	tips: [['theme', 'Seguem o tema'], ['dark', 'Sempre escuros']],
 	sb: [['theme', 'Do tema'], ['game', 'Do jogo']],
+	chat: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro']],
 };
 
 const prefs = Preferences.get('UiTheme', { ...DEFAULTS, migrated: false }, 1.0);
@@ -67,6 +69,7 @@ function apply() {
 	d.uiSb = o.sb;
 	html.style.setProperty('--ui-fs', `${Number(o.fs) || 13}px`);
 	document.querySelectorAll('[data-ui-surface]').forEach(paintSurface);
+	for (const host of chatHosts) paintChat(host);
 	for (const fn of listeners) { try { fn(state()); } catch (e) { console.error('[UiTheme]', e); } }
 }
 
@@ -75,7 +78,13 @@ function paintSurface(host) {
 	else host.removeAttribute('data-ui-theme');
 }
 
-function state() { return { ...current(), resolved: resolved() }; }
+// Hosts do chat (janela principal e abas destacadas): tema próprio, opção "Chat" do Aparência (#477).
+const chatHosts = new Set();
+function chatTheme(o = current()) { return o.chat === 'dark' || o.chat === 'light' ? o.chat : resolved(o); }
+// Host fora da tela (aba destacada fechada) continua na lista: ao voltar já está no tema certo. São poucos.
+function paintChat(host) { host.setAttribute('data-ui-theme', chatTheme()); }
+
+function state() { return { ...current(), resolved: resolved(), chatResolved: chatTheme() }; }
 
 const UiTheme = {
 	DEFAULTS,
@@ -136,6 +145,18 @@ const UiTheme = {
 		if (l <= target) return color;
 		const k = target / l;
 		return '#' + [r, g, b].map(v => Math.round(Math.min(1, v * k) * 255).toString(16).padStart(2, '0')).join('');
+	},
+	/** 'dark' | 'light' do chat agora (opção "Chat": segue o app ou fixo). */
+	chatTheme: () => chatTheme(),
+	/**
+	 * Host do chat (principal ou aba destacada): ganha data-ui-theme com o tema do chat e acompanha as mudanças.
+	 * O CSS do chat testa o tema com :host([data-ui-theme="light"]), nunca com o <html> (o app pode estar no outro tema).
+	 */
+	chatSurface(host) {
+		if (!host) return host;
+		chatHosts.add(host);
+		host.setAttribute('data-ui-theme', chatTheme());
+		return host;
 	},
 	/** Host de tooltip/aviso/menu: segue a opção "Tooltips e avisos" (sempre escuros ou o tema). */
 	surface(host) {

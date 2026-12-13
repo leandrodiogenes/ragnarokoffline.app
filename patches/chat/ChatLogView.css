@@ -193,12 +193,12 @@
 .cl-map { color: var(--ui-info); }
 
 /* Tema claro (épico 33): no lugar da sombra preta, um halo claro (lê no vidro e, ocioso, sobre o jogo). */
-:host-context(html[data-ui-theme="light"]) .cl-log,
-:host-context(html[data-ui-theme="light"]) .cl-row { text-shadow: 0 0 2px rgba(var(--ui-glass-rgb), .95), 0 0 4px rgba(var(--ui-glass-rgb), .8); }
-:host-context(html[data-ui-theme="light"]) .cl-time { color: var(--ui-tx-2); }
-:host-context(html[data-ui-theme="light"]) .cl-tag {
+:host([data-ui-theme="light"]) .cl-log,
+:host([data-ui-theme="light"]) .cl-row { text-shadow: 0 0 2px rgba(var(--ui-glass-rgb), .95), 0 0 4px rgba(var(--ui-glass-rgb), .8); }
+:host([data-ui-theme="light"]) .cl-time { color: var(--ui-tx-2); }
+:host([data-ui-theme="light"]) .cl-tag {
 	border-color: color-mix(in srgb, var(--tag) 55%, transparent);
 	background: color-mix(in srgb, var(--tag) 12%, var(--ui-bg));
 	font-weight: 600;
 }
-:host-context(html[data-ui-theme="light"]) .cl-ico { filter: none; }
+:host([data-ui-theme="light"]) .cl-ico { filter: none; }

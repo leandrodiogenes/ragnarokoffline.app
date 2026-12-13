@@ -10,6 +10,7 @@
 
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
 import cssText from './ChatBoxSettings.css?raw';
@@ -50,6 +51,8 @@ ChatBoxSettings.render = () => `
 		<section class="cs-col cs-look">
 			<div class="cs-h"><span class="cs-dot"></span>Aparência</div>
 			<div class="cs-box">
+				<div class="cs-label">Tema do chat <span class="cs-hint">(também em Esc › Aparência)</span></div>
+				<div class="cs-sizes cs-theme"></div>
 				<label class="cs-range">Fundo <span class="cs-val" data-val="opacity"></span>
 					<input type="range" min="0" max="100" step="1" data-set="opacity" /></label>
 				<label class="cs-range">Fundo quando ocioso <span class="cs-val" data-val="idleOpacity"></span>
@@ -138,6 +141,8 @@ ChatBoxSettings.init = function init() {
 	root.querySelector('.cs').addEventListener('wheel', event => event.stopPropagation());
 	// Toque: interface, não chão (ver keepTouches no ChatBox.js, #333).
 	this._host.setAttribute('data-ui-touch', '');
+	// Tema do chat trocado no Esc › Aparência com esta janela aberta: marca a escolha certa.
+	UiTheme.on(() => { if (this._host?.isConnected) paintValues(); });
 };
 
 function paintValues() {
@@ -152,7 +157,21 @@ function paintValues() {
 	root.querySelectorAll('[data-val]').forEach(span => {
 		span.textContent = `${Math.round((Number(settings[span.dataset.val]) || 0) * 100)}%`;
 	});
-	const sizes = root.querySelector('.cs-sizes');
+	// Tema próprio do chat (#477): a escolha mora no UiTheme, não nas configurações do chat.
+	const themes = root.querySelector('.cs-theme');
+	const cur = UiTheme.get().chat;
+	themes.replaceChildren(
+		...UiTheme.OPTIONS.chat.map(([value, label]) => {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = 'cs-chip';
+			button.classList.toggle('on', cur === value);
+			button.textContent = label;
+			button.addEventListener('click', () => { UiTheme.set({ chat: value }); paintValues(); });
+			return button;
+		})
+	);
+	const sizes = root.querySelector('.cs-sizes:not(.cs-theme)');
 	sizes.replaceChildren(
 		...FONT_SIZES.map(size => {
 			const button = document.createElement('button');

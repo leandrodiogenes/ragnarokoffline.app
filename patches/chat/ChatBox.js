@@ -31,6 +31,7 @@ import createFloatingChatWindow from './FloatingChatWindow.js';
 import logCss from './ChatLogView.css?raw';
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import 'UI/Elements/Elements.js';
 import htmlText from './ChatBox.html?raw';
 import cssText from './ChatBox.css?raw';
@@ -209,7 +210,7 @@ function colorCss() {
 		const own = Boolean(ChatBox.settings?.colors?.[channel.id]);
 		const lt = own ? tag : forLight(tag), lx = own && channel.group === 'chat' ? text : forLight(text);
 		return `.cl-row[data-ch="${channel.id}"]{--tag:${tag};--txt:${text}}`
-			+ `:host-context(html[data-ui-theme="light"]) .cl-row[data-ch="${channel.id}"]{--tag:${lt};--txt:${lx}}`;
+			+ `:host([data-ui-theme="light"]) .cl-row[data-ch="${channel.id}"]{--tag:${lt};--txt:${lx}}`;
 	}).join('\n');
 }
 
@@ -226,6 +227,7 @@ function applyColorStyle(root) {
 
 function applyVars(host) {
 	if (!host) return;
+	UiTheme.chatSurface(host); // tema próprio do chat (Esc → Aparência → Chat, #477)
 	const s = ChatBox.settings;
 	host.style.setProperty('--cb-alpha', String(Math.max(0, Math.min(1, s.opacity))));
 	host.style.setProperty('--cb-idle', String(Math.max(0, Math.min(1, s.idleOpacity))));
