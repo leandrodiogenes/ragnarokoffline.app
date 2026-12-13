@@ -7,6 +7,8 @@ const PERSISTENT = new Set([
     'StatusIcons', 'Announce', 'EntitySignboard', 'EntityRoom', 'PvPCount',
     'PvPTimer', 'PCGoldTimer', 'MemorialDungeon', 'CashShopIcon',
     'MapName', 'JoystickUI',
+    // Contador de quadros: é HUD. Contava como janela e o 1º Esc de cada mapa o removia em vez de abrir o menu (#439).
+    'FPS',
 ]);
 
 function shown(component) {
@@ -16,6 +18,36 @@ function shown(component) {
         host.style.display !== 'none' && style.display !== 'none' &&
         style.visibility !== 'hidden');
 }
+
+// Ativa e sem display:none, mas que o jogador não vê: fora da tela (posição gravada errada), tamanho zero ou transparente.
+// Antes ela ganhava o Esc e o menu só abria no Esc seguinte. O host de alguns componentes mede 0x0 e o desenho fica nos
+// filhos do shadow root: conta a maior área entre o host e os filhos diretos.
+function onScreen(host) {
+    if (!host?.isConnected) return false;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const boxes = [host.getBoundingClientRect(), ...[...(host.shadowRoot?.children || [])].map(el => el.getBoundingClientRect?.()).filter(Boolean)];
+    const seen = boxes.some(r => r.width >= 4 && r.height >= 4 && r.right > 0 && r.bottom > 0 && r.left < vw && r.top < vh);
+    if (!seen) return false;
+    for (let el = host; el && el !== document.documentElement; el = el.parentElement) {
+        if (Number(getComputedStyle(el).opacity) === 0) return false;
+    }
+    return true;
+}
+
+// Diagnóstico (#439): os últimos Esc em localStorage.EscDiag e em globalThis.__escDiag(). Cada linha diz o que fechou ou pulou.
+function describe(entry) {
+    const host = entry.host, r = host?.getBoundingClientRect?.();
+    const name = entry.component?.name || (host?.dataset?.plugin ? `plugin:${host.dataset.plugin}/${host.dataset.window}` : 'camada');
+    return { name, rect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null };
+}
+function remember(action, entry, extra = {}) {
+    try {
+        const list = JSON.parse(localStorage.getItem('EscDiag') || '[]');
+        list.push({ t: new Date().toISOString(), action, ...(entry ? describe(entry) : {}), ...extra });
+        localStorage.setItem('EscDiag', JSON.stringify(list.slice(-30)));
+    } catch { /* sem localStorage */ }
+}
+globalThis.__escDiag = () => JSON.parse(localStorage.getItem('EscDiag') || '[]');
 
 function isWindow(component) {
     if (!shown(component) || component.name === 'Escape') return false;
@@ -56,8 +88,24 @@ export function createEscapeRouter({ components, pluginWindows, popup, focused }
         for (const win of pluginWindows()) {
             if (win.isOpen()) list.push({ host: win.host, priority: 0, close: event => win.close(event) });
         }
-        return list.sort(order);
+        // Quem o jogador não vê sai da disputa, com registro no diagnóstico (uma vez por janela e posição).
+        const visible = list.filter(entry => {
+            if (onScreen(entry.host)) return true;
+            const d = describe(entry), key = `${d.name}@${d.rect}`;
+            if (!skipped.has(key)) {
+                skipped.add(key);
+                remember('pulou (não aparece na tela)', entry);
+                console.warn('[EscapeRouter] Esc ignorou uma janela que não aparece na tela:', d);
+                // Aviso na tela com o nome (#439): é por ele que se acha quem deixou a janela aberta sem aparecer.
+                import('UI/Components/CacadasWindow/CacadasShared.js')
+                    .then(m => m.screenToast?.({ icon: '⎋', title: 'Esc ignorou uma janela invisível', text: `${d.name}${d.rect ? ` · ${d.rect.join(', ')}` : ''}` }))
+                    .catch(() => {});
+            }
+            return false;
+        });
+        return visible.sort(order);
     };
+    const skipped = new Set();
 
     function onEscape(event) {
         if (event.key !== 'Escape' || event.isComposing) return;
@@ -85,8 +133,8 @@ export function createEscapeRouter({ components, pluginWindows, popup, focused }
                 return;
             }
             const top = candidates()[0];
-            if (top) top.close(event);
-            else menu.onKeyDown(event);
+            if (top) { remember('fechou', top); top.close(event); }
+            else { remember(shown(menu) ? 'fechou o menu' : 'abriu o menu'); menu.onKeyDown(event); }
         } catch (error) {
             console.error('[EscapeRouter] Could not close the active window', error);
         }
