@@ -108,8 +108,16 @@ function iconOf(id) {
 	const file = SkillInfo[id]?.Name;
 	if (!file) { icons.set(id, null); return null; }
 	icons.set(id, 'loading');
-	Client.loadFile(`${DB.INTERFACE_PATH}item/${file}.bmp`, url => { icons.set(id, typeof url === 'string' ? url : null); tip.redraw(id); }, () => icons.set(id, null));
-	return null;
+	// Arquivo já na memória: o loadFile chama o retorno na hora, ainda dentro deste render (o tooltip nem está visível,
+	// então o redraw não pega). Por isso devolve o que ficou no cache e só redesenha quando o retorno chega depois.
+	let sync = true;
+	Client.loadFile(`${DB.INTERFACE_PATH}item/${file}.bmp`, url => {
+		icons.set(id, typeof url === 'string' ? url : null);
+		if (!sync) requestAnimationFrame(() => tip.redraw(id));
+	}, () => icons.set(id, null));
+	sync = false;
+	const now = icons.get(id);
+	return now === 'loading' ? null : now;
 }
 /** Nível que o personagem tem (0 = não aprendeu), pela janela de habilidades do jogo. */
 function levelOf(id) {
