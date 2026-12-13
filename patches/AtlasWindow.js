@@ -50,6 +50,7 @@ const quick = new GUIComponent('AtlasRapido', `
 input{width:100%;border:0;border-bottom:1px solid var(--ui-line);background:var(--ui-panel);color:var(--ui-tx);padding:12px 14px;font:calc(var(--ui-fs) + 3px) var(--ui-font);outline:0}
 .opts{max-height:360px;overflow:auto;padding:4px 0}
 .opt{display:flex;align-items:center;gap:9px;padding:5px 12px;cursor:pointer}.opt.on,.opt:hover{background:var(--ui-sel)}
+.opt.on:hover { filter: var(--ui-hov-f); }
 .pic{width:34px;height:34px;flex:none;border-radius:4px;overflow:hidden;background:var(--ui-panel);border:1px solid var(--ui-line)}.pic img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
 .opt b{display:block;font-size:var(--ui-fs)}.opt small{color:var(--ui-tx-2)}.opt .r{margin-left:auto;color:var(--ui-tx-2);white-space:nowrap}
 .foot{padding:6px 12px;font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-3);border-top:1px solid var(--ui-line);display:flex;gap:14px}

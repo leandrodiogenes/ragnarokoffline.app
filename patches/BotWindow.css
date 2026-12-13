@@ -37,6 +37,7 @@
 #BotWindow .bw-nav button small { font-size: calc(var(--ui-fs) - 3px); color: var(--ui-tx-2); }
 #BotWindow .bw-nav button:hover { border-color: var(--ui-ac); }
 #BotWindow .bw-nav button.on { background: linear-gradient(var(--ui-sel), var(--ui-sel)) var(--ui-card); border-color: var(--ui-ac); }
+#BotWindow .bw-nav button.on:hover { filter: var(--ui-hov-f); }
 #BotWindow .bw-nav button.on small { color: var(--ui-tx); }
 #BotWindow .bw-nav button.soon b::after { content: ' · em breve'; font: calc(var(--ui-fs) - 3px) var(--ui-font); color: var(--ui-tx-3); }
 #BotWindow .bw-nav button.on.soon b::after { color: var(--ui-tx); }
@@ -90,6 +91,7 @@
 }
 #BotWindow .bw-modes button:hover { border-color: var(--ui-ac); }
 #BotWindow .bw-modes button.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
+#BotWindow .bw-modes button.on:hover { filter: var(--ui-hov-f); }
 #BotWindow .bw-sub { margin: 12px 0 4px !important; font-size: calc(var(--ui-fs) - 1px) !important; }
 #BotWindow .bw-sk-list, #BotWindow .bw-sk-learn { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
 #BotWindow .bw-sk-learn { flex-direction: row; flex-wrap: wrap; }
@@ -118,6 +120,7 @@
 #BotWindow .bw-ico:hover:not(:disabled) { border-color: var(--ui-ac); }
 #BotWindow .bw-ico:disabled { opacity: .35; cursor: default; }
 #BotWindow .bw-ico.on { border-color: var(--ui-ac); color: var(--ui-ac); }
+#BotWindow .bw-ico.on:hover { filter: var(--ui-hov-f); }
 #BotWindow .bw-sk .bw-switch i { width: 34px; height: 18px; }
 #BotWindow .bw-sk .bw-switch i::after { width: 14px; height: 14px; }
 #BotWindow .bw-sk .bw-switch input:checked + i::after { left: 18px; }
@@ -183,12 +186,14 @@
 }
 #BotWindow .bw-posture:hover { border-color: var(--ui-ac); }
 #BotWindow .bw-posture.on { border-color: var(--ui-ac); background: var(--ui-sel); }
+#BotWindow .bw-posture.on:hover { filter: var(--ui-hov-f); }
 #BotWindow .bw-posture i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ui-line-2); flex: none; }
 #BotWindow .bw-posture.on i { border-color: var(--ui-ac); background: radial-gradient(var(--ui-info) 40%, transparent 45%); }
 #BotWindow .bw-posture b { display: block; font: bold calc(var(--ui-fs) - 1px) var(--ui-font); color: var(--ui-tx); }
 #BotWindow .bw-posture small { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #BotWindow .bw-item:hover { border-color: var(--ui-ac); }
 #BotWindow .bw-item.on { border-color: var(--ui-ac); background: var(--ui-tile); }
+#BotWindow .bw-item.on:hover { filter: var(--ui-hov-f); }
 #BotWindow .bw-item img { width: 24px; height: 24px; }
 #BotWindow .bw-item em {
 	font-style: normal; min-width: 18px; height: 18px; border-radius: 9px; background: var(--ui-ac); color: var(--ui-on-ac);

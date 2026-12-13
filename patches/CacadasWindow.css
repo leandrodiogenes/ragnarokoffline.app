@@ -22,7 +22,7 @@
 	cursor: pointer; width: 26px; height: 26px; padding: 0; border-radius: 6px;
 	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-gold); font-size: calc(var(--ui-fs) + 1px);
 }
-#CacadasWindow .cw-refresh:hover { background: var(--ui-field); }
+#CacadasWindow .cw-refresh:hover { filter: var(--ui-hov-f); background: var(--ui-field); }
 
 /* ---- Colunas ---- */
 #CacadasWindow .cw-columns { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; padding: 4px 14px 8px; height: 610px; }
@@ -36,6 +36,7 @@
 }
 #CacadasWindow .cw-card:hover { background: var(--ui-field); border-color: var(--ui-line-2); }
 #CacadasWindow .cw-card.selected { border-color: var(--ui-ac); background: var(--ui-field); box-shadow: inset 3px 0 0 var(--ui-ac); }
+#CacadasWindow .cw-card.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-card.ready { border-color: var(--ui-line-2); }
 #CacadasWindow .cw-card.ready.selected { box-shadow: inset 3px 0 0 var(--ui-ok); }
 #CacadasWindow .cw-card-map {
@@ -106,6 +107,7 @@
 }
 #CacadasWindow .cw-obj:hover { border-color: var(--ui-line-2); }
 #CacadasWindow .cw-obj.selected { border-color: var(--ui-ac); }
+#CacadasWindow .cw-obj.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-obj-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #CacadasWindow .cw-obj-count { text-align: right; color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasWindow .cw-req { margin-top: 8px; padding: 6px 8px; border-radius: 5px; background: var(--ui-tile); border: 1px solid var(--ui-line-2); color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px); }
@@ -128,9 +130,9 @@
 }
 #CacadasWindow .cw-btn:hover { background: var(--ui-tile-h); }
 #CacadasWindow .cw-btn.primary { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); text-shadow: none; }
-#CacadasWindow .cw-btn.primary:hover { background: var(--ui-ac); }
+#CacadasWindow .cw-btn.primary:hover { filter: var(--ui-hov-f); background: var(--ui-ac); }
 #CacadasWindow .cw-btn.go { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); margin-right: auto; }
-#CacadasWindow .cw-btn.go:hover { background: var(--ui-info); }
+#CacadasWindow .cw-btn.go:hover { filter: var(--ui-hov-f); } /* era --ui-info: no claro é o mesmo azul do --ui-ac */
 #CacadasWindow .cw-btn.danger { background: var(--ui-btn-bg); border-color: var(--ui-bad); color: var(--ui-tx); }
 #CacadasWindow .cw-btn.danger:hover { background: var(--ui-sel); }
 #CacadasWindow .cw-btn:disabled { opacity: .45; cursor: default; filter: grayscale(.5); }
@@ -150,6 +152,7 @@
 	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 2px) var(--ui-font);
 }
 #CacadasWindow .cw-track.on { color: var(--ui-ac); border-color: var(--ui-ac); background: var(--ui-field); }
+#CacadasWindow .cw-track.on:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-chal {
 	flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
 	background: var(--ui-field); border: 1px solid var(--ui-bad); color: var(--ui-bad); font-size: calc(var(--ui-fs) - 1px);
@@ -159,6 +162,7 @@
 #CacadasWindow .cw-reward.buff .cw-reward-name { color: var(--ui-tx); }
 #CacadasWindow .cw-buff-icon { color: var(--ui-info); }
 #CacadasWindow .cw-btn.danger.armed { background: var(--ui-bad); border-color: var(--ui-bad); color: #fff; }
+#CacadasWindow .cw-btn.danger.armed:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-admin {
 	cursor: pointer; height: 26px; padding: 0 10px; border-radius: 6px;
 	border: 1px solid var(--ui-line-2); background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 2px) var(--ui-font);
@@ -215,6 +219,7 @@
 #CacadasWindow .cw-map-mob { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--ui-field); border: 1px solid var(--ui-line); border-radius: 5px; color: var(--ui-tx); font: inherit; text-align: left; cursor: pointer; }
 #CacadasWindow .cw-map-mob:hover { border-color: var(--ui-ac); background: var(--ui-field); }
 #CacadasWindow .cw-map-mob.selected { border-color: var(--ui-ac); background: var(--ui-tile); }
+#CacadasWindow .cw-map-mob.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-map-mob .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #CacadasWindow .cw-map-mob .cw-lv { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasWindow .cw-map-mob .cw-obj-count { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
@@ -278,6 +283,7 @@
 }
 #CacadasWindow .cw-mvp-map:hover { border-color: var(--ui-ac); background: var(--ui-field); }
 #CacadasWindow .cw-mvp-map.selected { border-color: var(--ui-ac); background: var(--ui-field); box-shadow: inset 3px 0 0 var(--ui-ac); }
+#CacadasWindow .cw-mvp-map.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-mvp-map .cw-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #CacadasWindow .cw-mvp-map .cw-obj-count { color: var(--ui-trait); font-size: calc(var(--ui-fs) - 2px); font-weight: bold; }
 #CacadasWindow .cw-mvp-map-mini { flex: none; width: 34px; height: 34px; border-radius: 4px; overflow: hidden; background: var(--ui-well); border: 1px solid var(--ui-line); }
@@ -311,6 +317,7 @@
 #CacadasWindow .cw-star { flex: none; width: 20px; text-align: center; font-size: calc(var(--ui-fs) + 3px); line-height: 20px; color: var(--ui-tx-3); cursor: pointer; }
 #CacadasWindow .cw-star:hover { color: var(--ui-ac); transform: scale(1.15); }
 #CacadasWindow .cw-star.on { color: var(--ui-ac); text-shadow: 0 0 6px color-mix(in srgb, var(--ui-ac) 53%, transparent); }
+#CacadasWindow .cw-star.on:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-detail-title .cw-star { display: inline-block; margin-right: 4px; font-size: calc(var(--ui-fs) + 2px); }
 #CacadasWindow .cw-card.mvp-row.fav { border-color: var(--ui-line-2); background: var(--ui-tile); }
 #CacadasWindow .cw-section.fav { border-top-color: var(--ui-line-2); }
@@ -358,6 +365,7 @@
 }
 #CacadasWindow .cw-q:hover { opacity: 1; border-color: var(--ui-ac); }
 #CacadasWindow .cw-q.on { opacity: 1; background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); font-weight: bold; }
+#CacadasWindow .cw-q.on:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-mvph-max { width: 52px; height: 24px; margin: 0 2px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: 5px; text-align: center; }
 
 /* Caçadas agrupadas por mapa (2+ no mesmo mapa) */
@@ -374,9 +382,10 @@
 #CacadasWindow .cw-seg { display: inline-flex; align-self: flex-start; flex: none; border: 1px solid var(--ui-line); border-radius: 7px; overflow: hidden; }
 #CacadasWindow .cw-seg-b { display: flex; align-items: baseline; gap: 6px; padding: 6px 14px; border: 0; background: var(--ui-field); color: var(--ui-tx); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; }
 #CacadasWindow .cw-seg-b + .cw-seg-b { border-left: 1px solid var(--ui-line); }
-#CacadasWindow .cw-seg-b:hover { background: var(--ui-field); }
+#CacadasWindow .cw-seg-b:hover { filter: var(--ui-hov-f); background: var(--ui-field); }
 #CacadasWindow .cw-seg-b small { font-weight: normal; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasWindow .cw-seg-b.on { background: var(--ui-sel); color: var(--ui-ac); box-shadow: inset 0 -2px 0 var(--ui-ac); }
+#CacadasWindow .cw-seg-b.on:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-seg-b.chefe.on { color: var(--ui-warn); box-shadow: inset 0 -2px 0 var(--ui-warn); }
 #CacadasWindow .cw-boss-filters {
 	position: sticky; top: 0; z-index: 3; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
@@ -386,6 +395,7 @@
 #CacadasWindow .cw-fchip { flex: none; padding: 5px 10px; border-radius: 14px; border: 1px solid var(--ui-line); background: var(--ui-well); color: var(--ui-tx); font: calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer; }
 #CacadasWindow .cw-fchip:hover { background: var(--ui-field); }
 #CacadasWindow .cw-fchip.on { border-color: var(--ui-ac); background: var(--ui-field); color: var(--ui-tx); }
+#CacadasWindow .cw-fchip.on:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-fchip.fav.on { border-color: var(--ui-ac); background: var(--ui-field); color: var(--ui-ac); }
 #CacadasWindow .cw-fchip.card.on { border-color: var(--ui-ac); background: var(--ui-tile); color: var(--ui-ac); }
 #CacadasWindow .cw-boss-sort { flex: none; }
@@ -399,6 +409,7 @@
 }
 #CacadasWindow .cw-boss:hover { background: var(--ui-sel); border-color: var(--ui-line-2); }
 #CacadasWindow .cw-boss.selected { border-color: var(--ui-ac); background: var(--ui-sel); box-shadow: inset 0 0 0 1px var(--ui-ac); }
+#CacadasWindow .cw-boss.selected:hover { filter: var(--ui-hov-f); }
 #CacadasWindow .cw-boss-sprite { width: 84px; height: 76px; }
 #CacadasWindow .cw-boss.dead .cw-boss-sprite { filter: grayscale(1) brightness(.55); }
 #CacadasWindow .cw-boss-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(var(--ui-fs) - 1px); color: var(--ui-tx); }
@@ -437,3 +448,5 @@
 #CacadasWindow .cw-detail-actions.boss .cw-btn { flex: 1 1 auto; white-space: nowrap; margin: 0; }
 #CacadasWindow .cw-detail-actions.boss .cw-btn.go { flex-basis: 100%; }
 #CacadasWindow .cw-fchip.withCard.on { border-color: var(--ui-ac); background: var(--ui-tile); color: var(--ui-ac); }
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+#CacadasWindow .cw-track:hover { border-color: var(--ui-ac-line); filter: var(--ui-hov-f); }

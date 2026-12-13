@@ -72,6 +72,7 @@ $C #NpcMenu .content div[data-index]::before {
 $C #NpcMenu .content div[data-index]:nth-child(n+10)::before { visibility: hidden; }
 $C #NpcMenu .content div:hover { background-color: var(--ui-tile-h) !important; }
 $C #NpcMenu .content div.selected { background-color: var(--ui-sel) !important; border-color: var(--ui-ac-line); box-shadow: inset 3px 0 0 var(--ui-ac); }
+$C #NpcMenu .content div.selected:hover { filter: var(--ui-hov-f); }
 $C #NpcMenu .btn {
 	position: relative !important; bottom: auto !important; right: auto !important;
 	width: auto !important; min-width: 86px; height: calc(var(--ui-h) - 2px) !important;

@@ -196,4 +196,5 @@
 	color: var(--ui-tx-2) !important; box-shadow: none !important; font-weight: 400 !important; }
 #InventoryV3 .tabs .tab.tab.tab:hover { background: color-mix(in srgb, var(--ui-tx) 11%, transparent) !important; color: var(--ui-tx) !important; }
 #InventoryV3 .tabs .tab.tab.tab.selected { background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important; color: var(--ui-tx) !important; font-weight: 600 !important; box-shadow: inset 0 -2px 0 var(--ui-ac) !important; }
+#InventoryV3 .tabs .tab.tab.tab.selected:hover { filter: var(--ui-hov-f); }
 #InventoryV3 .tabs { border-bottom: 1px solid var(--ui-line) !important; }

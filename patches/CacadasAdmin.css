@@ -34,7 +34,7 @@
 #CacadasAdmin .ca-btn:hover { background: var(--ui-tile-h); }
 #CacadasAdmin .ca-btn.tiny { padding: 3px 8px; font-size: calc(var(--ui-fs) - 2px); }
 #CacadasAdmin .ca-btn.primary { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
-#CacadasAdmin .ca-btn.primary:hover { background: var(--ui-ac); }
+#CacadasAdmin .ca-btn.primary:hover { filter: var(--ui-hov-f); background: var(--ui-ac); }
 #CacadasAdmin .ca-btn.danger { background: var(--ui-btn-bg); border-color: var(--ui-bad); color: var(--ui-tx); }
 #CacadasAdmin .ca-btn.danger.armed { background: var(--ui-bad); border-color: var(--ui-bad); color: #fff; }
 #CacadasAdmin .ca-x {
@@ -57,6 +57,7 @@
 }
 #CacadasAdmin .ca-result:hover { border-color: var(--ui-line-2); background: var(--ui-field); }
 #CacadasAdmin .ca-result.selected { border-color: var(--ui-ac); }
+#CacadasAdmin .ca-result.selected:hover { filter: var(--ui-hov-f); }
 #CacadasAdmin .ca-result small { margin-left: auto; color: var(--ui-tx-3); white-space: nowrap; }
 #CacadasAdmin .ca-r-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #CacadasAdmin .ca-result.map .ca-r-name { display: flex; flex-direction: column; }
@@ -87,6 +88,7 @@
 }
 #CacadasAdmin .ca-cat:hover { background: var(--ui-field); border-color: var(--ui-line-2); }
 #CacadasAdmin .ca-cat.selected { border-color: var(--ui-ac); box-shadow: inset 3px 0 0 var(--ui-ac); }
+#CacadasAdmin .ca-cat.selected:hover { filter: var(--ui-hov-f); }
 #CacadasAdmin .ca-cat.draft { border-style: dashed; border-color: var(--ui-line-2); }
 #CacadasAdmin .ca-cat.off { opacity: .55; }
 #CacadasAdmin .ca-cat-body { flex: 1; min-width: 0; }
@@ -171,8 +173,9 @@
 	cursor: pointer; padding: 7px 16px; border-radius: 6px; font: bold calc(var(--ui-fs) - 1px) var(--ui-font);
 	border: 1px solid var(--ui-line); background: var(--ui-field); color: var(--ui-tx);
 }
-#CacadasAdmin .ca-mode:hover { background: var(--ui-field); }
+#CacadasAdmin .ca-mode:hover { filter: var(--ui-hov-f); background: var(--ui-field); }
 #CacadasAdmin .ca-mode.selected { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
+#CacadasAdmin .ca-mode.selected:hover { filter: var(--ui-hov-f); }
 #CacadasAdmin .ca-mode-hint { margin-left: 10px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
 #CacadasAdmin .ca-colwrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #CacadasAdmin[data-mode="catalog"] .for-rules,
@@ -186,6 +189,7 @@
 }
 #CacadasAdmin .ca-band:hover { background: var(--ui-field); border-color: var(--ui-line-2); }
 #CacadasAdmin .ca-band.selected { border-color: var(--ui-ac); box-shadow: inset 3px 0 0 var(--ui-ac); }
+#CacadasAdmin .ca-band.selected:hover { filter: var(--ui-hov-f); }
 #CacadasAdmin .ca-band-title { font-weight: bold; color: var(--ui-tx); }
 #CacadasAdmin .ca-band-icons { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; }
 #CacadasAdmin .ca-band-icons .ca-icon { width: 22px; height: 22px; }
@@ -279,7 +283,7 @@
 #CacadasAdmin .ca-famrow { display: flex; align-items: stretch; gap: 4px; }
 #CacadasAdmin .ca-famrow .ca-band { flex: 1; }
 #CacadasAdmin .ca-famtog { flex: none; width: 22px; cursor: pointer; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-field); color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px); padding: 0; }
-#CacadasAdmin .ca-famtog:hover { background: var(--ui-field); }
+#CacadasAdmin .ca-famtog:hover { filter: var(--ui-hov-f); background: var(--ui-field); }
 #CacadasAdmin .ca-band.wi.cls { margin-left: 26px; width: calc(100% - 26px); padding: 5px 8px; }
 #CacadasAdmin .ca-band.wi.cls .ca-band-title { font-weight: normal; color: var(--ui-tx); }
 #CacadasAdmin .ca-band.wi.all .ca-band-title { color: var(--ui-gold); }

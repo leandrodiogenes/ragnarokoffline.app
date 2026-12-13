@@ -168,6 +168,7 @@
 }
 .cs-chip:hover { border-color: var(--ui-ac); color: var(--ui-tx); }
 .cs-chip.on { border-color: var(--ui-ac); background: var(--ui-field); color: var(--ui-ac); }
+.cs-chip.on:hover { filter: var(--ui-hov-f); }
 
 .cs-hidden { max-height: 120px; overflow-y: auto; }
 .cs-empty { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1.5px); line-height: 1.4; }

@@ -35,6 +35,7 @@ $C #PartyFriends .switchtab.on {
 	z-index: 1; background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important;
 	color: var(--ui-tx) !important; font-weight: 600 !important; box-shadow: 0 1px 0 var(--ui-bg);
 }
+$C #PartyFriends .switchtab.on:hover { filter: var(--ui-hov-f); }
 $C #PartyFriends .switchtab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac); }
 $C #PartyFriends .switchtab ui-image, $C #PartyFriends > .footer > ui-image { display: none !important; }
 $C #PartyFriends .member-count-container { position: static !important; width: auto !important; margin-left: auto; align-self: center; display: flex; align-items: center; gap: 6px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
@@ -53,6 +54,7 @@ $C #PartyFriends .content .node {
 }
 $C #PartyFriends .content .node:hover { background: var(--ui-tile-h) !important; }
 $C #PartyFriends .content .node.selected, $C #PartyFriends .content .node .selection { background: var(--ui-sel) !important; border-color: var(--ui-ac-line); }
+$C #PartyFriends .content .node.selected:hover { filter: var(--ui-hov-f); }
 $C #PartyFriends .content .party.info-v2 .node { width: auto !important; background: var(--ui-tile) !important; border-color: var(--ui-line); margin-bottom: 4px; }
 $C #PartyFriends .content .party .node.leader .name, $C #PartyFriends .content .party .node .crown { color: var(--ui-gold) !important; }
 $C #PartyFriends .content .party :is(.life, .hp) { background-color: var(--ui-well) !important; border: 0 !important; border-radius: 3px; overflow: hidden; }

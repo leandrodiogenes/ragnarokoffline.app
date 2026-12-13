@@ -29,6 +29,7 @@
 }
 #AutoSellWindow .aw-src:hover { background: var(--ui-field); }
 #AutoSellWindow .aw-src.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
+#AutoSellWindow .aw-src.on:hover { filter: var(--ui-hov-f); }
 #AutoSellWindow .aw-src em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 4px; }
 
 #AutoSellWindow .aw-bar { flex: none; display: flex; align-items: center; gap: 10px; }
@@ -44,6 +45,7 @@
 #AutoSellWindow .aw-chip:hover { background: var(--ui-field); }
 #AutoSellWindow .aw-chip em { font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 18px; padding: 1px 5px; border-radius: 8px; background: var(--ui-panel); color: var(--ui-tx-2); text-align: center; }
 #AutoSellWindow .aw-chip.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
+#AutoSellWindow .aw-chip.on:hover { filter: var(--ui-hov-f); }
 
 #AutoSellWindow .aw-batch {
 	flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px;
@@ -58,7 +60,7 @@
 #AutoSellWindow .aw-btn:hover:not(:disabled) { background: var(--ui-sel); }
 #AutoSellWindow .aw-btn:disabled { opacity: .4; cursor: default; }
 #AutoSellWindow .aw-btn.gold { border-color: var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac); }
-#AutoSellWindow .aw-btn.gold:hover:not(:disabled) { background: var(--ui-ac); }
+#AutoSellWindow .aw-btn.gold:hover:not(:disabled) { filter: var(--ui-hov-f); background: var(--ui-ac); }
 #AutoSellWindow .aw-btn.danger { border-color: var(--ui-bad); color: var(--ui-bad); }
 #AutoSellWindow .aw-btn.danger.confirm { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
 #AutoSellWindow .aw-btn.small { height: 22px; padding: 0 8px; font-size: calc(var(--ui-fs) - 2px); }

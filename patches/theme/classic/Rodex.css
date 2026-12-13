@@ -73,6 +73,7 @@ $C #Rodex .navbar .nav-item.active {
 	z-index: 1; background: var(--ui-bg); border-color: var(--ui-line-2) !important; color: var(--ui-tx) !important;
 	font-weight: 600 !important; box-shadow: 0 1px 0 var(--ui-bg);
 }
+$C #Rodex .navbar .nav-item.active:hover { filter: var(--ui-hov-f); }
 $C #Rodex .navbar .nav-item.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac); }
 
 /* lista */

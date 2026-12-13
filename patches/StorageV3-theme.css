@@ -154,6 +154,7 @@
 	color: var(--ui-ac) !important;
 	font-weight: bold !important;
 }
+#Storage .tabs button.selected:hover { filter: var(--ui-hov-f); }
 /* rotulos (os botoes vanilla sao vazios; selected vem de patch JS .selected) */
 #Storage .tabs .item::after   { content: 'Itens' !important; }
 #Storage .tabs .kafra::after  { content: 'Cash' !important; }
@@ -333,6 +334,7 @@
 }
 #Storage .sp-pg:hover { background: var(--ui-bg) !important; }
 #Storage .sp-pg.on { background: var(--ui-panel) !important; border-color: var(--ui-line-2) !important; box-shadow: 0 1px 3px rgba(40, 50, 70, .12) !important; }
+#Storage .sp-pg.on:hover { filter: var(--ui-hov-f); }
 #Storage .sp-n {
 	flex: 0 0 auto !important; width: 22px !important; height: 22px !important; border-radius: 5px !important; box-sizing: border-box !important;
 	display: flex !important; align-items: center !important; justify-content: center !important;

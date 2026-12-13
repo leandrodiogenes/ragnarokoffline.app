@@ -43,7 +43,7 @@ const STYLE = `
 .title span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .close { width: 16px; height: 16px; border: 1px solid var(--ui-ac); border-radius: 3px; background: var(--ui-panel); color: var(--ui-ac);
 	font: bold calc(var(--ui-fs) - 2px)/14px var(--ui-font); text-align: center; cursor: pointer; padding: 0; }
-.close:hover { background: var(--ui-panel); }
+.close:hover { filter: var(--ui-hov-f); background: var(--ui-panel); }
 .body { flex: 1; overflow: auto; position: relative; }
 .grip { position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 `;

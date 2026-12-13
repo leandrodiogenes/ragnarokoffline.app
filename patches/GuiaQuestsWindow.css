@@ -27,3 +27,5 @@ p{margin:0}h3{margin:0;font:bold calc(var(--ui-fs) + 5px)/1.25 var(--ui-font);co
 .gq-skip{padding:9px 10px;border:1px solid var(--ui-line-2);border-radius:6px;background:var(--ui-tile)}.gq-skip p{margin:3px 0 7px}
 .gq-goals{height:100%;padding:14px}.gq-goal{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:10px;padding:12px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}.gq-goal.on{border-color:var(--ui-ac)}.gq-goal b{font-size:calc(var(--ui-fs) + 2px)}.gq-goal .go{min-width:110px}
 .gq-footer{display:flex;align-items:center;gap:18px;min-height:46px;padding:6px 12px;color:var(--ui-tx-2)}.gq-keys button{padding:4px 8px;margin-left:4px}.gq-message{margin-left:auto;text-align:right}.gq-message.error{color:var(--ui-bad)}.gq-message.good{color:var(--ui-ok)}
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+.gq-step:hover,.gq-ep:hover{filter:var(--ui-hov-f)}

@@ -41,6 +41,7 @@
 .aw-wish{flex:none;width:23px;height:23px;padding:0;border:0;background:transparent;color:var(--ui-tx-2);font:calc(var(--ui-fs) + 6px)/21px var(--ui-font);text-align:center}
 .aw-wish:hover{background:var(--ui-tile-h);border:0;color:var(--ui-ac)}
 .aw-wish.on{color:var(--ui-ac)}
+.aw-wish.on:hover { filter: var(--ui-hov-f); }
 .aw-work{display:flex;flex-direction:column;padding:10px;overflow:auto;gap:9px}
 .aw-selection{display:flex;gap:8px;flex-wrap:wrap;min-height:40px}
 .aw-selection-note{width:100%;color:var(--ui-tx-2)}
@@ -96,7 +97,7 @@
 .aw-bank-type{margin-bottom:7px;border:1px solid var(--ui-line-2);border-radius:6px;background:var(--ui-tile)}
 .aw-bank-type-head{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;align-items:center;gap:8px;padding:5px 9px}
 .aw-bank-type-toggle{display:flex;align-items:center;gap:7px;width:100%;min-width:0;padding:4px 0;border:0;background:transparent;text-align:left;overflow-wrap:anywhere}
-.aw-bank-type-toggle:hover{border:0;background:transparent}.aw-bank-type-toggle strong{min-width:0;font-size:var(--ui-fs);overflow-wrap:anywhere}.aw-bank-chevron{width:13px;flex:none;color:var(--ui-gold)}
+.aw-bank-type-toggle:hover{ filter: var(--ui-hov-f);border:0;background:transparent}.aw-bank-type-toggle strong{min-width:0;font-size:var(--ui-fs);overflow-wrap:anywhere}.aw-bank-chevron{width:13px;flex:none;color:var(--ui-gold)}
 .aw-bank-type-count{color:var(--ui-tx-2);white-space:nowrap;font-size:calc(var(--ui-fs) - 2px)}
 .aw-bank-rolls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:6px 9px 9px;border-top:1px solid var(--ui-line-2)}
 .aw-bank-roll{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;background:var(--ui-field);overflow-wrap:anywhere}
@@ -178,3 +179,5 @@
 .aw-row-affix.aw-cmp-eq{border-left-color:var(--ui-line-2)}
 .aw-row-affix.aw-cmp-down{border-left-color:var(--ui-bad)}
 .aw-row-affix.aw-cmp-down .aw-row-affix-name>span:first-child{opacity:.7}
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+.aw-wallet:hover,.aw-admin:hover,.aw-picked:hover{filter:var(--ui-hov-f)}

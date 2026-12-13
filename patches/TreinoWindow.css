@@ -61,6 +61,7 @@
   border-radius:var(--ui-r-md);border:1px solid var(--ui-line);background:var(--ui-tile);min-width:0}
 .slot:hover{background:var(--ui-tile-h)}
 .slot.sel{border-color:var(--ui-ac);background:var(--ui-ac-soft)}
+.slot.sel:hover { filter: var(--ui-hov-f); }
 .slot.dirty{border-style:dashed}
 .slot .mob{grid-row:1 / 4;width:28px;height:28px}
 .slot .nm{font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-tx-2)}

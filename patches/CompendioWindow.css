@@ -14,3 +14,5 @@ table{width:100%;border-collapse:collapse}td{padding:5px 6px;border-top:1px soli
 .cp-link{margin:0;padding:2px 4px;border-color:transparent;background:none;color:var(--ui-tx);font-weight:bold;text-align:left}
 .cp-have{color:var(--ui-ok)}.cp-none{color:var(--ui-tx-2);padding:4px 6px}.cp-empty{padding:30px;text-align:center;color:var(--ui-tx-2)}p{color:var(--ui-tx-2)}
 .cp-footer{display:flex;align-items:center;gap:16px;min-height:44px;padding:6px 12px;color:var(--ui-tx-2)}.cp-keys button{padding:4px 8px;margin-left:4px}.cp-message{margin-left:auto;text-align:right}.cp-message.error{color:var(--ui-bad)}.cp-message.good{color:var(--ui-ok)}
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+.cp-link:hover,.cp-hunt:hover,.cp-claim:hover:enabled{filter:var(--ui-hov-f)}

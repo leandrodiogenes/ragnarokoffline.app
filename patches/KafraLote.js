@@ -54,7 +54,7 @@ const CSS = `
 .kl-bar button:hover:not(:disabled) { background: var(--ui-bg); }
 .kl-bar button:disabled { opacity: .45; }
 .kl-bar button.kl-go { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-weight: bold; }
-.kl-bar button.kl-go:hover:not(:disabled) { background: var(--ui-ac); }
+.kl-bar button.kl-go:hover:not(:disabled) { filter: var(--ui-hov-f); background: var(--ui-ac); }
 .kl-bar button.kl-go.confirm { background: var(--ui-ac-soft); border-color: var(--ui-ac-line); color: var(--ui-zeny); }
 .kl-bar .kl-msg { flex: 1 1 100%; color: var(--ui-ac); }
 .kl-bar .kl-msg:empty { display: none; }

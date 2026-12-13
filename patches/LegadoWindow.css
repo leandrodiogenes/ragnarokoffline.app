@@ -32,3 +32,5 @@
 .lg-rank{display:inline-block;width:20px;border-radius:4px;background:color-mix(in srgb,var(--k) 75%,var(--ui-panel));color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 1px)/18px var(--ui-font);text-align:center}
 .lg-gain .now td{background:color-mix(in srgb,var(--k) 32%,var(--ui-panel));color:var(--ui-tx);font-weight:bold}.lg-gain .now .lg-rank,.lg-gain .r5 .lg-rank{background:var(--k)}.lg-gain .next td{background:color-mix(in srgb,var(--k) 18%,var(--ui-panel));color:var(--k)}.lg-gain .past td{color:color-mix(in srgb,var(--k) 58%,var(--ui-on-ac))}
 .lg-gain .r5 td{background:var(--ui-field);color:var(--ui-warn);font-weight:bold;text-shadow:0 0 6px color-mix(in srgb, var(--ui-warn) 53%, transparent)}.lg-gain .r5 .lg-rank{color:var(--ui-on-ac);text-shadow:none;box-shadow:0 0 8px var(--ui-warn)}.lg-gain .r5.now td{background:var(--ui-ac);color:var(--ui-on-ac)}
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+.lg-art:hover{filter:var(--ui-hov-f)}

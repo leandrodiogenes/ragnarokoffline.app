@@ -48,6 +48,7 @@
 #AutoStoreWindow .st-cat em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 5px; }
 #AutoStoreWindow .st-cat:hover { background: var(--ui-field); }
 #AutoStoreWindow .st-cat.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
+#AutoStoreWindow .st-cat.on:hover { filter: var(--ui-hov-f); }
 #AutoStoreWindow .st-cat.none:not(.on) { opacity: .45; }
 #AutoStoreWindow .st-storpick { display: flex; align-items: center; gap: 6px; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); white-space: nowrap; }
 #AutoStoreWindow .st-storpick select{

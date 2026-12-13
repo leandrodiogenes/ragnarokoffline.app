@@ -43,3 +43,5 @@ td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .be-wide td small{display:block;color:var(--ui-tx-2)}.be-mastery{display:flex;align-items:center;gap:12px;margin:8px 0;color:var(--ui-tx)}
 td small.be-have,td small.be-dead{display:inline;margin-right:4px}.be-dead{color:var(--ui-bad)!important}td small.be-have{color:var(--ui-ok)}
 .be-solo{flex:none;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:bold}
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+.be-claim:hover:enabled{filter:var(--ui-hov-f)}

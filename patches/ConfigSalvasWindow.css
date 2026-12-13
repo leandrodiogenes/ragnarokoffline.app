@@ -7,7 +7,7 @@
 #ConfigSalvasWindow button:not(.cs-title button){ height: calc(var(--ui-h) - 6px); padding: 0 9px; }
 
 #ConfigSalvasWindow button.main { border-color: var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac); }
-#ConfigSalvasWindow button.main:hover { background: var(--ui-ac); }
+#ConfigSalvasWindow button.main:hover { filter: var(--ui-hov-f); background: var(--ui-ac); }
 #ConfigSalvasWindow input[type=text]{ height: calc(var(--ui-h) - 6px); box-sizing: border-box; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md); background: var(--ui-panel); color: var(--ui-tx); font: inherit; user-select: text; }
 .cs-fresh { display: flex; align-items: center; gap: 10px; margin: 8px 10px 0; padding: 8px 10px; border: 1px solid var(--ui-ac-line); border-radius: 4px; background: var(--ui-bg); line-height: 1.45; }
 .cs-fresh span { flex: 1; }

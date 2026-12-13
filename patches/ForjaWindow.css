@@ -15,6 +15,7 @@
 .fj-row{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:4px 10px;text-align:left;background:none;border:0;border-top:1px solid var(--ui-line);border-radius:0}
 .fj-row:first-child{border-top:0}
 button.fj-row:hover:enabled{background:var(--ui-tile)}button.fj-row.on{background:var(--ui-sel)}
+button.fj-row.on:hover { filter: var(--ui-hov-f); }
 .fj-name{flex:1;min-width:0;overflow-wrap:anywhere}
 .fj-name small{display:block;color:var(--ui-tx-2);margin-top:2px}.warn{color:var(--ui-warn)!important}.bad{color:var(--ui-bad)!important}
 .fj-right h3{margin:0 0 12px;font:bold calc(var(--ui-fs) + 2px) var(--ui-font);color:var(--ui-tx);display:flex;gap:10px;align-items:center}

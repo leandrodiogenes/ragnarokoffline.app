@@ -36,6 +36,7 @@ export default function init(_parameters, api) {
       .wm {height:100%; min-height:250px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:12px; background:var(--ui-panel); color:var(--ui-tx); font:calc(var(--ui-fs) + 1px)/1.4 var(--ui-font)}
       .wm * {box-sizing:border-box} .wm input,.wm select,.wm button {font:inherit;color:inherit}
       .wm select,.wm button {border:1px solid var(--ui-line-2);border-radius:4px;background:var(--ui-field);padding:5px 8px}
+      .wm button:hover:not(:disabled) {filter:var(--ui-hov-f)}
       .wm .bar>.ui-search {flex:1;min-width:100px} .wm button {cursor:pointer}
       .wm button:disabled {opacity:.5;cursor:default} .wm button.primary {background:var(--ui-ac);color:var(--ui-on-ac)}
       .wm .bar,.wm footer {display:flex;align-items:center;gap:6px;flex-wrap:wrap}

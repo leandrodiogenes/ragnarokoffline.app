@@ -16,6 +16,7 @@
 .ct-row{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:4px 10px;text-align:left;background:none;border:0;border-top:1px solid var(--ui-line);border-radius:0}
 .ct-row:first-child{border-top:0}
 button.ct-row:hover:enabled{background:var(--ui-tile)}button.ct-row.on{background:var(--ui-sel)}
+button.ct-row.on:hover { filter: var(--ui-hov-f); }
 .ct-name{flex:1;min-width:0;overflow-wrap:anywhere}
 .ct-name small{display:block;color:var(--ui-tx-2);margin-top:2px}.ct-name small.warn{color:var(--ui-warn)}
 .ct-row button{flex:none;padding:4px 8px}

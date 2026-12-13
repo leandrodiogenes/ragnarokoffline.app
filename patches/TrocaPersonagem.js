@@ -606,6 +606,7 @@ const CSS = `
 .ch{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;padding:8px 8px 10px;border-radius:11px;border:1px solid var(--line);background:var(--tile);cursor:pointer;min-width:0}
 .ch:hover{background:var(--tile-h);border-color:var(--line2)}
 .ch.sel{border-color:var(--ac);background:var(--ac2);box-shadow:0 0 0 1px var(--ac) inset}
+.ch.sel:hover { filter: var(--ui-hov-f); }
 .por{position:relative;width:100%;height:164px;border-radius:8px;margin-bottom:6px;background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-info) 22%,transparent),transparent 72%),var(--ui-field)}
 .por canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .ch.cur .por::after{content:"";position:absolute;left:8px;top:8px;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 8px var(--ok)}

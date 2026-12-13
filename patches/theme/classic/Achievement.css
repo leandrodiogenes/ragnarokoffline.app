@@ -28,6 +28,7 @@ $C .sidebar :is(.major-tab, .minor-tab) {
 }
 $C .sidebar :is(.major-tab, .minor-tab):hover { background: var(--ui-tile-h) !important; color: var(--ui-tx) !important; }
 $C .sidebar :is(.major-tab, .minor-tab).active { background: var(--ui-sel) !important; color: var(--ui-tx) !important; font-weight: 600; box-shadow: inset 3px 0 0 var(--ui-ac); }
+.minor-tab).active:hover { filter: var(--ui-hov-f); }
 $C .sidebar .minor-tab { font-size: calc(var(--ui-fs) - 1px); }
 
 /* resumo e listas: cartões */
@@ -42,6 +43,7 @@ $C .ach-item, $C .ach-item-overview {
 }
 $C .ach-item:hover { background: var(--ui-tile-h) !important; }
 $C .ach-item.selected { background: var(--ui-sel) !important; border-color: var(--ui-ac-line) !important; }
+$C .ach-item.selected:hover { filter: var(--ui-hov-f); }
 $C .ach-item .title { color: var(--ui-tx) !important; font-weight: 600; text-shadow: none !important; }
 $C .ach-item .desc { color: var(--ui-tx-2) !important; }
 $C .ach-item :is(.reward-pts) { color: var(--ui-ac) !important; font-weight: 700; }

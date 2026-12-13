@@ -36,6 +36,7 @@
 	background: var(--ui-panel); color: var(--ui-tx-2); text-align: center;
 }
 #LojaWindow .lw-chip.on { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
+#LojaWindow .lw-chip.on:hover { filter: var(--ui-hov-f); }
 #LojaWindow .lw-chip.on em { background: var(--ui-tile); color: var(--ui-ac); }
 #LojaWindow .lw-chip.has { border-color: var(--ui-line-2); }
 #LojaWindow .lw-chip.has::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-ac); margin-right: 2px; }
@@ -84,6 +85,7 @@
 #LojaWindow .lw-shead + .lw-row { border-top: none; }
 #LojaWindow .lw-row:hover { background: var(--ui-field); }
 #LojaWindow .lw-row.sel { background: var(--ui-tile); border-left-color: var(--ui-ac); }
+#LojaWindow .lw-row.sel:hover { filter: var(--ui-hov-f); }
 #LojaWindow .lw-row.flash { animation: lw-flash .8s ease-out; }
 @keyframes lw-flash { from { background: var(--ui-field); } }
 
@@ -150,7 +152,7 @@
 	border: 1px solid var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac);
 	font: bold calc(var(--ui-fs) + 1px) var(--ui-font);
 }
-#LojaWindow .lw-go:hover:not(:disabled) { background: var(--ui-ac); }
+#LojaWindow .lw-go:hover:not(:disabled) { filter: var(--ui-hov-f); background: var(--ui-ac); }
 #LojaWindow .lw-go:disabled { border-color: var(--ui-line); background: var(--ui-field); color: var(--ui-tx-3); cursor: default; }
 #LojaWindow .lw-go.confirm { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-size: calc(var(--ui-fs) - 1.5px); }
 

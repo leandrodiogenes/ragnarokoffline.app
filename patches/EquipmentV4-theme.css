@@ -68,6 +68,7 @@
 	color: var(--ui-ac) !important;
 	font-weight: bold !important;
 }
+#EquipmentV4 .tab a.selected:hover { filter: var(--ui-hov-f); }
 
 /* ── Painel / conteudo ── */
 #EquipmentV4 .panel {

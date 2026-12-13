@@ -27,6 +27,7 @@ $C #Guild .tabs button.active {
 	z-index: 1; background: var(--ui-bg) !important; border-color: var(--ui-line-2) !important;
 	color: var(--ui-tx) !important; font-weight: 600 !important; box-shadow: 0 1px 0 var(--ui-bg);
 }
+$C #Guild .tabs button.active:hover { filter: var(--ui-hov-f); }
 $C #Guild .tabs button.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac); }
 $C #Guild .tabs button.denied { opacity: .45; }
 $C #Guild .tabs button :is(ui-text, *) { color: inherit !important; }

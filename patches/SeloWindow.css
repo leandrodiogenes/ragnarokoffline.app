@@ -69,3 +69,5 @@
 .sw-admin-error{min-height:18px;margin-top:8px;color:var(--ui-bad)}
 .sw-admin-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 15px;border-top:1px solid var(--ui-line-2)}
 .sw-admin-save,.sw-help-done{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+.sw-admin:hover{filter:var(--ui-hov-f)}

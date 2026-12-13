@@ -29,3 +29,5 @@ td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .ar-empty{grid-column:1/-1;padding:26px;text-align:center;color:var(--ui-tx-2)}
 .ar-footer{display:flex;align-items:center;gap:16px;min-height:44px;padding:6px 12px;color:var(--ui-tx-2)}.ar-keys button{padding:4px 8px;margin-left:4px}.ar-message{margin-left:auto;text-align:right}.ar-message.error{color:var(--ui-bad)}.ar-message.good{color:var(--ui-ok)}
 .ar-over{position:absolute;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;background:var(--ui-scrim)}.ar-box{width:540px;max-height:92%;overflow:auto;background:var(--ui-bg);border:1px solid var(--ui-line-2);border-radius:8px;padding:16px 18px;line-height:1.5}.ar-box h3{margin:0 0 8px;font:bold calc(var(--ui-fs) + 5px) var(--ui-font)}.ar-box p{margin:0 0 10px}
+/* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
+.ar-card:hover,.ar-claim:hover:enabled{filter:var(--ui-hov-f)}

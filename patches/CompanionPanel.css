@@ -216,6 +216,7 @@
 
 #CompanionPanel button:hover { background: #fbf6e8; }
 #CompanionPanel button.on { background: #dfe9cf; font-weight: bold; }
+#CompanionPanel button.on:hover { filter: var(--ui-hov-f); }
 #CompanionPanel button.wide { flex: 1 1 0; padding: 4px 0; }
 
 #CompanionPanel .grid {
