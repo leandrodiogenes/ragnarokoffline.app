@@ -70,7 +70,7 @@ kbd{font:calc(var(--ui-fs) - 3px) var(--ui-font);padding:0 4px;border:1px solid 
 .icons i{position:absolute;left:-2px;top:-5px;padding:0 3px;border-radius:6px;font:bold calc(var(--ui-fs) - 4.5px)/11px var(--ui-font);font-style:normal;background:var(--ui-ac);color:var(--ui-on-ac);border:1px solid var(--ui-line)}
 .icons i.ok{background:var(--ui-ac);color:var(--ui-on-ac)}
 .pin [data-tip-mob]:hover,.pin [data-tip-map]:hover,.pin [data-tip-item]:hover{background:var(--ui-tile-h);border-radius:3px}
-.hc.pin{pointer-events:auto;border-color:var(--ui-line-2);box-shadow:0 0 0 1px #8a9ec6,0 10px 28px #000d;padding-top:0;max-height:calc(100vh - 8px);overflow:auto}
+.hc.pin{pointer-events:auto;border-color:var(--ui-line-2);box-shadow:0 0 0 1px var(--ui-ac-line),0 10px 28px #000d;padding-top:0;max-height:calc(100vh - 8px);overflow:auto}
 .pbar{display:flex;align-items:center;gap:6px;margin:0 -10px 6px;padding:3px 6px;background:var(--ui-field);border-bottom:1px solid var(--ui-line-2);border-radius:6px 6px 0 0;font-size:calc(var(--ui-fs) - 2.5px);color:var(--ui-tx-2);cursor:move;touch-action:none;position:sticky;top:0;z-index:1}
 .pbar b{flex:1;font-weight:normal}.pbar button{font:bold calc(var(--ui-fs) - 2px) var(--ui-font);color:var(--ui-tx);background:var(--ui-btn-bg);border:1px solid var(--ui-line-2);border-radius:4px;padding:1px 7px;cursor:pointer}
 .pbar button:hover{background:var(--ui-sel)}

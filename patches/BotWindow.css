@@ -259,8 +259,8 @@
 	background: var(--ui-tile); border: 1px solid var(--ui-line);
 }
 #BotWindow .bw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ui-tile-h); flex: none; }
-#BotWindow .bw-dot.on { background: var(--ui-ok); box-shadow: 0 0 6px #5fe07a; }
-#BotWindow .bw-dot.paused { background: var(--ui-ac); box-shadow: 0 0 6px #e2c46c; }
+#BotWindow .bw-dot.on { background: var(--ui-ok); box-shadow: 0 0 6px var(--ui-ok); }
+#BotWindow .bw-dot.paused { background: var(--ui-ac); box-shadow: 0 0 6px var(--ui-ac); }
 #BotWindow .bw-live-text { color: var(--ui-tx); }
 #BotWindow .bw-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px; }
 #BotWindow .bw-msg { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }

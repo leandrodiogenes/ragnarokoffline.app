@@ -87,8 +87,8 @@
 #AutoSellWindow .aw-shead + .aw-row { border-top: none; }
 #AutoSellWindow .aw-row:hover { background: var(--ui-field); }
 #AutoSellWindow .aw-row.sub { padding-left: 28px; }
-#AutoSellWindow .aw-row.hasrule { box-shadow: inset 3px 0 0 #6e9b5a; }
-#AutoSellWindow .aw-row.prot { box-shadow: inset 3px 0 0 #4b4a46; }
+#AutoSellWindow .aw-row.hasrule { box-shadow: inset 3px 0 0 var(--ui-ok); }
+#AutoSellWindow .aw-row.prot { box-shadow: inset 3px 0 0 var(--ui-tx-3); }
 #AutoSellWindow .aw-sel { display: flex; justify-content: center; }
 #AutoSellWindow .aw-sel input { accent-color: var(--ui-ac); cursor: pointer; }
 #AutoSellWindow .aw-icon {

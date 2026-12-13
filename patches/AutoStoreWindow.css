@@ -61,7 +61,7 @@
 #AutoStoreWindow .st-list .aw-row.pick { grid-template-columns: 24px 36px minmax(0, 1fr) auto; cursor: pointer; }
 #AutoStoreWindow .st-pickbox { display: flex; align-items: center; justify-content: center; }
 #AutoStoreWindow .st-pickbox input { width: 17px; height: 17px; margin: 0; accent-color: var(--ui-ac); pointer-events: none; }
-#AutoStoreWindow .st-list .aw-row.pick.on { background: var(--ui-tile); box-shadow: inset 3px 0 #c9a35a; }
+#AutoStoreWindow .st-list .aw-row.pick.on { background: var(--ui-tile); box-shadow: inset 3px 0 var(--ui-ac); }
 #AutoStoreWindow .st-batch { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
 #AutoStoreWindow .st-batch .st-b-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #AutoStoreWindow .st-batch b { color: var(--ui-gold); }

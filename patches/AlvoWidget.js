@@ -19,7 +19,7 @@ const start = () => ({ top: { x: 0, y: 16 }, bottom: { x: 0, y: 120 } });
 const css = `:host{width:${WIDTH}px;height:${HEIGHT}px;pointer-events:none}
 #AlvoWidget{width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:8px 14px 8px 8px;background:color-mix(in srgb,var(--ui-bg) 92%,transparent);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:0 4px 14px #0008;transition:opacity .2s;font-family:var(--ui-font)}
 #AlvoWidget.off{opacity:0}
-#AlvoWidget.mvp{border-color:var(--ui-warn);box-shadow:0 0 0 1px #e0b04a66,0 4px 14px #0008}
+#AlvoWidget.mvp{border-color:var(--ui-warn);box-shadow:0 0 0 1px color-mix(in srgb, var(--ui-warn) 40%, transparent),0 4px 14px #0008}
 .art{flex:none;box-sizing:border-box;width:60px;height:60px;border-radius:6px;background:var(--ui-panel);border:1px solid var(--ui-line)}
 .info{flex:1;min-width:0}
 .top{display:flex;align-items:center;gap:7px;margin-bottom:6px}

@@ -361,7 +361,7 @@
 	white-space: nowrap;
 	cursor: pointer;
 }
-.sg-row.on { background: color-mix(in srgb,var(--ui-ac) 16%,transparent); box-shadow: inset 2px 0 0 #d8b26a; }
+.sg-row.on { background: color-mix(in srgb,var(--ui-ac) 16%,transparent); box-shadow: inset 2px 0 0 var(--ui-ac); }
 .sg-name { flex: none; color: var(--ui-tx); font-family: var(--ui-mono); }
 .sg-name b { color: var(--ui-gold); font-weight: 600; }
 .sg-alias { flex: none; color: var(--ui-tx-3); font: calc(var(--ui-fs) - 2px) var(--ui-mono); }

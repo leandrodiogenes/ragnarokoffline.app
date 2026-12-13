@@ -135,9 +135,9 @@
 /* #308: o que vale agora (verde), o que não vale (apagado), o que depende de outra peça (neutro) */
 .tip .desc .blk { border-radius: 3px; margin: 0 -4px; padding: 1px 4px; }
 .tip .desc .blk + .blk { margin-top: 3px; }
-.tip .desc .blk.on { background: linear-gradient(90deg, color-mix(in srgb,var(--ui-ok) 8%,transparent), transparent 80%); box-shadow: inset 2px 0 0 #5fe08a; }
+.tip .desc .blk.on { background: linear-gradient(90deg, color-mix(in srgb,var(--ui-ok) 8%,transparent), transparent 80%); box-shadow: inset 2px 0 0 var(--ui-ok); }
 .tip .desc .blk.off { opacity: .45; }
-.tip .desc .blk.neutral { box-shadow: inset 2px 0 0 #6b7280; }
+.tip .desc .blk.neutral { box-shadow: inset 2px 0 0 var(--ui-tx-3); }
 .tip .desc .tag { float: right; font: bold calc(var(--ui-fs) - 3.5px) var(--ui-font); border-radius: 3px; padding: 0 4px; margin: 1px 0 0 6px; }
 .tip .desc .tag.ok { background: var(--ui-ac); color: var(--ui-on-ac); }
 .tip .desc .tag.no { background: var(--ui-menu-bg); color: var(--ui-tx); }

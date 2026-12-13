@@ -138,7 +138,7 @@
 #MercadoWindow .mw-sell { display: flex; flex: 1; min-height: 0; }
 #MercadoWindow .mw-sellsrc { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--ui-line); }
 #MercadoWindow .mw-sellgrid .mw-cell { cursor: pointer; }
-#MercadoWindow .mw-sellgrid .mw-cell.sel { border-color: var(--ui-ac); box-shadow: 0 0 6px #f2c96b88; }
+#MercadoWindow .mw-sellgrid .mw-cell.sel { border-color: var(--ui-ac); box-shadow: 0 0 6px color-mix(in srgb, var(--ui-ac) 53%, transparent); }
 #MercadoWindow .mw-sellform { width: 300px; flex: none; padding: 12px; overflow-y: auto; }
 #MercadoWindow .mw-sf-empty { color: var(--ui-tx-3); text-align: center; margin-top: 40px; }
 #MercadoWindow .mw-sf { display: flex; flex-direction: column; gap: 8px; }

@@ -75,9 +75,9 @@ const CSS = `
 .nc-slot{display:flex;flex-direction:column;align-items:center;gap:8px}
 .nc-slot:empty{display:none}
 .nc-t{pointer-events:auto;cursor:pointer;position:relative;display:flex;align-items:center;gap:10px;min-width:300px;max-width:560px;padding:9px 16px 9px 12px;overflow:hidden;
- font:var(--ui-fs) var(--ui-font);color:var(--ui-tx);background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);border-radius:9px;box-shadow:0 0 18px #ff6ac066,0 6px 18px #000a;animation:nc-in .35s ease-out}
-.nc-t.fav{border-color:var(--ui-line-2);box-shadow:0 0 20px #ffd56a77,0 6px 18px #000a}
-.nc-t.rank{border-color:var(--ui-line-2);background:var(--ui-menu-bg);box-shadow:0 0 20px #9fd06066,0 6px 18px #000a}
+ font:var(--ui-fs) var(--ui-font);color:var(--ui-tx);background:var(--ui-menu-bg);border:1px solid var(--ui-line-2);border-radius:9px;box-shadow:0 0 18px color-mix(in srgb, var(--ui-trait) 40%, transparent),0 6px 18px #000a;animation:nc-in .35s ease-out}
+.nc-t.fav{border-color:var(--ui-line-2);box-shadow:0 0 20px color-mix(in srgb, var(--ui-gold) 47%, transparent),0 6px 18px #000a}
+.nc-t.rank{border-color:var(--ui-line-2);background:var(--ui-menu-bg);box-shadow:0 0 20px color-mix(in srgb, var(--ui-ok) 40%, transparent),0 6px 18px #000a}
 .nc-t .ic{flex:none;font-size:calc(var(--ui-fs) + 9px);color:var(--ui-trait);display:grid;place-items:center}.nc-t.fav .ic{color:var(--ui-gold)}.nc-t.rank .ic{color:var(--ui-ok)}
 .nc-t .ic canvas,.nc-t .ic img{width:56px;height:56px}
 .nc-t b{display:block;color:var(--ui-gold);font:bold calc(var(--ui-fs) + 1px) var(--ui-font)}

@@ -38,7 +38,7 @@ td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .be-have{color:var(--ui-ok)}
 .be-resize{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
 .be-goals{display:flex;gap:10px;align-items:stretch;margin-bottom:10px}.be-goal{flex:1;padding:8px 12px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}.be-goal b{margin-left:8px;font-size:calc(var(--ui-fs) + 4px);color:var(--ui-gold)}.be-goal small{color:var(--ui-tx-2)}.be-goals select{align-self:center}
-.be-stars{white-space:nowrap;font-size:calc(var(--ui-fs) + 4px);letter-spacing:3px;color:var(--ui-tx-3);cursor:help}.be-stars .won{color:var(--ui-gold);text-shadow:0 0 6px #ffd56a88}
+.be-stars{white-space:nowrap;font-size:calc(var(--ui-fs) + 4px);letter-spacing:3px;color:var(--ui-tx-3);cursor:help}.be-stars .won{color:var(--ui-gold);text-shadow:0 0 6px color-mix(in srgb, var(--ui-gold) 53%, transparent)}
 .be-link{padding:2px 6px;border-color:transparent;background:none;text-align:left;font-weight:bold}.be-places div{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin:2px 0}.be-places span{margin-right:4px;white-space:normal}
 .be-wide td small{display:block;color:var(--ui-tx-2)}.be-mastery{display:flex;align-items:center;gap:12px;margin:8px 0;color:var(--ui-tx)}
 td small.be-have,td small.be-dead{display:inline;margin-right:4px}.be-dead{color:var(--ui-bad)!important}td small.be-have{color:var(--ui-ok)}

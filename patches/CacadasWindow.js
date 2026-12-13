@@ -2629,7 +2629,7 @@ const iconCss = `:host{--ui-mod:#c96a5c;right:247px;top:17px;width:48px;height:4
 #CacadasIcon svg{width:30px;height:30px;pointer-events:none;filter:drop-shadow(0 1px 1px #000)}
 #CacadasIcon small{position:absolute;right:0;bottom:0;min-width:18px;padding:1px 4px;border-radius:10px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 3px) var(--ui-font);text-align:center;pointer-events:none;display:none}
 #CacadasIcon small.on{display:block}
-#CacadasIcon small.ready{background:var(--ui-tile-h);box-shadow:0 0 6px #5fe07a}`;
+#CacadasIcon small.ready{background:var(--ui-tile-h);box-shadow:0 0 6px var(--ui-ok)}`;
 // Arte própria: mira dourada com ponta de flecha.
 const ICON_SVG = '<svg viewBox="0 0 32 32" aria-hidden="true">'
 	+ '<circle cx="16" cy="16" r="11" fill="none" style="stroke:var(--ui-gold)" stroke-width="2.4"/>'
@@ -2701,7 +2701,7 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-open{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
 #CacadasTracker .ct-open:hover{background:var(--ui-ac)}
 #CacadasTracker .ct-open b{padding:1px 7px;border-radius:9px;background:color-mix(in srgb,var(--ui-warn) 15%,transparent);font-size:calc(var(--ui-fs) - 3px)}
-#CacadasTracker .ct-open.ready{box-shadow:0 0 8px #5fe07a}
+#CacadasTracker .ct-open.ready{box-shadow:0 0 8px var(--ui-ok)}
 #CacadasTracker.collapsed .ct-empty{display:none}
 #CacadasTracker .ct-hunt.week{border-left-color:var(--ui-line-2)}
 #CacadasTracker .ct-name .wk{color:var(--ui-gold)}
