@@ -122,6 +122,10 @@ struct SkillSlot {
 };
 constexpr size_t MAX_ATK_SKILLS = 8;
 constexpr t_tick SKILL_RETRY_MS = 3000;  // o servidor recusou: tenta essa de novo depois disso
+// #380: o intervalo dobra a cada recusa seguida ate este teto. Era 60 s: os requisitos agora sao conferidos antes
+// (AP, montaria, esferas, status), entao a recusa que sobra costuma ser passageira.
+constexpr t_tick SKILL_RETRY_MAX_MS = 12000;
+constexpr t_tick COMBAT_BUFF_GAP_MS = 3000;  // #479: no meio da luta, no maximo um buff a cada 3 s
 
 /// Uma habilidade de suporte (aba Suporte).
 struct SupSlot {
@@ -134,7 +138,8 @@ struct SupSlot {
 constexpr size_t MAX_SUP_SKILLS = 12;
 
 /// Por que nenhuma habilidade saiu agora (o mais util para mostrar).
-enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Element, Empty };
+// #380: NoAp (AP volta lutando), Mount (falcao, warg, dragao, Madogear, Peco, carrinho, elemental), Resource (esferas, zeny).
+enum class SkillWhy { None, Casting, Cooldown, NoSp, GuardSp, Range, Cond, Gear, Item, Area, Element, Empty, NoAp, Mount, Resource };
 
 struct Bot {
 	Mode mode = Mode::None;
@@ -200,6 +205,11 @@ struct Bot {
 	int32 casts = 0;
 	uint16 last_skill = 0;
 	SkillWhy skill_why = SkillWhy::None;
+	int32 skill_need_reach = 0;  // #380: alcance da 1a habilidade pronta que so falhou por estar longe (0 = nenhuma)
+	int32 no_approach = 0;       // #380: alvo ate o qual nao deu para chegar mais perto (bate de onde esta)
+	t_tick buff_at = 0;          // #479: ultimo buff lancado no meio da luta
+	std::unordered_map<uint16, t_tick> buff_cast;  // #479: quando cada buff em voce saiu (efeito que nao pega)
+	std::unordered_map<uint16, int32> buff_noeff;  // #479: vezes seguidas que o buff saiu e o efeito nao ficou
 	// sobrevivencia / consumiveis (F5)
 	struct Pot { bool on = true, any = true; int32 pct = 50; int32 item = 0; };
 	Pot pot_hp, pot_sp;
@@ -709,6 +719,53 @@ SkillWhy slot_gear(map_session_data* sd, uint16 id, uint16 lv) {
 		if (idx < 0 || sd->inventory_data[idx] == nullptr || !(rq.ammo & (1 << sd->inventory_data[idx]->subtype)))
 			return SkillWhy::Gear;
 	}
+	// #380: o que a habilidade pede montado/acompanhado (mesma regra do skill_check_condition_castbegin).
+	// Sem isto o servidor recusava (Hawk Rush sem falcao) e a habilidade ia para o castigo.
+	switch (rq.state) {
+		case ST_SHIELD:
+			if (sd->status.shield <= 0)
+				return SkillWhy::Gear;
+			break;
+		case ST_RIDING:
+			if (!pc_isriding(sd) && !pc_isridingdragon(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_PECO:
+			if (!pc_isriding(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_FALCON:
+			if (!pc_isfalcon(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_CART:
+			if (!pc_iscarton(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_RIDINGDRAGON:
+			if (!pc_isridingdragon(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_WUG:
+			if (!pc_iswug(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_RIDINGWUG:
+			if (!pc_isridingwug(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_MADO:
+			if (!pc_ismadogear(sd))
+				return SkillWhy::Mount;
+			break;
+		case ST_ELEMENTALSPIRIT:
+		case ST_ELEMENTALSPIRIT2:
+			if (sd->ed == nullptr)
+				return SkillWhy::Mount;
+			break;
+		default:
+			break;  // escondido, posturas e agua sao passageiros: ver slot_ready
+	}
 	// O que o servidor vai cobrar neste nivel (Aid Potion pede so a pocao do nivel; equipamento pode dispensar a gema).
 	const s_skill_condition need = skill_get_requirement(sd, id, lv);
 	for (int32 k = 0; k < MAX_SKILL_ITEM_REQUIRE; ++k) {
@@ -717,6 +774,56 @@ SkillWhy slot_gear(map_session_data* sd, uint16 id, uint16 lv) {
 		const int32 idx = pc_search_inventory(sd, need.itemid[k]);
 		if (idx < 0 || sd->inventory.u.items_inventory[idx].amount < need.amount[k])
 			return SkillWhy::Item;
+	}
+	return SkillWhy::None;
+}
+
+/// #380: o que muda durante a luta e o servidor tambem cobra: AP, esferas, zeny, status exigido
+/// (combo, postura do Star Emperor, escondido). Ver skill_check_condition_castbegin.
+SkillWhy slot_ready(map_session_data* sd, uint16 id, uint16 lv) {
+	std::shared_ptr<s_skill_db> sk = skill_db.find(id);
+	if (sk == nullptr)
+		return SkillWhy::Gear;
+	const s_skill_condition need = skill_get_requirement(sd, id, lv);
+	const status_data* st = status_get_status_data(*sd);
+	if (st != nullptr) {
+		int64 ap = std::max(0, need.ap);
+		if (need.ap_rate > 0)
+			ap += static_cast<int64>(st->max_ap) * need.ap_rate / 100;
+		if (ap > static_cast<int64>(st->ap))
+			return SkillWhy::NoAp;
+	}
+	if (need.spiritball > 0 && sd->spiritball < need.spiritball)
+		return SkillWhy::Resource;
+	if (need.zeny > 0 && sd->status.zeny < need.zeny)
+		return SkillWhy::Resource;
+	for (const sc_type sc : need.status)
+		if (sc != SC_NONE && sd->sc.getSCE(sc) == nullptr)
+			return SkillWhy::Cond;
+	status_change* sc = &sd->sc;
+	switch (sk->require.state) {
+		case ST_HIDDEN:
+			if (!pc_ishiding(sd))
+				return SkillWhy::Cond;
+			break;
+		case ST_SUNSTANCE:
+			if (!sc->getSCE(SC_SUNSTANCE) && !sc->getSCE(SC_UNIVERSESTANCE))
+				return SkillWhy::Cond;
+			break;
+		case ST_MOONSTANCE:
+			if (!sc->getSCE(SC_LUNARSTANCE) && !sc->getSCE(SC_UNIVERSESTANCE))
+				return SkillWhy::Cond;
+			break;
+		case ST_STARSTANCE:
+			if (!sc->getSCE(SC_STARSTANCE) && !sc->getSCE(SC_UNIVERSESTANCE))
+				return SkillWhy::Cond;
+			break;
+		case ST_UNIVERSESTANCE:
+			if (!sc->getSCE(SC_UNIVERSESTANCE))
+				return SkillWhy::Cond;
+			break;
+		default:
+			break;
 	}
 	return SkillWhy::None;
 }
@@ -790,6 +897,7 @@ int32 skill_tier(map_session_data* sd, const Bot& b, const SkillSlot& sl, uint16
 /// (b.skill_why diz por que).
 int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 	b.skill_why = SkillWhy::Empty;
+	b.skill_need_reach = 0;
 	if (b.atk_mode == 0 || b.skills.empty())
 		return 0;
 	unit_data* ud = unit_bl2ud(sd);
@@ -809,12 +917,15 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 				case SkillWhy::Cooldown: return 6;
 				case SkillWhy::NoSp: return 5;
 				case SkillWhy::GuardSp: return 5;
+				case SkillWhy::NoAp: return 5;
 				case SkillWhy::Range: return 4;
 				case SkillWhy::Area: return 3;
 				case SkillWhy::Element: return 2;
 				case SkillWhy::Cond: return 2;
+				case SkillWhy::Resource: return 2;
 				case SkillWhy::Item: return 1;
 				case SkillWhy::Gear: return 1;
+				case SkillWhy::Mount: return 1;
 				default: return 0;
 			}
 		};
@@ -864,6 +975,11 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			note(gear);
 			continue;
 		}
+		const SkillWhy ready = slot_ready(sd, sl.id, lv);
+		if (ready != SkillWhy::None) {
+			note(ready);
+			continue;
+		}
 		if ((sl.hpmin >= 0 && hp_pct < sl.hpmin) || (sl.hpmax >= 0 && hp_pct > sl.hpmax)) {
 			note(SkillWhy::Cond);
 			continue;
@@ -886,6 +1002,11 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 		const int32 reach = slot_reach(sd, sl.id, lv);
 		if (kind == 2 ? cheb(sd->x, sd->y, md->x, md->y) > reach : !battle_check_range(sd, md, reach)) {
 			note(SkillWhy::Range);
+			// #380: pronta e so longe. O hunt_step chega ate este alcance em vez de bater de onde esta
+			// (Gale Storm e Crescive Bolt alcancam 9; o arco do Windhawk, ~14). "Em volta de voce" nao puxa
+			// o personagem para o meio dos monstros.
+			if (kind != 2 && b.skill_need_reach == 0)
+				b.skill_need_reach = reach;
 			continue;
 		}
 		if (kind != 0) {
@@ -912,7 +1033,7 @@ int32 try_skills(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
 			// Recusada (requisito: combo, falcao, alvo...): 3, 6, 12, 24 s ate 60 s, para nao repetir a falha.
 			int32& f = b.skill_fails[sl.id];
 			f = std::min(f + 1, 5);
-			b.skill_retry[sl.id] = now + std::min<t_tick>(SKILL_RETRY_MS << (f - 1), 60000);
+			b.skill_retry[sl.id] = now + std::min<t_tick>(SKILL_RETRY_MS << (f - 1), SKILL_RETRY_MAX_MS);
 			note(SkillWhy::Cooldown);
 			continue;
 		}
@@ -956,6 +1077,9 @@ const char* why_state(SkillWhy w) {
 		case SkillWhy::Gear: return "habilidades da lista nao servem nesta arma";
 		case SkillWhy::Item: return "habilidades puladas por falta de item";
 		case SkillWhy::Range: return "indo ate o alvo";
+		case SkillWhy::NoAp: return "sem AP para a habilidade";
+		case SkillWhy::Mount: return "habilidades pedem falcao, montaria ou carrinho";
+		case SkillWhy::Resource: return "faltam esferas ou zeny para a habilidade";
 		default: return "nenhuma habilidade serve";
 	}
 }
@@ -1231,7 +1355,13 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// (check_distance_client_bl) e exige linha livre (CELL_CHKWALL). Com a regra "quadrada"
 	// o bot achava que alcancava na diagonal, o servidor tentava perseguir sozinho, falhava,
 	// e o personagem ficava parado com o alvo marcado ate desistir.
-	const int32 range = std::max<int32>(1, status_get_range(sd));
+	int32 range = std::max<int32>(1, status_get_range(sd));
+	// #380: em "Habilidades e basico", uma habilidade pronta que so falhou pelo alcance puxa o personagem ate o
+	// alcance dela. Antes o arco (~14) alcancava, o bot batia de longe e a habilidade de alcance 9 nunca saia.
+	// Se nao der para chegar mais perto deste alvo (rio, desnivel), bate de onde esta (no_approach).
+	const bool for_skill = b.atk_mode == 1 && b.skill_need_reach > 0 && b.skill_need_reach < range && b.no_approach != md->id;
+	if (for_skill)
+		range = b.skill_need_reach;
 	unit_data* ud = unit_bl2ud(sd);
 	const bool attacking = ud != nullptr && ud->target == md->id && ud->attacktimer != INVALID_TIMER;
 	// Contra alvo andando o servidor da 1 celula a mais: com o ataque ja correndo, nao o cancela por isso.
@@ -1262,30 +1392,42 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// Fora do alcance: quem aproxima e a nossa rota (o seguidor so pede trechos que o servidor
 	// aceita), nao a perseguicao do servidor. Assim que entrar no alcance, ataca.
 
+	// #380: chegando ao alcance da habilidade e nao deu (sem rota, rodando em volta): desiste so da aproximacao.
+	auto give_up = [&](const char* why) {
+		if (for_skill) {
+			b.no_approach = md->id;
+			b.target_near = 0;
+			b.goal_mob = 0;
+			reset_route(b);
+			return true;  // no proximo tick bate de onde esta
+		}
+		drop_target(b, now, why);
+		return true;
+	};
+
 	// Andando em volta do alvo sem nunca atacar: cada passo contava como progresso e nao desistia nunca.
 	if (cheb(sd->x, sd->y, md->x, md->y) > TARGET_NEAR) {
 		b.target_near = 0;
 	} else if (b.target_near == 0) {
 		b.target_near = now;
 	} else if (DIFF_TICK(now, b.target_near) > TARGET_NEAR_MS) {
-		drop_target(b, now, "alvo fora de alcance, procurando outro");
-		return true;
+		return give_up("alvo fora de alcance, procurando outro");
 	}
 
+	// O ataque basico continua correndo de longe enquanto o bot anda: para, senao a rota briga com ele.
+	if (for_skill && attacking)
+		unit_stop_attack(sd);
+
 	// Longe ou atras de obstaculo: rota global ate ele (o seguidor cuida; o alvo e rastreado).
-	b.state = "indo ate o alvo";
+	b.state = for_skill ? "chegando ao alcance da habilidade" : "indo ate o alvo";
 	if (b.goal_mob != md->id || b.wps.empty()) {
 		Cell c;
-		if (!nav_nearest_walkable(g, md->x, md->y, g.region_at(sd->x, sd->y), 1, c)) {
-			drop_target(b, now, "alvo fora de alcance, procurando outro");
-			return true;
-		}
+		if (!nav_nearest_walkable(g, md->x, md->y, g.region_at(sd->x, sd->y), 1, c))
+			return give_up("alvo fora de alcance, procurando outro");
 		b.goal = c;
 		b.goal_mob = md->id;
-		if (!plan(sd, b, g)) {
-			drop_target(b, now, "alvo fora de alcance, procurando outro");
-			return true;
-		}
+		if (!plan(sd, b, g))
+			return give_up("alvo fora de alcance, procurando outro");
 		b.goal_mob = md->id;
 	}
 	return false;
@@ -1506,10 +1648,14 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 			continue;
 		if (st != nullptr && static_cast<uint32>(std::max(0, skill_get_sp(sl.id, lv))) > st->sp)
 			continue;
-		if (slot_gear(sd, sl.id, lv) != SkillWhy::None)
+		if (slot_gear(sd, sl.id, lv) != SkillWhy::None || slot_ready(sd, sl.id, lv) != SkillWhy::None)
 			continue;
-		// Buff no meio da luta so nas posturas de suporte (as outras renovam entre um monstro e outro).
-		if (cat == 0 && b.target != 0 && b.posture != 3 && b.posture != 4)
+		// #479: antes o buff so renovava sem alvo ("entre um monstro e outro"), fora das posturas de suporte. Mas o
+		// hunt_step escolhe o proximo alvo no mesmo tick em que o anterior morre: em mapa cheio o alvo nunca ficava
+		// vazio e o buff caia de vez. Agora renova lutando, no maximo um a cada COMBAT_BUFF_GAP_MS, para o
+		// ataque seguir entre um e outro. As posturas de suporte continuam sem esse limite.
+		const bool fighting = b.target != 0 && b.posture != 3 && b.posture != 4;
+		if (cat == 0 && fighting && b.buff_at != 0 && DIFF_TICK(now, b.buff_at) < COMBAT_BUFF_GAP_MS)
 			continue;
 		const int32 reach = std::max(1, skill_get_range2(sd, sl.id, lv, true));
 		block_list* pick = nullptr;
@@ -1540,6 +1686,23 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 		}
 		if (pick == nullptr)
 			continue;
+		// #479: buff em voce que saiu ha pouco e o efeito nao esta ai (outro mais forte ativo, status de outro nome):
+		// com a renovacao na luta ele seria lancado a cada 3 s. Na 1a vez espera 10 s (a conjuracao pode ter sido
+		// interrompida); se repetir, 1 min. Um buff que pegou e durou zera a conta.
+		if (cat == 0 && pick == sd) {
+			auto lc = b.buff_cast.find(sl.id);
+			if (lc != b.buff_cast.end()) {
+				const bool quick = DIFF_TICK(now, lc->second) < 10000 + skill_castfix(sd, sl.id, lv);
+				b.buff_cast.erase(lc);
+				if (quick) {
+					int32& nf = b.buff_noeff[sl.id];
+					nf = std::min(nf + 1, 2);
+					b.skill_retry[sl.id] = now + (nf >= 2 ? 60000 : 10000);
+					continue;
+				}
+				b.buff_noeff.erase(sl.id);
+			}
+		}
 		// Atraso de acao (o ataque basico com ASPD alto o renova a cada golpe): para o ataque e usa no proximo tick.
 		if (ud != nullptr && DIFF_TICK(ud->canact_tick, now) > 0) {
 			if (ud->attacktimer == INVALID_TIMER)
@@ -1553,7 +1716,7 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 		if (!ok) {
 			int32& f = b.skill_fails[sl.id];
 			f = std::min(f + 1, 5);
-			b.skill_retry[sl.id] = now + std::min<t_tick>(SKILL_RETRY_MS << (f - 1), 60000);
+			b.skill_retry[sl.id] = now + std::min<t_tick>(SKILL_RETRY_MS << (f - 1), SKILL_RETRY_MAX_MS);
 			continue;
 		}
 		b.skill_fails[sl.id] = 0;
@@ -1566,6 +1729,10 @@ bool support_step(map_session_data* sd, Bot& b, t_tick now, bool buffs_only) {
 				b.skill_retry[sl.id] = now + cd;
 		}
 		++b.supports;
+		if (cat == 0 && fighting)
+			b.buff_at = now;
+		if (cat == 0 && pick == sd)
+			b.buff_cast[sl.id] = now;
 		b.state = cat == 1 ? "curando" : cat == 2 ? "limpando status" : cat == 3 ? "ressuscitando" : "mantendo buffs";
 		return true;
 	}
@@ -3575,6 +3742,7 @@ std::string state_json(map_session_data* sd) {
 		mobs += std::string("\",") + (chefe ? "1" : "0") + "]";
 	}
 	// Habilidades de ataque que o personagem tem: [id, nivel, tipo, causa dano, alcance, arma ok]
+	// arma ok: 1 sim, 0 pede outra arma/municao, 2 falta o item, 3 pede falcao/montaria/carrinho (#380)
 	std::string learn;
 	for (int32 i = 0; i < MAX_SKILL; ++i) {
 		const uint16 id = sd->status.skill[i].id;
@@ -3591,7 +3759,7 @@ std::string state_json(map_session_data* sd) {
 			learn += ',';
 		learn += "[" + std::to_string(id) + "," + std::to_string(lv) + "," + std::to_string(kind) + ","
 			+ (skill_damages(id) ? "1" : "0") + "," + std::to_string(slot_reach(sd, id, lv)) + ","
-			+ (gear == SkillWhy::Gear ? "0" : gear == SkillWhy::Item ? "2" : "1") + "]";
+			+ (gear == SkillWhy::Gear ? "0" : gear == SkillWhy::Item ? "2" : gear == SkillWhy::Mount ? "3" : "1") + "]";
 	}
 	// Mochila: o que serve para cada coisa da F5 ([id, quantidade]).
 	std::string inv_hp, inv_sp, inv_full, inv_vel, inv_cura, inv_exp, inv_buf;

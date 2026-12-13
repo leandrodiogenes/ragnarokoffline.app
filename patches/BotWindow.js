@@ -521,6 +521,7 @@ function drawSkillRow(s, i) {
 	if (!info) { sub.textContent = 'Você não tem mais esta habilidade: o bot pula'; sub.className = 'warn'; }
 	else if (info[5] === 0) { sub.textContent = `${detail.join(' · ')} · pede outra arma/munição`; sub.className = 'warn'; }
 	else if (info[5] === 2) { sub.textContent = `${detail.join(' · ')} · falta o item que ela gasta`; sub.className = 'warn'; }
+	else if (info[5] === 3) { sub.textContent = `${detail.join(' · ')} · pede falcão, montaria ou carrinho`; sub.className = 'warn'; }
 	else if (!info[3]) sub.textContent += ' · não causa dano';
 	name.append(sub);
 
@@ -613,7 +614,7 @@ function drawAtk() {
 		const name = el('div', 'bw-sk-name');
 		name.append(el('b', '', skillName(id)));
 		const sub = el('small', gear === 1 ? '' : 'warn',
-			gear === 0 ? 'pede outra arma' : gear === 2 ? 'falta o item' : `${KIND[kind]} · Nv ${lv} · alcance ${reach}${dmg ? '' : ' · sem dano'}`);
+			gear === 0 ? 'pede outra arma' : gear === 2 ? 'falta o item' : gear === 3 ? 'pede falcão, montaria ou carrinho' : `${KIND[kind]} · Nv ${lv} · alcance ${reach}${dmg ? '' : ' · sem dano'}`);
 		name.append(sub);
 		const add = el('button', 'bw-btn', '+ Usar');
 		add.disabled = draft.sk.length >= MAX_SKILLS;
