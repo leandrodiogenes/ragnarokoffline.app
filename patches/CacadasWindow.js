@@ -1275,10 +1275,27 @@ function setCardArt(id) {
 let mvpData = { loaded: false, need: 5, tp: false, cost: 0, list: [], byMob: new Map() };
 let mvpLoading = null;
 let mvpQuery = '';
+/**
+ * Pedido automático da aba Chefões (#422): logo depois de entrar no jogo (mapa carregando) a resposta pode se perder e a
+ * janela ficava os 15 s esperando. Espera menos, tenta de novo uma vez sozinha e só mostra o erro se a 2ª também falhar.
+ */
+async function askRetry(command, text, timeout) {
+	try {
+		return await ask(command, text, timeout);
+	} catch (error) {
+		if (!/no answer/.test(String(error?.message))) throw error;
+		await new Promise(resolve => setTimeout(resolve, 1000));
+		try {
+			return await ask(command, text, timeout * 2);
+		} catch (again) {
+			throw /no answer/.test(String(again?.message)) ? Error('O servidor não respondeu a tempo. Use ⟳ para tentar de novo.') : again;
+		}
+	}
+}
 const mvpMapSel = new Map();   // mob -> mapa escolhido no detalhe
 function loadMvps() {
 	if (mvpData.loaded || mvpLoading || !ask) return mvpLoading || Promise.resolve();
-	mvpLoading = Promise.resolve(ask(CMD, 'mvps', 15000)).then(text => {
+	mvpLoading = askRetry(CMD, 'mvps', 7000).then(text => {
 		const p = String(text).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
 		const list = (p[4] || '').split('~').filter(Boolean).map(t => {
@@ -1301,7 +1318,7 @@ let mvpStateLoading = null;
 function loadMvpState(force = false) {
 	if (!ask || mvpStateLoading) return mvpStateLoading || Promise.resolve();
 	if (!force && Date.now() - mvpState.at < 20000) return Promise.resolve();
-	mvpStateLoading = Promise.resolve(ask(CMD, 'mvpstate', 10000)).then(text => {
+	mvpStateLoading = askRetry(CMD, 'mvpstate', 6000).then(text => {
 		const p = String(text).split('|');
 		if (p[0] !== 'ok') return;
 		const rows = (p[2] || '').split('~').filter(Boolean).map(t => {
@@ -1471,21 +1488,73 @@ function drawMvphBar(list) {
 	go.title = 'Vai atrás do MVP marcado que estiver vivo (ou nascendo em 30 s); sem MVP, do chefe marcado vivo; sem nenhum, grinda no mapa de fallback ou espera.';
 	go.addEventListener('click', () => mvphAsk(mvph.on ? 'mvph-parar' : 'mvph-iniciar', mvph.on ? 'Caça com o bot desligada.' : 'Caça com o bot ligada.'));
 	bar.append(modo, lim, go);
-	const spawnIds = mvpData.list.filter(m => m.maps.length).map(m => m.mob);
-	const all = el('button', 'cw-btn small', 'Marcar todos os MVPs com spawn');
-	all.disabled = !spawnIds.length || spawnIds.every(id => mvph.ids.includes(id));
-	all.addEventListener('click', () => mvphAsk('mvph-todos', `${spawnIds.length} MVPs com spawn marcados.`));
-	// #404: chefes da seção principal (com teleporte, fora os "em bando"); o servidor monta a lista
-	const huntable = chefeData.list.filter(c => c.grp === 0 && c.maps.some(x => x.warp)).map(c => c.mob);
-	const allC = el('button', 'cw-btn small', 'Marcar todos os chefes');
-	allC.title = 'Marca os chefes da seção principal (com teleporte; os "em bando" ficam de fora)';
-	allC.disabled = !huntable.length || huntable.every(id => mvph.ids.includes(id));
-	allC.addEventListener('click', () => mvphAsk('mvph-chefes', `${huntable.length} chefes marcados.`));
+	// #430: "Marcar" respeita o seletor, a busca, os filtros e as seções abertas: marca só os cartões que a lista mostra
+	const all = el('button', 'cw-btn small');
+	all.addEventListener('click', () => mvphMarkMany('mvp'));
+	const allC = el('button', 'cw-btn small');
+	allC.addEventListener('click', () => mvphMarkMany('chefe'));
 	const clear = el('button', 'cw-btn small', 'Desmarcar todos');
 	clear.disabled = !mvph.ids.length;
 	clear.addEventListener('click', () => mvphAsk('mvph-limpar', 'MVPs e chefes desmarcados.'));
 	bar.append(all, allC, clear);
+	markBtns = { mvp: all, chefe: allC };
+	refreshMarkButtons();
 	list.append(bar);
+}
+/** Botões "Marcar" da barra do bot, trocados a cada drawList; a busca só os atualiza (refreshMarkButtons). */
+let markBtns = null;
+let mvphMarking = null;   // { kind, done, total } enquanto marca em lote
+const BOSS_FOLDS = new Set(['inst', 'bando', 'fora']);
+/** MVPs (com spawn) ou chefes (com teleporte) que a lista mostra agora e o bot ainda não tem. */
+function bossMarkTargets(kind) {
+	const q = mvpQuery.trim();
+	return bossVisibleEntries().filter(e => {
+		if (e.kind !== kind || !bossMatches(e, q)) return false;
+		const sec = isFav(e.m.mob) ? 'fav' : e.sec;
+		if (BOSS_FOLDS.has(sec) && !bossPrefs[sec] && !q) return false;
+		return kind === 'mvp' ? e.m.maps.length > 0 : e.m.maps.some(x => x.warp);
+	}).map(e => e.m.mob);
+}
+function refreshMarkButtons() {
+	if (!markBtns) return;
+	const filtered = !!mvpQuery.trim() || bossPrefs.alive || bossPrefs.fav || bossPrefs.card || bossPrefs.withCard;
+	for (const kind of ['mvp', 'chefe']) {
+		const b = markBtns[kind];
+		const shown = bossPrefs.view === 'all' || bossPrefs.view === kind;
+		b.style.display = shown ? '' : 'none';
+		if (!shown) continue;
+		const ids = bossMarkTargets(kind), fresh = ids.filter(id => !mvph.ids.includes(id));
+		const word = kind === 'mvp' ? ['MVP', 'MVPs'] : ['chefe', 'chefes'];
+		if (mvphMarking) {
+			b.disabled = true;
+			b.textContent = mvphMarking.kind === kind ? `Marcando ${mvphMarking.done}/${mvphMarking.total}...` : `Marcar ${word[1]}`;
+			continue;
+		}
+		b.disabled = !fresh.length;
+		b.textContent = !ids.length ? `Nenhum ${word[0]} na lista` : !fresh.length ? `${word[1][0].toUpperCase()}${word[1].slice(1)} da lista já marcados`
+			: `Marcar ${fresh.length === ids.length && !filtered ? 'todos os ' : ''}${fresh.length} ${fresh.length === 1 ? word[0] : word[1]}${filtered ? ' da lista' : ''}`;
+		b.title = `Marca para o bot os ${word[1]} que a lista mostra agora: respeita o seletor, a busca, os filtros (Só vivos, Favoritos, Carta faltando, Com carta) e as seções abertas.`
+			+ (kind === 'mvp' ? ' MVPs sem spawn (instância) ficam de fora.' : ' Chefes sem teleporte ficam de fora; os "em bando" só entram com a seção aberta.');
+	}
+}
+/** Marca em lote com "mvph-set <mob> 1", um por vez (a lista não cabe num comando de chat, #196). */
+async function mvphMarkMany(kind) {
+	if (!ask || mvphMarking) return;
+	const ids = bossMarkTargets(kind).filter(id => !mvph.ids.includes(id));
+	if (!ids.length) return;
+	mvphMarking = { kind, done: 0, total: ids.length };
+	refreshMarkButtons();
+	let error = null;
+	for (const id of ids) {
+		try { parseMvph(await ask('botui', `mvph-set ${id} 1`, 6000)); mvphMarking.done++; }
+		catch (e) { error = e; break; }
+		refreshMarkButtons();
+	}
+	const n = mvphMarking.done, word = kind === 'mvp' ? (n === 1 ? 'MVP marcado' : 'MVPs marcados') : (n === 1 ? 'chefe marcado' : 'chefes marcados');
+	mvphMarking = null;
+	if (error) message(`Caça de MVPs: ${n} de ${ids.length} marcados; ${error.message}`, 'error');
+	else message(`${n} ${word}.`, 'ok');
+	if (tab === 'mvp') drawList();
 }
 
 // ---------------------------------------------------------------------------
@@ -1499,7 +1568,7 @@ let chefeLoading = null;
 function loadChefes(force = false) {
 	if (!ask || chefeLoading) return chefeLoading || Promise.resolve();
 	if (!force && chefeData.loaded && Date.now() - chefeData.at < 20000) return Promise.resolve();
-	chefeLoading = Promise.resolve(ask('bestui', 'chefes', 12000)).then(text => {
+	chefeLoading = askRetry('bestui', 'chefes', 7000).then(text => {
 		const d = JSON.parse(parseReply(text));
 		const list = (d.list || []).map(([mob, name, lv, card, grp, maps]) => {
 			if (name) serverMobNames.set(mob, name);
@@ -1675,9 +1744,20 @@ async function chefeSet(mob, mode, okText) {
 		const d = JSON.parse(parseReply(await ask('bestui', `chefe-set ${mob} ${mode}`, 8000)));
 		chefeData.add = new Set(d.add || []);
 		chefeData.del = new Set(d.del || []);
-		message(okText, 'ok');
+		// #418: uma leitura que já estava a caminho traz a lista de antes da mudança; espera ela e lê de novo
+		if (chefeLoading) await chefeLoading.catch(() => {});
 		await loadChefes(true);
 		WorldData.emit?.('chefes');
+		const key = `c${mob}`;
+		if (mode === 1 && chefeData.byMob.has(mob)) {
+			if (bossPrefs.view === 'mvp') { bossPrefs.view = 'all'; bossPrefs.save?.(); }
+			const shown = bossVisibleEntries().some(e => e.key === key);
+			const sec = chefeData.byMob.get(mob).grp === 2 ? ' Ele fica em "Chefes sem teleporte".' : '';
+			message(shown ? `${okText}${sec}` : `${okText} Ele está escondido pelos filtros (Só vivos, Só com carta, Carta faltando ou Favoritos).`, 'ok');
+			select('mvp', key);   // abre o chefe novo no detalhe
+		} else if (mode === 1) {
+			message(`${okText} Ele não nasce em nenhum mapa do servidor, então não aparece na grade.`, 'ok');
+		} else message(okText, 'ok');
 	} catch (error) { message(`Chefes: ${error.message}`, 'error'); }
 	if (tab === 'mvp') { drawList(); drawDetail(); }
 }
@@ -1928,6 +2008,7 @@ function drawMvpList(list) {
 		}
 		for (const head of rows.querySelectorAll('.cw-section.fold')) if (!rows.querySelector(`.cw-boss-grid[data-section="${head.dataset.section}"]`)) head.style.display = q ? 'none' : '';
 		empty.style.display = n || rows.querySelector('.cw-section.fold:not([style*="none"])') ? 'none' : '';
+		refreshMarkButtons();
 	};
 	search.addEventListener('input', () => {
 		const was = !!mvpQuery.trim();
@@ -2447,7 +2528,11 @@ CacadasWindow.init = function () {
 		position.w = SIZE.defW; position.h = SIZE.defH; position.save?.();
 	});
 	$('.cw-close').addEventListener('click', () => this.close());
-	$('.cw-refresh').addEventListener('click', () => refresh());
+	$('.cw-refresh').addEventListener('click', () => {
+		refresh();
+		// aba Chefões: relê MVPs (se faltaram), respawn e chefes (#422)
+		if (tab === 'mvp') { loadMvps(); loadMvpState(true); loadChefes(true); }
+	});
 	$('.cw-track').addEventListener('click', () => CacadasTracker.setHidden(!CacadasTracker.isHidden()));
 	$('.cw-admin').addEventListener('click', () => CacadasAdmin.open());
 	keyControl = mountHotkeyControl({
