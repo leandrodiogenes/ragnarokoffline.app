@@ -27,4 +27,5 @@ DROP TABLE IF EXISTS `midgard_atlas_note`;
 DROP TABLE IF EXISTS `midgard_atlas_fav`;
 DROP TABLE IF EXISTS `midgard_atlas_group`;
 DROP TABLE IF EXISTS `midgard_dps_measure`;
+DROP TABLE IF EXISTS `midgard_skill_build`;
 DROP TABLE IF EXISTS `midgard_atlas_recent`;

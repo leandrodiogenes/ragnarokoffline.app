@@ -19,11 +19,13 @@ const GROUPS = [
 	['midgard', 'Midgard', 'client'], ['caca', 'Caça e bot', 'client'], ['itens', 'Itens e Kafra', 'client'],
 	['interface', 'Interface', 'client'], ['personagem', 'Personagem', 'client'],
 	['janelas', 'Janelas do jogo', 'jogo'], ['barra', 'Barra de habilidades', 'jogo'], ['macros', 'Macros e bandeiras', 'jogo'],
+	['client', 'Client', 'jogo'],
 ];
 const KNOWN = new Set(GROUPS.map(g => g[0]));
 const SUB = {
 	janelas: 'atalho do jogo', barra: 'atalho do jogo · as linhas 2 a 4 só valem no modo batalha',
 	macros: 'atalho do jogo · o texto das macros fica em Atalhos e macros (Alt+M)',
+	client: 'ações do próprio client (vale também fora do mapa)',
 };
 const ROWS = [
 	['Backquote', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'],
@@ -424,6 +426,12 @@ let warnTimer = setInterval(() => {
 	clearInterval(warnTimer); warnTimer = 0;
 	setTimeout(warnConflicts, 4000);   // depois dos avisos de entrada no mapa
 }, 2000);
+
+// Recarregar o client sem fechar o app (pedido do usuário, 2026-12-14). Sem tecla de padrão: o jogador escolhe em Do jogo → Client.
+// Sem a pergunta "Are you sure to exit roBrowser?": o aviso do App/Online.js sai antes (como o ConfigStore.restore). A posição das
+// janelas e a cópia das configurações continuam sendo gravadas na saída da página (persistUI e ConfigStore.flush no pagehide).
+Hotkeys.register({ id: 'client.reload', label: 'Recarregar o client (sem perguntar)', module: 'Client', group: 'client', scope: 'always',
+	run: () => { globalThis.onbeforeunload = null; window.onbeforeunload = null; location.reload(); } });
 
 // Atalho da própria tela (sem tecla de padrão).
 Hotkeys.register({ id: 'atalhos.open', label: 'Abrir a tela Atalhos', module: 'Atalhos', group: 'interface', scope: 'always', run: () => win.toggle() });

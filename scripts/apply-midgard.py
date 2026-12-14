@@ -208,6 +208,17 @@ ACMD_FUNC(treinoui)
 }
 ''')
 
+# @skillui: janela de habilidades nova e builds salvas (épico 43, skill_builds.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(skillui)', 'ACMD_DEF(skillui), // Midgard: builds de habilidade')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_skillui', '''
+/* @skillui -- builds de habilidade e respec parcial. Marker: atcommand_midgard_skillui */
+#include "../map/midgard/skill_builds.hpp"
+ACMD_FUNC(skillui)
+{
+	return midgard::skill_builds_ui(fd, sd, message);
+}
+''')
+
 # @dpsui: Medidor de DPS (épico 36, dpsmeter.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(dpsui)', 'ACMD_DEF(dpsui), // Midgard: Medidor de DPS')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_dpsui', '''

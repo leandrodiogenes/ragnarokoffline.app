@@ -1,0 +1,47 @@
+<div id="HabilidadesWindow" class="ui-win ui-scope">
+  <div class="hb-title ui-win-title">
+    <span class="ui-title-text">Habilidades<span class="hb-who"></span></span>
+    <button class="ui-titlebtn hb-help" title="Como funciona">?</button>
+    <button class="ui-titlebtn ui-x hb-close" title="Fechar (Esc)">×</button>
+  </div>
+  <div class="hb-tools">
+    <input class="hb-q" data-ui-search type="search" placeholder="Buscar habilidade (nome ou efeito)…">
+    <span class="hb-hits"></span>
+    <span class="hb-chips">
+      <button class="ui-chip" data-f="learned">Aprendidas</button>
+      <button class="ui-chip" data-f="avail">Disponíveis</button>
+      <button class="ui-chip" data-f="plan">No plano</button>
+      <button class="ui-chip" data-f="build">Faltam na build</button>
+      <button class="ui-chip" data-f="passive">Passivas</button>
+    </span>
+    <span class="grow"></span>
+    <div class="hb-loaded" hidden><small>Build</small><b class="hb-loaded-name"></b><button class="ui-titlebtn hb-unload" title="Tirar a build do quadro">×</button></div>
+  </div>
+  <div class="hb-body">
+    <div class="ui-tabs vert hb-tabs"></div>
+    <div class="hb-flow"><div class="hb-flow-in"></div></div>
+    <div class="hb-side">
+      <div class="ui-tabs hb-sidetabs">
+        <button data-p="det">Habilidade</button>
+        <button data-p="builds">Builds <span class="c hb-nb"></span></button>
+        <button data-p="path">Caminho <span class="c hb-np"></span></button>
+      </div>
+      <div class="hb-pane" data-pane="det"></div>
+      <div class="hb-pane" data-pane="builds" hidden></div>
+      <div class="hb-pane" data-pane="path" hidden></div>
+    </div>
+  </div>
+  <div class="ui-win-foot">
+    <span class="hb-free">Pontos livres <b>0</b></span>
+    <span class="hb-plan"></span>
+    <span class="hb-msg"></span>
+    <span class="grow"></span>
+    <button class="ui-btn ghost hb-saveas">Salvar como build</button>
+    <button class="ui-btn ghost hb-undo">Desfazer plano</button>
+    <button class="ui-btn pri hb-apply">Aplicar</button>
+  </div>
+  <div class="hb-dlg"></div>
+  <div class="hb-rs" data-d="e" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
+  <div class="hb-rs" data-d="s" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
+  <div class="hb-rs" data-d="se" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
+</div>

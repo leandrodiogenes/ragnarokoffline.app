@@ -16,6 +16,7 @@
 #include "bossnia.hpp"
 #include "treino.hpp"
 #include "dpsmeter.hpp"
+#include "skill_builds.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -484,6 +485,25 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`char_id`, `skill_id`, `race`, `size`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
 		} },
+		// Builds de habilidade (épico 43, skill_builds.hpp): por conta; textos livres em base64url, alvo e caminho em "skill:nível".
+		{ 26, "Builds de habilidade", {
+			"CREATE TABLE IF NOT EXISTS `midgard_skill_build` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `account_id` int unsigned NOT NULL,"
+			" `job` smallint unsigned NOT NULL,"
+			" `author` varchar(16) NOT NULL DEFAULT 'voce',"
+			" `auto` tinyint unsigned NOT NULL DEFAULT '0',"
+			" `name` varchar(120) NOT NULL,"
+			" `tags` varchar(200) NOT NULL DEFAULT '~',"
+			" `note` varchar(2400) NOT NULL DEFAULT '~',"
+			" `target` text NOT NULL,"
+			" `steps` text NOT NULL,"
+			" `created_at` datetime NOT NULL,"
+			" `updated_at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`),"
+			" KEY `account_id` (`account_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -813,6 +833,7 @@ void init() {
 	bossnia_init();
 	treino_init();
 	dpsmeter_init();
+	skill_builds_init();
 	item_guard_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
@@ -1035,7 +1056,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

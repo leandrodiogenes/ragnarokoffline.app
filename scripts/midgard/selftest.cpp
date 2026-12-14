@@ -4,6 +4,9 @@
 #include <cstring>
 #include <memory>
 #include <vector>
+#include <fstream>
+#include <iterator>
+#include <sys/stat.h>
 #include <string>
 
 #include <common/db.hpp>
@@ -45,6 +48,7 @@
 #include "quest_guide.hpp"
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
+#include "skill_builds.hpp"
 #include "recycling.hpp"
 
 namespace {
@@ -1755,6 +1759,50 @@ void midgard_selftest() {
 		at("27 data");
 		check("atlas: apagar titulo, nota e favorito", has("\"titles\":[]") && has("\"favs\":[]"));
 		sd->m = here;
+	}
+	{	// Builds de habilidade (épico 43, skill_builds.hpp). O apply de verdade mexe no personagem ativo: aqui só as recusas.
+		auto sk = [](const std::string& s) { midgard::skill_builds_ui(0, sd, s.c_str()); };
+		auto has = [](const std::string& text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
+		sk("1 list");
+		check("skillbuild: lista vazia", has("ok|{\"active\":0,\"b\":[]}"));
+		sk("2 begin");
+		sk("3 part 4257.0.UmFqYWRh.QW9F.~.5334:10,5330:5.5330:5,5334:10");
+		sk("4 save 0");
+		const std::string saved = midgard::ui_last_reply;
+		const std::string id = saved.rfind("ok|", 0) == 0 ? saved.substr(3) : "0";
+		sk("5 list");
+		check("skillbuild: gravada e lida (nome, etiqueta, alvo, passos)", id != "0" && has("\"UmFqYWRh\",\"QW9F\",\"~\",\"5334:10,5330:5\",\"5330:5,5334:10\"") && has("\"voce\""));
+		sk("6 rename " + id + " Tm92bw");
+		sk("7 clone " + id + " Q29waWE");
+		const bool cloned = has("ok|");
+		sk("8 auto " + id + " 1");
+		sk("9 active " + id);
+		sk("10 list");
+		check("skillbuild: renomear, clonar, aplicar sozinho e carregada", cloned && has("\"Tm92bw\"") && has("\"Q29waWE\"") && has("\"active\":" + id) && has("[" + id + ",4257,\"voce\",1,"));
+		sk("11 begin");
+		sk("12 part 4257.0.bad name.~.~.1:1.~");
+		sk("13 save 0");
+		const bool bad = has("err|");
+		sk("14 begin");
+		sk("15 part 999999:1");
+		sk("16 apply");
+		const bool unknown = has("err|");
+		sd->status.skill[skill_get_index(NV_BASIC)].lv = 9;
+		sk("17 begin");
+		sk("18 part 1:0");
+		sk("19 apply");
+		sd->status.skill[skill_get_index(NV_BASIC)].lv = 0;
+		check("skillbuild: recusas (texto inválido, skill desconhecida, Basic Skill)", bad && unknown && has("não pode perder pontos"));
+		mkdir("/tmp/skillbuilds", 0777);
+		{ std::ofstream f("/tmp/skillbuilds/selftest.txt"); f << "put 2000001 0 4257 1 Q2xhdWRl ~ ~ 5334:1 ~\ndel 2000001 " << id << "\nput 2000001 0 4257 1 ~ ~ ~ 1:1 ~\n"; }
+		midgard::skill_builds_inbox();
+		std::ifstream res("/tmp/skillbuilds/selftest.res");
+		const std::string r((std::istreambuf_iterator<char>(res)), std::istreambuf_iterator<char>());
+		sk("20 list");
+		check("skillbuild: caixa de entrada do Claude (gravar, apagar, recusar)", r.rfind("ok ", 0) == 0 && r.find("\nok " + id + "\nerr ") != std::string::npos
+			&& has("\"claude\",1,") && !has("\"Tm92bw\""));
+		std::remove("/tmp/skillbuilds/selftest.res");
+		sk("21 active 0");
 	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)
