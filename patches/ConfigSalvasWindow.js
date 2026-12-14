@@ -114,17 +114,20 @@ const confirmBox = (title, text, label, work) => dialog(title, [el('p', '', text
 
 function askRestore(copy, version) {
 	const here = ConfigStore.screen(), other = Array.isArray(copy.tela) && copy.tela[0] && (Math.abs(copy.tela[0] - here[0]) > 60 || Math.abs(copy.tela[1] - here[1]) > 120);
+	// Com as janelas presas à borda ou ao centro (Esc → Janelas na tela, #589), outra tela não tira nada do lugar.
+	const anchored = !!globalThis.__windowPlace?.state?.on;
 	const nodes = [el('p', '', `${copy.nome} · ${when(version || copy.salvo)}`)];
 	const checks = ConfigStore.GROUPS.map(([id, label, hint]) => {
 		const line = el('label', 'cs-check'), box = el('input');
 		box.type = 'checkbox';
 		box.value = id;
-		box.checked = !(other && id === 'janelas');
+		box.checked = !(other && !anchored && id === 'janelas');
 		line.append(box, el('span', '', label), el('small', '', hint));
 		nodes.push(line);
 		return box;
 	});
-	if (other) nodes.push(el('p', 'warn', `Esta cópia é de uma tela ${screenText(copy.tela)}; esta tem ${screenText(here)}. As janelas podem ficar fora do lugar, por isso vêm desmarcadas.`));
+	if (other && anchored) nodes.push(el('p', '', `Esta cópia é de uma tela ${screenText(copy.tela)}; esta tem ${screenText(here)}. As janelas se ajustam a esta tela pela borda ou pelo centro mais próximo.`));
+	else if (other) nodes.push(el('p', 'warn', `Esta cópia é de uma tela ${screenText(copy.tela)}; esta tem ${screenText(here)}. As janelas podem ficar fora do lugar, por isso vêm desmarcadas.`));
 	nodes.push(el('p', '', `O jogo recarrega e volta para o login (com o login lembrado, entra sozinho).${ConfigStore.device().fresh ? '' : ' As configurações de agora ficam guardadas em "Versões anteriores" deste client.'}`));
 	dialog('Recuperar configurações', nodes, [button('Cancelar', closeDialog), button('Recuperar e recarregar', () => {
 		const groups = checks.filter(c => c.checked).map(c => c.value);

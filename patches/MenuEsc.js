@@ -155,6 +155,7 @@ const LEGACY = {
 	'config-salvas': ['saves', 'Configurações salvas', 'cloud', 'backup copias'],
 	'tooltips-cfg': ['tips', 'Tooltips', 'info', 'dicas'],
 	'carta-cfg': ['notif', 'Notificações', 'bell', 'avisos loot carta celebracao som'],
+	'posicoes-cfg': ['wins', 'Janelas na tela', 'monitor', 'posicao posição janela janelas resolucao resolução monitor ultrawide tamanho tela ancora âncora borda centro'],
 };
 const NOT_TILES = new Set(['node', 'resurection', 'savepoint', 'charselect', 'exit', 'cancel']);
 const DEF_PIN_LABELS = ['Auto Caça', 'Mercado Central', 'Warehouse Manager · Kafra', 'Caçadas', 'Atlas de mapas', 'Mochila'];

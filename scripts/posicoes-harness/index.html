@@ -1,0 +1,107 @@
+<!doctype html><meta charset="utf-8"><title>harness WindowPlace</title>
+<link rel="stylesheet" href="UiTokens.css">
+<script type="importmap">{"imports":{"Core/Preferences.js":"./Preferences.js","Plugins/Ragnarok/LayoutProfile.mjs":"./LayoutProfile.js","UI/ClampToViewport.js":"./ClampToViewport.js","UI/WindowPlaceMath.js":"./WindowPlaceMath.js"}}</script>
+<body style="margin:0;overflow:hidden"><pre id="out" style="position:fixed;left:0;top:0;z-index:5;font:12px monospace;background:#fff8;margin:0"></pre>
+<script type="module">
+localStorage.clear();
+localStorage.setItem('CacadasTracker', JSON.stringify({ x: 1652, y: 420, _version: 1 }));
+localStorage.setItem('ShortCut', JSON.stringify({ x: 2399, y: 1217, magnet_top: false, magnet_bottom: false, magnet_left: false, magnet_right: false, _version: 1 }));
+// ResizeObserver falso (o painel escondido não desenha) e monitor 5120 × 1400 como o do usuário
+const observed = new Set(); let roFn = null;
+window.ResizeObserver = class { constructor(fn) { roFn = fn; } observe(el) { observed.add(el); } unobserve(el) { observed.delete(el); } };
+const fireRO = el => roFn([{ target: el }]);
+Object.defineProperty(window, 'screen', { value: { availWidth: 5120, availHeight: 1400, width: 5120, height: 1440 } });
+const { default: WP } = await import('./WindowPlace.js');
+const out = []; let bad = 0;
+const ck = (n, ok, x = '') => { if (!ok) bad++; out.push(`${ok ? 'OK   ' : 'FALHA'} ${n} ${ok ? '' : x}`); window.__result = { bad, out, done: false }; };
+const frame = () => new Promise(r => setTimeout(r, 120));
+function mk(name, x, y, w, h) {
+  const host = document.createElement('div');
+  host.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:#c96a5c55`;
+  document.body.append(host);
+  return { name, _host: host, _isDraggable: true, magnet: {} };
+}
+const FHD = [1902, 991], UW = [5120, 1440];
+const L = c => parseFloat(c._host.style.left), T = c => parseFloat(c._host.style.top);
+
+// 1. migração e ultrawide
+const tr = mk('CacadasTracker', 1652, 420, 250, 361);
+WP.place(tr, ...FHD);
+ck('migrou: direita 0', WP.state.geral.CacadasTracker?.h === 'R' && WP.state.geral.CacadasTracker.dx === 0, JSON.stringify(WP.state.geral));
+ck('legado guardado', WP.state.legado.CacadasTracker?.x === 1652);
+ck('tela atual lembrada', !!WP.state.telas['1902x991']);
+WP.place(tr, ...UW);
+ck('no ultrawide fica colado na direita', L(tr) === 5120 - 250, L(tr));
+WP.place(tr, ...FHD);
+ck('de volta ao Full HD', L(tr) === 1652 && T(tr) === 420, `${L(tr)},${T(tr)}`);
+
+// 2. salvo de tela maior (ShortCut)
+const sc = mk('ShortCut', 1182, 843, 326, 136);
+WP.place(sc, ...FHD);
+ck('ShortCut: geral veio do salvo grande (centro)', WP.state.geral.ShortCut?.h === 'C', JSON.stringify(WP.state.geral.ShortCut));
+ck('ShortCut: lembrança da tela grande criada', Object.keys(WP.state.telas).some(k => k !== '1902x991' && WP.state.telas[k].janelas.ShortCut), Object.keys(WP.state.telas).join());
+
+// 3. arrastar grava (geral + tela atual); o Full HD não muda
+WP.place(tr, ...UW);
+tr._host.style.left = '3000px'; tr._host.style.top = '300px';
+WP.dragging(tr);
+const g = document.querySelector('[data-window-place-guide]');
+ck('guia aparece com o rótulo', !!g && /centro|esquerda|direita/.test(g.shadowRoot.textContent), g?.shadowRoot?.textContent);
+WP.dragStop(tr, true, ...UW);
+await Promise.resolve(); await Promise.resolve();
+ck('guia some ao soltar', g.style.display === 'none');
+ck('arrastar no ultrawide gravou', WP.state.geral.CacadasTracker.h !== 'R' || WP.state.geral.CacadasTracker.dx !== 0, JSON.stringify(WP.state.geral.CacadasTracker));
+WP.place(tr, ...FHD);
+ck('Full HD continua igual (lembrança)', L(tr) === 1652, L(tr));
+ck('salvo no localStorage', JSON.parse(localStorage.getItem('Posicoes')).geral.CacadasTracker !== undefined);
+
+// 4. conteúdo cresce: presa à base mantém a base
+const bt = mk('BaseWin', 100, 991 - 200 - 12, 200, 200);
+WP.place(bt, ...FHD);
+ck('BaseWin presa à base 12', WP.state.geral.BaseWin?.v === 'B' && WP.state.geral.BaseWin.dy === 12, JSON.stringify(WP.state.geral.BaseWin));
+await frame();
+bt._host.style.height = '300px';
+fireRO(bt._host);
+ck('cresceu para cima (base continua a 12)', T(bt) === 991 - 300 - 12, T(bt));
+ck('crescer não gravou', WP.state.geral.BaseWin.dy === 12);
+
+// 5. pega de redimensionar: ponteiro apertado na janela grava ao soltar
+const rw = mk('ResizeWin', 1902 - 300 - 40, 100, 300, 200);
+WP.place(rw, ...FHD);
+const before = JSON.stringify(WP.state.geral.ResizeWin);
+await frame();
+rw._host.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+rw._host.style.width = '320px';
+fireRO(rw._host);
+ck('durante o arraste da pega não reposiciona', L(rw) === 1902 - 300 - 40, L(rw));
+window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+ck('ao soltar grava a âncora nova', JSON.stringify(WP.state.geral.ResizeWin) !== before && WP.state.geral.ResizeWin.h === 'R' && WP.state.geral.ResizeWin.dx === 20, JSON.stringify(WP.state.geral.ResizeWin));
+
+// 6. quem fica de fora
+const q = mk('QuestWindow', 0, 250, 230, 146); q._host.style.left = 'auto'; q._host.style.right = '50px';
+ck('janela por right fica de fora', WP.place(q, ...FHD) === null && q._host.style.left === 'auto');
+const ii = mk('ItemInfo', 480, 200, 300, 300);
+ck('ItemInfo fica de fora', WP.place(ii, ...FHD) === null);
+const off = mk('Opt', 10, 10, 100, 100); off.placement = false;
+ck('placement = false fica de fora', WP.place(off, ...FHD) === null);
+
+// 6b. conteúdo cresce numa janela presa à esquerda/topo: não reposiciona
+const lt = mk('LtWin', 30, 30, 100, 100); WP.place(lt, ...FHD); lt._host.style.left = '31px'; fireRO(lt._host);
+ck('presa à esquerda/topo: crescer não mexe', L(lt) === 31);
+// 6c. arrastando: o tamanho mudar não reposiciona nem grava
+bt._cancelDrag = () => {}; bt._host.style.top = '5px'; fireRO(bt._host); delete bt._cancelDrag;
+ck('sendo arrastada: ResizeObserver não mexe', T(bt) === 5);
+// 7. desligar = não mexe
+WP.set({ on: false });
+tr._host.style.left = '777px';
+WP.place(tr, ...UW);
+ck('Posição fixa: não mexe', L(tr) === 777);
+WP.set({ on: true });
+WP.forgetAll();
+WP.place(tr, ...FHD);
+ck('Esquecer tudo: prende de novo onde está (777 = centro −49)', WP.state.geral.CacadasTracker?.dx === -49 && WP.state.geral.CacadasTracker.h === 'C' && L(tr) === 777, JSON.stringify(WP.state.geral.CacadasTracker));
+
+out.push(bad ? `\n${bad} FALHA(S)` : '\ntudo certo');
+document.getElementById('out').textContent = out.join('\n');
+window.__result = { bad, out, done: true };
+</script>

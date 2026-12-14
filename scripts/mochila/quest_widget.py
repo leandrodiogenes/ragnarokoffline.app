@@ -10,70 +10,27 @@ escolhia como "janela da frente" e o primeiro Esc o escondia em vez de abrir o m
   4. QuestCommon: o checkbox da janela de Quests lê e grava o mesmo `QuestWidget.show`
      (antes cada um tinha sua cópia da preferência e a troca de mapa trazia a lista de volta).
 
-O refazer visual do widget fica para o #140. Idempotente (guarda "quest-widget"); falha alto
+#140 (2026-12-14): o usuário decidiu tirar a lista da tela de vez. Ela fica sempre escondida, a aba "Lista de quests"
+dos Atalhos da HUD e o checkbox "Show Quest" da janela de Quests saíram; a preferência `QuestWidget` não é mais lida.
+Idempotente (guarda "quest-widget"); falha alto
 se uma âncora mudar.
 """
 import sys
 
 GUARD = "quest-widget"
 
-QW_IMPORT_OLD = "import GUIComponent from 'UI/GUIComponent.js';\n"
-QW_IMPORT_NEW = QW_IMPORT_OLD + "import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';\n"
-
 QW_MOUSE_OLD = "QuestWindow.mouseMode = GUIComponent.MouseMode.CROSS;\n"
 QW_MOUSE_NEW = QW_MOUSE_OLD + r"""
-// quest-widget (#377): HUD, fora do Esc; mostrar e posição em Esc → Atalhos da HUD → Lista de quests.
+// quest-widget (#377, #140): a lista amarela de quests na tela foi removida (decisão do usuário, 2026-12-14).
+// Fica sempre escondida; a janela de Quests (Alt+U) continua. HUD, fora do Esc.
 QuestWindow.needFocus = false;
 QuestWindow.escapeManaged = false;
-const QW_START = { right: 50, top: 250 };
-const _widget = Preferences.get('QuestWidget', { show: _preferences.showwindow !== false, ...QW_START }, 1.0);
 function placeWidget() {
-	const host = QuestWindow._host;
-	if (!host) return;
-	host.style.left = 'auto';
-	host.style.right = `${_widget.right}px`;
-	host.style.top = `${_widget.top}px`;
-	if (!QuestWindow.__active || !QuestWindow.ui) return;
-	if (_widget.show) QuestWindow.ui.show();
-	else QuestWindow.ui.hide();
+	if (QuestWindow.__active && QuestWindow.ui) QuestWindow.ui.hide();
 }
-/** A janela de Quests (checkbox) e a aba da HUD usam a mesma preferência. */
-QuestWindow.shown = () => _widget.show !== false;
-QuestWindow.setShown = function setShown(on) {
-	_widget.show = !!on;
-	_widget.save();
-	placeWidget();
-};
-function questWidgetSettings() {
-	const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-	const box = make('div'), grid = make('div', 'grid'), show = make('input'), showLabel = make('label', 'check');
-	const reset = make('button', 'reset-target', 'Restaurar posição');
-	const save = () => { _widget.save(); placeWidget(); };
-	const number = (key, max, text) => {
-		const input = make('input');
-		Object.assign(input, { type: 'number', min: 0, max, step: 10 });
-		input.addEventListener('change', () => { _widget[key] = Math.max(0, Math.min(max, Math.round(Number(input.value) || 0))); save(); });
-		const label = make('label');
-		label.append(make('span', '', text), input);
-		grid.append(label);
-		return input;
-	};
-	show.type = 'checkbox';
-	show.addEventListener('change', () => QuestWindow.setShown(show.checked));
-	showLabel.append(show, make('span', '', 'Mostrar a lista de quests na tela'));
-	const right = number('right', 2400, 'Distância da direita (px)');
-	const top = number('top', 1600, 'Distância do topo (px)');
-	reset.addEventListener('click', () => { Object.assign(_widget, QW_START); save(); refresh(); });
-	box.append(showLabel, grid, make('p', 'hint', 'A lista amarela das quests ativas, embaixo do minimapa. O Esc não a fecha. O checkbox da janela de Quests liga e desliga a mesma lista.'), reset);
-	function refresh() {
-		show.checked = QuestWindow.shown();
-		right.value = _widget.right;
-		top.value = _widget.top;
-	}
-	refresh();
-	return box;
-}
-HudButtonDock.addPanel('Lista de quests', questWidgetSettings);
+/** O checkbox "Show Quest" da janela de Quests saiu (Quest.css); estas duas ficam para o QuestCommon. */
+QuestWindow.shown = () => false;
+QuestWindow.setShown = function setShown() { placeWidget(); };
 """
 
 QW_APPEND_OLD = (
@@ -122,6 +79,13 @@ def _patch(path, edits):
 
 def apply(root, rb):
     quest = rb / "src/UI/Components/Quest"
-    _patch(quest / "Quest/QuestWindow.js", [(QW_IMPORT_OLD, QW_IMPORT_NEW), (QW_MOUSE_OLD, QW_MOUSE_NEW), (QW_APPEND_OLD, QW_APPEND_NEW)])
+    _patch(quest / "Quest/QuestWindow.js", [(QW_MOUSE_OLD, QW_MOUSE_NEW), (QW_APPEND_OLD, QW_APPEND_NEW)])
     _patch(quest / "QuestCommon.js", QC_EDITS)
-    print("quest list: out of Esc, show/position in Atalhos da HUD (#377)")
+    css = quest / "Quest/Quest.css"
+    c = css.read_text(encoding="utf-8")
+    if GUARD not in c:
+        c = c.rstrip("\n") + (
+            "\n/* quest-widget (#140): a lista de quests na tela foi removida; sem o checkbox Show Quest */\n"
+            "#Quest .quest-bottom-panel .toggle-quest-list, #Quest .quest-bottom-panel .toggle-quest-text { display: none; }\n")
+        css.write_text(c, encoding="utf-8", newline="\n")
+    print("quest list: removed from the screen, Quest window keeps working (#377, #140)")

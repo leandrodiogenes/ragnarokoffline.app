@@ -1,0 +1,262 @@
+/**
+ * UI/WindowPlace.js — posição das janelas quando a tela muda de tamanho (épico 41, #582-#586, #588).
+ *
+ * Um módulo para todas as janelas arrastáveis, ligado ao GUIComponent e ao UIManager por scripts/mochila/posicoes.py:
+ *   - GUIComponent._fixPositionOverflow (fim do append, show, toggle): place() põe a janela pela âncora, antes do
+ *     fitToViewport/ClampToViewport, que continuam pondo dentro da tela o que não couber (sem gravar nada);
+ *   - UIManager.fixResizeOverflow (Renderer.resize: trocar de monitor, maximizar, arrastar a borda da janela do jogo): idem;
+ *   - laço do arraste: dragging() desenha a guia (linha até a referência e rótulo);
+ *   - fim do arraste: dragStop() grava a âncora (geral e da tela atual).
+ * Só o jogador grava posição: arrastar, ou redimensionar a janela pela pega (tamanho mudou com o ponteiro apertado nela).
+ * Ajuste automático (clamp, encolher, conteúdo que cresce) nunca grava (#583).
+ *
+ * As janelas continuam gravando o próprio x/y como antes; com "Posição fixa" (Posicoes.on = false) este módulo não faz nada.
+ * Contas e regras: UI/WindowPlaceMath.js e ro-source/POSICOES-PROJECT.md. Guia: UI-PADROES.md → "Posição das janelas".
+ */
+import Preferences from 'Core/Preferences.js';
+import { phoneLayout, geometryKey } from 'Plugins/Ragnarok/LayoutProfile.mjs';
+import ClampToViewport from 'UI/ClampToViewport.js';
+import {
+	anchorOf, placeOf, anchorFor, recordMove, rememberScreen, migrateFrom, normalize, screenKey, nearestScreen, anchorText, parseKey
+} from 'UI/WindowPlaceMath.js';
+
+/**
+ * Janelas que não lembram posição: abrem perto do mouse, no centro ou onde o jogo manda a cada vez (diálogos, NPC,
+ * informação de item). Levantadas em 2026-12-14: arrastáveis do src/UI/Components sem posição salva. Uma janela nova pode
+ * sair por conta própria com `component.placement = false`.
+ */
+const SKIP = new Set([
+	'CardIllustration', 'CartaConfig', 'CartDecoration', 'ChangeCart', 'Enchant', 'EnchantGrade', 'Escape', 'GuildCompanion',
+	'InputBox', 'ItemCompare', 'ItemInfo', 'ItemPreview', 'ItemReform', 'ItemSelection', 'LaphineSys', 'LaphineUpg',
+	'MakeArrowSelection', 'MakeModelMessage', 'MakeItemSelection', 'Navigation', 'NpcBox', 'NpcMenu', 'PackageSelection',
+	'PartyHelper', 'PartyMemberExternal', 'PincodeWindow', 'Refine', 'RefineWeaponSelection', 'Sense', 'SkillDescription',
+	'StoreSearch', 'TooltipConfig', 'Trade', 'VendingModelMessage', 'WinList', 'WinPrompt', 'WinPopup', 'WinError', 'WinMsg',
+]);
+/** Clones e famílias: cada um abre num lugar (WhisperBox) ou é tela de antes do jogo. */
+const SKIP_PREFIX = /^(WhisperBox|ItemInfo|CardIllustration|CharCreate|Win(Popup|Error|Prompt|Msg))/;
+
+/** Onde a posição antiga de cada janela está salva, quando não é `<nome>.x/y` (migração, #584). */
+const SAVED = {
+	CacadasMvpTracker: ['CacadasMvp', 'x', 'y'],
+	GuiaQuestsWidget: ['GuiaQuestsWindow', 'boardX', 'boardY'],
+};
+
+const state = normalize(Preferences.get(phoneLayout ? 'ragnarok:phone:Posicoes' : 'Posicoes', {}, 1.0));
+const listeners = new Set();
+function save() {
+	state.save?.();
+	for (const fn of listeners) { try { fn(); } catch (e) { console.error('[WindowPlace]', e); } }
+}
+
+let screen = [window.innerWidth, window.innerHeight];
+const hosts = new WeakMap();   // host → componente, para o ResizeObserver e o ponteiro
+const seen = new WeakSet();    // componentes já posicionados nesta sessão (migração lê a tela, não o salvo)
+const grown = new Set();       // mudaram de tamanho com o ponteiro apertado neles (pega de redimensionar)
+let downHost = null;
+
+const visible = host => !!host?.isConnected && host.style.display !== 'none';
+/** Janela que se põe sozinha por right/bottom/calc/% (lista de quests da HUD: right 50px; AlvoWidget: calc(50% ...)). */
+function selfPlaced(host) {
+	const st = host?.style;
+	if (!st) return false;
+	const set = v => v && v !== 'auto';
+	return set(st.right) || set(st.bottom) || /calc|%/.test(`${st.left} ${st.top}`);
+}
+const eligible = c => !!c && c._isDraggable && c.placement !== false && !SKIP.has(c.name) && !SKIP_PREFIX.test(c.name || '')
+	&& !selfPlaced(c._host);
+
+// ------------------------------------------------------------------ migração (#584)
+
+/** A posição antiga da janela: a salva (antes do clamp da própria janela) ou, já vista nesta sessão, a da tela. */
+function savedOf(c, rect) {
+	const host = c._host;
+	let x, y, magnet = null;
+	if (!seen.has(c)) {
+		const [key, fx, fy] = SAVED[c.name] || [c.name, 'x', 'y'];
+		let data = null;
+		try { data = JSON.parse(localStorage.getItem(geometryKey(key, { x: 0, y: 0 })) || 'null'); } catch { /* chave estragada: usa a tela */ }
+		if (data && typeof data === 'object') {
+			x = data[fx]; y = data[fy];
+			if ('magnet_left' in data) magnet = { TOP: !!data.magnet_top, BOTTOM: !!data.magnet_bottom, LEFT: !!data.magnet_left, RIGHT: !!data.magnet_right };
+		}
+	}
+	// x = -1 é "centralizar" em algumas janelas; sem número salvo vale onde a janela se pôs
+	if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {
+		x = parseFloat(host.style.left); y = parseFloat(host.style.top);
+		if (!Number.isFinite(x) || !Number.isFinite(y)) { x = rect.left; y = rect.top; }
+		magnet = null;
+	}
+	return { x, y, w: rect.width, h: rect.height, magnet };
+}
+
+function migrate(c, rect, W, H) {
+	const saved = savedOf(c, rect);
+	const monitor = [window.screen?.availWidth || 0, window.screen?.availHeight || 0];
+	const { anchor, screen: from, other } = migrateFrom(saved, [W, H], monitor);
+	if (!state.legado[c.name]) state.legado[c.name] = { x: Math.round(saved.x), y: Math.round(saved.y), tela: other ? from : [W, H] };
+	if (state.porTela) rememberScreen(state, other ? screenKey(...from) : nearestScreen(state.telas, W, H) || screenKey(W, H), c.name, anchor);
+	state.geral[c.name] = anchor;
+	save();
+	return anchor;
+}
+
+// ------------------------------------------------------------------ pôr na tela
+
+/** Põe a janela pela âncora (sem gravar). Devolve a âncora usada, ou null. */
+function place(c, W, H) {
+	if (Number.isFinite(W) && Number.isFinite(H) && W > 0 && H > 0) screen = [W, H];
+	else [W, H] = screen;
+	if (!eligible(c)) return null;
+	const host = c._host;
+	if (!visible(host)) return null;
+	watch(c);
+	if (!state.on) { seen.add(c); return null; }
+	const rect = host.getBoundingClientRect();
+	if (!rect.width || !rect.height) return null;
+	const found = anchorFor(state, c.name, W, H);
+	const anchor = found ? found.anchor : migrate(c, rect, W, H);
+	seen.add(c);
+	if (!anchor) return null;
+	const [x, y] = placeOf(anchor, rect.width, rect.height, W, H);
+	host.style.left = `${x}px`;
+	host.style.top = `${y}px`;
+	return anchor;
+}
+
+/** De novo, já com o clamp (conteúdo mudou de tamanho, opção mudou). */
+function reapply(c) {
+	const [W, H] = screen;
+	const a = place(c, W, H);
+	if (a) ClampToViewport(c._host, W, H, c.magnet);
+}
+
+// ------------------------------------------------------------------ tamanho que muda (#583)
+
+const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+	for (const entry of entries) {
+		const host = entry.target, c = hosts.get(host);
+		if (!c || !host.isConnected) { ro.unobserve(host); continue; }
+		if (c._cancelDrag || !state.on) continue;          // sendo arrastada, ou desligado
+		if (downHost === host) { grown.add(c); continue; } // o jogador redimensiona pela pega: grava ao soltar
+		const found = anchorFor(state, c.name, ...screen);
+		if (found && (found.anchor.h !== 'L' || found.anchor.v !== 'T')) reapply(c); // presa à direita/base/centro: segue a borda
+	}
+}) : null;
+
+function watch(c) {
+	if (hosts.has(c._host)) return;
+	hosts.set(c._host, c);
+	ro?.observe(c._host);
+}
+
+function topHost(path) {
+	for (const node of path) if (hosts.has(node)) return node;
+	return null;
+}
+window.addEventListener('pointerdown', ev => { downHost = topHost(ev.composedPath?.() || []); }, true);
+function pointerEnd() {
+	downHost = null;
+	if (!grown.size) return;
+	const list = [...grown];
+	grown.clear();
+	for (const c of list) if (!c._cancelDrag && visible(c._host)) record(c);
+}
+window.addEventListener('pointerup', pointerEnd, true);
+window.addEventListener('pointercancel', pointerEnd, true);
+
+// ------------------------------------------------------------------ arrastar
+
+/** Âncora da janela onde ela está agora (left/top: durante a animação do gridSnap o retângulo ainda anda). */
+function currentAnchor(c, W, H) {
+	const host = c._host, rect = host.getBoundingClientRect();
+	let x = parseFloat(host.style.left), y = parseFloat(host.style.top);
+	if (!Number.isFinite(x)) x = rect.left;
+	if (!Number.isFinite(y)) y = rect.top;
+	return { anchor: anchorOf(x, y, rect.width, rect.height, W, H), x, y, w: rect.width, h: rect.height };
+}
+
+function record(c) {
+	if (!state.on || !eligible(c)) return;
+	const [W, H] = screen;
+	recordMove(state, c.name, currentAnchor(c, W, H).anchor, W, H);
+	save();
+}
+
+/** Fim do arraste (GUIComponent, depois do onDragStop da janela). */
+function dragStop(c, ok, W, H) {
+	guide(null);
+	if (Number.isFinite(W) && Number.isFinite(H) && W > 0) screen = [W, H];
+	if (!ok) return;
+	seen.add(c);
+	watch(c);
+	queueMicrotask(() => record(c)); // depois do gridSnap, que acerta left/top logo após o onDragStop
+}
+
+// ------------------------------------------------------------------ guia ao arrastar (#588)
+
+let guideHost = null, guideRoot = null;
+const GUIDE_CSS = `
+:host{position:fixed;inset:0;pointer-events:none;z-index:2147482900}
+.l{position:absolute;background:var(--ui-ac);box-shadow:0 0 0 1px color-mix(in srgb,var(--ui-bg) 60%,transparent);opacity:.9}
+.t{position:absolute;padding:2px 8px;border-radius:10px;background:var(--ui-ac);color:var(--ui-on-ac);
+  font:600 calc(var(--ui-fs) - 2px) var(--ui-font);white-space:nowrap;box-shadow:var(--ui-shadow-sm)}`;
+function guide(c) {
+	if (!c || !state.on || !state.guia || !eligible(c) || !visible(c._host)) {
+		if (guideHost) guideHost.style.display = 'none';
+		return;
+	}
+	if (!guideHost?.isConnected) {
+		guideHost = document.createElement('div');
+		guideHost.setAttribute('data-window-place-guide', '');
+		guideRoot = guideHost.attachShadow({ mode: 'open' });
+		document.body.append(guideHost);
+	}
+	guideHost.style.display = '';
+	const [W, H] = screen;
+	const { anchor: a, x, y, w, h } = currentAnchor(c, W, H);
+	const cx = x + w / 2, cy = y + h / 2, parts = [];
+	const line = (l, t, lw, lh) => parts.push(`<i class="l" style="left:${l}px;top:${t}px;width:${Math.max(2, lw)}px;height:${Math.max(2, lh)}px"></i>`);
+	if (a.h === 'L') line(0, cy, x, 2); else if (a.h === 'R') line(x + w, cy, W - x - w, 2); else line(Math.min(cx, W / 2), cy, Math.abs(cx - W / 2), 2);
+	if (a.v === 'T') line(cx, 0, 2, y); else if (a.v === 'B') line(cx, y + h, 2, H - y - h); else line(cx, Math.min(cy, H / 2), 2, Math.abs(cy - H / 2));
+	const tx = Math.max(4, Math.min(cx - 70, W - 190)), ty = y > 34 ? y - 28 : Math.min(H - 26, y + h + 6);
+	parts.push(`<span class="t" style="left:${tx}px;top:${ty}px">${anchorText(a)}</span>`);
+	guideRoot.innerHTML = `<style>${GUIDE_CSS}</style>${parts.join('')}`;
+}
+/** Laço do arraste (GUIComponent, a cada quadro em que a janela andou). */
+function dragging(c) { guide(c); }
+
+// ------------------------------------------------------------------ API da janela "Janelas na tela" (#587)
+
+const WindowPlace = {
+	state,
+	place,
+	reapply,
+	dragging,
+	dragStop,
+	eligible,
+	anchorText,
+	/** Tamanho da área do jogo da última vez que uma janela foi posta. */
+	screen: () => [...screen],
+	/** A tela lembrada que vale agora, ou null. */
+	currentScreen: () => (state.porTela ? nearestScreen(state.telas, ...screen) : null),
+	/** Telas lembradas, da usada há menos tempo para a mais antiga: [{ key, w, h, n, usada }]. */
+	screens: () => Object.entries(state.telas)
+		.map(([key, t]) => ({ key, w: parseKey(key)[0], h: parseKey(key)[1], n: Object.keys(t.janelas).length, usada: t.usada }))
+		.sort((p, q) => q.usada - p.usada),
+	/** Liga/desliga uma opção: on (âncora × posição fixa), porTela, guia. */
+	set(changes) {
+		for (const k of ['on', 'porTela', 'guia']) if (typeof changes?.[k] === 'boolean') state[k] = changes[k];
+		save();
+	},
+	/** Esquece uma tela lembrada (a âncora geral fica). */
+	forget(key) { delete state.telas[key]; save(); },
+	/**
+	 * Esquece tudo o que foi lembrado (âncoras e telas). Cada janela recalcula a âncora a partir de onde está agora
+	 * (aberta) ou da posição que ela mesma salvou. O `legado` (posições de antes do épico 41) fica.
+	 */
+	forgetAll() { state.geral = {}; state.telas = {}; save(); },
+	/** Avisado a cada mudança (para a janela redesenhar). Devolve a função que desliga. */
+	onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+};
+globalThis.__windowPlace = WindowPlace;   // leitura pelo tools/jogo.mjs e por arquivo nativo sem import
+export default WindowPlace;

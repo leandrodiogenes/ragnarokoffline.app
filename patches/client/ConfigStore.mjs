@@ -35,7 +35,7 @@ export const kept = key => !NEVER.has(key) && !NEVER_LIKE.test(key);
 // Hotkeys: o hub de atalhos (#565), teclas de todos os módulos e o keyCode aprendido do teclado.
 const WHOLE = { atalhos: new Set(['ShortCutControls', '_MACRO_CMD', 'BotWindowKeys', 'StorageShortcut', 'Controls', 'QuickSpell', 'JoystickKeyboard', 'Hotkeys']),
 	video: new Set(['Graphics', 'Audio', 'Map', 'Camera']),
-	janelas: new Set(['NpcStore', 'Vending', 'HudButtonDock', 'WorldMap', 'MobileUI']) };
+	janelas: new Set(['NpcStore', 'Vending', 'HudButtonDock', 'WorldMap', 'MobileUI', 'Posicoes']) };
 function wholeGroup(key) {
 	for (const group of Object.keys(WHOLE)) if (WHOLE[group].has(key)) return group;
 	if (/^ragnarok:plugin:wasd-movement:/.test(key)) return 'atalhos';
@@ -102,6 +102,12 @@ export function applyPending(storage) {
 		if (value === null) continue;
 		storage.setItem(key, value);
 		count++;
+	}
+	// Posição das janelas (#589): cópia antiga, sem âncoras, traz só x/y. Esquece as âncoras de agora (as opções ficam) para
+	// cada janela se prender de novo a partir da posição recuperada; senão as âncoras atuais passariam por cima dela.
+	if (count && pending.groups.includes('janelas') && !Object.hasOwn(pending.keys, 'Posicoes')) {
+		const pos = asObject(storage.getItem('Posicoes'));
+		if (pos) { pos.geral = {}; pos.telas = {}; storage.setItem('Posicoes', JSON.stringify(pos)); }
 	}
 	return count;
 }
