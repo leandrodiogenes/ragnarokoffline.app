@@ -15,6 +15,7 @@ def apply(root, rb):
     dst = rb / 'src/UI/Components/HudButtonDock'
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / 'patches/HudButtonDock.js', dst / 'HudButtonDock.js')
+    shutil.copyfile(root / 'patches/HudRadial.js', dst / 'HudRadial.js')   # radial inteiro e edição (épico 42)
 
     map_path = rb / 'src/Engine/MapEngine.js'
     _insert(map_path,

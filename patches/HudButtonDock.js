@@ -4,6 +4,8 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import { RINGS, NSLOTS, HALF, usedRing, placeFull, slotXY, isOff, createLayer } from 'UI/Components/HudButtonDock/HudRadial.js';
 
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 const STEP = 52;            // grade antiga (só para migrar preferências velhas)
@@ -38,7 +40,12 @@ button.ui-hudbtn>svg,button.ui-hudbtn>img{width:26px!important;height:26px!impor
 :host([data-hud-round]) .ui-hudname{position:absolute;top:${ROUND + 3}px;left:50%;width:84px;transform:translateX(-50%);padding:1px 4px;border-radius:6px;background:color-mix(in srgb,var(--ui-title-bg) 88%,transparent)}
 :host([data-hud-round]) .ui-hudkey{left:-6px!important;top:-6px!important}
 :host([data-hud-round]) [id$="Icon"]>small{right:-5px!important;top:-5px!important}
-:host([data-hud-round]) [id$="Icon"]>i{right:2px!important;top:2px!important}`;
+:host([data-hud-round]) [id$="Icon"]>i{right:2px!important;top:2px!important}
+:host([data-hud-round]) button.ui-hudbtn{transition:transform .2s cubic-bezier(.2,.9,.3,1.2),box-shadow .2s,border-color .15s,filter .15s}
+:host([data-hud-hot]) button.ui-hudbtn{transform:scale(1.16);border-color:var(--ui-ac)!important;box-shadow:var(--ui-shadow),0 0 0 4px var(--ui-ac-soft)!important}
+:host([data-hud-press]) button.ui-hudbtn{border-color:var(--ui-ac)!important;box-shadow:var(--ui-shadow-sm),0 0 0 9px var(--ui-ac-soft)!important;transition:box-shadow .6s linear,border-color .15s}
+:host([data-hud-saved]) button.ui-hudbtn{animation:hud-saved .6s ease-out var(--hud-d,0ms) both}
+@keyframes hud-saved{0%{box-shadow:var(--ui-shadow-sm),0 0 0 0 var(--ui-ok)}100%{box-shadow:var(--ui-shadow-sm),0 0 0 14px transparent}}`;
 
 /** Põe o ícone no formato tile (uma vez por montagem da janela do ícone): estilo, nome curto e caractere embrulhado. */
 function tile(entry) {
@@ -70,7 +77,11 @@ function tile(entry) {
 	if (entry.icon !== launcher && !button.dataset.hudPick) {
 		button.dataset.hudPick = '1';
 		// escolher um atalho com a lista aberta fecha a lista (menos com "Fixar aberta")
-		button.addEventListener('click', () => { if (mode() !== 'open' && expanded && !prefs.pinOpen) setTimeout(() => collapse(), 0); });
+		button.addEventListener('click', () => {
+			if (full) setTimeout(() => closeFull(), 0);
+			else if (mode() !== 'open' && expanded && !prefs.pinOpen) setTimeout(() => collapse(), 0);
+		});
+		wireRound(entry);
 		// soma dos selos no botão Atalhos (o próprio botão fica de fora: ele grava a soma, observá-lo seria um laço infinito)
 		new MutationObserver(() => launcherBadge()).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
 	}
@@ -144,13 +155,17 @@ function shape(count) {
 	return { columns, rows: Math.ceil(count / columns) };
 }
 
-// Modos (#579): "open" = sempre aberta (a grade fica na tela); "grid" e "radial" = só o botão Atalhos no canto, e a lista
-// abre a partir dele (grade nas colunas/linhas configuradas, ou ¼ de roda). Botão fechado acima das janelas (1300, abaixo dos
-// controles de toque); lista aberta na camada dos menus flutuantes (a do PopupMenu). Dica e cursor continuam por cima.
-const MODES = ['open', 'grid', 'radial'];
+// Modos (#579): "open" = sempre aberta (a grade fica na tela); "grid", "radial" (¼) e "full" (radial inteiro, épico 42) = só o
+// botão Atalhos no canto, e a lista abre a partir dele. Botão fechado acima das janelas (1300, abaixo dos controles de toque);
+// lista aberta na camada dos menus flutuantes (a do PopupMenu). Dica e cursor continuam por cima.
+// O radial inteiro também abre no cursor em qualquer modo (tecla hud.radial, botão do meio, toque longo no botão Atalhos).
+const MODES = ['open', 'grid', 'radial', 'full'];
 const mode = () => (MODES.includes(prefs.mode) ? prefs.mode : 'grid');
 const LAUNCH_Z = '1300', MENU_Z = '2147483100';
-let expanded = !!prefs.pinOpen;
+let expanded = !!prefs.pinOpen && mode() !== 'full';
+let full = null;        // radial inteiro aberto: { req, center, hold, fromLauncher }
+let editing = false;    // modo de edição dos radiais (a camada desenha cópias; os botões de verdade somem)
+let closeToken = 0;
 
 function place(host, corner, h, v, w, hgt) {
 	const left = corner.endsWith('left'), top = corner.startsWith('top');
@@ -162,19 +177,104 @@ function place(host, corner, h, v, w, hgt) {
 	host.style.height = `${hgt}px`;
 }
 
+// ---------- vagas dos radiais (épico 42): prefs.radial = { v, full[42], quarter[31], known, fresh } ----------
+function defaultSlots(kind) {
+	const arr = Array(NSLOTS[kind]).fill(null);
+	ordered().filter(entry => !isHidden(entry.id)).slice(0, arr.length).forEach((entry, i) => { arr[i] = entry.id; });
+	return arr;
+}
+/** Monta na 1ª vez (pela ordem/ocultar de hoje) e põe módulo novo em Disponíveis (nunca numa vaga). Só com a HUD montada. */
+function radialData() {
+	const ids = [...entries.keys()];
+	let r = prefs.radial, changed = false;
+	if (!r || r.v !== 1 || r.full?.length !== NSLOTS.full || r.quarter?.length !== NSLOTS.quarter) {
+		r = prefs.radial = { v: 1, full: defaultSlots('full'), quarter: defaultSlots('quarter'), known: ids, fresh: [] };
+		changed = true;
+	} else {
+		r.known = Array.isArray(r.known) ? r.known : [];
+		r.fresh = Array.isArray(r.fresh) ? r.fresh : [];
+		for (const id of ids) {
+			if (r.known.includes(id)) continue;
+			r.known.push(id);
+			if (!r.full.includes(id) && !r.quarter.includes(id)) r.fresh.push(id);
+			changed = true;
+		}
+	}
+	if (changed) prefs.save();
+	return r;
+}
+const slotsOf = kind => radialData()[kind].map(id => (id && entries.has(id) ? id : null));
+const shortOf = entry => SHORT[entry.id] || entry.label;
+const keyOf = entry => entry.icon.hotkeyText || (typeof entry.icon.hotkey === 'function' ? hotkeyLabel(entry.icon.hotkey(), '') : '');
+
+/** Centro do botão Atalhos na tela, pelas margens do canto (vale mesmo sem o botão, no modo "Sempre aberta"). */
+function launcherBox() {
+	const corner = prefs.corner, active = profile();
+	const x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400);
+	const y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600);
+	const left = corner.endsWith('left'), top = corner.startsWith('top');
+	const lx = left ? x : window.innerWidth - x - TILE_W, ly = top ? y : window.innerHeight - y - TILE_H;
+	return { cx: lx + TILE_W / 2, cy: ly + TILE_H / 2, sx: left ? 1 : -1, sy: top ? 1 : -1, left, top };
+}
+
+function roundAt(host, p, delay) {
+	host.setAttribute('data-hud-round', '');
+	place(host, 'top-left', p.x - ROUND / 2, p.y - ROUND / 2, ROUND, ROUND);
+	host.style.setProperty('z-index', MENU_Z, 'important');
+	host.dataset.hudDelay = String(delay);
+}
+
 function layout() {
 	const m = mode();
 	ensureExtras();
-	const list = ordered().filter(entry => !isHidden(entry.id));
-	const showList = m === 'open' || expanded;
-	// O atalho de teclado da janela continua valendo: o botão só não aparece.
-	for (const { id, icon } of entries.values()) if (icon._host) icon._host.style.display = isHidden(id) || !showList ? 'none' : '';
 	const corner = prefs.corner;
 	const active = profile();
 	const x = number(active.anchorX, defaultProfile(corner).anchorX, 0, 2400);
 	const y = number(active.anchorY, defaultProfile(corner).anchorY, 0, 1600);
+	const fan = launcher.getRoot?.()?.querySelector?.('.fan');
+	if (fan) fan.hidden = true;
+	// botão no canto (célula 0)
 	if (m === 'open') {
 		if (launcher.__active) launcher.remove();
+	} else if (launcher._host) {
+		place(launcher._host, corner, x, y, TILE_W, TILE_H);
+		launcher._host.style.setProperty('z-index', LAUNCH_Z, 'important');
+		launcher._host.toggleAttribute('data-open', expanded || !!full?.fromLauncher);
+		tile({ icon: launcher, id: 'AtalhosIcon', label: 'Atalhos' });
+	}
+	const hosts = [...entries.values()].filter(entry => entry.icon._host);
+	// edição: a camada desenha cópias; os botões de verdade saem da tela
+	if (editing) {
+		for (const { icon } of hosts) icon._host.style.display = 'none';
+		layer.showUse(null);
+		return shape(0);
+	}
+	// radial inteiro aberto (em qualquer modo): os atalhos vão para as vagas em volta do centro
+	if (full) {
+		const arr = slotsOf('full');
+		const R = RINGS.full[usedRing('full', arr, id => entries.has(id))].r;
+		full.center = placeFull(full.req, R);
+		for (const entry of hosts) {
+			const i = arr.indexOf(entry.id);
+			entry.icon._host.style.display = i < 0 ? 'none' : '';
+			if (i < 0) continue;
+			tile(entry);
+			const g = RINGS.full;
+			const p = slotXY('full', i, full.center);
+			roundAt(entry.icon._host, p, (i < g[0].n ? 0 : i < g[0].n + g[1].n ? 1 : 2) * 45);
+		}
+		layer.showUse({ kind: 'full', center: full.center, req: full.req, R, label: id => {
+			const entry = entries.get(id);
+			return entry ? { full: entry.label, key: keyOf(entry) } : null;
+		} });
+		paintKeys();
+		launcherBadge();
+		return shape(arr.filter(Boolean).length);
+	}
+	if (m === 'open') {
+		layer.showUse(null);
+		const list = ordered().filter(entry => !isHidden(entry.id));
+		for (const { id, icon } of entries.values()) if (icon._host) icon._host.style.display = isHidden(id) ? 'none' : '';
 		const { columns, rows } = shape(list.length);
 		const left = corner.endsWith('left'), top = corner.startsWith('top');
 		list.forEach((entry, index) => {
@@ -190,55 +290,54 @@ function layout() {
 		paintKeys();
 		return { columns, rows };
 	}
-	// botão no canto (célula 0)
-	if (launcher._host) {
-		place(launcher._host, corner, x, y, TILE_W, TILE_H);
-		launcher._host.style.setProperty('z-index', LAUNCH_Z, 'important');
-		launcher._host.toggleAttribute('data-open', expanded);
-		tile({ icon: launcher, id: 'AtalhosIcon', label: 'Atalhos' });
-	}
-	const cols = Math.max(1, number(active.columns, 6, 1, MAX_GRID)), rws = Math.max(1, number(active.rows, 2, 1, MAX_GRID));
-	let fanR = 0;
-	const radial = [];
+	// radial ¼ (vagas fixas salvas): só calcula com a lista aberta (a HUD já está montada)
 	if (m === 'radial') {
-		// anel k cabe floor(arco ÷ passo) + 1 atalhos; do centro para fora, na ordem configurada
-		const R0 = 118, DR = 100, PASSO = 88;
-		let i = 0, ring = 0;
-		while (i < list.length) {
-			const r = R0 + ring * DR;
-			const n = Math.min(Math.max(2, Math.floor((Math.PI / 2 * r) / PASSO) + 1), list.length - i);
-			for (let j = 0; j < n; j++, i++) radial.push({ r, a: n === 1 ? Math.PI / 4 : (Math.PI / 2) * (0.06 + 0.88 * j / (n - 1)), ring });
-			ring++;
+		if (!expanded) {
+			for (const { icon } of hosts) icon._host.style.display = 'none';
+			layer.showUse(null);
+			launcherBadge();
+			return shape(0);
 		}
-		fanR = R0 + (ring - 1) * DR + 72;
+		const arr = slotsOf('quarter'), L = launcherBox();
+		const ring = usedRing('quarter', arr, id => entries.has(id));
+		for (const entry of hosts) {
+			const i = arr.indexOf(entry.id);
+			const p = i < 0 ? null : slotXY('quarter', i, null, L);
+			const show = p && !isOff('quarter', p);
+			entry.icon._host.style.display = show ? '' : 'none';
+			if (!show) continue;
+			tile(entry);
+			let k = 0, n = i;
+			while (n >= RINGS.quarter[k].n) { n -= RINGS.quarter[k].n; k++; }
+			roundAt(entry.icon._host, p, k * 45);
+		}
+		const fanR = RINGS.quarter[ring].r + 72;
+		if (fan) {
+			fan.hidden = false;
+			Object.assign(fan.style, { width: `${fanR * 2}px`, height: `${fanR * 2}px`, left: `${TILE_W / 2 - fanR}px`, top: `${TILE_H / 2 - fanR}px` });
+		}
+		layer.showUse({ kind: 'quarter', L, R: RINGS.quarter[ring].r });
+		paintKeys();
+		launcherBadge();
+		return shape(arr.filter(Boolean).length);
 	}
+	// grade a partir do botão
+	layer.showUse(null);
+	const list = ordered().filter(entry => !isHidden(entry.id));
+	for (const { id, icon } of entries.values()) if (icon._host) icon._host.style.display = isHidden(id) || !expanded ? 'none' : '';
+	const cols = Math.max(1, number(active.columns, 6, 1, MAX_GRID)), rws = Math.max(1, number(active.rows, 2, 1, MAX_GRID));
 	list.forEach((entry, index) => {
 		const { icon } = entry;
 		if (!icon._host) return;
 		tile(entry);
 		if (expanded) icon._host.style.setProperty('z-index', MENU_Z, 'important'); else icon._host.style.removeProperty('z-index');
-		if (m === 'radial') {
-			const { r, a } = radial[index];
-			icon._host.setAttribute('data-hud-round', '');
-			place(icon._host, corner, x + TILE_W / 2 + r * Math.cos(a) - ROUND / 2, y + TILE_H / 2 + r * Math.sin(a) - ROUND / 2, ROUND, ROUND);
-			icon._host.dataset.hudDelay = String(radial[index].ring * 45);
-		} else {
-			icon._host.removeAttribute('data-hud-round');
-			const k = index + 1;
-			const col = active.flow === 'columns' ? Math.floor(k / rws) : k % cols;
-			const row = active.flow === 'columns' ? k % rws : Math.floor(k / cols);
-			place(icon._host, corner, x + col * STEP_X, y + row * STEP_Y, TILE_W, TILE_H);
-			icon._host.dataset.hudDelay = String((col + row) * 18);
-		}
+		icon._host.removeAttribute('data-hud-round');
+		const k = index + 1;
+		const col = active.flow === 'columns' ? Math.floor(k / rws) : k % cols;
+		const row = active.flow === 'columns' ? k % rws : Math.floor(k / cols);
+		place(icon._host, corner, x + col * STEP_X, y + row * STEP_Y, TILE_W, TILE_H);
+		icon._host.dataset.hudDelay = String((col + row) * 18);
 	});
-	const fan = launcher.getRoot?.()?.querySelector?.('.fan');
-	if (fan) {
-		fan.hidden = !(m === 'radial' && expanded);
-		const left = corner.endsWith('left'), top = corner.startsWith('top');
-		Object.assign(fan.style, { width: `${fanR * 2}px`, height: `${fanR * 2}px`,
-			left: `${TILE_W / 2 - fanR}px`, top: `${TILE_H / 2 - fanR}px` });
-		fan.dataset.corner = `${top ? 't' : 'b'}${left ? 'l' : 'r'}`;
-	}
 	paintKeys();
 	launcherBadge();
 	return shape(list.length);
@@ -253,61 +352,192 @@ function cursorOnTop() {
 	document.head.append(top);
 }
 
-function expand() {
-	if (mode() === 'open' || expanded) return;
-	expanded = true;
-	cursorOnTop(); // a lista fica na camada dos menus (2147483100): o cursor do jogo (z 9999) sobe acima dela
-	layout();
-	const from = launcher._host?.getBoundingClientRect();
-	if (!from) return;
-	const cx = from.left + from.width / 2, cy = from.top + from.height / 2;
-	for (const { icon } of entries.values()) {
-		const h = icon._host;
-		if (!h || h.style.display === 'none') continue;
+const visibleHosts = () => [...entries.values()].map(e => e.icon._host).filter(h => h && h.style.display !== 'none');
+function flyOut(cx, cy) {
+	for (const h of visibleHosts()) {
 		const r = h.getBoundingClientRect();
 		h.style.transition = 'none';
 		h.style.transform = `translate(${cx - (r.left + r.width / 2)}px, ${cy - (r.top + r.height / 2)}px) scale(.3)`;
 		h.style.opacity = '0';
 		void h.offsetWidth;
 		const d = `${h.dataset.hudDelay || 0}ms`;
-		h.style.transition = `transform .26s cubic-bezier(.2, .9, .3, 1.25) ${d}, opacity .18s ease ${d}`;
+		h.style.transition = `transform .22s cubic-bezier(.2, .8, .3, 1) ${d}, opacity .16s ease ${d}`;   // sem passar do ponto (o quique dava tontura)
 		h.style.transform = '';
 		h.style.opacity = '';
 	}
 }
+function flyIn(cx, cy, done) {
+	const hosts = visibleHosts();
+	for (const h of hosts) {
+		const r = h.getBoundingClientRect();
+		h.style.transition = 'transform .16s ease-in, opacity .14s ease-in';
+		h.style.transform = `translate(${cx - (r.left + r.width / 2)}px, ${cy - (r.top + r.height / 2)}px) scale(.3)`;
+		h.style.opacity = '0';
+	}
+	const token = ++closeToken;
+	setTimeout(() => {
+		const reopened = token !== closeToken;   // reabriu antes de fechar: não corta a animação nova
+		for (const h of hosts) if (!reopened || h.style.display === 'none') { h.style.transition = ''; h.style.transform = ''; h.style.opacity = ''; }
+		if (reopened) return;
+		done();
+	}, 170);
+}
+
+function expand() {
+	if (mode() === 'open' || expanded || editing) return;
+	if (full) dropFull();
+	expanded = true;
+	closeToken++;
+	cursorOnTop(); // a lista fica na camada dos menus (2147483100): o cursor do jogo (z 9999) sobe acima dela
+	layout();
+	const from = launcher._host?.getBoundingClientRect();
+	if (from) flyOut(from.left + from.width / 2, from.top + from.height / 2);
+}
 
 /** Fecha a lista (volta para o botão). */
 function collapse() {
-	if (!expanded) return;
+	if (!expanded || editing) return;
 	expanded = false;
 	const from = launcher._host?.getBoundingClientRect();
-	const hosts = [...entries.values()].map(e => e.icon._host).filter(h => h && h.style.display !== 'none');
-	if (from && mode() !== 'open') {
-		const cx = from.left + from.width / 2, cy = from.top + from.height / 2;
-		for (const h of hosts) {
-			const r = h.getBoundingClientRect();
-			h.style.transition = 'transform .16s ease-in, opacity .14s ease-in';
-			h.style.transform = `translate(${cx - (r.left + r.width / 2)}px, ${cy - (r.top + r.height / 2)}px) scale(.3)`;
-			h.style.opacity = '0';
-		}
-	}
-	setTimeout(() => {
-		for (const h of hosts) { h.style.transition = ''; h.style.transform = ''; h.style.opacity = ''; }
-		layout();
-	}, 170);
 	launcher._host?.toggleAttribute('data-open', false);
+	if (from && mode() !== 'open') flyIn(from.left + from.width / 2, from.top + from.height / 2, () => layout());
+	else layout();
 }
 
-function toggleList() { if (expanded) collapse(); else expand(); }
+function toggleList() {
+	if (full) { closeFull(); return; }
+	if (mode() === 'full') { openFull(launcherCenter(), { fromLauncher: true }); return; }
+	if (expanded) collapse(); else expand();
+}
+function launcherCenter() {
+	const r = launcher._host?.getBoundingClientRect();
+	if (r && r.width) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+	const L = launcherBox();
+	return { x: L.cx, y: L.cy };
+}
+
+// ---------- radial inteiro ----------
+const inMap = () => [...entries.values()].some(e => e.icon !== menuIcon && e.icon.__active);
+/** Abre no ponto pedido (cursor, dedo ou botão); hold = segurar e soltar em cima de um atalho escolhe. */
+function openFull(req, { hold = false, code = null, fromLauncher = false } = {}) {
+	if (editing || !inMap()) return;
+	ensureExtras();
+	if (expanded) { expanded = false; launcher._host?.toggleAttribute('data-open', false); }
+	clearHot();
+	full = { req: { x: req.x, y: req.y }, center: null, hold: hold ? { t: Date.now(), code } : null, fromLauncher };
+	closeToken++;
+	cursorOnTop();
+	layout();
+	flyOut(full.center.x, full.center.y);
+}
+/** Fecha sem animação (outro radial vai abrir no lugar). */
+function dropFull() {
+	full = null;
+	clearHot();
+	layer.showUse(null);
+}
+function closeFull() {
+	if (!full || editing) return;
+	const c = full.center;
+	full = null;
+	clearHot();
+	layer.showUse(null);
+	launcher._host?.toggleAttribute('data-open', false);
+	flyIn(c.x, c.y, () => layout());
+}
+function closeAny() { if (full) closeFull(); else collapse(); }
+/** Esc → Atalhos da HUD → "Editar o radial": abre já em edição (o inteiro no meio da tela, o ¼ no canto). */
+function openEdit(kind) {
+	if (editing || !inMap()) return;
+	if (full) dropFull();
+	if (expanded) { expanded = false; layout(); }
+	cursorOnTop();
+	layer.enterEdit(kind, null, { x: window.innerWidth / 2, y: window.innerHeight / 2 });
+}
+
+// segurar e soltar (tecla, botão do meio, toque longo): o atalho sob o ponteiro acende e é escolhido ao soltar
+const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+const hostAt = (x, y) => {
+	const el = document.elementFromPoint(x, y);
+	return [...entries.values()].find(e => e.icon._host && e.icon._host === el && el.style.display !== 'none') || null;
+};
+function clearHot() { for (const e of entries.values()) e.icon._host?.removeAttribute('data-hud-hot'); }
+function hotAt(x, y) {
+	const entry = hostAt(x, y);
+	for (const e of entries.values()) e.icon._host?.toggleAttribute('data-hud-hot', e === entry);
+	layer.hover(entry?.id || null);
+	return entry;
+}
+function activate(entry) {
+	const button = entry?.icon.getRoot?.()?.querySelector?.('button.ui-hudbtn');
+	if (button) button.click();   // o clique do próprio botão abre a janela e fecha o radial
+}
+function releaseHold(x, y) {
+	if (!full?.hold) return;
+	const long = Date.now() - full.hold.t > 280;
+	const entry = x == null ? [...entries.values()].find(e => e.icon._host?.hasAttribute('data-hud-hot')) : hotAt(x, y);
+	full.hold = null;
+	clearHot();
+	if (long && entry) activate(entry);   // segurou e soltou em cima: escolhe; tocou rápido: fica aberto
+}
+window.addEventListener('pointermove', event => {
+	pointer.x = event.clientX;
+	pointer.y = event.clientY;
+	if (full?.hold && !editing) hotAt(event.clientX, event.clientY);
+}, { capture: true, passive: true });
+window.addEventListener('pointerup', event => { if (full?.hold) releaseHold(event.clientX, event.clientY); }, true);
+window.addEventListener('keyup', event => { if (full?.hold?.code && event.code === full.hold.code) releaseHold(); }, true);
+// botão do meio no mapa: abre (ou reabre) no cursor; segurar e soltar escolhe
+window.addEventListener('mousedown', event => {
+	if (event.button !== 1 || prefs.middle === false || editing) return;
+	if (event.composedPath()[0]?.tagName !== 'CANVAS') return;
+	event.preventDefault();   // sem a rolagem automática do navegador
+	openFull({ x: event.clientX, y: event.clientY }, { hold: true });
+}, true);
+window.addEventListener('resize', () => { if (full || expanded) layout(); });
+
+// ---------- segurar um atalho 0,6 s entra na edição com ele selecionado (mouse ou dedo) ----------
+function wireRound(entry) {
+	const host = entry.icon._host;
+	if (!host || host.dataset.hudRound) return;
+	host.dataset.hudRound = '1';
+	let timer = 0;
+	const stop = () => { clearTimeout(timer); timer = 0; host.removeAttribute('data-hud-press'); };
+	host.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse' && full && !editing) layer.hover(entry.id); });
+	host.addEventListener('pointerleave', () => { stop(); if (full) layer.hover(null); });
+	host.addEventListener('pointerup', stop);
+	host.addEventListener('pointercancel', stop);
+	host.addEventListener('pointerdown', event => {
+		const kind = full ? 'full' : (expanded && (mode() === 'radial' || mode() === 'full')) ? 'quarter' : null;
+		if (!kind || editing || event.button > 0 || full?.hold) return;
+		host.setAttribute('data-hud-press', '');
+		timer = setTimeout(() => {
+			stop();
+			host.dataset.hudLp = '1';
+			setTimeout(() => { delete host.dataset.hudLp; }, 1200);   // o soltar pode cair na cópia da edição, e o clique não vem
+			layer.enterEdit(kind, entry.id);
+		}, 600);
+	});
+	// o clique de soltar depois do "segurar" não abre a janela
+	host.addEventListener('click', event => {
+		if (!host.dataset.hudLp) return;
+		delete host.dataset.hudLp;
+		event.stopImmediatePropagation();
+		event.preventDefault();
+	}, true);
+}
 
 // Clique ou toque fora da lista fecha a lista e segue para onde foi (andar, atacar, outra janela continuam funcionando).
-const mine = event => event.composedPath().some(n => n === launcher._host || [...entries.values()].some(e => e.icon._host === n));
+const mine = event => event.composedPath().some(n => n === launcher._host || n === layerHost() || [...entries.values()].some(e => e.icon._host === n));
 window.addEventListener('pointerdown', event => {
-	if (!expanded || mode() === 'open' || prefs.pinOpen || mine(event)) return;
+	if (editing || mine(event)) return;
+	if (full) { if (!(event.button === 1 && prefs.middle !== false)) closeFull(); return; }   // botão do meio reabre no novo ponto
+	if (!expanded || mode() === 'open' || prefs.pinOpen) return;
 	collapse();
 }, true);
-// Esc fecha a lista antes de qualquer janela (mesmo caminho do tooltip fixado).
-(globalThis.__escapeLayers ||= []).push({ isOpen: () => expanded && mode() !== 'open', close: () => collapse() });
+// Esc fecha a lista antes de qualquer janela (mesmo caminho do tooltip fixado); na edição, Esc = Cancelar.
+(globalThis.__escapeLayers ||= []).push({ isOpen: () => editing || !!full || (expanded && mode() !== 'open'),
+	close: () => { if (editing) layer.cancel(); else closeAny(); } });
 
 /** Soma dos selos numéricos dos atalhos (ex.: Caçadas prontas) no botão fechado. */
 function launcherBadge() {
@@ -358,24 +588,60 @@ const launcher = new GUIComponent('AtalhosIcon', `:host{--ui-mod:var(--ui-ac);wi
 #AtalhosIcon svg{transition:transform .25s}
 :host([data-open]) #AtalhosIcon svg{transform:rotate(45deg)}
 :host([data-open]) button.ui-hudbtn{border-color:var(--ui-ac);box-shadow:var(--ui-shadow-sm),0 0 0 3px var(--ui-ac-soft)}
+:host([data-hud-press]) button.ui-hudbtn{border-color:var(--ui-ac);box-shadow:var(--ui-shadow-sm),0 0 0 12px var(--ui-ac-soft);transition:box-shadow .45s linear,border-color .15s}
+#AtalhosIcon button{touch-action:none}
 #AtalhosIcon>small{position:absolute;display:block;border-radius:9px;background:var(--ui-ac);color:var(--ui-on-ac);font:700 10px var(--ui-font);text-align:center;pointer-events:none}
 #AtalhosIcon>small.ready{background:var(--ui-ok);color:var(--ui-on-mod)}
 .fan{position:absolute;z-index:-1;border-radius:50%;pointer-events:none;background:radial-gradient(circle,color-mix(in srgb,var(--ui-bg) 70%,transparent) 0%,color-mix(in srgb,var(--ui-bg) 45%,transparent) 70.5%,transparent 71%);backdrop-filter:blur(2px);-webkit-mask:radial-gradient(circle,#000 70.5%,transparent 71%);mask:radial-gradient(circle,#000 70.5%,transparent 71%)}`);
-launcher.render = () => `<div id="AtalhosIcon"><div class="fan" hidden></div><button class="ui-hudbtn" title="Atalhos da HUD">${LAUNCH_SVG}</button><small></small></div>`;
+launcher.render = () => `<div id="AtalhosIcon"><div class="fan" hidden></div><button class="ui-hudbtn" title="Atalhos da HUD · segure (ou toque longo) para abrir o radial inteiro no ponteiro">${LAUNCH_SVG}</button><small></small></div>`;
 launcher.needFocus = false;
 launcher.escapeManaged = false;
 launcher.mouseMode = GUIComponent.MouseMode.STOP;
 launcher.init = function () {
 	const button = this.getRoot().querySelector('button');
 	button.addEventListener('mousedown', event => event.stopImmediatePropagation());
-	button.addEventListener('click', () => toggleList());
+	// clique: abre a lista do modo; segurar 0,45 s (mouse ou dedo): abre o radial inteiro no ponteiro (#593)
+	let lp = null;
+	const host = this._host;
+	const clear = () => { if (lp) clearTimeout(lp.t); host.removeAttribute('data-hud-press'); };
+	button.addEventListener('pointerdown', event => {
+		if (editing || event.button > 0) return;
+		const at = { x: event.clientX, y: event.clientY };
+		host.setAttribute('data-hud-press', '');
+		lp = { fired: false, t: setTimeout(() => { lp.fired = true; host.removeAttribute('data-hud-press'); openFull(at, { hold: true }); }, 450) };
+	});
+	button.addEventListener('pointerleave', () => { if (lp && !lp.fired) { clear(); lp = null; } });
+	button.addEventListener('pointercancel', () => { clear(); lp = null; });
+	button.addEventListener('pointerup', () => clear());
+	button.addEventListener('contextmenu', event => event.preventDefault());
+	button.addEventListener('click', () => {
+		const fired = lp?.fired;
+		lp = null;
+		if (!fired && !editing) toggleList();
+	});
 };
 launcher.onAppend = function () { layout(); };
 UIManager.addComponent(launcher);
 // Sem tecla padrão (Alt+Q já é o Equipamento nativo): o jogador define na tela Atalhos.
 Hotkeys.register({
 	id: 'hud.atalhos', label: 'Abrir ou fechar os atalhos da HUD', module: 'Atalhos da HUD', group: 'interface', default: null,
-	icon: launcher, when: () => !!launcher.__active && mode() !== 'open', run: () => toggleList(),
+	icon: launcher, when: () => !!launcher.__active && mode() !== 'open',
+	run: event => {
+		// modo radial inteiro: a tecla abre no cursor (só o clique no botão abre no botão); segurar e soltar também escolhe
+		if (mode() === 'full' && !full) { openFull(pointer, { hold: true, code: event?.code || null }); return true; }
+		toggleList();
+		return true;
+	},
+});
+// Radial inteiro no cursor (#593): sem tecla padrão. Tocar abre e deixa aberto; segurar, levar até o atalho e soltar já escolhe.
+Hotkeys.register({
+	id: 'hud.radial', label: 'Abrir o radial no cursor', module: 'Atalhos da HUD', group: 'interface', default: null,
+	when: () => inMap() && !editing,
+	run: event => {
+		if (full) { closeFull(); return true; }
+		openFull(pointer, { hold: true, code: event?.code || null });
+		return true;
+	},
 });
 
 const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
@@ -394,6 +660,55 @@ menuIcon.init = function () {
 	});
 };
 UIManager.addComponent(menuIcon);
+
+// Camada do radial inteiro e da edição das vagas (HudRadial.js, épico 42)
+const layer = createLayer({
+	items: () => ordered().map(entry => {
+		const button = entry.icon.getRoot?.()?.querySelector?.('button.ui-hudbtn');
+		const art = button?.querySelector?.('svg, img, .ui-hudglyph');
+		let mod = '';
+		try { mod = entry.icon._host ? getComputedStyle(entry.icon._host).getPropertyValue('--ui-mod').trim() : ''; } catch { mod = ''; }
+		return { id: entry.id, short: shortOf(entry), full: entry.label, key: keyOf(entry), mod, art: art ? art.cloneNode(true) : null };
+	}),
+	slots: kind => [...radialData()[kind]],
+	defaults: kind => defaultSlots(kind),
+	fresh: () => [...(prefs.radial?.fresh || [])],
+	save: (kind, arr) => {
+		const r = radialData();
+		r[kind] = arr.map(id => id || null);
+		r.fresh = [];
+		prefs.save();
+	},
+	launcherBox,
+	onEdit: (on, saved) => {
+		editing = on;
+		if (on) {
+			if (full) full.hold = null;
+			clearHot();
+			for (const e of entries.values()) e.icon._host?.removeAttribute('data-hud-press');
+			settings.__active && settings.remove();
+			editGuard ||= Hotkeys.guard('hudRadialEdit', () => editing);
+		} else {
+			editGuard?.();
+			editGuard = null;
+		}
+		layout();
+		if (!on && saved) {
+			for (const h of visibleHosts()) {
+				h.style.setProperty('--hud-d', `${h.dataset.hudDelay || 0}ms`);
+				h.removeAttribute('data-hud-saved');
+				void h.offsetWidth;
+				h.setAttribute('data-hud-saved', '');
+			}
+			setTimeout(() => { for (const e of entries.values()) e.icon._host?.removeAttribute('data-hud-saved'); }, 1300);
+		}
+	},
+	toast: text => { try { NotifyCenter.aviso({ icon: '✓', title: 'Atalhos da HUD', text, cls: 'rank' }); } catch { /* sem central */ } },
+	closeUse: () => closeAny(),
+	removed: () => { full = null; clearHot(); },
+});
+let editGuard = null;
+const layerHost = () => UIManager.getComponent?.('HudRadial')?._host || null;
 
 /** Botão e Menu entram junto com os atalhos (no mapa); o Menu é um atalho comum da lista. */
 let mounting = false;
@@ -436,10 +751,14 @@ function register({ icon, label, rank = 100 }) {
 function update(values) {
 	if (CORNERS.includes(values.corner)) prefs.corner = values.corner;
 	for (const [key, value] of Object.entries(values)) {
-		if (key === 'mode' || key === 'pinOpen') prefs[key] = value;
+		if (key === 'mode' || key === 'pinOpen' || key === 'middle') prefs[key] = value;
 		else if (key !== 'corner') profile()[key] = value;
 	}
-	if ('mode' in values || 'pinOpen' in values) { expanded = !!prefs.pinOpen && mode() !== 'open'; launcher._host?.style.removeProperty('display'); }
+	if ('mode' in values || 'pinOpen' in values) {
+		if (full) dropFull();
+		expanded = !!prefs.pinOpen && mode() !== 'open' && mode() !== 'full';
+		launcher._host?.style.removeProperty('display');
+	}
 	prefs.save();
 	layout();
 }
@@ -460,13 +779,17 @@ const css = `:host{width:460px;height:560px;left:220px;top:90px;--ui-mod:#7d8fb8
 .count{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}
 [hidden]{display:none!important}
 .check{display:flex;flex-direction:row;align-items:center;gap:7px;margin-bottom:12px}
-.pin-open{align-self:end;height:var(--ui-h)}`;
+.pin-open{align-self:end;height:var(--ui-h)}
+.radial{display:flex;flex-direction:column;gap:6px;padding:8px 10px}
+.radial .ui-row{display:flex;align-items:center;gap:10px}
+.radial .lab{flex:1;min-width:0}
+.radial .lab small{display:block;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px)}`;
 const settings = new GUIComponent('HudButtonSettings', css);
 settings.render = () => `<section id="HudButtonSettings" class="ui-win ui-scope">
 <div class="ui-win-title"><span class="ui-title-text">Atalhos da HUD</span><button class="close ui-titlebtn ui-x" title="Fechar (Esc)">×</button></div>
 <div class="tabs ui-tabs"></div>
 <div class="body"><div class="grid">
-<label class="ui-field"><span>Modo</span><span class="ui-select"><select name="mode"><option value="open">Sempre aberta</option><option value="grid">Botão Atalhos com grade</option><option value="radial">Botão Atalhos radial (¼ de roda)</option></select></span></label>
+<label class="ui-field"><span>Modo</span><span class="ui-select"><select name="mode"><option value="open">Sempre aberta</option><option value="grid">Botão Atalhos com grade</option><option value="radial">Botão Atalhos radial (¼ de roda)</option><option value="full">Botão Atalhos radial inteiro</option></select></span></label>
 <label class="ui-check pin-open" title="A lista fica aberta até fechar no botão ou no Esc"><input type="checkbox" name="pinOpen"><i></i>Fixar aberta</label>
 <label class="ui-field"><span>Canto da tela</span><span class="ui-select"><select name="corner"><option value="top-left">Superior esquerdo</option><option value="top-right">Superior direito</option><option value="bottom-left">Inferior esquerdo</option><option value="bottom-right">Inferior direito</option></select></span></label>
 <label class="ui-field"><span>Preenchimento</span><span class="ui-select"><select name="flow"><option value="rows">Por linhas</option><option value="columns">Por colunas</option></select></span></label>
@@ -474,7 +797,12 @@ settings.render = () => `<section id="HudButtonSettings" class="ui-win ui-scope"
 <label class="ui-field"><span>Linhas</span><input class="ui-input" name="rows" type="number" min="1" max="${MAX_GRID}"></label>
 <label class="ui-field"><span class="x-label">Margem direita (px)</span><input class="ui-input" name="anchorX" type="number" min="0" max="2400"></label>
 <label class="ui-field"><span class="y-label">Margem superior (px)</span><input class="ui-input" name="anchorY" type="number" min="0" max="1600"></label></div>
-<p class="hint">Com o botão Atalhos, a lista abre a partir do canto: clique fora ou Esc fecha. Desmarque um atalho para escondê-lo; a janela dele ainda abre pela tecla e pelo menu Esc. Margens afastam a HUD de outras janelas.</p>
+<div class="radial ui-card">
+<div class="ui-row"><div class="lab">Radial ¼ (canto)<small class="sum-quarter"></small></div><button class="ui-btn sm edit-quarter" title="Abre o radial ¼ já em edição">Editar o radial ¼</button></div>
+<div class="ui-row"><div class="lab">Radial inteiro (no cursor)<small class="sum-full"></small></div><button class="ui-btn sm edit-full" title="Abre o radial inteiro já em edição">Editar o radial inteiro</button></div>
+<label class="ui-switch" title="Clique da roda do mouse no mapa abre o radial inteiro no cursor; segurar e soltar em cima de um atalho escolhe"><input type="checkbox" name="middle"><i></i>Botão do meio do mouse abre o radial inteiro</label></div>
+<p class="hint grid-hint">Com o botão Atalhos, a lista abre a partir do canto: clique fora ou Esc fecha. Desmarque um atalho para escondê-lo; a janela dele ainda abre pela tecla e pelo menu Esc. Margens afastam a HUD de outras janelas.</p>
+<p class="hint radial-hint">Nos radiais valem as vagas escolhidas na edição (lápis no radial, ou segure um atalho). A ordem e o ocultar abaixo valem para a grade e para "Sempre aberta"; nos radiais só montam o padrão. A tecla do radial inteiro fica em Esc → Atalhos de teclado.</p>
 <div class="order ui-panel"></div></div>
 <div class="foot ui-win-foot"><span class="count"></span><span class="grow"></span><button class="reset ui-btn">Restaurar este canto</button></div></section>`;
 /** Com abas extras, o corpo original vira a aba "Atalhos". */
@@ -505,9 +833,11 @@ settings.init = function () {
 	const root = this.getRoot();
 	drawPanels(root);
 	root.querySelector('.close').addEventListener('click', () => this.remove());
-	for (const key of ['mode', 'pinOpen', 'corner', 'flow', 'columns', 'rows', 'anchorX', 'anchorY']) {
+	root.querySelector('.edit-quarter').addEventListener('click', () => { this.remove(); openEdit('quarter'); });
+	root.querySelector('.edit-full').addEventListener('click', () => { this.remove(); openEdit('full'); });
+	for (const key of ['mode', 'pinOpen', 'middle', 'corner', 'flow', 'columns', 'rows', 'anchorX', 'anchorY']) {
 		root.querySelector(`[name="${key}"]`).addEventListener('change', event => {
-			const value = key === 'pinOpen' ? event.target.checked : ['flow', 'corner', 'mode'].includes(key) ? event.target.value : Number(event.target.value);
+			const value = key === 'pinOpen' || key === 'middle' ? event.target.checked : ['flow', 'corner', 'mode'].includes(key) ? event.target.value : Number(event.target.value);
 			const changed = { [key]: value };
 			if (key === 'columns') changed.flow = 'rows';
 			if (key === 'rows') changed.flow = 'columns';
@@ -539,14 +869,28 @@ settings.refresh = function () {
 	root.querySelector('[name="corner"]').value = prefs.corner;
 	root.querySelector('[name="mode"]').value = mode();
 	root.querySelector('[name="pinOpen"]').checked = !!prefs.pinOpen;
-	root.querySelector('.pin-open').hidden = mode() === 'open';
-	for (const k of ['flow', 'columns', 'rows']) root.querySelector(`[name="${k}"]`).closest('label').hidden = mode() === 'radial';
+	const radialMode = mode() === 'radial' || mode() === 'full';
+	root.querySelector('.pin-open').hidden = mode() === 'open' || mode() === 'full';
+	for (const k of ['flow', 'columns', 'rows']) root.querySelector(`[name="${k}"]`).closest('label').hidden = radialMode;
+	root.querySelector('[name="middle"]').checked = prefs.middle !== false;
+	root.querySelector('.grid-hint').hidden = radialMode;
+	root.querySelector('.radial-hint').hidden = !radialMode;
+	if (inMap()) {
+		for (const kind of ['quarter', 'full']) {
+			const used = slotsOf(kind).filter(Boolean).length, fresh = (prefs.radial?.fresh || []).length;
+			root.querySelector(`.sum-${kind}`).textContent = `${used} de ${NSLOTS[kind]} vagas` + (fresh ? ` · ${fresh} ${fresh === 1 ? 'novo' : 'novos'} em Disponíveis` : '');
+		}
+	}
 	for (const key of ['flow', 'anchorX', 'anchorY']) root.querySelector(`[name="${key}"]`).value = active[key];
 	root.querySelector('.x-label').textContent = `Margem ${prefs.corner.endsWith('left') ? 'esquerda' : 'direita'} (px)`;
 	root.querySelector('.y-label').textContent = `Margem ${prefs.corner.startsWith('top') ? 'superior' : 'inferior'} (px)`;
 	root.querySelector('[name="columns"]').value = size.columns;
 	root.querySelector('[name="rows"]').value = size.rows;
 	root.querySelector('.count').textContent = `${list.filter(entry => !isHidden(entry.id)).length} de ${list.length} atalhos · ${size.columns} colunas × ${size.rows} linhas`;
+	if (radialMode && inMap()) {
+		const kind = mode() === 'full' ? 'full' : 'quarter';
+		root.querySelector('.count').textContent = `Radial ${kind === 'full' ? 'inteiro' : '¼'}: ${slotsOf(kind).filter(Boolean).length} de ${NSLOTS[kind]} vagas`;
+	}
 	const box = root.querySelector('.order');
 	box.replaceChildren();
 	list.forEach((entry, index) => {
