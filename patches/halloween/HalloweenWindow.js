@@ -11,7 +11,9 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
-import { mobName, fmt } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import DB from 'DB/DBManager.js';
+import { mobName as baseMobName, fmt } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { createTracker, createSpeech, positionMode, portrait, setMarks, navTo, clock, el, hereMap, myPos } from 'UI/Components/EventKit/EventKit.js';
 import { PESSOAS, HISTORIA, FALAS, falaVariavel, DOCES } from './HalloweenTexto.js';
@@ -38,6 +40,9 @@ const ROTEIRO = [
 	{ until: 15, name: 'Baú', text: 'O líder abre o baú da Blair: todos recebem, e a tela de resultado mostra a nota da noite.' },
 ];
 const LANTERNAS = [{ x: 253, y: 158, name: 'Oeste' }, { x: 269, y: 158, name: 'Leste' }, { x: 261, y: 150, name: 'Sul' }, { x: 261, y: 166, name: 'Norte' }];
+/** Nome reserva dos chefes que a tabela de monstros do client não tem (o jogo mostrava "Monstro #20520"). */
+const NOMES = { 20520: 'Chaos Baphomet', 20928: 'The One', 20943: 'Death Witch', 20420: 'Corrupted Wanderer', 20360: 'Mutant Plaga', 20367: 'Contaminated Raydric', 20616: 'Bone Ferus', 20920: 'Lavaeter', 20939: 'Lude Gal' };
+const mobName = id => { const n = baseMobName(id); return /^Monstro #/.test(n) && NOMES[id] ? NOMES[id] : n; };
 const COR = { casper: 0xf5d38b, blair: 0xc69cff, crianca: 0xf39a4c, lanterna: 0xffcc00, chefe: 0xff4040, destino: 0xffffff };   // tema: dado (marcas do minimapa)
 
 const win = new GUIComponent('HalloweenWindow', css);
@@ -49,9 +54,9 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const tracker = createTracker('HalloweenTracker', { mod: MOD });
 const speech = createSpeech({ id: 'halloween' });
 
-const prefs = Preferences.get('HalloweenWindow', { x: 220, y: 80, hotkey: null }, 1.0);
+const prefs = Preferences.get('HalloweenWindow', { x: 220, y: 80, hotkey: null, w: 0, h: 0 }, 1.0);
 let ask = null, tab = 'noite', entrada = null, moon = 0, showStory = false, busy = false;
-let state = null, stateAt = 0, result = null, keepOpen = false, msgErr = '';
+let state = null, stateAt = 0, result = null, keepOpen = false, msgErr = '', jakk = null;
 
 const root = () => win.getRoot();
 const $ = sel => root()?.querySelector(sel);
@@ -235,6 +240,7 @@ function draw() {
 	if (tab === 'noite') drawNoite(acts);
 	else if (tab === 'roteiro') drawRoteiro();
 	else if (tab === 'diario') drawDiario();
+	else if (tab === 'jakk') drawJakk(acts);
 	else drawFim(acts);
 }
 
@@ -378,6 +384,86 @@ function drawDiario() {
 }
 const acts = () => $('.hw-acts');
 
+// ---------------------------------------------------------------- Jakk (#548): banco, tickets e loja
+const itemName = id => DB.getItemInfo?.(id)?.identifiedDisplayName || `Item #${id}`;
+function numBox(value, max) {
+	const box = el('span', 'ui-num'), minus = el('button', '', '−'), input = el('input'), plus = el('button', '', '+');
+	input.type = 'number'; input.min = 1; input.max = Math.max(1, max); input.value = Math.max(1, Math.min(value, max));
+	const clamp = v => { input.value = Math.max(1, Math.min(max, Math.round(+v) || 1)); };
+	minus.addEventListener('click', () => clamp(+input.value - 1));
+	plus.addEventListener('click', () => clamp(+input.value + 1));
+	input.addEventListener('change', () => clamp(input.value));
+	box.append(minus, input, plus);
+	return { box, get: () => +input.value };
+}
+async function jakkDo(line) {
+	if (busy) return;
+	busy = true;
+	msgErr = '';
+	try {
+		const text = await request(line);
+		if (text.startsWith('{')) jakk = JSON.parse(text);
+	} catch (error) { msgErr = friendly(error); } finally { busy = false; if (win.__active && tab === 'jakk') draw(); }
+}
+function drawJakk(actsBox) {
+	const box = $('.hw-jakk');
+	if (!jakk) {
+		if (msgErr && !busy) { box.replaceChildren(el('div', 'ui-empty wait', msgErr)); actsBox.append(btn('Tentar de novo', () => { msgErr = ''; jakkDo('jakk'); }, 'ui-btn')); setMsg(''); return; }
+		box.replaceChildren(el('div', 'ui-empty wait', 'Carregando...'));
+		if (!busy) jakkDo('jakk');
+		return;
+	}
+	const j = jakk, head = el('div', 'ui-card jk-head'), img = el('img'), txt = el('div');
+	portrait('hw_jakk.bmp').then(url => { img.src = url || ''; img.hidden = !url; });
+	txt.append(el('b', '', 'Jakk, o Halloween Exchanger'), el('p', 'ui-muted', 'Doces ou travessuras! Os fantasmas da Blair largam Halloween Coins por toda a Halloween Town. Meus preços são em moedas, não em zeny.'));
+	head.append(img, txt);
+	const stat = (a, b) => { const s = el('div', 'ui-stat'); s.append(el('span', '', a), el('b', '', b)); return s; };
+	// banco
+	const bank = card('Banco de moedas'), big = el('div', 'jk-big');
+	big.append(stat('Na mochila', fmt(j.carry)), stat('No banco', fmt(j.bank)));
+	bank.append(big);
+	const r1 = el('div', 'jk-row'), save = btn('Guardar tudo', () => jakkDo('guardar'), 'ui-btn');
+	save.disabled = busy || j.carry < 1;
+	save.title = 'As moedas da mochila vão para o banco (o banco não tem limite; uma pilha na mochila vai até 30.000).';
+	r1.append(save);
+	const can = Math.min(j.bank, j.room), take = numBox(Math.min(can, 1000), can), takeBtn = btn('Sacar', () => jakkDo(`sacar ${take.get()}`), 'ui-btn');
+	takeBtn.disabled = busy || can < 1;
+	r1.append(el('span', 'grow'), take.box, takeBtn);
+	bank.append(r1, el('p', 'ui-muted', can < 1 ? (j.bank ? 'A mochila já tem 30.000 moedas.' : 'O banco está vazio.') : `Dá para sacar até ${fmt(can)}.`));
+	// tickets
+	const tk = card('Halloween Tickets → Cash Points'), big2 = el('div', 'jk-big'), maxCp = Math.floor(j.tickets / 3);
+	big2.append(stat('Tickets', fmt(j.tickets)), stat('Seus Cash Points', fmt(j.cash)));
+	tk.append(big2);
+	const r2 = el('div', 'jk-row'), cp = numBox(maxCp, maxCp), swap = btn('Trocar', () => jakkDo(`trocar ${cp.get()}`), 'ui-btn pri');
+	swap.disabled = busy || maxCp < 1;
+	r2.append(el('span', 'ui-muted', '3 tickets = 1 CP'), el('span', 'grow'), cp.box, swap);
+	tk.append(r2, el('p', 'ui-muted', maxCp < 1 ? 'Precisa de pelo menos 3. A Blair larga tickets quando cai.' : `Dá para trocar até ${fmt(maxCp)} Cash Points.`));
+	// loja: compra direto aqui (a janela de loja do jogo não tinha tooltip, limitava a 9 linhas e anunciava "Point Shop List")
+	const shop = card('Loja do Jakk', `${j.shop.length} prêmios · ${fmt(j.bank + j.carry)} moedas`), grid = el('div', 'jk-shop');
+	for (const [id, cost] of j.shop) {
+		const row = el('div', 'slot jk-item'), info = el('div', 'jk-info'), item = { ITID: id, IsIdentified: 1 };
+		row.append(ItemSlot.create(item, { count: 0, note: () => `Preço: ${fmt(cost)} Halloween Coins` }));
+		// nome em cima, preço embaixo (pedido do usuário)
+		info.append(el('span', 'nm', itemName(id)), el('b', '', `${fmt(cost)} moedas`));
+		const most = Math.max(0, Math.min(1000, Math.floor((j.bank + j.carry) / cost))), qty = numBox(1, Math.max(1, most));
+		const buy = btn('Comprar', () => jakkDo(`comprar ${id} ${qty.get()}`), 'ui-btn sm pri');
+		buy.disabled = busy || most < 1;
+		buy.title = most < 1 ? `Faltam ${fmt(cost - j.bank - j.carry)} moedas` : `Até ${fmt(most)} com as suas moedas`;
+		row.append(info, qty.box, buy);
+		// tooltip do item na linha toda, não só no ícone
+		ItemTooltip.attach(info, () => item, { note: () => `Preço: ${fmt(cost)} Halloween Coins` });
+		grid.append(row);
+	}
+	shop.append(grid, el('p', 'ui-muted', 'Paga do banco de moedas; as moedas da mochila entram no banco antes da compra.'));
+	shop.classList.add('jk-shopcard');
+	const cols = el('div', 'jk');
+	cols.append(bank, tk, shop);
+	box.replaceChildren(head, cols);
+	head.style.marginBottom = 'var(--ui-gap)';
+	setMsg(msgErr || '', msgErr ? 'bad' : '');
+	actsBox.append(btn('Atualizar', () => jakkDo('jakk'), 'ui-btn ghost'));
+}
+
 function drawFim(actsBox) {
 	const box = $('.hw-fim'), r = result;
 	if (!r) { box.replaceChildren(); return; }
@@ -392,7 +478,7 @@ function drawFim(actsBox) {
 	const got = card('Você recebeu'), loot = el('div', 'loot');
 	const item = (id, n) => { const s = el('div', 'slot'), info = el('div'); s.append(ItemSlot.create({ ITID: id, IsIdentified: 1 }, { count: 0 })); info.append(el('b', '', fmt(n)), el('span', '', '')); s.append(info); loot.append(s); return info.lastChild; };
 	const plain = (ic, n, label) => { const s = el('div', 'slot'), info = el('div'); s.append(el('span', 'ic', ic)); info.append(el('b', '', n), el('span', '', label)); s.append(info); loot.append(s); };
-	const names = [[6658, r.coins, 'Halloween Coin'], [7941, r.tickets, 'Halloween Ticket'], [22669, r.boxes, 'Halloween Box'], [12990, r.eggs, 'Halloween Spooky Pack']];
+	const names = [[6658, r.coins, 'Halloween Coin'], [7941, r.tickets, 'Halloween Ticket'], [22669, r.boxes, 'Halloween Box'], [59920, r.eggs, 'Halloween Spooky Pack']];
 	for (const [id, n, label] of names) if (n > 0) item(id, n).textContent = label;
 	plain('Z', fmt(r.zeny), 'Zeny');
 	plain('✦', short(r.bexp), 'Base EXP');
@@ -467,6 +553,7 @@ win.serverEvent = function (text) {
 	const line = String(text || '').trim(), sp = line.indexOf(' '), cmd = sp < 0 ? line : line.slice(0, sp), rest = sp < 0 ? '' : line.slice(sp + 1);
 	if (cmd === 's') { const s = parseState(rest); if (s) onState(s); return; }
 	if (cmd === 'abrir') { entrada = null; this.open('noite'); return; }
+	if (cmd === 'jakk') { jakk = null; msgErr = ''; this.open('jakk'); return; }
 	if (cmd === 'fala') { const [key, ...extra] = rest.split(' '); say(key, extra.join(' ')); if (win.__active && tab === 'diario') draw(); return; }
 	if (cmd === 'doce') {
 		const kind = +rest.split(' ')[0], who = rest.split(' ').slice(1).join(' ');
@@ -485,7 +572,20 @@ win.serverEvent = function (text) {
 win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.hw-title');
-	root().querySelectorAll('.hw-tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; draw(); if (tab === 'noite' && !entrada) refresh(); }));
+	// tamanho escolhido pela pega do canto (CSS resize): lembrado; clique duplo no título volta ao padrão
+	const frame = $('#HalloweenWindow');
+	if (prefs.w) frame.style.width = `${prefs.w}px`;
+	if (prefs.h) frame.style.height = `${prefs.h}px`;
+	let sizing = false;
+	frame.addEventListener('pointerdown', () => { sizing = true; });
+	addEventListener('pointerup', () => {
+		if (!sizing) return;
+		sizing = false;
+		const w = Math.round(frame.offsetWidth), h = Math.round(frame.offsetHeight);
+		if (w !== prefs.w || h !== prefs.h) { prefs.w = w; prefs.h = h; prefs.save?.(); }
+	});
+	$('.hw-title').addEventListener('dblclick', () => { frame.style.width = ''; frame.style.height = ''; prefs.w = 0; prefs.h = 0; prefs.save?.(); });
+	root().querySelectorAll('.hw-tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; msgErr = ''; if (tab === 'jakk') jakk = null; draw(); if (tab === 'noite' && !entrada) refresh(); }));
 	$('.hw-close').addEventListener('click', () => this.close());
 	$('.hw-help').addEventListener('click', () => { $('.hw-helpbox').hidden = false; });
 	$('.hw-help-done').addEventListener('click', () => { $('.hw-helpbox').hidden = true; });

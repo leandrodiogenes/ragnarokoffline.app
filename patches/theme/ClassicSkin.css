@@ -21,6 +21,22 @@ $C .ui-component-root > div:not(.ro-custom-scrollbar) {
 	font-family: var(--ui-font);
 }
 $C .ui-component-root > div:has(.titlebar) { box-shadow: var(--ui-shadow); border-radius: var(--ui-r-lg) !important; }
+/* Loja de NPC (NpcStore): o 1º bloco (#NpcStore) é um contêiner do tamanho da tela que só segura as duas janelas
+   (InputWindow = itens da loja, OutputWindow = carrinho). Com o fundo da regra acima a tela inteira ficava clara
+   (14/12/2026, loja do Jakk). O contêiner fica transparente e cada janela de dentro ganha o fundo da janela. */
+$C .ui-component-root > #NpcStore { background: none !important; box-shadow: none !important; border-radius: 0 !important; }
+$C #NpcStore > .InputWindow, $C #NpcStore > .OutputWindow {
+	background-color: var(--ui-bg) !important;
+	color: var(--ui-tx) !important;
+	border-color: var(--ui-win-line) !important;
+	box-shadow: var(--ui-shadow);
+	border-radius: var(--ui-r-lg) !important;
+}
+/* Comprar/Vender ficam à esquerda do Cancelar, que com o rótulo em português é mais largo que o bitmap (sobrepunha) */
+$C #NpcStore .btn.buy, $C #NpcStore .btn.sell { right: 96px !important; }
+$C #NpcStore > .InputWindow > .titlebar:first-child, $C #NpcStore > .OutputWindow > .titlebar:first-child {
+	border-radius: calc(var(--ui-r-lg) - 1px) calc(var(--ui-r-lg) - 1px) 0 0 !important;
+}
 $C .border { border-color: var(--ui-line) !important; background-color: transparent !important; }
 
 /* ---------- barra de título (desenho do .ui-win-title) ---------- */

@@ -5,6 +5,9 @@
    lidos pelo DB/Map/CustomMaps.js antes do customMaps dos mods. Os arquivos do mapa vão para o client-assets
    pelo scripts/mapas-client.py (não passam pelo build).
 3. Cada evento de EVENTOS: patches/<evento>/<Nome>Window.* + *.js, ícone na HUD, ponte @@event e @<cmd>ui.
+4. Itens próprios do evento: patches/<evento>/itens.json (id, nome, recurso = nome do ícone no GRF, descricao[])
+   entram no DB/Items/ItemTable.js, como a Caixa de Itens (caixa.py). O item em si fica no servidor
+   (patches/<evento>/server/db/item_db_nativo.yml).
 Aplicado depois de bossnia.py (usa as linhas dele como âncora).
 """
 from pathlib import Path
@@ -48,7 +51,40 @@ def native_maps(root: Path) -> dict:
     return out
 
 
+def js(text: str) -> str:
+    return "'" + str(text).replace('\\', '\\\\').replace("'", "\\'") + "'"
+
+
+def item_table(root: Path, rb: Path):
+    path = rb / 'src/DB/Items/ItemTable.js'
+    source = path.read_text(encoding='utf-8')
+    anchor = 'export default {\n'
+    if source.count(anchor) != 1:
+        raise SystemExit('eventos.py: âncora do ItemTable.js mudou')
+    added = []
+    for name in EVENTOS:
+        spec = root / 'patches' / name / 'itens.json'
+        if not spec.is_file():
+            continue
+        for it in json.loads(spec.read_text(encoding='utf-8')):
+            mark = f"\t{it['id']}: {{ ClassNum: 0, identifiedDisplayName: {js(it['nome'])}"
+            if mark in source:
+                continue
+            # o DBManager guarda o recurso como os bytes CP949 lidos em latin1 (como o itemInfo do GRF)
+            res = ''.join('\\x%02x' % b for b in it['recurso'].encode('cp949'))
+            desc = ', '.join(js(line) for line in it['descricao'])
+            entry = (f"{mark}, unidentifiedDisplayName: {js(it['nome'])}, identifiedResourceName: '{res}', "
+                     f"unidentifiedResourceName: '{res}', identifiedDescriptionName: [{desc}], "
+                     f"unidentifiedDescriptionName: [{js(it['descricao'][0])}], slotCount: 0 }},\n")
+            source = source.replace(anchor, anchor + entry, 1)
+            added.append(str(it['id']))
+    if added:
+        path.write_text(source, encoding='utf-8', newline='\n')
+        print('eventos: itens no ItemTable:', ', '.join(added))
+
+
 def apply(root: Path, rb: Path):
+    item_table(root, rb)
     comp = rb / 'src/UI/Components'
     # 1. EventKit
     kit = comp / 'EventKit'

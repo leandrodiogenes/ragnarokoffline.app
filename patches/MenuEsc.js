@@ -54,6 +54,8 @@ export const P = {
 	skull: '<path d="M12 3a7 7 0 0 0-7 7v4l2 2v3h10v-3l2-2v-4a7 7 0 0 0-7-7z"/><circle cx="9.5" cy="11" r="1.4"/><circle cx="14.5" cy="11" r="1.4"/>',
 	paw: '<circle cx="7" cy="10" r="2"/><circle cx="17" cy="10" r="2"/><circle cx="10" cy="6" r="2"/><circle cx="14" cy="6" r="2"/><path d="M8 17c0-3 2-5 4-5s4 2 4 5c0 2-2 3-4 2-2 1-4 0-4-2z"/>',
 	flame: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-6 1-9z"/>',
+	pumpkin: '<path d="M12 7c-1-2 0-3 2-4"/><ellipse cx="12" cy="14" rx="8" ry="7"/><path d="M9 12l1.5 1.5M15 12l-1.5 1.5M8.5 17c2 1.5 5 1.5 7 0"/>',
+	event: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m12 13 1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z"/>',
 	palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.4-9-7.4z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="8" r="1"/>',
 	eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
 	map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
@@ -97,6 +99,8 @@ const CATS = [
 	{ id: 'char', label: 'Personagem', icon: 'user' },
 	{ id: 'item', label: 'Itens', icon: 'bag' },
 	{ id: 'hunt', label: 'Caça e mundo', icon: 'cross' },
+	// Eventos (épico 39): cada evento novo entra com uma linha em MODULES na categoria 'event' (docs/eventos/GUIA.md)
+	{ id: 'event', label: 'Eventos', icon: 'event' },
 	{ id: 'social', label: 'Social', icon: 'users' },
 	{ id: 'cfg', label: 'Configurações', icon: 'layout' },
 ];
@@ -144,6 +148,8 @@ const MODULES = {
 	'Atlas de mapas': ['hunt', 'map', 'teleporte mapa'],
 	'Campo de Treino': ['hunt', 'swords', 'dummy treino dps boneco'],
 	'Medidor de DPS': ['hunt', 'bolt', 'dps dano medidor teste rotacao desligar ligar'],
+	// eventos
+	'Halloween Town': ['event', 'pumpkin', 'evento halloween casper blair jakk moedas coins tickets cash niflheim abobora'],
 };
 
 // Botões do Esc antigo, pela classe. Classe sem linha aqui vira cartão em Configurações com o texto do botão.

@@ -1,9 +1,12 @@
-:host { width: 860px; --ui-mod: #f39a4c; }
+:host { --ui-mod: #f39a4c; }
 [hidden] { display: none !important; }
-#HalloweenWindow { max-height: calc(100vh - 40px); display: flex; flex-direction: column; }
+/* Redimensionável na largura e na altura pela pega do canto (pedido do usuário); o tamanho fica em Preferences. */
+#HalloweenWindow { width: 860px; height: 640px; min-width: 620px; min-height: 360px; max-width: calc(100vw - 8px); max-height: calc(100vh - 8px);
+	display: flex; flex-direction: column; resize: both; overflow: hidden; }
 #HalloweenWindow .ui-win-body { overflow: auto; min-height: 0; flex: 1; }
 .hw-title { cursor: move; }
 .ui-dialog .acts { display: flex; justify-content: flex-end; padding: 0 14px 12px; }
+.hw-acts { display: flex; gap: 8px; align-items: center; }
 
 /* ui-card não tem padding: quem dá é ui-sec/ui-row. Conteúdo solto ganha a mesma margem lateral. */
 .ui-card { padding-bottom: 9px; }
@@ -21,7 +24,7 @@ ul.ui-list { margin: 0; padding: 0; }
 .story .more:hover { text-decoration: underline; }
 .history p { margin: 0 0 6px; color: var(--ui-tx-2); }
 .moons { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ui-gap); margin-top: var(--ui-gap); }
-.moon { text-align: left; padding: 10px 11px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-lg); background: var(--ui-tile); color: var(--ui-tx);
+.moon { text-align: left; padding: 10px 11px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-lg); background: var(--ui-card-bg, var(--ui-tile)); color: var(--ui-tx);
 	font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
 .moon:hover { filter: var(--ui-hov-f); }
 .moon.on { border-color: var(--ui-ac); box-shadow: 0 0 0 2px var(--ui-ac-soft); }
@@ -61,9 +64,26 @@ ul.ui-list { margin: 0; padding: 0; }
 .entry b small { color: var(--ui-tx-3); font-weight: 400; margin-left: 6px; }
 .entry p { margin: 1px 0 0; }
 
+/* Jakk */
+.jk { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ui-gap); }
+.jk-head { display: flex; gap: 12px; align-items: center; padding: 10px 12px; }
+.ui-card.jk-head > * { margin: 0; }
+.jk-head img { height: 72px; flex: none; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .5)); }
+.jk-big { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+.jk-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.jk-row .grow { flex: 1; }
+.jk-shopcard { grid-column: 1 / -1; }
+.jk-shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 6px; }
+.jk-item { padding: 5px 8px; }
+.jk-item .jk-info { flex: 1; cursor: help; }
+.jk-item .ui-num input { width: 46px; }
+.jk-shop .slot > div { min-width: 0; }
+.jk-shop .slot .nm { display: block; color: var(--ui-tx); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jk-shop .slot b { color: var(--ui-gold); font-weight: 600; }
+
 /* Resultado */
 .fim { display: grid; grid-template-columns: 170px 1fr; gap: 16px; }
-.grade { display: grid; place-items: center; border-radius: var(--ui-r-lg); background: var(--ui-tile); border: 1px solid var(--ui-line-2); padding: 14px 0; }
+.grade { display: grid; place-items: center; border-radius: var(--ui-r-lg); background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); padding: 14px 0; }
 .grade .g { font-family: var(--ui-title-font); font-weight: 700; font-size: calc(var(--ui-fs) * 5.5); line-height: 1; color: var(--rank-a); }
 .grade .g.S { color: var(--rank-s); } .grade .g.B { color: var(--rank-b); } .grade .g.C { color: var(--rank-c); }
 .grade small { color: var(--ui-tx-2); }

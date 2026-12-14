@@ -166,8 +166,9 @@
 .ui-btn.ok { background: var(--ui-ok); border-color: var(--ui-ok); color: #fff; font-weight: 600; }
 .ui-btn.danger { color: var(--ui-bad); border-color: color-mix(in srgb, var(--ui-bad) 45%, transparent); }
 .ui-btn.danger:hover:enabled { background: var(--ui-bad); border-color: var(--ui-bad); color: #fff; }
-.ui-btn.ghost { background: none; border-color: transparent; color: var(--ui-tx-2); }
-.ui-btn.ghost:hover:enabled { background: var(--ui-tile-h); color: var(--ui-tx); border-color: transparent; }
+/* ghost = botão secundário: com fundo e borda (antes transparente parecia texto solto, 14/12/2026) */
+.ui-btn.ghost { background: var(--ui-card-bg, var(--ui-tile)); border-color: var(--ui-line-2); color: var(--ui-tx-2); }
+.ui-btn.ghost:hover:enabled { background: var(--ui-tile-h); color: var(--ui-tx); border-color: var(--ui-ac-line); }
 .ui-btn.on { background: var(--ui-ac-soft); border-color: var(--ui-ac-line); color: var(--ui-ac); }
 .ui-btn.on:hover { filter: var(--ui-hov-f); }
 .ui-btn.armed { background: var(--ui-bad); border-color: var(--ui-bad); color: #fff; }
@@ -325,8 +326,8 @@
 .ui-pages > button:is(.on, .active) { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-weight: 600; }
 
 /* ---------- conteúdo ---------- */
-.ui-card { border: 1px solid var(--ui-line); border-radius: var(--ui-r-lg); background: var(--ui-tile); }
-.ui-sec { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px 6px; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+.ui-card { border: 1px solid var(--ui-line); border-radius: var(--ui-r-lg); background: var(--ui-card-bg, var(--ui-tile)); }
+.ui-sec { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px 6px; color: var(--ui-sec-tx, var(--ui-tx-2)); font-size: calc(var(--ui-fs) - 2px); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
 .ui-sec .grow { flex: 1; }
 .ui-sec .n { letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--ui-tx-3); }
 .ui-row { display: flex; align-items: center; gap: 14px; padding: calc(var(--ui-pad) - 3px) 12px; border-top: 1px solid var(--ui-line); }

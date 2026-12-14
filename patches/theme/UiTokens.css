@@ -64,6 +64,8 @@
 	--ui-well: rgba(0, 0, 0, .30);   /* peça pequena funda: trilho de barra, badge/tag/chip, moldura de sprite (#525) */
 	--ui-tile: rgba(255, 255, 255, .04);
 	--ui-card: rgba(255, 255, 255, .04);   /* cartão/aba solto no fundo da janela (no claro é branco; peça dentro dele usa --ui-tile) */
+	--ui-card-bg: var(--ui-tile);   /* fundo do .ui-card do kit: no escuro igual ao tile; no claro branco (contraste com a janela, 14/12/2026) */
+	--ui-sec-tx: var(--ui-tx-2);     /* título de seção (.ui-sec); no claro ganha a cor do módulo */
 	--ui-card-h: rgba(255, 255, 255, .08);
 	--ui-hov-f: brightness(1.18);   /* hover genérico (filtro): estado ligado/selecionado e botão de cor cheia; clareia no escuro, escurece no claro */
 	--ui-tile-h: rgba(255, 255, 255, .08);
@@ -124,6 +126,10 @@
 	--ui-well: rgba(40, 58, 95, .085);
 	--ui-tile: rgba(236, 240, 246, .9);
 	--ui-card: #ffffff;
+	/* 14/12/2026: o cartão do kit era --ui-tile (cinza translúcido quase igual ao --ui-bg) e o tema claro ficava todo cinza.
+	 * Agora o cartão é branco sobre a janela cinza-azulada, e as peças dentro dele (tile, well, stat) ficam um degrau abaixo. */
+	--ui-card-bg: #ffffff;
+	--ui-sec-tx: color-mix(in srgb, var(--ui-mod-ac, var(--ui-ac)) 78%, var(--ui-tx));
 	--ui-card-h: #f5f7fb;
 	--ui-hov-f: brightness(.93);
 	--ui-tile-h: rgba(226, 231, 240, .9);

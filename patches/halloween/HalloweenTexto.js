@@ -12,6 +12,7 @@ export const PESSOAS = {
 	crianca: { who: 'Lost Child', portrait: '', tone: 'var(--ui-info)' },
 	heroi: { who: '', portrait: '', tone: 'var(--ui-ac)' },
 	narra: { who: 'Halloween Town', portrait: '', tone: 'var(--ui-tx-2)' },
+	jakk: { who: 'Jakk', portrait: 'hw_jakk.bmp', tone: 'var(--ui-gold)' },
 };
 
 /** A história que o Casper contava em Niflheim (janela de entrada → "Ler a história completa"). */

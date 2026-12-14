@@ -1,5 +1,22 @@
-# Halloween Town (épico 39): sobrescritas de itens que já existem.
+# Halloween Town (épico 39): o item próprio do evento.
 # Entra no db/re/item_db_nativo.yml, lido depois das tabelas base (apply-eventos-server.py).
-  - Id: 12990
-    AegisName: Pet_Egg_Scroll7
+# O mod original renomeava o Pet Egg Scroll 7 (12990), um item do jogo; o usuário pediu um item próprio
+# (#621, 14/12/2026): mesmo sorteio (grupo IG_Pet_Egg_Scroll7) e as mesmas regras de troca, id novo.
+# Nome, descrição e ícone no client: patches/halloween/itens.json (scripts/mochila/eventos.py).
+  - Id: 59920
+    AegisName: Halloween_Spooky_Pack
     Name: Halloween Spooky Pack
+    Type: Cash
+    Weight: 10
+    Flags:
+      Container: true
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoSell: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      getgroupitem(IG_Pet_Egg_Scroll7);

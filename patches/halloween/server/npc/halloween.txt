@@ -16,11 +16,13 @@
 //               get             o estado da noite agora (mesma linha do "s")
 //               voltar          depois do baú: volta para Niflheim
 //               casper          teleporta até o Casper de Niflheim (185, 188)
+//               jakk | guardar | sacar <n> | trocar <cp> | comprar <id> <n> | loja    o Jakk (#548): banco, tickets e a loja
 //             (voar: quem já entrou na noite aberta volta para ela de qualquer lugar; abrir ou entrar pela 1ª vez pede o Casper perto)
 //   (biblioteca: patches/eventos/server/npc/eventos_lib.txt)
 //   resposta: dispbottom "@@reply <id> <parte>/<total> ok|<texto>" ou "err|<mensagem>"
 //   avisos:   dispbottom "@@event halloween <texto>":
 //               abrir                       clique no Casper de Niflheim
+//               jakk                        clique no Jakk (Halloween Exchanger): abre a aba Jakk
 //               s <estado>                  a cada segundo, para quem está na noite
 //               fala <chave> [quem]         uma fala da história (cartão + Diário)
 //               doce <0-3> <quem>           tigela de doces (0 doce, 1 tesouro, 2 campeão, 3 bomba)
@@ -346,6 +348,20 @@ OnRequest:
 	else if (.@op$ == "voar") .@out$ = callsub(S_Voar, atoi(.@atcmd_parameters$[2]));
 	else if (.@op$ == "voltar") .@out$ = callsub(S_Voltar);
 	else if (.@op$ == "casper") .@out$ = callsub(S_Casper);
+	else if (.@op$ == "jakk") .@out$ = "ok|" + callsub(S_Jakk);
+	else if (.@op$ == "guardar") {
+		callfunc "HW_Deposit";
+		.@out$ = "ok|" + callsub(S_Jakk);
+	}
+	else if (.@op$ == "sacar") .@out$ = callsub(S_Sacar, atoi(.@atcmd_parameters$[2]));
+	else if (.@op$ == "trocar") .@out$ = callsub(S_Trocar, atoi(.@atcmd_parameters$[2]));
+	else if (.@op$ == "comprar") .@out$ = callsub(S_Comprar, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
+	else if (.@op$ == "loja") {
+		// guarda as moedas da mochila no banco (a loja cobra do banco) e abre a janela de compra do jogo
+		callfunc "HW_Deposit";
+		callshop "HW_CoinShop", 1;
+		.@out$ = "ok|loja";
+	}
 	else .@out$ = "err|Pedido desconhecido.";
 	callfunc "EV_Reply", .@req, .@out$;
 	end;
@@ -459,6 +475,63 @@ S_Casper:
 	if (Hp < 1) return "err|Você está caído. Levante-se antes de ir.";
 	warp "niflheim", 185, 188;
 	return "ok|casper";
+
+// O Jakk (Halloween Exchanger, #548): banco de moedas, tickets e a loja, em JSON
+S_Jakk:
+	// a lista vem do OnInit do Halloween Exchanger; se ainda não rodou, roda agora
+	if (!getarraysize($@HW_ShopId)) donpcevent "Halloween Exchanger::OnInit";
+	.@carry = countitem(6658);
+	.@shop$ = "[";
+	for (.@i = 0; .@i < getarraysize($@HW_ShopId); .@i++) {
+		if (.@i) .@shop$ += ",";
+		.@shop$ += "[" + $@HW_ShopId[.@i] + "," + $@HW_ShopCost[.@i] + "]";
+	}
+	.@shop$ += "]";
+	return "{\"carry\":" + .@carry + ",\"bank\":" + #HW_COINBANK + ",\"room\":" + (30000 - .@carry) + ",\"tickets\":" + countitem(7941)
+		+ ",\"cash\":" + #CASHPOINTS + ",\"shop\":" + .@shop$ + "}";
+
+// Tira <n> moedas do banco para a mochila (uma pilha vai até 30.000)
+S_Sacar:
+	.@n = getarg(0);
+	.@max = 30000 - countitem(6658);
+	if (#HW_COINBANK < .@max) .@max = #HW_COINBANK;
+	if (.@max < 1) {
+		if (#HW_COINBANK) return "err|Seus bolsos não cabem mais moedas (pilha de 30.000).";
+		return "err|O banco está vazio.";
+	}
+	if (.@n < 1 || .@n > .@max) return "err|Escolha de 1 a " + .@max + " moedas.";
+	if (!checkweight(6658, .@n)) return "err|Você não consegue carregar tudo isso.";
+	#HW_COINBANK -= .@n;
+	getitem 6658, .@n;
+	return "ok|" + callsub(S_Jakk);
+
+// Compra <n> do prêmio <id> da loja do Jakk, pago do banco de moedas (as da mochila entram no banco antes).
+// Substitui a janela de loja do jogo (sem tooltip, altura máxima de 9 linhas): a aba Jakk compra direto.
+S_Comprar:
+	.@id = getarg(0);
+	.@n = getarg(1);
+	if (!getarraysize($@HW_ShopId)) donpcevent "Halloween Exchanger::OnInit";
+	.@k = inarray($@HW_ShopId[0], .@id);
+	if (.@k < 0) return "err|Esse prêmio não está na loja do Jakk.";
+	if (.@n < 1 || .@n > 1000) return "err|Escolha de 1 a 1.000.";
+	.@cost = $@HW_ShopCost[.@k] * .@n;
+	callfunc "HW_Deposit";
+	if (#HW_COINBANK < .@cost) return "err|Faltam " + callfunc("F_InsertComma", .@cost - #HW_COINBANK) + " moedas no banco.";
+	if (!checkweight(.@id, .@n)) return "err|Sem peso ou espaço na mochila para isso.";
+	#HW_COINBANK -= .@cost;
+	getitem .@id, .@n;
+	dispbottom "[Halloween Town] Comprou " + .@n + "x " + getitemname(.@id) + " por " + callfunc("F_InsertComma", .@cost) + " moedas.", 0xFF8C00;
+	return "ok|" + callsub(S_Jakk);
+
+// <cp> Cash Points por 3 Halloween Tickets cada (7941, da forma final da Blair)
+S_Trocar:
+	.@cp = getarg(0);
+	.@max = countitem(7941) / 3;
+	if (.@max < 1) return "err|Precisa de pelo menos 3 Halloween Tickets. A Blair larga tickets quando cai.";
+	if (.@cp < 1 || .@cp > .@max) return "err|Escolha de 1 a " + .@max + " Cash Points.";
+	delitem 7941, .@cp * 3;
+	#CASHPOINTS += .@cp;
+	return "ok|" + callsub(S_Jakk);
 
 // Depois do baú: o dono leva todos de volta; os outros voltam sozinhos
 S_Voltar:
@@ -644,7 +717,7 @@ function	script	HW_GiveRewards	{
 	// itens que faltam neste servidor ficam de fora
 	if (getitemname(6658) != "null") getitem 6658, .@coins;
 	else .@coins = 0;
-	if (getitemname(12990) != "null") getitem 12990, .@egg[.@t];
+	if (getitemname(59920) != "null") getitem 59920, .@egg[.@t];	// Halloween Spooky Pack (item próprio, #621)
 	if (getitemname(22669) != "null") getitem 22669, .@boxes;
 	else .@boxes = 0;
 	Zeny += .@zeny[.@t];
@@ -1158,93 +1231,17 @@ OnPCDieEvent:
 
 // --- Halloween Exchanger (Jakk) ---------------------------------------------
 // Loja em Halloween Coins, pagas do banco de moedas da conta (#HW_COINBANK).
-// Continua com o diálogo original por enquanto (a janela do Jakk é a #548).
--	pointshop	HW_CoinShop	-1,#HW_COINBANK,12990:50
+// Sem diálogo desde a #548: o clique abre a aba Jakk da janela (@hwui jakk/guardar/sacar/trocar/loja).
+-	pointshop	HW_CoinShop	-1,#HW_COINBANK,59920:50
 
 niflheim,180,191,4	script	Halloween Exchanger	1130,{
-	cutin "hw_jakk.bmp", 0;
-	mes "[Halloween Exchanger]";
-	mes "Doces ou travessuras! Tem ^FF8C00Halloween Coins^000000? Os fantasmas da Blair largam moedas por toda a Halloween Town.";
-	mes "Meus preços são em moedas, não em zeny. Você carrega ^0000FF" + countitem(6658) + "^000000 moedas, e o seu banco de moedas guarda ^0000FF" + callfunc("F_InsertComma", #HW_COINBANK) + "^000000.";
-	next;
-	switch (select("Mostre suas guloseimas:Guardar minhas moedas no banco:Tirar moedas do banco:Trocar Halloween Tickets por Cash Points:Deixa pra lá")) {
-	case 1:
-		cutin "", 255;
-		close2;
-		callfunc "HW_Deposit";
-		callshop "HW_CoinShop", 1;
-		end;
-	case 2:
-		.@n = callfunc("HW_Deposit");
-		mes "[Halloween Exchanger]";
-		if (.@n)
-			mes "^0000FF" + .@n + "^000000 moedas no banco! Ele guarda ^0000FF" + callfunc("F_InsertComma", #HW_COINBANK) + "^000000 agora. Pilha nenhuma é grande demais para o banco do Jakk.";
-		else
-			mes "Seus bolsos estão vazios! Os fantasmas da Blair largam moedas por toda a Halloween Town.";
-		cutin "", 255;
-		close;
-	case 3:
-		.@room = 30000 - countitem(6658);
-		.@max = .@room;
-		if (#HW_COINBANK < .@room) .@max = #HW_COINBANK;
-		mes "[Halloween Exchanger]";
-		if (.@max < 1) {
-			if (#HW_COINBANK) mes "Seus bolsos não cabem mais moedas!";
-			else mes "Seu banco está vazio!";
-			cutin "", 255;
-			close;
-		}
-		mes "Quantas moedas você quer? (1-" + .@max + ")";
-		next;
-		input .@n, 1, .@max;
-		if (.@n < 1 || .@n > #HW_COINBANK || !checkweight(6658, .@n)) {
-			mes "[Halloween Exchanger]";
-			mes "Você não consegue carregar tudo isso!";
-			cutin "", 255;
-			close;
-		}
-		#HW_COINBANK -= .@n;
-		getitem 6658, .@n;
-		mes "[Halloween Exchanger]";
-		mes "Aqui está: ^0000FF" + .@n + "^000000 moedas. O banco guarda ^0000FF" + callfunc("F_InsertComma", #HW_COINBANK) + "^000000.";
-		cutin "", 255;
-		close;
-	case 4:
-		// 3 Halloween Tickets (7941, da forma final da Blair) = 1 Cash Point
-		.@have = countitem(7941);
-		.@max = .@have / 3;
-		mes "[Halloween Exchanger]";
-		mes "Ooh, ^FF8C00Halloween Tickets^000000! Dou ^0000FF1 Cash Point^000000 a cada ^0000FF3 tickets^000000.";
-		mes "Você tem ^0000FF" + .@have + "^000000 tickets, o bastante para ^0000FF" + .@max + "^000000 Cash Points.";
-		if (.@max < 1) {
-			mes "Volte com pelo menos 3! A Blair larga tickets quando cai.";
-			cutin "", 255;
-			close;
-		}
-		next;
-		mes "[Halloween Exchanger]";
-		mes "Quantos Cash Points você quer? (1-" + .@max + ")";
-		next;
-		input .@cp, 1, .@max;
-		if (.@cp < 1 || .@cp > .@max || countitem(7941) < .@cp * 3) {
-			mes "[Halloween Exchanger]";
-			mes "Hehe, boa tentativa. Conte seus tickets de novo!";
-			cutin "", 255;
-			close;
-		}
-		delitem 7941, .@cp * 3;
-		#CASHPOINTS += .@cp;
-		mes "[Halloween Exchanger]";
-		mes "Fechado! ^0000FF" + (.@cp * 3) + "^000000 tickets por ^0000FF" + .@cp + "^000000 Cash Points. Você tem ^0000FF" + #CASHPOINTS + "^000000 Cash Points agora. Feliz Halloween!";
-		cutin "", 255;
-		close;
-	}
-	cutin "", 255;
-	close;
+	// sem diálogo (#548): abre a aba Jakk da janela da Halloween Town (banco, tickets, loja)
+	dispbottom "@@event halloween jakk";
+	end;
 
 OnInit:
 	//                 prêmio   substituto moedas
-	setarray .@prize[0], 12990,     0,    50,	// Halloween Spooky Pack (Pet_Egg_Scroll7)
+	setarray .@prize[0], 59920, 12990,    50,	// Halloween Spooky Pack (item próprio, #621) -> Pet Egg Scroll 7
 	                     22669,     0,   100,	// HALLOWEEN_G_BOX
 	                     17317,     0,    50,	// October Spooky Crate (Sweet_Midgard_Scroll)
 	                     17307,     0,    50,	// October Spooky Box (Midgard_Scroll)
@@ -1268,6 +1265,11 @@ OnInit:
 		.@n++;
 	}
 	if (!.@n) end;
+	// a lista também vai para a aba Jakk da janela (@hwui jakk)
+	deletearray $@HW_ShopId[0], 64;
+	deletearray $@HW_ShopCost[0], 64;
+	copyarray $@HW_ShopId[0], .@list[0], .@n;
+	copyarray $@HW_ShopCost[0], .@cost[0], .@n;
 	npcshopitem "HW_CoinShop", .@list[0], .@cost[0];
 	for (.@i = 1; .@i < .@n; .@i++)
 		npcshopadditem "HW_CoinShop", .@list[.@i], .@cost[.@i];

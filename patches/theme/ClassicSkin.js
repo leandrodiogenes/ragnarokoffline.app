@@ -50,6 +50,7 @@ const EXCLUDE = new Set(['InventoryV3', 'EquipmentV4', 'StorageV3', 'Storage', '
 /** Bitmap de botão com texto desenhado → [rótulo, principal]. Chave = nome do arquivo sem pasta e sem extensão. */
 const LABELS = {
 	btn_ok: ['OK', 1], btn_cancel: ['Cancelar'], btn_close: ['Fechar'], bt_close: ['Fechar'],
+	btn_buy: ['Comprar', 1], btn_sell: ['Vender', 1],   // loja de NPC antiga (NpcStore: lojas de pontos)
 	btn_next: ['Próximo', 1], btn_apply: ['Aplicar', 1], btn_reset: ['Desfazer'], btn_exchange: ['Trocar', 1], btn_view: ['Ver'],
 	btn_make: ['Criar', 1], btn_make_out: ['Criar', 1], btn_del: ['Apagar'], btn_del_res: ['Apagar'], btn_cancel_res: ['Cancelar'],
 	btn_search: ['Buscar'], btn_search_out: ['Buscar'], btn_edit: ['Editar'], btn_cancel_out: ['Cancelar'], btn_add_out: ['Adicionar'],
