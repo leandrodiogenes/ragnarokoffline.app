@@ -3838,13 +3838,19 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		b.goal_mob = 0;
 		return;
 	}
-	// Voce soltou o controle: o ataque volta a ser do bot (#330) e, quando a sua andada acabar, o portal volta a
-	// ficar bloqueado (#331). Andada longa (clique num portal a 20 celulas) passa dos 3 s da pausa e continua valendo.
+	// Voce soltou o controle: o ataque volta a ser do bot (#330). Andada longa sua (clique num portal a 20 celulas)
+	// passa dos 3 s da pausa: o bot espera ela acabar em vez de mandar a propria andada por cima (#620).
 	b.player_attack = false;
 	if (b.player_walk) {
 		const unit_data* pud = unit_bl2ud(sd);
-		if (pud == nullptr || pud->walktimer == INVALID_TIMER)
+		if (pud == nullptr || pud->walktimer == INVALID_TIMER) {
 			b.player_walk = false;
+		} else {
+			b.state = "suspenso pelo controle manual";
+			reset_route(b);
+			b.goal_mob = 0;
+			return;
+		}
 	}
 
 	if (b.mode == Mode::Hunt && survive(sd, b, now))
@@ -7117,8 +7123,8 @@ bool autocaca_blocks_chase(const map_session_data& sd) {
 	return DIFF_TICK(b.manual_until, gettick()) <= 0 || !b.player_attack;
 }
 
-bool autocaca_blocks_touch(map_session_data* sd, bool warp) {
-	if (sd == nullptr)
+bool autocaca_blocks_touch(map_session_data* sd, const npc_data* nd) {
+	if (sd == nullptr || nd == nullptr)
 		return false;
 	auto it = autocaca::g_bots.find(sd->status.char_id);
 	if (it == autocaca::g_bots.end() || it->second.mode != autocaca::Mode::Hunt)
@@ -7127,9 +7133,31 @@ bool autocaca_blocks_touch(map_session_data* sd, bool warp) {
 	if (b.player_walk || b.portal_go >= 0 || b.sportal_go)
 		return false;  // voce clicou para andar ate ali, ou o bot esta atravessando de proposito (#130, #492 portal de script)
 	const t_tick now = gettick();
+	if (DIFF_TICK(b.manual_until, now) > 0)
+		return false;  // pausa manual: voce no comando (#620)
+	// #620: so o portal onde esta o alvo. Atacando o alvo colado no portal, o caminho pisa nele; qualquer outro portal
+	// (inclusive os que o bot atravessa para chegar ao alvo, como no labirinto) fica livre.
+	const int32 gid = b.target != 0 ? b.target : b.goal_mob;
+	if (gid == 0)
+		return false;
+	const mob_data* md = map_id2md(gid);
+	if (md == nullptr || md->m != nd->m || status_isdead(*md))
+		return false;
+	int32 xs = 0, ys = 0;
+	if (nd->subtype == NPCTYPE_WARP) {
+		xs = nd->u.warp.xs;
+		ys = nd->u.warp.ys;
+	} else if (nd->subtype == NPCTYPE_SCRIPT) {
+		xs = nd->u.scr.xs;
+		ys = nd->u.scr.ys;
+	}
+	constexpr int32 TOUCH_GAP = 2;
+	if (md->x < nd->x - xs - TOUCH_GAP || md->x > nd->x + xs + TOUCH_GAP || md->y < nd->y - ys - TOUCH_GAP || md->y > nd->y + ys + TOUCH_GAP)
+		return false;
+	const bool warp = nd->subtype == NPCTYPE_WARP;
 	if (warp && (b.touch_warn == 0 || DIFF_TICK(now, b.touch_warn) >= 10000)) {
 		b.touch_warn = now;
-		autocaca::say(sd, "[Auto Caca] portal bloqueado enquanto o bot caca. Clique no portal para entrar.");
+		autocaca::say(sd, "[Auto Caca] portal bloqueado: o alvo esta nele. Clique no portal para entrar.");
 	}
 	return true;
 }

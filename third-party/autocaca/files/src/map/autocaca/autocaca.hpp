@@ -6,9 +6,10 @@
 #include <vector>
 
 class map_session_data;
+struct npc_data;
 
 /// Versao do modulo, mostrada pelo @bot ping.
-#define AUTOCACA_VERSION "0.9.18-f9b5"
+#define AUTOCACA_VERSION "0.9.19-f9b5"
 
 /// Corpo do comando @bot (cacar, semdano, ping, ir, explorar, parar, rota, status, mapa).
 int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* message);
@@ -47,6 +48,7 @@ void autocaca_on_player_action(map_session_data* sd, bool attack);
 /// a rota do bot reaproxima. So passa na pausa manual, quando foi voce que mandou atacar (#330).
 bool autocaca_blocks_chase(const map_session_data& sd);
 
-/// Gancho do npc_touch_areanpc: cacando, portal e OnTouch nao disparam, menos na andada pedida por voce e na
-/// travessia de proposito do bot (#331). warp = NPC de warp (so ele avisa no chat).
-bool autocaca_blocks_touch(map_session_data* sd, bool warp);
+/// Gancho do npc_touch_areanpc: cacando, o portal (warp/OnTouch) so fica bloqueado quando o alvo do bot esta nele
+/// (dentro da area de toque, +2 celulas) e voce nao esta no comando (#331, #620). Andada sua, pausa manual e a
+/// travessia de proposito do bot passam sempre. So o NPC de warp avisa no chat.
+bool autocaca_blocks_touch(map_session_data* sd, const npc_data* nd);

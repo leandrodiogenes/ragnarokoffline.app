@@ -100,8 +100,13 @@ if 'autocaca_blocks_touch' not in text:
         sys.exit('npc.cpp: include do npc.hpp ou teste de area do npc_touch_areanpc nao encontrados')
     text = text.replace(inc, inc + '#include "autocaca/autocaca.hpp" // Auto Caca: portal bloqueado cacando (#331)\n', 1)
     text = text.replace(anchor, anchor + (
-        '\tif (autocaca_blocks_touch(sd, nd->subtype == NPCTYPE_WARP)) // Auto Caca (#331): so com voce no comando\n'
+        '\tif (autocaca_blocks_touch(sd, nd)) // Auto Caca (#331, #620): so o portal onde esta o alvo\n'
         '\t\treturn 1;\n'), 1)
+    npc.write_text(text, encoding='utf-8', newline='\n')
+# #620: o gancho antigo (#331) passava so "e warp"; o novo recebe o NPC para bloquear so o portal onde esta o alvo.
+old_touch = '\tif (autocaca_blocks_touch(sd, nd->subtype == NPCTYPE_WARP)) // Auto Caca (#331): so com voce no comando\n'
+if old_touch in text:
+    text = text.replace(old_touch, '\tif (autocaca_blocks_touch(sd, nd)) // Auto Caca (#331, #620): so o portal onde esta o alvo\n', 1)
     npc.write_text(text, encoding='utf-8', newline='\n')
 
 add_once(server / 'src/custom/atcommand_def.inc', 'ACMD_DEF(autosell)', 'ACMD_DEF(autosell), // Itens automaticos: Auto Sell')
