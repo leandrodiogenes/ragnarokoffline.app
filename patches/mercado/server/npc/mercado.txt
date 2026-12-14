@@ -1141,7 +1141,7 @@ S_Meus:
 		if (.@hi$ != "") .@hi$ += ";";
 		.@hi$ += replacestr(modstore_get("h." + .@aid + "." + .@k$[.@j], ""), "|", ":");
 	}
-	return "ok|" + modstore_get("z." + .@aid, 0) + "|" + Zeny + "|" + .@an$ + "|" + .@or$ + "|" + .@hi$;
+	return "ok|" + modstore_get("z." + .@aid, 0) + "|" + Zeny + "|" + .@an$ + "|" + .@or$ + "|" + .@hi$ + "|" + .maxan;   // maxan: vagas do lote na janela (#528)
 
 // -----------------------------------------------------------------------------
 // No tick: compradores fake compram dos seus anúncios e vendedores fake

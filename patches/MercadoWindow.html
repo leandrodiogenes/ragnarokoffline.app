@@ -106,12 +106,36 @@
 							</select>
 							<input data-ui-search class="mw-sellsearch" type="text" placeholder="Filtrar..." spellcheck="false">
 							<span class="mw-selltools"></span>
+							<button class="mw-btn mw-pick-toggle" title="Marcar vários itens para anunciar de uma vez (Ctrl+clique também marca)">☑ Selecionar</button>
+						</div>
+						<div class="mw-pickbar" hidden>
+							<b class="mw-pick-count">Nada marcado</b>
+							<button class="mw-btn mw-pick-vis" title="Marca o que está na tela (aba, busca e filtros)">Marcar visíveis</button>
+							<button class="mw-btn mw-pick-same" title="Marca todos os itens idênticos aos marcados (mesmo refino, cartas e afixos)">Iguais aos marcados</button>
+							<button class="mw-btn mw-pick-id" title="Marca todos com o mesmo ID dos marcados, mesmo com refino ou cartas diferentes">Mesmo ID</button>
+							<button class="mw-btn mw-pick-none">Desmarcar</button>
 						</div>
 						<div class="mw-ctabs" data-for="sell"></div>
 						<div class="mw-grid mw-sellgrid igrid-dark"></div>
 					</div>
 					<div class="mw-sellform">
-						<div class="mw-sf-empty">Escolha um item à esquerda para anunciar.</div>
+						<div class="mw-sf-empty">Escolha um item à esquerda para anunciar.<br><small>Para vários de uma vez: ☑ Selecionar ou Ctrl+clique.</small></div>
+						<div class="mw-lote" hidden>
+							<div class="mw-lote-head"><b class="mw-lote-title"></b><span class="mw-lote-slots"></span></div>
+							<div class="mw-sf-row mw-lote-rule"><label>Preço de todos</label>
+								<span class="mw-lote-rulebox"><select class="mw-lote-mode">
+									<option value="sug">Sugerido</option>
+									<option value="P">Preço de mercado</option>
+									<option value="min">Menor oferta −1</option>
+									<option value="pct">% do mercado</option>
+								</select><input class="mw-lote-pct" type="number" min="1" value="100" title="% do preço de mercado" hidden></span></div>
+							<div class="mw-lote-list"></div>
+							<div class="mw-lote-warn ui-note warn" hidden></div>
+							<div class="mw-sf-total mw-lote-total"></div>
+							<div class="mw-lote-prog" hidden><div class="ui-progress"><i></i></div><span class="mw-lote-progtxt"></span></div>
+							<button class="mw-btn buy mw-lote-go">Anunciar</button>
+							<button class="mw-btn mw-lote-stop" hidden>Parar</button>
+						</div>
 						<div class="mw-sf" hidden>
 							<div class="mw-sf-head"><span class="mw-sf-icon"></span><b class="mw-sf-name"></b></div>
 							<div class="mw-sf-info"></div>
@@ -119,6 +143,7 @@
 							<div class="mw-sf-row"><label>Preço unitário</label><input class="mw-sf-price" type="number" min="1"></div>
 							<div class="mw-sf-total"></div>
 							<button class="mw-btn buy mw-sf-go">Anunciar</button>
+							<div class="mw-sf-same"></div>
 							<div class="mw-sf-order"></div>
 						</div>
 					</div>

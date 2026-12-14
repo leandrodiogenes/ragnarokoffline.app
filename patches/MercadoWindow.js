@@ -792,13 +792,18 @@ function saleLock() {
 	try { return UIManager.getComponent('Inventory')?.npcsalelock ? 1 : 0; } catch (e) { return 0; }
 }
 
-/** Botão que pede confirmação com um 2º clique (sem diálogo). */
-function confirmButton(label, ask2, run, cls = 'mw-btn buy') {
-	const btn = el('button', cls, label);
+/**
+ * Botão que pede confirmação com um 2º clique (sem diálogo).
+ * `label` pode ser uma função (texto que muda); `need()` falso = 1 clique basta (#530).
+ */
+function confirmButton(label, ask2, run, cls = 'mw-btn buy', need = () => true) {
+	const text = () => typeof label === 'function' ? label() : label;
+	const btn = el('button', cls, text());
 	let armed = 0;
 	btn.addEventListener('click', () => {
+		if (!armed && !need()) { run(); return; }
 		if (!armed) {
-			armed = setTimeout(() => { armed = 0; btn.classList.remove('confirm'); btn.textContent = label; }, 3500);
+			armed = setTimeout(() => { armed = 0; btn.classList.remove('confirm'); btn.textContent = text(); }, 3500);
 			btn.classList.add('confirm');
 			btn.textContent = ask2();
 			return;
@@ -806,7 +811,7 @@ function confirmButton(label, ask2, run, cls = 'mw-btn buy') {
 		clearTimeout(armed);
 		armed = 0;
 		btn.classList.remove('confirm');
-		btn.textContent = label;
+		btn.textContent = text();
 		run();
 	});
 	return btn;
@@ -867,6 +872,7 @@ function onInventoryChanged() {
 				updateTotal();
 			}
 		}
+		prunePicks();
 		drawSellGrid();
 		drawOrdens();   // "Vender N" das ordens depende do que a mochila tem
 	}, 150);
@@ -899,6 +905,7 @@ async function refreshSell() {
 			sellItems = wh.filter(w => !(locked && w.fav) && !ItemMarks.isLocked(w.item)).map(w => ({ key: `w${w.key}`, fav: w.fav, item: w.item }));
 		}
 		if (sellSel && !sellItems.some(s => s.key === sellSel.key && ItemMarks.signature(s.item) === sellSelSig)) selectSell(null);
+		prunePicks();
 		drawSellGrid();
 	} catch (e) { message(e.message, 'error'); }
 }
@@ -923,24 +930,27 @@ function drawSellGrid() {
 		itemOf: s => s.item,
 		keyOf: s => s.key,
 		cell: s => {
-			const cell = el('div', `mw-cell${sellSel?.key === s.key ? ' sel' : ''}`);
+			const cell = el('div', `mw-cell${sellSel?.key === s.key ? ' sel' : ''}${picks.has(s.key) ? ' pick' : ''}`);
+			cell.dataset.key = s.key;
 			ItemSlot.fill(cell, s.item, { count: sellCount(s.item), tooltip: false, info: false });
 			ItemTooltip.attach(cell, () => s.item);
 			cell.addEventListener('contextmenu', e => itemInfo(s.item, e));
-			cell.addEventListener('click', () => selectSell(s));
+			cell.addEventListener('click', e => onSellClick(s, e));
 			return cell;
 		},
 		empty: ({ total }) => !sellItems.length ? 'Nada que possa ser anunciado aqui.'
 			: !total ? 'Nada com esse nome.' : 'Nenhum item passa nos filtros avançados.',
 	});
+	// ordem da tela (depois de ordenar/agrupar; seção recolhida fica de fora): Shift e "Marcar visíveis"
+	pickView = [...grid.querySelectorAll('.mw-cell[data-key]')].map(c => c.dataset.key);
 }
 
 async function selectSell(s) {
 	sellSel = s;
 	sellSelSig = s ? ItemMarks.signature(s.item) : '';
-	$('.mw-sf-empty').hidden = !!s;
-	$('.mw-sf').hidden = !s;
+	drawSellPanel();
 	root().querySelectorAll('.mw-sellgrid .mw-cell').forEach(c => c.classList.remove('sel'));
+	if ($('.mw-sf-same')) $('.mw-sf-same').textContent = '';
 	if (!s) return;
 	drawSellGrid();
 	$('.mw-sf-icon').textContent = '';
@@ -967,10 +977,9 @@ async function selectSell(s) {
 	line('NPC paga', `${fmt(sellRef.npc)} z`);
 	line('Compradores por dia', `~${fmt(sellRef.dem)}`);
 	const refined = s.item.RefiningLevel || s.item.slot?.card1;
-	// sugestão: um pouco abaixo da menor oferta (ou o preço de mercado)
-	const base = refined ? Math.max(sellRef.P, sellRef.min) : (sellRef.min ? Math.min(sellRef.min - 1, Math.round(sellRef.P * 1.1)) : sellRef.P);
-	$('.mw-sf-price').value = String(Math.max(1, base));
+	$('.mw-sf-price').value = String(suggestPrice(s.item, sellRef));
 	updateTotal();
+	drawSame(s);
 	// ordem de compra fake para este item: vende na hora
 	const best = ordens.filter(o => o.id === s.item.ITID).sort((a, b) => b.price - a.price)[0];
 	const box = $('.mw-sf-order');
@@ -988,7 +997,323 @@ function updateTotal() {
 	const p = Math.max(0, Math.floor(+$('.mw-sf-price').value || 0));
 	let t = `Total: ${fmt(q * p)} z`;
 	if (sellRef?.P && p > sellRef.P * 1.3) t += ' · bem acima do mercado: vai demorar';
+	else if (lowPrice()) t += ' · bem abaixo do mercado';
 	$('.mw-sf-total').textContent = t;
+}
+
+/** Preço abaixo de 70% do mercado: o Anunciar pede o 2º clique (#530). */
+function lowPrice() {
+	const p = Math.max(0, Math.floor(+$('.mw-sf-price')?.value || 0));
+	return !!(sellRef?.P && p < sellRef.P * 0.7);
+}
+
+/** Sugestão: um pouco abaixo da menor oferta (ou o preço de mercado); refinado/carta nunca abaixo do mercado. */
+function suggestPrice(item, ref) {
+	const refined = item.RefiningLevel || item.slot?.card1;
+	const base = refined ? Math.max(ref.P, ref.min) : (ref.min ? Math.min(ref.min - 1, Math.round(ref.P * 1.1)) : ref.P);
+	return Math.max(1, base);
+}
+
+// ---------------------------------------------------------------------------
+// Vender em lote (#527-#529): marcar vários itens e anunciar de uma vez.
+// Cada item vira um pedido "anunciar" normal na fila (curto, longe dos 254
+// bytes); o servidor confere tudo de novo, como no anúncio de um item só.
+// ---------------------------------------------------------------------------
+let pickMode = false;
+const picks = new Map();      // chave da grade -> assinatura do item quando foi marcado
+let pickLast = null;          // última chave clicada (Shift marca o intervalo)
+let pickView = [];            // chaves na ordem da tela
+const lotePrice = new Map();  // assinatura -> preço unitário do lote
+const loteRefs = new Map();   // ITID -> { ref, at }
+let loteGroupsNow = [];
+let loteDraw = 0;
+let loteWasOn = false;
+let loteRun = null;           // { stop } enquanto anuncia
+let loteSum = { n: 0, total: 0 };
+let maxAn = 0;                // anuncios_max do servidor (0 = resposta antiga, não sabe)
+
+const sigOf = item => ItemMarks.signature(item);
+const listQty = item => sellStackable(item) ? sellCount(item) : 1;
+
+function setPick(s, on) {
+	if (on) picks.set(s.key, sigOf(s.item));
+	else picks.delete(s.key);
+}
+function clearPicks() { picks.clear(); pickLast = null; lotePrice.clear(); }
+
+/** Marcados que ainda existem e são o mesmo item; o resto sai da marcação. */
+function pickedItems() {
+	const out = [];
+	for (const [key, sig] of picks) {
+		const s = sellItems.find(x => x.key === key);
+		if (!s || sigOf(s.item) !== sig) picks.delete(key);
+		else out.push(s);
+	}
+	return out;
+}
+function prunePicks() {
+	if (!picks.size || loteRun) return;
+	const before = picks.size;
+	pickedItems();
+	if (picks.size !== before) afterPickChange();
+}
+
+function setPickMode(on) {
+	pickMode = on;
+	$('.mw-pick-toggle')?.classList.toggle('on', on);
+	if (on && sellSel) { setPick(sellSel, true); sellSel = null; sellSelSig = ''; }
+	if (!on) clearPicks();
+	afterPickChange();
+}
+
+function onSellClick(s, e) {
+	if (loteRun) return;
+	if (pickMode || e.ctrlKey || e.metaKey || (e.shiftKey && picks.size)) {
+		// Ctrl+clique com um item já escolhido: os dois entram no lote
+		if (!pickMode && !picks.size && sellSel && sellSel.key !== s.key) setPick(sellSel, true);
+		const a = e.shiftKey && pickLast ? pickView.indexOf(pickLast) : -1, b = pickView.indexOf(s.key);
+		if (a >= 0 && b >= 0) {
+			for (const k of pickView.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+				const x = sellItems.find(y => y.key === k);
+				if (x) setPick(x, true);
+			}
+		} else setPick(s, !picks.has(s.key));
+		pickLast = s.key;
+		afterPickChange();
+		return;
+	}
+	if (picks.size) clearPicks();
+	pickLast = s.key;
+	selectSell(s);
+}
+
+/** Redesenha grade e painel depois de marcar/desmarcar. */
+function afterPickChange() {
+	if (!pickMode && picks.size === 1) {
+		// fora do modo Selecionar, sobrou um: volta a ser o anúncio de um item só
+		const only = pickedItems()[0];
+		clearPicks();
+		if (only) { selectSell(only); return; }
+	}
+	if (picks.size && sellSel) { sellSel = null; sellSelSig = ''; }
+	drawSellGrid();
+	drawSellPanel();
+}
+
+const loteOn = () => picks.size >= 2 || (pickMode && picks.size >= 1);
+
+/** Painel da direita: lote, item único ou o texto vazio. */
+function drawSellPanel() {
+	if (!$('.mw-lote')) return;
+	const on = loteOn();
+	$('.mw-lote').hidden = !on;
+	$('.mw-sf').hidden = on || !sellSel;
+	$('.mw-sf-empty').hidden = on || !!sellSel;
+	const n = picks.size;
+	$('.mw-pick-count').textContent = n ? `${fmt(n)} marcado${n > 1 ? 's' : ''}` : 'Nada marcado';
+	$('.mw-pickbar').hidden = !(pickMode || n);
+	if (on) {
+		if (!loteWasOn) refreshSaldo();   // vagas: quantos anúncios já existem
+		if (!loteRun) drawLote();
+	} else loteDraw++;   // cancela o preenchimento pendente
+	loteWasOn = on;
+}
+
+async function loteRef(id) {
+	const c = loteRefs.get(id);
+	if (c && Date.now() - c.at < 60000) return c.ref;
+	const ref = await refOf(id);
+	loteRefs.set(id, { ref, at: Date.now() });
+	return ref;
+}
+
+function rulePrice(item, ref) {
+	if (!ref?.P) return 0;
+	const mode = $('.mw-lote-mode').value;
+	if (mode === 'P') return ref.P;
+	if (mode === 'min') return Math.max(1, ref.min ? ref.min - 1 : ref.P);
+	if (mode === 'pct') return Math.max(1, Math.round(ref.P * Math.max(1, Math.floor(+$('.mw-lote-pct').value || 100)) / 100));
+	return suggestPrice(item, ref);
+}
+
+/** Itens marcados agrupados por item idêntico (as 10 espadas iguais viram uma linha). */
+function loteGroups() {
+	const groups = new Map();
+	for (const s of pickedItems()) {
+		const sig = sigOf(s.item);
+		let g = groups.get(sig);
+		if (!g) groups.set(sig, g = { sig, item: s.item, id: s.item.ITID, entries: [], units: 0, ref: undefined });
+		g.entries.push(s);
+		g.units += listQty(s.item);
+	}
+	return [...groups.values()];
+}
+
+async function drawLote() {
+	const t = ++loteDraw;
+	const list = $('.mw-lote-list');
+	list.textContent = '';
+	loteGroupsNow = loteGroups().map(g => {
+		const row = el('div', 'mw-lote-row');
+		const icon = iconBox(g.id);
+		ItemTooltip.attach(icon, () => g.item);
+		const name = el('div', 'mw-lote-name', itemName(g.item));
+		name.title = itemName(g.item);
+		name.append(el('small', '', `×${fmt(g.units)}${g.entries.length > 1 ? ` em ${fmt(g.entries.length)} anúncios` : ''}`));
+		const inp = el('input');
+		inp.type = 'number';
+		inp.min = '1';
+		inp.placeholder = '...';
+		inp.title = 'Preço por unidade';
+		if (lotePrice.has(g.sig)) inp.value = String(lotePrice.get(g.sig));
+		inp.addEventListener('input', () => { lotePrice.set(g.sig, Math.max(0, Math.floor(+inp.value || 0))); loteTotals(); });
+		inp.addEventListener('keydown', e => e.stopPropagation());
+		const x = el('button', 'mw-lote-x', '×');
+		x.title = 'Tirar do lote';
+		x.addEventListener('click', () => { if (loteRun) return; for (const s of g.entries) picks.delete(s.key); afterPickChange(); });
+		row.append(icon, name, inp, x);
+		list.append(row);
+		return Object.assign(g, { row, input: inp });
+	});
+	loteTotals();
+	for (const g of loteGroupsNow) {
+		const ref = await loteRef(g.id);
+		if (t !== loteDraw) return;
+		g.ref = ref;
+		if (!ref?.P) {
+			g.row.classList.add('off');
+			g.input.disabled = true;
+			g.input.value = '';
+			g.input.placeholder = 'sem mercado';
+			g.row.title = 'O mercado ainda não negocia este item: fica fora do lote.';
+		} else if (!lotePrice.has(g.sig)) {
+			lotePrice.set(g.sig, rulePrice(g.item, ref));
+			g.input.value = String(lotePrice.get(g.sig));
+		}
+		loteTotals();
+	}
+}
+
+/** "Preço de todos" mudou: reescreve o preço de todas as linhas. */
+function applyRule() {
+	$('.mw-lote-pct').hidden = $('.mw-lote-mode').value !== 'pct';
+	for (const g of loteGroupsNow) {
+		if (!g.ref?.P) continue;
+		lotePrice.set(g.sig, rulePrice(g.item, g.ref));
+		g.input.value = String(lotePrice.get(g.sig));
+	}
+	loteTotals();
+}
+
+function loteTotals() {
+	let total = 0, n = 0, pending = 0, noMarket = 0, noPrice = 0;
+	for (const g of loteGroupsNow) {
+		if (g.ref === undefined) { pending++; continue; }
+		if (!g.ref?.P) { noMarket += g.entries.length; continue; }
+		const p = lotePrice.get(g.sig) || 0;
+		if (p < 1) { noPrice += g.entries.length; continue; }
+		total += p * g.units;
+		n += g.entries.length;
+	}
+	loteSum = { n, total };
+	const used = meus.an.length, free = maxAn ? Math.max(0, maxAn - used) : Infinity;
+	$('.mw-lote-title').textContent = 'Anunciar em lote';
+	$('.mw-lote-slots').textContent = maxAn ? `vagas: ${fmt(free)} de ${fmt(maxAn)}` : `${fmt(used)} anúncios seus`;
+	$('.mw-lote-total').textContent = pending ? 'Consultando o mercado...' : `Total: ${fmt(total)} z`;
+	const warn = [];
+	if (n > free) warn.push(`Só cabem mais ${fmt(free)} anúncios: ${fmt(n - free)} ficam de fora. Cancele anúncios em Gerenciar ou aumente "Anúncios por conta" no Admin.`);
+	if (noMarket) warn.push(`${fmt(noMarket)} sem preço no mercado ficam de fora.`);
+	if (noPrice) warn.push(`${fmt(noPrice)} sem preço digitado ficam de fora.`);
+	$('.mw-lote-warn').hidden = !warn.length;
+	$('.mw-lote-warn').textContent = warn.join(' ');
+	const go = $('.mw-lote-go');
+	if (go && !go.classList.contains('confirm')) go.textContent = loteLabel();
+	if (go) go.disabled = !!pending || !n || !free || !!loteRun;
+}
+const loteLabel = () => loteSum.n ? `Anunciar ${fmt(loteSum.n)} ${loteSum.n > 1 ? 'itens' : 'item'}` : 'Anunciar';
+
+function runLote() {
+	const jobs = [];
+	for (const g of loteGroupsNow) {
+		const p = lotePrice.get(g.sig) || 0;
+		if (!g.ref?.P || p < 1) continue;
+		for (const s of g.entries) jobs.push({ key: s.key, sig: g.sig, price: p });
+	}
+	runBatch(jobs);
+}
+
+function setProgress(i, n) {
+	const box = $('.mw-lote-prog');
+	if (box) {
+		box.hidden = !n;
+		box.querySelector('.ui-progress').style.setProperty('--v', `${n ? Math.round(i * 100 / n) : 0}%`);
+		$('.mw-lote-progtxt').textContent = n ? `Anunciando ${fmt(i)} de ${fmt(n)}...` : '';
+		$('.mw-lote-stop').hidden = !n;
+		$('.mw-lote-go').hidden = !!n;
+	}
+	if (n) message(`Anunciando ${fmt(i)} de ${fmt(n)}...`);
+}
+
+/**
+ * Anuncia uma lista de { key, sig, price } um por um. Erro num item não para os
+ * outros; "anúncios cheios" para. Cada item é conferido de novo antes (assinatura).
+ */
+async function runBatch(jobs) {
+	if (!jobs.length || busy || loteRun) return;
+	busy = true;
+	const run = loteRun = { stop: false };
+	const fails = new Map();
+	const fail = why => fails.set(why, (fails.get(why) || 0) + 1);
+	let ok = 0, units = 0, zeny = 0, done = 0, full = false;
+	for (const j of jobs) {
+		if (run.stop) break;
+		setProgress(++done, jobs.length);
+		const cur = (sellSrc === 'm' && j.key[0] === 'm' ? sellFromInventory() : sellItems).find(s => s.key === j.key);
+		if (!cur || sigOf(cur.item) !== j.sig) { fail('mudou na mochila'); continue; }
+		if (ItemMarks.isLocked(cur.item)) { fail('travado'); continue; }
+		const q = listQty(cur.item);
+		try {
+			const r = (await request(`anunciar ${j.key} ${q} ${j.price} ${saleLock()}`)).split('|');
+			if (r[0] === 'ok') { ok++; units += q; zeny += q * j.price; picks.delete(j.key); }
+			else {
+				const why = r.slice(1).join('|') || 'recusado';
+				fail(why);
+				if (/anúncios\. Cancele/.test(why)) { full = true; break; }
+			}
+		} catch (e) { fail(e.message); }
+	}
+	const left = jobs.length - done;
+	loteRun = null;
+	busy = false;
+	setProgress(0, 0);
+	let msg = `Anunciou ${fmt(ok)} de ${fmt(jobs.length)}${ok ? ` (${fmt(units)} un., ${fmt(zeny)} z)` : ''}.`;
+	if (run.stop && left) msg += ` Parado: ${fmt(left)} não enviados.`;
+	if (full && left) msg += ` ${fmt(left)} não enviados.`;
+	if (fails.size) msg += ' Falharam: ' + [...fails].map(([w, c]) => `${c}× ${w}`).join('; ');
+	message(msg, fails.size || (run.stop && left) ? 'error' : 'ok');
+	if (!pickMode) clearPicks();
+	selectSell(null);
+	await refreshSell();
+	afterPickChange();
+	refreshSaldo();
+}
+
+/** Item único com outros idênticos na mochila: "Anunciar os N iguais" (#529). */
+function drawSame(s) {
+	const box = $('.mw-sf-same');
+	if (!box) return;
+	box.textContent = '';
+	const sig = sigOf(s.item);
+	const same = sellItems.filter(x => sigOf(x.item) === sig);
+	const other = sellItems.filter(x => x.item.ITID === s.item.ITID && sigOf(x.item) !== sig).length;
+	if (same.length >= 2) {
+		const units = same.reduce((n, x) => n + listQty(x.item), 0);
+		const price = () => Math.max(1, Math.floor(+$('.mw-sf-price').value || 0));
+		const label = `Anunciar os ${fmt(same.length)} iguais${units !== same.length ? ` (${fmt(units)} un.)` : ''}`;
+		box.append(confirmButton(label, () => `${fmt(units)} × ${fmt(price())} = ${fmt(units * price())} z?`,
+			() => runBatch(same.map(x => ({ key: x.key, sig, price: price() }))), 'mw-btn'));
+	}
+	if (other) box.append(el('small', '', `Mais ${fmt(other)} deste item com refino, cartas ou afixos diferentes: ☑ Selecionar → Mesmo ID.`));
 }
 
 async function anunciar() {
@@ -1114,8 +1439,10 @@ async function refreshSaldo() {
 			const c = r.split(':');
 			return { at: +c[0], tipo: c[1], id: +c[2], qty: +c[3], price: +c[4] };
 		}).sort((a, b) => b.at - a.at);
+		maxAn = +p[6] || maxAn;   // anuncios_max (servidor novo manda no fim)
 		for (const s of ['.mw-saldo', '.mw-saldo2']) if ($(s)) $(s).textContent = `${fmt(meus.saldo)} z`;
 		if (tab === 'gerenciar') drawMeus();
+		if (loteOn() && !loteRun) loteTotals();
 	} catch (e) { message(e.message, 'error'); }
 }
 
@@ -1613,18 +1940,41 @@ MercadoWindow.init = function () {
 	ItemGrid.controls('wh', $('.mw-whtools'), { sort: true });   // #164
 	ItemGrid.controls('sell', $('.mw-selltools'), { sort: true });
 	// Vender / Gerenciar
-	$('.mw-src').addEventListener('change', e => { sellSrc = e.target.value; selectSell(null); refreshSell(); });
+	$('.mw-src').addEventListener('change', e => { if (loteRun) { e.target.value = sellSrc; return; } sellSrc = e.target.value; clearPicks(); selectSell(null); refreshSell(); });
+	// Vender em lote (#527-#529)
+	$('.mw-pick-toggle').addEventListener('click', () => { if (!loteRun) setPickMode(!pickMode); });
+	const pickAll = test => { if (loteRun) return; for (const s of sellItems) if (test(s)) setPick(s, true); afterPickChange(); };
+	$('.mw-pick-vis').addEventListener('click', () => { const vis = new Set(pickView); pickAll(s => vis.has(s.key)); });
+	$('.mw-pick-same').addEventListener('click', () => {
+		const sigs = new Set(picks.values());
+		if (!sigs.size) { message('Marque um item primeiro.'); return; }
+		pickAll(s => sigs.has(sigOf(s.item)));
+	});
+	$('.mw-pick-id').addEventListener('click', () => {
+		const ids = new Set(pickedItems().map(s => s.item.ITID));
+		if (!ids.size) { message('Marque um item primeiro.'); return; }
+		pickAll(s => ids.has(s.item.ITID));
+	});
+	$('.mw-pick-none').addEventListener('click', () => { if (loteRun) return; clearPicks(); afterPickChange(); });
+	$('.mw-lote-mode').addEventListener('change', applyRule);
+	$('.mw-lote-pct').addEventListener('input', applyRule);
+	const loteGo = confirmButton(loteLabel, () => `Anunciar ${fmt(loteSum.n)} por ${fmt(loteSum.total)} z?`, runLote);
+	loteGo.classList.add('mw-lote-go');
+	$('.mw-lote-go').replaceWith(loteGo);
+	$('.mw-lote-stop').addEventListener('click', () => { if (loteRun) loteRun.stop = true; });
 	$('.mw-sellsearch').addEventListener('input', () => drawSellGrid());
 	$('.mw-ordsearch').addEventListener('input', () => drawOrdens());
 	$('.mw-ordmine').addEventListener('change', () => drawOrdens());
 	$('.mw-sf-qty').addEventListener('input', updateTotal);
 	$('.mw-sf-price').addEventListener('input', updateTotal);
+	// #530: 1 clique com preço normal; abaixo de 70% do mercado pede o 2º clique
 	const go = confirmButton('Anunciar', () => {
 		const q = sellQuantity();
-		return `Anunciar por ${fmt(q * Math.floor(+$('.mw-sf-price').value || 0))} z?`;
-	}, anunciar);
+		return `Abaixo do mercado: anunciar por ${fmt(q * Math.floor(+$('.mw-sf-price').value || 0))} z?`;
+	}, anunciar, 'mw-btn buy', lowPrice);
 	go.classList.add('mw-sf-go');
 	$('.mw-sf-go').replaceWith(go);
+	for (const s of ['.mw-sf-price', '.mw-sf-qty']) $(s).addEventListener('keydown', e => { if (e.key === 'Enter' && !go.disabled) go.click(); });
 	$('.mw-zdep').addEventListener('click', () => moveZeny(true));
 	$('.mw-zsac').addEventListener('click', () => moveZeny(false));
 	$('.mw-mrefresh').addEventListener('click', () => refreshSaldo());
