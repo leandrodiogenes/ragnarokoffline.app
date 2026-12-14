@@ -25,7 +25,7 @@ label input{margin:2px 0 0;flex:none}
 .key{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 4px}
 select{background:var(--ui-panel);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:4px;font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:1px 2px}
 details{margin-top:4px}summary{cursor:pointer;color:var(--ui-info);padding:2px 0}details label{padding-left:8px}
-details .grp{margin:4px 0 1px 8px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2.5px);text-transform:uppercase;letter-spacing:.3px}
+details .grp{margin:4px 0 1px 8px;color:var(--ui-sec-tx);font-size:calc(var(--ui-fs) - 2.5px);text-transform:uppercase;letter-spacing:.3px}
 .rule{margin-top:6px;padding:6px 8px;background:var(--ui-panel);border-left:2px solid var(--ui-line-2);color:var(--ui-tx);line-height:1.5;font-size:calc(var(--ui-fs) - 1.5px)}
 kbd{font:calc(var(--ui-fs) - 2px) var(--ui-font);padding:0 5px;border:1px solid var(--ui-line-2);border-bottom-width:2px;border-radius:4px;background:var(--ui-tile)}
 .tc-foot{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-top:1px solid var(--ui-line);color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}

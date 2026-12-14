@@ -31,7 +31,7 @@
 /* ---- Depósito sugerido no editor (#359) ---- */
 #AutoStoreWindow .st-ed-sugg {
 	display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 5px;
-	background: var(--ui-tile); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font-size: calc(var(--ui-fs) - 1.5px);
+	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2); color: var(--ui-tx); font-size: calc(var(--ui-fs) - 1.5px);
 }
 #AutoStoreWindow .st-ed-sugg[hidden], #AutoStoreWindow .st-ed-pinbox[hidden] { display: none; }
 #AutoStoreWindow .st-ed-star { flex: none; color: var(--ui-gold); font-weight: bold; }
@@ -42,11 +42,11 @@
 /* ---- Abas de categoria e escolha do armazém (#378) ---- */
 #AutoStoreWindow .st-cats { flex: none; display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 0 2px; }
 #AutoStoreWindow .st-cat {
-	height: 24px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 5px 5px 0 0; background: var(--ui-tile);
+	height: 24px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 5px 5px 0 0; background: var(--ui-btn-bg);
 	color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer;
 }
 #AutoStoreWindow .st-cat em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 5px; }
-#AutoStoreWindow .st-cat:hover { background: var(--ui-field); }
+#AutoStoreWindow .st-cat:hover { background: var(--ui-btn-bg-h); color: var(--ui-tx); }
 #AutoStoreWindow .st-cat.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
 #AutoStoreWindow .st-cat.on:hover { filter: var(--ui-hov-f); }
 #AutoStoreWindow .st-cat.none:not(.on) { opacity: .45; }
@@ -62,7 +62,7 @@
 #AutoStoreWindow .st-list .aw-row.pick { grid-template-columns: 24px 36px minmax(0, 1fr) auto; cursor: pointer; }
 #AutoStoreWindow .st-pickbox { display: flex; align-items: center; justify-content: center; }
 #AutoStoreWindow .st-pickbox input { width: 17px; height: 17px; margin: 0; accent-color: var(--ui-ac); pointer-events: none; }
-#AutoStoreWindow .st-list .aw-row.pick.on { background: var(--ui-tile); box-shadow: inset 3px 0 var(--ui-ac); }
+#AutoStoreWindow .st-list .aw-row.pick.on { background: var(--ui-sel); box-shadow: inset 3px 0 var(--ui-ac); }
 #AutoStoreWindow .st-batch { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
 #AutoStoreWindow .st-batch .st-b-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #AutoStoreWindow .st-batch b { color: var(--ui-gold); }

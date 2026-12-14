@@ -58,7 +58,7 @@
 
 .tr-slots{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .slot{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto auto;column-gap:7px;row-gap:2px;align-items:center;padding:5px 7px;
-  border-radius:var(--ui-r-md);border:1px solid var(--ui-line);background:var(--ui-tile);min-width:0}
+  border-radius:var(--ui-r-md);border:1px solid var(--ui-line);background:var(--ui-card-bg, var(--ui-tile));min-width:0}
 .slot:hover{background:var(--ui-tile-h)}
 .slot.sel{border-color:var(--ui-ac);background:var(--ui-ac-soft)}
 .slot.sel:hover { filter: var(--ui-hov-f); }

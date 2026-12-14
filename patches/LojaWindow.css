@@ -8,7 +8,7 @@
 #LojaWindow .lw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 10px 0; gap: 8px; }
 #LojaWindow .lw-zeny {
 	flex: none; text-align: right; padding: 7px 12px; border-radius: 6px;
-	background: var(--ui-tile); border: 1px solid var(--ui-line); color: var(--ui-tx-2);
+	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line); color: var(--ui-tx-2);
 }
 #LojaWindow .lw-zeny b { color: var(--ui-zeny); font-size: var(--ui-fs); }
 
@@ -16,7 +16,7 @@
 #LojaWindow .lw-bar > .ui-search { flex: 1; min-width: 0; } /* campo de busca do kit (#555) */
 #LojaWindow .lw-sortbox {
 	flex: none; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px;
-	border-radius: 6px; border: 1px solid var(--ui-line); background: var(--ui-bg); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px);
+	border-radius: 6px; border: 1px solid var(--ui-line); background: var(--ui-card-bg, var(--ui-tile)); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px);
 }
 #LojaWindow .lw-sort {
 	height: 26px; border: none; outline: none; background: var(--ui-panel); color: var(--ui-info);
@@ -56,9 +56,9 @@
 #LojaWindow .lw-row.trash .lw-icon { border-color: var(--ui-bad); }
 #LojaWindow .lw-btn{
 	height: 26px; padding: 0 10px; border-radius: var(--ui-r-md); cursor: pointer;
-	border: 1px solid var(--ui-line-2); background: var(--ui-tile); color: var(--ui-gold); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font);
+	border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg); color: var(--ui-gold); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font);
 }
-#LojaWindow .lw-btn:hover:not(:disabled) { background: var(--ui-sel); }
+#LojaWindow .lw-btn:hover:not(:disabled) { background: var(--ui-btn-bg-h); border-color: var(--ui-ac-line); }
 #LojaWindow .lw-btn:disabled { opacity: .4; cursor: default; }
 #LojaWindow .lw-markgroup:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #LojaWindow .lw-sep { width: 1px; height: 18px; background: var(--ui-tile-h); }
@@ -68,11 +68,11 @@
 	flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px;
 }
 #LojaWindow .lw-list.dropping { outline: 2px dashed var(--ui-line-2); outline-offset: -4px; background: var(--ui-tile); }
-#LojaWindow .lw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); overflow: hidden; }
+#LojaWindow .lw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-card-bg, var(--ui-tile)); overflow: hidden; }
 #LojaWindow .lw-section:first-child { margin-top: 0; }
 #LojaWindow .lw-shead {
 	display: flex; align-items: center; justify-content: space-between; padding: 7px 10px;
-	background: var(--ui-field); border-bottom: 1px solid var(--ui-line); color: var(--ui-tx); font-weight: bold;
+	background: var(--ui-well); border-bottom: 1px solid var(--ui-line); color: var(--ui-tx); font-weight: bold;
 }
 #LojaWindow .lw-shead em {
 	font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); min-width: 20px; padding: 1px 6px; border-radius: 8px;
@@ -83,11 +83,11 @@
 	padding: 7px 9px; border-top: 1px solid var(--ui-line); border-left: 3px solid transparent;
 }
 #LojaWindow .lw-shead + .lw-row { border-top: none; }
-#LojaWindow .lw-row:hover { background: var(--ui-field); }
-#LojaWindow .lw-row.sel { background: var(--ui-tile); border-left-color: var(--ui-ac); }
+#LojaWindow .lw-row:hover { background: var(--ui-sel); }
+#LojaWindow .lw-row.sel { background: var(--ui-sel); border-left-color: var(--ui-ac); }
 #LojaWindow .lw-row.sel:hover { filter: var(--ui-hov-f); }
 #LojaWindow .lw-row.flash { animation: lw-flash .8s ease-out; }
-@keyframes lw-flash { from { background: var(--ui-field); } }
+@keyframes lw-flash { from { background: var(--ui-ac-soft); } }
 
 #LojaWindow .lw-icon {
 	width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: pointer;

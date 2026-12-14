@@ -853,7 +853,7 @@ const CSS = `
 .btn.red{background:color-mix(in srgb,var(--ui-bad) 16%,transparent);border-color:color-mix(in srgb,var(--ui-bad) 50%,transparent);color:var(--ui-bad)}
 .btn.confirm{background:color-mix(in srgb,var(--ui-bad) 85%,transparent);border-color:var(--bad);color:#fff}
 .pins{grid-area:pins;padding:12px 18px 14px;border-bottom:1px solid var(--line)}
-.sec{display:flex;align-items:center;gap:8px;margin-bottom:9px;color:var(--tx2);font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.sec{display:flex;align-items:center;gap:8px;margin-bottom:9px;color:var(--ui-sec-tx);font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
 .sec .n{color:var(--tx3);font-weight:500;letter-spacing:0;text-transform:none}
 .sec .grow{flex:1}
 .sec .lnk{color:var(--tx3);font-weight:500;letter-spacing:0;text-transform:none}
@@ -884,7 +884,7 @@ const CSS = `
 .tab{position:relative;display:flex;align-items:center;gap:7px;border:0;background:none;padding:9px 12px 11px;cursor:pointer;color:var(--tx2);border-radius:8px 8px 0 0;white-space:nowrap}
 .tab svg{width:16px;height:16px;opacity:.8;flex:none}
 .tab .c{font-size:calc(var(--ui-fs) - 2px);color:var(--tx3);background:var(--ui-tile);border-radius:10px;padding:1px 6px}
-.tab:hover{color:var(--tx);background:var(--ui-tile)}
+.tab:hover{color:var(--tx);background:var(--tile)}
 .tab.on{color:var(--tx)}
 .tab.on:hover { filter: var(--ui-hov-f); }
 .tab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--ac)}
@@ -951,7 +951,7 @@ const CSS = `
 .back:hover{background:var(--tile-h);color:var(--tx)}
 .back svg{width:14px;height:14px}
 .card{border:1px solid var(--line);border-radius:12px;background:var(--ui-card);margin-bottom:12px}
-.card h3{margin:0;padding:11px 14px 0;font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2)}
+.card h3{margin:0;padding:11px 14px 0;font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ui-sec-tx)}
 .row{display:flex;align-items:center;gap:16px;padding:11px 14px;border-top:1px solid var(--line)}
 .card h3+.row{border-top:0}
 .row .lab{flex:1;min-width:0}

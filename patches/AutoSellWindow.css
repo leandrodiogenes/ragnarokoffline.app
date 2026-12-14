@@ -10,7 +10,7 @@
 /* ---- Cabeçalho ---- */
 #AutoSellWindow .aw-head {
 	flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px;
-	background: var(--ui-tile); border: 1px solid var(--ui-line);
+	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line);
 }
 #AutoSellWindow .aw-switch { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: bold; color: var(--ui-tx); }
 #AutoSellWindow .aw-switch input { display: none; }
@@ -25,9 +25,9 @@
 #AutoSellWindow .aw-sources { flex: none; display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--ui-line); }
 #AutoSellWindow .aw-src {
 	padding: 6px 14px; border: 1px solid var(--ui-line); border-bottom: none; border-radius: 6px 6px 0 0;
-	background: var(--ui-tile); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer;
+	background: var(--ui-btn-bg); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1px) var(--ui-font); cursor: pointer;
 }
-#AutoSellWindow .aw-src:hover { background: var(--ui-field); }
+#AutoSellWindow .aw-src:hover { background: var(--ui-btn-bg-h); color: var(--ui-tx); }
 #AutoSellWindow .aw-src.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
 #AutoSellWindow .aw-src.on:hover { filter: var(--ui-hov-f); }
 #AutoSellWindow .aw-src em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 4px; }
@@ -49,15 +49,15 @@
 
 #AutoSellWindow .aw-batch {
 	flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px;
-	background: var(--ui-tile); border: 1px solid var(--ui-line-2);
+	background: var(--ui-card-bg, var(--ui-tile)); border: 1px solid var(--ui-line-2);
 }
 #AutoSellWindow .aw-selcount { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
 
 #AutoSellWindow .aw-btn{
 	height: 26px; padding: 0 10px; border-radius: var(--ui-r-md); cursor: pointer; white-space: nowrap;
-	border: 1px solid var(--ui-line-2); background: var(--ui-tile); color: var(--ui-gold); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font);
+	border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg); color: var(--ui-gold); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font);
 }
-#AutoSellWindow .aw-btn:hover:not(:disabled) { background: var(--ui-sel); }
+#AutoSellWindow .aw-btn:hover:not(:disabled) { background: var(--ui-btn-bg-h); border-color: var(--ui-ac-line); }
 #AutoSellWindow .aw-btn:disabled { opacity: .4; cursor: default; }
 #AutoSellWindow .aw-btn.gold { border-color: var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac); }
 #AutoSellWindow .aw-btn.gold:hover:not(:disabled) { filter: var(--ui-hov-f); background: var(--ui-ac); }
@@ -67,10 +67,10 @@
 
 /* ---- Lista ---- */
 #AutoSellWindow .aw-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px; }
-#AutoSellWindow .aw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); overflow: hidden; }
+#AutoSellWindow .aw-section { margin-top: 8px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-card-bg, var(--ui-tile)); overflow: hidden; }
 #AutoSellWindow .aw-section:first-child { margin-top: 0; }
 #AutoSellWindow .aw-shead {
-	display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--ui-field); border-bottom: 1px solid var(--ui-line);
+	display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--ui-well); border-bottom: 1px solid var(--ui-line);
 	color: var(--ui-tx); font-weight: bold;
 }
 #AutoSellWindow .aw-shead em { font-style: normal; font-size: calc(var(--ui-fs) - 2.5px); padding: 1px 6px; border-radius: 8px; background: var(--ui-panel); color: var(--ui-tx-2); }
@@ -80,7 +80,7 @@
 	padding: 6px 9px; border-top: 1px solid var(--ui-line);
 }
 #AutoSellWindow .aw-shead + .aw-row { border-top: none; }
-#AutoSellWindow .aw-row:hover { background: var(--ui-field); }
+#AutoSellWindow .aw-row:hover { background: var(--ui-sel); }
 #AutoSellWindow .aw-row.sub { padding-left: 28px; }
 #AutoSellWindow .aw-row.hasrule { box-shadow: inset 3px 0 0 var(--ui-ok); }
 #AutoSellWindow .aw-row.prot { box-shadow: inset 3px 0 0 var(--ui-tx-3); }

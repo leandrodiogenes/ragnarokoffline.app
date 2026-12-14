@@ -9,7 +9,7 @@
 #ConfigSalvasWindow button.main { border-color: var(--ui-ac); background: var(--ui-ac); color: var(--ui-on-ac); }
 #ConfigSalvasWindow button.main:hover { filter: var(--ui-hov-f); background: var(--ui-ac); }
 #ConfigSalvasWindow input[type=text]{ height: calc(var(--ui-h) - 6px); box-sizing: border-box; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md); background: var(--ui-panel); color: var(--ui-tx); font: inherit; user-select: text; }
-.cs-fresh { display: flex; align-items: center; gap: 10px; margin: 8px 10px 0; padding: 8px 10px; border: 1px solid var(--ui-ac-line); border-radius: 4px; background: var(--ui-bg); line-height: 1.45; }
+.cs-fresh { display: flex; align-items: center; gap: 10px; margin: 8px 10px 0; padding: 8px 10px; border: 1px solid var(--ui-ac-line); border-radius: 4px; background: var(--ui-card-bg, var(--ui-tile)); line-height: 1.45; }
 .cs-fresh span { flex: 1; }
 .cs-on { flex: 1; }
 .cs-off { display: flex; flex: 1; align-items: center; gap: 10px; margin: 24px 16px; line-height: 1.5; }
@@ -21,10 +21,11 @@
 .cs-auto { flex: 1; color: var(--ui-tx-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cs-head, .cs-row { display: grid; grid-template-columns: 1fr 92px 112px 124px; align-items: center; gap: 8px; }
 .cs-head { margin: 12px 10px 0; padding: 0 8px 4px; border-bottom: 1px solid var(--ui-line); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
-.cs-list { margin: 0 10px; max-height: 300px; min-height: 60px; overflow-y: auto; }
+.cs-list { margin: 0 10px; max-height: 300px; min-height: 60px; overflow-y: auto; background: var(--ui-card-bg, var(--ui-tile)); border-radius: 0 0 var(--ui-r-md) var(--ui-r-md); }
 .cs-row { padding: 6px 8px; border-bottom: 1px solid var(--ui-line); }
-.cs-row:hover { background: var(--ui-bg); }
-.cs-row.mine { background: var(--ui-bg); }
+.cs-row:hover { background: var(--ui-tile-h); }
+.cs-row.mine { background: var(--ui-sel); }
+.cs-row.mine:hover { background: var(--ui-sel); filter: var(--ui-hov-f); }
 .cs-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cs-row small { display: block; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cs-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

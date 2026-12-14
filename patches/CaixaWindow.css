@@ -6,8 +6,8 @@
 .cx-name { display: flex; gap: 4px; padding: 6px 8px 4px; }
 .cx-name-input{ flex: 1; min-width: 0; height: calc(var(--ui-h) - 6px); padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md); background: var(--ui-panel); color: var(--ui-tx); font: inherit; user-select: text; }
 .cx-name button, .cx-bar button, .cx-footer button, .cx-dialog button{ height: calc(var(--ui-h) - 6px); padding: 0 8px; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md);
-	background: var(--ui-bg); color: var(--ui-tx); font: inherit; cursor: pointer; }
-.cx-name button:hover, .cx-bar button:hover, .cx-footer button:hover, .cx-dialog button:hover { filter: var(--ui-hov-f); background: var(--ui-bg); }
+	background: var(--ui-btn-bg); color: var(--ui-tx); font: inherit; cursor: pointer; }
+.cx-name button:hover, .cx-bar button:hover, .cx-footer button:hover, .cx-dialog button:hover { filter: var(--ui-hov-f); background: var(--ui-btn-bg-h); }
 .cx-bar button:disabled { opacity: .5; cursor: default; }
 .cx-grid { display: grid; grid-template-columns: repeat(8, 40px); gap: 2px; justify-content: center; padding: 4px 8px; }
 .cx-cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--ui-line); border-radius: 4px; background: var(--ui-panel); box-sizing: border-box; }

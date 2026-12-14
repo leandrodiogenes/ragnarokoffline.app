@@ -8,13 +8,13 @@ const windowCss = `:host { width: 720px; height: 590px; --ui-mod: #7d8fb8; }
 #WarehouseManager { height: 100%; overflow: hidden; }
 #WarehouseManager .wm-content { flex: 1; min-height: 0; }
 #WarehouseManager .wm-content .wm { background: var(--ui-tile); color: var(--ui-tx); }
-#WarehouseManager .wm-content .wm .rows { background: var(--ui-tile); border-color: var(--ui-line); }
+#WarehouseManager .wm-content .wm .rows { background: var(--ui-card-bg, var(--ui-tile)); border-color: var(--ui-line); }
 #WarehouseManager .wm-content .wm label.row { border-color: var(--ui-line); }
 #WarehouseManager .wm-content .wm label.row:hover { background: var(--ui-sel); }
 #WarehouseManager .wm-content .wm label.row:has(input:checked) { background: var(--ui-sel); }
 #WarehouseManager .wm-content .wm button { background: var(--ui-btn-bg); color: var(--ui-tx); border-color: var(--ui-line-2); }
 #WarehouseManager .wm-content .wm button.primary { background: var(--ui-ac); color: var(--ui-on-ac); }
-#WarehouseManager .wm-content .wm input, #WarehouseManager .wm-content .wm select { background: var(--ui-tile); color: var(--ui-tx); border-color: var(--ui-line); }
+#WarehouseManager .wm-content .wm input, #WarehouseManager .wm-content .wm select { background: var(--ui-panel); color: var(--ui-tx); border-color: var(--ui-line); }
 #WarehouseManager .wm-content .wm .flag, #WarehouseManager .wm-content .wm small { color: var(--ui-tx-2); }
 #WarehouseManager .wm-content .wm .allow { color: var(--ui-ok); }
 #WarehouseManager .wm-content .wm .block { color: var(--ui-bad); }`;

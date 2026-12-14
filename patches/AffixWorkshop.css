@@ -16,6 +16,8 @@
 .aw-filter{color:var(--ui-tx);background:var(--ui-tile);border:1px solid var(--ui-line-2);border-radius:5px;padding:6px}
 .aw-body{height:560px;display:grid;grid-template-columns:375px minmax(0,1fr);gap:10px;padding:10px 12px}
 .aw-inventory,.aw-work{min-height:0;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}
+/* #625: a área de trabalho é a superfície clara (branca no claro); a lista de equipamentos fica no cinza com os itens brancos */
+.aw-work{background:var(--ui-card-bg, var(--ui-tile));box-shadow:var(--ui-shadow-sm)}
 .aw-inventory{display:flex;flex-direction:column}
 .aw-list-title{padding:9px 10px;border-bottom:1px solid var(--ui-line);color:var(--ui-gold);font-weight:bold}
 .aw-list-title small{float:right;color:var(--ui-tx-2);font-weight:normal}
@@ -142,7 +144,7 @@
 .aw-help-head strong{font: bold calc(var(--ui-fs) + 3px) var(--ui-font);color:var(--ui-gold)}.aw-help-head span{flex:1;color:var(--ui-tx-2)}
 .aw-help-close{border-radius:50%;width:26px;height:26px;padding:0;font:calc(var(--ui-fs) + 6px)/20px var(--ui-font)}
 .aw-help-content{flex:1;min-height:0;overflow-y:auto;padding:12px 18px;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:10px}
-.aw-help-content section{background:var(--ui-tile);border:1px solid var(--ui-line-2);border-radius:7px;padding:10px 12px}
+.aw-help-content section{background:var(--ui-card-bg, var(--ui-tile));border:1px solid var(--ui-line-2);border-radius:7px;padding:10px 12px}
 .aw-help-content h3{margin:0 0 7px;color:var(--ui-gold);font: bold calc(var(--ui-fs) + 1px) var(--ui-font)}
 .aw-help-content p{margin:5px 0 0;line-height:1.5}.aw-help-content ol{margin:5px 0 7px;padding-left:20px;line-height:1.5}
 .aw-help-content li{margin-bottom:3px}.aw-help-content b{color:var(--ui-gold)}
