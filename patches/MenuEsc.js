@@ -745,6 +745,7 @@ function onShow() {
 	visible = true;
 	try { collect(); } catch (error) { console.error('[MenuEsc] lista', error); }
 	view = 'grid'; // abre sempre na grade; a configuração do menu é só uma passagem
+	prefs.tab = 'all'; // abre sempre na aba Tudo (pedido do usuário, 14/12/2026); trocar de aba vale só até fechar
 	$('.q').value = '';
 	sel = 0;
 	hideCtx();

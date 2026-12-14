@@ -89,12 +89,11 @@ function	script	HW_Say	{
 	return;
 }
 
-// Dá <n> Halloween Coins a cada um da noite no mapa, seja quem for que matou
+// Dá <n> Halloween Coins ao dono da noite, seja quem for que matou
 function	script	HW_Coins	{
-	.@n = callfunc("HW_Members");
-	copyarray .@aid[0], $@HW_MA[0], .@n;
-	for (.@i = 0; .@i < .@n; .@i++)
-		getitem 6658, getarg(0), .@aid[.@i];
+	// Itens só para o dono da noite (pedido do usuário, 14/12/2026): com companions no grupo, cada membro
+	// recebia a mesma quantia e o líder juntava tudo (x5). Zeny e EXP do baú continuam para todos.
+	if ($@HW_CID && isloggedin($@HW_AID, $@HW_CID)) getitem 6658, getarg(0), $@HW_AID;
 	return;
 }
 
@@ -162,12 +161,12 @@ function	script	HW_Bowl	{
 	hideonnpc strnpcinfo(0);
 	.@r = rand(100);
 	if (.@r < 35) {
-		// doce: o grupo é abençoado e quem bateu ganha moedas
+		// doce: o grupo é abençoado e o dono da noite ganha moedas (itens só para ele)
 		$@HW_Bless = 1;
-		getitem 6658, 15;
+		callfunc "HW_Coins", 15;
 		.@kind = 0;
 	} else if (.@r < 55) {
-		// tesouro: moedas para todos, e quem bateu é curado
+		// tesouro: moedas para o dono da noite, e quem bateu é curado
 		callfunc "HW_Coins", 40;
 		percentheal 100, 100;
 		.@kind = 1;
@@ -714,11 +713,19 @@ function	script	HW_GiveRewards	{
 	else if ($@HW_Grade$ == "B") .@coins += 20;
 	// as seis crianças em casa: mais uma Halloween Box e 50 moedas
 	if ($@HW_Kids >= 6) { .@coins += 50; .@boxes++; }
+	setarray .@tickets[1], 333, 456, 666;
+	.@eggs = .@egg[.@t];
+	.@tk = .@tickets[.@t];
+	// itens só para o dono da noite; os outros membros recebem zeny e EXP (ver HW_Coins)
+	if (getcharid(0) != $@HW_CID) {
+		.@coins = 0; .@boxes = 0; .@eggs = 0; .@tk = 0;
+	}
 	// itens que faltam neste servidor ficam de fora
-	if (getitemname(6658) != "null") getitem 6658, .@coins;
+	if (.@coins && getitemname(6658) != "null") getitem 6658, .@coins;
 	else .@coins = 0;
-	if (getitemname(59920) != "null") getitem 59920, .@egg[.@t];	// Halloween Spooky Pack (item próprio, #621)
-	if (getitemname(22669) != "null") getitem 22669, .@boxes;
+	if (.@eggs && getitemname(59920) != "null") getitem 59920, .@eggs;	// Halloween Spooky Pack (item próprio, #621)
+	else .@eggs = 0;
+	if (.@boxes && getitemname(22669) != "null") getitem 22669, .@boxes;
 	else .@boxes = 0;
 	Zeny += .@zeny[.@t];
 	getexp .@bexp[.@t], .@jexp[.@t];
@@ -726,12 +733,11 @@ function	script	HW_GiveRewards	{
 	.@prev = HW_Best;
 	.@mine = 0;
 	if (!HW_Best || $@HW_Time < HW_Best) { HW_Best = $@HW_Time; .@mine = 1; }
-	setarray .@tickets[1], 333, 456, 666;
 	// resultado <lua> <seg> <quedas> <crianças> <tigelas> <nota> <recorde do servidor> <recorde pessoal>
 	//           <recorde pessoal anterior> <moedas> <tickets> <caixas> <ovos> <zeny> <exp base> <exp classe>
 	dispbottom "@@event halloween resultado " + .@t + " " + $@HW_Time + " " + $@HW_Deaths + " " + $@HW_Kids + " " + $@HW_Bowls + " "
-		+ $@HW_Grade$ + " " + $@HW_Record + " " + .@mine + " " + .@prev + " " + .@coins + " " + .@tickets[.@t] + " "
-		+ .@boxes + " " + .@egg[.@t] + " " + .@zeny[.@t] + " " + .@bexp[.@t] + " " + .@jexp[.@t];
+		+ $@HW_Grade$ + " " + $@HW_Record + " " + .@mine + " " + .@prev + " " + .@coins + " " + .@tk + " "
+		+ .@boxes + " " + .@eggs + " " + .@zeny[.@t] + " " + .@bexp[.@t] + " " + .@jexp[.@t];
 	return;
 }
 
@@ -963,15 +969,11 @@ OnLanternLit:
 OnFinalKill:
 	if (!$@HW_Active || $@HW_Stage != 12) end;
 	callfunc "HW_Coins", 15;
-	// Halloween Tickets para todos da noite no mapa (Blue / Blood / Eclipse),
+	// Halloween Tickets para o dono da noite (Blue / Blood / Eclipse; itens só para ele),
 	// trocados por Cash Points com o Halloween Exchanger
 	setarray .@tickets[1], 333, 456, 666;
-	if (getitemname(7941) != "null") {
-		.@n = callfunc("HW_Members");
-		copyarray .@aid[0], $@HW_MA[0], .@n;
-		for (.@i = 0; .@i < .@n; .@i++)
-			getitem 7941, .@tickets[$@HW_Tier], .@aid[.@i];
-	}
+	if (getitemname(7941) != "null" && isloggedin($@HW_AID, $@HW_CID))
+		getitem 7941, .@tickets[$@HW_Tier], $@HW_AID;
 	killmonster "hw_town", "All";
 	for (.@l = 0; .@l < 4; .@l++) hideonnpc "Jack-o'-Lantern#HWL" + .@l;
 	$@HW_FinalGID = 0;

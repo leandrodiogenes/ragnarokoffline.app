@@ -71,6 +71,22 @@ async function request(line) {
 	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
 	return text.slice(cut + 1);
 }
+// Depois de uma troca de mapa o pedido pode sair no meio do carregamento e a resposta se perde (o usuário
+// teleportou e voltou rápido: "Carregando..." e depois "no answer to @hwui"). Leituras (entrada, jakk) esperam o
+// mapa assentar e tentam de novo; ações (voar, comprar...) nunca repetem sozinhas.
+let readyAt = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const lost = error => /no answer|within \d+ ?ms|timeout/i.test(String(error?.message || error));
+async function read(line) {
+	for (let attempt = 0; ; attempt++) {
+		const wait = readyAt - Date.now();
+		if (wait > 0) await sleep(wait);
+		try { return await request(line); } catch (error) {
+			if (!lost(error) || attempt >= 2) throw error;
+			await sleep(2000);
+		}
+	}
+}
 /** Linha de estado (cabeçalho do halloween.txt). */
 function parseState(text) {
 	const f = String(text || '').trim().split(' ');
@@ -355,7 +371,7 @@ function drawRoteiro() {
 	const extra = card('Extras');
 	extra.append(el('p', '', 'Crianças perdidas: duas por horda, aos 30% e aos 70%. Ficam laranja no minimapa e somem em 4 minutos. Cada uma dá 10 moedas e abençoa o grupo; as seis dão mais uma Halloween Box no baú.'));
 	extra.append(el('p', '', 'Tigelas de doces: 8 nas portas da cidade, uma batida cada. Doce, tesouro, um Jack-o\'-Champion escondido ou uma abóbora-bomba.'));
-	extra.append(el('p', '', 'Jack-o\'-Champions: 2 de cada monstro por horda, coroados e com 6x a vida. Cada um conta 10 e dá 10 moedas a todos.'));
+	extra.append(el('p', '', 'Jack-o\'-Champions: 2 de cada monstro por horda, coroados e com 6x a vida. Cada um conta 10 e dá 10 moedas.'));
 	box.replaceChildren(panel, extra);
 	setMsg(s ? (isOwner() ? 'Você conduz a história.' : `${s.ownerName} conduz a história.`) : 'Nenhuma noite aberta agora.');
 }
@@ -401,7 +417,7 @@ async function jakkDo(line) {
 	busy = true;
 	msgErr = '';
 	try {
-		const text = await request(line);
+		const text = await (line === 'jakk' ? read(line) : request(line));
 		if (text.startsWith('{')) jakk = JSON.parse(text);
 	} catch (error) { msgErr = friendly(error); } finally { busy = false; if (win.__active && tab === 'jakk') draw(); }
 }
@@ -480,6 +496,7 @@ function drawFim(actsBox) {
 	const plain = (ic, n, label) => { const s = el('div', 'slot'), info = el('div'); s.append(el('span', 'ic', ic)); info.append(el('b', '', n), el('span', '', label)); s.append(info); loot.append(s); };
 	const names = [[6658, r.coins, 'Halloween Coin'], [7941, r.tickets, 'Halloween Ticket'], [22669, r.boxes, 'Halloween Box'], [59920, r.eggs, 'Halloween Spooky Pack']];
 	for (const [id, n, label] of names) if (n > 0) item(id, n).textContent = label;
+	if (!r.coins && !r.tickets && !r.boxes && !r.eggs) got.append(el('p', 'ui-muted', 'Os itens da noite (moedas, tickets, caixas, Spooky Packs) vão só para o líder do grupo.'));
 	plain('Z', fmt(r.zeny), 'Zeny');
 	plain('✦', short(r.bexp), 'Base EXP');
 	plain('✧', short(r.jexp), 'Job EXP');
@@ -501,7 +518,7 @@ async function refresh() {
 	if (busy) return;
 	busy = true;
 	try {
-		entrada = JSON.parse(await request('entrada'));
+		entrada = JSON.parse(await read('entrada'));
 		msgErr = '';
 		if (entrada.run) moon = entrada.run;
 		else if (!moon) moon = [3, 2, 1].find(t => (t === 1 || entrada.re) && entrada.lv >= LUAS[t].min) || 1;
@@ -512,6 +529,7 @@ function friendly(error) {
 	const text = String(error?.message || error);
 	if (/Pedido desconhecido|Chegue perto do Casper em Niflheim para voar\.$/.test(text))
 		return 'O servidor ainda está na versão anterior (feche e abra o app depois da noite). Por enquanto: @warp niflheim 185 188';
+	if (lost(error)) return 'O servidor não respondeu (talvez por causa da troca de mapa). Clique em Tentar de novo.';
 	return text;
 }
 async function voar() {
@@ -606,7 +624,13 @@ icon.init = function () {
 };
 /** A HUD é remontada a cada mapa: o rastreador some fora do hw_town e a janela que estava aberta volta. */
 icon.onAppend = function () {
+	// troca de mapa: os dados da janela são relidos depois que o personagem entra no mapa
+	readyAt = Date.now() + 2500;
+	entrada = null;
+	jakk = null;
+	msgErr = '';
 	if (keepOpen && !win.__active) win.append();
+	else if (win.__active) draw();
 	if (hereMap() !== MAP) { tracker.hide(); setMarks('hwev', []); }
 	else if (state && Date.now() - stateAt < 5000) { tracker.show(trackerModel(state)); marks(state); }
 };

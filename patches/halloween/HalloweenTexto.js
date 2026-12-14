@@ -133,7 +133,7 @@ export function falaVariavel(key, extra, ctx) {
 	if (key === 'criancasome') return [{ p: 'casper', where: 'criança perdida', text: 'Não... as sombras levaram o pequeno.', card: true }];
 	if (key === 'campeao') {
 		const n = +extra || 1;
-		return [{ p: 'casper', where: 'horda', text: n > 1 ? `${n} Jack-o'-Champions caíram! ${n * 10} moedas para todos!` : `Um Jack-o'-Champion caiu! ${n * 10} moedas para todos!`, card: true, secs: 4 }];
+		return [{ p: 'casper', where: 'horda', text: n > 1 ? `${n} Jack-o'-Champions caíram! +${n * 10} moedas!` : `Um Jack-o'-Champion caiu! +${n * 10} moedas!`, card: true, secs: 4 }];
 	}
 	if (key === 'lanterna') return [{ p: 'casper', where: 'portal do céu', text: `Uma lanterna está acesa! ${extra}/4!`, card: true, secs: 4 }];
 	if (key === 'restam') return [{ p: 'casper', where: 'portal', text: `Faltam ${extra} minuto${+extra === 1 ? '' : 's'} para o portal fechar!`, card: true }];
@@ -162,7 +162,7 @@ export function falaVariavel(key, extra, ctx) {
 /** As tigelas de doces: "doce <0-3> <quem>". */
 export const DOCES = [
 	n => `${n} bateu numa porta: DOCE! Um punhado de doces e 15 Halloween Coins, e o grupo foi abençoado.`,
-	n => `${n} achou uma tigela de tesouro de verdade! 40 Halloween Coins para todos!`,
+	n => `${n} achou uma tigela de tesouro de verdade! 40 Halloween Coins!`,
 	n => `${n} bateu numa porta: TRAVESSURA! Tinha um Jack-o'-Champion escondido nos doces...`,
 	n => `${n} bateu numa porta: TRAVESSURA! A abóbora explodiu na cara!`,
 ];
