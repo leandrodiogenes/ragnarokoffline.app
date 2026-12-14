@@ -116,7 +116,7 @@ $C [data-cl]:hover { background: var(--ui-btn-bg-h) !important; border-color: va
 $C [data-cl]:active { transform: translateY(1px); }
 $C [data-cl][data-cl-pri] { background: var(--ui-ac) !important; border-color: var(--ui-ac) !important; color: var(--ui-on-ac) !important; }
 $C [data-cl][data-cl-pri]::after { font-weight: 600; }
-$C [data-cl][data-cl-pri]:hover { filter: brightness(1.08); }
+$C [data-cl][data-cl-pri]:hover { filter: var(--ui-hov-f); }
 $C [data-cl][disabled], $C [data-cl].disabled { opacity: .45; cursor: default; }
 /* botão em bitmap que já traz o texto do jogo (Delete All, Claim All): fica o texto dele */
 $C [data-cl][data-cl-txt]::after { content: none; }

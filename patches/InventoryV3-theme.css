@@ -132,6 +132,7 @@
 
 /* ── Slots emoldurados (36px dentro da celula de 40px) ── */
 #InventoryV3 .content .item {
+	cursor: pointer; /* #581: o cursor do jogo vira a mão no slot (lê esta regra) */
 	width: 36px !important;
 	height: 36px !important;
 	margin: 2px !important;

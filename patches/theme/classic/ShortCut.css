@@ -15,6 +15,7 @@ $C #ShortCut {
 	font-family: var(--ui-font);
 }
 $C #ShortCut .row .container {
+	cursor: pointer; /* #581: o cursor do jogo vira a mão no slot (lê esta regra) */
 	position: relative; isolation: isolate;
 	margin: 6px 0 5px 10px !important; /* passo de 34px nos dois sentidos */
 }

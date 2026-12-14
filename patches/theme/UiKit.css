@@ -162,7 +162,7 @@
 .ui-btn:focus-visible, .ui-iconbtn:focus-visible { outline: 2px solid var(--ui-ac-line); outline-offset: 1px; }
 .ui-btn svg { width: 15px; height: 15px; }
 .ui-btn.pri, :where(.ui-scope) button:where(.pri) { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-weight: 600; }
-.ui-btn.pri:hover:enabled, :where(.ui-scope) button:where(.pri:hover:enabled) { background: var(--ui-ac); filter: brightness(1.08); }
+.ui-btn.pri:hover:enabled, :where(.ui-scope) button:where(.pri:hover:enabled) { background: var(--ui-ac); filter: var(--ui-hov-f); }
 .ui-btn.ok { background: var(--ui-ok); border-color: var(--ui-ok); color: #fff; font-weight: 600; }
 .ui-btn.danger { color: var(--ui-bad); border-color: color-mix(in srgb, var(--ui-bad) 45%, transparent); }
 .ui-btn.danger:hover:enabled { background: var(--ui-bad); border-color: var(--ui-bad); color: #fff; }
@@ -317,6 +317,8 @@
 .ui-tabs.vert > button { border-radius: var(--ui-r-md); height: var(--ui-h); justify-content: flex-start; margin: 0; border: 0; background: none; }
 .ui-tabs.vert > button:is(.on, .active, .selected) { background: var(--ui-ac-soft); color: var(--ui-ac); box-shadow: none; }
 .ui-tabs.vert > button:is(.on, .active, .selected)::after { display: none; }
+/* aba ligada também responde ao mouse (o fundo dela pesa mais que o :hover genérico da aba) */
+.ui-tabs > button:is(.on, .active, .selected):hover:enabled { filter: var(--ui-hov-f); }
 .ui-pages { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .ui-pages > button { min-width: calc(var(--ui-h) - 4px); height: calc(var(--ui-h) - 4px); min-height: 0; padding: 0 7px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-sm); background: var(--ui-tile); color: var(--ui-tx-2); cursor: pointer; font-variant-numeric: tabular-nums; }
 .ui-pages > button:hover:enabled { color: var(--ui-tx); border-color: var(--ui-line-2); }
@@ -404,7 +406,9 @@
 	cursor: pointer;
 }
 :host-context(html:not([data-ui-ident="none"])) .ui-hudbtn { border-color: var(--ui-mod, var(--ui-line-2)); box-shadow: var(--ui-shadow-sm), inset 0 -2px 0 color-mix(in srgb, var(--ui-mod, transparent) 55%, transparent); }
-.ui-hudbtn:hover { border-color: var(--ui-ac); filter: brightness(1.12); }
+.ui-hudbtn:hover { border-color: var(--ui-ac); filter: var(--ui-hov-f); box-shadow: var(--ui-shadow-sm), 0 0 0 2px var(--ui-ac-soft); }
+/* com a cor do módulo na borda (regra acima, mais pesada) o hover precisa repetir a borda; brightness(>1) não aparece no claro */
+:host-context(html:not([data-ui-ident="none"])) .ui-hudbtn:hover { border-color: var(--ui-ac); box-shadow: var(--ui-shadow-sm), inset 0 -2px 0 var(--ui-ac), 0 0 0 2px var(--ui-ac-soft); }
 .ui-hudbtn svg { color: var(--ui-tx); }
 /* tecla da janela no botão da HUD (HudButtonDock.paintKeys): canto de cima à esquerda; o de baixo à direita é do selo/estado */
 .ui-hudkey {

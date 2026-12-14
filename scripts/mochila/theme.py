@@ -13,6 +13,44 @@ from pathlib import Path
 import shutil
 from selo import add_after, add_before
 
+# #581: o cursor do jogo vira "mão" também no que a CSS da janela marca com cursor: pointer. Entra dentro do
+# _setupShadowCursorEvents do GUIComponent (antes de "let _hovering"); cache de 2 s das regras do shadow root.
+CURSOR_PTR = r"""		const _ptrRoot = container.getRootNode();
+		let _ptrSel = '', _ptrAt = 0;
+		const pointerSelector = () => {
+			const now = Date.now();
+			if (now - _ptrAt < 2000) return _ptrSel;
+			_ptrAt = now;
+			const out = [];
+			const ok = sel => { try { container.matches(sel); return true; } catch { return false; } };
+			const walk = rules => {
+				for (const r of rules) {
+					if (r.cssRules && !r.selectorText) { walk(r.cssRules); continue; }
+					if (!r.selectorText || r.style?.getPropertyValue('cursor') !== 'pointer') continue;
+					if (!r.selectorText.includes('::') && !r.selectorText.includes(':host') && ok(r.selectorText)) { out.push(r.selectorText); continue; }
+					for (const part of r.selectorText.split(',')) {
+						// pele clássica: ":host([data-classic]) #ShortCut .x" vale como "#ShortCut .x" (o host já está com a pele)
+						const p = part.replace(/:host(\([^()]*(\([^()]*\))?[^()]*\))?/g, '').trim();
+						if (p && !p.includes('::') && !/^[>+~]/.test(p) && ok(p)) out.push(p);
+					}
+				}
+			};
+			for (const sheet of [...(_ptrRoot.styleSheets || []), ...(_ptrRoot.adoptedStyleSheets || [])]) {
+				try { walk(sheet.cssRules); } catch { /* folha de outra origem */ }
+			}
+			_ptrSel = out.join(',');
+			return _ptrSel;
+		};
+		const clickableTarget = target => {
+			if (!target || !target.closest) return null;
+			const hit = target.closest(CLICKABLE_SELECTOR);
+			if (hit) return hit;
+			const sel = pointerSelector();
+			if (!sel) return null;
+			try { return target.closest(sel); } catch { return null; }
+		};
+"""
+
 # Épico 38: função que nomeia as abas da árvore de habilidades (posta antes do Component.addSkill).
 SKILL_TABS_FN = (
     "\t/** Épico 38: a aba N ganha o nome da classe mais alta da corrente que mora nela (Archer, Hunter...). */\n"
@@ -60,6 +98,16 @@ def apply(root: Path, rb: Path):
     s = add_after(s, "\t_Client = ClientMod.default;\n",
                   "\tUiTheme.watchClient(_Client); // épico 38: nome do arquivo de cada imagem do jogo (estado de caixinha, barra...)\n",
                   "UiTheme.watchClient(_Client)", path)
+    # Cursor "mão" (#581): além das tags clicáveis, vale o que a CSS da janela marca com cursor: pointer (linha de lista,
+    # cartão, slot de item). O jogo força cursor:none em tudo, então o cursor calculado não serve: lemos as regras.
+    s = add_before(s, "\t\tlet _hovering = false;\n\t\tlet _savedType = _Cursor?.ACTION?.DEFAULT ?? 0;\n", CURSOR_PTR,
+                   "const clickableTarget = ", path)
+    if "clickableTarget(target)" not in s:
+        for old, new in (("target.closest && target.closest(CLICKABLE_SELECTOR)", "clickableTarget(target)"),
+                         ("related && related.closest && related.closest(CLICKABLE_SELECTOR)", "related && clickableTarget(related)")):
+            if old not in s:
+                raise SystemExit(f'theme: cursor "mão" não achou {old!r} no GUIComponent.js')
+            s = s.replace(old, new)
     path.write_bytes(s.encode('utf-8'))
 
     # Habilidades (épico 38): cada aba da árvore guarda o nome da classe dela (data-cs-job), seguindo a corrente

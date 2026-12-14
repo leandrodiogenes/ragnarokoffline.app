@@ -214,6 +214,7 @@
 
 /* ── Slots emoldurados (36px dentro da celula de 40px) ── */
 #Storage .content .item {
+	cursor: pointer; /* #581: o cursor do jogo vira a mão no slot (lê esta regra) */
 	display: block !important;
 	position: relative !important;
 	width: 36px !important;
@@ -333,6 +334,8 @@
 	margin-bottom: 2px !important; border-radius: 6px !important; border: 1px solid transparent !important; user-select: none !important;
 }
 #Storage .sp-pg:hover { background: var(--ui-bg) !important; }
+/* #581: o cursor do jogo vira a mão nas páginas, no menu e nas cores (ele lê o cursor: pointer da CSS) */
+#Storage :is(.sp-pg, .sp-mi:not(.off), .sp-sw i, .sp-po) { cursor: pointer; }
 #Storage .sp-pg.on { background: var(--ui-panel) !important; border-color: var(--ui-line-2) !important; box-shadow: 0 1px 3px rgba(40, 50, 70, .12) !important; }
 #Storage .sp-pg.on:hover { filter: var(--ui-hov-f); }
 #Storage .sp-n {
