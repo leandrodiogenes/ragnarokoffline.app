@@ -39,6 +39,11 @@ bool treino_spawn(const mob_data& md);
 void treino_on_spawn(mob_data& md);
 /// Dummy com vida "Imortal": o golpe que mataria enche a vida de novo (status_damage).
 bool treino_immortal(const mob_data& md);
+/// Medidor de DPS (#603): ondas de vida ×N vencidas e o total, para o dummy com reserva de vida. false = sem reserva.
+bool treino_waves(const mob_data& md, int32& done, int32& total);
+/// Testar a rotação (#606): golpe e uso de skill do jogador, vindos do Medidor de DPS (dpsmeter.cpp).
+void treino_dps_hit(map_session_data& sd, const mob_data& md, uint16 skill_id, int64 dmg);
+void treino_dps_cast(map_session_data& sd, uint16 skill_id, int32 cost);
 /// Vida ×N acima de 2 bi: antes do golpe que zeraria a barra, enche a barra com a reserva (status_damage). Dano real.
 void treino_reserve(mob_data& md, int64 hit);
 /// Principal com "Escolta própria" desligada: mob_summonslave não invoca nada.

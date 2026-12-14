@@ -96,4 +96,16 @@
 .tr-msg.error{color:var(--ui-bad)}
 .tr-msg.good{color:var(--ui-ok)}
 .ui-dialog{z-index:110}
+.ui-dialog[hidden]{display:none!important}
+.ui-dialog .box.wide{width:600px;max-height:640px;overflow:auto}
+.tr-rot-in{padding:0 14px 4px;display:flex;flex-direction:column;gap:8px}
+.tr-rot-row{display:flex;align-items:center;gap:10px}
+.tr-rot-steps{display:flex;flex-direction:column;gap:4px}
+.tr-rot-steps label{display:flex;align-items:center;gap:8px}
+.tr-rot-rows{display:flex;flex-direction:column;gap:4px}
+.tr-rot-rows .r{display:grid;grid-template-columns:200px 1fr 90px;gap:8px;align-items:center;font-size:calc(var(--ui-fs) - 1px)}
+.tr-rot-rows .r .v{text-align:right;font-variant-numeric:tabular-nums}
+.tr-rot-res .ui-table{width:100%}
+.tr-rot-res .ui-table td,.tr-rot-res .ui-table th{white-space:nowrap}
+.tr-rot-res .ui-note{margin-top:8px}
 .ui-dialog p input{width:100%}

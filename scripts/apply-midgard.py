@@ -208,6 +208,17 @@ ACMD_FUNC(treinoui)
 }
 ''')
 
+# @dpsui: Medidor de DPS (épico 36, dpsmeter.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(dpsui)', 'ACMD_DEF(dpsui), // Midgard: Medidor de DPS')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_dpsui', '''
+/* @dpsui -- Medidor de DPS. Marker: atcommand_midgard_dpsui */
+#include "../map/midgard/dpsmeter.hpp"
+ACMD_FUNC(dpsui)
+{
+	return midgard::dps_ui(fd, sd, message);
+}
+''')
+
 # @atlasui e @ir: Atlas de mapas (épico 22, atlas.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(atlasui)', 'ACMD_DEF(atlasui), // Midgard: Atlas de mapas\nACMD_DEF(ir), // Midgard: teleporte pelo Atlas')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_atlas', '''
@@ -455,6 +466,7 @@ if 'midgard::atlas_map_loaded' not in text:
 
 # Observatório (F1): pontos de medição. Só contam; não mudam o resultado de nada.
 obs = '#include "midgard/observatory.hpp" // Midgard\n'
+dps_inc = '#include "midgard/dpsmeter.hpp" // Midgard: Medidor de DPS\n'
 zeny = 'void log_zeny( const map_session_data &target_sd, e_log_pick_type type, uint32 src_id, int32 amount )\n{\n'
 cash = 'void log_cash( const map_session_data* sd, e_log_pick_type type, e_log_cash_type cash_type, int32 amount ){\n\tnullpo_retv( sd );\n'
 pick = '\tlog_pick(sd->status.char_id, sd->m, type, amount, itm);\n'
@@ -494,6 +506,30 @@ for name, edits in {
         (obs, '#include "pc.hpp"\n', '#include "pc.hpp"\n' + obs),
         ('midgard::obs_exp(', exp, '\tmidgard::obs_exp(*sd, src, base_exp, job_exp); // Midgard\n' + exp),
         ('midgard::obs_death(', dead, dead + '\tmidgard::obs_death(*sd, src); // Midgard\n'),
+    ],
+    # Medidor de DPS (épico 36, #603/#605): o que só o servidor sabe do golpe (elemento, DEF, além da vida) e o SP/AP de cada uso.
+    'battle.cpp': [
+        (dps_inc, '#include "battle.hpp"\n', '#include "battle.hpp"\n' + dps_inc),
+        ('midgard::dps_scope midgard_dps(', 'struct Damage battle_calc_attack(int32 attack_type,block_list *bl,block_list *target,uint16 skill_id,uint16 skill_lv,int32 flag)\n{\n\tstruct Damage d;\n',
+         'struct Damage battle_calc_attack(int32 attack_type,block_list *bl,block_list *target,uint16 skill_id,uint16 skill_lv,int32 flag)\n{\n\tstruct Damage d;\n'
+         '\tmidgard::dps_scope midgard_dps(bl, target, skill_id); // Midgard: Medidor de DPS\n'),
+        ('midgard_dps.done(d);', '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n\n\treturn d;\n',
+         '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n\n\tmidgard_dps.done(d); // Midgard: Medidor de DPS\n\treturn d;\n'),
+        ('midgard::dps_def_scope midgard_def(', 'static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_list* target, uint16 skill_id, uint16 skill_lv )\n{\n',
+         'static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_list* target, uint16 skill_id, uint16 skill_lv )\n{\n'
+         '\tmidgard::dps_def_scope midgard_def(wd); // Midgard: Medidor de DPS, quanto a DEF cortou\n'),
+        ('midgard::dps_def_cut(', '\t\t\tad.damage = ad.damage * (1000 + mdef) / (1000 + mdef * 10) - mdef2;\n',
+         '\t\t\tconst int64 midgard_mdef_pre = ad.damage; // Midgard: Medidor de DPS\n'
+         '\t\t\tad.damage = ad.damage * (1000 + mdef) / (1000 + mdef * 10) - mdef2;\n'
+         '\t\t\tmidgard::dps_def_cut(midgard_mdef_pre - ad.damage); // Midgard: quanto a MDEF cortou\n'),
+        ('midgard::dps_attr(', '\tratio = elemental_attribute_db.getAttribute(def_lv, atk_elem, def_type);\n',
+         '\tratio = elemental_attribute_db.getAttribute(def_lv, atk_elem, def_type);\n\tmidgard::dps_attr(src, atk_elem, ratio); // Midgard: Medidor de DPS\n'),
+    ],
+    'skill.cpp': [
+        (dps_inc, '#include "skill.hpp"\n', '#include "skill.hpp"\n' + dps_inc),
+        ('midgard::dps_cast(', '\t\tif(require.hp || require.sp || require.ap)\n\t\t\tskill_consume_hpspap(sd, skill_id, require.hp, require.sp, require.ap);\n',
+         '\t\tmidgard::dps_cast(*sd, skill_id, require.sp, require.ap); // Midgard: Medidor de DPS, um uso e o SP/AP gasto\n'
+         '\t\tif(require.hp || require.sp || require.ap)\n\t\t\tskill_consume_hpspap(sd, skill_id, require.hp, require.sp, require.ap);\n'),
     ],
     'atcommand.cpp': [
         (obs, '#include "atcommand.hpp"\n', '#include "atcommand.hpp"\n' + obs),

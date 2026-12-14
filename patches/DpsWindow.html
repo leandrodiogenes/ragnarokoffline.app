@@ -1,0 +1,176 @@
+<div id="DpsWindow" class="ui-win">
+  <div class="dp-title ui-win-title"><span class="ui-title-text">Medidor de DPS</span>
+    <button class="dp-power ui-titlebtn" title="Desligar o Medidor (para de contar)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
+    <button class="dp-strip-btn ui-titlebtn" title="Faixa compacta na tela (liga/desliga)">▭</button>
+    <button class="dp-help ui-titlebtn" title="Como funciona">?</button>
+    <button class="dp-close ui-titlebtn ui-x" title="Fechar (Esc)">×</button></div>
+
+  <div class="dp-off ui-empty">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+    <b>Medidor desligado</b>
+    <span>Não conta golpes no jogo nem mede dano no servidor. As lutas guardadas no Histórico continuam lá.</span>
+    <span>"Medir DPS" e "Testar rotação" do Campo de Treino ligam ele de novo.</span>
+    <button class="ui-btn pri dp-on">Ligar o Medidor</button>
+  </div>
+
+  <div class="dp-top">
+    <div class="dp-big"><span class="k"><span>DPS agora</span><span class="ui-tag dp-state">Parado</span></span><span class="n dp-v-now">0</span></div>
+    <div class="dp-st"><span class="k">DPS da luta</span><span class="n dp-v-dps">0</span><span class="s">média desde o 1º golpe</span></div>
+    <div class="dp-st"><span class="k">Dano da luta</span><span class="n dp-v-dmg">0</span><span class="s dp-v-hits">0 golpes</span></div>
+    <div class="dp-st"><span class="k">Tempo</span><span class="n dp-v-time">0:00</span><span class="s dp-v-timehint">acaba 5 s sem golpe</span></div>
+    <div class="dp-st"><span class="k">Maior golpe</span><span class="n dp-v-max">0</span><span class="s dp-v-maxs">—</span></div>
+    <div class="dp-st"><span class="k">Crítico</span><span class="n dp-v-crit">0%</span><span class="s">dos seus golpes</span></div>
+    <div class="dp-st"><span class="k">Recebido</span><span class="n dp-v-recv">0</span><span class="s dp-v-heal">cura 0</span></div>
+  </div>
+
+  <div class="ui-tabs dp-tabs">
+    <button data-p="geral">Visão geral</button>
+    <button data-p="skills">Skills</button>
+    <button data-p="part">Participantes</button>
+    <button data-p="alvos">Alvos</button>
+    <button data-p="recv">Recebido e cura</button>
+    <button data-p="hist">Histórico <span class="c dp-n-hist">0</span></button>
+    <button data-p="srv">Detalhes do servidor</button>
+  </div>
+
+  <div class="dp-body">
+    <div class="dp-pane" data-p="geral">
+      <div class="dp-grid2">
+        <div>
+          <div class="dp-card">
+            <h4>DPS a cada segundo <span class="grow"></span>
+              <span class="ui-seg dp-chartmode"><button class="on" data-m="all">Grupo e você</button><button data-m="me">Só você</button></span></h4>
+            <div class="dp-chart"><svg class="dp-chart-svg" viewBox="0 0 640 210" preserveAspectRatio="none"></svg><div class="dp-chart-tip"></div></div>
+            <div class="dp-legend dp-chart-legend"></div>
+          </div>
+          <div class="dp-card">
+            <h4>Participantes <span class="grow"></span><span class="dp-note">clique para ver as skills de cada um</span></h4>
+            <div class="dp-bars dp-ov-part"></div>
+          </div>
+        </div>
+        <div>
+          <div class="dp-card">
+            <h4>Suas skills nesta luta</h4>
+            <div class="dp-bars dp-ov-skills"></div>
+            <div class="dp-mini dp-ov-basic"></div>
+          </div>
+          <div class="dp-card">
+            <h4>Alvo principal</h4>
+            <div class="dp-ov-target"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dp-pane" data-p="skills">
+      <div class="dp-filters">
+        <span class="ui-seg dp-skwho"></span>
+        <span class="grow"></span>
+        <span class="ui-seg dp-skscope"><button class="on" data-s="fight">Esta luta</button><button data-s="total">Desde o Reset</button></span>
+      </div>
+      <div class="dp-card dp-basic"></div>
+      <div class="ui-panel"><table class="ui-table"><thead><tr><th>Skill</th><th class="r">Dano</th><th class="r">% do dano</th><th class="r">Golpes</th><th class="r">Média</th><th class="r">Maior</th><th class="r">Crít.</th><th class="r">DPS</th><th class="r">SP por uso</th><th class="r">Dano por SP</th></tr></thead><tbody class="dp-sk-body"></tbody></table></div>
+      <p class="dp-note">Golpes por segundo é a velocidade de ataque real, medida (já com ASPD, buffs e o tempo andando até o alvo). Golpe duplo vem de Double Attack, Triple Attack e afins; a mão esquerda conta junto para quem usa duas armas. SP por uso e Dano por SP vêm do servidor (o SP gasto de verdade em cada uso).</p>
+    </div>
+
+    <div class="dp-pane" data-p="part">
+      <div class="ui-panel"><table class="ui-table"><thead><tr><th>Quem</th><th class="r">Fatia</th><th class="r">Dano</th><th class="r">DPS</th><th class="r">Golpes</th><th class="r">Maior golpe</th><th class="r">Básico/s</th><th class="r">Média do básico</th><th>Skill que mais rendeu</th></tr></thead><tbody class="dp-pt-body"></tbody></table></div>
+      <p class="dp-note">Conta você, seus companheiros do grupo (IA incluída), homúnculo, mercenário e os pets dos companheiros. Outros jogadores e monstros nunca entram. Clique numa linha para ver as skills dela.</p>
+    </div>
+
+    <div class="dp-pane" data-p="alvos">
+      <div class="ui-panel"><table class="ui-table"><thead><tr><th>Monstro</th><th class="r">Dano</th><th class="r">Golpes</th><th class="r">DPS nele</th><th class="r">Abates</th><th class="r">Tempo para matar</th><th class="r">Vida</th></tr></thead><tbody class="dp-tg-body"></tbody></table></div>
+      <p class="dp-note">Tempo para matar é a média do primeiro golpe até a morte de cada um. A vida aparece quando o jogo mostra a barra do monstro.</p>
+    </div>
+
+    <div class="dp-pane" data-p="recv">
+      <div class="dp-stats4">
+        <div class="dp-st"><span class="k">Dano recebido</span><span class="n dp-r-tot">0</span><span class="s dp-r-dtps">0 por segundo</span></div>
+        <div class="dp-st"><span class="k">Maior golpe levado</span><span class="n dp-r-max">0</span><span class="s dp-r-maxs">—</span></div>
+        <div class="dp-st"><span class="k">Esquivas e bloqueios</span><span class="n dp-r-miss">0%</span><span class="s dp-r-misss">0 de 0</span></div>
+        <div class="dp-st"><span class="k">Cura recebida</span><span class="n dp-h-tot">0</span><span class="s dp-h-hps">0 por segundo</span></div>
+      </div>
+      <div class="dp-grid2 even">
+        <div class="dp-card"><h4>Quem bateu em você</h4><table class="ui-table"><thead><tr><th>Fonte</th><th class="r">Dano</th><th class="r">Golpes</th><th class="r">Maior</th></tr></thead><tbody class="dp-r-body"></tbody></table></div>
+        <div class="dp-card"><h4>De onde veio a cura</h4><table class="ui-table"><thead><tr><th>Fonte</th><th class="r">Cura</th><th class="r">Vezes</th><th class="r">%</th></tr></thead><tbody class="dp-h-body"></tbody></table></div>
+      </div>
+      <p class="dp-note">Bom para testar sobrevivência com o dummy revidando no Campo de Treino. Mortes na luta: <b class="dp-r-deaths">0</b>.</p>
+    </div>
+
+    <div class="dp-pane" data-p="hist">
+      <div class="dp-filters"><span class="dp-note">Últimas 20 lutas deste personagem. Clique no nome para renomear. Marque duas para comparar.</span><span class="grow"></span>
+        <span class="ui-seg dp-hfilter"><button class="on" data-f="all">Todas</button><button data-f="test">Só testes</button></span></div>
+      <div class="ui-panel dp-hlist-wrap"><div class="ui-list dp-hist"></div></div>
+      <div class="dp-card dp-cmp-card"><h4>Comparação</h4><div class="dp-cmp"></div></div>
+    </div>
+
+    <div class="dp-pane" data-p="srv">
+      <div class="ui-note info dp-srv-note"><span>O client só recebe o número final de cada golpe. Estes números vêm do servidor e mostram o que aconteceu no caminho.</span></div>
+      <div class="dp-srvsum"></div>
+      <div class="ui-panel"><table class="ui-table"><thead><tr><th>Skill</th><th>Elemento</th><th class="r">× elemento</th><th class="r">Cortado pela DEF/MDEF</th><th class="r">Erros</th><th class="r">Dano além da vida</th><th class="r">Antes da defesa</th></tr></thead><tbody class="dp-srv-body"></tbody></table></div>
+      <p class="dp-note">Dano além da vida é o que passou do HP que restava no monstro (o golpe final em monstro quase morto). No dummy com vida ×N fica 0.</p>
+    </div>
+  </div>
+
+  <div class="ui-win-foot">
+    <button class="ui-btn dp-reset">Reset</button>
+    <button class="ui-btn dp-test">Teste cronometrado</button>
+    <button class="ui-btn dp-chat">Mandar no chat</button>
+    <span class="grow"></span>
+    <span class="dp-note dp-foot">Luta acaba sozinha 5 s depois do último golpe e vai para o Histórico</span>
+  </div>
+
+  <div class="ui-dialog dp-dlg-test" hidden><div class="box">
+    <h3>Teste cronometrado</h3>
+    <p>O tempo começa no seu primeiro golpe e para sozinho no fim. O resultado vai para o Histórico marcado como teste.</p>
+    <div class="dp-dlg-in">
+      <span class="ui-seg dp-testdur"><button data-d="30" class="on">30 s</button><button data-d="60">1 min</button><button data-d="180">3 min</button></span>
+      <label class="ui-switch"><input type="checkbox" class="dp-testsolo"><i></i>Só o meu dano (ignora companheiros)</label>
+      <div class="dp-dummy dp-test-dummy" hidden></div>
+    </div>
+    <div class="acts"><button class="ui-btn ghost dp-x">Cancelar</button><button class="ui-btn pri dp-arm">Armar teste</button></div>
+  </div></div>
+
+  <div class="ui-dialog dp-dlg-res" hidden><div class="box wide">
+    <h3>Resultado do teste <span class="ui-tag info dp-res-dur">30 s</span></h3>
+    <div class="dp-dlg-in">
+      <div class="dp-dummy dp-res-dummy" hidden></div>
+      <div class="dp-res">
+        <div class="dp-st"><span class="k">DPS</span><span class="n dp-res-dps">0</span><span class="s dp-res-cmp">—</span></div>
+        <div class="dp-st"><span class="k">Dano total</span><span class="n dp-res-dmg">0</span><span class="s dp-res-hits">0 golpes</span></div>
+      </div>
+      <div class="dp-bars dp-res-skills"></div>
+      <div class="dp-mini dp-res-basic"></div>
+      <div class="dp-res-cost"></div>
+      <details class="dp-eqbox"><summary>Equipamento neste teste (fica guardado no Histórico)</summary><div class="dp-res-eq"></div></details>
+    </div>
+    <div class="acts"><button class="ui-btn ghost dp-x">Fechar</button><button class="ui-btn dp-chat">Mandar no chat</button><button class="ui-btn pri dp-gohist">Ver no Histórico</button></div>
+  </div></div>
+
+  <div class="ui-dialog dp-dlg-chat" hidden><div class="box">
+    <h3>Mandar resumo no chat</h3>
+    <div class="dp-dlg-in">
+      <div class="dp-filters"><span class="ui-seg dp-chatch"><button class="on" data-c="party">Grupo</button><button data-c="guild">Guilda</button><button data-c="local">Local</button></span>
+        <span class="ui-seg dp-chatlen"><button class="on" data-l="short">Curto</button><button data-l="long">Com skills</button></span></div>
+      <div class="dp-chatmsg"></div>
+      <p class="dp-note">Cada linha cabe no chat (até 254 caracteres). A versão com skills vai em mais de uma linha.</p>
+    </div>
+    <div class="acts"><button class="ui-btn ghost dp-x">Cancelar</button><button class="ui-btn pri dp-send">Enviar</button></div>
+  </div></div>
+
+  <div class="ui-dialog dp-dlg-help" hidden><div class="box wide">
+    <h3>Como funciona</h3>
+    <p>A luta começa no seu primeiro golpe e acaba sozinha depois de alguns segundos sem golpe; ela vai para o Histórico. O número grande é o DPS dos últimos 3 segundos; o "DPS da luta" é a média desde o primeiro golpe.</p>
+    <p>Conta você e o seu lado (companheiros do grupo, homúnculo, mercenário, pets dos companheiros). Os números vêm dos golpes que o jogo já mostra na tela: medir não deixa o jogo mais pesado. Para parar de vez, use o botão de desligar no título da janela. SP por uso, Dano por SP e a aba Detalhes do servidor chegam do servidor uma vez por segundo, só com esta janela aberta.</p>
+    <div class="dp-dlg-in">
+      <label class="ui-switch"><input type="checkbox" class="dp-opt-party"><i></i>Contar o dano dos companheiros</label>
+      <div class="dp-filters"><span class="dp-note">Luta acaba depois de</span><span class="ui-seg dp-opt-idle"><button data-i="3">3 s</button><button data-i="5">5 s</button><button data-i="10">10 s</button></span><span class="dp-note">sem golpe</span></div>
+      <div class="dp-filters"><span class="dp-note">Atalho para abrir</span><button class="ui-btn sm dp-key"></button><button class="ui-btn sm ghost dp-key-clear" title="Sem atalho">×</button></div>
+    </div>
+    <div class="acts"><button class="ui-btn pri dp-x">Fechar</button></div>
+  </div></div>
+
+  <div class="dp-rs" data-d="e" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
+  <div class="dp-rs" data-d="s" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
+  <div class="dp-rs" data-d="se" title="Arraste para redimensionar (clique duplo: tamanho padrão)"></div>
+</div>

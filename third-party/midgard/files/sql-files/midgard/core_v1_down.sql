@@ -26,4 +26,5 @@ DROP TABLE IF EXISTS `midgard_item_kafra`;
 DROP TABLE IF EXISTS `midgard_atlas_note`;
 DROP TABLE IF EXISTS `midgard_atlas_fav`;
 DROP TABLE IF EXISTS `midgard_atlas_group`;
+DROP TABLE IF EXISTS `midgard_dps_measure`;
 DROP TABLE IF EXISTS `midgard_atlas_recent`;

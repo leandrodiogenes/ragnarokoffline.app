@@ -43,6 +43,8 @@ const BotWindow = new GUIComponent('BotWindow', css);
 BotWindow.render = () => html;
 
 const prefs = Preferences.get('BotWindow', { x: 220, y: 70, tab: 'cacada' }, 1.0);
+/** #605: Sugerir pela fórmula ('f') ou pelo dano medido do Medidor de DPS ('m'). */
+const sugPrefs = Preferences.get('BotSugerir', { by: 'm' }, 1.0);
 
 // Abas que ainda não existem: em que fase chegam e o que vão ter.
 const SOON = {
@@ -603,7 +605,7 @@ async function suggest(part) {
 	if (!draft) return;
 	try {
 		message('Montando a sugestão para a sua classe...');
-		const r = await request('sugerir');
+		const r = await request(sugPrefs.by === 'm' ? 'sugerir m' : 'sugerir');
 		if (r.kind !== 'ok' || !r.data) throw new Error(r.text || 'Sem resposta.');
 		const d = r.data;
 		if (part !== 'sup') {
@@ -615,7 +617,11 @@ async function suggest(part) {
 		draw();
 		const perig = (d.perig || []).map(skillName);
 		const where = part === 'sup' ? 'Suporte' : part === 'atk' ? 'Ataque' : 'Ataque e Suporte';
-		message(`Sugestão montada (${where}). Confira e clique em Salvar.`
+		const med = d.med?.sk || [], got = med.filter(x => x[1] > 0), races = ['Amorfo', 'Morto-vivo', 'Bruto', 'Planta', 'Inseto', 'Peixe', 'Demônio', 'Humanoide', 'Anjo', 'Dragão'];
+		const medText = !d.med ? '' : !med.length ? ' Sem alvo medido ainda: ordem pela fórmula.' : got.length
+			? ` Ordem pelo dano medido contra ${races[d.med.race] || '?'} · ${['Pequeno', 'Médio', 'Grande'][d.med.size] || '?'} (${got.length} de ${med.length} skills medidas).`
+			: ' Nenhuma skill com 5 usos medidos contra esse tipo: ordem pela fórmula.';
+		message(`Sugestão montada (${where}).${medText} Confira e clique em Salvar.`
 			+ (perig.length ? ` Perigosas que ficaram de fora: ${perig.slice(0, 4).join(', ')}${perig.length > 4 ? '...' : ''}.` : ''), 'ok');
 	} catch (e) {
 		message(`Não foi possível sugerir: ${e.message}`, 'error');
@@ -1842,6 +1848,9 @@ BotWindow.init = function () {
 	}, true);
 	// Classes (#480, #485, #486, #488, #489)
 	root().querySelectorAll('.bw-sug').forEach(b => b.addEventListener('click', () => suggest(b.dataset.sug)));
+	const sugBy = () => root().querySelectorAll('.bw-sugby button').forEach(b => b.classList.toggle('on', b.dataset.b === sugPrefs.by));
+	root().querySelectorAll('.bw-sugby button').forEach(b => b.addEventListener('click', () => { sugPrefs.by = b.dataset.b; sugPrefs.save(); sugBy(); }));
+	sugBy();
 	$('.bw-cls-later').addEventListener('click', () => {
 		draft.sugcls = Number(server?.cls?.id || 0);
 		drawAtk();

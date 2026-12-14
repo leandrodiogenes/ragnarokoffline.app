@@ -376,6 +376,10 @@ export function init() {
     // rather than editing Entity.js. The client handles the packet either way.
     const actPackets = new Set([PACKET.ZC.NOTIFY_ACT, PACKET.ZC.NOTIFY_ACT2, PACKET.ZC.NOTIFY_ACT3].filter(Boolean));
     const skillPackets = new Set([PACKET.ZC.NOTIFY_SKILL, PACKET.ZC.NOTIFY_SKILL2, PACKET.ZC.NOTIFY_SKILL_POSITION].filter(Boolean));
+    // Medidor de DPS: cura por skill (USE_SKILL: o nível é a cura), recuperação de HP e quem morreu (NOTIFY_VANISH tipo 1).
+    const healPackets = new Set([PACKET.ZC.USE_SKILL, PACKET.ZC.USE_SKILL2, PACKET.ZC.RECOVERY, PACKET.ZC.RECOVERY2, PACKET.ZC.NOTIFY_VANISH].filter(Boolean));
+    // Ações do NOTIFY_ACT que o Medidor lê: as de dano (0 normal, 4 aguentou, 8 duplo, 9, 10 crítico, 11 esquiva da sorte, 13).
+    const DPS_ACTIONS = new Set([0, 4, 8, 9, 10, 11, 13]);
     // Who the player's party is, from the same packets PartyFriends reads (its
     // own list is private): the full list, a join, a leave. A player's AID is
     // its entity GID, so the damage packets' source can be looked up here.
@@ -406,11 +410,38 @@ export function init() {
                 return handle.apply(this, arguments);
             };
         }
+        // Medidor de DPS nativo (épico 36, #598/#599): cura, recuperação e mortes, além dos golpes abaixo. Só repassa o
+        // que o client já recebeu; o Medidor soma (globalThis.__dpsFeed, posto pelo DpsMeter.js).
+        if (packet && healPackets.has(packet) && typeof callback === 'function') {
+            const handle = callback, kind = packet === PACKET.ZC.NOTIFY_VANISH ? 'vanish' : packet === PACKET.ZC.RECOVERY || packet === PACKET.ZC.RECOVERY2 ? 'recovery' : 'useskill';
+            callback = function (pkt) {
+                try {
+                    const feed = globalThis.__dpsFeed;
+                    if (feed) {
+                        if (kind === 'vanish') feed({ kind, gid: pkt.GID, type: pkt.type });
+                        else if (kind === 'recovery') feed({ kind, varID: pkt.varID, amount: pkt.amount });
+                        else feed({ kind, skill: pkt.SKID, amount: pkt.level, source: pkt.srcAID, target: pkt.targetAID, by: sourceKind(pkt.srcAID),
+                            name: String(EntityManager.get(pkt.srcAID)?.display?.name || '') });
+                    }
+                } catch { /* a hook must never break the packet handler */ }
+                return handle.apply(this, arguments);
+            };
+        }
         const skill = skillPackets.has(packet);
         if ((skill || actPackets.has(packet)) && typeof callback === 'function') {
             const handle = callback;
             callback = function (pkt) {
                 try {
+                    const feed = globalThis.__dpsFeed;
+                    if (feed && (skill || DPS_ACTIONS.has(pkt.action))) {
+                        const source = skill ? pkt.AID : pkt.GID, target = skill ? pkt.targetID : pkt.targetGID;
+                        const src = EntityManager.get(source), dst = EntityManager.get(target);
+                        feed({ kind: 'hit', source, target, skill: skill ? pkt.SKID : 0, action: pkt.action, count: pkt.count || 1,
+                            damage: Number.isFinite(pkt.damage) && pkt.damage > 0 ? pkt.damage : 0,
+                            left: !skill && Number.isFinite(pkt.leftDamage) && pkt.leftDamage > 0 ? pkt.leftDamage : 0,
+                            by: sourceKind(source), name: String(src?.display?.name || ''), targetBy: sourceKind(target),
+                            targetName: String(dst?.display?.name || ''), targetJob: dst?.job ?? 0, targetType: dst?.objecttype ?? -1 });
+                    }
                     const amount = hitDamage(pkt, { skill });
                     if (amount > 0) {
                         const source = skill ? pkt.AID : pkt.GID;

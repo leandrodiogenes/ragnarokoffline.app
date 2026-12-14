@@ -15,6 +15,7 @@
 #include "midgard.hpp"
 #include "bossnia.hpp"
 #include "treino.hpp"
+#include "dpsmeter.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -470,6 +471,19 @@ const std::vector<s_step>& core_steps() {
 			"ALTER TABLE `midgard_atlas_recent` ADD COLUMN `src` tinyint unsigned NOT NULL DEFAULT '0' AFTER `char_id`,"
 			" DROP PRIMARY KEY, ADD PRIMARY KEY (`char_id`, `src`, `map`)",
 		} },
+		// Medidor de DPS (#605): dano real por uso de cada skill por tipo de monstro, para o Sugerir do Auto Caça.
+		{ 25, "Medidor de DPS: medida por skill", {
+			"CREATE TABLE IF NOT EXISTS `midgard_dps_measure` ("
+			" `char_id` int unsigned NOT NULL,"
+			" `skill_id` smallint unsigned NOT NULL,"
+			" `race` tinyint unsigned NOT NULL,"
+			" `size` tinyint unsigned NOT NULL,"
+			" `uses` int unsigned NOT NULL DEFAULT '0',"
+			" `dmg` bigint unsigned NOT NULL DEFAULT '0',"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`char_id`, `skill_id`, `race`, `size`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii",
+		} },
 	};
 	return steps;
 }
@@ -798,6 +812,7 @@ void init() {
 	album_init();
 	bossnia_init();
 	treino_init();
+	dpsmeter_init();
 	item_guard_init();
 	if (!g_timer) {
 		add_timer_func_list(flush_timer, "midgard_flush_timer");
@@ -832,6 +847,7 @@ void final() {
 	album_final();
 	bossnia_final();
 	treino_final();
+	dpsmeter_final();
 	caixa_final();
 	item_guard_final();
 	g_queue.clear();
@@ -1019,7 +1035,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

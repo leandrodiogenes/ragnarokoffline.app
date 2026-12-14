@@ -63,6 +63,7 @@
 #include "../mapreg.hpp"
 #include "../midgard/bestiary.hpp"
 #include "../midgard/chefes.hpp"
+#include "../midgard/dpsmeter.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -4993,7 +4994,9 @@ int64 skill_power(map_session_data* sd, uint16 id, uint16 lv) {
 	return static_cast<int64>(std::max(ratio, 0)) * (hits > 1 ? hits : 1);
 }
 
-std::string suggest_json(map_session_data* sd) {
+/// measured (#605, Medidor de DPS): ordena o dano pelo dano real medido por uso contra o tipo do último alvo (raça e tamanho).
+/// Skill sem medida suficiente (menos de 5 usos) fica na fórmula, convertida para dano pela razão das que têm as duas.
+std::string suggest_json(map_session_data* sd, bool measured) {
 	struct C { uint16 id; uint16 lv; int32 kind; uint32 roles; int32 sp; int64 pow; };
 	std::vector<C> combos, debuffs, single, area, amp, heal;
 	std::vector<uint16> risky;
@@ -5034,6 +5037,29 @@ std::string suggest_json(map_session_data* sd) {
 	}
 	auto by_sp = [](const C& a, const C& b) { return a.sp > b.sp; };
 	std::sort(debuffs.begin(), debuffs.end(), by_sp);
+	std::string med;
+	int32 mrace = 0, msize = 0;
+	if (measured && midgard::dps_last_target(sd->status.char_id, mrace, msize)) {
+		int64 sum_m = 0, sum_f = 0;
+		std::unordered_map<uint16, int64> got;
+		for (std::vector<C>* v : { &single, &area })
+			for (const C& c : *v) {
+				int32 uses = 0;
+				const int64 m = midgard::dps_measured(sd->status.char_id, c.id, mrace, msize, &uses);
+				med += (med.empty() ? "" : ",") + std::string("[") + std::to_string(c.id) + "," + std::to_string(m) + "," + std::to_string(uses) + "]";
+				if (m > 0 && c.pow > 0) {
+					got[c.id] = m;
+					sum_m += m;
+					sum_f += c.pow;
+				}
+			}
+		if (!got.empty() && sum_f > 0)
+			for (std::vector<C>* v : { &single, &area })
+				for (C& c : *v) {
+					const auto it = got.find(c.id);
+					c.pow = it != got.end() ? it->second : c.pow * sum_m / sum_f;
+				}
+	}
 	// Dano: ordem pelo poder (formula real), empate pelo SP. Area forte entra no rodizio principal mesmo com 1 monstro
 	// (Gale Storm, Arrow Storm...); area fraca fica para 2 ou mais. Habilidade com menos de 1/10 do poder da melhor
 	// fica fora (Phantasmic Arrow ao lado de Crescive Bolt).
@@ -5143,7 +5169,8 @@ std::string suggest_json(map_session_data* sd) {
 	for (uint16 id : risky)
 		rk += (rk.empty() ? "" : ",") + std::to_string(id);
 	return "{\"modo\":" + std::to_string(modo) + ",\"sk\":[" + skills_text(sk, ',', true) + "],\"sup\":[" + sups_text(sups, ',', true)
-		+ "],\"perig\":[" + rk + "],\"cls\":" + std::to_string(sd->status.class_) + "}";
+		+ "],\"perig\":[" + rk + "],\"cls\":" + std::to_string(sd->status.class_)
+		+ (measured ? ",\"med\":{\"race\":" + std::to_string(mrace) + ",\"size\":" + std::to_string(msize) + ",\"sk\":[" + med + "]}" : std::string()) + "}";
 }
 
 std::string state_json(map_session_data* sd) {
@@ -6843,7 +6870,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		cmd_cacar(sd, nullptr);
 		ui_reply(sd, req, "ok|" + state_json(sd));
 	} else if (strcmp(verb, "sugerir") == 0) {  // #480: "Sugerir pela classe" (nao salva)
-		ui_reply(sd, req, "ok|" + suggest_json(sd));
+		ui_reply(sd, req, "ok|" + suggest_json(sd, rest != nullptr && rest[0] == 'm'));
 	} else if (strcmp(verb, "mvph") == 0) {
 		ui_reply(sd, req, mvph_reply(sd));
 	} else if (strcmp(verb, "mvph-set") == 0) {
@@ -7011,6 +7038,53 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		ui_reply(sd, req, std::string("erro|verbo desconhecido: ") + verb);
 	}
 	return 0;
+}
+
+bool autocaca_test_begin(map_session_data* sd, int32 mob_id, const std::vector<uint16>& skills, bool full) {
+	if (sd == nullptr || pc_isdead(sd))
+		return false;
+	const autocaca::NavGrid* g = autocaca::nav_grid(sd->m);
+	if (g == nullptr)
+		return false;
+	autocaca::Bot& b = autocaca::start(sd, autocaca::Mode::Hunt);
+	autocaca::load_cfg(sd, b);
+	autocaca::explore_init(b, *g);
+	b.want = { mob_id };
+	b.ignore.clear();
+	b.hunt_mvp = true;   // o dummy pode ser MVP
+	b.defend = false;
+	if (!full) {
+		b.skills.clear();
+		for (uint16 id : skills) {
+			autocaca::SkillSlot s;
+			s.id = id;
+			b.skills.push_back(s);
+		}
+		b.atk_mode = skills.empty() ? 0 : 2;   // so a skill da etapa (ou so o basico)
+		b.rot = 0;
+	}
+	autocaca::push_status(sd);
+	return true;
+}
+
+std::vector<uint16> autocaca_rotation(map_session_data* sd) {
+	std::vector<uint16> out;
+	if (sd == nullptr)
+		return out;
+	autocaca::Bot b;
+	autocaca::load_cfg(sd, b);
+	for (const autocaca::SkillSlot& s : b.skills)
+		if (s.on && s.id != 0 && std::find(out.begin(), out.end(), s.id) == out.end())
+			out.push_back(s.id);
+	return out;
+}
+
+void autocaca_test_end(map_session_data* sd) {
+	if (sd == nullptr)
+		return;
+	auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it != autocaca::g_bots.end() && it->second.mode != autocaca::Mode::None)
+		autocaca::stop(sd, it->second, nullptr);
 }
 
 bool autocaca_is_hunting(int32 char_id) {

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <common/cbasetypes.hpp>
+#include <vector>
 
 class map_session_data;
 
@@ -19,6 +20,14 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 /// O jogador mandou andar/atacar/usar skill pelo cliente: o bot pausa e volta sozinho.
 /// Chamado pelos ganchos que o apply-autocaca.py poe no clif.cpp.
 void autocaca_on_manual(map_session_data* sd);
+
+/// #606 Testar a rotacao (Campo de Treino + Medidor de DPS): caca so o monstro mob_id no mapa atual. full = o rodizio salvo;
+/// senao so as habilidades da lista (vazia = so ataque basico). Nada e salvo: a config volta sozinha no proximo "cacar".
+bool autocaca_test_begin(map_session_data* sd, int32 mob_id, const std::vector<uint16>& skills, bool full);
+/// Fim de uma etapa do teste: para o bot sem mensagem.
+void autocaca_test_end(map_session_data* sd);
+/// Habilidades ligadas do rodizio salvo (aba Ataque), na ordem.
+std::vector<uint16> autocaca_rotation(map_session_data* sd);
 
 /// O personagem esta com a caca automatica ligada? (Midgard: separa automatico de manual.)
 bool autocaca_is_hunting(int32 char_id);

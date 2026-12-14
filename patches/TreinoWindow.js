@@ -9,11 +9,13 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
+import DB from 'DB/DBManager.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { ELEMENTS, RACES, SIZES, el, fmt, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
+import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import html from './TreinoWindow.html?raw';
 import css from './TreinoWindow.css?raw';
 
@@ -268,6 +270,8 @@ function drawDet() {
 		<div class="acts-row">
 			<button class="ui-btn sm ghost" data-act="copy" title="Revidar, vida e elemento desta vaga em todas as outras">Copiar opções para todas</button>
 			<button class="ui-btn sm ghost" data-act="respawn" ${data.in ? '' : 'disabled title="Só dentro do campo"'}>Renascer agora</button>
+			<button class="ui-btn sm" data-act="measure" title="Teste cronometrado do Medidor de DPS contra este dummy">Medir DPS</button>
+			<button class="ui-btn sm" data-act="rot" ${data.in ? 'title="O Auto Caça bate neste dummy com cada skill e mede"' : 'disabled title="Só dentro do campo"'}>Testar rotação</button>
 			<button class="ui-btn sm danger ghost" data-act="clear">Esvaziar</button></div>`;
 	$('.tr-bigpic').replaceWith(Object.assign(sprite(m[0], 'mob big'), { title: '' }));
 }
@@ -376,6 +380,7 @@ win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.serverEvent = function (text) { if (text.trim() === 'abrir') this.open(); };
 win.init = function () {
 	const r = this.getRoot();
+	SkillTooltip.delegate(r, '[data-tip-skill]', n => +n.dataset.tipSkill || null);
 	MobTooltip.delegate(r, '[data-mob], [data-tip-mob]', n => +(n.dataset.mob || n.dataset.tipMob), n => {
 		const i = n.closest('[data-i]')?.dataset.i;
 		return { treino: i !== undefined ? draft[+i] : null, foot: n.dataset.mob ? [addMode ? 'Clique: acompanhante' : `Clique: pôr na vaga ${sel + 1}`] : [] };
@@ -408,6 +413,7 @@ win.init = function () {
 	$('.tr-close').addEventListener('click', () => this.close());
 	$('.tr-help').addEventListener('click', () => { $('.tr-helpbox').hidden = false; });
 	$('.tr-help-done').addEventListener('click', () => { $('.tr-helpbox').hidden = true; });
+	bindRot();
 	$('.tr-q').addEventListener('input', () => data && drawList());
 	$('.clr').addEventListener('click', () => { $('.tr-q').value = ''; if (data) drawList(); });
 	$('.tr-sort').addEventListener('change', e => { filt.sort = e.target.value; prefs.filt = { ...filt }; prefs.save?.(); if (data) drawList(); });
@@ -473,6 +479,8 @@ win.init = function () {
 		if (a === 'clear') { draft[sel] = null; touch(sel); return; }
 		if (a === 'copy' && c) { draft.forEach((o, i) => { if (o && i !== sel) { [REV, SKILLS, HP, MULT, ELE].forEach(k => { o[k] = c[k]; }); dirty.add(i); } }); draw(); msg('Opções copiadas. Clique em Aplicar mudanças.'); return; }
 		if (a === 'respawn') { act(async () => { await request(`respawn ${sel}`); msg(`Vaga ${sel + 1} renasceu.`, 'good'); }); return; }
+		if (a === 'measure' && c?.[MOB]) { globalThis.__dpsWindow?.measure?.(dummyOf(sel)); return; }
+		if (a === 'rot' && c?.[MOB]) { openRot(); return; }
 		if (!c) return;
 		const s = t.closest('.ui-seg[data-k] > button'); if (s) { c[+s.parentElement.dataset.k] = +s.dataset.v; touch(sel); return; }
 		const nb = t.closest('[data-n]'); if (nb) { const k = +nb.dataset.n, lim = [1, 5]; c[k] = k === MULT ? multStep(c[k], +nb.dataset.d) : Math.max(lim[0], Math.min(lim[1], c[k] + +nb.dataset.d)); touch(sel); return; }
@@ -515,7 +523,97 @@ win.init = function () {
 	});
 };
 win.onAppend = function () { clearInterval(poll); poll = setInterval(tickLive, 1000); if (data) draw(); };
+// ---------------------------------------------------------------- Medir DPS e Testar a rotação (#604, #606)
+/** Dados do dummy da vaga para o Medidor de DPS (aparecem no resultado do teste). */
+function dummyOf(i) {
+	const c = draft[i], m = MOBS().get(c?.[MOB]);
+	if (!m) return { name: name(c?.[MOB]), mobId: c?.[MOB], slot: i, desc: '' };
+	const ele = c[ELE] >= 0 ? eleText(Math.floor(c[ELE] / 10), c[ELE] % 10) : eleText(m[6], m[7]);
+	const hp = c[HP] === 2 ? 'imortal' : c[HP] === 1 ? `vida ×${c[MULT]}` : 'vida real';
+	return { name: name(m[0]), mobId: m[0], slot: i, desc: `${ele} · ${SIZES[m[9]] ?? '?'} · ${RACES[m[8]] ?? '?'} · DEF ${fmt(m[4])} · MDEF ${fmt(m[5])} · ${hp}` };
+}
+const skName = id => (id ? DB.getSkillName?.(id) || `Skill #${id}` : 'Só ataque básico');
+let rotIds = [], rotPoll = 0, rotLast = null;
+async function openRot() {
+	const box = $('.tr-rotbox');
+	$('.tr-rot-cfg').hidden = false; $('.tr-rot-run').hidden = true;
+	$('.tr-rot-dummy').textContent = `Vaga ${sel + 1} · ${dummyOf(sel).name}`;
+	box.hidden = false;
+	$('.tr-rot-steps').innerHTML = '<span class="ui-muted">Lendo o rodízio do Auto Caça…</span>';
+	try { rotIds = await request('rotinfo'); } catch (e) { $('.tr-rot-steps').innerHTML = `<span class="ui-bad-tx">${e.message}</span>`; return; }
+	$('.tr-rot-steps').innerHTML = `<label class="ui-check"><input type="checkbox" checked disabled><i></i><b>Rotação inteira</b> <span class="ui-muted">(${rotIds.length} skills do Auto Caça + ataque básico)</span></label>`
+		+ rotIds.map(id => `<label class="ui-check"><input type="checkbox" checked data-rs="${id}"><i></i>${skName(id)} sozinha</label>`).join('')
+		+ '<label class="ui-check"><input type="checkbox" checked data-rs="0"><i></i>Só ataque básico</label>'
+		+ (rotIds.length ? '' : '<span class="ui-warn-tx">O rodízio do Auto Caça está vazio: monte na aba Ataque (Sugerir pela classe) para medir as skills.</span>');
+	rotTotal();
+}
+function rotTotal() {
+	const d = +$('.tr-rot-dur .on').dataset.d, n = 1 + root().querySelectorAll('[data-rs]:checked').length;
+	$('.tr-rot-total').textContent = `${n} etapas de ${d} s: uns ${Math.ceil(n * (d + 6) / 60)} min no total, com a preparação entre elas.`;
+}
+async function startRot() {
+	const d = +$('.tr-rot-dur .on').dataset.d;
+	const ids = [...root().querySelectorAll('[data-rs]:checked')].map(i => +i.dataset.rs);
+	const skills = ids.filter(Boolean), basic = ids.includes(0) ? 1 : 0;
+	await globalThis.__dpsWindow?.power?.(true);   // #614: desligado, o servidor não soma os golpes do teste
+	try { rotLast = await request(`rotacao ${sel} ${d} ${skills.join(',') || '-'} ${basic}`); } catch (e) { msg(e.message, 'error'); $('.tr-rotbox').hidden = true; return; }
+	$('.tr-rot-cfg').hidden = true; $('.tr-rot-run').hidden = false;
+	root().querySelectorAll('.tr-rot-run .tr-rot-x, .tr-rot-use').forEach(b => { b.hidden = true; });
+	$('.tr-rot-stop').hidden = false;
+	$('.tr-rot-res').innerHTML = '';
+	drawRot(rotLast);
+	clearInterval(rotPoll);
+	rotPoll = setInterval(async () => {
+		try { rotLast = await request('rotstate'); } catch { return; }
+		drawRot(rotLast);
+		if (!rotLast.on) { clearInterval(rotPoll); rotPoll = 0; rotDone(rotLast); }
+	}, 1000);
+}
+const stepName = s => (s[1] ? 'Rotação inteira' : s[0] ? `${skName(s[0])} sozinha` : 'Só ataque básico');
+function drawRot(r) {
+	$('.tr-rot-rows').innerHTML = r.steps.map((s, i) => {
+		const now = r.on && i === r.i, done = i < r.i || (!r.on && s[6] > 0);
+		const v = done ? `${fmt(s[2] / Math.max(1, s[6]))} DPS` : now ? (r.phase === 1 ? 'indo bater…' : r.phase === 2 ? `faltam ${r.left} s` : 'preparando…') : 'na fila';
+		const pct = done ? 100 : now && r.phase === 2 ? Math.round((r.secs - r.left) * 100 / r.secs) : 0;
+		return `<div class="r"><span>${stepName(s)}</span><div class="ui-progress" style="--v:${pct}%"><i></i></div><span class="v ${done ? '' : 'ui-muted'}">${v}</span></div>`;
+	}).join('');
+}
+function rotDone(r) {
+	$('.tr-rot-stop').hidden = true;
+	root().querySelectorAll('.tr-rot-run .tr-rot-x').forEach(b => { b.hidden = false; });
+	if (r.err) { $('.tr-rot-res').innerHTML = `<div class="ui-note warn"><span>${r.err}</span></div>`; return; }
+	const full = r.steps.find(s => s[1]), rot = full && full[6] ? full[2] / full[6] : 0;
+	const rows = r.steps.filter(s => !s[1] && s[6] > 0).map(s => ({ id: s[0], dps: s[2] / s[6], use: s[3] ? s[2] / s[3] : 0, perSp: s[4] ? s[2] / s[4] : 0 })).sort((a, b) => b.dps - a.dps);
+	const basic = rows.find(x => !x.id), sk = rows.filter(x => x.id);
+	const worse = basic ? sk.filter(x => x.dps < basic.dps) : [];
+	const low = sk.filter(x => x.perSp).reduce((m, x) => (!m || x.perSp < m.perSp ? x : m), null);
+	const tip = worse.length ? `${worse.map(x => skName(x.id)).join(', ')} sozinha rende menos que só o ataque básico: tirar do rodízio deixa mais SP para as outras.`
+		: low ? `${skName(low.id)} tem o pior dano por SP (${fmt(low.perSp)}): fica por último.` : '';
+	const m = dummyOf(r.slot);
+	$('.tr-rot-res').innerHTML = `<h3 class="ui-sec">Ranking real (contra ${m.name})</h3>
+		<table class="ui-table"><thead><tr><th>#</th><th>Etapa</th><th class="r">DPS sozinha</th><th class="r">Dano por uso</th><th class="r">Dano por SP/AP</th><th class="r">vs a rotação</th></tr></thead><tbody>
+		${rows.map((x, i) => `<tr><td>${i + 1}</td><td data-tip-skill="${x.id || ''}">${skName(x.id)}</td><td class="r">${fmt(x.dps)}</td><td class="r">${x.use ? fmt(x.use) : '—'}</td><td class="r">${x.perSp ? fmt(x.perSp) : '—'}</td><td class="r">${rot ? Math.round(x.dps * 100 / rot) : 0}%</td></tr>`).join('')}
+		<tr><td></td><td><b>Rotação inteira</b></td><td class="r"><b>${fmt(rot)}</b></td><td></td><td></td><td class="r">100%</td></tr></tbody></table>
+		${sk.length ? `<div class="ui-note info"><span>Ordem sugerida para o rodízio: <b>${sk.map(x => skName(x.id)).join(' → ')}</b>. ${tip}</span></div>` : ''}`;
+	$('.tr-rot-use').hidden = !sk.length;
+	globalThis.__dpsMeter?.addRotation?.({ dummy: m, secs: r.secs, rot, rows: rows.map(x => [x.id, Math.round(x.dps)]) });
+}
+function bindRot() {
+	$('.tr-rot-dur').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); rotTotal(); });
+	$('.tr-rot-steps').addEventListener('change', rotTotal);
+	$('.tr-rot-go').addEventListener('click', startRot);
+	$('.tr-rot-stop').addEventListener('click', async () => { try { await request('rotstop'); } catch { /* o poll mostra */ } });
+	root().querySelectorAll('.tr-rot-x').forEach(b => b.addEventListener('click', () => { $('.tr-rotbox').hidden = true; }));
+	$('.tr-rot-use').addEventListener('click', () => {
+		const p = Preferences.get('BotSugerir', { by: 'm' }, 1.0);
+		p.by = 'm'; p.save();
+		$('.tr-rotbox').hidden = true;
+		msg('Pronto: o Sugerir pela classe do Auto Caça vai ordenar pelo dano medido (o teste já entrou na medida).', 'good');
+	});
+}
+
 win.onRemove = function () {
+	clearInterval(rotPoll); rotPoll = 0;
 	clearInterval(poll);
 	keyControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();

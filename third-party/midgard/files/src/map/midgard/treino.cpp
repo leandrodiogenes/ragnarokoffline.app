@@ -28,6 +28,7 @@
 #include "../script.hpp"
 #include "../skill.hpp"
 #include "../status.hpp"
+#include "../autocaca/autocaca.hpp"
 #include "../unit.hpp"
 #include "../path.hpp"
 #include "bestiary.hpp"
@@ -63,12 +64,29 @@ struct Slot {
 	std::vector<Unit> grp;
 	t_tick wave = 0;
 };
+/// Testar a rotação (#606): uma etapa = o Auto Caça batendo no dummy por `secs` com um rodízio.
+struct RotStep {
+	uint16 skill = 0;      // 0 = só ataque básico (com full = false)
+	bool full = false;     // o rodízio salvo inteiro
+	int64 dmg = 0, cost = 0;
+	int32 uses = 0, hits = 0;
+	double secs = 0;
+};
+struct Rot {
+	bool on = false;
+	int32 slot = -1, secs = 15, phase = 0;   // 0 preparar, 1 esperando o 1º golpe, 2 batendo, 3 pausa entre etapas
+	size_t i = 0;
+	t_tick at = 0;
+	std::vector<RotStep> steps;
+	std::string err;
+};
 struct Field {
 	int32 inst = 0;
 	int16 m = -1;
 	uint32 aid = 0;
 	std::array<Slot, SLOTS> s;
 	t_tick empty = 0;
+	Rot rot;
 };
 std::map<uint32, Field> g_fields;  ///< por personagem
 std::set<int16> g_maps;
@@ -465,6 +483,78 @@ std::string live(map_session_data* sd) {
 	}
 	return out.str() + "]";
 }
+constexpr t_tick ROT_FIRST_HIT = 15000, ROT_GAP = 1500;
+void rot_stop(map_session_data* sd, Field& f, const char* err) {
+	autocaca_test_end(sd);
+	f.rot.on = false;
+	if (err != nullptr)
+		f.rot.err = err;
+}
+/// Uma volta do timer: prepara a etapa (cura, zera recargas, renasce o dummy, liga o bot), espera o 1º golpe e conta o tempo.
+void rot_step(map_session_data* sd, Field& f, t_tick now) {
+	Rot& r = f.rot;
+	if (!r.on)
+		return;
+	if (pc_isdead(sd)) {
+		rot_stop(sd, f, "Você caiu no meio do teste.");
+		return;
+	}
+	RotStep& st = r.steps[r.i];
+	switch (r.phase) {
+		case 0: {
+			status_percent_heal(sd, 100, 100, 100);
+			skill_blockpc_clear(*sd);
+			build(f, r.slot);
+			const Slot& s = f.s[r.slot];
+			std::vector<uint16> one;
+			if (!st.full && st.skill)
+				one.push_back(st.skill);
+			if (s.cfg[MOB] == 0 || !autocaca_test_begin(sd, s.cfg[MOB], one, st.full)) {
+				rot_stop(sd, f, "O Auto Caça não conseguiu começar aqui.");
+				return;
+			}
+			r.phase = 1;
+			r.at = now;
+			break;
+		}
+		case 1:
+			if (DIFF_TICK(now, r.at) > ROT_FIRST_HIT)
+				rot_stop(sd, f, "O Auto Caça não chegou a bater no dummy (15 s). Confira o alcance e o rodízio na aba Ataque.");
+			break;
+		case 2:
+			if (DIFF_TICK(now, r.at) >= static_cast<t_tick>(r.secs) * 1000) {
+				st.secs = r.secs;
+				autocaca_test_end(sd);
+				r.phase = 3;
+				r.at = now;
+			}
+			break;
+		case 3:
+			if (DIFF_TICK(now, r.at) >= ROT_GAP) {
+				if (++r.i >= r.steps.size()) {
+					r.on = false;
+					status_percent_heal(sd, 100, 100, 100);
+					skill_blockpc_clear(*sd);
+					build(f, r.slot);
+				} else
+					r.phase = 0;
+			}
+			break;
+	}
+}
+std::string rot_json(const Field& f) {
+	const Rot& r = f.rot;
+	std::ostringstream o;
+	const t_tick now = gettick();
+	const int32 left = r.on && r.phase == 2 ? std::max<int32>(0, r.secs - static_cast<int32>(DIFF_TICK(now, r.at) / 1000)) : r.secs;
+	o << "{\"on\":" << (r.on ? 1 : 0) << ",\"i\":" << r.i << ",\"n\":" << r.steps.size() << ",\"phase\":" << r.phase << ",\"left\":" << left
+	  << ",\"secs\":" << r.secs << ",\"slot\":" << r.slot << ",\"err\":\"" << r.err << "\",\"steps\":[";
+	for (size_t k = 0; k < r.steps.size(); ++k) {
+		const RotStep& s = r.steps[k];
+		o << (k ? "," : "") << '[' << s.skill << ',' << (s.full ? 1 : 0) << ',' << s.dmg << ',' << s.uses << ',' << s.cost << ',' << s.hits << ',' << s.secs << ']';
+	}
+	return o.str() + "]}";
+}
 std::string busy(map_session_data* sd) {
 	if (pc_isdead(sd))
 		return "Reviva antes.";
@@ -482,6 +572,12 @@ TIMER_FUNC(treino_timer) {
 			continue;
 		}
 		map_session_data* sd = map_charid2sd(cid);
+		if (f.rot.on && (sd == nullptr || sd->m != f.m)) {  // saiu do campo no meio do teste
+			if (sd != nullptr)
+				autocaca_test_end(sd);
+			f.rot.on = false;
+			f.rot.err = "Você saiu do campo no meio do teste.";
+		}
 		if (sd == nullptr || sd->m != f.m) {  // sem ninguém: nada renasce e, passado um tempo, o campo fecha
 			if (f.empty == 0)
 				f.empty = tick;
@@ -491,6 +587,7 @@ TIMER_FUNC(treino_timer) {
 		}
 		f.empty = 0;
 		step(f, tick);
+		rot_step(sd, f, tick);
 	}
 	for (uint32 cid : gone)
 		destroy(cid);
@@ -541,6 +638,40 @@ void treino_reserve(mob_data& md, int64 hit) {
 		md.status.hp += static_cast<uint32>(take);
 		it->second.left -= take;
 	}
+}
+bool treino_waves(const mob_data& md, int32& done, int32& total) {
+	const auto it = g_pool.find(md.id);
+	if (it == g_pool.end() || !treino_spawn(md) || md.status.max_hp == 0 || it->second.total <= 0)
+		return false;
+	const int64 mx = md.status.max_hp;
+	total = static_cast<int32>((it->second.total + mx - 1) / mx);
+	done = std::max<int32>(0, total - static_cast<int32>((it->second.left + md.status.hp + mx - 1) / mx));
+	return true;
+}
+void treino_dps_hit(map_session_data& sd, const mob_data& md, uint16 skill_id, int64 dmg) {
+	const auto it = g_fields.find(sd.status.char_id);
+	if (it == g_fields.end() || !it->second.rot.on || md.m != it->second.m)
+		return;
+	Rot& r = it->second.rot;
+	if (r.phase == 1) {   // 1º golpe: a etapa começa a contar
+		r.phase = 2;
+		r.at = gettick();
+	}
+	if (r.phase != 2 || dmg <= 0)
+		return;
+	RotStep& s = r.steps[r.i];
+	s.dmg += dmg;
+	++s.hits;
+	(void)skill_id;
+}
+void treino_dps_cast(map_session_data& sd, uint16 skill_id, int32 cost) {
+	const auto it = g_fields.find(sd.status.char_id);
+	if (it == g_fields.end() || !it->second.rot.on || it->second.rot.phase != 2)
+		return;
+	RotStep& s = it->second.rot.steps[it->second.rot.i];
+	++s.uses;
+	s.cost += std::max(0, cost);
+	(void)skill_id;
 }
 bool treino_immortal(const mob_data& md) { return g_immortal.count(md.id) > 0 && treino_spawn(md); }
 bool treino_block_summon(const mob_data& md) { return g_nosummon.count(md.id) > 0 && treino_spawn(md); }
@@ -630,6 +761,47 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 				pc_setpos(sd, mapindex_name2id("prontera"), 150, 180, CLR_TELEPORT);
 			return 0;
 		}
+	} else if (verb == "rotinfo") {  // #606: habilidades do rodízio salvo do Auto Caça
+		std::string ids;
+		for (uint16 id : autocaca_rotation(sd))
+			ids += (ids.empty() ? "" : ",") + std::to_string(id);
+		out = "ok|[" + ids + "]";
+	} else if (verb == "rotacao") {  // rotacao <vaga> <segundos> <skills separadas por vírgula ou -> <básico 0/1>
+		int32 slot = -1, secs = 15, basic = 1;
+		std::string list;
+		in >> slot >> secs >> list >> basic;
+		Field* f = field_of(sd);
+		if (!inside(sd) || f == nullptr)
+			out = "err|Entre no Campo de Treino antes.";
+		else if (in.fail() || slot < 0 || slot >= SLOTS || f->s[slot].cfg[MOB] == 0 || !f->s[slot].cfg[ON])
+			out = "err|Escolha uma vaga ligada, com dummy.";
+		else if (f->rot.on)
+			out = "err|Já tem um teste rodando.";
+		else if (std::string why = busy(sd); !why.empty())
+			out = "err|" + why;
+		else {
+			Rot r;
+			r.on = true;
+			r.slot = slot;
+			r.secs = std::clamp(secs, 10, 120);
+			r.steps.push_back(RotStep{ 0, true });
+			std::istringstream ls(list == "-" ? "" : list);
+			std::string part;
+			while (std::getline(ls, part, ',') && r.steps.size() < 12)
+				if (const int32 id = std::atoi(part.c_str()); id > 0)
+					r.steps.push_back(RotStep{ static_cast<uint16>(id), false });
+			if (basic)
+				r.steps.push_back(RotStep{ 0, false });
+			f->rot = std::move(r);
+			out = "ok|" + rot_json(*f);
+		}
+	} else if (verb == "rotstate") {
+		const Field* f = field_of(sd);
+		out = f == nullptr ? "ok|{\"on\":0,\"steps\":[]}" : "ok|" + rot_json(*f);
+	} else if (verb == "rotstop") {
+		if (Field* f = field_of(sd); f != nullptr && f->rot.on)
+			rot_stop(sd, *f, "Teste interrompido.");
+		out = "ok|1";
 	} else if (verb == "heal") {
 		if (!inside(sd))
 			out = "err|Só dentro do Campo de Treino.";

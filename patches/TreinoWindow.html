@@ -76,4 +76,20 @@
     <p>As 10 vagas atuais ficam guardadas com este nome.</p>
     <p><input class="ui-input tr-setname" maxlength="30" placeholder="Ex.: MVPs de fogo"></p>
     <div class="acts"><button class="ui-btn ghost tr-save-no">Cancelar</button><button class="ui-btn pri tr-save-yes">Salvar</button></div></div></div>
+  <div class="ui-dialog tr-rotbox" hidden><div class="box wide"><h3>Testar a rotação <span class="ui-tag info">Auto Caça no Campo de Treino</span></h3>
+    <div class="tr-rot-cfg">
+      <p>O Auto Caça bate no dummy sozinho, uma etapa de cada vez. Entre as etapas o campo cura você, zera as recargas e renasce o dummy, para todas começarem iguais. O tempo de cada etapa começa no primeiro golpe.</p>
+      <div class="tr-rot-in">
+        <div class="tr-rot-row"><span class="ui-muted">Dummy</span><b class="tr-rot-dummy"></b></div>
+        <div class="tr-rot-row"><span class="ui-muted">Cada etapa</span><span class="ui-seg tr-rot-dur"><button data-d="15" class="on">15 s</button><button data-d="30">30 s</button><button data-d="60">1 min</button></span></div>
+        <div class="tr-rot-steps"></div>
+        <p class="ui-muted tr-rot-total"></p>
+      </div>
+      <div class="acts"><button class="ui-btn ghost tr-rot-x">Cancelar</button><button class="ui-btn pri tr-rot-go">Começar</button></div>
+    </div>
+    <div class="tr-rot-run" hidden>
+      <div class="tr-rot-in"><div class="tr-rot-rows"></div><div class="tr-rot-res"></div></div>
+      <div class="acts"><button class="ui-btn ghost tr-rot-stop">Parar</button><button class="ui-btn ghost tr-rot-x" hidden>Fechar</button><button class="ui-btn pri tr-rot-use" hidden title="O Sugerir pela classe do Auto Caça passa a ordenar pelo dano medido">Usar no Sugerir do Auto Caça</button></div>
+    </div>
+  </div></div>
 </div>
