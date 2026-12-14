@@ -337,7 +337,7 @@ function drawSkills() {
 			<td class="r">${fmt(k.dmg)}</td><td class="r dp-cellbar" style="--w:${tot ? (k.dmg * 100 / tot).toFixed(1) : 0}%;--c:${skColor(id)}">${pct(k.dmg, tot)}</td>
 			<td class="r">${fmt(k.n)}</td><td class="r">${fmt(k.dmg / k.n)}</td><td class="r">${fmt(k.max)}</td><td class="r">${crit}</td><td class="r">${fmt(k.dmg / secs)}</td>
 			<td class="r">${use ? fmt(use) : '<span class="ui-muted">—</span>'}</td>
-			<td class="r">${c ? `${c.bad ? '<span class="ui-tag warn">não paga</span> ' : ''}${fmt(c.perSp)}` : '<span class="ui-muted">—</span>'}</td></tr>`;
+			<td class="r">${c ? `${c.bad ? '<span class="ui-tag warn">não paga</span> ' : c.opens ? `<span class="ui-tag info" title="Abre o ${esc(skillName(c.opens))}: sem ela a outra não sai">abre ${esc(skillName(c.opens))}</span> ` : ''}${fmt(c.perSp)}` : '<span class="ui-muted">—</span>'}</td></tr>`;
 	}).join('') || '<tr><td colspan="10" class="ui-muted">Nenhum golpe ainda.</td></tr>';
 }
 function drawPart() {

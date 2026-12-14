@@ -1,0 +1,51 @@
+:host{width:340px;--ui-mod:#d9a441;--sun:var(--ui-gold);--moon:var(--ui-info);--star:var(--ui-trait)}
+[hidden]{display:none!important}
+#GuiaClasseWidget{position:relative;box-sizing:border-box;width:340px;color:var(--ui-tx);background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm),inset 0 var(--ui-strip) 0 var(--ui-mod);font:var(--ui-fs)/1.35 var(--ui-font);user-select:none}
+#GuiaClasseWidget *{box-sizing:border-box}
+.wg-h{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;border-bottom:1px solid var(--ui-line);cursor:move;border-radius:var(--ui-r-lg) var(--ui-r-lg) 0 0;background:var(--ui-title-bg)}
+.wg-h .t{flex:1;display:flex;align-items:center;gap:6px;font-weight:600;color:var(--ui-title-tx);white-space:nowrap}
+.wg-b{padding:8px 10px 10px;display:flex;flex-direction:column;gap:10px}
+.wg-s{display:flex;flex-direction:column;gap:5px}
+.wg-s>.k{display:flex;justify-content:space-between;font-size:calc(var(--ui-fs) - 3px);text-transform:uppercase;letter-spacing:.05em;color:var(--ui-tx-3)}
+.dim{color:var(--ui-tx-2)}
+.astro{width:14px;height:14px;flex:none;vertical-align:-2px}
+.astro.sun{color:var(--sun)}.astro.moon{color:var(--moon)}.astro.star{color:var(--star)}
+.gc-sk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;border-radius:var(--ui-r-sm)}
+.gc-sk img,.gc-sk i{width:24px;height:24px;image-rendering:pixelated;flex:none}
+.gc-sk:hover img{outline:1px solid var(--ui-ac);outline-offset:1px}
+.chain{display:grid;grid-template-columns:24px 1fr auto;gap:6px;align-items:center}
+.pips{display:flex;gap:3px}
+.pips span{flex:1;text-align:center;padding:1px 0;border-radius:var(--ui-r-sm);background:var(--ui-well);border:1px solid var(--ui-line);color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 3px);white-space:nowrap}
+.chain.sun .pips span.on{background:color-mix(in srgb,var(--sun) 30%,transparent);border-color:var(--sun);color:var(--ui-tx);font-weight:600}
+.chain.moon .pips span.on{background:color-mix(in srgb,var(--moon) 30%,transparent);border-color:var(--moon);color:var(--ui-tx);font-weight:600}
+.pips.free span{background:color-mix(in srgb,var(--ui-ok) 22%,transparent);border-color:var(--ui-ok);color:var(--ui-tx)}
+.tm{font-variant-numeric:tabular-nums;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);min-width:30px;text-align:right}
+.skyline{display:grid;grid-template-columns:24px 1fr auto;gap:6px;align-items:center;font-size:calc(var(--ui-fs) - 1px)}
+.skyline b{color:var(--ui-ok)}
+.next{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-2)}
+.next b{color:var(--ui-tx)}
+.today{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:calc(var(--ui-fs) - 1px)}
+.reg{width:100%;border-collapse:collapse;font-size:calc(var(--ui-fs) - 1px)}
+.reg td{padding:3px 4px;border-top:1px solid var(--ui-line);vertical-align:middle}
+.reg tr:first-child td{border-top:0}
+.reg td.a{width:16px}
+.reg .empty{color:var(--ui-tx-3)}
+.reg tr.here td{background:color-mix(in srgb,var(--ui-ok) 12%,transparent)}
+.chips{display:flex;flex-wrap:wrap;gap:3px}
+.chips .ui-tag{font-size:calc(var(--ui-fs) - 3px)}
+.tip{font-size:calc(var(--ui-fs) - 2px);line-height:1.4;padding:6px 8px;border-radius:var(--ui-r-sm);background:var(--ui-well);border:1px solid var(--ui-line);color:var(--ui-tx-2)}
+.tip b{color:var(--ui-tx)}
+/* compacto: uma linha */
+#GuiaClasseWidget.compact{width:auto;display:inline-block}
+#GuiaClasseWidget.compact .wg-b{display:none}
+.wg-mini{display:none;gap:8px;align-items:center;padding:5px 10px 6px;font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
+#GuiaClasseWidget.compact .wg-mini{display:flex}
+.wg-mini .dot{display:inline-flex;gap:2px}
+.wg-mini .dot i{width:8px;height:8px;border-radius:50%;background:var(--ui-well);border:1px solid var(--ui-line-2)}
+.wg-mini .dot i.on{background:var(--ui-ok);border-color:var(--ui-ok)}
+.wg-mini .sky{color:var(--ui-ok)}
+/* opções: diálogo por cima do widget (z-index 100+, UI-PADROES) */
+.ui-dialog{z-index:100}
+.ui-dialog .box{width:280px;display:flex;flex-direction:column;gap:8px}
+.ui-dialog .cfg{display:flex;flex-direction:column;gap:8px}
+.ui-dialog .acts{display:flex;justify-content:flex-end}

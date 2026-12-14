@@ -201,7 +201,7 @@ function draftFrom(data) {
 		// Classes (#480-#489): limite de zeny/h, encanto da arma, furtividade, homúnculo e a classe da última sugestão vista
 		cls: {
 			zeny: Number(data?.cls?.zeny ?? 50000), endow: !!data?.cls?.endow, conv: !!data?.cls?.conv,
-			hide: !!data?.cls?.hide, hom: !!data?.cls?.hom
+			hide: !!data?.cls?.hide, hom: !!data?.cls?.hom, hate: !!data?.cls?.hate, feel: !!data?.cls?.feel
 		},
 		sugcls: Number(data?.cls?.sug || 0)
 	};
@@ -260,7 +260,7 @@ const naoKey = d => `nao=${d.nao.join(',')}`;
 // Grupo próprio (#267): a linha da Caçada leva a lista de ignorados e não pode crescer (254 bytes por pedido).
 const prioKey = d => `mvpprio=${d.mvpprio ? 1 : 0};chefeprio=${d.chefeprio ? 1 : 0};volta=${d.volta}`;  // #388: chefe no mesmo grupo; volta (s)
 // Classes (#480, #485, #486, #488, #489): grupo próprio
-const clsKey = d => `zeny=${d.cls.zeny};endow=${d.cls.endow ? 1 : 0}:${d.cls.conv ? 1 : 0};hide=${d.cls.hide ? 1 : 0};hom=${d.cls.hom ? 1 : 0};sugcls=${d.sugcls}`;
+const clsKey = d => `zeny=${d.cls.zeny};endow=${d.cls.endow ? 1 : 0}:${d.cls.conv ? 1 : 0};hide=${d.cls.hide ? 1 : 0};hom=${d.cls.hom ? 1 : 0};hate=${d.cls.hate ? 1 : 0};feel=${d.cls.feel ? 1 : 0};sugcls=${d.sugcls}`;
 
 function dirtyGroups() {
 	if (!server || !draft) return [];
@@ -642,6 +642,10 @@ function drawCls() {
 	$('.bw-conv').disabled = !k.endow;
 	$('.bw-hide').checked = k.hide;
 	$('.bw-hom').checked = k.hom;
+	$('.bw-hate').checked = k.hate;
+	$('.bw-feel').checked = k.feel;
+	$('.bw-feel-row').hidden = !c.sg;   // #612: Feeling por mapa, mesma linha de classes
+	$('.bw-hate-row').hidden = !c.sg;   // #612: só Star Gladiator, Star Emperor e Sky Emperor (quem tem o Hatred)
 	$('.bw-hom-hint').textContent = c.temhom ? 'Você tem homúnculo.' : 'Você ainda não tem homúnculo (crie com o Embryo): a opção vale quando tiver.';
 }
 
@@ -1870,6 +1874,8 @@ BotWindow.init = function () {
 	$('.bw-conv').addEventListener('change', e => { draft.cls.conv = e.target.checked; drawFoot(); });
 	$('.bw-hide').addEventListener('change', e => { draft.cls.hide = e.target.checked; drawFoot(); });
 	$('.bw-hom').addEventListener('change', e => { draft.cls.hom = e.target.checked; drawFoot(); });
+	$('.bw-hate').addEventListener('change', e => { draft.cls.hate = e.target.checked; drawFoot(); });
+	$('.bw-feel').addEventListener('change', e => { draft.cls.feel = e.target.checked; drawFoot(); });
 	$('.bw-save').addEventListener('click', save);
 	$('.bw-discard').addEventListener('click', () => {
 		draft = draftFrom(server);

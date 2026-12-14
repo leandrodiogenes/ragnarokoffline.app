@@ -127,6 +127,17 @@ inline std::unordered_map<uint16, ClassRule> build() {
 	needs_self(SL_SMA, { SC_SMA, SC_USE_SKILL_SP_SHA }, SL_STUN);                         // Esma: depois de Estin/Estun
 	needs_self(SP_SWHOO, { SC_USE_SKILL_SP_SPA }, SP_SPA);                                // Eswhoo: depois de Espa
 	needs_self(SJ_FULLMOONKICK, { SC_NEWMOON }, SJ_NEWMOONKICK);                         // Full Moon Kick: depois do New Moon Kick
+	// Sky Emperor (#634): os finalizadores so saem com a corrente aberta ou o Enchanting Sky (skill.cpp,
+	// skill_check_condition_castbegin). Cada Rising Sun avanca RISING -> NOON -> SUNSET (o Moon igual): o bot lanca o
+	// Rising antes, e o Sunset/Dawn pedem dois.
+	needs_self(SKE_NOON_BLAST, { SC_RISING_SUN, SC_NOON_SUN, SC_SKY_ENCHANT }, SKE_RISING_SUN);
+	needs_self(SKE_SUNSET_BLAST, { SC_SUNSET_SUN, SC_NOON_SUN, SC_SKY_ENCHANT }, SKE_RISING_SUN);
+	needs_self(SKE_MIDNIGHT_KICK, { SC_RISING_MOON, SC_MIDNIGHT_MOON, SC_SKY_ENCHANT }, SKE_RISING_MOON);
+	needs_self(SKE_DAWN_BREAK, { SC_DAWN_MOON, SC_MIDNIGHT_MOON, SC_SKY_ENCHANT }, SKE_RISING_MOON);
+	// Star Burst / Star Cannon: so com voce dentro do seu Twinkling Galaxy (slot_ready confere a unidade, como o
+	// skill.cpp); o bot lanca o Galaxy (em voce) antes.
+	add(SKE_STAR_BURST, ROLE_COMBO).gen = SKE_TWINKLING_GALAXY;
+	add(SKE_STAR_CANNON, ROLE_COMBO).gen = SKE_TWINKLING_GALAXY;
 	needs_self(IQ_SECOND_FAITH, { SC_FIRST_FAITH_POWER, SC_SECOND_JUDGE, SC_THIRD_EXOR_FLAME }, IQ_FIRST_FAITH_POWER);
 	needs_self(IQ_THIRD_PUNISH, { SC_FIRST_FAITH_POWER, SC_SECOND_JUDGE, SC_THIRD_EXOR_FLAME }, IQ_FIRST_FAITH_POWER);
 	needs_self(IQ_SECOND_JUDGEMENT, { SC_SECOND_JUDGE, SC_THIRD_EXOR_FLAME }, IQ_JUDGE);

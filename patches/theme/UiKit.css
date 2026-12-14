@@ -170,9 +170,9 @@
 .ui-btn.ghost { background: var(--ui-card-bg, var(--ui-tile)); border-color: var(--ui-line-2); color: var(--ui-tx-2); }
 .ui-btn.ghost:hover:enabled { background: var(--ui-tile-h); color: var(--ui-tx); border-color: var(--ui-ac-line); }
 .ui-btn.on { background: var(--ui-ac-soft); border-color: var(--ui-ac-line); color: var(--ui-ac); }
-.ui-btn.on:hover { filter: var(--ui-hov-f); }
+.ui-btn.on:hover { background: var(--ui-ac-soft); filter: var(--ui-hov-f); }
 .ui-btn.armed { background: var(--ui-bad); border-color: var(--ui-bad); color: #fff; }
-.ui-btn.armed:hover { filter: var(--ui-hov-f); }
+.ui-btn.armed:hover { background: var(--ui-bad); filter: var(--ui-hov-f); }
 .ui-btn.sm { height: calc(var(--ui-h) - 6px); padding: 0 9px; font-size: calc(var(--ui-fs) - 1px); }
 .ui-btn.lg { height: calc(var(--ui-h) + 6px); padding: 0 18px; font-size: calc(var(--ui-fs) + 1px); }
 .ui-btn:disabled, .ui-iconbtn:disabled { opacity: .45; cursor: default; }
@@ -433,11 +433,23 @@
 	background: var(--ui-field); color: var(--ui-tx); border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-sm);
 }
 
-/* ---------- barra de rolagem: opção "Do tema" troca a barra em imagem do jogo nas janelas do kit ---------- */
-:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4) [data-ro-scroll] {
+/* ---------- barra de rolagem: opção "Do tema" troca a barra em imagem do jogo nas janelas do kit ----------
+   Widgets flutuantes nossos (Favoritos/Caçadas, Quests) entram na lista: não têm .ui-win (#627). */
+:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4, #CacadasTracker, #CacadasMvpTracker, #GuiaQuestsWidget) [data-ro-scroll] {
 	overflow-y: auto !important;
 	padding-right: var(--ro-pr, 0px) !important;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ui-line-2) transparent;
 }
-:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4) [data-ro-scroll] > .ro-custom-scrollbar { display: none !important; }
+:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4, #CacadasTracker, #CacadasMvpTracker, #GuiaQuestsWidget) [data-ro-scroll] > .ro-custom-scrollbar { display: none !important; }
+
+/* ---------- barra do tema desenhada pelo client (#627, ThemeScroll.js) ----------
+   A nativa ignora o cursor do jogo (aparecia o do Windows e a seta parava no arrasto). Ela fica transparente, com o
+   mesmo espaço, e a nossa vai por cima. A classe ro-custom-scrollbar dá a "mão" do jogo. */
+.ts-on { scrollbar-color: transparent transparent !important; }
+.ts-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 99; pointer-events: none; }
+.ts-bar { position: absolute; display: block !important; pointer-events: auto; box-sizing: border-box; background: transparent; }
+.ts-bar[hidden] { display: none !important; }
+.ts-thumb { position: absolute; left: 50%; width: 6px; transform: translateX(-50%); border-radius: 3px; background: var(--ui-line-2); transition: width .12s, background-color .12s; }
+.ts-bar:hover .ts-thumb { width: 8px; background: var(--ui-tx-3); }
+.ts-bar.drag .ts-thumb { width: 8px; background: var(--ui-ac); }

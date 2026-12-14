@@ -142,6 +142,17 @@ ACMD_FUNC(questui)
 }
 ''')
 
+# @classeui: Guia de Classe (épico 46, classe.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(classeui)', 'ACMD_DEF(classeui), // Midgard: Guia de Classe')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_classeui', '''
+/* @classeui -- Guia de Classe. Marker: atcommand_midgard_classeui */
+#include "../map/midgard/classe.hpp"
+ACMD_FUNC(classeui)
+{
+	return midgard::classe_ui(fd, sd, message);
+}
+''')
+
 # @arsui: ponte do Arsenal.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(arsui)', 'ACMD_DEF(arsui), // Midgard: Arsenal')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_arsui', '''
@@ -485,6 +496,20 @@ kill = '\tif( !rebirth ) { // Only trigger event on final kill\n'
 exp = '\t// Give EXP for Base Level\n\tif (base_exp) {\n'
 dead = '\tpc_setdead(sd);\n\n\tclif_party_dead( *sd );\n'
 mvp_log = '\t\treturn; //Do not log non-damaging effects from non-enemies.\n'
+hate_why = ('\t\tif ((pos == 1 && max_hp < 6000) || (pos == 2 && max_hp < 20000))\n\t\t\treturn false;\n'
+            '\t\tif (pos != status_get_size(bl))\n\t\t\treturn false; //Wrong size\n')
+hate_why_new = ('\t\tif ((pos == 1 && max_hp < 6000) || (pos == 2 && max_hp < 20000) || pos != status_get_size(bl)) { // Midgard: motivo do Hatred\n'
+                '\t\t\tstatic const char* astro[3] = { "do Sol", "da Lua", "da Estrela" };\n'
+                '\t\t\tstatic const char* need[3] = { "monstro pequeno", "monstro médio com 6.000+ HP", "monstro grande com 20.000+ HP" };\n'
+                '\t\t\tstatic const char* size[3] = { "pequeno", "médio", "grande" };\n'
+                '\t\t\tstd::shared_ptr<s_mob_db> mdb = mob_db.find(class_);\n'
+                '\t\t\tconst int32 sz = status_get_size(bl);\n'
+                '\t\t\tchar msg[CHAT_SIZE_MAX];\n'
+                '\t\t\tsafesnprintf(msg, sizeof(msg), "Hatred %s: precisa de %s. %s é %s, %u HP.", astro[pos], need[pos],\n'
+                '\t\t\t\tmdb != nullptr ? mdb->name.c_str() : "Este monstro", sz >= 0 && sz <= 2 ? size[sz] : "?", max_hp);\n'
+                '\t\t\tclif_displaymessage(sd->fd, msg);\n'
+                '\t\t\treturn false;\n'
+                '\t\t}\n')
 gm_kill = '\tif (flag)\n\t\tstatus_zap(bl,md->status.hp, 0);\n\telse\n\t\tstatus_kill(bl);\n\treturn 1;\n'
 for name, edits in {
     'log.cpp': [
@@ -517,6 +542,8 @@ for name, edits in {
         (obs, '#include "pc.hpp"\n', '#include "pc.hpp"\n' + obs),
         ('midgard::obs_exp(', exp, '\tmidgard::obs_exp(*sd, src, base_exp, job_exp); // Midgard\n' + exp),
         ('midgard::obs_death(', dead, dead + '\tmidgard::obs_death(*sd, src); // Midgard\n'),
+        # #615: Hatred recusado dizia so "falhou"; agora diz o motivo (tamanho ou HP minimo da vaga).
+        ('Midgard: motivo do Hatred', hate_why, hate_why_new),
     ],
     # Medidor de DPS (épico 36, #603/#605): o que só o servidor sabe do golpe (elemento, DEF, além da vida) e o SP/AP de cada uso.
     'battle.cpp': [

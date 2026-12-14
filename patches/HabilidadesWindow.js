@@ -876,6 +876,12 @@ globalThis.__habilidades = {
 	handles: () => !phoneLayout,
 	toggle: () => win.toggle(),
 	open: () => win.open(),
+	/** Abre a janela na habilidade: aba da classe dela, cartão marcado e centralizado (guia de classe, épico 46). */
+	show(id) {
+		win.open();
+		const go = (tries = 20) => { if (S.byId.has(+id)) goTo(+id); else if (tries) setTimeout(() => go(tries - 1), 100); };
+		setTimeout(go, 0);
+	},
 	changed,
 };
 // Build carregada e "Aplicar sozinho" valem com a janela fechada: a lista é lida no primeiro mapa.

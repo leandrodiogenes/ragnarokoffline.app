@@ -7,6 +7,8 @@ Copia patches/theme/ (UiTheme.js, UiTokens.css, UiKit.css) para src/UI/Component
   janelas clássicas do jogo (ClassicSkin.js/.css + classic/*.css, copiados junto).
 - UI/Scrollbar.js: marca o elemento que recebeu a barra em imagem do jogo (data-ro-scroll) e guarda o padding original
   (--ro-pr), para a opção "Barra de rolagem: Do tema" trocar a barra só nas janelas do kit, por CSS e ao vivo.
+- UI/GUIComponent.js (#627): ThemeScroll.watch(container) em toda janela. A barra nativa (que mostra o cursor do Windows e
+  trava a seta do jogo no arrasto) fica transparente e ganha por cima a barra do tema em JS (ThemeScroll.js).
 Roda primeiro no apply.py. Idempotente.
 """
 from pathlib import Path
@@ -70,7 +72,7 @@ SKILL_TABS_FN = (
     "\t}\n\n"
 )
 
-FILES = ('UiTheme.js', 'UiTokens.css', 'UiKit.css', 'ClassicSkin.js', 'ClassicSkin.css')
+FILES = ('UiTheme.js', 'UiTokens.css', 'UiKit.css', 'ClassicSkin.js', 'ClassicSkin.css', 'ThemeScroll.js')
 
 
 def apply(root: Path, rb: Path):
@@ -95,6 +97,12 @@ def apply(root: Path, rb: Path):
     s = add_after(s, "\t\tthis._processAllDataAttrs(true);\n",
                   "\t\tUiTheme.classic(this); // janela clássica do jogo ganha a pele do tema (épico 38; opção \"Janelas clássicas\")\n",
                   "UiTheme.classic(this)", path)
+    s = add_after(s, "\nimport UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // tema global + kit ui-* (épico 33)",
+                  "\nimport ThemeScroll from 'UI/Components/UiTheme/ThemeScroll.js'; // barra de rolagem do tema em JS (#627)",
+                  "UiTheme/ThemeScroll.js", path)
+    s = add_after(s, "\t\tUiTheme.classic(this); // janela clássica do jogo ganha a pele do tema (épico 38; opção \"Janelas clássicas\")\n",
+                  "\t\tThemeScroll.watch(this._container); // #627: barra nativa vira a do tema (cursor do jogo, mão, arrasto)\n",
+                  "ThemeScroll.watch(this._container)", path)
     s = add_after(s, "\t_Client = ClientMod.default;\n",
                   "\tUiTheme.watchClient(_Client); // épico 38: nome do arquivo de cada imagem do jogo (estado de caixinha, barra...)\n",
                   "UiTheme.watchClient(_Client)", path)

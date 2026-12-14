@@ -158,6 +158,18 @@ export function basicStats(src, secs) {
 	return { ...b, tries, rate: b.n / Math.max(1, secs), avg: b.n ? b.dmg / b.n : 0, share: src.dmg ? b.dmg / src.dmg : 0, dps: b.dmg / Math.max(1, secs),
 		missPct: tries ? b.miss / tries : 0, critPct: b.n ? b.crit.n / b.n : 0, dblPct: b.n ? b.dbl.n / b.n : 0 };
 }
+/**
+ * #648: aberturas de combo. Elas quase não dão dano, mas sem elas a skill forte não sai: não são "não paga" quando a skill
+ * que liberam deu dano na mesma luta (mesmas regras do catálogo do Auto Caça, autocaca_classes.hpp).
+ */
+const OPENS = {
+	[SkillId.SJ_PROMINENCEKICK]: [SkillId.SJ_SOLARBURST], [SkillId.SJ_NEWMOONKICK]: [SkillId.SJ_FULLMOONKICK],
+	[SkillId.SKE_RISING_SUN]: [SkillId.SKE_NOON_BLAST, SkillId.SKE_SUNSET_BLAST], [SkillId.SKE_RISING_MOON]: [SkillId.SKE_MIDNIGHT_KICK, SkillId.SKE_DAWN_BREAK],
+	[SkillId.SKE_TWINKLING_GALAXY]: [SkillId.SKE_STAR_BURST, SkillId.SKE_STAR_CANNON], [SkillId.SKE_ENCHANTING_SKY]: [SkillId.SKE_SKY_SUN, SkillId.SKE_SKY_MOON, SkillId.SKE_STAR_LIGHT_KICK],
+	[SkillId.SL_STUN]: [SkillId.SL_SMA], [SkillId.SP_SPA]: [SkillId.SP_SWHOO], [SkillId.GC_ROLLINGCUTTER]: [SkillId.GC_CROSSRIPPERSLASHER],
+	[SkillId.MG_SIGHT]: [SkillId.WZ_SIGHTRASHER], [SkillId.RL_C_MARKER]: [SkillId.RL_HAMMER_OF_GOD], [SkillId.AC_DOUBLE]: [SkillId.HT_POWER],
+	[SkillId.SR_DRAGONCOMBO]: [SkillId.SR_FALLENEMPIRE], [SkillId.MO_CHAINCOMBO]: [SkillId.MO_COMBOFINISH], [SkillId.MO_COMBOFINISH]: [SkillId.CH_TIGERFIST, SkillId.CH_CHAINCRUSH],
+};
 /** Custo: dano por SP de cada skill sua (SP gasto vem do servidor, por uso de verdade). */
 export function costRows(src) {
 	const sv = server?.skills || {};
@@ -169,6 +181,10 @@ export function costRows(src) {
 	}
 	const spAll = rows.reduce((n, r) => n + r.sp + r.ap, 0), best = Math.max(0, ...rows.map(r => r.perSp));
 	for (const r of rows) { r.spShare = (r.sp + r.ap) / (spAll || 1); r.bad = rows.length > 1 && r.perSp < best * 0.5 && r.spShare > r.share; }
+	for (const r of rows) {
+		const pay = (OPENS[r.id] || []).find(id => (src.skills.get(id)?.dmg || 0) > 0);
+		if (pay) { r.opens = pay; r.bad = false; }   // abre a skill forte: o custo dela é o da dupla
+	}
 	rows.sort((a, b) => b.perSp - a.perSp);
 	return { rows, best: rows[0] || null };
 }

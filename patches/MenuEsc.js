@@ -148,6 +148,7 @@ const MODULES = {
 	'Atlas de mapas': ['hunt', 'map', 'teleporte mapa'],
 	'Campo de Treino': ['hunt', 'swords', 'dummy treino dps boneco'],
 	'Medidor de DPS': ['hunt', 'bolt', 'dps dano medidor teste rotacao desligar ligar'],
+	'Guia da classe': ['char', 'book', 'guia classe rotacao skills taekwon star gladiator emperor sky astros feeling hatred'],
 	// eventos
 	'Halloween Town': ['event', 'pumpkin', 'evento halloween casper blair jakk moedas coins tickets cash niflheim abobora'],
 };

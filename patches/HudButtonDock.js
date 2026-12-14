@@ -20,7 +20,7 @@ const SHORT = {
 	ObservatorioIcon: 'Observatório', ReciclagemIcon: 'Reciclagem', CartasIcon: 'Cartas', ForjaIcon: 'Forja',
 	BestiarioIcon: 'Bestiário', LegadoIcon: 'Legado', ArsenalIcon: 'Arsenal', CompendioIcon: 'Compêndio',
 	GuiaQuestsIcon: 'Guia', AlbumIcon: 'Álbum', BossniaIcon: 'Bossnia', AtlasIcon: 'Atlas', TreinoIcon: 'Treino',
-	AtalhosIcon: 'Atalhos', MenuEscIcon: 'Menu',
+	AtalhosIcon: 'Atalhos', MenuEscIcon: 'Menu', GuiaClasseIcon: 'Classe',
 };
 // Vence a CSS de cada ícone (que desenha o botão de 43 px): só tamanho e posição; cor e borda continuam do kit (.ui-hudbtn).
 const TILE_CSS = `:host{width:${TILE_W}px!important;height:${TILE_H}px!important}
@@ -126,7 +126,8 @@ function number(value, fallback, min, max) {
 	return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
 }
 
-const isHidden = id => Array.isArray(prefs.hidden) && prefs.hidden.includes(id);
+// when(): módulo que só vale para alguns personagens (guia de classe, épico 46). Falso = sem botão e sem cartão no Esc.
+const isHidden = id => (Array.isArray(prefs.hidden) && prefs.hidden.includes(id)) || entries.get(id)?.when?.() === false;
 function setHidden(id, hidden) {
 	prefs.hidden = (prefs.hidden || []).filter(other => other !== id);
 	if (hidden) prefs.hidden.push(id);
@@ -136,7 +137,7 @@ function setHidden(id, hidden) {
 
 function ordered() {
 	const saved = Array.isArray(profile().order) ? profile().order : [];
-	return [...entries.values()].sort((a, b) => {
+	return [...entries.values()].filter(e => !e.when || e.when()).sort((a, b) => {
 		const ai = saved.indexOf(a.id), bi = saved.indexOf(b.id);
 		if (ai !== -1 && bi !== -1) return ai - bi;
 		if (ai !== -1) return -1;
@@ -736,10 +737,10 @@ function stopMouse(icon) {
 	}
 }
 
-function register({ icon, label, rank = 100 }) {
+function register({ icon, label, rank = 100, when = null }) {
 	if (!icon?.name || entries.has(icon.name)) return;
 	stopMouse(icon);
-	entries.set(icon.name, { id: icon.name, icon, label: label || icon.name, rank });
+	entries.set(icon.name, { id: icon.name, icon, label: label || icon.name, rank, when });
 	const previousAppend = icon.onAppend;
 	icon.onAppend = function (...args) {
 		previousAppend?.apply(this, args);

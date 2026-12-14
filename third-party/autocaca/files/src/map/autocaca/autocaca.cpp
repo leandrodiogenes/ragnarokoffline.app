@@ -244,6 +244,13 @@ struct Bot {
 	int32 endow_ele = -1;        // #485: o ultimo elemento que o bot pos na arma
 	bool hide_on = false;        // #489: furtividade entre alvos
 	bool hom_on = false;         // #488: cuidar do homunculo (chamar, reviver, alimentar, atacar, habilidades)
+	bool hate_on = false;        // #612: trocar o Hatred pelos alvos do mapa (Star Gladiator / Star Emperor / Sky Emperor)
+	int16 hate_m = -1;           // #612: mapa do ultimo plano de Hatred
+	int32 hate_want[3] = { 0, 0, 0 };  // #612: monstro desejado por vaga (0 Sol, 1 Lua, 2 Estrela; 0 = nenhum)
+	bool feel_on = false;        // #612: trocar tambem o Feeling para o mapa atual (os 3 astros no mapa onde caca)
+	int32 doc_lv = 0;            // #612: Document que falta (1 mapas, 2 monstros, 3 os dois); 0 = nenhum
+	int32 feel_need = 0;         // #612: astros (bits 0-2) que ainda vao para este mapa
+	t_tick hate_try[3] = { 0, 0, 0 };
 	t_tick hom_feed_at = 0, hom_call_at = 0;
 	std::unordered_map<uint16, t_tick> hom_retry;
 	int32 el_ctrl = 0;           // #488: elemental que ja recebeu o modo "ajudar"
@@ -910,7 +917,27 @@ SkillWhy slot_ready(map_session_data* sd, uint16 id, uint16 lv) {
 		const int32 k = id >= SG_SUN_COMFORT && id <= SG_STAR_COMFORT ? id - SG_SUN_COMFORT : id - SG_SUN_WARM;
 		if (sd->sc.getSCE(SC_MIRACLE) == nullptr && (k < 0 || k > 2 || sd->m != sd->feel_map[k].m))
 			return SkillWhy::Cond;
+		// #611: o Comfort tambem pede o dia do astro (skill.cpp: sg_info[k].day_func, allow_skill_without_day). Warmth nao.
+		if (id >= SG_SUN_COMFORT && id <= SG_STAR_COMFORT && sd->sc.getSCE(SC_MIRACLE) == nullptr
+			&& !battle_config.allow_skill_without_day && !sg_info[k].day_func())
+			return SkillWhy::Cond;
 	}
+	// #634: Star Burst / Star Cannon so dentro do seu Twinkling Galaxy (mesma conta do skill.cpp, USESKILL_FAIL_NEED_TWINKLING_GALAXY).
+	if (id == SKE_STAR_BURST || id == SKE_STAR_CANNON) {
+		bool inside = false;
+		if (unit_data* ud = unit_bl2ud(sd))
+			for (const std::shared_ptr<s_skill_unit_group>& g : ud->skillunits)
+				if (g != nullptr && g->skill_id == SKE_TWINKLING_GALAXY && g->unit != nullptr
+					&& distance_xy(sd->x, sd->y, g->unit->x, g->unit->y) <= skill_get_unit_range(g->skill_id, g->skill_lv)) {
+					inside = true;
+					break;
+				}
+		if (!inside)
+			return SkillWhy::Cond;
+	}
+	// #634: All In The Sky (70 AP) nao gasta o AP do Enchanting Sky (120): so com 190 ou mais quando voce o tem.
+	if (id == SKE_ALL_IN_THE_SKY && pc_checkskill(sd, SKE_ENCHANTING_SKY) > 0 && st != nullptr && st->ap < 190)
+		return SkillWhy::NoAp;
 	if (need.zeny > 0 && sd->status.zeny < need.zeny)
 		return SkillWhy::Resource;
 	for (const sc_type sc : need.status)
@@ -2621,6 +2648,160 @@ bool hom_step(map_session_data* sd, Bot& b, t_tick now) {
 }
 
 /// Os passos de classe antes do suporte e da luta. Verdadeiro = usou o tick.
+/// #612: o Hatred certo para este mapa. Alvos: a lista do mapa (desmarcados nunca), os mais comuns primeiro (linhas de
+/// spawn). Com MVP/chefe priorizado, o chefe do mapa ganha a vaga do tamanho dele; as outras vagas ficam com os comuns. Uma vaga por tamanho, com a regra do pc_set_hate_mob (Sol pequeno;
+/// Lua medio com 6.000+ HP; Estrela grande com 20.000+ HP). Vaga com outro monstro: Document Nv 2 apaga as 3 antes.
+void hate_plan(map_session_data* sd, Bot& b) {
+	b.hate_m = sd->m;
+	b.doc_lv = 0;
+	b.feel_need = 0;
+	for (int32 k = 0; k < 3; ++k) {
+		b.hate_want[k] = 0;
+		b.hate_try[k] = 0;
+	}
+	struct map_data* mapd = map_getmapdata(sd->m);
+	if (mapd == nullptr)
+		return;
+	const int32 doc_have = pc_checkskill(sd, SJ_DOCUMENT);
+	bool hate_doc = false, feel_doc = false;
+	// Feeling: os astros que voce tem (Nv 1 Sol, 2 Lua, 3 Estrela) vao todos para este mapa. Instancia nao (o indice e da copia).
+	std::string feel_txt;
+	if (b.feel_on && mapd->instance_id <= 0)
+		for (int32 k = 0; k < std::min<int32>(3, pc_checkskill(sd, SG_FEEL)); ++k) {
+			if (sd->feel_map[k].m == sd->m)
+				continue;
+			if (sd->feel_map[k].index != 0) {
+				if (doc_have < 1)
+					continue;  // Star Gladiator sem Document: so preenche vaga vazia
+				feel_doc = true;
+			}
+			b.feel_need |= 1 << k;
+		}
+	if (b.hate_on) {
+	const bool boss_only = prio_any(b);
+	std::unordered_map<int32, int64> count;
+	for (int32 i = 0; i < MAX_MOB_LIST_PER_MAP; ++i) {
+		const spawn_data* sp = mapd->moblist[i];
+		if (sp != nullptr && sp->id > 0)
+			count[sp->id] += std::max<int32>(1, sp->num);
+	}
+	int64 best[3] = { 0, 0, 0 };
+	uint32 best_hp[3] = { 0, 0, 0 };
+	bool boss_slot[3] = { false, false, false };
+	for (const auto& [id, n] : count) {
+		std::shared_ptr<s_mob_db> db = mob_db.find(id);
+		if (db == nullptr || !wanted(b, id))
+			continue;
+		const bool mvp = db->get_bosstype() == BOSSTYPE_MVP;
+		const bool chefe = !mvp && midgard::is_chefe(*db);
+		if (mvp && !b.hunt_mvp)
+			continue;
+		const bool boss = boss_only && ((mvp && b.mvp_first) || (chefe && b.chefe_first));
+		const int32 k = db->status.size;
+		const uint32 hp = db->status.max_hp;
+		if (k < 0 || k > 2 || (k == 1 && hp < 6000) || (k == 2 && hp < 20000))
+			continue;
+		if (boss_slot[k] && !boss)
+			continue;  // a vaga ja e do chefe priorizado
+		if ((boss && !boss_slot[k]) || n > best[k] || (n == best[k] && hp > best_hp[k])) {
+			best[k] = n;
+			best_hp[k] = hp;
+			b.hate_want[k] = id;
+			boss_slot[k] = boss_slot[k] || boss;
+		}
+	}
+	const bool doc = doc_have >= 2;
+	std::string what;
+	static const char* ASTRO[3] = { "Sol", "Lua", "Estrela" };
+	for (int32 k = 0; k < 3; ++k) {
+		const int32 w = b.hate_want[k];
+		if (w == 0 || sd->hate_mob[k] == w)
+			continue;
+		if (sd->hate_mob[k] != -1) {
+			if (!doc) {
+				b.hate_want[k] = 0;  // Star Gladiator sem Document: nao troca, so preenche vaga vazia
+				continue;
+			}
+			hate_doc = true;
+		}
+		std::shared_ptr<s_mob_db> db = mob_db.find(w);
+		what += std::string(what.empty() ? "" : ", ") + ASTRO[k] + ": " + (db != nullptr ? db->name : std::to_string(w));
+	}
+	if (what.empty() && b.hate_want[0] == 0 && b.hate_want[1] == 0 && b.hate_want[2] == 0)
+		say(sd, "Auto Caça: nenhum monstro deste mapa cabe numa vaga do Hatred (Sol pequeno; Lua médio 6.000+ HP; Estrela grande 20.000+ HP).");
+	else if (what.empty())
+		say(sd, "Auto Caça: o Hatred já está certo para este mapa.");
+	else
+		say(sd, "Auto Caça: Hatred deste mapa → %s.", what.c_str());
+	}
+	// Um Document so: Nv 1 e Nv 2 dividem a recarga de 60 s, entao mapas e monstros juntos vao no Nv 3.
+	b.doc_lv = hate_doc && feel_doc ? (doc_have >= 3 ? 3 : 2) : hate_doc ? 2 : feel_doc ? 1 : 0;
+	if (b.doc_lv == 2 && feel_doc)
+		b.feel_need = 0;  // sem o Nv 3: o Feeling fica para o proximo mapa (a recarga do Document)
+	if (b.feel_need != 0)
+		say(sd, "Auto Caça: Feeling dos astros → %s.", mapd->name);
+	if (b.doc_lv != 0)
+		say(sd, "Auto Caça: antes, o Document Nv %d apaga %s.", b.doc_lv, b.doc_lv == 3 ? "mapas e monstros" : b.doc_lv == 2 ? "os 3 monstros" : "os 3 mapas");
+}
+
+/// #612: Document Nv 2 (se preciso) e Hatred no alvo atual quando ele e o monstro desejado de uma vaga vazia.
+bool hate_step(map_session_data* sd, Bot& b, mob_data* md, t_tick now) {
+	if ((!b.hate_on || pc_checkskill(sd, SG_HATE) == 0) && (!b.feel_on || pc_checkskill(sd, SG_FEEL) == 0))
+		return false;
+	if (b.hate_m != sd->m)
+		hate_plan(sd, b);
+	if (b.doc_lv != 0) {
+		const uint16 lv = static_cast<uint16>(b.doc_lv);
+		if (!castable(sd, b, SJ_DOCUMENT, lv, now))
+			return false;
+		const int32 r = cast_now(sd, b, SJ_DOCUMENT, lv, sd, false, now);
+		if (r == 1) {
+			b.doc_lv = 0;
+			b.state = "apagando os registros (Document)";
+		}
+		return r != 0;
+	}
+	// Feeling: o jogo pergunta ao jogador (0x253) antes de gravar, e o bot nao responde a janela do client. Grava direto, como o
+	// clif_parse_FeelSaveOk faz depois do "sim", cobrando o SP do Feeling (100). Um astro por tick.
+	for (int32 k = 0; k < 3; ++k) {
+		if (!(b.feel_need & (1 << k)))
+			continue;
+		if (sd->feel_map[k].index != 0) {
+			if (sd->feel_map[k].m == sd->m)
+				b.feel_need &= ~(1 << k);
+			return false;  // o Document ainda nao apagou: espera
+		}
+		const status_data* st = status_get_status_data(*sd);
+		const int32 sp = std::max(0, skill_get_sp(SG_FEEL, static_cast<uint16>(k + 1)));
+		if (st == nullptr || st->sp < static_cast<uint32>(sp))
+			return false;
+		sd->feel_map[k].index = map_id2index(sd->m);
+		sd->feel_map[k].m = sd->m;
+		pc_setglobalreg(sd, add_str(sg_info[k].feel_var), sd->feel_map[k].index);
+		status_zap(sd, 0, sp);
+		clif_feel_info(sd, static_cast<uint8>(k), 0);
+		b.feel_need &= ~(1 << k);
+		b.state = "registrando o Feeling";
+		return true;
+	}
+	if (!b.hate_on || md == nullptr)
+		return false;
+	for (int32 k = 0; k < 3; ++k) {
+		if (b.hate_want[k] != md->mob_id || sd->hate_mob[k] != -1 || DIFF_TICK(b.hate_try[k], now) > 0)
+			continue;
+		const uint16 lv = static_cast<uint16>(k + 1);
+		if (pc_checkskill(sd, SG_HATE) < lv || !castable(sd, b, SG_HATE, lv, now))
+			return false;
+		const int32 r = cast_now(sd, b, SG_HATE, lv, md, false, now);
+		if (r == 1) {
+			b.hate_try[k] = now + 15000;  // o servidor pode recusar (tamanho/HP): nao insiste
+			b.state = "registrando o Hatred";
+		}
+		return r != 0;
+	}
+	return false;
+}
+
 bool class_step(map_session_data* sd, Bot& b, t_tick now) {
 	if (stance_off_step(sd, b, now))
 		return true;
@@ -2629,6 +2810,8 @@ bool class_step(map_session_data* sd, Bot& b, t_tick now) {
 	mob_data* md = b.target != 0 ? map_id2md(b.target) : nullptr;
 	if (md != nullptr && (md->status.hp <= 0 || md->m != sd->m))
 		md = nullptr;
+	if (hate_step(sd, b, md, now))
+		return true;
 	if (b.posture != 4 && resource_step(sd, b, md, now))
 		return true;
 	if (b.posture != 4 && endow_step(sd, b, md, now))
@@ -4532,6 +4715,8 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	}
 	b.hide_on = cfg_int(sd, "cls.hide", 0) != 0;
 	b.hom_on = cfg_int(sd, "cls.hom", 0) != 0;
+	b.hate_on = cfg_int(sd, "cls.hate", 0) != 0;
+	b.feel_on = cfg_int(sd, "cls.feel", 0) != 0;
 	g_show[sd->status.char_id] = b.show;
 	b.ignore = parse_ids(cfg_str(sd, map_key(sd->m)));
 }
@@ -4542,7 +4727,7 @@ constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.volta", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
 	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo",
-	"cls.zeny", "cls.endow", "cls.hide", "cls.hom" };
+	"cls.zeny", "cls.endow", "cls.hide", "cls.hom", "cls.hate", "cls.feel" };
 
 std::string prof_path(const std::string& slug, const char* key) {
 	std::string k = key;
@@ -5087,6 +5272,27 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	// Cura como ataque: High Heal e Heal primeiro (Aspersio, Resurrection e Sanctuary sao mais caras ou gastam gema).
 	auto heal_rank = [](uint16 id) { return id == AB_HIGHNESSHEAL ? 0 : id == AL_HEAL ? 1 : 2; };
 	std::stable_sort(heal.begin(), heal.end(), [&](const C& a, const C& b) { return heal_rank(a.id) < heal_rank(b.id); });
+	// #634 Sky Emperor: so Noon Blast + Midnight Kick, os de mais dano por SP (o Rising Sun/Moon sai sozinho como gerador;
+	// Sunset e Dawn pedem dois Rising e rendem menos). Fora: Star Burst (apaga o Twinkling Galaxy e joga fora os pulsos dele),
+	// All In The Sky (sem RE_LVL_DMOD: menos que um Noon e gasta 70 AP), Sky Sun/Moon e Star Light Kick (menos dano por SP).
+	const bool ske = (sd->class_ & MAPID_FOURTHMASK) == MAPID_SKY_EMPEROR;
+	if (ske) {
+		combos.erase(std::remove_if(combos.begin(), combos.end(), [](const C& c) { return c.id != SKE_NOON_BLAST && c.id != SKE_MIDNIGHT_KICK; }),
+			combos.end());
+		std::stable_sort(combos.begin(), combos.end(), [](const C& a, const C& b) { return a.pow > b.pow; });
+		// Rising e Galaxy sao geradores; os chutes do Star Emperor pedem postura e rendem bem menos que os de 4a (New Moon Kick
+		// ainda deixa invisivel). Gravity Control e debuff do Star Emperor: fora.
+		auto not_ske = [](const C& c) {
+			switch (c.id) {
+				case SKE_NOON_BLAST: case SKE_MIDNIGHT_KICK:
+					return false;
+				default:
+					return true;
+			}
+		};
+		dmg.erase(std::remove_if(dmg.begin(), dmg.end(), not_ske), dmg.end());
+		debuffs.clear();
+	}
 	std::vector<SkillSlot> sk;
 	auto put = [&](const std::vector<C>& v, size_t max, int16 emin) {
 		for (size_t k = 0; k < v.size() && k < max && sk.size() < MAX_ATK_SKILLS; ++k) {
@@ -5123,9 +5329,19 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 	// Suporte: curas, buffs seus, buffs do grupo, limpezas, invocacao, cancao, ressurreicao, campo no chao.
 	const bool party = sd->status.party_id != 0;
 	std::vector<std::pair<int32, SupSlot>> sup;  // (ordem, slot)
+	// #610: as 4 posturas do Star Emperor se desligam (EndOnStart): so uma no Suporte. Star Emperor: Universe se aprendida
+	// (as skills SJ_ a contam como as 3), senao Sun. Sky Emperor: Sun (+5% de ATK; a Universe so da +5 nos atributos e as
+	// skills de 4a nao pedem postura), Universe so sem a Sun. Sprint (TK_RUN) fica manual: correr sozinho tira o bot do lugar.
+	const uint16 stance = ske ? (pc_checkskill(sd, SJ_SUNSTANCE) > 0 ? SJ_SUNSTANCE : SJ_UNIVERSESTANCE)
+		: (pc_checkskill(sd, SJ_UNIVERSESTANCE) > 0 ? SJ_UNIVERSESTANCE : SJ_SUNSTANCE);
 	for (int32 i = 0; i < MAX_SKILL; ++i) {
 		const uint16 id = sd->status.skill[i].id;
 		if (id == 0 || sd->status.skill[i].lv == 0 || sd->status.skill[i].flag != SKILL_FLAG_PERMANENT)
+			continue;
+		if (id == TK_RUN || ((id == SJ_SUNSTANCE || id == SJ_LUNARSTANCE || id == SJ_STARSTANCE || id == SJ_UNIVERSESTANCE) && id != stance))
+			continue;
+		// #634: as Lights do Star Emperor nao valem para as skills de 4a: o Sky Emperor nao gasta SP com elas.
+		if (ske && (id == SJ_LIGHTOFSUN || id == SJ_LIGHTOFMOON || id == SJ_LIGHTOFSTAR))
 			continue;
 		const int32 cat = support_cat(id);
 		const uint16 lv = cat < 0 ? 0 : pc_checkskill(sd, id);
@@ -5152,7 +5368,8 @@ std::string suggest_json(map_session_data* sd, bool measured) {
 				const status_data* st = status_get_status_data(*sd);
 				const int32 ap = std::max(0, need.ap)
 					+ (need.ap_rate > 0 && st != nullptr ? static_cast<int32>(static_cast<int64>(st->max_ap) * need.ap_rate / 100) : 0);
-				s.boss = ap >= 100;
+				// #634: o Enchanting Sky (120 AP) e o centro do Sky Emperor: vale sempre, nao so em chefe.
+				s.boss = ap >= 100 && id != SKE_ENCHANTING_SKY;
 				break;
 			}
 			case 2: order = 3; s.dest = party && !self ? 1 : 0; break;
@@ -5419,7 +5636,8 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"cls\":{\"id\":" + std::to_string(sd->status.class_) + ",\"nome\":\"" + job_name(sd->status.class_) + "\",\"sug\":"
 		+ std::to_string(cfg_int(sd, "cls.sug", 0)) + ",\"zeny\":" + std::to_string(cfgb_cls.zeny_limit) + ",\"endow\":"
 		+ (cfgb_cls.endow_on ? "1" : "0") + ",\"conv\":" + (cfgb_cls.endow_conv ? "1" : "0") + ",\"hide\":" + (cfgb_cls.hide_on ? "1" : "0")
-		+ ",\"hom\":" + (cfgb_cls.hom_on ? "1" : "0") + ",\"temhom\":" + (sd->hd != nullptr ? "1" : "0") + "}"
+		+ ",\"hom\":" + (cfgb_cls.hom_on ? "1" : "0") + ",\"temhom\":" + (sd->hd != nullptr ? "1" : "0")
+		+ ",\"hate\":" + (cfgb_cls.hate_on ? "1" : "0") + ",\"feel\":" + (cfgb_cls.feel_on ? "1" : "0") + ",\"sg\":" + (pc_checkskill(sd, SG_HATE) > 0 ? "1" : "0") + "}"
 		+ f5
 		+ f6
 		+ f789
@@ -5499,7 +5717,7 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("cls.endow", v);
-		} else if (k == "hide" || k == "hom" || k == "sugcls") {  // #489, #488, #480
+		} else if (k == "hide" || k == "hom" || k == "hate" || k == "feel" || k == "sugcls") {  // #489, #488, #612, #480
 			std::vector<int32> v1;
 			if (!nums(v, v1) || v1.size() != 1 || (k != "sugcls" && v1[0] > 1) || v1[0] > 99999) {
 				problem = k + " invalido";
