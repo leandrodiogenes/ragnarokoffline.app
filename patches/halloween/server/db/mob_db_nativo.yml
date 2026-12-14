@@ -1,0 +1,15 @@
+# Halloween Town (épico 39): o visual da Blair. O client tem o sprite E_MD_DEPRESS_SOUL (3887),
+# mas a tabela de monstros do servidor não; um NPC só usa sprite que o servidor conhece.
+# O script nunca invoca este monstro.
+  - Id: 3887
+    AegisName: E_MD_DEPRESS_SOUL
+    Name: Blair
+    Level: 1
+    Hp: 1
+    Size: Medium
+    Race: Demon
+    Element: Dark
+    ElementLevel: 1
+    WalkSpeed: 200
+    Ai: 06
+    Class: Normal

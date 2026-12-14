@@ -1,0 +1,5 @@
+# Halloween Town (épico 39): sobrescritas de itens que já existem.
+# Entra no db/re/item_db_nativo.yml, lido depois das tabelas base (apply-eventos-server.py).
+  - Id: 12990
+    AegisName: Pet_Egg_Scroll7
+    Name: Halloween Spooky Pack

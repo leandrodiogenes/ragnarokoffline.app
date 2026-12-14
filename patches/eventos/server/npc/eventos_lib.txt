@@ -1,0 +1,81 @@
+// ====================================================================
+// Biblioteca dos eventos nativos (épico 39): funções que todo evento com janela
+// usa. Carregada antes dos eventos (apply-eventos-server.py). Doc: ro-source/docs/eventos/GUIA.md.
+//
+//   callfunc "EV_Reply", <id>, "<texto>";      resposta da ponte: "@@reply <id> <parte>/<total> <texto>",
+//                                              em partes de 180 bytes (o chat corta em 254). Jogador anexado.
+//   callfunc("EV_Json", "<texto>")             o texto entre aspas, pronto para JSON
+//   callfunc("EV_Clock", <segundos>)           "m:ss"
+//   callfunc("EV_Members", <grupo>, <conta>, <personagem>, "<mapa>")
+//                                              quem está no mapa: todo o grupo (grupo > 0) ou só o personagem.
+//                                              Preenche $@EV_MA[] (contas) e $@EV_MC[] (personagens); devolve quantos.
+//   callfunc "EV_Send", "<evento>", "<texto>", <grupo>, <conta>, <personagem>, "<mapa>";
+//                                              "@@event <evento> <texto>" para cada um de EV_Members, pelo char id
+//                                              (sem attachrid: serve dentro de evento de morte).
+// ====================================================================
+
+function	script	EV_Reply	{
+	.@req = getarg(0);
+	.@line$ = getarg(1);
+	.@len = getstrlen(.@line$);
+	.@parts = (.@len + 179) / 180;
+	if (.@parts < 1) .@parts = 1;
+	for (.@i = 0; .@i < .@parts; .@i++)
+		dispbottom "@@reply " + .@req + " " + (.@i + 1) + "/" + .@parts + " " + substr(.@line$, .@i * 180, min(.@len, (.@i + 1) * 180) - 1);
+	return;
+}
+
+function	script	EV_Json	{
+	return "\"" + replacestr(replacestr(getarg(0), "\\", "\\\\"), "\"", "\\\"") + "\"";
+}
+
+function	script	EV_Clock	{
+	.@t = getarg(0);
+	.@s = .@t % 60;
+	if (.@s < 10) return (.@t / 60) + ":0" + .@s;
+	return (.@t / 60) + ":" + .@s;
+}
+
+function	script	EV_Members	{
+	.@pid = getarg(0);
+	.@aid = getarg(1);
+	.@cid = getarg(2);
+	.@map$ = getarg(3);
+	deletearray $@EV_MA[0], 128;
+	deletearray $@EV_MC[0], 128;
+	.@n = 0;
+	if (.@pid) {
+		getpartymember .@pid, 1;
+		copyarray .@pc[0], $@partymembercid[0], $@partymembercount;
+		getpartymember .@pid, 2;
+		copyarray .@pa[0], $@partymemberaid[0], $@partymembercount;
+		.@total = $@partymembercount;
+		for (.@i = 0; .@i < .@total; .@i++) {
+			if (!isloggedin(.@pa[.@i], .@pc[.@i])) continue;
+			if (strcharinfo(3, .@pc[.@i]) != .@map$) continue;
+			$@EV_MA[.@n] = .@pa[.@i];
+			$@EV_MC[.@n] = .@pc[.@i];
+			.@n++;
+		}
+	} else if (.@cid) {
+		// "&&" do rAthena avalia os dois lados: strcharinfo de quem saiu do jogo dá erro e
+		// derruba o script. Um if de cada vez.
+		if (isloggedin(.@aid, .@cid)) {
+			if (strcharinfo(3, .@cid) == .@map$) {
+				$@EV_MA[0] = .@aid;
+				$@EV_MC[0] = .@cid;
+				.@n = 1;
+			}
+		}
+	}
+	return .@n;
+}
+
+function	script	EV_Send	{
+	.@msg$ = "@@event " + getarg(0) + " " + getarg(1);
+	.@n = callfunc("EV_Members", getarg(2), getarg(3), getarg(4), getarg(5));
+	copyarray .@cid[0], $@EV_MC[0], .@n;
+	for (.@i = 0; .@i < .@n; .@i++)
+		dispbottom .@msg$, 0xFFFFFF, .@cid[.@i];
+	return;
+}

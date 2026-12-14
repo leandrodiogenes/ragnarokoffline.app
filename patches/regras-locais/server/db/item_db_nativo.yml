@@ -1,0 +1,10 @@
+# Regras de troca locais do usuário (antes no mod halloween-town, commit 477b76e do fork):
+# as armas sombrias de Super Novice podem ir ao chão e à Kafra.
+  - Id: 24684
+    Trade:
+      NoDrop: false
+      NoStorage: false
+  - Id: 24744
+    Trade:
+      NoDrop: false
+      NoStorage: false

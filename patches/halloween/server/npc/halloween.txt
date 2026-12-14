@@ -1,0 +1,1275 @@
+// ====================================================================
+// Halloween Town nativa (épico 39): a noite do Casper sem diálogos.
+// Evento original: "Casper's Halloween Night", de Lil Art (mod halloween-town,
+// fork leandrodiogenes/halloweentown). Esta versão é a mesma noite, com as
+// conversas trocadas por janelas compiladas no client:
+//   HalloweenWindow (entrada, Roteiro, Diário, resultado) e HalloweenTracker
+//   (rastreador fixo, falas em cartões, marcas no minimapa).
+//
+// Nenhum script deste arquivo abre diálogo (mes/next/select): diálogo aberto
+// descartava eventos de morte e prendia o personagem no meio da luta (#250).
+//
+// Protocolo (mesma ponte das outras janelas):
+//   pedido:   @hwui <id> <op> [args]        (bindatcmd -> Casper#HWgate::OnRequest)
+//               entrada         dados da janela de entrada (JSON)
+//               voar <lua>      abre a noite (líder/sozinho) ou entra na do grupo
+//               get             o estado da noite agora (mesma linha do "s")
+//               voltar          depois do baú: volta para Niflheim
+//               casper          teleporta até o Casper de Niflheim (185, 188)
+//             (voar: quem já entrou na noite aberta volta para ela de qualquer lugar; abrir ou entrar pela 1ª vez pede o Casper perto)
+//   (biblioteca: patches/eventos/server/npc/eventos_lib.txt)
+//   resposta: dispbottom "@@reply <id> <parte>/<total> ok|<texto>" ou "err|<mensagem>"
+//   avisos:   dispbottom "@@event halloween <texto>":
+//               abrir                       clique no Casper de Niflheim
+//               s <estado>                  a cada segundo, para quem está na noite
+//               fala <chave> [quem]         uma fala da história (cartão + Diário)
+//               doce <0-3> <quem>           tigela de doces (0 doce, 1 tesouro, 2 campeão, 3 bomba)
+//               resultado <campos>          o baú, para cada membro
+//               fim                         a noite acabou
+//
+// Linha de estado ("s"), campos separados por espaço:
+//   1 etapa  2 lua  3 segundos restantes  4 horda  5 meta  6 abates a,b,c
+//   7 monstros a,b,c  8 campeões vivos  9 crianças achadas  10 situação das 6
+//   crianças (0 ainda não, 1 perdida agora, 2 achada, 3 levada)  11 crianças
+//   perdidas "c.x.y.seg" separadas por vírgula ou "-"  12 lanternas (bits)
+//   13 segundos sem escudo (0 = escudo ativo)  14 vida do chefe em milésimos (-1 sem
+//   chefe)  15 chefe (id)  16 destino "x.y" ou "-"  17 quedas  18 segundos de noite
+//   19 tigelas abertas  20 Casper "x.y" ou "-"  21 Blair "x.y" ou "-"
+//   22 dono (char id)  23 nome do dono (resto da linha)
+//
+// Etapas: 0 chegada, 1 horda 1, 2 Blair no cemitério, 3 chefe 1, 4 casa do
+// Casper, 5 horda 2, 6 Casper, 7 chefe 2, 8 Blair na colina, 9 horda 3, 10 Casper,
+// 11 Blair no portal, 12 chefe final, 13 a alma da Blair, 14 baú, 15 fim.
+//
+// Lugares em hw_town (400x400): portal 261,158 (abóboras em volta), cemitério
+// 202,240, casa do Casper 239,232 (ele espera em 236,229), colina 336,328.
+// ====================================================================
+
+hw_town	mapflag	nomemo
+hw_town	mapflag	noteleport
+hw_town	mapflag	nosave	SavePoint
+hw_town	mapflag	nopenalty
+hw_town	mapflag	nobranch
+hw_town	mapflag	monster_noteleport
+
+// --- Ajudantes ----------------------------------------------------------------
+
+// 1 quando o personagem anexado faz parte da noite aberta: o dono, ou alguém do
+// grupo do dono que já entrou (voou com o Casper)
+function	script	HW_InRun	{
+	if (getcharid(0) == $@HW_CID) return 1;
+	return ($@HW_PID && getcharid(1) == $@HW_PID && HW_Run == $@HW_RunID);
+}
+
+
+// Quem da noite está no hw_town agora (EV_Members da biblioteca). Preenche
+// $@HW_MA[] (contas) e $@HW_MC[] (personagens); devolve quantos.
+function	script	HW_Members	{
+	.@n = callfunc("EV_Members", $@HW_PID, $@HW_AID, $@HW_CID, "hw_town");
+	deletearray $@HW_MA[0], 128;
+	deletearray $@HW_MC[0], 128;
+	if (.@n) {
+		copyarray $@HW_MA[0], $@EV_MA[0], .@n;
+		copyarray $@HW_MC[0], $@EV_MC[0], .@n;
+	}
+	return .@n;
+}
+
+// "@@event halloween <texto>" para cada um da noite no hw_town
+function	script	HW_Ev	{
+	callfunc "EV_Send", "halloween", getarg(0), $@HW_PID, $@HW_AID, $@HW_CID, "hw_town";
+	return;
+}
+
+// Uma fala da história para todos: callfunc "HW_Say", "<chave>";
+function	script	HW_Say	{
+	callfunc "HW_Ev", "fala " + getarg(0);
+	return;
+}
+
+// Dá <n> Halloween Coins a cada um da noite no mapa, seja quem for que matou
+function	script	HW_Coins	{
+	.@n = callfunc("HW_Members");
+	copyarray .@aid[0], $@HW_MA[0], .@n;
+	for (.@i = 0; .@i < .@n; .@i++)
+		getitem 6658, getarg(0), .@aid[.@i];
+	return;
+}
+
+// Guarda no banco de moedas as Halloween Coins que o jogador anexado carrega
+function	script	HW_Deposit	{
+	.@n = countitem(6658);
+	if (.@n < 1) return 0;
+	delitem 6658, .@n;
+	#HW_COINBANK += .@n;
+	dispbottom "[Halloween Town] " + .@n + " Halloween Coins foram para o seu banco de moedas (" + #HW_COINBANK + ").", 0xFF8C00;
+	return .@n;
+}
+
+// Só o dono da noite (líder do grupo ou quem está sozinho) conduz a história
+function	script	HW_IsOwner	{
+	if (getcharid(0) == $@HW_CID) return 1;
+	if ($@HW_PID && getcharid(1) == $@HW_PID)
+		dispbottom "[Halloween Town] Só o líder do grupo, " + $@HW_Name$ + ", conduz a história esta noite.", 0xFF8C00;
+	return 0;
+}
+
+// Chefe de <1 chefe 1 | 2 chefe 2 | 3 final> na lua atual
+function	script	HW_Boss	{
+	setarray .@b[0], 1039, 2483, 20520,	// chefe 1: Baphomet, Nightmare Baphomet, Chaos Baphomet
+	                 1492, 1832, 20928,	// chefe 2: Samurai Specter, Ifrit, The One
+	                 1418, 3029, 20943;	// final: Evil Snake Lord, Reaper Yanku, Death Witch
+	return .@b[(getarg(0) - 1) * 3 + $@HW_Tier - 1];
+}
+
+// Chefe <1|2> perto do dono
+function	script	HW_BossNearOwner	{
+	.@id = callfunc("HW_Boss", getarg(0));
+	.@x = 261;
+	.@y = 158;
+	getmapxy(.@m$, .@px, .@py, BL_PC, $@HW_Name$);
+	if (.@m$ == "hw_town") { .@x = .@px; .@y = .@py; }
+	areamonster "hw_town", .@x - 3, .@y - 3, .@x + 3, .@y + 3, "--ja--", .@id, 1, "HW_Engine::OnMvp" + getarg(0) + "Kill";
+	$@HW_BossGID = $@mobid[0];
+	callfunc "HW_Say", "chefe" + getarg(0);
+	return;
+}
+
+// Uma criança perdida encontrada: qualquer um da noite a manda para casa.
+function	script	HW_Child	{
+	.@c = getarg(0);
+	if (!$@HW_Active || !callfunc("HW_InRun") || !($@HW_KidOut & (1 << .@c))) return;
+	$@HW_KidOut = $@HW_KidOut & ~(1 << .@c);
+	$@HW_KidFound = $@HW_KidFound | (1 << .@c);
+	$@HW_Kids++;
+	$@HW_Bless = 1;	// o laço de 1 s abençoa o grupo
+	callfunc "HW_Coins", 10;
+	specialeffect EF_ANGEL, AREA, strnpcinfo(0);
+	hideonnpc strnpcinfo(0);
+	callfunc "HW_Say", "crianca" + .@c + " " + strcharinfo(0);
+	return;
+}
+
+// Uma tigela de doces na porta: uma batida, doce... ou travessura.
+function	script	HW_Bowl	{
+	.@b = getarg(0);
+	if (!$@HW_Active || !callfunc("HW_InRun") || !($@HW_BowlOut & (1 << .@b))) return;
+	$@HW_BowlOut = $@HW_BowlOut & ~(1 << .@b);
+	$@HW_Bowls++;
+	getmapxy(.@m$, .@x, .@y, BL_NPC, strnpcinfo(0));
+	hideonnpc strnpcinfo(0);
+	.@r = rand(100);
+	if (.@r < 35) {
+		// doce: o grupo é abençoado e quem bateu ganha moedas
+		$@HW_Bless = 1;
+		getitem 6658, 15;
+		.@kind = 0;
+	} else if (.@r < 55) {
+		// tesouro: moedas para todos, e quem bateu é curado
+		callfunc "HW_Coins", 40;
+		percentheal 100, 100;
+		.@kind = 1;
+	} else if (.@r < 80) {
+		// travessura: algo acorda dentro da tigela
+		.@h = $@HW_Horde;
+		if (!.@h) .@h = 1;
+		callfunc "HW_Champion", .@h, rand(3), .@x, .@y;
+		.@kind = 2;
+	} else {
+		// travessura: abóbora-bomba
+		specialeffect2 EF_SUI_EXPLOSION;
+		percentheal -40, 0;
+		sc_start SC_STUN, 2000, 1;
+		.@kind = 3;
+	}
+	callfunc "HW_Ev", "doce " + .@kind + " " + strcharinfo(0);
+	return;
+}
+
+// Um Jack-o'-Champion da horda <1|2|3>, tipo <0..2>, em <x>,<y>: coroado,
+// grande, 6x a vida. Durante a horda vale 10 do seu tipo.
+function	script	HW_Champion	{
+	switch (($@HW_Tier - 1) * 3 + getarg(0)) {
+	case 1: setarray .@id[0], 1163, 1297, 1208; break;
+	case 2: setarray .@id[0], 1268, 1219, 1302; break;
+	case 3: setarray .@id[0], 1283, 1120, 1720; break;
+	case 4: setarray .@id[0], 3200, 2993, 2959; break;
+	case 5: setarray .@id[0], 20360, 2736, 3480; break;
+	case 6: setarray .@id[0], 3193, 2474, 20367; break;
+	case 7: setarray .@id[0], 20420, 3474, 3041; break;
+	case 8: setarray .@id[0], 3448, 3039, 20616; break;
+	case 9: setarray .@id[0], 20920, 3091, 20939; break;
+	default: return;
+	}
+	.@mob = .@id[getarg(1)];
+	.@x = getarg(2);
+	.@y = getarg(3);
+	areamonster "hw_town", .@x - 2, .@y - 2, .@x + 2, .@y + 2, "Jack-o'-Champion " + getmonsterinfo(.@mob, MOB_NAME), .@mob, 1, "HW_Engine::OnChampKill" + getarg(1), Size_Large;
+	.@g = $@mobid[0];
+	if (!.@g || !unitexists(.@g)) return;
+	.@hp = getmonsterinfo(.@mob, MOB_MAXHP) * 6;
+	setunitdata .@g, UMOB_MAXHP, .@hp;
+	setunitdata .@g, UMOB_HP, .@hp;
+	hateffect HAT_EF_SUBJECT_AURA_GOLD, true, .@g;
+	$@HW_ChampN[getarg(1)] += 1;	// mais um para o HW_Engine::L_Tally esperar
+	return;
+}
+
+// Uma célula livre na cidade, longe do portal: devolve 1 e põe em $@HW_FX/$@HW_FY
+function	script	HW_FreeCell	{
+	for (.@try = 0; .@try < 50; .@try++) {
+		getfreecell("hw_town", .@x, .@y, 217, 202, 127, 156);
+		if (distance(.@x, .@y, 261, 158) >= 25) {
+			$@HW_FX = .@x;
+			$@HW_FY = .@y;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// Casper e Blair: onde estão (para o minimapa). callfunc "HW_Place", "Casper"|"Blair", x, y;
+// x 0 = escondido.
+function	script	HW_Place	{
+	.@who$ = getarg(0);
+	.@x = getarg(1);
+	.@y = getarg(2);
+	if (.@x) {
+		movenpc .@who$ + "#HW", .@x, .@y;
+		hideoffnpc .@who$ + "#HW";
+	} else {
+		hideonnpc .@who$ + "#HW";
+	}
+	if (.@who$ == "Casper") { $@HW_CasX = .@x; $@HW_CasY = .@y; }
+	else { $@HW_BlaX = .@x; $@HW_BlaY = .@y; }
+	return;
+}
+
+// O estado da noite numa linha (ver o cabeçalho)
+function	script	HW_State	{
+	.@now = gettimetick(2);
+	.@rem = $@HW_TimeLimit - .@now;
+	if (.@rem < 0) .@rem = 0;
+	.@ids$ = "0,0,0";
+	if ($@HW_Stage == 1 || $@HW_Stage == 5 || $@HW_Stage == 9)
+		.@ids$ = $@HW_Id[0] + "," + $@HW_Id[1] + "," + $@HW_Id[2];
+	.@champs = 0;
+	for (.@i = 0; .@i < 3; .@i++)
+		.@champs += mobcount("hw_town", "HW_Engine::OnChampKill" + .@i);
+	// crianças
+	.@kids$ = "";
+	.@pos$ = "";
+	for (.@c = 1; .@c <= 6; .@c++) {
+		if ($@HW_KidOut & (1 << .@c)) {
+			.@kids$ += "1";
+			.@left = $@HW_KidT[.@c] + 240 - .@now;
+			if (.@left < 0) .@left = 0;
+			if (.@pos$ != "") .@pos$ += ",";
+			.@pos$ += .@c + "." + $@HW_KidPX[.@c] + "." + $@HW_KidPY[.@c] + "." + .@left;
+		} else if ($@HW_KidFound & (1 << .@c)) .@kids$ += "2";
+		else if ($@HW_KidSeen & (1 << .@c)) .@kids$ += "3";
+		else .@kids$ += "0";
+	}
+	if (.@pos$ == "") .@pos$ = "-";
+	// escudo
+	.@open = 0;
+	if ($@HW_ShieldBack) {
+		.@open = $@HW_ShieldBack - .@now;
+		if (.@open < 1) .@open = 1;
+	}
+	// chefe vivo: vida e posição
+	.@hp = -1;
+	.@boss = 0;
+	.@dest$ = "-";
+	if (($@HW_Stage == 3 || $@HW_Stage == 7 || $@HW_Stage == 12) && $@HW_BossGID && unitexists($@HW_BossGID)) {
+		getunitdata $@HW_BossGID, .@ud;
+		if (.@ud[UMOB_MAXHP] >= 1000) .@hp = .@ud[UMOB_HP] / (.@ud[UMOB_MAXHP] / 1000);
+		else if (.@ud[UMOB_MAXHP] > 0) .@hp = .@ud[UMOB_HP] * 1000 / .@ud[UMOB_MAXHP];
+		if (.@hp > 1000) .@hp = 1000;
+		.@boss = .@ud[UMOB_CLASS];
+		.@dest$ = .@ud[UMOB_X] + "." + .@ud[UMOB_Y];
+	}
+	switch ($@HW_Stage) {
+	case 0:
+	case 6:
+	case 10:
+		if ($@HW_CasX) .@dest$ = $@HW_CasX + "." + $@HW_CasY;
+		break;
+	case 2:
+	case 8:
+	case 11:
+	case 13:
+		if ($@HW_BlaX) .@dest$ = $@HW_BlaX + "." + $@HW_BlaY;
+		break;
+	case 4:
+		.@dest$ = "236.229";
+		break;
+	case 12:
+		if (.@dest$ == "-") .@dest$ = "261.158";
+		break;
+	case 14:
+		.@dest$ = $@HW_BoxX + "." + $@HW_BoxY;
+		break;
+	}
+	.@cas$ = "-";
+	if ($@HW_CasX) .@cas$ = $@HW_CasX + "." + $@HW_CasY;
+	.@bla$ = "-";
+	if ($@HW_BlaX) .@bla$ = $@HW_BlaX + "." + $@HW_BlaY;
+	return $@HW_Stage + " " + $@HW_Tier + " " + .@rem + " " + $@HW_Horde + " " + $@HW_Goal + " "
+		+ $@HW_K[0] + "," + $@HW_K[1] + "," + $@HW_K[2] + " " + .@ids$ + " " + .@champs + " "
+		+ $@HW_Kids + " " + .@kids$ + " " + .@pos$ + " " + $@HW_LitMask + " " + .@open + " "
+		+ .@hp + " " + .@boss + " " + .@dest$ + " " + $@HW_Deaths + " " + (.@now - $@HW_RunID) + " "
+		+ $@HW_Bowls + " " + .@cas$ + " " + .@bla$ + " " + $@HW_CID + " " + $@HW_Name$;
+}
+
+
+// --- Entrada: Casper em Niflheim -------------------------------------------
+// Clicar abre a janela de entrada. A janela pede por @hwui (OnRequest).
+niflheim,185,190,4	script	Casper#HWgate	10029,{
+	dispbottom "@@event halloween abrir";
+	end;
+
+OnInit:
+	bindatcmd "hwui", strnpcinfo(3) + "::OnRequest", 0, 99;
+	end;
+
+OnRequest:
+	freeloop(1);
+	.@req = atoi(.@atcmd_parameters$[0]);
+	if (.@req < 1) end;
+	.@op$ = .@atcmd_parameters$[1];
+	if (.@op$ == "entrada") .@out$ = "ok|" + callsub(S_Entrada);
+	else if (.@op$ == "get") {
+		.@out$ = "ok|";
+		if ($@HW_Active) .@out$ += callfunc("HW_State");
+	}
+	else if (.@op$ == "voar") .@out$ = callsub(S_Voar, atoi(.@atcmd_parameters$[2]));
+	else if (.@op$ == "voltar") .@out$ = callsub(S_Voltar);
+	else if (.@op$ == "casper") .@out$ = callsub(S_Casper);
+	else .@out$ = "err|Pedido desconhecido.";
+	callfunc "EV_Reply", .@req, .@out$;
+	end;
+
+// Dados da janela de entrada, em JSON
+S_Entrada:
+	.@now = gettimetick(2);
+	.@cd = HW_Cooldown - .@now;
+	if (.@cd < 0) .@cd = 0;
+	.@pid = getcharid(1);
+	.@leader = 1;
+	if (.@pid && getpartyleader(.@pid, 2) != getcharid(0)) .@leader = 0;
+	// a noite aberta, se houver
+	.@run = 0;
+	.@mine = 0;
+	.@rem = 0;
+	if ($@HW_Active && .@now < $@HW_TimeLimit) {
+		.@run = $@HW_Tier;
+		.@rem = $@HW_TimeLimit - .@now;
+		if (getcharid(0) == $@HW_CID || ($@HW_PID && .@pid == $@HW_PID)) .@mine = 1;
+	}
+	getmapxy(.@m$, .@x, .@y, BL_PC);
+	.@near = (.@m$ == "niflheim" && distance(.@x, .@y, 185, 190) <= 15);
+	// grupo: nome, nível, online
+	.@party$ = "[]";
+	if (.@pid) {
+		getpartymember .@pid, 0;
+		copyarray .@pn$[0], $@partymembername$[0], $@partymembercount;
+		getpartymember .@pid, 1;
+		copyarray .@pc[0], $@partymembercid[0], $@partymembercount;
+		getpartymember .@pid, 2;
+		copyarray .@pa[0], $@partymemberaid[0], $@partymembercount;
+		.@total = $@partymembercount;
+		.@party$ = "[";
+		for (.@i = 0; .@i < .@total; .@i++) {
+			.@on = isloggedin(.@pa[.@i], .@pc[.@i]);
+			.@lv = 0;
+			if (.@on) .@lv = readparam(BaseLevel, .@pc[.@i]);
+			if (.@i) .@party$ += ",";
+			.@party$ += "[" + callfunc("EV_Json", .@pn$[.@i]) + "," + .@lv + "," + .@on + "," + (getpartyleader(.@pid, 2) == .@pc[.@i]) + "]";
+		}
+		.@party$ += "]";
+	}
+	.@best$ = "[";
+	for (.@t = 1; .@t <= 3; .@t++) {
+		if (.@t > 1) .@best$ += ",";
+		.@best$ += "[" + $HW_Best[.@t] + "," + callfunc("EV_Json", $HW_BestGrade$[.@t]) + "," + callfunc("EV_Json", $HW_BestBy$[.@t]) + "]";
+	}
+	.@best$ += "]";
+	return "{\"lv\":" + BaseLevel + ",\"re\":" + checkre(0) + ",\"cd\":" + .@cd + ",\"near\":" + .@near
+		+ ",\"leader\":" + .@leader + ",\"run\":" + .@run + ",\"mine\":" + .@mine + ",\"joined\":" + (HW_Run == $@HW_RunID && .@run > 0)
+		+ ",\"rem\":" + .@rem + ",\"owner\":" + callfunc("EV_Json", $@HW_Name$) + ",\"party\":" + .@party$
+		+ ",\"best\":" + .@best$ + ",\"myBest\":" + HW_Best + ",\"coins\":" + #HW_COINBANK + "}";
+
+// Voar: abre a noite <lua> (dono) ou entra na noite do grupo
+S_Voar:
+	.@tier = getarg(0);
+	setarray .@lv[1], 90, 100, 200;
+	setarray .@moon$[1], "Blue Moon", "Blood Moon", "Eclipse";
+	.@now = gettimetick(2);
+	if (Hp < 1) return "err|Você está caído. Levante-se antes de voar.";
+	getmapxy(.@m$, .@x, .@y, BL_PC);
+	.@near = (.@m$ == "niflheim" && distance(.@x, .@y, 185, 190) <= 15);
+	// quem já entrou na noite aberta volta para ela de qualquer lugar (a entrada já foi paga)
+	if ($@HW_Active && .@now < $@HW_TimeLimit && HW_Run == $@HW_RunID && callfunc("HW_InRun")) {
+		warp "hw_town", 261, 158;
+		return "ok|voltou";
+	}
+	if (!.@near)
+		return "err|Chegue perto do Casper em Niflheim para voar (botão Ir até o Casper).";
+	// a noite do grupo já está aberta: entrar nela
+	if ($@HW_Active && .@now < $@HW_TimeLimit && (getcharid(0) == $@HW_CID || ($@HW_PID && getcharid(1) == $@HW_PID))) {
+		if (HW_Run != $@HW_RunID) {
+			if (BaseLevel < .@lv[$@HW_Tier])
+				return "err|O seu grupo está sob a " + .@moon$[$@HW_Tier] + ": precisa de Base Level " + .@lv[$@HW_Tier] + ".";
+			if (HW_Cooldown > .@now)
+				return "err|Você já teve a sua noite. Volte em " + callfunc("EV_Clock", (HW_Cooldown - .@now) / 60) + " h.";
+			HW_Run = $@HW_RunID;
+			HW_Cooldown = .@now + 28800;
+		}
+		warp "hw_town", 261, 158;
+		return "ok|entrou";
+	}
+	if (HW_Cooldown > .@now)
+		return "err|A vassoura precisa descansar. Volte em " + callfunc("EV_Clock", (HW_Cooldown - .@now) / 60) + " h.";
+	if (.@tier < 1 || .@tier > 3 || (.@tier > 1 && !checkre(0)))
+		return "err|Escolha uma lua.";
+	if (BaseLevel < .@lv[.@tier])
+		return "err|A " + .@moon$[.@tier] + " pede Base Level " + .@lv[.@tier] + ".";
+	if (getcharid(1) && getpartyleader(getcharid(1), 2) != getcharid(0))
+		return "err|Só o líder do grupo abre o portal. Depois que ele entrar, fale com o Casper para ir atrás.";
+	if ($@HW_Active)
+		return "err|Outro grupo está voando pelo portal agora. Só um grupo por vez: tente daqui a pouco.";
+	$@HW_Active = 1;
+	$@HW_CID = getcharid(0);
+	$@HW_AID = getcharid(3);
+	$@HW_Name$ = strcharinfo(0);
+	$@HW_PID = getcharid(1);
+	$@HW_Tier = .@tier;
+	$@HW_RunID = .@now;
+	$@HW_TimeLimit = .@now + 5400;	// 90 minutos
+	HW_Run = $@HW_RunID;
+	HW_Cooldown = .@now + 28800;	// 8 horas, contadas da entrada
+	donpcevent "HW_Engine::OnSetup";
+	warp "hw_town", 261, 158;
+	initnpctimer "HW_Engine";
+	return "ok|abriu";
+
+// Teleporte até o Casper de Niflheim, de qualquer lugar (botão "Ir até o Casper" da janela)
+S_Casper:
+	if (Hp < 1) return "err|Você está caído. Levante-se antes de ir.";
+	warp "niflheim", 185, 188;
+	return "ok|casper";
+
+// Depois do baú: o dono leva todos de volta; os outros voltam sozinhos
+S_Voltar:
+	if (strcharinfo(3) != "hw_town") return "err|Você não está em Halloween Town.";
+	if ($@HW_Active && $@HW_Stage == 15 && getcharid(0) == $@HW_CID) {
+		donpcevent "HW_Engine::OnFinish";
+		return "ok|todos";
+	}
+	if ($@HW_Active && $@HW_Stage < 15 && callfunc("HW_InRun"))
+		return "err|A noite ainda não acabou.";
+	warp "niflheim", 182, 190;
+	return "ok|voce";
+
+}
+
+// --- Barreira de abóboras em volta do portal ---------------------------------
+hw_town,264,158,2	script	Pumpkin#HWB0	10174,{ end; }
+hw_town,264,161,3	script	Pumpkin#HWB1	10174,{ end; }
+hw_town,261,161,4	script	Pumpkin#HWB2	10174,{ end; }
+hw_town,258,161,5	script	Pumpkin#HWB3	10174,{ end; }
+hw_town,258,158,6	script	Pumpkin#HWB4	10174,{ end; }
+hw_town,258,155,7	script	Pumpkin#HWB5	10174,{ end; }
+hw_town,261,155,0	script	Pumpkin#HWB6	10174,{ end; }
+hw_town,264,155,1	script	Pumpkin#HWB7	10174,{ end; }
+
+// --- Casper em Halloween Town: um clique avança a história -------------------
+hw_town,255,154,6	script	Casper#HW	10029,{
+	if (!$@HW_Active || !callfunc("HW_IsOwner")) end;
+
+	// chegada: as abóboras se soltam e começa a horda 1
+	if ($@HW_Stage == 0) {
+		callfunc "HW_Say", "chegada";
+		donpcevent "HW_Engine::OnRelease";
+		callfunc "HW_Place", "Casper", 0, 0;
+		$@HW_Stage = 1;
+		$@HW_Horde = 1;
+		donpcevent "HW_Engine::OnStartHorde";
+		end;
+	}
+	// chefe 1 caiu: a casa do Casper, depois a horda 2
+	if ($@HW_Stage == 4) {
+		callfunc "HW_Say", "casa";
+		callfunc "HW_Place", "Casper", 0, 0;
+		$@HW_Stage = 5;
+		$@HW_Horde = 2;
+		donpcevent "HW_Engine::OnStartHorde";
+		end;
+	}
+	// horda 2 limpa: a Blair fugiu, o chefe 2 guarda o caminho
+	if ($@HW_Stage == 6) {
+		callfunc "HW_Say", "fuga";
+		callfunc "HW_Place", "Casper", 0, 0;
+		$@HW_Stage = 7;
+		callfunc "HW_BossNearOwner", 2;
+		end;
+	}
+	// horda 3 limpa: termina onde começou
+	if ($@HW_Stage == 10) {
+		callfunc "HW_Say", "portal";
+		callfunc "HW_Place", "Casper", 0, 0;
+		callfunc "HW_Place", "Blair", 261, 158;
+		$@HW_Stage = 11;
+		end;
+	}
+	callfunc "HW_Say", "espera";
+	end;
+}
+
+// --- Blair, a bruxa de Halloween Town ----------------------------------------
+hw_town,202,240,4	script	Blair#HW	3887,{
+	if (!$@HW_Active || !callfunc("HW_IsOwner")) end;
+
+	// horda 1 limpa: chefe 1
+	if ($@HW_Stage == 2) {
+		callfunc "HW_Say", "cemiterio";
+		callfunc "HW_Place", "Blair", 0, 0;
+		$@HW_Stage = 3;
+		callfunc "HW_BossNearOwner", 1;
+		end;
+	}
+	// chefe 2 caiu: horda 3
+	if ($@HW_Stage == 8) {
+		callfunc "HW_Say", "colina";
+		callfunc "HW_Place", "Blair", 0, 0;
+		$@HW_Stage = 9;
+		$@HW_Horde = 3;
+		donpcevent "HW_Engine::OnStartHorde";
+		end;
+	}
+	// horda 3 limpa: a transformação
+	if ($@HW_Stage == 11) {
+		callfunc "HW_Say", "transforma";
+		specialeffect EF_DEVIL1, AREA, "Blair#HW";
+		callfunc "HW_Place", "Blair", 0, 0;
+		$@HW_Stage = 12;
+		.@id = callfunc("HW_Boss", 3);
+		monster "hw_town", 261, 158, "--ja--", .@id, 1, "HW_Engine::OnFinalKill";
+		$@HW_FinalGID = $@mobid[0];
+		$@HW_BossGID = $@HW_FinalGID;
+		// as sombras protegem a Blair até as 4 lanternas acenderem
+		if ($@HW_FinalGID && unitexists($@HW_FinalGID)) setunitdata $@HW_FinalGID, UMOB_DMGIMMUNE, 1;
+		$@HW_LitMask = 0;
+		$@HW_Lit = 0;
+		$@HW_ShieldBack = 0;
+		for (.@i = 0; .@i < 4; .@i++) {
+			setnpcdisplay "Jack-o'-Lantern#HWL" + .@i, "Jack-o'-Lantern", 10174;
+			hideoffnpc "Jack-o'-Lantern#HWL" + .@i;
+		}
+		end;
+	}
+	// chefe final caiu: a alma limpa
+	if ($@HW_Stage == 13) {
+		callfunc "HW_Say", "paz";
+		specialeffect EF_ANGEL, AREA, "Blair#HW";
+		callfunc "HW_Place", "Blair", 0, 0;
+		getmapxy(.@m$, .@x, .@y, BL_PC);
+		$@HW_BoxX = .@x + 1;
+		$@HW_BoxY = .@y;
+		movenpc "Halloween Box#HW", .@x + 1, .@y;
+		hideoffnpc "Halloween Box#HW";
+		callfunc "HW_Place", "Casper", .@x - 1, .@y;
+		$@HW_Stage = 14;
+		end;
+	}
+	callfunc "HW_Say", "provoca";
+	end;
+}
+
+// --- O baú da Blair ------------------------------------------------------------
+// O dono abre: todos da noite no mapa recebem, e cada um vê a tela de resultado.
+// A volta para Niflheim é pelo botão da tela (ou sozinha em 3 minutos).
+hw_town,1,1,4	script	Halloween Box#HW	10421,{
+	if (!callfunc("HW_IsOwner")) end;
+	if ($@HW_Stage != 14) end;
+	$@HW_Stage = 15;	// evita abrir duas vezes
+	// a nota da noite: tempo e quedas (S: sem quedas e até 35 min,
+	// A: até 2 quedas e 50 min, B: até 70 min, C: o resto)
+	setarray .@moon$[1], "Blue Moon", "Blood Moon", "Eclipse";
+	.@t = gettimetick(2) - $@HW_RunID;
+	$@HW_Time = .@t;
+	if ($@HW_Deaths == 0 && .@t <= 2100) $@HW_Grade$ = "S";
+	else if ($@HW_Deaths <= 2 && .@t <= 3000) $@HW_Grade$ = "A";
+	else if (.@t <= 4200) $@HW_Grade$ = "B";
+	else $@HW_Grade$ = "C";
+	$@HW_Record = 0;
+	if (!$HW_Best[$@HW_Tier] || .@t < $HW_Best[$@HW_Tier]) {
+		$@HW_Record = 1;
+		$HW_Best[$@HW_Tier] = .@t;
+		$HW_BestGrade$[$@HW_Tier] = $@HW_Grade$;
+		$HW_BestBy$[$@HW_Tier] = $@HW_Name$;
+		if ($@HW_PID) $HW_BestBy$[$@HW_Tier] = "grupo de " + $@HW_Name$;
+		announce "[Halloween Town] O " + $HW_BestBy$[$@HW_Tier] + " parou a Blair sob a " + .@moon$[$@HW_Tier] + " em " + callfunc("EV_Clock", .@t) + ": novo recorde!", bc_all, "0xFF8C00";
+	}
+	$@HW_EndAt = gettimetick(2) + 180;
+	// a parte do dono aqui (anexado); a do grupo no HW_Engine::OnRewardParty
+	callfunc "HW_GiveRewards";
+	donpcevent "HW_Engine::OnRewardParty";
+	callfunc "HW_Say", "adeus";
+	end;
+
+OnInit:
+	hideonnpc;
+	end;
+}
+
+// O tesouro da Blair para o personagem anexado, na lua atual, e a tela de resultado
+function	script	HW_GiveRewards	{
+	setarray .@coin[1], 100, 200, 300;
+	setarray .@egg[1], 5, 10, 15;
+	setarray .@box[1], 1, 3, 5;
+	setarray .@zeny[1], 1500000, 3000000, 5000000;
+	setarray .@bexp[1], 50000000, 2000000000, 30000000000;
+	setarray .@jexp[1], 30000000, 1200000000, 18000000000;
+	.@t = $@HW_Tier;
+	.@coins = .@coin[.@t];
+	.@boxes = .@box[.@t];
+	// a nota: S uma Halloween Box e 100 moedas, A 50 moedas, B 20 moedas
+	if ($@HW_Grade$ == "S") { .@coins += 100; .@boxes++; }
+	else if ($@HW_Grade$ == "A") .@coins += 50;
+	else if ($@HW_Grade$ == "B") .@coins += 20;
+	// as seis crianças em casa: mais uma Halloween Box e 50 moedas
+	if ($@HW_Kids >= 6) { .@coins += 50; .@boxes++; }
+	// itens que faltam neste servidor ficam de fora
+	if (getitemname(6658) != "null") getitem 6658, .@coins;
+	else .@coins = 0;
+	if (getitemname(12990) != "null") getitem 12990, .@egg[.@t];
+	if (getitemname(22669) != "null") getitem 22669, .@boxes;
+	else .@boxes = 0;
+	Zeny += .@zeny[.@t];
+	getexp .@bexp[.@t], .@jexp[.@t];
+	// recorde pessoal
+	.@prev = HW_Best;
+	.@mine = 0;
+	if (!HW_Best || $@HW_Time < HW_Best) { HW_Best = $@HW_Time; .@mine = 1; }
+	setarray .@tickets[1], 333, 456, 666;
+	// resultado <lua> <seg> <quedas> <crianças> <tigelas> <nota> <recorde do servidor> <recorde pessoal>
+	//           <recorde pessoal anterior> <moedas> <tickets> <caixas> <ovos> <zeny> <exp base> <exp classe>
+	dispbottom "@@event halloween resultado " + .@t + " " + $@HW_Time + " " + $@HW_Deaths + " " + $@HW_Kids + " " + $@HW_Bowls + " "
+		+ $@HW_Grade$ + " " + $@HW_Record + " " + .@mine + " " + .@prev + " " + .@coins + " " + .@tickets[.@t] + " "
+		+ .@boxes + " " + .@egg[.@t] + " " + .@zeny[.@t] + " " + .@bexp[.@t] + " " + .@jexp[.@t];
+	return;
+}
+
+// --- Motor: hordas, contagem, moedas, estado, tempo e limpeza -----------------
+-	script	HW_Engine	-1,{
+
+// Noite nova: barreira de pé, NPCs no lugar
+OnSetup:
+	killmonster "hw_town", "All";
+	stopnpctimer;
+	$@HW_Stage = 0;
+	$@HW_Horde = 0;
+	$@HW_Goal = 0;
+	$@HW_Tally = 0;
+	$@HW_BossGone = 0;
+	$@HW_BossGID = 0;
+	deletearray $@HW_K[0], 3;
+	deletearray $@HW_Id[0], 3;
+	callfunc "HW_Place", "Casper", 255, 154;
+	callfunc "HW_Place", "Blair", 202, 240;
+	hideonnpc "Halloween Box#HW";
+	for (.@i = 0; .@i < 8; .@i++)
+		hideoffnpc "Pumpkin#HWB" + .@i;
+	callsub L_Barrier, false;
+	callsub L_HideExtras;
+	$@HW_Deaths = 0;
+	$@HW_Grade$ = "";
+	$@HW_Kids = 0;
+	$@HW_KidOut = 0;
+	$@HW_KidSeen = 0;
+	$@HW_KidFound = 0;
+	$@HW_Bless = 0;
+	$@HW_FinalGID = 0;
+	$@HW_LitMask = 0;
+	$@HW_Lit = 0;
+	$@HW_ShieldBack = 0;
+	$@HW_Bowls = 0;
+	$@HW_EndAt = 0;
+	// 8 tigelas de doces nas portas da cidade, longe do portal
+	$@HW_BowlOut = 0;
+	for (.@b = 0; .@b < 8; .@b++) {
+		if (!callfunc("HW_FreeCell")) continue;
+		movenpc "Candy Bowl#HWT" + .@b, $@HW_FX, $@HW_FY;
+		hideoffnpc "Candy Bowl#HWT" + .@b;
+		$@HW_BowlOut = $@HW_BowlOut | (1 << .@b);
+	}
+	end;
+
+// Crianças, tigelas e lanternas escondidas
+L_HideExtras:
+	for (.@c = 1; .@c <= 6; .@c++) hideonnpc "Lost Child#HWC" + .@c;
+	for (.@b = 0; .@b < 8; .@b++) hideonnpc "Candy Bowl#HWT" + .@b;
+	for (.@l = 0; .@l < 4; .@l++) {
+		setnpcdisplay "Jack-o'-Lantern#HWL" + .@l, "Jack-o'-Lantern", 10174;
+		hideonnpc "Jack-o'-Lantern#HWL" + .@l;
+	}
+	return;
+
+// O Casper solta as abóboras
+OnRelease:
+	for (.@i = 0; .@i < 8; .@i++)
+		hideonnpc "Pumpkin#HWB" + .@i;
+	callsub L_Barrier, true;
+	end;
+
+// A horda $@HW_Horde da lua atual: toda de uma vez, pelo mapa inteiro
+OnStartHorde:
+	$@HW_Tally = 0;
+	callsub L_Cfg, $@HW_Horde;
+	deletearray $@HW_K[0], 3;
+	$@HW_Goal = .goal;
+	copyarray $@HW_Id[0], .id[0], 3;
+	for (.@i = 0; .@i < 3; .@i++)
+		areamonster "hw_town", 90, 46, 344, 358, "--ja--", .id[.@i], .spawn, "HW_Engine::OnHKill" + .@i;
+	// os Jack-o'-Champions: 2 de cada tipo, pela cidade, longe do portal
+	for (.@i = 0; .@i < 3; .@i++) {
+		for (.@c = 0; .@c < 2; .@c++) {
+			if (callfunc("HW_FreeCell"))
+				callfunc "HW_Champion", $@HW_Horde, .@i, $@HW_FX, $@HW_FY;
+		}
+	}
+	// de onde o L_Tally conta (inclui campeões de travessura que sobraram)
+	for (.@i = 0; .@i < 3; .@i++) {
+		$@HW_MobN[.@i] = mobcount("hw_town", "HW_Engine::OnHKill" + .@i);
+		$@HW_ChampN[.@i] = mobcount("hw_town", "HW_Engine::OnChampKill" + .@i);
+		$@HW_MobDead[.@i] = 0;
+		$@HW_ChampDead[.@i] = 0;
+	}
+	$@HW_Tally = 1;
+	callfunc "HW_Say", "horda" + $@HW_Horde + " " + .goal + " " + .id[0] + "," + .id[1] + "," + .id[2];
+	end;
+
+// Os abates não vêm dos eventos de morte: o rAthena os roda no matador e, com um
+// diálogo aberto, guardava só 2 e jogava o resto fora. O laço de 1 s conta os
+// monstros vivos (L_Tally). Os rótulos ficam: é por eles que o mobcount separa os tipos.
+OnHKill0:
+OnHKill1:
+OnHKill2:
+	end;
+
+// Um Jack-o'-Champion. Na horda o L_Tally conta e paga; o campeão de uma
+// travessura entre hordas paga as 10 moedas aqui.
+OnChampKill0:
+OnChampKill1:
+OnChampKill2:
+	if (!$@HW_Active || $@HW_Tally) end;
+	callfunc "HW_Coins", 10;
+	callfunc "HW_Say", "campeao 1";
+	end;
+
+// Os abates da horda pelos monstros vivos: 1 cada, 10 por Jack-o'-Champion. Paga
+// as moedas dos que caíram desde a última olhada e fecha a horda nas 3 metas.
+L_Tally:
+	.@coins = 0;
+	.@champs = 0;
+	.@done = 1;
+	for (.@i = 0; .@i < 3; .@i++) {
+		.@m = $@HW_MobN[.@i] - mobcount("hw_town", "HW_Engine::OnHKill" + .@i);
+		.@c = $@HW_ChampN[.@i] - mobcount("hw_town", "HW_Engine::OnChampKill" + .@i);
+		if (.@m > $@HW_MobDead[.@i]) {
+			.@coins += .@m - $@HW_MobDead[.@i];
+			$@HW_MobDead[.@i] = .@m;
+		}
+		if (.@c > $@HW_ChampDead[.@i]) {
+			.@champs += .@c - $@HW_ChampDead[.@i];
+			$@HW_ChampDead[.@i] = .@c;
+		}
+		$@HW_K[.@i] = $@HW_MobDead[.@i] + $@HW_ChampDead[.@i] * 10;
+		if ($@HW_K[.@i] >= $@HW_Goal) $@HW_K[.@i] = $@HW_Goal;
+		else .@done = 0;
+	}
+	.@coins += .@champs * 10;
+	if (.@coins > 0) callfunc "HW_Coins", .@coins;
+	if (.@champs > 0) callfunc "HW_Say", "campeao " + .@champs;
+	if (!.@done) return;
+
+	$@HW_Tally = 0;
+	killmonster "hw_town", "All";
+	if ($@HW_Stage == 1) {
+		$@HW_Stage = 2;
+		callfunc "HW_Say", "horda1fim";
+	} else {
+		if ($@HW_Stage == 5) $@HW_Stage = 6;
+		else $@HW_Stage = 10;
+		callsub L_CasperToOwner;
+		callfunc "HW_Say", "chama";
+	}
+	return;
+
+// O evento de morte de um chefe pode se perder como os da horda. Um chefe sumido
+// há 5 s sem o evento morreu: roda o evento por ele. Cada um confere a etapa,
+// então um evento que chegue depois não faz nada.
+L_BossCheck:
+	switch ($@HW_Stage) {
+	case 3:  .@ev$ = "HW_Engine::OnMvp1Kill"; break;
+	case 7:  .@ev$ = "HW_Engine::OnMvp2Kill"; break;
+	case 12: .@ev$ = "HW_Engine::OnFinalKill"; break;
+	default: $@HW_BossGone = 0; return;
+	}
+	if (mobcount("hw_town", .@ev$) > 0) {
+		$@HW_BossGone = 0;
+		return;
+	}
+	$@HW_BossGone += 1;
+	if ($@HW_BossGone < 5) return;
+	$@HW_BossGone = 0;
+	donpcevent .@ev$;
+	return;
+
+// Os mortos pela cidade no caminho da colina (depois do chefe 2): só moedas
+OnFillerKill:
+	if (!$@HW_Active) end;
+	callfunc "HW_Coins", 1;
+	end;
+
+// Chefe 1 caiu: o Casper espera na casa dele
+OnMvp1Kill:
+	if (!$@HW_Active || $@HW_Stage != 3) end;
+	callfunc "HW_Coins", 15;
+	if (isloggedin($@HW_AID, $@HW_CID))
+		unittalk $@HW_AID, $@HW_Name$ + " : Preciso pará-la, custe o que custar!";
+	$@HW_Stage = 4;
+	$@HW_BossGID = 0;
+	callfunc "HW_Place", "Casper", 236, 229;
+	callfunc "HW_Say", "chefe1fim";
+	end;
+
+// Chefe 2 caiu: a Blair espera na colina, e os mortos das hordas 1 e 2 vagam
+// pelo caminho
+OnMvp2Kill:
+	if (!$@HW_Active || $@HW_Stage != 7) end;
+	callfunc "HW_Coins", 15;
+	$@HW_Stage = 8;
+	$@HW_BossGID = 0;
+	callfunc "HW_Place", "Blair", 336, 328;
+	// um quinto de cada horda, em cinco manchas do dono até a colina
+	.@sx = 261;
+	.@sy = 158;
+	getmapxy(.@m$, .@px, .@py, BL_PC, $@HW_Name$);
+	if (.@m$ == "hw_town") { .@sx = .@px; .@sy = .@py; }
+	for (.@h = 1; .@h <= 2; .@h++) {
+		callsub L_Cfg, .@h;
+		for (.@i = 0; .@i < 3; .@i++) {
+			.@each = .spawn / 25;
+			if (.@each < 1) .@each = 1;
+			for (.@k = 1; .@k <= 5; .@k++) {
+				.@cx = .@sx + (336 - .@sx) * .@k / 6;
+				.@cy = .@sy + (328 - .@sy) * .@k / 6;
+				areamonster "hw_town", .@cx - 20, .@cy - 20, .@cx + 20, .@cy + 20, "--ja--", .id[.@i], .@each, "HW_Engine::OnFillerKill";
+			}
+		}
+	}
+	callfunc "HW_Say", "chefe2fim";
+	end;
+
+// Uma lanterna acesa: a 4ª queima as sombras da Blair por 60 segundos
+OnLanternLit:
+	if (!$@HW_Active || $@HW_Stage != 12 || $@HW_ShieldBack) end;
+	if ($@HW_Lit < 4) {
+		callfunc "HW_Say", "lanterna " + $@HW_Lit;
+		end;
+	}
+	if ($@HW_FinalGID && unitexists($@HW_FinalGID)) setunitdata $@HW_FinalGID, UMOB_DMGIMMUNE, 0;
+	$@HW_ShieldBack = gettimetick(2) + 60;
+	callfunc "HW_Say", "escudocai";
+	end;
+
+// Chefe final caiu: a alma limpa da Blair no portal
+OnFinalKill:
+	if (!$@HW_Active || $@HW_Stage != 12) end;
+	callfunc "HW_Coins", 15;
+	// Halloween Tickets para todos da noite no mapa (Blue / Blood / Eclipse),
+	// trocados por Cash Points com o Halloween Exchanger
+	setarray .@tickets[1], 333, 456, 666;
+	if (getitemname(7941) != "null") {
+		.@n = callfunc("HW_Members");
+		copyarray .@aid[0], $@HW_MA[0], .@n;
+		for (.@i = 0; .@i < .@n; .@i++)
+			getitem 7941, .@tickets[$@HW_Tier], .@aid[.@i];
+	}
+	killmonster "hw_town", "All";
+	for (.@l = 0; .@l < 4; .@l++) hideonnpc "Jack-o'-Lantern#HWL" + .@l;
+	$@HW_FinalGID = 0;
+	$@HW_BossGID = 0;
+	$@HW_ShieldBack = 0;
+	$@HW_Stage = 13;
+	callfunc "HW_Place", "Blair", 261, 158;
+	callfunc "HW_Say", "finalfim";
+	end;
+
+// A parte do grupo no tesouro da Blair (o dono recebe no script do baú)
+OnRewardParty:
+	sleep 1000;
+	.@n = callfunc("HW_Members");
+	copyarray .@aid[0], $@HW_MA[0], .@n;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		if (.@aid[.@i] == $@HW_AID) continue;
+		if (!attachrid(.@aid[.@i])) continue;
+		callfunc "HW_GiveRewards";
+		detachrid;
+	}
+	end;
+
+// O Casper leva todos para casa: entre ele e o Halloween Exchanger
+OnFinish:
+	if (!$@HW_Active) end;
+	callfunc "HW_Ev", "fim";
+	sleep 800;
+	mapwarp "hw_town", "niflheim", 182, 190;
+	donpcevent "HW_Engine::OnCleanup";
+	end;
+
+// O Casper aparece ao lado do dono
+L_CasperToOwner:
+	.@x = 261;
+	.@y = 158;
+	getmapxy(.@m$, .@px, .@py, BL_PC, $@HW_Name$);
+	if (.@m$ == "hw_town") { .@x = .@px + 1; .@y = .@py; }
+	callfunc "HW_Place", "Casper", .@x, .@y;
+	return;
+
+// Tira todo monstro a menos de 10 células do portal (261,158) para outro canto
+L_SafeZone:
+	.@n = getareaunits(BL_MOB, "hw_town", 251, 148, 271, 168, .@mob);
+	for (.@i = 0; .@i < .@n; .@i++) {
+		for (.@try = 0; .@try < 20; .@try++) {
+			.@x = rand(90, 344);
+			.@y = rand(46, 358);
+			if (.@x >= 241 && .@x <= 281 && .@y >= 138 && .@y <= 178) continue;
+			if (checkcell("hw_town", .@x, .@y, cell_chkpass)) break;
+		}
+		if (.@try < 20) unitwarp .@mob[.@i], "hw_town", .@x, .@y;
+	}
+	return;
+
+// Fecha (false) ou abre (true) o anel de células sob as abóboras
+L_Barrier:
+	for (.@dx = -3; .@dx <= 3; .@dx++)
+		for (.@dy = -3; .@dy <= 3; .@dy++)
+			if (.@dx == -3 || .@dx == 3 || .@dy == -3 || .@dy == 3)
+				setcell "hw_town", 261 + .@dx, 158 + .@dy, 261 + .@dx, 158 + .@dy, cell_walkable, getarg(0);
+	return;
+
+// Laço de 1 s: contagem, crianças, escudo, tempo e o estado para as janelas
+OnTimer1000:
+	freeloop(1);
+	if (!$@HW_Active) {
+		stopnpctimer;
+		end;
+	}
+	.@now = gettimetick(2);
+	.@rem = $@HW_TimeLimit - .@now;
+	if (.@rem <= 0 || ($@HW_EndAt && .@now >= $@HW_EndAt)) {
+		stopnpctimer;
+		if ($@HW_Stage < 15) callfunc "HW_Say", "tempo";
+		callfunc "HW_Ev", "fim";
+		sleep 2000;
+		mapwarp "hw_town", "niflheim", 182, 190;
+		donpcevent "HW_Engine::OnCleanup";
+		end;
+	}
+	if ($@HW_Tally && ($@HW_Stage == 1 || $@HW_Stage == 5 || $@HW_Stage == 9)) callsub L_Tally;
+	callsub L_BossCheck;
+
+	// zona segura no portal enquanto há monstros soltos (não na luta final)
+	if ($@HW_Stage == 1 || $@HW_Stage == 5 || $@HW_Stage == 8 || $@HW_Stage == 9)
+		callsub L_SafeZone;
+
+	// bênção para o grupo (criança achada, ou doce de uma tigela)
+	if ($@HW_Bless) {
+		$@HW_Bless = 0;
+		.@n = callfunc("HW_Members");
+		copyarray .@aid[0], $@HW_MA[0], .@n;
+		for (.@i = 0; .@i < .@n; .@i++) {
+			if (!attachrid(.@aid[.@i])) continue;
+			if (Hp > 0) {
+				sc_start SC_BLESSING, 180000, 10;
+				sc_start SC_INCREASEAGI, 180000, 10;
+				specialeffect2 EF_BLESSING;
+			}
+			detachrid;
+		}
+	}
+
+	// as crianças perdidas: 2 por horda (aos 30% e 70%); sozinha 4 minutos, some
+	if ($@HW_Stage == 1 || $@HW_Stage == 5 || $@HW_Stage == 9) {
+		.@pct = ($@HW_K[0] + $@HW_K[1] + $@HW_K[2]) * 100 / ($@HW_Goal * 3);
+		.@c1 = $@HW_Horde * 2 - 1;
+		.@c2 = $@HW_Horde * 2;
+		if (.@pct >= 30 && !($@HW_KidSeen & (1 << .@c1))) callsub L_ChildAppear, .@c1;
+		if (.@pct >= 70 && !($@HW_KidSeen & (1 << .@c2))) callsub L_ChildAppear, .@c2;
+	}
+	for (.@c = 1; .@c <= 6; .@c++)
+		if (($@HW_KidOut & (1 << .@c)) && .@now >= $@HW_KidT[.@c] + 240) {
+			$@HW_KidOut = $@HW_KidOut & ~(1 << .@c);
+			hideonnpc "Lost Child#HWC" + .@c;
+			callfunc "HW_Say", "criancasome " + .@c;
+		}
+
+	// luta final: 60 s depois da 4ª lanterna, as sombras apagam todas
+	if ($@HW_Stage == 12 && $@HW_ShieldBack && .@now >= $@HW_ShieldBack) {
+		$@HW_ShieldBack = 0;
+		$@HW_LitMask = 0;
+		$@HW_Lit = 0;
+		if ($@HW_FinalGID && unitexists($@HW_FinalGID)) setunitdata $@HW_FinalGID, UMOB_DMGIMMUNE, 1;
+		for (.@l = 0; .@l < 4; .@l++) setnpcdisplay "Jack-o'-Lantern#HWL" + .@l, "Jack-o'-Lantern", 10174;
+		callfunc "HW_Say", "escudovolta";
+	}
+
+	// o estado da noite para o rastreador de cada um
+	callfunc "HW_Ev", "s " + callfunc("HW_State");
+	if (.@rem == 1800 || .@rem == 600 || .@rem == 300 || .@rem == 60)
+		callfunc "HW_Say", "restam " + (.@rem / 60);
+	setnpctimer 0;
+	end;
+
+// Uma criança perdida aparece na cidade, longe do portal. Sem pop-up: o rastreador
+// e o minimapa mostram onde.
+L_ChildAppear:
+	.@c = getarg(0);
+	$@HW_KidSeen = $@HW_KidSeen | (1 << .@c);
+	if (!callfunc("HW_FreeCell")) return;
+	$@HW_KidOut = $@HW_KidOut | (1 << .@c);
+	$@HW_KidT[.@c] = gettimetick(2);
+	movenpc "Lost Child#HWC" + .@c, $@HW_FX, $@HW_FY;
+	hideoffnpc "Lost Child#HWC" + .@c;
+	$@HW_KidPX[.@c] = $@HW_FX;
+	$@HW_KidPY[.@c] = $@HW_FY;
+	callfunc "HW_Say", "choro " + .@c;
+	return;
+
+OnCleanup:
+	stopnpctimer;
+	killmonster "hw_town", "All";
+	$@HW_Tally = 0;
+	$@HW_BossGone = 0;
+	hideonnpc "Halloween Box#HW";
+	callfunc "HW_Place", "Casper", 255, 154;
+	callfunc "HW_Place", "Blair", 202, 240;
+	for (.@i = 0; .@i < 8; .@i++)
+		hideoffnpc "Pumpkin#HWB" + .@i;
+	callsub L_Barrier, false;
+	callsub L_HideExtras;
+	$@HW_Active = 0;
+	$@HW_CID = 0;
+	$@HW_AID = 0;
+	$@HW_Name$ = "";
+	$@HW_PID = 0;
+	$@HW_Tier = 0;
+	$@HW_Stage = 0;
+	$@HW_Horde = 0;
+	$@HW_Goal = 0;
+	$@HW_RunID = 0;
+	$@HW_TimeLimit = 0;
+	$@HW_EndAt = 0;
+	$@HW_BossGID = 0;
+	deletearray $@HW_K[0], 3;
+	deletearray $@HW_Id[0], 3;
+	end;
+
+// .id[0..2], .goal e .spawn da horda <1|2|3> na lua $@HW_Tier
+L_Cfg:
+	switch (($@HW_Tier - 1) * 3 + getarg(0)) {
+	// Blue Moon
+	case 1: setarray .id[0], 1163, 1297, 1208;   .goal = 100; .spawn = 150; break;	// Raydric, Ancient Mummy, Wanderer
+	case 2: setarray .id[0], 1268, 1219, 1302;   .goal = 150; .spawn = 200; break;	// Bloody Knight, Abysmal Knight, Dark Illusion
+	case 3: setarray .id[0], 1283, 1120, 1720;   .goal = 200; .spawn = 250; break;	// Chimera, Ghostring, Hydrolancer
+	// Blood Moon
+	case 4: setarray .id[0], 3200, 2993, 2959;   .goal = 150; .spawn = 200; break;	// Wicked Chimera, Malicious Baby Ghost, Torturous Redeemer
+	case 5: setarray .id[0], 20360, 2736, 3480;  .goal = 250; .spawn = 300; break;	// Mutant Plaga, Necromancer Ringleader, Immortal Cursed Zombie
+	case 6: setarray .id[0], 3193, 2474, 20367;  .goal = 400; .spawn = 450; break;	// Ancient Medium Gigantes, 2nd Commander of Destruction, Contaminated Raydric
+	// Eclipse
+	case 7: setarray .id[0], 20420, 3474, 3041;  .goal = 250; .spawn = 300; break;	// Corrupted Wanderer, Immortal Cursed Knight, Freezing Morocc Reincarnation
+	case 8: setarray .id[0], 3448, 3039, 20616;  .goal = 400; .spawn = 450; break;	// Renovated Amdarais, Blazing Morocc Reincarnation, Bone Ferus
+	case 9: setarray .id[0], 20920, 3091, 20939; .goal = 666; .spawn = 700; break;	// Lavaeter, Brinaranea, Lude Gal
+	}
+	return;
+
+OnInit:
+	callsub L_Barrier, false;
+	end;
+}
+
+// --- As crianças perdidas: fantasminhas que não acharam o caminho de casa ------
+// Aparecem durante as hordas (HW_Engine::L_ChildAppear). Um clique as manda para casa.
+hw_town,1,1,4	script	Lost Child#HWC1	950,{ callfunc "HW_Child", 1; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Lost Child#HWC2	950,{ callfunc "HW_Child", 2; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Lost Child#HWC3	950,{ callfunc "HW_Child", 3; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Lost Child#HWC4	950,{ callfunc "HW_Child", 4; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Lost Child#HWC5	950,{ callfunc "HW_Child", 5; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Lost Child#HWC6	950,{ callfunc "HW_Child", 6; end; OnInit: hideonnpc; end; }
+
+// --- Tigelas de doces nas portas (lugar sorteado a cada noite) ---
+hw_town,1,1,4	script	Candy Bowl#HWT0	10174,{ callfunc "HW_Bowl", 0; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Candy Bowl#HWT1	10174,{ callfunc "HW_Bowl", 1; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Candy Bowl#HWT2	10174,{ callfunc "HW_Bowl", 2; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Candy Bowl#HWT3	10174,{ callfunc "HW_Bowl", 3; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Candy Bowl#HWT4	10174,{ callfunc "HW_Bowl", 4; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Candy Bowl#HWT5	10174,{ callfunc "HW_Bowl", 5; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Candy Bowl#HWT6	10174,{ callfunc "HW_Bowl", 6; end; OnInit: hideonnpc; end; }
+hw_town,1,1,4	script	Candy Bowl#HWT7	10174,{ callfunc "HW_Bowl", 7; end; OnInit: hideonnpc; end; }
+
+// --- As Lanterns of Light em volta do portal (luta final) ---
+// Clicar numa e ficar parado 2 s acende (a abóbora vira fogueira); a 4ª tira o
+// escudo de sombras da Blair por 60 s. A barra é a do próprio NPC (progressbar_npc),
+// contada pelo servidor. 0 oeste, 1 leste, 2 sul, 3 norte.
+hw_town,253,158,4	script	Jack-o'-Lantern#HWL0	10174,{
+	.@me$ = strnpcinfo(3);
+	.@l = atoi(charat(.@me$, getstrlen(.@me$) - 1));	// HWL<n>
+	if (!$@HW_Active || $@HW_Stage != 12 || !callfunc("HW_InRun") || $@HW_ShieldBack || ($@HW_LitMask & (1 << .@l))) end;
+	if (gettimetick(2) < $@HW_LightT[.@l]) end;	// alguém está acendendo agora
+	$@HW_LightT[.@l] = gettimetick(2) + 3;
+	progressbar_npc "0xFFCC00", 2;
+	$@HW_LightT[.@l] = 0;
+	if (!$@HW_Active || $@HW_Stage != 12 || $@HW_ShieldBack || ($@HW_LitMask & (1 << .@l)) || Hp < 1) end;
+	$@HW_LitMask = $@HW_LitMask | (1 << .@l);
+	$@HW_Lit++;
+	setnpcdisplay .@me$, "Lantern of Light", 10252;
+	specialeffect EF_FIREPILLARON, AREA, .@me$;
+	donpcevent "HW_Engine::OnLanternLit";
+	end;
+OnInit:
+	hideonnpc;
+	end;
+}
+hw_town,269,158,4	duplicate(Jack-o'-Lantern#HWL0)	Jack-o'-Lantern#HWL1	10174
+hw_town,261,150,4	duplicate(Jack-o'-Lantern#HWL0)	Jack-o'-Lantern#HWL2	10174
+hw_town,261,166,4	duplicate(Jack-o'-Lantern#HWL0)	Jack-o'-Lantern#HWL3	10174
+
+// --- Cada queda na noite conta contra a nota ---
+-	script	HW_Falls	-1,{
+OnPCDieEvent:
+	if (!$@HW_Active || strcharinfo(3) != "hw_town" || !callfunc("HW_InRun")) end;
+	$@HW_Deaths++;
+	end;
+}
+
+// --- Halloween Exchanger (Jakk) ---------------------------------------------
+// Loja em Halloween Coins, pagas do banco de moedas da conta (#HW_COINBANK).
+// Continua com o diálogo original por enquanto (a janela do Jakk é a #548).
+-	pointshop	HW_CoinShop	-1,#HW_COINBANK,12990:50
+
+niflheim,180,191,4	script	Halloween Exchanger	1130,{
+	cutin "hw_jakk.bmp", 0;
+	mes "[Halloween Exchanger]";
+	mes "Doces ou travessuras! Tem ^FF8C00Halloween Coins^000000? Os fantasmas da Blair largam moedas por toda a Halloween Town.";
+	mes "Meus preços são em moedas, não em zeny. Você carrega ^0000FF" + countitem(6658) + "^000000 moedas, e o seu banco de moedas guarda ^0000FF" + callfunc("F_InsertComma", #HW_COINBANK) + "^000000.";
+	next;
+	switch (select("Mostre suas guloseimas:Guardar minhas moedas no banco:Tirar moedas do banco:Trocar Halloween Tickets por Cash Points:Deixa pra lá")) {
+	case 1:
+		cutin "", 255;
+		close2;
+		callfunc "HW_Deposit";
+		callshop "HW_CoinShop", 1;
+		end;
+	case 2:
+		.@n = callfunc("HW_Deposit");
+		mes "[Halloween Exchanger]";
+		if (.@n)
+			mes "^0000FF" + .@n + "^000000 moedas no banco! Ele guarda ^0000FF" + callfunc("F_InsertComma", #HW_COINBANK) + "^000000 agora. Pilha nenhuma é grande demais para o banco do Jakk.";
+		else
+			mes "Seus bolsos estão vazios! Os fantasmas da Blair largam moedas por toda a Halloween Town.";
+		cutin "", 255;
+		close;
+	case 3:
+		.@room = 30000 - countitem(6658);
+		.@max = .@room;
+		if (#HW_COINBANK < .@room) .@max = #HW_COINBANK;
+		mes "[Halloween Exchanger]";
+		if (.@max < 1) {
+			if (#HW_COINBANK) mes "Seus bolsos não cabem mais moedas!";
+			else mes "Seu banco está vazio!";
+			cutin "", 255;
+			close;
+		}
+		mes "Quantas moedas você quer? (1-" + .@max + ")";
+		next;
+		input .@n, 1, .@max;
+		if (.@n < 1 || .@n > #HW_COINBANK || !checkweight(6658, .@n)) {
+			mes "[Halloween Exchanger]";
+			mes "Você não consegue carregar tudo isso!";
+			cutin "", 255;
+			close;
+		}
+		#HW_COINBANK -= .@n;
+		getitem 6658, .@n;
+		mes "[Halloween Exchanger]";
+		mes "Aqui está: ^0000FF" + .@n + "^000000 moedas. O banco guarda ^0000FF" + callfunc("F_InsertComma", #HW_COINBANK) + "^000000.";
+		cutin "", 255;
+		close;
+	case 4:
+		// 3 Halloween Tickets (7941, da forma final da Blair) = 1 Cash Point
+		.@have = countitem(7941);
+		.@max = .@have / 3;
+		mes "[Halloween Exchanger]";
+		mes "Ooh, ^FF8C00Halloween Tickets^000000! Dou ^0000FF1 Cash Point^000000 a cada ^0000FF3 tickets^000000.";
+		mes "Você tem ^0000FF" + .@have + "^000000 tickets, o bastante para ^0000FF" + .@max + "^000000 Cash Points.";
+		if (.@max < 1) {
+			mes "Volte com pelo menos 3! A Blair larga tickets quando cai.";
+			cutin "", 255;
+			close;
+		}
+		next;
+		mes "[Halloween Exchanger]";
+		mes "Quantos Cash Points você quer? (1-" + .@max + ")";
+		next;
+		input .@cp, 1, .@max;
+		if (.@cp < 1 || .@cp > .@max || countitem(7941) < .@cp * 3) {
+			mes "[Halloween Exchanger]";
+			mes "Hehe, boa tentativa. Conte seus tickets de novo!";
+			cutin "", 255;
+			close;
+		}
+		delitem 7941, .@cp * 3;
+		#CASHPOINTS += .@cp;
+		mes "[Halloween Exchanger]";
+		mes "Fechado! ^0000FF" + (.@cp * 3) + "^000000 tickets por ^0000FF" + .@cp + "^000000 Cash Points. Você tem ^0000FF" + #CASHPOINTS + "^000000 Cash Points agora. Feliz Halloween!";
+		cutin "", 255;
+		close;
+	}
+	cutin "", 255;
+	close;
+
+OnInit:
+	//                 prêmio   substituto moedas
+	setarray .@prize[0], 12990,     0,    50,	// Halloween Spooky Pack (Pet_Egg_Scroll7)
+	                     22669,     0,   100,	// HALLOWEEN_G_BOX
+	                     17317,     0,    50,	// October Spooky Crate (Sweet_Midgard_Scroll)
+	                     17307,     0,    50,	// October Spooky Box (Midgard_Scroll)
+	                     19910,     0,  1500,	// C_Halloween_Hat
+	                    420597, 20172,  1500,	// C_Halloween_Pumpkin -> Costume Pumpkin Hat
+	                     19903,     0,  1500,	// C_Witchs_Hat
+	                     20588, 20395,  1500,	// C_Nifl_Bloom -> Costume Black Witch Hat
+	                     31833, 20098,  1500,	// C_Halloween_Cat_Short -> Costume Vampire Hairband
+	                     20543, 20034,  1500,	// C_Halloween_Poring_Bag -> Costume Jack Castle Bat
+	                    400431, 20225,  1500,	// C_Sakura_Witch_Hat -> Costume Pumpkin Head
+	                     20397, 19917,  1500,	// C_Jakk -> Costume Dark Pumpkin Hat
+	                     23719,   616, 150000;	// Sealed_Card2 -> Old Card Album
+	.@n = 0;
+	for (.@i = 0; .@i < getarraysize(.@prize); .@i += 3) {
+		.@id = .@prize[.@i];
+		if (getitemname(.@id) == "null") .@id = .@prize[.@i + 1];
+		if (!.@id || getitemname(.@id) == "null") continue;
+		if (inarray(.@list[0], .@id) != -1) continue;
+		.@list[.@n] = .@id;
+		.@cost[.@n] = .@prize[.@i + 2];
+		.@n++;
+	}
+	if (!.@n) end;
+	npcshopitem "HW_CoinShop", .@list[0], .@cost[0];
+	for (.@i = 1; .@i < .@n; .@i++)
+		npcshopadditem "HW_CoinShop", .@list[.@i], .@cost[.@i];
+	end;
+}

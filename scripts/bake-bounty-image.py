@@ -27,7 +27,9 @@ import time
 LAYER_TAG = 'bounty-marker native layer (scripts/bake-bounty-image.py)'
 # Files apply-bounty-server.py reads or writes, relative to /rathena.
 TOUCHED = ['db/re/item_db.yml', 'db/pre-re/item_db.yml', 'db/extension_db.yml', 'npc/scripts_custom.conf',
-           'db/re/mob_db_world.yml']  # apply-mobfix-server.py (#386)
+           'db/re/mob_db_world.yml',  # apply-mobfix-server.py (#386)
+           # mapas nativos (apply-mapas-server.py) e eventos/tabelas nativas (apply-eventos-server.py), épico 39
+           'db/re/map_cache.dat', 'db/map_index.txt', 'conf/maps_athena.conf', 'db/item_db.yml', 'db/mob_db.yml']
 OWNER = 1000  # the image's `rathena` user, which owns /rathena
 
 
@@ -115,6 +117,9 @@ def main():
         subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
         # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
         subprocess.run([python, str(root / 'scripts/apply-mobfix-server.py'), str(root), str(tree / 'rathena')], check=True)
+        # Mapas nativos (patches/mapas/*) e eventos nativos com a biblioteca e as tabelas *_nativo (épico 39).
+        subprocess.run([python, str(root / 'scripts/apply-mapas-server.py'), str(root), str(tree / 'rathena')], check=True)
+        subprocess.run([python, str(root / 'scripts/apply-eventos-server.py'), str(root), str(tree / 'rathena')], check=True)
 
         changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
         changed.append('rathena/npc/custom/bounty_ui.txt')
@@ -122,13 +127,22 @@ def main():
         changed.append('rathena/npc/native_mods/caixa/caixa.txt')  # Caixa de Itens (#189)
         changed.append('rathena/npc/native_mods/bossnia/bossnia.txt')
         changed.append('rathena/npc/native_mods/treino/treino.txt')
+        # Tudo o que os scripts criaram e não estava na lista acima (eventos nativos, tabelas *_nativo).
+        for path in sorted((tree / 'rathena').rglob('*')):
+            name = path.relative_to(tree).as_posix()
+            if path.is_file() and name not in found and name not in changed:
+                changed.append(name)
         print('layer files:', *changed, sep='\n  ')
 
         # One deterministic layer: the directory, then the files.
         mtime = int(time.time())
         raw = io.BytesIO()
         with tarfile.open(fileobj=raw, mode='w', format=tarfile.PAX_FORMAT) as tar:
-            for d in ('rathena/', 'rathena/npc/', 'rathena/npc/custom/', 'rathena/npc/native_mods/', 'rathena/npc/native_mods/storage-manager/', 'rathena/npc/native_mods/bossnia/', 'rathena/npc/native_mods/treino/'):
+            dirs = {'rathena/', 'rathena/npc/', 'rathena/npc/custom/', 'rathena/npc/native_mods/', 'rathena/npc/native_mods/storage-manager/', 'rathena/npc/native_mods/bossnia/', 'rathena/npc/native_mods/treino/'}
+            for name in changed:  # as pastas de cada arquivo novo, na ordem do tar
+                parts = name.split('/')[:-1]
+                dirs |= {'/'.join(parts[:i]) + '/' for i in range(1, len(parts) + 1)}
+            for d in sorted(dirs, key=lambda d: (d.count('/'), d)):
                 info = tarfile.TarInfo(d)
                 info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, mtime
                 info.uid = info.gid = OWNER
