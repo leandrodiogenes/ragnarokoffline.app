@@ -7,9 +7,10 @@ input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px
 p{margin:0}h3{margin:0;font:bold calc(var(--ui-fs) + 5px)/1.25 var(--ui-font);color:var(--ui-tx)}
 .go{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}.go:hover:enabled{background:var(--ui-sel)}
 
-.gq-tabs{padding:10px 12px 8px}.gq-tabs button{min-width:130px}.gq-tabs .gq-refresh{min-width:0;margin-left:auto}
-.gq-body{height:min(560px,68vh);padding:0 12px}
-.gq-main{height:100%;display:grid;grid-template-columns:216px minmax(0,1fr) 400px;gap:10px}
+.gq-tabs{padding:10px 12px 0;margin:0 12px;padding-left:0;padding-right:0}.gq-tabs button{min-width:130px}.gq-tabs .gq-refresh{min-width:0;margin-left:auto}
+/* #631: o conteúdo das duas abas fica numa moldura presa às abas (Episódios não tinha borda; Objetivos já tinha a dela) */
+.gq-body{height:min(560px,68vh);margin:0 12px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:0 6px 6px 6px;overflow:hidden}
+.gq-main{height:100%;padding:10px;display:grid;grid-template-columns:216px minmax(0,1fr) 400px;gap:10px}
 .gq-eps,.gq-steps,.gq-detail,.gq-goals{min-height:0;scrollbar-color:var(--ui-tile-h) var(--ui-tile);overflow:auto;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px}
 .gq-ep,.gq-step{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--ui-line);border-radius:0;background:none}
 .gq-ep{padding:10px 12px}.gq-ep b,.gq-ep small{display:block}.gq-ep small{color:var(--ui-tx-2)}.gq-ep.off{opacity:.45}
@@ -25,7 +26,7 @@ p{margin:0}h3{margin:0;font:bold calc(var(--ui-fs) + 5px)/1.25 var(--ui-font);co
 .gq-list{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
 .gq-map{position:relative;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px;overflow:hidden}.gq-map canvas{display:block;width:230px;height:230px;margin:0 auto}.gq-map small{display:block;padding:4px 8px;text-align:center;color:var(--ui-tx-2);border-top:1px solid var(--ui-line)}
 .gq-skip{padding:9px 10px;border:1px solid var(--ui-line-2);border-radius:6px;background:var(--ui-tile)}.gq-skip p{margin:3px 0 7px}
-.gq-goals{height:100%;padding:14px}.gq-goal{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:10px;padding:12px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}.gq-goal.on{border-color:var(--ui-ac)}.gq-goal b{font-size:calc(var(--ui-fs) + 2px)}.gq-goal .go{min-width:110px}
+.gq-goals{height:100%;padding:14px;border:0;border-radius:0;background:none}.gq-goal{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:10px;padding:12px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}.gq-goal.on{border-color:var(--ui-ac)}.gq-goal b{font-size:calc(var(--ui-fs) + 2px)}.gq-goal .go{min-width:110px}
 .gq-footer{display:flex;align-items:center;gap:18px;min-height:46px;padding:6px 12px;color:var(--ui-tx-2)}.gq-keys button{padding:4px 8px;margin-left:4px}.gq-message{margin-left:auto;text-align:right}.gq-message.error{color:var(--ui-bad)}.gq-message.good{color:var(--ui-ok)}
 /* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
 .gq-step:hover,.gq-ep:hover{filter:var(--ui-hov-f)}

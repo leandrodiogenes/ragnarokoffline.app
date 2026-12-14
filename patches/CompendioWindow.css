@@ -2,9 +2,9 @@
 #CompendioWindow{position:relative;overflow:hidden;font-size:calc(var(--ui-fs) - 1px)}
 #CompendioWindow *{box-sizing:border-box}
 
-.cp-top{display:flex;gap:12px;align-items:center;padding:10px 12px}.cp-tabs{flex:1}.cp-tabs button{min-width:120px}.cp-balance b{font-size:calc(var(--ui-fs) + 5px);margin-left:5px;color:var(--ui-gold)}
+.cp-top{display:flex;gap:12px;align-items:flex-end;padding:10px 12px 0}.cp-tabs{flex:1}.cp-tabs button{min-width:120px}.cp-balance b{font-size:calc(var(--ui-fs) + 5px);margin-left:5px;color:var(--ui-gold)}
 .cp-claim:enabled,.cp-hunt{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
-.cp-main{height:min(540px,68vh);overflow:auto;margin:0 12px;padding:12px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px}
+.cp-main{height:min(540px,68vh);overflow:auto;margin:0 12px;padding:12px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:0 6px 6px 6px}
 .cp-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .cp-card{display:flex;flex-direction:column;gap:5px;padding:12px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px;color:var(--ui-tx-2)}.cp-card h3{margin:0;font:bold calc(var(--ui-fs) + 2px) var(--ui-font);color:var(--ui-tx)}.cp-card b{font-size:calc(var(--ui-fs) + 4px);color:var(--ui-gold)}
 .cp-foot{display:flex;gap:6px;margin-top:auto;padding-top:6px}

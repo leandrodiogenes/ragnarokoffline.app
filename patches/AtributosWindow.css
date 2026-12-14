@@ -12,8 +12,8 @@ h4{display:flex;justify-content:space-between;margin:12px 0 4px;color:var(--ui-t
 .at-stat small{color:var(--ui-ok);font-size:calc(var(--ui-fs) - 1px)}.at-stat i{font-style:normal;font-size:calc(var(--ui-fs) - 1px);text-align:right;color:var(--ui-tx-2)}.at-stat button{height: calc(var(--ui-h) - 6px);padding:0}.at-total{font-size:calc(var(--ui-fs) + 3px);font-weight:bold}.at-add{color:var(--ui-gold)}
 
 .at-right{display:flex;flex-direction:column;min-width:0;min-height:0}.at-tabs button{flex:none;white-space:nowrap}
-.at-tabs{padding:12px 12px 8px}.at-tabs>.ui-search{margin-left:auto;width:150px;flex:none}
-.at-main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:10px;padding:0 12px 12px;min-height:0}
+.at-tabs{padding:12px 12px 0}.at-tabs>.ui-search{margin-left:auto;width:150px;flex:none}
+.at-main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:10px;padding:10px 12px 12px;min-height:0}
 .at-cards{overflow:auto}.at-cols{columns:240px;column-gap:10px}.at-cols>*{break-inside:avoid;margin-bottom:10px}
 .at-card,.at-info{padding:10px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px}.at-card.wide{column-span:all}
 h3{margin:0 0 6px;font:bold calc(var(--ui-fs) + 1px) var(--ui-font);color:var(--ui-tx)}

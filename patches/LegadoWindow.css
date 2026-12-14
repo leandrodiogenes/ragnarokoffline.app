@@ -5,11 +5,11 @@
 
 .lg-top{display:flex;gap:18px;align-items:center;padding:10px 14px 4px}.lg-top b{font-size:calc(var(--ui-fs) + 5px);margin-left:5px;color:var(--ui-gold)}.lg-exp{flex:1;color:var(--ui-tx)}
 .lg-claim:enabled,.lg-help-done{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
-.lg-total{padding:4px 14px 10px;color:var(--ui-ok);line-height:1.5}
+.lg-total{padding:10px 14px 10px;color:var(--ui-ok);line-height:1.5}
 .lg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(430px,1fr));gap:10px;padding:0 14px;max-height:72vh;overflow:auto}
 .lg-footer{display:flex;align-items:center;gap:16px;min-height:44px;padding:8px 14px;color:var(--ui-tx-2)}.lg-keys button{padding:4px 8px;margin-left:4px}.lg-message{margin-left:auto;text-align:right}.lg-message.error{color:var(--ui-bad)}.lg-message.good{color:var(--ui-ok)}
 .lg-over{position:absolute;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;background:var(--ui-scrim)}.lg-box{width:520px;max-height:92%;overflow:auto;background:var(--ui-bg);border:1px solid var(--ui-line-2);border-radius:8px;padding:16px 18px;line-height:1.5}.lg-box h3{margin:0 0 8px;font:bold calc(var(--ui-fs) + 5px) var(--ui-font)}.lg-box p{margin:0 0 10px}
-.lg-tabs{padding:6px 14px 8px}.lg-tabs button{min-width:120px}.tb-save:enabled{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
+.lg-tabs{padding:6px 14px 0}.lg-tabs button{min-width:120px}.tb-save:enabled{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
 .lg-board{display:flex;gap:16px;padding:0 14px;max-height:78vh;overflow:auto}.tb-left{width:460px;flex:none}.tb-side{flex:1;min-width:0}.tb-side h4{margin:12px 0 6px;color:var(--ui-tx);font-size:var(--ui-fs)}
 .tb-grid{display:grid;gap:2px;width:460px;height:460px;padding:2px;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px;user-select:none}
 .tb-cell{display:flex;align-items:center;justify-content:center;border:2px solid transparent;border-radius:3px;background:color-mix(in srgb,var(--c) 26%,var(--ui-panel))}.tb-cell.edge{background:color-mix(in srgb,var(--c) 42%,var(--ui-panel))}

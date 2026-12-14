@@ -320,6 +320,14 @@
 .ui-tabs.vert > button:is(.on, .active, .selected)::after { display: none; }
 /* aba ligada também responde ao mouse (o fundo dela pesa mais que o :hover genérico da aba) */
 .ui-tabs > button:is(.on, .active, .selected):hover:enabled { filter: var(--ui-hov-f); }
+/* #631: a linha das abas encosta nas abas (padding embaixo deixava a linha solta). Espaço até o conteúdo vai no conteúdo.
+   Conteúdo com borda logo abaixo: `ui-tabs flush` (sem linha; a borda do conteúdo faz o papel dela, canto de cima à esquerda reto)
+   e a aba ligada fica da cor do conteúdo (--ui-tab-body, padrão --ui-panel). */
+.ui-tabs:not(.vert) { padding-bottom: 0 !important; }
+.ui-tabs.flush { border-bottom: 0; }
+.ui-tabs.flush > button { margin-bottom: 0; }
+.ui-tabs.flush > button:is(.on, .active, .selected) { background: var(--ui-tab-body, var(--ui-panel)); box-shadow: none; }
+.ui-tabs.flush + * { border-top-left-radius: 0; }
 .ui-pages { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .ui-pages > button { min-width: calc(var(--ui-h) - 4px); height: calc(var(--ui-h) - 4px); min-height: 0; padding: 0 7px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-sm); background: var(--ui-tile); color: var(--ui-tx-2); cursor: pointer; font-variant-numeric: tabular-nums; }
 .ui-pages > button:hover:enabled { color: var(--ui-tx); border-color: var(--ui-line-2); }
