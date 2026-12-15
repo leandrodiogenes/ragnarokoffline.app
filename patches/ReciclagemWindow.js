@@ -10,7 +10,7 @@ import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { affixesOf, nameOf, tierOf } from 'UI/Components/AffixRarity/AffixRarity.js';
-import { isLocked, onChange as onMarksChange, signature } from 'UI/Components/ItemMarks/ItemMarks.js';
+import { isLocked, onChange as onMarksChange, ready as marksReady, signature } from 'UI/Components/ItemMarks/ItemMarks.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import ItemGuard, { RECYCLE } from 'UI/Components/ItemGuard/ItemGuard.js';
 import { CATEGORIES, categoryOf } from 'UI/Components/ItemCategory/ItemCategory.js';
@@ -204,6 +204,7 @@ async function autoRequest(line) {
 /** Só pergunta ao servidor se algum equipamento ou carta mudou desde a última vez. */
 async function autoTick() {
 	if (!ask || !icon.__active || !Session.Entity || autoBusy || busy || (win.__active && asking())) return;
+	if (!marksReady()) return;   // #475: sem as travas do servidor, reciclaria item travado (igual ao Auto Sell, #279)
 	autoBusy = true;
 	try {
 		if (!auto || autoGid !== Session.GID) await autoRequest('get');

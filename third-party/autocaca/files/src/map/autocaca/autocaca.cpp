@@ -501,6 +501,42 @@ void mark_seen(Bot& b, int32 x, int32 y, t_tick now) {
 }
 
 
+/// #465: monstros de UM mapa, sem varrer o servidor inteiro a cada pergunta. Uma passada do mapit monta a lista de todos os
+/// mapas e vale no mesmo milissegundo (o timer do bot faz várias perguntas por personagem na mesma volta). Guarda o ID, não o
+/// ponteiro: cada próximo relê com map_id2md, então monstro removido no meio some sozinho. Quem usa continua conferindo o mapa,
+/// o HP e o resto como antes. Mesma interface do mapit (first/exists/next) para não mexer no corpo dos laços.
+std::unordered_map<int16, std::vector<int32>> g_map_mobs;
+t_tick g_map_mobs_at = -1;
+const std::vector<int32>& scan_ids_on(int16 m) {
+	static const std::vector<int32> none;
+	const t_tick now = gettick();
+	if (now != g_map_mobs_at) {
+		for (auto& [k, v] : g_map_mobs)
+			v.clear();
+		s_mapiterator* it = mapit_geteachmob();
+		for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it))
+			g_map_mobs[bl->m].push_back(bl->id);
+		mapit_free(it);
+		g_map_mobs_at = now;
+	}
+	const auto found = g_map_mobs.find(m);
+	return found != g_map_mobs.end() ? found->second : none;
+}
+struct MobScan {
+	const std::vector<int32>& ids;
+	size_t i = 0;
+	block_list* cur = nullptr;
+	explicit MobScan(int16 m) : ids(scan_ids_on(m)) {}
+	block_list* seek() {
+		for (cur = nullptr; i < ids.size() && cur == nullptr; ++i)
+			cur = map_id2md(ids[i]);
+		return cur;
+	}
+	block_list* first() { i = 0; return seek(); }
+	bool exists() const { return cur != nullptr; }
+	block_list* next() { return seek(); }
+};
+
 bool mob_valid(const mob_data* md, int16 m, bool mvp_ok = false) {
 	return md != nullptr && md->m == m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
 		&& md->master_id == 0 && !md->special_state.ai && (mvp_ok || md->get_bosstype() != BOSSTYPE_MVP);
@@ -548,8 +584,8 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 	struct Cand { int32 d; int32 gid; Cell c; int32 rank; };
 	std::vector<Cand> cands;
 	b.alive = 0;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id))
 			continue;
@@ -566,7 +602,6 @@ bool mob_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t_ti
 			continue;  // em outra parte do mapa, sem caminho a pe
 		cands.push_back({ cheb(sd->x, sd->y, c.x, c.y) - (favored(sd, md) ? 6 : 0), md->id, c, prio_rank(b, md) });
 	}
-	mapit_free(it);
 	// #267/#388: com um alvo priorizado alcancavel, so os de maior prioridade contam (MVP > chefe). Se o caminho falhar, ele fica
 	// de fora por MOB_BAD_MS.
 	int32 top = 0;
@@ -619,8 +654,8 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 			skip[kv.first] = 1;
 	std::vector<int32> best;
 	int32 best_rank = 0;  // #267/#388: sala com alvo priorizado ganha das outras (MVP > chefe)
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id))
 			continue;
@@ -642,7 +677,6 @@ bool portal_goal(map_session_data* sd, Bot& b, const NavGrid& g, int32 region, t
 			best_rank = rank;
 		}
 	}
-	mapit_free(it);
 	if (best.empty())
 		return false;
 	const Portal& p = g.portals[best[0]];
@@ -984,13 +1018,12 @@ bool attacks_my_unit(const map_session_data* sd, const mob_data* md) {
 
 int32 enemies_on(map_session_data* sd, bool units = false) {  // units: conta tambem quem ataca o seu mercenario
 	int32 n = 0;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m == sd->m && md->status.hp > 0 && (md->target_id == sd->id || (units && attacks_my_unit(sd, md))))
 			++n;
 	}
-	mapit_free(it);
 	return n;
 }
 
@@ -1000,8 +1033,8 @@ bool wanted(const Bot& b, int32 mob_id);
 /// Skill de area ali pegaria monstro que nao e para tocar (desmarcado, de outro jogador, MVP)?
 bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r) {
 	bool veto = false;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it) && !veto; bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists() && !veto; bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m != sd->m || md->status.hp <= 0 || cheb(md->x, md->y, cx, cy) > r)
 			continue;
@@ -1010,7 +1043,6 @@ bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r
 		else if (!wanted(b, md->mob_id) && md->target_id != sd->id && !attacks_my_unit(sd, md))
 			veto = true;
 	}
-	mapit_free(it);
 	return veto;
 }
 
@@ -1617,8 +1649,8 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 	struct Cand { int32 d; int32 gid; Cell c; bool aggro; int32 rank; bool fav; };
 	std::vector<Cand> cands;
 	int32 out_rank = 0;  // #267/#388: alvo priorizado no mapa, fora da tela: largar o resto e ir ate ele
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp))
 			continue;
@@ -1651,7 +1683,6 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 			continue;  // outra sala / atras da parede sem passagem
 		cands.push_back({ d, md->id, c, aggro, rank, favored(sd, md) });
 	}
-	mapit_free(it);
 	// #267/#388: alvo priorizado na tela vem antes de tudo (MVP > chefe), ate de quem te ataca. Com um de prioridade maior fora da
 	// tela, so se defende (o resto fica para depois): sem alvo aqui, o explorar (mob_goal) leva ate ele.
 	int32 here_rank = 0;
@@ -2090,12 +2121,11 @@ bool field_here(map_session_data* sd, uint16 id) {
 /// Alguem te ataca de perto (ranged = false) ou de longe (true)? Safety Wall so segura golpe de perto; Pneuma, tiro.
 bool attacked_from(map_session_data* sd, bool ranged) {
 	bool found = false;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it) && !found; bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists() && !found; bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		found = md->m == sd->m && md->status.hp > 0 && md->target_id == sd->id && (md->status.rhw.range > 3) == ranged;
 	}
-	mapit_free(it);
 	return found;
 }
 
@@ -3545,15 +3575,14 @@ bool use_wing(map_session_data* sd, Bot& b, t_tick now) {
 
 bool mvp_near(map_session_data* sd, const Bot& b, int32 dist) {
 	bool found = false;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it) && !found; bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists() && !found; bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m == sd->m && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER
 			&& md->get_bosstype() == BOSSTYPE_MVP && cheb(sd->x, sd->y, md->x, md->y) <= dist
 			&& !(b.hunt_mvp && wanted(b, md->mob_id)))
 			found = true;
 	}
-	mapit_free(it);
 	return found;
 }
 
@@ -3766,8 +3795,8 @@ bool stuck_without_path(map_session_data* sd, Bot& b, const NavGrid& g) {
 	if (region < 0)
 		return false;
 	bool any = false, reach = false;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it) && !reach; bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists() && !reach; bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp) || !wanted(b, md->mob_id) || refuse_reason(sd, b, md) != nullptr)
 			continue;
@@ -3778,7 +3807,6 @@ bool stuck_without_path(map_session_data* sd, Bot& b, const NavGrid& g) {
 		const int32 r = g.region_at(c.x, c.y);
 		reach = r == region || !nav_region_path(g, region, r).empty();
 	}
-	mapit_free(it);
 	return any && !reach;
 }
 
@@ -3929,8 +3957,8 @@ bool arrival_cell(int16 m, const std::vector<int32>& mobs, int16& x, int16& y) {
 	if (g == nullptr || mobs.empty())
 		return false;
 	std::vector<int32> goal;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m != m || md->status.hp <= 0 || md->spawn_timer != INVALID_TIMER
 			|| std::find(mobs.begin(), mobs.end(), md->mob_id) == mobs.end())
@@ -3942,7 +3970,6 @@ bool arrival_cell(int16 m, const std::vector<int32>& mobs, int16& x, int16& y) {
 				goal.push_back(r);
 		}
 	}
-	mapit_free(it);
 	if (goal.empty())
 		return false;
 	std::vector<uint8_t> ok(static_cast<size_t>(g->regions), 0);
@@ -5421,8 +5448,8 @@ std::string state_json(map_session_data* sd) {
 			if (sp != nullptr && sp->id > 0 && std::find(ids.begin(), ids.end(), sp->id) == ids.end())
 				ids.push_back(sp->id);
 		}
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(sd->m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* mb = reinterpret_cast<mob_data*>(bl);
 		if (mb->m != sd->m || mb->master_id != 0 || mb->special_state.ai)
 			continue;
@@ -5435,7 +5462,6 @@ std::string state_json(map_session_data* sd) {
 		if (std::find(ids.begin(), ids.end(), mb->mob_id) == ids.end())
 			ids.push_back(mb->mob_id);
 	}
-	mapit_free(it);
 	// MVPs que as Caçadas fazem nascer (#88): nao tem linha de spawn e somem ao morrer. Entram com a hora de nascer.
 	std::unordered_map<int32, int64> due;
 	if (md != nullptr)
@@ -6199,15 +6225,14 @@ std::vector<int32> map_mob_ids(int16 m) {
 			if (sp != nullptr && sp->id > 0 && std::find(ids.begin(), ids.end(), sp->id) == ids.end())
 				ids.push_back(sp->id);
 		}
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* mb = reinterpret_cast<mob_data*>(bl);
 		if (mb->m != m || mb->master_id != 0 || mb->special_state.ai)
 			continue;
 		if (std::find(ids.begin(), ids.end(), mb->mob_id) == ids.end())
 			ids.push_back(mb->mob_id);
 	}
-	mapit_free(it);
 	return ids;
 }
 
@@ -6688,15 +6713,14 @@ std::string fila_reply(map_session_data* sd) {
 
 bool mvp_alive(int16 m, int32 mob) {
 	bool found = false;
-	s_mapiterator* it = mapit_geteachmob();
-	for (block_list* bl = mapit_first(it); mapit_exists(it); bl = mapit_next(it)) {
+	MobScan it(m);   // #465: só os monstros deste mapa
+	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m == m && md->mob_id == mob && md->status.hp > 0 && md->spawn_timer == INVALID_TIMER) {
 			found = true;
 			break;
 		}
 	}
-	mapit_free(it);
 	return found;
 }
 

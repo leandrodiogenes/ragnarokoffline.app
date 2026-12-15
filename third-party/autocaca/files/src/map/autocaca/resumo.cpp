@@ -241,6 +241,21 @@ bool counting(map_session_data* sd, ResChar& c) {
 	return c.last_cycle != 0 && DIFF_TICK(gettick(), c.last_cycle) < GRACE_MS;
 }
 
+/// #673: só quem está (ou acabou de estar, GRACE_MS) num ciclo de caça ganha estado. Antes, todo personagem que pegava item ou
+/// zeny (população, companheiros, quem nem usa o bot) entrava no g_res e no resumo_tick a cada 200 ms, para sempre.
+ResChar* counting_char(map_session_data* sd) {
+	const int32 cid = sd->status.char_id;
+	if (resumo_in_cycle(cid)) {
+		ResChar& c = ch(sd);
+		c.last_cycle = gettick();
+		return &c;
+	}
+	auto it = g_res.find(cid);
+	if (it == g_res.end() || it->second.last_cycle == 0 || DIFF_TICK(gettick(), it->second.last_cycle) >= GRACE_MS)
+		return nullptr;
+	return &it->second;
+}
+
 void touch(ResChar& c, bool lists) {
 	c.dirty = true;
 	if (lists)
@@ -457,16 +472,17 @@ void resumo_stuck(map_session_data* sd) {
 }
 
 void resumo_tick(t_tick now) {
-	for (auto& [cid, c] : g_res) {
+	for (auto entry = g_res.begin(); entry != g_res.end();) {
+		const int32 cid = entry->first;
+		ResChar& c = entry->second;
 		map_session_data* sd = map_charid2sd(cid);
-		if (sd == nullptr) {   // saiu do jogo: grava o que faltava e para de contar
+		if (sd == nullptr) {   // saiu do jogo: grava o que faltava e sai da lista (#673); ao voltar, o ch() relê do mod store
 			if (c.dirty)
 				save(cid, c, false);
-			c.sub = false;
-			c.last_tick = 0;
-			c.exp_init = false;
+			entry = g_res.erase(entry);
 			continue;
 		}
+		++entry;
 		const bool count = counting(sd, c);
 		if (resumo_hunting(cid) && c.last_tick != 0) {
 			c.cur.t_ms += std::clamp<t_tick>(DIFF_TICK(now, c.last_tick), 0, 1000);
@@ -543,9 +559,10 @@ void autocaca_resumo_item(map_session_data* sd, int32 idx, int32 amount, uint32 
 	using namespace autocaca;
 	if (sd == nullptr || idx < 0 || idx >= MAX_INVENTORY || amount <= 0)
 		return;
-	ResChar& c = ch(sd);
-	if (!counting(sd, c))
+	ResChar* const p = counting_char(sd);   // #673: sem criar estado para quem não caça
+	if (p == nullptr)
 		return;
+	ResChar& c = *p;
 	const uint8 src = source_of(sd, log_type);
 	if (src == 0)
 		return;
@@ -567,9 +584,10 @@ void autocaca_resumo_delitem(map_session_data* sd, int32 idx, int32 amount, uint
 	// Guardar na Kafra não tira o item da conta (continua seu, a vender); o resto sai.
 	if (log_type == LOG_TYPE_STORAGE || log_type == LOG_TYPE_GSTORAGE)
 		return;
-	ResChar& c = ch(sd);
-	if (!counting(sd, c))
+	ResChar* const p = counting_char(sd);   // #673: sem criar estado para quem não caça
+	if (p == nullptr)
 		return;
+	ResChar& c = *p;
 	const int32 id = static_cast<int32>(sd->inventory.u.items_inventory[idx].nameid);
 	bool lists = false;
 	if (log_type == LOG_TYPE_CONSUME) {
@@ -589,9 +607,10 @@ void autocaca_resumo_zeny(map_session_data* sd, int32 delta, uint32 log_type) {
 	using namespace autocaca;
 	if (sd == nullptr || delta == 0)
 		return;
-	ResChar& c = ch(sd);
-	if (!counting(sd, c))
+	ResChar* const p = counting_char(sd);   // #673: sem criar estado para quem não caça
+	if (p == nullptr)
 		return;
+	ResChar& c = *p;
 	ResSession& s = c.cur;
 	if (delta > 0) {
 		if (log_type == LOG_TYPE_NPC) s.z_sell += delta;
