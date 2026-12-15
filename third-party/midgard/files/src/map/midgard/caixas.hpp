@@ -24,6 +24,11 @@
 //   del <caixa> <ids>                   -> ok|{"n":tirados}
 //   move <caixa> <destino> <ids>        -> ok|{"n":movidos}
 //   reset <caixa>                       -> ok|{"n":itens}            volta à lista padrão
+// Loja de cash (fase 4, tabela `midgard_caixas_cash`; abas 0-7 = New..Other; o rAthena monta a lista ao abrir a loja):
+//   sstats                              -> ok|[[itens,à venda] por aba]
+//   shop <aba> <página>                 -> ok|{"tab","n","p","pages","it":[[id,preço,estado,motivo,incluído,à venda],...]}  150 por página
+//                                          estado 0 automático, 1 mantido, 2 tirado; motivo 0 fica, 1 caixa nova, 2 ARPG, 3 pacote
+//   sp <aba> <preço> <ids> · ss <aba> <estado> <ids> · sadd <aba> <preço> <ids> · sdel <aba> <ids> · sreset <aba>
 // Config: midgard_config, módulo 'caixas' (ligado por padrão); chances em 0,001% (100 = 0,1%).
 
 #ifndef MIDGARD_CAIXAS_HPP
@@ -40,6 +45,10 @@ void caixas_init();
 void caixas_final();
 /// Abate (mob_dead, dono = first_sd; type e npc_killmonster do mob_dead): sorteia as caixas que este monstro pode dar.
 void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_script);
+/// Loja de cash nativa (fase 4): o item está à venda agora? (Reciclagem: item que se compra não recicla, #713)
+bool caixas_cash_has(int32 nameid);
+/// Gacha: um item à venda, peso 15000 / preço (0 = loja vazia).
+int32 caixas_gacha();
 /// Script do item da caixa: sorteia o item, põe os afixos e entrega. Sem item possível, devolve a caixa `self`.
 void caixas_abrir(map_session_data* sd, const char* box, int32 self);
 int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message);

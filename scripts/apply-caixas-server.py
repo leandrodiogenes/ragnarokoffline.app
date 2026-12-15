@@ -73,4 +73,14 @@ for era in ('re', 'pre-re'):
     if text != before:
         path.write_text(text, encoding='utf-8', newline='\n')
 
+# NPCs da loja de cash nativa (fase 4): npc/native_mods/caixas/ (fora do mount dos mods, como os Cartões de EXP).
+target = server / 'npc/native_mods/caixas/loja.txt'
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_bytes((files / 'npc/loja.txt').read_bytes().replace(bytes([13, 10]), bytes([10])))
+conf = server / 'npc/scripts_custom.conf'
+if conf.is_file():
+    source = conf.read_text(encoding='utf-8')
+    line = 'npc: npc/native_mods/caixas/loja.txt'
+    if line not in source:
+        conf.write_text(source.rstrip() + NL + line + NL, encoding='utf-8', newline=NL)
 print('installed caixas (épico 50) server content')

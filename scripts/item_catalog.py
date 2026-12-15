@@ -370,6 +370,11 @@ def main() -> int:
     db = server_items()
     config = (STATE / "assets/Config.local.js").read_text(encoding="utf-8")
     order = [Path(x).name for x in re.findall(r"'([^']+)'", re.search(r"customItemInfo: \[(.*?)\]", config).group(1))]
+    # Mod desligado no disabled.txt não conta como fonte mesmo antes de o app remontar os assets (épico 50: o
+    # cash-shop-extended saiu e os itens dele passam a vir de patches/caixas/itemInfo-loja.lua, abaixo).
+    disabled = STATE / "mods/disabled.txt"
+    off = {l.strip() for l in disabled.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")} if disabled.is_file() else set()
+    order = [f for f in order if not (f.startswith("itemInfo-") and f[len("itemInfo-"):-len(".lua")] in off)]
     shown: dict[int, dict] = {}     # o que o jogo mostra hoje (sem contar os nossos complementos)
     mods: set[int] = set()          # definido por mod: não é nosso para consertar
     complement: dict[int, dict] = {}
@@ -421,6 +426,10 @@ def main() -> int:
 
     # ------- fontes
     other = load_items(ROCK) if ROCK.is_file() else {}
+    # Tabelas de mods que viraram nativos (o mod foi desligado): valem antes da RockMMO.
+    for native in (APP / "patches/caixas/itemInfo-loja.lua",):
+        if native.is_file():
+            other = {**other, **load_items(native)}
     old_res = legacy("data/idnum2itemresnametable.txt")
     by_name = collections.defaultdict(list)
     by_script = collections.defaultdict(list)

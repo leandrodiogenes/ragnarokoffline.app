@@ -16,6 +16,7 @@
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
 
+#include "../cashshop.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -50,13 +51,24 @@ struct s_row {
 std::map<std::string, std::vector<s_row>> g_pool;
 bool g_loaded = false;
 
+/// Item da loja de cash. state: 0 = automático (sai se tem motivo e loja_tirar), 1 = mantido à mão, 2 = tirado à mão.
+struct s_cash {
+	int32 tab = 0, item = 0, price = 1, state = 0;
+	std::string why;  ///< "" | nova | arpg | pacote
+	bool added = false;  ///< incluído pela janela (não está na lista padrão)
+};
+std::vector<s_cash> g_cash;
+std::set<int32> g_cash_shown;  ///< o que está à venda agora (Reciclagem #713, Gacha)
+constexpr int32 CASH_TABS = 8;  ///< New..Other (Sale fica com o rAthena)
+constexpr size_t CASH_PAGE = 150;
+
 /// Chave de config, padrão e limites. Chances em 0,001%.
 struct s_key {
 	const char* key;
 	int64 def, lo, hi;
 };
 const s_key KEYS[] = {
-	{ "arpg", 0, 0, 1 },  // 0 = as Caixas ARPG ainda caem pelo mod; 1 = caem por aqui (#697)
+	{ "arpg", 1, 0, 1 },  // 1 = Caixas ARPG caem por aqui (#697; o drop do mod é desligado pelo apply-arpg-caixas.py); 0 = não caem
 	{ "semcos", 1, 0, 1 }, { "semshadow", 1, 0, 1 }, { "cosafixo", 0, 0, 1 },
 	{ "ars_on", 1, 0, 1 }, { "ars_rate", 100, 0, 100000 }, { "ars_mob", 100, 1, 999 }, { "ars_abaixo", 50, 0, 999 },
 	{ "ars_l1", 240, 1, 999 }, { "ars_l2", 260, 1, 999 }, { "ars_w0", 1000, 0, MAX_WEIGHT }, { "ars_w1", 500, 0, MAX_WEIGHT },
@@ -65,6 +77,14 @@ const s_key KEYS[] = {
 	{ "rel_l1", 240, 1, 999 }, { "rel_l2", 260, 1, 999 }, { "rel_w0", 1000, 0, MAX_WEIGHT }, { "rel_w1", 500, 0, MAX_WEIGHT },
 	{ "rel_w2", 250, 0, MAX_WEIGHT }, { "rel_afixo", 1, 0, 1 },
 	{ "cos_on", 1, 0, 1 }, { "cos_rate", 20, 0, 100000 }, { "cos_mob", 100, 1, 999 }, { "cos_raro", 20, 0, 100 }, { "cos_modo", 0, 0, 1 },
+	// Loja de cash (fase 4, #698): tirar o que vem nas caixas, pontos, vendedor e Gacha (NPCs em patches/caixas/server/npc/loja.txt).
+	{ "loja_tirar", 1, 0, 1 }, { "loja_ini_on", 1, 0, 1 }, { "loja_ini", 250, 0, 1000000 },
+	{ "loja_tempo_on", 1, 0, 1 }, { "loja_tempo_min", 10, 1, 1440 }, { "loja_tempo_pts", 15, 0, 1000000 },
+	{ "loja_abate_on", 1, 0, 1 }, { "loja_abate_n", 100, 1, 100000 }, { "loja_abate_pts", 15, 0, 1000000 },
+	{ "loja_teto", 0, 0, 100000000 }, { "loja_aviso", 1, 0, 1 },
+	{ "loja_p1", 15, 0, 1000000 }, { "loja_z1", 300000, 0, MAX_ZENY }, { "loja_p2", 150, 0, 1000000 }, { "loja_z2", 3000000, 0, MAX_ZENY },
+	{ "loja_p3", 1500, 0, 1000000 }, { "loja_z3", 30000000, 0, MAX_ZENY },
+	{ "gacha_zeny", 200000, 0, MAX_ZENY }, { "gacha_pts", 30, 0, 1000000 }, { "gacha_cupom", 3, 0, 1000 },
 	{ "sha_on", 1, 0, 1 }, { "sha_rate", 50, 0, 100000 }, { "sha_mob", 100, 1, 999 }, { "sha_afixo", 0, 0, 1 },
 	// Caixas ARPG (valem com arpg=1): ligada, chance e faixa principal, chance e faixa secundária.
 	{ "t1_on", 1, 0, 1 }, { "t1_r", 2000, 0, 100000 }, { "t1_a", 1, 1, 999 }, { "t1_b", 30, 1, 999 }, { "t1_s", 1000, 0, 100000 }, { "t1_c", 31, 1, 999 }, { "t1_d", 99, 1, 999 },
@@ -154,6 +174,140 @@ bool write_row(const std::string& box, const s_row& r) {
 		+ std::to_string(r.weight) + "," + (r.active ? "1" : "0") + ") ON DUPLICATE KEY UPDATE `weight` = VALUES(`weight`), `active` = VALUES(`active`)");
 }
 
+constexpr int32 MAX_PRICE = 1000000;
+/// À venda: item existe no item_db, preço válido e (mantido à mão, ou automático sem motivo para sair).
+bool cash_shown(const s_cash& c) {
+	if (c.price < 1 || c.price > MAX_PRICE || item_db.find(static_cast<t_itemid>(c.item)) == nullptr)
+		return false;
+	return c.state == 1 || (c.state == 0 && !(cfg("loja_tirar") != 0 && !c.why.empty()));
+}
+
+uint32 g_shop_version = static_cast<uint32>(-1);  ///< config_version() da última montagem
+size_t g_shop_items = 0;                         ///< itens montados (se o rAthena recarregar a loja, o número muda)
+
+/// Monta as abas New..Other do cash_shop_db do rAthena com o que está à venda. O rAthena manda a lista uma vez por login
+/// (status.cashshop_sent): ao mudar, todo jogador online volta a receber a lista no próximo pedido do client.
+void apply_shop() {
+	g_cash_shown.clear();
+	g_shop_items = 0;
+	for (int32 t = 0; t < CASH_TABS; ++t) {
+		std::shared_ptr<s_cash_item_tab> tab = cash_shop_db.find(static_cast<uint16>(t));
+		if (tab == nullptr) {
+			tab = std::make_shared<s_cash_item_tab>();
+			tab->tab = static_cast<e_cash_shop_tab>(t);
+			cash_shop_db.put(static_cast<uint16>(t), tab);
+		}
+		tab->items.clear();
+		for (const s_cash& c : g_cash) {
+			if (c.tab != t || !cash_shown(c) || item_db.find(static_cast<t_itemid>(c.item)) == nullptr)
+				continue;
+			auto it = std::make_shared<s_cash_item>();
+			it->nameid = static_cast<t_itemid>(c.item);
+			it->price = static_cast<uint32>(c.price);
+			tab->items.push_back(it);
+			g_cash_shown.insert(c.item);
+			++g_shop_items;
+		}
+	}
+	g_shop_version = config_version();
+	s_mapiterator* iter = mapit_getallusers();
+	for (map_session_data* pl = (map_session_data*)mapit_first(iter); mapit_exists(iter); pl = (map_session_data*)mapit_next(iter))
+		pl->status.cashshop_sent = false;
+	mapit_free(iter);
+}
+
+/// A loja montada ainda vale? Remonta se a config mudou por fora da janela (@midgard set) ou se o rAthena recarregou
+/// a loja (@reloadcashdb, @reloaditemdb), que volta ao item_cash.yml.
+void ensure_shop() {
+	if (!g_loaded)
+		return;
+	size_t n = 0;
+	for (int32 t = 0; t < CASH_TABS; ++t)
+		if (std::shared_ptr<s_cash_item_tab> tab = cash_shop_db.find(static_cast<uint16>(t)); tab != nullptr)
+			n += tab->items.size();
+	if (g_shop_version != config_version() || n != g_shop_items)
+		apply_shop();
+}
+
+std::string sql_str(const std::string& in) {
+	std::string out(in.size() * 2 + 1, '\0');
+	out.resize(Sql_EscapeStringLen(mmysql_handle, &out[0], in.c_str(), in.size()));
+	return out;
+}
+
+bool write_cash(const s_cash& c) {
+	return sql("INSERT INTO `midgard_caixas_cash` (`tab`, `item_id`, `price`, `state`, `why`, `added`) VALUES (" + std::to_string(c.tab) + ","
+		+ std::to_string(c.item) + "," + std::to_string(c.price) + "," + std::to_string(c.state) + ",'" + sql_str(c.why) + "'," + (c.added ? "1" : "0")
+		+ ") ON DUPLICATE KEY UPDATE `price` = VALUES(`price`), `state` = VALUES(`state`), `added` = VALUES(`added`)");
+}
+
+/// Troca as linhas padrão de uma aba (-1 = todas) pela lista de caixas_seed.hpp, numa transação. As incluídas à mão saem.
+bool seed_cash(int32 tab) {
+	if (!sql("START TRANSACTION"))
+		return false;
+	bool ok = sql(tab < 0 ? "DELETE FROM `midgard_caixas_cash`" : "DELETE FROM `midgard_caixas_cash` WHERE `tab` = " + std::to_string(tab));
+	std::string q;
+	size_t n = 0;
+	for (const s_caixas_cash_row& r : CAIXAS_CASH) {
+		if (!ok || (tab >= 0 && r.tab != tab))
+			continue;
+		q += std::string(q.empty() ? "" : ",") + "(" + std::to_string(r.tab) + "," + std::to_string(r.item) + "," + std::to_string(r.price) + ",0,'" + r.why + "',0)";
+		if (++n % 200 == 0) {
+			ok = sql("INSERT IGNORE INTO `midgard_caixas_cash` (`tab`, `item_id`, `price`, `state`, `why`, `added`) VALUES " + q);
+			q.clear();
+		}
+	}
+	if (ok && !q.empty())
+		ok = sql("INSERT IGNORE INTO `midgard_caixas_cash` (`tab`, `item_id`, `price`, `state`, `why`, `added`) VALUES " + q);
+	if (!ok) {
+		sql("ROLLBACK");
+		return false;
+	}
+	return sql("COMMIT");
+}
+
+/// false = a consulta falhou (nada é semeado por cima: as edições do GM ficam no banco).
+bool read_cash() {
+	g_cash.clear();
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `tab`, `item_id`, `price`, `state`, `why`, `added` FROM `midgard_caixas_cash` ORDER BY `tab`, `item_id`")) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[6];
+		for (int32 i = 0; i < 6; ++i)
+			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+		g_cash.push_back({ std::atoi(d[0]), std::atoi(d[1]), std::atoi(d[2]), std::atoi(d[3]), d[4] ? d[4] : "", std::atoi(d[5]) != 0 });
+	}
+	Sql_FreeResult(mmysql_handle);
+	return true;
+}
+
+/// Loja: primeira vez (ou tabela vazia) recebe o catálogo padrão; depois monta o cash_shop_db.
+void load_cash() {
+	if (!read_cash()) {
+		ShowError("Midgard caixas: não consegui ler a loja de cash; ela fica como o rAthena carregou.\n");
+		return;
+	}
+	if (g_cash.empty() && config_int(MODULE, "seed_loja", 0) == 0 && seed_cash(-1))
+		read_cash();
+	if (!g_cash.empty() && config_int(MODULE, "seed_loja", 0) == 0)
+		set_config_int(MODULE, "seed_loja", 1, "caixas");
+	// Correção de 2026-12-15 (review): equipamento da loja que não estava em caixa nenhuma (Fifth Element, Valkyrie Curse
+	// Bright) foi para o Relicário e ganhou motivo para sair. Uma vez: o motivo da lista padrão vale nas linhas automáticas.
+	if (config_int(MODULE, "fix_loja_why", 0) == 0) {
+		for (s_cash& c : g_cash)
+			for (const s_caixas_cash_row& r : CAIXAS_CASH)
+				if (r.tab == c.tab && r.item == c.item && !c.added && c.why != r.why) {
+					c.why = r.why;
+					sql("UPDATE `midgard_caixas_cash` SET `why` = '" + sql_str(c.why) + "' WHERE `tab` = " + std::to_string(c.tab) + " AND `item_id` = " + std::to_string(c.item));
+				}
+		set_config_int(MODULE, "fix_loja_why", 1, "caixas");
+	}
+	apply_shop();
+	ShowStatus("Midgard caixas: loja de cash com %u itens, %u à venda.\n", static_cast<uint32>(g_cash.size()), static_cast<uint32>(g_cash_shown.size()));
+}
+
 /// Lê as listas; caixa que nunca foi semeada (config seed_<caixa> = 0) recebe a padrão.
 void load() {
 	g_pool.clear();
@@ -182,6 +336,15 @@ void load() {
 	}
 	// Correção de 2026-12-15 (review): 11 shadows escritas "Shadowgear" no item_db ficaram fora da lista padrão da
 	// Caixa de Shadow. Uma vez, entram as linhas da lista padrão que faltam (sem mexer nas edições do GM).
+	if (config_int(MODULE, "fix_seed_2", 0) == 0) {  // review: equipamento da loja sem caixa (Fifth Element, Valkyrie Curse Bright)
+		for (const char* b : { "arsenal", "relicario" }) {
+			std::vector<s_row>& cur = g_pool[b];
+			for (const s_row& r : seed_of(b))
+				if (std::none_of(cur.begin(), cur.end(), [&r](const s_row& x) { return x.item == r.item; }) && write_row(b, r))
+					cur.push_back(r);
+		}
+		set_config_int(MODULE, "fix_seed_2", 1, "caixas");
+	}
 	if (config_int(MODULE, "fix_shadow", 0) == 0) {
 		std::vector<s_row>& cur = g_pool["shadow"];
 		size_t added = 0;
@@ -194,6 +357,7 @@ void load() {
 		if (added)
 			ShowStatus("Midgard caixas: %u shadows acrescentadas na Caixa de Shadow.\n", static_cast<uint32>(added));
 	}
+	load_cash();
 	g_loaded = true;
 	size_t n = 0;
 	for (const auto& [b, rows] : g_pool)
@@ -514,8 +678,11 @@ std::string set_keys(map_session_data* sd, std::istringstream& in) {
 		todo.emplace_back(s, v);
 	}
 	for (const auto& [key, value] : todo)
-		if (!set_config_int(MODULE, key->key, value, sd->status.name))
+		if (!set_config_int(MODULE, key->key, value, sd->status.name)) {
+			ensure_shop();  // o que já gravou (loja_tirar) vale na loja mesmo com o erro
 			return "err|Não consegui gravar " + std::string(key->key) + ".";
+		}
+	ensure_shop();
 	return cfg_json(sd);
 }
 
@@ -532,6 +699,100 @@ std::string simulate(std::istringstream& in) {
 	for (const auto& [item, w] : candidates(who, box))
 		it += std::string(it.empty() ? "" : ",") + "[" + std::to_string(item) + "," + std::to_string(w) + "]";
 	return "ok|{\"box\":\"" + box + "\",\"it\":[" + it + "]}";
+}
+
+// "" nova arpg pacote -> 0 1 2 3 (protocolo curto)
+int32 why_code(const std::string& w) { return w == "nova" ? 1 : w == "arpg" ? 2 : w == "pacote" ? 3 : 0; }
+
+std::string shop_page(int32 tab, size_t page) {
+	std::vector<const s_cash*> rows;
+	for (const s_cash& c : g_cash)
+		if (c.tab == tab)
+			rows.push_back(&c);
+	const size_t pages = std::max<size_t>(1, (rows.size() + CASH_PAGE - 1) / CASH_PAGE);
+	std::string it;
+	for (size_t i = page * CASH_PAGE; i < std::min(rows.size(), (page + 1) * CASH_PAGE); ++i)
+		it += std::string(it.empty() ? "" : ",") + "[" + std::to_string(rows[i]->item) + "," + std::to_string(rows[i]->price) + "," + std::to_string(rows[i]->state)
+			+ "," + std::to_string(why_code(rows[i]->why)) + "," + (rows[i]->added ? "1" : "0") + "," + (cash_shown(*rows[i]) ? "1" : "0") + "]";
+	return "ok|{\"tab\":" + std::to_string(tab) + ",\"n\":" + std::to_string(rows.size()) + ",\"p\":" + std::to_string(page) + ",\"pages\":" + std::to_string(pages)
+		+ ",\"it\":[" + it + "]}";
+}
+
+std::string shop_stats() {
+	std::string out;
+	for (int32 t = 0; t < CASH_TABS; ++t) {
+		size_t n = 0, on = 0;
+		for (const s_cash& c : g_cash)
+			if (c.tab == t) {
+				++n;
+				on += cash_shown(c) ? 1 : 0;
+			}
+		out += std::string(out.empty() ? "" : ",") + "[" + std::to_string(n) + "," + std::to_string(on) + "]";
+	}
+	return "ok|[" + out + "]";
+}
+
+/// sp <aba> <preço> <ids> | ss <aba> <estado 0|1|2> <ids> | sadd <aba> <preço> <ids> | sdel <aba> <ids> | sreset <aba>
+std::string shop_edit(map_session_data* sd, const std::string& verb, std::istringstream& in) {
+	if (!gm(sd))
+		return "err|Só GM 99 muda a loja.";
+	int32 tab = -1;
+	if (!(in >> tab) || tab < 0 || tab >= CASH_TABS)
+		return "err|Aba inválida.";
+	size_t n = 0;
+	if (verb == "sreset") {
+		if (!seed_cash(tab))
+			return "err|Não consegui gravar.";
+		read_cash();
+		apply_shop();
+		return n_json(1);
+	}
+	long long v = 0;
+	if (verb != "sdel" && !(in >> v))
+		return "err|Pedido incompleto.";
+	if ((verb == "sp" || verb == "sadd") && (v < 1 || v > 1000000))
+		return "err|Preço de 1 a 1.000.000 pontos.";
+	if (verb == "ss" && (v < 0 || v > 2))
+		return "err|Estado inválido.";
+	std::string ids;
+	in >> ids;
+	for (const int32 id : parse_ids(ids, verb == "sadd")) {
+		auto c = std::find_if(g_cash.begin(), g_cash.end(), [tab, id](const s_cash& x) { return x.tab == tab && x.item == id; });
+		if (verb == "sadd") {
+			if (c != g_cash.end())
+				continue;
+			s_cash nc{ tab, id, static_cast<int32>(v), 1, "", true };
+			if (write_cash(nc)) {
+				g_cash.push_back(nc);
+				++n;
+			}
+			continue;
+		}
+		if (c == g_cash.end())
+			continue;
+		if (verb == "sdel") {  // incluído à mão: sai da lista; padrão: fica tirado (volta com "Manter" ou "Restaurar")
+			if (c->added) {
+				if (sql("DELETE FROM `midgard_caixas_cash` WHERE `tab` = " + std::to_string(tab) + " AND `item_id` = " + std::to_string(id))) {
+					g_cash.erase(c);
+					++n;
+				}
+				continue;
+			}
+		}
+		s_cash upd = *c;  // grava antes de mudar a memória: falhou no banco, nada muda
+		if (verb == "sdel")
+			upd.state = 2;
+		else if (verb == "sp")
+			upd.price = static_cast<int32>(v);
+		else
+			upd.state = static_cast<int32>(v);
+		if (write_cash(upd)) {
+			*c = upd;
+			++n;
+		}
+	}
+	apply_shop();
+	return n_json(n);
 }
 
 std::string stats() {
@@ -598,6 +859,32 @@ void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_s
 	}
 }
 
+bool caixas_cash_has(int32 nameid) {
+	ensure_shop();
+	return g_cash_shown.count(nameid) != 0;
+}
+
+int32 caixas_gacha() {
+	ensure_shop();
+	int64 total = 0;
+	std::vector<std::pair<int32, int64>> cand;
+	for (const s_cash& c : g_cash)
+		if (cash_shown(c) && item_db.find(static_cast<t_itemid>(c.item)) != nullptr) {
+			const int64 w = std::max<int64>(1, 15000 / std::max(1, c.price));  // regra do mod: barato sai mais
+			cand.emplace_back(c.item, w);
+			total += w;
+		}
+	if (total <= 0)
+		return 0;
+	int64 roll = rnd_value<int64>(1, total);
+	for (const auto& [item, w] : cand) {
+		if (roll <= w)
+			return item;
+		roll -= w;
+	}
+	return cand.back().first;
+}
+
 void caixas_abrir(map_session_data* sd, const char* box_name, int32 self) {
 	if (sd == nullptr || box_name == nullptr)
 		return;
@@ -659,14 +946,25 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "err|Midgard fora do ar.";
 	else if (!g_loaded)
 		out = "err|Caixas ainda não carregadas.";
-	else if (verb == "cfg")
+	else if (verb == "cfg") {
+		ensure_shop();
 		out = cfg_json(sd);
+	}
 	else if (verb == "set")
 		out = set_keys(sd, in);
 	else if (verb == "stats")
 		out = stats();
 	else if (verb == "sim")
 		out = simulate(in);
+	else if (verb == "shop") {
+		int32 tab = -1;
+		size_t page = 0;
+		in >> tab >> page;
+		out = tab >= 0 && tab < CASH_TABS ? shop_page(tab, page) : "err|Aba inválida.";
+	} else if (verb == "sstats")
+		out = shop_stats();
+	else if (verb == "sp" || verb == "ss" || verb == "sadd" || verb == "sdel" || verb == "sreset")
+		out = shop_edit(sd, verb, in);
 	else if (verb == "pool") {
 		std::string box;
 		size_t page = 0;

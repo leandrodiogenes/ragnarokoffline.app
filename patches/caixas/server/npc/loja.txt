@@ -1,0 +1,231 @@
+//===== Loja de cash nativa (épico 50, fase 4, #682/#698) =====
+// No lugar do mod cash-shop-extended (desligado). Mesmos nomes de NPC e as MESMAS variáveis de conta do mod:
+//   #CASHPOINTS (pontos), #StarterGiftReceived, #CashPlayMinutes, #CashMonsterKills, #CashRewardDate, #CashTodayPoints.
+// Nada do jogador muda na troca. O nome CashPointRewards é mantido (o Observatório separa o cash passivo por ele).
+//
+// Números no midgard_config, módulo `caixas` (Esc → Caixas e Loja → Loja de cash; valem na hora, sem reiniciar):
+//   loja_ini_on, loja_ini (pontos iniciais da conta) · loja_tempo_on, loja_tempo_min, loja_tempo_pts ·
+//   loja_abate_on, loja_abate_n, loja_abate_pts · loja_teto (0 = sem teto) · loja_aviso ·
+//   loja_p1..p3 / loja_z1..z3 (pacotes do vendedor: pontos e zeny) · gacha_zeny, gacha_pts, gacha_cupom.
+// Catálogo da loja: tabela midgard_caixas_cash (caixas.cpp). A Gacha sorteia entre o que está à venda agora
+// (caixas_gacha: peso 15000 / preço, a regra do mod).
+// Instalado por scripts/apply-caixas-server.py (npc/native_mods/caixas/).
+//============================================================
+
+-	script	CashPointRewards	-1,{
+	end;
+
+// Proteção: se o mod cash-shop-extended for religado, os NPCs dele e estes rodam juntos (o rAthena só renomeia o
+// repetido) e os pontos por abate contariam em dobro. Depois que todos os NPCs sobem, este confere: com o mod ativo,
+// este fica desligado (.off) e só o do mod conta. Desligue o mod de novo em Settings.
+OnInit:
+	initnpctimer;
+	end;
+
+OnTimer3000:
+	stopnpctimer;
+	.off = 0;
+	if (strnpcinfo(3) != "CashPointRewards")  // o do mod subiu antes: este foi renomeado
+		.off = 1;
+	else if (getnpcid(0, "1_-1_0_0") && getvariableofnpc(.StarterPoints, "1_-1_0_0") > 0)  // o do mod foi renomeado
+		.off = 1;
+	if (.off) {
+		debugmes "[Loja nativa] O mod cash-shop-extended está ligado junto: os pontos da loja nativa ficam desligados. Desligue o mod.";
+		announce "[Loja] O mod cash-shop-extended está ligado junto com a loja nativa. Desligue o mod em Settings.", bc_all, 0xFF6666;
+	}
+	end;
+
+OnPCLoginEvent:
+	if (.off)
+		end;
+	if (midgard_config_int("caixas", "loja_ini_on", 1) && !#StarterGiftReceived) {
+		#StarterGiftReceived = 1;
+		callsub S_GrantPoints, midgard_config_int("caixas", "loja_ini", 250), "welcome gift";
+	}
+	// Tirar o timer velho primeiro também deixa o reload de script seguro.
+	deltimer "CashPointRewards::OnPlayMinute";
+	addtimer 60000, "CashPointRewards::OnPlayMinute";
+	end;
+
+OnPlayMinute:
+	if (.off)
+		end;
+	addtimer 60000, "CashPointRewards::OnPlayMinute";
+	.@every = midgard_config_int("caixas", "loja_tempo_min", 10);
+	.@pts = midgard_config_int("caixas", "loja_tempo_pts", 15);
+	if (!midgard_config_int("caixas", "loja_tempo_on", 1) || .@every <= 0 || .@pts <= 0)
+		end;
+	#CashPlayMinutes++;
+	freeloop(1);
+	while (#CashPlayMinutes >= .@every) {
+		#CashPlayMinutes -= .@every;
+		callsub S_GrantPoints, .@pts, "play time";
+	}
+	freeloop(0);
+	end;
+
+OnNPCKillEvent:
+	if (.off)
+		end;
+	.@every = midgard_config_int("caixas", "loja_abate_n", 100);
+	.@pts = midgard_config_int("caixas", "loja_abate_pts", 15);
+	if (!midgard_config_int("caixas", "loja_abate_on", 1) || .@every <= 0 || .@pts <= 0)
+		end;
+	#CashMonsterKills++;
+	freeloop(1);
+	while (#CashMonsterKills >= .@every) {
+		#CashMonsterKills -= .@every;
+		callsub S_GrantPoints, .@pts, "monster kills";
+	}
+	freeloop(0);
+	end;
+
+S_GrantPoints:
+	.@amount = getarg(0);
+	.@reason$ = getarg(1);
+	.@today = gettime(7) * 10000 + gettime(6) * 100 + gettime(5);
+	if (#CashRewardDate != .@today) {
+		#CashRewardDate = .@today;
+		#CashTodayPoints = 0;
+	}
+	.@cap = midgard_config_int("caixas", "loja_teto", 0);
+	if (.@cap > 0) {
+		.@remaining = .@cap - #CashTodayPoints;
+		if (.@remaining <= 0)
+			return;
+		if (.@amount > .@remaining)
+			.@amount = .@remaining;
+	}
+	#CASHPOINTS += .@amount;
+	#CashTodayPoints += .@amount;
+	// Pelo NPC invisível, não por dispbottom: o roBrowser mostra dispbottom como fala com balão.
+	if (midgard_config_int("caixas", "loja_aviso", 1))
+		npctalk "Cash Shop: +" + .@amount + " points (" + .@reason$ + "). Balance: " + #CASHPOINTS + ".", "CashPointRewards", bc_self, 0x70D5FF;
+	return;
+}
+
+prontera,143,125,4	script	Cash Points#cash	4_F_KAFRA6,{
+	mes "[Cash Points]";
+	mes "Balance: ^0055FF" + #CASHPOINTS + "^000000 points.";
+	next;
+	mes "[Cash Points]";
+	if (midgard_config_int("caixas", "loja_tempo_on", 1)) {
+		mes "Play time: " + #CashPlayMinutes + " / " + midgard_config_int("caixas", "loja_tempo_min", 10) + " minutes";
+		mes "Reward: " + midgard_config_int("caixas", "loja_tempo_pts", 15) + " points";
+	} else
+		mes "Play-time rewards: disabled";
+	mes " ";
+	if (midgard_config_int("caixas", "loja_abate_on", 1)) {
+		mes "Monster kills: " + #CashMonsterKills + " / " + midgard_config_int("caixas", "loja_abate_n", 100);
+		mes "Reward: " + midgard_config_int("caixas", "loja_abate_pts", 15) + " points";
+	} else
+		mes "Monster-kill rewards: disabled";
+	close;
+}
+
+prontera,148,193,4	script	Cash Point Seller#cashseller	1_M_SIZ,{
+	for (.@i = 1; .@i <= 3; .@i++) {
+		.@p[.@i] = midgard_config_int("caixas", "loja_p" + .@i, .@i == 1 ? 15 : .@i == 2 ? 150 : 1500);
+		.@z[.@i] = midgard_config_int("caixas", "loja_z" + .@i, .@i == 1 ? 300000 : .@i == 2 ? 3000000 : 30000000);
+		.@menu$ = .@menu$ + .@p[.@i] + " Cash Points (" + callfunc("F_InsertComma", .@z[.@i]) + " Zeny):";
+	}
+	mes "[Cash Point Seller]";
+	mes "Hello! I sell Cash Points for Zeny!";
+	mes "Your Balance: ^0055FF" + #CASHPOINTS + "^000000 points.";
+	next;
+	.@c = select(.@menu$ + "Cancel");
+	if (.@c == 4) {
+		mes "[Cash Point Seller]";
+		mes "See you later!";
+		close;
+	}
+	.@pts = .@p[.@c];
+	.@cost = .@z[.@c];
+	if (.@pts <= 0 || .@cost <= 0) {
+		mes "[Cash Point Seller]";
+		mes "This package is not available.";
+		close;
+	}
+	if (Zeny < .@cost) {
+		mes "[Cash Point Seller]";
+		mes "You don't have enough Zeny for this package.";
+		close;
+	}
+	mes "[Cash Point Seller]";
+	mes "Buy ^0055FF" + .@pts + " Cash Points^000000 for ^0055FF" + callfunc("F_InsertComma", .@cost) + " Zeny^000000?";
+	next;
+	if (select("Yes, buy them:No, thanks") == 2) {
+		mes "[Cash Point Seller]";
+		mes "No problem. See you later!";
+		close;
+	}
+	if (Zeny < .@cost) {
+		mes "[Cash Point Seller]";
+		mes "You don't have enough Zeny for this package.";
+		close;
+	}
+	Zeny -= .@cost;
+	#CASHPOINTS += .@pts;
+	mes "[Cash Point Seller]";
+	mes "Transaction successful!";
+	mes "Purchased ^0055FF" + .@pts + " Cash Points^000000.";
+	mes "New Balance: ^0055FF" + #CASHPOINTS + "^000000 points.";
+	close;
+}
+
+prontera,172,177,4	script	Gacha Machine#gachamach	2_SLOT_MACHINE,{
+	.@zeny = midgard_config_int("caixas", "gacha_zeny", 200000);
+	.@cash = midgard_config_int("caixas", "gacha_pts", 30);
+	.@coupon = midgard_config_int("caixas", "gacha_cupom", 3);
+	.@coupon_id = 1000274; // Cachua_Coupon, "[Kachua] Mileage Coupon"
+	mes "[Gacha Machine]";
+	mes "Welcome! Would you like to try your luck today?";
+	mes "Cost per pull:";
+	mes "^0055FF- " + callfunc("F_InsertComma", .@zeny) + " Zeny^000000";
+	mes "^0055FF- " + .@cash + " Cash Points^000000";
+	mes "^0055FF- " + .@coupon + " Cachua Coupons^000000";
+	next;
+	.@pay = select("Pay with Zeny:Pay with Cash Points:Pay with Kachua Coupons:Cancel");
+	if (.@pay == 4)
+		close;
+	// Sorteia antes, para não cobrar por um item que o jogador não consegue carregar.
+	.@won = caixas_gacha();
+	if (.@won <= 0) {
+		mes "[Gacha Machine]";
+		mes "The item pool is currently empty. Please contact an Administrator.";
+		close;
+	}
+	if (!checkweight(.@won, 1)) {
+		mes "[Gacha Machine]";
+		mes "You are carrying too much. Make some room first!";
+		close;
+	}
+	if (.@pay == 1) {
+		if (Zeny < .@zeny) {
+			mes "[Gacha Machine]";
+			mes "You don't have enough Zeny!";
+			close;
+		}
+		Zeny -= .@zeny;
+	} else if (.@pay == 2) {
+		if (#CASHPOINTS < .@cash) {
+			mes "[Gacha Machine]";
+			mes "You don't have enough Cash Points!";
+			close;
+		}
+		#CASHPOINTS -= .@cash;
+	} else {
+		if (countitem(.@coupon_id) < .@coupon) {
+			mes "[Gacha Machine]";
+			mes "You don't have enough Kachua Coupons!";
+			close;
+		}
+		delitem .@coupon_id, .@coupon;
+	}
+	specialeffect2 154;
+	getitem .@won, 1;
+	mes "[Gacha Machine]";
+	mes "Congratulations! You obtained:";
+	mes "^008800" + getitemname(.@won) + "^000000";
+	close;
+}

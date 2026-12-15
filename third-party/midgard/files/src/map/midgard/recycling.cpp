@@ -22,6 +22,7 @@
 
 #include "../autocaca/autoitens.hpp"
 #include "../cashshop.hpp"
+#include "caixas.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -81,11 +82,8 @@ bool box_ok(int32 box) {
 	const std::shared_ptr<item_data> id = box > 0 ? item_db.find(static_cast<t_itemid>(box)) : nullptr;
 	if (id == nullptr || id->maxchance == -1)  // -1 = vendida por NPC
 		return false;
-	for (const auto& tab : cash_shop_db)
-		for (const std::shared_ptr<s_cash_item>& sold : tab.second->items)
-			if (sold->nameid == id->nameid)
-				return false;
-	return true;
+	// #713: a loja é a nativa (caixas.cpp) e a lista do que está à venda fica em cache, refeita quando a loja muda.
+	return !caixas_cash_has(static_cast<int32>(id->nameid));
 }
 
 /// 100, o percentual da origem desconhecida, ou 0 (não recicla).

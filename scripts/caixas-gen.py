@@ -49,7 +49,7 @@ BOXES = {
 items: dict[str, dict] = {}
 for f in glob.glob(str(DB / 'item_db_*.yml')):
     for i in yaml.safe_load(open(f, encoding='utf-8'))['Body']:
-        items[i['AegisName']] = i
+        items.setdefault(i['AegisName'], {}).update(i)  # o mesmo item em outro arquivo só completa campos (como o rAthena)
 byid = {i['Id']: i for i in items.values()}
 
 
@@ -92,8 +92,44 @@ seed['cos_raro'] = [(i, 1000) for i in unique(prop['cos_raro'])]
 seen = set()
 seed['shadow'] = [(i, 1000) for i in arpg_shadows + prop['shadows'] if i in byid and not (i in seen or seen.add(i))]
 
+# ---------------------------------------------------------------- loja de cash (fase 4, #698)
+# Catálogo do mod cash-shop-extended guardado em patches/caixas/item_cash_mod.yml (o mod foi desligado). Cada item ganha o
+# motivo de sair da loja: 'nova' (vai para uma caixa nova), 'arpg' (já vem no ARPG), 'pacote' (traz equipamento/costume) ou ''.
+TABS = {'New': 0, 'Hot': 1, 'Limited': 2, 'Rental': 3, 'Permanent': 4, 'Scrolls': 5, 'Consumables': 6, 'Other': 7}
+groups = {}
+for g in yaml.safe_load(open(DB / 'item_group_db.yml', encoding='utf-8'))['Body']:
+    groups[g['Group'].upper()] = [row['Item'] for sub in g.get('SubGroups', []) for row in sub.get('List', []) if row.get('Item')]
+box_items = {i for b in ('arsenal', 'relicario', 'cos_comum', 'cos_raro', 'shadow') for i, _ in seed[b]}
+arpg_items = {i for t in tiers for i in tiers[t]}
+EQUIP_T = {'weapon', 'armor', 'shadowgear'}
+cash = []
+for tab in yaml.safe_load(open(APP / 'patches/caixas/item_cash_mod.yml', encoding='utf-8'))['Body']:
+    for row in tab['Items']:
+        i = item_id(row['Item'])
+        if i is None:
+            continue
+        t = str(byid[i].get('Type', '')).lower()
+        why = ''
+        if t in EQUIP_T:  # todo equipamento sai: fora do ARPG e de caixa nova, entra no Arsenal/Relicário/Shadow (abaixo)
+            why = 'arpg' if i in arpg_items else 'nova'
+            if i not in arpg_items and i not in box_items:
+                box = 'shadow' if t == 'shadowgear' else 'arsenal' if t == 'weapon' else 'relicario'
+                seed[box].append((i, 1000 if box == 'shadow' else RULE))
+                box_items.add(i)
+                print(f'  equipamento da loja sem caixa: {i} {byid[i]["Name"]} -> {box}')
+        else:
+            script = byid[i].get('Script') or ''
+            inside = set()
+            for gname in re.findall(r'IG_([A-Za-z0-9_]+)', script):
+                inside |= {item_id(x) for x in groups.get(gname.upper(), [])}
+            inside |= {item_id(d) for d in re.findall(r'getitem\w*\s*"?([A-Za-z0-9_]+)"?', script)}
+            if any(x in byid and str(byid[x].get('Type', '')).lower() in EQUIP_T for x in inside if x):
+                why = 'pacote'
+        cash.append((TABS[tab['Tab']], i, int(row['Price']), why))
+
 # ---------------------------------------------------------------- afixos por tier (cópia do sorteio do ARPG)
-arpg_items = {i['Id']: i for i in yaml.safe_load(open(ARPG / 'db/item_db.yml', encoding='utf-8'))['Body']}
+# Scripts originais das Caixas ARPG (o mod agora chama caixas_abrir; apply-arpg-caixas.py): cópia em patches/caixas.
+arpg_items = {i['Id']: i for i in yaml.safe_load(open(APP / 'patches/caixas/arpg_item_db_mod.yml', encoding='utf-8'))['Body']}
 GROUPS = [  # (nome, ids das opções que usam o mesmo intervalo)
     ('stat', (3, 4, 5, 6, 7, 8)), ('atk', (17, 19)), ('atkp', (13, 14, 166)), ('hp', (1, 2)), ('hpp', (9, 10)),
     ('flee', (22,)), ('def', (20, 21)), ('hit', (18,)), ('aspd', (15,)), ('aspdp', (16, 170, 171)), ('crit', (24,)), ('cflee', (23,)),
@@ -151,6 +187,13 @@ for box, rows in seed.items():
     for k in range(0, len(rows), 6):
         hpp.append('\t' + ' '.join(f'{{"{box}",{i},{w}}},' for i, w in rows[k:k + 6]))
 hpp += ['};', '',
+        '// Loja de cash padrão (catálogo do mod cash-shop-extended): aba, item, preço e motivo de sair da loja',
+        '// ("nova" = vai para caixa nova, "arpg" = já vem no ARPG, "pacote" = traz equipamento/costume, "" = fica).',
+        'struct s_caixas_cash_row { int32 tab, item, price; const char* why; };',
+        'inline constexpr s_caixas_cash_row CAIXAS_CASH[] = {']
+for k in range(0, len(cash), 5):
+    hpp.append('	' + ' '.join(f'{{{t},{i},{pr},"{w}"}},' for t, i, pr, w in cash[k:k + 5]))
+hpp += ['};', '',
         '// Afixos do ARPG: 4 slots (quantas opções, chance de cada uma em 1/10000, ids) e, por tier 1-6, o intervalo',
         '// de valor de cada grupo de opção, a faixa da redução de nível (opção 500) e se o especial 505 existe.',
         'struct s_caixas_slot { int32 n, chance; int32 ids[10]; };',
@@ -184,5 +227,5 @@ for i, (aegis, name, box) in BOXES.items():
 yml += ['']  # sem Footer: o apply-caixas-server.py insere os blocos antes do Footer do item_db do rAthena
 (out / 'db/item_db.yml').write_text('\n'.join(yml), encoding='utf-8')
 
-print(counts())
+print(counts(), '| loja', len(cash), 'itens,', sum(1 for c in cash if c[3]), 'saem')
 print('shadows do ARPG', len(arpg_shadows), '| afixos T6', affix[6])

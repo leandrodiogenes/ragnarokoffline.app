@@ -293,9 +293,21 @@ ACMD_FUNC(caixasui)
 }
 ''')
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(caixas_abrir', 'BUILDIN_DEF(caixas_abrir, "si"), // Midgard: caixas do épico 50')
-add_once(custom / 'script.inc', 'buildin_midgard_caixas', '''
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(caixas_gacha', 'BUILDIN_DEF(caixas_gacha, ""), // Midgard: Gacha da loja nativa')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(caixas_gacha)', '''
 /*==========================================
- * caixas_abrir "<caixa>", <item da caixa> -- sorteia e entrega o item da caixa. Marker: buildin_midgard_caixas
+ * caixas_gacha() -> item à venda sorteado (peso 15000 / preço) ou 0. Marker: BUILDIN_FUNC(caixas_gacha)
+ *------------------------------------------*/
+#include "../map/midgard/caixas.hpp"
+BUILDIN_FUNC(caixas_gacha)
+{
+	script_pushint(st, midgard::caixas_gacha());
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(caixas_abrir)', '''
+/*==========================================
+ * caixas_abrir "<caixa>", <item da caixa> -- sorteia e entrega o item da caixa. Marker: BUILDIN_FUNC(caixas_abrir)
  *------------------------------------------*/
 #include "../map/midgard/caixas.hpp"
 BUILDIN_FUNC(caixas_abrir)

@@ -515,6 +515,18 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`box`, `item_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Loja de cash nativa (épico 50, fase 4): catálogo editável; state 0 automático, 1 mantido, 2 tirado.
+		{ 28, "Loja de cash nativa", {
+			"CREATE TABLE IF NOT EXISTS `midgard_caixas_cash` ("
+			" `tab` tinyint unsigned NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `price` int unsigned NOT NULL,"
+			" `state` tinyint unsigned NOT NULL DEFAULT '0',"
+			" `why` varchar(8) NOT NULL DEFAULT '',"
+			" `added` tinyint unsigned NOT NULL DEFAULT '0',"
+			" PRIMARY KEY (`tab`, `item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
