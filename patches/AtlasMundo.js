@@ -53,10 +53,17 @@ export function regionOf(map, world = midgard()) {
 }
 
 /** Mapa que um quadro abre: o próprio; no balão de dungeon, o primeiro andar com o nome dele (de `known`). */
+// #678: nome de mapa já dobrado, por id (cada balão de dungeon dobrava o nome de todos os mapas a cada desenho)
+const foldedNames = new Map();
+function foldedName(id) {
+	let v = foldedNames.get(id);
+	if (v === undefined) { v = fold(DB.getMapName(`${id}.rsw`, '')); if (v) foldedNames.set(id, v); }
+	return v;
+}
 export function mapOfSection(section, known) {
 	if ((section.type || 0) === 0) return section.id;
 	const want = fold(section.name).replace(/\s+1$/, '');
-	const hits = known.filter(id => fold(DB.getMapName(`${id}.rsw`, '')).startsWith(want)).sort();
+	const hits = known.filter(id => foldedName(id).startsWith(want)).sort();
 	return hits[0] || section.id;
 }
 
@@ -65,6 +72,7 @@ const pct = (v, total) => `${(v / total * 100).toFixed(3)}%`;
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const regionKey = r => `${r.id || ''}_${r.left}_${r.top}_${r.width}`;
 let measure = null;
+const pinObservers = new Set();
 /** Largura do texto do balão em px de tela (fonte bold 11px Arial). */
 function textWidth(text) {
 	if (!measure) { measure = document.createElement('canvas').getContext('2d'); measure.font = 'bold 11px Arial'; }
@@ -180,9 +188,13 @@ export function drawPins(host, pins, { onPick, current, names = 'fit', show = ()
 	draw();
 	if (!host.clientWidth) requestAnimationFrame(draw);
 	if (typeof ResizeObserver === 'function') {
+		// #678: cada desenho do mapa-múndi monta um mapa novo; o observador do antigo só se desligava se ele mudasse de
+		// tamanho, o que fora da tela não acontece. Desliga aqui os de mapas que já saíram.
+		for (const o of pinObservers) if (!o.layer.isConnected) { o.ro.disconnect(); pinObservers.delete(o); }
 		let w = host.clientWidth;
 		const ro = new ResizeObserver(() => { if (!layer.isConnected) { ro.disconnect(); return; } if (host.clientWidth !== w) { w = host.clientWidth; draw(); } });
 		ro.observe(host);
+		pinObservers.add({ ro, layer });
 	}
 	return layer;
 }

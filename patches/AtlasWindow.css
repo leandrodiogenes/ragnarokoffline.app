@@ -59,7 +59,8 @@ small{font-size:calc(var(--ui-fs) - 2px)}
 .at-split::after{content:'';position:absolute;left:1px;top:50%;width:3px;height:26px;margin-top:-13px;border-radius:2px;background:var(--ui-line-2)}
 .at-split:hover::after,.at-split.drag::after{background:var(--ui-panel)}
 .at-list{min-height:0;min-width:0;overflow:auto;background:var(--pane);position:relative}
-.at-row{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--ui-line);cursor:pointer;position:relative}
+.at-row{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--ui-line);cursor:pointer;position:relative;content-visibility:auto;contain-intrinsic-size:auto 73px}
+/* #678: linha fora da tela não entra no layout (540 mapas: ~40 ms por redesenho só de layout); 73 px = altura medida */
 .at-row:hover{background:var(--hov)}.at-row.on{background:var(--sel);box-shadow:inset 3px 0 var(--gold)}
 .at-row.on:hover { filter: var(--ui-hov-f); }
 .at-mm{width:58px;height:58px;border-radius:5px;background:var(--ui-panel);border:1px solid var(--line);overflow:hidden;display:grid;place-items:center}

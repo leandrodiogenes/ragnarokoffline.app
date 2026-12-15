@@ -159,17 +159,20 @@ function matchesText(m, q) {
 function filtered(base) {
 	const q = fold(ui.text), min = +$('.at-lvmin').value || 0, max = +$('.at-lvmax').value || 9999, race = $('.at-race').value, elem = $('.at-elem').value;
 	const byLevel = $('.at-lvmin').value || $('.at-lvmax').value, items = ui.item ? itemMaps.get(ui.item) : null;
+	// #678: caixas lidas uma vez, não uma por mapa
+	const near = $('.at-near').checked, warp = $('.at-fwarp').checked, titled = $('.at-ftitle').checked, mvp = $('.at-fmvp').checked;
 	return base.filter(m => (ui.kind === '' ? m.kind !== 3 || titleOf(m.id) || acct?.favs.has(m.id) || q : m.kind === +ui.kind) && matchesText(m, q)
 		&& (!ui.item || items?.has(m.id)) && (!ui.mob || mobQty(m))
-		&& (!byLevel || (m.lvMax >= min && m.lvMin <= max)) && (!$('.at-near').checked || nearMe(m))
+		&& (!byLevel || (m.lvMax >= min && m.lvMin <= max)) && (!near || nearMe(m))
 		&& (race === '' || (m.lvAvg && m.race === +race)) && (elem === '' || (m.lvAvg && m.ele === +elem))
-		&& (!$('.at-fwarp').checked || m.warp) && (!$('.at-ftitle').checked || titleOf(m.id)) && (!$('.at-fmvp').checked || m.mvp));
+		&& (!warp || m.warp) && (!titled || titleOf(m.id)) && (!mvp || m.mvp));
 }
+const collator = new Intl.Collator();   // #678: bem mais rápido que localeCompare em 540 mapas
 function sorted(list) {
 	const by = {
 		rel: (a, b) => ui.item ? perOf(b) - perOf(a) : ui.mob ? mobQty(b) - mobQty(a)
-			: (!!titleOf(b.id) - !!titleOf(a.id)) || (acct.favs.has(b.id) - acct.favs.has(a.id)) || (a.kind === 3) - (b.kind === 3) || a.display.localeCompare(b.display),
-		name: (a, b) => (titleOf(a.id) || a.display).localeCompare(titleOf(b.id) || b.display),
+			: (!!titleOf(b.id) - !!titleOf(a.id)) || (acct.favs.has(b.id) - acct.favs.has(a.id)) || (a.kind === 3) - (b.kind === 3) || collator.compare(a.display, b.display),
+		name: (a, b) => collator.compare(titleOf(a.id) || a.display, titleOf(b.id) || b.display),
 		lv: (a, b) => a.lvAvg - b.lvAvg || a.lvMax - b.lvMax, qty: (a, b) => b.tot - a.tot, exp: (a, b) => b.expHp - a.expHp,
 	}[$('.at-sort').value] || (() => 0);
 	return list.sort(by);
@@ -194,8 +197,13 @@ function sprite(id, size) {
 }
 function animate() {
 	sprites = sprites.filter(s => s.canvas.isConnected);
+	if (!sprites.length) return;
+	// #678: uma consulta de :hover por raiz, não um closest + matches por sprite a cada 100 ms
+	const hot = [];
+	for (const rt of new Set(sprites.map(s => s.canvas.getRootNode()))) hot.push(...rt.querySelectorAll(':is(tr,.at-opt,.at-chip):hover'));
+	if (!hot.length) return;
 	const now = Date.now();
-	for (const s of sprites) if (s.canvas.closest('tr,.at-opt,.at-chip')?.matches(':hover')) drawMob(s.canvas, s.mob, { box: s.box, time: now });
+	for (const s of sprites) if (hot.some(h => h.contains(s.canvas))) drawMob(s.canvas, s.mob, { box: s.box, time: now });
 }
 
 // ---------------------------------------------------------------- lista
@@ -244,6 +252,23 @@ function row(m, { drag = false, extra = null, when = null } = {}) {
 	r.append(minimap(m.id, 'at-mm'), text, side);
 	return r;
 }
+/**
+ * Linha da aba Todos guardada por mapa (#678): ☆, nota, título, filtro e ordem só refazem a linha cujo conteúdo mudou;
+ * as outras voltam prontas (minimapa já carregado). Com filtro de monstro a linha tem sprite animado e é refeita sempre.
+ */
+const rowCache = new Map();
+function rowKey(m) {
+	const f = acct.favs.get(m.id), g = f ? groupOf(m.id) : null;
+	return [titleOf(m.id), noteOf(m.id), f ? `${f.s}:${g.c}:${g.n}` : '', ui.item, ui.item ? perOf(m) : 0].join('\u0001');
+}
+function cachedRow(m) {
+	if (ui.mob) return row(m);
+	const key = rowKey(m), hit = rowCache.get(m.id);
+	if (hit && hit.m === m && hit.key === key) { hit.r.classList.toggle('on', m.id === ui.sel); return hit.r; }
+	const r = row(m);
+	rowCache.set(m.id, { m, key, r });
+	return r;
+}
 function empty(text) { const d = el('div', 'at-empty'); d.innerHTML = text; return d; }
 function drawList() {
 	const box = $('.at-list'), top = box.scrollTop;
@@ -255,7 +280,7 @@ function drawList() {
 	if (ui.tab === 'all') {
 		const list = sorted(filtered(cat.maps.slice()));
 		$('.at-count').textContent = `${fmt(list.length)} de ${fmt(cat.maps.length)} mapas`;
-		box.replaceChildren(...(list.length ? list.map(m => row(m)) : [empty(ui.item && itemMaps.get(ui.item)?.size === 0 ? 'Esse item não cai de monstro de mapa (pode vir de caixa, quest ou loja).' : 'Nenhum mapa com esses filtros.')]));
+		box.replaceChildren(...(list.length ? list.map(cachedRow) : [empty(ui.item && itemMaps.get(ui.item)?.size === 0 ? 'Esse item não cai de monstro de mapa (pode vir de caixa, quest ou loja).' : 'Nenhum mapa com esses filtros.')]));
 	} else if (ui.tab === 'fav') drawFavs(box);
 	else if (ui.tab === 'recent') {
 		const src = +ui.rsrc, list = recentOf(src).map(r => [mapInfo(r[0]), recentAgo(r)]).filter(([m]) => filtered([m]).length || m.kind === 3);
@@ -1085,7 +1110,9 @@ win.init = function () {
 	$('.at-refresh').addEventListener('click', () => refresh(false, true));
 	root().querySelectorAll('.at-tabs button').forEach(b => b.addEventListener('click', () => { setTab(b.dataset.tab); if (ui.tab === 'sugg') sugg = null; draw(); }));
 	root().querySelectorAll('.at-kind button').forEach(b => b.addEventListener('click', () => { ui.kind = prefs.kind = b.dataset.k; prefs.save?.(); draw(); }));
-	for (const s of ['.at-lvmin', '.at-lvmax']) $(s).addEventListener('input', () => drawList());
+	// #678: espera parar de digitar (cada tecla redesenhava a lista inteira)
+	let lvTimer = 0;
+	for (const s of ['.at-lvmin', '.at-lvmax']) $(s).addEventListener('input', () => { clearTimeout(lvTimer); lvTimer = setTimeout(() => { if (win.__active) drawList(); }, 150); });
 	for (const s of ['.at-race', '.at-elem', '.at-fwarp', '.at-ftitle', '.at-fmvp']) $(s).addEventListener('change', () => drawList());
 	$('.at-near').addEventListener('change', e => { prefs.near = e.target.checked; prefs.save?.(); drawList(); });
 	$('.at-sort').addEventListener('change', e => { prefs.sort = e.target.value; prefs.save?.(); drawList(); });
@@ -1164,6 +1191,7 @@ win.init = function () {
 win.onAppend = function () { applySize(prefs.w || 0, prefs.h || 0); clearInterval(win._anim); win._anim = setInterval(animate, 100); draw(); };
 win.onRemove = function () {
 	clearInterval(win._anim);
+	rowCache.clear();
 	keyControl?.cancel?.(); quickControl?.cancel?.();
 	prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.();
 };
