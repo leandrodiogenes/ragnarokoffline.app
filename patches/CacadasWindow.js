@@ -2870,8 +2870,10 @@ CacadasMvpTracker.needFocus = false;
 let mtClock = null;
 let mtPoll = null;
 let mtHover = false;
-// Um canvas + Entity por MVP, reaproveitados a cada redesenho (só o DOM em volta muda).
-const mtSprites = new Map();  // mob -> { canvas, entity }
+// Um canvas por MVP, reaproveitado a cada redesenho (só o DOM em volta muda). #709: desenhado pelo MobSprite (o do Atlas e
+// do Bestiário), que ajusta o monstro ao quadro (o Entity desenhava em escala fixa: Doppelganger ficava minúsculo), e parado:
+// só o cartão com o mouse em cima anima, a 10 quadros/s. Antes eram redesenhados a cada quadro do jogo (~570 ms a cada 20 s).
+const mtSprites = new Map();  // mob -> { canvas, data, box }
 function mtSprite(mob) {
 	let t = mtSprites.get(mob);
 	if (!t) {
@@ -2879,29 +2881,41 @@ function mtSprite(mob) {
 		canvas.dataset.mob = mob;   // tooltip de monstro (#371)
 		canvas.width = 80;   // 2x o tamanho na tela
 		canvas.height = 80;
-		const entity = new Entity();
-		entity.set({ GID: `cacadas_mt${mob}`, objecttype: Entity.TYPE_MOB, job: mob, action: 0, direction: 0, hideShadow: true });
-		t = { canvas, entity };
+		t = { canvas, data: null, box: null, loading: false };
 		mtSprites.set(mob, t);
+	}
+	// carrega (ou tenta de novo: falha passageira com o mapa carregando) a cada redesenho do corpo até dar certo
+	if (!t.data && !t.loading) {
+		t.loading = true;
+		loadMob(mob).then(data => {
+			t.loading = false;
+			if (!data) return;
+			t.data = data;
+			t.box = bounds(data, 0);
+			drawMob(t.canvas, data, { box: t.box, time: 0 });
+		}, () => { t.loading = false; });
 	}
 	return t.canvas;
 }
-function renderMtSprites() {
-	if (!mtVisible() || !mtSprites.size || !spriteDue('mt')) return;
-	const bctx = thumbBuf.getContext('2d');
-	const cameraDirection = Camera.direction;
-	Camera.direction = 0;
-	try {
-		for (const t of mtSprites.values()) {
-			if (!t.canvas.isConnected) continue;
-			bctx.clearRect(0, 0, thumbBuf.width, thumbBuf.height);
-			SpriteRenderer.bind2DContext(bctx, thumbBuf.width / 2, thumbBuf.height - 8);
-			t.entity.renderEntity(bctx);
-			const ctx = t.canvas.getContext('2d');
-			ctx.clearRect(0, 0, t.canvas.width, t.canvas.height);
-			ctx.drawImage(thumbBuf, 0, 0, thumbBuf.width, thumbBuf.height, 0, 0, t.canvas.width, t.canvas.height);
-		}
-	} finally { Camera.direction = cameraDirection; }
+let mtHot = null, mtAnim = 0;
+function mtDraw(card, time) {
+	for (const c of card.querySelectorAll('canvas.mt-sprite')) {
+		const t = mtSprites.get(+c.dataset.mob);
+		if (t?.data) drawMob(c, t.data, { box: t.box, time });
+	}
+}
+function mtRest() {
+	clearInterval(mtAnim);
+	mtAnim = 0;
+	if (mtHot?.isConnected) mtDraw(mtHot, 0);
+	mtHot = null;
+}
+function mtHoverCard(card) {
+	if (card === mtHot) return;
+	mtRest();
+	if (!card) return;
+	mtHot = card;
+	mtAnim = setInterval(() => { if (mtHot?.isConnected && mtVisible()) mtDraw(mtHot, Date.now()); else mtRest(); }, 100);
 }
 let mtMsgTimer = null;
 function mtMessage(text, kind = '') {
@@ -2939,7 +2953,8 @@ CacadasMvpTracker.init = function () {
 	MobTooltip.delegate(box, '[data-mob]', n => +n.dataset.mob, { foot: ['Clique: aba Chefões das Caçadas'] });
 	MapTooltip.delegate(box, '.mt-map[data-map]', n => n.dataset.map, { foot: ['Ir ➜: teleportar'] });
 	box.addEventListener('mouseenter', () => { mtHover = true; });
-	box.addEventListener('mouseleave', () => { mtHover = false; this.update(); });
+	box.addEventListener('mouseleave', () => { mtHover = false; mtHoverCard(null); this.update(); });
+	box.addEventListener('pointerover', event => mtHoverCard(event.target.closest?.('.mt-mvp') || null));
 };
 function saveMtPosition() {
 	const host = CacadasMvpTracker._host;
@@ -3084,7 +3099,6 @@ CacadasMvpTracker.onAppend = function () {
 	clearInterval(mtClock);
 	clearInterval(mtPoll);
 	// contagem a cada segundo (só redesenha); relê o servidor a cada 30 s
-	Renderer.render(renderMtSprites);
 	mtClock = setInterval(() => { if (mtVisible() && !mtHover) this.update(); }, 1000);
 	mtPoll = setInterval(() => { if (mtVisible()) { loadMvpState(true); if (mvpPrefs.fav.some(isChefeFav)) loadChefes(true); } }, 30000);
 	// no mapa novo a resposta pode se perder: pede um pouco depois
@@ -3092,7 +3106,7 @@ CacadasMvpTracker.onAppend = function () {
 	this.update();
 };
 CacadasMvpTracker.onRemove = function () {
-	Renderer.stop(renderMtSprites);
+	mtRest();
 	clearInterval(mtClock);
 	clearInterval(mtPoll);
 	saveMtPosition();

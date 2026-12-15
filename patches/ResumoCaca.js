@@ -290,7 +290,8 @@ const foreign = n => n.nodeType === 1 && (n.classList.contains('ro-custom-scroll
 	|| n.classList.contains('ts-bar') || n.hasAttribute('data-ro-foreign'));
 /** Atributos que outros módulos põem nos nossos elementos e a atualização não pode apagar: a barra de rolagem do jogo marca quem
  * rola (`data-ro-scroll`, `style` com overflow/--ro-pr), e é por essa marca que o tema troca a barra do jogo pela dele. */
-const keepAttr = name => name === 'style' || name.startsWith('data-ro') || name.startsWith('data-scrollbar') || name.startsWith('data-ts');
+// data-done: o canvas do monstro já desenhado (paintArt compara com data-art; sem guardar, redesenhava todos a cada segundo, #710)
+const keepAttr = name => name === 'style' || name === 'data-done' || name.startsWith('data-ro') || name.startsWith('data-scrollbar') || name.startsWith('data-ts');
 function morph(a, b) {
 	const ac = [...a.childNodes].filter(n => !foreign(n)), bc = [...b.childNodes];
 	for (let i = 0; i < bc.length; i++) {
