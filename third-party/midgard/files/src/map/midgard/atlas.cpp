@@ -7,6 +7,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -216,8 +217,61 @@ int32 flags_of(int16 m) {
 	return out;
 }
 
+// #679: o mapa de spawns inteiro (mob_spawns) era remontado a cada pedido (catálogo, ficha, "onde cai" do tooltip de item).
+// Guardado por SPAWN_TTL: os MVPs das Caçadas ($@ccm) e a Bossnia entram com até 30 s de atraso no Atlas.
+constexpr t_tick SPAWN_TTL = 30000;
+using t_spawns = std::map<uint16, std::map<uint32, uint32>>;
+t_spawns g_spawns;
+t_tick g_spawns_at = 0;
+uint32 g_spawns_gen = 0;
+const t_spawns& spawns_now() {
+	const t_tick now = gettick();
+	if (g_spawns_gen == 0 || DIFF_TICK(now, g_spawns_at) >= SPAWN_TTL) {
+		g_spawns = mob_spawns();
+		g_spawns_at = now;
+		++g_spawns_gen;
+	}
+	return g_spawns;
+}
+/// item -> mapas (mapindex) onde algum monstro que nasce ali o derruba, ou o map_drops.yml do mapa o dá. Sem chance:
+/// a chance depende do personagem (bônus de drop) e é calculada só para esses mapas, na hora (item_sum).
+std::unordered_map<t_itemid, std::vector<uint16>> g_drop_index;
+uint32 g_drop_index_gen = 0;
+const std::unordered_map<t_itemid, std::vector<uint16>>& drop_index() {
+	const t_spawns& spawns = spawns_now();
+	if (g_drop_index_gen == g_spawns_gen)
+		return g_drop_index;
+	g_drop_index.clear();
+	const auto add = [](t_itemid item, uint16 index) {
+		std::vector<uint16>& v = g_drop_index[item];
+		if (v.empty() || v.back() != index)
+			v.push_back(index);
+	};
+	for (const auto& [index, here] : spawns) {
+		const int16 m = map_mapindex2mapid(index);
+		const std::shared_ptr<s_map_drops> extra = m >= 0 ? map_drop_db.find(m) : nullptr;
+		for (const auto& [id, qty] : here) {
+			if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr)
+				for (const auto& d : mob->dropitem)
+					if (d != nullptr && d->nameid != 0 && d->rate > 0)
+						add(d->nameid, index);
+			if (extra != nullptr)
+				if (const auto sp = extra->specific.find(id); sp != extra->specific.end())
+					for (const auto& [k, d] : sp->second)
+						if (d != nullptr && d->nameid != 0)
+							add(d->nameid, index);
+		}
+		if (extra != nullptr)
+			for (const auto& [k, d] : extra->globals)
+				if (d != nullptr && d->nameid != 0)
+					add(d->nameid, index);
+	}
+	g_drop_index_gen = g_spawns_gen;
+	return g_drop_index;
+}
+
 std::vector<s_map_info> catalog(map_session_data* sd) {
-	const auto spawns = mob_spawns();
+	const t_spawns& spawns = spawns_now();
 	std::vector<s_map_info> out;
 	for (int16 m = 0; m < map_num; ++m) {
 		const map_data* md = map_getmapdata(m);
@@ -351,6 +405,39 @@ std::map<t_itemid, s_drop> map_drops(map_session_data* sd, int16 m, const std::m
 	return out;
 }
 
+/// A soma de map_drops(...)[item].sum para um item só (mesmas regras: maior chance do monstro com bônus, + map_drops.yml do
+/// monstro, teto 100%, + drops gerais do mapa por monstro do mapa). #679: o "onde cai" calculava todos os itens de todos os mapas.
+uint64 item_sum(map_session_data* sd, int16 m, const std::map<uint32, uint32>& here, uint32 tot, t_itemid item) {
+	uint64 sum = 0;
+	const std::shared_ptr<s_map_drops> extra = map_drop_db.find(m);
+	for (const auto& [id, qty] : here) {
+		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+		if (mob == nullptr)
+			continue;
+		uint32 rate = 0;
+		bool has = false;
+		for (const auto& d : mob->dropitem)
+			if (d != nullptr && d->nameid == item && d->rate > 0) {
+				rate = std::max<uint32>(rate, static_cast<uint32>(drop_with_bonus(sd, mob, d->rate)) * 10);
+				has = true;
+			}
+		if (extra != nullptr)
+			if (const auto s = extra->specific.find(id); s != extra->specific.end())
+				for (const auto& [k, d] : s->second)
+					if (d != nullptr && d->nameid == item) {
+						rate += d->rate;
+						has = true;
+					}
+		if (has)
+			sum += static_cast<uint64>(std::min<uint32>(rate, 100000)) * qty;
+	}
+	if (extra != nullptr)
+		for (const auto& [k, d] : extra->globals)
+			if (d != nullptr && d->nameid == item)
+				sum += static_cast<uint64>(std::min<uint32>(d->rate, 100000)) * tot;
+	return sum;
+}
+
 std::string history(map_session_data* sd, const std::string& name) {
 	observatory_flush();
 	const std::string where = " FROM `midgard_metric_hour` WHERE `account_id` = " + std::to_string(sd->status.account_id) + " AND `map` = '" + name + "'";
@@ -386,7 +473,7 @@ std::string map_detail(map_session_data* sd, const std::string& name) {
 	const int16 m = map_of(name);
 	if (m < 0)
 		return "err|Mapa desconhecido.";
-	const auto spawns = mob_spawns();
+	const t_spawns& spawns = spawns_now();
 	const auto found = spawns.find(map_id2index(m));
 	const std::map<uint32, uint32> here = found != spawns.end() ? found->second : std::map<uint32, uint32>{};
 	uint32 tot = 0;
@@ -428,18 +515,24 @@ std::string item_maps(map_session_data* sd, std::istringstream& in) {
 	if (in.fail() || !item_db.exists(id))
 		return "err|Item desconhecido.";
 	std::vector<std::pair<uint64, std::string>> out;
-	for (const auto& [index, here] : mob_spawns()) {
-		const char* name = mapindex_id2name(index);
-		const int16 m = map_of(name);
-		if (m < 0)
-			continue;
-		uint32 tot = 0;
-		for (const auto& [mob, qty] : here)
-			tot += qty;
-		const auto drops = map_drops(sd, m, here, tot);
-		if (const auto d = drops.find(id); d != drops.end() && tot > 0 && d->second.sum > 0)
-			out.emplace_back(d->second.sum / tot, name);
-	}
+	const t_spawns& spawns = spawns_now();
+	const auto& index_of = drop_index();
+	const auto hit = index_of.find(id);
+	if (hit != index_of.end())
+		for (const uint16 index : hit->second) {
+			const auto here = spawns.find(index);
+			if (here == spawns.end())
+				continue;
+			const char* name = mapindex_id2name(index);
+			const int16 m = map_of(name);
+			if (m < 0)
+				continue;
+			uint32 tot = 0;
+			for (const auto& [mob, qty] : here->second)
+				tot += qty;
+			if (const uint64 sum = tot > 0 ? item_sum(sd, m, here->second, tot, id) : 0; sum > 0)
+				out.emplace_back(sum / tot, name);
+		}
 	std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
 	std::string list;
 	for (const auto& [per, name] : out)
