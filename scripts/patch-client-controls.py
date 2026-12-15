@@ -58,6 +58,14 @@ runtime('Engine/MapEngine/Main.js')
 edit('Engine/MapEngine/Main.js', 'function onPlayerMove(pkt) {\n',
      'function onPlayerMove(pkt) {\n\tClientRuntime.recordMovement(pkt.MoveData);\n')
 
+# #677: as respostas das janelas (@@reply/@@event, pedaços de 180 bytes) chegam como fala e montavam um balão
+# invisível cada uma (quebra de linha letra a letra com measureText): ~1 ms por pedaço, 1,2 s no catálogo do Atlas.
+# A linha continua indo ao ChatBox (a ponte da PluginWindows a pega lá); só o balão é pulado, em toda origem de fala.
+edit('Renderer/Entity/EntityDialog.js', '\tset(text, fontColor) {\n\t\t// Save info\n',
+     "\tset(text, fontColor) {\n"
+     "\t\tif (typeof text === 'string' && (text.startsWith('@@reply ') || text.startsWith('@@event '))) return;\n\n"
+     "\t\t// Save info\n")
+
 runtime('Network/NetworkManager.js')
 edit('Network/NetworkManager.js', '\t\tcallback.call(this, success);',
      "\t\tClientRuntime.connection(success ? 'connected' : 'failed', isZone ? 'map' : 'account');\n\t\tcallback.call(this, success);")
