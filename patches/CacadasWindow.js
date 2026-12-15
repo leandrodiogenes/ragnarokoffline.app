@@ -903,6 +903,10 @@ function defaultSprite(h) {
 // Miniaturas animadas (cartões de caçada de MVP): cada uma tem uma Entity; o
 // desenho vai num canvas maior e é reduzido para o cartão (MVPs são grandes).
 let thumbs = [];          // [{ canvas, entity }]
+// #470: sprites de cartão, rastreador e detalhe a no máximo ~20 quadros por segundo. Eram desenhados a cada quadro do
+// jogo (120 por segundo num monitor de 120 Hz) para uma animação que troca de quadro a cada 50-200 ms.
+const SPRITE_MS = 50;
+const spriteDue = (() => { const last = new Map(); return key => { const now = performance.now(); if (now - (last.get(key) || 0) < SPRITE_MS) return false; last.set(key, now); return true; }; })();
 let thumbSeq = 0;
 const thumbBuf = document.createElement('canvas');
 thumbBuf.width = 200;
@@ -937,7 +941,7 @@ function renderThumbs() {
 }
 
 function renderSprite() {
-	if (!CacadasWindow.__active) return;
+	if (!CacadasWindow.__active || !spriteDue('cw')) return;
 	renderThumbs();
 	if (tab === 'mvp') animateBossSprites();
 	if (!spriteMob) return;
@@ -1680,8 +1684,10 @@ function animateBossSprites() {
 	if (!bossSprites.length) return;
 	bossSprites = bossSprites.filter(s => s.canvas.isConnected);
 	const now = Date.now();
+	// #470: o que está com o mouse em cima, uma consulta só (não um :hover por cartão)
+	const hot = new Set(root().querySelectorAll(':hover'));
 	for (const s of bossSprites) {
-		const hover = s.canvas.parentElement?.matches(':hover');
+		const hover = hot.has(s.canvas.parentElement);
 		if (hover) { drawMob(s.canvas, s.data, { box: s.box, time: now }); s.moving = true; }
 		else if (s.moving) { drawMob(s.canvas, s.data, { box: s.box, time: 0 }); s.moving = false; }
 	}
@@ -2870,7 +2876,7 @@ function mtSprite(mob) {
 	return t.canvas;
 }
 function renderMtSprites() {
-	if (!mtVisible() || !mtSprites.size) return;
+	if (!mtVisible() || !mtSprites.size || !spriteDue('mt')) return;
 	const bctx = thumbBuf.getContext('2d');
 	const cameraDirection = Camera.direction;
 	Camera.direction = 0;
@@ -2958,8 +2964,12 @@ CacadasMvpTracker.update = function () {
 	const aliveN = favs.filter(mob => (isChefeFav(mob) ? chefeData.byMob.get(mob).maps.some(x => chefeAlive(x) > 0) : spawnsOf(mob).some(x => x.st === 1))).length;
 	r.querySelector('.mt-title').textContent = `Favoritos ${aliveN}/${favs.length}`;
 	const body = r.querySelector('.mt-body');
+	// #470: a cada segundo só os tempos mudam; o corpo é refeito quando a lista, um estado ou um nome muda
+	const shape = mtShape(favs);
+	if (shape === mtShapeNow && body.childElementCount) { for (const f of mtLive) f(); return; }
+	mtShapeNow = shape;
+	mtLive = [];
 	body.replaceChildren();
-	const now = serverNow();
 	for (const mob of favs) {
 		if (isChefeFav(mob)) { body.append(mtChefe(chefeData.byMob.get(mob))); continue; }
 		const rows = spawnsOf(mob);
@@ -2973,27 +2983,52 @@ CacadasMvpTracker.update = function () {
 		const nameEl = el('span', '', mobName(mob));
 		nameEl.dataset.mob = mob;
 		name.append(nameEl);
-		if (badge) name.append(el('i', 'mt-rs ' + badge.cls, badge.text));
+		if (badge) { const i = el('i', 'mt-rs ' + badge.cls, badge.text); name.append(i); mtLive.push(() => mtText(i, respawnBadge(spawnsOf(mob))?.text || '')); }
 		info.append(name);
 		if (!rows.length) info.append(el('div', 'mt-map', mvpState.at ? 'Respawn não controlado pelo mod' : 'Lendo...'));
-		for (const x of rows) {
+		rows.forEach((x, n) => {
 			const line = el('div', 'mt-map' + (x.st === 1 ? ' alive' : ''));
 			line.dataset.map = x.map;
-			const txt = x.st === 1 ? (x.born ? `vivo há ${dur(now - x.born)}` : 'vivo')
-				: x.st === 0 ? (x.next - now <= 15 ? 'nascendo...' : `em ${dur(x.next - now)}`)
-				: x.st === 2 ? 'desligado' : x.st === 3 ? 'sem mapa' : respawnBadge([x]).text;
-			line.append(el('span', '', x.map), el('b', '', txt));
+			const b = el('b');
+			const tick = () => {
+				const cur = spawnsOf(mob)[n] || x, now = serverNow();
+				mtText(b, mtMapText(cur, now));
+				const tip = cur.death ? `Última morte há ${dur(now - cur.death)}${cur.killer ? ` por ${cur.killer}` : ''} · ${cur.kills} abate(s)` : '';
+				if (line.title !== tip) line.title = tip;
+			};
+			tick();
+			mtLive.push(tick);
+			line.append(el('span', '', x.map), b);
 			const go = el('button', 'mt-go', 'Ir ➜');
 			go.title = `Teleportar para ${mapName(x.map)}${mvpData.cost ? ` (${fmt(mvpData.cost)} zeny)` : ''}`;
 			go.addEventListener('click', event => { event.stopPropagation(); mtWarp(mob, x.map); });
 			line.append(go);
-			if (x.death) line.title = `Última morte há ${dur(now - x.death)}${x.killer ? ` por ${x.killer}` : ''} · ${x.kills} abate(s)`;
 			info.append(line);
-		}
+		});
 		card.addEventListener('click', () => CacadasWindow.openMvp(mob));
 		body.append(card);
 	}
 };
+let mtShapeNow = '';
+let mtLive = [];   // atualizadores dos textos de tempo do corpo atual
+const mtText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+function mtMapText(x, now) {
+	return x.st === 1 ? (x.born ? `vivo há ${dur(now - x.born)}` : 'vivo')
+		: x.st === 0 ? (x.next - now <= 15 ? 'nascendo...' : `em ${dur(x.next - now)}`)
+		: x.st === 2 ? 'desligado' : x.st === 3 ? 'sem mapa' : respawnBadge([x]).text;
+}
+/** O que muda a estrutura do rastreador (classes, linhas, botões, nomes); os tempos ficam de fora. */
+function mtShape(favs) {
+	const now = serverNow();
+	return JSON.stringify([mvpState.at ? 1 : 0, mvpData.cost, favs.map(mob => {
+		if (isChefeFav(mob)) {
+			const c = chefeData.byMob.get(mob);
+			return ['c', mob, mobName(mob), chefeBadge(c).cls, c.maps.map(x => [x.map, chefeAlive(x) > 0, x.warp])];
+		}
+		const rows = spawnsOf(mob);
+		return ['m', mob, mobName(mob), respawnBadge(rows)?.cls ?? '-', rows.map(x => [x.map, x.st, x.st === 0 && x.next - now <= 15])];
+	})]);
+}
 /** Favorito que é chefe (os ids de chefe e de MVP não se cruzam). */
 function isChefeFav(mob) { return chefeData.byMob.has(mob) && !mvpData.byMob.has(mob); }
 /** Cartão do rastreador para um chefe favorito (#408): estado de cada mapa pelo spawn nativo. */
@@ -3007,13 +3042,22 @@ function mtChefe(c) {
 	const name = el('div', 'mt-name');
 	const nameEl = el('span', '', mobName(c.mob));
 	nameEl.dataset.mob = c.mob;
-	name.append(nameEl, el('i', 'mt-rs ' + badge.cls, badge.text));
+	const tag = el('i', 'mt-rs ' + badge.cls, badge.text);
+	name.append(nameEl, tag);
 	info.append(name);
-	for (const x of c.maps) {
-		const alive = chefeAlive(x) > 0, left = chefeLeft(x);
+	mtLive.push(() => { const cur = chefeData.byMob.get(c.mob); if (cur) mtText(tag, chefeBadge(cur).text); });
+	c.maps.forEach((x, n) => {
+		const alive = chefeAlive(x) > 0;
 		const line = el('div', 'mt-map' + (alive ? ' alive' : ''));
 		line.dataset.map = x.map;
-		line.append(el('span', '', x.map), el('b', '', alive ? `vivo ${chefeAlive(x)}/${x.total}` : left > 15 ? `em ${dur(left)}` : 'nascendo...'));
+		const b = el('b');
+		const tick = () => {
+			const cur = chefeData.byMob.get(c.mob)?.maps[n] || x, left = chefeLeft(cur);
+			mtText(b, chefeAlive(cur) > 0 ? `vivo ${chefeAlive(cur)}/${cur.total}` : left > 15 ? `em ${dur(left)}` : 'nascendo...');
+		};
+		tick();
+		mtLive.push(tick);
+		line.append(el('span', '', x.map), b);
 		if (x.warp) {
 			const go = el('button', 'mt-go', 'Ir ➜');
 			go.title = `Teleportar para ${mapName(x.map)}${mvpData.cost ? ` (${fmt(mvpData.cost)} zeny)` : ''}`;
@@ -3021,7 +3065,7 @@ function mtChefe(c) {
 			line.append(go);
 		}
 		info.append(line);
-	}
+	});
 	card.addEventListener('click', () => CacadasWindow.openMvp(c.mob));
 	return card;
 }
