@@ -1,0 +1,195 @@
+//===== Cartões de EXP nativos (épico 47, #649) ==============
+// Substitui o mod exp-card (registry, BlaXun). Todo abate tem uma chance de deixar cair um
+// Cartão de EXP (base ou de classe, 50/50), preso ao matador durante a janela normal de loot.
+// O nível do cartão vem do nível do monstro (faixas em .lv). Usar o cartão dá
+//   abates do nível x mediana 1x da faixa x rate do servidor / 100
+// A mediana é o BaseExp/JobExp do monstro normal típico da faixa (db/re/mob_db*.yml, sem MVP nem chefe) e .tot$
+// é a exp base para atravessar a faixa; os dois são gerados por scripts/expcard-gen.py (rode de novo se a
+// tabela de monstros ou de exp mudar).
+//
+// Config por nível de cartão N = 1..19 (midgard_config, módulo expcard; vale na hora, sem reiniciar) (#653):
+//   chance_N  chance por abate em 0,001% (200 = 0,2%; 0 desliga o drop daquele nível)
+//   kills_N   quantos abates da faixa cada cartão daquele nível vale
+// Sem valor gravado vale o padrão (.dch / .dk). Balanceamento por abate: bônus médio de exp na faixa =
+// (chance / 2) x abates (metade dos cartões é base, metade de classe). O padrão dá +10% em todas as faixas:
+// embaixo o cartão cai sempre e vale pouco, em cima é raro e grande. As chaves antigas chance/kills não valem mais.
+// Mudar: Esc -> Cartões de EXP (GM 99), ou @midgard set expcard chance_N|kills_N <valor>.
+//
+// Itens (patches/expcard/server/db/item_db.yml):
+//   Lv1-10   base 50051-50060, classe 50061-50070 (os IDs do mod antigo: cartões já guardados valem)
+//   Lv11-19  base 50101-50109, classe 50111-50119 (50071 é o Bounty Marker)
+//
+// Ponte da janela (ExpCardWindow, transporte @@reply):
+//   @expcardui <pedido> get                                  -> ok|{json}
+//   @expcardui <pedido> set <N>:<chance>:<abates> [...]      -> ok|{json}   (só GM 99; o client manda em lotes)
+//   {json} = {"brate","jrate","gm","lv","b","j","tot","ch","k","dch","dk"} (listas em texto "a,b,c" na ordem 1..19)
+// Instalado na imagem por scripts/apply-expcard-server.py (npc/native_mods/expcard/).
+//============================================================
+
+-	script	expcard_ctrl	-1,{
+	end;
+
+OnInit:
+	// Nível mínimo do monstro de cada cartão (Lv1..Lv19); o cartão também exige esse nível base para usar.
+	setarray .lv[1], 1, 11, 21, 31, 41, 51, 61, 71, 81, 91, 101, 121, 141, 161, 181, 201, 226, 251, 270;
+	// Mediana 1x do BaseExp e do JobExp dos monstros normais de cada faixa (scripts/expcard-medians.py).
+	setarray .b[1], 150, 166, 229, 373, 388, 521, 651, 912, 1103, 1396, 2560, 6000, 13376, 79844, 172163, 402149, 616225, 1311538, 12042818;
+	setarray .j[1], 52, 102, 172, 295, 328, 457, 595, 809, 1021, 1316, 2317, 5000, 14004, 60180, 120514, 281504, 423073, 915687, 8386078;
+	// Exp base para atravessar cada faixa (caminho 3ª trans até 199, 4ª classe de 200 em diante); só para a tela.
+	.tot$ = "36890,88524,174666,299447,489145,716773,1102264,2205198,4565158,10284997,55412202,236415672,1111964911,4833963800,10258973787,19513550106,317629584554,4657477547476,2071187087660";
+	// Padrão de cada nível: chance em 0,001% e abates por cartão (+10% de exp em todas as faixas).
+	setarray .dch[1], 4000, 4000, 4000, 4000, 4000, 2000, 2000, 2000, 2000, 2000, 1000, 1000, 1000, 1000, 500, 500, 500, 200, 200;
+	setarray .dk[1], 5, 5, 5, 5, 5, 10, 10, 10, 10, 10, 20, 20, 20, 20, 40, 40, 40, 100, 100;
+	.tiers = 19;
+	.lv$ = "" + .lv[1];
+	.b$ = "" + .b[1];
+	.j$ = "" + .j[1];
+	.dch$ = "" + .dch[1];
+	.dk$ = "" + .dk[1];
+	for (.@t = 2; .@t <= .tiers; .@t++) {
+		.lv$ = .lv$ + "," + .lv[.@t];
+		.b$ = .b$ + "," + .b[.@t];
+		.j$ = .j$ + "," + .j[.@t];
+		.dch$ = .dch$ + "," + .dch[.@t];
+		.dk$ = .dk$ + "," + .dk[.@t];
+	}
+	bindatcmd "expcardui", strnpcinfo(3) + "::OnUi", 0, 99;
+	end;
+
+// Uma vez por abate, no jogador que o rAthena considera dono (first_sd).
+// Monstro com evento próprio (Campo de Treino, instâncias com spawn de evento) não dispara isto.
+OnNPCKillEvent:
+	.@mlv = getmonsterinfo(killedrid, MOB_LV);
+	.@t = 1;
+	while (.@t < .tiers && .@mlv >= .lv[.@t + 1])
+		.@t++;
+	.@chance = midgard_config_int("expcard", "chance_" + .@t, .dch[.@t]);
+	if (.@chance <= 0)
+		end;
+	if (rand(100000) >= .@chance)
+		end;
+	.@job = rand(2);
+	if (.@t <= 10)
+		.@item = 50050 + .@t + .@job * 10;
+	else
+		.@item = 50090 + .@t + .@job * 10;
+	// Cai na posição do matador, preso a ele por item_first_get_time (como um drop comum).
+	getmapxy(.@map$, .@x, .@y);
+	makeitemowned .@item, 1, .@map$, .@x, .@y;
+	end;
+
+OnUi:
+	.@req$ = .@atcmd_parameters$[0];
+	.@verb$ = .@atcmd_parameters$[1];
+	if (.@req$ == "")
+		end;
+	.@out$ = "";
+	if (.@verb$ == "set") {
+		// Valida tudo antes de gravar qualquer coisa: <N>:<chance>:<abates> por parâmetro.
+		.@n = 0;
+		if (getgmlevel() < 99)
+			.@out$ = "err|Só GM pode mudar os Cartões de EXP.";
+		else if (.@atcmd_numparameters < 3)
+			.@out$ = "err|Nada para gravar.";
+		for (.@i = 2; .@out$ == "" && .@i < .@atcmd_numparameters; .@i++) {
+			deletearray .@p$;
+			explode(.@p$, .@atcmd_parameters$[.@i], ":");
+			.@st = atoi(.@p$[0]);
+			.@sc = atoi(.@p$[1]);
+			.@sk = atoi(.@p$[2]);
+			if (getarraysize(.@p$) != 3 || .@st < 1 || .@st > .tiers)
+				.@out$ = "err|Pedido inválido: " + .@atcmd_parameters$[.@i];
+			else if (.@sc < 0 || .@sc > 100000)
+				.@out$ = "err|Cartão Nv " + .@st + ": chance de 0 a 100%.";
+			else if (.@sk < 1 || .@sk > 100000)
+				.@out$ = "err|Cartão Nv " + .@st + ": abates de 1 a 100.000.";
+			else {
+				.@wt[.@n] = .@st;
+				.@wc[.@n] = .@sc;
+				.@wk[.@n] = .@sk;
+				.@n++;
+			}
+		}
+		if (.@out$ == "") {
+			// Sem jogador anexado o @midgard responde para ninguém: não enche o chat com uma linha por chave.
+			.@aid = getcharid(3);
+			detachrid;
+			for (.@i = 0; .@i < .@n; .@i++) {
+				atcommand "@midgard set expcard chance_" + .@wt[.@i] + " " + .@wc[.@i];
+				atcommand "@midgard set expcard kills_" + .@wt[.@i] + " " + .@wk[.@i];
+			}
+			attachrid .@aid;
+			for (.@i = 0; .@i < .@n; .@i++) {
+				if (midgard_config_int("expcard", "chance_" + .@wt[.@i], -1) != .@wc[.@i] || midgard_config_int("expcard", "kills_" + .@wt[.@i], -1) != .@wk[.@i]) {
+					.@out$ = "err|Não consegui gravar (Midgard desligado?). Veja @midgard status.";
+					break;
+				}
+			}
+		}
+	} else if (.@verb$ != "get") {
+		.@out$ = "err|Pedido desconhecido.";
+	}
+	if (.@out$ == "") {
+		.@ch$ = "";
+		.@k$ = "";
+		for (.@t = 1; .@t <= .tiers; .@t++) {
+			.@ch$ = .@ch$ + (.@t > 1 ? "," : "") + midgard_config_int("expcard", "chance_" + .@t, .dch[.@t]);
+			.@k$ = .@k$ + (.@t > 1 ? "," : "") + midgard_config_int("expcard", "kills_" + .@t, .dk[.@t]);
+		}
+		.@out$ = "ok|{\"brate\":" + getbattleflag("base_exp_rate")
+			+ ",\"jrate\":" + getbattleflag("job_exp_rate")
+			+ ",\"gm\":" + (getgmlevel() >= 99 ? 1 : 0)
+			+ ",\"lv\":\"" + .lv$ + "\",\"b\":\"" + .b$ + "\",\"j\":\"" + .j$ + "\",\"tot\":\"" + .tot$
+			+ "\",\"ch\":\"" + .@ch$ + "\",\"k\":\"" + .@k$ + "\",\"dch\":\"" + .dch$ + "\",\"dk\":\"" + .dk$ + "\"}";
+	}
+	// Linhas de até 180 bytes (o chat corta acima de 254); o client junta as partes.
+	.@len = getstrlen(.@out$);
+	.@n = (.@len + 179) / 180;
+	for (.@i = 0; .@i < .@n; .@i++) {
+		.@end = (.@i + 1) * 180;
+		if (.@end > .@len)
+			.@end = .@len;
+		dispbottom "@@reply " + .@req$ + " " + (.@i + 1) + "/" + .@n + " " + substr(.@out$, .@i * 180, .@end - 1);
+	}
+	end;
+}
+
+// Script dos itens: callfunc "F_ExpCard", <nível 1-19>, <0 base | 1 classe>, <id do item>;
+// O rAthena já tirou o cartão da mochila antes de rodar o script: no nível máximo ele é devolvido.
+function	script	F_ExpCard	{
+	.@t = getarg(0);
+	.@job = getarg(1);
+	.@item = getarg(2);
+	if (.@t < 1 || .@t > 19)
+		return;
+	.@kills = midgard_config_int("expcard", "kills_" + .@t, getvariableofnpc(.dk[.@t], "expcard_ctrl"));
+	if (.@kills < 1)
+		.@kills = 1;
+	if (.@job) {
+		.@name$ = "Cartão de EXP de Classe Nv " + .@t;
+		.@kind$ = "de classe";
+		.@next = readparam(NextJobExp);
+		.@med = getvariableofnpc(.j[.@t], "expcard_ctrl");
+		.@rate = getbattleflag("job_exp_rate");
+	} else {
+		.@name$ = "Cartão de EXP Base Nv " + .@t;
+		.@kind$ = "base";
+		.@next = readparam(NextBaseExp);
+		.@med = getvariableofnpc(.b[.@t], "expcard_ctrl");
+		.@rate = getbattleflag("base_exp_rate");
+	}
+	if (.@next <= 0) {
+		getitem .@item, 1;
+		dispbottom .@name$ + ": seu nível " + .@kind$ + " já está no máximo. O cartão voltou para a mochila.";
+		return;
+	}
+	.@exp = .@kills * .@med * .@rate / 100;
+	if (.@exp < 1)
+		.@exp = 1;
+	if (.@job)
+		getexp2 0, .@exp;
+	else
+		getexp2 .@exp, 0;
+	dispbottom .@name$ + ": +" + callfunc("F_InsertComma", .@exp) + " de experiência " + .@kind$ + ".";
+	return;
+}

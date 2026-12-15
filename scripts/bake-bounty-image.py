@@ -113,6 +113,7 @@ def main():
         subprocess.run([python, str(root / 'scripts/apply-warehouse-server.py'), str(root), str(tree / 'rathena')], check=True)
         # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
         subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
+        subprocess.run([python, str(root / 'scripts/apply-expcard-server.py'), str(root), str(tree / 'rathena')], check=True)  # Cartões de EXP (épico 47)
         subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
         # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
@@ -127,6 +128,7 @@ def main():
         changed.append('rathena/npc/native_mods/caixa/caixa.txt')  # Caixa de Itens (#189)
         changed.append('rathena/npc/native_mods/bossnia/bossnia.txt')
         changed.append('rathena/npc/native_mods/treino/treino.txt')
+        changed.append('rathena/npc/native_mods/expcard/expcard.txt')  # Cartões de EXP (épico 47)
         # Tudo o que os scripts criaram e não estava na lista acima (eventos nativos, tabelas *_nativo).
         for path in sorted((tree / 'rathena').rglob('*')):
             name = path.relative_to(tree).as_posix()

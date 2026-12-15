@@ -1,0 +1,618 @@
+# Cartões de EXP nativos (épico 47, #649). GERADO por scripts/expcard-gen.py: não edite à mão.
+# Instalado no db/re e db/pre-re base por scripts/apply-expcard-server.py. O script de cada item chama
+# F_ExpCard (patches/expcard/server/npc/expcard.txt), que calcula a exp na hora (abates x mediana x rate).
+# Lv1-10 mantêm os IDs e AegisNames do antigo mod exp-card; Lv11-19 ficam em 50101-50119.
+# Não negociável (só a Kafra pessoal e venda ao NPC: 100z por nível).
+Header:
+  Type: ITEM_DB
+  Version: 3
+
+Body:
+  - Id: 50051
+    AegisName: Base_Exp_Card_1
+    Name: Base Exp Card Lv1
+    Type: Usable
+    Buy: 200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 1
+    Script: |
+      callfunc "F_ExpCard", 1, 0, 50051;
+  - Id: 50052
+    AegisName: Base_Exp_Card_2
+    Name: Base Exp Card Lv2
+    Type: Usable
+    Buy: 400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 11
+    Script: |
+      callfunc "F_ExpCard", 2, 0, 50052;
+  - Id: 50053
+    AegisName: Base_Exp_Card_3
+    Name: Base Exp Card Lv3
+    Type: Usable
+    Buy: 600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 21
+    Script: |
+      callfunc "F_ExpCard", 3, 0, 50053;
+  - Id: 50054
+    AegisName: Base_Exp_Card_4
+    Name: Base Exp Card Lv4
+    Type: Usable
+    Buy: 800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 31
+    Script: |
+      callfunc "F_ExpCard", 4, 0, 50054;
+  - Id: 50055
+    AegisName: Base_Exp_Card_5
+    Name: Base Exp Card Lv5
+    Type: Usable
+    Buy: 1000
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 41
+    Script: |
+      callfunc "F_ExpCard", 5, 0, 50055;
+  - Id: 50056
+    AegisName: Base_Exp_Card_6
+    Name: Base Exp Card Lv6
+    Type: Usable
+    Buy: 1200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 51
+    Script: |
+      callfunc "F_ExpCard", 6, 0, 50056;
+  - Id: 50057
+    AegisName: Base_Exp_Card_7
+    Name: Base Exp Card Lv7
+    Type: Usable
+    Buy: 1400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 61
+    Script: |
+      callfunc "F_ExpCard", 7, 0, 50057;
+  - Id: 50058
+    AegisName: Base_Exp_Card_8
+    Name: Base Exp Card Lv8
+    Type: Usable
+    Buy: 1600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 71
+    Script: |
+      callfunc "F_ExpCard", 8, 0, 50058;
+  - Id: 50059
+    AegisName: Base_Exp_Card_9
+    Name: Base Exp Card Lv9
+    Type: Usable
+    Buy: 1800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 81
+    Script: |
+      callfunc "F_ExpCard", 9, 0, 50059;
+  - Id: 50060
+    AegisName: Base_Exp_Card_10
+    Name: Base Exp Card Lv10
+    Type: Usable
+    Buy: 2000
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 91
+    Script: |
+      callfunc "F_ExpCard", 10, 0, 50060;
+  - Id: 50101
+    AegisName: Base_Exp_Card_11
+    Name: Base Exp Card Lv11
+    Type: Usable
+    Buy: 2200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 101
+    Script: |
+      callfunc "F_ExpCard", 11, 0, 50101;
+  - Id: 50102
+    AegisName: Base_Exp_Card_12
+    Name: Base Exp Card Lv12
+    Type: Usable
+    Buy: 2400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 121
+    Script: |
+      callfunc "F_ExpCard", 12, 0, 50102;
+  - Id: 50103
+    AegisName: Base_Exp_Card_13
+    Name: Base Exp Card Lv13
+    Type: Usable
+    Buy: 2600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 141
+    Script: |
+      callfunc "F_ExpCard", 13, 0, 50103;
+  - Id: 50104
+    AegisName: Base_Exp_Card_14
+    Name: Base Exp Card Lv14
+    Type: Usable
+    Buy: 2800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 161
+    Script: |
+      callfunc "F_ExpCard", 14, 0, 50104;
+  - Id: 50105
+    AegisName: Base_Exp_Card_15
+    Name: Base Exp Card Lv15
+    Type: Usable
+    Buy: 3000
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 181
+    Script: |
+      callfunc "F_ExpCard", 15, 0, 50105;
+  - Id: 50106
+    AegisName: Base_Exp_Card_16
+    Name: Base Exp Card Lv16
+    Type: Usable
+    Buy: 3200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 201
+    Script: |
+      callfunc "F_ExpCard", 16, 0, 50106;
+  - Id: 50107
+    AegisName: Base_Exp_Card_17
+    Name: Base Exp Card Lv17
+    Type: Usable
+    Buy: 3400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 226
+    Script: |
+      callfunc "F_ExpCard", 17, 0, 50107;
+  - Id: 50108
+    AegisName: Base_Exp_Card_18
+    Name: Base Exp Card Lv18
+    Type: Usable
+    Buy: 3600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 251
+    Script: |
+      callfunc "F_ExpCard", 18, 0, 50108;
+  - Id: 50109
+    AegisName: Base_Exp_Card_19
+    Name: Base Exp Card Lv19
+    Type: Usable
+    Buy: 3800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 270
+    Script: |
+      callfunc "F_ExpCard", 19, 0, 50109;
+  - Id: 50061
+    AegisName: Job_Exp_Card_1
+    Name: Job Exp Card Lv1
+    Type: Usable
+    Buy: 200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 1
+    Script: |
+      callfunc "F_ExpCard", 1, 1, 50061;
+  - Id: 50062
+    AegisName: Job_Exp_Card_2
+    Name: Job Exp Card Lv2
+    Type: Usable
+    Buy: 400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 11
+    Script: |
+      callfunc "F_ExpCard", 2, 1, 50062;
+  - Id: 50063
+    AegisName: Job_Exp_Card_3
+    Name: Job Exp Card Lv3
+    Type: Usable
+    Buy: 600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 21
+    Script: |
+      callfunc "F_ExpCard", 3, 1, 50063;
+  - Id: 50064
+    AegisName: Job_Exp_Card_4
+    Name: Job Exp Card Lv4
+    Type: Usable
+    Buy: 800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 31
+    Script: |
+      callfunc "F_ExpCard", 4, 1, 50064;
+  - Id: 50065
+    AegisName: Job_Exp_Card_5
+    Name: Job Exp Card Lv5
+    Type: Usable
+    Buy: 1000
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 41
+    Script: |
+      callfunc "F_ExpCard", 5, 1, 50065;
+  - Id: 50066
+    AegisName: Job_Exp_Card_6
+    Name: Job Exp Card Lv6
+    Type: Usable
+    Buy: 1200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 51
+    Script: |
+      callfunc "F_ExpCard", 6, 1, 50066;
+  - Id: 50067
+    AegisName: Job_Exp_Card_7
+    Name: Job Exp Card Lv7
+    Type: Usable
+    Buy: 1400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 61
+    Script: |
+      callfunc "F_ExpCard", 7, 1, 50067;
+  - Id: 50068
+    AegisName: Job_Exp_Card_8
+    Name: Job Exp Card Lv8
+    Type: Usable
+    Buy: 1600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 71
+    Script: |
+      callfunc "F_ExpCard", 8, 1, 50068;
+  - Id: 50069
+    AegisName: Job_Exp_Card_9
+    Name: Job Exp Card Lv9
+    Type: Usable
+    Buy: 1800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 81
+    Script: |
+      callfunc "F_ExpCard", 9, 1, 50069;
+  - Id: 50070
+    AegisName: Job_Exp_Card_10
+    Name: Job Exp Card Lv10
+    Type: Usable
+    Buy: 2000
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 91
+    Script: |
+      callfunc "F_ExpCard", 10, 1, 50070;
+  - Id: 50111
+    AegisName: Job_Exp_Card_11
+    Name: Job Exp Card Lv11
+    Type: Usable
+    Buy: 2200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 101
+    Script: |
+      callfunc "F_ExpCard", 11, 1, 50111;
+  - Id: 50112
+    AegisName: Job_Exp_Card_12
+    Name: Job Exp Card Lv12
+    Type: Usable
+    Buy: 2400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 121
+    Script: |
+      callfunc "F_ExpCard", 12, 1, 50112;
+  - Id: 50113
+    AegisName: Job_Exp_Card_13
+    Name: Job Exp Card Lv13
+    Type: Usable
+    Buy: 2600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 141
+    Script: |
+      callfunc "F_ExpCard", 13, 1, 50113;
+  - Id: 50114
+    AegisName: Job_Exp_Card_14
+    Name: Job Exp Card Lv14
+    Type: Usable
+    Buy: 2800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 161
+    Script: |
+      callfunc "F_ExpCard", 14, 1, 50114;
+  - Id: 50115
+    AegisName: Job_Exp_Card_15
+    Name: Job Exp Card Lv15
+    Type: Usable
+    Buy: 3000
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 181
+    Script: |
+      callfunc "F_ExpCard", 15, 1, 50115;
+  - Id: 50116
+    AegisName: Job_Exp_Card_16
+    Name: Job Exp Card Lv16
+    Type: Usable
+    Buy: 3200
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 201
+    Script: |
+      callfunc "F_ExpCard", 16, 1, 50116;
+  - Id: 50117
+    AegisName: Job_Exp_Card_17
+    Name: Job Exp Card Lv17
+    Type: Usable
+    Buy: 3400
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 226
+    Script: |
+      callfunc "F_ExpCard", 17, 1, 50117;
+  - Id: 50118
+    AegisName: Job_Exp_Card_18
+    Name: Job Exp Card Lv18
+    Type: Usable
+    Buy: 3600
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 251
+    Script: |
+      callfunc "F_ExpCard", 18, 1, 50118;
+  - Id: 50119
+    AegisName: Job_Exp_Card_19
+    Name: Job Exp Card Lv19
+    Type: Usable
+    Buy: 3800
+    Weight: 1
+    Trade:
+      NoDrop: true
+      NoTrade: true
+      NoCart: true
+      NoGuildStorage: true
+      NoMail: true
+      NoAuction: true
+    EquipLevelMin: 270
+    Script: |
+      callfunc "F_ExpCard", 19, 1, 50119;
