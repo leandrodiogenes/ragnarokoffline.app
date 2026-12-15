@@ -86,6 +86,23 @@ def apply(root, rb):
         inv_common.write_text(_c + "\n/* mochila-cell40 */\n")
         print("switched inventory cells to 40px math")
 
+    # #712: a barra de rolagem clássica (applyDOMScrollbar) reserva 13 px por dentro do .scroll-host (padding-right).
+    # Com a janela em 8 + colunas x 40, a grade (colunas x 40) ficava 4-7 px mais larga que o espaço e aparecia uma
+    # barra horizontal. A janela ganha esses 13 px (e o arrasto da borda desconta), com o mesmo número de colunas.
+    _c = inv_common.read_text()
+    if "/* mochila-scrollroom */" in _c:
+        print("InventoryCommon.js already leaves room for the scrollbar")
+    else:
+        for _a, _b in [
+            ("this._host.style.width = `${8 + width * 40}px`;", "this._host.style.width = `${8 + 13 + width * 40}px`;"),
+            ("\t\t\tconst extraX = 8;\n", "\t\t\tconst extraX = resizableHeight ? 8 : 8 + 13;\n"),
+        ]:
+            if _c.count(_a) != 1:
+                sys.exit(f"InventoryCommon.js: scrollbar room token not found: {_a!r}")
+            _c = _c.replace(_a, _b)
+        inv_common.write_text(_c + "\n/* mochila-scrollroom */\n")
+        print("inventory window leaves room for the scrollbar")
+
     # ---- Persistencia do tamanho ----
     # Bugs: (1) o onRemove (roda na troca de mapa, ex. fly wing) media a largura por
     # offsetWidth, que e 0 com a janela FECHADA (display:none) -> salvava -1 -> minimo;

@@ -50,6 +50,7 @@ struct s_entry {
 	int32 gain = 0;    ///< por unidade
 	int32 pct = 100;
 	int32 pick = 0;    ///< unidades escolhidas
+	int32 cap = 0;     ///< #476: teto da escolha além da pilha (automática: cópias além das que o Álbum ainda pede); 0 = só a pilha
 };
 struct s_batch {
 	std::string token;
@@ -250,7 +251,8 @@ void select(const int32 fd, map_session_data* sd, const char* req, const char* t
 		if (number && *end == ':')
 			qty = std::strtol(end + 1, &end, 10);
 		const auto e = found->second.items.find(static_cast<int32>(idx));
-		if (!number || (*end != ',' && *end != '\0') || e == found->second.items.end() || qty < 1 || qty > e->second.it.amount) {
+		if (!number || (*end != ',' && *end != '\0') || e == found->second.items.end() || qty < 1 || qty > e->second.it.amount
+				|| (e->second.cap > 0 && qty > e->second.cap)) {
 			ui_reply(fd, req, "err|Seleção inválida. Confira de novo.");
 			return;
 		}
@@ -473,6 +475,7 @@ void auto_list(const int32 fd, map_session_data* sd, const char* req) {
 			const auto have = album.find(e.it.nameid);
 			qty = tier < 1 || tier > 3 ? 0 : e.it.amount - std::max(0, need[tier] - (have != album.end() ? have->second : 0));
 			e.gain = qty > 0 ? essence[tier] : 0;
+			e.cap = qty;   // #476: o servidor recusa acima disto (antes o teto seguro ficava só no client)
 		} else if (!touched.count(e.it.unique_id)) {
 			const auto o = origins.find(e.it.unique_id);
 			e.pct = origin_pct(o != origins.end() ? &o->second : nullptr);
