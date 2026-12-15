@@ -40,6 +40,7 @@
 #include "autocaca_classes.hpp"
 #include "autocaca_itens.hpp"
 #include "autocaca.hpp"
+#include "resumo.hpp"
 
 #include <algorithm>
 #include <cstdarg>
@@ -210,6 +211,8 @@ struct Bot {
 	t_tick target_near = 0;           // desde quando esta perto do alvo sem atacar (0 = nao esta)
 	uint32 target_hp = 0;
 	bool target_hit = false;          // ja tirou HP dele (para contar o abate)
+	int32 target_mob = 0;             // mob_id do alvo (o abate conta por monstro no Resumo da Caça, #661)
+	bool treino = false;              // teste do Campo de Treino (#606): fora do Resumo da Caça
 	bool sem_dano = false;            // atacar mesmo sem causar dano (elemento imune)
 	bool hunt_mvp = false;            // cacar MVP (desligado: MVP nunca e alvo)
 	bool mvp_first = false;           // #267: com hunt_mvp, MVP marcado no mapa passa na frente dos outros
@@ -1704,6 +1707,7 @@ void drop_target(Bot& b, t_tick now, const char* state) {
 
 void set_target(Bot& b, mob_data* md, bool aggro, t_tick now) {
 	b.target = md->id;
+	b.target_mob = md->mob_id;
 	b.target_aggro = aggro;
 	b.target_since = b.target_progress = now;
 	b.target_hp = md->status.hp;
@@ -1733,8 +1737,11 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 	// Alvo atual ainda vale?
 	mob_data* md = b.target ? map_id2md(b.target) : nullptr;
 	if (b.target != 0 && !mob_valid(md, sd->m, b.hunt_mvp)) {
-		if (b.target_hit)
+		if (b.target_hit) {
 			++b.kills;
+			if (!b.treino)
+				resumo_kill(sd, b.target_mob);
+		}
 		b.target = 0;
 		b.goal_mob = 0;
 		reset_route(b);
@@ -3703,7 +3710,7 @@ void stop(map_session_data* sd, Bot& b, const char* why) {
 	b.player_attack = false;
 	reset_route(b);
 	if (sd != nullptr)
-		push_status(sd);
+		push_status(sd);   // o Resumo da Caça vê o desligar no próprio tick (a troca de caçada da fila não pisca)
 }
 
 void drop_goal(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, const char* why) {
@@ -3958,8 +3965,11 @@ bool arrival_cell(int16 m, const std::vector<int32>& mobs, int16& x, int16& y) {
 }
 
 void step(map_session_data* sd, Bot& b, t_tick now) {
-	if (pc_isdead(sd) && !b.was_dead)
+	if (pc_isdead(sd) && !b.was_dead) {
 		++b.deaths;
+		if (!b.treino)
+			resumo_death(sd);
+	}
 	b.was_dead = pc_isdead(sd);
 	if (b.mode == Mode::Hunt)
 		session_step(sd, b, now);
@@ -4245,6 +4255,8 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	// Travado: com rota ativa e sem trocar de celula ha STUCK_MS.
 	if (DIFF_TICK(now, b.last_move) > STUCK_MS) {
 		++b.stucks;
+		if (b.mode == Mode::Hunt && !b.treino)
+			resumo_stuck(sd);
 		if (++b.stuck_goal >= MAX_STUCK_PER_GOAL) {
 			drop_goal(sd, b, *g, now, "travado varias vezes no caminho");
 			return;
@@ -4319,6 +4331,7 @@ void push_target(map_session_data* sd, const Bot& b, t_tick now) {
 }
 
 TIMER_FUNC(autocaca_timer) {
+	resumo_tick(tick);   // Resumo da Caça (#661)
 	for (auto it = g_menu.begin(); it != g_menu.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
 		if (sd == nullptr) {
@@ -6159,6 +6172,7 @@ void cmd_cacar(map_session_data* sd, const char* list) {
 	explore_init(b, *g);
 	parse_list(b, list);
 	push_status(sd);
+	resumo_notify(sd);   // Resumo da Caça (#662): o widget abre/atualiza na hora
 	say(sd, "[Auto Caca] cacando %s (nunca MVP; quem te ataca vem primeiro). Mexer no personagem pausa o bot por 3 s. @bot parar para parar.",
 		b.want.empty() ? "todos os monstros do mapa" : "os monstros da lista");
 }
@@ -6933,6 +6947,129 @@ void cmd_status(map_session_data* sd) {
 }
 
 } // namespace
+
+// ---------------------------------------------------------------- Resumo da Caça (#661/#662): o que o resumo pergunta ao bot
+
+namespace {
+/// Progresso de uma caçada: primeiro monstro, mapa, feito e meta (somados os objetivos).
+bool fila_progress(map_session_data* sd, int32 slot, int32& mob, std::string& map, int32& done, int32& goal) {
+	const char* rec = cc_rec(sd, slot);
+	if (rec == nullptr || *rec == ' ')
+		return false;
+	std::vector<std::string> f;
+	{
+		std::string cur;
+		for (const char* c = rec; ; ++c) {
+			if (*c == '/' || *c == ' ') {
+				f.push_back(cur);
+				cur.clear();
+				if (*c == ' ')
+					break;
+			} else {
+				cur += *c;
+			}
+		}
+	}
+	if (f.size() < 7)
+		return false;
+	map = f[1];
+	const bool weekly = slot >= 50;
+	const char* prog = pc_readregistry_str(sd, reference_uid(add_str(weekly ? "cc_wp$" : "cc_pg$"), weekly ? slot - 50 : slot));
+	std::vector<int32> pg;
+	{
+		std::string cur;
+		for (const char* c = prog ? prog : ""; ; ++c) {
+			if (*c == ',' || *c == ' ') {
+				pg.push_back(atoi(cur.c_str()));
+				cur.clear();
+				if (*c == ' ')
+					break;
+			} else {
+				cur += *c;
+			}
+		}
+	}
+	mob = done = goal = 0;
+	if (f[0] == "2") {   // caçada por quantidade de qualquer monstro do mapa
+		goal = atoi(f[6].c_str());
+		done = std::min(goal, pg.empty() ? 0 : pg[0]);
+		return true;
+	}
+	size_t i = 0;
+	std::string tok;
+	for (size_t k = 0; k <= f[6].size(); ++k) {
+		if (k == f[6].size() || f[6][k] == ',') {
+			int32 id = 0, g = 0;
+			if (!tok.empty() && sscanf(tok.c_str(), "%d:%d", &id, &g) == 2) {
+				if (mob == 0)
+					mob = id;
+				goal += g;
+				done += std::min(g, i < pg.size() ? pg[i] : 0);
+				++i;
+			}
+			tok.clear();
+		} else {
+			tok += f[6][k];
+		}
+	}
+	return true;
+}
+} // namespace
+
+bool resumo_hunting(int32 char_id) {
+	auto it = g_bots.find(char_id);
+	return it != g_bots.end() && it->second.mode == Mode::Hunt && !it->second.treino;
+}
+
+bool resumo_in_cycle(int32 char_id) {
+	return resumo_hunting(char_id) || g_pending.count(char_id) > 0 || g_prep.count(char_id) > 0 || g_mvph.count(char_id) > 0;
+}
+
+std::string resumo_live(map_session_data* sd) {
+	const int32 cid = sd->status.char_id;
+	auto it = g_bots.find(cid);
+	const Bot* b = (it != g_bots.end() && it->second.mode != Mode::None && !it->second.treino) ? &it->second : nullptr;
+	const bool on = resumo_in_cycle(cid);
+	const char* st = pc_isdead(sd) ? "morto" : b != nullptr ? state_code(b) : g_prep.count(cid) ? "preparando" : g_pending.count(cid) ? "indo-cacada"
+		: g_mvph.count(cid) ? "cacando-mvp" : "desligado";
+	struct map_data* md = map_getmapdata(sd->m);
+	const int32 tg = b != nullptr && b->target != 0 ? b->target_mob : 0;
+	char buf[200];
+	snprintf(buf, sizeof(buf), "\"on\":%d,\"s\":\"%s\",\"m\":\"%s\",\"tg\":%d", on ? 1 : 0, st, md ? md->name : "", tg);
+	std::string out = buf;
+	if (b != nullptr && b->cc_fila && b->cc_slot >= 0) {
+		const std::vector<int32> slots = fila_slots(sd);
+		int32 pos = 0, mob = 0, done = 0, goal = 0;
+		std::string map;
+		for (size_t i = 0; i < slots.size(); ++i)
+			if (slots[i] == b->cc_slot)
+				pos = static_cast<int32>(i) + 1;
+		if (pos > 0 && fila_progress(sd, b->cc_slot, mob, map, done, goal)) {
+			snprintf(buf, sizeof(buf), ",\"fp\":%d,\"fn\":%d,\"fd\":%d,\"fg\":%d,\"fm\":%d", pos, static_cast<int32>(slots.size()), done, goal, mob);
+			out += buf;
+		}
+	}
+	return out;
+}
+
+std::string resumo_fila(map_session_data* sd) {
+	auto it = g_bots.find(sd->status.char_id);
+	const int32 cur = it != g_bots.end() && it->second.mode == Mode::Hunt && it->second.cc_fila ? it->second.cc_slot : -1;
+	std::string out = "[";
+	bool first = true;
+	for (int32 slot : fila_slots(sd)) {
+		int32 mob = 0, done = 0, goal = 0;
+		std::string map;
+		if (!fila_progress(sd, slot, mob, map, done, goal))
+			continue;
+		const int32 state = slot == cur ? 1 : (goal > 0 && done >= goal ? 2 : 0);
+		out += (first ? "" : ",") + std::string("[") + std::to_string(mob) + ",\"" + map + "\"," + std::to_string(done) + ","
+			+ std::to_string(goal) + "," + std::to_string(state) + "]";
+		first = false;
+	}
+	return out + "]";
+}
+
 } // namespace autocaca
 
 int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* message) {
@@ -6955,6 +7092,7 @@ int32 autocaca_atcommand(const int32 fd, map_session_data* sd, const char* messa
 		}
 		cmd_ir(sd, x, y);
 	} else if (strcmp(sub, "cacar") == 0) {
+		resumo_user_on(sd);   // Resumo da Caça (#661)
 		const char* rest = message ? strstr(message, "cacar") : nullptr;
 		cmd_cacar(sd, rest ? rest + 5 : nullptr);
 	} else if (strcmp(sub, "semdano") == 0) {
@@ -7062,6 +7200,12 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		if (!ISDIGIT(*c))
 			return -1;
 	const char* rest = message + consumed;
+
+	// Resumo da Caça (#661): ligar pela janela, pelas Caçadas (caçada, fila, MVP) é você ligando.
+	if (strcmp(verb, "on") == 0 || strcmp(verb, "cacada") == 0 || strcmp(verb, "fila-iniciar") == 0 || strcmp(verb, "mvph-iniciar") == 0)
+		resumo_user_on(sd);
+	if (resumo_ui(sd, req, verb, rest))
+		return 0;
 
 	if (strcmp(verb, "get") == 0) {
 		ui_reply(sd, req, "ok|" + state_json(sd));
@@ -7271,6 +7415,7 @@ bool autocaca_test_begin(map_session_data* sd, int32 mob_id, const std::vector<u
 	if (g == nullptr)
 		return false;
 	autocaca::Bot& b = autocaca::start(sd, autocaca::Mode::Hunt);
+	b.treino = true;   // fora do Resumo da Caça
 	autocaca::load_cfg(sd, b);
 	autocaca::explore_init(b, *g);
 	b.want = { mob_id };

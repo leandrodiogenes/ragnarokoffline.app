@@ -62,6 +62,15 @@ function selfPlaced(host) {
 	const set = v => v && v !== 'auto';
 	return set(st.right) || set(st.bottom) || /calc|%/.test(`${st.left} ${st.top}`);
 }
+/**
+ * Janela de canto preso (`component.placeCorner = 'tr'`, ex.: Resumo da Caça): a âncora é o canto superior direito (um ponto),
+ * não a janela inteira. Trocar de tamanho nunca a move (cresce para a esquerda e para baixo) e o conteúdo que cresce não a
+ * reposiciona; o resto (guia, lembrança por tela, posição fixa, esquecer) é igual às outras.
+ */
+const corner = c => c?.placeCorner === 'tr';
+/** Canto preso: a referência pode estar abaixo do topo da janela (`component.placeCornerY()` em px de tela), ex.: a barra do
+ * Resumo da Caça quando ele cresce para cima e a barra vira rodapé. A âncora fica sempre no canto direito da barra. */
+const cornerY = c => (corner(c) && typeof c.placeCornerY === 'function' ? Number(c.placeCornerY()) || 0 : 0);
 const eligible = c => !!c && c._isDraggable && c.placement !== false && !SKIP.has(c.name) && !SKIP_PREFIX.test(c.name || '')
 	&& !selfPlaced(c._host);
 
@@ -90,7 +99,8 @@ function savedOf(c, rect) {
 }
 
 function migrate(c, rect, W, H) {
-	const saved = savedOf(c, rect);
+	let saved = savedOf(c, rect);
+	if (corner(c)) saved = { ...saved, x: saved.x + saved.w, y: saved.y + cornerY(c), w: 0, h: 0, magnet: null };
 	const monitor = [window.screen?.availWidth || 0, window.screen?.availHeight || 0];
 	const { anchor, screen: from, other } = migrateFrom(saved, [W, H], monitor);
 	if (!state.legado[c.name]) state.legado[c.name] = { x: Math.round(saved.x), y: Math.round(saved.y), tela: other ? from : [W, H] };
@@ -117,7 +127,8 @@ function place(c, W, H) {
 	const anchor = found ? found.anchor : migrate(c, rect, W, H);
 	seen.add(c);
 	if (!anchor) return null;
-	const [x, y] = placeOf(anchor, rect.width, rect.height, W, H);
+	let [x, y] = corner(c) ? placeOf(anchor, 0, 0, W, H) : placeOf(anchor, rect.width, rect.height, W, H);
+	if (corner(c)) { x -= rect.width; y -= cornerY(c); }   // o ponto é o canto direito da referência: a janela fica à esquerda dele
 	host.style.left = `${x}px`;
 	host.style.top = `${y}px`;
 	return anchor;
@@ -136,7 +147,7 @@ const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => 
 	for (const entry of entries) {
 		const host = entry.target, c = hosts.get(host);
 		if (!c || !host.isConnected) { ro.unobserve(host); continue; }
-		if (c._cancelDrag || !state.on) continue;          // sendo arrastada, ou desligado
+		if (c._cancelDrag || !state.on || corner(c)) continue;   // sendo arrastada, desligado, ou canto preso (cresce sem andar)
 		if (downHost === host) { grown.add(c); continue; } // o jogador redimensiona pela pega: grava ao soltar
 		const found = anchorFor(state, c.name, ...screen);
 		if (found && (found.anchor.h !== 'L' || found.anchor.v !== 'T')) reapply(c); // presa à direita/base/centro: segue a borda
@@ -172,7 +183,8 @@ function currentAnchor(c, W, H) {
 	let x = parseFloat(host.style.left), y = parseFloat(host.style.top);
 	if (!Number.isFinite(x)) x = rect.left;
 	if (!Number.isFinite(y)) y = rect.top;
-	return { anchor: anchorOf(x, y, rect.width, rect.height, W, H), x, y, w: rect.width, h: rect.height };
+	const anchor = corner(c) ? anchorOf(x + rect.width, y + cornerY(c), 0, 0, W, H) : anchorOf(x, y, rect.width, rect.height, W, H);
+	return { anchor, x, y, w: rect.width, h: rect.height };
 }
 
 function record(c) {
@@ -213,7 +225,8 @@ function guide(c) {
 	}
 	guideHost.style.display = '';
 	const [W, H] = screen;
-	const { anchor: a, x, y, w, h } = currentAnchor(c, W, H);
+	let { anchor: a, x, y, w, h } = currentAnchor(c, W, H);
+	if (corner(c)) { x += w; y += cornerY(c); w = 0; h = 0; }   // as linhas saem do canto da referência
 	const cx = x + w / 2, cy = y + h / 2, parts = [];
 	const line = (l, t, lw, lh) => parts.push(`<i class="l" style="left:${l}px;top:${t}px;width:${Math.max(2, lw)}px;height:${Math.max(2, lh)}px"></i>`);
 	if (a.h === 'L') line(0, cy, x, 2); else if (a.h === 'R') line(x + w, cy, W - x - w, 2); else line(Math.min(cx, W / 2), cy, Math.abs(cx - W / 2), 2);

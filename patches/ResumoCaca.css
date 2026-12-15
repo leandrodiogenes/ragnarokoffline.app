@@ -1,0 +1,115 @@
+/* Resumo da Caça (épico 2, #663/#664): widget do Auto Caça em 3 tamanhos. Prévia: ro-source/docs/autocaca/resumo/preview.html.
+   Só tokens e kit (UI-PADROES.md); cor do módulo = a do Auto Caça. */
+:host{--ui-mod:#6a9fd8}
+[hidden]{display:none!important}
+#ResumoCaca{position:relative;box-sizing:border-box;color:var(--ui-tx);background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm);font:var(--ui-fs)/1.35 var(--ui-font);user-select:none;display:flex;flex-direction:column;overflow:hidden}
+#ResumoCaca *{box-sizing:border-box}
+#ResumoCaca.full{min-width:340px;min-height:300px}
+/* Nome longo (monstro, item, mapa): uma linha, reticências, nome inteiro no tooltip. */
+.nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell{display:flex;align-items:center;gap:5px;min-width:0}
+.cell>.nm{flex:0 1 auto;min-width:2.5em}
+.cell>:not(.nm){flex:none}
+.mp{flex:none;white-space:nowrap}
+/* estado: o cabeçalho inteiro ganha a cor */
+#ResumoCaca{--s:var(--ui-ok)}
+#ResumoCaca[data-k="info"]{--s:var(--ui-info)} #ResumoCaca[data-k="warn"]{--s:var(--ui-warn)} #ResumoCaca[data-k="bad"]{--s:var(--ui-bad)} #ResumoCaca[data-k="off"]{--s:var(--ui-tx-3)}
+.hd{display:flex;align-items:center;gap:6px;padding:4px 5px 4px 6px;cursor:move;background:color-mix(in srgb,var(--s) 22%,var(--ui-title-bg));border-bottom:1px solid color-mix(in srgb,var(--s) 50%,var(--ui-line))}
+.hd>*:not(.t){flex:none}
+.st{border:0;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 7px;border-radius:var(--ui-r-md);background:var(--s);color:var(--ui-on-mod);font-weight:700;font-size:calc(var(--ui-fs) - 1px);letter-spacing:.4px;white-space:nowrap}
+#ResumoCaca[data-k="off"] .st{background:var(--ui-tile);color:var(--ui-tx-2);border:1px solid var(--ui-line-2)}
+.st i{font-style:normal;font-size:calc(var(--ui-fs) - 4px)}
+.st:hover{filter:var(--ui-hov-f)}
+.st:active{transform:translateY(1px)}
+#ResumoCaca[data-k="ok"] .st i{animation:rc-blink 1.6s ease-in-out infinite}
+@keyframes rc-blink{50%{opacity:.35}}
+.hd .t{flex:1;min-width:0;overflow:hidden;display:flex;align-items:center;gap:8px;white-space:nowrap;color:var(--ui-title-tx);font-weight:600}
+.hd .t .tm{font-weight:400;color:var(--ui-tx-2);font-variant-numeric:tabular-nums}
+.hd .t .xp{font-weight:600;color:var(--ui-exp);font-variant-numeric:tabular-nums;display:inline-block;min-width:6.4ch;text-align:right}
+.hd .t .u{font-weight:400;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
+.hd .t .q{padding:0 6px;border-radius:var(--ui-r-sm);background:var(--ui-ac-soft);color:var(--ui-ac);font-size:calc(var(--ui-fs) - 2px);font-weight:600}
+.hd .sp{width:1px;height:16px;background:var(--ui-line-2);margin:0 2px}
+.sz{display:inline-flex;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-sm);overflow:hidden}
+.sz button{width:22px;height:20px;border:0;background:transparent;color:var(--ui-tx-3);cursor:pointer;font-size:calc(var(--ui-fs) - 2px);padding:0;line-height:20px}
+.sz button+button{border-left:1px solid var(--ui-line-2)}
+.sz button:hover{background:var(--ui-tile-h);color:var(--ui-tx)}
+.sz button.on{background:var(--ui-ac-soft);color:var(--ui-ac)}
+.sz button.on:hover{filter:var(--ui-hov-f)}
+.hd .ui-titlebtn{width:22px;height:22px}
+.hd .act{width:24px;height:22px;border-radius:var(--ui-r-sm);border:1px solid var(--ui-line-2);background:var(--ui-btn-bg);color:var(--ui-tx);cursor:pointer;font-size:calc(var(--ui-fs) - 2px);padding:0}
+.hd .act:hover{background:var(--ui-btn-bg-h);border-color:var(--ui-ac-line)}
+.hd .act.go,.acts .ui-btn.ok{background:var(--ui-ok);border-color:var(--ui-ok);color:var(--ui-on-mod)}
+.hd .act.go:hover,.acts .ui-btn.ok:hover:enabled{background:var(--ui-ok);border-color:var(--ui-ok);color:var(--ui-on-mod);filter:var(--ui-hov-f)}
+/* ações principais e "fazendo agora" */
+.acts{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:6px;padding:8px 10px 6px;background:var(--ui-card)}
+.acts .ui-btn{justify-content:center;gap:6px;width:100%}
+.what{display:flex;align-items:center;gap:6px;padding:0 10px 8px;background:var(--ui-card);border-bottom:1px solid var(--ui-line);color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden}
+.what b{color:var(--ui-tx);font-weight:600}
+.what .nm{flex:0 1 auto}
+.what.err b{color:var(--ui-bad)}
+.tabsw{padding:8px 8px 0}
+.tabsw .ui-seg{display:flex}
+.tabsw .ui-seg button{flex:1}
+.body{position:relative;flex:1;min-height:0;overflow:auto;overflow-anchor:none;padding:8px;display:flex;flex-direction:column;gap:6px}
+/* só a Completa rola (altura fixa); na Resumida a barra de rolagem do jogo nem se instala */
+#ResumoCaca.res .body{overflow:visible}
+.sec{display:flex;flex-direction:column;gap:6px;padding:0 8px 8px;border-radius:var(--ui-r-md);background:var(--ui-card-bg);border:1px solid var(--ui-line)}
+.sec>.k{display:flex;align-items:center;gap:6px;margin:0 -8px;padding:5px 8px;border-bottom:1px solid var(--ui-line);font-size:calc(var(--ui-fs) - 2px);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--ui-sec-tx)}
+.sec>.k .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sec>.k>:not(.n){flex:none}
+.sec>.k a{color:var(--ui-ac);cursor:pointer;text-transform:none;letter-spacing:0;font-size:calc(var(--ui-fs) - 2px)}
+.sec>.k a:hover{text-decoration:underline}
+.grip,.eye{display:none;cursor:grab;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) + 0px);border:0;background:none;padding:0 2px}
+.edit .grip,.edit .eye{display:inline-block}
+.edit .sec{cursor:grab;border-style:dashed;border-color:var(--ui-line-2)}
+.edit .sec:hover{border-color:var(--ui-ac-line)}
+.edit .sec.off{opacity:.45}
+.sec.lifted{cursor:grabbing;border:1px solid var(--ui-ac);box-shadow:var(--ui-shadow);transform:scale(1.02);opacity:.97}
+.ph{flex:none;border-radius:var(--ui-r-md);border:2px dashed var(--ui-ac-line);background:var(--ui-ac-soft)}
+.editbar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--ui-ac-soft);border-bottom:1px solid var(--ui-ac-line);font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx)}
+.editbar span{flex:1}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.nums.c4{grid-template-columns:repeat(4,1fr)}
+.num{padding:4px 7px;border-radius:var(--ui-r-sm);background:var(--ui-well);border:1px solid var(--ui-line)}
+.num b{display:block;font-size:calc(var(--ui-fs) + 2px);font-variant-numeric:tabular-nums}
+.num span{font-size:calc(var(--ui-fs) - 3px);color:var(--ui-tx-3)}
+.exp{color:var(--ui-exp)} .job{color:var(--ui-sp)} .zen{color:var(--ui-zeny)} .bad{color:var(--ui-bad)} .dim{color:var(--ui-tx-2)} .dim3{color:var(--ui-tx-3)}
+.lv{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:calc(var(--ui-fs) - 1px);font-variant-numeric:tabular-nums}
+.pb{position:relative;height:8px;border-radius:4px;background:var(--ui-well);border:1px solid var(--ui-line);overflow:hidden}
+.pb i{position:absolute;inset:0 auto 0 0}
+.pb .a{background:color-mix(in srgb,var(--c) 45%,transparent)} .pb .g{background:var(--c)}
+.fl{display:flex;flex-direction:column;gap:2px;font-size:calc(var(--ui-fs) - 1px)}
+.fl>div{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:7px;align-items:center;padding:2px 6px;border-radius:var(--ui-r-sm)}
+.fl .done{color:var(--ui-tx-3)}
+.fl .now{background:var(--ui-sel);font-weight:600}
+.mrow{display:grid;grid-template-columns:24px minmax(0,1fr) auto 34px;gap:7px;align-items:center;font-size:calc(var(--ui-fs) - 1px);padding:1px 4px;border-radius:var(--ui-r-sm);position:relative}
+.mrow:hover{background:var(--ui-sel)}
+.mrow canvas{width:24px;height:24px}
+.mrow .bar{position:absolute;left:0;bottom:0;height:2px;background:var(--ui-bad);opacity:.6;border-radius:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(36px,1fr));gap:4px}
+.grid .card{border-radius:var(--ui-r-sm);box-shadow:0 0 0 1px var(--ui-gold),0 0 6px color-mix(in srgb,var(--ui-gold) 55%,transparent)}
+.grid .more{height:36px;font:600 calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-ac);background:var(--ui-ac-soft);border:1px dashed var(--ui-ac-line);border-radius:var(--ui-r-sm);cursor:pointer;padding:0}
+.grid .more:hover{filter:var(--ui-hov-f)}
+.dcfg{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx-2);padding:6px 8px;border-radius:var(--ui-r-sm);background:var(--ui-ac-soft)}
+.crow{display:grid;grid-template-columns:36px minmax(0,1fr) auto auto;gap:8px;align-items:center;font-size:calc(var(--ui-fs) - 1px);padding:1px 4px;border-radius:var(--ui-r-sm)}
+.crow:hover{background:var(--ui-sel)}
+.crow .left{min-width:58px;text-align:right}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:calc(var(--ui-fs) - 1px)}
+.kv .v{text-align:right;font-variant-numeric:tabular-nums}
+.small{font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-3)}
+.rz{position:absolute;z-index:6;left:0;bottom:0;width:14px;height:14px;cursor:nesw-resize;background:linear-gradient(225deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
+svg.spark{width:100%;height:52px;display:block;border-radius:var(--ui-r-sm);background:var(--ui-well);border:1px solid var(--ui-line)}
+.sk{display:inline-block;height:1em;min-width:3ch;border-radius:3px;background:var(--ui-well)}
+.slot32{width:32px;height:32px}
+/* Virado para cima (#664): saindo da Compacta na metade de baixo da tela, a janela cresce para cima e a barra vira rodapé.
+   Mesma barra (botões, ✕, tamanhos, arrastar); ações logo acima dela, abas acima da lista; a pega da Completa vai para o topo. */
+#ResumoCaca.up .tabsw{order:1}
+#ResumoCaca.up .body{order:2}
+#ResumoCaca.up .editbar{order:3;border-bottom:0;border-top:1px solid var(--ui-ac-line)}
+#ResumoCaca.up .what{order:4;padding:8px 10px 0;border-bottom:0;border-top:1px solid var(--ui-line)}
+#ResumoCaca.up .acts{order:5;padding:6px 10px 8px}
+#ResumoCaca.up .hd{order:6;border-bottom:0;border-top:1px solid color-mix(in srgb,var(--s) 50%,var(--ui-line))}
+#ResumoCaca.up .tabsw{padding:8px 8px 0}
+#ResumoCaca.up .rz{top:0;bottom:auto;cursor:nwse-resize;background:linear-gradient(315deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
+/* Resumida: a pega só muda a largura (a mesma das 3 visões) */
+#ResumoCaca.res .rz{cursor:ew-resize}

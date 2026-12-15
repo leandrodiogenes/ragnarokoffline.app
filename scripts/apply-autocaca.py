@@ -175,4 +175,23 @@ if 'autoitens_premium_received' not in text:
         '\t\treturn true;\n'), 1)
     intif.write_text(text, encoding='utf-8', newline='\n')
 
+# Resumo da Caca (#661): item que entra, item que sai e zeny, so com o bot no ciclo de caca.
+# Tres linhas no pc.cpp; a regra (o que conta e de onde veio) fica toda em autocaca/resumo.cpp.
+pc = server / 'src/map/pc.cpp'
+text = pc.read_text(encoding='utf-8')
+if 'autocaca_resumo_item' not in text:
+    for anchor, add in (
+        ('#include "pc.hpp"\n', '#include "autocaca/resumo.hpp" // Resumo da Caca (#661)\n'),
+        ('\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n',
+         '\tautocaca_resumo_item(sd, i, amount, log_type); // Resumo da Caca (#661)\n'),
+        ('\tlog_pick_pc(sd, log_type, -amount, &sd->inventory.u.items_inventory[n]);\n',
+         '\tautocaca_resumo_delitem(sd, n, amount, log_type); // Resumo da Caca (#661)\n'),
+        ('\tlog_zeny(*sd, type, log_charid, -zeny);\n', '\tautocaca_resumo_zeny(sd, -zeny, type); // Resumo da Caca (#661)\n'),
+        ('\tlog_zeny(*sd, type, log_charid, zeny);\n', '\tautocaca_resumo_zeny(sd, zeny, type); // Resumo da Caca (#661)\n'),
+    ):
+        if text.count(anchor) != 1:
+            sys.exit(f'pc.cpp: ancora do Resumo da Caca nao encontrada ou repetida: {anchor!r}')
+        text = text.replace(anchor, anchor + add, 1)
+    pc.write_text(text, encoding='utf-8', newline='\n')
+
 print('Auto Caca aplicado')

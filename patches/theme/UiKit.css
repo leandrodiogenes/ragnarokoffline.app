@@ -435,13 +435,13 @@
 
 /* ---------- barra de rolagem: opção "Do tema" troca a barra em imagem do jogo nas janelas do kit ----------
    Widgets flutuantes nossos (Favoritos/Caçadas, Quests) entram na lista: não têm .ui-win (#627). */
-:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4, #CacadasTracker, #CacadasMvpTracker, #GuiaQuestsWidget) [data-ro-scroll] {
+:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4, #CacadasTracker, #CacadasMvpTracker, #GuiaQuestsWidget, #ResumoCaca) [data-ro-scroll] {
 	overflow-y: auto !important;
 	padding-right: var(--ro-pr, 0px) !important;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ui-line-2) transparent;
 }
-:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4, #CacadasTracker, #CacadasMvpTracker, #GuiaQuestsWidget) [data-ro-scroll] > .ro-custom-scrollbar { display: none !important; }
+:host-context(html[data-ui-sb="theme"]) :is(.ui-win, #InventoryV3, #Storage, #EquipmentV4, #CacadasTracker, #CacadasMvpTracker, #GuiaQuestsWidget, #ResumoCaca) [data-ro-scroll] > .ro-custom-scrollbar { display: none !important; }
 
 /* ---------- barra do tema desenhada pelo client (#627, ThemeScroll.js) ----------
    A nativa ignora o cursor do jogo (aparecia o do Windows e a seta parava no arrasto). Ela fica transparente, com o
