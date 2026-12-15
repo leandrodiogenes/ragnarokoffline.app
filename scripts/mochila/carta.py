@@ -29,6 +29,9 @@ def apply(root: Path, rb: Path):
         'src/Plugins/Ragnarok/ExtensionBridge.mjs': [
             (add_before, '        Runtime.serverEvent(command, text);',
              "        if (command === 'carta') component('CartaCelebra')?.serverEvent?.(text);\n", "component('CartaCelebra')?.serverEvent"),
+            (add_before, '        Runtime.serverEvent(command, text);',
+             "        if (command === 'combo') component('CartaCelebra')?.comboEvent?.(text); // #629: combo completo no depósito\n",
+             "component('CartaCelebra')?.comboEvent"),
         ],
         'src/Engine/MapEngine/Item.js': [
             (add_after, "import ItemObtain from 'UI/Components/ItemObtain/ItemObtain.js';",
