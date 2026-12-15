@@ -175,6 +175,11 @@ function inkId(state, c) {
 	return id;
 }
 
+// #675: cooldown da barra de atalhos e barras de HP/SP/EXP mudam o style a cada quadro só em tamanho/posição. Isso não muda
+// fundo, cor nem borda (o que o classify lê): a mudança é ignorada em vez de reclassificar e redecorar a janela por quadro.
+const GEOMETRY = /(?:^|;)\s*(?:width|height|min-width|min-height|max-width|max-height|top|left|right|bottom|transform|clip-path|clip|opacity|background-position|background-size|margin[a-z-]*|padding[a-z-]*)\s*:[^;]*/gi;
+const sameLook = (a, b) => String(a || '').replace(GEOMETRY, '').replace(/[;\s]+/g, '') === String(b || '').replace(GEOMETRY, '').replace(/[;\s]+/g, '');
+
 function classify(el, state, rootWin) {
 	if (SKIP.has(el.tagName) || el.closest?.('.ro-custom-scrollbar')) return;
 	const ib = inlineBitmap(el);
@@ -429,10 +434,11 @@ export function attach({ name, host, shadow, container }, paint) {
 		for (const m of list) {
 			if (m.type === 'childList') m.addedNodes.forEach(n => { if (n.nodeType === 1) { n._csDeep = true; pending.add(n); } else if (n.parentElement) pending.add(n.parentElement); });
 			else if (m.type === 'characterData') { if (m.target.parentElement) pending.add(m.target.parentElement); }
+			else if (m.attributeName === 'style' && sameLook(m.oldValue, m.target.getAttribute('style'))) continue;   // #675
 			else pending.add(m.target);
 		}
 		if (pending.size && !raf) raf = requestAnimationFrame(flush);
-	}).observe(container, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'bg', 'data-background'] });
+	}).observe(container, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true, attributeFilter: ['style', 'class', 'bg', 'data-background'] });
 	// janela que abre depois (display:none no começo): decide o título alto quando aparecer
 	new ResizeObserver(() => decor(container)).observe(host);
 	// Tecla de atalho mudou (tela Atalhos, épico 40): a letra no canto dos slots da barra se redesenha na hora.

@@ -723,11 +723,11 @@ export class ChatLog {
 		const rows = this.messages();
 		const extra = rows.length - max;
 		if (extra > 0) {
+			// #469: a altura só serve para não pular o que o jogador lê lá em cima. No fim (o comum, com o Auto Caça soltando
+			// EXP e loot) não mede; lendo, mede tudo antes de remover (medir depois de cada remoção refazia o layout por linha).
 			let removed = 0;
-			for (let i = 0; i < extra; i++) {
-				removed += rows[i].offsetHeight;
-				this._dispose(rows[i]);
-			}
+			if (!wasBottom) for (let i = 0; i < extra; i++) removed += rows[i].offsetHeight;
+			for (let i = 0; i < extra; i++) this._dispose(rows[i]);
 			if (!wasBottom) scroller.scrollTop = Math.max(0, scroller.scrollTop - removed);
 		}
 		if (wasBottom) {
