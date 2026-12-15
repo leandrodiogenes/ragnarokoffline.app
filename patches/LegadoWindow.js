@@ -12,7 +12,7 @@ import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { POSES, charSource, drawChar, loadChar, makeChar } from './CharSprite.js';
 import { createBoard } from './LegadoTabuleiro.js';
-import { POWERS, createPowerConfig } from './LegadoPoderes.js';
+import { POWERS, powersOf, createPowerConfig } from './LegadoPoderes.js';
 import html from './LegadoWindow.html?raw';
 import css from './LegadoWindow.css?raw';
 
@@ -144,7 +144,7 @@ function totals() {
 }
 /** Cartão: personagem à esquerda; à direita, o que cada rank dá. A cor do rank é a da classe r1 a r5 (D a S). */
 function card(i) {
-	const path = PATHS[i], [level, who] = data.paths[i], rank = rankOf(level), next = data.lv[rank], from = rank ? data.lv[rank - 1] : 0, [powerName, , , what, column, short] = POWERS[i], on = data.pon[i];
+	const path = PATHS[i], [level, who] = data.paths[i], rank = rankOf(level), next = data.lv[rank], from = rank ? data.lv[rank - 1] : 0, effects = powersOf(i), live = effects.filter(e => data.pon[e]);
 	const box = el('div', `lg-card r${rank}${data.mine === i ? ' mine' : ''}${rank || own(i).length ? '' : ' none'}`), left = el('div', 'lg-who'), right = el('div', 'lg-gain'), bar = el('div', 'lg-bar'), fill = el('i');
 	fill.style.width = `${next ? Math.max(0, Math.min(100, (level - from) / (next - from) * 100)) : 100}%`;
 	bar.className = `lg-bar r${Math.min(RANKS.length - 1, rank + 1)}`;
@@ -152,20 +152,35 @@ function card(i) {
 	const gap = next - level, left1 = el('small', 'lg-line', level ? `${who}, nível ${level}` : path[3]);
 	left1.title = path[3];
 	left.append(figure(i), el('b', 'lg-name', path[0]), left1, bar, el('small', 'lg-line', !next ? 'Rank máximo' : !level ? `Rank D no nível ${next}` : `${gap === 1 ? 'Falta 1 nível' : `Faltam ${gap} níveis`} para o ${RANKS[rank + 1]}`));
-	const power = el('p', 'lg-power'), table = el('table'), head = el('tr');
-	power.append(el('b', '', powerName), on ? `: ${what}` : ': desligado no Configurar');
+	const power = el('p', 'lg-power'), table = el('table', effects.length > 1 ? 'multi' : ''), head = el('tr');
+	// Um caminho pode dar vários efeitos (DEC-33): nomes juntos, o que cada um faz, e na tabela um efeito por linha.
+	power.append(el('b', '', effects.map(e => POWERS[e][0]).join(' · ')), live.length ? `: ${live.map(e => POWERS[e][3]).join('; ')}` : ': desligado no Configurar');
 	power.title = power.textContent;
-	head.append(...['Rank', 'Nível', path[4][0].toUpperCase() + path[4].slice(1), column, 'Dust'].map(text => el('th', '', text)));
+	head.append(...['Rank', 'Nível', path[4][0].toUpperCase() + path[4].slice(1), effects.length > 1 ? 'Poder' : POWERS[effects[0]][4], 'Dust'].map(text => el('th', '', text)));
 	table.append(head, ...data.lv.map((need, r) => {
 		const row = el('tr', `r${r + 1} ${r + 1 === rank ? 'now' : r < rank ? 'past' : r === rank ? 'next' : 'far'}`), value = data.bonus[i][r], tag = r + 1 === rank ? 'Atual' : r === rank ? 'Próximo' : '';
 		const badge = el('td');
 		badge.append(el('span', 'lg-rank', RANKS[r + 1]), el('small', '', tag));
-		row.append(badge, ...[need, value ? `+${value}${path[5] || ''}` : '-', on ? short(data.power[i][r]) : '-', `${fmt(data.dust[r])}${r < rank ? ' ✓' : ''}`].map(text => el('td', '', String(text))));
+		// Vários efeitos: valores na ordem dos nomes do topo, numa linha (a altura do cartão não muda); rótulos no tooltip.
+		const gain = el('td'), shown = effects.map(e => [e, data.pon[e] ? data.power[e][r] : 0]);
+		const text = ([e, v]) => v > 0 ? (POWERS[e][5](v) === 'Sim' ? '✓' : POWERS[e][5](v)) : '-';
+		gain.textContent = shown.every(([, v]) => v <= 0) ? '-' : shown.map(text).join(' · ');
+		if (effects.length > 1) gain.title = shown.map(([e, v]) => `${POWERS[e][4]}: ${v > 0 ? POWERS[e][5](v) : '-'}`).join('\n');
+		const cells = [need, value ? `+${value}${path[5] || ''}` : '-'].map(text => el('td', '', String(text)));
+		row.append(badge, ...cells, gain, el('td', '', `${fmt(data.dust[r])}${r < rank ? ' ✓' : ''}`));
 		if (r < rank) row.lastChild.title = data.paths[i][2] > r ? 'Dust já recebido' : 'Dust a receber no botão do topo';
 		return row;
 	}));
 	right.append(power, table);
 	box.append(left, right);
+	if (data.admin) {
+		// GM: caneta discreta no canto abre o Configurar só desta classe.
+		const pen = el('button', 'lg-edit');
+		pen.title = `Configurar os poderes de ${path[0]}`;
+		pen.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 2.3l2.5 2.5-8 8L3 13l.2-2.7z M9.8 3.7l2.5 2.5"/></svg>';
+		pen.addEventListener('click', event => { event.stopPropagation(); config.open(i).catch(error => setMessage(error.message, 'error')); });
+		box.append(pen);
+	}
 	return box;
 }
 /** Primeiro as classes em que você já tem nível, da mais perto do próximo rank para a mais longe. */

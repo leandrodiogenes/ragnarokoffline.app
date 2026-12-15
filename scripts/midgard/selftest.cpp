@@ -926,24 +926,44 @@ void midgard_selftest() {
 	sd->bonus.double_rate = 0;
 	sd->battle_status.patk = sd->base_status.patk = 0;
 	sd->percent_hp_regen.clear();
+	sd->bonus.varcastrate = sd->bonus.perfect_hit_add = sd->bonus.long_attack_atk_rate = sd->bonus.crit_atk_rate = sd->bonus.add_heal2_rate = 0;
+	sd->bonus.unbreakable_equip = 0;
+	sd->bonus.unstripable_equip = 0;
+	sd->special_state.no_walk_delay = sd->special_state.no_knockback = 0;
+	sd->indexed_bonus.subclass[CLASS_BOSS] = 0;
 	midgard::legacy_bonus(*sd);
 	check("poderes: bonus nativos no rank S", sd->indexed_bonus.ignore_def_by_race[RC_ALL] == 15 && sd->reseff.size() == 5 && sd->bonus.delayrate == 15 && sd->bonus.double_rate == 25 && sd->base_status.patk == 8
 		&& sd->percent_hp_regen.size() == 1 && sd->bonus.get_zeny_rate == 25);
+	// DEC-33: caminhos com vários efeitos (Arch Mage, Meister, Biolo, Inquisitor, Windhawk). Só os poderes: o Tabuleiro e os MVPs
+	// também somam em alguns destes campos.
+	sd->bonus.varcastrate = sd->bonus.perfect_hit_add = sd->bonus.long_attack_atk_rate = sd->bonus.crit_atk_rate = sd->bonus.add_heal2_rate = 0;
+	sd->indexed_bonus.subclass[CLASS_BOSS] = 0;
+	{
+		midgard::board_ranks ranks;
+		if (midgard::legacy_ranks(*sd, ranks))
+			midgard::power_bonus(*sd, ranks);
+	}
+	ShowInfo("MGT poderes: cast=%d hit=%d long=%d crit=%d heal=%d boss=%d endure=%d knock=%d\n", sd->bonus.varcastrate, sd->bonus.perfect_hit_add, sd->bonus.long_attack_atk_rate,
+		sd->bonus.crit_atk_rate, sd->bonus.add_heal2_rate, sd->indexed_bonus.subclass[CLASS_BOSS], sd->special_state.no_walk_delay, sd->special_state.no_knockback);
+	check("poderes: pacotes no rank S", sd->bonus.varcastrate == 10 && sd->bonus.perfect_hit_add == 10 && sd->bonus.long_attack_atk_rate == 10 && sd->bonus.crit_atk_rate == 15
+		&& sd->bonus.add_heal2_rate == 15 && sd->indexed_bonus.subclass[CLASS_BOSS] == 10 && sd->special_state.no_walk_delay && sd->special_state.no_knockback);
+	check("poderes: inquebravel e sem strip", (sd->bonus.unbreakable_equip & (EQP_WEAPON | EQP_ARMOR | EQP_HELM | EQP_SHIELD | EQP_GARMENT | EQP_SHOES)) == (EQP_WEAPON | EQP_ARMOR | EQP_HELM | EQP_SHIELD | EQP_GARMENT | EQP_SHOES)
+		&& (sd->bonus.unstripable_equip & (EQP_WEAPON | EQP_ARMOR | EQP_HELM | EQP_SHIELD)) == (EQP_WEAPON | EQP_ARMOR | EQP_HELM | EQP_SHIELD));
 	check("poderes: Discount e Overcharge 10, velocidade 15", midgard::power_skill(sd, MC_DISCOUNT) == 10 && midgard::power_skill(sd, MC_OVERCHARGE) == 10 && midgard::power_speed(*sd) == 15
 		&& pc_modifybuyvalue(sd, 1000) == 760 && pc_modifysellvalue(sd, 1000) == 1240);
 	const std::shared_ptr<s_player_group> group = sd->group;
 	sd->group = player_group_db.find(0);
-	leg("260 pset 4,1,1,2,3,4,5");
+	leg("260 pset 6,1,1,2,3,4,5");
 	check("poderes: configurar exige GM", has("err|") && midgard::power_skill(sd, MC_OVERCHARGE) == 10);
 	sd->group = player_group_db.find(99);
-	leg("261 pset 4,1,1,2,3,4,11");
+	leg("261 pset 6,1,1,2,3,4,11");
 	check("poderes: valor fora do limite recusado", has("err|Use de 0 a 10"));
-	leg("262 pset 4,1,1,2,3,4,5");
+	leg("262 pset 6,1,1,2,3,4,5");
 	check("poderes: valor novo vale na hora", has("ok|1") && midgard::power_skill(sd, MC_OVERCHARGE) == 5 && pc_modifysellvalue(sd, 1000) == 1150);
-	leg("263 pset 4,0,1,2,3,4,5");
+	leg("263 pset 6,0,1,2,3,4,5");
 	check("poderes: desligar um poder", midgard::power_skill(sd, MC_OVERCHARGE) == 0 && pc_modifysellvalue(sd, 1000) == 1000);
 	leg("264 pcfg");
-	check("poderes: painel mostra atual e padrao", has("\"def\":[[3,6,9,12,15]") && has("[1,2,3,4,5]") && has("\"on\":[1,1,1,1,0,1,"));
+	check("poderes: painel mostra atual e padrao", has("\"def\":[[3,6,9,12,15]") && has("[1,2,3,4,5]") && has("\"on\":[1,1,1,1,1,1,0,1,") && has("\"path\":[0,1,2,2,2,3,4,4,5,5,6,7,7,7,7,8,8,8,9,"));
 	sd->group = group;
 	check("poderes: morte sem agressor nao gasta a Segunda chance", !midgard::power_second_chance(*sd, nullptr) && !midgard::power_second_chance(*sd, sd));
 	// ---- Compêndio (DEC-24): anota sem aplicar

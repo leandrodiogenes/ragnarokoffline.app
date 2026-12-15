@@ -1,9 +1,13 @@
-// Midgard -- Poderes do Legado (DEC-26): cada caminho com rank dá um poder a todos os personagens da conta. Nada fica gravado no personagem:
-// o servidor calcula pelo rank e pela tabela de valores, então mudar um número vale para todos na hora.
-//   @legui <req> pcfg  (GM) -> ok|{"now":[[D a S]],"def":[[D a S]],"on":[0|1],"low":[mínimo],"high":[máximo]}   caminhos na ordem do PATHS (legacy.cpp)
-//   @legui <req> pset <caminho>,<ligado>,<D>,<C>,<B>,<A>,<S>  (GM) -> ok|1
-// O "list" do Legado traz "power":[[D a S]] e "pon":[ligado]. Segunda chance usada: "@@event legado chance <minutos até a próxima>".
-// Módulo 'legacy'. Chaves: pw<caminho>_<1 a 5> e pwon_<caminho>.
+// Midgard -- Poderes do Legado (DEC-26, DEC-33): cada caminho com rank dá um ou mais efeitos a todos os personagens da conta. Nada fica
+// gravado no personagem: o servidor calcula pelo rank e pela tabela de valores, então mudar um número vale para todos na hora.
+// Os efeitos vêm agrupados por caminho (DEFAULTS em powers.cpp); "path"/"ppath" dizem o caminho de cada um. Efeito liga/desliga
+// (inquebrável, sem strip, sem pancada, sem empurrão) usa 1 = ligado naquele rank.
+//   @legui <req> pcfg  (GM) -> ok|{"now":[[D a S]],"def":[[D a S]],"on":[0|1],"low":[mínimo],"high":[máximo],"path":[caminho]}
+//   @legui <req> pset <efeito>,<ligado>,<D>,<C>,<B>,<A>,<S>  (GM) -> ok|1
+// O "list" do Legado traz "power":[[D a S]], "pon":[ligado] e "ppath":[caminho], por efeito. Segunda chance usada:
+// "@@event legado chance <minutos até a próxima>".
+// Módulo 'legacy'. Chaves: pw<chave>_<1 a 5> e pwon_<chave>, com a chave de cada efeito (DEFAULTS). As antigas pw2_*, pw7_* e
+// pw8_* (SP natural com o dobro, HP natural, alcance) ficaram sem uso.
 
 #ifndef MIDGARD_POWERS_HPP
 #define MIDGARD_POWERS_HPP

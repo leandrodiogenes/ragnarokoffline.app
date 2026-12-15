@@ -172,7 +172,7 @@ function drawBonus() {
 		if (!groups.has(group)) groups.set(group, []);
 		groups.get(group).push([typeof label === 'function' ? label(r.sub) : label, el('b', 'cp-have', value(r.total)), [...r.from].map(([source, n]) => `${SOURCES[source] || source} ${value(n)}`).join(', ')]);
 	}
-	if (powers.length) groups.set(SOURCES.power, powers.map(([i, value]) => [POWERS[i][0], el('span', 'cp-have', POWERS[i][1](value)), PATHS[i][0]]));
+	if (powers.length) groups.set(SOURCES.power, powers.map(([i, value]) => [POWERS[i][0], el('span', 'cp-have', POWERS[i][1](value)), PATHS[POWERS[i][6]][0]]));
 	return [...[...groups].flatMap(([name, list]) => [el('h4', '', name), grid(list)]), el('p', '', 'Só os bônus do Midgard neste personagem. Equipamentos, cartas, afixos e álbum de cartas não entram nesta conta.')];
 }
 function drawNext() {
