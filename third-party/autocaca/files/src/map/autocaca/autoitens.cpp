@@ -24,6 +24,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -186,13 +187,6 @@ std::string core_of(const item& it) {
 	return c;
 }
 
-bool sig_sellable(map_session_data* sd, int32 i) {
-	const item& it = inv(sd, i);
-	if (it.equip || it.bound || it.expire_time || it.attribute || it.favorite)
-		return false;
-	return ms_int(sd, 0, "autosell.lslot." + std::to_string(i)) == 0;
-}
-
 // ---------------------------------------------------------------- operacoes
 
 void op_list(map_session_data* sd, const std::string& req) {
@@ -300,31 +294,37 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 	static const int32 OC[11] = { 0, 7, 9, 11, 13, 15, 17, 19, 21, 23, 24 };
 	const int32 oc = OC[std::clamp<int32>(std::max<int32>(pc_checkskill(sd, MC_OVERCHARGE), midgard::power_skill(sd, MC_OVERCHARGE)), 0, 10)];
 
+	// #467: uma passada pela mochila por tick (slots agrupados por item, em ordem) e as travas de slot lidas uma vez.
+	// Antes: os 600 slots por regra, de novo a cada pilha vendida, e uma consulta ao mod store por slot casado.
+	std::unordered_map<int32, std::vector<int32>> slots_of;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i)
+		if (inv(sd, i).nameid != 0)
+			slots_of[static_cast<int32>(inv(sd, i).nameid)].push_back(i);
+	std::set<int32> locked_slots;
+	for (const std::string& k : ms_keys(sd, 0, "autosell.lslot"))
+		if (ms_int(sd, 0, "autosell.lslot." + k) != 0)
+			locked_slots.insert(atoi(k.c_str()));
+	const auto slot_free = [&](int32 i) {
+		const item& it = inv(sd, i);
+		return !it.equip && !it.bound && !it.expire_time && !it.attribute && !it.favorite && !locked_slots.count(i);
+	};
+	static const std::vector<int32> no_slots;
+	const auto slots = [&](int32 id) -> const std::vector<int32>& { const auto f = slots_of.find(id); return f != slots_of.end() ? f->second : no_slots; };
+
 	// Copias cobertas por regra de assinatura (ativa ou pausada): a regra por ID nao mexe nelas.
 	std::set<int32> covered;
-	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
-		const item& it = inv(sd, i);
-		if (it.nameid == 0)
-			continue;
-		std::string core;
-		for (const SRule& r : srules) {
-			if (static_cast<int32>(it.nameid) != r.id)
-				continue;
-			if (core.empty())
-				core = core_of(it);
-			if (core == r.core) {
+	for (const SRule& r : srules)
+		for (const int32 i : slots(r.id))
+			if (!covered.count(i) && core_of(inv(sd, i)) == r.core)
 				covered.insert(i);
-				break;
-			}
-		}
-	}
 
 	auto sell_from = [&](int32 id, int32 trig, int32 keep, auto match) {
 		std::shared_ptr<item_data> data = item_of(id);
 		if (data == nullptr || protected_type(data.get()))
 			return;
+		const std::vector<int32>& mine = slots(id);
 		int32 have = 0;
-		for (int32 i = 0; i < MAX_INVENTORY; ++i)
+		for (const int32 i : mine)
 			if (static_cast<int32>(inv(sd, i).nameid) == id && match(i))
 				have += inv(sd, i).amount;
 		if (have <= trig || have <= keep)
@@ -338,13 +338,14 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 		const int64 unit = discard ? 0 : static_cast<int64>(data->value_sell) * (100 + oc) / 100;
 		if (!discard && unit <= 0)
 			return;
+		size_t at = mine.size();   // do último slot para o primeiro, como antes
 		while (left > 0) {
 			int32 slot = -1;
-			for (int32 i = MAX_INVENTORY - 1; i >= 0; --i)
-				if (static_cast<int32>(inv(sd, i).nameid) == id && match(i)) {
+			while (at > 0 && slot < 0) {
+				const int32 i = mine[--at];
+				if (static_cast<int32>(inv(sd, i).nameid) == id && match(i))
 					slot = i;
-					break;
-				}
+			}
 			if (slot < 0)
 				break;
 			int32 amount = std::min(left, static_cast<int32>(inv(sd, slot).amount));
@@ -368,14 +369,14 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 		if (!r.on)
 			continue;
 		sell_from(r.id, r.trig, r.keep, [&](int32 i) {
-			return sig_sellable(sd, i) && core_of(inv(sd, i)) == r.core && !midgard::guarded(sd, inv(sd, i), midgard::GUARD_SELL);
+			return slot_free(i) && core_of(inv(sd, i)) == r.core && !midgard::guarded(sd, inv(sd, i), midgard::GUARD_SELL);
 		});
 	}
 	for (const Rule& r : rules) {
 		if (ms_int(sd, 0, "autosell.lock." + std::to_string(r.id)) != 0)
 			continue;  // travado na mochila: nunca vende nem descarta
 		sell_from(r.id, r.trig, r.keep, [&](int32 i) {
-			return safe_slot(inv(sd, i)) && !covered.count(i) && ms_int(sd, 0, "autosell.lslot." + std::to_string(i)) == 0
+			return safe_slot(inv(sd, i)) && !covered.count(i) && !locked_slots.count(i)
 				&& !midgard::guarded(sd, inv(sd, i), midgard::GUARD_SELL);  // passou pela Kafra, afixo protegido (#284, #285)
 		});
 	}
@@ -1019,17 +1020,25 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 		reply(sd, req, out);
 	} else if (op == "inventory") {
 		// id:quantidade:tipo (somado por item; equipados fora)
+		// #676: uma passada (antes, std::find por slot e inv_have, outra volta nos 600, por item diferente). Mesma ordem.
 		std::string out = "ok|";
 		std::vector<int32> ids;
+		std::unordered_map<int32, std::pair<int32, int32>> tot;   // id -> quantidade, tipo
 		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
 			const item& it = inv(sd, i);
-			if (it.nameid == 0 || it.equip || std::find(ids.begin(), ids.end(), static_cast<int32>(it.nameid)) != ids.end())
+			if (it.nameid == 0 || it.equip)
 				continue;
-			ids.push_back(static_cast<int32>(it.nameid));
-			const item_data* d = sd->inventory_data[i];
-			out += std::to_string(it.nameid) + ":" + std::to_string(inv_have(sd, static_cast<int32>(it.nameid))) + ":"
-				+ std::to_string(d ? static_cast<int32>(d->type) : 0) + ",";
+			const int32 id = static_cast<int32>(it.nameid);
+			auto [e, fresh] = tot.try_emplace(id, 0, 0);
+			if (fresh) {
+				ids.push_back(id);
+				const item_data* d = sd->inventory_data[i];
+				e->second.second = d ? static_cast<int32>(d->type) : 0;
+			}
+			e->second.first += it.amount;
 		}
+		for (const int32 id : ids)
+			out += std::to_string(id) + ":" + std::to_string(tot[id].first) + ":" + std::to_string(tot[id].second) + ",";
 		reply(sd, req, out);
 	} else if (op == "storage") {
 		// storage [pagina] -> ok|usados|maximo|id:quantidade:tipo,... (somado por item). Sem a Kafra (#378): a principal e a
@@ -1040,13 +1049,15 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 			g_mod = MOD;
 			return 0;
 		}
+		// #676: índice por item (antes find_if no vetor a cada slot: página de até 5.000 slots com muitos itens diferentes).
 		std::vector<std::pair<int32, int32>> sum;
+		std::unordered_map<int32, size_t> where;
 		auto add = [&](int32 id, int32 n) {
-			auto f = std::find_if(sum.begin(), sum.end(), [&](const std::pair<int32, int32>& x) { return x.first == id; });
-			if (f == sum.end())
+			const auto [f, fresh] = where.try_emplace(id, sum.size());
+			if (fresh)
 				sum.emplace_back(id, n);
 			else
-				f->second += n;
+				sum[f->second].second += n;
 		};
 		int32 used = 0, max = 0;
 		if (s_storage* stor = page_storage(sd, static_cast<int32>(page))) {

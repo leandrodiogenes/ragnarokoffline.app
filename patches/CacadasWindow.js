@@ -23,9 +23,6 @@ import Preferences from 'Core/Preferences.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import Renderer from 'Renderer/Renderer.js';
-import Entity from 'Renderer/Entity/Entity.js';
-import SpriteRenderer from 'Renderer/SpriteRenderer.js';
-import Camera from 'Renderer/Camera.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import DropChance from 'UI/Components/DropChance/DropChance.js';
@@ -62,7 +59,6 @@ let state = { day: 0, qrate: 100, maxAct: 3, left: 0, done: 0, board: [], active
 let selected = { tab: 'board', index: -1 };
 const selectedBoard = new Set();
 let spriteMob = 0;         // monstro mostrado no detalhe (0 = nenhum)
-let sprite = new Entity();
 let statusSeq = 0;
 let leftAt = 0;            // Date.now() da última resposta (contagem regressiva)
 let clock = null;
@@ -896,13 +892,17 @@ function rewardChip(label, value) {
 // ---------------------------------------------------------------------------
 // Sprite (como a BountyWindow/Stylist: desenha virado para a janela)
 // ---------------------------------------------------------------------------
+// #711: sprite do detalhe e miniaturas pelo MobSprite (o do Favoritos/Atlas): mais barato que o Entity (buffer 200x200 +
+// redução) e ajusta o monstro ao quadro. Continuam animando a 20 quadros/s com a janela aberta (spriteDue).
+let spriteData = null;    // { mob, box } do monstro do detalhe
 function setSprite(id) {
 	spriteMob = id || 0;
+	spriteData = null;
 	const canvas = $('.cw-sprite');
 	canvas?.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
 	if (!spriteMob) return;
-	sprite = new Entity();
-	sprite.set({ GID: `cacadas_${spriteMob}`, objecttype: Entity.TYPE_MOB, job: spriteMob, action: 0, direction: 0, hideShadow: true });
+	const want = spriteMob;
+	loadMob(want).then(mob => { if (mob && spriteMob === want) spriteData = { mob, box: bounds(mob, 0) }; }).catch(() => {});
 }
 /** Monstro que o detalhe mostra ao abrir: o MVP (se for o chefe), senão o 1º alvo. */
 function defaultSprite(h) {
@@ -911,61 +911,37 @@ function defaultSprite(h) {
 	return h.type !== 2 ? h.objectives[0].id : 0;
 }
 
-// Miniaturas animadas (cartões de caçada de MVP): cada uma tem uma Entity; o
-// desenho vai num canvas maior e é reduzido para o cartão (MVPs são grandes).
-let thumbs = [];          // [{ canvas, entity }]
+// Miniaturas animadas (cartões de caçada de MVP): MobSprite direto no canvas do cartão (#711).
+let thumbs = [];          // [{ canvas, mob, box }]
 // #470: sprites de cartão, rastreador e detalhe a no máximo ~20 quadros por segundo. Eram desenhados a cada quadro do
 // jogo (120 por segundo num monitor de 120 Hz) para uma animação que troca de quadro a cada 50-200 ms.
 const SPRITE_MS = 50;
 const spriteDue = (() => { const last = new Map(); return key => { const now = performance.now(); if (now - (last.get(key) || 0) < SPRITE_MS) return false; last.set(key, now); return true; }; })();
-let thumbSeq = 0;
-const thumbBuf = document.createElement('canvas');
-thumbBuf.width = 200;
-thumbBuf.height = 200;
 function mvpThumb(mob) {
 	const canvas = el('canvas', 'cw-card-map cw-thumb');
 	canvas.dataset.mob = mob;   // tooltip de monstro (#371)
 	canvas.width = 104;   // 2x o tamanho na tela (52px), mais nítido
 	canvas.height = 104;
-	const entity = new Entity();
-	entity.set({ GID: `cacadas_t${++thumbSeq}`, objecttype: Entity.TYPE_MOB, job: mob, action: 0, direction: 0, hideShadow: true });
-	thumbs.push({ canvas, entity });
+	const t = { canvas, mob: null, box: null };
+	thumbs.push(t);
+	loadMob(mob).then(data => { if (data) { t.mob = data; t.box = bounds(data, 0); } }).catch(() => {});
 	canvas.title = mobName(mob);
 	return canvas;
 }
 function renderThumbs() {
 	if (!thumbs.length) return;
 	thumbs = thumbs.filter(t => t.canvas.isConnected);
-	const bctx = thumbBuf.getContext('2d');
-	const cameraDirection = Camera.direction;
-	Camera.direction = 0;
-	try {
-		for (const t of thumbs) {
-			bctx.clearRect(0, 0, thumbBuf.width, thumbBuf.height);
-			SpriteRenderer.bind2DContext(bctx, thumbBuf.width / 2, thumbBuf.height - 8);
-			t.entity.renderEntity(bctx);
-			const ctx = t.canvas.getContext('2d');
-			ctx.clearRect(0, 0, t.canvas.width, t.canvas.height);
-			ctx.drawImage(thumbBuf, 0, 0, thumbBuf.width, thumbBuf.height, 0, 0, t.canvas.width, t.canvas.height);
-		}
-	} finally { Camera.direction = cameraDirection; }
+	const now = Date.now();
+	for (const t of thumbs) if (t.mob) drawMob(t.canvas, t.mob, { box: t.box, time: now });
 }
 
 function renderSprite() {
 	if (!CacadasWindow.__active || !spriteDue('cw')) return;
 	renderThumbs();
 	if (tab === 'mvp') animateBossSprites();
-	if (!spriteMob) return;
+	if (!spriteMob || !spriteData) return;
 	const canvas = $('.cw-sprite');
-	if (!canvas) return;
-	const ctx = canvas.getContext('2d');
-	ctx.clearRect(0, 0, canvas.width, canvas.height);
-	const cameraDirection = Camera.direction;
-	Camera.direction = 0;
-	try {
-		SpriteRenderer.bind2DContext(ctx, canvas.width / 2, canvas.height - 10);
-		sprite.renderEntity(ctx);
-	} finally { Camera.direction = cameraDirection; }
+	if (canvas) drawMob(canvas, spriteData.mob, { box: spriteData.box, time: Date.now() });
 }
 
 // ---------------------------------------------------------------------------

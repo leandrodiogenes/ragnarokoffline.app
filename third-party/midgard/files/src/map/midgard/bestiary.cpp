@@ -447,6 +447,23 @@ static bool counted_spawn(const mob_data& md) {
 	return natural_spawn(md) || (md.npc_event[0] != '\0' && md.master_id == 0 && md.get_bosstype() == BOSSTYPE_MVP && std::strncmp(md.npc_event, "cacadas_", 8) != 0);
 }
 
+/// #473: só mvp_end apagava a luta, e ele só roda quando o MVP morre. MVP que some sem morrer (instância destruída, arena
+/// da Bossnia limpa, despawn) deixava a entrada para sempre. No máximo uma vez por minuto: sai a luta cujo MVP não existe
+/// mais (ou é outro monstro no mesmo id) e a parada há mais de 30 min (se voltarem a bater, a luta recomeça do zero).
+static void prune_fights(t_tick now) {
+	static t_tick last = 0;
+	if (last != 0 && DIFF_TICK(now, last) < 60000)
+		return;
+	last = now;
+	for (auto it = g_fights.begin(); it != g_fights.end();) {
+		const mob_data* md = map_id2md(it->first);
+		if (md == nullptr || md->mob_id != it->second.mob_id || DIFF_TICK(now, it->second.last) > 30 * 60 * 1000)
+			it = g_fights.erase(it);
+		else
+			++it;
+	}
+}
+
 /// Dano num MVP: começa ou continua a luta. `damage` já saiu do HP.
 void mvp_hit(const mob_data& md, block_list* src, int64 damage) {
 	if (damage <= 0 || src == nullptr || src->id == md.id || !counted_spawn(md) || !active())
@@ -458,6 +475,7 @@ void mvp_hit(const mob_data& md, block_list* src, int64 damage) {
 	if (sd == nullptr)
 		return;
 	const t_tick now = gettick();
+	prune_fights(now);
 	s_fight& f = g_fights[md.id];
 	if (f.start == 0 || f.mob_id != md.mob_id || (DIFF_TICK(now, f.last) > FIGHT_GAP && static_cast<int64>(md.status.hp) + damage >= static_cast<int64>(md.status.max_hp) / 100 * 99)) {
 		f = {};
@@ -471,9 +489,11 @@ void mvp_hit(const mob_data& md, block_list* src, int64 damage) {
 
 /// Personagem do jogador caiu: as lutas em andamento no mapa perdem a estrela "Sem cair".
 void mvp_player_dead(const map_session_data& sd) {
-	if (!population_engine_is_population_pc(sd.id))
+	if (!population_engine_is_population_pc(sd.id)) {
+		prune_fights(gettick());
 		for (auto& [id, f] : g_fights)
 			f.died = f.died || (f.m == sd.m && DIFF_TICK(gettick(), f.last) <= FIGHT_GAP);
+	}
 }
 
 /// Fim da luta, com qualquer desfecho. Grava estrelas e recorde de quem levou o abate.

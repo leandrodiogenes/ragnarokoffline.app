@@ -185,9 +185,16 @@ function setEnabled(on) {
 }
 let loadedState = false;
 
-/** Chamado pelo ciclo de 8 s da janela: guarda/repõe e devolve o texto para o chat (ou ''). */
-export async function storeTick() {
+// #471: desligado, o ciclo de 8 s não pergunta ao servidor (era um comando de chat + atcommand a cada 8 s, para sempre).
+// Confere de novo a cada OFF_CHECK (ligado por @comando ou em outro lugar), ao trocar de personagem e ao ligar na janela.
+const OFF_CHECK = 60000;
+let offCheckedAt = 0, tickWho = null;
+/** Chamado pelo ciclo de 8 s da janela: guarda/repõe e devolve o texto para o chat (ou ''). `who`: personagem atual. */
+export async function storeTick(who = null) {
 	if (!getAsk()) return '';
+	if (who !== tickWho) { tickWho = who; offCheckedAt = 0; }
+	if (loadedState && !enabled && Date.now() - offCheckedAt < OFF_CHECK) return '';
+	offCheckedAt = Date.now();
 	await syncPages().catch(() => {});
 	const p = (await request('tick')).split('|');
 	const was = enabled;
@@ -767,7 +774,7 @@ export function mountStorePane(container, askGetter, stateListener) {
 		if (p[2] === 'desligado') setEnabled(false);
 		status(p[2] ? `Não executou: ${p[2]}.` : (s || r ? `Guardou ${fmt(s)}, repôs ${fmt(r)}.` : 'Nada para guardar ou repor agora.'), p[2] ? 'error' : 'ok');
 	}));
-	$('.st-enabled').addEventListener('change', e => act(() => request(`enabled ${e.target.checked ? 1 : 0}`), e.target.checked ? 'Guardar e repor ligado.' : 'Guardar e repor desligado.'));
+	$('.st-enabled').addEventListener('change', e => { setEnabled(e.target.checked); act(() => request(`enabled ${e.target.checked ? 1 : 0}`), e.target.checked ? 'Guardar e repor ligado.' : 'Guardar e repor desligado.'); });
 	$('.st-kafra').addEventListener('change', e => act(() => request(`kafra ${e.target.checked ? 1 : 0}`), e.target.checked ? 'Só perto de uma Kafra.' : 'De qualquer lugar.'));
 	let typingTimer = 0;
 	$('.st-search').addEventListener('input', () => { clearTimeout(typingTimer); typingTimer = setTimeout(draw, 200); });

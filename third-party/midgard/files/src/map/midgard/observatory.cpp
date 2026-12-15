@@ -58,8 +58,14 @@ int32 g_kill_ignore = 0;
 uint32 g_transfer_char = 0;
 const char* g_zeny_source = nullptr;
 
+// #472: add() roda em cada abate, EXP, item, zeny e morte; a hora formatada só muda uma vez por hora.
 std::string current_hour() {
+	static int64 g_hour_of = -1;
+	static std::string g_hour_text;
 	std::time_t t = std::time(nullptr);
+	if (static_cast<int64>(t / 3600) == g_hour_of)
+		return g_hour_text;
+	g_hour_of = static_cast<int64>(t / 3600);
 	std::tm tm{};
 #ifdef _WIN32
 	gmtime_s(&tm, &t);
@@ -68,7 +74,8 @@ std::string current_hour() {
 #endif
 	char buf[24];
 	std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:00:00", &tm);
-	return buf;
+	g_hour_text = buf;
+	return g_hour_text;
 }
 
 /// Só ASCII visível, sem aspas nem barra: o texto vai direto para o SQL.
@@ -97,9 +104,22 @@ void add_row(key_t_ key, int64 qty, int64 amount) {
 		it->second.out -= amount;
 }
 
+/// Nome do mapa já limpo, por mapa (#472: era refeito a cada evento).
+const std::string& map_clean(int16 m) {
+	static std::vector<std::string> names;
+	static const std::string none;
+	if (m < 0)
+		return none;
+	if (static_cast<size_t>(m) >= names.size())
+		names.resize(static_cast<size_t>(m) + 1);
+	if (names[m].empty())
+		names[m] = clean(map_mapid2mapname(m), 16);
+	return names[m];
+}
+
 void add(const map_session_data& sd, const char* metric, const char* kind, const std::string& detail, int64 qty, int64 amount) {
 	add_row(key_t_{ current_hour(), sd.status.account_id, sd.status.char_id, metric, kind, detail,
-		clean(map_mapid2mapname(sd.m), 16), autocaca_is_hunting(sd.status.char_id) }, qty, amount);
+		map_clean(sd.m), autocaca_is_hunting(sd.status.char_id) }, qty, amount);
 }
 
 bool counts(const map_session_data& sd) {

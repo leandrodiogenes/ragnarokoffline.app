@@ -36,7 +36,7 @@ async function tick() {
 	if (!ask || ticking || !Session.Entity) return;
 	ticking = true;
 	try {
-		const text = await storeTick();
+		const text = await storeTick(Session.Character?.GID ?? null);
 		if (text) ChatBox.addText(text, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
 	} catch (e) {
 		// automático: troca de mapa/warp perde pedidos; tenta de novo no próximo ciclo
