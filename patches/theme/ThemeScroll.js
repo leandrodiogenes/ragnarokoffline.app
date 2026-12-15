@@ -19,6 +19,8 @@ import UIScale from 'UI/UIScale.js';
 
 const TICK = 400;            // acompanha conteúdo que cresce, janela redimensionada, aba trocada
 const SCAN_GAP = 250;        // no máximo uma varredura por janela a cada 250 ms
+const FULL_GAP = 10000;      // janela inteira de novo (ao passar o mouse) no máximo a cada 10 s (#674)
+const MAX_DIRTY = 200;       // mudança maior que isso: percorre a janela inteira de uma vez
 const watched = new Set();   // estados por container
 
 function scaleOf(el) {
@@ -140,22 +142,59 @@ function place(st, b) {
 	thumb.style.top = `${max > 0 ? Math.round((h - th) * el.scrollTop / max) : 0}px`;
 }
 
-function scan(st) {
-	st.lastScan = Date.now();
-	st.pending = 0;
+/** Lista que pode rolar pelo estilo (overflow-y auto/scroll), sem medir nada: só estilo, nunca layout. */
+function rollsByStyle(el) {
+	if (el.classList.contains('ts-bar') || el.hasAttribute('data-no-theme-scroll')) return false;
+	const oy = getComputedStyle(el).overflowY;
+	return oy === 'auto' || oy === 'scroll';
+}
+
+/** Junta em st.cands as listas que podem rolar dentro de `from` (ele incluído). */
+function collect(st, from) {
 	// Não desce em content-visibility auto/hidden (#703): ler estilo ou medida lá dentro força o navegador a montar o
 	// trecho pulado, um por elemento (Álbum com 1.548 cartas: 12 s parado). O próprio elemento ainda é conferido.
-	const stack = [...st.root.children].reverse();
+	const stack = [from];
 	while (stack.length) {
 		const el = stack.pop();
 		if (el.classList.contains('ts-layer')) continue;
-		if (!st.bars.has(el) && isScroller(el) && gutterOf(el) > 0) {
-			el.classList.add('ts-on');
-			st.bars.set(el, makeBar(st, el));
-		}
-		const cv = getComputedStyle(el).contentVisibility;
-		if (cv === 'auto' || cv === 'hidden') continue;
+		const cs = getComputedStyle(el);
+		if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && rollsByStyle(el)) st.cands.add(el);
+		if (cs.contentVisibility === 'auto' || cs.contentVisibility === 'hidden') continue;
 		for (let c = el.lastElementChild; c; c = c.previousElementSibling) stack.push(c);
+	}
+}
+
+/**
+ * Varredura (#674): só o trecho que mudou (nós acrescentados, elemento com classe/estilo/hidden novo) procura listas
+ * novas; as já conhecidas (st.cands) são conferidas a cada vez, porque crescem sem mudar de estilo. A janela inteira só
+ * é percorrida ao ligar, quando a mudança é grande e, no máximo a cada FULL_GAP, ao passar o mouse (pega troca de
+ * estilo vinda de fora da janela, como o tema).
+ */
+function scan(st) {
+	st.lastScan = Date.now();
+	st.pending = 0;
+	// fora da página o estilo vem vazio: a varredura completa espera a janela entrar (tick marca de novo ao abrir)
+	if (!st.root.isConnected) { st.full = true; st.dirty.clear(); return; }
+	const dirty = st.dirty;
+	st.dirty = new Set();
+	if (st.full || dirty.size > MAX_DIRTY) {
+		st.full = false;
+		st.lastFull = st.lastScan;
+		for (const c of [...st.root.children]) collect(st, c);
+	} else {
+		for (const el of dirty) {
+			if (!el.isConnected || !st.root.contains(el)) continue;
+			// já coberto por um ancestral que também mudou
+			let up = el.parentElement, covered = false;
+			while (up && up !== st.root && !covered) { covered = dirty.has(up); up = up.parentElement; }
+			if (!covered) collect(st, el);
+		}
+	}
+	for (const el of [...st.cands]) {
+		if (!el.isConnected || !st.root.contains(el) || !rollsByStyle(el)) { st.cands.delete(el); continue; }
+		if (st.bars.has(el) || !isScroller(el) || gutterOf(el) <= 0) continue;
+		el.classList.add('ts-on');
+		st.bars.set(el, makeBar(st, el));
 	}
 	for (const b of [...st.bars.values()]) place(st, b);
 }
@@ -168,24 +207,47 @@ function queue(st) {
 
 function tick() {
 	for (const st of [...watched]) {
-		if (!st.root.isConnected) continue;
+		// janela que acabou de abrir (ou voltar): a varredura completa (#674)
+		const on = st.root.isConnected;
+		if (on && !st.wasOn) { st.full = true; queue(st); }
+		st.wasOn = on;
+		if (!st.bars.size || !on) continue;
 		for (const b of [...st.bars.values()]) place(st, b);
 	}
 }
+
+const noTsOn = v => String(v || '').split(/\s+/).filter(c => c && c !== 'ts-on').join(' ');
 
 const ThemeScroll = {
 	/** Liga a barra do tema nas listas dentro de `root` (o container da janela, dentro do shadow root). */
 	watch(root) {
 		if (!root || root._themeScroll) return;
-		const st = { root, shadow: root.getRootNode(), bars: new Map(), layer: null, pending: 0, lastScan: 0 };
+		const st = { root, shadow: root.getRootNode(), bars: new Map(), cands: new Set(), dirty: new Set(), full: true, layer: null, pending: 0, lastScan: 0, lastFull: 0 };
 		root._themeScroll = st;
 		watched.add(st);
 		new MutationObserver(muts => {
-			if (muts.every(m => m.target.closest?.('.ts-layer') || [...m.addedNodes].every(n => n.classList?.contains('ts-layer')))) return;
-			queue(st);
-		}).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+			let any = false;
+			for (const m of muts) {
+				if (m.target.closest?.('.ts-layer')) continue;
+				if (m.type === 'childList') {
+					// nó acrescentado pode ser (ou conter) lista nova; o que sai é podado na conferência
+					for (const n of m.addedNodes) if (n.nodeType === 1 && !n.classList.contains('ts-layer')) st.dirty.add(n);
+					any = true;   // conteúdo mudou: as listas conhecidas podem ter passado a rolar
+				} else if (m.attributeName === 'class' && noTsOn(m.oldValue) === noTsOn(m.target.getAttribute('class'))) {
+					continue;     // só o nosso ts-on
+				} else {
+					st.dirty.add(m.target);
+					any = true;
+				}
+			}
+			if (any) queue(st);
+		}).observe(root, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style', 'hidden'] });
 		root.addEventListener('scroll', e => { const b = st.bars.get(e.target); if (b) place(st, b); }, true);
-		root.addEventListener('pointerover', () => { if (Date.now() - st.lastScan > 1000) queue(st); });
+		root.addEventListener('pointerover', () => {
+			const now = Date.now();
+			if (now - st.lastFull > FULL_GAP) st.full = true;
+			if (st.full || now - st.lastScan > 1000) queue(st);
+		});
 		queue(st);
 		if (watched.size === 1) setInterval(tick, TICK);
 	}
