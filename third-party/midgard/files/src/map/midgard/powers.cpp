@@ -32,7 +32,7 @@ constexpr int32 ADMIN = 99, RANKS = 5;
 /// Efeitos, agrupados por caminho (ordem do PATHS em legacy.cpp) e, dentro do caminho, na ordem em que a janela mostra.
 /// Um caminho pode ter vários efeitos (DEC-33). O índice só vale para o protocolo; o que fica gravado é a chave de cada efeito.
 enum e_power : int32 {
-	PIERCE, RESIST, CAST, MATK, SP_REGEN, SP_COST, OVERCHARGE, UNBREAKABLE, DISCOUNT, UNSTRIPABLE, HP_TICK, HEAL_IN, BOSS_GUARD, ENDURE,
+	PIERCE, RESIST, CAST, MATK, SP_REGEN, SP_COST, FIX_CAST, OVERCHARGE, UNBREAKABLE, DISCOUNT, UNSTRIPABLE, HP_TICK, HEAL_IN, BOSS_GUARD, ENDURE,
 	NO_KNOCKBACK, PERFECT_HIT, LONG_ATK, CRIT_ATK, DELAY, DOUBLE, ZENY, SPEED, SP_KILL, DODGE, PATK, CHANCE, POTION, POWERS
 };
 constexpr struct {
@@ -45,6 +45,7 @@ constexpr struct {
 	{ "am_matk", 2, { 1, 2, 3, 4, 5 }, 0, 50 },      // Arch Mage: % de MATK (multiplica com o S.MATK do Night Watch)
 	{ "2b", 2, { 10, 20, 30, 40, 50 }, 0, 1000 },    // Arch Mage: % de SP natural (chave nova: o "2" antigo valia o dobro)
 	{ "3", 3, { 2, 4, 6, 8, 10 }, 0, 50 },           // Elemental Master: % de SP a menos por skill
+	{ "em_fixcast", 3, { 3, 6, 9, 12, 15 }, 0, 50 }, // Elemental Master: % de conjuração fixa a menos (como nos itens, vale o maior)
 	{ "4", 4, { 2, 4, 6, 8, 10 }, 0, 10 },           // Meister: nível de Overcharge
 	{ "me_unbreak", 4, { 0, 0, 1, 1, 1 }, 0, 1 },    // Meister: equipamento inquebrável (1 = ligado neste rank)
 	{ "5", 5, { 2, 4, 6, 8, 10 }, 0, 10 },           // Biolo: nível de Discount
@@ -185,6 +186,7 @@ void power_bonus(map_session_data& sd, const board_ranks& ranks) {
 			case MATK:     pc_bonus(&sd, SP_MATK_RATE, v); break;
 			case SP_REGEN: pc_bonus(&sd, SP_SP_RECOV_RATE, v); break;
 			case SP_COST:  pc_bonus(&sd, SP_SPRATE, -v); break;
+			case FIX_CAST: pc_bonus(&sd, SP_FIXCASTRATE, -v); break;  // o rAthena guarda só a maior redução
 			case UNBREAKABLE:
 				for (const int32 type : { SP_UNBREAKABLE_WEAPON, SP_UNBREAKABLE_ARMOR, SP_UNBREAKABLE_HELM, SP_UNBREAKABLE_SHIELD, SP_UNBREAKABLE_GARMENT, SP_UNBREAKABLE_SHOES })
 					pc_bonus(&sd, type, 1);

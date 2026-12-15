@@ -14,6 +14,7 @@ export const POWERS = [
 	['Poder arcano', v => `MATK +${v}%`, '% de MATK', 'aumenta o MATK', 'MATK', v => `+${v}%`, 2],
 	['Mente desperta', v => `SP natural +${v}%`, '% de SP natural', 'o SP volta mais rápido sozinho', 'SP natural', v => `+${v}%`, 2],
 	['Fluxo arcano', v => `Skills gastam ${v}% menos SP`, '% de SP a menos', 'as skills gastam menos SP', 'Custo de SP', v => `-${v}%`, 3],
+	['Fluxo constante', v => `Conjuração fixa -${v}%`, '% de conjuração fixa a menos (não soma com itens: vale o maior)', 'diminui a conjuração fixa', 'Conjuração fixa', v => `-${v}%`, 3],
 	['Overcharge', v => `Overcharge ${v}: vende a NPC por +${trade(v)}%`, 'nível da skill', 'vende mais caro para os NPCs', 'Venda', v => `+${trade(v)}%`, 4],
 	['Mãos de mestre', v => v ? 'Equipamento não quebra' : '', '1 = ligado neste rank', 'o equipamento não quebra', 'Inquebrável', yes, 4],
 	['Discount', v => `Discount ${v}: compra de NPC por -${trade(v)}%`, 'nível da skill', 'compra mais barato dos NPCs', 'Compra', v => `-${trade(v)}%`, 5],
