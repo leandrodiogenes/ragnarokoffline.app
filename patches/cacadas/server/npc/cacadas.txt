@@ -2470,6 +2470,37 @@ OnNPCKillEvent:
 S_CountKill:
 	.@kid = getarg(0);
 	.@map$ = getarg(1);
+	// #468: porta de entrada. A cada abate (do grupo todo) o resto desta função desmontava todas as caçadas ativas.
+	// @cc_kill_mobs$/@cc_kill_maps$ guardam os monstros e os mapas ("qualquer monstro do mapa") que alguma caçada
+	// ativa quer; @cc_kill_sig$ é a impressão das vagas. Qualquer mudança nas vagas, por qualquer caminho (aceitar,
+	// abandonar, entregar, virada do dia/semana, painel GM, relog), muda a impressão e a lista é refeita antes de contar.
+	.@sig$ = "";
+	if (getarraysize(cc_ac$)) .@sig$ = implode(cc_ac$, "|~|");
+	.@sig$ += "#";
+	if (getarraysize(cc_wr$)) .@sig$ += implode(cc_wr$, "|~|");
+	for (.@s = 0; .@s < 10; .@s++) .@sig$ += "," + cc_ws[.@s];
+	if (.@sig$ != @cc_kill_sig$) {
+		@cc_kill_sig$ = .@sig$;
+		@cc_kill_mobs$ = "|";
+		@cc_kill_maps$ = "|";
+		for (.@s = 0; .@s < 60; .@s++) {
+			if (.@s < 50) .@def$ = cc_ac$[.@s];
+			else if (cc_ws[.@s - 50] == 1) .@def$ = cc_wr$[.@s - 50];
+			else .@def$ = "";
+			if (.@def$ == "") continue;
+			deletearray .@f$;
+			explode(.@f$, .@def$, "/");
+			if (.@f$[0] == "2") { @cc_kill_maps$ += .@f$[1] + "|"; continue; }
+			deletearray .@o$;
+			explode(.@o$, .@f$[6], ",");
+			for (.@i = 0; .@i < getarraysize(.@o$); .@i++) {
+				deletearray .@kv$;
+				explode(.@kv$, .@o$[.@i], ":");
+				@cc_kill_mobs$ += atoi(.@kv$[0]) + "|";
+			}
+		}
+	}
+	if (!compare(@cc_kill_mobs$, "|" + .@kid + "|") && !compare(@cc_kill_maps$, "|" + .@map$ + "|")) return;
 	for (.@s = 0; .@s < 50; .@s++) {
 		if (cc_ac$[.@s] == "") continue;
 		deletearray .@f$;

@@ -305,7 +305,8 @@ function bossLeft(h) {
 	return list.filter((b, k) => !((h.bmask || 0) & (1 << k))).length;
 }
 
-function draw() {
+/** `changed`: caçada cujo progresso andou (aviso de abate, #707). O detalhe só é refeito se for ela que está aberta. */
+function draw(changed = null) {
 	if (!CacadasWindow.__active) return;
 	const activeCount = state.active.filter(Boolean).length;
 	const weeklyActive = week.entries.filter(h => h && h.wstate >= 1 && h.wstate <= 3).length;
@@ -332,7 +333,7 @@ function draw() {
 	drawClock();
 	drawTrackToggle();
 	drawList();
-	drawDetail();
+	if (!changed || selectedHunt() === changed) drawDetail();
 	askUnknownNames();
 }
 
@@ -660,7 +661,17 @@ function select(whichTab, index) {
 	drawDetail();
 }
 
+// #707: redesenhar a mesma caçada (progresso de abate) mantém a rolagem do detalhe; outra caçada começa do topo.
+let detailShown = '';
 function drawDetail() {
+	const body = $('.cw-detail-body'), h = selectedHunt();
+	const key = h ? `${tab}:${selected.index}:${h.map}:${h.objectives.map(o => o.id).join(',')}` : '';
+	const top = key && key === detailShown && body ? body.scrollTop : 0;
+	drawDetailNow();
+	detailShown = key;
+	if (top && body) body.scrollTop = top;
+}
+function drawDetailNow() {
 	setCardArt(0);
 	$('.cw-detail-actions')?.classList.toggle('boss', tab === 'mvp');
 	if (tab !== 'mvp') bossDetailSig = '';
@@ -2464,7 +2475,7 @@ CacadasWindow.serverEvent = function (text) {
 	if (p[0] === 'refresh') { fila.loaded = false; mvph.loaded = false; refresh({ quiet: !this.__active }); refreshWeek(); return; }
 	if (p[0] === 'wprog') {
 		const h = week.entries[+p[1]], o = h?.objectives[+p[2]];
-		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); CacadasTracker.update(); draw(); }
+		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); CacadasTracker.update(); draw(h); }
 		else refreshWeek();
 		return;
 	}
@@ -2475,7 +2486,7 @@ CacadasWindow.serverEvent = function (text) {
 			h.complete = h.objectives.every(x => x.done >= x.goal);
 			CacadasIcon.update();
 			CacadasTracker.update();
-			draw();
+			draw(h);
 		} else {
 			refresh({ quiet: true });  // não temos o estado ainda: pergunta
 		}

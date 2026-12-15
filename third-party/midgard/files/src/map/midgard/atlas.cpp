@@ -697,6 +697,8 @@ std::string move(map_session_data* sd, const std::string& name, int32 group, int
 
 /// Personagem -> mapa para onde o Atlas acabou de teleportar (vira recente de origem 1 quando o mapa carrega).
 std::map<uint32, std::string> g_went;
+/// #466: último mapa carregado por personagem. Asa/warp no mesmo mapa (Auto Caça usa a cada poucos segundos) não grava recente.
+std::unordered_map<uint32, std::string> g_last_map;
 
 /// Grava o mapa atual nos recentes da origem `src` e corta o que passou do limite dela.
 bool record(map_session_data* sd, const int32 src) {
@@ -882,6 +884,14 @@ void atlas_map_loaded(map_session_data& sd) {
 	}
 	if (!active() || sd.state.autotrade || population_engine_is_population_pc(sd.id))
 		return;
+	// #466: o LoadEndAck chega também no teleporte dentro do mesmo mapa; gravar (REPLACE + SELECT + DELETEs) só quando o
+	// mapa muda. Na aba Recentes, o "há X" do mapa atual fica sendo o da entrada no mapa, não o da última asa.
+	if (const map_data* cur = map_getmapdata(sd.m); cur != nullptr) {
+		std::string& last = g_last_map[sd.status.char_id];
+		if (last == cur->name)
+			return;
+		last = cur->name;
+	}
 	record(&sd, 0);
 	if (by_atlas)
 		record(&sd, 1);
