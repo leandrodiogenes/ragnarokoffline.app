@@ -55,7 +55,7 @@ icon.render = () => '<button class="ui-hudbtn" title="Álbum de Cartas"><svg vie
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('AlbumWindow', { x: 160, y: 50, hotkey: null, tab: 'cards', show: 'going', sort: 'close', size: 's', comboShow: 'all', w: 0, mh: 0, dw: 0 }, 1.0);
+const prefs = Preferences.get('AlbumWindow', { x: 160, y: 50, hotkey: null, tab: 'cards', show: 'going', sort: 'close', size: 's', comboShow: 'all', comboSort: 'close', w: 0, mh: 0, dw: 0 }, 1.0);
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, combos = null, cfg = null, data = null, here = null, picked = 0, info = null, pickLater = 0, openMaps = new Set();
 
@@ -465,18 +465,78 @@ function bagAsk(only = null) {
 
 // ---------------------------------------------------------------- aba Combos
 const comboMissing = k => k.cards.reduce((s, id) => s + Math.max(0, comboNeed(k, id) - have(id)), 0);
+/** Cartas (distintas) do combo que ainda não têm as cópias pedidas. */
+const comboShort = k => k.cards.filter(id => have(id) < comboNeed(k, id)).length;
+/** Fração das cópias pedidas que já estão no álbum (0 a 1). */
+const comboProgress = k => {
+	let got = 0, need = 0;
+	for (const id of k.cards) { const n = comboNeed(k, id); need += n; got += Math.min(have(id), n); }
+	return need ? got / need : 0;
+};
+const comboCanDeposit = k => k.cards.some(id => bag(id) && have(id) < comboNeed(k, id));
+// filtros da aba (#372): um ligado por vez; o número de cada um segue a busca
+const COMBO_FILTERS = [
+	['all', 'Todos', () => true, 'Todos os combos'],
+	['done', 'Completos', k => !comboMissing(k), 'Todas as cartas com as cópias pedidas'],
+	['partial', 'Parciais', k => comboMissing(k) > 0 && k.cards.some(id => have(id)), 'Já tem alguma carta, mas falta completar'],
+	['one', 'Falta 1 carta', k => comboShort(k) === 1, 'Só uma carta do combo ainda não chegou nas cópias pedidas'],
+	['none', 'Sem nenhuma', k => !k.cards.some(id => have(id)), 'Nenhuma carta do combo no álbum'],
+	['bag', 'Na mochila', comboCanDeposit, 'A mochila tem carta que falta neste combo: dá para depositar agora'],
+	['active', 'Ativos', k => data.active.includes(k.id), 'Ligados (inclui os pausados por falta de carta)'],
+	['ready', 'Prontos para ativar', k => !comboMissing(k) && !data.active.includes(k.id), 'Completos e ainda desligados'],
+];
+const COMBO_SORTS = [['close', 'Mais perto de completar'], ['name', 'Nome'], ['size', 'Menos cartas']];
+let comboQ = '';
+const comboText = k => `${k.name} ${k.cards.map(id => cat.get(id)?.name || '').join(' ')} ${bonusText(k.bonus)}`.toLowerCase();
+
 function drawCombos() {
-	const list = el('div', 'al-combos'), bar = el('div', 'al-toolbar'), show = el('select');
-	for (const [v, t] of [['all', 'Todos'], ['active', 'Ativos'], ['ready', 'Prontos para ativar'], ['missing', 'Faltando cartas']]) { const o = el('option', '', t); o.value = v; show.append(o); }
-	show.value = prefs.comboShow;
-	show.addEventListener('change', () => { prefs.comboShow = show.value; prefs.save?.(); drawCombos(); });
-	bar.append(el('p', 'al-dim', 'Combos não gastam cartas: usam as cópias guardadas no álbum (carta de MVP, 1). Se uma sair, o combo pausa e volta ao depositar.'), show);
+	if (!COMBO_FILTERS.some(([v]) => v === prefs.comboShow)) prefs.comboShow = 'all';
+	const sum = el('div', 'al-csum'), bar = el('div', 'al-toolbar al-ctool'), chips = el('div', 'al-cchips'), list = el('div', 'al-combos');
+	// resumo: quantos combos completos (#372)
+	const done = combos.filter(k => !comboMissing(k)).length, on = combos.filter(k => data.active.includes(k.id) && !comboMissing(k)).length;
+	const prog = el('div', 'ui-progress ok al-cprog'), fill = el('i');
+	fill.style.setProperty('--v', `${combos.length ? Math.round(done * 100 / combos.length) : 0}%`);
+	prog.append(fill);
+	sum.append(el('b', 'al-cdone', `${done} / ${combos.length}`), el('span', '', 'combos completos'), prog,
+		el('span', `al-con${on ? ' on' : ''}`, `${on} ativo${on === 1 ? '' : 's'}`));
+	const help = el('p', 'al-dim al-chelp', 'Combos não gastam cartas: usam as cópias guardadas no álbum (carta de MVP, 1). Se uma sair, o combo pausa e volta ao depositar.');
+	// busca e ordem
+	const search = el('input'), sort = el('select');
+	search.type = 'search'; search.placeholder = 'Buscar combo, carta ou bônus'; search.value = comboQ;
+	for (const [v, t] of COMBO_SORTS) { const o = el('option', '', t); o.value = v; sort.append(o); }
+	sort.value = COMBO_SORTS.some(([v]) => v === prefs.comboSort) ? prefs.comboSort : 'close';
+	sort.title = 'Ordem';
+	search.addEventListener('input', () => { comboQ = search.value; drawComboList(list, chips); });
+	sort.addEventListener('change', () => { prefs.comboSort = sort.value; prefs.save?.(); drawComboList(list, chips); });
+	bar.append(UiTheme.search(search), sort);
 	if (cfg.gm) bar.append(btn('+ Novo combo', () => comboEditor(), 'al-primary'));
-	for (const k of combos) {
+	$('.al-wide').replaceChildren(sum, help, bar, chips, list);
+	drawComboList(list, chips);
+}
+function drawComboList(list, chips) {
+	const q = comboQ.trim().toLowerCase();
+	const found = q ? combos.filter(k => comboText(k).includes(q)) : combos.slice();
+	chips.replaceChildren(...COMBO_FILTERS.map(([v, t, fn, tip]) => {
+		const c = btn('', () => { prefs.comboShow = v; prefs.save?.(); drawComboList(list, chips); }, `ui-chip${prefs.comboShow === v ? ' on' : ''}`);
+		c.append(el('span', '', t), el('em', '', fmt(found.filter(fn).length)));
+		c.title = tip;
+		return c;
+	}));
+	const keep = COMBO_FILTERS.find(([v]) => v === prefs.comboShow)[2];
+	const shown = found.filter(keep);
+	const sort = prefs.comboSort || 'close';
+	if (sort === 'name') shown.sort((a, b) => a.name.localeCompare(b.name));
+	else if (sort === 'size') shown.sort((a, b) => a.cards.length - b.cards.length || a.name.localeCompare(b.name));
+	else shown.sort((a, b) => comboProgress(b) - comboProgress(a) || comboMissing(a) - comboMissing(b) || a.name.localeCompare(b.name));
+	list.replaceChildren();
+	for (const k of shown) {
 		const missing = comboMissing(k), on = data.active.includes(k.id);
-		if (prefs.comboShow === 'active' ? !on : prefs.comboShow === 'ready' ? on || missing : prefs.comboShow === 'missing' ? !missing : false) continue;
-		const box = el('div', `al-combo${on && !missing ? ' active' : ''}`), infoBox = el('div', 'al-info'), row = el('div', 'al-row'), btns = el('div', 'al-btns');
-		infoBox.append(el('b', '', k.name), el('span', `al-state${on && !missing ? ' on' : !missing ? ' ready' : ''}`, on ? (missing ? 'Pausado' : 'Ativo') : missing ? `Faltam ${missing} cópias` : 'Pronto para ativar'),
+		const box = el('div', `al-combo${on && !missing ? ' active' : ''}${!missing ? ' done' : ''}`), infoBox = el('div', 'al-info'), row = el('div', 'al-row'), btns = el('div', 'al-btns');
+		const pct = Math.round(comboProgress(k) * 100), prog = el('div', `ui-progress${!missing ? ' ok' : ''} al-kprog`), fill = el('i');
+		fill.style.setProperty('--v', `${pct}%`);
+		prog.append(fill);
+		prog.title = `${pct}% das cópias`;
+		infoBox.append(el('b', '', k.name), el('span', `al-state${on && !missing ? ' on' : !missing ? ' ready' : ''}`, on ? (missing ? 'Pausado' : 'Ativo') : missing ? `Faltam ${missing} cópias` : 'Pronto para ativar'), prog,
 			el('span', 'al-good', bonusText(k.bonus) || (k.script ? 'Script próprio' : 'Sem bônus')), el('small', 'al-dim', `${k.cards.length} cartas · ${k.need} cópia${k.need > 1 ? 's' : ''} de cada`));
 		for (const id of k.cards) {
 			const n = comboNeed(k, id), mini = el('div', `al-mini ${have(id) >= n ? 'full' : have(id) ? 'part' : 'none'}`);
@@ -486,14 +546,13 @@ function drawCombos() {
 		}
 		if (on) btns.append(btn('Desativar', () => toggleCombo(k, false)));
 		else btns.append(Object.assign(btn('Ativar', () => toggleCombo(k, true), 'al-primary'), { disabled: missing > 0 }));
-		if (k.cards.some(id => bag(id) && have(id) < comboNeed(k, id))) btns.append(btn('Depositar da mochila', () => bagAsk(k)));
+		if (comboCanDeposit(k)) btns.append(btn('Depositar da mochila', () => bagAsk(k)));
 		if (cfg.gm) btns.append(btn('Editar', () => comboEditor(k)));
 		infoBox.append(btns);
 		box.append(infoBox, row);
 		list.append(box);
 	}
-	if (!list.children.length) list.append(el('div', 'al-empty', 'Nenhum combo com esse filtro.'));
-	$('.al-wide').replaceChildren(bar, list);
+	if (!list.children.length) list.append(el('div', 'al-empty', q ? 'Nenhum combo com essa busca neste filtro.' : 'Nenhum combo com esse filtro.'));
 }
 const toggleCombo = (k, on) => act(async () => { data.active = (await request(`combo ${on ? 'on' : 'off'} ${k.id}`)).active; setMessage(on ? `${k.name} ativado.` : `${k.name} desativado.`, 'good'); busy = false; await refresh(true); });
 /** Linhas [tipo, valor] editáveis. Devolve o contêiner; `.read()` lê os pares. */
@@ -629,7 +688,7 @@ function draw() {
 	$('.al-left').hidden = $('.al-detail').hidden = tab !== 'cards';
 	$('.al-wide').hidden = tab === 'cards';
 	$('.al-split').hidden = tab !== 'cards';
-	$('.al-filters').style.visibility = tab === 'cards' ? '' : 'hidden';
+	$('.al-filters').style.display = tab === 'cards' ? '' : 'none';   // só a aba Cartas tem filtros: nas outras a barra some sem deixar espaço
 	$('.al-show').value = prefs.show; $('.al-sort').value = prefs.sort;
 	if (!data) return;
 	const all = [...cat.values()], done = doneCount(), going = all.filter(c => have(c.id) && !isDone(c.id)).length, mvps = all.filter(c => c.tier === 3).length;
@@ -690,6 +749,15 @@ win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) { freshOpen = true; this.append(); } refresh(); };
 /** Abre numa carta. Usado pela Oficina de Cartas e pela Reciclagem. */
 win.openCard = function (id) { pickLater = id; this.open(); };
+/** Celebração de combo completo (#629, CartaCelebra): abrir na aba Combos, ativar pelo aviso e o texto dos bônus. */
+win.openCombos = function () { prefs.tab = 'combos'; prefs.save?.(); this.open(); };
+win.activateCombo = async function (id) {
+	const r = await request(`combo on ${id}`);
+	if (data) data.active = r.active;
+	if (this.__active) refresh(true);
+	return r;
+};
+win.comboBonusText = text => bonusText(String(text || '').split(',').map(p => p.split(':')).filter(([k, v]) => KINDS[+k] && +v).map(([k, v]) => [KINDS[+k], +v]));
 win.close = function () { keepOpen = false; ItemTooltip.hide(); this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {

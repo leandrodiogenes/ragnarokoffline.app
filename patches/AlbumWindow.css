@@ -59,7 +59,7 @@ td button{padding:3px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .al-empty{grid-column:1/-1;padding:26px;text-align:center;color:var(--ui-tx-2)}
 .al-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.al-toolbar p{flex:1;margin:0}
 .al-combos{display:flex;flex-direction:column;gap:10px}
-.al-combo{display:flex;gap:12px;padding:10px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:7px}.al-combo.active{border-color:var(--ui-ac);background:var(--ui-sel)}
+.al-combo{display:flex;gap:12px;padding:10px;background:var(--ui-card-bg,var(--ui-tile));border:1px solid var(--ui-line);border-radius:7px}.al-combo.active{border-color:var(--ui-ac);background:var(--ui-sel)}
 .al-combo .al-info{width:250px;flex:none;display:flex;flex-direction:column;gap:6px}.al-combo .al-info b{font:bold calc(var(--ui-fs) + 1px) var(--ui-font);color:var(--ui-tx)}
 .al-combo .al-info .al-btns{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto}.al-combo .al-info .al-btns button{padding:4px 8px}
 .al-combo .al-row{flex:1;display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
@@ -92,3 +92,18 @@ td button{padding:3px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .al-grip{position:absolute;right:2px;bottom:2px;z-index:5;width:14px;height:14px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 45%,var(--ui-info) 45%,var(--ui-info) 55%,transparent 55%,transparent 68%,var(--ui-info) 68%,var(--ui-info) 78%,transparent 78%)}
 .al-grip:hover{filter:brightness(1.4)}
 .al-drops .al-rate small{display:block;color:var(--ui-tx-2);font-weight:normal;font-size:calc(var(--ui-fs) - 3px)}
+
+/* ---- aba Combos: resumo, busca, filtros e progresso (#372) ---- */
+.al-csum{display:flex;align-items:center;gap:10px;padding:9px 12px;margin-bottom:6px;border:1px solid var(--ui-line);border-radius:7px;background:var(--ui-card-bg,var(--ui-tile))}
+.al-csum .al-cdone{font:bold calc(var(--ui-fs) + 3px) var(--ui-font);color:var(--ui-gold)}
+.al-csum>span{color:var(--ui-tx-2)}
+.al-csum .al-cprog{flex:1;min-width:80px}
+.al-csum .al-con{padding:2px 9px;border-radius:10px;background:var(--ui-well);color:var(--ui-tx-2);font-weight:bold}
+.al-csum .al-con.on{background:color-mix(in srgb,var(--ui-ok) 16%,transparent);color:var(--ui-ok)}
+.al-chelp{margin:0 0 8px;font-size:calc(var(--ui-fs) - 2px)}
+.al-ctool{margin-bottom:6px}.al-ctool>.ui-search{flex:1;min-width:0}
+.al-cchips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
+.al-cchips .ui-chip em{font-style:normal;font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-3)}
+.al-cchips .ui-chip.on em{color:inherit;opacity:.8}
+.al-combo .al-kprog{height:6px}
+.al-combo.done:not(.active){border-color:color-mix(in srgb,var(--ui-ok) 55%,var(--ui-line))}

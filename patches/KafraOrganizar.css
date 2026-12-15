@@ -23,7 +23,7 @@
 .ko-btn.main { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-weight: bold; }
 .ko-btn.main:hover:not(:disabled) { filter: var(--ui-hov-f); background: var(--ui-ac); }
 .ko-btn.sel { background: var(--ui-bg); border-color: var(--ui-ac); color: var(--ui-ac); font-weight: bold; }
-.ko-btn.sel:hover { filter: var(--ui-hov-f); }
+.ko-btn.sel:hover { background: var(--ui-bg); filter: var(--ui-hov-f); }
 .ko-sep { width: 1px; height: 18px; background: var(--ui-line-2); }
 .ko-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; background: var(--ui-panel); }
 .ko-empty { padding: 40px 30px; color: var(--ui-tx-2); text-align: center; line-height: 1.6; }

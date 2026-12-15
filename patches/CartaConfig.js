@@ -57,7 +57,7 @@ win.render = () => `<div id="CartaConfig" class="ui-win ui-scope">
 		<h3 style="margin-top:8px">Ver como fica</h3>
 		<div class="prev">
 			<button class="s" data-test="normal">Carta comum</button><button class="e" data-test="boss">Chefe</button><button class="g" data-test="mvp">MVP</button>
-			<button data-test="multi">3 de uma vez</button><button data-test="box">Abrindo caixas</button>
+			<button data-test="multi">3 de uma vez</button><button data-test="box">Abrindo caixas</button><button class="g" data-test="combo">Combo completo</button>
 			<button class="p" data-test="aviso">Aviso</button><button data-test="loot">Loot</button>
 		</div>
 	</div>

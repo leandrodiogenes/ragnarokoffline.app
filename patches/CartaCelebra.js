@@ -122,6 +122,16 @@ canvas.fx{position:absolute;inset:0;width:100%;height:100%}
 .fanrow .cardwrap.hl{transform:translateY(-6px) scale(1.12);margin:0 6px}
 .fanrow .cardwrap .tg{position:absolute;left:50%;bottom:-17px;transform:translateX(-50%);font-size:10px;white-space:nowrap;color:#cfd6e2;opacity:0}
 .fanrow .cardwrap.epic .tg{color:#e2bcff}.fanrow .cardwrap.gold .tg{color:#ffd88a}
+.banner.combo{padding-bottom:30px}
+.banner.combo .name{opacity:0;font-size:22px}
+.banner.combo .sub{max-width:560px;text-align:center;color:#ffe9bd}
+.cacts{display:flex;align-items:center;gap:10px;margin-top:10px;opacity:0;pointer-events:auto}
+.cacts button{font:bold 13px "Segoe UI",Arial,sans-serif;padding:6px 14px;border-radius:7px;cursor:pointer;border:1px solid rgba(255,210,120,.6);background:rgba(20,12,2,.78);color:#ffe9bd}
+.cacts button:hover{background:rgba(60,38,8,.9)}
+.cacts .cgo{background:linear-gradient(#ffd36a,#ff9b2f);border-color:#ffd36a;color:#2a1600}
+.cacts .cgo:hover{background:linear-gradient(#ffe08a,#ffad4a);filter:brightness(1.05)}
+.cacts .cgo:disabled{opacity:.6;cursor:default}
+.cacts .cstate{font-size:12px;color:rgba(255,240,210,.75)}
 .mini{position:relative;display:flex;align-items:center;gap:12px;padding:8px 20px 8px 8px;border-radius:10px;overflow:hidden;min-width:320px;
  background:linear-gradient(100deg,rgba(30,34,44,.94),rgba(15,17,23,.92));border:1px solid rgba(220,228,240,.6);box-shadow:0 0 20px rgba(200,215,240,.2)}
 .mini::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.25) 50%,transparent 65%);background-size:260% 100%;background-position:160% 0;animation:bsweep 1.3s ease-in-out .15s forwards;pointer-events:none}
@@ -415,7 +425,8 @@ function closeNow() {
 	clearStage(); P = [];
 	for (const it of queue.splice(0)) {
 		if (it.pin) it.pin.remove();
-		if (it.fan) mini(bestOf(it.fan), `${it.fan.map(e => shortName(e.card)).join(', ')} · na mochila`, null, it.fan.length);
+		if (it.combo) mini({ tier: 'mvp', card: it.combo.name, art: it.combo.arts[0] }, 'Combo completo no Álbum');
+		else if (it.fan) mini(bestOf(it.fan), `${it.fan.map(e => shortName(e.card)).join(', ')} · na mochila`, null, it.fan.length);
 		else mini(it, 'na mochila');
 	}
 	return true;
@@ -439,7 +450,7 @@ function watchCalm() {
 }
 function playBig(it) {
 	ensure(); size();
-	return (it.fan ? playFan(it.fan, it.meta) : isMvp(it) ? playMvp(it) : playBanner(it)).catch(error => { console.error('[CartaCelebra]', error); finishBig(token); });
+	return (it.combo ? playCombo(it.combo) : it.fan ? playFan(it.fan, it.meta) : isMvp(it) ? playMvp(it) : playBanner(it)).catch(error => { console.error('[CartaCelebra]', error); finishBig(token); });
 }
 function enqueue(it) { if (bigActive || queue.length) { queue.push(it); next(); } else playBig(it); }
 function single(ev) {
@@ -702,6 +713,91 @@ async function playFan(list, meta) {
 	await wait(500); finishBig(my);
 }
 
+// ---------------------------------------------------------------- combo completo (#629)
+/** O depósito fechou a última carta de um combo do Álbum: faixa dourada com as cartas do combo, bônus e "Ativar agora". */
+async function playCombo(cb) {
+	const style = 'gold', album = () => UIManager.getComponent('AlbumWindow');
+	const my = ++token, st = { skip: false };
+	clearStage(); P = [];
+	bigActive = { tier: 'combo', skip: () => { st.skip = true; } };
+	const top = el('div', 'top'), banner = el('div', `banner fan combo ${style}`), head = el('div', 'head');
+	const kicker = el('div', 'kicker ' + style, '✦ &nbsp;Combo de cartas&nbsp; ✦'), label = 'COMBO COMPLETO';
+	const title = el('div', 'title ' + style); title.style.fontSize = '30px';
+	title.innerHTML = `<span class="txt">${spans(label)}</span><span class="shine" aria-hidden="true">${label}</span>`;
+	const name = el('div', 'name ' + style, esc(cb.name));
+	const sub = el('div', 'sub', esc(cb.bonus || 'Bônus próprio do combo'));
+	head.append(kicker, title, name, sub);
+	const row = el('div', 'fanrow');
+	row.style.setProperty('--cw', cb.cards.length > 6 ? '64px' : '84px');
+	const items = cb.cards.map((id, i) => {
+		const cw = card({ art: cb.arts[i] }, style), tg = el('div', 'tg', esc(shortName(itemName(id))));
+		cw.w.append(tg); row.append(cw.w);
+		return Object.assign(cw, { tg });
+	});
+	const acts = el('div', 'cacts'), state = el('span', 'cstate', cb.on ? 'Já está ativo: o bônus vale agora' : 'Ative para o bônus valer');
+	if (!cb.on) {
+		const go = el('button', 'cgo', 'Ativar agora');
+		go.addEventListener('click', async () => {
+			go.disabled = true; st.hold = true;
+			try {
+				await album()?.activateCombo?.(cb.id);
+				go.remove(); state.textContent = 'Ativado: o bônus já vale';
+				const p = center(state); burst(p.x, p.y, 30, PAL.gold, 3.6); play('mini');
+			} catch (error) { go.disabled = false; state.textContent = error?.message || 'Não ativou.'; }
+			st.hold = false;
+		});
+		acts.append(go);
+	}
+	const open = el('button', 'copen', 'Ver no Álbum');
+	open.addEventListener('click', () => { st.skip = true; album()?.openCombos?.(); });
+	acts.append(open, state);
+	const hint = el('div', 'hint', 'clique numa carta · Esc fecha');
+	banner.append(head, row, acts, hint); top.append(banner);
+	Notify.slot('carta').append(top); curTop = top;
+	items.forEach(it => it.c.addEventListener('click', () => { st.skip = true; }));
+	play(style);
+	anim(banner, [{ opacity: 0, transform: 'translateY(-40px) scale(.96)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { duration: 420, easing: 'cubic-bezier(.2,1.2,.4,1)' });
+	items.forEach((it, i) => anim(it.w, [{ translate: '0 -40px', rotate: '-10deg', opacity: 0 }, { translate: '0 0', rotate: '0deg', opacity: 1 }], { duration: 300, delay: 120 + i * 60, fill: 'backwards' }));
+	anim(kicker, [{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: 150 });
+	[...title.querySelectorAll('.ch')].forEach((s, i) => anim(s, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 260, delay: 200 + i * 25 }));
+	await wait(120 + items.length * 60 + 250); if (my !== token) return;
+	for (let i = 0; i < items.length; i++) {
+		const it = items[i];
+		anim(it.c, [{ transform: 'rotateY(0)' }, { transform: 'rotateY(180deg)' }], { duration: 340, easing: 'cubic-bezier(.4,0,.2,1)' });
+		setTimeout(() => {
+			if (my !== token) return;
+			const p = center(it.w);
+			burst(p.x, p.y, 18, PAL.gold, 3);
+			it.f.classList.add('foil');
+			anim(it.tg, [{ opacity: 0 }, { opacity: 1 }], { duration: 250 });
+			play('flip', i, 'boss');
+		}, 170);
+		await wait(200); if (my !== token) return;
+	}
+	// todas viradas: o combo "fecha" com uma explosão no meio da fileira
+	const rc = center(row);
+	burst(rc.x, rc.y, 90, PAL.gold, 6);
+	emit = { x: rc.x, y: rc.y + 30 * Notify.k(), w: 120 * Notify.k(), pal: PAL.gold, rate: 1 }; run();
+	setTimeout(() => { if (my === token) emit = null; }, 1600);
+	title.classList.add('run-shine'); banner.classList.add('sweep');
+	anim(name, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: 350 });
+	anim(sub, [{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: 150 });
+	anim(acts, [{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: 250 });
+	await wait(350); if (my !== token) return;
+	items.forEach(it => it.c.classList.add('ready'));
+	anim(hint, [{ opacity: 0 }, { opacity: 1 }], { duration: 400 });
+	st.skip = false;
+	// tempo da faixa + folga para ler os bônus e decidir; com o mouse em cima ou ativando, espera
+	for (let t = 0; t < (prefs.dFaixa + 3) * 1000 || st.hold || banner.matches(':hover');) {
+		if (st.skip) break;
+		await wait(100); if (my !== token) return;
+		if (!st.hold && !banner.matches(':hover')) t += 100;
+	}
+	emit = null;
+	anim(banner, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-20px)' }], { duration: 450 });
+	await wait(500); finishBig(my);
+}
+
 // ---------------------------------------------------------------- compacto
 function mini(ev, sub, onGo, n) {
 	ensure();
@@ -754,6 +850,26 @@ function serverEvent(text) {
 	chain = chain.then(() => parse(text)).then(ev => { if (ev) receive(ev); }).catch(error => console.error('[CartaCelebra]', error));
 }
 
+/** "<id> <ativo 0|1> <cartas a,b,c> <bônus tipo:valor,...|-> <nome...>" (#629) -> combo com nome, artes e bônus em texto. */
+async function parseCombo(text) {
+	const [id, on, cards, bonus, ...name] = String(text).trim().split(/\s+/);
+	const list = String(cards || '').split(',').map(Number).filter(Boolean);
+	if (!+id || !list.length) return null;
+	const album = UIManager.getComponent('AlbumWindow');
+	const arts = await Promise.all(list.map(c => Promise.race([cardArt(c).catch(() => ''), wait(1500).then(() => '')])));
+	return { id: +id, on: on === '1', cards: list, arts, name: name.join(' ') || 'Combo', bonus: bonus && bonus !== '-' ? album?.comboBonusText?.(bonus) || '' : '' };
+}
+function receiveCombo(cb) {
+	const text = `✦ Combo completo! ${cb.name}${cb.bonus ? ` (${cb.bonus})` : ''}${cb.on ? '' : ' · ative no Álbum'}`;
+	try { ChatBox.addText(text, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG, '#ffd88a', false, { channel: 'loot' }); } catch { /* chat ainda não montado */ }
+	if (prefs.mode === 'chat') return;
+	ensure();
+	enqueue({ combo: cb });
+}
+function comboEvent(text) {
+	chain = chain.then(() => parseCombo(text)).then(cb => { if (cb) receiveCombo(cb); }).catch(error => console.error('[CartaCelebra] combo', error));
+}
+
 /** Prévia pelo Esc → Celebração de cartas: mesmas peças, dados de exemplo. */
 const SAMPLES = {
 	normal: [['4035 1 drop 1068 1 1 312 0 10 1 1']],
@@ -763,6 +879,10 @@ const SAMPLES = {
 	box: [['4001 1 box 616 0 0 0 3 10 0 1', 0], ['4002 1 box 616 0 0 0 0 10 1 1', 650], ['4003 1 box 616 0 0 0 1 10 0 1', 1300], ['4047 2 box 616 0 0 0 0 3 1 1', 1950], ['4004 1 box 616 0 0 0 6 10 0 1', 2600]],
 };
 function test(kind) {
+	if (kind === 'combo') {   // prévia: não grava nada, "Ativar agora" só funciona com um combo de verdade
+		chain = chain.then(() => parseCombo('0 0 4035,4001,4054 0:10,7:5 Combo de exemplo')).then(cb => { if (cb) { ensure(); enqueue({ combo: { ...cb, id: 0 } }); } });
+		return;
+	}
 	const list = SAMPLES[kind] || [];
 	// a prévia não grava nada e não passa pelo filtro de modo
 	for (const [line, at = 0] of list) setTimeout(() => {
@@ -784,6 +904,7 @@ comp.render = () => '<div></div>';
 comp.needFocus = false;
 comp.escapeManaged = false;
 comp.serverEvent = serverEvent;
+comp.comboEvent = comboEvent;
 comp.test = test;
 comp.prefs = prefs;
 comp.isBusy = () => !!bigActive;

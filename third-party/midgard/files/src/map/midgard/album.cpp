@@ -590,12 +590,36 @@ std::string fmt_n(int64 n) {
 }
 
 /// Confere e faz um lote de depósitos: tudo ou nada.
+/// Combos que o depósito acabou de completar (#629): o client celebra (CartaCelebra) e oferece ativar.
+///   @@event combo <id> <ativo 0|1> <cartas> <bônus "tipo:valor,..." ou -> <nome...>   (cabe nos 254 do chat)
+std::set<int32> combos_met(const s_account& a) {
+	std::set<int32> out;
+	for (const auto& [id, k] : g_combos)
+		if (combo_met(a, k))
+			out.insert(id);
+	return out;
+}
+void announce_combos(map_session_data* sd, const s_account& a, const std::set<int32>& before) {
+	if (sd->fd <= 0)
+		return;
+	for (const auto& [id, k] : g_combos) {
+		if (before.count(id) || !combo_met(a, k))
+			continue;
+		std::string line = "@@event combo " + std::to_string(id) + (a.active.count(id) ? " 1 " : " 0 ") + k.cards + " " + (k.bonus.empty() ? "-" : k.bonus) + " ";
+		std::string name = k.name.empty() ? "Combo" : k.name;
+		if (line.size() + name.size() > 250)
+			name = name.substr(0, line.size() < 250 ? 250 - line.size() : 0);
+		line += name;
+		clif_displaymessage(sd->fd, line.c_str());
+	}
+}
 std::string deposit(map_session_data* sd, const std::map<t_itemid, int32>& want, bool many) {
 	if (want.empty())
 		return "err|Nada para depositar.";
 	s_account& a = g_accounts[sd->status.account_id];
 	const std::map<t_itemid, int32> bag = bag_of(sd);
 	int32 total = 0;
+	const std::set<int32> met_before = combos_met(a);
 	for (const auto& [id, n] : want) {
 		if (!g_catalog.count(id))
 			return "err|Esta carta não está no álbum. Nada foi feito.";
@@ -624,6 +648,7 @@ std::string deposit(map_session_data* sd, const std::map<t_itemid, int32>& want,
 	if (fee > 0)
 		pc_payzeny(sd, static_cast<int32>(fee), LOG_TYPE_OTHER);
 	refresh(sd);
+	announce_combos(sd, a, met_before);
 	save(sd, many ? "album.deposit_many" : "album.deposit", want, "{\"cards\":" + pairs_json(want) + ",\"fee\":" + std::to_string(fee) + "}");
 	return "";
 }
