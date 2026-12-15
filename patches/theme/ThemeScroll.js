@@ -28,9 +28,10 @@ function scaleOf(el) {
 function isScroller(el) {
 	if (el.classList.contains('ts-bar') || el.classList.contains('ts-layer') || el.closest('.ts-layer')) return false;
 	if (el.hasAttribute('data-no-theme-scroll')) return false;
-	if (el.scrollHeight <= el.clientHeight + 1) return false;
+	// estilo antes de medir (#703): a maioria não rola e assim não paga layout
 	const cs = getComputedStyle(el);
 	if (cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return false;
+	if (el.scrollHeight <= el.clientHeight + 1) return false;
 	if (el.scrollWidth > el.clientWidth + 1 && (cs.overflowX === 'auto' || cs.overflowX === 'scroll')) return false;
 	return true;
 }
@@ -142,10 +143,19 @@ function place(st, b) {
 function scan(st) {
 	st.lastScan = Date.now();
 	st.pending = 0;
-	for (const el of st.root.querySelectorAll('*')) {
-		if (st.bars.has(el) || !isScroller(el) || gutterOf(el) <= 0) continue;
-		el.classList.add('ts-on');
-		st.bars.set(el, makeBar(st, el));
+	// Não desce em content-visibility auto/hidden (#703): ler estilo ou medida lá dentro força o navegador a montar o
+	// trecho pulado, um por elemento (Álbum com 1.548 cartas: 12 s parado). O próprio elemento ainda é conferido.
+	const stack = [...st.root.children].reverse();
+	while (stack.length) {
+		const el = stack.pop();
+		if (el.classList.contains('ts-layer')) continue;
+		if (!st.bars.has(el) && isScroller(el) && gutterOf(el) > 0) {
+			el.classList.add('ts-on');
+			st.bars.set(el, makeBar(st, el));
+		}
+		const cv = getComputedStyle(el).contentVisibility;
+		if (cv === 'auto' || cv === 'hidden') continue;
+		for (let c = el.lastElementChild; c; c = c.previousElementSibling) stack.push(c);
 	}
 	for (const b of [...st.bars.values()]) place(st, b);
 }
