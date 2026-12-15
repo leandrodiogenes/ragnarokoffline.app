@@ -472,6 +472,7 @@ void ui_reply(const int32 fd, const char* req, const std::string& payload) {
 	reply(fd, req, payload);
 }
 
+bool kill_ignored() { return g_kill_ignore > 0; }
 kill_ignore_scope::kill_ignore_scope() { ++g_kill_ignore; }
 kill_ignore_scope::~kill_ignore_scope() { --g_kill_ignore; }
 zeny_source_scope::zeny_source_scope(const char* source) { g_zeny_source = source; }

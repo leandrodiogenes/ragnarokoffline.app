@@ -282,6 +282,31 @@ BUILDIN_FUNC(caixa_usar)
 }
 ''')
 
+# @caixasui e caixas_abrir: caixas do épico 50 (caixas.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(caixasui)', 'ACMD_DEF(caixasui), // Midgard: Caixas e Loja')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_caixasui', '''
+/* @caixasui -- Caixas e Loja (épico 50). Marker: atcommand_midgard_caixasui */
+#include "../map/midgard/caixas.hpp"
+ACMD_FUNC(caixasui)
+{
+	return midgard::caixas_ui(fd, sd, message);
+}
+''')
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(caixas_abrir', 'BUILDIN_DEF(caixas_abrir, "si"), // Midgard: caixas do épico 50')
+add_once(custom / 'script.inc', 'buildin_midgard_caixas', '''
+/*==========================================
+ * caixas_abrir "<caixa>", <item da caixa> -- sorteia e entrega o item da caixa. Marker: buildin_midgard_caixas
+ *------------------------------------------*/
+#include "../map/midgard/caixas.hpp"
+BUILDIN_FUNC(caixas_abrir)
+{
+	map_session_data* sd;
+	if (script_rid2sd(sd))
+		midgard::caixas_abrir(sd, script_getstr(st, 2), script_getnum(st, 3));
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+
 # @legui: ponte do Legado.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(legui)', 'ACMD_DEF(legui), // Midgard: Legado')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_legui', '''
@@ -529,6 +554,9 @@ for name, edits in {
         ('#include "midgard/bestiary.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/bestiary.hpp" // Midgard\n'),
         ('midgard::mvp_hit(', mvp_log, mvp_log + '\n\tif (md->get_bosstype() == BOSSTYPE_MVP)\n\t\tmidgard::mvp_hit(*md, src, damage); // Midgard: luta com MVP\n'),
         ('midgard::obs_kill(', kill, kill + '\t\tmidgard::obs_kill(*md, first_sd, md->state.npc_killmonster); // Midgard\n'),
+        # Caixas do épico 50 (caixas.hpp): Arsenal, Relicário, Costume, Shadow e, com arpg=1, as Caixas ARPG.
+        ('#include "midgard/caixas.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/caixas.hpp" // Midgard\n'),
+        ('midgard::caixas_kill(*md, first_sd, type', kill, kill + '\t\tmidgard::caixas_kill(*md, first_sd, type, md->state.npc_killmonster); // Midgard: caixas\n'),
         # Campo de Treino (#500, #507): monstro do campo nasce com evento (sem OnNPCKillEvent); escolta própria desligada não invoca.
         ('#include "midgard/treino.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/treino.hpp" // Midgard\n'),
         ('midgard::treino_on_spawn(', '\tif(map_addblock(md))\n\t\treturn 2;\n\tif( map_getmapdata(md->m)->users )\n\t\tclif_spawn(md);\n',

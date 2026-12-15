@@ -1,0 +1,47 @@
+Header:
+  Type: ITEM_DB
+  Version: 3
+Body:
+  # Caixas novas do épico 50 (scripts/caixas-gen.py). O que sai é sorteado pelo servidor (módulo `caixas`,
+  # caixas.hpp) a partir das listas editáveis no Esc → Caixas e Loja, já com os afixos do tier.
+  # Sem item para a classe/nível de quem abre: a caixa volta para a mochila.
+  - Id: 59921
+    AegisName: Caixa_Arsenal
+    Name: Arsenal
+    Type: Usable
+    Buy: 20
+    Weight: 10
+    Script: |
+      caixas_abrir "arsenal", 59921;
+  - Id: 59922
+    AegisName: Caixa_Relicario
+    Name: Relicario
+    Type: Usable
+    Buy: 20
+    Weight: 10
+    Script: |
+      caixas_abrir "relicario", 59922;
+  - Id: 59923
+    AegisName: Caixa_Costume
+    Name: Caixa de Costume
+    Type: Usable
+    Buy: 20
+    Weight: 10
+    Script: |
+      caixas_abrir "costume", 59923;
+  - Id: 59924
+    AegisName: Caixa_Costume_Rara
+    Name: Caixa de Costume Rara
+    Type: Usable
+    Buy: 20
+    Weight: 10
+    Script: |
+      caixas_abrir "cos_raro", 59924;
+  - Id: 59925
+    AegisName: Caixa_Shadow
+    Name: Caixa de Shadow
+    Type: Usable
+    Buy: 20
+    Weight: 10
+    Script: |
+      caixas_abrir "shadow", 59925;

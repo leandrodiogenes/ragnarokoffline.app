@@ -66,6 +66,8 @@ void obs_kill(const mob_data& md, const map_session_data* sd, bool by_script);
 int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message);
 
 /// Enquanto existir, abates não contam (@killmonster).
+/// Dentro de um kill_ignore_scope (morte que não conta: @killmonster etc.)?
+bool kill_ignored();
 class kill_ignore_scope {
 public:
 	kill_ignore_scope();

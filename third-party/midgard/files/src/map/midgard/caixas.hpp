@@ -1,0 +1,49 @@
+// Midgard -- Caixas do épico 50 (#683, #697-#702, #706): Arsenal, Relicário, Costume, Shadow e as Caixas ARPG T1-T6.
+//
+// Cada caixa tem uma lista editável em `midgard_caixas_item` (box, item_id, weight, active). Na primeira vez a lista
+// vem de caixas_seed.hpp (scripts/caixas-gen.py); "reset" volta a ela. Peso -1 = regra de nível (Arsenal/Relicário).
+// O abate dá a caixa (caixas_kill, depois do Observatório no mob_dead); abrir chama `caixas_abrir` pelo script do item:
+// o servidor sorteia o item da lista e põe os afixos do tier (cópia do sorteio do ARPG, caixas_seed.hpp).
+//
+// Caixas (chave da lista -> item que a dá):
+//   arsenal 59921 · relicario 59922 · cos_comum/cos_raro 59923 (uma caixa: o sorteio escolhe o grupo) e 59924 (modo
+//   duas caixas: só o raro) · shadow 59925 · t1..t6 = Caixas ARPG 55000-55005 (drop nativo só com a chave arpg=1).
+// Arsenal/Relicário: só o que a classe de quem abre equipa, nível do item entre base-abaixo e base.
+// ARPG: sem os costumes da lista cos_comum (semcos) e sem shadows (semshadow). Costume sai sem afixos (cosafixo=0),
+// shadow também (sha_afixo=0); ligados, usam os afixos do tier da caixa (Caixa de Shadow = T6).
+//
+// Pedidos (@caixasui <req> ...; mudanças só GM 99; listas de ids separadas por vírgula, no máximo 20 por pedido):
+//   cfg                                 -> ok|{"gm":0|1,"c":{"chave":valor,...},"d":{padrões},"lo":{mínimos},"hi":{máximos}}
+//   set <chave> <valor> [...]           -> ok|<cfg>                 chaves e limites em KEYS (caixas.cpp)
+//   stats                               -> ok|{"caixa":[itens,ativos],...}
+//   sim <caixa> <job> <nível>           -> ok|{"box":"arsenal","it":[[id,peso],...]}   o que sairia (simulador da janela)
+//   pool <caixa> <página>               -> ok|{"box":"t6","n":185,"p":0,"pages":1,"it":[[id,peso,ativo],...]}  200 por página
+//   w <caixa> <peso> <ids>              -> ok|{"n":alterados}       peso -1 = regra de nível
+//   on <caixa> <0|1> <ids>              -> ok|{"n":alterados}
+//   add <caixa> <ids>                   -> ok|{"n":incluídos}       peso padrão (regra no Arsenal/Relicário, 1000 nas outras)
+//   del <caixa> <ids>                   -> ok|{"n":tirados}
+//   move <caixa> <destino> <ids>        -> ok|{"n":movidos}
+//   reset <caixa>                       -> ok|{"n":itens}            volta à lista padrão
+// Config: midgard_config, módulo 'caixas' (ligado por padrão); chances em 0,001% (100 = 0,1%).
+
+#ifndef MIDGARD_CAIXAS_HPP
+#define MIDGARD_CAIXAS_HPP
+
+#include <common/cbasetypes.hpp>
+
+class map_session_data;
+struct mob_data;
+
+namespace midgard {
+
+void caixas_init();
+void caixas_final();
+/// Abate (mob_dead, dono = first_sd; type e npc_killmonster do mob_dead): sorteia as caixas que este monstro pode dar.
+void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_script);
+/// Script do item da caixa: sorteia o item, põe os afixos e entrega. Sem item possível, devolve a caixa `self`.
+void caixas_abrir(map_session_data* sd, const char* box, int32 self);
+int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message);
+
+}  // namespace midgard
+
+#endif  // MIDGARD_CAIXAS_HPP

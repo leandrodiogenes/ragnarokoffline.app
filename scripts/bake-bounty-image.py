@@ -114,6 +114,7 @@ def main():
         # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
         subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-expcard-server.py'), str(root), str(tree / 'rathena')], check=True)  # Cartões de EXP (épico 47)
+        subprocess.run([python, str(root / 'scripts/apply-caixas-server.py'), str(root), str(tree / 'rathena')], check=True)  # Caixas (épico 50)
         subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
         # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
