@@ -75,9 +75,75 @@ $C #Navigation .search-button::before { height: auto; visibility: visible; overf
 }
 $C #Navigation :is(.share-result, .find-result).disabled { opacity: .45; }
 
-/* ---------- Presença diária ---------- */
-$C #CheckAttendance .titlebar { background-image: none !important; background: var(--ui-bg) !important; border-bottom: 0 !important; }
-$C #CheckAttendance .close-container-btn { min-width: 90px; }
+/* ---------- Presença diária: o layout era o bitmap attendance_bg (molduras, quadro da NPC, caixa de dias) ---------- */
+$C #CheckAttendance .titlebar {
+	background-image: none !important; background: var(--ui-bg) !important; border-bottom: 0 !important;
+	display: grid; grid-template-columns: 1fr 140px; grid-template-rows: auto 1fr auto; gap: 10px 12px;
+	padding: 12px 16px 14px; box-sizing: border-box;
+}
+$C #CheckAttendance .top-panel { grid-column: 1 / -1; width: auto !important; height: auto !important; float: none !important; text-align: center; }
+$C #CheckAttendance .top-panel-reward { height: auto !important; display: block !important; }
+$C #CheckAttendance .top-panel-reward .text {
+	position: static !important; display: block !important; color: var(--ui-title-tx) !important;
+	font: 600 calc(var(--ui-fs) + 2px) var(--ui-title-font, var(--ui-font)) !important;
+}
+$C #CheckAttendance .top-panel-period { height: auto !important; margin-top: 2px; color: var(--ui-tx-2) !important; font-weight: 400 !important; font-size: calc(var(--ui-fs) - 1px); }
+
+/* grade dos 20 dias */
+$C #CheckAttendance .left-panel { width: auto !important; height: auto !important; float: none !important; }
+$C #CheckAttendance .days-list { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 !important; padding: 0 !important; }
+$C #CheckAttendance .attendance-item {
+	float: none !important; width: auto !important; height: 58px !important; margin: 0 !important; box-sizing: border-box;
+	background-image: none !important; background: var(--ui-card-bg) !important;
+	border: 1px solid var(--ui-line); border-radius: var(--ui-r-md); overflow: hidden;
+}
+$C #CheckAttendance .attendance-item.event_add_cursor { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac) inset; background: var(--ui-ac-soft) !important; cursor: pointer; }
+$C #CheckAttendance .attendance-item:hover { background: var(--ui-card-h) !important; border-color: var(--ui-line-2); }
+$C #CheckAttendance .attendance-item.event_add_cursor:hover { background: var(--ui-ac-soft) !important; border-color: var(--ui-ac); filter: var(--ui-hov-f); }
+$C #CheckAttendance .attendance-item .item { height: 38px !important; }
+$C #CheckAttendance .attendance-item .item-quantity {
+	right: 5px !important; bottom: 0 !important; color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); font-weight: 600;
+	text-shadow: 0 0 2px var(--ui-card-bg), 0 0 2px var(--ui-card-bg);
+}
+$C #CheckAttendance .attendance-item .day {
+	height: auto !important; color: var(--ui-tx-2) !important; font-weight: 600 !important; font-size: calc(var(--ui-fs) - 2px); line-height: 18px;
+}
+/* dia já recebido: ícone apagado com um visto do tema por cima (o bitmap do visto trazia moldura própria) */
+$C #CheckAttendance .attendance-item:has(.checked) .item { background-color: transparent; }
+$C #CheckAttendance .attendance-item:has(.checked) { border-color: var(--ui-ok); }
+$C #CheckAttendance .attendance-item:has(.checked) .item::after { content: ""; position: absolute; inset: 0; background: var(--ui-card-bg); opacity: .45; }
+$C #CheckAttendance .attendance-item :is(.checked, .completed) {
+	width: 100% !important; height: 100% !important; z-index: 1;
+	background-image: none !important; background-color: var(--ui-ok) !important;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E") center / 26px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E") center / 26px no-repeat;
+}
+$C #CheckAttendance .attendance-item > .completed { display: none; }
+
+/* painel da direita: aviso do dia + dias restantes */
+$C #CheckAttendance .right-panel {
+	width: auto !important; height: auto !important; float: none !important;
+	display: flex; flex-direction: column; gap: 10px;
+}
+$C #CheckAttendance .total-days {
+	width: auto !important; height: auto !important; flex: 1; display: grid !important; place-items: center; text-align: center;
+	padding: 10px; border-radius: var(--ui-r-lg); background: var(--ui-card-bg); border: 1px solid var(--ui-line);
+	color: var(--ui-tx) !important; font-weight: 600 !important; font-size: var(--ui-fs); line-height: 1.4;
+}
+$C #CheckAttendance .npc { display: none !important; }
+$C #CheckAttendance .remaining-days {
+	width: auto !important; height: auto !important; display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0 6px;
+	padding: 10px; border-radius: var(--ui-r-lg); background: var(--ui-card-bg); border: 1px solid var(--ui-line);
+}
+$C #CheckAttendance .remaining-days::before { content: "Dias restantes"; flex: 1 0 100%; text-align: center; color: var(--ui-tx-2); font-weight: 400; font-size: calc(var(--ui-fs) - 2px); }
+$C #CheckAttendance .remaining-day, $C #CheckAttendance .remaining-text { width: auto !important; height: auto !important; float: none !important; }
+$C #CheckAttendance .remaining-day-text { position: static !important; color: var(--ui-ac) !important; font-size: 26px !important; line-height: 1.1; }
+$C #CheckAttendance .remaining-text-div { position: static !important; color: var(--ui-tx-2); }
+$C #CheckAttendance .remaining-text[style*="hidden"] { display: none; }
+
+/* rodapé */
+$C #CheckAttendance .bottom-panel { grid-column: 1 / -1; width: auto !important; height: auto !important; float: none !important; }
+$C #CheckAttendance .close-container { display: flex; justify-content: center; }
+$C #CheckAttendance .close-container-btn { position: static !important; min-width: 120px; display: inline-grid !important; place-items: center; padding: 0 !important; line-height: 1 !important; }
 
 /* ---------- Teclas de atalho (macros): a lista (240px) já não cabia no painel (230px) e o rodapé cobria a última ---------- */
 :host([data-classic]#ShortCuts) .ui-component-root > div { height: auto !important; }

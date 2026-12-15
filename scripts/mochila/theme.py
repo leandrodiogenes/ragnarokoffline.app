@@ -166,4 +166,23 @@ def apply(root: Path, rb: Path):
                   "\t\telement.style.setProperty('--ro-pr', `${element._roOriginalPaddingRight}px`);\n",
                   "data-ro-scroll", path)
     path.write_bytes(s.encode('utf-8'))
+    # Presença diária (#654): cada dia ganha o tooltip padrão do item (hover) e o detalhe nativo no clique direito,
+    # como as outras janelas com item. A lista é refeita a cada updateUI, então cada passada liga elementos novos.
+    path = rb / 'src/UI/Components/CheckAttendance/CheckAttendance.js'
+    s = path.read_text(encoding='utf-8')
+    s = add_after(s, "\t\t\tdaysList.querySelectorAll(dataAttrSelector).forEach(node => {\n"
+                     "\t\t\t\tGUIComponent.processDataAttrs(node);\n\t\t\t});\n",
+                  "\t\t\t// #654: tooltip padrão do item em cada dia e detalhe nativo no clique direito\n"
+                  "\t\t\tdaysList.querySelectorAll('.attendance-item').forEach((li, i) => {\n"
+                  "\t\t\t\tconst reward = _CheckAttendanceInfo.Rewards[i];\n"
+                  "\t\t\t\tconst el = li.querySelector('.item');\n"
+                  "\t\t\t\tif (!reward || !el) return;\n"
+                  "\t\t\t\t// a caixinha nativa do nome (.name, no :hover do CSS do jogo) aparecia junto com o tooltip\n"
+                  "\t\t\t\tif (globalThis.__itemTooltip) li.querySelector('.name')?.remove();\n"
+                  "\t\t\t\tconst it = { ITID: reward.item_id, IsIdentified: 1, count: reward.quantity };\n"
+                  "\t\t\t\tglobalThis.__itemTooltip?.attach(el, it, { note: () => `Dia ${i + 1} · Quantidade: ${reward.quantity}` });\n"
+                  "\t\t\t\tel.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); globalThis.__itemSlot?.showInfo(it); });\n"
+                  "\t\t\t});\n",
+                  "#654: tooltip padrão do item", path)
+    path.write_bytes(s.encode('utf-8'))
     print('theme: UiTheme (tokens + kit) installed')
