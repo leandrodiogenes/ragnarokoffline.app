@@ -61,7 +61,7 @@ struct ResChar {
 	bool dirty = false;
 	int32 rev = 0;             // muda quando listas mudam (o widget pede o detalhe de novo)
 	t_tick pushed = 0, saved = 0, last_tick = 0, last_cycle = 0;
-	bool was_on = false;
+	int32 coarse = 0;          // último estado avisado: 0 desligado, 1 ligado, 2 pausado, 3 caído
 	// EXP: base que já foi contada (atravessa subida de nível)
 	bool exp_init = false;
 	uint32 lv = 0, jlv = 0;
@@ -476,12 +476,14 @@ void resumo_tick(t_tick now) {
 		sample_exp(sd, c, count);
 		// Ligou/desligou: avisa sempre (o widget abre sozinho). No fim do tick: stop() + próxima caçada da fila acontecem
 		// no mesmo tick e não aparecem como "desligou".
-		const bool on = resumo_in_cycle(cid);
-		if (c.sub && (DIFF_TICK(now, c.pushed) >= PUSH_MS || on != c.was_on))
+		// #672: também pausado (você no controle) e caído, para o indicador embaixo do personagem, com ou sem o widget aberto.
+		const int32 coarse = resumo_coarse(sd);
+		const bool changed = coarse != c.coarse;
+		if (c.sub && (DIFF_TICK(now, c.pushed) >= PUSH_MS || changed))
 			push(sd, c);
-		else if (on != c.was_on)
+		else if (changed)
 			push_fields(sd, resumo_live(sd));
-		c.was_on = on;
+		c.coarse = coarse;
 		if (c.dirty && DIFF_TICK(now, c.saved) >= SAVE_MS)
 			save(cid, c, false);
 	}

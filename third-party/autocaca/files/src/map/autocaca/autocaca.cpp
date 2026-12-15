@@ -7035,7 +7035,7 @@ std::string resumo_live(map_session_data* sd) {
 	struct map_data* md = map_getmapdata(sd->m);
 	const int32 tg = b != nullptr && b->target != 0 ? b->target_mob : 0;
 	char buf[200];
-	snprintf(buf, sizeof(buf), "\"on\":%d,\"s\":\"%s\",\"m\":\"%s\",\"tg\":%d", on ? 1 : 0, st, md ? md->name : "", tg);
+	snprintf(buf, sizeof(buf), "\"on\":%d,\"cs\":%d,\"s\":\"%s\",\"m\":\"%s\",\"tg\":%d", on ? 1 : 0, resumo_coarse(sd), st, md ? md->name : "", tg);
 	std::string out = buf;
 	if (b != nullptr && b->cc_fila && b->cc_slot >= 0) {
 		const std::vector<int32> slots = fila_slots(sd);
@@ -7050,6 +7050,18 @@ std::string resumo_live(map_session_data* sd) {
 		}
 	}
 	return out;
+}
+
+int32 resumo_coarse(map_session_data* sd) {
+	const int32 cid = sd->status.char_id;
+	if (!resumo_in_cycle(cid))
+		return 0;
+	if (pc_isdead(sd))
+		return 3;
+	auto it = g_bots.find(cid);
+	if (it != g_bots.end() && it->second.mode != Mode::None && DIFF_TICK(it->second.manual_until, gettick()) > 0)
+		return 2;
+	return 1;
 }
 
 std::string resumo_fila(map_session_data* sd) {

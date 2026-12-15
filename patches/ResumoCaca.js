@@ -32,7 +32,7 @@ import css from './ResumoCaca.css?raw';
 const SECS = ['ritmo', 'nivel', 'fila', 'grafico', 'monstros', 'drops', 'consumo', 'zeny', 'incidentes'];
 const prefs = Preferences.get('ResumoCaca', {
 	size: 'cmp', open: false, auto: true, always: false, right: 180, top: 240, w: 420, h: 560,
-	order: SECS, prev: 'res', x: null, y: null, up: false, hidden: ['zeny'], items: [], dropMax: 6, dropSort: 'npc', dropCards: true, countDrops: true,
+	order: SECS, prev: 'res', x: null, y: null, up: false, hidden: ['zeny'], items: [], dropMax: 6, dropSort: 'npc', dropCards: true, countDrops: true, badge: true,
 	rw: 780, rh: 460,
 }, 1.0);
 const save = () => prefs.save();
@@ -654,6 +654,7 @@ options.draw = function () {
 			<label class="ui-switch"><input type="checkbox" data-p="countDrops" ${prefs.countDrops ? 'checked' : ''}><i></i>Zeny conta os drops da mochila pelo preço do NPC (com Overcharge)</label>
 			<label class="ui-switch"><input type="checkbox" data-p="auto" ${prefs.auto ? 'checked' : ''}><i></i>Abrir sozinho quando o bot ligar</label>
 			<label class="ui-switch"><input type="checkbox" data-p="always" ${prefs.always ? 'checked' : ''}><i></i>Sempre visível (mostra o estado mesmo com o bot desligado)</label>
+			<label class="ui-switch"><input type="checkbox" data-p="badge" ${prefs.badge ? 'checked' : ''}><i></i>Estado do bot embaixo da barra do personagem</label>
 			<div class="small">Posição: arraste pelo cabeçalho. Fica presa ao canto superior direito.</div>`;
 	const w = widget._host.getBoundingClientRect(), me = this._host;
 	const left = w.left - 340 - 8 >= 6 ? w.left - 340 - 8 : Math.min(innerWidth - 346, w.right + 8);
@@ -764,6 +765,53 @@ report.init = function () {
 };
 report.onAppend = drawReport;
 report.onKeyDown = function (event) { if (event.key !== 'Escape') return true; this.close(); return false; };
+
+// ---------------------------------------------------------------- indicador embaixo da barra do personagem (#672)
+// À direita da barra. O EntityLife (barra de HP/SP que segue o personagem) chama __lifeBadge a cada quadro em que desenha e quando some (gancho do
+// resumo_caca.py). Só o SEU personagem. Estado vem do "cs" do servidor: 0 desligado, 1 ligado, 2 pausado (você no controle), 3 caído.
+const BADGE = { 0: ['off', '■', 'OFF'], 1: ['on', '●', 'AUTO'], 2: ['pause', '❚❚', 'PAUSA'], 3: ['dead', '✚', 'AUTO'] };
+const BADGE_CSS = `
+.rc-life-badge{position:absolute;z-index:2;pointer-events:none;overflow:hidden;
+  display:inline-flex;align-items:center;gap:3px;padding:0 5px;border-radius:3px;white-space:nowrap;
+  font:700 calc(var(--ui-fs) - 4px)/12px var(--ui-font);letter-spacing:.5px;color:var(--ui-on-mod);background:var(--ui-ok);
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--ui-bg) 70%,transparent)}
+.rc-life-badge i{font-style:normal;font-size:calc(var(--ui-fs) - 6px)}
+.rc-life-badge[data-k="on"]{animation:rc-badge-glow 1.6s ease-in-out infinite}
+.rc-life-badge[data-k="on"] i{animation:rc-badge-dot 1.6s ease-in-out infinite}
+.rc-life-badge[data-k="on"]::after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-40%;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--ui-bg) 0%,var(--ui-on-ac) 45%),transparent);
+  opacity:.55;animation:rc-badge-sweep 2.2s linear infinite}
+.rc-life-badge[data-k="pause"]{background:var(--ui-warn)}
+.rc-life-badge[data-k="dead"]{background:var(--ui-bad)}
+.rc-life-badge[data-k="off"]{background:var(--ui-bg);color:var(--ui-tx-3)}
+@keyframes rc-badge-glow{50%{box-shadow:0 0 0 1px color-mix(in srgb,var(--ui-bg) 70%,transparent),0 0 6px var(--ui-ok)}}
+@keyframes rc-badge-dot{50%{opacity:.3;transform:scale(.7)}}
+@keyframes rc-badge-sweep{to{left:120%}}`;
+let badgeEl = null, badgeKey = '';
+function badgeState() {
+	if (!live.on) return 0;
+	if (live.cs != null) return +live.cs;
+	return live.s === 'morto' ? 3 : live.s === 'suspenso-manual' ? 2 : 1;
+}
+globalThis.__lifeBadge = (life, canvas, show) => {
+	if (!life || life.entity !== Session.Entity) return;
+	if (!show || !prefs.badge || !canvas?.parentNode) { if (badgeEl) badgeEl.style.display = 'none'; return; }
+	if (!badgeEl) {
+		if (!document.getElementById('rc-life-badge-css')) {
+			const st = document.createElement('style'); st.id = 'rc-life-badge-css'; st.textContent = BADGE_CSS; document.head.append(st);
+		}
+		badgeEl = document.createElement('div');
+		badgeEl.className = 'rc-life-badge';
+	}
+	if (badgeEl.parentNode !== canvas.parentNode) canvas.parentNode.append(badgeEl);
+	const [k, ico, txt] = BADGE[badgeState()] || BADGE[0];
+	if (badgeKey !== k) { badgeKey = k; badgeEl.dataset.k = k; badgeEl.innerHTML = `<i>${ico}</i>${txt}`; }
+	// à direita da barra, no meio da altura dela (embaixo fica o nome e o clã, que aparecem com o mouse em cima)
+	const t = `${(parseFloat(canvas.style.top) || 0) + Math.round((canvas.height - 12) / 2)}px`, l = `${(parseFloat(canvas.style.left) || 0) + canvas.width + 4}px`;
+	if (badgeEl.style.top !== t) badgeEl.style.top = t;
+	if (badgeEl.style.left !== l) badgeEl.style.left = l;
+	if (badgeEl.style.display) badgeEl.style.display = '';
+};
 
 Hotkeys.register({ id: 'resumo.toggle', label: 'Mostrar ou esconder o Resumo da Caça', module: 'Resumo da Caça', group: 'caca', run: () => widget.toggleOpen() });
 Hotkeys.register({ id: 'resumo.size', label: 'Resumo da Caça: trocar de tamanho', module: 'Resumo da Caça', group: 'caca',

@@ -47,6 +47,8 @@ bool resumo_in_cycle(int32 char_id);
 bool resumo_hunting(int32 char_id);
 /// Campos do estado ao vivo, sem chaves: "on":1,"s":"atacando","m":"gl_knt02","tg":1163,"fp":3,"fn":8,"fd":233,"fg":400
 std::string resumo_live(map_session_data* sd);
+/// Estado resumido para o indicador embaixo do personagem (#672): 0 desligado, 1 ligado, 2 pausado (você no controle), 3 caído.
+int32 resumo_coarse(map_session_data* sd);
 /// Fila das Caçadas inteira, para a Completa: [[mob,"mapa",feito,meta,estado],...] (estado 0 fila, 1 agora, 2 feita).
 std::string resumo_fila(map_session_data* sd);
 
