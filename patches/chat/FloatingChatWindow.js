@@ -49,9 +49,12 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 	const resetIdle = (ms = IDLE_MS) => {
 		clearTimeout(idleTimer);
 		fc()?.classList.remove('idle');
-		if (!owner.settings.idleFade) return;
+		if (!owner.tabSettings(tab.id).idleFade) return;
 		idleTimer = setTimeout(() => {
 			if (hovered) return;
+			// Com as configurações do chat abertas a aba não apaga: o "Fundo" mexido ali
+			// precisa aparecer na hora (antes ela ficava no fundo de ocioso, #768).
+			if (owner.settingsOpen?.()) return resetIdle(ms);
 			fc()?.classList.add('idle');
 			fc()?.classList.remove('touched');
 		}, ms);
@@ -195,6 +198,8 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 		clearTimeout(idleTimer);
 	};
 	component.onScale = () => log.relayout();
+	/** Acende a janela (saiu do ocioso) e recomeça a contagem; chamado ao mudar as configurações. */
+	component.wake = () => resetIdle();
 	component.setTitle = name => {
 		const title = component.getRoot()?.querySelector('.fc-title');
 		if (title) title.textContent = name;

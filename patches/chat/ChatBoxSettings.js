@@ -2,8 +2,9 @@
  * UI/Components/ChatBoxSettings/ChatBoxSettings.js: configurações do chat
  * novo (#324), no lugar da janela de filtros do roBrowser.
  *
- * Canais marcados valem para a aba escolhida; aparência e anti-spam valem
- * para o chat inteiro. Tudo aplica na hora e fica salvo (Preferences
+ * Canais, aparência e anti-spam valem para a aba escolhida (#768); tema,
+ * cores dos canais e mensagens escondidas valem para o chat inteiro. Tudo
+ * aplica na hora e fica salvo (Preferences
  * 'ChatV2', pelo ChatBox). O ChatBox é lido pelo UIManager para não criar
  * import circular com o ChatBox.js.
  */
@@ -32,10 +33,14 @@ ChatBoxSettings.render = () => `
 	<div class="cs-title">
 		<span class="cs-diamond"></span>
 		<span class="cs-heading">Configurações do chat</span>
-		<span class="cs-sep">·</span>
-		<input class="cs-tabname" type="text" maxlength="24" spellcheck="false" title="Nome da aba" />
-		<select class="cs-tabpick" title="Trocar de aba"></select>
+		<span class="cs-flex"></span>
 		<button class="cs-x" type="button" title="Fechar">×</button>
+	</div>
+	<div class="cs-scope">
+		<span class="cs-scope-l">Aba</span>
+		<select class="cs-tabpick" title="Trocar de aba"></select>
+		<input class="cs-tabname" type="text" maxlength="24" spellcheck="false" title="Nome da aba" />
+		<span class="cs-hint cs-scope-hint">Canais, aparência e anti-spam abaixo valem só para esta aba.</span>
 	</div>
 	<div class="cs-cols">
 		<section class="cs-col cs-channels">
@@ -43,35 +48,46 @@ ChatBoxSettings.render = () => `
 				<span class="cs-actions">
 					<button type="button" class="cs-chip" data-act="all">Todos</button>
 					<button type="button" class="cs-chip" data-act="none">Nenhum</button>
-					<button type="button" class="cs-chip" data-act="colors" title="Volta as cores padrão de todos os canais">Restaurar cores</button>
 				</span>
 			</div>
 			<div class="cs-groups"></div>
 		</section>
 		<section class="cs-col cs-look">
-			<div class="cs-h"><span class="cs-dot"></span>Aparência</div>
+			<div class="cs-h"><span class="cs-dot"></span>Aparência desta aba</div>
 			<div class="cs-box">
-				<div class="cs-label">Tema do chat <span class="cs-hint">(também em Esc › Aparência)</span></div>
-				<div class="cs-sizes cs-theme"></div>
 				<label class="cs-range">Fundo <span class="cs-val" data-val="opacity"></span>
 					<input type="range" min="0" max="100" step="1" data-set="opacity" /></label>
 				<label class="cs-range">Fundo quando ocioso <span class="cs-val" data-val="idleOpacity"></span>
 					<input type="range" min="0" max="100" step="1" data-set="idleOpacity" /></label>
 				<label class="cs-check"><input type="checkbox" data-set="idleFade" /><i></i>Esmaecer quando não estou usando</label>
 				<div class="cs-label">Tamanho da letra</div>
-				<div class="cs-sizes"></div>
+				<div class="cs-sizes cs-font"></div>
 				<label class="cs-check"><input type="checkbox" data-set="timestamps" /><i></i>Mostrar horário</label>
 				<label class="cs-check"><input type="checkbox" data-set="tags" /><i></i>Mostrar tag do canal</label>
 				<label class="cs-check"><input type="checkbox" data-set="serverColors" /><i></i>Usar cores enviadas pelo servidor</label>
 			</div>
-			<div class="cs-h"><span class="cs-dot"></span>Menos spam</div>
+			<div class="cs-h"><span class="cs-dot"></span>Menos spam nesta aba</div>
 			<div class="cs-box">
 				<label class="cs-check"><input type="checkbox" data-set="collapseRepeats" /><i></i>Juntar mensagens repetidas (×N)</label>
 				<label class="cs-check"><input type="checkbox" data-set="aggregateLoot" /><i></i>Somar loot do mesmo item</label>
+			</div>
+			<button type="button" class="cs-chip cs-copyall" title="Copia aparência e anti-spam desta aba para as outras (os canais de cada uma não mudam)">Usar estas opções em todas as abas</button>
+		</section>
+	</div>
+	<div class="cs-global">
+		<div class="cs-h"><span class="cs-dot"></span>Todo o chat <span class="cs-hint">(vale para todas as abas)</span></div>
+		<div class="cs-gcols">
+			<div class="cs-box">
+				<div class="cs-label">Tema do chat <span class="cs-hint">(também em Esc › Aparência)</span></div>
+				<div class="cs-sizes cs-theme"></div>
+				<div class="cs-label">Cores dos canais <span class="cs-hint">(quadradinho ao lado de cada canal)</span></div>
+				<button type="button" class="cs-chip cs-colors" title="Volta as cores padrão de todos os canais">Restaurar cores</button>
+			</div>
+			<div class="cs-box">
 				<div class="cs-label">Mensagens escondidas <span class="cs-hint">(botão direito numa linha › Esconder)</span></div>
 				<div class="cs-hidden"></div>
 			</div>
-		</section>
+		</div>
 	</div>
 	<div class="cs-foot">
 		<button type="button" class="cs-btn cs-reset" title="Apaga as abas atuais e cria Geral, Conversa, Loot e Combate">Restaurar abas padrão</button>
@@ -108,17 +124,24 @@ ChatBoxSettings.init = function init() {
 	});
 	root.querySelector('.cs-tabpick').addEventListener('change', event => this.updateTab(Number(event.target.value)));
 
+	root.querySelector('.cs-colors').addEventListener('click', () => {
+		const box = chat();
+		if (!box) return;
+		box.settings.colors = {};
+		box.applySettings();
+		box.saveSettings();
+		buildChannels();
+		paintValues();
+	});
+	root.querySelector('.cs-copyall').addEventListener('click', () => {
+		chat()?.copyLookToAll(this.activeTab);
+		paintValues();
+	});
+
 	root.querySelector('.cs-actions').addEventListener('click', event => {
 		const action = event.target.closest('button')?.dataset.act;
 		const box = chat();
 		if (!action || !box) return;
-		if (action === 'colors') {
-			box.settings.colors = {};
-			box.applySettings();
-			box.saveSettings();
-			buildChannels();
-			return;
-		}
 		box.setTabChannels(this.activeTab, action === 'all' ? CHANNELS.map(c => c.id) : []);
 		buildChannels();
 	});
@@ -127,11 +150,12 @@ ChatBoxSettings.init = function init() {
 		const key = input.dataset.set;
 		const apply = () => {
 			const box = chat();
-			if (!box) return;
-			box.settings[key] = input.type === 'checkbox' ? input.checked : Number(input.value) / 100;
+			if (!box || this.activeTab == null) return;
+			// Só a aba escolhida (#768).
+			box.setTabLook(this.activeTab, key, input.type === 'checkbox' ? input.checked : Number(input.value) / 100, {
+				rows: input.type === 'checkbox'
+			});
 			paintValues();
-			box.applySettings({ rows: input.type === 'checkbox' });
-			box.saveSettings();
 		};
 		input.addEventListener(input.type === 'range' ? 'input' : 'change', apply);
 	});
@@ -147,8 +171,9 @@ ChatBoxSettings.init = function init() {
 
 function paintValues() {
 	const root = ChatBoxSettings.getRoot();
-	const settings = chat()?.settings;
-	if (!root || !settings) return;
+	const box = chat();
+	if (!root || !box || ChatBoxSettings.activeTab == null) return;
+	const settings = box.tabSettings(ChatBoxSettings.activeTab);
 	root.querySelectorAll('[data-set]').forEach(input => {
 		const value = settings[input.dataset.set];
 		if (input.type === 'checkbox') input.checked = !!value;
@@ -171,7 +196,7 @@ function paintValues() {
 			return button;
 		})
 	);
-	const sizes = root.querySelector('.cs-sizes:not(.cs-theme)');
+	const sizes = root.querySelector('.cs-font');
 	sizes.replaceChildren(
 		...FONT_SIZES.map(size => {
 			const button = document.createElement('button');
@@ -181,17 +206,14 @@ function paintValues() {
 			button.textContent = `${size}`;
 			button.style.fontSize = `${Math.min(size, 15)}px`;
 			button.addEventListener('click', () => {
-				const box = chat();
-				box.settings.fontSize = size;
-				box.applySettings();
-				box.saveSettings();
+				chat().setTabLook(ChatBoxSettings.activeTab, 'fontSize', size);
 				paintValues();
 			});
 			return button;
 		})
 	);
 	const hidden = root.querySelector('.cs-hidden');
-	const rules = settings.hidden || [];
+	const rules = box.settings.hidden || [];
 	if (!rules.length) {
 		hidden.innerHTML = '<div class="cs-empty">Nenhuma. Clique com o botão direito numa mensagem de sistema para esconder as iguais.</div>';
 	} else {
@@ -325,6 +347,8 @@ ChatBoxSettings.open = function open(id) {
 	if (!this.__active) this.append();
 	this._host.style.display = '';
 	this.updateTab(id);
+	// Acende as abas destacadas que estavam no fundo de ocioso: o que mudar aqui aparece na hora.
+	chat()?.applySettings?.({ rows: false });
 	this.focus?.();
 };
 

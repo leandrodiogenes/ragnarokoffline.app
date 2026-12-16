@@ -26,7 +26,7 @@ import Mouse from 'Controls/MouseEventHandler.js';
 import Cursor from 'UI/CursorManager.js';
 import BattleMode from 'Controls/BattleMode.js';
 import History from './History.js';
-import ChatTabStore, { FLOATING_SIZE, MAX_TABS } from './ChatTabStore.js';
+import ChatTabStore, { FLOATING_SIZE, MAX_TABS, LOOK_KEYS } from './ChatTabStore.js';
 import createFloatingChatWindow from './FloatingChatWindow.js';
 import logCss from './ChatLogView.css?raw';
 import UIManager from 'UI/UIManager.js';
@@ -54,7 +54,7 @@ const IDLE_MS = 4000;
 const TOUCH_IDLE_MS = 9000;
 const SIZE = Object.freeze({ minW: 300, maxW: 2400, minH: 60, maxH: 1300 });
 
-/** Configurações do chat (todas as abas). */
+/** Configurações do chat. As chaves de LOOK_KEYS são o padrão de cada aba, que guarda as suas (#768). */
 export const DEFAULT_SETTINGS = Object.freeze({
 	opacity: 0.72,
 	idleOpacity: 0.1,
@@ -179,6 +179,39 @@ const myName = () => Session.Entity?.display?.name || Session.character?.name ||
 /* Cores e aparência                                                    */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Configurações efetivas da aba `id` (#768): as gerais com a aparência e o
+ * anti-spam dela por cima. Cacheado: o log lê isto a cada linha.
+ */
+const _tabSettings = new Map();
+ChatBox.tabSettings = function tabSettings(id) {
+	id = Number(id);
+	let merged = _tabSettings.get(id);
+	if (!merged) {
+		merged = { ...this.settings, ...(this.tabStore.get(id)?.look || {}) };
+		_tabSettings.set(id, merged);
+	}
+	return merged;
+};
+
+/** A janela de configurações está aberta? (as abas destacadas não apagam enquanto isso) */
+ChatBox.settingsOpen = () => !!ChatBoxSettings.isOpen;
+
+/** Muda uma opção de aparência/anti-spam só da aba `id` e reaplica. */
+ChatBox.setTabLook = function setTabLook(id, key, value, { rows = true } = {}) {
+	this.tabStore.setLook(id, key, value);
+	this.applySettings({ rows });
+	this.saveSettings();
+};
+
+/** Copia a aparência/anti-spam da aba `id` para todas as outras. */
+ChatBox.copyLookToAll = function copyLookToAll(id) {
+	const look = { ...this.tabSettings(id) };
+	for (const tab of this.tabStore.list()) for (const key of Object.keys(LOOK_KEYS)) this.tabStore.setLook(tab.id, key, look[key]);
+	this.applySettings();
+	this.saveSettings();
+};
+
 /** Cor efetiva da tag e do texto de um canal. */
 ChatBox.channelColors = function channelColors(id) {
 	const channel = BY_ID[id] || BY_ID.system;
@@ -225,10 +258,11 @@ function applyColorStyle(root) {
 	style.textContent = colorCss();
 }
 
-function applyVars(host) {
+/** `id`: aba cuja aparência vale nesta janela (a principal usa a aba encaixada ativa). */
+function applyVars(host, id = ChatBox.activeTab) {
 	if (!host) return;
 	UiTheme.chatSurface(host); // tema próprio do chat (Esc → Aparência → Chat, #477)
-	const s = ChatBox.settings;
+	const s = ChatBox.tabSettings(id);
 	host.style.setProperty('--cb-alpha', String(Math.max(0, Math.min(1, s.opacity))));
 	host.style.setProperty('--cb-idle', String(Math.max(0, Math.min(1, s.idleOpacity))));
 	host.style.setProperty('--chat-fs', `${Math.max(10, Math.min(20, Number(s.fontSize) || 13))}px`);
@@ -237,12 +271,14 @@ function applyVars(host) {
 
 /** Reaplica tudo que depende das configurações (janela, abas destacadas, linhas). */
 ChatBox.applySettings = function applySettings({ rows = true } = {}) {
+	_tabSettings.clear();
 	applyVars(this._host);
 	applyColorStyle(this._shadow);
-	for (const view of views.values()) {
+	for (const [id, view] of views) {
 		if (view.floating) {
-			applyVars(view.floating._host);
+			applyVars(view.floating._host, id);
 			applyColorStyle(view.floating._shadow);
+			view.floating.wake?.();
 		}
 		if (rows) view.log.refreshRows();
 	}
@@ -288,7 +324,7 @@ function setIdle(idle) {
 function resetIdle(ms = IDLE_MS) {
 	clearTimeout(_idleTimer);
 	setIdle(false);
-	if (!ChatBox.settings.idleFade) return;
+	if (!ChatBox.tabSettings(ChatBox.activeTab).idleFade) return;
 	_idleTimer = setTimeout(() => {
 		const searching = $('#chatbox')?.classList.contains('searching');
 		if (!_hovered && !inputActive() && !searching && !ChatBoxSettings.isOpen) {
@@ -850,7 +886,7 @@ function floatView(tab) {
 		},
 		isLocked: () => ChatBox.tabStore.locked
 	});
-	applyVars(view.floating._host);
+	applyVars(view.floating._host, tab.id);
 	applyColorStyle(view.floating._shadow);
 	view.log.element.classList.add('active');
 	view.log.relayout();
@@ -882,6 +918,9 @@ ChatBox.switchTab = function switchTab(tabID, select = true) {
 			view.log.relayout();
 		}
 	}
+	// Cada aba tem sua aparência (#768): a janela principal segue a aba ativa.
+	applyVars(this._host);
+	resetIdle();
 	if ($('#chatbox')?.classList.contains('searching')) runSearch();
 	persistLayout();
 };
@@ -897,8 +936,13 @@ function paintBadge(id) {
 ChatBox.addNewTab = function addNewTab(name, channels) {
 	if (this.tabStore.locked) return null;
 	const base = this.tabStore.get(this.tabStore.selectedId);
-	const tab = this.tabStore.create({ name: name || `Aba ${this.tabCount + 1}`, channels: channels || base?.channels || [] });
+	const tab = this.tabStore.create({
+		name: name || `Aba ${this.tabCount + 1}`,
+		channels: channels || base?.channels || [],
+		look: base?.look // aba nova nasce com a aparência da aba de onde saiu (#768)
+	});
 	if (!tab) return null;
+	_tabSettings.delete(tab.id);
 	createTabView(tab);
 	this.switchTab(tab.id);
 	return tab.id;
@@ -980,6 +1024,7 @@ ChatBox.restoreDefaultTabs = function restoreDefaultTabs() {
 		views.delete(id);
 	}
 	this.tabStore = ChatTabStore.defaults();
+	_tabSettings.clear();
 	restoreTabViews();
 	persistLayout();
 };
@@ -1645,22 +1690,14 @@ ChatBox.openLineMenu = function openLineMenu(event, { name, row, message, log })
 			label: 'Tamanho da letra',
 			submenu: [11, 12, 13, 14, 16, 18].map(size => ({
 				label: `${size} px`,
-				checked: Number(this.settings.fontSize) === size,
-				action: () => {
-					this.settings.fontSize = size;
-					this.applySettings();
-					this.saveSettings();
-				}
+				checked: Number(this.tabSettings(tabId).fontSize) === size,
+				action: () => this.setTabLook(tabId, 'fontSize', size)
 			}))
 		},
 		{
 			label: 'Mostrar horário',
-			checked: !!this.settings.timestamps,
-			action: () => {
-				this.settings.timestamps = !this.settings.timestamps;
-				this.applySettings();
-				this.saveSettings();
-			}
+			checked: !!this.tabSettings(tabId).timestamps,
+			action: () => this.setTabLook(tabId, 'timestamps', !this.tabSettings(tabId).timestamps)
 		},
 		{ label: 'Limpar aba', action: () => log?.clear() }
 	);

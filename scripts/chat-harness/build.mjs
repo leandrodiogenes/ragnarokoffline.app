@@ -24,6 +24,7 @@ await build({
 		{ find: 'Engine/SessionStorage.js', replacement: S('Session.js') },
 		{ find: 'Renderer/EntityManager.js', replacement: S('EntityManager.js') },
 		{ find: 'UI/WheelSteps.js', replacement: path.join(RB, 'UI/WheelSteps.js') },
+		{ find: 'UI/Components/UiTheme/UiTheme.js', replacement: path.join(APP, 'patches/theme/UiTheme.js') },
 		{ find: 'UI/TouchScroll.js', replacement: path.join(APP, 'patches/touch/TouchScroll.js') },
 		{ find: /^UI\/Components\/(ChatBox|ChatBoxSettings)\//, replacement: path.join(H, 'src/$1/') }
 	] },

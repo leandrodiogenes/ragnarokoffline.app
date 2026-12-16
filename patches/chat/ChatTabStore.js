@@ -3,7 +3,9 @@
  * serializáveis; o DOM fica no ChatBox.
  *
  * Aba = { id, name, channels: [canal...], location: 'docked'|'floating',
- *         dockedIndex, geometry: {x, y, width, height}, unread }
+ *         dockedIndex, geometry: {x, y, width, height}, look, unread }
+ * look (#768) = aparência e anti-spam só desta aba (LOOK_KEYS); o que faltar
+ * vem das configurações gerais do chat.
  * Layout salvo com version 2. O layout antigo (version 1, filtros numéricos)
  * não é migrado: os filtros antigos punham quase tudo em "Public Log", então
  * a separação nova começa das abas padrão.
@@ -18,6 +20,31 @@ export const FLOATING_SIZE = Object.freeze({
 	min: { width: 220, height: 90 },
 	max: { width: 2400, height: 1400 }
 });
+
+/** Opções que cada aba guarda para si (#768). */
+export const LOOK_KEYS = Object.freeze({
+	opacity: 'ratio',
+	idleOpacity: 'ratio',
+	idleFade: 'bool',
+	fontSize: 'size',
+	timestamps: 'bool',
+	tags: 'bool',
+	serverColors: 'bool',
+	collapseRepeats: 'bool',
+	aggregateLoot: 'bool'
+});
+
+export function cleanLook(look) {
+	const out = {};
+	if (!look || typeof look !== 'object') return out;
+	for (const [key, kind] of Object.entries(LOOK_KEYS)) {
+		const value = look[key];
+		if (kind === 'bool' && typeof value === 'boolean') out[key] = value;
+		else if (kind === 'ratio' && Number.isFinite(value)) out[key] = Math.max(0, Math.min(1, value));
+		else if (kind === 'size' && Number.isFinite(value)) out[key] = Math.max(10, Math.min(20, Math.round(value)));
+	}
+	return out;
+}
 
 const validId = value => Number.isSafeInteger(value) && value >= 0;
 const cleanChannels = list => (Array.isArray(list) ? [...new Set(list.filter(isChannel))] : []);
@@ -67,7 +94,8 @@ export default class ChatTabStore {
 				channels: cleanChannels(record.channels),
 				location: record.location === 'floating' ? 'floating' : 'docked',
 				dockedIndex: validId(record.dockedIndex) ? record.dockedIndex : 0,
-				geometry: safeGeometry(record.geometry)
+				geometry: safeGeometry(record.geometry),
+				look: cleanLook(record.look)
 			};
 			store.nextId = Math.max(store.nextId, record.id + 1);
 		}
@@ -97,6 +125,7 @@ export default class ChatTabStore {
 				channels: [...tab.channels],
 				location: tab.location,
 				dockedIndex: tab.dockedIndex,
+				look: { ...tab.look },
 				...(tab.geometry ? { geometry: { ...tab.geometry } } : {})
 			})),
 			dockedOrder: [...this.dockedOrder],
@@ -119,7 +148,7 @@ export default class ChatTabStore {
 		return Object.values(this.tabs);
 	}
 
-	create({ name, channels = [], location = 'docked' } = {}) {
+	create({ name, channels = [], location = 'docked', look } = {}) {
 		if (this.count >= MAX_TABS) return null;
 		if (!validId(this.nextId)) this.nextId = 0;
 		while (this.get(this.nextId)) this.nextId++;
@@ -129,7 +158,8 @@ export default class ChatTabStore {
 			name: String(name || `Aba ${id + 1}`).slice(0, 24),
 			channels: cleanChannels(channels),
 			location,
-			dockedIndex: this.dockedOrder.length
+			dockedIndex: this.dockedOrder.length,
+			look: cleanLook(look)
 		};
 		this.tabs[id] = tab;
 		if (location === 'docked') {
@@ -191,6 +221,11 @@ export default class ChatTabStore {
 	setChannels(id, channels) {
 		const tab = this.get(id);
 		if (tab) tab.channels = cleanChannels(channels);
+	}
+
+	setLook(id, key, value) {
+		const tab = this.get(id);
+		if (tab && key in LOOK_KEYS) tab.look = cleanLook({ ...tab.look, [key]: value });
 	}
 
 	setGeometry(id, geometry) {

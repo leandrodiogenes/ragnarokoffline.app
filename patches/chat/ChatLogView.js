@@ -338,8 +338,9 @@ export class ChatLog {
 		return this.scroller.children;
 	}
 
+	/** Configurações desta aba (aparência e anti-spam são por aba, #768). */
 	get settings() {
-		return this.owner.settings;
+		return this.owner.tabSettings ? this.owner.tabSettings(this.tabId) : this.owner.settings;
 	}
 
 	_bind() {
