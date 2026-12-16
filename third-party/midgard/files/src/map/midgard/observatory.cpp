@@ -3,6 +3,7 @@
 // servidor cair, perde-se no máximo o último minuto de medição.
 
 #include "observatory.hpp"
+#include "ponte.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -374,6 +375,8 @@ void reply(const int32 fd, const char* req, const std::string& payload) {
 		ShowInfo("Midgard ui: %s\n", payload.c_str());
 		return;
 	}
+	if (ponte_reply(fd, req, payload))  // pedido que veio por pacote: resposta inteira, sem fatiar (#773)
+		return;
 	// Corte só entre caracteres UTF-8: o client lê cada linha como UTF-8 e, se ela vier partida no meio de
 	// um acento, cai para windows-1252 na linha inteira ("CÃ³pia", #334).
 	constexpr size_t CHUNK = 180;

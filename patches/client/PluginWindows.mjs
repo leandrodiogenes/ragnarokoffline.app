@@ -29,6 +29,7 @@ import DB from 'DB/DBManager.js';
 import ItemTable from 'DB/Items/ItemTable.js';
 import Session from 'Engine/SessionStorage.js';
 import EntityManager from 'Renderer/EntityManager.js';
+import Network from 'Network/NetworkManager.js';
 
 // ---------------------------------------------------------------------------
 // Windows
@@ -211,10 +212,145 @@ export function itemIcon(id) {
 
 const REPLY = /^@@reply (\d+) (\d+)\/(\d+) ?([\s\S]*)$/;
 const EVENT = /^@@event ([a-z][a-z0-9_]{1,23})(?: ([\s\S]*))?$/;
-const pending = new Map();  // id -> { parts: [], resolve, reject, timer }
+// id -> { command, op, via, sent, parts: [], chunks: [], resolve, reject, timer, send, line }
+const pending = new Map();
 let nextId = 1;
 let installed = false;
 let onServerEvent = null;
+
+// ---------------------------------------------------------------------------
+// Packet bridge (épico 53, #773). Server side: third-party/midgard/.../ponte.hpp.
+//
+// The same request in a packet of our own, answered by whole packets (60 KB
+// each, more with the "continues" flag) instead of 180-byte @@reply lines
+// through the chat box:
+//
+//     0x0CF0 CZ_UI_REQUEST  W id, W len, L req, char cmd[24], body (UTF-8)
+//     0x0CF1 ZC_UI_REPLY    W id, W len, L req, B flags (1 more, 2 error), B code, body
+//     0x0CF2 ZC_UI_EVENT    W id, W len, char cmd[24], body   (reserved, #774)
+//
+// Neither side may send a packet the other does not know: rAthena drops the
+// connection on one, and roBrowser swallows everything buffered after an id
+// it has no length for. So the client first asks by chat, `@ponteui <id>
+// hello`; an old server never answers and every window stays on the chat. A
+// new one answers `1|cmd,cmd,...` (the commands it lets through) or `off`.
+// Only those commands then go by packet, and the server answers by packet only
+// a request that came by packet. A reconnect forgets all of it. A reply that
+// still comes back by chat (an NPC module) is taken just the same.
+// ---------------------------------------------------------------------------
+
+const UI_REQUEST = 0x0cf0, UI_REPLY = 0x0cf1, UI_EVENT = 0x0cf2;
+const CMD_LEN = 24;
+const MAX_REQUEST = 32000;          // the server reads up to 32 KB per packet once the handshake is done
+const RETRY_MS = 15000;             // a hello lost in a map change is asked again after this
+const FLAG_MORE = 1, FLAG_ERROR = 2;
+const CODE_NOT_ALLOWED = 2, CODE_OFF = 4;
+const utf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder('utf-8');
+const bridge = { state: 'unknown', commands: new Set(), at: 0, log: [] };
+// For tools/perf/ondecai.mjs and the game-access tool: read-only view of the bridge.
+globalThis.__ponte = {
+	get state() { return bridge.state; },
+	get commands() { return [...bridge.commands]; },
+	get log() { return bridge.log.slice(); },
+};
+
+function record(request, bytes) {
+	bridge.log.push({ cmd: request.command, op: request.op, via: request.via, ms: Math.round(performance.now() - request.sent),
+		pieces: request.via === 'pacote' ? request.chunks.length : request.parts.length, bytes });
+	if (bridge.log.length > 200) bridge.log.shift();
+}
+
+function finish(id, request, text, bytes) {
+	clearTimeout(request.timer);
+	pending.delete(id);
+	record(request, bytes);
+	request.resolve(text);
+}
+
+function PONTE_ZC_UI_REPLY(fp, end) {
+	this.req = fp.readULong();
+	this.flags = fp.readUChar();
+	this.code = fp.readUChar();
+	const at = fp.tell(), n = Math.max(0, end - at);
+	// The reader's buffer is reused for the next packet: keep a copy.
+	this.body = new Uint8Array(fp.view.buffer, fp.view.byteOffset + at, n).slice();
+}
+PONTE_ZC_UI_REPLY.size = -1;
+
+function PONTE_ZC_UI_EVENT(fp, end) {
+	this.command = fp.readString(CMD_LEN);
+	const at = fp.tell(), n = Math.max(0, end - at);
+	this.text = fromUtf8.decode(new Uint8Array(fp.view.buffer, fp.view.byteOffset + at, n));
+}
+PONTE_ZC_UI_EVENT.size = -1;
+
+/** The request as sendPacket wants it: build() -> { buffer, view } (the zone encryption rewrites the id). */
+function PONTE_CZ_UI_REQUEST(id, command, body) {
+	this.id = id; this.command = command; this.body = body;
+}
+PONTE_CZ_UI_REQUEST.prototype.build = function () {
+	const cmd = utf8.encode(this.command).subarray(0, CMD_LEN - 1);
+	const len = 8 + CMD_LEN + this.body.length;
+	const buffer = new ArrayBuffer(len), view = new DataView(buffer), bytes = new Uint8Array(buffer);
+	view.setUint16(0, UI_REQUEST, true);
+	view.setUint16(2, len, true);
+	view.setUint32(4, this.id, true);
+	bytes.set(cmd, 8);
+	bytes.set(this.body, 8 + CMD_LEN);
+	return { buffer, view };
+};
+
+function onReply(pkt) {
+	const request = pending.get(pkt.req);
+	if (!request) return;  // late (timed out) or not ours
+	request.chunks.push(pkt.body);
+	if (pkt.flags & FLAG_MORE) return;
+	const size = request.chunks.reduce((sum, c) => sum + c.length, 0);
+	const all = new Uint8Array(size);
+	let at = 0;
+	for (const c of request.chunks) { all.set(c, at); at += c.length; }
+	const text = fromUtf8.decode(all);
+	if (!(pkt.flags & FLAG_ERROR)) { finish(pkt.req, request, text, size); return; }
+	// Not let through (or the bridge was switched off): the same request again, by chat.
+	if (pkt.code === CODE_NOT_ALLOWED || pkt.code === CODE_OFF) {
+		if (pkt.code === CODE_OFF) bridge.state = 'off';
+		bridge.commands.delete(request.command);
+		request.via = 'chat'; request.chunks = [];
+		if (request.send(request.line)) return;
+	}
+	clearTimeout(request.timer);
+	pending.delete(pkt.req);
+	request.reject(new Error(`@${request.command}: ${text || 'a ponte por pacote recusou o pedido'} (código ${pkt.code})`));
+}
+
+function resetBridge() {
+	bridge.state = 'unknown';
+	bridge.commands = new Set();
+	bridge.tries = 0;
+}
+
+/** Asks the server once per connection whether it takes the packet; never waits for the answer. */
+function ensureBridge(send) {
+	if (bridge.state === 'on' || bridge.state === 'off' || bridge.state === 'asking') return;
+	if (bridge.state === 'failed' && performance.now() - bridge.at < RETRY_MS) return;
+	// An old server never answers: after three tries this connection stays on the chat.
+	if ((bridge.tries = (bridge.tries || 0) + 1) > 3) { bridge.state = 'off'; return; }
+	bridge.state = 'asking';
+	bridge.at = performance.now();
+	chatRequest('ponteui', 'hello', 5000, send).then(text => {
+		if (bridge.state !== 'asking') return;  // reconnected meanwhile
+		const [version, list] = String(text).split('|');
+		if (version === '1') {
+			bridge.commands = new Set((list || '').split(',').filter(Boolean));
+			bridge.state = 'on';
+		} else {
+			bridge.state = 'off';
+		}
+	}, () => {
+		if (bridge.state === 'asking') { bridge.state = 'failed'; bridge.at = performance.now(); }
+	});
+}
 
 // dispbottom arrives as the player's own speech (ZC_NPC_CHAT, or
 // ZC_NOTIFY_PLAYERCHAT without a colour), and the client draws it in a bubble
@@ -233,6 +369,13 @@ function hideBubble(text) {
 function install() {
 	if (installed) return;
 	installed = true;
+	Network.registerPacket(UI_REPLY, PONTE_ZC_UI_REPLY);
+	Network.registerPacket(UI_EVENT, PONTE_ZC_UI_EVENT);
+	Network.hookPacket(PONTE_ZC_UI_REPLY, onReply);
+	Network.hookPacket(PONTE_ZC_UI_EVENT, pkt => onServerEvent?.(pkt.command, pkt.text));
+	// Every connection (login, character server, map server, a reconnect) starts on the chat again.
+	const connect = Network.connect;
+	Network.connect = function (...args) { resetBridge(); return connect.apply(this, args); };
 	const addText = ChatBox.addText;
 	ChatBox.addText = function (text, ...rest) {
 		const event = typeof text === 'string' ? EVENT.exec(text) : null;
@@ -249,9 +392,9 @@ function install() {
 		const part = Number(match[2]), parts = Number(match[3]);
 		request.parts[part - 1] = match[4];
 		if (part === parts || request.parts.filter(p => p !== undefined).length === parts) {
-			clearTimeout(request.timer);
-			pending.delete(Number(match[1]));
-			request.resolve(request.parts.join(''));
+			if (request.via === 'pacote') request.via = 'pacote+chat';  // asked by packet, answered by chat (NPC module)
+			const reply = request.parts.join('');
+			finish(Number(match[1]), request, reply, reply.length);
 		}
 		return undefined;
 	};
@@ -265,24 +408,51 @@ export function listen(listener) {
 	onServerEvent = listener;
 }
 
-/**
- * Ask the mod's server script for something: sends `@<command> <id> <text>`
- * and resolves with the text of its @@reply lines.
- * @param {Function} send - sends an @command as the player (serverCommand)
- */
-export function request(command, text, timeout, send) {
+/** The request by chat: `@<command> <id> <text>`, answered by @@reply lines. */
+function chatRequest(command, text, timeout, send) {
+	return sendRequest(command, text, timeout, send, false);
+}
+
+function sendRequest(command, text, timeout, send, packet) {
 	install();
 	const id = nextId++;
+	const line = `@${command} ${id}${text ? ` ${text}` : ''}`;
+	const body = packet ? utf8.encode(text || '') : null;
 	return new Promise((resolve, reject) => {
+		if (body && 8 + CMD_LEN + body.length > MAX_REQUEST) {
+			reject(new Error(`@${command}: pedido grande demais (${body.length} bytes)`));
+			return;
+		}
 		const timer = setTimeout(() => {
 			pending.delete(id);
 			reject(new Error(`no answer to @${command} within ${timeout} ms -- is the mod's server script loaded?`));
 		}, timeout);
-		pending.set(id, { parts: [], resolve, reject, timer });
-		if (!send(`@${command} ${id}${text ? ` ${text}` : ''}`)) {
+		const request = { command, op: String(text || '').split(' ')[0].slice(0, 16), via: packet ? 'pacote' : 'chat',
+			sent: performance.now(), parts: [], chunks: [], resolve, reject, timer, send, line };
+		pending.set(id, request);
+		let sent = false;
+		if (packet) {
+			if (Session.Entity) { Network.sendPacket(new PONTE_CZ_UI_REQUEST(id, command, body)); sent = true; }
+		} else {
+			sent = send(line);
+		}
+		if (!sent) {
 			clearTimeout(timer);
 			pending.delete(id);
 			reject(new Error('not in game'));
 		}
 	});
+}
+
+/**
+ * Ask the mod's server script for something and resolve with its answer:
+ * by packet when the server lets this command through (#773), else by chat,
+ * `@<command> <id> <text>` answered by @@reply lines. Same promise either way.
+ * @param {Function} send - sends an @command as the player (serverCommand)
+ */
+export function request(command, text, timeout, send) {
+	install();
+	ensureBridge(send);
+	const packet = bridge.state === 'on' && bridge.commands.has(command);
+	return sendRequest(command, text, timeout, send, packet);
 }

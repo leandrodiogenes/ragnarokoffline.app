@@ -252,6 +252,17 @@ ACMD_FUNC(lootui)
 }
 ''')
 
+# @ponteui: aperto de mão da ponte por pacote (épico 53, #773, ponte.hpp). O pacote 0x0CF0 entra no clif mais abaixo.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ponteui)', 'ACMD_DEF(ponteui), // Midgard: ponte por pacote')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_ponteui', '''
+/* @ponteui -- ponte por pacote (aperto de mão). Marker: atcommand_midgard_ponteui */
+#include "../map/midgard/ponte.hpp"
+ACMD_FUNC(ponteui)
+{
+	return midgard::ponte_ui(fd, sd, message);
+}
+''')
+
 # @atlasui e @ir: Atlas de mapas (épico 22, atlas.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(atlasui)', 'ACMD_DEF(atlasui), // Midgard: Atlas de mapas\nACMD_DEF(ir), // Midgard: teleporte pelo Atlas')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_atlas', '''
@@ -557,6 +568,26 @@ if 'midgard::atlas_map_loaded' not in text:
     text = text.replace('#include "clif.hpp"\n', '#include "clif.hpp"\n#include "midgard/atlas.hpp" // Midgard\n', 1)
     text = text.replace(anchor, '\tmidgard::atlas_map_loaded(*sd); // Midgard: recentes do Atlas\n\n' + anchor, 1)
     clif_cpp.write_text(text, encoding='utf-8', newline='\n')
+
+# Ponte por pacote (épico 53, #773): pedido 0x0CF0 das janelas, entregue a midgard::ponte_request (ponte.hpp).
+# O ID tem de ficar abaixo de MAX_PACKET_DB (0xCFF); 0x0CF0-0x0CFE estão livres no rAthena e no roBrowser.
+text = clif_cpp.read_text(encoding='utf-8')
+if 'clif_parse_UiRequest' not in text:
+    anchor = 'void packetdb_readdb(){\n'
+    if text.count(anchor) != 1:
+        sys.exit('clif.cpp: âncora da ponte por pacote (packetdb_readdb) não encontrada ou repetida')
+    text = text.replace('#include "clif.hpp"\n', '#include "clif.hpp"\n#include "midgard/ponte.hpp" // Midgard: ponte por pacote\n', 1)
+    text = text.replace(anchor, '/// Midgard: pedido de janela por pacote (#773).\n'
+                        'void clif_parse_UiRequest(int32 fd, map_session_data* sd) {\n\tmidgard::ponte_request(fd, sd);\n}\n\n' + anchor, 1)
+    clif_cpp.write_text(text, encoding='utf-8', newline='\n')
+packetdb = server / 'src/map/clif_packetdb.hpp'
+text = packetdb.read_text(encoding='utf-8')
+if 'clif_parse_UiRequest' not in text:
+    anchor = '#endif /* CLIF_PACKETDB_HPP */'
+    if text.count(anchor) != 1:
+        sys.exit('clif_packetdb.hpp: fim do arquivo não encontrado')
+    text = text.replace(anchor, '\t// Midgard: ponte por pacote (#773)\n\tparseable_packet( 0x0cf0, -1, clif_parse_UiRequest, 0 );\n\n' + anchor, 1)
+    packetdb.write_text(text, encoding='utf-8', newline='\n')
 
 # Observatório (F1): pontos de medição. Só contam; não mudam o resultado de nada.
 obs = '#include "midgard/observatory.hpp" // Midgard\n'
