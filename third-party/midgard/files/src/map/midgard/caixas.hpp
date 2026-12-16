@@ -29,6 +29,12 @@
 //   shop <aba> <página>                 -> ok|{"tab","n","p","pages","it":[[id,preço,estado,motivo,incluído,à venda],...]}  150 por página
 //                                          estado 0 automático, 1 mantido, 2 tirado; motivo 0 fica, 1 caixa nova, 2 ARPG, 3 pacote
 //   sp <aba> <preço> <ids> · ss <aba> <estado> <ids> · sadd <aba> <preço> <ids> · sdel <aba> <ids> · sreset <aba>
+// Cash Shop nova (#681, janela CashShopWindow; abas em `midgard_caixas_cashcat`, aba do item em `midgard_caixas_cashitem`, v29):
+//   loja <versão>                       -> ok|{"v","pts","hoje","teto","gm"} + "same":1 (versão igual) ou "man","cat":[[id,"nome",ícone]],
+//                                          "it":[[id,preço,aba nativa,aba]]   nome = encodeURIComponent; aba 0 = "Sem aba"
+//   lcat add <nome> | ren <id> <nome> | ico <id> <item|0> | del <id> <destino|0> | ord <id,id,...> | az   -> ok|{"v"}  (GM 99)
+//   lit <aba|0> <ids>                   -> ok|{"v"}   muda a aba dos itens (GM 99)
+//   A compra é o pacote nativo (CZ_SE_PC_BUY_CASHITEM_LIST, aba nativa do item); favoritos e "comprar de novo" no @cdata `cash`.
 // Config: midgard_config, módulo 'caixas' (ligado por padrão); chances em 0,001% (100 = 0,1%).
 
 #ifndef MIDGARD_CAIXAS_HPP

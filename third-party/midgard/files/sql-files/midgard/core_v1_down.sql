@@ -30,4 +30,6 @@ DROP TABLE IF EXISTS `midgard_dps_measure`;
 DROP TABLE IF EXISTS `midgard_skill_build`;
 DROP TABLE IF EXISTS `midgard_caixas_item`;
 DROP TABLE IF EXISTS `midgard_caixas_cash`;
+DROP TABLE IF EXISTS `midgard_caixas_cashcat`;
+DROP TABLE IF EXISTS `midgard_caixas_cashitem`;
 DROP TABLE IF EXISTS `midgard_atlas_recent`;

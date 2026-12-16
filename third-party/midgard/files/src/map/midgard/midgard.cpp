@@ -527,6 +527,21 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`tab`, `item_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Cash Shop nova (#681): abas da janela (nome em encodeURIComponent) e a aba de cada item (sem linha = "Sem aba").
+		{ 29, "Cash Shop: abas", {
+			"CREATE TABLE IF NOT EXISTS `midgard_caixas_cashcat` ("
+			" `id` smallint unsigned NOT NULL,"
+			" `name` varchar(120) NOT NULL,"
+			" `icon` int unsigned NOT NULL DEFAULT '0',"
+			" `ord` smallint unsigned NOT NULL DEFAULT '0',"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_caixas_cashitem` ("
+			" `item_id` int unsigned NOT NULL,"
+			" `cat` smallint unsigned NOT NULL,"
+			" PRIMARY KEY (`item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

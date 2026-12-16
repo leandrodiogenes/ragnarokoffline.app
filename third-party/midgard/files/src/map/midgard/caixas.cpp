@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -25,7 +26,9 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
+#include "../script.hpp"
 #include "caixas_seed.hpp"
+#include "cashshop_seed.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "treino.hpp"
@@ -61,6 +64,17 @@ std::vector<s_cash> g_cash;
 std::set<int32> g_cash_shown;  ///< o que está à venda agora (Reciclagem #713, Gacha)
 constexpr int32 CASH_TABS = 8;  ///< New..Other (Sale fica com o rAthena)
 constexpr size_t CASH_PAGE = 150;
+
+/// Abas da janela Cash Shop nova (#681): o GM cria, renomeia, ordena e escolhe o ícone; cada item tem uma aba (ou nenhuma =
+/// "Sem aba", só em Tudo). Nome guardado como encodeURIComponent (o pedido de chat não leva acento nem espaço).
+struct s_cat {
+	int32 id = 0;
+	std::string name;
+	int32 icon = 0, ord = 0;
+};
+std::vector<s_cat> g_cats;                    ///< na ordem do GM (ord)
+std::unordered_map<int32, int32> g_item_cat;  ///< item -> aba
+uint32 g_loja_ver = 0;                        ///< muda a cada mudança da loja ou das abas: a janela só baixa a lista de novo quando muda
 
 /// Chave de config, padrão e limites. Chances em 0,001%.
 struct s_key {
@@ -210,6 +224,7 @@ void apply_shop() {
 		}
 	}
 	g_shop_version = config_version();
+	++g_loja_ver;
 	s_mapiterator* iter = mapit_getallusers();
 	for (map_session_data* pl = (map_session_data*)mapit_first(iter); mapit_exists(iter); pl = (map_session_data*)mapit_next(iter))
 		pl->status.cashshop_sent = false;
@@ -308,6 +323,70 @@ void load_cash() {
 	ShowStatus("Midgard caixas: loja de cash com %u itens, %u à venda.\n", static_cast<uint32>(g_cash.size()), static_cast<uint32>(g_cash_shown.size()));
 }
 
+/// Abas da Cash Shop nova (#681). Tabela vazia e nunca semeada: recebe as abas padrão (cashshop_seed.hpp, as da prévia aprovada).
+bool read_cats() {
+	g_cats.clear();
+	g_item_cat.clear();
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `id`, `name`, `icon`, `ord` FROM `midgard_caixas_cashcat` ORDER BY `ord`, `id`")) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[4];
+		for (int32 i = 0; i < 4; ++i)
+			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+		g_cats.push_back({ std::atoi(d[0]), d[1] ? d[1] : "", std::atoi(d[2]), std::atoi(d[3]) });
+	}
+	Sql_FreeResult(mmysql_handle);
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `item_id`, `cat` FROM `midgard_caixas_cashitem`")) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char *a, *b;
+		Sql_GetData(mmysql_handle, 0, &a, nullptr);
+		Sql_GetData(mmysql_handle, 1, &b, nullptr);
+		g_item_cat[std::atoi(a)] = std::atoi(b);
+	}
+	Sql_FreeResult(mmysql_handle);
+	return true;
+}
+
+bool seed_cats() {
+	if (!sql("START TRANSACTION"))
+		return false;
+	bool ok = sql("DELETE FROM `midgard_caixas_cashcat`") && sql("DELETE FROM `midgard_caixas_cashitem`");
+	int32 ord = 0;
+	for (const s_cashcat_seed& c : CASHCAT_SEED)
+		ok = ok && sql("INSERT INTO `midgard_caixas_cashcat` (`id`, `name`, `icon`, `ord`) VALUES (" + std::to_string(c.id) + ",'" + c.name + "',"
+			+ std::to_string(c.icon) + "," + std::to_string(++ord) + ")");
+	std::string q;
+	size_t n = 0;
+	for (const s_cashcat_item& r : CASHCAT_ITEMS) {
+		q += std::string(q.empty() ? "" : ",") + "(" + std::to_string(r.item) + "," + std::to_string(r.cat) + ")";
+		if (++n % 200 == 0) {
+			ok = ok && sql("INSERT IGNORE INTO `midgard_caixas_cashitem` (`item_id`, `cat`) VALUES " + q);
+			q.clear();
+		}
+	}
+	if (!q.empty())
+		ok = ok && sql("INSERT IGNORE INTO `midgard_caixas_cashitem` (`item_id`, `cat`) VALUES " + q);
+	if (!ok) {
+		sql("ROLLBACK");
+		return false;
+	}
+	return sql("COMMIT");
+}
+
+void load_cats() {
+	if (!read_cats()) {
+		ShowError("Midgard caixas: não consegui ler as abas da Cash Shop; a janela mostra tudo sem abas.\n");
+		return;
+	}
+	if (g_cats.empty() && config_int(MODULE, "seed_cat", 0) == 0 && seed_cats() && set_config_int(MODULE, "seed_cat", 1, "caixas"))
+		read_cats();
+}
+
 /// Lê as listas; caixa que nunca foi semeada (config seed_<caixa> = 0) recebe a padrão.
 void load() {
 	g_pool.clear();
@@ -357,7 +436,9 @@ void load() {
 		if (added)
 			ShowStatus("Midgard caixas: %u shadows acrescentadas na Caixa de Shadow.\n", static_cast<uint32>(added));
 	}
+	g_loja_ver = static_cast<uint32>(time(nullptr));  // reabrir o servidor nunca repete uma versão que a janela já tenha
 	load_cash();
+	load_cats();
 	g_loaded = true;
 	size_t n = 0;
 	for (const auto& [b, rows] : g_pool)
@@ -795,6 +876,171 @@ std::string shop_edit(map_session_data* sd, const std::string& verb, std::istrin
 	return n_json(n);
 }
 
+// ------------------------------------------------------------------ Cash Shop nova (#681)
+
+/// Pontos ganhos hoje (as mesmas variáveis do NPC CashPointRewards, loja.txt): zera quando a data muda.
+int64 today_points(map_session_data* sd) {
+	const time_t t = time(nullptr);
+	const struct tm* lt = localtime(&t);
+	const int64 today = (lt->tm_year + 1900) * 10000 + (lt->tm_mon + 1) * 100 + lt->tm_mday;
+	if (pc_readaccountreg(sd, reference_uid(add_str("#CashRewardDate"), 0)) != today)
+		return 0;
+	return pc_readaccountreg(sd, reference_uid(add_str("#CashTodayPoints"), 0));
+}
+
+/// loja <versão da janela>: saldo, ganho do dia e teto sempre; abas e itens à venda só se a versão mudou.
+///   ok|{"v":ver,"pts":N,"hoje":N,"teto":N,"gm":0|1[,"same":1 | ,"man":0|1,"cat":[[id,"nome",ícone],...],"it":[[id,preço,aba nativa,aba],...]]}
+std::string loja_json(map_session_data* sd, uint32 have) {
+	ensure_shop();
+	std::string out = "ok|{\"v\":" + std::to_string(g_loja_ver) + ",\"pts\":" + std::to_string(sd->cashPoints) + ",\"hoje\":"
+		+ std::to_string(today_points(sd)) + ",\"teto\":" + std::to_string(cfg("loja_teto")) + ",\"gm\":" + (gm(sd) ? "1" : "0");
+	if (have == g_loja_ver)
+		return out + ",\"same\":1}";
+	std::string cats, it;
+	for (const s_cat& c : g_cats)
+		cats += std::string(cats.empty() ? "" : ",") + "[" + std::to_string(c.id) + ",\"" + c.name + "\"," + std::to_string(c.icon) + "]";
+	std::set<int32> seen;  // o mesmo item em duas abas nativas: vale a primeira
+	for (const s_cash& c : g_cash) {
+		if (!cash_shown(c) || !seen.insert(c.item).second)
+			continue;
+		const auto k = g_item_cat.find(c.item);
+		it += std::string(it.empty() ? "" : ",") + "[" + std::to_string(c.item) + "," + std::to_string(c.price) + "," + std::to_string(c.tab) + ","
+			+ std::to_string(k != g_item_cat.end() ? k->second : 0) + "]";
+	}
+	return out + ",\"man\":" + std::to_string(config_int(MODULE, "cat_manual", 0)) + ",\"cat\":[" + cats + "],\"it\":[" + it + "]}";
+}
+
+/// Nome de aba: o que o encodeURIComponent da janela produz (sem aspas nem espaço), até 120 letras.
+bool cat_name_ok(const std::string& s) {
+	return !s.empty() && s.size() <= 120 && s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%._~!*()-") == std::string::npos;
+}
+s_cat* find_cat(int32 id) {
+	for (s_cat& c : g_cats)
+		if (c.id == id)
+			return &c;
+	return nullptr;
+}
+std::string ver_json() { return "ok|{\"v\":" + std::to_string(g_loja_ver) + "}"; }
+
+/// lcat add <nome> | ren <id> <nome> | ico <id> <item|0> | del <id> <destino|0> | ord <id,id,...> | az
+std::string cat_edit(map_session_data* sd, std::istringstream& in) {
+	if (!gm(sd))
+		return "err|Só GM 99 muda as abas.";
+	std::string op;
+	in >> op;
+	if (op == "add") {
+		std::string name;
+		if (!(in >> name) || !cat_name_ok(name))
+			return "err|Nome inválido.";
+		if (g_cats.size() >= 40)
+			return "err|No máximo 40 abas.";
+		int32 id = 1, ord = 1;
+		for (const s_cat& c : g_cats) {
+			id = std::max(id, c.id + 1);
+			ord = std::max(ord, c.ord + 1);
+		}
+		if (!sql("INSERT INTO `midgard_caixas_cashcat` (`id`, `name`, `icon`, `ord`) VALUES (" + std::to_string(id) + ",'" + name + "',0," + std::to_string(ord) + ")"))
+			return "err|Não consegui gravar.";
+		g_cats.push_back({ id, name, 0, ord });
+	} else if (op == "ren" || op == "ico") {
+		int32 id = 0;
+		std::string v;
+		in >> id >> v;
+		s_cat* c = find_cat(id);
+		if (c == nullptr)
+			return "err|Aba não encontrada.";
+		if (op == "ren") {
+			if (!cat_name_ok(v))
+				return "err|Nome inválido.";
+			if (!sql("UPDATE `midgard_caixas_cashcat` SET `name` = '" + v + "' WHERE `id` = " + std::to_string(id)))
+				return "err|Não consegui gravar.";
+			c->name = v;
+		} else {
+			const int32 icon = v.find_first_not_of("0123456789") == std::string::npos ? std::atoi(v.c_str()) : -1;
+			if (icon < 0 || (icon > 0 && item_db.find(static_cast<t_itemid>(icon)) == nullptr))
+				return "err|Item desconhecido.";
+			if (!sql("UPDATE `midgard_caixas_cashcat` SET `icon` = " + std::to_string(icon) + " WHERE `id` = " + std::to_string(id)))
+				return "err|Não consegui gravar.";
+			c->icon = icon;
+		}
+	} else if (op == "del") {
+		int32 id = 0, to = 0;
+		in >> id >> to;
+		if (find_cat(id) == nullptr || to == id || (to != 0 && find_cat(to) == nullptr))
+			return "err|Aba não encontrada.";
+		// nenhum item sai da loja: os da aba vão para a escolhida (0 = "Sem aba", só no Tudo)
+		bool ok = sql("START TRANSACTION")
+			&& sql(to ? "UPDATE `midgard_caixas_cashitem` SET `cat` = " + std::to_string(to) + " WHERE `cat` = " + std::to_string(id)
+			          : "DELETE FROM `midgard_caixas_cashitem` WHERE `cat` = " + std::to_string(id))
+			&& sql("DELETE FROM `midgard_caixas_cashcat` WHERE `id` = " + std::to_string(id));
+		if (!ok) {
+			sql("ROLLBACK");
+			return "err|Não consegui gravar.";
+		}
+		sql("COMMIT");
+		for (auto it = g_item_cat.begin(); it != g_item_cat.end();) {
+			if (it->second == id) {
+				if (to)
+					(it++)->second = to;
+				else
+					it = g_item_cat.erase(it);
+			} else
+				++it;
+		}
+		g_cats.erase(std::remove_if(g_cats.begin(), g_cats.end(), [id](const s_cat& c) { return c.id == id; }), g_cats.end());
+	} else if (op == "ord") {
+		std::string list, part;
+		in >> list;
+		std::istringstream ids(list);
+		std::vector<int32> order;
+		while (std::getline(ids, part, ','))
+			if (!part.empty() && part.find_first_not_of("0123456789") == std::string::npos && find_cat(std::atoi(part.c_str())) != nullptr)
+				order.push_back(std::atoi(part.c_str()));
+		if (order.size() != g_cats.size())
+			return "err|A lista de abas mudou; abra a janela de novo.";
+		bool ok = sql("START TRANSACTION");
+		for (size_t i = 0; ok && i < order.size(); ++i)
+			ok = sql("UPDATE `midgard_caixas_cashcat` SET `ord` = " + std::to_string(i + 1) + " WHERE `id` = " + std::to_string(order[i]));
+		if (!ok) {
+			sql("ROLLBACK");
+			return "err|Não consegui gravar.";
+		}
+		sql("COMMIT");
+		for (size_t i = 0; i < order.size(); ++i)
+			find_cat(order[i])->ord = static_cast<int32>(i + 1);
+		std::stable_sort(g_cats.begin(), g_cats.end(), [](const s_cat& a, const s_cat& b) { return a.ord < b.ord; });
+		set_config_int(MODULE, "cat_manual", 1, "caixas");
+	} else if (op == "az")
+		set_config_int(MODULE, "cat_manual", 0, "caixas");
+	else
+		return "err|Pedido desconhecido.";
+	++g_loja_ver;
+	return ver_json();
+}
+
+/// lit <aba|0> <ids>: muda a aba dos itens (0 = "Sem aba"). No máximo 20 ids por pedido.
+std::string item_cat(map_session_data* sd, std::istringstream& in) {
+	if (!gm(sd))
+		return "err|Só GM 99 muda as abas.";
+	int32 cat = -1;
+	std::string ids;
+	if (!(in >> cat >> ids) || cat < 0 || (cat > 0 && find_cat(cat) == nullptr))
+		return "err|Aba não encontrada.";
+	for (const int32 id : parse_ids(ids)) {
+		const bool ok = cat ? sql("INSERT INTO `midgard_caixas_cashitem` (`item_id`, `cat`) VALUES (" + std::to_string(id) + "," + std::to_string(cat)
+		                          + ") ON DUPLICATE KEY UPDATE `cat` = VALUES(`cat`)")
+		                    : sql("DELETE FROM `midgard_caixas_cashitem` WHERE `item_id` = " + std::to_string(id));
+		if (!ok)
+			return "err|Não consegui gravar.";
+		if (cat)
+			g_item_cat[id] = cat;
+		else
+			g_item_cat.erase(id);
+	}
+	++g_loja_ver;
+	return ver_json();
+}
+
 std::string stats() {
 	std::string out;
 	for (const char* b : BOXES) {
@@ -963,6 +1209,14 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = tab >= 0 && tab < CASH_TABS ? shop_page(tab, page) : "err|Aba inválida.";
 	} else if (verb == "sstats")
 		out = shop_stats();
+	else if (verb == "loja") {  // Cash Shop nova (#681)
+		uint32 have = 0;
+		in >> have;
+		out = loja_json(sd, have);
+	} else if (verb == "lcat")
+		out = cat_edit(sd, in);
+	else if (verb == "lit")
+		out = item_cat(sd, in);
 	else if (verb == "sp" || verb == "ss" || verb == "sadd" || verb == "sdel" || verb == "sreset")
 		out = shop_edit(sd, verb, in);
 	else if (verb == "pool") {
