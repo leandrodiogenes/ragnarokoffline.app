@@ -558,8 +558,8 @@ std::string rot_json(const Field& f) {
 std::string busy(map_session_data* sd) {
 	if (pc_isdead(sd))
 		return "Reviva antes.";
-	if (sd->state.trading || sd->state.vending || sd->state.buyingstore || sd->state.storage_flag)
-		return "Feche a loja, a troca ou o armazém antes.";
+	if (sd->state.trading || sd->state.vending || sd->state.buyingstore)
+		return "Feche a loja ou a troca antes.";
 	return "";
 }
 }  // namespace

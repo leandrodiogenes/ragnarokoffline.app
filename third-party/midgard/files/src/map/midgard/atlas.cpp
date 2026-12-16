@@ -720,7 +720,7 @@ bool record(map_session_data* sd, const int32 src) {
 std::string go(map_session_data* sd, const int32 fd, const char* req, const std::string& name, const std::string& label) {
 	const int16 m = map_of(name);
 	if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
-		return "err|Feche armazém, loja, troca, correio ou conversa com NPC antes de teleportar.";
+		return "err|Feche loja, troca, correio ou conversa com NPC antes de teleportar.";
 	if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
 		return "err|Não é possível se teleportar deste mapa.";
 	if (m < 0 || !can_warp(sd, map_id2index(m)))

@@ -83,7 +83,7 @@ int32 quest_guide_ui(const int32 fd, map_session_data* sd, const char* message) 
 		if (m < 0 || map_getmapdata(m)->instance_id > 0 || tx < 0 || ty < 0 || tx >= map_getmapdata(m)->xs || ty >= map_getmapdata(m)->ys)
 			out = "err|Destino inválido.";
 		else if (pc_cant_act(sd) || pc_isdead(sd))
-			out = "err|Feche armazém, loja, troca ou conversa com NPC antes de viajar.";
+			out = "err|Feche loja, troca ou conversa com NPC antes de viajar.";
 		else if (map_getmapflag(sd->m, MF_NOWARP) && !pc_has_permission(sd, PC_PERM_WARP_ANYWHERE))
 			out = "err|Não é possível se teleportar deste mapa.";
 		else if (!can_warp(sd, map_id2index(m)))

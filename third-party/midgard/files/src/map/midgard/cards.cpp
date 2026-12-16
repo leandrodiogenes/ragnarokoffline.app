@@ -299,7 +299,7 @@ int32 cards_ui(const int32 fd, map_session_data* sd, const char* message) {
 	else if (verb == "list")
 		out = list(sd);
 	else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
-		out = "err|Feche armazém, loja, troca, correio ou conversa com NPC. Nada foi feito.";
+		out = "err|Feche loja, troca, correio ou conversa com NPC. Nada foi feito.";
 	else
 		out = verb == "ins" ? insert(sd, in) : verb == "rem" ? remove(sd, in) : verb == "mov" ? transfer(sd, in) : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);

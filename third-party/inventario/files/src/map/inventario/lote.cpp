@@ -110,6 +110,8 @@ s_storage* page_of(map_session_data* sd, Job& j, int32 sid) {
 const char* busy(map_session_data* sd) {
 	if (sd->state.trading)
 		return "Termine a troca antes de mover itens.";
+	if (sd->state.mail_writing)  // #770: o anexo guarda o índice do item
+		return "Feche o correio antes de mover itens.";
 	if (sd->state.vending || sd->state.buyingstore)
 		return "Feche a sua loja antes de mover itens.";
 	if (!pc_can_give_items(sd))

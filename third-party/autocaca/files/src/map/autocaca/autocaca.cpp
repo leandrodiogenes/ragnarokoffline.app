@@ -3141,7 +3141,8 @@ void stop(map_session_data* sd, Bot& b, const char* why);
 /// Ultimo recurso: desliga o bot e (se pedido) vai para a cidade escolhida.
 void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool store_on) {
 	char why[200];
-	const char* hint = (!sell_on && !store_on) ? " (Auto Sell e Auto Store desligados)" : "";
+	const char* hint = (!sell_on && !store_on) ? " (Auto Sell e Auto Store desligados)"
+		: sell_on && sd->state.storage_flag ? " (Auto Sell pausado: Kafra aberta)" : "";
 	if (b.moc_acao == 1) {
 		snprintf(why, sizeof(why), "mochila cheia (%d%%)%s", pct, hint);
 		stop(sd, b, why);
@@ -3508,8 +3509,8 @@ int32 pick_potion(map_session_data* sd, const Bot& b, const Bot::Pot& pot, uint8
 
 /// `keep`: o status que o item devia dar.
 bool use_item(map_session_data* sd, Bot& b, int32 idx, t_tick now, sc_type keep = SC_NONE) {
-	// Conversando com NPC, armazem aberto, atordoado: nenhum item sai agora, e o servidor reclamaria no chat.
-	if (idx < 0 || sd->npc_id != 0 || sd->state.storage_flag || (sd->sc.opt1 > 0 && sd->sc.opt1 != OPT1_STONEWAIT && sd->sc.opt1 != OPT1_BURNING))
+	// Conversando com NPC, atordoado: nenhum item sai agora, e o servidor reclamaria no chat. Armazem aberto pode (#770).
+	if (idx < 0 || sd->npc_id != 0 || (sd->sc.opt1 > 0 && sd->sc.opt1 != OPT1_STONEWAIT && sd->sc.opt1 != OPT1_BURNING))
 		return false;
 	const int32 id = static_cast<int32>(sd->inventory.u.items_inventory[idx].nameid);
 	if (item_skipped(b, id, now))

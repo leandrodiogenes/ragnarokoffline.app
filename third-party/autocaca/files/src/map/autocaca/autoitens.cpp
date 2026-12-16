@@ -248,6 +248,8 @@ bool autosell_run(map_session_data* sd, int32& sold, int64& earned, int32& disca
 	discarded = 0;
 	if (sd == nullptr || ms_int(sd, 0, "autosell.enabled") == 0)
 		return false;
+	if (sd->state.storage_flag)
+		return true;  // #770: ligado, mas espera a Kafra fechar (o mesmo da Reciclagem)
 
 	struct Rule { int32 id, trig, keep; };
 	struct SRule { int32 id, trig, keep; bool on; std::string core; };

@@ -289,7 +289,8 @@ void go(const int32 fd, map_session_data* sd, const char* req, const char* token
 	}
 	const s_batch batch = std::move(found->second);
 	g_batches.erase(found);  // um token vale uma tentativa
-	if (pc_cant_act(sd) || sd->mail.item[0].nameid != 0) {
+	// #770: pc_cant_act não olha mais o armazém; a Reciclagem (manual e automática) continua esperando ele fechar.
+	if (pc_cant_act(sd) || sd->state.storage_flag || sd->mail.item[0].nameid != 0) {
 		ui_reply(fd, req, "err|Feche armazém, loja, troca, correio ou conversa com NPC. Nada foi reciclado.");
 		return;
 	}

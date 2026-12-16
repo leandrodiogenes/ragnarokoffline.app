@@ -367,7 +367,7 @@ std::string start(map_session_data* sd, int32 mode, int32 choice) {
     if (sd->m >= 0 && map[sd->m].instance_id > 0 && !over) return "err|Saia da instância atual antes de entrar na Bossnia.";
     // Sem exigir distância do NPC: ele só abre a janela, que também abre pelo atalho da HUD.
     if (pc_isdead(sd)) return "err|Reviva antes de começar a rodada.";
-    if (sd->state.trading || sd->state.vending || sd->state.buyingstore || sd->state.storage_flag) return "err|Feche a loja, a troca ou o armazém antes de começar.";
+    if (sd->state.trading || sd->state.vending || sd->state.buyingstore) return "err|Feche a loja ou a troca antes de começar.";
     const std::string suffix = MODE_KEY[mode];
     if (reg(sd, slot_key("#BG_USED", mode).c_str(), true) >= cfg(("daily_" + suffix).c_str()))
         return "err|As entradas deste modo acabaram hoje.";
@@ -472,7 +472,7 @@ int32 bossnia_ui(int32 fd, map_session_data* sd, const char* message) {
     } else if (verb == "enter") {
         expire(sd);
         if (pc_isdead(sd)) out = "err|Reviva antes de entrar na arena.";
-        else if (sd->state.trading || sd->state.vending || sd->state.buyingstore || sd->state.storage_flag) out = "err|Feche a loja, a troca ou o armazém antes de entrar.";
+        else if (sd->state.trading || sd->state.vending || sd->state.buyingstore) out = "err|Feche a loja ou a troca antes de entrar.";
         else if (!ensure_instance(sd)) out = "err|Nenhuma rodada ativa para continuar.";
         else {
             ui_reply(fd, req.c_str(), "ok|1");

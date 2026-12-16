@@ -1778,7 +1778,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 	else if (verb == "cfg" || verb == "cfgset")
 		out = pc_get_group_level(sd) < ADMIN ? "err|Só para administradores." : verb == "cfg" ? settings() : change_settings(sd, in);
 	else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
-		out = "err|Feche armazém, loja, troca, correio ou conversa com NPC. Nada foi gasto.";
+		out = "err|Feche loja, troca, correio ou conversa com NPC. Nada foi gasto.";
 	if (out.empty() && verb == "go") {
 		std::string name;
 		in >> name;
