@@ -7,7 +7,7 @@
 //
 // mercado_api (sempre devolve texto; "err|..." em erro):
 //   cfg <chave> <inteiro>              número do Admin (chaves de docs/mercado/admin/configs.js) -> "ok"
-//   nivel <lv>                         nível do último personagem que usou o mercado (lotes e teto diário)
+//   nivel                              nível guardado do formato antigo (só a migração do NPC lê; DEC-35)
 //   lojas <v1,v2,...> <c1,c2,...>      pessoas da rua abertas (venda e compra): os anúncios/ordens fake são repartidos entre elas
 //   registra <item> <valor> <npc> <1 em 1?>   item que a tabela não tem (o mercado do script negocia ~22 mil)
 //   ajuste <item> <valor|-1> <comerc.×100|-1> <oferta×100|0>   Admin > Preço de itens
@@ -20,7 +20,7 @@
 //   loja <pessoa>                      venda: "item:cid:qtd:preço;..."  compra (>1000): "item:bid:qtd:preço;..."
 //   ordens                             "pessoa:item:bid:qtd:preço;..." ordens fake abertas (até 400, as maiores)
 //   ver <item> <cid>                   "qtd:preço" do anúncio fake, sem comprar (0:0 = não existe mais)
-//   teto                               zeny que os comerciantes ainda pagam hoje ao jogador
+//   pago                               zeny que os comerciantes pagaram hoje ao jogador (estatística; não há teto, DEC-35)
 //   ver_ordem <item> <bid>             "qtd:preço" da ordem fake, sem vender (0:0 = não existe mais)
 //   compra <item> <cid> <qtd>          "qtd:preço" (0 = já vendido)
 //   vende <item> <bid> <qtd>           vende para UMA ordem fake -> "qtd:total"

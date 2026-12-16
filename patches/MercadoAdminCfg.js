@@ -113,23 +113,10 @@ export const SECOES = [
     itens: [
       { k: 'lote_k_pct', nome: 'Tamanho das compras', pad: 50, min: 0, max: 500, passo: 10, un: '%', curto: 'Item mais procurado sai em compras maiores.',
         longo: `50 = padrão (~5 unidades num item comum); 100 = o dobro; 0 = sempre 1 unidade.` },
-      { k: 'lote_valor_base', nome: 'Gasto máximo por compra (base)', pad: 20000, min: 0, max: 10000000, passo: 1000, un: 'z', curto: 'Zeny que um comprador gasta numa compra.',
-        longo: `Item caro sai em menos unidades. Soma com o valor por nível abaixo.` },
-      { k: 'lote_valor_nivel', nome: 'Gasto máximo por compra (por nível)', pad: 500, min: 0, max: 1000000, passo: 100, un: 'z', curto: 'Somado a cada nível do personagem.',
-        longo: `Exemplo com os seus números atuais: Lv 150 = 200.000 + 50.000 × 150 = 7.700.000 z por compra.` },
+      { k: 'lote_valor_base', nome: 'Gasto máximo por compra', pad: 75000, min: 0, max: 100000000, passo: 1000, un: 'z', curto: 'Zeny que um comprador gasta numa compra.',
+        longo: `Item caro sai em menos unidades. Não depende do nível do personagem.` },
       { k: 'lote_max', nome: 'Compra média máxima', pad: 50, min: 1, max: 500, passo: 1, un: 'unidades', curto: 'Limite da compra média de um comprador.', longo: `Atacadistas podem levar até 4× isso.` },
       { k: 'atacado_pct', nome: 'Compradores atacadistas', pad: 10, min: 0, max: 50, passo: 1, un: '%', curto: 'Chance de um comprador levar de 2× a 4× a compra média.', longo: `` },
-    ],
-  },
-  {
-    id: 'teto', titulo: 'Teto diário de zeny', icone: '🛡',
-    intro: `Trava contra zeny infinito: o máximo que os comerciantes te pagam por dia (seus anúncios + venda direta para ordens).
-      Passou, seus anúncios esperam o dia seguinte. Cresce com o nível do personagem que usou o Mercado por último.`,
-    itens: [
-      { k: 'teto_base', nome: 'Teto (base)', pad: 60000, min: 0, max: 10000000, passo: 10000, un: 'z/dia', curto: 'Parte fixa do teto.', longo: `` },
-      { k: 'teto_nivel', nome: 'Teto (por nível)', pad: 3000, min: 0, max: 1000000, passo: 1000, un: 'z/dia', curto: 'Somado a cada nível de base.',
-        longo: `Com os seus números (150.000 + 30.000 × nível, × 1000%): Lv 150 = 46,5 milhões por dia.` },
-      { k: 'teto_pct', nome: 'Multiplicador do teto', pad: 100, min: 10, max: 1000, passo: 10, un: '%', curto: 'Multiplica o teto inteiro.', longo: `` },
     ],
   },
   {

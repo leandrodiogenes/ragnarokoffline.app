@@ -68,15 +68,6 @@
       "description": "Multiplica quantos compradores fake aparecem por dia, por cima do ritmo."
     },
     {
-      "key": "teto_pct",
-      "type": "number",
-      "default": 100,
-      "min": 10,
-      "max": 1000,
-      "label": "Teto diário de zeny (%)",
-      "description": "Multiplica o máximo de zeny que os compradores do mercado te pagam por dia (cresce com o nível)."
-    },
-    {
       "key": "armazem_slots",
       "type": "number",
       "default": 2000,

@@ -1627,6 +1627,11 @@ function drawOrdens() {
 	box.textContent = '';
 	if (!ordens.length) { box.append(el('div', 'mw-empty', 'Nenhuma ordem de compra aberta agora.')); return; }
 	const have = ordHave();
+	const res = $('.mw-ordres');
+	if (res) {
+		const z = ordens.reduce((t, o) => t + o.qty * o.price, 0);
+		res.textContent = `${fmt(ordens.length)} ordens · ${fmt(z)} z reservados pelos comerciantes (pagam na hora, sem teto)`;
+	}
 	if (ordItem && ordens.some(o => o.id === ordItem)) return drawOrdItem(box, have);
 	ordItem = 0;
 	const q = ($('.mw-ordsearch')?.value || '').trim().toLowerCase();
@@ -2111,9 +2116,6 @@ const ADM = {
 	demanda_pct: ['Demanda (%)', 'multiplica os compradores por dia'],
 	oferta_pct: ['Oferta (%)', 'reposição das lojas e vendedores que enchem suas ordens'],
 	spread_pct: ['Spread (%)', 'quanto as ordens fake pagam abaixo do preço de mercado'],
-	teto_base: ['Teto diário (base)', 'zeny/dia que os compradores te pagam, mais o por nível'],
-	teto_nivel: ['Teto diário (por nível)', 'somado ao teto a cada nível de base'],
-	teto_pct: ['Teto diário (%)', 'multiplica o teto'],
 	mvp_loja_pct: ['Carta de MVP: chance em loja', '% de vezes que uma carta de MVP sorteada entra na loja fake'],
 	mvp_oferta_pct: ['Carta de MVP: vendedores das suas ordens', '% dos vendedores/dia normais que enchem ordens de carta de MVP'],
 	mvp_ordem_pct: ['Carta de MVP: preço mínimo da ordem', '% do preço de mercado para a ordem ser aceita sempre (abaixo cai 2× mais rápido)'],
@@ -2125,8 +2127,7 @@ const ADM = {
 	anuncio_e_ordem: ['Anúncio e ordem do mesmo item (0/1)', '1 = pode vender e ter ordem de compra do mesmo item ao mesmo tempo; 0 = bloqueia (proteção)'],
 	extras_peso: ['Itens extras: frequência nas lojas', 'peso do tema dos itens marcados em Preço de itens › "Lojas fake vendem"; os temas normais têm peso 1 a 3 (0 = nenhuma loja vende os extras)'],
 	lote_k_pct: ['Tamanho das compras (%)', 'quantas unidades cada comprador leva dos seus anúncios; item mais procurado sai em compras maiores. 50 = padrão (~5 un. num item comum), 100 = o dobro, 0 = sempre 1 unidade'],
-	lote_valor_base: ['Gasto máximo por compra (base)', 'zeny que um comprador gasta numa compra; item caro sai em menos unidades. Soma com o valor por nível abaixo'],
-	lote_valor_nivel: ['Gasto máximo por compra (por nível)', 'somado ao gasto máximo a cada nível do personagem (Lv 152: 20.000 + 500 × 152 = 96.000 z)'],
+	lote_valor_base: ['Gasto máximo por compra', 'zeny que um comprador gasta numa compra; item caro sai em menos unidades (não depende do nível)'],
 	lote_max: ['Compra média máxima (unidades)', 'limite da compra média de um comprador; atacadistas podem levar até 4× isso'],
 	atacado_pct: ['Compradores atacadistas (%)', 'chance de um comprador levar de 2× a 4× a compra média']
 };

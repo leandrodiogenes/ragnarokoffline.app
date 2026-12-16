@@ -29,8 +29,7 @@ const Campo CAMPOS[] = {
 	{"deixa_ordem", &Params::deixa_ordem, false}, {"elasticidade", &Params::elasticidade, false},
 	{"elastico_max", &Params::elastico_max, false}, {"peso_negocio", &Params::peso_negocio, false},
 	{"lote_k", &Params::lote_k, false}, {"lote_valor_base", &Params::lote_valor_base, false},
-	{"lote_valor_nivel", &Params::lote_valor_nivel, false}, {"lote_max", &Params::lote_max, false}, {"atacado", &Params::atacado, false},
-	{"teto_base", &Params::teto_base, false}, {"teto_nivel", &Params::teto_nivel, false}, {"teto_pct", &Params::teto_pct, false},
+	{"lote_max", &Params::lote_max, false}, {"atacado", &Params::atacado, false},
 	{"catchup_dias", &Params::catchup_dias, false},
 };
 const Campo* campo(const std::string& c) {
@@ -299,11 +298,6 @@ double Motor::pago_dia(double h) const {
 	return it == pago.end() ? 0 : it->second;
 }
 
-bool Motor::pode_pagar(double h, double total) const {
-	const double p = pago_dia(h);
-	return p + total <= teto() || (p == 0 && total > teto());   // uma venda grande (de uma unidade) passa no dia vazio
-}
-
 void Motor::pagou(double h, double total) {
 	const int32_t d = static_cast<int32_t>(std::floor(h / 24));
 	pago[d] += total;
@@ -314,7 +308,7 @@ double Motor::lote_medio(const Livro& l, double preco) const {
 	const ItemDef& x = D->itens[l.ix];
 	if (x.unitario || P.lote_k <= 0) return 0;
 	double m = P.lote_k * std::sqrt(l.D);
-	m = std::min(m, (P.lote_valor_base + P.lote_valor_nivel * nivel) / std::max(preco, 1.0));
+	m = std::min(m, P.lote_valor_base / std::max(preco, 1.0));   // gasto máximo de um comprador numa compra (fixo, DEC-35)
 	return std::min(P.lote_max, std::max(1.0, m));
 }
 
@@ -497,7 +491,6 @@ void Livro::chega_comprador(Motor& m, double hora) {
 			const double pe = a.especial ? std::min(a.p, P) : a.p;
 			if (!a.especial && a.p > teto) break;
 			if (pe > teto) continue;
-			if (a.dono != 0 && !m.pode_pagar(hora, a.p * std::min(quer, a.q))) continue;
 			cabem.push_back(i);
 		}
 		if (cabem.empty()) break;
@@ -656,9 +649,8 @@ int64_t Livro::vende(Motor& m, double agora, int32_t q, double minimo, int32_t& 
 		if (q <= 0) break;
 		Ordem& b = fbids[i];
 		if (b.p < minimo) break;
-		int32_t k = std::min(q, b.q);
-		while (k > 1 && !m.pode_pagar(agora, b.p * k)) k--;
-		if (k <= 0 || !m.pode_pagar(agora, b.p * k)) break;
+		const int32_t k = std::min(q, b.q);   // a ordem já tem o zeny reservado: paga tudo o que pede (DEC-35)
+		if (k <= 0) break;
 		b.q -= k; q -= k; feitas += k;
 		const int64_t v = std::llround(b.p) * k;
 		total += v;
@@ -676,9 +668,8 @@ int64_t Livro::vende_ordem(Motor& m, double agora, uint32_t bid, int32_t q, int3
 	for (size_t i = 0; i < fbids.size(); i++) {
 		Ordem& b = fbids[i];
 		if (b.bid != bid || b.dono != 0 || b.exp <= agora) continue;
-		int32_t k = std::min(q, b.q);
-		while (k > 1 && !m.pode_pagar(agora, b.p * k)) k--;
-		if (k <= 0 || !m.pode_pagar(agora, b.p * k)) return 0;
+		const int32_t k = std::min(q, b.q);   // a ordem já tem o zeny reservado (DEC-35)
+		if (k <= 0) return 0;
 		b.q -= k; feitas = k;
 		const int64_t v = std::llround(b.p) * k;
 		m.pagou(agora, static_cast<double>(v));

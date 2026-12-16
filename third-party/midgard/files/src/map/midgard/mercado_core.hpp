@@ -27,9 +27,8 @@ struct Params {
 	// comerciantes
 	double demanda = 1, teto_sigma = 0.35, navega = 0.30, deixa_ordem = 0.40, elasticidade = 0.5, elastico_max = 4;
 	double peso_negocio = 0.10;
-	// compras dos anúncios do jogador (#214) e teto diário
-	double lote_k = 0.5, lote_valor_base = 20000, lote_valor_nivel = 500, lote_max = 50, atacado = 0.10;
-	double teto_base = 60000, teto_nivel = 3000, teto_pct = 1.0;
+	// compras dos anúncios do jogador (#214). Sem teto diário e sem nível do personagem (DEC-35): o limite é a demanda
+	double lote_k = 0.5, lote_valor_base = 75000, lote_max = 50, atacado = 0.10;
 	// catch-up: no máximo tantos dias simulados de uma vez por item (servidor parado muito tempo)
 	double catchup_dias = 14;
 	/// true se a oferta (fontes) depende do campo que mudou
@@ -149,11 +148,11 @@ public:
 	std::unordered_map<int32_t, Ajuste> ajustes;
 	Params P;
 	uint32_t mundo = 0x5EED1234;
-	int32_t nivel = 50;                     // nível do último personagem que usou o mercado (lotes e teto)
+	int32_t nivel = 50;                     // só para a migração dos números antigos "por nível" (DEC-35); o motor não usa
 	std::vector<std::vector<Fonte>> fs;
 	std::unordered_map<int32_t, Livro> livros;
 	std::vector<Aviso> avisos;
-	std::map<int32_t, double> pago;         // zeny pago ao jogador por dia (teto diário); só os últimos 15 dias
+	std::map<int32_t, double> pago;         // zeny pago ao jogador por dia (só estatística); os últimos 15 dias
 
 	bool fontes_velhas = false;             // #754: um número do mundo mudou; refaz as fontes só quando alguém as usar
 	void recalcula_fontes();
@@ -164,8 +163,6 @@ public:
 	double valor(int32_t ix) const;                      // V do item
 	Livro* livro(int32_t id, double agora);              // cria/anda até agora (nullptr se o mercado não negocia)
 	bool set(const std::string& chave, double v);        // número do Admin; refaz as fontes se for do mundo
-	double teto() const { return (P.teto_base + P.teto_nivel * nivel) * P.teto_pct; }
-	bool pode_pagar(double h, double total) const;       // teto diário daquele dia
 	void pagou(double h, double total);
 	double pago_dia(double h) const;
 	double lote_medio(const Livro& l, double preco) const;

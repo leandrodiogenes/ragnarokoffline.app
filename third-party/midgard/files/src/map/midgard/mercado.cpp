@@ -64,9 +64,8 @@ const Chave CHAVES[] = {
 	{"min_pilha_de", "reserva_pilha_min", 100}, {"min_pilha_ate", "reserva_pilha_max", 100},
 	{"demanda_pct", "demanda", 100}, {"com_variacao_pct", "teto_sigma", 100}, {"com_navega_pct", "navega", 100},
 	{"com_ordem_pct", "deixa_ordem", 100}, {"com_barato_pct", "elasticidade", 100},
-	{"lote_k_pct", "lote_k", 100}, {"lote_valor_base", "lote_valor_base", 1}, {"lote_valor_nivel", "lote_valor_nivel", 1},
+	{"lote_k_pct", "lote_k", 100}, {"lote_valor_base", "lote_valor_base", 1},
 	{"lote_max", "lote_max", 1}, {"atacado_pct", "atacado", 100},
-	{"teto_base", "teto_base", 1}, {"teto_nivel", "teto_nivel", 1}, {"teto_pct", "teto_pct", 100},
 	{"carta_preco_pct", "carta_mult", 100}, {"carta_mvp_preco_pct", "carta_mvp_mult", 100},
 };
 
@@ -328,7 +327,7 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 			if (arg(a, 0) == c.admin) { g->set(c.campo, larg(a, 1) / c.div); return "ok"; }
 		return "err|Ajuste desconhecido: " + arg(a, 0);
 	}
-	if (op == "nivel") { const int32 lv = iarg(a, 0); if (lv > 0) g->nivel = lv; return "ok"; }
+	if (op == "nivel") return std::to_string(g->nivel);   // DEC-35: só lê (migração dos números "por nível" no NPC)
 	if (op == "lojas") {
 		g_vend = ints(arg(a, 0)); g_comp = ints(arg(a, 1));
 		std::sort(g_vend.begin(), g_vend.end()); std::sort(g_comp.begin(), g_comp.end());
@@ -460,9 +459,7 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 		if (l) for (const auto& b : l->fbids) if (!b.dono && b.exp > h && b.bid == static_cast<uint32>(larg(a, 1))) { o << b.q << ':' << r(b.p); return o.str(); }
 		return "0:0";
 	}
-	if (op == "teto") {   // quanto os comerciantes ainda pagam hoje ao jogador
-		return std::to_string(std::max<int64>(0, r(g->teto() - g->pago_dia(h))));
-	}
+	if (op == "pago") return std::to_string(r(g->pago_dia(h)));   // zeny que os comerciantes pagaram hoje (estatística; sem teto, DEC-35)
 	if (op == "compra") {
 		auto* l = g->livro(iarg(a, 0), h);
 		if (!l) return "0:0";
@@ -524,7 +521,7 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 		if (!l) return "não negociado";
 		o << "P=" << r(l->P) << " V=" << r(l->V) << " D=" << l->D << "/dia aparece=" << lam(l->id) << "/dia anúncios=" << l->asks.size()
 		  << " ordens=" << l->fbids.size() << " eventos=" << l->eventos.size() << " t=" << l->t << " livros=" << g->livros.size()
-		  << " pago hoje=" << r(g->pago_dia(h)) << "/" << r(g->teto());
+		  << " pago hoje=" << r(g->pago_dia(h));
 		return o.str();
 	}
 	if (op == "salva") return "ok|" + std::to_string(grava(true));
