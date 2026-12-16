@@ -39,6 +39,9 @@ SELECT 'cart_inventory',COUNT(*),COALESCE(SUM(amount),0),0 FROM cart_inventory;
 SELECT 'acc_reg_num',COUNT(*),0,0 FROM acc_reg_num;
 SELECT 'char_reg_num',COUNT(*),0,0 FROM char_reg_num;"
 
+# Só histórico, nenhum item ou personagem. A mesma lista do launcher (maint.py, LOG_TABLES).
+LOG_TABLES="atcommandlog branchlog cashlog chatlog feedinglog loginlog mvplog npclog picklog zenylog charlog interlog"
+
 die() { echo "erro: $*" >&2; exit 1; }
 
 READER_PW=""
@@ -73,10 +76,20 @@ cmd_snapshot() {
   echo "snapshot em $dir"
 
   live_sql "$COUNT_SQL" > "$dir/counts-before.tsv"
-  "$DOCKER" run --rm --network ragnarokmac -e MYSQL_PWD="$(reader_pw)" --entrypoint mariadb-dump "$DB_IMAGE" \
+  # Tabela de histórico corrompida não derruba a cópia do resto (#772): ela entra só com a estrutura.
+  # Tabela do jogo corrompida continua sendo falha.
+  local skip=() skipped="" broken
+  until "$DOCKER" run --rm --network ragnarokmac -e MYSQL_PWD="$(reader_pw)" --entrypoint mariadb-dump "$DB_IMAGE" \
     -h ragnarok-db -u ragnarok_mods --single-transaction --skip-lock-tables --no-tablespaces \
-    --skip-triggers --databases ragnarok > "$dir/db-hot.sql" 2> "$dir/db-hot.err" \
-    || die "mariadb-dump falhou (ver $dir/db-hot.err)"
+    --skip-triggers ${skip[@]+"${skip[@]}"} --databases ragnarok > "$dir/db-hot.sql" 2> "$dir/db-hot.err"; do
+    broken="$(sed -nE "s/.*Table '(\.\/[a-z_]+\/)?([a-z_0-9]+)' is marked as crashed.*/\2/p" "$dir/db-hot.err" | head -1)"
+    case " $LOG_TABLES " in *" ${broken:-?} "*) ;; *) die "mariadb-dump falhou (ver $dir/db-hot.err)" ;; esac
+    case " $skipped " in *" $broken "*) die "mariadb-dump falhou (ver $dir/db-hot.err)" ;; esac
+    skipped="$skipped $broken"
+    skip+=("--ignore-table-data=ragnarok.$broken")
+    # O launcher lê esta linha (maint.py, daily_backup) e oferece Reparar tabela.
+    echo "aviso: Table '$broken' is marked as crashed: backup sem os registros dela"
+  done
   tail -1 "$dir/db-hot.sql" | grep -q "Dump completed" || die "dump incompleto"
   live_sql "$COUNT_SQL" > "$dir/counts-after.tsv"
   py -3 -X utf8 "$(cygpath -w "$RO_SOURCE/ragnarokoffline.app/scripts/midgard/dump_private_tables.py")" \
@@ -103,6 +116,7 @@ cmd_snapshot() {
     else
       echo "estabilidade: o jogo gravou durante o dump (contagens antes != depois)"
     fi
+    [ -z "$skipped" ] || echo "aviso: histórico corrompido, só a estrutura na cópia:$skipped"
     echo "app: $(git -C "$(cygpath -w "$RO_SOURCE/ragnarokoffline.app")" rev-parse --short HEAD 2>/dev/null || echo '?')"
     echo "image-bundle.id: $(cat "$APPDATA_DIR/state/image-bundle.id" 2>/dev/null || echo '?')"
     for f in "$dir"/*.gz; do echo "sha256 $(basename "$f") $(sha "$f")"; done

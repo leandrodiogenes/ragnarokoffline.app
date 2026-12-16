@@ -2118,6 +2118,11 @@ pub fn down(cfg: &Config, dk: &Docker) -> Result<(), String> {
     if dk.is_running(DB_CONTAINER) && (dk.output(["stop", "-t", "30", DB_CONTAINER]).is_err() || dk.is_running(DB_CONTAINER)) {
         return Err("Could not stop the database cleanly; the VM was left running to protect the save.".into());
     }
+    // MariaDB has closed its tables, but MyISAM never forces them to disk: they
+    // can still sit in the guest's page cache, and the engine does not unmount
+    // the data disk on its way out. sync(2) covers the whole guest, so any
+    // container will do (#772). Best effort: a failure must not block a stop.
+    dk.quiet(["run", "--rm", "--network", "none", "--entrypoint", "sync", cfg.db_image.as_str()]);
     dk.remove_container(DB_CONTAINER);
 
     // And the microVM itself, last -- after the database has closed cleanly,
