@@ -1,5 +1,6 @@
 /**
- * UI/Components/CaixasWindow/CaixasWindow.js — Esc → "Caixas e Loja" (épico 50, #706).
+ * UI/Components/CaixasWindow/CaixasWindow.js — Esc → "Caixas" (épico 50, #706). A loja de cash saiu daqui: administração
+ * dentro da própria Cash Shop (CashShopWindow, #734).
  *
  * Chances e regras das caixas (Arsenal, Relicário, Costume, Shadow e Caixas ARPG T1-T6) e a lista de itens de cada uma
  * (sub-janela "Itens das caixas": peso, ativo, incluir, tirar, mover, restaurar). Só GM 99 muda; os outros veem.
@@ -106,7 +107,7 @@ tr.gone .name{text-decoration:line-through}
 `;
 
 const HTML = `<div id="CaixasWindow" class="ui-win">
-<div class="cx-title ui-win-title"><span class="ui-title-text">Caixas e Loja</span><span class="ui-tag warn cx-gm" style="margin-left:8px">GM</span>
+<div class="cx-title ui-win-title"><span class="ui-title-text">Caixas</span><span class="ui-tag warn cx-gm" style="margin-left:8px">GM</span>
 	<button class="ui-titlebtn ui-x cx-close" title="Fechar (Esc)">×</button></div>
 <div class="ui-win-body cx-body">
 	<div class="cx-side"><div class="ui-tabs vert cx-tabs"></div>
@@ -150,8 +151,6 @@ const TABS = [
 	{ id: 'relicario', t: 'Relicário', box: 'relicario', keys: k => k.startsWith('rel_') },
 	{ id: 'costume', t: 'Caixa de Costume', box: 'cos_comum', keys: k => k.startsWith('cos_') },
 	{ id: 'shadow', t: 'Caixa de Shadow', box: 'shadow', keys: k => k.startsWith('sha_') },
-	{ sep: 'Loja' },
-	{ id: 'loja', t: 'Loja de cash', keys: k => k.startsWith('loja_') || k.startsWith('gacha_') },
 ];
 // Padrão (d) e limites (lo/hi) de cada chave vêm do servidor no `cfg` (KEYS em caixas.cpp): uma tabela só.
 let DEF = {}, LO = {}, HI = {};
@@ -313,155 +312,19 @@ function shadow() {
 	<div class="ui-card"><div class="ui-sec">Itens ativos · ${nOn('shadow')}</div><div class="il cos-list" data-box="shadow" style="max-height:560px"></div></div></div>`;
 }
 
-// ------------------------------------------------------------------ Loja de cash (fase 4)
-const ABAS = ['New', 'Hot (Popular)', 'Limited', 'Rental', 'Permanent', 'Scrolls', 'Consumables', 'Other'];
-const MOT = ['', 'vai para caixa nova', 'já vem no ARPG', 'pacote com equipamento'];
-const shop = new Map();   // aba -> [[id, preço, estado, motivo, incluído, à venda], ...]
-let sstats = [], aba = 1, filtro = 'todos', lq = '', shopSeq = 0;
-const shopRows = new Map();   // `${aba}:${id}` -> <tr> (montada uma vez; textos trocados)
-
-function loja() {
-	const tot = sstats.reduce((t, x) => t + x[0], 0), on = sstats.reduce((t, x) => t + x[1], 0);
-	return `<div class="ui-card"><div class="ui-sec">Itens da loja<span class="grow"></span><span class="n">${fmt(tot)} itens · ${fmt(tot - on)} fora · ${fmt(on)} à venda</span></div>
-	${row('loja_tirar', 'Tirar da loja o que vem nas caixas', 'Equipamento, costumes, shadows e os pacotes com equipamento/costume (inclusive o que já vem no ARPG). Um item por vez: "Manter" ou "Tirar". Grava ao Salvar.', sw('loja_tirar'))}
-	<div class="tools" style="padding-top:10px"><div class="ui-seg">${ABAS.map((t, i) => `<button class="${i === aba ? 'on' : ''}" data-aba="${i}">${t} <span class="ui-dim">${sstats[i] ? sstats[i][1] + '/' + sstats[i][0] : ''}</span></button>`).join('')}</div></div>
-	<div class="tools">
-		<div class="ui-seg">${[['todos', 'Todos'], ['ficam', 'À venda'], ['saem', 'Fora'], ['mao', 'Mudados à mão']].map(([k, t]) => `<button class="${filtro === k ? 'on' : ''}" data-filtro="${k}">${t}</button>`).join('')}</div>
-		${search('data-lq', 'Buscar nesta aba', lq)}
-		<button class="ui-btn sm" data-add-shop${gm ? '' : ' disabled'}>+ Adicionar item à aba</button>
-		<button class="ui-btn sm ghost" data-shop-reset${gm ? '' : ' disabled'}>Restaurar esta aba</button>
-	</div>
-	<div class="il shop-list" style="max-height:380px"></div>
-	<div class="sumbar shop-sum"></div></div>
-	<div class="cx-cols" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-	<div class="ui-card"><div class="ui-sec">Pontos de cash</div>
-	${row(['loja_ini_on', 'loja_ini'], 'Pontos iniciais da conta', 'Uma vez por conta.', sw('loja_ini_on') + num('loja_ini', { step: 50, cls: 'sm' }))}
-	${row(['loja_tempo_on', 'loja_tempo_min', 'loja_tempo_pts'], 'Por tempo jogado', `${cur.loja_tempo_pts} pontos a cada ${num('loja_tempo_min', { cls: 'lv' })} min`, sw('loja_tempo_on') + num('loja_tempo_pts', { cls: 'sm' }))}
-	${row(['loja_abate_on', 'loja_abate_n', 'loja_abate_pts'], 'Por abates', `${cur.loja_abate_pts} pontos a cada ${num('loja_abate_n', { step: 10, cls: 'lv' })} abates`, sw('loja_abate_on') + num('loja_abate_pts', { cls: 'sm' }))}
-	${row('loja_teto', 'Teto por dia', cur.loja_teto ? `no máximo ${fmt(cur.loja_teto)} pontos por dia` : '0 = sem teto', num('loja_teto', { step: 50, cls: 'sm' }))}
-	${row('loja_aviso', 'Avisar quando ganhar pontos', 'Mensagem no chat.', sw('loja_aviso'))}</div>
-	<div class="ui-card"><div class="ui-sec">Vendedor de pontos (Prontera)</div>
-	${[1, 2, 3].map(i => row([`loja_p${i}`, `loja_z${i}`], `Pacote ${i}`, cur[`loja_p${i}`] ? `${fmt(Math.round(cur[`loja_z${i}`] / cur[`loja_p${i}`]))} zeny por ponto` : 'desligado (0 pontos)', num(`loja_p${i}`, { suf: 'pts', step: 5, cls: 'sm' }) + num(`loja_z${i}`, { suf: 'z', step: 10000, cls: 'z' }), 'wrap')).join('')}</div>
-	<div class="ui-card"><div class="ui-sec">Gacha</div>
-	${row('gacha_zeny', 'Custo em zeny', '', num('gacha_zeny', { suf: 'z', step: 10000, cls: 'z' }))}
-	${row('gacha_pts', 'Custo em pontos', '', num('gacha_pts', { suf: 'pts', cls: 'sm' }))}
-	${row('gacha_cupom', 'Custo em cupons Kachua', '', num('gacha_cupom', { cls: 'sm' }))}
-	<div class="ui-note warn">A Gacha sorteia o que está à venda agora (barato sai mais): o que sai da loja sai dela também.</div></div>
-	</div>
-	<div class="ui-note">A loja de quem está online é atualizada na próxima vez que o client pedir a lista; se continuar antiga, relogue.</div>`;
-}
-
-async function loadShop(t, force = false) {
-	if (!force && shop.has(t)) return shop.get(t);
-	let rows = [], page = 0, pages = 1;
-	while (page < pages) {
-		const r = await call(`shop ${t} ${page}`, 15000);
-		rows = rows.concat(r.it);
-		pages = r.pages;
-		page++;
-	}
-	shop.set(t, rows);
-	return rows;
-}
-
-/** Lista da aba: tabela montada uma vez por aba (linhas guardadas por item, células na própria linha); busca e filtro só
- *  escondem/mostram, e a rolagem fica (DESEMPENHO.md, UI-PADROES "Conteúdo que chega depois"). */
-const shopTables = new Map();   // aba -> <table>
-async function drawShop(keep = []) {
-	const list = $('.shop-list');
-	if (!list) return;
-	const seq = ++shopSeq, t = aba;
-	if (!shop.has(t)) list.innerHTML = '<div class="ui-empty" style="padding:16px;text-align:center"><span class="ui-spinner"></span></div>';
-	let rows;
-	try { rows = await loadShop(t); } catch (e) { if (seq === shopSeq) list.innerHTML = `<div class="ui-empty">${esc(e.message)}</div>`; return; }
-	if (seq !== shopSeq || t !== aba || !$('.shop-list')) return;
-	const box = $('.shop-list'), y = keep.find(k => k[0] === 'shop')?.[2] ?? box.scrollTop;
-	let table = shopTables.get(t);
-	if (!table) {
-		table = document.createElement('table');
-		table.className = 'ui-table';
-		table.innerHTML = '<thead><tr><th>Item</th><th class="c-tp">Tipo</th><th class="r c-w">Preço</th><th class="c-w">Situação</th><th class="r c-avg"></th></tr></thead><tbody></tbody>';
-		shopTables.set(t, table);
-	}
-	const tb = table.tBodies[0], want = [];
-	for (const r of rows) {
-		const [id, price, state, why, added, sold] = r;
-		const key = `${t}:${id}`;
-		let tr = shopRows.get(key);
-		if (!tr) {
-			tr = document.createElement('tr');
-			tr.dataset.id = id;
-			tr.innerHTML = `<td class="nm"></td><td class="c-tp tp"></td><td class="r c-w"><span class="w" style="justify-content:flex-end"><input class="ui-input" data-price style="width:80px;text-align:right"${gm ? '' : ' disabled'}><span class="ui-muted">pts</span></span></td><td class="c-w"></td><td class="r c-avg"></td>`;
-			tr.children[0].append(itemCell(id));
-			tr.children[1].textContent = tipo(id);
-			tr._c = { price: tr.querySelector('[data-price]'), sit: tr.children[3], act: tr.children[4], find: `${id} ${name(id).toLowerCase()}` };
-			shopRows.set(key, tr);
-		}
-		tr._r = r;
-		const c = tr._c;
-		tr.classList.toggle('gone', !sold);
-		if (document.activeElement !== c.price && c.price.value !== String(price)) c.price.value = price;
-		const sit = added ? 'inc' : !sold ? `fora${state}${why}` : state === 1 && why ? 'mant' : 'ok';
-		if (c.sitKey !== sit) {
-			c.sitKey = sit;
-			c.sit.innerHTML = added ? '<span class="ui-tag ok">incluído</span>' : !sold ? `<span class="ui-tag warn">fora · ${state === 2 ? 'tirado à mão' : MOT[why] || 'sem item ou preço'}</span>` : state === 1 && why ? '<span class="ui-tag info">mantido à mão</span>' : '<span class="ui-muted">à venda</span>';
-			c.act.innerHTML = !gm ? '' : added ? '<button class="ui-btn sm ghost" data-sdel>Tirar</button>' : sold ? '<button class="ui-btn sm ghost" data-sout>Tirar</button>' : '<button class="ui-btn sm ghost" data-skeep>Manter</button>';
-		}
-		want.push(tr);
-	}
-	// só mexe na ordem se a lista mudou (itens incluídos ou tirados)
-	if (tb.children.length !== want.length || want.some((tr, i) => tb.children[i] !== tr)) tb.replaceChildren(...want);
-	filterShop();
-	if (box.firstElementChild !== table) box.replaceChildren(table);
-	box.scrollTop = y;
-}
-
-/** Busca e filtro: só esconde/mostra (sem recriar linhas). */
-function filterShop() {
-	const table = shopTables.get(aba), sum = $('.shop-sum');
-	if (!table || !sum) return;
-	const q = lq.trim().toLowerCase();
-	let shown = 0, sold = 0, n = 0;
-	for (const tr of table.tBodies[0].children) {
-		const [, , state, , added, isSold] = tr._r;
-		n++;
-		if (isSold) sold++;
-		const vis = (!q || tr._c.find.includes(q)) && (filtro === 'todos' || (filtro === 'ficam' && isSold) || (filtro === 'saem' && !isSold) || (filtro === 'mao' && (state || added)));
-		const d = vis ? '' : 'none';
-		if (tr.style.display !== d) tr.style.display = d;
-		if (vis) shown++;
-	}
-	sum.innerHTML = `<span><b>${sold}</b> à venda de ${n}${shown !== n ? ` · mostrando ${shown}` : ''}</span><span class="grow"></span><span class="ui-muted">Mudanças de item gravam na hora.</span>`;
-}
-
-async function shopEdit(verb, ids, ...args) {
-	if (!gm) return;
-	try {
-		let n = 0;
-		if (verb === 'sreset') n = (await call(`sreset ${aba}`)).n;
-		else for (let i = 0; i < ids.length; i += 20) n += (await call(`${verb} ${aba} ${args.length ? args.join(' ') + ' ' : ''}${ids.slice(i, i + 20).join(',')}`)).n;
-		if (verb === 'sreset') { for (const key of [...shopRows.keys()]) if (key.startsWith(`${aba}:`)) shopRows.delete(key); shopTables.delete(aba); }
-		await loadShop(aba, true);
-		sstats = await call('sstats');
-		msg(`Gravado (${n} ${n === 1 ? 'item' : 'itens'}).`, 'ok');
-	} catch (e) { msg(e.message || String(e), 'bad'); }
-	if (tab === 'loja') draw();
-}
-
-const VIEWS = { geral, arpg, arsenal: () => caixaEq('arsenal'), relicario: () => caixaEq('relicario'), costume, shadow, loja };
+const VIEWS = { geral, arpg, arsenal: () => caixaEq('arsenal'), relicario: () => caixaEq('relicario'), costume, shadow };
 
 function draw() {
 	const m = $('.cx-main');
 	if (!m) return;
 	const y = m.scrollTop;
 	// listas montadas uma vez (DESEMPENHO.md): saem antes do innerHTML e voltam para o mesmo lugar, com a rolagem
-	const keep = [...m.querySelectorAll('.cos-list, .sim-list, .shop-list')].map(el => [el.classList.contains('shop-list') ? 'shop' : el.dataset.box || 'sim', el.firstElementChild, el.scrollTop]);
+	const keep = [...m.querySelectorAll('.cos-list, .sim-list')].map(el => [el.dataset.box || 'sim', el.firstElementChild, el.scrollTop]);
 	m.innerHTML = VIEWS[tab]();
 	globalThis.__uiTheme?.searchAll?.(m);
 	tabs();
 	for (const el of m.querySelectorAll('.cos-list')) fillReadList(el, el.dataset.box, keep);
 	if (tab === 'arsenal' || tab === 'relicario') simulate(tab, keep);
-	if (tab === 'loja') drawShop(keep);
 	m.scrollTop = y;
 }
 
@@ -758,11 +621,10 @@ async function edit(verb, ids, ...args) {
 }
 
 // ------------------------------------------------------------------ Adicionar item
-let pickTimer = 0, pickShop = false;
-function openPick(forShop = false) {
-	pickShop = forShop;
+let pickTimer = 0;
+function openPick() {
 	$('.pick').hidden = false;
-	$('.pk-t').textContent = forShop ? `Adicionar item à loja: aba ${ABAS[aba]}` : `Adicionar item: ${BOX[bx].t}`;
+	$('.pk-t').textContent = `Adicionar item: ${BOX[bx].t}`;
 	const q = $('.pk-q');
 	q.value = '';
 	$('.pk-list').innerHTML = '';
@@ -773,9 +635,9 @@ function drawPick() {
 	const q = $('.pk-q').value.trim();
 	const list = $('.pk-list');
 	if (q.length < 2 && !/^\d+$/.test(q)) { list.innerHTML = ''; $('.pk-n').textContent = 'Digite ao menos 2 letras ou um ID'; return; }
-	const has = new Set(((pickShop ? shop.get(aba) : pools.get(bx)) || []).map(r => r[0]));
-	const res = searchItems(q, 100).filter(x => pickShop || ItemMeta.isEquip(x.id));
-	$('.pk-n').textContent = `${res.length >= 100 ? '100+' : res.length} encontrado(s)${pickShop ? ' · entra por 100 pontos, mude o preço na lista' : ' (só equipamento)'}`;
+	const has = new Set((pools.get(bx) || []).map(r => r[0]));
+	const res = searchItems(q, 100).filter(x => ItemMeta.isEquip(x.id));
+	$('.pk-n').textContent = `${res.length >= 100 ? '100+' : res.length} encontrado(s) (só equipamento)`;
 	const table = document.createElement('table');
 	table.className = 'ui-table';
 	table.innerHTML = '<thead><tr><th>Item</th><th class="c-lv">ID</th><th class="c-tp">Tipo</th><th class="r c-lv">Nível</th><th class="r c-avg"></th></tr></thead>';
@@ -817,7 +679,6 @@ async function load() {
 		DEF = r.d || {}; LO = r.lo || {}; HI = r.hi || {};
 		cur = { ...saved };
 		stats = await call('stats');
-		sstats = await call('sstats');
 		const e = Session.Entity;
 		for (const s of Object.values(SIM)) {
 			if (!s.lv) s.lv = Math.min(275, e?.clevel || 250);
@@ -845,7 +706,6 @@ async function save() {
 		cur = { ...saved, ...Object.fromEntries(Object.keys(cur).filter(k => !(k in saved)).map(k => [k, cur[k]])) };
 		busy = false;
 		simKey = '';  // o simulador usa os valores salvos: pergunta de novo
-		if (keys.some(k => k === 'loja_tirar')) { shop.clear(); sstats = await call('sstats'); }  // à venda / fora mudou
 		draw();
 		msg(`Gravado (${keys.length} ${keys.length === 1 ? 'valor' : 'valores'}). Já vale para os próximos abates.`, 'ok');
 	} catch (e) {
@@ -943,19 +803,7 @@ win.init = function () {
 				if (op === 'w') { const v = parseInt($('.bk-w').value, 10); if (Number.isFinite(v) && v >= 0) return edit('w', ids, v); }
 			}
 		}
-		const pa = t.closest('[data-pickadd]'); if (pa) { const id = Number(pa.dataset.pickadd); (pickShop ? shopEdit('sadd', [id], 100) : edit('add', [id])).then(() => { if (!$('.pick').hidden) drawPick(); }); return; }
-		// loja
-		const ab = t.closest('[data-aba]'); if (ab) { aba = Number(ab.dataset.aba); draw(); return; }
-		const fb = t.closest('[data-filtro]'); if (fb) { filtro = fb.dataset.filtro; draw(); return; }
-		if (t.closest('[data-add-shop]')) return openPick(true);
-		if (t.closest('[data-shop-reset]')) return dlg('Restaurar esta aba', `Voltar a aba <b>${ABAS[aba]}</b> ao catálogo padrão (preços, manter/tirar; os itens incluídos saem)? Grava na hora.`, [['Cancelar', 'ghost'], ['Restaurar', 'pri', () => shopEdit('sreset', [])]]);
-		const str = t.closest('.shop-list tr[data-id]');
-		if (str) {
-			const id = Number(str.dataset.id);
-			if (t.closest('[data-sdel]')) return shopEdit('sdel', [id]);
-			if (t.closest('[data-sout]')) return shopEdit('ss', [id], 2);
-			if (t.closest('[data-skeep]')) return shopEdit('ss', [id], 1);
-		}
+		const pa = t.closest('[data-pickadd]'); if (pa) { const id = Number(pa.dataset.pickadd); edit('add', [id]).then(() => { if (!$('.pick').hidden) drawPick(); }); return; }
 	});
 	root.addEventListener('change', e => {
 		const t = e.target;
@@ -968,13 +816,11 @@ win.init = function () {
 		if (t.matches('[data-act]')) return edit('on', [Number(t.closest('tr').dataset.id)], t.checked ? 1 : 0);
 		if (t.closest('[data-bw]')) { const v = parseInt(t.value, 10); if (Number.isFinite(v) && v >= 0) return edit('w', [Number(t.closest('tr').dataset.id)], v); return refreshBox(); }
 		if (t.matches('.bk-mv') && t.value) return edit('move', [...bsel], t.value);
-		if (t.matches('[data-price]')) { const v = parseInt(String(t.value).replace(/\./g, ''), 10); const id = Number(t.closest('tr').dataset.id); if (Number.isFinite(v) && v >= 1) return shopEdit('sp', [id], v); return draw(); }
 	});
 	root.addEventListener('input', e => {
 		const t = e.target;
 		if (t.matches('.sim-lv')) { const box = t.dataset.box; SIM[box].lv = Number(t.value); t.nextElementSibling.textContent = t.value; return simulate(box); }
 		if (t.matches('[data-simq]')) { const box = t.dataset.simq; SIM[box].q = t.value; clearTimeout(t._r); t._r = setTimeout(() => drawSim(box), 150); return; }
-		if (t.matches('[data-lq]')) { lq = t.value; clearTimeout(t._r); t._r = setTimeout(filterShop, 150); return; }
 		if (t.matches('[data-bq]')) { bq = t.value; clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
 		if (t.matches('.pk-q')) { clearTimeout(pickTimer); pickTimer = setTimeout(drawPick, 150); }
 	});

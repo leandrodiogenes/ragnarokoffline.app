@@ -147,6 +147,48 @@ td.id,th.r,td.r{text-align:right}
 .pick .po{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 10px;cursor:pointer;border-bottom:1px solid var(--ui-line)}
 .pick .po:hover{background:var(--ui-ac-soft)}
 .pick .po small{color:var(--ui-tx-3);font-variant-numeric:tabular-nums}
+.abar{display:none;align-items:center;gap:10px;padding:var(--ui-pad) var(--ui-pad) 0}
+.abar .t{font-weight:600;font-size:calc(var(--ui-fs) + 2px)}
+.abar .ui-muted{flex:1}
+.admin .abar{display:flex}
+.admin .cs-top,.admin .chips{display:none}
+.atools{display:none;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--ui-line)}
+.admin.itens .atools{display:flex}
+.atools>.ui-search{flex:1;min-width:180px}
+.atools .tirar{display:flex;align-items:center;gap:8px;flex-basis:100%;padding-bottom:4px}
+.atools .tirar small{display:block;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
+.atools .tirar .lab{flex:1}
+.cs-adm,.cs-cfg{display:none}
+.admin .cs-list{display:none}
+.admin.itens .cs-adm{display:block}
+.admin.cfgs .cs-cfg{display:block}
+.adm td{vertical-align:middle;height:40px;padding-top:2px;padding-bottom:2px}
+.adm tbody tr{content-visibility:auto;contain-intrinsic-size:auto 45px}
+.adm .ck{width:26px}
+.adm .nm{min-width:150px}
+.adm input.pin{width:72px;text-align:right}
+.adm td.pc,.adm td.st{white-space:nowrap}
+.adm .stw{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.adm tr.gone .nm b{color:var(--ui-tx-3)}
+.adm tr.sel td{background:var(--ui-ac-soft)}
+.adm .catb{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;white-space:nowrap}
+.apanel{display:none;flex-direction:column;gap:10px;padding:10px;overflow-y:auto;min-height:0}
+.admin .cart>:not(.apanel){display:none}
+.admin .apanel{display:flex}
+.apanel h4{margin:0 0 6px;font-size:calc(var(--ui-fs) - 1px);text-transform:uppercase;letter-spacing:.05em;color:var(--ui-tx-3)}
+.apanel .kv{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+.apanel .kv b{font-variant-numeric:tabular-nums}
+.apanel .bulk{display:flex;flex-direction:column;gap:6px}
+.apanel .rowb{display:flex;gap:6px;align-items:center}
+.apanel .rowb>*{flex:1}
+.apanel .rowb input{width:100%;text-align:right}
+.cfg{display:flex;flex-direction:column;gap:10px;padding:10px}
+.cfg .ui-row .ctl{display:flex;gap:6px;align-items:center;flex:none}
+.cfg .ui-row.chg .lab>b::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ui-warn);margin-left:6px;vertical-align:middle}
+.cfg .ui-num input{width:70px}
+.cfg .ui-num.z input{width:100px}
+.cfg .ui-card>.ui-note{margin:0 12px 12px;display:block}
+.ui-win-foot .grow{flex:1}
 .rz{position:absolute;z-index:5;touch-action:none}
 .rz.e{top:30px;right:-3px;bottom:8px;width:7px;cursor:ew-resize}
 .rz.s{left:8px;right:8px;bottom:-3px;height:7px;cursor:ns-resize}
@@ -167,6 +209,8 @@ const HTML = `<div id="CashShopWindow" class="ui-win">
 	<div class="ui-seg cs-view"><button data-view="list">☰ Lista</button><button data-view="cards">▦ Cards</button></div>
 	<span class="ui-select"><select class="cs-sort"><option value="rel">Relevância</option><option value="nome">Nome</option><option value="pa">Preço ↑</option><option value="pd">Preço ↓</option><option value="id">ID</option></select></span>
 </div>
+<div class="abar"><span class="t">⚙ Administração da loja</span><span class="ui-muted">Só GM 99. Vale para todos e grava na hora, menos Pontos, Vendedor e Gacha (botão Salvar).</span>
+	<button class="ui-btn sm cs-admexit">← Voltar à loja</button></div>
 <div class="chips">
 	<button class="ui-chip" data-f="afford">Cabe no saldo</button>
 	<button class="ui-chip" data-f="own" title="Mochila e Kafra (as páginas da Kafra contam pelo último Índice)">Já tenho</button>
@@ -177,18 +221,32 @@ const HTML = `<div id="CashShopWindow" class="ui-win">
 	<div class="side">
 		<div class="editbar" hidden><span class="eb-t"></span><button class="ui-btn sm ghost cs-az" title="Desfaz a ordem arrastada e volta a ordenar as abas pelo nome">Voltar à ordem alfabética</button></div>
 		<div class="tabsc"><div class="ui-tabs vert cs-tabs"></div></div>
-		<div class="gm" hidden><button class="ui-btn sm ghost cs-edit" style="width:100%">✎ Editar abas (GM)</button></div>
+		<div class="gm" hidden><button class="ui-btn sm ghost cs-edit" style="width:100%">⚙ Administrar loja (GM)</button></div>
 	</div>
 	<div class="split" data-split="tw" title="Arraste para mudar a largura das abas"></div>
-	<div class="main"><div class="scroll cs-list"></div></div>
+	<div class="main">
+		<div class="atools">
+			<div class="tirar"><div class="lab"><b>Tirar da loja o que vem nas caixas</b><small>Equipamento, costumes, shadows e os pacotes com equipamento/costume (inclusive o que já vem no ARPG). Item por item: “Manter” ou “Tirar”.</small></div>
+				<label class="ui-switch"><input type="checkbox" class="a-tirar"><i></i></label></div>
+			<div class="ui-seg a-filtro"><button data-af="todos" class="on">Todos</button><button data-af="venda">À venda</button><button data-af="fora">Fora</button><button data-af="mao">Mudados à mão</button></div>
+			<input data-ui-search class="ui-input a-q" placeholder="Nome ou ID">
+			<button class="ui-btn sm a-add">+ Adicionar item</button>
+			<button class="ui-btn sm ghost a-more" title="Mais ações">⋯</button>
+		</div>
+		<div class="scroll cs-list"></div>
+		<div class="scroll cs-adm"></div>
+		<div class="scroll cs-cfg"></div>
+	</div>
 	<div class="split" data-split="cw" title="Arraste para mudar a largura do carrinho"></div>
 	<div class="cart">
 		<div class="hd"><h3>🛒 Carrinho</h3><span class="ui-badge cs-cartn" hidden>0</span><span style="flex:1"></span><button class="ui-btn sm ghost cs-clear" hidden>Esvaziar</button></div>
 		<div class="lines cs-lines"></div>
 		<div class="tot cs-tot"></div>
+		<div class="apanel"></div>
 	</div>
 </div>
-<div class="ui-win-foot"><span class="cs-msg">Os pontos vêm do tempo online e dos abates, até o teto do dia. A compra usa o pacote nativo do jogo.</span></div>
+<div class="ui-win-foot"><span class="cs-msg">Os pontos vêm do tempo online e dos abates, até o teto do dia. A compra usa o pacote nativo do jogo.</span><span class="grow"></span>
+	<button class="ui-btn ghost c-reset" hidden>Restaurar padrões</button><button class="ui-btn ghost c-undo" hidden>Desfazer</button><button class="ui-btn pri c-save" hidden>Salvar</button></div>
 <div class="rz e" data-rz="e"></div><div class="rz s" data-rz="s"></div><div class="rz se" data-rz="se" title="Arraste para redimensionar · clique duplo volta ao tamanho padrão"></div>
 <div class="ui-dialog cs-dlg" hidden><div class="box"><h3 class="dl-t"></h3><div class="dl-b"></div><div class="acts dl-a"></div></div></div>
 <div class="ui-dialog big cs-cont" hidden><div class="box"><h3 class="ct-t"></h3><p class="ui-muted ct-s" style="margin:0 14px 8px"></p><div class="il ct-l"></div><div class="acts"><button class="ui-btn ct-x">Fechar</button></div></div></div>
@@ -421,6 +479,7 @@ function loadArt(box) {
 function drawAll() {
 	drawTop();
 	drawTabs();
+	if (admin) return;
 	drawList(true);
 	drawCart();
 }
@@ -430,14 +489,13 @@ function drawTop() {
 	set('.cs-pts', fmt(pts));
 	set('.cs-day', teto ? `Hoje: ${fmt(hoje)} / ${fmt(teto)}` : `Hoje: ${fmt(hoje)} (sem teto)`);
 	$('.cs-daybar')?.style.setProperty('--v', `${teto ? Math.min(100, Math.round(100 * hoje / teto)) : 0}%`);
-	$('.gm').hidden = !gm;
-	if (!gm && editing) editing = false;
+	$('.gm').hidden = !gm || admin;
+	if (!gm && admin) { admin = false; editing = false; }
 	$('.cs-body').classList.toggle('editing', editing);
 	$('.editbar').hidden = !editing;
 	$('.cs-az').hidden = !manual;
 	const eb = manual ? 'Ordem escolhida por você. Arraste ⠿ para mudar.' : 'Abas em ordem alfabética. Arraste ⠿ para escolher outra ordem.';
 	set('.eb-t', eb);
-	set('.cs-edit', editing ? '✓ Terminar edição' : '✎ Editar abas (GM)');
 	for (const b of win.getRoot().querySelectorAll('.cs-view button')) b.classList.toggle('on', b.dataset.view === prefs.view);
 	$('.cs-sort').value = prefs.sort;
 }
@@ -448,17 +506,25 @@ function drawTabs() {
 	const n = new Map();
 	let sem = 0;
 	for (const o of items.values()) { if (o.cat) n.set(o.cat, (n.get(o.cat) || 0) + 1); else sem++; }
+	if (admin) {   // contagem do catálogo inteiro (à venda e fora)
+		n.clear(); sem = 0;
+		for (const a of adm.values()) { if (a.cat) n.set(a.cat, (n.get(a.cat) || 0) + 1); else sem++; }
+	}
+	const cur = admin ? (asec === 'itens' ? atab : '') : tab;
 	const onSale = id => items.has(id);
-	const fixed = (k, ic, t, count) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}"><span class="ti">${ic}</span><span class="t">${t}</span><span class="n">${count}</span></button>`;
-	el.innerHTML = fixed('tudo', '▦', 'Tudo', items.size)
+	const fixed = (k, ic, t, count) => `<button data-tab="${k}" class="${cur === k ? 'on' : ''}"><span class="ti">${ic}</span><span class="t">${t}</span><span class="n">${count}</span></button>`;
+	const sec = (k, ic, t) => `<button data-asec="${k}" class="${admin && asec === k ? 'on' : ''}"><span class="ti">${ic}</span><span class="t">${t}</span><span class="n"></span></button>`;
+	el.innerHTML = (admin ? '<div class="sep">Itens da loja</div>' + fixed('tudo', '▦', 'Todos os itens', adm.size)
+		: fixed('tudo', '▦', 'Tudo', items.size)
 		+ fixed('fav', '★', 'Favoritos', [...fav].filter(onSale).length)
-		+ fixed('recent', '↻', 'Comprar de novo', recent.filter(onSale).length)
+		+ fixed('recent', '↻', 'Comprar de novo', recent.filter(onSale).length))
 		+ '<div class="sep">Categorias</div>'
-		+ cats.map((c, i) => `<button data-tab="${c.id}" data-i="${i}" class="cat ${tab === c.id ? 'on' : ''}"><span class="grip" title="Arraste para mudar a ordem">⠿</span>`
+		+ cats.map((c, i) => `<button data-tab="${c.id}" data-i="${i}" class="cat ${cur === c.id ? 'on' : ''}"><span class="grip" title="Arraste para mudar a ordem">⠿</span>`
 			+ `<span class="ti" data-ico="${i}"${editing ? ' title="Escolher o ícone"' : ''}></span><span class="t" title="${esc(c.name)}">${esc(c.name)}</span>`
 			+ `<span class="n">${n.get(c.id) || 0}</span><span class="ed" data-menu="${i}" title="Ícone, renomear, apagar">⋯</span></button>`).join('')
 		+ (sem ? fixed('sem', '∅', 'Sem aba', sem) : '')
-		+ (editing ? '<button data-newtab><span class="ti">＋</span><span class="t">Nova aba</span></button>' : '');
+		+ (editing ? '<button data-newtab><span class="ti">＋</span><span class="t">Nova aba</span></button>' : '')
+		+ (admin ? '<div class="sep">Configurações</div>' + sec('pontos', '⏱', 'Pontos de cash') + sec('vendedor', '💰', 'Vendedor de pontos') + sec('gacha', '🎲', 'Gacha') : '');
 	// ícones das abas: o ItemSlot.img carrega pelo cache do jogo (13 imagens, só nesta passada)
 	cats.forEach((c, i) => { if (c.icon) el.querySelector(`[data-i="${i}"] .ti`)?.append(ItemSlot.img({ ITID: c.icon, IsIdentified: 1 })); });
 }
@@ -672,6 +738,7 @@ async function gmCall(line, okText) {
 	try {
 		await call(line);
 		await load();
+		if (admin) { await loadAdm(true); drawAdm(); drawPanel(); drawTabs(); }   // apagar aba muda a aba dos itens
 		if (okText) msg(okText, 'ok');
 	} catch (e) { msg(e.message, 'bad'); }
 }
@@ -789,6 +856,334 @@ function liftEnd() {
 	}
 }
 
+// ------------------------------------------------------------------ administração da loja (#734, GM 99)
+// O catálogo inteiro por item (à venda e fora), as abas da #681 e Pontos/Vendedor/Gacha (chaves loja_*/gacha_*). Linhas montadas
+// uma vez e guardadas por id; filtro e busca só escondem/mostram; cada edição muda só a linha dela (DESEMPENHO.md).
+let admin = false, asec = 'itens', atab = 'tudo', af = 'todos', aq = '';
+let adm = new Map();            // id -> { id, p, p0, state, why, added, sold, cat }
+let admVer = 0, tirar = 1, admLoading = null;
+const admRow = new Map();       // id -> <tr>
+const sel = new Set();
+const ADM_ORDER = [];           // ids na ordem da lista (nome)
+let cfgSaved = null, cfgCur = null, cfgLo = {}, cfgHi = {}, cfgDef = {};
+const WHY = ['', 'nova', 'arpg', 'pacote'];
+const MOT = { nova: 'vem numa caixa nova', arpg: 'já vem no ARPG', pacote: 'pacote com equipamento' };
+const CURTO = { nova: 'caixa nova', arpg: 'ARPG', pacote: 'pacote' };
+const CFG_KEY = k => (k.startsWith('loja_') && k !== 'loja_tirar') || k.startsWith('gacha_');
+const isSold = a => a.p >= 1 && (a.state === 1 || (a.state === 0 && !(tirar && a.why)));
+
+async function loadAdm(force = false) {
+	if (admLoading) return admLoading;
+	if (!force && adm.size && admVer === ver) return;
+	admLoading = (async () => {
+		if (!adm.size) $('.cs-adm').innerHTML = '<div class="ui-empty" style="padding:40px"><span class="ui-spinner"></span> Lendo o catálogo…</div>';
+		try {
+			const next = new Map();
+			let page = 0, pages = 1, v = 0;
+			while (page < pages) {
+				const d = await call(`adm ${page}`, 15000);
+				for (const [id, p, state, why, added, sold, cat, p0] of d.it)
+					next.set(id, { id, p, p0: p0 || p, state, why: WHY[why] || '', added: !!added, sold: !!sold, cat });
+				pages = d.pages; v = d.v; tirar = d.tirar; page++;
+			}
+			adm = next;
+			admVer = v;
+			admRow.clear();
+			sel.clear();
+			ADM_ORDER.length = 0;
+			ADM_ORDER.push(...[...adm.keys()].sort((a, b) => coll.compare(name(a), name(b))));
+			$('.cs-adm').textContent = '';
+		} catch (e) { msg(e.message, 'bad'); }
+		finally { admLoading = null; }
+	})();
+	return admLoading;
+}
+
+function situ(a) {
+	if (a.added) return '<span class="ui-tag ok">incluído</span>';
+	if (!a.sold) return `<span class="ui-tag warn" title="Fora da loja: ${a.state === 2 ? 'tirado à mão' : MOT[a.why] || 'sem preço'}">fora · ${a.state === 2 ? 'à mão' : CURTO[a.why] || 'sem preço'}</span>`;
+	if (a.state === 1 && a.why) return '<span class="ui-tag info" title="Tem motivo para sair, mas o GM mandou manter">mantido</span>';
+	return '<span class="ui-muted">à venda</span>';
+}
+function admTr(a) {
+	let tr = admRow.get(a.id);
+	if (!tr) {
+		tr = document.createElement('tr');
+		tr.dataset.aid = a.id;
+		tr.innerHTML = `<td class="ck"><label class="ui-check"><input type="checkbox" data-sel><i></i></label></td><td class="ic"></td><td class="nm"><b>${esc(name(a.id))}</b></td>
+			<td class="id">${a.id}</td><td><span class="catb" data-acat></span></td><td class="r pc"><input class="ui-input pin" data-price inputmode="numeric"></td><td class="st"><span class="stw"></span></td>`;
+		tr.children[1].append(ItemSlot.create(a.id, { count: 0 }));
+		ItemTooltip.attach(tr.children[2].firstElementChild, a.id);
+		tr._ck = tr.querySelector('[data-sel]');
+		tr._cat = tr.querySelector('[data-acat]');
+		tr._pr = tr.querySelector('[data-price]');
+		tr._st = tr.querySelector('.stw');
+		admRow.set(a.id, tr);
+	}
+	return tr;
+}
+/** Só o que mudou na linha. */
+function admPaint(a) {
+	const tr = admTr(a);
+	tr.classList.toggle('gone', !a.sold);
+	tr.classList.toggle('sel', sel.has(a.id));
+	if (tr._ck.checked !== sel.has(a.id)) tr._ck.checked = sel.has(a.id);
+	const cn = catName(a.cat);
+	if (tr._cat.textContent !== cn) tr._cat.textContent = cn;
+	if (tr.getRootNode().activeElement !== tr._pr && tr._pr.value !== String(a.p)) tr._pr.value = a.p;
+	const btn = a.added ? '<button class="ui-btn sm ghost" data-arm>Tirar</button>' : a.sold ? '<button class="ui-btn sm ghost" data-aout>Tirar</button>' : '<button class="ui-btn sm ghost" data-akeep>Manter</button>';
+	const key = `${a.added}|${a.sold}|${a.state}|${a.why}`;
+	if (tr._key !== key) { tr._key = key; tr._st.innerHTML = situ(a) + btn; }
+	return tr;
+}
+function admVisible(a, f) {
+	return (atab === 'tudo' || (atab === 'sem' ? !a.cat : a.cat === atab))
+		&& (!f || fold(name(a.id)).includes(f) || String(a.id) === f)
+		&& (af === 'todos' || (af === 'venda' && a.sold) || (af === 'fora' && !a.sold) || (af === 'mao' && (a.state || a.added || a.p !== a.p0)));
+}
+/** Monta a tabela uma vez; depois só esconde/mostra. */
+function drawAdm() {
+	const box = $('.cs-adm');
+	if (!box || !adm.size) return;
+	let tb = box.querySelector('tbody');
+	if (!tb) {
+		box.innerHTML = '<table class="ui-table adm"><thead><tr><th class="ck"><label class="ui-check"><input type="checkbox" class="a-all"><i></i></label></th><th class="ic"></th><th>Item</th><th class="r">ID</th><th>Aba</th><th class="r">Preço (pts)</th><th>Situação</th></tr></thead><tbody></tbody></table>';
+		tb = box.querySelector('tbody');
+		tb.replaceChildren(...ADM_ORDER.filter(id => adm.has(id)).map(id => admPaint(adm.get(id))));
+	}
+	const f = fold(aq.trim());
+	let shown = 0, all = true;
+	for (const id of ADM_ORDER) {
+		const a = adm.get(id);
+		if (!a) continue;
+		const vis = admVisible(a, f), tr = admRow.get(id), d = vis ? '' : 'none';
+		if (tr && tr.style.display !== d) tr.style.display = d;
+		if (vis) { shown++; if (!sel.has(id)) all = false; }
+	}
+	const ca = box.querySelector('.a-all');
+	if (ca) ca.checked = shown > 0 && all;
+	if ($('.cs-count').textContent !== `${shown} de ${adm.size} itens`) $('.cs-count').textContent = `${shown} de ${adm.size} itens`;
+}
+function drawPanel() {
+	const el = $('.apanel');
+	if (!el) return;
+	const all = [...adm.values()], fora = all.filter(a => !a.sold);
+	const por = k => fora.filter(a => a.state !== 2 && a.why === k).length;
+	el.innerHTML = `<div><h4>Catálogo</h4>
+		<div class="kv"><span>Itens</span><b>${fmt(all.length)}</b></div><div class="kv"><span>À venda</span><b>${fmt(all.length - fora.length)}</b></div><div class="kv"><span>Fora</span><b>${fmt(fora.length)}</b></div>
+		<div class="kv ui-muted"><span>· vêm em caixa nova</span><span>${por('nova')}</span></div><div class="kv ui-muted"><span>· já vêm no ARPG</span><span>${por('arpg')}</span></div>
+		<div class="kv ui-muted"><span>· pacote com equipamento</span><span>${por('pacote')}</span></div><div class="kv ui-muted"><span>· tirados à mão</span><span>${fora.filter(a => a.state === 2).length}</span></div></div>
+		<div class="bulk"><h4>Selecionados (${sel.size})</h4>${sel.size ? `
+			<div class="rowb"><span class="ui-select"><select class="b-cat"><option value="-">Mudar aba…</option>${cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}<option value="0">Sem aba</option></select></span></div>
+			<div class="rowb"><input class="ui-input b-price" placeholder="Preço" inputmode="numeric"><button class="ui-btn sm b-pricego">Aplicar preço</button></div>
+			<div class="rowb"><button class="ui-btn sm" data-bulk="keep">Manter</button><button class="ui-btn sm" data-bulk="out">Tirar</button></div>
+			<div class="rowb"><button class="ui-btn sm ghost" data-bulk="def" title="Preço e manter/tirar voltam ao catálogo padrão">Voltar ao padrão</button></div>
+			<div class="rowb"><button class="ui-btn sm ghost" data-bulk="none">Limpar seleção</button></div>`
+		: '<span class="ui-muted">Marque itens na lista para mudar a aba, o preço ou tirar/manter vários de uma vez.</span>'}</div>
+		<div class="ui-note warn">A Gacha sorteia o que está à venda agora (barato sai mais): o que sai da loja sai dela também.</div>`;
+}
+
+/** Pedido em lotes de 20 ids (o comando vai pelo chat: 254 bytes); o servidor responde a versão nova da loja. */
+async function admCall(verb, ids, args = '') {
+	const list = [...ids];
+	try {
+		for (let i = 0; i < Math.max(1, list.length); i += 20) {
+			const d = await call(`${verb}${args ? ' ' + args : ''}${list.length ? ' ' + list.slice(i, i + 20).join(',') : ''}`);
+			if (d.v) admVer = d.v;
+		}
+		ver = 0;              // a vitrine pede a lista de novo ao voltar à loja
+		return true;
+	} catch (e) { msg(e.message, 'bad'); return false; }
+}
+/** Mesma regra do servidor (caixas.cpp, adm_edit), para não baixar o catálogo de novo a cada clique. */
+async function admEdit(op, ids, v) {
+	ids = ids.filter(id => adm.has(id));
+	if (!ids.length) return;
+	const verb = { price: 'ap', keep: 'as', out: 'adel', def: 'adef' }[op];
+	const args = op === 'price' ? String(v) : op === 'keep' ? '1' : '';
+	if (!await admCall(verb, ids, args)) return;
+	for (const id of ids) {
+		const a = adm.get(id);
+		if (op === 'price') a.p = v;
+		else if (op === 'keep') a.state = 1;
+		else if (op === 'out') { if (a.added) { adm.delete(id); admRow.get(id)?.remove(); admRow.delete(id); sel.delete(id); continue; } a.state = 2; }
+		else if (op === 'def' && !a.added) { a.state = 0; a.p = a.p0; }
+		a.sold = isSold(a);
+		admPaint(a);
+	}
+	msg('Gravado. A loja de quem está online muda na próxima vez que abrir.', 'ok');
+	drawAdm();
+	drawPanel();
+	drawTabs();
+}
+async function admCat(ids, cat) {
+	ids = ids.filter(id => adm.has(id));
+	if (!ids.length || !await admCall('lit', ids, String(cat))) return;
+	for (const id of ids) { const a = adm.get(id); a.cat = cat; admPaint(a); if (items.has(id)) items.get(id).cat = cat; }
+	resetNodes();         // rótulo da aba nas linhas da vitrine
+	drawAdm();
+	drawPanel();
+	drawTabs();
+}
+function admCatMenu(id, x, y) {
+	const a = adm.get(id);
+	PopupMenu.open(x, y, [
+		...cats.map(c => ({ label: c.name, checked: a.cat === c.id, action: () => admCat([id], c.id) })),
+		'-',
+		{ label: 'Sem aba (só em Tudo)', checked: !a.cat, action: () => admCat([id], 0) },
+	]);
+}
+async function setTirar(on) {
+	try {
+		await call(`set loja_tirar ${on ? 1 : 0}`);
+		tirar = on ? 1 : 0;
+		ver = 0;
+		for (const a of adm.values()) { a.sold = isSold(a); admPaint(a); }
+		drawAdm();
+		drawPanel();
+		drawTabs();
+		msg(on ? 'O que vem nas caixas saiu da loja (menos o que está como "Manter").' : 'O que vem nas caixas voltou para a loja.', 'ok');
+	} catch (e) { msg(e.message, 'bad'); $('.a-tirar').checked = !!tirar; }
+}
+function addItem() {
+	const into = typeof atab === 'number' ? atab : 0;
+	const body = dlg('Adicionar item à loja', `<div class="pick"><div>Entra em <b>${esc(catName(into))}</b> por <input class="ui-input pk-p" value="100" inputmode="numeric" style="width:80px;text-align:right"> pontos, já à venda.</div>
+		<input data-ui-search class="ui-input pk-q" placeholder="Nome ou ID do item…"><div class="res pk-r"></div></div>`, [['Fechar', 'ghost']]);
+	try { UiTheme.searchAll(body); } catch { /* fica o campo simples */ }
+	const res = body.querySelector('.pk-r'), inp = body.querySelector('.pk-q');
+	const draw = () => {
+		res.textContent = '';
+		const found = inp.value.trim() ? searchItems(inp.value, 60).filter(it => !adm.has(it.id)) : [];
+		if (!found.length) { res.innerHTML = `<div class="ui-empty" style="padding:20px">${inp.value.trim() ? 'Nada encontrado (ou já está no catálogo).' : 'Digite o nome ou o ID.'}</div>`; return; }
+		for (const it of found) {
+			const po = document.createElement('div');
+			po.className = 'po';
+			po.innerHTML = `<span></span><span>${esc(it.name || name(it.id))}</span><small>${it.id}</small>`;
+			po.firstChild.append(ItemSlot.create(it.id, { count: 0 }));
+			po.addEventListener('click', async () => {
+				const p = Math.max(1, Math.min(1000000, parseInt(body.querySelector('.pk-p').value, 10) || 100));
+				if (!await admCall('aadd', [it.id], `${p} ${into}`)) return;
+				const a = { id: it.id, p, p0: p, state: 1, why: '', added: true, sold: true, cat: into };
+				adm.set(it.id, a);
+				ADM_ORDER.unshift(it.id);
+				$('.cs-adm tbody')?.prepend(admPaint(a));
+				drawAdm();
+				drawPanel();
+				drawTabs();
+				msg(`${name(it.id)} incluído na loja.`, 'ok');
+				draw();
+			});
+			res.append(po);
+		}
+	};
+	let t = 0;
+	inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(draw, 150); });
+	draw();
+	setTimeout(() => inp.focus(), 0);
+}
+
+// ---- Pontos, Vendedor e Gacha (gravam no Salvar, como no Esc antes da #734)
+const cfgChanged = k => cfgCur && cfgCur[k] !== cfgSaved[k];
+const cfgDirty = () => !!cfgCur && Object.keys(cfgCur).some(cfgChanged);
+async function loadCfg() {
+	try {
+		const d = await call('cfg');
+		const pick = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => CFG_KEY(k)));
+		cfgSaved = pick(d.c); cfgCur = { ...cfgSaved }; cfgDef = pick(d.d); cfgLo = pick(d.lo); cfgHi = pick(d.hi);
+	} catch (e) { msg(e.message, 'bad'); }
+}
+const cSw = k => `<label class="ui-switch"><input type="checkbox" data-ck="${k}" ${cfgCur[k] ? 'checked' : ''}><i></i></label>`;
+const cNum = (k, o = {}) => `<span class="ui-num ${o.cls || ''}" data-k="${k}" data-step="${o.step || 1}"><button data-d="-1">−</button><input value="${fmt(cfgCur[k])}" inputmode="numeric">${o.suf ? `<span class="suf">${o.suf}</span>` : ''}<button data-d="1">+</button></span>`;
+const cRow = (keys, b, s, ctl) => `<div class="ui-row ${[].concat(keys).some(cfgChanged) ? 'chg' : ''}"><div class="lab"><b>${b}</b>${s ? `<small>${s}</small>` : ''}</div><div class="ctl">${ctl}</div></div>`;
+function drawCfg() {
+	const el = $('.cs-cfg');
+	if (!el) return;
+	if (!cfgCur) { el.innerHTML = '<div class="ui-empty" style="padding:40px"><span class="ui-spinner"></span></div>'; return; }
+	const c = cfgCur;
+	el.innerHTML = `<div class="cfg">${asec === 'pontos' ? `<div class="ui-card"><h3 class="ui-sec">Pontos de cash</h3>
+		${cRow(['loja_ini_on', 'loja_ini'], 'Pontos iniciais da conta', 'Uma vez por conta.', cSw('loja_ini_on') + cNum('loja_ini', { step: 50 }))}
+		${cRow(['loja_tempo_on', 'loja_tempo_min', 'loja_tempo_pts'], 'Por tempo jogado', `${fmt(c.loja_tempo_pts)} pontos a cada ${fmt(c.loja_tempo_min)} min`, cSw('loja_tempo_on') + cNum('loja_tempo_pts', { suf: 'pts' }) + cNum('loja_tempo_min', { suf: 'min' }))}
+		${cRow(['loja_abate_on', 'loja_abate_n', 'loja_abate_pts'], 'Por abates', `${fmt(c.loja_abate_pts)} pontos a cada ${fmt(c.loja_abate_n)} abates`, cSw('loja_abate_on') + cNum('loja_abate_pts', { suf: 'pts' }) + cNum('loja_abate_n', { step: 10, suf: 'abates' }))}
+		${cRow('loja_teto', 'Teto por dia', c.loja_teto ? `no máximo ${fmt(c.loja_teto)} pontos por dia (tempo + abates)` : '0 = sem teto', cNum('loja_teto', { step: 50, suf: 'pts' }))}
+		${cRow('loja_aviso', 'Avisar quando ganhar pontos', 'Mensagem no chat.', cSw('loja_aviso'))}</div>`
+	: asec === 'vendedor' ? `<div class="ui-card"><h3 class="ui-sec">Vendedor de pontos (Prontera)</h3>
+		${[1, 2, 3].map(i => cRow([`loja_p${i}`, `loja_z${i}`], `Pacote ${i}`, c[`loja_p${i}`] ? `${fmt(Math.round(c[`loja_z${i}`] / c[`loja_p${i}`]))} zeny por ponto` : 'desligado (0 pontos)',
+			cNum(`loja_p${i}`, { step: 5, suf: 'pts' }) + cNum(`loja_z${i}`, { step: 10000, suf: 'z', cls: 'z' }))).join('')}</div>`
+	: `<div class="ui-card"><h3 class="ui-sec">Gacha</h3>
+		${cRow('gacha_zeny', 'Custo em zeny', '', cNum('gacha_zeny', { step: 10000, suf: 'z', cls: 'z' }))}
+		${cRow('gacha_pts', 'Custo em pontos', '', cNum('gacha_pts', { suf: 'pts' }))}
+		${cRow('gacha_cupom', 'Custo em cupons Kachua', '', cNum('gacha_cupom'))}
+		<div class="ui-note warn">A Gacha sorteia o que está à venda agora (barato sai mais): o que sai da loja sai dela também.</div></div>`}</div>`;
+}
+function cfgSet(k, v) {
+	if (!cfgCur || !(k in cfgCur) || !Number.isFinite(v)) return;
+	const lo = cfgLo[k] ?? 0, hi = cfgHi[k] ?? Number.MAX_SAFE_INTEGER;
+	if (v < lo || v > hi) msg(`Fora do limite: de ${fmt(lo)} a ${fmt(hi)}.`, 'bad');
+	cfgCur[k] = Math.min(hi, Math.max(lo, v));
+	drawCfg();
+	drawAdminFoot();
+}
+async function cfgSave() {
+	const keys = Object.keys(cfgCur).filter(cfgChanged);
+	if (!keys.length) return;
+	try {
+		for (let i = 0; i < keys.length; i += 8) await call(`set ${keys.slice(i, i + 8).map(k => `${k} ${cfgCur[k]}`).join(' ')}`);   // 254 bytes por pedido
+		cfgSaved = { ...cfgCur };
+		msg('Salvo. Vale na hora, sem reiniciar o servidor.', 'ok');
+	} catch (e) { msg(e.message, 'bad'); }
+	drawCfg();
+	drawAdminFoot();
+}
+function drawAdminFoot() {
+	const cfg = admin && asec !== 'itens', dirty = cfgDirty();
+	for (const s of ['.c-reset', '.c-undo', '.c-save']) $(s).hidden = !cfg;
+	$('.c-save').disabled = $('.c-undo').disabled = !dirty;
+	if (cfg && dirty) msg('Há mudanças não salvas.');
+}
+
+async function enterAdmin() {
+	admin = true;
+	editing = true;
+	asec = 'itens';
+	atab = 'tudo';
+	drawMode();
+	await loadAdm();
+	$('.a-tirar').checked = !!tirar;
+	drawAdm();
+	drawPanel();
+	drawTabs();
+}
+function leaveAdmin() {
+	const out = () => {
+		admin = false;
+		editing = false;
+		sel.clear();
+		if (cfgSaved) cfgCur = { ...cfgSaved };
+		drawMode();
+		msg('Os pontos vêm do tempo online e dos abates, até o teto do dia. A compra usa o pacote nativo do jogo.');
+		load();               // a vitrine pega o que mudou (só baixa a lista se a versão mudou)
+	};
+	if (cfgDirty()) dlg('Sair sem salvar?', '<div class="pad">Há mudanças em Pontos, Vendedor ou Gacha que não foram salvas.</div>', [['Voltar', 'ghost'], ['Descartar', 'danger', out]]);
+	else out();
+}
+/** Troca entre loja e admin (e entre itens e configurações): só classes e o que cada lado precisa. */
+function drawMode() {
+	const w = $('#CashShopWindow');
+	w.classList.toggle('admin', admin);
+	w.classList.toggle('itens', admin && asec === 'itens');
+	w.classList.toggle('cfgs', admin && asec !== 'itens');
+	drawTop();
+	drawTabs();
+	drawAdminFoot();
+	if (admin && asec === 'itens') { drawAdm(); drawPanel(); msg('Mudanças de item gravam na hora. A loja de quem está online muda na próxima vez que abrir.'); }
+	if (admin && asec !== 'itens') {
+		drawPanel();
+		if (!cfgDirty()) msg('Vale na hora depois de Salvar, sem reiniciar o servidor.');
+		if (!cfgCur) loadCfg().then(() => { drawCfg(); drawAdminFoot(); }); else drawCfg();
+	}
+	if (!admin) { drawList(true); drawCart(); }
+}
+
 // ------------------------------------------------------------------ janela
 win.setTransport = fn => { ask = fn; };
 
@@ -825,6 +1220,7 @@ win.onAppend = function () {
 	for (const c of cardEl.values()) if (!c._art._done) artObs.observe(c._art);
 };
 win.onRemove = function () {
+	if (admin) { admin = false; editing = false; sel.clear(); if (cfgSaved) cfgCur = { ...cfgSaved }; drawMode(); }
 	artObs?.disconnect();
 	artObs = null;
 	$('.cs-dlg').hidden = true;
@@ -854,6 +1250,8 @@ win.init = function () {
 	let qT = 0;
 	$('.cs-q').addEventListener('input', e => { const v = e.target.value; clearTimeout(qT); qT = setTimeout(() => { q = v; $('.cs-list').scrollTop = 0; drawList(); }, 150); });
 	$('.cs-sort').addEventListener('change', e => { prefs.sort = e.target.value; savePrefs(); drawList(); });
+	let aqT = 0;
+	$('.a-q').addEventListener('input', e => { const v = e.target.value; clearTimeout(aqT); aqT = setTimeout(() => { aq = v; drawAdm(); }, 150); });
 	$('.cs-tabs').addEventListener('pointerdown', liftStart);
 	$('.ct-x').addEventListener('click', () => { $('.cs-cont').hidden = true; });
 
@@ -869,7 +1267,35 @@ win.init = function () {
 			if (f.dataset.f === 'own') refreshOwned();
 			return drawList();
 		}
-		if (t.closest('.cs-edit')) { editing = !editing; drawTop(); drawTabs(); return; }
+		if (t.closest('.cs-edit')) return enterAdmin();
+		if (admin) {
+			if (t.closest('.cs-admexit')) return leaveAdmin();
+			const as = t.closest('[data-asec]'); if (as) { asec = as.dataset.asec; return drawMode(); }
+			const fb = t.closest('[data-af]'); if (fb) { af = fb.dataset.af; for (const b of root.querySelectorAll('.a-filtro button')) b.classList.toggle('on', b === fb); return drawAdm(); }
+			if (t.closest('.a-add')) return addItem();
+			if (t.closest('.a-more')) { const r = t.closest('.a-more').getBoundingClientRect(); return PopupMenu.open(r.left, r.bottom + 4, [{ label: 'Restaurar o catálogo padrão…', icon: '↺', action: () =>
+				dlg('Restaurar o catálogo padrão', '<div class="pad">Preços e manter/tirar voltam ao padrão; os itens incluídos à mão saem da loja. As abas de cada item ficam como estão. Grava na hora.</div>',
+					[['Cancelar', 'ghost'], ['Restaurar', 'danger', () => { admCall('areset', []).then(ok => ok && loadAdm(true).then(() => { drawAdm(); drawPanel(); drawTabs(); msg('Catálogo restaurado.', 'ok'); })); }]]) }]); }
+			const ac = t.closest('[data-acat]'); if (ac) { const r = ac.getBoundingClientRect(); return admCatMenu(Number(ac.closest('tr').dataset.aid), r.left, r.bottom + 4); }
+			const tr = t.closest('tr[data-aid]'), aid = tr ? Number(tr.dataset.aid) : 0;
+			if (aid && t.closest('[data-aout],[data-arm]')) return admEdit('out', [aid]);
+			if (aid && t.closest('[data-akeep]')) return admEdit('keep', [aid]);
+			const bk = t.closest('[data-bulk]'); if (bk) {
+				const op = bk.dataset.bulk;
+				if (op === 'none') { sel.clear(); for (const a of adm.values()) admPaint(a); drawAdm(); return drawPanel(); }
+				const ids = [...sel];
+				if (op === 'def') sel.clear();
+				return admEdit(op, ids);
+			}
+			if (t.closest('.b-pricego')) { const v = parseInt(String($('.b-price').value).replace(/\D/g, ''), 10); if (v >= 1 && v <= 1000000) return admEdit('price', [...sel], v); return msg('Preço de 1 a 1.000.000 pontos.', 'bad'); }
+			const nb = t.closest('.cs-cfg .ui-num button'); if (nb) { const box = nb.parentElement; return cfgSet(box.dataset.k, (cfgCur[box.dataset.k] || 0) + Number(nb.dataset.d) * Number(box.dataset.step)); }
+			if (t.closest('.c-save')) return cfgSave();
+			if (t.closest('.c-undo')) { cfgCur = { ...cfgSaved }; drawCfg(); drawAdminFoot(); return msg(''); }
+			if (t.closest('.c-reset')) return dlg('Restaurar padrões', '<div class="pad">Voltar os números desta seção ao padrão? Só muda na tela; vale depois de Salvar.</div>', [['Cancelar', 'ghost'], ['Restaurar', 'pri', () => {
+				const pre = asec === 'gacha' ? /^gacha_/ : asec === 'vendedor' ? /^loja_[pz]\d$/ : /^loja_(ini|tempo|abate|teto|aviso)/;
+				for (const k of Object.keys(cfgDef)) if (pre.test(k)) cfgCur[k] = cfgDef[k];
+				drawCfg(); drawAdminFoot(); }]]);
+		}
 		if (editing) {
 			if (t.closest('.cs-az')) return gmCall('lcat az', 'Abas em ordem alfabética.');
 			const mn = t.closest('[data-menu]'); if (mn) { const r = mn.getBoundingClientRect(); return catMenu(Number(mn.dataset.menu), r.left, r.bottom + 4); }
@@ -879,8 +1305,9 @@ win.init = function () {
 		}
 		const tb = t.closest('[data-tab]'); if (tb) {
 			if (tb.dataset.noClick) { delete tb.dataset.noClick; return; }   // fim de um arraste
-			const k = tb.dataset.tab;
-			tab = /^\d+$/.test(k) ? Number(k) : k;
+			const k = tb.dataset.tab, val = /^\d+$/.test(k) ? Number(k) : k;
+			if (admin) { atab = val; if (asec !== 'itens') { asec = 'itens'; return drawMode(); } for (const b of $('.cs-tabs').querySelectorAll('[data-tab]')) b.classList.toggle('on', b === tb); $('.cs-adm').scrollTop = 0; return drawAdm(); }
+			tab = val;
 			for (const b of $('.cs-tabs').querySelectorAll('[data-tab]')) b.classList.toggle('on', b === tb);
 			$('.cs-list').scrollTop = 0;
 			return drawList();
@@ -911,6 +1338,18 @@ win.init = function () {
 		}
 	});
 	root.addEventListener('change', e => {
+		const t = e.target;
+		if (admin) {
+			if (t.matches('.a-tirar')) return setTirar(t.checked);
+			const tr = t.closest('tr[data-aid]'), aid = tr ? Number(tr.dataset.aid) : 0;
+			if (aid && t.matches('[data-sel]')) { if (t.checked) sel.add(aid); else sel.delete(aid); tr.classList.toggle('sel', t.checked); return drawPanel(); }
+			if (aid && t.matches('[data-price]')) { const v = parseInt(String(t.value).replace(/\D/g, ''), 10); if (v >= 1 && v <= 1000000 && v !== adm.get(aid).p) return admEdit('price', [aid], v); t.value = adm.get(aid).p; return; }
+			if (t.matches('.a-all')) { const f = fold(aq.trim()); for (const a of adm.values()) if (admVisible(a, f)) { if (t.checked) sel.add(a.id); else sel.delete(a.id); admPaint(a); } return drawPanel(); }
+			if (t.matches('.b-cat') && t.value !== '-') return admCat([...sel], Number(t.value));
+			if (t.matches('[data-ck]')) return cfgSet(t.dataset.ck, t.checked ? 1 : 0);
+			const nb = t.closest('.cs-cfg .ui-num'); if (nb) return cfgSet(nb.dataset.k, parseInt(String(t.value).replace(/\D/g, ''), 10));
+			return;
+		}
 		const n = e.target.closest('[data-cq]');
 		if (!n) return;
 		const id = Number(n.dataset.cq), k = parseInt(e.target.value, 10);
@@ -978,6 +1417,7 @@ win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (!$('.cs-dlg').hidden) $('.cs-dlg').hidden = true;
 	else if (!$('.cs-cont').hidden) $('.cs-cont').hidden = true;
+	else if (admin) leaveAdmin();
 	else this.close();
 	return false;
 };

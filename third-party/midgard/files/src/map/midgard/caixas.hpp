@@ -34,6 +34,11 @@
 //                                          "it":[[id,preço,aba nativa,aba]]   nome = encodeURIComponent; aba 0 = "Sem aba"
 //   lcat add <nome> | ren <id> <nome> | ico <id> <item|0> | del <id> <destino|0> | ord <id,id,...> | az   -> ok|{"v"}  (GM 99)
 //   lit <aba|0> <ids>                   -> ok|{"v"}   muda a aba dos itens (GM 99)
+// Admin da Cash Shop (#734, GM 99; o Esc → Caixas e Loja não tem mais a loja): o catálogo por item, sem as abas nativas.
+//   adm <página>                        -> ok|{"v","n","p","pages","tirar","it":[[id,preço,estado,motivo,incluído,à venda,aba,preço padrão],...]}
+//   ap <preço> <ids> | as <0|1|2> <ids> | adel <ids> | adef <ids> | aadd <preço> <aba|0> <ids> | areset   -> ok|{"n","v"}
+//   valem em todas as linhas do item; item incluído entra na aba nativa Other (só serve para o pacote de compra).
+//   Os pedidos shop/sstats/sp/ss/sadd/sdel/sreset (por aba nativa) ficam para compatibilidade; nenhuma janela usa mais.
 //   A compra é o pacote nativo (CZ_SE_PC_BUY_CASHITEM_LIST, aba nativa do item); favoritos e "comprar de novo" no @cdata `cash`.
 // Config: midgard_config, módulo 'caixas' (ligado por padrão); chances em 0,001% (100 = 0,1%).
 

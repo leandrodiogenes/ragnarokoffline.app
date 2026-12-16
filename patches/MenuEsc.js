@@ -165,7 +165,7 @@ const LEGACY = {
 	'carta-cfg': ['notif', 'Notificações', 'bell', 'avisos loot carta celebracao som'],
 	'posicoes-cfg': ['wins', 'Janelas na tela', 'monitor', 'posicao posição janela janelas resolucao resolução monitor ultrawide tamanho tela ancora âncora borda centro'],
 	'expcard-cfg': ['expc', 'Cartões de EXP', 'star', 'exp experiencia experiência cartao cartão drop chance abates nivel nível xp'], // épico 47 (#650)
-	'caixas-cfg': ['cxlj', 'Caixas e Loja', 'tag', 'caixas arsenal relicario relicário costume shadow arpg tier loja cash drop chance peso gacha'], // épico 50 (#706)
+	'caixas-cfg': ['cxlj', 'Caixas', 'tag', 'caixas arsenal relicario relicário costume shadow arpg tier drop chance peso'], // épico 50 (#706)
 };
 const NOT_TILES = new Set(['node', 'resurection', 'savepoint', 'charselect', 'exit', 'cancel']);
 const DEF_PIN_LABELS = ['Auto Caça', 'Mercado Central', 'Warehouse Manager · Kafra', 'Caçadas', 'Atlas de mapas', 'Mochila'];

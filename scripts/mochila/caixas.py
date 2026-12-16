@@ -2,7 +2,7 @@
 
 - Nome, ícone e descrição das caixas novas (59921-59925) no DB/Items/ItemTable.js (como os Cartões de EXP, expcard.py).
   Ícones de caixas que já existem no client (recurso CP949, ver caixa.py).
-- Janela CaixasWindow (patches/CaixasWindow.js): Esc → "Caixas e Loja", transporte @caixasui no ExtensionBridge.
+- Janela CaixasWindow (patches/CaixasWindow.js): Esc → "Caixas" (a loja de cash saiu daqui na #734), transporte @caixasui no ExtensionBridge.
 Roda depois do expcard.py (usa o botão e o clique dele como âncora) e antes do menu_esc.py.
 Doc: ro-source/CAIXAS-PROJECT.md.
 """
@@ -35,7 +35,7 @@ ITEMS = [  # id, nome, recurso, descrição
         'Um costume ^CC0000raro^000000 (só visual).',
         'Cai de monstros de nível 100 ou mais.']),
     (59925, 'Caixa de Shadow', '우울한상자', [
-        'Um equipamento shadow (com ou sem afixos: Esc > Caixas e Loja).',
+        'Um equipamento shadow (com ou sem afixos: Esc > Caixas).',
         'Cai de monstros de nível 100 ou mais.']),
 ]
 
@@ -44,7 +44,7 @@ def entries() -> str:
     out = []
     for i, name, kor, desc in ITEMS:
         r = res(kor)
-        lines = desc + ['Chances e conteúdo: Esc > Caixas e Loja.', 'Peso: ^7777771^000000']
+        lines = desc + ['Chances e conteúdo: Esc > Caixas.', 'Peso: ^7777771^000000']
         js = ', '.join("'" + d.replace("'", "\\'") + "'" for d in lines)
         out.append(f"\t{i}: {{ ClassNum: 0, identifiedDisplayName: '{name}', unidentifiedDisplayName: '{name}', "
                    f"identifiedResourceName: '{r}', unidentifiedResourceName: '{r}', identifiedDescriptionName: [{js}], "
@@ -84,7 +84,7 @@ def apply(root: Path, rb: Path) -> None:
     esc = ui / 'Components/Escape'
     exp_btn = '<button class="expcard-cfg" title="Chance de drop e quanto vale cada Cartão de EXP">Cartões de EXP</button> <!-- expcard (#650) -->'
     _edit(esc / 'Escape.html', [
-        (exp_btn, exp_btn + '\n\t\t<button class="caixas-cfg" title="Chances, regras e itens das caixas; loja de cash">Caixas e Loja</button>'
+        (exp_btn, exp_btn + '\n\t\t<button class="caixas-cfg" title="Chances, regras e itens das caixas (a loja de cash se administra na própria Cash Shop)">Caixas</button>'
                             f' <!-- {GUARD} -->', 'class="caixas-cfg"'),
     ])
     exp_click = "UIManager.getComponent('ExpCardWindow').open();\n\t});"
@@ -123,4 +123,4 @@ def apply(root: Path, rb: Path) -> None:
         ("    component('ExpCardWindow')" + request, "    component('ExpCardWindow')" + request + "\n    component('CaixasWindow')" + request,
          "component('CaixasWindow')?.setTransport"),
     ])
-    print('caixas: 5 caixas no ItemTable + Esc > Caixas e Loja (#706)')
+    print('caixas: 5 caixas no ItemTable + Esc > Caixas (#706)')

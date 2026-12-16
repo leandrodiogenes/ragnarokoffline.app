@@ -1041,6 +1041,114 @@ std::string item_cat(map_session_data* sd, std::istringstream& in) {
 	return ver_json();
 }
 
+// ------------------------------------------------------------------ admin da Cash Shop (#734): o catálogo por item, sem as abas nativas
+
+/// Preço padrão (catálogo de caixas_seed.hpp) por item; incluído à mão não tem padrão (0).
+int32 default_price(int32 item) {
+	static std::unordered_map<int32, int32> m;
+	if (m.empty())
+		for (const s_caixas_cash_row& r : CAIXAS_CASH)
+			m.emplace(r.item, r.price);
+	const auto it = m.find(item);
+	return it != m.end() ? it->second : 0;
+}
+
+/// adm <página>: o catálogo inteiro, um item por linha (o mesmo item em duas abas nativas aparece uma vez). 200 por página.
+///   ok|{"v","n","p","pages","tirar","it":[[id,preço,estado,motivo,incluído,à venda,aba,preço padrão],...]}
+std::string adm_page(size_t page) {
+	ensure_shop();
+	std::vector<const s_cash*> rows;
+	std::set<int32> seen;
+	for (const s_cash& c : g_cash)
+		if (seen.insert(c.item).second)
+			rows.push_back(&c);
+	const size_t pages = std::max<size_t>(1, (rows.size() + PAGE - 1) / PAGE);
+	std::string it;
+	for (size_t i = page * PAGE; i < std::min(rows.size(), (page + 1) * PAGE); ++i) {
+		const s_cash& c = *rows[i];
+		const auto k = g_item_cat.find(c.item);
+		it += std::string(it.empty() ? "" : ",") + "[" + std::to_string(c.item) + "," + std::to_string(c.price) + "," + std::to_string(c.state) + ","
+			+ std::to_string(why_code(c.why)) + "," + (c.added ? "1" : "0") + "," + (cash_shown(c) ? "1" : "0") + ","
+			+ std::to_string(k != g_item_cat.end() ? k->second : 0) + "," + std::to_string(c.added ? c.price : default_price(c.item)) + "]";
+	}
+	return "ok|{\"v\":" + std::to_string(g_loja_ver) + ",\"n\":" + std::to_string(rows.size()) + ",\"p\":" + std::to_string(page) + ",\"pages\":"
+		+ std::to_string(pages) + ",\"tirar\":" + std::to_string(cfg("loja_tirar")) + ",\"it\":[" + it + "]}";
+}
+
+/// ap <preço> <ids> | as <0|1|2> <ids> | adel <ids> | adef <ids> | aadd <preço> <aba|0> <ids> | areset
+/// Vale em todas as linhas do item (todas as abas nativas). Grava antes de mudar a memória. -> ok|{"n","v"}
+std::string adm_edit(map_session_data* sd, const std::string& verb, std::istringstream& in) {
+	if (!gm(sd))
+		return "err|Só GM 99 muda a loja.";
+	if (verb == "areset") {  // o catálogo inteiro volta ao padrão; incluídos saem. As abas de cada item ficam.
+		if (!seed_cash(-1))
+			return "err|Não consegui gravar.";
+		read_cash();
+		apply_shop();
+		return "ok|{\"n\":1,\"v\":" + std::to_string(g_loja_ver) + "}";
+	}
+	long long v = 0, cat = 0;
+	if ((verb == "ap" || verb == "as" || verb == "aadd") && !(in >> v))
+		return "err|Pedido incompleto.";
+	if ((verb == "ap" || verb == "aadd") && (v < 1 || v > MAX_PRICE))
+		return "err|Preço de 1 a 1.000.000 pontos.";
+	if (verb == "as" && (v < 0 || v > 2))
+		return "err|Estado inválido.";
+	if (verb == "aadd" && (!(in >> cat) || cat < 0 || (cat > 0 && find_cat(static_cast<int32>(cat)) == nullptr)))
+		return "err|Aba não encontrada.";
+	std::string ids;
+	in >> ids;
+	size_t n = 0;
+	for (const int32 id : parse_ids(ids, verb == "aadd")) {
+		if (verb == "aadd") {
+			if (std::any_of(g_cash.begin(), g_cash.end(), [id](const s_cash& c) { return c.item == id; }))
+				continue;  // já está no catálogo
+			s_cash nc{ CASH_TABS - 1, id, static_cast<int32>(v), 1, "", true };  // aba nativa Other: só serve para o pacote de compra
+			if (!write_cash(nc))
+				return "err|Não consegui gravar.";
+			g_cash.push_back(nc);
+			if (cat > 0 && sql("INSERT INTO `midgard_caixas_cashitem` (`item_id`, `cat`) VALUES (" + std::to_string(id) + "," + std::to_string(cat)
+			                   + ") ON DUPLICATE KEY UPDATE `cat` = VALUES(`cat`)"))
+				g_item_cat[id] = static_cast<int32>(cat);
+			++n;
+			continue;
+		}
+		bool any = false;
+		for (auto c = g_cash.begin(); c != g_cash.end();) {
+			if (c->item != id) {
+				++c;
+				continue;
+			}
+			any = true;
+			if (verb == "adel" && c->added) {  // incluído à mão: sai do catálogo
+				if (!sql("DELETE FROM `midgard_caixas_cash` WHERE `tab` = " + std::to_string(c->tab) + " AND `item_id` = " + std::to_string(id)))
+					return "err|Não consegui gravar.";
+				c = g_cash.erase(c);
+				continue;
+			}
+			s_cash upd = *c;
+			if (verb == "ap")
+				upd.price = static_cast<int32>(v);
+			else if (verb == "as")
+				upd.state = upd.added ? 1 : static_cast<int32>(v);
+			else if (verb == "adel")
+				upd.state = 2;
+			else if (verb == "adef" && !upd.added) {
+				upd.state = 0;
+				if (const int32 p = default_price(id); p > 0)
+					upd.price = p;
+			}
+			if (!write_cash(upd))
+				return "err|Não consegui gravar.";
+			*c = upd;
+			++c;
+		}
+		n += any ? 1 : 0;
+	}
+	apply_shop();
+	return "ok|{\"n\":" + std::to_string(n) + ",\"v\":" + std::to_string(g_loja_ver) + "}";
+}
+
 std::string stats() {
 	std::string out;
 	for (const char* b : BOXES) {
@@ -1213,7 +1321,13 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		uint32 have = 0;
 		in >> have;
 		out = loja_json(sd, have);
-	} else if (verb == "lcat")
+	} else if (verb == "adm") {  // admin da Cash Shop (#734)
+		size_t page = 0;
+		in >> page;
+		out = gm(sd) ? adm_page(page) : "err|Só GM 99.";
+	} else if (verb == "ap" || verb == "as" || verb == "adel" || verb == "adef" || verb == "aadd" || verb == "areset")
+		out = adm_edit(sd, verb, in);
+	else if (verb == "lcat")
 		out = cat_edit(sd, in);
 	else if (verb == "lit")
 		out = item_cat(sd, in);
