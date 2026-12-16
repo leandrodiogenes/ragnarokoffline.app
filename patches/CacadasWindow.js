@@ -328,9 +328,45 @@ function draw(changed = null) {
 	$('.cw-admin').style.display = state.admin ? '' : 'none';
 	drawClock();
 	drawTrackToggle();
-	drawList();
+	if (!changed || !refreshProgress(changed)) drawList();
 	if (!changed || selectedHunt() === changed) drawDetail();
 	askUnknownNames();
+}
+
+/** Rótulo do progresso e se o cartão fica "pronto" (mesma regra na montagem e no abate). */
+function progView(h, weekly) {
+	const n = `${totalDone(h)}/${totalGoal(h)}`;
+	// !!: needsBoss/dailyNeedsBoss devolvem undefined em caçada sem chefe, e o refreshProgress compara com ===
+	if (weekly) return { ready: !!(h.wstate === 3 || needsBoss(h)), label: h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : n };
+	return { ready: !!(dailyReady(h) || dailyNeedsBoss(h)), label: dailyNeedsBoss(h) ? (h.astate === 2 ? 'Chefe no mapa' : 'Invocar chefe') : h.complete ? 'Pronta!' : n };
+}
+
+const levelKey = () => `${nextLevelExp(state.nextBase)}/${nextLevelExp(state.nextJob, true)}`;
+let drawnLevel = '';  // EXP do nível quando a lista foi montada: o "% do seu nível" dos prêmios muda ao subir de nível
+
+/**
+ * #717: um abate só anda o progresso de uma caçada. A barra e o rótulo do cartão dela mudam no lugar; o Quadro do dia não
+ * mostra progresso e fica como está. Antes a lista inteira era recriada a cada abate e as miniaturas piscavam.
+ * false = precisa da lista inteira (caçada ficou pronta: muda ordem e selos; subiu de nível: muda o % dos prêmios;
+ * cartão que não sabe se atualizar).
+ */
+function refreshProgress(changed) {
+	if (drawnTab !== tab || tab === 'mvp' || tab === 'frag' || drawnLevel !== levelKey()) return false;
+	if (tab === 'board') return true;
+	for (const card of $('.cw-list').querySelectorAll('.cw-card')) {
+		if (card._h !== changed) continue;
+		const pr = card._prog;
+		if (!pr) return false;
+		const v = progView(changed, pr.weekly);
+		if (v.ready !== card.classList.contains('ready')) return false;
+		const done = totalDone(changed), goal = totalGoal(changed);
+		const b = pr.row.firstElementChild, fill = b.firstElementChild, lbl = pr.row.lastElementChild;
+		const w = `${goal ? Math.min(100, done * 100 / goal) : 0}%`;
+		if (fill.style.width !== w) fill.style.width = w;
+		b.classList.toggle('full', !!goal && done >= goal);
+		if (lbl.textContent !== v.label) lbl.textContent = v.label;
+	}
+	return true;
 }
 
 /**
@@ -433,6 +469,7 @@ function drawList() {
 	}
 	const scroll = drawnTab === tab ? list.scrollTop : 0;  // antes de esvaziar: lista vazia devolve 0
 	list.replaceChildren();
+	drawnLevel = levelKey();
 	if (drawnTab !== tab) { drawnTab = tab; list.scrollTop = 0; }  // aba nova começa do topo
 	thumbs = [];  // as miniaturas são recriadas junto com os cartões
 	if (tab === 'frag') { drawFragList(list); return; }
@@ -543,7 +580,8 @@ function drawList() {
 		shown++;
 		const card = el('button', 'cw-card');
 		if (selected.tab === tab && selected.index === index) card.classList.add('selected');
-		if (tab === 'week' || activeWeekly ? (h.wstate === 3 || needsBoss(h)) : tab === 'active' && !delivered ? (dailyReady(h) || dailyNeedsBoss(h)) : false) card.classList.add('ready');
+		card._h = h;
+		if (tab === 'week' || activeWeekly ? progView(h, true).ready : tab === 'active' && !delivered ? progView(h, false).ready : false) card.classList.add('ready');
 		if (index >= split || h.boss?.kind === 'm') card.classList.add('mvp');
 		if ((tab === 'week' && h.wstate === 4) || delivered) card.classList.add('done');
 		// caçada de MVP: o próprio MVP animado no lugar do minimapa
@@ -575,16 +613,15 @@ function drawList() {
 		body.append(rewardChips(h));
 		if (tab === 'active' && !delivered) {
 			const row = el('div', 'cw-card-prog');
-			const lbl = activeWeekly ? (h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : `${totalDone(h)}/${totalGoal(h)}`)
-				: dailyNeedsBoss(h) ? (h.astate === 2 ? 'Chefe no mapa' : 'Invocar chefe') : h.complete ? 'Pronta!' : `${totalDone(h)}/${totalGoal(h)}`;
-			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', lbl));
+			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', progView(h, activeWeekly).label));
+			card._prog = { row, weekly: activeWeekly };
 			body.append(row);
 		}
 		if (delivered) body.append(el('div', 'cw-card-prog', 'Entregue ✓'));
 		if (tab === 'week' && h.wstate >= 1 && h.wstate <= 3) {
 			const row = el('div', 'cw-card-prog');
-			const label = h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : `${totalDone(h)}/${totalGoal(h)}`;
-			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', label));
+			row.append(bar(totalDone(h), totalGoal(h)), el('span', '', progView(h, true).label));
+			card._prog = { row, weekly: true };
 			body.append(row);
 		}
 		card.append(body);
