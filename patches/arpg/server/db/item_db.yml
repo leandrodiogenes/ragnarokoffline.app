@@ -1,0 +1,185 @@
+Header:
+  Type: ITEM_DB
+  Version: 3
+Body:
+  # Itens do mod arpg-equipments (Iguera), nativos desde o épico 50 (#714). As caixas 55000-55005 abrem pelo módulo
+  # caixas do Midgard (caixas_abrir); 56000-56005 são a Essence e os pergaminhos dos NPCs do hub.
+# ===========================================================================================
+# ==================================== CHEST REWARDS ========================================
+# ===========================================================================================
+  - Id: 55000
+    AegisName: Common_Equipment_Chest_T1
+    Name: Common Equipment Chest T1
+    Type: Usable
+    Buy: 1000
+    Weight: 10
+    View: 13634
+    Flags:
+      Container: true
+    Script: |
+      caixas_abrir "t1", 55000;
+  - Id: 55001
+    AegisName: Uncommon_Equipment_Chest_T2
+    Name: Uncommon Equipment Chest T2
+    Type: Usable
+    Buy: 5000
+    Weight: 10
+    View: 13634
+    Flags:
+      Container: true
+    Script: |
+      caixas_abrir "t2", 55001;
+  - Id: 55002
+    AegisName: Magic_Equipment_Chest_T3
+    Name: Magic Equipment Chest T3
+    Type: Usable
+    Buy: 20000
+    Weight: 10
+    View: 13634
+    Flags:
+      Container: true
+    Script: |
+      caixas_abrir "t3", 55002;
+  
+  - Id: 55003
+    AegisName: Rare_Equipment_Chest_T4
+    Name: Rare Equipment Chest T4
+    Type: Usable
+    Buy: 40000
+    Weight: 10
+    View: 13634
+    Flags:
+      Container: true
+    Script: |
+      caixas_abrir "t4", 55003;
+  - Id: 55004
+    AegisName: Unique_Equipment_Chest_T5
+    Name: Unique Equipment Chest T5
+    Type: Usable
+    Buy: 80000
+    Weight: 10
+    View: 23985
+    Flags:
+      Container: true
+    Script: |
+      caixas_abrir "t5", 55004;
+  - Id: 55005
+    AegisName: Legendary_Equipment_Chest_T6
+    Name: Legendary Equipment Chest T6
+    Type: Usable
+    Buy: 150000
+    Weight: 10
+    View: 23985
+    Flags:
+      Container: true
+    Script: |
+      caixas_abrir "t6", 55005;
+# ===========================================================================================
+# ==================================== CRAFTING MATERIALS ===================================
+# ===========================================================================================
+
+  - Id: 56000
+    AegisName: ARPG_Equipment_Essence
+    Name: Equipment Essence
+    Type: Etc
+    Buy: 0
+    Weight: 0
+    View: 640
+    KeepWithGuild: true
+    Trade:
+      drop: true
+      sell: true
+      storage: true
+      guild_storage: true
+      trade: true
+      cart: true
+
+  - Id: 56001
+    AegisName: ARPG_Bonus_Attributes_Scroll_1
+    Name: Bonus Attributes Scroll 1
+    Type: Etc
+    Buy: 0
+    Weight: 0
+    View: 12381
+    KeepWithGuild: false
+    Trade:
+      drop: false
+      trade: false
+      sell: true
+      cart: false
+      storage: false
+      guild_storage: false
+      mail: false
+      auction: false
+
+  - Id: 56002
+    AegisName: ARPG_Bonus_Attributes_Scroll_2
+    Name: Bonus Attributes Scroll 2
+    Type: Etc
+    Buy: 0
+    Weight: 0
+    View: 12381
+    KeepWithGuild: false
+    Trade:
+      drop: false
+      trade: false
+      sell: true
+      cart: false
+      storage: false
+      guild_storage: false
+      mail: false
+      auction: false
+
+  - Id: 56003
+    AegisName: ARPG_Bonus_Attributes_Scroll_3
+    Name: Bonus Attributes Scroll 3
+    Type: Etc
+    Buy: 0
+    Weight: 0
+    View: 12381
+    KeepWithGuild: false
+    Trade:
+      drop: false
+      trade: false
+      sell: true
+      cart: false
+      storage: false
+      guild_storage: false
+      mail: false
+      auction: false
+
+  - Id: 56004
+    AegisName: ARPG_Bonus_Attributes_Scroll_4
+    Name: Bonus Attributes Scroll 4
+    Type: Etc
+    Buy: 0
+    Weight: 0
+    View: 12381
+    KeepWithGuild: false
+    Trade:
+      drop: false
+      trade: false
+      sell: true
+      cart: false
+      storage: false
+      guild_storage: false
+      mail: false
+      auction: false
+
+  - Id: 56005
+    AegisName: ARPG_Bonus_Attributes_Scroll_5
+    Name: Bonus Attributes Scroll 5
+    Type: Etc
+    Buy: 0
+    Weight: 0
+    View: 12381
+    KeepWithGuild: false
+    Trade:
+      drop: false
+      trade: false
+      sell: true
+      cart: false
+      storage: false
+      guild_storage: false
+      mail: false
+      auction: false

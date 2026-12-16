@@ -8,7 +8,8 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[2]
 STATE = Path.home() / "AppData/Roaming/Ragnarok Offline/state/mods"
 forge_text = (STATE / "affix-forge/npc/affix_drops.txt").read_text(encoding="utf-8")
-chest_text = (STATE / "arpg-equipments/db/item_db.yml").read_text(encoding="utf-8")
+# Scripts originais das Caixas ARPG (desde o épico 50 elas abrem pelo servidor): cópia guardada em patches/caixas.
+chest_text = (APP / "patches/caixas/arpg_item_db_mod.yml").read_text(encoding="utf-8")
 
 data = {}
 for match in re.finditer(

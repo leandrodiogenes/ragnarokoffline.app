@@ -227,6 +227,8 @@ def server_items() -> dict[int, dict]:
     items: dict[int, dict] = {}
     files = [f for era in ("pre-re", "re") for f in sorted(glob.glob(str(APP / f"vendor/rathena/db/{era}/item_db_*.yml")))]
     files += glob.glob(str(STATE / "modbuild/db/item_db*.yml"))
+    # Itens nativos (camada de dados do bake: caixas, ARPG, Cartões de EXP, Caixa de Itens, eventos...).
+    files += sorted(glob.glob(str(APP / "patches/*/server/db/item_db*.yml")))
     for f in files:
         for item in yaml.load(open(f, encoding="utf-8"), loader).get("Body") or []:
             items.setdefault(item["Id"], {}).update(item)
@@ -374,7 +376,7 @@ def main() -> int:
     # cash-shop-extended saiu e os itens dele passam a vir de patches/caixas/itemInfo-loja.lua, abaixo).
     disabled = STATE / "mods/disabled.txt"
     off = {l.strip() for l in disabled.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")} if disabled.is_file() else set()
-    order = [f for f in order if not (f.startswith("itemInfo-") and f[len("itemInfo-"):-len(".lua")] in off)]
+    order = [f for f in order if not (f.startswith("itemInfo-") and re.sub(r"\.\d+$", "", f[len("itemInfo-"):-len(".lua")]) in off)]  # "itemInfo-<mod>.2.lua" também
     shown: dict[int, dict] = {}     # o que o jogo mostra hoje (sem contar os nossos complementos)
     mods: set[int] = set()          # definido por mod: não é nosso para consertar
     complement: dict[int, dict] = {}
@@ -427,7 +429,7 @@ def main() -> int:
     # ------- fontes
     other = load_items(ROCK) if ROCK.is_file() else {}
     # Tabelas de mods que viraram nativos (o mod foi desligado): valem antes da RockMMO.
-    for native in (APP / "patches/caixas/itemInfo-loja.lua",):
+    for native in (APP / "patches/caixas/itemInfo-loja.lua", APP / "patches/arpg/itemInfo-arpg.lua"):
         if native.is_file():
             other = {**other, **load_items(native)}
     old_res = legacy("data/idnum2itemresnametable.txt")

@@ -65,7 +65,8 @@ def is_shadow(i: int) -> bool:
 
 # ---------------------------------------------------------------- listas padrão
 prop = json.load(open(SRC / 'docs/reforma/proposta_caixas.json', encoding='utf-8'))
-arpg_mod = yaml.safe_load(open(ARPG / 'db/item_group_db.yml', encoding='utf-8'))['Body'][0]
+# Pools originais das Caixas ARPG (cópia do mod, desligado desde a fase 3b) em patches/caixas.
+arpg_mod = yaml.safe_load(open(APP / 'patches/caixas/arpg_item_group_db_mod.yml', encoding='utf-8'))['Body'][0]
 tiers: dict[int, collections.OrderedDict] = {}
 for sub in arpg_mod['SubGroups']:
     t = sub['SubGroup'] - 1

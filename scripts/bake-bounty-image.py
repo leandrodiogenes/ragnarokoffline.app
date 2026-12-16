@@ -29,7 +29,9 @@ LAYER_TAG = 'bounty-marker native layer (scripts/bake-bounty-image.py)'
 TOUCHED = ['db/re/item_db.yml', 'db/pre-re/item_db.yml', 'db/extension_db.yml', 'npc/scripts_custom.conf',
            'db/re/mob_db_world.yml',  # apply-mobfix-server.py (#386)
            # mapas nativos (apply-mapas-server.py) e eventos/tabelas nativas (apply-eventos-server.py), épico 39
-           'db/re/map_cache.dat', 'db/map_index.txt', 'conf/maps_athena.conf', 'db/item_db.yml', 'db/mob_db.yml']
+           'db/re/map_cache.dat', 'db/map_index.txt', 'conf/maps_athena.conf', 'db/item_db.yml', 'db/mob_db.yml',
+           # ARPG nativo (apply-arpg-server.py, #714): 6 opções de afixo com o efeito do mod
+           'db/re/item_randomopt_db.yml']
 OWNER = 1000  # the image's `rathena` user, which owns /rathena
 
 
@@ -115,6 +117,7 @@ def main():
         subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-expcard-server.py'), str(root), str(tree / 'rathena')], check=True)  # Cartões de EXP (épico 47)
         subprocess.run([python, str(root / 'scripts/apply-caixas-server.py'), str(root), str(tree / 'rathena')], check=True)  # Caixas (épico 50)
+        subprocess.run([python, str(root / 'scripts/apply-arpg-server.py'), str(root), str(tree / 'rathena')], check=True)  # ARPG nativo (épico 50, #714)
         subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
         subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
         # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
