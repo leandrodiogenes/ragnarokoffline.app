@@ -167,7 +167,8 @@ for path in db_files():
         if cur is None:
             if not node.get("AegisName"):
                 continue
-            cur = {"jobs": [ALL_MAPID, ALL_MAPID, ALL_MAPID], "upper": env["ITEMJ_ALL"]}
+            # como o itemdb.cpp: item novo começa em class_upper 0 e o "Classes" só soma; sem "Classes" vale ITEMJ_ALL
+            cur = {"jobs": [ALL_MAPID, ALL_MAPID, ALL_MAPID], "upper": 0 if "Classes" in node else env["ITEMJ_ALL"]}
             items[iid] = cur
         for k, v in node.items():
             if k == "Jobs":
