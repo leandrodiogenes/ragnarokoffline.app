@@ -41,6 +41,13 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const prefs = Preferences.get('ForjaWindow', { x: 300, y: 90, hotkey: null, filter: 'all', near: true, tab: 'refine' }, 1.0);
 prefs.near ??= true;
 prefs.chain ??= true;
+prefs.kafra ??= true;     // #765: materiais das 20 páginas da Kafra entram na conta
+prefs.first ??= 'bag';    // de onde sai primeiro: 'bag' ou 'kafra'
+prefs.mode ??= 'once';    // detalhe: 'once' (uma vez) ou 'auto' (#767)
+prefs.fx ??= 'full';      // efeito na bancada (#766): full, low, off
+prefs.auto = { goalOn: true, triesOn: false, tries: 20, firstOn: false, capOn: false, cap: 10000000, resOn: false, res: 5000000, fast: false, ...(prefs.auto || {}) };
+/** Origem do material no protocolo: 0 só a mochila, 1 mochila e depois Kafra, 2 Kafra e depois mochila. */
+const src = () => prefs.kafra ? (prefs.first === 'kafra' ? 2 : 1) : 0;
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, dirty = false, timer = null, hookedUI = null;
 let data = null, picked = '';
 let buy = { id: 0, way: 0, n: 1, quote: null };   // aba Materiais; chain (comprar o que faltar) fica em prefs
@@ -89,8 +96,8 @@ async function refresh() {
 	clearTimeout(timer); timer = null;
 	if (!data) setMessage('Lendo os itens…');
 	try {
-		const raw = await request('list');
-		raw.shop = await request('shop');
+		const raw = await request(`list ${src()}`);
+		raw.shop = await request(`shop ${src()}`);
 		raw.ench = !data || prefs.tab === 'enchant' ? await request('elist') : data.ench;   // lista grande: só na aba dela
 		if (mine !== epoch) return;
 		if (!data) setMessage('');
@@ -132,10 +139,13 @@ async function refine() {
 	if (busy || !gear) return;
 	busy = true;
 	draw();
+	fx('charge');
 	const name = itemName(plain(gear.id));
+	let shown = null;   // efeito depois de redesenhar: a bancada nova já mostra o nível novo
 	try {
 		const follow = gear.real && followLock(gear.real);
-		const r = await request(`${gear.grade ? 'gtry' : 'try'} ${gear.uid} ${gear.id} ${gear.refine} ${gear.failures} ${gear.chance} ${gear.dust} ${gear.zeny} ${gear.ores}${gear.grade ? ` ${gear.tier}` : ''}`);
+		const r = await request(`${gear.grade ? 'gtry' : 'try'} ${gear.uid} ${gear.id} ${gear.refine} ${gear.failures} ${gear.chance} ${gear.dust} ${gear.zeny} ${gear.ores}${gear.grade ? ` ${gear.tier}` : ''} ${src()}`);
+		shown = r.hit ? milestone(gear.grade ? 'g' : 'r', gear.grade ? r.grade : r.refine) : { inc: gear.inc };
 		if (r.hit && follow) {
 			await new Promise(done => setTimeout(done, 80));   // o item volta para a mochila ou para o corpo
 			const now = gear.equip ? worn(gear.index) || bag(gear.index) : bag(gear.index);
@@ -148,6 +158,18 @@ async function refine() {
 	} catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
 	if (win.__active) await refresh();
+	celebrate(shown);
+}
+/** Marco que merece o efeito grande: +10, +15, +20, grade A e encantamento nível 4. */
+function milestone(kind, now) {
+	const big = kind === 'r' ? [10, 15, 20].includes(now) : now === 4;
+	return { hit: true, big, title: kind === 'r' ? `+${now}` : kind === 'g' ? `Grade ${GRADES[now]}` : `Nível ${now}` };
+}
+/** Efeito do resultado de uma tentativa manual, já na bancada redesenhada. */
+function celebrate(shown) {
+	if (!shown || !win.__active) return;
+	if (shown.hit) fx(shown.big ? 'big' : 'ok', { title: shown.title, sub: 'Sucesso!' });
+	else fx('bad', { float: `+${pct(shown.inc)}` });
 }
 
 /** Grade custa caro e zera o refino: cada tentativa é confirmada. */
@@ -172,9 +194,12 @@ async function enchant(gear, line, from) {
 	busy = true;
 	draw();
 	const old = gear.own.find(l => l.spot === from), target = line && (line.now || 0) + 1, head = `${gear.uid} ${gear.id} ${gear.cards.join('.')} ${from}`;
+	let shown = null;
+	if (line && encFocus === line.line) fx('charge');
 	try {
 		const follow = gear.real && followLock(gear.real);
 		const r = await request(line ? `etry ${head} ${line.line} ${target} ${line.failures} ${line.chance} ${line.dust} ${line.zeny}` : `erem ${head} ${data.ench.remove}`);
+		if (line && encFocus === line.line) shown = r.hit ? milestone('e', target) : { inc: line.inc };
 		if (r.hit && follow) {
 			await new Promise(done => setTimeout(done, 80));   // o item volta para a mochila ou para o corpo
 			const now = gear.equip ? worn(gear.index) || bag(gear.index) : bag(gear.index);
@@ -185,10 +210,16 @@ async function enchant(gear, line, from) {
 	} catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
 	if (win.__active) await refresh();
+	celebrate(shown);
 }
 function drawEnchant() {
 	const gear = current(), box = $('.fj-right');
 	if (gear?.official) { drawOfficial(gear); return; }
+	if (gear && encFocus !== null) {   // uma linha aberta na bancada: tentar com efeito ou no automático
+		const l = gear.lines.find(x => x.line === encFocus);
+		if (l) { drawEnchantFocus(gear, l); return; }
+		encFocus = null;
+	}
 	if (!gear) { box.replaceChildren(el('div', 'fj-empty', 'Escolha um equipamento à esquerda. Peças com encantamento oficial do jogo usam as opções delas; nas outras, a grade D libera um encantamento e a C, dois.')); return; }
 	const head = el('h3'), limit = Math.min(gear.level, SPOTS), room = gear.own.length < limit && gear.free;
 	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
@@ -204,6 +235,10 @@ function drawEnchant() {
 		const add = (text, fn, off) => { const b = btn(text, fn); b.disabled = busy || off; acts.append(b); return b; };
 		if (l.now && !max) add('Subir', () => enchant(gear, l, l.spot), locked || poor);
 		else if (!l.now && room) add('Encantar', () => enchant(gear, l, -1), poor);
+		if ((l.now && !max && !locked) || (!l.now && room && gear.level)) {
+			const b = add('Automático', () => { encFocus = l.line; prefs.mode = 'auto'; prefs.save?.(); draw(); }, false);
+			b.title = 'Abre na bancada: tentar com efeito, ou várias vezes até o nível escolhido';
+		}
 		else if (!l.now && gear.level) gear.own.forEach(o => {
 			const b = add(gear.own.length > 1 ? `Trocar ${ENCHANTS[o.line][0]}` : 'Trocar', () => confirm(`Trocar ${ENCHANTS[o.line][0]} por ${name}?`,
 				`${pct(l.chance)} de chance. Gasta ${fmt(l.dust)} de Essence Dust e ${fmt(l.zeny)} zeny.`, `Você perde "${ENCHANTS[o.line][2][o.now - 1]}" (nível ${o.now}) e começa do nível 1.`, 'Trocar', () => enchant(gear, l, o.spot)), poor);
@@ -255,7 +290,7 @@ function enchantCard(title, id, buttons, on = false) {
 async function readOfficial(gear) {
 	const mine = ++offEpoch, cards = gear.cards.join('.');
 	try {
-		const raw = await request(`oget ${gear.uid}`);
+		const raw = await request(`oget ${gear.uid} ${src()}`);
 		if (mine !== offEpoch) return;
 		off = { uid: gear.uid, cards, raw, filter: off?.uid === gear.uid ? off.filter : '' };
 	} catch (error) { if (mine !== offEpoch) return; off = { uid: gear.uid, cards, raw: null, error: error.message }; }
@@ -269,7 +304,7 @@ async function official(gear, line, done) {
 	const [verb, ...rest] = line.split(' ');
 	try {
 		const follow = gear.real && followLock(gear.real);
-		const r = await request(`${verb} ${gear.uid} ${gear.id} ${gear.cards.join('.')} ${rest.join(' ')}`);
+		const r = await request(`${verb} ${gear.uid} ${gear.id} ${gear.cards.join('.')} ${rest.join(' ')}${verb === 'otry' ? ` ${src()}` : ''}`);
 		if (follow) {
 			await new Promise(ok => setTimeout(ok, 80));   // o item volta para a mochila ou para o corpo
 			const now = gear.equip ? worn(gear.index) || bag(gear.index) : bag(gear.index);
@@ -328,8 +363,12 @@ function drawOfficial(gear) {
 			info.append(el('small', '', 'Sempre dá um encantamento; passe o mouse para ver as chances.'));
 			info.title = [...g.pool].sort((x, y) => y[1] - x[1]).map(([id, n]) => `${itemName(plain(id))}: ${(n / sum * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`).join('\n');
 			b.disabled = busy || !g.ok;
-			row.append(info, b);
+			const until = btn('Sortear até sair…', () => { offAuto = offAuto?.group === g.id && offAuto.uid === gear.uid ? null : { group: g.id, uid: gear.uid, picks: new Set(), max: 10, pay: 'd', filter: '', log: [], sum: '' }; armed = false; drawOfficial(gear); });
+			until.disabled = busy || !g.ok;
+			until.title = 'Sorteia, remove e sorteia de novo até sair um dos resultados marcados (modo automático)';
+			row.append(info, b, until);
 			out.push(row);
+			if (offAuto?.group === g.id && offAuto.uid === gear.uid) out.push(officialAuto(gear, g));
 		}
 		const list = el('div'), paint = () => {
 			const text = (off.filter || '').toLowerCase(), rows = g.pick.map(p => [p, itemName(plain(p[1])), effectText(p[1])]).filter(([, name, fx]) => !text || `${name} ${fx}`.toLowerCase().includes(text));
@@ -355,6 +394,153 @@ function drawOfficial(gear) {
 	box.scrollTop = top;
 }
 
+// ---------------------------------------------------------------- sortear até sair (#767, encantamento oficial)
+/** O sorteio preenche a próxima posição vazia: para tentar de novo, a janela remove o último e sorteia outra vez. */
+let offAuto = null;   // { group, uid, picks, max, pay, filter, active, stop, log, n, got, win, sum }
+function officialAuto(gear, g) {
+	const o = offAuto, box = el('div', 'fj-auto'), total = g.pool.reduce((n, p) => n + p[1], 0) || 1, roll = g.roll;
+	const want = g.pool.filter(p => o.picks.has(p[0])).reduce((n, p) => n + p[1], 0) / total;
+	const st = el('div', 'fj-stage'), big = el('div', 'fj-big'), next = el('div', 'fj-next'), chance = el('div', 'fj-chance'), meter = el('span', 'fj-meter'), fill = el('i'), note = el('div', 'fj-note');
+	big.append(ItemSlot.create(gear.item));
+	next.append(el('span', '', 'Sorteio'), el('i', '', '→'), el('span', 'roll', o.got ? itemName(plain(o.got)) : '?'));
+	fill.style.width = `${Math.min(100, want * 100)}%`;
+	meter.append(fill);
+	chance.append(el('b', '', `${(want * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`), meter);
+	for (const text of [`Aceita ${fmt(o.picks.size)} de ${fmt(g.pool.length)} resultados`, 'Se não servir, remove o último e sorteia de novo', '']) { const s = el('span', '', text); s.title = text; note.append(s); }
+	st.append(big, next, chance, note, el('div', 'fj-fxl'));
+	box.append(st);
+	if (o.active || o.sum) {
+		const head = el('div', 'top');
+		head.append(el('span', '', o.active ? `Volta ${fmt(o.n || 0)} de no máximo ${fmt(o.max)}` : ''));
+		if (o.active) { const stop = btn('Parar', () => { o.stop = true; stop.disabled = true; stop.textContent = 'Parando…'; }); stop.classList.add('ui-btn', 'danger'); head.append(stop); }
+		const run = el('div', 'fj-run'), list = el('div', 'fj-alog');
+		run.append(head);
+		box.append(run);
+		if (o.sum) box.append(el('div', 'fj-sum', o.sum));
+		list.append(...o.log.slice(0, 60).map(l => { const d = el('div', l.hit ? 'g' : 'x'); d.append(el('b', '', l.hit ? '✓' : '✗'), el('span', '', l.text)); return d; }));
+		box.append(list);
+		if (!o.active) box.append(btn('Configurar de novo', () => { o.sum = ''; o.log = []; o.got = 0; drawOfficial(current()); }));
+		return box;
+	}
+	const chips = el('div', 'fj-chips'), paint = () => {
+		const text = o.filter.toLowerCase();
+		chips.replaceChildren(...[...g.pool].sort((x, y) => y[1] - x[1]).filter(([id]) => !text || `${itemName(plain(id))} ${effectText(id)}`.toLowerCase().includes(text)).map(([id, w]) => {
+			const b = btn(itemName(plain(id)), () => { if (o.picks.has(id)) o.picks.delete(id); else o.picks.add(id); drawOfficial(current()); });
+			b.classList.toggle('on', o.picks.has(id));
+			b.title = `${(w / total * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% por sorteio\n${effectText(id)}`;
+			return b;
+		}));
+	};
+	box.append(el('div', 'fj-sec', 'Sortear até sair um destes (marque um ou mais)'));
+	if (g.pool.length > 12) {
+		const input = el('input', 'fj-filter-official');
+		Object.assign(input, { type: 'search', placeholder: 'Filtrar pelo nome ou efeito (em inglês)', value: o.filter });
+		input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+		input.addEventListener('input', () => { o.filter = input.value; paint(); });
+		box.append(UiTheme.search(input));
+	}
+	paint();
+	const cond = el('div', 'fj-cond'), max = el('input'), pay = el('select'), times = el('label');
+	Object.assign(max, { type: 'number', min: 1, max: 100, value: o.max });
+	max.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+	max.addEventListener('change', () => { o.max = Math.max(1, Math.min(100, Math.floor(Number(max.value) || 1))); drawOfficial(current()); });
+	times.append('No máximo ', max, ' voltas');
+	for (const [value, text] of [['d', `Dust: ${fmt(roll[4])} + ${fmt(roll[5])} zeny`], ['m', `Materiais + ${fmt(roll[2])} zeny`]]) { const op = el('option', '', text); op.value = value; pay.append(op); }
+	pay.value = o.pay;
+	pay.addEventListener('change', () => { o.pay = pay.value; drawOfficial(current()); });
+	const payLabel = el('label');
+	payLabel.append('Pagar com ', pay);
+	const lock = el('label', 'lock', 'Parar quando acabar Dust, zeny ou material');
+	lock.title = 'Sempre ligado: nunca compra nada';
+	cond.append(times, payLabel, lock);
+	const each = o.pay === 'd' ? roll[5] : roll[2], dust = o.pay === 'd' ? roll[4] : 0, sure = 1 - Math.pow(1 - want, o.max);
+	const est = el('div', 'fj-est');
+	est.append(el('div', '', o.picks.size ? `Chance de sair um dos marcados: ${(want * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% por sorteio; em ${fmt(o.max)} voltas, ${(sure * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%.` : 'Marque pelo menos um resultado.'),
+		el('div', '', `No pior caso gasta ${fmt(each * o.max + off.raw.remove * (o.max - 1))} zeny${dust ? ` e ${fmt(dust * o.max)} Dust` : ' e os materiais de cada sorteio'} (cada remoção custa ${fmt(off.raw.remove)} zeny).`),
+		el('div', 'dim', 'Nunca compra nada. Sem sair nenhum, fica o último sorteado.'));
+	const go = el('button', `fj-go${armed ? ' armed' : ''}`, armed ? 'Clique de novo para começar' : 'Iniciar');
+	go.disabled = busy || !o.picks.size || !g.ok;
+	go.addEventListener('click', () => {
+		if (!armed) { armed = true; go.classList.add('armed'); go.textContent = 'Clique de novo para começar'; setTimeout(() => { if (armed && go.isConnected) { armed = false; go.classList.remove('armed'); go.textContent = 'Iniciar'; } }, 4000); return; }
+		armed = false;
+		offRun(gear, g);
+	});
+	box.append(chips, cond, go, est);
+	return box;
+}
+async function offRun(gear, g) {
+	const o = offAuto, roll = g.roll, dust = o.pay === 'd' ? roll[4] : 0, zeny = o.pay === 'd' ? roll[5] : roll[2];
+	Object.assign(o, { active: true, stop: false, log: [], n: 0, got: 0, win: 0, sum: '' });
+	busy = true;
+	drawOfficial(gear);
+	let cards = gear.cards.join('.'), why = '';
+	for (let i = 1; i <= o.max; i++) {
+		if (o.stop) { why = 'você parou.'; break; }
+		let r;
+		try { r = await request(`otry ${gear.uid} ${gear.id} ${cards} ${g.id} r 0 ${o.pay} ${dust} ${zeny} ${src()}`); } catch (error) { why = error.message; break; }
+		cards = r.cards; o.got = r.got; o.n = i;
+		const hit = o.picks.has(r.got);
+		o.log.unshift({ hit, text: `${i}ª volta: ${itemName(plain(r.got))}` });
+		drawOfficial(gear);
+		if (hit) { o.win = r.got; fx('big', { title: itemName(plain(r.got)), sub: `Saiu na ${i}ª volta` }); break; }
+		fx('bad', { small: true });
+		if (i === o.max) { why = `nenhum dos marcados em ${fmt(i)} voltas; ficou ${itemName(plain(r.got))}.`; break; }
+		await sleep(prefs.auto.fast ? 0 : 400);
+		try { cards = (await request(`orem ${gear.uid} ${gear.id} ${cards} ${g.id} ${off.raw.remove}`)).cards; } catch (error) { why = error.message; break; }
+	}
+	o.active = false;
+	o.sum = o.win ? `Saiu ${itemName(plain(o.win))} na ${fmt(o.n)}ª volta.` : `Parou: ${why}`;
+	busy = false;
+	setMessage(o.sum, o.win ? 'good' : '');
+	if (o.win) await sleep(1400);
+	await refresh();
+}
+
+// ---------------------------------------------------------------- tamanho e divisória (#764)
+/** Tamanho: largura no host, altura no #ForjaWindow; 0 = padrão (o do CSS). A lista guarda a largura (prefs.left). */
+const SIZE = { minW: 780, minH: 560, left: 330, minLeft: 240, minRight: 380 };
+function applySize(w, h) {
+	const box = $('#ForjaWindow');
+	win._host.style.width = w ? `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px` : '';
+	box.style.height = h ? `${Math.max(SIZE.minH, Math.min(window.innerHeight - 20, h))}px` : '';
+	applySplit();
+}
+function applySplit() {
+	const main = $('.fj-main'), width = main.clientWidth - 24 - 10;
+	const left = !prefs.left ? 0 : main.clientWidth ? Math.max(SIZE.minLeft, Math.min(width - SIZE.minRight, prefs.left)) : prefs.left;   // sem largura ainda: vale o salvo
+	if (left) main.style.setProperty('--fj-left', `${left}px`); else main.style.removeProperty('--fj-left');
+}
+/** Arraste com ponteiro (mouse, dedo e caneta), corrigido pela escala da HUD. */
+function dragWith(handle, start, move, end) {
+	handle.addEventListener('pointerdown', event => {
+		if (event.button !== 0) return;
+		event.preventDefault(); event.stopPropagation();
+		const scale = win._host.getBoundingClientRect().width / win._host.offsetWidth || 1, sx = event.clientX, sy = event.clientY, s0 = start();
+		try { handle.setPointerCapture(event.pointerId); } catch (_e) { /* ponteiro sintético */ }
+		$('#ForjaWindow').classList.add('fj-resizing');
+		const onMove = ev => move(s0, (ev.clientX - sx) / scale, (ev.clientY - sy) / scale);
+		const up = () => {
+			handle.removeEventListener('pointermove', onMove); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+			$('#ForjaWindow').classList.remove('fj-resizing');
+			end(); prefs.save?.();
+		};
+		handle.addEventListener('pointermove', onMove); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+	});
+}
+function initResize() {
+	const box = $('#ForjaWindow'), split = $('.fj-split');
+	root().querySelectorAll('.fj-rs').forEach(handle => {
+		const dx = handle.dataset.d.includes('e'), dy = handle.dataset.d.includes('s');
+		dragWith(handle, () => ({ w: win._host.offsetWidth, h: box.offsetHeight }),
+			(s0, x, y) => applySize(dx ? s0.w + x : (prefs.w ? s0.w : 0), dy ? s0.h + y : (prefs.h ? s0.h : 0)),
+			() => { if (dx) prefs.w = win._host.offsetWidth; if (dy) prefs.h = box.offsetHeight; });
+		handle.addEventListener('dblclick', () => { prefs.w = 0; prefs.h = 0; prefs.save?.(); applySize(0, 0); });
+	});
+	// a lista mantém a largura: só o detalhe acompanha o tamanho da janela
+	dragWith(split, () => $('.fj-left').offsetWidth, (left, x) => { prefs.left = Math.round(left + x); applySplit(); split.classList.add('drag'); }, () => split.classList.remove('drag'));
+	split.addEventListener('dblclick', () => { prefs.left = 0; prefs.save?.(); applySplit(); });
+}
+
 // ---------------------------------------------------------------- desenho
 function drawGear() {
 	const text = $('.fj-search').value.trim().toLowerCase();
@@ -363,11 +549,18 @@ function drawGear() {
 	const top = $('.fj-gear').scrollTop;
 	const enchanting = prefs.tab === 'enchant';
 	$('.fj-gear').replaceChildren(...(rows.length ? rows.map(g => {
-		const row = el('button', `fj-row${g.uid === picked ? ' on' : ''}`), name = el('div', 'fj-name', itemName(g.item));
+		const row = el(queue && !enchanting ? 'div' : 'button', `fj-row${g.uid === picked ? ' on' : ''}`), name = el('div', 'fj-name', itemName(g.item));   // com a Fila, a caixinha não pode ficar dentro de um botão
 		if (enchanting) name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.official ? `Oficial: ${officialCount(g)}` : g.level ? `Grade ${GRADES[g.level]}` : 'Sem grade'}${g.own.map(l => ` · ${ENCHANTS[l.line][2][l.now - 1]}`).join('')}${g.locked ? ' · travado' : ''}`));
 		else name.append(el('small', '', `${g.equip ? 'Vestido · ' : ''}${g.grade ? `+${g.refine}, ${GRADES[g.tier]} → ${goal(g)}` : `+${g.refine} → +${g.refine + 1}`}: ${g.refine < g.min ? `precisa de +${g.min}` : pct(g.chance)}${g.failures ? ` (${fmt(g.failures)} ${g.failures === 1 ? 'falha' : 'falhas'})` : ''}${g.locked ? ' · travado' : ''}`));
 		row.append(ItemSlot.create(g.item), name);
-		row.addEventListener('click', () => { picked = g.uid; draw(); });
+		if (queue && !enchanting) {   // Fila (#767): marcar vários para o automático
+			const box = el('input', 'fj-pickq');
+			box.type = 'checkbox'; box.checked = picks.has(g.uid); box.title = 'Pôr na fila do automático';
+			box.addEventListener('click', event => { event.stopPropagation(); if (box.checked) picks.add(g.uid); else picks.delete(g.uid); drawDetail(); });
+			row.append(box);
+		}
+		row.classList.toggle('run', !!run?.active && run.uid === g.uid);
+		row.addEventListener('click', () => { if (run?.active) return; picked = g.uid; encFocus = null; armed = false; draw(); });
 		return row;
 	}) : [el('div', 'fj-empty', data ? enchanting ? 'Nenhum equipamento aceita encantamento neste filtro.' : prefs.tab === 'grade' ? 'Nenhum equipamento aceita grade neste filtro. Acessório, shadow, visual e peça sem refino não têm grade.' : 'Nenhum equipamento refinável neste filtro.' : 'Sem dados.')]));
 	$('.fj-gear').scrollTop = top;
@@ -379,29 +572,14 @@ function costRow(label, have, need, item = null) {
 	return row;
 }
 function drawDetail() {
+	if (prefs.tab === 'enchant' || prefs.tab === 'shop') return;
 	const gear = current(), box = $('.fj-right');
 	if (!gear) { box.replaceChildren(el('div', 'fj-empty', 'Escolha um equipamento à esquerda. Aqui o refino nunca quebra nem reduz.')); return; }
-	const head = el('h3'), next = el('div', 'fj-next'), meter = el('div', 'fj-meter'), fill = el('i'), button = el('button', 'fj-go', busy ? 'Refinando…' : gear.grade ? `Tentar ${goal(gear)}` : `Refinar para +${gear.refine + 1}`);
-	head.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
-	next.append(gear.grade ? GRADES[gear.tier] : `+${gear.refine}`, el('i', '', '→'), gear.grade ? GRADES[gear.tier + 1] : `+${gear.refine + 1}`);
-	fill.style.width = `${gear.chance / 10}%`;
-	meter.append(fill);
-	const more = gear.chance >= 1000 ? 1 : gear.inc ? Math.ceil((1000 - gear.chance) / gear.inc) + 1 : 0;
-	const ore = data.ore[gear.ore] || 0;
-	const costs = [costRow(itemName(plain(gear.ore)), ore, gear.ores, plain(gear.ore)), costRow('Zeny', data.zeny, gear.zeny)];
-	if (waysOf(gear.ore).length) costs[0].append(btn('Comprar', () => openShop(gear.ore, Math.max(1, gear.ores - ore))));
-	costs[0].append(btn('Como conseguir?', () => openSource(gear.ore)));
-	if (gear.dust) costs.push(costRow('Essence Dust', data.dust, gear.dust));
-	button.disabled = busy || gear.refine < gear.min || ore < gear.ores || data.zeny < gear.zeny || data.dust < gear.dust;
-	button.addEventListener('click', () => gear.grade ? askGrade(gear) : refine());
-	const band = !gear.grade || gear.kind ? `Faixa ${TIERS[gear.band]}. ` : '';
-	const out = [head, next, el('div', 'fj-chance', `${pct(gear.chance)} de chance`), meter,
-		el('div', 'fj-note', gear.chance >= 1000 ? `${band}Sucesso garantido.` : `${band}Cada falha soma ${pct(gear.inc)}. ${more ? `No máximo mais ${fmt(more)} tentativas.` : ''}${gear.failures ? ` Já falhou ${fmt(gear.failures)}.` : ''}`), ...costs];
-	if (gear.grade) out.splice(2, 0, gainBox(gear));
-	if (gear.grade) out.push(el('div', `fj-note${gear.refine < gear.min ? ' bad' : ' warn'}`, gear.refine < gear.min ? `Esta grade exige refino +${gear.min}; o item está +${gear.refine}.` : 'Se subir de grade, o refino volta para +0.'));
-	out.push(button);
+	const t = trackOf(gear), out = [headOf(gear), stage(t)];
+	if (gear.grade) out.push(gainBox(gear));
+	out.push(...costTable(t), modeBar(t), prefs.mode === 'auto' ? autoPanel(t) : onceButton(t, () => gear.grade ? askGrade(gear) : refine()));
 	const mine = log.filter(l => l.uid === gear.uid && l.grade === gear.grade).slice(0, 30);
-	if (mine.length) {
+	if (mine.length && prefs.mode !== 'auto') {
 		const list = el('div', 'fj-log');
 		list.append(...mine.map(l => el('div', l.hit ? 'good' : '', l.text)));
 		out.push(list);
@@ -409,7 +587,411 @@ function drawDetail() {
 	const top = box.scrollTop;
 	box.replaceChildren(...out);
 	box.scrollTop = top;
+	paintEstimate();
 }
+
+// ---------------------------------------------------------------- bancada, custos e automático (épico 52)
+let encFocus = null;        // linha de encantamento aberta na bancada
+let queue = false;          // Fila ligada (#767)
+const picks = new Set();    // uids marcados na fila
+let armed = false;          // 1º clique em Iniciar
+let run = null;             // automático em andamento ou o último resumo
+const AUTO_BATCH = 20;      // mesmo valor do forge.cpp
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+const fxMode = () => prefs.fx === 'full' && globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'low' : prefs.fx;
+const kafraOf = id => { const pages = (prefs.kafra && data?.kafra?.[id]) || []; return { pages, total: pages.reduce((n, [, q]) => n + q, 0) }; };
+const haveOf = id => (data?.ore[id] || 0) + kafraOf(id).total;
+const pagesText = pages => pages.map(([p, n]) => `p.${p} ×${fmt(n)}`).join(' · ');
+const fromText = from => from.map(([p, n]) => `${fmt(n)} ${p ? `da Kafra p.${p}` : 'da mochila'}`).join(', ');
+const capOf = gear => gear.band === SHADOW ? 10 : 20;
+
+/** O que se tenta agora: refino, grade ou uma linha de encantamento. */
+function trackOf(gear) {
+	const base = { gear, chance: gear.chance, inc: gear.inc, failures: gear.failures, ore: gear.ore, ores: gear.ores, zeny: gear.zeny, dust: gear.dust };
+	return gear.grade ? { ...base, kind: 'g', from: GRADES[gear.tier], to: GRADES[gear.tier + 1], cur: gear.tier, min: gear.min }
+		: { ...base, kind: 'r', from: `+${gear.refine}`, to: `+${gear.refine + 1}`, cur: gear.refine, min: 0 };
+}
+function enchantTrack(gear, l) {
+	return { kind: 'e', gear, line: l, from: l.now ? `Nível ${l.now}` : 'Nova', to: `Nível ${l.now + 1}`, cur: l.now, chance: l.chance, inc: l.inc, failures: l.failures, ore: 0, ores: 0, zeny: l.zeny, dust: l.dust, min: 0 };
+}
+const keyOf = t => `${t.kind}:${t.gear.uid}:${t.line?.line ?? ''}`;
+
+function headOf(gear) {
+	const head = el('div', 'fj-head'), title = el('h3');
+	title.append(ItemSlot.create(gear.item), el('span', '', itemName(gear.item)));
+	head.append(title);
+	if (gear.equip) head.append(el('span', 'fj-tag', 'Vestido'));
+	if (gear.locked) head.append(el('span', 'fj-tag', 'Travado'));
+	return head;
+}
+/** Bancada (#766): ícone grande, de → para, chance e três linhas de altura fixa (texto novo não empurra nada). */
+function stage(t) {
+	const box = el('div', 'fj-stage'), big = el('div', 'fj-big'), next = el('div', 'fj-next'), chance = el('div', 'fj-chance'), meter = el('span', 'fj-meter'), fill = el('i'), more = el('u'), note = el('div', 'fj-note');
+	big.append(ItemSlot.create(t.gear.item));
+	next.append(el('span', '', t.from), el('i', '', '→'), el('span', 'roll', t.to));
+	fill.style.width = `${Math.min(1000, t.chance) / 10}%`;
+	more.style.left = fill.style.width;
+	more.style.width = `${(Math.min(1000, t.chance + t.inc) - Math.min(1000, t.chance)) / 10}%`;
+	more.title = 'Quanto a próxima falha soma';
+	meter.append(fill, more);
+	chance.append(el('b', '', pct(t.chance)), meter);
+	const left = t.chance >= 1000 ? 0 : t.inc ? Math.ceil((1000 - t.chance) / t.inc) + 1 : 0;
+	const band = t.kind === 'r' || (t.kind === 'g' && t.gear.kind) ? `Faixa ${TIERS[t.gear.band]} · ` : '';
+	const l1 = t.kind === 'e' ? `${ENCHANTS[t.line.line][0]} · cada falha soma ${pct(t.inc)}` : `${band}cada falha soma ${pct(t.inc)}`;
+	const l2 = t.chance >= 1000 ? 'Sucesso garantido' : `${t.failures ? `${fmt(t.failures)} ${t.failures === 1 ? 'falha acumulada' : 'falhas acumuladas'} · ` : ''}${left ? `no máximo mais ${fmt(left)} tentativas` : 'sem garantia'}`;
+	const [l3, tone] = t.kind === 'g' ? (t.gear.refine < t.min ? [`Esta grade exige refino +${t.min}; o item está +${t.gear.refine}.`, 'bad'] : ['Se subir de grade, o refino volta para +0.', 'warn'])
+		: t.kind === 'e' && t.cur + 1 > t.gear.level ? [`Precisa de grade ${GRADES[t.cur + 1]}.`, 'bad'] : ['', ''];
+	for (const [text, cls] of [[l1, ''], [l2, ''], [l3, tone]]) { const line = el('span', cls, text); line.title = text; note.append(line); }
+	box.append(big, next, chance, note, el('div', 'fj-fxl'));
+	return box;
+}
+/** Efeito na bancada: charge, ok, big (marco ou fim do automático) e bad. `small`: versão curta do automático. */
+function fx(kind, opts = {}) {
+	const box = win.__active && root().querySelector('.fj-stage'), mode = opts.small && fxMode() === 'full' ? 'low' : fxMode();
+	if (!box || mode === 'off') return;
+	const big = box.querySelector('.fj-big'), layer = box.querySelector('.fj-fxl');
+	const again = (node, cls) => { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); };
+	const add = (cls, style = '', text = null) => {
+		const node = el(text === null ? 'i' : 'div', cls);
+		if (style) node.style.cssText = style;
+		if (text !== null) node.append(...text);
+		node.addEventListener('animationend', () => node.remove(), { once: true });
+		layer.append(node);
+		return node;
+	};
+	if (kind === 'charge') { again(big, 'charge'); return; }
+	if (kind === 'bad') {
+		again(big, 'shake'); again(box, 'pulse-bad');
+		if (mode === 'full') for (let i = 0; i < 3; i++) add('smoke', `--dx:${(i - 1) * 18}px;animation-delay:${i * 0.08}s`);
+		const m = box.querySelector('.fj-meter');
+		if (opts.float && m) add('float', `left:${m.offsetLeft + m.offsetWidth / 2}px;top:${m.offsetTop - 10}px`, [opts.float]);
+		return;
+	}
+	again(box, 'pulse-ok'); again(big, 'shine');
+	const roll = box.querySelector('.roll');
+	if (roll) again(roll, 'go');
+	const n = mode === 'low' ? 6 : kind === 'big' ? 34 : 18;
+	if (mode !== 'low') add('ring');
+	const colors = ['var(--ui-gold)', 'var(--ui-ok)', 'var(--ui-tx)'];
+	for (let i = 0; i < n; i++) {
+		const a = Math.random() * Math.PI * 2, d = (kind === 'big' ? 110 : 70) + Math.random() * 70;
+		add('spark', `--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d * 0.7}px;--t:${0.7 + Math.random() * 0.6}s;--c:${colors[i % 3]}`);
+	}
+	if (kind === 'big' && mode === 'full') {
+		add('beam');
+		add('banner', '', [opts.title || '', el('small', '', opts.sub || '')]);
+	}
+}
+
+/** Custos (#765): o que precisa e quanto há na mochila e na Kafra, com a chave e a ordem de onde sai. */
+function costTable(t) {
+	const sec = el('div', 'fj-sec'), table = el('table', 'fj-ctab'), head = el('tr');
+	sec.append(el('span', '', 'Custo por tentativa'), el('span', 'grow'));
+	if (t.ores) sec.append(kafraSwitch(), firstSeg());
+	head.append(...['Material', 'Precisa', 'Mochila', 'Kafra'].map(h => el('th', '', h)));
+	table.append(head);
+	const row = cells => { const tr = el('tr'); tr.append(...cells); table.append(tr); return tr; };
+	if (t.ores) {
+		const bag = data.ore[t.ore] || 0, k = kafraOf(t.ore), lack = bag + k.total < t.ores, name = el('td'), label = el('span', '', itemName(plain(t.ore))), box = el('div', 'mat');
+		const where = prefs.first === 'kafra' && k.total >= t.ores ? `sai da Kafra p.${k.pages[0][0]}` : bag >= t.ores ? 'sai da mochila' : bag ? 'sai da mochila e da Kafra' : `sai da Kafra p.${k.pages[0]?.[0]}`;
+		label.append(el('small', lack ? 'lack' : '', lack ? `falta ${fmt(t.ores - bag - k.total)}` : where));
+		box.append(ItemSlot.create(plain(t.ore)), label);
+		name.append(box);
+		const kafra = el('td', prefs.kafra ? 'k' : 'off', prefs.kafra ? fmt(k.total) : '—');
+		if (prefs.kafra && k.pages.length) kafra.append(el('small', '', pagesText(k.pages)));
+		kafra.title = prefs.kafra ? 'Soma das 20 páginas da Kafra' : 'Ligue "Usar a Kafra" para contar o armazém';
+		row([name, el('td', '', fmt(t.ores)), el('td', bag ? '' : 'off', fmt(bag)), kafra]);
+		const acts = el('td', 'acts'), bar = el('div', 'fj-acts');
+		acts.colSpan = 4;
+		if (lack && waysOf(t.ore).length) bar.append(btn('Comprar', () => openShop(t.ore, Math.max(1, t.ores - bag - k.total))));
+		bar.append(btn('Como conseguir?', () => openSource(t.ore)));
+		acts.append(bar);
+		row([acts]);
+	}
+	row([el('td', '', 'Zeny'), el('td', '', fmt(t.zeny)), el('td', data.zeny >= t.zeny ? 'ok' : 'lack', fmt(data.zeny)), el('td', 'off', '—')]);
+	if (t.dust) row([el('td', '', 'Essence Dust'), el('td', '', fmt(t.dust)), el('td', data.dust >= t.dust ? 'ok' : 'lack', fmt(data.dust)), el('td', 'off', '—')]);
+	return [sec, table];
+}
+function kafraSwitch() {
+	const label = el('label', 'ui-switch'), box = el('input');
+	box.type = 'checkbox'; box.checked = !!prefs.kafra;
+	label.title = 'Conta e gasta o que está nas 20 páginas da Kafra, sem retirar antes';
+	label.append(box, el('i'), 'Usar a Kafra');
+	box.addEventListener('change', () => { prefs.kafra = box.checked; prefs.save?.(); armed = false; if (!busy) refresh(); });
+	return label;
+}
+function firstSeg() {
+	const seg = el('span', 'ui-seg');
+	seg.title = 'De onde sai primeiro';
+	for (const [value, text] of [['bag', 'Mochila primeiro'], ['kafra', 'Kafra primeiro']]) {
+		const b = btn(text, () => { prefs.first = value; prefs.save?.(); draw(); });
+		b.classList.toggle('on', prefs.first === value);
+		b.disabled = !prefs.kafra && value === 'kafra';
+		seg.append(b);
+	}
+	return seg;
+}
+function modeBar(t) {
+	const bar = el('div', 'fj-mode'), seg = el('span', 'ui-seg');
+	for (const [value, text] of [['once', 'Uma vez'], ['auto', 'Automático']]) {
+		const b = btn(text, () => { prefs.mode = value; prefs.save?.(); armed = false; draw(); });
+		b.classList.toggle('on', prefs.mode === value);
+		b.disabled = !!run?.active;
+		seg.append(b);
+	}
+	bar.append(seg);
+	if (queue && t.kind !== 'e') bar.append(el('small', '', `Fila: ${fmt(picks.size)} ${picks.size === 1 ? 'item marcado' : 'itens marcados'}`));
+	return bar;
+}
+function onceButton(t, go) {
+	const lack = (t.ores && haveOf(t.ore) < t.ores) || data.zeny < t.zeny || data.dust < t.dust || (t.kind === 'g' && t.gear.refine < t.min) || (t.kind === 'e' && t.cur + 1 > t.gear.level);
+	const text = t.kind === 'r' ? `Refinar para ${t.to}` : t.kind === 'g' ? `Tentar grade ${t.to}` : t.cur ? `Subir para o nível ${t.cur + 1}` : 'Encantar';
+	const button = el('button', 'fj-go', busy ? 'Tentando…' : lack ? 'Falta material, zeny ou Dust' : text);
+	button.disabled = busy || lack;
+	button.addEventListener('click', go);
+	return button;
+}
+
+// ---------------------------------------------------------------- modo automático (#767)
+/** Alvo escolhido; volta ao padrão quando deixa de valer para o item. */
+const goals = new Map();   // keyOf(t) -> alvo
+function goalOf(t) {
+	if (t.kind === 'g') return t.cur + 1;
+	const top = t.kind === 'e' ? Math.min(4, t.gear.level) : capOf(t.gear), low = t.cur + 1, saved = goals.get(keyOf(t));
+	if (saved >= low && saved <= top) return saved;
+	return t.kind === 'e' ? Math.min(top, low) : Math.min(top, t.cur < 10 ? 10 : low);
+}
+function autoPanel(t) {
+	const box = el('div', 'fj-auto');
+	if (run && (run.key === keyOf(t) || (run.kind === t.kind && run.uids?.includes(t.gear.uid))) && (run.active || run.sum)) { box.append(...runView()); return box; }
+	const a = prefs.auto, cond = el('div', 'fj-cond');
+	const changed = () => { armed = false; prefs.save?.(); paintEstimate(); const go = box.querySelector('.fj-go'); if (go) { go.classList.remove('armed'); go.textContent = 'Iniciar automático'; } };
+	const check = (key, ...rest) => {
+		const label = el('label'), c = el('input');
+		c.type = 'checkbox'; c.checked = !!a[key];
+		c.addEventListener('change', () => { a[key] = c.checked; changed(); });
+		label.append(c, ...rest);
+		return label;
+	};
+	const num = key => {
+		const input = el('input');
+		Object.assign(input, { type: 'number', min: 1, value: a[key] });
+		input.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+		input.addEventListener('change', () => { a[key] = Math.max(1, Math.floor(Number(input.value) || 1)); input.value = a[key]; changed(); });
+		return input;
+	};
+	if (t.kind === 'g') {
+		const lock = el('label', 'lock', `Até subir para a grade ${t.to} (uma por vez)`);
+		lock.title = 'Subir de grade volta o refino para +0: a grade seguinte pede refinar de novo';
+		cond.append(lock);
+	} else {
+		const select = el('select'), top = t.kind === 'e' ? Math.min(4, t.gear.level) : capOf(t.gear);
+		for (let n = t.cur + 1; n <= top; n++) { const o = el('option', '', t.kind === 'e' ? `nível ${n}` : `+${n}`); o.value = n; select.append(o); }
+		select.value = goalOf(t);
+		select.addEventListener('change', () => { goals.set(keyOf(t), Number(select.value)); changed(); });
+		cond.append(check('goalOn', 'Até chegar a ', select));
+	}
+	const lock = el('label', 'lock', 'Parar quando acabar o material');
+	lock.title = 'Sempre ligado: o automático nunca compra';
+	const fast = el('label', 'ui-switch full'), fastBox = el('input');
+	fastBox.type = 'checkbox'; fastBox.checked = !!a.fast;
+	fastBox.addEventListener('change', () => { a.fast = fastBox.checked; prefs.save?.(); });
+	fast.append(fastBox, el('i'), 'Rápido: sem mostrar cada tentativa, só o resultado');
+	cond.append(check('firstOn', 'Parar no primeiro sucesso'), check('triesOn', 'No máximo ', num('tries'), ' tentativas'), lock,
+		check('capOn', 'Gastar até ', num('cap'), ' zeny'), check('resOn', 'Guardar ', num('res'), ' zeny'), fast);
+	const go = el('button', `fj-go${armed ? ' armed' : ''}`, armed ? 'Clique de novo para começar' : 'Iniciar automático');
+	go.disabled = busy || (t.kind === 'g' && t.gear.refine < t.min) || (t.kind === 'e' && t.cur + 1 > t.gear.level);
+	go.addEventListener('click', () => {
+		if (!armed) {
+			armed = true; go.classList.add('armed'); go.textContent = 'Clique de novo para começar';
+			setTimeout(() => { if (armed && go.isConnected && !run?.active) { armed = false; go.classList.remove('armed'); go.textContent = 'Iniciar automático'; } }, 4000);
+			return;
+		}
+		armed = false;
+		runAuto(t);
+	});
+	box.append(cond, go, el('div', 'fj-est', 'Calculando…'));
+	return box;
+}
+
+/** Estimativa: média e pior caso exatos (a chance só sobe com a falha), pelos níveis que o servidor manda (plan). */
+let plans = { key: '', steps: null, wait: 0 };
+async function paintEstimate() {
+	const box = win.__active && root().querySelector('.fj-est');
+	const t = box && focusTrack();
+	if (!t) return;
+	const goal = prefs.auto.goalOn || t.kind === 'g' ? goalOf(t) : t.cur + 1, key = `${keyOf(t)}:${goal}:${t.failures}:${t.chance}`;
+	if (plans.key !== key) {
+		const mine = ++plans.wait;
+		let steps = [];
+		try { steps = await request(`plan ${t.kind} ${t.gear.uid} ${goal}${t.kind === 'e' ? ` ${t.line.line}` : ''}`); } catch (_e) { /* sem estimativa */ }
+		if (mine !== plans.wait) return;
+		plans = { key, steps, wait: plans.wait };
+		if (!box.isConnected) { paintEstimate(); return; }
+	}
+	box.replaceChildren(...estimateLines(t, goal, plans.steps));
+}
+function estimateLines(t, goal, all) {
+	const a = prefs.auto, steps = a.firstOn ? all.slice(0, 1) : all, out = [];
+	const line = (...parts) => { const d = el('div'); d.append(...parts.map(p => typeof p === 'string' ? p : el(p[1] ? 'span' : 'b', p[1] || '', p[0]))); out.push(d); };
+	if (!steps.length) { line('Nada a tentar até esse alvo.'); return out; }
+	let mean = 0, max = 0, left = a.triesOn ? a.tries : Infinity;
+	const worst = { zeny: 0, dust: 0, ores: 0 };
+	for (const [, chance, inc, , ores, zeny, dust] of steps) {
+		const tr = tries(chance, inc), k = Math.min(tr.max, left);
+		mean += tr.mean; max += tr.max;
+		if (Number.isFinite(k)) { worst.zeny += zeny * k; worst.dust += dust * k; worst.ores += ores * k; left -= k; }
+	}
+	const label = t.kind === 'r' ? `+${goal}` : t.kind === 'g' ? `grade ${GRADES[goal]}` : `nível ${goal}`, cut = a.triesOn && a.tries < max;
+	line(...(a.firstOn ? ['Até o 1º sucesso'] : ['Até ', [label]]), ': esperado ', [`~${fmt(Math.ceil(mean))} tentativas`], '; pior caso ', [Number.isFinite(max) ? fmt(max) : 'sem limite'],
+		...(cut ? [', mas você limitou a ', [fmt(a.tries)]] : []), '.');
+	if (Number.isFinite(max) || cut)
+		line('No pior caso gasta ', [`${fmt(worst.zeny)} zeny`], ...(worst.dust ? [', ', [`${fmt(worst.dust)} Dust`]] : []), ...(t.ores ? [' e ', [`${fmt(worst.ores)} ${itemName(plain(t.ore))}`]] : []), '.');
+	if (t.ores) {
+		const have = haveOf(t.ore);
+		if (have < worst.ores) line([`O ${itemName(plain(t.ore))} que você tem (${fmt(have)}${prefs.kafra ? ', contando a Kafra' : ''}) dá para ${fmt(Math.floor(have / t.ores))} tentativas: pode parar antes.`, 'warn']);
+	}
+	const floor = Math.max(a.resOn ? a.res : 0, a.capOn ? data.zeny - a.cap : 0), room = Math.max(0, data.zeny - floor);
+	if (t.zeny && room < worst.zeny) line([`O zeny${a.capOn || a.resOn ? ', com o teto e a reserva,' : ''} dá para ${fmt(Math.floor(room / t.zeny))} tentativas.`, 'warn']);
+	if (queue && t.kind !== 'e' && picks.size > 1) line('Fila: ', [`${fmt(picks.size)} itens`], ', um depois do outro', t.kind === 'r' ? ` até ${label} (os que já passaram ficam de fora).` : ', cada um até a grade seguinte.');
+	line(['Nunca compra nada: se faltar material ou zeny, ele para e avisa.', 'dim']);
+	return out;
+}
+/** O que o detalhe mostra agora (para a estimativa). */
+function focusTrack() {
+	const gear = current();
+	if (!gear) return null;
+	if (prefs.tab === 'enchant') { const l = encFocus !== null && gear.lines?.find(x => x.line === encFocus); return l ? enchantTrack(gear, l) : null; }
+	return trackOf(gear);
+}
+
+const STOPS = {
+	goal: () => 'chegou ao objetivo.', first: () => 'primeiro sucesso.', max: () => 'o item chegou ao máximo.',
+	refine: why => `a grade seguinte pede refino +${why}.`, grade: () => 'a grade do item não libera o próximo nível.',
+	lack: why => `faltou ${itemName(plain(Number(why)))}. O automático não compra.`, zeny: () => 'chegou ao teto de gasto ou à reserva de zeny.',
+	nozeny: () => 'o zeny acabou.', dust: () => 'chegou ao limite de Essence Dust.', nodust: () => 'a Essence Dust acabou.',
+	changed: () => 'o item mudou (foi guardado, trocado ou não pode sair do corpo).', err: why => why, user: () => 'você parou.',
+	tries: () => `chegou ao limite de ${fmt(prefs.auto.tries)} tentativas.`, closed: () => 'a janela foi fechada.',
+};
+/** Roda o automático em lotes de até 20 tentativas no servidor; a janela mostra cada uma (ou só o fim, no Rápido). */
+async function runAuto(t) {
+	if (busy || run?.active) return;
+	const a = prefs.auto, goal = a.goalOn || t.kind === 'g' ? goalOf(t) : (t.kind === 'e' ? 4 : capOf(t.gear));
+	const list = t.kind !== 'e' && queue && picks.size ? gears().filter(g => picks.has(g.uid)) : [t.gear];
+	const zfloor = Math.max(a.resOn ? a.res : 0, a.capOn ? data.zeny - a.cap : 0);
+	run = { key: keyOf(t), kind: t.kind, active: true, stop: false, n: 0, ok: 0, log: [], status: '', prog: 0, sum: null, used: {}, zeny: data.zeny, dust: data.dust, items: [], uid: t.gear.uid, uids: list.map(g => g.uid) };
+	busy = true;
+	draw();
+	let reason = '', why = '';
+	items: for (const g of list) {
+		const before = t.kind === 'e' ? t.from : t.kind === 'g' ? GRADES[g.tier] : `+${g.refine}`, entry = { name: itemName(plain(g.id)), before, after: before };
+		run.items.push(entry);
+		run.uid = g.uid;
+		if (list.length > 1) { picked = g.uid; draw(); }
+		const target = t.kind === 'g' ? g.tier + 1 : goal, start = t.kind === 'g' ? g.tier : t.kind === 'e' ? t.cur : g.refine;
+		let refine = g.refine, grade = t.kind === 'g' ? g.tier : Number(g.item?.enchantgrade) || 0;
+		for (;;) {
+			if (run.stop) { reason = 'user'; break items; }
+			const room = a.triesOn ? a.tries - run.n : AUTO_BATCH;
+			if (room <= 0) { reason = 'tries'; break items; }
+			const max = Math.min(AUTO_BATCH, room), first = a.firstOn ? 1 : 0;
+			let r;
+			try {
+				r = await request(t.kind === 'e' ? `eauto ${g.uid} ${g.id} ${t.line.line} ${max} ${target} ${first} ${zfloor} 0`
+					: `auto ${t.kind} ${g.uid} ${g.id} ${refine} ${grade} ${src()} ${max} ${target} ${first} ${zfloor} 0`);
+			} catch (error) { reason = 'err'; why = error.message; break items; }
+			for (const [lvl, chance, hit, from] of r.a) {
+				run.n++;
+				if (hit) run.ok++;
+				for (const [page, n] of from) { const k = `${g.ore}|${page}`; run.used[k] = (run.used[k] || 0) + n; }
+				const to = t.kind === 'r' ? `+${lvl}` : t.kind === 'g' ? `grade ${GRADES[lvl]}` : `nível ${lvl}`;
+				run.log.unshift({ hit, text: `${list.length > 1 ? `${entry.name}: ` : ''}${to} (${pct(chance)}) ${hit ? 'sucesso' : 'falhou'}${from.length ? ` · ${fromText(from)}` : ''}` });
+				if (hit) entry.after = t.kind === 'r' ? `+${lvl}` : t.kind === 'g' ? GRADES[lvl] : `Nível ${lvl}`;
+				run.status = `${to} · ${pct(chance)}${list.length > 1 ? ` · ${entry.name}` : ''}`;
+				const done = hit ? lvl : lvl - 1;
+				run.prog = a.triesOn ? run.n / a.tries * 100 : Math.min(100, (done - start + (hit ? 0 : Math.min(0.9, chance / 1000))) / Math.max(1, target - start) * 100);
+				await show(t, lvl, chance, hit);
+			}
+			if (t.kind !== 'e') { refine = r.refine; grade = r.grade; }
+			if (r.stop === 'batch') continue;
+			if (['goal', 'max', 'first'].includes(r.stop) || (r.stop === 'refine' && list.length > 1)) continue items;
+			reason = r.stop; why = r.why;
+			break items;
+		}
+	}
+	busy = false;
+	await refresh();
+	const used = new Map();   // material -> [[página, qtd]]
+	for (const [k, n] of Object.entries(run.used)) { const [ore, page] = k.split('|').map(Number); used.set(ore, [...(used.get(ore) || []), [page, n]]); }
+	const lines = [`${fmt(run.n)} ${run.n === 1 ? 'tentativa' : 'tentativas'}, ${fmt(run.ok)} ${run.ok === 1 ? 'sucesso' : 'sucessos'}.`, ...run.items.map(i => `${i.name}: ${i.before} → ${i.after}`)];
+	if (data) lines.push(`Gastou ${fmt(run.zeny - data.zeny)} zeny${run.dust - data.dust ? ` e ${fmt(run.dust - data.dust)} Dust` : ''}.`);
+	for (const [ore, from] of used) lines.push(`${itemName(plain(ore))}: ${fromText(from.sort((a, b) => a[0] - b[0]))}.`);
+	const title = reason ? `Parou: ${(STOPS[reason] || (() => reason))(why)}` : list.length > 1 ? 'Fila terminada.' : 'Chegou ao objetivo!';
+	run.active = false;
+	run.sum = { title, lines };
+	draw();
+	setMessage(title, reason ? '' : 'good');
+	if (run.ok && (!reason || reason === 'first')) fx('big', { title: run.items.at(-1).after, sub: title });
+	else if (run.ok) fx('ok');
+}
+/** Uma tentativa do lote na bancada: carrega, mostra o nível e a chance, e o resultado. */
+async function show(t, lvl, chance, hit) {
+	paintRun();
+	const box = win.__active && root().querySelector('.fj-stage');
+	if (prefs.auto.fast || fxMode() === 'off' || !box || run.stop) return;
+	const roll = box.querySelector('.roll'), from = box.querySelector('.fj-next > span:first-child'), b = box.querySelector('.fj-chance b'), fill = box.querySelector('.fj-meter i');
+	const name = n => t.kind === 'r' ? `+${n}` : t.kind === 'g' ? GRADES[n] : `Nível ${n}`;
+	if (from) from.textContent = name(lvl - 1);
+	if (roll) roll.textContent = name(lvl);
+	if (b) b.textContent = pct(chance);
+	if (fill) fill.style.width = `${chance / 10}%`;
+	fx('charge');
+	await sleep(240);
+	if (hit) { if (from) from.textContent = name(lvl); fx('ok', { small: true }); } else fx('bad', { small: true });
+	await sleep(260);
+}
+function runView() {
+	const out = [], top = el('div', 'fj-run'), head = el('div', 'top');
+	head.append(el('span', 'fj-run-status'));
+	if (run.active) {
+		const fast = btn('Rápido', () => { prefs.auto.fast = !prefs.auto.fast; fast.classList.toggle('on', prefs.auto.fast); });
+		fast.classList.toggle('on', !!prefs.auto.fast);
+		fast.title = 'Parar de mostrar cada tentativa';
+		const stop = btn('Parar', () => { run.stop = true; stop.disabled = true; stop.textContent = 'Parando…'; });
+		stop.classList.add('ui-btn', 'danger');
+		head.append(fast, stop);
+	}
+	top.append(head);
+	if (run.active) { const bar = el('div', 'ui-progress'); bar.append(el('i')); top.append(bar); }
+	out.push(top);
+	if (run.sum) { const sum = el('div', 'fj-sum'); sum.append(el('h4', '', run.sum.title), ...run.sum.lines.map(l => el('div', '', l))); out.push(sum); }
+	out.push(el('div', 'fj-alog'));
+	if (!run.active) out.push(btn('Configurar de novo', () => { run = null; draw(); }));
+	setTimeout(paintRun);
+	return out;
+}
+/** Atualiza só o contador, a barra e o registro (não redesenha a bancada nem mexe na rolagem). */
+function paintRun() {
+	if (!win.__active || !run) return;
+	const status = root().querySelector('.fj-run-status'), bar = root().querySelector('.fj-run .ui-progress'), list = root().querySelector('.fj-alog');
+	if (status) status.textContent = run.active ? `Tentativa ${fmt(run.n)}${prefs.auto.triesOn ? ` de no máximo ${fmt(prefs.auto.tries)}` : ''}${run.status ? ` · ${run.status}` : ''}` : '';
+	if (bar) bar.style.setProperty('--v', `${Math.round(run.prog)}%`);
+	if (list) list.replaceChildren(...run.log.slice(0, 80).map(l => { const d = el('div', l.hit ? 'g' : 'x'); d.append(el('b', '', l.hit ? '✓' : '✗'), el('span', '', l.text)); return d; }));
+}
+
+/** Encantamento da Forja na bancada: uma linha, uma vez ou no automático. */
+function drawEnchantFocus(gear, l) {
+	const box = $('.fj-right'), t = enchantTrack(gear, l), back = btn('← Todos os encantamentos', () => { if (run?.active) return; encFocus = null; draw(); });
+	back.className = 'fj-back';
+	const out = [back, headOf(gear)];
+	if (l.now >= 4) out.push(el('div', 'fj-empty', `${ENCHANTS[l.line][2][3]}: nível máximo.`));
+	else out.push(stage(t), ...costTable(t), modeBar(t), prefs.mode === 'auto' ? autoPanel(t) : onceButton(t, () => enchant(gear, l, l.now ? l.spot : -1)));
+	const top = box.scrollTop;
+	box.replaceChildren(...out);
+	box.scrollTop = top;
+	paintEstimate();
+}
+
 /** O que o item ganha em cada grade. */
 function gainBox(gear) {
 	const box = el('div', 'fj-gain');
@@ -448,7 +1030,7 @@ async function askQuote() {
 	const mine = ++quoting;
 	if (!buy.id || !Number.isInteger(buy.n) || buy.n < 1) { buy.quote = null; drawShop(); return; }
 	let quote = null;
-	try { quote = await request(`quote ${buy.way} ${buy.n} ${prefs.chain ? 1 : 0}`); } catch (error) { if (mine === quoting) setMessage(error.message, 'error'); }
+	try { quote = await request(`quote ${buy.way} ${buy.n} ${prefs.chain ? 1 : 0} ${src()}`); } catch (error) { if (mine === quoting) setMessage(error.message, 'error'); }
 	if (mine !== quoting) return;
 	buy.quote = quote;
 	drawShop();
@@ -459,7 +1041,7 @@ async function purchase() {
 	drawShop();
 	const { id, n, way, quote } = buy;
 	try {
-		await request(`buy ${way} ${n} ${prefs.chain ? 1 : 0} ${quote.zeny} ${data.shop.have[id]}`);
+		await request(`buy ${way} ${n} ${prefs.chain ? 1 : 0} ${quote.zeny} ${data.shop.have[id]} ${src()}`);
 		setMessage(`Comprado: ${fmt(n)}x ${itemName(plain(id))}.`, 'good');
 		buy.n = 1;
 	} catch (error) { setMessage(error.message, 'error'); }
@@ -474,7 +1056,7 @@ function drawShopList() {
 		if (rows.length) out.push(el('div', 'fj-group', group));
 		out.push(...rows.map(id => {
 			const row = el('button', `fj-row${id === buy.id ? ' on' : ''}`), name = el('div', 'fj-name', itemName(plain(id)));
-			name.append(el('small', '', `${JEWEL[id] ? `Para ${JEWEL[id]} · ` : ''}Você tem ${fmt(data.shop.have[id])}${data.shop.kafra[id] ? ` · armazém: ${fmt(data.shop.kafra[id])}` : ''}`));
+			name.append(el('small', '', `${JEWEL[id] ? `Para ${JEWEL[id]} · ` : ''}Mochila: ${fmt(data.shop.have[id])}${data.shop.kafra[id] ? ` · Kafra: ${fmt(data.shop.kafra[id])}` : ''}`));
 			row.append(ItemSlot.create(plain(id)), name);
 			row.addEventListener('click', () => openShop(id));
 			return row;
@@ -517,8 +1099,8 @@ function drawShop() {
 	const q = buy.quote, out = [], go = el('button', 'fj-go', busy ? 'Comprando…' : 'Comprar');
 	if (q) {
 		for (const id of new Set([...Object.keys(q.use), ...Object.keys(q.lack)].map(Number))) {
-			const row = costRow(itemName(plain(id)), shop.have[id], (q.use[id] || 0) + (q.lack[id] || 0), plain(id));
-			if (q.lack[id] && shop.kafra[id]) row.querySelector(':scope > span:last-of-type').append(el('small', 'warn', `No armazém: ${fmt(shop.kafra[id])}`));
+			const row = costRow(itemName(plain(id)), shop.have[id] + (prefs.kafra ? shop.kafra[id] || 0 : 0), (q.use[id] || 0) + (q.lack[id] || 0), plain(id));
+			if (prefs.kafra && shop.kafra[id]) row.querySelector(':scope > span:last-of-type').append(el('small', '', `Mochila ${fmt(shop.have[id])} · Kafra ${fmt(shop.kafra[id])}`));
 			if (q.lack[id] && waysOf(id).length) row.append(btn('Comprar', () => openShop(id, q.lack[id])));
 			if (q.lack[id]) row.append(btn('Como conseguir?', () => openSource(id)));
 			out.push(row);
@@ -527,7 +1109,7 @@ function drawShop() {
 		if (!busy) go.textContent = `Comprar ${fmt(buy.n)}${q.zeny ? ` por ${fmt(q.zeny)} zeny` : ''}`;
 		if (!q.ok && !Object.keys(q.lack).length && q.zeny <= shop.zeny) out.push(el('div', 'fj-note bad', 'Não cabe na mochila ou passa do peso.'));
 	}
-	if (shop.kafra[buy.id]) out.push(el('div', 'fj-note warn', `Você já tem ${fmt(shop.kafra[buy.id])} na primeira página do armazém.`));
+	if (shop.kafra[buy.id]) out.push(el('div', 'fj-note warn', `Você já tem ${fmt(shop.kafra[buy.id])} na Kafra.`));
 	go.disabled = busy || !q?.ok;
 	go.addEventListener('click', purchase);
 	box.querySelector('.fj-buy').replaceChildren(...out, go);
@@ -639,7 +1221,7 @@ function showConfig(on) {
 	$('.fj-config').hidden = !on;
 	$('#ForjaWindow').classList.toggle('fj-configuring', on);
 	win._host.style.width = on ? '980px' : '';
-	if (!on) config = null;
+	if (!on) { config = null; applySize(prefs.w || 0, prefs.h || 0); }
 }
 async function openConfig() {
 	try { const raw = await request('cfg'); config = { ...raw, edit: { ...raw.now }, kind: 'armor1' }; } catch (error) { setMessage(error.message, 'error'); return; }
@@ -736,6 +1318,9 @@ function draw() {
 	root().querySelectorAll('.fj-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (['grade', 'enchant', 'shop'].includes(prefs.tab) ? prefs.tab : 'refine')));
 	$('.fj-filter').hidden = prefs.tab === 'shop';
 	$('.fj-admin').hidden = !data?.admin;
+	$('.fj-queue').hidden = !['refine', 'grade'].includes(prefs.tab);
+	$('.fj-queue').classList.toggle('on', queue);
+	$('.fj-fx-mode').value = prefs.fx;
 	if (data) { $('.fj-dust').textContent = fmt(data.dust); $('.fj-zeny').textContent = fmt(data.zeny); }
 	if (prefs.tab === 'shop') { drawShopList(); drawShop(); return; }
 	drawGear();
@@ -777,7 +1362,7 @@ win.init = function () {
 	$('.fj-help-done').addEventListener('click', () => { $('.fj-help-back').hidden = true; });
 	$('.fj-refresh').addEventListener('click', () => { if (!busy) refresh(); });
 	$('.fj-recycle').addEventListener('click', () => UIManager.getComponent('ReciclagemWindow').openTab('gear'));
-	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { prefs.tab = b.dataset.tab; prefs.save?.(); draw(); if (prefs.tab === 'shop') askQuote(); else if (prefs.tab === 'enchant' && !busy) refresh(); }));
+	root().querySelectorAll('.fj-tabs button').forEach(b => b.addEventListener('click', () => { if (run?.active) return; prefs.tab = b.dataset.tab; prefs.save?.(); encFocus = null; armed = false; draw(); if (prefs.tab === 'shop') askQuote(); else if (prefs.tab === 'enchant' && !busy) refresh(); }));
 	$('.fj-confirm-no').addEventListener('click', () => { $('.fj-confirm').hidden = true; });
 	$('.fj-confirm-yes').addEventListener('click', () => { $('.fj-confirm').hidden = true; onYes?.(); });
 	$('.fj-pay-no').addEventListener('click', () => { $('.fj-pay').hidden = true; });
@@ -788,6 +1373,9 @@ win.init = function () {
 	$('.fj-source-done').addEventListener('click', closeSource);
 	$('.fj-source-back').addEventListener('click', () => { trail.pop(); openSource(trail.at(-1), true); });
 	$('.fj-search').addEventListener('input', () => prefs.tab === 'shop' ? drawShopList() : drawGear());
+	$('.fj-queue').addEventListener('click', () => { if (run?.active) return; queue = !queue; if (queue && picked) picks.add(picked); if (queue) prefs.mode = 'auto'; draw(); });
+	$('.fj-fx-mode').addEventListener('change', event => { prefs.fx = event.target.value; prefs.save?.(); });
+	initResize();
 	$('.fj-filter').addEventListener('change', event => { prefs.filter = event.target.value; prefs.save?.(); drawGear(); });
 	keyControl = mountHotkeyControl({
 		root: root(), record: $('.fj-key'), clear: $('.fj-key-clear'), theme: 'dark',
@@ -795,7 +1383,7 @@ win.init = function () {
 	});
 };
 // Ao voltar de uma troca de mapa, espera o personagem entrar.
-win.onAppend = function () { hookInventory(); draw(); if (dirty) changed(2500); };
+win.onAppend = function () { applySize(prefs.w || 0, prefs.h || 0); hookInventory(); draw(); if (dirty) changed(2500); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (!$('.fj-help-back').hidden) $('.fj-help-back').hidden = true;
@@ -807,6 +1395,7 @@ win.onKeyDown = function (event) {
 	return false;
 };
 win.onRemove = function () {
+	if (run?.active) run.stop = true;   // o lote em voo termina no servidor; a janela não pede o próximo
 	keyControl?.cancel?.();
 	clearTimeout(timer); timer = null;
 	root().querySelectorAll('.fj-over').forEach(o => { o.hidden = true; });

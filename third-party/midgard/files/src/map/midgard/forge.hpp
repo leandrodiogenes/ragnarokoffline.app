@@ -22,7 +22,7 @@
 //            "last":posição removível ou -1,"pick":[op],"roll":op|null,"pool":[[item,peso]],"up":[op]}],"have":{material:qtd},"remove":zeny}
 //        op = [argumento,resultado,zeny oficial,[[material,qtd]],dust,zeny com dust]
 //   @forgeui <req> otry <uid> <item> <c0.c1.c2.c3> <grupo> <p|r|u> <argumento> <m|d> <dust> <zeny>   m = materiais, d = dust
-//   @forgeui <req> orem <uid> <item> <c0.c1.c2.c3> <grupo> <zeny>   -> ok|{"got":encantamento}. Remove o último da ordem.
+//   @forgeui <req> orem <uid> <item> <c0.c1.c2.c3> <grupo> <zeny>   -> ok|{"got":encantamento,"cards":"c0.c1.c2.c3" depois}. Remove o último da ordem.
 //     Preços em opick_, opickz_ (1 a 3), oroll_1, orollz_1, oup_1 (por nível) e oremove_1.
 //   @forgeui <req> src <item>
 //     -> ok|{"spots":[[mapa,chance média por abate em 0,001%,monstros no mapa,dá para teleportar,
@@ -33,6 +33,19 @@
 //     -> ok|{"zeny":total,"use":{sai da mochila},"lack":{falta},"max":maior quantidade possível,"ok":0|1}
 //        Cadeia: fabrica também os ingredientes que faltam, pela primeira receita de cada um.
 //   @forgeui <req> buy <receita> <qtd> <cadeia> <zeny> <estoque atual do item>  -> ok|qtd. Repetir o pedido é recusado.
+//   Materiais da Kafra (#765): `list`, `try`, `gtry`, `oget`, `otry`, `shop`, `quote` e `buy` aceitam no fim <origem>:
+//     0 (ou nada) só a mochila; 1 a mochila e depois a Kafra; 2 a Kafra e depois a mochila. Contam e tiram de todas as
+//     páginas: a que está na memória (principal ou a extra carregada) pelo map-server; as outras direto nas tabelas
+//     storage_N. Com lote/Mercado/Auto Store mexendo na Kafra, só a memória conta. `list` traz "kafra":{material:[[página,qtd]]};
+//     `try`/`gtry` devolvem "from":[[página (0 = mochila),qtd]]; `shop` traz "kafra" com todas as páginas.
+//   @forgeui <req> plan <r|g|e> <uid> <alvo> [linha]  -> ok|[[alvo,chance,incremento,material,qtd,zeny,dust,refino mínimo]]
+//     Cada nível até o alvo, para a estimativa do automático (o primeiro com as falhas acumuladas). Grade: só a próxima.
+//   Modo automático (#767), várias tentativas num pedido (até 20); a janela pede o próximo lote. Nunca compra nada.
+//   @forgeui <req> auto <r|g> <uid> <item> <refino> <grade> <origem> <máx.> <alvo> <1º sucesso 0|1> <piso de zeny> <piso de dust>
+//   @forgeui <req> eauto <uid> <item> <linha> <máx.> <nível alvo> <1º sucesso 0|1> <piso de zeny> <piso de dust>
+//     -> ok|{"a":[[alvo,chance,acertou,[[página,qtd]]]],"stop":motivo,"why":texto,"refine","grade" (eauto: "level"),"zeny","dust"}
+//        motivo: goal (chegou), first, batch (lote cheio: peça de novo), max, refine (grade pede refino; why = mínimo),
+//        grade (encantamento pede grade), lack (why = material), zeny/dust (piso), nozeny/nodust, changed, err (why = mensagem).
 //   Só GM nível 99:
 //   @forgeui <req> cfg        -> ok|{"now":{chave:valor},"def":{chave:padrão},"native":{grupo:[zeny de +1 a +20]}}
 //   @forgeui <req> cfgset <chave>=<valor>,...

@@ -18,7 +18,9 @@
 #include <common/utilities.hpp>
 
 #include "../achievement.hpp"
+#include "../autocaca/autoitens.hpp"
 #include "../clif.hpp"
+#include "../inventario/lote.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
 #include "../map.hpp"
@@ -27,6 +29,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "../status.hpp"
+#include "../storage.hpp"
 #include "cards.hpp"
 #include "compendium.hpp"
 #include "bestiary.hpp"
@@ -274,6 +277,247 @@ void count_attempt(const map_session_data* sd, const char* kind, const s_step& s
 		obs_workshop(*sd, "dust", kind, "", 1, -s.dust);
 }
 
+// ------------------------------------------------------------------ materiais: mochila e as páginas da Kafra (#765)
+
+bool is_material(const item& it) {
+	return it.nameid != 0 && it.amount > 0 && it.equip == 0 && it.equipSwitch == 0 && it.expire_time == 0;
+}
+int64 count_material(const map_session_data* sd, t_itemid id) {
+	int64 n = 0;
+	for (const item& it : sd->inventory.u.items_inventory)
+		n += it.nameid == id && is_material(it) ? it.amount : 0;
+	return n;
+}
+void take_material(map_session_data* sd, t_itemid id, int64 rest, e_log_pick_type type) {
+	for (int32 i = 0; i < MAX_INVENTORY && rest > 0; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		if (it.nameid != id || !is_material(it))
+			continue;
+		const int32 take = static_cast<int32>(std::min<int64>(rest, it.amount));
+		pc_delitem(sd, i, take, 0, 0, type);
+		rest -= take;
+	}
+}
+
+/// De onde sai o material: 0 só a mochila (pedido sem o campo), 1 a mochila e depois a Kafra, 2 a Kafra e depois a mochila.
+constexpr int32 SRC_BAG = 0, SRC_BAG_FIRST = 1, SRC_KAFRA_FIRST = 2;
+int32 read_source(std::istringstream& in) {
+	int32 src = SRC_BAG;
+	if (!(in >> src))
+		in.clear();
+	return src == SRC_BAG_FIRST || src == SRC_KAFRA_FIRST ? src : SRC_BAG;
+}
+
+/// Quanto há de cada material: na mochila e por página da Kafra (1 = depósito principal).
+struct s_stock {
+	int64 bag = 0;
+	std::map<int32, int64> pages;
+	int64 kafra() const {
+		int64 n = 0;
+		for (const auto& [page, amount] : pages)
+			n += amount;
+		return n;
+	}
+};
+using t_stock = std::map<t_itemid, s_stock>;
+using t_taken = std::vector<std::pair<int32, int64>>;  ///< [página (0 = mochila), quantidade]
+
+/// Página que está na memória do map-server: a principal sempre; a extra, se é ela que foi carregada por último.
+s_storage* page_memory(map_session_data* sd, int32 page) {
+	if (page == 1)
+		return &sd->storage;
+	if (page > 1 && sd->premiumStorage.stor_id == page - 1 && sd->premiumStorage.max_amount > 0)
+		return &sd->premiumStorage;
+	return nullptr;
+}
+/// A Kafra está sendo mexida por outro módulo (lote, Mercado, Auto Store): as páginas fora da memória podem estar a caminho.
+bool kafra_busy(const map_session_data* sd) {
+	return inventario::lote_ocupado(sd->status.account_id) || autoitens_waiting(sd->status.account_id);
+}
+std::string id_list(const t_stock& stock) {
+	std::string ids;
+	for (const auto& [id, s] : stock)
+		ids += (ids.empty() ? "" : ",") + std::to_string(id);
+	return ids;
+}
+
+/// Preenche o estoque dos materiais já listados em `stock` (as chaves). Kafra: a página na memória é lida dela;
+/// as outras, das tabelas storage_N numa só consulta (DESEMPENHO: uma ida ao banco por leitura da janela).
+void read_stock(map_session_data* sd, t_stock& stock, bool kafra) {
+	for (auto& [id, s] : stock) {
+		s.bag = count_material(sd, id);
+		s.pages.clear();
+	}
+	if (!kafra || stock.empty())
+		return;
+	std::string sql;
+	for (int32 sid = 0; sid <= UINT8_MAX; ++sid) {
+		const int32 page = sid + 1;
+		if (sid > 0 && !storage_exists(static_cast<uint8>(sid)))
+			continue;
+		if (const s_storage* st = page_memory(sd, page)) {
+			for (int32 k = 0; k < std::min<int32>(st->max_amount ? st->max_amount : MAX_STORAGE, MAX_STORAGE); ++k)
+				if (const item& it = st->u.items_storage[k]; is_material(it))
+					if (auto hit = stock.find(it.nameid); hit != stock.end())
+						hit->second.pages[page] += it.amount;
+			continue;
+		}
+		if (kafra_busy(sd))
+			continue;
+		const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(sid));
+		if (table)
+			sql += std::string(sql.empty() ? "" : " UNION ALL ") + "SELECT " + std::to_string(page) + ", `nameid`, SUM(`amount`) FROM `" + table->table + "` WHERE `account_id` = "
+				+ std::to_string(sd->status.account_id) + " AND `nameid` IN (" + id_list(stock) + ") AND `equip` = 0 AND `expire_time` = 0 GROUP BY `nameid`";
+	}
+	if (sql.empty())
+		return;
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, sql.c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		return;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[3] = {};
+		for (int32 c = 0; c < 3; ++c)
+			Sql_GetData(mmysql_handle, c, &d[c], nullptr);
+		if (d[0] && d[1] && d[2])
+			if (auto hit = stock.find(static_cast<t_itemid>(std::strtoul(d[1], nullptr, 10))); hit != stock.end())
+				hit->second.pages[std::atoi(d[0])] += std::strtoll(d[2], nullptr, 10);
+	}
+	Sql_FreeResult(mmysql_handle);
+}
+int64 have_material(map_session_data* sd, t_itemid id, int32 src) {
+	t_stock stock = { { id, {} } };
+	read_stock(sd, stock, src != SRC_BAG);
+	return stock[id].bag + stock[id].kafra();
+}
+std::string stock_json(const t_stock& stock) {
+	std::string out;
+	for (const auto& [id, s] : stock) {
+		std::string pages;
+		for (const auto& [page, n] : s.pages)
+			if (n > 0)
+				pages += (pages.empty() ? "[" : ",[") + std::to_string(page) + "," + std::to_string(n) + "]";
+		out += (out.empty() ? "\"" : ",\"") + std::to_string(id) + "\":[" + pages + "]";
+	}
+	return "{" + out + "}";
+}
+
+/// Tira `rest` de uma página. Na memória: como a Kafra faria (fica suja e é gravada no próximo save). Fora dela:
+/// direto na tabela, linha a linha, conferindo a quantidade lida (a página não está com ninguém: kafra_busy).
+int64 take_page(map_session_data* sd, int32 page, t_itemid id, int64 rest, e_log_pick_type type) {
+	int64 taken = 0;
+	if (s_storage* st = page_memory(sd, page)) {
+		for (int32 k = 0; k < MAX_STORAGE && rest > 0; ++k) {
+			const item it = st->u.items_storage[k];
+			if (it.nameid != id || !is_material(it))
+				continue;
+			const int32 take = static_cast<int32>(std::min<int64>(rest, it.amount));
+			if (storage_delitem(sd, st, k, take) != 0)
+				continue;
+			log_pick_pc(sd, type, -take, &it);
+			rest -= take;
+			taken += take;
+		}
+		return taken;
+	}
+	const std::shared_ptr<s_storage_table> table = page > 1 ? rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1)) : nullptr;
+	if (!table || kafra_busy(sd))
+		return 0;
+	const std::string aid = std::to_string(sd->status.account_id);
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT `id`, `amount`, `identify`, `refine`, `attribute`, `card0`, `card1`, `card2`, `card3`, `bound`, `unique_id` FROM `"
+			+ std::string(table->table) + "` WHERE `account_id` = " + aid + " AND `nameid` = " + std::to_string(id)
+			+ " AND `equip` = 0 AND `expire_time` = 0 ORDER BY `amount`").c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		return 0;
+	}
+	std::vector<std::pair<uint64, item>> rows;
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[11] = {};
+		for (int32 c = 0; c < 11; ++c)
+			Sql_GetData(mmysql_handle, c, &d[c], nullptr);
+		item it = {};
+		it.nameid = id;
+		it.amount = static_cast<int16>(d[1] ? std::atoi(d[1]) : 0);
+		it.identify = static_cast<uint8>(d[2] ? std::atoi(d[2]) : 1);
+		it.refine = static_cast<char>(d[3] ? std::atoi(d[3]) : 0);
+		it.attribute = static_cast<char>(d[4] ? std::atoi(d[4]) : 0);
+		for (int32 c = 0; c < MAX_SLOTS; ++c)
+			it.card[c] = static_cast<t_itemid>(d[5 + c] ? std::strtoul(d[5 + c], nullptr, 10) : 0);
+		it.bound = static_cast<char>(d[9] ? std::atoi(d[9]) : 0);
+		it.unique_id = d[10] ? std::strtoull(d[10], nullptr, 10) : 0;
+		rows.emplace_back(d[0] ? std::strtoull(d[0], nullptr, 10) : 0, it);
+	}
+	Sql_FreeResult(mmysql_handle);
+	for (auto& [row, it] : rows) {
+		if (rest <= 0)
+			break;
+		const int32 take = static_cast<int32>(std::min<int64>(rest, it.amount));
+		const std::string where = " WHERE `id` = " + std::to_string(row) + " AND `account_id` = " + aid + " AND `amount` = " + std::to_string(it.amount);
+		const std::string q = take == it.amount ? "DELETE FROM `" + std::string(table->table) + "`" + where
+			: "UPDATE `" + std::string(table->table) + "` SET `amount` = `amount` - " + std::to_string(take) + where;
+		if (SQL_ERROR == Sql_QueryStr(mmysql_handle, q.c_str())) {
+			Sql_ShowDebug(mmysql_handle);
+			break;
+		}
+		if (Sql_NumRowsAffected(mmysql_handle) != 1)
+			continue;  // mudou entre a leitura e a escrita: pula a linha
+		it.amount = static_cast<int16>(take);
+		log_pick_pc(sd, type, -take, &it);
+		rest -= take;
+		taken += take;
+	}
+	return taken;
+}
+
+/// Tira `n` do material na ordem pedida. Confere antes: faltando, nada é tirado e devolve false.
+bool take_stock(map_session_data* sd, t_itemid id, int64 n, int32 src, e_log_pick_type type, t_taken& from) {
+	if (n <= 0)
+		return true;
+	t_stock stock = { { id, {} } };
+	read_stock(sd, stock, src != SRC_BAG);
+	const s_stock& s = stock[id];
+	if (s.bag + s.kafra() < n)
+		return false;
+	int64 rest = n;
+	auto bag = [&]() {
+		const int64 take = std::min(rest, s.bag);
+		if (take <= 0)
+			return;
+		take_material(sd, id, take, type);
+		from.emplace_back(0, take);
+		rest -= take;
+	};
+	auto kafra = [&]() {
+		for (const auto& [page, amount] : s.pages) {
+			if (rest <= 0)
+				break;
+			if (amount <= 0)
+				continue;
+			const int64 take = take_page(sd, page, id, std::min(rest, amount), type);
+			if (take > 0)
+				from.emplace_back(page, take);
+			rest -= take;
+		}
+	};
+	if (src == SRC_KAFRA_FIRST) {
+		kafra();
+		bag();
+	} else {
+		bag();
+		if (src != SRC_BAG)
+			kafra();
+	}
+	if (rest > 0)
+		ShowWarning("Midgard: Forja tirou %lld de %lld do item %u (CID %u); o resto mudou de lugar.\n", static_cast<long long>(n - rest), static_cast<long long>(n), id, sd->status.char_id);
+	return rest <= 0;
+}
+std::string taken_json(const t_taken& from) {
+	std::string out;
+	for (const auto& [page, n] : from)
+		out += (out.empty() ? "[" : ",[") + std::to_string(page) + "," + std::to_string(n) + "]";
+	return "[" + out + "]";
+}
+
 /// A próxima etapa do item. false = a Forja não refina este item.
 bool next_step(item& it, const item_data* id, s_step& s) {
 	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0
@@ -330,7 +574,7 @@ bool next_grade(item& it, const item_data* id, s_step& s, int32& min_refine) {
 	return true;
 }
 
-std::string list(map_session_data* sd) {
+std::string list(map_session_data* sd, int32 src) {
 	std::vector<uint64> uids;
 	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
 		const item_data* id = sd->inventory_data[i];
@@ -363,20 +607,19 @@ std::string list(map_session_data* sd) {
 			grades += "," + std::to_string(min_refine) + "," + std::to_string(kind_of(id)) + "," + std::to_string(tier_of(id)) + "]";
 		}
 	}
-	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
-		const auto o = ores.find(sd->inventory.u.items_inventory[i].nameid);
-		if (o != ores.end())
-			o->second += sd->inventory.u.items_inventory[i].amount;
-	}
+	t_stock stock;
 	for (const auto& [id, n] : ores)
-		ore += (ore.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(n);
+		stock[id] = {};
+	read_stock(sd, stock, src != SRC_BAG);   // Kafra (#765): só com a janela pedindo
+	for (const auto& [id, s] : stock)
+		ore += (ore.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(s.bag);
 	std::string bonuses;
 	for (int32 k = 1; k < KIND_MAX; ++k)
 		bonuses += (k > 1 ? "," : "") + bonus_json(k);
-	return "ok|{\"bonus\":[" + bonuses + "],\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"gear\":[" + gear + "],\"grades\":[" + grades + "],\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1}" : "0}");
+	return "ok|{\"bonus\":[" + bonuses + "],\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"ore\":{" + ore + "},\"kafra\":" + stock_json(stock) + ",\"gear\":[" + gear + "],\"grades\":[" + grades + "],\"admin\":" + (pc_get_group_level(sd) >= ADMIN ? "1}" : "0}");
 }
 
-std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
+std::string attempt(map_session_data* sd, std::istringstream& in, bool grade, t_taken* taken = nullptr) {
 	static const char* const CHANGED = "err|O item mudou ou não pode ser tirado do corpo agora. Nada foi gasto.";
 	uint64 uid = 0;
 	t_itemid nameid = 0;
@@ -387,6 +630,7 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 	if (grade)
 		in >> old_grade;
 	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
+	const int32 src = in.fail() ? SRC_BAG : read_source(in);
 	s_step s;
 	if (i < 0 || !load_counts(counts, { uid }))
 		return CHANGED;
@@ -397,16 +641,21 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 	const int64 balance = pc_readaccountreg(sd, dust_reg());
 	if (it.refine < min_refine)
 		return "err|Esta grade exige refino +" + std::to_string(min_refine) + ". Nada foi gasto.";
-	const int16 ore = s.ores > 0 ? pc_search_inventory(sd, s.ore) : -1;
-	if (s.ores > 0 && (ore < 0 || sd->inventory.u.items_inventory[ore].amount < s.ores))
+	if (s.ores > 0 && have_material(sd, s.ore, src) < s.ores)
 		return grade ? "err|Falta a joia. Nada foi gasto." : "err|Falta o minério. Nada foi gasto.";
 	if (balance < s.dust)
 		return "err|Essence Dust insuficiente. Nada foi gasto.";
 	const zeny_source_scope source(grade ? "forge:grade" : "forge:refine");
 	if (static_cast<int64>(sd->status.zeny) < s.zeny || (s.zeny > 0 && pc_payzeny(sd, s.zeny, LOG_TYPE_CONSUME) != 0))
 		return "err|Zeny insuficiente. Nada foi gasto.";
-	if (s.ores > 0)
-		pc_delitem(sd, ore, s.ores, 0, 0, LOG_TYPE_CONSUME);
+	t_taken from;
+	if (s.ores > 0 && !take_stock(sd, s.ore, s.ores, src, LOG_TYPE_CONSUME, from)) {
+		if (s.zeny > 0)
+			pc_getzeny(sd, s.zeny, LOG_TYPE_CONSUME);  // devolve: o material mudou de lugar no meio
+		return grade ? "err|Falta a joia. Nada foi gasto." : "err|Falta o minério. Nada foi gasto.";
+	}
+	if (taken)
+		*taken = from;
 	if (s.dust > 0)
 		pc_setaccountreg(sd, dust_reg(), balance - s.dust);
 
@@ -447,31 +696,12 @@ std::string attempt(map_session_data* sd, std::istringstream& in, bool grade) {
 	fill_actor(e, sd);
 	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"tier\":" + std::to_string(s.tier) + ",\"refine\":" + std::to_string(refine) + ",\"target\":" + std::to_string(s.target) + ",\"chance\":" + std::to_string(s.chance)
 		+ ",\"failures\":" + std::to_string(s.failures) + ",\"hit\":" + (hit ? "1" : "0") + ",\"ore\":" + std::to_string(s.ore) + ",\"ores\":" + std::to_string(s.ores) + ",\"zeny\":" + std::to_string(s.zeny)
-		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + "}";
+		+ ",\"dust\":" + std::to_string(s.dust) + ",\"dust_after\":" + std::to_string(balance - s.dust) + ",\"from\":" + taken_json(from) + "}";
 	const s_count& n = counts[uid];
 	e.after_sql = count_sql(counts, uid);
 	value_save(sd, std::move(e));
-	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + ",\"grade\":" + std::to_string(it.enchantgrade) + "}";
-}
-
-bool is_material(const item& it) {
-	return it.nameid != 0 && it.amount > 0 && it.equip == 0 && it.equipSwitch == 0 && it.expire_time == 0;
-}
-int64 count_material(const map_session_data* sd, t_itemid id) {
-	int64 n = 0;
-	for (const item& it : sd->inventory.u.items_inventory)
-		n += it.nameid == id && is_material(it) ? it.amount : 0;
-	return n;
-}
-void take_material(map_session_data* sd, t_itemid id, int64 rest, e_log_pick_type type) {
-	for (int32 i = 0; i < MAX_INVENTORY && rest > 0; ++i) {
-		const item& it = sd->inventory.u.items_inventory[i];
-		if (it.nameid != id || !is_material(it))
-			continue;
-		const int32 take = static_cast<int32>(std::min<int64>(rest, it.amount));
-		pc_delitem(sd, i, take, 0, 0, type);
-		rest -= take;
-	}
+	return "ok|{\"hit\":" + std::string(hit ? "1" : "0") + ",\"refine\":" + std::to_string(it.refine) + ",\"failures\":" + std::to_string(n.failures) + ",\"grade\":" + std::to_string(it.enchantgrade)
+		+ ",\"from\":" + taken_json(from) + "}";
 }
 
 // ------------------------------------------------------------------ encantamentos oficiais (DEC-18), regras do item_enchant.yml
@@ -624,6 +854,7 @@ std::string official_get(map_session_data* sd, std::istringstream& in) {
 	uint64 uid = 0;
 	in >> uid;
 	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
+	const int32 src = in.fail() ? SRC_BAG : read_source(in);
 	if (i < 0 || !official_ok(sd->inventory.u.items_inventory[i], sd->inventory_data[i]))
 		return "err|O item mudou.";
 	const item& it = sd->inventory.u.items_inventory[i];
@@ -668,9 +899,13 @@ std::string official_get(map_session_data* sd, std::istringstream& in) {
 			+ ",\"ok\":" + (need.empty() ? "1" : "0") + ",\"order\":[" + order + "],\"spot\":" + std::to_string(room ? spot : -1) + ",\"n\":" + std::to_string(ordinal) + ",\"seal\":" + std::to_string(room ? seal_to : -1)
 			+ ",\"last\":" + std::to_string(last_spot(*g, it, id)) + ",\"pick\":[" + pick + "],\"roll\":" + roll + ",\"pool\":[" + pool + "],\"up\":[" + up + "]}";
 	}
-	std::string stock;
+	t_stock all;
 	for (const auto& [m, n] : have)
-		stock += (stock.empty() ? "\"" : ",\"") + std::to_string(m) + "\":" + std::to_string(count_material(sd, m));
+		all[m] = {};
+	read_stock(sd, all, src != SRC_BAG);
+	std::string stock;
+	for (const auto& [m, n] : all)
+		stock += (stock.empty() ? "\"" : ",\"") + std::to_string(m) + "\":" + std::to_string(n.bag + n.kafra());
 	return "ok|{\"groups\":[" + groups + "],\"have\":{" + stock + "},\"remove\":" + std::to_string(cfg("oremove", 1)) + "}";
 }
 
@@ -687,6 +922,7 @@ std::string official(map_session_data* sd, std::istringstream& in, bool remove) 
 		in >> op >> arg >> pay >> dust;
 	in >> zeny;
 	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
+	const int32 src = in.fail() || remove ? SRC_BAG : read_source(in);
 	const std::shared_ptr<s_item_enchant> g = item_enchant_db.find(group);
 	if (i < 0 || g == nullptr || !official_ok(sd->inventory.u.items_inventory[i], sd->inventory_data[i]))
 		return CHANGED;
@@ -716,7 +952,7 @@ std::string official(map_session_data* sd, std::istringstream& in, bool remove) 
 		return "err|Essence Dust insuficiente. Nada foi gasto.";
 	if (!remove && !with_dust)
 		for (const auto& [m, n] : *o.materials)
-			if (count_material(sd, m) < n)
+			if (have_material(sd, m, src) < n)
 				return "err|Faltam materiais. Nada foi gasto.";
 	const zeny_source_scope source("forge:official");
 	if (static_cast<int64>(sd->status.zeny) < price || (price > 0 && pc_payzeny(sd, static_cast<int32>(price), LOG_TYPE_ENCHANT) != 0))
@@ -727,7 +963,8 @@ std::string official(map_session_data* sd, std::istringstream& in, bool remove) 
 	}
 	if (!remove && !with_dust)
 		for (const auto& [m, n] : *o.materials) {
-			take_material(sd, m, n, LOG_TYPE_ENCHANT);
+			t_taken from;
+			take_stock(sd, m, n, src, LOG_TYPE_ENCHANT, from);
 			obs_workshop(*sd, "material", "official", std::to_string(m), 1, -static_cast<int64>(n));
 		}
 	if (!remove) {
@@ -759,7 +996,10 @@ std::string official(map_session_data* sd, std::istringstream& in, bool remove) 
 	e.payload = "{\"uid\":\"" + std::to_string(uid) + "\",\"id\":" + std::to_string(nameid) + ",\"group\":" + std::to_string(group) + ",\"op\":\"" + std::string(1, op) + "\",\"before\":\"" + cards + "\",\"spot\":"
 		+ std::to_string(o.spot) + ",\"after\":" + std::to_string(o.result) + ",\"zeny\":" + std::to_string(price) + ",\"dust\":" + std::to_string(spent) + ",\"dust_after\":" + std::to_string(balance - spent) + "}";
 	value_save(sd, std::move(e));
-	return "ok|{\"got\":" + std::to_string(o.result) + "}";
+	std::string after;   // as cartas depois da operação: o sorteio automático (#767) segue sem reler a peça
+	for (int32 k = 0; k < MAX_SLOTS; ++k)
+		after += (k ? "." : "") + std::to_string(it.card[k]);
+	return "ok|{\"got\":" + std::to_string(o.result) + ",\"cards\":\"" + after + "\"}";
 }
 
 /// Linha e nível de um encantamento nosso nesta peça; linha -1 = carta, Selo ou pedra de outra origem.
@@ -948,6 +1188,232 @@ std::string enchant(map_session_data* sd, std::istringstream& in, bool remove) {
 	return std::string("ok|{\"hit\":") + (hit ? "1}" : "0}");
 }
 
+// ------------------------------------------------------------------ modo automático (#767): várias tentativas num pedido
+// Cada tentativa é o mesmo pedido da manual (attempt/enchant), montado aqui com os números de agora: as conferências,
+// o log, o Observatório e o efeito no personagem são os mesmos. Nunca compra nada; para no que a janela pediu.
+
+constexpr int32 AUTO_BATCH = 20;  ///< tentativas por pedido; a janela pede o próximo lote enquanto não houver parada
+
+std::string json_esc(const std::string& in) {
+	std::string out;
+	for (const char c : in)
+		out += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
+	return out;
+}
+std::string auto_reply(const std::string& tries, const std::string& stop, const std::string& why, const std::string& tail) {
+	return "ok|{\"a\":[" + tries + "],\"stop\":\"" + stop + "\",\"why\":\"" + json_esc(why) + "\"" + tail + "}";
+}
+/// Para antes de cobrar? Pisos de zeny e de Dust vêm da janela (teto de gasto e reserva já somados).
+std::string auto_floor(map_session_data* sd, int64 zeny, int64 dust, int64 zfloor, int64 dfloor) {
+	if (static_cast<int64>(sd->status.zeny) - zeny < zfloor)
+		return static_cast<int64>(sd->status.zeny) < zeny ? "nozeny" : "zeny";
+	const int64 balance = pc_readaccountreg(sd, dust_reg());
+	if (balance - dust < dfloor)
+		return balance < dust ? "nodust" : "dust";
+	return "";
+}
+
+/// plan <r|g|e> <uid> <alvo> [linha]: cada nível até o alvo, para a estimativa da janela (só leitura).
+/// O primeiro já vem com as falhas acumuladas; os seguintes, do zero.
+std::string plan(map_session_data* sd, std::istringstream& in) {
+	char mode = 'x';
+	uint64 uid = 0;
+	int32 goal = 0, line = -1;
+	in >> mode >> uid >> goal;
+	if (mode == 'e')
+		in >> line;
+	const int32 i = in.fail() ? -1 : item_index_by_uid(sd, uid);
+	if (i < 0 || (mode != 'r' && mode != 'g' && (mode != 'e' || line < 0 || line >= LINES)))
+		return "err|O item mudou.";
+	item copy = sd->inventory.u.items_inventory[i];
+	const item_data* id = sd->inventory_data[i];
+	std::string out;
+	auto add = [&out](const s_step& s, int32 min_refine) {
+		out += (out.empty() ? "[" : ",[") + std::to_string(s.target) + "," + std::to_string(s.chance) + "," + std::to_string(s.inc) + "," + std::to_string(s.ore) + ","
+			+ std::to_string(s.ores) + "," + std::to_string(s.zeny) + "," + std::to_string(s.dust) + "," + std::to_string(min_refine) + "]";
+	};
+	if (mode == 'e') {
+		const int32 piece = enchantable(copy, id);
+		if (piece == KIND_NONE || !load_counts(g_enchant[line], { uid }))
+			return "err|O item mudou.";
+		int32 level = 0;
+		for (int32 k = first_spot(*id); k < MAX_SLOTS; ++k)
+			if (const auto [l, n] = line_of(piece, copy.card[k]); l == line)
+				level = n;
+		for (int32 t = level + 1; t <= std::min(goal, MAX_ENCHANT); ++t)
+			add(enchant_step(copy, *id, line, t), 0);
+		return "ok|[" + out + "]";
+	}
+	const bool g = mode == 'g';
+	if (!load_counts(g ? g_grade : g_refine, { uid }))
+		return "err|Não consegui ler os contadores; veja o log do servidor.";
+	for (int32 n = 0; n < MAX_REFINE + MAX_ENCHANTGRADE; ++n) {
+		s_step s;
+		int32 min_refine = 0;
+		if (!(g ? next_grade(copy, id, s, min_refine) : next_step(copy, id, s)) || s.target > goal)
+			break;
+		add(s, min_refine);
+		if (g)
+			break;   // uma grade por vez: a seguinte pede refinar de novo
+		copy.refine = static_cast<char>(s.target);   // o contador guarda o nível da falha: os seguintes vêm sem falhas
+	}
+	return "ok|[" + out + "]";
+}
+
+/// auto <r|g> <uid> <item> <refino> <grade> <origem> <máx.> <alvo> <1º sucesso 0|1> <piso de zeny> <piso de dust>
+std::string auto_refine(map_session_data* sd, std::istringstream& in) {
+	char mode = 'x';
+	uint64 uid = 0;
+	t_itemid nameid = 0;
+	int32 refine = -1, grade = -1, src = SRC_BAG, max = 0, goal = 0, first = 0;
+	int64 zfloor = 0, dfloor = 0;
+	in >> mode >> uid >> nameid >> refine >> grade >> src >> max >> goal >> first >> zfloor >> dfloor;
+	if (in.fail() || (mode != 'r' && mode != 'g') || max < 1)
+		return "err|Pedido inválido.";
+	const bool g = mode == 'g';
+	src = src == SRC_BAG_FIRST || src == SRC_KAFRA_FIRST ? src : SRC_BAG;
+	max = std::min(max, AUTO_BATCH);
+	if (!load_counts(g ? g_grade : g_refine, { uid }))
+		return "err|Não consegui ler os contadores; veja o log do servidor.";
+	if (const int32 i = item_index_by_uid(sd, uid); i < 0 || sd->inventory.u.items_inventory[i].nameid != nameid || sd->inventory.u.items_inventory[i].refine != refine
+			|| (g && sd->inventory.u.items_inventory[i].enchantgrade != grade))   // grade só confere na grade; no refino a janela pode não saber
+		return "err|O item mudou. Nada foi gasto.";
+	std::string tries, stop, why;
+	int32 done = 0;
+	for (;;) {
+		const int32 i = item_index_by_uid(sd, uid);
+		if (i < 0 || sd->inventory.u.items_inventory[i].nameid != nameid) {
+			stop = "changed";
+			break;
+		}
+		item& it = sd->inventory.u.items_inventory[i];
+		s_step s;
+		int32 min_refine = 0;
+		if (!(g ? next_grade(it, sd->inventory_data[i], s, min_refine) : next_step(it, sd->inventory_data[i], s))) {
+			stop = "max";
+			break;
+		}
+		if (s.target > goal) {
+			stop = "goal";
+			break;
+		}
+		if (it.refine < min_refine) {   // grade: subir zera o refino; a próxima pede refinar de novo
+			stop = "refine";
+			why = std::to_string(min_refine);
+			break;
+		}
+		if (done >= max) {
+			stop = "batch";
+			break;
+		}
+		if (stop = auto_floor(sd, s.zeny, s.dust, zfloor, dfloor); !stop.empty())
+			break;
+		if (s.ores > 0 && have_material(sd, s.ore, src) < s.ores) {
+			stop = "lack";
+			why = std::to_string(s.ore);
+			break;
+		}
+		std::ostringstream line;
+		line << uid << ' ' << nameid << ' ' << static_cast<int32>(it.refine) << ' ' << s.failures << ' ' << s.chance << ' ' << s.dust << ' ' << s.zeny << ' ' << s.ores;
+		if (g)
+			line << ' ' << static_cast<int32>(it.enchantgrade);
+		line << ' ' << src;
+		std::istringstream one(line.str());
+		t_taken from;
+		const std::string r = attempt(sd, one, g, &from);
+		if (r.rfind("ok|", 0) != 0) {
+			stop = "err";
+			why = r.substr(r.find('|') + 1);
+			break;
+		}
+		const bool hit = r.find("\"hit\":1") != std::string::npos;
+		tries += (tries.empty() ? "[" : ",[") + std::to_string(s.target) + "," + std::to_string(s.chance) + "," + (hit ? "1" : "0") + "," + taken_json(from) + "]";
+		++done;
+		if (hit && first) {
+			stop = "first";
+			break;
+		}
+	}
+	const int32 i = item_index_by_uid(sd, uid);
+	const item* it = i >= 0 ? &sd->inventory.u.items_inventory[i] : nullptr;
+	return auto_reply(tries, stop, why, ",\"refine\":" + std::to_string(it ? it->refine : -1) + ",\"grade\":" + std::to_string(it ? it->enchantgrade : -1)
+		+ ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())));
+}
+
+/// eauto <uid> <item> <linha> <máx.> <nível alvo> <1º sucesso 0|1> <piso de zeny> <piso de dust>
+/// Sobe uma linha de encantamento da Forja; sem a linha na peça, a primeira tentativa a põe numa posição livre.
+std::string auto_enchant(map_session_data* sd, std::istringstream& in) {
+	uint64 uid = 0;
+	t_itemid nameid = 0;
+	int32 line = -1, max = 0, goal = 0, first = 0;
+	int64 zfloor = 0, dfloor = 0;
+	in >> uid >> nameid >> line >> max >> goal >> first >> zfloor >> dfloor;
+	if (in.fail() || line < 0 || line >= LINES || max < 1)
+		return "err|Pedido inválido.";
+	max = std::min(max, AUTO_BATCH);
+	if (!load_counts(g_enchant[line], { uid }))
+		return "err|Não consegui ler os contadores; veja o log do servidor.";
+	std::string tries, stop, why;
+	int32 done = 0, level = 0;
+	for (;;) {
+		const int32 i = item_index_by_uid(sd, uid);
+		const int32 piece = i >= 0 ? enchantable(sd->inventory.u.items_inventory[i], sd->inventory_data[i]) : KIND_NONE;
+		if (piece == KIND_NONE || sd->inventory.u.items_inventory[i].nameid != nameid || !(ENCHANTS[line].kinds & 1 << piece)) {
+			stop = "changed";
+			break;
+		}
+		const item& it = sd->inventory.u.items_inventory[i];
+		const item_data& id = *sd->inventory_data[i];
+		int32 spot = -1;
+		level = 0;
+		std::string cards;
+		for (int32 k = 0; k < MAX_SLOTS; ++k)
+			cards += (k ? "." : "") + std::to_string(it.card[k]);
+		for (int32 k = first_spot(id); k < MAX_SLOTS; ++k)
+			if (const auto [l, n] = line_of(piece, it.card[k]); l == line) {
+				spot = k;
+				level = n;
+			}
+		if (level >= goal) {
+			stop = "goal";
+			break;
+		}
+		if (level >= MAX_ENCHANT) {
+			stop = "max";
+			break;
+		}
+		if (level + 1 > it.enchantgrade) {
+			stop = "grade";
+			break;
+		}
+		if (done >= max) {
+			stop = "batch";
+			break;
+		}
+		const s_step s = enchant_step(it, id, line, level + 1);
+		if (stop = auto_floor(sd, s.zeny, s.dust, zfloor, dfloor); !stop.empty())
+			break;
+		std::ostringstream req;
+		req << uid << ' ' << nameid << ' ' << cards << ' ' << spot << ' ' << line << ' ' << level + 1 << ' ' << s.failures << ' ' << s.chance << ' ' << s.dust << ' ' << s.zeny;
+		std::istringstream one(req.str());
+		const std::string r = enchant(sd, one, false);
+		if (r.rfind("ok|", 0) != 0) {
+			stop = "err";
+			why = r.substr(r.find('|') + 1);
+			break;
+		}
+		const bool hit = r.find("\"hit\":1") != std::string::npos;
+		tries += (tries.empty() ? "[" : ",[") + std::to_string(level + 1) + "," + std::to_string(s.chance) + "," + (hit ? "1" : "0") + ",[]]";
+		++done;
+		if (hit && first) {
+			stop = "first";
+			level++;
+			break;
+		}
+	}
+	return auto_reply(tries, stop, why, ",\"level\":" + std::to_string(level) + ",\"zeny\":" + std::to_string(sd->status.zeny) + ",\"dust\":" + std::to_string(pc_readaccountreg(sd, dust_reg())));
+}
+
 /// Compras e trocas da aba Materiais, pelos preços dos NPCs: npc/re/merchants/refine.txt, barters/{refine,enchantgrade}.yml,
 /// joalherias e mod eden-rework-2021. A ordem é a da janela; a primeira receita do item é a usada na compra em cadeia.
 struct s_recipe {
@@ -1003,7 +1469,7 @@ void quote(s_quote& q, const s_recipe& r, int64 n, bool chain) {
 }
 
 /// Motivo para não comprar; vazio = pode.
-std::string refusal(map_session_data* sd, const s_recipe& r, int32 n, const s_quote& q) {
+std::string refusal(map_session_data* sd, const s_recipe& r, int32 n, const s_quote& q, const std::map<t_itemid, int64>& bag) {
 	const std::shared_ptr<item_data> id = item_db.find(r.item);
 	if (id == nullptr)
 		return "Item desconhecido.";
@@ -1012,9 +1478,9 @@ std::string refusal(map_session_data* sd, const s_recipe& r, int32 n, const s_qu
 	if (q.zeny > static_cast<int64>(sd->status.zeny))
 		return "Zeny insuficiente.";
 	int64 weight = static_cast<int64>(sd->weight) + static_cast<int64>(id->weight) * n;
-	for (const auto& [need, amount] : q.use)
+	for (const auto& [need, amount] : q.use)   // só o que sai da mochila alivia o peso; o da Kafra não estava nela
 		if (const std::shared_ptr<item_data> data = item_db.find(need); data != nullptr)
-			weight -= amount * data->weight;
+			weight -= std::min(amount, bag.count(need) ? bag.at(need) : 0) * data->weight;
 	if (weight > sd->max_weight)
 		return "Peso demais para carregar.";
 	const char add = pc_checkadditem(sd, r.item, n);
@@ -1026,19 +1492,28 @@ std::string refusal(map_session_data* sd, const s_recipe& r, int32 n, const s_qu
 /// list: receitas e estoque. quote e buy: <receita> <quantidade> <cadeia>; buy repete zeny e estoque do item, e recusa se mudaram.
 std::string shop(map_session_data* sd, std::istringstream& in, const std::string& verb) {
 	std::map<t_itemid, int64> have, kafra;
+	t_stock stock;
 	for (const s_recipe& r : RECIPES) {
-		have[r.item] = 0;
+		stock[r.item] = {};
 		for (const auto& need : r.need)
 			if (need.id != 0)
-				have[need.id] = 0;
+				stock[need.id] = {};
 	}
-	kafra = have;
-	for (const item& it : sd->inventory.u.items_inventory)
-		if (is_material(it) && have.count(it.nameid))
-			have[it.nameid] += it.amount;
-	for (const item& it : sd->storage.u.items_storage)  // só a página 1, que fica na memória
-		if (is_material(it) && kafra.count(it.nameid))
-			kafra[it.nameid] += it.amount;
+	size_t way = 0;
+	int32 n = 0, chain = 0, src = SRC_BAG;
+	int64 zeny = -1, current = -1;
+	if (verb != "shop") {
+		in >> way >> n >> chain;
+		if (verb == "buy")
+			in >> zeny >> current;
+	}
+	if (!in.fail())
+		src = read_source(in);   // Kafra (#765): todas as páginas entram na conta e na troca
+	read_stock(sd, stock, src != SRC_BAG);
+	for (const auto& [id, s] : stock) {
+		have[id] = s.bag;
+		kafra[id] = s.kafra();
+	}
 	auto pairs = [](const std::map<t_itemid, int64>& list) {
 		std::string out;
 		for (const auto& [id, n] : list)
@@ -1056,34 +1531,32 @@ std::string shop(map_session_data* sd, std::istringstream& in, const std::string
 		}
 		return "ok|{\"ways\":[" + ways + "],\"have\":" + pairs(have) + ",\"kafra\":" + pairs(kafra) + ",\"zeny\":" + std::to_string(sd->status.zeny) + "}";
 	}
-	size_t way = 0;
-	int32 n = 0, chain = 0;
-	in >> way >> n >> chain;
 	if (in.fail() || way >= std::size(RECIPES) || n < 1 || n > MAX_BUY)
 		return "err|Quantidade inválida.";
 	const s_recipe& r = RECIPES[way];
 	auto price = [&](int32 amount) {
 		s_quote q;
 		q.have = have;
+		if (src != SRC_BAG)
+			for (const auto& [id, k] : kafra)
+				q.have[id] += k;
 		quote(q, r, amount, chain != 0);
 		return q;
 	};
 	const s_quote q = price(n);
-	const std::string why = refusal(sd, r, n, q);
+	const std::string why = refusal(sd, r, n, q, have);
 	if (verb == "quote") {
 		int32 low = 0, high = MAX_BUY;  // maior quantidade possível
 		while (low < high) {
 			const int32 mid = (low + high + 1) / 2;
-			if (refusal(sd, r, mid, price(mid)).empty())
+			if (refusal(sd, r, mid, price(mid), have).empty())
 				low = mid;
 			else
 				high = mid - 1;
 		}
 		return "ok|{\"zeny\":" + std::to_string(q.zeny) + ",\"use\":" + pairs(q.use) + ",\"lack\":" + pairs(q.lack) + ",\"max\":" + std::to_string(low) + ",\"ok\":" + (why.empty() ? "1" : "0") + "}";
 	}
-	int64 zeny = -1, stock = -1;
-	in >> zeny >> stock;
-	if (in.fail() || zeny != q.zeny || stock != have[r.item])
+	if (zeny != q.zeny || current != have[r.item])
 		return "err|O preço ou a mochila mudou. Nada foi gasto.";
 	if (!why.empty())
 		return "err|" + why + " Nada foi gasto.";
@@ -1092,7 +1565,8 @@ std::string shop(map_session_data* sd, std::istringstream& in, const std::string
 		return "err|Zeny insuficiente. Nada foi gasto.";
 	for (const auto& [id, amount] : q.use) {
 		obs_workshop(*sd, "material", "buy", std::to_string(id), 1, -amount);
-		take_material(sd, id, amount, LOG_TYPE_BARTER);
+		t_taken from;
+		take_stock(sd, id, amount, src, LOG_TYPE_BARTER, from);
 	}
 	item made = {};
 	made.nameid = r.item;
@@ -1284,7 +1758,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
 		out = "err|Personagem ainda carregando.";
 	else if (verb == "list")
-		out = list(sd);
+		out = list(sd, read_source(in));
 	else if (verb == "bonus") {
 		t_itemid id = 0;
 		in >> id;
@@ -1293,6 +1767,8 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "ok|{\"kind\":" + std::to_string(kind) + ",\"values\":" + (kind != KIND_NONE ? bonus_json(kind) : "[]") + "}";
 	} else if (verb == "src")
 		out = sources(sd, in);
+	else if (verb == "plan")
+		out = plan(sd, in);
 	else if (verb == "elist")
 		out = enchant_list(sd);
 	else if (verb == "oget")
@@ -1317,7 +1793,7 @@ int32 forge_ui(const int32 fd, map_session_data* sd, const char* message) {
 			return 0;
 		}
 	} else if (out.empty())
-		out = verb == "buy" ? shop(sd, in, verb) : verb == "otry" || verb == "orem" ? official(sd, in, verb == "orem") : verb == "etry" || verb == "erem" ? enchant(sd, in, verb == "erem") : verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
+		out = verb == "auto" ? auto_refine(sd, in) : verb == "eauto" ? auto_enchant(sd, in) : verb == "buy" ? shop(sd, in, verb) : verb == "otry" || verb == "orem" ? official(sd, in, verb == "orem") : verb == "etry" || verb == "erem" ? enchant(sd, in, verb == "erem") : verb == "try" || verb == "gtry" ? attempt(sd, in, verb == "gtry") : "err|Pedido desconhecido.";
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }
