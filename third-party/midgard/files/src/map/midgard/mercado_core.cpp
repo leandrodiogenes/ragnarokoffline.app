@@ -21,6 +21,7 @@ const Campo CAMPOS[] = {
 	{"rate_item", &Params::rate_item, true}, {"rate_equip", &Params::rate_equip, true}, {"rate_card", &Params::rate_card, true},
 	{"rate_card_mvp", &Params::rate_card_mvp, true}, {"drop_ref", &Params::drop_ref, true}, {"escassez", &Params::escassez, true},
 	{"carta_mult", &Params::carta_mult, false}, {"carta_mvp_mult", &Params::carta_mvp_mult, false},
+	{"costume_mult", &Params::costume_mult, false}, {"shadow_mult", &Params::shadow_mult, false},
 	{"guarda_carta", &Params::guarda_carta, false}, {"guarda", &Params::guarda, false}, {"pressa", &Params::pressa, false},
 	{"ganancia", &Params::ganancia, false}, {"pedida", &Params::pedida, false}, {"aceita_exp", &Params::aceita_exp, false},
 	{"reserva_unico_min", &Params::reserva_unico_min, false}, {"reserva_unico_max", &Params::reserva_unico_max, false},
@@ -80,6 +81,7 @@ const Dados& Dados::padrao() {
 			const auto& s = dados::ITENS[i];
 			const bool uni = s.cat <= PET;   // arma, equip, acessório, visual, carta, pet
 			x.itens.push_back({s.id, s.kro, s.npc, s.d, s.cat, s.cls, s.mvp != 0, uni});
+			if (s.cat == VISUAL) x.itens.back().grupo = G_COSTUME;
 			x.idx[s.id] = i;
 		}
 		return x;
@@ -234,10 +236,11 @@ void Motor::recalcula_fontes() {
 	}
 }
 
-void Motor::registra(int32_t id, double V, int32_t npc, bool unitario) {
+void Motor::registra(int32_t id, double V, int32_t npc, bool unitario, uint8_t grupo) {
 	if (D->idx.count(id)) return;
 	ItemDef x{id, 0, npc, 0.5, unitario ? EQUIP : MATERIAL, 0, false, unitario};
 	x.vfix = V;
+	x.grupo = grupo;
 	dados.idx[id] = static_cast<int32_t>(dados.itens.size());
 	dados.itens.push_back(x);
 	fs.resize(dados.itens.size());
@@ -257,10 +260,38 @@ double Motor::valor(int32_t ix) const {
 	const ItemDef& x = D->itens[ix];
 	auto aj = ajustes.find(x.id);
 	if (aj != ajustes.end() && aj->second.V > 0) return aj->second.V;   // preço do Admin: sem multiplicador de carta
-	if (x.vfix > 0) return x.vfix;
-	double V = x.kro * std::pow(P.drop_ref, -P.escassez);
-	if (x.cat == CARTA) V *= x.mvp ? P.carta_mvp_mult : P.carta_mult;
-	return V;
+	double V = x.vfix;
+	if (V <= 0) {
+		V = x.kro * std::pow(P.drop_ref, -P.escassez);
+		if (x.cat == CARTA) V *= x.mvp ? P.carta_mvp_mult : P.carta_mult;
+	}
+	if (x.grupo == G_COSTUME) V *= P.costume_mult;        // #769 (o script manda a referência crua desses grupos)
+	else if (x.grupo == G_SHADOW) V *= P.shadow_mult;
+	return std::max(V, 1.0);
+}
+
+bool Motor::acompanha_valor(Livro& l) {
+	// O preço anda em volta do valor (ordens até 1,5·V, quedas de anúncio): longe assim só por um multiplicador novo.
+	if (l.V <= 0 || l.P <= 0 || (l.P <= 3 * l.V && l.P * 4 >= l.V)) return false;
+	const double f = l.V / l.P;
+	const double piso = static_cast<double>(l.piso);
+	l.P = std::max(l.V, piso);
+	for (Anuncio& a : l.asks) {
+		if (a.dono != 0) continue;   // anúncio do jogador fica como ele pôs
+		a.p = std::max(piso, a.p * f);
+		a.min = std::max(piso, a.min * f);
+	}
+	std::stable_sort(l.asks.begin(), l.asks.end(), [](const Anuncio& x, const Anuncio& y) { return x.p < y.p; });
+	for (Ordem& o : l.fbids)
+		if (o.dono == 0) o.p = std::max(1.0, o.p * f);   // ordem do jogador fica (o zeny dela já saiu)
+	l.sujo = true;
+	return true;
+}
+
+int32_t Motor::acompanha_valores() {
+	int32_t n = 0;
+	for (auto& [id, l] : livros) if (acompanha_valor(l)) n++;
+	return n;
 }
 
 bool Motor::set(const std::string& chave, double v) {

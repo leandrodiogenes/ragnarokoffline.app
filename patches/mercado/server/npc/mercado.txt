@@ -99,6 +99,8 @@ S_Settings:
 	.card_pct = callsub(S_Cfg, "carta_preco_pct", 500);
 	.card_mvp = callsub(S_Cfg, "carta_mvp_preco_pct", 1000);
 	.sealed_pct = callsub(S_Cfg, "sealed_preco_pct", 150);
+	.cos_pct = callsub(S_Cfg, "costume_preco_pct", 2);     // #769: costume e shadow gear (tabela kRO de item de cash)
+	.sha_pct = callsub(S_Cfg, "shadow_preco_pct", 20);
 	.adm_all = callfunc("F_ModSetting", "mercado-central", "admin_open", 1);
 	.an_rep = callsub(S_Cfg, "anuncio_repetido", 1);
 	.an_ord = callsub(S_Cfg, "anuncio_e_ordem", 0);
@@ -118,6 +120,9 @@ S_Settings:
 		.@cv = callsub(S_Cfg, .@ck$, .ak_pad[.@i]);
 		mercado_api("cfg", .@ck$, .@cv);
 	}
+	// #769: livro com o preço longe do valor novo (multiplicador mudou) leva o preço e os anúncios/ordens fake junto
+	.@n = atoi(mercado_api("acompanha"));
+	if (.@n) debugmes "mercado: " + .@n + " itens acompanharam o valor de referência novo";
 	return;
 
 // S_Cfg(chave, padrão): o valor do Painel Admin (cfg.<chave>) ou o do Settings.
@@ -464,11 +469,11 @@ S_AdminKeys:
 			"min_carta_de", "min_carta_ate", "min_pilha_de", "min_pilha_ate",
 			"demanda_pct", "com_variacao_pct", "com_navega_pct", "com_ordem_pct", "com_barato_pct",
 			"lote_k_pct", "lote_valor_base", "lote_max", "atacado_pct",
-			"carta_preco_pct", "carta_mvp_preco_pct", "sealed_preco_pct";
-		setarray .ak_lo[0], 30, 30, 10, 10, 1, 10, 0, 50, 1, 0, 0,   50, 100, 0, 100, 0, 0, 0, 0,   0, 0, 0, 0, -20, 3,   0, 0, 0, 0,   10, 5, 0, 0, 0,   0, 0, 1, 0,   10, 10, 100;
-		setarray .ak_hi[0], 3600, 1440, 300, 300, 48, 400, 150, 5000, 200, 1, 1,   5000, 5000, 100, 3000, 150, 200, 50, 300,   60, 60, 80, 50, 40, 40,   100, 120, 100, 120,   500, 100, 100, 100, 150,   500, 100000000, 500, 50,   5000, 10000, 1000;
-		setarray .ak_pad[0], 300, 240, 30, 60, 6, 100, 30, 2000, 30, 1, 0,   1000, 1000, 25, 600, 50, 20, 10, 30,   20, 10, 30, 12, 6, 15,   30, 60, 10, 30,   100, 35, 30, 40, 50,   50, 75000, 50, 10,   500, 1000, 150;
-		setarray .ak_motor[0], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   1, 1, 1, 1, 1, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 0;
+			"carta_preco_pct", "carta_mvp_preco_pct", "sealed_preco_pct", "costume_preco_pct", "shadow_preco_pct";
+		setarray .ak_lo[0], 30, 30, 10, 10, 1, 10, 0, 50, 1, 0, 0,   50, 100, 0, 100, 0, 0, 0, 0,   0, 0, 0, 0, -20, 3,   0, 0, 0, 0,   10, 5, 0, 0, 0,   0, 0, 1, 0,   10, 10, 100, 1, 1;
+		setarray .ak_hi[0], 3600, 1440, 300, 300, 48, 400, 150, 5000, 200, 1, 1,   5000, 5000, 100, 3000, 150, 200, 50, 300,   60, 60, 80, 50, 40, 40,   100, 120, 100, 120,   500, 100, 100, 100, 150,   500, 100000000, 500, 50,   5000, 10000, 1000, 1000, 1000;
+		setarray .ak_pad[0], 300, 240, 30, 60, 6, 100, 30, 2000, 30, 1, 0,   1000, 1000, 25, 600, 50, 20, 10, 30,   20, 10, 30, 12, 6, 15,   30, 60, 10, 30,   100, 35, 30, 40, 50,   50, 75000, 50, 10,   500, 1000, 150, 2, 20;
+		setarray .ak_motor[0], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   1, 1, 1, 1, 1, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 0, 1, 1;
 	}
 	.@out$ = "";
 	for (.@i = 0; .@i < getarraysize(.ak$); .@i++) {
@@ -638,8 +643,11 @@ S_AdminCustom:
 	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
 	return "err|Saiu com o motor novo (#725): quem vende é quem dropa; use a oferta de fora do drop em Preço de itens.";
 
-// Multiplicador de preço (%) do item: cartas e cartas de MVP (Painel Admin).
+// Multiplicador de preço (%) do item: cartas, cartas de MVP, costumes e shadow gear (Painel Admin).
 S_Mult:
+	.@g = callsub(S_Grupo, getarg(0));
+	if (.@g == 1) return .cos_pct;
+	if (.@g == 2) return .sha_pct;
 	if ($@mci_cat[getarg(0)] != 5) return 100;
 	// Sealed: o multiplicador da carta normal (MVP ou comum) + sealed_preco_pct
 	if ($@mci_sealed[getarg(0)] && $@mci_rar[getarg(0)] == 2) return .card_mvp * .sealed_pct / 100;
@@ -658,15 +666,24 @@ S_P:
 	.@floor = getiteminfo(.@id, ITEMINFO_SELL) * 124 / 100 + 1;
 	return max(.@p, .@floor);
 
+// S_Grupo(item): 1 costume, 2 shadow gear, 0 o resto (#769: multiplicador de preço próprio no Admin).
+S_Grupo:
+	if ($@mci_cat[getarg(0)] == 4) return 1;
+	if (getiteminfo(getarg(0), ITEMINFO_TYPE) == IT_SHADOWGEAR) return 2;
+	return 0;
+
 // S_Reg(item): item que a tabela do motor não tem (ninguém dropa) é registrado com a referência do script.
 S_Reg:
 	.@id = getarg(0);
 	if (!$@mci_r[.@id] || atoi(mercado_api("p", .@id)) > 0) return;
 	.@t = getiteminfo(.@id, ITEMINFO_TYPE);
-	.@rv = max(1, callsub(S_Base, .@id));   // fora dos argumentos do mercado_api (ver S_Settings)
+	.@g = callsub(S_Grupo, .@id);
+	// costume e shadow vão crus: o motor multiplica (#769), e muda junto quando o Admin mexe no %
+	if (.@g && $@mci_ovr[.@id] <= 0) .@rv = max(1, $@mci_r[.@id]);
+	else .@rv = max(1, callsub(S_Base, .@id));   // fora dos argumentos do mercado_api (ver S_Settings)
 	.@rn = getiteminfo(.@id, ITEMINFO_SELL);
 	.@ru = (.@t == 4 || .@t == 5 || .@t == 7 || .@t == 8 || .@t == 12);
-	mercado_api("registra", .@id, .@rv, .@rn, .@ru);
+	mercado_api("registra", .@id, .@rv, .@rn, .@ru, .@g);
 	return;
 
 // Itens da conta que chegaram enquanto ninguém estava logado -> Armazém.

@@ -129,6 +129,10 @@ export const SECOES = [
       { k: 'carta_mvp_preco_pct', nome: 'Preço das cartas de MVP', pad: 1000, min: 10, max: 10000, passo: 10, un: '%', sim: ['carta_mvp_mult', 100],
         curto: 'Multiplica o valor das cartas de MVP.', longo: `Carta de MVP = carta do próprio MVP (tarefa 724: a Bigfoot, que o Eddga também dropa, é comum).` },
       { k: 'sealed_preco_pct', nome: 'Preço das cartas Sealed', pad: 150, min: 100, max: 1000, passo: 10, un: '% da normal', curto: 'Sobre o preço da carta normal correspondente.', longo: `150 = 50% mais cara.` },
+      { k: 'costume_preco_pct', nome: 'Preço das costumes', pad: 2, min: 1, max: 1000, passo: 1, un: '%', sim: ['costume_mult', 100],
+        curto: 'Multiplica o valor de todas as costumes.', longo: `A tabela kRO trata costume como item de cash (mediana 23 mi, até 447 mi). 2% = mediana ~470 mil, a mais cara ~9 mi. Mudou o número: o preço e os anúncios e ordens dos comerciantes vão junto na hora; os seus ficam.` },
+      { k: 'shadow_preco_pct', nome: 'Preço das shadow gear', pad: 20, min: 1, max: 1000, passo: 1, un: '%', sim: ['shadow_mult', 100],
+        curto: 'Multiplica o valor de todas as shadow gear.', longo: `Pela tabela kRO: mediana 1,1 mi, até 168 mi. 20% = mediana ~220 mil, a mais cara ~34 mi. Muda na hora como o das costumes.` },
     ],
   },
   {

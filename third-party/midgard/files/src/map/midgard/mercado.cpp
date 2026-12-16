@@ -67,6 +67,7 @@ const Chave CHAVES[] = {
 	{"lote_k_pct", "lote_k", 100}, {"lote_valor_base", "lote_valor_base", 1},
 	{"lote_max", "lote_max", 1}, {"atacado_pct", "atacado", 100},
 	{"carta_preco_pct", "carta_mult", 100}, {"carta_mvp_preco_pct", "carta_mvp_mult", 100},
+	{"costume_preco_pct", "costume_mult", 100}, {"shadow_preco_pct", "shadow_mult", 100},
 };
 
 /// Rates do servidor (battle_config, ×100): o mundo fake dropa com eles. Muda só se o app mudou e o map reiniciou.
@@ -322,6 +323,7 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 	if (!g) return "err|Motor do mercado desligado (Midgard não está pronto).";
 	const double h = agora();
 	std::ostringstream o;
+	if (op == "acompanha") return std::to_string(g->acompanha_valores());   // #769: depois de mandar todos os números
 	if (op == "cfg") {
 		for (const Chave& c : CHAVES)
 			if (arg(a, 0) == c.admin) { g->set(c.campo, larg(a, 1) / c.div); return "ok"; }
@@ -335,12 +337,12 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 	}
 	if (op == "registra") {
 		const int32 id = iarg(a, 0);
-		g->registra(id, static_cast<double>(larg(a, 1)), iarg(a, 2), iarg(a, 3) != 0);
+		g->registra(id, static_cast<double>(larg(a, 1)), iarg(a, 2), iarg(a, 3) != 0, static_cast<uint8>(std::clamp(iarg(a, 4), 0, 2)));
 		auto pe = g_pend.find(id);
 		if (pe != g_pend.end() && !g->livros.count(id)) {
 			mercado::Livro& l = g->livros[id];
 			l.init(*g, g->D->idx.at(id));
-			if (l.carrega(pe->second)) { l.restaura(*g); l.sem_duplicatas(); } else g->livros.erase(id);
+			if (l.carrega(pe->second)) { l.restaura(*g); l.sem_duplicatas(); g->acompanha_valor(l); } else g->livros.erase(id);
 			g_pend.erase(pe);
 		}
 		return "ok";

@@ -21,6 +21,8 @@ struct Params {
 	double rate_item = 5, rate_equip = 5, rate_card = 5, rate_card_mvp = 20;
 	// preço de referência
 	double drop_ref = 5, escassez = 0.5, carta_mult = 5, carta_mvp_mult = 10;
+	// costumes e shadow gear (#769): a tabela kRO é de item de cash (costume mediana 23 mi); multiplica o valor
+	double costume_mult = 0.02, shadow_mult = 0.20;
 	// vendedores
 	double guarda_carta = 0.20, guarda = 0.10, pressa = 0.30, ganancia = 0.12, pedida = 0.06, aceita_exp = 1.5;
 	double reserva_unico_min = 0.30, reserva_unico_max = 0.60, reserva_pilha_min = 0.10, reserva_pilha_max = 0.30;
@@ -51,7 +53,8 @@ uint32_t semente(uint32_t mundo, int32_t item, int32_t dia);
 
 // ------------------------------------------------------------------ dados do mundo
 enum Cat : uint8_t { ARMA, EQUIP, ACESSORIO, VISUAL, CARTA, PET, CONSUMIVEL, MATERIAL, MUNICAO };
-struct ItemDef { int32_t id; double kro; int32_t npc; double d; uint8_t cat; uint8_t cls; bool mvp; bool unitario; double vfix = 0; };  // vfix: valor dado pelo script (item fora da tabela)
+struct ItemDef { int32_t id; double kro; int32_t npc; double d; uint8_t cat; uint8_t cls; bool mvp; bool unitario; double vfix = 0; uint8_t grupo = 0; };  // vfix: valor dado pelo script (item fora da tabela)
+enum Grupo : uint8_t { G_NORMAL, G_COSTUME, G_SHADOW };   // #769: multiplicador de preço próprio
 struct Dados {
 	std::vector<ItemDef> itens;
 	std::unordered_map<int32_t, int32_t> idx;       // id -> índice em itens
@@ -158,7 +161,10 @@ public:
 	void recalcula_fontes();
 	void garante_fontes() { if (fontes_velhas || fs.size() < D->itens.size()) recalcula_fontes(); }
 	/// Item que a tabela não tem (ninguém dropa): o script dá o valor, o que o NPC paga e se é de 1 em 1.
-	void registra(int32_t id, double V, int32_t npc, bool unitario);
+	void registra(int32_t id, double V, int32_t npc, bool unitario, uint8_t grupo = G_NORMAL);
+	/// #769: o valor mudou muito (multiplicador do Admin): o preço e os anúncios/ordens fake vão junto. Devolve se mexeu.
+	bool acompanha_valor(Livro& l);
+	int32_t acompanha_valores();                         // todos os livros carregados; devolve quantos mexeu
 	void ajusta(int32_t id, const Ajuste& a);
 	double valor(int32_t ix) const;                      // V do item
 	Livro* livro(int32_t id, double agora);              // cria/anda até agora (nullptr se o mercado não negocia)

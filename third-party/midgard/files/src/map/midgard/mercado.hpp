@@ -9,7 +9,9 @@
 //   cfg <chave> <inteiro>              número do Admin (chaves de docs/mercado/admin/configs.js) -> "ok"
 //   nivel                              nível guardado do formato antigo (só a migração do NPC lê; DEC-35)
 //   lojas <v1,v2,...> <c1,c2,...>      pessoas da rua abertas (venda e compra): os anúncios/ordens fake são repartidos entre elas
-//   registra <item> <valor> <npc> <1 em 1?>   item que a tabela não tem (o mercado do script negocia ~22 mil)
+//   registra <item> <valor> <npc> <1 em 1?> [grupo]   item que a tabela não tem (o mercado do script negocia ~22 mil);
+//                                      grupo 1 costume, 2 shadow gear: valor cru, o motor multiplica (#769)
+//   acompanha                          depois dos números: livro com preço longe do valor novo vai junto (#769) -> quantos
 //   ajuste <item> <valor|-1> <comerc.×100|-1> <oferta×100|0>   Admin > Preço de itens
 //   p <item>                           preço de mercado (0 = o motor não conhece)
 //   info <item>                        "P|menor anúncio|à venda|variação‰|comerciantes×100"
