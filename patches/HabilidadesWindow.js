@@ -19,6 +19,7 @@ import DB from 'DB/DBManager.js';
 import Preferences from 'Core/Preferences.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import SkillTreeView from 'DB/Skills/SkillTreeView.js';
+import JobId from 'DB/Jobs/JobConst.js';
 import SK from 'DB/Skills/SkillConst.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import { withoutHiddenSkills } from 'DB/Skills/SkillTreeMods.js';
@@ -134,6 +135,8 @@ function buildTree() {
 	const job = entity ? entity._job || entity.job : 0;
 	if (job === S.job && S.tabs.length) return;
 	S.job = job;
+	// O servidor herda a árvore de Acolyte para High Acolyte, mas o client não tem uma entrada própria.
+	const treeJob = job === JobId.ACOLYTE_H ? JobId.ACOLYTE : job;
 	const positions = [], names = {};
 	const walk = j => {
 		if (!(j in SkillTreeView)) return [];
@@ -143,9 +146,9 @@ function buildTree() {
 			walk(SkillTreeView[j].beforeJob).forEach((items, l) => { out[l] = out[l] ? Object.assign(out[l], items) : items; });
 		return out;
 	};
-	walk(job).forEach((items, l) => { positions[l] = items; });
+	walk(treeJob).forEach((items, l) => { positions[l] = items; });
 	withoutHiddenSkills(positions, job);
-	for (let j = job, n = 0; j !== null && j !== undefined && j in SkillTreeView && n < 16; j = SkillTreeView[j].beforeJob, n++) {
+	for (let j = treeJob, n = 0; j !== null && j !== undefined && j in SkillTreeView && n < 16; j = SkillTreeView[j].beforeJob, n++) {
 		const l = SkillTreeView[j].list;
 		if (!(l in names) && MonsterTable[j]) names[l] = MonsterTable[j];
 	}
@@ -160,7 +163,7 @@ function buildTree() {
 	S.tabs.sort((a, b) => a.list - b.list);
 	S.tabs.forEach((t, i) => t.ids.forEach(id => S.byId.set(id, { tab: i, pos: t.pos[id] })));
 	for (const id of S.byId.keys()) {
-		const r = resolveSkillRequirements(SkillInfo[id], job, SkillTreeView).filter(x => x && SkillInfo[x[0]]).map(([a, b]) => [+a, +b || 1]);
+		const r = resolveSkillRequirements(SkillInfo[id], treeJob, SkillTreeView).filter(x => x && SkillInfo[x[0]]).map(([a, b]) => [+a, +b || 1]);
 		S.req.set(id, r);
 		for (const [a] of r) { if (!S.deps.has(a)) S.deps.set(a, []); S.deps.get(a).push(id); }
 	}
