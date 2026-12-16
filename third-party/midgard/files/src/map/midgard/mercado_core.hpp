@@ -155,7 +155,9 @@ public:
 	std::vector<Aviso> avisos;
 	std::map<int32_t, double> pago;         // zeny pago ao jogador por dia (teto diário); só os últimos 15 dias
 
+	bool fontes_velhas = false;             // #754: um número do mundo mudou; refaz as fontes só quando alguém as usar
 	void recalcula_fontes();
+	void garante_fontes() { if (fontes_velhas || fs.size() < D->itens.size()) recalcula_fontes(); }
 	/// Item que a tabela não tem (ninguém dropa): o script dá o valor, o que o NPC paga e se é de 1 em 1.
 	void registra(int32_t id, double V, int32_t npc, bool unitario);
 	void ajusta(int32_t id, const Ajuste& a);

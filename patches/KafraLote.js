@@ -326,8 +326,12 @@ function serverEvent(text) {
 		for (const part of text.slice(6).split(',')) { const [page, used] = part.split(':').map(Number); st?.stSetUsed?.(page, used); }
 		return;
 	}
+	for (const fn of [...ouvintes]) fn(text);   // outras janelas (Mercado, #751) que pediram um lote pelo @kafraui tirar
 	if (waiting) waiting(text);
 }
+const ouvintes = new Set();
+/** Escuta os resultados do lote (`ok|{json}` / `err|texto`); devolve a função que para de escutar. */
+const ouvir = fn => { ouvintes.add(fn); return () => ouvintes.delete(fn); };
 
 // ---------------------------------------------------------------------------
 // Ligação com as janelas
@@ -422,6 +426,6 @@ function closed() {
 	if (ctxs.inv) sync(ctxs.inv);
 }
 
-const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, undoLast, canUndo: () => canUndo && !waiting };
+const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, undoLast, ouvir, canUndo: () => canUndo && !waiting };
 globalThis.__kafraLote = KafraLote;
 export default KafraLote;

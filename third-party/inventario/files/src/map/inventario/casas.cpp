@@ -8,6 +8,10 @@
 //   @kafraui <req> onde <item>                -> {"s":página sugerida|0,"r":motivo,"c":categoria,"n":"nome da casa hex",
 //        "cheio":0|1,"h":[casas do item],"t":[[página,quantidade do item,vagas],...]}   (#359, sem a Kafra aberta)
 //        motivo: 0 nada, 1 fixado (Sempre guardar em), 2 casa por nome, 3 casa por categoria, 4 onde já tem mais
+//   @kafraui <req> paginas                    -> {"p":[[página,"nome hex",ocupados,vagas totais],...]}   (#751, sem a Kafra aberta)
+//   @kafraui <req> itens <página>             -> {"i":[["chave",item,qtd,refino,atributo,c0,c1,c2,c3,grau,"opções"],...]}
+//        chave: "s<slot>" (página na memória) ou "r<linha do banco>"; opções "id.valor.param/..." (como o Mercado)
+//   @kafraui <req> tirar <página> <chave> <qtd>   -> tira para a mochila; a resposta vai em @@event kafralote (lote.cpp)
 //   @kafraui <req> plano organizar mochila|aberto|tudo  ou  plano juntar
 //        -> {"t":plano,"g":[[de,para,categoria,[[linha,item,qtd,refino,índice do cliente],...]],...],"sem":n,"cheio":n}
 // Executar a prévia: pacote do lote (lote.cpp, FLAG_PLAN) com as linhas desmarcadas.
@@ -342,6 +346,142 @@ std::map<int32, Onde> onde_contar(map_session_data* sd, t_itemid id) {
 	return out;
 }
 
+// ---- #751: o Mercado lista e tira itens dos depósitos sem a Kafra aberta
+/// A página na memória do map-server (o principal; a extra, se é ela que está carregada); senão nullptr.
+const s_storage* pagina_na_memoria(map_session_data* sd, int32 page) {
+	if (page == 1)
+		return &sd->storage;
+	const uint8 sid = static_cast<uint8>(page - 1);
+	if (sd->premiumStorage.stor_id == sid && sd->premiumStorage.max_amount > 0)
+		return &sd->premiumStorage;
+	return nullptr;
+}
+
+std::string opcoes_txt(const item& it) {
+	std::string o;
+	for (int32 k = 0; k < MAX_ITEM_RDM_OPT; ++k)
+		if (it.option[k].id)
+			o += (o.empty() ? "" : "/") + std::to_string(it.option[k].id) + "." + std::to_string(it.option[k].value) + "." + std::to_string(it.option[k].param);
+	return o;
+}
+
+std::string linha_item(const std::string& chave, const item& it) {
+	return "[\"" + chave + "\"," + std::to_string(it.nameid) + "," + std::to_string(it.amount) + "," + std::to_string(it.refine) + ","
+		+ std::to_string(it.attribute) + "," + std::to_string(it.card[0]) + "," + std::to_string(it.card[1]) + "," + std::to_string(it.card[2]) + ","
+		+ std::to_string(it.card[3]) + "," + std::to_string(it.enchantgrade) + ",\"" + opcoes_txt(it) + "\"]";
+}
+
+constexpr const char* COLUNAS = "`id`,`nameid`,`amount`,`identify`,`refine`,`attribute`,`card0`,`card1`,`card2`,`card3`,"
+	"`option_id0`,`option_val0`,`option_parm0`,`option_id1`,`option_val1`,`option_parm1`,`option_id2`,`option_val2`,`option_parm2`,"
+	"`option_id3`,`option_val3`,`option_parm3`,`option_id4`,`option_val4`,`option_parm4`,`expire_time`,`bound`,`unique_id`,`enchantgrade`";
+
+/// Uma linha do SELECT COLUNAS -> item (a mesma identidade que o lote compara).
+item item_da_linha(uint32& rowid) {
+	item it{};
+	char* d = nullptr;
+	auto col = [&](int32 c) { Sql_GetData(mmysql_handle, c, &d, nullptr); return d ? d : "0"; };
+	rowid = static_cast<uint32>(std::strtoul(col(0), nullptr, 10));
+	it.nameid = static_cast<t_itemid>(std::strtoul(col(1), nullptr, 10));
+	it.amount = static_cast<int16>(std::atoi(col(2)));
+	it.identify = static_cast<uint8>(std::atoi(col(3)));
+	it.refine = static_cast<uint8>(std::atoi(col(4)));
+	it.attribute = static_cast<uint8>(std::atoi(col(5)));
+	for (int32 k = 0; k < MAX_SLOTS && k < 4; ++k)
+		it.card[k] = static_cast<t_itemid>(std::strtoul(col(6 + k), nullptr, 10));
+	for (int32 k = 0; k < MAX_ITEM_RDM_OPT && k < 5; ++k) {
+		it.option[k].id = static_cast<int16>(std::atoi(col(10 + k * 3)));
+		it.option[k].value = static_cast<int16>(std::atoi(col(11 + k * 3)));
+		it.option[k].param = static_cast<char>(std::atoi(col(12 + k * 3)));
+	}
+	it.expire_time = static_cast<uint32>(std::strtoul(col(25), nullptr, 10));
+	it.bound = static_cast<char>(std::atoi(col(26)));
+	it.unique_id = static_cast<uint64>(std::strtoull(col(27), nullptr, 10));
+	it.enchantgrade = static_cast<uint8>(std::atoi(col(28)));
+	return it;
+}
+
+std::string paginas_json(map_session_data* sd) {
+	std::string out;
+	const std::string aid = std::to_string(sd->status.account_id);
+	for (int32 page = 1; page <= MAX_PAGE; ++page) {
+		if (!valid_page(page))
+			continue;
+		const uint8 sid = static_cast<uint8>(page - 1);
+		int32 used = 0, max = 0;
+		if (const s_storage* st = pagina_na_memoria(sd, page)) {
+			max = std::min<int32>(st->max_amount, MAX_STORAGE);
+			for (int32 i = 0; i < max; ++i)
+				if (st->u.items_storage[i].nameid)
+					used++;
+		} else {
+			const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(sid));
+			if (!table)
+				continue;
+			max = std::min<int32>(table->max_num, MAX_STORAGE);
+			if (query("SELECT COUNT(*) FROM `" + std::string(table->table) + "` WHERE `account_id` = " + aid)) {
+				if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+					char* d = nullptr;
+					Sql_GetData(mmysql_handle, 0, &d, nullptr);
+					used = d ? std::atoi(d) : 0;
+				}
+				Sql_FreeResult(mmysql_handle);
+			}
+		}
+		out += (out.empty() ? "[" : ",[") + std::to_string(page) + ",\"" + to_hex(storage_getName(sid)) + "\"," + std::to_string(used) + "," + std::to_string(max) + "]";
+	}
+	return "ok|{\"p\":[" + out + "]}";   // out já traz cada página entre colchetes ([1,...],[2,...])
+}
+
+std::string itens_json(map_session_data* sd, int32 page) {
+	std::string out;
+	if (const s_storage* st = pagina_na_memoria(sd, page)) {
+		const int32 max = std::min<int32>(st->max_amount, MAX_STORAGE);
+		for (int32 i = 0; i < max; ++i)
+			if (const item& it = st->u.items_storage[i]; it.nameid)
+				out += (out.empty() ? "" : ",") + linha_item("s" + std::to_string(i), it);
+	} else {
+		const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
+		if (!table || !query(std::string("SELECT ") + COLUNAS + " FROM `" + table->table + "` WHERE `account_id` = " + std::to_string(sd->status.account_id)))
+			return "err|Não consegui ler esse depósito.";
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			uint32 rowid = 0;
+			const item it = item_da_linha(rowid);
+			if (it.nameid)
+				out += (out.empty() ? "" : ",") + linha_item("r" + std::to_string(rowid), it);
+		}
+		Sql_FreeResult(mmysql_handle);
+	}
+	return "ok|{\"i\":[" + out + "]}";
+}
+
+/// A identidade do item que a chave aponta (para o lote achar a cópia certa). false = não existe mais.
+bool item_da_chave(map_session_data* sd, int32 page, const std::string& chave, item& out) {
+	if (chave.size() < 2)
+		return false;
+	const uint32 n = static_cast<uint32>(std::strtoul(chave.c_str() + 1, nullptr, 10));
+	if (chave[0] == 's') {
+		const s_storage* st = pagina_na_memoria(sd, page);
+		if (!st || n >= static_cast<uint32>(MAX_STORAGE) || !st->u.items_storage[n].nameid)
+			return false;
+		out = st->u.items_storage[n];
+		return true;
+	}
+	if (chave[0] != 'r')
+		return false;
+	const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
+	if (!table || !query(std::string("SELECT ") + COLUNAS + " FROM `" + table->table + "` WHERE `id` = " + std::to_string(n)
+			+ " AND `account_id` = " + std::to_string(sd->status.account_id)))
+		return false;
+	bool ok = false;
+	if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		uint32 rowid = 0;
+		out = item_da_linha(rowid);
+		ok = out.nameid != 0;
+	}
+	Sql_FreeResult(mmysql_handle);
+	return ok;
+}
+
 /// Depósito sugerido para guardar o item (#359): a mesma ordem do Organizar; sem casa, onde já tem mais.
 std::string onde_json(map_session_data* sd, const Casas& casas, t_itemid id) {
 	const std::map<int32, Onde> where = onde_contar(sd, id);
@@ -595,6 +735,37 @@ int32 casas_ui(const int32 fd, map_session_data* sd, const char* message) {
 			return 0;
 		}
 		reply(fd, req, onde_json(sd, casas, static_cast<t_itemid>(id)));
+		return 0;
+	} else if (verb == "paginas") {
+		reply(fd, req, paginas_json(sd));
+		return 0;
+	} else if (verb == "itens") {
+		int32 page = 0;
+		in >> page;
+		if (!valid_page(page)) {
+			reply(fd, req, "err|Esse depósito não existe.");
+			return 0;
+		}
+		reply(fd, req, itens_json(sd, page));
+		return 0;
+	} else if (verb == "tirar") {
+		int32 page = 0, qtd = 0;
+		std::string chave;
+		in >> page >> chave >> qtd;
+		item key{};
+		if (!valid_page(page) || qtd < 1 || !item_da_chave(sd, page, chave, key)) {
+			reply(fd, req, "err|Esse item já não está nesse depósito. Atualize a lista.");
+			return 0;
+		}
+		if (key.equip || key.expire_time || key.bound) {
+			reply(fd, req, "err|Esse item não pode ser vendido no Mercado.");
+			return 0;
+		}
+		if (const char* why = lote_tirar(sd, page - 1, key, std::min<int32>(qtd, key.amount))) {
+			reply(fd, req, std::string("err|") + why);
+			return 0;
+		}
+		reply(fd, req, "ok|aguarde");   // o resultado vem em @@event kafralote
 		return 0;
 	} else if (verb != "casas") {
 		reply(fd, req, "err|Pedido desconhecido.");

@@ -59,6 +59,7 @@ struct Job {
 	size_t at = 0;
 	bool undo = false;
 	bool multi = false;       // vários lotes: a página aberta é reenviada só no fim
+	bool sem_tela = false;    // pedido de outra janela (Mercado, #751): vale com a Kafra fechada
 	LoteResultado cur, total;
 	std::vector<Lote> done;   // já feitos, prontos para o desfazer
 };
@@ -418,7 +419,7 @@ const char* start(map_session_data* sd, Job j) {
 		return "Ainda estou movendo o lote anterior.";
 	j.char_id = sd->status.char_id;
 	j.screen = open_sid(sd);
-	if (j.screen == NONE)
+	if (j.screen == NONE && !j.sem_tela)
 		return "Abra a Kafra antes.";
 	if (const char* why = busy(sd))
 		return why;
@@ -624,6 +625,19 @@ void lote_iniciar(map_session_data* sd, std::vector<Lote> lots) {
 	Job j;
 	j.lots = std::move(lots);
 	start_or_tell(sd, std::move(j));
+}
+
+const char* lote_tirar(map_session_data* sd, int32 sid, const item& key, int32 amount) {
+	if (amount < 1 || key.nameid == 0)
+		return "Nada para tirar.";
+	Job j;
+	j.sem_tela = true;
+	LoteMovido k{};
+	k.it = key;
+	k.it.amount = static_cast<int16>(std::min<int32>(amount, MAX_AMOUNT));
+	k.from = k.to = -1;
+	j.lots.push_back({ sid, BAG, false, {}, { k } });
+	return start(sd, std::move(j));
 }
 
 const char* lote_ler(map_session_data* sd, LoteLeitor reader) {

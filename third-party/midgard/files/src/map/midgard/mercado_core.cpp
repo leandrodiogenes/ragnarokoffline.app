@@ -227,6 +227,7 @@ static int32_t lote_trunc(Rng& r, double mu) {
 
 // ================================================================== motor
 void Motor::recalcula_fontes() {
+	fontes_velhas = false;
 	fs = fontes(*D, P);
 	for (auto& [id, a] : ajustes) {
 		auto it = D->idx.find(id);
@@ -244,10 +245,13 @@ void Motor::registra(int32_t id, double V, int32_t npc, bool unitario) {
 }
 
 void Motor::ajusta(int32_t id, const Ajuste& a) {
+	auto ant = ajustes.find(id);
+	const double extra_ant = ant != ajustes.end() ? ant->second.extra : 0;
 	if (a.V < 0 && a.D < 0 && a.extra <= 0) ajustes.erase(id); else ajustes[id] = a;
-	recalcula_fontes();
+	if (std::max(0.0, a.extra) != std::max(0.0, extra_ant)) fontes_velhas = true;   // #754: refaz só quando usar
 	auto it = livros.find(id);
-	if (it != livros.end()) { Livro& l = it->second; l.V = valor(l.ix); l.D = (a.D >= 0 ? a.D : D->itens[l.ix].d) * P.demanda; l.sujo = true; }
+	// V e D não vão para o banco (serializa): não marca o livro para gravar (#754)
+	if (it != livros.end()) { Livro& l = it->second; l.V = valor(l.ix); l.D = (a.D >= 0 ? a.D : D->itens[l.ix].d) * P.demanda; }
 }
 
 double Motor::valor(int32_t ix) const {
@@ -261,11 +265,15 @@ double Motor::valor(int32_t ix) const {
 }
 
 bool Motor::set(const std::string& chave, double v) {
-	if (!P.set(chave, v)) return false;
-	if (Params::do_mundo(chave)) recalcula_fontes();
+	double antes = 0;
+	if (!P.get(chave, antes)) return false;
+	if (antes == v) return true;   // #754: o script manda todas as chaves a cada ajuste; igual não mexe em nada
+	P.set(chave, v);
+	if (Params::do_mundo(chave)) fontes_velhas = true;   // refaz uma vez, quando alguém usar (não a cada chave)
+	// V e D não vão para o banco (serializa): não marca os livros para gravar (#754)
 	for (auto& [id, l] : livros) {
 		auto aj = ajustes.find(id);
-		l.V = valor(l.ix); l.D = (aj != ajustes.end() && aj->second.D >= 0 ? aj->second.D : D->itens[l.ix].d) * P.demanda; l.sujo = true;
+		l.V = valor(l.ix); l.D = (aj != ajustes.end() && aj->second.D >= 0 ? aj->second.D : D->itens[l.ix].d) * P.demanda;
 	}
 	return true;
 }
@@ -275,7 +283,7 @@ Livro* Motor::livro(int32_t id, double agora) {
 	if (it == livros.end()) {
 		auto ix = D->idx.find(id);
 		if (ix == D->idx.end()) return nullptr;
-		if (fs.size() < D->itens.size()) recalcula_fontes();
+		garante_fontes();
 		Livro& l = livros[id];
 		l.init(*this, ix->second);
 		l.t = std::floor(agora / 24) * 24 - std::min(14.0, P.catchup_dias) * 24;   // item novo: dias de mercado para o livro ter estado
@@ -520,6 +528,7 @@ void Livro::gera_dia(Motor& m, int32_t dia) {
 	pend.clear();
 	pend_i = 0;
 	const double h0 = dia * 24.0;
+	m.garante_fontes();
 	if (static_cast<size_t>(ix) < m.fs.size()) {
 		for (const Fonte& f : m.fs[ix]) {
 			for (int32_t k = rng.poisson(f.r); k > 0; k--) {

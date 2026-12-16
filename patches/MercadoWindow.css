@@ -197,15 +197,8 @@
 #MercadoWindow .mw-tag.X { background: var(--ui-well); color: var(--ui-bad); }
 
 /* ---- Abas de categoria (Armazém / Vender), como as do inventário ---- */
-#MercadoWindow .mw-ctabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid var(--ui-line); }
-#MercadoWindow .mw-ctab {
-	padding: 5px 12px; border: 1px solid var(--ui-line); border-bottom: none; border-radius: 6px 6px 0 0;
-	background: var(--ui-btn-bg); color: var(--ui-tx-2); font: bold calc(var(--ui-fs) - 1.5px) var(--ui-font); cursor: pointer;
-}
-#MercadoWindow .mw-ctab:hover { background: var(--ui-btn-bg-h); color: var(--ui-tx); }
-#MercadoWindow .mw-ctab.on { background: var(--ui-sel); border-color: var(--ui-ac); color: var(--ui-ac); }
-#MercadoWindow .mw-ctab.on:hover { filter: var(--ui-hov-f); }
-#MercadoWindow .mw-ctab em { font-style: normal; color: var(--ui-tx-3); font-weight: normal; margin-left: 4px; }
+/* #750: abas do kit (ui-tabs), iguais às da Mochila/Kafra; só o respiro em volta é daqui */
+#MercadoWindow .mw-ctabs { padding: 6px 10px 0; }
 
 /* ---- Redimensionar ---- */
 #MercadoWindow .mw-resize {
@@ -457,3 +450,24 @@
 #MercadoWindow .mw-head [data-ord]:hover { color: var(--ui-tx); }
 #MercadoWindow .mw-head [data-ord].on { color: var(--ui-ac); }
 #MercadoWindow .mw-head [data-ord]::after { content: attr(data-seta); margin-left: 4px; font-size: .9em; }
+
+/* ---- #752: ordens dos comerciantes por item (tabela) e ofertas do item (detalhe com Voltar) ---- */
+#MercadoWindow .mw-ogrow, #MercadoWindow .mw-odrow {
+	display: grid; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 5px; border: 1px solid transparent;
+}
+#MercadoWindow .mw-ogrow { grid-template-columns: 34px minmax(0, 1fr) 100px 80px 150px 80px 130px; cursor: pointer; }
+#MercadoWindow .mw-odrow { grid-template-columns: 24px minmax(0, 1fr) 70px 150px 110px 120px; cursor: pointer; }
+#MercadoWindow .mw-ogrow:nth-child(even):not(.mw-oghead), #MercadoWindow .mw-odrow:nth-child(odd):not(.mw-oghead) { background: var(--ui-tile); }
+#MercadoWindow .mw-ogrow:not(.mw-oghead):hover, #MercadoWindow .mw-odrow:not(.mw-oghead):hover { background: var(--ui-sel); border-color: var(--ui-ac-line); }
+#MercadoWindow .mw-odrow.on { border-color: var(--ui-ac); }
+#MercadoWindow .mw-ogrow > :nth-child(n+3), #MercadoWindow .mw-odrow > :nth-child(n+3) { text-align: right; }
+#MercadoWindow .mw-oghead { position: sticky; top: 0; z-index: 2; cursor: default; background: var(--ui-tile); color: var(--ui-tx-3);
+	font-size: calc(var(--ui-fs) - 2.5px); text-transform: uppercase; letter-spacing: .4px; border-bottom: 1px solid var(--ui-line); border-radius: 0; }
+#MercadoWindow .mw-oghead .ord { cursor: pointer; user-select: none; }
+#MercadoWindow .mw-oghead .ord:hover { color: var(--ui-tx); }
+#MercadoWindow .mw-oghead .ord.on { color: var(--ui-ac); }
+#MercadoWindow .mw-oghead .ord::after { content: attr(data-seta); margin-left: 4px; }
+#MercadoWindow .mw-odbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 6px; background: var(--ui-bg); border-bottom: 1px solid var(--ui-line); }
+#MercadoWindow .mw-odbar > b { color: var(--ui-gold); }
+#MercadoWindow .mw-odbar > .mw-cmp { flex: 1; display: inline; }
+#MercadoWindow .mw-odbar + .mw-oghead { top: 42px; }

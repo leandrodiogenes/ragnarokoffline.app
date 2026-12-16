@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -32,7 +33,8 @@ std::vector<int32> g_vend, g_comp;   ///< pessoas da rua abertas (o script manda
 size_t g_varre = 0;                  ///< próximo item da varredura de fundo
 std::unordered_map<int32, std::string> g_pend;   ///< estado gravado de item registrado pelo script (volta quando ele registrar)
 constexpr t_tick TICK_MS = 60 * 1000;
-constexpr t_tick FLUSH_MS = 5 * 60 * 1000;
+constexpr t_tick FLUSH_MS = 30 * 1000;     // #754: grava aos poucos (antes: tudo a cada 5 min)
+constexpr size_t FLUSH_LOTE = 150;         // livros por vez (~1 a 4 MB de SQL); o resto fica para os próximos
 constexpr size_t VARRE_POR_TICK = 120;   // ~3.400 itens em ~30 min
 
 double agora() { return mercado::horas(static_cast<int64_t>(std::time(nullptr))); }
@@ -89,9 +91,10 @@ void grava_meta() {
 		+ std::to_string(g->nivel) + ", '" + pago.str() + "', '" + av.str() + "')");
 }
 
-size_t grava(bool tudo) {
+size_t grava(bool tudo, size_t max_livros = SIZE_MAX) {
 	if (!g) return 0;
-	size_t n = 0;
+	const t_tick t0 = gettick();
+	size_t n = 0, bytes = 0;
 	std::string sql;
 	auto despeja = [&]() {
 		if (sql.empty()) return;
@@ -108,15 +111,21 @@ size_t grava(bool tudo) {
 	};
 	for (auto& [id, l] : g->livros) {
 		if (!l.sujo && !tudo) continue;
+		if (n >= max_livros) break;
 		if (!sql.empty()) sql += ',';
 		sql += "(" + std::to_string(id) + ",UNHEX('" + hex(l.serializa()) + "'))";
 		lote.push_back(&l);
 		n++;
-		if (sql.size() > 2 * 1024 * 1024) despeja2();
+		if (sql.size() > 2 * 1024 * 1024) { bytes += sql.size(); despeja2(); }
 	}
+	bytes += sql.size();
 	despeja2();
 	(void)despeja;
 	grava_meta();
+	// #754: medida de cada gravação que pesou (DESEMPENHO.md: nada longo no thread do map-server)
+	const t_tick ms = DIFF_TICK(gettick(), t0);
+	if (ms >= 50) ShowStatus("Mercado: gravou %u itens (%u KB de SQL) em %d ms.\n", static_cast<uint32>(n),
+		static_cast<uint32>(bytes / 1024), static_cast<int32>(ms));
 	return n;
 }
 
@@ -208,7 +217,7 @@ TIMER_FUNC(tick_timer) {
 }
 
 TIMER_FUNC(flush_timer) {
-	grava(false);
+	grava(false, FLUSH_LOTE);
 	return 0;
 }
 
@@ -230,6 +239,7 @@ std::vector<int32> ints(const std::string& s) {
 }
 double lam(int32 id) {
 	auto ix = g->D->idx.find(id);
+	g->garante_fontes();
 	return ix == g->D->idx.end() || static_cast<size_t>(ix->second) >= g->fs.size() ? 0 : mercado::lam_fontes(g->fs[ix->second]);
 }
 

@@ -53,6 +53,9 @@ using LotePaginas = std::function<s_storage*(int32 sid)>;
 using LoteLeitor = std::function<void(map_session_data* sd, const LotePaginas& page, const char* error)>;
 /// nullptr = começou; senão o motivo (o leitor não é chamado).
 const char* lote_ler(map_session_data* sd, LoteLeitor reader);
+/// Tira `amount` de `key` (identidade do item) do depósito `sid` para a mochila, mesmo com a Kafra fechada (Mercado, #751).
+/// nullptr = começou (a resposta vai em @@event kafralote); senão o motivo.
+const char* lote_tirar(map_session_data* sd, int32 sid, const item& key, int32 amount);
 bool lote_pode_guardar(map_session_data* sd, int32 idx);
 /// Depósito na tela: 0, N ou negativo (nenhum).
 int32 lote_aberta(map_session_data* sd);

@@ -829,13 +829,13 @@ S_Ordens:
 	.@out$ = "";
 	// os itens da mochila que dá para vender a uma ordem (pilha simples): o motor põe as ordens deles primeiro
 	.@tem$ = "";
-	getinventorylist;
+	// freeloop fica LIGADO até o fim: o laço das ordens abaixo pode ter ~1.000 linhas (#749: desligar aqui deu "infinity loop")
 	freeloop(1);
+	getinventorylist;
 	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
 		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j]) continue;
 		.@tem$ += (.@tem$ == "" ? "" : ",") + @inventorylist_id[.@j];
 	}
-	freeloop(0);
 	explode(.@l$, mercado_api("ordens", .@tem$), ";");
 	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
 		if (.@l$[.@i] == "") continue;
@@ -872,6 +872,12 @@ S_VenderOrdem:
 // S_VendeBid(índice na mochila, item, ordem, qtd): vende para UMA ordem fake do motor (teto diário incluso)
 S_VendeBid:
 	.@idx = getarg(0); .@id = getarg(1); .@bid = getarg(2); .@q = getarg(3);
+	// #753: relê a mochila agora; o motor registra a venda ao responder e não há como desfazer,
+	// então a pilha precisa ter o item e a quantidade antes do "vende"
+	getinventorylist;
+	for (.@j = 0; .@j < @inventorylist_count; .@j++) if (@inventorylist_idx[.@j] == .@idx) break;
+	if (.@j >= @inventorylist_count || @inventorylist_id[.@j] != .@id) return "err|O item mudou de lugar na mochila.";
+	if (@inventorylist_amount[.@j] < .@q) return "err|Você só tem " + @inventorylist_amount[.@j] + "x " + getitemname(.@id) + " nessa pilha.";
 	// revisão #720: confere antes (o motor já registra a venda quando responde)
 	explode(.@v$, mercado_api("ver_ordem", .@id, .@bid), ":");
 	if (atoi(.@v$[0]) < 1) return "err|Essa ordem já foi preenchida.";
@@ -881,7 +887,11 @@ S_VendeBid:
 	.@feitas = atoi(.@r$[0]);
 	.@total = atoi(.@r$[1]);
 	if (.@feitas < 1) return "err|Essa ordem já foi preenchida ou os comerciantes já gastaram o que podiam hoje (" + callfunc("F_InsertComma", atoi(mercado_api("teto"))) + " z ainda).";
-	delitemidx .@idx, .@feitas;
+	// #753: só paga se o item saiu mesmo da mochila
+	if (!delitemidx(.@idx, .@feitas)) {
+		debugmes "Mercado #753: " + strcharinfo(0) + " vendeu " + .@feitas + "x " + .@id + " para a ordem " + .@bid + " mas o item não saiu da mochila; nada foi pago.";
+		return "err|O item não saiu da mochila; a venda não foi paga.";
+	}
 	Zeny += .@total;
 	modstore_inc "t." + gettimestr("%Y%m%d", 9) + ".in", .@total;
 	callsub S_Hist, getcharid(3), "V", .@id, .@feitas, .@total / .@feitas;
@@ -921,7 +931,12 @@ S_Meus:
 		explode(.@a$, modstore_get("a." + .@k$[.@j], ""), "|");
 		if (atoi(.@a$[0]) != .@aid) continue;
 		if (.@an$ != "") .@an$ += ";";
-		.@an$ += .@k$[.@j] + ":" + .@a$[2] + ":" + .@a$[3];
+		// sempre 10 campos antes da data (anúncio antigo regravado sem as opções vazias do fim)
+		deletearray .@g$;
+		explode(.@g$, .@a$[2], ":");
+		.@an$ += .@k$[.@j] + ":" + .@g$[0];
+		for (.@x = 1; .@x < 10; .@x++) .@an$ += ":" + .@g$[.@x];
+		.@an$ += ":" + .@a$[3];
 	}
 	.@or$ = "";
 	.@k = modstore_keys("o", .@k$);
@@ -1297,7 +1312,10 @@ S_SellTo:
 		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j] || @inventorylist_enchantgrade[.@j])
 			return "err|" + getitemname(.@id[.@i]) + " equipado, refinado, com grade ou com carta não entra aqui.";
 		if (getarg(2, 0) && @inventorylist_favorite[.@j]) return "err|" + getitemname(.@id[.@i]) + " está nos favoritos com a trava de venda ligada.";
-		if (@inventorylist_amount[.@j] < .@q[.@i]) return "err|Você só tem " + @inventorylist_amount[.@j] + ".";
+		// #753: o mesmo índice repetido no pedido soma (a pilha precisa cobrir tudo)
+		.@soma = .@q[.@i];
+		for (.@k = 0; .@k < .@i; .@k++) if (.@idx[.@k] == .@idx[.@i]) .@soma += .@q[.@k];
+		if (@inventorylist_amount[.@j] < .@soma) return "err|Você só tem " + @inventorylist_amount[.@j] + ".";
 		.@bid[.@i] = 0;
 		for (.@s = 0; .@s < getarraysize(.@lj$); .@s++) {
 			explode(.@f$, .@lj$[.@s], ":");
@@ -1335,6 +1353,7 @@ S_Avisos:
 			explode(.@a$, modstore_get(.@key$, ""), "|");
 			.@aid = atoi(.@a$[0]);
 			if (.@aid < 1) continue;
+			deletearray .@g$;   // explode num array já usado deixa os campos do anúncio anterior
 			explode(.@g$, .@a$[2], ":");
 			// revisão #720: nunca paga mais do que o anúncio ainda tem (depois de uma queda o motor pode repetir)
 			.@q = min(.@q, atoi(.@g$[1]));
@@ -1346,7 +1365,14 @@ S_Avisos:
 			callsub S_Hist, .@aid, "V", .@id, .@q, .@pr;
 			.@left = atoi(.@g$[1]) - .@q;
 			if (.@left <= 0) modstore_delete .@key$;
-			else { .@g$[1] = "" + .@left; .@a$[2] = implode(.@g$, ":"); modstore_set .@key$, implode(.@a$, "|"); }
+			else {
+				// sempre os 10 campos (id:qtd:preço:ref:atr:c1:c2:c3:c4:opções): o implode perdia as opções vazias do fim
+				// e a data do anúncio caía na coluna errada ("Invalid Date" em Meus anúncios)
+				.@g$[1] = "" + .@left;
+				.@a$[2] = .@g$[0];
+				for (.@x = 1; .@x < 10; .@x++) .@a$[2] += ":" + .@g$[.@x];
+				modstore_set .@key$, implode(.@a$, "|");
+			}
 		} else {
 			.@key$ = "o." + .@n;
 			explode(.@o$, modstore_get(.@key$, ""), "|");
