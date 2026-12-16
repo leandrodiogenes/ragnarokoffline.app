@@ -319,6 +319,23 @@ BUILDIN_FUNC(caixas_abrir)
 }
 ''')
 
+# Mercado Central (#720): o script do NPC conversa com o motor da economia por um comando só.
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(mercado_api', 'BUILDIN_DEF(mercado_api, "s*"), // Midgard: Mercado Central (#720)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(mercado_api)', '''
+/*==========================================
+ * mercado_api("<op>", <args>...) -> texto. Protocolo em midgard/mercado.hpp. Marker: BUILDIN_FUNC(mercado_api)
+ *------------------------------------------*/
+#include "../map/midgard/mercado.hpp"
+BUILDIN_FUNC(mercado_api)
+{
+	std::vector<std::string> args;
+	for (int32 i = 3; script_hasdata(st, i); i++)
+		args.emplace_back(script_getstr(st, i));
+	script_pushstrcopy(st, midgard::mercado_api(script_getstr(st, 2), args).c_str());
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+
 # @legui: ponte do Legado.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(legui)', 'ACMD_DEF(legui), // Midgard: Legado')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_legui', '''

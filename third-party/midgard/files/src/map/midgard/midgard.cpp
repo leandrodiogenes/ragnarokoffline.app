@@ -46,6 +46,7 @@
 #include "bestiary.hpp"
 #include "caixa.hpp"
 #include "caixas.hpp"
+#include "mercado.hpp"
 #include "item_guard.hpp"
 #include "forge.hpp"
 #include "album.hpp"
@@ -542,6 +543,23 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`item_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Mercado Central (#720): estado de cada item do motor (núcleo mercado_core, binário) e o que é do mercado todo.
+		{ 30, "Mercado: motor da economia", {
+			"CREATE TABLE IF NOT EXISTS `midgard_mercado_item` ("
+			" `item_id` int unsigned NOT NULL,"
+			" `estado` mediumblob NOT NULL,"
+			" `atualizado` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
+			" PRIMARY KEY (`item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_mercado_meta` ("
+			" `id` tinyint unsigned NOT NULL,"
+			" `mundo` int unsigned NOT NULL,"
+			" `nivel` int NOT NULL,"
+			" `pago` text NOT NULL,"
+			" `avisos` mediumtext NOT NULL,"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -882,6 +900,7 @@ void init() {
 	g_ready = true;
 	observatory_init();
 	caixas_init();  // depois do g_ready: semeia as listas gravando config (set_config exige o núcleo pronto)
+	mercado_init();  // Mercado Central (#720): depois do g_ready
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
 		if (key.second == "enabled" && cfg.has_int && cfg.value_int != 0)
@@ -910,6 +929,7 @@ void final() {
 	dpsmeter_final();
 	caixa_final();
 	caixas_final();
+	mercado_final();
 	item_guard_final();
 	g_queue.clear();
 	g_origins.clear();

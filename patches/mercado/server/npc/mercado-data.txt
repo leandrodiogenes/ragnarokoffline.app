@@ -641,10 +641,8 @@ function	script	F_MC_Data	{
 	setarray $@mctt$[1380], "See", "Happy hunting!", "Buying Spore field loot", "WTB> Spore field loot", "B> Spore field drops", "{name} buys Spore field loot", "{name} is buying", "Buying", "AFK-----AFK", "etc", "Buying Payon Forest loot", "WTB> Payon Forest loot", "B> Payon Forest drops", "{name} buys Payon Forest loot", "{name} is buying", "B> > npc price", "Things.", "B> friends pls", "Buying Sograt Desert loot", "WTB> Sograt Desert loot", "B> Sograt Desert drops", "{name} buys Sograt Desert loot", "{name} is buying", "See", "B> ur soul, good price", "WTB", "Buying Orc field loot", "WTB> Orc field loot", "B> Orc field drops", "{name} buys Orc field loot", "{name} is buying", "AFK-----AFK", "WTB> a reason to log off", "B> friends pls", "Buying Kokomo Beach loot", "WTB> Kokomo Beach loot", "B> Kokomo Beach drops", "{name} buys Kokomo Beach loot", "{name} is buying", "zzz", "Come on", "B> friends pls", "Buying Geffen field loot", "WTB> Geffen field loot", "B> Geffen field drops", "{name} buys Geffen field loot", "{name} is buying", "B> hugs", "Buying", "B> ur soul, good price", "Buying Juno field loot", "WTB> Juno field loot", "B> Juno field drops", "{name} buys Juno field loot", "{name} is buying", "See", "WTB> luck +10", "buying stuff", "Buying Einbroch field loot", "WTB> Einbroch field loot";
 	setarray $@mctt$[1440], "B> Einbroch field drops", "{name} buys Einbroch field loot", "{name} is buying", "B> > npc price", "WTB, fair prices", "WTB> a happy life", "Buying Rachel field loot", "WTB> Rachel field loot", "B> Rachel field drops", "{name} buys Rachel field loot", "{name} is buying", "WTB> MVP card for 10z", "zzz", "WTB, fair prices", "Buying Ayothaya/Umbala loot", "WTB> Ayothaya/Umbala loot", "B> Ayothaya/Umbala drops", "{name} buys Ayothaya/Umbala loot", "{name} is buying", "B> > npc price", "WTB> MVP card for 10z", "WTB> a reason to log off";
 	// raridade MVP
-	set $@mci_rar[4074], 2;
 	set $@mci_rar[4121], 2;
 	set $@mci_rar[4123], 2;
-	set $@mci_rar[4127], 2;
 	set $@mci_rar[4128], 2;
 	set $@mci_rar[4131], 2;
 	set $@mci_rar[4132], 2;
@@ -659,10 +657,7 @@ function	script	F_MC_Data	{
 	set $@mci_rar[4147], 2;
 	set $@mci_rar[4148], 2;
 	set $@mci_rar[4168], 2;
-	set $@mci_rar[4169], 2;
-	set $@mci_rar[4210], 2;
 	set $@mci_rar[4236], 2;
-	set $@mci_rar[4246], 2;
 	set $@mci_rar[4263], 2;
 	set $@mci_rar[4276], 2;
 	set $@mci_rar[4302], 2;
@@ -687,7 +682,6 @@ function	script	F_MC_Data	{
 	set $@mci_rar[4403], 2;
 	set $@mci_rar[4407], 2;
 	set $@mci_rar[4408], 2;
-	set $@mci_rar[4410], 2;
 	set $@mci_rar[4419], 2;
 	set $@mci_rar[4425], 2;
 	set $@mci_rar[4430], 2;

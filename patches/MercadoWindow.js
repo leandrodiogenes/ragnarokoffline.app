@@ -30,6 +30,8 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
+import MercadoItem from './MercadoItem.js';
+import MercadoAdmin from './MercadoAdmin.js';   // #725: Ajustes em seções   // #722: mercado do item (preço por dia, ordens, histórico)
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import html from './MercadoWindow.html?raw';
@@ -450,8 +452,9 @@ function drawRows() {
 	$('.mw-next').disabled = page >= pages - 1;
 }
 
-async function openDetail(id) {
+async function openDetail(id, abaMk) {
 	detail = id;
+	detailRef = null; detailMk = null;   // nada do item anterior na linha da ordem
 	$('.mw-listarea').hidden = true;
 	$('.mw-detail').hidden = false;
 	$('.mw-dicon').textContent = '';
@@ -463,10 +466,17 @@ async function openDetail(id) {
 	refOf(id).then(r => {
 		if (!r || detail !== id) return;
 		const fair = Math.floor(r.P * 0.8);
-		$('.mw-do-price').value = String(fair || 1);
-		$('.mw-do-hint').textContent = r.P ? `mercado ~${fmt(r.P)} z · a partir de ~${fmt(fair)} z os vendedores aceitam rápido` : '';
+		$('.mw-do-price').value = String(r.P || fair || 1);
+		detailRef = r;
+		drawOrderHint();
 	});
 	await refreshOffers();
+	// #722: embaixo das ofertas, o mercado do item (divisória arrastável, como as ordens em Vender)
+	const det = await MercadoItem.painel($('.mw-detail'), id, {
+		request, janela: $('#MercadoWindow'), altura: position.mk || 300, aba: abaMk,
+		salvaAltura: h => { position.mk = h; position.save?.(); },
+	});
+	if (detail === id && det) { detailMk = det.m; drawOrderHint(); }
 }
 
 /** precoref <item>: preço de mercado, menor oferta, NPC paga, melhor ordem fake. */
@@ -487,6 +497,35 @@ async function createOrder() {
 		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
 	} catch (e) { message(e.message, 'error'); }
 	refreshSaldo();
+}
+
+// Linha "Criar ordem de compra": atalhos em % do preço e o que pesa na chance (#722).
+let detailRef = null, detailMk = null;
+function drawOrderHint() {
+	const hint = $('.mw-do-hint');
+	if (!hint) return;
+	const r = detailRef, m = detailMk;
+	const p = Math.max(0, Math.floor(+$('.mw-do-price').value || 0)), q = Math.max(1, Math.floor(+$('.mw-do-qty').value || 1));
+	if (!r?.P) { hint.textContent = ''; return; }
+	let pcts = $('.mw-do-pcts');
+	if (!pcts) {
+		pcts = el('span', 'mw-do-pcts');
+		for (const f of [0.8, 1, 1.3, 1.6, 2]) {
+			const b = el('button', 'mw-sub', `${Math.round(f * 100)}%`);
+			b.title = `${Math.round(f * 100)}% do preço de mercado`;
+			b.addEventListener('click', () => { $('.mw-do-price').value = String(Math.round((detailRef?.P || 0) * f)); drawOrderHint(); });
+			pcts.append(b);
+		}
+		hint.before(pcts);
+	}
+	const bids = m?.b || [], asks = m?.a || [];
+	const frente = bids.filter(b => b[0] > p).length;
+	const partes = [`mercado ~${fmt(r.P)} z`];
+	if (m) partes.push(`aparece ${MercadoItem.aparece(m.lam)}`);
+	if (asks.length && p >= asks[0][0]) partes.push(`tem anúncio por ${fmt(asks[0][0])} z: compra na hora`);
+	else if (m) partes.push(frente ? `${frente} ordem(ns) acima da sua` : 'a sua seria a maior ordem');
+	partes.push(`reserva ${fmt(p * q)} z na hora (volta se cancelar)`);
+	hint.textContent = partes.join(' · ');
 }
 
 function closeDetail() {
@@ -980,6 +1019,11 @@ async function selectSell(s) {
 	$('.mw-sf-price').value = String(suggestPrice(s.item, sellRef));
 	updateTotal();
 	drawSame(s);
+	// #722: vendidos na semana, gráfico pequeno, lugar na fila e o mercado completo do item
+	sellMk = null;
+	MercadoItem.resumoVenda($('.mw-sf'), s.item.ITID, {
+		request, abrir: () => { showTab('comprar'); openDetail(s.item.ITID, 'hist'); },
+	}).then(r => { if (sellSel === s) { sellMk = r; updateTotal(); } });
 	// ordem de compra fake para este item: vende na hora
 	const best = ordens.filter(o => o.id === s.item.ITID).sort((a, b) => b.price - a.price)[0];
 	const box = $('.mw-sf-order');
@@ -999,7 +1043,9 @@ function updateTotal() {
 	if (sellRef?.P && p > sellRef.P * 1.3) t += ' · bem acima do mercado: vai demorar';
 	else if (lowPrice()) t += ' · bem abaixo do mercado';
 	$('.mw-sf-total').textContent = t;
+	sellMk?.fila?.(p);
 }
+let sellMk = null;
 
 /** Preço abaixo de 70% do mercado: o Anunciar pede o 2º clique (#530). */
 function lowPrice() {
@@ -1441,9 +1487,25 @@ async function refreshSaldo() {
 		}).sort((a, b) => b.at - a.at);
 		maxAn = +p[6] || maxAn;   // anuncios_max (servidor novo manda no fim)
 		for (const s of ['.mw-saldo', '.mw-saldo2']) if ($(s)) $(s).textContent = `${fmt(meus.saldo)} z`;
+		drawReserva();
 		if (tab === 'gerenciar') drawMeus();
 		if (loteOn() && !loteRun) loteTotals();
 	} catch (e) { message(e.message, 'error'); }
+}
+
+// #721: o zeny das ordens abertas já saiu (do saldo do Mercado, o resto da mochila) e fica preso nelas.
+function drawReserva() {
+	const total = (meus.or || []).reduce((s, o) => s + o.qty * o.price, 0);
+	const saldo = $('.mw-saldo');
+	if (!saldo) return;
+	let r = $('.mw-reserva');
+	if (!r) { r = el('div', 'mw-reserva'); r.innerHTML = '<span class="rl">Em ordens <em></em></span><span class="rv"></span>'; saldo.after(r); }
+	r.hidden = !total;
+	const n = meus.or.length;
+	r.querySelector('em').textContent = n;
+	r.querySelector('.rv').textContent = `${fmt(total)} z`;
+	r.setAttribute('aria-label', `${fmt(total)} z reservados em ${n} ${n === 1 ? 'ordem' : 'ordens'}`);
+	r.title = 'Saiu na hora em que você criou a ordem. Volta para o saldo do Mercado se você cancelar; o que encher vira item no Armazém.';
 }
 
 function drawMeus() {
@@ -1645,29 +1707,13 @@ async function refreshAdmin() {
 		const p = (await request('admin')).split('|');
 		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
 		$('.mw-adm-info').textContent = `${p[2]} vendedores e ${p[3]} compradores abertos · próxima troca em ${dur(+p[4])} · último tick há ${dur(+p[5])} · store ${fmt(Math.round(+p[6] / 1024))} KiB`;
-		const list = $('.mw-adm-list');
-		list.textContent = '';
-		for (const r of (p[1] || '').split(';').filter(Boolean)) {
-			const [key, val, lo, hi, custom] = r.split(',');
-			const [label, help] = ADM[key] || [key, ''];
-			const row = el('div', 'mw-adm-row');
-			const lab = el('label', '', label);
-			if (custom === '1') lab.append(el('em', '', 'ajustado'));
-			lab.append(el('small', '', `${help} (${fmt(+lo)}–${fmt(+hi)})`));
-			const input = el('input');
-			input.type = 'number';
-			input.min = lo;
-			input.max = hi;
-			input.value = val;
-			const save = el('button', 'mw-btn', 'Salvar');
-			save.addEventListener('click', () => adminCall(`adminset ${key} ${Math.floor(+input.value)}`));
-			input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') save.click(); });
-			const reset = el('button', 'mw-btn', 'Padrão');
-			reset.title = 'Volta ao valor do Settings → Mods';
-			reset.addEventListener('click', () => adminCall(`adminset ${key} -1`));
-			row.append(lab, input, save, reset);
-			list.append(row);
-		}
+		// #725: seções com explicação, valor em uso, padrão e um rascunho salvo de uma vez (MercadoAdmin.js)
+		const linhas = (p[1] || '').split(';').filter(Boolean).map(r => {
+			const [key, val, lo, hi, custom, pad] = r.split(',');
+			return { key, val: +val, lo: +lo, hi: +hi, custom: custom === '1', pad: pad === undefined ? undefined : +pad };
+		});
+		const rates = (p[7] || '').split(',').filter(Boolean).map(Number);
+		MercadoAdmin.desenha($('.mw-adm-list'), linhas, rates.length ? rates : null, { request, message, salvo: () => {} });
 	} catch (e) { message(e.message, 'error'); }
 }
 async function adminCall(line) {
@@ -1917,6 +1963,8 @@ MercadoWindow.init = function () {
 	this.draggable('.mw-titlebar');
 	$('.mw-close').addEventListener('click', () => this.close());
 	root().querySelectorAll('.mw-nav[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+	$('.mw-do-price')?.addEventListener('input', drawOrderHint);
+	$('.mw-do-qty')?.addEventListener('input', drawOrderHint);
 	$('.mw-refresh').addEventListener('click', () => refreshLista());
 	$('.mw-whrefresh').addEventListener('click', () => refreshWh());
 	$('.mw-back').addEventListener('click', closeDetail);
