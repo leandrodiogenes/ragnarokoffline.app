@@ -42,10 +42,15 @@
 #LootCounter .ls.done .goal i{background:var(--ui-ok)}
 #LootCounter .ls.goaled .lq{bottom:4px}
 #LootCounter .ls.more{font:600 12px var(--ui-font);color:var(--ui-ac);background:var(--ui-ac-soft);border:1px dashed var(--ui-ac-line);cursor:pointer}
+/* piscar: dois nomes iguais (hit/hit2) que se alternam, para reiniciar a animação sem forçar layout */
 #LootCounter .ls.hit{animation:lc-hit .6s ease-out}
+#LootCounter .ls.hit2{animation:lc-hit2 .6s ease-out}
 @keyframes lc-hit{0%{box-shadow:0 0 0 2px var(--ui-ac),0 0 10px var(--ui-ac)}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes lc-hit2{0%{box-shadow:0 0 0 2px var(--ui-ac),0 0 10px var(--ui-ac)}100%{box-shadow:0 0 0 0 transparent}}
 #LootCounter .ls.card.hit{animation-name:lc-hitg}
+#LootCounter .ls.card.hit2{animation-name:lc-hitg2}
 @keyframes lc-hitg{0%{box-shadow:0 0 0 2px var(--ui-gold),0 0 14px var(--ui-gold)}100%{box-shadow:0 0 6px color-mix(in srgb,var(--ui-gold) 55%,transparent)}}
+@keyframes lc-hitg2{0%{box-shadow:0 0 0 2px var(--ui-gold),0 0 14px var(--ui-gold)}100%{box-shadow:0 0 6px color-mix(in srgb,var(--ui-gold) 55%,transparent)}}
 #LootCounter .ls.lift{opacity:.35}
 #LootCounter .ls.drop-l{box-shadow:inset 3px 0 0 var(--ui-ac)}
 /* redimensionar pelas bordas: laterais = colunas, topo/base (o lado sem a barra) = linhas. A área de pegar fica toda FORA do

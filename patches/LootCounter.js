@@ -128,6 +128,8 @@ widget.needFocus = false;
 const box = () => widget.getRoot()?.querySelector('#LootCounter');
 const visible = () => !!prefs.open;
 let slots = [], built = '', sbw = 0;
+/** Slot preso ao item (id → elemento): a ordem "Recentes" move o elemento com um insertBefore, sem preencher de novo. */
+let byId = new Map(), spare = [], moreEl = null;
 
 function geom() {
 	const z = prefs.size[prefs.mode], exp = prefs.mode === 'exp';
@@ -172,7 +174,7 @@ function rebuild(force) {
 				<span class="ui-seg">${[['recent', 'Recentes', 'O último item que entrou fica logo depois dos fixados.'], ['qtd', 'Qtd', 'Maior quantidade primeiro.'], ['valor', 'Valor', 'Maior valor de venda ao NPC primeiro.']].map(([k, n, t]) => `<button class="${prefs.order === k ? 'on' : ''}" data-ord="${k}" title="${t}">${n}</button>`).join('')}</span></div>` : ''}
 			<div class="gw"><div class="g"></div></div>
 			<span class="rz rzl" data-rz="l" title="Redimensionar: colunas (anda de slot em slot)"></span><span class="rz rzr" data-rz="r" title="Redimensionar: colunas (anda de slot em slot)"></span><span class="rz rzv" data-rz="v" title="Redimensionar: linhas (anda de slot em slot)"></span><span class="rz rzc rzlv" data-rz="lv" title="Redimensionar: colunas e linhas (anda de slot em slot)"></span><span class="rz rzc rzrv" data-rz="rv" title="Redimensionar: colunas e linhas (anda de slot em slot)"></span>`;
-		slots = [];
+		slots = []; byId = new Map(); spare = []; moreEl = null;
 		if (drag?.kind === 'rz') b.querySelector(`[data-rz="${drag.side}"]`)?.classList.add('act');   // refeita no meio do arraste: a pega continua acesa
 		const gw = b.querySelector('.gw');
 		sbw = exp ? Math.max(0, gw.offsetWidth - gw.clientWidth) || 8 : 0;   // a barra de rolagem entra na conta: a grade fica exata
@@ -196,20 +198,29 @@ function fill(changed) {
 	if (!b || b.hidden) return;
 	const g = geom(), exp = prefs.mode === 'exp', grid = b.querySelector('.g'), L = list(), cap = g.c * g.r;
 	const n = exp ? Math.max(cap, Math.ceil(L.length / g.c) * g.c) : cap;
-	while (slots.length < n) { const s = document.createElement('span'); s.className = 'islot ls'; grid.append(s); slots.push(s); }
-	while (slots.length > n) slots.pop().remove();
 	const overflow = !exp && prefs.more && L.length > cap;
+	const mk = () => { const e = document.createElement('span'); e.className = 'islot ls'; return e; };
+	const want = [], seen = new Set();
+	let free = 0;
 	for (let i = 0; i < n; i++) {
-		const s = slots[i];
-		let key, cls = 'islot ls', it = null;
-		if (overflow && i === cap - 1) { const k = L.length - cap + 1; key = 'more' + k; cls += ' more'; }
-		else if ((it = L[i])) {
+		let s, key, cls = 'islot ls', it = null;
+		if (overflow && i === cap - 1) {
+			s = moreEl ||= mk();
+			key = 'more' + (L.length - cap + 1); cls += ' more';
+		} else if ((it = L[i])) {
+			s = byId.get(it.id);
+			if (!s) { s = mk(); byId.set(it.id, s); }
+			seen.add(it.id);
 			const goal = goals.get(it.id);
 			cls += (it.pin ? ' pin' : '') + (it.n ? '' : ' zero') + (isCard(it.id) ? ' card' : '') + (goal ? ' goaled' + (it.n >= goal ? ' done' : '') : '');
 			key = `${it.id}:${it.n}:${cls}:${goal || 0}`;
-		} else { key = 'empty'; cls += ' empty'; }
+		} else {
+			s = spare[free] || (spare[free] = mk());
+			free++;
+			key = 'empty'; cls += ' empty';
+		}
+		want.push(s);
 		if (s._k === key) continue;   // nada mudou neste slot: não toca no DOM
-		const sameItem = it && s._id === it.id;
 		s._k = key; s.className = cls;
 		if (!it) {
 			s._id = 0; s.dataset.id = '';
@@ -218,7 +229,7 @@ function fill(changed) {
 			delete s.__isItem; s.__isOpts = { info: false };   // vazio: sem tooltip nem detalhe; o clique direito vai para o fundo
 			continue;
 		}
-		if (!sameItem) {
+		if (s._id !== it.id) {   // só na 1ª vez deste item: o elemento fica com ele
 			s.replaceChildren(); s._id = it.id; s.dataset.id = it.id;
 			ItemSlot.fill(s, { ITID: it.id, IsIdentified: 1 }, { count: 0, badges: false, note: () => slotNote(+s.dataset.id), menu: () => slotMenu(+s.dataset.id) });
 		}
@@ -232,8 +243,18 @@ function fill(changed) {
 			if (!gb) { gb = document.createElement('span'); gb.className = 'goal'; gb.append(document.createElement('i')); s.append(gb); }
 			gb.firstChild.style.width = `${Math.min(100, it.n / goal * 100)}%`;
 		} else gb?.remove();
-		if (changed?.has?.(it.id) && prefs.flash) { s.classList.remove('hit'); void s.offsetWidth; s.classList.add('hit'); }
+		// piscar sem forçar layout: alterna entre dois nomes de animação (o className acima já tirou o anterior)
+		if (changed?.has?.(it.id) && prefs.flash) s.classList.add(s._h = s._h === 'hit' ? 'hit2' : 'hit');
 	}
+	// sai da grade o que não está mais na lista (item oculto, filtrado ou além da área); vazios a mais também
+	for (const [id, el] of byId) if (!seen.has(id)) { el.remove(); byId.delete(id); }
+	for (const el of spare.splice(free)) el.remove();
+	if (!overflow && moreEl) { moreEl.remove(); moreEl = null; }
+	// ordem: só move o que está fora do lugar (item que entrou em "Recentes" = um insertBefore)
+	const kids = grid.children;
+	for (let i = 0; i < want.length; i++) if (kids[i] !== want[i]) grid.insertBefore(want[i], kids[i] || null);
+	while (kids.length > want.length) kids[kids.length - 1].remove();
+	slots = want;
 	let msg = b.querySelector('.empty-msg');
 	if (!L.length && !msg) b.querySelector('.gw').insertAdjacentHTML('beforeend', `<div class="empty-msg">${loaded ? 'Nada ainda. Clique direito para fixar um item.' : 'Carregando…'}</div>`);
 	else if (L.length && msg) msg.remove();
