@@ -227,32 +227,38 @@ let onServerEvent = null;
 //
 //     0x0CF0 CZ_UI_REQUEST  W id, W len, L req, char cmd[24], body (UTF-8)
 //     0x0CF1 ZC_UI_REPLY    W id, W len, L req, B flags (1 more, 2 error), B code, body
-//     0x0CF2 ZC_UI_EVENT    W id, W len, char cmd[24], body   (reserved, #774)
+//     0x0CF2 ZC_UI_EVENT    W id, W len, char cmd[24], body   (instead of @@event, #774)
 //
 // Neither side may send a packet the other does not know: rAthena drops the
 // connection on one, and roBrowser swallows everything buffered after an id
 // it has no length for. So the client first asks by chat, `@ponteui <id>
 // hello`; an old server never answers and every window stays on the chat. A
-// new one answers `1|cmd,cmd,...` (the commands it lets through) or `off`.
-// Only those commands then go by packet, and the server answers by packet only
-// a request that came by packet. A reconnect forgets all of it. A reply that
-// still comes back by chat (an NPC module) is taken just the same.
+// new one answers `1|*` (every command; `1|a,b` names them) or `off`. Those
+// commands then go by packet; one the server has switched off answers "not
+// let through" and goes again by chat. The server answers by packet only a
+// request that came by packet (an NPC's @@reply lines are joined there), and
+// sends every @@event of this connection as 0x0CF2. A reconnect forgets all of
+// it. A reply that still comes back by chat is taken just the same.
 // ---------------------------------------------------------------------------
 
 const UI_REQUEST = 0x0cf0, UI_REPLY = 0x0cf1, UI_EVENT = 0x0cf2;
 const CMD_LEN = 24;
 const MAX_REQUEST = 32000;          // the server reads up to 32 KB per packet once the handshake is done
-const RETRY_MS = 15000;             // a hello lost in a map change is asked again after this
+const RETRY_MS = 3000;              // a hello lost while the map loads (login) is asked again after this
+const HELLO_MS = 3000;
+const HELLO_TRIES = 5;              // an old server never answers: then this connection stays on the chat
 const FLAG_MORE = 1, FLAG_ERROR = 2;
 const CODE_NOT_ALLOWED = 2, CODE_OFF = 4;
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder('utf-8');
-const bridge = { state: 'unknown', commands: new Set(), at: 0, log: [] };
+// commands: what the server lets through ('*' = all, #774); denied: refused since (switched off one by one).
+const bridge = { state: 'unknown', commands: new Set(), denied: new Set(), at: 0, tries: 0, log: [], events: {} };
 // For tools/perf/ondecai.mjs and the game-access tool: read-only view of the bridge.
 globalThis.__ponte = {
 	get state() { return bridge.state; },
 	get commands() { return [...bridge.commands]; },
 	get log() { return bridge.log.slice(); },
+	get events() { return JSON.parse(JSON.stringify(bridge.events)); },  // { name: { pacote, chat } }
 };
 
 function record(request, bytes) {
@@ -315,7 +321,7 @@ function onReply(pkt) {
 	// Not let through (or the bridge was switched off): the same request again, by chat.
 	if (pkt.code === CODE_NOT_ALLOWED || pkt.code === CODE_OFF) {
 		if (pkt.code === CODE_OFF) bridge.state = 'off';
-		bridge.commands.delete(request.command);
+		bridge.denied.add(request.command);
 		request.via = 'chat'; request.chunks = [];
 		if (request.send(request.line)) return;
 	}
@@ -324,9 +330,15 @@ function onReply(pkt) {
 	request.reject(new Error(`@${request.command}: ${text || 'a ponte por pacote recusou o pedido'} (código ${pkt.code})`));
 }
 
+function countEvent(name, via) {
+	const e = bridge.events[name] ||= { pacote: 0, chat: 0 };
+	e[via]++;
+}
+
 function resetBridge() {
 	bridge.state = 'unknown';
 	bridge.commands = new Set();
+	bridge.denied = new Set();
 	bridge.tries = 0;
 }
 
@@ -334,11 +346,10 @@ function resetBridge() {
 function ensureBridge(send) {
 	if (bridge.state === 'on' || bridge.state === 'off' || bridge.state === 'asking') return;
 	if (bridge.state === 'failed' && performance.now() - bridge.at < RETRY_MS) return;
-	// An old server never answers: after three tries this connection stays on the chat.
-	if ((bridge.tries = (bridge.tries || 0) + 1) > 3) { bridge.state = 'off'; return; }
+	if (++bridge.tries > HELLO_TRIES) { bridge.state = 'off'; return; }
 	bridge.state = 'asking';
 	bridge.at = performance.now();
-	chatRequest('ponteui', 'hello', 5000, send).then(text => {
+	chatRequest('ponteui', 'hello', HELLO_MS, send).then(text => {
 		if (bridge.state !== 'asking') return;  // reconnected meanwhile
 		const [version, list] = String(text).split('|');
 		if (version === '1') {
@@ -372,7 +383,7 @@ function install() {
 	Network.registerPacket(UI_REPLY, PONTE_ZC_UI_REPLY);
 	Network.registerPacket(UI_EVENT, PONTE_ZC_UI_EVENT);
 	Network.hookPacket(PONTE_ZC_UI_REPLY, onReply);
-	Network.hookPacket(PONTE_ZC_UI_EVENT, pkt => onServerEvent?.(pkt.command, pkt.text));
+	Network.hookPacket(PONTE_ZC_UI_EVENT, pkt => { countEvent(pkt.command, 'pacote'); onServerEvent?.(pkt.command, pkt.text); });
 	// Every connection (login, character server, map server, a reconnect) starts on the chat again.
 	const connect = Network.connect;
 	Network.connect = function (...args) { resetBridge(); return connect.apply(this, args); };
@@ -381,6 +392,7 @@ function install() {
 		const event = typeof text === 'string' ? EVENT.exec(text) : null;
 		if (event) {
 			hideBubble(text);
+			countEvent(event[1], 'chat');
 			onServerEvent?.(event[1], event[2] || '');
 			return undefined;
 		}
@@ -453,6 +465,6 @@ function sendRequest(command, text, timeout, send, packet) {
 export function request(command, text, timeout, send) {
 	install();
 	ensureBridge(send);
-	const packet = bridge.state === 'on' && bridge.commands.has(command);
+	const packet = bridge.state === 'on' && (bridge.commands.has('*') || bridge.commands.has(command)) && !bridge.denied.has(command);
 	return sendRequest(command, text, timeout, send, packet);
 }

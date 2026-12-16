@@ -580,6 +580,21 @@ if 'clif_parse_UiRequest' not in text:
     text = text.replace(anchor, '/// Midgard: pedido de janela por pacote (#773).\n'
                         'void clif_parse_UiRequest(int32 fd, map_session_data* sd) {\n\tmidgard::ponte_request(fd, sd);\n}\n\n' + anchor, 1)
     clif_cpp.write_text(text, encoding='utf-8', newline='\n')
+# #774: linhas @@reply/@@event para o jogador (clif_displaymessage do C++ e dispbottom do NPC) viram pacote na sessão da ponte.
+text = clif_cpp.read_text(encoding='utf-8')
+if 'midgard::ponte_line' not in text:
+    display = 'void clif_displaymessage(const int32 fd, const char* mes)\n{\n\tnullpo_retv(mes);\n'
+    color = ('void clif_messagecolor_target(const block_list* bl, unsigned long color, const char *msg, bool rgb2bgr, '
+             'enum send_target type, const map_session_data* sd) {\n\tuint16 msg_len = (uint16)(strlen(msg) + 1);\n'
+             '\tuint8 buf[CHAT_SIZE_MAX];\n\n\tnullpo_retv(bl);\n')
+    if text.count(display) != 1 or text.count(color) != 1:
+        sys.exit('clif.cpp: âncora do clif_displaymessage ou do clif_messagecolor_target (ponte por pacote) não encontrada')
+    text = text.replace(display, display + '\tif (midgard::ponte_line(fd, mes)) // Midgard: ponte por pacote (#774)\n\t\treturn;\n', 1)
+    text = text.replace(color, color + '\tif (type == SELF) { // Midgard: ponte por pacote (#774), dispbottom\n'
+                        '\t\tconst block_list* to = sd != nullptr ? sd : bl;\n'
+                        '\t\tif (to->type == BL_PC && midgard::ponte_line(static_cast<const map_session_data*>(to)->fd, msg))\n'
+                        '\t\t\treturn;\n\t}\n', 1)
+    clif_cpp.write_text(text, encoding='utf-8', newline='\n')
 packetdb = server / 'src/map/clif_packetdb.hpp'
 text = packetdb.read_text(encoding='utf-8')
 if 'clif_parse_UiRequest' not in text:

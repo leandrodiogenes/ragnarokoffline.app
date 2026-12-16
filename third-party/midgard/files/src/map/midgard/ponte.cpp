@@ -9,6 +9,7 @@
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <common/socket.hpp>
 #include <common/strlib.hpp>
@@ -35,23 +36,27 @@ constexpr size_t CMD_LEN = 24;
 enum e_code : uint8 { CODE_OK = 0, CODE_UNKNOWN = 1, CODE_NOT_ALLOWED = 2, CODE_TOO_BIG = 3, CODE_OFF = 4 };
 enum e_flag : uint8 { FLAG_MORE = 1, FLAG_ERROR = 2 };
 
-/// Comandos de janela que podem ir pelo pacote; cada um liga com `@midgard set ponte <comando> 1`.
-/// Padrão: só o Atlas (POC). Os outros entram na #774.
-const char* const COMMANDS[] = { "atlasui", "albui", "arsui", "bestui", "bossui", "caixa", "caixasui", "cardui", "cdata", "classeui",
-	"compui", "dpsui", "forgeui", "guardui", "legui", "lootui", "obsui", "questui", "recui", "skillui", "statui", "treinoui" };
+constexpr size_t MAX_PARTS = 4096;       ///< pedaços de @@reply guardados por pedido (Kafra no Mercado: ~1.600)
 
 struct s_session {
 	uint32 account = 0, chr = 0, login = 0;
 	std::deque<uint32> pending;
+	/// Pedido por pacote respondido em linhas @@reply (NPC ou C++ montado à mão): pedaços até chegar o último.
+	struct s_parts { std::vector<std::string> text; std::vector<bool> got; size_t left = 0; };
+	std::unordered_map<uint32, s_parts> parts;
 };
 
 std::unordered_map<int32, s_session> g_sessions;
 
+/// Todo comando de janela vai pelo pacote (#774); `@midgard set ponte <comando> 0` tira um, `ponte todos 0` tira todos.
 bool allowed(const char* cmd) {
-	for (const char* c : COMMANDS)
-		if (std::strcmp(c, cmd) == 0)
-			return config_int("ponte", c, std::strcmp(c, "atlasui") == 0 ? 1 : 0) != 0;
-	return false;
+	if (cmd[0] == '\0' || std::strcmp(cmd, "ponteui") == 0)
+		return false;
+	for (const char* c = cmd; *c != '\0'; ++c)
+		if (!ISALNUM(*c) && *c != '_')
+			return false;
+	const int64 one = config_int("ponte", cmd, -1);
+	return one >= 0 ? one != 0 : config_int("ponte", "todos", 1) != 0;
 }
 
 bool same(const s_session& s, const map_session_data& sd) {
@@ -98,8 +103,85 @@ void fail(const int32 fd, uint32 req, e_code code, const char* text) {
 	send_packet(fd, req, FLAG_ERROR, code, text, std::strlen(text));
 }
 
+/// Resposta inteira, em pacotes de até CHUNK com a marca "continua".
+void send_reply(const int32 fd, uint32 req, const std::string& payload) {
+	if (payload.size() > MAX_REPLY) {
+		fail(fd, req, CODE_TOO_BIG, "Resposta grande demais para a ponte.");
+		return;
+	}
+	size_t at = 0;
+	do {
+		const size_t n = std::min(CHUNK, payload.size() - at);
+		const bool more = at + n < payload.size();
+		send_packet(fd, req, more ? FLAG_MORE : 0, CODE_OK, payload.data() + at, n);
+		at += n;
+	} while (at < payload.size());
+}
+
+/// 0x0CF2: W id, W len, char cmd[24], corpo.
+void send_event(const int32 fd, const char* cmd, size_t cmd_len, const char* body, size_t n) {
+	const size_t len = 4 + CMD_LEN + n;
+	WFIFOHEAD(fd, len);
+	WFIFOW(fd, 0) = PONTE_ZC_EVENT;
+	WFIFOW(fd, 2) = static_cast<uint16>(len);
+	std::memset(WFIFOP(fd, 4), 0, CMD_LEN);
+	std::memcpy(WFIFOP(fd, 4), cmd, std::min(cmd_len, CMD_LEN - 1));
+	if (n > 0)
+		std::memcpy(WFIFOP(fd, 4 + CMD_LEN), body, n);
+	WFIFOSET(fd, len);
+}
+
 void forget(s_session& s, uint32 req) {
 	s.pending.erase(std::remove(s.pending.begin(), s.pending.end(), req), s.pending.end());
+	s.parts.erase(req);
+}
+
+/// Tira o pedido da fila; false se ele não veio por pacote (ou já saiu da fila).
+bool take(s_session& s, uint32 req) {
+	auto it = std::find(s.pending.begin(), s.pending.end(), req);
+	if (it == s.pending.end())
+		return false;
+	s.pending.erase(it);
+	return true;
+}
+
+/// `@@reply <req> <parte>/<total> <texto>` de um pedido que veio por pacote: guarda o pedaço e, com todos, manda a resposta.
+bool reply_line(const int32 fd, s_session& s, const char* line) {
+	char* end = nullptr;
+	const unsigned long req = std::strtoul(line, &end, 10);
+	if (end == line || *end != ' ')
+		return false;
+	const char* p = end + 1;
+	const unsigned long part = std::strtoul(p, &end, 10);
+	if (end == p || *end != '/')
+		return false;
+	p = end + 1;
+	const unsigned long total = std::strtoul(p, &end, 10);
+	if (end == p || (*end != ' ' && *end != '\0') || part < 1 || part > total || total > MAX_PARTS)
+		return false;
+	const uint32 id = static_cast<uint32>(req);
+	if (std::find(s.pending.begin(), s.pending.end(), id) == s.pending.end())
+		return false;  // pedido do chat: a linha segue pelo chat
+	s_session::s_parts& got = s.parts[id];
+	if (got.text.size() != total) {
+		got.text.assign(total, std::string());
+		got.got.assign(total, false);
+		got.left = total;
+	}
+	got.text[part - 1] = *end == ' ' ? std::string(end + 1) : std::string();
+	if (!got.got[part - 1]) {
+		got.got[part - 1] = true;
+		--got.left;
+	}
+	if (got.left > 0)
+		return true;
+	std::string payload;
+	for (const std::string& g : got.text)
+		payload += g;
+	take(s, id);
+	s.parts.erase(id);
+	send_reply(fd, id, payload);
+	return true;
 }
 
 }  // namespace
@@ -118,13 +200,8 @@ int32 ponte_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "off";
 	} else {
 		session_of(fd, *sd, true);
-		out = std::string(VERSION) + "|";
-		bool first = true;
-		for (const char* c : COMMANDS)
-			if (allowed(c)) {
-				out += (first ? "" : ",") + std::string(c);
-				first = false;
-			}
+		// "*" = todo comando (#774); um desligado com `@midgard set ponte <cmd> 0` responde "não liberado" e o client volta ao chat.
+		out = std::string(VERSION) + "|" + (config_int("ponte", "todos", 1) != 0 ? "*" : "");
 	}
 	ui_reply(fd, req, out);  // pelo chat: o pedido do aperto de mão veio por ele
 	return 0;
@@ -158,8 +235,10 @@ void ponte_request(const int32 fd, map_session_data* sd) {
 		return;
 	}
 	s->pending.push_back(req);
-	if (s->pending.size() > MAX_PENDING)
+	if (s->pending.size() > MAX_PENDING) {
+		s->parts.erase(s->pending.front());
 		s->pending.pop_front();
+	}
 	if (!is_atcommand(fd, sd, text.c_str(), 1)) {
 		forget(*s, req);
 		fail(fd, req, CODE_UNKNOWN, "Comando desconhecido ou sem permissão.");
@@ -175,23 +254,37 @@ bool ponte_reply(const int32 fd, const char* req, const std::string& payload) {
 		return false;
 	char* end = nullptr;
 	const unsigned long id = std::strtoul(req, &end, 10);
-	if (end == req || *end != '\0')
+	if (end == req || *end != '\0' || !take(*s, static_cast<uint32>(id)))
 		return false;
-	auto it = std::find(s->pending.begin(), s->pending.end(), static_cast<uint32>(id));
-	if (it == s->pending.end())
+	s->parts.erase(static_cast<uint32>(id));
+	send_reply(fd, static_cast<uint32>(id), payload);
+	return true;
+}
+
+bool ponte_line(const int32 fd, const char* line) {
+	if (line == nullptr || line[0] != '@' || line[1] != '@')
 		return false;
-	s->pending.erase(it);
-	if (payload.size() > MAX_REPLY) {
-		fail(fd, static_cast<uint32>(id), CODE_TOO_BIG, "Resposta grande demais para a ponte.");
-		return true;
-	}
-	size_t at = 0;
-	do {
-		const size_t n = std::min(CHUNK, payload.size() - at);
-		const bool more = at + n < payload.size();
-		send_packet(fd, static_cast<uint32>(id), more ? FLAG_MORE : 0, CODE_OK, payload.data() + at, n);
-		at += n;
-	} while (at < payload.size());
+	const bool is_reply = std::strncmp(line, "@@reply ", 8) == 0, is_event = std::strncmp(line, "@@event ", 8) == 0;
+	if (!is_reply && !is_event)
+		return false;
+	map_session_data* sd = player_of(fd);
+	if (sd == nullptr)
+		return false;
+	s_session* s = session_of(fd, *sd, false);
+	if (s == nullptr)
+		return false;  // sem aperto de mão: client antigo, tudo pelo chat
+	if (is_reply)
+		return reply_line(fd, *s, line + 8);
+	if (config_int("ponte", "eventos", 1) == 0)
+		return false;
+	const char* name = line + 8;
+	size_t n = 0;
+	while (name[n] != '\0' && name[n] != ' ')
+		++n;
+	if (n == 0 || n >= CMD_LEN)
+		return false;
+	const char* body = name[n] == ' ' ? name + n + 1 : name + n;
+	send_event(fd, name, n, body, std::strlen(body));
 	return true;
 }
 

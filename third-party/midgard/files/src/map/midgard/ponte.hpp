@@ -6,21 +6,23 @@
 // Pacotes (tamanho variável, IDs livres na packetver 20221005; o client registra os mesmos em PacketLength):
 //   0x0CF0 CZ_UI_REQUEST  W id, W len, L req, char cmd[24], corpo (UTF-8, sem NUL)
 //   0x0CF1 ZC_UI_REPLY    W id, W len, L req, B flags (1 = continua, 2 = erro), B código, corpo
-//   0x0CF2 ZC_UI_EVENT    reservado para os avisos (@@event), #774
+//   0x0CF2 ZC_UI_EVENT    W id, W len, char cmd[24], corpo   (no lugar da linha @@event, #774)
 //
 // Aperto de mão (seguro com client ou servidor de versão antiga):
 //   1. O client novo pergunta pelo chat: `@ponteui <req> hello`. Servidor antigo não conhece o comando: a janela fica no chat.
 //   2. O servidor novo marca a sessão, sobe o buffer de leitura dela para 32 KB e responde pelo chat
-//      `1|cmd,cmd,...` (versão e comandos liberados) ou `off`.
-//   3. Só então o client manda pacotes, e só para os comandos liberados. O servidor só responde por pacote
-//      a pedido que chegou por pacote; o resto continua no chat.
+//      `1|*` (versão; `*` = todo comando, #774) ou `off`.
+//   3. Só então o client manda pacotes. O servidor só responde por pacote a pedido que chegou por pacote;
+//      comando desligado responde "não liberado" e o client refaz o pedido pelo chat.
 //
 // O despachante entrega o pedido ao is_atcommand, como se fosse digitado: mesma permissão de grupo, mesmos
 // bindatcmd de NPC, mesmo log (quiet_command). Por isso, até a #775, o pedido inteiro cabe em CHAT_SIZE_MAX.
-// Resposta de módulo que não passa por ui_reply (NPC, @@reply montado à mão) ainda volta pelo chat; o client
-// aceita a resposta pelos dois caminhos.
+// Resposta: `ui_reply` vai direto num pacote; quem responde em linhas `@@reply` (dispbottom do NPC, C++ montado
+// à mão, modstore) é juntado por ponte_line, chamado no clif_displaymessage e no clif_messagecolor_target.
+// Na sessão que fez o aperto de mão, toda linha `@@event` vira 0x0CF2.
 //
-// Config (@midgard set ponte <chave> 0|1): `enabled` (padrão 1) e um por comando liberado (padrão: só atlasui).
+// Config (@midgard set ponte <chave> 0|1): `enabled` (tudo), `todos` (padrão 1), `<comando>` (desliga ou liga um),
+// `eventos` (padrão 1, avisos por pacote).
 
 #ifndef MIDGARD_PONTE_HPP
 #define MIDGARD_PONTE_HPP
@@ -43,6 +45,8 @@ int32 ponte_ui(const int32 fd, map_session_data* sd, const char* message);
 void ponte_request(const int32 fd, map_session_data* sd);
 /// Resposta de um pedido que veio por pacote: manda ZC_UI_REPLY e devolve true. False = o pedido veio pelo chat.
 bool ponte_reply(const int32 fd, const char* req, const std::string& payload);
+/// Linha de chat para o jogador (clif_displaymessage / dispbottom): true = foi por pacote e não vai pelo chat.
+bool ponte_line(const int32 fd, const char* line);
 
 }  // namespace midgard
 
