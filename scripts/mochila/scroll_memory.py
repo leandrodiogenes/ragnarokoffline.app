@@ -89,8 +89,19 @@ METHODS = r"""	// ─── Mochila: scroll memory ─────────�
 		const ttl = own ?? table[this.name] ?? table.default;
 		if (!ttl) return;
 		const list = [];
+		// Only elements that can scroll (overflow not visible), and never inside
+		// content-visibility auto/hidden: reading scrollTop of every element there
+		// forces one layout per element (Atlas with a map detail open: 1.9 s frozen
+		// on every warp, #715). Same walk as ThemeScroll collect (#703).
 		const nodes = [this._host];
-		if (this._container) nodes.push(this._container, ...this._container.querySelectorAll('*'));
+		const stack = this._container ? [this._container] : [];
+		while (stack.length) {
+			const el = stack.pop();
+			const cs = getComputedStyle(el);
+			if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') nodes.push(el);
+			if (cs.contentVisibility === 'auto' || cs.contentVisibility === 'hidden') continue;
+			for (let c = el.lastElementChild; c; c = c.previousElementSibling) stack.push(c);
+		}
 		for (const el of nodes) {
 			const top = el.scrollTop;
 			const left = el.scrollLeft;
