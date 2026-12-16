@@ -241,6 +241,17 @@ ACMD_FUNC(dpsui)
 }
 ''')
 
+# @lootui: Contador de Loot (épico 51, loot.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(lootui)', 'ACMD_DEF(lootui), // Midgard: Contador de Loot')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_lootui', '''
+/* @lootui -- Contador de Loot. Marker: atcommand_midgard_lootui */
+#include "../map/midgard/loot.hpp"
+ACMD_FUNC(lootui)
+{
+	return midgard::loot_ui(fd, sd, message);
+}
+''')
+
 # @atlasui e @ir: Atlas de mapas (épico 22, atlas.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(atlasui)', 'ACMD_DEF(atlasui), // Midgard: Atlas de mapas\nACMD_DEF(ir), // Midgard: teleporte pelo Atlas')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_atlas', '''
@@ -486,6 +497,13 @@ for name, edits in {
         ('midgard_steal(', steal, '\tmidgard::origin_scope midgard_steal("steal", md->mob_id); // Midgard\n' + steal),
         # Celebração de carta (épico 29, #413): toda carta que entra na mochila; o Álbum decide pela origem se avisa o client.
         ('#include "midgard/album.hpp"', include, include + '#include "midgard/album.hpp" // Midgard\n'),
+        # Contador de Loot (épico 51, #727): item que entra e zeny de monstro; a regra fica em midgard/loot.cpp.
+        ('#include "midgard/loot.hpp"', include, include + '#include "midgard/loot.hpp" // Midgard\n'),
+        ('midgard::loot_item(', '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n',
+         '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n'
+         '\tmidgard::loot_item(sd, i, amount, log_type); // Midgard: Contador de Loot (#727)\n'),
+        ('midgard::loot_zeny(', '\tlog_zeny(*sd, type, log_charid, zeny);\n',
+         '\tlog_zeny(*sd, type, log_charid, zeny);\n\tmidgard::loot_zeny(sd, zeny, type); // Midgard: Contador de Loot (#727)\n'),
         ('midgard::album_card_gained(', '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n',
          '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n'
          '\tmidgard::album_card_gained(sd, i, amount, log_type); // Midgard: celebração de carta (#413)\n'),

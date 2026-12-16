@@ -1,0 +1,83 @@
+/* Contador de Loot (épico 51, #728-#732). Prévia aprovada: ro-source/docs/loot/preview.html. Só tokens e kit do tema. */
+#LootCounter{position:relative;box-sizing:border-box;display:flex;flex-direction:column;color:var(--ui-tx);background:var(--ui-bg);
+  border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm);font:var(--ui-fs)/1.3 var(--ui-font);user-select:none}
+#LootCounter *{box-sizing:border-box}
+#LootCounter[hidden]{display:none}
+/* barra: arraste + botões. "up" = barra embaixo (widget na metade de baixo da tela) */
+#LootCounter .lb{flex:none;height:28px;display:flex;align-items:center;gap:3px;padding:0 3px 0 6px;background:var(--ui-title-bg);color:var(--ui-title-tx);
+  cursor:move;border-bottom:1px solid var(--ui-line);border-radius:var(--ui-r-lg) var(--ui-r-lg) 0 0;order:0}
+#LootCounter.up .lb{order:9;border-bottom:0;border-top:1px solid var(--ui-line);border-radius:0 0 var(--ui-r-lg) var(--ui-r-lg)}
+#LootCounter .lb .t{flex:1;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap}
+#LootCounter .lb .t b{font-weight:600}
+#LootCounter .lb .t .m{color:var(--ui-tx-3);font-variant-numeric:tabular-nums;font-size:calc(var(--ui-fs) - 1px)}
+#LootCounter .lb .t .z{color:var(--ui-zeny);font-variant-numeric:tabular-nums;font-size:calc(var(--ui-fs) - 1px)}
+#LootCounter .lb button{flex:none;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:var(--ui-r-sm);background:transparent;
+  color:var(--ui-tx-2);cursor:pointer;font-size:12px;line-height:20px}
+#LootCounter .lb button:hover{background:var(--ui-tile-h);color:var(--ui-tx);border-color:var(--ui-line-2)}
+#LootCounter .lb button.on{background:var(--ui-ac-soft);color:var(--ui-ac)}
+#LootCounter .lb button.arm{width:auto;padding:0 6px;background:var(--ui-bad);border-color:var(--ui-bad);color:var(--ui-on-mod);font-size:11px;font-weight:600}
+/* faixa da expandida: busca + ordem (sempre colada na barra) */
+#LootCounter .tb{flex:none;height:34px;display:flex;align-items:center;gap:6px;padding:0 6px;border-bottom:1px solid var(--ui-line);order:1}
+#LootCounter.up .tb{order:8;border-bottom:0;border-top:1px solid var(--ui-line)}
+#LootCounter .tb .ui-search{flex:1;min-width:60px;height:24px}
+#LootCounter .tb .ui-seg button{height:24px;padding:0 7px;font-size:11px}
+/* grade: 36 px + 4 px. Largura e altura saem de colunas x linhas: nunca sobra faixa */
+#LootCounter .gw{position:relative;flex:none;order:2;padding:6px;overflow:hidden}
+#LootCounter.exp .gw{overflow-y:scroll;padding-right:0}
+#LootCounter .g{display:grid;grid-template-columns:repeat(var(--c),36px);grid-auto-rows:36px;gap:4px}
+#LootCounter .ls{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:7px;
+  background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line);cursor:default}
+#LootCounter.exp .ls{content-visibility:auto;contain-intrinsic-size:36px 36px}
+#LootCounter .ls:hover{border-color:var(--ui-ac)}
+#LootCounter .ls .lq{position:absolute;left:2px;bottom:0;z-index:2;pointer-events:none;color:#fff;font:bold 10px/12px Arial,sans-serif;font-variant-numeric:tabular-nums;
+  text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000}
+#LootCounter .ls.empty{background:color-mix(in srgb,var(--ui-slot-bg) 55%,transparent);border-style:dashed;border-color:color-mix(in srgb,var(--ui-slot-line) 70%,transparent)}
+#LootCounter .ls.pin::before{content:"";position:absolute;right:-1px;top:-1px;z-index:3;width:0;height:0;border-style:solid;border-width:0 9px 9px 0;
+  border-color:transparent var(--ui-ac) transparent transparent;border-top-right-radius:var(--ui-r-sm)}
+#LootCounter .ls.zero > img{opacity:.32;filter:grayscale(1)}
+#LootCounter .ls.zero .lq{color:var(--ui-tx-3);text-shadow:none}
+#LootCounter .ls.card{border-color:var(--ui-gold);box-shadow:0 0 6px color-mix(in srgb,var(--ui-gold) 55%,transparent)}
+#LootCounter .ls .goal{position:absolute;left:3px;right:3px;bottom:2px;height:3px;border-radius:2px;background:var(--ui-well);overflow:hidden;pointer-events:none}
+#LootCounter .ls .goal i{display:block;height:100%;background:var(--ui-ac)}
+#LootCounter .ls.done .goal i{background:var(--ui-ok)}
+#LootCounter .ls.goaled .lq{bottom:4px}
+#LootCounter .ls.more{font:600 12px var(--ui-font);color:var(--ui-ac);background:var(--ui-ac-soft);border:1px dashed var(--ui-ac-line);cursor:pointer}
+#LootCounter .ls.hit{animation:lc-hit .6s ease-out}
+@keyframes lc-hit{0%{box-shadow:0 0 0 2px var(--ui-ac),0 0 10px var(--ui-ac)}100%{box-shadow:0 0 0 0 transparent}}
+#LootCounter .ls.card.hit{animation-name:lc-hitg}
+@keyframes lc-hitg{0%{box-shadow:0 0 0 2px var(--ui-gold),0 0 14px var(--ui-gold)}100%{box-shadow:0 0 6px color-mix(in srgb,var(--ui-gold) 55%,transparent)}}
+#LootCounter .ls.lift{opacity:.35}
+#LootCounter .ls.drop-l{box-shadow:inset 3px 0 0 var(--ui-ac)}
+/* redimensionar pelas bordas: laterais = colunas, topo/base (o lado sem a barra) = linhas. A área de pegar fica toda FORA do
+   widget (12 px na parte transparente), para não roubar clique dos slots; no hover a área inteira acende */
+#LootCounter .rz{position:absolute;z-index:4;background:transparent}
+#LootCounter .rzl,#LootCounter .rzr{top:28px;bottom:0;width:12px;cursor:ew-resize}
+#LootCounter.up .rzl,#LootCounter.up .rzr{top:0;bottom:28px}
+#LootCounter .rzl{left:-13px}
+#LootCounter .rzr{right:-13px}
+#LootCounter .rzv{left:0;right:0;bottom:-13px;height:12px;cursor:ns-resize}
+#LootCounter.up .rzv{bottom:auto;top:-13px}
+/* hover: a área inteira acende (fundo suave) e um filete mais forte marca a borda do widget */
+#LootCounter .rz{--lc-f:color-mix(in srgb,var(--ui-ac) 80%,transparent);--lc-s:color-mix(in srgb,var(--ui-ac) 22%,transparent);border-radius:var(--ui-r-sm)}
+#LootCounter .rz:hover,#LootCounter .rz.act{background:var(--lc-s)}
+#LootCounter .rzl:hover,#LootCounter .rzl.act{box-shadow:inset -3px 0 0 var(--lc-f)}
+#LootCounter .rzr:hover,#LootCounter .rzr.act{box-shadow:inset 3px 0 0 var(--lc-f)}
+#LootCounter .rzv:hover,#LootCounter .rzv.act{box-shadow:inset 0 3px 0 var(--lc-f)}
+#LootCounter.up .rzv:hover,#LootCounter.up .rzv.act{box-shadow:inset 0 -3px 0 var(--lc-f)}
+/* cantos do lado sem a barra: colunas e linhas juntas. Quadrado de fora (13 px) que acende inteiro, com o
+   filete em L continuando as duas bordas */
+#LootCounter .rzc{width:13px;height:13px}
+#LootCounter .rzlv{left:-13px;bottom:-13px;cursor:nesw-resize}
+#LootCounter .rzrv{right:-13px;bottom:-13px;cursor:nwse-resize}
+#LootCounter.up .rzlv{bottom:auto;top:-13px;cursor:nwse-resize}
+#LootCounter.up .rzrv{bottom:auto;top:-13px;cursor:nesw-resize}
+#LootCounter .rzlv:hover,#LootCounter .rzlv.act{box-shadow:inset 0 3px 0 var(--lc-f),inset -3px 0 0 var(--lc-f)}
+#LootCounter .rzrv:hover,#LootCounter .rzrv.act{box-shadow:inset 0 3px 0 var(--lc-f),inset 3px 0 0 var(--lc-f)}
+#LootCounter.up .rzlv:hover,#LootCounter.up .rzlv.act{box-shadow:inset 0 -3px 0 var(--lc-f),inset -3px 0 0 var(--lc-f)}
+#LootCounter.up .rzrv:hover,#LootCounter.up .rzrv.act{box-shadow:inset 0 -3px 0 var(--lc-f),inset 3px 0 0 var(--lc-f)}
+/* fundo da grade e slot vazio arrastam o widget */
+#LootCounter .gw,#LootCounter .ls.empty{cursor:move}
+#LootCounter .dim{position:absolute;left:16px;bottom:-26px;z-index:5;padding:2px 7px;border-radius:var(--ui-r-sm);background:var(--ui-ac);color:var(--ui-on-ac);
+  font:600 11px var(--ui-font);pointer-events:none;white-space:nowrap}
+#LootCounter.up .dim{bottom:auto;top:-26px}
+#LootCounter .empty-msg{position:absolute;left:0;right:0;bottom:0;padding:0 8px 8px;color:var(--ui-tx-3);font-size:11px;text-align:center;pointer-events:none}

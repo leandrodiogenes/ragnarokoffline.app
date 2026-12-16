@@ -16,6 +16,7 @@
 #include "bossnia.hpp"
 #include "treino.hpp"
 #include "dpsmeter.hpp"
+#include "loot.hpp"
 #include "skill_builds.hpp"
 
 #include <algorithm>
@@ -560,6 +561,17 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Contador de Loot (épico 51, loot.hpp): a contagem atual, a de antes do último Limpar e as opções, por personagem.
+		{ 31, "Contador de Loot", {
+			"CREATE TABLE IF NOT EXISTS `midgard_loot` ("
+			" `char_id` int unsigned NOT NULL,"
+			" `cur` mediumtext NOT NULL,"
+			" `last` mediumtext NOT NULL,"
+			" `opts` text NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`char_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -889,6 +901,7 @@ void init() {
 	bossnia_init();
 	treino_init();
 	dpsmeter_init();
+	loot_init();
 	skill_builds_init();
 	item_guard_init();
 	if (!g_timer) {
@@ -927,6 +940,7 @@ void final() {
 	bossnia_final();
 	treino_final();
 	dpsmeter_final();
+	loot_final();
 	caixa_final();
 	caixas_final();
 	mercado_final();
@@ -1116,7 +1130,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

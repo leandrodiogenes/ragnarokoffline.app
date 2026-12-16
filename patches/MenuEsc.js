@@ -235,6 +235,11 @@ function collect() {
 			iroot?.querySelector('button')?.click();
 		} });
 	}
+	// Cartões de módulos sem botão na HUD (ex.: Contador de Loot, épico 51): cada um empurra uma função que devolve
+	// { id, c, l, i, kw, note, run } em globalThis.__escTiles; é lida a cada abertura (o "Ligado" fica atual).
+	for (const make of globalThis.__escTiles || []) {
+		try { const t = make(); if (t?.id && t.l) list.push(t); } catch { /* módulo com erro não derruba o menu */ }
+	}
 	const eroot = Esc.getRoot();
 	eroot.querySelectorAll('#Escape .container button').forEach(btn => {
 		const cls = [...btn.classList].find(x => x !== 'hooked') || '';
