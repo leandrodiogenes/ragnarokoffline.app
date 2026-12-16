@@ -25,9 +25,19 @@ import RODEX from './classic/Rodex.css?raw';
 import MISC from './classic/Misc.css?raw';
 import ACHIEVEMENT from './classic/Achievement.css?raw';
 
+/**
+ * Basic Information: o jogo escolhe a versão pela classe (4ª classe → V5, as outras → V4; BasicInfo.js, job). As duas têm
+ * o mesmo HTML, salvo a barra de AP (só V5) e os botões do menu (<button> na V4, <div> na V5): a pele é a mesma (#741).
+ */
+const BASIC_V4 = BASIC.replaceAll('#BasicInfoV5', '#BasicInfoV4').replaceAll('.buttons > div[id]', '.buttons > button[id]')
+	+ '\n$C #BasicInfoV4 .buttons > button[id] { appearance: none; padding: 0; font: inherit; width: 100% !important; justify-self: stretch; }\n'
+	+ '$C #BasicInfoV4 .topbar { height: 0 !important; }\n';
+// <button> no grid fica da largura do conteúdo, que aqui é zero: sem o 100% o botão vira um traço de 2 px.
+// A .topbar da V4 tem 16px de altura no CSS do jogo (a da V5 não): sobrava uma faixa vazia acima do título.
+
 /** CSS sob medida por janela (nome do componente). */
 const EXTRA = {
-	BasicInfoV5: BASIC,
+	BasicInfoV5: BASIC, BasicInfoV4: BASIC_V4,
 	ShortCut: SHORTCUT,
 	NpcBox: NPC, NpcMenu: NPC, InputBox: NPC, WinPopup: NPC, WinPrompt: NPC, WinMSG: NPC, WinError: NPC, Error: NPC,
 	SkillListV2: SKILL, SkillListHOM: SKILL, SkillListMER: SKILL,
@@ -39,7 +49,7 @@ const EXTRA = {
 };
 
 /** Clássicas sem .titlebar que também ganham a pele. */
-const INCLUDE = new Set(['BasicInfoV5', 'ShortCut', 'NpcBox', 'NpcMenu', 'InputBox', 'WinPopup', 'WinPrompt', 'WinMSG', 'WinError',
+const INCLUDE = new Set(['BasicInfoV5', 'BasicInfoV4', 'ShortCut', 'NpcBox', 'NpcMenu', 'InputBox', 'WinPopup', 'WinPrompt', 'WinMSG', 'WinError',
 	'Error', 'Quest', 'QuestHelper', 'PartyFriendsV1', 'FPS']);
 
 /** Têm tema próprio (família C, chat) ou são do app/fora do escopo. */
@@ -305,7 +315,7 @@ function basicDecor(c) {
 const PCT_FMT = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
 /** Dica simples e imediata da EXP: "atual / total — falta N para o próximo nível". */
 function expTip(c, bar, anchor, show) {
-	const win = c.querySelector('#BasicInfoV5');
+	const win = c.querySelector('#BasicInfoV5, #BasicInfoV4');
 	let tip = win?.querySelector('.cs-tip');
 	if (!show || !win || !win.getRootNode().host?.hasAttribute('data-classic')) { if (tip) tip.hidden = true; return; }
 	const cur = Number(bar.dataset.cur), max = Number(bar.dataset.max);
@@ -396,6 +406,7 @@ const DECOR = {
 	SkillListV2: skillTabs,
 	Rodex: rodexDecor,
 	BasicInfoV5: basicDecor,
+	BasicInfoV4: basicDecor,
 	NpcBox: npcDecor,
 	ShortCut: shortcutDecor,
 	Quest: questDecor,

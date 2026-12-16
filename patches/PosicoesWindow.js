@@ -36,7 +36,7 @@ const CSS = `
 const NAMES = {
 	CacadasTracker: 'Rastreador de Caçadas', CacadasMvpTracker: 'Rastreador de MVPs', GuiaQuestsWidget: 'Quadro do Guia de Quests',
 	ShortCut: 'Barra de atalhos', ShortCuts: 'Barras de atalhos extras', ChatBox: 'Chat', BasicInfo: 'Informações básicas',
-	BasicInfoV5: 'Informações básicas', InventoryV3: 'Mochila', EquipmentV4: 'Equipamento', StorageV3: 'Kafra', SkillListV2: 'Habilidades',
+	BasicInfoV5: 'Informações básicas', BasicInfoV4: 'Informações básicas', InventoryV3: 'Mochila', EquipmentV4: 'Equipamento', StorageV3: 'Kafra', SkillListV2: 'Habilidades',
 	PosicoesWindow: 'Janelas na tela', FPS: 'FPS',
 };
 const nameOf = c => NAMES[c.name] || c.name;
