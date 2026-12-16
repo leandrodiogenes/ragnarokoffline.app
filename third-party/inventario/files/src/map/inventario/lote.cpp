@@ -289,8 +289,10 @@ void finish(map_session_data* sd, uint32 aid, bool stopped) {
 	const bool moved = !j.done.empty();
 	if (j.multi && moved && open_sid(sd) == j.screen)
 		resend(sd, *screen_storage(sd, j));
-	const bool can_undo = moved ? !j.undo : undos.count(sd->status.char_id) > 0;
-	if (moved) {
+	// #759: o "tirar" do Mercado (sem_tela) não entra no Desfazer da Kafra: o item vai ser anunciado, e o
+	// desfazer que o jogador já tinha continua valendo
+	const bool can_undo = moved && !j.sem_tela ? !j.undo : undos.count(sd->status.char_id) > 0;
+	if (moved && !j.sem_tela) {
 		if (j.undo)
 			undos.erase(sd->status.char_id);
 		else {

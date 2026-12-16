@@ -761,6 +761,15 @@ int32 casas_ui(const int32 fd, map_session_data* sd, const char* message) {
 			reply(fd, req, "err|Esse item não pode ser vendido no Mercado.");
 			return 0;
 		}
+		// #759: o que o anúncio recusa não sai da Kafra (antes saía e ficava na mochila)
+		if (!key.identify) {
+			reply(fd, req, "err|Item não identificado não pode ser anunciado: identifique-o primeiro.");
+			return 0;
+		}
+		if (key.enchantgrade) {
+			reply(fd, req, "err|Item com grade não pode ser anunciado: ele perderia a grade.");
+			return 0;
+		}
 		if (const char* why = lote_tirar(sd, page - 1, key, std::min<int32>(qtd, key.amount))) {
 			reply(fd, req, std::string("err|") + why);
 			return 0;

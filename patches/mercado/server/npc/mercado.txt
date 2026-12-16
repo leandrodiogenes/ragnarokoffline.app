@@ -380,6 +380,10 @@ OnRequest:
 		.@out$ = callsub(S_PrecoRef, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "anunciar") {
 		.@out$ = callsub(S_Anunciar, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));   // 5 = trava dos favoritos
+	} else if (.@op$ == "podeanunciar") {
+		// #759: a janela pergunta antes de tirar o item da Kafra
+		.@out$ = callsub(S_PodeAnunciar, getcharid(3), atoi(.@atcmd_parameters$[2]));
+		if (.@out$ == "") .@out$ = "ok|";
 	} else if (.@op$ == "cancelar") {
 		.@out$ = callsub(S_Cancelar, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "ordem") {
@@ -744,6 +748,23 @@ S_CanList:
 	if (!.an_ord && callsub(S_Mine, getarg(0), getarg(1), "o")) return "err|Você tem uma ordem de compra de " + getitemname(getarg(1)) + ": não dá para anunciar e comprar o mesmo item ao mesmo tempo.";
 	return "";
 
+// S_PodeAnunciar(conta, item) -> "" ou "err|..." : o que o anúncio confere pelo item, sem tocar em nada
+// (#759: a venda pela Kafra pergunta isto antes de tirar o item do depósito)
+S_PodeAnunciar:
+	.@aid = getarg(0);
+	.@id = getarg(1);
+	if (!callsub(S_MotorOk)) return "err|O motor do mercado está desligado agora (Midgard). Tente depois de reiniciar o servidor.";
+	.@na = 0;
+	.@k = modstore_keys("a", .@k$);
+	for (.@j = 0; .@j < .@k; .@j++) if (atoi(modstore_get("a." + .@k$[.@j], "")) == .@aid) .@na++;
+	if (.@na >= .maxan) return "err|Você já tem " + .maxan + " anúncios. Cancele algum.";
+	if (.@id < 1 || !$@mci_r[.@id]) return "err|O mercado ainda não negocia " + getitemname(.@id) + ".";
+	.@why$ = callsub(S_CanList, .@aid, .@id);
+	if (.@why$ != "") return .@why$;
+	callsub S_Reg, .@id;
+	if (atoi(mercado_api("p", .@id)) < 1) return "err|O motor do mercado não conseguiu registrar esse item.";
+	return "";
+
 // anunciar <m|w><índice/chave> <qtd> <preço> <0>
 S_Anunciar:
 	if (!callsub(S_MotorOk)) return "err|O motor do mercado está desligado agora (Midgard). Tente depois de reiniciar o servidor.";
@@ -756,6 +777,7 @@ S_Anunciar:
 	.@k = modstore_keys("a", .@k$);
 	for (.@j = 0; .@j < .@k; .@j++) if (atoi(modstore_get("a." + .@k$[.@j], "")) == .@aid) .@na++;
 	if (.@na >= .maxan) return "err|Você já tem " + .maxan + " anúncios. Cancele algum.";
+	.@semMotor$ = "err|O motor do mercado não conseguiu registrar esse item; nada foi anunciado.";
 	if (charat(.@src$, 0) == "w") {
 		.@key$ = "w." + substr(.@src$, 1, getstrlen(.@src$) - 1);
 		.@rec$ = modstore_get("account", .@key$, "");
@@ -768,6 +790,9 @@ S_Anunciar:
 		if (getarg(3, 0) && getarraysize(.@f$) > 9 && atoi(.@f$[9])) return "err|Esse item está nos favoritos com a trava de venda ligada.";
 		.@why$ = callsub(S_CanList, .@aid, .@id);
 		if (.@why$ != "") return .@why$;
+		// #760: o motor precisa conhecer o item ANTES de tirar o item (senão o anúncio nunca anda)
+		callsub S_Reg, .@id;
+		if (atoi(mercado_api("p", .@id)) < 1) return .@semMotor$;
 		.@left = atoi(.@f$[1]) - .@q;
 		if (.@left <= 0) modstore_delete "account", .@key$;
 		else { .@f$[1] = "" + .@left; modstore_set "account", .@key$, implode(.@f$, ":"); }
@@ -780,6 +805,9 @@ S_Anunciar:
 		if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia " + getitemname(.@id) + ".";
 		.@why$ = callsub(S_CanList, .@aid, .@id);
 		if (.@why$ != "") return .@why$;
+		// #760: o motor precisa conhecer o item ANTES de tirar o item (senão o anúncio nunca anda)
+		callsub S_Reg, .@id;
+		if (atoi(mercado_api("p", .@id)) < 1) return .@semMotor$;
 		if (@inventorylist_equip[.@j] || @inventorylist_bound[.@j] || @inventorylist_expire[.@j] || !@inventorylist_identify[.@j]) return "err|Esse item não pode ser anunciado.";
 		if (@inventorylist_enchantgrade[.@j]) return "err|Item com grade não pode ser anunciado: ele perderia a grade.";
 		if (getarg(3, 0) && @inventorylist_favorite[.@j]) return "err|Esse item está nos favoritos com a trava de venda ligada.";
@@ -798,23 +826,45 @@ S_Anunciar:
 	modstore_set "a." + .@n, .@aid + "|" + replacestr(strcharinfo(0), "|", "/") + "|" + .@id + ":" + .@q + ":" + .@pr + ":" + .@rest$ + "|" + gettimetick(2);
 	callsub S_Hist, .@aid, "A", .@id, .@q, .@pr;
 	// motor: o anúncio entra no livro (refinado/com carta/opção = especial: o comerciante julga pelo preço de mercado)
-	callsub S_Reg, .@id;
-	mercado_api("anuncio", .@n, .@id, .@q, .@pr, (.@rest$ != "0:0:0:0:0:0:"));
+	if (compare(mercado_api("anuncio", .@n, .@id, .@q, .@pr, (.@rest$ != "0:0:0:0:0:0:")), "err|")) {
+		// #760: o motor recusou (não deveria, conferido acima): o item vai para o Armazém e o registro sai.
+		// Armazém cheio: o registro fica (anúncio parado) e o "Cancelar" devolve o item depois.
+		debugmes "Mercado #760: o motor recusou o anúncio " + .@n + " (" + .@q + "x " + .@id + ") de " + strcharinfo(0) + ".";
+		if (!callsub(S_WhAdd, .@id, .@q, .@rest$)) return "err|O motor do mercado recusou o anúncio e o Armazém do Mercado está cheio: libere espaço e cancele o anúncio em Meus anúncios para o item voltar.";
+		modstore_delete "a." + .@n;
+		callsub S_Hist, .@aid, "X", .@id, .@q, .@pr;
+		return "err|O motor do mercado recusou o anúncio; " + .@q + "x " + getitemname(.@id) + " foi para o Armazém do Mercado.";
+	}
 	return "ok|Anunciou " + .@q + "x " + getitemname(.@id) + " a " + callfunc("F_InsertComma", .@pr) + " z cada.";
 
 // cancelar <anúncio> -> o que sobrou volta para o Armazém
+// #758: o "cancela" do motor anda o livro antes de tirar o anúncio (um comerciante pode comprar nesse instante).
+// Por isso: cancela primeiro, paga o que o motor vendeu (S_Avisos, que ainda acha o registro) e só então devolve
+// o que SOBROU no registro. Antes o registro voltava inteiro e a venda do motor ficava sem dono (venda fantasma).
 S_Cancelar:
-	callsub S_Avisos;
 	.@key$ = "a." + getarg(0);
 	explode(.@a$, modstore_get(.@key$, ""), "|");
 	if (atoi(.@a$[0]) != getcharid(3)) return "err|Esse anúncio não existe mais.";
 	explode(.@f$, .@a$[2], ":");
-	if (!callsub(S_WhAdd, atoi(.@f$[0]), atoi(.@f$[1]), .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9]))
+	.@id = atoi(.@f$[0]);
+	.@sobrou = atoi(mercado_api("cancela", "a", getarg(0), .@id));   // o que o motor ainda tinha no livro
+	callsub S_Avisos;   // vendas até agora (inclusive as do "cancela") entram no saldo e descontam do registro
+	deletearray .@a$[0], getarraysize(.@a$);
+	deletearray .@f$[0], getarraysize(.@f$);
+	explode(.@a$, modstore_get(.@key$, ""), "|");
+	if (atoi(.@a$[0]) != getcharid(3)) return "ok|O anúncio de " + getitemname(.@id) + " foi vendido inteiro antes de cancelar: o zeny está no saldo do Mercado.";
+	explode(.@f$, .@a$[2], ":");
+	.@q = atoi(.@f$[1]);
+	if (.@sobrou > 0 && .@sobrou != .@q)
+		debugmes "Mercado #758: anúncio " + getarg(0) + " (" + .@id + ") tinha " + .@sobrou + " no motor e " + .@q + " no registro; devolvi o registro.";
+	if (!callsub(S_WhAdd, .@id, .@q, .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9])) {
+		// não coube: o anúncio volta para o livro como estava (o motor já o tinha tirado)
+		mercado_api("anuncio", getarg(0), .@id, .@q, atoi(.@f$[2]), (.@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9] != "0:0:0:0:0:0:"));
 		return "err|Armazém do Mercado cheio: libere espaço para o item voltar.";
-	mercado_api("cancela", "a", getarg(0), atoi(.@f$[0]));
+	}
 	modstore_delete .@key$;
-	callsub S_Hist, getcharid(3), "X", atoi(.@f$[0]), atoi(.@f$[1]), atoi(.@f$[2]);
-	return "ok|Anúncio cancelado; " + .@f$[1] + "x " + getitemname(atoi(.@f$[0])) + " voltou para o Armazém.";
+	callsub S_Hist, getcharid(3), "X", .@id, .@q, atoi(.@f$[2]);
+	return "ok|Anúncio cancelado; " + .@q + "x " + getitemname(.@id) + " voltou para o Armazém.";
 
 // ordem <item> <qtd> <preço> -> reserva o zeny (do saldo do Mercado, depois da mochila)
 S_Ordem:
@@ -827,6 +877,9 @@ S_Ordem:
 	// Referência 1 = linha sem preço na tabela: a ordem sairia quase de graça. Preço no Admin libera.
 	if ($@mci_r[.@id] <= 1 && $@mci_ovr[.@id] <= 0) return "err|Sem preço de referência para " + getitemname(.@id) + ": ordem de compra bloqueada. Defina o preço no Painel Admin para liberar.";
 	if (.@q < 1 || .@pr < 1) return "err|Preço e quantidade precisam ser maiores que zero.";
+	// #760: o motor precisa conhecer o item antes de reservar o zeny (senão a ordem nunca anda)
+	callsub S_Reg, .@id;
+	if (atoi(mercado_api("p", .@id)) < 1) return "err|O motor do mercado não conseguiu registrar esse item; nenhum zeny foi reservado.";
 	if (!.an_ord && callsub(S_Mine, .@aid, .@id, "a")) return "err|Você tem um anúncio de " + getitemname(.@id) + " à venda: não dá para comprar e vender o mesmo item ao mesmo tempo.";
 	.@total = .@q * .@pr;
 	.@saldo = modstore_get("z." + .@aid, 0);
@@ -838,19 +891,32 @@ S_Ordem:
 	.@n = modstore_inc("m.or", 1);
 	modstore_set "o." + .@n, .@aid + "|" + replacestr(strcharinfo(0), "|", "/") + "|" + .@id + "|" + .@q + "|" + .@pr + "|" + gettimetick(2);
 	// motor: a ordem pode levar na hora o que estiver anunciado até esse preço (avisos 'c', já entregues aqui)
-	callsub S_Reg, .@id;
-	mercado_api("ordem", .@n, .@id, .@q, .@pr);
+	if (compare(mercado_api("ordem", .@n, .@id, .@q, .@pr), "err|")) {
+		// #760: o motor recusou (não deveria, conferido acima): a ordem sai e o zeny reservado vai para o saldo
+		debugmes "Mercado #760: o motor recusou a ordem " + .@n + " (" + .@q + "x " + .@id + ") de " + strcharinfo(0) + ".";
+		modstore_delete "o." + .@n;
+		modstore_inc "z." + .@aid, .@total;
+		return "err|O motor do mercado recusou a ordem; os " + callfunc("F_InsertComma", .@total) + " z reservados foram para o saldo do Mercado.";
+	}
 	callsub S_Avisos;
 	return "ok|Ordem criada: " + .@q + "x " + getitemname(.@id) + " a " + callfunc("F_InsertComma", .@pr) + " z (reservado " + callfunc("F_InsertComma", .@total) + " z" + (.@doSaldo ? ", do saldo do Mercado" : "") + (.@total - .@doSaldo > 0 ? (.@doSaldo ? " e " : ", ") + "da mochila" : "") + ").";
 
 // cancelarordem <n> -> o zeny reservado que sobrou volta para o saldo
 S_CancelarOrdem:
-	callsub S_Avisos;   // o que o motor encheu até agora entra antes de devolver o resto
 	.@key$ = "o." + getarg(0);
 	explode(.@o$, modstore_get(.@key$, ""), "|");
 	if (atoi(.@o$[0]) != getcharid(3)) return "err|Essa ordem não existe mais.";
+	.@id = atoi(.@o$[2]);
+	// #758: cancela primeiro (o motor anda o livro e pode encher a ordem agora), entrega o que encheu e
+	// só então devolve o zeny do que a ordem ainda pedia
+	.@sobrou = atoi(mercado_api("cancela", "o", getarg(0), .@id));
+	callsub S_Avisos;
+	deletearray .@o$[0], getarraysize(.@o$);
+	explode(.@o$, modstore_get(.@key$, ""), "|");
+	if (atoi(.@o$[0]) != getcharid(3)) return "ok|A ordem de " + getitemname(.@id) + " foi atendida inteira antes de cancelar: os itens estão no Armazém.";
+	if (.@sobrou > 0 && .@sobrou != atoi(.@o$[3]))
+		debugmes "Mercado #758: ordem " + getarg(0) + " (" + .@id + ") tinha " + .@sobrou + " no motor e " + .@o$[3] + " no registro; devolvi o registro.";
 	.@back = atoi(.@o$[3]) * atoi(.@o$[4]);
-	mercado_api("cancela", "o", getarg(0), atoi(.@o$[2]));
 	modstore_inc "z." + getcharid(3), .@back;
 	modstore_delete .@key$;
 	return "ok|Ordem cancelada; " + callfunc("F_InsertComma", .@back) + " z voltaram para o saldo do Mercado.";
@@ -1311,6 +1377,9 @@ S_Buy:
 		if (!checkweight(.@id[.@i], .@q[.@i])) return "err|Sem espaço ou peso demais para " + getitemname(.@id[.@i]) + ".";
 		.@total += atoi(.@r$[1]) * .@q[.@i];
 	}
+	// #760: o checkweight acima vale item a item; o peso e as vagas somados de todos precisam caber juntos
+	// (senão o último getitem cai no chão)
+	if (.@n > 1 && !checkweight2(.@id, .@q)) return "err|Sem espaço ou peso demais na mochila para levar tudo junto; compre em partes.";
 	if (Zeny < .@total) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z.";
 	.@pago = 0;
 	for (.@i = 0; .@i < .@n; .@i++) {
@@ -1349,9 +1418,12 @@ S_SellTo:
 		for (.@k = 0; .@k < .@i; .@k++) if (.@idx[.@k] == .@idx[.@i]) .@soma += .@q[.@k];
 		if (@inventorylist_amount[.@j] < .@soma) return "err|Você só tem " + @inventorylist_amount[.@j] + ".";
 		.@bid[.@i] = 0;
+		// #760: desconta o que os pares anteriores já usaram de cada ordem (.@usado[s]); antes todos os pares
+		// do mesmo item caíam na 1ª ordem e o 2º falhava depois da 1ª venda
 		for (.@s = 0; .@s < getarraysize(.@lj$); .@s++) {
+			deletearray .@f$[0], getarraysize(.@f$);
 			explode(.@f$, .@lj$[.@s], ":");
-			if (atoi(.@f$[0]) == .@id[.@i] && atoi(.@f$[2]) >= .@q[.@i]) { .@bid[.@i] = atoi(.@f$[1]); break; }
+			if (atoi(.@f$[0]) == .@id[.@i] && atoi(.@f$[2]) - .@usado[.@s] >= .@q[.@i]) { .@bid[.@i] = atoi(.@f$[1]); .@usado[.@s] += .@q[.@i]; break; }
 		}
 		if (!.@bid[.@i]) return "err|Não compra " + .@q[.@i] + "x " + getitemname(.@id[.@i]) + ".";
 		.@tot += .@q[.@i] * atoi(.@f$[3]);
