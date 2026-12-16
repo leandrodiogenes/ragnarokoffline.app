@@ -42,8 +42,10 @@
 						<select class="mw-sort" title="Ordenar">
 							<option value="preco">Menor preço</option>
 							<option value="precod">Maior preço</option>
-							<option value="nome">Nome</option>
+							<option value="nome">Nome (A–Z)</option>
+							<option value="nomed">Nome (Z–A)</option>
 							<option value="estoque">Mais estoque</option>
+							<option value="estoquea">Menos estoque</option>
 							<option value="var">Maior alta</option>
 							<option value="vard">Maior queda</option>
 						</select>
@@ -52,13 +54,11 @@
 						<button class="mw-btn mw-refresh" title="Atualizar">↻</button>
 					</div>
 					<div class="mw-head">
-						<span></span><span>Item</span><span>Menor preço</span><span>Variação</span><span>Estoque</span>
+						<span></span><span data-ord="nome,nomed">Item</span><span data-ord="preco,precod">Menor preço</span><span data-ord="vard,var">Variação</span><span data-ord="estoque,estoquea">Estoque</span>
 					</div>
 					<div class="mw-rows"></div>
 					<div class="mw-pager">
-						<button class="mw-btn mw-prev">‹</button>
 						<span class="mw-pageinfo"></span>
-						<button class="mw-btn mw-next">›</button>
 					</div>
 				</div>
 				<div class="mw-detail" hidden>
@@ -149,12 +149,13 @@
 					</div>
 				</div>
 				<div class="mw-split" title="Arraste para mudar a altura das ordens"></div>
-				<div class="mw-sectitle">
+				<div class="mw-sectitle mw-ordtitle">
 					<span>Ordens de compra do mercado <small>venda na hora (o item precisa estar na mochila)</small></span>
 					<input data-ui-search class="mw-ordsearch" type="text" placeholder="Buscar..." spellcheck="false">
 					<label class="mw-check"><input class="mw-ordmine" type="checkbox"> Só o que eu tenho</label>
 				</div>
 				<div class="mw-orders"></div>
+				<div class="mw-sell-mk" hidden></div>
 			</div>
 
 			<!-- Gerenciar -->

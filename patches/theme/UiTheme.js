@@ -102,8 +102,64 @@ function paintClassic(host) {
 
 function state() { return { ...current(), resolved: resolved(), chatResolved: chatTheme() }; }
 
+/**
+ * Campo numérico com máscara de milhar (1.234.567). O `value` do campo continua devolvendo só os dígitos ("1234567"),
+ * então `+input.value` e `input.value = String(n)` seguem funcionando no código da janela. Vira type="text" com
+ * teclado numérico; `max` (opcional) corta o que passar. Chamar de novo no mesmo campo não faz nada.
+ */
+const VALOR = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+const milhar = d => d.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+function numMask(input, opts = {}) {
+	if (!input || input.__numMask) return input;
+	input.__numMask = true;
+	const max = opts.max ?? (input.max ? +input.max : 0);
+	const inicial = VALOR.get.call(input).replace(/\D/g, '');
+	input.type = 'text';
+	input.inputMode = 'numeric';
+	input.autocomplete = 'off';
+	input.classList.add('ui-nummask');
+	const limpa = t => {
+		let d = String(t ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+		const m = input.__numMax ?? max;
+		if (m && d && +d > m) d = String(m);
+		return d;
+	};
+	Object.defineProperty(input, 'value', {
+		configurable: true,
+		get() { return VALOR.get.call(this).replace(/\D/g, ''); },
+		set(v) { VALOR.set.call(this, milhar(limpa(v))); },
+	});
+	// "max" do campo continua valendo (a janela muda o teto da quantidade conforme o item)
+	Object.defineProperty(input, 'max', {
+		configurable: true,
+		get() { return input.__numMax ? String(input.__numMax) : ''; },
+		set(v) { input.__numMax = +v || 0; },
+	});
+	input.addEventListener('input', () => {
+		const bruto = VALOR.get.call(input), pos = input.selectionStart ?? bruto.length;
+		const antes = bruto.slice(0, pos).replace(/\D/g, '').length;   // dígitos à esquerda do cursor
+		const novo = milhar(limpa(bruto));
+		if (novo === bruto) return;
+		VALOR.set.call(input, novo);
+		let i = 0, n = 0;
+		while (i < novo.length && n < antes) { if (/\d/.test(novo[i])) n++; i++; }
+		input.setSelectionRange(i, i);
+	}, true);   // antes dos ouvintes da janela: eles já leem o valor arrumado
+	input.addEventListener('keydown', e => {
+		if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+		e.preventDefault();
+		const v = Math.max(+(opts.min ?? 0), (+input.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 100 : 1));
+		input.value = String(v);
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+	});
+	input.value = inicial;
+	return input;
+}
+
 const UiTheme = {
 	DEFAULTS,
+	/** Máscara de milhar num campo de número: UiTheme.numMask(input, { max, min }). */
+	numMask,
 	OPTIONS,
 	prefs,
 	/** Opções salvas mais o tema já resolvido ('auto' vira 'dark'/'light'). */

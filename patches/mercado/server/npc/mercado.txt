@@ -827,7 +827,16 @@ S_CancelarOrdem:
 // ordens -> ok|pessoa:slot:item:qtd:preço:preço de mercado:npc paga:nome;...  (ordens fake abertas; slot = "<item>.<ordem>")
 S_Ordens:
 	.@out$ = "";
-	explode(.@l$, mercado_api("ordens"), ";");
+	// os itens da mochila que dá para vender a uma ordem (pilha simples): o motor põe as ordens deles primeiro
+	.@tem$ = "";
+	getinventorylist;
+	freeloop(1);
+	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
+		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j]) continue;
+		.@tem$ += (.@tem$ == "" ? "" : ",") + @inventorylist_id[.@j];
+	}
+	freeloop(0);
+	explode(.@l$, mercado_api("ordens", .@tem$), ";");
 	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
 		if (.@l$[.@i] == "") continue;
 		explode(.@f$, .@l$[.@i], ":");

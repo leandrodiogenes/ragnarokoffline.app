@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <iomanip>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -408,12 +409,33 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 		return o.str();
 	}
 	if (op == "ordens") {
-		struct B { int32 pessoa, item; uint32 bid; int32 q; int64 p; };
-		std::vector<B> bs;
-		for (auto& [id, l] : g->livros)
-			for (const auto& b : l.fbids) if (!b.dono && b.exp > h && b.q > 0) bs.push_back({pessoa_compra(id, b.bid), id, b.bid, b.q, r(b.p)});
-		std::sort(bs.begin(), bs.end(), [](const B& x, const B& y) { return x.p * x.q > y.p * y.q; });
-		if (bs.size() > 400) bs.resize(400);
+		// ordens <ids da mochila "1,2,3">: as ordens dos itens que o jogador tem vêm TODAS e primeiro; o resto das 400 vagas
+		// leva a melhor ordem de cada item, alternando as categorias (antes, as 400 de maior valor eram só cartas).
+		struct B { int32 pessoa, item; uint32 bid; int32 q; int64 p; uint8 cat; };
+		std::set<int32> tem;
+		{ std::istringstream ss(arg(a, 0)); std::string t; while (std::getline(ss, t, ',')) if (!t.empty()) tem.insert(std::atoi(t.c_str())); }
+		std::vector<B> bs, deles;
+		std::map<uint8, std::vector<B>> porcat;   // melhor ordem de cada item, por categoria
+		for (auto& [id, l] : g->livros) {
+			const mercado::ItemDef& x = g->D->itens[l.ix];
+			const mercado::Ordem* melhor = nullptr;
+			for (const auto& b : l.fbids) {
+				if (b.dono || b.exp <= h || b.q <= 0) continue;
+				if (tem.count(id)) deles.push_back({pessoa_compra(id, b.bid), id, b.bid, b.q, r(b.p), x.cat});
+				else if (!melhor || b.p > melhor->p) melhor = &b;
+			}
+			if (melhor) porcat[x.cat].push_back({pessoa_compra(id, melhor->bid), id, melhor->bid, melhor->q, r(melhor->p), x.cat});
+		}
+		const auto valor = [](const B& x, const B& y) { return x.p * x.q > y.p * y.q; };
+		std::sort(deles.begin(), deles.end(), valor);
+		bs = deles;
+		if (bs.size() > 600) bs.resize(600);   // mochila cheia de itens com muitas ordens: a resposta não cresce sem fim
+		for (auto& [c, v] : porcat) std::sort(v.begin(), v.end(), valor);
+		for (size_t i = 0; bs.size() < 400; i++) {
+			bool algum = false;
+			for (auto& [c, v] : porcat) if (i < v.size() && bs.size() < 400) { bs.push_back(v[i]); algum = true; }
+			if (!algum) break;
+		}
 		size_t k = 0;
 		for (const B& b : bs) { if (k++) o << ';'; o << b.pessoa << ':' << b.item << ':' << b.bid << ':' << b.q << ':' << b.p; }
 		return o.str();

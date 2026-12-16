@@ -110,6 +110,9 @@
 #MercadoWindow .mw-ohead span:nth-child(4), #MercadoWindow .mw-ohead span:nth-child(5),
 #MercadoWindow .mw-orow > :nth-child(4), #MercadoWindow .mw-orow > :nth-child(5) { text-align: right; }
 #MercadoWindow .mw-orow { padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; }
+/* #742: o nome ocupa a altura toda da linha (área do tooltip), não só a linha do texto */
+#MercadoWindow .mw-orow > .mw-name { align-self: stretch; display: block; line-height: 30px; min-width: 0; }
+#MercadoWindow .mw-dicon, #MercadoWindow .mw-dname { cursor: default; }
 #MercadoWindow .mw-orow:nth-child(odd) { background: var(--ui-tile); }
 #MercadoWindow .mw-orow:hover { background: var(--ui-sel); border-color: var(--ui-ac-line); }
 #MercadoWindow .mw-seller { color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -137,6 +140,8 @@
 	width: 90px; height: 26px; padding: 0 6px; border-radius: var(--ui-r-md); border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-tx); text-align: right; user-select: text;
 }
 #MercadoWindow .mw-do-hint { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); flex: 1; }
+/* preço com máscara de milhar: cabe até 99.999.999.999 */
+#MercadoWindow .mw-dorder input.mw-do-price, #MercadoWindow .mw-sf input.mw-sf-price, #MercadoWindow .mw-oedit input.p { width: 135px; }
 
 /* ---- Vender ---- */
 #MercadoWindow .mw-page[data-page="vender"], #MercadoWindow .mw-page[data-page="gerenciar"] { flex-direction: column; }
@@ -152,7 +157,10 @@
 #MercadoWindow .mw-sf-info { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 8px; border-radius: 6px; background: var(--ui-tile); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
 #MercadoWindow .mw-sf-info b { color: var(--ui-gold); text-align: right; }
 #MercadoWindow .mw-sf-row { display: flex; align-items: center; justify-content: space-between; }
-#MercadoWindow .mw-sf-total { color: var(--ui-tx-2); text-align: right; }
+#MercadoWindow .mw-sf-total { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 8px; border-radius: 6px; background: var(--ui-tile); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1px); }
+#MercadoWindow .mw-sf-total b { text-align: right; color: var(--ui-tx); }
+#MercadoWindow .mw-sf-total b.rec { color: var(--ui-gold); font-size: calc(var(--ui-fs) + 1px); }
+#MercadoWindow .mw-sf-total .aviso { grid-column: 1 / -1; color: var(--ui-warn); font-size: calc(var(--ui-fs) - 2px); }
 #MercadoWindow .mw-sf-order { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1.5px); }
 #MercadoWindow .mw-sf-order .mw-btn { margin-top: 5px; width: 100%; }
 #MercadoWindow .mw-sectitle { padding: 6px 12px; border-top: 1px solid var(--ui-line); border-bottom: 1px solid var(--ui-line); color: var(--ui-gold); font-weight: bold; }
@@ -374,11 +382,11 @@
 #MercadoWindow .mw-sf-mk .mw-btn { width: 100%; margin-top: 4px; }
 #MercadoWindow .mw-sf-fila { font-size: calc(var(--ui-fs) - 2px); }
 /* #721: zeny reservado nas ordens */
-#MercadoWindow .mw-reserva { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 7px; padding-top: 6px; border-top: 1px dashed var(--ui-line); font-size: calc(var(--ui-fs) - 2px); }
+#MercadoWindow .mw-reserva { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; margin-top: 7px; padding-top: 6px; border-top: 1px dashed var(--ui-line); font-size: calc(var(--ui-fs) - 2px); }
 #MercadoWindow .mw-reserva[hidden] { display: none; }
 #MercadoWindow .mw-reserva .rl { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-tx-2); white-space: nowrap; }
 #MercadoWindow .mw-reserva .rl em { font-style: normal; min-width: 16px; padding: 0 5px; border-radius: 8px; text-align: center; background: var(--ui-tile); border: 1px solid var(--ui-line); color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); line-height: 1.4; }
-#MercadoWindow .mw-reserva .rv { color: var(--ui-tx-1); font-weight: 600; white-space: nowrap; }
+#MercadoWindow .mw-reserva .rv { margin-left: auto; color: var(--ui-tx-1); font-weight: 600; white-space: nowrap; }
 
 /* ---- #725: Admin > Ajustes em seções ---- MercadoAdmin.js */
 #MercadoWindow .mw-adm-list.adm2 { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -421,3 +429,31 @@
 #MercadoWindow .adm2-dlg .dl-row > :nth-child(n+2) { text-align: right; }
 #MercadoWindow .adm2-dlg .de { color: var(--ui-tx-3); text-decoration: line-through; }
 #MercadoWindow .adm2-dlg .para { color: var(--ui-ac); font-weight: bold; }
+
+/* ---- #744: mercado do item embutido na aba Vender (no lugar das ordens do mercado) ---- */
+#MercadoWindow .mw-sell-mk { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--ui-line); }
+#MercadoWindow .mw-sell-mk[hidden] { display: none; }
+#MercadoWindow .mk.mk-emb { flex: 1; }
+#MercadoWindow .mk .mw-sectitle .mk-fechar { padding: 4px 10px; white-space: nowrap; }
+#MercadoWindow .mk .mw-sectitle > span b { color: var(--ui-tx); }
+
+/* ---- #743: minhas ordens no Gerenciar: comparação com o mercado, edição e mercado do item ---- */
+#MercadoWindow .mw-mrow.mw-pick { cursor: pointer; }
+#MercadoWindow .mw-mrow.mw-pick.on { background: var(--ui-sel); border-color: var(--ui-ac); }
+#MercadoWindow .mw-mrow .mw-cmp { display: block; font-weight: normal; font-size: calc(var(--ui-fs) - 2.5px); color: var(--ui-tx-3); }
+#MercadoWindow .mw-mrow .mw-cmp.up { color: var(--ui-ok); }
+#MercadoWindow .mw-mrow .mw-cmp.down { color: var(--ui-warn); }
+#MercadoWindow .mw-oedit { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-top: 1px solid var(--ui-line); background: var(--ui-tile); }
+#MercadoWindow .mw-oedit > b { color: var(--ui-gold); }
+#MercadoWindow .mw-oedit input { width: 110px; text-align: right; }
+#MercadoWindow .mw-oedit input.q { width: 70px; }
+#MercadoWindow .mw-oedit .mw-sub { padding: 3px 8px; }
+#MercadoWindow .mw-oedit .dica { flex-basis: 100%; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2px); }
+#MercadoWindow .mw-oedit .dica .up { color: var(--ui-warn); font-weight: 600; }
+#MercadoWindow .mw-oedit .dica .ok { color: var(--ui-ok); font-weight: 600; }
+
+/* #748: ordenar a lista de Comprar clicando na coluna */
+#MercadoWindow .mw-head [data-ord] { cursor: pointer; user-select: none; }
+#MercadoWindow .mw-head [data-ord]:hover { color: var(--ui-tx); }
+#MercadoWindow .mw-head [data-ord].on { color: var(--ui-ac); }
+#MercadoWindow .mw-head [data-ord]::after { content: attr(data-seta); margin-left: 4px; font-size: .9em; }

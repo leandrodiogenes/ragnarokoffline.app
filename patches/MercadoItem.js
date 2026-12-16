@@ -109,18 +109,27 @@ export function dicaDe(janela) {
 // ----------------------------------------------------------------- painel do detalhe (Comprar)
 /**
  * Monta (ou remonta) o painel embaixo das ofertas. `ctx` = { request, janela, altura, salvaAltura(h), aba }.
+ * `ctx.embutido`: sem divisória própria, ocupa o contêiner inteiro (Vender, #744). `ctx.fechar`: mostra o botão Fechar.
  * Devolve { m, mostra(aba) } quando os dados chegam.
  */
 export async function painel(detail, id, ctx) {
 	detail.querySelector('.mk')?.remove();
 	detail.querySelector('.mk-split')?.remove();
 	const split = el('div', 'mw-split mk-split'); split.title = 'Arraste para mudar a altura do mercado do item (clique duplo: padrão)';
-	const mk = el('div', 'mk');
-	mk.style.height = `${ctx.altura || 300}px`;
+	const mk = el('div', ctx.embutido ? 'mk mk-emb' : 'mk');
+	if (!ctx.embutido) mk.style.height = `${ctx.altura || 300}px`;
 	mk.innerHTML = `<div class="mw-sectitle"><span>Mercado do item <small>o que está acontecendo com ele: os seus negócios e os do mercado</small></span>
 		<button class="mw-sub" data-mk="preco">Preço e vendas</button><button class="mw-sub" data-mk="ordens">Querem comprar<em></em></button>
 		<button class="mw-sub" data-mk="d30">Últimos 30 dias</button><button class="mw-sub" data-mk="hist">Histórico</button></div>
 		<div class="mk-body"><div class="mw-empty">Carregando o mercado do item…</div></div>`;
+	if (ctx.titulo) mk.querySelector('.mw-sectitle > span').innerHTML = ctx.titulo;
+	if (ctx.fechar) {
+		const x = el('button', 'mw-btn mk-fechar', ctx.fecharTexto || 'Fechar ×');
+		x.title = 'Fechar o mercado do item';
+		x.onclick = () => ctx.fechar();
+		mk.querySelector('.mw-sectitle').append(x);
+	}
+	if (ctx.embutido) { detail.append(mk); return carregaPainel(mk, id, ctx); }
 	detail.append(split, mk);
 	split.addEventListener('mousedown', e => {
 		e.preventDefault(); e.stopImmediatePropagation();
@@ -131,6 +140,10 @@ export async function painel(detail, id, ctx) {
 		document.addEventListener('mousemove', mv, true); document.addEventListener('mouseup', up, true);
 	});
 	split.addEventListener('dblclick', () => { mk.style.height = '300px'; ctx.salvaAltura?.(300); });
+	return carregaPainel(mk, id, ctx);
+}
+
+async function carregaPainel(mk, id, ctx) {
 	const dica = dicaDe(ctx.janela);
 	const corpo = mk.querySelector('.mk-body');
 	let m;
@@ -223,7 +236,7 @@ function abaHist(m, maisFn) {
 }
 
 // ----------------------------------------------------------------- Vender: resumo no quadro do item
-/** Resumo para o formulário de venda. `abrir()` abre o item em Comprar no Histórico. Devolve { fila(preço) }. */
+/** Resumo para o formulário de venda. `abrir()` abre o mercado do item embaixo (#744). Devolve { fila(preço) }. */
 export async function resumoVenda(box, id, ctx) {
 	box.querySelector('.mw-sf-mk')?.remove();
 	const mk = el('div', 'mw-sf-mk', '<span class="mk-nota">Carregando o mercado do item…</span>');
@@ -237,7 +250,7 @@ export async function resumoVenda(box, id, ctx) {
 		<span>Últimos 30 dias:</span><div data-mini></div><span class="mw-sf-fila" data-fila></span>`;
 	mk.querySelector('[data-mini]').append(grafico(m, 30, null, true));
 	const ver = el('button', 'mw-btn', 'Ver o mercado do item ›');
-	ver.title = 'Abre o item em Comprar: preço por dia, quem quer comprar e o histórico de negócios';
+	ver.title = 'Abre embaixo o mercado do item: preço por dia, quem quer comprar e o histórico de negócios';
 	ver.onclick = () => ctx.abrir?.();
 	mk.append(ver);
 	const fila = p => {
