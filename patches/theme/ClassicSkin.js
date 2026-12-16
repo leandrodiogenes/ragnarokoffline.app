@@ -178,7 +178,11 @@ function inkId(state, c) {
 // #675: cooldown da barra de atalhos e barras de HP/SP/EXP mudam o style a cada quadro só em tamanho/posição. Isso não muda
 // fundo, cor nem borda (o que o classify lê): a mudança é ignorada em vez de reclassificar e redecorar a janela por quadro.
 const GEOMETRY = /(?:^|;)\s*(?:width|height|min-width|min-height|max-width|max-height|top|left|right|bottom|transform|clip-path|clip|opacity|background-position|background-size|margin[a-z-]*|padding[a-z-]*)\s*:[^;]*/gi;
-const sameLook = (a, b) => String(a || '').replace(GEOMETRY, '').replace(/[;\s]+/g, '') === String(b || '').replace(GEOMETRY, '').replace(/[;\s]+/g, '');
+// #716: a sombra do recarga da barra de atalhos é um conic-gradient trocado a cada quadro (3.539 vezes em 10 s caçando).
+// O classify só marca fundo sem imagem (backgroundImage 'none'): degradê trocado por outro degradê não muda nada.
+const GRADIENT = /(background(?:-image)?\s*:)[^;]*gradient\([^;]*/gi;
+const look = v => String(v || '').replace(GEOMETRY, '').replace(GRADIENT, '$1gradient').replace(/[;\s]+/g, '');
+const sameLook = (a, b) => look(a) === look(b);
 
 function classify(el, state, rootWin) {
 	if (SKIP.has(el.tagName) || el.closest?.('.ro-custom-scrollbar')) return;
@@ -198,33 +202,40 @@ function classify(el, state, rootWin) {
 			return;
 		}
 	}
-	for (const k of MARKS) el.removeAttribute(k);
+	// #716: calcula as marcas e só aplica a diferença. Antes tirava todas e punha de novo: cada mudança de SP virava
+	// duas trocas de atributo por número (data-ctx), mesmo sem a cor mudar.
+	const want = {};
 	const cs = getComputedStyle(el);
 	// fundo claro (a janela em si o CSS já pinta)
 	if (el !== rootWin && !/^(INPUT|TEXTAREA|SELECT|UI-BUTTON)$/.test(el.tagName) && cs.backgroundImage === 'none') {
 		const c = rgba(cs.backgroundColor);
 		if (c && c[3] > 0.3) {
 			const L = lum(c), C = chroma(c);
-			if (L > 0.72) setAttr(el, 'data-cbg', C > 0.1 ? 's' : L > 0.95 ? '0' : 't');
+			if (L > 0.72) want['data-cbg'] = C > 0.1 ? 's' : L > 0.95 ? '0' : 't';
 		}
 	}
 	// texto
-	if (hasOwnText(el) || el.tagName === 'UI-TEXT') {
+	el._csTxt = hasOwnText(el) || el.tagName === 'UI-TEXT';
+	if (el._csTxt) {
 		const c = rgba(cs.color);
 		if (c) {
 			const L = lum(c), C = chroma(c);
 			if (C < 0.12) {
-				if (L < 0.4) setAttr(el, 'data-ctx', '1');
-				else if (L < 0.62) setAttr(el, 'data-ctx', '2');
-				else if (L < 0.8) setAttr(el, 'data-ctx', '3');
-			} else setAttr(el, 'data-ci', inkId(state, c));
+				if (L < 0.4) want['data-ctx'] = '1';
+				else if (L < 0.62) want['data-ctx'] = '2';
+				else if (L < 0.8) want['data-ctx'] = '3';
+			} else want['data-ci'] = inkId(state, c);
 		}
-		if (/rgb\(255, 255, 255\)|white/.test(cs.textShadow)) setAttr(el, 'data-cts', '');
+		if (/rgb\(255, 255, 255\)|white/.test(cs.textShadow)) want['data-cts'] = '';
 	}
 	// borda cinza clara
 	if (parseFloat(cs.borderTopWidth) || parseFloat(cs.borderLeftWidth) || parseFloat(cs.borderBottomWidth)) {
 		const c = rgba(cs.borderTopColor) || rgba(cs.borderBottomColor);
-		if (c && c[3] > 0 && lum(c) > 0.55 && chroma(c) < 0.15) setAttr(el, 'data-cbd', '');
+		if (c && c[3] > 0 && lum(c) > 0.55 && chroma(c) < 0.15) want['data-cbd'] = '';
+	}
+	for (const k of MARKS) {
+		if (k in want) setAttr(el, k, want[k]);
+		else if (el.hasAttribute(k)) el.removeAttribute(k);
 	}
 }
 
@@ -266,7 +277,7 @@ function formatNumbers(c, sel) {
 		const t = el.textContent.trim();
 		if (!/^\d[\d,]*$/.test(t) || (t.length < 4 && !t.includes(','))) return;
 		const s = NUM_FMT.format(Number(t.replace(/,/g, '')));
-		if (s !== t) el.textContent = s;
+		if (s !== t) { el._csFmt = s; el.textContent = s; }
 	});
 }
 function basicDecor(c) {
@@ -419,9 +430,19 @@ export function attach({ name, host, shadow, container }, paint) {
 	};
 	first();
 	const pending = new Set();
-	let raf = 0;
+	let raf = 0, redecor = false;
+	// #716: mudança só de texto (SP, HP, peso, zeny) não muda cor, fundo nem borda. Elemento já classificado com texto não
+	// é reclassificado; só o decor roda (formata o número). A reescrita do próprio formatNumbers (12139 -> 12.139) é
+	// ignorada: antes cada ponto de SP passava duas vezes pelo flush inteiro.
+	const textOnly = el => {
+		if (!el) return;
+		if (el._csFmt !== undefined && el.textContent === el._csFmt) return;
+		if (el._csTxt && hasOwnText(el)) { redecor = true; return; }
+		pending.add(el);
+	};
 	const flush = () => {
 		raf = 0;
+		redecor = false;
 		const win = rootWin();
 		for (const el of pending) {
 			if (!el.isConnected) continue;
@@ -432,12 +453,12 @@ export function attach({ name, host, shadow, container }, paint) {
 	};
 	new MutationObserver(list => {
 		for (const m of list) {
-			if (m.type === 'childList') m.addedNodes.forEach(n => { if (n.nodeType === 1) { n._csDeep = true; pending.add(n); } else if (n.parentElement) pending.add(n.parentElement); });
-			else if (m.type === 'characterData') { if (m.target.parentElement) pending.add(m.target.parentElement); }
+			if (m.type === 'childList') m.addedNodes.forEach(n => { if (n.nodeType === 1) { n._csDeep = true; pending.add(n); } else textOnly(n.parentElement); });
+			else if (m.type === 'characterData') textOnly(m.target.parentElement);
 			else if (m.attributeName === 'style' && sameLook(m.oldValue, m.target.getAttribute('style'))) continue;   // #675
 			else pending.add(m.target);
 		}
-		if (pending.size && !raf) raf = requestAnimationFrame(flush);
+		if ((pending.size || redecor) && !raf) raf = requestAnimationFrame(flush);
 	}).observe(container, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true, attributeFilter: ['style', 'class', 'bg', 'data-background'] });
 	// janela que abre depois (display:none no começo): decide o título alto quando aparecer
 	new ResizeObserver(() => decor(container)).observe(host);
