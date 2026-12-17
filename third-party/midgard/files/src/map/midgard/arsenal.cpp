@@ -26,6 +26,7 @@
 #include "../status.hpp"
 #include "bestiary.hpp"
 #include "compendium.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -197,7 +198,7 @@ std::string all_maps(map_session_data* sd) {
 	return "ok|[" + out + "]";
 }
 std::string list(map_session_data* sd) {
-	const s_account& a = g_accounts[sd->status.account_id];
+	const s_account& a = g_accounts[conta_de(*sd)];
 	std::vector<t_itemid> have;
 	for (const auto& [id, f] : a.items)
 		if (g_catalog.count(id))
@@ -270,11 +271,11 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 	return "ok|{\"mobs\":[" + out + "],\"extra\":[" + extra + "]}";
 }
 std::string claim(map_session_data* sd) {
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	const int64 dust = owed(a);
 	if (dust <= 0)
 		return "err|Nenhuma recompensa para receber.";
-	const std::string account = std::to_string(sd->status.account_id);
+	const std::string account = std::to_string(conta_de(*sd));
 	std::string rows;
 	auto add = [&](t_itemid id, const std::string& map) { rows += (rows.empty() ? "(" : ",(") + account + "," + std::to_string(id) + ",'" + map + "',1,UTC_TIMESTAMP())"; };
 	for (auto& [id, f] : a.items)
@@ -360,7 +361,7 @@ void arsenal_found(map_session_data& sd, t_itemid nameid) {
 	if (!active() || population_engine_is_population_pc(sd.id))
 		return;
 	const auto item = g_catalog.find(nameid);
-	s_account& a = g_accounts[sd.status.account_id];
+	s_account& a = g_accounts[conta_de(sd)];
 	if (item == g_catalog.end() || a.items.count(nameid))
 		return;
 	const int32 marks = marks_of(a.points), tier = tier_of(item->second);
@@ -381,7 +382,7 @@ void arsenal_found(map_session_data& sd, t_itemid nameid) {
 void arsenal_bonus(map_session_data& sd) {
 	if (!active() || population_engine_is_population_pc(sd.id))
 		return;
-	const auto found = g_accounts.find(sd.status.account_id);
+	const auto found = g_accounts.find(conta_de(sd));
 	if (found == g_accounts.end())
 		return;
 	if (const int32 drop = bonus_of(found->second.points, DROP_AT, g_config.drop); drop > 0)
@@ -389,14 +390,14 @@ void arsenal_bonus(map_session_data& sd) {
 }
 
 int32 arsenal_recycle_rate(const map_session_data& sd) {
-	const auto found = active() ? g_accounts.find(sd.status.account_id) : g_accounts.end();
+	const auto found = active() ? g_accounts.find(conta_de(sd)) : g_accounts.end();
 	return found == g_accounts.end() ? 0 : bonus_of(found->second.points, RECYCLE_AT, g_config.recycle);
 }
 
 int64 arsenal_recycle(const map_session_data& sd, int64 dust) {
 	if (dust <= 0 || !active())
 		return 0;
-	const auto found = g_accounts.find(sd.status.account_id);
+	const auto found = g_accounts.find(conta_de(sd));
 	if (found == g_accounts.end())
 		return 0;
 	s_account& a = found->second;

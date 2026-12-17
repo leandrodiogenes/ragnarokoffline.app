@@ -1,6 +1,7 @@
 // Midgard -- Forja: refino (DEC-13), grade (DEC-14), bônus de grade do equipamento comum (DEC-15) e encantamento (DEC-17). Ver forge.hpp.
 
 #include "forge.hpp"
+#include "grupo.hpp"  // conta principal (contas ligadas, #797)
 
 #include <algorithm>
 #include <iterator>
@@ -367,7 +368,7 @@ void read_stock(map_session_data* sd, t_stock& stock, bool kafra) {
 		const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(sid));
 		if (table)
 			sql += std::string(sql.empty() ? "" : " UNION ALL ") + "SELECT " + std::to_string(page) + ", `nameid`, SUM(`amount`) FROM `" + table->table + "` WHERE `account_id` = "
-				+ std::to_string(sd->status.account_id) + " AND `nameid` IN (" + id_list(stock) + ") AND `equip` = 0 AND `expire_time` = 0 GROUP BY `nameid`";
+				+ std::to_string(conta_de(*sd)) + " AND `nameid` IN (" + id_list(stock) + ") AND `equip` = 0 AND `expire_time` = 0 GROUP BY `nameid`";
 	}
 	if (sql.empty())
 		return;
@@ -423,7 +424,7 @@ int64 take_page(map_session_data* sd, int32 page, t_itemid id, int64 rest, e_log
 	const std::shared_ptr<s_storage_table> table = page > 1 ? rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1)) : nullptr;
 	if (!table || kafra_busy(sd))
 		return 0;
-	const std::string aid = std::to_string(sd->status.account_id);
+	const std::string aid = std::to_string(conta_de(*sd));  // Kafra da conta principal (#796)
 	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT `id`, `amount`, `identify`, `refine`, `attribute`, `card0`, `card1`, `card2`, `card3`, `bound`, `unique_id` FROM `"
 			+ std::string(table->table) + "` WHERE `account_id` = " + aid + " AND `nameid` = " + std::to_string(id)
 			+ " AND `equip` = 0 AND `expire_time` = 0 ORDER BY `amount`").c_str())) {

@@ -19,6 +19,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "affix_ceiling.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -116,7 +117,7 @@ std::string state(map_session_data* sd, const s_guard& g) {
 std::string guard_why(map_session_data* sd, const item& it, int32 module) {
 	if (sd == nullptr || !ready())
 		return "";  // Midgard desligado: sem proteções, como antes delas
-	const s_guard* g = load(sd->status.account_id);
+	const s_guard* g = load(conta_de(*sd));
 	if (g == nullptr)
 		return "kafra";  // banco fora: melhor não mexer
 	if ((g->kafra & module) && it.unique_id != 0 && g_kafra.count(it.unique_id))
@@ -174,7 +175,7 @@ int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 		ui_reply(fd, req, "err|Personagem ainda carregando.");
 		return 0;
 	}
-	const uint32 account = sd->status.account_id;
+	const uint32 account = conta_de(*sd);
 	if (!std::strcmp(verb, "inv")) {
 		ui_reply(fd, req, "ok|" + inventory_marks(sd));
 		return 0;

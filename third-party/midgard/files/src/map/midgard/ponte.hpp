@@ -50,6 +50,8 @@ void ponte_request(const int32 fd, map_session_data* sd);
 bool ponte_reply(const int32 fd, const char* req, const std::string& payload);
 /// Linha de chat para o jogador (clif_displaymessage / dispbottom): true = foi por pacote e não vai pelo chat.
 bool ponte_line(const int32 fd, const char* line);
+/// Troca de personagem do grupo (#786): a conexão `fd` agora é de `sd`; a sessão da ponte acompanha (sem novo aperto de mão).
+void ponte_rebind(const int32 fd, const map_session_data& sd);
 /// Corpo inteiro do pedido <req> que veio por pacote (o texto depois do id), para o buildin uibody (#775); "" se não veio.
 std::string ponte_body(map_session_data* sd, uint32 req);
 

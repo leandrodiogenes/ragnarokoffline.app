@@ -18,6 +18,7 @@
 #include "dpsmeter.hpp"
 #include "loot.hpp"
 #include "skill_builds.hpp"
+#include "grupo.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -572,6 +573,19 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`char_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Grupo de personagens, F1 (#787, grupo.hpp): conta interna de cada personagem ligada à conta principal. Quem grava é a
+		// ferramenta de migração (ro-source/tools/grupo_contas.py, com o jogo parado); o map-server só lê.
+		{ 32, "Grupo: contas ligadas", {
+			"CREATE TABLE IF NOT EXISTS `midgard_grupo_conta` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `principal_id` int unsigned NOT NULL,"
+			" `char_id` int unsigned NOT NULL,"
+			" `criado` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`),"
+			" UNIQUE KEY `char_id` (`char_id`),"
+			" KEY `principal_id` (`principal_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -894,6 +908,7 @@ void init() {
 		ShowError("Midgard: não consegui ler `midgard_config`. Midgard desligado.\n");
 		return;
 	}
+	conta_principal(0);  // contas ligadas do grupo (#787): antes dos módulos, que agrupam dados pela conta principal
 	bestiary_init();
 	legacy_init();
 	arsenal_init();
@@ -1036,7 +1051,7 @@ bool set_config_str(const char* module, const char* key, const std::string& valu
 void fill_actor(s_event& event, map_session_data* sd) {
 	if (sd == nullptr)
 		return;
-	event.account_id = sd->status.account_id;
+	event.account_id = conta_de(*sd);  // contas ligadas (#797): eventos e Observatório pela conta principal
 	event.char_id = sd->status.char_id;
 	const char* name = map_mapid2mapname(sd->m);
 	event.map = name ? name : "";

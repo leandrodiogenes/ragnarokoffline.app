@@ -1,5 +1,6 @@
 // Campo de Treino (épico 35). Protocolo e regras: treino.hpp. O client só mostra; o map-server valida tudo.
 #include "treino.hpp"
+#include "grupo.hpp"  // conta principal (contas ligadas, #797)
 
 #include <algorithm>
 #include <array>
@@ -127,7 +128,7 @@ bool bit(int32 v) { return v == 0 || v == 1; }
 std::string check(map_session_data* sd, int32 slot, const Cfg& c) {
 	if (c[MOB] == 0)
 		return "";
-	if (eligible_rank(sd->status.account_id, c[MOB]) < MIN_RANK)
+	if (eligible_rank(conta_de(*sd), c[MOB]) < MIN_RANK)
 		return "Esse monstro ainda não tem rank B no seu Bestiário.";
 	if (!bit(c[ON]) || !bit(c[REV]) || !bit(c[SKILLS]) || c[HP] < 0 || c[HP] > 2 || c[MULT] < 2 || c[MULT] > MULT_MAX)
 		return "Opção inválida.";
@@ -140,7 +141,7 @@ std::string check(map_session_data* sd, int32 slot, const Cfg& c) {
 			continue;
 		if (std::abs(c[k + 1]) < 1 || std::abs(c[k + 1]) > 10)
 			return "Cada acompanhante vai de 1 a 10.";
-		if (eligible_rank(sd->status.account_id, c[k]) < MIN_RANK)
+		if (eligible_rank(conta_de(*sd), c[k]) < MIN_RANK)
 			return "Acompanhante sem rank B no seu Bestiário.";
 	}
 	if (group_size(c) > GROUP_MAX)
@@ -444,7 +445,7 @@ std::string state(map_session_data* sd) {
 	out << "],\"mobs\":[";
 	std::vector<s_bestiary_owned> near;
 	bool first = true;
-	for (const s_bestiary_owned& o : bestiary_owned(sd->status.account_id)) {
+	for (const s_bestiary_owned& o : bestiary_owned(conta_de(*sd))) {
 		if (o.rank < MIN_RANK) {
 			if (o.rank == MIN_RANK - 1)
 				near.push_back(o);

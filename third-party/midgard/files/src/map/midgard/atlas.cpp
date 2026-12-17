@@ -28,6 +28,7 @@
 #include "album.hpp"
 #include "bestiary.hpp"
 #include "chefes.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -440,7 +441,7 @@ uint64 item_sum(map_session_data* sd, int16 m, const std::map<uint32, uint32>& h
 
 std::string history(map_session_data* sd, const std::string& name) {
 	observatory_flush();
-	const std::string where = " FROM `midgard_metric_hour` WHERE `account_id` = " + std::to_string(sd->status.account_id) + " AND `map` = '" + name + "'";
+	const std::string where = " FROM `midgard_metric_hour` WHERE `account_id` = " + std::to_string(conta_de(*sd)) + " AND `map` = '" + name + "'";
 	std::vector<std::vector<std::string>> r;
 	if (!query("SELECT `metric`, SUM(`qty`), SUM(`amount_in`), TIMESTAMPDIFF(SECOND, MAX(`hour`), UTC_TIMESTAMP())" + where
 			+ " AND (`metric` = 'online' OR `metric` = 'loot' OR (`metric` = 'exp' AND `kind` = 'base') OR (`metric` = 'kill' AND `kind` IN ('mob', 'mvp'))) GROUP BY `metric`", 4, r))
@@ -484,7 +485,7 @@ std::string map_detail(map_session_data* sd, const std::string& name) {
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
 		if (mob == nullptr)
 			continue;
-		const s_bestiary_rank rank = bestiary_rank(sd->status.account_id, id);
+		const s_bestiary_rank rank = bestiary_rank(conta_de(*sd), id);
 		const int32 boss = is_mvp(*mob) ? 2 : is_chefe(*mob) ? 1 : 0;
 		mobs += (mobs.empty() ? "" : ",") + list_json({ id, qty, mob->status.max_hp, static_cast<int64>(mob->base_exp), static_cast<int64>(mob->job_exp), boss,
 			status_has_mode(&mob->status, MD_AGGRESSIVE) ? 1 : 0, rank.rank, rank.kills, rank.next });
@@ -585,7 +586,7 @@ std::string suggestions(map_session_data* sd) {
 			const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
 			if (mob == nullptr || is_mvp(*mob) || qty < 5)
 				continue;
-			const s_bestiary_rank r = bestiary_rank(sd->status.account_id, id);
+			const s_bestiary_rank r = bestiary_rank(conta_de(*sd), id);
 			if (r.next <= 0)
 				continue;
 			score += static_cast<double>(qty) / i.tot / std::max<int64>(10, r.next - r.kills);
@@ -604,7 +605,7 @@ std::string suggestions(map_session_data* sd) {
 
 // ------------------------------------------------------------------ dados da conta
 
-std::string account(map_session_data* sd) { return std::to_string(sd->status.account_id); }
+std::string account(map_session_data* sd) { return std::to_string(conta_de(*sd)); }
 std::string mine(map_session_data* sd) { return "`account_id` = " + account(sd) + " AND `char_id` IN (0, " + std::to_string(sd->status.char_id) + ")"; }
 
 std::string data(map_session_data* sd) {

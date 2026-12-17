@@ -86,6 +86,19 @@ s_session* session_of(const int32 fd, const map_session_data& sd, bool open) {
 	return &s;
 }
 
+}  // namespace
+
+void ponte_rebind(const int32 fd, const map_session_data& sd) {
+	auto it = g_sessions.find(fd);
+	if (it == g_sessions.end())
+		return;
+	it->second.account = sd.status.account_id;
+	it->second.chr = sd.status.char_id;
+	it->second.login = sd.login_id1;
+}
+
+namespace {
+
 map_session_data* player_of(const int32 fd) {
 	if (fd <= 0 || !session_isActive(fd))
 		return nullptr;

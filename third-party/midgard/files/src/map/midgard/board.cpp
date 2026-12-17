@@ -17,6 +17,7 @@
 #include "../pc.hpp"
 #include "../status.hpp"
 #include "compendium.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 
 namespace midgard {
@@ -312,7 +313,7 @@ std::string board(const map_session_data& sd, const board_ranks& ranks) {
 	for (int32 i = 0; i < PAIRS; ++i)
 		pairs += (i ? "," : "") + numbers(std::array<int32, 3>{ i * 2, i * 2 + 1, c.pair[i] });
 	for (const auto& [id, entry] : g_saved)
-		if (entry.first == sd.status.account_id)
+		if (entry.first == conta_de(sd))
 			saved += (saved.empty() ? "\"" : ",\"") + std::to_string(id) + "\":\"" + text_of(entry.second) + "\"";
 	const auto mine = g_saved.find(sd.status.char_id);
 	return "ok|{\"r\":" + std::to_string(r) + ",\"grow\":" + numbers(c.grow) + ",\"have\":" + std::to_string(have(ranks)) + ",\"ranks\":" + numbers(ranks) + ",\"shapes\":[" + shapes + "],\"map\":\"" + map + "\",\"per\":" + numbers(c.per)
@@ -325,11 +326,11 @@ std::string save(map_session_data* sd, const layout_t& layout, const board_ranks
 	if (sd->canlog_tick != 0 && DIFF_TICK(gettick(), sd->canlog_tick) < FIGHT_MS)
 		return "err|Em luta: espere " + std::to_string(FIGHT_MS / 1000) + " segundos sem lutar (pause o Auto Caça) e salve de novo.";
 	// text_of só tem letras minúsculas, números ou "-".
-	if (SQL_ERROR == Sql_Query(mmysql_handle, "REPLACE INTO `midgard_board` (`char_id`, `account_id`, `layout`) VALUES (%u, %u, '%s')", sd->status.char_id, sd->status.account_id, text_of(layout).c_str())) {
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "REPLACE INTO `midgard_board` (`char_id`, `account_id`, `layout`) VALUES (%u, %u, '%s')", sd->status.char_id, conta_de(*sd), text_of(layout).c_str())) {
 		Sql_ShowDebug(mmysql_handle);
 		return "err|Não consegui gravar o tabuleiro.";
 	}
-	g_saved[sd->status.char_id] = { sd->status.account_id, layout };
+	g_saved[sd->status.char_id] = { conta_de(*sd), layout };
 	if (sd->state.active)
 		status_calc_pc(sd, SCO_NONE);
 	return "ok|" + json(result);

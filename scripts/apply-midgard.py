@@ -219,6 +219,132 @@ ACMD_FUNC(treinoui)
 }
 ''')
 
+# @grupo: grupo de personagens da conta, F0 (épico 55, #786; grupo.hpp). Teste técnico da troca ao vivo, só GM.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(grupo)', 'ACMD_DEF(grupo), // Midgard: grupo de personagens (F0)')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_grupo', '''
+/* @grupo -- grupo de personagens da conta, F0 (#786). Marker: atcommand_midgard_grupo */
+#include "../map/midgard/grupo.hpp"
+ACMD_FUNC(grupo)
+{
+	return midgard::grupo_cmd(fd, sd, message);
+}
+''')
+# contaprincipal({<account_id>}): conta principal (contas ligadas do grupo, #797). Para NPC que guarda dado por conta
+# (Mercado: saldo, anúncios, ordens). Sem argumento, a do jogador ligado ao script. getcharid(3) continua a conta de login
+# (é com ela que attachrid/isloggedin acham o personagem).
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(contaprincipal', 'BUILDIN_DEF(contaprincipal, "?"), // Midgard: grupo, conta principal (#797)')
+add_once(custom / 'script.inc', 'buildin_midgard_contaprincipal', '''
+/*==========================================
+ * contaprincipal({<account_id>}) -- conta principal das contas ligadas do grupo. Marker: buildin_midgard_contaprincipal
+ *------------------------------------------*/
+#include "../map/midgard/grupo.hpp"
+BUILDIN_FUNC(contaprincipal)
+{
+	if (script_hasdata(st, 2)) {
+		script_pushint(st, static_cast<int32>(midgard::conta_principal(static_cast<uint32>(script_getnum(st, 2)))));
+		return SCRIPT_CMD_SUCCESS;
+	}
+	map_session_data* sd;
+	if (!script_rid2sd(sd)) {
+		script_pushint(st, 0);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	script_pushint(st, static_cast<int32>(midgard::conta_de(*sd)));
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+# mod_store (#797): o escopo "conta" de um personagem em conta ligada é o da conta principal (docs compartilhados na memória).
+mod_store_cpp = server / 'src/map/mod_store.cpp'
+text = mod_store_cpp.read_text(encoding='utf-8')
+for marker, anchor, block in [
+    ('#include "midgard/grupo.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/grupo.hpp" // Midgard: conta principal\n'),
+    ('midgard::conta_de(*sd); // Midgard',
+     '\tout.owner = scope == SCOPE_CHAR ? sd->status.char_id : sd->status.account_id;\n',
+     '\tout.owner = scope == SCOPE_CHAR ? sd->status.char_id : midgard::conta_de(*sd); // Midgard: contas ligadas na principal (#797)\n'),
+    ('key.owner == midgard::conta_de(sd)',
+     '\t\t\t|| (key.scope == SCOPE_ACCOUNT && key.owner == sd.status.account_id);\n',
+     '\t\t\t|| (key.scope == SCOPE_ACCOUNT && key.owner == midgard::conta_de(sd)); // Midgard: salva e solta; quem ficou relê do banco\n'),
+]:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'mod_store.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+mod_store_cpp.write_text(text, encoding='utf-8', newline='\n')
+# Personagem do grupo carregado sem client (caminho do autotrade): entra ao lado de quem pediu e não liga o timer de loja.
+intif_cpp = server / 'src/map/intif.cpp'
+text = intif_cpp.read_text(encoding='utf-8')
+for marker, anchor, block in [
+    ('#include "midgard/grupo.hpp"', '#include "intif.hpp"\n', '#include "intif.hpp"\n#include "midgard/grupo.hpp" // Midgard\n'),
+    ('midgard::grupo_loaded(',
+     '\t\t\tif (sd->state.autotrade) {\n\t\t\t\tclif_parse_LoadEndAck(sd->fd, sd);\n'
+     '\t\t\t\tsd->autotrade_tid = add_timer(gettick() + battle_config.feature_autotrade_open_delay, pc_autotrade_timer, sd->id, 0);\n',
+     '\t\t\tif (sd->state.autotrade) {\n\t\t\t\tclif_parse_LoadEndAck(sd->fd, sd);\n'
+     '\t\t\t\tif (!midgard::grupo_loaded(*sd)) // Midgard: membro do grupo (#786) nao e loja do autotrade\n'
+     '\t\t\t\tsd->autotrade_tid = add_timer(gettick() + battle_config.feature_autotrade_open_delay, pc_autotrade_timer, sd->id, 0);\n'),
+]:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'intif.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+intif_cpp.write_text(text, encoding='utf-8', newline='\n')
+# Depois de uma troca, o LoadEndAck do novo personagem recebe o resto da ficha (HP, SP, zeny, velocidade, buffs; #786).
+text = (server / 'src/map/clif.cpp').read_text(encoding='utf-8')
+for marker, anchor, block in [
+    ('#include "midgard/grupo.hpp"', '#include "midgard/atlas.hpp" // Midgard\n',
+     '#include "midgard/atlas.hpp" // Midgard\n#include "midgard/grupo.hpp" // Midgard: grupo de personagens\n'),
+    ('midgard::grupo_map_loaded(', '\tmidgard::atlas_map_loaded(*sd); // Midgard: recentes do Atlas\n',
+     '\tmidgard::atlas_map_loaded(*sd); // Midgard: recentes do Atlas\n\tmidgard::grupo_map_loaded(*sd); // Midgard: ficha completa depois da troca (#786)\n'),
+]:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'clif.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+(server / 'src/map/clif.cpp').write_text(text, encoding='utf-8', newline='\n')
+# Kafra do grupo (#796): com outro personagem da mesma conta principal online, abrir lê do banco antes (a cópia da memória
+# pode estar velha: duplicou item no teste de 2026-12-17) e abre quando a cópia chega.
+text = intif_cpp.read_text(encoding='utf-8')
+anchor = '\t\t\t\tpc_check_available_item(sd, ITMCHK_STORAGE);\n\t\t\t}\n\t\t\tbreak;\n'
+if 'midgard::grupo_kafra_chegou(' not in text:
+    if text.count(anchor) != 1:
+        sys.exit(f'intif.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, '\t\t\t\tpc_check_available_item(sd, ITMCHK_STORAGE);\n\t\t\t\tmidgard::grupo_kafra_chegou(*sd); // Midgard: Kafra do grupo lida do banco (#796)\n\t\t\t}\n\t\t\tbreak;\n', 1)
+intif_cpp.write_text(text, encoding='utf-8', newline='\n')
+storage_cpp = server / 'src/map/storage.cpp'
+text = storage_cpp.read_text(encoding='utf-8')
+for marker, anchor, block in [
+    ('#include "midgard/grupo.hpp"', '#include "storage.hpp"\n', '#include "storage.hpp"\n#include "midgard/grupo.hpp" // Midgard\n'),
+    ('midgard::grupo_kafra_abrir(', '\tsd->state.storage_flag = 1;\n\tstorage_sortitem(sd->storage.u.items_storage',
+     '\tif (midgard::grupo_kafra_abrir(*sd)) // Midgard: grupo, lê a Kafra do banco e abre quando chegar (#796)\n\t\treturn 0;\n\n'
+     '\tsd->state.storage_flag = 1;\n\tstorage_sortitem(sd->storage.u.items_storage'),
+    ('midgard::grupo_kafra_compartilhada(', '\tif (sd->premiumStorage.stor_id != num)\n\t\treturn intif_storage_request(sd, TABLE_STORAGE, num, mode);\n',
+     '\tif (sd->premiumStorage.stor_id != num\n'
+     '\t\t|| (!sd->premiumStorage.dirty && midgard::grupo_kafra_compartilhada(*sd))) // Midgard: grupo, página sempre do banco (#796)\n'
+     '\t\treturn intif_storage_request(sd, TABLE_STORAGE, num, mode);\n'),
+]:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'storage.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+storage_cpp.write_text(text, encoding='utf-8', newline='\n')
+# Quem tem a conexão sai do jogo: os membros sem client do grupo saem junto (#786).
+text = map_cpp.read_text(encoding='utf-8')
+for marker, anchor, block in [
+    ('#include "midgard/grupo.hpp"', '#include "midgard/midgard.hpp" // Midgard\n',
+     '#include "midgard/midgard.hpp" // Midgard\n#include "midgard/grupo.hpp" // Midgard: grupo de personagens\n'),
+    ('midgard::grupo_on_quit(', '\t\tpopulation_engine_on_owner_quit(sd);\n',
+     '\t\tpopulation_engine_on_owner_quit(sd);\n\tmidgard::grupo_on_quit(*sd); // Midgard: grupo de personagens (#786)\n'),
+]:
+    if marker in text:
+        continue
+    if text.count(anchor) != 1:
+        sys.exit(f'map.cpp: âncora não encontrada ou repetida: {anchor!r}')
+    text = text.replace(anchor, block, 1)
+map_cpp.write_text(text, encoding='utf-8', newline='\n')
+
 # @skillui: janela de habilidades nova e builds salvas (épico 43, skill_builds.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(skillui)', 'ACMD_DEF(skillui), // Midgard: builds de habilidade')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_skillui', '''
@@ -707,6 +833,16 @@ for name, edits in {
         ('midgard::obs_death(', dead, dead + '\tmidgard::obs_death(*sd, src); // Midgard\n'),
         # #615: Hatred recusado dizia so "falhou"; agora diz o motivo (tamanho ou HP minimo da vaga).
         ('Midgard: motivo do Hatred', hate_why, hate_why_new),
+        # Grupo de personagens (#795): variável # que muda num personagem muda nos outros online da mesma conta principal.
+        ('#include "midgard/grupo.hpp"', '#include "pc.hpp"\n', '#include "pc.hpp"\n#include "midgard/grupo.hpp" // Midgard\n'),
+        ('midgard::grupo_reg_changed(',
+         "\t\t\tmidgard::quest_var_changed(*sd, regname, val); // Guia de Quests\n\t}\n\n\treturn true;\n}",
+         "\t\t\tmidgard::quest_var_changed(*sd, regname, val); // Guia de Quests\n\t}\n"
+         "\tif (!reg_load)\n\t\tmidgard::grupo_reg_changed(*sd, reg, val); // Midgard: grupo, conta principal ao vivo (#795)\n\n\treturn true;\n}"),
+        ('midgard::grupo_reg_changed_str(',
+         "\tif( !reg_load && p )\n\t\tsd->vars_dirty = true;\n\n\treturn true;\n}",
+         "\tif( !reg_load && p )\n\t\tsd->vars_dirty = true;\n"
+         "\tif (!reg_load)\n\t\tmidgard::grupo_reg_changed_str(*sd, reg, val); // Midgard: grupo, conta principal ao vivo (#795)\n\n\treturn true;\n}"),
     ],
     # Medidor de DPS (épico 36, #603/#605): o que só o servidor sabe do golpe (elemento, DEF, além da vida) e o SP/AP de cada uso.
     'battle.cpp': [

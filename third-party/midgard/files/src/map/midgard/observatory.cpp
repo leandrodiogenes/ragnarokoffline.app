@@ -3,6 +3,7 @@
 // servidor cair, perde-se no máximo o último minuto de medição.
 
 #include "observatory.hpp"
+#include "grupo.hpp"  // conta principal (contas ligadas, #797)
 #include "ponte.hpp"
 
 #include <algorithm>
@@ -119,7 +120,7 @@ const std::string& map_clean(int16 m) {
 }
 
 void add(const map_session_data& sd, const char* metric, const char* kind, const std::string& detail, int64 qty, int64 amount) {
-	add_row(key_t_{ current_hour(), sd.status.account_id, sd.status.char_id, metric, kind, detail,
+	add_row(key_t_{ current_hour(), conta_de(sd), sd.status.char_id, metric, kind, detail,
 		map_clean(sd.m), autocaca_is_hunting(sd.status.char_id) }, qty, amount);
 }
 
@@ -252,7 +253,7 @@ void obs_transfer(const map_session_data& sd) {
 }
 
 void obs_account_zeny(uint32 account_id, int64 amount, const char* source, const map_session_data* sd) {
-	if (sd != nullptr && sd->status.account_id == account_id) {
+	if (sd != nullptr && conta_de(*sd) == account_id) {
 		if (amount != 0 && counts(*sd))
 			add(*sd, "zeny", "script", clean(source, 64), 1, amount);
 	} else if (g_on && account_id != 0 && amount != 0)
@@ -413,7 +414,8 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 	}
 	const t_tick start = gettick_nocache();
 	observatory_flush();
-	const std::string account = std::to_string(sd->status.account_id);
+	// Contas ligadas (#797): a conta principal e os personagens de todas as contas dela.
+	const std::string account = std::to_string(conta_de(*sd)), contas = contas_sql(conta_de(*sd));
 	if (diag) {
 		int32 tz = 0;
 		std::sscanf(message, "%*s %*s %*d %d", &tz);
@@ -422,7 +424,7 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 		std::string json = "ok|{\"days\":";
 		const bool done = json_rows("SELECT " + day + ", SUM(IF(`metric`='zeny',`amount_in`,0)), SUM(IF(`metric`='zeny',`amount_out`,0)),"
 			" SUM(IF(`metric`='cash',`amount_in`,0)), SUM(IF(`metric`='cash',`amount_out`,0)), SUM(IF(`metric`='online',`qty`,0))"
-			" FROM `midgard_metric_hour` WHERE (`char_id` = 0 OR `char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` = " + account + "))"
+			" FROM `midgard_metric_hour` WHERE (`char_id` = 0 OR `char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` IN (" + contas + ")))"
 			" AND `account_id` = " + account + " AND `metric` IN ('zeny','cash','online') AND `kind` <> 'bank'"
 			" AND `hour` >= DATE_ADD('1970-01-01 00:00:00', INTERVAL " + std::to_string(std::max(0LL, since)) + " SECOND)"
 			" GROUP BY 1 ORDER BY 1", 6, 1, json);
@@ -435,12 +437,12 @@ int32 observatory_ui(const int32 fd, map_session_data* sd, const char* message) 
 		return 0;
 	}
 	std::string where = " FROM `midgard_metric_hour` WHERE "
-		+ (chr != 0 ? "`char_id` = " + std::to_string(chr) : "(`char_id` = 0 OR `char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` = " + account + "))")
+		+ (chr != 0 ? "`char_id` = " + std::to_string(chr) : "(`char_id` = 0 OR `char_id` IN (SELECT `char_id` FROM `char` WHERE `account_id` IN (" + contas + ")))")
 		+ " AND `account_id` = " + account
 		+ " AND `hour` >= DATE_ADD('1970-01-01 00:00:00', INTERVAL " + std::to_string(std::max(0LL, since)) + " SECOND)"
 		+ (mode == 'a' ? " AND `auto` = 1" : mode == 'm' ? " AND `auto` = 0" : "");
 	std::string out = std::string("ok|{\"on\":") + (g_on ? "1" : "0") + ",\"chars\":";
-	bool ok = json_rows("SELECT `name`, `char_id` FROM `char` WHERE `account_id` = " + account + " ORDER BY `char_num`", 2, 1, out);
+	bool ok = json_rows("SELECT `name`, `char_id` FROM `char` WHERE `account_id` IN (" + contas + ") ORDER BY `account_id` <> " + account + ", `char_num`", 2, 1, out);
 	// mapa, min. auto, min. manual, abates, MVPs, EXP base, EXP classe, zeny de monstro, loot, mortes
 	out += ",\"maps\":";
 	ok = ok && json_rows("SELECT `map`, SUM(IF(`metric`='online' AND `auto`=1,`qty`,0)), SUM(IF(`metric`='online' AND `auto`=0,`qty`,0)),"

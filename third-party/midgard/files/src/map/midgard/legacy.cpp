@@ -1,6 +1,7 @@
 // Midgard -- Legado de classes (DEC-21). Ver legacy.hpp.
 
 #include "legacy.hpp"
+#include "grupo.hpp"  // conta principal (contas ligadas, #797)
 
 #include <algorithm>
 #include <array>
@@ -146,7 +147,7 @@ template <typename T> std::string numbers(const T& list) {
 }
 
 std::string list(map_session_data* sd) {
-	const s_account& a = g_accounts[sd->status.account_id];
+	const s_account& a = g_accounts[conta_de(*sd)];
 	std::string paths, bonus;
 	for (int32 i = 0; i < COUNT; ++i) {
 		paths += (i ? ",[" : "[") + std::to_string(a.paths[i].level) + ",\"" + a.paths[i].who + "\"," + std::to_string(a.paths[i].claimed) + "]";
@@ -159,7 +160,7 @@ std::string list(map_session_data* sd) {
 /// Personagens que existem na conta, com a aparência (a do online, ao vivo).
 std::string chars(map_session_data* sd) {
 	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `char_id`, `class`, `base_level`, `job_level`, IF(`sex` = 'F', 0, 1), `hair`, `hair_color`, `clothes_color`, `body`, `weapon`, `shield`, `head_bottom`, `head_top`, `head_mid`, `robe`, `name` "
-			"FROM `char` WHERE `account_id` = %u ORDER BY `base_level` DESC, `char_id`", sd->status.account_id)) {
+			"FROM `char` WHERE `account_id` IN (%s) ORDER BY `base_level` DESC, `char_id`", contas_sql(conta_de(*sd)).c_str())) {
 		Sql_ShowDebug(mmysql_handle);
 		return "err|Não consegui ler os personagens.";
 	}
@@ -190,7 +191,7 @@ std::string roster(map_session_data* sd) {
 	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `char_id`, `char_num`, `class`, `base_level`, `job_level`, `zeny`, `hp`, `max_hp`, `sp`, `max_sp`, "
 			"`str`, `agi`, `vit`, `int`, `dex`, `luk`, `pow`, `sta`, `wis`, `spl`, `con`, `crt`, IF(`delete_date` > 0, 1, 0), IF(`sex` = 'F', 0, 1), "
 			"`hair`, `hair_color`, `clothes_color`, `body`, `weapon`, `shield`, `head_bottom`, `head_top`, `head_mid`, `robe`, `last_map`, `name` "
-			"FROM `char` WHERE `account_id` = %u ORDER BY `char_num`", sd->status.account_id)) {
+			"FROM `char` WHERE `account_id` IN (%s) ORDER BY `account_id` <> %u, `char_num`", contas_sql(conta_de(*sd)).c_str(), conta_de(*sd))) {
 		Sql_ShowDebug(mmysql_handle);
 		return "err|Não consegui ler os personagens.";
 	}
@@ -220,7 +221,7 @@ std::string roster(map_session_data* sd) {
 }
 
 std::string claim(map_session_data* sd) {
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	const int64 dust = owed(a);
 	if (dust <= 0)
 		return "err|Nenhuma recompensa para receber.";
@@ -228,7 +229,7 @@ std::string claim(map_session_data* sd) {
 	for (int32 i = 0; i < COUNT; ++i)
 		if (const int32 rank = rank_of(a.paths[i].level); rank > a.paths[i].claimed) {
 			a.paths[i].claimed = rank;
-			rows += (rows.empty() ? "(" : ",(") + std::to_string(sd->status.account_id) + "," + std::to_string(i) + "," + std::to_string(a.paths[i].level) + ",'" + a.paths[i].who + "'," + std::to_string(rank) + ")";
+			rows += (rows.empty() ? "(" : ",(") + std::to_string(conta_de(*sd)) + "," + std::to_string(i) + "," + std::to_string(a.paths[i].level) + ",'" + a.paths[i].who + "'," + std::to_string(rank) + ")";
 		}
 	const int64 reg = reference_uid(add_str("#MG_DUST"), 0), balance = pc_readaccountreg(sd, reg) + dust;
 	pc_setaccountreg(sd, reg, balance);
@@ -292,7 +293,8 @@ void legacy_init() {
 		a.top = std::max(a.top, a.paths[p].level);
 	}
 	Sql_FreeResult(mmysql_handle);
-	// Personagens que já existem.
+	// Personagens que já existem (os das contas ligadas contam para a principal, #797).
+	conta_principal(0);  // lê as contas ligadas antes: mesmo handle de SQL do laço abaixo
 	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `account_id`, `class`, `base_level`, `name` FROM `char`")) {
 		Sql_ShowDebug(mmysql_handle);
 		return;
@@ -300,7 +302,7 @@ void legacy_init() {
 	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
 		for (size_t i = 0; i < 4; ++i)
 			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
-		record(g_accounts[std::strtoul(d[0], nullptr, 10)], static_cast<uint16>(std::atoi(d[1])), std::atoi(d[2]), d[3]);
+		record(g_accounts[conta_principal(std::strtoul(d[0], nullptr, 10))], static_cast<uint16>(std::atoi(d[1])), std::atoi(d[2]), d[3]);
 	}
 	Sql_FreeResult(mmysql_handle);
 }
@@ -333,7 +335,7 @@ void legacy_final() {
 void legacy_bonus(map_session_data& sd) {
 	if (!active() || population_engine_is_population_pc(sd.id))
 		return;
-	s_account& a = g_accounts[sd.status.account_id];
+	s_account& a = g_accounts[conta_de(sd)];
 	const int32 mine = legacy_path(sd.status.class_), before = mine >= 0 ? rank_of(a.paths[mine].level) : 0;
 	if (record(a, sd.status.class_, sd.status.base_level, sd.status.name))
 		if (const int32 rank = rank_of(a.paths[mine].level); rank > before && sd.fd > 0 && sd.state.active) {
@@ -352,7 +354,7 @@ void legacy_bonus(map_session_data& sd) {
 }
 
 bool legacy_ranks(const map_session_data& sd, board_ranks& out) {
-	const auto found = active() && !population_engine_is_population_pc(sd.id) ? g_accounts.find(sd.status.account_id) : g_accounts.end();
+	const auto found = active() && !population_engine_is_population_pc(sd.id) ? g_accounts.find(conta_de(sd)) : g_accounts.end();
 	if (found != g_accounts.end())
 		out = ranks_of(found->second);
 	return found != g_accounts.end();
@@ -372,7 +374,7 @@ int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message) {
 	else if (!sd->vars_ok || population_engine_is_population_pc(sd->id))
 		out = "err|Personagem ainda carregando.";
 	else
-		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : verb == "chars" ? chars(sd) : verb == "roster" ? roster(sd) : verb == "pcfg" || verb == "pset" ? power_ui(sd, verb, arg) : board_ui(sd, verb, arg, ranks_of(g_accounts[sd->status.account_id]));
+		out = verb == "list" ? list(sd) : verb == "claim" ? claim(sd) : verb == "chars" ? chars(sd) : verb == "roster" ? roster(sd) : verb == "pcfg" || verb == "pset" ? power_ui(sd, verb, arg) : board_ui(sd, verb, arg, ranks_of(g_accounts[conta_de(*sd)]));
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

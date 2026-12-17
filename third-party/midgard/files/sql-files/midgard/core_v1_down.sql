@@ -33,3 +33,7 @@ DROP TABLE IF EXISTS `midgard_caixas_cash`;
 DROP TABLE IF EXISTS `midgard_caixas_cashcat`;
 DROP TABLE IF EXISTS `midgard_caixas_cashitem`;
 DROP TABLE IF EXISTS `midgard_atlas_recent`;
+DROP TABLE IF EXISTS `midgard_mercado_item`;
+DROP TABLE IF EXISTS `midgard_mercado_meta`;
+DROP TABLE IF EXISTS `midgard_loot`;
+DROP TABLE IF EXISTS `midgard_grupo_conta`;

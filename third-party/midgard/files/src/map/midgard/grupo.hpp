@@ -1,0 +1,84 @@
+// Midgard -- Grupo de personagens da conta (épico 55), F0 (#786): teste técnico da troca ao vivo.
+// Estudo e fases: ro-source/docs/grupo-personagens/ESTUDO.md.
+//
+// O que a F0 prova, só no servidor e só para GM (nível de grupo 99):
+//   @grupo carregar <nome|char_id>  põe no mapa, ao seu lado, um personagem de OUTRA conta, sem client
+//                                   (mesmo caminho do rAthena para religar as lojas do @autotrade: chrif_authreq(sd, true)).
+//   @grupo trocar <nome|char_id>    passa a sua conexão para esse personagem. O que você controlava fica no mapa, sem client.
+//   @grupo chamar                   traz para o seu lado todo membro sem client (de qualquer mapa).
+//   @grupo soltar <nome|char_id|todos>  tira do jogo (salva e sai) membro sem client.
+//   @grupo lista                    quem está no grupo, onde e quem tem a conexão.
+//
+// Por que outra conta: no rAthena o id do jogador no mapa é o id da conta (pc_setnewpc: sd->id = account_id) e o
+// char-server guarda um personagem online por conta (online_char_db). Dois personagens da mesma conta não ficam no
+// mapa juntos. A F1 (#787) cria as contas ligadas; a F0 usa contas que já existem.
+//
+// A troca (timer, fora do clif_parse: o laço de pacotes do clif_parse guarda o sd do começo):
+//   1. confere os dois (mesmo mapa, sem NPC, troca, loja, Kafra, conjuração; o novo vivo e carregado);
+//   2. cur.fd = 0, nxt.fd = fd, session[fd]->session_data = &nxt; a chave de ofuscação, a língua e o grupo de GM
+//      seguem a conexão (o membro sem client fica no grupo 0, que é o que o char-server dá a quem entra sem client);
+//   3. manda ao client ZC_AID (0x283, o client troca Session.AID) e `@@event grupo troca <visual>` (GrupoTroca.js
+//      troca o "eu" da tela); depois pc_setpos no mesmo lugar com connect_new = 1: o client recarrega o mapa e o
+//      LoadEndAck manda a ficha inteira do novo (mochila, equipamento, skills, atalhos, status) e roda o OnPCLoginEvent.
+//
+// Ganchos (scripts/apply-midgard.py): intif.cpp (TABLE_CART do personagem sem client: grupo_loaded antes do timer de
+// loja do autotrade) e map.cpp (map_quit: grupo_on_quit). Sair do jogo com a conexão tira o grupo inteiro junto.
+
+#ifndef MIDGARD_GRUPO_HPP
+#define MIDGARD_GRUPO_HPP
+
+#include <string>
+
+#include <common/cbasetypes.hpp>
+
+class map_session_data;
+
+namespace midgard {
+
+/// Contas ligadas (F1, #787): a conta principal de uma conta de login. Conta sem ligação (a principal, ou uma conta real de
+/// outra pessoa) devolve ela mesma. Tudo que é "da conta" (Kafra, variáveis #, Legado, Álbum...) deve usar isto, não o
+/// `sd->status.account_id` (F1b-F1d, #795-#797). Tabela `midgard_grupo_conta` (schema v32), gravada só por tools/grupo_contas.py.
+uint32 conta_principal(uint32 account_id);
+uint32 conta_de(const map_session_data& sd);
+/// Contas de login de uma conta principal, para `account_id IN (...)` (a própria principal primeiro). Ex.: "2000000,2000009".
+std::string contas_sql(uint32 principal);
+
+/// Variável de conta `#` mudou num personagem (pc_setregistry / pc_setregistry_str, #795): o mesmo valor vai para a
+/// memória dos outros personagens online da mesma conta principal (o cash e os pontos Kafra também nos campos do sd).
+/// Sem isso, cada um salvaria a sua cópia e o último apagaria o que o outro fez.
+void grupo_reg_changed(map_session_data& sd, int64 reg, int64 val);
+void grupo_reg_changed_str(map_session_data& sd, int64 reg, const char* val);
+
+/// Pode mexer na Kafra fechada (Auto Store, #796)? Só quem tem a conexão, ou quem está sozinho na conta principal.
+/// O char-server grava e lê a Kafra das contas ligadas na principal (src/char/grupo_contas.hpp); com dois personagens
+/// mexendo, cada um salvaria a sua cópia.
+bool grupo_kafra_livre(const map_session_data& sd);
+
+/// Outro personagem da mesma conta principal está online (a Kafra e as páginas têm mais de uma cópia na memória).
+/// storage_premiumStorage_load usa para sempre ler a página do banco: o rAthena reabria a última página da memória, e a cópia
+/// velha gravada por cima desfez a retirada de outro personagem (item duplicou no teste de 2026-12-17).
+bool grupo_kafra_compartilhada(const map_session_data& sd);
+
+/// storage_storageopen: com outro personagem da mesma principal online, a Kafra é lida do banco antes de abrir (#796).
+/// true = pediu ao char-server; quem chamou não abre agora (grupo_kafra_chegou abre quando a cópia chegar).
+bool grupo_kafra_abrir(map_session_data& sd);
+/// intif, Kafra principal recebida do char-server: abre se foi pedida pelo grupo_kafra_abrir.
+void grupo_kafra_chegou(map_session_data& sd);
+
+/// @grupo (só GM nível 99 na F0).
+int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message);
+
+/// Personagem sem client terminou de carregar (TABLE_CART). true = é membro do grupo pedido pelo @grupo carregar:
+/// já foi posto ao lado de quem pediu e o timer de loja do autotrade não deve ser ligado.
+bool grupo_loaded(map_session_data& sd);
+
+/// LoadEndAck (clif.cpp, junto do atlas_map_loaded): logo depois de uma troca, manda o que o LoadEndAck não manda
+/// (HP, SP, zeny, velocidade, ASPD, alcance, buffs, direção). Sem troca pendente não faz nada.
+void grupo_map_loaded(map_session_data& sd);
+
+/// map_quit: quem tem a conexão saiu leva os membros sem client junto; membro sem client sai do grupo.
+void grupo_on_quit(map_session_data& sd);
+
+}  // namespace midgard
+
+#endif  // MIDGARD_GRUPO_HPP

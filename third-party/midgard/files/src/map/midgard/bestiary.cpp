@@ -31,6 +31,7 @@
 #include "compendium.hpp"
 #include "bossnia.hpp"
 #include "chefes.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -209,7 +210,7 @@ template <typename T> std::string numbers(const T& list) {
 	return "[" + out + "]";
 }
 std::string list(map_session_data* sd) {
-	const s_account& a = g_accounts[sd->status.account_id];
+	const s_account& a = g_accounts[conta_de(*sd)];
 	std::string kills;
 	for (const auto& [id, e] : a.mobs)
 		kills += (kills.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(e.kills) + "," + std::to_string(e.claimed) + "]";
@@ -305,7 +306,7 @@ std::string details(map_session_data* sd, std::istringstream& in) {
 }
 
 std::string claim(map_session_data* sd) {
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	const int64 dust = owed(a);
 	if (dust <= 0)
 		return "err|Nenhuma recompensa para receber.";
@@ -314,7 +315,7 @@ std::string claim(map_session_data* sd) {
 		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr)
 			if (const int32 rank = rank_of(e.kills, is_mvp(*mob)); rank > e.claimed) {
 				e.claimed = rank;
-				rows += (rows.empty() ? "(" : ",(") + std::to_string(sd->status.account_id) + "," + std::to_string(id) + ",0," + std::to_string(rank) + ")";
+				rows += (rows.empty() ? "(" : ",(") + std::to_string(conta_de(*sd)) + "," + std::to_string(id) + ",0," + std::to_string(rank) + ")";
 			}
 	std::string stars;
 	for (auto& [id, v] : a.mvps)
@@ -339,7 +340,7 @@ std::string claim(map_session_data* sd) {
 		s.operation_id = new_operation_id("bestiary", sd->status.char_id);
 		s.event_type = "bestiary.stars";
 		s.payload = "{\"mvps\":[" + stars + "]}";
-		s.after_sql = "UPDATE `midgard_mvp` SET `claimed` = `stars` WHERE `account_id` = " + std::to_string(sd->status.account_id) + " AND `mob_id` IN (" + stars + ")";
+		s.after_sql = "UPDATE `midgard_mvp` SET `claimed` = `stars` WHERE `account_id` = " + std::to_string(conta_de(*sd)) + " AND `mob_id` IN (" + stars + ")";
 		value_save(sd, std::move(s));
 	}
 	value_save(sd, std::move(e));
@@ -505,7 +506,7 @@ static void mvp_end(const mob_data& md, map_session_data* sd, bool counts) {
 	g_fights.erase(found);
 	if (!counts || sd == nullptr || f.mob_id != md.mob_id)
 		return;
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	s_mvp& v = a.mvps[md.mob_id];
 	const uint32 ms = static_cast<uint32>(std::max<t_tick>(1, DIFF_TICK(gettick(), f.start)));
 	const int32 mask = (ms <= static_cast<uint32>(g_config.star[0]) * 1000 ? STAR_FAST : 0) | (f.died ? 0 : STAR_ALIVE)
@@ -526,7 +527,7 @@ static void mvp_end(const mob_data& md, map_session_data* sd, bool counts) {
 		v.first = day;
 	}
 	const std::string stars = std::to_string(v.stars), best = std::to_string(v.best);
-	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("INSERT INTO `midgard_mvp` (`account_id`, `mob_id`, `stars`, `claimed`, `best_ms`, `best_char`, `first_at`) VALUES (" + std::to_string(sd->status.account_id) + "," + std::to_string(md.mob_id)
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("INSERT INTO `midgard_mvp` (`account_id`, `mob_id`, `stars`, `claimed`, `best_ms`, `best_char`, `first_at`) VALUES (" + std::to_string(conta_de(*sd)) + "," + std::to_string(md.mob_id)
 			+ "," + stars + ",0," + best + ",'" + v.who + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `stars` = " + stars + ", `best_ms` = " + best + ", `best_char` = '" + v.who + "'").c_str()))
 		Sql_ShowDebug(mmysql_handle);
 	const int32 before = level_of(g_config.stars, a.stars);
@@ -551,7 +552,7 @@ void bestiary_kill(const mob_data& md, map_session_data* sd) {
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(md.mob_id);
 	if (mob == nullptr)
 		return;
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	s_entry& e = a.mobs[md.mob_id];
 	const bool mvp = is_mvp(*mob);
 	const int32 before = rank_of(e.kills, mvp);
@@ -577,7 +578,7 @@ void bestiary_kill(const mob_data& md, map_session_data* sd) {
 void bestiary_bonus(map_session_data& sd) {
 	if (!active() || population_engine_is_population_pc(sd.id))
 		return;
-	const auto found = g_accounts.find(sd.status.account_id);
+	const auto found = g_accounts.find(conta_de(sd));
 	if (found == g_accounts.end())
 		return;
 	const s_account& a = found->second;
@@ -647,7 +648,7 @@ std::string bestiary_target(const map_session_data& sd, const mob_data& md) {
 	const bool mvp = is_mvp(*md.db);
 	int32 rank = 0;
 	if (active())
-		if (const auto a = g_accounts.find(sd.status.account_id); a != g_accounts.end())
+		if (const auto a = g_accounts.find(conta_de(sd)); a != g_accounts.end())
 			if (const auto e = a->second.mobs.find(md.mob_id); e != a->second.mobs.end())
 				rank = rank_of(e->second.kills, mvp);
 	const int64 hp = md.status.hp, max = md.status.max_hp;

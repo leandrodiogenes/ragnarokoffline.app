@@ -390,7 +390,7 @@ OnRequest:
 		.@out$ = callsub(S_Anunciar, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));   // 5 = trava dos favoritos
 	} else if (.@op$ == "podeanunciar") {
 		// #759: a janela pergunta antes de tirar o item da Kafra
-		.@out$ = callsub(S_PodeAnunciar, getcharid(3), atoi(.@atcmd_parameters$[2]));
+		.@out$ = callsub(S_PodeAnunciar, contaprincipal(), atoi(.@atcmd_parameters$[2]));
 		if (.@out$ == "") .@out$ = "ok|";
 	} else if (.@op$ == "cancelar") {
 		.@out$ = callsub(S_Cancelar, atoi(.@atcmd_parameters$[2]));
@@ -749,9 +749,9 @@ S_Reg:
 
 // Itens da conta que chegaram enquanto ninguém estava logado -> Armazém.
 S_Deliver:
-	.@k = modstore_keys("d." + getcharid(3), .@k$);
+	.@k = modstore_keys("d." + contaprincipal(), .@k$);
 	for (.@j = 0; .@j < .@k; .@j++) {
-		.@key$ = "d." + getcharid(3) + "." + .@k$[.@j];
+		.@key$ = "d." + contaprincipal() + "." + .@k$[.@j];
 		explode(.@f$, modstore_get(.@key$, ""), ":");
 		if (!callsub(S_WhAdd, atoi(.@f$[0]), atoi(.@f$[1]), .@f$[2] + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8])) break;
 		modstore_delete .@key$;
@@ -828,7 +828,7 @@ S_Anunciar:
 	.@src$ = getarg(0);
 	.@q = getarg(1);
 	.@pr = getarg(2);
-	.@aid = getcharid(3);
+	.@aid = contaprincipal();
 	if (.@pr < 1 || .@q < 1) return "err|Preço e quantidade precisam ser maiores que zero.";
 	.@na = 0;
 	.@k = modstore_keys("a", .@k$);
@@ -901,7 +901,7 @@ S_Anunciar:
 S_Cancelar:
 	.@key$ = "a." + getarg(0);
 	explode(.@a$, modstore_get(.@key$, ""), "|");
-	if (atoi(.@a$[0]) != getcharid(3)) return "err|Esse anúncio não existe mais.";
+	if (atoi(.@a$[0]) != contaprincipal()) return "err|Esse anúncio não existe mais.";
 	explode(.@f$, .@a$[2], ":");
 	.@id = atoi(.@f$[0]);
 	.@sobrou = atoi(mercado_api("cancela", "a", getarg(0), .@id));   // o que o motor ainda tinha no livro
@@ -909,7 +909,7 @@ S_Cancelar:
 	deletearray .@a$[0], getarraysize(.@a$);
 	deletearray .@f$[0], getarraysize(.@f$);
 	explode(.@a$, modstore_get(.@key$, ""), "|");
-	if (atoi(.@a$[0]) != getcharid(3)) return "ok|O anúncio de " + getitemname(.@id) + " foi vendido inteiro antes de cancelar: o zeny está no saldo do Mercado.";
+	if (atoi(.@a$[0]) != contaprincipal()) return "ok|O anúncio de " + getitemname(.@id) + " foi vendido inteiro antes de cancelar: o zeny está no saldo do Mercado.";
 	explode(.@f$, .@a$[2], ":");
 	.@q = atoi(.@f$[1]);
 	if (.@sobrou > 0 && .@sobrou != .@q)
@@ -920,7 +920,7 @@ S_Cancelar:
 		return "err|Armazém do Mercado cheio: libere espaço para o item voltar.";
 	}
 	modstore_delete .@key$;
-	callsub S_Hist, getcharid(3), "X", .@id, .@q, atoi(.@f$[2]);
+	callsub S_Hist, contaprincipal(), "X", .@id, .@q, atoi(.@f$[2]);
 	return "ok|Anúncio cancelado; " + .@q + "x " + getitemname(.@id) + " voltou para o Armazém.";
 
 // ordem <item> <qtd> <preço> -> reserva o zeny (do saldo do Mercado, depois da mochila)
@@ -929,7 +929,7 @@ S_Ordem:
 	.@id = getarg(0);
 	.@q = getarg(1);
 	.@pr = getarg(2);
-	.@aid = getcharid(3);
+	.@aid = contaprincipal();
 	if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia esse item.";
 	// Referência 1 = linha sem preço na tabela: a ordem sairia quase de graça. Preço no Admin libera.
 	if ($@mci_r[.@id] <= 1 && $@mci_ovr[.@id] <= 0) return "err|Sem preço de referência para " + getitemname(.@id) + ": ordem de compra bloqueada. Defina o preço no Painel Admin para liberar.";
@@ -962,7 +962,7 @@ S_Ordem:
 S_CancelarOrdem:
 	.@key$ = "o." + getarg(0);
 	explode(.@o$, modstore_get(.@key$, ""), "|");
-	if (atoi(.@o$[0]) != getcharid(3)) return "err|Essa ordem não existe mais.";
+	if (atoi(.@o$[0]) != contaprincipal()) return "err|Essa ordem não existe mais.";
 	.@id = atoi(.@o$[2]);
 	// #758: cancela primeiro (o motor anda o livro e pode encher a ordem agora), entrega o que encheu e
 	// só então devolve o zeny do que a ordem ainda pedia
@@ -970,11 +970,11 @@ S_CancelarOrdem:
 	callsub S_Avisos;
 	deletearray .@o$[0], getarraysize(.@o$);
 	explode(.@o$, modstore_get(.@key$, ""), "|");
-	if (atoi(.@o$[0]) != getcharid(3)) return "ok|A ordem de " + getitemname(.@id) + " foi atendida inteira antes de cancelar: os itens estão no Armazém.";
+	if (atoi(.@o$[0]) != contaprincipal()) return "ok|A ordem de " + getitemname(.@id) + " foi atendida inteira antes de cancelar: os itens estão no Armazém.";
 	if (.@sobrou > 0 && .@sobrou != atoi(.@o$[3]))
 		debugmes "Mercado #758: ordem " + getarg(0) + " (" + .@id + ") tinha " + .@sobrou + " no motor e " + .@o$[3] + " no registro; devolvi o registro.";
 	.@back = atoi(.@o$[3]) * atoi(.@o$[4]);
-	modstore_inc "z." + getcharid(3), .@back;
+	modstore_inc "z." + contaprincipal(), .@back;
 	modstore_delete .@key$;
 	return "ok|Ordem cancelada; " + callfunc("F_InsertComma", .@back) + " z voltaram para o saldo do Mercado.";
 
@@ -1064,14 +1064,14 @@ S_VendeBid:
 	}
 	Zeny += .@total;
 	modstore_inc "t." + gettimestr("%Y%m%d", 9) + ".in", .@total;
-	callsub S_Hist, getcharid(3), "V", .@id, .@feitas, .@total / .@feitas;
+	callsub S_Hist, contaprincipal(), "V", .@id, .@feitas, .@total / .@feitas;
 	return "ok|Vendido: " + .@feitas + "x " + getitemname(.@id) + " por " + callfunc("F_InsertComma", .@total) + " z.";
 
 // zdep / zsac <valor>: mochila <-> saldo do Mercado (compartilhado na conta)
 S_Zeny:
 	.@dep = getarg(0);
 	.@v = getarg(1);
-	.@aid = getcharid(3);
+	.@aid = contaprincipal();
 	.@s = modstore_get("z." + .@aid, 0);
 	if (.@v < 1) return "err|Valor inválido.";
 	if (.@dep) {
@@ -1094,7 +1094,7 @@ S_Zeny:
 //   histórico: quando:tipo:item:qtd:preço  (mais novo primeiro)
 S_Meus:
 	callsub S_Deliver;
-	.@aid = getcharid(3);
+	.@aid = contaprincipal();
 	.@an$ = "";
 	.@k = modstore_keys("a", .@k$);
 	for (.@j = 0; .@j < .@k; .@j++) {
@@ -1162,7 +1162,7 @@ S_Lista:
 	if (.@k) .@out$ += implode(.@o$, ";");
 	.@ab = 0;
 	for (.@n = 1; .@n <= .nv; .@n++) .@ab += $@mcpa[.@n];
-	return .@out$ + "|" + .@ab + "|" + max(0, .nextch - gettimetick(2)) + "|" + callsub(S_IsAdmin) + "|" + modstore_get("z." + getcharid(3), 0) + "|" + (.rot * 60);
+	return .@out$ + "|" + .@ab + "|" + max(0, .nextch - gettimetick(2)) + "|" + callsub(S_IsAdmin) + "|" + modstore_get("z." + contaprincipal(), 0) + "|" + (.rot * 60);
 
 // 1 = pode abrir o Painel Admin: GM 99, ou admin_open ligado (servidor solo)
 S_IsAdmin:
@@ -1244,7 +1244,7 @@ S_Ofertas:
 		if (.@out$ != "") .@out$ += ";";
 		.@out$ += max(1, .@n) + ":" + .@want + "." + .@f$[1] + ":" + .@f$[2] + ":" + .@f$[3] + ":0:0:0:0:0:0::" + max(0, modstore_get("p." + .@n + ".ate", 0) - gettimetick(2)) + ":" + .@nome$;
 	}
-	.@aid = getcharid(3);
+	.@aid = contaprincipal();
 	.@k = modstore_keys("a", .@k$);
 	for (.@j = 0; .@j < .@k; .@j++) {
 		explode(.@a$, modstore_get("a." + .@k$[.@j], ""), "|");
@@ -1308,7 +1308,7 @@ S_BuyToWh:
 	if (atoi(.@r$[0]) < 1 || .@q < 1) return "err|Esse item já foi vendido. Atualize a lista.";
 	if (atoi(.@r$[0]) < .@q) return "err|Só tem " + .@r$[0] + ".";
 	.@total = atoi(.@r$[1]) * .@q;
-	.@aid = getcharid(3);
+	.@aid = contaprincipal();
 	.@saldo = modstore_get("z." + .@aid, 0);
 	if (Zeny < .@total - .@saldo) return "err|Você precisa de " + callfunc("F_InsertComma", .@total) + " z (saldo do Mercado + mochila).";
 	if (!callsub(S_WhCabe, .@id)) return "err|Armazém do Mercado cheio (" + .whmax + " slots). Saque alguma coisa.";
@@ -1622,7 +1622,7 @@ S_AvisoManda:
 // #777: o resumo do que vendeu enquanto a conta estava fora; lido uma vez ao entrar e apagado.
 //   ok|<vendas>|<zeny>|<ordens>|<itens id,id>|<desde unix>   (tudo 0 quando não houve nada)
 S_Fora:
-	.@b$ = "nf." + getcharid(3);
+	.@b$ = "nf." + contaprincipal();
 	if (!modstore_exists(.@b$)) return "ok|0|0|0||0";
 	.@out$ = "ok|" + modstore_get(.@b$ + ".v", 0) + "|" + modstore_get(.@b$ + ".z", 0) + "|" + modstore_get(.@b$ + ".o", 0)
 		+ "|" + modstore_get(.@b$ + ".i", "") + "|" + modstore_get(.@b$ + ".t", 0);

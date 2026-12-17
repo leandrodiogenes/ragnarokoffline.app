@@ -29,6 +29,7 @@
 #include "../script.hpp"
 #include "../skill.hpp"
 #include "../status.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -132,7 +133,7 @@ bool del(uint32 account, uint32 id) {
 
 std::string list(map_session_data& sd) {
 	if (!run("SELECT `id`, `job`, `author`, `auto`, DATE_FORMAT(`updated_at`, '%Y-%m-%d %H:%i:%s'), `name`, `tags`, `note`, `target`, `steps`"
-			" FROM `midgard_skill_build` WHERE `account_id` = " + std::to_string(sd.status.account_id) + " ORDER BY `updated_at` DESC"))
+			" FROM `midgard_skill_build` WHERE `account_id` = " + std::to_string(conta_de(sd)) + " ORDER BY `updated_at` DESC"))
 		return "err|Não consegui ler as builds.";
 	std::string out;
 	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
@@ -153,7 +154,7 @@ std::string list(map_session_data& sd) {
 void notify_account(uint32 account) {
 	s_mapiterator* it = mapit_getallusers();
 	for (map_session_data* pl = (map_session_data*)mapit_first(it); mapit_exists(it); pl = (map_session_data*)mapit_next(it))
-		if (pl != nullptr && pl->status.account_id == account && pl->fd > 0 && !population_engine_is_population_pc(pl->id))
+		if (pl != nullptr && conta_de(*pl) == account && pl->fd > 0 && !population_engine_is_population_pc(pl->id))
 			clif_displaymessage(pl->fd, "@@event skillb changed");
 	mapit_free(it);
 }
@@ -390,7 +391,7 @@ int32 skill_builds_ui(int32 fd, map_session_data* sd, const char* message) {
 	if (req.empty() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
 	std::string out = "err|Pedido desconhecido.";
-	const uint32 account = sd->status.account_id;
+	const uint32 account = conta_de(*sd);
 	std::string a1, a2;
 	in >> a1 >> a2;
 	const uint32 id = num(a1) ? static_cast<uint32>(std::strtoul(a1.c_str(), nullptr, 10)) : 0;

@@ -15,6 +15,7 @@
 #include "../map.hpp"
 #include "../pc.hpp"
 #include "../population_engine.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -118,7 +119,7 @@ int32 client_data_ui(const int32 fd, map_session_data* sd, const char* message) 
 	else
 		for (const s_space& space : SPACES)
 			if (name == space.name) {
-				const std::string scope = space.account ? "1" : "2", id = std::to_string(space.account ? sd->status.account_id : sd->status.char_id);
+				const std::string scope = space.account ? "1" : "2", id = std::to_string(space.account ? conta_de(*sd) : sd->status.char_id);
 				out = handle("`scope` = " + scope + " AND `owner` = " + id + " AND `space` = '" + name + "'",
 					scope + "," + id + ",'" + name + "'", verb, in);
 			}

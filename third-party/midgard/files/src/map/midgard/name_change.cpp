@@ -1,6 +1,7 @@
 // Midgard -- nome trocado na seleção de personagem (#198). Ver name_change.hpp.
 
 #include "name_change.hpp"
+#include "grupo.hpp"  // conta principal (contas ligadas, #797)
 
 #include <string>
 #include <vector>
@@ -56,9 +57,9 @@ void name_check(map_session_data& sd) {
 	if (known == now)
 		return;
 	if (!known.empty()) {
-		legacy_renamed(sd.status.account_id, known.c_str(), now.c_str());
-		bestiary_renamed(sd.status.account_id, known.c_str(), now.c_str());
-		mercado_renamed(sd.status.account_id, known, now);
+		legacy_renamed(conta_de(sd), known.c_str(), now.c_str());
+		bestiary_renamed(conta_de(sd), known.c_str(), now.c_str());
+		mercado_renamed(conta_de(sd), known, now);
 		ShowInfo("Midgard: %s agora se chama %s; Legado, Bestiário e Mercado atualizados.\n", known.c_str(), now.c_str());
 	}
 	pc_setglobalreg_str(&sd, reg, now.c_str());

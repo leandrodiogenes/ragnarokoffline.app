@@ -21,6 +21,7 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -234,7 +235,7 @@ s_box* held(map_session_data* sd, const std::string& uid_text, uint64& uid, std:
 		return nullptr;
 	}
 	if (box->account_id == 0)
-		box->account_id = sd->status.account_id;
+		box->account_id = conta_de(*sd);
 	return box;
 }
 
@@ -510,7 +511,7 @@ bool box_exists(uint64 uid) {
 /// Caixas da conta com itens cuja caixa não existe mais.
 std::vector<uint64> lost_boxes(map_session_data* sd) {
 	std::vector<uint64> candidates, lost;
-	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `uid` FROM `midgard_box` WHERE `account_id` = %u AND `items` <> ''", sd->status.account_id)) {
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `uid` FROM `midgard_box` WHERE `account_id` = %u AND `items` <> ''", conta_de(*sd))) {
 		Sql_ShowDebug(mmysql_handle);
 		return lost;
 	}
@@ -559,7 +560,7 @@ std::string recover(map_session_data* sd, std::istringstream& in) {
 	const uint64 uid = fresh.unique_id;
 	s_box box = g_boxes[old_uid];
 	g_boxes.erase(old_uid);
-	box.account_id = sd->status.account_id;
+	box.account_id = conta_de(*sd);
 	s_box& placed = g_boxes[uid] = std::move(box);
 	s_event e;
 	e.operation_id = new_operation_id(MODULE, sd->status.char_id);

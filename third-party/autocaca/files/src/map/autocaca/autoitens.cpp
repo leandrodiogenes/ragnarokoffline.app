@@ -35,6 +35,7 @@
 #include <common/utilities.hpp>
 
 #include "../clif.hpp"
+#include "../midgard/grupo.hpp"
 #include "../midgard/item_guard.hpp"
 #include "../midgard/powers.hpp"
 #include "../intif.hpp"
@@ -942,6 +943,12 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 	if (ms_int(sd, 0, "autostore.kafra") != 0 && !near_kafra(sd)) {
 		if (why)
 			*why = "longe de uma Kafra";
+		g_mod = MOD;
+		return false;
+	}
+	if (!midgard::grupo_kafra_livre(*sd)) {  // #796: a Kafra da conta principal e de quem tem a conexao
+		if (why)
+			*why = "a Kafra esta com o personagem que voce controla";
 		g_mod = MOD;
 		return false;
 	}

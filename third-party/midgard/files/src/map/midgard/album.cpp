@@ -31,6 +31,7 @@
 #include "bestiary.hpp"
 #include "chefes.hpp"
 #include "compendium.hpp"
+#include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 
@@ -398,7 +399,7 @@ std::string now_json(s_account& a) {
 }
 /// Recalcula o personagem (bônus novos valem na hora).
 void refresh(map_session_data* sd) {
-	g_accounts[sd->status.account_id].dirty = true;
+	g_accounts[conta_de(*sd)].dirty = true;
 	if (sd->state.active)
 		status_calc_pc(sd, SCO_NONE);
 }
@@ -478,7 +479,7 @@ std::string object(const std::map<t_itemid, int32>& m) {
 	return "{" + out + "}";
 }
 std::string list(map_session_data* sd) {
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	return "ok|{\"have\":" + object(a.copies) + ",\"bag\":" + object(bag_of(sd)) + ",\"zeny\":" + std::to_string(sd->status.zeny)
 		+ ",\"active\":" + numbers(a.active) + ",\"now\":" + now_json(a) + "}";
 }
@@ -562,10 +563,10 @@ int32 cap_of(t_itemid id) {
 }
 /// Grava as cópias da conta depois de o personagem ser salvo (DEC-08).
 void save(map_session_data* sd, const char* type, const std::map<t_itemid, int32>& changed, const std::string& payload) {
-	const s_account& a = g_accounts[sd->status.account_id];
+	const s_account& a = g_accounts[conta_de(*sd)];
 	std::string rows;
 	for (const auto& [id, n] : changed)
-		rows += (rows.empty() ? "(" : ",(") + std::to_string(sd->status.account_id) + "," + std::to_string(id) + "," + std::to_string(a.copies.count(id) ? a.copies.at(id) : 0) + ",UTC_TIMESTAMP())";
+		rows += (rows.empty() ? "(" : ",(") + std::to_string(conta_de(*sd)) + "," + std::to_string(id) + "," + std::to_string(a.copies.count(id) ? a.copies.at(id) : 0) + ",UTC_TIMESTAMP())";
 	s_event e;
 	e.operation_id = new_operation_id(MODULE, sd->status.char_id);
 	e.event_type = type;
@@ -616,7 +617,7 @@ void announce_combos(map_session_data* sd, const s_account& a, const std::set<in
 std::string deposit(map_session_data* sd, const std::map<t_itemid, int32>& want, bool many) {
 	if (want.empty())
 		return "err|Nada para depositar.";
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	const std::map<t_itemid, int32> bag = bag_of(sd);
 	int32 total = 0;
 	const std::set<int32> met_before = combos_met(a);
@@ -660,7 +661,7 @@ std::string deposit_one(map_session_data* sd, std::istringstream& in) {
 		return "err|Pedido inválido.";
 	if (const std::string err = deposit(sd, { { id, n } }, false); !err.empty())
 		return err;
-	const s_account& a = g_accounts[sd->status.account_id];
+	const s_account& a = g_accounts[conta_de(*sd)];
 	const std::map<t_itemid, int32> bag = bag_of(sd);
 	return "ok|{\"have\":" + std::to_string(a.copies.at(id)) + ",\"bag\":" + std::to_string(bag.count(id) ? bag.at(id) : 0) + ",\"zeny\":" + std::to_string(sd->status.zeny)
 		+ ",\"text\":\"Depositou " + std::to_string(n) + (n > 1 ? " cópias." : " cópia.") + "\"}";
@@ -694,7 +695,7 @@ std::string withdraw(map_session_data* sd, std::istringstream& in) {
 	t_itemid id = 0;
 	int32 n = 0;
 	in >> id >> n;
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	if (in.fail() || !g_catalog.count(id) || n <= 0)
 		return "err|Pedido inválido.";
 	const int32 have = a.copies.count(id) ? a.copies[id] : 0;
@@ -760,10 +761,10 @@ std::string combo_toggle(map_session_data* sd, bool on, std::istringstream& in) 
 	const auto k = g_combos.find(id);
 	if (in.fail() || k == g_combos.end())
 		return "err|Combo desconhecido.";
-	s_account& a = g_accounts[sd->status.account_id];
+	s_account& a = g_accounts[conta_de(*sd)];
 	if (on && !combo_met(a, k->second))
 		return "err|Faltam cartas no álbum para este combo.";
-	if (!sql("INSERT INTO `midgard_album_combo` (`account_id`, `combo_id`, `active`, `updated_at`) VALUES (" + std::to_string(sd->status.account_id) + "," + std::to_string(id)
+	if (!sql("INSERT INTO `midgard_album_combo` (`account_id`, `combo_id`, `active`, `updated_at`) VALUES (" + std::to_string(conta_de(*sd)) + "," + std::to_string(id)
 			+ "," + (on ? "1" : "0") + ",UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `active` = VALUES(`active`), `updated_at` = VALUES(`updated_at`)"))
 		return "err|Não gravou; veja o log do servidor.";
 	if (on)
@@ -1027,7 +1028,7 @@ int32 album_tier(t_itemid id) {
 std::string album_combo_need(map_session_data* sd, t_itemid id) {
 	if (sd == nullptr || !active())
 		return "";
-	const s_account& a = g_accounts[sd->status.account_id];
+	const s_account& a = g_accounts[conta_de(*sd)];
 	const auto c = g_catalog.find(id);
 	if (c == g_catalog.end())
 		return "";
@@ -1051,7 +1052,7 @@ int32 album_need(int32 tier) {
 bool album_copies(map_session_data* sd, std::map<t_itemid, int32>& out) {
 	if (sd == nullptr || !active())
 		return false;
-	const auto found = g_accounts.find(sd->status.account_id);
+	const auto found = g_accounts.find(conta_de(*sd));
 	if (found != g_accounts.end())
 		for (const auto& [id, n] : found->second.copies)
 			out[id] = n;
@@ -1068,7 +1069,7 @@ int32 album_source(t_itemid id) {
 void album_bonus(map_session_data& sd) {
 	if (!active() || population_engine_is_population_pc(sd.id))
 		return;
-	const auto found = g_accounts.find(sd.status.account_id);
+	const auto found = g_accounts.find(conta_de(sd));
 	if (found == g_accounts.end())
 		return;
 	s_account& a = found->second;
@@ -1205,10 +1206,10 @@ std::string album_card_event(map_session_data* sd, int32 idx, int32 amount, uint
 					break;
 				}
 			mine = from == "mvp" ? base : drop_with_bonus(sd, mob, base);  // prêmio de MVP não leva bônus (#167)
-			kills = bestiary_rank(sd->status.account_id, ref).kills + (g_kill_pending > 0 ? 1 : 0);
+			kills = bestiary_rank(conta_de(*sd), ref).kills + (g_kill_pending > 0 ? 1 : 0);
 		}
 	}
-	const s_account& a = g_accounts[sd->status.account_id];
+	const s_account& a = g_accounts[conta_de(*sd)];
 	const int32 have = a.copies.count(it.nameid) ? a.copies.at(it.nameid) : 0;
 	const int32 tier = c->second.tier;
 	const bool fresh = have == 0 && it.amount == amount;  // nada no Álbum nem outra cópia na mochila

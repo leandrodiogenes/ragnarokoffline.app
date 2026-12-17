@@ -38,6 +38,7 @@
 #include "../pc.hpp"
 #include "../pet.hpp"
 #include "../storage.hpp"
+#include "../midgard/grupo.hpp"  // Kafra da conta principal (contas ligadas, #796)
 
 namespace inventario {
 
@@ -315,7 +316,7 @@ std::map<int32, Onde> onde_contar(map_session_data* sd, t_itemid id) {
 			}
 		o.livre = std::max(0, max - used);
 	};
-	const std::string aid = std::to_string(sd->status.account_id), nid = std::to_string(id);
+	const std::string aid = std::to_string(midgard::conta_de(*sd)), nid = std::to_string(id);
 	for (int32 page = 1; page <= MAX_PAGE; ++page) {
 		if (!valid_page(page))
 			continue;
@@ -402,7 +403,7 @@ item item_da_linha(uint32& rowid) {
 
 std::string paginas_json(map_session_data* sd) {
 	std::string out;
-	const std::string aid = std::to_string(sd->status.account_id);
+	const std::string aid = std::to_string(midgard::conta_de(*sd));
 	for (int32 page = 1; page <= MAX_PAGE; ++page) {
 		if (!valid_page(page))
 			continue;
@@ -441,7 +442,7 @@ std::string itens_json(map_session_data* sd, int32 page) {
 				out += (out.empty() ? "" : ",") + linha_item("s" + std::to_string(i), it);
 	} else {
 		const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
-		if (!table || !query(std::string("SELECT ") + COLUNAS + " FROM `" + table->table + "` WHERE `account_id` = " + std::to_string(sd->status.account_id)))
+		if (!table || !query(std::string("SELECT ") + COLUNAS + " FROM `" + table->table + "` WHERE `account_id` = " + std::to_string(midgard::conta_de(*sd))))
 			return "err|Não consegui ler esse depósito.";
 		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
 			uint32 rowid = 0;
@@ -470,7 +471,7 @@ bool item_da_chave(map_session_data* sd, int32 page, const std::string& chave, i
 		return false;
 	const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
 	if (!table || !query(std::string("SELECT ") + COLUNAS + " FROM `" + table->table + "` WHERE `id` = " + std::to_string(n)
-			+ " AND `account_id` = " + std::to_string(sd->status.account_id)))
+			+ " AND `account_id` = " + std::to_string(midgard::conta_de(*sd))))
 		return false;
 	bool ok = false;
 	if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
@@ -640,9 +641,9 @@ int32 casas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		reply(fd, req, "err|Personagem ainda carregando.");
 		return 0;
 	}
-	const std::string a = std::to_string(sd->status.account_id);
+	const std::string a = std::to_string(midgard::conta_de(*sd));
 	Casas casas;
-	if (!load(sd->status.account_id, casas)) {
+	if (!load(midgard::conta_de(*sd), casas)) {
 		reply(fd, req, "err|Não consegui ler as casas no banco.");
 		return 0;
 	}
