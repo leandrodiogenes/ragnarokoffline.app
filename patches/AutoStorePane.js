@@ -87,11 +87,13 @@ function el(tag, className, text) {
 	return node;
 }
 
-function status(text, kind) {
+/** Rodapé; `result = false` (estado, não ação): sem aviso no alto da janela. */
+function status(text, kind, result = true) {
 	const s = $('.st-status');
 	if (!s) return;
 	s.textContent = text || '';
 	s.className = `aw-status st-status ${kind || ''}`;
+	if (result && box?.isConnected) UiTheme.winResult(box, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
 function icon(id) {
@@ -809,7 +811,7 @@ export async function dropItem(id, from) {
 	if (!loaded) await refresh(true);
 	openEditor(id, from === 'Storage' ? 1 : 0);
 	const r = rules.get(id);
-	status(r ? `Editando a regra de ${nameOf(id)}.` : `Nova regra para ${nameOf(id)}.`, 'ok');
+	status(r ? `Editando a regra de ${nameOf(id)}.` : `Nova regra para ${nameOf(id)}.`, 'ok', false);
 }
 
 /** A aba ficou visível: carrega na primeira vez e atualiza nas outras. */

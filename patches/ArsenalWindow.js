@@ -4,6 +4,7 @@
  * e o Auto Caça, o pedido das Caçadas (@botui cacada).
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
@@ -46,7 +47,8 @@ const near = level => level <= data.level + ABOVE && level >= data.level - BELOW
 const noBossnia = () => prefs.noBossnia ?? !!Preferences.get('BestiarioWindow', {}, 1.0).noBossnia;
 const hiddenMap = map => noBossnia() && /^bossnia/.test(map);
 const accessNote = map => /^bossnia/.test(map) ? 'Guardião em Prontera (140,180)' : 'sem teleporte';
-function setMessage(text, tone = '') { const box = $('.ar-message'); box.textContent = text; box.className = `ar-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.ar-message'); box.textContent = text; box.className = `ar-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 
 async function request(line, cmd = CMD) {

@@ -3,6 +3,7 @@
  * Só a soma dos bônus é do servidor (@compui, compendium.hpp); o resto vem dos pedidos das próprias janelas.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -68,7 +69,8 @@ let now = null, fixed = null;   // respostas do momento; catálogos, que não mu
 
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
-function setMessage(text, tone = '') { const box = $('.cp-message'); box.textContent = text; box.className = `cp-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.cp-message'); box.textContent = text; box.className = `cp-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 async function request(cmd, line) {
 	if (!ask) throw Error('Servidor indisponível.');

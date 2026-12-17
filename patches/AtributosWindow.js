@@ -4,6 +4,7 @@
  * Valores principais vêm dos pacotes normais (update); os escondidos, do @statui (attributes.hpp).
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
@@ -96,12 +97,14 @@ const left = k => num(k ? 'trait_point' : 'statuspoint') + (k ? TRAITS : BASE).r
 const mayAdd = (s, k) => canAdd(s, val(s), 0, left(k), val(s) === num(s.key) ? num(`${s.key}3`) : 1, data?.cap, Session.isRenewal);
 const mayDrop = s => val(s) > minOf(s);
 let sayTimer = 0;
+/** Rodapé e, se for resultado de ação, aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
 function say(text, tone = '') {
 	const box = $('.at-message');
 	box.textContent = text; box.className = `at-message ${tone}`;
 	clearTimeout(sayTimer);
 	// Preset trocado pelo atalho com a janela fechada ou compacta: avisa na tela.
 	if (text && (!visible() || isCompact())) screenToast({ icon: '◆', title: 'Atributos', text });
+	else UiTheme.winResult(win, text, tone);
 	if (text) sayTimer = setTimeout(() => say(''), 6000);
 }
 async function request(line) {

@@ -25,6 +25,7 @@
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
@@ -131,9 +132,14 @@ function setMode(c, on) {
 // ---------------------------------------------------------------------------
 // Barra
 // ---------------------------------------------------------------------------
-function message(c, text, err) {
+/**
+ * Texto ao lado dos botões e, com tom (`true`/'bad' = falhou, 'warn', 'ok'), resultado de ação: também no alto da Mochila/Kafra
+ * (#782, UI-PADROES: "Aviso de resultado na janela"). Sem tom (progresso, pedido de confirmação) fica só na barra.
+ */
+function message(c, text, tone = false) {
 	c.msg.textContent = text;
-	c.msg.classList.toggle('err', !!err);
+	c.msg.classList.toggle('err', tone === true || tone === 'bad' || tone === 'warn');
+	if (c.comp?.__active) UiTheme.winResult(c.comp, text, tone === true ? 'bad' : tone);
 }
 function disarm(c) {
 	clearTimeout(c.armed);
@@ -197,7 +203,7 @@ function pinMenu(c, event) {
 	const title = `Sempre guardar ${plural(ids.length, 'item', 'itens')} em`;
 	const entries = org.pinEntries(ids, async page => {
 		message(c, 'Salvando…');
-		try { message(c, await org.pin(ids, page)); } catch (e) { message(c, e.message, true); }
+		try { message(c, await org.pin(ids, page), 'ok'); } catch (e) { message(c, e.message, true); }
 	});
 	const r = c.pin.getBoundingClientRect();
 	PopupMenu.open(event.clientX || r.left, event.clientY || r.bottom, [{ title }, ...entries]);
@@ -253,7 +259,7 @@ async function move(c, target, indexes) {
 		noteIndex(c, st, target, rows);
 		const text = summary(r, pageName(st, target));
 		say(`Kafra: ${text}`, !r.n);
-		message(c, text, !r.n);
+		message(c, text, r.n ? 'ok' : 'warn');
 	} catch (e) {
 		say(`Kafra: ${e.message}`, true);
 		message(c, e.message, true);
@@ -287,7 +293,7 @@ async function undo(c) {
 	if (waiting || !kafra()) return;
 	message(c, 'Desfazendo…');
 	try {
-		message(c, await undoLast());
+		message(c, await undoLast(), 'ok');
 	} catch (e) {
 		say(`Kafra: ${e.message}`, true);
 		message(c, e.message, true);

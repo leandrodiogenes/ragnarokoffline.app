@@ -14,6 +14,7 @@
  * Arrastar da Mochila para a grade guarda; arrastar da grade para a Mochila, duplo clique ou o menu retiram.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
@@ -45,7 +46,8 @@ let boxesAt = 0, boxesLoading = null;
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-function setMessage(text, tone = '') { const m = $('.cx-message'); if (!m) return; m.textContent = text || ''; m.className = `cx-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const m = $('.cx-message'); if (!m) return; m.textContent = text || ''; m.className = `cx-message ${tone}`; UiTheme.winResult(win, text, tone); }
 
 // ---------------------------------------------------------------- servidor
 async function request(line) {
@@ -75,7 +77,7 @@ function show(data) {
 	if (data.idx > 0) openIdx = data.idx;
 	boxes.set(data.idx, { uid: data.uid, name: data.nome, used: data.usados });
 	draw();
-	if (data.text) setMessage(data.text, /Recusad|ficou|ficaram|Nada/.test(data.text) ? '' : 'good');
+	if (data.text) setMessage(data.text, /Recusad|ficou|ficaram|Nada/.test(data.text) ? 'warn' : 'good');
 }
 const toHex = text => Array.from(new TextEncoder().encode(text), b => b.toString(16).padStart(2, '0')).join('');
 

@@ -211,6 +211,7 @@ function message(text, kind = '') {
 	if (!m) return;
 	m.textContent = text || '';
 	m.dataset.kind = kind;
+	UiTheme.winResult(CacadasAdmin, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 function button(text, className, onClick, title) {
 	const b = el('button', className, text);

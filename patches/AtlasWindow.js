@@ -5,6 +5,7 @@
  * Substitui o mod world-map-teleport. Prévia aprovada: %APPDATA%/Ragnarok Offline/previews/atlas-de-mapas.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Client from 'Core/Client.js';
@@ -80,7 +81,8 @@ const display = id => DB.getMapName(`${id}.rsw`, '') || id;
 const curMap = () => String(MapRenderer.currentMap || '').replace(/\.gat$/i, '');
 const ago = s => s < 3600 ? `há ${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? `há ${Math.round(s / 3600)} h` : s < 172800 ? 'ontem' : `há ${Math.round(s / 86400)} dias`;
 const dur = min => min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
-function setMessage(text, tone = '') { const box = $('.at-message'); if (!box) return; box.textContent = text; box.className = `at-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.at-message'); if (!box) return; box.textContent = text; box.className = `at-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 const toHex = text => [...new TextEncoder().encode(text)].map(b => b.toString(16).padStart(2, '0')).join('') || '-';
 

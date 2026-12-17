@@ -294,6 +294,7 @@ function msg(text, kind = '') {
 	if (!el) return;
 	el.textContent = text;
 	el.className = `cs-msg ${kind}`;
+	UiTheme.winResult(win, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
 async function call(line, timeout = 8000) {

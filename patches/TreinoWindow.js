@@ -7,6 +7,7 @@
  * Prévia aprovada: docs/treino/preview.html.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
@@ -63,7 +64,8 @@ const eleText = (e, l) => `${ELEMENTS[e] ?? '?'} ${l}`;
 const grpN = c => c?.[MOB] ? Math.max(0, c[C1 + 1]) + Math.max(0, c[C1 + 3]) + Math.max(0, c[C1 + 5]) : 0;
 const grpAll = c => c?.[MOB] ? Math.abs(c[C1 + 1]) + Math.abs(c[C1 + 3]) + Math.abs(c[C1 + 5]) : 0;
 const fieldN = () => draft.reduce((n, c) => n + (c?.[MOB] && c[ON] ? 1 + grpN(c) : 0), 0);
-function msg(text, tone = '') { const b = $('.tr-msg'); if (b) { b.textContent = text; b.className = `grow tr-msg ${tone}`; } }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). `result = false`: estado da tela, só no rodapé. */
+function msg(text, tone = '', result = true) { const b = $('.tr-msg'); if (b) { b.textContent = text; b.className = `grow tr-msg ${tone}`; } if (result) UiTheme.winResult(win, text, tone); }
 
 // ---------------------------------------------------------------- servidor
 async function request(line) {
@@ -82,7 +84,7 @@ async function refresh(quiet = false) {
 	if (!quiet) msg('Carregando…');
 	try { take(await request('state')); } catch (e) { if (win.__active && !quiet) msg(e.message, 'error'); return; }
 	if (!win.__active) return;
-	if (!quiet) msg(data.best ? '' : 'O Bestiário está desligado: nenhum monstro liberado.', data.best ? '' : 'error');
+	if (!quiet) msg(data.best ? '' : 'O Bestiário está desligado: nenhum monstro liberado.', data.best ? '' : 'error', false);
 	draw();
 	tickLive();
 }
@@ -426,7 +428,7 @@ win.init = function () {
 		addMode = false;
 		draft = data.slots.map(s => s.length ? s.slice() : null);
 		draw();
-		msg('Mudanças desfeitas: as vagas voltaram ao que está salvo.');
+		msg('Mudanças desfeitas: as vagas voltaram ao que está salvo.', 'good');
 	});
 	$('.tr-go').addEventListener('click', () => act(async () => {
 		if (data?.in) { msg('Saindo…'); await request('leave'); }
@@ -452,9 +454,9 @@ win.init = function () {
 		const n = decodeURIComponent(v.slice(2));
 		if (v.startsWith('l:') && prefs.sets[n]) {
 			prefs.sets[n].forEach((c, i) => { const now = JSON.stringify(draft[i] || null); if (JSON.stringify(c) !== now) { draft[i] = c ? c.slice() : null; dirty.add(i); } });
-			msg(`"${n}" carregado. Clique em Aplicar mudanças.`);
+			msg(`"${n}" carregado. Clique em Aplicar mudanças.`, 'good');
 			draw();
-		} else if (v.startsWith('d:')) { delete prefs.sets[n]; prefs.save?.(); drawFoot(); msg(`"${n}" apagado.`); }
+		} else if (v.startsWith('d:')) { delete prefs.sets[n]; prefs.save?.(); drawFoot(); msg(`"${n}" apagado.`, 'good'); }
 	});
 	$('.tr-save-no').addEventListener('click', () => { $('.tr-savebox').hidden = true; });
 	$('.tr-save-yes').addEventListener('click', () => {
@@ -477,7 +479,7 @@ win.init = function () {
 		const a = t.closest('[data-act]')?.dataset.act;
 		if (a === 'addon') { addMode = !addMode; drawDet(); fillGroupPics(); drawList(); return; }
 		if (a === 'clear') { draft[sel] = null; touch(sel); return; }
-		if (a === 'copy' && c) { draft.forEach((o, i) => { if (o && i !== sel) { [REV, SKILLS, HP, MULT, ELE].forEach(k => { o[k] = c[k]; }); dirty.add(i); } }); draw(); msg('Opções copiadas. Clique em Aplicar mudanças.'); return; }
+		if (a === 'copy' && c) { draft.forEach((o, i) => { if (o && i !== sel) { [REV, SKILLS, HP, MULT, ELE].forEach(k => { o[k] = c[k]; }); dirty.add(i); } }); draw(); msg('Opções copiadas. Clique em Aplicar mudanças.', 'good'); return; }
 		if (a === 'respawn') { act(async () => { await request(`respawn ${sel}`); msg(`Vaga ${sel + 1} renasceu.`, 'good'); }); return; }
 		if (a === 'measure' && c?.[MOB]) { globalThis.__dpsWindow?.measure?.(dummyOf(sel)); return; }
 		if (a === 'rot' && c?.[MOB]) { openRot(); return; }

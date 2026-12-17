@@ -21,6 +21,7 @@ import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import { history as dpsHistory } from 'UI/Components/DpsWindow/DpsMeter.js';
@@ -307,7 +308,14 @@ icon.init = function () {
 icon.onAppend = function () { if (keepOpen && !win.__active && mine()) win.append(); };
 
 // ---------------------------------------------------------------- Feeling e Hatred (#615)
-function say(text, color = '#ffd56b') { ChatBox.addText(text, ChatBox.TYPE.ANNOUNCE, ChatBox.FILTER.PUBLIC_LOG, color); }
+/**
+ * Resultado da skill: chat (histórico) e aviso no topo da tela (#782): é algo do jogo, fora de uma janela
+ * (UI-PADROES: "Aviso de resultado na janela" → "Qual aviso usar"). `ok`: registrou (verde).
+ */
+function say(text, ok = false) {
+	ChatBox.addText(text, ChatBox.TYPE.ANNOUNCE, ChatBox.FILTER.PUBLIC_LOG, '#ffd56b');   // tema: dado (cor do anúncio no chat)
+	NotifyCenter.aviso({ icon: '✦', title: 'Guia de Classe', text, cls: ok ? 'rank' : '' });
+}
 /** 0x253: o servidor pergunta se o mapa atual vira o lugar do astro. */
 function starPlace(pkt) {
 	const k = Math.max(0, Math.min(2, pkt.which | 0)), [, nome] = ASTRO[k], map = hereMap();
@@ -321,9 +329,9 @@ function starPlace(pkt) {
 function starSkill(pkt) {
 	const k = Math.max(0, Math.min(2, pkt.star | 0)), [, nome] = ASTRO[k], de = k === 0 ? 'do' : 'da', name = String(pkt.monsterName || '').replace(/\.gat$/i, '');
 	switch (pkt.result) {
-		case 0: say(`Feeling ${de} ${nome}: ${name} registrado.`); break;
+		case 0: say(`Feeling ${de} ${nome}: ${name} registrado.`, true); break;
 		case 1: say(`Feeling ${de} ${nome}: já é ${name} (o Document apaga para trocar).`); break;
-		case 10: say(`Hatred ${de} ${nome}: ${name} registrado.`); break;
+		case 10: say(`Hatred ${de} ${nome}: ${name} registrado.`, true); break;
 		case 11: say(`Hatred ${de} ${nome}: já é ${name} (o Document apaga para trocar).`); break;
 		case 30: say('Document: registros apagados.'); break;
 		default: return;

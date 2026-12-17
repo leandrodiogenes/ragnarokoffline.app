@@ -57,7 +57,8 @@ const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 const plain = id => ({ ITID: id, IsIdentified: 1 });
-function setMessage(text, tone = '') { const box = $('.fj-message'); box.textContent = text; box.className = `fj-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.fj-message'); box.textContent = text; box.className = `fj-message ${tone}`; UiTheme.winResult(win, text, tone); }
 
 async function request(line) {
 	if (!ask) throw Error('Servidor indisponível.');
@@ -154,7 +155,7 @@ async function refine() {
 		const got = gear.grade ? `grade ${GRADES[r.grade]}` : `+${r.refine}`;
 		log.unshift({ uid: gear.uid, grade: gear.grade, hit: r.hit, text: r.hit ? `${name} subiu para ${got} (${pct(gear.chance)})` : `${name}: falhou em ${goal(gear)} (${pct(gear.chance)})` });
 		log = log.slice(0, 200);
-		setMessage(r.hit ? `Sucesso! ${name} agora é ${got}.${gear.grade ? ' O refino voltou para +0.' : ''}` : 'Falhou. O item está intacto e a próxima chance aumentou.', r.hit ? 'good' : '');
+		setMessage(r.hit ? `Sucesso! ${name} agora é ${got}.${gear.grade ? ' O refino voltou para +0.' : ''}` : 'Falhou. O item está intacto e a próxima chance aumentou.', r.hit ? 'good' : 'warn');
 	} catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
 	if (win.__active) await refresh();
@@ -206,7 +207,7 @@ async function enchant(gear, line, from) {
 			if (now) follow(now);
 		}
 		const what = line ? ENCHANTS[line.line][2][target - 1] : ENCHANTS[old.line][0];
-		setMessage(!line ? `Removido: ${what}.` : r.hit ? `Encantado: ${what}.` : 'Falhou. Nada foi perdido na peça e a próxima chance aumentou.', r.hit ? 'good' : '');
+		setMessage(!line ? `Removido: ${what}.` : r.hit ? `Encantado: ${what}.` : 'Falhou. Nada foi perdido na peça e a próxima chance aumentou.', r.hit || !line ? 'good' : 'warn');
 	} catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
 	if (win.__active) await refresh();
@@ -491,7 +492,7 @@ async function offRun(gear, g) {
 	o.active = false;
 	o.sum = o.win ? `Saiu ${itemName(plain(o.win))} na ${fmt(o.n)}ª volta.` : `Parou: ${why}`;
 	busy = false;
-	setMessage(o.sum, o.win ? 'good' : '');
+	setMessage(o.sum, o.win ? 'good' : 'warn');
 	if (o.win) await sleep(1400);
 	await refresh();
 }
@@ -930,7 +931,7 @@ async function runAuto(t) {
 	run.active = false;
 	run.sum = { title, lines };
 	draw();
-	setMessage(title, reason ? '' : 'good');
+	setMessage(title, reason ? 'warn' : 'good');
 	if (run.ok && (!reason || reason === 'first')) fx('big', { title: run.items.at(-1).after, sub: title });
 	else if (run.ok) fx('ok');
 }

@@ -2,6 +2,7 @@
 import DB from 'DB/DBManager.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 
@@ -14,14 +15,17 @@ let entries = [];
 let queue = Promise.resolve();
 const $ = selector => component?.getRoot()?.querySelector(selector);
 
-function status(message) {
+/** Linha de status do painel; com tom, resultado de ação: também no alto da Mochila (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function status(message, tone = '') {
 	const el = $('.rb-status');
 	if (el) el.textContent = message || '';
+	if (component?.__active) UiTheme.winResult(component, message, tone);
 }
 
+/** Falha: aviso na Mochila; com a Mochila fechada, no chat. */
 function fail(message) {
-	status(message);
-	if (!open) ChatBox.addText(message, ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);
+	status(message, 'error');
+	if (!component?.__active) ChatBox.addText(message, ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);
 }
 
 function request(line) {
@@ -85,7 +89,7 @@ async function recover(key) {
 		const reply = await request(`recuperar ${key}`);
 		if (!reply.startsWith('ok|')) throw new Error(reply.split('|')[1] || 'Falha ao recuperar.');
 		await refresh();
-		status('Item recuperado na mochila.');
+		status('Item recuperado na mochila.', 'ok');
 	} catch (error) { fail(error.message); }
 	finally { busy = false; }
 }
@@ -101,7 +105,7 @@ async function discard(item, amount = item?.count || 1) {
 		const reply = await request(`descartar ${item.index} ${amount}`);
 		if (!reply.startsWith('ok|')) throw new Error(reply.split('|')[1] || 'Falha ao descartar.');
 		if (open) await refresh();
-		status('Item guardado em Descartes recuperáveis.');
+		status('Item guardado em Descartes recuperáveis.', 'ok');
 	} catch (error) { fail(error.message); }
 	finally { busy = false; }
 }

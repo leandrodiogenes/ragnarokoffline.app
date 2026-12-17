@@ -4,6 +4,7 @@
  * Aviso do servidor: "@@event quests <variável> <valor>" quando a história anda.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Client from 'Core/Client.js';
@@ -45,7 +46,7 @@ let timer = null, eventTimer = null, marks = 0, boardKey = '';
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const btn = (text, click, cls = '') => { const b = el('button', cls, text); b.addEventListener('click', click); return b; };
-function setMessage(text, tone = '') { if (!win.__active) { if (text && tone === 'error') screenToast({ icon: '!', title: 'Guia de Quests', text }); return; } const box = $('.gq-message'); box.textContent = text; box.className = `gq-message ${tone}`; }
+function setMessage(text, tone = '') { if (!win.__active) { if (text && tone === 'error') screenToast({ icon: '!', title: 'Guia de Quests', text }); return; } const box = $('.gq-message'); box.textContent = text; box.className = `gq-message ${tone}`; UiTheme.winResult(win, text, tone); }   // #782: resultado também no alto da janela
 async function request(line, cmd = 'questui') {
 	if (!ask) throw Error('Servidor indisponível.');
 	const text = String(await ask(cmd, line, 8000)), cut = text.indexOf('|');

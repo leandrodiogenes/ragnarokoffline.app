@@ -11,6 +11,7 @@
  * Instalado por scripts/mochila/expcard.py. Doc: ro-source/docs/midgard/GUIA.md ("Cartões de EXP").
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 
 const CMD = 'expcardui';
@@ -76,6 +77,7 @@ function msg(text, kind = '') {
 	if (!el) return;
 	el.textContent = text || ' ';
 	el.className = `ec-msg ${kind}`;
+	UiTheme.winResult(win, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
 /** Valores de uma linha (chance em 0,001%, abates); null se inválido. */
@@ -202,7 +204,7 @@ win.init = function () {
 	$('.ec-def').addEventListener('click', () => {
 		if (!cfg) return;
 		fill(cfg.dch, cfg.dk);
-		msg('Valores padrão na tabela. Salve para valer.');
+		msg('Valores padrão na tabela. Salve para valer.', 'warn');
 	});
 	root.addEventListener('input', e => {
 		const tr = e.target.closest('.ec-tab tbody tr');

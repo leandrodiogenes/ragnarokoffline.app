@@ -3,6 +3,7 @@
  * Protocolo em third-party/midgard/files/src/map/midgard/legacy.hpp.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
@@ -40,7 +41,8 @@ let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0, da
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
-function setMessage(text, tone = '') { const box = $('.lg-message'); box.textContent = text; box.className = `lg-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.lg-message'); box.textContent = text; box.className = `lg-message ${tone}`; UiTheme.winResult(win, text, tone); }
 async function request(line) {
 	if (!ask) throw Error('Servidor indisponível.');
 	const text = String(await ask(CMD, line, 10000)), cut = text.indexOf('|');

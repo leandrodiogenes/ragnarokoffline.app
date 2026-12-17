@@ -17,7 +17,7 @@
 import TOKENS from './UiTokens.css?raw';
 import KIT from './UiKit.css?raw';
 import Preferences from 'Core/Preferences.js';
-import { winToast, clearWinToasts } from './UiToast.js';   // aviso de resultado na janela (#781); as prévias importam direto
+import { winToast, winResult, clearWinToasts } from './UiToast.js';   // aviso de resultado na janela (#781); as prévias importam direto
 import { attach as classicAttach, watchClient as classicWatchClient } from './ClassicSkin.js';
 
 export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', accent: 'theme', classic: 'theme' };
@@ -163,6 +163,8 @@ const UiTheme = {
 	numMask,
 	/** Aviso de resultado na janela: UiTheme.winToast(MinhaJanela, 'Salvo.', 'ok' | 'bad' | 'warn'). Guia: UI-PADROES.md. */
 	winToast,
+	/** O mesmo, a partir do tom da mensagem da janela (#782): UiTheme.winResult(win, texto, 'good' | 'error' | 'warn' | 'info'); sem tom não mostra. */
+	winResult,
 	/** Tira os avisos que ainda estão na janela. */
 	clearWinToasts,
 	OPTIONS,

@@ -36,6 +36,7 @@
 import Preferences from 'Core/Preferences.js';
 import UIManager from 'UI/UIManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import KafraLote from 'UI/Components/KafraLote/KafraLote.js';
@@ -49,7 +50,11 @@ import ClientData from 'Plugins/Ragnarok/ClientData.mjs';
 // inventory_plus.py já chamam nas janelas nativas (__inventarioPlus.useOk etc.).
 const prefs = ItemGrid.prefs;
 const comps = { inv: null, st: null };
-const say = (t, err) => ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
+/** Chat (histórico) e aviso no alto da Mochila (#782, UI-PADROES: "Aviso de resultado na janela"): o chat sozinho passava despercebido. */
+function say(t, err, tone = err ? 'bad' : 'ok') {
+	ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
+	if (comps.inv?.__active) UiTheme.winResult(comps.inv, t, tone);
+}
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 
 /** O item passa nos filtros avançados (Uso + afixos) da janela? */
@@ -177,7 +182,7 @@ function quickStore(btn) {
 	if (p.error) { say(p.error, true); return; }
 	if (p.st.stBusy?.()) { say('A Kafra ainda está movendo itens; espere terminar.', true); return; }
 	if (!p.total) {
-		say(`Nada nesta aba da mochila que já exista na Kafra${p.missing.length ? ` (sem índice: ${p.missing.map(id => p.st.stPageName(id)).join(', ')} — use "Índice" na Kafra)` : ''}.`);
+		say(`Nada nesta aba da mochila que já exista na Kafra${p.missing.length ? ` (sem índice: ${p.missing.map(id => p.st.stPageName(id)).join(', ')} — use "Índice" na Kafra)` : ''}.`, false, 'warn');
 		return;
 	}
 	plan = p;
@@ -185,7 +190,7 @@ function quickStore(btn) {
 	btn.classList.add('confirm');
 	btn.textContent = `Confirmar: ${p.total} ${p.total === 1 ? 'item' : 'itens'}`;
 	btn.title = lines.join('\n') + (p.missing.length ? `\nSem índice: ${p.missing.map(id => p.st.stPageName(id)).join(', ')}` : '');
-	say(`Guardar repetidos: ${lines.join(' · ')}. Clique de novo para confirmar.`);
+	say(`Guardar repetidos: ${lines.join(' · ')}. Clique de novo para confirmar.`, false, 'warn');
 	armed = setTimeout(() => {
 		armed = 0; plan = null;
 		btn.classList.remove('confirm'); btn.textContent = 'Guardar repetidos';

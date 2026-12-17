@@ -12,6 +12,7 @@
  *  - Aplicar sozinho: ao subir de nível de classe, aplica o próximo passo da build carregada e avisa pela NotifyCenter.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Session from 'Engine/SessionStorage.js';
 import Client from 'Core/Client.js';
@@ -555,7 +556,8 @@ function showSide(p) {
 	$$('.hb-sidetabs button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
 	$$('.hb-pane').forEach(x => { x.hidden = x.dataset.pane !== p; });
 }
-function say(t, c = '') { S.msg = t; S.msgCls = c; renderFoot(); }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function say(t, c = '') { S.msg = t; S.msgCls = c; renderFoot(); UiTheme.winResult(win, t, c); }
 function goTo(id) {
 	if (!S.byId.has(id)) return;
 	S.sel = id; S.tab = S.byId.get(id).tab;
@@ -761,7 +763,7 @@ win.init = function () {
 		if (a === 'fill') { const n = fillPlan(b, points() - planDelta().net); say(`${n} nível${n !== 1 ? 'is' : ''} da build no plano. Confira e clique em Aplicar.`, 'ok'); renderAll(); }
 		if (a === 'all') {
 			for (const st of b.steps) { if (st.respec) for (const [id, lv] of st.respec) setPlan(id, lv); else planUp(st[0], st[1]); }
-			say('Build inteira no plano (simulação).'); renderAll();
+			say('Build inteira no plano (simulação).', 'ok'); renderAll();
 		}
 	});
 	r.querySelector('[data-pane="path"]').addEventListener('change', async e => {
@@ -819,7 +821,7 @@ win.init = function () {
 		const f = c.dataset.f; if (S.filters.has(f)) S.filters.delete(f); else S.filters.add(f);
 		c.classList.toggle('on', S.filters.has(f)); applyMarks();
 	}));
-	r.querySelector('.hb-undo').addEventListener('click', () => { S.plan.clear(); say('Plano desfeito.'); renderAll(); });
+	r.querySelector('.hb-undo').addEventListener('click', () => { S.plan.clear(); say('Plano desfeito.', 'ok'); renderAll(); });
 	r.querySelector('.hb-saveas').addEventListener('click', () => editBuild({ id: 0, name: '', tags: [], note: '', auto: false, target: new Map(), steps: [] }, 'new'));
 	r.querySelector('.hb-apply').addEventListener('click', () => {
 		const d = planDelta();

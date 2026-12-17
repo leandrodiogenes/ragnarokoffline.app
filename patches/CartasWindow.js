@@ -4,6 +4,7 @@
  * third-party/midgard/files/src/map/midgard/cards.hpp. Só aqui: as travas (ItemMarks).
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
@@ -38,7 +39,8 @@ const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 const card = id => ({ ITID: id, IsIdentified: 1, type: 6 });
-function setMessage(text, tone = '') { const box = $('.ct-message'); box.textContent = text; box.className = `ct-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.ct-message'); box.textContent = text; box.className = `ct-message ${tone}`; UiTheme.winResult(win, text, tone); }
 
 async function request(line) {
 	if (!ask) throw Error('Servidor indisponível.');

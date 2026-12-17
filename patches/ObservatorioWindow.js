@@ -4,6 +4,7 @@
  * third-party/midgard/files/src/map/midgard/observatory.cpp.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import { el, mapName, mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
@@ -61,7 +62,8 @@ function short(n) {
 	return fmt(n);
 }
 function time(min) { return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`; }
-function setMessage(text, error = false) { const box = $('.ob-message'); box.textContent = text; box.classList.toggle('error', error); }
+/** Rodapé; erro de uma ação (`result`) também vira aviso no alto da janela (#782). Estado da tela (medição desligada) fica só no rodapé. */
+function setMessage(text, error = false, result = error) { const box = $('.ob-message'); box.textContent = text; box.classList.toggle('error', error); if (result) UiTheme.winResult(win, text, 'bad'); }
 
 /** Começo do período no relógio do jogador; o servidor guarda por hora, em UTC. */
 function since(days = prefs.days) {
@@ -109,7 +111,7 @@ async function refresh(quiet = false) {
 		if (mine !== epoch) return;
 		data = shape(parse(text));
 		loading = false;
-		if (win.__active) { setMessage(data.on ? '' : 'A medição está desligada. Ligue com @midgard enable observatory.', !data.on); draw(); }
+		if (win.__active) { setMessage(data.on ? '' : 'A medição está desligada. Ligue com @midgard enable observatory.', !data.on, false); draw(); }
 	} catch (error) {
 		if (mine !== epoch) return;
 		loading = false;

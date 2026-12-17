@@ -6,6 +6,7 @@
  * Painel Admin (GM 99): os 8 preços, gravados no servidor e válidos na hora.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
@@ -91,7 +92,11 @@ function candidates() {
 	return items.sort((a, b) => kind(a) - kind(b) || name(a).localeCompare(name(b), 'pt-BR'));
 }
 
-function setMessage(text, error = false) { message = text; messageError = error; drawMessage(); }
+/** Rodapé e, se for resultado de ação, aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = false) {
+	message = text; messageError = tone === true || tone === 'bad'; drawMessage();
+	UiTheme.winResult(win, text, tone === true ? 'bad' : tone);
+}
 function drawMessage() {
 	const box = $('.sw-message');
 	if (!box) return;
@@ -248,7 +253,7 @@ async function execute(command) {
 		const parts = String(await ask(CMD, command, 12000)).split('|');
 		if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'Operação recusada.');
 		selected = -1;
-		setMessage(parts.slice(1).join('|'));
+		setMessage(parts.slice(1).join('|'), 'ok');
 	} catch (error) { setMessage(error.message, true); }
 	finally { pending = false; draw(); }
 }
@@ -275,7 +280,7 @@ async function saveAdmin() {
 		const parts = String(await ask(CMD, `config ${values.map(Number).join(' ')}`, 8000)).split('|');
 		if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'O servidor recusou a configuração.');
 		hideAdmin();
-		setMessage(parts.slice(1).join('|'));
+		setMessage(parts.slice(1).join('|'), 'ok');
 		await refresh(true);
 	} catch (error) { errorBox.textContent = error.message; }
 	finally { adminSaving = false; button.disabled = false; }

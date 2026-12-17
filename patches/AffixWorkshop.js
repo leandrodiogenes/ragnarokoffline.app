@@ -1,5 +1,6 @@
 /** Oficina de Afixos. O servidor valida cada instância e faz todas as mudanças. */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
@@ -262,7 +263,11 @@ function itemPreview(item, label, danger = false, role = '') {
   }
   return box;
 }
-function setMessage(text, error = false) { message = text; messageError = error; drawMessage(); }
+/** Rodapé + aviso no alto da janela (#782): `true`/'bad' = falhou, 'ok' = deu certo, 'warn'; sem tipo fica só no rodapé. */
+function setMessage(text, tone = false) {
+  message = text; messageError = tone === true || tone === 'bad'; drawMessage();
+  UiTheme.winResult(window, text, tone === true ? 'bad' : tone);   // UI-PADROES: "Aviso de resultado na janela"
+}
 function drawMessage() {
   const box = root().querySelector('.aw-message');
   if (!box) return;
@@ -817,7 +822,7 @@ async function saveAdmin() {
     const parts = String(await ask(CMD, `config ${values.map(Number).join(' ')} ${dup} ${lockValues.map(Number).join(' ')}`, 8000)).split('|');
     if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'O servidor recusou a configuração.');
     hideAdmin();
-    setMessage(parts.slice(1).join('|'));
+    setMessage(parts.slice(1).join('|'), 'ok');
     await refresh(true);
   } catch (error) { errorBox.textContent = error.message; }
   finally { adminSaving = false; button.disabled = false; }
@@ -920,7 +925,7 @@ async function execute(command) {
   try {
     const parts = String(await ask(CMD, command, 12000)).split('|');
     if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'Operação recusada.');
-    resetSelection(); setMessage(parts.slice(1).join('|'));
+    resetSelection(); setMessage(parts.slice(1).join('|'), 'ok');
     if (kept && get(kept.index)?.ITID === kept.id) { targetIndex = kept.index; lockMask = kept.mask; }
     await refresh(true);
     setTimeout(() => { if (window.__active) refresh(true); }, 300);

@@ -5,6 +5,7 @@
  * na seleção de personagem: no login ela sumiria (com o login lembrado a tela passa direto e a troca fecha as janelas).
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
@@ -23,7 +24,8 @@ let keyControl = null, keepOpen = false, copies = [], busy = false, offered = fa
 const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-function message(text, tone = '') { const m = $('.cs-message'); m.textContent = text || ''; m.className = `cs-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function message(text, tone = '') { const m = $('.cs-message'); m.textContent = text || ''; m.className = `cs-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function button(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 
 function when(ms) {

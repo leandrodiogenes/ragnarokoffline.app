@@ -54,9 +54,22 @@ export function winToast(onde, texto, tipo = '', ms = 0) {
 	t.__fim = setTimeout(() => fecha(t), tempo);
 }
 
+/**
+ * Atalho para a função de mensagem que a janela já tem (rodapé, `setMessage(texto, tom)`), #782: mostra o aviso só quando o tom
+ * diz que é resultado de ação. Tons aceitos: 'ok'/'good' (deu certo), 'bad'/'error' (falhou), 'warn' (faltou algo), 'info'
+ * (informação neutra). Sem tom ou outro tom ('', 'muted'...) = progresso, contagem ou estado: não mostra nada.
+ *
+ *   function setMessage(text, tone = '') { ...rodapé...; UiTheme.winResult(win, text, tone); }
+ */
+const TONS = { ok: 'ok', good: 'ok', bad: 'bad', error: 'bad', warn: 'warn', info: '' };
+
+export function winResult(onde, texto, tom) {
+	if (texto && Object.hasOwn(TONS, tom)) winToast(onde, texto, TONS[tom]);
+}
+
 /** Tira os avisos que ainda estão na janela (ex.: ao fechar ou trocar de aba, se a tela quiser limpar). */
 export function clearWinToasts(onde) {
 	janela(onde)?.querySelector(':scope > .ui-wtoast-host')?.replaceChildren();
 }
 
-export default { winToast, clearWinToasts };
+export default { winToast, winResult, clearWinToasts };

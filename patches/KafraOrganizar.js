@@ -15,6 +15,7 @@
  * Precisa da Kafra aberta. Instalado por scripts/mochila/kafra_organizar.py. Doc: ro-source/KAFRA-PROJECT.md.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
@@ -76,11 +77,13 @@ const pageName = id => id === 0 ? 'Mochila' : UIManager.getComponent('Storage')?
 const say = (t, err) => ChatBox.addText(t, err ? ChatBox.TYPE.ERROR : ChatBox.TYPE.INFO, ChatBox.FILTER.PUBLIC_LOG);
 const toHex = s => Array.from(new TextEncoder().encode(s), b => b.toString(16).padStart(2, '0')).join('');
 const fromHex = h => new TextDecoder().decode(Uint8Array.from(h.match(/../g) || [], x => parseInt(x, 16)));
-function message(text, err) {
+/** Rodapé e, com tom (`true`/'bad' = falhou, 'warn', 'ok'), resultado de ação: também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function message(text, tone = false) {
 	if (!win.__active) return;
 	const m = $('.ko-msg');
 	m.textContent = text || '';
-	m.classList.toggle('err', !!err);
+	m.classList.toggle('err', tone === true || tone === 'bad');
+	UiTheme.winResult(win, text, tone === true ? 'bad' : tone);
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +220,7 @@ async function execute() {
 		drawPlan();
 		message(`Movendo ${plural(n, 'item', 'itens')}…`);
 		const text = await KafraLote.runPlan(p.token, off, n);
-		message(text);
+		message(text, 'ok');
 	});
 	drawPlan();
 }
@@ -226,7 +229,7 @@ async function undo() {
 		message('Desfazendo…');
 		const text = await KafraLote.undoLast();
 		plan = null;
-		message(text);
+		message(text, 'ok');
 	});
 	drawPlan();
 }
@@ -246,7 +249,7 @@ function drawHomes() {
 		const h = { ...homeOf(id) };
 		const row = el('div', 'ko-h' + (id === highlight ? ' hl' : '')), name = el('div', 'nm', pageName(id)), chips = el('div', 'ko-chips');
 		name.title = pageName(id);
-		const save = () => work(async () => { await saveHome(id, h); message(`${pageName(id)}: salvo.`); plan = null; drawPlan(); });
+		const save = () => work(async () => { await saveHome(id, h); message(`${pageName(id)}: salvo.`, 'ok'); plan = null; drawPlan(); });
 		CATS.forEach(([label, hint], i) => {
 			const chip = el('button', 'ko-chip' + (h.cats & bit(i) ? ' on' : ''), label);
 			chip.title = hint || label;
@@ -316,7 +319,7 @@ async function keepPicked() {
 			g.rows = g.rows.filter(r => r.off);
 		}
 		p.groups = p.groups.filter(g => g.rows.length);
-		message(`${plural(n, 'item fixado', 'itens fixados')} onde ${n === 1 ? 'está' : 'estão'}. Para desfazer: aba Casas.`);
+		message(`${plural(n, 'item fixado', 'itens fixados')} onde ${n === 1 ? 'está' : 'estão'}. Para desfazer: aba Casas.`, 'ok');
 	});
 	drawPlan();
 }
@@ -329,7 +332,7 @@ win.pin = async function (ids, page) {
 		const many = ids.length > 1;
 		const text = page ? `${what}: sempre em ${pageName(page)}.` : `${what}: não ${many ? 'estão mais fixados' : 'está mais fixado'}.`;
 		say(`Kafra: ${text}`);
-		message(text);
+		message(text, 'ok');
 		return text;
 	} catch (e) {
 		say(`Kafra: ${e.message}`, true);
@@ -395,7 +398,7 @@ function askSuggest() {
 			if (h.cats !== now.cats || h.name !== now.name) await saveHome(id, h);
 		}
 		plan = null;
-		message('Casas preenchidas. Confira e ajuste o que quiser.');
+		message('Casas preenchidas. Confira e ajuste o que quiser.', 'ok');
 	}).then(() => { drawHomes(); drawPlan(); });
 }
 

@@ -19,6 +19,7 @@ import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import NpcStore from 'UI/Components/NpcStore/NpcStore.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 
 const CMD = 'mercado';
 const MercadoStreet = new GUIComponent('MercadoStreet', '');
@@ -27,8 +28,13 @@ MercadoStreet.render = () => '<div id="MercadoStreet" style="display:none"></div
 let ask = null;
 let busy = false;
 
+/**
+ * Chat (histórico) e aviso no topo da tela (#782): a loja nativa já fechou quando a resposta chega, então não há janela para o
+ * aviso de resultado (UI-PADROES: "Aviso de resultado na janela" → "Qual aviso usar").
+ */
 function say(text, error) {
 	ChatBox.addText(text, error ? ChatBox.TYPE.ERROR : ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
+	if (text) NotifyCenter.aviso({ icon: error ? '!' : '¤', title: 'Mercado', text: String(text).replace(/^\[Mercado\] /, ''), cls: error ? '' : 'rank' });
 }
 
 function num(v) {

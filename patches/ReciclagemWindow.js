@@ -57,7 +57,8 @@ const root = () => win.getRoot();
 const $ = sel => root().querySelector(sel);
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
-function setMessage(text, tone = '') { const box = $('.rc-message'); box.textContent = text; box.className = `rc-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.rc-message'); box.textContent = text; box.className = `rc-message ${tone}`; UiTheme.winResult(win, text, tone); }
 
 async function request(line) {
 	if (!ask) throw Error('Servidor indisponível.');

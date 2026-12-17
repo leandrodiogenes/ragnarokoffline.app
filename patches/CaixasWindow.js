@@ -18,6 +18,7 @@
  * Instalado por scripts/mochila/caixas.py. Doc: ro-source/CAIXAS-PROJECT.md.
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import DB from 'DB/DBManager.js';
 import Session from 'Engine/SessionStorage.js';
@@ -187,6 +188,7 @@ function msg(text, kind = '') {
 	if (!el) return;
 	el.textContent = text || ' ';
 	el.className = `cx-msg ${kind}`;
+	UiTheme.winResult(win, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
 async function call(line, timeout = 8000) {

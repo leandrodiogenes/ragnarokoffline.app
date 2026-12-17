@@ -19,6 +19,7 @@
  */
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
@@ -145,6 +146,7 @@ function message(text, kind) {
 	if (!m) return;
 	m.textContent = text || '';
 	m.className = `bw-msg ${kind || ''}`;
+	UiTheme.winResult(BotWindow, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
 async function request(verb, text, timeout = 6000) {
@@ -1879,7 +1881,7 @@ BotWindow.init = function () {
 	$('.bw-save').addEventListener('click', save);
 	$('.bw-discard').addEventListener('click', () => {
 		draft = draftFrom(server);
-		message('Alterações descartadas.');
+		message('Alterações descartadas.', 'ok');
 		draw();
 	});
 };

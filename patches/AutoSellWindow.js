@@ -21,6 +21,7 @@
  */
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Preferences from 'Core/Preferences.js';
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
@@ -90,11 +91,13 @@ function el(tag, className, text) {
 	return node;
 }
 
-function status(text, kind) {
+/** Rodapé; `result = false` (venda automática do tick): sem aviso no alto da janela. */
+function status(text, kind, result = true) {
 	const s = $('.aw-status');
 	if (!s) return;
 	s.textContent = text || '';
 	s.className = `aw-status ${kind || ''}`;
+	if (result) UiTheme.winResult(AutoSellWindow, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
 function baseName(id) {
@@ -322,7 +325,7 @@ async function tick() {
 			if (discarded > 0) parts.push(`descartou ${fmt(discarded)} sem valor`);
 			const text = `${parts.join(' · ')}.`;
 			ChatBox.addText(text, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
-			status(text, 'ok');
+			status(text, 'ok', false);   // automático: não é ação do jogador (#782)
 			if (AutoSellWindow.__active) setTimeout(draw, 400);
 		}
 	} catch (e) {

@@ -76,7 +76,8 @@ const extra = id => Math.max(0, have(id) - need(id));
 const useful = id => Math.max(0, cfg?.extras ? Math.min(bag(id), cfg.max - have(id)) : Math.min(bag(id), need(id) - have(id)));
 const missingOnly = id => Math.max(0, Math.min(bag(id), need(id) - have(id)));
 const bonusText = list => (list || []).map(([k, v]) => `${k.replace(/ %$/, '')} +${fmt(v)}${/%$/.test(k) ? '%' : ''}`).join(', ');
-function setMessage(text, tone = '') { const box = $('.al-message'); box.textContent = text; box.className = `al-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.al-message'); box.textContent = text; box.className = `al-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 
 async function request(line, cmd = CMD) {

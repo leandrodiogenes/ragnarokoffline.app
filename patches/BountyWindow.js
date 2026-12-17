@@ -1,5 +1,6 @@
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
 import Entity from 'Renderer/Entity/Entity.js';
@@ -102,7 +103,8 @@ let searchTimer = null;
 let sequence = 0;
 
 function root() { return BountyWindow.getRoot(); }
-function message(text) { root().querySelector('.message').textContent = text || ''; }
+/** Rodapé; com tom ('ok' | 'error' | 'warn'), resultado de ação: também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function message(text, tone = '') { root().querySelector('.message').textContent = text || ''; UiTheme.winResult(BountyWindow, text, tone); }
 function name(id) { return MonsterNameTable[id] || `Monstro #${id}`; }
 function parseStatus(text) {
   const p = text.split('|');
@@ -173,15 +175,15 @@ async function cancelBounty() {
     `O progresso é perdido e o Bounty Marker desta caçada não é devolvido.${pending}`, 'Cancelar caçada')) return;
   try {
     parseStatus(await ask('bountyui', 'cancel', 5000));
-    message('Caçada cancelada.');
-  } catch (error) { message(error.message); }
+    message('Caçada cancelada.', 'ok');
+  } catch (error) { message(error.message, 'error'); }
 }
 async function setRepeat(value) {
   const n = repeatCount(value);
   try {
     parseStatus(await ask('bountyui', `repeat ${n}`, 5000));
-    message(n ? `A caçada vai repetir mais ${n} vez(es).` : 'A caçada termina depois desta.');
-  } catch (error) { message(error.message); }
+    message(n ? `A caçada vai repetir mais ${n} vez(es).` : 'A caçada termina depois desta.', 'ok');
+  } catch (error) { message(error.message, 'error'); }
 }
 let statusSeq = 0;
 async function refresh({ quiet = false } = {}) {
@@ -230,7 +232,7 @@ async function mapMonsters() {
     });
     root().querySelector('.search').value = '';
     showMonsters(entries); message(`${entries.length} tipos de monstro em ${p[1]}.`);
-  } catch (error) { message(error.message); }
+  } catch (error) { message(error.message, 'error'); }
 }
 function setSprite(id) {
   const canvas = root().querySelector('.sprite'); canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
@@ -275,10 +277,10 @@ async function selectMonster(mob) {
       button.addEventListener('click', () => setBounty(mob.id, id, goal, label.textContent)); list.append(button);
     }
     if (!list.childElementCount) list.textContent = 'Este monstro não tem drops disponíveis.';
-  } catch (error) { if (token === sequence) { root().querySelector('.drop-list').textContent = ''; message(error.message); } }
+  } catch (error) { if (token === sequence) { root().querySelector('.drop-list').textContent = ''; message(error.message, 'error'); } }
 }
 async function setBounty(mob, item, goal, itemName) {
-  if (active.mob && active.goal) { message('Conclua a caçada atual primeiro.'); return; }
+  if (active.mob && active.goal) { message('Conclua a caçada atual primeiro.', 'warn'); return; }
   const times = repeatCount(root().querySelector('.repeat-count').value);
   const extra = times ? `Repetir ${times} vez(es): mais ${times} Bounty Marker, um no início de cada repetição.` : '';
   if (!await confirmBox(`Usar um Bounty Marker para caçar ${selectedName}?`, `${itemName}: ${goal} abates.`, extra, 'Usar')) return;
@@ -286,8 +288,8 @@ async function setBounty(mob, item, goal, itemName) {
   try {
     parseStatus(await ask('bountyui', `set ${mob} ${item} ${times}`, 5000));
     root().querySelectorAll('.drop').forEach(button => { button.classList.add('locked'); });
-    message('Caçada iniciada. O progresso será atualizado a cada abate.');
-  } catch (error) { message(error.message); }
+    message('Caçada iniciada. O progresso será atualizado a cada abate.', 'ok');
+  } catch (error) { message(error.message, 'error'); }
 }
 
 BountyWindow.setTransport = fn => { ask = fn; };

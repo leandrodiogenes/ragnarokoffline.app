@@ -4,6 +4,7 @@
  * (@forgeui go) e o Auto Caça, o pedido das Caçadas (@botui cacada).
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
@@ -61,7 +62,8 @@ const $ = sel => root().querySelector(sel);
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 const chance = n => `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 const plain = id => ({ ITID: id, IsIdentified: 1 });
-function setMessage(text, tone = '') { const box = $('.be-message'); box.textContent = text; box.className = `be-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.be-message'); box.textContent = text; box.className = `be-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 
 async function request(line, cmd = CMD) {

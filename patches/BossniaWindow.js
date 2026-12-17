@@ -4,6 +4,7 @@
  * O visual segue o esqueleto das outras janelas do Midgard (Arsenal, Bestiário, Álbum).
  */
 import GUIComponent from 'UI/GUIComponent.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
@@ -69,7 +70,8 @@ const active = () => !!data && data.end > data.now && data.mobs.length > 0;
 const cleared = () => data.mobs.every(m => m[1]);
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
-function setMessage(text, tone = '') { const box = $('.bn-message'); if (!box) return; box.textContent = text; box.className = `bn-message ${tone}`; }
+/** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
+function setMessage(text, tone = '') { const box = $('.bn-message'); if (!box) return; box.textContent = text; box.className = `bn-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
 
 // ---------------------------------------------------------------- servidor

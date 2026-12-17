@@ -31,6 +31,8 @@ import Network from 'Network/NetworkManager.js';
 import PACKET from 'Network/PacketStructure.js';
 import PACKETVER from 'Network/PacketVerManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import { InventoryItemTransferPriority } from 'UI/Components/Inventory/InventoryItemTransfer.js';
@@ -146,8 +148,14 @@ function itemInfo(item, event) {
 	ItemInfo.setItem(item);
 }
 
-function say(text, error) {
+/**
+ * Resultado de ação: chat (histórico) e aviso no alto da Loja (#782, UI-PADROES: "Aviso de resultado na janela"); com a Loja
+ * fechada (venda de bolso pela Mochila), no aviso do topo da tela. `tone`: 'ok' | 'bad' | 'warn' (padrão pelo `error`).
+ */
+function say(text, error, tone = error ? 'bad' : 'ok') {
 	ChatBox.addText(text, error ? ChatBox.TYPE.ERROR : ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
+	if (LojaWindow.__active) UiTheme.winResult(LojaWindow, text, tone);
+	else NotifyCenter.aviso({ icon: tone === 'ok' ? '¤' : '!', title: 'Loja', text, cls: tone === 'ok' ? 'rank' : '' });
 }
 
 // ---------------------------------------------------------------------------
@@ -273,7 +281,7 @@ LojaWindow.openPocket = async function (src = 'inv', refresh = false) {
 		if (!list.length) {
 			say(data.seen
 				? `Venda: nenhum dos ${data.seen} itens ${src === 'kafra' ? 'desta página' : 'da mochila'} pode ser vendido ao NPC.`
-				: `Venda: o servidor não viu itens (${src}, flag ${data.flag}, depósito ${data.sid}, página carregada ${data.pid} com ${data.pamount} itens).`, !data.seen);
+				: `Venda: o servidor não viu itens (${src}, flag ${data.flag}, depósito ${data.sid}, página carregada ${data.pid} com ${data.pamount} itens).`, !data.seen, data.seen ? 'warn' : 'bad');
 		}
 		if (refresh) reopening = reopening || -1;  // open() mantém busca, categoria e rolagem
 		return open('sell', list);
@@ -668,7 +676,7 @@ function submit() {
 	if (mode === 'sell') {
 		pkt = new PACKET.CZ.PC_SELL_ITEMLIST();
 		if (picked.length > SELL_CHUNK) {   // #249: o NPC encerra a venda a cada pedido; o resto fica para o próximo clique
-			say(`Venda: os primeiros ${SELL_CHUNK} itens de ${fmt(picked.length)}; marque o resto de novo e repita.`);
+			say(`Venda: os primeiros ${SELL_CHUNK} itens de ${fmt(picked.length)}; marque o resto de novo e repita.`, false, 'warn');
 			picked = picked.slice(0, SELL_CHUNK);
 			t.count = picked.reduce((n, r) => n + r.qty, 0);
 			t.total = picked.reduce((n, r) => n + r.qty * r.price, 0);
