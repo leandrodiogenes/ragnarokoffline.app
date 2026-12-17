@@ -986,6 +986,9 @@ S_Ordens:
 		.@tem$ += (.@tem$ == "" ? "" : ",") + @inventorylist_id[.@j];
 	}
 	explode(.@l$, mercado_api("ordens", .@tem$), ";");
+	// #755: nome por pessoa e preços por item uma vez por pedido (antes: modstore_get + S_P + getiteminfo em cada uma
+	// das até ~1.000 linhas) e a resposta montada num array juntado no fim (somar texto linha a linha copia tudo de novo)
+	.@k = 0;
 	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
 		if (.@l$[.@i] == "") continue;
 		explode(.@f$, .@l$[.@i], ":");
@@ -993,13 +996,24 @@ S_Ordens:
 		.@id = atoi(.@f$[1]);
 		.@nome$ = "Comerciante";
 		if (.@n > 0) {
-			explode(.@h$, modstore_get("p." + .@n + ".h", ""), "|");
-			.@nome$ = replacestr(replacestr(.@h$[0], ";", ","), ":", ".");
+			if (!.@nt[.@n]) {
+				deletearray .@h$;
+				explode(.@h$, modstore_get("p." + .@n + ".h", ""), "|");
+				.@nm$[.@n] = replacestr(replacestr(.@h$[0], ";", ","), ":", ".");
+				.@nt[.@n] = 1;
+			}
+			.@nome$ = .@nm$[.@n];
 		}
-		if (.@out$ != "") .@out$ += ";";
-		.@out$ += max(1001, .@n) + ":" + .@id + "." + .@f$[2] + ":" + .@id + ":" + .@f$[3] + ":" + .@f$[4] + ":" + callsub(S_P, .@id) + ":" + getiteminfo(.@id, ITEMINFO_SELL) + ":" + .@nome$;
+		if (!.@pt[.@id]) {
+			.@pp[.@id] = callsub(S_P, .@id);
+			.@ps[.@id] = getiteminfo(.@id, ITEMINFO_SELL);
+			.@pt[.@id] = 1;
+		}
+		.@o$[.@k] = max(1001, .@n) + ":" + .@id + "." + .@f$[2] + ":" + .@id + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@pp[.@id] + ":" + .@ps[.@id] + ":" + .@nome$;
+		.@k++;
 	}
-	return "ok|" + .@out$;
+	if (.@k == 0) return "ok|";
+	return "ok|" + implode(.@o$, ";");
 
 // venderordem <pessoa> <slot> <qtd> -> vende da mochila (pilhas simples)
 // venderordem <pessoa> <item.ordem> <qtd> [trava] -> vende da mochila (pilhas simples) para essa ordem fake
@@ -1127,16 +1141,18 @@ S_Meus:
 S_Lista:
 	explode(.@l$, mercado_api("lista"), ";");
 	.@out$ = "ok|" + Zeny + "|" + modstore_count("account", "w") + "|" + .whmax + "|";
+	// #755: ~3.600 linhas num array juntado no fim (somar texto linha a linha copiava os ~90 KB a cada linha)
 	.@k = 0;
 	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
 		if (.@l$[.@i] == "") continue;
 		explode(.@f$, .@l$[.@i], ",");
 		.@id = atoi(.@f$[0]);
 		if (!$@mci_r[.@id]) continue;
-		if (.@k++) .@out$ += ";";
 		// id,menor,qtd,anúncios,refino mín,refino máx,categoria,índice (‰ da média de 7 dias),subcategoria
-		.@out$ += .@id + "," + .@f$[1] + "," + .@f$[2] + "," + .@f$[3] + ",0,0," + $@mci_cat[.@id] + "," + .@f$[4] + "," + $@mci_sub[.@id];
+		.@o$[.@k] = .@id + "," + .@f$[1] + "," + .@f$[2] + "," + .@f$[3] + ",0,0," + $@mci_cat[.@id] + "," + .@f$[4] + "," + $@mci_sub[.@id];
+		.@k++;
 	}
+	if (.@k) .@out$ += implode(.@o$, ";");
 	.@ab = 0;
 	for (.@n = 1; .@n <= .nv; .@n++) .@ab += $@mcpa[.@n];
 	return .@out$ + "|" + .@ab + "|" + max(0, .nextch - gettimetick(2)) + "|" + callsub(S_IsAdmin) + "|" + modstore_get("z." + getcharid(3), 0) + "|" + (.rot * 60);

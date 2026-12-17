@@ -1525,6 +1525,7 @@ async function anunciarDaKafra() {
 	const q = sellQuantity(), p = Math.max(1, Math.floor(+$('.mw-sf-price').value || 0));
 	if (!page || !globalThis.__kafraLote?.ouvir) { message('A ponte da Kafra não está disponível.', 'error'); return; }
 	busy = true;
+	let tirado = 0;   // #756: unidades que saíram desta pilha da Kafra (a lista local perde só elas)
 	try {
 		// #759: o NPC confere antes (limite de anúncios, repetido, anúncio e ordem, Caixa) para o item não sair à toa
 		const pode = (await request(`podeanunciar ${s.item.ITID}`)).split('|');
@@ -1533,6 +1534,7 @@ async function anunciarDaKafra() {
 		const antes = new Set(sellFromInventory().filter(x => mesmoItem(x.item, s.item)).map(x => x.key));
 		const r = await tirarDaKafra(page, chave, q);
 		if (!r.n) throw Error(r.cheio ? 'Não coube na mochila (vagas ou peso). Nada foi anunciado.' : 'O item já não estava no depósito. Atualize a lista.');
+		tirado = r.q || q;
 		// espera o item chegar na mochila (pacotes do pc_additem) e anuncia de lá
 		let alvo = null;
 		for (let i = 0; i < 20 && !alvo; i++) {
@@ -1548,8 +1550,20 @@ async function anunciarDaKafra() {
 	} catch (e) { message(e.message, 'error'); }
 	busy = false;
 	selectSell(null);
-	refreshSell();
+	// #756: a página da Kafra (até ~300 KB) não volta inteira a cada anúncio: a pilha que saiu diminui ou some daqui.
+	// Se nada saiu (ou a origem mudou no meio), pede a lista de novo como antes.
+	if (tirado && sellSrc === `k${page}` && tiraDaLista(s.key, tirado)) { prunePicks(); drawSellGrid(); }
+	else refreshSell();
 	kafraPaginas();
+}
+/** Tira `q` unidades da linha `key` da grade do Vender; false se a linha não está mais lá. */
+function tiraDaLista(key, q) {
+	const i = sellItems.findIndex(x => x.key === key);
+	if (i < 0) return false;
+	const resta = sellCount(sellItems[i].item) - q;
+	if (resta > 0) sellItems[i].item.count = resta;
+	else sellItems.splice(i, 1);
+	return true;
 }
 
 // #744: o mercado do item abre embaixo, no lugar das ordens do mercado (Fechar volta para elas)
