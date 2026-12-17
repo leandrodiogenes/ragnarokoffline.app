@@ -72,6 +72,7 @@ map_session_data* grupo_lider_de(const map_session_data& sd);
 /// Os dois estão no mesmo grupo de personagens (#792: o Auto Caça configura um membro pela sua conexão).
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b);
 
+/// @grupoui <req> ir <cid> (#810: quem você controla vai até o membro) |
 /// @grupoui <req> ficha <cid> (#792: atributos, equipamento e skills do membro para a janela do Grupo) |
 /// @grupoui <req> estado | trocar <cid> | carregar <cid> | modo <cid> <0 seguir|1 solo|2 parado> | chamar | soltar <cid|todos>
 /// -- widget de troca (#799), pela ponte.

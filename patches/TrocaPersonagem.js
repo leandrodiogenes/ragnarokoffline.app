@@ -682,6 +682,20 @@ li.ok i{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac)}
 @keyframes in{from{opacity:0}}
 `;
 
+/**
+ * Entrar direto com um personagem (#811, "Tornar líder" da janela do Grupo): abre esta janela nele e faz a troca rápida.
+ * Personagem de conta ligada aparece na seleção numa vaga virtual; escolhê-la faz o char-server torná-lo líder (#812).
+ */
+win.entrarCom = async function (gid) {
+	gid = num(gid);
+	if (!gid || gid === num(Session.GID)) return false;
+	this.open();
+	if (!chars().some(c => c.gid === gid)) await fetchServer();
+	if (!chars().some(c => c.gid === gid)) return false;
+	pick(gid);
+	tryEnter();
+	return true;
+};
 win.setList = setList;
 win.setTransport = fn => { ask = fn; };
 win.onRestartAnswer = onRestartAnswer;

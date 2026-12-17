@@ -170,6 +170,7 @@ function menu(e, cid) {
 		'-',
 		mine ? { label: 'Chamar todos ao meu lado', icon: '⤓', action: () => acao('chamar') }
 			: { label: 'Chamar ao meu lado', icon: '⤓', action: () => acao(`chamar ${cid}`) },
+		!mine && { label: `Ir até ${name}`, icon: '➜', hint: 'Você vai até onde ele está; o grupo vem junto', action: () => acao(`ir ${cid}`) },
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
 		!mine && { label: 'Configurar no Auto Caça…', icon: '⚙', action: () => UIManager.getComponent('BotWindow')?.openFor?.(cid, name) },
 		!mine && '-',
@@ -222,25 +223,6 @@ widget.serverEvent = function (text) {
 widget.trocou = gid => { if (state?.g?.some(m => m[0] === gid)) { state = { ...state, me: gid }; last = ''; draw(); avisarOuvintes(); } };
 /** Troca de personagem do grupo (#801): pede o estado na hora. */
 widget.onTrocaPersonagem = () => { readyAt = 0; pedir(); };
-/**
- * Entrada automática (#798): você saiu controlando um membro de conta ligada; o login volta no personagem principal e, quando
- * o grupo voltar (#788, uns 3 s depois do mapa), troca para ele. Desiste em silêncio depois de ~25 s.
- */
-widget.trocarQuandoChegar = (cid, nome = '') => {
-	cid = Number(cid);
-	if (!cid) return;
-	const fim = Date.now() + 25000;
-	const tenta = async () => {
-		if (Date.now() > fim || !ask) return;
-		readyAt = 0;
-		const st = await pedir();
-		if (st?.me === cid) return;
-		const m = st?.g?.find(x => x[0] === cid);
-		if (m && !m[11]) { aviso(`Voltando para ${nome || m[1]}, como você deixou.`, 'ok'); trocar(cid, nome || m[1]); return; }
-		setTimeout(tenta, 1500);
-	};
-	setTimeout(tenta, 3500);
-};
 widget.setTransport = fn => { ask = fn; };
 /** Mostrar/esconder a barra (opção da janela do Grupo). */
 widget.mostrarBarra = on => { prefs.bar = !!on; save(); draw(); syncTimer(); };

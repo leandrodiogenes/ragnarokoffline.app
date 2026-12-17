@@ -4,8 +4,8 @@
 //   - Lembra o login (credencial da app, que a página nunca vê; RememberLogin.mjs) e o último personagem **da conta do
 //     login**. Com o grupo, quem você controla pode ser de uma conta ligada: ele não está na lista da seleção. Antes, o mod
 //     gravava esse membro e, no próximo login, procurava por ele na conta principal e parava na seleção.
-//   - Saiu controlando um membro: entra no personagem da conta principal e, quando o grupo volta (#788), troca sozinho para
-//     o membro. Você continua de onde parou.
+//   - Saiu controlando um membro: entra sempre no líder (o personagem da conta principal); o grupo volta junto (#788). Pedido
+//     do usuário (#809): nada de trocar sozinho para o membro que você controlava ao sair.
 //   - Esc → Seleção de personagem: o próximo início para na seleção. Esc → Sair: o login continua lembrado.
 //   - Shift segurado ao abrir o jogo: pula uma vez.
 //
@@ -49,15 +49,13 @@ export function readState(value) {
 		username: txt(s.username),
 		characterId: id(s.characterId),
 		characterName: txt(s.characterName),
-		membroId: id(s.membroId),          // membro do grupo que você controlava ao sair (conta ligada)
-		membroNome: txt(s.membroNome),
 		refusals: Number.isInteger(s.refusals) && s.refusals > 0 ? Math.min(s.refusals, 99) : 0,
 		plainHttpNoted: s.plainHttpNoted === true,
 	};
 }
 
 /** Opções (por enquanto as mesmas do mod; tela própria no Esc depois). */
-const OPCOES_PADRAO = { personagem: true, esquecerAoSair: false, voltarMembro: true };
+const OPCOES_PADRAO = { personagem: true, esquecerAoSair: false };
 
 export function createEntrada(api, storage, env = globalThis) {
 	const win = env.window || env;
@@ -74,7 +72,7 @@ export function createEntrada(api, storage, env = globalThis) {
 		state = readState({ ...state, ...next });
 		try { storage?.setItem(`${KEY}:state`, JSON.stringify(state)); } catch { /* sem storage: este início funciona */ }
 	};
-	const clear = () => save({ remembered: false, username: '', characterId: null, characterName: '', membroId: null, membroNome: '', refusals: 0 });
+	const clear = () => save({ remembered: false, username: '', characterId: null, characterName: '', refusals: 0 });
 
 	// --- aviso curto, uma vez -------------------------------------------------
 	let notice = null;
@@ -202,7 +200,7 @@ export function createEntrada(api, storage, env = globalThis) {
 		if (stage !== 'charSelect') return;
 		const quem = state.characterName || 'seu personagem';
 		if (!card || card.root !== view.root) {
-			drawCard(view.root, `Entrando com ${quem}…`, state.membroId && opcoes.voltarMembro ? `e depois em ${state.membroNome || 'quem você controlava'}, quando o grupo voltar` : '',
+			drawCard(view.root, `Entrando com ${quem}…`, '',
 				[['Escolher outro personagem', () => stop('cancelled')]]);
 		}
 		if (shift) return stop('cancelled');
@@ -275,25 +273,17 @@ export function createEntrada(api, storage, env = globalThis) {
 	// --- acompanhando o jogador ------------------------------------------------------
 	let rememberedThisLogin = false;
 	let contaDoLogin = 0;        // AID do login: depois de uma troca do grupo o Session.AID é o do membro
-	let voltaPendente = false;   // depois do login, trocar para o membro quando o grupo voltar
 
 	api.on('map:enter', () => {
 		const player = api.snapshot().player;
 		if (stage !== 'idle') release();
 		if (!contaDoLogin) {
 			contaDoLogin = Number(Session.AID) || 0;
-			voltaPendente = !!(opcoes.voltarMembro && state.membroId);
 		}
 		const membro = contaDoLogin && Number(Session.AID) !== contaDoLogin;
 		if (opcoes.personagem && player?.characterId) {
-			// Membro de conta ligada: o login continua no da conta principal; o membro fica para trocar depois.
-			if (membro) save({ membroId: player.characterId, membroNome: player.name || '' });
-			else if (!voltaPendente) save({ characterId: player.characterId, characterName: player.name || '', membroId: null, membroNome: '' });
-		}
-		if (voltaPendente && !membro) {
-			voltaPendente = false;
-			const cid = state.membroId;
-			try { UIManager.getComponent('GrupoWidget')?.trocarQuandoChegar?.(cid, state.membroNome); } catch { /* sem o widget: fica no principal */ }
+			// Membro de conta ligada não é lembrado: o login entra sempre no líder (conta principal).
+			if (!membro) save({ characterId: player.characterId, characterName: player.name || '' });
 		}
 		if (state.refusals) save({ refusals: 0 });
 		if (rememberedThisLogin || membro) return;
@@ -313,9 +303,8 @@ export function createEntrada(api, storage, env = globalThis) {
 
 	api.on('exit', event => {
 		contaDoLogin = 0;
-		voltaPendente = false;
 		if (event.to === 'charSelect') {
-			save({ characterId: null, characterName: '', membroId: null, membroNome: '' });
+			save({ characterId: null, characterName: '' });
 			return;
 		}
 		rememberedThisLogin = false;
@@ -323,7 +312,7 @@ export function createEntrada(api, storage, env = globalThis) {
 			clear();
 			api.account.forget();
 		} else if (event.from === 'charSelect') {
-			save({ characterId: null, characterName: '', membroId: null, membroNome: '' });
+			save({ characterId: null, characterName: '' });
 		}
 	}, { replay: false });
 

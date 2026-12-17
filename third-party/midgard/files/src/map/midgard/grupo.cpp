@@ -462,6 +462,34 @@ int32 acao_chamar(map_session_data& sd, uint32 so = 0) {
 	return n;
 }
 
+/// #810: quem você controla vai até um membro (mapa e posição dele). Os outros vêm junto pelo tique (troca de mapa).
+/// Sem custo por enquanto (decisão pendente do usuário). Respeita os mapas: sair de mapa sem warp (MF_NOWARP, ou
+/// MF_NOTELEPORT no mesmo mapa) e entrar em mapa que não aceita warp (MF_NOWARPTO), a não ser com a permissão de GM.
+std::string acao_ir(map_session_data& sd, uint32 cid) {
+	map_session_data* m = cid != 0 ? achar_membro(sd, std::to_string(cid)) : nullptr;
+	if (m == nullptr || m == &sd)
+		return "Escolha outro personagem do grupo.";
+	if (m->prev == nullptr || !m->state.active)
+		return std::string(m->status.name) + " está entrando no mapa.";
+	if (pc_isdead(&sd))
+		return "Você está caído.";
+	const bool livre = pc_has_permission(&sd, PC_PERM_WARP_ANYWHERE);
+	if (!livre && m->m == sd.m && map_getmapflag(sd.m, MF_NOTELEPORT))
+		return "Este mapa não deixa teleportar.";
+	if (!livre && m->m != sd.m && map_getmapflag(sd.m, MF_NOWARP))
+		return "Não dá para sair deste mapa por teleporte.";
+	if (!livre && map_getmapflag(m->m, MF_NOWARPTO))
+		return std::string("O mapa de ") + m->status.name + " não aceita teleporte.";
+	int16 x = m->x, y = m->y;
+	if (!map_search_freecell(m, m->m, &x, &y, 2, 2, 1)) {
+		x = m->x;
+		y = m->y;
+	}
+	if (pc_setpos(&sd, m->mapindex, x, y, CLR_TELEPORT) != SETPOS_OK)
+		return "Não deu para ir até lá.";
+	return "";
+}
+
 /// #792: a ordem da barra (e das teclas). `cids` = char_ids do grupo na ordem nova; quem faltar fica no fim, como estava.
 bool acao_ordem(map_session_data& sd, const std::string& cids) {
 	auto it = g_grupos.find(chave_de(sd));
@@ -1034,6 +1062,11 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 	} else if (verbo == "chamar") {
 		const uint32 so = alvo.empty() ? 0 : std::strtoul(alvo.c_str(), nullptr, 10);
 		out = "ok|" + std::to_string(acao_chamar(*sd, so)) + " ao seu lado.";
+	} else if (verbo == "ir" && !alvo.empty()) {
+		const uint32 cid = std::strtoul(alvo.c_str(), nullptr, 10);
+		const std::string why = acao_ir(*sd, cid);
+		map_session_data* m = map_charid2sd(static_cast<int32>(cid));
+		out = why.empty() ? std::string("ok|Indo até ") + (m != nullptr ? m->status.name : "ele") + "..." : "err|" + why;
 	} else if (verbo == "ordem" && !alvo.empty()) {
 		out = acao_ordem(*sd, alvo) ? "ok|Ordem salva." : "err|Você ainda não tem grupo.";
 		if (sd->fd > 0)

@@ -60,4 +60,21 @@ patch('int_storage.cpp', [
      '\t\t\tres = storage_tosql(aid, &stor) == 0;\n',
      '\t\t\tres = storage_tosql(grupo_contas::principal(aid), &stor) == 0; // Midgard: Kafra da conta principal\n'),
 ])
-print('grupo: variaveis # e Kafra das contas ligadas na conta principal (char-server)')
+# Seleção com todos os personagens (#812): a lista inclui os das contas ligadas (vagas virtuais); escolher um deles o torna líder.
+patch('char.cpp', [
+    ('grupo_contas::where_lista(',
+     "\" FROM `%s` WHERE `account_id`='%d' AND `char_num` < '%d'\", schema_config.char_db, sd.account_id, MAX_CHARS )",
+     "\" FROM `%s` WHERE %s\", schema_config.char_db, grupo_contas::where_lista(sd.account_id, MAX_CHARS).c_str() ) // Midgard: #812"),
+    ('grupo_contas::vaga(',
+     "\t{\n\t\tsd.found_char[p.slot] = p.char_id;\n\t\tsd.unban_time[p.slot] = p.unban_time;",
+     "\t{\n\t\tgrupo_contas::vaga(sd, p, MAX_CHARS); // Midgard: personagem de conta ligada numa vaga livre (#812)\n"
+     "\t\tsd.found_char[p.slot] = p.char_id;\n\t\tsd.unban_time[p.slot] = p.unban_time;"),
+])
+patch('char_clif.cpp', [
+    ('grupo_contas::remanejar(',
+     "\t// Check if the character exists and is not scheduled for deletion\n\tint slot = p->slot;\n",
+     "\t// Check if the character exists and is not scheduled for deletion\n\tint slot = p->slot;\n"
+     "\tif( !grupo_contas::remanejar( sd, slot ) ){ // Midgard: vaga virtual = tornar líder (#812)\n"
+     "\t\tchclif_reject( fd, 0 );\n\t\treturn 1;\n\t}\n"),
+])
+print('grupo: variaveis # e Kafra das contas ligadas na conta principal; selecao com todos os personagens (char-server)')

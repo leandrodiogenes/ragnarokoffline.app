@@ -127,7 +127,8 @@ function todos() {
 	const s = st(), g = s?.g || [], c = s?.c || [];
 	const dentro = g.map((m, i) => ({ cid: m[0], nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], dead: !!m[11], modo: m[12] || 0,
 		look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me }));
-	const fora = c.map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4], pode: !!v[5],
+	const ids = new Set(g.map(m => m[0]));   // a lista da conta pode estar velha (pedida antes de uma troca)
+	const fora = c.filter(v => !ids.has(v[0])).map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4], pode: !!v[5],
 		look: lookDe(v[2], v[7]), grupo: false }));
 	return { dentro, fora };
 }
@@ -193,7 +194,7 @@ function drawWho() {
 	const mine = !!m && p.eu;
 	const por = !m && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : '');
 	const acts = m ? (mine ? '<span class="ui-tag">você está com ele</span>'
-		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="tirar">Tirar do grupo</button>`)
+		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="ir" title="Você vai até onde ele está; o grupo vem junto">➜ Ir até ele</button><button class="ui-btn sm" data-a="tirar">Tirar do grupo</button><button class="ui-btn sm" data-a="lider" title="Ele passa a ser o personagem da conta principal: você volta à seleção e entra com ele (o grupo volta junto)">♛ Tornar líder</button>`)
 		: `<button class="ui-btn sm pri" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`;
 	let canvas = who.querySelector('canvas');
 	if (!canvas) {
@@ -339,6 +340,13 @@ win.init = function () {
 		if (a === 'call') { const x = await acao('chamar'); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'soltar') { const x = await acao('soltar todos'); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'play' && m) return trocar(m[0], m[1]);
+		if (a === 'ir' && m) { const x = await acao(`ir ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'lider' && m) {
+			// #811: o líder mora na conta principal; entrar com ele pela seleção faz o char-server trocar as contas (#812).
+			const ok = await UIManager.getComponent('TrocaPersonagem')?.entrarCom?.(m[0]);
+			if (!ok) toast('Não achei esse personagem na lista da conta. Tente pela janela Personagens.', 'warn');
+			return;
+		}
 		if (a === 'chamar1' && m) { const x = await acao(`chamar ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'tirar' && m) { const x = await acao(`soltar ${m[0]}`); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'bot' && m) return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]);
@@ -409,7 +417,7 @@ win.onKeyDown = function (event) {
 	else this.close();
 	return false;
 };
-win.onTrocaPersonagem = () => { ficha = null; fichaDe = 0; if (win.__active) { draw(); lerFicha(); } };
+win.onTrocaPersonagem = () => { ficha = null; fichaDe = 0; if (win.__active) { draw(); lerFicha(); pedir(true); } };
 aoMudar((s, aviso) => {
 	if (!win.__active) return;
 	if (aviso) return;   // o resultado já vai no toast da ação
