@@ -25,6 +25,14 @@
 // Custom 30-Minute Instant Buffer NPC
 
 -	script	ARPG_Buffer	-1,{
+	// #817: clicado no arpg_hub, cura e buffa TODOS os personagens do mapa (os membros do grupo de personagens, sem
+	// client, também). addrid roda o resto do script em cada um; quem está em outro script (diálogo de NPC) fica de fora.
+	// O Campo de Treino (treino.cpp) roda este script dentro do campo, fora do arpg_hub: continua só no personagem dele.
+	if (strcharinfo(3) == "arpg_hub") {
+		dispbottom "Master Buffer: cura e buffs para os " + getmapusers("arpg_hub") + " personagens do mapa.";
+		addrid(1, 1);
+	}
+
 	// 1. Blessing (Level 10)
 	specialeffect2 EF_BLESSING;
 	sc_start SC_BLESSING,1800000,10;

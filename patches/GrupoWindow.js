@@ -12,13 +12,14 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { fichaDoJob } from 'UI/Components/GuiaClasse/GuiaFichas.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
-import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, esc, jobName, corDe, MODOS } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, esc, jobName, corDe, MODOS, ASSUMIR, assumirDe, assumirPara } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import css from './GrupoWindow.css?raw';
 
 const POLL = 3000;
@@ -26,6 +27,10 @@ const ATR = ['STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK'], TRAIT = ['POW', 'STA', '
 const skillNome = id => DB.getSkillName?.(id) || SkillInfo[id]?.SkillName || `Skill #${id}`;
 
 let keepOpen = false, sel = 0, escolhido = 0, rolar = false, aba = 'p', ficha = null, fichaDe = 0, timer = null, arrastando = 0;
+
+/** Tamanho e divisória (#815): largura e altura da janela e a largura da coluna dos cards; 0 = padrão do CSS. */
+const prefs = Preferences.get('GrupoWindow', { w: 0, h: 0, left: 0 }, 1.0);
+const SIZE = { minW: 760, minH: 480, minLeft: 200, minRight: 420 };
 
 const win = new GUIComponent('GrupoWindow', css);
 win.render = () => `<div id="GrupoWindow" class="ui-win">
@@ -39,6 +44,7 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 			<div class="gwn-h5">Na conta <span class="ui-muted gwn-cnt2"></span></div>
 			<div class="gwn-cards gwn-out"></div>
 		</div>
+		<div class="gwn-split" title="Arraste para mudar a largura das colunas (clique duplo: padrão)"></div>
 		<div class="gwn-r">
 			<div class="gwn-who"></div>
 			<div class="ui-tabs gwn-tabs"><button data-t="p" class="on">Personagem</button><button data-t="c">Classe</button><button data-t="s">Skills</button><button data-t="a">Auto Caça</button><button data-t="o">Opções do grupo</button></div>
@@ -66,6 +72,9 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 		<p>Clique num personagem da barra para jogar com ele. A ordem da lista é a da barra e das teclas (Esc → Atalhos de teclado, grupo Personagem).</p>
 		<div class="ui-win-foot"><span class="grow"></span><button class="ui-btn sm pri" data-a="help-ok">Entendi</button></div>
 	</div></div>
+	<div class="gwn-rs" data-d="e" title="Arraste para mudar a largura (clique duplo: padrão)"></div>
+	<div class="gwn-rs" data-d="s" title="Arraste para mudar a altura (clique duplo: padrão)"></div>
+	<div class="gwn-rs" data-d="se" title="Arraste para mudar o tamanho (clique duplo: padrão)"></div>
 </div>`;
 win.needFocus = true;
 const root = () => win.getRoot();
@@ -310,8 +319,11 @@ function paneA() {
 			: modo === 2 ? 'Parado onde está.' : `Auto Caça: ${esc(faz || 'esperando')}`}</span></div>
 		${mine ? '' : `<div class="gwn-kv"><span>Modo</span><span class="ui-seg">${MODOS.map(([nome, dica], i) => `<button data-modo="${i}" class="${i === modo ? 'on' : ''}" title="${esc(dica)}">${nome}</button>`).join('')}</span>
 			<span>Segue</span><span><select class="ui-select" disabled title="Seguir outro membro (subgrupos) fica para a #803"><option>Quem você controla</option></select></span></div>`}
-		<p class="gwn-note">O modo e quem ele segue são do grupo. Como ele luta (postura, skills, suporte, poções, Asa, coleta) é o <b>Auto Caça</b> de sempre:
-			a janela abre já neste personagem, sem precisar trocar.</p>
+		<div class="gwn-kv"><span title="Quando você troca para ele enquanto ele caça como membro">Ao assumir caçando</span><span class="ui-seg">${ASSUMIR.map(([v, nome, dica]) =>
+			`<button data-assumir="${v}" class="${assumirDe(cid) === v ? 'on' : ''}" title="${esc(dica)}">${nome}</button>`).join('')}</span></div>
+		<p class="gwn-note">O modo e quem ele segue são do grupo. Como ele luta (postura, skills, suporte, poções, Asa, coleta) é o <b>Auto Caça</b> de sempre,
+			com dois perfis: <b>Jogando</b> (quando você joga com ele) e <b>Como membro</b> (quando ele caça no grupo). A janela abre já neste personagem,
+			com o seletor "Perfil" no alto, sem precisar trocar.</p>
 		<div><button class="ui-btn sm pri" data-a="bot">Configurar no Auto Caça…</button></div>`;
 }
 
@@ -372,8 +384,58 @@ win.open = function () { this.abrir(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.abrir(); };
 
+// ---------------------------------------------------------------- tamanho e divisória (#815)
+/** Tamanho em px inline no #GrupoWindow (largura e altura), como pede o fitToViewport (#348). */
+function applySize(w, h) {
+	const box = $('#GrupoWindow');
+	if (!box) return;
+	box.style.width = w ? `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px` : '';
+	box.style.height = h ? `${Math.max(SIZE.minH, Math.min(window.innerHeight - 20, h))}px` : '';
+	box.classList.toggle('alto', !!h);
+	applySplit();
+}
+/** A coluna dos cards guarda a largura; a ficha acompanha o tamanho da janela. Mais largura = mais cards por linha. */
+function applySplit() {
+	const body = $('.gwn-body');
+	if (!body) return;
+	const livre = body.clientWidth - 24 - 18;
+	const left = !prefs.left ? 0 : body.clientWidth ? Math.max(SIZE.minLeft, Math.min(livre - SIZE.minRight, prefs.left)) : prefs.left;
+	if (left) body.style.setProperty('--gwn-left', `${left}px`); else body.style.removeProperty('--gwn-left');
+}
+/** Arraste com ponteiro (mouse, dedo e caneta), corrigido pela escala da HUD. */
+function dragWith(handle, start, move, end) {
+	handle.addEventListener('pointerdown', event => {
+		if (event.button !== 0) return;
+		event.preventDefault(); event.stopPropagation();
+		const host = win._host, scale = host.getBoundingClientRect().width / host.offsetWidth || 1, sx = event.clientX, sy = event.clientY, s0 = start();
+		try { handle.setPointerCapture(event.pointerId); } catch (_e) { /* ponteiro sintético */ }
+		$('#GrupoWindow').classList.add('gwn-resizing');
+		const onMove = ev => move(s0, (ev.clientX - sx) / scale, (ev.clientY - sy) / scale);
+		const up = () => {
+			handle.removeEventListener('pointermove', onMove); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+			$('#GrupoWindow').classList.remove('gwn-resizing');
+			end(); prefs.save?.();
+		};
+		handle.addEventListener('pointermove', onMove); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+	});
+}
+function initResize() {
+	const box = $('#GrupoWindow'), split = $('.gwn-split');
+	root().querySelectorAll('.gwn-rs').forEach(handle => {
+		const dx = handle.dataset.d.includes('e'), dy = handle.dataset.d.includes('s');
+		dragWith(handle, () => ({ w: box.offsetWidth, h: box.offsetHeight }),
+			(s0, x, y) => applySize(dx ? s0.w + x : (prefs.w ? s0.w : 0), dy ? s0.h + y : (prefs.h ? s0.h : 0)),
+			() => { if (dx) prefs.w = box.offsetWidth; if (dy) prefs.h = box.offsetHeight; });
+		handle.addEventListener('dblclick', () => { prefs.w = 0; prefs.h = 0; prefs.save?.(); applySize(0, 0); });
+	});
+	dragWith(split, () => $('.gwn-l').offsetWidth, (left, x) => { prefs.left = Math.round(left + x); applySplit(); split.classList.add('drag'); },
+		() => split.classList.remove('drag'));
+	split.addEventListener('dblclick', () => { prefs.left = 0; prefs.save?.(); applySplit(); });
+}
+
 win.init = function () {
 	this.draggable('.gwn-title');
+	initResize();
 	const r = this.getRoot();
 	r.addEventListener('click', async e => {
 		const t = e.target;
@@ -386,6 +448,8 @@ win.init = function () {
 		if (a === 'soltar') { const x = await acao('soltar todos'); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'play' && m) return trocar(m[0], m[1]);
 		if (a === 'ir' && m) { const x = await acao(`ir ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		const ass = t.closest('[data-assumir]');
+		if (ass && m) { assumirPara(m[0], ass.dataset.assumir); paneA(); return; }   // #806
 		const des = t.closest('[data-desligar]');
 		if (des) {
 			if (!des.dataset.ok) { des.dataset.ok = '1'; des.textContent = 'Confirmar: desligar e voltar à seleção'; return; }
@@ -414,12 +478,9 @@ win.init = function () {
 		}
 		if (a === 'chamar1' && m) { const x = await acao(`chamar ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'tirar' && m) {
-			pendentes.set(m[0], { tipo: 'saindo', ate: Date.now() + 15000, dado: [...m] });
-			drawList();
+			win.marcarSaindo(m[0]);
 			const x = await acao(`soltar ${m[0]}`);
-			if (!x.ok) pendentes.delete(m[0]);
-			drawList();
-			for (const t of [1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r) draw(); }), t);
+			if (!x.ok) win.desmarcarSaindo(m[0]);
 			return toast(x.texto, x.ok ? 'ok' : 'bad');
 		}
 		if (a === 'bot' && m) return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]);
@@ -486,6 +547,7 @@ win.init = function () {
 	});
 };
 win.onAppend = function () {
+	applySize(prefs.w || 0, prefs.h || 0);
 	draw();
 	if (!raf) raf = requestAnimationFrame(animar);
 	syncTimer();
@@ -501,6 +563,19 @@ win.onKeyDown = function (event) {
 	else this.close();
 	return false;
 };
+/**
+ * Tirar do grupo (#819): pela janela ou pelo menu do widget, o card vai já para "Na conta" com o selo "saindo…" e a lista
+ * completa é pedida de novo. Sem isso, tirando pelo widget, o personagem sumia da janela até recarregar: a barra só pede
+ * `estado g`, que não traz a lista da conta, e a lista velha não tinha ele (estava no grupo).
+ */
+win.marcarSaindo = cid => {
+	const m = membro(cid);
+	if (!m) return;
+	pendentes.set(cid, { tipo: 'saindo', ate: Date.now() + 15000, dado: [...m] });
+	if (win.__active) drawList();
+	for (const t of [1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r && win.__active) draw(); }), t);
+};
+win.desmarcarSaindo = cid => { pendentes.delete(cid); if (win.__active) drawList(); };
 win.onTrocaPersonagem = () => { ficha = null; fichaDe = 0; if (win.__active) { draw(); lerFicha(); pedir(true); } };
 aoMudar((s, aviso) => {
 	if (!win.__active) return;

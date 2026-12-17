@@ -124,6 +124,7 @@ let server = null;          // última resposta completa do servidor
 let draft = null;           // { semdano, rota, ign: Set }
 let live = null;            // último status (get ou @@event)
 let alvo = null;            // #792: { cid, nome } = configurando um membro do grupo (pedidos com `para <cid>`); null = você
+let papel = null;           // #806: 'jogo' | 'membro' = editando esse perfil do personagem (pedidos com `como <papel>`); null = o ativo
 let busy = false;
 let tab = prefs.tab || 'cacada';
 let keepOpen = false;       // aberta pelo jogador e não fechada por ele: volta depois da Asa/troca de mapa
@@ -151,9 +152,12 @@ function message(text, kind) {
 	UiTheme.winResult(BotWindow, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
+/** #806: o que vale para o perfil que está sendo editado (o resto, como ligar o bot, é sempre do perfil ativo). */
+const PAPEL_VERBOS = /^(get|set|sugerir|perfil-)/;
 /** Linha do @botui; com um membro escolhido no seletor vai como `para <cid> ...` (o servidor responde na sua conexão). */
 function linha(verb, text) {
-	const l = text ? `${verb} ${text}` : verb;
+	let l = text ? `${verb} ${text}` : verb;
+	if (papel && PAPEL_VERBOS.test(verb)) l = `como ${papel} ${l}`;   // #806: o outro perfil do personagem
 	return alvo ? `para ${alvo.cid} ${l}` : l;
 }
 
@@ -305,6 +309,8 @@ function accept(data, { keepDraft = false } = {}) {
 	if (!data) return;
 	server = data;
 	learnNames(data);
+	if (papel && data.editando && data.editando === data.papel) papel = null;   // #806: o escolhido virou o em uso
+	drawPapel();
 	live = data.st || live;
 	if (!keepDraft || !draft) draft = draftFrom(data);
 	draw();
@@ -1678,9 +1684,27 @@ function drawWho() {
 	const html = g.g.map(m => `<option value="${m[0]}"${(alvo ? alvo.cid : g.me) === m[0] ? ' selected' : ''}>${m[1].replace(/[<&]/g, '')}${m[0] === g.me ? ' (você)' : ''}</option>`).join('');
 	if (sel.innerHTML !== html) sel.innerHTML = html;
 }
+/** #806: perfil editado (Jogando / Como membro). O ativo é o que o bot usa agora; o outro fica guardado para o outro papel. */
+function drawPapel() {
+	const sel = $('.bw-papel');
+	if (!sel) return;
+	const ativo = server?.papel || 'jogo', editando = server?.editando || ativo;
+	const html = [['jogo', 'Jogando'], ['membro', 'Como membro']]
+		.map(([v, n]) => `<option value="${v}"${v === editando ? ' selected' : ''}>${n}${v === ativo ? ' (em uso)' : ''}</option>`).join('');
+	if (sel.innerHTML !== html) sel.innerHTML = html;
+	sel.closest('.bw-box').hidden = !membrosDoGrupo();
+}
+function escolherPapel(valor) {
+	if (isDirty()) { message('Há alterações não salvas: salve ou descarte antes de trocar de perfil.', 'error'); drawPapel(); return; }
+	papel = valor === (server?.papel || 'jogo') ? null : valor;
+	server = null;
+	draft = null;
+	if (BotWindow.__active) { message('Carregando...'); load(); }
+}
 /** Troca o personagem configurado. O rascunho não salvo do anterior é descartado (seria gravado no outro). */
 function escolherAlvo(cid, nome) {
 	const g = grupoEstado();
+	papel = null;
 	alvo = !cid || cid === g?.me ? null : { cid, nome: nome || g?.g?.find(m => m[0] === cid)?.[1] || `#${cid}` };
 	server = null;
 	draft = null;
@@ -1722,6 +1746,13 @@ BotWindow.init = function () {
 	quem.innerHTML = '<small>Personagem</small><select class="bw-sel bw-who" title="Configurar o Auto Caça de outro personagem do grupo, sem trocar"></select>';
 	$('.bw-top').insertBefore(quem, $('.bw-top .bw-box'));
 	$('.bw-who').addEventListener('change', e => escolherAlvo(Number(e.target.value)));
+	// #806: perfil do personagem: "Jogando" (você joga com ele) ou "Como membro" (bot do grupo)
+	const qual = document.createElement('div');
+	qual.className = 'bw-box';
+	qual.hidden = true;
+	qual.innerHTML = '<small>Perfil</small><select class="bw-sel bw-papel" title="Jogando: quando você joga com ele. Como membro: quando ele caça como membro do grupo. Cada um guarda a sua configuração; o que está em uso é o atual."></select>';
+	$('.bw-top').insertBefore(qual, $('.bw-top .bw-box').nextSibling);
+	$('.bw-papel').addEventListener('change', e => escolherPapel(e.target.value));
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
 	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawPrio(); drawMobs(); drawFoot(); });
 	$('.bw-mvpprio').addEventListener('change', e => { draft.mvpprio = e.target.checked; drawFoot(); });
@@ -2115,6 +2146,7 @@ BotIcon.onTrocaPersonagem = function () {
 	clearTimeout(iconTimer);
 	clearTimeout(refreshTimer);
 	if (alvo && alvo.cid === grupoEstado()?.me) alvo = null;   // #792: passou a ser você
+	papel = null;   // #806: o personagem mudou de papel na troca: volta a editar o que está em uso
 	server = null;
 	draft = null;
 	live = null;

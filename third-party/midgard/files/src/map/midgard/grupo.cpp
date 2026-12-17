@@ -226,7 +226,16 @@ TIMER_FUNC(grupo_quit_timer) {
 	map_session_data* s = map_charid2sd(static_cast<int32>(data));
 	if (s == nullptr || s->fd != 0 || !s->state.active)
 		return 0;
+	// #820: quem tem a conexão grava o grupo sem ele. O grupo_on_quit não grava mais: o sair_do_grupo daqui vem antes do
+	// map_quit, e lá ele já não acha o grupo. Membros tirados voltavam no próximo login. Com o dono saindo (logout), os
+	// outros já saíram do grupo antes deste timer e nada é gravado: o grupo volta, como deve.
+	const uint32 chave = chave_de(*s);
+	map_session_data* dono = chave != 0 ? com_conexao(chave) : nullptr;
 	sair_do_grupo(s->status.char_id);
+	if (dono != nullptr && dono != s) {
+		salvar_grupo(*dono);
+		avisar_widget(dono);
+	}
 	s->state.autotrade = 0;
 	ShowInfo("Midgard grupo: %s (char %u) sai do jogo.\n", s->status.name, s->status.char_id);
 	map_quit(s);
@@ -334,6 +343,7 @@ TIMER_FUNC(grupo_troca_timer) {
 	nxt->state.connect_new = 1;
 	g_trocou.insert(nxt->status.char_id);
 	g_dono[chave_de(*nxt)] = nxt->status.char_id;
+	autocaca_papel(nxt, "jogo");   // #806: quem você assume usa o perfil de jogo (o client pergunta se ele caçava)
 	ShowInfo("Midgard grupo: conexão %d passou de %s (char %u) para %s (char %u).\n", fd, cur->status.name, cur->status.char_id,
 		nxt->status.name, nxt->status.char_id);
 	if (pc_setpos(nxt, nxt->mapindex, nxt->x, nxt->y, CLR_OUTSIGHT) != SETPOS_OK)
@@ -1232,7 +1242,12 @@ bool grupo_loaded(map_session_data& sd) {
 	return true;
 }
 
+/// #806: no 1º mapa de cada login, o personagem que você controla usa o perfil de jogo do Auto Caça.
+std::unordered_set<uint32> g_papel_login;
+
 void grupo_map_loaded(map_session_data& sd) {
+	if (sd.fd > 0 && g_papel_login.insert(sd.status.char_id).second)
+		autocaca_papel(&sd, "jogo");
 	// #788: no 1º mapa depois do login, o grupo guardado volta (3 s depois: o mapa e as janelas primeiro). Só GM enquanto é teste.
 	if (sd.fd > 0 && chave_de(sd) == 0 && pc_get_group_level(&sd) >= GM_LEVEL && g_voltou.insert(sd.status.char_id).second)
 		add_timer(gettick() + 3000, grupo_volta_timer, static_cast<int32>(sd.status.char_id), 0);
@@ -1275,6 +1290,7 @@ void grupo_on_quit(map_session_data& sd) {
 	g_carregando.erase(cid);
 	g_trocou.erase(cid);
 	g_voltou.erase(cid);   // #788: no próximo login o grupo volta de novo
+	g_papel_login.erase(cid);
 	g_kafra_pedida.erase(cid);
 	g_kafra_pronta.erase(cid);
 	const uint32 chave = chave_de(sd);

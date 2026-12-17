@@ -6,7 +6,7 @@
 #BotWindow .bw-grow { flex: 1; }
 
 /* ---- Topo: chave, mapa, perfil ---- */
-#BotWindow .bw-top { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 10px 10px 0; }
+#BotWindow .bw-top { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 10px 10px 0; } /* #806: com o grupo entram Personagem e Perfil */
 #BotWindow .bw-top > * { min-height: 46px; border-radius: 6px; background: var(--ui-card); border: 1px solid var(--ui-line); padding: 6px 12px; }
 #BotWindow .bw-box { display: flex; flex-direction: column; justify-content: center; }
 #BotWindow .bw-box small { color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 3px); }

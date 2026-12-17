@@ -4927,6 +4927,76 @@ std::string prof_action(map_session_data* sd, const std::string& verb, const std
 	return "Acao de perfil desconhecida.";
 }
 
+// ---------------------------------------------------------------- papel no grupo (#806)
+// Dois perfis automaticos por personagem: "jogo" (voce joga com ele) e "membro" (bot do grupo de personagens). A
+// configuracao ativa fica nas chaves de sempre; a do outro papel fica guardada em papel.<p>.<chave>. Trocar de papel guarda
+// a ativa no papel que sai e carrega a do que entra (na 1a vez nao ha o que carregar: os dois comecam iguais).
+std::string papel_path(const std::string& p, const char* key) {
+	std::string k = key;
+	std::replace(k.begin(), k.end(), '.', '_');
+	return "papel." + p + "." + k;
+}
+
+std::string papel_atual(map_session_data* sd) {
+	return cfg_str(sd, "papel.atual") == "membro" ? "membro" : "jogo";
+}
+
+/// Copia a configuracao ativa para o papel `de` e carrega o papel `para` (se ja tiver sido guardado). `rev`: conta como
+/// mudanca de configuracao (troca de papel de verdade); a edicao do outro papel (PapelEditando) nao conta, senao o `set`
+/// da janela sempre via "mudou em outro lugar".
+void papel_copiar(map_session_data* sd, const std::string& de, const std::string& para, bool rev = true) {
+	for (const char* key : PROFILE_KEYS)
+		copy_value(sd, key, papel_path(de, key));
+	copy_value(sd, "cfg.perfil", papel_path(de, "cfg.perfil"));
+	cfg_put_int(sd, "papel." + de + ".ok", 1);
+	if (cfg_int(sd, "papel." + para + ".ok", 0)) {
+		for (const char* key : PROFILE_KEYS)
+			copy_value(sd, papel_path(para, key), key);
+		copy_value(sd, papel_path(para, "cfg.perfil"), "cfg.perfil");
+	}
+	if (rev)
+		cfg_put_int(sd, "cfg.rev", cfg_int(sd, "cfg.rev", 0) + 1);
+}
+
+/// Passa o personagem para o papel `novo` ("jogo" ou "membro"). Recarrega o bot dele se estiver ligado.
+void papel_usar(map_session_data* sd, const std::string& novo) {
+	const std::string atual = papel_atual(sd);
+	if (sd == nullptr || atual == novo)
+		return;
+	papel_copiar(sd, atual, novo);
+	cfg_put_str(sd, "papel.atual", novo);
+	auto it = g_bots.find(sd->status.char_id);
+	if (it != g_bots.end() && it->second.mode != Mode::None)
+		load_cfg(sd, it->second);
+}
+
+/// Janela editando o papel que nao esta ativo (`como <papel>` no @botui): poe a configuracao dele nas chaves de sempre
+/// durante o pedido e devolve tudo no fim. O bot ligado continua com a do papel ativo.
+std::string g_editando;
+struct PapelEditando {
+	map_session_data* sd = nullptr;
+	std::string ativo, outro;
+	PapelEditando(map_session_data* s, const std::string& papel) {
+		const std::string atual = papel_atual(s);
+		if (papel == atual || (papel != "jogo" && papel != "membro"))
+			return;
+		sd = s;
+		ativo = atual;
+		outro = papel;
+		papel_copiar(sd, ativo, outro, false);
+		g_editando = outro;
+	}
+	~PapelEditando() {
+		if (sd == nullptr)
+			return;
+		papel_copiar(sd, outro, ativo, false);
+		g_editando.clear();
+		auto it = g_bots.find(sd->status.char_id);
+		if (it != g_bots.end() && it->second.mode != Mode::None)
+			load_cfg(sd, it->second);
+	}
+};
+
 // ---------------------------------------------------------------- janela (@botui)
 
 /// Codigo do estado para a janela (o texto em portugues fica no cliente).
@@ -5699,7 +5769,8 @@ std::string state_json(map_session_data* sd) {
 		+ ",\"mapa\":\"" + cfgb.prep_map + "\",\"npc\":\"" + cfgb.prep_npc + "\""
 		+ ",\"buffs\":" + (prep_buffs_ok(sd, 0) ? "1" : "0") + "}"
 		+ ",\"fb\":{\"mapa\":\"" + cfgb.fb_map + "\",\"fila\":" + (cfgb.fb_fila ? "1" : "0") + ",\"morte\":" + (cfgb.fb_morte ? "1" : "0") + "}"
-		+ ",\"perfis\":[" + prof_json(sd) + "],\"perfil\":\"" + cfg_str(sd, "cfg.perfil") + "\"";
+		+ ",\"perfis\":[" + prof_json(sd) + "],\"perfil\":\"" + cfg_str(sd, "cfg.perfil") + "\""
+		+ ",\"papel\":\"" + papel_atual(sd) + "\",\"editando\":\"" + (g_editando.empty() ? papel_atual(sd) : g_editando) + "\"";
 	const std::string f6 = ",\"sup\":{\"sk\":[" + sups_text(parse_sups(cfg_str(sd, "sup.sk")), ',', true) + "]}"
 		+ ",\"suplearn\":[" + suplearn + "]"
 		+ ",\"grp\":{\"postura\":" + std::to_string(cfg_int(sd, "grp.postura", 1)) + ",\"seguir\":" + std::to_string(cfg_int(sd, "grp.seguir", 0))
@@ -7306,7 +7377,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 				return 0;
 			}
 			const bool pode = strcmp(verb, "get") == 0 || strcmp(verb, "set") == 0 || strcmp(verb, "sugerir") == 0
-				|| strcmp(verb, "menu") == 0 || strncmp(verb, "perfil-", 7) == 0;
+				|| strcmp(verb, "menu") == 0 || strncmp(verb, "perfil-", 7) == 0 || strcmp(verb, "como") == 0;   // #806: o como confere o verbo
 			if (!pode) {
 				ui_reply(sd, req, "erro|Isso so com o personagem que voce controla. Troque para ele.");
 				return 0;
@@ -7318,6 +7389,33 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 			responder = std::make_unique<ResponderEm>(sd->fd);
 			sd = alvo;
 		}
+	}
+
+	// #806: `como <jogo|membro> <verbo> ...` = a configuração do outro papel do personagem (get, set, sugerir, perfis).
+	std::unique_ptr<PapelEditando> editando;
+	if (strcmp(verb, "como") == 0) {
+		char papel[16] = "";
+		int32 used = 0;
+		if (sscanf(rest, "%15s %23s %n", papel, verb, &used) < 2)
+			return -1;
+		rest += used;
+		const bool pode = strcmp(verb, "get") == 0 || strcmp(verb, "set") == 0 || strcmp(verb, "sugerir") == 0 || strncmp(verb, "perfil-", 7) == 0;
+		if (!pode) {
+			ui_reply(sd, req, "erro|So a configuracao do outro papel pode ser editada.");
+			return 0;
+		}
+		editando = std::make_unique<PapelEditando>(sd, papel);
+	} else if (strcmp(verb, "papel") == 0) {
+		// #806: troca o papel ativo (a pergunta ao assumir um membro que caçava: "Continuar como membro").
+		char papel[16] = "";
+		sscanf(rest, "%15s", papel);
+		if (strcmp(papel, "jogo") != 0 && strcmp(papel, "membro") != 0) {
+			ui_reply(sd, req, "erro|Papel desconhecido.");
+			return 0;
+		}
+		papel_usar(sd, papel);
+		ui_reply(sd, req, "ok|" + state_json(sd));
+		return 0;
 	}
 
 	// Resumo da Caça (#661): ligar pela janela, pelas Caçadas (caçada, fila, MVP) é você ligando.
@@ -7582,6 +7680,7 @@ bool autocaca_grupo_cacar(map_session_data* sd, bool seguir) {
 	struct map_data* md = map_getmapdata(sd->m);
 	if (g == nullptr || md == nullptr || md->getMapFlag(MF_TOWN))
 		return false;
+	autocaca::papel_usar(sd, "membro");   // #806: bot do grupo caça com o perfil de membro
 	autocaca::Bot& b = autocaca::start(sd, autocaca::Mode::Hunt);
 	b.grupo_seguir = seguir;
 	b.grupo = true;
@@ -7589,6 +7688,11 @@ bool autocaca_grupo_cacar(map_session_data* sd, bool seguir) {
 	autocaca::explore_init(b, *g);
 	autocaca::push_status(sd);
 	return true;
+}
+
+void autocaca_papel(map_session_data* sd, const char* papel) {
+	if (sd != nullptr && papel != nullptr)
+		autocaca::papel_usar(sd, papel);
 }
 
 void autocaca_grupo_parar(map_session_data* sd) {

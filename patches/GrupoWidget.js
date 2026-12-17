@@ -18,6 +18,7 @@ import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import css from './GrupoWidget.css?raw';
 
 const POLL = 3000;
@@ -141,11 +142,94 @@ export async function acao(line, okMsg) {
 /** Troca (#791): com o voo de câmera, sobe primeiro e pede a troca lá em cima (o mapa recarrega escondido). */
 export async function trocar(cid, nome) {
 	if (!ask || busy || globalThis.__grupoVoo?.ativo?.()) return;
+	// #806: ele caçava como membro? Depois da troca o bot dele parou: pergunta (ou faz o que ficou escolhido) se continua.
+	const cacava = !!state?.g?.find(m => m[0] === cid)?.[13];
 	busy = true;
 	try { await globalThis.__grupoVoo?.antes?.(); } catch { /* sem voo: troca direto */ }
 	busy = false;
-	await acao(`trocar ${cid}`, `Trocando para ${nome}...`);
+	cancelarAssumir();   // #806: uma troca nova cancela a pergunta da anterior (o bot seria ligado no personagem errado)
+	const r = await acao(`trocar ${cid}`, `Trocando para ${nome}...`);
+	if (!r.ok || !cacava) return;
+	const como = assumirDe(cid);
+	if (como === 'parar') return;
+	const pronto = e => {
+		if (Number(e.detail?.gid) !== Number(cid)) return;
+		removeEventListener('ro-personagem-pronto', pronto);
+		clearTimeout(assumindo.desiste);
+		assumindo.depois = setTimeout(() => (como === 'perguntar' ? perguntarAssumir(cid, nome) : continuarCacando(cid, nome, como)), 600);
+	};
+	assumindo = { pronto, desiste: setTimeout(() => removeEventListener('ro-personagem-pronto', pronto), 20000), depois: 0, cartao: null };
+	addEventListener('ro-personagem-pronto', pronto);
 }
+
+// ---------------------------------------------------------------- #806: assumir um membro que estava caçando
+/** O que fazer ao assumir, por personagem: 'perguntar' (cartão no alto, 8 s), 'jogo', 'membro' ou 'parar'. */
+export const ASSUMIR = [
+	['perguntar', 'Perguntar', 'Um cartão no alto da tela pergunta; sem resposta em 8 s, continua com o seu perfil (Jogando)'],
+	['jogo', 'Meu perfil', 'Continua caçando com o perfil Jogando'],
+	['membro', 'Como membro', 'Continua caçando com o perfil Como membro'],
+	['parar', 'Parar', 'O bot dele para, como antes'],
+];
+export function assumirDe(cid) { return prefs.assumir?.[cid] || 'perguntar'; }
+export function assumirPara(cid, valor) {
+	prefs.assumir = { ...(prefs.assumir || {}), [cid]: valor };
+	prefs.save?.();
+}
+/** A pergunta da troca em andamento: { pronto, desiste, depois, cartao: { feito, no } }. */
+let assumindo = null;
+function cancelarAssumir() {
+	if (!assumindo) return;
+	removeEventListener('ro-personagem-pronto', assumindo.pronto);
+	clearTimeout(assumindo.desiste);
+	clearTimeout(assumindo.depois);
+	const c = assumindo.cartao;
+	if (c && !c.feito) {
+		c.feito = true;
+		clearTimeout(c.relogio);
+		c.no.closest('.nc-t')?.click();   // fecha o cartão pela própria central (o clique encerra o aviso)
+	}
+	assumindo = null;
+}
+async function continuarCacando(cid, nome, como) {
+	if (como === 'parar' || !ask) return;
+	// uma troca nova antes disso cancela tudo (cancelarAssumir): aqui ainda é ele quem você controla
+	let r = '';
+	try {
+		if (como === 'membro') await ask('botui', 'papel membro', 8000);
+		r = await ask('botui', 'on', 8000);
+	} catch { r = 'erro|O servidor não respondeu.'; }
+	const ok = r.startsWith('ok');
+	const texto = ok ? `${nome} continua caçando ${como === 'membro' ? 'com o perfil Como membro' : 'com o seu perfil'}.`
+		: `O Auto Caça de ${nome} não ligou: ${r.split('|')[1] || 'ligue pela janela do Auto Caça'}.`;
+	try { NotifyCenter.aviso({ icon: ok ? '⚔' : '⚠', title: ok ? 'Auto Caça' : 'Auto Caça não ligou', text: texto }); } catch { aviso(texto, ok ? 'ok' : 'bad'); }
+}
+let estiloAssumir = false;
+function perguntarAssumir(cid, nome) {
+	if (!estiloAssumir) {
+		estiloAssumir = true;
+		NotifyCenter.addStyle(`.gw-ask{display:flex;flex-direction:column;gap:6px}.gw-ask small{color:var(--ui-tx-2)}
+.gw-ask-b{display:flex;gap:6px;flex-wrap:wrap}.gw-ask-b button{font:inherit;padding:3px 10px;border-radius:var(--ui-r-sm);cursor:pointer;
+background:var(--ui-btn-bg);color:var(--ui-tx);border:1px solid var(--ui-line-2)}.gw-ask-b button.pri{background:var(--ui-ac);color:var(--ui-on-ac);border-color:var(--ui-ac)}
+.gw-ask-b button:hover{filter:brightness(1.12)}`);
+	}
+	const cartao = { feito: false, no: null, relogio: 0 };
+	const body = document.createElement('div');
+	cartao.no = body;
+	if (assumindo) assumindo.cartao = cartao;
+	body.className = 'gw-ask';
+	body.innerHTML = `<b>${esc(nome)} estava caçando como membro</b><small>Sem resposta em 8 s: continua com o seu perfil.</small>
+		<span class="gw-ask-b"><button class="pri" data-c="jogo">Usar meu perfil</button><button data-c="membro">Continuar como membro</button><button data-c="parar">Parar</button></span>`;
+	body.addEventListener('click', e => {
+		const c = e.target.closest('[data-c]')?.dataset.c;
+		if (!c || cartao.feito) return;
+		cartao.feito = true;
+		clearTimeout(cartao.relogio);
+		continuarCacando(cid, nome, c);
+	});
+	NotifyCenter.aviso({ icon: '⚔', body, secs: 8 });
+	cartao.relogio = setTimeout(() => { if (!cartao.feito) { cartao.feito = true; continuarCacando(cid, nome, 'jogo'); } }, 8200);
+}
+
 
 function syncTimer() {
 	clearInterval(timer);
@@ -174,7 +258,10 @@ function menu(e, cid) {
 		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
 		!mine && { label: 'Configurar no Auto Caça…', icon: '⚙', action: () => UIManager.getComponent('BotWindow')?.openFor?.(cid, name) },
 		!mine && '-',
-		!mine && { label: 'Tirar do grupo', danger: true, action: () => acao(`soltar ${cid}`) },
+		!mine && { label: 'Tirar do grupo', danger: true, action: () => {
+			janela()?.marcarSaindo?.(cid);   // #819: a janela do Grupo mostra ele em "Na conta" e pede a lista de novo
+			return acao(`soltar ${cid}`).then(x => { if (!x.ok) janela()?.desmarcarSaindo?.(cid); return x; });
+		} },
 	]);
 }
 
