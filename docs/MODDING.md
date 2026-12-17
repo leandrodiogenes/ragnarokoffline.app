@@ -2743,13 +2743,19 @@ const level = await api.server.request('mymod', 'Poring');   // "1"
 ```
 
 A long answer can be split: `@@reply <n> 1/3 …`, `2/3 …`, `3/3 …`, and the
-parts are joined in order. **The request itself cannot be split:** it travels as
-a chat line, and rAthena silently drops any chat message longer than 254 bytes
-after "Name : " (`CHAT_SIZE_MAX`; non-ASCII letters take 2 bytes). The script
-never runs, the request just times out, and the only trace is
-`sent a message too long` in the map-server log. Never put a list of variable
-length in a request. Send it as a native packet or in batches whose byte length
-you check. A request that gets no answer rejects after its
+parts are joined in order. **On this server the request and the answer travel by
+our own packets** (the packet bridge, `ro-source/UI-PADROES.md` → "Falar com o
+servidor"): the request goes whole, up to ~32 KB, and the reply lines come back
+joined in one packet. rAthena still stops reading `.@atcmd_parameters$` at a word
+of 127 letters, so a script that takes a long request reads all of it with
+`uibody(<n>)` (the text after the id; "" when the request came by chat). Do not
+split a list into batches. **Only when the request falls back to chat** (an old
+client or server, or the command switched off in the bridge) does the old limit
+apply: rAthena silently drops any chat message longer than 254 bytes after
+"Name : " (`CHAT_SIZE_MAX`; non-ASCII letters take 2 bytes), the request just
+times out, and the only trace is `sent a message too long` in the map-server log.
+A client that must work in that case asks `globalThis.__ponte?.limit?.(command)`
+before each request. A request that gets no answer rejects after its
 timeout (5 seconds by default). Only the server can send these lines, because
 anything a player says arrives with their name in front of it.
 

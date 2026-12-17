@@ -87,11 +87,17 @@ function el(tag, className, text) {
 	return node;
 }
 
+/**
+ * Rodapé da janela e, para resultado de ação (`ok`, `error`, `warn`), também um aviso no alto da janela (`UiTheme.winToast`):
+ * o rodapé sozinho passava despercebido (#781). Sem tipo ("Carregando…", "N itens à venda") fica só no rodapé.
+ */
 function message(text, kind) {
 	const s = $('.mw-status');
-	if (!s) return;
-	s.textContent = text || '';
-	s.className = `mw-status ${kind || ''}`;
+	if (s) {
+		s.textContent = text || '';
+		s.className = `mw-status ${kind || ''}`;
+	}
+	if (text && ['ok', 'error', 'warn'].includes(kind)) UiTheme.winToast(MercadoWindow, text, kind);   // UI-PADROES: "Aviso de resultado na janela"
 }
 
 function baseName(id) {
@@ -2262,12 +2268,17 @@ async function refreshAdmin() {
 async function adminCall(line) {
 	if (busy) return;
 	busy = true;
+	message('Trabalhando…');
+	let ok = false;
 	try {
 		const r = (await request(line)).split('|');
-		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
+		ok = r[0] === 'ok';
+		message(r.slice(1).join('|'), ok ? 'ok' : 'error');   // aviso no alto da janela (#781)
 	} catch (e) { message(e.message, 'error'); }
 	busy = false;
 	refreshAdmin();
+	// preços, ofertas, saldo e lojas mudaram: a janela já mostra o mercado novo (antes só ao trocar de aba)
+	if (ok) refreshLista(true);
 }
 function initAdmin() {
 	$('.mw-adm-refresh').addEventListener('click', refreshAdmin);
@@ -2524,8 +2535,8 @@ MercadoWindow.init = function () {
 	marcaOrdem();
 	$('.mw-onlyref').addEventListener('change', () => { page = 0; drawRows(); });
 	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
-	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.'); });
-	$('.mw-zdepall').addEventListener('click', () => { if (meus.zeny > 0) manage(`zdep ${meus.zeny}`); else message('Você não tem Zeny na mochila.'); });
+	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.', 'warn'); });
+	$('.mw-zdepall').addEventListener('click', () => { if (meus.zeny > 0) manage(`zdep ${meus.zeny}`); else message('Você não tem Zeny na mochila.', 'warn'); });
 	initResize();
 	initAdmin();
 	initAdminItems();
@@ -2554,12 +2565,12 @@ MercadoWindow.init = function () {
 	$('.mw-pick-vis').addEventListener('click', () => { const vis = new Set(pickView); pickAll(s => vis.has(s.key)); });
 	$('.mw-pick-same').addEventListener('click', () => {
 		const sigs = new Set(picks.values());
-		if (!sigs.size) { message('Marque um item primeiro.'); return; }
+		if (!sigs.size) { message('Marque um item primeiro.', 'warn'); return; }
 		pickAll(s => sigs.has(sigOf(s.item)));
 	});
 	$('.mw-pick-id').addEventListener('click', () => {
 		const ids = new Set(pickedItems().map(s => s.item.ITID));
-		if (!ids.size) { message('Marque um item primeiro.'); return; }
+		if (!ids.size) { message('Marque um item primeiro.', 'warn'); return; }
 		pickAll(s => ids.has(s.item.ITID));
 	});
 	$('.mw-pick-none').addEventListener('click', () => { if (loteRun) return; clearPicks(); afterPickChange(); });

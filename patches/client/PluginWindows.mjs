@@ -6,8 +6,13 @@
 // the game's never touch. Its position is remembered, and typing in it does
 // not walk the character.
 //
-// A server request is an @command the mod's own NPC script answers (bindatcmd)
-// by sending lines back with dispbottom:
+// A server request is an @command the mod's own NPC script (bindatcmd) or a
+// C++ module (ui_reply) answers. Since épico 53 it travels by our own packets
+// (the "packet bridge" below): the request whole, up to ~32 KB, and the answer
+// whole. The chat form described here is what the server still writes, and
+// the fallback when the bridge is off. Guide for new windows:
+// ro-source/UI-PADROES.md -> "Falar com o servidor". Server scripts answer
+// with dispbottom lines:
 //
 //     @@reply <id> <part>/<parts> <text>
 //

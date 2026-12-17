@@ -20,6 +20,7 @@ import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import html from './ReciclagemWindow.html?raw';
 import css from './ReciclagemWindow.css?raw';
 
@@ -569,7 +570,7 @@ function draw() {
 	body.classList.toggle('rc-cards', cards());
 	if (autoTab) {
 		body.replaceChildren(...drawAuto());
-		$('.rc-safe').disabled = true;
+		$('.rc-safe').disabled = $('.rc-all').disabled = true;
 	} else {
 		const rows = visible(), grid = holder();
 		if (!data) grid.append(el('div', 'rc-empty', emptyText()));
@@ -578,24 +579,31 @@ function draw() {
 			empty: ({ total }) => total ? 'Nenhum item passa nos filtros avançados.' : emptyText(),
 		});
 		body.replaceChildren(grid);
-		$('.rc-safe').disabled = tab === 'locked' || !rows.some(shown);
+		$('.rc-safe').disabled = $('.rc-all').disabled = tab === 'locked' || !rows.some(shown);
 	}
 	body.scrollTop = top;
 	drawTotal();
 }
 
-/** Marca o que está visível e não pede atenção, até o limite do lote. */
-function pickSafe() {
-	let room = data.max - sum().units, left = 0;
+/**
+ * Marca o que está visível, até o limite do lote. `qtyOf(row)`: unidades que a linha deve ter marcadas
+ * (Marcar sem aviso: só as seguras; Marcar tudo: todas). Retorno pelo aviso na janela (#781).
+ */
+function pickVisible(qtyOf) {
+	let room = data.max - sum().units, left = 0, added = 0;
 	for (const row of visible().filter(shown)) {
-		const want = safeQty(row) - (picks.get(row.index) || 0);
+		const want = qtyOf(row) - (picks.get(row.index) || 0);
 		if (want <= 0) continue;
 		const n = Math.min(want, room);
 		left += want - n;
-		if (n > 0) { picks.set(row.index, (picks.get(row.index) || 0) + n); room -= n; }
+		if (n > 0) { picks.set(row.index, (picks.get(row.index) || 0) + n); room -= n; added += n; }
 	}
-	setMessage(left ? `Limite de ${fmt(data.max)} por vez: ${plural(left, 'ficou', 'ficaram')} de fora.` : '');
+	setMessage('');
 	draw();
+	const total = sum().units;
+	if (left) UiTheme.winToast(win, `${added ? `${plural(added, 'item marcado', 'itens marcados')}. ` : ''}Limite de ${fmt(data.max)} por vez: ${plural(left, 'ficou', 'ficaram')} de fora.`, 'warn');
+	else if (added) UiTheme.winToast(win, `${plural(added, 'item marcado', 'itens marcados')} (${fmt(total)} no total).`, 'ok');
+	else UiTheme.winToast(win, 'Nada novo para marcar nesta aba.', 'warn');
 }
 async function confirm() {
 	while (loading) await loading;   // a lista nova troca o token do lote
@@ -744,7 +752,8 @@ win.init = function () {
 	ItemGrid.controls('rc', $('.rc-grid'));
 	$('.rc-sort').addEventListener('change', event => { prefs.sort = event.target.value; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
 	$('.rc-plain').addEventListener('change', event => { prefs.plain = event.target.checked; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
-	$('.rc-safe').addEventListener('click', () => { if (data && !busy) pickSafe(); });
+	$('.rc-safe').addEventListener('click', () => { if (data && !busy) pickVisible(safeQty); });
+	$('.rc-all').addEventListener('click', () => { if (data && !busy) pickVisible(row => row.count); });
 	$('.rc-clear').addEventListener('click', () => { if (!busy) { picks.clear(); draw(); } });
 	$('.rc-go').addEventListener('click', () => { if (data && !busy) confirm(); });
 	$('.rc-batch').addEventListener('click', event => {

@@ -583,9 +583,14 @@ S_AdminAcao:
 	}
 	if (.@a$ == "ff") {
 		.@h = max(1, min(168, getarg(1)));
+		// #779: a economia (preços, anúncios, ordens) anda no motor C++, pelo relógio dele; o m.clock só gira a rua
+		.@r$ = mercado_api("avanca", .@h);
+		explode(.@rr$, .@r$, "|");
+		if (.@rr$[0] != "ok") return "err|" + .@rr$[1];
 		modstore_set "m.clock", gettimetick(2) - .@h * 3600;
 		callsub S_Tick;
-		return "ok|O mercado avançou " + .@h + " h.";
+		callsub S_Avisos;   // vendas e ordens que encheram no salto chegam agora
+		return "ok|O mercado avançou " + .@h + " h (o relógio do mercado está " + .@rr$[1] + " h à frente do real).";
 	}
 	if (.@a$ == "girar") {
 		// todas as lojas trocam agora (fecham e reabrem com estoque/tema novos)

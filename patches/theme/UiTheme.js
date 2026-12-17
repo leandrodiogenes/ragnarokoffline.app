@@ -17,6 +17,7 @@
 import TOKENS from './UiTokens.css?raw';
 import KIT from './UiKit.css?raw';
 import Preferences from 'Core/Preferences.js';
+import { winToast, clearWinToasts } from './UiToast.js';   // aviso de resultado na janela (#781); as prévias importam direto
 import { attach as classicAttach, watchClient as classicWatchClient } from './ClassicSkin.js';
 
 export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', accent: 'theme', classic: 'theme' };
@@ -160,6 +161,10 @@ const UiTheme = {
 	DEFAULTS,
 	/** Máscara de milhar num campo de número: UiTheme.numMask(input, { max, min }). */
 	numMask,
+	/** Aviso de resultado na janela: UiTheme.winToast(MinhaJanela, 'Salvo.', 'ok' | 'bad' | 'warn'). Guia: UI-PADROES.md. */
+	winToast,
+	/** Tira os avisos que ainda estão na janela. */
+	clearWinToasts,
 	OPTIONS,
 	prefs,
 	/** Opções salvas mais o tema já resolvido ('auto' vira 'dark'/'light'). */

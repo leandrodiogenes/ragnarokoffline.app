@@ -37,7 +37,11 @@ constexpr t_tick FLUSH_MS = 30 * 1000;     // #754: grava aos poucos (antes: tud
 constexpr size_t FLUSH_LOTE = 150;         // livros por vez (~1 a 4 MB de SQL); o resto fica para os próximos
 constexpr size_t VARRE_POR_TICK = 120;   // ~3.400 itens em ~30 min
 
-double agora() { return mercado::horas(static_cast<int64_t>(std::time(nullptr))); }
+/// Hora do mercado = hora real + as horas que o Admin adiantou ("Avançar horas", #779), gravadas na config do Midgard
+/// (`mercado.relogio_h`, sem schema). Antes do motor em C++ o botão andava a economia pelo relógio do NPC.
+double agora() {
+	return mercado::horas(static_cast<int64_t>(std::time(nullptr))) + static_cast<double>(config_int("mercado", "relogio_h", 0));
+}
 
 bool run(const std::string& sql) {
 	if (SQL_ERROR != Sql_QueryStr(mmysql_handle, sql.c_str())) return true;
@@ -330,6 +334,20 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 		return "err|Ajuste desconhecido: " + arg(a, 0);
 	}
 	if (op == "nivel") return std::to_string(g->nivel);   // DEC-35: só lê (migração dos números "por nível" no NPC)
+	if (op == "avanca") {
+		// #779: "Avançar horas" do Admin. Adianta o relógio do mercado de vez e anda todos os livros até a hora nova
+		// (sorteio fixo por item e dia: pular N horas dá o mesmo estado que andar hora a hora).
+		const int32 n = std::clamp(iarg(a, 0), 1, 168);
+		const int64 novo = config_int("mercado", "relogio_h", 0) + n;
+		if (!set_config_int("mercado", "relogio_h", novo, "admin"))
+			return "err|Não consegui gravar o relógio do mercado.";
+		const t_tick t0 = gettick();
+		const double ate = agora();
+		for (auto& [id, l] : g->livros) l.avanca(*g, ate);
+		ShowStatus("Mercado: relógio adiantado %d h (agora %lld h à frente do real); %u livros andaram em %d ms.\n", n,
+			static_cast<long long>(novo), static_cast<uint32>(g->livros.size()), static_cast<int32>(DIFF_TICK(gettick(), t0)));
+		return "ok|" + std::to_string(novo);
+	}
 	if (op == "lojas") {
 		g_vend = ints(arg(a, 0)); g_comp = ints(arg(a, 1));
 		std::sort(g_vend.begin(), g_vend.end()); std::sort(g_comp.begin(), g_comp.end());
