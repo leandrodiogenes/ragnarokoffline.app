@@ -64,6 +64,7 @@ std::unordered_map<uint32, std::vector<uint32>> g_ligadas;
 bool g_principal_lido = false;
 
 void ler_contas() {
+	const size_t antes = g_principal_lido ? g_principal.size() : SIZE_MAX;
 	g_principal.clear();
 	g_ligadas.clear();
 	// Lida no init do Midgard, logo depois de migrar o schema (antes dos módulos): ninguém precisa ler no meio de outra
@@ -85,7 +86,8 @@ void ler_contas() {
 		}
 	}
 	Sql_FreeResult(mmysql_handle);
-	ShowInfo("Midgard grupo: %zu conta(s) ligada(s).\n", g_principal.size());
+	if (g_principal.size() != antes)   // relida a cada janela aberta: só fala quando muda
+		ShowInfo("Midgard grupo: %zu conta(s) ligada(s).\n", g_principal.size());
 }
 
 /// Personagens online da mesma conta principal (a própria principal e as contas ligadas a ela), menos `fora`.
@@ -340,6 +342,7 @@ TIMER_FUNC(grupo_troca_timer) {
 }
 
 std::string carregar(map_session_data& sd, const std::string& alvo) {
+	ler_contas();   // Ligar à conta de novo cria outra conta interna (a de antes foi apagada no Desligar): o cache ficaria velho
 	if (g_carregando.size() > 4)
 		return "espere os que estão carregando.";
 	const uint32 chave = chave_de(sd);
@@ -460,6 +463,91 @@ int32 acao_chamar(map_session_data& sd, uint32 so = 0) {
 				n += colocar(*s, sd) ? 1 : 0;
 			}
 	return n;
+}
+
+/// #811: "Ligar à conta". Só anota o pedido em #MG_GRUPO_LIGAR$ (na conta principal): quem faz é o char-server na próxima
+/// lista da seleção (grupo_contas::ligar_pendentes), com o personagem fora do mapa. O client volta à seleção logo depois.
+std::string acao_ligar(map_session_data& sd, uint32 cid) {
+	const uint32 p = conta_de(sd);
+	if (cid == 0 || map_charid2sd(static_cast<int32>(cid)) != nullptr)
+		return "Esse personagem está no jogo: só dá para ligar quem está fora.";
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `name`, `online`, `delete_date` FROM `char` WHERE `char_id` = %u AND `account_id` = %u", cid, p)) {
+		Sql_ShowDebug(mmysql_handle);
+		return "Erro ao ler o personagem.";
+	}
+	std::string nome;
+	bool ok = false;
+	if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[3] = {};
+		for (int32 i = 0; i < 3; ++i)
+			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+		nome = d[0] != nullptr ? d[0] : "";
+		ok = d[1] != nullptr && d[1][0] == '0' && d[2] != nullptr && d[2][0] == '0';
+	}
+	Sql_FreeResult(mmysql_handle);
+	if (nome.empty())
+		return "Esse personagem não está na sua conta principal.";
+	if (!ok)
+		return nome + " está no jogo ou marcado para apagar.";
+	if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT 1 FROM `midgard_grupo_conta` WHERE `char_id` = %u", cid) && Sql_NumRows(mmysql_handle) > 0) {
+		Sql_FreeResult(mmysql_handle);
+		return nome + " já tem conta ligada.";
+	}
+	Sql_FreeResult(mmysql_handle);
+	const char* atual = pc_readaccountregstr(&sd, add_str("#MG_GRUPO_LIGAR$"));
+	std::string lista = atual != nullptr ? atual : "";
+	const std::string c = std::to_string(cid);
+	if (("," + lista + ",").find("," + c + ",") == std::string::npos)
+		lista += (lista.empty() ? "" : ",") + c;
+	pc_setaccountregstr(&sd, add_str("#MG_GRUPO_LIGAR$"), lista.c_str());
+	return "";
+}
+
+/// Saída de emergência (pedido do usuário, 2026-12-17): "Desligar da conta" devolve um personagem de conta ligada à conta
+/// principal, para jogar com ele do jeito normal (seleção de personagem). Anota em #MG_GRUPO_DESLIGAR$; quem faz é o
+/// char-server na próxima lista da seleção (grupo_contas::desligar_pendentes). Tira o personagem do grupo salvo (#MG_GRUPO$).
+/// `alvo` = nome ou char_id. Devolve "" e o nome em `nome`, ou o motivo.
+std::string acao_desligar(map_session_data& sd, const std::string& alvo, std::string& nome) {
+	const uint32 p = conta_de(sd);
+	const bool numero = !alvo.empty() && alvo.find_first_not_of("0123456789") == std::string::npos;
+	char esc[NAME_LENGTH * 2 + 1];
+	Sql_EscapeStringLen(mmysql_handle, esc, alvo.c_str(), std::min(alvo.size(), size_t(NAME_LENGTH)));
+	const std::string onde = numero ? "c.`char_id` = " + std::to_string(std::strtoul(alvo.c_str(), nullptr, 10)) : "c.`name` = '" + std::string(esc) + "'";
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT c.`char_id`, c.`name`, c.`online` FROM `char` c JOIN `midgard_grupo_conta` g "
+			"ON g.`account_id` = c.`account_id` AND g.`char_id` = c.`char_id` WHERE g.`principal_id` = %u AND %s LIMIT 1", p, onde.c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		return "Erro ao ler o personagem.";
+	}
+	uint32 cid = 0;
+	bool online = false;
+	if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* d[3] = {};
+		for (int32 i = 0; i < 3; ++i)
+			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+		cid = d[0] != nullptr ? std::strtoul(d[0], nullptr, 10) : 0;
+		nome = d[1] != nullptr ? d[1] : "";
+		online = d[2] != nullptr && d[2][0] != '0';
+	}
+	Sql_FreeResult(mmysql_handle);
+	if (cid == 0)
+		return "Não achei esse personagem nas contas ligadas da sua conta principal.";
+	if (online || map_charid2sd(static_cast<int32>(cid)) != nullptr)
+		return nome + " está no jogo: tire do grupo primeiro (ele sai do mundo) e tente de novo.";
+	const std::string c = std::to_string(cid);
+	const char* atual = pc_readaccountregstr(&sd, add_str("#MG_GRUPO_DESLIGAR$"));
+	std::string lista = atual != nullptr ? atual : "";
+	if (("," + lista + ",").find("," + c + ",") == std::string::npos)
+		lista += (lista.empty() ? "" : ",") + c;
+	pc_setaccountregstr(&sd, add_str("#MG_GRUPO_DESLIGAR$"), lista.c_str());
+	// Fora do grupo salvo: no próximo login ele não é chamado (estaria na mesma conta de quem entra).
+	const char* salvo = pc_readaccountregstr(&sd, add_str("#MG_GRUPO$"));
+	std::string novo;
+	std::istringstream in(salvo != nullptr ? salvo : "");
+	for (std::string tok; std::getline(in, tok, ',');)
+		if (!tok.empty() && tok != c)
+			novo += (novo.empty() ? "" : ",") + tok;
+	pc_setaccountregstr(&sd, add_str("#MG_GRUPO$"), novo.c_str());
+	return "";
 }
 
 /// #810: quem você controla vai até um membro (mapa e posição dele). Os outros vêm junto pelo tique (troca de mapa).
@@ -612,8 +700,11 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 		g += std::string(g.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(s->status.name) + "\"," + std::to_string(s->status.class_) + ","
 			+ std::to_string(s->status.base_level) + "," + std::to_string(s->status.job_level) + "," + std::to_string(st.hp) + "," + std::to_string(st.max_hp)
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
-			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(modo_de(*s)) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + "]";
+			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(modo_de(*s)) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
+			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "]";   // #813: líder = mora na conta principal
 	}
+	if (conta)
+		ler_contas();   // lista completa (janela aberta): relê as contas ligadas; Ligar/Desligar mudam elas na seleção, no char-server
 	const std::string contas = contas_sql(conta_de(sd));
 	if (!conta) {
 		// barra do grupo (#792): a cada poucos segundos, sem ir ao banco
@@ -814,6 +905,7 @@ TIMER_FUNC(grupo_volta_timer) {
 	map_session_data* sd = map_charid2sd(id);
 	if (sd == nullptr || sd->fd <= 0 || !sd->state.active || sd->prev == nullptr || !sd->vars_ok || chave_de(*sd) != 0)
 		return 0;
+	ler_contas();   // #811: o char-server pode ter ligado uma conta nova na seleção (Ligar à conta); fora de outra consulta
 	if (pc_readaccountreg(sd, add_str("#MG_GRUPO_SEMVOLTA")))
 		return 0;   // #792: "Voltar com o grupo ao entrar no jogo" desligado na janela do Grupo
 	const char* salvo = pc_readaccountregstr(sd, add_str("#MG_GRUPO$"));
@@ -997,6 +1089,13 @@ int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message) {
 		say(fd, n == 0 ? "ninguém para soltar (só sai quem está sem client)." : std::to_string(n) + " membro(s) saindo do jogo (salva antes).");
 		return n == 0 ? -1 : 0;
 	}
+	if (verbo == "desligar" && !alvo.empty()) {
+		// Saída de emergência pelo chat (sem a janela): @grupo desligar <nome>, depois Esc -> Seleção de personagem.
+		std::string nome;
+		const std::string why = acao_desligar(*sd, alvo, nome);
+		say(fd, why.empty() ? nome + " volta para a conta principal na próxima seleção de personagem: use Esc -> Seleção de personagem." : why);
+		return 0;
+	}
 	if (verbo == "lista" || verbo.empty()) {
 		say(fd, lista(*sd));
 		return 0;
@@ -1062,6 +1161,13 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 	} else if (verbo == "chamar") {
 		const uint32 so = alvo.empty() ? 0 : std::strtoul(alvo.c_str(), nullptr, 10);
 		out = "ok|" + std::to_string(acao_chamar(*sd, so)) + " ao seu lado.";
+	} else if (verbo == "desligar" && !alvo.empty()) {
+		std::string nome;
+		const std::string why = acao_desligar(*sd, alvo, nome);
+		out = why.empty() ? "ok|Desligando " + nome + ": você volta à seleção e entra de novo em alguns segundos." : "err|" + why;
+	} else if (verbo == "ligar" && !alvo.empty()) {
+		const std::string why = acao_ligar(*sd, std::strtoul(alvo.c_str(), nullptr, 10));
+		out = why.empty() ? "ok|Ligando: você volta à seleção e entra de novo em alguns segundos." : "err|" + why;
 	} else if (verbo == "ir" && !alvo.empty()) {
 		const uint32 cid = std::strtoul(alvo.c_str(), nullptr, 10);
 		const std::string why = acao_ir(*sd, cid);

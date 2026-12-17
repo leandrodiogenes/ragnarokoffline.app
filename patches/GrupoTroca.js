@@ -424,8 +424,40 @@ function avisarJanelas() {
 	}
 }
 
+/**
+ * #813: controlando um membro (conta interna), voltar à seleção de personagem levava o client ao char-server com a conta do
+ * membro, onde não há seleção. Antes de pedir a seleção, troca para o líder (o personagem da conta principal, `m[15]` no
+ * estado do grupo) e só então segue. O MapEngine liga o Escape.onCharSelectionRequest a cada login: o envoltório é refeito
+ * no mapa pronto, uma vez por função.
+ */
+function envolverSelecao() {
+	const esc = UIManager.getComponent('Escape');
+	const orig = esc?.onCharSelectionRequest;
+	if (typeof orig !== 'function' || orig.__grupo) return;
+	const envolta = function (...args) {
+		const st = UIManager.getComponent('GrupoWidget')?.estado?.();
+		const lider = st?.g?.find(m => m[15] === 1);
+		if (!lider || lider[0] === st.me || lider[11]) return orig.apply(this, args);
+		const widget = UIManager.getComponent('GrupoWidget');
+		let feito = false;
+		const seguir = () => {
+			if (feito) return;
+			feito = true;
+			removeEventListener('ro-personagem-pronto', aoChegar);
+			setTimeout(() => orig.apply(this, args), 400);
+		};
+		const aoChegar = () => seguir();
+		addEventListener('ro-personagem-pronto', aoChegar);
+		setTimeout(seguir, 15000);   // a troca não veio: segue assim mesmo
+		widget?.trocarPara?.(lider[0], lider[1]);
+	};
+	envolta.__grupo = true;
+	esc.onCharSelectionRequest = envolta;
+}
+
 comp.onMapReady = () => {
 	globalThis.__grupoTroca = null;
+	envolverSelecao();
 	euAntes = { aid: Number(Session.AID) || 0, gid: Number(Session.GID) || 0, name: String(Session.Character?.name || '') };
 	vooDesce();
 	if (pendingDir) setTimeout(avisarJanelas, 300);

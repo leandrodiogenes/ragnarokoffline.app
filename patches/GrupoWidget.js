@@ -223,6 +223,9 @@ widget.serverEvent = function (text) {
 widget.trocou = gid => { if (state?.g?.some(m => m[0] === gid)) { state = { ...state, me: gid }; last = ''; draw(); avisarOuvintes(); } };
 /** Troca de personagem do grupo (#801): pede o estado na hora. */
 widget.onTrocaPersonagem = () => { readyAt = 0; pedir(); };
+/** #813: o GrupoTroca lê o estado (quem é o líder) e pede a troca antes da seleção de personagem. */
+widget.estado = () => state;
+widget.trocarPara = (cid, nome) => trocar(cid, nome);
 widget.setTransport = fn => { ask = fn; };
 /** Mostrar/esconder a barra (opção da janela do Grupo). */
 widget.mostrarBarra = on => { prefs.bar = !!on; save(); draw(); syncTimer(); };

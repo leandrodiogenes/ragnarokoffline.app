@@ -25,7 +25,7 @@ const POLL = 3000;
 const ATR = ['STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK'], TRAIT = ['POW', 'STA', 'WIS', 'SPL', 'CON', 'CRT'];
 const skillNome = id => DB.getSkillName?.(id) || SkillInfo[id]?.SkillName || `Skill #${id}`;
 
-let keepOpen = false, sel = 0, aba = 'p', ficha = null, fichaDe = 0, timer = null, arrastando = 0;
+let keepOpen = false, sel = 0, escolhido = 0, rolar = false, aba = 'p', ficha = null, fichaDe = 0, timer = null, arrastando = 0;
 
 const win = new GUIComponent('GrupoWindow', css);
 win.render = () => `<div id="GrupoWindow" class="ui-win">
@@ -123,13 +123,50 @@ const nomeMapa = map => { try { return DB.getMapName?.(`${map}.rsw`, '') || map;
 
 // ---------------------------------------------------------------- esquerda
 /** Todos os personagens da conta: os do grupo (na ordem) e os de fora. */
+/**
+ * Mudança na hora (pedido do usuário): tirar ou adicionar move o card já, com o selo "saindo…" / "entrando…", sem esperar os
+ * 3-4 s do servidor (o personagem sai do mapa e a lista da conta só muda depois). Some quando o estado confirma, ou em 15 s.
+ */
+const pendentes = new Map();   // cid -> { tipo: 'saindo' | 'entrando', ate, dado }
+function resolverPendentes(g, c) {
+	const agora = Date.now();
+	for (const [cid, x] of pendentes) {
+		const noGrupo = g.some(m => m[0] === cid);
+		const fora = c.find(v => v[0] === cid);
+		const pronto = x.tipo === 'saindo' ? !noGrupo && fora && !fora[4] : noGrupo;
+		if (pronto || agora > x.ate) pendentes.delete(cid);
+	}
+}
+/**
+ * Ligar e Desligar da conta (pedido do usuário): o card já mostra o resultado, sem esperar a lista nova. Depois da volta pela
+ * seleção os pedidos ficam presos ~2,5 s e o card ficava 2-3 s como antes (aceso com Desligar, ou apagado com Ligar).
+ * cid -> { pode, ate }: vale até o servidor mostrar o mesmo `pode` (só depois da seleção) ou por 30 s.
+ */
+const ligacao = new Map();
 function todos() {
 	const s = st(), g = s?.g || [], c = s?.c || [];
-	const dentro = g.map((m, i) => ({ cid: m[0], nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], dead: !!m[11], modo: m[12] || 0,
-		look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me }));
-	const ids = new Set(g.map(m => m[0]));   // a lista da conta pode estar velha (pedida antes de uma troca)
-	const fora = c.filter(v => !ids.has(v[0])).map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4], pode: !!v[5],
-		look: lookDe(v[2], v[7]), grupo: false }));
+	resolverPendentes(g, c);
+	for (const [cid, x] of ligacao) {
+		const v = c.find(y => y[0] === cid);
+		if ((v && !!v[5] === x.pode) || Date.now() > x.ate) ligacao.delete(cid);
+	}
+	const pend = cid => pendentes.get(cid)?.tipo || '';
+	const dentro = g.filter(m => pend(m[0]) !== 'saindo').map((m, i) => ({ cid: m[0], nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], dead: !!m[11],
+		modo: m[12] || 0, look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me }));
+	for (const [cid, x] of pendentes)
+		if (x.tipo === 'entrando' && !g.some(m => m[0] === cid)) {
+			const v = x.dado;
+			dentro.push({ cid, nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', modo: 0, look: lookDe(v[2], v[7]), grupo: true,
+				ordem: dentro.length + 1, pend: 'entrando…' });
+		}
+	const ids = new Set(dentro.map(p => p.cid));   // a lista da conta pode estar velha (pedida antes de uma troca)
+	const fora = c.filter(v => !ids.has(v[0])).map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4], pode: ligacao.has(v[0]) ? ligacao.get(v[0]).pode : !!v[5],
+		look: lookDe(v[2], v[7]), grupo: false, pend: pend(v[0]) === 'saindo' ? 'saindo…' : '' }));
+	for (const [cid, x] of pendentes)
+		if (x.tipo === 'saindo' && !fora.some(p => p.cid === cid)) {
+			const m = x.dado;
+			fora.unshift({ cid, nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], online: true, pode: true, look: lookDe(m[2], m[14]), grupo: false, pend: 'saindo…' });
+		}
 	return { dentro, fora };
 }
 const cards = new Map();    // cid -> elemento (o canvas do desenho fica entre as atualizações)
@@ -143,12 +180,12 @@ function card(p) {
 			+ '<b class="gwn-nome"></b><span class="gwn-classe"></span><span class="gwn-nv"></span><span class="gwn-mapa"></span>';
 		cards.set(p.cid, el);
 	}
-	const por = p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : '';
-	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}`;
+	const por = p.pend ? '' : p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : '';
+	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}`;
 	el.draggable = p.grupo;
 	el.title = p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo`;
 	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
-	el.querySelector('.gwn-badge').innerHTML = p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
+	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
 	el.querySelector('.gwn-nome').textContent = p.nome;
 	el.querySelector('.gwn-classe').textContent = jobName(p.job);
 	el.querySelector('.gwn-nv').textContent = `Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''}`;
@@ -166,11 +203,15 @@ function drawList() {
 	const { dentro, fora } = todos();
 	$('.gwn-cnt').textContent = `${dentro.length}/12`;
 	$('.gwn-cnt2').textContent = s?.c ? `${fora.length}` : '';
-	if (!sel || (!dentro.some(p => p.cid === sel) && !fora.some(p => p.cid === sel))) sel = s?.me || dentro[0]?.cid || 0;
+	// Quem você escolheu fica escolhido mesmo se some da lista por um instante (volta pela seleção, lista ainda velha).
+	const existe = cid => dentro.some(p => p.cid === cid) || fora.some(p => p.cid === cid);
+	if (escolhido && existe(escolhido) && sel !== escolhido) { sel = escolhido; ficha = null; fichaDe = 0; rolar = true; }
+	if (!sel || !existe(sel)) sel = s?.me || dentro[0]?.cid || 0;
 	const vivos = new Set([...dentro, ...fora].map(p => p.cid));
 	for (const cid of [...cards.keys()]) if (!vivos.has(cid)) cards.delete(cid);
 	encher($('.gwn-in'), dentro);
 	if (s?.c) encher($('.gwn-out'), fora);
+	if (rolar && cards.get(sel)?.isConnected) { rolar = false; cards.get(sel).scrollIntoView({ block: 'nearest' }); }
 	else if (!$('.gwn-out').children.length) $('.gwn-out').innerHTML = '<div class="ui-sk gwn-sk-card"></div><div class="ui-sk gwn-sk-card"></div>';
 	const o = s?.o || {};
 	const p = globalThis.__grupoTrocaPrefs;
@@ -195,7 +236,10 @@ function drawWho() {
 	const por = !m && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : '');
 	const acts = m ? (mine ? '<span class="ui-tag">você está com ele</span>'
 		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="ir" title="Você vai até onde ele está; o grupo vem junto">➜ Ir até ele</button><button class="ui-btn sm" data-a="tirar">Tirar do grupo</button><button class="ui-btn sm" data-a="lider" title="Ele passa a ser o personagem da conta principal: você volta à seleção e entra com ele (o grupo volta junto)">♛ Tornar líder</button>`)
-		: `<button class="ui-btn sm pri" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`;
+		: !p.online && !p.pode
+			? `<button class="ui-btn sm pri" data-ligar="${p.cid}" title="Cria uma conta interna para ${esc(p.nome)} (a Kafra, o cash e as variáveis continuam na conta principal). Você volta à seleção e entra de novo em alguns segundos.">Ligar à conta</button><span class="gwn-note">Para entrar no grupo, ${esc(p.nome)} precisa de uma conta ligada.</span>`
+			: `<button class="ui-btn sm pri" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`
+				+ (!p.online && p.pode && !p.pend ? `<button class="ui-btn sm" data-desligar="${p.cid}" title="Devolve ${esc(p.nome)} à conta principal, para jogar com ele do jeito normal pela seleção de personagem. Você volta à seleção e entra de novo em alguns segundos.">Desligar da conta</button>` : '');
 	let canvas = who.querySelector('canvas');
 	if (!canvas) {
 		who.innerHTML = '<div class="gwn-sprite"><canvas width="110" height="120"></canvas></div><div class="gwn-who-tx"></div>';
@@ -303,6 +347,7 @@ async function lerFicha() {
 }
 
 function escolher(cid) {
+	escolhido = cid;
 	if (cid === sel) return;
 	sel = cid;
 	ficha = null;
@@ -341,6 +386,26 @@ win.init = function () {
 		if (a === 'soltar') { const x = await acao('soltar todos'); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
 		if (a === 'play' && m) return trocar(m[0], m[1]);
 		if (a === 'ir' && m) { const x = await acao(`ir ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		const des = t.closest('[data-desligar]');
+		if (des) {
+			if (!des.dataset.ok) { des.dataset.ok = '1'; des.textContent = 'Confirmar: desligar e voltar à seleção'; return; }
+			const x = await acao(`desligar ${des.dataset.desligar}`);
+			if (x.ok) { ligacao.set(Number(des.dataset.desligar), { pode: false, ate: Date.now() + 30000 }); draw(); }
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			if (x.ok) setTimeout(() => UIManager.getComponent('TrocaPersonagem')?.entrarCom?.(Number(st()?.me), { mesmo: true }), 1500);
+			return;
+		}
+		const lig = t.closest('[data-ligar]');
+		if (lig) {
+			// Dois cliques: o primeiro pede confirmação no próprio botão.
+			if (!lig.dataset.ok) { lig.dataset.ok = '1'; lig.textContent = 'Confirmar: ligar e voltar à seleção'; return; }
+			escolhido = Number(lig.dataset.ligar);   // depois da volta pela seleção, ele continua escolhido
+			const x = await acao(`ligar ${lig.dataset.ligar}`);
+			if (x.ok) { ligacao.set(Number(lig.dataset.ligar), { pode: true, ate: Date.now() + 30000 }); draw(); }
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			if (x.ok) setTimeout(() => UIManager.getComponent('TrocaPersonagem')?.entrarCom?.(Number(st()?.me), { mesmo: true }), 1500);
+			return;
+		}
 		if (a === 'lider' && m) {
 			// #811: o líder mora na conta principal; entrar com ele pela seleção faz o char-server trocar as contas (#812).
 			const ok = await UIManager.getComponent('TrocaPersonagem')?.entrarCom?.(m[0]);
@@ -348,11 +413,27 @@ win.init = function () {
 			return;
 		}
 		if (a === 'chamar1' && m) { const x = await acao(`chamar ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
-		if (a === 'tirar' && m) { const x = await acao(`soltar ${m[0]}`); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'tirar' && m) {
+			pendentes.set(m[0], { tipo: 'saindo', ate: Date.now() + 15000, dado: [...m] });
+			drawList();
+			const x = await acao(`soltar ${m[0]}`);
+			if (!x.ok) pendentes.delete(m[0]);
+			drawList();
+			for (const t of [1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r) draw(); }), t);
+			return toast(x.texto, x.ok ? 'ok' : 'bad');
+		}
 		if (a === 'bot' && m) return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]);
 		if (a === 'guia') return UIManager.getComponent('GuiaClasseWindow')?.open?.();
 		const car = t.closest('[data-carrega]')?.dataset.carrega;
-		if (car) { const x = await acao(`carregar ${car}`); toast(x.texto, x.ok ? 'ok' : 'bad'); setTimeout(() => pedir(true), 4000); return; }
+		if (car) {
+			const v = (st()?.c || []).find(x => x[0] === Number(car));
+			if (v) { pendentes.set(v[0], { tipo: 'entrando', ate: Date.now() + 15000, dado: [...v] }); drawList(); }
+			const x = await acao(`carregar ${car}`);
+			if (!x.ok && v) { pendentes.delete(v[0]); drawList(); }
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			for (const t of [1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r) draw(); }), t);
+			return;
+		}
 		const ex = t.closest('[data-exp]');
 		if (ex && !ex.disabled) {
 			const x = await acao(`exp ${ex.dataset.exp}`);
@@ -408,7 +489,10 @@ win.onAppend = function () {
 	draw();
 	if (!raf) raf = requestAnimationFrame(animar);
 	syncTimer();
-	setTimeout(async () => { await pedir(true); draw(); lerFicha(); }, 400);
+	// Logo depois de um mapa a barra segura os pedidos por ~2,5 s (pedido no meio do warp se perde): tenta já e de novo
+	// depois. Sem a 2ª tentativa a lista "Na conta" ficava a de antes (ex.: depois do Ligar à conta, o botão continuava).
+	const completo = async () => { if (await pedir(true)) { draw(); lerFicha(); return true; } return false; };
+	setTimeout(async () => { if (!await completo()) setTimeout(completo, 2600); }, 400);
 };
 win.onRemove = () => { clearInterval(timer); timer = null; if (raf) cancelAnimationFrame(raf); raf = 0; };
 win.onKeyDown = function (event) {
@@ -424,7 +508,10 @@ aoMudar((s, aviso) => {
 	draw();
 });
 /** Reabre depois do teleporte se o jogador deixou aberta (a barra volta a cada mapa). */
-addEventListener('ro-grupo-barra-montada', () => { if (keepOpen && !win.__active) win.append(); });
+addEventListener('ro-grupo-barra-montada', () => {
+	if (keepOpen && !win.__active) win.append();
+	else if (win.__active) setTimeout(() => pedir(true).then(r => { if (r) draw(); }), 2800);   // mapa novo: lista da conta de novo
+});
 
 (globalThis.__escTiles ||= []).push(() => ({
 	id: 'grupo', c: 'char', l: 'Grupo de personagens', i: 'swap', kw: 'grupo party trocar personagem membros carregar',

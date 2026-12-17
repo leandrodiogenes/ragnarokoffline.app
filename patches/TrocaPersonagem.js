@@ -686,14 +686,15 @@ li.ok i{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac)}
  * Entrar direto com um personagem (#811, "Tornar líder" da janela do Grupo): abre esta janela nele e faz a troca rápida.
  * Personagem de conta ligada aparece na seleção numa vaga virtual; escolhê-la faz o char-server torná-lo líder (#812).
  */
-win.entrarCom = async function (gid) {
+win.entrarCom = async function (gid, { mesmo = false } = {}) {
 	gid = num(gid);
-	if (!gid || gid === num(Session.GID)) return false;
+	if (!gid || (gid === num(Session.GID) && !mesmo)) return false;
 	this.open();
 	if (!chars().some(c => c.gid === gid)) await fetchServer();
 	if (!chars().some(c => c.gid === gid)) return false;
 	pick(gid);
-	tryEnter();
+	if (gid === num(Session.GID)) leave(selected());   // #811: sair e voltar no mesmo (o char-server liga a conta na seleção)
+	else tryEnter();
 	return true;
 };
 win.setList = setList;
