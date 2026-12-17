@@ -1418,4 +1418,15 @@ const hotkey = Hotkeys.register({
 	id: 'forja.open', label: 'Abrir a Forja', module: 'Forja', group: 'midgard', icon: forjaIcon,
 	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
 });
+/** Troca de personagem do grupo (#801): os itens são da mochila do personagem; lê os do novo na hora. */
+win.onTrocaPersonagem = function () {
+	if (run?.active) return;   // lote em andamento: termina com o personagem dele
+	clearTimeout(timer); timer = null;
+	data = null; picked = ''; picks.clear();
+	if (!this.__active) { dirty = true; return; }
+	hookInventory();
+	draw();
+	refresh();
+};
+
 export default UIManager.addComponent(win);

@@ -1,56 +1,54 @@
-/* Widget do grupo de personagens (épico 55, #799). Sobre o jogo: fundo --ui-bg. Só tokens e kit do tema. */
+/* Barra do Grupo (épico 55, #792). Sobre o jogo: fundo --ui-bg. Só tokens e kit do tema. Prévia: docs/grupo-personagens/preview.html */
 :host { --ui-mod: #6f9bd1; }
-#GrupoWidget{box-sizing:border-box;width:230px;display:flex;flex-direction:column;color:var(--ui-tx);background:var(--ui-bg);
-  border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm);font:var(--ui-fs)/1.3 var(--ui-font);user-select:none}
+#GrupoWidget{box-sizing:border-box;width:262px;display:flex;flex-direction:column;gap:5px;color:var(--ui-tx);font:var(--ui-fs)/1.3 var(--ui-font);user-select:none}
 #GrupoWidget *{box-sizing:border-box}
 #GrupoWidget[hidden]{display:none}
-/* barra: arraste + botões (o mesmo desenho do Contador de Loot) */
-#GrupoWidget .gw-bar{flex:none;height:28px;display:flex;align-items:center;gap:3px;padding:0 3px 0 8px;background:var(--ui-title-bg);color:var(--ui-title-tx);
-  cursor:move;border-bottom:1px solid var(--ui-line);border-radius:var(--ui-r-lg) var(--ui-r-lg) 0 0;box-shadow:inset 3px 0 0 var(--ui-mod)}
+/* cabeçalho: arraste + botões */
+#GrupoWidget .gw-bar{flex:none;height:28px;display:flex;align-items:center;gap:3px;padding:0 3px 0 8px;background:var(--ui-bg);color:var(--ui-tx);
+  cursor:move;border:1px solid var(--ui-win-line);border-radius:var(--ui-r-md);box-shadow:var(--ui-shadow-sm),inset 3px 0 0 var(--ui-mod)}
 #GrupoWidget .gw-bar b{font-weight:600}
-#GrupoWidget .gw-bar .gw-n{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);font-variant-numeric:tabular-nums}
-#GrupoWidget .gw-bar .grow{flex:1}
+#GrupoWidget .gw-bar .gw-n{margin-left:5px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);font-variant-numeric:tabular-nums}
+#GrupoWidget .grow{flex:1}
 #GrupoWidget .gw-bar button{flex:none;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:var(--ui-r-sm);background:transparent;
   color:var(--ui-tx-2);cursor:pointer;font-size:12px;line-height:20px}
 #GrupoWidget .gw-bar button:hover{background:var(--ui-tile-h);color:var(--ui-tx);border-color:var(--ui-line-2)}
-#GrupoWidget .gw-bar button.on{background:var(--ui-ac-soft);color:var(--ui-ac)}
-/* membros: clique troca */
-#GrupoWidget .gw-list{display:flex;flex-direction:column;gap:4px;padding:6px}
-#GrupoWidget .gw-sk{height:54px;border-radius:var(--ui-r-md)}
-#GrupoWidget .gw-m{position:relative;padding:5px 7px 6px;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-card-bg);cursor:pointer}
-#GrupoWidget .gw-m:hover{border-color:var(--ui-ac);background:var(--ui-tile-h)}
-#GrupoWidget .gw-m.me{border-color:var(--ui-ac-line);background:var(--ui-ac-soft);cursor:default}
-#GrupoWidget .gw-m.dead{opacity:.7}
-#GrupoWidget .gw-l1{display:flex;align-items:center;gap:5px;min-width:0}
-#GrupoWidget .gw-l1 b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-#GrupoWidget .gw-l2{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:1px 0 4px}
+/* cartões: clique troca, clique direito abre o menu */
+#GrupoWidget .gw-list{display:flex;flex-direction:column;gap:5px}
+#GrupoWidget .gw-m{position:relative;display:grid;grid-template-columns:34px 1fr 22px;gap:2px 8px;align-items:center;padding:6px 8px;
+  border-radius:var(--ui-r-md);background:var(--ui-bg);border:1px solid var(--ui-win-line);box-shadow:var(--ui-shadow-sm);cursor:pointer;
+  transition:border-color .15s,transform .15s}
+#GrupoWidget .gw-m:hover{border-color:var(--ui-ac-line);transform:translateX(2px)}
+#GrupoWidget .gw-m.me{border-color:var(--ui-mod);box-shadow:0 0 0 1px var(--ui-mod),var(--ui-shadow-sm);cursor:default;transform:none}
+#GrupoWidget .gw-m.dead{opacity:.62;cursor:default}
+#GrupoWidget .gw-m.dead .gw-face{filter:grayscale(1)}
+#GrupoWidget .gw-face{grid-row:1/5;grid-column:1;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px;
+  color:var(--ui-on-mod);background:var(--c)}
+#GrupoWidget .gw-l1{grid-column:2;display:flex;align-items:center;gap:5px;min-width:0;padding-right:46px}
+#GrupoWidget .gw-l1 b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#GrupoWidget .gw-lead{color:var(--ui-gold);font-size:11px}
+#GrupoWidget .gw-lv{grid-column:2;display:flex;gap:6px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden}
+#GrupoWidget .gw-bars{grid-column:2;display:flex;flex-direction:column;gap:2px}
 #GrupoWidget .gw-hp,#GrupoWidget .gw-sp{height:4px}
 #GrupoWidget .gw-hp{--b:var(--ui-hp)}
+#GrupoWidget .gw-hp.low{--b:var(--ui-bad)}
 #GrupoWidget .gw-sp{--b:var(--ui-sp)}
-#GrupoWidget .gw-sp{margin-top:2px}
-#GrupoWidget .gw-x{flex:none;width:18px;height:18px;padding:0;border:1px solid transparent;border-radius:var(--ui-r-sm);background:transparent;color:var(--ui-tx-3);
-  cursor:pointer;font-size:11px;line-height:16px}
-#GrupoWidget .gw-x:hover{color:var(--ui-bad);border-color:var(--ui-bad)}
-/* carregar: personagens da conta principal fora do grupo */
-#GrupoWidget .gw-add[hidden]{display:none}
-#GrupoWidget .gw-add{border-top:1px solid var(--ui-line);padding:6px;display:flex;flex-direction:column;gap:3px;max-height:240px;overflow-y:auto}
-#GrupoWidget .gw-sec{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);margin:0 0 2px}
-#GrupoWidget .gw-c{display:flex;align-items:baseline;gap:6px;width:100%;padding:4px 7px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);
-  background:transparent;color:var(--ui-tx);font:inherit;text-align:left;cursor:pointer}
-#GrupoWidget .gw-c:hover:not(:disabled){border-color:var(--ui-ac);background:var(--ui-tile-h)}
-#GrupoWidget .gw-c:disabled{opacity:.5;cursor:default}
-#GrupoWidget .gw-c b{font-weight:600}
-#GrupoWidget .gw-c small{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
-/* rodapé de aviso (resultado de ação): não cobre as linhas */
-#GrupoWidget .gw-foot{border-top:1px solid var(--ui-line);padding:5px 8px;font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx-2);border-radius:0 0 var(--ui-r-lg) var(--ui-r-lg)}
+#GrupoWidget .gw-act{grid-column:2;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#GrupoWidget .gw-key{grid-row:1/3;grid-column:3;align-self:start;justify-self:end;min-width:18px;height:18px;padding:0 4px;border-radius:var(--ui-r-sm);
+  border:1px solid var(--ui-line-2);background:var(--ui-well);color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/16px var(--ui-font);text-align:center}
+#GrupoWidget .gw-key.off{color:var(--ui-tx-3);border-style:dashed}
+/* modo do membro (#789): selo que muda ao clicar */
+#GrupoWidget .gw-modo{position:absolute;right:32px;top:6px;height:17px;padding:0 6px;border:1px solid var(--ui-line-2);border-radius:9px;background:var(--ui-tile-h);
+  color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/15px var(--ui-font);cursor:pointer}
+#GrupoWidget .gw-modo:hover{border-color:var(--ui-ac);color:var(--ui-tx)}
+#GrupoWidget .gw-modo.m0{color:var(--ui-ac);border-color:var(--ui-ac-line);background:var(--ui-ac-soft)}
+#GrupoWidget .gw-modo.m1{color:var(--ui-warn);border-color:var(--ui-warn)}
+#GrupoWidget .gw-modo.m2{color:var(--ui-tx-3)}
+/* compacta: só nome e barras */
+#GrupoWidget.compact .gw-lv,#GrupoWidget.compact .gw-act{display:none}
+#GrupoWidget.compact .gw-m{grid-template-columns:24px 1fr 22px;padding:4px 8px}
+#GrupoWidget.compact .gw-face{grid-row:1/3;width:24px;height:24px;font-size:12px}
+/* rodapé de aviso (resultado de ação): não cobre os cartões */
+#GrupoWidget .gw-foot{padding:5px 8px;font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx-2);background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-md)}
 #GrupoWidget .gw-foot[hidden]{display:none}
 #GrupoWidget .gw-foot.ok{color:var(--ui-ok)}
 #GrupoWidget .gw-foot.bad{color:var(--ui-bad)}
-/* modo do membro (#789): selo que muda ao clicar */
-#GrupoWidget .gw-modo{flex:none;height:18px;padding:0 6px;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-sm);background:var(--ui-tile-h);color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/16px var(--ui-font);cursor:pointer}
-#GrupoWidget .gw-modo:hover{border-color:var(--ui-ac);color:var(--ui-tx)}
-#GrupoWidget .gw-modo.m0{color:var(--ui-ac);border-color:var(--ui-ac-line);background:var(--ui-ac-soft)}
-#GrupoWidget .gw-modo.m1{color:var(--ui-ok)}
-#GrupoWidget .gw-faz{color:var(--ui-tx-2)}
-#GrupoWidget .gw-opt{display:flex;flex-direction:column;gap:6px;padding:7px 8px;border-bottom:1px solid var(--ui-line)}
-#GrupoWidget .gw-opt[hidden]{display:none}

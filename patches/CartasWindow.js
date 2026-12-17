@@ -320,4 +320,15 @@ const hotkey = Hotkeys.register({
 	id: 'cartas.open', label: 'Abrir a Oficina de Cartas', module: 'Oficina de Cartas', group: 'midgard', icon: cartasIcon,
 	legacy: { prefs: prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
 });
+/** Troca de personagem do grupo (#801): os itens são da mochila do personagem; lê os do novo na hora. */
+win.onTrocaPersonagem = function () {
+	clearTimeout(timer); timer = null;
+	data = null; picked = ''; slot = -1; moving = false; pending = null;
+	if (!this.__active) { dirty = true; return; }
+	$('.ct-confirm').hidden = true;
+	hookInventory();
+	draw();
+	refresh();
+};
+
 export default UIManager.addComponent(win);

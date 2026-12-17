@@ -4,11 +4,45 @@ import shutil
 from selo import add_after, add_before
 
 
+def skill_names_js(root: Path) -> str:
+    """Golpes internos do servidor (WL_CHAINLIGHTNING_ATK, WL_TETRAVORTEX_FIRE...) não têm nome no client: o medidor mostrava
+    "Skill #2215". PAIS leva cada um à skill de origem (nome do client); DESC é a descrição do rAthena, para o resto (#801)."""
+    import json
+    import re
+    db = root / 'vendor/rathena/db/re/skill_db.yml'
+    names, desc, cur = {}, {}, None
+    if db.exists():
+        for line in db.read_text(encoding='utf-8').splitlines():
+            m = re.match(r'  - Id: (\d+)$', line)
+            if m:
+                cur = int(m.group(1))
+                continue
+            m = re.match(r'    Name: (\S+)$', line)
+            if m and cur is not None:
+                names[cur] = m.group(1)
+                continue
+            m = re.match(r'    Description: (.+)$', line)
+            if m and cur is not None:
+                desc[cur] = m.group(1).strip().strip('"')
+                cur = None
+    by_name = {v: k for k, v in names.items()}
+    suf = re.compile(r'_(ATK\d?|ATTACK|FIRE|WATER|WIND|GROUND|EARTH|HIT|DMG|DAMAGE|EXPLOSION|BOMB|2|3|ATK_\w+)$')
+    pais = {}
+    for i, n in names.items():
+        m = suf.search(n)
+        if m and by_name.get(n[:m.start()], i) != i:
+            pais[i] = by_name[n[:m.start()]]
+    return ('// Gerado por scripts/mochila/dps.py a partir de vendor/rathena/db/re/skill_db.yml. Não editar.\n'
+            f'export const PAIS = {json.dumps(pais, separators=(",", ":"))};\n'
+            f'export const DESC = {json.dumps(desc, ensure_ascii=False, separators=(",", ":"))};\n')
+
+
 def apply(root: Path, rb: Path):
     dst = rb / 'src/UI/Components/DpsWindow'
     dst.mkdir(parents=True, exist_ok=True)
     for name in ('DpsMeter.js', 'DpsIcons.js', 'DpsWindow.js', 'DpsWindow.html', 'DpsWindow.css'):
         shutil.copyfile(root / 'patches' / name, dst / name)
+    (dst / 'DpsSkillNames.js').write_text(skill_names_js(root), encoding='utf-8', newline='\n')
     request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
     for file, edits in {
         'src/Engine/MapEngine.js': [

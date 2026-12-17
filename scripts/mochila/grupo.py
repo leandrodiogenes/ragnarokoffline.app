@@ -25,14 +25,21 @@ def apply(root: Path, rb: Path):
     dst.mkdir(parents=True, exist_ok=True)
     for name in ('GrupoWidget.js', 'GrupoWidget.css'):
         shutil.copyfile(root / 'patches' / name, dst / name)
+    dst = rb / 'src/UI/Components/GrupoWindow'
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ('GrupoWindow.js', 'GrupoWindow.css'):
+        shutil.copyfile(root / 'patches' / name, dst / name)
     for file, edits in {
         'src/Engine/MapEngine.js': [
             ("import TrocaPersonagem from 'UI/Components/TrocaPersonagem/TrocaPersonagem.js';",
              "\nimport 'UI/Components/GrupoTroca/GrupoTroca.js'; // grupo de personagens (#786): registra o componente",
              "UI/Components/GrupoTroca/GrupoTroca.js"),
             ("import TrocaPersonagem from 'UI/Components/TrocaPersonagem/TrocaPersonagem.js';",
-             "\nimport GrupoWidget from 'UI/Components/GrupoWidget/GrupoWidget.js'; // widget de troca do grupo (#799)",
+             "\nimport GrupoWidget from 'UI/Components/GrupoWidget/GrupoWidget.js'; // barra do Grupo (#792, nasceu na #799)",
              "UI/Components/GrupoWidget/GrupoWidget.js"),
+            ("import TrocaPersonagem from 'UI/Components/TrocaPersonagem/TrocaPersonagem.js';",
+             "\nimport 'UI/Components/GrupoWindow/GrupoWindow.js'; // janela do Grupo (#792): registra o componente",
+             "UI/Components/GrupoWindow/GrupoWindow.js"),
             ("\t\t\tLootCounter.prepare();", "\n\t\t\tGrupoWidget.prepare();", "GrupoWidget.prepare();"),
             ("\t\tLootCounter.append();", "\n\t\tGrupoWidget.append();", "GrupoWidget.append();"),
             ("\t\tTrocaPersonagem.onMapReady(); // fim de uma troca rápida (#435)",
@@ -50,6 +57,7 @@ def apply(root: Path, rb: Path):
         ],
         'src/UI/UIScale.js': [
             ('\tLootCounter: TOP_LEFT,', '\n\tGrupoWidget: TOP_LEFT,', 'GrupoWidget: TOP_LEFT'),
+            ('\tLootCounter: TOP_LEFT,', '\n\tGrupoWindow: TOP_LEFT,', 'GrupoWindow: TOP_LEFT'),
         ],
     }.items():
         path = rb / file
@@ -73,6 +81,27 @@ def apply(root: Path, rb: Path):
                '\t\tDamage.free(gl);')
         if s.count(old) != 1:
             raise SystemExit(f'grupo: âncora do teleporte no mesmo mapa não encontrada ou repetida em {path}')
+        s = s.replace(old, new, 1)
+        path.write_bytes(s.encode('utf-8'))
+    # #798: logo depois de abrir o app o servidor de mapas ainda carrega e o char-server responde "nenhum servidor de mapas"
+    # (HC_NOTIFY_ACCESSIBLE_MAPNAME). A mensagem 1811 do msgstringtable aparecia com caracteres estranhos: vai em português, e
+    # durante a entrada automática nem aparece (ela volta à seleção e tenta de novo sozinha).
+    path = rb / 'src/Engine/CharEngine.js'
+    s = path.read_text(encoding='utf-8')
+    if '__entradaMapaIndisponivel' not in s:
+        nl = '\r\n' if '\r\n' in s else '\n'
+        old = nl.join(['function onMapUnavailable(pkt) {', '\t// no map server avaiable', '\tUIManager.showMessageBox(', '\t\tDB.getMessage(1811),'])
+        new = nl.join(['function onMapUnavailable(pkt) {', '\t// no map server avaiable',
+                       '\t// Entrada automática (#798): o servidor de mapas ainda carrega; ela volta à seleção e tenta de novo.',
+                       '\tif (globalThis.__entradaMapaIndisponivel?.()) {',
+                       "\t\tUIManager.getComponent('WinLoading')?.remove?.();",
+                       '\t\tCharSelect.append();',
+                       '\t\treturn;',
+                       '\t}',
+                       '\tUIManager.showMessageBox(',
+                       "\t\t'O servidor de mapas ainda está carregando. Tente de novo em alguns segundos.',"])
+        if s.count(old) != 1:
+            raise SystemExit(f'grupo: âncora do onMapUnavailable não encontrada ou repetida em {path}')
         s = s.replace(old, new, 1)
         path.write_bytes(s.encode('utf-8'))
     print('grupo: troca do "eu", widget e voo de câmera do grupo de personagens installed')

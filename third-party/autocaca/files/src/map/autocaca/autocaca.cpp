@@ -48,6 +48,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -5095,13 +5096,21 @@ void push_status(map_session_data* sd) {
 }
 
 /// Resposta de um pedido da janela, em partes que cabem numa linha.
+/// #792: pedido da janela para um membro do grupo (`para <cid>`): a resposta vai para a conexão de quem pediu.
+int32 g_reply_fd = -1;
+struct ResponderEm {
+	explicit ResponderEm(int32 fd) { g_reply_fd = fd; }
+	~ResponderEm() { g_reply_fd = -1; }
+};
+
 void ui_reply(map_session_data* sd, const char* req, const std::string& payload) {
+	const int32 fd = g_reply_fd >= 0 ? g_reply_fd : sd->fd;
 	constexpr size_t CHUNK = 180;
 	const size_t parts = std::max<size_t>(1, (payload.size() + CHUNK - 1) / CHUNK);
 	for (size_t i = 0; i < parts; ++i) {
 		const std::string line = std::string("@@reply ") + req + " " + std::to_string(i + 1) + "/" + std::to_string(parts)
 			+ " " + payload.substr(i * CHUNK, CHUNK);
-		clif_displaymessage(sd->fd, line.c_str());
+		clif_displaymessage(fd, line.c_str());
 	}
 }
 
@@ -7280,6 +7289,36 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		if (!ISDIGIT(*c))
 			return -1;
 	const char* rest = message + consumed;
+
+	// #792: `para <cid> <verbo> ...` = a configuração de um membro do grupo de personagens, pela sua conexão. Só ler e gravar
+	// a configuração (e perfis, sugestão); ligar e desligar o bot dele é o modo do grupo.
+	std::unique_ptr<ResponderEm> responder;
+	if (strcmp(verb, "para") == 0) {
+		unsigned int cid = 0;
+		int32 used = 0;
+		if (sscanf(rest, "%u %23s %n", &cid, verb, &used) < 2)
+			return -1;
+		rest += used;
+		map_session_data* alvo = map_charid2sd(static_cast<int32>(cid));
+		if (alvo != sd) {
+			if (alvo == nullptr || !midgard::grupo_mesmo(*sd, *alvo)) {
+				ui_reply(sd, req, "erro|Este personagem nao esta no seu grupo agora.");
+				return 0;
+			}
+			const bool pode = strcmp(verb, "get") == 0 || strcmp(verb, "set") == 0 || strcmp(verb, "sugerir") == 0
+				|| strcmp(verb, "menu") == 0 || strncmp(verb, "perfil-", 7) == 0;
+			if (!pode) {
+				ui_reply(sd, req, "erro|Isso so com o personagem que voce controla. Troque para ele.");
+				return 0;
+			}
+			if (strcmp(verb, "menu") == 0) {   // o status ao vivo vem so do seu; o do membro vem pelo get
+				ui_reply(sd, req, "ok");
+				return 0;
+			}
+			responder = std::make_unique<ResponderEm>(sd->fd);
+			sd = alvo;
+		}
+	}
 
 	// Resumo da Caça (#661): ligar pela janela, pelas Caçadas (caçada, fila, MVP) é você ligando.
 	if (strcmp(verb, "on") == 0 || strcmp(verb, "cacada") == 0 || strcmp(verb, "fila-iniciar") == 0 || strcmp(verb, "mvph-iniciar") == 0)

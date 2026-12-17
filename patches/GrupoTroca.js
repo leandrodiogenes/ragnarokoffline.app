@@ -305,6 +305,8 @@ function limparParty() {
 }
 
 const CAMPOS = 19;
+/** O "eu" do último mapa pronto: no aviso da troca o Session.AID já é o do novo (ZC_AID chega antes). */
+let euAntes = { aid: 0, gid: 0, name: '' };
 /** Direção de antes da troca: o mapa recarregado deixa o "eu" olhando para o norte; volta no onMapReady. */
 let pendingDir = null;
 
@@ -317,7 +319,7 @@ function troca(text) {
 	const [aid, gid, sex, job, head, headpalette, bodypalette, weapon, shield, bottom, top, mid, robe, body2, blvl, jlvl, zeny, dir, headDir] = n;
 	// Antes de o "eu" mudar: quem guarda dado por personagem fecha o do anterior (o Medidor de DPS grava a luta dele).
 	try {
-		window.dispatchEvent(new CustomEvent('ro-personagem-trocando', { detail: { aid, gid, name } }));
+		window.dispatchEvent(new CustomEvent('ro-personagem-trocando', { detail: { aid, gid, name, de: { ...euAntes } } }));
 	} catch (error) {
 		console.error('[GrupoTroca] aviso de troca', error);
 	}
@@ -328,6 +330,11 @@ function troca(text) {
 	// tira só a cópia do personagem novo, que vira o "eu". O antigo fica na tela como o membro que ficou.
 	globalThis.__grupoTroca = { aid, until: Date.now() + 5000 };
 	limparParty();   // antes de o Session.AID mudar: é a party do "eu" de agora que sai
+	try {
+		UIManager.getComponent('ShortCut')?.clean?.();   // #801: atalhos do anterior somem; os do novo chegam com o mapa
+	} catch (error) {
+		console.error('[GrupoTroca] atalhos', error);
+	}
 	const look = { sex, job, head, headpalette, bodypalette, weapon, shield, accessory: bottom, accessory2: top, accessory3: mid, Robe: robe };
 
 	Session.AID = aid;
@@ -351,7 +358,10 @@ function troca(text) {
 	if (old) {
 		me.onWalkEnd = old.onWalkEnd;
 		if (old.position) me.position.set(old.position);
-		old.onWalkEnd = null;   // o "eu" antigo não anda mais por este client
+		// O "eu" antigo não anda mais por este client, mas continua na tela como membro (troca sem piscar): o fim da andada
+		// dele ainda chama onWalkEnd(). Com null, o desenho do mapa quebrava a cada quadro e tudo sumia (#808). Função vazia,
+		// como o padrão do EntityWalk.
+		old.onWalkEnd = function onWalkEnd() {};
 	}
 	Session.Entity = me;
 	// Ícones de buff são do personagem: o servidor manda os do novo depois do mapa (grupo_map_loaded).
@@ -393,9 +403,32 @@ comp.needFocus = false;
 comp.escapeManaged = false;
 comp.serverEvent = troca;
 /** MapEngine, mapa pronto com o "eu" na tela: aplica a direção que o personagem tinha (mesma conversão do ZC_CHANGE_DIRECTION). */
+/**
+ * F5b (#801): depois de uma troca do grupo, com o mapa pronto, cada janela que guarda dado do personagem limpa e pede de novo
+ * na hora (sem os 2,5 s que elas esperam a cada mapa: aqui o mapa já está pronto e o pedido vai depois do LoadEndAck).
+ * Janela: `comp.onTrocaPersonagem = () => { ... }`. Módulo sem janela: `addEventListener('ro-personagem-pronto', ...)`.
+ */
+function avisarJanelas() {
+	for (const c of Object.values(UIManager.components || {})) {
+		if (typeof c?.onTrocaPersonagem !== 'function') continue;
+		try {
+			c.onTrocaPersonagem();
+		} catch (error) {
+			console.error('[GrupoTroca] onTrocaPersonagem', c.name, error);
+		}
+	}
+	try {
+		window.dispatchEvent(new CustomEvent('ro-personagem-pronto', { detail: { gid: Session.GID } }));
+	} catch (error) {
+		console.error('[GrupoTroca] aviso de pronto', error);
+	}
+}
+
 comp.onMapReady = () => {
 	globalThis.__grupoTroca = null;
+	euAntes = { aid: Number(Session.AID) || 0, gid: Number(Session.GID) || 0, name: String(Session.Character?.name || '') };
 	vooDesce();
+	if (pendingDir) setTimeout(avisarJanelas, 300);
 	if (!pendingDir || !Session.Entity) return;
 	const { dir, headDir } = pendingDir;
 	pendingDir = null;

@@ -1,134 +1,145 @@
 /**
- * Widget do grupo de personagens (épico 55, #799): troca de personagem com um clique, para os testes da F5.
- *
- * Mostra os personagens do grupo (nome, classe, nível, HP/SP, mapa, quem você controla). Clique num deles = trocar.
- * ＋ abre a lista dos personagens da conta principal fora do grupo (clique = carregar ao seu lado); ⤓ chama todos;
- * ✕ na linha tira aquele do jogo (salva antes). Abre e fecha em Esc → Personagem ou pelo atalho (Alt+Y).
+ * Barra do Grupo (épico 55, #792; nasceu como o widget de troca da #799). Fica na HUD com um cartão por personagem do grupo:
+ * retrato, nome, líder, Lv/Job, HP/SP, o que o bot faz, modo e tecla. Clique troca; clique direito abre o menu (jogar, modo,
+ * chamar, ficha, tirar do grupo). ☰ abre a janela do Grupo (GrupoWindow.js), que também é Alt+Y e Esc → Personagem.
  *
  * Servidor: módulo Midgard `grupo` (third-party/midgard/.../grupo.hpp), pela ponte @grupoui:
- *   estado · trocar <cid> · carregar <cid> · chamar · soltar <cid|todos>
- *   @@event grupoui mudou | ok <texto> | erro <texto>   (alguém entrou ou saiu; resultado de carregar: avisa e pede o estado)
- * Desempenho (DESEMPENHO.md): o estado só é pedido com o widget aberto, a cada 3 s (HP/SP dos outros), e a lista é refeita
- * só quando a resposta muda.
- * Vira a PartyBar da F6 (#792). Instalado por scripts/mochila/grupo.py.
+ *   estado [g] · ficha <cid> · trocar <cid> · carregar <cid> · modo <cid> <0|1|2> · chamar [cid] · soltar <cid|todos>
+ *   ordem <cid,cid,...> · volta <0|1> · exp <0|1>
+ *   @@event grupoui mudou | ok <texto> | erro <texto>
+ * Desempenho (DESEMPENHO.md): sem grupo não pede nada (espera o `mudou`). Com grupo e a barra visível, `estado g` (sem ir ao
+ * banco) a cada 3 s; os cartões só são refeitos quando a resposta muda.
+ * Instalado por scripts/mochila/grupo.py.
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import css from './GrupoWidget.css?raw';
 
 const POLL = 3000;
-/** Opção da troca (voo de câmera): do GrupoTroca. Sem ele (prévia), um objeto qualquer. */
-const trocaPrefs = () => globalThis.__grupoTrocaPrefs || (globalThis.__grupoTrocaPrefs = { voo: true, save() {} });
-// Posição: só pelo WindowPlace (âncora por tela, como as outras janelas). Aqui fica só se está aberto.
-const prefs = Preferences.get('GrupoWidget', { open: false }, 1.0);
+const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false }, 2.0);
 const save = () => prefs.save();
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const jobName = job => String(MonsterTable[job] || `Classe ${job}`);   // mesmo nome da janela Personagens
-const pct = (a, b) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
-/** Modo do membro sem client (#789): o que ele faz quando você não o controla. Clique no selo passa para o próximo. */
-const MODOS = [['Seguir', 'Caça perto de você e vem junto (Auto Caça com "seguir"). Em cidade só anda atrás.'],
-	['Solo', 'Caça sozinho no mapa com a config de Auto Caça dele. Vem junto quando você troca de mapa.'],
+export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export const jobName = job => String(MonsterTable[job] || `Classe ${job}`);   // mesmo nome da janela Personagens
+export const pct = (a, b) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
+/** Cor do retrato: uma das cores do tema, fixa por classe. */
+const CORES = ['--ui-ac', '--ui-ok', '--ui-warn', '--ui-info', '--ui-gold', '--ui-trait', '--ui-mod', '--ui-hp'];
+export const corDe = job => `var(${CORES[Math.abs(Number(job) || 0) % CORES.length]})`;
+/** Modo do membro sem client (#789): o que ele faz quando você não o controla. */
+export const MODOS = [['Seguir', 'Caça perto de você e vem junto (Auto Caça com "seguir"). Em cidade só anda atrás.'],
+	['Solo', 'Caça sozinho no mapa com a configuração de Auto Caça dele. Vem junto quando você troca de mapa.'],
 	['Parado', 'Fica onde está. Vem junto quando você troca de mapa.']];
+const TECLAS = 6;
 
-let ask = null, readyAt = 0, timer = null, last = '', state = null, adding = false, busy = false;
+let ask = null, readyAt = 0, timer = null, last = '', state = null, busy = false;
+const ouvintes = new Set();
+/** A janela do Grupo e o Auto Caça leem o mesmo estado (sem pedir de novo). */
+export function grupoEstado() { return state; }
+export function aoMudar(fn) { ouvintes.add(fn); return () => ouvintes.delete(fn); }
+function avisarOuvintes() { for (const fn of ouvintes) { try { fn(state); } catch (e) { console.error('[Grupo]', e); } } }
 
 const widget = new GUIComponent('GrupoWidget', css);
-// A barra é fixa (o arraste e o encaixe do WindowPlace pegam nela); só a lista e o painel de carregar são redesenhados.
 widget.render = () => `<div id="GrupoWidget" hidden>
 	<div class="gw-bar"><b>Grupo</b><span class="gw-n"></span><span class="grow"></span>
-		<button data-a="add" title="Carregar um personagem da conta ao seu lado">＋</button>
+		<button data-a="win" title="Janela do Grupo (Alt+Y)">☰</button>
 		<button data-a="call" title="Chamar todos para o seu lado">⤓</button>
-		<button data-a="opt" title="Opções da troca">⚙</button>
-		<button data-a="close" title="Fechar (abre de novo em Esc → Personagem ou Alt+Y)">✕</button></div>
-	<div class="gw-opt" hidden>
-		<label class="ui-switch" title="A câmera sobe às nuvens quando você troca e desce no personagem novo."><input type="checkbox" data-opt="voo"><i></i>Voo de câmera</label>
-	</div>
-	<div class="gw-list"></div><div class="gw-add" hidden></div><div class="gw-foot" hidden></div></div>`;
+		<button data-a="compact" title="Compacta / normal">▭</button></div>
+	<div class="gw-list"></div><div class="gw-foot" hidden></div></div>`;
 widget.needFocus = false;
 const box = () => widget.getRoot()?.querySelector('#GrupoWidget');
+const visivel = () => prefs.bar && (state?.g?.length || 0) >= 2;
 
-function rowMember(m, me) {
-	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
-	const md = MODOS[modo] || MODOS[0];
-	const mine = cid === me;
-	return `<div class="gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Trocar para ${esc(name)}`}">
-		<div class="gw-l1"><b>${esc(name)}</b>${mine ? '<span class="ui-tag ac">você</span>' : ''}${dead ? '<span class="ui-tag bad">morto</span>' : ''}
-			${mine ? '' : `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}
-Clique para mudar.">${md[0]}</button>`}
-			${mine ? '' : `<button class="gw-x" data-solta="${cid}" title="Tirar ${esc(name)} do jogo (salva antes)">✕</button>`}</div>
-		<div class="gw-l2">${esc(jobName(job))} ${blvl}/${jlvl} · ${esc(map)}${!mine && faz ? ` · <span class="gw-faz">${esc(faz)}</span>` : ''}</div>
-		<div class="ui-progress gw-hp" style="--v:${pct(hp, hpMax)}%" title="HP ${hp} / ${hpMax}"><i></i></div>
-		<div class="ui-progress gw-sp" style="--v:${pct(sp, spMax)}%" title="SP ${sp} / ${spMax}"><i></i></div>
-	</div>`;
+function teclaDe(i) {
+	try { const k = teclas[i]?.key?.(); return k ? hotkeyLabel(k) : ''; } catch { return ''; }
 }
 
-function rowChar(c) {
-	const [cid, name, job, blvl, online, pode] = c;
-	const why = online ? 'já está no jogo' : !pode ? 'mesma conta de login de quem está no mapa: mova para conta ligada (tools/grupo_contas.py)' : '';
-	return `<button class="gw-c" data-carrega="${cid}" ${why ? `disabled title="${esc(why)}"` : `title="Carregar ${esc(name)} ao seu lado"`}>
-		<b>${esc(name)}</b><small>${esc(jobName(job))} ${blvl}</small></button>`;
+function card(m, me, i) {
+	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
+	const mine = cid === me, md = MODOS[modo] || MODOS[0];
+	const k = teclaDe(i);
+	const low = hpMax > 0 && hp / hpMax < 0.3;
+	return `<div class="gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
+		<span class="gw-face" style="--c:${corDe(job)}">${dead ? '✝' : esc(String(name).charAt(0))}</span>
+		<span class="gw-l1"><b>${esc(name)}</b>${mine ? '<span class="gw-lead" title="Líder da party">♛</span><span class="ui-tag ac">você</span>' : ''}</span>
+		<span class="gw-lv">Lv ${blvl} · Job ${jlvl}<span class="grow"></span>${esc(jobName(job))}</span>
+		<span class="gw-bars"><span class="ui-progress gw-hp${low ? ' low' : ''}" style="--v:${pct(hp, hpMax)}%" title="HP ${hp} / ${hpMax}"><i></i></span>
+			<span class="ui-progress gw-sp" style="--v:${pct(sp, spMax)}%" title="SP ${sp} / ${spMax}"><i></i></span></span>
+		<span class="gw-act">${dead ? 'caído' : mine ? esc(map) : `${esc(faz || md[0].toLowerCase())} · ${esc(map)}`}</span>
+		${mine ? '' : `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
+		<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : i + 1}</span>
+	</div>`;
 }
 
 function draw() {
 	const b = box();
 	if (!b) return;
-	b.hidden = !prefs.open;
+	b.hidden = !visivel();
+	b.classList.toggle('compact', !!prefs.compact);
 	if (b.hidden) return;
-	const g = state?.g || [], c = state?.c || [];
-	b.querySelector('.gw-n').textContent = g.length || '';
-	b.querySelector('[data-a="add"]').classList.toggle('on', adding);
+	const g = state.g;
+	b.querySelector('.gw-n').textContent = `${g.length}/12`;
+	const html = g.map((m, i) => card(m, state.me, i)).join('');
 	const list = b.querySelector('.gw-list');
-	const html = state ? g.map(m => rowMember(m, state.me)).join('') : '<div class="ui-sk gw-sk"></div><div class="ui-sk gw-sk"></div>';
 	if (list.innerHTML !== html) list.innerHTML = html;
-	const add = b.querySelector('.gw-add');
-	add.hidden = !adding;
-	if (adding) add.innerHTML = `<div class="gw-sec">Carregar ao seu lado</div>${c.length ? c.map(rowChar).join('') : '<div class="ui-empty">Nenhum outro personagem na conta.</div>'}`;
 }
 
-/**
- * Resultado de ação no rodapé do widget (pedido do usuário em 2026-12-17: o winToast cobria as linhas dos personagens).
- * Exceção registrada no UI-PADROES ("Aviso de resultado na janela"): widget pequeno sobre o jogo usa rodapé, que some em 6 s.
- */
+/** Resultado de ação no rodapé (#781 tem a exceção da barra: um aviso por cima cobria os cartões). */
 let avisoTimer = null;
-function aviso(texto, tipo) {
+export function aviso(texto, tipo) {
 	const f = box()?.querySelector('.gw-foot');
-	if (!f) return;
-	f.textContent = texto;
-	f.className = `gw-foot ${tipo}`;
-	f.hidden = false;
-	clearTimeout(avisoTimer);
-	avisoTimer = setTimeout(() => { f.hidden = true; }, 6000);
+	if (f && visivel()) {
+		f.textContent = texto;
+		f.className = `gw-foot ${tipo}`;
+		f.hidden = false;
+		clearTimeout(avisoTimer);
+		avisoTimer = setTimeout(() => { f.hidden = true; }, 6000);
+	}
+	for (const fn of ouvintes) { try { fn(state, { texto, tipo }); } catch { /* janela fechada */ } }
 }
 
-async function pedir() {
-	if (!ask || !prefs.open || !widget.__active || Date.now() < readyAt) return;
+export async function pedir(completo = false) {
+	if (!ask || !widget.__active || Date.now() < readyAt) return null;
 	let r = '';
-	try { r = await ask('grupoui', 'estado', 8000); } catch { return; }
-	if (!r.startsWith('ok|')) return;
+	try { r = await ask('grupoui', completo ? 'estado' : 'estado g', 8000); } catch { return null; }
+	if (!r.startsWith('ok|')) return null;
 	const body = r.slice(3);
-	if (body === last) return;
+	let novo;
+	try { novo = JSON.parse(body); } catch { return null; }
+	if (!completo && state?.c) novo.c = state.c;   // a lista da conta só vem no pedido completo (janela)
+	const mudou = body !== last || completo;
 	last = body;
-	try { state = JSON.parse(body); } catch { return; }
-	draw();
+	state = novo;
+	if (mudou) { draw(); avisarOuvintes(); }
+	syncTimer();
+	return state;
 }
 
-async function acao(line, okMsg) {
-	if (!ask || busy) return;
-	busy = true;
+/** Pedido cru ao @grupoui (a janela do Grupo pede a ficha por aqui). */
+export function perguntar(line, timeout = 8000) {
+	if (!ask) return Promise.reject(new Error('sem ponte'));
+	return ask('grupoui', line, timeout);
+}
+
+/** Pedido de ação (@grupoui). Devolve { ok, texto }. */
+export async function acao(line, okMsg) {
+	if (!ask) return { ok: false, texto: 'Servidor indisponível.' };
 	let r = '';
-	try { r = await ask('grupoui', line, 10000); } catch { r = 'err|O servidor não respondeu.'; } finally { busy = false; }
+	try { r = await ask('grupoui', line, 10000); } catch { r = 'err|O servidor não respondeu.'; }
 	const ok = r.startsWith('ok|');
-	if (!ok) globalThis.__grupoVoo?.cancela?.();
-	aviso(ok ? okMsg || r.slice(3) : r.slice(4) || 'Não deu certo.', ok ? 'ok' : 'bad');
+	if (!ok && /^trocar /.test(line)) globalThis.__grupoVoo?.cancela?.();
+	const texto = ok ? okMsg || r.slice(3) : r.slice(4) || 'Não deu certo.';
+	aviso(texto, ok ? 'ok' : 'bad');
 	last = '';
-	setTimeout(pedir, 600);
+	setTimeout(() => pedir(), 600);
+	return { ok, texto };
 }
 
-/** Troca (#791): com o voo de câmera, sobe primeiro e pede a troca lá em cima (o mapa recarrega escondido nas nuvens). */
-async function trocar(cid, nome) {
+/** Troca (#791): com o voo de câmera, sobe primeiro e pede a troca lá em cima (o mapa recarrega escondido). */
+export async function trocar(cid, nome) {
 	if (!ask || busy || globalThis.__grupoVoo?.ativo?.()) return;
 	busy = true;
 	try { await globalThis.__grupoVoo?.antes?.(); } catch { /* sem voo: troca direto */ }
@@ -139,14 +150,31 @@ async function trocar(cid, nome) {
 function syncTimer() {
 	clearInterval(timer);
 	timer = null;
-	if (prefs.open && widget.__active) timer = setInterval(pedir, POLL);
+	if (widget.__active && visivel()) timer = setInterval(() => pedir(), POLL);
 }
 
-function toggleOpen(on = !prefs.open) {
-	prefs.open = on; save();
-	draw();
-	syncTimer();
-	if (on) { last = ''; pedir(); }
+const janela = () => UIManager.getComponent('GrupoWindow');
+
+function menu(e, cid) {
+	const m = state?.g?.find(x => x[0] === cid);
+	if (!m) return;
+	const [, name, , , , , , , , , , dead, modo = 0] = m;
+	const mine = cid === state.me;
+	PopupMenu.open(e.clientX, e.clientY, [
+		{ title: name },
+		!mine && { label: `Jogar com ${name}`, icon: '⇄', disabled: !!dead, hint: dead ? 'Está caído' : '', action: () => trocar(cid, name) },
+		!mine && '-',
+		!mine && { label: 'Seguir', checked: modo === 0, action: () => acao(`modo ${cid} 0`) },
+		!mine && { label: 'Solo', checked: modo === 1, action: () => acao(`modo ${cid} 1`) },
+		!mine && { label: 'Parado', checked: modo === 2, action: () => acao(`modo ${cid} 2`) },
+		'-',
+		mine ? { label: 'Chamar todos ao meu lado', icon: '⤓', action: () => acao('chamar') }
+			: { label: 'Chamar ao meu lado', icon: '⤓', action: () => acao(`chamar ${cid}`) },
+		{ label: 'Ficha do personagem', icon: '☰', action: () => janela()?.abrir?.(cid) },
+		!mine && { label: 'Configurar no Auto Caça…', icon: '⚙', action: () => UIManager.getComponent('BotWindow')?.openFor?.(cid, name) },
+		!mine && '-',
+		!mine && { label: 'Tirar do grupo', danger: true, action: () => acao(`soltar ${cid}`) },
+	]);
 }
 
 widget.init = function () {
@@ -154,65 +182,76 @@ widget.init = function () {
 	this._host.style.left = '12px';   // só a 1ª vez: depois vale a âncora do WindowPlace
 	this._host.style.top = '180px';
 	const r = this.getRoot();
-	r.addEventListener('change', e => {
-		const k = e.target?.dataset?.opt;
-		if (!k) return;
-		const p = trocaPrefs();
-		p[k] = e.target.checked;
-		p.save();
-		aviso(`Voo de câmera: ${e.target.checked ? 'ligado' : 'desligado'}.`, 'ok');
-	});
 	r.addEventListener('click', e => {
 		const a = e.target.closest('[data-a]')?.dataset.a;
-		if (a === 'close') return toggleOpen(false);
-		if (a === 'add') { adding = !adding; draw(); return; }
-		if (a === 'opt') {
-			const o = box()?.querySelector('.gw-opt');
-			if (!o) return;
-			o.hidden = !o.hidden;
-			o.querySelectorAll('[data-opt]').forEach(i => { i.checked = !!trocaPrefs()[i.dataset.opt]; });
-			e.target.closest('[data-a]').classList.toggle('on', !o.hidden);
-			return;
-		}
+		if (a === 'win') return janela()?.toggle?.();
 		if (a === 'call') return acao('chamar');
+		if (a === 'compact') { prefs.compact = !prefs.compact; save(); draw(); return; }
 		const modo = e.target.closest('[data-modo]');
 		if (modo) { e.stopPropagation(); return acao(`modo ${modo.dataset.modo} ${(+modo.dataset.v + 1) % MODOS.length}`); }
-		const solta = e.target.closest('[data-solta]')?.dataset.solta;
-		if (solta) { e.stopPropagation(); return acao(`soltar ${solta}`); }
-		const carrega = e.target.closest('[data-carrega]')?.dataset.carrega;
-		if (carrega) { adding = false; return acao(`carregar ${carrega}`); }
 		const m = e.target.closest('.gw-m');
-		if (m && !m.classList.contains('me')) trocar(m.dataset.cid, m.querySelector('b')?.textContent || '');
+		if (m && !m.classList.contains('me') && !m.classList.contains('dead')) trocar(+m.dataset.cid, m.querySelector('b')?.textContent || '');
+	});
+	r.addEventListener('contextmenu', e => {
+		const m = e.target.closest('.gw-m');
+		if (!m) return;
+		e.preventDefault();
+		e.stopPropagation();
+		menu(e, +m.dataset.cid);
 	});
 };
 widget.onAppend = function () {
 	this._host.style.zIndex = '49';   // atrás de qualquer janela (elas começam em 50)
 	readyAt = Date.now() + 2500;      // pedido feito no meio da troca de mapa se perde
-	// Mantém a lista de antes (troca de personagem e teleporte remontam o widget): nada de skeleton a cada mapa.
 	last = '';
-	draw();
+	draw();                           // mantém os cartões de antes (troca e teleporte remontam a barra)
 	syncTimer();
-	setTimeout(pedir, 2600);
+	setTimeout(() => pedir(), 2600);
+	try { dispatchEvent(new CustomEvent('ro-grupo-barra-montada')); } catch { /* sem janela */ }
 };
 widget.onRemove = () => { clearInterval(timer); timer = null; };
-/** `@@event grupoui mudou` (alguém entrou ou saiu) ou `ok <texto>` / `erro <texto>` (resultado de carregar): avisa e pede o estado. */
+/** `@@event grupoui mudou` (alguém entrou ou saiu) ou `ok <texto>` / `erro <texto>`: avisa e pede o estado. */
 widget.serverEvent = function (text) {
 	const t = String(text).trim();
 	const m = /^(ok|erro) (.+)$/.exec(t);
-	if (m && prefs.open && widget.__active) aviso(m[2], m[1] === 'ok' ? 'ok' : 'bad');
+	if (m) aviso(m[2], m[1] === 'ok' ? 'ok' : 'bad');
 	if (m && m[1] === 'erro') globalThis.__grupoVoo?.cancela?.();   // troca recusada: a câmera desce no mesmo personagem
-	if (t === 'mudou' || m) { last = ''; pedir(); }
+	if (t === 'mudou' || m) { last = ''; pedir(janela()?.__active); }
 };
-/** GrupoTroca: a conexão passou para `gid`. A lista fica e só o "você" muda; o estado novo chega depois do mapa. */
-widget.trocou = gid => { if (state && state.g.some(m => m[0] === gid)) { state = { ...state, me: gid }; last = ''; draw(); } };
+/** GrupoTroca: a conexão passou para `gid`. Os cartões ficam e só o "você" muda; o estado novo chega depois do mapa. */
+widget.trocou = gid => { if (state?.g?.some(m => m[0] === gid)) { state = { ...state, me: gid }; last = ''; draw(); avisarOuvintes(); } };
+/** Troca de personagem do grupo (#801): pede o estado na hora. */
+widget.onTrocaPersonagem = () => { readyAt = 0; pedir(); };
+/**
+ * Entrada automática (#798): você saiu controlando um membro de conta ligada; o login volta no personagem principal e, quando
+ * o grupo voltar (#788, uns 3 s depois do mapa), troca para ele. Desiste em silêncio depois de ~25 s.
+ */
+widget.trocarQuandoChegar = (cid, nome = '') => {
+	cid = Number(cid);
+	if (!cid) return;
+	const fim = Date.now() + 25000;
+	const tenta = async () => {
+		if (Date.now() > fim || !ask) return;
+		readyAt = 0;
+		const st = await pedir();
+		if (st?.me === cid) return;
+		const m = st?.g?.find(x => x[0] === cid);
+		if (m && !m[11]) { aviso(`Voltando para ${nome || m[1]}, como você deixou.`, 'ok'); trocar(cid, nome || m[1]); return; }
+		setTimeout(tenta, 1500);
+	};
+	setTimeout(tenta, 3500);
+};
 widget.setTransport = fn => { ask = fn; };
-widget.toggleOpen = on => toggleOpen(on);
+/** Mostrar/esconder a barra (opção da janela do Grupo). */
+widget.mostrarBarra = on => { prefs.bar = !!on; save(); draw(); syncTimer(); };
+widget.barraLigada = () => !!prefs.bar;
 
-(globalThis.__escTiles ||= []).push(() => ({
-	id: 'grupo', c: 'char', l: 'Grupo de personagens', i: 'swap', kw: 'grupo party trocar personagem membros carregar teste',
-	note: prefs.open ? 'Ligado' : '', run: () => toggleOpen(),
-}));
-Hotkeys.register({ id: 'grupo.toggle', label: 'Mostrar ou esconder o widget do grupo', module: 'Grupo de personagens', group: 'personagem',
-	default: { code: 'KeyY', alt: true }, run: () => toggleOpen() });
+// Teclas de troca: membro 1..6 na ordem da barra (a ordem muda arrastando na janela). Sem tecla padrão: escolha em Esc → Atalhos.
+const teclas = [];
+for (let i = 0; i < TECLAS; i++) {
+	teclas.push(Hotkeys.register({ id: `grupo.membro${i + 1}`, label: `Jogar com o ${i + 1}º do grupo`, module: 'Grupo de personagens', group: 'personagem',
+		run: () => { const m = state?.g?.[i]; if (m && m[0] !== state.me && !m[11]) trocar(m[0], m[1]); } }));
+}
+addEventListener('ro-hotkey-changed', e => { if (String(e.detail?.id || '').startsWith('grupo.membro')) { last = ''; draw(); } });
 
 export default UIManager.addComponent(widget);

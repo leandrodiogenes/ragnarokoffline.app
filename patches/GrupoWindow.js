@@ -1,0 +1,428 @@
+/**
+ * Janela do Grupo (épico 55, #792). Prévia aprovada: ro-source/docs/grupo-personagens/preview.html.
+ *
+ * Esquerda: os personagens da conta em cards com o desenho (como a janela Personagens); os do grupo vêm primeiro e em
+ * destaque, na ordem da barra e das teclas (arraste para mudar). Clique num card = a ficha dele; fora do grupo, "Adicionar".
+ * As opções do grupo ficam na aba "Opções do grupo". O desenho segue a aparência do servidor: trocar item ou costume muda o card sozinho. Direita: a ficha do escolhido com as abas Personagem, Classe, Skills e Auto Caça. O modo e quem ele segue
+ * são do grupo; como ele luta é o Auto Caça de sempre ("Configurar no Auto Caça…" abre a janela já nesse personagem).
+ *
+ * Servidor: @grupoui (ver GrupoWidget.js). Dados: `estado` (lista completa ao abrir) e `ficha <cid>` do escolhido, a cada 3 s
+ * só com a janela aberta. Alt+Y, ☰ da barra ou Esc → Personagem. Instalado por scripts/mochila/grupo.py.
+ */
+import GUIComponent from 'UI/GUIComponent.js';
+import UIManager from 'UI/UIManager.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import DB from 'DB/DBManager.js';
+import SkillInfo from 'DB/Skills/SkillInfo.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import { fichaDoJob } from 'UI/Components/GuiaClasse/GuiaFichas.js';
+import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
+import { grupoEstado, aoMudar, pedir, acao, trocar, perguntar, esc, jobName, corDe, MODOS } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import css from './GrupoWindow.css?raw';
+
+const POLL = 3000;
+const ATR = ['STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK'], TRAIT = ['POW', 'STA', 'WIS', 'SPL', 'CON', 'CRT'];
+const skillNome = id => DB.getSkillName?.(id) || SkillInfo[id]?.SkillName || `Skill #${id}`;
+
+let keepOpen = false, sel = 0, aba = 'p', ficha = null, fichaDe = 0, timer = null, arrastando = 0;
+
+const win = new GUIComponent('GrupoWindow', css);
+win.render = () => `<div id="GrupoWindow" class="ui-win">
+	<div class="ui-win-title gwn-title"><span class="ui-title-text">Grupo de personagens</span>
+		<button class="ui-titlebtn" data-a="help" title="Como funciona">?</button>
+		<button class="ui-titlebtn ui-x" data-a="close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body gwn-body">
+		<div class="gwn-l">
+			<div class="gwn-h5">No grupo <span class="ui-muted gwn-cnt"></span><span class="grow"></span><span class="gwn-note">arraste para ordenar</span></div>
+			<div class="gwn-cards gwn-in"></div>
+			<div class="gwn-h5">Na conta <span class="ui-muted gwn-cnt2"></span></div>
+			<div class="gwn-cards gwn-out"></div>
+		</div>
+		<div class="gwn-r">
+			<div class="gwn-who"></div>
+			<div class="ui-tabs gwn-tabs"><button data-t="p" class="on">Personagem</button><button data-t="c">Classe</button><button data-t="s">Skills</button><button data-t="a">Auto Caça</button><button data-t="o">Opções do grupo</button></div>
+			<div class="gwn-pane" data-p="p"></div>
+			<div class="gwn-pane" data-p="c" hidden></div>
+			<div class="gwn-pane" data-p="s" hidden></div>
+			<div class="gwn-pane" data-p="a" hidden></div>
+			<div class="gwn-pane gwn-opcoes" data-p="o" hidden>
+				<label class="ui-switch" title="A câmera sobe às nuvens na troca e desce no personagem novo."><input type="checkbox" data-o="voo"><i></i>Voo de câmera na troca</label>
+				<label class="ui-switch" title="Ao entrar no jogo, quem estava no grupo volta ao seu lado."><input type="checkbox" data-o="volta"><i></i>Voltar com o grupo ao entrar no jogo</label>
+				<label class="ui-switch" title="A barra com os personagens do grupo na tela."><input type="checkbox" data-o="barra"><i></i>Barra do Grupo na tela</label>
+				<span class="gwn-note">EXP da party</span>
+				<span class="ui-seg gwn-exp"><button data-exp="0">Cada um a sua</button><button data-exp="1">Dividir igual</button></span>
+				<div class="gwn-foot">
+					<button class="ui-btn sm" data-a="call" title="Todos para o seu lado">⤓ Chamar todos</button>
+					<button class="ui-btn sm" data-a="soltar" title="Todos os outros saem do jogo; voltam no próximo login se a opção estiver ligada">Soltar todos</button>
+				</div>
+			</div>
+		</div>
+	</div>
+	<div class="gwn-help" hidden><div class="ui-dialog">
+		<b>Grupo de personagens</b>
+		<p>Os personagens do grupo ficam no mundo ao mesmo tempo. Você controla um; os outros jogam pelo Auto Caça no modo de cada um:</p>
+		<p><b>Seguir</b>: caça perto de você e vem junto. <b>Solo</b>: caça sozinho no mapa. <b>Parado</b>: fica onde está. Em qualquer modo, quando você troca de mapa todos vão junto.</p>
+		<p>Clique num personagem da barra para jogar com ele. A ordem da lista é a da barra e das teclas (Esc → Atalhos de teclado, grupo Personagem).</p>
+		<div class="ui-win-foot"><span class="grow"></span><button class="ui-btn sm pri" data-a="help-ok">Entendi</button></div>
+	</div></div>
+</div>`;
+win.needFocus = true;
+const root = () => win.getRoot();
+const $ = s => root()?.querySelector(s);
+const st = () => grupoEstado();
+const membro = cid => st()?.g?.find(m => m[0] === cid);
+
+function toast(texto, tipo = 'ok') { try { UiTheme.winToast(win, texto, tipo); } catch { /* sem tema */ } }
+
+// ---------------------------------------------------------------- desenho dos personagens (CharSprite, como a janela Personagens)
+const FRAME = 120;          // ~8 quadros por segundo, só com a janela aberta (DESEMPENHO.md)
+const LOOK = ['sex', 'head', 'headpalette', 'bodypalette', 'body', 'weapon', 'shield', 'accessory', 'accessory2', 'accessory3', 'robe'];
+const lookDe = (job, v) => { const o = { job }; LOOK.forEach((k, i) => { o[k] = Number(v?.[i]) || 0; }); return o; };
+const pessoas = new Map();  // aparência -> { entity, ready, loading, retryAt }
+let pessoasN = 0;
+function pessoa(look) {
+	const key = JSON.stringify(look);
+	if (!pessoas.has(key)) {
+		const p = { entity: makeChar(look, `grupo${pessoasN++}`), ready: false, loading: false, retryAt: 0 };
+		pessoas.set(key, p);
+		carregar(p);
+	}
+	return pessoas.get(key);
+}
+function carregar(p) {
+	p.loading = true;
+	loadChar(p.entity).then(ok => { p.ready = ok; p.loading = false; p.retryAt = ok ? 0 : Date.now() + 2000; })
+		.catch(() => { p.loading = false; p.retryAt = Date.now() + 2000; });
+}
+const figuras = new Map();  // canvas -> pessoa
+let ultimoQuadro = 0, raf = 0;
+function animar() {
+	raf = 0;
+	if (!win.__active) return;
+	const agora = Date.now();
+	if (agora - ultimoQuadro >= FRAME) {
+		ultimoQuadro = agora;
+		for (const [canvas, p] of figuras) {
+			if (!canvas.isConnected) { figuras.delete(canvas); continue; }
+			if (p.ready) drawChar(canvas, p.entity, { action: 0, time: agora });
+			else if (!p.loading && agora >= p.retryAt) carregar(p);
+		}
+	}
+	raf = requestAnimationFrame(animar);
+}
+/** Liga o canvas à aparência; aparência nova (item, costume) troca o desenho. */
+function desenho(canvas, look) {
+	const key = JSON.stringify(look);
+	if (canvas.dataset.look === key) return;
+	canvas.dataset.look = key;
+	figuras.set(canvas, pessoa(look));
+	if (!raf && win.__active) raf = requestAnimationFrame(animar);
+}
+const nomeMapa = map => { try { return DB.getMapName?.(`${map}.rsw`, '') || map; } catch { return map; } };
+
+// ---------------------------------------------------------------- esquerda
+/** Todos os personagens da conta: os do grupo (na ordem) e os de fora. */
+function todos() {
+	const s = st(), g = s?.g || [], c = s?.c || [];
+	const dentro = g.map((m, i) => ({ cid: m[0], nome: m[1], job: m[2], base: m[3], jl: m[4], mapa: m[9], dead: !!m[11], modo: m[12] || 0,
+		look: lookDe(m[2], m[14]), grupo: true, ordem: i + 1, eu: m[0] === s.me }));
+	const fora = c.map(v => ({ cid: v[0], nome: v[1], job: v[2], base: v[3], jl: v[6] || 0, mapa: v[8] || '', online: !!v[4], pode: !!v[5],
+		look: lookDe(v[2], v[7]), grupo: false }));
+	return { dentro, fora };
+}
+const cards = new Map();    // cid -> elemento (o canvas do desenho fica entre as atualizações)
+function card(p) {
+	let el = cards.get(p.cid);
+	if (!el) {
+		el = document.createElement('div');
+		el.className = 'gwn-card';
+		el.dataset.cid = p.cid;
+		el.innerHTML = '<span class="gwn-ord"></span><span class="gwn-badge"></span><div class="gwn-art"><canvas width="150" height="120"></canvas></div>'
+			+ '<b class="gwn-nome"></b><span class="gwn-classe"></span><span class="gwn-nv"></span><span class="gwn-mapa"></span>';
+		cards.set(p.cid, el);
+	}
+	const por = p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : '';
+	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}`;
+	el.draggable = p.grupo;
+	el.title = p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo`;
+	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
+	el.querySelector('.gwn-badge').innerHTML = p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
+	el.querySelector('.gwn-nome').textContent = p.nome;
+	el.querySelector('.gwn-classe').textContent = jobName(p.job);
+	el.querySelector('.gwn-nv').textContent = `Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''}`;
+	el.querySelector('.gwn-mapa').textContent = p.dead ? 'caído' : nomeMapa(p.mapa);
+	desenho(el.querySelector('canvas'), p.look);
+	return el;
+}
+function encher(box, lista) {
+	const quer = lista.map(card);
+	if (quer.length === box.children.length && quer.every((el, i) => box.children[i] === el)) return;
+	box.replaceChildren(...quer);
+}
+function drawList() {
+	const s = st();
+	const { dentro, fora } = todos();
+	$('.gwn-cnt').textContent = `${dentro.length}/12`;
+	$('.gwn-cnt2').textContent = s?.c ? `${fora.length}` : '';
+	if (!sel || (!dentro.some(p => p.cid === sel) && !fora.some(p => p.cid === sel))) sel = s?.me || dentro[0]?.cid || 0;
+	const vivos = new Set([...dentro, ...fora].map(p => p.cid));
+	for (const cid of [...cards.keys()]) if (!vivos.has(cid)) cards.delete(cid);
+	encher($('.gwn-in'), dentro);
+	if (s?.c) encher($('.gwn-out'), fora);
+	else if (!$('.gwn-out').children.length) $('.gwn-out').innerHTML = '<div class="ui-sk gwn-sk-card"></div><div class="ui-sk gwn-sk-card"></div>';
+	const o = s?.o || {};
+	const p = globalThis.__grupoTrocaPrefs;
+	$('[data-o="voo"]').checked = !!(p ? p.voo : true);
+	$('[data-o="volta"]').checked = o.volta !== 0;
+	$('[data-o="barra"]').checked = UIManager.getComponent('GrupoWidget')?.barraLigada?.() !== false;
+	root().querySelectorAll('[data-exp]').forEach(b => {
+		b.classList.toggle('on', +b.dataset.exp === (o.exp || 0));
+		b.disabled = !o.party;
+		b.title = o.party ? '' : 'Sem party ainda: ela é criada quando o grupo tem dois ou mais.';
+	});
+}
+
+// ---------------------------------------------------------------- direita
+function drawWho() {
+	const s = st(), m = membro(sel);
+	const who = $('.gwn-who');
+	const fora = !m ? todos().fora.find(p => p.cid === sel) : null;
+	if (!m && !fora) { who.innerHTML = '<div class="ui-empty">Escolha um personagem à esquerda.</div>'; return; }
+	const p = m ? todos().dentro.find(x => x.cid === sel) : fora;
+	const mine = !!m && p.eu;
+	const por = !m && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : '');
+	const acts = m ? (mine ? '<span class="ui-tag">você está com ele</span>'
+		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="tirar">Tirar do grupo</button>`)
+		: `<button class="ui-btn sm pri" data-carrega="${p.cid}" ${por ? 'disabled' : ''}>Adicionar ao grupo</button>${por ? `<span class="gwn-note">${esc(por)}</span>` : ''}`;
+	let canvas = who.querySelector('canvas');
+	if (!canvas) {
+		who.innerHTML = '<div class="gwn-sprite"><canvas width="110" height="120"></canvas></div><div class="gwn-who-tx"></div>';
+		canvas = who.querySelector('canvas');
+	}
+	who.querySelector('.gwn-who-tx').innerHTML = `<h3>${esc(p.nome)}</h3><div class="gwn-sub">${esc(jobName(p.job))} · Nv ${p.base}${p.jl ? ` / ${p.jl}` : ''} · ${esc(nomeMapa(p.mapa))}${p.dead ? ' · <span class="ui-bad-tx">caído</span>' : ''}${m ? '' : ' · fora do grupo'}</div>
+		<div class="gwn-acts">${acts}</div>`;
+	desenho(canvas, p.look);
+}
+
+function paneP() {
+	const f = ficha && fichaDe === sel ? ficha : null;
+	const p = $('[data-p="p"]');
+	if (!f) { p.innerHTML = '<div class="ui-sk gwn-sk-lg"></div><div class="ui-sk gwn-sk-lg"></div>'; return; }
+	const n = v => Number(v).toLocaleString('pt-BR');
+	const temTrait = f.tr.some(v => v > 0);
+	p.innerHTML = `<div class="gwn-stats">${ATR.map((k, i) => `<span class="gwn-st"><b>${f.st[i]}</b><small>${k}</small></span>`).join('')}
+		${temTrait ? TRAIT.map((k, i) => `<span class="gwn-st trait"><b>${f.tr[i]}</b><small>${k}</small></span>`).join('') : ''}</div>
+		<div class="gwn-grid2">
+			<div class="gwn-kv"><span>HP</span><span>${n(f.hp)} / ${n(f.hpm)}</span><span>SP</span><span>${n(f.sp)} / ${n(f.spm)}</span>
+				<span>Peso</span><span>${n(f.peso)} / ${n(f.pesom)}</span><span>Zeny</span><span class="ui-zeny">${n(f.zeny)}</span></div>
+			<div class="gwn-kv"><span>Mapa</span><span>${esc(f.mapa)} ${f.x},${f.y}</span>
+				<span>Base</span><span><div class="ui-progress exp" style="--v:${f.bexp / 10}%" title="${(f.bexp / 10).toFixed(1)}%"><i></i></div></span>
+				<span>Classe</span><span><div class="ui-progress exp" style="--v:${f.jexp / 10}%" title="${(f.jexp / 10).toFixed(1)}%"><i></i></div></span></div>
+		</div>
+		<div class="gwn-h5">Equipamento</div><div class="gwn-eq"></div>
+		<p class="gwn-note">Mochila, equipar e distribuir pontos: <b>Jogar com ele</b> (troca e abre a janela de sempre).</p>`;
+	const eq = p.querySelector('.gwn-eq');
+	if (!f.eq.length) eq.innerHTML = '<span class="gwn-note">Nada equipado.</span>';
+	for (const [, id, ref] of f.eq) {
+		const row = document.createElement('div');
+		row.className = 'gwn-eqi';
+		const slot = document.createElement('span');
+		slot.className = 'gwn-slot';
+		ItemSlot.fill(slot, { ITID: id, IsIdentified: 1, RefiningLevel: ref, count: 1 }, { count: false });
+		const txt = document.createElement('span');
+		txt.textContent = `${DB.getItemInfo?.(id)?.identifiedDisplayName || `Item #${id}`}${ref ? ` +${ref}` : ''}`;
+		row.append(slot, txt);
+		eq.append(row);
+	}
+}
+
+function paneC() {
+	const m = membro(sel), c = $('[data-p="c"]');
+	if (!m) { c.innerHTML = ''; return; }
+	const job = m[2], fc = fichaDoJob(job), mine = m[0] === st()?.me;
+	c.innerHTML = `<div class="gwn-kv"><span>Classe</span><span>${esc(jobName(job))}</span>
+		<span>Ficha do Guia</span><span>${fc ? esc(fc.ficha.classes[fc.key]?.nome || jobName(job)) : 'ainda não há ficha para esta classe'}</span></div>
+		${fc ? `<div><button class="ui-btn sm" data-a="guia" ${mine ? '' : 'disabled title="O Guia de Classe abre com o personagem que você controla: troque para ele."'}>Abrir o Guia de Classe</button></div>` : ''}
+		<p class="gwn-note">O Guia de Classe (Esc → Personagem) explica como a classe joga e como configurar o Auto Caça dela.</p>`;
+}
+
+function paneS() {
+	const f = ficha && fichaDe === sel ? ficha : null, s = $('[data-p="s"]');
+	if (!f) { s.innerHTML = '<div class="ui-sk gwn-sk-lg"></div>'; return; }
+	const sk = [...f.sk].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+	s.innerHTML = `<div class="gwn-h5">${sk.length} skills aprendidas</div>
+		<div class="gwn-skills">${sk.map(([id, lv]) => `<span title="#${id}">${esc(skillNome(id))} <b>${lv}</b></span>`).join('') || '<span class="gwn-note">Nenhuma.</span>'}</div>
+		<p class="gwn-note">Builds e distribuir pontos: Habilidades (Esc → Personagem), com o personagem que você controla.</p>`;
+}
+
+function paneA() {
+	const s = st(), m = membro(sel), a = $('[data-p="a"]');
+	if (!m) { a.innerHTML = ''; return; }
+	const [cid, , , , , , , , , , , , modo = 0, faz = ''] = m;
+	const mine = cid === s.me;
+	a.innerHTML = `<div class="gwn-live"><span class="gwn-dot${mine || modo === 2 || !faz ? ' off' : ''}"></span><span>${mine ? 'Você está com este personagem: o Auto Caça dele é o seu (janela de sempre).'
+			: modo === 2 ? 'Parado onde está.' : `Auto Caça: ${esc(faz || 'esperando')}`}</span></div>
+		${mine ? '' : `<div class="gwn-kv"><span>Modo</span><span class="ui-seg">${MODOS.map(([nome, dica], i) => `<button data-modo="${i}" class="${i === modo ? 'on' : ''}" title="${esc(dica)}">${nome}</button>`).join('')}</span>
+			<span>Segue</span><span><select class="ui-select" disabled title="Seguir outro membro (subgrupos) fica para a #803"><option>Quem você controla</option></select></span></div>`}
+		<p class="gwn-note">O modo e quem ele segue são do grupo. Como ele luta (postura, skills, suporte, poções, Asa, coleta) é o <b>Auto Caça</b> de sempre:
+			a janela abre já neste personagem, sem precisar trocar.</p>
+		<div><button class="ui-btn sm pri" data-a="bot">Configurar no Auto Caça…</button></div>`;
+}
+
+function drawPanes() {
+	root().querySelectorAll('.gwn-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === aba));
+	root().querySelectorAll('.gwn-pane').forEach(p => { p.hidden = p.dataset.p !== aba; });
+	if (aba === 'o') return;   // opções do grupo: fixas, valem para todos
+	if (!membro(sel)) {
+		root().querySelectorAll('.gwn-pane:not([data-p="o"])').forEach(p => { p.innerHTML = '<div class="ui-empty">A ficha aparece quando o personagem está no grupo (ele entra no mundo ao seu lado).</div>'; });
+		return;
+	}
+	if (aba === 'p') paneP();
+	else if (aba === 'c') paneC();
+	else if (aba === 's') paneS();
+	else paneA();
+}
+
+function draw() {
+	if (!win.__active) return;
+	drawList();
+	drawWho();
+	drawPanes();
+}
+
+async function lerFicha() {
+	if (!win.__active || !sel || !membro(sel)) return;
+	const pedido = sel;
+	let r = '';
+	try { r = await perguntar(`ficha ${pedido}`); } catch { return; }
+	if (!r.startsWith('ok|') || pedido !== sel) return;
+	try { ficha = JSON.parse(r.slice(3)); fichaDe = pedido; } catch { return; }
+	if (aba === 'p' || aba === 's') drawPanes();
+}
+
+function escolher(cid) {
+	if (cid === sel) return;
+	sel = cid;
+	ficha = null;
+	fichaDe = 0;
+	draw();
+	lerFicha();
+}
+
+function syncTimer() {
+	clearInterval(timer);
+	timer = null;
+	if (win.__active) timer = setInterval(() => { pedir(); lerFicha(); }, POLL);
+}
+
+// ---------------------------------------------------------------- abrir/fechar
+win.abrir = function (cid) {
+	keepOpen = true;
+	if (cid) { sel = cid; ficha = null; fichaDe = 0; aba = 'p'; }
+	if (!this.__active) this.append(); else { this.focus?.(); draw(); lerFicha(); }
+};
+win.open = function () { this.abrir(); };
+win.close = function () { keepOpen = false; this.remove(); };
+win.toggle = function () { if (this.__active) this.close(); else this.abrir(); };
+
+win.init = function () {
+	this.draggable('.gwn-title');
+	const r = this.getRoot();
+	r.addEventListener('click', async e => {
+		const t = e.target;
+		const a = t.closest('[data-a]')?.dataset.a;
+		const m = membro(sel);
+		if (a === 'close') return this.close();
+		if (a === 'help') { $('.gwn-help').hidden = false; return; }
+		if (a === 'help-ok') { $('.gwn-help').hidden = true; return; }
+		if (a === 'call') { const x = await acao('chamar'); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'soltar') { const x = await acao('soltar todos'); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'play' && m) return trocar(m[0], m[1]);
+		if (a === 'chamar1' && m) { const x = await acao(`chamar ${m[0]}`); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'tirar' && m) { const x = await acao(`soltar ${m[0]}`); setTimeout(() => pedir(true), 2500); return toast(x.texto, x.ok ? 'ok' : 'bad'); }
+		if (a === 'bot' && m) return UIManager.getComponent('BotWindow')?.openFor?.(m[0], m[1]);
+		if (a === 'guia') return UIManager.getComponent('GuiaClasseWindow')?.open?.();
+		const car = t.closest('[data-carrega]')?.dataset.carrega;
+		if (car) { const x = await acao(`carregar ${car}`); toast(x.texto, x.ok ? 'ok' : 'bad'); setTimeout(() => pedir(true), 4000); return; }
+		const ex = t.closest('[data-exp]');
+		if (ex && !ex.disabled) {
+			const x = await acao(`exp ${ex.dataset.exp}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			// A mudança passa pelo char-server: o estado logo em seguida ainda vem com o valor antigo. Mostra já e confere depois.
+			if (x.ok && st()?.o) { st().o.exp = +ex.dataset.exp; drawList(); }
+			setTimeout(() => pedir(true), 1500);
+			return;
+		}
+		const md = t.closest('[data-modo]');
+		if (md && m) { const x = await acao(`modo ${m[0]} ${md.dataset.modo}`); toast(x.texto, x.ok ? 'ok' : 'bad'); return; }
+		const tab = t.closest('.gwn-tabs button');
+		if (tab) { aba = tab.dataset.t; drawPanes(); if (aba === 'p' || aba === 's') lerFicha(); return; }
+		const row = t.closest('.gwn-card');
+		if (row) escolher(+row.dataset.cid);
+	});
+	r.addEventListener('change', async e => {
+		const o = e.target?.dataset?.o;
+		if (!o) return;
+		const on = e.target.checked;
+		if (o === 'voo') {
+			const p = globalThis.__grupoTrocaPrefs;
+			if (p) { p.voo = on; p.save?.(); }
+			toast(`Voo de câmera: ${on ? 'ligado' : 'desligado'}.`);
+		} else if (o === 'barra') {
+			UIManager.getComponent('GrupoWidget')?.mostrarBarra?.(on);
+			toast(`Barra do Grupo: ${on ? 'na tela' : 'escondida'}.`);
+		} else if (o === 'volta') {
+			const x = await acao(`volta ${on ? 1 : 0}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			pedir(true);
+		}
+	});
+	// arrastar para ordenar (a ordem é a da barra e das teclas)
+	r.addEventListener('dragstart', e => { const row = e.target.closest?.('.gwn-card.in'); if (!row) return; arrastando = +row.dataset.cid; e.dataTransfer.effectAllowed = 'move'; row.classList.add('drag'); });
+	r.addEventListener('dragend', e => { e.target.closest?.('.gwn-card')?.classList.remove('drag'); arrastando = 0; });
+	r.addEventListener('dragover', e => { if (arrastando && e.target.closest?.('.gwn-card.in')) e.preventDefault(); });
+	r.addEventListener('drop', async e => {
+		const alvo = e.target.closest?.('.gwn-card.in');
+		if (!arrastando || !alvo) return;
+		e.preventDefault();
+		const ids = (st()?.g || []).map(m => m[0]).filter(id => id !== arrastando);
+		const at = ids.indexOf(+alvo.dataset.cid);
+		const caixa = alvo.getBoundingClientRect();
+		const depois = e.clientX > caixa.left + caixa.width / 2;
+		ids.splice(at < 0 ? ids.length : at + (depois ? 1 : 0), 0, arrastando);
+		arrastando = 0;
+		const x = await acao(`ordem ${ids.join(',')}`);
+		toast(x.texto, x.ok ? 'ok' : 'bad');
+	});
+};
+win.onAppend = function () {
+	draw();
+	if (!raf) raf = requestAnimationFrame(animar);
+	syncTimer();
+	setTimeout(async () => { await pedir(true); draw(); lerFicha(); }, 400);
+};
+win.onRemove = () => { clearInterval(timer); timer = null; if (raf) cancelAnimationFrame(raf); raf = 0; };
+win.onKeyDown = function (event) {
+	if (event.key !== 'Escape') return true;
+	if (!$('.gwn-help').hidden) $('.gwn-help').hidden = true;
+	else this.close();
+	return false;
+};
+win.onTrocaPersonagem = () => { ficha = null; fichaDe = 0; if (win.__active) { draw(); lerFicha(); } };
+aoMudar((s, aviso) => {
+	if (!win.__active) return;
+	if (aviso) return;   // o resultado já vai no toast da ação
+	draw();
+});
+/** Reabre depois do teleporte se o jogador deixou aberta (a barra volta a cada mapa). */
+addEventListener('ro-grupo-barra-montada', () => { if (keepOpen && !win.__active) win.append(); });
+
+(globalThis.__escTiles ||= []).push(() => ({
+	id: 'grupo', c: 'char', l: 'Grupo de personagens', i: 'swap', kw: 'grupo party trocar personagem membros carregar',
+	note: (st()?.g?.length || 0) >= 2 ? `${st().g.length} no grupo` : '', run: () => win.toggle(),
+}));
+Hotkeys.register({ id: 'grupo.toggle', label: 'Abrir ou fechar a janela do Grupo', module: 'Grupo de personagens', group: 'personagem',
+	default: { code: 'KeyY', alt: true }, run: () => win.toggle() });
+
+export default UIManager.addComponent(win);

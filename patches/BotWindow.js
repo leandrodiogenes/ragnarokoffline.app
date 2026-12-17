@@ -36,6 +36,7 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
+import { grupoEstado } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
 
@@ -122,6 +123,7 @@ let ask = null;
 let server = null;          // última resposta completa do servidor
 let draft = null;           // { semdano, rota, ign: Set }
 let live = null;            // último status (get ou @@event)
+let alvo = null;            // #792: { cid, nome } = configurando um membro do grupo (pedidos com `para <cid>`); null = você
 let busy = false;
 let tab = prefs.tab || 'cacada';
 let keepOpen = false;       // aberta pelo jogador e não fechada por ele: volta depois da Asa/troca de mapa
@@ -149,16 +151,22 @@ function message(text, kind) {
 	UiTheme.winResult(BotWindow, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
+/** Linha do @botui; com um membro escolhido no seletor vai como `para <cid> ...` (o servidor responde na sua conexão). */
+function linha(verb, text) {
+	const l = text ? `${verb} ${text}` : verb;
+	return alvo ? `para ${alvo.cid} ${l}` : l;
+}
+
 async function request(verb, text, timeout = 6000) {
 	if (!ask) throw new Error('Ponte com o servidor indisponível.');
 	let raw;
 	try {
-		raw = await ask(CMD, text ? `${verb} ${text}` : verb, timeout);
+		raw = await ask(CMD, linha(verb, text), timeout);
 	} catch (e) {
 		// Logo depois da Asa/troca de mapa o servidor ainda está no warp e o comando se perde: tenta de novo.
 		if (!/no answer/.test(e.message)) throw e;
 		await new Promise(r => setTimeout(r, 1000));
-		raw = await ask(CMD, text ? `${verb} ${text}` : verb, timeout);
+		raw = await ask(CMD, linha(verb, text), timeout);
 	}
 	const bar = raw.indexOf('|');
 	const kind = bar < 0 ? raw : raw.slice(0, bar);
@@ -467,9 +475,10 @@ function drawLive() {
 	$('.bw-map').dataset.map = st.m || server?.map || '';
 	const sw = $('.bw-on');
 	if (!busy) sw.checked = on;
-	sw.disabled = busy || (!!server?.town && !on);
-	sw.closest('label').title = server?.town && !on ? 'Cidade: o bot não liga aqui.' : 'Liga e desliga o bot';
-	BotIcon.update(on, st.s);
+	sw.disabled = busy || !!alvo || (!!server?.town && !on);
+	sw.closest('label').title = alvo ? `O bot de ${alvo.nome} liga e desliga pelo modo do grupo (Seguir, Solo, Parado).`
+		: server?.town && !on ? 'Cidade: o bot não liga aqui.' : 'Liga e desliga o bot';
+	if (!alvo) BotIcon.update(on, st.s);
 	if (draft && tab === 'ataque') {
 		const mi = $('.bw-sk-mi');
 		mi.hidden = !st.mi;
@@ -1458,6 +1467,7 @@ function drawPrio() {
 
 function draw() {
 	if (!BotWindow.__active || !draft) return;
+	drawWho();
 	drawTabs();
 	$('.bw-semdano').checked = draft.semdano;
 	$('.bw-mvp').checked = draft.mvp;
@@ -1587,6 +1597,7 @@ BotWindow.serverEvent = function (text) {
 	let data;
 	try { data = JSON.parse(text); } catch { return; }
 	if (data.open) { this.open(); return; }
+	if (alvo) return;   // #792: o status ao vivo é do personagem que você controla; o do membro vem pelo get
 	if (data.dg) {  // diagnóstico por habilidade (linha própria, #491)
 		diagNow = data.dg;
 		if (this.__active && tab === 'avancado') drawDiag();
@@ -1646,10 +1657,43 @@ let refreshTimer = null;
 
 BotWindow.close = function () {
 	keepOpen = false;
+	if (alvo) { alvo = null; server = null; draft = null; }
 	if (isDirty()) draft = draftFrom(server);  // fechar sem salvar = descartar (só quando VOCÊ fecha)
 	if (this.__active) this.remove();
 };
 BotWindow.toggle = function () { if (this.__active) this.close(); else this.open(); };
+
+// ---------------------------------------------------------------- #792: configurar um membro do grupo
+function membrosDoGrupo() {
+	const g = grupoEstado();
+	return g?.g?.length >= 2 ? g : null;
+}
+function drawWho() {
+	const sel = $('.bw-who'), g = membrosDoGrupo();
+	if (!sel) return;
+	sel.closest('.bw-box').hidden = !g;
+	const t = $('.bw-title');
+	if (t) t.textContent = alvo ? `Auto Caça · ${alvo.nome}` : 'Auto Caça';
+	if (!g) return;
+	const html = g.g.map(m => `<option value="${m[0]}"${(alvo ? alvo.cid : g.me) === m[0] ? ' selected' : ''}>${m[1].replace(/[<&]/g, '')}${m[0] === g.me ? ' (você)' : ''}</option>`).join('');
+	if (sel.innerHTML !== html) sel.innerHTML = html;
+}
+/** Troca o personagem configurado. O rascunho não salvo do anterior é descartado (seria gravado no outro). */
+function escolherAlvo(cid, nome) {
+	const g = grupoEstado();
+	alvo = !cid || cid === g?.me ? null : { cid, nome: nome || g?.g?.find(m => m[0] === cid)?.[1] || `#${cid}` };
+	server = null;
+	draft = null;
+	live = null;
+	drawWho();
+	if (BotWindow.__active) { message('Carregando...'); load(); }
+}
+/** Janela do Grupo e barra: "Configurar no Auto Caça…" de um membro. */
+BotWindow.openFor = function (cid, nome) {
+	keepOpen = true;
+	if (!this.__active) this.append();
+	escolherAlvo(Number(cid), nome);
+};
 
 BotWindow.init = function () {
 	// tooltips (#390): monstros da aba Caçada e das regras de munição; o mapa atual no topo
@@ -1671,6 +1715,13 @@ BotWindow.init = function () {
 		paneScroll = 0;
 	}));
 	$('.bw-on').addEventListener('change', e => toggleOn(e.target.checked));
+	// #792: seletor de personagem (só com grupo de personagens): configura um membro sem trocar para ele
+	const quem = document.createElement('div');
+	quem.className = 'bw-box';
+	quem.hidden = true;
+	quem.innerHTML = '<small>Personagem</small><select class="bw-sel bw-who" title="Configurar o Auto Caça de outro personagem do grupo, sem trocar"></select>';
+	$('.bw-top').insertBefore(quem, $('.bw-top .bw-box'));
+	$('.bw-who').addEventListener('change', e => escolherAlvo(Number(e.target.value)));
 	$('.bw-semdano').addEventListener('change', e => { draft.semdano = e.target.checked; drawFoot(); });
 	$('.bw-mvp').addEventListener('change', e => { draft.mvp = e.target.checked; drawPrio(); drawMobs(); drawFoot(); });
 	$('.bw-mvpprio').addEventListener('change', e => { draft.mvpprio = e.target.checked; drawFoot(); });
@@ -2054,6 +2105,32 @@ BotIcon.onAppend = function () {
 			// sem resposta: o próximo mapa tenta de novo
 		}
 	}, 2500);
+};
+
+/**
+ * Troca de personagem do grupo (#801): configuração, rascunho e status são do personagem. O rascunho não salvo do anterior
+ * não vale para o novo (seria gravado nele): descarta e carrega o do novo na hora.
+ */
+BotIcon.onTrocaPersonagem = function () {
+	clearTimeout(iconTimer);
+	clearTimeout(refreshTimer);
+	if (alvo && alvo.cid === grupoEstado()?.me) alvo = null;   // #792: passou a ser você
+	server = null;
+	draft = null;
+	live = null;
+	iconState = { on: false, s: 'desligado' };
+	BotIcon.update(false, 'desligado');
+	if (BotWindow.__active) {
+		BotWindow.open();
+		return;
+	}
+	request('get', '', 6000).then(r => {
+		if (r.kind !== 'ok') return;
+		server = r.data;
+		learnNames(server);
+		live = r.data.st;
+		BotIcon.update(!!live?.on, live?.s);
+	}).catch(() => {});
 };
 
 export const botIcon = UIManager.addComponent(BotIcon);

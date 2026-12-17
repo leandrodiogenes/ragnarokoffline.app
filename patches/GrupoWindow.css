@@ -1,0 +1,72 @@
+/* Janela do Grupo (épico 55, #792). Só tokens e kit do tema. Prévia: docs/grupo-personagens/preview.html */
+:host { --ui-mod: #6f9bd1; }
+#GrupoWindow{width:1060px;position:relative}
+#GrupoWindow *{box-sizing:border-box}
+#GrupoWindow .grow{flex:1}
+#GrupoWindow .gwn-title{cursor:move}
+#GrupoWindow .gwn-body{display:grid;grid-template-columns:380px 1fr;gap:14px;padding:12px;min-height:600px}
+#GrupoWindow .gwn-l{display:flex;flex-direction:column;gap:6px;min-width:0;max-height:min(760px, calc(100vh - 140px));overflow-y:auto;padding-right:4px}
+#GrupoWindow .gwn-r{display:flex;flex-direction:column;gap:10px;min-width:0}
+#GrupoWindow .gwn-h5{margin:4px 0 2px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);font-weight:600;display:flex;align-items:center;gap:6px}
+#GrupoWindow .gwn-note{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
+#GrupoWindow .gwn-list{display:flex;flex-direction:column;gap:6px}
+#GrupoWindow .gwn-sk{height:46px;border-radius:var(--ui-r-md)}
+#GrupoWindow .gwn-sk-lg{height:70px;border-radius:var(--ui-r-md);margin-bottom:8px}
+/* cards dos personagens (como a janela Personagens): os do grupo em destaque */
+#GrupoWindow .gwn-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#GrupoWindow .gwn-sk-card{height:206px;border-radius:var(--ui-r-md)}
+#GrupoWindow .gwn-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 6px 8px;border-radius:var(--ui-r-md);
+  background:var(--ui-card);border:1px solid var(--ui-line);cursor:pointer;text-align:center;min-width:0}
+#GrupoWindow .gwn-card:hover{background:var(--ui-card-h);border-color:var(--ui-line-2)}
+#GrupoWindow .gwn-card.in{border-color:var(--ui-ac-line);box-shadow:inset 0 3px 0 var(--ui-mod)}
+#GrupoWindow .gwn-card.eu{border-color:var(--ui-mod);box-shadow:0 0 0 1px var(--ui-mod),inset 0 3px 0 var(--ui-mod)}
+#GrupoWindow .gwn-card.sel{background:var(--ui-sel)}
+#GrupoWindow .gwn-card.off{opacity:.6}
+#GrupoWindow .gwn-card.dead canvas{filter:grayscale(1)}
+#GrupoWindow .gwn-card.drag{opacity:.4}
+#GrupoWindow .gwn-card.in{cursor:grab}
+#GrupoWindow .gwn-art{width:100%;height:120px;border-radius:var(--ui-r-sm);background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-info) 22%,transparent),transparent 72%),var(--ui-field);display:grid;place-items:center;overflow:hidden;margin-bottom:4px}
+#GrupoWindow .gwn-art canvas{width:150px;height:120px;object-fit:contain}
+#GrupoWindow .gwn-ord{position:absolute;left:10px;top:10px;z-index:1;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--ui-mod);color:var(--ui-on-mod);
+  font:700 calc(var(--ui-fs) - 2px)/18px var(--ui-font)}
+#GrupoWindow .gwn-ord:empty{display:none}
+#GrupoWindow .gwn-badge{position:absolute;right:10px;top:10px;z-index:1}
+#GrupoWindow .gwn-nome{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#GrupoWindow .gwn-classe{color:var(--ui-ac);font-size:calc(var(--ui-fs) - 1px)}
+#GrupoWindow .gwn-nv{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWindow .gwn-mapa{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#GrupoWindow .gwn-foot{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+#GrupoWindow .gwn-opcoes{gap:10px;max-width:420px}
+/* ficha */
+#GrupoWindow .gwn-who{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center;padding:8px;border-radius:var(--ui-r-md);background:var(--ui-card);border:1px solid var(--ui-line)}
+#GrupoWindow .gwn-who .ui-empty{grid-column:1/3}
+#GrupoWindow .gwn-sprite{width:110px;height:120px;border-radius:var(--ui-r-md);background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-info) 22%,transparent),transparent 72%),var(--ui-field);display:grid;place-items:center;overflow:hidden}
+#GrupoWindow .gwn-sprite canvas{width:110px;height:120px;object-fit:contain}
+#GrupoWindow .gwn-who h3{margin:0;font-size:calc(var(--ui-fs) + 3px)}
+#GrupoWindow .gwn-sub{color:var(--ui-tx-2);margin:2px 0 6px}
+#GrupoWindow .gwn-acts{display:flex;gap:6px;flex-wrap:wrap}
+#GrupoWindow .gwn-pane{display:flex;flex-direction:column;gap:8px}
+#GrupoWindow .gwn-pane[hidden]{display:none}
+#GrupoWindow .gwn-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#GrupoWindow .gwn-stats{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+#GrupoWindow .gwn-st{display:flex;flex-direction:column;align-items:center;padding:4px 0;border-radius:var(--ui-r-sm);background:var(--ui-well)}
+#GrupoWindow .gwn-st b{font-size:calc(var(--ui-fs) + 2px)}
+#GrupoWindow .gwn-st small{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 3px)}
+#GrupoWindow .gwn-st.trait b{color:var(--ui-trait)}
+#GrupoWindow .gwn-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center}
+#GrupoWindow .gwn-kv > span:nth-child(odd){color:var(--ui-tx-2)}
+#GrupoWindow .gwn-eq{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#GrupoWindow .gwn-eqi{display:flex;gap:6px;align-items:center;padding:3px 6px;border-radius:var(--ui-r-sm);background:var(--ui-well);font-size:calc(var(--ui-fs) - 1px);min-width:0}
+#GrupoWindow .gwn-eqi > span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#GrupoWindow .gwn-slot{flex:none;width:28px;height:28px;border-radius:4px;background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line)}
+#GrupoWindow .gwn-skills{display:flex;flex-wrap:wrap;gap:6px}
+#GrupoWindow .gwn-skills span{padding:3px 8px;border-radius:var(--ui-r-sm);background:var(--ui-well)}
+#GrupoWindow .gwn-skills b{color:var(--ui-ac)}
+#GrupoWindow .gwn-live{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:var(--ui-r-md);background:var(--ui-well)}
+#GrupoWindow .gwn-dot{width:8px;height:8px;border-radius:50%;background:var(--ui-ok);box-shadow:0 0 6px var(--ui-ok)}
+#GrupoWindow .gwn-dot.off{background:var(--ui-tx-3);box-shadow:none}
+/* ajuda */
+#GrupoWindow .gwn-help{position:absolute;inset:0;z-index:100;display:grid;place-items:center;background:var(--ui-scrim);border-radius:var(--ui-r-lg)}
+#GrupoWindow .gwn-help[hidden]{display:none}
+#GrupoWindow .gwn-help .ui-dialog{max-width:440px;display:flex;flex-direction:column;gap:6px}
+#GrupoWindow .gwn-help p{margin:0}

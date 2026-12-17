@@ -6,6 +6,7 @@ import * as Graphics from './GraphicsPasses.mjs';
 import * as Gltf from './GltfModels.mjs';
 import * as Windows from './PluginWindows.mjs';
 import { install as installSignIn } from './SignIn.mjs';
+import { install as installEntrada } from './Entrada.mjs';
 import * as Pregame from './PregameScreens.mjs';
 import * as WindowScale from './WindowScale.mjs';
 import * as MenuButtons from './MenuButtons.mjs';
@@ -583,6 +584,8 @@ export function init() {
             invoke: window.__ELECTRON__?.core?.invoke,
         }),
     });
+    // Entrada automática nossa (#798): só com o mod autologin desligado; precisa do bridge acima (telas e conta).
+    try { installEntrada(); } catch (error) { console.error('[Entrada] não ligou', error); }
     presence = startPresence({ invoke: window.__ELECTRON__?.core?.invoke, read: presenceState });
     const clear = () => Runtime.movement.clear('focus-lost');
     const compose = () => { composing = true; clear(); };

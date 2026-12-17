@@ -521,6 +521,15 @@ widget.onAppend = function () {
 	if (report.keepOpen && !report.__active) report.append();
 };
 widget.onRemove = () => { clearInterval(clock); drag = null; anchorLeft = false; endDragWatch(); };
+/** Troca de personagem do grupo (#801): a contagem e os fixados são do personagem; limpa e pede os do novo na hora. */
+widget.onTrocaPersonagem = function () {
+	cur = blank(); last = null; pins = []; goals = new Map(); hidden = new Set(); loaded = false;
+	readyAt = 0; subbed = null; built = '';
+	if (this.__active) rebuild(true);
+	drawReport();
+	syncSub();
+	if (!visible()) fetchAll();
+};
 widget.onDragStop = function () { endDragWatch(); prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; save(); };
 
 /** `@@event loot {...}`: só os itens que mudaram (o servidor junta em 1 s). */

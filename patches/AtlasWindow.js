@@ -1251,6 +1251,18 @@ globalThis.__atlasSection = el => {
 	win.showSection({ id: el.id, type: dungeon ? 1 : 0, name: el.getAttribute('data-displayname') || '' });
 	return true;
 };
+/**
+ * Troca de personagem do grupo (#801): favoritos, recentes e títulos são do personagem, e o "perto do meu nível" usa o nível
+ * dele. Relê na hora (o catálogo de mapas é o mesmo: só o nível muda).
+ */
+icon.onTrocaPersonagem = function () {
+	acct = null; sugg = null;
+	const lv = Number(Session.Character?.level) || 0;
+	if (cat && lv) cat.lv = lv;
+	if (win.__active) { refresh(true); return; }
+	if (quick.__active) loadAcct().then(() => { WorldData.emit('acct'); }).catch(() => {});
+};
+
 export const atlasIcon = UIManager.addComponent(icon);
 // Atalhos pelo hub (#569): Atlas e Teleporte rápido, só no mapa (o ícone está montado). prefs.hotkey/quickKey seguem como cópia.
 const hotkey = Hotkeys.register({

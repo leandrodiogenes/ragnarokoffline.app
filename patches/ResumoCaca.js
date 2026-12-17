@@ -608,6 +608,13 @@ widget.onAppend = function () {
 	if (report.keepOpen && !report.__active) report.append();
 };
 widget.onRemove = () => { clearInterval(timer); lift = null; rz = null; endDragWatch(); };
+/** Troca de personagem do grupo (#801): a sessão de caça é do personagem; limpa e assina a do novo na hora. */
+widget.onTrocaPersonagem = function () {
+	live = {}; liveAt = 0; det = null; detRev = -1; detAt = 0; hist = [null, null, null]; spark.length = 0;
+	errText = ''; errUntil = 0; readyAt = 0; subbed = false;
+	draw(); drawReport();
+	if (visible()) { sub(); if (wantLists()) fetchDetail(true); }
+};
 widget.onDragStop = function () { endDragWatch(); prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; save(); };
 
 /** `@@event botres {...}`: estado ao vivo (em partes, junta ao último). Ligou: o widget aparece sozinho. */

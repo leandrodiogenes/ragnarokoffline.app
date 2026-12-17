@@ -16,6 +16,7 @@ import Session from 'Engine/SessionStorage.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import SkillId from 'DB/Skills/SkillConst.js';
+import { PAIS, DESC } from './DpsSkillNames.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
 import UIManager from 'UI/UIManager.js';
 
@@ -29,7 +30,9 @@ export const prefs = Preferences.get('DpsMeter', { idle: 5, party: true, hist: {
 const listeners = new Set();
 function emit(kind, data) { for (const fn of listeners) { try { fn(kind, data); } catch (e) { console.error('[DpsMeter]', e); } } }
 
-export const skillName = id => (id ? (DB.getSkillName?.(id) || SkillInfo[id]?.SkillName || `Skill #${id}`) : 'Ataque básico');
+const nomeCliente = id => DB.getSkillName?.(id) || SkillInfo[id]?.SkillName || '';
+/** Nome da skill. Golpe interno do servidor (o client não conhece) leva o nome da skill de origem; senão, a descrição do rAthena. */
+export const skillName = id => (id ? (nomeCliente(id) || (PAIS[id] && nomeCliente(PAIS[id])) || DESC[id] || `Skill #${id}`) : 'Ataque básico');
 const now = () => performance.now();
 
 /** Um agregado por fonte (você, cada companheiro…): skills e o ataque básico dela. */
@@ -266,7 +269,31 @@ export function testState() {
 export function reset() { endFight(); fight = null; totals = newAgg(now()); recent = []; test = null; emit('change'); }
 // Grupo de personagens (#791): cada personagem com a sua contagem. A troca fecha a luta do anterior (gravada no histórico dele,
 // antes de o Session mudar) e zera a de agora; sem isso o "Desde o Reset" e o filtro "Você" misturavam os dois.
-addEventListener('ro-personagem-trocando', () => reset());
+/**
+ * Troca de personagem do grupo (#801): a luta e o total são do grupo e continuam. Só muda quem é "Você": o anterior vira um
+ * participante com o nome dele (chave = id na tela, como os outros membros) e o novo, que já contava como membro, vira "Você".
+ * O que é só do personagem (histórico de lutas por personagem, gráfico de "você") segue a chave dele.
+ */
+function trocarEu(agg, de, novo) {
+	if (!agg) return;
+	const eu = agg.src.get('me'), ele = novo ? agg.src.get(novo) : null;
+	agg.src.delete('me');
+	if (ele) agg.src.delete(novo);
+	if (eu && de.key) { eu.key = de.key; eu.by = 'party'; eu.label = de.name || 'Membro'; agg.src.set(de.key, eu); }
+	if (ele) { ele.key = 'me'; ele.by = 'me'; ele.label = 'Você'; agg.src.set('me', ele); }
+	if (agg.maxHit.key === 'me') agg.maxHit.key = de.key || '';
+	else if (novo && agg.maxHit.key === novo) agg.maxHit.key = 'me';
+	agg.secMe = [];
+	agg.marks = [];
+}
+addEventListener('ro-personagem-trocando', e => {
+	const d = e.detail || {};
+	const de = { key: d.de?.aid ? String(d.de.aid) : '', name: d.de?.name || '' };
+	const novo = d.aid ? String(d.aid) : '';
+	trocarEu(fight, de, novo);
+	trocarEu(totals, de, novo);
+	emit('change');
+});
 
 function tick() {
 	if (test && !test.armed && fight?.test === test && (now() - fight.start) / 1000 >= test.dur) {

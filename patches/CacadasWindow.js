@@ -3184,6 +3184,23 @@ MapTooltip.addChip({ id: 'hunt', order: 70, label: 'Caçada em andamento', provi
 	return huntsNow().filter(([, h]) => h.map === id).slice(0, 2).map(([kind, h]) => [`${kind}: ${huntTitle(h)} ${totalDone(h)}/${totalGoal(h)}`, 'hunt']);
 } });
 
+/**
+ * Troca de personagem do grupo (#801): as caçadas ativas, o quadro e as semanais são do personagem. Limpa na hora (o
+ * rastreador e o ícone não mostram mais as do anterior) e pede as do novo sem esperar os 2,5 s do mapa.
+ */
+CacadasIcon.onTrocaPersonagem = function () {
+	clearTimeout(iconTimer);
+	state = { ...state, board: [], active: [], doneToday: [], left: 0, done: 0, level: 0, nextBase: 0, nextJob: 0 };
+	week = { ...week, entries: [], frags: [] };
+	selectedBoard.clear();
+	selected = { tab, index: -1 };
+	CacadasIcon.update();
+	CacadasTracker.update?.();
+	if (CacadasWindow.__active) draw();
+	refresh({ quiet: true });
+	refreshWeek();
+	if (mtVisible()) { loadMvps(); loadMvpState(true); }
+};
 export default UIManager.addComponent(CacadasWindow);
 export const cacadasIcon = UIManager.addComponent(CacadasIcon);
 // Atalho pelo hub (#568): abre; se outra janela está na frente, traz para frente; na frente, fecha. position.hotkey segue como cópia.
