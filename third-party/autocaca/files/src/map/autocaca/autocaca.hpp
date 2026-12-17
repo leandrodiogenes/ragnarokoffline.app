@@ -30,6 +30,14 @@ void autocaca_test_end(map_session_data* sd);
 /// Habilidades ligadas do rodizio salvo (aba Ataque), na ordem.
 std::vector<uint16> autocaca_rotation(map_session_data* sd);
 
+/// Grupo de personagens (#789): liga a caca num membro sem client com a config dele. seguir = fora da luta fica perto de quem
+/// voce controla (midgard::grupo_lider_de, sem precisar de party). Cidade e mapa sem grade recusam (false). Sem mensagem.
+bool autocaca_grupo_cacar(map_session_data* sd, bool seguir);
+/// Para a caca do membro (sem mensagem).
+void autocaca_grupo_parar(map_session_data* sd);
+/// Texto curto do que o bot esta fazendo ("atacando", "seguindo o lider"...); "" parado.
+const char* autocaca_estado(int32 char_id);
+
 /// O personagem esta com a caca automatica ligada? (Midgard: separa automatico de manual.)
 bool autocaca_is_hunting(int32 char_id);
 

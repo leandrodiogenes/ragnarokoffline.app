@@ -46,3 +46,11 @@
 #GrupoWidget .gw-foot[hidden]{display:none}
 #GrupoWidget .gw-foot.ok{color:var(--ui-ok)}
 #GrupoWidget .gw-foot.bad{color:var(--ui-bad)}
+/* modo do membro (#789): selo que muda ao clicar */
+#GrupoWidget .gw-modo{flex:none;height:18px;padding:0 6px;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-sm);background:var(--ui-tile-h);color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/16px var(--ui-font);cursor:pointer}
+#GrupoWidget .gw-modo:hover{border-color:var(--ui-ac);color:var(--ui-tx)}
+#GrupoWidget .gw-modo.m0{color:var(--ui-ac);border-color:var(--ui-ac-line);background:var(--ui-ac-soft)}
+#GrupoWidget .gw-modo.m1{color:var(--ui-ok)}
+#GrupoWidget .gw-faz{color:var(--ui-tx-2)}
+#GrupoWidget .gw-opt{display:flex;flex-direction:column;gap:6px;padding:7px 8px;border-bottom:1px solid var(--ui-line)}
+#GrupoWidget .gw-opt[hidden]{display:none}

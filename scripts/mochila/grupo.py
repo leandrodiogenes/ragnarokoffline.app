@@ -57,4 +57,22 @@ def apply(root: Path, rb: Path):
         for anchor, block, marker in edits:
             s = add_after(s, anchor, block, marker, path)
         path.write_bytes(s.encode('utf-8'))
-    print('grupo: troca do "eu" e widget do grupo de personagens installed')
+    # F5 (#791), troca sem piscar: no teleporte para o mesmo mapa durante uma troca do grupo, as entidades ficam e sai só a
+    # cópia do personagem novo (ele vira o "eu"). A marca é posta pelo GrupoTroca e vale 5 s.
+    path = rb / 'src/Renderer/MapRenderer.js'
+    s = path.read_text(encoding='utf-8')
+    if 'globalThis.__grupoTroca' not in s:
+        old = '\t\tconst gl = Renderer.getContext();\n\t\tEntityManager.free();\n\t\tDamage.free(gl);'
+        new = ('\t\tconst gl = Renderer.getContext();\n'
+               '\t\tconst grupoTroca = globalThis.__grupoTroca; // grupo de personagens (#791): troca sem piscar\n'
+               '\t\tif (grupoTroca && Date.now() < grupoTroca.until) {\n'
+               '\t\t\tEntityManager.remove(grupoTroca.aid);\n'
+               '\t\t} else {\n'
+               '\t\t\tEntityManager.free();\n'
+               '\t\t}\n'
+               '\t\tDamage.free(gl);')
+        if s.count(old) != 1:
+            raise SystemExit(f'grupo: âncora do teleporte no mesmo mapa não encontrada ou repetida em {path}')
+        s = s.replace(old, new, 1)
+        path.write_bytes(s.encode('utf-8'))
+    print('grupo: troca do "eu", widget e voo de câmera do grupo de personagens installed')

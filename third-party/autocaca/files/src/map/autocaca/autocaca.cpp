@@ -65,6 +65,7 @@
 #include "../midgard/bestiary.hpp"
 #include "../midgard/chefes.hpp"
 #include "../midgard/dpsmeter.hpp"
+#include "../midgard/grupo.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -89,6 +90,8 @@ namespace autocaca {
 namespace {
 
 constexpr int32 TICK_MS = 200;
+constexpr int32 GRUPO_RAIO = 9;      // #789: no Seguir, so monstros ate aqui de quem voce controla
+constexpr int32 GRUPO_COLEIRA = 10;  // #789: no Seguir, mais longe que isto larga o alvo e vai atras
 constexpr t_tick STUCK_MS = 2500;      // sem mudar de celula com rota ativa = travado
 constexpr int32 MAX_STUCK_PER_GOAL = 3; // depois disso o destino e abandonado
 constexpr int32 BUCKET = 16;            // explorar: o mapa em quadrados de 16x16
@@ -293,6 +296,8 @@ struct Bot {
 	std::vector<SupSlot> sups;
 	int32 posture = 1;          // 0 tanque, 1 corpo a corpo, 2 distancia, 3 suporte e ataque, 4 so suporte
 	bool follow = false;        // seguir o lider fora da luta
+	bool grupo_seguir = false;  // #789: membro do grupo de personagens em "Seguir": segue quem voce controla (sem party)
+	bool grupo = false;         // #789: membro do grupo de personagens (Seguir ou Solo), sem client
 	bool following = false;
 	t_tick kite_at = 0;
 	int32 supports = 0;
@@ -1649,10 +1654,16 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 	struct Cand { int32 d; int32 gid; Cell c; bool aggro; int32 rank; bool fav; };
 	std::vector<Cand> cands;
 	int32 out_rank = 0;  // #267/#388: alvo priorizado no mapa, fora da tela: largar o resto e ir ate ele
+	map_session_data* lider = b.grupo_seguir ? midgard::grupo_lider_de(*sd) : nullptr;  // #789
+	if (lider != nullptr && lider->m != sd->m)
+		lider = nullptr;
 	MobScan it(sd->m);   // #465: só os monstros deste mapa
 	for (block_list* bl = it.first(); it.exists(); bl = it.next()) {
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (!mob_valid(md, sd->m, b.hunt_mvp))
+			continue;
+		// #789: no Seguir, longe de quem voce controla nao interessa (a nao ser que esteja batendo nele mesmo)
+		if (lider != nullptr && cheb(lider->x, lider->y, md->x, md->y) > GRUPO_RAIO && md->target_id != sd->id)
 			continue;
 		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
 		const int32 rank = prio_rank(b, md);
@@ -2047,7 +2058,10 @@ std::vector<block_list*> support_targets(map_session_data* sd, const SupSlot& sl
 		return out;
 	}
 	if (sl.dest == 2 || sl.dest == 3) {
-		if (map_session_data* l = party_leader(sd))
+		map_session_data* l = midgard::grupo_lider_de(*sd);  // #789: no grupo de personagens, o "lider" e quem voce controla
+		if (l == nullptr)
+			l = party_leader(sd);
+		if (l != nullptr)
 			out.push_back(l);
 		return out;
 	}
@@ -2860,7 +2874,10 @@ bool class_step(map_session_data* sd, Bot& b, t_tick now) {
 
 /// Seguir o lider: anda ate perto dele quando ele se afasta. Verdadeiro = esta indo (o seguidor de rota anda).
 bool follow_leader(map_session_data* sd, Bot& b, const NavGrid& g) {
-	map_session_data* l = party_leader(sd);
+	// #789: no grupo de personagens o "lider" e quem voce controla, mesmo sem party.
+	map_session_data* l = b.grupo_seguir ? midgard::grupo_lider_de(*sd) : nullptr;
+	if (l == nullptr)
+		l = party_leader(sd);
 	if (l == nullptr || pc_isdead(l)) {
 		b.following = false;
 		return false;
@@ -3140,6 +3157,10 @@ void stop(map_session_data* sd, Bot& b, const char* why);
 
 /// Ultimo recurso: desliga o bot e (se pedido) vai para a cidade escolhida.
 void mochila_full(map_session_data* sd, Bot& b, int32 pct, bool sell_on, bool store_on) {
+	if (b.grupo) {
+		b.state = "mochila cheia";  // #789: membro do grupo fica com voce; ir para a cidade so o separava
+		return;
+	}
 	char why[200];
 	const char* hint = (!sell_on && !store_on) ? " (Auto Sell e Auto Store desligados)"
 		: sell_on && sd->state.storage_flag ? " (Auto Sell pausado: Kafra aberta)" : "";
@@ -3539,10 +3560,17 @@ void stand_up(map_session_data* sd) {
 	}
 }
 
+/// #789: personagem sem client (membro do grupo) nao manda o "mapa carregado" depois de um teleporte: ficava fora do mapa,
+/// invisivel e "entrando no mapa" ate alguem o tirar de la. O servidor termina a chegada por ele.
+void chegar_sem_client(map_session_data* sd) {
+	if (sd->fd == 0 && sd->state.active && sd->prev == nullptr)
+		clif_parse_LoadEndAck(0, sd);
+}
+
 /// Asa: a infinita primeiro (nao gasta), senao uma comum se sobrar mais que a reserva.
 bool use_wing(map_session_data* sd, Bot& b, t_tick now) {
-	if (DIFF_TICK(now, b.wing_at) < WING_GAP_MS)
-		return false;
+	if (DIFF_TICK(now, b.wing_at) < WING_GAP_MS || b.grupo_seguir)
+		return false;  // #789: no Seguir a Asa o jogava longe de quem voce controla
 	struct map_data* md = map_getmapdata(sd->m);
 	if (md == nullptr || md->getMapFlag(MF_NOTELEPORT))
 		return false;
@@ -3565,6 +3593,7 @@ bool use_wing(map_session_data* sd, Bot& b, t_tick now) {
 	if (inf < 0)
 		pc_delitem(sd, com, 1, 0, 0, LOG_TYPE_CONSUME);
 	pc_randomwarp(sd, CLR_TELEPORT);
+	chegar_sem_client(sd);
 	++b.wings;
 	b.target = 0;
 	b.goal_mob = 0;
@@ -4102,6 +4131,17 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	else if (b.fight_end == 0)
 		b.fight_end = now;
 
+	// #789: no Seguir, voce se afastou demais: larga o alvo (ou o item) e vai atras.
+	if (b.mode == Mode::Hunt && b.grupo_seguir && !b.following) {
+		map_session_data* l = midgard::grupo_lider_de(*sd);
+		if (l != nullptr && l->m == sd->m && cheb(sd->x, sd->y, l->x, l->y) > GRUPO_COLEIRA) {
+			b.target = 0;
+			b.goal_mob = 0;
+			b.loot_gid = 0;
+			reset_route(b);
+		}
+	}
+
 	bool follow_now = false;
 	if (b.mode == Mode::Hunt) {
 		if (hom_step(sd, b, now))
@@ -4175,6 +4215,9 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		} else if (b.mode == Mode::Hunt && b.target != 0) {
 			b.noval_since = 0;
 			return;  // hunt_step ja planeja a rota do alvo
+		} else if (b.mode == Mode::Hunt && b.grupo_seguir) {
+			b.state = "perto de voce";  // #789: no Seguir nao sai explorando o mapa; espera monstro chegar perto
+			return;
 		} else if (!explore_next(sd, b, *g, now)) {
 			if (b.mode == Mode::Hunt) {
 				b.state = "sem alvo valido";
@@ -4691,7 +4734,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	}
 	b.sups = parse_sups(cfg_str(sd, "sup.sk"));
 	b.posture = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.postura", 1), 0, 4));
-	b.follow = cfg_int(sd, "grp.seguir", 0) != 0;
+	b.follow = b.grupo_seguir || cfg_int(sd, "grp.seguir", 0) != 0;
 	parse_pot(cfg_str(sd, "sob.hp"), b.pot_hp);
 	parse_pot(cfg_str(sd, "sob.sp"), b.pot_sp);
 	{
@@ -7491,6 +7534,35 @@ void autocaca_test_end(map_session_data* sd) {
 	auto it = autocaca::g_bots.find(sd->status.char_id);
 	if (it != autocaca::g_bots.end() && it->second.mode != autocaca::Mode::None)
 		autocaca::stop(sd, it->second, nullptr);
+}
+
+bool autocaca_grupo_cacar(map_session_data* sd, bool seguir) {
+	if (sd == nullptr)
+		return false;
+	const autocaca::NavGrid* g = autocaca::nav_grid(sd->m);
+	struct map_data* md = map_getmapdata(sd->m);
+	if (g == nullptr || md == nullptr || md->getMapFlag(MF_TOWN))
+		return false;
+	autocaca::Bot& b = autocaca::start(sd, autocaca::Mode::Hunt);
+	b.grupo_seguir = seguir;
+	b.grupo = true;
+	autocaca::load_cfg(sd, b);
+	autocaca::explore_init(b, *g);
+	autocaca::push_status(sd);
+	return true;
+}
+
+void autocaca_grupo_parar(map_session_data* sd) {
+	if (sd == nullptr)
+		return;
+	auto it = autocaca::g_bots.find(sd->status.char_id);
+	if (it != autocaca::g_bots.end() && it->second.mode != autocaca::Mode::None)
+		autocaca::stop(sd, it->second, nullptr);
+}
+
+const char* autocaca_estado(int32 char_id) {
+	auto it = autocaca::g_bots.find(char_id);
+	return it == autocaca::g_bots.end() || it->second.mode == autocaca::Mode::None ? "" : it->second.state;
 }
 
 bool autocaca_is_hunting(int32 char_id) {

@@ -264,6 +264,9 @@ export function testState() {
 	return { armed: false, dur: test.dur, left: Math.max(0, test.dur - (now() - fight.start) / 1000) };
 }
 export function reset() { endFight(); fight = null; totals = newAgg(now()); recent = []; test = null; emit('change'); }
+// Grupo de personagens (#791): cada personagem com a sua contagem. A troca fecha a luta do anterior (gravada no histórico dele,
+// antes de o Session mudar) e zera a de agora; sem isso o "Desde o Reset" e o filtro "Você" misturavam os dois.
+addEventListener('ro-personagem-trocando', () => reset());
 
 function tick() {
 	if (test && !test.armed && fight?.test === test && (now() - fight.start) / 1000 >= test.dur) {

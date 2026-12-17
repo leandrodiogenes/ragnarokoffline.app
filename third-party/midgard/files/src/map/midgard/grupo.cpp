@@ -28,11 +28,13 @@
 #include "../script.hpp"
 #include "../storage.hpp"
 #include "../map.hpp"
+#include "../party.hpp"
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
 #include "../status.hpp"
 #include "../unit.hpp"
+#include "../autocaca/autocaca.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"  // ui_reply
 #include "ponte.hpp"
@@ -125,6 +127,15 @@ map_session_data* com_conexao(uint32 chave) {
 	return nullptr;
 }
 
+void avisar_widget(map_session_data* quem, const std::string& texto = "mudou");
+
+/// Modo do membro (#789), guardado no personagem (MG_GRUPO_MODO): o que ele faz quando você não o controla.
+enum e_modo : int32 { MODO_SEGUIR = 0, MODO_SOLO = 1, MODO_PARADO = 2 };
+int32 modo_de(map_session_data& s) {
+	const int64 v = pc_readglobalreg(&s, add_str("MG_GRUPO_MODO"));
+	return v >= MODO_SEGUIR && v <= MODO_PARADO ? static_cast<int32>(v) : MODO_SEGUIR;
+}
+
 uint32 chave_de(const map_session_data& sd) {
 	auto it = g_de.find(sd.status.char_id);
 	return it == g_de.end() ? 0 : it->second;
@@ -147,7 +158,10 @@ map_session_data* achar_membro(const map_session_data& sd, const std::string& al
 	return nullptr;
 }
 
+void garantir_tique();
+
 void entrar_no_grupo(map_session_data& lider, uint32 cid) {
+	garantir_tique();
 	uint32 chave = chave_de(lider);
 	if (chave == 0) {
 		chave = lider.status.char_id;
@@ -225,8 +239,7 @@ std::string impedimento(const map_session_data& s) {
 		return std::string(s.status.name) + " está com a Kafra aberta.";
 	if (s.state.vending || s.state.buyingstore)
 		return std::string(s.status.name) + " está com loja aberta.";
-	if (s.ud.skilltimer != INVALID_TIMER)
-		return std::string(s.status.name) + " está conjurando.";
+	// Conjurando não impede (#789, pedido do usuário): a magia segue no servidor e termina; o client novo só não vê a barra.
 	if (s.chatID != 0)
 		return std::string(s.status.name) + " está numa sala de chat.";
 	return "";
@@ -259,13 +272,18 @@ TIMER_FUNC(grupo_troca_timer) {
 		why = "Os dois precisam estar no mesmo mapa (@grupo chamar).";
 	if (why.empty())
 		why = impedimento(*cur);
+	if (why.empty() && nxt->prev == nullptr && nxt->state.active)
+		clif_parse_LoadEndAck(0, nxt);   // teleportado sem client e ainda "chegando": termina a chegada agora (#789)
 	if (why.empty())
 		why = impedimento(*nxt);
 	if (!why.empty()) {
-		say(fd, "não troquei: " + why);
+		avisar_widget(cur, "erro Não troquei: " + why);
 		return 0;
 	}
 
+	// #789: o bot de quem você vai controlar para; o de quem fica sem client o tique religa no modo dele.
+	autocaca_grupo_parar(nxt);
+	autocaca_grupo_parar(cur);
 	unit_stop_walking(cur, USW_FIXPOS);
 	unit_stop_attack(cur);
 	unit_stop_walking(nxt, USW_FIXPOS);
@@ -433,8 +451,12 @@ size_t acao_soltar(map_session_data& sd, const std::string& alvo) {
 	} else if (map_session_data* s = achar_membro(sd, alvo); s != nullptr && s->fd == 0) {
 		sair.push_back(s->status.char_id);
 	}
-	for (uint32 cid : sair)
+	for (uint32 cid : sair) {
+		map_session_data* s = map_charid2sd(cid);
+		if (s != nullptr && s->status.party_id != 0 && s->status.party_id == sd.status.party_id)
+			party_leave(*s, false);   // #802: solto do grupo, sai da party dele também
 		tirar_do_jogo(cid);
+	}
 	return sair.size();
 }
 
@@ -469,7 +491,7 @@ std::string estado_json(map_session_data& sd) {
 		g += std::string(g.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(s->status.name) + "\"," + std::to_string(s->status.class_) + ","
 			+ std::to_string(s->status.base_level) + "," + std::to_string(s->status.job_level) + "," + std::to_string(st.hp) + "," + std::to_string(st.max_hp)
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
-			+ (pc_isdead(s) ? "1" : "0") + "]";
+			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(modo_de(*s)) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"]";
 	}
 	const std::string contas = contas_sql(conta_de(sd));
 	if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT `char_id`, `account_id`, `name`, `class`, `base_level`, `online` FROM `char` "
@@ -492,7 +514,7 @@ std::string estado_json(map_session_data& sd) {
 }
 
 /// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
-void avisar_widget(map_session_data* quem, const std::string& texto = "mudou") {
+void avisar_widget(map_session_data* quem, const std::string& texto) {
 	if (quem != nullptr && quem->fd > 0)
 		clif_displaymessage(quem->fd, ("@@event grupoui " + texto).c_str());
 }
@@ -517,7 +539,183 @@ TIMER_FUNC(grupo_colocar_timer) {
 	return 0;
 }
 
+/// Vai para perto de quem você controla (2 células), a pé.
+void andar_ate(map_session_data& s, map_session_data& dono) {
+	if (s.ud.walktimer != INVALID_TIMER || distance_bl(&s, &dono) <= 3)
+		return;
+	int16 x = dono.x, y = dono.y;
+	if (map_search_freecell(&dono, dono.m, &x, &y, 2, 2, 1))
+		unit_walktoxy(&s, x, y, 0);
+}
+
+/// Party nativa do grupo (#802): todos na mesma party, com quem você controla de líder. Assim a janela de party mostra o grupo,
+/// a EXP segue a regra da party e o suporte do Auto Caça ("grupo", "líder") reconhece todos. Criar, entrar, sair e trocar
+/// líder são pedidos ao char-server (respostas assíncronas): o tique pede um passo por vez e confere no seguinte.
+///   - quem você controla sem party: cria "Grupo <nome>" (nome já usado: "Grupo <char_id>");
+///   - membro em outra party: sai dela; sem party: entra na sua;
+///   - líder diferente de quem você controla: passa a liderança.
+std::unordered_map<uint32, std::pair<int32, t_tick>> g_party_criar;   // char_id -> (tentativas, quando)
+void cuidar_party(map_session_data& dono, const std::vector<uint32>& membros) {
+	if (dono.party_creating || dono.party_joining)
+		return;
+	if (dono.status.party_id == 0) {
+		auto& [tent, quando] = g_party_criar[dono.status.char_id];
+		if (tent >= 3 || (tent > 0 && DIFF_TICK(gettick(), quando) < 10000))
+			return;
+		std::string nome = tent == 0 ? std::string("Grupo ") + dono.status.name : "Grupo " + std::to_string(dono.status.char_id);
+		char buf[NAME_LENGTH];
+		safestrncpy(buf, nome.c_str(), sizeof(buf));
+		++tent;
+		quando = gettick();
+		party_create(dono, buf, 0, 0);
+		return;
+	}
+	g_party_criar.erase(dono.status.char_id);
+	party_data* p = party_search(dono.status.party_id);
+	if (p == nullptr)
+		return;
+	bool todos = true;
+	for (uint32 cid : membros) {
+		map_session_data* s = map_charid2sd(cid);
+		if (s == nullptr || s == &dono || s->fd != 0 || !s->state.active || s->prev == nullptr)
+			continue;
+		if (s->status.party_id == dono.status.party_id)
+			continue;
+		todos = false;
+		if (s->party_creating || s->party_joining)
+			continue;
+		if (s->status.party_id != 0)
+			party_leave(*s, false);              // a party antiga dele (a resposta chega depois; o próximo tique o põe na sua)
+		else
+			party_join(*s, dono.status.party_id);
+	}
+	if (!todos)
+		return;
+	int32 lider = -1, eu = -1;
+	for (int32 i = 0; i < MAX_PARTY; ++i) {
+		if (p->party.member[i].account_id == 0)
+			continue;
+		if (p->party.member[i].leader)
+			lider = i;
+		if (p->data[i].sd == &dono)
+			eu = i;
+	}
+	// Sem o líder de agora online não dá para avisar a troca (o rAthena usa o sd dele): fica como está.
+	if (eu >= 0 && lider >= 0 && lider != eu && p->data[lider].sd != nullptr)
+		party_changeleader(nullptr, &dono, p);
+}
+
+/// Membro em Seguir longe de quem você controla: desde quando (o tique o traz depois de LONGE_MS).
+std::unordered_map<uint32, t_tick> g_longe;
+constexpr int32 LONGE_CELULAS = 16;   // fora da tela, mais ou menos
+constexpr t_tick LONGE_MS = 4000;
+
+/// Tique do grupo (#789), a cada 1 s: cada membro sem client faz o que o modo dele manda.
+///   Seguir: Auto Caça com "seguir" (fora da luta fica perto de você); em cidade, só anda atrás.
+///   Solo: Auto Caça livre no mapa. Parado: fica onde está.
+///   Qualquer modo: você trocou de mapa, todos vão junto.
+TIMER_FUNC(grupo_tick) {
+	for (auto& [chave, lista] : g_grupos) {
+		map_session_data* dono = com_conexao(chave);
+		if (dono == nullptr || !dono->state.active || dono->prev == nullptr || dono->state.warping)
+			continue;
+		const std::vector<uint32> membros = lista;   // cópia: colocar mexe no mapa
+		for (uint32 cid : membros) {
+			map_session_data* s = map_charid2sd(cid);
+			if (s == nullptr || s == dono || s->fd != 0 || !s->state.active || pc_isdead(s) || g_espera.count(cid))
+				continue;
+			// Teleportado (Asa, habilidade, portal) e sem client para dizer "cheguei": fica fora do mapa, invisível e
+			// "entrando no mapa" para a troca. O servidor termina a chegada por ele.
+			if (s->prev == nullptr) {
+				if (s->state.pc_loaded)
+					clif_parse_LoadEndAck(0, s);
+				continue;
+			}
+			const int32 modo = modo_de(*s);
+			if (s->m != dono->m) {
+				autocaca_grupo_parar(s);
+				colocar(*s, *dono);
+				g_longe.erase(cid);
+				continue;
+			}
+			// Seguir e ficou longe (preso atrás de algo, caminho que não fecha) por uns segundos: vem para o seu lado.
+			if (modo == MODO_SEGUIR && distance_bl(s, dono) > LONGE_CELULAS) {
+				auto [it, novo] = g_longe.try_emplace(cid, gettick());
+				if (!novo && DIFF_TICK(gettick(), it->second) >= LONGE_MS) {
+					autocaca_grupo_parar(s);
+					colocar(*s, *dono);
+					g_longe.erase(cid);
+					continue;
+				}
+			} else {
+				g_longe.erase(cid);
+			}
+			if (modo == MODO_PARADO) {
+				if (autocaca_is_hunting(cid))
+					autocaca_grupo_parar(s);
+				continue;
+			}
+			if (autocaca_is_hunting(cid) || autocaca_grupo_cacar(s, modo == MODO_SEGUIR))
+				continue;
+			if (modo == MODO_SEGUIR)
+				andar_ate(*s, *dono);   // cidade ou mapa sem grade: o bot não caça, mas ele vem junto
+		}
+		cuidar_party(*dono, membros);
+	}
+	return 0;
+}
+
+/// Quem está no grupo fica guardado na conta principal (#788, `#MG_GRUPO$`: char_ids separados por vírgula), para o grupo
+/// voltar no próximo login. Grava quando alguém entra ou é solto; sair do jogo com a conexão não mexe (o grupo volta).
+void salvar_grupo(map_session_data& dono) {
+	if (dono.fd <= 0 || !dono.vars_ok)
+		return;
+	std::string lista;
+	if (auto it = g_grupos.find(chave_de(dono)); it != g_grupos.end())
+		for (uint32 cid : it->second)
+			lista += (lista.empty() ? "" : ",") + std::to_string(cid);
+	pc_setaccountregstr(&dono, add_str("#MG_GRUPO$"), lista.c_str());
+}
+
+/// Login (#788): quem estava no grupo da última vez volta ao seu lado. Uma tentativa por login.
+std::unordered_set<uint32> g_voltou;
+TIMER_FUNC(grupo_volta_timer) {
+	map_session_data* sd = map_charid2sd(id);
+	if (sd == nullptr || sd->fd <= 0 || !sd->state.active || sd->prev == nullptr || !sd->vars_ok || chave_de(*sd) != 0)
+		return 0;
+	const char* salvo = pc_readaccountregstr(sd, add_str("#MG_GRUPO$"));
+	std::istringstream in(salvo != nullptr ? salvo : "");
+	int32 n = 0;
+	for (std::string tok; std::getline(in, tok, ',');) {
+		const uint32 cid = std::strtoul(tok.c_str(), nullptr, 10);
+		if (cid == 0 || cid == sd->status.char_id || map_charid2sd(cid) != nullptr)
+			continue;
+		if (carregar(*sd, std::to_string(cid)).rfind("carregando", 0) == 0)
+			++n;
+	}
+	if (n > 0)
+		avisar_widget(sd, "ok Trazendo o grupo de volta: " + std::to_string(n) + " personagem(ns).");
+	return 0;
+}
+
+void garantir_tique() {
+	static bool ligado = false;
+	if (ligado)
+		return;
+	ligado = true;
+	add_timer_func_list(grupo_tick, "grupo_tick");
+	add_timer_interval(gettick() + 1000, grupo_tick, 0, 0, 1000);
+}
+
 }  // namespace
+
+map_session_data* grupo_lider_de(const map_session_data& sd) {
+	const uint32 chave = chave_de(sd);
+	if (chave == 0 || sd.fd != 0)
+		return nullptr;
+	map_session_data* dono = com_conexao(chave);
+	return dono != nullptr && dono != &sd && dono->m == sd.m ? dono : nullptr;
+}
 
 uint32 conta_principal(uint32 account_id) {
 	if (!g_principal_lido)
@@ -702,6 +900,20 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 	} else if (verbo == "carregar" && !alvo.empty()) {
 		const std::string r = carregar(*sd, alvo);
 		out = (r.rfind("carregando", 0) == 0 ? "ok|" : "err|") + r;
+	} else if (verbo == "modo" && !alvo.empty()) {
+		uint32 cid = 0;
+		int32 modo = -1;
+		std::istringstream a(alvo);
+		a >> cid >> modo;
+		map_session_data* s = cid != 0 ? achar_membro(*sd, std::to_string(cid)) : nullptr;
+		if (s == nullptr || modo < MODO_SEGUIR || modo > MODO_PARADO) {
+			out = "err|Pedido inválido.";
+		} else {
+			pc_setglobalreg(s, add_str("MG_GRUPO_MODO"), modo);
+			if (s->fd == 0)
+				autocaca_grupo_parar(s);   // o tique religa no modo novo
+			out = std::string("ok|") + s->status.name + (modo == MODO_SEGUIR ? ": seguindo você." : modo == MODO_SOLO ? ": caçando sozinho no mapa." : ": parado.");
+		}
 	} else if (verbo == "chamar") {
 		out = "ok|" + std::to_string(acao_chamar(*sd)) + " ao seu lado.";
 	} else if (verbo == "soltar" && !alvo.empty()) {
@@ -727,6 +939,7 @@ bool grupo_loaded(map_session_data& sd) {
 		return true;
 	}
 	entrar_no_grupo(*lider, sd.status.char_id);
+	salvar_grupo(*lider);   // #788: volta no próximo login
 	// Põe ao lado só depois de carregar tudo: o TABLE_CART pode chegar antes da mochila, e é com ela que o rAthena monta o
 	// visual (status_set_viewdata). Quem nasceu antes aparecia como Novice para os outros até trocar (#799).
 	add_timer(gettick() + 200, grupo_colocar_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(quem));
@@ -734,6 +947,9 @@ bool grupo_loaded(map_session_data& sd) {
 }
 
 void grupo_map_loaded(map_session_data& sd) {
+	// #788: no 1º mapa depois do login, o grupo guardado volta (3 s depois: o mapa e as janelas primeiro). Só GM enquanto é teste.
+	if (sd.fd > 0 && chave_de(sd) == 0 && pc_get_group_level(&sd) >= GM_LEVEL && g_voltou.insert(sd.status.char_id).second)
+		add_timer(gettick() + 3000, grupo_volta_timer, static_cast<int32>(sd.status.char_id), 0);
 	if (sd.fd <= 0 || g_trocou.erase(sd.status.char_id) == 0)
 		return;
 	// No login normal estes valores vão quando o personagem é calculado, com o client já conectado. Quem entrou sem client
@@ -772,6 +988,7 @@ void grupo_on_quit(map_session_data& sd) {
 	const uint32 cid = sd.status.char_id;
 	g_carregando.erase(cid);
 	g_trocou.erase(cid);
+	g_voltou.erase(cid);   // #788: no próximo login o grupo volta de novo
 	g_kafra_pedida.erase(cid);
 	g_kafra_pronta.erase(cid);
 	const uint32 chave = chave_de(sd);
@@ -795,8 +1012,10 @@ void grupo_on_quit(map_session_data& sd) {
 	}
 	map_session_data* dono = com_conexao(chave);  // antes de sair: o grupo pode deixar de existir
 	sair_do_grupo(cid);
-	if (dono != &sd)
+	if (dono != nullptr && dono != &sd) {
+		salvar_grupo(*dono);   // #788: quem foi solto não volta no próximo login
 		avisar_widget(dono);
+	}
 }
 
 }  // namespace midgard

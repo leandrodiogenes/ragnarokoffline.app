@@ -65,9 +65,15 @@ bool grupo_kafra_abrir(map_session_data& sd);
 /// intif, Kafra principal recebida do char-server: abre se foi pedida pelo grupo_kafra_abrir.
 void grupo_kafra_chegou(map_session_data& sd);
 
-/// @grupoui <req> estado | trocar <cid> | carregar <cid> | chamar | soltar <cid|todos> -- widget de troca (#799), pela ponte.
+/// Auto Caça (#789): o "líder" de um membro sem client no modo Seguir = quem tem a conexão do grupo, no mesmo mapa.
+/// nullptr fora do grupo, com a conexão ou em outro mapa. Não precisa de party.
+map_session_data* grupo_lider_de(const map_session_data& sd);
+
+/// @grupoui <req> estado | trocar <cid> | carregar <cid> | modo <cid> <0 seguir|1 solo|2 parado> | chamar | soltar <cid|todos>
+/// -- widget de troca (#799), pela ponte.
 /// estado: ok|{"me":cid,"g":[[cid,"nome",classe,base,job,hp,hpmax,sp,spmax,"mapa",controlado,morto],...],
 ///                     "c":[[cid,"nome",classe,base,online,pode],...]}  (c = personagens da conta principal fora do grupo).
+/// Membro tem mais dois campos no fim: modo (0 seguir, 1 solo, 2 parado; MG_GRUPO_MODO do personagem) e o que o bot faz.
 /// Avisos `@@event grupoui mudou` (alguém entrou ou saiu) e `ok|erro <texto>` (resultado de carregar, depois de pôr ao lado). Só GM 99.
 int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message);
 

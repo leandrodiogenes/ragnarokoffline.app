@@ -20,12 +20,18 @@ import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import css from './GrupoWidget.css?raw';
 
 const POLL = 3000;
+/** Opção da troca (voo de câmera): do GrupoTroca. Sem ele (prévia), um objeto qualquer. */
+const trocaPrefs = () => globalThis.__grupoTrocaPrefs || (globalThis.__grupoTrocaPrefs = { voo: true, save() {} });
 // Posição: só pelo WindowPlace (âncora por tela, como as outras janelas). Aqui fica só se está aberto.
 const prefs = Preferences.get('GrupoWidget', { open: false }, 1.0);
 const save = () => prefs.save();
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const jobName = job => String(MonsterTable[job] || `Classe ${job}`);   // mesmo nome da janela Personagens
 const pct = (a, b) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
+/** Modo do membro sem client (#789): o que ele faz quando você não o controla. Clique no selo passa para o próximo. */
+const MODOS = [['Seguir', 'Caça perto de você e vem junto (Auto Caça com "seguir"). Em cidade só anda atrás.'],
+	['Solo', 'Caça sozinho no mapa com a config de Auto Caça dele. Vem junto quando você troca de mapa.'],
+	['Parado', 'Fica onde está. Vem junto quando você troca de mapa.']];
 
 let ask = null, readyAt = 0, timer = null, last = '', state = null, adding = false, busy = false;
 
@@ -35,18 +41,25 @@ widget.render = () => `<div id="GrupoWidget" hidden>
 	<div class="gw-bar"><b>Grupo</b><span class="gw-n"></span><span class="grow"></span>
 		<button data-a="add" title="Carregar um personagem da conta ao seu lado">＋</button>
 		<button data-a="call" title="Chamar todos para o seu lado">⤓</button>
+		<button data-a="opt" title="Opções da troca">⚙</button>
 		<button data-a="close" title="Fechar (abre de novo em Esc → Personagem ou Alt+Y)">✕</button></div>
+	<div class="gw-opt" hidden>
+		<label class="ui-switch" title="A câmera sobe às nuvens quando você troca e desce no personagem novo."><input type="checkbox" data-opt="voo"><i></i>Voo de câmera</label>
+	</div>
 	<div class="gw-list"></div><div class="gw-add" hidden></div><div class="gw-foot" hidden></div></div>`;
 widget.needFocus = false;
 const box = () => widget.getRoot()?.querySelector('#GrupoWidget');
 
 function rowMember(m, me) {
-	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, ctrl, dead] = m;
+	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
+	const md = MODOS[modo] || MODOS[0];
 	const mine = cid === me;
 	return `<div class="gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Trocar para ${esc(name)}`}">
 		<div class="gw-l1"><b>${esc(name)}</b>${mine ? '<span class="ui-tag ac">você</span>' : ''}${dead ? '<span class="ui-tag bad">morto</span>' : ''}
+			${mine ? '' : `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}
+Clique para mudar.">${md[0]}</button>`}
 			${mine ? '' : `<button class="gw-x" data-solta="${cid}" title="Tirar ${esc(name)} do jogo (salva antes)">✕</button>`}</div>
-		<div class="gw-l2">${esc(jobName(job))} ${blvl}/${jlvl} · ${esc(map)}</div>
+		<div class="gw-l2">${esc(jobName(job))} ${blvl}/${jlvl} · ${esc(map)}${!mine && faz ? ` · <span class="gw-faz">${esc(faz)}</span>` : ''}</div>
 		<div class="ui-progress gw-hp" style="--v:${pct(hp, hpMax)}%" title="HP ${hp} / ${hpMax}"><i></i></div>
 		<div class="ui-progress gw-sp" style="--v:${pct(sp, spMax)}%" title="SP ${sp} / ${spMax}"><i></i></div>
 	</div>`;
@@ -108,9 +121,19 @@ async function acao(line, okMsg) {
 	let r = '';
 	try { r = await ask('grupoui', line, 10000); } catch { r = 'err|O servidor não respondeu.'; } finally { busy = false; }
 	const ok = r.startsWith('ok|');
+	if (!ok) globalThis.__grupoVoo?.cancela?.();
 	aviso(ok ? okMsg || r.slice(3) : r.slice(4) || 'Não deu certo.', ok ? 'ok' : 'bad');
 	last = '';
 	setTimeout(pedir, 600);
+}
+
+/** Troca (#791): com o voo de câmera, sobe primeiro e pede a troca lá em cima (o mapa recarrega escondido nas nuvens). */
+async function trocar(cid, nome) {
+	if (!ask || busy || globalThis.__grupoVoo?.ativo?.()) return;
+	busy = true;
+	try { await globalThis.__grupoVoo?.antes?.(); } catch { /* sem voo: troca direto */ }
+	busy = false;
+	await acao(`trocar ${cid}`, `Trocando para ${nome}...`);
 }
 
 function syncTimer() {
@@ -131,17 +154,35 @@ widget.init = function () {
 	this._host.style.left = '12px';   // só a 1ª vez: depois vale a âncora do WindowPlace
 	this._host.style.top = '180px';
 	const r = this.getRoot();
+	r.addEventListener('change', e => {
+		const k = e.target?.dataset?.opt;
+		if (!k) return;
+		const p = trocaPrefs();
+		p[k] = e.target.checked;
+		p.save();
+		aviso(`Voo de câmera: ${e.target.checked ? 'ligado' : 'desligado'}.`, 'ok');
+	});
 	r.addEventListener('click', e => {
 		const a = e.target.closest('[data-a]')?.dataset.a;
 		if (a === 'close') return toggleOpen(false);
 		if (a === 'add') { adding = !adding; draw(); return; }
+		if (a === 'opt') {
+			const o = box()?.querySelector('.gw-opt');
+			if (!o) return;
+			o.hidden = !o.hidden;
+			o.querySelectorAll('[data-opt]').forEach(i => { i.checked = !!trocaPrefs()[i.dataset.opt]; });
+			e.target.closest('[data-a]').classList.toggle('on', !o.hidden);
+			return;
+		}
 		if (a === 'call') return acao('chamar');
+		const modo = e.target.closest('[data-modo]');
+		if (modo) { e.stopPropagation(); return acao(`modo ${modo.dataset.modo} ${(+modo.dataset.v + 1) % MODOS.length}`); }
 		const solta = e.target.closest('[data-solta]')?.dataset.solta;
 		if (solta) { e.stopPropagation(); return acao(`soltar ${solta}`); }
 		const carrega = e.target.closest('[data-carrega]')?.dataset.carrega;
 		if (carrega) { adding = false; return acao(`carregar ${carrega}`); }
 		const m = e.target.closest('.gw-m');
-		if (m && !m.classList.contains('me')) acao(`trocar ${m.dataset.cid}`, `Trocando para ${m.querySelector('b')?.textContent || ''}...`);
+		if (m && !m.classList.contains('me')) trocar(m.dataset.cid, m.querySelector('b')?.textContent || '');
 	});
 };
 widget.onAppend = function () {
@@ -159,12 +200,13 @@ widget.serverEvent = function (text) {
 	const t = String(text).trim();
 	const m = /^(ok|erro) (.+)$/.exec(t);
 	if (m && prefs.open && widget.__active) aviso(m[2], m[1] === 'ok' ? 'ok' : 'bad');
+	if (m && m[1] === 'erro') globalThis.__grupoVoo?.cancela?.();   // troca recusada: a câmera desce no mesmo personagem
 	if (t === 'mudou' || m) { last = ''; pedir(); }
 };
 /** GrupoTroca: a conexão passou para `gid`. A lista fica e só o "você" muda; o estado novo chega depois do mapa. */
 widget.trocou = gid => { if (state && state.g.some(m => m[0] === gid)) { state = { ...state, me: gid }; last = ''; draw(); } };
 widget.setTransport = fn => { ask = fn; };
-widget.toggleOpen = () => toggleOpen();
+widget.toggleOpen = on => toggleOpen(on);
 
 (globalThis.__escTiles ||= []).push(() => ({
 	id: 'grupo', c: 'char', l: 'Grupo de personagens', i: 'swap', kw: 'grupo party trocar personagem membros carregar teste',
