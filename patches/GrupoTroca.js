@@ -79,6 +79,11 @@ function troca(text) {
 	} catch (error) {
 		console.error('[GrupoTroca] BasicInfo', error);
 	}
+	try {
+		UIManager.getComponent('GrupoWidget')?.trocou?.(gid);   // widget: o "você" muda na hora, sem esperar o mapa
+	} catch {
+		// sem o widget: segue
+	}
 	console.info('[GrupoTroca] agora você é', name, { aid, gid, job });
 }
 

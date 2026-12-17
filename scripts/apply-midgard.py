@@ -221,12 +221,21 @@ ACMD_FUNC(treinoui)
 
 # @grupo: grupo de personagens da conta, F0 (épico 55, #786; grupo.hpp). Teste técnico da troca ao vivo, só GM.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(grupo)', 'ACMD_DEF(grupo), // Midgard: grupo de personagens (F0)')
-add_once(custom / 'atcommand.inc', 'atcommand_midgard_grupo', '''
+add_once(custom / 'atcommand.inc', 'Marker: atcommand_midgard_grupo */', '''
 /* @grupo -- grupo de personagens da conta, F0 (#786). Marker: atcommand_midgard_grupo */
 #include "../map/midgard/grupo.hpp"
 ACMD_FUNC(grupo)
 {
 	return midgard::grupo_cmd(fd, sd, message);
+}
+''')
+# @grupoui: widget de troca do grupo (#799), pela ponte por pacote.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(grupoui)', 'ACMD_DEF(grupoui), // Midgard: widget do grupo de personagens')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_grupoui', '''
+/* @grupoui -- widget de troca do grupo (#799). Marker: atcommand_midgard_grupoui */
+ACMD_FUNC(grupoui)
+{
+	return midgard::grupo_ui(fd, sd, message);
 }
 ''')
 # contaprincipal({<account_id>}): conta principal (contas ligadas do grupo, #797). Para NPC que guarda dado por conta

@@ -34,6 +34,7 @@
 #include "../status.hpp"
 #include "../unit.hpp"
 #include "midgard.hpp"
+#include "observatory.hpp"  // ui_reply
 #include "ponte.hpp"
 
 namespace midgard {
@@ -399,6 +400,123 @@ std::string lista(map_session_data& sd) {
 	return out;
 }
 
+// ---------------------------------------------------------------- ações (comando @grupo e widget @grupoui)
+
+/// Troca para `alvo` (nome ou char_id do grupo). "" = pedida; senão o motivo.
+std::string acao_trocar(map_session_data& sd, const std::string& alvo) {
+	map_session_data* nxt = achar_membro(sd, alvo);
+	if (nxt == &sd)
+		return "você já está com esse personagem.";
+	if (nxt == nullptr)
+		return "não achei " + alvo + " no seu grupo.";
+	add_timer(gettick() + 1, grupo_troca_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(nxt->status.char_id));
+	return "";
+}
+
+int32 acao_chamar(map_session_data& sd) {
+	int32 n = 0;
+	if (auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+		for (uint32 cid : it->second)
+			if (map_session_data* s = map_charid2sd(cid); s != nullptr && s != &sd && s->fd == 0)
+				n += colocar(*s, sd) ? 1 : 0;
+	return n;
+}
+
+/// Tira do jogo (salva antes) quem está sem client: `alvo` nome/char_id ou "todos". Devolve quantos.
+size_t acao_soltar(map_session_data& sd, const std::string& alvo) {
+	std::vector<uint32> sair;
+	if (alvo == "todos") {
+		if (auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+			for (uint32 cid : it->second)
+				if (map_session_data* s = map_charid2sd(cid); s != nullptr && s->fd == 0)
+					sair.push_back(cid);
+	} else if (map_session_data* s = achar_membro(sd, alvo); s != nullptr && s->fd == 0) {
+		sair.push_back(s->status.char_id);
+	}
+	for (uint32 cid : sair)
+		tirar_do_jogo(cid);
+	return sair.size();
+}
+
+std::string jesc(const char* s) {
+	std::string out;
+	for (const char* p = s; p != nullptr && *p != '\0'; ++p) {
+		if (*p == '"' || *p == '\\')
+			out += '\\';
+		if (static_cast<unsigned char>(*p) >= 0x20)
+			out += *p;
+	}
+	return out;
+}
+
+/// Estado para o widget: {"me":cid,"g":[membros],"c":[personagens da conta principal fora do grupo]}.
+/// Membro: [cid,"nome",classe,base,job,hp,hpmax,sp,spmax,"mapa",controlado,morto]
+/// Personagem: [cid,"nome",classe,base,online,pode] (pode = 0 quando a conta de login dele já tem alguém no mapa).
+std::string estado_json(map_session_data& sd) {
+	std::string g, c;
+	std::vector<uint32> membros;
+	if (auto it = g_grupos.find(chave_de(sd)); it != g_grupos.end())
+		membros = it->second;
+	else
+		membros.push_back(sd.status.char_id);
+	std::unordered_set<uint32> contas_no_mapa;
+	for (uint32 cid : membros) {
+		map_session_data* s = map_charid2sd(cid);
+		if (s == nullptr)
+			continue;
+		contas_no_mapa.insert(s->status.account_id);
+		const status_data& st = s->battle_status;
+		g += std::string(g.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(s->status.name) + "\"," + std::to_string(s->status.class_) + ","
+			+ std::to_string(s->status.base_level) + "," + std::to_string(s->status.job_level) + "," + std::to_string(st.hp) + "," + std::to_string(st.max_hp)
+			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
+			+ (pc_isdead(s) ? "1" : "0") + "]";
+	}
+	const std::string contas = contas_sql(conta_de(sd));
+	if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT `char_id`, `account_id`, `name`, `class`, `base_level`, `online` FROM `char` "
+			"WHERE `account_id` IN (%s) ORDER BY `base_level` DESC, `char_id`", contas.c_str())) {
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			char* d[6] = {};
+			for (int32 i = 0; i < 6; ++i)
+				Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+			const uint32 cid = std::strtoul(d[0], nullptr, 10), aid = std::strtoul(d[1], nullptr, 10);
+			if (std::find(membros.begin(), membros.end(), cid) != membros.end())
+				continue;
+			c += std::string(c.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(d[2]) + "\"," + d[3] + "," + d[4] + "," + (d[5][0] != '0' ? "1" : "0")
+				+ "," + (contas_no_mapa.count(aid) ? "0" : "1") + "]";
+		}
+		Sql_FreeResult(mmysql_handle);
+	} else {
+		Sql_ShowDebug(mmysql_handle);
+	}
+	return "{\"me\":" + std::to_string(sd.status.char_id) + ",\"g\":[" + g + "],\"c\":[" + c + "]}";
+}
+
+/// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
+void avisar_widget(map_session_data* quem, const std::string& texto = "mudou") {
+	if (quem != nullptr && quem->fd > 0)
+		clif_displaymessage(quem->fd, ("@@event grupoui " + texto).c_str());
+}
+
+/// Membro recém-carregado: espera terminar de carregar (até ~5 s) e põe ao lado de quem pediu, nascendo de novo com o visual certo.
+std::unordered_map<uint32, int32> g_espera;
+TIMER_FUNC(grupo_colocar_timer) {
+	map_session_data* s = map_charid2sd(id);
+	map_session_data* lider = map_charid2sd(static_cast<int32>(data));
+	if (s == nullptr || s->fd != 0 || lider == nullptr || lider->fd <= 0) {
+		g_espera.erase(static_cast<uint32>(id));
+		return 0;
+	}
+	if (!s->state.pc_loaded && ++g_espera[s->status.char_id] < 25) {
+		add_timer(gettick() + 200, grupo_colocar_timer, id, data);
+		return 0;
+	}
+	g_espera.erase(s->status.char_id);
+	const bool perto = colocar(*s, *lider);
+	avisar_widget(lider, std::string(perto ? "ok " : "erro ") + s->status.name
+		+ (perto ? " entrou ao seu lado." : " entrou, mas não consegui pôr ao seu lado: use ⤓ para chamar."));
+	return 0;
+}
+
 }  // namespace
 
 uint32 conta_principal(uint32 account_id) {
@@ -528,43 +646,18 @@ int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message) {
 		return 0;
 	}
 	if (verbo == "trocar" && !alvo.empty()) {
-		map_session_data* nxt = achar_membro(*sd, alvo);
-		if (nxt == nullptr || nxt == sd) {
-			say(fd, nxt == sd ? "você já está com esse personagem." : "não achei " + alvo + " no seu grupo.");
-			return -1;
-		}
-		add_timer(gettick() + 1, grupo_troca_timer, static_cast<int32>(sd->status.char_id), static_cast<intptr_t>(nxt->status.char_id));
-		say(fd, "trocando para " + std::string(nxt->status.name) + "...");
-		return 0;
+		const std::string why = acao_trocar(*sd, alvo);
+		say(fd, why.empty() ? "trocando para " + alvo + "..." : why);
+		return why.empty() ? 0 : -1;
 	}
 	if (verbo == "chamar") {
-		auto it = g_grupos.find(chave_de(*sd));
-		int32 n = 0;
-		if (it != g_grupos.end())
-			for (uint32 cid : it->second)
-				if (map_session_data* s = map_charid2sd(cid); s != nullptr && s != sd && s->fd == 0)
-					n += colocar(*s, *sd) ? 1 : 0;
-		say(fd, std::to_string(n) + " membro(s) ao seu lado.");
+		say(fd, std::to_string(acao_chamar(*sd)) + " membro(s) ao seu lado.");
 		return 0;
 	}
 	if (verbo == "soltar" && !alvo.empty()) {
-		std::vector<map_session_data*> sair;
-		if (alvo == "todos") {
-			if (auto it = g_grupos.find(chave_de(*sd)); it != g_grupos.end())
-				for (uint32 cid : it->second)
-					if (map_session_data* s = map_charid2sd(cid); s != nullptr && s->fd == 0)
-						sair.push_back(s);
-		} else if (map_session_data* s = achar_membro(*sd, alvo); s != nullptr && s->fd == 0) {
-			sair.push_back(s);
-		}
-		if (sair.empty()) {
-			say(fd, "ninguém para soltar (só sai quem está sem client).");
-			return -1;
-		}
-		for (map_session_data* s : sair)
-			tirar_do_jogo(s->status.char_id);
-		say(fd, std::to_string(sair.size()) + " membro(s) saindo do jogo (salva antes).");
-		return 0;
+		const size_t n = acao_soltar(*sd, alvo);
+		say(fd, n == 0 ? "ninguém para soltar (só sai quem está sem client)." : std::to_string(n) + " membro(s) saindo do jogo (salva antes).");
+		return n == 0 ? -1 : 0;
 	}
 	if (verbo == "lista" || verbo.empty()) {
 		say(fd, lista(*sd));
@@ -581,6 +674,46 @@ int32 grupo_cmd(const int32 fd, map_session_data* sd, const char* message) {
 	return -1;
 }
 
+int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
+	if (sd == nullptr || message == nullptr)
+		return -1;
+	std::istringstream in(message);
+	std::string req, verbo, alvo;
+	in >> req >> verbo;
+	std::getline(in >> std::ws, alvo);
+	while (!alvo.empty() && alvo.back() == ' ')
+		alvo.pop_back();
+	if (req.empty() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
+		return -1;
+	if (pc_get_group_level(sd) < GM_LEVEL || population_engine_is_population_pc(sd->id)) {
+		ui_reply(fd, req.c_str(), "err|O grupo de personagens ainda é teste: só para GM.");
+		return 0;
+	}
+	if (!ready() || !sd->vars_ok) {
+		ui_reply(fd, req.c_str(), "err|Personagem ainda carregando.");
+		return 0;
+	}
+	std::string out;
+	if (verbo == "estado") {
+		out = "ok|" + estado_json(*sd);
+	} else if (verbo == "trocar" && !alvo.empty()) {
+		const std::string why = acao_trocar(*sd, alvo);
+		out = why.empty() ? "ok|Trocando..." : "err|" + why;
+	} else if (verbo == "carregar" && !alvo.empty()) {
+		const std::string r = carregar(*sd, alvo);
+		out = (r.rfind("carregando", 0) == 0 ? "ok|" : "err|") + r;
+	} else if (verbo == "chamar") {
+		out = "ok|" + std::to_string(acao_chamar(*sd)) + " ao seu lado.";
+	} else if (verbo == "soltar" && !alvo.empty()) {
+		const size_t n = acao_soltar(*sd, alvo);
+		out = n == 0 ? "err|Ninguém para soltar (só sai quem está sem client)." : "ok|" + std::to_string(n) + " saindo do jogo.";
+	} else {
+		out = "err|Pedido inválido.";
+	}
+	ui_reply(fd, req.c_str(), out);
+	return 0;
+}
+
 bool grupo_loaded(map_session_data& sd) {
 	auto it = g_carregando.find(sd.status.char_id);
 	if (it == g_carregando.end())
@@ -594,9 +727,9 @@ bool grupo_loaded(map_session_data& sd) {
 		return true;
 	}
 	entrar_no_grupo(*lider, sd.status.char_id);
-	const bool perto = colocar(sd, *lider);
-	say(lider->fd, std::string(sd.status.name) + (perto ? " entrou ao seu lado." : " entrou, mas não consegui pôr ao seu lado (@grupo chamar).")
-		+ " Use @grupo trocar " + sd.status.name + ".");
+	// Põe ao lado só depois de carregar tudo: o TABLE_CART pode chegar antes da mochila, e é com ela que o rAthena monta o
+	// visual (status_set_viewdata). Quem nasceu antes aparecia como Novice para os outros até trocar (#799).
+	add_timer(gettick() + 200, grupo_colocar_timer, static_cast<int32>(sd.status.char_id), static_cast<intptr_t>(quem));
 	return true;
 }
 
@@ -660,7 +793,10 @@ void grupo_on_quit(map_session_data& sd) {
 			ShowInfo("Midgard grupo: %s saiu com a conexão; %zu membro(s) saem junto.\n", sd.status.name, outros.size());
 		return;
 	}
+	map_session_data* dono = com_conexao(chave);  // antes de sair: o grupo pode deixar de existir
 	sair_do_grupo(cid);
+	if (dono != &sd)
+		avisar_widget(dono);
 }
 
 }  // namespace midgard

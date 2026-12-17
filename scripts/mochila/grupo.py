@@ -1,25 +1,40 @@
-"""Grupo de personagens da conta, F0 (épico 55, #786). Estudo: ro-source/docs/grupo-personagens/ESTUDO.md.
+"""Grupo de personagens da conta (épico 55). Estudo: ro-source/docs/grupo-personagens/ESTUDO.md.
 
-Copia patches/GrupoTroca.js para src/UI/Components/GrupoTroca/ e liga:
-- MapEngine: importa o componente (registra no UIManager).
-- ExtensionBridge: `@@event grupo ...` vai para GrupoTroca.serverEvent (troca do "eu" depois do `@grupo trocar`).
-Roda depois de troca.py (âncora do import). Idempotente.
+Copia para src/UI/Components/:
+- GrupoTroca/GrupoTroca.js (#786): troca o "eu" depois do `@grupo trocar` (aviso `@@event grupo troca`).
+- GrupoWidget/GrupoWidget.{js,css} (#799): widget de troca com um clique, pela ponte @grupoui (aviso `@@event grupoui`).
+E liga:
+- MapEngine: importa os dois, prepara e monta o widget a cada mapa, aplica a direção de antes da troca.
+- ExtensionBridge: transporte do widget e os avisos `grupo` e `grupoui`.
+- UIScale: o widget segue a escala da interface.
+Roda depois de troca.py e de loot_counter.py (âncoras). Idempotente.
 """
 from pathlib import Path
 import shutil
 
 from selo import add_after
 
+REQUEST = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
+
 
 def apply(root: Path, rb: Path):
     dst = rb / 'src/UI/Components/GrupoTroca'
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / 'patches' / 'GrupoTroca.js', dst / 'GrupoTroca.js')
+    dst = rb / 'src/UI/Components/GrupoWidget'
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ('GrupoWidget.js', 'GrupoWidget.css'):
+        shutil.copyfile(root / 'patches' / name, dst / name)
     for file, edits in {
         'src/Engine/MapEngine.js': [
             ("import TrocaPersonagem from 'UI/Components/TrocaPersonagem/TrocaPersonagem.js';",
              "\nimport 'UI/Components/GrupoTroca/GrupoTroca.js'; // grupo de personagens (#786): registra o componente",
              "UI/Components/GrupoTroca/GrupoTroca.js"),
+            ("import TrocaPersonagem from 'UI/Components/TrocaPersonagem/TrocaPersonagem.js';",
+             "\nimport GrupoWidget from 'UI/Components/GrupoWidget/GrupoWidget.js'; // widget de troca do grupo (#799)",
+             "UI/Components/GrupoWidget/GrupoWidget.js"),
+            ("\t\t\tLootCounter.prepare();", "\n\t\t\tGrupoWidget.prepare();", "GrupoWidget.prepare();"),
+            ("\t\tLootCounter.append();", "\n\t\tGrupoWidget.append();", "GrupoWidget.append();"),
             ("\t\tTrocaPersonagem.onMapReady(); // fim de uma troca rápida (#435)",
              "\n\t\tUIManager.getComponent('GrupoTroca')?.onMapReady?.(); // direção de antes da troca do grupo (#786)",
              "getComponent('GrupoTroca')?.onMapReady"),
@@ -28,6 +43,13 @@ def apply(root: Path, rb: Path):
             ("        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);",
              "\n        if (command === 'grupo') component('GrupoTroca')?.serverEvent?.(text); // troca de personagem do grupo (#786)",
              "component('GrupoTroca')?.serverEvent"),
+            ("        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);",
+             "\n        if (command === 'grupoui') component('GrupoWidget')?.serverEvent?.(text); // widget do grupo (#799)",
+             "component('GrupoWidget')?.serverEvent"),
+            ("    component('LootCounter')" + REQUEST, "\n    component('GrupoWidget')" + REQUEST, "component('GrupoWidget')?.setTransport"),
+        ],
+        'src/UI/UIScale.js': [
+            ('\tLootCounter: TOP_LEFT,', '\n\tGrupoWidget: TOP_LEFT,', 'GrupoWidget: TOP_LEFT'),
         ],
     }.items():
         path = rb / file
@@ -35,4 +57,4 @@ def apply(root: Path, rb: Path):
         for anchor, block, marker in edits:
             s = add_after(s, anchor, block, marker, path)
         path.write_bytes(s.encode('utf-8'))
-    print('grupo: troca do "eu" do grupo de personagens (F0) installed')
+    print('grupo: troca do "eu" e widget do grupo de personagens installed')
