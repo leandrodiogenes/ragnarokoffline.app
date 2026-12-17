@@ -99,7 +99,7 @@ def apply(root, rb):
     # janela do Mercado (Comprar + Armazém) e o botão flutuante
     dst = rb / "src/UI/Components/MercadoWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("MercadoWindow.js", "MercadoWindow.html", "MercadoWindow.css", "MercadoItem.js", "MercadoAdmin.js", "MercadoAdminCfg.js"):
+    for name in ("MercadoWindow.js", "MercadoWindow.html", "MercadoWindow.css", "MercadoItem.js", "MercadoAdmin.js", "MercadoAdminCfg.js", "MercadoAvisos.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
 
     # ---- InventoryCommon.js: item do Armazém do Mercado solto na mochila = sacar ----
@@ -161,6 +161,7 @@ def apply(root, rb):
     s = path.read_text(encoding="utf-8")
     s, _ = _insert_after(s, "\tCashShopIcon: TOP_RIGHT,", "\n\tMercadoIcon: TOP_RIGHT,", "MercadoIcon: TOP_RIGHT", "UIScale.js")
     s, _ = _insert_after(s, "\tItemInfo: TOP_LEFT,", "\n\tMercadoWindow: TOP_LEFT,", "MercadoWindow: TOP_LEFT", "UIScale.js")
+    s, _ = _insert_after(s, "\tMercadoWindow: TOP_LEFT,", "\n\tMercadoAvisos: TOP_LEFT,", "MercadoAvisos: TOP_LEFT", "UIScale.js")  # #777
     path.write_text(s, encoding="utf-8")
 
     # ---- ExtensionBridge.mjs ----

@@ -36,6 +36,8 @@ import MercadoItem from './MercadoItem.js';
 import MercadoAdmin from './MercadoAdmin.js';   // #725: Ajustes em seções   // #722: mercado do item (preço por dia, ordens, histórico)
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import Session from 'Engine/SessionStorage.js';
+import MercadoAvisos from './MercadoAvisos.js';   // #777: aviso de venda
 import html from './MercadoWindow.html?raw';
 import css from './MercadoWindow.css?raw';
 
@@ -895,6 +897,7 @@ let sellRef = null;
 let ordens = [];           // [{ person, slot, id, qty, price, seller }]
 let meus = { saldo: 0, zeny: 0, an: [], or: [], hi: [] };
 let sub = 'anuncios';
+let novoDesde = 0;   // #777: Histórico aberto pelo aviso de venda: o que chegou depois disto (unix) fica em verde até fechar a janela
 
 /**
  * Trava de venda dos favoritos (botão da aba Fav do inventário): 1 = ligada.
@@ -1970,7 +1973,7 @@ function drawMeus() {
 		if (!meus.hi.length) return empty('Nada ainda.');
 		box.append(mhead('Tipo'));
 		for (const h of meus.hi) {
-			const row = el('div', 'mw-mrow');
+			const row = el('div', `mw-mrow${novoDesde && h.at >= novoDesde && (h.tipo === 'V' || h.tipo === 'O') ? ' mw-novo' : ''}`);
 			const tag = el('span', `mw-tag ${h.tipo}`, TIPO[h.tipo] || h.tipo);
 			row.append(iconBox(h.id), el('span', 'mw-name', baseName(h.id)), el('span', 'mw-seller', when(h.at)), el('span', '', fmt(h.qty)), ...priceCells(h.price, h.qty), tag);
 			ItemTooltip.attach(row.children[1], h.id);
@@ -2496,7 +2499,20 @@ ItemTooltip.setMarket(async id => {
 MercadoWindow.serverEvent = function (text) {
 	const op = String(text || '').trim().split(/\s+/)[0];
 	if (op === 'abrir') this.open();
+	else if (op === 'venda') {   // #777: um anúncio vendeu / uma ordem encheu (S_Avisos)
+		MercadoAvisos.venda(String(text).trim().slice(6));
+		if (this.__active && tab === 'gerenciar') refreshSaldo();
+	}
 };
+
+/** #777: clique no aviso de venda: Gerenciar → Histórico, com o que chegou desde `desde` (unix) em verde. */
+MercadoWindow.verHistorico = function (desde) {
+	novoDesde = desde || 0;
+	sub = 'hist';
+	tab = 'gerenciar';
+	this.open();
+};
+MercadoAvisos.setAbrir(desde => MercadoWindow.verHistorico(desde));
 
 /** Mochila -> chamado pelo InventoryCommon.onDrop com um item do Armazém. */
 MercadoWindow.dropToInventory = function (item) {
@@ -2508,7 +2524,7 @@ MercadoWindow.open = function () {
 	if (!this.__active) this.append();
 	showTab(tab);
 };
-MercadoWindow.close = function () { keepOpen = false; this.remove(); };
+MercadoWindow.close = function () { keepOpen = false; novoDesde = 0; this.remove(); };
 MercadoWindow.toggle = function () { if (this.__active) this.close(); else this.open(); };
 
 MercadoWindow.init = function () {
@@ -2672,7 +2688,17 @@ MercadoIcon.init = function () {
 // O ícone volta a cada mapa pronto; reabre a janela se o jogador a deixou aberta.
 MercadoIcon.onAppend = function () {
 	if (keepOpen && !MercadoWindow.__active) MercadoWindow.open();
+	pedeResumo();
 };
+// #777: ao entrar com um personagem, uma vez, o resumo do que vendeu com a conta fora (o servidor apaga ao responder).
+// Espera o mapa assentar: pedido feito durante o warp se perde.
+let resumoDe = '';
+function pedeResumo() {
+	const quem = `${Session.AID || 0}:${Session.GID || 0}`;
+	if (!ask || quem === resumoDe || quem === '0:0') return;
+	resumoDe = quem;
+	setTimeout(() => request('fora', 15000).then(MercadoAvisos.fora).catch(() => { resumoDe = ''; }), 3000);
+}
 
 export default UIManager.addComponent(MercadoWindow);
 export const mercadoIcon = UIManager.addComponent(MercadoIcon);

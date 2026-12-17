@@ -404,6 +404,8 @@ OnRequest:
 		.@out$ = callsub(S_VenderOrdem, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3], atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));
 	} else if (.@op$ == "meus") {
 		.@out$ = callsub(S_Meus);
+	} else if (.@op$ == "fora") {
+		.@out$ = callsub(S_Fora);
 	} else if (.@op$ == "zdep") {
 		.@out$ = callsub(S_Zeny, 1, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "info") {
@@ -1538,6 +1540,7 @@ S_Avisos:
 			modstore_inc "t." + .@d$ + ".in", .@total;
 			callsub S_Hist, .@aid, "V", .@id, .@q, .@pr;
 			.@left = atoi(.@g$[1]) - .@q;
+			callsub S_AvisoJunta, .@aid, "a," + .@id + "," + .@q + "," + .@pr + "," + max(0, .@left);   // #777
 			if (.@left <= 0) modstore_delete .@key$;
 			else {
 				// sempre os 10 campos (id:qtd:preço:ref:atr:c1:c2:c3:c4:opções): o implode perdia as opções vazias do fim
@@ -1562,11 +1565,69 @@ S_Avisos:
 			.@sobra = (atoi(.@o$[4]) - .@pr) * .@q;
 			if (.@t$ == "c" && .@sobra > 0) modstore_inc "z." + .@aid, .@sobra;
 			.@left = atoi(.@o$[3]) - .@q;
+			callsub S_AvisoJunta, .@aid, "o," + .@id + "," + .@q + "," + .@pr + "," + max(0, .@left);   // #777
 			if (.@left <= 0) modstore_delete .@key$;
 			else { .@o$[3] = "" + .@left; modstore_set .@key$, implode(.@o$, "|"); }
 		}
 	}
+	callsub S_AvisoManda;
 	return;
+
+// #777: aviso de venda ao dono do anúncio. As vendas da rodada (este S_Avisos) se juntam por conta em $@mca_aid/$@mca_e$
+// (temporárias globais: o S_Avisos roda inteiro sem pausa, então ninguém mais mexe nelas no meio).
+//   online:  @@event mercado venda <t,item,qtd,preço,resta>;...   (t = a anúncio, o ordem; até 6 por linha, a ponte leva cada uma)
+//   offline: soma no resumo nf.<conta>.* (vendas, zeny, ordens, itens, desde), que a janela lê uma vez ao entrar (op "fora")
+S_AvisoJunta:
+	for (.@i = 0; .@i < getarraysize($@mca_aid); .@i++) if ($@mca_aid[.@i] == getarg(0)) break;
+	if (.@i == getarraysize($@mca_aid)) { $@mca_aid[.@i] = getarg(0); $@mca_e$[.@i] = ""; }
+	$@mca_e$[.@i] = $@mca_e$[.@i] + ($@mca_e$[.@i] == "" ? "" : ";") + getarg(1);
+	return;
+
+S_AvisoManda:
+	.@n = getarraysize($@mca_aid);
+	for (.@i = 0; .@i < .@n; .@i++) {
+		.@aid = $@mca_aid[.@i];
+		deletearray .@e$;
+		explode(.@e$, $@mca_e$[.@i], ";");
+		.@ne = getarraysize(.@e$);
+		if (isloggedin(.@aid)) {
+			.@nome$ = rid2name(.@aid);
+			for (.@j = 0; .@j < .@ne; .@j += 6) {
+				.@ln$ = .@e$[.@j];
+				for (.@x = .@j + 1; .@x < .@j + 6 && .@x < .@ne; .@x++) .@ln$ += ";" + .@e$[.@x];
+				message .@nome$, "@@event mercado venda " + .@ln$;
+			}
+			continue;
+		}
+		.@b$ = "nf." + .@aid + ".";
+		if (!modstore_get(.@b$ + "t", 0)) modstore_set .@b$ + "t", gettimetick(2);
+		.@ids0$ = modstore_get(.@b$ + "i", "");
+		.@ids$ = "," + .@ids0$ + (.@ids0$ == "" ? "" : ",");
+		for (.@j = 0; .@j < .@ne; .@j++) {
+			deletearray .@f$;
+			explode(.@f$, .@e$[.@j], ",");
+			if (.@f$[0] == "a") {
+				modstore_inc .@b$ + "v", 1;
+				modstore_inc .@b$ + "z", atoi(.@f$[2]) * atoi(.@f$[3]);
+			} else modstore_inc .@b$ + "o", 1;
+			// até 8 itens diferentes para o mosaico do cartão
+			if (!compare(.@ids$, "," + .@f$[1] + ",") && getstrlen(.@ids$) < 60) .@ids$ += .@f$[1] + ",";
+		}
+		modstore_set .@b$ + "i", substr(.@ids$, 1, max(1, getstrlen(.@ids$) - 2));
+	}
+	deletearray $@mca_aid;
+	deletearray $@mca_e$;
+	return;
+
+// #777: o resumo do que vendeu enquanto a conta estava fora; lido uma vez ao entrar e apagado.
+//   ok|<vendas>|<zeny>|<ordens>|<itens id,id>|<desde unix>   (tudo 0 quando não houve nada)
+S_Fora:
+	.@b$ = "nf." + getcharid(3);
+	if (!modstore_exists(.@b$)) return "ok|0|0|0||0";
+	.@out$ = "ok|" + modstore_get(.@b$ + ".v", 0) + "|" + modstore_get(.@b$ + ".z", 0) + "|" + modstore_get(.@b$ + ".o", 0)
+		+ "|" + modstore_get(.@b$ + ".i", "") + "|" + modstore_get(.@b$ + ".t", 0);
+	modstore_delete .@b$;
+	return .@out$;
 
 // Boot: registra no motor os itens fora da tabela que o jogador anuncia/pede e, na primeira vez (m.motor),
 // põe no livro os anúncios e ordens que já existiam (o motor grava o resto sozinho daí em diante).

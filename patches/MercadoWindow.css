@@ -471,3 +471,6 @@
 #MercadoWindow .mw-odbar > b { color: var(--ui-gold); }
 #MercadoWindow .mw-odbar > .mw-cmp { flex: 1; display: inline; }
 #MercadoWindow .mw-odbar + .mw-oghead { top: 42px; }
+
+/* #777: no Histórico aberto pelo aviso de venda, o que chegou desde o aviso (some ao fechar a janela) */
+#MercadoWindow .mw-mrow.mw-novo { background: color-mix(in srgb, var(--ui-ok) 14%, transparent); box-shadow: inset 3px 0 0 var(--ui-ok); }

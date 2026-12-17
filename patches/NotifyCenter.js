@@ -9,6 +9,7 @@
  * Preferências (Esc → Notificações, CartaConfig.js): por conta no @cdata, espaço "carta" (durações, fila, loot e a celebração).
  *
  *   NotifyCenter.aviso({ icon, title, text, cls, click })   cls: '' (rosa), 'fav' (dourado), 'rank' (verde); icon: texto ou elemento
+ *                                   body: elemento no lugar de title/text (CSS dele por addStyle); secs: duração própria (#777)
  *   NotifyCenter.loot(pkt)          pacote do item pego (ZC_ITEM_PICKUP_ACK); true = tratado (o balão nativo não abre)
  *   NotifyCenter.slot(nome)         contêiner da faixa ('carta', 'cmini', 'aviso', 'loot') para quem desenha a própria peça
  *   NotifyCenter.addStyle(css)      CSS de quem põe peças nos slots (a coluna tem shadow DOM próprio)
@@ -209,12 +210,12 @@ function aviso(spec) {
 function pump() {
 	if (!slots.aviso || paused) return;
 	while (queue.length && slots.aviso.querySelectorAll('.nc-t:not(.nc-out)').length < prefs.maxAviso) {
-		const { icon, title = '', text = '', cls = '', click } = queue.shift();
+		const { icon, title = '', text = '', cls = '', click, body: custom, secs } = queue.shift();
 		const t = el('div', `nc-t ${cls}`.trim()), mark = el('span', 'ic'), body = el('div');
 		if (icon instanceof Node) mark.append(icon); else mark.textContent = icon ?? '';
-		body.append(el('b', '', esc(title)), el('small', '', esc(text)));
+		if (custom instanceof Node) body.append(custom); else body.append(el('b', '', esc(title)), el('small', '', esc(text)));
 		t.append(mark, body);
-		const handle = life(t, prefs.dAviso);
+		const handle = life(t, secs > 0 ? secs : prefs.dAviso);
 		t.addEventListener('click', () => { handle.end(); try { click?.(); } catch (error) { console.error('[NotifyCenter]', error); } });
 		slots.aviso.append(t);
 	}
