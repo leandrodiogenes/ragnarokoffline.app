@@ -21,6 +21,9 @@
 #include "midgard.hpp"
 #include "observatory.hpp"
 
+/// custom/atcommand.inc (apply-midgard.py): roda o comando com o texto inteiro, com as checagens do is_atcommand (#775).
+bool midgard_ponte_exec(const int32 fd, map_session_data* sd, const char* command, const char* params);
+
 namespace midgard {
 
 namespace {
@@ -44,6 +47,9 @@ struct s_session {
 	/// Pedido por pacote respondido em linhas @@reply (NPC ou C++ montado à mão): pedaços até chegar o último.
 	struct s_parts { std::vector<std::string> text; std::vector<bool> got; size_t left = 0; };
 	std::unordered_map<uint32, s_parts> parts;
+	/// Corpo do último pedido por pacote, para o uibody(<req>) do NPC (#775).
+	uint32 body_req = 0;
+	std::string body;
 };
 
 std::unordered_map<int32, s_session> g_sessions;
@@ -228,21 +234,31 @@ void ponte_request(const int32 fd, map_session_data* sd) {
 		fail(fd, req, CODE_NOT_ALLOWED, "Este comando não está liberado para a ponte por pacote.");
 		return;
 	}
-	// Até a #775 o pedido passa pelo is_atcommand, que tem buffers de CHAT_SIZE_MAX.
-	const std::string text = "@" + std::string(cmd) + " " + std::to_string(req) + (body.empty() ? "" : " " + body);
-	if (text.size() >= CHAT_SIZE_MAX - 1) {
-		fail(fd, req, CODE_TOO_BIG, "Pedido grande demais para este comando.");
-		return;
-	}
 	s->pending.push_back(req);
 	if (s->pending.size() > MAX_PENDING) {
 		s->parts.erase(s->pending.front());
 		s->pending.pop_front();
 	}
-	if (!is_atcommand(fd, sd, text.c_str(), 1)) {
+	s->body_req = req;
+	s->body = body;
+	// Pedido que cabe no chat: is_atcommand, o mesmo caminho do comando digitado. Maior (#775): o texto inteiro,
+	// com as mesmas checagens, pelo midgard_ponte_exec (o is_atcommand tem buffers de CHAT_SIZE_MAX).
+	const std::string command = "@" + std::string(cmd);
+	const std::string params = std::to_string(req) + (body.empty() ? "" : " " + body);
+	const std::string text = command + " " + params;
+	const bool done = text.size() < CHAT_SIZE_MAX - 1 ? is_atcommand(fd, sd, text.c_str(), 1)
+		: midgard_ponte_exec(fd, sd, command.c_str(), params.c_str());
+	if (!done) {
 		forget(*s, req);
 		fail(fd, req, CODE_UNKNOWN, "Comando desconhecido ou sem permissão.");
 	}
+}
+
+std::string ponte_body(map_session_data* sd, uint32 req) {
+	if (sd == nullptr)
+		return "";
+	s_session* s = session_of(sd->fd, *sd, false);
+	return s != nullptr && s->body_req == req ? s->body : "";
 }
 
 bool ponte_reply(const int32 fd, const char* req, const std::string& payload) {

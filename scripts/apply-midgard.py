@@ -262,6 +262,48 @@ ACMD_FUNC(ponteui)
 	return midgard::ponte_ui(fd, sd, message);
 }
 ''')
+# #775: pedido longo da ponte. Fica no custom/atcommand.inc porque ele é incluído dentro do atcommand.cpp e enxerga o
+# catálogo (get_atcommandinfo_byname) sem mexer no rAthena. Mesmas checagens do is_atcommand para comando do jogador.
+add_once(custom / 'atcommand.inc', 'midgard_ponte_exec', '''
+/* Ponte por pacote (#775): comando com o texto inteiro, acima de CHAT_SIZE_MAX. Marker: midgard_ponte_exec */
+bool midgard_ponte_exec(const int32 fd, map_session_data* sd, const char* command, const char* params)
+{
+	if (sd == nullptr || (sd->state.block_action & PCBLOCK_COMMANDS))
+		return false;
+	if (atcmd_binding_count > 0) {
+		struct atcmd_binding_data* binding = get_atcommandbind_byname(command);
+		if (binding != nullptr && binding->npc_event[0] && pc_get_group_level(sd) >= binding->level) {
+			npc_do_atcmd_event(sd, command, params, binding->npc_event);  // o NPC lê o corpo inteiro com uibody(<req>)
+			return true;
+		}
+	}
+	AtCommandInfo* info = get_atcommandinfo_byname(atcommand_alias_db.checkAlias(command + 1));
+	if (info == nullptr || info->at_groups[sd->group->index] == 0)
+		return false;
+	if (pc_isdead(sd) && pc_has_permission(sd, PC_PERM_DISABLE_CMD_DEAD))
+		return false;
+	info->func(fd, sd, command, params);
+	return true;
+}
+''')
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(uibody', 'BUILDIN_DEF(uibody, "i"), // Midgard: ponte por pacote (#775)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(uibody)', '''
+/*==========================================
+ * uibody(<req>) -> corpo inteiro do pedido <req> que veio pela ponte por pacote; "" se veio pelo chat.
+ * Use no OnRequest de um bindatcmd quando o pedido passa de 254 bytes (#775). Marker: BUILDIN_FUNC(uibody)
+ *------------------------------------------*/
+#include "../map/midgard/ponte.hpp"
+BUILDIN_FUNC(uibody)
+{
+	map_session_data* sd = nullptr;
+	if (!script_rid2sd(sd)) {
+		script_pushconststr(st, "");
+		return SCRIPT_CMD_SUCCESS;
+	}
+	script_pushstrcopy(st, midgard::ponte_body(sd, static_cast<uint32>(script_getnum(st, 2))).c_str());
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
 
 # @atlasui e @ir: Atlas de mapas (épico 22, atlas.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(atlasui)', 'ACMD_DEF(atlasui), // Midgard: Atlas de mapas\nACMD_DEF(ir), // Midgard: teleporte pelo Atlas')

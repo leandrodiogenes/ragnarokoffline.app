@@ -40,7 +40,7 @@ namespace {
 constexpr const char* MODULE = "caixas";
 constexpr int32 GM_LEVEL = 99;
 constexpr size_t PAGE = 200;
-constexpr size_t MAX_IDS = 20;  ///< por pedido: o comando de chat tem 254 bytes
+constexpr size_t MAX_IDS = 1000;  ///< por pedido: pela ponte por pacote (#776) a janela manda até 1.000; pelo chat (254 bytes), 20
 constexpr int32 RULE = -1;
 constexpr int32 MAX_WEIGHT = 1000000;
 

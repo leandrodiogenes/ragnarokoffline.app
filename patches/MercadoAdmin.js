@@ -139,9 +139,36 @@ function dialogo(titulo, html, botoes) {
 	d.hidden = false;
 }
 
+/** #725: todos os ajustes num pedido (`adminsetm`), quando cabe no pedido de agora (ponte por pacote, #775). */
+async function salvaJunto(m) {
+	const corpo = m.map(it => `${it.k}=${Math.round(rasc[it.k])}`).join(';');
+	const linha = `adminsetm ${corpo}`;
+	const limite = globalThis.__ponte?.limit?.('mercado') ?? 0;
+	if (new TextEncoder().encode(linha).length > limite) return null;   // pelo chat não cabe: um por vez
+	const r = String(await ctx.request(linha)).split('|');
+	if (r[0] !== 'ok') throw new Error(r.slice(1).join('|') || 'resposta inválida');
+	const erros = new Map((r[2] || '').split(';').filter(Boolean).map(e => { const i = e.indexOf('='); return [e.slice(0, i), e.slice(i + 1)]; }));
+	let ok = 0;
+	for (const it of m) {
+		if (erros.has(it.k)) ctx.message(`${it.nome}: ${erros.get(it.k)}`, 'error');
+		else { agora[it.k] = rasc[it.k]; ok++; }
+	}
+	return ok;
+}
+
 async function salva() {
 	const m = mudancas();
 	let ok = 0;
+	try {
+		const junto = m.length > 1 ? await salvaJunto(m) : null;
+		if (junto !== null) {
+			ITENS.forEach(i => pinta(i.k));
+			rodape();
+			if (junto) ctx.message(`${junto} ajuste(s) salvo(s) num pedido; já valem.`, 'ok');
+			ctx.salvo?.();
+			return;
+		}
+	} catch (e) { ctx.message(e.message, 'error'); return; }
 	for (const it of m) {
 		try {
 			const r = String(await ctx.request(`adminset ${it.k} ${Math.round(rasc[it.k])}`)).split('|');

@@ -12,7 +12,9 @@
 //   read() devolve texto -> texto, só com letras, números e ._-:/%~!*(),#@ (use pack()).
 
 const BASE = 'RoConfigBase_';   // + <espaço>_<dono>. Prefixo RoConfig: não entra nas cópias de configuração
-const MAX_LINE = 200;           // o chat corta em 254 bytes
+const MAX_LINE = 200;           // o chat corta em 254 bytes; pela ponte por pacote (#776) cabe muito mais
+/** Tamanho da linha de agora: pela ponte por pacote o pedido leva ~32 KB (#775); pelo chat, 200. */
+const lineMax = () => { const l = globalThis.__ponte?.limit?.('cdata') ?? 0; return l > 4000 ? l - 64 : MAX_LINE; };
 const FIRST_WAIT = 2500, RETRY = 5000, TRIES = 3;
 const spaces = new Map();
 let ask = null, timer = 0, running = false;
@@ -32,14 +34,14 @@ export function reconcile({ base, now, server }) {
 	return out;
 }
 /** Pedidos para o servidor ficar igual: [{ line, set: {..} | del: [..] }]. */
-export function diffLines(space, server, now) {
+export function diffLines(space, server, now, max = MAX_LINE) {
 	const out = [];
 	let line = '', set = {};
 	const close = () => { if (line) out.push({ line: `set ${space}${line}`, set }); line = ''; set = {}; };
 	for (const key of Object.keys(now)) {
 		if (now[key] === server[key]) continue;
 		const part = ` ${key} ${now[key]}`;
-		if (line.length + part.length > MAX_LINE) close();
+		if (line.length + part.length > max) close();
 		line += part;
 		set[key] = now[key];
 	}
@@ -48,7 +50,7 @@ export function diffLines(space, server, now) {
 	const closeDel = () => { if (del.length) out.push({ line: `del ${space} ${del.join(' ')}`, del }); del = []; };
 	for (const key of Object.keys(server)) {
 		if (now[key] !== undefined) continue;
-		if (del.join(' ').length + key.length + 1 > MAX_LINE) closeDel();
+		if (del.join(' ').length + key.length + 1 > max) closeDel();
 		del.push(key);
 	}
 	closeDel();
@@ -79,7 +81,7 @@ async function load(s) {
 }
 async function push(s) {
 	const id = s.id;
-	for (const { line, set, del } of diffLines(s.name, s.server, s.read())) {
+	for (const { line, set, del } of diffLines(s.name, s.server, s.read(), lineMax())) {
 		if (s.id !== id || !here(s)) return;
 		try { await request(line); } catch (error) {
 			if (!error.refused) throw error;   // sem resposta: tenta de novo depois

@@ -354,6 +354,14 @@ OnRequest:
 	.@req = atoi(.@atcmd_parameters$[0]);
 	if (.@req < 1) end;
 	.@op$ = .@atcmd_parameters$[1];
+	// #775: pelo pacote o pedido chega inteiro (até ~32 KB); os parâmetros do rAthena param numa palavra de 127 letras.
+	// .@arg$ = o texto depois do "<op> " (vazio pelo chat; aí valem os .@atcmd_parameters$ de sempre).
+	.@arg$ = "";
+	.@corpo$ = uibody(.@req);
+	if (.@corpo$ != "") {
+		explode(.@cw$, .@corpo$, " ");
+		if (getarraysize(.@cw$) > 1) .@arg$ = .@cw$[1];
+	}
 	callsub S_Deliver;        // ordens preenchidas enquanto você estava fora -> Armazém
 	if (.@op$ == "loja") {
 		.@v = callsub(S_SellerOf, .@atcmd_parameters$[2]);
@@ -408,7 +416,9 @@ OnRequest:
 		callsub S_Reg, .@id;
 		.@out$ = "ok|" + mercado_api("item", .@id, atoi(.@atcmd_parameters$[3]));
 	} else if (.@op$ == "precos") {
-		.@out$ = callsub(S_Precos, .@atcmd_parameters$[2]);
+		// pelo pacote (#776) a janela manda até 400 ids de uma vez; pelo chat, até 40
+		if (.@arg$ != "") .@out$ = callsub(S_Precos, .@arg$, 400);
+		else .@out$ = callsub(S_Precos, .@atcmd_parameters$[2], 40);
 	} else if (.@op$ == "catalogo") {
 		// o texto da busca pode ter espaços: junta o resto dos parâmetros
 		.@q$ = "";
@@ -418,6 +428,10 @@ OnRequest:
 		.@out$ = callsub(S_Admin);
 	} else if (.@op$ == "adminset") {
 		.@out$ = callsub(S_AdminSet, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]));
+	} else if (.@op$ == "adminsetm") {
+		// #725: todos os ajustes do Admin num pedido (pela ponte por pacote; pelo chat, o que couber em 254 bytes)
+		if (.@arg$ != "") .@out$ = callsub(S_AdminSetM, .@arg$);
+		else .@out$ = callsub(S_AdminSetM, .@atcmd_parameters$[2]);
 	} else if (.@op$ == "adminitem") {
 		.@out$ = callsub(S_AdminItem, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "adminitemset") {
@@ -522,6 +536,42 @@ S_AdminSet:
 	callsub S_Settings;  // manda os números da economia para o motor
 	callsub S_Create;   // mais pessoas na rua: cria as que faltam
 	return "ok|" + .@k$ + " = " + callsub(S_CfgNow, .@k$) + ".";
+
+// adminsetm <chave>=<valor>;<chave>=<valor>...  (#725; valor -1 = voltar ao padrão do Settings)
+// -> ok|<quantos gravou>|<chave>=<erro>;...   Grava os válidos e manda a economia ao motor uma vez só, no fim.
+S_AdminSetM:
+	if (!callsub(S_IsAdmin)) return "err|Só o administrador.";
+	explode(.@p$, getarg(0), ";");
+	.@ok = 0;
+	.@err$ = "";
+	for (.@i = 0; .@i < getarraysize(.@p$); .@i++) {
+		deletearray .@kv$;
+		explode(.@kv$, .@p$[.@i], "=");
+		if (getarraysize(.@kv$) != 2) continue;
+		.@k$ = .@kv$[0];
+		.@v = atoi(.@kv$[1]);
+		.@r$ = callsub(S_AdminKeys, .@k$);
+		if (.@r$ == "") {
+			.@err$ += .@k$ + "=ajuste desconhecido;";
+			continue;
+		}
+		deletearray .@b$;
+		explode(.@b$, .@r$, ",");
+		if (.@v == -1 && .@v < atoi(.@b$[0])) {
+			if (modstore_exists("cfg." + .@k$)) modstore_delete "cfg." + .@k$;
+		} else if (.@v < atoi(.@b$[0]) || .@v > atoi(.@b$[1])) {
+			.@err$ += .@k$ + "=vai de " + .@b$[0] + " a " + .@b$[1] + ";";
+			continue;
+		} else {
+			modstore_set "cfg." + .@k$, .@v;
+		}
+		.@ok++;
+	}
+	if (.@ok) {
+		callsub S_Settings;  // manda os números da economia para o motor
+		callsub S_Create;   // mais pessoas na rua: cria as que faltam
+	}
+	return "ok|" + .@ok + "|" + .@err$;
 
 // adminacao tick | ff <horas> | reset | fechar (fecha todas as lojas agora)
 S_AdminAcao:
@@ -1125,8 +1175,9 @@ S_Info:
 // precos <id,id,...> -> ok|id,preço de mercado;...  (só os que o mercado negocia)
 S_Precos:
 	explode(.@l$, getarg(0), ",");
+	.@max = getarg(1);
 	.@out$ = "";
-	for (.@i = 0; .@i < getarraysize(.@l$) && .@i < 40; .@i++) {
+	for (.@i = 0; .@i < getarraysize(.@l$) && .@i < .@max; .@i++) {
 		.@id = atoi(.@l$[.@i]);
 		if (!$@mci_r[.@id]) continue;
 		if (.@out$ != "") .@out$ += ";";

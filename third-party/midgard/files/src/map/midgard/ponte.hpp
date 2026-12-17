@@ -16,7 +16,10 @@
 //      comando desligado responde "não liberado" e o client refaz o pedido pelo chat.
 //
 // O despachante entrega o pedido ao is_atcommand, como se fosse digitado: mesma permissão de grupo, mesmos
-// bindatcmd de NPC, mesmo log (quiet_command). Por isso, até a #775, o pedido inteiro cabe em CHAT_SIZE_MAX.
+// bindatcmd de NPC, mesmo log (quiet_command). Pedido que não cabe em CHAT_SIZE_MAX (#775, até ~32 KB) vai por
+// midgard_ponte_exec (custom/atcommand.inc), com as mesmas checagens: o C++ recebe o texto inteiro; o NPC recebe
+// os parâmetros de sempre (o rAthena para de ler numa palavra de 127 letras) e lê o corpo inteiro com
+// `uibody(<req>)`. Pelo chat o teto de 254 bytes continua.
 // Resposta: `ui_reply` vai direto num pacote; quem responde em linhas `@@reply` (dispbottom do NPC, C++ montado
 // à mão, modstore) é juntado por ponte_line, chamado no clif_displaymessage e no clif_messagecolor_target.
 // Na sessão que fez o aperto de mão, toda linha `@@event` vira 0x0CF2.
@@ -47,6 +50,8 @@ void ponte_request(const int32 fd, map_session_data* sd);
 bool ponte_reply(const int32 fd, const char* req, const std::string& payload);
 /// Linha de chat para o jogador (clif_displaymessage / dispbottom): true = foi por pacote e não vai pelo chat.
 bool ponte_line(const int32 fd, const char* line);
+/// Corpo inteiro do pedido <req> que veio por pacote (o texto depois do id), para o buildin uibody (#775); "" se não veio.
+std::string ponte_body(map_session_data* sd, uint32 req);
 
 }  // namespace midgard
 

@@ -593,15 +593,19 @@ function refreshBox(cosSet) {
 		<button class="ui-btn sm danger" data-bulk="del">Tirar da caixa</button><span style="flex:1"></span><button class="ui-btn sm ghost" data-bulk="none">Limpar seleção</button>`;
 }
 
-/** Manda uma mudança de itens em lotes de 20 ids e recarrega a caixa (e as estatísticas). */
+/** Tamanho do lote: pela ponte por pacote (#776) cabe muito mais num pedido; pelo chat (254 bytes), o de sempre. */
+const lote = (chat, ponte) => ((globalThis.__ponte?.limit?.(CMD) ?? 0) > 8000 ? ponte : chat);
+
+/** Manda uma mudança de itens em lotes (20 ids pelo chat, 1.000 pela ponte) e recarrega a caixa (e as estatísticas). */
 async function edit(verb, ids, ...args) {
 	if (!gm) return;
 	const touched = new Set([bx]);
 	if (verb === 'move') touched.add(args[0]);
 	try {
 		let n = 0;
+		const step = lote(20, 1000);
 		if (verb === 'reset') n = (await call(`reset ${bx}`)).n;
-		else for (let i = 0; i < ids.length; i += 20) n += (await call(`${verb} ${bx} ${args.length ? args.join(' ') + ' ' : ''}${ids.slice(i, i + 20).join(',')}`)).n;
+		else for (let i = 0; i < ids.length; i += step) n += (await call(`${verb} ${bx} ${args.length ? args.join(' ') + ' ' : ''}${ids.slice(i, i + step).join(',')}`)).n;
 		if (verb === 'w' || verb === 'on') {  // peso e ativo: atualiza a cópia local, sem reler a caixa (#DESEMPENHO: @@reply em pedaços)
 			const set = new Set(ids), col = verb === 'w' ? 1 : 2, v = Number(args[0]);
 			for (const r of pools.get(bx) || []) if (set.has(r[0])) r[col] = v;
@@ -701,8 +705,9 @@ async function save() {
 	tabs();
 	msg('Gravando…');
 	try {
-		// O comando vai pelo chat (254 bytes): no máximo 8 chaves por pedido.
-		for (let i = 0; i < keys.length; i += 8) saved = (await call(`set ${keys.slice(i, i + 8).map(k => `${k} ${cur[k]}`).join(' ')}`)).c;
+		// Pelo chat (254 bytes) no máximo 8 chaves por pedido; pela ponte por pacote (#776), todas de uma vez.
+		const step = lote(8, 200);
+		for (let i = 0; i < keys.length; i += step) saved = (await call(`set ${keys.slice(i, i + step).map(k => `${k} ${cur[k]}`).join(' ')}`)).c;
 		cur = { ...saved, ...Object.fromEntries(Object.keys(cur).filter(k => !(k in saved)).map(k => [k, cur[k]])) };
 		busy = false;
 		simKey = '';  // o simulador usa os valores salvos: pergunta de novo

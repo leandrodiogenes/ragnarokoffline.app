@@ -983,12 +983,16 @@ function drawPanel() {
 		<div class="ui-note warn">A Gacha sorteia o que está à venda agora (barato sai mais): o que sai da loja sai dela também.</div>`;
 }
 
-/** Pedido em lotes de 20 ids (o comando vai pelo chat: 254 bytes); o servidor responde a versão nova da loja. */
+/** Tamanho do lote: pela ponte por pacote (#776) cabe muito mais num pedido; pelo chat (254 bytes), o de sempre. */
+const lote = (chat, ponte) => ((globalThis.__ponte?.limit?.(CMD) ?? 0) > 8000 ? ponte : chat);
+
+/** Pedido em lotes de ids (20 pelo chat, 1.000 pela ponte); o servidor responde a versão nova da loja. */
 async function admCall(verb, ids, args = '') {
 	const list = [...ids];
+	const step = lote(20, 1000);
 	try {
-		for (let i = 0; i < Math.max(1, list.length); i += 20) {
-			const d = await call(`${verb}${args ? ' ' + args : ''}${list.length ? ' ' + list.slice(i, i + 20).join(',') : ''}`);
+		for (let i = 0; i < Math.max(1, list.length); i += step) {
+			const d = await call(`${verb}${args ? ' ' + args : ''}${list.length ? ' ' + list.slice(i, i + step).join(',') : ''}`);
 			if (d.v) admVer = d.v;
 		}
 		ver = 0;              // a vitrine pede a lista de novo ao voltar à loja
@@ -1127,7 +1131,8 @@ async function cfgSave() {
 	const keys = Object.keys(cfgCur).filter(cfgChanged);
 	if (!keys.length) return;
 	try {
-		for (let i = 0; i < keys.length; i += 8) await call(`set ${keys.slice(i, i + 8).map(k => `${k} ${cfgCur[k]}`).join(' ')}`);   // 254 bytes por pedido
+		const step = lote(8, 200);   // pelo chat, 254 bytes por pedido; pela ponte por pacote (#776), tudo junto
+		for (let i = 0; i < keys.length; i += step) await call(`set ${keys.slice(i, i + step).map(k => `${k} ${cfgCur[k]}`).join(' ')}`);
 		cfgSaved = { ...cfgCur };
 		msg('Salvo. Vale na hora, sem reiniciar o servidor.', 'ok');
 	} catch (e) { msg(e.message, 'bad'); }

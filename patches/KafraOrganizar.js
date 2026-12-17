@@ -290,12 +290,14 @@ function drawHomes() {
 	if (hl) { hl.scrollIntoView({ block: 'nearest' }); highlight = 0; }
 }
 
-/** Fixa (page 0 = tira) uma lista; em pedaços, porque comando de chat não passa de 254 bytes. */
+/** Fixa (page 0 = tira) uma lista; pelo chat em pedaços de 180 letras (254 bytes), pela ponte por pacote (#776) de uma vez. */
 async function pinAll(ids, page) {
 	const left = [...new Set(ids)];
+	const limit = globalThis.__ponte?.limit?.('kafraui') ?? 0;
+	const max = limit > 4000 ? limit - 32 : 180;
 	while (left.length) {
 		let part = String(left.shift());
-		while (left.length && part.length + String(left[0]).length < 180) part += `,${left.shift()}`;
+		while (left.length && part.length + String(left[0]).length < max) part += `,${left.shift()}`;
 		takeHomes(await request(`fixar ${page} ${part}`));
 	}
 }

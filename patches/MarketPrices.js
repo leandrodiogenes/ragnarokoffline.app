@@ -10,9 +10,10 @@
  *   MarketPrices.onChange(() => redraw());  // chamado quando chegam preços novos
  *
  * Pedido: `@mercado <req> precos id,id,...` pela fila da MercadoWindow
- * (`__mercadoWindow.marketRequest`). LIMITE DO CHAT: o comando inteiro tem que
- * caber em 254 bytes (CLAUDE.md, #196). Cada lote leva no máximo 20 IDs e a
- * parte "precos ..." é conferida em BYTES (≤ 160); o servidor aceita até 40.
+ * (`__mercadoWindow.marketRequest`). Pela ponte por pacote (#776) cada lote leva até
+ * 400 IDs (o NPC lê com `uibody`). Se o pedido for pelo chat, vale o LIMITE DO CHAT:
+ * 254 bytes (CLAUDE.md, #196), lote de 20 IDs com a parte "precos ..." conferida em
+ * BYTES (≤ 160); o servidor aceita até 40 assim.
  * Cache de 10 min por ID; falha espera 60 s antes de tentar de novo.
  * A MercadoWindow e o tooltip também alimentam o cache (`set`).
  * Instalado por scripts/mochila/item_grid.py. Doc: UI-PADROES.md → "Grade de itens".
@@ -21,6 +22,7 @@ const TTL = 10 * 60 * 1000;
 const RETRY = 60 * 1000;
 const CHUNK = 20;
 const MAX_BYTES = 160;
+const BIG_CHUNK = 400;   // pela ponte por pacote (#776); o NPC aceita até 400 quando o pedido chega inteiro
 
 const cache = new Map();    // id -> { p, at }
 const failed = new Map();   // id -> quando falhou
@@ -71,11 +73,20 @@ function notify() {
 	}
 }
 
+/** Lote de agora: pela ponte por pacote (#776) até 400 IDs num pedido; pelo chat, 20 IDs em 160 bytes. */
+function chunkLimits() {
+	const limit = globalThis.__ponte?.limit?.('mercado') ?? 0;
+	return limit > 4000 ? { n: BIG_CHUNK, bytes: 4000 } : { n: CHUNK, bytes: MAX_BYTES };
+}
+
 function nextChunk() {
-	const chunk = [];
+	const chunk = [], max = chunkLimits();
+	let size = bytes('precos ');
 	for (const id of pending) {
-		if (chunk.length >= CHUNK) break;
-		if (bytes(`precos ${[...chunk, id].join(',')}`) > MAX_BYTES) break;
+		if (chunk.length >= max.n) break;
+		const add = bytes(String(id)) + (chunk.length ? 1 : 0);
+		if (size + add > max.bytes) break;
+		size += add;
 		chunk.push(id);
 	}
 	for (const id of chunk) pending.delete(id);

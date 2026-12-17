@@ -204,10 +204,12 @@ async function request(line, timeout = 15000) {
 	const body = text.slice(cut + 1);
 	try { return JSON.parse(body || '0'); } catch (_e) { return body; }
 }
-/** Texto grande vai em partes (o comando de chat cabe 254 bytes; ASCII aqui). */
+/** Texto grande vai em partes de 180 letras pelo chat (254 bytes; ASCII aqui); pela ponte por pacote (#776), numa parte só. */
 async function sendBuffer(text) {
 	await request('begin');
-	for (let i = 0; i < text.length; i += 180) await request(`part ${text.slice(i, i + 180)}`);
+	const limit = globalThis.__ponte?.limit?.('skillui') ?? 0;
+	const step = limit > 4000 ? limit - 16 : 180;
+	for (let i = 0; i < text.length; i += step) await request(`part ${text.slice(i, i + step)}`);
 }
 const parsePairs = s => new Map((s && s !== '~' ? s.split(',') : []).map(p => p.split(':').map(Number)).filter(([a, b]) => a > 0 && b >= 0));
 function parseSteps(s) {

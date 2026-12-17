@@ -170,8 +170,9 @@ async function save() {
 	buttons();
 	msg('Gravando…');
 	try {
-		// O comando vai pelo chat (teto de 254 bytes): no máximo 8 níveis por pedido.
-		for (let i = 0; i < list.length; i += 8) cfg = await call(`set ${list.slice(i, i + 8).join(' ')}`);
+		// Pelo chat (teto de 254 bytes) no máximo 8 níveis por pedido; pela ponte por pacote (#776), todos juntos.
+		const step = (globalThis.__ponte?.limit?.(CMD) ?? 0) > 4000 ? 200 : 8;
+		for (let i = 0; i < list.length; i += step) cfg = await call(`set ${list.slice(i, i + step).join(' ')}`);
 		busy = false;
 		fill();
 		msg(`Gravado (${list.length} ${list.length === 1 ? 'nível' : 'níveis'}). Já vale para os próximos abates e cartões.`, 'ok');

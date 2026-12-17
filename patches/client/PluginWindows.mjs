@@ -244,7 +244,6 @@ let onServerEvent = null;
 const UI_REQUEST = 0x0cf0, UI_REPLY = 0x0cf1, UI_EVENT = 0x0cf2;
 const CMD_LEN = 24;
 const MAX_REQUEST = 32000;          // the server reads up to 32 KB per packet once the handshake is done
-const RETRY_MS = 3000;              // a hello lost while the map loads (login) is asked again after this
 const HELLO_MS = 3000;
 const HELLO_TRIES = 5;              // an old server never answers: then this connection stays on the chat
 const FLAG_MORE = 1, FLAG_ERROR = 2;
@@ -254,12 +253,26 @@ const fromUtf8 = new TextDecoder('utf-8');
 // commands: what the server lets through ('*' = all, #774); denied: refused since (switched off one by one).
 const bridge = { state: 'unknown', commands: new Set(), denied: new Set(), at: 0, tries: 0, log: [], events: {} };
 // For tools/perf/ondecai.mjs and the game-access tool: read-only view of the bridge.
+// limit(cmd) is for the windows (#775): how many UTF-8 bytes of text one request to `cmd` may carry right now.
 globalThis.__ponte = {
 	get state() { return bridge.state; },
 	get commands() { return [...bridge.commands]; },
 	get log() { return bridge.log.slice(); },
 	get events() { return JSON.parse(JSON.stringify(bridge.events)); },  // { name: { pacote, chat } }
+	limit: command => requestLimit(command),
 };
+
+const byPacket = command => bridge.state === 'on' && (bridge.commands.has('*') || bridge.commands.has(command))
+	&& !bridge.denied.has(command);
+
+/**
+ * How many UTF-8 bytes of `text` one request to `command` may carry now: ~32 KB by packet, and by chat what is left of
+ * the 254 bytes rAthena reads after "Name : " (the command, a request id of up to 10 digits and two spaces).
+ * A window that splits a list asks this right before each request (#775/#776); before the handshake it is the chat's.
+ */
+export function requestLimit(command) {
+	return byPacket(command) ? MAX_REQUEST - 8 - CMD_LEN : Math.max(0, 254 - utf8.encode(`@${command}`).length - 12);
+}
 
 function record(request, bytes) {
 	bridge.log.push({ cmd: request.command, op: request.op, via: request.via, ms: Math.round(performance.now() - request.sent),
@@ -345,11 +358,11 @@ function resetBridge() {
 /** Asks the server once per connection whether it takes the packet; never waits for the answer. */
 function ensureBridge(send) {
 	if (bridge.state === 'on' || bridge.state === 'off' || bridge.state === 'asking') return;
-	if (bridge.state === 'failed' && performance.now() - bridge.at < RETRY_MS) return;
 	if (++bridge.tries > HELLO_TRIES) { bridge.state = 'off'; return; }
 	bridge.state = 'asking';
 	bridge.at = performance.now();
-	chatRequest('ponteui', 'hello', HELLO_MS, send).then(text => {
+	// Requests made meanwhile wait for this (request()): the login's big catalogues then go by packet too.
+	bridge.wait = chatRequest('ponteui', 'hello', HELLO_MS, send).then(text => {
 		if (bridge.state !== 'asking') return;  // reconnected meanwhile
 		const [version, list] = String(text).split('|');
 		if (version === '1') {
@@ -358,8 +371,12 @@ function ensureBridge(send) {
 		} else {
 			bridge.state = 'off';
 		}
-	}, () => {
-		if (bridge.state === 'asking') { bridge.state = 'failed'; bridge.at = performance.now(); }
+	}, err => {
+		if (bridge.state !== 'asking') return;
+		// Not in game yet (the login asks before the character exists): not a try, and the next request asks again.
+		if (err?.message === 'not in game') { bridge.state = 'unknown'; bridge.tries--; return; }
+		bridge.state = 'failed';
+		bridge.at = performance.now();
 	});
 }
 
@@ -465,6 +482,11 @@ function sendRequest(command, text, timeout, send, packet) {
 export function request(command, text, timeout, send) {
 	install();
 	ensureBridge(send);
-	const packet = bridge.state === 'on' && (bridge.commands.has('*') || bridge.commands.has(command)) && !bridge.denied.has(command);
-	return sendRequest(command, text, timeout, send, packet);
+	// While the handshake is out (a few ms; at most HELLO_MS when it is lost), wait for it instead of taking the chat:
+	// the windows ask for their catalogues in the same instant (Bestiário 425 pieces, Álbum 120 by chat before this).
+	// A hello lost while the map loads is asked again at once and waited for once more (HELLO_TRIES bounds an old server).
+	const go = () => sendRequest(command, text, timeout, send, byPacket(command));
+	const again = () => { ensureBridge(send); return bridge.state === 'asking' && bridge.wait ? bridge.wait.then(go) : go(); };
+	if (bridge.state === 'asking' && bridge.wait) return bridge.wait.then(again);
+	return sendRequest(command, text, timeout, send, byPacket(command));
 }
