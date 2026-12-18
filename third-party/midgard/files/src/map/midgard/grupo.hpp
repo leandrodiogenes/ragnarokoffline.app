@@ -23,6 +23,11 @@
 //
 // Ganchos (scripts/apply-midgard.py): intif.cpp (TABLE_CART do personagem sem client: grupo_loaded antes do timer de
 // loja do autotrade) e map.cpp (map_quit: grupo_on_quit). Sair do jogo com a conexão tira o grupo inteiro junto.
+//
+// Config (`@midgard set grupo <chave> <valor>` ou a janela do Grupo):
+//   nivel_dif  (#864) diferença máxima de nível base no grupo para alguém NOVO entrar (carregar); 0 = sem limite.
+//              Quem já está no grupo continua, mesmo passando, e a volta do grupo no login não confere o limite.
+//              `@grupoui nivel <n>` grava; o estado manda em o.nivel.
 
 #ifndef MIDGARD_GRUPO_HPP
 #define MIDGARD_GRUPO_HPP

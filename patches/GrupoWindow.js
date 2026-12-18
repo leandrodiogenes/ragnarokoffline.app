@@ -58,6 +58,9 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 				<label class="ui-switch" title="A barra com os personagens do grupo na tela."><input type="checkbox" data-o="barra"><i></i>Barra do Grupo na tela</label>
 				<span class="gwn-note">Cabeçalho da barra</span>
 				<span class="ui-seg gwn-lado" title="Automático: em cima do painel na metade de cima da tela e embaixo na metade de baixo (troca ao arrastar)."><button data-lado="auto">Automático</button><button data-lado="cima">Sempre em cima</button><button data-lado="baixo">Sempre embaixo</button></span>
+				<span class="gwn-note">Diferença máxima de nível no grupo</span>
+				<span class="gwn-nivel" title="Ninguém novo entra se o grupo passar desta diferença entre o menor e o maior nível base. Quem já está no grupo continua.">
+					<input class="ui-input" type="number" min="0" max="1000" step="1" data-nivel> <span class="gwn-note">níveis (0 = sem limite; quem já está no grupo continua)</span></span>
 				<span class="gwn-note">Aviso da barra (resultado das ações)</span>
 				<span class="ui-seg gwn-aviso" title="O aviso flutua colado na barra e some em 6 s, sem mexer nos cartões."><button data-aviso="baixo">Embaixo</button><button data-aviso="cima">Em cima</button></span>
 				<span class="gwn-note">EXP da party</span>
@@ -182,6 +185,15 @@ function todos() {
 		}
 	return { dentro, fora };
 }
+/** #864: motivo para não poder entrar no grupo pelo limite de diferença de nível ('' = pode). */
+function foraDoLimite(base) {
+	const s = st(), lim = s?.o?.nivel || 0, lv = (s?.g || []).map(m => m[3]).filter(Boolean);
+	if (!lim || !lv.length || !base) return '';
+	const de = Math.max(1, Math.max(...lv) - lim), ate = Math.min(...lv) + lim;
+	if (base >= de && base <= ate) return '';
+	return de > ate ? `o grupo de agora já passa do limite de ${lim} níveis de diferença: ninguém novo entra`
+		: `fora do limite de ${lim} níveis de diferença do grupo (entra do Nv ${de} ao ${ate})`;
+}
 const cards = new Map();    // cid -> elemento (o canvas do desenho fica entre as atualizações)
 function card(p) {
 	let el = cards.get(p.cid);
@@ -193,7 +205,7 @@ function card(p) {
 			+ '<b class="gwn-nome"></b><span class="gwn-classe"></span><span class="gwn-nv"></span><span class="gwn-mapa"></span>';
 		cards.set(p.cid, el);
 	}
-	const por = p.pend ? '' : p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : '';
+	const por = p.pend ? '' : p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : foraDoLimite(p.base);
 	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}`;
 	el.draggable = !p.pend;   // grupo: ordem da barra; "Na conta": ordem da conta (#816)
 	el.title = p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo`;
@@ -230,6 +242,8 @@ function drawList() {
 	const p = globalThis.__grupoTrocaPrefs;
 	$('[data-o="voo"]').checked = !!(p ? p.voo : true);
 	$('[data-o="volta"]').checked = o.volta !== 0;
+	const ni = $('[data-nivel]');   // #864 (não mexe enquanto o jogador digita)
+	if (ni && root().activeElement !== ni) ni.value = String(o.nivel || 0);
 	$('[data-o="barra"]').checked = UIManager.getComponent('GrupoWidget')?.barraLigada?.() !== false;
 	const lado = UIManager.getComponent('GrupoWidget')?.ladoCabecalho?.() || 'auto';   // #843
 	root().querySelectorAll('[data-lado]').forEach(b => b.classList.toggle('on', b.dataset.lado === lado));
@@ -250,7 +264,7 @@ function drawWho() {
 	if (!m && !fora) { who.innerHTML = '<div class="ui-empty">Escolha um personagem à esquerda.</div>'; return; }
 	const p = m ? todos().dentro.find(x => x.cid === sel) : fora;
 	const mine = !!m && p.eu;
-	const por = !m && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : '');
+	const por = !m && (p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada (tools/grupo_contas.py)' : foraDoLimite(p.base));
 	const acts = m ? (mine ? '<span class="ui-tag">você está com ele</span>'
 		: `<button class="ui-btn sm pri" data-a="play" ${p.dead ? 'disabled' : ''}>Jogar com ele</button><button class="ui-btn sm" data-a="chamar1">⤓ Chamar</button><button class="ui-btn sm" data-a="ir" title="Você vai até onde ele está; o grupo vem junto">➜ Ir até ele</button><button class="ui-btn sm" data-a="tirar">Tirar do grupo</button><button class="ui-btn sm" data-a="lider" title="Ele passa a ser o personagem da conta principal: você volta à seleção e entra com ele (o grupo volta junto)">♛ Tornar líder</button>`)
 		: !p.online && !p.pode
@@ -548,6 +562,14 @@ win.init = function () {
 		if (row) escolher(+row.dataset.cid);
 	});
 	r.addEventListener('change', async e => {
+		if (e.target?.matches?.('[data-nivel]')) {   // #864: limite de diferença de nível
+			const n = Math.max(0, Math.min(1000, Math.round(+e.target.value) || 0));
+			e.target.value = String(n);
+			const x = await acao(`nivel ${n}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			pedir(true).then(() => drawList());
+			return;
+		}
 		const sg = e.target?.dataset?.segue;
 		if (sg) {   // #803: subgrupo
 			const x = await acao(`segue ${sg} ${e.target.value}`);

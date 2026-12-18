@@ -384,7 +384,9 @@ TIMER_FUNC(grupo_troca_timer) {
 	return 0;
 }
 
-std::string carregar(map_session_data& sd, const std::string& alvo) {
+/// #864: limite de diferença de nível no grupo (config `grupo.nivel_dif`, 0 = sem limite). Só vale para chamar alguém novo:
+/// `limite` = false na volta do grupo ao entrar no jogo (quem já era do grupo continua, mesmo que passe do limite).
+std::string carregar(map_session_data& sd, const std::string& alvo, bool limite = true) {
 	ler_contas();   // Ligar à conta de novo cria outra conta interna (a de antes foi apagada no Desligar): o cache ficaria velho
 	if (g_carregando.size() > 4)
 		return "espere os que estão carregando.";
@@ -396,7 +398,7 @@ std::string carregar(map_session_data& sd, const std::string& alvo) {
 	Sql_EscapeStringLen(mmysql_handle, esc, alvo.c_str(), std::min(alvo.size(), size_t(NAME_LENGTH)));
 	const std::string onde = numero ? "c.`char_id` = " + std::to_string(std::strtoul(alvo.c_str(), nullptr, 10)) : "c.`name` = '" + std::string(esc) + "'";
 	if (SQL_ERROR == Sql_Query(mmysql_handle,
-			"SELECT c.`char_id`, c.`account_id`, c.`name`, c.`sex`, l.`sex` FROM `char` c LEFT JOIN `login` l ON l.`account_id` = c.`account_id` WHERE %s LIMIT 1",
+			"SELECT c.`char_id`, c.`account_id`, c.`name`, c.`sex`, l.`sex`, c.`base_level` FROM `char` c LEFT JOIN `login` l ON l.`account_id` = c.`account_id` WHERE %s LIMIT 1",
 			onde.c_str())) {
 		Sql_ShowDebug(mmysql_handle);
 		return "erro ao ler o personagem no banco.";
@@ -418,6 +420,8 @@ std::string carregar(map_session_data& sd, const std::string& alvo) {
 		Sql_GetData(mmysql_handle, 4, &v, nullptr);
 		sexo = v != nullptr ? v[0] : 'U';
 	}
+	Sql_GetData(mmysql_handle, 5, &v, nullptr);
+	const int32 nivel = v != nullptr ? std::atoi(v) : 0;
 	Sql_FreeResult(mmysql_handle);
 
 	if (sexo != 'M' && sexo != 'F')
@@ -438,6 +442,22 @@ std::string carregar(map_session_data& sd, const std::string& alvo) {
 	}
 	if (map_charid2sd(cid) != nullptr || g_carregando.count(cid))
 		return nome + " já está no jogo.";
+	if (const int64 lim = config_int("grupo", "nivel_dif", 0); limite && lim > 0 && nivel > 0) {
+		// faixa do grupo de agora: quem você controla e quem está com você
+		int32 menor = sd.status.base_level, maior = sd.status.base_level;
+		if (auto it = g_grupos.find(chave); it != g_grupos.end())
+			for (uint32 outro : it->second)
+				if (map_session_data* s = map_charid2sd(outro); s != nullptr) {
+					menor = std::min<int32>(menor, s->status.base_level);
+					maior = std::max<int32>(maior, s->status.base_level);
+				}
+		if (std::max(maior, nivel) - std::min(menor, nivel) > lim) {
+			const int64 de = std::max<int64>(1, maior - lim), ate = menor + lim;
+			return nome + " (Nv " + std::to_string(nivel) + ") não pode entrar: o limite é de " + std::to_string(lim)
+				+ " níveis de diferença no grupo" + (de <= ate ? ", e hoje entra quem tem do Nv " + std::to_string(de) + " ao "
+				+ std::to_string(ate) + "." : ", e o grupo de agora já passa disso.");
+		}
+	}
 	if (map_id2sd(aid) != nullptr || chrif_search(aid) != nullptr)
 		return "a conta de " + nome + " já tem um personagem no jogo.";
 	if (auto it = g_grupos.find(chave); it != g_grupos.end())
@@ -852,7 +872,8 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 	const party_data* p = sd.status.party_id ? party_search(sd.status.party_id) : nullptr;
 	const int32 volta = pc_readaccountreg(&sd, add_str("#MG_GRUPO_SEMVOLTA")) ? 0 : 1;
 	return "{\"me\":" + std::to_string(sd.status.char_id) + ",\"g\":[" + g + "],\"c\":[" + c + "],\"o\":{\"volta\":" + std::to_string(volta)
-		+ ",\"exp\":" + std::to_string(p != nullptr ? int(p->party.exp) : 0) + ",\"party\":" + std::to_string(p != nullptr ? 1 : 0) + "}}";
+		+ ",\"exp\":" + std::to_string(p != nullptr ? int(p->party.exp) : 0) + ",\"party\":" + std::to_string(p != nullptr ? 1 : 0)
+		+ ",\"nivel\":" + std::to_string(config_int("grupo", "nivel_dif", 0)) + "}}";   // #864
 }
 
 /// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
@@ -1039,7 +1060,7 @@ TIMER_FUNC(grupo_volta_timer) {
 			continue;
 		if (map_session_data* s = map_charid2sd(cid); s != nullptr && (s->fd != 0 || chave_de(*s) != 0))
 			continue;   // online com client ou já em outro grupo; solto no mundo, o carregar adota
-		if (carregar(*sd, std::to_string(cid)).rfind("carregando", 0) == 0)
+		if (carregar(*sd, std::to_string(cid), false).rfind("carregando", 0) == 0)   // #864: quem era do grupo volta sem o limite
 			++n;
 	}
 	if (n > 0)
@@ -1400,6 +1421,13 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = acao_ordem(*sd, alvo) ? "ok|Ordem salva." : "err|Você ainda não tem grupo.";
 		if (sd->fd > 0)
 			salvar_grupo(*sd);
+	} else if (verbo == "nivel" && !alvo.empty()) {   // #864: limite de diferença de nível para entrar (0 = sem limite)
+		const int64 n = std::clamp<int64>(std::strtoll(alvo.c_str(), nullptr, 10), 0, 1000);
+		if (!set_config_int("grupo", "nivel_dif", n, sd->status.name))
+			out = "err|Não consegui gravar o limite.";
+		else
+			out = n > 0 ? "ok|Limite de " + std::to_string(n) + " níveis de diferença para entrar no grupo. Quem já está continua."
+				: "ok|Sem limite de nível para entrar no grupo.";
 	} else if (verbo == "volta" && !alvo.empty()) {
 		const bool liga = alvo != "0";
 		pc_setaccountreg(sd, add_str("#MG_GRUPO_SEMVOLTA"), liga ? 0 : 1);

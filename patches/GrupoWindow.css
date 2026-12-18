@@ -59,6 +59,8 @@
 #GrupoWindow .gwn-mapa{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #GrupoWindow .gwn-foot{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 #GrupoWindow .gwn-opcoes{gap:10px;max-width:420px}
+#GrupoWindow .gwn-nivel{display:flex;align-items:center;gap:8px}
+#GrupoWindow .gwn-nivel input{width:90px;flex:none}   /* #864 */
 /* ficha */
 #GrupoWindow .gwn-who{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center;padding:8px;border-radius:var(--ui-r-md);background:var(--ui-card);border:1px solid var(--ui-line)}
 #GrupoWindow .gwn-who .ui-empty{grid-column:1/3}
