@@ -41,6 +41,8 @@ bool autocaca_grupo_assumir(map_session_data* sd, bool seguir);
 void autocaca_grupo_parar(map_session_data* sd);
 /// #842: a fila do grupo passa de quem você deixa para quem você assume na troca.
 bool autocaca_gfila_largar(map_session_data* sd);
+/// #867: o Auto Caça desse personagem está num ciclo (caçando, a caminho, no preparo, caça de MVP)?
+bool autocaca_em_ciclo(int32 char_id);
 bool autocaca_gfila_continuar(map_session_data* sd);
 /// Texto curto do que o bot esta fazendo ("atacando", "seguindo o lider"...); "" parado.
 const char* autocaca_estado(int32 char_id);

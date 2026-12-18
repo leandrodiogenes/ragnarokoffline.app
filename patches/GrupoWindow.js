@@ -55,6 +55,7 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 			<div class="gwn-pane gwn-opcoes" data-p="o" hidden>
 				<label class="ui-switch" title="A câmera sobe às nuvens na troca e desce no personagem novo."><input type="checkbox" data-o="voo"><i></i>Voo de câmera na troca</label>
 				<label class="ui-switch" title="Ao entrar no jogo, quem estava no grupo volta ao seu lado."><input type="checkbox" data-o="volta"><i></i>Voltar com o grupo ao entrar no jogo</label>
+				<label class="ui-switch" title="Ao chegar numa cidade (inclui o arpg_hub), quem do grupo está caído ressuscita com a vida cheia e vem para o seu lado."><input type="checkbox" data-o="revive"><i></i>Ressuscitar os caídos ao chegar na cidade</label>
 				<label class="ui-switch" title="A barra com os personagens do grupo na tela."><input type="checkbox" data-o="barra"><i></i>Barra do Grupo na tela</label>
 				<span class="gwn-note">Cabeçalho da barra</span>
 				<span class="ui-seg gwn-lado" title="Automático: em cima do painel na metade de cima da tela e embaixo na metade de baixo (troca ao arrastar)."><button data-lado="auto">Automático</button><button data-lado="cima">Sempre em cima</button><button data-lado="baixo">Sempre embaixo</button></span>
@@ -242,6 +243,7 @@ function drawList() {
 	const p = globalThis.__grupoTrocaPrefs;
 	$('[data-o="voo"]').checked = !!(p ? p.voo : true);
 	$('[data-o="volta"]').checked = o.volta !== 0;
+	$('[data-o="revive"]').checked = !!o.revive;   // #869
 	const ni = $('[data-nivel]');   // #864 (não mexe enquanto o jogador digita)
 	if (ni && root().activeElement !== ni) ni.value = String(o.nivel || 0);
 	$('[data-o="barra"]').checked = UIManager.getComponent('GrupoWidget')?.barraLigada?.() !== false;
@@ -588,6 +590,10 @@ win.init = function () {
 		} else if (o === 'barra') {
 			UIManager.getComponent('GrupoWidget')?.mostrarBarra?.(on);
 			toast(`Barra do Grupo: ${on ? 'na tela' : 'escondida'}.`);
+		} else if (o === 'revive') {   // #869
+			const x = await acao(`revive ${on ? 1 : 0}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			pedir(true);
 		} else if (o === 'volta') {
 			const x = await acao(`volta ${on ? 1 : 0}`);
 			toast(x.texto, x.ok ? 'ok' : 'bad');

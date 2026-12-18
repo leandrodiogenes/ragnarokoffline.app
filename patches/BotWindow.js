@@ -62,14 +62,14 @@ const STATES = {
 	atacando: ['Atacando {alvo}', 'O bot está lutando contra {alvo}.'],
 	'alvo-inalcancavel': ['Alvo fora de alcance', 'O monstro escolhido não tinha caminho (ou o bot não conseguiu acertá-lo). Ele procura outro.'],
 	'alvo-imune': ['Alvo imune ao seu ataque', 'O elemento do seu ataque não fere esse monstro. O bot procura outro; ligue "Atacar mesmo sem causar dano" para bater assim mesmo.'],
-	'sem-alvo-valido': ['Sem alvo válido', 'Nenhum monstro serve agora: estão desmarcados, com outro jogador ou com outro bot. Revise a lista ou mude de mapa.'],
+	'sem-alvo-valido': ['Sem alvo válido', 'Nenhum monstro serve agora: estão desmarcados, imunes ao seu ataque ou longe demais. Revise a lista ou mude de mapa.'],
 	'suspenso-manual': ['Pausado: você está no comando', 'Você mexeu no personagem, então o bot esperou. Ele volta sozinho 3 s depois do seu último comando.'],
 	'usando-habilidade': ['Usando habilidade em {alvo}', 'O bot está usando as habilidades da aba Ataque, em rodízio.'],
 	'habilidade-em-recarga': ['Habilidade em recarga', 'As habilidades da lista ainda estão em recarga. O bot usa de novo assim que ficarem prontas.'],
 	'sem-sp-para-habilidade': ['Sem SP para a habilidade', 'O SP não paga nenhuma habilidade da lista. O SP volta sozinho (ou com poção, na fase F5) e o bot usa de novo.'],
 	'guardando-sp': ['Guardando SP para os buffs', 'O SP está abaixo do limite de "Guardar SP para os buffs" (aba Ataque): o bot não usa habilidade de ataque até o SP voltar.'],
 	'condicao-da-habilidade': ['Condição da habilidade não vale agora', 'Todas as habilidades da lista estão fora por uma condição sua (HP do alvo, inimigos, efeito no alvo).'],
-	'habilidade-vetada-na-area': ['Habilidade vetada na área', 'Há um monstro desmarcado, de outro jogador ou MVP na área da habilidade: o bot espera ele sair ou usa outra.'],
+	'habilidade-vetada-na-area': ['Habilidade vetada na área', 'Há um monstro desmarcado ou MVP na área da habilidade: o bot espera ele sair ou usa outra.'],
 	'habilidade-sem-efeito-elemento': ['Habilidades sem efeito neste elemento', 'As habilidades da lista não ferem o elemento deste monstro (ou o curam). O bot usa o ataque básico ou espera outro alvo.'],
 	'habilidade-sem-arma': ['Habilidades não servem nesta arma', 'As habilidades da lista pedem outra arma ou munição. Equipe a certa ou mude a lista.'],
 	'habilidade-sem-item': ['Falta item para as habilidades', 'As habilidades da lista gastam um item que não está na mochila.'],
@@ -1256,7 +1256,7 @@ function drawGrp() {
 	const g = server?.grp || {};
 	$('.bw-party-info').textContent = !g.party
 		? 'Você não está num grupo: os destinos "No grupo" e "No líder" do Suporte valem quando estiver. Os companheiros contam como grupo.'
-		: `${g.here || 1} do grupo neste mapa${g.lead ? ' · você é o líder' : ''}. O bot nunca rouba o alvo de alguém do grupo.${g.hom ? ' Seu homúnculo pode receber suporte.' : ''}`;
+		: `${g.here || 1} do grupo neste mapa${g.lead ? ' · você é o líder' : ''}. Os bots do grupo podem bater no mesmo monstro.${g.hom ? ' Seu homúnculo pode receber suporte.' : ''}`;
 }
 
 const ELE = ['Neutro', 'Água', 'Terra', 'Fogo', 'Vento', 'Veneno', 'Sagrado', 'Sombrio', 'Fantasma', 'Maldito'];

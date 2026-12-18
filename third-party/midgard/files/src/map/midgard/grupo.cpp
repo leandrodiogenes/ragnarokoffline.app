@@ -327,8 +327,19 @@ TIMER_FUNC(grupo_troca_timer) {
 	// #789: o de quem fica sem client o tique religa no modo dele. #823: o de quem você vai controlar continua caçando, agora
 	// como o seu bot e ainda no perfil de membro (o client pergunta se troca para o seu perfil); sem bot, ele fica parado.
 	// #835: em Seguir com um seguido escolhido, o bot dele continua atrás do seguido com você no controle
-	const bool continua = autocaca_grupo_assumir(nxt, modo_de(*nxt) == MODO_SEGUIR && segue_cid(*nxt) != 0);
-	const bool fila_grupo = autocaca_gfila_largar(cur);   // #842: a fila do grupo vai junto com o controle
+	// #867: o time segue o seu estado. Quem estava em Seguir herda o do personagem que você deixa (caçando = continua;
+	// parado = para). Solo é independente: se caçava sozinho, continua (deixar um parado e trocar para outro que caça).
+	// Em cidade (zona segura, inclui o arpg_hub) a troca nunca deixa bot ligado; a fila do grupo só vai junto se estava
+	// andando (as viagens do próprio bot, como o preparo, contam como andando).
+	const bool eu_cacando = autocaca_em_ciclo(static_cast<int32>(cur->status.char_id));
+	const map_data* nmd = map_getmapdata(nxt->m);
+	const bool cidade = nmd != nullptr && nmd->getMapFlag(MF_TOWN);
+	bool continua = false;
+	if ((modo_de(*nxt) == MODO_SEGUIR && !eu_cacando) || cidade)
+		autocaca_grupo_parar(nxt);
+	else
+		continua = autocaca_grupo_assumir(nxt, modo_de(*nxt) == MODO_SEGUIR && segue_cid(*nxt) != 0);
+	const bool fila_grupo = autocaca_gfila_largar(cur);   // #842: a fila do grupo vai junto com o controle (#867: só a que anda)
 	autocaca_grupo_parar(cur);
 	unit_stop_walking(cur, USW_FIXPOS);
 	unit_stop_attack(cur);
@@ -873,7 +884,8 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 	const int32 volta = pc_readaccountreg(&sd, add_str("#MG_GRUPO_SEMVOLTA")) ? 0 : 1;
 	return "{\"me\":" + std::to_string(sd.status.char_id) + ",\"g\":[" + g + "],\"c\":[" + c + "],\"o\":{\"volta\":" + std::to_string(volta)
 		+ ",\"exp\":" + std::to_string(p != nullptr ? int(p->party.exp) : 0) + ",\"party\":" + std::to_string(p != nullptr ? 1 : 0)
-		+ ",\"nivel\":" + std::to_string(config_int("grupo", "nivel_dif", 0)) + "}}";   // #864
+		+ ",\"nivel\":" + std::to_string(config_int("grupo", "nivel_dif", 0))   // #864
+		+ ",\"revive\":" + std::to_string(pc_readaccountreg(&sd, add_str("#MG_GRUPO_REVIVE")) ? 1 : 0) + "}}";   // #869
 }
 
 /// O grupo mudou (alguém entrou ou saiu): o widget de quem tem a conexão pede o estado de novo.
@@ -983,8 +995,20 @@ TIMER_FUNC(grupo_tick) {
 		if (dono == nullptr || !dono->state.active || dono->prev == nullptr || dono->state.warping)
 			continue;
 		const std::vector<uint32> membros = lista;   // cópia: colocar mexe no mapa
+		// #869: com a opção ligada, você numa zona segura (cidade, inclui o arpg_hub) ressuscita os membros caídos e os traz
+		// para o seu lado.
+		const map_data* dmd = map_getmapdata(dono->m);
+		const bool revive = dmd != nullptr && dmd->getMapFlag(MF_TOWN) && pc_readaccountreg(dono, add_str("#MG_GRUPO_REVIVE")) != 0;
 		for (uint32 cid : membros) {
 			map_session_data* s = map_charid2sd(cid);
+			if (revive && s != nullptr && s != dono && s->fd == 0 && s->state.active && pc_isdead(s) && !g_espera.count(cid)) {
+				autocaca_grupo_parar(s);
+				status_revive(s, 100, 100, 0);
+				colocar(*s, *dono);
+				g_longe.erase(cid);
+				avisar_widget(dono, std::string("ok ") + s->status.name + " ressuscitou e veio para o seu lado.");
+				continue;
+			}
 			if (s == nullptr || s == dono || s->fd != 0 || !s->state.active || pc_isdead(s) || g_espera.count(cid))
 				continue;
 			// Teleportado (Asa, habilidade, portal) e sem client para dizer "cheguei": fica fora do mapa, invisível e
@@ -1428,6 +1452,10 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		else
 			out = n > 0 ? "ok|Limite de " + std::to_string(n) + " níveis de diferença para entrar no grupo. Quem já está continua."
 				: "ok|Sem limite de nível para entrar no grupo.";
+	} else if (verbo == "revive" && !alvo.empty()) {   // #869: ressuscitar os caídos ao chegar numa zona segura
+		const bool liga = alvo != "0";
+		pc_setaccountreg(sd, add_str("#MG_GRUPO_REVIVE"), liga ? 1 : 0);
+		out = liga ? "ok|Na cidade, os membros caídos ressuscitam e vêm para o seu lado." : "ok|Os membros caídos não ressuscitam mais sozinhos.";
 	} else if (verbo == "volta" && !alvo.empty()) {
 		const bool liga = alvo != "0";
 		pc_setaccountreg(sd, add_str("#MG_GRUPO_SEMVOLTA"), liga ? 0 : 1);

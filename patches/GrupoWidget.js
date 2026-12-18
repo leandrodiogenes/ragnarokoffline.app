@@ -241,7 +241,17 @@ export async function trocar(cid, nome) {
 		if (Number(e.detail?.gid) !== Number(cid)) return;
 		removeEventListener('ro-personagem-pronto', pronto);
 		clearTimeout(assumindo.desiste);
-		assumindo.depois = setTimeout(() => (como === 'perguntar' ? perguntarAssumir(cid, nome) : continuarCacando(cid, nome, como)), 600);
+		assumindo.depois = setTimeout(async () => {
+			// #867: o servidor para o bot de quem estava em Seguir quando você estava parado, e de quem está em cidade. Aí não
+			// há o que perguntar (e "Meu perfil" não pode religar o bot).
+			try {
+				const g = await ask('botui', 'get', 6000);
+				const st = g.startsWith('ok|{') ? JSON.parse(g.slice(3))?.st : null;
+				if (st && (!st.on || st.s === 'desligado')) return;
+			} catch { /* sem resposta: segue como antes */ }
+			if (como === 'perguntar') perguntarAssumir(cid, nome);
+			else continuarCacando(cid, nome, como);
+		}, 600);
 	};
 	assumindo = { pronto, desiste: setTimeout(() => removeEventListener('ro-personagem-pronto', pronto), 20000), depois: 0, cartao: null };
 	addEventListener('ro-personagem-pronto', pronto);

@@ -1033,10 +1033,9 @@ int32 enemies_on(map_session_data* sd, bool units = false) {  // units: conta ta
 	return n;
 }
 
-bool taken_by_other(map_session_data* sd, mob_data* md);
 bool wanted(const Bot& b, int32 mob_id);
 
-/// Skill de area ali pegaria monstro que nao e para tocar (desmarcado, de outro jogador, MVP)?
+/// Skill de area ali pegaria monstro que nao e para tocar (desmarcado, MVP)?
 bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r) {
 	bool veto = false;
 	MobScan it(sd->m);   // #465: só os monstros deste mapa
@@ -1044,7 +1043,7 @@ bool area_vetoed(map_session_data* sd, const Bot& b, int16 cx, int16 cy, int32 r
 		mob_data* md = reinterpret_cast<mob_data*>(bl);
 		if (md->m != sd->m || md->status.hp <= 0 || cheb(md->x, md->y, cx, cy) > r)
 			continue;
-		if ((md->get_bosstype() == BOSSTYPE_MVP && !(b.hunt_mvp && wanted(b, md->mob_id))) || taken_by_other(sd, md))
+		if (md->get_bosstype() == BOSSTYPE_MVP && !(b.hunt_mvp && wanted(b, md->mob_id)))
 			veto = true;
 		else if (!wanted(b, md->mob_id) && md->target_id != sd->id && !attacks_my_unit(sd, md))
 			veto = true;
@@ -1609,57 +1608,12 @@ bool can_damage(map_session_data* sd, mob_data* md) {
 bool same_party(map_session_data* a, map_session_data* b) {
 	return a->status.party_id != 0 && a->status.party_id == b->status.party_id;
 }
-/// #839: aliado na luta = mesma party ou mesmo grupo de personagens (o membro pode estar fora da party do grupo por um
-/// instante, ou ela nem existir). Só para dividir monstros; o loot continua pela regra da party.
-bool aliado(map_session_data* a, map_session_data* b) {
-	return same_party(a, b) || midgard::grupo_mesmo(*a, *b);
-}
-
-/// Outro jogador (fora do seu grupo) ja esta nesse monstro?
-bool taken_by_other(map_session_data* sd, mob_data* md) {
-	if (md->target_id == sd->id || attacks_my_unit(sd, md))
-		return false;  // esta te batendo (ou no seu mercenario): e seu, nao importa quem bateu antes
-	if (md->target_id != 0 && md->target_id != sd->id) {
-		map_session_data* o = map_id2sd(md->target_id);
-		if (o != nullptr && !aliado(sd, o))
-			return true;
-	}
-	for (const s_dmglog& d : md->dmglog) {
-		if (d.id == sd->status.char_id || d.dmg <= 0 || d.flag == MDLF_SELF)
-			continue;
-		// So conta quem ainda esta neste mapa: quem saiu do jogo nao segura o monstro.
-		map_session_data* o = map_charid2sd(d.id);
-		if (o != nullptr && o->m == sd->m && !aliado(sd, o))
-			return true;
-	}
-	return false;
-}
-
-/// Outro personagem com o bot ligado ja escolheu esse monstro?
-/// #839: chefe, MVP e chefe de caçada são de todos do grupo (ou da party): os personagens batem juntos. Antes o MVP invocado
-/// para a caçada de um membro nascia do lado dele, o bot dele o pegava primeiro e o seu bot o largava como "de outro
-/// personagem com o bot".
-bool taken_by_bot(map_session_data* sd, mob_data* md) {
-	const bool chefe = is_boss(md) || std::strstr(md->npc_event, "::OnChampDead") != nullptr;
-	for (const auto& kv : g_bots) {
-		if (kv.first == sd->status.char_id || kv.second.mode != Mode::Hunt || kv.second.target != md->id)
-			continue;
-		if (chefe) {
-			map_session_data* o = map_charid2sd(kv.first);
-			if (o != nullptr && aliado(sd, o))
-				continue;
-		}
-		return true;
-	}
-	return false;
-}
+/// #870: o bot nao deixa mais de lado monstro "de outro jogador" ou "de outro personagem com o bot". O usuario joga sozinho
+/// (com os personagens do grupo) e essas regras so atrapalhavam: o membro em Seguir ficava parado sem poder ajudar, o MVP de
+/// caçada de um membro era largado. Qualquer monstro marcado serve para qualquer bot.
 
 /// Por que a luta nao aceita esse monstro (nullptr = aceita). Vale para lutar e para escolher aonde ir.
 const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
-	if (taken_by_other(sd, md))
-		return "de outro jogador";
-	if (taken_by_bot(sd, md))
-		return "de outro personagem com o bot";
 	if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md) && !(b.mun_on && b.ammo_manual == 0 && best_ammo(sd, b, md) >= 0))
 		return "imune ao seu ataque";
 	return nullptr;
@@ -3335,6 +3289,7 @@ int32 cacada_state(map_session_data* sd, int32 slot) {
 bool fila_next(map_session_data* sd, const char* why);
 bool cacada_claim(map_session_data* sd, int32 slot);
 bool gstop_step(map_session_data* sd, Bot& b, t_tick now);
+void gfila_pausa_step();
 constexpr int32 GRUPO_SLOT = 1000;   // #834: o bot cumpre uma parada da fila do grupo (várias caçadas de vários personagens)
 
 /// A cada 2 s: a caçada que o bot cumpre ficou completa (ou sumiu)? Entao para; na fila, entrega (se pedido)
@@ -4439,6 +4394,7 @@ TIMER_FUNC(autocaca_timer) {
 	pending_step(tick);
 	prep_step(tick);
 	mvph_step(tick);
+	gfila_pausa_step();   // #867
 	for (auto it = g_bots.begin(); it != g_bots.end();) {
 		map_session_data* sd = map_charid2sd(it->first);
 		if (sd == nullptr || it->second.mode == Mode::None) {
@@ -7095,6 +7051,42 @@ bool gstop_step(map_session_data* sd, Bot& b, t_tick now) {
 	return true;
 }
 
+/**
+ * #867: a fila do grupo está andando para `cid`? O bot dele caça a parada (GRUPO_SLOT) ou está numa viagem do próprio bot
+ * para ela: a ida à parada (g_pending) ou ao preparo no meio da fila (g_prep, buffs no arpg_hub).
+ */
+bool gfila_rodando(int32 cid) {
+	auto b = g_bots.find(cid);
+	if (b != g_bots.end() && b->second.mode == Mode::Hunt && b->second.cc_slot == GRUPO_SLOT)
+		return true;
+	auto pe = g_pending.find(cid);
+	if (pe != g_pending.end() && pe->second.slot == GRUPO_SLOT)
+		return true;
+	auto pr = g_prep.find(cid);
+	return pr != g_prep.end() && pr->second.cc_slot == GRUPO_SLOT;
+}
+/**
+ * #867: pausa de verdade. Antes a parada ficava guardada depois de o bot parar (você desligou, foi para a cidade, saiu do
+ * jogo) e a troca de personagem "continuava" a fila, teleportando o membro para a caçada. Agora, a cada tique, a parada de
+ * quem não está mais nela sai; a lista da fila fica (cc.gfila) e volta pelo botão da fila. Viagens do próprio bot (próxima
+ * parada, preparo) não pausam: elas estão em g_pending/g_prep.
+ */
+void gfila_pausa_step() {
+	for (auto it = g_gstop.begin(); it != g_gstop.end();) {
+		const int32 cid = it->first;
+		map_session_data* sd = map_charid2sd(cid);
+		if (sd != nullptr && gfila_rodando(cid)) {
+			++it;
+			continue;
+		}
+		it = g_gstop.erase(it);
+		if (sd != nullptr) {
+			say(sd, "[Auto Caca] fila do grupo pausada (a lista fica; continue pelo botao da fila).");
+			clif_displaymessage(sd->fd, "@@event cacadas gfila");
+		}
+	}
+}
+
 bool mvp_alive(int16 m, int32 mob) {
 	bool found = false;
 	MobScan it(m);   // #465: só os monstros deste mapa
@@ -8069,12 +8061,15 @@ void autocaca_papel(map_session_data* sd, const char* papel) {
 bool autocaca_gfila_largar(map_session_data* sd) {
 	if (sd == nullptr)
 		return false;
-	bool fazia = autocaca::g_gstop.erase(sd->status.char_id) > 0;
-	auto pend = autocaca::g_pending.find(sd->status.char_id);
-	if (pend != autocaca::g_pending.end() && pend->second.slot == autocaca::GRUPO_SLOT) {
+	const int32 cid = sd->status.char_id;
+	const bool fazia = autocaca::g_gstop.count(cid) > 0 && autocaca::gfila_rodando(cid);   // #867: parada velha (pausada) não vai junto
+	autocaca::g_gstop.erase(cid);
+	auto pend = autocaca::g_pending.find(cid);
+	if (pend != autocaca::g_pending.end() && pend->second.slot == autocaca::GRUPO_SLOT)
 		autocaca::g_pending.erase(pend);
-		fazia = true;
-	}
+	auto prep = autocaca::g_prep.find(cid);
+	if (prep != autocaca::g_prep.end() && prep->second.cc_slot == autocaca::GRUPO_SLOT)
+		autocaca::g_prep.erase(prep);
 	return fazia;
 }
 
@@ -8088,6 +8083,11 @@ void autocaca_grupo_parar(map_session_data* sd) {
 	auto it = autocaca::g_bots.find(sd->status.char_id);
 	if (it != autocaca::g_bots.end() && it->second.mode != autocaca::Mode::None)
 		autocaca::stop(sd, it->second, nullptr);
+}
+
+/// #867: o Auto Caça de `char_id` está num ciclo (caçando, indo para uma caçada, no preparo ou na caça de MVP)?
+bool autocaca_em_ciclo(int32 char_id) {
+	return autocaca::resumo_in_cycle(char_id);
 }
 
 const char* autocaca_estado(int32 char_id) {
