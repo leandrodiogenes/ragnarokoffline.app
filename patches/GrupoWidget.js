@@ -20,20 +20,19 @@ import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import css from './GrupoWidget.css?raw';
+import { esc, pct, MODOS, lista } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
 
 const POLL = 3000;
-const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false }, 2.0);
+// horiz: #843 (cartões lado a lado); baixo: cabeçalho embaixo do painel; lado: 'auto' (pela posição na tela), 'cima' ou 'baixo'
+// aviso: onde aparece o resultado das ações ('baixo' ou 'cima' do painel, flutuando: não mexe nos cartões)
+const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false, horiz: false, baixo: false, lado: 'auto', aviso: 'baixo' }, 2.0);
+const ladoFixo = () => (prefs.lado === 'cima' || prefs.lado === 'baixo' ? prefs.lado : '');
 const save = () => prefs.save();
-export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export { esc, pct, MODOS };
 export const jobName = job => String(MonsterTable[job] || `Classe ${job}`);   // mesmo nome da janela Personagens
-export const pct = (a, b) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
 /** Cor do retrato: uma das cores do tema, fixa por classe. */
 const CORES = ['--ui-ac', '--ui-ok', '--ui-warn', '--ui-info', '--ui-gold', '--ui-trait', '--ui-mod', '--ui-hp'];
 export const corDe = job => `var(${CORES[Math.abs(Number(job) || 0) % CORES.length]})`;
-/** Modo do membro sem client (#789): o que ele faz quando você não o controla. */
-export const MODOS = [['Seguir', 'Caça perto de você e vem junto (Auto Caça com "seguir"). Em cidade só anda atrás.'],
-	['Solo', 'Caça sozinho no mapa com a configuração de Auto Caça dele. Vem junto quando você troca de mapa.'],
-	['Parado', 'Fica onde está. Vem junto quando você troca de mapa.']];
 const TECLAS = 6;
 
 let ask = null, readyAt = 0, timer = null, last = '', state = null, busy = false;
@@ -48,6 +47,7 @@ widget.render = () => `<div id="GrupoWidget" hidden>
 	<div class="gw-bar"><b>Grupo</b><span class="gw-n"></span><span class="grow"></span>
 		<button data-a="win" title="Janela do Grupo (Alt+Y)">☰</button>
 		<button data-a="call" title="Chamar todos para o seu lado">⤓</button>
+		<button data-a="horiz" title="Horizontal / vertical">⇆</button>
 		<button data-a="compact" title="Compacta / normal">▭</button></div>
 	<div class="gw-list"></div><div class="gw-foot" hidden></div></div>`;
 widget.needFocus = false;
@@ -58,82 +58,129 @@ function teclaDe(i) {
 	try { const k = teclas[i]?.key?.(); return k ? hotkeyLabel(k) : ''; } catch { return ''; }
 }
 
-/** Números curtos (12,9 M · 38 k). */
-const curto = n => {
-	n = Number(n) || 0;
-	if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',')} M`;
-	if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace('.', ',')} k`;
-	return String(n);
-};
-
 /**
- * Cartão (#828, prévia docs/grupo-personagens/barra-v2.html): faixa da cor da classe na borda (no lugar do círculo com a
- * letra), você em destaque (fundo, borda e selo JOGANDO), barras mais grossas com o número à direita, e uma linha com nível,
- * zeny, mochila e peso. `nivel` > 0 = segue outro membro (subgrupo, #803): recuo e linha até quem ele segue.
+ * #843 (desenho aprovado pelo usuário): painel com os cartões; o cartão e a moldura do subgrupo estão no GrupoWidgetCard.js,
+ * que a prévia docs/grupo-personagens/preview.html também usa.
  */
-function card(m, me, i, nivel = 0, continua = false) {
-	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
-	const [zeny = 0, inv = 0, invMax = 0, peso = 0, pesoMax = 0] = m.slice(17, 22);
-	const mine = cid === me, md = MODOS[modo] || MODOS[0];
-	// Quem ele segue, mesmo que seja quem você controla agora (escolha feita por nome: continua depois da troca).
-	// quem ele segue (subgrupo); também você, se o personagem que você controla segue um membro (#835)
-	const guia = modo === 0 && m[16] && m[16] !== cid ? state?.g?.find(x => x[0] === m[16]) : null;
-	const lider = state?.g?.some(x => x[16] === cid && x[0] !== cid && (x[12] || 0) === 0);
-	const k = teclaDe(i);
-	const low = hpMax > 0 && hp / hpMax < 0.3;
-	const pp = pct(peso, pesoMax), pc = pp >= 90 ? ' bad' : pp >= 50 ? ' warn' : '';
-	const cls = `gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}${lider ? ' lider' : ''}${nivel ? ` sub${continua ? ' cont' : ''}` : ''}`;
-	return `<div class="${cls}" data-cid="${cid}" style="--c:${corDe(job)}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
-		<div class="gw-l1"><b>${esc(name)}</b><span class="gw-cls">${esc(jobName(job))}</span><span class="grow"></span>
-			${mine ? '<span class="gw-joga" title="Você está com este personagem (líder da party)">JOGANDO</span>'
-				: `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
-			<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : i + 1}</span></div>
-		<div class="gw-bars"><span class="gw-bar-hp${low ? ' low' : ''}" style="--v:${pct(hp, hpMax)}%"><i></i></span><span class="gw-num${low ? ' low' : ''}" title="HP ${hp} / ${hpMax}">${curto(hp)} / ${curto(hpMax)}</span>
-			<span class="gw-bar-sp" style="--v:${pct(sp, spMax)}%"><i></i></span><span class="gw-num" title="SP ${sp} / ${spMax}">${curto(sp)} / ${curto(spMax)}</span></div>
-		<div class="gw-st"><span title="Nível de base / classe">Nv ${blvl}/${jlvl}</span><span class="z" title="Zeny: ${Number(zeny).toLocaleString('pt-BR')}">◉ ${curto(zeny)}</span>
-			<span title="Mochila: slots usados / total">▣ ${inv}/${invMax}</span><span class="${pc.trim()}" title="Peso: ${peso} / ${pesoMax} (50%: não regenera; 90%: não ataca)">⚖ ${pp}%</span></div>
-		<div class="gw-act">${dead ? 'caído' : mine ? `${guia ? `↳ ${esc(guia[1])} · ` : ''}${esc(map)}` : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${esc(faz || md[0].toLowerCase())} · ${esc(map)}`}</div>
-	</div>`;
-}
-
-/** Ordem da barra com subgrupos (#828): quem segue outro membro vem logo embaixo dele; a tecla continua a da ordem do grupo. */
-function ordemComSub(g, me) {
-	const idx = new Map(g.map((m, i) => [m[0], i]));
-	const segue = m => ((m[12] || 0) === 0 && m[16] && m[16] !== m[0] && idx.has(m[16]) ? m[16] : 0);   // inclui você (#835)
-	const out = [], visto = new Set();
-	const poe = (m, nivel) => {
-		if (visto.has(m[0])) return;
-		visto.add(m[0]);
-		out.push([m, idx.get(m[0]), nivel]);
-		for (const f of g) if (segue(f) === m[0]) poe(f, nivel + 1);
-	};
-	for (const m of g) if (!segue(m)) poe(m, 0);
-	for (const m of g) poe(m, 0);   // quem sobrou (ciclo): no nível de cima
-	return out;
-}
-
 function draw() {
 	const b = box();
 	if (!b) return;
 	b.hidden = !visivel();
 	b.classList.toggle('compact', !!prefs.compact);
+	b.classList.toggle('horiz', !!prefs.horiz);
+	if (ladoFixo()) prefs.baixo = ladoFixo() === 'baixo';   // posição fixa escolhida nas opções do Grupo
+	b.classList.toggle('baixo', !!prefs.baixo);
+	b.classList.toggle('aviso-cima', prefs.aviso === 'cima');
+	const hb = b.querySelector('[data-a="horiz"]');
+	if (hb) hb.textContent = prefs.horiz ? '⇅' : '⇆';
 	if (b.hidden) return;
 	const g = state.g;
 	b.querySelector('.gw-n').textContent = `${g.length}/12`;
-	const ordem = ordemComSub(g, state.me);
-	const html = ordem.map(([m, i, nivel], k) => card(m, state.me, i, nivel, nivel > 0 && (ordem[k + 1]?.[2] || 0) >= nivel)).join('');
+	const html = lista({ me: state.me, g, cor: corDe, classe: jobName, tecla: teclaDe });
 	const list = b.querySelector('.gw-list');
-	if (list.innerHTML !== html) list.innerHTML = html;
+	if (list.innerHTML !== html) {
+		// na metade de baixo da tela a barra cresce para cima: o pé dela fica parado
+		const pe0 = prefs.baixo ? widget._host.getBoundingClientRect().bottom : NaN;
+		list.innerHTML = html;
+		if (Number.isFinite(pe0)) {
+			const d = widget._host.getBoundingClientRect().bottom - pe0;
+			if (Math.abs(d) >= 1) widget._host.style.top = `${widget._host.offsetTop - d / uiScale()}px`;
+		}
+	}
+	if (!arrasto) cabecalhoNaTela();
 }
 
-/** Resultado de ação no rodapé (#781 tem a exceção da barra: um aviso por cima cobria os cartões). */
+// ---------------------------------------------------------------- #843: cabeçalho para o lado da borda mais perto
+// O cabeçalho flutua fora do painel (some sem o mouse, como as abas do chat, sem empurrar os cartões). Na metade de cima da
+// tela ele fica em cima do painel; na metade de baixo, embaixo (pedido do usuário).
+const uiScale = () => { const h = widget._host; return h?.offsetWidth ? h.getBoundingClientRect().width / h.offsetWidth : 1; };
+function ladoPelaPosicao(folga = 0) {
+	const h = widget._host, b = box();
+	if (!h || !b || b.hidden || ladoFixo()) return;
+	const r = h.getBoundingClientRect(), mid = r.top + r.height / 2, H = innerHeight;
+	const baixo = prefs.baixo ? mid >= H / 2 - folga : mid > H / 2 + folga;
+	if (baixo !== !!prefs.baixo) {
+		prefs.baixo = baixo;
+		b.classList.toggle('baixo', baixo);
+		save();
+	}
+}
+/**
+ * Arrastando pelo cabeçalho: passou da metade da tela (24 px de folga), ele troca de lado na hora. Como no Contador de Loot,
+ * o cabeçalho fica parado embaixo do cursor e o painel é que vai para o outro lado (antes o cabeçalho pulava para longe do
+ * cursor). A decisão é pelo meio do cabeçalho, que não anda na troca: sem ir e voltar.
+ */
+let arrasto = null;
+let engolirClique = false;   // #843: o clique que termina um arrasto
+function startDragWatch() {
+	if (arrasto) return;
+	arrasto = { seen: false, shift: 0 };
+	requestAnimationFrame(dragWatch);
+}
+function dragWatch() {
+	if (!arrasto) return;
+	if (!widget._cancelDrag) { if (arrasto.seen) { endDragWatch(); return; } requestAnimationFrame(dragWatch); return; }
+	arrasto.seen = true;
+	const b = box(), hd = b?.querySelector('.gw-bar');
+	if (b && hd && !ladoFixo()) {
+		const r0 = hd.getBoundingClientRect(), mid = r0.top + r0.height / 2, H = innerHeight;
+		const baixo = prefs.baixo ? mid >= H / 2 - 24 : mid > H / 2 + 24;
+		if (baixo !== !!prefs.baixo) {
+			prefs.baixo = baixo;
+			b.classList.toggle('baixo', baixo);
+			const d = (r0.top - hd.getBoundingClientRect().top) / uiScale();   // quanto o cabeçalho andou: o painel anda ao contrário
+			arrasto.shift += d;
+			b.style.transform = arrasto.shift ? `translateY(${arrasto.shift}px)` : '';
+		}
+	}
+	requestAnimationFrame(dragWatch);
+}
+/**
+ * Fim do arrasto. Chamado pelo onDragStop, ANTES de o WindowPlace gravar a posição: se o deslocamento só fosse passado para o
+ * `top` um quadro depois, a posição lembrada ficava a de antes da troca de lado, e a barra pulava a cada mapa recarregado
+ * (troca de membro do grupo, teleporte).
+ */
+function endDragWatch() {
+	if (!arrasto) return;
+	const b = box(), shift = arrasto.shift;
+	arrasto = null;
+	if (b) b.style.transform = '';
+	if (shift) widget._host.style.top = `${widget._host.offsetTop + shift}px`;
+	cabecalhoNaTela();
+	save();
+}
+/**
+ * O cabeçalho flutua fora do painel: com o painel encostado na borda de cima ou de baixo da tela, ele ficaria fora dela. Aí vai
+ * para o outro lado (no Automático fica gravado; numa posição fixa, só enquanto não couber).
+ */
+function cabecalhoNaTela() {
+	const b = box(), hd = b?.querySelector('.gw-bar');
+	if (!b || !hd || b.hidden) return;
+	const r = hd.getBoundingClientRect();
+	if (!r.height) return;
+	const baixo = b.classList.contains('baixo');
+	const vira = baixo ? r.bottom > innerHeight : r.top < 0;
+	if (!vira) return;
+	b.classList.toggle('baixo', !baixo);
+	if (!ladoFixo()) { prefs.baixo = !baixo; save(); }
+}
+
+/**
+ * Resultado de ação do Grupo, num aviso colado na barra (#843: em cima ou embaixo, escolha nas opções do Grupo). Ele flutua
+ * fora do painel, como o cabeçalho: aparecer e sumir não mexe nos cartões nem na posição da barra. Some em 6 s.
+ */
 let avisoTimer = null;
 export function aviso(texto, tipo) {
 	const f = box()?.querySelector('.gw-foot');
-	if (f && visivel()) {
+	if (f && visivel() && texto) {
 		f.textContent = texto;
 		f.className = `gw-foot ${tipo}`;
 		f.hidden = false;
+		// encostada na borda da tela, o aviso iria para fora dela: desta vez aparece do outro lado
+		const b = box();
+		b.classList.toggle('aviso-cima', prefs.aviso === 'cima');
+		const r = f.getBoundingClientRect();
+		if (r.bottom > innerHeight || r.top < 0) b.classList.toggle('aviso-cima');
 		clearTimeout(avisoTimer);
 		avisoTimer = setTimeout(() => { f.hidden = true; }, 6000);
 	}
@@ -163,15 +210,15 @@ export function perguntar(line, timeout = 8000) {
 	return ask('grupoui', line, timeout);
 }
 
-/** Pedido de ação (@grupoui). Devolve { ok, texto }. */
-export async function acao(line, okMsg) {
+/** Pedido de ação (@grupoui). Devolve { ok, texto }. `quieto`: sem aviso quando dá certo (a troca já tem o voo de câmera). */
+export async function acao(line, okMsg, quieto = false) {
 	if (!ask) return { ok: false, texto: 'Servidor indisponível.' };
 	let r = '';
 	try { r = await ask('grupoui', line, 10000); } catch { r = 'err|O servidor não respondeu.'; }
 	const ok = r.startsWith('ok|');
 	if (!ok && /^trocar /.test(line)) globalThis.__grupoVoo?.cancela?.();
 	const texto = ok ? okMsg || r.slice(3) : r.slice(4) || 'Não deu certo.';
-	aviso(texto, ok ? 'ok' : 'bad');
+	if (!ok || !quieto) aviso(texto, ok ? 'ok' : 'bad');
 	last = '';
 	setTimeout(() => pedir(), 600);
 	return { ok, texto };
@@ -312,19 +359,39 @@ function menu(e, cid) {
 }
 
 widget.init = function () {
-	this.draggable('.gw-bar');
+	// #843: arrasta por qualquer parte da barra. Só vira arrasto depois de 6 px (antes disso é clique); o clique que vem no fim
+	// de um arrasto (mouse ou toque) é engolido, para não trocar de personagem nem mudar o modo sem querer.
+	this.draggable('#GrupoWidget');
+	this.dragThreshold = 6;
+	this.canStartDrag = () => { startDragWatch(); return true; };
+	this.onDragStop = (ev, { moved }) => {
+		endDragWatch();   // antes de o WindowPlace gravar a posição (senão ela fica a de antes da troca de lado)
+		if (!moved) return;
+		engolirClique = true;
+		setTimeout(() => { engolirClique = false; }, 400);
+	};
 	this._host.style.left = '12px';   // só a 1ª vez: depois vale a âncora do WindowPlace
 	this._host.style.top = '180px';
 	const r = this.getRoot();
 	r.addEventListener('click', e => {
+		if (engolirClique) { engolirClique = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
 		const a = e.target.closest('[data-a]')?.dataset.a;
 		if (a === 'win') return janela()?.toggle?.();
 		if (a === 'call') return acao('chamar');
 		if (a === 'compact') { prefs.compact = !prefs.compact; save(); draw(); return; }
+		if (a === 'horiz') { prefs.horiz = !prefs.horiz; save(); draw(); return; }   // #843
 		const modo = e.target.closest('[data-modo]');
 		if (modo) { e.stopPropagation(); return acao(`modo ${modo.dataset.modo} ${(+modo.dataset.v + 1) % MODOS.length}`); }
 		const m = e.target.closest('.gw-m');
 		if (m && !m.classList.contains('me') && !m.classList.contains('dead')) trocar(+m.dataset.cid, m.querySelector('b')?.textContent || '');
+	});
+	// toque (monitor touch): não há hover; o cabeçalho acende por 4 s
+	let toque = 0;
+	r.addEventListener('pointerdown', e => {
+		if (e.pointerType !== 'touch') return;
+		box()?.classList.add('acesa');
+		clearTimeout(toque);
+		toque = setTimeout(() => box()?.classList.remove('acesa'), 4000);
 	});
 	r.addEventListener('contextmenu', e => {
 		const m = e.target.closest('.gw-m');
@@ -339,6 +406,7 @@ widget.onAppend = function () {
 	readyAt = Date.now() + 2500;      // pedido feito no meio da troca de mapa se perde
 	last = '';
 	draw();                           // mantém os cartões de antes (troca e teleporte remontam a barra)
+	requestAnimationFrame(() => { ladoPelaPosicao(); cabecalhoNaTela(); });   // #843: o WindowPlace já pôs a barra no lugar dela
 	syncTimer();
 	setTimeout(() => pedir(), 2600);
 	try { dispatchEvent(new CustomEvent('ro-grupo-barra-montada')); } catch { /* sem janela */ }
@@ -360,6 +428,23 @@ widget.onTrocaPersonagem = () => { readyAt = 0; pedir(); };
 widget.estado = () => state;
 widget.trocarPara = (cid, nome) => trocar(cid, nome);
 widget.setTransport = fn => { ask = fn; };
+/** #843: lado do cabeçalho (opção da janela do Grupo): 'auto', 'cima' ou 'baixo'. */
+widget.ladoCabecalho = v => {
+	if (v === undefined) return prefs.lado || 'auto';
+	prefs.lado = v === 'cima' || v === 'baixo' ? v : 'auto';
+	save();
+	draw();
+	if (prefs.lado === 'auto') ladoPelaPosicao();
+	return prefs.lado;
+};
+/** #843: onde aparece o aviso de resultado (opção da janela do Grupo): 'baixo' ou 'cima' da barra. */
+widget.ladoAviso = v => {
+	if (v === undefined) return prefs.aviso === 'cima' ? 'cima' : 'baixo';
+	prefs.aviso = v === 'cima' ? 'cima' : 'baixo';
+	save();
+	draw();
+	return prefs.aviso;
+};
 /** Mostrar/esconder a barra (opção da janela do Grupo). */
 widget.mostrarBarra = on => { prefs.bar = !!on; save(); draw(); syncTimer(); };
 widget.barraLigada = () => !!prefs.bar;

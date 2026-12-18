@@ -23,7 +23,7 @@ def apply(root: Path, rb: Path):
     shutil.copyfile(root / 'patches' / 'GrupoTroca.js', dst / 'GrupoTroca.js')
     dst = rb / 'src/UI/Components/GrupoWidget'
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ('GrupoWidget.js', 'GrupoWidget.css'):
+    for name in ('GrupoWidget.js', 'GrupoWidget.css', 'GrupoWidgetCard.js'):   # cartões (#843), também usados pela prévia
         shutil.copyfile(root / 'patches' / name, dst / name)
     dst = rb / 'src/UI/Components/GrupoWindow'
     dst.mkdir(parents=True, exist_ok=True)

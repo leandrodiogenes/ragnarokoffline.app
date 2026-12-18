@@ -1,69 +1,130 @@
-/* Barra do Grupo (épico 55, #792). Sobre o jogo: fundo --ui-bg. Só tokens e kit do tema. Prévia: docs/grupo-personagens/preview.html */
+/* Barra do Grupo (épico 55, #792; desenho novo #843). Sobre o jogo. Só tokens e kit do tema.
+   Prévia: docs/grupo-personagens/preview.html (carrega ESTE arquivo e o GrupoWidgetCard.js: o que mudar aqui aparece lá) */
 :host { --ui-mod: #6f9bd1; }
-#GrupoWidget{box-sizing:border-box;width:272px;display:flex;flex-direction:column;gap:5px;color:var(--ui-tx);font:var(--ui-fs)/1.3 var(--ui-font);user-select:none}
+/* painel: todos os cartões juntos */
+#GrupoWidget{position:relative;box-sizing:border-box;width:300px;display:flex;flex-direction:column;gap:6px;padding:7px;color:var(--ui-tx);
+  font:var(--ui-fs)/1.3 var(--ui-font);user-select:none;background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);
+  box-shadow:var(--ui-shadow-sm);cursor:move;transition:background-color .35s ease .6s,border-color .35s ease .6s,box-shadow .35s ease .6s}
+/* #843: sem o mouse em cima, o fundo do painel some junto com o cabeçalho (ficam só os cartões) */
+#GrupoWidget:not(:hover):not(.acesa){background-color:transparent;border-color:transparent;box-shadow:none}
+#GrupoWidget:hover,#GrupoWidget.acesa{transition-delay:0s}
 #GrupoWidget *{box-sizing:border-box}
 #GrupoWidget[hidden]{display:none}
-/* cabeçalho: arraste + botões */
-#GrupoWidget .gw-bar{flex:none;height:28px;display:flex;align-items:center;gap:3px;padding:0 3px 0 8px;background:var(--ui-bg);color:var(--ui-tx);
-  cursor:move;border:1px solid var(--ui-win-line);border-radius:var(--ui-r-md);box-shadow:var(--ui-shadow-sm),inset 3px 0 0 var(--ui-mod)}
+#GrupoWidget .grow{flex:1}
+
+/* cabeçalho: flutua fora do painel, do lado da borda mais perto (em cima do painel na metade de cima da tela; embaixo na de baixo).
+   Some sem o mouse (como as abas do chat) sem empurrar os cartões; no toque acende por 4 s (.acesa) */
+#GrupoWidget .gw-bar{position:absolute;left:0;right:0;bottom:calc(100% + 4px);height:28px;display:flex;align-items:center;gap:3px;padding:0 3px 0 9px;
+  background:var(--ui-bg);color:var(--ui-tx);cursor:move;border:1px solid var(--ui-win-line);border-radius:var(--ui-r-md);
+  box-shadow:var(--ui-shadow-sm),inset 3px 0 0 var(--ui-mod);opacity:0;transition:opacity .35s ease .6s}
+#GrupoWidget.baixo .gw-bar{bottom:auto;top:calc(100% + 4px)}
+#GrupoWidget:hover .gw-bar,#GrupoWidget.acesa .gw-bar{opacity:1;transition-delay:0s}
 #GrupoWidget .gw-bar b{font-weight:600}
 #GrupoWidget .gw-bar .gw-n{margin-left:5px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);font-variant-numeric:tabular-nums}
-#GrupoWidget .grow{flex:1}
 #GrupoWidget .gw-bar button{flex:none;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:var(--ui-r-sm);background:transparent;
   color:var(--ui-tx-2);cursor:pointer;font-size:12px;line-height:20px}
 #GrupoWidget .gw-bar button:hover{background:var(--ui-tile-h);color:var(--ui-tx);border-color:var(--ui-line-2)}
-/* cartões (#828, prévia docs/grupo-personagens/barra-v2.html): clique troca, clique direito abre o menu */
-#GrupoWidget .gw-list{display:flex;flex-direction:column;gap:4px}
-#GrupoWidget .gw-m{position:relative;display:flex;flex-direction:column;gap:3px;padding:5px 8px 6px 11px;border-radius:var(--ui-r-md);background:var(--ui-bg);
-  border:1px solid var(--ui-win-line);box-shadow:var(--ui-shadow-sm),inset 4px 0 0 var(--c);cursor:pointer;transition:border-color .15s}
+
+/* cartões: clique troca, clique direito abre o menu */
+#GrupoWidget .gw-list{display:flex;flex-direction:column;gap:6px}
+#GrupoWidget .gw-m{position:relative;display:flex;flex-direction:column;gap:4px;padding:7px 9px 7px;border-radius:var(--ui-r-md);background:rgba(var(--ui-glass-rgb),.94);
+  border:1px solid var(--ui-line);cursor:pointer;transition:border-color .15s,background-color .15s}
 #GrupoWidget .gw-m:hover{border-color:var(--ui-ac-line)}
 #GrupoWidget .gw-m.dead{opacity:.6;cursor:default}
-/* você: fundo tingido, borda acesa e selo */
-#GrupoWidget .gw-m.me{background:color-mix(in srgb,var(--ui-mod) 16%,var(--ui-bg));border-color:var(--ui-mod);cursor:default;
-  box-shadow:0 0 0 1px var(--ui-mod),0 0 14px color-mix(in srgb,var(--ui-mod) 45%,transparent),inset 5px 0 0 var(--ui-mod)}
-#GrupoWidget .gw-l1{display:flex;align-items:center;gap:5px;min-width:0}
-#GrupoWidget .gw-l1 b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
-#GrupoWidget .gw-cls{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#GrupoWidget .gw-joga{flex:none;padding:0 6px;height:16px;border-radius:8px;background:var(--ui-mod);color:var(--ui-on-mod);font:700 calc(var(--ui-fs) - 4px)/16px var(--ui-font);letter-spacing:.04em}
-#GrupoWidget .gw-key{flex:none;min-width:18px;height:18px;padding:0 4px;border-radius:var(--ui-r-sm);border:1px solid var(--ui-line-2);background:var(--ui-well);color:var(--ui-tx-2);
-  font:600 calc(var(--ui-fs) - 3px)/16px var(--ui-font);text-align:center}
-#GrupoWidget .gw-key.off{color:var(--ui-tx-3);border-style:dashed}
+#GrupoWidget .gw-m.dead .gw-av{filter:grayscale(1)}
+/* você: filete de cima na cor de destaque e o selo Jogando */
+#GrupoWidget .gw-m.me{cursor:default;box-shadow:inset 0 3px 0 var(--ui-ac)}
+#GrupoWidget .gw-l1{display:flex;align-items:center;gap:7px;min-width:0}
+/* inicial na cor da classe */
+#GrupoWidget .gw-av{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--c);color:var(--c);
+  background:transparent;font:700 calc(var(--ui-fs) - 1px)/1 var(--ui-font)}
+#GrupoWidget .gw-nm{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
+#GrupoWidget .gw-nm b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+#GrupoWidget .gw-cls{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#GrupoWidget .gw-joga{flex:none;padding:0 9px;height:20px;border-radius:10px;background:var(--ui-ac-soft);color:var(--ui-ac);border:1px solid var(--ui-ac-line);
+  font:600 calc(var(--ui-fs) - 2px)/18px var(--ui-font)}
 /* modo do membro (#789): selo que muda ao clicar */
-#GrupoWidget .gw-modo{flex:none;height:17px;padding:0 6px;border:1px solid var(--ui-line-2);border-radius:9px;background:var(--ui-tile-h);
-  color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/15px var(--ui-font);cursor:pointer}
+#GrupoWidget .gw-modo{flex:none;height:20px;padding:0 9px;border:1px solid var(--ui-line-2);border-radius:10px;background:var(--ui-tile-h);
+  color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 2px)/18px var(--ui-font);cursor:pointer}
 #GrupoWidget .gw-modo:hover{border-color:var(--ui-ac);color:var(--ui-tx)}
-#GrupoWidget .gw-modo.m0{color:var(--ui-ac);border-color:var(--ui-ac-line);background:var(--ui-ac-soft)}
-#GrupoWidget .gw-modo.m1{color:var(--ui-warn);border-color:var(--ui-warn)}
+#GrupoWidget .gw-modo.m1{color:var(--ui-warn)}
 #GrupoWidget .gw-modo.m2{color:var(--ui-tx-3)}
-/* barras mais grossas (antes 4 px), número à direita */
-#GrupoWidget .gw-bars{display:grid;grid-template-columns:1fr auto;gap:2px 6px;align-items:center}
-#GrupoWidget .gw-bar-hp,#GrupoWidget .gw-bar-sp{position:relative;height:7px;border-radius:3px;background:var(--ui-well);overflow:hidden;
-  border:1px solid color-mix(in srgb,var(--ui-tx) 12%,transparent)}
-#GrupoWidget .gw-bar-sp{height:6px}
-#GrupoWidget .gw-bars i{position:absolute;inset:0 auto 0 0;width:var(--v);transition:width .25s}
-#GrupoWidget .gw-bar-hp i{background:linear-gradient(180deg,color-mix(in srgb,var(--ui-hp) 80%,var(--ui-tx)),var(--ui-hp))}
-#GrupoWidget .gw-bar-hp.low i{background:var(--ui-bad)}
-#GrupoWidget .gw-bar-sp i{background:linear-gradient(180deg,color-mix(in srgb,var(--ui-sp) 80%,var(--ui-tx)),var(--ui-sp))}
-#GrupoWidget .gw-num{min-width:62px;text-align:right;font:600 calc(var(--ui-fs) - 3px)/1 var(--ui-font);color:var(--ui-tx-2);font-variant-numeric:tabular-nums;white-space:nowrap}
-#GrupoWidget .gw-num.low{color:var(--ui-bad)}
+#GrupoWidget .gw-key{flex:none;min-width:22px;height:20px;padding:0 5px;border-radius:var(--ui-r-sm);border:1px solid var(--ui-line-2);background:transparent;
+  color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/18px ui-monospace,Consolas,monospace;text-align:center}
+#GrupoWidget .gw-key.off{color:var(--ui-tx-3);border-style:dashed}
+/* HP e SP: rótulo, barra e número */
+#GrupoWidget .gw-bars{display:grid;grid-template-columns:auto 1fr auto;gap:3px 7px;align-items:center}
+#GrupoWidget .gw-lb{font:700 calc(var(--ui-fs) - 4px)/1 var(--ui-font);color:var(--ui-tx-2);letter-spacing:.03em}
+#GrupoWidget .gw-bar-hp,#GrupoWidget .gw-bar-sp{position:relative;height:6px;border-radius:3px;background:var(--ui-well);overflow:hidden}
+#GrupoWidget .gw-bars i{position:absolute;inset:0 auto 0 0;width:var(--v);border-radius:3px;transition:width .25s}
+#GrupoWidget .gw-bar-hp i{background:var(--ui-bad)}
+#GrupoWidget .gw-bar-hp.low i{animation:gw-pisca 1s ease-in-out infinite alternate}
+@keyframes gw-pisca{to{opacity:.45}}
+#GrupoWidget .gw-bar-sp i{background:var(--ui-sp)}
+#GrupoWidget .gw-num{min-width:64px;text-align:right;font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+#GrupoWidget .gw-num.low{color:var(--ui-bad);font-weight:700}
 /* nível, zeny, mochila, peso */
-#GrupoWidget .gw-st{display:flex;gap:8px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;font-variant-numeric:tabular-nums;overflow:hidden}
-#GrupoWidget .gw-st .z{color:var(--ui-gold)}
-#GrupoWidget .gw-st .warn{color:var(--ui-warn)}
-#GrupoWidget .gw-st .bad{color:var(--ui-bad);font-weight:700}
+#GrupoWidget .gw-st{display:flex;align-items:center;gap:10px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;font-variant-numeric:tabular-nums;overflow:hidden}
+#GrupoWidget .gw-peso{display:inline-flex;align-items:center;gap:5px}
+#GrupoWidget .gw-peso i{position:relative;width:22px;height:4px;border-radius:2px;background:var(--ui-well);overflow:hidden}
+#GrupoWidget .gw-peso i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--v);background:var(--ui-ok)}
+#GrupoWidget .gw-peso.warn{color:var(--ui-warn)}
+#GrupoWidget .gw-peso.warn i::after{background:var(--ui-warn)}
+#GrupoWidget .gw-peso.bad{color:var(--ui-bad);font-weight:700}
+#GrupoWidget .gw-peso.bad i::after{background:var(--ui-bad)}
 #GrupoWidget .gw-act{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* subgrupo (#803): embaixo de quem ele segue, com recuo e a linha ligando os dois */
-#GrupoWidget .gw-m.sub{margin-left:16px}
-#GrupoWidget .gw-m.sub::before{content:"";position:absolute;left:-11px;top:-6px;height:calc(50% + 6px);width:9px;border-left:2px solid var(--ui-ac);
-  border-bottom:2px solid var(--ui-ac);border-bottom-left-radius:6px}
-#GrupoWidget .gw-m.sub.cont::after{content:"";position:absolute;left:-11px;top:50%;bottom:-6px;border-left:2px solid var(--ui-ac)}
-#GrupoWidget .gw-m.lider{box-shadow:var(--ui-shadow-sm),inset 4px 0 0 var(--c),inset 0 -2px 0 var(--ui-ac)}
-#GrupoWidget .gw-m.me.lider{box-shadow:0 0 0 1px var(--ui-mod),0 0 14px color-mix(in srgb,var(--ui-mod) 45%,transparent),inset 5px 0 0 var(--ui-mod),inset 0 -2px 0 var(--ui-ac)}
-/* compacta: nome, barras e tecla */
-#GrupoWidget.compact .gw-st,#GrupoWidget.compact .gw-act,#GrupoWidget.compact .gw-cls{display:none}
-#GrupoWidget.compact .gw-m{padding:4px 8px 5px 11px}
-/* rodapé de aviso (resultado de ação): não cobre os cartões */
-#GrupoWidget .gw-foot{padding:5px 8px;font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx-2);background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-md)}
+
+/* subgrupo (#803; #843): quem segue e quem é seguido numa moldura com o título "Fulano + N seguindo", os cartões encostados
+   e um elo entre eles */
+/* vidro sobre o jogo (como o chat): fundo translúcido com desfoque, para a moldura e o título aparecerem em qualquer chão */
+#GrupoWidget .gw-sg{display:flex;flex-direction:column;gap:5px;padding:5px 6px 6px;border-radius:var(--ui-r-lg);
+  background:color-mix(in srgb,var(--ui-ac) 22%,rgba(var(--ui-glass-rgb),.6));backdrop-filter:blur(6px) saturate(1.2);
+  border:1px solid var(--ui-ac-line)}
+#GrupoWidget .gw-sg-t{padding:0 3px;color:var(--ui-ac);font-size:calc(var(--ui-fs) - 2px);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#GrupoWidget .gw-sg-in{display:flex;flex-direction:column}
+#GrupoWidget .gw-sg-in .gw-m{border-radius:0}
+#GrupoWidget .gw-sg-in .gw-m:first-child{border-radius:var(--ui-r-md) var(--ui-r-md) 0 0}
+#GrupoWidget .gw-sg-in .gw-m:last-child{border-radius:0 0 var(--ui-r-md) var(--ui-r-md)}
+#GrupoWidget .gw-sg-in .gw-m + .gw-m{margin-top:-1px}
+#GrupoWidget .gw-sg-in .gw-m.sub::before{content:"🔗";position:absolute;z-index:1;left:50%;top:-11px;width:20px;height:20px;margin-left:-10px;border-radius:50%;
+  display:grid;place-items:center;font-size:10px;line-height:1;background:rgba(var(--ui-glass-rgb),.96);border:1px solid var(--ui-ac-line);box-shadow:var(--ui-shadow-sm)}
+
+/* quem não está num subgrupo: moldura só de borda (fundo transparente), cartões separados; deixa tudo da mesma altura */
+#GrupoWidget .gw-sg.solto{background:rgba(var(--ui-glass-rgb),.45);border-color:var(--ui-line-2)}
+#GrupoWidget .gw-sg.solto .gw-sg-t{color:var(--ui-tx-2)}
+#GrupoWidget .gw-sg.solto .gw-sg-in{gap:6px}
+#GrupoWidget .gw-sg.solto .gw-sg-in .gw-m{border-radius:var(--ui-r-md);margin:0}
+
+/* horizontal (#843): cartões lado a lado */
+#GrupoWidget.horiz{width:max-content}
+#GrupoWidget.horiz .gw-list{flex-direction:row;align-items:stretch}
+#GrupoWidget.horiz .gw-m{flex:none;width:260px}
+#GrupoWidget.horiz .gw-sg-in{flex-direction:row;flex:1}
+#GrupoWidget.horiz .gw-sg-in .gw-m:first-child{border-radius:var(--ui-r-md) 0 0 var(--ui-r-md)}
+#GrupoWidget.horiz .gw-sg-in .gw-m:last-child{border-radius:0 var(--ui-r-md) var(--ui-r-md) 0}
+#GrupoWidget.horiz .gw-sg-in .gw-m + .gw-m{margin-top:0;margin-left:-1px}
+#GrupoWidget.horiz .gw-sg-in .gw-m.sub::before{left:-11px;top:50%;margin:-10px 0 0 0}
+#GrupoWidget.horiz .gw-sg.solto .gw-sg-in .gw-m{border-radius:var(--ui-r-md);margin:0}
+
+/* compacta: inicial, nome, modo, tecla e as barras de HP e SP (sem rótulo nem número) */
+#GrupoWidget.compact .gw-cls,#GrupoWidget.compact .gw-st,#GrupoWidget.compact .gw-act,#GrupoWidget.compact .gw-lb,
+#GrupoWidget.compact .gw-num,#GrupoWidget.compact .gw-joga{display:none}
+#GrupoWidget.compact .gw-bars{grid-template-columns:1fr;gap:3px}
+#GrupoWidget.compact .gw-bar-sp{height:4px}
+#GrupoWidget.compact .gw-m{gap:6px;padding:6px 9px 7px}
+#GrupoWidget.compact .gw-av{width:22px;height:22px;font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWidget.compact .gw-bar-hp{height:5px}
+#GrupoWidget.horiz.compact .gw-m{width:200px}
+
+/* aviso de resultado (#843): flutua fora do painel, como o cabeçalho, então aparecer e sumir não mexe nos cartões nem na barra.
+   Embaixo (padrão) ou em cima (.aviso-cima, opção do Grupo); do mesmo lado do cabeçalho, fica depois dele */
+#GrupoWidget .gw-foot{position:absolute;z-index:1;left:0;right:0;top:calc(100% + 4px);padding:5px 9px;font-size:calc(var(--ui-fs) - 1px);
+  color:var(--ui-tx);background:rgba(var(--ui-glass-rgb),.62);backdrop-filter:blur(6px) saturate(1.2);border:1px solid var(--ui-line-2);
+  border-radius:var(--ui-r-md);box-shadow:var(--ui-shadow-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#GrupoWidget.aviso-cima .gw-foot{top:auto;bottom:calc(100% + 4px)}
+/* do mesmo lado do cabeçalho: só se afasta enquanto ele aparece (mouse em cima ou toque) */
+#GrupoWidget.baixo:not(.aviso-cima):is(:hover,.acesa) .gw-foot{top:calc(100% + 36px)}
+#GrupoWidget.aviso-cima:not(.baixo):is(:hover,.acesa) .gw-foot{bottom:calc(100% + 36px)}
 #GrupoWidget .gw-foot[hidden]{display:none}
 #GrupoWidget .gw-foot.ok{color:var(--ui-ok)}
 #GrupoWidget .gw-foot.bad{color:var(--ui-bad)}

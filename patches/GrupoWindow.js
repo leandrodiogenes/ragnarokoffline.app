@@ -56,6 +56,10 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 				<label class="ui-switch" title="A câmera sobe às nuvens na troca e desce no personagem novo."><input type="checkbox" data-o="voo"><i></i>Voo de câmera na troca</label>
 				<label class="ui-switch" title="Ao entrar no jogo, quem estava no grupo volta ao seu lado."><input type="checkbox" data-o="volta"><i></i>Voltar com o grupo ao entrar no jogo</label>
 				<label class="ui-switch" title="A barra com os personagens do grupo na tela."><input type="checkbox" data-o="barra"><i></i>Barra do Grupo na tela</label>
+				<span class="gwn-note">Cabeçalho da barra</span>
+				<span class="ui-seg gwn-lado" title="Automático: em cima do painel na metade de cima da tela e embaixo na metade de baixo (troca ao arrastar)."><button data-lado="auto">Automático</button><button data-lado="cima">Sempre em cima</button><button data-lado="baixo">Sempre embaixo</button></span>
+				<span class="gwn-note">Aviso da barra (resultado das ações)</span>
+				<span class="ui-seg gwn-aviso" title="O aviso flutua colado na barra e some em 6 s, sem mexer nos cartões."><button data-aviso="baixo">Embaixo</button><button data-aviso="cima">Em cima</button></span>
 				<span class="gwn-note">EXP da party</span>
 				<span class="ui-seg gwn-exp"><button data-exp="0">Cada um a sua</button><button data-exp="1">Dividir igual</button></span>
 				<div class="gwn-foot">
@@ -227,6 +231,10 @@ function drawList() {
 	$('[data-o="voo"]').checked = !!(p ? p.voo : true);
 	$('[data-o="volta"]').checked = o.volta !== 0;
 	$('[data-o="barra"]').checked = UIManager.getComponent('GrupoWidget')?.barraLigada?.() !== false;
+	const lado = UIManager.getComponent('GrupoWidget')?.ladoCabecalho?.() || 'auto';   // #843
+	root().querySelectorAll('[data-lado]').forEach(b => b.classList.toggle('on', b.dataset.lado === lado));
+	const lav = UIManager.getComponent('GrupoWidget')?.ladoAviso?.() || 'baixo';
+	root().querySelectorAll('[data-aviso]').forEach(b => b.classList.toggle('on', b.dataset.aviso === lav));
 	root().querySelectorAll('[data-exp]').forEach(b => {
 		b.classList.toggle('on', +b.dataset.exp === (o.exp || 0));
 		b.disabled = !o.party;
@@ -507,6 +515,20 @@ win.init = function () {
 			if (!x.ok && v) { pendentes.delete(v[0]); drawList(); }
 			toast(x.texto, x.ok ? 'ok' : 'bad');
 			for (const t of [1500, 3500, 6000]) setTimeout(() => pedir(true).then(r => { if (r) draw(); }), t);
+			return;
+		}
+		const ld = t.closest('[data-lado]');   // #843: lado do cabeçalho da barra
+		if (ld) {
+			const v = UIManager.getComponent('GrupoWidget')?.ladoCabecalho?.(ld.dataset.lado);
+			root().querySelectorAll('[data-lado]').forEach(b => b.classList.toggle('on', b.dataset.lado === v));
+			toast(`Cabeçalho da barra: ${v === 'cima' ? 'sempre em cima' : v === 'baixo' ? 'sempre embaixo' : 'automático'}.`);
+			return;
+		}
+		const av = t.closest('[data-aviso]');   // #843: lado do aviso da barra
+		if (av) {
+			const v = UIManager.getComponent('GrupoWidget')?.ladoAviso?.(av.dataset.aviso);
+			root().querySelectorAll('[data-aviso]').forEach(b => b.classList.toggle('on', b.dataset.aviso === v));
+			toast(`Aviso da barra: ${v === 'cima' ? 'em cima' : 'embaixo'}.`);
 			return;
 		}
 		const ex = t.closest('[data-exp]');
