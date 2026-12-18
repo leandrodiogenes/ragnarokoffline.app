@@ -622,7 +622,7 @@ OnRequest:
 			if (cc_ws[.@i] == 1 && !callsub(S_IsDone, .@rec$, cc_wp$[.@i])) .@out$ = "err|Complete os abates primeiro.";
 			else if (cc_ws[.@i] != 1 && cc_ws[.@i] != 2) .@out$ = "err|Não há chefe para invocar nesta semanal.";
 			else if (cc_ws[.@i] == 2 && mobcount(.@f$[1], strnpcinfo(3) + "::OnChampDead") > 0) .@out$ = "err|O chefe já está no mapa " + .@f$[1] + ".";
-			else if (strcharinfo(3) != .@f$[1]) .@out$ = "err|Vá para " + .@f$[1] + " para invocar o chefe.";
+			else if (strcharinfo(3) != .@f$[1] && callsub(S_DonoMapa) != .@f$[1]) .@out$ = "err|Vá para " + .@f$[1] + " para invocar o chefe.";
 			else {
 				.@gid = callsub(S_SpawnBoss, .@rec$, cc_wbm[.@i]);
 				if (.@gid < 1) .@out$ = "err|Não achei o monstro do chefe.";
@@ -654,7 +654,7 @@ OnRequest:
 		else if (!callsub(S_IsDone, .@rec$, cc_pg$[.@s])) .@out$ = "err|Complete os abates primeiro.";
 		else if (cc_as[.@s] == 3) .@out$ = "err|O chefe já foi derrotado: entregue a caçada.";
 		else if (cc_as[.@s] == 2 && mobcount(.@f$[1], strnpcinfo(3) + "::OnChampDead") > 0) .@out$ = "err|O chefe já está no mapa " + .@f$[1] + ".";
-		else if (strcharinfo(3) != .@f$[1]) .@out$ = "err|Vá para " + .@f$[1] + " para invocar o chefe.";
+		else if (strcharinfo(3) != .@f$[1] && callsub(S_DonoMapa) != .@f$[1]) .@out$ = "err|Vá para " + .@f$[1] + " para invocar o chefe.";
 		else {
 			.@gid = callsub(S_SpawnBoss, .@rec$, cc_abm[.@s]);
 			if (.@gid < 1) .@out$ = "err|Não achei o monstro do chefe.";
@@ -2094,6 +2094,13 @@ S_SpawnBoss:
 	.@nb = getarraysize(.@bm$);
 	if (.@nb < 1 || atoi(.@bm$[0]) < 1) return 0;
 	getmapxy(.@m$, .@x, .@y);
+	// #840: caçada de um membro (para <cid>): o chefe nasce ao lado de quem você controla, se ele estiver no mapa da caçada
+	.@dono$ = grupodono();
+	if (.@dono$ != "") {
+		if (getmapxy(.@dm$, .@dx, .@dy, BL_PC, .@dono$) == 0) {
+			if (.@dm$ == .@f$[1]) { .@m$ = .@dm$; .@x = .@dx; .@y = .@dy; }
+		}
+	}
 	.@pct = .@mvp ? .mvp_hp : .wk_hp;
 	if (.@mvp && .@nb > 1) .@pct = max(1, .@pct * .wk_mvpx_hp / 100);
 	.@first = 0;
@@ -2122,6 +2129,13 @@ S_SpawnBoss:
 	}
 	if (.@cnt > 1) dispbottom "Caçada: " + .@cnt + " MVPs no mapa. Derrote todos para concluir.";
 	return .@first;
+
+// #840: mapa de quem tem a conexão do grupo, quando o script roda num membro (para <cid>); "" fora disso.
+S_DonoMapa:
+	.@d$ = grupodono();
+	if (.@d$ == "") return "";
+	if (getmapxy(.@dm$, .@dx, .@dy, BL_PC, .@d$) != 0) return "";
+	return .@dm$;
 
 // Lista de fragmentos da CONTA: "mob:qtd,..."
 S_FragList:

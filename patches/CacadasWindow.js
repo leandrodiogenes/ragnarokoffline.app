@@ -504,6 +504,34 @@ function drawFilaBar(list) {
 	list.append(bar);
 }
 
+// #841: aba Ativas separada como a Semanal (Semanais de MVP, Semanais, Diárias de MVP, Diárias) e com filtro.
+const ativasPrefs = Preferences.get('CacadasAtivas', { filtro: 'all' }, 1.0);
+const FILTROS = [['all', 'Todas'], ['mvp', 'MVP'], ['week', 'Semanais'], ['daily', 'Diárias']];
+const SEC_FILTRO = { wmvp: ['mvp', 'week'], week: ['week'], dmvp: ['mvp', 'daily'], common: ['daily'], done: [] };
+/** A seção da aba Ativas passa no filtro escolhido? (Entregues só em "Todas".) */
+const passaFiltro = sec => ativasPrefs.filtro === 'all' || (SEC_FILTRO[sec] || []).includes(ativasPrefs.filtro);
+const semanalMvp = (h, k) => k >= mvpSplit('week') || h?.boss?.kind === 'm';
+/** Barra do filtro: `conta(sec)` = quantas caçadas há em cada seção (para o número de cada botão). */
+function filtroAtivas(list, conta) {
+	const n = f => ['wmvp', 'week', 'dmvp', 'common'].filter(sec => f === 'all' || SEC_FILTRO[sec].includes(f)).reduce((t, sec) => t + conta(sec), 0);
+	const bar = el('div', 'cw-filtro');
+	const seg = el('div', 'ui-seg');
+	for (const [f, nome] of FILTROS) {
+		const b = el('button', ativasPrefs.filtro === f ? 'on' : '', `${nome} ${n(f)}`);
+		b.title = f === 'all' ? 'Todas as caçadas ativas' : f === 'mvp' ? 'Só as caçadas de MVP (diárias e semanais)'
+			: f === 'week' ? 'Só as semanais' : 'Só as diárias';
+		b.addEventListener('click', () => {
+			if (ativasPrefs.filtro === f) return;
+			ativasPrefs.filtro = f;
+			ativasPrefs.save?.();
+			drawList();
+		});
+		seg.append(b);
+	}
+	bar.append(el('span', 'cw-filtro-t', 'Mostrar'), seg);
+	list.append(bar);
+}
+
 let drawnTab = '';  // aba que está desenhada na lista
 function drawList() {
 	const list = $('.cw-list');
@@ -548,10 +576,17 @@ function drawList() {
 	const hasMvp = order.length > 0;
 	items.forEach((h, index) => { if (h && index < split) order.push(index); });
 	// agrupa por mapa dentro de cada seção: mapas com mais caçadas primeiro
-	// Ativas: semanais em andamento no topo, depois as diárias e, no fim, as entregues
+	// Ativas: semanais de MVP, semanais, diárias de MVP, diárias e, no fim, as entregues (#841: como na aba Semanal)
 	const secOf = i => (tab !== 'active' ? (i >= split ? 'mvp' : 'common')
-		: i >= 60 || items[i].wstate === 4 ? 'done' : i >= 50 ? 'week' : 'common');
-	const SEC_RANK = { mvp: 0, week: 0, common: 1, done: 2 };
+		: i >= 60 || items[i].wstate === 4 ? 'done' : i >= 50 ? (semanalMvp(items[i], i - 50) ? 'wmvp' : 'week')
+		: items[i].boss?.kind === 'm' ? 'dmvp' : 'common');
+	const SEC_RANK = { mvp: 0, wmvp: 0, week: 1, dmvp: 2, common: 3, done: 4 };
+	if (tab === 'active') {   // #841: filtro
+		const conta = {};
+		order.forEach(i => { const k = secOf(i); conta[k] = (conta[k] || 0) + 1; });
+		if (order.length) filtroAtivas(list, k => conta[k] || 0);
+		for (let k = order.length - 1; k >= 0; k--) if (!passaFiltro(secOf(order[k]))) order.splice(k, 1);
+	}
 	const heads = hasMvp || order.some(i => secOf(i) !== 'common');
 	// semanais de MVP primeiro (pelo mapa inteiro, para não partir o grupo do mapa)
 	const mvpMaps = new Set(order.filter(i => items[i].boss?.kind === 'm').map(i => `${secOf(i)}|${items[i].map}`));
@@ -576,9 +611,10 @@ function drawList() {
 	// Ativas: diária e semanal no mesmo mapa ficam em seções separadas; o selo avisa
 	const crossChip = (sec, map) => {
 		if (tab !== 'active' || sec === 'done') return null;
-		const n = mapCount[`${sec === 'week' ? 'common' : 'week'}|${map}`];
+		const semanal = sec === 'week' || sec === 'wmvp';
+		const n = (semanal ? ['common', 'dmvp'] : ['week', 'wmvp']).reduce((t, k) => t + (mapCount[`${k}|${map}`] || 0), 0);
 		if (!n) return null;
-		const c = el('span', 'cw-samemap', `+${n} ${sec === 'week' ? (n > 1 ? 'diárias' : 'diária') : (n > 1 ? 'semanais' : 'semanal')} aqui`);
+		const c = el('span', 'cw-samemap', `+${n} ${semanal ? (n > 1 ? 'diárias' : 'diária') : (n > 1 ? 'semanais' : 'semanal')} aqui`);
 		c.title = 'Você tem outra caçada ativa neste mapa: dá para fazer as duas no mesmo lugar';
 		return c;
 	};
@@ -616,8 +652,10 @@ function drawList() {
 			}
 		}
 		if (sec !== section && heads) {
-			const head = el('div', 'cw-section' + (sec === 'mvp' || sec === 'week' ? '' : ' common'));
-			if (sec === 'mvp') head.append(el('span', '', tab === 'week' ? 'Semanais de MVP' : 'Caçadas de MVP'),
+			const head = el('div', 'cw-section' + (sec === 'mvp' || sec === 'week' || sec === 'wmvp' || sec === 'dmvp' ? '' : ' common'));
+			if (sec === 'wmvp') head.append(el('span', '', 'Semanais de MVP'), el('small', '', 'chefe final é um MVP · dá fragmentos'));
+			else if (sec === 'dmvp') head.append(el('span', '', 'Diárias de MVP'), el('small', '', 'chefe final é um MVP · dão fragmento'));
+			else if (sec === 'mvp') head.append(el('span', '', tab === 'week' ? 'Semanais de MVP' : 'Caçadas de MVP'),
 				el('small', '', tab === 'week' ? 'chefe final é um MVP · dá fragmentos' : 'aparecem com chance · chefe final é um MVP · dão fragmento'));
 			else if (sec === 'week') head.append(el('span', '', 'Semanais'), el('small', '', 'não ocupam vaga das diárias'));
 			else if (sec === 'done') head.append(el('span', '', 'Entregues'), el('small', '', 'diárias de hoje e semanais desta semana'));
@@ -724,6 +762,7 @@ function drawList() {
 		empty.textContent = tab === 'board'
 			? 'Você já aceitou todas as caçadas desta rodada. Um novo quadro chega em breve.'
 			: tab === 'week' ? 'Sem caçadas semanais agora.'
+			: ativasPrefs.filtro !== 'all' && listOf('active').some(Boolean) ? 'Nenhuma caçada ativa neste filtro.'
 			: 'Nenhuma caçada ativa. Escolha uma no Quadro do dia.';
 		list.append(empty);
 	}
@@ -2775,7 +2814,7 @@ function cartaoGrupo(c, h, aba, index) {
 }
 /** Cabeçalho de seção igual ao das outras abas (Semanais de MVP, Semanais, Caçadas de MVP, Diárias...). */
 function secaoGrupo(list, tipo, titulo, nota, n) {
-	const head = el('div', 'cw-section gp-sec' + (tipo === 'mvp' || tipo === 'week' ? '' : ' common'));
+	const head = el('div', 'cw-section gp-sec' + (tipo === 'mvp' || tipo === 'week' || tipo === 'wmvp' || tipo === 'dmvp' ? '' : ' common'));
 	head.append(el('span', '', `${titulo} (${n})`));
 	if (nota) head.append(el('small', '', nota));
 	list.append(head);
@@ -2807,13 +2846,23 @@ function drawGrupoAba(list) {
 			['week', 'Semanais', 'não ocupam vaga das diárias', c => (c.wk?.entries || []).map((h, k) => [h, k]).filter(([h, k]) => h && !semMvp(h, k))],
 		];
 	} else {
+		// #841: como na aba Semanal, MVP separado das comuns; e o filtro
+		const sem = c => (c.wk?.entries || []).map((h, k) => [h, 50 + k]).filter(([h]) => h && h.wstate >= 1 && h.wstate <= 3);
+		const dia = c => (c.st?.active || []).map((h, i) => [h, i]).filter(([h]) => h);
 		secoes = [
-			['week', 'Semanais', 'não ocupam vaga das diárias',
-				c => (c.wk?.entries || []).map((h, k) => [h, 50 + k]).filter(([h]) => h && h.wstate >= 1 && h.wstate <= 3).sort(porMapa)],
-			['common', 'Diárias', 'as de MVP no topo', c => (c.st?.active || []).map((h, i) => [h, i]).filter(([h]) => h).sort(porMapa)],
+			['wmvp', 'Semanais de MVP', 'chefe final é um MVP · dá fragmentos', c => sem(c).filter(([h, i]) => semMvp(h, i - 50)).sort(porMapa)],
+			['week', 'Semanais', 'não ocupam vaga das diárias', c => sem(c).filter(([h, i]) => !semMvp(h, i - 50)).sort(porMapa)],
+			['dmvp', 'Diárias de MVP', 'chefe final é um MVP · dão fragmento', c => dia(c).filter(([h]) => ehMvp(h)).sort(porMapa)],
+			['common', 'Diárias', '', c => dia(c).filter(([h]) => !ehMvp(h)).sort(porMapa)],
 		];
 	}
-	if (tab === 'active') faixaFila(list);   // #834: fila do grupo
+	if (tab === 'active') {
+		faixaFila(list);   // #834: fila do grupo
+		const total = {};
+		for (const [sec, , , pega] of secoes) total[sec] = grupo.chars.reduce((t, c) => t + (c.erro ? 0 : pega(c).length), 0);
+		if (Object.values(total).some(Boolean)) filtroAtivas(list, k => total[k] || 0);   // #841
+		secoes = secoes.filter(([sec]) => passaFiltro(sec));
+	}
 	else {   // marcar para aceitar
 		const bulk = el('div', 'cw-fila');
 		bulk.append(el('span', 'cw-fila-t', `${escolhaGrupo.size} caçada(s) selecionada(s) no grupo · marque com + e aceite`));
@@ -2851,7 +2900,8 @@ function drawGrupoAba(list) {
 			if (!fechado) for (const [h, i] of lista) list.append(cartaoGrupo(c, h, tab, i));
 		}
 	}
-	if (!algum) list.append(el('div', 'cw-empty', tab === 'active' ? 'Ninguém do grupo tem caçada ativa.' : 'Nada para mostrar aqui.'));
+	if (!algum) list.append(el('div', 'cw-empty', tab === 'active' && ativasPrefs.filtro !== 'all' ? 'Nenhuma caçada do grupo neste filtro.'
+		: tab === 'active' ? 'Ninguém do grupo tem caçada ativa.' : 'Nada para mostrar aqui.'));
 }
 
 function drawGrupoDetail() {

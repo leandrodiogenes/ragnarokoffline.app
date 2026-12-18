@@ -1609,6 +1609,11 @@ bool can_damage(map_session_data* sd, mob_data* md) {
 bool same_party(map_session_data* a, map_session_data* b) {
 	return a->status.party_id != 0 && a->status.party_id == b->status.party_id;
 }
+/// #839: aliado na luta = mesma party ou mesmo grupo de personagens (o membro pode estar fora da party do grupo por um
+/// instante, ou ela nem existir). Só para dividir monstros; o loot continua pela regra da party.
+bool aliado(map_session_data* a, map_session_data* b) {
+	return same_party(a, b) || midgard::grupo_mesmo(*a, *b);
+}
 
 /// Outro jogador (fora do seu grupo) ja esta nesse monstro?
 bool taken_by_other(map_session_data* sd, mob_data* md) {
@@ -1616,7 +1621,7 @@ bool taken_by_other(map_session_data* sd, mob_data* md) {
 		return false;  // esta te batendo (ou no seu mercenario): e seu, nao importa quem bateu antes
 	if (md->target_id != 0 && md->target_id != sd->id) {
 		map_session_data* o = map_id2sd(md->target_id);
-		if (o != nullptr && !same_party(sd, o))
+		if (o != nullptr && !aliado(sd, o))
 			return true;
 	}
 	for (const s_dmglog& d : md->dmglog) {
@@ -1624,17 +1629,28 @@ bool taken_by_other(map_session_data* sd, mob_data* md) {
 			continue;
 		// So conta quem ainda esta neste mapa: quem saiu do jogo nao segura o monstro.
 		map_session_data* o = map_charid2sd(d.id);
-		if (o != nullptr && o->m == sd->m && !same_party(sd, o))
+		if (o != nullptr && o->m == sd->m && !aliado(sd, o))
 			return true;
 	}
 	return false;
 }
 
 /// Outro personagem com o bot ligado ja escolheu esse monstro?
-bool taken_by_bot(map_session_data* sd, int32 gid) {
-	for (const auto& kv : g_bots)
-		if (kv.first != sd->status.char_id && kv.second.mode == Mode::Hunt && kv.second.target == gid)
-			return true;
+/// #839: chefe, MVP e chefe de caçada são de todos do grupo (ou da party): os personagens batem juntos. Antes o MVP invocado
+/// para a caçada de um membro nascia do lado dele, o bot dele o pegava primeiro e o seu bot o largava como "de outro
+/// personagem com o bot".
+bool taken_by_bot(map_session_data* sd, mob_data* md) {
+	const bool chefe = is_boss(md) || std::strstr(md->npc_event, "::OnChampDead") != nullptr;
+	for (const auto& kv : g_bots) {
+		if (kv.first == sd->status.char_id || kv.second.mode != Mode::Hunt || kv.second.target != md->id)
+			continue;
+		if (chefe) {
+			map_session_data* o = map_charid2sd(kv.first);
+			if (o != nullptr && aliado(sd, o))
+				continue;
+		}
+		return true;
+	}
 	return false;
 }
 
@@ -1642,7 +1658,7 @@ bool taken_by_bot(map_session_data* sd, int32 gid) {
 const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
 	if (taken_by_other(sd, md))
 		return "de outro jogador";
-	if (taken_by_bot(sd, md->id))
+	if (taken_by_bot(sd, md))
 		return "de outro personagem com o bot";
 	if (!b.sem_dano && b.atk_mode != 2 && !can_damage(sd, md) && !(b.mun_on && b.ammo_manual == 0 && best_ammo(sd, b, md) >= 0))
 		return "imune ao seu ataque";
@@ -8043,6 +8059,25 @@ bool autocaca_grupo_assumir(map_session_data* sd, bool seguir) {
 void autocaca_papel(map_session_data* sd, const char* papel) {
 	if (sd != nullptr && papel != nullptr)
 		autocaca::papel_usar(sd, papel);
+}
+
+/// #842: a fila do grupo é feita pelo bot de quem você controla. Na troca, ela sai de quem você deixa (true = ele a fazia,
+/// parado na parada ou a caminho dela) e passa para quem você assume (`autocaca_gfila_continuar`). Antes ficava presa a
+/// quem a iniciou: o bot dele voltava como membro comum e a parada terminava sem ir para a próxima.
+bool autocaca_gfila_largar(map_session_data* sd) {
+	if (sd == nullptr)
+		return false;
+	bool fazia = autocaca::g_gstop.erase(sd->status.char_id) > 0;
+	auto pend = autocaca::g_pending.find(sd->status.char_id);
+	if (pend != autocaca::g_pending.end() && pend->second.slot == autocaca::GRUPO_SLOT) {
+		autocaca::g_pending.erase(pend);
+		fazia = true;
+	}
+	return fazia;
+}
+
+bool autocaca_gfila_continuar(map_session_data* sd) {
+	return sd != nullptr && autocaca::gfila_next(sd, "troca de personagem");
 }
 
 void autocaca_grupo_parar(map_session_data* sd) {

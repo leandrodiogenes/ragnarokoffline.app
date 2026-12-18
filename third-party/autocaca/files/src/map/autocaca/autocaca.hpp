@@ -39,6 +39,9 @@ void autocaca_papel(map_session_data* sd, const char* papel);
 bool autocaca_grupo_assumir(map_session_data* sd, bool seguir);
 /// Para a caca do membro (sem mensagem).
 void autocaca_grupo_parar(map_session_data* sd);
+/// #842: a fila do grupo passa de quem você deixa para quem você assume na troca.
+bool autocaca_gfila_largar(map_session_data* sd);
+bool autocaca_gfila_continuar(map_session_data* sd);
 /// Texto curto do que o bot esta fazendo ("atacando", "seguindo o lider"...); "" parado.
 const char* autocaca_estado(int32 char_id);
 

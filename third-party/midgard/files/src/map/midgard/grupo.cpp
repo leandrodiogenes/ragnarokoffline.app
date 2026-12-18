@@ -328,6 +328,7 @@ TIMER_FUNC(grupo_troca_timer) {
 	// como o seu bot e ainda no perfil de membro (o client pergunta se troca para o seu perfil); sem bot, ele fica parado.
 	// #835: em Seguir com um seguido escolhido, o bot dele continua atrás do seguido com você no controle
 	const bool continua = autocaca_grupo_assumir(nxt, modo_de(*nxt) == MODO_SEGUIR && segue_cid(*nxt) != 0);
+	const bool fila_grupo = autocaca_gfila_largar(cur);   // #842: a fila do grupo vai junto com o controle
 	autocaca_grupo_parar(cur);
 	unit_stop_walking(cur, USW_FIXPOS);
 	unit_stop_attack(cur);
@@ -378,6 +379,8 @@ TIMER_FUNC(grupo_troca_timer) {
 		nxt->status.name, nxt->status.char_id);
 	if (pc_setpos(nxt, nxt->mapindex, nxt->x, nxt->y, CLR_OUTSIGHT) != SETPOS_OK)
 		ShowWarning("Midgard grupo: pc_setpos falhou depois da troca para %s.\n", nxt->status.name);
+	if (fila_grupo)
+		autocaca_gfila_continuar(nxt);   // #842: o bot de quem você assume continua a fila do grupo (mesma parada, ou a próxima)
 	return 0;
 }
 

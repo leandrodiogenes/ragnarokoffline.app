@@ -359,6 +359,10 @@
 #CacadasWindow .cw-fila-ent input { accent-color: var(--ui-ac); }
 #CacadasWindow .cw-fila-modo { height: 26px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: 5px; }
 #CacadasWindow .cw-fila-go { margin-left: auto; }
+
+/* ---- Filtro da aba Ativas (#841): Todas · MVP · Semanais · Diárias ---- */
+#CacadasWindow .cw-filtro { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: calc(var(--ui-fs) - 1px); }
+#CacadasWindow .cw-filtro-t { color: var(--ui-tx-2); }
 #CacadasWindow .cw-q {
 	flex: none; padding: 3px 7px; border-radius: 9px; font-size: calc(var(--ui-fs) - 1px); cursor: pointer; white-space: nowrap;
 	background: var(--ui-tile); border: 1px solid var(--ui-line); opacity: .55;
