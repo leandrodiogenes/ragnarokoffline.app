@@ -481,3 +481,24 @@
 #CacadasWindow .gp-subtabs { position: sticky; top: 0; z-index: 4; display: flex; margin-bottom: 6px; background: var(--ui-bg); }
 #CacadasWindow .gp-subtabs button { flex: 1; }
 #CacadasWindow .gp-sec { margin: 6px 2px 4px; }
+
+/* ---- Aba Fragmentos em cartões (épico 57, #859): CartaTile + coleção da conta ---- */
+#CacadasWindow .cw-fr-top { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px; background: var(--ui-bg); }
+#CacadasWindow .cw-fr-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#CacadasWindow .cw-fr-filters .ui-search { flex: 1 1 200px; min-width: 160px; }
+#CacadasWindow .cw-fr-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: stretch; }
+#CacadasWindow .cw-fr-sum .ui-stat b.gold { color: var(--ui-gold); }
+#CacadasWindow .cw-fr-sum .ui-stat b.ok { color: var(--ui-ok); }
+#CacadasWindow .cw-fr-go { display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 4px; }
+#CacadasWindow .cw-fr-go small { color: var(--ui-tx-3); text-align: center; }
+#CacadasWindow .cw-fr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; padding: 2px 2px 8px; }
+#CacadasWindow .cw-fr-empty { grid-column: 1 / -1; }
+#CacadasWindow .cw-fr-own { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: 6px; }
+#CacadasWindow .cw-fr-own .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+#CacadasWindow .cw-fr-own .lab { color: var(--ui-tx-2); }
+#CacadasWindow .cw-fr-own .val { font-weight: 700; font-variant-numeric: tabular-nums; }
+#CacadasWindow .cw-fr-own .val.gold { color: var(--ui-gold); }
+#CacadasWindow .cw-fr-own .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#CacadasWindow .cw-fr-own .ui-num { height: 26px; }
+#CacadasWindow .cw-fr-own .ui-num output { display: grid; place-items: center; width: 30px; font-variant-numeric: tabular-nums; }
+#CacadasWindow .cw-fr-own small { color: var(--ui-tx-3); }

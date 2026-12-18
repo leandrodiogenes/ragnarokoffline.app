@@ -58,6 +58,13 @@
 // ---- Fragmentos de MVP (por CONTA) ----------------------------------------------
 //   #ccf_<mob>    fragmentos daquele MVP; #ccf_list$ = "|mob|mob|"
 //   N fragmentos (frag_need) trocam pelo card do MVP (o card que ele dropa).
+// ---- Pedras da Alma (por CONTA, épico 57) ----------------------------------------
+//   Caçada de MVP termina nos abates; a entrega dá n pedras (o n do campo 8). Invocar gasta 1 pedra por
+//   MVP; matar o invocado dá 1 fragmento. Sem chefe no fim, o "Entregar ao completar" do bot vale para elas.
+//   #ccs_<mob>    pedras daquele MVP; #ccs_list$ = "|mob|mob|"
+//   #ccs_out$     invocados ainda em campo: "|gid:mob|gid:mob|" (o que some sem morrer devolve a pedra)
+//   $@ccs_own_<gid>  conta de quem invocou (temporária: some com o servidor, e o MVP também)
+//   cc_arb$       de onde o personagem foi para a Arena ("mapa x y"), para o Voltar
 //
 // ---- Catálogo (Painel Admin) — variáveis GLOBAIS permanentes ----------------
 //   $cc_cat$[i]   registro da caçada (mesmo formato acima); "" = apagada
@@ -183,6 +190,13 @@ OnInit:
 	}
 	freeloop(0);
 	debugmes "[cacadas] pool: " + .pool + " mapas, quadro " + .board + ", ativas " + .max_act + ", quest_exp_rate " + .qrate;
+	// Épico 57 (#857): Arena de MVPs. MVP não foge, morrer lá não tira EXP, sem memo e sem Galho Seco.
+	if (getmapusers(.arena$) >= 0) {
+		setmapflag .arena$, MF_MONSTER_NOTELEPORT;
+		setmapflag .arena$, MF_NOEXPPENALTY;
+		setmapflag .arena$, MF_NOMEMO;
+		setmapflag .arena$, MF_NOBRANCH;
+	}
 
 	// (por último: se alguma constante não existir neste rAthena, só isto falha)
 	// Buffs que o painel oferece: SC, rótulo ({v} = valor), duração (s) e valor
@@ -271,6 +285,8 @@ S_LoadRules:
 	.party_kills = cap_value(callsub(S_Cfg, "party_kills", 1), 0, 1); // abates do grupo (e companheiros) contam
 	.wk_rr      = cap_value(callsub(S_Cfg, "wk_rr", 2), 0, 50);     // trocas das semanais, por semana
 	.mvp_hp     = cap_value(callsub(S_Cfg, "mvp_hp", 100), 100, 100000); // HP do MVP invocado pela caçada, % do normal
+	.arena_max  = cap_value(callsub(S_Cfg, "arena_max", 10), 1, 30);     // épico 57: MVPs invocados vivos por conta
+	.arena$     = "cell_game";                                            // Arena de MVPs: quadrado 130,124..169,163
 	// Variedade (#193/#194): mapas mínimos no sorteio (0 = 2× o quadro) e histórico
 	// por personagem dos mapas/MVPs sorteados; repetido recente pesa hist_w%.
 	.min_maps   = cap_value(callsub(S_Cfg, "min_maps", 0), 0, 200);
@@ -526,7 +542,7 @@ OnRequest:
 				cc_as[.@s] = 0; cc_abm[.@s] = 0;
 				cc_done++;
 				for (.@k = 0; .@k < 50; .@k++) if (cc_cd$[.@k] == "") { cc_cd$[.@k] = .@claimed$; break; }
-				callsub S_GiveFrags, .@claimed$;
+				callsub S_GiveStones, .@claimed$;   // épico 57: MVP dá Pedra da Alma (antes: fragmento)
 				.@out$ = callsub(S_Status);
 			}
 		}
@@ -619,7 +635,8 @@ OnRequest:
 		} else if (.@op$ == "wsummon") {
 			deletearray .@f$;
 			explode(.@f$, .@rec$, "/");
-			if (cc_ws[.@i] == 1 && !callsub(S_IsDone, .@rec$, cc_wp$[.@i])) .@out$ = "err|Complete os abates primeiro.";
+			if (!callsub(S_HasBoss, .@rec$)) .@out$ = "err|Caçada de MVP não invoca mais: entregue e use a Pedra da Alma.";
+			else if (cc_ws[.@i] == 1 && !callsub(S_IsDone, .@rec$, cc_wp$[.@i])) .@out$ = "err|Complete os abates primeiro.";
 			else if (cc_ws[.@i] != 1 && cc_ws[.@i] != 2) .@out$ = "err|Não há chefe para invocar nesta semanal.";
 			else {
 				// #844: invoca no mapa onde você está (fora de cidade/PvP/GvG), não só no da caçada
@@ -635,6 +652,8 @@ OnRequest:
 				}
 			}
 		} else if (.@op$ == "wclaim") {
+			// épico 57: semanal de MVP feita antes da mudança (abates completos, esperando o chefe) entrega direto
+			if (cc_ws[.@i] >= 1 && cc_ws[.@i] <= 2 && !callsub(S_HasBoss, .@rec$) && callsub(S_IsDone, .@rec$, cc_wp$[.@i])) cc_ws[.@i] = 3;
 			if (cc_ws[.@i] != 3) .@out$ = "err|Essa semanal ainda não terminou.";
 			else {
 				.@why$ = callsub(S_ReqFail, .@rec$);
@@ -645,7 +664,7 @@ OnRequest:
 					cc_done++;
 					deletearray .@f$;
 					explode(.@f$, .@rec$, "/");
-					callsub S_GiveFrags, .@rec$;
+					callsub S_GiveStones, .@rec$;   // épico 57
 				}
 			}
 		}
@@ -657,6 +676,7 @@ OnRequest:
 		deletearray .@f$;
 		explode(.@f$, .@rec$, "/");
 		if (.@rec$ == "" || .@f$[8] == "") .@out$ = "err|Essa caçada não tem chefe.";
+		else if (!callsub(S_HasBoss, .@rec$)) .@out$ = "err|Caçada de MVP não invoca mais: entregue e use a Pedra da Alma.";
 		else if (!callsub(S_IsDone, .@rec$, cc_pg$[.@s])) .@out$ = "err|Complete os abates primeiro.";
 		else if (cc_as[.@s] == 3) .@out$ = "err|O chefe já foi derrotado: entregue a caçada.";
 		else {
@@ -823,6 +843,41 @@ OnRequest:
 			if (.@para) attachrid(.@me);   // #830: quem vai é você (o grupo vai junto)
 			callsub S_Reply, .@req, "ok|warp|" + .@f$[1];
 			warp .@f$[1], 0, 0;
+			end;
+		}
+	} else if (.@op$ == "stones") {
+		// Épico 57: pedras, fragmentos e invocados da CONTA (aba Fragmentos e widget da Arena)
+		.@out$ = callsub(S_StoneStatus);
+	} else if (.@op$ == "summon") {
+		// summon <mob>:<qtd>,<mob>:<qtd>... -> gasta as pedras e invoca em volta de quem você controla
+		.@out$ = callsub(S_Summon, .@atcmd_parameters$[2]);
+	} else if (.@op$ == "arenaclear") {
+		// Some com os MVPs invocados ainda vivos (sem loot) e devolve as pedras
+		.@n = callsub(S_ArenaClear);
+		.@out$ = callsub(S_StoneStatus) + "|" + .@n;
+	} else if (.@op$ == "arena") {
+		// arena -> vai para a Arena de MVPs (centro do quadrado); arena back -> volta para onde estava
+		.@back = (.@atcmd_parameters$[2] == "back");
+		if (.@para) attachrid(.@me);   // quem vai é você (o grupo vai junto)
+		.@para = 0;
+		if (getmapusers(.arena$) < 0) .@out$ = "err|A Arena de MVPs (" + .arena$ + ") não está instalada neste servidor.";
+		else if (Hp < 1) .@out$ = "err|Você está caído.";
+		else if (!.@back && strcharinfo(3) == .arena$) .@out$ = "err|Você já está na Arena de MVPs.";
+		else if (.@back && cc_arb$ == "") .@out$ = "err|Não sei de onde você veio: use um teleporte.";
+		else if (!.@back && getmapflag(strcharinfo(3), MF_NOWARP)) .@out$ = "err|Não é possível se teleportar deste mapa.";
+		else {
+			if (.@back) {
+				deletearray .@w$;
+				explode(.@w$, cc_arb$, " ");
+				.@m$ = .@w$[0]; .@x = atoi(.@w$[1]); .@y = atoi(.@w$[2]);
+				cc_arb$ = "";
+			} else {
+				getmapxy(.@cm$, .@cx, .@cy);
+				cc_arb$ = .@cm$ + " " + .@cx + " " + .@cy;
+				.@m$ = .arena$; .@x = 149; .@y = 143;
+			}
+			callsub S_Reply, .@req, "ok|warp|" + .@m$;
+			warp .@m$, .@x, .@y;
 			end;
 		}
 	} else if (substr(.@op$, 0, 3) == "adm_") {
@@ -1067,7 +1122,7 @@ S_Admin:
 	if (.@op$ == "adm_kv_set") {
 		// adm_kv_set <chave> <valor>  (só as chaves conhecidas)
 		.@k$ = .@p$[0];
-		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|party_kills|wk_rr|mvp_hp|d_box_min|d_box_max|wk_box_min|wk_box_max|min_maps|hist_maps|hist_mvps|hist_w|wk_mvpx1|wk_mvpx2|wk_mvpx3|wk_mvpx4|wk_mvpx5|wk_mvpx_hp|wk_mvpx_box|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
+		if (!compare("|lvup|wk_n|wk_cnt|wk_mult|wk_itn|wk_hp|wk_cat|frag_need|wk_mvp_n|wk_mvp_pct|d_mvp_n|d_mvp_pct|reset_hour|itn_min|party_kills|wk_rr|mvp_hp|d_box_min|d_box_max|wk_box_min|wk_box_max|min_maps|hist_maps|hist_mvps|hist_w|wk_mvpx1|wk_mvpx2|wk_mvpx3|wk_mvpx4|wk_mvpx5|wk_mvpx_hp|wk_mvpx_box|arena_max|", "|" + .@k$ + "|")) return "err|Chave desconhecida.";
 		setd "$cc_k_" + .@k$ + "$", "" + atoi(.@p$[1]);
 		callsub S_LoadRules;
 		return "ok|";
@@ -2007,12 +2062,16 @@ S_EnsureWeek:
 
 // "ok|semana|seg_restantes|qtd|frag_por_card|rec#estado#prog~...|mob:frag,..."
 S_WeekStatus:
+	// épico 57: semanal de MVP com os abates completos fica pronta (não há mais chefe para invocar)
+	for (.@i = 0; .@i < 10; .@i++)
+		if (cc_ws[.@i] >= 1 && cc_ws[.@i] <= 2 && cc_wr$[.@i] != "" && !callsub(S_HasBoss, cc_wr$[.@i]) && callsub(S_IsDone, cc_wr$[.@i], cc_wp$[.@i])) cc_ws[.@i] = 3;
 	.@e$ = "";
 	// 10 posições: 0..4 comuns, 5..9 de MVP ("-" = vazia)
 	for (.@i = 0; .@i < 10; .@i++)
 		.@e$ += (.@i ? "~" : "") + (cc_wr$[.@i] == "" ? "-" : callsub(S_LvTag, cc_wr$[.@i]) + "#" + cc_ws[.@i] + "#" + cc_wp$[.@i] + "#" + cc_wbm[.@i]);
 	return "ok|" + cc_wk + "|" + callsub(S_WeekLeft) + "|" + .wk_n + "|" + .frag_need + "|" + .@e$ + "|" + callsub(S_FragList)
-		+ "|" + max(0, .wk_rr - cc_wrru) + "|" + .wk_rr;  // trocas semanais: restantes | por semana
+		+ "|" + max(0, .wk_rr - cc_wrru) + "|" + .wk_rr  // trocas semanais: restantes | por semana
+		+ "|" + callsub(S_StoneList);                   // épico 57: pedras da conta "mob:qtd,..."
 
 // Monstro do chefe: MVP escolhido ("m<id>:<n>") ou o campeão do monstro mais forte.
 S_ChampMob:
@@ -2080,6 +2139,7 @@ S_GiveFrags:
 		explode(.@mx$, .@bp$[.@b], ":");
 		.@mob = atoi(.@mx$[0]);
 		if (.@mob < 1) continue;
+		if (callsub(S_MobCard, .@mob) < 1) continue;   // #853: MVP sem carta não dá fragmento (não troca por nada)
 		.@n = max(1, atoi(.@mx$[1]));
 		setd "#ccf_" + .@mob, getd("#ccf_" + .@mob) + .@n;
 		if (!compare(#ccf_list$, "|" + .@mob + "|")) #ccf_list$ = (#ccf_list$ == "" ? "|" : #ccf_list$) + .@mob + "|";
@@ -2088,10 +2148,11 @@ S_GiveFrags:
 	return;
 
 // 1 se o registro tem chefe final (campo 8).
+// Épico 57: caçada de MVP ("m...") não tem mais chefe no fim (dá Pedra da Alma); só o campeão continua.
 S_HasBoss:
 	deletearray .@f$;
 	explode(.@f$, getarg(0), "/");
-	return .@f$[8] != "";
+	return .@f$[8] != "" && charat(.@f$[8], 0) != "m";
 
 // Invoca o chefe do registro em volta do personagem: o campeão, ou os MVPs da
 // lista que ainda não morreram (getarg(1) = máscara de derrotados). Com 2+ MVPs
@@ -2152,8 +2213,215 @@ S_OndeInvocar:
 		|| getmapflag(.@m$, MF_GVG_CASTLE) || getmapflag(.@m$, MF_GVG_TE_CASTLE) || getmapflag(.@m$, MF_BATTLEGROUND)) return "";
 	return .@m$;
 
+// =============================================================================
+// Épico 57: Pedras da Alma e invocação com pedra (#854, #855)
+// =============================================================================
+// Dá as pedras dos MVPs do registro (campo 8 "m<mob>:<n>[+<mob>:<n>...]") para a CONTA. Só MVP com carta.
+S_GiveStones:
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	if (charat(.@f$[8], 0) != "m") return;
+	deletearray .@bp$;
+	explode(.@bp$, delchar(.@f$[8], 0), "+");
+	for (.@b = 0; .@b < getarraysize(.@bp$); .@b++) {
+		deletearray .@mx$;
+		explode(.@mx$, .@bp$[.@b], ":");
+		.@mob = atoi(.@mx$[0]);
+		if (.@mob < 1 || callsub(S_MobCard, .@mob) < 1) continue;
+		.@n = max(1, atoi(.@mx$[1]));
+		setd "#ccs_" + .@mob, getd("#ccs_" + .@mob) + .@n;
+		if (!compare(#ccs_list$, "|" + .@mob + "|")) #ccs_list$ = (#ccs_list$ == "" ? "|" : #ccs_list$) + .@mob + "|";
+		dispbottom "Pedra da Alma de " + getmonsterinfo(.@mob, MOB_NAME) + ": +" + .@n + " (" + getd("#ccs_" + .@mob) + "). Invoque pela aba Fragmentos ou na Arena de MVPs.";
+	}
+	callsub S_Ev, "arena";
+	return;
+
+// Pedras da CONTA: "mob:qtd,..." (só quem tem)
+S_StoneList:
+	deletearray .@l$;
+	explode(.@l$, #ccs_list$, "|");
+	.@o$ = "";
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		if (.@l$[.@i] == "") continue;
+		.@n = getd("#ccs_" + .@l$[.@i]);
+		if (.@n <= 0) continue;
+		.@o$ += (.@o$ == "" ? "" : ",") + .@l$[.@i] + ":" + .@n;
+	}
+	return .@o$;
+
+// Confere os invocados em campo: o que sumiu sem morrer (reinício do servidor, limpeza de GM) devolve a pedra.
+// Vivo = o GID existe E foi invocado nesta execução do servidor ($@ccs_own_<gid>); GID reaproveitado depois de
+// reiniciar não engana. Chamado só nos pedidos da janela/widget, nunca num timer.
+S_StonePrune:
+	if (#ccs_out$ == "") return 0;
+	deletearray .@l$;
+	explode(.@l$, #ccs_out$, "|");
+	.@nova$ = "|";
+	.@back = 0;
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		if (.@l$[.@i] == "") continue;
+		deletearray .@kv$;
+		explode(.@kv$, .@l$[.@i], ":");
+		.@gid = atoi(.@kv$[0]);
+		.@mob = atoi(.@kv$[1]);
+		if (.@gid > 0 && unitexists(.@gid) && getd("$@ccs_own_" + .@gid) > 0) { .@nova$ += .@l$[.@i] + "|"; continue; }
+		if (.@mob > 0) {
+			setd "#ccs_" + .@mob, getd("#ccs_" + .@mob) + 1;
+			if (!compare(#ccs_list$, "|" + .@mob + "|")) #ccs_list$ = (#ccs_list$ == "" ? "|" : #ccs_list$) + .@mob + "|";
+			.@back++;
+		}
+	}
+	#ccs_out$ = (.@nova$ == "|" ? "" : .@nova$);
+	if (.@back) dispbottom "Caçadas: " + .@back + " MVP(s) invocado(s) sumiram sem morrer; a(s) pedra(s) voltou(aram).";
+	return .@back;
+
+// "ok|frag_need|arena_max|arena|na_arena|mob:pedras:fragmentos,...|gid:mob:hp%,..."
+S_StoneStatus:
+	callsub S_StonePrune;
+	deletearray .@l$;
+	explode(.@l$, #ccs_list$ + #ccf_list$, "|");
+	.@seen$ = "|";
+	.@o$ = "";
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		if (.@l$[.@i] == "" || compare(.@seen$, "|" + .@l$[.@i] + "|")) continue;
+		.@seen$ += .@l$[.@i] + "|";
+		.@p = getd("#ccs_" + .@l$[.@i]);
+		.@f = getd("#ccf_" + .@l$[.@i]);
+		if (.@p <= 0 && .@f <= 0) continue;
+		.@o$ += (.@o$ == "" ? "" : ",") + .@l$[.@i] + ":" + max(0, .@p) + ":" + max(0, .@f);
+	}
+	.@v$ = "";
+	deletearray .@l$;
+	explode(.@l$, #ccs_out$, "|");
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		if (.@l$[.@i] == "") continue;
+		deletearray .@kv$;
+		explode(.@kv$, .@l$[.@i], ":");
+		.@gid = atoi(.@kv$[0]);
+		deletearray .@ud;
+		getunitdata .@gid, .@ud;
+		.@pct = (.@ud[UMOB_MAXHP] > 0) ? .@ud[UMOB_HP] / max(1, .@ud[UMOB_MAXHP] / 100) : 100;
+		.@v$ += (.@v$ == "" ? "" : ",") + .@gid + ":" + atoi(.@kv$[1]) + ":" + min(100, .@pct);
+	}
+	getmapxy(.@m$, .@x, .@y);
+	return "ok|" + .frag_need + "|" + .arena_max + "|" + .arena$ + "|" + (.@m$ == .arena$) + "|" + .@o$ + "|" + .@v$;
+
+// Invoca os MVPs pedidos ("mob:qtd,...") gastando as pedras. Na Arena, espalha pelo quadrado longe de você e uns
+// dos outros; fora dela, em volta de quem você controla (as mesmas regras do S_OndeInvocar: nada de cidade/PvP/GvG).
+S_Summon:
+	callsub S_StonePrune;
+	deletearray .@l$;
+	explode(.@l$, getarg(0), ",");
+	.@tot = 0;
+	.@n = 0;
+	for (.@i = 0; .@i < getarraysize(.@l$) && .@n < 30; .@i++) {
+		deletearray .@kv$;
+		explode(.@kv$, .@l$[.@i], ":");
+		.@mob = atoi(.@kv$[0]);
+		.@q = max(1, atoi(.@kv$[1]));
+		if (.@mob < 1) continue;
+		for (.@k = 0; .@k < .@n; .@k++) if (.@sm[.@k] == .@mob) break;
+		if (.@k < .@n) { .@sq[.@k] += .@q; .@tot += .@q; continue; }
+		.@sm[.@n] = .@mob;
+		.@sq[.@n] = .@q;
+		.@n++;
+		.@tot += .@q;
+	}
+	if (.@tot < 1) return "err|Escolha pelo menos um MVP.";
+	for (.@k = 0; .@k < .@n; .@k++)
+		if (getd("#ccs_" + .@sm[.@k]) < .@sq[.@k]) return "err|Faltam pedras de " + getmonsterinfo(.@sm[.@k], MOB_NAME) + " (" + getd("#ccs_" + .@sm[.@k]) + ").";
+	deletearray .@lv$;
+	explode(.@lv$, #ccs_out$, "|");
+	.@vivos = 0;
+	for (.@i = 0; .@i < getarraysize(.@lv$); .@i++) if (.@lv$[.@i] != "") .@vivos++;
+	if (.@vivos + .@tot > .arena_max) return "err|Limite de " + .arena_max + " MVPs invocados vivos: há " + .@vivos + " em campo.";
+	.@onde$ = callsub(S_OndeInvocar);
+	if (.@onde$ == "") return "err|Não dá para invocar em cidade, PvP ou GvG. Vá para a Arena de MVPs ou um mapa de caça.";
+	// posição de quem você controla (#840)
+	getmapxy(.@m$, .@px, .@py);
+	.@dono$ = grupodono();
+	if (.@dono$ != "") {
+		if (getmapxy(.@dm$, .@dx, .@dy, BL_PC, .@dono$) == 0) { .@m$ = .@dm$; .@px = .@dx; .@py = .@dy; }
+	}
+	.@arena = (.@m$ == .arena$);
+	.@aid = getcharid(3);
+	.@cnt = 0;
+	.@ps = 0;   // pontos já usados nesta leva
+	for (.@k = 0; .@k < .@n; .@k++) {
+		.@mob = .@sm[.@k];
+		for (.@q = 0; .@q < .@sq[.@k]; .@q++) {
+			// ponto: até 60 tentativas, afrouxando a distância
+			.@sx = .@px; .@sy = .@py;
+			for (.@t = 0; .@t < 60; .@t++) {
+				.@dme = .@arena ? max(2, 6 - .@t / 12) : 2;
+				.@dot = .@arena ? max(1, 5 - .@t / 12) : 1;
+				if (.@arena) { .@x = rand(130, 169); .@y = rand(124, 163); }
+				else { .@x = .@px + rand(-5, 5); .@y = .@py + rand(-5, 5); }
+				if (!checkcell(.@m$, .@x, .@y, cell_chkpass)) continue;
+				if (distance(.@x, .@y, .@px, .@py) < .@dme) continue;
+				for (.@u = 0; .@u < .@ps; .@u++) if (distance(.@x, .@y, .@ux[.@u], .@uy[.@u]) < .@dot) break;
+				if (.@u < .@ps) continue;
+				.@sx = .@x; .@sy = .@y;
+				break;
+			}
+			.@ux[.@ps] = .@sx; .@uy[.@ps] = .@sy; .@ps++;
+			monster .@m$, .@sx, .@sy, getmonsterinfo(.@mob, MOB_NAME), .@mob, 1, strnpcinfo(3) + "::OnStoneDead";
+			.@gid = $@mobid[0];
+			if (.@gid < 1) continue;
+			.@hp = getmonsterinfo(.@mob, MOB_MAXHP);
+			if (.mvp_hp != 100) {
+				if (.@hp > 2000000) .@hp = (.@hp / 100 > 2000000000 / .mvp_hp) ? 2000000000 : .@hp / 100 * .mvp_hp;
+				else .@hp = .@hp * .mvp_hp / 100;
+				setunitdata .@gid, UMOB_MAXHP, .@hp;
+				setunitdata .@gid, UMOB_HP, .@hp;
+			}
+			setd "$@ccs_own_" + .@gid, .@aid;
+			setd "#ccs_" + .@mob, getd("#ccs_" + .@mob) - 1;
+			#ccs_out$ = (#ccs_out$ == "" ? "|" : #ccs_out$) + .@gid + ":" + .@mob + "|";
+			.@cnt++;
+		}
+	}
+	if (.@cnt < 1) return "err|Não consegui invocar (monstro desconhecido?).";
+	dispbottom "Caçadas: " + (.@cnt > 1 ? .@cnt + " MVPs apareceram" : getmonsterinfo(.@sm[0], MOB_NAME) + " apareceu") + (.@arena ? " na Arena!" : "!");
+	return callsub(S_StoneStatus);
+
+// Some com os invocados vivos da conta, sem loot nem fragmento, e devolve as pedras. Devolve quantos.
+S_ArenaClear:
+	deletearray .@l$;
+	explode(.@l$, #ccs_out$, "|");
+	.@n = 0;
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		if (.@l$[.@i] == "") continue;
+		deletearray .@kv$;
+		explode(.@kv$, .@l$[.@i], ":");
+		.@gid = atoi(.@kv$[0]);
+		.@mob = atoi(.@kv$[1]);
+		if (.@gid > 0 && unitexists(.@gid) && getd("$@ccs_own_" + .@gid) > 0) {
+			getmapxy(.@m$, .@x, .@y, BL_MOB, .@gid);
+			.@f1 = getmapflag(.@m$, MF_NOMOBLOOT);
+			.@f2 = getmapflag(.@m$, MF_NOMVPLOOT);
+			if (!.@f1) setmapflag .@m$, MF_NOMOBLOOT;
+			if (!.@f2) setmapflag .@m$, MF_NOMVPLOOT;
+			setd "$@ccs_rm_" + .@gid, 1;   // OnStoneDead: não dá fragmento
+			unitkill .@gid;
+			if (!.@f1) removemapflag .@m$, MF_NOMOBLOOT;
+			if (!.@f2) removemapflag .@m$, MF_NOMVPLOOT;
+			setd "$@ccs_rm_" + .@gid, 0;
+		}
+		setd "$@ccs_own_" + .@gid, 0;
+		if (.@mob > 0) {
+			setd "#ccs_" + .@mob, getd("#ccs_" + .@mob) + 1;
+			if (!compare(#ccs_list$, "|" + .@mob + "|")) #ccs_list$ = (#ccs_list$ == "" ? "|" : #ccs_list$) + .@mob + "|";
+			.@n++;
+		}
+	}
+	#ccs_out$ = "";
+	if (.@n) dispbottom "Caçadas: arena limpa, " + .@n + " pedra(s) devolvida(s).";
+	return .@n;
+
 // Lista de fragmentos da CONTA: "mob:qtd,..."
 S_FragList:
+	if (!@ccf_ok) { callsub S_FragClean; @ccf_ok = 1; }   // #853: uma vez por login, não a cada pedido
 	deletearray .@l$;
 	explode(.@l$, #ccf_list$, "|");
 	.@o$ = "";
@@ -2164,6 +2432,28 @@ S_FragList:
 		.@o$ += (.@o$ == "" ? "" : ",") + .@l$[.@i] + ":" + .@n;
 	}
 	return .@o$;
+
+// #853: apaga da CONTA os fragmentos de MVP sem carta (vieram de antes do filtro do sorteio, #149) e tira
+// da lista quem ficou com zero. Roda uma vez por login (S_FragList). Desfazer: ver a nota da tarefa #853.
+S_FragClean:
+	deletearray .@l$;
+	explode(.@l$, #ccf_list$, "|");
+	.@nova$ = "|";
+	.@tirou$ = "";
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		.@mob = atoi(.@l$[.@i]);
+		if (.@mob < 1) continue;
+		if (callsub(S_MobCard, .@mob) < 1) {
+			if (getd("#ccf_" + .@mob) > 0) .@tirou$ += (.@tirou$ == "" ? "" : ", ") + getmonsterinfo(.@mob, MOB_NAME) + " (" + .@mob + "): " + getd("#ccf_" + .@mob);
+			setd "#ccf_" + .@mob, 0;
+			continue;
+		}
+		.@nova$ += .@mob + "|";
+	}
+	if (.@nova$ == "|") .@nova$ = "";
+	if (.@nova$ != #ccf_list$) #ccf_list$ = .@nova$;
+	if (.@tirou$ != "") debugmes "cacadas: fragmentos de MVP sem carta apagados da conta " + getcharid(3) + ": " + .@tirou$;
+	return;
 
 // Card que o monstro dropa (o 1º item do tipo carta nos drops), ou 0.
 S_MobCard:
@@ -2598,7 +2888,7 @@ S_CountKill:
 		cc_pg$[.@s] = implode(.@pg$, ",");
 		callsub S_Ev, "prog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
 		if (callsub(S_IsDone, cc_ac$[.@s], cc_pg$[.@s])) {
-			if (.@f$[8] != "") dispbottom "Caçada: abates completos! Invoque o chefe pela janela de Caçadas (em qualquer mapa fora da cidade).";
+			if (callsub(S_HasBoss, cc_ac$[.@s])) dispbottom "Caçada: abates completos! Invoque o chefe pela janela de Caçadas (em qualquer mapa fora da cidade).";
 			else dispbottom "Caçada concluída! Abra a janela de Caçadas para entregar.";
 			callsub S_Ev, "ready " + .@s;
 		}
@@ -2627,7 +2917,7 @@ S_CountKill:
 		cc_wp$[.@s] = implode(.@pg$, ",");
 		callsub S_Ev, "wprog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
 		if (callsub(S_IsDone, cc_wr$[.@s], cc_wp$[.@s])) {
-			if (.@f$[8] == "") {
+			if (!callsub(S_HasBoss, cc_wr$[.@s])) {
 				cc_ws[.@s] = 3;
 				dispbottom "Caçada semanal concluída! Abra a janela de Caçadas para entregar.";
 			} else {
@@ -2637,6 +2927,28 @@ S_CountKill:
 		}
 	}
 	return;
+
+// Épico 57: um MVP invocado com Pedra da Alma morreu. O fragmento vai para a conta de quem invocou
+// (qualquer um pode ter dado o golpe final: você, o grupo ou um companheiro). Sem peso no OnNPCKillEvent.
+OnStoneDead:
+	.@gid = killedgid;
+	.@mob = killedrid;
+	.@aid = getd("$@ccs_own_" + .@gid);
+	setd "$@ccs_own_" + .@gid, 0;
+	if (getd("$@ccs_rm_" + .@gid)) end;          // Limpar arena: sem fragmento (a pedra já voltou)
+	if (.@aid < 1 || !attachrid(.@aid)) {
+		debugmes "cacadas: MVP invocado " + .@mob + " (gid " + .@gid + ") morreu sem o dono online; fragmento perdido.";
+		end;
+	}
+	#ccs_out$ = replacestr(#ccs_out$, "|" + .@gid + ":" + .@mob + "|", "|");
+	if (#ccs_out$ == "|") #ccs_out$ = "";
+	if (callsub(S_MobCard, .@mob) > 0) {
+		setd "#ccf_" + .@mob, getd("#ccf_" + .@mob) + 1;
+		if (!compare(#ccf_list$, "|" + .@mob + "|")) #ccf_list$ = (#ccf_list$ == "" ? "|" : #ccf_list$) + .@mob + "|";
+		dispbottom "Fragmento de " + getmonsterinfo(.@mob, MOB_NAME) + ": " + getd("#ccf_" + .@mob) + "/" + .frag_need + (getd("#ccf_" + .@mob) >= .frag_need ? " (pronto para trocar!)" : "") + ".";
+	}
+	callsub S_Ev, "arena dead " + .@gid + " " + .@mob + " " + getd("#ccf_" + .@mob);
+	end;
 
 // Um chefe invocado morreu. Quem matou pode ser um companheiro: procura entre os
 // jogadores do grupo no mesmo mapa quem invocou ESTE chefe (pelo GID).

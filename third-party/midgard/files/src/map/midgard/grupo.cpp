@@ -1474,6 +1474,9 @@ void grupo_map_loaded(map_session_data& sd) {
 #endif
 		})
 		clif_updatestatus(sd, t);
+	// #865: o tamanho da mochila só vai no pc_authok (fd 0 para quem entrou sem client); sem isto o client ficava com as vagas
+	// do personagem anterior (99/600 numa mochila de 100, e o servidor recusava item por falta de espaço).
+	clif_inventory_expansion_info(&sd);
 	// Ícones de buff: o efst_status_change_sub só manda os que aparecem para os outros (aura, esferas). Os comuns vão quando o
 	// buff começa, e o client do personagem anterior não os tinha (o buff continuava, só o ícone sumia).
 	int32 icones = 0;

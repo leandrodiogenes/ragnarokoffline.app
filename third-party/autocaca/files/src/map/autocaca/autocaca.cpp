@@ -3261,7 +3261,7 @@ bool mochila_step(map_session_data* sd, Bot& b, t_tick now) {
 
 /// Le a caçada ativa no espaço `slot` (variaveis do NPC cacadas_ctrl: cc_ac$[] = registro, cc_pg$[] = progresso).
 /// 0 = em andamento, 1 = completa (todos os objetivos), 2 = nao existe mais (entregue/abandonada),
-/// 3 = objetivos feitos mas falta o chefe final (invocado pela janela).
+/// 3 = objetivos feitos mas falta o chefe final (invocado pela janela; so o campeao, epico 57).
 int32 cacada_state(map_session_data* sd, int32 slot) {
 	const bool weekly = slot >= 50 && slot < 60;
 	const int32 index = weekly ? slot - 50 : slot;
@@ -3305,8 +3305,10 @@ int32 cacada_state(map_session_data* sd, int32 slot) {
 		}
 	}
 	auto done_at = [&](size_t i) { return i < pg.size() ? pg[i] : 0; };
-	const bool boss_left = weekly ? f.size() > 8 && !f[8].empty()
-		: f.size() > 8 && !f[8].empty() && pc_readregistry(sd, reference_uid(add_str("cc_as"), slot)) != 3;
+	// Epico 57 (#856): cacada de MVP ("m<mob>:<n>") termina nos abates e da Pedra da Alma; so o campeao ("c") e chefe final.
+	const bool champ = f.size() > 8 && !f[8].empty() && f[8][0] != 'm';
+	const bool boss_left = weekly ? champ
+		: champ && pc_readregistry(sd, reference_uid(add_str("cc_as"), slot)) != 3;
 	if (f[0] == "2")
 		return done_at(0) >= atoi(f[6].c_str()) ? (boss_left ? 3 : 1) : 0;
 	size_t i = 0;

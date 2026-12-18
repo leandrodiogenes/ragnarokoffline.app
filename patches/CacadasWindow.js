@@ -34,6 +34,8 @@ import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
+import CacadasArena from './CacadasArena.js';
+import { createCartaTile, cartaTileCss, lazyArt } from 'UI/Components/CartaTile/CartaTile.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
@@ -43,7 +45,7 @@ import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
 
 const CMD = 'cacadasui';
-const CacadasWindow = new GUIComponent('CacadasWindow', css);
+const CacadasWindow = new GUIComponent('CacadasWindow', css + cartaTileCss);
 CacadasWindow.render = () => html;
 // Posição e tamanho (largura da janela, altura da área das colunas), lembrados.
 const position = Preferences.get('CacadasWindow', { x: 260, y: 110, w: 880, h: 610 }, 1.0);
@@ -64,7 +66,7 @@ let statusSeq = 0;
 let leftAt = 0;            // Date.now() da última resposta (contagem regressiva)
 let clock = null;
 // Semanal (por personagem) e fragmentos de MVP (por conta) — pedido "wstatus".
-let week = { key: 0, left: 0, n: 3, need: 5, entries: [], frags: [], rr: 0, rrWeek: 0 };
+let week = { key: 0, left: 0, n: 3, need: 5, entries: [], frags: [], stones: new Map(), rr: 0, rrWeek: 0 };
 let weekAt = 0;
 const WSTATE = ['Disponível', 'Em andamento', 'Chefe no mapa', 'Pronta!', 'Entregue'];
 
@@ -194,7 +196,7 @@ function listOf(t) {
 	if (t === 'active') return Array.from({ length: 50 }, (_, i) => state.active[i] || null)
 		.concat(Array.from({ length: 10 }, (_, i) => week.entries[i]?.wstate >= 1 ? week.entries[i] : null), state.doneToday);
 	if (t === 'week') return week.entries;
-	if (t === 'frag') return week.frags;
+	if (t === 'frag') return fragEntries();
 	if (t === 'mvp') return mvpData.list;
 	return [];
 }
@@ -214,7 +216,8 @@ function parseWeek(text) {
 			return h;
 		}),
 		frags: (p[6] || '').split(',').filter(Boolean).map(t => { const [mob, n] = t.split(':').map(Number); return { mob, n }; }),
-		rr: +p[7] || 0, rrWeek: +p[8] || 0  // trocas das semanais: restantes / por semana
+		rr: +p[7] || 0, rrWeek: +p[8] || 0,  // trocas das semanais: restantes / por semana
+		stones: new Map((p[9] || '').split(',').filter(Boolean).map(t => t.split(':').map(Number)))   // épico 57: Pedras da Alma da conta
 	};
 	weekAt = Date.now();
 	syncSelection(beforeW);
@@ -284,14 +287,18 @@ function diffBadge(h, extra = '') {
 	return b;
 }
 
+/** Épico 57: só o campeão é chefe final; a caçada de MVP termina nos abates e dá Pedra da Alma. */
+function champBoss(h) { return !!(h && h.boss && h.boss.kind !== 'm'); }
 /** Ativa diária com chefe: abates completos e chefe ainda não derrotado. */
-function dailyNeedsBoss(h) { return h && h.boss && h.complete && h.astate !== 3; }
+function dailyNeedsBoss(h) { return champBoss(h) && h.complete && h.astate !== 3; }
 /** Pronta para entregar (diária). */
-function dailyReady(h) { return h && h.complete && (!h.boss || h.astate === 3); }
+function dailyReady(h) { return h && h.complete && (!champBoss(h) || h.astate === 3); }
 /** Onde começa a seção de MVP na lista da aba. */
 function mvpSplit(t) { return t === 'board' ? 10 : t === 'week' ? 5 : Infinity; }
 /** Uma semanal precisa invocar o chefe agora? */
-function needsBoss(h) { return h && h.boss && h.wstate === 1 && h.complete; }
+function needsBoss(h) { return champBoss(h) && h.wstate === 1 && h.complete; }
+/** Semanal de MVP com os abates completos: pronta (o servidor marca 3 no próximo status). */
+function weekMvpReady(h) { return !!(h && h.boss && !champBoss(h) && (h.wstate === 1 || h.wstate === 2) && h.complete); }
 function bossLabel(h) {
 	if (!h?.boss) return '';
 	const list = bossList(h);
@@ -312,9 +319,9 @@ function draw(changed = null) {
 	const ready = state.active.filter(h => dailyReady(h) || dailyNeedsBoss(h)).length;
 	$('.cw-tab[data-tab="board"] .count').textContent = String(state.board.filter(Boolean).length);
 	$('.cw-tab[data-tab="active"] .count').textContent = `${activeCount}/${state.maxAct}${weeklyActive ? ` +${weeklyActive}` : ''}`;
-	$('.cw-tab[data-tab="active"]').classList.toggle('alert', ready > 0 || week.entries.some(h => h && (h.wstate === 3 || needsBoss(h))));
+	$('.cw-tab[data-tab="active"]').classList.toggle('alert', ready > 0 || week.entries.some(h => h && (h.wstate === 3 || needsBoss(h) || weekMvpReady(h))));
 	const wk = week.entries.filter(Boolean);
-	const wReady = wk.filter(h => h.wstate === 3 || needsBoss(h)).length;
+	const wReady = wk.filter(h => h.wstate === 3 || needsBoss(h) || weekMvpReady(h)).length;
 	$('.cw-tab[data-tab="week"] .count').textContent = `${wk.filter(h => h.wstate === 4).length}/${wk.length}`;
 	$('.cw-tab[data-tab="week"]').classList.toggle('alert', wReady > 0);
 	const canTrade = week.frags.filter(f => f.n >= week.need).length;
@@ -373,7 +380,7 @@ function refreshDetailProgress(h) {
 function progView(h, weekly) {
 	const n = `${totalDone(h)}/${totalGoal(h)}`;
 	// !!: needsBoss/dailyNeedsBoss devolvem undefined em caçada sem chefe, e o refreshProgress compara com ===
-	if (weekly) return { ready: !!(h.wstate === 3 || needsBoss(h)), label: h.wstate === 3 ? 'Pronta!' : h.wstate === 2 ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : n };
+	if (weekly) return { ready: !!(h.wstate === 3 || needsBoss(h) || weekMvpReady(h)), label: h.wstate === 3 || weekMvpReady(h) ? 'Pronta!' : h.wstate === 2 && champBoss(h) ? 'Chefe no mapa' : needsBoss(h) ? 'Invocar chefe' : n };
 	return { ready: !!(dailyReady(h) || dailyNeedsBoss(h)), label: dailyNeedsBoss(h) ? (h.astate === 2 ? 'Chefe no mapa' : 'Invocar chefe') : h.complete ? 'Pronta!' : n };
 }
 
@@ -782,7 +789,7 @@ function select(whichTab, index) {
 	// aba Chefões: `index` é a chave do cartão ("m<mob>" MVP, "c<mob>" chefe)
 	selected = whichTab === 'mvp' ? { tab: 'mvp', index: -1, key: index } : { tab: whichTab, index };
 	if (whichTab === 'frag' || whichTab === 'mvp') {
-		setSprite((whichTab === 'frag' ? week.frags[index] : bossOf(index)?.m)?.mob || 0);
+		setSprite(whichTab === 'frag' ? (index > 0 ? index : 0) : bossOf(index)?.m?.mob || 0);
 		drawList();
 		drawDetail();
 		return;
@@ -876,8 +883,26 @@ function drawDetailNow() {
 		body.append(mapEnemies(h));
 	}
 
-	// Chefe final (semanais): campeão, MVP ou vários MVPs juntos
-	if (h.boss) {
+	// Épico 57: caçada de MVP não tem chefe no fim; a entrega dá Pedra(s) da Alma
+	if (h.boss && !champBoss(h)) {
+		const list = bossList(h);
+		body.append(el('div', 'cw-heading', 'Recompensa: Pedra da Alma'));
+		for (const b of list) {
+			const row = el('button', 'cw-obj boss');
+			if (b.mob === spriteMob) row.classList.add('selected');
+			row.append(el('span', 'cw-obj-name', `MVP ${mobName(b.mob)}`), el('span', 'cw-obj-count', `${b.frags} pedra${b.frags > 1 ? 's' : ''}`));
+			row.addEventListener('click', () => { setSprite(b.mob); drawDetail(); });
+			mobTip(row, b.mob);
+			body.append(row);
+		}
+		loadMobs(list.map(b => b.mob));
+		const statMob = list.some(b => b.mob === spriteMob) ? spriteMob : list[0]?.mob;
+		if (statMob) body.append(bossStats(statMob, 'm'));
+		const need = week.need || 5;
+		body.append(el('div', 'cw-note', `Ao completar os abates, entregue: cada pedra invoca 1 MVP quando você quiser (aba Fragmentos ou Arena de MVPs), em qualquer mapa fora de cidade. Cada MVP invocado e derrotado dá 1 fragmento (${need} = 1 card). As pedras são da conta.`));
+	}
+	// Chefe final: campeão (versão forte do monstro mais forte)
+	if (champBoss(h)) {
 		const list = bossList(h);
 		const multi = list.length > 1;
 		body.append(el('div', 'cw-heading', multi ? `Chefe final: ${list.length} MVPs juntos` : 'Chefe final'));
@@ -959,7 +984,9 @@ function drawDetailNow() {
 			actions.append(button2('Aceitar semanal', 'cw-btn primary', () => wsend('waccept', i, 'Semanal aceita! Ela não ocupa vaga das caçadas diárias.')));
 		} else if (h.wstate === 1 || h.wstate === 2) {
 			actions.append(abandonButton(() => wsend('wabandon', i, 'Semanal abandonada (volta para disponível, sem progresso).'), h));
-			if (needsBoss(h) || h.wstate === 2) {
+			if (weekMvpReady(h)) {
+				actions.append(button2('Entregar', 'cw-btn primary glow', () => wsend('wclaim', i, 'Semanal entregue! Pedra(s) da Alma recebida(s).')));
+			} else if (needsBoss(h) || (h.wstate === 2 && champBoss(h))) {
 				const b = button2(h.wstate === 2 ? 'Invocar de novo' : 'Invocar chefe', 'cw-btn primary glow', () => wsend('wsummon', i, 'O chefe apareceu! Derrote-o.'));
 				b.title = `Precisa estar no mapa ${h.map}`;
 				actions.append(b);
@@ -1323,55 +1350,255 @@ async function wsend(op, index, okText) {
 }
 
 // ---- Fragmentos de MVP (por conta) ----
+// ---------------------------------------------------------------------------
+// Aba Fragmentos (épico 57, #859): cartões com a ilustração da carta (CartaTile), fragmentos e Pedras da Alma da conta.
+// Desempenho: a grade é montada uma vez e guardada; filtro, busca e ordem só mostram/escondem e reordenam o que mudou;
+// fragmento ou pedra nova muda só aquele cartão (refreshFragTiles).
+// ---------------------------------------------------------------------------
+const fragPrefs = Preferences.get('CacadasFragmentos', { show: 'frag', ord: 'near' }, 1.0);
+let fragQuery = '';
+let fragUi = null;   // { top, grid, io, tiles: Map(mob -> tile), order }
+const fragCollator = new Intl.Collator('pt-BR');
+const fragNorm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fragHay = new Map();   // mob -> texto da busca (nome, carta, mapas), feito uma vez
+function stonesOf(mob) { return week.stones.get(mob) || 0; }
+/** MVPs da aba: todos os com carta (lista da aba Chefões) e quem tem fragmento ou pedra. */
+function fragEntries() {
+	const mobs = new Set([...week.frags.map(f => f.mob), ...week.stones.keys()]);
+	for (const m of mvpData.list) if (m.card) mobs.add(m.mob);
+	const out = [];
+	for (const mob of mobs) {
+		const card = mvpCard(mob), n = fragsOf(mob), p = stonesOf(mob);
+		if (!card && !n && !p) continue;
+		out.push({ mob, n, p, card, lv: mvpData.byMob.get(mob)?.lv || 0 });
+	}
+	return out;
+}
+function fragShown(e, q) {
+	const show = fragPrefs.show;
+	if (show === 'frag' ? e.n <= 0 : show === 'stone' ? e.p <= 0 : show === 'ready' ? e.n < week.need : !e.card) return false;
+	if (!q) return true;
+	if (!fragHay.has(e.mob)) {
+		const m = mvpData.byMob.get(e.mob);
+		fragHay.set(e.mob, fragNorm(`${mobName(e.mob)} ${e.card ? DB.getItemInfo(e.card)?.identifiedDisplayName || '' : ''} ${(m?.maps || []).map(x => `${x.map} ${mapName(x.map)}`).join(' ')}`));
+	}
+	return fragHay.get(e.mob).includes(q);
+}
+function fragSort(list) {
+	const need = week.need || 5, o = fragPrefs.ord;
+	return list.sort(o === 'stone' ? (a, b) => b.p - a.p || b.n - a.n || a.lv - b.lv
+		: o === 'lv' ? (a, b) => a.lv - b.lv || a.mob - b.mob
+			: o === 'name' ? (a, b) => fragCollator.compare(mobName(a.mob), mobName(b.mob))
+				: (a, b) => Math.min(b.n, need) / need - Math.min(a.n, need) / need || b.p - a.p || a.lv - b.lv);
+}
+function fragTileState(e) {
+	const need = week.need || 5;
+	return {
+		state: e.n >= need ? 'ready' : e.n > 0 ? 'part' : 'zero',
+		selected: selected.tab === 'frag' && selected.index === e.mob,
+		corner: e.p > 0 ? String(e.p) : '',
+		progress: Math.min(1, e.n / need),
+		count: e.n >= need ? `✓ ${e.n} de ${need}: trocar` : `${e.n} de ${need}`,
+		star: isFav(e.mob),
+	};
+}
+function buildFragUi(list) {
+	const top = el('div', 'cw-fr-top');
+	const filters = el('div', 'cw-fr-filters');
+	const q = el('input');
+	q.placeholder = 'Buscar MVP, carta ou mapa...';
+	q.value = fragQuery;
+	let timer = 0;
+	q.addEventListener('input', e => { const v = e.target.value; clearTimeout(timer); timer = setTimeout(() => { fragQuery = v; refreshFragTiles(); }, 150); });
+	q.addEventListener('keydown', e => e.stopPropagation());
+	const seg = el('div', 'ui-seg');
+	for (const [v, label] of [['frag', 'Com fragmentos'], ['stone', 'Com pedras'], ['ready', 'Prontos'], ['all', 'Todos com carta']]) {
+		const b = el('button', fragPrefs.show === v ? 'on' : '', label);
+		b.dataset.v = v;
+		b.addEventListener('click', () => {
+			fragPrefs.show = v; fragPrefs.save?.();
+			for (const x of seg.children) x.classList.toggle('on', x === b);
+			refreshFragTiles();
+		});
+		seg.append(b);
+	}
+	const ordWrap = el('span', 'ui-select'), ord = el('select');
+	for (const [v, label] of [['near', 'Mais perto da carta'], ['stone', 'Mais pedras'], ['lv', 'Nível'], ['name', 'Nome']]) ord.append(new Option(label, v));
+	ord.value = fragPrefs.ord;
+	ord.addEventListener('change', () => { fragPrefs.ord = ord.value; fragPrefs.save?.(); refreshFragTiles(); });
+	ord.addEventListener('keydown', e => e.stopPropagation());
+	ordWrap.append(ord);
+	filters.append(UiTheme.search(q), seg, ordWrap);
+	const sum = el('div', 'cw-fr-sum');
+	const stat = (label, cls) => { const d = el('div', 'ui-stat'), b = el('b', cls, '0'); d.append(el('span', '', label), b); sum.append(d); return b; };
+	const sStone = stat('Pedras da Alma', 'gold'), sFrag = stat('Fragmentos', ''), sReady = stat('Prontos para trocar', 'ok');
+	const go = el('div', 'cw-fr-go'), goBtn = el('button', 'ui-btn pri', '⬢ Ir para a Arena');
+	goBtn.title = 'Leva você (e o grupo) para a Arena de MVPs, no centro do quadrado de invocação. Lá aparece o widget de invocação.';
+	goBtn.addEventListener('click', goArena);
+	go.append(goBtn, el('small', '', 'cell_game · invoque lá com o widget'));
+	sum.append(go);
+	top.append(filters, sum);
+	const grid = el('div', 'cw-fr-grid');
+	fragUi = { top, grid, io: null, tiles: new Map(), order: '', sStone, sFrag, sReady, list };
+	fragUi.io = lazyArt(list);
+	return fragUi;
+}
 function drawFragList(list) {
 	if (!mvpData.loaded) loadMvps();
-	if (!week.frags.length) {
-		list.append(el('div', 'cw-empty', `Nenhum fragmento ainda. Semanais com MVP como chefe dão fragmentos dele; ${week.need} fragmentos trocam pelo card do MVP.`));
-		return;
+	if (!fragUi || fragUi.list !== list) buildFragUi(list);
+	list.append(fragUi.top, fragUi.grid);
+	refreshFragTiles();
+}
+/** Cria os cartões que faltam, atualiza os que mudaram, mostra/esconde pelo filtro e corrige a ordem só se mudou. */
+function refreshFragTiles() {
+	if (!fragUi || tab !== 'frag') return;
+	const entries = fragEntries(), q = fragNorm(fragQuery.trim());
+	const set = (b, v) => { if (b.textContent !== String(v)) b.textContent = v; };
+	set(fragUi.sStone, entries.reduce((n, e) => n + e.p, 0));
+	set(fragUi.sFrag, entries.reduce((n, e) => n + e.n, 0));
+	set(fragUi.sReady, entries.filter(e => e.n >= week.need).length);
+	const grid = fragUi.grid;
+	for (const e of entries) {
+		let t = fragUi.tiles.get(e.mob);
+		if (!t) {
+			t = createCartaTile({ tier: 'MVP', name: mobName(e.mob), art: () => (e.card ? cardArt(e.card) : null), io: fragUi.io,
+				onClick: () => select('frag', e.mob), title: `Nv ${e.lv}` });
+			t.node.addEventListener('contextmenu', ev => { ev.preventDefault(); if (e.card) showItemInfo(e.card, ev); });
+			fragUi.tiles.set(e.mob, t);
+		}
+		t.set(fragTileState(e));
+		const vis = fragShown(e, q);
+		if (t.node.hidden === vis) t.node.hidden = !vis;
 	}
-	week.frags.forEach((f, index) => {
-		const card = el('button', 'cw-card frag' + (selected.tab === 'frag' && selected.index === index ? ' selected' : '') + (f.n >= week.need ? ' ready' : ''));
-		const body = el('div', 'cw-card-body');
-		body.append(el('div', 'cw-card-title', mobName(f.mob)));
-		const row = el('div', 'cw-card-prog');
-		row.append(bar(Math.min(f.n, week.need), week.need), el('span', '', `${f.n}/${week.need}`));
-		body.append(row);
-		card.append(cardIcon(mvpCard(f.mob)), body);
-		if (f.n >= week.need) card.append(el('span', 'cw-kind wk s3', 'Trocar'));
-		card.addEventListener('click', () => select('frag', index));
-		list.append(card);
-	});
+	const sorted = fragSort(entries.slice());
+	const sig = sorted.map(e => e.mob).join(',');
+	if (sig !== fragUi.order) {
+		fragUi.order = sig;
+		let prev = null;
+		for (const e of sorted) {
+			const n = fragUi.tiles.get(e.mob).node;
+			const want = prev ? prev.nextSibling : grid.firstChild;
+			if (want !== n) grid.insertBefore(n, want);
+			prev = n;
+		}
+	}
+	const shown = sorted.some(e => !fragUi.tiles.get(e.mob).node.hidden);
+	let empty = grid.querySelector('.cw-fr-empty');
+	if (!shown && !empty) {
+		empty = el('div', 'ui-empty cw-fr-empty', !mvpData.loaded ? 'Lendo os MVPs...'
+			: fragPrefs.show === 'stone' ? 'Nenhuma Pedra da Alma ainda. Entregue caçadas de MVP para ganhar pedras.'
+				: fragPrefs.show === 'frag' ? `Nenhum fragmento ainda. Invoque um MVP com a Pedra da Alma e derrote-o: cada um dá 1 fragmento (${week.need} = 1 card).`
+					: 'Nenhum MVP com esse filtro.');
+		grid.append(empty);
+	} else if (shown && empty) empty.remove();
+}
+/** Pedras e fragmentos chegaram (widget da Arena, aviso do servidor ou pedido "stones"): atualiza no lugar. */
+function applyStones(d) {
+	week.stones = new Map([...d.stones].filter(([, s]) => s.p > 0).map(([mob, s]) => [mob, s.p]));
+	const fr = new Map(week.frags.map(f => [f.mob, f.n]));
+	for (const [mob, s] of d.stones) fr.set(mob, s.f);
+	week.frags = [...fr].filter(([, n]) => n > 0).map(([mob, n]) => ({ mob, n }));
+	if (!CacadasWindow.__active) return;
+	refreshFragTiles();
+	if (tab === 'frag') drawDetail();
+	CacadasTracker.update();
+}
+globalThis.__cacadasStones = applyStones;
+async function refreshStones() {
+	if (!rawAsk) return;
+	try {
+		const p = String(await rawAsk(CMD, 'stones', 8000)).split('|');
+		if (p[0] !== 'ok') return;
+		const stones = new Map();
+		for (const t of (p[5] || '').split(',').filter(Boolean)) { const [mob, pd, f] = t.split(':').map(Number); if (mob) stones.set(mob, { p: pd || 0, f: f || 0 }); }
+		applyStones({ stones });
+	} catch { /* o próximo aviso refaz */ }
+}
+async function goArena() {
+	if (!rawAsk) { message('Servidor indisponível.', 'error'); return; }
+	try {
+		const p = String(await rawAsk(CMD, 'arena', 8000)).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível ir para a Arena.');
+		UiTheme.winToast(CacadasWindow, 'Indo para a Arena de MVPs...', 'ok');
+	} catch (error) { UiTheme.winToast(CacadasWindow, error.message, 'bad'); }
+}
+async function summonHere(mob, n) {
+	if (!rawAsk) return;
+	try {
+		const p = String(await rawAsk(CMD, `summon ${mob}:${n}`, 8000)).split('|');
+		if (p[0] !== 'ok') throw Error(p[1] || 'Não foi possível invocar.');
+		const stones = new Map();
+		for (const t of (p[5] || '').split(',').filter(Boolean)) { const [m2, pd, f] = t.split(':').map(Number); if (m2) stones.set(m2, { p: pd || 0, f: f || 0 }); }
+		applyStones({ stones });
+		CacadasArena.serverEvent(['summon']);
+		UiTheme.winToast(CacadasWindow, n > 1 ? `${n} ${mobName(mob)} apareceram!` : `${mobName(mob)} apareceu!`, 'ok');
+	} catch (error) { UiTheme.winToast(CacadasWindow, error.message, 'bad'); }
 }
 function drawFragDetail() {
 	const box = $('.cw-detail');
-	const f = selected.tab === 'frag' ? week.frags[selected.index] : null;
-	box.classList.toggle('empty', !f);
+	const mob = selected.tab === 'frag' ? selected.index : 0;
+	const e = mob > 0 ? fragEntries().find(x => x.mob === mob) : null;
+	box.classList.toggle('empty', !e);
 	const body = $('.cw-detail-body');
+	const keep = body._fragMob === mob ? body.scrollTop : 0;
+	body._fragMob = mob;
 	body.replaceChildren();
 	const actions = $('.cw-detail-actions');
 	actions.replaceChildren();
 	$('.cw-stage-map').replaceChildren();
 	$('.cw-stage').classList.remove('map-only');
-	if (!f) { $('.cw-stage-label').textContent = 'Escolha um MVP na lista.'; setSprite(0); return; }
-	$('.cw-stage-label').textContent = `MVP ${mobName(f.mob)}`;
-	const fc = mvpCard(f.mob);
-	setCardArt(fc);
-	body.append(el('div', 'cw-detail-title', `Fragmentos de ${mobName(f.mob)}`));
-	if (fc) body.append(cardLine(fc));
-	body.append(el('div', 'cw-detail-where', 'Guardados na conta: valem para todos os seus personagens.'));
-	const row = el('div', 'cw-card-prog');
-	row.append(bar(Math.min(f.n, week.need), week.need), el('span', '', `${f.n}/${week.need}`));
-	body.append(row);
-	body.append(el('div', 'cw-note', `${week.need} fragmentos trocam pelo card que este MVP dropa.`));
-	const trade = button2(f.n >= week.need ? 'Trocar pelo card' : `Faltam ${week.need - f.n}`, 'cw-btn primary' + (f.n >= week.need ? ' glow' : ''), async () => {
+	hideMobTip();
+	if (!e) { $('.cw-stage-label').textContent = mvpData.loaded ? 'Escolha um MVP na grade.' : 'Lendo os MVPs...'; setSprite(0); return; }
+	const need = week.need || 5;
+	const m = mvpData.byMob.get(mob);
+	$('.cw-stage-label').textContent = `MVP ${mobName(mob)}${e.lv ? ` · Nv ${e.lv}` : ''}`;
+	setCardArt(e.card);
+	{
+		const t = el('div', 'cw-detail-title');
+		t.append(starButton(mob), document.createTextNode(mobName(mob)));
+		body.append(t);
+	}
+	body.append(el('div', 'cw-detail-where', m?.maps.length ? `Nasce em ${m.maps.length} mapa(s)` : 'Só invocado'));
+	// Coleção da conta: fragmentos, pedras e invocar
+	body.append(el('div', 'cw-heading', 'Coleção da conta'));
+	const own = el('div', 'cw-fr-own');
+	const r1 = el('div', 'row'), pb = el('div', 'ui-progress' + (e.n >= need ? ' ok' : ''));
+	pb.style.setProperty('--v', `${Math.min(100, e.n / need * 100)}%`);
+	pb.append(el('i'));
+	r1.append(el('span', 'lab', 'Fragmentos'), pb, el('span', 'val', `${e.n}/${need}`));
+	const r2 = el('div', 'row');
+	r2.append(el('span', 'lab', 'Pedras da Alma'), el('small', '', 'cada uma invoca 1; matar dá 1 fragmento'), el('span', 'val gold', String(e.p)));
+	const acts = el('div', 'acts');
+	const num = el('span', 'ui-num'), mi = el('button', '', '−'), out = el('output', '', e.p ? '1' : '0'), pl = el('button', '', '+');
+	num.append(mi, out, pl);
+	const setQ = v => { out.textContent = String(Math.max(e.p ? 1 : 0, Math.min(e.p, v | 0))); };
+	mi.addEventListener('click', () => setQ(+out.textContent - 1));
+	pl.addEventListener('click', () => setQ(+out.textContent + 1));
+	const inv = el('button', 'ui-btn pri sm', 'Invocar aqui');
+	inv.disabled = !e.p;
+	inv.title = 'Nasce em volta de quem você controla, em qualquer mapa fora de cidade, PvP, GvG e Battleground. Na Arena, espalhado pelo quadrado.';
+	inv.addEventListener('click', () => summonHere(mob, +out.textContent || 1));
+	const ga = el('button', 'ui-btn sm', 'Ir para a Arena');
+	ga.addEventListener('click', goArena);
+	acts.append(num, inv, ga);
+	own.append(r1, r2, acts, el('small', '', 'Guardados na conta: valem para todos os seus personagens e para o grupo.'));
+	body.append(own);
+	if (m) {
+		const mapSel = m.maps.find(x => x.map === mvpMapSel.get(m.mob)) || m.maps[0] || null;
+		mvpBlocks(m, body, mapSel, MVP_PLACE.get(m.mob));
+	} else if (e.card) {
+		body.append(el('div', 'cw-heading', 'Carta'), cardLine(e.card));
+	}
+	if (keep) body.scrollTop = keep;
+	const see = el('button', 'cw-btn go', 'Ver na aba Chefões');
+	see.addEventListener('click', () => openMvp(mob));
+	const trade = button2(e.n >= need ? 'Trocar pelo card' : `Faltam ${need - e.n}`, 'cw-btn primary' + (e.n >= need ? ' glow' : ''), async () => {
 		try {
-			parseWeek(await ask(CMD, `fragtrade ${f.mob}`, 8000));
-			message('Card recebido!', 'ok');
-		} catch (error) { message(error.message, 'error'); }
+			parseWeek(await ask(CMD, `fragtrade ${mob}`, 8000));
+			UiTheme.winToast(CacadasWindow, 'Card recebido!', 'ok');
+		} catch (error) { UiTheme.winToast(CacadasWindow, error.message, 'bad'); }
 	});
-	trade.disabled = f.n < week.need;
-	const see = el('button', 'cw-btn go', 'Ver na aba MVPs');
-	see.addEventListener('click', () => openMvp(f.mob));
+	trade.disabled = e.n < need;
 	actions.append(see, trade);
 }
 
@@ -2372,40 +2599,8 @@ async function chefeWarp(c, map) {
 		message(`Boa caçada! ${mobName(c.mob)} em ${mapName(map)}.`, 'ok');
 	} catch (error) { message(error.message, 'error'); }
 }
-function drawMvpDetail() {
-	const box = $('.cw-detail');
-	const boss = selected.tab === 'mvp' ? bossOf(selected.key) : null;
-	const m = boss?.kind === 'mvp' ? boss.m : null;
-	const sig = bossDetailSignature();
-	if (boss && sig === bossDetailSig && $('.cw-detail-body').childElementCount) { refreshBossDetail(); return; }
-	bossDetailSig = boss ? sig : '';
-	box.classList.toggle('empty', !boss);
-	const body = $('.cw-detail-body');
-	body.replaceChildren();
-	const actions = $('.cw-detail-actions');
-	actions.replaceChildren();
-	$('.cw-stage-map').replaceChildren();
-	$('.cw-stage').classList.remove('map-only');
-	hideMobTip();
-	if (boss?.kind === 'chefe') { drawChefeDetail(boss.m); return; }
-	if (!m) { $('.cw-stage-label').textContent = mvpData.loaded || chefeData.loaded ? 'Escolha um MVP ou chefe na grade.' : 'Lendo os MVPs e chefes...'; setSprite(0); return; }
-	const mapSel = m.maps.find(x => x.map === mvpMapSel.get(m.mob)) || m.maps[0] || null, place = MVP_PLACE.get(m.mob);
-	$('.cw-stage-label').textContent = spriteMob && spriteMob !== m.mob
-		? `${mobName(spriteMob)}${mobCache.get(mobKey(spriteMob))?.lv ? ` · Nv ${mobCache.get(mobKey(spriteMob)).lv}` : ''}`
-		: `MVP ${mobName(m.mob)} · Nv ${m.lv}`;
-	if (mapSel) $('.cw-stage-map').append(minimap(mapSel.map, 'cw-stage-minimap'));
-
-	{
-		const t = el('div', 'cw-detail-title');
-		t.append(starButton(m.mob), document.createTextNode(mobName(m.mob)));
-		body.append(t);
-	}
-	body.append(el('div', 'cw-detail-where', m.maps.length ? `Nasce em ${m.maps.length} mapa(s)` : MVP_PLACE.has(m.mob) ? 'Instância ou condição especial' : 'Nenhum lugar do jogo cria este MVP.'));
-	if (spriteMob !== m.mob) {
-		const back = el('button', 'cw-btn small', `◂ Voltar ao ${mobName(m.mob)}`);
-		back.addEventListener('click', () => { setSprite(m.mob); drawDetail(); });
-		body.append(back);
-	}
+/** Ficha, Como encontrar, Carta, Onde nasce, Respawn, Mapa e Drops de um MVP (aba Chefões e aba Fragmentos, épico 57). */
+function mvpBlocks(m, body, mapSel, place) {
 	body.append(el('div', 'cw-heading', 'Ficha'));
 	body.append(bossStats(m.mob, ''));
 	if (place) body.append(el('div', 'cw-heading', 'Como encontrar'), el('div', 'cw-note', place.text));
@@ -2442,6 +2637,42 @@ function drawMvpDetail() {
 	}
 	body.append(el('div', 'cw-heading', 'Drops'));
 	body.append(mvpDrops(m));
+}
+function drawMvpDetail() {
+	const box = $('.cw-detail');
+	const boss = selected.tab === 'mvp' ? bossOf(selected.key) : null;
+	const m = boss?.kind === 'mvp' ? boss.m : null;
+	const sig = bossDetailSignature();
+	if (boss && sig === bossDetailSig && $('.cw-detail-body').childElementCount) { refreshBossDetail(); return; }
+	bossDetailSig = boss ? sig : '';
+	box.classList.toggle('empty', !boss);
+	const body = $('.cw-detail-body');
+	body.replaceChildren();
+	const actions = $('.cw-detail-actions');
+	actions.replaceChildren();
+	$('.cw-stage-map').replaceChildren();
+	$('.cw-stage').classList.remove('map-only');
+	hideMobTip();
+	if (boss?.kind === 'chefe') { drawChefeDetail(boss.m); return; }
+	if (!m) { $('.cw-stage-label').textContent = mvpData.loaded || chefeData.loaded ? 'Escolha um MVP ou chefe na grade.' : 'Lendo os MVPs e chefes...'; setSprite(0); return; }
+	const mapSel = m.maps.find(x => x.map === mvpMapSel.get(m.mob)) || m.maps[0] || null, place = MVP_PLACE.get(m.mob);
+	$('.cw-stage-label').textContent = spriteMob && spriteMob !== m.mob
+		? `${mobName(spriteMob)}${mobCache.get(mobKey(spriteMob))?.lv ? ` · Nv ${mobCache.get(mobKey(spriteMob)).lv}` : ''}`
+		: `MVP ${mobName(m.mob)} · Nv ${m.lv}`;
+	if (mapSel) $('.cw-stage-map').append(minimap(mapSel.map, 'cw-stage-minimap'));
+
+	{
+		const t = el('div', 'cw-detail-title');
+		t.append(starButton(m.mob), document.createTextNode(mobName(m.mob)));
+		body.append(t);
+	}
+	body.append(el('div', 'cw-detail-where', m.maps.length ? `Nasce em ${m.maps.length} mapa(s)` : MVP_PLACE.has(m.mob) ? 'Instância ou condição especial' : 'Nenhum lugar do jogo cria este MVP.'));
+	if (spriteMob !== m.mob) {
+		const back = el('button', 'cw-btn small', `◂ Voltar ao ${mobName(m.mob)}`);
+		back.addEventListener('click', () => { setSprite(m.mob); drawDetail(); });
+		body.append(back);
+	}
+	mvpBlocks(m, body, mapSel, place);
 
 	if (mapSel) {
 		const go = el('button', 'cw-btn go', `Ir caçar em ${mapSel.map}${mvpData.cost ? ` (${compact(mvpData.cost)} z)` : ''}`);
@@ -2587,6 +2818,7 @@ CacadasWindow.setTransport = fn => {
 	// #831: com um membro escolhido, os pedidos das Caçadas vão como `para <char_id>` (o Painel Admin não)
 	ask = (command, text, timeout) => fn(command, command === CMD && alvo && !/^adm_/.test(String(text)) ? `para ${alvo} ${text}` : text, timeout);
 	CacadasAdmin.setTransport(fn);
+	CacadasArena.setTransport(fn);   // épico 57: pedras são da conta; sempre de quem tem a conexão
 };
 // ---------------------------------------------------------------------------
 // Caçadas do grupo de personagens (épico 56, #831). Prévia: docs/cacadas/grupo-preview.html.
@@ -3044,6 +3276,11 @@ CacadasWindow.serverEvent = function (text, doMembro = false) {
 	if (p[0] === 'open') { this.open(); return; }
 	if (p[0] === 'admin') { CacadasAdmin.open(); return; }
 	if (p[0] === 'mvp') { onMvpSpawned(p.slice(1).join(' ')); return; }
+	if (p[0] === 'arena') {   // épico 57: pedras novas ou MVP invocado morto
+		CacadasArena.serverEvent(p.slice(1));
+		if (p[1] !== 'dead' || !CacadasArena.__active) refreshStones();
+		return;
+	}
 	if (p[0] === 'refresh') { fila.loaded = false; mvph.loaded = false; refresh({ quiet: !this.__active }); refreshWeek(); if (visaoGrupo) avisoDeMembro(-1, ''); return; }
 	if (p[0] === 'wprog') {
 		const h = week.entries[+p[1]], o = h?.objectives[+p[2]];
@@ -3173,7 +3410,8 @@ CacadasWindow.init = function () {
 		if (tab === 'frag' || tab === 'mvp') loadMvps();
 		if (tab === 'mvp') { loadMvpState(true); loadChefes(true); }
 		// aba Chefões: mantém o cartão escolhido (chave); a grade escolhe o primeiro se não houver
-		select(tab, tab === 'mvp' ? (selected.tab === 'mvp' ? selected.key : null) : currentList().findIndex(Boolean));
+		if (tab === 'frag') { refreshStones(); loadMvpState(); }
+		select(tab, tab === 'mvp' ? (selected.tab === 'mvp' ? selected.key : null) : tab === 'frag' ? (selected.tab === 'frag' && selected.index > 0 ? selected.index : fragSort(fragEntries().filter(x => x.n > 0 || x.p > 0))[0]?.mob || -1) : currentList().findIndex(Boolean));
 		draw();
 	}));
 };
@@ -3192,7 +3430,7 @@ CacadasWindow.onAppend = function () {
 	}
 	if (tab === 'frag' || tab === 'mvp') {
 		if (tab === 'mvp') { loadMvps(); loadChefes(true); }
-		setSprite((tab === 'mvp' ? bossOf(selected.key)?.m : listOf(tab)[selected.index])?.mob || 0);
+		setSprite(tab === 'mvp' ? bossOf(selected.key)?.m?.mob || 0 : selected.index > 0 ? selected.index : 0);
 		draw();
 		return;
 	}
@@ -3305,6 +3543,7 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-hunt.week{border-left-color:var(--ui-line-2)}
 #CacadasTracker .ct-name .wk{color:var(--ui-gold)}
 #CacadasTracker .ct-ready.boss{color:var(--ui-gold)}
+#CacadasTracker .ct-gain{margin-top:2px;color:var(--ui-gold);font-size:calc(var(--ui-fs) - 3px)}
 #CacadasTracker .ct-who{display:flex;align-items:center;gap:6px;margin-top:2px;padding:3px 4px;cursor:pointer;color:var(--ui-tx-2);font-weight:600}
 #CacadasTracker .ct-who::before{content:"\\25BE";font-size:9px;color:var(--ui-tx-3)}
 #CacadasTracker .ct-who.fechado::before{content:"\\25B8"}
@@ -3358,6 +3597,7 @@ function ctCartoes(body, act, wk, abrirDiaria, abrirSemanal, cor = '') {
 		card.append(name);
 		if (dailyNeedsBoss(h)) card.append(el('div', 'ct-ready boss', h.astate === 2 ? bossOnMap(h) : `Abates completos: invoque o chefe em ${h.map}`));
 		else if (h.complete) card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
+		if (h.complete && h.boss && !champBoss(h)) card.append(ctGain(h));   // épico 57
 		for (const o of h.objectives) {
 			const row = el('div', 'ct-obj' + (o.done >= o.goal ? ' full' : ''));
 			row.append(el('span', '', o.map ? `Monstros de ${h.map}` : mobName(o.id)), el('b', '', `${Math.min(o.done, o.goal)}/${o.goal}`));
@@ -3372,14 +3612,16 @@ function ctCartoes(body, act, wk, abrirDiaria, abrirSemanal, cor = '') {
 		body.append(card);
 	}
 	for (const { h, slot } of wk) {
-		const ready = h.wstate === 3 || needsBoss(h);
+		const ready = h.wstate === 3 || needsBoss(h) || weekMvpReady(h);
 		const card = el('div', 'ct-hunt week' + (ready ? ' ready' : '') + (cor ? ' de' : ''));
 		if (cor) card.style.setProperty('--c', cor);
 		const name = el('div', 'ct-name');
 		name.append(el('span', 'wk', 'Semanal · '), document.createTextNode(huntTitle(h)));
 		card.append(name);
-		if (h.wstate === 3) card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
-		else if (h.wstate === 2) card.append(el('div', 'ct-ready boss', bossOnMap(h)));
+		if (h.wstate === 3 || weekMvpReady(h)) {
+			card.append(el('div', 'ct-ready', 'Pronta! Clique para entregar'));
+			if (h.boss && !champBoss(h)) card.append(ctGain(h));   // épico 57
+		} else if (h.wstate === 2 && champBoss(h)) card.append(el('div', 'ct-ready boss', bossOnMap(h)));
 		else if (needsBoss(h)) card.append(el('div', 'ct-ready boss', `Abates completos: invoque o chefe em ${h.map}`));
 		else for (const o of h.objectives) {
 			const row = el('div', 'ct-obj' + (o.done >= o.goal ? ' full' : ''));
@@ -3394,6 +3636,10 @@ function ctCartoes(body, act, wk, abrirDiaria, abrirSemanal, cor = '') {
 		card.addEventListener('click', () => abrirSemanal(slot));
 		body.append(card);
 	}
+}
+/** Épico 57: o que a caçada de MVP dá ao entregar ("+1 Pedra da Alma de X"). */
+function ctGain(h) {
+	return el('div', 'ct-gain', bossList(h).map(b => `+${b.frags} Pedra${b.frags > 1 ? 's' : ''} da Alma de ${mobName(b.mob)}`).join(' · '));
 }
 /** #832: rastreador do grupo. Uma seção por personagem (você primeiro), recolhível; filtro "Todas / Este mapa". */
 const ctGrupo = { soMapa: false, fechados: new Set() };
@@ -3863,4 +4109,5 @@ const hotkey = Hotkeys.register({
 });
 export const cacadasTracker = UIManager.addComponent(CacadasTracker);
 export const cacadasMvpTracker = UIManager.addComponent(CacadasMvpTracker);
+export { CacadasArena as cacadasArena };
 export { CacadasAdmin as cacadasAdmin };

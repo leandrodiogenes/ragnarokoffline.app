@@ -37,8 +37,13 @@ def apply(root, rb):
     dst.mkdir(parents=True, exist_ok=True)
     # janela + painel admin (+ módulo compartilhado entre os dois)
     for name in ("CacadasWindow.js", "CacadasWindow.html", "CacadasWindow.css",
-                 "CacadasAdmin.js", "CacadasAdmin.html", "CacadasAdmin.css", "CacadasShared.js"):
+                 "CacadasAdmin.js", "CacadasAdmin.html", "CacadasAdmin.css", "CacadasShared.js",
+                 "CacadasArena.js"):
         shutil.copyfile(root / "patches" / name, dst / name)
+    # Épico 57: cartão de carta compartilhado (aba Fragmentos; o Álbum migra depois)
+    tile = rb / "src/UI/Components/CartaTile"
+    tile.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "patches" / "CartaTile.js", tile / "CartaTile.js")
 
     # ---- MapEngine.js ----
     path = rb / "src/Engine/MapEngine.js"
@@ -51,6 +56,19 @@ def apply(root, rb):
         s, "CompanionPanel.prepare();",
         "\n\t\t\tCacadasWindow.prepare();\n\t\t\tcacadasIcon.prepare();\n\t\t\tcacadasTracker.prepare();\n\t\t\tcacadasMvpTracker.prepare();\n\t\t\tcacadasAdmin.prepare();",
         "CacadasWindow.prepare();", "MapEngine.js")
+    # Épico 57: widget da Arena de MVPs (aparece sozinho no cell_game).
+    s, _ = _insert_after(
+        s, "import CashShopIcon from 'UI/Components/CashShopIcon/CashShopIcon.js';",
+        "\nimport { cacadasArena } from 'UI/Components/CacadasWindow/CacadasWindow.js';",
+        "{ cacadasArena }", "MapEngine.js")
+    s, _ = _insert_after(
+        s, "CompanionPanel.prepare();",
+        "\n\t\t\tcacadasArena.prepare();",
+        "cacadasArena.prepare();", "MapEngine.js")
+    s, _ = _insert_after(
+        s, "Quest.append();",
+        "\n\t\tcacadasArena.mapReady();",
+        "cacadasArena.mapReady();", "MapEngine.js")
     # O ícone e o rastreador voltam a cada mapa pronto (o warp desmonta tudo).
     s, _ = _insert_after(
         s, "Quest.append();",
@@ -82,5 +100,9 @@ def apply(root, rb):
         s, "\tItemInfo: TOP_LEFT,",
         "\n\tCacadasWindow: TOP_LEFT,\n\tCacadasTracker: TOP_LEFT,\n\tCacadasMvpTracker: TOP_LEFT,\n\tCacadasAdmin: TOP_LEFT,",
         "CacadasWindow: TOP_LEFT", "UIScale.js")
+    s, _ = _insert_after(
+        s, "\tItemInfo: TOP_LEFT,",
+        "\n\tCacadasArena: TOP_LEFT,",
+        "CacadasArena: TOP_LEFT", "UIScale.js")
     path.write_text(s, encoding="utf-8")
     print("installed Cacadas window + HUD icon + tracker + admin panel")

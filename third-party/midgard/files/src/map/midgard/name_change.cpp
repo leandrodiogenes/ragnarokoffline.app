@@ -8,6 +8,7 @@
 
 #include <common/showmsg.hpp>
 
+#include "../clif.hpp"
 #include "../mod_store.hpp"
 #include "../pc.hpp"
 #include "../population_engine.hpp"
@@ -51,6 +52,16 @@ void mercado_renamed(uint32 account, std::string from, std::string to) {
 void name_check(map_session_data& sd) {
 	if (population_engine_is_population_pc(sd.id))
 		return;
+	// #865: a mochila de 600 vagas é do binário (INVENTORY_EXPANSION_SIZE=500), mas o personagem criado depois nasce com as
+	// 100 do rAthena (char.inventory_slots). Decisão do usuário (2026-12-18): todo personagem, antigo ou novo, fica no teto,
+	// sem precisar do Inventory Expansion Voucher. Sobe no login; o char-server grava no próximo save. O pc_authok já mandou
+	// o tamanho antigo ao client: manda de novo.
+	if (sd.status.inventory_slots < MAX_INVENTORY) {
+		ShowInfo("Midgard: mochila de %s de %d para %d vagas (#865).\n", sd.status.name, sd.status.inventory_slots, MAX_INVENTORY);
+		sd.status.inventory_slots = MAX_INVENTORY;
+		if (sd.fd > 0)
+			clif_inventory_expansion_info(&sd);
+	}
 	const int64 reg = add_str("MG_NOME$");
 	const char* stored = pc_readglobalreg_str(&sd, reg);
 	const std::string known = stored != nullptr ? stored : "", now = sd.status.name;
