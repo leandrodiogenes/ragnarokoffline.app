@@ -91,8 +91,8 @@ namespace autocaca {
 namespace {
 
 constexpr int32 TICK_MS = 200;
-constexpr int32 GRUPO_RAIO = 9;      // #789: no Seguir, so monstros ate aqui de quem voce controla
-constexpr int32 GRUPO_COLEIRA = 10;  // #789: no Seguir, mais longe que isto larga o alvo e vai atras
+// #789/#871: no Seguir, so monstros ate `grp_raio` celulas de quem ele segue (aba Grupo, padrao 9); mais longe que
+// `grp_raio` + 1 de quem segue, larga o alvo e vai atras (a coleira).
 constexpr t_tick STUCK_MS = 2500;      // sem mudar de celula com rota ativa = travado
 constexpr int32 MAX_STUCK_PER_GOAL = 3; // depois disso o destino e abandonado
 constexpr int32 BUCKET = 16;            // explorar: o mapa em quadrados de 16x16
@@ -296,6 +296,10 @@ struct Bot {
 	// suporte e grupo (F6)
 	std::vector<SupSlot> sups;
 	int32 posture = 1;          // 0 tanque, 1 corpo a corpo, 2 distancia, 3 suporte e ataque, 4 so suporte
+	int32 grp_raio = 9;         // #871: no Seguir, distancia de quem segue em que ainda caca (3 a 30)
+	bool grp_ajuda = false;     // #871: no Seguir, o alvo de quem segue passa na frente de tudo
+	int32 grp_luta = 0;         // #872: no Seguir, 0 = caca perto de quem segue, 1 = defensor
+	bool grp_protege = false;   // #872: defensor tambem entra quando outro do grupo e atacado
 	bool follow = false;        // seguir o lider fora da luta
 	bool grupo_seguir = false;  // #789: membro do grupo de personagens em "Seguir": segue quem voce controla (sem party)
 	bool grupo = false;         // #789: membro do grupo de personagens (Seguir ou Solo), sem client
@@ -1620,6 +1624,29 @@ const char* refuse_reason(map_session_data* sd, Bot& b, mob_data* md) {
 }
 
 /// Melhor alvo por perto: quem te ataca primeiro, depois o de menor caminho real. 0 = nenhum.
+mob_data* alvo_do_lider(map_session_data* sd, Bot& b);
+bool alvo_da_fila(map_session_data* sd, int32 mob_id);
+
+/**
+ * #872: o Defensor (no Seguir) so entra na luta por causa deste monstro? Quando ele esta batendo em quem ele segue, nele
+ * mesmo (ou no homunculo/mercenario), ou, com "Proteger o grupo", em alguem do grupo. O alvo de quem ele segue tambem conta
+ * (vem do hunt_step, como no "Ajudar no alvo").
+ */
+bool ameaca_defensor(map_session_data* sd, const Bot& b, const mob_data* md, const map_session_data* lider) {
+	if (md->target_id == 0)
+		return false;
+	if (md->target_id == sd->id || attacks_my_unit(sd, const_cast<mob_data*>(md)))
+		return true;
+	if (lider != nullptr && md->target_id == lider->id)
+		return true;
+	if (b.grp_protege) {
+		map_session_data* o = map_id2sd(md->target_id);
+		if (o != nullptr && o != sd && midgard::grupo_mesmo(*sd, *o))
+			return true;
+	}
+	return false;
+}
+
 int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool* aggro_out) {
 	const int32 region = g.region_at(sd->x, sd->y);
 	struct Cand { int32 d; int32 gid; Cell c; bool aggro; int32 rank; bool fav; };
@@ -1634,13 +1661,17 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 		if (!mob_valid(md, sd->m, b.hunt_mvp))
 			continue;
 		// #789: no Seguir, longe de quem voce controla nao interessa (a nao ser que esteja batendo nele mesmo)
-		if (lider != nullptr && cheb(lider->x, lider->y, md->x, md->y) > GRUPO_RAIO && md->target_id != sd->id)
+		if (lider != nullptr && cheb(lider->x, lider->y, md->x, md->y) > b.grp_raio && md->target_id != sd->id)
+			continue;
+		// #872: o Defensor no Seguir nao procura monstro: so os que ameacam (quem segue, ele, o grupo)
+		const bool ameaca = b.grupo_seguir && b.grp_luta == 1 && ameaca_defensor(sd, b, md, lider);
+		if (b.grupo_seguir && b.grp_luta == 1 && !ameaca)
 			continue;
 		const int32 d = cheb(sd->x, sd->y, md->x, md->y);
 		const int32 rank = prio_rank(b, md);
 		// Tanque: quem ataca alguem do grupo conta como se atacasse voce.
 		const bool on_unit = attacks_my_unit(sd, md);
-		const bool aggro = md->target_id == sd->id || on_unit || (b.posture == 0 && attacks_ally(sd, md));
+		const bool aggro = md->target_id == sd->id || on_unit || (b.posture == 0 && attacks_ally(sd, md)) || ameaca;
 		if (d > (aggro ? DEFEND_RADIUS : ENGAGE_RADIUS)) {
 			if (rank > out_rank) {
 				auto sk = b.skip_mob.find(md->id);
@@ -1649,8 +1680,9 @@ int32 hunt_pick(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now, bool
 			}
 			continue;
 		}
-		// Desmarcado so entra se estiver te atacando E a defesa estiver ligada.
-		if (!wanted(b, md->mob_id) && !(aggro && b.defend))
+		// Desmarcado so entra se estiver te atacando E a defesa estiver ligada. #872: no Defensor, a ameaca vale mesmo
+		// desmarcada. #873: alvo da parada da fila do grupo neste mapa vale para todo membro do grupo.
+		if (!wanted(b, md->mob_id) && !(aggro && b.defend) && !ameaca && !alvo_da_fila(sd, md->mob_id))
 			continue;
 		auto sk = b.skip_mob.find(md->id);
 		if (sk != b.skip_mob.end() && sk->second > now && (!aggro || on_unit))
@@ -1730,6 +1762,30 @@ void set_target(Bot& b, mob_data* md, bool aggro, t_tick now) {
 	reset_route(b);
 }
 
+/**
+ * #871: o monstro em que quem ele segue esta batendo: o alvo do bot dele ou, jogando a mao, o alvo do ataque (ou da
+ * habilidade) em andamento. So vale se for monstro valido no mapa, a ate `grp_raio` de quem segue e que ele possa ferir.
+ */
+mob_data* alvo_do_lider(map_session_data* sd, Bot& b) {
+	map_session_data* l = midgard::grupo_lider_de(*sd);
+	if (l == nullptr || l == sd || l->m != sd->m)
+		return nullptr;
+	int32 gid = 0;
+	if (auto it = g_bots.find(l->status.char_id); it != g_bots.end() && it->second.mode == Mode::Hunt)
+		gid = it->second.target;
+	if (gid == 0) {
+		const unit_data* ud = unit_bl2ud(l);
+		if (ud != nullptr && ud->attacktimer != INVALID_TIMER)
+			gid = ud->target;
+		else if (ud != nullptr && ud->skilltimer != INVALID_TIMER)
+			gid = ud->skilltarget;
+	}
+	mob_data* md = gid != 0 ? map_id2md(gid) : nullptr;
+	if (!mob_valid(md, sd->m, true) || cheb(l->x, l->y, md->x, md->y) > b.grp_raio || refuse_reason(sd, b, md) != nullptr)
+		return nullptr;
+	return md;
+}
+
 /// Ainda preso na animacao do golpe (ou do dano)? Pedir para andar agora NAO e recusado: o
 /// unit_walktoxy agenda o passo para depois. Um pedido por tick empilhava passos velhos, que
 /// disparavam com o alvo ja no alcance, cancelavam o ataque e puxavam o personagem de volta.
@@ -1759,6 +1815,13 @@ bool hunt_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 		b.goal_mob = 0;
 		reset_route(b);
 		md = nullptr;
+	}
+	// #871: "Ajudar no alvo de quem eu sigo": o alvo de quem ele segue passa na frente de tudo, mesmo no meio de outra luta.
+	if (b.grupo_seguir && (b.grp_ajuda || b.grp_luta == 1)) {   // #872: o Defensor sempre ajuda quem ele segue
+		if (mob_data* lm = alvo_do_lider(sd, b); lm != nullptr && lm->id != b.target) {
+			set_target(b, lm, false, now);
+			md = lm;
+		}
 	}
 	// Reavalia: sem alvo, ou alguem comecou a te bater e o alvo atual nao e ele.
 	// #267/#388: com prioridade ligada, quem esta abaixo do topo tambem e reavaliado (um MVP ou chefe que apareceu toma o lugar).
@@ -4112,7 +4175,7 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 	// #789: no Seguir, voce se afastou demais: larga o alvo (ou o item) e vai atras.
 	if (b.mode == Mode::Hunt && b.grupo_seguir && !b.following) {
 		map_session_data* l = midgard::grupo_lider_de(*sd);
-		if (l != nullptr && l->m == sd->m && cheb(sd->x, sd->y, l->x, l->y) > GRUPO_COLEIRA) {
+		if (l != nullptr && l->m == sd->m && cheb(sd->x, sd->y, l->x, l->y) > b.grp_raio + 1) {
 			b.target = 0;
 			b.goal_mob = 0;
 			b.loot_gid = 0;
@@ -4713,6 +4776,10 @@ void load_cfg(map_session_data* sd, Bot& b) {
 	}
 	b.sups = parse_sups(cfg_str(sd, "sup.sk"));
 	b.posture = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.postura", 1), 0, 4));
+	b.grp_raio = static_cast<int32>(std::clamp<int64>(cfg_int(sd, "grp.raio", 9), 3, 30));   // #871
+	b.grp_ajuda = cfg_int(sd, "grp.ajuda", 0) != 0;
+	b.grp_luta = cfg_int(sd, "grp.luta", 0) == 1 ? 1 : 0;   // #872
+	b.grp_protege = cfg_int(sd, "grp.protege", 0) != 0;
 	b.follow = b.grupo_seguir || cfg_int(sd, "grp.seguir", 0) != 0;
 	parse_pot(cfg_str(sd, "sob.hp"), b.pot_hp);
 	parse_pot(cfg_str(sd, "sob.sp"), b.pot_sp);
@@ -4789,7 +4856,7 @@ void load_cfg(map_session_data* sd, Bot& b) {
 constexpr size_t MAX_PROFILES = 10;
 // O que um perfil guarda (a lista de monstros e por mapa: fica de fora, como no RO Classic).
 const char* PROFILE_KEYS[] = { "cfg.semdano", "cfg.rota", "cfg.mvp", "cfg.mvpprio", "cfg.chefeprio", "cfg.volta", "cfg.defender", "atk.modo", "atk.gsp", "atk.ele", "atk.sk", "sob.hp", "sob.sp", "sob.full", "sob.nao", "sob.sit", "sob.token",
-	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo",
+	"con.vel", "con.cura", "con.exp", "con.buf", "con.asa", "sup.sk", "grp.postura", "grp.seguir", "grp.raio", "grp.ajuda", "grp.luta", "grp.protege", "mun.cfg", "mun.perm", "mun.pm", "col.cfg", "col.ign", "moc.cfg", "prep.cfg", "prep.map", "prep.npc", "fb.map", "fb.cfg", "mvp.lista", "mvp.max", "mvp.modo",
 	"cls.zeny", "cls.endow", "cls.hide", "cls.hom", "cls.hate", "cls.feel" };
 
 std::string prof_path(const std::string& slug, const char* key) {
@@ -5752,6 +5819,8 @@ std::string state_json(map_session_data* sd) {
 	const std::string f6 = ",\"sup\":{\"sk\":[" + sups_text(parse_sups(cfg_str(sd, "sup.sk")), ',', true) + "]}"
 		+ ",\"suplearn\":[" + suplearn + "]"
 		+ ",\"grp\":{\"postura\":" + std::to_string(cfg_int(sd, "grp.postura", 1)) + ",\"seguir\":" + std::to_string(cfg_int(sd, "grp.seguir", 0))
+		+ ",\"raio\":" + std::to_string(std::clamp<int64>(cfg_int(sd, "grp.raio", 9), 3, 30)) + ",\"ajuda\":" + std::to_string(cfg_int(sd, "grp.ajuda", 0) != 0 ? 1 : 0)
+		+ ",\"luta\":" + std::to_string(cfg_int(sd, "grp.luta", 0) == 1 ? 1 : 0) + ",\"protege\":" + std::to_string(cfg_int(sd, "grp.protege", 0) != 0 ? 1 : 0)
 		+ ",\"party\":" + std::to_string(sd->status.party_id ? 1 : 0) + ",\"here\":" + std::to_string(here)
 		+ ",\"lead\":" + (i_lead ? "1" : "0") + ",\"hom\":" + (sd->hd != nullptr ? "1" : "0") + "}";
 	const bool town = md != nullptr && md->getMapFlag(MF_TOWN);
@@ -6055,6 +6124,31 @@ bool ui_set(map_session_data* sd, const char* body, std::string& problem) {
 				return false;
 			}
 			f5.emplace_back("#grp.seguir", v);
+		} else if (k == "raio") {   // #871
+			const int32 r = atoi(v.c_str());
+			if (v.empty() || v.size() > 2 || r < 3 || r > 30) {
+				problem = "distancia do Seguir tem que ser de 3 a 30";
+				return false;
+			}
+			f5.emplace_back("#grp.raio", std::to_string(r));
+		} else if (k == "ajuda") {   // #871
+			if (v != "0" && v != "1") {
+				problem = "ajudar no alvo tem que ser 0 ou 1";
+				return false;
+			}
+			f5.emplace_back("#grp.ajuda", v);
+		} else if (k == "luta") {   // #872
+			if (v != "0" && v != "1") {
+				problem = "jeito de lutar no Seguir tem que ser 0 ou 1";
+				return false;
+			}
+			f5.emplace_back("#grp.luta", v);
+		} else if (k == "protege") {   // #872
+			if (v != "0" && v != "1") {
+				problem = "proteger o grupo tem que ser 0 ou 1";
+				return false;
+			}
+			f5.emplace_back("#grp.protege", v);
 		} else if (k == "modo") {
 			if (v != "0" && v != "1" && v != "2") {
 				problem = "modo de ataque invalido";
@@ -6819,6 +6913,23 @@ std::string fila_reply(map_session_data* sd) {
 // caçadas da fila naquele mapa (os abates da party contam para todos no mesmo mapa). Ao completar, entrega para o dono.
 struct GEntry { uint32 cid = 0; int32 slot = -1; };
 std::unordered_map<int32, std::vector<GEntry>> g_gstop;   // char_id de quem joga -> caçadas da parada atual
+/// #873: mapa e monstros da parada atual de quem faz a fila (vazio = qualquer monstro do mapa). Os membros do grupo no mesmo
+/// mapa caçam essa lista por cima da lista do mapa deles, só enquanto a parada anda (nada é gravado na configuração deles).
+struct GAlvos { int16 m = -1; std::vector<int32> mobs; };
+std::unordered_map<int32, GAlvos> g_gstop_alvos;
+bool alvo_da_fila(map_session_data* sd, int32 mob_id) {
+	for (auto it = g_gstop_alvos.begin(); it != g_gstop_alvos.end(); ++it) {
+		if (it->second.m != sd->m || !g_gstop.count(it->first))
+			continue;
+		map_session_data* quem = map_charid2sd(it->first);
+		if (quem == nullptr || (quem != sd && !midgard::grupo_mesmo(*sd, *quem)))
+			continue;
+		const auto& v = it->second.mobs;
+		if (v.empty() || std::find(v.begin(), v.end(), mob_id) != v.end())
+			return true;
+	}
+	return false;
+}
 
 mod_store::s_target gdoc(map_session_data* sd) {
 	mod_store::s_target t;
@@ -6995,6 +7106,7 @@ bool gfila_next(map_session_data* sd, const char* why) {
 	if (old != g_bots.end() && old->second.mode != Mode::None)
 		stop(sd, old->second, nullptr);
 	g_gstop[sd->status.char_id] = parada;
+	g_gstop_alvos[sd->status.char_id] = { m, p.mobs };   // #873
 	g_pending[sd->status.char_id] = p;
 	ensure_timer();
 	say(sd, "[Auto Caca] fila do grupo (%s): %s, %d cacada(s).", why, mapa.c_str(), static_cast<int32>(parada.size()));

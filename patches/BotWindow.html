@@ -376,6 +376,33 @@
 					<label class="bw-switch"><input type="checkbox" class="bw-seguir"><i></i></label>
 				</div>
 				<div class="bw-card">
+					<h4>No Seguir (membro do grupo)</h4>
+					<p class="bw-hint">Vale quando este personagem está no grupo, no modo Seguir. Muda na hora, sem reiniciar nada.</p>
+					<div class="bw-row">
+						<div>
+							<b>Como ele luta</b>
+							<p class="bw-hint"><b>Caça perto:</b> pega qualquer monstro marcado perto de quem ele segue. <b>Defensor:</b> não procura monstro; só luta quando quem ele segue ataca ou é atacado, ou quando ele mesmo é atacado. Acabou a ameaça, volta a seguir.</p>
+						</div>
+						<span class="ui-seg"><button data-luta="0">Caça perto</button><button data-luta="1">Defensor</button></span>
+					</div>
+					<div class="bw-slider"><span>Caçar até <b class="bw-grp-raio-v">9</b> células de quem ele segue</span><input type="range" class="bw-grp-raio" min="3" max="30" value="9"></div>
+					<p class="bw-hint">Monstro mais longe que isso fica de fora; passando disso mais uma célula, ele larga o alvo e volta para perto.</p>
+					<div class="bw-row">
+						<div>
+							<b>Ajudar no alvo de quem eu sigo</b>
+							<p class="bw-hint">O monstro em que quem ele segue está batendo (o do bot ou o seu, jogando à mão) passa na frente de tudo: ele larga o que estiver fazendo e vai junto.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-grp-ajuda"><i></i></label>
+					</div>
+					<div class="bw-row">
+						<div>
+							<b>Proteger todo o grupo</b>
+							<p class="bw-hint">Só no Defensor: também entra na luta quando outro personagem do grupo é atacado perto de quem ele segue.</p>
+						</div>
+						<label class="bw-switch"><input type="checkbox" class="bw-grp-protege"><i></i></label>
+					</div>
+				</div>
+				<div class="bw-card">
 					<h4>Seu grupo</h4>
 					<p class="bw-hint bw-party-info"></p>
 				</div>

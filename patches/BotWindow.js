@@ -196,6 +196,8 @@ function draftFrom(data) {
 		...sobFrom(data?.sob), ...conFrom(data?.con),
 		sup: (data?.sup?.sk || []).map(a => ({ id: a[0], lv: a[1], on: !!a[2], dest: a[3], lim: a[4], boss: !!a[5] })),
 		postura: Number(data?.grp?.postura ?? 1), seguir: !!data?.grp?.seguir,
+		raio: Number(data?.grp?.raio ?? 9), ajuda: !!data?.grp?.ajuda,   // #871
+		luta: Number(data?.grp?.luta || 0), protege: !!data?.grp?.protege,   // #872
 		mun: {
 			on: !!data?.mun?.on, modo: Number(data?.mun?.modo || 0), fixa: Number(data?.mun?.fixa || 0),
 			perm: (data?.mun?.perm || []).map(Number), pm: new Map((data?.mun?.pm || []).map(([m, i]) => [Number(m), Number(i)]))
@@ -259,7 +261,7 @@ function slotKey(s) {
 const atkKey = d => `modo=${d.modo};gsp=${d.gsp};ele=${d.ele};sk=${d.sk.map(slotKey).join('|')}`;
 // "id:nv:on:destino:hp" e ":1" no fim quando o buff é só em chefe/MVP.
 const supKey = d => `sup=${d.sup.map(x => `${x.id}:${x.lv}:${x.on ? 1 : 0}:${x.dest}:${x.lim}${x.boss ? ':1' : ''}`).join('|')}`;
-const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0}`;
+const grpKey = d => `postura=${d.postura};seguir=${d.seguir ? 1 : 0};raio=${d.raio};ajuda=${d.ajuda ? 1 : 0};luta=${d.luta};protege=${d.protege ? 1 : 0}`;
 const munKey = d => `mun=${d.mun.on ? 1 : 0}:${d.mun.modo}:${d.mun.fixa};perm=${d.mun.perm.join(',')};pm=${[...d.mun.pm].sort((a, b) => a[0] - b[0]).map(([m, i]) => `${m}-${i}`).join(',')}`;
 const colKey = d => `col=${d.col.on ? 1 : 0}:${d.col.raio};cign=${d.col.ign.join(',')}`;
 const fbKey = d => `fb=${d.fb.fila ? 1 : 0}:${d.fb.morte ? 1 : 0};fbmapa=${d.fb.mapa}`;
@@ -1253,6 +1255,14 @@ function drawGrp() {
 	});
 	$('.bw-seguir').checked = draft.seguir || draft.postura === 4;
 	$('.bw-seguir').disabled = draft.postura === 4;
+	$('.bw-grp-raio').value = String(draft.raio);   // #871
+	$('.bw-grp-raio-v').textContent = String(draft.raio);
+	$('.bw-grp-ajuda').checked = draft.ajuda || draft.luta === 1;
+	$('.bw-grp-ajuda').disabled = draft.luta === 1;   // #872: o Defensor sempre ajuda quem ele segue
+	root().querySelectorAll('[data-luta]').forEach(b => b.classList.toggle('on', +b.dataset.luta === draft.luta));
+	$('.bw-grp-protege').checked = draft.protege;
+	$('.bw-grp-protege').closest('.bw-row').classList.toggle('off', draft.luta !== 1);
+	$('.bw-grp-protege').disabled = draft.luta !== 1;
 	const g = server?.grp || {};
 	$('.bw-party-info').textContent = !g.party
 		? 'Você não está num grupo: os destinos "No grupo" e "No líder" do Suporte valem quando estiver. Os companheiros contam como grupo.'
@@ -1862,6 +1872,10 @@ BotWindow.init = function () {
 	$('.bw-prep-mapa').addEventListener('input', e => { draft.prep.mapa = e.target.value.trim().replace(/[;=\s]/g, ''); drawFoot(); });
 	$('.bw-prep-npc').addEventListener('input', e => { draft.prep.npc = e.target.value.replace(/[;=]/g, '').trim(); drawFoot(); });
 	$('.bw-seguir').addEventListener('change', e => { draft.seguir = e.target.checked; drawFoot(); });
+	$('.bw-grp-raio').addEventListener('input', e => { draft.raio = Number(e.target.value); $('.bw-grp-raio-v').textContent = e.target.value; drawFoot(); });   // #871
+	$('.bw-grp-ajuda').addEventListener('change', e => { draft.ajuda = e.target.checked; drawFoot(); });
+	root().querySelectorAll('[data-luta]').forEach(b => b.addEventListener('click', () => { draft.luta = +b.dataset.luta; drawGrp(); drawFoot(); }));   // #872
+	$('.bw-grp-protege').addEventListener('change', e => { draft.protege = e.target.checked; drawFoot(); });
 	$('.bw-mun-on').addEventListener('change', e => { draft.mun.on = e.target.checked; drawMun(); drawFoot(); });
 	root().querySelectorAll('input[name="bw-mun-modo"]').forEach(r => r.addEventListener('change', () => {
 		draft.mun.modo = Number(r.value);

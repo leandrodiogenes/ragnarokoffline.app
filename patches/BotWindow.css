@@ -138,6 +138,7 @@
 #BotWindow .bw-slider b { color: var(--ui-info); }
 #BotWindow .bw-slider input { width: 100%; accent-color: var(--ui-ac); }
 #BotWindow .bw-slider.off { opacity: .45; }
+#BotWindow .bw-row.off { opacity: .55; }   /* #872: Proteger todo o grupo fora do Defensor */
 #BotWindow .bw-sk-ele { min-width: 38px; text-align: center; font: bold calc(var(--ui-fs) - 3px) var(--ui-font); color: var(--ui-tx-2); }
 #BotWindow .bw-sk-ele.forte { color: var(--ui-ok); }
 #BotWindow .bw-sk-ele.fraca { color: var(--ui-warn); }
