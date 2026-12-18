@@ -135,6 +135,7 @@ map_session_data* com_conexao(uint32 chave) {
 
 void avisar_widget(map_session_data* quem, const std::string& texto = "mudou");
 
+
 /// Modo do membro (#789), guardado no personagem (MG_GRUPO_MODO): o que ele faz quando você não o controla.
 enum e_modo : int32 { MODO_SEGUIR = 0, MODO_SOLO = 1, MODO_PARADO = 2 };
 int32 modo_de(map_session_data& s) {
@@ -145,6 +146,26 @@ int32 modo_de(map_session_data& s) {
 uint32 chave_de(const map_session_data& sd) {
 	auto it = g_de.find(sd.status.char_id);
 	return it == g_de.end() ? 0 : it->second;
+}
+
+/// #803 (subgrupos): quem o membro segue, guardado no personagem (MG_GRUPO_SEGUE = char_id; 0 = quem você controla).
+uint32 segue_cid(map_session_data& s) {
+	const int64 v = pc_readglobalreg(&s, add_str("MG_GRUPO_SEGUE"));
+	return v > 0 ? static_cast<uint32>(v) : 0;
+}
+
+/// Quem `s` segue agora: o membro escolhido, se estiver no grupo, no mesmo mapa e de pé; senão quem tem a conexão. Dois que
+/// se seguem: o 2º (quem é seguido por quem ele segue) volta para você. nullptr = sem dono.
+map_session_data* seguido(map_session_data& s, map_session_data* dono) {
+	const uint32 alvo = segue_cid(s);
+	if (alvo == 0 || alvo == s.status.char_id || dono == nullptr || alvo == dono->status.char_id)
+		return dono;
+	map_session_data* m = map_charid2sd(static_cast<int32>(alvo));
+	if (m == nullptr || chave_de(*m) == 0 || chave_de(*m) != chave_de(s) || m->m != s.m || pc_isdead(m) || !m->state.active || m->prev == nullptr)
+		return dono;
+	if (m->fd == 0 && segue_cid(*m) == s.status.char_id)
+		return dono;   // um segue o outro: não andam em roda
+	return m;
 }
 
 /// Membro carregado do grupo de `sd` pelo nome (sem caixa) ou char_id.
@@ -246,6 +267,9 @@ void tirar_do_jogo(uint32 cid) {
 	add_timer(gettick() + 1, grupo_quit_timer, 0, static_cast<intptr_t>(cid));
 }
 
+/// #806: no 1º mapa de cada login, o personagem que você controla usa o perfil de jogo do Auto Caça (a troca marca o dela).
+std::unordered_set<uint32> g_papel_login;
+
 /// Motivo para não trocar agora ("" = pode).
 std::string impedimento(const map_session_data& s) {
 	if (!s.state.active || s.prev == nullptr || s.state.warping || s.state.changemap)
@@ -300,13 +324,16 @@ TIMER_FUNC(grupo_troca_timer) {
 		return 0;
 	}
 
-	// #789: o bot de quem você vai controlar para; o de quem fica sem client o tique religa no modo dele.
-	autocaca_grupo_parar(nxt);
+	// #789: o de quem fica sem client o tique religa no modo dele. #823: o de quem você vai controlar continua caçando, agora
+	// como o seu bot e ainda no perfil de membro (o client pergunta se troca para o seu perfil); sem bot, ele fica parado.
+	const bool continua = autocaca_grupo_assumir(nxt);
 	autocaca_grupo_parar(cur);
 	unit_stop_walking(cur, USW_FIXPOS);
 	unit_stop_attack(cur);
-	unit_stop_walking(nxt, USW_FIXPOS);
-	unit_stop_attack(nxt);
+	if (!continua) {
+		unit_stop_walking(nxt, USW_FIXPOS);
+		unit_stop_attack(nxt);
+	}
 
 	// Kafra (#796): quem sai grava o que mudou (Auto Store mexe nela fechada); quem entra recarrega do banco depois disso.
 	if (cur->storage.dirty)
@@ -343,7 +370,9 @@ TIMER_FUNC(grupo_troca_timer) {
 	nxt->state.connect_new = 1;
 	g_trocou.insert(nxt->status.char_id);
 	g_dono[chave_de(*nxt)] = nxt->status.char_id;
-	autocaca_papel(nxt, "jogo");   // #806: quem você assume usa o perfil de jogo (o client pergunta se ele caçava)
+	g_papel_login.insert(nxt->status.char_id);   // o 1º mapa dele não mexe no papel: a troca decide
+	if (!continua)
+		autocaca_papel(nxt, "jogo");   // #806: quem você assume usa o perfil de jogo; caçando, continua no de membro até a resposta
 	ShowInfo("Midgard grupo: conexão %d passou de %s (char %u) para %s (char %u).\n", fd, cur->status.name, cur->status.char_id,
 		nxt->status.name, nxt->status.char_id);
 	if (pc_setpos(nxt, nxt->mapindex, nxt->x, nxt->y, CLR_OUTSIGHT) != SETPOS_OK)
@@ -683,6 +712,72 @@ std::string ficha_json(map_session_data& s) {
 	return o.str();
 }
 
+/// #822: ficha de quem está fora do grupo (fora do mundo), lida do banco, só leitura: o que foi salvo da última vez. Só
+/// personagens da mesma conta principal. Sem peso (não fica no banco): -1. Devolve "" se não achar.
+std::string ficha_banco(map_session_data& sd, uint32 cid) {
+	const std::string contas = contas_sql(conta_de(sd));
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `char_id`, `name`, `class`, `base_level`, `job_level`, `str`, `agi`, `vit`, `int`, `dex`, `luk`, "
+			"`pow`, `sta`, `wis`, `spl`, `con`, `crt`, `hp`, `max_hp`, `sp`, `max_sp`, `zeny`, `last_map`, `last_x`, `last_y`, `base_exp`, `job_exp` "
+			"FROM `char` WHERE `char_id` = %u AND `account_id` IN (%s) LIMIT 1", cid, contas.c_str())) {
+		Sql_ShowDebug(mmysql_handle);
+		return "";
+	}
+	if (SQL_SUCCESS != Sql_NextRow(mmysql_handle)) {
+		Sql_FreeResult(mmysql_handle);
+		return "";
+	}
+	char* d[27] = {};
+	for (int32 i = 0; i < 27; ++i)
+		Sql_GetData(mmysql_handle, i, &d[i], nullptr);
+	auto num = [&](int32 i) { return d[i] != nullptr ? std::string(d[i]) : std::string("0"); };
+	const uint16 classe = static_cast<uint16>(std::strtoul(num(2).c_str(), nullptr, 10));
+	const uint32 base = std::strtoul(num(3).c_str(), nullptr, 10), job = std::strtoul(num(4).c_str(), nullptr, 10);
+	const t_exp bexp = std::strtoull(num(25).c_str(), nullptr, 10), jexp = std::strtoull(num(26).c_str(), nullptr, 10);
+	auto permil = [](t_exp v, t_exp next) { return next > 0 ? static_cast<int32>(std::min<t_exp>(1000, v * 1000 / next)) : 1000; };
+	std::ostringstream o;
+	o << "{\"cid\":" << num(0) << ",\"nome\":\"" << jesc(d[1]) << "\",\"classe\":" << classe << ",\"base\":" << base << ",\"job\":" << job
+	  << ",\"st\":[" << num(5) << ',' << num(6) << ',' << num(7) << ',' << num(8) << ',' << num(9) << ',' << num(10) << "],\"tr\":["
+	  << num(11) << ',' << num(12) << ',' << num(13) << ',' << num(14) << ',' << num(15) << ',' << num(16) << "],\"hp\":" << num(17)
+	  << ",\"hpm\":" << num(18) << ",\"sp\":" << num(19) << ",\"spm\":" << num(20) << ",\"peso\":-1,\"pesom\":-1,\"zeny\":" << num(21)
+	  << ",\"mapa\":\"" << jesc(d[22]) << "\",\"x\":" << num(23) << ",\"y\":" << num(24)
+	  << ",\"bexp\":" << permil(bexp, job_db.get_baseExp(classe, base)) << ",\"jexp\":" << permil(jexp, job_db.get_jobExp(classe, job)) << ",\"eq\":[";
+	Sql_FreeResult(mmysql_handle);
+	// Equipamento: a posição do banco é a máscara EQP; a janela usa a vaga EQI. Arma de duas mãos vale uma vez.
+	const std::pair<int32, int32> vagas[] = { { EQP_HAND_R, EQI_HAND_R }, { EQP_HAND_L, EQI_HAND_L }, { EQP_HEAD_TOP, EQI_HEAD_TOP },
+		{ EQP_HEAD_MID, EQI_HEAD_MID }, { EQP_HEAD_LOW, EQI_HEAD_LOW }, { EQP_ARMOR, EQI_ARMOR }, { EQP_GARMENT, EQI_GARMENT },
+		{ EQP_SHOES, EQI_SHOES }, { EQP_ACC_L, EQI_ACC_L }, { EQP_ACC_R, EQI_ACC_R } };
+	bool primeiro = true;
+	if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT `nameid`, `refine`, `equip` FROM `inventory` WHERE `char_id` = %u AND `equip` <> 0", cid)) {
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			char* e[3] = {};
+			for (int32 i = 0; i < 3; ++i)
+				Sql_GetData(mmysql_handle, i, &e[i], nullptr);
+			const int32 pos = e[2] != nullptr ? std::atoi(e[2]) : 0;
+			for (const auto& [eqp, eqi] : vagas)
+				if (pos & eqp) {
+					o << (primeiro ? "" : ",") << '[' << eqi << ',' << (e[0] != nullptr ? e[0] : "0") << ',' << (e[1] != nullptr ? e[1] : "0") << ']';
+					primeiro = false;
+					break;   // a 1ª vaga da máscara (duas mãos, os dois acessórios de uma vez: uma linha só)
+				}
+		}
+	}
+	Sql_FreeResult(mmysql_handle);
+	o << "],\"sk\":[";
+	primeiro = true;
+	if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT `id`, `lv` FROM `skill` WHERE `char_id` = %u AND `lv` > 0 AND `flag` = 0", cid)) {
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			char* k[2] = {};
+			Sql_GetData(mmysql_handle, 0, &k[0], nullptr);
+			Sql_GetData(mmysql_handle, 1, &k[1], nullptr);
+			o << (primeiro ? "" : ",") << '[' << (k[0] != nullptr ? k[0] : "0") << ',' << (k[1] != nullptr ? k[1] : "0") << ']';
+			primeiro = false;
+		}
+	}
+	Sql_FreeResult(mmysql_handle);
+	o << "],\"modo\":0,\"bot\":\"\",\"banco\":1}";
+	return o.str();
+}
+
 /// Aparência para o desenho do personagem (CharSprite): [sexo, cabelo, cor do cabelo, cor da roupa, body2, arma, escudo, baixo, topo, meio, capa].
 std::string aparencia(const map_session_data& s) {
 	const view_data& v = s.vd;
@@ -691,6 +786,17 @@ std::string aparencia(const map_session_data& s) {
 	  << v.look[LOOK_BODY2] << ',' << v.look[LOOK_WEAPON] << ',' << v.look[LOOK_SHIELD] << ',' << v.look[LOOK_HEAD_BOTTOM] << ','
 	  << v.look[LOOK_HEAD_TOP] << ',' << v.look[LOOK_HEAD_MID] << ',' << v.look[LOOK_ROBE] << ']';
 	return o.str();
+}
+
+/// #828: zeny, slots da mochila (usados, total) e peso / peso máximo (em unidades do jogo) para a barra do Grupo.
+std::string mochila(const map_session_data& s) {
+	int32 usados = 0;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i)
+		if (s.inventory.u.items_inventory[i].nameid != 0)
+			++usados;
+	const int32 total = s.status.inventory_slots > 0 ? s.status.inventory_slots : MAX_INVENTORY;
+	return std::to_string(s.status.zeny) + "," + std::to_string(usados) + "," + std::to_string(total) + "," + std::to_string(s.weight / 10) + ","
+		+ std::to_string(s.max_weight / 10);
 }
 
 std::string estado_json(map_session_data& sd, bool conta = true) {
@@ -711,7 +817,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			+ std::to_string(s->status.base_level) + "," + std::to_string(s->status.job_level) + "," + std::to_string(st.hp) + "," + std::to_string(st.max_hp)
 			+ "," + std::to_string(st.sp) + "," + std::to_string(st.max_sp) + ",\"" + jesc(map_getmapdata(s->m)->name) + "\"," + (s->fd > 0 ? "1" : "0") + ","
 			+ (pc_isdead(s) ? "1" : "0") + "," + std::to_string(modo_de(*s)) + ",\"" + jesc(s->fd > 0 ? "" : autocaca_estado(cid)) + "\"," + aparencia(*s) + ","
-			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "]";   // #813: líder = mora na conta principal
+			+ (s->status.account_id == conta_de(*s) ? "1" : "0") + "," + std::to_string(segue_cid(*s)) + "," + mochila(*s) + "]";   // #813: líder na principal; #803: quem segue; #828: zeny, mochila, peso
 	}
 	if (conta)
 		ler_contas();   // lista completa (janela aberta): relê as contas ligadas; Ligar/Desligar mudam elas na seleção, no char-server
@@ -720,7 +826,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 		// barra do grupo (#792): a cada poucos segundos, sem ir ao banco
 	} else if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT `char_id`, `account_id`, `name`, `class`, `base_level`, `online`, `job_level`, "
 			"IF(`sex`='F',0,1), `hair`, `hair_color`, `clothes_color`, `body`, `weapon`, `shield`, `head_bottom`, `head_top`, `head_mid`, `robe`, `last_map` "
-			"FROM `char` WHERE `account_id` IN (%s) ORDER BY `base_level` DESC, `char_id`", contas.c_str())) {
+			"FROM `char` WHERE `account_id` IN (%s) ORDER BY %s`base_level` DESC, `char_id`", contas.c_str(), ordem_sql(sd).c_str())) {
 		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
 			char* d[19] = {};
 			for (int32 i = 0; i < 19; ++i)
@@ -870,8 +976,10 @@ TIMER_FUNC(grupo_tick) {
 				g_longe.erase(cid);
 				continue;
 			}
-			// Seguir e ficou longe (preso atrás de algo, caminho que não fecha) por uns segundos: vem para o seu lado.
-			if (modo == MODO_SEGUIR && distance_bl(s, dono) > LONGE_CELULAS) {
+			// Seguir e ficou longe (preso atrás de algo, caminho que não fecha) por uns segundos: vem para o lado de quem ele segue
+			// (você ou, no subgrupo #803, o membro escolhido).
+			map_session_data* guia = seguido(*s, dono);
+			if (modo == MODO_SEGUIR && distance_bl(s, guia) > LONGE_CELULAS) {
 				auto [it, novo] = g_longe.try_emplace(cid, gettick());
 				if (!novo && DIFF_TICK(gettick(), it->second) >= LONGE_MS) {
 					autocaca_grupo_parar(s);
@@ -890,7 +998,7 @@ TIMER_FUNC(grupo_tick) {
 			if (autocaca_is_hunting(cid) || autocaca_grupo_cacar(s, modo == MODO_SEGUIR))
 				continue;
 			if (modo == MODO_SEGUIR)
-				andar_ate(*s, *dono);   // cidade ou mapa sem grade: o bot não caça, mas ele vem junto
+				andar_ate(*s, *guia);   // cidade ou mapa sem grade: o bot não caça, mas ele vem junto
 		}
 		cuidar_party(*dono, membros);
 	}
@@ -951,7 +1059,10 @@ map_session_data* grupo_lider_de(const map_session_data& sd) {
 	if (chave == 0 || sd.fd != 0)
 		return nullptr;
 	map_session_data* dono = com_conexao(chave);
-	return dono != nullptr && dono != &sd && dono->m == sd.m ? dono : nullptr;
+	if (dono == nullptr || dono == &sd)
+		return nullptr;
+	map_session_data* guia = seguido(const_cast<map_session_data&>(sd), dono);   // #803: o membro escolhido ou você
+	return guia != nullptr && guia != &sd && guia->m == sd.m ? guia : nullptr;
 }
 
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
@@ -968,6 +1079,26 @@ uint32 conta_principal(uint32 account_id) {
 
 uint32 conta_de(const map_session_data& sd) {
 	return conta_principal(sd.status.account_id);
+}
+
+/// #816: a ordem dos personagens da conta (seleção do login, janela Personagens e "Na conta"), em #MG_ORDEM$ da principal:
+/// char_ids separados por vírgula. Só dígitos e vírgulas.
+std::string ordem_conta(map_session_data& sd) {
+	const char* v = pc_readaccountregstr(&sd, add_str("#MG_ORDEM$"));
+	std::string out;
+	for (const char* p = v != nullptr ? v : ""; *p != '\0'; ++p)
+		if (ISDIGIT(*p) || *p == ',')
+			out += *p;
+	while (!out.empty() && out.back() == ',')
+		out.pop_back();
+	while (!out.empty() && out.front() == ',')
+		out.erase(out.begin());
+	return out;
+}
+
+std::string ordem_sql(map_session_data& sd) {
+	const std::string l = ordem_conta(sd);
+	return l.empty() ? "" : "FIELD(`char_id`," + l + ") = 0, FIELD(`char_id`," + l + "), ";
 }
 
 std::string contas_sql(uint32 principal) {
@@ -1163,11 +1294,33 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 				autocaca_grupo_parar(s);   // o tique religa no modo novo
 			out = std::string("ok|") + s->status.name + (modo == MODO_SEGUIR ? ": seguindo você." : modo == MODO_SOLO ? ": caçando sozinho no mapa." : ": parado.");
 		}
+	} else if (verbo == "segue" && !alvo.empty()) {
+		// #803: `segue <cid> <alvo>` = quem o membro segue no Seguir (0 = quem você controla).
+		uint32 cid = 0, quem = 0;
+		std::istringstream a(alvo);
+		a >> cid >> quem;
+		map_session_data* s = cid != 0 ? achar_membro(*sd, std::to_string(cid)) : nullptr;
+		map_session_data* q = quem != 0 ? achar_membro(*sd, std::to_string(quem)) : nullptr;
+		if (s == nullptr || quem == cid || (quem != 0 && q == nullptr && quem != sd->status.char_id)) {
+			out = "err|Pedido inválido.";
+		} else {
+			if (quem == sd->status.char_id)
+				quem = 0;   // seguir quem você controla é o padrão
+			pc_setglobalreg(s, add_str("MG_GRUPO_SEGUE"), static_cast<int64>(quem));
+			out = std::string("ok|") + s->status.name + (quem == 0 ? " segue quem você controla." : " segue " + std::string(q->status.name) + ".");
+		}
 	} else if (verbo == "ficha" && !alvo.empty()) {
 		map_session_data* s = achar_membro(*sd, alvo);
 		if (s == nullptr && (alvo == std::to_string(sd->status.char_id) || !strcmpi(alvo.c_str(), sd->status.name)))
 			s = sd;
-		out = s == nullptr || s->prev == nullptr ? "err|Este personagem não está no grupo agora." : "ok|" + ficha_json(*s);
+		if (s != nullptr && s->prev != nullptr) {
+			out = "ok|" + ficha_json(*s);
+		} else {
+			// #822: fora do grupo (ou fora do mundo): o que está salvo no banco
+			const uint32 cid = std::strtoul(alvo.c_str(), nullptr, 10);
+			const std::string f = cid != 0 && map_charid2sd(static_cast<int32>(cid)) == nullptr ? ficha_banco(*sd, cid) : "";
+			out = f.empty() ? "err|Este personagem não está no grupo agora." : "ok|" + f;
+		}
 	} else if (verbo == "chamar") {
 		const uint32 so = alvo.empty() ? 0 : std::strtoul(alvo.c_str(), nullptr, 10);
 		out = "ok|" + std::to_string(acao_chamar(*sd, so)) + " ao seu lado.";
@@ -1183,6 +1336,48 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		const std::string why = acao_ir(*sd, cid);
 		map_session_data* m = map_charid2sd(static_cast<int32>(cid));
 		out = why.empty() ? std::string("ok|Indo até ") + (m != nullptr ? m->status.name : "ele") + "..." : "err|" + why;
+	} else if (verbo == "ordem-conta" && !alvo.empty()) {
+		// #816: a ordem dos personagens da conta; o char-server põe cada um na vaga da ordem na próxima seleção. `alvo` é a ordem
+		// nova dos de "Na conta"; os outros (membros do grupo) ficam onde estavam na ordem salva.
+		auto ler = [](const std::string& txt) {
+			std::vector<uint32> v;
+			std::istringstream in(txt);
+			for (std::string tok; std::getline(in, tok, ',');)
+				if (const uint32 c = std::strtoul(tok.c_str(), nullptr, 10); c != 0 && std::find(v.begin(), v.end(), c) == v.end())
+					v.push_back(c);
+			return v;
+		};
+		const std::vector<uint32> novo = ler(alvo);
+		std::vector<uint32> antes = ler(ordem_conta(*sd));
+		if (antes.empty()) {
+			// Sem ordem salva: parte da ordem de hoje com TODOS os personagens (senão quem não foi arrastado, como os do grupo,
+			// ia para as vagas que sobram no fim). Mesma ordem da seleção: a principal primeiro, pela vaga.
+			const uint32 p = conta_de(*sd);
+			if (SQL_SUCCESS == Sql_Query(mmysql_handle, "SELECT `char_id` FROM `char` WHERE `account_id` IN (%s) AND `delete_date` = 0 ORDER BY `account_id` <> %u, `char_num`, `char_id`",
+					contas_sql(p).c_str(), p)) {
+				while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+					char* d = nullptr;
+					Sql_GetData(mmysql_handle, 0, &d, nullptr);
+					if (d != nullptr)
+						antes.push_back(static_cast<uint32>(std::strtoul(d, nullptr, 10)));
+				}
+			}
+			Sql_FreeResult(mmysql_handle);
+		}
+		std::vector<uint32> junta;
+		size_t k = 0;
+		for (uint32 c : antes)
+			if (std::find(novo.begin(), novo.end(), c) == novo.end())
+				junta.push_back(c);
+			else if (k < novo.size())
+				junta.push_back(novo[k++]);
+		while (k < novo.size())
+			junta.push_back(novo[k++]);
+		std::string l;
+		for (uint32 c : junta)
+			l += (l.empty() ? "" : ",") + std::to_string(c);
+		pc_setaccountregstr(sd, add_str("#MG_ORDEM$"), l.c_str());
+		out = "ok|Ordem salva: vale na janela Personagens e na próxima seleção de personagem.";
 	} else if (verbo == "ordem" && !alvo.empty()) {
 		out = acao_ordem(*sd, alvo) ? "ok|Ordem salva." : "err|Você ainda não tem grupo.";
 		if (sd->fd > 0)
@@ -1242,8 +1437,6 @@ bool grupo_loaded(map_session_data& sd) {
 	return true;
 }
 
-/// #806: no 1º mapa de cada login, o personagem que você controla usa o perfil de jogo do Auto Caça.
-std::unordered_set<uint32> g_papel_login;
 
 void grupo_map_loaded(map_session_data& sd) {
 	if (sd.fd > 0 && g_papel_login.insert(sd.status.char_id).second)

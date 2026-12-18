@@ -235,6 +235,8 @@ function renderGrid() {
 		const b = document.createElement('button');
 		b.className = `ch${c.gid === sel ? ' sel' : ''}${c.gid === cur ? ' cur' : ''}`;
 		b.dataset.gid = String(c.gid);
+		b.draggable = true;   // #816: arrastar para ordenar (vale aqui, na seleção do login e na janela do Grupo)
+		b.title = 'Clique: ver · Clique duplo: entrar · Arraste: mudar a ordem';
 		const art = document.createElement('div');
 		art.className = 'por';
 		art.append(figure(c.look, 220, 200));
@@ -518,6 +520,42 @@ win.init = function () {
 		const b = event.target.closest('.ch[data-gid]');
 		if (b) pick(Number(b.dataset.gid));
 	});
+	// #816: a ordem de todos os personagens, salva na conta principal (@grupoui ordem-conta); a seleção do login segue a mesma
+	// Marca de onde cai (como os depósitos da Kafra, #239): uma linha antes ou depois do card, pela metade dele.
+	let arrasta = 0, marca = null;
+	const grid = r.querySelector('.grid');
+	const limparMarca = () => grid.querySelectorAll('.ch.ins-antes, .ch.ins-depois').forEach(n => n.classList.remove('ins-antes', 'ins-depois'));
+	grid.addEventListener('dragstart', e => { const b = e.target.closest?.('.ch[data-gid]'); if (!b) return; arrasta = Number(b.dataset.gid); marca = null; e.dataTransfer.effectAllowed = 'move'; b.classList.add('drag'); });
+	grid.addEventListener('dragend', e => { e.target.closest?.('.ch')?.classList.remove('drag'); arrasta = 0; marca = null; limparMarca(); });
+	grid.addEventListener('dragover', e => {
+		const c = e.target.closest?.('.ch[data-gid]');
+		if (!arrasta || !c) return;
+		e.preventDefault();
+		e.dataTransfer.dropEffect = 'move';
+		const caixa = c.getBoundingClientRect(), depois = e.clientX > caixa.left + caixa.width / 2;
+		if (marca?.card === c && marca.depois === depois) return;
+		limparMarca();
+		marca = { card: c, depois };
+		if (Number(c.dataset.gid) !== arrasta) c.classList.add(depois ? 'ins-depois' : 'ins-antes');
+	});
+	grid.addEventListener('dragleave', e => { if (!grid.contains(e.relatedTarget)) { limparMarca(); marca = null; } });
+	grid.addEventListener('drop', async e => {
+		const alvo = marca?.card || e.target.closest?.('.ch[data-gid]');
+		const depois = marca ? marca.depois : false;
+		limparMarca();
+		marca = null;
+		if (!arrasta || !alvo) return;
+		e.preventDefault();
+		if (Number(alvo.dataset.gid) === arrasta) { arrasta = 0; return; }
+		const ids = chars().map(c => c.gid).filter(id => id !== arrasta);
+		const at = ids.indexOf(Number(alvo.dataset.gid));
+		ids.splice(at < 0 ? ids.length : at + (depois ? 1 : 0), 0, arrasta);
+		arrasta = 0;
+		let r2 = '';
+		try { r2 = String(await ask('grupoui', `ordem-conta ${ids.join(',')}`, 8000)); } catch { r2 = 'err|O servidor não respondeu.'; }
+		if (r2.startsWith('ok')) { await fetchServer(); renderGrid(); }
+		try { UiTheme.winToast(win, r2.slice(r2.indexOf('|') + 1), r2.startsWith('ok') ? 'ok' : 'bad'); } catch { /* sem tema */ }
+	});
 	r.querySelector('.grid').addEventListener('dblclick', event => {
 		const b = event.target.closest('.ch[data-gid]');
 		if (b) { pick(Number(b.dataset.gid)); tryEnter(); }
@@ -605,6 +643,10 @@ const CSS = `
 .ch:hover{background:var(--tile-h);border-color:var(--line2)}
 .ch.sel{border-color:var(--ac);background:var(--ac2);box-shadow:0 0 0 1px var(--ac) inset}
 .ch.sel:hover { filter: var(--ui-hov-f); }
+.ch.drag{opacity:.4}
+.ch.ins-antes::after,.ch.ins-depois::after{content:"";position:absolute;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--ac);box-shadow:0 0 8px var(--ac);pointer-events:none}
+.ch.ins-antes::after{left:-2px}
+.ch.ins-depois::after{right:-2px}
 .por{position:relative;width:100%;height:164px;border-radius:8px;margin-bottom:6px;background:radial-gradient(ellipse 55% 40% at 50% 80%,color-mix(in srgb,var(--ui-info) 22%,transparent),transparent 72%),var(--ui-field)}
 .por canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .ch.cur .por::after{content:"";position:absolute;left:8px;top:8px;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px rgba(0,0,0,.35),0 0 8px var(--ok)}

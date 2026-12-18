@@ -42,6 +42,8 @@ uint32 conta_principal(uint32 account_id);
 uint32 conta_de(const map_session_data& sd);
 /// Contas de login de uma conta principal, para `account_id IN (...)` (a própria principal primeiro). Ex.: "2000000,2000009".
 std::string contas_sql(uint32 principal);
+/// #816: "FIELD(...) = 0, FIELD(...), " para pôr no ORDER BY a ordem dos personagens da conta (#MG_ORDEM$), ou "".
+std::string ordem_sql(map_session_data& sd);
 
 /// Variável de conta `#` mudou num personagem (pc_setregistry / pc_setregistry_str, #795): o mesmo valor vai para a
 /// memória dos outros personagens online da mesma conta principal (o cash e os pontos Kafra também nos campos do sd).

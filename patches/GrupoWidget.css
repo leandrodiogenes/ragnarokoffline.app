@@ -1,6 +1,6 @@
 /* Barra do Grupo (épico 55, #792). Sobre o jogo: fundo --ui-bg. Só tokens e kit do tema. Prévia: docs/grupo-personagens/preview.html */
 :host { --ui-mod: #6f9bd1; }
-#GrupoWidget{box-sizing:border-box;width:262px;display:flex;flex-direction:column;gap:5px;color:var(--ui-tx);font:var(--ui-fs)/1.3 var(--ui-font);user-select:none}
+#GrupoWidget{box-sizing:border-box;width:272px;display:flex;flex-direction:column;gap:5px;color:var(--ui-tx);font:var(--ui-fs)/1.3 var(--ui-font);user-select:none}
 #GrupoWidget *{box-sizing:border-box}
 #GrupoWidget[hidden]{display:none}
 /* cabeçalho: arraste + botões */
@@ -12,41 +12,56 @@
 #GrupoWidget .gw-bar button{flex:none;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:var(--ui-r-sm);background:transparent;
   color:var(--ui-tx-2);cursor:pointer;font-size:12px;line-height:20px}
 #GrupoWidget .gw-bar button:hover{background:var(--ui-tile-h);color:var(--ui-tx);border-color:var(--ui-line-2)}
-/* cartões: clique troca, clique direito abre o menu */
-#GrupoWidget .gw-list{display:flex;flex-direction:column;gap:5px}
-#GrupoWidget .gw-m{position:relative;display:grid;grid-template-columns:34px 1fr 22px;gap:2px 8px;align-items:center;padding:6px 8px;
-  border-radius:var(--ui-r-md);background:var(--ui-bg);border:1px solid var(--ui-win-line);box-shadow:var(--ui-shadow-sm);cursor:pointer;
-  transition:border-color .15s,transform .15s}
-#GrupoWidget .gw-m:hover{border-color:var(--ui-ac-line);transform:translateX(2px)}
-#GrupoWidget .gw-m.me{border-color:var(--ui-mod);box-shadow:0 0 0 1px var(--ui-mod),var(--ui-shadow-sm);cursor:default;transform:none}
-#GrupoWidget .gw-m.dead{opacity:.62;cursor:default}
-#GrupoWidget .gw-m.dead .gw-face{filter:grayscale(1)}
-#GrupoWidget .gw-face{grid-row:1/5;grid-column:1;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px;
-  color:var(--ui-on-mod);background:var(--c)}
-#GrupoWidget .gw-l1{grid-column:2;display:flex;align-items:center;gap:5px;min-width:0;padding-right:46px}
-#GrupoWidget .gw-l1 b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-#GrupoWidget .gw-lead{color:var(--ui-gold);font-size:11px}
-#GrupoWidget .gw-lv{grid-column:2;display:flex;gap:6px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden}
-#GrupoWidget .gw-bars{grid-column:2;display:flex;flex-direction:column;gap:2px}
-#GrupoWidget .gw-hp,#GrupoWidget .gw-sp{height:4px}
-#GrupoWidget .gw-hp{--b:var(--ui-hp)}
-#GrupoWidget .gw-hp.low{--b:var(--ui-bad)}
-#GrupoWidget .gw-sp{--b:var(--ui-sp)}
-#GrupoWidget .gw-act{grid-column:2;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#GrupoWidget .gw-key{grid-row:1/3;grid-column:3;align-self:start;justify-self:end;min-width:18px;height:18px;padding:0 4px;border-radius:var(--ui-r-sm);
-  border:1px solid var(--ui-line-2);background:var(--ui-well);color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/16px var(--ui-font);text-align:center}
+/* cartões (#828, prévia docs/grupo-personagens/barra-v2.html): clique troca, clique direito abre o menu */
+#GrupoWidget .gw-list{display:flex;flex-direction:column;gap:4px}
+#GrupoWidget .gw-m{position:relative;display:flex;flex-direction:column;gap:3px;padding:5px 8px 6px 11px;border-radius:var(--ui-r-md);background:var(--ui-bg);
+  border:1px solid var(--ui-win-line);box-shadow:var(--ui-shadow-sm),inset 4px 0 0 var(--c);cursor:pointer;transition:border-color .15s}
+#GrupoWidget .gw-m:hover{border-color:var(--ui-ac-line)}
+#GrupoWidget .gw-m.dead{opacity:.6;cursor:default}
+/* você: fundo tingido, borda acesa e selo */
+#GrupoWidget .gw-m.me{background:color-mix(in srgb,var(--ui-mod) 16%,var(--ui-bg));border-color:var(--ui-mod);cursor:default;
+  box-shadow:0 0 0 1px var(--ui-mod),0 0 14px color-mix(in srgb,var(--ui-mod) 45%,transparent),inset 5px 0 0 var(--ui-mod)}
+#GrupoWidget .gw-l1{display:flex;align-items:center;gap:5px;min-width:0}
+#GrupoWidget .gw-l1 b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+#GrupoWidget .gw-cls{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#GrupoWidget .gw-joga{flex:none;padding:0 6px;height:16px;border-radius:8px;background:var(--ui-mod);color:var(--ui-on-mod);font:700 calc(var(--ui-fs) - 4px)/16px var(--ui-font);letter-spacing:.04em}
+#GrupoWidget .gw-key{flex:none;min-width:18px;height:18px;padding:0 4px;border-radius:var(--ui-r-sm);border:1px solid var(--ui-line-2);background:var(--ui-well);color:var(--ui-tx-2);
+  font:600 calc(var(--ui-fs) - 3px)/16px var(--ui-font);text-align:center}
 #GrupoWidget .gw-key.off{color:var(--ui-tx-3);border-style:dashed}
 /* modo do membro (#789): selo que muda ao clicar */
-#GrupoWidget .gw-modo{position:absolute;right:32px;top:6px;height:17px;padding:0 6px;border:1px solid var(--ui-line-2);border-radius:9px;background:var(--ui-tile-h);
+#GrupoWidget .gw-modo{flex:none;height:17px;padding:0 6px;border:1px solid var(--ui-line-2);border-radius:9px;background:var(--ui-tile-h);
   color:var(--ui-tx-2);font:600 calc(var(--ui-fs) - 3px)/15px var(--ui-font);cursor:pointer}
 #GrupoWidget .gw-modo:hover{border-color:var(--ui-ac);color:var(--ui-tx)}
 #GrupoWidget .gw-modo.m0{color:var(--ui-ac);border-color:var(--ui-ac-line);background:var(--ui-ac-soft)}
 #GrupoWidget .gw-modo.m1{color:var(--ui-warn);border-color:var(--ui-warn)}
 #GrupoWidget .gw-modo.m2{color:var(--ui-tx-3)}
-/* compacta: só nome e barras */
-#GrupoWidget.compact .gw-lv,#GrupoWidget.compact .gw-act{display:none}
-#GrupoWidget.compact .gw-m{grid-template-columns:24px 1fr 22px;padding:4px 8px}
-#GrupoWidget.compact .gw-face{grid-row:1/3;width:24px;height:24px;font-size:12px}
+/* barras mais grossas (antes 4 px), número à direita */
+#GrupoWidget .gw-bars{display:grid;grid-template-columns:1fr auto;gap:2px 6px;align-items:center}
+#GrupoWidget .gw-bar-hp,#GrupoWidget .gw-bar-sp{position:relative;height:7px;border-radius:3px;background:var(--ui-well);overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--ui-tx) 12%,transparent)}
+#GrupoWidget .gw-bar-sp{height:6px}
+#GrupoWidget .gw-bars i{position:absolute;inset:0 auto 0 0;width:var(--v);transition:width .25s}
+#GrupoWidget .gw-bar-hp i{background:linear-gradient(180deg,color-mix(in srgb,var(--ui-hp) 80%,var(--ui-tx)),var(--ui-hp))}
+#GrupoWidget .gw-bar-hp.low i{background:var(--ui-bad)}
+#GrupoWidget .gw-bar-sp i{background:linear-gradient(180deg,color-mix(in srgb,var(--ui-sp) 80%,var(--ui-tx)),var(--ui-sp))}
+#GrupoWidget .gw-num{min-width:62px;text-align:right;font:600 calc(var(--ui-fs) - 3px)/1 var(--ui-font);color:var(--ui-tx-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+#GrupoWidget .gw-num.low{color:var(--ui-bad)}
+/* nível, zeny, mochila, peso */
+#GrupoWidget .gw-st{display:flex;gap:8px;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;font-variant-numeric:tabular-nums;overflow:hidden}
+#GrupoWidget .gw-st .z{color:var(--ui-gold)}
+#GrupoWidget .gw-st .warn{color:var(--ui-warn)}
+#GrupoWidget .gw-st .bad{color:var(--ui-bad);font-weight:700}
+#GrupoWidget .gw-act{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* subgrupo (#803): embaixo de quem ele segue, com recuo e a linha ligando os dois */
+#GrupoWidget .gw-m.sub{margin-left:16px}
+#GrupoWidget .gw-m.sub::before{content:"";position:absolute;left:-11px;top:-6px;height:calc(50% + 6px);width:9px;border-left:2px solid var(--ui-ac);
+  border-bottom:2px solid var(--ui-ac);border-bottom-left-radius:6px}
+#GrupoWidget .gw-m.sub.cont::after{content:"";position:absolute;left:-11px;top:50%;bottom:-6px;border-left:2px solid var(--ui-ac)}
+#GrupoWidget .gw-m.lider{box-shadow:var(--ui-shadow-sm),inset 4px 0 0 var(--c),inset 0 -2px 0 var(--ui-ac)}
+#GrupoWidget .gw-m.me.lider{box-shadow:0 0 0 1px var(--ui-mod),0 0 14px color-mix(in srgb,var(--ui-mod) 45%,transparent),inset 5px 0 0 var(--ui-mod),inset 0 -2px 0 var(--ui-ac)}
+/* compacta: nome, barras e tecla */
+#GrupoWidget.compact .gw-st,#GrupoWidget.compact .gw-act,#GrupoWidget.compact .gw-cls{display:none}
+#GrupoWidget.compact .gw-m{padding:4px 8px 5px 11px}
 /* rodapé de aviso (resultado de ação): não cobre os cartões */
 #GrupoWidget .gw-foot{padding:5px 8px;font-size:calc(var(--ui-fs) - 1px);color:var(--ui-tx-2);background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-md)}
 #GrupoWidget .gw-foot[hidden]{display:none}

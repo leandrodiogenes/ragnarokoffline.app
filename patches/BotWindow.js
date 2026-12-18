@@ -36,7 +36,7 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
-import { grupoEstado } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
 
@@ -1712,6 +1712,8 @@ function escolherAlvo(cid, nome) {
 	drawWho();
 	if (BotWindow.__active) { message('Carregando...'); load(); }
 }
+// #821: o seletor Personagem (e o Perfil) acompanham o grupo com a janela aberta: quem entra ou sai aparece na hora.
+aoMudar(() => { if (BotWindow.__active) { drawWho(); drawPapel(); } });
 /** Janela do Grupo e barra: "Configurar no Auto Caça…" de um membro. */
 BotWindow.openFor = function (cid, nome) {
 	keepOpen = true;

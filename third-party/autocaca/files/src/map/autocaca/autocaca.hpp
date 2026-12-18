@@ -35,6 +35,8 @@ std::vector<uint16> autocaca_rotation(map_session_data* sd);
 bool autocaca_grupo_cacar(map_session_data* sd, bool seguir);
 /// #806: papel do personagem no Auto Caça, "jogo" (você joga com ele) ou "membro" (bot do grupo); cada um com a sua configuração.
 void autocaca_papel(map_session_data* sd, const char* papel);
+/// #823: quem você assume caçando como membro continua caçando, agora como o seu bot (sem desligar). true = estava caçando.
+bool autocaca_grupo_assumir(map_session_data* sd);
 /// Para a caca do membro (sem mensagem).
 void autocaca_grupo_parar(map_session_data* sd);
 /// Texto curto do que o bot esta fazendo ("atacando", "seguindo o lider"...); "" parado.

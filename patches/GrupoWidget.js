@@ -58,21 +58,56 @@ function teclaDe(i) {
 	try { const k = teclas[i]?.key?.(); return k ? hotkeyLabel(k) : ''; } catch { return ''; }
 }
 
-function card(m, me, i) {
+/** Números curtos (12,9 M · 38 k). */
+const curto = n => {
+	n = Number(n) || 0;
+	if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',')} M`;
+	if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace('.', ',')} k`;
+	return String(n);
+};
+
+/**
+ * Cartão (#828, prévia docs/grupo-personagens/barra-v2.html): faixa da cor da classe na borda (no lugar do círculo com a
+ * letra), você em destaque (fundo, borda e selo JOGANDO), barras mais grossas com o número à direita, e uma linha com nível,
+ * zeny, mochila e peso. `nivel` > 0 = segue outro membro (subgrupo, #803): recuo e linha até quem ele segue.
+ */
+function card(m, me, i, nivel = 0, continua = false) {
 	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
+	const [zeny = 0, inv = 0, invMax = 0, peso = 0, pesoMax = 0] = m.slice(17, 22);
 	const mine = cid === me, md = MODOS[modo] || MODOS[0];
+	const guia = !mine && modo === 0 && m[16] ? state?.g?.find(x => x[0] === m[16] && x[0] !== me) : null;
+	const lider = state?.g?.some(x => x[16] === cid && x[0] !== me && x[0] !== cid && (x[12] || 0) === 0);
 	const k = teclaDe(i);
 	const low = hpMax > 0 && hp / hpMax < 0.3;
-	return `<div class="gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
-		<span class="gw-face" style="--c:${corDe(job)}">${dead ? '✝' : esc(String(name).charAt(0))}</span>
-		<span class="gw-l1"><b>${esc(name)}</b>${mine ? '<span class="gw-lead" title="Líder da party">♛</span><span class="ui-tag ac">você</span>' : ''}</span>
-		<span class="gw-lv">Lv ${blvl} · Job ${jlvl}<span class="grow"></span>${esc(jobName(job))}</span>
-		<span class="gw-bars"><span class="ui-progress gw-hp${low ? ' low' : ''}" style="--v:${pct(hp, hpMax)}%" title="HP ${hp} / ${hpMax}"><i></i></span>
-			<span class="ui-progress gw-sp" style="--v:${pct(sp, spMax)}%" title="SP ${sp} / ${spMax}"><i></i></span></span>
-		<span class="gw-act">${dead ? 'caído' : mine ? esc(map) : `${esc(faz || md[0].toLowerCase())} · ${esc(map)}`}</span>
-		${mine ? '' : `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
-		<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : i + 1}</span>
+	const pp = pct(peso, pesoMax), pc = pp >= 90 ? ' bad' : pp >= 50 ? ' warn' : '';
+	const cls = `gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}${lider ? ' lider' : ''}${nivel ? ` sub${continua ? ' cont' : ''}` : ''}`;
+	return `<div class="${cls}" data-cid="${cid}" style="--c:${corDe(job)}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
+		<div class="gw-l1"><b>${esc(name)}</b><span class="gw-cls">${esc(jobName(job))}</span><span class="grow"></span>
+			${mine ? '<span class="gw-joga" title="Você está com este personagem (líder da party)">JOGANDO</span>'
+				: `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
+			<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : i + 1}</span></div>
+		<div class="gw-bars"><span class="gw-bar-hp${low ? ' low' : ''}" style="--v:${pct(hp, hpMax)}%"><i></i></span><span class="gw-num${low ? ' low' : ''}" title="HP ${hp} / ${hpMax}">${curto(hp)} / ${curto(hpMax)}</span>
+			<span class="gw-bar-sp" style="--v:${pct(sp, spMax)}%"><i></i></span><span class="gw-num" title="SP ${sp} / ${spMax}">${curto(sp)} / ${curto(spMax)}</span></div>
+		<div class="gw-st"><span title="Nível de base / classe">Nv ${blvl}/${jlvl}</span><span class="z" title="Zeny: ${Number(zeny).toLocaleString('pt-BR')}">◉ ${curto(zeny)}</span>
+			<span title="Mochila: slots usados / total">▣ ${inv}/${invMax}</span><span class="${pc.trim()}" title="Peso: ${peso} / ${pesoMax} (50%: não regenera; 90%: não ataca)">⚖ ${pp}%</span></div>
+		<div class="gw-act">${dead ? 'caído' : mine ? esc(map) : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${esc(faz || md[0].toLowerCase())} · ${esc(map)}`}</div>
 	</div>`;
+}
+
+/** Ordem da barra com subgrupos (#828): quem segue outro membro vem logo embaixo dele; a tecla continua a da ordem do grupo. */
+function ordemComSub(g, me) {
+	const idx = new Map(g.map((m, i) => [m[0], i]));
+	const segue = m => (m[0] !== me && (m[12] || 0) === 0 && m[16] && m[16] !== me && idx.has(m[16]) ? m[16] : 0);
+	const out = [], visto = new Set();
+	const poe = (m, nivel) => {
+		if (visto.has(m[0])) return;
+		visto.add(m[0]);
+		out.push([m, idx.get(m[0]), nivel]);
+		for (const f of g) if (segue(f) === m[0]) poe(f, nivel + 1);
+	};
+	for (const m of g) if (!segue(m)) poe(m, 0);
+	for (const m of g) poe(m, 0);   // quem sobrou (ciclo): no nível de cima
+	return out;
 }
 
 function draw() {
@@ -83,7 +118,8 @@ function draw() {
 	if (b.hidden) return;
 	const g = state.g;
 	b.querySelector('.gw-n').textContent = `${g.length}/12`;
-	const html = g.map((m, i) => card(m, state.me, i)).join('');
+	const ordem = ordemComSub(g, state.me);
+	const html = ordem.map(([m, i, nivel], k) => card(m, state.me, i, nivel, nivel > 0 && (ordem[k + 1]?.[2] || 0) >= nivel)).join('');
 	const list = b.querySelector('.gw-list');
 	if (list.innerHTML !== html) list.innerHTML = html;
 }
@@ -151,7 +187,7 @@ export async function trocar(cid, nome) {
 	const r = await acao(`trocar ${cid}`, `Trocando para ${nome}...`);
 	if (!r.ok || !cacava) return;
 	const como = assumirDe(cid);
-	if (como === 'parar') return;
+	if (como === 'membro') return;   // #823: ele já segue caçando como membro
 	const pronto = e => {
 		if (Number(e.detail?.gid) !== Number(cid)) return;
 		removeEventListener('ro-personagem-pronto', pronto);
@@ -165,10 +201,10 @@ export async function trocar(cid, nome) {
 // ---------------------------------------------------------------- #806: assumir um membro que estava caçando
 /** O que fazer ao assumir, por personagem: 'perguntar' (cartão no alto, 8 s), 'jogo', 'membro' ou 'parar'. */
 export const ASSUMIR = [
-	['perguntar', 'Perguntar', 'Um cartão no alto da tela pergunta; sem resposta em 8 s, continua com o seu perfil (Jogando)'],
-	['jogo', 'Meu perfil', 'Continua caçando com o perfil Jogando'],
+	['perguntar', 'Perguntar', 'Ele continua caçando como membro e um cartão no alto pergunta; sem resposta, continua como membro'],
+	['jogo', 'Meu perfil', 'Continua caçando, já com o perfil Jogando'],
 	['membro', 'Como membro', 'Continua caçando com o perfil Como membro'],
-	['parar', 'Parar', 'O bot dele para, como antes'],
+	['parar', 'Parar', 'O bot dele para ao assumir'],
 ];
 export function assumirDe(cid) { return prefs.assumir?.[cid] || 'perguntar'; }
 export function assumirPara(cid, valor) {
@@ -190,17 +226,21 @@ function cancelarAssumir() {
 	}
 	assumindo = null;
 }
+/**
+ * #823: o servidor não desliga o bot na troca: ele segue caçando, como o seu bot, no perfil de membro. A escolha só muda o
+ * perfil (o servidor recarrega a configuração com o bot ligado) ou desliga. Uma troca nova antes disso cancela tudo.
+ */
 async function continuarCacando(cid, nome, como) {
-	if (como === 'parar' || !ask) return;
-	// uma troca nova antes disso cancela tudo (cancelarAssumir): aqui ainda é ele quem você controla
+	if (!ask || como === 'membro') return;
 	let r = '';
 	try {
-		if (como === 'membro') await ask('botui', 'papel membro', 8000);
-		r = await ask('botui', 'on', 8000);
-	} catch { r = 'erro|O servidor não respondeu.'; }
+		r = await ask('botui', como === 'parar' ? 'off' : 'papel jogo', 8000);
+		const st = r.startsWith('ok|{') ? JSON.parse(r.slice(3))?.st : null;
+		if (como === 'jogo' && st && st.s === 'desligado') r = await ask('botui', 'on', 8000);   // tinha parado por outro motivo
+	} catch { r = r || 'erro|O servidor não respondeu.'; }
 	const ok = r.startsWith('ok');
-	const texto = ok ? `${nome} continua caçando ${como === 'membro' ? 'com o perfil Como membro' : 'com o seu perfil'}.`
-		: `O Auto Caça de ${nome} não ligou: ${r.split('|')[1] || 'ligue pela janela do Auto Caça'}.`;
+	const texto = !ok ? `Não deu certo com o Auto Caça de ${nome}: ${r.split('|')[1] || 'use a janela do Auto Caça'}.`
+		: como === 'parar' ? `O Auto Caça de ${nome} parou.` : `${nome} continua caçando com o seu perfil.`;
 	try { NotifyCenter.aviso({ icon: ok ? '⚔' : '⚠', title: ok ? 'Auto Caça' : 'Auto Caça não ligou', text: texto }); } catch { aviso(texto, ok ? 'ok' : 'bad'); }
 }
 let estiloAssumir = false;
@@ -217,7 +257,7 @@ background:var(--ui-btn-bg);color:var(--ui-tx);border:1px solid var(--ui-line-2)
 	cartao.no = body;
 	if (assumindo) assumindo.cartao = cartao;
 	body.className = 'gw-ask';
-	body.innerHTML = `<b>${esc(nome)} estava caçando como membro</b><small>Sem resposta em 8 s: continua com o seu perfil.</small>
+	body.innerHTML = `<b>${esc(nome)} continua caçando como membro</b><small>Sem resposta, ele segue assim.</small>
 		<span class="gw-ask-b"><button class="pri" data-c="jogo">Usar meu perfil</button><button data-c="membro">Continuar como membro</button><button data-c="parar">Parar</button></span>`;
 	body.addEventListener('click', e => {
 		const c = e.target.closest('[data-c]')?.dataset.c;
@@ -227,7 +267,7 @@ background:var(--ui-btn-bg);color:var(--ui-tx);border:1px solid var(--ui-line-2)
 		continuarCacando(cid, nome, c);
 	});
 	NotifyCenter.aviso({ icon: '⚔', body, secs: 8 });
-	cartao.relogio = setTimeout(() => { if (!cartao.feito) { cartao.feito = true; continuarCacando(cid, nome, 'jogo'); } }, 8200);
+	cartao.relogio = setTimeout(() => { cartao.feito = true; }, 8200);   // sem resposta: continua como membro (nada a fazer)
 }
 
 
@@ -243,12 +283,16 @@ function menu(e, cid) {
 	const m = state?.g?.find(x => x[0] === cid);
 	if (!m) return;
 	const [, name, , , , , , , , , , dead, modo = 0] = m;
-	const mine = cid === state.me;
+	const mine = cid === state.me, segue = m[16] || 0;
+	// #803: subgrupo: no Seguir, segue você (quem você controla) ou outro membro
+	const guias = mine ? [] : state.g.filter(x => x[0] !== cid && x[0] !== state.me)
+		.map(x => ({ label: `Seguir ${x[1]}`, checked: modo === 0 && segue === x[0], action: async () => { await acao(`segue ${cid} ${x[0]}`); if (modo !== 0) acao(`modo ${cid} 0`); } }));
 	PopupMenu.open(e.clientX, e.clientY, [
 		{ title: name },
 		!mine && { label: `Jogar com ${name}`, icon: '⇄', disabled: !!dead, hint: dead ? 'Está caído' : '', action: () => trocar(cid, name) },
 		!mine && '-',
-		!mine && { label: 'Seguir', checked: modo === 0, action: () => acao(`modo ${cid} 0`) },
+		!mine && { label: 'Seguir você', checked: modo === 0 && !segue, action: async () => { if (segue) await acao(`segue ${cid} 0`); if (modo !== 0) acao(`modo ${cid} 0`); } },
+		...guias,
 		!mine && { label: 'Solo', checked: modo === 1, action: () => acao(`modo ${cid} 1`) },
 		!mine && { label: 'Parado', checked: modo === 2, action: () => acao(`modo ${cid} 2`) },
 		'-',

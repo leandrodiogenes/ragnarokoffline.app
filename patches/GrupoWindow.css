@@ -38,6 +38,11 @@
 #GrupoWindow .gwn-card.off{opacity:.6}
 #GrupoWindow .gwn-card.dead canvas{filter:grayscale(1)}
 #GrupoWindow .gwn-card.drag{opacity:.4}
+/* onde o card arrastado cai (#816): linha antes ou depois, como os depósitos da Kafra */
+#GrupoWindow .gwn-card.ins-antes::after,#GrupoWindow .gwn-card.ins-depois::after{content:"";position:absolute;top:4px;bottom:4px;width:3px;border-radius:2px;
+  background:var(--ui-ac);box-shadow:0 0 8px var(--ui-ac);pointer-events:none}
+#GrupoWindow .gwn-card.ins-antes::after{left:-2px}
+#GrupoWindow .gwn-card.ins-depois::after{right:-2px}
 #GrupoWindow .gwn-card.pend{opacity:.7;pointer-events:none}
 #GrupoWindow .gwn-card.pend .gwn-art{animation:gwn-pulso 1.2s ease-in-out infinite}
 @keyframes gwn-pulso{50%{opacity:.55}}

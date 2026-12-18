@@ -41,7 +41,7 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 		<div class="gwn-l">
 			<div class="gwn-h5">No grupo <span class="ui-muted gwn-cnt"></span><span class="grow"></span><span class="gwn-note">arraste para ordenar</span></div>
 			<div class="gwn-cards gwn-in"></div>
-			<div class="gwn-h5">Na conta <span class="ui-muted gwn-cnt2"></span></div>
+			<div class="gwn-h5">Na conta <span class="ui-muted gwn-cnt2"></span><span class="grow"></span><span class="gwn-note" title="A ordem vale na seleção de personagem do login e na janela Personagens">arraste para ordenar</span></div>
 			<div class="gwn-cards gwn-out"></div>
 		</div>
 		<div class="gwn-split" title="Arraste para mudar a largura das colunas (clique duplo: padrão)"></div>
@@ -191,7 +191,7 @@ function card(p) {
 	}
 	const por = p.pend ? '' : p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : '';
 	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}`;
-	el.draggable = p.grupo;
+	el.draggable = !p.pend;   // grupo: ordem da barra; "Na conta": ordem da conta (#816)
 	el.title = p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo`;
 	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
 	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
@@ -265,11 +265,12 @@ function paneP() {
 	if (!f) { p.innerHTML = '<div class="ui-sk gwn-sk-lg"></div><div class="ui-sk gwn-sk-lg"></div>'; return; }
 	const n = v => Number(v).toLocaleString('pt-BR');
 	const temTrait = f.tr.some(v => v > 0);
-	p.innerHTML = `<div class="gwn-stats">${ATR.map((k, i) => `<span class="gwn-st"><b>${f.st[i]}</b><small>${k}</small></span>`).join('')}
+	const salvo = f.banco ? '<div class="gwn-note">Dados salvos da última vez que ele jogou (ele está fora do mundo).</div>' : '';
+	p.innerHTML = `${salvo}<div class="gwn-stats">${ATR.map((k, i) => `<span class="gwn-st"><b>${f.st[i]}</b><small>${k}</small></span>`).join('')}
 		${temTrait ? TRAIT.map((k, i) => `<span class="gwn-st trait"><b>${f.tr[i]}</b><small>${k}</small></span>`).join('') : ''}</div>
 		<div class="gwn-grid2">
 			<div class="gwn-kv"><span>HP</span><span>${n(f.hp)} / ${n(f.hpm)}</span><span>SP</span><span>${n(f.sp)} / ${n(f.spm)}</span>
-				<span>Peso</span><span>${n(f.peso)} / ${n(f.pesom)}</span><span>Zeny</span><span class="ui-zeny">${n(f.zeny)}</span></div>
+				<span>Peso</span><span>${f.peso < 0 ? '—' : `${n(f.peso)} / ${n(f.pesom)}`}</span><span>Zeny</span><span class="ui-zeny">${n(f.zeny)}</span></div>
 			<div class="gwn-kv"><span>Mapa</span><span>${esc(f.mapa)} ${f.x},${f.y}</span>
 				<span>Base</span><span><div class="ui-progress exp" style="--v:${f.bexp / 10}%" title="${(f.bexp / 10).toFixed(1)}%"><i></i></div></span>
 				<span>Classe</span><span><div class="ui-progress exp" style="--v:${f.jexp / 10}%" title="${(f.jexp / 10).toFixed(1)}%"><i></i></div></span></div>
@@ -293,8 +294,9 @@ function paneP() {
 
 function paneC() {
 	const m = membro(sel), c = $('[data-p="c"]');
-	if (!m) { c.innerHTML = ''; return; }
-	const job = m[2], fc = fichaDoJob(job), mine = m[0] === st()?.me;
+	const fora = !m ? todos().fora.find(p => p.cid === sel) : null;   // #822: quem está fora do grupo também
+	if (!m && !fora) { c.innerHTML = ''; return; }
+	const job = m ? m[2] : fora.job, fc = fichaDoJob(job), mine = !!m && m[0] === st()?.me;
 	c.innerHTML = `<div class="gwn-kv"><span>Classe</span><span>${esc(jobName(job))}</span>
 		<span>Ficha do Guia</span><span>${fc ? esc(fc.ficha.classes[fc.key]?.nome || jobName(job)) : 'ainda não há ficha para esta classe'}</span></div>
 		${fc ? `<div><button class="ui-btn sm" data-a="guia" ${mine ? '' : 'disabled title="O Guia de Classe abre com o personagem que você controla: troque para ele."'}>Abrir o Guia de Classe</button></div>` : ''}
@@ -314,12 +316,15 @@ function paneA() {
 	const s = st(), m = membro(sel), a = $('[data-p="a"]');
 	if (!m) { a.innerHTML = ''; return; }
 	const [cid, , , , , , , , , , , , modo = 0, faz = ''] = m;
-	const mine = cid === s.me;
+	const mine = cid === s.me, segue = m[16] || 0;
+	if (root().activeElement?.classList?.contains('gwn-segue')) return;   // #803: não fecha o seletor aberto a cada atualização
+	const guias = (s.g || []).filter(x => x[0] !== cid && x[0] !== s.me);
 	a.innerHTML = `<div class="gwn-live"><span class="gwn-dot${mine || modo === 2 || !faz ? ' off' : ''}"></span><span>${mine ? 'Você está com este personagem: o Auto Caça dele é o seu (janela de sempre).'
 			: modo === 2 ? 'Parado onde está.' : `Auto Caça: ${esc(faz || 'esperando')}`}</span></div>
 		${mine ? '' : `<div class="gwn-kv"><span>Modo</span><span class="ui-seg">${MODOS.map(([nome, dica], i) => `<button data-modo="${i}" class="${i === modo ? 'on' : ''}" title="${esc(dica)}">${nome}</button>`).join('')}</span>
-			<span>Segue</span><span><select class="ui-select" disabled title="Seguir outro membro (subgrupos) fica para a #803"><option>Quem você controla</option></select></span></div>`}
-		<div class="gwn-kv"><span title="Quando você troca para ele enquanto ele caça como membro">Ao assumir caçando</span><span class="ui-seg">${ASSUMIR.map(([v, nome, dica]) =>
+			<span>Segue</span><span><select class="ui-select gwn-segue" data-segue="${cid}" title="No modo Seguir: quem ele acompanha. Outro membro forma um subgrupo (ex.: ela caça em Solo e ele vai junto dela)."${modo === 0 ? '' : ' disabled'}>
+				<option value="0">Quem você controla</option>${guias.map(x => `<option value="${x[0]}"${segue === x[0] ? ' selected' : ''}>${esc(x[1])}</option>`).join('')}</select></span></div>`}
+		<div class="gwn-kv"><span title="Quando você troca para ele enquanto ele caça como membro: ele não para">Ao assumir caçando</span><span class="ui-seg">${ASSUMIR.map(([v, nome, dica]) =>
 			`<button data-assumir="${v}" class="${assumirDe(cid) === v ? 'on' : ''}" title="${esc(dica)}">${nome}</button>`).join('')}</span></div>
 		<p class="gwn-note">O modo e quem ele segue são do grupo. Como ele luta (postura, skills, suporte, poções, Asa, coleta) é o <b>Auto Caça</b> de sempre,
 			com dois perfis: <b>Jogando</b> (quando você joga com ele) e <b>Como membro</b> (quando ele caça no grupo). A janela abre já neste personagem,
@@ -332,8 +337,16 @@ function drawPanes() {
 	root().querySelectorAll('.gwn-pane').forEach(p => { p.hidden = p.dataset.p !== aba; });
 	if (aba === 'o') return;   // opções do grupo: fixas, valem para todos
 	if (!membro(sel)) {
-		root().querySelectorAll('.gwn-pane:not([data-p="o"])').forEach(p => { p.innerHTML = '<div class="ui-empty">A ficha aparece quando o personagem está no grupo (ele entra no mundo ao seu lado).</div>'; });
-		return;
+		// #822: fora do grupo, a ficha salva no banco (Personagem, Classe e Skills); o Auto Caça ao vivo só no grupo
+		if (!todos().fora.some(p => p.cid === sel)) {
+			root().querySelectorAll('.gwn-pane:not([data-p="o"])').forEach(p => { p.innerHTML = '<div class="ui-empty">Escolha um personagem à esquerda.</div>'; });
+			return;
+		}
+		if (aba === 'a') {
+			$('[data-p="a"]').innerHTML = '<div class="ui-empty">O Auto Caça dele aparece quando ele está no grupo (no mundo ao seu lado). A configuração dele continua no Auto Caça, com ele no grupo ou jogando com ele.</div>';
+			return;
+		}
+		if (!ficha || fichaDe !== sel) lerFicha();
 	}
 	if (aba === 'p') paneP();
 	else if (aba === 'c') paneC();
@@ -349,13 +362,14 @@ function draw() {
 }
 
 async function lerFicha() {
-	if (!win.__active || !sel || !membro(sel)) return;
+	if (!win.__active || !sel) return;
+	if (!membro(sel) && fichaDe === sel && ficha) return;   // #822: fora do grupo a ficha vem do banco e não muda: uma vez só
 	const pedido = sel;
 	let r = '';
 	try { r = await perguntar(`ficha ${pedido}`); } catch { return; }
 	if (!r.startsWith('ok|') || pedido !== sel) return;
 	try { ficha = JSON.parse(r.slice(3)); fichaDe = pedido; } catch { return; }
-	if (aba === 'p' || aba === 's') drawPanes();
+	if (aba === 'p' || aba === 's' || aba === 'c') drawPanes();
 }
 
 function escolher(cid) {
@@ -512,6 +526,14 @@ win.init = function () {
 		if (row) escolher(+row.dataset.cid);
 	});
 	r.addEventListener('change', async e => {
+		const sg = e.target?.dataset?.segue;
+		if (sg) {   // #803: subgrupo
+			const x = await acao(`segue ${sg} ${e.target.value}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			e.target.blur();
+			pedir().then(() => paneA());
+			return;
+		}
 		const o = e.target?.dataset?.o;
 		if (!o) return;
 		const on = e.target.checked;
@@ -529,17 +551,48 @@ win.init = function () {
 		}
 	});
 	// arrastar para ordenar (a ordem é a da barra e das teclas)
-	r.addEventListener('dragstart', e => { const row = e.target.closest?.('.gwn-card.in'); if (!row) return; arrastando = +row.dataset.cid; e.dataTransfer.effectAllowed = 'move'; row.classList.add('drag'); });
-	r.addEventListener('dragend', e => { e.target.closest?.('.gwn-card')?.classList.remove('drag'); arrastando = 0; });
-	r.addEventListener('dragover', e => { if (arrastando && e.target.closest?.('.gwn-card.in')) e.preventDefault(); });
+	// #816: em "Na conta", a ordem da conta (seleção do login e janela Personagens). Cada lista só aceita os seus.
+	let deFora = false;
+	// Marca de onde cai (como os depósitos da Kafra, #239): uma linha antes ou depois do card, pela metade dele.
+	let marca = null;   // { card, depois }
+	const limparMarca = () => { root().querySelectorAll('.gwn-card.ins-antes, .gwn-card.ins-depois').forEach(n => n.classList.remove('ins-antes', 'ins-depois')); };
+	r.addEventListener('dragstart', e => { const row = e.target.closest?.('.gwn-card'); if (!row) return; arrastando = +row.dataset.cid; deFora = !row.classList.contains('in'); marca = null; e.dataTransfer.effectAllowed = 'move'; row.classList.add('drag'); });
+	r.addEventListener('dragend', e => { e.target.closest?.('.gwn-card')?.classList.remove('drag'); arrastando = 0; marca = null; limparMarca(); });
+	r.addEventListener('dragover', e => {
+		const c = e.target.closest?.('.gwn-card');
+		if (!arrastando || !c || c.classList.contains('in') === deFora) return;
+		e.preventDefault();
+		e.dataTransfer.dropEffect = 'move';
+		const caixa = c.getBoundingClientRect(), depois = e.clientX > caixa.left + caixa.width / 2;
+		if (marca?.card === c && marca.depois === depois) return;
+		limparMarca();
+		marca = { card: c, depois };
+		if (+c.dataset.cid !== arrastando) c.classList.add(depois ? 'ins-depois' : 'ins-antes');
+	});
+	r.addEventListener('dragleave', e => { if (!root().querySelector('.gwn-l')?.contains(e.relatedTarget)) { limparMarca(); marca = null; } });
 	r.addEventListener('drop', async e => {
-		const alvo = e.target.closest?.('.gwn-card.in');
+		const card = marca?.card || e.target.closest?.('.gwn-card');
+		const depois = marca ? marca.depois : false;
+		limparMarca();
+		marca = null;
+		if (arrastando && deFora && card && !card.classList.contains('in')) {
+			e.preventDefault();
+			const ids = todos().fora.map(p => p.cid).filter(id => id !== arrastando);
+			const at = ids.indexOf(+card.dataset.cid);
+			if (+card.dataset.cid === arrastando) { arrastando = 0; return; }
+			ids.splice(at < 0 ? ids.length : at + (depois ? 1 : 0), 0, arrastando);
+			arrastando = 0;
+			const x = await acao(`ordem-conta ${ids.join(',')}`);
+			toast(x.texto, x.ok ? 'ok' : 'bad');
+			if (x.ok) pedir(true).then(r2 => { if (r2) draw(); });
+			return;
+		}
+		const alvo = card?.classList.contains('in') ? card : null;
 		if (!arrastando || !alvo) return;
 		e.preventDefault();
+		if (+alvo.dataset.cid === arrastando) { arrastando = 0; return; }
 		const ids = (st()?.g || []).map(m => m[0]).filter(id => id !== arrastando);
 		const at = ids.indexOf(+alvo.dataset.cid);
-		const caixa = alvo.getBoundingClientRect();
-		const depois = e.clientX > caixa.left + caixa.width / 2;
 		ids.splice(at < 0 ? ids.length : at + (depois ? 1 : 0), 0, arrastando);
 		arrastando = 0;
 		const x = await acao(`ordem ${ids.join(',')}`);

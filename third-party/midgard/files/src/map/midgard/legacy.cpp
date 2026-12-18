@@ -191,11 +191,14 @@ std::string roster(map_session_data* sd) {
 	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `char_id`, `char_num`, `class`, `base_level`, `job_level`, `zeny`, `hp`, `max_hp`, `sp`, `max_sp`, "
 			"`str`, `agi`, `vit`, `int`, `dex`, `luk`, `pow`, `sta`, `wis`, `spl`, `con`, `crt`, IF(`delete_date` > 0, 1, 0), IF(`sex` = 'F', 0, 1), "
 			"`hair`, `hair_color`, `clothes_color`, `body`, `weapon`, `shield`, `head_bottom`, `head_top`, `head_mid`, `robe`, `last_map`, `name` "
-			"FROM `char` WHERE `account_id` IN (%s) ORDER BY `account_id` <> %u, `char_num`", contas_sql(conta_de(*sd)).c_str(), conta_de(*sd))) {
+			"FROM `char` WHERE `account_id` IN (%s) ORDER BY %s`account_id` <> %u, `char_num`", contas_sql(conta_de(*sd)).c_str(), ordem_sql(*sd).c_str(),
+			conta_de(*sd))) {
 		Sql_ShowDebug(mmysql_handle);
 		return "err|Não consegui ler os personagens.";
 	}
 	std::string out;
+	const bool ordem = !ordem_sql(*sd).empty();   // #816: com ordem, a vaga é a posição (a seleção usa a mesma)
+	int64 pos = 0;
 	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
 		std::array<int64, 34> v{};
 		char* d = nullptr;
@@ -214,6 +217,9 @@ std::string roster(map_session_data* sd) {
 				s.pow, s.sta, s.wis, s.spl, s.con, s.crt, v[22], s.sex == SEX_FEMALE ? 0 : 1, s.hair, s.hair_color, s.clothes_color, s.body, s.weapon, s.shield,
 				s.head_bottom, s.head_top, s.head_mid, s.robe };
 		}
+		if (ordem)
+			v[1] = pos;
+		++pos;
 		out += (out.empty() ? "[" : ",[") + numbers(v) + ",\"" + map + "\",\"" + name + "\"]";
 	}
 	Sql_FreeResult(mmysql_handle);

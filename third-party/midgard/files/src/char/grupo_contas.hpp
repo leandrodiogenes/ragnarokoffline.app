@@ -313,6 +313,88 @@ inline void desligar_pendentes(uint32 p, int32 max_chars) {
 	}
 }
 
+/// #816: a ordem escolhida na janela do Grupo (#MG_ORDEM$ da principal): char_id -> vaga. Os da principal mudam de
+/// `char_num` (fora do jogo); os ligados ganham a vaga virtual da posição (vaga()). Quem não está na ordem fica nas que sobram.
+inline std::unordered_map<uint32, int32>& desejado() {
+	static std::unordered_map<uint32, int32> m;
+	return m;
+}
+inline void ordenar(uint32 p, int32 max_chars) {
+	desejado().clear();
+	std::string lista;
+	if (SQL_SUCCESS == Sql_Query(sql_handle, "SELECT `value` FROM `acc_reg_str` WHERE `account_id` = %u AND `key` = '#MG_ORDEM$' AND `index` = 0", p)
+			&& SQL_SUCCESS == Sql_NextRow(sql_handle)) {
+		char* d = nullptr;
+		Sql_GetData(sql_handle, 0, &d, nullptr);
+		lista = d != nullptr ? d : "";
+	}
+	Sql_FreeResult(sql_handle);
+	if (lista.empty())
+		return;
+	std::istringstream in(lista);
+	int32 pos = 0;
+	for (std::string tok; std::getline(in, tok, ',') && pos < max_chars;) {
+		const uint32 c = static_cast<uint32>(std::strtoul(tok.c_str(), nullptr, 10));
+		if (c != 0 && !desejado().count(c))
+			desejado()[c] = pos++;
+	}
+	// Os da principal: [char_id, char_num, online]
+	struct Pc { uint32 cid; int32 num; bool online; };
+	std::vector<Pc> pcs;
+	if (SQL_SUCCESS == Sql_Query(sql_handle, "SELECT `char_id`, `char_num`, `online` FROM `char` WHERE `account_id` = %u AND `delete_date` = 0", p)) {
+		while (SQL_SUCCESS == Sql_NextRow(sql_handle)) {
+			char* d[3] = {};
+			for (int32 i = 0; i < 3; ++i)
+				Sql_GetData(sql_handle, i, &d[i], nullptr);
+			pcs.push_back({ static_cast<uint32>(std::strtoul(d[0] ? d[0] : "0", nullptr, 10)), std::atoi(d[1] ? d[1] : "0"), d[2] != nullptr && d[2][0] != '0' });
+		}
+	}
+	Sql_FreeResult(sql_handle);
+	// Vagas presas: as da ordem e as de quem está no jogo (não muda de vaga com ele online).
+	std::unordered_set<int32> presas;
+	for (const auto& [c, v] : desejado())
+		presas.insert(v);
+	for (const Pc& x : pcs)
+		if (x.online)
+			presas.insert(x.num);
+	std::unordered_map<uint32, int32> alvo;
+	std::unordered_set<int32> usadas;
+	for (const Pc& x : pcs) {
+		if (x.online) {
+			alvo[x.cid] = x.num;
+			usadas.insert(x.num);
+		} else if (auto it = desejado().find(x.cid); it != desejado().end() && !usadas.count(it->second)) {
+			alvo[x.cid] = it->second;
+			usadas.insert(it->second);
+		}
+	}
+	for (const Pc& x : pcs) {
+		if (alvo.count(x.cid))
+			continue;
+		int32 k = x.num < max_chars && !presas.count(x.num) && !usadas.count(x.num) ? x.num : -1;   // fica onde está, se der
+		for (int32 j = 0; k < 0 && j < max_chars; ++j)
+			if (!presas.count(j) && !usadas.count(j))
+				k = j;
+		alvo[x.cid] = k < 0 ? x.num : k;
+		usadas.insert(alvo[x.cid]);
+	}
+	bool muda = false;
+	for (const Pc& x : pcs)
+		muda = muda || alvo[x.cid] != x.num;
+	if (!muda)
+		return;
+	// Em duas passadas: nenhuma vaga fica com dois personagens no meio do caminho.
+	for (const Pc& x : pcs)
+		if (!x.online && alvo[x.cid] != x.num)
+			Sql_Query(sql_handle, "UPDATE `char` SET `char_num` = %d WHERE `char_id` = %u AND `account_id` = %u", 1000 + alvo[x.cid], x.cid, p);
+	for (const Pc& x : pcs)
+		if (!x.online && alvo[x.cid] != x.num) {
+			Sql_Query(sql_handle, "UPDATE `char` SET `char_num` = %d WHERE `char_id` = %u AND `account_id` = %u", alvo[x.cid], x.cid, p);
+			char_get_chardb().erase(x.cid);
+		}
+	ShowInfo("grupo: personagens da conta %u na ordem escolhida (#816).\n", p);
+}
+
 /// WHERE da lista da seleção (char_mmo_chars_fromsql). Sem contas ligadas é o do rAthena; com elas, a principal primeiro
 /// (vagas dela) e depois os ligados, que recebem vagas livres em vaga().
 inline std::string where_lista(uint32 aid, int32 max_chars) {
@@ -320,6 +402,7 @@ inline std::string where_lista(uint32 aid, int32 max_chars) {
 	da_lista().clear();
 	desligar_pendentes(aid, max_chars);   // saída de emergência: antes da lista, ele já aparece na vaga dele
 	ligar_pendentes(aid);   // #811: antes da lista, para o ligado já aparecer como ligado
+	ordenar(aid, max_chars);   // #816: a ordem escolhida na janela do Grupo
 	const std::vector<uint32> lig = ligadas(aid);
 	if (!lig.empty())
 		reparar(aid);
@@ -348,6 +431,12 @@ inline void vaga(char_session_data& sd, mmo_charstatus& p, int32 max_chars) {
 	if (!da_lista().count(p.char_id))
 		return;
 	const int32 limite = std::min<int32>(max_chars, sd.char_slots > 0 ? sd.char_slots : max_chars);
+	// #816: a vaga da ordem escolhida, se estiver livre
+	if (auto it = desejado().find(p.char_id); it != desejado().end() && it->second < limite && sd.found_char[it->second] == -1) {
+		p.slot = static_cast<uint8>(it->second);
+		virtuais()[sd.account_id][it->second] = p.char_id;
+		return;
+	}
 	for (int32 k = 0; k < limite; ++k)
 		if (sd.found_char[k] == -1) {
 			p.slot = static_cast<uint8>(k);

@@ -62,7 +62,8 @@ mod_store::s_target doc(map_session_data* sd, int32 sc) {
 	mod_store::s_target t;
 	t.mod = g_mod;
 	t.scope = sc == 0 ? mod_store::SCOPE_CHAR : sc == 1 ? mod_store::SCOPE_ACCOUNT : mod_store::SCOPE_GLOBAL;
-	t.owner = sc == 0 ? sd->status.char_id : sc == 1 ? sd->status.account_id : 0;
+	// #827: "Toda a conta" é a conta principal: o membro do grupo mora numa conta ligada (grp<cid>) e não achava as regras dela.
+	t.owner = sc == 0 ? sd->status.char_id : sc == 1 ? midgard::conta_de(*sd) : 0;
 	return t;
 }
 
@@ -1081,7 +1082,7 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 		} else {
 			const std::shared_ptr<s_storage_table> table = rathena::util::umap_find(storage_db, static_cast<uint16>(page - 1));
 			if (!table || SQL_SUCCESS != Sql_Query(mmysql_handle, "SELECT `nameid`, SUM(`amount`), COUNT(*) FROM `%s` WHERE `account_id` = %u GROUP BY `nameid`",
-					table->table, sd->status.account_id)) {
+					table->table, midgard::conta_de(*sd))) {   // #827: a Kafra é a da conta principal (#796)
 				if (table)
 					Sql_ShowDebug(mmysql_handle);
 				reply(sd, req, "err|Nao consegui ler esse armazem.");
