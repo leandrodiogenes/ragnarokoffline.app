@@ -24,7 +24,8 @@ import { el, mobName } from './CacadasShared.js';
 
 const CMD = 'cacadasui';
 const ARENA = 'cell_game';
-const prefs = Preferences.get('CacadasArena', { x: -1, y: 180, waves: [], bot: true, tab: 'inv', collapsed: false }, 1.0);
+const prefs = Preferences.get('CacadasArena', { x: -1, y: 180, waves: [], bot: true, tab: 'inv', collapsed: false, wmode: 'auto', per: 5 }, 1.0);
+if (prefs.wmode !== 'manual') prefs.wmode = 'auto';   // #866: 'auto' = o que tiver de pedras, N por vez; 'manual' = ondas montadas
 if (!Array.isArray(prefs.waves)) prefs.waves = [];
 const save = () => prefs.save?.();
 const here = () => String(MapRenderer.currentMap || '').replace(/\.(gat|rsw)$/i, '').toLowerCase();
@@ -76,6 +77,13 @@ const css = `:host{width:330px}
 .aw-wave.now b{color:var(--ui-ok)}
 .aw-wave.done{opacity:.5}
 .aw-wave span{font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-2)}
+.aw-auto{display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:5px;border:1px solid var(--ui-line-2)}
+.aw-auto .row{display:flex;align-items:center;gap:8px}
+.aw-auto .row .lab{flex:1;color:var(--ui-tx-2)}
+.aw-auto .ui-num{height:24px}
+.aw-auto .ui-num button{width:22px}
+.aw-auto .ui-num output{display:grid;place-items:center;width:28px;font-variant-numeric:tabular-nums}
+.aw-auto small{color:var(--ui-tx-3)}
 .aw-hide{display:none !important}`;
 
 const CacadasArena = new GUIComponent('CacadasArena', css);
@@ -300,17 +308,58 @@ function drawFoot() {
 		foot.append(el('span', 'info', tot ? `${marked.size} MVP(s), ${tot} pedra(s) marcadas` : 'Marque com + ou invoque 1'), wv, go);
 		return;
 	}
-	const going = waveAt >= 0;
+	const going = waveAt >= 0, auto = prefs.wmode === 'auto', left = stonesLeft();
 	const go = el('button', 'ui-btn pri sm', going ? 'Parar ondas' : 'Começar ondas');
-	go.disabled = !going && !prefs.waves.length;
+	go.disabled = !going && (auto ? !left : !prefs.waves.length);
 	go.addEventListener('click', () => (going ? stopWaves('Ondas paradas. As pedras das que não nasceram continuam com você.') : startWaves()));
-	foot.append(el('span', 'info', going ? `Onda ${waveAt + 1} de ${prefs.waves.length}` : `${prefs.waves.length} onda(s) na fila`), go);
+	const info = auto
+		? (going ? `Onda ${waveAt + 1} · restam ${left} pedra(s)` : `${left} pedra(s) · ${Math.ceil(left / perWave()) || 0} onda(s) de até ${perWave()}`)
+		: (going ? `Onda ${waveAt + 1} de ${prefs.waves.length}` : `${prefs.waves.length} onda(s) na fila`);
+	foot.append(el('span', 'info', info), go);
+}
+/** #866: pedras da conta que sobram para as ondas automáticas. */
+function stonesLeft() { let n = 0; for (const s of data.stones.values()) n += Math.max(0, s.p); return n; }
+/** MVPs por onda automática: o escolhido, sem passar do limite de vivos. */
+function perWave() { return Math.max(1, Math.min(prefs.per | 0 || 1, data.max || 10)); }
+/** Próxima leva automática: N MVPs, um de cada MVP com pedra em rodízio (a onda sai variada), até acabar. */
+function autoPick(n) {
+	const pool = [...data.stones].filter(([, s]) => s.p > 0).map(([mob, s]) => ({ mob, p: s.p }))
+		.sort((a, b) => b.p - a.p || a.mob - b.mob);
+	const take = new Map();
+	for (let got = 0, i = 0; got < n && pool.some(x => x.p > 0); i = (i + 1) % pool.length) {
+		const x = pool[i];
+		if (x.p <= 0) continue;
+		x.p--; got++;
+		take.set(x.mob, (take.get(x.mob) || 0) + 1);
+	}
+	return [...take];
 }
 function drawWaves() {
 	const box = $('.a-waves');
 	box.replaceChildren();
-	const wn = $('.a-wn'), wt = prefs.waves.length ? `(${prefs.waves.length})` : '';
+	const seg = el('div', 'ui-seg');
+	for (const [v, label] of [['auto', 'Com as pedras que tenho'], ['manual', 'Ondas montadas']]) {
+		const b = el('button', prefs.wmode === v ? 'on' : '', label);
+		b.disabled = waveAt >= 0;
+		b.addEventListener('click', () => { prefs.wmode = v; save(); drawWaves(); drawFoot(); });
+		seg.append(b);
+	}
+	box.append(seg);
+	const wn = $('.a-wn'), wt = prefs.wmode === 'auto' ? '' : prefs.waves.length ? `(${prefs.waves.length})` : '';
 	if (wn.textContent !== wt) wn.textContent = wt;
+	if (prefs.wmode === 'auto') {
+		const panel = el('div', 'aw-auto'), row = el('div', 'row');
+		const num = el('span', 'ui-num'), mi = el('button', '', '−'), out = el('output', '', String(perWave())), pl = el('button', '', '+');
+		num.append(mi, out, pl);
+		const setPer = v => { prefs.per = Math.max(1, Math.min(data.max || 10, v | 0)); save(); out.textContent = String(prefs.per); drawFoot(); };
+		mi.addEventListener('click', () => setPer(perWave() - 1));
+		pl.addEventListener('click', () => setPer(perWave() + 1));
+		mi.disabled = pl.disabled = waveAt >= 0;
+		row.append(el('span', 'lab', 'MVPs por onda'), num);
+		panel.append(row, el('small', '', `Invoca ${perWave()} por vez (máximo ${data.max || 10} vivos) com todas as pedras que você tem, variando os MVPs. Quando todos morrem, vem a próxima leva, até acabarem as pedras.`));
+		box.append(panel);
+		return;
+	}
 	if (!prefs.waves.length) { box.append(el('div', 'aw-empty', 'Nenhuma onda. Marque MVPs na aba Invocar e toque em + Onda.')); return; }
 	prefs.waves.forEach((w, i) => {
 		const row = el('div', 'aw-wave' + (i === waveAt ? ' now' : waveAt >= 0 && i < waveAt ? ' done' : ''));
@@ -364,10 +413,12 @@ async function onClear() {
 	} catch (error) { toast(error.message, 'bad'); }
 }
 async function startWaves() {
-	if (!prefs.waves.length) return;
+	const auto = prefs.wmode === 'auto';
+	if (auto ? !stonesLeft() : !prefs.waves.length) return;
 	waveAt = -1;
 	if (prefs.bot && ask) {
-		const mobs = [...new Set(prefs.waves.flat().map(([mob]) => mob))].join(',');
+		const mobs = (auto ? [...data.stones].filter(([, s]) => s.p > 0).map(([mob]) => mob)
+			: [...new Set(prefs.waves.flat().map(([mob]) => mob))]).join(',');
 		try {
 			const r = String(await ask('botui', `cacada 2 ${here() || ARENA} -1 ${mobs}`, 6000));
 			if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'o bot não aceitou o pedido');
@@ -378,6 +429,15 @@ async function startWaves() {
 }
 async function nextWave() {
 	waveAt++;
+	if (prefs.wmode === 'auto') {
+		const room = Math.max(0, (data.max || 10) - data.live.length);
+		const pick = autoPick(Math.min(perWave(), room));
+		drawWaves(); drawFoot();
+		if (!pick.length) { stopWaves(stonesLeft() ? 'Ondas paradas: a arena está no limite de vivos.' : 'Ondas concluídas: acabaram as pedras!', stonesLeft() ? 'warn' : 'ok'); return; }
+		if (!(await summon(pick))) { stopWaves(''); return; }
+		drawWaves(); drawFoot();
+		return;
+	}
 	if (waveAt >= prefs.waves.length) { stopWaves('Ondas concluídas!', 'ok'); return; }
 	// Onda com pedras a menos: invoca o que der e avisa; sem nenhuma, pula para a próxima.
 	const w = prefs.waves[waveAt];

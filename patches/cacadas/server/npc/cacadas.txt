@@ -2232,8 +2232,9 @@ S_GiveStones:
 		setd "#ccs_" + .@mob, getd("#ccs_" + .@mob) + .@n;
 		if (!compare(#ccs_list$, "|" + .@mob + "|")) #ccs_list$ = (#ccs_list$ == "" ? "|" : #ccs_list$) + .@mob + "|";
 		dispbottom "Pedra da Alma de " + getmonsterinfo(.@mob, MOB_NAME) + ": +" + .@n + " (" + getd("#ccs_" + .@mob) + "). Invoque pela aba Fragmentos ou na Arena de MVPs.";
+		// #868: aviso no topo da tela com o sprite do MVP ("arena stone <mob> <ganhou> <total>"); também atualiza pedras e widget
+		callsub S_Ev, "arena stone " + .@mob + " " + .@n + " " + getd("#ccs_" + .@mob);
 	}
-	callsub S_Ev, "arena";
 	return;
 
 // Pedras da CONTA: "mob:qtd,..." (só quem tem)

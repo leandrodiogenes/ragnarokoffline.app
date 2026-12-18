@@ -35,6 +35,7 @@ import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
 import CacadasArena from './CacadasArena.js';
+import Notify from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import { createCartaTile, cartaTileCss, lazyArt } from 'UI/Components/CartaTile/CartaTile.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
@@ -1504,6 +1505,37 @@ function applyStones(d) {
 	CacadasTracker.update();
 }
 globalThis.__cacadasStones = applyStones;
+// ---- #868: aviso no topo ao ganhar Pedra da Alma (Central de notificações), com o sprite do MVP animado ----
+// O sprite anima a 10 quadros/s só enquanto o cartão está na tela (para sozinho quando ele sai) e não pesa no Renderer.
+let stoneRefresh = 0;
+const PEDRA_CSS = `.cpa-tx{display:flex;flex-direction:column;min-width:0}
+.cpa-tx b{color:var(--ui-gold)}
+.cpa-tx .tot{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px)}
+.nc-t .ic canvas.cpa-sp{width:56px;height:56px;image-rendering:pixelated}`;
+function avisoPedra(mob, n, total) {
+	if (!(mob > 0)) return;
+	const cv = el('canvas', 'cpa-sp');
+	cv.width = 56; cv.height = 56;
+	const t0 = performance.now();
+	loadMob(mob).then(m => {
+		if (!m) return;
+		const box = bounds(m, 0, [0]);
+		let seen = false, last = 0;
+		const step = now => {
+			if (cv.isConnected) seen = true;
+			else if (seen || now - t0 > 60000) return;   // o cartão saiu (ou nunca entrou): para
+			if (now - last >= 100) { last = now; drawMob(cv, m, { time: now - t0, box }); }
+			requestAnimationFrame(step);
+		};
+		drawMob(cv, m, { time: 0, box });
+		requestAnimationFrame(step);
+	});
+	Notify.addStyle(PEDRA_CSS);
+	const body = el('div', 'cpa-tx');
+	body.append(el('b', '', `Pedra da Alma de ${mobName(mob)}${n > 1 ? ` ×${n}` : ''}`),
+		el('span', 'tot', total > 0 ? `Você tem ${total} · invoque na aba Fragmentos ou na Arena` : 'Invoque na aba Fragmentos ou na Arena'));
+	Notify.aviso({ icon: cv, cls: 'fav', body, secs: 7, click: () => CacadasWindow.openFrag(mob) });
+}
 async function refreshStones() {
 	if (!rawAsk) return;
 	try {
@@ -3264,6 +3296,7 @@ CacadasAdmin.onCatalogChange = () => refresh({ quiet: true });
 /** Avisos do servidor: `open`, `prog <slot> <obj> <n> <meta>`, `ready <slot>`. */
 CacadasWindow.serverEvent = function (text, doMembro = false) {
 	const p = String(text).split(' ');
+	if (p[0] === 'm' && p[2] === 'arena') { this.serverEvent(p.slice(2).join(' ')); return; }   // #868: pedras são da conta
 	if (p[0] === 'm') { avisoDeMembro(+p[1], p.slice(2).join(' ')); return; }   // #830: caçada de um membro do grupo
 	if (!doMembro && ['prog', 'wprog', 'ready', 'fail', 'refresh'].includes(p[0]) && grupoEstado()?.me) aplicaNoGrupo(grupoEstado().me, text);   // #832: as suas
 	// #834; #837: relê com folga (a parada nova costuma vir junto da troca de mapa, quando o pedido se perde)
@@ -3277,6 +3310,12 @@ CacadasWindow.serverEvent = function (text, doMembro = false) {
 	if (p[0] === 'admin') { CacadasAdmin.open(); return; }
 	if (p[0] === 'mvp') { onMvpSpawned(p.slice(1).join(' ')); return; }
 	if (p[0] === 'arena') {   // épico 57: pedras novas ou MVP invocado morto
+		if (p[1] === 'stone') {   // #868: "arena stone <mob> <ganhou> <total>", uma por MVP (semanal com vários vem junto)
+			avisoPedra(+p[2], +p[3] || 1, +p[4] || 0);
+			clearTimeout(stoneRefresh);
+			stoneRefresh = setTimeout(() => { refreshStones(); CacadasArena.serverEvent([]); }, 400);   // um pedido para todas
+			return;
+		}
 		CacadasArena.serverEvent(p.slice(1));
 		if (p[1] !== 'dead' || !CacadasArena.__active) refreshStones();
 		return;
@@ -4031,6 +4070,16 @@ CacadasWindow.openWeek = function (slot) {
 };
 
 /** Abre a janela já na caçada ativa do slot (clique no rastreador). */
+/** #868: abre a aba Fragmentos já no MVP (clique no aviso da Pedra da Alma). */
+CacadasWindow.openFrag = function (mob) {
+	tab = 'frag';
+	this.open();
+	refreshStones();
+	loadMvps();
+	select('frag', mob);
+	draw();
+};
+
 CacadasWindow.openSlot = function (slot) {
 	tab = 'active';
 	selected = { tab: 'active', index: slot };
