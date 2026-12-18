@@ -76,8 +76,9 @@ function card(m, me, i, nivel = 0, continua = false) {
 	const [zeny = 0, inv = 0, invMax = 0, peso = 0, pesoMax = 0] = m.slice(17, 22);
 	const mine = cid === me, md = MODOS[modo] || MODOS[0];
 	// Quem ele segue, mesmo que seja quem você controla agora (escolha feita por nome: continua depois da troca).
-	const guia = !mine && modo === 0 && m[16] ? state?.g?.find(x => x[0] === m[16]) : null;
-	const lider = state?.g?.some(x => x[16] === cid && x[0] !== me && x[0] !== cid && (x[12] || 0) === 0);
+	// quem ele segue (subgrupo); também você, se o personagem que você controla segue um membro (#835)
+	const guia = modo === 0 && m[16] && m[16] !== cid ? state?.g?.find(x => x[0] === m[16]) : null;
+	const lider = state?.g?.some(x => x[16] === cid && x[0] !== cid && (x[12] || 0) === 0);
 	const k = teclaDe(i);
 	const low = hpMax > 0 && hp / hpMax < 0.3;
 	const pp = pct(peso, pesoMax), pc = pp >= 90 ? ' bad' : pp >= 50 ? ' warn' : '';
@@ -91,14 +92,14 @@ function card(m, me, i, nivel = 0, continua = false) {
 			<span class="gw-bar-sp" style="--v:${pct(sp, spMax)}%"><i></i></span><span class="gw-num" title="SP ${sp} / ${spMax}">${curto(sp)} / ${curto(spMax)}</span></div>
 		<div class="gw-st"><span title="Nível de base / classe">Nv ${blvl}/${jlvl}</span><span class="z" title="Zeny: ${Number(zeny).toLocaleString('pt-BR')}">◉ ${curto(zeny)}</span>
 			<span title="Mochila: slots usados / total">▣ ${inv}/${invMax}</span><span class="${pc.trim()}" title="Peso: ${peso} / ${pesoMax} (50%: não regenera; 90%: não ataca)">⚖ ${pp}%</span></div>
-		<div class="gw-act">${dead ? 'caído' : mine ? esc(map) : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${esc(faz || md[0].toLowerCase())} · ${esc(map)}`}</div>
+		<div class="gw-act">${dead ? 'caído' : mine ? `${guia ? `↳ ${esc(guia[1])} · ` : ''}${esc(map)}` : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${esc(faz || md[0].toLowerCase())} · ${esc(map)}`}</div>
 	</div>`;
 }
 
 /** Ordem da barra com subgrupos (#828): quem segue outro membro vem logo embaixo dele; a tecla continua a da ordem do grupo. */
 function ordemComSub(g, me) {
 	const idx = new Map(g.map((m, i) => [m[0], i]));
-	const segue = m => (m[0] !== me && (m[12] || 0) === 0 && m[16] && m[16] !== m[0] && idx.has(m[16]) ? m[16] : 0);
+	const segue = m => ((m[12] || 0) === 0 && m[16] && m[16] !== m[0] && idx.has(m[16]) ? m[16] : 0);   // inclui você (#835)
 	const out = [], visto = new Set();
 	const poe = (m, nivel) => {
 		if (visto.has(m[0])) return;

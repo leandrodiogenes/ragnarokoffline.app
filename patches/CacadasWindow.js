@@ -340,8 +340,33 @@ function draw(changed = null) {
 	drawClock();
 	drawTrackToggle();
 	if (!changed || !refreshProgress(changed)) drawList();
-	if (!changed || selectedHunt() === changed) drawDetail();
+	if (!changed || (selectedHunt() === changed && !refreshDetailProgress(changed))) drawDetail();
 	askUnknownNames();
+}
+
+/** Estado do detalhe que muda as ações e os selos (pronta, chefe no mapa, MVPs derrotados): se mudou, redesenha tudo. */
+const detailSig = h => `${h.complete ? 1 : 0}:${h.wstate || 0}:${h.astate || 0}:${h.bmask || 0}`;
+/**
+ * #836: um abate na caçada aberta só anda as barras dos objetivos. Antes o detalhe inteiro era refeito e a foto do mapa e
+ * o sprite piscavam a cada abate. false = precisa redesenhar (outra caçada, ficou pronta, chefe mudou).
+ */
+function refreshDetailProgress(h) {
+	const body = $('.cw-detail-body');
+	if (!body || body._sig !== detailSig(h) || body._hunt !== h) return false;
+	const showProg = abaDet() === 'active' || (abaDet() === 'week' && h.wstate >= 1);
+	for (const row of body.querySelectorAll('.cw-objectives .cw-obj')) {
+		const o = row._o;
+		if (!o) return false;
+		const b = row.querySelector('.cw-bar'), fill = b?.firstElementChild, cnt = row.querySelector('.cw-obj-count');
+		if (!fill || !cnt) return false;
+		const done = showProg ? o.done : 0;
+		const w = `${o.goal ? Math.min(100, done * 100 / o.goal) : 0}%`;
+		if (fill.style.width !== w) fill.style.width = w;
+		b.classList.toggle('full', !!o.goal && done >= o.goal);
+		const txt = showProg ? `${Math.min(o.done, o.goal)}/${o.goal}` : `${o.goal}×`;
+		if (cnt.textContent !== txt) cnt.textContent = txt;
+	}
+	return true;
 }
 
 /** Rótulo do progresso e se o cartão fica "pronto" (mesma regra na montagem e no abate). */
@@ -751,6 +776,7 @@ function drawDetailNow() {
 	box.classList.toggle('empty', !h);
 	const body = $('.cw-detail-body');
 	body.replaceChildren();
+	body._hunt = h; body._sig = h ? detailSig(h) : '';   // #836: refreshDetailProgress
 	$('.cw-detail-actions').replaceChildren();
 	if (!h) {
 		$('.cw-stage-label').textContent = 'Escolha uma caçada na lista.';
@@ -764,7 +790,12 @@ function drawDetailNow() {
 		? mapName(h.map)
 		: `${mobName(spriteMob)}${levelOf(h, spriteMob) ? ` · Nv ${levelOf(h, spriteMob)}` : ''}`;
 	const stageMap = $('.cw-stage-map');
-	stageMap.replaceChildren(minimap(h.map, 'cw-stage-minimap'));
+	// #836: mesmo mapa, mesma foto (recriar a imagem a cada redesenho fazia ela piscar)
+	if (stageMap.firstElementChild?.dataset.map !== h.map) {
+		const mm = minimap(h.map, 'cw-stage-minimap');
+		mm.dataset.map = h.map;
+		stageMap.replaceChildren(mm);
+	}
 	$('.cw-stage').classList.toggle('map-only', h.type === 2 && spriteMob === 0);
 	if (spriteMob && h.boss && (spriteMob === bossMob(h) || bossList(h).some(b => b.mob === spriteMob))) $('.cw-stage-label').textContent = h.boss.kind === 'm' ? `MVP ${mobName(spriteMob)}` : `Campeão ${mobName(spriteMob)}`;
 
@@ -785,6 +816,7 @@ function drawDetailNow() {
 	const objs = el('div', 'cw-objectives');
 	for (const o of h.objectives) {
 		const row = el('button', 'cw-obj');
+		row._o = o;   // #836: refreshDetailProgress
 		if (!o.map && o.id === spriteMob) row.classList.add('selected');
 		const label = o.map ? `Qualquer monstro de ${h.map}` : `${mobName(o.id)}${o.level ? ` (Nv ${o.level})` : ''}`;
 		row.append(el('span', 'cw-obj-name', label));
@@ -2559,6 +2591,11 @@ function escolherAlvo(cid, ficarNoGrupo = false) {
 function lerGrupo(force = false) {
 	if (!rawAsk || (grupo.loading && !force)) return grupo.loading || Promise.resolve();
 	const lista = membros();
+	// #837: logo depois de trocar de mapa os pedidos podem se perder ou falhar. Antes o personagem que falhou ficava sem
+	// caçadas e a janela dizia "Ninguém do grupo tem caçada ativa." até trocar de aba. Agora fica com o que já se sabia
+	// dele e a leitura é tentada de novo sozinha.
+	const antes = new Map(grupo.chars.map(c => [c.cid, c]));
+	if (!lista.length && grupo.chars.length) return Promise.resolve();   // estado do grupo recarregando: não esvazia a janela
 	grupo.loading = Promise.all(lista.map(async m => {
 		const pre = m.eu ? '' : `para ${m.cid} `;
 		const c = { ...m, st: null, wk: null, erro: '' };
@@ -2566,9 +2603,21 @@ function lerGrupo(force = false) {
 			const [s, w] = await Promise.all([rawAsk(CMD, `${pre}status`, 9000), rawAsk(CMD, `${pre}wstatus`, 9000)]);
 			c.st = lerStatus(s);
 			c.wk = lerSemana(w);
-		} catch (error) { c.erro = String(error?.message || error); }
+		} catch (error) {
+			const v = antes.get(m.cid);
+			if (v && !v.erro && v.st) { c.st = v.st; c.wk = v.wk; c.velho = true; }
+			else c.erro = String(error?.message || error);
+		}
 		return c;
-	})).then(chars => { grupo.chars = chars; grupo.loaded = true; gfila.loaded = false; }).finally(() => { grupo.loading = null; if (emGrupo()) draw(); CacadasTracker.update(); });
+	})).then(chars => {
+		grupo.chars = chars; grupo.loaded = true; gfila.loaded = false;
+		const falhou = chars.some(c => c.velho || c.erro);
+		grupo.tentativas = falhou ? (grupo.tentativas || 0) + 1 : 0;
+		if (falhou && grupo.tentativas <= 3) {   // de novo em 3 s, até 3 vezes
+			clearTimeout(grupoTimer);
+			grupoTimer = setTimeout(() => lerGrupo(true), 3000);
+		}
+	}).finally(() => { grupo.loading = null; if (emGrupo()) draw(); CacadasTracker.update(); });
 	return grupo.loading;
 }
 /** As mesmas contas do parseStatus/parseWeek, sem mexer no estado da janela. */
@@ -2694,11 +2743,13 @@ function cartaoGrupo(c, h, aba, index) {
 	mp.dataset.map = h.map;
 	where.append(mp);
 	body.append(where);
+	card._g = { cid: c.cid, aba, index, pronta };   // aviso de progresso atualiza no lugar (aplicaNoGrupo), sem redesenhar
 	if (aba === 'active' || (aba === 'week' && h.wstate >= 1)) {
 		const row = el('div', 'cw-card-prog');
 		row.append(bar(totalDone(h), totalGoal(h)), el('span', '', pronta ? 'Pronta para entregar' : aba === 'week' && h.wstate === 4 ? 'Entregue ✓'
 			: aba === 'week' && h.wstate === 2 ? WSTATE[2] : `${totalDone(h)}/${totalGoal(h)}`));
 		body.append(row);
+		card._g.row = row;
 	} else {
 		body.append(rewardChips(h));
 	}
@@ -2871,6 +2922,26 @@ function aplicaNoGrupo(cid, texto) {
 	if (p[0] === 'prog' || p[0] === 'wprog') {
 		const h = p[0] === 'prog' ? c.st?.active?.[+p[1]] : c.wk?.entries?.[+p[1]], o = h?.objectives?.[+p[2]];
 		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); }
+		CacadasTracker.update();
+		if (!h || !emGrupo() || !CacadasWindow.__active) return;
+		// #836: só a linha de progresso dos cartões dessa caçada (sprites e minimapas ficam como estão)
+		const alvos = p[0] === 'prog' ? [['active', +p[1]]] : [['active', 50 + +p[1]], ['week', +p[1]]];
+		let virou = false;
+		for (const card of $('.cw-list').querySelectorAll('.cw-card')) {
+			const g = card._g;
+			if (!g || g.cid !== cid || !alvos.some(([a, i]) => a === g.aba && i === g.index) || !g.row) continue;
+			const pronta = p[0] === 'prog' ? dailyReady(h) : h.wstate === 3;
+			if (pronta !== g.pronta) { virou = true; break; }
+			const done = totalDone(h), goal = totalGoal(h);
+			const b = g.row.firstElementChild, fill = b.firstElementChild, lbl = g.row.lastElementChild;
+			const w = `${goal ? Math.min(100, done * 100 / goal) : 0}%`;
+			if (fill.style.width !== w) fill.style.width = w;
+			b.classList.toggle('full', !!goal && done >= goal);
+			const txt = `${done}/${goal}`;
+			if (lbl.textContent !== txt) lbl.textContent = txt;
+		}
+		if (virou) draw();
+		return;
 	} else {
 		clearTimeout(grupoTimer);   // pronta, falhou, entregue: relê (uma vez para vários avisos seguidos)
 		grupoTimer = setTimeout(() => { grupo.loaded = false; lerGrupo(true); }, 1500);
@@ -2880,12 +2951,15 @@ function aplicaNoGrupo(cid, texto) {
 }
 /** Aviso de caçada de um membro (`m <char_id> <aviso>`, #830): na janela dele vale como o aviso normal. */
 function avisoDeMembro(cid, resto) {
-	if (cid > 0) aplicaNoGrupo(cid, resto);   // #832: rastreador e visão do grupo
-	if (alvo && cid === alvo) { CacadasWindow.serverEvent(resto); return; }
-	if (visaoGrupo && CacadasWindow.__active) {
-		clearTimeout(grupoTimer);
-		grupoTimer = setTimeout(() => { grupo.loaded = false; lerGrupo(true); }, 1500);   // vários abates seguidos: uma releitura
-	}
+	if (cid > 0) aplicaNoGrupo(cid, resto);   // #832: rastreador e visão do grupo (progresso no lugar; pronta/entregue relê)
+	if (alvo && cid === alvo) { CacadasWindow.serverEvent(resto, true); return; }
+	if (cid <= 0) relerGrupo();   // ação feita pela janela (aceitar, entregar...): relê uma vez
+}
+/** Relê as caçadas do grupo uma vez para vários pedidos seguidos (#836: nunca a cada abate). */
+function relerGrupo() {
+	if (!visaoGrupo || !CacadasWindow.__active) return;
+	clearTimeout(grupoTimer);
+	grupoTimer = setTimeout(() => { grupo.loaded = false; lerGrupo(true); }, 1500);
 }
 aoMudar(() => {
 	if (CacadasWindow.__active) drawQuem();
@@ -2906,12 +2980,13 @@ CacadasWindow.abrirDoGrupo = function (c, slot) {
 CacadasAdmin.onCatalogChange = () => refresh({ quiet: true });
 
 /** Avisos do servidor: `open`, `prog <slot> <obj> <n> <meta>`, `ready <slot>`. */
-CacadasWindow.serverEvent = function (text) {
+CacadasWindow.serverEvent = function (text, doMembro = false) {
 	const p = String(text).split(' ');
 	if (p[0] === 'm') { avisoDeMembro(+p[1], p.slice(2).join(' ')); return; }   // #830: caçada de um membro do grupo
-	if (['prog', 'wprog', 'ready', 'fail', 'refresh'].includes(p[0]) && grupoEstado()?.me) aplicaNoGrupo(grupoEstado().me, text);   // #832: as suas
-	if (p[0] === 'gfila') { gfila.loaded = false; if (visaoGrupo) { grupo.loaded = false; lerGrupo(true); } else if (tab === 'active') drawList(); return; }   // #834
-	if (alvo && ['prog', 'wprog', 'ready', 'fail'].includes(p[0])) {
+	if (!doMembro && ['prog', 'wprog', 'ready', 'fail', 'refresh'].includes(p[0]) && grupoEstado()?.me) aplicaNoGrupo(grupoEstado().me, text);   // #832: as suas
+	// #834; #837: relê com folga (a parada nova costuma vir junto da troca de mapa, quando o pedido se perde)
+	if (p[0] === 'gfila') { gfila.loaded = false; if (visaoGrupo) relerGrupo(); else if (tab === 'active') drawList(); return; }
+	if (alvo && !doMembro && ['prog', 'wprog', 'ready', 'fail'].includes(p[0])) {
 		// as suas caçadas mudaram, mas a janela mostra as de um membro: só o rastreador e o ícone (F3) ligam para isso agora
 		if (visaoGrupo) avisoDeMembro(-1, '');
 		return;
@@ -3314,6 +3389,15 @@ CacadasTracker.update = function () {
 	let r = null;
 	try { r = this.getRoot?.(); } catch (e) { return; }  // ainda não preparado
 	if (!r || !this._host) return;
+	// #836: abates seguidos redesenhavam o rastreador sob o mouse e o clique numa caçada se perdia. Com o mouse em cima,
+	// espera ele sair (o progresso aparece logo depois).
+	if (this._host.matches(':hover') && r.querySelector('.ct-body')?.childElementCount) {
+		if (!this._esperaMouse) {
+			this._esperaMouse = true;
+			this._host.addEventListener('mouseleave', () => { this._esperaMouse = false; this.update(); }, { once: true });
+		}
+		return;
+	}
 	this._host.style.display = trackerPrefs.hidden ? 'none' : '';
 	const box = r.querySelector('#CacadasTracker');
 	if (!box) return;

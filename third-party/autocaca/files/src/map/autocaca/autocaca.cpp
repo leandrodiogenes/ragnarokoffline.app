@@ -8024,7 +8024,7 @@ bool autocaca_grupo_cacar(map_session_data* sd, bool seguir) {
 	return true;
 }
 
-bool autocaca_grupo_assumir(map_session_data* sd) {
+bool autocaca_grupo_assumir(map_session_data* sd, bool seguir) {
 	if (sd == nullptr)
 		return false;
 	auto it = autocaca::g_bots.find(sd->status.char_id);
@@ -8033,7 +8033,9 @@ bool autocaca_grupo_assumir(map_session_data* sd) {
 	// #823: o bot de membro vira o seu, sem desligar: deixa de seguir o líder e de obedecer à coleira do grupo, e continua
 	// com a configuração que já usa (o papel "membro") até você escolher no cartão.
 	it->second.grupo = false;
-	it->second.grupo_seguir = false;
+	// #835: com um seguido escolhido (subgrupo), continua atrás dele mesmo com você no controle; senão larga o "Seguir"
+	it->second.grupo_seguir = seguir;
+	it->second.follow = seguir || autocaca::cfg_int(sd, "grp.seguir", 0) != 0;
 	autocaca::push_status(sd);
 	return true;
 }

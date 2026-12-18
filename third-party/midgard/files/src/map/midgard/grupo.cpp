@@ -326,7 +326,8 @@ TIMER_FUNC(grupo_troca_timer) {
 
 	// #789: o de quem fica sem client o tique religa no modo dele. #823: o de quem você vai controlar continua caçando, agora
 	// como o seu bot e ainda no perfil de membro (o client pergunta se troca para o seu perfil); sem bot, ele fica parado.
-	const bool continua = autocaca_grupo_assumir(nxt);
+	// #835: em Seguir com um seguido escolhido, o bot dele continua atrás do seguido com você no controle
+	const bool continua = autocaca_grupo_assumir(nxt, modo_de(*nxt) == MODO_SEGUIR && segue_cid(*nxt) != 0);
 	autocaca_grupo_parar(cur);
 	unit_stop_walking(cur, USW_FIXPOS);
 	unit_stop_attack(cur);
@@ -1056,10 +1057,19 @@ void garantir_tique() {
 
 map_session_data* grupo_lider_de(const map_session_data& sd) {
 	const uint32 chave = chave_de(sd);
-	if (chave == 0 || sd.fd != 0)
+	if (chave == 0)
 		return nullptr;
 	map_session_data* dono = com_conexao(chave);
-	if (dono == nullptr || dono == &sd)
+	if (dono == nullptr)
+		return nullptr;
+	if (dono == &sd) {
+		// #835: você joga com ele e o bot dele está ligado: segue o membro escolhido (subgrupo), se houver
+		if (segue_cid(const_cast<map_session_data&>(sd)) == 0)
+			return nullptr;
+		map_session_data* guia = seguido(const_cast<map_session_data&>(sd), dono);
+		return guia != nullptr && guia != &sd && guia->m == sd.m ? guia : nullptr;
+	}
+	if (sd.fd != 0)
 		return nullptr;
 	map_session_data* guia = seguido(const_cast<map_session_data&>(sd), dono);   // #803: o membro escolhido ou você
 	return guia != nullptr && guia != &sd && guia->m == sd.m ? guia : nullptr;
