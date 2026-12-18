@@ -1065,6 +1065,11 @@ map_session_data* grupo_lider_de(const map_session_data& sd) {
 	return guia != nullptr && guia != &sd && guia->m == sd.m ? guia : nullptr;
 }
 
+map_session_data* grupo_conexao_de(const map_session_data& sd) {
+	const uint32 chave = chave_de(sd);
+	return chave != 0 ? com_conexao(chave) : nullptr;
+}
+
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b) {
 	const uint32 ca = chave_de(a);
 	return ca != 0 && ca == chave_de(b);
@@ -1300,12 +1305,12 @@ int32 grupo_ui(const int32 fd, map_session_data* sd, const char* message) {
 		std::istringstream a(alvo);
 		a >> cid >> quem;
 		map_session_data* s = cid != 0 ? achar_membro(*sd, std::to_string(cid)) : nullptr;
-		map_session_data* q = quem != 0 ? achar_membro(*sd, std::to_string(quem)) : nullptr;
-		if (s == nullptr || quem == cid || (quem != 0 && q == nullptr && quem != sd->status.char_id)) {
+		// Escolher quem você controla agora também fica gravado com o nome dele: na próxima troca ele continua seguindo esse
+		// personagem (0 = sempre quem você controlar, troca junto).
+		map_session_data* q = quem == 0 ? nullptr : quem == sd->status.char_id ? sd : achar_membro(*sd, std::to_string(quem));
+		if (s == nullptr || quem == cid || (quem != 0 && q == nullptr)) {
 			out = "err|Pedido inválido.";
 		} else {
-			if (quem == sd->status.char_id)
-				quem = 0;   // seguir quem você controla é o padrão
 			pc_setglobalreg(s, add_str("MG_GRUPO_SEGUE"), static_cast<int64>(quem));
 			out = std::string("ok|") + s->status.name + (quem == 0 ? " segue quem você controla." : " segue " + std::string(q->status.name) + ".");
 		}

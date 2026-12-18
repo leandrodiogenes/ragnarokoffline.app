@@ -262,6 +262,35 @@ BUILDIN_FUNC(contaprincipal)
 	return SCRIPT_CMD_SUCCESS;
 }
 ''')
+# Épico 56 (#830), Caçadas do grupo: o NPC fala com as caçadas de um membro sem trocar de personagem.
+# grupochar(<char_id>): a conta (para attachrid) do personagem se ele está no mundo e no mesmo grupo de quem roda o script
+# (ou é ele mesmo); 0 senão. grupodono(): o nome de quem tem a conexão do grupo do personagem ligado ao script, se não é ele
+# mesmo; "" sem grupo ou quando é ele (para mandar o aviso do membro a quem está jogando).
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(grupochar', 'BUILDIN_DEF(grupochar, "i"), // Midgard: Caçadas do grupo (#830)')
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(grupodono', 'BUILDIN_DEF(grupodono, ""), // Midgard: Caçadas do grupo (#830)')
+add_once(custom / 'script.inc', 'buildin_midgard_grupochar', '''
+/*==========================================
+ * grupochar(<char_id>) / grupodono() -- Caçadas do grupo (#830). Marker: buildin_midgard_grupochar
+ *------------------------------------------*/
+BUILDIN_FUNC(grupochar)
+{
+	map_session_data* sd;
+	map_session_data* alvo = map_charid2sd(script_getnum(st, 2));
+	if (!script_rid2sd(sd) || alvo == nullptr || !alvo->state.active) {
+		script_pushint(st, 0);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	script_pushint(st, alvo == sd || midgard::grupo_mesmo(*sd, *alvo) ? static_cast<int32>(alvo->status.account_id) : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(grupodono)
+{
+	map_session_data* sd;
+	map_session_data* dono = script_rid2sd(sd) ? midgard::grupo_conexao_de(*sd) : nullptr;
+	script_pushstrcopy(st, dono != nullptr && dono != sd ? dono->status.name : "");
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
 # mod_store (#797): o escopo "conta" de um personagem em conta ligada é o da conta principal (docs compartilhados na memória).
 mod_store_cpp = server / 'src/map/mod_store.cpp'
 text = mod_store_cpp.read_text(encoding='utf-8')

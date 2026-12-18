@@ -3316,6 +3316,8 @@ int32 cacada_state(map_session_data* sd, int32 slot) {
 
 bool fila_next(map_session_data* sd, const char* why);
 bool cacada_claim(map_session_data* sd, int32 slot);
+bool gstop_step(map_session_data* sd, Bot& b, t_tick now);
+constexpr int32 GRUPO_SLOT = 1000;   // #834: o bot cumpre uma parada da fila do grupo (várias caçadas de vários personagens)
 
 /// A cada 2 s: a caçada que o bot cumpre ficou completa (ou sumiu)? Entao para; na fila, entrega (se pedido)
 /// e vai para a proxima.
@@ -3323,6 +3325,8 @@ bool cacada_step(map_session_data* sd, Bot& b, t_tick now) {
 	if (DIFF_TICK(now, b.cc_at) < 2000)
 		return false;
 	b.cc_at = now;
+	if (b.cc_slot == GRUPO_SLOT)
+		return gstop_step(sd, b, now);
 	const int32 st = cacada_state(sd, b.cc_slot);
 	if (st == 0)
 		return false;
@@ -6835,6 +6839,244 @@ std::string fila_reply(map_session_data* sd) {
 	return "ok|" + slots + "|" + std::to_string(cfg_int(sd, "cc.ent", 1)) + "|" + std::to_string(cfg_int(sd, "cc.modo", 2));
 }
 
+// ---------------------------------------------------------------- fila do grupo (épico 56, #834)
+// Caçadas ativas de qualquer personagem do grupo de personagens, guardadas na conta principal ("cc.gfila" =
+// "char_id:espaço:hash,..."). O bot de quem você controla vai de parada em parada: uma parada é um mapa, com todas as
+// caçadas da fila naquele mapa (os abates da party contam para todos no mesmo mapa). Ao completar, entrega para o dono.
+struct GEntry { uint32 cid = 0; int32 slot = -1; };
+std::unordered_map<int32, std::vector<GEntry>> g_gstop;   // char_id de quem joga -> caçadas da parada atual
+
+mod_store::s_target gdoc(map_session_data* sd) {
+	mod_store::s_target t;
+	t.mod = "autocaca";
+	t.scope = mod_store::SCOPE_ACCOUNT;
+	t.owner = midgard::conta_de(*sd);
+	return t;
+}
+std::string gstr(map_session_data* sd, const std::string& path) {
+	mod_store::s_value v;
+	bool found = false;
+	std::string err;
+	if (!mod_store::get(gdoc(sd), path, v, found, err) || !found || !v.is_string)
+		return "";
+	return v.text;
+}
+void gput(map_session_data* sd, const std::string& path, const std::string& text) {
+	std::string err;
+	if (text.empty()) {
+		int32 removed = 0;
+		mod_store::remove(gdoc(sd), path, removed, err);
+		return;
+	}
+	mod_store::s_value v;
+	v.is_string = true;
+	v.text = text;
+	mod_store::set(gdoc(sd), path, v, err);
+}
+/// O personagem `cid` se ele é quem joga ou está no mundo no mesmo grupo; senão nullptr.
+map_session_data* gmembro(map_session_data* sd, uint32 cid) {
+	if (cid == sd->status.char_id)
+		return sd;
+	map_session_data* m = map_charid2sd(static_cast<int32>(cid));
+	return m != nullptr && m->state.active && midgard::grupo_mesmo(*sd, *m) ? m : nullptr;
+}
+/// Entradas que ainda valem. Caçada entregue ou trocada (hash diferente) sai; de quem não está no grupo agora fica guardada.
+std::vector<GEntry> gfila_list(map_session_data* sd, bool so_no_grupo = false) {
+	std::vector<GEntry> out;
+	std::string keep;
+	bool changed = false;
+	const std::string t = gstr(sd, "cc.gfila");
+	size_t i = 0;
+	while (i < t.size()) {
+		size_t j = t.find(',', i);
+		if (j == std::string::npos)
+			j = t.size();
+		unsigned int cid = 0, h = 0;
+		int32 slot = -1;
+		if (sscanf(t.substr(i, j - i).c_str(), "%u:%d:%u", &cid, &slot, &h) == 3 && slot >= 0 && slot < CC_MAX_SLOTS) {
+			map_session_data* m = gmembro(sd, cid);
+			const bool valida = m == nullptr || (cc_queueable(m, slot) && rec_hash(cc_rec(m, slot)) == h);
+			const bool repetida = std::any_of(out.begin(), out.end(), [&](const GEntry& e) { return e.cid == cid && e.slot == slot; });
+			if (valida && !repetida) {
+				keep += (keep.empty() ? "" : ",") + std::to_string(cid) + ":" + std::to_string(slot) + ":" + std::to_string(h);
+				if (m != nullptr || !so_no_grupo)
+					out.push_back({ cid, slot });
+			} else {
+				changed = true;
+			}
+		}
+		i = j + 1;
+	}
+	if (changed)
+		gput(sd, "cc.gfila", keep);
+	return out;
+}
+void gfila_set(map_session_data* sd, uint32 cid, int32 slot, bool on) {
+	std::vector<GEntry> cur = gfila_list(sd);
+	cur.erase(std::remove_if(cur.begin(), cur.end(), [&](const GEntry& e) { return e.cid == cid && e.slot == slot; }), cur.end());
+	map_session_data* m = gmembro(sd, cid);
+	if (on && m != nullptr && cc_queueable(m, slot))
+		cur.push_back({ cid, slot });
+	std::string out;
+	for (const GEntry& e : cur) {
+		map_session_data* em = gmembro(sd, e.cid);
+		const std::string t = gstr(sd, "cc.gfila");   // hash guardado de quem está fora do grupo
+		uint32 h = em != nullptr ? rec_hash(cc_rec(em, e.slot)) : 0;
+		if (em == nullptr) {
+			const std::string key = std::to_string(e.cid) + ":" + std::to_string(e.slot) + ":";
+			const size_t at = t.find(key);
+			if (at != std::string::npos)
+				h = static_cast<uint32>(std::strtoul(t.c_str() + at + key.size(), nullptr, 10));
+		}
+		out += (out.empty() ? "" : ",") + std::to_string(e.cid) + ":" + std::to_string(e.slot) + ":" + std::to_string(h);
+	}
+	gput(sd, "cc.gfila", out);
+}
+/// Registro da caçada separado por "/" (campos do NPC cacadas_ctrl).
+std::vector<std::string> gcampos(const char* rec) {
+	std::vector<std::string> f;
+	std::string cur;
+	for (const char* c = rec ? rec : ""; ; ++c) {
+		if (*c == '/' || *c == '\0') {
+			f.push_back(cur);
+			cur.clear();
+			if (*c == '\0')
+				break;
+		} else {
+			cur += *c;
+		}
+	}
+	return f;
+}
+/// "ok|cid:espaço,...|entregar|modo|paradas" (paradas = mapa:quantas,... na ordem em que o bot vai).
+std::string gfila_reply(map_session_data* sd) {
+	std::string lista, paradas;
+	std::vector<std::pair<std::string, int32>> mapas;
+	for (const GEntry& e : gfila_list(sd)) {
+		lista += (lista.empty() ? "" : ",") + std::to_string(e.cid) + ":" + std::to_string(e.slot);
+		map_session_data* m = gmembro(sd, e.cid);
+		if (m == nullptr || cacada_state(m, e.slot) != 0)
+			continue;
+		const std::vector<std::string> f = gcampos(cc_rec(m, e.slot));
+		if (f.size() < 7)
+			continue;
+		auto it = std::find_if(mapas.begin(), mapas.end(), [&](const auto& x) { return x.first == f[1]; });
+		if (it == mapas.end())
+			mapas.push_back({ f[1], 1 });
+		else
+			++it->second;
+	}
+	for (const auto& [mp, n] : mapas)
+		paradas += (paradas.empty() ? "" : ",") + mp + ":" + std::to_string(n);
+	const bool rodando = g_gstop.count(sd->status.char_id) > 0;
+	return "ok|" + lista + "|" + std::to_string(cfg_int(sd, "cc.ent", 1)) + "|" + std::to_string(cfg_int(sd, "cc.modo", 2)) + "|" + paradas
+		+ "|" + (rodando ? "1" : "0");
+}
+/// Próxima parada: o mapa da primeira caçada da fila em andamento, com todas as da fila naquele mapa.
+bool gfila_next(map_session_data* sd, const char* why) {
+	std::vector<GEntry> parada;
+	std::string mapa;
+	Pending p;
+	bool todos = false;   // alguma caçada "qualquer monstro do mapa": o bot caça tudo
+	for (const GEntry& e : gfila_list(sd, true)) {
+		map_session_data* m = gmembro(sd, e.cid);
+		if (m == nullptr || cacada_state(m, e.slot) != 0)
+			continue;
+		const std::vector<std::string> f = gcampos(cc_rec(m, e.slot));
+		if (f.size() < 7 || map_mapname2mapid(f[1].c_str()) < 0)
+			continue;
+		if (mapa.empty())
+			mapa = f[1];
+		if (f[1] != mapa)
+			continue;
+		parada.push_back(e);
+		if (f[0] == "2") {
+			todos = true;
+			continue;
+		}
+		std::string tok;
+		for (size_t k = 0; k <= f[6].size(); ++k) {
+			if (k == f[6].size() || f[6][k] == ',') {
+				const int32 id = atoi(tok.c_str());
+				if (id > 0 && std::find(p.mobs.begin(), p.mobs.end(), id) == p.mobs.end())
+					p.mobs.push_back(id);
+				tok.clear();
+			} else {
+				tok += f[6][k];
+			}
+		}
+	}
+	g_gstop.erase(sd->status.char_id);
+	if (parada.empty())
+		return false;
+	const int16 m = map_mapname2mapid(mapa.c_str());
+	if (todos)
+		p.mobs.clear();
+	p.map = mapa;
+	p.mode = cfg_int(sd, "cc.modo", 2) == 1 ? 1 : 2;
+	p.slot = GRUPO_SLOT;
+	p.fila = true;
+	p.until = gettick() + 30000;
+	auto old = g_bots.find(sd->status.char_id);
+	if (old != g_bots.end() && old->second.mode != Mode::None)
+		stop(sd, old->second, nullptr);
+	g_gstop[sd->status.char_id] = parada;
+	g_pending[sd->status.char_id] = p;
+	ensure_timer();
+	say(sd, "[Auto Caca] fila do grupo (%s): %s, %d cacada(s).", why, mapa.c_str(), static_cast<int32>(parada.size()));
+	int16 ax = 0, ay = 0;
+	arrival_cell(m, p.mobs, ax, ay);
+	if (sd->m != m && pc_setpos(sd, map_id2index(m), ax, ay, CLR_TELEPORT) != SETPOS_OK) {
+		g_pending.erase(sd->status.char_id);
+		g_gstop.erase(sd->status.char_id);
+		say(sd, "[Auto Caca] fila do grupo: nao foi possivel ir para %s.", mapa.c_str());
+		return false;
+	}
+	clif_displaymessage(sd->fd, "@@event cacadas gfila");
+	return true;
+}
+/// A cada 2 s na parada: quem completou entrega (para o dono) e sai; parada vazia, próxima.
+bool gstop_step(map_session_data* sd, Bot& b, t_tick now) {
+	(void)now;
+	auto it = g_gstop.find(sd->status.char_id);
+	if (it == g_gstop.end()) {
+		stop(sd, b, "a fila do grupo foi trocada");
+		return true;
+	}
+	std::vector<GEntry>& lista = it->second;
+	const bool entregar = cfg_int(sd, "cc.ent", 1) != 0;
+	for (auto e = lista.begin(); e != lista.end();) {
+		map_session_data* m = gmembro(sd, e->cid);
+		const int32 st = m != nullptr ? cacada_state(m, e->slot) : 2;
+		if (st == 0) {
+			++e;
+			continue;
+		}
+		if (st == 1 && entregar && cacada_claim(m, e->slot)) {
+			say(sd, "[Auto Caca] fila do grupo: cacada de %s entregue.", m->status.name);
+			if (m != sd)
+				clif_displaymessage(sd->fd, ("@@event cacadas m " + std::to_string(e->cid) + " refresh").c_str());
+		} else if (st == 1) {
+			say(sd, "[Auto Caca] fila do grupo: cacada de %s completa (entregue na janela das Cacadas).", m->status.name);
+		} else if (st == 3) {
+			say(sd, "[Auto Caca] fila do grupo: cacada de %s completa, falta o chefe final (invoque pela janela das Cacadas).", m->status.name);
+		}
+		e = lista.erase(e);
+	}
+	if (!lista.empty())
+		return false;
+	stop(sd, b, nullptr);
+	g_gstop.erase(sd->status.char_id);
+	clif_displaymessage(sd->fd, "@@event cacadas gfila");
+	if (!gfila_next(sd, "proxima parada")) {
+		Bot cfgb;
+		load_cfg(sd, cfgb);
+		if (!(cfgb.fb_fila && go_fallback(sd, cfgb.fb_map, "a fila do grupo terminou")))
+			say(sd, "[Auto Caca] parado: a fila do grupo terminou.");
+	}
+	return true;
+}
+
 bool mvp_alive(int16 m, int32 mob) {
 	bool found = false;
 	MobScan it(m);   // #465: só os monstros deste mapa
@@ -7185,7 +7427,32 @@ std::string resumo_live(map_session_data* sd) {
 	char buf[200];
 	snprintf(buf, sizeof(buf), "\"on\":%d,\"cs\":%d,\"s\":\"%s\",\"m\":\"%s\",\"tg\":%d", on ? 1 : 0, resumo_coarse(sd), st, md ? md->name : "", tg);
 	std::string out = buf;
-	if (b != nullptr && b->cc_fila && b->cc_slot >= 0) {
+	if (b != nullptr && b->cc_fila && b->cc_slot == GRUPO_SLOT) {
+		// #833: parada da fila do grupo: posição da 1ª caçada da parada na fila, soma do feito/meta e o dono
+		const auto gs = g_gstop.find(cid);
+		const std::vector<GEntry> todos = gfila_list(sd, true);
+		int32 pos = 0, done = 0, goal = 0, mob = 0;
+		std::string dono;
+		if (gs != g_gstop.end())
+			for (const GEntry& e : gs->second) {
+				map_session_data* m = gmembro(sd, e.cid);
+				int32 mb = 0, d = 0, g = 0;
+				std::string mp;
+				if (m == nullptr || !fila_progress(m, e.slot, mb, mp, d, g))
+					continue;
+				done += d;
+				goal += g;
+				if (!mob) { mob = mb; dono = m->status.name; }
+				for (size_t i = 0; i < todos.size() && !pos; ++i)
+					if (todos[i].cid == e.cid && todos[i].slot == e.slot)
+						pos = static_cast<int32>(i) + 1;
+			}
+		if (goal > 0) {
+			snprintf(buf, sizeof(buf), ",\"fp\":%d,\"fn\":%d,\"fd\":%d,\"fg\":%d,\"fm\":%d,\"fgr\":%d", pos > 0 ? pos : 1,
+				static_cast<int32>(todos.size()), done, goal, mob, gs != g_gstop.end() ? static_cast<int32>(gs->second.size()) : 0);
+			out += buf;
+		}
+	} else if (b != nullptr && b->cc_fila && b->cc_slot >= 0) {
 		const std::vector<int32> slots = fila_slots(sd);
 		int32 pos = 0, mob = 0, done = 0, goal = 0;
 		std::string map;
@@ -7214,6 +7481,31 @@ int32 resumo_coarse(map_session_data* sd) {
 
 std::string resumo_fila(map_session_data* sd) {
 	auto it = g_bots.find(sd->status.char_id);
+	// #833: fila do grupo rodando (ou só ela com caçadas): [mob, mapa, feito, meta, estado, "dono"]
+	const bool grupo_roda = it != g_bots.end() && it->second.mode == Mode::Hunt && it->second.cc_slot == GRUPO_SLOT;
+	if (grupo_roda || (fila_slots(sd).empty() && !gfila_list(sd, true).empty())) {
+		const auto gs = g_gstop.find(sd->status.char_id);
+		std::string out = "[";
+		bool first = true;
+		for (const GEntry& e : gfila_list(sd, true)) {
+			map_session_data* m = gmembro(sd, e.cid);
+			int32 mob = 0, done = 0, goal = 0;
+			std::string map;
+			if (m == nullptr || !fila_progress(m, e.slot, mob, map, done, goal))
+				continue;
+			const bool agora = grupo_roda && gs != g_gstop.end() && std::any_of(gs->second.begin(), gs->second.end(),
+				[&](const GEntry& x) { return x.cid == e.cid && x.slot == e.slot; });
+			const int32 state = agora ? 1 : (goal > 0 && done >= goal ? 2 : 0);
+			std::string nome;
+			for (const char* c = m->status.name; *c; ++c)
+				if (*c != '"' && *c != '\\')
+					nome += *c;
+			out += (first ? "" : ",") + std::string("[") + std::to_string(mob) + ",\"" + map + "\"," + std::to_string(done) + ","
+				+ std::to_string(goal) + "," + std::to_string(state) + ",\"" + nome + "\"]";
+			first = false;
+		}
+		return out + "]";
+	}
 	const int32 cur = it != g_bots.end() && it->second.mode == Mode::Hunt && it->second.cc_fila ? it->second.cc_slot : -1;
 	std::string out = "[";
 	bool first = true;
@@ -7419,7 +7711,7 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 	}
 
 	// Resumo da Caça (#661): ligar pela janela, pelas Caçadas (caçada, fila, MVP) é você ligando.
-	if (strcmp(verb, "on") == 0 || strcmp(verb, "cacada") == 0 || strcmp(verb, "fila-iniciar") == 0 || strcmp(verb, "mvph-iniciar") == 0)
+	if (strcmp(verb, "on") == 0 || strcmp(verb, "cacada") == 0 || strcmp(verb, "fila-iniciar") == 0 || strcmp(verb, "gfila-iniciar") == 0 || strcmp(verb, "mvph-iniciar") == 0)
 		resumo_user_on(sd);
 	if (resumo_ui(sd, req, verb, rest))
 		return 0;
@@ -7547,6 +7839,48 @@ int32 autocaca_ui_atcommand(const int32 fd, map_session_data* sd, const char* me
 		cfg_put_int(sd, "cc.ent", ent);
 		cfg_put_int(sd, "cc.modo", modo);
 		ui_reply(sd, req, fila_reply(sd));
+	} else if (strcmp(verb, "gfila") == 0) {
+		ui_reply(sd, req, gfila_reply(sd));   // #834: fila do grupo
+	} else if (strcmp(verb, "gfila-set") == 0) {
+		unsigned int cid = 0;
+		int32 slot = -1, on = 0;
+		if (sscanf(rest, "%u %d %d", &cid, &slot, &on) < 3 || slot < 0 || slot >= CC_MAX_SLOTS) {
+			ui_reply(sd, req, "erro|caçada invalida");
+			return 0;
+		}
+		gfila_set(sd, cid, slot, on != 0);
+		ui_reply(sd, req, gfila_reply(sd));
+	} else if (strcmp(verb, "gfila-all") == 0) {
+		// Todas as ativas (diárias e semanais em andamento) de quem está no grupo, sem mudar a ordem das já marcadas.
+		std::vector<map_session_data*> todos{ sd };
+		if (map_session_data* d = midgard::grupo_conexao_de(*sd); d != nullptr && d != sd)
+			todos.push_back(d);
+		s_mapiterator* iter = mapit_getallusers();   // membros do mesmo grupo
+		for (map_session_data* x = (map_session_data*)mapit_first(iter); mapit_exists(iter); x = (map_session_data*)mapit_next(iter))
+			if (x != sd && x->state.active && midgard::grupo_mesmo(*sd, *x) && std::find(todos.begin(), todos.end(), x) == todos.end())
+				todos.push_back(x);
+		mapit_free(iter);
+		for (map_session_data* x : todos)
+			for (int32 slot = 0; slot < CC_MAX_SLOTS; ++slot)
+				if (cc_queueable(x, slot)) {
+					const auto cur = gfila_list(sd);
+					if (std::none_of(cur.begin(), cur.end(), [&](const GEntry& e) { return e.cid == x->status.char_id && e.slot == slot; }))
+						gfila_set(sd, x->status.char_id, slot, true);
+				}
+		ui_reply(sd, req, gfila_reply(sd));
+	} else if (strcmp(verb, "gfila-limpar") == 0) {
+		gput(sd, "cc.gfila", "");
+		ui_reply(sd, req, gfila_reply(sd));
+	} else if (strcmp(verb, "gfila-iniciar") == 0) {
+		if (pc_isdead(sd)) {
+			ui_reply(sd, req, "erro|O personagem esta caido.");
+			return 0;
+		}
+		g_prep.erase(sd->status.char_id);
+		if (!gfila_next(sd, "inicio"))
+			ui_reply(sd, req, "erro|Nenhuma cacada da fila do grupo esta em andamento (as completas ficam para entregar).");
+		else
+			ui_reply(sd, req, gfila_reply(sd));
 	} else if (strcmp(verb, "fila-iniciar") == 0) {
 		if (pc_isdead(sd)) {
 			ui_reply(sd, req, "erro|O personagem esta caido.");

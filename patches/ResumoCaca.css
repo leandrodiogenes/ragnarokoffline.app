@@ -113,3 +113,6 @@ svg.spark{width:100%;height:52px;display:block;border-radius:var(--ui-r-sm);back
 #ResumoCaca.up .rz{top:0;bottom:auto;cursor:nwse-resize;background:linear-gradient(315deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
 /* Resumida: a pega só muda a largura (a mesma das 3 visões) */
 #ResumoCaca.res .rz{cursor:ew-resize}
+
+/* #833: fila do grupo, o dono de cada caçada */
+#ResumoCaca .fl .dono { color: var(--ui-ac); font-weight: 600; }

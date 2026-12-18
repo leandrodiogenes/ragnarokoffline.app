@@ -73,6 +73,8 @@ map_session_data* grupo_lider_de(const map_session_data& sd);
 
 /// Os dois estão no mesmo grupo de personagens (#792: o Auto Caça configura um membro pela sua conexão).
 bool grupo_mesmo(const map_session_data& a, const map_session_data& b);
+/// Épico 56 (#830): quem do grupo de `sd` tem a conexão agora (você), ou nullptr sem grupo.
+map_session_data* grupo_conexao_de(const map_session_data& sd);
 
 /// @grupoui <req> desligar <cid> (saída de emergência: volta à conta principal na próxima seleção; também `@grupo desligar <nome>`) |
 /// @grupoui <req> ligar <cid> (#811: liga um personagem da conta principal a uma conta interna, na próxima seleção) |

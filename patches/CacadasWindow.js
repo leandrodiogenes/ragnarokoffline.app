@@ -38,6 +38,7 @@ import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import { grupoEstado, aoMudar, jobName, corDe } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
 
@@ -99,6 +100,7 @@ function parseStatus(text) {
 	};
 	for (const i of selectedBoard) if (!state.board[i]) selectedBoard.delete(i);
 	leftAt = Date.now();
+	if (visaoGrupo && CacadasWindow.__active) avisoDeMembro(-1, '');   // #831: aceitou/entregou pelo detalhe na visão do grupo
 	syncSelection(before);
 	CacadasIcon.update();
 	CacadasTracker.update();
@@ -316,6 +318,14 @@ function draw(changed = null) {
 	$('.cw-tab[data-tab="week"] .count').textContent = `${wk.filter(h => h.wstate === 4).length}/${wk.length}`;
 	$('.cw-tab[data-tab="week"]').classList.toggle('alert', wReady > 0);
 	const canTrade = week.frags.filter(f => f.n >= week.need).length;
+	drawQuem();   // #831
+	if (visaoGrupo && grupo.loaded) {   // #831: na visão do grupo, os números são do grupo todo
+		const soma = f => grupo.chars.reduce((n, c) => n + f(c), 0);
+		$('.cw-tab[data-tab="board"] .count').textContent = String(soma(c => (c.st?.board || []).filter(Boolean).length));
+		$('.cw-tab[data-tab="active"] .count').textContent = String(soma(c => (c.st?.active || []).filter(Boolean).length + (c.wk?.entries || []).filter(h => h && h.wstate >= 1 && h.wstate <= 3).length));
+		$('.cw-tab[data-tab="active"]').classList.toggle('alert', grupo.chars.some(c => prontasDe(c).n > 0));
+		$('.cw-tab[data-tab="week"] .count').textContent = `${soma(c => (c.wk?.entries || []).filter(h => h?.wstate === 4).length)}/${soma(c => (c.wk?.entries || []).filter(Boolean).length)}`;
+	}
 	$('.cw-tab[data-tab="frag"] .count').textContent = String(week.frags.length);
 	$('.cw-tab[data-tab="frag"]').classList.toggle('alert', canTrade > 0);
 	{
@@ -455,7 +465,17 @@ function drawFilaBar(list) {
 			message('Fila do bot começou.', 'ok');
 		} catch (error) { message(`Fila do bot: ${error.message}`, 'error'); }
 	});
-	bar.append(title, all, ent, modo, go);
+	const soMvp = el('button', 'cw-btn', 'Só as de MVP na fila');
+	soMvp.title = 'Adiciona à fila só as caçadas ativas de MVP (diárias e semanais) que ainda não estão nela.';
+	soMvp.addEventListener('click', async () => {
+		const slots = state.active.map((h, i) => (h && ehMvp(h) ? i : -1))
+			.concat(week.entries.map((h, k) => (h && h.wstate >= 1 && h.wstate <= 3 && (ehMvp(h) || k >= mvpSplit('week')) ? 50 + k : -1)))
+			.filter(i => i >= 0 && !fila.slots.includes(i));
+		if (!slots.length) { message('Nenhuma caçada de MVP ativa fora da fila.'); return; }
+		for (const sl of slots) await filaAsk(`fila-set ${sl} 1`);
+		message(`${slots.length} caçada(s) de MVP na fila.`, 'ok');
+	});
+	bar.append(title, all, soMvp, ent, modo, go);
 	list.append(bar);
 }
 
@@ -474,10 +494,12 @@ function drawList() {
 	if (drawnTab !== tab) { drawnTab = tab; list.scrollTop = 0; }  // aba nova começa do topo
 	thumbs = [];  // as miniaturas são recriadas junto com os cartões
 	if (tab === 'frag') { drawFragList(list); return; }
+	if (emGrupo()) { drawGrupoAba(list); list.scrollTop = scroll; return; }   // #831: visão do grupo
 	if (tab === 'mvp') { drawMvpList(list); list.scrollTop = scroll; return; }
 	if (tab === 'active') {
 		if (!fila.loaded && ask) { fila.loaded = true; filaAsk('fila'); }
-		drawFilaBar(list);
+		if (alvo) faixaFila(list);   // #834: com um membro escolhido, a fila é a do grupo (a do bot é de quem você controla)
+		else drawFilaBar(list);
 	}
 	if (tab === 'board' && state.board.some(Boolean)) {
 		const bulk = el('div', 'cw-fila');
@@ -508,7 +530,8 @@ function drawList() {
 	const heads = hasMvp || order.some(i => secOf(i) !== 'common');
 	// semanais de MVP primeiro (pelo mapa inteiro, para não partir o grupo do mapa)
 	const mvpMaps = new Set(order.filter(i => items[i].boss?.kind === 'm').map(i => `${secOf(i)}|${items[i].map}`));
-	const bossRank = i => (secOf(i) === 'week' && !mvpMaps.has(`week|${items[i].map}`) ? 1 : 0);
+	const bossRank = i => (secOf(i) === 'week' && !mvpMaps.has(`week|${items[i].map}`) ? 1
+		: tab === 'active' && secOf(i) === 'common' && !mvpMaps.has(`common|${items[i].map}`) ? 1 : 0);   // diárias de MVP no topo também
 	const mapCount = {};
 	order.forEach(i => { const k = secOf(i) + '|' + items[i].map; mapCount[k] = (mapCount[k] || 0) + 1; });
 	const firstSeen = {};
@@ -649,7 +672,13 @@ function drawList() {
 			chal.title = 'Desafio: sem morrer';
 			card.insertBefore(chal, kind);
 		}
-		if (tab === 'active' && !delivered) {
+		if (tab === 'active' && !delivered && alvo) {   // #834: membro escolhido: fila do grupo
+			const k = `${alvo}:${index}`, gpos = gfila.ordem.indexOf(k);
+			const q = el('span', `cw-q${gpos >= 0 ? ' on' : ''}`, gpos >= 0 ? `🤖${gpos + 1}` : '🤖');
+			q.title = gpos >= 0 ? 'Na fila do grupo. Clique para tirar.' : 'Pôr na fila do grupo';
+			q.addEventListener('click', event => { event.stopPropagation(); gfilaAsk(`gfila-set ${alvo} ${index} ${gpos >= 0 ? 0 : 1}`); });
+			card.append(q);
+		} else if (tab === 'active' && !delivered) {
 			const pos = fila.slots.indexOf(index);
 			const q = el('span', `cw-q${pos >= 0 ? ' on' : ''}`, pos >= 0 ? `🤖${pos + 1}` : '🤖');
 			q.title = pos >= 0 ? `Na fila do bot (${pos + 1}º). Clique para tirar.` : 'Pôr na fila do bot';
@@ -675,9 +704,14 @@ function drawList() {
 	}
 }
 
+/** Aba da caçada do detalhe: na aba Grupo (#831) é a da caçada clicada (ativas, quadro ou semanal) do personagem escolhido. */
+function abaDet() { return tab; }
+const ABAS_GRUPO = ['board', 'week', 'active'];
+const emGrupo = () => visaoGrupo && ABAS_GRUPO.includes(tab);
 function selectedHunt() {
-	if (selected.tab !== tab || tab === 'frag' || tab === 'mvp') return null;
-	return listOf(tab)[selected.index] || null;
+	const t = abaDet();
+	if (selected.tab !== t || t === 'frag' || t === 'mvp' || t === 'grupo') return null;
+	return listOf(t)[selected.index] || null;
 }
 
 function select(whichTab, index) {
@@ -710,6 +744,7 @@ function drawDetailNow() {
 	$('.cw-detail-actions')?.classList.toggle('boss', tab === 'mvp');
 	if (tab !== 'mvp') bossDetailSig = '';
 	if (tab === 'frag') { drawFragDetail(); return; }
+	if (emGrupo() && !selectedHunt()) { drawGrupoDetail(); return; }   // #831: sem caçada escolhida, as ações do grupo
 	if (tab === 'mvp') { drawMvpDetail(); return; }
 	const box = $('.cw-detail');
 	const h = selectedHunt();
@@ -753,7 +788,7 @@ function drawDetailNow() {
 		if (!o.map && o.id === spriteMob) row.classList.add('selected');
 		const label = o.map ? `Qualquer monstro de ${h.map}` : `${mobName(o.id)}${o.level ? ` (Nv ${o.level})` : ''}`;
 		row.append(el('span', 'cw-obj-name', label));
-		const showProg = tab === 'active' || (tab === 'week' && h.wstate >= 1);
+		const showProg = abaDet() === 'active' || (abaDet() === 'week' && h.wstate >= 1);
 		row.append(bar(showProg ? o.done : 0, o.goal));
 		row.append(el('span', 'cw-obj-count', showProg ? `${Math.min(o.done, o.goal)}/${o.goal}` : `${o.goal}×`));
 		if (!o.map) {
@@ -776,7 +811,7 @@ function drawDetailNow() {
 		const multi = list.length > 1;
 		body.append(el('div', 'cw-heading', multi ? `Chefe final: ${list.length} MVPs juntos` : 'Chefe final'));
 		const bm = bossMob(h);
-		const bst = tab === 'week' || (tab === 'active' && selected.index >= 50 && selected.index < 60)
+		const bst = abaDet() === 'week' || (abaDet() === 'active' && selected.index >= 50 && selected.index < 60)
 			? (h.wstate >= 3 ? 3 : h.wstate === 2 ? 2 : 0) : (h.astate || 0);
 		const rows = multi ? list.map((b, k) => ({ mob: b.mob, dead: bst === 3 || ((h.bmask || 0) & (1 << k)) }))
 			: [{ mob: bm, dead: bst === 3 }];
@@ -2476,17 +2511,415 @@ async function doClaim(slot) {
 // ---------------------------------------------------------------------------
 // Componente
 // ---------------------------------------------------------------------------
-CacadasWindow.setTransport = fn => { ask = fn; CacadasAdmin.setTransport(fn); };
+CacadasWindow.setTransport = fn => {
+	rawAsk = fn;
+	// #831: com um membro escolhido, os pedidos das Caçadas vão como `para <char_id>` (o Painel Admin não)
+	ask = (command, text, timeout) => fn(command, command === CMD && alvo && !/^adm_/.test(String(text)) ? `para ${alvo} ${text}` : text, timeout);
+	CacadasAdmin.setTransport(fn);
+};
+// ---------------------------------------------------------------------------
+// Caçadas do grupo de personagens (épico 56, #831). Prévia: docs/cacadas/grupo-preview.html.
+// O seletor "Personagem" troca de quem são as caçadas da janela inteira (pedidos `para <char_id>` no servidor, #830); a aba
+// "Grupo" mostra todos de uma vez e faz as ações em lote. Os pedidos do Auto Caça (fila, botui) são sempre de quem você controla.
+// ---------------------------------------------------------------------------
+let alvo = 0;              // char_id do membro escolhido; 0 = você
+let visaoGrupo = false;    // "Grupo" no seletor: Quadro, Semanal e Ativas mostram todos, separados por personagem
+let rawAsk = null;         // transporte sem o `para`
+const grupo = { loaded: false, loading: null, chars: [] };   // [{ cid, nome, job, eu, st, wk, erro }]
+function membros() {
+	const g = grupoEstado();
+	return g?.g?.length >= 2 ? g.g.map(m => ({ cid: m[0], nome: m[1], job: m[2], eu: m[0] === g.me })) : [];
+}
+function alvoNome() { return membros().find(m => m.cid === alvo)?.nome || ''; }
+/** Linha do seletor e a aba Grupo: só com grupo. Quem saiu do grupo deixa de ser o escolhido. */
+function drawQuem() {
+	const lista = membros(), q = $('.cw-quem'), sel = $('.cw-quem-sel');
+	if (!q || !sel) return;
+	if (alvo && !lista.some(m => m.cid === alvo)) escolherAlvo(0);
+	q.hidden = !lista.length;
+	if (!lista.length && visaoGrupo) visaoGrupo = false;
+	q.classList.toggle('outro', !!alvo || visaoGrupo);
+	const html = (lista.length ? `<option value="g"${visaoGrupo ? ' selected' : ''}>Grupo (todos)</option>` : '')
+		+ lista.map(m => `<option value="${m.eu ? 0 : m.cid}"${!visaoGrupo && (m.eu ? 0 : m.cid) === alvo ? ' selected' : ''}>${m.nome.replace(/[<&]/g, '')}${m.eu ? ' (você)' : ''}</option>`).join('');
+	if (sel.innerHTML !== html) sel.innerHTML = html;
+}
+function escolherAlvo(cid, ficarNoGrupo = false) {
+	if (cid === alvo) return Promise.resolve();
+	alvo = cid;
+	selectedBoard.clear();
+	selected = { tab, index: -1 };
+	state = { ...state, board: [], active: [], doneToday: [] };
+	week = { ...week, entries: [] };
+	drawQuem();
+	if (!ficarNoGrupo) message(cid ? `Caçadas de ${alvoNome()}: o que você fizer aqui vale para ele (a recompensa também).` : '');
+	draw();
+	return Promise.all([refresh({ quiet: true }), refreshWeek()]);
+}
+/** Status e semanal de cada personagem do grupo (pedidos em paralelo; respostas pelo transporte sem o `para` automático). */
+function lerGrupo(force = false) {
+	if (!rawAsk || (grupo.loading && !force)) return grupo.loading || Promise.resolve();
+	const lista = membros();
+	grupo.loading = Promise.all(lista.map(async m => {
+		const pre = m.eu ? '' : `para ${m.cid} `;
+		const c = { ...m, st: null, wk: null, erro: '' };
+		try {
+			const [s, w] = await Promise.all([rawAsk(CMD, `${pre}status`, 9000), rawAsk(CMD, `${pre}wstatus`, 9000)]);
+			c.st = lerStatus(s);
+			c.wk = lerSemana(w);
+		} catch (error) { c.erro = String(error?.message || error); }
+		return c;
+	})).then(chars => { grupo.chars = chars; grupo.loaded = true; gfila.loaded = false; }).finally(() => { grupo.loading = null; if (emGrupo()) draw(); CacadasTracker.update(); });
+	return grupo.loading;
+}
+/** As mesmas contas do parseStatus/parseWeek, sem mexer no estado da janela. */
+function lerStatus(text) {
+	const p = String(text).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+	const board = (p[6] || '').split('~').map(parseHunt);
+	(p[15] || '').split('~').forEach((t, k) => { const h = parseHunt(t); if (h) board[10 + k] = h; });
+	const active = (p[7] || '').split('~').map(t => {
+		const h = parseHunt(t);
+		if (h) { const at = t.split('@'); h.astate = +(at[2] || 0); h.bmask = +(at[3] || 0); }
+		return h;
+	});
+	return { maxAct: +p[3] || 3, left: +p[4] || 0, board, active };
+}
+function lerSemana(text) {
+	const p = String(text).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+	const entries = (p[5] || '').split('~').map(t => {
+		if (!t || t === '-') return null;
+		const [rec, st, prog = '', mask = ''] = t.split('#');
+		const h = parseHunt(prog ? `${rec}@${prog}` : rec);
+		if (h) { h.wstate = +st || 0; h.bmask = +mask || 0; }
+		return h;
+	});
+	return { n: +p[3] || 3, entries };
+}
+function prontasDe(c) {
+	const d = (c.st?.active || []).map((h, i) => (dailyReady(h) ? i : -1)).filter(i => i >= 0);
+	const w = (c.wk?.entries || []).map((h, i) => (h?.wstate === 3 ? i : -1)).filter(i => i >= 0);
+	return { d, w, n: d.length + w.length };
+}
+const escolhaGrupo = new Set();   // "cid:índice" do quadro (ou "cid:wK" da semanal) marcados para aceitar
+/** Fila do grupo (#834): caçadas de qualquer personagem, uma parada por mapa; o bot de quem você controla faz. */
+const gfila = { loaded: false, set: new Set(), ordem: [], ent: 1, modo: 2, paradas: [], rodando: false };
+function lerGfila(text) {
+	const p = String(text).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+	gfila.ordem = (p[1] || '').split(',').filter(Boolean);
+	gfila.set = new Set(gfila.ordem);
+	gfila.ent = +p[2]; gfila.modo = +p[3] || 2;
+	gfila.paradas = (p[4] || '').split(',').filter(Boolean).map(t => { const [m, n] = t.split(':'); return [m, +n]; });
+	gfila.rodando = p[5] === '1';
+	gfila.loaded = true;
+}
+async function gfilaAsk(linha) {
+	try { lerGfila(await rawAsk('botui', linha, 8000)); } catch (error) { message(error.message, 'error'); }
+	if (CacadasWindow.__active && (emGrupo() || tab === 'active')) draw();
+}
+function faixaFila(list) {
+	if (!gfila.loaded) { gfila.loaded = true; gfilaAsk('gfila'); }
+	const bar = el('div', 'cw-fila gp-fila');
+	const n = gfila.set.size, np = gfila.paradas.length;
+	const rota = gfila.paradas.map(([m, k]) => `${mapLabel(m)}${k > 1 ? ` (${k})` : ''}`).join(' → ');
+	bar.append(el('span', 'cw-fila-t', n ? `Fila do grupo: ${n} caçada${n > 1 ? 's' : ''} · ${np} parada${np === 1 ? '' : 's'}${rota ? `: ${rota}` : ''}`
+		: 'Fila do grupo: vazia (marque 🤖 nas ativas ou ponha todas)'));
+	const ent = el('label', 'cw-fila-ent');
+	const cb = el('input');
+	cb.type = 'checkbox'; cb.checked = !!gfila.ent;
+	cb.addEventListener('change', async () => {   // a opção é a mesma da fila de sempre (cc.ent de quem você controla)
+		try { await rawAsk('botui', `fila-opt ${cb.checked ? 1 : 0} ${gfila.modo}`, 8000); } catch { /* relê abaixo */ }
+		gfilaAsk('gfila');
+	});
+	ent.append(cb, document.createTextNode(' Entregar ao completar (para o dono)'));
+	const todas = el('button', 'cw-btn', 'Pôr todas as ativas');
+	todas.title = 'Todas as caçadas ativas (diárias e semanais em andamento) de todos do grupo';
+	todas.addEventListener('click', () => gfilaAsk('gfila-all'));
+	const limpar = el('button', 'cw-btn', 'Limpar');
+	limpar.disabled = !n;
+	limpar.addEventListener('click', () => gfilaAsk('gfila-limpar'));
+	const go = el('button', 'cw-btn go cw-fila-go', gfila.rodando ? '▶ Fila do grupo em andamento' : '▶ Fazer a fila do grupo');
+	go.disabled = !np;
+	go.title = 'O seu Auto Caça vai de mapa em mapa com o grupo junto; os abates contam para todos no mesmo mapa';
+	go.addEventListener('click', async () => {
+		try {
+			const r = String(await rawAsk('botui', 'gfila-iniciar', 8000));
+			if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'Não deu para começar.');
+			lerGfila(r);
+			message('Fila do grupo começou: o bot vai para a primeira parada.', 'ok');
+		} catch (error) { message(error.message, 'error'); }
+		draw();
+	});
+	const soMvp = el('button', 'cw-btn', 'Só as de MVP');
+	soMvp.title = 'Põe na fila do grupo só as caçadas ativas de MVP (diárias e semanais) de todos';
+	soMvp.addEventListener('click', async () => {
+		if (!grupo.loaded) await lerGrupo(true);
+		const novas = [];
+		for (const c of grupo.chars) {
+			(c.st?.active || []).forEach((h, i) => { if (h && ehMvp(h)) novas.push(`${c.cid} ${i}`); });
+			(c.wk?.entries || []).forEach((h, k) => { if (h && h.wstate >= 1 && h.wstate <= 3 && (ehMvp(h) || k >= mvpSplit('week'))) novas.push(`${c.cid} ${50 + k}`); });
+		}
+		const fora = novas.filter(x => !gfila.set.has(x.replace(' ', ':')));
+		if (!fora.length) { message('Nenhuma caçada de MVP ativa fora da fila do grupo.'); return; }
+		for (const x of fora) await gfilaAsk(`gfila-set ${x} 1`);
+		message(`${fora.length} caçada(s) de MVP na fila do grupo.`, 'ok');
+	});
+	bar.append(ent, todas, soMvp, limpar, go);
+	list.append(bar);
+}
+const fechadosGrupo = new Set();  // personagens recolhidos na aba Grupo
+const ehMvp = h => h?.boss?.kind === 'm';
+/** Abre o detalhe de uma caçada de um personagem sem sair da aba Grupo (o detalhe de sempre: aceitar, entregar, trocar...). */
+async function abrirNoGrupo(c, aba, index) {
+	const cid = c.eu ? 0 : c.cid;
+	selected = { tab: aba, index };
+	if (cid !== alvo) { message(`Lendo as caçadas de ${c.nome}...`); await escolherAlvo(cid, true); message(''); }
+	selected = { tab: aba, index };
+	const h = selectedHunt();
+	setSprite(h ? defaultSprite(h) : 0);
+	draw();
+}
+function cartaoGrupo(c, h, aba, index) {
+	const pronta = aba === 'active' ? (index < 50 ? dailyReady(h) : h.wstate === 3) : aba === 'week' ? h.wstate === 3 : false;
+	const escolhido = (c.eu ? 0 : c.cid) === alvo && selected.tab === aba && selected.index === index;
+	const card = el('button', 'cw-card' + (pronta ? ' ready' : '') + (ehMvp(h) ? ' mvp' : '') + (escolhido ? ' selected' : ''));
+	card.append(ehMvp(h) ? mvpThumb(h.boss.mob) : minimap(h.map, 'cw-card-map'));
+	const body = el('div', 'cw-card-body');
+	body.append(el('div', 'cw-card-title', huntTitle(h)));
+	const where = el('div', 'cw-card-where');
+	const lv = levelText(h);
+	if (lv) where.append(el('span', 'cw-lv', lv));
+	const mp = el('span', 'cw-mapname', mapLabel(h.map));
+	mp.dataset.map = h.map;
+	where.append(mp);
+	body.append(where);
+	if (aba === 'active' || (aba === 'week' && h.wstate >= 1)) {
+		const row = el('div', 'cw-card-prog');
+		row.append(bar(totalDone(h), totalGoal(h)), el('span', '', pronta ? 'Pronta para entregar' : aba === 'week' && h.wstate === 4 ? 'Entregue ✓'
+			: aba === 'week' && h.wstate === 2 ? WSTATE[2] : `${totalDone(h)}/${totalGoal(h)}`));
+		body.append(row);
+	} else {
+		body.append(rewardChips(h));
+	}
+	card.append(body);
+	card.append(el('span', 'cw-kind', h.type === 2 ? 'Mapa' : (h.objectives.length > 1 ? 'Mista' : 'Alvo')));
+	if (aba === 'active') {
+		const k = `${c.cid}:${index}`, pos = gfila.ordem.indexOf(k), on = pos >= 0;
+		const q = el('span', `cw-q${on ? ' on' : ''}`, on ? `🤖${pos + 1}` : '🤖');
+		q.title = on ? 'Tirar da fila do grupo' : 'Pôr na fila do grupo';
+		q.addEventListener('click', event => { event.stopPropagation(); gfilaAsk(`gfila-set ${c.cid} ${index} ${on ? 0 : 1}`); });
+		card.append(q);
+	}
+	if (aba === 'board' || (aba === 'week' && h.wstate === 0)) {
+		const k = aba === 'week' ? `${c.cid}:w${index}` : `${c.cid}:${index}`, on = escolhaGrupo.has(k);
+		const mark = el('span', `cw-q${on ? ' on' : ''}`, on ? '✓' : '+');
+		mark.title = on ? 'Tirar da seleção' : 'Selecionar para aceitar';
+		mark.addEventListener('click', event => { event.stopPropagation(); on ? escolhaGrupo.delete(k) : escolhaGrupo.add(k); draw(); });
+		card.append(mark);
+	}
+	card.title = `${c.nome}: clique para ver o detalhe`;
+	card.addEventListener('click', () => abrirNoGrupo(c, aba, index));
+	return card;
+}
+/** Cabeçalho de seção igual ao das outras abas (Semanais de MVP, Semanais, Caçadas de MVP, Diárias...). */
+function secaoGrupo(list, tipo, titulo, nota, n) {
+	const head = el('div', 'cw-section gp-sec' + (tipo === 'mvp' || tipo === 'week' ? '' : ' common'));
+	head.append(el('span', '', `${titulo} (${n})`));
+	if (nota) head.append(el('small', '', nota));
+	list.append(head);
+}
+/**
+ * Visão do grupo (#831, pedido do usuário): a aba de sempre (Quadro do dia, Semanal ou Ativas) com as seções de sempre e, dentro
+ * de cada seção, um bloco recolhível por personagem com as caçadas dele.
+ */
+function drawGrupoAba(list) {
+	if (!grupo.loaded) {
+		if (!grupo.loading) lerGrupo();
+		list.append(el('div', 'cw-empty', 'Lendo as caçadas do grupo...'));
+		return;
+	}
+	const semMvp = (h, k) => k >= mvpSplit('week') || ehMvp(h);
+	const quadroMvp = (h, i) => i >= mvpSplit('board') || ehMvp(h);
+	const porMapa = (a, b) => (ehMvp(b[0]) - ehMvp(a[0])) || String(a[0].map).localeCompare(String(b[0].map));
+	const vagasDe = c => Math.max(0, (c.st?.maxAct || 3) - (c.st?.active || []).filter(Boolean).length);
+	let secoes;
+	if (tab === 'board') {
+		secoes = [
+			['mvp', 'Caçadas de MVP', 'aparecem com chance · chefe final é um MVP · dão fragmento',
+				c => (c.st?.board || []).map((h, i) => [h, i]).filter(([h, i]) => h && quadroMvp(h, i))],
+			['common', 'Caçadas', '', c => (c.st?.board || []).map((h, i) => [h, i]).filter(([h, i]) => h && !quadroMvp(h, i)).sort(porMapa)],
+		];
+	} else if (tab === 'week') {
+		secoes = [
+			['mvp', 'Semanais de MVP', 'chefe final é um MVP · dá fragmentos', c => (c.wk?.entries || []).map((h, k) => [h, k]).filter(([h, k]) => h && semMvp(h, k))],
+			['week', 'Semanais', 'não ocupam vaga das diárias', c => (c.wk?.entries || []).map((h, k) => [h, k]).filter(([h, k]) => h && !semMvp(h, k))],
+		];
+	} else {
+		secoes = [
+			['week', 'Semanais', 'não ocupam vaga das diárias',
+				c => (c.wk?.entries || []).map((h, k) => [h, 50 + k]).filter(([h]) => h && h.wstate >= 1 && h.wstate <= 3).sort(porMapa)],
+			['common', 'Diárias', 'as de MVP no topo', c => (c.st?.active || []).map((h, i) => [h, i]).filter(([h]) => h).sort(porMapa)],
+		];
+	}
+	if (tab === 'active') faixaFila(list);   // #834: fila do grupo
+	else {   // marcar para aceitar
+		const bulk = el('div', 'cw-fila');
+		bulk.append(el('span', 'cw-fila-t', `${escolhaGrupo.size} caçada(s) selecionada(s) no grupo · marque com + e aceite`));
+		const limpar = el('button', 'cw-btn', 'Limpar seleção');
+		limpar.disabled = !escolhaGrupo.size;
+		limpar.addEventListener('click', () => { escolhaGrupo.clear(); draw(); });
+		const aceitar = el('button', 'cw-btn primary', 'Aceitar selecionadas');
+		aceitar.disabled = !escolhaGrupo.size;
+		aceitar.addEventListener('click', () => emLote('aceitar'));
+		bulk.append(limpar, aceitar);
+		list.append(bulk);
+	}
+	let algum = false;
+	for (const [sec, titulo, nota, pega] of secoes) {
+		const blocos = grupo.chars.map(c => [c, c.erro ? [] : pega(c)]).filter(([, l]) => l.length);
+		const n = blocos.reduce((t, [, l]) => t + l.length, 0);
+		if (!n) continue;
+		algum = true;
+		secaoGrupo(list, sec, titulo, nota, n);
+		for (const [c, lista] of blocos) {
+			const chave = `${tab}:${sec}:${c.cid}`, fechado = fechadosGrupo.has(chave), pr = prontasDe(c);
+			const who = el('div', 'gp-who' + (fechado ? ' fechado' : ''));
+			who.style.setProperty('--c', corDe(c.job));
+			who.title = fechado ? 'Mostrar' : 'Recolher';
+			const tags = [];
+			if (tab === 'active' && pr.n) tags.push(`<span class="gp-tag ok">${pr.n} pronta${pr.n > 1 ? 's' : ''}</span>`);
+			if (tab === 'board' || (tab === 'active' && sec === 'common')) {
+				const v = vagasDe(c);
+				tags.push(`<span class="gp-tag${v ? '' : ' warn'}" title="Vagas de diárias livres">${v ? `${v} vaga${v > 1 ? 's' : ''}` : 'sem vagas'}</span>`);
+			}
+			tags.push(`<span class="gp-tag">${lista.length}</span>`);
+			who.innerHTML = `<span class="gp-seta">${fechado ? '▸' : '▾'}</span><b>${c.nome.replace(/[<&]/g, '')}</b><span class="gp-cls">${jobName(c.job)}${c.eu ? ' · você' : ''}</span><span class="gp-tags">${tags.join('')}</span>`;
+			who.addEventListener('click', () => { fechado ? fechadosGrupo.delete(chave) : fechadosGrupo.add(chave); draw(); });
+			list.append(who);
+			if (!fechado) for (const [h, i] of lista) list.append(cartaoGrupo(c, h, tab, i));
+		}
+	}
+	if (!algum) list.append(el('div', 'cw-empty', tab === 'active' ? 'Ninguém do grupo tem caçada ativa.' : 'Nada para mostrar aqui.'));
+}
+
+function drawGrupoDetail() {
+	const box = $('.cw-detail');
+	box.classList.remove('empty');
+	const prontas = grupo.chars.reduce((n, c) => n + prontasDe(c).n, 0);
+	const acts = $('.cw-detail-actions');
+	acts.replaceChildren();
+	$('.cw-detail-body').innerHTML = `<div class="gp-acts"><h4>Caçadas do grupo</h4>
+		<p>Esta aba mostra as caçadas de todos, separadas como sempre e, dentro de cada seção, por personagem (clique no nome para
+		recolher). Clique numa caçada para ver o detalhe dela aqui (aceitar, entregar, trocar, ir caçar): vale para o dono, e a
+		recompensa também.</p>
+		<p><b>Quadro do dia</b> e <b>Semanal</b>: marque com <b>+</b> e use <b>Aceitar selecionadas</b>. <b>Ativas</b>: a fila do grupo
+		no topo (🤖 em cada caçada, <b>Pôr todas</b> ou <b>Só as de MVP</b>, e <b>▶ Fazer a fila do grupo</b>).</p>
+		<p>Para ver um personagem só, escolha o nome dele em <b>Personagem</b>.</p></div>`;
+	const aceitar = el('button', 'cw-btn primary', `Aceitar selecionadas (${escolhaGrupo.size})`);
+	aceitar.disabled = !escolhaGrupo.size;
+	aceitar.addEventListener('click', () => emLote('aceitar'));
+	const entregar = el('button', 'cw-btn', `Entregar as prontas de todos${prontas ? ` (${prontas})` : ''}`);
+	entregar.disabled = !prontas;
+	entregar.addEventListener('click', () => {
+		if (!entregar.dataset.ok) { entregar.dataset.ok = '1'; entregar.textContent = `Confirmar: entregar ${prontas}`; return; }
+		emLote('entregar');
+	});
+	const reler = el('button', 'cw-btn', '⟳ Atualizar');
+	reler.addEventListener('click', () => { grupo.loaded = false; lerGrupo(true); draw(); });
+	acts.append(aceitar, entregar, reler);
+	$('.cw-stage-label').textContent = 'Caçadas do grupo';
+	setSprite(0);
+}
+async function emLote(qual) {
+	let feitas = 0, erros = 0;
+	message(qual === 'aceitar' ? 'Aceitando as selecionadas...' : 'Entregando as prontas de todos...');
+	for (const c of grupo.chars) {
+		const pre = c.eu ? '' : `para ${c.cid} `;
+		try {
+			if (qual === 'aceitar') {
+				const meus = [...escolhaGrupo].filter(k => k.startsWith(`${c.cid}:`)).map(k => k.split(':')[1]);
+				const ids = meus.filter(x => !x.startsWith('w')), sem = meus.filter(x => x.startsWith('w')).map(x => x.slice(1));
+				if (ids.length) {
+					const r = String(await rawAsk(CMD, `${pre}accept-many ${ids.join(',')}`, 9000));
+					if (r.startsWith('ok')) feitas += ids.length; else erros++;
+				}
+				for (const k of sem) {
+					const r = String(await rawAsk(CMD, `${pre}waccept ${k}`, 9000));
+					if (r.startsWith('ok')) feitas++; else erros++;
+				}
+			} else {
+				const pr = prontasDe(c);
+				for (const i of pr.d) { const r = String(await rawAsk(CMD, `${pre}claim ${i}`, 9000)); if (r.startsWith('ok')) feitas++; else erros++; }
+				for (const k of pr.w) { const r = String(await rawAsk(CMD, `${pre}wclaim ${k}`, 9000)); if (r.startsWith('ok')) feitas++; else erros++; }
+			}
+		} catch { erros++; }
+	}
+	if (qual === 'aceitar') escolhaGrupo.clear();
+	message(`${qual === 'aceitar' ? `${feitas} caçada(s) aceita(s)` : `${feitas} caçada(s) entregue(s)`}${erros ? ` · ${erros} sem sucesso (vagas ou requisitos)` : ''}.`, erros && !feitas ? 'error' : 'ok');
+	grupo.loaded = false;
+	await lerGrupo(true);
+	refresh({ quiet: true });
+	refreshWeek();
+}
+let grupoTimer = 0;
+/** #832: aplica um aviso (`prog`, `wprog`, `ready`...) aos dados do grupo do personagem `cid`, sem pedir nada ao servidor. */
+function aplicaNoGrupo(cid, texto) {
+	const c = grupo.loaded && grupo.chars.find(x => x.cid === cid);
+	if (!c) return;
+	const p = String(texto).split(' ');
+	if (p[0] === 'prog' || p[0] === 'wprog') {
+		const h = p[0] === 'prog' ? c.st?.active?.[+p[1]] : c.wk?.entries?.[+p[1]], o = h?.objectives?.[+p[2]];
+		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); }
+	} else {
+		clearTimeout(grupoTimer);   // pronta, falhou, entregue: relê (uma vez para vários avisos seguidos)
+		grupoTimer = setTimeout(() => { grupo.loaded = false; lerGrupo(true); }, 1500);
+	}
+	CacadasTracker.update();
+	if (emGrupo() && CacadasWindow.__active) draw();
+}
+/** Aviso de caçada de um membro (`m <char_id> <aviso>`, #830): na janela dele vale como o aviso normal. */
+function avisoDeMembro(cid, resto) {
+	if (cid > 0) aplicaNoGrupo(cid, resto);   // #832: rastreador e visão do grupo
+	if (alvo && cid === alvo) { CacadasWindow.serverEvent(resto); return; }
+	if (visaoGrupo && CacadasWindow.__active) {
+		clearTimeout(grupoTimer);
+		grupoTimer = setTimeout(() => { grupo.loaded = false; lerGrupo(true); }, 1500);   // vários abates seguidos: uma releitura
+	}
+}
+aoMudar(() => {
+	if (CacadasWindow.__active) drawQuem();
+	const n = membros().length;   // #832: o grupo mudou (entrou ou saiu alguém): o rastreador relê
+	if (n !== ctGrupo.n) { ctGrupo.n = n; grupo.loaded = false; CacadasTracker.update(); }
+});
+/** #832: clique numa caçada de um personagem no rastreador: a janela na visão do grupo, com o detalhe dela. */
+CacadasWindow.abrirDoGrupo = function (c, slot) {
+	keepOpen = true;
+	if (!this.__active) this.append();
+	visaoGrupo = true;
+	tab = 'active';
+	drawQuem();
+	abrirNoGrupo(c, 'active', slot);
+};
+
 // O painel avisa quando o catálogo muda: o quadro do jogador pode mudar no próximo sorteio.
 CacadasAdmin.onCatalogChange = () => refresh({ quiet: true });
 
 /** Avisos do servidor: `open`, `prog <slot> <obj> <n> <meta>`, `ready <slot>`. */
 CacadasWindow.serverEvent = function (text) {
 	const p = String(text).split(' ');
+	if (p[0] === 'm') { avisoDeMembro(+p[1], p.slice(2).join(' ')); return; }   // #830: caçada de um membro do grupo
+	if (['prog', 'wprog', 'ready', 'fail', 'refresh'].includes(p[0]) && grupoEstado()?.me) aplicaNoGrupo(grupoEstado().me, text);   // #832: as suas
+	if (p[0] === 'gfila') { gfila.loaded = false; if (visaoGrupo) { grupo.loaded = false; lerGrupo(true); } else if (tab === 'active') drawList(); return; }   // #834
+	if (alvo && ['prog', 'wprog', 'ready', 'fail'].includes(p[0])) {
+		// as suas caçadas mudaram, mas a janela mostra as de um membro: só o rastreador e o ícone (F3) ligam para isso agora
+		if (visaoGrupo) avisoDeMembro(-1, '');
+		return;
+	}
 	if (p[0] === 'open') { this.open(); return; }
 	if (p[0] === 'admin') { CacadasAdmin.open(); return; }
 	if (p[0] === 'mvp') { onMvpSpawned(p.slice(1).join(' ')); return; }
-	if (p[0] === 'refresh') { fila.loaded = false; mvph.loaded = false; refresh({ quiet: !this.__active }); refreshWeek(); return; }
+	if (p[0] === 'refresh') { fila.loaded = false; mvph.loaded = false; refresh({ quiet: !this.__active }); refreshWeek(); if (visaoGrupo) avisoDeMembro(-1, ''); return; }
 	if (p[0] === 'wprog') {
 		const h = week.entries[+p[1]], o = h?.objectives[+p[2]];
 		if (o) { o.done = +p[3]; h.complete = h.objectives.every(x => x.done >= x.goal); CacadasTracker.update(); draw(h); }
@@ -2593,8 +3026,24 @@ CacadasWindow.init = function () {
 		root: root(), record: $('.cw-key'), clear: $('.cw-key-clear'), theme: 'dark',
 		get: hotkey.key, set: hotkey.set
 	});
+	$('.cw-quem-sel').addEventListener('change', e => {   // #831: "Grupo (todos)" ou um personagem
+		if (e.target.value === 'g') {
+			visaoGrupo = true;
+			selected = { tab, index: -1 };
+			grupo.loaded = false;
+			lerGrupo(true);
+			message('Visão do grupo: as caçadas de todos, separadas por personagem. Clique numa para ver o detalhe dela.');
+			draw();
+			return;
+		}
+		visaoGrupo = false;
+		const cid = Number(e.target.value) || 0;
+		if (cid === alvo) { selected = { tab, index: currentList().findIndex(Boolean) }; draw(); return; }
+		escolherAlvo(cid);
+	});
 	root().querySelectorAll('.cw-tab').forEach(t => t.addEventListener('click', () => {
 		tab = t.dataset.tab;
+		if (emGrupo()) { grupo.loaded = false; lerGrupo(true); selected = { tab, index: -1 }; draw(); return; }   // #831: sempre o estado de agora
 		if (tab === 'week' || tab === 'frag' || tab === 'active') refreshWeek();
 		if (tab === 'frag' || tab === 'mvp') loadMvps();
 		if (tab === 'mvp') { loadMvpState(true); loadChefes(true); }
@@ -2730,7 +3179,18 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker.collapsed .ct-empty{display:none}
 #CacadasTracker .ct-hunt.week{border-left-color:var(--ui-line-2)}
 #CacadasTracker .ct-name .wk{color:var(--ui-gold)}
-#CacadasTracker .ct-ready.boss{color:var(--ui-gold)}`;
+#CacadasTracker .ct-ready.boss{color:var(--ui-gold)}
+#CacadasTracker .ct-who{display:flex;align-items:center;gap:6px;margin-top:2px;padding:3px 4px;cursor:pointer;color:var(--ui-tx-2);font-weight:600}
+#CacadasTracker .ct-who::before{content:"\\25BE";font-size:9px;color:var(--ui-tx-3)}
+#CacadasTracker .ct-who.fechado::before{content:"\\25B8"}
+#CacadasTracker .ct-who i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+#CacadasTracker .ct-who .eu{padding:0 5px;border-radius:7px;background:var(--ui-ac);color:var(--ui-on-ac);font-size:9px}
+#CacadasTracker .ct-who .cont{color:var(--ui-tx-3);font-weight:400}
+#CacadasTracker .ct-who .pr{margin-left:auto;color:var(--ui-ok);font-weight:700}
+#CacadasTracker .ct-hunt.de{border-left-color:var(--c)}
+#CacadasTracker .ct-filtro{display:flex;gap:4px}
+#CacadasTracker .ct-filtro button{flex:1;padding:2px 4px;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#CacadasTracker .ct-filtro button.on{border-color:var(--ui-ac);color:var(--ui-ac);background:var(--ui-ac-soft)}`;
 /** Texto do rastreador com o chefe invocado ("faltam N" com vários MVPs). */
 function bossOnMap(h) {
 	if (bossList(h).length < 2) return 'Chefe no mapa: derrote-o!';
@@ -2762,22 +3222,11 @@ CacadasTracker.setHidden = function (hidden) {
 	if (CacadasWindow.__active) drawTrackToggle();
 };
 CacadasTracker.isHidden = () => trackerPrefs.hidden;
-CacadasTracker.update = function () {
-	let r = null;
-	try { r = this.getRoot?.(); } catch (e) { return; }  // ainda não preparado
-	if (!r || !this._host) return;
-	const active = state.active.map((h, slot) => h && { h, slot }).filter(Boolean);
-	const weekly = week.entries.map((h, slot) => h && h.wstate >= 1 && h.wstate <= 3 && { h, slot }).filter(Boolean);
-	this._host.style.display = trackerPrefs.hidden ? 'none' : '';
-	const box = r.querySelector('#CacadasTracker');
-	if (!box) return;
-	box.classList.toggle('collapsed', !!trackerPrefs.collapsed);
-	r.querySelector('.ct-min').textContent = trackerPrefs.collapsed ? '+' : '−';
-	r.querySelector('.ct-title').textContent = `Caçadas ${active.length}/${state.maxAct}`;
-	const body = r.querySelector('.ct-body');
-	body.replaceChildren();
-	for (const { h, slot } of active) {
-		const card = el('div', 'ct-hunt' + (h.complete ? ' ready' : ''));
+/** Cartões do rastreador: diárias (`act`) e semanais em andamento (`wk`) de um personagem. */
+function ctCartoes(body, act, wk, abrirDiaria, abrirSemanal, cor = '') {
+	for (const { h, slot } of act) {
+		const card = el('div', 'ct-hunt' + (h.complete ? ' ready' : '') + (cor ? ' de' : ''));
+		if (cor) card.style.setProperty('--c', cor);
 		const name = el('div', 'ct-name');
 		if (h.noDeath) name.append(el('span', 'chal', '☠'));
 		name.append(document.createTextNode(huntTitle(h)));
@@ -2794,12 +3243,13 @@ CacadasTracker.update = function () {
 			row.append(b);
 			card.append(row);
 		}
-		card.addEventListener('click', () => CacadasWindow.openSlot(slot));
+		card.addEventListener('click', () => abrirDiaria(slot));
 		body.append(card);
 	}
-	for (const { h, slot } of weekly) {
+	for (const { h, slot } of wk) {
 		const ready = h.wstate === 3 || needsBoss(h);
-		const card = el('div', 'ct-hunt week' + (ready ? ' ready' : ''));
+		const card = el('div', 'ct-hunt week' + (ready ? ' ready' : '') + (cor ? ' de' : ''));
+		if (cor) card.style.setProperty('--c', cor);
 		const name = el('div', 'ct-name');
 		name.append(el('span', 'wk', 'Semanal · '), document.createTextNode(huntTitle(h)));
 		card.append(name);
@@ -2816,14 +3266,78 @@ CacadasTracker.update = function () {
 			row.append(b);
 			card.append(row);
 		}
-		card.addEventListener('click', () => CacadasWindow.openWeek(slot));
+		card.addEventListener('click', () => abrirSemanal(slot));
 		body.append(card);
 	}
+}
+/** #832: rastreador do grupo. Uma seção por personagem (você primeiro), recolhível; filtro "Todas / Este mapa". */
+const ctGrupo = { soMapa: false, fechados: new Set() };
+function ctDesenhaGrupo(r, body) {
+	const g = grupoEstado(), meu = g?.g?.find(m => m[0] === g.me), mapa = meu?.[9] || '';
+	if (!grupo.loaded) {
+		if (!grupo.loading) lerGrupo();
+		body.append(el('div', 'ct-empty', 'Lendo as caçadas do grupo...'));
+		return { ativas: 0, prontas: 0 };
+	}
+	const filtro = el('div', 'ct-filtro');
+	for (const [v, nome] of [[false, 'Todas'], [true, `Este mapa${mapa ? ` (${mapLabel(mapa)})` : ''}`]]) {
+		const b = el('button', ctGrupo.soMapa === v ? 'on' : '', nome);
+		b.addEventListener('click', event => { event.stopPropagation(); ctGrupo.soMapa = v; CacadasTracker.update(); });
+		filtro.append(b);
+	}
+	body.append(filtro);
+	let ativas = 0, prontas = 0;
+	const chars = [...grupo.chars].sort((a, b) => b.eu - a.eu);
+	for (const c of chars) {
+		const okMapa = h => !ctGrupo.soMapa || h.map === mapa;
+		const act = (c.st?.active || []).map((h, slot) => h && okMapa(h) && { h, slot }).filter(Boolean)
+			.sort((a, b) => ehMvp(b.h) - ehMvp(a.h));
+		const wk = (c.wk?.entries || []).map((h, slot) => h && h.wstate >= 1 && h.wstate <= 3 && okMapa(h) && { h, slot }).filter(Boolean);
+		if (!act.length && !wk.length) continue;
+		const pr = act.filter(a => dailyReady(a.h)).length + wk.filter(w => w.h.wstate === 3).length;
+		ativas += act.length + wk.length;
+		prontas += pr;
+		const fechado = ctGrupo.fechados.has(c.cid);
+		const who = el('div', 'ct-who' + (fechado ? ' fechado' : ''));
+		who.innerHTML = `<i style="--c:${corDe(c.job)}"></i>${c.nome.replace(/[<&]/g, '')}${c.eu ? '<span class="eu">você</span>' : ''}`
+			+ `<span class="cont">${act.length + wk.length}</span>${pr ? `<span class="pr">${pr} ✓</span>` : ''}`;
+		who.title = fechado ? 'Mostrar as caçadas' : 'Recolher';
+		who.addEventListener('click', () => { fechado ? ctGrupo.fechados.delete(c.cid) : ctGrupo.fechados.add(c.cid); CacadasTracker.update(); });
+		body.append(who);
+		if (!fechado)
+			ctCartoes(body, act, wk, slot => CacadasWindow.abrirDoGrupo(c, slot), k => CacadasWindow.abrirDoGrupo(c, 50 + k), corDe(c.job));
+	}
+	if (!ativas) body.append(el('div', 'ct-empty', ctGrupo.soMapa ? 'Nenhuma caçada do grupo neste mapa.' : 'Ninguém do grupo tem caçada ativa.'));
+	return { ativas, prontas };
+}
+CacadasTracker.update = function () {
+	let r = null;
+	try { r = this.getRoot?.(); } catch (e) { return; }  // ainda não preparado
+	if (!r || !this._host) return;
+	this._host.style.display = trackerPrefs.hidden ? 'none' : '';
+	const box = r.querySelector('#CacadasTracker');
+	if (!box) return;
+	box.classList.toggle('collapsed', !!trackerPrefs.collapsed);
+	r.querySelector('.ct-min').textContent = trackerPrefs.collapsed ? '+' : '−';
+	const body = r.querySelector('.ct-body');
+	body.replaceChildren();
+	const open = r.querySelector('.ct-open');
+	open.replaceChildren(el('span', '', 'Abrir Caçadas'));
+	if (membros().length) {   // #832: com grupo, as caçadas de todos (os seus dados, não os do personagem escolhido na janela)
+		const { ativas, prontas } = ctDesenhaGrupo(r, body);
+		r.querySelector('.ct-title').textContent = `Caçadas · grupo ${ativas}`;
+		if (prontas) open.append(el('b', '', `${prontas} pronta${prontas > 1 ? 's' : ''}`));
+		open.classList.toggle('ready', prontas > 0);
+		open.title = prontas ? `${prontas} caçada(s) do grupo pronta(s) para entregar` : 'Abrir a janela de Caçadas';
+		return;
+	}
+	const active = state.active.map((h, slot) => h && { h, slot }).filter(Boolean);
+	const weekly = week.entries.map((h, slot) => h && h.wstate >= 1 && h.wstate <= 3 && { h, slot }).filter(Boolean);
+	r.querySelector('.ct-title').textContent = `Caçadas ${active.length}/${state.maxAct}`;
+	ctCartoes(body, active, weekly, slot => CacadasWindow.openSlot(slot), slot => CacadasWindow.openWeek(slot));
 	if (!active.length && !weekly.length) body.append(el('div', 'ct-empty', state.day ? 'Nenhuma caçada ativa.' : 'Carregando caçadas...'));
 	const avail = state.board.filter(Boolean).length;
 	const ready = active.filter(a => a.h.complete).length;
-	const open = r.querySelector('.ct-open');
-	open.replaceChildren(el('span', '', 'Abrir Caçadas'));
 	if (state.day) open.append(el('b', '', avail === 1 ? '1 disponível' : `${avail} disponíveis`));
 	open.classList.toggle('ready', ready > 0);
 	open.title = ready ? `${ready} caçada(s) pronta(s) para entregar` : 'Abrir a janela de Caçadas';

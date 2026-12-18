@@ -450,3 +450,30 @@
 #CacadasWindow .cw-fchip.withCard.on { border-color: var(--ui-ac); background: var(--ui-tile); color: var(--ui-ac); }
 /* hover que faltava (tools/hover_auditoria.mjs, 2026-12-13): o fundo da janela pesa mais que o hover genérico do kit */
 #CacadasWindow .cw-track:hover { border-color: var(--ui-ac-line); filter: var(--ui-hov-f); }
+
+/* Caçadas do grupo (épico 56, #831; prévia docs/cacadas/grupo-preview.html) */
+#CacadasWindow .cw-quem { display: flex; align-items: center; gap: 6px; margin-right: 10px; }
+#CacadasWindow .cw-quem[hidden], #CacadasWindow .cw-tab[hidden] { display: none; }
+#CacadasWindow .cw-quem small { color: var(--ui-tx-3); }
+#CacadasWindow .cw-quem select { min-width: 150px; }
+#CacadasWindow .cw-quem.outro select { border-color: var(--ui-ac); color: var(--ui-ac); }
+#CacadasWindow .gp-who { display: flex; align-items: center; gap: 8px; margin: 8px 2px 2px; padding: 5px 8px; border-radius: var(--ui-r-sm); background: var(--ui-well); box-shadow: inset 4px 0 0 var(--c); cursor: pointer; }
+#CacadasWindow .gp-who:first-child { margin-top: 0; }
+#CacadasWindow .gp-who b { font-weight: 700; }
+#CacadasWindow .gp-who .gp-cls { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
+#CacadasWindow .gp-who .gp-tags { margin-left: auto; display: flex; gap: 4px; }
+#CacadasWindow .gp-tag { padding: 1px 7px; border-radius: 9px; font-size: calc(var(--ui-fs) - 3px); border: 1px solid var(--ui-line-2); color: var(--ui-tx-2); white-space: nowrap; }
+#CacadasWindow .gp-tag.ok { color: var(--ui-ok); border-color: var(--ui-ok); }
+#CacadasWindow .gp-tag.warn { color: var(--ui-warn); border-color: var(--ui-warn); }
+#CacadasWindow .gp-tag.gold { color: var(--ui-gold); border-color: var(--ui-gold); }
+#CacadasWindow .gp-none { padding: 4px 10px 6px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); }
+#CacadasWindow .gp-acts { display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; }
+#CacadasWindow .gp-acts h4 { margin: 4px 0 0; color: var(--ui-gold); font-size: calc(var(--ui-fs) + 1px); }
+#CacadasWindow .gp-acts p { margin: 0; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1px); }
+#CacadasWindow .gp-who .gp-seta { width: 10px; color: var(--ui-tx-3); font-size: 10px; }
+#CacadasWindow .gp-who.fechado { opacity: .85; }
+#CacadasWindow .gp-sub { margin: 6px 4px 2px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+#CacadasWindow .gp-fila { position: sticky; top: 0; z-index: 3; margin-bottom: 6px; flex-wrap: wrap; }
+#CacadasWindow .gp-subtabs { position: sticky; top: 0; z-index: 4; display: flex; margin-bottom: 6px; background: var(--ui-bg); }
+#CacadasWindow .gp-subtabs button { flex: 1; }
+#CacadasWindow .gp-sec { margin: 6px 2px 4px; }

@@ -318,12 +318,12 @@ function paneA() {
 	const [cid, , , , , , , , , , , , modo = 0, faz = ''] = m;
 	const mine = cid === s.me, segue = m[16] || 0;
 	if (root().activeElement?.classList?.contains('gwn-segue')) return;   // #803: não fecha o seletor aberto a cada atualização
-	const guias = (s.g || []).filter(x => x[0] !== cid && x[0] !== s.me);
+	const guias = (s.g || []).filter(x => x[0] !== cid);   // inclui quem você controla agora: a escolha é por nome e continua depois da troca
 	a.innerHTML = `<div class="gwn-live"><span class="gwn-dot${mine || modo === 2 || !faz ? ' off' : ''}"></span><span>${mine ? 'Você está com este personagem: o Auto Caça dele é o seu (janela de sempre).'
 			: modo === 2 ? 'Parado onde está.' : `Auto Caça: ${esc(faz || 'esperando')}`}</span></div>
 		${mine ? '' : `<div class="gwn-kv"><span>Modo</span><span class="ui-seg">${MODOS.map(([nome, dica], i) => `<button data-modo="${i}" class="${i === modo ? 'on' : ''}" title="${esc(dica)}">${nome}</button>`).join('')}</span>
 			<span>Segue</span><span><select class="ui-select gwn-segue" data-segue="${cid}" title="No modo Seguir: quem ele acompanha. Outro membro forma um subgrupo (ex.: ela caça em Solo e ele vai junto dela)."${modo === 0 ? '' : ' disabled'}>
-				<option value="0">Quem você controla</option>${guias.map(x => `<option value="${x[0]}"${segue === x[0] ? ' selected' : ''}>${esc(x[1])}</option>`).join('')}</select></span></div>`}
+				<option value="0">Quem você controla (troca junto)</option>${guias.map(x => `<option value="${x[0]}"${segue === x[0] ? ' selected' : ''}>${esc(x[1])}${x[0] === s.me ? ' (você agora)' : ''}</option>`).join('')}</select></span></div>`}
 		<div class="gwn-kv"><span title="Quando você troca para ele enquanto ele caça como membro: ele não para">Ao assumir caçando</span><span class="ui-seg">${ASSUMIR.map(([v, nome, dica]) =>
 			`<button data-assumir="${v}" class="${assumirDe(cid) === v ? 'on' : ''}" title="${esc(dica)}">${nome}</button>`).join('')}</span></div>
 		<p class="gwn-note">O modo e quem ele segue são do grupo. Como ele luta (postura, skills, suporte, poções, Asa, coleta) é o <b>Auto Caça</b> de sempre,

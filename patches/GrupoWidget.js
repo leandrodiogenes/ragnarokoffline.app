@@ -75,7 +75,8 @@ function card(m, me, i, nivel = 0, continua = false) {
 	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
 	const [zeny = 0, inv = 0, invMax = 0, peso = 0, pesoMax = 0] = m.slice(17, 22);
 	const mine = cid === me, md = MODOS[modo] || MODOS[0];
-	const guia = !mine && modo === 0 && m[16] ? state?.g?.find(x => x[0] === m[16] && x[0] !== me) : null;
+	// Quem ele segue, mesmo que seja quem você controla agora (escolha feita por nome: continua depois da troca).
+	const guia = !mine && modo === 0 && m[16] ? state?.g?.find(x => x[0] === m[16]) : null;
 	const lider = state?.g?.some(x => x[16] === cid && x[0] !== me && x[0] !== cid && (x[12] || 0) === 0);
 	const k = teclaDe(i);
 	const low = hpMax > 0 && hp / hpMax < 0.3;
@@ -97,7 +98,7 @@ function card(m, me, i, nivel = 0, continua = false) {
 /** Ordem da barra com subgrupos (#828): quem segue outro membro vem logo embaixo dele; a tecla continua a da ordem do grupo. */
 function ordemComSub(g, me) {
 	const idx = new Map(g.map((m, i) => [m[0], i]));
-	const segue = m => (m[0] !== me && (m[12] || 0) === 0 && m[16] && m[16] !== me && idx.has(m[16]) ? m[16] : 0);
+	const segue = m => (m[0] !== me && (m[12] || 0) === 0 && m[16] && m[16] !== m[0] && idx.has(m[16]) ? m[16] : 0);
 	const out = [], visto = new Set();
 	const poe = (m, nivel) => {
 		if (visto.has(m[0])) return;
@@ -285,13 +286,13 @@ function menu(e, cid) {
 	const [, name, , , , , , , , , , dead, modo = 0] = m;
 	const mine = cid === state.me, segue = m[16] || 0;
 	// #803: subgrupo: no Seguir, segue você (quem você controla) ou outro membro
-	const guias = mine ? [] : state.g.filter(x => x[0] !== cid && x[0] !== state.me)
-		.map(x => ({ label: `Seguir ${x[1]}`, checked: modo === 0 && segue === x[0], action: async () => { await acao(`segue ${cid} ${x[0]}`); if (modo !== 0) acao(`modo ${cid} 0`); } }));
+	const guias = mine ? [] : state.g.filter(x => x[0] !== cid)
+		.map(x => ({ label: `Seguir ${x[1]}${x[0] === state.me ? ' (mesmo depois de trocar)' : ''}`, checked: modo === 0 && segue === x[0], action: async () => { await acao(`segue ${cid} ${x[0]}`); if (modo !== 0) acao(`modo ${cid} 0`); } }));
 	PopupMenu.open(e.clientX, e.clientY, [
 		{ title: name },
 		!mine && { label: `Jogar com ${name}`, icon: '⇄', disabled: !!dead, hint: dead ? 'Está caído' : '', action: () => trocar(cid, name) },
 		!mine && '-',
-		!mine && { label: 'Seguir você', checked: modo === 0 && !segue, action: async () => { if (segue) await acao(`segue ${cid} 0`); if (modo !== 0) acao(`modo ${cid} 0`); } },
+		!mine && { label: 'Seguir quem você controla', hint: 'Troca junto com você', checked: modo === 0 && !segue, action: async () => { if (segue) await acao(`segue ${cid} 0`); if (modo !== 0) acao(`modo ${cid} 0`); } },
 		...guias,
 		!mine && { label: 'Solo', checked: modo === 1, action: () => acao(`modo ${cid} 1`) },
 		!mine && { label: 'Parado', checked: modo === 2, action: () => acao(`modo ${cid} 2`) },

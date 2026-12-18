@@ -208,8 +208,9 @@ function ritmo(s, four) {
 function filaRows(s) {
 	const f = s.fila || [];
 	if (!f.length) return '<div class="small">Nenhuma caçada na fila.</div>';
-	return `<div class="fl">${f.map(r => { const [mob, map, done, goal, st] = r; const cls = st === 1 ? 'now' : st === 2 ? 'done' : '';
-		return `<div class="${cls}"><span>${st === 2 ? '✓' : st === 1 ? '➤' : '·'}</span><span class="cell"><span class="nm"${mob > 0 ? ` data-mob="${mob}"` : ''} title="${esc(mob ? mobName(mob) : 'Qualquer monstro do mapa')}">${esc(mob ? mobName(mob) : 'Qualquer monstro')}</span><span class="dim3 mp" data-map="${esc(map)}">${esc(map)}</span></span><span>${fmt(done)}/${fmt(goal)}</span></div>`; }).join('')}</div>`;
+	// #833: fila do grupo: o 6º campo é o dono da caçada; as caçadas do mesmo mapa formam uma parada (➤ = a parada de agora)
+	return `<div class="fl">${f.map(r => { const [mob, map, done, goal, st, dono] = r; const cls = st === 1 ? 'now' : st === 2 ? 'done' : '';
+		return `<div class="${cls}"><span>${st === 2 ? '✓' : st === 1 ? '➤' : '·'}</span><span class="cell"><span class="nm"${mob > 0 ? ` data-mob="${mob}"` : ''} title="${esc(mob ? mobName(mob) : 'Qualquer monstro do mapa')}">${dono ? `<b class="dono">${esc(dono)}</b> · ` : ''}${esc(mob ? mobName(mob) : 'Qualquer monstro')}</span><span class="dim3 mp" data-map="${esc(map)}">${esc(map)}</span></span><span>${fmt(done)}/${fmt(goal)}</span></div>`; }).join('')}</div>`;
 }
 function sparkSvg() {
 	if (spark.length < 3) return '<div class="small">O gráfico aparece depois de alguns minutos de caça.</div>';
@@ -232,7 +233,8 @@ function dropList(s) {
 const SEC = {
 	ritmo: { n: 'Ritmo', body: s => ritmo(s, false) },
 	nivel: { n: 'Nível', body: s => levelRow(false, s) + levelRow(true, s) },
-	fila: { n: 'Fila das Caçadas', extra: s => (live.fn && tab === 0 ? `${live.fp} de ${live.fn}` : ''), body: s => filaRows(s) },
+	fila: { n: s => ((s.fila || []).some(r => r[5]) ? 'Fila do grupo' : 'Fila das Caçadas'),
+		extra: s => (live.fn && tab === 0 ? (live.fgr ? `parada com ${live.fgr} caçada${live.fgr > 1 ? 's' : ''}` : `${live.fp} de ${live.fn}`) : ''), body: s => filaRows(s) },
 	grafico: { n: 'EXP/h na sessão', body: () => (tab === 0 ? sparkSvg() : '<div class="small">Só na sessão atual.</div>') },
 	monstros: { n: 'Monstros', extra: s => fmt(s.k || 0), body: s => {
 		const list = [...(s.mobs || [])].sort((a, b) => b[1] - a[1]), top = list[0]?.[1] || 1, tot = Math.max(1, s.k || 0);
@@ -268,11 +270,11 @@ function section(id, s) {
 	if (!edit && off) return '';
 	if (id === 'fila' && !edit && !(s.fila || []).length && !live.fn) return '';
 	const extra = d.extra ? d.extra(s) : '';
-	return `<div class="sec ${off ? 'off' : ''}" data-sec="${id}"><div class="k"><span class="grip" title="Arrastar para reordenar">⠿</span><span class="n">${d.n}${extra ? ' · ' + extra : ''}</span>
+	return `<div class="sec ${off ? 'off' : ''}" data-sec="${id}"><div class="k"><span class="grip" title="Arrastar para reordenar">⠿</span><span class="n">${typeof d.n === "function" ? d.n(s) : d.n}${extra ? ' · ' + extra : ''}</span>
 		${d.link && !edit ? `<a data-a="${d.link[0]}">${d.link[1]}</a>` : ''}<button class="eye" data-eye="${id}" title="${off ? 'Mostrar esta seção' : 'Esconder esta seção'}">${off ? '◌' : '👁'}</button></div>${d.body(s)}</div>`;
 }
 function resumida(s) {
-	const fila = live.fn ? `<div class="sec"><div class="k"><span class="n" title="${esc(live.fm ? mobName(live.fm) : '')}">Fila ${live.fp}/${live.fn} · ${esc(live.fm ? mobName(live.fm) : 'caçada')}</span><span>${fmt(live.fd)}/${fmt(live.fg)}</span></div>
+	const fila = live.fn ? `<div class="sec"><div class="k"><span class="n" title="${esc(live.fm ? mobName(live.fm) : '')}">${live.fgr ? `Fila do grupo · parada com ${live.fgr} caçada${live.fgr > 1 ? 's' : ''}` : `Fila ${live.fp}/${live.fn} · ${esc(live.fm ? mobName(live.fm) : 'caçada')}`}</span><span>${fmt(live.fd)}/${fmt(live.fg)}</span></div>
 		<div class="pb" style="--c:var(--ui-ac)"><i class="g" style="width:${live.fg ? Math.min(100, live.fd / live.fg * 100) : 0}%"></i></div></div>` : '';
 	return `<div class="body"><div class="sec"><div class="k"><span class="n">Ritmo</span></div>${ritmo(s, true)}</div>${section('nivel', s)}${fila}</div>
 		<span class="rz" title="Redimensionar a largura (vale para as 3 visões)"></span>`;

@@ -8,6 +8,8 @@
 //   pedido:  @cacadasui <id> <op> [args]      (bindatcmd -> OnRequest)
 //   resposta: dispbottom "@@reply <id> <parte>/<total> <texto>"
 //   aviso:    dispbottom "@@event cacadas <texto>"  (progresso, pronta, open)
+//   grupo (#830): @cacadasui <id> para <char_id> <op> [args] = o pedido nas caçadas de um membro do grupo; avisos das
+//             caçadas de um membro chegam a quem joga como "@@event cacadas m <char_id> <texto>"
 //   @cacadas  abre a janela.
 //
 // ---- Registro de uma caçada (string, campos separados por "/") -------------
@@ -428,6 +430,28 @@ OnRequest:
 	// ID zero é usado internamente pelo Auto Caça para entregar sem abrir um pedido da janela.
 	if (.@req < 0) end;
 	.@op$ = .@atcmd_parameters$[1];
+	// Épico 56 (#830): `para <cid> <op> ...` = as caçadas de um membro do grupo de personagens, sem trocar de personagem.
+	// O pedido roda no membro (attachrid: quadro, ativas, aceitar, entregar e recompensa nele) e volta para quem pediu só
+	// para responder (S_Reply) ou ir caçar (warp: o grupo vai junto). grupochar() só aceita personagem do mesmo grupo.
+	.@me = getcharid(3);
+	.@para = 0;
+	if (.@op$ == "para") {
+		.@alvo = grupochar(atoi(.@atcmd_parameters$[2]));
+		if (!.@alvo) {
+			if (.@req > 0) callsub S_Reply, .@req, "err|Esse personagem não está no seu grupo agora.";
+			end;
+		}
+		deletearray .@atcmd_parameters$[1], 2;
+		.@atcmd_numparameters -= 2;
+		.@op$ = .@atcmd_parameters$[1];
+		if (!compare("|" + .@op$, "|adm_") && .@alvo != .@me) {
+			if (!attachrid(.@alvo)) {
+				if (.@req > 0) callsub S_Reply, .@req, "err|Esse personagem saiu do mundo.";
+				end;
+			}
+			.@para = 1;
+		}
+	}
 	callsub S_EnsureBoard;
 	callsub S_EnsureWeek;
 	if (.@op$ == "status") {
@@ -720,6 +744,7 @@ OnRequest:
 		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
 		else {
 			if (.tp_cost > 0) Zeny -= .tp_cost;
+			if (.@para) attachrid(.@me);   // #830: quem vai é você (o grupo vai junto)
 			callsub S_Reply, .@req, "ok|warp|" + .@mp$;
 			warp .@mp$, 0, 0;
 			end;
@@ -740,6 +765,7 @@ OnRequest:
 		else if (Zeny < .tp_cost) .@out$ = "err|O teleporte custa " + .tp_cost + " zeny.";
 		else {
 			if (.tp_cost > 0) Zeny -= .tp_cost;
+			if (.@para) attachrid(.@me);   // #830: quem vai é você (o grupo vai junto)
 			callsub S_Reply, .@req, "ok|warp|" + .@mp$;
 			warp .@mp$, 0, 0;
 			end;
@@ -782,6 +808,7 @@ OnRequest:
 			explode(.@f$, .@rec$, "/");
 			if (.tp_cost > 0) Zeny -= .tp_cost;
 			// Responde ANTES do warp: no carregamento do mapa a resposta se perderia.
+			if (.@para) attachrid(.@me);   // #830: quem vai é você (o grupo vai junto)
 			callsub S_Reply, .@req, "ok|warp|" + .@f$[1];
 			warp .@f$[1], 0, 0;
 			end;
@@ -798,6 +825,7 @@ OnRequest:
 			// adm_mr_go: responde ANTES do warp
 			deletearray .@w$;
 			explode(.@w$, .@out$, "|");
+			if (.@para) attachrid(.@me);   // #830: quem vai é você (o grupo vai junto)
 			callsub S_Reply, .@req, "ok|warp|" + .@w$[1];
 			warp .@w$[1], atoi(.@w$[2]), atoi(.@w$[3]);
 			end;
@@ -805,6 +833,7 @@ OnRequest:
 	} else {
 		.@out$ = "err|Pedido desconhecido.";
 	}
+	if (.@para) attachrid(.@me);   // #830: a resposta vai para quem pediu
 	if (.@req > 0) callsub S_Reply, .@req, .@out$;
 	end;
 
@@ -2410,6 +2439,14 @@ S_Pay:
 	dispbottom "Caçada entregue!";
 	return "";
 
+// Épico 56 (#830): aviso das caçadas do personagem ligado ao script; se ele é membro de um grupo (sem client), vai também
+// para quem tem a conexão, como "@@event cacadas m <char_id> <aviso>" (a janela e o rastreador mostram as caçadas dele).
+S_Ev:
+	dispbottom "@@event cacadas " + getarg(0);
+	.@dono$ = grupodono();
+	if (.@dono$ != "") message .@dono$, "@@event cacadas m " + getcharid(0) + " " + getarg(0);
+	return;
+
 S_Reply:
 	.@req = getarg(0);
 	.@line$ = getarg(1);
@@ -2431,7 +2468,7 @@ OnPCDieEvent:
 		cc_ac$[.@s] = "";
 		cc_pg$[.@s] = "";
 		dispbottom "Caçada falhou: você morreu durante um desafio sem morrer.";
-		dispbottom "@@event cacadas fail " + .@s;
+		callsub S_Ev, "fail " + .@s;
 	}
 	end;
 
@@ -2530,11 +2567,11 @@ S_CountKill:
 		if (.@hit < 0) continue;
 		.@pg$[.@hit] = "" + (atoi(.@pg$[.@hit]) + 1);
 		cc_pg$[.@s] = implode(.@pg$, ",");
-		dispbottom "@@event cacadas prog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
+		callsub S_Ev, "prog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
 		if (callsub(S_IsDone, cc_ac$[.@s], cc_pg$[.@s])) {
 			if (.@f$[8] != "") dispbottom "Caçada: abates completos! Invoque o chefe pela janela de Caçadas (no mapa " + .@f$[1] + ").";
 			else dispbottom "Caçada concluída! Abra a janela de Caçadas para entregar.";
-			dispbottom "@@event cacadas ready " + .@s;
+			callsub S_Ev, "ready " + .@s;
 		}
 	}
 	// Semanais ativas (comuns e de MVP)
@@ -2559,7 +2596,7 @@ S_CountKill:
 		if (.@hit < 0) continue;
 		.@pg$[.@hit] = "" + (atoi(.@pg$[.@hit]) + 1);
 		cc_wp$[.@s] = implode(.@pg$, ",");
-		dispbottom "@@event cacadas wprog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
+		callsub S_Ev, "wprog " + .@s + " " + .@hit + " " + .@pg$[.@hit] + " " + .@goal;
 		if (callsub(S_IsDone, cc_wr$[.@s], cc_wp$[.@s])) {
 			if (.@f$[8] == "") {
 				cc_ws[.@s] = 3;
@@ -2567,7 +2604,7 @@ S_CountKill:
 			} else {
 				dispbottom "Caçada semanal: abates completos! Invoque o chefe pela janela de Caçadas (no mapa " + .@f$[1] + ").";
 			}
-			dispbottom "@@event cacadas refresh";
+			callsub S_Ev, "refresh";
 		}
 	}
 	return;
@@ -2632,13 +2669,13 @@ S_ChampKilled:
 			if (.@w) cc_wbm[.@s] = .@mask; else cc_abm[.@s] = .@mask;
 			if (.@left > 0) {
 				dispbottom getmonsterinfo(.@rid, MOB_NAME) + " derrotado! Falta" + (.@left > 1 ? "m " : " ") + .@left + " MVP" + (.@left > 1 ? "s" : "") + ".";
-				dispbottom "@@event cacadas refresh";
+				callsub S_Ev, "refresh";   // #830: o dono pode ser um membro do grupo (sem client)
 				return 1;
 			}
 			if (.@w) { cc_ws[.@s] = 3; @cc_wg[.@s] = 0; }
 			else { cc_as[.@s] = 3; @cc_ag[.@s] = 0; }
 			dispbottom .@w ? "Chefe derrotado! A caçada semanal está pronta para entregar." : "Chefe derrotado! A caçada está pronta para entregar.";
-			dispbottom "@@event cacadas refresh";
+			callsub S_Ev, "refresh";   // #830: o dono pode ser um membro do grupo (sem client)
 			return 1;
 		}
 	}
