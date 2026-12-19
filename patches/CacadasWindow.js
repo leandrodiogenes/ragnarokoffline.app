@@ -23,6 +23,7 @@ import Preferences from 'Core/Preferences.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import Renderer from 'Renderer/Renderer.js';
+import MapRenderer from 'Renderer/MapRenderer.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import DropChance from 'UI/Components/DropChance/DropChance.js';
@@ -41,7 +42,7 @@ import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
-import { grupoEstado, aoMudar, jobName, corDe } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { grupoEstado, aoMudar, jobName, corDe, INTERVALOS, intervalo, setIntervalo } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
 
@@ -1538,6 +1539,7 @@ function avisoPedra(mob, n, total) {
 }
 async function refreshStones() {
 	if (!rawAsk) return;
+	if (quandoAssentar('stones', refreshStones)) return;   // #906
 	try {
 		const p = String(await rawAsk(CMD, 'stones', 8000)).split('|');
 		if (p[0] !== 'ok') return;
@@ -2890,9 +2892,33 @@ function escolherAlvo(cid, ficarNoGrupo = false) {
 	draw();
 	return Promise.all([refresh({ quiet: true }), refreshWeek()]);
 }
+// ---- #906: pedido automático espera o mapa assentar ----
+// Pedido feito no meio da troca de mapa se perde (timeout de 8-9 s). O rastreador sai no início do warp (removeComponents) e
+// volta com o mapa pronto (MapEngine): a partir daí espera 2,5 s, como a barra do Grupo. Quem pede antes é guardado (por chave,
+// o último vale) e roda uma vez quando o mapa assentar.
+let mapaEm = 0, emWarp = false, aposTimer = 0;
+const aposMapa = new Map();
+const mapaAssentado = () => !emWarp && Date.now() - mapaEm >= 2500;
+function quandoAssentar(chave, fn) {
+	if (mapaAssentado()) return false;
+	aposMapa.set(chave, fn);
+	agendarAposMapa();
+	return true;
+}
+function agendarAposMapa() {
+	if (emWarp || !aposMapa.size) return;
+	clearTimeout(aposTimer);
+	aposTimer = setTimeout(() => {
+		if (!mapaAssentado()) { agendarAposMapa(); return; }
+		const fs = [...aposMapa.values()];
+		aposMapa.clear();
+		for (const fn of fs) { try { fn(); } catch (error) { console.error('[Caçadas]', error); } }
+	}, Math.max(50, mapaEm + 2500 - Date.now()));
+}
 /** Status e semanal de cada personagem do grupo (pedidos em paralelo; respostas pelo transporte sem o `para` automático). */
 function lerGrupo(force = false) {
 	if (!rawAsk || (grupo.loading && !force)) return grupo.loading || Promise.resolve();
+	if (quandoAssentar('grupo', () => lerGrupo(true))) return grupo.loading || Promise.resolve();   // #906: no meio do warp, depois
 	const lista = membros();
 	// #837: logo depois de trocar de mapa os pedidos podem se perder ou falhar. Antes o personagem que falhou ficava sem
 	// caçadas e a janela dizia "Ninguém do grupo tem caçada ativa." até trocar de aba. Agora fica com o que já se sabia
@@ -2967,8 +2993,10 @@ function lerGfila(text) {
 	gfila.loaded = true;
 }
 async function gfilaAsk(linha) {
+	if (linha === 'gfila' && quandoAssentar('gfila', () => gfilaAsk('gfila'))) return;   // #906: leitura automática espera o mapa
 	try { lerGfila(await rawAsk('botui', linha, 8000)); } catch (error) { message(error.message, 'error'); }
 	if (CacadasWindow.__active && (emGrupo() || tab === 'active')) draw();
+	if (ctGrupo.filtro === 'fila') CacadasTracker.update();   // #905
 }
 function faixaFila(list) {
 	if (!gfila.loaded) { gfila.loaded = true; gfilaAsk('gfila'); }
@@ -3088,8 +3116,8 @@ function secaoGrupo(list, tipo, titulo, nota, n) {
  * de cada seção, um bloco recolhível por personagem com as caçadas dele.
  */
 function drawGrupoAba(list) {
-	if (!grupo.loaded) {
-		if (!grupo.loading) lerGrupo();
+	if (!grupo.loaded && !grupo.loading) lerGrupo();
+	if (!grupo.loaded && !grupo.chars.length) {   // #906: relendo com dados de antes, mostra os de antes (não esvazia)
 		list.append(el('div', 'cw-empty', 'Lendo as caçadas do grupo...'));
 		return;
 	}
@@ -3278,7 +3306,10 @@ function relerGrupo() {
 aoMudar(() => {
 	if (CacadasWindow.__active) drawQuem();
 	const n = membros().length;   // #832: o grupo mudou (entrou ou saiu alguém): o rastreador relê
-	if (n !== ctGrupo.n) { ctGrupo.n = n; grupo.loaded = false; CacadasTracker.update(); }
+	if (n !== ctGrupo.n) { ctGrupo.n = n; grupo.loaded = false; CacadasTracker.update(); return; }
+	// #903: mudou o seu mapa (fila do bot foi para a próxima caçada): com "Este mapa" ligado, refiltra
+	const aqui = String(MapRenderer.currentMap || '').replace(/\.(gat|rsw)$/i, '');
+	if (ctGrupo.filtro === 'mapa' && n && aqui && aqui !== ctGrupo.mapa) CacadasTracker.update();
 });
 /** #832: clique numa caçada de um personagem no rastreador: a janela na visão do grupo, com o detalhe dela. */
 CacadasWindow.abrirDoGrupo = function (c, slot) {
@@ -3300,7 +3331,12 @@ CacadasWindow.serverEvent = function (text, doMembro = false) {
 	if (p[0] === 'm') { avisoDeMembro(+p[1], p.slice(2).join(' ')); return; }   // #830: caçada de um membro do grupo
 	if (!doMembro && ['prog', 'wprog', 'ready', 'fail', 'refresh'].includes(p[0]) && grupoEstado()?.me) aplicaNoGrupo(grupoEstado().me, text);   // #832: as suas
 	// #834; #837: relê com folga (a parada nova costuma vir junto da troca de mapa, quando o pedido se perde)
-	if (p[0] === 'gfila') { gfila.loaded = false; if (visaoGrupo) relerGrupo(); else if (tab === 'active') drawList(); return; }
+	if (p[0] === 'gfila') {
+		gfila.loaded = false;
+		if (visaoGrupo) relerGrupo(); else if (tab === 'active') drawList();
+		if (ctGrupo.filtro === 'fila') { gfila.loaded = true; gfilaAsk('gfila'); }   // #905: a fila andou (entregou, foi para a próxima)
+		return;
+	}
 	if (alvo && !doMembro && ['prog', 'wprog', 'ready', 'fail'].includes(p[0])) {
 		// as suas caçadas mudaram, mas a janela mostra as de um membro: só o rastreador e o ícone (F3) ligam para isso agora
 		if (visaoGrupo) avisoDeMembro(-1, '');
@@ -3558,6 +3594,14 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-title{flex:1;font:bold calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-gold);text-shadow:var(--ui-tx-shadow)}
 #CacadasTracker .ct-head button{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-gold);font:bold calc(var(--ui-fs) - 1px)/14px var(--ui-font);cursor:pointer}
 #CacadasTracker .ct-head button:hover{background:var(--ui-sel)}
+#CacadasTracker .ct-head button.on{background:var(--ui-sel);border-color:var(--ui-ac)}
+#CacadasTracker .ct-cfgbox{display:flex;flex-direction:column;gap:6px;padding:7px 8px;border-bottom:1px solid var(--ui-line-2);background:var(--ui-bg)}
+#CacadasTracker .ct-cfgbox[hidden]{display:none}
+#CacadasTracker .ct-cfg-h{display:flex;align-items:center;justify-content:space-between;color:var(--ui-gold)}
+#CacadasTracker .ct-cfg-x{width:18px;height:18px;padding:0;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);cursor:pointer}
+#CacadasTracker .ct-cfgbox .ui-seg{display:flex}
+#CacadasTracker .ct-cfgbox .ui-seg button{flex:1;padding:0 4px}
+#CacadasTracker .ct-cfgbox small{color:var(--ui-tx-3);line-height:1.3}
 #CacadasTracker .ct-body{padding:6px;display:flex;flex-direction:column;gap:5px;max-height:420px;overflow-y:auto}
 #CacadasTracker.collapsed .ct-obj{display:none}
 #CacadasTracker .ct-hunt{padding:6px 7px;border-radius:5px;background:var(--ui-field);border:1px solid var(--ui-line);border-left:3px solid var(--ui-line-2);cursor:pointer}
@@ -3593,6 +3637,13 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-hunt.de{border-left-color:var(--c)}
 #CacadasTracker .ct-filtro{display:flex;gap:4px}
 #CacadasTracker .ct-filtro button{flex:1;padding:2px 4px;border-radius:4px;border:1px solid var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-2);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#CacadasTracker{position:relative}
+#CacadasTracker .ct-fila-fixo{position:sticky;top:-6px;z-index:2;padding:5px 0 0;margin-top:-5px;background:var(--ui-bg)}
+#CacadasTracker .ct-fila-go{display:block;width:100%;padding:5px 8px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
+#CacadasTracker .ct-fila-go:hover:enabled{filter:var(--ui-hov-f)}
+#CacadasTracker .ct-filtro .n{margin-left:4px;font-variant-numeric:tabular-nums;opacity:.85}
+#CacadasTracker .ct-fila-go.on{background:var(--ui-bad);border-color:var(--ui-bad)}
+#CacadasTracker .ct-fila-go:disabled{opacity:.5;cursor:default}
 #CacadasTracker .ct-filtro button.on{border-color:var(--ui-ac);color:var(--ui-ac);background:var(--ui-ac-soft)}`;
 /** Texto do rastreador com o chefe invocado ("faltam N" com vários MVPs). */
 function bossOnMap(h) {
@@ -3602,8 +3653,8 @@ function bossOnMap(h) {
 }
 const CacadasTracker = new GUIComponent('CacadasTracker', trackerCss);
 CacadasTracker.render = () => '<div id="CacadasTracker"><div class="ct-head"><span class="ct-title">Caçadas</span>'
-	+ '<button class="ct-min" title="Recolher">−</button><button class="ct-hide" title="Esconder (volta pelo botão Rastreador da janela)">×</button></div>'
-	+ '<div class="ct-body"></div><button class="ct-open">Abrir Caçadas</button></div>';
+	+ '<button class="ct-cfg" title="Configurar">⚙</button><button class="ct-min" title="Recolher">−</button><button class="ct-hide" title="Esconder (volta pelo botão Rastreador da janela)">×</button></div>'
+	+ '<div class="ct-cfgbox" hidden></div><div class="ct-body"></div><button class="ct-open">Abrir Caçadas</button></div>';
 CacadasTracker.needFocus = false;
 CacadasTracker.init = function () {
 	this._host.style.left = `${trackerPrefs.x}px`;
@@ -3613,15 +3664,38 @@ CacadasTracker.init = function () {
 	r.querySelector('.ct-min').addEventListener('click', () => {
 		trackerPrefs.collapsed = !trackerPrefs.collapsed;
 		trackerPrefs.save?.();
-		this.update();
+		this.update(true);   // #903: clique do jogador redesenha na hora
 	});
 	r.querySelector('.ct-hide').addEventListener('click', () => CacadasTracker.setHidden(true));
 	r.querySelector('.ct-open').addEventListener('click', () => CacadasWindow.open());
+	r.querySelector('.ct-cfg').addEventListener('click', event => { event.stopPropagation(); ctConfig(r); });
 };
+/** #904: caixinha de configuração do rastreador (engrenagem do cabeçalho): intervalo de atualização do grupo. */
+function ctConfig(r) {
+	const box = r.querySelector('.ct-cfgbox'), btn = r.querySelector('.ct-cfg');
+	if (!box.hidden) { box.hidden = true; btn.classList.remove('on'); return; }
+	box.replaceChildren();
+	const head = el('div', 'ct-cfg-h'), x = el('button', 'ct-cfg-x', '×');
+	x.title = 'Fechar';
+	x.addEventListener('click', () => { box.hidden = true; btn.classList.remove('on'); });
+	head.append(el('b', '', 'Atualização do grupo'), x);
+	const seg = el('div', 'ui-seg');
+	for (const ms of INTERVALOS) {
+		const b = el('button', ms === intervalo() ? 'on' : '', `${String(ms / 1000).replace('.', ',')} s`);
+		b.addEventListener('click', () => {
+			setIntervalo(ms);
+			for (const o of seg.children) o.classList.toggle('on', o === b);
+		});
+		seg.append(b);
+	}
+	box.append(head, seg, el('small', '', 'De quanto em quanto tempo o estado do grupo (vida, mapa, o que cada um faz) é pedido ao servidor. Vale para a barra do Grupo e para este rastreador. Menor = mais rápido e mais pedidos.'));
+	box.hidden = false;
+	btn.classList.add('on');
+}
 CacadasTracker.setHidden = function (hidden) {
 	trackerPrefs.hidden = !!hidden;
 	trackerPrefs.save?.();
-	this.update();
+	this.update(true);   // #903: esconder pelo × não espera o mouse sair
 	if (CacadasWindow.__active) drawTrackToggle();
 };
 CacadasTracker.isHidden = () => trackerPrefs.hidden;
@@ -3680,29 +3754,121 @@ function ctCartoes(body, act, wk, abrirDiaria, abrirSemanal, cor = '') {
 function ctGain(h) {
 	return el('div', 'ct-gain', bossList(h).map(b => `+${b.frags} Pedra${b.frags > 1 ? 's' : ''} da Alma de ${mobName(b.mob)}`).join(' · '));
 }
+/**
+ * #905: Iniciar/Parar a fila do grupo, no topo da lista na visão Fila (fica preso no alto ao rolar). Iniciar = o mesmo
+ * `gfila-iniciar` da janela; Parar = desliga o seu bot (`off`) e o servidor pausa a fila (a lista fica guardada). O resultado vai
+ * para a Central de notificações (topo da tela), não para dentro do rastreador (pedido do usuário).
+ */
+// Progresso da rodada da fila (#905): o servidor tira da lista a caçada entregue, então o client lembra tudo o que passou pela
+// fila nesta rodada (chaves "cid:slot") e conta como finalizada a que saiu entregue (a caçada sumiu do personagem) ou está
+// pronta. Tirada da fila sem fazer (a caçada continua ativa e incompleta) sai do total. Zera quando a fila esvazia.
+const RUN_KEY = 'cacadas.gfilaRun';
+const gfilaRun = (() => {
+	try { const o = JSON.parse(sessionStorage.getItem(RUN_KEY) || '{}'); return { total: new Set(o.total || []), feitas: new Set(o.feitas || []) }; }
+	catch { return { total: new Set(), feitas: new Set() }; }
+})();
+function huntDaFila(k) {
+	const [cid, slot] = k.split(':').map(Number), c = grupo.chars.find(x => x.cid === cid);
+	if (!c) return undefined;   // fora do grupo agora: não dá para saber
+	return slot >= 50 ? c.wk?.entries?.[slot - 50] || null : c.st?.active?.[slot] || null;
+}
+const prontaNaFila = (h, k) => !!h && (+k.split(':')[1] >= 50 ? h.wstate === 3 || weekMvpReady(h) : dailyReady(h));
+function gfilaProgresso() {
+	const atual = new Set(gfila.ordem);
+	if (!gfila.loaded) return { feitas: 0, total: 0 };   // fila ainda não lida: não zera a rodada guardada
+	if (!atual.size && !gfila.rodando) { gfilaRun.total.clear(); gfilaRun.feitas.clear(); }
+	for (const k of atual) gfilaRun.total.add(k);
+	for (const k of [...gfilaRun.total]) {
+		if (atual.has(k)) continue;
+		const h = huntDaFila(k);
+		if (h === undefined || gfilaRun.feitas.has(k)) continue;
+		if (h && !h.complete && !(h.wstate >= 3)) gfilaRun.total.delete(k);   // tirada da fila sem fazer
+		else gfilaRun.feitas.add(k);                                          // entregue (sumiu) ou pronta
+	}
+	let prontas = 0;
+	for (const k of atual) if (prontaNaFila(huntDaFila(k), k)) prontas++;
+	try { sessionStorage.setItem(RUN_KEY, JSON.stringify({ total: [...gfilaRun.total], feitas: [...gfilaRun.feitas] })); } catch { /* sem armazenamento */ }
+	return { feitas: gfilaRun.feitas.size + prontas, total: gfilaRun.total.size };
+}
+function ctBotaoFila() {
+	const rodando = !!gfila.rodando, b = el('button', 'ct-fila-go' + (rodando ? ' on' : ''), rodando ? '■ Parar a fila' : '▶ Iniciar a fila');
+	b.disabled = !gfila.loaded || (!rodando && !gfila.paradas.length);
+	b.title = rodando ? 'Desliga o seu Auto Caça e pausa a fila do grupo (a lista continua)'
+		: gfila.paradas.length ? `O seu Auto Caça vai de mapa em mapa com o grupo: ${gfila.paradas.length} parada(s)` : 'A fila do grupo está vazia';
+	b.addEventListener('click', async event => {
+		event.stopPropagation();
+		if (!rawAsk) return;
+		b.disabled = true;
+		try {
+			if (rodando) {
+				await rawAsk('botui', 'off', 8000);
+				gfila.rodando = false;
+				screenToast({ icon: '■', title: 'Fila do grupo parada', text: 'O bot desligou; a lista da fila continua guardada.' });
+				gfilaAsk('gfila');
+			} else {
+				const r = String(await rawAsk('botui', 'gfila-iniciar', 8000));
+				if (!r.startsWith('ok')) throw Error(r.split('|')[1] || 'Não deu para começar.');
+				lerGfila(r);
+				screenToast({ icon: '▶', title: 'Fila do grupo começou', text: 'O bot vai para a primeira parada.', cls: 'rank' });
+			}
+		} catch (error) { screenToast({ icon: '!', title: 'Fila do grupo', text: error.message }); }
+		CacadasTracker.update(true);
+	});
+	return b;
+}
 /** #832: rastreador do grupo. Uma seção por personagem (você primeiro), recolhível; filtro "Todas / Este mapa". */
-const ctGrupo = { soMapa: false, fechados: new Set() };
+const ctGrupo = { filtro: 'todas', fechados: new Set() };   // filtro: 'todas' | 'mapa' | 'fila' (#905)
 function ctDesenhaGrupo(r, body) {
-	const g = grupoEstado(), meu = g?.g?.find(m => m[0] === g.me), mapa = meu?.[9] || '';
-	if (!grupo.loaded) {
-		if (!grupo.loading) lerGrupo();
+	// #903: "Este mapa" é o mapa do client (certo assim que o mapa carrega); o da barra do Grupo chega até 3 s depois do warp.
+	const g = grupoEstado(), meu = g?.g?.find(m => m[0] === g.me);
+	const mapa = String(MapRenderer.currentMap || '').replace(/\.(gat|rsw)$/i, '') || meu?.[9] || '';
+	ctGrupo.mapa = mapa;
+	if (!grupo.loaded && !grupo.loading) lerGrupo();
+	if (!grupo.loaded && !grupo.chars.length) {   // #906: relendo com dados de antes, mostra os de antes (não esvazia)
 		body.append(el('div', 'ct-empty', 'Lendo as caçadas do grupo...'));
 		return { ativas: 0, prontas: 0 };
 	}
+	// Contadores (#905): Todas e Mapa = prontas/total das ativas; Fila = finalizadas/total da rodada da fila.
+	const conta = { todas: [0, 0], mapa: [0, 0] };
+	for (const c of grupo.chars) {
+		const ativas = [...(c.st?.active || []).filter(Boolean).map(h => [h, dailyReady(h)]),
+			...(c.wk?.entries || []).filter(h => h && h.wstate >= 1 && h.wstate <= 3).map(h => [h, h.wstate === 3 || weekMvpReady(h)])];
+		for (const [h, pronta] of ativas) {
+			conta.todas[1]++; if (pronta) conta.todas[0]++;
+			if (h.map === mapa) { conta.mapa[1]++; if (pronta) conta.mapa[0]++; }
+		}
+	}
+	const pg = gfilaProgresso();
+	conta.fila = [pg.feitas, pg.total];
 	const filtro = el('div', 'ct-filtro');
-	for (const [v, nome] of [[false, 'Todas'], [true, `Este mapa${mapa ? ` (${mapLabel(mapa)})` : ''}`]]) {
-		const b = el('button', ctGrupo.soMapa === v ? 'on' : '', nome);
-		b.addEventListener('click', event => { event.stopPropagation(); ctGrupo.soMapa = v; CacadasTracker.update(); });
+	for (const [v, nome, dica] of [['todas', 'Todas', 'Todas as caçadas ativas do grupo (prontas/total)'],
+		['mapa', 'Mapa', `Só as caçadas deste mapa${mapa ? ` (${mapLabel(mapa)})` : ''} (prontas/total)`],
+		['fila', 'Fila', 'Só as caçadas que estão na fila do grupo do bot, na ordem da fila (finalizadas/total desta rodada)']]) {
+		const b = el('button', ctGrupo.filtro === v ? 'on' : '', nome);
+		if (conta[v][1]) b.append(el('span', 'n', `${conta[v][0]}/${conta[v][1]}`));
+		b.title = dica;
+		b.addEventListener('click', event => {
+			event.stopPropagation();
+			ctGrupo.filtro = v;
+			if (v === 'fila' && !gfila.loaded) { gfila.loaded = true; gfilaAsk('gfila'); }   // #905: a fila chega e redesenha
+			CacadasTracker.update(true);   // #903: na hora
+		});
 		filtro.append(b);
 	}
 	body.append(filtro);
+	if (ctGrupo.filtro === 'fila' && !gfila.loaded) { gfila.loaded = true; gfilaAsk('gfila'); }   // #905: relida depois de reler o grupo
+	if (ctGrupo.filtro === 'fila') { const fixo = el('div', 'ct-fila-fixo'); fixo.append(ctBotaoFila()); body.append(fixo); }   // fundo próprio: tapa os cartões ao rolar sem cobrir os seletores
 	let ativas = 0, prontas = 0;
 	const chars = [...grupo.chars].sort((a, b) => b.eu - a.eu);
 	for (const c of chars) {
-		const okMapa = h => !ctGrupo.soMapa || h.map === mapa;
-		const act = (c.st?.active || []).map((h, slot) => h && okMapa(h) && { h, slot }).filter(Boolean)
-			.sort((a, b) => ehMvp(b.h) - ehMvp(a.h));
-		const wk = (c.wk?.entries || []).map((h, slot) => h && h.wstate >= 1 && h.wstate <= 3 && okMapa(h) && { h, slot }).filter(Boolean);
+		// #905: Fila = as que estão na fila do grupo (chave "cid:slot"; semanal = 50 + k), na ordem da fila
+		const pos = slot => gfila.ordem.indexOf(`${c.cid}:${slot}`);
+		const ok = (h, slot) => ctGrupo.filtro === 'mapa' ? h.map === mapa : ctGrupo.filtro === 'fila' ? pos(slot) >= 0 : true;
+		const porFila = (a, b) => pos(a.fila) - pos(b.fila);
+		const act = (c.st?.active || []).map((h, slot) => h && ok(h, slot) && { h, slot, fila: slot }).filter(Boolean)
+			.sort(ctGrupo.filtro === 'fila' ? porFila : (a, b) => ehMvp(b.h) - ehMvp(a.h));
+		const wk = (c.wk?.entries || []).map((h, slot) => h && h.wstate >= 1 && h.wstate <= 3 && ok(h, 50 + slot) && { h, slot, fila: 50 + slot }).filter(Boolean);
+		if (ctGrupo.filtro === 'fila') wk.sort(porFila);
 		if (!act.length && !wk.length) continue;
 		const pr = act.filter(a => dailyReady(a.h)).length + wk.filter(w => w.h.wstate === 3).length;
 		ativas += act.length + wk.length;
@@ -3712,21 +3878,23 @@ function ctDesenhaGrupo(r, body) {
 		who.innerHTML = `<i style="--c:${corDe(c.job)}"></i>${c.nome.replace(/[<&]/g, '')}${c.eu ? '<span class="eu">você</span>' : ''}`
 			+ `<span class="cont">${act.length + wk.length}</span>${pr ? `<span class="pr">${pr} ✓</span>` : ''}`;
 		who.title = fechado ? 'Mostrar as caçadas' : 'Recolher';
-		who.addEventListener('click', () => { fechado ? ctGrupo.fechados.delete(c.cid) : ctGrupo.fechados.add(c.cid); CacadasTracker.update(); });
+		who.addEventListener('click', () => { fechado ? ctGrupo.fechados.delete(c.cid) : ctGrupo.fechados.add(c.cid); CacadasTracker.update(true); });
 		body.append(who);
 		if (!fechado)
 			ctCartoes(body, act, wk, slot => CacadasWindow.abrirDoGrupo(c, slot), k => CacadasWindow.abrirDoGrupo(c, 50 + k), corDe(c.job));
 	}
-	if (!ativas) body.append(el('div', 'ct-empty', ctGrupo.soMapa ? 'Nenhuma caçada do grupo neste mapa.' : 'Ninguém do grupo tem caçada ativa.'));
+	if (!ativas) body.append(el('div', 'ct-empty', ctGrupo.filtro === 'mapa' ? 'Nenhuma caçada do grupo neste mapa.'
+		: ctGrupo.filtro === 'fila' ? (gfila.loaded ? 'Nenhuma caçada do grupo na fila.' : 'Lendo a fila do grupo...') : 'Ninguém do grupo tem caçada ativa.'));
 	return { ativas, prontas };
 }
-CacadasTracker.update = function () {
+/** `force` = ação do próprio jogador no rastreador (filtro, recolher): redesenha na hora mesmo com o mouse em cima (#903). */
+CacadasTracker.update = function (force = false) {
 	let r = null;
 	try { r = this.getRoot?.(); } catch (e) { return; }  // ainda não preparado
 	if (!r || !this._host) return;
 	// #836: abates seguidos redesenhavam o rastreador sob o mouse e o clique numa caçada se perdia. Com o mouse em cima,
 	// espera ele sair (o progresso aparece logo depois).
-	if (this._host.matches(':hover') && r.querySelector('.ct-body')?.childElementCount) {
+	if (!force && this._host.matches(':hover') && r.querySelector('.ct-body')?.childElementCount) {
 		if (!this._esperaMouse) {
 			this._esperaMouse = true;
 			this._host.addEventListener('mouseleave', () => { this._esperaMouse = false; this.update(); }, { once: true });
@@ -3761,8 +3929,12 @@ CacadasTracker.update = function () {
 	open.classList.toggle('ready', ready > 0);
 	open.title = ready ? `${ready} caçada(s) pronta(s) para entregar` : 'Abrir a janela de Caçadas';
 };
-CacadasTracker.onAppend = function () { this.update(); };
+CacadasTracker.onAppend = function () {
+	emWarp = false; mapaEm = Date.now(); agendarAposMapa();   // #906: mapa pronto; os pedidos guardados saem em 2,5 s
+	this.update();
+};
 CacadasTracker.onRemove = function () {
+	emWarp = true;   // #906: começou a troca de mapa (ou a ida à seleção): pedido automático espera o próximo mapa
 	trackerPrefs.x = this._host.offsetLeft;
 	trackerPrefs.y = this._host.offsetTop;
 	trackerPrefs.save?.();

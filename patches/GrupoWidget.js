@@ -8,7 +8,8 @@
  *   ordem <cid,cid,...> · volta <0|1> · exp <0|1>
  *   @@event grupoui mudou | ok <texto> | erro <texto>
  * Desempenho (DESEMPENHO.md): sem grupo não pede nada (espera o `mudou`). Com grupo e a barra visível, `estado g` (sem ir ao
- * banco) a cada 3 s; os cartões só são refeitos quando a resposta muda.
+ * banco) a cada `intervalo()` (0,5 / 1 / 2 / 3 s, padrão 3 s, escolhido na engrenagem do rastreador das Caçadas, #904); um pedido não
+ * começa antes do anterior responder; os cartões só são refeitos quando a resposta muda.
  * Instalado por scripts/mochila/grupo.py.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -23,6 +24,8 @@ import css from './GrupoWidget.css?raw';
 import { esc, pct, MODOS, lista } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
 
 const POLL = 3000;
+/** #904: intervalos que a engrenagem do rastreador oferece (ms). */
+export const INTERVALOS = [500, 1000, 2000, 3000];
 // horiz: #843 (cartões lado a lado); baixo: cabeçalho embaixo do painel; lado: 'auto' (pela posição na tela), 'cima' ou 'baixo'
 // aviso: onde aparece o resultado das ações ('baixo' ou 'cima' do painel, flutuando: não mexe nos cartões)
 const prefs = Preferences.get('GrupoWidget', { bar: true, compact: false, horiz: false, baixo: false, lado: 'auto', aviso: 'baixo' }, 2.0);
@@ -330,10 +333,23 @@ background:var(--ui-btn-bg);color:var(--ui-tx);border:1px solid var(--ui-line-2)
 }
 
 
+/** #904: intervalo do estado do grupo (ms), salvo nas preferências da barra. */
+export function intervalo() { return INTERVALOS.includes(prefs.poll) ? prefs.poll : POLL; }
+export function setIntervalo(ms) {
+	if (!INTERVALOS.includes(ms) || ms === intervalo()) return;
+	prefs.poll = ms;
+	save();
+	syncTimer();
+}
+let emVoo = false;   // com 0,5 s, o pedido seguinte não sai antes do anterior responder
 function syncTimer() {
 	clearInterval(timer);
 	timer = null;
-	if (widget.__active && visivel()) timer = setInterval(() => pedir(), POLL);
+	if (widget.__active && visivel()) timer = setInterval(() => {
+		if (emVoo) return;
+		emVoo = true;
+		pedir().finally(() => { emVoo = false; });
+	}, intervalo());
 }
 
 const janela = () => UIManager.getComponent('GrupoWindow');
