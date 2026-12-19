@@ -6,7 +6,8 @@
  * pede, pela ponte dos mods (`@mercado <id> <op>` → `@@reply`):
  *   lista                 tudo o que as lojas abertas vendem, agrupado por item
  *   ofertas <item>        as ofertas de um item (refino, cartas, opções, vendedor)
- *   comprarm <p> <s> <q>  compra uma oferta -> Armazém do Mercado
+ *   comprarm <p> <s> <q> <preço>  compra uma oferta -> Armazém do Mercado (recusa se o anúncio passou do preço, #877)
+ *   comprarlote <item> <q> <máx>   compra as ofertas mais baratas até q, sem passar de máx (#875)
  *   armazem | sacar <k> <q> | depositar <índice> <q>
  *
  * Duas peças: MercadoIcon (botão flutuante na HUD, à esquerda das Caçadas) e
@@ -518,6 +519,7 @@ function maisLinhas() {
 async function openDetail(id, abaMk) {
 	detail = id;
 	detailRef = null; detailMk = null;   // nada do item anterior na linha da ordem
+	offers = []; novas = [];             // #875: o Comprar agora não conta com as ofertas do item anterior
 	$('.mw-listarea').hidden = true;
 	$('.mw-detail').hidden = false;
 	$('.mw-dicon').textContent = '';
@@ -564,6 +566,45 @@ async function createOrder() {
 		const r = (await request(`ordem ${detail} ${q} ${p}`)).split('|');
 		message(r.slice(1).join('|'), r[0] === 'ok' ? 'ok' : 'error');
 	} catch (e) { message(e.message, 'error'); }
+	// #874: a ordem pode ter levado anúncios na hora. O clique foi no botão da linha de ordem, longe da lista: refaz inteira.
+	await refreshOffers();
+	refreshLista(true);
+	refreshSaldo();
+}
+
+/**
+ * #875: "Comprar agora" — as ofertas mais baratas até a quantidade, sem passar do preço; o que faltar não vira ordem.
+ * O cálculo usa o que a janela sabe (linhas vivas + ofertas novas ainda não mostradas); o servidor confere tudo de novo.
+ * -> { q, total, topo, linhas: Map(slot -> unidades levadas) }
+ */
+function varredura(q, max) {
+	const todas = offers.filter(o => !o.gone && o.person !== 0).concat(novas.filter(o => o.person !== 0)).sort((a, b) => a.price - b.price);
+	const out = { q: 0, total: 0, topo: 0, linhas: new Map() };
+	for (const o of todas) {
+		if (out.q >= q || o.price > max) break;
+		const n = Math.min(q - out.q, o.qty);
+		out.q += n; out.total += n * o.price; out.topo = o.price;
+		out.linhas.set(o.slot, n);
+	}
+	return out;
+}
+
+async function comprarAgora() {
+	const q = Math.max(1, Math.floor(+$('.mw-do-qty').value || 1));
+	const p = Math.max(1, Math.floor(+$('.mw-do-price').value || 0));
+	if (!detail || !p || busy) return;
+	busy = true;
+	message('Comprando em lote...');
+	try {
+		const r = (await request(`comprarlote ${detail} ${q} ${p}`, 30000)).split('|');
+		if (r[0] === 'ok') {
+			message(r.slice(4).join('|'), +r[1] < q ? 'warn' : 'ok');
+			ChatBox.addText(`[Mercado] ${r.slice(4).join('|')}`, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
+		} else message(r.slice(1).join('|'), 'error');
+	} catch (e) { message(e.message, 'error'); }
+	busy = false;
+	await refreshOffers();   // mesmo motivo do createOrder: o mouse está na linha de ordem
+	refreshLista(true);
 	refreshSaldo();
 }
 
@@ -574,6 +615,7 @@ function drawOrderHint() {
 	if (!hint) return;
 	const r = detailRef, m = detailMk;
 	const p = Math.max(0, Math.floor(+$('.mw-do-price').value || 0)), q = Math.max(1, Math.floor(+$('.mw-do-qty').value || 1));
+	drawVarredura(q, p);
 	if (!r?.P) { hint.textContent = ''; return; }
 	let pcts = $('.mw-do-pcts');
 	if (!pcts) {
@@ -590,45 +632,176 @@ function drawOrderHint() {
 	const frente = bids.filter(b => b[0] > p).length;
 	const partes = [`mercado ~${fmt(r.P)} z`];
 	if (m) partes.push(`aparece ${MercadoItem.aparece(m.lam)}`);
-	if (asks.length && p >= asks[0][0]) partes.push(`tem anúncio por ${fmt(asks[0][0])} z: compra na hora`);
+	const v = varredura(q, p);
+	if (v.q) partes.push(v.q >= q ? `os anúncios têm as ${fmt(q)}: ${fmt(v.total)} z (média ${fmt(Math.round(v.total / v.q))}, até ${fmt(v.topo)} z)`
+		: `os anúncios têm ${fmt(v.q)} de ${fmt(q)} até esse preço: ${fmt(v.total)} z`);
 	else if (m) partes.push(frente ? `${frente} ordem(ns) acima da sua` : 'a sua seria a maior ordem');
-	partes.push(`reserva ${fmt(p * q)} z na hora (volta se cancelar)`);
+	partes.push(`ordem reserva ${fmt(p * q)} z (volta se cancelar)`);
 	hint.textContent = partes.join(' · ');
+}
+
+/**
+ * #875: pinta na lista as ofertas que o "Comprar agora" levaria (a última pode ser parcial: "8 de 26") e mostra no botão
+ * quanto vem. Só muda classe e um rótulo dentro da linha: nada muda de tamanho nem de lugar.
+ */
+function drawVarredura(q, p) {
+	const v = p ? varredura(q, p) : { q: 0, total: 0, linhas: new Map() };
+	for (const o of offers) {
+		if (!o._row) continue;
+		const n = v.linhas.get(o.slot) || 0;
+		o._row.classList.toggle('mw-ovai', n > 0);
+		if (o._lote) o._lote.textContent = n > 0 && n < o.qty ? `${fmt(n)} de ${fmt(o.qty)}` : '';
+	}
+	const b = $('.mw-do-now');
+	if (!b) return;
+	b.disabled = !v.q;
+	b._v = v;
+	if (!b.classList.contains('confirm')) b.textContent = v.q ? `Comprar agora (${fmt(v.q)})` : 'Comprar agora';
+	b.title = v.q ? `Compra ${fmt(v.q)} un. dos anúncios mais baratos por ${fmt(v.total)} z, sem passar de ${fmt(p)} z cada. O que faltar não vira ordem.`
+		: 'Nenhum anúncio até esse preço agora.';
 }
 
 function closeDetail() {
 	detail = 0;
+	vivoPara();
 	ItemTooltip.hide();
 	$('.mw-detail').hidden = true;
 	$('.mw-listarea').hidden = false;
 }
 
+// ---------------------------------------------------------------- #876: lista de ofertas viva
+// A lista se atualiza sozinha (aviso do Mercado, a cada 15 s com o detalhe aberto, depois de comprar), mas nada muda de
+// lugar embaixo do mouse: anúncio vendido fica na linha, cinza, com "vendido"; quantidade muda no lugar; preço que mudou
+// conta como vendido e o anúncio volta como novo; anúncio novo não entra no meio, fica na faixa "N novas · Mostrar".
+// A lista inteira só se refaz por ação do jogador fora dela (abrir o item, ⟳, Mostrar, Criar ordem, Comprar agora).
+let novas = [];          // ofertas que existem mas ainda não estão na tela
+let vivoTimer = 0;
+const VIVO_MS = 15000;
+
+function parseOfertas(text) {
+	const p = String(text).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
+	return (p[2] || '').split(';').filter(Boolean).map(r => {
+		const c = r.split(':');
+		return {
+			person: +c[0], slot: c[1], qty: +c[2], price: +c[3],
+			item: asClientItem(+p[1], +c[4], +c[5], [+c[6], +c[7], +c[8], +c[9]], c[10], +c[2]),
+			closes: +c[11] || 0,
+			seller: c.slice(12).join(':')
+		};
+	}).sort((a, b) => a.price - b.price);
+}
+
+/** Lista inteira de novo (o jogador pediu, ou o mouse não está nela). */
 async function refreshOffers() {
 	if (!detail) return;
+	const id = detail;
 	try {
-		const p = (await request(`ofertas ${detail}`)).split('|');
-		if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
-		offers = (p[2] || '').split(';').filter(Boolean).map(r => {
-			const c = r.split(':');
-			return {
-				person: +c[0], slot: c[1], qty: +c[2], price: +c[3],
-				item: asClientItem(+p[1], +c[4], +c[5], [+c[6], +c[7], +c[8], +c[9]], c[10], +c[2]),
-				closes: +c[11] || 0,
-				seller: c.slice(12).join(':')
-			};
-		}).sort((a, b) => a.price - b.price);
+		const fresh = parseOfertas(await request(`ofertas ${id}`));
+		if (detail !== id) return;
+		offers = fresh;
+		novas = [];
 		drawOffers();
 	} catch (e) { message(e.message, 'error'); }
+	vivoAgenda();
+}
+
+/** Atualização sem mexer na tela: junta o que chegou com as linhas que já estão desenhadas. */
+async function refreshOffersVivo() {
+	if (!detail || busy) return;
+	const id = detail;
+	let fresh;
+	try { fresh = parseOfertas(await request(`ofertas ${id}`)); } catch (e) { return; }   // automático: sem aviso de erro
+	if (detail !== id || busy) return;
+	if (!offers.length) { offers = fresh; novas = []; drawOffers(); return; }   // lista vazia ("ninguém vendendo"): nada a empurrar
+	const porSlot = new Map(fresh.map(f => [f.slot, f]));
+	const naTela = new Set();
+	for (const o of offers) {
+		naTela.add(o.slot);
+		if (o.gone) continue;
+		const f = porSlot.get(o.slot);
+		if (!f) marcaVendido(o, 'vendido');
+		else if (f.price !== o.price) marcaVendido(o, 'preço mudou');
+		else if (f.qty !== o.qty) mudaQtd(o, f.qty);
+	}
+	// novas: o que existe e não está vivo na tela (inclui o anúncio que mudou de preço, com o preço novo)
+	novas = fresh.filter(f => !naTela.has(f.slot) || offers.some(o => o.slot === f.slot && o.gone && o.price !== f.price));
+	drawResumo(fresh);
+	drawNovas();
+	drawOrderHint();
+}
+
+function vivoAgenda() {
+	clearTimeout(vivoTimer);
+	vivoTimer = setTimeout(async () => {
+		vivoTimer = 0;
+		if (!MercadoWindow.__active || !detail || tab !== 'comprar') return;   // janela fechada ou fora do detalhe: para
+		if (!document.hidden) await refreshOffersVivo();
+		vivoAgenda();
+	}, VIVO_MS);
+}
+function vivoPara() { clearTimeout(vivoTimer); vivoTimer = 0; }
+
+function drawResumo(list) {
+	const vivas = list.filter(o => !o.gone);
+	const total = vivas.reduce((s, o) => s + o.qty, 0);
+	$('.mw-dsum').textContent = vivas.length ? `${vivas.length} oferta${vivas.length > 1 ? 's' : ''} · ${fmt(total)} un. · a partir de ${fmt(vivas[0].price)} z` : '';
+}
+
+function drawNovas() {
+	const b = $('.mw-onew');
+	if (!b) return;
+	const n = novas.length, min = n ? Math.min(...novas.map(o => o.price)) : 0;
+	b.hidden = !n;
+	b.textContent = n ? `${n} ${n > 1 ? 'ofertas novas' : 'oferta nova'}, a partir de ${fmt(min)} z · Mostrar` : '';
+	b.title = 'Refaz a lista em ordem de preço, já sem os vendidos.';
+}
+
+/** Some os botões e fica "vendido" (ou "preço mudou"); a linha guarda a altura que tinha. */
+function marcaVendido(o, motivo) {
+	o.gone = motivo;
+	const row = o._row;
+	if (!row) return;
+	row.style.height = `${row.offsetHeight}px`;
+	row.classList.add('mw-gone');
+	row.classList.remove('mw-ovai');
+	for (const b of o._btns || []) b._disarm?.();
+	o._buyBox.textContent = '';
+	o._buyBox.append(el('span', 'mw-tag sold', motivo));
+}
+
+/** Venda parcial: o número muda no lugar e pisca; botão armado desarma e a linha fica travada por um instante. */
+function mudaQtd(o, q) {
+	o.qty = q;
+	o.item.count = q;
+	o._lock = Date.now() + 600;
+	if (!o._row) return;
+	o._qtyEl.textContent = fmt(q);
+	o._row.classList.remove('mw-pisca');
+	void o._row.offsetWidth;   // reinicia a animação
+	o._row.classList.add('mw-pisca');
+	for (const b of o._btns || []) b._disarm?.();
+	if (o._qtyIn) {
+		o._qtyIn.max = String(q);
+		if (+o._qtyIn.value > q) o._qtyIn.value = String(q);
+	}
+	if (o._all) {
+		o._all._label = `Tudo (${fmt(q)})`;
+		o._all.textContent = o._all._label;
+		o._all.title = `Comprar as ${fmt(q)} unidades por ${fmt(q * o.price)} z`;
+	}
 }
 
 function drawOffers() {
 	const box = $('.mw-offers');
 	box.textContent = '';
-	const total = offers.reduce((s, o) => s + o.qty, 0);
-	$('.mw-dsum').textContent = offers.length ? `${offers.length} oferta${offers.length > 1 ? 's' : ''} · ${fmt(total)} un. · a partir de ${fmt(offers[0].price)} z` : '';
-	if (!offers.length) { box.append(el('div', 'mw-empty', 'Ninguém vendendo agora. Crie uma ordem de compra acima: os vendedores do mercado enchem com o tempo.')); return; }
+	drawResumo(offers);
+	drawNovas();
+	if (!offers.length) { box.append(el('div', 'mw-empty', 'Ninguém vendendo agora. Crie uma ordem de compra acima: os vendedores do mercado enchem com o tempo.')); drawOrderHint(); return; }
 	for (const o of offers) {
 		const row = el('div', 'mw-orow');
+		o._row = row;
+		o._btns = [];
 		const qty = el('input');
 		qty.type = 'number';
 		qty.min = '1';
@@ -637,42 +810,51 @@ function drawOffers() {
 		// confirmação no próprio botão (2 cliques), sem diálogo
 		const armedBtn = (label, getQty) => {
 			const b = el('button', 'mw-btn buy', label);
+			b._label = label;
 			let armed = 0;
+			b._disarm = () => { if (armed) clearTimeout(armed); armed = 0; b.classList.remove('confirm'); b.textContent = b._label; };
 			b.addEventListener('click', () => {
+				if (o.gone || Date.now() < (o._lock || 0)) return;   // #876: a linha acabou de mudar; o clique pode ser do que estava antes
 				const q = getQty();
 				if (!armed) {
-					armed = setTimeout(() => { armed = 0; b.classList.remove('confirm'); b.textContent = label; }, 3500);
+					armed = setTimeout(() => b._disarm(), 3500);
 					b.classList.add('confirm');
 					b.textContent = `${fmt(q * o.price)} z?`;
 					return;
 				}
-				clearTimeout(armed);
-				armed = 0;
+				b._disarm();
 				buy(o, q);
 			});
+			o._btns.push(b);
 			return b;
 		};
 		const btn = armedBtn('Comprar', () => Math.max(1, Math.min(o.qty, Math.floor(+qty.value || 1))));
 		const btnAll = armedBtn(`Tudo (${fmt(o.qty)})`, () => o.qty);
 		btnAll.title = `Comprar as ${fmt(o.qty)} unidades por ${fmt(o.qty * o.price)} z`;
 		const buyBox = el('span', 'mw-buy');
+		o._buyBox = buyBox;
 		if (o.person === 0) {
 			// seu próprio anúncio: só aparece (não dá para comprar de si mesmo)
 			buyBox.append(el('span', 'mw-tag mine', 'seu anúncio'));
 		} else {
-			if (o.qty > 1) buyBox.append(qty);
+			if (o.qty > 1) { buyBox.append(qty); o._qtyIn = qty; }
 			buyBox.append(btn);
-			if (o.qty > 1) buyBox.append(btnAll);
+			if (o.qty > 1) { buyBox.append(btnAll); o._all = btnAll; }
 		}
 		const seller = el('span', 'mw-seller', o.seller);
 		if (o.closes) seller.append(el('small', '', `fecha em ${dur(o.closes)}`));
-		row.append(iconBox(o.item.ITID), el('span', 'mw-name', itemName(o.item)), seller, el('span', '', fmt(o.qty)), el('span', 'mw-price', `${fmt(o.price)} z`), buyBox);
+		o._qtyEl = el('span', '', fmt(o.qty));
+		const qcell = el('span', 'mw-oqty');
+		o._lote = el('small', 'mw-olote');   // #875: "8 de 26" quando o Comprar agora leva parte
+		qcell.append(o._qtyEl, o._lote);
+		row.append(iconBox(o.item.ITID), el('span', 'mw-name', itemName(o.item)), seller, qcell, el('span', 'mw-price', `${fmt(o.price)} z`), buyBox);
 		// #742: ícone e nome inteiro (a coluna toda, não só as letras)
 		ItemTooltip.attach(row.children[0], () => o.item);
 		ItemTooltip.attach(row.children[1], () => o.item);
 		row.addEventListener('contextmenu', e => itemInfo(o.item, e));
 		box.append(row);
 	}
+	drawOrderHint();
 }
 
 async function buy(o, q) {
@@ -680,12 +862,14 @@ async function buy(o, q) {
 	busy = true;
 	message('Comprando...');
 	try {
-		const p = (await request(`comprarm ${o.person} ${o.slot} ${q}`)).split('|');
+		// #877: vai junto o preço que a linha mostra; o servidor recusa se o anúncio estiver mais caro
+		const p = (await request(`comprarm ${o.person} ${o.slot} ${q} ${o.price}`)).split('|');
 		message(p.slice(1).join('|'), p[0] === 'ok' ? 'ok' : 'error');
 		if (p[0] === 'ok') ChatBox.addText(`[Mercado] ${p.slice(1).join('|')}`, ChatBox.TYPE.BLUE, ChatBox.FILTER.PUBLIC_LOG);
 	} catch (e) { message(e.message, 'error'); }
 	busy = false;
-	await refreshOffers();
+	// #876: o mouse está nesta linha; atualiza sem mexer (vendido/quantidade no lugar), nunca a lista inteira
+	await refreshOffersVivo();
 	refreshLista(true);
 	refreshSaldo();
 }
@@ -2476,7 +2660,7 @@ function showTab(name) {
 	else if (name === 'vender') { refreshOrdens().then(refreshSell).then(drawOrdens).then(kafraPaginas); }
 	else if (name === 'gerenciar') refreshSaldo();
 	else if (name === 'admin') refreshAdmin();
-	else refreshLista();
+	else { refreshLista(); if (detail) refreshOffersVivo().then(vivoAgenda); }   // #876: voltou ao detalhe aberto
 	if (name === 'vender') setTimeout(applySplit, 0);
 	if (name !== 'gerenciar' && name !== 'comprar') refreshSaldo();
 }
@@ -2502,6 +2686,8 @@ MercadoWindow.serverEvent = function (text) {
 	else if (op === 'venda') {   // #777: um anúncio vendeu / uma ordem encheu (S_Avisos)
 		MercadoAvisos.venda(String(text).trim().slice(6));
 		if (this.__active && tab === 'gerenciar') refreshSaldo();
+		// #876: ordem atendida / anúncio vendido com as ofertas de um item abertas: atualiza sem mexer embaixo do mouse
+		if (this.__active && tab === 'comprar' && detail) setTimeout(refreshOffersVivo, 300);
 	}
 };
 
@@ -2614,6 +2800,28 @@ MercadoWindow.init = function () {
 	$('.mw-mrefresh').addEventListener('click', () => refreshSaldo());
 	root().querySelectorAll('.mw-sub[data-sub]').forEach(b => b.addEventListener('click', () => { sub = b.dataset.sub; if (sub !== 'ordens') fechaOrdSel(); drawMeus(); }));
 	$('.mw-do-go').addEventListener('click', createOrder);
+	// #875: Comprar agora — 2º clique confirma com o total previsto (o servidor confere de novo)
+	{
+		const b = $('.mw-do-now');
+		let armed = 0;
+		const solta = () => { if (armed) clearTimeout(armed); armed = 0; b.classList.remove('confirm'); drawOrderHint(); };
+		b.addEventListener('click', () => {
+			const v = b._v;
+			if (!v?.q || busy) return;
+			if (!armed) {
+				armed = setTimeout(solta, 3500);
+				b.classList.add('confirm');
+				b.textContent = `${fmt(v.q)} por ${fmt(v.total)} z?`;
+				return;
+			}
+			solta();
+			comprarAgora();
+		});
+		for (const s of ['.mw-do-qty', '.mw-do-price']) $(s).addEventListener('input', () => { if (armed) solta(); });
+	}
+	// #876: ⟳ e "N novas · Mostrar" refazem a lista inteira (o mouse está no cabeçalho, não nas linhas)
+	$('.mw-orefresh').addEventListener('click', () => refreshOffers());
+	$('.mw-onew').addEventListener('click', () => refreshOffers());
 	// trava mudou na mochila -> a aba Vender se refaz (travados somem)
 	ItemMarks.onChange(() => { if (this.__active && tab === 'vender') { refreshSell(); drawOrdens(); } });
 	// o jogo não pode ler as teclas digitadas na busca
@@ -2640,6 +2848,7 @@ MercadoWindow.onKeyDown = function (event) {
 MercadoWindow.onRemove = function () {
 	ItemTooltip.hide();
 	clearInterval(lojasTimer);
+	vivoPara();   // #876
 	position.x = this._host.offsetLeft;
 	position.y = this._host.offsetTop;
 	position.save?.();

@@ -375,7 +375,9 @@ OnRequest:
 	} else if (.@op$ == "ofertas") {
 		.@out$ = callsub(S_Ofertas, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "comprarm") {
-		.@out$ = callsub(S_BuyToWh, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3], atoi(.@atcmd_parameters$[4]));
+		.@out$ = callsub(S_BuyToWh, atoi(.@atcmd_parameters$[2]), .@atcmd_parameters$[3], atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));   // 5 = preço que a janela mostrou (#877)
+	} else if (.@op$ == "comprarlote") {
+		.@out$ = callsub(S_BuyLote, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]));   // #875
 	} else if (.@op$ == "armazem") {
 		.@out$ = callsub(S_WhList);
 	} else if (.@op$ == "sacar") {
@@ -956,6 +958,12 @@ S_Ordem:
 		return "err|O motor do mercado recusou a ordem; os " + callfunc("F_InsertComma", .@total) + " z reservados foram para o saldo do Mercado.";
 	}
 	callsub S_Avisos;
+	// #874: quanto a ordem levou na hora dos anúncios (o S_Avisos já baixou o registro; sem registro = levou tudo)
+	explode(.@o$, modstore_get("o." + .@n, ""), "|");
+	.@resta = atoi(.@o$[0]) == .@aid ? atoi(.@o$[3]) : 0;
+	.@veio = .@q - .@resta;
+	if (.@veio > 0 && .@resta <= 0) return "ok|Comprou na hora as " + .@q + "x " + getitemname(.@id) + " dos anúncios (até " + callfunc("F_InsertComma", .@pr) + " z cada). Estão no Armazém do Mercado; a diferença reservada voltou para o saldo.";
+	if (.@veio > 0) return "ok|Comprou na hora " + .@veio + "x " + getitemname(.@id) + " dos anúncios (Armazém do Mercado). As outras " + .@resta + " ficaram na ordem a " + callfunc("F_InsertComma", .@pr) + " z.";
 	return "ok|Ordem criada: " + .@q + "x " + getitemname(.@id) + " a " + callfunc("F_InsertComma", .@pr) + " z (reservado " + callfunc("F_InsertComma", .@total) + " z" + (.@doSaldo ? ", do saldo do Mercado" : "") + (.@total - .@doSaldo > 0 ? (.@doSaldo ? " e " : ", ") + "da mochila" : "") + ").";
 
 // cancelarordem <n> -> o zeny reservado que sobrou volta para o saldo
@@ -1306,6 +1314,8 @@ S_BuyToWh:
 	.@q = getarg(2);
 	explode(.@r$, mercado_api("ver", .@id, .@cid), ":");
 	if (atoi(.@r$[0]) < 1 || .@q < 1) return "err|Esse item já foi vendido. Atualize a lista.";
+	// #877: a janela manda o preço que mostrou; anúncio mais caro que isso não compra (a lista pode ter mudado)
+	if (getarg(3) > 0 && atoi(.@r$[1]) > getarg(3)) return "err|O preço desse anúncio mudou para " + callfunc("F_InsertComma", atoi(.@r$[1])) + " z (a lista mostrava " + callfunc("F_InsertComma", getarg(3)) + " z). Nada foi comprado; confira a lista.";
 	if (atoi(.@r$[0]) < .@q) return "err|Só tem " + .@r$[0] + ".";
 	.@total = atoi(.@r$[1]) * .@q;
 	.@aid = contaprincipal();
@@ -1324,6 +1334,61 @@ S_BuyToWh:
 	midgard_account_zeny .@aid, -.@doSaldo;
 	modstore_inc "t." + gettimestr("%Y%m%d", 9) + ".out", .@total;
 	return "ok|Comprou " + .@k + "x " + getitemname(.@id) + " por " + callfunc("F_InsertComma", .@total) + " z. Está no Armazém do Mercado.";
+
+// #875: comprarlote <item> <qtd> <preço máx> -> compra dos anúncios mais baratos até a quantidade, sem passar do preço
+// máximo; o que faltar NÃO vira ordem. Vai para o Armazém do Mercado, pagando do saldo do Mercado e depois da mochila.
+// Cada anúncio é conferido com o "ver" na hora (quantidade e preço de agora), como no comprarm.
+// -> ok|<veio>|<total>|<maior preço>|<texto>   ou   err|<texto>
+S_BuyLote:
+	.@id = getarg(0);
+	.@want = getarg(1);
+	.@max = getarg(2);
+	if (.@id < 1 || .@want < 1 || .@max < 1) return "err|Quantidade e preço precisam ser maiores que zero.";
+	if (!callsub(S_WhCabe, .@id)) return "err|Armazém do Mercado cheio (" + .whmax + " slots). Saque alguma coisa.";
+	.@type = getiteminfo(.@id, ITEMINFO_TYPE);
+	.@umpor = (.@type == 4 || .@type == 5 || .@type == 7 || .@type == 8 || .@type == 12);   // não empilha: uma vaga por compra
+	.@aid = contaprincipal();
+	explode(.@l$, mercado_api("ofertas", .@id), ";");   // as 60 mais baratas, em ordem de preço
+	.@veio = 0; .@pago = 0; .@topo = 0; .@semzeny = 0; .@cheio = 0;
+	for (.@i = 0; .@i < getarraysize(.@l$) && .@veio < .@want; .@i++) {
+		if (.@l$[.@i] == "") continue;
+		deletearray .@f$;
+		explode(.@f$, .@l$[.@i], ":");
+		if (atoi(.@f$[3]) > .@max) break;
+		.@cid = atoi(.@f$[1]);
+		deletearray .@r$;
+		explode(.@r$, mercado_api("ver", .@id, .@cid), ":");
+		.@pr = atoi(.@r$[1]);
+		if (atoi(.@r$[0]) < 1 || .@pr < 1 || .@pr > .@max) continue;
+		.@q = min(.@want - .@veio, atoi(.@r$[0]));
+		.@saldo = modstore_get("z." + .@aid, 0);
+		.@pode = (.@saldo + Zeny) / .@pr;
+		if (.@pode < 1) { .@semzeny = 1; break; }
+		if (.@q > .@pode) { .@q = .@pode; .@semzeny = 1; }
+		if (.@umpor && modstore_count("account", "w") >= .whmax) { .@cheio = 1; break; }
+		deletearray .@r$;
+		explode(.@r$, mercado_api("compra", .@id, .@cid, .@q), ":");
+		.@k = atoi(.@r$[0]);
+		if (.@k < 1) continue;
+		.@pk = atoi(.@r$[1]);
+		callsub S_WhAdd, .@id, .@k, "0:0:0:0:0:0:";
+		.@t = .@k * .@pk;
+		.@doSaldo = min(.@saldo, .@t);
+		modstore_set "z." + .@aid, .@saldo - .@doSaldo;
+		Zeny -= .@t - .@doSaldo;
+		midgard_account_zeny .@aid, -.@doSaldo;
+		.@veio += .@k; .@pago += .@t; .@topo = max(.@topo, .@pk);
+		if (.@semzeny) break;
+	}
+	if (.@pago > 0) modstore_inc "t." + gettimestr("%Y%m%d", 9) + ".out", .@pago;
+	if (.@veio < 1) {
+		if (.@semzeny) return "err|Zeny insuficiente: o anúncio mais barato custa mais do que o saldo do Mercado + mochila.";
+		if (.@cheio) return "err|Armazém do Mercado cheio (" + .whmax + " slots). Saque alguma coisa.";
+		return "err|Nenhum anúncio de " + getitemname(.@id) + " até " + callfunc("F_InsertComma", .@max) + " z agora. Nada foi comprado.";
+	}
+	.@txt$ = "Comprou " + .@veio + "x " + getitemname(.@id) + " por " + callfunc("F_InsertComma", .@pago) + " z (média " + callfunc("F_InsertComma", .@pago / .@veio) + " z, até " + callfunc("F_InsertComma", .@topo) + " z). Está no Armazém do Mercado.";
+	if (.@veio < .@want) .@txt$ += " Faltaram " + (.@want - .@veio) + (.@semzeny ? ": zeny acabou." : (.@cheio ? ": Armazém cheio." : ": não há mais anúncios até esse preço."));
+	return "ok|" + .@veio + "|" + .@pago + "|" + .@topo + "|" + .@txt$;
 
 // armazem -> ok|usados|máx|zeny|chave:item:qtd:refino:atributo:c1:c2:c3:c4:opções;...
 S_WhList:

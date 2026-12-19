@@ -474,3 +474,17 @@
 
 /* #777: no Histórico aberto pelo aviso de venda, o que chegou desde o aviso (some ao fechar a janela) */
 #MercadoWindow .mw-mrow.mw-novo { background: color-mix(in srgb, var(--ui-ok) 14%, transparent); box-shadow: inset 3px 0 0 var(--ui-ok); }
+
+/* ---- #875/#876: ofertas vivas e Comprar agora ---- */
+#MercadoWindow .mw-oqty { position: relative; display: block; }
+#MercadoWindow .mw-olote { position: absolute; right: 0; top: calc(100% - 2px); white-space: nowrap; font-size: calc(var(--ui-fs) - 3px); color: var(--ui-ac); font-weight: 600; }
+#MercadoWindow .mw-orow.mw-ovai { background: var(--ui-ac-soft); box-shadow: inset 3px 0 0 var(--ui-ac); }
+#MercadoWindow .mw-orow.mw-gone { opacity: .5; filter: grayscale(1); }
+#MercadoWindow .mw-orow.mw-gone:hover { background: transparent; border-color: transparent; }
+#MercadoWindow .mw-tag.sold { color: var(--ui-tx-3); border: 1px solid var(--ui-line); }
+#MercadoWindow .mw-orow.mw-pisca { animation: mw-pisca 0.9s ease-out; }
+@keyframes mw-pisca { from { background: color-mix(in srgb, var(--ui-warn) 30%, transparent); } }
+#MercadoWindow .mw-onew { color: var(--ui-info); border-color: var(--ui-ac-line); white-space: nowrap; }
+#MercadoWindow .mw-orefresh { padding: 0 9px; }
+#MercadoWindow .mw-dorder .mw-do-now { white-space: nowrap; }
+#MercadoWindow .mw-dorder .mw-do-now:disabled { opacity: .5; cursor: default; }
