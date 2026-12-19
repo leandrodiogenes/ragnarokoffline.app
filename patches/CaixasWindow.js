@@ -4,6 +4,11 @@
  *
  * Chances e regras das caixas (Arsenal, Relicário, Costume, Shadow e Caixas ARPG T1-T6) e a lista de itens de cada uma
  * (sub-janela "Itens das caixas": peso, ativo, incluir, tirar, mover, restaurar). Só GM 99 muda; os outros veem.
+ * Grupo "Fora das caixas" na mesma sub-janela (#913): costumes, equipamentos e shadows do item_db (ItemMeta.ids) que não
+ * estão em nenhuma das 11 listas, com busca, filtro, ordem, páginas de 200 e "Adicionar" para a caixa de destino.
+ * "Ocultar" esconde um item dessas listas e "Ocultos" devolve (localStorage `CaixasWindow.ocultos`).
+ * Clique no ícone do item (Fora das caixas e listas das caixas) abre o item vestido num personagem (componente ItemVisual):
+ * ação, direção, classe e sexo escolhidos ali. Filtro "Sprite" nas duas listas (ItemVisual.spriteState).
  * Tudo grava no banco do servidor e vale na hora (midgard_config módulo `caixas` e tabela `midgard_caixas_item`).
  * Prévia aprovada: ro-source/docs/caixas/preview.html.
  *
@@ -26,6 +31,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 
 const CMD = 'caixasui';
 const SIZE = { w: 1400, h: 800 };
@@ -87,6 +93,7 @@ tr.gone .name{text-decoration:line-through}
 .cx-msg{color:var(--ui-tx-3)}
 .cx-msg.bad{color:var(--ui-bad)}
 .cx-msg.ok{color:var(--ui-ok)}
+.cx-msg.warn{color:var(--ui-warn)}
 .rz{position:absolute;z-index:5;touch-action:none}
 .rz.e{top:30px;right:-3px;bottom:8px;width:7px;cursor:ew-resize}
 .rz.s{left:8px;right:8px;bottom:-3px;height:7px;cursor:ns-resize}
@@ -96,8 +103,20 @@ tr.gone .name{text-decoration:line-through}
 .cx-items .ix-body{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr);gap:var(--ui-gap);padding:var(--ui-pad)}
 .cx-items .ix-main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .cx-items .il{flex:1}
-.bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 12px;background:var(--ui-ac-soft);border-top:1px solid var(--ui-line)}
-.bulk[hidden]{display:none}
+.bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:40px;padding:4px 12px;background:var(--ui-panel);border-top:1px solid var(--ui-line)}
+.bulk.on{background:var(--ui-ac-soft)}
+.bulk .bk-n{flex:none;min-width:170px;font-variant-numeric:tabular-nums;color:var(--ui-tx-3)}
+.bulk.on .bk-n{color:var(--ui-tx);font-weight:600}
+.fx-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 0 10px}
+.fx-tools>.ui-search{flex:1;min-width:200px}
+.fx-tools .lbl{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
+.fx-tools select[data-fpos]{width:230px}.fx-tools select[data-fspr]{width:230px}.fx-tools select[data-fsort]{width:200px}
+.c-id{width:80px}.c-add{width:200px}
+.tools select[data-bspr]{width:230px}
+.ix-list .islot{cursor:pointer}
+td.c-add{overflow:visible}
+.fx-more{display:flex;justify-content:center;padding:10px}
+.cx-items .ix-list tbody tr[data-id]{user-select:none}
 .ui-dialog{z-index:120}
 .ui-dialog[hidden]{display:none}
 .ui-dialog>.box{width:min(460px,92%)}
@@ -158,7 +177,7 @@ let DEF = {}, LO = {}, HI = {};
 const RATE = k => /_rate$|^t\d_[rs]$/.test(k);  // chaves de chance (0,001% no servidor, % na tela)
 
 // ------------------------------------------------------------------ estado
-const win = new GUIComponent('CaixasWindow', CSS);
+const win = new GUIComponent('CaixasWindow', CSS + ItemVisual.css);
 win.render = () => HTML;
 win.needFocus = true;
 
@@ -472,7 +491,7 @@ function drawSim(box, keep = []) {
 }
 
 // ------------------------------------------------------------------ sub-janela: itens das caixas
-let bx = 't6', bq = '', bsel = new Set();
+let bx = 't6', bq = '', bspr = '', bsel = new Set();
 const rowCache = new Map();   // `${caixa}:${id}` -> <tr>
 let ixTimer = 0, boxSeq = 0;
 
@@ -489,7 +508,8 @@ function drawBoxSide() {
 		const head = b.g !== g ? `<div class="sep" style="margin:6px 0 0 8px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);text-transform:uppercase;letter-spacing:.05em">${(g = b.g) === 'ARPG' ? 'Caixas ARPG' : 'Caixas novas'}</div>` : '';
 		const st = stats[b.k] || [0, 0];
 		return `${head}<button class="${b.k === bx ? 'on' : ''}" data-bx="${b.k}">${b.t}<span class="n" title="ativos / na lista">${st[1]}${st[1] !== st[0] ? '/' + st[0] : ''}</span></button>`;
-	}).join('');
+	}).join('') + `<div class="sep" style="margin:6px 0 0 8px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);text-transform:uppercase;letter-spacing:.05em">Fora das caixas</div>`
+		+ FORA.map(f => `<button class="${f.k === bx ? 'on' : ''}" data-bx="${f.k}" title="${f.tip}">${f.t}<span class="n">${f.cat === 'hidden' ? fmt(hidden().size) : foraIds ? fmt(foraCount(f.cat)) : '…'}</span></button>`).join('');
 }
 
 function ruleWeight(box, id) {
@@ -506,15 +526,17 @@ function saiARPG(box, id, cosSet) {
 }
 
 async function drawBox() {
+	ItemVisual.spriteIndex().then(ok => { if (ok && !isFora(bx) && $('[data-bspr]')) refreshBox(); });
 	const main = $('.ix-main');
 	const def = BOX[bx];
 	main.innerHTML = `<div class="tools" style="padding:0 0 10px">${search('data-bq', 'Buscar nome ou ID', bq)}
+		${sprSelect('data-bspr', bspr)}
 		<button class="ui-btn sm" data-add-box${gm ? '' : ' disabled'}>+ Adicionar item</button>
 		<button class="ui-btn sm ghost" data-box-reset${gm ? '' : ' disabled'}>Restaurar padrão desta caixa</button></div>
 	<div class="ui-note" style="margin-bottom:8px">${def.rule ? 'Peso pela regra de nível (aba ' + def.t + ') ou próprio do item. A chance real depende da classe e do nível de quem abre: veja o simulador.'
 		: /^t\d$/.test(bx) ? 'Hoje todo item tem peso 1.000 (mesma chance). Peso maior = sai mais.' : 'Peso dentro do grupo. Peso maior = sai mais.'}
 		Mudanças aqui gravam na hora.</div>
-	<div class="bulk" hidden></div>
+	<div class="bulk">${boxBulkHtml(def)}</div>
 	<div class="il ix-list"><div class="ui-empty" style="padding:30px;text-align:center"><span class="ui-spinner"></span></div></div>
 	<div class="sumbar ix-sum"></div>`;
 	globalThis.__uiTheme?.searchAll?.(main);
@@ -566,7 +588,7 @@ function refreshBox(cosSet) {
 	for (const r of rows) {
 		const tr = rowCache.get(`${bx}:${r[0]}`);
 		if (!tr) continue;
-		const c = tr._c, vis = !q || c.find.includes(q);
+		const c = tr._c, vis = (!q || c.find.includes(q)) && sprMatch(r[0], bspr);
 		const disp = vis ? '' : 'none';
 		if (tr.style.display !== disp) tr.style.display = disp;
 		if (vis) shown++;
@@ -584,15 +606,30 @@ function refreshBox(cosSet) {
 		}
 		setText(c.ch, out ? out : !r[2] ? '—' : total ? pct(w(r) / total * 100) + (rule ? ' entre todos' : '') : '—');
 	}
+	sprCounts($('[data-bspr]'), rows.map(r => r[0]));
 	const on = rows.filter(r => r[2]).length;
 	$('.ix-sum').innerHTML = `<span><b>${on}</b> ativos de ${rows.length}${shown !== rows.length ? ` · mostrando ${shown}` : ''}</span><span>peso total ${fmt(total)}</span><span class="grow"></span><span class="ui-muted">Itens já obtidos não mudam. Vale para as próximas caixas abertas.</span>`;
-	const bulk = $('.bulk');
-	bulk.hidden = !bsel.size;
-	if (bsel.size) bulk.innerHTML = `<b>${bsel.size} selecionado(s)</b><span>Peso</span><input class="ui-input bk-w" style="width:80px" placeholder="${rule ? 'regra' : '1000'}">
-		<button class="ui-btn sm" data-bulk="w">Aplicar peso</button>${rule ? '<button class="ui-btn sm ghost" data-bulk="rule">Voltar à regra</button>' : ''}
+	bulkState($('.bulk'), bsel.size);
+}
+
+/** Faixa de ações da seleção: SEMPRE no lugar (CLAUDE.md, "Nada que aparece empurra a tela"). Sem seleção, os controles
+ *  ficam desligados e a faixa neutra; só a contagem, a cor e o "desligado" mudam, nunca o tamanho. */
+function boxBulkHtml(def) {
+	return `<span class="bk-n">Nenhum selecionado</span><span>Peso</span><input class="ui-input bk-w" style="width:80px" placeholder="${def.rule ? 'regra' : '1000'}">
+		<button class="ui-btn sm" data-bulk="w">Aplicar peso</button>${def.rule ? '<button class="ui-btn sm ghost" data-bulk="rule">Voltar à regra</button>' : ''}
 		<button class="ui-btn sm" data-bulk="off">Desativar</button><button class="ui-btn sm" data-bulk="on">Ativar</button>
-		<span class="ui-select"><select class="bk-mv"><option value="">Mover para…</option>${BOXDEF.filter(b => b.k !== bx).map(b => `<option value="${b.k}">${b.t}</option>`).join('')}</select></span>
+		<span class="ui-select"><select class="bk-mv"><option value="">Mover para…</option>${BOXDEF.filter(b => b.k !== def.k).map(b => `<option value="${b.k}">${b.t}</option>`).join('')}</select></span>
 		<button class="ui-btn sm danger" data-bulk="del">Tirar da caixa</button><span style="flex:1"></span><button class="ui-btn sm ghost" data-bulk="none">Limpar seleção</button>`;
+}
+function bulkState(bar, n, keepOn = []) {
+	if (!bar) return;
+	bar.classList.toggle('on', n > 0);
+	const t = n ? `${fmt(n)} selecionado(s)` : 'Nenhum selecionado';
+	setText(bar.querySelector('.bk-n'), t);
+	for (const el of bar.querySelectorAll('button, input, select')) {
+		const off = !n || (!gm && !keepOn.some(sel => el.matches(sel)));
+		if (el.disabled !== off) el.disabled = off;
+	}
 }
 
 /** Tamanho do lote: pela ponte por pacote (#776) cabe muito mais num pedido; pelo chat (254 bytes), o de sempre. */
@@ -615,6 +652,7 @@ async function edit(verb, ids, ...args) {
 			for (const key of [...rowCache.keys()]) if (key.startsWith(`${k}:`)) rowCache.delete(key);
 			await pool(k, true);
 		}
+		if (verb !== 'w' && verb !== 'on') foraIds = null;   // tirar/mover/incluir muda o "Fora das caixas": recalcula ao abrir
 		stats = await call('stats');
 		msg(`Gravado (${n} ${n === 1 ? 'item' : 'itens'}).`, 'ok');
 	} catch (e) {
@@ -625,6 +663,299 @@ async function edit(verb, ids, ...args) {
 	drawBoxSide();
 	tabs();
 }
+
+// ------------------------------------------------------------------ fora das caixas (#913)
+const FORA = [
+	{ k: 'f_cos', cat: 'costume', t: 'Costumes', dest: 'cos_raro', tip: 'Visuais (costume) do jogo que não estão em nenhuma caixa' },
+	{ k: 'f_eq', cat: 'equip', t: 'Equipamentos', dest: 'auto', tip: 'Armas e armaduras (sem costume e sem shadow) que não estão em nenhuma caixa' },
+	{ k: 'f_sha', cat: 'shadow', t: 'Shadow gear', dest: 'shadow', tip: 'Shadow gear que não está em nenhuma caixa' },
+	{ k: 'f_oc', cat: 'hidden', t: 'Ocultos', tip: 'Itens que você escondeu das listas "Fora das caixas"' },
+];
+const CAT_T = { costume: 'Costumes', equip: 'Equipamentos', shadow: 'Shadow gear' };
+const FPAGE = 200;
+const isFora = k => k.startsWith('f_');
+let foraIds = null;   // { costume: [ids], equip: [...], shadow: [...] } — o que não está em nenhuma caixa (com os ocultos)
+let foraOut = new Set();   // os mesmos ids, para saber se um oculto já entrou numa caixa
+let foraCat = null;   // id -> categoria (montado uma vez do ItemMeta)
+const F = { cat: 'costume', q: '', pos: '', spr: '', sort: 'nome', show: FPAGE, sel: new Set(), list: [], dest: Object.fromEntries(FORA.filter(f => f.dest).map(f => [f.cat, f.dest])), seq: 0 };
+const fRows = new Map();   // `${f|h}:${id}` -> <tr> (montada uma vez; ícone e tooltip são o caro)
+const fFind = new Map();   // id -> "id nome" em minúsculas
+const fType = new Map();   // id -> tipo legível
+
+// Ocultos (#913): escolha de quem cuida das caixas, no localStorage (entra nas cópias do launcher; cada client tem o seu).
+const HKEY = 'CaixasWindow.ocultos';
+let HID = null;
+function hidden() {
+	if (!HID) { try { HID = new Set((JSON.parse(localStorage.getItem(HKEY) || '[]') || []).map(Number).filter(n => n > 0)); } catch { HID = new Set(); } }
+	return HID;
+}
+function saveHidden() {
+	try { if (HID.size) localStorage.setItem(HKEY, JSON.stringify([...HID])); else localStorage.removeItem(HKEY); } catch { /* cheio */ }
+}
+const isHid = () => F.cat === 'hidden';
+const foraCount = cat => { const h = hidden(); return foraIds[cat].reduce((n, id) => n + !h.has(id), 0); };
+
+/** Categoria de um item do item_db para o "Fora das caixas": costume, equip, shadow ou ''. */
+function catOf(id) {
+	const m = ItemMeta.get(id);
+	if (!m?.equip) return '';
+	const loc = m.loc || [];
+	if (m.type === 'Shadowgear' || loc.some(n => n.startsWith('Shadow'))) return 'shadow';
+	if (m.type !== 'Armor' && m.type !== 'Weapon') return '';   // munição e acessório de mascote ficam de fora
+	return loc.some(n => n.startsWith('Costume')) ? 'costume' : 'equip';
+}
+const typeOf = id => {
+	let t = fType.get(id);
+	if (t === undefined) { t = tipo(id).replace(/^(Armadura|Arma|Equipamento sombrio) · /, '') || '—'; fType.set(id, t); }
+	return t;
+};
+
+/** Lê as 11 caixas (cache do pool) e monta o que ficou de fora. */
+async function loadFora() {
+	if (!foraCat) {
+		foraCat = new Map();
+		for (const id of ItemMeta.ids()) { const c = catOf(id); if (c) foraCat.set(id, c); }
+	}
+	const inBox = new Set();
+	for (const b of BOXDEF) for (const r of await pool(b.k)) inBox.add(r[0]);
+	const out = { costume: [], equip: [], shadow: [] };
+	for (const [id, c] of foraCat) if (!inBox.has(id)) out[c].push(id);
+	foraIds = out;
+	foraOut = new Set([...out.costume, ...out.equip, ...out.shadow]);
+	drawBoxSide();
+}
+
+/** Ids da lista aberta, antes de busca e filtro. */
+const srcIds = () => isHid() ? [...hidden()] : foraIds[F.cat].filter(id => !hidden().has(id));
+
+function foraRow(id) {
+	const h = isHid(), key = `${h ? 'h' : 'f'}:${id}`;
+	let tr = fRows.get(key);
+	if (!tr) {
+		tr = document.createElement('tr');
+		tr.dataset.id = id;
+		const act = h
+			? `<button class="ui-btn sm" data-funhide="${id}" title="Volta para a lista ${esc(CAT_T[foraCat.get(id)] || '')}">Mostrar de novo</button>`
+			: `<button class="ui-btn sm" data-fadd="${id}"${gm ? '' : ' disabled'}>Adicionar</button><button class="ui-btn sm ghost" data-fhide="${id}" title="Esconder desta lista (fica em Ocultos)">Ocultar</button>`;
+		tr.innerHTML = `<td class="c-ck"><label class="ui-check"><input type="checkbox" data-fsel><i></i></label></td><td class="nm"></td>
+			<td class="c-id tp">${id}</td><td class="c-tp tp"></td><td class="r c-lv">${lvl(id) || '—'}</td>
+			<td class="r c-add"><span class="w" style="justify-content:flex-end">${h ? '<span class="ui-tag fx-in" hidden>já numa caixa</span>' : ''}${act}</span></td>`;
+		tr.children[1].append(itemCell(id));
+		const t = h ? `${CAT_T[foraCat.get(id)] || 'Outro'} · ${typeOf(id)}` : typeOf(id);
+		tr.children[3].textContent = t;
+		tr.children[3].title = t;
+		tr._ck = tr.querySelector('[data-fsel]');
+		tr._in = tr.querySelector('.fx-in');
+		fRows.set(key, tr);
+	}
+	tr._ck.checked = F.sel.has(id);
+	if (tr._in) tr._in.hidden = foraOut.has(id);
+	return tr;
+}
+
+/** Filtro de sprite: '' todos, 'yes' com sprite, 'no' chapéu/capa sem desenho, 'none' sem lugar no personagem. */
+const SPR_T = { '': 'Sprite: todos', yes: 'Com sprite', fx: 'Só efeito (aura, pé...)', no: 'Sem sprite', none: 'Sem visual (armadura, calçado...)' };
+/** O item passa no filtro de sprite `want` ('' = todos)? Enquanto a lista do servidor não chega, passa. */
+const sprMatch = (id, want) => { if (!want) return true; const st = ItemVisual.spriteState(id); return st === 'unknown' || st === want; };
+const sprOk = id => sprMatch(id, F.spr);
+/** Texto das opções do filtro de sprite com a contagem de `ids` (só o texto muda; o select tem largura fixa). */
+function sprCounts(sel, ids) {
+	if (!sel) return;
+	const c = { yes: 0, fx: 0, no: 0, none: 0, unknown: 0 };
+	for (const id of ids) c[ItemVisual.spriteState(id)]++;
+	for (const o of sel.options) {
+		const t = `${SPR_T[o.value]}${c.unknown && (o.value === 'yes' || o.value === 'no' || o.value === 'fx') ? ' (…)' : ` (${fmt(o.value ? c[o.value] : ids.length)})`}`;
+		if (o.textContent !== t) o.textContent = t;
+	}
+}
+const sprSelect = (attr, val) => `<span class="ui-select"><select ${attr} title="Filtrar por desenho no client (lista do servidor de arquivos)">${Object.entries(SPR_T).map(([v, t]) => `<option value="${v}"${v === val ? ' selected' : ''}>${t}</option>`).join('')}</select></span>`;
+
+/** Clique no ícone do item: abre o visual vestido (ItemVisual). Sem lugar no personagem, só avisa. */
+function slotVisual(id) {
+	if (!id) return;
+	if (ItemVisual.spriteState(id) === 'none') return msg('Este item não aparece no personagem (armadura, calçado, acessório ou shadow).', 'warn');
+	viewSprite(id);
+}
+
+/** Caixa de destino de um item (o "Automático" manda arma para o Arsenal e o resto para o Relicário). */
+const destOf = id => F.dest[F.cat] !== 'auto' ? F.dest[F.cat] : ItemMeta.get(id)?.type === 'Weapon' ? 'arsenal' : 'relicario';
+const destName = () => F.dest[F.cat] === 'auto' ? 'Arsenal (armas) / Relicário (o resto)' : BOX[F.dest[F.cat]]?.t || '';
+
+async function drawFora() {
+	const f = FORA.find(x => x.k === bx);
+	F.cat = f.cat; F.q = ''; F.pos = ''; F.show = FPAGE; F.sel.clear();
+	const h = isHid();
+	const main = $('.ix-main');
+	main.innerHTML = `<div class="fx-tools">${search('data-fq', 'Buscar nome ou ID', '')}
+		<span class="ui-select"><select data-fpos title="${h ? 'Filtrar pelo grupo' : 'Filtrar pelo tipo'}"></select></span>
+		${sprSelect('data-fspr', F.spr)}
+		<span class="ui-select"><select data-fsort title="Ordem"><option value="nome">Nome</option><option value="novo">ID (mais novos primeiro)</option><option value="nivel">Nível (maior primeiro)</option></select></span>
+		${h ? '' : `<span class="lbl">Destino</span><span class="ui-select"><select data-fdest${gm ? '' : ' disabled'}>${f.cat === 'equip' ? '<option value="auto">Automático: armas no Arsenal, o resto no Relicário</option>' : ''}${BOXDEF.map(b => `<option value="${b.k}">${b.t}</option>`).join('')}</select></span>`}</div>
+	<div class="ui-note" style="margin-bottom:8px">${h
+		? 'Itens escondidos das listas "Fora das caixas". <b>Mostrar de novo</b> devolve o item à lista dele. A escolha fica neste client (cópias do launcher incluídas).'
+		: `${esc(f.tip)} (nenhuma das ${BOXDEF.length} listas, contando o que você mudou aqui). Só itens do item_db do servidor.
+		${gm ? '“Adicionar” põe o item na caixa de <b>Destino</b> e grava na hora; ' : 'Só GM adiciona itens às caixas; '}“Ocultar” esconde o item desta lista (recupere em <b>Ocultos</b>).`}</div>
+	<div class="bulk fx-bulk"><span class="bk-n">Nenhum selecionado</span>${h
+		? '<button class="ui-btn sm pri" data-fbulk="unhide">Mostrar de novo</button>'
+		: '<button class="ui-btn sm pri" data-fbulk="add" title="Põe os marcados na caixa escolhida em Destino">Adicionar no destino</button><button class="ui-btn sm" data-fbulk="hide">Ocultar</button>'}
+		<button class="ui-btn sm ghost" data-fbulk="all">Marcar todos do filtro</button><span style="flex:1"></span><button class="ui-btn sm ghost" data-fbulk="none">Limpar seleção</button></div>
+	<div class="il ix-list"><div class="ui-empty" style="padding:30px;text-align:center"><span class="ui-spinner"></span></div></div>
+	<div class="sumbar ix-sum"></div>`;
+	globalThis.__uiTheme?.searchAll?.(main);
+	main.querySelector('[data-fsort]').value = F.sort;
+	main.querySelector('[data-fspr]').value = F.spr;
+	if (!h) main.querySelector('[data-fdest]').value = F.dest[F.cat];
+	const seq = ++F.seq, key = bx;
+	try { if (!foraIds) await loadFora(); } catch (e) { if (seq === F.seq) $('.ix-list').innerHTML = `<div class="ui-empty">${esc(e.message)}</div>`; return; }
+	if (seq !== F.seq || key !== bx) return;
+	drawForaPos();
+	drawForaList();
+	// lista de sprites do servidor de arquivos (uma vez): chegou, atualiza contagens, botões e filtro mantendo a rolagem
+	ItemVisual.spriteIndex().then(ok => {
+		const s = $('[data-fspr]');
+		if (s && !ok) { s.disabled = true; s.title = 'O servidor de arquivos não respondeu à busca de sprites'; }
+		if (ok && isFora(bx) && seq === F.seq) { drawForaPos(); drawForaList(true); }
+	});
+}
+
+/** Opções do filtro (tipo; nos Ocultos, o grupo), com a contagem de cada um. */
+function drawForaPos() {
+	const sel = $('[data-fpos]');
+	if (!sel) return;
+	const ids = srcIds(), n = new Map();
+	for (const id of ids) {
+		const t = isHid() ? foraCat.get(id) || '' : typeOf(id);
+		n.set(t, (n.get(t) || 0) + 1);
+	}
+	if (F.pos && !n.has(F.pos)) F.pos = '';
+	const label = t => isHid() ? CAT_T[t] || 'Outros' : t;
+	sel.innerHTML = `<option value="">${isHid() ? 'Todos os grupos' : 'Todos os tipos'} (${fmt(ids.length)})</option>`
+		+ [...n].sort((a, b) => b[1] - a[1] || coll.compare(a[0], b[0])).map(([t, c]) => `<option value="${esc(t)}">${esc(label(t))} (${fmt(c)})</option>`).join('');
+	sel.value = F.pos;
+	sprCounts($('[data-fspr]'), ids);
+}
+
+/** Redesenha a lista. `keep` = mesma lista com algo a mais ou a menos (Adicionar, Ocultar, Mostrar mais, seleção): mantém a
+ *  rolagem; busca, filtro e ordem voltam ao topo. */
+function drawForaList(keep = false) {
+	if (!foraIds || !isFora(bx) || !$('.fx-tools')) return;
+	const q = F.q.trim().toLowerCase(), pos = F.pos, h = isHid();
+	const ids = srcIds();
+	let list = [];
+	for (const id of ids) {
+		if (pos && (h ? foraCat.get(id) || '' : typeOf(id)) !== pos) continue;
+		if (F.spr && !sprOk(id)) continue;
+		if (q) {
+			let s = fFind.get(id);
+			if (s === undefined) { s = `${id} ${name(id).toLowerCase()}`; fFind.set(id, s); }
+			if (!s.includes(q)) continue;
+		}
+		list.push(id);
+	}
+	if (F.sort === 'novo') list.sort((a, b) => b - a);
+	else if (F.sort === 'nivel') list.sort((a, b) => lvl(b) - lvl(a) || coll.compare(name(a), name(b)));
+	else list.sort((a, b) => coll.compare(name(a), name(b)) || a - b);
+	F.list = list;
+	if (F.sel.size) { const all = new Set(ids); for (const id of [...F.sel]) if (!all.has(id)) F.sel.delete(id); }
+	const table = document.createElement('table');
+	table.className = 'ui-table';
+	const page = list.slice(0, F.show);
+	table.innerHTML = `<thead><tr><th class="c-ck"><label class="ui-check"><input type="checkbox" class="fx-all" title="Marcar os mostrados"${page.length && page.every(id => F.sel.has(id)) ? ' checked' : ''}><i></i></label></th><th>Item</th><th class="c-id">ID</th><th class="c-tp">${h ? 'Grupo · tipo' : 'Tipo'}</th><th class="r c-lv">Nível</th><th class="r c-add"></th></tr></thead>`;
+	const tb = document.createElement('tbody');
+	for (const id of page) tb.append(foraRow(id));
+	table.append(tb);
+	const box = $('.ix-list');
+	const y = keep ? box.scrollTop : 0;   // replaceChildren esvazia a lista e a rolagem vai a zero
+	const empty = ids.length ? 'Nada encontrado com esse filtro.' : h ? 'Nenhum item oculto. Use “Ocultar” nas listas Fora das caixas.' : 'Nenhum item fora das caixas.';
+	const parts = [list.length ? table : Object.assign(document.createElement('div'), { className: 'ui-empty', style: 'padding:30px;text-align:center', textContent: empty })];
+	if (list.length > F.show) {
+		const more = document.createElement('div');
+		more.className = 'fx-more';
+		more.innerHTML = `<button class="ui-btn sm" data-fmore>Mostrar mais ${fmt(Math.min(FPAGE, list.length - F.show))} (faltam ${fmt(list.length - F.show)})</button>`;
+		parts.push(more);
+	}
+	box.replaceChildren(...parts);
+	box.scrollTop = y;
+	const nh = h ? 0 : foraIds[F.cat].length - ids.length;
+	$('.ix-sum').innerHTML = `<span><b>${fmt(ids.length)}</b> ${h ? 'ocultos' : 'fora das caixas'}${list.length !== ids.length ? ` · ${fmt(list.length)} com o filtro` : ''} · mostrando ${fmt(page.length)}${nh ? ` · ${fmt(nh)} ocultos` : ''}</span><span class="grow"></span>${h ? '' : `<span class="ui-muted fx-dest">Destino: ${esc(destName())}</span>`}`;
+	foraBulk();
+}
+
+function foraBulk() {
+	const bar = $('.fx-bulk');
+	if (!bar) return;
+	// ocultar, mostrar de novo e marcar não precisam de GM; só "Adicionar no destino" grava nas caixas
+	bulkState(bar, F.sel.size, ['[data-fbulk="hide"]', '[data-fbulk="unhide"]', '[data-fbulk="all"]', '[data-fbulk="none"]']);
+	const all = bar.querySelector('[data-fbulk="all"]');
+	all.title = `Marca os ${fmt(F.list.length)} itens da lista com a busca e o filtro de agora`;
+	if (F.sel.size && F.list.length <= F.sel.size) all.disabled = true;
+	const s = $('.fx-dest');
+	if (s) s.textContent = `Destino: ${destName()}`;
+}
+
+/** Clique em qualquer parte da linha (menos botões, campos e chaves) marca/desmarca a seleção dela; o 'change' da caixa faz o resto. */
+function rowToggle(t) {
+	const tr = t.closest('.ix-list tbody tr[data-id]');
+	if (!tr || t.closest('button, input, select, label, a, .ui-num, .ui-switch, .islot')) return false;
+	const ck = tr.querySelector('[data-fsel], [data-sel]');
+	if (!ck || ck.disabled) return false;
+	ck.checked = !ck.checked;
+	ck.dispatchEvent(new Event('change', { bubbles: true }));
+	return true;
+}
+
+/** Esconde (ou devolve) itens das listas Fora das caixas; a lista aberta fica onde estava. */
+function foraHide(ids, on) {
+	if (!ids.length) return;
+	const h = hidden();
+	for (const id of ids) { if (on) h.add(id); else h.delete(id); F.sel.delete(id); }
+	saveHidden();
+	const n = ids.length;
+	msg(on ? `${n === 1 ? '1 item oculto' : `${fmt(n)} itens ocultos`}. Recupere em Fora das caixas → Ocultos.`
+		: `${n === 1 ? '1 item voltou' : `${fmt(n)} itens voltaram`} para a lista.`, 'ok');
+	drawBoxSide();
+	drawForaPos();
+	drawForaList(true);
+}
+
+/** Põe os itens na caixa de destino (pedido `add` em lotes) e tira da lista de fora. */
+async function foraAdd(ids) {
+	if (!gm || !ids.length || busy || isHid()) return;
+	const by = new Map();
+	for (const id of ids) { const d = destOf(id); if (!by.has(d)) by.set(d, []); by.get(d).push(id); }
+	busy = true;
+	msg('Gravando…');
+	let n = 0;
+	const added = new Set();
+	try {
+		const step = lote(20, 1000);
+		for (const [box, list] of by) {
+			for (let i = 0; i < list.length; i += step) n += (await call(`add ${box} ${list.slice(i, i + step).join(',')}`)).n;
+			for (const key of [...rowCache.keys()]) if (key.startsWith(`${box}:`)) rowCache.delete(key);
+			const has = new Set((await pool(box, true)).map(r => r[0]));
+			for (const id of list) if (has.has(id)) added.add(id);
+		}
+		stats = await call('stats');
+		const where = [...by.keys()].map(k => BOX[k].t).join(' e ');
+		msg(n ? `${n === 1 ? '1 item adicionado' : `${fmt(n)} itens adicionados`} em ${where}.` : 'Nada adicionado: o servidor não aceitou esses itens.', n ? 'ok' : 'warn');
+	} catch (e) {
+		msg(e.message || String(e), 'bad');
+	}
+	busy = false;
+	if (added.size) {
+		for (const c of Object.keys(foraIds)) foraIds[c] = foraIds[c].filter(id => !added.has(id));
+		for (const id of added) foraOut.delete(id);
+	}
+	for (const id of added) F.sel.delete(id);
+	drawBoxSide();
+	tabs();
+	if (isFora(bx)) { drawForaPos(); drawForaList(true); }
+}
+
+// ------------------------------------------------------------------ visual do item (ItemVisual, cobre a sub-janela)
+const visual = ItemVisual.attach(() => $('.cx-items'), { fail: text => msg(text, 'bad') });
+const viewSprite = id => visual.open(id);
+const closeViewer = () => visual.close();
 
 // ------------------------------------------------------------------ Adicionar item
 let pickTimer = 0;
@@ -749,7 +1080,7 @@ win.open = function () {
 	load();
 };
 win.close = function () {
-	const done = () => { $('.cx-items').hidden = true; this.remove(); };
+	const done = () => { closeViewer(); $('.cx-items').hidden = true; this.remove(); };
 	if (Object.keys(cur).some(changed)) dlg('Sair sem salvar?', 'Há mudanças que não foram salvas.', [['Voltar', 'ghost'], ['Descartar', 'danger', () => { cur = { ...saved }; done(); }]]);
 	else done();
 };
@@ -779,7 +1110,7 @@ win.init = function () {
 			[['Cancelar', 'ghost'], ['Restaurar', 'pri', () => { for (const k of tabKeys(t)) if (k in DEF) cur[k] = DEF[k]; draw(); }]]);
 	});
 	$('.cx-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; $('.cx-main').scrollTop = 0; draw(); } });
-	$('.ix-close').addEventListener('click', () => { $('.cx-items').hidden = true; draw(); });
+	$('.ix-close').addEventListener('click', () => { closeViewer(); $('.cx-items').hidden = true; draw(); });
 	$('.pk-close').addEventListener('click', () => { $('.pick').hidden = true; });
 
 	root.addEventListener('click', e => {
@@ -792,7 +1123,22 @@ win.init = function () {
 			return setKey(k, Math.max(0, cur[k] + Number(nb.dataset.d) * step));
 		}
 		if (t.closest('.cx-items')) {
-			const b = t.closest('[data-bx]'); if (b) { bx = b.dataset.bx; bq = ''; bsel.clear(); drawBoxSide(); drawBox(); return; }
+			const b = t.closest('[data-bx]'); if (b) { bx = b.dataset.bx; bq = ''; bsel.clear(); drawBoxSide(); if (isFora(bx)) drawFora(); else drawBox(); return; }
+			const sl = t.closest('.ix-list .islot'); if (sl) return slotVisual(Number(sl.closest('tr[data-id]')?.dataset.id));
+			if (isFora(bx)) {
+				const fa = t.closest('[data-fadd]'); if (fa) return foraAdd([Number(fa.dataset.fadd)]);
+				const fh = t.closest('[data-fhide]'); if (fh) return foraHide([Number(fh.dataset.fhide)], true);
+				const fu = t.closest('[data-funhide]'); if (fu) return foraHide([Number(fu.dataset.funhide)], false);
+				if (t.closest('[data-fmore]')) { F.show += FPAGE; return drawForaList(true); }
+				const fb = t.closest('[data-fbulk]'); if (fb) {
+					if (fb.dataset.fbulk === 'add') return foraAdd([...F.sel]);
+					if (fb.dataset.fbulk === 'hide' || fb.dataset.fbulk === 'unhide') return foraHide([...F.sel], fb.dataset.fbulk === 'hide');
+					if (fb.dataset.fbulk === 'all') { for (const id of F.list) F.sel.add(id); return drawForaList(true); }
+					F.sel.clear(); return drawForaList(true);
+				}
+				rowToggle(t);
+				return;
+			}
 			const tr = t.closest('tr[data-id]'), id = tr ? Number(tr.dataset.id) : 0;
 			const r = id ? (pools.get(bx) || []).find(x => x[0] === id) : null;
 			const bw = t.closest('[data-bw] button'); if (bw && r) return edit('w', [id], Math.max(0, r[1] + Number(bw.dataset.d) * 100));
@@ -809,6 +1155,7 @@ win.init = function () {
 				if (op === 'rule') return edit('w', ids, -1);
 				if (op === 'w') { const v = parseInt($('.bk-w').value, 10); if (Number.isFinite(v) && v >= 0) return edit('w', ids, v); }
 			}
+			if (rowToggle(t)) return;
 		}
 		const pa = t.closest('[data-pickadd]'); if (pa) { const id = Number(pa.dataset.pickadd); edit('add', [id]).then(() => { if (!$('.pick').hidden) drawPick(); }); return; }
 	});
@@ -818,6 +1165,13 @@ win.init = function () {
 		if (t.matches('.cx-main .lvin')) { const v = parseInt(t.value, 10); if (Number.isFinite(v)) setKey(t.dataset.k, Math.max(0, v)); else draw(); return; }
 		const nb = t.closest('.cx-main .ui-num'); if (nb) { const v = numValue(nb, t.value); if (v !== null) setKey(nb.dataset.k, v); else draw(); return; }
 		if (t.matches('.sim-cls')) { SIM[t.dataset.box].cls = Number(t.value); SIM[t.dataset.box].touched = true; return simulate(t.dataset.box); }
+		if (t.matches('[data-fsel]')) { const id = Number(t.closest('tr').dataset.id); if (t.checked) F.sel.add(id); else F.sel.delete(id); return foraBulk(); }
+		if (t.matches('.fx-all')) { for (const id of F.list.slice(0, F.show)) { if (t.checked) F.sel.add(id); else F.sel.delete(id); } return drawForaList(true); }
+		if (t.matches('[data-fpos]')) { F.pos = t.value; F.show = FPAGE; return drawForaList(); }
+		if (t.matches('[data-fsort]')) { F.sort = t.value; F.show = FPAGE; return drawForaList(); }
+		if (t.matches('[data-fspr]')) { F.spr = t.value; F.show = FPAGE; return drawForaList(); }
+		if (t.matches('[data-bspr]')) { bspr = t.value; return refreshBox(); }
+		if (t.matches('[data-fdest]')) { F.dest[F.cat] = t.value; return foraBulk(); }
 		if (t.matches('[data-sel]')) { const id = Number(t.closest('tr').dataset.id); if (t.checked) bsel.add(id); else bsel.delete(id); return refreshBox(); }
 		if (t.matches('.ix-all')) { for (const tr of $('.ix-list').querySelectorAll('tr[data-id]')) if (tr.style.display !== 'none') { const id = Number(tr.dataset.id); if (t.checked) bsel.add(id); else bsel.delete(id); } return refreshBox(); }
 		if (t.matches('[data-act]')) return edit('on', [Number(t.closest('tr').dataset.id)], t.checked ? 1 : 0);
@@ -828,6 +1182,7 @@ win.init = function () {
 		const t = e.target;
 		if (t.matches('.sim-lv')) { const box = t.dataset.box; SIM[box].lv = Number(t.value); t.nextElementSibling.textContent = t.value; return simulate(box); }
 		if (t.matches('[data-simq]')) { const box = t.dataset.simq; SIM[box].q = t.value; clearTimeout(t._r); t._r = setTimeout(() => drawSim(box), 150); return; }
+		if (t.matches('[data-fq]')) { F.q = t.value; F.show = FPAGE; clearTimeout(ixTimer); ixTimer = setTimeout(drawForaList, 150); return; }
 		if (t.matches('[data-bq]')) { bq = t.value; clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
 		if (t.matches('.pk-q')) { clearTimeout(pickTimer); pickTimer = setTimeout(drawPick, 150); }
 	});
@@ -855,7 +1210,8 @@ win.init = function () {
 };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
-	if (!$('.cx-dlg').hidden) $('.cx-dlg').hidden = true;
+	if (visual.active) closeViewer();
+	else if (!$('.cx-dlg').hidden) $('.cx-dlg').hidden = true;
 	else if (!$('.pick').hidden) $('.pick').hidden = true;
 	else if (!$('.cx-items').hidden) { $('.cx-items').hidden = true; draw(); }
 	else this.close();

@@ -14,6 +14,8 @@
  *   ItemMeta.canEquipNow(item)     // classe, nível, sexo do personagem logado
  *   ItemMeta.canEquipLater(item)   // classe atual ou futura, nível qualquer
  *   ItemMeta.families(item)        // famílias de classe que equipam (para agrupar)
+ *   ItemMeta.ids()                 // todos os IDs do item_db (Caixas: itens fora das caixas, #913)
+ *   ItemMeta.hatEffect(item)       // efeito de chapéu que o item liga (aura, pé...) ou 0 (#913)
  *
  * Regra de classe = a do rAthena renewal (pc_job_can_use_item + pc_isItemClass).
  */
@@ -338,8 +340,19 @@ export function bandOf(item, bands) {
 	return bands.findIndex(b => v >= b.min && (!b.max || v <= b.max));
 }
 
+/** Todos os IDs do item_db do servidor (números, uma lista só, montada na primeira chamada). Não altere a lista devolvida. */
+let allIds = null;
+export function ids() {
+	return allIds || (allIds = Object.keys(META.i).map(Number));
+}
+
+/** Efeito de chapéu que o item liga ao equipar (`hateffect(HAT_EF_X, true)` no script: aura, efeito no pé...), ou 0 (#913). */
+export function hatEffect(item) {
+	return (META.fx && META.fx[String(idOf(item))]) || 0;
+}
+
 const ItemMeta = {
-	get, known, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, hatEffect, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

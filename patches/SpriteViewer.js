@@ -1,11 +1,13 @@
 /**
- * Visualizador de sprites: animações, rotação, zoom, quadro a quadro e folha com "Salvar imagem".
- * Usado pelo Bestiário (MobSprite.js) e pelo Legado (CharSprite.js). A janela soma `viewerCss` ao CSS dela.
+ * Visualizador de sprites: animações, rotação (setas, arrastar ou lista de direção), zoom, quadro a quadro e folha com "Salvar imagem".
+ * Usado pelo Bestiário (MobSprite.js), pelo Legado (CharSprite.js) e pela janela Caixas (visual do item vestido, #913). A janela soma `viewerCss` ao CSS dela.
+ * O `viewerCss` traz a própria regra de `[hidden]`: não depende de a janela ter uma (sem ela o visualizador não fechava, #913).
  * Fonte: { actions: [nome], frames(ação, direção) -> { count, delay }, draw(canvas, { action, direction, time, zoom, play }), sheet(canvas) }
  */
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
 
-export const viewerCss = `.sv{position:absolute;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;background:var(--ui-scrim);padding:12px}
+export const viewerCss = `.sv[hidden],.sv [hidden]{display:none!important}
+.sv{position:absolute;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;background:var(--ui-scrim);padding:12px}
 .sv-box{display:flex;flex-direction:column;width:min(960px,100%);height:100%;padding:12px 14px;background:var(--ui-bg);color:var(--ui-tx);border:1px solid var(--ui-line-2);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow)}
 .sv h3{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px;font:var(--ui-title-font)}
 .sv-extra:empty{display:none}.sv-extra{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:8px;color:var(--ui-tx-2)}
@@ -14,10 +16,13 @@ export const viewerCss = `.sv{position:absolute;inset:0;z-index:110;display:flex
 .sv-sheet{flex:1;min-height:0;margin-top:8px;overflow:auto;background:#fff;border-radius:6px;text-align:center}.sv-sheet canvas{display:block;max-width:100%;margin:auto}
 .sv-frames{display:flex;align-items:center;gap:8px;padding-top:8px}.sv-frame{flex:1;padding:0;accent-color:var(--ui-ac);cursor:pointer}.sv-frame-text{min-width:105px;text-align:right;font-variant-numeric:tabular-nums}`;
 
+/** Direções do ACT (0 = de frente, sentido anti-horário visto de cima). */
+const DIRS = ['Sul (frente)', 'Sudoeste', 'Oeste', 'Noroeste', 'Norte (costas)', 'Nordeste', 'Leste', 'Sudeste'];
+
 const HTML = `<div class="sv-box"><h3><span class="sv-title"></span><span><button class="sv-save" title="Salva a folha como PNG">Salvar imagem</button> <button class="sv-close">Fechar</button></span></h3><div class="sv-extra"></div><div class="sv-acts"></div>
 <canvas class="sv-stage" width="760" height="460" title="Arraste para girar; roda do mouse para o zoom"></canvas><div class="sv-sheet"><canvas></canvas></div>
 <div class="sv-frames"><button class="sv-prev" title="Quadro anterior">‹</button><input class="sv-frame" type="range" min="0" max="0" value="0" title="Arraste para ver quadro a quadro"><button class="sv-next" title="Próximo quadro">›</button><span class="sv-frame-text"></span></div>
-<div class="sv-turn"><button class="sv-left" title="Girar para a esquerda">↺</button><button class="sv-spin">Girar sozinho</button><button class="sv-right" title="Girar para a direita">↻</button><button class="sv-play">Pausar</button><span>Arraste para girar, roda do mouse para o zoom</span></div></div>`;
+<div class="sv-turn"><button class="sv-left" title="Girar para a esquerda">↺</button><button class="sv-spin">Girar sozinho</button><button class="sv-right" title="Girar para a direita">↻</button><span class="ui-select"><select class="sv-dir" title="Direção">${DIRS.map((d, i) => `<option value="${i}">${d}</option>`).join('')}</select></span><button class="sv-play">Pausar</button><span>Arraste para girar, roda do mouse para o zoom</span></div></div>`;
 
 /** Cria o visualizador dentro de `parent`. `fail(texto)` mostra um erro na janela. */
 export function createViewer(parent, fail) {
@@ -58,6 +63,9 @@ export function createViewer(parent, fail) {
 	$('.sv-close').addEventListener('click', () => api.close());
 	$('.sv-left').addEventListener('click', () => turn(1));
 	$('.sv-right').addEventListener('click', () => turn(-1));
+	const dir = $('.sv-dir');
+	dir.addEventListener('change', () => { if (view) { view.direction = +dir.value; view.spin = false; $('.sv-spin').classList.remove('on'); } });
+	dir.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
 	$('.sv-spin').addEventListener('click', event => { view.spin = !view.spin; event.target.classList.toggle('on', view.spin); });
 	$('.sv-play').addEventListener('click', event => { view.play = !view.play; event.target.textContent = view.play ? 'Pausar' : 'Continuar'; });
 	stage.addEventListener('wheel', event => { event.preventDefault(); event.stopPropagation(); if (view) view.zoom = Math.max(0.4, Math.min(4, view.zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: false });
@@ -101,6 +109,7 @@ export function createViewer(parent, fail) {
 			if (view.spin && now - view.turned > 700) { view.direction = (view.direction + 1) % 8; view.turned = now; }
 			view.source.draw(stage, view);
 			const { count, delay } = view.source.frames(view.action, view.direction), frame = count ? Math.floor(view.time / delay) % count : 0;
+			if (+dir.value !== view.direction) dir.value = view.direction;
 			slider.max = Math.max(0, count - 1);
 			slider.value = frame;
 			$('.sv-frame-text').textContent = `Quadro ${frame + (count ? 1 : 0)} de ${count}`;

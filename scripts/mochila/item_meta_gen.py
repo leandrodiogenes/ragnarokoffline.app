@@ -19,9 +19,12 @@ servidor, o gerador lê do source:
 O JSON leva class_base[3] e class_upper por item (deduplicados em `sets`) e a
 tabela `jobs` (id do client -> mapid); o ItemMeta.js aplica as mesmas condições.
 
+Efeitos de chapéu (#913): item cujo Script/EquipScript liga `hateffect(HAT_EF_X, true)` (aura, efeito no pé...) vai
+em `fx` {id: número do efeito} (enum e_hat_effects do script.hpp). O ItemVisual conta esses itens como "com visual".
+
 Formato (compacto):
   { v, jobs: {jobId: mapid}, sets: [[b0, b1, b2, upper]], loc: [nomes],
-    i: { id: [sell, weight10, type, subtype, elvMin, elvMax, locMask, set, gender, flags] } }
+    i: { id: [sell, weight10, type, subtype, elvMin, elvMax, locMask, set, gender, flags] }, fx: { id: hatEffect } }
   - type/subtype: índices em `types`/`subtypes`;
   - set: índice em `sets` (-1 = não é equipamento);
   - gender: 0 feminino, 1 masculino, 2 ambos; flags: 1 = NoSell.
@@ -202,6 +205,20 @@ for path in db_files():
             else:
                 cur[k] = v
 
+# efeitos de chapéu: nome -> número (o script do rAthena lê as constantes sem diferenciar maiúsculas)
+m = re.search(r"enum e_hat_effects\s*:?\s*\w*\s*\{(.*?)\};", read("src/map/script.hpp"), re.S)
+HAT = {k.upper(): v for k, v in parse_enum(m.group(1), {}, "HAT_EF_").items()}
+HATFX = re.compile(r"hateffect\s*\(\s*(HAT_EF_\w+)\s*,\s*(?:true|1)\s*\)", re.I)
+
+
+def hat_effect(it):
+    for key in ("Script", "EquipScript"):
+        for name in HATFX.findall(str(it.get(key) or "")):
+            if name.upper() in HAT:
+                return HAT[name.upper()]
+    return None
+
+
 TYPES = ["Healing", "Usable", "Etc", "Armor", "Weapon", "Card", "Petegg", "Petarmor", "Ammo", "Delayconsume",
          "Shadowgear", "Cash"]
 EQUIP_TYPES = {"Armor", "Weapon", "Ammo", "Shadowgear", "Petarmor"}
@@ -214,8 +231,11 @@ def idx(table, value):
     return table.index(value)
 
 
-out = {}
+out, fx = {}, {}
 for iid, it in sorted(items.items()):
+    h = hat_effect(it)
+    if h is not None:
+        fx[str(iid)] = h
     typ = str(it.get("Type") or "Etc").capitalize()
     buy = it.get("Buy")
     sell = it.get("Sell")
@@ -248,7 +268,7 @@ data = {
                                       "ITEMJ_THIRD_BABY", "ITEMJ_FOURTH", "ITEMJ_ALL")},
     "mapid": {k[6:]: v for k, v in env.items() if k.startswith("MAPID_") and not k.endswith("MASK") and k != "MAPID_ALL"},
     "jobs": {str(k): v for k, v in sorted(JOBS.items())},
-    "types": TYPES, "subtypes": subtypes, "loc": locs, "sets": sets, "i": out,
+    "types": TYPES, "subtypes": subtypes, "loc": locs, "sets": sets, "i": out, "fx": fx,
 }
 OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-print(f"{len(out)} itens, {len(sets)} conjuntos de classe, {len(JOBS)} classes -> {OUT} ({OUT.stat().st_size // 1024} KB)")
+print(f"{len(out)} itens, {len(sets)} conjuntos de classe, {len(JOBS)} classes, {len(fx)} com efeito de chapéu -> {OUT} ({OUT.stat().st_size // 1024} KB)")
