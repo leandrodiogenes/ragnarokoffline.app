@@ -423,6 +423,7 @@ function slotMenu(id) {
 		'-',
 		{ label: 'Ver no relatório', icon: '📋', action: () => report.show(id) },
 		{ label: 'Informações do item', icon: 'ℹ', action: () => ItemSlot.showInfo({ ITID: id, IsIdentified: 1 }) },
+		globalThis.__lootFiltro && { label: 'Filtro de Loot', icon: '⛔', submenu: globalThis.__lootFiltro.menu(id, undefined, isCard(id)) },   // épico 48 (#884)
 		'-',
 		{ label: 'Adicionar item fixo…', icon: '＋', action: () => dialogs.open('find') },
 	];

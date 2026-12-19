@@ -12,7 +12,7 @@ import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { mountStorePane, showStorePane, storeTick, dropItem } from './AutoStorePane.js';
+import { mountStorePane, showStorePane, storeTick, dropItem, ruleFor as storeRuleFor } from './AutoStorePane.js';
 import { makeHudIcon } from './HudIcon.js';
 import html from './AutoStoreWindow.html?raw';
 import css from './AutoStoreWindow.css?raw';
@@ -92,6 +92,8 @@ AutoStoreWindow.open = function () {
 AutoStoreWindow.toggle = function () { if (this.__active) this.remove(); else this.open(); };
 /** Menu do item: abre a janela no editor da regra do item (`from` 'Storage' = regra de repor). */
 AutoStoreWindow.editFor = function (id, from) { this.open(); dropItem(id, from); };
+/** Filtro de Loot (épico 48, #885): texto da regra do item ('' = sem regra), sem abrir a janela. */
+AutoStoreWindow.ruleFor = id => storeRuleFor(id);
 
 AutoStoreWindow.init = function () {
 	this._host.style.left = `${prefs.x}px`;

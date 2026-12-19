@@ -1,6 +1,6 @@
 // Midgard -- proteções de item contra a reciclagem automática e o Auto Sell (#284, #285).
 //
-// Duas proteções, da conta inteira, valendo para cada módulo à parte (bits: 1 Reciclagem, 2 Auto Sell):
+// Duas proteções, da conta inteira, valendo para cada módulo à parte (bits: 1 Reciclagem, 2 Auto Sell, 4 Filtro de Loot):
 //  - Kafra: equipamento que já saiu da Kafra pelo menos uma vez (pc_additem com LOG_TYPE_STORAGE/GSTORAGE;
 //    a Caixa de Itens também usa esse tipo e não conta). Marca em `midgard_item_kafra`, só daqui para a frente.
 //    Liga/desliga por módulo; nasce ligada nos dois. A mesma marca pode ser posta ou tirada à mão pelo menu do item (#290).
@@ -36,6 +36,7 @@ namespace midgard {
 enum e_guard_module : int32 {
 	GUARD_RECYCLE = 1,
 	GUARD_SELL = 2,
+	GUARD_LOOT = 4,  ///< Filtro de Loot (épico 48): afixos protegidos e afixo perfeito passam pelo filtro (a marca da Kafra não vale)
 };
 
 int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message);

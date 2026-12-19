@@ -800,6 +800,12 @@ AutoSellWindow.open = async function () {
 	draw();
 };
 AutoSellWindow.toggle = function () { if (this.__active) this.remove(); else this.open(); };
+/** Filtro de Loot (épico 48, #885): texto da regra do item ('' = sem regra), sem abrir a janela. */
+AutoSellWindow.ruleFor = async function (id) {
+	if (enabled === null || gid !== (Session.GID || 0)) await sync(true);
+	const r = idRules.get(Number(id)) || [...sigRules.values()].find(x => x.id === Number(id));
+	return r ? ruleText(r) : '';
+};
 /** Menu do item: abre a janela no editor da regra deste item (assinatura se for versão protegida ou já tiver). */
 AutoSellWindow.editFor = async function (item) {
 	if (!item) return;

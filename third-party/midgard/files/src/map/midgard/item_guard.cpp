@@ -27,7 +27,8 @@ namespace midgard {
 
 namespace {
 
-constexpr int32 ALL = GUARD_RECYCLE | GUARD_SELL;
+constexpr int32 ALL = GUARD_RECYCLE | GUARD_SELL | GUARD_LOOT;
+constexpr int32 KAFRA_ALL = GUARD_RECYCLE | GUARD_SELL;  ///< a marca da Kafra não vale no Filtro de Loot (drop nunca passou pela Kafra)
 constexpr size_t MAX_AFFIX = 60;     ///< linhas por conta; a resposta do get cabe folgada
 constexpr int32 MAX_OPTION = 32767;  ///< s_item_randomoption::id é int16
 
@@ -35,7 +36,7 @@ struct s_rule {
 	int32 min = 0, mods = 0;
 };
 struct s_guard {
-	int32 kafra = ALL;
+	int32 kafra = KAFRA_ALL;
 	int32 perfect = 0;  ///< afixo perfeito (#319): nasce desligado nos dois módulos
 	std::map<int32, s_rule> affix;
 };
@@ -73,7 +74,7 @@ const s_guard* load(uint32 account) {
 		if (k == nullptr || v == nullptr)
 			continue;
 		if (!std::strcmp(k, "kafra"))
-			g.kafra = std::atoi(v) & ALL;
+			g.kafra = std::atoi(v) & KAFRA_ALL;
 		else if (!std::strcmp(k, "perfect"))
 			g.perfect = std::atoi(v) & ALL;
 		else if (k[0] == 'a') {
@@ -232,7 +233,7 @@ int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 			ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
 			return 0;
 		}
-		g.kafra = a;
+		g.kafra = a & KAFRA_ALL;
 	} else if (!std::strcmp(verb, "perfect")) {  // afixo perfeito (#319)
 		if (std::sscanf(message, "%*s %*s %d", &a) != 1 || a < 0 || a > ALL) {
 			ui_reply(fd, req, "err|Ajuste inválido.");

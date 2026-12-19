@@ -67,6 +67,7 @@
 #include "../midgard/chefes.hpp"
 #include "../midgard/dpsmeter.hpp"
 #include "../midgard/grupo.hpp"
+#include "../midgard/lootfiltro.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -3131,6 +3132,8 @@ bool collect_step(map_session_data* sd, Bot& b, const NavGrid& g, t_tick now) {
 			if (sk != b.loot_skip.end() && DIFF_TICK(sk->second, now) > 0)
 				continue;
 			if (std::find(b.col_ign.begin(), b.col_ign.end(), static_cast<int32>(f->item.nameid)) != b.col_ign.end())
+				continue;
+			if (midgard::lootf_blocks(sd, f->item, sd->m))   // Filtro de Loot (épico 48, #886): o filtro tiraria este item
 				continue;
 			// De outro jogador e ainda no tempo dele: nao e seu.
 			if (f->first_get_charid > 0 && f->first_get_charid != sd->status.char_id && DIFF_TICK(f->first_get_tick, now) > 0) {

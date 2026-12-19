@@ -32,5 +32,7 @@ int32 loot_ui(int32 fd, map_session_data* sd, const char* message);
 void loot_item(map_session_data* sd, int32 idx, int32 amount, uint32 log_type);
 /// pc_getzeny: zeny ganho (só o de monstro conta).
 void loot_zeny(map_session_data* sd, int32 delta, uint32 log_type);
+/// O item está fixado no Contador de Loot deste personagem? (Filtro de Loot: proteção "fixados passam".)
+bool loot_pinned(map_session_data* sd, int32 nameid);
 
 }  // namespace midgard

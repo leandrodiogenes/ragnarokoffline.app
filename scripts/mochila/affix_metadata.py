@@ -81,6 +81,7 @@ output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + 
 print(f"{len(data)} option IDs -> {output}")
 
 rows = sorted((int(k), v["ceil"]) for k, v in data.items() if v.get("ceil"))
+tiers = sorted((int(k), int(v["forge"][0])) for k, v in data.items() if v.get("forge") and 0 < int(v["forge"][0]) < 5)
 header = APP / "third-party/midgard/files/src/map/midgard/affix_ceiling.hpp"
 header.write_text(
     "// Midgard -- teto do valor de cada afixo (#319). GERADO por scripts/mochila/affix_metadata.py: não edite à mão.\n"
@@ -96,6 +97,17 @@ header.write_text(
     "\tconst auto end = std::end(AFFIX_CEILINGS);\n"
     "\tconst auto it = std::lower_bound(std::begin(AFFIX_CEILINGS), end, id, [](const s_affix_ceiling& a, int32 v) { return a.id < v; });\n"
     "\treturn it != end && it->id == id ? it->ceil : 0;\n"
+    "}\n\n"
+    "/// Raridade de cada afixo (1 Comum .. 4 Épico; a mesma do AffixRarity.tierOf do client, forge[0]). Filtro de Loot (épico 48).\n"
+    "struct s_affix_tier { int32 id; int32 tier; };\n\n"
+    "inline constexpr s_affix_tier AFFIX_TIERS[] = {\n"
+    + "".join(f"\t{{ {i}, {t} }},\n" for i, t in tiers)
+    + "};\n\n"
+    "/// Raridade do afixo; 0 = sem dado.\n"
+    "inline int32 affix_tier(int32 id) {\n"
+    "\tconst auto end = std::end(AFFIX_TIERS);\n"
+    "\tconst auto it = std::lower_bound(std::begin(AFFIX_TIERS), end, id, [](const s_affix_tier& a, int32 v) { return a.id < v; });\n"
+    "\treturn it != end && it->id == id ? it->tier : 0;\n"
     "}\n\n}  // namespace midgard\n\n#endif  // MIDGARD_AFFIX_CEILING_HPP\n",
     encoding="utf-8", newline="\n")
-print(f"{len(rows)} tetos -> {header}")
+print(f"{len(rows)} tetos e {len(tiers)} raridades -> {header}")

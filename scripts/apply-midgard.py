@@ -416,6 +416,17 @@ ACMD_FUNC(lootui)
 }
 ''')
 
+# @lootfui: Filtro de Loot (épico 48, lootfiltro.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(lootfui)', 'ACMD_DEF(lootfui), // Midgard: Filtro de Loot')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_lootfui', '''
+/* @lootfui -- Filtro de Loot. Marker: atcommand_midgard_lootfui */
+#include "../map/midgard/lootfiltro.hpp"
+ACMD_FUNC(lootfui)
+{
+	return midgard::lootf_ui(fd, sd, message);
+}
+''')
+
 # @ponteui: aperto de mão da ponte por pacote (épico 53, #773, ponte.hpp). O pacote 0x0CF0 entra no clif mais abaixo.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ponteui)', 'ACMD_DEF(ponteui), // Midgard: ponte por pacote')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_ponteui', '''
@@ -742,6 +753,11 @@ for name, edits in {
         ('midgard_kill_mvp;', '\t\t\t\tmidgard::origin_scope midgard_mvp("mvp", md->mob_id); // Midgard\n',
          '\t\t\t\tmidgard::origin_scope midgard_mvp("mvp", md->mob_id); // Midgard\n'
          '\t\t\t\tmidgard::album_kill_pending midgard_kill_mvp; // Midgard: abate ainda não contado (#413)\n'),
+        # Filtro de Loot (épico 48, #879): no autoloot, o item filtrado vira zeny (ou some) e não vai para a mochila nem para o chão.
+        ('#include "midgard/lootfiltro.hpp"', include, include + '#include "midgard/lootfiltro.hpp" // Midgard\n'),
+        ('midgard::lootf_drop(', '\t\tmidgard::album_kill_pending midgard_kill_loot; // Midgard: abate ainda não contado (#413)\n',
+         '\t\tmidgard::album_kill_pending midgard_kill_loot; // Midgard: abate ainda não contado (#413)\n'
+         '\t\tif (midgard::lootf_drop(sd, md, ditem->item_data)) // Midgard: Filtro de Loot (épico 48)\n\t\t\treturn;\n'),
     ],
 }.items():
     path = server / 'src/map' / name

@@ -727,6 +727,18 @@ win.openFor = async function (item) {
 	await loading;
 	dropItem(item.index, item.ITID);
 };
+/** Filtro de Loot (épico 48, #885): texto da regra da automática ('' = sem regra), sem abrir a janela. */
+win.ruleFor = async function (id) {
+	if (!auto || autoGid !== Session.GID) await autoRequest('get');
+	const r = rules.get(Number(id));
+	return r ? ruleText(r) : '';
+};
+/** Filtro de Loot: abre a janela no editor da regra da automática deste item. */
+win.editRule = async function (id) {
+	if (!this.__active) this.open();
+	try { if (!auto || autoGid !== Session.GID) await autoRequest('get'); } catch (_e) { /* o editor abre mesmo assim */ }
+	openEditor(Number(id), Number(globalThis.__itemMeta?.type?.(Number(id))) === 6);
+};
 /** Abre já numa aba (Oficina de Cartas). */
 win.openTab = function (name) { tab = name; this.open(); };
 win.close = function () { keepOpen = false; this.remove(); };

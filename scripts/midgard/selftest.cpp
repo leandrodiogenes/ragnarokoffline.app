@@ -48,6 +48,7 @@
 #include "quest_guide.hpp"
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
+#include "lootfiltro.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
 
@@ -1824,6 +1825,41 @@ void midgard_selftest() {
 			&& has("\"claude\",1,") && !has("\"Tm92bw\""));
 		std::remove("/tmp/skillbuilds/selftest.res");
 		sk("21 active 0");
+	}
+	{   // Filtro de Loot (épico 48): regras da conta, transições, carta e proteção por raridade de afixo
+		auto lf = [](const std::string& line) { midgard::lootf_ui(0, sd, line.c_str()); };
+		auto has = [](const char* text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
+		const int16 m = map_mapname2mapid("prontera");
+		item it{};
+		it.nameid = 909;
+		it.amount = 1;
+		lf("1 set 909 prontera never");
+		const bool never = has("\"g\":[909]") && midgard::lootf_blocks(sd, it, m);
+		lf("2 set 909 prontera take");
+		const bool allow = has("[\"prontera\",[[909,3]]]") && !midgard::lootf_blocks(sd, it, m);
+		lf("3 set 909 prontera here");
+		const bool here = has("\"g\":[]") && has("[\"prontera\",[[909,2]]]") && midgard::lootf_blocks(sd, it, m);
+		check("lootfiltro: nunca, liberado aqui e só neste mapa", m >= 0 && never && allow && here);
+		int32 opt = 0;
+		for (const auto& t : midgard::AFFIX_TIERS)
+			if (t.tier >= 2) { opt = t.id; break; }
+		it.option[0].id = static_cast<int16>(opt);
+		it.option[0].value = 1;
+		lf("4 opt tier 2");
+		const bool tier_on = !midgard::lootf_blocks(sd, it, m);
+		lf("5 opt tier 0");
+		const bool tier_off = midgard::lootf_blocks(sd, it, m);
+		it.option[0].id = 0;
+		check("lootfiltro: afixo a partir da raridade passa", opt > 0 && tier_on && tier_off);
+		lf("6 set 4001 prontera never");
+		const bool card = has("err|Carta");
+		lf("7 on 0");
+		const bool off = !midgard::lootf_blocks(sd, it, m);
+		lf("8 on 1");
+		lf("9 del 909 prontera");
+		check("lootfiltro: carta recusada, desligado pega tudo, regra tirada", card && off && has("\"m\":[]") && !midgard::lootf_blocks(sd, it, m));
+		lf("10 info 909,4001");
+		check("lootfiltro: preço no NPC e tipo", has("[909,") && has(",6]"));
 	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)

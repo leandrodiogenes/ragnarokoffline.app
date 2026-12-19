@@ -273,6 +273,7 @@ function inventoryEntries(item) {
 	}
 	out.push(globalThis.__kafraOrganizar?.menuEntry?.(item));   // #245
 	out.push(...ruleEntries(item, 'Inventory'));
+	if (globalThis.__lootFiltro) out.push({ label: 'Filtro de Loot', icon: '⛔', submenu: globalThis.__lootFiltro.menu(item.ITID, undefined, type === 6, { mods: false }) });   // épico 48 (#884)
 	out.push('-');
 	if ([4, 5, 6, 12].includes(type) && reciclagem()?.openFor) {
 		out.push({

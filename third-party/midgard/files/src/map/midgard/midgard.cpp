@@ -17,6 +17,7 @@
 #include "treino.hpp"
 #include "dpsmeter.hpp"
 #include "loot.hpp"
+#include "lootfiltro.hpp"
 #include "skill_builds.hpp"
 #include "grupo.hpp"
 
@@ -586,6 +587,40 @@ const std::vector<s_step>& core_steps() {
 			" KEY `principal_id` (`principal_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Filtro de Loot (épico 48, lootfiltro.hpp): regras da conta (mapa '*' = todo mapa), histórico por mapa e item, e os drops que
+		// passaram pelas proteções. As opções ficam no midgard_client_data (espaço 'lootf').
+		{ 33, "Filtro de Loot", {
+			"CREATE TABLE IF NOT EXISTS `midgard_lootf_rule` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `map` varchar(16) NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `kind` tinyint unsigned NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `map`, `item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_lootf_hist` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `map` varchar(16) NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `qty` bigint unsigned NOT NULL,"
+			" `zeny` bigint unsigned NOT NULL,"
+			" `last` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `map`, `item_id`),"
+			" KEY `last` (`last`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_lootf_pass` ("
+			" `id` bigint unsigned NOT NULL AUTO_INCREMENT,"
+			" `account_id` int unsigned NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `map` varchar(16) NOT NULL,"
+			" `why` varchar(8) NOT NULL,"
+			" `opt` int NOT NULL,"
+			" `val` int NOT NULL,"
+			" PRIMARY KEY (`id`),"
+			" KEY `account_at` (`account_id`, `at`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -917,6 +952,7 @@ void init() {
 	treino_init();
 	dpsmeter_init();
 	loot_init();
+	lootf_init();
 	skill_builds_init();
 	item_guard_init();
 	if (!g_timer) {
@@ -956,6 +992,7 @@ void final() {
 	treino_final();
 	dpsmeter_final();
 	loot_final();
+	lootf_final();
 	caixa_final();
 	caixas_final();
 	mercado_final();
@@ -1145,7 +1182,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

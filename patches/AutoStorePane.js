@@ -802,6 +802,18 @@ export function mountStorePane(container, askGetter, stateListener) {
 	}));
 }
 
+/** Filtro de Loot (épico 48, #885): texto da regra do item ('' = sem regra). Sem a aba carregada, lê só a lista de regras. */
+export async function ruleFor(id) {
+	id = Number(id);
+	if (loaded) { const r = rules.get(id); return r ? ruleText(r) : ''; }
+	const p = String(await request('list')).split('|');
+	for (const e of (p[3] || '').split(',').filter(Boolean)) {
+		const [rid, trigger, keep, active, mode, scope, rmin, page] = e.split(':').map(Number);
+		if (rid === id) return ruleText({ id, trigger, keep, active: active === 1, mode: mode === 1 || mode === 2 ? mode : 0, scope, rmin: rmin || 0, page: page >= 1 && page <= 20 ? page : 1 });
+	}
+	return '';
+}
+
 /**
  * Item solto na janela (arrastado da mochila ou do armazém): abre o editor dele — edição se já
  * tem regra; senão regra nova ("Repor" se veio do armazém, "Guardar" se veio da mochila).

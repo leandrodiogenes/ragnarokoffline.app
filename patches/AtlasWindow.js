@@ -567,7 +567,9 @@ function dropRows(m, d) {
 		dn.append(top, el('small', '', from));
 		const per = el('span', 'per', fmt2(x.per));
 		per.append(el('br'), el('small', '', '/100'));
-		r.append(ItemSlot.create(plain(x.it)), dn, per);
+		// Filtro de Loot (épico 48, #884): clique direito no drop = regras daquele mapa (Shift+clique direito continua sendo o detalhe)
+		const lf = globalThis.__lootFiltro;
+		r.append(ItemSlot.create(plain(x.it), lf ? { menu: () => [{ title: itemName(plain(x.it)) }, { label: 'Informações do item', icon: 'ℹ', action: () => ItemSlot.showInfo(plain(x.it)) }, '-', ...lf.menu(x.it, m.id, x.type === 'card')] } : {}), dn, per);
 		grid.append(r);
 	}
 	if (!shown.length) grid.append(empty('Nada nessa categoria.'));

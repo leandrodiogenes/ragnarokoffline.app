@@ -1,0 +1,91 @@
+/* Filtro de Loot: widget (épico 48, #881). Prévia aprovada: ro-source/docs/lootfiltro/preview.html. Só tokens e kit do tema. */
+/* painel: grade + rodapé; a barra flutua fora dele (em cima ou embaixo), como a do Grupo */
+#LootFiltro{position:relative;box-sizing:border-box;color:var(--ui-tx);font:var(--ui-fs)/1.3 var(--ui-font);user-select:none;cursor:move;touch-action:none;
+  background:var(--ui-bg);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-lg);box-shadow:var(--ui-shadow-sm);
+  transition:background-color .35s ease .6s,border-color .35s ease .6s,box-shadow .35s ease .6s}
+#LootFiltro *{box-sizing:border-box}
+#LootFiltro[hidden]{display:none}
+/* sem o mouse: fundo e rodapé de vidro; os slots continuam opacos */
+#LootFiltro.glass:not(:hover):not(.acesa){background-color:rgba(var(--ui-glass-rgb),.32);border-color:transparent;box-shadow:none;backdrop-filter:blur(3px)}
+#LootFiltro:hover,#LootFiltro.acesa{transition-delay:0s}
+/* no vidro o texto fica sobre o chão do jogo: cor principal, mais forte e contornado com o fundo do tema (vale no escuro e no claro) */
+#LootFiltro.glass:not(:hover):not(.acesa) .lf-ft{color:var(--ui-tx);font-weight:600;border-top-color:transparent;
+  text-shadow:0 0 2px var(--ui-bg),0 0 2px var(--ui-bg),0 0 3px var(--ui-bg),0 0 4px var(--ui-bg)}
+
+/* barra: fora do painel, do lado da borda mais perto; some sem o mouse (no toque acende por 4 s) */
+#LootFiltro .lf-bar{position:absolute;left:0;right:0;bottom:calc(100% + 4px);height:28px;display:flex;align-items:center;gap:4px;padding:0 4px 0 9px;
+  background:var(--ui-bg);color:var(--ui-tx);border:1px solid var(--ui-win-line);border-radius:var(--ui-r-md);box-shadow:var(--ui-shadow-sm),inset 3px 0 0 var(--ui-ac);
+  white-space:nowrap;opacity:1;transition:opacity .35s ease .6s}
+#LootFiltro.baixo .lf-bar{bottom:auto;top:calc(100% + 4px)}
+/* escondida a barra continua recebendo o mouse (sem pointer-events:none): passar o mouse onde ela fica já a mostra */
+#LootFiltro.autohide:not(:hover):not(.acesa) .lf-bar{opacity:0}
+/* ponte sobre o vão de 4 px entre o painel e a barra: ir de um para o outro não perde o hover */
+#LootFiltro .lf-bar::after{content:"";position:absolute;left:0;right:0;top:100%;height:6px}
+#LootFiltro.baixo .lf-bar::after{top:auto;bottom:100%}
+#LootFiltro:hover .lf-bar,#LootFiltro.acesa .lf-bar{transition-delay:0s}
+#LootFiltro .lf-bar .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#LootFiltro .lf-bar .t b{font-weight:600}
+#LootFiltro .lf-bar .t .m{margin-left:5px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
+#LootFiltro .lf-ib{flex:none;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:var(--ui-r-sm);background:transparent;color:var(--ui-tx-2);
+  cursor:pointer;font-size:calc(var(--ui-fs) - 1px);line-height:20px}
+#LootFiltro .lf-ib:hover{background:var(--ui-tile-h);color:var(--ui-tx);border-color:var(--ui-line-2)}
+/* liga/desliga do filtro inteiro: trilho visível nos dois estados (ligado: verde com ON; desligado: escuro com OFF) */
+#LootFiltro .lf-sw{flex:none;position:relative;width:44px;height:20px;padding:0 6px 0 0;border-radius:10px;border:1px solid var(--ui-line-2);background:var(--ui-well);
+  cursor:pointer;color:var(--ui-tx-3);font:700 calc(var(--ui-fs) - 4px)/18px var(--ui-font);letter-spacing:.04em;text-align:right;transition:background .15s}
+#LootFiltro .lf-sw::before{content:"OFF"}
+#LootFiltro .lf-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--ui-tx-3);transition:transform .15s,background .15s}
+#LootFiltro .lf-sw.on{padding:0 0 0 6px;text-align:left;background:var(--ui-ok);border-color:var(--ui-ok);color:var(--ui-on-ac)}
+#LootFiltro .lf-sw.on::before{content:"ON"}
+#LootFiltro .lf-sw.on::after{transform:translateX(24px);background:var(--ui-on-ac)}
+
+/* grade: 36 px + 4 px; largura e altura saem de colunas x linhas */
+#LootFiltro .lf-g{display:grid;grid-template-columns:repeat(var(--c),36px);grid-auto-rows:36px;gap:4px;padding:6px 6px 4px}
+#LootFiltro .ls{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:7px;
+  background:var(--ui-slot-bg);border:1px solid var(--ui-slot-line)}
+#LootFiltro .ls:hover{border-color:var(--ui-ac)}
+#LootFiltro .ls .lq{position:absolute;left:2px;bottom:0;z-index:2;pointer-events:none;color:var(--ui-on-mod);font:700 calc(var(--ui-fs) - 3px)/12px var(--ui-font);
+  font-variant-numeric:tabular-nums;text-shadow:var(--ui-tx-shadow)}
+/* destino: moeda = vendido na hora; quadradinho vermelho = descartado (sem preço no NPC) */
+#LootFiltro .ls .dst{position:absolute;right:1px;top:1px;z-index:3;width:9px;height:9px;border-radius:50%;background:var(--ui-zeny);box-shadow:0 0 0 1px var(--ui-bg);pointer-events:none}
+#LootFiltro .ls.disc .dst{background:var(--ui-bad);border-radius:2px}
+#LootFiltro .ls.zero > img{opacity:.32;filter:grayscale(1)}
+#LootFiltro .ls.empty{background:var(--ui-slot-bg);border-style:dashed;opacity:.35}
+#LootFiltro .ls.more{font:600 calc(var(--ui-fs) - 1px) var(--ui-font);color:var(--ui-ac);background:var(--ui-bg);border:1px dashed var(--ui-ac-line);cursor:pointer}
+#LootFiltro .ls.hit{animation:lf-hit .7s ease-out}
+#LootFiltro .ls.hit2{animation:lf-hit2 .7s ease-out}
+@keyframes lf-hit{0%{box-shadow:0 0 0 2px var(--ui-bad),0 0 10px var(--ui-bad)}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes lf-hit2{0%{box-shadow:0 0 0 2px var(--ui-bad),0 0 10px var(--ui-bad)}100%{box-shadow:0 0 0 0 transparent}}
+#LootFiltro.off .lf-g{opacity:.35;filter:grayscale(1)}
+#LootFiltro.flash{animation:lf-flash 1.2s ease-out}
+@keyframes lf-flash{0%,40%{box-shadow:0 0 0 2px var(--ui-ac),0 0 16px var(--ui-ac)}100%{box-shadow:var(--ui-shadow-sm)}}
+
+/* rodapé */
+#LootFiltro .lf-ft{height:22px;display:flex;align-items:center;gap:6px;padding:0 7px;border-top:1px solid var(--ui-line);color:var(--ui-tx-3);
+  font-size:calc(var(--ui-fs) - 1px);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+#LootFiltro .lf-ft .z{margin-left:auto;color:var(--ui-zeny)}
+#LootFiltro .lf-ft .off{display:none;color:var(--ui-warn)}
+#LootFiltro.off .lf-ft .off{display:block}
+#LootFiltro.off .lf-ft .n,#LootFiltro.off .lf-ft .z{display:none}
+
+/* redimensionar pelas bordas de fora (como o Contador de Loot): laterais = colunas, o lado sem a barra = linhas */
+#LootFiltro .rz{position:absolute;z-index:4;background:transparent;border-radius:var(--ui-r-sm);
+  --lf-f:color-mix(in srgb,var(--ui-ac) 80%,transparent);--lf-s:color-mix(in srgb,var(--ui-ac) 22%,transparent)}
+#LootFiltro:not(:hover):not(.acesa) .rz:not(.act){pointer-events:none}
+#LootFiltro .rzl,#LootFiltro .rzr{top:0;bottom:0;width:12px;cursor:ew-resize}
+#LootFiltro .rzl{left:-13px}
+#LootFiltro .rzr{right:-13px}
+#LootFiltro .rzv{left:0;right:0;bottom:-13px;height:12px;cursor:ns-resize}
+#LootFiltro.baixo .rzv{bottom:auto;top:-13px}
+#LootFiltro .rz:hover,#LootFiltro .rz.act{background:var(--lf-s)}
+#LootFiltro .rzl:hover,#LootFiltro .rzl.act{box-shadow:inset -3px 0 0 var(--lf-f)}
+#LootFiltro .rzr:hover,#LootFiltro .rzr.act{box-shadow:inset 3px 0 0 var(--lf-f)}
+#LootFiltro .rzv:hover,#LootFiltro .rzv.act{box-shadow:inset 0 3px 0 var(--lf-f)}
+#LootFiltro.baixo .rzv:hover,#LootFiltro.baixo .rzv.act{box-shadow:inset 0 -3px 0 var(--lf-f)}
+#LootFiltro .rzc{width:13px;height:13px}
+#LootFiltro .rzlv{left:-13px;bottom:-13px;cursor:nesw-resize}
+#LootFiltro .rzrv{right:-13px;bottom:-13px;cursor:nwse-resize}
+#LootFiltro.baixo .rzlv{bottom:auto;top:-13px;cursor:nwse-resize}
+#LootFiltro.baixo .rzrv{bottom:auto;top:-13px;cursor:nesw-resize}
+#LootFiltro .dim{position:absolute;left:16px;bottom:-26px;z-index:5;padding:2px 7px;border-radius:var(--ui-r-sm);background:var(--ui-ac);color:var(--ui-on-ac);
+  font:600 calc(var(--ui-fs) - 2px) var(--ui-font);pointer-events:none;white-space:nowrap}
+#LootFiltro.baixo .dim{bottom:auto;top:-26px}

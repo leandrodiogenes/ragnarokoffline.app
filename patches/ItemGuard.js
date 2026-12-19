@@ -29,6 +29,8 @@ import { affixName } from 'UI/Components/ItemGrid/ItemGrid.js';
 
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
 export const RECYCLE = 1, SELL = 2, BOTH = 3;
+/** Filtro de Loot (épico 48): afixo protegido e afixo perfeito passam pelo filtro. A marca da Kafra não vale nele. */
+export const LOOT = 4, ALL = 7;
 const INDEX = 2;                    // índice do client = servidor + 2
 const GEAR = new Set([4, 5, 12]);   // armadura, arma, shadow
 const COLOR = '#ff8a1f';            // marca laranja do slot (#287)
@@ -52,7 +54,7 @@ async function request(line) {
 }
 function take(raw) {
 	state.kafra = Number(raw.kafra) & BOTH;
-	state.perfect = Number(raw.perfect) & BOTH;   // servidor sem #319 não manda: 0
+	state.perfect = Number(raw.perfect) & ALL;   // servidor sem #319 não manda: 0
 	state.affix = new Map((raw.affix || []).map(([opt, min, mods]) => [opt, { min, mods }]));
 	state.inv = new Set((raw.inv || []).map(i => i + INDEX));
 	changed();
@@ -124,11 +126,11 @@ export const describe = (item, module = BOTH) => reasons(item, module).map(r => 
 export const kafraBits = () => state.kafra;
 export const affixRules = () => [...state.affix].map(([opt, r]) => ({ opt, ...r }));
 
-export async function setAffix(opt, min, mods) { take(await request(`set ${opt} ${Math.max(0, Math.floor(min) || 0)} ${mods & BOTH}`)); }
+export async function setAffix(opt, min, mods) { take(await request(`set ${opt} ${Math.max(0, Math.floor(min) || 0)} ${mods & ALL}`)); }
 export async function setKafra(bits) { take(await request(`kafra ${bits & BOTH}`)); }
 export const perfectBits = () => state.perfect;
 export async function setPerfect(bits) {
-	try { take(await request(`perfect ${bits & BOTH}`)); }
+	try { take(await request(`perfect ${bits & ALL}`)); }
 	catch (error) { throw /desconhecid/i.test(error.message) ? Error('O servidor ainda não tem esta opção: ele precisa ser atualizado.') : error; }
 }
 
@@ -260,7 +262,7 @@ export function openPanel(host) {
 	add.addEventListener('click', () => {
 		const opt = Number(pick.value);
 		if (!opt) { say('Escolha um afixo.', 'error'); return; }
-		run(() => setAffix(opt, min.hidden ? 0 : Number(min.value) || 0, BOTH), `${affixName(opt)} protegido.`).then(() => { min.value = ''; fillPick(); });
+		run(() => setAffix(opt, min.hidden ? 0 : Number(min.value) || 0, ALL), `${affixName(opt)} protegido.`).then(() => { min.value = ''; fillPick(); });
 	});
 
 	function modBox(text, on, change) {
@@ -276,7 +278,8 @@ export function openPanel(host) {
 			modBox('Não vender sozinho (Auto Sell)', !!(state.kafra & SELL), on => run(() => setKafra(on ? state.kafra | SELL : state.kafra & ~SELL), 'Ajuste salvo.')));
 		perfectBox.replaceChildren(
 			modBox('Não reciclar sozinho', !!(state.perfect & RECYCLE), on => run(() => setPerfect(on ? state.perfect | RECYCLE : state.perfect & ~RECYCLE), 'Ajuste salvo.')),
-			modBox('Não vender sozinho (Auto Sell)', !!(state.perfect & SELL), on => run(() => setPerfect(on ? state.perfect | SELL : state.perfect & ~SELL), 'Ajuste salvo.')));
+			modBox('Não vender sozinho (Auto Sell)', !!(state.perfect & SELL), on => run(() => setPerfect(on ? state.perfect | SELL : state.perfect & ~SELL), 'Ajuste salvo.')),
+			modBox('Passa pelo Filtro de Loot', !!(state.perfect & LOOT), on => run(() => setPerfect(on ? state.perfect | LOOT : state.perfect & ~LOOT), 'Ajuste salvo.')));
 		const rules = affixRules().sort((a, b) => affixName(a.opt).localeCompare(affixName(b.opt), 'pt-BR'));
 		list.replaceChildren(...(rules.length ? rules.map(r => {
 			const row = el('div', 'ig-row'), dot = el('i', 'ig-dot'), name = el('div', 'ig-name', affixName(r.opt)), range = rangeOf(r.opt);
@@ -293,6 +296,7 @@ export function openPanel(host) {
 			row.append(dot, name, value,
 				modBox('Reciclagem', !!(r.mods & RECYCLE), on => run(() => setAffix(r.opt, r.min, on ? r.mods | RECYCLE : r.mods & ~RECYCLE), 'Ajuste salvo.')),
 				modBox('Auto Sell', !!(r.mods & SELL), on => run(() => setAffix(r.opt, r.min, on ? r.mods | SELL : r.mods & ~SELL), 'Ajuste salvo.')),
+				modBox('Filtro de Loot', !!(r.mods & LOOT), on => run(() => setAffix(r.opt, r.min, on ? r.mods | LOOT : r.mods & ~LOOT), 'Ajuste salvo.')),
 				remove);
 			return row;
 		}) : [el('div', 'ig-empty', 'Nenhum afixo protegido.')]));
@@ -328,6 +332,6 @@ export function openPanel(host) {
 	return over;
 }
 
-const ItemGuard = { RECYCLE, SELL, BOTH, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, canMark, isMarked, setMark, load, setTransport, onChange, openPanel, closePanel, panelOpen };
+const ItemGuard = { RECYCLE, SELL, BOTH, LOOT, ALL, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, perfectBits, setPerfect, canMark, isMarked, setMark, load, setTransport, onChange, openPanel, closePanel, panelOpen };
 globalThis.__itemGuard = ItemGuard;
 export default ItemGuard;

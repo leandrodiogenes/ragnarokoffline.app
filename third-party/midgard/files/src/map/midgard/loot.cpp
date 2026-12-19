@@ -432,6 +432,11 @@ void loot_item(map_session_data* sd, int32 idx, int32 amount, uint32 log_type) {
 		c.changed.insert(id);
 }
 
+bool loot_pinned(map_session_data* sd, int32 nameid) {
+	const LChar* c = char_of(sd);
+	return c != nullptr && c->loaded && std::find(c->pins.begin(), c->pins.end(), nameid) != c->pins.end();
+}
+
 void loot_zeny(map_session_data* sd, int32 delta, uint32 log_type) {
 	if (g_loot.empty() || sd == nullptr || delta <= 0)
 		return;
