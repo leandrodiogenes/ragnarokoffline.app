@@ -438,8 +438,8 @@ std::string carregar(map_session_data& sd, const std::string& alvo, bool limite 
 	if (sexo != 'M' && sexo != 'F')
 		return "não consegui saber o sexo de " + nome + ".";
 	if (aid == sd.status.account_id)
-		return nome + " é da mesma conta de login que você. O rAthena deixa um personagem por conta no mapa: mova-o para uma conta "
-			"ligada (tools/grupo_contas.py) ou use personagem de outra conta.";
+		return nome + " é da mesma conta de login que você. O rAthena deixa um personagem por conta no mapa: use \"Ligar à conta\" "
+			"na ficha dele, na janela do Grupo, e escolha o personagem de novo depois da seleção.";
 	if (map_session_data* solto = map_charid2sd(cid); solto != nullptr && solto->fd == 0 && chave_de(*solto) == 0 && !g_carregando.count(cid)
 			&& conta_principal(solto->status.account_id) == conta_de(sd)) {
 		// Ficou no mundo sem grupo (o dono saiu durante a espera de logout, antes desta correção): volta para o grupo na hora.

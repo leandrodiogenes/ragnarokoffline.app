@@ -173,9 +173,65 @@ inline int64 um_numero(const std::string& q) {
 	return v;
 }
 
-/// #811 "Ligar à conta": pedidos em #MG_GRUPO_LIGAR$ (acc_reg_str da principal) viram conta interna, como o
-/// `grupo_contas.py ida`: login `grp<char_id>` com senha que ninguém conhece, o personagem vai para ela (vaga 0) e a linha da
-/// `midgard_grupo_conta` é criada. Só personagem da principal, fora do jogo, sem ligação. Roda na lista da seleção.
+/// Dá ao personagem `c` da principal `p` uma conta interna, como o `grupo_contas.py ida`: login `grp<char_id>` (ou
+/// `grp<char_id>_N`, se o nome já for de outro membro) com senha que ninguém conhece, o personagem vai para ela (vaga 0) e a
+/// linha da `midgard_grupo_conta` é criada. Só personagem da principal, fora do jogo, sem ligação. false = não ligou.
+inline bool ligar_um(uint32 p, uint32 c) {
+	const std::string C = std::to_string(c), P = std::to_string(p);
+	if (um_numero("SELECT COUNT(*) FROM `char` WHERE `char_id` = " + C + " AND `account_id` = " + P + " AND `online` = 0 AND `delete_date` = 0") != 1
+			|| um_numero("SELECT COUNT(*) FROM `midgard_grupo_conta` WHERE `char_id` = " + C) != 0) {
+		ShowWarning("grupo: ligar recusado para o personagem %u (fora da principal, online ou já ligado).\n", c);
+		return false;
+	}
+	// O login interno nasce grp<char_id>, mas a troca de líder (remanejar) troca os personagens de conta e o nome não
+	// acompanha: grp<este personagem> pode já guardar outro membro (2026-12-18, Chemical). Usa o primeiro nome livre.
+	std::string login = "grp" + C;
+	for (int32 n = 2; um_numero("SELECT COUNT(*) FROM `login` WHERE `userid` = '" + login + "'") != 0; ++n)
+		login = "grp" + C + "_" + std::to_string(n);
+	std::string sexo = "M";
+	if (SQL_SUCCESS == Sql_Query(sql_handle, "SELECT `sex` FROM `char` WHERE `char_id` = %u", c) && SQL_SUCCESS == Sql_NextRow(sql_handle)) {
+		char* d = nullptr;
+		Sql_GetData(sql_handle, 0, &d, nullptr);
+		if (d != nullptr && (d[0] == 'M' || d[0] == 'F'))
+			sexo = std::string(1, d[0]);
+	}
+	Sql_FreeResult(sql_handle);
+	char senha[33];
+	for (int32 i = 0; i < 32; ++i)
+		senha[i] = "0123456789abcdef"[rnd() % 16];
+	senha[32] = '\0';
+	std::vector<std::string> q = { "START TRANSACTION",
+		"INSERT INTO `login` (`userid`, `user_pass`, `sex`, `email`, `group_id`, `state`, `birthdate`, `character_slots`) VALUES ('" + login + "', '"
+			+ senha + "', '" + sexo + "', '', 0, 0, '2000-01-01', 0)",
+		"SET @a := LAST_INSERT_ID()",
+		"UPDATE `char` SET `account_id` = @a, `char_num` = 0 WHERE `char_id` = " + C + " AND `account_id` = " + P };
+	for (const char* t : { "sc_data", "skillcooldown", "pet", "vendings", "buyingstores", "party_bookings", "guild_expulsion" })
+		if (tem_tabela(t))
+			q.push_back(std::string("UPDATE `") + t + "` SET `account_id` = @a WHERE `char_id` = " + C);
+	q.push_back("UPDATE `party` SET `leader_id` = @a WHERE `leader_char` = " + C);
+	q.push_back("INSERT INTO `midgard_grupo_conta` (`account_id`, `principal_id`, `char_id`, `criado`) VALUES (@a, " + P + ", " + C + ", UTC_TIMESTAMP())");
+	bool ok = true;
+	for (const std::string& y : q)
+		if (SQL_ERROR == Sql_QueryStr(sql_handle, y.c_str())) {
+			Sql_ShowDebug(sql_handle);
+			ok = false;
+			break;
+		}
+	if (!ok || SQL_ERROR == Sql_QueryStr(sql_handle, "COMMIT")) {
+		Sql_QueryStr(sql_handle, "ROLLBACK");
+		ShowWarning("grupo: ligar o personagem %u desfeito (erro no banco).\n", c);
+		return false;
+	}
+	const int64 a = um_numero("SELECT `account_id` FROM `char` WHERE `char_id` = " + C);
+	if (a > 0)
+		mapa()[static_cast<uint32>(a)] = p;
+	char_get_chardb().erase(c);
+	ShowInfo("grupo: o personagem %u ganhou a conta ligada %lld (principal %u).\n", c, static_cast<long long>(a), p);
+	return true;
+}
+
+/// #811 "Ligar à conta": pedidos em #MG_GRUPO_LIGAR$ (acc_reg_str da principal) viram conta interna (ligar_um). Roda na
+/// lista da seleção.
 inline void ligar_pendentes(uint32 p) {
 	std::string lista;
 	if (SQL_SUCCESS == Sql_Query(sql_handle, "SELECT `value` FROM `acc_reg_str` WHERE `account_id` = %u AND `key` = '#MG_GRUPO_LIGAR$' AND `index` = 0", p)
@@ -189,57 +245,9 @@ inline void ligar_pendentes(uint32 p) {
 		return;
 	Sql_Query(sql_handle, "DELETE FROM `acc_reg_str` WHERE `account_id` = %u AND `key` = '#MG_GRUPO_LIGAR$'", p);
 	std::istringstream in(lista);
-	for (std::string tok; std::getline(in, tok, ',');) {
-		const uint32 c = static_cast<uint32>(std::strtoul(tok.c_str(), nullptr, 10));
-		if (c == 0)
-			continue;
-		const std::string C = std::to_string(c), P = std::to_string(p);
-		if (um_numero("SELECT COUNT(*) FROM `char` WHERE `char_id` = " + C + " AND `account_id` = " + P + " AND `online` = 0 AND `delete_date` = 0") != 1
-				|| um_numero("SELECT COUNT(*) FROM `midgard_grupo_conta` WHERE `char_id` = " + C) != 0
-				|| um_numero("SELECT COUNT(*) FROM `login` WHERE `userid` = 'grp" + C + "'") != 0) {
-			ShowWarning("grupo: ligar recusado para o personagem %u (fora da principal, online, já ligado ou login grp existente).\n", c);
-			continue;
-		}
-		std::string sexo = "M";
-		if (SQL_SUCCESS == Sql_Query(sql_handle, "SELECT `sex` FROM `char` WHERE `char_id` = %u", c) && SQL_SUCCESS == Sql_NextRow(sql_handle)) {
-			char* d = nullptr;
-			Sql_GetData(sql_handle, 0, &d, nullptr);
-			if (d != nullptr && (d[0] == 'M' || d[0] == 'F'))
-				sexo = std::string(1, d[0]);
-		}
-		Sql_FreeResult(sql_handle);
-		char senha[33];
-		for (int32 i = 0; i < 32; ++i)
-			senha[i] = "0123456789abcdef"[rnd() % 16];
-		senha[32] = '\0';
-		std::vector<std::string> q = { "START TRANSACTION",
-			"INSERT INTO `login` (`userid`, `user_pass`, `sex`, `email`, `group_id`, `state`, `birthdate`, `character_slots`) VALUES ('grp" + C + "', '"
-				+ senha + "', '" + sexo + "', '', 0, 0, '2000-01-01', 0)",
-			"SET @a := LAST_INSERT_ID()",
-			"UPDATE `char` SET `account_id` = @a, `char_num` = 0 WHERE `char_id` = " + C + " AND `account_id` = " + P };
-		for (const char* t : { "sc_data", "skillcooldown", "pet", "vendings", "buyingstores", "party_bookings", "guild_expulsion" })
-			if (tem_tabela(t))
-				q.push_back(std::string("UPDATE `") + t + "` SET `account_id` = @a WHERE `char_id` = " + C);
-		q.push_back("UPDATE `party` SET `leader_id` = @a WHERE `leader_char` = " + C);
-		q.push_back("INSERT INTO `midgard_grupo_conta` (`account_id`, `principal_id`, `char_id`, `criado`) VALUES (@a, " + P + ", " + C + ", UTC_TIMESTAMP())");
-		bool ok = true;
-		for (const std::string& y : q)
-			if (SQL_ERROR == Sql_QueryStr(sql_handle, y.c_str())) {
-				Sql_ShowDebug(sql_handle);
-				ok = false;
-				break;
-			}
-		if (!ok || SQL_ERROR == Sql_QueryStr(sql_handle, "COMMIT")) {
-			Sql_QueryStr(sql_handle, "ROLLBACK");
-			ShowWarning("grupo: ligar o personagem %u desfeito (erro no banco).\n", c);
-			continue;
-		}
-		const int64 a = um_numero("SELECT `account_id` FROM `char` WHERE `char_id` = " + C);
-		if (a > 0)
-			mapa()[static_cast<uint32>(a)] = p;
-		char_get_chardb().erase(c);
-		ShowInfo("grupo: o personagem %u ganhou a conta ligada %lld (principal %u).\n", c, static_cast<long long>(a), p);
-	}
+	for (std::string tok; std::getline(in, tok, ',');)
+		if (const uint32 c = static_cast<uint32>(std::strtoul(tok.c_str(), nullptr, 10)); c != 0)
+			ligar_um(p, c);
 }
 
 /// Saída de emergência: pedidos em #MG_GRUPO_DESLIGAR$ (acc_reg_str da principal) devolvem o personagem à principal, numa
@@ -294,7 +302,8 @@ inline void desligar_pendentes(uint32 p, int32 max_chars) {
 				q.push_back(std::string("UPDATE `") + t + "` SET `account_id` = " + P + " WHERE `char_id` = " + C);
 		q.push_back("UPDATE `party` SET `leader_id` = " + P + " WHERE `leader_char` = " + C);
 		q.push_back("DELETE FROM `midgard_grupo_conta` WHERE `account_id` = " + A + " AND `char_id` = " + C);
-		q.push_back("DELETE FROM `login` WHERE `account_id` = " + A + " AND `userid` = 'grp" + C + "'");
+		// Pelo id da conta: depois de uma troca de líder, o nome (grp<char_id>) não é mais o deste personagem (2026-12-18).
+		q.push_back("DELETE FROM `login` WHERE `account_id` = " + A + " AND `userid` LIKE 'grp%'");
 		bool ok = true;
 		for (const std::string& y : q)
 			if (SQL_ERROR == Sql_QueryStr(sql_handle, y.c_str())) {
@@ -446,16 +455,47 @@ inline void vaga(char_session_data& sd, mmo_charstatus& p, int32 max_chars) {
 	ShowWarning("grupo: sem vaga livre na conta %u para mostrar o personagem ligado %u.\n", sd.account_id, p.char_id);
 }
 
+/// #891: entrou por uma vaga normal da principal `p`. Todo OUTRO personagem da principal que está no grupo salvo
+/// (#MG_GRUPO$, o líder de antes entra nele) ganha conta ligada (ligar_um), senão fica preso na principal e não volta ao
+/// grupo: o rAthena deixa um personagem por conta no mapa (2026-12-18: líder Chemical, entrou com o Linker recém-criado).
+/// Quem é da principal e não está no grupo continua onde está. Só na conta principal (conta ligada não faz login).
+inline void soltar_antigos(uint32 p, int32 slot) {
+	if (principal(p) != p)
+		return;
+	const int64 escolhido = um_numero("SELECT `char_id` FROM `char` WHERE `account_id` = " + std::to_string(p) + " AND `char_num` = "
+		+ std::to_string(slot) + " AND `delete_date` = 0");
+	if (escolhido <= 0)
+		return;
+	std::string lista;
+	if (SQL_SUCCESS == Sql_Query(sql_handle, "SELECT `value` FROM `acc_reg_str` WHERE `account_id` = %u AND `key` = '#MG_GRUPO$' AND `index` = 0", p)
+			&& SQL_SUCCESS == Sql_NextRow(sql_handle)) {
+		char* d = nullptr;
+		Sql_GetData(sql_handle, 0, &d, nullptr);
+		lista = d != nullptr ? d : "";
+	}
+	Sql_FreeResult(sql_handle);
+	std::istringstream in(lista);
+	for (std::string tok; std::getline(in, tok, ',');) {
+		const uint32 c = static_cast<uint32>(std::strtoul(tok.c_str(), nullptr, 10));
+		if (c == 0 || c == static_cast<uint32>(escolhido)
+				|| um_numero("SELECT COUNT(*) FROM `char` WHERE `char_id` = " + std::to_string(c) + " AND `account_id` = " + std::to_string(p)) != 1)
+			continue;
+		if (ligar_um(p, c))
+			ShowInfo("grupo: %u entrou pela vaga %d da principal %u; %u, que estava no grupo, foi para conta ligada.\n",
+				static_cast<uint32>(escolhido), slot, p, c);
+	}
+}
+
 /// Escolheu a vaga `slot` na seleção. Vaga virtual: o personagem ligado vira o líder (vem para a principal, na vaga
 /// escolhida) e o personagem da principal que está no grupo salvo vai para a conta ligada dele. false = não deu (a seleção
 /// recusa); vaga normal devolve true sem fazer nada.
 inline bool remanejar(char_session_data& sd, int32 slot) {
 	auto vm = virtuais().find(sd.account_id);
-	if (vm == virtuais().end())
+	if (vm == virtuais().end() || vm->second.find(slot) == vm->second.end()) {
+		soltar_antigos(sd.account_id, slot);   // #891: vaga normal; o líder antigo não pode ficar preso na principal
 		return true;
+	}
 	auto vs = vm->second.find(slot);
-	if (vs == vm->second.end())
-		return true;
 	const uint32 p = sd.account_id, m = vs->second;
 	const int64 a = um_numero("SELECT `account_id` FROM `char` WHERE `char_id` = " + std::to_string(m) + " AND `delete_date` = 0");
 	if (a <= 0 || principal(static_cast<uint32>(a)) != p || static_cast<uint32>(a) == p) {
