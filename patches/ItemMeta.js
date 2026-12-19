@@ -16,6 +16,7 @@
  *   ItemMeta.families(item)        // famílias de classe que equipam (para agrupar)
  *   ItemMeta.ids()                 // todos os IDs do item_db (Caixas: itens fora das caixas, #913)
  *   ItemMeta.hatEffect(item)       // efeito de chapéu que o item liga (aura, pé...) ou 0 (#913)
+ *   ItemMeta.view(item)            // View do item_db (visual que o servidor manda: chapéu, capa, escudo) ou 0 (#913)
  *
  * Regra de classe = a do rAthena renewal (pc_job_can_use_item + pc_isItemClass).
  */
@@ -351,8 +352,14 @@ export function hatEffect(item) {
 	return (META.fx && META.fx[String(idOf(item))]) || 0;
 }
 
+/** View do item_db: o visual que o servidor manda para chapéu, capa e escudo (`id->look`), ou 0. Prefira ao ClassNum do
+ *  itemInfo do client, que falta ou difere em parte dos costumes novos (ex.: 480288, ClassNum 0 e View 164; #913). */
+export function view(item) {
+	return (META.vw && META.vw[String(idOf(item))]) || 0;
+}
+
 const ItemMeta = {
-	get, known, ids, hatEffect, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, hatEffect, view, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

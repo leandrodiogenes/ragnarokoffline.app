@@ -21,10 +21,12 @@ tabela `jobs` (id do client -> mapid); o ItemMeta.js aplica as mesmas condiçõe
 
 Efeitos de chapéu (#913): item cujo Script/EquipScript liga `hateffect(HAT_EF_X, true)` (aura, efeito no pé...) vai
 em `fx` {id: número do efeito} (enum e_hat_effects do script.hpp). O ItemVisual conta esses itens como "com visual".
+O View do item_db (visual que o servidor manda para chapéu, capa e escudo) vai em `vw` {id: View}: o ClassNum do
+itemInfo do client falta em parte dos costumes novos (ex.: 480288 tem ClassNum 0 e View 164).
 
 Formato (compacto):
   { v, jobs: {jobId: mapid}, sets: [[b0, b1, b2, upper]], loc: [nomes],
-    i: { id: [sell, weight10, type, subtype, elvMin, elvMax, locMask, set, gender, flags] }, fx: { id: hatEffect } }
+    i: { id: [sell, weight10, type, subtype, elvMin, elvMax, locMask, set, gender, flags] }, fx: { id: hatEffect }, vw: { id: View } }
   - type/subtype: índices em `types`/`subtypes`;
   - set: índice em `sets` (-1 = não é equipamento);
   - gender: 0 feminino, 1 masculino, 2 ambos; flags: 1 = NoSell.
@@ -208,7 +210,9 @@ for path in db_files():
 # efeitos de chapéu: nome -> número (o script do rAthena lê as constantes sem diferenciar maiúsculas)
 m = re.search(r"enum e_hat_effects\s*:?\s*\w*\s*\{(.*?)\};", read("src/map/script.hpp"), re.S)
 HAT = {k.upper(): v for k, v in parse_enum(m.group(1), {}, "HAT_EF_").items()}
-HATFX = re.compile(r"hateffect\s*\(\s*(HAT_EF_\w+)\s*,\s*(?:true|1)\s*\)", re.I)
+# com ou sem parênteses: `hateffect(HAT_EF_X, true);` e `hateffect HAT_EF_X,true;` (os dois existem no item_db, #913);
+# pegadas (FOOTPRINT_EF_*) ficam no mesmo enum e vão pelo mesmo comando
+HATFX = re.compile(r"hateffect\s*\(?\s*((?:HAT|FOOTPRINT)_EF_\w+)\s*,\s*(?:true|1)\b", re.I)
 
 
 def hat_effect(it):
@@ -231,11 +235,13 @@ def idx(table, value):
     return table.index(value)
 
 
-out, fx = {}, {}
+out, fx, vw = {}, {}, {}
 for iid, it in sorted(items.items()):
     h = hat_effect(it)
     if h is not None:
         fx[str(iid)] = h
+    if it.get("View"):  # visual que o servidor manda (chapéu, capa, escudo): o ClassNum do itemInfo do client às vezes falta ou difere
+        vw[str(iid)] = int(it["View"])
     typ = str(it.get("Type") or "Etc").capitalize()
     buy = it.get("Buy")
     sell = it.get("Sell")
@@ -268,7 +274,7 @@ data = {
                                       "ITEMJ_THIRD_BABY", "ITEMJ_FOURTH", "ITEMJ_ALL")},
     "mapid": {k[6:]: v for k, v in env.items() if k.startswith("MAPID_") and not k.endswith("MASK") and k != "MAPID_ALL"},
     "jobs": {str(k): v for k, v in sorted(JOBS.items())},
-    "types": TYPES, "subtypes": subtypes, "loc": locs, "sets": sets, "i": out, "fx": fx,
+    "types": TYPES, "subtypes": subtypes, "loc": locs, "sets": sets, "i": out, "fx": fx, "vw": vw,
 }
 OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-print(f"{len(out)} itens, {len(sets)} conjuntos de classe, {len(JOBS)} classes, {len(fx)} com efeito de chapéu -> {OUT} ({OUT.stat().st_size // 1024} KB)")
+print(f"{len(out)} itens, {len(sets)} conjuntos de classe, {len(JOBS)} classes, {len(fx)} com efeito de chapéu, {len(vw)} com View -> {OUT} ({OUT.stat().st_size // 1024} KB)")

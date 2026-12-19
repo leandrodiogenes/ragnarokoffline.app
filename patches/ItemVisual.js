@@ -14,9 +14,10 @@
  *   ItemVisual.lookOf(id)          // { part, v, txt, view } ou null
  *   await ItemVisual.spriteIndex() // lista de sprites do servidor de arquivos (uma vez por sessão, ~0,6 s)
  *   ItemVisual.spriteState(id)     // 'yes' | 'fx' (só efeito) | 'no' (chapéu/capa sem desenho) | 'none' (sem lugar) | 'unknown'
- *   ItemVisual.tryOn(fx) / untry(fx?) // liga/tira o efeito de chapéu no personagem do jogador, só no client (tryOn: '' ou erro)
+ *   ItemVisual.tryItem(id) / untry() // veste no personagem do jogador, só no client: efeito de chapéu + visual na peça ('' ou erro)
+ *   ItemVisual.tryOn(fx)           // só o efeito de chapéu
  *
- * Chapéu e capa usam o ClassNum (view) do itemInfo; arma e escudo, o próprio id (o client acha o desenho pelo tipo, como
+ * Chapéu e capa usam o View do item_db (ItemMeta.view, o que o servidor manda; sem ele, o ClassNum do itemInfo); arma e escudo, o próprio id (o client acha o desenho pelo tipo, como
  * no jogo). Sem ClassNum, o chapéu não aparece e o visualizador avisa. Item que liga efeito de chapéu (aura, pé; tabela
  * `fx` do ItemMeta, do `hateffect` no script) conta como visual: o efeito não aparece no canvas, então o visualizador
  * oferece "Provar no personagem". Guia: UI-PADROES.md → "ItemVisual".
@@ -46,7 +47,8 @@ const nameOf = id => itemName?.(id) || DB.getItemInfo(id)?.identifiedDisplayName
 
 function partOf(m, id) {
 	const loc = new Set(m.loc.map(n => n.replace(/^Costume_/, '')));
-	const view = Number(DB.getItemInfo(id)?.ClassNum) || 0;
+	// o View do item_db é o que o servidor manda no jogo; o ClassNum do itemInfo do client falta ou difere em parte dos costumes
+	const view = Number(ItemMeta.view?.(id)) || Number(DB.getItemInfo(id)?.ClassNum) || 0;
 	if (m.type === 'Weapon') return { part: 'weapon', v: id, txt: 'arma', view };
 	if (loc.has('Left_Hand')) return { part: 'shield', v: id, txt: 'escudo', view };
 	if (loc.has('Head_Top')) return { part: 'accessory2', v: view, txt: 'cabeça, topo', view };
@@ -69,18 +71,46 @@ export const has = id => !!lookOf(id);
 
 // ---------------------------------------------------------------- provar o efeito no personagem (#913)
 // O efeito de chapéu é desenhado pelo jogo no mapa (STR/EffectTable em WebGL), não no canvas do visualizador. "Provar"
-// liga o efeito no SEU personagem, só neste client (como o pacote de hat effect faria), até "Tirar" ou até o visualizador
+// liga o efeito no SEU personagem, só neste client (como o pacote de hat effect faria; ao abrir um item com efeito ele
+// já liga sozinho), até "Tirar" ou até o visualizador
 // fechar por qualquer caminho (Fechar, Esc, janela fechada ou desmontada). Não muda nada no servidor nem no personagem.
 // Se você já usa esse efeito de verdade, não mexe.
 const trying = new Set();   // efeitos provados agora
-export const isTrying = fx => trying.has(fx);
-/** Tira o efeito provado (ou todos, sem `fx`). */
+const lookTry = new Map();  // peça -> { prev, v }: visual do item vestido no personagem só no client (#913)
+export const isTrying = fx => trying.has(fx) || lookTry.size > 0;
+/** Tira o que foi provado: o efeito `fx` (ou todos, sem `fx`) e, sem `fx`, também o visual vestido. */
 export function untry(fx) {
 	const e = Session.Entity;
 	for (const f of fx ? [fx] : [...trying]) {
 		if (!trying.delete(f)) continue;
 		if (e) EffectManager.removeHatEffect(e.GID, f);
 	}
+	if (fx) return;
+	for (const [part, { prev, v }] of lookTry) {
+		lookTry.delete(part);
+		if (!e) continue;
+		// só volta se ninguém mudou a peça no meio (o servidor manda o visual novo quando o jogador troca de item)
+		const now = Number(e[part]) || 0;
+		if (now !== v && now !== prev) continue;
+		e[part] = prev;   // 0 = sem peça: o desenho só mostra valor > 0
+		// o sprite provado pode terminar de carregar depois e voltar por cima: confere de novo
+		setTimeout(() => { if (!lookTry.has(part) && (Number(e[part]) || 0) === v) e[part] = prev; }, 1500);
+	}
+}
+/** Veste o visual do item (chapéu, capa, arma, escudo) no personagem do jogador, só no client, até `untry()`. */
+function tryLook(L) {
+	const e = Session.Entity;
+	if (!e || !L?.part || !L.v) return;
+	const cur = lookTry.get(L.part);
+	lookTry.set(L.part, { prev: cur ? cur.prev : Number(e[L.part]) || 0, v: L.v });
+	e[L.part] = L.v;
+}
+/** Prova o item no personagem: o efeito de chapéu e, se tiver desenho, o visual na peça dele. '' ou o motivo de não ligar o efeito. */
+export function tryItem(id) {
+	const L = lookOf(id);
+	if (!L) return 'Este item não aparece no personagem.';
+	if (L.part && spriteState(id) !== 'no' && spriteState(id) !== 'fx') tryLook(L);
+	return L.fx ? tryOn(L.fx) : '';
 }
 export function tryOn(fx) {
 	const e = Session.Entity;
@@ -194,8 +224,12 @@ export function attach(host, { fail = () => {} } = {}) {
 				viewer = createViewer(el, fail);
 				el.lastElementChild?.classList.add('ui-scope');   // botões sem classe do visualizador no tema
 			}
-			if (id !== current) untry();   // outro item: o efeito provado do anterior sai
+			const fresh = id !== current;
+			if (fresh) untry();   // outro item: o efeito provado do anterior sai
 			current = id;
+			// item com aura: já veste no personagem ao abrir, efeito e visual juntos (o canvas não desenha efeito); trocar
+			// classe/sexo não religa o que o jogador tirou. Falha (pegadas, já usando de verdade, sem mapa) fica quieta.
+			if (fresh && L.fx) tryItem(id);
 			const e = Session.Entity;
 			if (pick.job < 0) pick.job = Number(e?.job) || CLASSES[0][1];
 			if (pick.sex < 0) pick.sex = Number(e?.sex) || 0;
@@ -208,9 +242,9 @@ export function attach(host, { fail = () => {} } = {}) {
 			info.className = 'iv-info';
 			const noView = (L.part === 'robe' || L.part.startsWith('accessory')) && !L.view;
 			const st = spriteState(id);
-			info.innerHTML = `#${id} · ${esc(ItemMeta.typeText(id) || '')} · ${L.part ? `vestido em: ${esc(L.txt)}` : 'só efeito'}${L.view ? ` · ClassNum ${L.view}` : ''}`
+			info.innerHTML = `#${id} · ${esc(ItemMeta.typeText(id) || '')} · ${L.part ? `vestido em: ${esc(L.txt)}` : 'só efeito'}${L.view ? ` · View ${L.view}` : ''}`
 				+ (L.fx ? ` <span class="ui-tag info">efeito no personagem (nº ${L.fx}): o jogo desenha no mapa, não aqui</span>`
-					: noView ? ' <span class="ui-tag warn">sem ClassNum no client: o item não aparece</span>'
+					: noView ? ' <span class="ui-tag warn">sem View/ClassNum: o item não aparece</span>'
 					: st === 'no' ? ' <span class="ui-tag warn">sem sprite no client: o item não aparece</span>'
 					: L.part === 'weapon' ? ' · se a arma não aparecer, escolha uma classe que a use' : '');
 			const extra = [
@@ -224,11 +258,12 @@ export function attach(host, { fail = () => {} } = {}) {
 					const on = isTrying(L.fx);
 					b.className = `ui-btn sm iv-try ${on ? 'danger' : 'pri'}`;
 					b.textContent = on ? 'Tirar do personagem' : 'Provar no personagem';
-					b.title = on ? 'Tira o efeito do seu personagem' : 'Liga o efeito no seu personagem, só neste client, até Tirar ou fechar o visualizador (afaste a janela para ver)';
+					b.title = on ? 'Tira o efeito (e o visual provado) do seu personagem'
+						: 'Veste o item no seu personagem (efeito e visual), só neste client, até Tirar ou fechar o visualizador (afaste a janela para ver)';
 				};
 				b.addEventListener('click', () => {
-					if (isTrying(L.fx)) untry(L.fx);
-					else { const err = tryOn(L.fx); if (err) fail(err); }
+					if (isTrying(L.fx)) untry();
+					else { const err = tryItem(id); if (err) fail(err); }
 					paint();
 				});
 				paint();
@@ -239,17 +274,17 @@ export function attach(host, { fail = () => {} } = {}) {
 			stop();
 			const tick = () => {
 				// fechou (Fechar, Esc, janela fechada ou desmontada no teleporte): o efeito provado sai junto
-				if (!viewer?.active || !parent?.isConnected) { untry(); return; }
+				if (!viewer?.active || !parent?.isConnected) { untry(); current = 0; return; }
 				viewer.render();
 				raf = requestAnimationFrame(tick);
 			};
 			raf = requestAnimationFrame(tick);
 			return true;
 		},
-		close() { if (viewer?.active) viewer.close(); stop(); untry(); },
+		close() { if (viewer?.active) viewer.close(); stop(); untry(); current = 0; },
 	};
 	return api;
 }
 
-const ItemVisual = { css, lookOf, has, attach, spriteIndex, spriteState, tryOn, untry, isTrying };
+const ItemVisual = { css, lookOf, has, attach, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying };
 export default ItemVisual;

@@ -110,9 +110,9 @@ tr.gone .name{text-decoration:line-through}
 .fx-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 0 10px}
 .fx-tools>.ui-search{flex:1;min-width:200px}
 .fx-tools .lbl{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
-.fx-tools select[data-fpos]{width:230px}.fx-tools select[data-fspr]{width:230px}.fx-tools select[data-fsort]{width:200px}
+.fx-tools select[data-fpos]{width:230px}.fx-tools select[data-fspr]{width:240px}.fx-tools select[data-fsort]{width:200px}
 .c-id{width:80px}.c-add{width:200px}
-.tools select[data-bspr]{width:230px}
+.tools select[data-bspr]{width:240px}
 .ix-list .islot{cursor:pointer}
 td.c-add{overflow:visible}
 .fx-more{display:flex;justify-content:center;padding:10px}
@@ -754,15 +754,17 @@ function foraRow(id) {
 }
 
 /** Filtro de sprite: '' todos, 'yes' com sprite, 'no' chapéu/capa sem desenho, 'none' sem lugar no personagem. */
-const SPR_T = { '': 'Sprite: todos', yes: 'Com sprite', fx: 'Só efeito (aura, pé...)', no: 'Sem sprite', none: 'Sem visual (armadura, calçado...)' };
+// 'aura' cruza com os outros: todo item que liga efeito de chapéu, com ou sem sprite (os demais são estados exclusivos)
+const SPR_T = { '': 'Sprite: todos', yes: 'Com sprite', aura: 'Com aura/efeito (todos)', fx: 'Só efeito (sem sprite)', no: 'Sem sprite', none: 'Sem visual (armadura, calçado...)' };
+const hasAura = id => !!ItemVisual.lookOf(id)?.fx;
 /** O item passa no filtro de sprite `want` ('' = todos)? Enquanto a lista do servidor não chega, passa. */
-const sprMatch = (id, want) => { if (!want) return true; const st = ItemVisual.spriteState(id); return st === 'unknown' || st === want; };
+const sprMatch = (id, want) => { if (!want) return true; if (want === 'aura') return hasAura(id); const st = ItemVisual.spriteState(id); return st === 'unknown' || st === want; };
 const sprOk = id => sprMatch(id, F.spr);
 /** Texto das opções do filtro de sprite com a contagem de `ids` (só o texto muda; o select tem largura fixa). */
 function sprCounts(sel, ids) {
 	if (!sel) return;
-	const c = { yes: 0, fx: 0, no: 0, none: 0, unknown: 0 };
-	for (const id of ids) c[ItemVisual.spriteState(id)]++;
+	const c = { yes: 0, aura: 0, fx: 0, no: 0, none: 0, unknown: 0 };
+	for (const id of ids) { c[ItemVisual.spriteState(id)]++; if (hasAura(id)) c.aura++; }
 	for (const o of sel.options) {
 		const t = `${SPR_T[o.value]}${c.unknown && (o.value === 'yes' || o.value === 'no' || o.value === 'fx') ? ' (…)' : ` (${fmt(o.value ? c[o.value] : ids.length)})`}`;
 		if (o.textContent !== t) o.textContent = t;
