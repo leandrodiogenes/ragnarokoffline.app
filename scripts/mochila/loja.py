@@ -48,6 +48,15 @@ def apply(root, rb):
         "\tif (globalThis.__lojaWindow?.openSell?.(pkt.itemList)) return;",
         "__lojaWindow?.openSell", "Store.js (onSellList)")
     s = _insert_after(
+        s, "function onMarketShop(pkt) {",
+        "\n\t// loja-npc: MARKETSHOP usa a mesma janela, com protocolo próprio\n"
+        "\tif (globalThis.__lojaWindow?.openMarket?.(pkt.itemList)) return;",
+        "__lojaWindow?.openMarket", "Store.js (onMarketShop)")
+    s = _insert_after(
+        s, "function onMarketShopResult(pkt) {",
+        "\n\tif (globalThis.__lojaWindow?.onMarketResult?.(pkt)) return; // loja-npc",
+        "__lojaWindow?.onMarketResult", "Store.js (onMarketShopResult)")
+    s = _insert_after(
         s, "function onBuyResult(pkt) {",
         "\n\tglobalThis.__lojaWindow?.onResult?.('buy', pkt.result); // loja-npc",
         "__lojaWindow?.onResult?.('buy'", "Store.js (onBuyResult)")

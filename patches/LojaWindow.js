@@ -78,7 +78,7 @@ let dealNAID = 0;       // NPC da última escolha Comprar/Vender (ZC.SELECT_DEAL
 let shopNAID = 0;       // NPC da loja aberta (0 = não dá para recarregar)
 let reopening = 0;      // timer: esperando a lista nova depois de comprar/vender
 let showLocked = false; // venda: mostrar os travados (apagados, sem venda)
-let via = 'npc';        // 'npc' (pacote da loja) | 'inv' (bolso) | 'kafra' (#170/#171)
+let via = 'npc';        // 'npc' (loja comum) | 'market' (MARKETSHOP) | 'inv' (bolso) | 'kafra' (#170/#171)
 let ask = null;         // transporte do @vendaui (ExtensionBridge)
 let pocketBusy = false;
 let pocketSid = -1;      // depósito da lista (o servidor recusa se a página trocou)
@@ -213,6 +213,23 @@ LojaWindow.openBuy = function (itemList) {
 	return open('buy', list);
 };
 
+/** MARKETSHOP usa estoque e pacote de compra próprios (ex.: Mado Gear Merchant). */
+LojaWindow.openMarket = function (itemList) {
+	if (!prefs.enabled) return false;
+	via = 'market';
+	const list = (itemList || []).filter(x => x.qty !== 0).map((x, i) => {
+		const item = { ITID: x.ITID, IsIdentified: 1, count: 1, type: x.type };
+		const stock = x.qty === 0xffffffff ? Infinity : Math.max(0, Number(x.qty) || 0);
+		return {
+			key: `m${i}`, order: i, item, price: x.price, base: x.price,
+			stock, max: Math.min(stock, STACK_MAX), have: ownedCount(x.ITID),
+			weight: x.weight ?? weightOf(x.ITID), cat: catOf(x.type), qty: 0,
+			valuable: '', stackable: isStackable(x.type)
+		};
+	});
+	return open('buy', list);
+};
+
 LojaWindow.openSell = function (itemList) {
 	if (!prefs.enabled) return false;
 	via = 'npc';
@@ -257,7 +274,7 @@ LojaWindow.openPocket = async function (src = 'inv', refresh = false) {
 	if (src === 'kafra' && !storageUI()?.__active) { say('Abra a Kafra para vender os itens dela.', true); return false; }
 	pocketBusy = true;
 	try {
-		if (!refresh && this.__active && via === 'npc') this.remove();
+		if (!refresh && this.__active && (via === 'npc' || via === 'market')) this.remove();
 		const data = await pocketRequest(`lista ${src}`);
 		const v0 = UIManager.getComponent('Inventory')?.name === 'InventoryV0';
 		const list = [];
@@ -462,6 +479,7 @@ function rowEl(r) {
 	const bits = [];
 	if (r.weight) bits.push(`Peso ${fmtWeight(r.weight)}`);
 	bits.push(`Você tem ${fmt(r.have)}`);
+	if (via === 'market' && Number.isFinite(r.stock)) bits.push(`Estoque ${fmt(r.stock)}`);
 	meta.textContent = bits.join(' · ');
 	info.append(meta);
 
@@ -671,6 +689,15 @@ function submit() {
 	disarm();
 	let picked = rows.filter(r => r.qty > 0);
 	if (!picked.length) return;
+	if (via === 'market') {
+		const pkt = new PACKET.CZ.NPC_MARKET_PURCHASE();
+		for (const r of picked) pkt.itemList.push({ itemId: r.item.ITID, amount: r.qty });
+		pending = { mode, count: t.count, total: t.total, lines: picked.map(r => ({ key: r.key, qty: r.qty })) };
+		go.disabled = true;
+		go.textContent = 'Enviando…';
+		Network.sendPacket(pkt);
+		return;
+	}
 	if (via !== 'npc') { submitPocket(picked, t); return; }
 	let pkt;
 	if (mode === 'sell') {
@@ -767,12 +794,40 @@ LojaWindow.onResult = function (kind, result) {
 	return true;
 };
 
+/** Resultado da MARKETSHOP: o servidor mantém o trato aberto para outra compra. */
+LojaWindow.onMarketResult = function (pkt) {
+	if (!this.__active || via !== 'market') return false;
+	const p = pending;
+	pending = null;
+	const go = $('.lw-go');
+	if (go) go.textContent = 'Comprar';
+	if (pkt?.result === 0 || pkt?.result === 1) {
+		for (const line of p?.lines || []) {
+			const r = rows.find(x => x.key === line.key);
+			if (!r) continue;
+			r.qty = 0;
+			r.have += line.qty;
+			if (Number.isFinite(r.stock)) {
+				r.stock = Math.max(0, r.stock - line.qty);
+				r.max = Math.min(r.stock, STACK_MAX);
+			}
+		}
+		draw();
+		if (p) say(`Comprou ${fmt(p.count)} ${p.count === 1 ? 'item' : 'itens'} por ${fmt(p.total)} z.`);
+	} else {
+		updateFoot();
+		say('A loja não concluiu a compra. Confira zeny, peso e estoque.', true);
+	}
+	return true;
+};
+
 function sendClose() {
 	if (closeSent) return;
 	closeSent = true;
-	if (via !== 'npc') return;  // bolso/Kafra: não há trato com NPC aberto
+	if (via !== 'npc' && via !== 'market') return;  // bolso/Kafra: não há trato com NPC aberto
 	let pkt;
-	if (PACKETVER.value < 20131223) pkt = mode === 'sell' ? new PACKET.CZ.PC_SELL_ITEMLIST() : new PACKET.CZ.PC_PURCHASE_ITEMLIST();
+	if (via === 'market') pkt = new PACKET.CZ.NPC_MARKET_CLOSE();
+	else if (PACKETVER.value < 20131223) pkt = mode === 'sell' ? new PACKET.CZ.PC_SELL_ITEMLIST() : new PACKET.CZ.PC_PURCHASE_ITEMLIST();
 	else pkt = new PACKET.CZ.NPC_TRADE_QUIT();
 	Network.sendPacket(pkt);
 }
