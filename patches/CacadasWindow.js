@@ -2994,8 +2994,19 @@ function lerGfila(text) {
 }
 async function gfilaAsk(linha) {
 	if (linha === 'gfila' && quandoAssentar('gfila', () => gfilaAsk('gfila'))) return;   // #906: leitura automática espera o mapa
-	try { lerGfila(await rawAsk('botui', linha, 8000)); } catch (error) { message(error.message, 'error'); }
+	const acao = linha !== 'gfila';   // pôr/tirar/limpar a fila pela janela
+	let ok = false;
+	try { lerGfila(await rawAsk('botui', linha, 8000)); ok = true; } catch (error) { message(error.message, 'error'); }
 	if (CacadasWindow.__active && (emGrupo() || tab === 'active')) draw();
+	// #908: o rastreador começa na visão Fila quando há algo na fila (1ª leitura da sessão) e vai para ela quando você põe ou
+	// tira caçadas da fila pela janela (fila vazia depois disso: volta para Todas).
+	if (ok && (acao || !ctGrupo.inicioVisto)) {
+		const antes = ctGrupo.filtro;
+		if (gfila.ordem.length) ctGrupo.filtro = 'fila';
+		else if (acao && ctGrupo.filtro === 'fila') ctGrupo.filtro = 'todas';
+		ctGrupo.inicioVisto = true;
+		if (ctGrupo.filtro !== antes) { CacadasTracker.update(true); return; }
+	}
 	if (ctGrupo.filtro === 'fila') CacadasTracker.update();   // #905
 }
 function faixaFila(list) {
@@ -3631,6 +3642,8 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-who::before{content:"\\25BE";font-size:9px;color:var(--ui-tx-3)}
 #CacadasTracker .ct-who.fechado::before{content:"\\25B8"}
 #CacadasTracker .ct-who i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+#CacadasTracker .ct-feitas{margin-top:6px;color:var(--ui-ok)}
+#CacadasTracker .ct-dono{font-weight:normal;color:var(--ui-tx-2)}
 #CacadasTracker .ct-who .eu{padding:0 5px;border-radius:7px;background:var(--ui-ac);color:var(--ui-on-ac);font-size:9px}
 #CacadasTracker .ct-who .cont{color:var(--ui-tx-3);font-weight:400}
 #CacadasTracker .ct-who .pr{margin-left:auto;color:var(--ui-ok);font-weight:700}
@@ -3816,6 +3829,43 @@ function ctBotaoFila() {
 	});
 	return b;
 }
+/**
+ * #907 (decisão do usuário): a visão Fila é sequencial, então mostra uma lista só, na ordem da fila, sem os blocos por
+ * personagem; cada cartão leva a cor e o nome do dono. As concluídas (prontas e ainda na fila) vão para uma lista à parte no
+ * fim; as entregues saem da fila no servidor e contam só no "finalizadas/total" do seletor Fila.
+ */
+function ctFilaSequencia(body) {
+	const porCid = new Map(grupo.chars.map(c => [c.cid, c]));
+	const vez = [], feitas = [];
+	for (const k of gfila.ordem) {
+		const [cid, slot] = k.split(':').map(Number), c = porCid.get(cid);
+		if (!c) continue;
+		const semanal = slot >= 50, h = semanal ? c.wk?.entries?.[slot - 50] : c.st?.active?.[slot];
+		if (!h || (semanal && !(h.wstate >= 1 && h.wstate <= 3))) continue;
+		(prontaNaFila(h, k) ? feitas : vez).push({ c, h, slot, semanal });
+	}
+	const cartao = ({ c, h, slot, semanal }) => {
+		const antes = body.lastElementChild;
+		ctCartoes(body, semanal ? [] : [{ h, slot }], semanal ? [{ h, slot: slot - 50 }] : [],
+			s2 => CacadasWindow.abrirDoGrupo(c, s2), k2 => CacadasWindow.abrirDoGrupo(c, 50 + k2), corDe(c.job));
+		const card = body.lastElementChild;
+		if (card && card !== antes) card.querySelector('.ct-name')?.prepend(el('span', 'ct-dono', `${c.nome} · `));
+	};
+	for (const e of vez) cartao(e);
+	if (!vez.length && !feitas.length)
+		body.append(el('div', 'ct-empty', gfila.loaded ? 'Nenhuma caçada do grupo na fila.' : 'Lendo a fila do grupo...'));
+	else if (!vez.length) body.append(el('div', 'ct-empty', 'Todas as caçadas da fila estão prontas.'));
+	if (feitas.length) {
+		const fechado = ctGrupo.fechados.has('fila-feitas');
+		const who = el('div', 'ct-who ct-feitas' + (fechado ? ' fechado' : ''));
+		who.innerHTML = `Concluídas<span class="cont">${feitas.length}</span>`;
+		who.title = fechado ? 'Mostrar as concluídas' : 'Recolher';
+		who.addEventListener('click', () => { fechado ? ctGrupo.fechados.delete('fila-feitas') : ctGrupo.fechados.add('fila-feitas'); CacadasTracker.update(true); });
+		body.append(who);
+		if (!fechado) for (const e of feitas) cartao(e);
+	}
+	return { ativas: vez.length + feitas.length, prontas: feitas.length };
+}
 /** #832: rastreador do grupo. Uma seção por personagem (você primeiro), recolhível; filtro "Todas / Este mapa". */
 const ctGrupo = { filtro: 'todas', fechados: new Set() };   // filtro: 'todas' | 'mapa' | 'fila' (#905)
 function ctDesenhaGrupo(r, body) {
@@ -3856,8 +3906,13 @@ function ctDesenhaGrupo(r, body) {
 		filtro.append(b);
 	}
 	body.append(filtro);
-	if (ctGrupo.filtro === 'fila' && !gfila.loaded) { gfila.loaded = true; gfilaAsk('gfila'); }   // #905: relida depois de reler o grupo
-	if (ctGrupo.filtro === 'fila') { const fixo = el('div', 'ct-fila-fixo'); fixo.append(ctBotaoFila()); body.append(fixo); }   // fundo próprio: tapa os cartões ao rolar sem cobrir os seletores
+	if ((ctGrupo.filtro === 'fila' || !ctGrupo.inicioVisto) && !gfila.loaded) { gfila.loaded = true; gfilaAsk('gfila'); }   // #905; #908: 1ª leitura escolhe a visão
+	if (ctGrupo.filtro === 'fila') {
+		const fixo = el('div', 'ct-fila-fixo');   // fundo próprio: tapa os cartões ao rolar sem cobrir os seletores
+		fixo.append(ctBotaoFila());
+		body.append(fixo);
+		return ctFilaSequencia(body);   // #907: lista única na ordem da fila, concluídas no fim
+	}
 	let ativas = 0, prontas = 0;
 	const chars = [...grupo.chars].sort((a, b) => b.eu - a.eu);
 	for (const c of chars) {
