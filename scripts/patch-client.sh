@@ -2,7 +2,7 @@
 # Apply Ragnarok Offline's own additions to the vendored roBrowserLegacy checkout.
 #
 # Fixes to roBrowserLegacy itself are not here. They are commits on the
-# `ragnarokoffline` branch of Flux159/roBrowserLegacy, which is what
+# `ragnarokoffline` branch of leandrodiogenes/roBrowserLegacy, which is what
 # config/VENDOR_PINS fetches, so they can be offered upstream as they are -- see
 # docs/FORKS.md. What stays is what is ours: the lockfile, the stylist window,
 # the app's wording and window layout, and the extension hooks applied by

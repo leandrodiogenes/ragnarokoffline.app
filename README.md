@@ -221,8 +221,8 @@ never meant to run on one. So we do not port it; we bring Linux. The same holds 
 Windows, which is how one codebase covers three platforms.
 
 Both are built from our forks,
-[Flux159/rathena](https://github.com/Flux159/rathena) and
-[Flux159/roBrowserLegacy](https://github.com/Flux159/roBrowserLegacy): upstream,
+[leandrodiogenes/rathena](https://github.com/leandrodiogenes/rathena) and
+[leandrodiogenes/roBrowserLegacy](https://github.com/leandrodiogenes/roBrowserLegacy): upstream,
 plus our fixes as ordinary commits we can send back upstream
 ([docs/FORKS.md](docs/FORKS.md)). What is ours alone is added at build time:
 the client's stylist window, extension hooks and wording from `patches/` and
@@ -334,7 +334,7 @@ change between macOS, Windows and Linux; only the host-side VM integration does.
 |---|---|---|---|
 | [rAthena](https://github.com/rathena/rathena) | upstream, GPL-3.0 | [Flux159/rathena](https://github.com/Flux159/rathena) | the server. Built arch-native at image build time from the fork's `ragnarokoffline` branch, plus the optional population engine below |
 | [Population Engine](https://github.com/YlenXWalker/Population-Engine) | upstream, GPL-3.0 | none: a modified copy in `third-party/` | server-side AI characters, compiled in but off by default. See its README |
-| [roBrowserLegacy](https://github.com/MrAntares/roBrowserLegacy) | upstream, GPL-3.0 | [Flux159/roBrowserLegacy](https://github.com/Flux159/roBrowserLegacy) | the client. Built from the fork's `ragnarokoffline` branch, with our additions in `patches/` |
+| [roBrowserLegacy](https://github.com/MrAntares/roBrowserLegacy) | upstream, GPL-3.0 | [leandrodiogenes/roBrowserLegacy](https://github.com/leandrodiogenes/roBrowserLegacy) | the client. Built from the fork's `ragnarokoffline` branch, with our additions in `patches/` |
 | [RemoteClient](https://github.com/Flux159/roBrowserLegacy-RemoteClient-Rust) | ours, GPL-3.0 | not a fork | Rust rewrite of roBrowserLegacy's Node asset server |
 
 How the forks are kept, and what goes on them rather than in `patches/`: [docs/FORKS.md](docs/FORKS.md).

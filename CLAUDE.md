@@ -48,7 +48,7 @@ file.
 |---|---|---|---|
 | [nebula](https://github.com/Flux159/nebula) | ours | host | the microVM will not boot; guest images; `NEBULA_MIN_VERSION` |
 | [rAthena](https://github.com/rathena/rathena) | upstream, built from our fork [leandrodiogenes/rathena](https://github.com/leandrodiogenes/rathena), vendored at `vendor/rathena` | in containers, in the VM | anything about rules: drops, refine, quests, NPCs, what a feature flag switches on |
-| [roBrowserLegacy](https://github.com/MrAntares/roBrowserLegacy) | upstream, built from our fork [Flux159/roBrowserLegacy](https://github.com/Flux159/roBrowserLegacy), plus `patches/` | Chromium, in Electron | anything you can see: UI windows, sprites, packet parsing |
+| [roBrowserLegacy](https://github.com/MrAntares/roBrowserLegacy) | upstream, built from our fork [leandrodiogenes/roBrowserLegacy](https://github.com/leandrodiogenes/roBrowserLegacy), plus `patches/` | Chromium, in Electron | anything you can see: UI windows, sprites, packet parsing |
 | RemoteClient (Rust) | ours | host, `:3338` | file resolution, GRF decoding, the WS→TCP proxy |
 
 Everything Linux-side runs in containers inside a microVM the app carries. The
