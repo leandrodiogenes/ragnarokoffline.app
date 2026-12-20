@@ -34,6 +34,11 @@ import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { charSource, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
 import EffectManager from 'Renderer/EffectManager.js';
+// Efeito de chapéu pelo motor do client oficial (merge do upstream de 2026-12): o mesmo caminho do pacote
+// ZC_EQUIPMENT_EFFECT. SetStackedEffect empilha, então provar e tirar não apaga o efeito que o item vestido já liga.
+import { equipmentEffect } from 'Renderer/Effects/RagEffect/StatusChange.js';
+import { bindRagEffects } from 'Renderer/Effects/RagEffect/RagEffectEngine.js';
+import { whenHatScriptLoaded, isHatEffect } from 'DB/Effects/HatEffectLoader.js';
 import Renderer from 'Renderer/Renderer.js';
 
 /** Classes da 4ª (as do simulador das Caixas) para trocar no visualizador. */
@@ -90,7 +95,7 @@ export function untry(fx) {
 	const e = Session.Entity;
 	for (const f of fx ? [fx] : [...trying]) {
 		if (!trying.delete(f)) continue;
-		if (e) EffectManager.removeHatEffect(e.GID, f);
+		if (e) equipmentEffect(e, f, false);
 	}
 	if (fx) return;
 	for (const [part, { prev, v }] of lookTry) {
@@ -122,20 +127,14 @@ export function tryItem(id) {
 export function tryOn(fx) {
 	const e = Session.Entity;
 	if (!fx || !e) return 'Sem personagem no mapa.';
-	if (e._hatEffects?.[fx] && !trying.has(fx)) return 'Seu personagem já está com este efeito.';
-	const info = DB.getHatResource?.(fx);
-	if (!info) return 'Este efeito é de pegadas (aparece ao andar) e não dá para provar aqui.';
-	if (!trying.has(fx)) {
-		EffectManager.spamHatEffect({
-			Init: { ownerAID: e.GID, ownerEntity: e, startTick: Renderer.tick },
-			effect: {
-				effectID: fx, hatEffectID: info.hatEffectID, file: info.resourceFileName, xOffset: info.hatEffectPosX, yOffset: info.hatEffectPos,
-				isAttachedHead: info.isAttachedHead, isRenderBeforeCharacter: info.isRenderBeforeCharacter, head: info.isAttachedHead,
-				isAdjustPositionWhenShrinkState: info.isAdjustPositionWhenShrinkState, isAdjustSizeWhenShrinkState: info.isAdjustSizeWhenShrinkState,
-			},
-		});
-	}
+	if (trying.has(fx)) return '';
+	if (!isHatEffect(fx)) return 'O client não conhece este efeito (hateffectinfo).';
 	trying.add(fx);
+	bindRagEffects(EffectManager);
+	// o mesmo que o pacote de efeito de equipamento faz: pegadas (tipo 3/4) aparecem ao andar
+	whenHatScriptLoaded(() => {
+		if (trying.has(fx) && Session.Entity === e) equipmentEffect(e, fx, true);
+	});
 	return '';
 }
 
