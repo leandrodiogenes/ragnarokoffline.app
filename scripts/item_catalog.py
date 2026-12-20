@@ -24,6 +24,7 @@ import argparse
 import collections
 import glob
 import io
+import json
 import os
 import re
 import struct
@@ -210,6 +211,42 @@ def load_items(path: Path) -> dict[int, dict]:
     return items
 
 
+COMPILED = APP / "vendor/roBrowserLegacy/src/DB/Items/ItemTable.js"
+JS_STRING = r"'((?:[^'\\]|\\.)*)'"
+
+
+def compiled_items() -> dict[int, dict]:
+    """Itens compilados no client (`ItemTable.js`: base do roBrowser + os que os patches põem, como as caixas do
+    épico 50 e os Cartões de EXP). O client aplica as tabelas Lua POR CIMA deles, então uma linha gerada aqui
+    para esses IDs apaga o ícone certo (#924)."""
+    if not COMPILED.is_file():
+        return {}
+    def js(s: str) -> str:
+        return re.sub(r"\\(x[0-9a-fA-F]{2}|.)", lambda m: chr(int(m.group(1)[1:], 16)) if m.group(1)[0] == "x" and len(m.group(1)) == 3
+                      else {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), s)
+    items = {}
+    for line in COMPILED.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\s*(\d+): \{(.*)\}", line)
+        if not m:
+            continue
+        body = m.group(2)
+        def field(name):
+            f = re.search(rf"\b{name}: {JS_STRING}", body)
+            return js(f.group(1)) if f else ""
+        def rows(name):
+            d = re.search(rf"\b{name}: \[(.*?)\](?:, \w+:|$)", body)
+            return [js(x) for x in re.findall(JS_STRING, d.group(1))] if d else []
+        def number(name):
+            n = re.search(rf"\b{name}: (\d+)", body)
+            return int(n.group(1)) if n else 0
+        items[int(m.group(1))] = {"name": field("identifiedDisplayName"), "uname": field("unidentifiedDisplayName"),
+                                  "res": korean(field("identifiedResourceName")), "ures": korean(field("unidentifiedResourceName")),
+                                  "desc": rows("identifiedDescriptionName"), "udesc": rows("unidentifiedDescriptionName"),
+                                  "slots": number("slotCount"), "cls": number("ClassNum"), "costume": False,
+                                  "effect": None, "package": None}
+    return items
+
+
 def hash_table(raw: bytes) -> dict[int, str]:
     """Tabelas antigas `id#valor#`."""
     out = {}
@@ -230,7 +267,10 @@ def server_items() -> dict[int, dict]:
     # Itens nativos (camada de dados do bake: caixas, ARPG, Cartões de EXP, Caixa de Itens, eventos...).
     files += sorted(glob.glob(str(APP / "patches/*/server/db/item_db*.yml")))
     for f in files:
-        for item in yaml.load(open(f, encoding="utf-8"), loader).get("Body") or []:
+        with open(f, encoding="utf-8") as source:
+            data = yaml.load(source, loader)
+        body = data if isinstance(data, list) else (data or {}).get("Body") or []
+        for item in body:
             items.setdefault(item["Id"], {}).update(item)
     return {k: v for k, v in items.items() if v.get("Name")}
 
@@ -370,6 +410,8 @@ def main() -> int:
         return out
 
     db = server_items()
+    manual_path = OUT / "item-art/overrides.json"
+    manual = json.loads(manual_path.read_text(encoding="utf-8")) if manual_path.is_file() else {}
     config = (STATE / "assets/Config.local.js").read_text(encoding="utf-8")
     order = [Path(x).name for x in re.findall(r"'([^']+)'", re.search(r"customItemInfo: \[(.*?)\]", config).group(1))]
     # Mod desligado no disabled.txt não conta como fonte mesmo antes de o app remontar os assets (épico 50: o
@@ -392,10 +434,19 @@ def main() -> int:
                 shown[k] = v
                 if file not in ("itemInfo.lua", "itemInfo_client.lub"):
                     mods.add(k)
+    # Compilado no client com ícone e descrição: nenhuma tabela Lua cadastra, e gerar uma linha nossa passaria por
+    # cima dele (as caixas e os Cartões de EXP viraram a caixa azul genérica, #924). Fica como está, igual a um mod,
+    # a não ser que haja uma correção manual do editor de itens para ele (essa vence e parte do compilado).
+    for k, e in compiled_items().items():
+        if k not in shown and icon(e["res"]) and described(e):
+            if str(k) in manual:
+                shown[k] = e
+                continue
+            shown[k] = e
+            mods.add(k)
 
     cards = {k for k, v in db.items() if v.get("Type") == "Card" and v.get("SubType") != "Enchant"}
     extra_illust = {}
-    import json
     album = json.loads((APP / "patches/album/card_illust_extra.json").read_text(encoding="utf-8"))
     for group in ("manual", "auto"):
         extra_illust.update({int(k): v for k, v in album[group].items()})
@@ -482,6 +533,8 @@ def main() -> int:
     told = collections.Counter()
     def description(k, current):
         item = db[k]
+        if str(k) in manual and manual[str(k)].get("description"):
+            return [line for line in manual[str(k)]["description"].splitlines() if line.strip()]
         if described(current): return current["desc"]
         if k in other and described(other[k]):
             told["RockMMO"] += 1
@@ -499,13 +552,14 @@ def main() -> int:
         e = shown.get(k)
         if k in mods:
             continue
-        if e and icon(e["res"]) and described(e) and k not in own:
+        if e and icon(e["res"]) and described(e) and k not in own and str(k) not in manual:
             continue
         res, desc = resource(k, e), description(k, e)
         if e:
-            fix[k] = {**e, "res": res, "ures": e["ures"] if icon(e["ures"]) else res, "desc": desc}
+            fix[k] = {**e, "name": manual.get(str(k), {}).get("name") or e["name"], "res": res,
+                      "ures": e["ures"] if icon(e["ures"]) else res, "desc": desc}
             continue
-        name = item["Name"] if item["Name"] != "(null)" else item["AegisName"]
+        name = manual.get(str(k), {}).get("name") or (item["Name"] if item["Name"] != "(null)" else item["AegisName"])
         cls = item.get("View") or (WEAPON_CLASS.get(item.get("SubType"), 0) if item.get("Type") == "Weapon" else 0)
         missing[k] = {"name": name, "uname": name, "res": res, "ures": res, "desc": desc, "udesc": desc, "slots": item.get("Slots", 0),
                       "cls": cls, "costume": any(p.startswith("Costume") for p in item.get("Locations") or {}), "effect": None, "package": None}
