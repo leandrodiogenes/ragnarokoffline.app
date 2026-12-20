@@ -50,7 +50,7 @@ win.render = () => `<div id="LootFiltroWindow" class="ui-win ui-scope">
 	<div class="ui-win-body lfw-body">
 		<div class="lfw-pane split" data-pane="map">
 			<div class="lfw-col">
-				<div class="lfw-tool"><div class="lfw-cb" data-cb="map"></div><span class="lfw-here"></span><input data-ui-search data-q="map" placeholder="Buscar item ou monstro deste mapa"></div>
+				<div class="lfw-tool"><div class="lfw-cb" data-cb="map"></div><span class="lfw-here"></span><button class="ui-iconbtn lfw-reload" data-a="reload" title="Ler de novo os drops deste mapa"><i>↻</i></button><input data-ui-search data-q="map" placeholder="Buscar item ou monstro deste mapa"></div>
 				<div class="lfw-chips"></div>
 				<div class="ui-panel lfw-list" data-list="map"></div>
 			</div>
@@ -269,6 +269,8 @@ function drawMap() {
 	const here = $('.lfw-here');
 	here.innerHTML = view === curMap() ? '● você está aqui' : `<a href="#" data-a="gocur">voltar para ${esc(mapLabel(curMap()))}</a>`;
 	const list = $('[data-list="map"]'), drops = dropsOf(view);
+	const rl = $('.lfw-reload'), busy = WorldData.mapLoading(view);
+	rl.disabled = busy; rl.classList.toggle('spin', busy);
 	if (!drops) { list.innerHTML = `<div class="lfw-hdr cols"></div>${'<div class="lfw-r cols sk"><span class="ui-sk"></span><span class="ui-sk"></span></div>'.repeat(8)}`; $('.lfw-chips').innerHTML = ''; drawDetail('map'); return; }
 	wantInfo(drops.map(x => x.it));
 	const q = fold($('[data-q="map"]').value.trim()), chip = ui.only ? 'f' : (['all', 'equip', 'use', 'etc', 'card'].includes(prefs.chip) ? prefs.chip : 'all');
@@ -565,6 +567,7 @@ win.init = function () {
 		if (tab) { setTab(tab.dataset.tab); return; }
 		const a = t.closest('[data-a]')?.dataset.a;
 		if (a === 'close') { this.close(); return; }
+		if (a === 'reload') { WorldData.refreshMap(ui.view || curMap()); draw(); return; }
 		if (a === 'gocur') { e.preventDefault(); ui.view = curMap(); ui.sel = 0; draw(); return; }
 		if (a === 'add') { addRule(); return; }
 		if (a === 'clearhist') { clearHist(t.closest('[data-a]')); return; }

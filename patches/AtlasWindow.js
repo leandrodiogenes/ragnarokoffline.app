@@ -975,9 +975,9 @@ WorldData.setAtlas({
 	acct: () => acct,
 	loadCat: () => loadCat(),
 	loadAcct: () => loadAcct(),
-	detail: async id => {
+	detail: async (id, force = false) => {
 		const hit = details.get(id);
-		if (hit && Date.now() - hit.at < 60000) return hit;
+		if (!force && hit && Date.now() - hit.at < 60000) return hit;
 		const raw = await request(`map ${id}`);
 		details.set(id, { at: Date.now(), ...raw });
 		return details.get(id);

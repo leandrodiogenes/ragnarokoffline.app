@@ -34,20 +34,28 @@ async function request(cmd, line, timeout = 15000) {
  * quando want() ainda for verdade. Ao chegar: emit(nome, key).
  */
 function lazyCache(name, ttl, fetch) {
+	// failed: key -> { until, n }. Pedido que falhou (ex.: feito no meio da troca de mapa) espera um pouco e,
+	// quando a espera acaba, AVISA de novo (emit) para quem desenha pedir outra vez. Antes o aviso só saía na
+	// hora da falha, com a espera ainda valendo, e a tela ficava em "lendo os drops…" para sempre.
 	const hit = new Map(), asking = new Set(), failed = new Map();
 	let wait = 0;
-	const go = key => {
+	const cooling = key => Date.now() < (failed.get(key)?.until || 0);
+	const go = (key, force = false) => {
 		if (asking.has(key)) return;
 		asking.add(key);
-		Promise.resolve(fetch(key)).then(data => { hit.set(key, { at: Date.now(), data }); failed.delete(key); })
-			.catch(() => failed.set(key, Date.now()))
+		Promise.resolve(fetch(key, force)).then(data => { hit.set(key, { at: Date.now(), data }); failed.delete(key); })
+			.catch(() => {
+				const n = (failed.get(key)?.n || 0) + 1, ms = Math.min(30000, 3000 * 2 ** (n - 1));   // 3 s, 6 s, 12 s… até 30 s
+				failed.set(key, { until: Date.now() + ms, n });
+				setTimeout(() => emit(name, key), ms + 50);
+			})
 			.finally(() => { asking.delete(key); emit(name, key); });
 	};
 	return {
 		get(key, want = () => true, now = false) {
 			const h = hit.get(key);
 			if (h && Date.now() - h.at < ttl) return h.data;
-			if (!ask || asking.has(key) || Date.now() - (failed.get(key) || 0) < 30000) return h?.data ?? null;
+			if (!ask || asking.has(key) || cooling(key)) return h?.data ?? null;
 			if (now) go(key);
 			else { clearTimeout(wait); wait = setTimeout(() => { if (want()) go(key); }, ASK_DELAY); }
 			return h?.data ?? null;
@@ -55,13 +63,15 @@ function lazyCache(name, ttl, fetch) {
 		peek: key => hit.get(key)?.data ?? null,
 		set(key, data) { hit.set(key, { at: Date.now(), data }); },
 		loading: key => asking.has(key),
-		failedRecently: key => Date.now() - (failed.get(key) || 0) < 30000,
+		/** Pede de novo agora, sem esperar a validade nem a espera de falha (botão de recarregar). */
+		refresh(key) { if (!ask) return; failed.delete(key); go(key, true); emit(name, key); },
+		failedRecently: key => cooling(key),
 		clear() { hit.clear(); },
 	};
 }
 
 const mobs = lazyCache('mob', 600000, id => request('bestui', `get ${id}`));
-const maps = lazyCache('map', 60000, id => (atlas?.detail ? atlas.detail(id) : request('atlasui', `map ${id}`)));
+const maps = lazyCache('map', 60000, (id, force) => (atlas?.detail ? atlas.detail(id, force) : request('atlasui', `map ${id}`)));
 const ranks = lazyCache('ranks', 120000, () => request('bestui', 'list').then(raw => {
 	const kills = new Map(raw.kills.map(([id, n]) => [id, n]));
 	return { kills, c: raw.c || [], m: raw.m || [] };
@@ -108,6 +118,10 @@ const WorldData = {
 
 	/** Ficha do mapa (@atlasui map): { mobs, drops, mvp, album, hist } ou null (pede se `want()`). */
 	mapDetail(id, want, now = false) { return maps.get(id, want, now); },
+	/** Recarrega a ficha do mapa agora (botão ↻ do Filtro de Loot). */
+	refreshMap(id) { maps.refresh(id); },
+	/** A ficha do mapa está sendo pedida agora? */
+	mapLoading(id) { return maps.loading(id); },
 	/** Ficha do monstro (@bestui get): { hp, atk, def, mdef, hit, flee, exp, job, mexp, range, speed, aggro, drops, mvp, extra, maps } ou null. */
 	mobDetail(id, want, now = false) { return mobs.get(Number(id), want, now); },
 	/** Rank no Bestiário: { rank, kills, next } (next 0 = máximo) ou null. */

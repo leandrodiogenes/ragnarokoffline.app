@@ -63,6 +63,8 @@
 #LootFiltro .lf-ft{height:22px;display:flex;align-items:center;gap:6px;padding:0 7px;border-top:1px solid var(--ui-line);color:var(--ui-tx-3);
   font-size:calc(var(--ui-fs) - 1px);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
 #LootFiltro .lf-ft .z{margin-left:auto;color:var(--ui-zeny)}
+#LootFiltro .lf-ft .n.reload{cursor:pointer}
+#LootFiltro .lf-ft .n.reload:hover{color:var(--ui-ac)}
 #LootFiltro .lf-ft .off{display:none;color:var(--ui-warn)}
 #LootFiltro.off .lf-ft .off{display:block}
 #LootFiltro.off .lf-ft .n,#LootFiltro.off .lf-ft .z{display:none}

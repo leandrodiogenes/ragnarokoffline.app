@@ -320,8 +320,10 @@ function fill(changed) {
 	b.querySelector('.lf-sw')?.classList.toggle('on', S.on);
 	const m = b.querySelector('.lf-bar .m'), name = `· ${mapLabel(map)}`;
 	if (m && m.textContent !== name) m.textContent = name;
-	const n = b.querySelector('.lf-ft .n'), nt = drops ? `${L.length} de ${drops.length} · evitados ${fmt(tot[0])}` : 'lendo os drops…';
+	const n = b.querySelector('.lf-ft .n'), nt = drops ? `${L.length} de ${drops.length} · evitados ${fmt(tot[0])}` : 'lendo os drops… ↻';
 	if (n.textContent !== nt) n.textContent = nt;
+	n.classList.toggle('reload', !drops);
+	n.title = drops ? '' : 'Clique para ler os drops deste mapa de novo';
 	const z = b.querySelector('.lf-ft .z'), zt = `+${fmt(tot[1])} z`;
 	if (z.textContent !== zt) z.textContent = zt;
 }
@@ -444,6 +446,7 @@ function onClick(e) {
 	if (a === 'pw') toggleOn();
 	else if (a === 'win') openWindow();
 	else if (a === 'close') toggleOpen(false);
+	else if (e.target.closest?.('.lf-ft .n.reload')) { WorldData.refreshMap(curMap()); }
 	else if (e.target.closest?.('.ls.more')) openWindow('map', { map: curMap(), only: true });
 }
 

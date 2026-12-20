@@ -35,6 +35,8 @@ import ItemTable from 'DB/Items/ItemTable.js';
 import Session from 'Engine/SessionStorage.js';
 import EntityManager from 'Renderer/EntityManager.js';
 import Network from 'Network/NetworkManager.js';
+import PACKET from 'Network/PacketStructure.js';
+import MapRenderer from 'Renderer/MapRenderer.js';
 
 // ---------------------------------------------------------------------------
 // Windows
@@ -279,9 +281,12 @@ export function requestLimit(command) {
 	return byPacket(command) ? MAX_REQUEST - 8 - CMD_LEN : Math.max(0, 254 - utf8.encode(`@${command}`).length - 12);
 }
 
-function record(request, bytes) {
-	bridge.log.push({ cmd: request.command, op: request.op, via: request.via, ms: Math.round(performance.now() - request.sent),
-		pieces: request.via === 'pacote' ? request.chunks.length : request.parts.length, bytes });
+// t: quando terminou (performance.now, ms); err: o pedido falhou (timeout, recusado, fora do jogo). Falha também entra no
+// registro para dar para montar a linha do tempo de uma tela que demorou (#946).
+function record(request, bytes, err) {
+	const now = performance.now();
+	bridge.log.push({ cmd: request.command, op: request.op, via: request.via, ms: Math.round(now - request.sent),
+		pieces: request.via === 'pacote' ? request.chunks.length : request.parts.length, bytes, t: Math.round(now), ...(err ? { err } : {}) });
 	if (bridge.log.length > 200) bridge.log.shift();
 }
 
@@ -345,12 +350,42 @@ function onReply(pkt) {
 	}
 	clearTimeout(request.timer);
 	pending.delete(pkt.req);
+	record(request, 0, `recusado ${pkt.code}`);
 	request.reject(new Error(`@${request.command}: ${text || 'a ponte por pacote recusou o pedido'} (código ${pkt.code})`));
 }
 
 function countEvent(name, via) {
 	const e = bridge.events[name] ||= { pacote: 0, chat: 0 };
 	e[via]++;
+}
+
+// ---------------------------------------------------------------------------
+// Map loading (#946). From the map change (ZC_NPCACK_MAPMOVE -> MapRenderer.setMap) until the client sends
+// CZ_NOTIFY_ACTORINIT, rAthena ignores every packet from this player (clif_parse: sd->prev == nullptr). The client
+// even re-opens the windows (and they ask the server) BEFORE it sends that packet. A request sent in that gap never
+// got an answer and the window waited the whole timeout (15-20 s). Now: requests made meanwhile wait and go right
+// after CZ_NOTIFY_ACTORINIT; the ones already out when the map changed and still unanswered (the server most likely
+// threw them away) get a short timeout once the map is loaded, so the window asks again in seconds, not in 20.
+// They are not sent again by themselves: one that did run (a slow NPC) must not run twice.
+// ---------------------------------------------------------------------------
+const WARPED_MS = 4000;
+let mapLoading = false;
+let held = [];
+function onMapChanging() {
+	mapLoading = true;
+	for (const request of pending.values()) if (!request.chunks.length && !request.parts.length) request.warped = true;
+}
+function onMapLoaded() {
+	mapLoading = false;
+	for (const request of pending.values()) {
+		if (!request.warped) continue;
+		request.warped = false;
+		const left = request.timeout - (performance.now() - request.sent);
+		if (left > WARPED_MS) { clearTimeout(request.timer); request.timer = setTimeout(request.expire, WARPED_MS); }
+	}
+	const list = held;
+	held = [];
+	for (const fn of list) fn();
 }
 
 function resetBridge() {
@@ -409,6 +444,14 @@ function install() {
 	// Every connection (login, character server, map server, a reconnect) starts on the chat again.
 	const connect = Network.connect;
 	Network.connect = function (...args) { resetBridge(); return connect.apply(this, args); };
+	const setMap = MapRenderer.setMap;
+	MapRenderer.setMap = function (...args) { onMapChanging(); return setMap.apply(this, args); };
+	const sendPacket = Network.sendPacket;
+	Network.sendPacket = function (pkt, ...rest) {
+		const out = sendPacket.call(this, pkt, ...rest);
+		if (pkt instanceof PACKET.CZ.NOTIFY_ACTORINIT) onMapLoaded();
+		return out;
+	};
 	const addText = ChatBox.addText;
 	ChatBox.addText = function (text, ...rest) {
 		const event = typeof text === 'string' ? EVENT.exec(text) : null;
@@ -457,24 +500,40 @@ function sendRequest(command, text, timeout, send, packet) {
 			reject(new Error(`@${command}: pedido grande demais (${body.length} bytes)`));
 			return;
 		}
-		const timer = setTimeout(() => {
+		const expire = () => {
 			pending.delete(id);
+			record(request, 0, 'timeout');
 			reject(new Error(`no answer to @${command} within ${timeout} ms -- is the mod's server script loaded?`));
-		}, timeout);
+		};
 		const request = { command, op: String(text || '').split(' ')[0].slice(0, 16), via: packet ? 'pacote' : 'chat',
-			sent: performance.now(), parts: [], chunks: [], resolve, reject, timer, send, line };
+			sent: performance.now(), parts: [], chunks: [], resolve, reject, timer: setTimeout(expire, timeout), send, line, expire, timeout };
 		pending.set(id, request);
-		let sent = false;
-		if (packet) {
-			if (Session.Entity) { Network.sendPacket(new PONTE_CZ_UI_REQUEST(id, command, body)); sent = true; }
-		} else {
-			sent = send(line);
-		}
-		if (!sent) {
-			clearTimeout(timer);
-			pending.delete(id);
-			reject(new Error('not in game'));
-		}
+		const transmit = () => {
+			if (pending.get(id) !== request) return;  // timed out while held
+			let sent = false;
+			if (packet) {
+				if (Session.Entity) { Network.sendPacket(new PONTE_CZ_UI_REQUEST(id, command, body)); sent = true; }
+			} else {
+				sent = send(line);
+			}
+			if (!sent) {
+				clearTimeout(request.timer);
+				pending.delete(id);
+				record(request, 0, 'fora do jogo');
+				reject(new Error('not in game'));
+			}
+		};
+		// While the map loads the server throws away every packet (and chat line) it gets (#946): hold it until the
+		// client says the map is loaded, then send it with the whole timeout ahead of it.
+		if (mapLoading) {
+			held.push(() => {
+				if (pending.get(id) !== request) return;
+				clearTimeout(request.timer);
+				request.timer = setTimeout(expire, timeout);
+				request.sent = performance.now();
+				transmit();
+			});
+		} else transmit();
 	});
 }
 

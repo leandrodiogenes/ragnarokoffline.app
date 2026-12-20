@@ -19,6 +19,10 @@
 #LootFiltroWindow .lfw-tool > .ui-search{flex:1;min-width:120px}
 #LootFiltroWindow .lfw-here{white-space:nowrap;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
 #LootFiltroWindow .lfw-here a{color:var(--ui-ac)}
+#LootFiltroWindow .lfw-reload{flex:none}
+#LootFiltroWindow .lfw-reload i{display:inline-block;font-style:normal;line-height:1}
+#LootFiltroWindow .lfw-reload.spin i{animation:lfw-spin .9s linear infinite}
+@keyframes lfw-spin{to{transform:rotate(360deg)}}
 #LootFiltroWindow .lfw-chips{flex:none;display:flex;align-items:center;gap:6px;height:26px}
 #LootFiltroWindow .lfw-list{flex:1;min-height:0;overflow-y:auto}
 #LootFiltroWindow .islot{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;border-radius:var(--ui-r-sm);
