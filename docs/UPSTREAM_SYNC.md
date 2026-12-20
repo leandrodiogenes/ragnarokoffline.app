@@ -99,6 +99,15 @@ PR.
 committing, check `git diff --stat HEAD` for whole-file rewrites; a tool that
 rewrote line endings shows every line of a file as changed.
 
+**When upstream restructured a file** (split it into modules, rewrote a base
+component, replaced an engine), the conflict is the whole file: take upstream's
+and carry each of our hunks to the file its function moved to, as commits of
+their own, then let `npx vitest run` and `npx eslint src` (`no-undef` catches a
+lost import) find what the carrying missed. Never auto-apply a hunk with fuzz
+above 2. The 2026-12-20 merge was one of these; its walkthrough and tools are in
+the workspace's `docs/robrowser-upstream/PROCESSO-MERGE.md`. Small, frequent
+syncs keep restructurings from piling up into one merge.
+
 ## 3. Validate
 
 Push the branch (`git push origin upstream-sync-<date>`), then in a checkout of

@@ -90,6 +90,24 @@ in with the 2026-10-15 merge; item-compare and stat-tooltip colour
 codes; the `msgstringtablel.txt` fallback; the walk fast-forward clock; the skill
 tree lineage; and a dead player keeping the GID that resurrection needs.
 
+The 2026-12-20 merge (upstream `52a9d147`) took a restructured upstream:
+`DBManager.js` split into `DBLoadPlan`, `DBServices` and modules,
+`GUIComponent.js` into `UI/GUI/*`, the official client's effect engine
+(`RagEffect`, hat effects through `equipmentEffect`), its sprite depth, camera
+and sky. Upstream's versions replaced ours for auras, footprints and body
+effects, the shadow (which no longer cuts off), walking, sprite shaders, the
+store search, the memorial dungeon window, the Mado suit and the mounted
+shield; our movement prediction went too, to be redone on the new code. What
+stayed was carried onto the new files: the mods' Lua, quest, sign-board,
+achievement, skill and state-icon tables on the load plan
+(`src/DB/Skills/ModSkillTables.js`), selection packages
+(`src/DB/Items/ItemPackages.js`), UTF-8 item tables with
+`tbl_custom`/`tbl_override`, the body fallback paths, water submersion, quest
+markers, status-icon stacks, the UI scale and chat drag, and a configurable
+farthest camera distance (Graphics Settings > Advanced). The walkthrough of that
+merge, and the tools it used, are in the workspace's
+`docs/robrowser-upstream/PROCESSO-MERGE.md`.
+
 Each commit's message carries the full reasoning and how it was verified. The
 last paragraph says where it was carried before (for example "Carried as 0017 in
 scripts/patch-client.sh … since 076fd2d"), so the history behind a fix is one
@@ -99,9 +117,9 @@ scripts/patch-client.sh … since 076fd2d"), so the history behind a fix is one
 
 | Script | Project | What it adds |
 |---|---|---|
-| `scripts/patch-client.sh` | roBrowserLegacy | the lockfile (`patches/package-lock.json`); the stylist window (`patches/Stylist.*`); the database-failure wording; saving the window layout when the page goes away, with a hook for the shell; the V4 equipment attachment strip |
-| `scripts/patch-client-controls.py` | roBrowserLegacy | the extension runtime and its hooks, from `patches/client/` |
-| `scripts/patch-bundle.sh` | roBrowserLegacy, built output | the navigation window, via `scripts/patch-navigation-client.cjs` |
+| `scripts/patch-client.sh` | roBrowserLegacy | the lockfile (`patches/package-lock.json`); the stylist window (`patches/Stylist.*`), which ui_type 1 opens instead of upstream's StylingShop; the database-failure wording; saving the window layout when the page goes away, with a hook for the shell; the V4 equipment attachment strip |
+| `scripts/patch-client-controls.py` | roBrowserLegacy | the extension runtime and its hooks, from `patches/client/` (the quick-spell hook went with the 2026-12-20 merge: upstream's /q1 /q2 replace it) |
+| `scripts/patch-bundle.sh` | roBrowserLegacy, built output | the navigation window, via `scripts/patch-navigation-client.cjs`, only on pins older than the 2026-12-20 merge (upstream's navigation has `clearNavigationForMapExit` and is left alone) |
 | `scripts/apply-server-mods.sh` | rAthena | the crash trace, the population engine (`third-party/population-engine/`) and its party-chat hook |
 
 Three of these hold fixes that belong upstream but did not come apart cleanly
