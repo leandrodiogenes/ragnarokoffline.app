@@ -97,7 +97,9 @@ The 2026-12-20 merge (upstream `52a9d147`) took a restructured upstream:
 and sky. Upstream's versions replaced ours for auras, footprints and body
 effects, the shadow (which no longer cuts off), walking, sprite shaders, the
 store search, the memorial dungeon window, the Mado suit and the mounted
-shield; our movement prediction went too, to be redone on the new code. What
+shield; our movement prediction went too, and came back on the new code as a
+hook into upstream's own `preMove` (the official client's AM_PREMOVE), still
+behind `movePrediction` ("Start walking before the server answers"). What
 stayed was carried onto the new files: the mods' Lua, quest, sign-board,
 achievement, skill and state-icon tables on the load plan
 (`src/DB/Skills/ModSkillTables.js`), selection packages
