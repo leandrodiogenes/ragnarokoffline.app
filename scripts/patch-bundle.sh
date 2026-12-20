@@ -23,11 +23,18 @@ ONLINE="$WEB/Online.js"
 # an exact signature, so a pinned client that no longer matches aborts before
 # anything is written, leaving the freshly built bundle untouched rather than
 # half-edited.
-TMP="$WEB/Online.patching.js"
-trap 'rm -f "$TMP"' EXIT
-node "$ROOT/scripts/patch-navigation-client.cjs" "$ONLINE" "$TMP"
-mv "$TMP" "$ONLINE"
-echo "patched Online.js (legacy navigation)"
+# Since the 2026-12 upstream merge the client draws the navigation window and the
+# route on the ground itself, as the official client does (Navigation.js,
+# clearNavigationForMapExit): the legacy patch below is for older pins only.
+if grep -q "clearNavigationForMapExit" "$ONLINE"; then
+	echo "navigation: upstream's own; legacy patch skipped"
+else
+	TMP="$WEB/Online.patching.js"
+	trap 'rm -f "$TMP"' EXIT
+	node "$ROOT/scripts/patch-navigation-client.cjs" "$ONLINE" "$TMP"
+	mv "$TMP" "$ONLINE"
+	echo "patched Online.js (legacy navigation)"
+fi
 
 # Last, because it minifies: every patch above needs an exact signature in the
 # unminified bundle. Writes .br/.gz copies the asset server sends in its place.

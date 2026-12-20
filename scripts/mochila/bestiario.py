@@ -59,9 +59,12 @@ def apply(root: Path, rb: Path):
         ("EntityRender.js", "MobRank.js", [
             ("import GR2ModelRenderer from 'Renderer/GR2/GR2ModelRenderer.js';\n",
              "import GR2ModelRenderer from 'Renderer/GR2/GR2ModelRenderer.js';\nimport { nameAlways } from 'Renderer/Entity/MobRank.js';\n"),
-            ("\t\tif (entity.display.display) {\n\t\t\tentity.display.render(_matrix);\n\t\t}\n",
-             "\t\tif (entity.display.display || nameAlways(entity)) {\n\t\t\tentity.display.render(_matrix);\n\t\t} else if (entity.display.canvas.isConnected) {\n"
-             "\t\t\tentity.display.canvas.remove(); // Bestiário: nome que era sempre visível\n\t\t}\n"),
+            # o bloco ganhou as medições do PerfProbe no merge do upstream de 2026-12
+            ("\t\tif (entity.display.display) {\n\t\t\tif (perfOn) {\n\t\t\t\tt0 = performance.now();\n\t\t\t}\n\t\t\tentity.display.render(_matrix);\n",
+             "\t\tif (entity.display.display || nameAlways(entity)) {\n\t\t\tif (perfOn) {\n\t\t\t\tt0 = performance.now();\n\t\t\t}\n\t\t\tentity.display.render(_matrix);\n"),
+            ("\t\t\t\tPerfProbe.inc(PerfProbe.COUNTER.GUI_DISPLAYS);\n\t\t\t}\n\t\t}\n",
+             "\t\t\t\tPerfProbe.inc(PerfProbe.COUNTER.GUI_DISPLAYS);\n\t\t\t}\n\t\t} else if (entity.display._canvas?.isConnected) {\n"
+             "\t\t\tentity.display._canvas.remove(); // Bestiário: nome que era sempre visível\n\t\t}\n"),
         ]),
     ]:
         path = rb / "src/Renderer/Entity" / name

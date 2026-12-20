@@ -88,12 +88,19 @@ def apply(root: Path, rb: Path):
 
     path = rb / 'src/UI/GUIComponent.js'
     s = path.read_text(encoding='utf-8')
-    s = add_after(s, "import CommonCSS from './Common.css?raw';",
+    s = add_after(s, "import CommonCSS from 'UI/Common.css?raw';",
                   "\nimport UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // tema global + kit ui-* (épico 33)",
                   "UI/Components/UiTheme/UiTheme.js", path)
-    s = add_after(s, "\t\tcommonStyle.textContent = CommonCSS;\n\t\tthis._shadow.appendChild(commonStyle);\n",
-                  "\t\tthis._shadow.appendChild(UiTheme.kitStyle()); // kit ui-*: depois do Common.css, antes da CSS da janela (ela vence)\n",
+    # o kit entre o Common.css e a CSS da janela: como folha adotada (caminho normal) ou como <style> (navegador sem
+    # adoptedStyleSheets). A janela vence o kit e o kit vence o Common.css (cabecalho do UiKit.css).
+    s = add_after(s, "\t\t\tcommonStyle.textContent = CommonCSS;\n\t\t\tthis._shadow.appendChild(commonStyle);\n",
+                  "\t\t\tthis._shadow.appendChild(UiTheme.kitStyle()); // kit ui-*: depois do Common.css, antes da CSS da janela (ela vence)\n",
                   "UiTheme.kitStyle()", path)
+    old_adopt = "this._shadow.adoptedStyleSheets = compSheet ? [commonSheet, compSheet] : [commonSheet];"
+    if "UiTheme.kitSheet()" not in s:
+        if s.count(old_adopt) != 1:
+            raise SystemExit('theme: adoptedStyleSheets do GUIComponent mudou')
+        s = s.replace(old_adopt, "this._shadow.adoptedStyleSheets = compSheet ? [commonSheet, UiTheme.kitSheet(), compSheet] : [commonSheet, UiTheme.kitSheet()]; // kit ui-* (epico 33)")
     s = add_after(s, "\t\tthis._processAllDataAttrs(true);\n",
                   "\t\tUiTheme.classic(this); // janela clássica do jogo ganha a pele do tema (épico 38; opção \"Janelas clássicas\")\n",
                   "UiTheme.classic(this)", path)
@@ -103,18 +110,31 @@ def apply(root: Path, rb: Path):
     s = add_after(s, "\t\tUiTheme.classic(this); // janela clássica do jogo ganha a pele do tema (épico 38; opção \"Janelas clássicas\")\n",
                   "\t\tThemeScroll.watch(this._container); // #627: barra nativa vira a do tema (cursor do jogo, mão, arrasto)\n",
                   "ThemeScroll.watch(this._container)", path)
-    s = add_after(s, "\t_Client = ClientMod.default;\n",
+    path.write_bytes(s.encode('utf-8'))
+
+    # As dependencias do GUIComponent (Client...) moram no UI/GUI/GUIDeps.js desde o merge de 2026-12.
+    path = rb / 'src/UI/GUI/GUIDeps.js'
+    s = path.read_text(encoding='utf-8')
+    s = add_before(s, "let _Cursor = null;\n",
+                   "import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // epico 38: watchClient\n\n",
+                   "UI/Components/UiTheme/UiTheme.js", path)
+    s = add_after(s, "\t_Client = Client.default;\n",
                   "\tUiTheme.watchClient(_Client); // épico 38: nome do arquivo de cada imagem do jogo (estado de caixinha, barra...)\n",
                   "UiTheme.watchClient(_Client)", path)
+    path.write_bytes(s.encode('utf-8'))
+
     # Cursor "mão" (#581): além das tags clicáveis, vale o que a CSS da janela marca com cursor: pointer (linha de lista,
     # cartão, slot de item). O jogo força cursor:none em tudo, então o cursor calculado não serve: lemos as regras.
-    s = add_before(s, "\t\tlet _hovering = false;\n\t\tlet _savedType = _Cursor?.ACTION?.DEFAULT ?? 0;\n", CURSOR_PTR,
+    # Mora no UI/GUI/MouseMode.js (setupShadowCursorEvents) desde o merge de 2026-12.
+    path = rb / 'src/UI/GUI/MouseMode.js'
+    s = path.read_text(encoding='utf-8')
+    s = add_before(s, "\tlet _hovering = false;\n\tlet _savedType = getCursor()?.ACTION?.DEFAULT ?? 0;\n", CURSOR_PTR,
                    "const clickableTarget = ", path)
     if "clickableTarget(target)" not in s:
         for old, new in (("target.closest && target.closest(CLICKABLE_SELECTOR)", "clickableTarget(target)"),
                          ("related && related.closest && related.closest(CLICKABLE_SELECTOR)", "related && clickableTarget(related)")):
             if old not in s:
-                raise SystemExit(f'theme: cursor "mão" não achou {old!r} no GUIComponent.js')
+                raise SystemExit(f'theme: cursor "mão" não achou {old!r} no MouseMode.js')
             s = s.replace(old, new)
     path.write_bytes(s.encode('utf-8'))
 

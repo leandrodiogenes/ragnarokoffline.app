@@ -41,20 +41,21 @@ def apply(root: Path, rb: Path):
     print("installed Album window and HUD icon")
 
 
-# Trecho do DBManager.js: a tabela de ilustrações do GRF e o fim da leitura dela.
-NUM2CARD_OLD = (
-    "\t\t\t\t(ItemTable[key] || (ItemTable[key] = {})).illustResourcesName = val;\n"
-    "\t\t\t},\n"
-    "\t\t\tonLoad()\n"
-)
+# Trecho do DB/Bootstrap/DBLoadPlan.js (o DBManager foi dividido no merge do upstream de 2026-12): a tabela de
+# ilustrações do GRF e o fim da leitura dela.
+NUM2CARD_OLD = "\t\tloadTable('data/num2cardillustnametable.txt', '#', 2, legacyItemRows.illustResourcesName, onLoad());\n"
 NUM2CARD_NEW = (
-    "\t\t\t\t(ItemTable[key] || (ItemTable[key] = {})).illustResourcesName = val;\n"
-    "\t\t\t},\n"
+    "\t\tloadTable(\n"
+    "\t\t\t'data/num2cardillustnametable.txt',\n"
+    "\t\t\t'#',\n"
+    "\t\t\t2,\n"
+    "\t\t\tlegacyItemRows.illustResourcesName,\n"
     "\t\t\t// Midgard #160: depois da tabela do GRF, as ilustrações que ela não tem (ou aponta errado).\n"
     "\t\t\t(done => () => {\n"
-    "\t\t\t\tfor (const [id, name] of Object.entries(CARD_ILLUST_EXTRA)) (ItemTable[id] || (ItemTable[id] = {})).illustResourcesName = name;\n"
+    "\t\t\t\tfor (const [id, name] of Object.entries(CARD_ILLUST_EXTRA)) legacyItemRows.illustResourcesName(0, id, name);\n"
     "\t\t\t\tdone();\n"
     "\t\t\t})(onLoad())\n"
+    "\t\t);\n"
 )
 
 
@@ -71,12 +72,12 @@ def card_illust(root: Path, rb: Path):
         "// id da carta -> nome da ilustração em data/texture/<interface>/cardbmp/.\n"
         "export default {\n" + rows + "\n};\n",
         encoding="utf-8", newline="\n")
-    path = rb / "src/DB/DBManager.js"
+    path = rb / "src/DB/Bootstrap/DBLoadPlan.js"
     s = path.read_text(encoding="utf-8")
     s = add_after(s, "import Client from 'Core/Client.js';\n",
                   "import CARD_ILLUST_EXTRA from 'DB/Items/CardIllustExtra.js'; // Midgard #160\n",
                   "DB/Items/CardIllustExtra.js", path)
-    if "CARD_ILLUST_EXTRA)) (ItemTable" not in s:
+    if "Object.entries(CARD_ILLUST_EXTRA)" not in s:
         if s.count(NUM2CARD_OLD) != 1:
             raise SystemExit(f"{path}: âncora da num2cardillustnametable não encontrada")
         s = s.replace(NUM2CARD_OLD, NUM2CARD_NEW, 1)

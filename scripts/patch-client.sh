@@ -42,18 +42,23 @@ print("installed package-lock.json (pinned dependency tree)")
 # 0005 - Say what actually went wrong when the databases never finish loading.
 # Restarting cannot help: the file is missing from the player's game data and it
 # will still be missing on the next run.
-p = rb / "src/Engine/CharEngine.js"
-s = p.read_text()
-old = "'Failed loading databases, please restart the game'"
+# The database loads before the login screen since the 2026-12 upstream merge
+# (LoginEngine waits for it); older pins showed this from CharEngine.
 new = ("'Some of your game data could not be read, so the game cannot start. "
        "Your Ragnarok folder is probably missing files.'")
-if "Your Ragnarok folder is probably missing files" in s:
-    print("CharEngine.js already patched")
-elif s.count(old) == 1:
-    p.write_text(s.replace(old, new, 1))
-    print("patched CharEngine.js (database load failure message)")
+for name, old in (("LoginEngine.js", "'Failed to start Database'"),
+                  ("CharEngine.js", "'Failed loading databases, please restart the game'")):
+    p = rb / "src/Engine" / name
+    s = p.read_text()
+    if "Your Ragnarok folder is probably missing files" in s:
+        print(name + " already patched")
+        break
+    if s.count(old) == 1:
+        p.write_text(s.replace(old, new, 1))
+        print("patched " + name + " (database load failure message)")
+        break
 else:
-    sys.exit("CharEngine.js: load failure message no longer matches; re-check the patch")
+    sys.exit("database load failure message no longer matches; re-check the patch")
 
 # 0005 - The stylist window (ZC_UI_OPEN, ui_type 1).
 #
@@ -267,8 +272,35 @@ else:
 
 p = rb / "src/Engine/MapEngine/UIOpen.js"
 s = p.read_text()
-if "Stylist" in s:
+if "import Stylist from" in s:
     print("UIOpen.js already patched")
+elif "StylingShop.open();" in s:
+    # Upstream draws the stylist since the 2026-12 merge (StylingShop), but ours
+    # stays: the stock stylist NPC sends its prices and the way to pay
+    # (@@event stylist, docs/MODDING.md), which upstream's window has no place
+    # for. ui_type 1 opens ours, and the result packet is left to ours too
+    # (patches/Stylist.js hooks ZC_STYLE_CHANGE_RES; a second hook replaces it).
+    s = s.replace(
+        "import StylingShop from 'UI/Components/StylingShop/StylingShop.js';",
+        "import StylingShop from 'UI/Components/StylingShop/StylingShop.js';\nimport Stylist from 'UI/Components/Stylist/Stylist.js';",
+        1,
+    )
+    old_open = "\t\t\t\tStylingShop.open();"
+    new_open = (
+        "\t\t\t\t// The app's stylist (patches/Stylist.js), not StylingShop: see patch-client.sh\n"
+        "\t\t\t\ttry {\n"
+        "\t\t\t\t\tStylist.append();\n"
+        "\t\t\t\t} catch (e) {\n"
+        "\t\t\t\t\tconsole.error('[Stylist] could not open:', e);\n"
+        "\t\t\t\t\tStylist.remove();\n"
+        "\t\t\t\t}"
+    )
+    old_hook = "\tNetwork.hookPacket(PACKET.ZC.STYLE_CHANGE_RES, onStyleChangeResult);\n"
+    if s.count(old_open) != 1 or s.count(old_hook) != 1:
+        sys.exit("UIOpen.js: upstream's stylist hooks no longer match; re-check the patch")
+    s = s.replace(old_open, new_open, 1).replace(old_hook, "", 1)
+    p.write_text(s)
+    print("patched UIOpen.js (ui_type 1 opens our stylist, not StylingShop)")
 else:
     s = s.replace(
         "import EnchantUI from 'UI/Components/Enchant/Enchant.js';",
@@ -428,9 +460,10 @@ else:
 # controlled buttons is active.
 p = rb / "src/UI/Components/Equipment/EquipmentCommon.js"
 s = p.read_text()
+# Anchored on the assignment alone: what follows it moved with the 2026-12 merge
+# (updatePropertiesButton came in between).
 old = """\t\tcurrentTabId = selectedId;
-
-\t\tif (switchEquip) {"""
+"""
 new = """\t\tcurrentTabId = selectedId;
 
 \t\tconst attachmentControls = root.querySelector('.attachment-controls');
@@ -443,8 +476,7 @@ new = """\t\tcurrentTabId = selectedId;
 \t\t\tconst panel = root.querySelector('.panel');
 \t\t\tif (panel) panel.classList.toggle('has-attachment-controls', showAttachmentControls);
 \t\t}
-
-\t\tif (switchEquip) {"""
+"""
 if "const hasVisibleControl" in s:
     print("EquipmentCommon.js attachment tab visibility already patched")
 elif s.count(old) == 1:

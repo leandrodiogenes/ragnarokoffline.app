@@ -157,6 +157,9 @@ function numMask(input, opts = {}) {
 	return input;
 }
 
+/** Folha do kit, criada na primeira janela (kitSheet). */
+let kitSheetCache = null;
+
 const UiTheme = {
 	DEFAULTS,
 	/** Máscara de milhar num campo de número: UiTheme.numMask(input, { max, min }). */
@@ -201,6 +204,15 @@ const UiTheme = {
 		st.setAttribute('data-ui-kit', '');
 		st.textContent = KIT;
 		return st;
+	},
+	/** O kit como CSSStyleSheet, uma só para todas as janelas: o GUIComponent adota as folhas (Common.css, kit, CSS da
+	 *  janela, nessa ordem) quando o navegador deixa. */
+	kitSheet() {
+		if (!kitSheetCache) {
+			kitSheetCache = new CSSStyleSheet();
+			kitSheetCache.replaceSync(KIT);
+		}
+		return kitSheetCache;
 	},
 	/** Host próprio (fora do GUIComponent): põe o kit no começo do shadow root, antes da CSS do host. Idempotente. */
 	adopt(root) {

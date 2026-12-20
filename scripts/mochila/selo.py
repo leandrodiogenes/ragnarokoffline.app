@@ -61,7 +61,8 @@ def apply(root: Path, rb: Path):
 
     # O selo é um item-carta: sem isto o nome da peça ganharia o prefixo dele
     # ("undefined Espada"). O tooltip mostra "⛨ Indestrutível" à parte.
-    path = rb / "src/DB/DBManager.js"
+    # o nome do item com cartas mora no DB/Items/ItemDatabase.js desde o merge do upstream de 2026-12
+    path = rb / "src/DB/Items/ItemDatabase.js"
     s = path.read_text(encoding="utf-8")
     s = add_after(s, "const card = item.slot['card' + i];",
                   "\n\t\t\t\t\t\tif (card >= 59901 && card <= 59906) continue; // selo-indestrutivel",

@@ -39,15 +39,20 @@ def apply(root: Path, rb: Path):
 
     imp = "import UIScale from 'UI/UIScale.js';\n"
     fix = '\t\tfitToViewport(this._host, WIDTH, HEIGHT); // fit-screen (#348)\n'
-    loop = '\t\t\t\thost.style.opacity = currentOpacity;\n'
-    stop = 'component.onDragStop?.(ev, { moved, cancelled });\n'
     _edit(ui / 'GUIComponent.js', [
         (imp, imp + "import WindowPlace from 'UI/WindowPlace.js'; // posicoes (#582)\n", "import WindowPlace from 'UI/WindowPlace.js'"),
         (fix, '\t\tWindowPlace.place(this, WIDTH, HEIGHT); // posicoes (#582): pela âncora, antes de pôr dentro da tela\n' + fix,
          'WindowPlace.place(this, WIDTH, HEIGHT)'),
-        (loop, loop + '\t\t\t\tWindowPlace.dragging(component); // posicoes (#588): guia até a referência\n', 'WindowPlace.dragging(component)'),
-        (stop, stop + '\t\t\t\t\t// posicoes (#582): grava a âncora (depois do gridSnap, que acerta left/top logo abaixo)\n'
-                      '\t\t\t\t\tWindowPlace.dragStop(component, moved && !cancelled, _Renderer?.width ?? window.innerWidth, _Renderer?.height ?? window.innerHeight);\n',
+    ])
+    # O arrastar mora no UI/GUI/Draggable.js desde o merge do upstream de 2026-12.
+    drag_imp = "import Mouse from 'Controls/MouseEventHandler.js';\n"
+    loop = '\t\t\thost.style.opacity = currentOpacity;\n'
+    stop = 'component.onDragStop?.(ev, { moved, cancelled });\n'
+    _edit(ui / 'GUI/Draggable.js', [
+        (drag_imp, drag_imp + "import WindowPlace from 'UI/WindowPlace.js'; // posicoes (#582)\n", "import WindowPlace from 'UI/WindowPlace.js'"),
+        (loop, loop + '\t\t\tWindowPlace.dragging(component); // posicoes (#588): guia até a referência\n', 'WindowPlace.dragging(component)'),
+        (stop, stop + '\t\t\t\t// posicoes (#582): grava a âncora (depois do gridSnap, que acerta left/top logo abaixo)\n'
+                      '\t\t\t\tWindowPlace.dragStop(component, moved && !cancelled, getRenderer()?.width ?? window.innerWidth, getRenderer()?.height ?? window.innerHeight);\n',
          'WindowPlace.dragStop(component'),
     ])
 

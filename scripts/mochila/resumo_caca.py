@@ -28,7 +28,7 @@ def apply(root: Path, rb: Path):
         # #672: indicador do Auto Caça embaixo da barra de HP/SP do personagem (o ResumoCaca.js define __lifeBadge)
         'src/Renderer/Entity/EntityLife.js': [
             ('\t\tEntityOverlay.append(canvas);', '\n\t\tglobalThis.__lifeBadge?.(this, canvas, true); // Resumo da Caça (#672)', '__lifeBadge?.(this, canvas, true)'),
-            ('\t\tthis.canvas.remove();', '\n\t\tglobalThis.__lifeBadge?.(this, null, false); // Resumo da Caça (#672)', '__lifeBadge?.(this, null, false)'),
+            ('\t\t\tthis._canvas.remove();', '\n\t\t\tglobalThis.__lifeBadge?.(this, null, false); // Resumo da Caça (#672)', '__lifeBadge?.(this, null, false)'),
         ],
         'src/UI/UIScale.js': [
             ('\tGuiaClasseWidget: TOP_LEFT,', '\n\tResumoCaca: TOP_LEFT,\n\tResumoCacaOpcoes: TOP_LEFT,\n\tResumoCacaRelatorio: TOP_LEFT,', 'ResumoCacaOpcoes: TOP_LEFT'),

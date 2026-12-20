@@ -61,8 +61,8 @@ export function fitToViewport(el, WIDTH, HEIGHT) {
 
 FIX_OLD = (
     "\t\tif (!this._host || !this._isDraggable) return;\n"
-    "\t\tconst WIDTH = _Renderer?.width ?? window.innerWidth;\n"
-    "\t\tconst HEIGHT = _Renderer?.height ?? window.innerHeight;\n"
+    "\t\tconst WIDTH = getRenderer()?.width ?? window.innerWidth;\n"
+    "\t\tconst HEIGHT = getRenderer()?.height ?? window.innerHeight;\n"
 )
 FIX_NEW = FIX_OLD + "\t\tfitToViewport(this._host, WIDTH, HEIGHT); // fit-screen (#348)\n"
 

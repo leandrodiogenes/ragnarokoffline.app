@@ -44,7 +44,8 @@ edit('App/Online.js', "\twindow.addEventListener('pagehide', persistUI);",
      "\twindow.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });")
 
 runtime('UI/GUIComponent.js')
-edit('UI/GUIComponent.js', '\t\t// Scrollbars\n', '\t\tClientRuntime.appendComponent(this);\n\n\t\t// Scrollbars\n')
+edit('UI/GUIComponent.js', '\t\t// Scrollbars (skipped for lightweight non-scrolling components like EntityRoom)\n',
+     '\t\tClientRuntime.appendComponent(this);\n\n\t\t// Scrollbars (skipped for lightweight non-scrolling components like EntityRoom)\n')
 edit('UI/GUIComponent.js', '\tremove() {\n\t\tthis.__active = false;',
      '\tremove() {\n\t\tClientRuntime.removeComponent(this);\n\t\tthis.__active = false;')
 
@@ -67,8 +68,9 @@ edit('Renderer/Entity/EntityDialog.js', '\tset(text, fontColor) {\n\t\t// Save i
      "\t\t// Save info\n")
 
 # #708: barra de rolagem clássica (GUIComponent._setupScrollbars) varria a janela inteira a cada mudança de DOM.
-edit('UI/GUIComponent.js', "\t\t\tconst checkScrollbars = el => {\n\t\t\t\t// Check the element itself and all descendants\n\t\t\t\tconst candidates = [el, ...el.querySelectorAll('*')];\n\t\t\t\tfor (const node of candidates) {\n\t\t\t\t\tif (node.nodeType !== 1) continue;\n\n\t\t\t\t\tif (node._roScrollbarApplied) {\n\t\t\t\t\t\t_ScrollBar?.applyDOMScrollbar(node);\n\t\t\t\t\t\tcontinue;\n\t\t\t\t\t}\n\n\t\t\t\t\tconst oy = window.getComputedStyle(node).overflowY;\n\t\t\t\t\tif (oy === 'auto' || oy === 'scroll') {\n\t\t\t\t\t\t_ScrollBar?.applyDOMScrollbar(node);\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t};\n\n\t\t\t// Stagger checks to wait for CSS parsing\n\t\t\tcheckScrollbars(root);\n\t\t\tsetTimeout(() => checkScrollbars(root), 50);\n\t\t\tsetTimeout(() => checkScrollbars(root), 150);\n\t\t\tsetTimeout(() => checkScrollbars(root), 500);\n\n\t\t\t// Re-apply on visibility or content changes. A window appended while\n\t\t\t// already open (the NPC dialog does it for every line) replaces its\n\t\t\t// observer rather than adding one, or they pile up for the session.\n\t\t\tif (self.__scrollbarObserver) {\n\t\t\t\tself.__scrollbarObserver.disconnect();\n\t\t\t}\n\t\t\tconst observer = new MutationObserver(mutations => {\n\t\t\t\tlet needsCheck = false;\n\t\t\t\tfor (const mutation of mutations) {\n\t\t\t\t\tif (mutation.type === 'childList') {\n\t\t\t\t\t\tneedsCheck = true;\n\t\t\t\t\t} else if (mutation.type === 'attributes') {\n\t\t\t\t\t\tif (mutation.attributeName === 'style') {\n\t\t\t\t\t\t\tconst oldVal = mutation.oldValue || '';\n\t\t\t\t\t\t\tconst wasHidden = oldVal.includes('display: none') || oldVal.includes('display:none');\n\t\t\t\t\t\t\tconst isHidden = mutation.target.style.display === 'none';\n\t\t\t\t\t\t\tif (wasHidden && !isHidden) needsCheck = true;\n\t\t\t\t\t\t} else if (mutation.attributeName === 'class') {\n\t\t\t\t\t\t\tneedsCheck = true;\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tif (needsCheck) checkScrollbars(root);\n\t\t\t});\n",
-     "\t\t\t// #708: a varredura olhava a janela inteira (getComputedStyle de cada elemento) a cada mudança de DOM, sem espaço\n\t\t\t// entre uma e outra: chat a cada mensagem, minimapa 60 vezes por segundo. Agora a janela inteira só nas checagens\n\t\t\t// do começo; depois, só o trecho que mudou, juntado numa passada a cada 100 ms, e as barras já aplicadas são\n\t\t\t// reiniciadas (o conteúdo pode ter crescido). Não desce em content-visibility (ler estilo lá dentro monta o trecho).\n\t\t\tconst applied = new Set();\n\t\t\tconst checkScrollbars = el => {\n\t\t\t\tconst stack = [el];\n\t\t\t\twhile (stack.length) {\n\t\t\t\t\tconst node = stack.pop();\n\t\t\t\t\tif (node.nodeType !== 1 || node.classList.contains('ro-custom-scrollbar')) continue;\n\t\t\t\t\tif (node._roScrollbarApplied) {\n\t\t\t\t\t\tapplied.add(node);\n\t\t\t\t\t\t_ScrollBar?.applyDOMScrollbar(node);\n\t\t\t\t\t} else {\n\t\t\t\t\t\tconst cs = window.getComputedStyle(node);\n\t\t\t\t\t\tif (cs.overflowY === 'auto' || cs.overflowY === 'scroll') {\n\t\t\t\t\t\t\tapplied.add(node);\n\t\t\t\t\t\t\t_ScrollBar?.applyDOMScrollbar(node);\n\t\t\t\t\t\t}\n\t\t\t\t\t\tif (cs.contentVisibility === 'auto' || cs.contentVisibility === 'hidden') continue;\n\t\t\t\t\t}\n\t\t\t\t\tfor (let c = node.lastElementChild; c; c = c.previousElementSibling) stack.push(c);\n\t\t\t\t}\n\t\t\t};\n\t\t\tconst dirty = new Set();\n\t\t\tlet flushTimer = 0;\n\t\t\tconst flush = () => {\n\t\t\t\tflushTimer = 0;\n\t\t\t\tconst roots = [...dirty];\n\t\t\t\tdirty.clear();\n\t\t\t\tif (!root.isConnected) return;\n\t\t\t\tif (roots.length > 200) checkScrollbars(root);\n\t\t\t\telse for (const node of roots) if (node.isConnected && root.contains(node)) checkScrollbars(node);\n\t\t\t\tfor (const node of [...applied]) {\n\t\t\t\t\tif (!node.isConnected || !root.contains(node)) { applied.delete(node); continue; }\n\t\t\t\t\tif (!roots.includes(node)) _ScrollBar?.applyDOMScrollbar(node);\n\t\t\t\t}\n\t\t\t};\n\t\t\tconst queue = node => { dirty.add(node); flushTimer ||= setTimeout(flush, 100); };\n\n\t\t\t// Stagger checks to wait for CSS parsing\n\t\t\tcheckScrollbars(root);\n\t\t\tsetTimeout(() => checkScrollbars(root), 50);\n\t\t\tsetTimeout(() => checkScrollbars(root), 150);\n\t\t\tsetTimeout(() => checkScrollbars(root), 500);\n\n\t\t\t// Re-apply on visibility or content changes. A window appended while\n\t\t\t// already open (the NPC dialog does it for every line) replaces its\n\t\t\t// observer rather than adding one, or they pile up for the session.\n\t\t\tif (self.__scrollbarObserver) {\n\t\t\t\tself.__scrollbarObserver.disconnect();\n\t\t\t}\n\t\t\tconst observer = new MutationObserver(mutations => {\n\t\t\t\tfor (const mutation of mutations) {\n\t\t\t\t\tconst target = mutation.target;\n\t\t\t\t\tif (target.nodeType === 1 && target.closest('.ro-custom-scrollbar')) continue;   // a própria barra\n\t\t\t\t\tif (mutation.type === 'childList') {\n\t\t\t\t\t\tlet added = false;\n\t\t\t\t\t\tfor (const n of mutation.addedNodes) if (n.nodeType === 1 && !n.classList.contains('ro-custom-scrollbar')) { queue(n); added = true; }\n\t\t\t\t\t\t// só texto ou remoção: nenhuma lista nova, mas as barras aplicadas acompanham o tamanho\n\t\t\t\t\t\tif (!added && applied.size) flushTimer ||= setTimeout(flush, 100);\n\t\t\t\t\t} else if (mutation.type === 'attributes') {\n\t\t\t\t\t\tif (mutation.attributeName === 'style') {\n\t\t\t\t\t\t\tconst oldVal = mutation.oldValue || '';\n\t\t\t\t\t\t\tconst wasHidden = oldVal.includes('display: none') || oldVal.includes('display:none');\n\t\t\t\t\t\t\tconst isHidden = target.style.display === 'none';\n\t\t\t\t\t\t\tif (wasHidden && !isHidden) queue(target);\n\t\t\t\t\t\t} else if (mutation.attributeName === 'class') {\n\t\t\t\t\t\t\tqueue(target);\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t});\n")
+# #708 no UI/GUI/Scrollbars.js desde o merge do upstream de 2026-12 (o GUIComponent foi dividido)
+edit('UI/GUI/Scrollbars.js', "\t\tconst checkScrollbars = el => {\n\t\t\t// Check the element itself and all descendants\n\t\t\tconst candidates = [el, ...el.querySelectorAll('*')];\n\t\t\tfor (const node of candidates) {\n\t\t\t\tif (node.nodeType !== 1) continue;\n\n\t\t\t\tif (node._roScrollbarApplied) {\n\t\t\t\t\tgetScrollBar()?.applyDOMScrollbar(node);\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n\n\t\t\t\tconst oy = window.getComputedStyle(node).overflowY;\n\t\t\t\tif (oy === 'auto' || oy === 'scroll') {\n\t\t\t\t\tgetScrollBar()?.applyDOMScrollbar(node);\n\t\t\t\t}\n\t\t\t}\n\t\t};\n\n\t\t// Stagger checks to wait for CSS parsing\n\t\tcheckScrollbars(root);\n\t\tsetTimeout(() => checkScrollbars(root), 50);\n\t\tsetTimeout(() => checkScrollbars(root), 150);\n\t\tsetTimeout(() => checkScrollbars(root), 500);\n\n\t\t// Deps may land after the staggered checks\n\t\tif (!getScrollBar()) {\n\t\t\tensureDeps().then(() => {\n\t\t\t\tif (component._host?.parentNode) checkScrollbars(root);\n\t\t\t});\n\t\t}\n\n\t\t// Re-apply on visibility or content changes\n\t\tconst observer = new MutationObserver(mutations => {\n\t\t\tlet needsCheck = false;\n\t\t\tfor (const mutation of mutations) {\n\t\t\t\tif (mutation.type === 'childList') {\n\t\t\t\t\tneedsCheck = true;\n\t\t\t\t} else if (mutation.type === 'attributes') {\n\t\t\t\t\tif (mutation.attributeName === 'style') {\n\t\t\t\t\t\tconst oldVal = mutation.oldValue || '';\n\t\t\t\t\t\tconst wasHidden = oldVal.includes('display: none') || oldVal.includes('display:none');\n\t\t\t\t\t\tconst isHidden = mutation.target.style.display === 'none';\n\t\t\t\t\t\tif (wasHidden && !isHidden) needsCheck = true;\n\t\t\t\t\t} else if (mutation.attributeName === 'class') {\n\t\t\t\t\t\tneedsCheck = true;\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t\tif (needsCheck) checkScrollbars(root);\n\t\t});\n",
+     "\t\t// #708: a varredura olhava a janela inteira (getComputedStyle de cada elemento) a cada mudança de DOM, sem espaço\n\t\t// entre uma e outra: chat a cada mensagem, minimapa 60 vezes por segundo. Agora a janela inteira só nas checagens\n\t\t// do começo; depois, só o trecho que mudou, juntado numa passada a cada 100 ms, e as barras já aplicadas são\n\t\t// reiniciadas (o conteúdo pode ter crescido). Não desce em content-visibility (ler estilo lá dentro monta o trecho).\n\t\tconst applied = new Set();\n\t\tconst checkScrollbars = el => {\n\t\t\tconst stack = [el];\n\t\t\twhile (stack.length) {\n\t\t\t\tconst node = stack.pop();\n\t\t\t\tif (node.nodeType !== 1 || node.classList.contains('ro-custom-scrollbar')) continue;\n\t\t\t\tif (node._roScrollbarApplied) {\n\t\t\t\t\tapplied.add(node);\n\t\t\t\t\tgetScrollBar()?.applyDOMScrollbar(node);\n\t\t\t\t} else {\n\t\t\t\t\tconst cs = window.getComputedStyle(node);\n\t\t\t\t\tif (cs.overflowY === 'auto' || cs.overflowY === 'scroll') {\n\t\t\t\t\t\tapplied.add(node);\n\t\t\t\t\t\tgetScrollBar()?.applyDOMScrollbar(node);\n\t\t\t\t\t}\n\t\t\t\t\tif (cs.contentVisibility === 'auto' || cs.contentVisibility === 'hidden') continue;\n\t\t\t\t}\n\t\t\t\tfor (let c = node.lastElementChild; c; c = c.previousElementSibling) stack.push(c);\n\t\t\t}\n\t\t};\n\t\tconst dirty = new Set();\n\t\tlet flushTimer = 0;\n\t\tconst flush = () => {\n\t\t\tflushTimer = 0;\n\t\t\tconst roots = [...dirty];\n\t\t\tdirty.clear();\n\t\t\tif (!root.isConnected) return;\n\t\t\tif (roots.length > 200) checkScrollbars(root);\n\t\t\telse for (const node of roots) if (node.isConnected && root.contains(node)) checkScrollbars(node);\n\t\t\tfor (const node of [...applied]) {\n\t\t\t\tif (!node.isConnected || !root.contains(node)) { applied.delete(node); continue; }\n\t\t\t\tif (!roots.includes(node)) getScrollBar()?.applyDOMScrollbar(node);\n\t\t\t}\n\t\t};\n\t\tconst queue = node => { dirty.add(node); flushTimer ||= setTimeout(flush, 100); };\n\n\t\t// Stagger checks to wait for CSS parsing\n\t\tcheckScrollbars(root);\n\t\tsetTimeout(() => checkScrollbars(root), 50);\n\t\tsetTimeout(() => checkScrollbars(root), 150);\n\t\tsetTimeout(() => checkScrollbars(root), 500);\n\n\t\t// Deps may land after the staggered checks\n\t\tif (!getScrollBar()) {\n\t\t\tensureDeps().then(() => {\n\t\t\t\tif (component._host?.parentNode) checkScrollbars(root);\n\t\t\t});\n\t\t}\n\n\t\t// Re-apply on visibility or content changes\n\t\tconst observer = new MutationObserver(mutations => {\n\t\t\tfor (const mutation of mutations) {\n\t\t\t\tconst target = mutation.target;\n\t\t\t\tif (target.nodeType === 1 && target.closest('.ro-custom-scrollbar')) continue;   // a própria barra\n\t\t\t\tif (mutation.type === 'childList') {\n\t\t\t\t\tlet added = false;\n\t\t\t\t\tfor (const n of mutation.addedNodes) if (n.nodeType === 1 && !n.classList.contains('ro-custom-scrollbar')) { queue(n); added = true; }\n\t\t\t\t\t// só texto ou remoção: nenhuma lista nova, mas as barras aplicadas acompanham o tamanho\n\t\t\t\t\tif (!added && applied.size) flushTimer ||= setTimeout(flush, 100);\n\t\t\t\t} else if (mutation.type === 'attributes') {\n\t\t\t\t\tif (mutation.attributeName === 'style') {\n\t\t\t\t\t\tconst oldVal = mutation.oldValue || '';\n\t\t\t\t\t\tconst wasHidden = oldVal.includes('display: none') || oldVal.includes('display:none');\n\t\t\t\t\t\tconst isHidden = target.style.display === 'none';\n\t\t\t\t\t\tif (wasHidden && !isHidden) queue(target);\n\t\t\t\t\t} else if (mutation.attributeName === 'class') {\n\t\t\t\t\t\tqueue(target);\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t});\n")
 
 # #705: minimapa reescrevia as coordenadas a cada quadro, mesmo paradas.
 edit('UI/Components/MiniMap/MiniMapCommon.js', '\t\t\tif (coordX) {\n\t\t\t\tcoordX.textContent = Math.floor(x);\n\t\t\t}\n\t\t\tif (coordY) {\n\t\t\t\tcoordY.textContent = Math.floor(y);\n\t\t\t}\n',
@@ -139,84 +141,9 @@ edit('Engine/CharEngine.js', "function onCharCreationRequest(name, Str, Agi, Vit
 \t\treturn;
 \t}""")
 
-# /q1 and /q2 -- quickspell. The official client has them; roBrowser does not.
-# Slot numbers (F9, F7, F8) are fixed in the official client, so they are fixed
-# here. Both toggles default off, as they do there.
-edit('Controls/ProcessCommand.js', "let aliases = {};",
-     "import { QuickSpell, SLOT_RIGHT_CLICK, SLOT_WHEEL_UP, SLOT_WHEEL_DOWN } from "
-     "'Plugins/Ragnarok/QuickSpell.mjs';\n\nlet aliases = {};")
-edit('Controls/ProcessCommand.js', "const CommandStore = {\n",
-     """const CommandStore = {
-\tq1: {
-\t\tdescription: 'Right click casts the F9 hotkey',
-\t\taliases: ['quickspell'],
-\t\tcallback: function (text) {
-\t\t\tconst on = quickSpellArgument(text, QuickSpell.rightClick);
-\t\t\tQuickSpell.set('rightClick', on);
-\t\t\tthis.addText(`Mouse right click shortcut to F9 hotkey is ${on ? 'Enabled' : 'Disabled'}.[/q1 ${on ? 'ON' : 'OFF'}]`, this.TYPE.INFO, this.FILTER.PUBLIC_LOG);
-\t\t}
-\t},
-\tq2: {
-\t\tdescription: 'Mouse wheel casts the F7 and F8 hotkeys',
-\t\taliases: ['quickspell2'],
-\t\tcallback: function (text) {
-\t\t\tconst on = quickSpellArgument(text, QuickSpell.wheel);
-\t\t\tQuickSpell.set('wheel', on);
-\t\t\tthis.addText(`Mouse wheel shortcuts to F7 and F8 hotkeys are ${on ? 'Enabled' : 'Disabled'}.[/q2 ${on ? 'ON' : 'OFF'}]`, this.TYPE.INFO, this.FILTER.PUBLIC_LOG);
-\t\t}
-\t},
-\tq3: {
-\t\tdescription: 'Both quickspell shortcuts at once',
-\t\tcallback: function (text) {
-\t\t\tconst on = quickSpellArgument(text, QuickSpell.rightClick && QuickSpell.wheel);
-\t\t\tQuickSpell.set('rightClick', on);
-\t\t\tQuickSpell.set('wheel', on);
-\t\t\tthis.addText(`Quickspell shortcuts are ${on ? 'Enabled' : 'Disabled'}.[/q3 ${on ? 'ON' : 'OFF'}]`, this.TYPE.INFO, this.FILTER.PUBLIC_LOG);
-\t\t}
-\t},
-""")
-
-# The callback is handed the whole command line, not just its argument, so
-# "q1 OFF" has to be split before it can be read. No argument toggles, which
-# is what the official client does.
-edit('Controls/ProcessCommand.js', "let aliases = {};\n",
-     """let aliases = {};
-
-function quickSpellArgument(text, current) {
-\tconst argument = String(text || '').trim().split(/\\s+/)[1];
-\tif (!argument) return !current;
-\treturn !['off', '0', 'false'].includes(argument.toLowerCase());
-}
-""")
-
-# Right click without a drag: cast instead of opening the context menu.
-edit('Controls/MapControl.js', "import UIManager from 'UI/UIManager.js';",
-     "import UIManager from 'UI/UIManager.js';\nimport { QuickSpell, SLOT_RIGHT_CLICK, SLOT_WHEEL_UP, SLOT_WHEEL_DOWN } from 'Plugins/Ragnarok/QuickSpell.mjs';")
-edit('Controls/MapControl.js',
-     """			if (_rightClickPosition[0] === Mouse.screen.x && _rightClickPosition[1] === Mouse.screen.y && !KEYS.SHIFT) {
-				entity = EntityManager.getOverEntity();""",
-     """			if (_rightClickPosition[0] === Mouse.screen.x && _rightClickPosition[1] === Mouse.screen.y && !KEYS.SHIFT) {
-				// /q1: a right click that did not drag is a hotkey press, not a
-				// context menu. A drag still rotates, so the camera is unaffected.
-				if (QuickSpell.rightClick && QuickSpell.cast(SLOT_RIGHT_CLICK)) {
-					break;
-				}
-				entity = EntityManager.getOverEntity();""")
-
-# Wheel: cast instead of zooming, but never while choosing a skill level.
-edit('Controls/MapControl.js',
-     """	// Zooming on the scene
-	const delta = event.deltaY < 0 ? 1 : event.deltaY > 0 ? -1 : 0;""",
-     """	// /q2: the wheel casts F7 and F8 instead of zooming. Checked after the
-	// skill-level branch above, which owns the wheel while targeting.
-	if (QuickSpell.wheel && event.deltaY !== 0) {
-		if (QuickSpell.cast(event.deltaY < 0 ? SLOT_WHEEL_UP : SLOT_WHEEL_DOWN)) {
-			return;
-		}
-	}
-
-	// Zooming on the scene
-	const delta = event.deltaY < 0 ? 1 : event.deltaY > 0 ? -1 : 0;""")
+# /q1, /q2 and /q3 -- quickspell: upstream has them since the 2026-12 merge
+# (Preferences.quickspell / quickspell2, MapControl and ProcessCommand), so the
+# app's own (patches/client/QuickSpell.mjs) is no longer wired in.
 
 # Phone windows keep their own geometry. Keep legacy desktop keys unchanged.
 edit('Core/Preferences.js', 'const Storage = {',
@@ -343,8 +270,8 @@ edit('UI/Components/MobileUI/MobileUI.js', """function pickUpItem() {
 # Joining a friend with your own game files (patches/client/JoinAssets.mjs,
 # electron/join-assets.js): the client reads its assets from this player's
 # machine, and what the host adds on top of the GRFs from the host.
-edit('Core/Client.js', "import Thread from './Thread.js';",
-     "import Thread from './Thread.js';\nimport { joinAssets } from 'Plugins/Ragnarok/JoinAssets.mjs';")
+edit('Core/Client.js', "import Thread from 'Core/Thread.js';",
+     "import Thread from 'Core/Thread.js';\nimport { joinAssets } from 'Plugins/Ragnarok/JoinAssets.mjs';")
 edit('Core/Client.js', "const remoteClient = Configs.get('remoteClient');",
      "const remoteClient = joinAssets(Configs.get('remoteClient'), Thread);")
 edit('Core/FileManager.js', "\tstatic remoteClient = '';\n",

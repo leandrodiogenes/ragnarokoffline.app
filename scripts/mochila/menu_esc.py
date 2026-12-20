@@ -61,7 +61,8 @@ def apply(root: Path, rb: Path):
 
     path = rb / 'src/Engine/MapEngine/Entity.js'
     s = path.read_text(encoding='utf-8')
-    if NEW_SIEGFRIED not in s:
+    # O upstream já aceita os Tokens e a Luz da Regeneração (canResurrect, Resurrection.js) desde o merge de 2026-12.
+    if NEW_SIEGFRIED not in s and 'canResurrect(' not in s:
         if s.count(OLD_SIEGFRIED) != 1:
             sys.exit('menu_esc: haveSiegfriedItem não encontrado em Entity.js')
         s = s.replace(OLD_SIEGFRIED, NEW_SIEGFRIED)

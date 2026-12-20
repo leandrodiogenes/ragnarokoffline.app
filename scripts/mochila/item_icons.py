@@ -36,22 +36,14 @@ def apply(root, rb):
     dst.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "patches/ItemIcons.js", dst / "ItemIcons.js")
 
-    _patch(src / "Utils/Texture.js", (
-        "\timg.decoding = 'async';\n\timg.src = data;\n\timg.onload = function OnLoadClosure() {",
-        "\timg.decoding = 'async';\n"
-        "\timg.onerror = () => { // item-icons: avisa, senão o arquivo fica 'carregando' para sempre\n"
-        "\t\tconsole.warn('[Texture] imagem inválida', data);\n"
-        "\t\targs.unshift(false);\n"
-        "\t\toncomplete.apply(null, args);\n"
-        "\t};\n"
-        "\timg.src = data;\n\timg.onload = function OnLoadClosure() {"))
+    # Utils/Texture.js: o upstream já avisa a imagem que não decodifica (img.onerror) desde o merge de 2026-12.
 
     _patch(src / "Core/Client.js", (
         "\t\tif (!Memory.exist(filename)) {\n"
-        "\t\t\tThread.send('LOAD_FILE', { filename, args: args === undefined ? {} : args || null }, onFileLoaded);\n"
+        "\t\t\tThread.send('LOAD_FILE', { filename, args: args || {} }, cacheResponseFor(filename, onFileLoaded));\n"
         "\t\t}\n",
         "\t\tif (!Memory.exist(filename)) {\n"
-        "\t\t\tThread.send('LOAD_FILE', { filename, args: args === undefined ? {} : args || null }, onFileLoaded);\n"
+        "\t\t\tThread.send('LOAD_FILE', { filename, args: args || {} }, cacheResponseFor(filename, onFileLoaded));\n"
         "\t\t\tif (/\\.bmp$/i.test(filename)) resendLater(filename, args, 1); // item-icons\n"
         "\t\t}\n"), (
         "\t/**\n\t * Get and load files from Game Data files\n",
@@ -70,16 +62,12 @@ def apply(root, rb):
         "\tsetTimeout(() => {\n"
         "\t\tif (Memory.state(filename) !== 'loading') return;\n"
         "\t\tClient.note(filename, 'resend', attempt);\n"
-        "\t\tThread.send('LOAD_FILE', { filename, args: args === undefined ? {} : args || null }, onFileLoaded);\n"
+        "\t\tThread.send('LOAD_FILE', { filename, args: args || {} }, cacheResponseFor(filename, onFileLoaded));\n"
         "\t\tif (attempt < 3) resendLater(filename, args, attempt + 1);\n"
         "\t}, 5000);\n"
         "}\n\n"
-        "function onFileGetted(data, error, input) {"), (
-        "\t\t\t\tTexture.load(data, function () {\n"
-        "\t\t\t\t\tMemory.set(input.filename, this.toDataURL(), error);\n",
-        "\t\t\t\tTexture.load(data, function (ok) {\n"
-        "\t\t\t\t\tif (!ok) { Memory.set(input.filename, null, 'invalid image'); return; } // item-icons\n"
-        "\t\t\t\t\tMemory.set(input.filename, this.toDataURL(), error);\n"))
+        "function onFileGetted(data, error, input) {"))
+    # (o Texture.load do Client.js já grava a imagem inválida como falha desde o merge de 2026-12)
 
     _patch(src / "Core/MemoryItem.js", (
         "\t\t\tthis._onload[i](data);\n",

@@ -45,18 +45,19 @@ def apply(root, rb):
              "\t\tTouchScroll.attach(element);\n",
              marker="TouchScroll.attach(element);")
 
-    gui = rb / 'src/UI/GUIComponent.js'
+    # O arrastar das janelas mora no UI/GUI/Draggable.js desde o merge do upstream de 2026-12.
+    gui = rb / 'src/UI/GUI/Draggable.js'
     _replace(gui,
-             "import whenDrawn from 'UI/WhenDrawn.js';",
-             "import whenDrawn from 'UI/WhenDrawn.js';\nimport TouchScroll from 'UI/TouchScroll.js';",
+             "import Mouse from 'Controls/MouseEventHandler.js';",
+             "import Mouse from 'Controls/MouseEventHandler.js';\nimport TouchScroll from 'UI/TouchScroll.js';",
              marker="import TouchScroll from")
     _replace(gui,
-             "\t\tconst onStart = event => {\n"
-             "\t\t\tif (component.canStartDrag && !component.canStartDrag(event)) return;\n",
-             "\t\tconst onStart = event => {\n"
-             "\t\t\tif (component.canStartDrag && !component.canStartDrag(event)) return;\n"
-             "\t\t\t// Toque numa lista que rola é rolagem, não arrastar a janela (#399).\n"
-             "\t\t\tif (event.type === 'touchstart' && TouchScroll.owns(event)) return;\n",
+             "\tconst onStart = event => {\n"
+             "\t\tif (component.canStartDrag && !component.canStartDrag(event)) return;\n",
+             "\tconst onStart = event => {\n"
+             "\t\tif (component.canStartDrag && !component.canStartDrag(event)) return;\n"
+             "\t\t// Toque numa lista que rola é rolagem, não arrastar a janela (#399).\n"
+             "\t\tif (event.type === 'touchstart' && TouchScroll.owns(event)) return;\n",
              marker="TouchScroll.owns(event)")
 
     print('touch: rolagem com o dedo (Scrollbar/GUIComponent) e [data-ui-touch] no Mobile.js')
