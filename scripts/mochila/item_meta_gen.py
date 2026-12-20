@@ -1,6 +1,6 @@
 """Gera patches/ItemMeta.json: dados de item que o client não tem (#169).
 
-    py -3 scripts/mochila/item_meta_gen.py [checkout-do-rathena]
+    py -3 scripts/mochila/item_meta_gen.py [checkout-do-rathena]   (padrão: vendor/rathena)
 
 Rodar de novo quando o banco de itens do servidor ou os mods ligados mudarem.
 O resultado é versionado e copiado para o client pelo item_slot.py.
@@ -44,7 +44,12 @@ except AttributeError:  # pragma: no cover
     Loader = yaml.SafeLoader
 
 APP = Path(__file__).resolve().parents[2]
-RATHENA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("J:/Games/Ragnarok Offline/rathena-inventory-slots-fix")
+# Padrão: o checkout que o build-server.sh compila (vendor/rathena, dentro deste repo), para o JSON
+# descrever o servidor que roda. Sem caminho fora do projeto: renomear ou apagar outro clone não quebra isto.
+RATHENA = Path(sys.argv[1]) if len(sys.argv) > 1 else APP / "vendor/rathena"
+if not (RATHENA / "db/re/item_db.yml").is_file():
+    sys.exit(f"rAthena não encontrado em {RATHENA}. Rode scripts/vendor-fetch.sh rathena vendor/rathena "
+             "ou passe o checkout como argumento.")
 MODS = Path.home() / "AppData/Roaming/Ragnarok Offline/state/mods"
 OUT = APP / "patches/ItemMeta.json"
 
