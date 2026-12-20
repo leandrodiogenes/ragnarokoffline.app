@@ -49,7 +49,11 @@ function paint(ctx, entity, action, direction, frame, play = false) {
 	entity.direction = direction;
 	entity.action = real;
 	entity.headDir = still(real) && !play ? frame : 0;
-	Object.assign(entity.animation, { save: false, length: false, speed: false, next: false, tick: 0, repeat: true, play: play && still(real), frame: still(real) ? 0 : frame });
+	// O relógio da animação começa quando o personagem é desenhado pela primeira vez, nunca em 0: o EntityRender conta o
+	// quadro de chapéus e capas/asas animados (syncedFrame) em float32, e com 0 o tempo decorrido é o de desde 1970 (~7e10
+	// passos de 24 ms), onde o float32 só muda a cada ~3 minutos: tudo parava (pós-merge do upstream de 2026-12-20).
+	const tick = entity._spriteStart || (entity._spriteStart = Date.now());
+	Object.assign(entity.animation, { save: false, length: false, speed: false, next: false, tick, repeat: true, play: play && still(real), frame: still(real) ? 0 : frame });
 	try { SpriteRenderer.bind2DContext(ctx, 0, 0); entity.renderEntity(); } catch (_e) { /* peça ausente: sai sem ela */ } finally { Camera.direction = camera; }
 }
 const buffer = document.createElement('canvas');

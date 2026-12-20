@@ -166,6 +166,7 @@ const LEGACY = {
 	'posicoes-cfg': ['wins', 'Janelas na tela', 'monitor', 'posicao posição janela janelas resolucao resolução monitor ultrawide tamanho tela ancora âncora borda centro'],
 	'expcard-cfg': ['expc', 'Cartões de EXP', 'star', 'exp experiencia experiência cartao cartão drop chance abates nivel nível xp'], // épico 47 (#650)
 	'caixas-cfg': ['cxlj', 'Caixas', 'tag', 'caixas arsenal relicario relicário costume shadow arpg tier drop chance peso'], // épico 50 (#706)
+	'ceu-cfg': ['ceu', 'Céu e nuvens', 'cloud', 'ceu céu nuvem nuvens fundo abismo estrelas camada vento clima tempo mapa'], // épico 63 (#960)
 };
 const NOT_TILES = new Set(['node', 'resurection', 'savepoint', 'charselect', 'exit', 'cancel']);
 const DEF_PIN_LABELS = ['Auto Caça', 'Mercado Central', 'Warehouse Manager · Kafra', 'Caçadas', 'Atlas de mapas', 'Mochila'];

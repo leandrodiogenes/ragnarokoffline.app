@@ -208,8 +208,10 @@ function card(p) {
 	}
 	const por = p.pend ? '' : p.grupo ? '' : p.online ? 'já está no jogo sem ser do grupo' : !p.pode ? 'mesma conta de login de quem está no mapa: precisa ir para uma conta ligada' : foraDoLimite(p.base);
 	el.className = `gwn-card${p.grupo ? ' in' : ''}${p.eu ? ' eu' : ''}${p.cid === sel ? ' sel' : ''}${p.dead ? ' dead' : ''}${por ? ' off' : ''}${p.pend ? ' pend' : ''}`;
-	el.draggable = !p.pend;   // grupo: ordem da barra; "Na conta": ordem da conta (#816)
-	el.title = p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo`;
+	// Só o grupo se arrasta (ordem da barra). "Na conta" não: a ordem da conta se muda na janela Personagens e na seleção do
+	// login, que mostram todos (aqui você e os do grupo ficam em cima, fora da lista, e ordenar ficava confuso; #963).
+	el.draggable = !p.pend && !!p.grupo;
+	el.title = p.grupo ? (p.eu ? 'Você está com este personagem' : `${p.nome}: clique para ver a ficha, arraste para mudar a ordem`) : por || `${p.nome}: clique para ver e adicionar ao grupo. A ordem da conta se muda na janela Personagens ou na seleção de personagem`;
 	el.querySelector('.gwn-ord').textContent = p.grupo ? p.ordem : '';
 	el.querySelector('.gwn-badge').innerHTML = p.pend ? `<span class="ui-tag">${p.pend}</span>` : p.eu ? '<span class="ui-tag ac">♛ você</span>' : p.grupo ? `<span class="ui-tag">${MODOS[p.modo]?.[0] || ''}</span>` : '';
 	el.querySelector('.gwn-nome').textContent = p.nome;
@@ -600,17 +602,15 @@ win.init = function () {
 			pedir(true);
 		}
 	});
-	// arrastar para ordenar (a ordem é a da barra e das teclas)
-	// #816: em "Na conta", a ordem da conta (seleção do login e janela Personagens). Cada lista só aceita os seus.
-	let deFora = false;
+	// arrastar para ordenar a barra do grupo (a ordem é a da barra e das teclas). "Na conta" segue a ordem da conta, sem arrastar (#963).
 	// Marca de onde cai (como os depósitos da Kafra, #239): uma linha antes ou depois do card, pela metade dele.
 	let marca = null;   // { card, depois }
 	const limparMarca = () => { root().querySelectorAll('.gwn-card.ins-antes, .gwn-card.ins-depois').forEach(n => n.classList.remove('ins-antes', 'ins-depois')); };
-	r.addEventListener('dragstart', e => { const row = e.target.closest?.('.gwn-card'); if (!row) return; arrastando = +row.dataset.cid; deFora = !row.classList.contains('in'); marca = null; e.dataTransfer.effectAllowed = 'move'; row.classList.add('drag'); });
+	r.addEventListener('dragstart', e => { const row = e.target.closest?.('.gwn-card'); if (!row) return; if (!row.classList.contains('in')) return; arrastando = +row.dataset.cid; marca = null; e.dataTransfer.effectAllowed = 'move'; row.classList.add('drag'); });
 	r.addEventListener('dragend', e => { e.target.closest?.('.gwn-card')?.classList.remove('drag'); arrastando = 0; marca = null; limparMarca(); });
 	r.addEventListener('dragover', e => {
 		const c = e.target.closest?.('.gwn-card');
-		if (!arrastando || !c || c.classList.contains('in') === deFora) return;
+		if (!arrastando || !c || !c.classList.contains('in')) return;
 		e.preventDefault();
 		e.dataTransfer.dropEffect = 'move';
 		const caixa = c.getBoundingClientRect(), depois = e.clientX > caixa.left + caixa.width / 2;
@@ -625,18 +625,6 @@ win.init = function () {
 		const depois = marca ? marca.depois : false;
 		limparMarca();
 		marca = null;
-		if (arrastando && deFora && card && !card.classList.contains('in')) {
-			e.preventDefault();
-			const ids = todos().fora.map(p => p.cid).filter(id => id !== arrastando);
-			const at = ids.indexOf(+card.dataset.cid);
-			if (+card.dataset.cid === arrastando) { arrastando = 0; return; }
-			ids.splice(at < 0 ? ids.length : at + (depois ? 1 : 0), 0, arrastando);
-			arrastando = 0;
-			const x = await acao(`ordem-conta ${ids.join(',')}`);
-			toast(x.texto, x.ok ? 'ok' : 'bad');
-			if (x.ok) pedir(true).then(r2 => { if (r2) draw(); });
-			return;
-		}
 		const alvo = card?.classList.contains('in') ? card : null;
 		if (!arrastando || !alvo) return;
 		e.preventDefault();

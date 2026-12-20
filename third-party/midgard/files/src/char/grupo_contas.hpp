@@ -574,6 +574,44 @@ inline bool remanejar(char_session_data& sd, int32 slot) {
 	return true;
 }
 
+/// #963: na seleção do login o jogador arrastou o personagem da vaga `from` para a vaga `to` (pacote nativo 0x8d4,
+/// CH_REQ_CHANGE_CHARACTER_SLOT; o gancho no chclif_parse_moveCharSlot responde e reenvia a lista). Não troca `char_num`
+/// como o rAthena: grava a ordem nova em #MG_ORDEM$ da conta principal, a mesma das janelas Personagens e Grupo (#816), e o
+/// ordenar() da próxima lista põe cada um na vaga da posição. A ordem nova parte das vagas que a tela mostra agora
+/// (sd.found_char, com as virtuais): o arrastado sai de onde estava e entra antes do alvo (subindo) ou depois dele
+/// (descendo); numa vaga vazia, fica depois de todos que estão antes dela. Devolve false se o pedido não serve.
+inline bool mover_vaga(char_session_data& sd, uint16 from, uint16 to) {
+	if (from >= MAX_CHARS || to >= MAX_CHARS || sd.found_char[from] <= 0)
+		return false;
+	const uint32 movido = static_cast<uint32>(sd.found_char[from]);
+	std::vector<uint32> lista;
+	int32 antes_do_alvo = 0;   // quantos (sem o arrastado) estão em vagas antes do alvo
+	for (int32 k = 0; k < MAX_CHARS; ++k) {
+		if (sd.found_char[k] <= 0 || k == from)
+			continue;
+		lista.push_back(static_cast<uint32>(sd.found_char[k]));
+		if (k < to)
+			++antes_do_alvo;
+	}
+	int32 pos = antes_do_alvo;
+	if (to > from && sd.found_char[to] > 0)
+		++pos;   // descendo sobre um personagem: fica depois dele
+	pos = std::min<int32>(pos, static_cast<int32>(lista.size()));
+	lista.insert(lista.begin() + pos, movido);
+	std::string valor;
+	for (uint32 c : lista)
+		valor += (valor.empty() ? "" : ",") + std::to_string(c);
+	const uint32 p = principal(sd.account_id);
+	if (SQL_ERROR == Sql_Query(sql_handle, "REPLACE INTO `acc_reg_str` (`account_id`, `key`, `index`, `value`) VALUES (%u, '#MG_ORDEM$', 0, '%s')",
+			p, valor.c_str())) {
+		Sql_ShowDebug(sql_handle);
+		return false;
+	}
+	ShowInfo("grupo: personagem %u arrastado da vaga %d para a %d na seleção da conta %u; ordem nova: %s (#963).\n", movido, from, to, p,
+		valor.c_str());
+	return true;
+}
+
 }  // namespace grupo_contas
 
 #endif  // MIDGARD_CHAR_GRUPO_CONTAS_HPP

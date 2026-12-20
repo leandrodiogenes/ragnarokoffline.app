@@ -1166,6 +1166,31 @@ void midgard_selftest() {
 	cdata("413 get marks");
 	check("dados do client: travas sao do personagem", cdata_said("ok|{}"));
 	sd->status.char_id = 150999;
+	// Céu e nuvens (épico 63, #957): espaço do servidor inteiro; todos leem, só GM grava
+	{
+		const auto group = sd->group;
+		sd->group = player_group_db.find(99);
+		cdata("414 set ceu up sky%2Cleve%2C170 off:einbroch 1");
+		check("ceu: GM grava", cdata_said("ok|1"));
+		cdata("415 get ceu");
+		check("ceu: get traz _gm e os valores", has("\"_gm\":\"1\"") && has("\"off:einbroch\":\"1\"") && has("\"up\":\"sky%2Cleve%2C170\""));
+		sd->group = player_group_db.find(0);
+		sd->status.account_id += 1;  // outra conta, outro personagem: o espaço é o mesmo
+		sd->status.char_id = 150997;
+		cdata("416 get ceu");
+		check("ceu: outra conta le o mesmo, sem GM", has("\"_gm\":\"0\"") && has("\"off:einbroch\":\"1\""));
+		cdata("417 set ceu up nada");
+		check("ceu: sem GM nao grava", has("err|S"));
+		cdata("418 del ceu off:einbroch");
+		check("ceu: sem GM nao apaga", has("err|S"));
+		sd->status.account_id -= 1;
+		sd->status.char_id = 150999;
+		sd->group = player_group_db.find(99);
+		cdata("419 del ceu up off:einbroch");
+		cdata("420 get ceu");
+		check("ceu: GM apaga", cdata_said("ok|{\"_gm\":\"1\"}"));
+		sd->group = group;
+	}
 	// ---- Álbum de Cartas (DEC-29)
 	auto alb = [](const std::string& s) { midgard::album_ui(0, sd, s.c_str()); };
 	alb("320 cat");

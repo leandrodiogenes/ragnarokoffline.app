@@ -76,5 +76,15 @@ patch('char_clif.cpp', [
      "\t// Check if the character exists and is not scheduled for deletion\n\tint slot = p->slot;\n"
      "\tif( !grupo_contas::remanejar( sd, slot ) ){ // Midgard: vaga virtual = tornar líder (#812)\n"
      "\t\tchclif_reject( fd, 0 );\n\t\treturn 1;\n\t}\n"),
+    # #963: arrastar na seleção do login grava a ordem dos personagens (#MG_ORDEM$ da principal) em vez de trocar char_num;
+    # depois da checagem de limite do `from` (a resposta lê sd.char_moves[from]), antes das regras do char_move do rAthena.
+    ('grupo_contas::mover_vaga(',
+     "\t// Have we changed too often or is it disabled?\n",
+     "\t{ // Midgard: ordem dos personagens arrastando na seleção (#963)\n"
+     "\t\tconst bool midgard_ok = grupo_contas::mover_vaga( sd, from, to );\n"
+     "\t\tchclif_moveCharSlotReply( fd, sd, from, midgard_ok ? 0 : 1 );\n"
+     "\t\tif( midgard_ok )\n\t\t\tchclif_mmo_char_send( fd, sd );\n"
+     "\t\treturn true;\n\t}\n\n"
+     "\t// Have we changed too often or is it disabled?\n"),
 ])
 print('grupo: variaveis # e Kafra das contas ligadas na conta principal; selecao com todos os personagens (char-server)')

@@ -26,11 +26,17 @@ namespace {
 constexpr size_t MAX_KEY = 160, MAX_VALUE = 200;
 constexpr int32 MAX_ROWS = 2000;
 
+enum e_owner : uint8 { OWN_CHAR, OWN_ACCOUNT, OWN_SERVER };
+
 struct s_space {
 	const char* name;
-	bool account;
+	e_owner owner;
 };
-constexpr s_space SPACES[] = { { "marks", false }, { "area", false }, { "pages", true }, { "atlas", true }, { "tips", true }, { "carta", true }, { "cash", true } };  // atlas: aba e origem dos recentes (#354); tips: Esc → Tooltips (#371); carta: Esc → Celebração de cartas (#416); cash: favoritos e últimas compras da Cash Shop (#681)
+// atlas: aba e origem dos recentes (#354); tips: Esc → Tooltips (#371); carta: Esc → Celebração de cartas (#416);
+// cash: favoritos e últimas compras da Cash Shop (#681); ceu: janela Céu e nuvens, do servidor inteiro (épico 63, #957)
+constexpr s_space SPACES[] = { { "marks", OWN_CHAR }, { "area", OWN_CHAR }, { "pages", OWN_ACCOUNT }, { "atlas", OWN_ACCOUNT },
+	{ "tips", OWN_ACCOUNT }, { "carta", OWN_ACCOUNT }, { "cash", OWN_ACCOUNT }, { "ceu", OWN_SERVER } };
+constexpr int32 GM_LEVEL = 99;
 
 /// Só o que cabe sem escape no SQL e no JSON (sem aspas, barra invertida nem espaço).
 bool valid(const std::string& s, size_t max) {
@@ -119,9 +125,19 @@ int32 client_data_ui(const int32 fd, map_session_data* sd, const char* message) 
 	else
 		for (const s_space& space : SPACES)
 			if (name == space.name) {
-				const std::string scope = space.account ? "1" : "2", id = std::to_string(space.account ? conta_de(*sd) : sd->status.char_id);
+				// scope 0 = servidor (dono 0): todo jogador lê, só GM grava ou apaga
+				const bool server = space.owner == OWN_SERVER, gm = pc_get_group_level(sd) >= GM_LEVEL;
+				const std::string scope = server ? "0" : space.owner == OWN_ACCOUNT ? "1" : "2";
+				const std::string id = server ? "0" : std::to_string(space.owner == OWN_ACCOUNT ? conta_de(*sd) : sd->status.char_id);
+				if (server && verb != "get" && !gm) {
+					out = "err|Só GM muda esta configuração.";
+					break;
+				}
 				out = handle("`scope` = " + scope + " AND `owner` = " + id + " AND `space` = '" + name + "'",
 					scope + "," + id + ",'" + name + "'", verb, in);
+				// quem pediu é GM? A janela libera os controles só para ele.
+				if (server && verb == "get" && out.rfind("ok|{", 0) == 0)
+					out = "ok|{\"_gm\":\"" + std::string(gm ? "1" : "0") + "\"" + (out.size() > 5 ? "," : "") + out.substr(4);
 			}
 	ui_reply(fd, req.c_str(), out);
 	return 0;
