@@ -9,6 +9,7 @@
  * "Ocultar" esconde um item dessas listas e "Ocultos" devolve (localStorage `CaixasWindow.ocultos`).
  * Clique no ícone do item (Fora das caixas e listas das caixas) abre o item vestido num personagem (componente ItemVisual):
  * ação, direção, classe e sexo escolhidos ali. Filtro "Sprite" nas duas listas (ItemVisual.spriteState).
+ * Filtro de nível (de/até) nas listas e ordenação pelo cabeçalho (th[data-sort] do kit) em todas as tabelas de itens (#919).
  * Tudo grava no banco do servidor e vale na hora (midgard_config módulo `caixas` e tabela `midgard_caixas_item`).
  * Prévia aprovada: ro-source/docs/caixas/preview.html.
  *
@@ -110,7 +111,9 @@ tr.gone .name{text-decoration:line-through}
 .fx-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 0 10px}
 .fx-tools>.ui-search{flex:1;min-width:200px}
 .fx-tools .lbl{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
-.fx-tools select[data-fpos]{width:230px}.fx-tools select[data-fspr]{width:240px}.fx-tools select[data-fsort]{width:200px}
+.fx-tools select[data-fpos]{width:230px}.fx-tools select[data-fspr]{width:240px}
+.lvf{width:58px;text-align:center}
+.tools .lbl{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
 .c-id{width:80px}.c-add{width:200px}
 .tools select[data-bspr]{width:240px}
 .ix-list .islot{cursor:pointer}
@@ -379,6 +382,47 @@ async function pool(box, force = false) {
 
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
+// ------------------------------------------------------------------ ordenar pelo cabeçalho (#919)
+// Cada tabela tem um estado { k: coluna, d: 1 crescente | -1 decrescente }. Clique no th[data-sort] alterna a direção
+// (texto começa crescente, número começa decrescente). A seta é do kit (UiKit.css: th[data-sort] + aria-sort), com lugar
+// reservado. Reordenar só acontece no clique ou ao redesenhar: editar um peso não faz a linha pular de lugar.
+const SORT = { read: { k: 'nome', d: 1 }, sim: { k: 'nivel', d: -1 }, box: { k: 'nivel', d: -1 }, fora: { k: 'nome', d: 1 }, pick: { k: '', d: 1 } };
+const TEXT_KEYS = new Set(['nome', 'tipo']);
+/** <th> ordenável: `st` = tabela (chave de SORT), `k` = coluna. */
+const sth = (st, k, label, cls = '') => {
+	const o = SORT[st], on = o.k === k;
+	return `<th class="${cls}" data-st="${st}" data-sort="${k}"${on ? ` aria-sort="${o.d > 0 ? 'ascending' : 'descending'}"` : ''} title="Ordenar">${label}</th>`;
+};
+/** Comparador de ids pela coluna `k` (`val(id, k)` dá os valores que não são do item: peso, chance, ativo). */
+function cmpBy(st, val = () => 0) {
+	const { k, d } = SORT[st];
+	const base = (a, b) => coll.compare(name(a), name(b)) || a - b;
+	if (!k) return null;
+	if (k === 'nome') return (a, b) => d * base(a, b);
+	if (k === 'tipo') return (a, b) => d * coll.compare(tipo(a), tipo(b)) || base(a, b);
+	if (k === 'id') return (a, b) => d * (a - b);
+	if (k === 'nivel') return (a, b) => d * (lvl(a) - lvl(b)) || base(a, b);
+	return (a, b) => d * (val(a, k) - val(b, k)) || base(a, b);
+}
+/** Clique num cabeçalho: muda o estado e marca as setas da tabela. Devolve a tabela (st) ou ''. */
+function clickSort(th) {
+	const st = th.dataset.st, k = th.dataset.sort, o = SORT[st];
+	if (!o) return '';
+	if (o.k === k) o.d = -o.d; else { o.k = k; o.d = TEXT_KEYS.has(k) ? 1 : -1; }
+	for (const h of th.closest('tr').querySelectorAll('th[data-sort]'))
+		if (h.dataset.sort === o.k) h.setAttribute('aria-sort', o.d > 0 ? 'ascending' : 'descending'); else h.removeAttribute('aria-sort');
+	return st;
+}
+/** Reordena as linhas de um tbody (cada <tr> com o id em `idOf(tr)`) sem refazê-las. */
+function sortBody(tb, cmp, idOf = tr => Number(tr.dataset.id)) {
+	if (!tb || !cmp) return;
+	const rows = [...tb.rows].sort((x, y) => cmp(idOf(x), idOf(y)));
+	rows.forEach((tr, i) => { if (tb.rows[i] !== tr) tb.insertBefore(tr, tb.rows[i] || null); });
+}
+/** Filtro de nível (de/até, nível base do item): item sem nível só passa sem filtro. */
+const lvlOk = (id, lo, hi) => { if (!lo && !hi) return true; const l = lvl(id); return !!l && (!lo || l >= lo) && (!hi || l <= hi); };
+const lvlInputs = (attr, lo, hi) => `<span class="lbl">Nível</span><input class="ui-input lvf" ${attr}="lo" inputmode="numeric" placeholder="de" value="${lo || ''}" title="Nível mínimo do item (nível base)"><span class="lbl">a</span><input class="ui-input lvf" ${attr}="hi" inputmode="numeric" placeholder="até" value="${hi || ''}" title="Nível máximo do item (nível base)">`;
+
 /** Lista só de leitura (Costume, Shadow): itens ativos com a chance de cada um. A tabela é montada uma vez por lista
  *  (refeita só quando a lista da caixa muda) e a chance é só texto trocado. */
 const readLists = new Map();   // caixa -> { table, cells: [[linha, td da chance]] }
@@ -390,11 +434,13 @@ async function fillReadList(el, box, keep = []) {
 		try { rows = (await pool(box)).filter(r => r[2]); } catch (e) { el.innerHTML = `<div class="ui-empty">${esc(e.message)}</div>`; return; }
 		const table = document.createElement('table');
 		table.className = 'ui-table';
-		table.innerHTML = '<thead><tr><th>Item</th><th class="c-ch r">Chance na caixa</th></tr></thead>';
+		table.innerHTML = `<thead><tr>${sth('read', 'nome', 'Item')}${sth('read', 'chance', 'Chance na caixa', 'c-ch r')}</tr></thead>`;
 		const tb = document.createElement('tbody'), cells = [];
 		rows.sort((a, b) => coll.compare(name(a[0]), name(b[0])));
 		for (const r of rows) {
 			const tr = document.createElement('tr');
+			tr.dataset.id = r[0];
+			tr._w = Math.max(0, r[1]);
 			const a = document.createElement('td');
 			a.className = 'nm';
 			a.append(itemCell(r[0]));
@@ -407,6 +453,7 @@ async function fillReadList(el, box, keep = []) {
 		table.append(tb);
 		cached = { table, cells };
 		readLists.set(box, cached);
+		sortBody(tb, cmpBy('read', id => tb.querySelector(`tr[data-id="${id}"]`)?._w || 0));
 	}
 	const rows = cached.cells.map(x => x[0]);
 	const total = rows.reduce((t, r) => t + Math.max(0, r[1]), 0);
@@ -452,13 +499,15 @@ function drawSim(box, keep = []) {
 	if (!simTable) {
 		simTable = document.createElement('table');
 		simTable.className = 'ui-table';
-		simTable.innerHTML = '<thead><tr><th>Item</th><th class="c-tp">Tipo</th><th class="r c-lv">Nível</th><th class="r c-lv">Peso</th><th class="r c-ch">Chance na caixa</th><th class="r c-avg">Em média</th></tr></thead>';
+		simTable.innerHTML = `<thead><tr>${sth('sim', 'nome', 'Item')}${sth('sim', 'tipo', 'Tipo', 'c-tp')}${sth('sim', 'nivel', 'Nível', 'r c-lv')}${sth('sim', 'peso', 'Peso', 'r c-lv')}${sth('sim', 'chance', 'Chance na caixa', 'r c-ch')}<th class="r c-avg">Em média</th></tr></thead>`;
 		const tb = document.createElement('tbody');
-		const sorted = simRows.slice().sort((a, b) => lvl(b[0]) - lvl(a[0]) || coll.compare(name(a[0]), name(b[0])));
+		const simW = new Map(simRows.map(r => [r[0], r[1]]));
+		const sorted = simRows.slice().sort((a, b) => cmpBy('sim', id => simW.get(id) || 0)(a[0], b[0]));
 		for (const [id, w] of sorted) {
 			let tr = simCache.get(id);
 			if (!tr) {
 				tr = document.createElement('tr');
+				tr.dataset.id = id;
 				tr.innerHTML = '<td class="nm"></td><td class="c-tp tp"></td><td class="r c-lv"></td><td class="r c-lv"></td><td class="r c-ch"></td><td class="r c-avg odds"></td>';
 				tr.children[0].append(itemCell(id));
 				tr.children[1].textContent = tipo(id);
@@ -491,7 +540,7 @@ function drawSim(box, keep = []) {
 }
 
 // ------------------------------------------------------------------ sub-janela: itens das caixas
-let bx = 't6', bq = '', bspr = '', bsel = new Set();
+let bx = 't6', bq = '', bspr = '', blo = 0, bhi = 0, bsel = new Set();
 const rowCache = new Map();   // `${caixa}:${id}` -> <tr>
 let ixTimer = 0, boxSeq = 0;
 
@@ -531,6 +580,7 @@ async function drawBox() {
 	const def = BOX[bx];
 	main.innerHTML = `<div class="tools" style="padding:0 0 10px">${search('data-bq', 'Buscar nome ou ID', bq)}
 		${sprSelect('data-bspr', bspr)}
+		${lvlInputs('data-blv', blo, bhi)}
 		<button class="ui-btn sm" data-add-box${gm ? '' : ' disabled'}>+ Adicionar item</button>
 		<button class="ui-btn sm ghost" data-box-reset${gm ? '' : ' disabled'}>Restaurar padrão desta caixa</button></div>
 	<div class="ui-note" style="margin-bottom:8px">${def.rule ? 'Peso pela regra de nível (aba ' + def.t + ') ou próprio do item. A chance real depende da classe e do nível de quem abre: veja o simulador.'
@@ -549,13 +599,28 @@ async function drawBox() {
 	if (seq !== boxSeq || box !== bx) return;  // trocou de caixa durante a carga: a outra chamada desenha
 	const table = document.createElement('table');
 	table.className = 'ui-table';
-	table.innerHTML = `<thead><tr><th class="c-ck"><label class="ui-check"><input type="checkbox" class="ix-all"${gm ? '' : ' disabled'}><i></i></label></th><th>Item</th><th class="c-tp">Tipo</th><th class="r c-lv">Nível</th><th class="r c-w">Peso</th><th class="r c-ch">Chance na caixa</th><th class="r c-on">Ativo</th><th class="r c-x"></th></tr></thead>`;
+	table.innerHTML = `<thead><tr><th class="c-ck"><label class="ui-check"><input type="checkbox" class="ix-all"${gm ? '' : ' disabled'}><i></i></label></th>${sth('box', 'nome', 'Item')}${sth('box', 'tipo', 'Tipo', 'c-tp')}${sth('box', 'nivel', 'Nível', 'r c-lv')}${sth('box', 'peso', 'Peso', 'r c-w')}${sth('box', 'chance', 'Chance na caixa', 'r c-ch')}${sth('box', 'ativo', 'Ativo', 'r c-on')}<th class="r c-x"></th></tr></thead>`;
 	const tb = document.createElement('tbody');
-	rows = rows.slice().sort((a, b) => lvl(b[0]) - lvl(a[0]) || coll.compare(name(a[0]), name(b[0])));
 	for (const r of rows) tb.append(boxRow(bx, r));
 	table.append(tb);
+	sortBox(tb, cosSet);
 	$('.ix-list').replaceChildren(table);
 	refreshBox(cosSet);
+}
+
+/** Ordena a lista da caixa aberta pelo cabeçalho (peso efetivo, chance = peso entre os que saem, ativo). */
+function sortBox(tb, cosSet) {
+	const rows = new Map((pools.get(bx) || []).map(r => [r[0], r]));
+	cosSet = cosSet || new Set((pools.get('cos_comum') || []).map(r => r[0]));
+	const val = (id, k) => {
+		const r = rows.get(id);
+		if (!r) return 0;
+		const w = r[1] === -1 && BOX[bx].rule ? ruleWeight(bx, id) : Math.max(0, r[1]);
+		if (k === 'peso') return w;
+		if (k === 'ativo') return r[2] ? 1 : 0;
+		return r[2] && !saiARPG(bx, id, cosSet) ? w : -1;   // chance: quem não sai fica no fim
+	};
+	sortBody(tb, cmpBy('box', val));
 }
 
 /** Linha da sub-janela, guardada por caixa e id (montada uma vez; refreshBox só troca textos). */
@@ -588,7 +653,7 @@ function refreshBox(cosSet) {
 	for (const r of rows) {
 		const tr = rowCache.get(`${bx}:${r[0]}`);
 		if (!tr) continue;
-		const c = tr._c, vis = (!q || c.find.includes(q)) && sprMatch(r[0], bspr);
+		const c = tr._c, vis = (!q || c.find.includes(q)) && sprMatch(r[0], bspr) && lvlOk(r[0], blo, bhi);
 		const disp = vis ? '' : 'none';
 		if (tr.style.display !== disp) tr.style.display = disp;
 		if (vis) shown++;
@@ -677,7 +742,7 @@ const isFora = k => k.startsWith('f_');
 let foraIds = null;   // { costume: [ids], equip: [...], shadow: [...] } — o que não está em nenhuma caixa (com os ocultos)
 let foraOut = new Set();   // os mesmos ids, para saber se um oculto já entrou numa caixa
 let foraCat = null;   // id -> categoria (montado uma vez do ItemMeta)
-const F = { cat: 'costume', q: '', pos: '', spr: '', sort: 'nome', show: FPAGE, sel: new Set(), list: [], dest: Object.fromEntries(FORA.filter(f => f.dest).map(f => [f.cat, f.dest])), seq: 0 };
+const F = { cat: 'costume', q: '', pos: '', spr: '', lo: 0, hi: 0, show: FPAGE, sel: new Set(), list: [], dest: Object.fromEntries(FORA.filter(f => f.dest).map(f => [f.cat, f.dest])), seq: 0 };
 const fRows = new Map();   // `${f|h}:${id}` -> <tr> (montada uma vez; ícone e tooltip são o caro)
 const fFind = new Map();   // id -> "id nome" em minúsculas
 const fType = new Map();   // id -> tipo legível
@@ -791,7 +856,7 @@ async function drawFora() {
 	main.innerHTML = `<div class="fx-tools">${search('data-fq', 'Buscar nome ou ID', '')}
 		<span class="ui-select"><select data-fpos title="${h ? 'Filtrar pelo grupo' : 'Filtrar pelo tipo'}"></select></span>
 		${sprSelect('data-fspr', F.spr)}
-		<span class="ui-select"><select data-fsort title="Ordem"><option value="nome">Nome</option><option value="novo">ID (mais novos primeiro)</option><option value="nivel">Nível (maior primeiro)</option></select></span>
+		${lvlInputs('data-flv', F.lo, F.hi)}
 		${h ? '' : `<span class="lbl">Destino</span><span class="ui-select"><select data-fdest${gm ? '' : ' disabled'}>${f.cat === 'equip' ? '<option value="auto">Automático: armas no Arsenal, o resto no Relicário</option>' : ''}${BOXDEF.map(b => `<option value="${b.k}">${b.t}</option>`).join('')}</select></span>`}</div>
 	<div class="ui-note" style="margin-bottom:8px">${h
 		? 'Itens escondidos das listas "Fora das caixas". <b>Mostrar de novo</b> devolve o item à lista dele. A escolha fica neste client (cópias do launcher incluídas).'
@@ -804,7 +869,6 @@ async function drawFora() {
 	<div class="il ix-list"><div class="ui-empty" style="padding:30px;text-align:center"><span class="ui-spinner"></span></div></div>
 	<div class="sumbar ix-sum"></div>`;
 	globalThis.__uiTheme?.searchAll?.(main);
-	main.querySelector('[data-fsort]').value = F.sort;
 	main.querySelector('[data-fspr]').value = F.spr;
 	if (!h) main.querySelector('[data-fdest]').value = F.dest[F.cat];
 	const seq = ++F.seq, key = bx;
@@ -847,6 +911,7 @@ function drawForaList(keep = false) {
 	for (const id of ids) {
 		if (pos && (h ? foraCat.get(id) || '' : typeOf(id)) !== pos) continue;
 		if (F.spr && !sprOk(id)) continue;
+		if (!lvlOk(id, F.lo, F.hi)) continue;
 		if (q) {
 			let s = fFind.get(id);
 			if (s === undefined) { s = `${id} ${name(id).toLowerCase()}`; fFind.set(id, s); }
@@ -854,15 +919,13 @@ function drawForaList(keep = false) {
 		}
 		list.push(id);
 	}
-	if (F.sort === 'novo') list.sort((a, b) => b - a);
-	else if (F.sort === 'nivel') list.sort((a, b) => lvl(b) - lvl(a) || coll.compare(name(a), name(b)));
-	else list.sort((a, b) => coll.compare(name(a), name(b)) || a - b);
+	list.sort(cmpBy('fora') || ((a, b) => coll.compare(name(a), name(b)) || a - b));
 	F.list = list;
 	if (F.sel.size) { const all = new Set(ids); for (const id of [...F.sel]) if (!all.has(id)) F.sel.delete(id); }
 	const table = document.createElement('table');
 	table.className = 'ui-table';
 	const page = list.slice(0, F.show);
-	table.innerHTML = `<thead><tr><th class="c-ck"><label class="ui-check"><input type="checkbox" class="fx-all" title="Marcar os mostrados"${page.length && page.every(id => F.sel.has(id)) ? ' checked' : ''}><i></i></label></th><th>Item</th><th class="c-id">ID</th><th class="c-tp">${h ? 'Grupo · tipo' : 'Tipo'}</th><th class="r c-lv">Nível</th><th class="r c-add"></th></tr></thead>`;
+	table.innerHTML = `<thead><tr><th class="c-ck"><label class="ui-check"><input type="checkbox" class="fx-all" title="Marcar os mostrados"${page.length && page.every(id => F.sel.has(id)) ? ' checked' : ''}><i></i></label></th>${sth('fora', 'nome', 'Item')}${sth('fora', 'id', 'ID', 'c-id')}${sth('fora', 'tipo', h ? 'Grupo · tipo' : 'Tipo', 'c-tp')}${sth('fora', 'nivel', 'Nível', 'r c-lv')}<th class="r c-add"></th></tr></thead>`;
 	const tb = document.createElement('tbody');
 	for (const id of page) tb.append(foraRow(id));
 	table.append(tb);
@@ -979,8 +1042,10 @@ function drawPick() {
 	$('.pk-n').textContent = `${res.length >= 100 ? '100+' : res.length} encontrado(s) (só equipamento)`;
 	const table = document.createElement('table');
 	table.className = 'ui-table';
-	table.innerHTML = '<thead><tr><th>Item</th><th class="c-lv">ID</th><th class="c-tp">Tipo</th><th class="r c-lv">Nível</th><th class="r c-avg"></th></tr></thead>';
+	table.innerHTML = `<thead><tr>${sth('pick', 'nome', 'Item')}${sth('pick', 'id', 'ID', 'c-lv')}${sth('pick', 'tipo', 'Tipo', 'c-tp')}${sth('pick', 'nivel', 'Nível', 'r c-lv')}<th class="r c-avg"></th></tr></thead>`;
 	const tb = document.createElement('tbody');
+	const cmp = cmpBy('pick');
+	if (cmp) res.sort((a, b) => cmp(a.id, b.id));
 	for (const x of res) {
 		const tr = document.createElement('tr');
 		tr.innerHTML = `<td class="nm"></td><td class="c-lv tp">${x.id}</td><td class="c-tp tp">${esc(tipo(x.id))}</td><td class="r c-lv">${lvl(x.id) || '—'}</td>
@@ -1117,6 +1182,16 @@ win.init = function () {
 
 	root.addEventListener('click', e => {
 		const t = e.target;
+		const sh = t.closest('th[data-sort]');
+		if (sh) {
+			const st = clickSort(sh);
+			if (st === 'fora') { F.show = FPAGE; return drawForaList(); }
+			if (st === 'box') return sortBox($('.ix-list tbody'));
+			if (st === 'pick') return drawPick();
+			if (st === 'sim') { const w = new Map(simRows.map(r => [r[0], r[1]])); return sortBody(simTable?.tBodies[0], cmpBy('sim', id => w.get(id) || 0)); }
+			if (st === 'read') { const tb = sh.closest('table').tBodies[0]; return sortBody(tb, cmpBy('read', id => tb.querySelector(`tr[data-id="${id}"]`)?._w || 0)); }
+			return;
+		}
 		const ob = t.closest('[data-open-box]'); if (ob) return openBox(ob.dataset.openBox);
 		const go = t.closest('[data-go]'); if (go) { tab = go.dataset.go; draw(); return; }
 		const st = t.closest('[data-set]'); if (st) return setKey(st.dataset.set, Number(st.dataset.v));
@@ -1170,7 +1245,6 @@ win.init = function () {
 		if (t.matches('[data-fsel]')) { const id = Number(t.closest('tr').dataset.id); if (t.checked) F.sel.add(id); else F.sel.delete(id); return foraBulk(); }
 		if (t.matches('.fx-all')) { for (const id of F.list.slice(0, F.show)) { if (t.checked) F.sel.add(id); else F.sel.delete(id); } return drawForaList(true); }
 		if (t.matches('[data-fpos]')) { F.pos = t.value; F.show = FPAGE; return drawForaList(); }
-		if (t.matches('[data-fsort]')) { F.sort = t.value; F.show = FPAGE; return drawForaList(); }
 		if (t.matches('[data-fspr]')) { F.spr = t.value; F.show = FPAGE; return drawForaList(); }
 		if (t.matches('[data-bspr]')) { bspr = t.value; return refreshBox(); }
 		if (t.matches('[data-fdest]')) { F.dest[F.cat] = t.value; return foraBulk(); }
@@ -1184,6 +1258,8 @@ win.init = function () {
 		const t = e.target;
 		if (t.matches('.sim-lv')) { const box = t.dataset.box; SIM[box].lv = Number(t.value); t.nextElementSibling.textContent = t.value; return simulate(box); }
 		if (t.matches('[data-simq]')) { const box = t.dataset.simq; SIM[box].q = t.value; clearTimeout(t._r); t._r = setTimeout(() => drawSim(box), 150); return; }
+		if (t.matches('[data-flv]')) { F[t.dataset.flv] = Math.max(0, parseInt(t.value, 10) || 0); F.show = FPAGE; clearTimeout(ixTimer); ixTimer = setTimeout(drawForaList, 150); return; }
+		if (t.matches('[data-blv]')) { if (t.dataset.blv === 'lo') blo = Math.max(0, parseInt(t.value, 10) || 0); else bhi = Math.max(0, parseInt(t.value, 10) || 0); clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
 		if (t.matches('[data-fq]')) { F.q = t.value; F.show = FPAGE; clearTimeout(ixTimer); ixTimer = setTimeout(drawForaList, 150); return; }
 		if (t.matches('[data-bq]')) { bq = t.value; clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
 		if (t.matches('.pk-q')) { clearTimeout(pickTimer); pickTimer = setTimeout(drawPick, 150); }

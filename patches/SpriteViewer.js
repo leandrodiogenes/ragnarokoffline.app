@@ -24,10 +24,13 @@ const HTML = `<div class="sv-box"><h3><span class="sv-title"></span><span><butto
 <div class="sv-frames"><button class="sv-prev" title="Quadro anterior">‹</button><input class="sv-frame" type="range" min="0" max="0" value="0" title="Arraste para ver quadro a quadro"><button class="sv-next" title="Próximo quadro">›</button><span class="sv-frame-text"></span></div>
 <div class="sv-turn"><button class="sv-left" title="Girar para a esquerda">↺</button><button class="sv-spin">Girar sozinho</button><button class="sv-right" title="Girar para a direita">↻</button><span class="ui-select"><select class="sv-dir" title="Direção">${DIRS.map((d, i) => `<option value="${i}">${d}</option>`).join('')}</select></span><button class="sv-play">Pausar</button><span>Arraste para girar, roda do mouse para o zoom</span></div></div>`;
 
-/** Cria o visualizador dentro de `parent`. `fail(texto)` mostra um erro na janela. */
-export function createViewer(parent, fail) {
+/** Cria o visualizador dentro de `parent`. `fail(texto)` mostra um erro na janela.
+ *  `pan` (#919): a roda dá zoom no ponto do cursor, arrastar com o botão do meio move a imagem, dois dedos dão zoom e movem
+ *  (pinça) e o clique duplo volta ao enquadramento. Arrastar com o botão esquerdo (ou um dedo) gira, com ou sem `pan`.
+ *  A fonte recebe `view.panX/panY` (pixels do canvas) junto com `view.zoom`. */
+export function createViewer(parent, fail, { pan = false } = {}) {
 	const box = el('div', 'sv'), $ = sel => box.querySelector(sel);
-	let view = null;   // { source, sheetLock, action, direction, spin, play, zoom, time, at, turned, sheet }
+	let view = null;   // { source, sheetLock, action, direction, spin, play, zoom, panX, panY, time, at, turned, sheet }
 	box.hidden = true;
 	box.innerHTML = HTML;
 	parent.append(box);
@@ -68,8 +71,68 @@ export function createViewer(parent, fail) {
 	dir.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
 	$('.sv-spin').addEventListener('click', event => { view.spin = !view.spin; event.target.classList.toggle('on', view.spin); });
 	$('.sv-play').addEventListener('click', event => { view.play = !view.play; event.target.textContent = view.play ? 'Pausar' : 'Continuar'; });
-	stage.addEventListener('wheel', event => { event.preventDefault(); event.stopPropagation(); if (view) view.zoom = Math.max(0.4, Math.min(4, view.zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15))); }, { passive: false });
-	stage.addEventListener('mousedown', event => {
+	/** Ponto da tela -> pixel do canvas (o canvas é ajustado com object-fit: contain). */
+	const toCanvas = (x, y) => {
+		const r = stage.getBoundingClientRect(), k = Math.min(r.width / stage.width, r.height / stage.height) || 1;
+		return [(x - r.left - (r.width - stage.width * k) / 2) / k, (y - r.top - (r.height - stage.height * k) / 2) / k, k];
+	};
+	/** Zoom para `z`, mantendo parado o ponto do canvas (px, py). */
+	const zoomAt = (z, px, py) => {
+		if (!view) return;
+		z = Math.max(0.4, Math.min(16, z));
+		const dx = px - stage.width / 2, dy = py - stage.height / 2, f = z / view.zoom;
+		view.panX = dx - (dx - view.panX) * f;
+		view.panY = dy - (dy - view.panY) * f;
+		view.zoom = z;
+	};
+	stage.addEventListener('wheel', event => {
+		event.preventDefault(); event.stopPropagation();
+		if (!view) return;
+		const step = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+		if (!pan) { view.zoom = Math.max(0.4, Math.min(4, view.zoom * step)); return; }
+		const [px, py] = toCanvas(event.clientX, event.clientY);
+		zoomAt(view.zoom * step, px, py);
+	}, { passive: false });
+	if (pan) {
+		// Botão esquerdo (ou um dedo) gira, como sempre; botão do meio move; dois dedos dão zoom e movem (pinça).
+		stage.style.touchAction = 'none';   // o dedo não rola a página nem chega ao mapa
+		stage.title = 'Arraste para girar; botão do meio arrasta para mover; roda do mouse (ou dois dedos) para o zoom no ponto; clique duplo volta ao início';
+		$('.sv-turn > span').textContent = 'Arraste para girar, botão do meio move, roda dá zoom no cursor, clique duplo volta';
+		const pts = new Map();   // ponteiro -> { x, y, mode: 'turn' | 'pan', turnX }
+		let pinch = 0, mid = null;
+		const both = () => { const [a, b] = [...pts.values()]; return [Math.hypot(a.x - b.x, a.y - b.y), (a.x + b.x) / 2, (a.y + b.y) / 2]; };
+		stage.addEventListener('mousedown', event => { if (event.button === 1) event.preventDefault(); });   // sem a rolagem automática do navegador
+		stage.addEventListener('pointerdown', event => {
+			const mouse = event.pointerType === 'mouse';
+			if (mouse && event.button !== 0 && event.button !== 1) return;
+			event.preventDefault(); event.stopPropagation();
+			stage.setPointerCapture?.(event.pointerId);
+			pts.set(event.pointerId, { x: event.clientX, y: event.clientY, turnX: event.clientX, mode: mouse && event.button === 1 ? 'pan' : 'turn' });
+			if (pts.size === 2) { const [d, mx, my] = both(); pinch = d; mid = [mx, my]; }
+		});
+		stage.addEventListener('pointermove', event => {
+			const p = pts.get(event.pointerId);
+			if (!p || !view) return;
+			const k = toCanvas(0, 0)[2], x = event.clientX, y = event.clientY;
+			if (pts.size >= 2) {   // pinça: zoom no meio dos dedos e move com eles
+				Object.assign(p, { x, y });
+				const [d, mx, my] = both();
+				if (mid) { view.panX += (mx - mid[0]) / k; view.panY += (my - mid[1]) / k; }
+				if (pinch > 0 && d > 0) { const [px, py] = toCanvas(mx, my); zoomAt(view.zoom * d / pinch, px, py); }
+				pinch = d; mid = [mx, my];
+				return;
+			}
+			if (p.mode === 'pan') { view.panX += (x - p.x) / k; view.panY += (y - p.y) / k; }
+			else if (Math.abs(x - p.turnX) >= 35) { turn(x > p.turnX ? -1 : 1); p.turnX = x; }
+			Object.assign(p, { x, y });
+		});
+		const lift = event => { pts.delete(event.pointerId); if (pts.size < 2) { pinch = 0; mid = null; } };
+		stage.addEventListener('pointerup', lift);
+		stage.addEventListener('pointercancel', lift);
+		stage.addEventListener('auxclick', event => { if (event.button === 1) event.preventDefault(); });
+		stage.addEventListener('dblclick', event => { event.preventDefault(); if (view) Object.assign(view, { zoom: 1, panX: 0, panY: 0 }); });
+	}
+	if (!pan) stage.addEventListener('mousedown', event => {
 		event.preventDefault(); event.stopImmediatePropagation();
 		let x = event.clientX;
 		const move = ev => { if (Math.abs(ev.clientX - x) >= 35) { turn(ev.clientX > x ? -1 : 1); x = ev.clientX; } };
@@ -87,9 +150,12 @@ export function createViewer(parent, fail) {
 
 	const api = {
 		get active() { return !!view; },
-		/** `loading`: Promise da fonte, ou de null se não há imagem. `extra`: elementos acima dos botões; `sheetLock`: motivo da folha bloqueada; `action`: animação inicial. */
-		async open(title, loading, { extra = [], sheetLock = '', missing = 'Sem imagem em sprite.', action = 0 } = {}) {
-			const mine = view = { source: undefined, sheetLock, missing, action, direction: 0, spin: false, play: true, zoom: 1, time: 0, at: Date.now(), turned: 0, sheet: false };
+		/** `loading`: Promise da fonte, ou de null se não há imagem. `extra`: elementos acima dos botões; `sheetLock`: motivo da folha bloqueada; `action`: animação inicial.
+		 *  `keep` (#919): troca só a fonte (outra classe, outro sexo) mantendo ação, direção, pausa, quadro, zoom, posição e a folha aberta. */
+		async open(title, loading, { extra = [], sheetLock = '', missing = 'Sem imagem em sprite.', action = 0, keep = false } = {}) {
+			const prev = keep && view ? view : null;
+			const mine = view = { source: undefined, sheetLock, missing, action, direction: 0, spin: false, play: true, zoom: 1, panX: 0, panY: 0, time: 0, at: Date.now(), turned: 0, sheet: false };
+			if (prev) for (const k of ['action', 'direction', 'spin', 'play', 'zoom', 'panX', 'panY', 'time', 'sheet']) mine[k] = prev[k];
 			$('.sv-title').textContent = title;
 			$('.sv-extra').replaceChildren(...extra);
 			stage.getContext('2d').clearRect(0, 0, stage.width, stage.height);
@@ -99,7 +165,10 @@ export function createViewer(parent, fail) {
 			if (view !== mine) return;
 			view.source = source;
 			paint();
+			if (view.sheet && source) source.sheet($('.sv-sheet canvas'));
 		},
+		/** Redesenha a folha de sprites aberta (a fonte mudou o que desenha, ex.: "Só o item"). A prévia já redesenha a cada quadro. */
+		refresh() { if (view?.sheet && view.source) view.source.sheet($('.sv-sheet canvas')); },
 		close() { view = null; box.hidden = true; },
 		/** Chamado a cada quadro da tela. */
 		render(now = Date.now()) {

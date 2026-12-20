@@ -16,12 +16,17 @@
  *   ItemVisual.spriteState(id)     // 'yes' | 'fx' (só efeito) | 'no' (chapéu/capa sem desenho) | 'none' (sem lugar) | 'unknown'
  *   ItemVisual.tryItem(id) / untry() // veste no personagem do jogador, só no client: efeito de chapéu + visual na peça ('' ou erro)
  *   ItemVisual.tryOn(fx)           // só o efeito de chapéu
+ *   "Só o item" (switch no visualizador, localStorage ItemVisual.soItem): só o sprite do item, na prévia e na folha
+ *   "Grade de pixels" (switch, localStorage ItemVisual.grade): ladrilhos de 1 pixel do sprite no fundo da prévia, com o zoom
+ *   "Contorno do sprite" (switch, localStorage ItemVisual.contorno): borda no quadro do .spr do item, com "L × A px"
+ *   Prévia: roda = zoom no cursor, arrastar (mouse, dedo) = mover, dois dedos = zoom, clique duplo = volta (SpriteViewer `pan`)
  *
  * Chapéu e capa usam o View do item_db (ItemMeta.view, o que o servidor manda; sem ele, o ClassNum do itemInfo); arma e escudo, o próprio id (o client acha o desenho pelo tipo, como
  * no jogo). Sem ClassNum, o chapéu não aparece e o visualizador avisa. Item que liga efeito de chapéu (aura, pé; tabela
  * `fx` do ItemMeta, do `hateffect` no script) conta como visual: o efeito não aparece no canvas, então o visualizador
  * oferece "Provar no personagem". Guia: UI-PADROES.md → "ItemVisual".
  */
+import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -40,7 +45,9 @@ const CLASSES = [['Sky Emperor', 4302], ['Dragon Knight', 4252], ['Imperial Guar
 export const css = viewerCss + `
 .sv-extra .ui-select select{min-width:150px}
 .sv-extra .iv-info{color:var(--ui-tx-3)}
-.sv-extra .iv-try{min-width:170px;justify-content:center}`;
+.sv-extra .iv-try{min-width:170px;justify-content:center}
+.sv-extra .iv-only{flex:none}
+.sv .sv-stage{image-rendering:pixelated}`;
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nameOf = id => itemName?.(id) || DB.getItemInfo(id)?.identifiedDisplayName || `#${id}`;
@@ -196,6 +203,70 @@ export function spriteState(id) {
 // classe e sexo escolhidos valem para a próxima abertura (em qualquer janela)
 const pick = { job: -1, sex: -1 };
 
+// "Só o item" (#919): o personagem do visualizador desenha só o sprite do item (sem corpo, cabelo nem outras peças). A âncora da cabeça continua sendo
+// calculada pelo corpo (o renderElement só pula o desenho das camadas), então chapéu e capa ficam no lugar. Vale para a
+// prévia e para a folha de sprites. Fica gravado no localStorage (entra nas cópias do launcher).
+const ONLY_KEY = 'ItemVisual.soItem';
+let onlyItem = (() => { try { return localStorage.getItem(ONLY_KEY) === '1'; } catch { return false; } })();
+function setOnlyItem(v) {
+	onlyItem = !!v;
+	try { if (onlyItem) localStorage.setItem(ONLY_KEY, '1'); else localStorage.removeItem(ONLY_KEY); } catch { /* cheio */ }
+}
+/** "Só o item": o personagem do visualizador desenha só as camadas do sprite da peça do item (`part`); corpo, cabelo,
+ *  outros chapéus, arma/escudo padrão, sombra e o resto ficam de fora (só esta instância). A comparação é pelo sprite
+ *  (files[part]), porque chapéus e cabelo chegam com o mesmo tipo 'head' no renderLayer. */
+function hideBody(entity, part) {
+	const draw = entity.renderLayer;
+	entity.renderLayer = function (layer, spr, pal, size, pos, type, ...rest) {
+		const f = part && this.files?.[part];
+		const item = !!f?.spr && Client.loadFile(f.spr) === spr;
+		if (onlyItem && !item) return;
+		// o contorno do sprite (CharSprite `bounds`) pega só as camadas do item, com o tamanho do quadro no .spr
+		this._boundsLayer = item;
+		try { return draw.call(this, layer, spr, pal, size, pos, type, ...rest); } finally { this._boundsLayer = false; }
+	};
+}
+// "Grade de pixels" (#919): fundo de ladrilhos com 1 pixel do sprite cada, acompanhando o zoom (CharSprite, `grid`).
+// Lido a cada quadro: ligar/desligar não reabre o visualizador. Gravado no localStorage.
+const GRID_KEY = 'ItemVisual.grade';
+let gridOn = (() => { try { return localStorage.getItem(GRID_KEY) === '1'; } catch { return false; } })();
+function gridSwitch() {
+	const lab = document.createElement('label');
+	lab.className = 'ui-switch iv-only';
+	lab.title = 'Fundo em ladrilhos: cada ladrilho é um pixel do sprite (acompanha o zoom da roda do mouse)';
+	lab.innerHTML = `<input type="checkbox"${gridOn ? ' checked' : ''}><i></i>Grade de pixels`;
+	lab.firstChild.addEventListener('change', e => {
+		gridOn = e.target.checked;
+		try { if (gridOn) localStorage.setItem(GRID_KEY, '1'); else localStorage.removeItem(GRID_KEY); } catch { /* cheio */ }
+	});
+	return lab;
+}
+
+// "Contorno do sprite" (#919): borda fina no quadro do .spr do item desenhado agora, com o tamanho do arquivo (CharSprite, `bounds`).
+const BOUNDS_KEY = 'ItemVisual.contorno';
+let boundsOn = (() => { try { return localStorage.getItem(BOUNDS_KEY) === '1'; } catch { return false; } })();
+function boundsSwitch() {
+	const lab = document.createElement('label');
+	lab.className = 'ui-switch iv-only';
+	lab.title = 'Borda fina no quadro do .spr do item que está sendo desenhado, do tamanho que está no arquivo (com a parte transparente), com a largura e a altura em pixels';
+	lab.innerHTML = `<input type="checkbox"${boundsOn ? ' checked' : ''}><i></i>Contorno do sprite`;
+	lab.firstChild.addEventListener('change', e => {
+		boundsOn = e.target.checked;
+		try { if (boundsOn) localStorage.setItem(BOUNDS_KEY, '1'); else localStorage.removeItem(BOUNDS_KEY); } catch { /* cheio */ }
+	});
+	return lab;
+}
+
+function onlySwitch(enabled, onChange) {
+	const lab = document.createElement('label');
+	lab.className = 'ui-switch iv-only';
+	lab.title = enabled ? 'Mostra só o desenho do item, sem o personagem e sem nenhuma outra peça (vale também para a folha de sprites)'
+		: 'Este item não tem desenho próprio (só efeito): não há o que mostrar sozinho';
+	lab.innerHTML = `<input type="checkbox"${onlyItem && enabled ? ' checked' : ''}${enabled ? '' : ' disabled'}><i></i>Só o item`;
+	lab.firstChild.addEventListener('change', e => onChange(e.target.checked));
+	return lab;
+}
+
 function select(options, value, onChange) {
 	const wrap = document.createElement('span');
 	wrap.className = 'ui-select';
@@ -214,14 +285,15 @@ export function attach(host, { fail = () => {} } = {}) {
 	const stop = () => cancelAnimationFrame(raf);
 	const api = {
 		get active() { return !!viewer?.active; },
-		open(id) {
+		/** `keep`: mesma peça com outra classe/sexo; mantém o estado do visualizador (ação, direção, pausa, zoom, posição). */
+		open(id, keep = false) {
 			const L = lookOf(id);
 			if (!L) return false;
 			const el = typeof host === 'function' ? host() : host;
 			if (!el) return false;
 			if (!viewer || parent !== el) {
 				parent = el;
-				viewer = createViewer(el, fail);
+				viewer = createViewer(el, fail, { pan: true });   // zoom no cursor e arrastar para mover (#919)
 				el.lastElementChild?.classList.add('ui-scope');   // botões sem classe do visualizador no tema
 			}
 			const fresh = id !== current;
@@ -236,6 +308,8 @@ export function attach(host, { fail = () => {} } = {}) {
 			const look = { job: pick.job, sex: pick.sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
 			if (L.part) look[L.part] = L.v;
 			const entity = makeChar(look, `visual_${id}_${pick.job}_${pick.sex}`);
+			hideBody(entity, L.part);
+			entity.measureTag = () => (onlyItem ? 'item' : '');   // o contorno mede o que está desenhado agora   // "Só o item" (o personagem novo mede a área de novo: o zoom se ajusta ao item)
 			const jobs = CLASSES.slice();
 			if (!jobs.some(j => j[1] === pick.job)) jobs.unshift([Number(e?.job) === pick.job ? 'Sua classe atual' : `Classe ${pick.job}`, pick.job]);
 			const info = document.createElement('span');
@@ -248,8 +322,12 @@ export function attach(host, { fail = () => {} } = {}) {
 					: st === 'no' ? ' <span class="ui-tag warn">sem sprite no client: o item não aparece</span>'
 					: L.part === 'weapon' ? ' · se a arma não aparecer, escolha uma classe que a use' : '');
 			const extra = [
-				select(jobs, pick.job, v => { pick.job = v; api.open(current); }),
-				select([['Masculino', 1], ['Feminino', 0]], pick.sex, v => { pick.sex = v; api.open(current); }),
+				select(jobs, pick.job, v => { pick.job = v; api.open(current, true); }),
+				select([['Masculino', 1], ['Feminino', 0]], pick.sex, v => { pick.sex = v; api.open(current, true); }),
+				// "Só o item" vale no próximo quadro (o desenho lê a opção): sem reabrir, sem reenquadrar; só a folha é refeita
+				onlySwitch(!!L.part, v => { setOnlyItem(v); viewer.refresh(); }),
+				gridSwitch(),
+				boundsSwitch(),
 			];
 			if (L.fx) {
 				// um botão só, de largura fixa: Provar ⇄ Tirar (o texto muda, o lugar não)
@@ -270,7 +348,7 @@ export function attach(host, { fail = () => {} } = {}) {
 				extra.push(b);
 			}
 			extra.push(info);
-			viewer.open(nameOf(id), charSource(entity), { extra, missing: 'Não encontrei a imagem do personagem desta classe.' });
+			viewer.open(nameOf(id), charSource(entity, { grid: () => gridOn, bounds: () => boundsOn }), { extra, keep: keep && !fresh, missing: 'Não encontrei a imagem do personagem desta classe.' });
 			stop();
 			const tick = () => {
 				// fechou (Fechar, Esc, janela fechada ou desmontada no teleporte): o efeito provado sai junto

@@ -354,6 +354,13 @@
 .ui-table tr:hover td { background: var(--ui-tile-h); }
 .ui-table tr:is(.sel, .on) td { background: var(--ui-sel); }
 .ui-table .r { text-align: right; }
+/* Cabeçalho que ordena (#919): th[data-sort] + aria-sort="ascending|descending" (quem usa troca o atributo e reordena).
+   A seta tem lugar reservado mesmo sem ordenação: clicar não empurra o texto ("Nada que aparece empurra a tela"). */
+.ui-table th[data-sort] { cursor: pointer; user-select: none; }
+.ui-table th[data-sort]:hover { color: var(--ui-tx); }
+.ui-table th[data-sort]::after { content: ""; display: inline-block; width: 1.1em; text-align: center; font-size: .8em; color: var(--ui-ac); }
+.ui-table th[data-sort][aria-sort="ascending"]::after { content: "\25B2"; }
+.ui-table th[data-sort][aria-sort="descending"]::after { content: "\25BC"; }
 .ui-empty { display: grid; place-items: center; gap: 6px; padding: 26px 12px; color: var(--ui-tx-3); text-align: center; }
 .ui-empty svg { width: 28px; height: 28px; opacity: .6; }
 .ui-sk {

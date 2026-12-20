@@ -491,7 +491,9 @@ window.addEventListener('keyup', event => { if (full?.hold?.code && event.code =
 // botão do meio no mapa: abre (ou reabre) no cursor; segurar e soltar escolhe
 window.addEventListener('mousedown', event => {
 	if (event.button !== 1 || prefs.middle === false || editing) return;
-	if (event.composedPath()[0]?.tagName !== 'CANVAS') return;
+	const target = event.composedPath()[0];
+	// só o mapa: canvas dentro de janela (shadow root: visualizador de sprite, gráficos) não abre o radial (#919)
+	if (target?.tagName !== 'CANVAS' || target.getRootNode() !== document) return;
 	event.preventDefault();   // sem a rolagem automática do navegador
 	openFull({ x: event.clientX, y: event.clientY }, { hold: true });
 }, true);

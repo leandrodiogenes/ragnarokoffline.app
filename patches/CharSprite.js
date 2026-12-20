@@ -67,34 +67,100 @@ function measure(entity, list) {
 	return x2 < 0 ? { x1: -40, y1: -110, x2: 40, y2: 0 } : { x1: x1 - SIZE / 2 - 2, y1: y1 - FOOT - 2, x2: x2 - SIZE / 2 + 3, y2: y2 - FOOT + 3 };
 }
 const boxes = new WeakMap();   // personagem -> Map(ação/direções -> área)
-function boxOf(entity, action, directions) {
+function boxOf(entity, action, directions, tag = '') {
 	let known = boxes.get(entity);
 	if (!known) boxes.set(entity, known = new Map());
-	const key = `${action}/${directions}`;
+	const key = `${action}/${directions}/${tag}`;   // tag: o que o personagem desenha mudou (ex.: "Só o item"), mede de novo
 	if (!known.has(key)) known.set(key, measure(entity, directions.flatMap(d => Array.from({ length: timing(entity, action, d).count }, (_, f) => [action, d, f]))));
 	return known.get(key);
 }
-/** Ajusta ao canvas, até `max` vezes o tamanho original. */
-export function drawChar(canvas, entity, { action = 0, direction = 0, time = Date.now(), play = true, directions = [direction], max = 2, zoom = 1 } = {}) {
+/** Grade de pixels (#919): ladrilhos de 1×1 no mesmo espaço em que o sprite é desenhado, então cada ladrilho é exatamente um
+ *  pixel do sprite em qualquer zoom. Cores dos tokens do tema (--ui-panel / --ui-bg), lidas do canvas. */
+const gridCache = { key: '', pattern: null };
+function paintGrid(ctx, canvas, scale, cx, cy) {
+	const cs = getComputedStyle(canvas);
+	const a = cs.getPropertyValue('--ui-panel').trim(), b = cs.getPropertyValue('--ui-bg').trim();
+	if (!a || !b) return;
+	if (gridCache.key !== `${a}|${b}`) {
+		const tile = document.createElement('canvas');
+		tile.width = tile.height = 2;
+		const t = tile.getContext('2d');
+		t.fillStyle = a; t.fillRect(0, 0, 2, 2);
+		t.fillStyle = b; t.fillRect(1, 0, 1, 1); t.fillRect(0, 1, 1, 1);
+		gridCache.key = `${a}|${b}`;
+		gridCache.pattern = ctx.createPattern(tile, 'repeat');
+	}
+	const hw = canvas.width / 2 / scale + 2, hh = canvas.height / 2 / scale + 2;
+	ctx.save();
+	ctx.imageSmoothingEnabled = false;
+	ctx.fillStyle = gridCache.pattern;
+	ctx.fillRect(Math.floor(cx - hw), Math.floor(cy - hh), Math.ceil(hw * 2) + 2, Math.ceil(hh * 2) + 2);
+	ctx.restore();
+}
+
+/** Contorno do sprite (#919): o retângulo de cada quadro do .spr desenhado agora pela peça marcada (`entity._boundsLayer`,
+ *  ligado por quem desenha a peça; ex.: ItemVisual), do tamanho que está no arquivo (transparência incluída), com "L × A px".
+ *  As camadas são capturadas no drawImage do SpriteRenderer (dest = quadro inteiro do .spr) durante o desenho. Cor --ui-ac. */
+function captureLayers(ctx, entity, draw) {
+	const rects = [];
+	const own = Object.prototype.hasOwnProperty.call(ctx, 'drawImage');
+	const orig = ctx.drawImage;
+	ctx.drawImage = function (img, sx, sy, sw, sh, dx, dy, dw, dh) {
+		if (entity._boundsLayer && arguments.length === 9) rects.push({ m: this.getTransform(), sw, sh, dx, dy, dw, dh });
+		return orig.apply(this, arguments);
+	};
+	try { draw(); } finally { if (own) ctx.drawImage = orig; else delete ctx.drawImage; }
+	return rects;
+}
+function paintBounds(ctx, canvas, rects) {
+	if (!rects.length) return;
+	const color = getComputedStyle(canvas).getPropertyValue('--ui-ac').trim() || 'currentColor';
+	ctx.save();
+	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	ctx.strokeStyle = color;
+	ctx.fillStyle = color;
+	ctx.lineWidth = 1;
+	ctx.font = '11px sans-serif';
+	ctx.textBaseline = 'bottom';
+	for (const { m, sw, sh, dx, dy, dw, dh } of rects) {
+		const pt = (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+		const c = [pt(dx, dy), pt(dx + dw, dy), pt(dx + dw, dy + dh), pt(dx, dy + dh)];
+		ctx.beginPath();
+		ctx.moveTo(c[0][0], c[0][1]);
+		for (let i = 1; i < 4; i++) ctx.lineTo(c[i][0], c[i][1]);
+		ctx.closePath();
+		ctx.stroke();
+		const top = Math.min(...c.map(q => q[1])), left = Math.min(...c.map(q => q[0]));
+		ctx.fillText(`${Math.round(sw)} × ${Math.round(sh)} px`, Math.max(2, left), Math.max(12, top - 3));
+	}
+	ctx.restore();
+}
+
+/** Ajusta ao canvas, até `max` vezes o tamanho original. `grid`: fundo com a grade de pixels do sprite. `bounds`: contorno
+ *  dos quadros do .spr da peça marcada em `entity._boundsLayer`. `panX/panY`: deslocamento em pixels do canvas (SpriteViewer com `pan`). */
+export function drawChar(canvas, entity, { action = 0, direction = 0, time = Date.now(), play = true, directions = [direction], max = 2, zoom = 1, grid = false, bounds = false, panX = 0, panY = 0 } = {}) {
 	const ctx = canvas.getContext('2d'), box = boxOf(entity, action, directions), { count, delay } = timing(entity, action, direction);
 	const scale = Math.min(max, (canvas.width - 8) / (box.x2 - box.x1), (canvas.height - 8) / (box.y2 - box.y1)) * zoom;
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.clearRect(0, 0, canvas.width, canvas.height);
 	ctx.imageSmoothingEnabled = scale < 1;
-	ctx.translate(canvas.width / 2, canvas.height / 2);
+	ctx.translate(canvas.width / 2 + panX, canvas.height / 2 + panY);
 	ctx.scale(scale, scale);
 	ctx.translate(-(box.x1 + box.x2) / 2, -(box.y1 + box.y2) / 2);
-	paint(ctx, entity, action, direction, count ? Math.floor(time / delay) % count : 0, play);
+	if (grid) paintGrid(ctx, canvas, scale, (box.x1 + box.x2) / 2 - panX / scale, (box.y1 + box.y2) / 2 - panY / scale);
+	const frame = count ? Math.floor(time / delay) % count : 0;
+	if (!bounds) return paint(ctx, entity, action, direction, frame, play);
+	paintBounds(ctx, canvas, captureLayers(ctx, entity, () => paint(ctx, entity, action, direction, frame, play)));
 }
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
-/** Fonte para o SpriteViewer. */
-export async function charSource(entity) {
+/** Fonte para o SpriteViewer. `grid()` / `bounds()`: grade de pixels no fundo e contorno do sprite (lidos a cada quadro). */
+export async function charSource(entity, { grid = () => false, bounds = () => false } = {}) {
 	if (!await loadChar(entity)) return null;
 	const action = i => MOVES[i][1];
 	return {
 		actions: MOVES.map(m => m[0]),
 		frames: (i, d) => timing(entity, action(i), d),
-		draw: (canvas, view) => drawChar(canvas, entity, { ...view, action: action(view.action), directions: ALL, max: 6 }),
-		sheet: canvas => paintSheet(canvas, MOVES.flatMap(([name, a]) => [0, 4].map(d => ({ title: d ? '' : name, count: timing(entity, a, d).count, box: boxOf(entity, a, [d]), draw: (ctx, f) => paint(ctx, entity, a, d, f) }))))
+		draw: (canvas, view) => drawChar(canvas, entity, { ...view, action: action(view.action), directions: ALL, max: 6, grid: grid(), bounds: bounds() }),
+		sheet: canvas => paintSheet(canvas, MOVES.flatMap(([name, a]) => [0, 4].map(d => ({ title: d ? '' : name, count: timing(entity, a, d).count, box: boxOf(entity, a, [d], entity.measureTag?.() || ''), draw: (ctx, f) => paint(ctx, entity, a, d, f) }))))
 	};
 }
