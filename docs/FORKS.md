@@ -106,7 +106,10 @@ achievement, skill and state-icon tables on the load plan
 (`src/DB/Items/ItemPackages.js`), UTF-8 item tables with
 `tbl_custom`/`tbl_override`, the body fallback paths, water submersion, quest
 markers, status-icon stacks, the UI scale and chat drag, and a configurable
-farthest camera distance (Graphics Settings > Advanced). The walkthrough of that
+farthest camera distance (Graphics Settings > Advanced). Upstream's crisp names
+(the client's one-bit outlined text) left thin letters broken and their corners
+open; ours outline all eight sides with a lower cut, and Graphics Settings >
+Names can switch back to the smooth names. The walkthrough of that
 merge, and the tools it used, are in the workspace's
 `docs/robrowser-upstream/PROCESSO-MERGE.md`.
 
