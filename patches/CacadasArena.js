@@ -88,7 +88,7 @@ const css = `:host{width:330px}
 
 const CacadasArena = new GUIComponent('CacadasArena', css);
 CacadasArena.render = () => `<div id="ArenaWidget" class="ui-widget">
-	<div class="aw-head"><span class="aw-title">⬢ Arena de MVPs</span><span class="aw-live">Vivos <b class="a-live">0</b>/<span class="a-max">10</span></span>
+	<div class="aw-head" data-ui-toast-barra><span class="aw-title">⬢ Arena de MVPs</span><span class="aw-live">Vivos <b class="a-live">0</b>/<span class="a-max">10</span></span>
 		<button class="ui-iconbtn a-min" title="Recolher">▾</button><button class="ui-iconbtn a-x" title="Fechar (volta na próxima vez que entrar na arena)">×</button></div>
 	<div class="aw-body">
 		<div class="ui-seg a-tab"><button data-v="inv">Invocar</button><button data-v="wave">Ondas <span class="a-wn"></span></button></div>

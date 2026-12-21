@@ -74,7 +74,7 @@ function homeText(page) {
 }
 
 const win = new GUIComponent('KafraOrganizar', css);
-win.render = () => `<div id="KafraOrganizar" class="ui-win" data-ui-toast="titulo">
+win.render = () => `<div id="KafraOrganizar" class="ui-win">
 	<div class="ui-win-title ko-title"><span class="ui-title-text">Organizar a Kafra</span>
 		<button class="ui-titlebtn ui-x ko-x" title="Fechar (Esc)">×</button></div>
 	<div class="ui-tabs ko-tabs"><button data-tab="go">Guardar</button><button data-tab="rc">Receita</button><button data-tab="homes">Casas</button></div>

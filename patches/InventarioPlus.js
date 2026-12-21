@@ -361,8 +361,6 @@ function attachInventory(inventory) {
 	if (!root || root.querySelector('.ip-sell')) return;
 	style(root);
 	ItemGrid.style(root);   // CSS da grade padrão na raiz da janela (a barra ainda está fora da página)
-	const inv = root.querySelector('#InventoryV3');
-	if (inv) inv.dataset.uiToast = 'titulo';   // #1027: o aviso do Guardar vai na barra de título, não por cima dos itens
 	const title = root.querySelector('#InventoryV3 .titlebar .right');
 	if (title) {
 		const sell = el('button', 'ip-sell', 'z');

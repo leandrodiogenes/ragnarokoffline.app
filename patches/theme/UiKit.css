@@ -435,10 +435,14 @@
 .ui-wtoast.ok { --t: var(--ui-ok); } .ui-wtoast.bad { --t: var(--ui-bad); } .ui-wtoast.warn { --t: var(--ui-warn); }
 .ui-wtoast.out { opacity: 0; transition: opacity .25s; }
 @keyframes ui-wtoast-in { from { opacity: 0; transform: translateY(-6px); } }
-/* aviso na barra de título (#1027): janela com data-ui-toast="titulo"; centrado, uma linha, por cima do título */
-.titlebar:has(> .ui-wtoast-host.in-title) { position: relative; }
+/* aviso na barra de título, padrão do kit (#1027, #1032): uma linha, no espaço livre do título (data-ui-toast="conteudo" na raiz desliga) */
+:is(.titlebar, [data-ui-toast-barra]):has(> .ui-wtoast-host.in-title) { position: relative; }
 .ui-wtoast-host.in-title { top: 50%; transform: translate(-50%, -50%); max-width: 64%; z-index: 5; }
-.ui-wtoast-host.in-title .ui-wtoast { padding: 2px 12px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; box-sizing: border-box; cursor: pointer; font: 400 var(--ui-fs) var(--ui-font); background: color-mix(in srgb, var(--t) 22%, var(--ui-bg)); }
+/* #1032: o UiToast mede o título e prende o aviso entre o nome da janela e os botões (left/right em px); centrado nesse espaço */
+.ui-wtoast-host.in-title.fit { transform: translateY(-50%); width: auto; max-width: none; }
+.ui-wtoast-host.in-title .ui-wtoast { display: flex; align-items: center; padding: 2px 12px; line-height: 1.5; white-space: nowrap; overflow: hidden; max-width: 100%; box-sizing: border-box; cursor: pointer; font: 400 var(--ui-fs) var(--ui-font); background: color-mix(in srgb, var(--t) 22%, var(--ui-bg)); }
+.ui-wtoast-host.in-title .ui-wtoast-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-wtoast-host.in-title .ui-wtoast-act { flex: none; }
 /* botão de ação no aviso (Desfazer, #1027): winToast(onde, texto, tipo, ms, { label, run }) */
 .ui-wtoast-act { margin-left: 12px; padding: 0; border: 0; background: none; color: var(--ui-ac); font: inherit; font-weight: bold; cursor: pointer; }
 .ui-wtoast-act:hover { text-decoration: underline; }

@@ -185,7 +185,7 @@ const $ = s => root().querySelector(s);
 
 win.render = () => `<style>${CSS}</style>
 <div class="tp">
-	<div class="wh">
+	<div class="wh" data-ui-toast-barra>
 		<svg viewBox="0 0 24 24" class="ttl-ic" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M15 14.6c.8-.4 1.6-.6 2.5-.6 2.5 0 4.5 2 4.5 4.5"/></svg>
 		<span class="ttl">Personagens</span><span class="cnt"></span><span class="sp"></span>
 		<button class="ib close" title="Fechar (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
