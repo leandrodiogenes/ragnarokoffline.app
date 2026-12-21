@@ -99,7 +99,10 @@ def apply(root, rb):
     # janela do Mercado (Comprar + Armazém) e o botão flutuante
     dst = rb / "src/UI/Components/MercadoWindow"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("MercadoWindow.js", "MercadoWindow.html", "MercadoWindow.css", "MercadoItem.js", "MercadoAdmin.js", "MercadoAdminCfg.js", "MercadoAvisos.js"):
+    # #1019-#1021: componentes compartilhados (pedidos, ofertas, formulários) e a janela Mercado do item
+    for name in ("MercadoWindow.js", "MercadoWindow.html", "MercadoWindow.css", "MercadoItem.js", "MercadoAdmin.js", "MercadoAdminCfg.js", "MercadoAvisos.js",
+                 "MercadoApi.js", "MercadoOfertas.js", "MercadoVendaForm.js", "MercadoOrdemForm.js",
+                 "MercadoRapido.js", "MercadoRapido.html", "MercadoRapido.css"):
         shutil.copyfile(root / "patches" / name, dst / name)
 
     # ---- InventoryCommon.js: item do Armazém do Mercado solto na mochila = sacar ----

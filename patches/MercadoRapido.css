@@ -1,0 +1,56 @@
+/* Janela "Mercado do item" (#1021). Usa o CSS da MercadoWindow (linhas de oferta, caixas, painel .mk), trocado para #MercadoRapido,
+   e o formCss dos formulários (.mf-*). Aqui só o layout dela. Prévia aprovada: docs/mercado/rapido/preview.html (tarefa 1018).
+   Regra da casa: tudo tem lugar fixo desde o começo. Carregar, trocar de item, de aba ou de modo muda texto, cor e disabled. */
+#MercadoRapido { width: 720px; height: 640px; min-height: 520px; }
+
+/* abas de itens abertos (DocTabs, altura fixa do kit) */
+#MercadoRapido .mr-docs { flex: none; }
+
+/* cabeçalho do item */
+#MercadoRapido .mr-head { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px; border-bottom: 1px solid var(--ui-line); }
+#MercadoRapido .mr-ic { width: 36px; height: 36px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--ui-panel); border: 1px solid var(--ui-line); }
+#MercadoRapido .mr-ic .mw-icon { border: 0; background: none; }
+#MercadoRapido .mr-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#MercadoRapido .mr-nome { font: bold calc(var(--ui-fs) + 2px) var(--ui-font); color: var(--ui-gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#MercadoRapido .mr-tem { color: var(--ui-tx-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#MercadoRapido .mr-central { flex: none; }
+
+/* seis números, sempre à vista */
+#MercadoRapido .mr-nums { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
+#MercadoRapido .mr-nums .mw-box { margin-top: 0; padding: 6px 7px; min-width: 0; height: 62px; }
+#MercadoRapido .mr-nums .mw-box small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: calc(var(--ui-fs) - 3px); text-transform: none; letter-spacing: 0; }
+#MercadoRapido .mr-nums .mw-box b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#MercadoRapido .mr-nums .mw-box span { display: block; margin-top: 1px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#MercadoRapido .mr-nums .mw-box span span { display: inline; }
+#MercadoRapido .mr-nums .up { color: var(--ui-ok); }
+#MercadoRapido .mr-nums .down { color: var(--ui-bad); }
+#MercadoRapido.carregando .mr-nums .mw-box b, #MercadoRapido.carregando .mr-nums .mw-box span { color: transparent; border-radius: 3px; background: var(--ui-tile); }
+
+/* abas do conteúdo (lembradas) */
+#MercadoRapido .mr-tabs { flex: none; display: flex; gap: 4px; padding: 0 12px 6px; border-bottom: 1px solid var(--ui-line); }
+#MercadoRapido .mr-tabs .mw-sub { padding: 4px 9px; white-space: nowrap; }
+#MercadoRapido .mr-tabs em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 4px; display: inline-block; min-width: 2.5ch; font-variant-numeric: tabular-nums; }
+
+/* conteúdo: rola por dentro; o painel .mk do MercadoItem entra embutido, sem o título dele (as abas estão aqui em cima) */
+#MercadoRapido .mr-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+#MercadoRapido .mr-body > .mk > .mw-sectitle:first-child { display: none; }
+#MercadoRapido .mr-body .mk-boxes { display: none; }     /* os números já estão na faixa de cima */
+#MercadoRapido .mr-lista { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 12px; }
+#MercadoRapido .mr-lista .mw-ohead, #MercadoRapido .mr-lista .mw-orow { grid-template-columns: 30px minmax(0, 1fr) 54px 96px 236px; }
+#MercadoRapido .mr-lista .mw-buy .mw-btn { white-space: nowrap; }
+#MercadoRapido .mr-lista .mw-ohead { padding: 0 6px 4px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2.5px); }
+#MercadoRapido .mr-lista .mw-orow > :nth-child(3), #MercadoRapido .mr-lista .mw-orow > :nth-child(4) { text-align: right; font-variant-numeric: tabular-nums; }
+#MercadoRapido .mr-lista .mw-ohead span:nth-child(3), #MercadoRapido .mr-lista .mw-ohead span:nth-child(4) { text-align: right; }
+#MercadoRapido .mr-lista .mw-seller small { display: block; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); }
+#MercadoRapido .mr-seus .mw-ohead, #MercadoRapido .mr-seus .mw-orow { grid-template-columns: 30px minmax(0, 1fr) 54px 96px 110px; }
+#MercadoRapido .mr-seus .mr-tipo { width: 30px; text-align: center; color: var(--ui-tx-2); }
+
+/* rodapé de ação: lugar fixo, os dois modos empilhados na mesma célula (trocar não muda a altura) */
+#MercadoRapido .mr-acao { flex: none; border-top: 1px solid var(--ui-line); background: var(--ui-tile); padding: 8px 12px 10px; }
+#MercadoRapido .mr-modo { display: flex; align-items: center; gap: 4px; margin-bottom: 7px; }
+#MercadoRapido .mr-modo .mw-sub { padding: 4px 12px; }
+#MercadoRapido .mr-saldo { margin-left: auto; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); white-space: nowrap; }
+#MercadoRapido .mr-saldo b { color: var(--ui-zeny); font-variant-numeric: tabular-nums; }
+#MercadoRapido .mr-forms { display: grid; grid-template-columns: minmax(0, 1fr); }   /* sem isso o texto longo do motivo alarga a coluna e empurra os botões */
+#MercadoRapido .mr-form { grid-area: 1 / 1; min-width: 0; }
+#MercadoRapido .mr-form.off { visibility: hidden; }

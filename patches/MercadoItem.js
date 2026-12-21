@@ -11,7 +11,32 @@
  *
  * Usado em: Comprar → detalhe (painel embaixo das ofertas, com divisória) e Vender (resumo no quadro do item).
  * Prévia aprovada: ro-source/docs/mercado/admin/preview.html (?item=4320).
+ *
+ * Memória (#1017): a aba, o período do gráfico (7/30/90) e o filtro do Histórico ficam lembrados POR CONTEXTO
+ * (`ctx.contexto`: 'comprar', 'vender', 'gerenciar', 'rapido'...), em Preferences 'MercadoItem'. Assim quem
+ * olha vários itens no Vender continua em "Querem comprar" sem trocar a cada item. `ctx.aba` explícito vence.
  */
+import Preferences from 'Core/Preferences.js';
+
+const memo = Preferences.get('MercadoItem', { ctx: {} }, 1.0);
+if (!memo.ctx || typeof memo.ctx !== 'object') memo.ctx = {};
+const ABAS = ['preco', 'ordens', 'd30', 'hist'], DIAS = [7, 30, 90], FILTROS = ['tudo', '0', '1', '3', 'seus'];
+/** Memória de um contexto: { aba, dias, filtro } com valores sempre válidos. */
+function lembrado(nome) {
+	const m = memo.ctx[nome] || {};
+	return {
+		aba: ABAS.includes(m.aba) ? m.aba : 'preco',
+		dias: DIAS.includes(m.dias) ? m.dias : 30,
+		filtro: FILTROS.includes(m.filtro) ? m.filtro : 'tudo',
+	};
+}
+function lembra(nome, campo, valor) {
+	const m = memo.ctx[nome] || (memo.ctx[nome] = {});
+	if (m[campo] === valor) return;
+	m[campo] = valor;
+	memo.save?.();
+}
+
 const fmt = n => Number(n || 0).toLocaleString('pt-BR');
 const z = n => `${fmt(Math.round(n))} z`;
 const dec = (v, n = 1) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: n, maximumFractionDigits: n });
@@ -110,6 +135,7 @@ export function dicaDe(janela) {
 /**
  * Monta (ou remonta) o painel embaixo das ofertas. `ctx` = { request, janela, altura, salvaAltura(h), aba }.
  * `ctx.embutido`: sem divisória própria, ocupa o contêiner inteiro (Vender, #744). `ctx.fechar`: mostra o botão Fechar.
+ * `ctx.contexto`: onde a aba/período/filtro ficam lembrados (#1017). `ctx.dados`: o JSON do item já pedido (não pede de novo).
  * Devolve { m, mostra(aba) } quando os dados chegam.
  */
 export async function painel(detail, id, ctx) {
@@ -147,24 +173,28 @@ async function carregaPainel(mk, id, ctx) {
 	const dica = dicaDe(ctx.janela);
 	const corpo = mk.querySelector('.mk-body');
 	let m;
-	try { m = await pedeItem(ctx.request, id, 0); } catch (e) { corpo.innerHTML = `<div class="mw-empty">${e.message}</div>`; return null; }
+	// ctx.dados: o JSON já pedido por quem abriu (janela Mercado do item, #1021), sem pedir de novo a cada troca de aba
+	try { m = ctx.dados || await pedeItem(ctx.request, id, 0); } catch (e) { corpo.innerHTML = `<div class="mw-empty">${e.message}</div>`; return null; }
 	if (!m || !m.P) { corpo.innerHTML = '<div class="mw-empty">O mercado ainda não tem dados deste item.</div>'; return null; }
 	mk.querySelector('[data-mk="ordens"] em').textContent = (m.b || []).length;
 	let pag = 0;
+	const nome = ctx.contexto || 'comprar';
 	const mostra = t => {
 		mk.querySelectorAll('[data-mk]').forEach(b => b.classList.toggle('on', b.dataset.mk === t));
 		corpo.innerHTML = '';
-		if (t === 'preco') corpo.append(abaPreco(m, dica));
+		if (t === 'preco') corpo.append(abaPreco(m, dica, nome));
 		else if (t === 'ordens') corpo.innerHTML = abaOrdens(m);
 		else if (t === 'd30') corpo.innerHTML = abaD30(m);
-		else corpo.append(abaHist(m, async () => { pag++; const mais = await pedeItem(ctx.request, id, pag); const ja = new Set(m.e.map(e => e.join('|'))); m.e = m.e.concat((mais.e || []).filter(e => !ja.has(e.join('|')))); return mais.e?.length || 0; }));
+		else corpo.append(abaHist(m, async () => { pag++; const mais = await pedeItem(ctx.request, id, pag); const ja = new Set(m.e.map(e => e.join('|'))); m.e = m.e.concat((mais.e || []).filter(e => !ja.has(e.join('|')))); return mais.e?.length || 0; }, nome));
 	};
-	mk.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => mostra(b.dataset.mk));
-	mostra(ctx.aba || 'preco');
+	// #1017: só o clique do jogador grava; abrir numa aba pedida (ctx.aba) não muda a memória
+	mk.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => { lembra(nome, 'aba', b.dataset.mk); mostra(b.dataset.mk); });
+	mostra(ABAS.includes(ctx.aba) ? ctx.aba : lembrado(nome).aba);
 	return { m, mostra };
 }
 
-function abaPreco(m, dica) {
+function abaPreco(m, dica, nome) {
+	const dias0 = lembrado(nome).dias;
 	const d = el('div');
 	const s = semana(m), v = s.media && s.ant ? s.media / s.ant - 1 : null;
 	const asks = m.a || [], bids = m.b || [];
@@ -176,13 +206,13 @@ function abaPreco(m, dica) {
 		${caixa('Querem comprar', bids.length ? fmt(bids.reduce((x, b) => x + b[1], 0)) : 'ninguém', bids.length ? `até ${z(bids[0][0])}` : 'sem ordens abertas')}
 		${caixa('Aparecem no mundo', aparece(m.lam), `${dec(m.D)} comerciantes procuram por dia`)}
 	</div>
-	<div class="mw-sectitle mk-sub"><span>Preço e vendas por dia</span><span class="mk-per"><button class="mw-sub" data-d="7">7 dias</button><button class="mw-sub on" data-d="30">30 dias</button><button class="mw-sub" data-d="90">90 dias</button></span></div>
+	<div class="mw-sectitle mk-sub"><span>Preço e vendas por dia</span><span class="mk-per">${DIAS.map(n => `<button class="mw-sub${n === dias0 ? ' on' : ''}" data-d="${n}">${n} dias</button>`).join('')}</span></div>
 	<div data-g></div>
 	<p class="mk-nota">Ponto: preço médio das vendas do dia · linha cheia: dias seguidos com venda · tracejado: ligação entre vendas com dias vazios no meio · faixa clara: menor e maior venda (quando o dia teve mais de uma) · barras: quantidade vendida (comerciantes, ordens e você). Passe o mouse para ver o dia.</p>`;
 	const g = d.querySelector('[data-g]');
 	const desenha = n => { g.innerHTML = ''; g.append(grafico(m, n, dica)); };
-	d.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { d.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('on', x === b)); desenha(+b.dataset.d); });
-	desenha(30);
+	d.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { d.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('on', x === b)); lembra(nome, 'dias', +b.dataset.d); desenha(+b.dataset.d); });
+	desenha(dias0);
 	return d;
 }
 
@@ -212,13 +242,13 @@ function abaD30(m) {
 		<p class="mk-nota">"Comprados por comerciantes" ficaram na lista e você perdeu. Os que "foram direto para ordens" só uma ordem de compra sua (mais alta que as outras) pega.</p>`;
 }
 
-function abaHist(m, maisFn) {
+function abaHist(m, maisFn, nome) {
 	const d = el('div');
 	const NOME = ['Vendido', 'Anunciado', 'Anúncio retirado', 'Ordem de compra aberta'];
 	const QUEM = ['', 'a um comerciante', 'para uma ordem de compra', 'para a SUA ordem', '(você)'];
-	d.innerHTML = `<div class="mk-filtro">${[['tudo', 'Tudo'], ['0', 'Vendas'], ['1', 'Anúncios'], ['3', 'Ordens'], ['seus', 'Seus']].map(([k, t], i) => `<button class="mw-sub${i ? '' : ' on'}" data-f="${k}">${t}</button>`).join('')}</div>
+	let f = lembrado(nome).filtro;
+	d.innerHTML = `<div class="mk-filtro">${[['tudo', 'Tudo'], ['0', 'Vendas'], ['1', 'Anúncios'], ['3', 'Ordens'], ['seus', 'Seus']].map(([k, t]) => `<button class="mw-sub${k === f ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}</div>
 		<div class="mk-hhead"><span>Quando</span><span>O quê</span><span>Qtd</span><span>Preço un.</span><span>Total</span></div><div data-l></div>`;
-	let f = 'tudo';
 	const desenha = () => {
 		const l = (m.e || []).filter(e => f === 'tudo' || (f === 'seus' ? e[4] >= 3 : String(e[1]) === f));
 		const lista = d.querySelector('[data-l]');
@@ -230,7 +260,7 @@ function abaHist(m, maisFn) {
 			lista.append(b);
 		}
 	};
-	d.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { f = b.dataset.f; d.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); desenha(); });
+	d.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { f = b.dataset.f; lembra(nome, 'filtro', f); d.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); desenha(); });
 	desenha();
 	return d;
 }
@@ -253,12 +283,16 @@ export async function resumoVenda(box, id, ctx) {
 	ver.title = 'Abre embaixo o mercado do item: preço por dia, quem quer comprar e o histórico de negócios';
 	ver.onclick = () => ctx.abrir?.();
 	mk.append(ver);
-	const fila = p => {
-		const antes = asks.filter(a => a[0] < p).length;
-		mk.querySelector('[data-fila]').innerHTML = bids.length && p <= bids[0][0] ? `Há uma ordem pagando ${z(bids[0][0])}: vender para ela é na hora.` :
-			antes ? `<b>${antes}</b> anúncio(s) mais barato(s) na sua frente: os comerciantes levam o mais barato primeiro.` : 'Você fica com o <b>mais barato</b>: o próximo comerciante que puder pagar leva o seu.';
-	};
+	const fila = p => { mk.querySelector('[data-fila]').innerHTML = filaVenda(m, p); };
 	return { fila, m };
 }
 
-export default { pedeItem, painel, resumoVenda, grafico, semana, aparece, dicaDe };
+/** Onde um anúncio a `p` fica na fila do item (HTML curto). Usado no Vender e na janela Mercado do item (#1020). */
+export function filaVenda(m, p) {
+	const asks = m?.a || [], bids = m?.b || [];
+	const antes = asks.filter(a => a[0] < p).length;
+	return bids.length && p <= bids[0][0] ? `Há uma ordem pagando ${z(bids[0][0])}: vender para ela é na hora.` :
+		antes ? `<b>${antes}</b> anúncio(s) mais barato(s) na sua frente: os comerciantes levam o mais barato primeiro.` : 'Você fica com o <b>mais barato</b>: o próximo comerciante que puder pagar leva o seu.';
+}
+
+export default { pedeItem, painel, resumoVenda, grafico, semana, aparece, dicaDe, filaVenda };

@@ -187,15 +187,20 @@ export function fill(box, item, opts = {}) {
 		}
 		box.addEventListener('contextmenu', event => {
 			const o = box.__isOpts || {};
-			// Editor de itens no jogo (#933): só GM 99 recebe entradas; nas outras contas é []
+			// #1022: entradas do registro único do ItemMenu (Mercado ▸; Editor de itens para o GM). Shift = detalhe direto.
+			// Slot sem clique direito próprio (info false e sem menu) avisa 'slot-inerte': o Mercado não entra ali.
 			let extra = [];
-			try { extra = event.shiftKey ? [] : globalThis.__itemEditor?.menuEntries?.(box.__isItem) || []; } catch (_e) { extra = []; }
+			try {
+				const reg = globalThis.__itemMenu?.extras;
+				const where = o.info === false && !o.menu ? 'slot-inerte' : 'slot';
+				if (!event.shiftKey && reg) extra = [...reg(box.__isItem, where, 'meio'), ...reg(box.__isItem, where, 'fim')];
+			} catch (_e) { extra = []; }
 			if (o.info === false && !o.menu && !extra.length) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			if (o.menu && !event.shiftKey) {
 				const entries = o.menu(box.__isItem, event);
-				if (entries && PopupMenu.open(event.clientX, event.clientY, [...entries, ...extra])) return;
+				if (entries && PopupMenu.open(event.clientX, event.clientY, [...entries, ...(extra.length ? ['-', ...extra] : [])])) return;
 			}
 			if (extra.length) {
 				const it = box.__isItem;

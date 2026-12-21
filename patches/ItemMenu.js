@@ -9,6 +9,8 @@
  *   - Alt+botão direito   → transfere para a outra janela (roBrowser). O
  *     Ctrl+clique do mod quick-move simula exatamente esse Alt+direito.
  *
+ * Entradas de outros módulos (Mercado ▸, Editor de itens): `ItemMenu.registrar(fn, { lugar })`, ver o registro abaixo (#1022).
+ *
  * Opções que dependem de algo (Kafra aberta, item travado...) aparecem
  * esmaecidas com o motivo no title, para o menu não mudar de forma.
  *
@@ -249,6 +251,7 @@ function inventoryEntries(item) {
 	}
 	out.push(affixEntry(item, false));
 	out.push(forgeEntry(item));
+	out.push(...extras(item, 'inventory', 'meio'));   // #1022: Mercado ▸
 	out.push('-');
 
 	out.push({
@@ -315,6 +318,7 @@ function storageEntries(item) {
 			})),
 		});
 	}
+	out.push(...extras(item, 'storage', 'meio'));   // #1022: Mercado ▸
 	out.push('-');
 	out.push(globalThis.__kafraOrganizar?.menuEntry?.(item));   // #245
 	out.push(...ruleEntries(item, 'Storage'));
@@ -335,6 +339,7 @@ function equipmentEntries(item) {
 	}
 	out.push(affixEntry(item, true));
 	out.push(forgeEntry(item));
+	out.push(...extras(item, 'equipment', 'meio'));   // #1022: Mercado ▸
 	return out;
 }
 
@@ -349,8 +354,37 @@ function cartEntries(item) {
 		label: 'Guardar na Kafra', icon: '🏦', disabled: !storageOpen, hint: storageOpen ? '' : 'Abra a Kafra primeiro',
 		action: () => askCount(item, n => Storage.reqAddItemFromCart(item.index, n)),
 	});
+	out.push(...extras(item, 'cart', 'meio'));   // #1022: Mercado ▸
 	return out;
 }
+
+// ---------------------------------------------------------------------------
+// Registro único de entradas extras (#1022): módulos que põem opções no clique direito de QUALQUER item
+// (Mochila, Kafra, Equipamento, Carrinho, toda janela com ItemSlot, Álbum) se registram aqui uma vez:
+//
+//   ItemMenu.registrar((item, where) => [entradas do PopupMenu], { lugar: 'meio' | 'fim', ordem: 50 });
+//
+//   where  'inventory' | 'storage' | 'equipment' | 'cart' | 'slot' (janela nossa) | 'slot-inerte' (ItemSlot sem
+//          clique direito próprio: info false e sem menu) | 'album' ...; devolva [] onde a opção não cabe.
+//   lugar  'meio': junto das ações do item (antes da Kafra/regras); 'fim': no fim do menu (Editor de itens).
+// Hoje: Mercado ▸ (MercadoRapido, meio) e Editor de itens (GM, fim). O registro é global (`__itemMenuExtras`) para
+// quem não importa este arquivo (ItemSlot) ler a mesma lista.
+// ---------------------------------------------------------------------------
+const REGISTRO = (globalThis.__itemMenuExtras ??= []);
+export function registrar(fn, { lugar = 'fim', ordem = 50 } = {}) {
+	REGISTRO.push({ fn, lugar, ordem });
+}
+/** As entradas extras de um item, de um lugar ('meio' / 'fim') ou de todos. */
+export function extras(item, where, lugar) {
+	const out = [];
+	for (const r of [...REGISTRO].sort((a, b) => a.ordem - b.ordem)) {
+		if (lugar && r.lugar !== lugar) continue;
+		try { out.push(...(r.fn(item, where) || [])); } catch (e) { console.error('[ItemMenu] extra', e); }
+	}
+	return out;
+}
+// Editor de itens no jogo (#933): só GM 99; o editor devolve [] para os outros
+registrar(item => globalThis.__itemEditor?.menuEntries?.(item) || [], { lugar: 'fim', ordem: 90 });
 
 const BUILDERS = { inventory: inventoryEntries, storage: storageEntries, equipment: equipmentEntries, cart: cartEntries };
 
@@ -364,13 +398,12 @@ export function open(event, item, where) {
 	if (!build) return false;
 	let entries;
 	try { entries = build(item); } catch (e) { console.error('[ItemMenu]', e); return false; }
-	// Editor de itens no jogo (#933): só GM 99; o editor devolve [] para os outros
-	try { entries.push(...(globalThis.__itemEditor?.menuEntries?.(item) || [])); } catch (e) { console.error('[ItemMenu] editor', e); }
+	entries.push(...extras(item, where, 'fim'));   // #1022: registro único (Editor de itens, GM)
 	event.preventDefault?.();
 	event.stopImmediatePropagation?.();
 	return PopupMenu.open(event.clientX, event.clientY, entries);
 }
 
-const ItemMenu = { open, showInfo };
+const ItemMenu = { open, showInfo, registrar, extras };
 globalThis.__itemMenu = ItemMenu;
 export default ItemMenu;

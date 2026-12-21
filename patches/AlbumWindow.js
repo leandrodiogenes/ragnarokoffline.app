@@ -24,6 +24,7 @@ import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';   // #1023: menu de contexto nas cartas
 import DropChance from 'UI/Components/DropChance/DropChance.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { el, fmt, mapName, mobName, cardArt, screenToast } from 'UI/Components/CacadasWindow/CacadasShared.js';
@@ -31,6 +32,7 @@ import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import WorldData from 'UI/Components/Tooltips/WorldData.js';   // #1023: "Onde dropa" abre o Atlas no monstro (actions.findMob)
 import html from './AlbumWindow.html?raw';
 import css from './AlbumWindow.css?raw';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
@@ -198,10 +200,67 @@ function art(id, cls = 'al-art', lazy = false) {
 	if (lazy) artObserver.observe(box); else box.__load();
 	return box;
 }
-/** Passar o mouse: o tooltip de item da carta. Clique direito: o detalhe nativo (com o botão View). */
+// ---------------------------------------------------------------- #1023: do menu da carta para o monstro dela
+// O monstro vem do `get <carta>` (o mesmo do detalhe), guardado por carta; o detalhe aberto já tem a resposta.
+const mobsDe = new Map();
+function monstrosDa(id) {
+	if (picked === id && info?.mobs) return Promise.resolve(info.mobs);
+	if (!mobsDe.has(id)) mobsDe.set(id, request(`get ${id}`).then(r => r?.mobs || []).catch(error => { mobsDe.delete(id); throw error; }));
+	return mobsDe.get(id);
+}
+/** Um monstro: vai direto. Vários: um menu no mesmo lugar para escolher (maior chance primeiro). */
+async function peloMonstro(id, x, y, titulo, comMapa, fazer) {
+	let mobs;
+	try { mobs = await monstrosDa(id); } catch (error) { setMessage(error.message, 'error'); return; }
+	if (comMapa) mobs = mobs.filter(m => m[4].length);
+	if (!mobs.length) { setMessage(comMapa ? 'Nenhum monstro de mapa derruba esta carta.' : 'Nenhum monstro derruba esta carta.', 'warn'); return; }
+	if (mobs.length === 1) { fazer(mobs[0][0]); return; }
+	PopupMenu.open(x, y, [{ title: titulo }, ...[...mobs].sort((a, b) => b[3] - a[3]).map(m => ({
+		label: mobName(m[0]), icon: m[2] ? '★' : '', note: `${(m[3] / 100).toLocaleString('pt-BR')}%`, hint: `Nível ${m[1]}`, action: () => fazer(m[0]),
+	}))]);
+}
+/** "Ver no Bestiário" e "Onde dropa": esmaecidas, com o motivo, quando nenhum monstro derruba a carta (caixa, missão, barraca). */
+function porMonstro(id, x, y) {
+	const src = cat?.get(id)?.src ?? NATURAL;
+	const monstro = !!(src & 1 || src & 2), mapa = !!(src & 1);
+	const best = UIManager.getComponent('BestiarioWindow'), atlas = WorldData.actions;
+	return [
+		{
+			label: 'Ver no Bestiário', icon: '📖', disabled: !monstro || !best?.showMob,
+			hint: !monstro ? 'Nenhum monstro derruba esta carta' : 'Abre o monstro que derruba esta carta',
+			action: () => peloMonstro(id, x, y, 'Ver no Bestiário', false, mob => best.showMob(mob)),
+		},
+		{
+			label: 'Onde dropa', icon: '🗺', disabled: !mapa || !atlas?.findMob,
+			hint: !mapa ? 'Nenhum monstro de mapa derruba esta carta' : 'Abre o Atlas nos mapas do monstro que derruba esta carta',
+			action: () => peloMonstro(id, x, y, 'Onde dropa', true, mob => atlas.findMob(mob)),
+		},
+	];
+}
+
+/**
+ * Passar o mouse: o tooltip de item da carta. Clique direito (#1023): menu com Ver detalhe (o detalhe nativo, com o botão View)
+ * e as entradas do registro único do ItemMenu (Mercado ▸; Editor de itens para o GM), Ver no Bestiário e Onde dropa (Atlas).
+ * Shift+botão direito: o detalhe direto.
+ */
 function hover(node, id) {
 	ItemTooltip.attach(node, asCard(id), { note: () => (bag(id) ? `Na mochila: ${fmt(bag(id))}` : '') });
-	node.addEventListener('contextmenu', event => { event.preventDefault(); ItemSlot.showInfo(asCard(id)); });
+	node.addEventListener('contextmenu', event => {
+		event.preventDefault();
+		const card = asCard(id);
+		if (event.shiftKey) { ItemSlot.showInfo(card); return; }
+		const reg = globalThis.__itemMenu?.extras;
+		const entries = [
+			{ title: cat?.get(id)?.name || `Carta #${id}` },
+			{ label: 'Ver detalhe', icon: '🔍', hint: 'Atalho: Shift+botão direito', action: () => ItemSlot.showInfo(card) },
+			...(reg ? reg(card, 'album', 'meio') : []),
+			'-',
+			...porMonstro(id, event.clientX, event.clientY),
+			...(reg ? reg(card, 'album', 'fim') : []),
+		];
+		ItemTooltip.hide();
+		if (!PopupMenu.open(event.clientX, event.clientY, entries)) ItemSlot.showInfo(card);
+	});
 	return node;
 }
 const state = id => (isDone(id) ? 'full' : have(id) ? 'part' : 'none');

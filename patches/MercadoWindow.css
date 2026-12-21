@@ -334,7 +334,7 @@
 #MercadoWindow .mk { flex: none; display: flex; flex-direction: column; min-height: 0; }
 #MercadoWindow .mk .mw-sectitle { gap: 6px; }
 #MercadoWindow .mk .mw-sectitle .mw-sub { padding: 4px 10px; }
-#MercadoWindow .mk .mw-sectitle em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 4px; }
+#MercadoWindow .mk .mw-sectitle em { font-style: normal; font-weight: normal; color: var(--ui-tx-3); margin-left: 4px; display: inline-block; min-width: 3ch; text-align: left; font-variant-numeric: tabular-nums; }   /* #1017: a contagem muda com o item e não mexe nos botões */
 #MercadoWindow .mk-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; }
 #MercadoWindow .mk-boxes, #MercadoWindow .mk-30 { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; }
 #MercadoWindow .mk-boxes .mw-box, #MercadoWindow .mk-30 .mw-box { margin-top: 0; }
