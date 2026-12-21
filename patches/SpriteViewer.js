@@ -31,6 +31,9 @@ const HTML = `<div class="sv-box"><h3><span class="sv-title"></span><span><butto
 export function createViewer(parent, fail, { pan = false } = {}) {
 	const box = el('div', 'sv'), $ = sel => box.querySelector(sel);
 	let view = null;   // { source, sheetLock, action, direction, spin, play, zoom, panX, panY, time, at, turned, sheet }
+	// "Girar sozinho" lembrado entre aberturas (#1001); só o clique no botão grava (girar à mão para só nesta abertura)
+	const SPIN_KEY = 'SpriteViewer.girar';
+	const spinSaved = () => { try { return localStorage.getItem(SPIN_KEY) === '1'; } catch { return false; } };
 	box.hidden = true;
 	box.innerHTML = HTML;
 	parent.append(box);
@@ -69,7 +72,11 @@ export function createViewer(parent, fail, { pan = false } = {}) {
 	const dir = $('.sv-dir');
 	dir.addEventListener('change', () => { if (view) { view.direction = +dir.value; view.spin = false; $('.sv-spin').classList.remove('on'); } });
 	dir.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
-	$('.sv-spin').addEventListener('click', event => { view.spin = !view.spin; event.target.classList.toggle('on', view.spin); });
+	$('.sv-spin').addEventListener('click', event => {
+		view.spin = !view.spin;
+		event.target.classList.toggle('on', view.spin);
+		try { if (view.spin) localStorage.setItem(SPIN_KEY, '1'); else localStorage.removeItem(SPIN_KEY); } catch { /* cheio */ }
+	});
 	$('.sv-play').addEventListener('click', event => { view.play = !view.play; event.target.textContent = view.play ? 'Pausar' : 'Continuar'; });
 	/** Ponto da tela -> pixel do canvas (o canvas é ajustado com object-fit: contain). */
 	const toCanvas = (x, y) => {
@@ -154,7 +161,7 @@ export function createViewer(parent, fail, { pan = false } = {}) {
 		 *  `keep` (#919): troca só a fonte (outra classe, outro sexo) mantendo ação, direção, pausa, quadro, zoom, posição e a folha aberta. */
 		async open(title, loading, { extra = [], sheetLock = '', missing = 'Sem imagem em sprite.', action = 0, keep = false } = {}) {
 			const prev = keep && view ? view : null;
-			const mine = view = { source: undefined, sheetLock, missing, action, direction: 0, spin: false, play: true, zoom: 1, panX: 0, panY: 0, time: 0, at: Date.now(), turned: 0, sheet: false };
+			const mine = view = { source: undefined, sheetLock, missing, action, direction: 0, spin: spinSaved(), play: true, zoom: 1, panX: 0, panY: 0, time: 0, at: Date.now(), turned: 0, sheet: false };
 			if (prev) for (const k of ['action', 'direction', 'spin', 'play', 'zoom', 'panX', 'panY', 'time', 'sheet']) mine[k] = prev[k];
 			$('.sv-title').textContent = title;
 			$('.sv-extra').replaceChildren(...extra);

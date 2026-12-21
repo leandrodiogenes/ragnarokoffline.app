@@ -117,6 +117,10 @@ function itemClass(upper, cls) {
 /** A classe (mapid do rAthena) pode equipar o conjunto do item? */
 function classOk(set, cls) { return !!set && jobCanUse(set, cls) && itemClass(set[3], cls); }
 
+/** Código de classe (mapid) pelo nome do item_db ("KNIGHT", "ACOLYTE", "RUNE_KNIGHT"...) ou undefined (#999). */
+export function mapidOf(name) {
+	return M[String(name || '').toUpperCase()];
+}
 /** Personagem logado: { mapid, level, sex } ou null. */
 export function player() {
 	const e = Session.Entity;
@@ -374,7 +378,7 @@ export function baseView(item) {
 }
 
 const ItemMeta = {
-	get, known, ids, hatEffect, view, setLiveView, baseView, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, hatEffect, view, setLiveView, baseView, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

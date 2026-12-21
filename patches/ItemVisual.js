@@ -416,5 +416,5 @@ export function forget(id) {
 	else stateCache.delete(Number(id));
 }
 
-const ItemVisual = { css, lookOf, has, attach, jobGroups, allJobs, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, forget };
+const ItemVisual = { css, lookOf, has, attach, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, forget };
 export default ItemVisual;

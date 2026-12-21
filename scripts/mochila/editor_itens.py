@@ -15,7 +15,7 @@ import shutil
 
 from selo import add_after
 
-FILES = ('ItemEditLive.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js')
+FILES = ('ItemEditLive.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js')
 
 
 def apply(root: Path, rb: Path):

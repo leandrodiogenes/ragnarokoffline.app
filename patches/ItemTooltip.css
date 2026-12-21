@@ -142,6 +142,13 @@
 .tip .desc .tag.ok { background: var(--ui-ac); color: var(--ui-on-ac); }
 .tip .desc .tag.no { background: var(--ui-menu-bg); color: var(--ui-tx); }
 .tip .desc .calc { color: var(--ui-gold); font-size: calc(var(--ui-fs) - 2px); }
+/* condição dentro de um bloco (conjunto, #995-#999): ✓ ou o que falta, no fim da própria linha */
+.tip .desc .cnd { font-size: calc(var(--ui-fs) - 2.5px); font-weight: 600; margin-left: 4px; }
+.tip .desc .cnd.ok { color: var(--ui-ok); }
+.tip .desc .cnd.no { color: var(--ui-tx-3); }
+/* bloco que continua o bônus de conjunto de cima (sem separador, #1002) */
+.tip .desc .setcont { border-left: 2px solid var(--ui-line-2); padding-left: 6px; margin: 2px 0 0 2px; }
+.tip .desc .setcont .contlbl { display: block; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 3px); }
 .tip .desc .pieces { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 1px; }
 .tip .desc .pc { font-size: calc(var(--ui-fs) - 2.5px); border-radius: 3px; padding: 0 5px; }
 .tip .desc .pc.y { background: var(--ui-menu-bg); color: var(--ui-ok); }

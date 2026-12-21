@@ -315,6 +315,7 @@
 .ui-tabs > button:is(.on, .active, .selected)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ui-ac); }
 .ui-tabs > button .c { font-size: calc(var(--ui-fs) - 2px); font-weight: 400; color: var(--ui-tx-3); background: var(--ui-tile); border-radius: 9px; padding: 0 6px; }
 .ui-tabs.vert { flex-direction: column; border-bottom: 0; border-right: 1px solid var(--ui-line); padding: 4px 6px 4px 0; gap: 2px; }
+.ui-tabs.vert > * { flex: none; } /* lista longa rola: as abas não encolhem umas sobre as outras (#1005) */
 .ui-tabs.vert > button { border-radius: var(--ui-r-md); height: var(--ui-h); justify-content: flex-start; margin: 0; border: 0; background: none; }
 .ui-tabs.vert > button:is(.on, .active, .selected) { background: var(--ui-ac-soft); color: var(--ui-ac); box-shadow: none; }
 .ui-tabs.vert > button:is(.on, .active, .selected)::after { display: none; }
@@ -487,3 +488,35 @@
 .ts-thumb { position: absolute; left: 50%; width: 6px; transform: translateX(-50%); border-radius: 3px; background: var(--ui-line-2); transition: width .12s, background-color .12s; }
 .ts-bar:hover .ts-thumb { width: 8px; background: var(--ui-tx-3); }
 .ts-bar.drag .ts-thumb { width: 8px; background: var(--ui-ac); }
+
+/* TextFind: buscar e trocar num textarea (Ctrl+F, #1013; theme/TextFind.js). Barra por cima do campo, no canto, e camada espelho
+   com os achados (o campo não pinta a seleção sem foco). Nada aqui empurra o layout. */
+.ui-tfind-wrap { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+.ui-tfind-wrap > textarea { flex: 1; min-height: 0; }
+.ui-tfind { position: absolute; top: 6px; right: 18px; z-index: 100; width: min(340px, calc(100% - 30px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--ui-panel); border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md); box-shadow: var(--ui-shadow); }
+.ui-tfind[hidden] { display: none; }
+.ui-tfind .fr { display: flex; gap: 4px; align-items: center; }
+.ui-tfind .ui-input { flex: 1; min-width: 40px; width: auto; }
+.ui-tfind .ui-btn { flex: none; }
+.ui-tfind .fn { min-width: 52px; text-align: center; color: var(--ui-tx-3); font-variant-numeric: tabular-nums; font-size: calc(var(--ui-fs) - 1px); }
+.ui-tfind .fn.none { color: var(--ui-warn); }
+.ui-tfind-hl { position: absolute; margin: 0; border: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; color: transparent; z-index: 1; }
+.ui-tfind-hl[hidden] { display: none; }
+.ui-tfind-hl mark { color: transparent; background: color-mix(in srgb, var(--ui-warn) 30%, transparent); border-radius: 2px; }
+.ui-tfind-hl mark.cur { background: color-mix(in srgb, var(--ui-ac) 55%, transparent); box-shadow: 0 0 0 1px var(--ui-ac); }
+
+/* DocTabs: faixa de abas de documentos abertos (#1012; theme/DocTabs.js). Altura fixa; rola de lado sem barra (roda, arrastar, dedo). */
+.ui-doctabs { flex: none; height: 34px; display: flex; align-items: flex-end; gap: 2px; padding: 0 var(--ui-pad); overflow: hidden; border-bottom: 1px solid var(--ui-line); background: var(--ui-well); touch-action: none; user-select: none; }
+.ui-doctabs.pan { cursor: grabbing; }
+.ui-doctabs > .empty { align-self: center; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 1px); }
+.ui-doctabs > .empty[hidden] { display: none; }
+.ui-doctab { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; max-width: 240px; padding: 0 4px 0 8px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--ui-r-sm) var(--ui-r-sm) 0 0; color: var(--ui-tx-2); cursor: pointer; }
+.ui-doctab:hover { background: var(--ui-tile-h); }
+.ui-doctab.on { background: var(--ui-panel); border-color: var(--ui-line); color: var(--ui-tx); box-shadow: inset 0 2px 0 var(--ui-ac); }
+.ui-doctab.temp .nm { font-style: italic; }
+.ui-doctab > .ic, .ui-doctab > img { width: 20px; height: 20px; flex: none; image-rendering: pixelated; }
+.ui-doctab .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-doctab .sub { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); font-variant-numeric: tabular-nums; }
+.ui-doctab .mk { width: 1ch; flex: none; color: var(--ui-ac); font-weight: 700; }
+.ui-doctab .x { width: 18px; height: 18px; flex: none; border: 0; background: none; color: var(--ui-tx-3); border-radius: 3px; padding: 0; line-height: 18px; font-size: calc(var(--ui-fs) + 1px); cursor: pointer; }
+.ui-doctab .x:hover { background: var(--ui-tile-h); color: var(--ui-bad); }

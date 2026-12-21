@@ -32,6 +32,13 @@ import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import ItemEditLive from './ItemEditLive.js';
 import ItemImage from './ItemImage.js';
 import ItemPack from './ItemPack.js';
+import DescModels from './DescModels.js';
+import SkillInfo from 'DB/Skills/SkillInfo.js';
+import SkillTreeView from 'DB/Skills/SkillTreeView.js';
+import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
+import TOKENS from 'UI/Components/UiTheme/UiTokens.css?raw';
+import TextFind from 'UI/Components/UiTheme/TextFind.js';
+import DocTabs from 'UI/Components/UiTheme/DocTabs.js';
 
 const prefs = Preferences.get('ItemEditorWindow', { w: 0, h: 0, left: 300, vcol: 330, tcol: 380, tab: 'visual', chip: 'all', tipTheme: 'game', view: 'cards', limit: 300, cat: '', sort: 'id', galLimit: 300, picCat: '' }, 1.0);
 const SIZE = { minW: 900, minH: 560, defW: 1180, defH: 720, minLeft: 220, minRight: 520 };
@@ -58,6 +65,7 @@ const CSS = `
 .chips{display:flex;flex-wrap:wrap;gap:4px}
 .chips .n{color:var(--ui-tx-3);margin-left:3px;font-variant-numeric:tabular-nums}
 .list{flex:1;min-height:0;overflow:auto}
+.list .ie-sent{padding:8px;text-align:center;flex:none}
 .list .ui-li{gap:8px;padding:4px 8px;flex:none;content-visibility:auto;contain-intrinsic-size:auto 33px}
 .list .ph{display:inline-block;width:24px;height:24px;flex:none}
 .list .ui-li .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -81,6 +89,9 @@ const CSS = `
 .vsplit:hover,.vsplit.drag{background:var(--ui-ac-soft)}
 .vsplit:hover::after,.vsplit.drag::after,.isplit:hover::after,.isplit.drag::after{background:var(--ui-ac)}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
+/* abas dos itens abertos (#1012): DocTabs do kit (.ui-doctabs) */
+/* Ctrl+F na descrição (#1013): TextFind do kit; aqui só a altura mínima do campo */
+.dwrap{min-height:200px}
 .head{display:flex;align-items:center;gap:10px;padding:var(--ui-pad);border-bottom:1px solid var(--ui-line);min-height:58px}
 .head .who{flex:1;min-width:0}
 .head h3{margin:0;font-size:calc(var(--ui-fs) + 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -116,10 +127,67 @@ const CSS = `
 .ie-stage .sv{background:none}
 .tool{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .tool .grow{flex:1}
+.tool .vsep{width:1px;height:18px;background:var(--ui-line-2);margin:0 2px}
+.tool .ie-fam.on{background:var(--ui-ac-soft);border-color:var(--ui-ac-line);color:var(--ui-ac)}
+/* diálogo do modelo da descrição (#1003) */
+.md-f{display:flex;flex-direction:column;gap:6px}
+.md-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.md-row>label{min-width:110px;color:var(--ui-tx-2)}
+.md-row input[type=number]{width:80px}
+.md-row input.md-txt{flex:1;min-width:180px}
+.ui-seg.md-stats{display:grid;grid-template-columns:repeat(6,auto)}
+.md-chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:26px}
+.md-chips .ph{color:var(--ui-tx-3)}
+.md-chips .ui-chip .x{cursor:pointer;margin-left:4px;color:var(--ui-tx-3)}
+/* escolhedor de peças da descrição (#1004) */
+.pp-wrap{flex:1;min-height:0;display:grid;grid-template-columns:170px 1fr;gap:8px}
+.pp-wrap .ui-tabs.vert{overflow:auto}
+.pp-side{min-height:0;display:flex;flex-direction:column;gap:6px}
+.pp-side .pp-sq{flex:none;width:100%;box-sizing:border-box}
+.pp-side .ui-tabs.vert{flex:1;min-height:0}
+.pp-tabs [hidden]{display:none}
+.pp-list{overflow:auto;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well)}
+.pp-row{display:flex;align-items:center;gap:8px;padding:3px 8px;cursor:pointer;min-height:30px}
+.pp-row:hover{background:var(--ui-tile-h)}
+.pp-row.on{background:var(--ui-sel);box-shadow:inset 3px 0 0 var(--ui-ac)}
+.pp-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp-row .tg{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap}
+.pp-row .wr{color:var(--ui-warn);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap}
+.pp-row .id{color:var(--ui-tx-3);font-variant-numeric:tabular-nums;font-size:calc(var(--ui-fs) - 2px);min-width:56px;text-align:right}
+.pp-row .ph{width:24px;height:24px;flex:none}
+.pp-row img.sk{width:24px;height:24px;flex:none;image-rendering:pixelated}
+.pp-row.pp-h{cursor:default;min-height:24px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);font-weight:600;background:none;box-shadow:none;border-top:1px solid var(--ui-line)}
+.pp-row.pp-h:first-child{border-top:0}
+.pp-tabs .grp{padding:8px 8px 2px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);font-weight:600}
+.pp-sel{display:flex;gap:8px;align-items:center;min-height:30px}
+.pp-sel>label{color:var(--ui-tx-2);flex:none}
+.md-snip{margin:0;padding:6px 8px;border-radius:var(--ui-r-sm);background:var(--ui-well);font:calc(var(--ui-fs) - 2px)/1.5 var(--ui-mono);white-space:pre-wrap;word-break:break-word;min-height:58px;max-height:120px;overflow:auto}
+.md-rend{padding:6px 8px;border-radius:var(--ui-r-sm);background:var(--ui-menu-bg);color:var(--ui-info);border:1px solid var(--ui-line-2);line-height:1.45;min-height:44px;max-height:140px;overflow:auto;white-space:pre-wrap}
 .ie-vopen{min-width:170px;justify-content:center}
 textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);font-size:calc(var(--ui-fs) - 1px);line-height:1.4;white-space:pre-wrap}
 /* coluna da prévia: a largura do tooltip (1 ou 2 partes, #994); o texto fica com pelo menos 320 px */
 .tcol{width:min(calc(100% - 320px), var(--ie-tfit, 380px));margin-left:var(--ui-gap)}
+/* abas da coluna da direita (#1007, #1008): as três do mesmo tamanho, trocar não mexe em nada */
+.ie-rtabs .c{display:inline-block;min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+.ie-rtabs .c.bad{color:var(--ui-warn)}
+.ie-rp{flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--ui-gap)}
+.ie-rp[hidden]{display:none}
+.ex-wrap{flex:1;min-height:0;display:grid;grid-template-columns:104px 1fr;gap:8px}
+.ex-wrap .ui-tabs.vert{overflow:auto}
+.ex-list,.ie-lint{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.mdl{border:1px solid var(--ui-line);border-radius:var(--ui-r-md);padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--ui-tile)}
+.mdl .mh{display:flex;align-items:baseline;gap:8px}.mdl .mh b{flex:1}
+.mdl .mh small,.mdl .why{color:var(--ui-tx-3)}
+.exi{border-radius:var(--ui-r-sm);background:var(--ui-menu-bg);color:var(--ui-info);border:1px solid var(--ui-line-2);padding:6px 8px;line-height:1.4;white-space:pre-wrap;word-break:break-word}
+.exi .eh{display:flex;gap:6px;align-items:center;margin-bottom:3px;color:var(--ui-tx-3);white-space:normal}
+.exi .eh b{color:var(--ui-gold);font-weight:600}.exi .eh .xid{white-space:nowrap;font-variant-numeric:tabular-nums}
+.exi .eh .grow,.mdl .acts .grow{flex:1}
+.mdl .acts{display:flex;gap:6px}
+.lint .li{border-radius:var(--ui-r-sm);border:1px solid var(--ui-line);border-left:3px solid var(--ui-warn);padding:6px 8px;background:var(--ui-tile);display:grid;grid-template-columns:1fr auto;gap:2px 8px}
+.lint .li.info{border-left-color:var(--ui-info)}
+.lint .li code{grid-column:1/3;font:calc(var(--ui-fs) - 2px) var(--ui-mono);color:var(--ui-tx-3);white-space:pre-wrap;word-break:break-all}
+.lint .li .b{grid-row:1;grid-column:2;display:flex;gap:4px;align-items:flex-start}
+.lint .okmsg{color:var(--ui-ok);padding:20px 0;text-align:center}
 .tiphead{display:flex;align-items:center;gap:6px}
 .tiphead .ui-sec{padding:0}
 .tiphead .grow{flex:1}
@@ -176,7 +244,10 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 .imp .bar{height:8px}
 `;
 
-const win = new GUIComponent('ItemEditorWindow', CSS + ItemVisual.css);
+// blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
+// e o seletor do <head> não entra no shadow root
+const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
+const win = new GUIComponent('ItemEditorWindow', CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
 	<button class="ui-titlebtn ie-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x ie-close" title="Fechar (Esc)">×</button></div>
@@ -187,13 +258,14 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 			<div class="chips ie-chips">
 				<button class="ui-chip" data-c="all">Todos</button><button class="ui-chip" data-c="ed">Corrigidos <span class="n" data-n="ed">0</span></button>
 				<button class="ui-chip" data-c="noicon" title="Sem recurso de ícone no client">Sem ícone <span class="n" data-n="noicon">0</span></button>
-				<button class="ui-chip" data-c="nodesc">Sem descrição <span class="n" data-n="nodesc">0</span></button></div>
+				<button class="ui-chip" data-c="nodesc">Sem descrição <span class="n" data-n="nodesc">0</span></button>
+				<button class="ui-chip" data-c="lint" title="Descrição com aviso da conferência de padrão (#1007)">Fora do padrão <span class="n" data-n="lint">…</span></button></div>
 			<div class="vrow"><span class="hint ie-total">&nbsp;</span><span class="grow"></span>
 				<span class="ui-select" title="Tipo do item (as abas da Mochila e da Kafra)"><select class="ie-cat"><option value="">Todos os tipos</option>
 					${CATEGORIES.map(c => `<option value="${c.id}">${c.label}</option>`).join('')}</select></span>
 				<span class="ui-select" title="Ordem da lista"><select class="ie-sort"><option value="id">Por ID</option><option value="name">Por nome</option>
 					<option value="recent">Corrigidos por último</option></select></span>
-				<span class="ui-select" title="Quantos itens mostrar de cada vez (Tudo: a lista inteira; o fim da lista tem Mostrar mais)"><select class="ie-limit">
+				<span class="ui-select" title="Quantos itens mostrar de cada vez (Tudo: a lista inteira, que vai chegando ao rolar)"><select class="ie-limit">
 					<option value="100">100</option><option value="300">300</option><option value="1000">1.000</option><option value="0">Tudo</option></select></span>
 				<span class="ui-seg ie-lview"><button data-v="cards" title="Cartões com tipo, posição, View e o começo da descrição">Cartões</button><button data-v="list" title="Uma linha por item">Lista</button></span></div>
 		</div>
@@ -202,6 +274,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 	</div>
 	<div class="vsplit ie-split" title="Arraste para mudar a largura (clique duplo volta)"></div>
 	<div class="main">
+		<div class="ie-open" title="Itens abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa; arraste ou role a roda para ver as outras"></div>
 		<div class="head"><span class="ie-hicon"></span><div class="who"><h3 class="ie-hname">Escolha um item na lista</h3><div class="sub ie-hsub">&nbsp;</div></div>
 			<button class="ui-btn ie-pack" disabled title="Sprite, act, paleta, ícone, arte e folhas num .zip">Baixar pacote…</button></div>
 		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
@@ -241,18 +314,16 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 					<label class="ui-field"><span>Nome</span><input class="ui-input ie-name" maxlength="200"></label>
 					<div class="hint ie-srvname">&nbsp;</div>
 					<div class="tool ie-tools">
-						<button class="ui-btn sm" data-ins="separator" title="Linha separadora, como no tooltip">Separador</button>
-						<button class="ui-btn sm" data-ins="refine" title="Condição de refino (Refine Level +7)">Refino</button>
-						<button class="ui-btn sm" data-ins="every" title="Bônus a cada N refinos">A cada N refinos</button>
-						<button class="ui-btn sm" data-ins="level" title="Bônus a cada N níveis de base">A cada N níveis</button>
-						<button class="ui-btn sm" data-ins="set" title="Bônus de conjunto (When equipped with ...)">Conjunto</button>
-						<button class="ui-btn sm" data-ins="grade" title="Bloco de bônus por grau">Graus</button>
-						<button class="ui-btn sm" data-ins="stats" title="Bloco de atributos (Type, Defense, Required Level)">Atributos</button>
 						<button class="ui-btn sm ie-color" title="Pinta o texto selecionado">Cor ▾</button><button class="ui-btn sm ie-nocolor" title="Tira as cores do trecho selecionado">Sem cor</button>
+						<span class="vsep"></span>
+						${DescModels.FAMILIES.map(f => `<button class="ui-btn sm ie-fam" data-fam="${f}" title="Modelos de ${f.toLowerCase()} que o tooltip reconhece (o texto selecionado vira o corpo)">${f} ▾</button>`).join('')}
 						<span class="grow"></span><span class="hint ie-dcount">0 linhas</span></div>
-					<textarea class="ui-textarea desc ie-desc" spellcheck="false"></textarea>
+					<div class="ui-tfind-wrap dwrap"><textarea class="ui-textarea desc ie-desc" spellcheck="false"></textarea></div>
 				</div>
 				<div class="col fixed tcol">
+					<div class="ui-tabs ie-rtabs"><button class="on" data-r="prev">Prévia</button><button data-r="ex">Exemplos</button>
+						<button data-r="chk" title="Conferir o padrão da descrição">Conferir <span class="c ie-nchk">0</span></button></div>
+					<div class="ie-rp" data-r="prev">
 					<div class="tiphead"><span class="ui-sec">Prévia do tooltip</span><span class="grow"></span>
 						<span class="ui-select" title="Tema da prévia. Como no jogo = o que está em Esc → Aparência → Tooltips e avisos"><select class="ie-tiptheme">
 							<option value="game">Como no jogo</option><option value="dark">Escuro</option><option value="light">Claro</option></select></span></div>
@@ -260,6 +331,9 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 						<label>Grau <span class="ui-select"><select class="ie-pgrade"><option value="0">Nenhum</option><option value="1">D</option><option value="2">C</option><option value="3">B</option><option value="4">A</option></select></span></label>
 						<label class="ui-switch" title="Toda peça do conjunto conta como vestida"><input type="checkbox" class="ie-pset"><i></i>Conjunto equipado</label></div>
 					<div class="tipwrap"><div class="ie-tip"></div></div>
+					</div>
+					<div class="ie-rp" data-r="ex" hidden><div class="ex-wrap"><div class="ui-tabs vert ex-fams"></div><div class="ex-list"></div></div></div>
+					<div class="ie-rp" data-r="chk" hidden><div class="lint ie-lint"></div></div>
 				</div>
 			</div>
 			<div class="pane" data-p="hist" hidden>
@@ -286,6 +360,20 @@ const $$ = sel => [...(win.getRoot()?.querySelectorAll(sel) || [])];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nameOf = id => DB.getItemInfo(id)?.identifiedDisplayName || `#${id}`;
 const toast = (text, kind = 'ok') => UiTheme.winToast(win, text, kind);
+/** Mostra `el` rolando só `box` (vertical ou horizontal). Nunca scrollIntoView: ele rola também a página do jogo (tela sobe, faixa
+ *  preta embaixo e o clique fica desalinhado até recarregar; já aconteceu no MercadoAdmin e no escolhedor de skill, #1005). */
+function scrollInside(box, el, { x = false, center = false } = {}) {
+	if (!box || !el) return;
+	const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+	if (x) {
+		if (r.left < b.left) box.scrollLeft += r.left - b.left - 8;
+		else if (r.right > b.right) box.scrollLeft += r.right - b.right + 8;
+		return;
+	}
+	if (center) box.scrollTop += (r.top + r.height / 2) - (b.top + b.height / 2);
+	else if (r.top < b.top) box.scrollTop += r.top - b.top;
+	else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+}
 
 // ---------------------------------------------------------------- estado
 let ids = null;          // todos os ids do servidor (+ os que o client conhece)
@@ -360,6 +448,7 @@ function matches(id, q, chip) {
 	const it = DB.getItemInfo(id);
 	if (chip === 'noicon' && it.identifiedResourceName) return false;
 	if (chip === 'nodesc' && String(it.identifiedDescriptionName || '').trim()) return false;
+	if (chip === 'lint' && !lintIds?.has(id)) return false;
 	if (!q) return true;
 	if (/^\d+$/.test(q)) return String(id).startsWith(q);
 	return String(it.identifiedDisplayName || '').toLowerCase().includes(q);
@@ -369,24 +458,37 @@ function paintList() {
 	if (!root) return;
 	const q = ($('.ie-q').value || '').trim().toLowerCase();
 	const chip = prefs.chip;
+	if (chip === 'lint' && !lintIds) scanLint();
 	const pool = poolSorted(chip === 'ed' ? ItemEditLive.editedIds() : allIds(), chip);
 	counts.ed = ItemEditLive.editedIds().length;
+	if (lintIds) counts.lint = lintIds.size;
 	for (const [k, v] of Object.entries(counts)) {
 		const el = root.getRootNode().querySelector(`.ie-chips [data-n="${k}"]`);
 		if (el) el.textContent = v.toLocaleString('pt-BR');
 	}
 	$$('.ie-chips .ui-chip').forEach(b => b.classList.toggle('on', b.dataset.c === chip));
+	// "Tudo" (#1012): não monta os ~31 mil de uma vez (travava o PC). Mostra 300 e acrescenta 500 quando o fim da lista aparece,
+	// sem redesenhar o que já está lá; a mesma ordem e o mesmo filtro (listAll).
+	const auto = !Number.isFinite(pageSize());
+	const cap = shown || (auto ? AUTO_STEP : pageSize());
 	const hits = [];
-	let total = 0;
+	listAll = [];
 	for (const id of pool) {
 		if (!matches(id, q, chip)) continue;
-		total++;
-		if (hits.length < (shown || pageSize())) hits.push(id);
+		listAll.push(id);
+		if (hits.length < cap) hits.push(id);
 	}
+	const total = listAll.length;
 	const frag = document.createDocumentFragment();
 	lazy.disconnect();   // um observador só para os ícones: desliga o que observava a lista anterior
+	autoMore.disconnect();
 	for (const id of hits) frag.append(rowOf(id));
-	if (total > hits.length) {
+	if (total > hits.length && auto) {
+		const sent = document.createElement('div');
+		sent.className = 'hint ie-sent';
+		sent.textContent = `Mais ${(total - hits.length).toLocaleString('pt-BR')} ao rolar…`;
+		frag.append(sent);
+	} else if (total > hits.length) {
 		const more = document.createElement('button');
 		more.className = 'ui-btn sm ghost more ie-more';
 		more.textContent = `Mostrar mais (${(total - hits.length).toLocaleString('pt-BR')} restantes)`;
@@ -398,6 +500,9 @@ function paintList() {
 		frag.append(none);
 	}
 	root.replaceChildren(frag);
+	listShown = hits.length;
+	const sent = root.querySelector('.ie-sent');
+	if (sent) autoMore.observe(sent);
 	for (const id of hits) {   // ícone só quando a linha aparece (lista com "Tudo": ~32 mil itens)
 		const ph = rowCache.get(`${prefs.view === 'list' ? 'l' : 'c'}:${id}`)?.querySelector(':scope > .ph');
 		if (ph) lazy.observe(ph);
@@ -409,6 +514,28 @@ function paintList() {
 	$$('.ie-lview button').forEach(b => b.classList.toggle('on', b.dataset.v === (prefs.view === 'list' ? 'list' : 'cards')));
 }
 // Linhas prontas por item e visão (DESEMPENHO.md: lista grande não se recria a cada tecla). Corrigir um item tira o dele.
+const AUTO_STEP = 300;
+let listAll = [], listShown = 0;
+/** Fim da lista com "Tudo" à vista: acrescenta o próximo lote antes do marcador (nada do que já está muda de lugar). */
+const autoMore = new IntersectionObserver(entries => {
+	if (!entries.some(e => e.isIntersecting)) return;
+	const sent = $('.ie-sent');
+	if (!sent) return;
+	const next = listAll.slice(listShown, listShown + 500);
+	const frag = document.createDocumentFragment();
+	for (const id of next) frag.append(rowOf(id));
+	sent.before(frag);
+	for (const id of next) {
+		const ph = rowCache.get(`${prefs.view === 'list' ? 'l' : 'c'}:${id}`)?.querySelector(':scope > .ph');
+		if (ph) lazy.observe(ph);
+	}
+	listShown += next.length;
+	shown = listShown;   // um redesenho (outro GM salvou, filtro igual) mantém o que já foi aberto
+	if (listShown >= listAll.length) { autoMore.disconnect(); sent.remove(); return; }
+	sent.textContent = `Mais ${(listAll.length - listShown).toLocaleString('pt-BR')} ao rolar…`;
+	autoMore.unobserve(sent);   // observa de novo: se o marcador continua à vista, vem o próximo lote
+	autoMore.observe(sent);
+}, { rootMargin: '400px' });
 const rowCache = new Map();
 function rowOf(id) {
 	const key = `${prefs.view === 'list' ? 'l' : 'c'}:${id}`;
@@ -492,29 +619,128 @@ function cardRow(id) {
 	return li;
 }
 
-// ---------------------------------------------------------------- ficha
-async function select(id, tab) {
+// ---------------------------------------------------------------- abas dos itens abertos (#1012)
+// Cada aba guarda o próprio rascunho e a navegação (Visual/Texto/Histórico, Prévia/Exemplos/Conferir, rolagem e seleção do texto).
+// A aba aberta pela lista é provisória (nome em itálico): a próxima escolha na lista entra no lugar dela, até ela ganhar uma mudança
+// ou um clique duplo. "Abrir no editor" dos Exemplos e o clique duplo na lista abrem uma aba fixa.
+let openTabs = [];
+let act = null;
+const tabDirty = t => (t === act ? dirty() : !!t.files || FIELDS.some(k => t.draft[k] !== t.saved[k]));
+function stash() {
+	if (!act) return;
+	Object.assign(act, { draft, saved, ficha, files, tab: prefs.tab, rtab });
+	const ta = $('.ie-desc');
+	if (ta && sel === act.id) act.dsc = { top: ta.scrollTop, a: ta.selectionStart, b: ta.selectionEnd };
+}
+function saveOpen() {
+	prefs.open = openTabs.map(t => t.id);
+	prefs.openAct = act?.id || 0;
+	prefs.save?.();
+}
+async function select(id, tab, how = 'temp') {
 	id = Number(id);
 	if (!id) return;
-	if (dirty() && id !== sel && !(await confirmDialog('Descartar o que não foi salvo?', `As mudanças em ${esc(nameOf(sel))} se perdem.`, 'Descartar'))) return;
-	sel = id;
-	files = null;
-	ficha = null;
-	saved = current(id);
-	draft = { ...saved };
-	if (tab) setTab(tab);
-	$$('.ie-list .ui-li').forEach(li => li.classList.toggle('sel', Number(li.dataset.id) === id));
+	let t = openTabs.find(x => x.id === id);
+	stash();
+	if (!t) {
+		const base = current(id);
+		t = { id, saved: base, draft: { ...base }, ficha: null, files: null, tab: tab || prefs.tab || 'visual',
+			// aba provisória (só olhando, ex.: item a item do "Fora do padrão" na aba Conferir): segue a Prévia/Exemplos/Conferir do último
+			rtab: how === 'temp' ? rtab : 'prev', temp: how === 'temp', dsc: null };
+		const reuse = how === 'temp' ? openTabs.findIndex(x => x.temp && !tabDirty(x)) : -1;
+		if (reuse >= 0) openTabs[reuse] = t;
+		else openTabs.splice(act ? openTabs.indexOf(act) + 1 : openTabs.length, 0, t);
+	} else if (how !== 'temp') t.temp = false;
+	if (tab) t.tab = tab;
+	await activate(t);
+}
+async function activate(t) {
+	if (act && act !== t) stash();
+	act = t;
+	sel = t.id;
+	({ draft, saved, ficha, files } = t);
 	ItemVisual.untry();   // o que estava provado era do item anterior
+	setTab(t.tab || 'visual');
+	setRtab(t.rtab || 'prev');
+	$$('.ie-list .ui-li').forEach(li => li.classList.toggle('sel', Number(li.dataset.id) === t.id));
 	paintFicha();
+	const ta = $('.ie-desc');
+	if (ta && t.dsc) { ta.setSelectionRange(t.dsc.a, t.dsc.b); ta.scrollTop = t.dsc.top; }
 	showVisual();
+	paintTabs();
+	saveOpen();
 	try {
-		ficha = JSON.parse(await ItemEditLive.call(`get ${id}`));
-		if (sel !== id) return;
+		const f = JSON.parse(await ItemEditLive.call(`get ${t.id}`));
+		t.ficha = f;
+		if (act !== t) return;
+		ficha = f;
 	} catch (error) {
-		if (sel === id) toast(error.message || String(error), 'bad');
+		if (act === t) toast(error.message || String(error), 'bad');
+		if (act !== t) return;
 	}
 	paintFicha();
 	if (prefs.tab === 'hist') loadHist();
+}
+async function closeTab(t) {
+	if (!t) return;
+	if (tabDirty(t) && !(await confirmDialog('Fechar sem salvar?', `As mudanças em ${esc((t === act ? draft : t.draft)?.n || nameOf(t.id))} se perdem.`, 'Fechar'))) return;
+	const i = openTabs.indexOf(t);
+	if (i < 0) return;
+	openTabs.splice(i, 1);
+	if (t !== act) { paintTabs(); saveOpen(); return; }
+	act = null;
+	const next = openTabs[i] || openTabs[i - 1];
+	if (next) { activate(next); return; }
+	sel = 0; draft = saved = ficha = files = null;
+	ItemVisual.untry();
+	$$('.ie-list .ui-li.sel').forEach(li => li.classList.remove('sel'));
+	paintFicha();
+	showVisual();
+	paintTabs();
+	saveOpen();
+}
+function cycleTab(dir) {
+	const k = act && docTabs?.next(act.id, dir);
+	if (k) select(Number(k), null, 'keep');
+}
+let docTabs = null;
+function paintTabs() {
+	docTabs?.set(openTabs.map(t => {
+		const d = t === act ? draft : t.draft;
+		return {
+			key: t.id, label: d?.n || nameOf(t.id), sub: `#${t.id}`, dirty: tabDirty(t), temp: t.temp,
+			// ícone pelo cache do ItemSlot: o mesmo .bmp é pedido ao mesmo tempo pela ficha e pela aba, e a resposta da 2ª se perdia
+			icon: ItemSlot.img({ ITID: t.id, IsIdentified: 1 }, 'ic'),
+			title: `${d?.n || nameOf(t.id)} #${t.id}${t.temp ? String.fromCharCode(10) + 'Aba provisória: a próxima escolha na lista entra no lugar dela (clique duplo fixa)' : ''}`,
+		};
+	}), act?.id);
+}
+/** Só a marca "*" e o nome da aba ativa (a cada tecla, sem redesenhar a faixa). */
+function paintTabMark() {
+	if (!act) return;
+	if (act.temp && dirty()) act.temp = false;
+	docTabs?.mark(act.id, { dirty: dirty(), label: draft?.n || nameOf(sel), temp: act.temp });
+}
+function bindTabs() {
+	const byKey = k => openTabs.find(x => x.id === Number(k));
+	docTabs = DocTabs.attach($('.ie-open'), {
+		empty: 'Nenhum item aberto: escolha um na lista.',
+		onSelect: k => select(Number(k), null, 'keep'),
+		onClose: k => closeTab(byKey(k)),
+		onPin: k => { const t = byKey(k); if (t?.temp) { t.temp = false; paintTabs(); } },
+	});
+}
+
+// ---------------------------------------------------------------- buscar na descrição (Ctrl+F, #1013): componente TextFind do kit
+let finder = null;
+function findOpen() {
+	if (!sel || !draft) return;
+	if (prefs.tab !== 'texto') setTab('texto');
+	finder?.open();
+}
+const findClose = () => !!finder?.close();
+function bindFind() {
+	finder = TextFind.attach($('.ie-desc'), { replace: true });
 }
 
 function paintFicha() {
@@ -533,7 +759,7 @@ function paintFicha() {
 	paintPics();
 	$('.ie-view').value = has ? draft.w : '';
 	$('.ie-cls').value = has ? draft.c : '';
-	$$('.ie-view, .ie-cls, .ie-gal, .ie-micon, .ie-mart, .ie-mboth, .ie-vopen, .ie-name, .ie-desc, .ie-sep, .ie-color, .ie-nocolor').forEach(c => (c.disabled = !has));
+	$$('.ie-view, .ie-cls, .ie-gal, .ie-micon, .ie-mart, .ie-mboth, .ie-vopen, .ie-name, .ie-desc, .ie-fam, .ie-color, .ie-nocolor').forEach(c => (c.disabled = !has));
 	const orig = has ? ItemEditLive.original(sel) : null;
 	$('.ie-vnote').textContent = !has ? ' ' : !look ? 'Este item não aparece no personagem.'
 		: look.part === 'weapon' || look.part === 'shield' ? 'Arma e escudo: o desenho vem do tipo do item (desenho próprio entra na fase 4).'
@@ -617,9 +843,12 @@ function paintTip() {
 		const el = $('.ie-tip');
 		if (!el || prefs.tab !== 'texto') return;
 		if (!sel || !draft) { ItemTooltip.previewInto(el, null); return; }
-		const copy = { ITID: sel, IsIdentified: 1, RefiningLevel: Math.max(0, Math.min(20, Number($('.ie-pref')?.value) || 0)), enchantgrade: Number($('.ie-pgrade')?.value) || 0 };
+		const copy = { ITID: sel, IsIdentified: 1, RefiningLevel: Math.max(0, Math.min(20, Number($('.ie-pref')?.value) || 0)), enchantgrade: Number($('.ie-pgrade')?.value) || 0,
+				slot: { card1: 0, card2: 0, card3: 0, card4: 0 } };   // vagas vazias: "When compounded/enchanted with" fica apagado, não neutro
 		withDraft(() => ItemTooltip.previewInto(el, copy, { theme: prefs.tipTheme, set: !!$('.ie-pset')?.checked, refresh: paintTip }));
 		fitTip(el);
+		paintLint();
+		if (rtab === 'ex') paintExamples();
 	}, 120);
 }
 
@@ -627,12 +856,14 @@ function paintTip() {
 function fitTip(el) {
 	const col = el.closest('.col');
 	const tip = el.shadowRoot?.querySelector('.tip');
-	if (!col || !tip) return;
+	// prévia escondida (aba Exemplos/Conferir): largura 0 encolhia a coluna até 26 px; fica a última medida
+	if (!col || !tip || !tip.offsetWidth) return;
 	col.style.setProperty('--ie-tfit', `${tip.offsetWidth + 26}px`);   // padding do quadro e a barra
 }
 
 function paintFoot() {
 	const d = dirty();
+	paintTabMark();
 	$('.ie-save').disabled = !d || busy;
 	$('.ie-discard').disabled = !d || busy;
 	$('.ie-undo').disabled = busy || !ficha?.h;
@@ -791,7 +1022,10 @@ async function loadHist() {
 // ---------------------------------------------------------------- diálogos
 function dialog(html, cls = '') {
 	const dlg = $('.ie-dlg');
-	const box = dlg.querySelector('.box');
+	// caixa nova a cada diálogo: a antiga levava junto os ouvintes de clique dos diálogos anteriores (ex.: o da cor pintava ao clicar em [data-k])
+	const prev = dlg.querySelector('.box');
+	const box = prev.cloneNode(false);
+	prev.replaceWith(box);
 	box.className = `box ${cls}`;
 	box.innerHTML = html;
 	UiTheme.searchAll?.(box);
@@ -1077,24 +1311,645 @@ function typeInto(ta, a, b, text) {
 		ta.dispatchEvent(new Event('input', { bubbles: true }));
 	}
 }
-const TEMPLATES = {
-	separator: '_______________________',
-	refine: '^0000FFRefine Level +7^000000:\nBonus...',
-	every: '^0000FFEvery 2 refine levels^000000:\nBonus +5.',
-	level: '^0000FFFor every 10 Base Levels^000000:\nBonus +1.',
-	set: 'When equipped with ^990099Nome do Item^000000:\nBonus do conjunto...',
-	grade: '^CC3D3D[Grade Bonus]^000000\n[Grade D]: Bonus...\n[Grade C]: Bonus...\n[Grade B]: Bonus...\n[Grade A]: Bonus...',
-	stats: '^0000CCType:^000000 Armor\n^0000CCDefense:^000000 0\n^0000CCRequired Level:^000000 1',
-};
-/** Bloco pronto no cursor, cada um na própria linha; o cursor vai para o fim dele. */
-function insertBlock(kind) {
+// ---------------------------------------------------------------- modelos da descrição (#1003, plano #1000)
+// A barra tem um menu por família (DescModels.FAMILIES); cada modelo escreve a forma que o tooltip reconhece. Modelo com campo abre um
+// diálogo com o trecho em código e já pintado. O texto selecionado ao abrir o menu vira o corpo do bloco. Tudo entra pelo typeInto (Ctrl+Z).
+let descSel = { a: 0, b: 0 };
+function famMenu(btn) {
 	const ta = $('.ie-desc');
-	if (!ta || ta.disabled || !TEMPLATES[kind]) return;
-	const a = ta.selectionStart, b = ta.selectionEnd;
-	let text = TEMPLATES[kind];
+	if (!ta || ta.disabled) return;
+	descSel = { a: ta.selectionStart, b: ta.selectionEnd };
+	const fam = btn.dataset.fam;
+	const ms = DescModels.MODELS.filter(m => m.fam === fam);
+	const r = btn.getBoundingClientRect();
+	btn.classList.add('on');
+	PopupMenu.open(r.left, r.bottom + 2, [
+		{ title: ms.some(m => m.body) && descSel.a !== descSel.b ? `${fam}: o texto selecionado vira o corpo` : fam },
+		...ms.map(m => ({ label: m.name, detail: DescModels.sample(m), note: m.count ? `${m.count.toLocaleString('pt-BR')} itens` : '', hint: m.why, action: () => openModel(m) })),
+	], { wide: true, onClose: () => btn.classList.remove('on') });
+}
+const descBody = () => $('.ie-desc').value.slice(descSel.a, descSel.b).replace(/\n+$/, '') || 'Bonus...';
+/** Põe o modelo no lugar da seleção guardada: bloco na própria linha; teto (inline) no meio da linha. */
+function insertModel(m, f) {
+	const ta = $('.ie-desc');
+	const { a, b } = descSel;
+	let text = m.make(f, descBody());
+	if (m.inline) { typeInto(ta, a, b, (a && !/\s$/.test(ta.value.slice(0, a)) ? ' ' : '') + text); return; }
 	if (a && ta.value[a - 1] !== '\n') text = '\n' + text;
 	if (b >= ta.value.length || ta.value[b] !== '\n') text += '\n';
 	typeInto(ta, a, b, text);
+}
+/** Texto com ^RRGGBB pintado com as cores do tooltip (tema atual). */
+/** Tema do tooltip da prévia (Como no jogo / escuro / claro) num elemento: trecho colorido legível como no tooltip. */
+function tipLook(el) {
+	const t = prefs.tipTheme;
+	if (!el) return el;
+	if (t === 'dark' || t === 'light') { el.removeAttribute('data-ui-surface'); el.setAttribute('data-ui-theme', t); }
+	else globalThis.__uiTheme?.surface?.(el);
+	return el;
+}
+const tipLight = () => (prefs.tipTheme === 'light' ? true : prefs.tipTheme === 'dark' ? false : undefined);
+function colorHtml(text, light = tipLight()) {
+	let out = '', open = false;
+	for (const part of String(text).split(/(\^[0-9a-fA-F]{6})/)) {
+		const m = /^\^([0-9a-fA-F]{6})$/.exec(part);
+		if (!m) { out += esc(part); continue; }
+		if (open) out += '</span>';
+		open = m[1] !== '000000';
+		if (open) out += `<span style="color:${ItemTooltip.tipColor(m[1], light)}">`;
+	}
+	return out + (open ? '</span>' : '');
+}
+// ---------------------------------------------------------------- escolhedor de peças (#1004)
+// Peça do conjunto, outra peça, carta ou encantamento: busca por nome ou ID, filtro por encaixe, várias marcadas (na ordem em que
+// foram marcadas: "A and B"), encaixe genérico ("equipped Weapon") para a peça. O nome entra como no jogo, sem o "[1]" dos slots.
+const PIECE_TABS = [['', 'Todos'], ['arma', 'Arma'], ['elmo', 'Elmo'], ['armadura', 'Armadura'], ['escudo', 'Escudo'], ['capa', 'Capa'],
+	['sapato', 'Sapato'], ['acessorio', 'Acessório'], ['sombra', 'Sombra'], ['visual', 'Visual']];
+const pieceName = id => nameOf(id).replace(/\s*\[\d\]$/, '');
+const slotCache = new Map();
+/** Encaixe do item para o filtro: carta, encanto, sombra, visual, elmo, armadura, arma, escudo, capa, sapato, acessorio ou ''. */
+function slotOf(id) {
+	let v = slotCache.get(id);
+	if (v !== undefined) return v;
+	const m = ItemMeta.get(id);
+	const loc = m?.loc || [];
+	v = '';
+	if (m?.type === 'Card' || catOf(id) === 'card') v = /\bcard$/i.test(pieceName(id)) ? 'carta' : 'encanto';
+	else if (loc.some(n => n.startsWith('Shadow_'))) v = 'sombra';
+	else if (loc.some(n => n.startsWith('Costume_'))) v = 'visual';
+	else if (loc.some(n => n.startsWith('Head_'))) v = 'elmo';
+	else if (loc.includes('Armor')) v = 'armadura';
+	else if (loc.includes('Right_Hand') || loc.includes('Both_Hand')) v = 'arma';
+	else if (loc.includes('Left_Hand')) v = 'escudo';
+	else if (loc.includes('Garment')) v = 'capa';
+	else if (loc.includes('Shoes')) v = 'sapato';
+	else if (loc.some(n => n.endsWith('Accessory'))) v = 'acessorio';
+	slotCache.set(id, v);
+	return v;
+}
+let nameCount = null;   // nome (minúsculo) → quantos itens têm esse nome
+function sameName(n) {
+	if (!nameCount) {
+		nameCount = new Map();
+		for (const id of allIds()) { const k = pieceName(id).toLowerCase(); nameCount.set(k, (nameCount.get(k) || 0) + 1); }
+	}
+	return nameCount.get(n.toLowerCase()) || 0;
+}
+/** t: items | piece | card | ench. `cur` = nomes já escolhidos; `done(lista)` ao Usar, `back()` ao Voltar. */
+function pickPieces(t, cur, done, back) {
+	const multi = t === 'items' || t === 'piece';
+	let chosen = [...cur];
+	let tab = t === 'card' ? 'carta' : t === 'ench' ? 'encanto' : (prefs.pieceTab || '');
+	const tabs = t === 'card' ? [['carta', 'Cartas']] : t === 'ench' ? [['encanto', 'Encantamentos']]
+		: [...PIECE_TABS, ...(t === 'piece' ? [['slot', 'Encaixe genérico']] : [])];
+	const title = { items: 'Peças do conjunto', piece: 'Peça ou encaixe', card: 'Carta', ench: 'Encantamento' }[t];
+	const box = dialog(`<h3>${title}</h3>
+		<div class="pk-bar"><input class="pp-q" data-ui-search placeholder="Nome ou ID do item">${galLimitHtml('pp-lim')}</div>
+		<div class="pp-wrap"><div class="ui-tabs vert pp-tabs">${tabs.map(([k, l]) => `<button data-c="${k}"${k === tab ? ' class="on"' : ''}>${l}</button>`).join('')}</div>
+			<div class="pp-list"></div></div>
+		<div class="pp-sel"><label>${multi ? 'Escolhidas' : 'Escolhida'}</label><span class="md-chips pp-chips"></span></div>
+		<div class="hint">${t === 'items' ? 'Marque na ordem em que devem aparecer ("A and B"). O nome entra exatamente como no jogo.'
+		: t === 'piece' ? 'Um item pelo nome ou um encaixe genérico: o tooltip usa a peça vestida ali.' : 'O nome entra exatamente como no jogo.'}</div>
+		<div class="acts"><span class="hint pp-n"></span><span class="grow"></span><button class="ui-btn ghost" data-a="back">Voltar</button><button class="ui-btn pri" data-a="use">Usar</button></div>`, 'wide');
+	const list = box.querySelector('.pp-list');
+	const paintSel = () => {
+		box.querySelector('.pp-chips').innerHTML = chosen.length ? chosen.map((n, i) => `<span class="ui-chip on">${esc(n)}<span class="x" data-x="${i}" title="Tirar">✕</span></span>`).join('')
+			: '<span class="ph">nada escolhido</span>';
+		box.querySelector('[data-a="use"]').disabled = !chosen.length;
+		list.querySelectorAll('.pp-row').forEach(rw => rw.classList.toggle('on', chosen.includes(rw.dataset.n)));
+	};
+	const row = (n, html) => {
+		const rw = document.createElement('div');
+		rw.className = 'pp-row' + (chosen.includes(n) ? ' on' : '');
+		rw.dataset.n = n;
+		rw.innerHTML = html;
+		return rw;
+	};
+	const paint = () => {
+		const q = (box.querySelector('.pp-q').value || '').trim().toLowerCase();
+		lazyGal.disconnect();
+		if (tab === 'slot') {
+			list.replaceChildren(...DescModels.SLOTS.filter(v => !q || v.toLowerCase().includes(q))
+				.map(v => row(v, `<span class="nm">${esc(v)}</span><span class="tg">a peça vestida ali</span>`)));
+			box.querySelector('.pp-n').textContent = '';
+			return;
+		}
+		const max = galMax();
+		const out = [];
+		let total = 0;
+		for (const id of allIds()) {
+			const sl = slotOf(id);
+			if (!sl || (tab && sl !== tab) || (!tab && (sl === 'carta' || sl === 'encanto'))) continue;
+			if (q && !(/^\d+$/.test(q) ? String(id).startsWith(q) : nameOf(id).toLowerCase().includes(q))) continue;
+			total++;
+			if (out.length < max) out.push(id);
+		}
+		const lbl = Object.fromEntries(PIECE_TABS);
+		list.replaceChildren(...out.map(id => {
+			const n = pieceName(id);
+			const dup = sameName(n);
+			const rw = row(n, `<span class="nm"></span>${/ and /i.test(n) ? '<span class="wr" title="O tooltip separa as peças por &quot;and&quot;: confira na prévia">tem "and" no nome</span>' : ''}${dup > 1 ? `<span class="wr" title="Vários itens com o mesmo nome: o tooltip acende com qualquer um deles">${dup} com esse nome</span>` : ''}<span class="tg">${lbl[slotOf(id)] || ''}</span><span class="id">#${id}</span>`);
+			rw.querySelector('.nm').textContent = n;
+			const ph = slotPlace(id);
+			rw.prepend(ph);
+			lazyGal.observe(ph);
+			return rw;
+		}));
+		box.querySelector('.pp-n').textContent = total > out.length ? `Mostrando ${out.length.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')}: busque ou mostre mais.`
+			: `${total.toLocaleString('pt-BR')} ${total === 1 ? 'item' : 'itens'}`;
+	};
+	let tm = 0;
+	box.querySelector('.pp-q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(paint, 150); });
+	bindGalLimit(box, 'pp-lim', paint);
+	dialogLeave = () => lazyGal.disconnect();
+	box.addEventListener('click', e => {
+		const tb = e.target.closest('.pp-tabs button');
+		if (tb) {
+			tab = tb.dataset.c;
+			if (multi && tab !== 'slot') { prefs.pieceTab = tab; prefs.save?.(); }
+			box.querySelectorAll('.pp-tabs button').forEach(x => x.classList.toggle('on', x === tb));
+			paint();
+			return;
+		}
+		const x = e.target.closest('[data-x]');
+		if (x) { chosen.splice(Number(x.dataset.x), 1); paintSel(); return; }
+		const rw = e.target.closest('.pp-row');
+		if (rw) {
+			const n = rw.dataset.n;
+			chosen = multi ? (chosen.includes(n) ? chosen.filter(v => v !== n) : [...chosen, n]) : [n];
+			paintSel();
+			return;
+		}
+		if (e.target.closest('[data-a="back"]')) { closeDialog(); back(); }
+		if (e.target.closest('[data-a="use"]') && chosen.length) { closeDialog(); done(chosen); }
+	});
+	box.addEventListener('dblclick', e => { const rw = e.target.closest('.pp-row'); if (rw && !multi) { closeDialog(); done([rw.dataset.n]); } });
+	paint();
+	paintSel();
+	box.querySelector('.pp-q').focus();
+}
+
+// ---------------------------------------------------------------- escolhedores de skill e de classe (#1005, #1006)
+/**
+ * Base dos dois: lista de grupos à esquerda (com títulos), busca, lista de linhas, marcados embaixo, Voltar/Usar.
+ * o = { title, side: [{ title } | { k, label }], key (aba inicial), rows(key, q) → [{ k, html } | { head }], multi, cur, hint,
+ *       place (texto da busca), onTab(key), done(lista), back() }
+ */
+function pickFrom(o) {
+	let key = o.key;
+	let chosen = [...o.cur];
+	const box = dialog(`<h3>${esc(o.title)}</h3>
+		<div class="pk-bar"><input class="pp-q" data-ui-search placeholder="${esc(o.place)}"></div>
+		<div class="pp-wrap"><div class="pp-side">${o.sideFind ? `<input class="ui-input pp-sq" data-ui-search placeholder="${esc(o.sideFind)}">` : ''}<div class="ui-tabs vert pp-tabs">${o.side.map(x => (x.title ? `<div class="grp">${esc(x.title)}</div>`
+			: `<button data-c="${esc(x.k)}"${x.k === key ? ' class="on"' : ''}>${esc(x.label)}</button>`)).join('')}</div></div><div class="pp-list"></div></div>
+		<div class="pp-sel"><label>${o.multi ? 'Escolhidas' : 'Escolhida'}</label><span class="md-chips pp-chips"></span></div>
+		<div class="hint">${o.hint}</div>
+		<div class="acts"><span class="hint pp-n"></span><span class="grow"></span><button class="ui-btn ghost" data-a="back">Voltar</button><button class="ui-btn pri" data-a="use">Usar</button></div>`, 'wide');
+	const list = box.querySelector('.pp-list');
+	const paintSel = () => {
+		box.querySelector('.pp-chips').innerHTML = chosen.length ? chosen.map((n, i) => `<span class="ui-chip on">${esc(n)}<span class="x" data-x="${i}" title="Tirar">✕</span></span>`).join('')
+			: '<span class="ph">nada escolhido</span>';
+		box.querySelector('[data-a="use"]').disabled = !chosen.length;
+		list.querySelectorAll('.pp-row[data-n]').forEach(rw => rw.classList.toggle('on', chosen.includes(rw.dataset.n)));
+	};
+	const paint = () => {
+		const q = (box.querySelector('.pp-q').value || '').trim().toLowerCase();
+		const rows = o.rows(key, q);
+		let n = 0;
+		list.replaceChildren(...rows.map(x => {
+			const rw = document.createElement('div');
+			if (x.head) { rw.className = 'pp-row pp-h'; rw.textContent = x.head; return rw; }
+			n++;
+			rw.className = 'pp-row' + (chosen.includes(x.k) ? ' on' : '');
+			rw.dataset.n = x.k;
+			rw.innerHTML = x.html;
+			x.after?.(rw);
+			return rw;
+		}));
+		box.querySelector('.pp-n').textContent = `${n.toLocaleString('pt-BR')} ${q ? 'achados' : ''}`.trim();
+	};
+	let tm = 0;
+	box.querySelector('.pp-q').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(paint, 150); });
+	// filtro da lista da esquerda (classes): esconde as que não batem e o título do grupo que ficou vazio
+	box.querySelector('.pp-sq')?.addEventListener('input', e => {
+		const q = e.target.value.trim().toLowerCase();
+		let grp = null, any = false;
+		const close = () => { if (grp) grp.hidden = !any; };
+		for (const n of box.querySelectorAll('.pp-tabs > *')) {
+			if (n.classList.contains('grp')) { close(); grp = n; any = false; continue; }
+			n.hidden = !!q && !n.textContent.toLowerCase().includes(q);
+			if (!n.hidden) any = true;
+		}
+		close();
+	});
+	box.addEventListener('click', e => {
+		const tb = e.target.closest('.pp-tabs button');
+		if (tb) {
+			key = tb.dataset.c;
+			o.onTab?.(key);
+			box.querySelectorAll('.pp-tabs button').forEach(x => x.classList.toggle('on', x === tb));
+			box.querySelector('.pp-q').value = '';
+			paint();
+			return;
+		}
+		const x = e.target.closest('[data-x]');
+		if (x) { chosen.splice(Number(x.dataset.x), 1); paintSel(); return; }
+		const rw = e.target.closest('.pp-row[data-n]');
+		if (rw) {
+			const n = rw.dataset.n;
+			chosen = o.multi ? (chosen.includes(n) ? chosen.filter(v => v !== n) : [...chosen, n]) : [n];
+			paintSel();
+			return;
+		}
+		if (e.target.closest('[data-a="back"]')) { closeDialog(); o.back(); }
+		if (e.target.closest('[data-a="use"]') && chosen.length) { closeDialog(); o.done(chosen); }
+	});
+	box.addEventListener('dblclick', e => { const rw = e.target.closest('.pp-row[data-n]'); if (rw && !o.multi) { closeDialog(); o.done([rw.dataset.n]); } });
+	paint();
+	paintSel();
+	o.onBox?.(box);
+	scrollInside(box.querySelector('.pp-tabs'), box.querySelector('.pp-tabs button.on'), { center: true });
+	box.querySelector('.pp-q').focus();
+}
+
+const skillName = id => String(SkillInfo[id]?.SkillName || '');
+const jobName = id => (ItemVisual.allJobs?.() || []).find(j => j[1] === id)?.[0] || `Classe ${id}`;
+/** Skills da árvore da classe (só as dela, sem as herdadas), na ordem da janela de skills. */
+function skillsOf(job) {
+	const t = SkillTreeView[job];
+	if (!t) return [];
+	return Object.keys(t).filter(k => /^\d+$/.test(k)).map(Number).sort((a, b) => t[a] - t[b]).filter(id => skillName(id));
+}
+/** Ícone da skill (mesmo arquivo da janela de skills). */
+function skillImg(rw, id) {
+	const file = SkillInfo[id]?.Name;
+	const img = document.createElement('img');
+	img.className = 'sk';
+	img.alt = '';
+	rw.prepend(img);
+	if (file) Client.loadFile(`${DB.INTERFACE_PATH}item/${file}.bmp`, url => { if (typeof url === 'string') img.src = url; });
+}
+/** #1005: skill pela árvore da classe (a da classe, depois as herdadas), ou busca em todas. Entra o nome exato do SkillInfo. */
+function pickSkill(cur, done, back) {
+	const side = [];
+	for (const g of ItemVisual.jobGroups?.() || []) {
+		// a 3ª classe vem duas vezes (normal e transcendental, mesmo nome): fica a transcendental, que herda mais (Lord Knight...)
+		const byName = new Map();
+		for (const j of g.list) if (SkillTreeView[j[1]]) byName.set(j[0], j);
+		const list = [...byName.values()].sort((a, b) => a[0].localeCompare(b[0]));   // A-Z dentro do nível
+		if (!list.length) continue;
+		side.push({ title: g.group }, ...list.map(([n, id]) => ({ k: String(id), label: n })));
+	}
+	const row = (id, extra = '') => ({ k: skillName(id), html: `<span class="nm">${esc(skillName(id))}</span>${extra}<span class="tg">Nv máx ${Number(SkillInfo[id]?.MaxLv) || '?'}</span>`,
+		after: rw => { skillImg(rw, id); rw.dataset.tipSkill = String(id); } });
+	pickFrom({
+		title: 'Skill', side, sideFind: 'Filtrar classes',
+		onBox: b => SkillTooltip.delegate(b, '[data-tip-skill]', n => +n.dataset.tipSkill),   // tooltip da skill no hover (#1005)
+		key: String(prefs.skillJob || 4252), multi: false, cur: cur ? [cur] : [], place: 'Buscar skill em todas as classes',
+		hint: 'Escolha a classe à esquerda: primeiro as skills dela, depois as que ela herda. O nome entra exatamente como no jogo.',
+		onTab: k => { prefs.skillJob = Number(k); prefs.save?.(); },
+		rows: (k, q) => {
+			if (q) {
+				const out = [];
+				const seen = new Set();
+				for (const id of Object.keys(SkillInfo).map(Number)) {
+					const n = skillName(id);
+					if (!n || seen.has(n) || !n.toLowerCase().includes(q)) continue;
+					seen.add(n);
+					out.push(row(id, `<span class="id">#${id}</span>`));
+					if (out.length >= 200) break;
+				}
+				return out;
+			}
+			const out = [];
+			const seen = new Set();
+			for (let j = Number(k), guard = 0; j !== null && j !== undefined && SkillTreeView[j] && guard < 16; j = SkillTreeView[j].beforeJob, guard++) {
+				const ids = skillsOf(j).filter(id => !seen.has(skillName(id)));
+				if (!ids.length) continue;
+				out.push({ head: guard ? `Herdadas de ${jobName(j)}` : `Skills de ${jobName(j)}` });
+				for (const id of ids) { seen.add(skillName(id)); out.push(row(id)); }
+			}
+			return out;
+		},
+		done: list => done(list[0]), back,
+	});
+}
+
+/** #1006: famílias ("Swordman classes" = a família inteira, pelo mapid do tooltip) e classes avulsas, várias de uma vez. */
+const FAMILY_SKIP = /^(NOVICE_HIGH|BABY.*|.*_HIGH|.*_T|GANGSI|WEDDING|XMAS|SUMMER2?|HANBOK|OKTOBERFEST|DEATH_KNIGHT|DARK_COLLECTOR|DRUID|KARNOS|ALITEA)$/;
+const FAMILY_NAME = { BARDDANCER: 'Bard', MINSTRELWANDERER: 'Minstrel', CLOWNGYPSY: 'Clown', KAGEROUOBORO: 'Kagerou', SHINKIROSHIRANUI: 'Shinkiro' };
+let familyCache = null;
+function families() {
+	if (familyCache) return familyCache;
+	const out = { base: [], second: [] };
+	for (const k of ['NOVICE', 'SWORDMAN', 'MAGE', 'ARCHER', 'ACOLYTE', 'MERCHANT', 'THIEF', 'TAEKWON', 'GUNSLINGER', 'NINJA', 'SUMMONER', 'SUPER_NOVICE',
+		'KNIGHT', 'WIZARD', 'HUNTER', 'PRIEST', 'BLACKSMITH', 'ASSASSIN', 'CRUSADER', 'SAGE', 'BARDDANCER', 'MONK', 'ALCHEMIST', 'ROGUE',
+		'STAR_GLADIATOR', 'SOUL_LINKER', 'REBELLION', 'KAGEROUOBORO', 'SPIRIT_HANDLER']) {
+		const m = ItemMeta.mapidOf(k);
+		if (m === undefined || FAMILY_SKIP.test(k)) continue;
+		const name = FAMILY_NAME[k] || k.toLowerCase().replace(/(^|_)(\w)/g, (x, a, b) => (a ? ' ' : '') + b.toUpperCase());
+		(m < 256 ? out.base : out.second).push(`${name} classes`);
+	}
+	return (familyCache = out);
+}
+function pickClasses(cur, done, back) {
+	const fam = families();
+	const groups = ItemVisual.jobGroups?.() || [];
+	const side = [{ title: 'Famílias' }, { k: 'f1', label: 'Classes de base' }, { k: 'f2', label: 'A partir da 2ª' }, { title: 'Classes avulsas' },
+		...groups.map(g => ({ k: `g:${g.group}`, label: g.group }))];
+	const lock = id => (id in (ItemVisual.SEX_LOCK || {}) ? `<span class="tg">${ItemVisual.SEX_LOCK[id] ? 'só masculino' : 'só feminino'}</span>` : '');
+	pickFrom({
+		title: 'Classes', side, key: prefs.classTab || 'f1', multi: true, cur, place: 'Buscar classe',
+		hint: '"Swordman classes" vale para a família inteira (Swordman, Knight, Crusader e as evoluções). Marque na ordem do texto ("A and B").',
+		onTab: k => { prefs.classTab = k; prefs.save?.(); },
+		rows: (k, q) => {
+			const famRow = n => ({ k: n, html: `<span class="nm">${esc(n)}</span><span class="tg">a família inteira</span>` });
+			const oneRow = ([n, id]) => ({ k: n, html: `<span class="nm">${esc(n)}</span>${lock(id)}<span class="id">#${id}</span>` });
+			if (q) {
+				return [...[...fam.base, ...fam.second].filter(n => n.toLowerCase().includes(q)).map(famRow),
+					...groups.flatMap(g => g.list).filter(([n]) => n.toLowerCase().includes(q)).map(oneRow)];
+			}
+			if (k === 'f1') return fam.base.map(famRow);
+			if (k === 'f2') return fam.second.map(famRow);
+			return (groups.find(g => `g:${g.group}` === k)?.list || []).map(oneRow);
+		},
+		done, back,
+	});
+}
+
+// ---------------------------------------------------------------- conferir o padrão da descrição (#1007)
+// Avisos da descrição em edição: condição que o tooltip não reconhece, nome de peça/carta que não existe, skill desconhecida, cor
+// aberta, separador fora do padrão, ficha no meio. "Ir" seleciona a linha; "Corrigir" troca pelo texto certo (entra no Ctrl+Z).
+// A mesma regra roda em todos os itens para o filtro "Fora do padrão" da lista (em lotes, sem travar).
+const SEP = '_______________________';
+const COND = /^(?:for each|for every|every|per)\b|refine level|base level|job level|\bgrade\b|upgrade level|^(?:when|if)\s+(?:equipped|compounded|enchanted|worn)\b/i;
+const NAME_CTX = /^(?:when equipped|when compounded|when enchanted|(?:if\s+)?(?:the\s+)?refine levels? of|if the|for each.*refine levels? of)/i;
+const GENERIC = /^(?:weapon|armor|headgear|shield|garment|shoes|footgear|accessory|equipment|equipped \w+|enchanted \w+)$/i;
+let itemNames = null, skillNames = null;
+function nameSets() {
+	if (!itemNames) {
+		itemNames = new Set();
+		for (const id of allIds()) itemNames.add(pieceName(id).toLowerCase());
+		skillNames = new Set(Object.values(SkillInfo).map(v => String(v?.SkillName || '').toLowerCase()).filter(Boolean));
+	}
+	return itemNames;
+}
+function lev(x, y) {
+	const d = Array.from({ length: y.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= x.length; i++) {
+		let p = d[0];
+		d[0] = i;
+		for (let j = 1; j <= y.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (x[i - 1] === y[j - 1] ? 0 : 1)); p = t; }
+	}
+	return d[y.length];
+}
+/** Item de nome mais parecido (só para sugerir): menor distância entre os que começam igual. */
+function nearestItem(n) {
+	const l = n.toLowerCase(), pre = l.slice(0, 3);
+	let best = null, bd = 1e9;
+	for (const id of allIds()) {
+		const k = pieceName(id).toLowerCase();
+		if (!k.startsWith(pre) || Math.abs(k.length - l.length) > 6) continue;
+		const d = lev(l, k);
+		if (d < bd) { bd = d; best = pieceName(id); }
+	}
+	return bd <= Math.max(3, l.length / 4) ? best : null;
+}
+/** Avisos da descrição: [{ i, at, len, raw, msg, sev ('warn'|'info'), fix?, all? }]. `quick` = só sim/não (lista): sem sugestão de nome. */
+function lintDesc(text, quick = false) {
+	const out = [];
+	const names = nameSets();
+	const lines = String(text || '').split('\n');
+	let off = 0;
+	lines.forEach((raw, i) => {
+		const t = raw.replace(/\^[0-9a-fA-F]{6}/g, '').trim();
+		const L = { i, at: off, len: raw.length, raw };
+		off += raw.length + 1;
+		if (/\s+$/.test(raw) && raw.trim()) out.push({ ...L, sev: 'info', msg: 'Espaço no fim da linha.', fix: raw.replace(/\s+$/, '') });
+		const lastOpen = raw.search(/\^(?!000000)[0-9a-fA-F]{6}(?:(?!\^000000).)*$/);
+		if (lastOpen >= 0) out.push({ ...L, sev: 'info', msg: 'Cor aberta sem ^000000: pinta o resto da linha.', fix: `${raw}^000000` });
+		if (/\^(?![0-9a-fA-F]{6})/.test(raw)) out.push({ ...L, sev: 'warn', msg: 'Código de cor inválido (são 6 dígitos hexadecimais depois do ^).' });
+		if (/^_{5,}$/.test(t) && t !== SEP) out.push({ ...L, sev: 'info', sep: 1, msg: `Separador com ${t.length} traços (o padrão tem 23).`, fix: SEP });
+		if (/upgrade level/i.test(t)) out.push({ ...L, sev: 'warn', msg: '"Upgrade level" é refino: o tooltip só entende "Refine Level".', fix: raw.replace(/upgrade level/gi, 'Refine Level') });
+		if (/^when equipped (?:together )?with\s+.+[^:]$/i.test(t) && !/,\s+(?:will|this|it)\b|\.$/.test(t)) {
+			out.push({ ...L, sev: 'warn', msg: 'Conjunto sem ":" no fim: o tooltip não acende o bloco.', fix: raw.replace(/\s*$/, ':') });
+		}
+		const kind = t && ItemTooltip.headKind(t);
+		if (t && /:\s*$/.test(t) && COND.test(t) && (!kind || kind === 'neutral')) {
+			out.push({ ...L, sev: 'warn', msg: kind === 'neutral' ? 'Refino de outra peça escrito de um jeito que o tooltip não entende.' : 'Parece uma condição, mas o tooltip não reconhece essa escrita. Use um modelo da barra.' });
+		}
+		if (NAME_CTX.test(t)) {
+			for (const m of raw.matchAll(/\^990099([^^]+)\^000000/g)) {
+				const n = m[1].replace(/\s*\[\d\]$/, '').trim();
+				if (!n || GENERIC.test(n) || names.has(n.toLowerCase())) continue;
+				const near = quick ? null : nearestItem(n);
+				out.push({ ...L, sev: 'warn', msg: `"${n}" não existe no jogo${near ? `. Parecido: ${near}` : ''}.`, fix: near ? raw.replace(m[0], `^990099${near}^000000`) : undefined });
+			}
+		}
+		for (const m of raw.matchAll(/\^009900([^^]+)\^000000/g)) {
+			const n = m[1].trim(), l = n.toLowerCase();
+			if (skillNames.has(l)) continue;
+			if (names.has(l)) out.push({ ...L, sev: 'info', msg: `"${n}" é um item, mas está com a cor de skill (^009900); item vai em ^990099.`, fix: raw.replace(m[0], `^990099${m[1]}^000000`) });
+			else out.push({ ...L, sev: 'info', msg: `Skill "${n}" não encontrada no jogo (confira a escrita).` });
+		}
+	});
+	const blocks = String(text || '').split(/\n_{5,}\n/);
+	if (blocks.slice(0, -2).some(b => /\^0000CCType:/i.test(b))) out.push({ i: -1, sev: 'info', msg: 'A ficha (Type, Weight…) está no meio; no padrão ela fica no fim.' });
+	const seps = out.filter(x => x.sep);
+	if (seps.length > 1) {
+		const all = lines.map(l => (/^_{5,}$/.test(l.replace(/\^[0-9a-fA-F]{6}/g, '').trim()) ? SEP : l)).join('\n');
+		return [...out.filter(x => !x.sep), { ...seps[0], msg: `${seps.length} separadores com tamanho diferente do padrão (23 traços).`, all, fix: SEP }];
+	}
+	return out;
+}
+let lintNow = [];
+function paintLint() {
+	const ta = $('.ie-desc');
+	lintNow = sel && draft ? lintDesc(ta?.value ?? draft.d) : [];
+	const n = lintNow.length;
+	const c = $('.ie-nchk');
+	if (c) { c.textContent = n; c.classList.toggle('bad', lintNow.some(x => x.sev === 'warn')); }
+	if (rtab !== 'chk') return;
+	const box = $('.ie-lint');
+	box.innerHTML = !sel ? '<div class="ui-empty">Escolha um item na lista.</div>' : n ? lintNow.map((x, k) => `<div class="li ${x.sev === 'info' ? 'info' : ''}">
+		<span>${x.i >= 0 ? `<b>Linha ${x.i + 1}:</b> ` : ''}${esc(x.msg)}</span>
+		<span class="b">${x.i >= 0 ? `<button class="ui-btn sm" data-go="${k}">Ir</button>` : ''}${x.fix !== undefined ? `<button class="ui-btn sm pri" data-fix="${k}">${x.all ? 'Corrigir todos' : 'Corrigir'}</button>` : ''}</span>
+		${x.raw !== undefined ? `<code>${esc(x.raw)}</code>` : ''}</div>`).join('')
+		: '<div class="okmsg">✓ Tudo no padrão: cada condição é reconhecida pelo tooltip.</div>';
+}
+function lintClick(e) {
+	const g = e.target.closest('[data-go]'), f = e.target.closest('[data-fix]');
+	const x = lintNow[Number((g || f)?.dataset.go ?? (g || f)?.dataset.fix)];
+	if (!x) return;
+	const ta = $('.ie-desc');
+	if (g) {
+		ta.focus();
+		ta.setSelectionRange(x.at, x.at + x.len);
+		const lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
+		ta.scrollTop = Math.max(0, x.i * lh - ta.clientHeight / 3);
+	}
+	if (f) { if (x.all) typeInto(ta, 0, ta.value.length, x.all); else typeInto(ta, x.at, x.at + x.len, x.fix); }
+}
+// filtro "Fora do padrão" da lista: todos os itens, em lotes de 300 por quadro
+let lintIds = null, lintRunning = false;
+function scanLint() {
+	if (lintRunning) return;
+	lintRunning = true;
+	const list = allIds();
+	const found = new Set();
+	let k = 0;
+	const step = () => {
+		const end = Math.min(list.length, k + 300);
+		for (; k < end; k++) {
+			const d = DB.getItemInfo(list[k]).identifiedDescriptionName;
+			if (d && lintDesc(d, true).some(x => x.sev === 'warn')) found.add(list[k]);
+		}
+		const n = $('.ie-chips [data-n="lint"]');
+		if (n) n.textContent = `${Math.round((k / list.length) * 100)}%`;
+		if (k < list.length) { setTimeout(step, 0); return; }
+		lintIds = found;
+		lintRunning = false;
+		sortedFor = '';
+		paintList();
+	};
+	setTimeout(step, 0);
+}
+
+// ---------------------------------------------------------------- exemplos (#1008)
+// Modelos por família com itens do jogo que escrevem assim: primeiro os conferidos (DescModels.ex), depois os que o mesmo `rx` acha
+// nas descrições (uma varredura por família, guardada). "Abrir no editor" abre o item; "Usar este modelo" abre o diálogo do modelo.
+let exFam = 'Refino';
+const exFound = new Map();   // modelo → [{ id, at }]
+function examplesOf(fam) {
+	const ms = DescModels.MODELS.filter(m => m.fam === fam && !exFound.has(m.id));
+	if (!ms.length) return;
+	const got = new Map(ms.map(m => [m.id, []]));
+	const linesOf = id => String(DB.getItemInfo(id).identifiedDescriptionName || '').split('\n');
+	const hit = (m, id) => { const ls = linesOf(id); const at = ls.findIndex(l => m.rx.test(l.replace(/\^[0-9a-fA-F]{6}/g, '').trim())); return at; };
+	for (const m of ms) for (const id of m.ex) { const at = hit(m, id); if (at >= 0) got.get(m.id).push({ id, at }); }
+	const names = new Set();
+	for (const id of allIds()) {
+		if (ms.every(m => got.get(m.id).length >= 3)) break;
+		const d = DB.getItemInfo(id).identifiedDescriptionName;
+		if (!d) continue;
+		const ls = String(d).split('\n');
+		for (const m of ms) {
+			const g = got.get(m.id);
+			if (g.length >= 3 || g.some(x => x.id === id)) continue;
+			const nm = nameOf(id);
+			if (names.has(`${m.id}:${nm}`)) continue;
+			const at = ls.findIndex(l => m.rx.test(l.replace(/\^[0-9a-fA-F]{6}/g, '').trim()));
+			if (at >= 0) { g.push({ id, at }); names.add(`${m.id}:${nm}`); }
+		}
+	}
+	for (const [k, v] of got) exFound.set(k, v);
+}
+function exBlock(id, at) {
+	const ls = String(DB.getItemInfo(id).identifiedDescriptionName || '').split('\n');
+	let b = at + 1;
+	while (b < ls.length && b - at < 6 && !/^_{5,}$/.test(ls[b].replace(/\^[0-9a-fA-F]{6}/g, '').trim())) b++;
+	return ls.slice(at, b).join('\n');
+}
+function paintExamples() {
+	const fams = $('.ex-fams'), list = $('.ex-list');
+	if (!fams || !list) return;
+	fams.innerHTML = DescModels.FAMILIES.map(f => `<button data-f="${esc(f)}"${f === exFam ? ' class="on"' : ''}>${esc(f)}</button>`).join('');
+	examplesOf(exFam);
+	list.innerHTML = DescModels.MODELS.filter(m => m.fam === exFam).map(m => `<div class="mdl"><div class="mh"><b>${esc(m.name)}</b><small>${m.count.toLocaleString('pt-BR')} itens</small></div>
+		<div class="why">${esc(m.why)}</div>
+		${(exFound.get(m.id) || []).map(x => `<div class="exi"><div class="eh"><b>${esc(nameOf(x.id))}</b><span class="xid">#${x.id}</span><span class="grow"></span><button class="ui-btn sm" data-open="${x.id}">Abrir no editor</button></div>${colorHtml(exBlock(x.id, x.at))}</div>`).join('')
+		|| '<div class="why">Nenhum item do jogo escreve assim.</div>'}
+		<div class="acts"><span class="grow"></span><button class="ui-btn sm pri" data-use="${m.id}">Usar este modelo</button></div></div>`).join('');
+	list.querySelectorAll('.exi').forEach(tipLook);   // trechos com o tema do tooltip da prévia
+}
+function exClick(e) {
+	const fb = e.target.closest('.ex-fams button');
+	if (fb) { exFam = fb.dataset.f; paintExamples(); $('.ex-list').scrollTop = 0; return; }
+	const o = e.target.closest('[data-open]');
+	if (o) { select(Number(o.dataset.open), 'texto', 'keep'); return; }   // aba nova (#1012): o item de agora fica como estava
+	const u = e.target.closest('[data-use]');
+	if (u && sel && draft) {
+		const ta = $('.ie-desc');
+		descSel = { a: ta.selectionStart, b: ta.selectionEnd };
+		openModel(DescModels.byId[u.dataset.use]);
+	}
+}
+let rtab = 'prev';
+function setRtab(r) {
+	rtab = r;
+	$$('.ie-rtabs > button').forEach(b => b.classList.toggle('on', b.dataset.r === r));
+	$$('.ie-rp').forEach(p => (p.hidden = p.dataset.r !== r));
+	if (r === 'ex') paintExamples();
+	if (r === 'chk') paintLint();
+	if (r === 'prev') paintTip();
+}
+
+/** Diálogo do modelo: campos, trecho em código e pintado; Inserir (ou Enter) escreve no texto. `f` volta preenchido do escolhedor. */
+function openModel(m, f = DescModels.defaults(m)) {
+	if (!m.fields.length) { insertModel(m, f); return; }
+	const seg = (x, list, cls = '') => `<span class="ui-seg ${cls}" data-k="${x.k}">${list.map(v => `<button class="${v === f[x.k] ? 'on' : ''}" data-v="${v}">${v}</button>`).join('')}</span>`;
+	const field = x => {
+		switch (x.t) {
+			case 'num': return `<input class="ui-input" type="number" data-k="${x.k}" value="${esc(f[x.k])}">`;
+			case 'text': return `<input class="ui-input md-txt" data-k="${x.k}" value="${esc(f[x.k])}">`;
+			case 'stat': return seg(x, DescModels.STATS, 'md-stats');
+			case 'grade': return seg(x, DescModels.GRADES);
+			case 'sel': return seg(x, x.o);
+			case 'skill': return `<span class="md-chips" data-k="${x.k}"></span><button class="ui-btn sm" data-pick="${x.k}" data-t="skill">Escolher skill…</button>`;
+			case 'classes': return `<span class="md-chips" data-k="${x.k}"></span><button class="ui-btn sm" data-pick="${x.k}" data-t="classes">Escolher classes…</button>`;
+			default: return `<span class="md-chips" data-k="${x.k}"></span><button class="ui-btn sm" data-pick="${x.k}" data-t="${x.t}">${{ card: 'Escolher carta…', ench: 'Escolher encantamento…', piece: 'Escolher peça ou encaixe…' }[x.t] || 'Escolher peças…'}</button>`;
+		}
+	};
+	const box = dialog(`<h3>${esc(m.fam)}: ${esc(m.name)}</h3>
+		<div class="hint">${esc(m.why)}${m.body ? (descSel.a !== descSel.b ? ' As linhas selecionadas viram o corpo.' : ' Sem seleção: o corpo entra como "Bonus..." para você trocar.') : ''}</div>
+		<div class="md-f">${m.fields.map(x => `<div class="md-row"><label>${esc(x.l)}</label>${field(x)}</div>`).join('')}</div>
+		<div class="hint">Vai entrar assim:</div><pre class="md-snip"></pre><div class="md-rend"></div>
+		<div class="hint md-miss">&nbsp;</div>
+		<div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn pri" data-a="ok">Inserir</button></div>`, 'sm');
+	const need = m.fields.filter(x => DescModels.PICKED.has(x.t));
+	const missing = () => need.filter(x => !(Array.isArray(f[x.k]) ? f[x.k].length : String(f[x.k] || '').trim()));
+	const paint = () => {
+		for (const x of need) {
+			const c = box.querySelector(`.md-chips[data-k="${x.k}"]`);
+			const vals = Array.isArray(f[x.k]) ? f[x.k] : (f[x.k] ? [f[x.k]] : []);
+			if (c) c.innerHTML = vals.length ? vals.map((n, i) => `<span class="ui-chip on">${esc(n)}<span class="x" data-x="${x.k}:${i}" title="Tirar">✕</span></span>`).join('') : '<span class="ph">nada escolhido</span>';
+		}
+		const miss = missing();
+		const shown = { ...f };
+		for (const x of miss) shown[x.k] = x.t === 'skill' ? `<${x.l.toLowerCase()}>` : [`<${x.l.toLowerCase()}>`];
+		const txt = m.make(shown, descBody());
+		box.querySelector('.md-snip').textContent = txt;
+		tipLook(box.querySelector('.md-rend')).innerHTML = colorHtml(txt);
+		box.querySelector('[data-a="ok"]').disabled = miss.length > 0;
+		box.querySelector('.md-miss').textContent = miss.length ? `Falta: ${miss.map(x => x.l).join(', ')}.` : '\u00a0';
+	};
+	const ok = () => { if (missing().length) return; closeDialog(); insertModel(m, f); };
+	box.addEventListener('input', e => {
+		const k = e.target.dataset.k;
+		if (!k) return;
+		f[k] = e.target.type === 'number' ? Number(e.target.value) : e.target.dataset.list ? e.target.value.split(',').map(v => v.trim()).filter(Boolean) : e.target.value;
+		paint();
+	});
+	box.addEventListener('click', e => {
+		const sb = e.target.closest('.ui-seg button');
+		if (sb) { const sg = sb.parentElement; sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === sb)); f[sg.dataset.k] = sb.dataset.v; paint(); return; }
+		const x = e.target.closest('[data-x]');
+		if (x) { const [k, i] = x.dataset.x.split(':'); if (Array.isArray(f[k])) f[k].splice(Number(i), 1); else f[k] = ''; paint(); return; }
+		const pk = e.target.closest('[data-pick]');
+		if (pk) {
+			const k = pk.dataset.pick;
+			const t = pk.dataset.t;
+			if (t === 'skill') pickSkill(f[k], v => openModel(m, { ...f, [k]: v }), () => openModel(m, f));
+			else if (t === 'classes') pickClasses(f[k], list => openModel(m, { ...f, [k]: list }), () => openModel(m, f));
+			else pickPieces(t, f[k], list => openModel(m, { ...f, [k]: list }), () => openModel(m, f));
+			return;
+		}
+		if (e.target.closest('[data-a="no"]')) closeDialog();
+		if (e.target.closest('[data-a="ok"]')) ok();
+	});
+	box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ok(); } });
+	paint();
+	box.querySelector('input, .ui-seg button.on, [data-pick]')?.focus();
 }
 
 /** Importar as correções do editor do launcher (overrides.json + imagens), uma por uma. */
@@ -1148,7 +2003,7 @@ async function importLauncher() {
 		box.querySelector('.imp-st').textContent = `Pronto: ${ok} importados${fail ? `, ${fail} com erro (veja o console)` : ''}.`;
 		toast(`Importados ${ok} itens do launcher${fail ? ` (${fail} com erro)` : ''}.`, fail ? 'warn' : 'ok');
 		paintList();
-		if (sel) select(sel);
+		if (sel && act) { files = null; saved = current(sel); draft = { ...saved }; activate(act); }
 	});
 }
 
@@ -1377,6 +2232,7 @@ win.toggle = function () {
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (closeDialog()) return false;
+	if (findClose()) return false;
 	this.close();
 	return false;
 };
@@ -1385,6 +2241,13 @@ win.onAppend = function () {
 	setTab(prefs.tab || 'visual');
 	paintList();
 	paintFicha();
+	paintTabs();
+	// abas da última vez (#1012): só os itens, sem rascunho
+	if (!openTabs.length && Array.isArray(prefs.open) && prefs.open.length) {
+		for (const id of prefs.open) if (Number(id)) { const b = current(Number(id)); openTabs.push({ id: Number(id), saved: b, draft: { ...b }, ficha: null, files: null, tab: prefs.tab || 'visual', rtab: 'prev', temp: false, dsc: null }); }
+		const t = openTabs.find(x => x.id === Number(prefs.openAct)) || openTabs[0];
+		if (t) activate(t);
+	}
 };
 win.init = function () {
 	this._host.style.left = `${Math.max(0, (window.innerWidth - SIZE.defW) / 2)}px`;
@@ -1464,6 +2327,10 @@ win.init = function () {
 		const li = e.target.closest('.ui-li[data-id]');
 		if (li) select(li.dataset.id);
 	});
+	$('.ie-list').addEventListener('dblclick', e => {
+		const li = e.target.closest('.ui-li[data-id]');
+		if (li) select(li.dataset.id, null, 'keep');
+	});
 	$('.ie-micon').addEventListener('click', e => picMenu('icon', e));
 	$('.ie-mart').addEventListener('click', e => picMenu('art', e));
 	$('.ie-millu').addEventListener('click', e => illuMenu(e));
@@ -1478,10 +2345,14 @@ win.init = function () {
 	// botões de ferramenta não tiram o foco do texto (o cursor fica onde estava, #987)
 	$('.ie-tools').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
 	$('.ie-tools').addEventListener('click', e => {
-		const kind = e.target.closest('[data-ins]')?.dataset.ins;
-		if (kind) insertBlock(kind);
+		const fam = e.target.closest('.ie-fam');
+		if (fam) famMenu(fam);
 	});
 	$('.ie-color').addEventListener('click', () => pickColor());
+	$('.ie-rtabs').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) setRtab(b.dataset.r); });
+	$('.ie-lint').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });   // o texto não perde o cursor
+	$('.ie-lint').addEventListener('click', lintClick);
+	$('.ex-wrap').addEventListener('click', exClick);
 	// tema da prévia do tooltip (#982): guardado na janela
 	$('.ie-tiptheme').value = prefs.tipTheme || 'game';
 	$('.ie-tiptheme').addEventListener('change', e => {
@@ -1538,6 +2409,8 @@ win.init = function () {
 	root.addEventListener('keydown', e => { if (e.key !== 'Escape' && e.target.matches?.('input, textarea')) e.stopPropagation(); });
 	initResize();
 	applySize();
+	bindTabs();
+	bindFind();
 };
 async function serverStepWith(line, okText) {
 	if (busy || !sel) return;
@@ -1571,6 +2444,8 @@ ItemEditLive.onChange(changed => {
 		draft = { ...saved };
 		paintFicha();
 	}
+	for (const t of openTabs) if (t !== act && changed.includes(t.id) && !tabDirty(t)) { t.saved = current(t.id); t.draft = { ...t.saved }; t.ficha = null; }
+	paintTabs();
 	paintList();
 });
 
@@ -1590,6 +2465,20 @@ export function menuEntries(item) {
 }
 
 // ---------------------------------------------------------------- atalho (HotkeyHub) e cartão no Esc (#933)
+// Atalhos da janela (#1012, #1013): só com o editor na frente, valem digitando e sempre consomem a tecla (nada vaza para o jogo
+// nem para o navegador). Com um diálogo aberto não fazem nada.
+const dlgOpen = () => !!$('.ie-dlg') && !$('.ie-dlg').hidden;
+for (const [id, label, key, run] of [
+	['itemedit.tabclose', 'Editor de itens: fechar a aba do item', { code: 'KeyW', ctrl: true }, () => closeTab(act)],
+	['itemedit.tabnext', 'Editor de itens: próxima aba', { code: 'Tab', ctrl: true }, () => cycleTab(1)],
+	['itemedit.tabprev', 'Editor de itens: aba anterior', { code: 'Tab', ctrl: true, shift: true }, () => cycleTab(-1)],
+	['itemedit.find', 'Editor de itens: buscar na descrição', { code: 'KeyF', ctrl: true }, () => findOpen()],
+]) {
+	Hotkeys.register({
+		id, label, module: 'Editor de itens', group: 'itens', default: key, scope: 'window:ItemEditorWindow', typing: true, priority: 10,
+		run: () => { if (!dlgOpen()) run(); return true; },
+	});
+}
 Hotkeys.register({
 	id: 'itemedit.open', label: 'Abrir o Editor de itens (só GM)', module: 'Editor de itens', group: 'itens', default: null,
 	when: () => ItemEditLive.isGM(),

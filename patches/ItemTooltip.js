@@ -37,6 +37,10 @@ import TOKENS from 'UI/Components/UiTheme/UiTokens.css?raw';   // prévia num sh
 import { tierOf, nameOf, isPerfect, PERFECT } from 'UI/Components/AffixRarity/AffixRarity.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import EquipmentProps from 'DB/EquipmentProperties/EquipmentPropertiesManager.js';   // atributos e traits base (#997)
+import SkillInfo from 'DB/Skills/SkillInfo.js';   // nome da skill -> id (#999)
+import MonsterTable from 'DB/Monsters/MonsterTable.js';   // nome da classe do personagem (#999)
+import Session from 'Engine/SessionStorage.js';
 import { placeBoxes } from 'UI/Components/Tooltips/HoverPlace.js';
 import TooltipPrefs from 'UI/Components/Tooltips/TooltipPrefs.js';
 
@@ -332,30 +336,109 @@ function stats(item) {
 // ---------------------------------------------------------------------------
 const REFINE_AT = [/^refine level\s*\+?(\d+)/i, /^when refined to\s*\+?(\d+)/i, /^at refine level\s*\+?(\d+)/i,
 	/^if (?:the )?refine(?:d| level| rate)?(?: is)?\s*\+?(\d+)\s*or (?:higher|more)/i];
-const REFINE_EVERY = /^(?:for each|for every|every)\s+(\d+)\s+refine levels?/i;
-// #990: "For every 10 Base Levels:" -> o bônus multiplicado pelo nível de base do personagem, como o "a cada N refinos"
-const LEVEL_EVERY = /^(?:for each|for every|every)\s+(\d+)\s+base levels?/i;
+// "a cada N refinos/níveis", com N opcional (1) e um piso opcional (#994): "above 70" conta o que passa de 70; "equal or above +5",
+// "from 5" e "starting at 5" contam a partir dele. "of <peça>" é o refino de OUTRA peça: corta o trecho, mas fica neutro.
+const OVER = String.raw`(?:\s+(above|over|higher than|exceeding|equal (?:to )?or (?:above|higher than)|from|starting (?:at|from))\s*\+?(\d+))?`;
+const REFINE_EVERY = new RegExp(String.raw`^(?:for each|for every|every|per)\s+(?:(\d+)\s+)?refine levels?(?!\s+of\b)` + OVER, 'i');
+const REFINE_OTHER = /^(?:for each|for every|every|per)\s+(?:\d+\s+)?refine levels?\s+of\s+/i;
+// #990: "For every 10 Base Levels:" -> o bônus multiplicado pelo nível de base do personagem (também "BaseLv", "Base Level" sem s)
+const LEVEL_EVERY = new RegExp(String.raw`^(?:for each|for every|every|per)\s+(?:(\d+)\s+)?base\s?le?ve?ls?\b` + OVER, 'i');
 const GRADE_LINE = /^\[grade\s+([dcba])\]/i;
-const SET_LINE = /^when equipped (?:together )?with\s+(.+?)\s*:?\s*$/i;
+// conjunto: "When equipped with A and B:"; sem dois-pontos só se não for uma frase ("When equipped with X, will makes ...", #994)
+const SET_HEAD = /^when equipped (?:together )?with\s+(.+?)\s*(:?)\s*$/i;
 const GRADE_IX = { d: 1, c: 2, b: 3, a: 4 };
+// tetos da conta, na própria linha ou no cabeçalho (#994): "(Up to Base Level 120)", "up to max +10 Refine Level"
+const CAP_LEVEL = /up\s?to\s+(?:base\s?le?ve?l|level)\s*(\d+)/i;
+const CAP_REFINE = /(?:up to (?:max(?:imum)?\s+)?\+?(\d+)\s+refine|limited to \+?(\d+)\s+refine|up to refine(?: level)?\s*\+?(\d+)|\(up to \+(\d+)\))/i;
 
+/** Piso de um "a cada N ... above/from M": { from: valor a partir do qual conta } ou null. */
+function overOf(word, n) {
+	if (!word) return null;
+	const v = Number(n);
+	return /^(above|over|higher than|exceeding)$/i.test(word) ? { from: v + 1, txt: `acima de ${v}` } : { from: v, txt: `a partir de ${v}` };
+}
+// ---- #995-#999: as outras condições das descrições (levantamento em docs/tooltip/condicoes-descricao.md)
+const STAT = '(str|agi|vit|int|dex|luk|pow|sta|wis|spl|con|crt)';
+const STAT_IX = { str: 0, agi: 1, vit: 2, int: 3, dex: 4, luk: 5 }, TRAIT_IX = { pow: 0, sta: 1, wis: 2, spl: 3, con: 4, crt: 5 };
+const JOB_EVERY = new RegExp(String.raw`^(?:for each|for every|every|per)\s+(?:(\d+)\s+)?job\s?le?ve?ls?\b` + OVER, 'i');
+const ATTR_EVERY = new RegExp(String.raw`^(?:for each|for every|every|per)\s+(?:(\d+)\s+)?(?:points?\s+(?:of|in)\s+)?(?:base|pure)\s+` + STAT + String.raw`\b` + OVER, 'i');
+const ATTR_SUM = new RegExp(String.raw`^for (?:each|every)\s+(?:total of\s+)?(\d+)\s+(?:points?\s+(?:of|in)\s+)?(?:the\s+)?(?:combined\s+)?sum of\s+(?:base\s+|pure\s+)?` + STAT + String.raw`\s+and\s+(?:base\s+|pure\s+)?` + STAT, 'i');
+const ATTR_MIN = new RegExp(String.raw`^(?:if\s+|when\s+)?(?:both\s+)?(?:base|pure)\s+` + STAT + String.raw`(?:\s+and\s+(?:base\s+|pure\s+)?` + STAT + String.raw`)?\s+(?:is\s+|are\s+)?(?:(?:of\s+)?at least\s+(\d+)|(\d+)\s+or\s+(?:higher|above|more))`, 'i');
+const LV_MIN = /^(?:if\s+|when\s+)?(?:the\s+)?(?:user'?s\s+|wearer'?s\s+)?base\s?le?ve?l\s+(?:is\s+)?(?:(?:of\s+)?at least\s+(\d+)|reaches\s+(\d+)|(\d+)\s+or\s+(?:higher|above|more))/i;
+const LV_MAX = /^(?:if\s+|when\s+)?(?:the\s+)?(?:user'?s\s+|wearer'?s\s+)?base\s?le?ve?l\s+(?:is\s+)?(?:(below|less than|under|lower than)\s+(\d+)|(\d+)\s+or\s+(?:less|lower|below))/i;
+const JOB_MIN = /^(?:if\s+|when\s+)?job\s?le?ve?l\s+(?:is\s+)?(?:(?:of\s+)?at least\s+(\d+)|(\d+)\s+or\s+(?:higher|above|more))/i;
+const CLASS_HEAD = /^(?:when|if)\s+(?:equipped|worn|used)\s+by\s+(.+?)\s*[:,]?\s*$/i;
+const SKILL_EVERY = /^(?:for each|for every|per)\s+(?:learned\s+|skill\s+)?level of\s+(.+?)\s*[:,]?\s*$/i;
+const SKILL_LEARNED = /^(?:when|if)\s+(?:level\s+(\d+)\s+)?(.+?)\s+is\s+(learned|mastered)\b/i;
+const CARD_HEAD = /^(?:when|if)\s+(?:compounded|enchanted)\s+with\s+(.+?)\s*:?\s*$/i;
+const SET_EVERY = /^(?:for each|for every)\s+(?:(\d+)\s+)?refine levels?\s+of\s+(?:the\s+)?entire set/i;
+const SET_TOTAL = /^(?:if\s+)?(?:the\s+)?(?:total refine levels?\s+of\s+(?:the\s+)?(?:entire\s+)?set\s+(?:is\s+)?(?:at least\s+)?\+?(\d+)|refine level is total\s*\+?(\d+))/i;
+const OTHER_EVERY = /^(?:for each|for every|every|per)\s+(?:(\d+)\s+)?refine levels?\s+of\s+(.+?)\s*[:,]/i;
+const OTHER_AT = [/^(?:if\s+|when\s+)?(?:the\s+)?refine levels?\s+of\s+(.+?)\s+(?:each\s+)?(?:is|are)\s+\+?(\d+)/i,
+	/^(?:when|if)\s+(.+?)\s+(?:is\s+)?refined to\s*\+?(\d+)/i, /^if\s+(.+?)\s+refine level\s*(?:is\s+)?\+?(\d+)/i];
+const OTHER_GRADE = /^(?:if|when)\s+(?:the\s+)?(.+?)(?:'s|')\s+grades?\s+(?:is|are)\s+([dcba])(\s+or higher)?/i;
+
+/** Tipo do cabeçalho de condição que o tooltip reconhece na linha ('' = nenhum); a conferência do editor usa a mesma regra (#1007). */
+export const headKind = line => headOf(strip(String(line || '')))?.kind || '';
 function headOf(t) {
 	for (const re of REFINE_AT) { const m = re.exec(t); if (m) return { kind: 'at', n: Number(m[1]) }; }
+	let x;
+	if ((x = SET_EVERY.exec(t))) return { kind: 'setevery', n: Number(x[1]) || 1 };
+	if ((x = SET_TOTAL.exec(t))) return { kind: 'settotal', n: Number(x[1] || x[2]) };
+	if ((x = OTHER_EVERY.exec(t))) return { kind: 'oevery', n: Number(x[1]) || 1, piece: x[2], cap: capOf(t, 'every') };
+	for (const re of OTHER_AT) if ((x = re.exec(t)) && !/^refine/i.test(x[1])) return { kind: 'oat', pieces: x[1], n: Number(x[2]) };
+	if ((x = OTHER_GRADE.exec(t))) return { kind: 'ograde', piece: x[1], g: GRADE_IX[x[2].toLowerCase()], name: x[2].toUpperCase(), orMore: !!x[3] };
+	if ((x = JOB_EVERY.exec(t))) return { kind: 'job', n: Number(x[1]) || 1, over: overOf(x[2], x[3]), cap: 0 };
+	if ((x = ATTR_SUM.exec(t))) return { kind: 'attr', n: Number(x[1]) || 1, stats: [x[2], x[3]].map(v => v.toLowerCase()), cap: 0 };
+	if ((x = ATTR_EVERY.exec(t))) return { kind: 'attr', n: Number(x[1]) || 1, stats: [x[2].toLowerCase()], over: overOf(x[3], x[4]), cap: capAttr(t) };
+	if ((x = ATTR_MIN.exec(t))) return { kind: 'attrmin', stats: [x[1], x[2]].filter(Boolean).map(v => v.toLowerCase()), n: Number(x[3] || x[4]) };
+	if ((x = LV_MIN.exec(t))) return { kind: 'lvmin', n: Number(x[1] || x[2] || x[3]) };
+	if ((x = LV_MAX.exec(t))) return { kind: 'lvmax', n: Number(x[2] || x[3]), strict: !!x[1] };
+	if ((x = JOB_MIN.exec(t))) return { kind: 'jobmin', n: Number(x[1] || x[2]) };
+	if ((x = CLASS_HEAD.exec(t))) return { kind: 'class', who: x[1] };
+	if ((x = SKILL_EVERY.exec(t))) return { kind: 'skill', skill: x[1] };
+	if ((x = SKILL_LEARNED.exec(t))) return { kind: 'learned', skill: x[2], n: Number(x[1]) || 0, mastered: /mastered/i.test(x[3]) };
+	if ((x = CARD_HEAD.exec(t))) return { kind: 'card', what: x[1] };
+	if (REFINE_OTHER.test(t)) return { kind: 'neutral' };   // refino de outra peça que não deu para entender
 	let m = REFINE_EVERY.exec(t);
-	if (m) return { kind: 'every', n: Number(m[1]) };
-	if ((m = LEVEL_EVERY.exec(t))) return { kind: 'level', n: Number(m[1]) };
+	if (m) return { kind: 'every', n: Number(m[1]) || 1, over: overOf(m[2], m[3]), cap: capOf(t, 'every') };
+	if ((m = LEVEL_EVERY.exec(t))) return { kind: 'level', n: Number(m[1]) || 1, over: overOf(m[2], m[3]), cap: capOf(t, 'level') };
 	if ((m = GRADE_LINE.exec(t))) return { kind: 'grade', g: GRADE_IX[m[1].toLowerCase()], name: m[1].toUpperCase() };
-	if ((m = SET_LINE.exec(t))) return { kind: 'set', pieces: m[1] };
+	if ((m = SET_HEAD.exec(t)) && (m[2] || !/,\s+[a-z]|\.\s*$/.test(m[1]))) return { kind: 'set', pieces: m[1] };
 	return null;
 }
+/** Teto de atributo: "(up to Base VIT 100)", "up to 100 base STR". */
+function capAttr(line) {
+	const m = new RegExp(String.raw`up to\s+(?:base\s+` + STAT + String.raw`\s+(\d+)|(\d+)\s+base\s+` + STAT + ')', 'i').exec(strip(line));
+	return m ? Number(m[2] || m[3]) : 0;
+}
+function capOf(line, kind) {
+	if (kind === 'attr') return capAttr(line);
+	const m = (kind === 'level' ? CAP_LEVEL : CAP_REFINE).exec(strip(line));
+	return m ? Number(m[1] || m[2] || m[3] || m[4]) : 0;
+}
+/** Quantas vezes o bônus vale: valor (refino ou nível) com teto e piso, dividido por N. */
+function timesOf(h, value, cap) {
+	const v = cap ? Math.min(value, cap) : value;
+	const eff = h.over ? v - h.over.from + 1 : v;
+	return Math.max(0, Math.floor(eff / h.n));
+}
+/** O que falta para valer a 1ª vez (para a etiqueta "falta"). */
+const missingFor = (h, value) => (h.over ? h.over.from + h.n - 1 : h.n) - value;
 function segments(lines) {
 	const out = [];
-	let cur = { head: null, lines: [] }, inSet = false;
+	let cur = { heads: [], lines: [] }, inSet = false;
 	for (const l of lines) {
 		const h = inSet ? null : headOf(strip(l).trim());
 		if (h) {
+			// condições encadeadas (#994): um cabeçalho logo abaixo de outro, sem nada entre eles, valem juntas. Só quando o de cima
+			// é cabeçalho puro (termina em ":"): "[Grade D]: ATK +3%" seguido de "[Grade C]: ..." são graus independentes.
+			const prev = strip(cur.lines[cur.lines.length - 1] || '').trim();
+			const chain = cur.heads.length && cur.lines.length === cur.heads.length && h.kind !== 'set' && cur.heads[0].kind !== 'set'
+				&& /:\s*$/.test(prev);
+			if (chain) { cur.heads.push(h); cur.lines.push(l); continue; }
 			if (cur.lines.length) out.push(cur);
-			cur = { head: h, lines: [l] };
+			cur = { heads: [h], lines: [l] };
 			// dentro de um conjunto, "For each 3 Refine Levels of equipped Weapon" é de outra peça
 			inSet = h.kind === 'set';
 		} else cur.lines.push(l);
@@ -384,6 +467,99 @@ function wornNames() {
 	}
 	return names;
 }
+const setPiecesOf = h => strip(h.pieces).split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+/** Peças vestidas: [{ name (minúsculo, sem "[1]"), item, mask }] (#998). */
+function wornItems() {
+	const out = [];
+	if (!Equipment?.isInEquipList) return out;
+	const seen = new Set();
+	for (let bit = 0; bit < 23; bit++) {
+		const mask = 1 << bit;
+		let eq = null;
+		try { eq = Equipment.isInEquipList(mask); } catch (e) { eq = null; }
+		if (!eq || seen.has(eq)) continue;
+		seen.add(eq);
+		const n = DB.getItemInfo(eq.ITID)?.identifiedDisplayName;
+		if (n) out.push({ name: n.replace(/\s*\[\d+\]\s*$/, '').toLowerCase(), item: eq, mask: Number(eq.WearState || eq.location) || mask });
+	}
+	return out;
+}
+// encaixe citado no lugar de uma peça ("of enchanted Headgear", "of equipped Weapon"): a peça vestida ali
+const SLOT_WORDS = [[/^(?:upper\s+)?head(?:gear)?s?$|^hats?$|^helm/, [256, 1024]], [/^middle\s+headgear/, [512, 2048]], [/^lower\s+headgear/, [1, 4096]],
+	[/^armou?rs?$|^body/, [16]], [/^weapons?$/, [2]], [/^shields?$/, [32]], [/^garments?$|^cloaks?$|^manteaus?$|^robes?$/, [4, 8192]],
+	[/^shoes$|^footgears?$|^boots$/, [64]], [/^accessor(?:y|ies)$/, [8, 128]]];
+/** A peça citada: { item } vestida, o próprio item (`self`) ou null (não vestida / não deu para saber). */
+function findPiece(text, ctx) {
+	let p = strip(text).toLowerCase().replace(/\s*\[\d+\]\s*/g, ' ').replace(/^(?:the|your|an?|any)\s+/, '').replace(/^(?:equipped|enchanted|compounded)\s+/, '').trim();
+	if (!p) return null;
+	if (ctx.selfName && (p === ctx.selfName || ctx.selfName.includes(p))) return { item: ctx.self };
+	const worn = ctx.wornItems();
+	for (const [re, masks] of SLOT_WORDS) {
+		if (!re.test(p)) continue;
+		const w = worn.find(x => masks.some(m => x.mask & m));
+		return w ? { item: w.item, slot: true } : { item: null, slot: true };
+	}
+	const w = worn.find(x => x.name.includes(p) || (x.name.length > 4 && p.includes(x.name)));
+	if (w) return { item: w.item };
+	// prévia do editor com "Conjunto equipado": a peça conta como vestida, com o refino e o grau da prévia
+	if (previewSet === 'all') return { item: { RefiningLevel: ctx.refine || 0, enchantgrade: ctx.grade || 0 } };
+	return { item: null };
+}
+const refineOf = it => Number(it?.RefiningLevel) || 0;
+const gradeOf = it => Number(it?.enchantgrade) || 0;
+/** Atributo ou trait base do personagem (EquipmentProperties: pacotes de status). */
+function statOf(name) {
+	const k = String(name).toLowerCase();
+	if (k in STAT_IX) return Number(EquipmentProps.stats?.[STAT_IX[k]]) || 0;
+	if (k in TRAIT_IX) return Number(EquipmentProps.traits?.[TRAIT_IX[k]]) || 0;
+	return 0;
+}
+// skill pelo nome -> id (SkillInfo) e o nível do personagem pela janela de skills (carregada sem prender o import, #999)
+let skillIds = null, skillList = null, skillAsk = false;
+function skillLevel(name) {
+	if (!skillIds) {
+		skillIds = new Map();
+		for (const [id, inf] of Object.entries(SkillInfo)) if (inf?.SkillName) skillIds.set(String(inf.SkillName).toLowerCase(), { id: Number(id), max: Number(inf.MaxLv) || 0 });
+	}
+	const key = strip(name).toLowerCase().replace(/^(?:the\s+)?skill\s+/, '').replace(/\s+skill$/, '').replace(/^["']|["']$/g, '').replace(/\s*\(.*\)$/, '').trim();
+	const s = skillIds.get(key);
+	if (!s) return null;
+	if (!skillList) {
+		if (!skillAsk) {
+			skillAsk = true;
+			import('UI/Components/SkillList/SkillList.js').then(m => { skillList = m.default; artArrived(); }).catch(() => { skillAsk = false; });
+		}
+		return null;
+	}
+	let sk = null;
+	try { sk = skillList.getSkillById?.(s.id); } catch (e) { sk = null; }
+	return { level: Number(sk?.level) || 0, max: s.max };
+}
+/** A classe do personagem está entre as citadas ("Acolyte classes", "Sky Emperor", "Knight, Crusader")? true/false; null = não entendi. */
+const CLASS_ALIAS = { SWORDSMAN: 'SWORDMAN', MAGICIAN: 'MAGE', ARCHBISHOP: 'ARCH_BISHOP', BARD: 'BARDDANCER', DANCER: 'BARDDANCER', CLOWN: 'CLOWNGYPSY', GYPSY: 'CLOWNGYPSY',
+	MINSTREL: 'MINSTRELWANDERER', WANDERER: 'MINSTRELWANDERER', GUNSLINGER: 'GUNSLINGER', DORAM: 'SUMMONER', SUMMONER: 'SUMMONER' };
+function classMatch(text) {
+	const pl = ItemMeta.player();
+	const job = Number(Session.Entity?._job ?? Session.Entity?.job) || 0;
+	const jobName = String(MonsterTable[job] || '').toLowerCase();
+	if (!pl && !jobName) return null;
+	const tokens = strip(text).split(/\s*,\s*|\s+or\s+|\s+and\s+|\s*\/\s*/i)
+		.map(x => x.replace(/\b(?:classes|class|jobs|job|only|all|the|series|line)\b/gi, '').trim()).filter(Boolean);
+	let known = false;
+	for (const tk of tokens) {
+		const key = tk.toUpperCase().replace(/\s+/g, '_');
+		const tm = ItemMeta.mapidOf(CLASS_ALIAS[key] || key);
+		if (tm !== undefined && pl) {
+			known = true;
+			const pm = pl.mapid;
+			if (tm < 256 ? (pm & 0xff) === tm : (pm & 0x3ff) === (tm & 0x3ff) && ((tm & ~0x3ff) & ~pm) === 0) return true;
+			continue;
+		}
+		if (jobName) { known = true; if (jobName.includes(tk.toLowerCase())) return true; }
+	}
+	return known ? false : null;
+}
+
 // prévia do editor com "Conjunto equipado" (#987): toda peça conta como vestida
 const ALL_WORN = new Map();
 let previewSet = null;
@@ -404,7 +580,8 @@ function pieceWorn(piece, worn) {
 // e trocada por <span class="calc"> depois do blockHtml. Vale até a linha em branco ou o próximo cabeçalho.
 const CALC_A = '\u0001', CALC_B = '\u0002';
 function lineValues(raw, k) {
-	const t = strip(raw);
+	// o teto escrito na linha não é bônus ("(up to +15)", "(Up to Base Level 120)", "limited to +10 Refine Level")
+	const t = strip(raw).replace(/\([^)]*\bup\s?to\b[^)]*\)/gi, '').replace(CAP_LEVEL, '').replace(CAP_REFINE, '');
 	const neg = /\b(decreas|reduc)/i.test(t);
 	const num = v => String(Math.round(v * 10) / 10).replace('.', ',');
 	const out = [];
@@ -412,18 +589,64 @@ function lineValues(raw, k) {
 	if (!out.length) for (const m of t.matchAll(/\bby\s+(\d+(?:\.\d+)?)(%?)/gi)) out.push(`${neg ? '−' : '+'}${num(Number(m[1]) * k)}${m[2]}`);
 	return out.slice(0, 3).join(', ');
 }
-/** Linhas com a conta de cada uma; `from` = índice da 1ª linha de bônus (depois do cabeçalho). */
+/** Linhas com a conta de cada uma; `from` = índice da 1ª linha de bônus (depois do cabeçalho). `k` é um número ou uma função
+ *  (linha) -> vezes, para o teto escrito na própria linha (#994: "ATK +5 (Up to Base Level 120)"). ×1 não repete o texto. */
 function calcLines(lines, from, k) {
 	const out = lines.slice();
+	// teto numa linha só dele, abaixo do bônus ("(Up to Level 240)", 480365): vale para as linhas do bloco (#994)
+	let capLine = '';
 	for (let i = from; i < out.length; i++) {
 		const t = strip(out[i]).trim();
 		if (!t || headOf(t)) break;
-		const v = lineValues(out[i], k);
+		if (/^\(?\s*(?:applies\s+)?(?:up\s?to|limited to)\b[^)]*\)?\.?$/i.test(t)) { capLine = t; break; }
+	}
+	for (let i = from; i < out.length; i++) {
+		const t = strip(out[i]).trim();
+		if (!t || headOf(t)) break;
+		const times = typeof k === 'function' ? k(out[i], capLine) : k;
+		const v = times > 1 ? lineValues(out[i], times) : '';
 		if (v) out[i] = `${out[i]}${CALC_A}${v}${CALC_B}`;
 	}
 	return out;
 }
-const calcHtml = html => html.replace(/\u0001([^\u0002]*)\u0002/g, (m, v) => ` <span class="calc">→ ${v}</span>`);
+// marca de condição na linha (dentro de conjunto): \u0003 = vale, \u0004 = não vale
+const CND_OK = '\u0003', CND_NO = '\u0004';
+const calcHtml = html => html.replace(/\u0001([^\u0002]*)\u0002/g, (m, v) => ` <span class="calc">→ ${v}</span>`)
+	.replace(/\u0003([^\u0002]*)\u0002/g, (m, v) => ` <span class="cnd ok">✓ ${v}</span>`)
+	.replace(/\u0004([^\u0002]*)\u0002/g, (m, v) => ` <span class="cnd no">✗ ${v}</span>`);
+const hasMark = line => /[\u0001\u0003\u0004]/.test(line);
+/**
+ * Conta escrita no meio da linha (#995, #996): "P.ATK +2 per 2 Refine Levels", "ATK +1 per 10 Base Level", "MATK +1 for every 10 base INT"
+ * e a fórmula "(RefineLv*RefineLv), up to +15 Refine Level".
+ */
+const INLINE_PER = new RegExp(String.raw`([+\-−]\s?\d+(?:\.\d+)?%?)\s+(?:per|for every|for each)\s+(?:(\d+)\s+)?(refine levels?|base\s?le?ve?ls?|job\s?le?ve?ls?|(?:base|pure)\s+` + STAT + String.raw`\b)`, 'i');
+const FORMULA = /\(\s*refine\s?(?:lv|level)\s*[*x×]\s*refine\s?(?:lv|level)\s*\)/i;
+function inlineCalc(lines, ctx) {
+	const num = v => String(Math.round(v * 10) / 10).replace('.', ',');
+	return lines.map(raw => {
+		if (hasMark(raw)) return raw;
+		const t = strip(raw);
+		if (FORMULA.test(t)) {
+			if (ctx.refine === null || ctx.isCard) return raw;
+			const cap = capOf(t, 'every');
+			const r = cap ? Math.min(ctx.refine, cap) : ctx.refine;
+			return `${raw}${CALC_A}+${r * r}${CALC_B}`;
+		}
+		const m = INLINE_PER.exec(t);
+		if (!m) return raw;
+		const n = Number(m[2]) || 1, src = m[3].toLowerCase();
+		let v = null;
+		if (/^refine/.test(src)) v = ctx.isCard ? null : ctx.refine;
+		else if (/^job/.test(src)) v = ctx.jlevel || null;
+		else if (/^base\s?le?ve?l/.test(src)) v = ctx.level || null;
+		else v = statOf(m[4]) || null;
+		if (v === null) return raw;
+		const k = Math.floor(v / n);
+		const sign = m[1].replace(/\s/g, '');
+		const val = Number(sign.replace(/[^\d.]/g, '')) * k;
+		return k > 0 ? `${raw}${CALC_A}${/^[-−]/.test(sign) ? '−' : '+'}${num(val)}${sign.endsWith('%') ? '%' : ''}${CALC_B}` : raw;
+	});
+}
 // "POW +1, CON +1" ×5 -> "POW +5, CON +5"; "by 5%" ×3 -> "+15%"
 function multiplied(lines, k) {
 	const parts = [];
@@ -438,69 +661,159 @@ function multiplied(lines, k) {
 	}
 	return parts.slice(0, 4).join(', ');
 }
+/** Estado de UMA condição: { state: ''|'on'|'off'|'neutral', tag, k } (k = vezes, para a conta por linha). */
+function evalHead(h, ctx) {
+	if (h.kind === 'at' || h.kind === 'every') {
+		if (ctx.isCard) return { state: 'neutral', tag: '<span class="tag no">refino do equipamento</span>' };
+		if (ctx.refine === null) return { state: '' };
+		if (h.kind === 'at') {
+			const on = ctx.refine >= h.n;
+			return { state: on ? 'on' : 'off', tag: on ? '<span class="tag ok">✓ ativo</span>' : `<span class="tag no">falta +${h.n - ctx.refine}</span>` };
+		}
+		const k = timesOf(h, ctx.refine, h.cap);
+		return { state: k > 0 ? 'on' : 'off', k: (line, capLine) => timesOf(h, ctx.refine, capOf(line, 'every') || capOf(capLine || '', 'every') || h.cap),
+			tag: k > 0 ? `<span class="tag ok">+${ctx.refine}</span>` : `<span class="tag no">falta +${missingFor(h, ctx.refine)}</span>` };
+	}
+	if (h.kind === 'level') {
+		if (!ctx.level) return { state: '' };
+		const k = timesOf(h, ctx.level, h.cap);
+		return { state: k > 0 ? 'on' : 'off', k: (line, capLine) => timesOf(h, ctx.level, capOf(line, 'level') || capOf(capLine || '', 'level') || h.cap),
+			lbl: `Nv ${ctx.level}`, short: k > 0 ? `Nv ${ctx.level}` : `falta Nv ${missingFor(h, ctx.level)}`,
+			tag: k > 0 ? `<span class="tag ok">Nv ${ctx.level}</span>` : `<span class="tag no">falta Nv ${missingFor(h, ctx.level)}</span>` };
+	}
+	if (h.kind === 'grade') {
+		if (ctx.grade === null) return { state: '' };
+		const on = ctx.grade >= h.g;
+		return { state: on ? 'on' : 'off', tag: on ? '<span class="tag ok">✓</span>' : `<span class="tag no">grade ${h.name}</span>` };
+	}
+	if (h.kind === 'set') {
+		const pieces = strip(h.pieces).split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+		if (!pieces.length || !ctx.worn) return { state: '' };
+		const have = pieces.map(x => pieceWorn(x, ctx.worn));
+		const n = have.filter(Boolean).length;
+		const on = n === pieces.length;
+		return { state: on ? 'on' : 'off', tag: on ? '<span class="tag ok">conjunto ✓</span>' : `<span class="tag no">conjunto ${n + 1}/${pieces.length + 1}</span>`,
+			pieces: `<div class="pieces">${pieces.map((x, i) => `<span class="pc ${have[i] ? 'y' : 'n'}">${have[i] ? '✓' : '✗'} ${escape(x)}</span>`).join('')}</div>` };
+	}
+	return evalMore(h, ctx);
+}
+const ok = t => `<span class="tag ok">${t}</span>`, no = t => `<span class="tag no">${t}</span>`;
+/** As condições do levantamento (#995-#999). Mesmo formato do evalHead; `short` é o texto da marca na linha (dentro de conjunto). */
+function evalMore(h, ctx) {
+	const scaled = (value, lbl, capKind) => {
+		const k = timesOf(h, value, h.cap);
+		return { state: k > 0 ? 'on' : 'off', lbl: `${lbl}`, tag: k > 0 ? ok(lbl) : no(`falta ${missingFor(h, value)}`), short: k > 0 ? lbl : `falta ${missingFor(h, value)}`,
+			k: (line, capLine) => timesOf(h, value, capOf(line, capKind) || capOf(capLine || '', capKind) || h.cap) };
+	};
+	const yes = (on, okTxt, noTxt) => ({ state: on ? 'on' : 'off', tag: on ? ok(okTxt) : no(noTxt), short: on ? okTxt : noTxt });
+	switch (h.kind) {
+		case 'job': return ctx.jlevel ? scaled(ctx.jlevel, `Job ${ctx.jlevel}`, 'level') : { state: '' };
+		case 'attr': {
+			const v = h.stats.reduce((a, st) => a + statOf(st), 0);
+			if (!v && !EquipmentProps.stats?.some(Boolean)) return { state: '' };
+			return scaled(v, `${h.stats.map(st => st.toUpperCase()).join('+')} ${v}`, 'attr');
+		}
+		case 'attrmin': {
+			const vals = h.stats.map(statOf);
+			if (!EquipmentProps.stats?.some(Boolean)) return { state: '' };
+			const on = vals.every(v => v >= h.n);
+			return yes(on, `${h.stats.map((st, i) => `${st.toUpperCase()} ${vals[i]}`).join(', ')}`, `falta ${h.stats.map((st, i) => `${st.toUpperCase()} ${Math.max(0, h.n - vals[i])}`).filter((x, i) => vals[i] < h.n).join(', ')}`);
+		}
+		case 'lvmin': return ctx.level ? yes(ctx.level >= h.n, `Nv ${ctx.level}`, `falta Nv ${h.n - ctx.level}`) : { state: '' };
+		case 'lvmax': return ctx.level ? yes(h.strict ? ctx.level < h.n : ctx.level <= h.n, `Nv ${ctx.level}`, `só até Nv ${h.strict ? h.n - 1 : h.n}`) : { state: '' };
+		case 'jobmin': return ctx.jlevel ? yes(ctx.jlevel >= h.n, `Job ${ctx.jlevel}`, `falta Job ${h.n - ctx.jlevel}`) : { state: '' };
+		case 'class': {
+			const m = classMatch(h.who);
+			return m === null ? { state: '' } : yes(m, 'sua classe', 'outra classe');
+		}
+		case 'skill': {
+			const s = skillLevel(h.skill);
+			if (!s) return { state: '' };
+			const k = s.level;
+			return { state: k > 0 ? 'on' : 'off', tag: k > 0 ? ok(`Lv ${k}`) : no('não aprendida'), short: k > 0 ? `Lv ${k}` : 'não aprendida', k: () => k };
+		}
+		case 'learned': {
+			const s = skillLevel(h.skill);
+			if (!s) return { state: '' };
+			const need = h.mastered ? s.max : h.n || 1;
+			return yes(s.level >= need, `Lv ${s.level}`, s.level ? `falta Lv ${need - s.level}` : 'não aprendida');
+		}
+		case 'card': {
+			if (!ctx.cards) return { state: '' };
+			const what = strip(h.what).toLowerCase().replace(/\s*\[\d+\]\s*/g, ' ').trim();
+			return yes(ctx.cards.some(c => c.includes(what) || (c.length > 4 && what.includes(c))), 'nesta peça', 'não está nesta peça');
+		}
+		case 'oevery': {
+			const pc = findPiece(h.piece, ctx);
+			if (!pc) return { state: '' };
+			if (!pc.item) return { state: 'off', tag: no('não vestido'), short: 'não vestido' };
+			return scaled(refineOf(pc.item), `+${refineOf(pc.item)}`, 'every');
+		}
+		case 'oat': {
+			const pcs = strip(h.pieces).split(/\s+and\s+|\s*,\s*/i).map(x => findPiece(x, ctx)).filter(Boolean);
+			if (!pcs.length) return { state: '' };
+			if (pcs.some(pc => !pc.item)) return { state: 'off', tag: no('não vestido'), short: 'não vestido' };
+			const min = Math.min(...pcs.map(pc => refineOf(pc.item)));
+			return yes(min >= h.n, `+${min}`, `falta +${h.n - min}`);
+		}
+		case 'ograde': {
+			const pc = findPiece(h.piece, ctx);
+			if (!pc) return { state: '' };
+			if (!pc.item) return { state: 'off', tag: no('não vestido'), short: 'não vestido' };
+			const g = gradeOf(pc.item);
+			return yes(h.orMore ? g >= h.g : g === h.g, `grade ${' DCBA'[g] || '-'}`, `grade ${h.name}`);
+		}
+		case 'settotal': case 'setevery': {
+			if (!ctx.setPieces) return { state: '' };
+			const missing = ctx.setPieces.filter(x => !findPiece(x, ctx)?.item);
+			if (missing.length) return { state: 'off', tag: no('conjunto incompleto'), short: 'conjunto incompleto' };
+			const total = ctx.setPieces.reduce((a, x) => a + refineOf(findPiece(x, ctx)?.item), 0) + (ctx.refine || 0);
+			if (h.kind === 'settotal') return yes(total >= h.n, `total +${total}`, `falta +${h.n - total}`);
+			return scaled(total, `total +${total}`, 'every');
+		}
+		default: return { state: '' };   // neutro: corta o trecho, sem estado
+	}
+}
 function segHtml(seg, ctx) {
-	const h = seg.head;
+	const heads = seg.heads || [];
 	let lines = seg.lines;
-	// a cada N refinos / N níveis: a conta em cada linha (#991)
-	if (h && !ctx.isCard && h.kind === 'every' && ctx.refine !== null && Math.floor(ctx.refine / h.n) > 1) lines = calcLines(lines, 1, Math.floor(ctx.refine / h.n));
-	if (h?.kind === 'level' && ctx.level && Math.floor(ctx.level / h.n) > 1) lines = calcLines(lines, 1, Math.floor(ctx.level / h.n));
-	// dentro de um conjunto, "Every N Base Levels:" também calcula (o nível é do personagem, não de outra peça)
-	if (h?.kind === 'set' && ctx.level) {
+	const evals = heads.map(h => evalHead(h, ctx));
+	// a cada N refinos / N níveis: a conta em cada linha, depois de todos os cabeçalhos do trecho (#991, #994)
+	const scale = evals.filter(e => e.k).pop();
+	if (scale) lines = calcLines(lines, heads.length, scale.k);
+	// dentro de um conjunto não há cortes: cada condição ganha a marca na própria linha e as de escala, a conta (#991, #995-#999).
+	// "Refine Level +N", "a cada N refinos" e grade sem nome de peça ficam de fora: podem ser de outra peça do conjunto.
+	if (heads[0]?.kind === 'set') {
+		const inner = { ...ctx, setPieces: strip(heads[0].pieces).split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean) };
 		for (let i = 1; i < lines.length; i++) {
-			const m = LEVEL_EVERY.exec(strip(lines[i]).trim());
-			const k = m ? Math.floor(ctx.level / Number(m[1])) : 0;
-			if (k > 1) {
-				lines = calcLines(lines, i + 1, k);
-				lines[i] = `${lines[i]}${CALC_A}×${k} (Nv ${ctx.level})${CALC_B}`;
-			}
+			const t = strip(lines[i]).trim();
+			const h = t && headOf(t);
+			if (!h || ['set', 'at', 'every', 'grade', 'neutral'].includes(h.kind)) continue;
+			if (h.kind === 'level') { h.state = undefined; }
+			const e = h.kind === 'level' ? evalHead(h, inner) : evalMore(h, inner);
+			if (!e.state) continue;
+			if (e.k) {
+				lines = calcLines(lines, i + 1, e.k);
+				const k = e.k(t, '');
+				lines[i] = `${lines[i]}${e.state === 'on' ? CND_OK : CND_NO}${k > 1 ? `×${k} (${e.lbl || `Nv ${ctx.level}`})` : e.short || ''}${CALC_B}`;
+			} else lines[i] = `${lines[i]}${e.state === 'on' ? CND_OK : CND_NO}${e.short || ''}${CALC_B}`;
 		}
 	}
+	lines = inlineCalc(lines, ctx);
 	const html = calcHtml(blockHtml(lines));
 	if (!html) return '';
-	if (!h) return `<div class="seg">${html}</div>`;
-	let state = '', tag = '', extra = '';
-	if (h.kind === 'at' || h.kind === 'every') {
-		if (ctx.isCard) { state = 'neutral'; tag = '<span class="tag no">refino do equipamento</span>'; }
-		else if (ctx.refine !== null) {
-			if (h.kind === 'at') {
-				state = ctx.refine >= h.n ? 'on' : 'off';
-				tag = state === 'on' ? '<span class="tag ok">✓ ativo</span>' : `<span class="tag no">falta +${h.n - ctx.refine}</span>`;
-			} else {
-				const k = Math.floor(ctx.refine / h.n);
-				state = k > 0 ? 'on' : 'off';
-				tag = k > 0 ? `<span class="tag ok">+${ctx.refine}</span>` : `<span class="tag no">falta +${h.n - ctx.refine}</span>`;
-				// a conta vai em cada linha (calcLines, #991); ×1 repetiria o texto
-			}
-		}
-	} else if (h.kind === 'level') {
-		if (ctx.level) {
-			const k = Math.floor(ctx.level / h.n);
-			state = k > 0 ? 'on' : 'off';
-			tag = k > 0 ? `<span class="tag ok">Nv ${ctx.level}</span>` : `<span class="tag no">falta Nv ${h.n - ctx.level}</span>`;
-			// a conta vai em cada linha (calcLines, #991)
-		}
-	} else if (h.kind === 'grade') {
-		if (ctx.grade !== null) {
-			state = ctx.grade >= h.g ? 'on' : 'off';
-			tag = state === 'on' ? '<span class="tag ok">✓</span>' : `<span class="tag no">grade ${h.name}</span>`;
-		}
-	} else if (h.kind === 'set') {
-		const pieces = strip(h.pieces).split(/\s*,\s*|\s+and\s+/i).map(s => s.trim()).filter(Boolean);
-		if (pieces.length && ctx.worn) {
-			const have = pieces.map(p => pieceWorn(p, ctx.worn));
-			const n = have.filter(Boolean).length;
-			state = n === pieces.length ? 'on' : 'off';
-			tag = state === 'on' ? '<span class="tag ok">conjunto ✓</span>' : `<span class="tag no">conjunto ${n + 1}/${pieces.length + 1}</span>`;
-			extra = `<div class="pieces">${pieces.map((p, i) => `<span class="pc ${have[i] ? 'y' : 'n'}">${have[i] ? '✓' : '✗'} ${escape(p)}</span>`).join('')}</div>`;
-		}
-	}
-	if (!state) return `<div class="seg">${html}</div>`;
-	if (h.kind === 'set') {
+	const states = evals.map(e => e.state).filter(Boolean);
+	if (!states.length) return `<div class="seg">${html}</div>`;
+	// várias condições (encadeadas): apaga se alguma não vale; acende se as que se sabe valem
+	const state = states.includes('off') ? 'off' : states.includes('on') ? 'on' : 'neutral';
+	const tag = [...new Set(evals.map(e => e.tag || ''))].join('');   // condições encadeadas com a mesma etiqueta (Nv 265) aparecem uma vez
+	const pieces = evals.find(e => e.pieces)?.pieces;
+	if (pieces) {
 		// as peças logo abaixo da linha "When equipped with ...:"
 		const cut = html.indexOf('<br>');
-		return `<div class="seg blk ${state}">${tag}${cut < 0 ? html + extra : html.slice(0, cut) + extra + html.slice(cut + 4)}</div>`;
+		return `<div class="seg blk ${state}">${tag}${cut < 0 ? html + pieces : html.slice(0, cut) + pieces + html.slice(cut + 4)}</div>`;
 	}
-	return `<div class="seg blk ${state}">${tag}${html}${extra}</div>`;
+	return `<div class="seg blk ${state}">${tag}${html}</div>`;
 }
 
 function desc(item) {
@@ -515,12 +828,35 @@ function desc(item) {
 		grade: copy ? Number(item.enchantgrade) || 0 : null,
 		worn: null,
 		level: Number(ItemMeta.player()?.level) || 0,
+		jlevel: Number(Session.Entity?.joblevel) || 0,
+		self: item,
+		selfName: String(inf.identifiedDisplayName || '').replace(/\s*\[\d+\]\s*$/, '').toLowerCase(),
+		// cartas e encantamentos desta cópia (#999); item sem slot (só o id) = não se sabe
+		cards: item.slot && ![0x00ff, 0x00fe, 0xff00].includes(item.slot.card1)
+			? ['card1', 'card2', 'card3', 'card4'].map(k => item.slot[k]).filter(Boolean).map(id => String(DB.getItemInfo(id)?.identifiedDisplayName || '').replace(/\s*\[\d+\]\s*$/, '').toLowerCase())
+			: null,
 	};
-	if (effect.some(b => b.some(l => SET_LINE.test(strip(l).trim())))) ctx.worn = previewSet === 'all' ? ALL_WORN : wornNames();
-	const eff = effect.map(b => segments(b).map(s => segHtml(s, ctx)).join('')).filter(Boolean);
-	if (!eff.length) return null;
+	let worn = null;
+	ctx.wornItems = () => worn || (worn = wornItems());
+	if (effect.some(b => b.some(l => headOf(strip(l).trim())?.kind === 'set'))) ctx.worn = previewSet === 'all' ? ALL_WORN : wornNames();
+	// Bloco logo depois de um "When equipped with ...:" que começa com uma condição do conjunto ("Total Refine Level of entire set",
+	// "Refine Level of A and B each is +7") é CONTINUAÇÃO dele (344 itens escrevem assim, ex. 1326, 24025): sem o separador, com a
+	// marca "do conjunto" e as peças daquele conjunto.
+	const parts = [];
+	let lastSet = null;
+	for (const b of effect) {
+		const segs = segments(b);
+		const first = segs.find(x => x.heads?.length)?.heads[0];
+		const cont = !!lastSet && !!first && ['settotal', 'setevery', 'oat'].includes(first.kind) && segs[0].heads?.length > 0;
+		const html = segs.map(x => segHtml(x, cont ? { ...ctx, setPieces: lastSet } : ctx)).join('');
+		if (first?.kind === 'set' && segs[0].heads?.length) lastSet = setPiecesOf(first);
+		else if (!cont) lastSet = null;
+		if (html) parts.push({ html, cont });
+	}
+	if (!parts.length) return null;
 	const d = el('div', 'desc');
-	d.innerHTML = eff.join('<div class="dsep"></div>');
+	d.innerHTML = parts.map((x, i) => (x.cont ? `<div class="setcont"><span class="contlbl">↳ do conjunto acima</span>${x.html}</div>`
+		: (i ? '<div class="dsep"></div>' : '') + x.html)).join('');
 	return d;
 }
 
@@ -1056,4 +1392,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { previewInto, tipColor, attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };
+export default { previewInto, headKind, tipColor, attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };
