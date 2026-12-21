@@ -1,6 +1,7 @@
-:host{--ui-mod:#8fae6a;width:1040px}
-#BestiarioWindow{position:relative;overflow:hidden;font-size:calc(var(--ui-fs) - 1px)}
+:host{--ui-mod:#8fae6a}
+#BestiarioWindow{position:relative;width:1040px;display:flex;flex-direction:column;overflow:hidden;font-size:calc(var(--ui-fs) - 1px)}
 #BestiarioWindow *{box-sizing:border-box}
+#BestiarioWindow>*{flex:none}
 [hidden]{display:none!important}
 
 input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px}label{cursor:pointer}
@@ -10,7 +11,8 @@ input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px
 .be-claim:enabled,.be-help-done,.be-hunt{background:var(--ui-ac);border-color:var(--ui-ac);color:var(--ui-on-ac);font-weight:bold}
 .be-tabs{margin:0 12px 8px}.be-tabs button{min-width:120px}
 .be-filters{display:flex;gap:6px;align-items:center;padding:0 12px 8px;min-height:38px}.be-filters>.ui-search{flex:1;min-width:0}
-.be-main{display:flex;gap:10px;padding:0 12px;height:540px}
+/* sem altura na janela: a lista tem 540 px; com altura (WinResize, #1016) ela ocupa o resto */
+#BestiarioWindow>.be-main{display:flex;gap:10px;padding:0 12px;flex:1 1 540px;min-height:0}
 .be-left{flex:1;display:flex;flex-direction:column;min-width:0}
 .be-list,.be-detail,.be-wide{overflow:auto;background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:6px}
 .be-list{flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:6px;padding:6px;align-content:start}
@@ -36,7 +38,7 @@ td button{padding:4px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .be-footer{display:flex;align-items:center;gap:16px;min-height:44px;padding:6px 12px;color:var(--ui-tx-2)}.be-keys button{padding:4px 8px;margin-left:4px}.be-message{margin-left:auto;text-align:right}.be-message.error{color:var(--ui-bad)}.be-message.good{color:var(--ui-ok)}
 .be-over{position:absolute;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;background:var(--ui-scrim)}.be-box{width:540px;max-height:92%;overflow:auto;background:var(--ui-bg);border:1px solid var(--ui-line-2);border-radius:8px;padding:16px 18px;line-height:1.5}.be-box h3{margin:0 0 8px;font:bold calc(var(--ui-fs) + 5px) var(--ui-font)}.be-box p{margin:0 0 10px}
 .be-have{color:var(--ui-ok)}
-.be-resize{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
+/* Redimensionar: WinResize do kit (4 bordas e 4 cantos, #1016) */
 .be-goals{display:flex;gap:10px;align-items:stretch;margin-bottom:10px}.be-goal{flex:1;padding:8px 12px;background:var(--ui-tile);border:1px solid var(--ui-line);border-radius:6px}.be-goal b{margin-left:8px;font-size:calc(var(--ui-fs) + 4px);color:var(--ui-gold)}.be-goal small{color:var(--ui-tx-2)}.be-goals select{align-self:center}
 .be-stars{white-space:nowrap;font-size:calc(var(--ui-fs) + 4px);letter-spacing:3px;color:var(--ui-tx-3);cursor:help}.be-stars .won{color:var(--ui-gold);text-shadow:0 0 6px color-mix(in srgb, var(--ui-gold) 53%, transparent)}
 .be-link{padding:2px 6px;border-color:transparent;background:none;text-align:left;font-weight:bold}.be-places div{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin:2px 0}.be-places span{margin-right:4px;white-space:normal}

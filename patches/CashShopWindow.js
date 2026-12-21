@@ -35,6 +35,7 @@ import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import CONTEUDO from './CashShopConteudo.json';
 
 const CMD = 'caixasui';
@@ -43,7 +44,7 @@ const prefs = Preferences.get('CashShopWindow', { w: 1180, h: 720, tw: 210, cw: 
 
 const CSS = `
 :host{--ui-mod:#d9a441}
-#CashShopWindow{display:flex;flex-direction:column;position:relative;min-height:${MIN.h}px}
+#CashShopWindow{display:flex;flex-direction:column;position:relative;width:1180px;height:720px;min-height:${MIN.h}px}
 .cs-title{touch-action:none}
 .cs-top{display:flex;gap:10px;align-items:center;padding:var(--ui-pad) var(--ui-pad) 0;flex-wrap:wrap}
 .cs-top>.ui-search{flex:1;min-width:220px}
@@ -189,10 +190,6 @@ td.id,th.r,td.r{text-align:right}
 .cfg .ui-num.z input{width:100px}
 .cfg .ui-card>.ui-note{margin:0 12px 12px;display:block}
 .ui-win-foot .grow{flex:1}
-.rz{position:absolute;z-index:5;touch-action:none}
-.rz.e{top:30px;right:-3px;bottom:8px;width:7px;cursor:ew-resize}
-.rz.s{left:8px;right:8px;bottom:-3px;height:7px;cursor:ns-resize}
-.rz.se{right:1px;bottom:1px;width:14px;height:14px;cursor:nwse-resize;background:linear-gradient(315deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
 `;
 
 const HTML = `<div id="CashShopWindow" class="ui-win">
@@ -247,7 +244,6 @@ const HTML = `<div id="CashShopWindow" class="ui-win">
 </div>
 <div class="ui-win-foot"><span class="cs-msg">Os pontos vêm do tempo online e dos abates, até o teto do dia. A compra usa o pacote nativo do jogo.</span><span class="grow"></span>
 	<button class="ui-btn ghost c-reset" hidden>Restaurar padrões</button><button class="ui-btn ghost c-undo" hidden>Desfazer</button><button class="ui-btn pri c-save" hidden>Salvar</button></div>
-<div class="rz e" data-rz="e"></div><div class="rz s" data-rz="s"></div><div class="rz se" data-rz="se" title="Arraste para redimensionar · clique duplo volta ao tamanho padrão"></div>
 <div class="ui-dialog cs-dlg" hidden><div class="box"><h3 class="dl-t"></h3><div class="dl-b"></div><div class="acts dl-a"></div></div></div>
 <div class="ui-dialog big cs-cont" hidden><div class="box"><h3 class="ct-t"></h3><p class="ui-muted ct-s" style="margin:0 14px 8px"></p><div class="il ct-l"></div><div class="acts"><button class="ui-btn ct-x">Fechar</button></div></div></div>
 </div>`;
@@ -1222,6 +1218,7 @@ win.onBuyResult = function (pkt) {
 };
 
 win.onAppend = function () {
+	resizer?.apply();   // tamanho guardado, sem passar da tela
 	artObs = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) loadArt(e.target); }, { root: $('.cs-list'), rootMargin: '200px' });
 	for (const c of cardEl.values()) if (!c._art._done) artObs.observe(c._art);
 };
@@ -1234,19 +1231,25 @@ win.onRemove = function () {
 	try { Network.sendPacket(new PACKET.CZ.CASH_SHOP_CLOSE()); } catch { /* sem sessão */ }
 };
 
+// Tamanho da janela: WinResize nas 4 bordas e 4 cantos (#1016). prefs.w/h continuam sendo a janela inteira; 0 = CSS (1180×720).
+// Só a lista muda de largura: o mínimo da janela é abas + carrinho + o mínimo da lista (getter, lido a cada passo).
+let resizer = null;
+const RS_MIN = { get w() { return prefs.tw + prefs.cw + MIN.list + 60; }, h: MIN.h };
 function applySize() {
-	const el = $('#CashShopWindow');
-	const minW = prefs.tw + prefs.cw + MIN.list + 60;
-	el.style.width = `${Math.max(minW, Math.min(prefs.w, window.innerWidth - 20))}px`;
-	el.style.height = `${Math.max(MIN.h, Math.min(prefs.h, window.innerHeight - 40))}px`;
 	$('.cs-body').style.setProperty('--tw', `${prefs.tw}px`);
 	$('.cs-body').style.setProperty('--cw', `${prefs.cw}px`);
+	resizer?.apply();
 }
 const savePrefs = () => { try { prefs.save(); } catch { /* cheio */ } };
 
 win.init = function () {
 	prefs.tw = Math.max(MIN.tw, Number(prefs.tw) || 210);
 	prefs.cw = Math.max(MIN.cw, Number(prefs.cw) || 290);
+	resizer = WinResize.attach(this, {
+		box: () => $('#CashShopWindow'), prefs, min: RS_MIN,
+		// clique duplo numa pega (prefs.w/h zerados): abas e carrinho também voltam à largura padrão
+		onEnd: () => { if (!prefs.w && !prefs.h) { prefs.tw = 210; prefs.cw = 290; savePrefs(); applySize(); } },
+	});
 	applySize();
 	this._host.style.left = `${Math.max(0, (window.innerWidth - $('#CashShopWindow').offsetWidth) / 2)}px`;
 	this._host.style.top = '40px';
@@ -1388,34 +1391,6 @@ win.init = function () {
 		};
 		addEventListener('pointermove', mv);
 		addEventListener('pointerup', up);
-	});
-	// redimensionar pelas bordas: só a lista muda (abas e carrinho ficam com a largura deles)
-	root.addEventListener('pointerdown', e => {
-		const rz = e.target.closest?.('.rz');
-		if (!rz) return;
-		e.preventDefault();
-		rz.setPointerCapture?.(e.pointerId);
-		const el = $('#CashShopWindow'), w0 = el.offsetWidth, h0 = el.offsetHeight, x0 = e.clientX, y0 = e.clientY, sc = win.scale || 1;
-		const minW = w0 - $('.main').offsetWidth + MIN.list;
-		const mv = ev => {
-			if (rz.dataset.rz !== 's') el.style.width = `${Math.max(minW, Math.round(w0 + (ev.clientX - x0) / sc))}px`;
-			if (rz.dataset.rz !== 'e') el.style.height = `${Math.max(MIN.h, Math.round(h0 + (ev.clientY - y0) / sc))}px`;
-		};
-		const up = () => {
-			removeEventListener('pointermove', mv);
-			removeEventListener('pointerup', up);
-			prefs.w = el.offsetWidth;
-			prefs.h = el.offsetHeight;
-			savePrefs();
-		};
-		addEventListener('pointermove', mv);
-		addEventListener('pointerup', up);
-	});
-	root.addEventListener('dblclick', e => {
-		if (!e.target.closest?.('.rz')) return;
-		Object.assign(prefs, { w: 1180, h: 720, tw: 210, cw: 290 });
-		savePrefs();
-		applySize();
 	});
 };
 

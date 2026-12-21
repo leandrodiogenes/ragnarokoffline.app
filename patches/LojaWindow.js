@@ -32,6 +32,7 @@ import PACKET from 'Network/PacketStructure.js';
 import PACKETVER from 'Network/PacketVerManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
@@ -47,7 +48,9 @@ LojaWindow.render = () => html;
 // Como o NpcStore: o personagem não anda com a loja aberta.
 LojaWindow.mouseMode = GUIComponent.MouseMode.FREEZE;
 
-const SIZE = { w: 480, h: 600, minW: 420, minH: 380, maxW: 1400, maxH: 1400 };
+// w / h = largura e altura da janela inteira (0 = padrão do CSS, 480 x 600). Já era assim antes do WinResize (#1016):
+// o tamanho salvo continua valendo sem migração.
+const SIZE = { w: 480, h: 600, minW: 420, minH: 380 };
 const prefs = Preferences.get('LojaWindow', { x: 120, y: 90, w: SIZE.w, h: SIZE.h, enabled: true, sort: { buy: 'loja', sell: 'loja' } }, 1.0);
 if (!prefs.sort) prefs.sort = { buy: 'loja', sell: 'loja' };
 if (prefs.enabled === undefined) prefs.enabled = true;
@@ -887,40 +890,9 @@ function onDrop(event) {
 // ---------------------------------------------------------------------------
 // Tamanho
 // ---------------------------------------------------------------------------
-function applySize(w, h) {
-	w = Math.round(Math.min(SIZE.maxW, Math.max(SIZE.minW, w || SIZE.w)));
-	h = Math.round(Math.min(SIZE.maxH, Math.max(SIZE.minH, h || SIZE.h)));
-	LojaWindow._host.style.width = `${w}px`;
-	const box = $('#LojaWindow');
-	if (box) box.style.height = `${h}px`;
-}
-
+let resizer = null;
 function initResize() {
-	const handle = $('.lw-resize');
-	handle.addEventListener('mousedown', event => {
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		const host = LojaWindow._host;
-		const box = $('#LojaWindow');
-		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
-		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = box.offsetHeight;
-		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
-		const up = () => {
-			document.removeEventListener('mousemove', move, true);
-			document.removeEventListener('mouseup', up, true);
-			prefs.w = host.offsetWidth;
-			prefs.h = box.offsetHeight;
-			prefs.save?.();
-		};
-		document.addEventListener('mousemove', move, true);
-		document.addEventListener('mouseup', up, true);
-	});
-	handle.addEventListener('dblclick', () => {
-		prefs.w = SIZE.w;
-		prefs.h = SIZE.h;
-		prefs.save?.();
-		applySize(SIZE.w, SIZE.h);
-	});
+	resizer = WinResize.attach(LojaWindow, { box: () => $('#LojaWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH } });
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,7 +973,7 @@ LojaWindow.init = function () {
 };
 
 LojaWindow.onAppend = function () {
-	applySize(prefs.w, prefs.h);
+	resizer?.apply();
 };
 
 LojaWindow.onKeyDown = function (event) {

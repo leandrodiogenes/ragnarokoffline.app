@@ -22,6 +22,7 @@
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import Preferences from 'Core/Preferences.js';
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
@@ -42,7 +43,9 @@ const CMD = 'autosell';
 const AutoSellWindow = new GUIComponent('AutoSellWindow', css);
 AutoSellWindow.render = () => html;
 
-const SIZE = { w: 720, h: 600, minW: 560, minH: 420, maxW: 1800, maxH: 1400 };
+// Tamanho (WinResize, #1016): prefs.w/h = largura e altura do #AutoSellWindow (0 = padrão do CSS, 720 x 600).
+const SIZE = { w: 720, h: 600, minW: 560, minH: 420 };
+let resizer = null;
 const prefs = Preferences.get('AutoSellWindow', { x: 200, y: 80, w: SIZE.w, h: SIZE.h }, 1.0);
 
 const GROUPS = [
@@ -757,35 +760,11 @@ async function saveEditor() {
 // ---------------------------------------------------------------------------
 // Tamanho
 // ---------------------------------------------------------------------------
-function applySize(w, h) {
-	w = Math.round(Math.min(SIZE.maxW, Math.max(SIZE.minW, w || SIZE.w)));
-	h = Math.round(Math.min(SIZE.maxH, Math.max(SIZE.minH, h || SIZE.h)));
-	AutoSellWindow._host.style.width = `${w}px`;
-	const box = $('#AutoSellWindow');
-	if (box) box.style.height = `${h}px`;
-}
-
 function initResize() {
-	const handle = $('.aw-resize');
-	handle.addEventListener('mousedown', event => {
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		const host = AutoSellWindow._host;
-		const box = $('#AutoSellWindow');
-		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
-		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = box.offsetHeight;
-		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
-		const up = () => {
-			document.removeEventListener('mousemove', move, true);
-			document.removeEventListener('mouseup', up, true);
-			prefs.w = host.offsetWidth;
-			prefs.h = box.offsetHeight;
-			prefs.save?.();
-		};
-		document.addEventListener('mousemove', move, true);
-		document.addEventListener('mouseup', up, true);
+	resizer = WinResize.attach(AutoSellWindow, {
+		box: () => $('#AutoSellWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH },
 	});
-	handle.addEventListener('dblclick', () => { prefs.w = SIZE.w; prefs.h = SIZE.h; prefs.save?.(); applySize(SIZE.w, SIZE.h); });
+	resizer.apply();
 }
 
 // ---------------------------------------------------------------------------
@@ -860,7 +839,7 @@ AutoSellWindow.init = function () {
 };
 
 AutoSellWindow.onAppend = function () {
-	applySize(prefs.w, prefs.h);
+	resizer?.apply();
 	closeEditor();
 };
 

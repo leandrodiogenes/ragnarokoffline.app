@@ -26,8 +26,11 @@ import SkillDescription from 'UI/Components/SkillDescription/SkillDescription.js
 import htmlText from './CompanionPanel.html?raw';
 import cssText from './CompanionPanel.css?raw';
 import 'UI/Elements/Elements.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos do kit
 
 const CompanionPanel = new GUIComponent('CompanionPanel', cssText);
+/// WinResize (#1016): devolve o tamanho guardado no onAppend.
+let _resizer = null;
 
 CompanionPanel.render = () => htmlText;
 
@@ -1452,44 +1455,16 @@ CompanionPanel.init = function init() {
 
 	this.draggable('.titlebar');
 
-	// Resize grip. Dragging it sets an explicit size; the stored size wins over
-	// the content-driven default from then on. Double-click resets to auto.
-	const grip = root.querySelector('.resize-grip');
-	if (grip) {
-		const panel = root.querySelector('.panel');
-		grip.addEventListener('pointerdown', event => {
-			event.preventDefault();
-			event.stopPropagation();
-			const startX = event.clientX;
-			const startY = event.clientY;
-			const startW = panel.offsetWidth;
-			const startH = panel.offsetHeight;
-			grip.setPointerCapture(event.pointerId);
-			const move = ev => {
-				const w = Math.max(296, startW + (ev.clientX - startX));
-				const h = Math.max(160, startH + (ev.clientY - startY));
-				panel.style.width = `${w}px`;
-				panel.style.height = `${h}px`;
-			};
-			const up = () => {
-				grip.removeEventListener('pointermove', move);
-				grip.removeEventListener('pointerup', up);
-				_preferences.width = panel.offsetWidth;
-				_preferences.height = panel.offsetHeight;
-				_preferences.save();
-			};
-			grip.addEventListener('pointermove', move);
-			grip.addEventListener('pointerup', up);
-		});
-		grip.addEventListener('dblclick', event => {
-			event.stopPropagation();
-			panel.style.width = '';
-			panel.style.height = '';
-			_preferences.width = 0;
-			_preferences.height = 0;
-			_preferences.save();
-		});
-	}
+	// Redimensionar pelas 4 bordas e 4 cantos (WinResize do kit, #1016). As pegas ficam na janela inteira
+	// (#CompanionPanel), mas o tamanho vai no corpo (.panel), abaixo da barra de título do jogo: é o mesmo
+	// valor que a pega antiga gravava em width/height (0 = acompanhar o conteúdo). Clique duplo numa pega
+	// volta ao tamanho do conteúdo.
+	_resizer = WinResize.attach(this, {
+		box: () => root.querySelector('#CompanionPanel'),
+		target: () => root.querySelector('.panel'),
+		prefs: _preferences, keyW: 'width', keyH: 'height',
+		min: { w: 296, h: 160 }
+	});
 
 	root.querySelector('.titlebar .close').addEventListener('click', () => {
 		_hidePanel();
@@ -1572,11 +1547,7 @@ CompanionPanel.onRemove = function onRemove() {
 CompanionPanel.onAppend = function onAppend() {
 	// A size the player chose is applied here; with none, the panel keeps its
 	// content-driven width so nothing is ever cropped by a stale fixed value.
-	const panel = this.getRoot().querySelector('.panel');
-	if (panel) {
-		panel.style.width = _preferences.width ? `${_preferences.width}px` : '';
-		panel.style.height = _preferences.height ? `${_preferences.height}px` : '';
-	}
+	_resizer?.apply();
 	Object.assign(this._host.style, {
 		top: `${Math.min(Math.max(0, _preferences.y), Renderer.height - this._host.getBoundingClientRect().height)}px`,
 		left: `${Math.min(Math.max(0, _preferences.x), Renderer.width - this._host.getBoundingClientRect().width)}px`

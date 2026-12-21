@@ -20,6 +20,7 @@
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
@@ -1986,45 +1987,18 @@ BotWindow.init = function () {
 
 BotWindow.onAppend = function () {
 	Renderer.render(renderSprites);
-	applyHeight(prefs.h || 0);
+	resizer?.apply();
 };
 
 // ---------------------------------------------------------------------------
-// Altura ajustável: pega na borda de baixo (ponteiro: mouse, dedo e caneta). prefs.h = 0 é a altura padrão do CSS.
+// Tamanho (WinResize, #1016): bordas e cantos. prefs.w/h = largura e altura da janela (0 = padrão do CSS, 880 x 640).
+// Antes só a altura mudava e já era a da janela inteira (prefs.h): continua valendo sem migração.
 // ---------------------------------------------------------------------------
-const HEIGHT = { min: 420 };
-function applyHeight(h) {
-	const box = $('#BotWindow');
-	if (box) box.style.height = h ? `${Math.max(HEIGHT.min, Math.min(window.innerHeight - 20, Math.round(h)))}px` : '';
-}
+const MIN = { w: 880, h: 420 };
+let resizer = null;
 function initResize() {
-	const box = $('#BotWindow');
-	const handle = $('.bw-rs');
-	if (!box || !handle) return;
-	handle.addEventListener('pointerdown', event => {
-		if (event.button !== 0) return;
-		event.preventDefault();
-		event.stopPropagation();
-		const host = BotWindow._host;
-		const scale = host.getBoundingClientRect().height / host.offsetHeight || 1;  // escala da HUD
-		const sy = event.clientY, sh = box.offsetHeight;
-		try { handle.setPointerCapture(event.pointerId); } catch (_e) { /* ponteiro sintético */ }
-		box.classList.add('resizing');
-		const move = ev => applyHeight(sh + (ev.clientY - sy) / scale);
-		const up = () => {
-			handle.removeEventListener('pointermove', move);
-			handle.removeEventListener('pointerup', up);
-			handle.removeEventListener('pointercancel', up);
-			box.classList.remove('resizing');
-			prefs.h = box.offsetHeight;
-			prefs.save?.();
-		};
-		handle.addEventListener('pointermove', move);
-		handle.addEventListener('pointerup', up);
-		handle.addEventListener('pointercancel', up);
-	});
-	handle.addEventListener('dblclick', () => { prefs.h = 0; prefs.save?.(); applyHeight(0); });
-	applyHeight(prefs.h || 0);
+	resizer = WinResize.attach(BotWindow, { box: () => $('#BotWindow'), prefs, min: MIN });
+	resizer.apply();
 }
 
 BotWindow.onKeyDown = function (event) {

@@ -9,6 +9,7 @@
 import UIManager from 'UI/UIManager.js';
 import GUIComponent from 'UI/GUIComponent.js';
 import Preferences from 'Core/Preferences.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import Session from 'Engine/SessionStorage.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -20,7 +21,10 @@ import css from './AutoStoreWindow.css?raw';
 const AutoStoreWindow = new GUIComponent('AutoStoreWindow', css);
 AutoStoreWindow.render = () => html;
 
-const SIZE = { w: 720, h: 600, minW: 560, minH: 420, maxW: 1800, maxH: 1400 };
+// Tamanho (WinResize, #1016): prefs.w/h = largura e altura do #AutoStoreWindow (0 = padrão do CSS, 720 x 600,
+// o mesmo do Auto Sell: o CSS final é o AutoSellWindow.css + o AutoStoreWindow.css).
+const SIZE = { w: 720, h: 600, minW: 560, minH: 420 };
+let resizer = null;
 const prefs = Preferences.get('AutoStoreWindow', { x: 240, y: 100, w: SIZE.w, h: SIZE.h }, 1.0);
 
 let ask = null;
@@ -49,35 +53,11 @@ setInterval(tick, 8000);
 // ---------------------------------------------------------------------------
 // Tamanho
 // ---------------------------------------------------------------------------
-function applySize(w, h) {
-	w = Math.round(Math.min(SIZE.maxW, Math.max(SIZE.minW, w || SIZE.w)));
-	h = Math.round(Math.min(SIZE.maxH, Math.max(SIZE.minH, h || SIZE.h)));
-	AutoStoreWindow._host.style.width = `${w}px`;
-	const box = $('#AutoStoreWindow');
-	if (box) box.style.height = `${h}px`;
-}
-
 function initResize() {
-	const handle = $('.aw-resize');
-	handle.addEventListener('mousedown', event => {
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		const host = AutoStoreWindow._host;
-		const box = $('#AutoStoreWindow');
-		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
-		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = box.offsetHeight;
-		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
-		const up = () => {
-			document.removeEventListener('mousemove', move, true);
-			document.removeEventListener('mouseup', up, true);
-			prefs.w = host.offsetWidth;
-			prefs.h = box.offsetHeight;
-			prefs.save?.();
-		};
-		document.addEventListener('mousemove', move, true);
-		document.addEventListener('mouseup', up, true);
+	resizer = WinResize.attach(AutoStoreWindow, {
+		box: () => $('#AutoStoreWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH },
 	});
-	handle.addEventListener('dblclick', () => { prefs.w = SIZE.w; prefs.h = SIZE.h; prefs.save?.(); applySize(SIZE.w, SIZE.h); });
+	resizer.apply();
 }
 
 // ---------------------------------------------------------------------------
@@ -150,7 +130,7 @@ function initDrop() {
 }
 
 AutoStoreWindow.onAppend = function () {
-	applySize(prefs.w, prefs.h);
+	resizer?.apply();
 };
 
 AutoStoreWindow.onKeyDown = function (event) {

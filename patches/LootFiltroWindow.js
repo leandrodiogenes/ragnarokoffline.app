@@ -10,6 +10,7 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import Preferences from 'Core/Preferences.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -27,7 +28,8 @@ import {
 import * as LF from './LootFiltro.js';
 import css from './LootFiltroWindow.css?raw';
 
-const prefs = Preferences.get('LootFiltroWindow', { x: 120, y: 60, w: 1000, h: 600, detMap: 300, detRules: 300, tab: 'map', sortK: 'chance', sortD: -1, chip: 'all', rv: 'item', tierPick: 2 }, 1.0);
+// w / h = largura e altura da janela (0 = padrão do CSS, 1000 x 600; WinResize, #1016). Mesmo significado de antes: sem migração.
+const prefs = Preferences.get('LootFiltroWindow', { x: 120, y: 60, w: 0, h: 0, detMap: 300, detRules: 300, tab: 'map', sortK: 'chance', sortD: -1, chip: 'all', rv: 'item', tierPick: 2 }, 1.0);
 const save = () => prefs.save?.();
 const TABS = ['map', 'rules', 'hist', 'prot', 'cfg'];
 const TYPES = [['equip', 'Equipamentos'], ['use', 'Consumíveis'], ['etc', 'Etc'], ['card', 'Cartas']];
@@ -144,7 +146,6 @@ win.render = () => `<div id="LootFiltroWindow" class="ui-win ui-scope">
 		<span class="lfw-meta"></span><span class="ui-grow"></span>
 		<label class="ui-switch"><input type="checkbox" data-a="widget"><i></i>Widget</label>
 	</div>
-	<span class="lfw-rs" data-d="e" title="Redimensionar"></span><span class="lfw-rs" data-d="s" title="Redimensionar"></span><span class="lfw-rs" data-d="se" title="Redimensionar (duplo clique volta ao padrão)"></span>
 </div>`;
 win.needFocus = true;
 win.keepOpen = false;
@@ -492,30 +493,17 @@ function soon() { if (drawQueued) return; drawQueued = requestAnimationFrame(() 
 
 // ---------------------------------------------------------------- tamanho da janela e divisória
 const MIN_W = 760, MIN_H = 440, DET = [240, 560];
-function applySize() {
+let resizer = null;
+/** Largura das colunas de detalhe (divisórias). O tamanho da janela é do WinResize. */
+function applyDet() {
 	const box = $('#LootFiltroWindow');
-	box.style.width = `${Math.max(MIN_W, Math.min(innerWidth - 20, prefs.w))}px`;
-	box.style.height = `${Math.max(MIN_H, Math.min(innerHeight - 20, prefs.h))}px`;
 	box.style.setProperty('--det-map', `${prefs.detMap}px`);
 	box.style.setProperty('--det-rules', `${prefs.detRules}px`);
 }
 function initResize() {
 	const box = $('#LootFiltroWindow');
 	const scale = () => win._host.getBoundingClientRect().width / (win._host.offsetWidth || 1) || 1;
-	box.querySelectorAll('.lfw-rs').forEach(hd => {
-		const dx = hd.dataset.d.includes('e'), dy = hd.dataset.d.includes('s');
-		hd.addEventListener('pointerdown', ev => {
-			if (ev.button !== 0) return;
-			ev.preventDefault(); ev.stopPropagation();
-			const k = scale(), sx = ev.clientX, sy = ev.clientY, sw = box.offsetWidth, sh = box.offsetHeight;
-			try { hd.setPointerCapture(ev.pointerId); } catch { /* ponteiro sintético */ }
-			box.classList.add('resizing');
-			const move = e => { if (dx) prefs.w = Math.round(sw + (e.clientX - sx) / k); if (dy) prefs.h = Math.round(sh + (e.clientY - sy) / k); applySize(); };
-			const up = () => { hd.removeEventListener('pointermove', move); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); box.classList.remove('resizing'); prefs.w = box.offsetWidth; prefs.h = box.offsetHeight; save(); };
-			hd.addEventListener('pointermove', move); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
-		});
-		hd.addEventListener('dblclick', () => { prefs.w = 1000; prefs.h = 600; save(); applySize(); });
-	});
+	resizer = WinResize.attach(win, { box, prefs, min: { w: MIN_W, h: MIN_H } });
 	box.querySelectorAll('.lfw-split').forEach(bar => {
 		const key = bar.dataset.split;
 		bar.addEventListener('pointerdown', ev => {
@@ -524,13 +512,13 @@ function initResize() {
 			const k = scale(), sx = ev.clientX, w0 = prefs[key];
 			try { bar.setPointerCapture(ev.pointerId); } catch { /* ponteiro sintético */ }
 			bar.classList.add('drag');
-			const move = e => { prefs[key] = Math.round(Math.max(DET[0], Math.min(DET[1], w0 - (e.clientX - sx) / k))); applySize(); };
+			const move = e => { prefs[key] = Math.round(Math.max(DET[0], Math.min(DET[1], w0 - (e.clientX - sx) / k))); applyDet(); };
 			const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); bar.classList.remove('drag'); save(); };
 			bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
 		});
-		bar.addEventListener('dblclick', () => { prefs[key] = 300; save(); applySize(); });
+		bar.addEventListener('dblclick', () => { prefs[key] = 300; save(); applyDet(); });
 	});
-	applySize();
+	applyDet();
 }
 
 // ---------------------------------------------------------------- montagem
@@ -645,7 +633,8 @@ win.init = function () {
 	syncAdd();
 };
 win.onAppend = function () {
-	applySize();
+	resizer?.apply();
+	applyDet();
 	if (!ui.view) ui.view = curMap();
 	setTab(ui.tab);
 	setSub();

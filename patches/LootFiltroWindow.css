@@ -1,7 +1,6 @@
 /* Filtro de Loot: a janela (épico 48, #882). Prévia aprovada: ro-source/docs/lootfiltro/preview.html. Só tokens e kit do tema. */
 :host{--ui-mod:var(--ui-bad)}
-#LootFiltroWindow{position:relative;display:flex;flex-direction:column;width:1000px;height:600px;min-width:760px;min-height:440px}
-#LootFiltroWindow.resizing{user-select:none}
+#LootFiltroWindow{position:relative;display:flex;flex-direction:column;width:1000px;height:600px;min-width:760px;min-height:440px;max-width:calc(100vw - 20px);max-height:calc(100vh - 20px)}
 #LootFiltroWindow .lfw-title{cursor:move}
 #LootFiltroWindow .lfw-tabs{flex:none;padding:8px 10px 0}
 #LootFiltroWindow .lfw-body{position:relative;flex:1;min-height:0;padding:0;gap:0}
@@ -179,9 +178,4 @@
 /* rodapé e bordas de redimensionar */
 #LootFiltroWindow .lfw-meta{color:var(--ui-tx-3)}
 #LootFiltroWindow .lfw-on{font-weight:600}
-#LootFiltroWindow .lfw-rs{position:absolute;z-index:105}
-#LootFiltroWindow .lfw-rs[data-d=e]{top:34px;right:0;bottom:18px;width:5px;cursor:ew-resize}
-#LootFiltroWindow .lfw-rs[data-d=s]{left:0;right:18px;bottom:0;height:5px;cursor:ns-resize}
-#LootFiltroWindow .lfw-rs[data-d=se]{right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;
-  background:linear-gradient(135deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 60%,transparent 60%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 80%,transparent 80%)}
-#LootFiltroWindow .lfw-rs:hover{background-color:color-mix(in srgb,var(--ui-ac) 25%,transparent)}
+/* redimensionar: WinResize do kit (bordas e cantos, #1016) */

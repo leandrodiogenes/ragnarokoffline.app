@@ -1,6 +1,6 @@
-:host{--ui-mod:#d08a4a; width: 720px; }
+:host{--ui-mod:#d08a4a}
 
-#AutoSellWindow{position: relative;display: flex;flex-direction: column;height: 600px;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
+#AutoSellWindow{position: relative;display: flex;flex-direction: column;width: 720px;height: 600px;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
 #AutoSellWindow * { box-sizing: border-box; }
 #AutoSellWindow [hidden] { display: none !important; }
 
@@ -149,10 +149,7 @@
 #AutoSellWindow .aw-status.ok { color: var(--ui-ok); }
 #AutoSellWindow .aw-status.error { color: var(--ui-bad); }
 
-#AutoSellWindow .aw-resize {
-	position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
-	background: linear-gradient(135deg, transparent 50%, var(--ui-tile-h) 50%, var(--ui-tile-h) 60%, transparent 60%, transparent 70%, var(--ui-tile-h) 70%, var(--ui-tile-h) 80%, transparent 80%);
-}
+/* Redimensionar: WinResize do kit (4 bordas e 4 cantos, #1016) */
 
 /* Proteções (#284, #285): mesmo painel da Central de Reciclagem (ItemGuard) */
 #AutoSellWindow .aw-guard { margin-left: auto; display: inline-flex; align-items: center; }

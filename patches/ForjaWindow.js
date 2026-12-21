@@ -23,6 +23,7 @@ import html from './ForjaWindow.html?raw';
 import css from './ForjaWindow.css?raw';
 
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js'; // campo de busca único (#555)
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 const CMD = 'forgeui';
 const TIERS = ['', 'T1 (nível 1 a 30)', 'T2 (31 a 60)', 'T3 (61 a 99)', 'T4 (100 a 150)', 'T5 (151 a 199)', 'T6 (200 ou mais)', 'Shadow'];
 const pct = n => `${(n / 10).toLocaleString('pt-BR')}%`;   // o servidor manda décimos de 1%
@@ -498,14 +499,10 @@ async function offRun(gear, g) {
 }
 
 // ---------------------------------------------------------------- tamanho e divisória (#764)
-/** Tamanho: largura no host, altura no #ForjaWindow; 0 = padrão (o do CSS). A lista guarda a largura (prefs.left). */
+/** Tamanho (WinResize, #1016): prefs.w/h = largura e altura do #ForjaWindow (0 = padrão do CSS, 900 x 690), as mesmas chaves de
+ *  antes (a largura era a do host, que é a da janela). A lista guarda a largura (prefs.left). */
 const SIZE = { minW: 780, minH: 560, left: 330, minLeft: 240, minRight: 380 };
-function applySize(w, h) {
-	const box = $('#ForjaWindow');
-	win._host.style.width = w ? `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px` : '';
-	box.style.height = h ? `${Math.max(SIZE.minH, Math.min(window.innerHeight - 20, h))}px` : '';
-	applySplit();
-}
+let resizer = null;
 function applySplit() {
 	const main = $('.fj-main'), width = main.clientWidth - 24 - 10;
 	const left = !prefs.left ? 0 : main.clientWidth ? Math.max(SIZE.minLeft, Math.min(width - SIZE.minRight, prefs.left)) : prefs.left;   // sem largura ainda: vale o salvo
@@ -529,14 +526,9 @@ function dragWith(handle, start, move, end) {
 	});
 }
 function initResize() {
-	const box = $('#ForjaWindow'), split = $('.fj-split');
-	root().querySelectorAll('.fj-rs').forEach(handle => {
-		const dx = handle.dataset.d.includes('e'), dy = handle.dataset.d.includes('s');
-		dragWith(handle, () => ({ w: win._host.offsetWidth, h: box.offsetHeight }),
-			(s0, x, y) => applySize(dx ? s0.w + x : (prefs.w ? s0.w : 0), dy ? s0.h + y : (prefs.h ? s0.h : 0)),
-			() => { if (dx) prefs.w = win._host.offsetWidth; if (dy) prefs.h = box.offsetHeight; });
-		handle.addEventListener('dblclick', () => { prefs.w = 0; prefs.h = 0; prefs.save?.(); applySize(0, 0); });
-	});
+	const split = $('.fj-split');
+	// bordas e cantos (#1016); a divisória só se ajusta (barato) a cada passo
+	resizer = WinResize.attach(win, { box: () => $('#ForjaWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH }, onResize: applySplit });
 	// a lista mantém a largura: só o detalhe acompanha o tamanho da janela
 	dragWith(split, () => $('.fj-left').offsetWidth, (left, x) => { prefs.left = Math.round(left + x); applySplit(); split.classList.add('drag'); }, () => split.classList.remove('drag'));
 	split.addEventListener('dblclick', () => { prefs.left = 0; prefs.save?.(); applySplit(); });
@@ -1221,8 +1213,8 @@ let config = null;   // { now, def, native, edit, kind }
 function showConfig(on) {
 	$('.fj-config').hidden = !on;
 	$('#ForjaWindow').classList.toggle('fj-configuring', on);
-	win._host.style.width = on ? '980px' : '';
-	if (!on) { config = null; applySize(prefs.w || 0, prefs.h || 0); }
+	// com o painel, pelo menos 980 px de largura (min-width do .fj-configuring), por cima do tamanho do WinResize
+	if (!on) { config = null; resizer?.apply(); } else applySplit();
 }
 async function openConfig() {
 	try { const raw = await request('cfg'); config = { ...raw, edit: { ...raw.now }, kind: 'armor1' }; } catch (error) { setMessage(error.message, 'error'); return; }
@@ -1384,7 +1376,7 @@ win.init = function () {
 	});
 };
 // Ao voltar de uma troca de mapa, espera o personagem entrar.
-win.onAppend = function () { applySize(prefs.w || 0, prefs.h || 0); hookInventory(); draw(); if (dirty) changed(2500); };
+win.onAppend = function () { resizer?.apply(); hookInventory(); draw(); if (dirty) changed(2500); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (!$('.fj-help-back').hidden) $('.fj-help-back').hidden = true;

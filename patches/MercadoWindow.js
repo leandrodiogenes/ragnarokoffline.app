@@ -32,7 +32,8 @@ import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
 import ItemCategory from 'UI/Components/ItemCategory/ItemCategory.js';   // #750: abas iguais às da Mochila/Kafra
-import UiTheme from 'UI/Components/UiTheme/UiTheme.js';   // máscara de milhar nos campos de preço
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos   // máscara de milhar nos campos de preço
 import MercadoItem from './MercadoItem.js';
 import MercadoAdmin from './MercadoAdmin.js';   // #725: Ajustes em seções   // #722: mercado do item (preço por dia, ordens, histórico)
 import { item as clientItem, itemIcon } from 'Plugins/Ragnarok/PluginWindows.mjs';
@@ -46,11 +47,12 @@ const CMD = 'mercado';
 const MercadoWindow = new GUIComponent('MercadoWindow', css);
 MercadoWindow.render = () => html;
 const position = Preferences.get('MercadoWindow', { x: 220, y: 90 }, 1.0);
-// Tamanho: o padrão é também o mínimo. `ord` = fração da altura que as ordens
-// de compra ocupam na aba Vender (acompanha a janela quando ela cresce).
-const SIZE = { w: 900, h: 560, maxW: 3000, maxH: 1600 };
-if (!position.w) position.w = SIZE.w;
-if (!position.h) position.h = SIZE.h;
+// Tamanho (WinResize, #1016): `w`/`bh` = largura e altura da janela (0 = padrão do CSS: 900 x título + 560).
+// O padrão é também o mínimo. `h` antigo era a altura só do corpo: vira `bh` no primeiro onAppend.
+// `ord` = fração da altura que as ordens de compra ocupam na aba Vender (acompanha a janela quando ela cresce).
+const SIZE = { w: 900, h: 560 };
+const MIN = { w: SIZE.w, h: SIZE.h };   // h ganha a altura do título no onAppend
+let resizer = null;
 if (!position.ord) position.ord = 0.3;
 if (!position.aiRes) position.aiRes = 200;
 if (!position.catW) position.catW = 150;   // largura da lista de categorias (Comprar)   // altura do resultado da busca (Admin > Preço de itens)
@@ -2305,21 +2307,25 @@ async function moveZeny(dep) {
 // ---------------------------------------------------------------------------
 // Tamanho da janela e divisória das ordens (persistidos)
 // ---------------------------------------------------------------------------
-function applySize(w, h) {
-	const host = MercadoWindow._host;
-	const body = $('.mw-body');
-	if (!host || !body) return;
-	const cw = Math.round(Math.min(SIZE.maxW, Math.max(SIZE.w, Number(w) || SIZE.w)));
-	const ch = Math.round(Math.min(SIZE.maxH, Math.max(SIZE.h, Number(h) || SIZE.h)));
-	host.style.width = `${cw}px`;
-	body.style.height = `${ch}px`;
-	applySplit();
+/** Título e bordas somados ao corpo mínimo; converte o tamanho salvo antes do #1016 (h = altura do corpo). */
+function applySize() {
+	const box = $('#MercadoWindow'), body = $('.mw-body');
+	const chrome = box && body ? box.offsetHeight - body.offsetHeight : 0;   // título + bordas
+	MIN.h = SIZE.h + chrome;
+	if (!position.rs) {
+		position.rs = 1;
+		position.bh = position.h > SIZE.h ? Math.round(position.h + chrome) : 0;
+		if (position.w <= SIZE.w) position.w = 0;
+		delete position.h;
+		position.save?.();
+	}
+	resizer?.apply();
 }
 function applySplit() {
 	const box = $('.mw-orders');
 	const body = $('.mw-body');
 	if (!box || !body) return;
-	const h = body.offsetHeight || position.h;
+	const h = body.offsetHeight || SIZE.h;
 	box.style.height = `${Math.round(Math.min(h - 220, Math.max(60, h * position.ord)))}px`;
 	// #744: o mercado do item embutido ocupa a área das ordens (mais o título delas)
 	const smk = $('.mw-sell-mk');
@@ -2353,30 +2359,9 @@ function initCatSplit() {
 
 function initResize() {
 	initCatSplit();
-	const handle = $('.mw-resize');
-	handle.addEventListener('mousedown', event => {
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		const host = MercadoWindow._host;
-		const body = $('.mw-body');
-		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;  // escala da HUD
-		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = body.offsetHeight;
-		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
-		const up = () => {
-			document.removeEventListener('mousemove', move, true);
-			document.removeEventListener('mouseup', up, true);
-			position.w = host.offsetWidth;
-			position.h = body.offsetHeight;
-			position.save?.();
-		};
-		document.addEventListener('mousemove', move, true);
-		document.addEventListener('mouseup', up, true);
-	});
-	handle.addEventListener('dblclick', () => {
-		position.w = SIZE.w;
-		position.h = SIZE.h;
-		position.save?.();
-		applySize(SIZE.w, SIZE.h);
+	resizer = WinResize.attach(MercadoWindow, {
+		box: () => $('#MercadoWindow'), prefs: position, min: MIN, keyH: 'bh',
+		onResize: () => applySplit(),
 	});
 	// divisória entre os anúncios e as ordens de compra (aba Vender)
 	$('.mw-split').addEventListener('mousedown', event => {
@@ -2835,7 +2820,7 @@ MercadoWindow.init = function () {
 MercadoWindow.onAppend = function () {
 	hookInventory();
 	if (detail) closeDetail();
-	applySize(position.w, position.h);
+	applySize();
 	clearInterval(lojasTimer);
 	lojasTimer = setInterval(drawLojas, 15000);
 };

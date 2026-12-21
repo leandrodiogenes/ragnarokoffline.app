@@ -6,6 +6,7 @@
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Client from 'Core/Client.js';
@@ -1033,13 +1034,9 @@ win.worldPinsOf = async function (world) {
 	if (!acct) { try { await loadAcct(); } catch (_e) { return []; } }
 	return pins(world);
 };
-/** Tamanho: largura no host, altura no #AtlasWindow; 0 = padrão (o do CSS). */
-const SIZE = { w: 1320, h: 780, minW: 900, minH: 520 };
-function applySize(w, h) {
-	const box = $('#AtlasWindow');
-	win._host.style.width = w ? `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px` : '';
-	box.style.height = h ? `${Math.max(SIZE.minH, Math.min(window.innerHeight - 20, h))}px` : '';
-}
+/** Tamanho (WinResize, #1016): prefs.w/h = largura e altura do #AtlasWindow; 0 = padrão do CSS. */
+const MIN = { w: 900, h: 520 };
+let resizer = null;
 /** Larguras das colunas (#352): lista à esquerda; no mapa-múndi, a ficha à direita. 0 = padrão do CSS. */
 function applySplit() {
 	const body = $('.at-body');
@@ -1075,31 +1072,10 @@ function initSplit() {
 	});
 	applySplit();
 }
-/** Pegas na borda direita, na de baixo e no canto; ponteiro vale para mouse, dedo e caneta. */
+/** Pegas nas 4 bordas e nos 4 cantos (kit); o conteúdo é flex e acompanha a altura. */
 function initResize() {
-	const box = $('#AtlasWindow');
-	box.querySelectorAll('.at-rs').forEach(handle => {
-		const dx = handle.dataset.d.includes('e'), dy = handle.dataset.d.includes('s');
-		handle.addEventListener('pointerdown', event => {
-			if (event.button !== 0) return;
-			event.preventDefault(); event.stopPropagation();
-			const host = win._host, scale = host.getBoundingClientRect().width / host.offsetWidth || 1;   // escala da HUD
-			const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = box.offsetHeight;
-			try { handle.setPointerCapture(event.pointerId); } catch (_e) { /* ponteiro sintético */ }
-			box.classList.add('resizing');
-			const move = ev => applySize(dx ? sw + (ev.clientX - sx) / scale : (prefs.w ? sw : 0), dy ? sh + (ev.clientY - sy) / scale : (prefs.h ? sh : 0));
-			const up = () => {
-				handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
-				box.classList.remove('resizing');
-				if (dx) prefs.w = host.offsetWidth;
-				if (dy) prefs.h = box.offsetHeight;
-				prefs.save?.();
-			};
-			handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
-		});
-		handle.addEventListener('dblclick', () => { prefs.w = 0; prefs.h = 0; prefs.save?.(); applySize(0, 0); });
-	});
-	applySize(prefs.w || 0, prefs.h || 0);
+	resizer = WinResize.attach(win, { box: () => $('#AtlasWindow'), prefs, min: MIN });
+	resizer.apply();
 }
 win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
@@ -1192,7 +1168,7 @@ win.init = function () {
 	keyControl = mountHotkeyControl({ root: root(), record: $('.at-key'), clear: $('.at-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
 	quickControl = mountHotkeyControl({ root: root(), record: $('.at-qkey'), clear: $('.at-qkey-clear'), theme: 'dark', get: quickKey.key, set: quickKey.set });
 };
-win.onAppend = function () { applySize(prefs.w || 0, prefs.h || 0); clearInterval(win._anim); win._anim = setInterval(animate, 100); draw(); };
+win.onAppend = function () { resizer?.apply(); clearInterval(win._anim); win._anim = setInterval(animate, 100); draw(); };
 win.onRemove = function () {
 	clearInterval(win._anim);
 	rowCache.clear();

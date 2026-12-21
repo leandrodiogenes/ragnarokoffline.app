@@ -148,6 +148,49 @@ def apply(root, rb):
         inv_common.write_text(_c)
         print("inventory size now persists (tracked width, save on resize end, 14-col migration)")
 
+    # ---- #1016: mudar de tamanho pelo WinResize do kit (4 bordas e 4 cantos) ----
+    # Só no layout com linhas extras (V3; o V1/V2 de altura em linhas fixas segue nativo). O tamanho continua em
+    # passos de slot: o WinResize pede um tamanho em px e o Component.resize() arredonda para colunas e linhas
+    # de 40 px. A pega antiga do canto (.extend) sai. Clique duplo numa pega volta às colunas e altura padrão.
+    _c = inv_common.read_text()
+    if "/* mochila-winresize */" in _c:
+        print("InventoryCommon.js already resizes by WinResize")
+    else:
+        _reps = [
+            (
+                "import { htmlToText } from 'Utils/HtmlHelper.js';\n",
+                "import { htmlToText } from 'Utils/HtmlHelper.js';\n"
+                "import WinResize from 'UI/Components/UiTheme/WinResize.js'; /* mochila-winresize */\n",
+            ),
+            (
+                "\t\tif (extendBtn) {\n\t\t\textendBtn.addEventListener('mousedown', onResize);\n\t\t}\n",
+                "\t\tif (extendBtn && !resizableHeight) {\n"
+                "\t\t\textendBtn.remove();\n"
+                "\t\t\tconst _rsX = 8 + 13; // borda + barra de rolagem (Component.resize)\n"
+                "\t\t\tWinResize.attach(Component, {\n"
+                "\t\t\t\tbox: () => Component.getRoot().firstElementChild, target: () => Component._host,\n"
+                "\t\t\t\tmin: { w: _rsX + 6 * 40, h: defaultHeight },\n"
+                "\t\t\t\tsize: (w, h) => Component.resize(\n"
+                "\t\t\t\t\tw ? Math.round((w - _rsX) / 40) : prefDefaults.width,\n"
+                "\t\t\t\t\th ? defaultHeight + Math.round((h - defaultHeight) / 40) * 40 : defaultHeight),\n"
+                "\t\t\t\tonEnd: () => {\n"
+                "\t\t\t\t\tif (_width) { _preferences.width = _width; }\n"
+                "\t\t\t\t\tif (extraRows) { _preferences.height = _height || defaultHeight; }\n"
+                "\t\t\t\t\ttry { _preferences.save(); } catch (_e) {}\n"
+                "\t\t\t\t},\n"
+                "\t\t\t});\n"
+                "\t\t} else if (extendBtn) {\n"
+                "\t\t\textendBtn.addEventListener('mousedown', onResize);\n"
+                "\t\t}\n",
+            ),
+        ]
+        for _a, _b in _reps:
+            if _c.count(_a) != 1:
+                sys.exit(f"InventoryCommon.js: WinResize anchor not unique: {_a!r}")
+            _c = _c.replace(_a, _b, 1)
+        inv_common.write_text(_c + "\n/* mochila-winresize */\n")
+        print("inventory resizes by WinResize (edges and corners, 40 px steps)")
+
     # ---- Mochila: busca + ordenacao no inventario (InventoryV3) ----
     # A vanilla so tem as abas Use/Eqp/Etc/Fav. Adicionamos uma barra com campo de
     # busca por nome + um seletor de ordenacao (ordem/nome/tipo/quantidade). A busca

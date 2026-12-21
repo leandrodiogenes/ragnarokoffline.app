@@ -33,14 +33,31 @@ import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 
 const CMD = 'caixasui';
 const SIZE = { w: 1400, h: 800 };
 const STORE = 'CaixasWindow.size';
+const MIN = { w: 1000, h: 520 };
+// Tamanho guardado no localStorage (mesma chave e mesmo formato de antes: largura/altura da janela inteira).
+// O WinResize grava w/h e chama save(); 0 = tamanho do CSS (1400×800). Clique duplo numa pega volta ao padrão.
+const sizePrefs = (() => {
+	let v = {};
+	try { v = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch { /* padrão */ }
+	return {
+		w: Number(v.w) || 0, h: Number(v.h) || 0,
+		save() {
+			try {
+				if (this.w || this.h) localStorage.setItem(STORE, JSON.stringify({ w: this.w, h: this.h }));
+				else localStorage.removeItem(STORE);
+			} catch { /* cheio */ }
+		},
+	};
+})();
 
 const CSS = `
 :host{--ui-mod:#c9a24a}
-#CaixasWindow{display:flex;flex-direction:column;position:relative;min-width:1000px;min-height:520px}
+#CaixasWindow{display:flex;flex-direction:column;position:relative;width:1400px;height:800px;max-width:calc(100vw - 20px);max-height:calc(100vh - 40px);min-width:1000px;min-height:520px}
 .cx-title{touch-action:none}
 .cx-body{flex:1;min-height:0;display:grid;grid-template-columns:200px minmax(0,1fr);gap:var(--ui-gap);padding:var(--ui-pad)}
 .cx-side{display:flex;flex-direction:column;gap:8px;min-height:0}
@@ -95,10 +112,6 @@ tr.gone .name{text-decoration:line-through}
 .cx-msg.bad{color:var(--ui-bad)}
 .cx-msg.ok{color:var(--ui-ok)}
 .cx-msg.warn{color:var(--ui-warn)}
-.rz{position:absolute;z-index:5;touch-action:none}
-.rz.e{top:30px;right:-3px;bottom:8px;width:7px;cursor:ew-resize}
-.rz.s{left:8px;right:8px;bottom:-3px;height:7px;cursor:ns-resize}
-.rz.se{right:-3px;bottom:-3px;width:14px;height:14px;cursor:nwse-resize}
 .cx-items{position:absolute;inset:40px 50px;z-index:105;box-shadow:var(--ui-shadow);display:flex;flex-direction:column}
 .cx-items[hidden]{display:none}
 .cx-items .ix-body{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr);gap:var(--ui-gap);padding:var(--ui-pad)}
@@ -140,7 +153,6 @@ const HTML = `<div id="CaixasWindow" class="ui-win">
 <div class="ui-win-foot"><span class="cx-msg">&nbsp;</span><span class="grow"></span>
 	<button class="ui-btn ghost cx-reset">Restaurar padrões desta aba</button>
 	<button class="ui-btn ghost cx-undo">Desfazer</button><button class="ui-btn pri cx-save">Salvar</button></div>
-<div class="rz e" data-rz="e"></div><div class="rz s" data-rz="s"></div><div class="rz se" data-rz="se" title="Arraste para redimensionar · clique duplo volta ao tamanho padrão"></div>
 <div class="cx-items ui-win" hidden>
 	<div class="ui-win-title"><span class="ui-title-text">Itens das caixas</span><button class="ui-titlebtn ui-x ix-close" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body ix-body"><div class="ui-tabs vert ix-boxes"></div><div class="ix-main"></div></div>
@@ -1153,17 +1165,14 @@ win.close = function () {
 };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 
-function applySize(w, h) {
-	const el = $('#CaixasWindow');
-	el.style.width = `${Math.min(w, window.innerWidth - 20)}px`;
-	el.style.height = `${Math.min(h, window.innerHeight - 40)}px`;
-}
+let resizer = null;
 
 win.init = function () {
-	let size = SIZE;
-	try { size = { ...SIZE, ...JSON.parse(localStorage.getItem(STORE) || '{}') }; } catch { /* padrão */ }
-	applySize(size.w, size.h);
-	this._host.style.left = `${Math.max(0, (window.innerWidth - Math.min(size.w, window.innerWidth - 20)) / 2)}px`;
+	// redimensionar pelas 4 bordas e 4 cantos (WinResize, #1016)
+	resizer = WinResize.attach(this, { box: () => $('#CaixasWindow'), prefs: sizePrefs, min: MIN });
+	resizer.apply();
+	const w0 = sizePrefs.w || SIZE.w;
+	this._host.style.left = `${Math.max(0, (window.innerWidth - Math.min(w0, window.innerWidth - 20)) / 2)}px`;
 	this._host.style.top = '40px';
 	this.draggable('.cx-title');
 	const root = this.getRoot();
@@ -1264,28 +1273,8 @@ win.init = function () {
 		if (t.matches('[data-bq]')) { bq = t.value; clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
 		if (t.matches('.pk-q')) { clearTimeout(pickTimer); pickTimer = setTimeout(drawPick, 150); }
 	});
-	// redimensionar pelas bordas (clique duplo volta ao padrão)
-	root.addEventListener('pointerdown', e => {
-		const rz = e.target.closest?.('.rz');
-		if (!rz) return;
-		const el = $('#CaixasWindow'), r0 = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
-		e.preventDefault();
-		rz.setPointerCapture?.(e.pointerId);  // toque e caneta: o arraste não escapa (UI-PADROES, "Toque")
-		const mv = ev => {
-			if (rz.dataset.rz !== 's') el.style.width = `${Math.max(1000, r0.width + ev.clientX - x0)}px`;
-			if (rz.dataset.rz !== 'e') el.style.height = `${Math.max(520, r0.height + ev.clientY - y0)}px`;
-		};
-		const up = () => {
-			removeEventListener('pointermove', mv);
-			removeEventListener('pointerup', up);
-			const b = el.getBoundingClientRect();
-			localStorage.setItem(STORE, JSON.stringify({ w: Math.round(b.width), h: Math.round(b.height) }));
-		};
-		addEventListener('pointermove', mv);
-		addEventListener('pointerup', up);
-	});
-	root.addEventListener('dblclick', e => { if (e.target.closest?.('.rz')) { localStorage.removeItem(STORE); applySize(SIZE.w, SIZE.h); } });
 };
+win.onAppend = function () { resizer?.apply(); };  // tamanho guardado, sem passar da tela
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (visual.active) closeViewer();

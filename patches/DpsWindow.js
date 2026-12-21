@@ -14,6 +14,7 @@ import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import EntityManager from 'Renderer/EntityManager.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import { createTip, section, footer } from 'UI/Components/Tooltips/HoverCard.js';
@@ -78,39 +79,13 @@ function sendPower() {
 	if (!ask) { pendingPower = true; return Promise.resolve(); }
 	return ask('dpsui', `power ${isOn() ? 1 : 0}`, 8000).catch(() => {});
 }
-/** Tamanho escolhido pelo jogador (prefs.w/h; 0 = o do CSS, 1040 x 720). */
+/** Tamanho (WinResize, #1016): prefs.w/h = largura e altura da janela (0 = o do CSS, 1040 x 720), as mesmas chaves de antes.
+ *  Desligado, o CSS (#DpsWindow.off) deixa a janela com 480 px só com o aviso e esconde as pegas.
+ *  O draw() é pesado: só ao soltar a pega e no clique duplo (onEnd), nunca a cada passo do arraste. */
 const SIZE = { minW: 760, minH: 420 };
-function applySize(w, h) {
-	const box = win.getRoot?.()?.querySelector('#DpsWindow');
-	if (!win._host || !box) return;
-	win._host.style.width = w ? `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px` : '';
-	box.style.height = h ? `${Math.max(SIZE.minH, Math.min(window.innerHeight - 20, h))}px` : '';
-}
-/** Pegas na borda direita, na de baixo e no canto; ponteiro vale para mouse, dedo e caneta. Clique duplo volta ao padrão. */
+let resizer = null;
 function initResize() {
-	const box = $('#DpsWindow');
-	box.querySelectorAll('.dp-rs').forEach(handle => {
-		const dx = handle.dataset.d.includes('e'), dy = handle.dataset.d.includes('s');
-		handle.addEventListener('pointerdown', event => {
-			if (event.button !== 0) return;
-			event.preventDefault(); event.stopPropagation();
-			const host = win._host, scale = host.getBoundingClientRect().width / host.offsetWidth || 1;   // escala da HUD
-			const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = box.offsetHeight;
-			try { handle.setPointerCapture(event.pointerId); } catch (_e) { /* ponteiro sintético */ }
-			box.classList.add('resizing');
-			const move = ev => applySize(dx ? sw + (ev.clientX - sx) / scale : (prefs.w ? sw : 0), dy ? sh + (ev.clientY - sy) / scale : (prefs.h ? sh : 0));
-			const up = () => {
-				handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
-				box.classList.remove('resizing');
-				if (dx) prefs.w = host.offsetWidth;
-				if (dy) prefs.h = box.offsetHeight;
-				prefs.save();
-				draw();
-			};
-			handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
-		});
-		handle.addEventListener('dblclick', () => { prefs.w = 0; prefs.h = 0; prefs.save(); applySize(0, 0); draw(); });
-	});
+	resizer = WinResize.attach(win, { box: () => $('#DpsWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH }, onEnd: () => { if (isOn()) draw(); } });
 }
 /** Liga ou desliga o Medidor inteiro (botão ⏻, "Ligar o Medidor" e o Campo de Treino). */
 async function power(on) {
@@ -124,7 +99,7 @@ async function power(on) {
 function syncPower() {
 	const off = !isOn();
 	win.getRoot?.()?.querySelector('#DpsWindow')?.classList.toggle('off', off);
-	if (win._host) { if (off) win._host.style.width = '480px'; else applySize(prefs.w || 0, prefs.h || 0); }   // desligado: só o aviso, janela pequena
+	// desligado: só o aviso, janela pequena (480 px pelo CSS #DpsWindow.off, por cima do tamanho do WinResize)
 	const b = icon.getRoot?.()?.querySelector('button');
 	if (b) { b.classList.toggle('off', off); b.title = off ? 'Medidor de DPS (desligado)' : 'Medidor de DPS'; }
 	syncStrip();
@@ -568,7 +543,7 @@ win.init = function () {
 	showPane(pane);
 };
 win.onAppend = function () {
-	applySize(prefs.w || 0, prefs.h || 0);
+	resizer?.apply();
 	syncPower();
 	if (!isOn()) return;
 	serverSwitch(true);

@@ -10,6 +10,16 @@
  *   });
  *   win.onAppend = () => { rs.apply(); ... };           // devolve o tamanho guardado, sem passar da tela
  *
+ * Opções a mais (#1016), para janelas nativas do roBrowser:
+ *   target: () => win._host        // quem recebe width/height, se não for o `box` (ex.: Kafra, cujo #Storage ocupa 100% do host).
+ *                                   // As pegas continuam no `box`.
+ *   size: (w, h) => { ... }         // a janela põe o tamanho ela mesma (ex.: Inventário em passos de slot de 40 px).
+ *                                   // Recebe o tamanho pedido já dentro de min e da tela; 0 = voltar ao padrão.
+ *                                   // O WinResize mede o resultado no `target` (o lado oposto continua parado).
+ *   dirs: ['n', 's']                // só estas pegas (ex.: janela nativa que só muda a altura). Padrão: as 8.
+ *   onEnd: () => salvar()           // ao soltar a pega e no clique duplo; útil quando o tamanho não mora em prefs.w/h.
+ *   Sem `prefs`, o apply() não mexe no tamanho (a janela já pôs o seu); só chama o onResize.
+ *
  * - O cursor do jogo é desenhado pela página (CursorManager) e não vira a seta de redimensionar: por isso cada pega tem uma
  *   faixa que acende no hover (classe `ui-rs` do UiKit.css). As pegas ficam por cima da borda, sem ocupar lugar no conteúdo.
  * - Puxar pela esquerda ou por cima move a janela junto (o lado oposto fica parado). Clique duplo numa pega volta ao padrão.
@@ -18,18 +28,24 @@
  */
 const DIRS = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
-export function attach(win, { box, prefs, min = { w: 320, h: 200 }, keyW = 'w', keyH = 'h', onResize = () => {} }) {
+export function attach(win, { box, target, prefs, min = { w: 320, h: 200 }, keyW = 'w', keyH = 'h', dirs = DIRS, size, onEnd = () => {}, onResize = () => {} }) {
 	const el = () => (typeof box === 'function' ? box() : box);
+	const tg = () => (typeof target === 'function' ? target() : target) || el();
+	// w/h = null: aquele eixo fica como está (puxar só a borda direita não fixa a altura de quem cresce com o conteúdo)
 	const fit = (w, h) => {
-		const b = el();
-		if (!b) return;
+		const t = tg();
+		if (!t) return;
+		if (size) { w ??= t.offsetWidth; h ??= t.offsetHeight; }
 		const maxW = Math.max(min.w, window.innerWidth - 10), maxH = Math.max(min.h, window.innerHeight - 10);
-		b.style.width = w ? `${Math.max(min.w, Math.min(maxW, w))}px` : '';
-		b.style.height = h ? `${Math.max(min.h, Math.min(maxH, h))}px` : '';
+		const cw = w ? Math.max(min.w, Math.min(maxW, w)) : 0, ch = h ? Math.max(min.h, Math.min(maxH, h)) : 0;
+		if (size) { size(cw, ch); return; }
+		if (w !== null) t.style.width = cw ? `${cw}px` : '';
+		if (h !== null) t.style.height = ch ? `${ch}px` : '';
 	};
 	const api = {
 		/** Põe o tamanho guardado (chamar no onAppend e quando a tela muda). */
 		apply() {
+			if (!prefs) { onResize(); return; }
 			fit(Number(prefs?.[keyW]) || 0, Number(prefs?.[keyH]) || 0);
 			onResize();
 		},
@@ -38,11 +54,12 @@ export function attach(win, { box, prefs, min = { w: 320, h: 200 }, keyW = 'w', 
 			if (prefs) { prefs[keyW] = 0; prefs[keyH] = 0; prefs.save?.(); }
 			fit(0, 0);
 			onResize();
+			onEnd();
 		},
 	};
 	const b = el();
 	if (!b) return api;
-	for (const d of DIRS) {
+	for (const d of dirs) {
 		const h = document.createElement('div');
 		h.className = 'ui-rs';
 		h.dataset.d = d;
@@ -56,7 +73,9 @@ export function attach(win, { box, prefs, min = { w: 320, h: 200 }, keyW = 'w', 
 			const host = win._host;
 			const scale = host.getBoundingClientRect().width / host.offsetWidth || 1;
 			const sx = event.clientX, sy = event.clientY;
-			const w0 = b.offsetWidth, h0 = b.offsetHeight, l0 = host.offsetLeft, t0 = host.offsetTop;
+			const t = tg();
+			const ax = /[ew]/.test(d), ay = /[ns]/.test(d);   // eixos que esta pega muda
+			const w0 = t.offsetWidth, h0 = t.offsetHeight, l0 = host.offsetLeft, t0 = host.offsetTop;
 			try { h.setPointerCapture(event.pointerId); } catch { /* ponteiro sintético */ }
 			b.classList.add('ui-resizing');
 			h.classList.add('on');
@@ -69,10 +88,15 @@ export function attach(win, { box, prefs, min = { w: 320, h: 200 }, keyW = 'w', 
 				if (d.includes('n')) hh = h0 - dy;
 				w = Math.max(min.w, Math.round(w));
 				hh = Math.max(min.h, Math.round(hh));
-				fit(w, hh);
-				// pela esquerda/por cima: o lado oposto fica parado
-				if (d.includes('w')) host.style.left = `${l0 + (w0 - b.offsetWidth)}px`;
-				if (d.includes('n')) host.style.top = `${t0 + (h0 - b.offsetHeight)}px`;
+				// pela esquerda/por cima: a janela não passa da borda da tela (nem com o arredondamento do `size`)
+				if (d.includes('w')) w = Math.min(w, Math.max(w0, w0 + l0 / scale));
+				if (d.includes('n')) hh = Math.min(hh, Math.max(h0, h0 + t0 / scale));
+				// eixo não puxado: com `size`, o tamanho do começo do arraste (medir de novo a cada passo somava bordas e a
+				// janela crescia sozinha, até para fora da tela); sem `size`, fica como está
+				fit(ax ? w : (size ? w0 : null), ay ? hh : (size ? h0 : null));
+				// pela esquerda/por cima: o lado oposto fica parado (o host é escalado pelo UIScale a partir do canto de cima)
+				if (d.includes('w')) host.style.left = `${Math.round(l0 + (w0 - t.offsetWidth) * scale)}px`;
+				if (d.includes('n')) host.style.top = `${Math.round(t0 + (h0 - t.offsetHeight) * scale)}px`;
 				onResize();
 			};
 			const up = () => {
@@ -82,10 +106,11 @@ export function attach(win, { box, prefs, min = { w: 320, h: 200 }, keyW = 'w', 
 				b.classList.remove('ui-resizing');
 				h.classList.remove('on');
 				if (prefs) {
-					prefs[keyW] = b.offsetWidth;
-					prefs[keyH] = b.offsetHeight;
+					if (ax) prefs[keyW] = t.offsetWidth;
+					if (ay) prefs[keyH] = t.offsetHeight;
 					prefs.save?.();
 				}
+				onEnd();
 			};
 			h.addEventListener('pointermove', move);
 			h.addEventListener('pointerup', up);

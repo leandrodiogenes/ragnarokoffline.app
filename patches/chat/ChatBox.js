@@ -43,6 +43,7 @@ import EntityManager from 'Renderer/EntityManager.js';
 import { CHANNELS, BY_ID, EXTRA_FILTERS, classify, stripTags } from './ChatChannels.js';
 import { ChatLog, setDatabase, plainOf } from './ChatLogView.js';
 import ChatCompleter from './ChatCompleter.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import COMMANDS from './ChatCommands.json';
 
 setDatabase(DB);
@@ -419,7 +420,7 @@ ChatBox.init = function init() {
 	this.canStartDrag = () => !this.tabStore.locked;
 	this.draggable('.cb-drag');
 
-	for (const selector of ['.cb-head', '.cb-search', '.cb-foot', '.cb-rz']) root.querySelectorAll(selector).forEach(guardPointer);
+	for (const selector of ['.cb-head', '.cb-search', '.cb-foot']) root.querySelectorAll(selector).forEach(guardPointer);
 
 	// Hover só do mouse: no toque, o navegador manda um mouseenter de compatibilidade
 	// sem o mouseleave, e o chat ficaria aceso para sempre.
@@ -1747,69 +1748,44 @@ ChatBox.updateHeight = function updateHeight(alwaysVisible) {
 	_preferences.save();
 };
 
+/**
+ * Redimensionar pelo WinResize do kit (#1016): só a borda de cima, as laterais e os cantos de cima (a base fica presa
+ * na HUD). A largura vai no #chatbox e a altura no log (.cb-body), que é o que o savePosition grava; o kit mede a
+ * janela inteira e desconta o resto (abas, busca, entrada). Travado ou só a entrada (F10), as pegas somem (CSS).
+ * Clique duplo numa pega volta ao padrão (560 x log de 196).
+ */
 function bindResize(root) {
 	const box = root.querySelector('#chatbox');
 	const body = root.querySelector('.cb-body');
-	let stop = () => {};
-	ChatBox.cancelResize = () => stop();
-	root.querySelectorAll('.cb-rz').forEach(handle => {
-		handle.addEventListener('mousedown', event => event.stopPropagation());
-		handle.addEventListener('pointerdown', event => {
-			if (event.button !== 0 || ChatBox.tabStore.locked) return;
-			event.preventDefault();
-			event.stopPropagation();
-			try {
-				handle.setPointerCapture(event.pointerId);
-			} catch (_e) {
-				/* ponteiro já solto: segue sem captura */
+	ChatBox.cancelResize = () => {};
+	WinResize.attach(ChatBox, {
+		box,
+		dirs: ['n', 'e', 'w', 'ne', 'nw'],
+		min: { w: SIZE.minW, h: 1 },   // a altura mínima é a do log (clampH)
+		// altura atual do log + a diferença pedida (o log tem borda: medir pelo offsetHeight o fazia crescer 2 px a cada
+		// passo, até para baixo da tela, e a página do jogo rolava junto)
+		size: (w, h) => {
+			const cur = parseFloat(body.style.height) || parseFloat(getComputedStyle(body).height) || 0;
+			const nh = h ? clampH(cur + (h - box.offsetHeight)) : clampH(0);
+			const before = box.offsetHeight;
+			box.style.width = `${clampW(w)}px`;
+			body.style.height = `${nh}px`;
+			// clique duplo (volta ao padrão): a base continua presa onde estava
+			if (!h) {
+				const host = ChatBox._host;
+				const scale = host.getBoundingClientRect().height / host.offsetHeight || 1;
+				host.style.top = `${(parseFloat(host.style.top) || host.offsetTop) + (before - box.offsetHeight) * scale}px`;
 			}
-			const dir = handle.dataset.rz;
-			const scale = ChatBox.scale || 1;
-			const host = ChatBox._host;
-			// Escala real na tela, medida (UIScale do chat x qualquer ampliação acima
-			// dele): o mouse anda em pixels de tela e a largura é em pixels da janela.
-			const rect = box.getBoundingClientRect();
-			const sx = rect.width / box.offsetWidth || scale;
-			const sy = rect.height / box.offsetHeight || scale;
-			const start = {
-				x: event.clientX,
-				y: event.clientY,
-				width: box.offsetWidth,
-				height: body.offsetHeight,
-				bottom: host.getBoundingClientRect().bottom,
-				right: host.getBoundingClientRect().right
-			};
-			box.classList.add('resizing');
-			handle.classList.add('on');
-			const move = current => {
-				const dx = (current.clientX - start.x) / sx;
-				const dy = (current.clientY - start.y) / sy;
-				if (dir.includes('n')) body.style.height = `${clampH(start.height - dy)}px`;
-				if (dir.includes('e') || dir.includes('w'))
-					box.style.width = `${clampW(start.width + (dir.includes('w') ? -dx : dx))}px`;
-				// Base (e, puxando pela esquerda, a borda direita) ficam onde estavam:
-				// corrige pela posição medida, em unidades de left/top (tela / (sx / scale)).
-				const now = host.getBoundingClientRect();
-				if (dir.includes('n')) host.style.top = `${(parseFloat(host.style.top) || 0) + ((start.bottom - now.bottom) * scale) / sy}px`;
-				if (dir.includes('w')) host.style.left = `${(parseFloat(host.style.left) || 0) + ((start.right - now.right) * scale) / sx}px`;
-				for (const view of views.values()) if (!view.floating) view.log.relayout();
-			};
-			stop = () => {
-				box.classList.remove('resizing');
-				handle.classList.remove('on');
-				window.removeEventListener('pointermove', move);
-				window.removeEventListener('pointerup', stop);
-				window.removeEventListener('pointercancel', stop);
-				window.removeEventListener('blur', stop);
-				stop = () => {};
-				savePosition();
-			};
-			window.addEventListener('pointermove', move);
-			window.addEventListener('pointerup', stop);
-			window.addEventListener('pointercancel', stop);
-			window.addEventListener('blur', stop);
-		});
+		},
+		onResize: () => {
+			for (const view of views.values()) if (!view.floating) view.log.relayout();
+		},
+		onEnd: () => savePosition(),
 	});
+	for (const handle of box.querySelectorAll(':scope > .ui-rs')) {
+		handle.addEventListener('mousedown', event => event.stopPropagation());
+		guardPointer(handle);
+	}
 }
 
 ChatBox.onDragStop = function onDragStop() {

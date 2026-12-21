@@ -1,5 +1,5 @@
-:host { width: 1040px; --ui-mod: #e0675c; }
-#DpsWindow { height: 720px; display: flex; flex-direction: column; position: relative; }
+:host { --ui-mod: #e0675c; }
+#DpsWindow { width: 1040px; height: 720px; display: flex; flex-direction: column; position: relative; }
 
 /* topo */
 .dp-top { display: grid; grid-template-columns: 200px repeat(6, 1fr); gap: 8px; padding: var(--ui-pad); border-bottom: 1px solid var(--ui-line); }
@@ -116,17 +116,9 @@ tr.dp-click { cursor: pointer; }
 .dp-off b { color: var(--ui-tx); font-size: calc(var(--ui-fs) + 2px); }
 .dp-off span { max-width: 420px; }
 .dp-off .ui-btn { margin-top: 8px; }
-#DpsWindow.off { height: auto !important; }
+#DpsWindow.off { width: 480px !important; height: auto !important; }   /* desligado: só o aviso, janela pequena (vence o tamanho do WinResize) */
 #DpsWindow.off .dp-off { display: grid; padding: 30px 24px 34px; }
-#DpsWindow.off :is(.dp-top, .dp-tabs, .dp-body, .ui-win-foot, .dp-strip-btn, .dp-rs) { display: none; }
+#DpsWindow.off :is(.dp-top, .dp-tabs, .dp-body, .ui-win-foot, .dp-strip-btn, .ui-rs) { display: none; }
 #DpsWindow.off .dp-power { color: var(--ui-tx-3); }
 
-/* Redimensionar: bordas direita e de baixo e o canto (como o Atlas); touch-action:none para o dedo não rolar a página */
-.dp-rs { position: absolute; z-index: 60; touch-action: none; }
-.dp-rs[data-d=e] { top: 34px; right: 0; bottom: 18px; width: 5px; cursor: ew-resize; }
-.dp-rs[data-d=s] { left: 0; right: 18px; bottom: 0; height: 5px; cursor: ns-resize; }
-.dp-rs[data-d=se] { right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize;
-	background: linear-gradient(135deg, transparent 50%, var(--ui-line-2) 50%, var(--ui-line-2) 58%, transparent 58%, transparent 68%, var(--ui-line-2) 68%, var(--ui-line-2) 76%, transparent 76%); }
-.dp-rs[data-d=se]:hover, #DpsWindow.resizing .dp-rs[data-d=se] { background: linear-gradient(135deg, transparent 50%, var(--ui-mod) 50%, var(--ui-mod) 58%, transparent 58%, transparent 68%, var(--ui-mod) 68%, var(--ui-mod) 76%, transparent 76%); }
-.dp-rs[data-d=e]:hover, .dp-rs[data-d=s]:hover { background: color-mix(in srgb, var(--ui-mod) 25%, transparent); }
-#DpsWindow.resizing { user-select: none; }
+/* Redimensionar: WinResize do kit (bordas e cantos, #1016); desligado as pegas somem (acima) */

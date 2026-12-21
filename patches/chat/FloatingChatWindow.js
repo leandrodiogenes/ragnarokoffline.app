@@ -2,10 +2,13 @@
  * Aba destacada do chat novo (#322): janela própria com o mesmo log, título,
  * configurar, encaixar de volta e redimensionar livre. Arraste o título para
  * o cabeçalho do chat para encaixar.
+ * Redimensionar: WinResize do kit (#1016), 4 bordas e 4 cantos; o tamanho mora no host
+ * (geo.width/height, gravado pelo onGeometry na aba), não em Preferences.
  */
 
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import cssText from './FloatingChatWindow.css?raw';
 import logCss from './ChatLogView.css?raw';
 import { FLOATING_SIZE } from './ChatTabStore.js';
@@ -23,10 +26,6 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 	component.canStartDrag = event => !isLocked() && !event.target?.closest('button, input');
 	component.render = () => `
 		<div class="fc">
-			<div class="cb-rz rz-n" data-rz="n"></div><div class="cb-rz rz-s" data-rz="s"></div>
-			<div class="cb-rz rz-e" data-rz="e"></div><div class="cb-rz rz-w" data-rz="w"></div>
-			<div class="cb-rz rz-ne" data-rz="ne"></div><div class="cb-rz rz-nw" data-rz="nw"></div>
-			<div class="cb-rz rz-se" data-rz="se"></div><div class="cb-rz rz-sw" data-rz="sw"></div>
 			<div class="fc-head">
 				<span class="fc-title"></span>
 				<span class="fc-badge"></span>
@@ -41,7 +40,6 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 		</div>`;
 
 	let geo = { ...geometry };
-	let stopResize = () => {};
 	let idleTimer = null;
 	let hovered = false;
 
@@ -94,8 +92,27 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 			event.stopPropagation();
 			onMenu(event);
 		});
-		for (const element of root.querySelectorAll('.fc-head, .cb-rz')) owner.guardPointer(element);
 		const box = root.querySelector('.fc');
+		// Redimensionar pelo WinResize (#1016). Travado, as pegas somem (.fc.locked > .ui-rs no CSS).
+		// size(): o tamanho vai no host, com o teto da aba; 0 (clique duplo) = tamanho inicial da aba.
+		const host = this._host;
+		const fit = (value, key) => (value ? Math.min(FLOATING_SIZE.max[key], value) : FLOATING_SIZE.initial[key]);
+		WinResize.attach(this, {
+			box,
+			target: () => host,
+			min: { w: FLOATING_SIZE.min.width, h: FLOATING_SIZE.min.height },
+			size: (w, h) => {
+				geo.width = fit(w, 'width');
+				geo.height = fit(h, 'height');
+				host.style.width = `${geo.width}px`;
+				host.style.height = `${geo.height}px`;
+			},
+			// puxando pela esquerda/por cima, o WinResize já desconta a escala do UIScale ao mover a janela
+			onResize: () => log.relayout(),
+			onEnd: () => readGeometry(),
+		});
+		for (const handle of root.querySelectorAll('.fc > .ui-rs')) handle.addEventListener('mousedown', event => event.stopPropagation());
+		for (const element of root.querySelectorAll('.fc-head, .fc > .ui-rs')) owner.guardPointer(element);
 		box.addEventListener('pointerenter', event => {
 			if (event.pointerType && event.pointerType !== 'mouse') return;
 			hovered = true;
@@ -112,72 +129,6 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 			if (event.button === 2) event.stopPropagation();
 			this.focus();
 		}, true);
-
-		root.querySelectorAll('.cb-rz').forEach(handle => {
-			handle.addEventListener('mousedown', event => event.stopPropagation());
-			handle.addEventListener('pointerdown', event => {
-				if (event.button !== 0 || isLocked()) return;
-				event.preventDefault();
-				event.stopPropagation();
-				stopResize();
-				try {
-					handle.setPointerCapture(event.pointerId);
-				} catch (_e) {
-					/* ponteiro já solto: segue sem captura */
-				}
-				const dir = handle.dataset.rz;
-				const scale = this.scale || 1;
-				const rect = this._host.getBoundingClientRect();
-				const sx = rect.width / this._host.offsetWidth || scale;
-				const sy = rect.height / this._host.offsetHeight || scale;
-				// Mouse e janela separados: geo também tem x/y (posição da janela). A geometria
-				// é relida do host: o jogo pode ter reposicionado a janela (mantê-la na tela).
-				const mouse = { x: event.clientX, y: event.clientY };
-				const host = this._host;
-				geo = {
-					x: parseFloat(host.style.left) || 0,
-					y: parseFloat(host.style.top) || 0,
-					width: parseFloat(host.style.width) || host.offsetWidth || geo.width,
-					height: parseFloat(host.style.height) || host.offsetHeight || geo.height
-				};
-				const start = { ...geo };
-				fc()?.classList.add('resizing');
-				handle.classList.add('on');
-				const clamp = (value, key) => Math.max(FLOATING_SIZE.min[key], Math.min(FLOATING_SIZE.max[key], value));
-				const resize = move => {
-					const dx = (move.clientX - mouse.x) / sx;
-					const dy = (move.clientY - mouse.y) / sy;
-					const next = { ...start };
-					if (dir.includes('e')) next.width = clamp(start.width + dx, 'width');
-					if (dir.includes('s')) next.height = clamp(start.height + dy, 'height');
-					if (dir.includes('w')) {
-						next.width = clamp(start.width - dx, 'width');
-						next.x = start.x + (start.width - next.width) * scale;
-					}
-					if (dir.includes('n')) {
-						next.height = clamp(start.height - dy, 'height');
-						next.y = start.y + (start.height - next.height) * scale;
-					}
-					geo = next;
-					placeHost();
-					log.relayout();
-				};
-				stopResize = () => {
-					fc()?.classList.remove('resizing');
-					handle.classList.remove('on');
-					window.removeEventListener('pointermove', resize);
-					window.removeEventListener('pointerup', stopResize);
-					window.removeEventListener('pointercancel', stopResize);
-					window.removeEventListener('blur', stopResize);
-					stopResize = () => {};
-					readGeometry();
-				};
-				window.addEventListener('pointermove', resize);
-				window.addEventListener('pointerup', stopResize);
-				window.addEventListener('pointercancel', stopResize);
-				window.addEventListener('blur', stopResize);
-			});
-		});
 	};
 
 	component.onAppend = () => {
@@ -191,7 +142,6 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 	};
 	component.cancelInteraction = () => {
 		component.cancelDrag?.();
-		stopResize();
 	};
 	component.onRemove = () => {
 		component.cancelInteraction();

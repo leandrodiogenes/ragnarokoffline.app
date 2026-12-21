@@ -16,6 +16,7 @@
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import ChatBox from 'UI/Components/ChatBox/ChatBox.js';
@@ -59,10 +60,12 @@ win.render = () => `<div id="KafraOrganizar">
 		<div class="ko-body ko-homes"></div>
 	</div>
 	<div class="ko-foot"><span class="ko-msg" role="status"></span><button class="ko-btn ko-keep" title="Os itens marcados passam a morar no depósito em que estão e saem da lista (Sempre guardar em)">Fixar marcados onde estão</button><button class="ko-btn ko-undo">Desfazer</button><button class="ko-btn main ko-go" disabled>Executar</button></div>
-	<div class="ko-grip" title="Redimensionar"></div>
 </div>`;
 
-const prefs = Preferences.get('KafraOrganizar', { x: 260, y: 120, w: 720, h: 520 }, 1.0);
+// w / h = largura e altura da janela (0 = padrão do CSS, 720 x 520). Antes do WinResize (#1016) o padrão gravado era 720/520:
+// o significado é o mesmo, então o valor salvo continua valendo sem migração.
+const prefs = Preferences.get('KafraOrganizar', { x: 260, y: 120, w: 0, h: 0 }, 1.0);
+let resizer = null;
 let ask = null;
 let homes = null;        // { pages: Map(página -> {cats, name}), pins: Map(item -> página) }
 let plan = null;         // { token, scope, groups: [{src,dst,cat,rows:[{seq,id,n,refine,index,off}],open}], sem, cheio }
@@ -465,7 +468,7 @@ win.init = function () {
 	this._host.style.top = `${prefs.y}px`;
 	this.draggable('.ko-title');
 	const root = this.getRoot();
-	mountResize($('.ko-grip'));
+	resizer = WinResize.attach(win, { box: () => $('#KafraOrganizar'), prefs, min: { w: MIN_W, h: MIN_H } });
 	root.querySelectorAll('.ko-title button').forEach(b => b.addEventListener('mousedown', e => e.stopPropagation()));
 	root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { message(''); show(b.dataset.tab); }));
 	root.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => preview(b.dataset.scope)));
@@ -480,35 +483,8 @@ win.init = function () {
 	root.querySelectorAll('.ko-body').forEach(b => b.addEventListener('wheel', e => e.stopPropagation()));
 };
 const MIN_W = 520, MIN_H = 320;
-function applySize() {
-	const box = $('#KafraOrganizar'), s = win.scale || 1;
-	prefs.w = Math.round(Math.max(MIN_W, Math.min(prefs.w || 720, window.innerWidth / s)));
-	prefs.h = Math.round(Math.max(MIN_H, Math.min(prefs.h || 520, window.innerHeight / s)));
-	box.style.width = `${prefs.w}px`;
-	box.style.height = `${prefs.h}px`;
-}
-/** Canto de baixo à direita: arrasta para redimensionar; o tamanho fica salvo. */
-function mountResize(grip) {
-	let from = null;
-	grip.addEventListener('mousedown', e => e.stopPropagation());
-	grip.addEventListener('pointerdown', e => {
-		if (e.button !== 0) return;
-		e.preventDefault(); e.stopPropagation();
-		from = { x: e.clientX, y: e.clientY, w: prefs.w, h: prefs.h, s: win.scale || 1 };
-		try { grip.setPointerCapture(e.pointerId); } catch (_e) { /* sem captura */ }
-	});
-	grip.addEventListener('pointermove', e => {
-		if (!from) return;
-		prefs.w = from.w + (e.clientX - from.x) / from.s;
-		prefs.h = from.h + (e.clientY - from.y) / from.s;
-		applySize();
-	});
-	const end = () => { if (from) { from = null; prefs.save?.(); } };
-	grip.addEventListener('pointerup', end);
-	grip.addEventListener('pointercancel', end);
-}
 win.onAppend = function () {
-	applySize();
+	resizer?.apply();
 	const r = this._host.getBoundingClientRect();
 	this._host.style.left = `${Math.max(0, Math.min(prefs.x, window.innerWidth - r.width))}px`;
 	this._host.style.top = `${Math.max(0, Math.min(prefs.y, window.innerHeight - r.height))}px`;

@@ -12,6 +12,7 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
@@ -80,9 +81,6 @@ win.render = () => `<div id="GrupoWindow" class="ui-win">
 		<p>Clique num personagem da barra para jogar com ele. A ordem da lista é a da barra e das teclas (Esc → Atalhos de teclado, grupo Personagem).</p>
 		<div class="ui-win-foot"><span class="grow"></span><button class="ui-btn sm pri" data-a="help-ok">Entendi</button></div>
 	</div></div>
-	<div class="gwn-rs" data-d="e" title="Arraste para mudar a largura (clique duplo: padrão)"></div>
-	<div class="gwn-rs" data-d="s" title="Arraste para mudar a altura (clique duplo: padrão)"></div>
-	<div class="gwn-rs" data-d="se" title="Arraste para mudar o tamanho (clique duplo: padrão)"></div>
 </div>`;
 win.needFocus = true;
 const root = () => win.getRoot();
@@ -425,13 +423,14 @@ win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.abrir(); };
 
 // ---------------------------------------------------------------- tamanho e divisória (#815)
-/** Tamanho em px inline no #GrupoWindow (largura e altura), como pede o fitToViewport (#348). */
-function applySize(w, h) {
+/** Tamanho (WinResize, #1016): px inline no #GrupoWindow (largura e altura), como pede o fitToViewport (#348).
+ *  prefs.w/h continuam sendo a largura e a altura da janela (0 = padrão: 1060 de largura e altura do conteúdo). */
+let resizer = null;
+/** Com altura posta, a janela vira coluna flex e a ficha rola por dentro (.alto); a divisória acompanha. Barato: roda a cada passo. */
+function syncSize() {
 	const box = $('#GrupoWindow');
 	if (!box) return;
-	box.style.width = w ? `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px` : '';
-	box.style.height = h ? `${Math.max(SIZE.minH, Math.min(window.innerHeight - 20, h))}px` : '';
-	box.classList.toggle('alto', !!h);
+	box.classList.toggle('alto', !!box.style.height);
 	applySplit();
 }
 /** A coluna dos cards guarda a largura; a ficha acompanha o tamanho da janela. Mais largura = mais cards por linha. */
@@ -460,14 +459,8 @@ function dragWith(handle, start, move, end) {
 	});
 }
 function initResize() {
-	const box = $('#GrupoWindow'), split = $('.gwn-split');
-	root().querySelectorAll('.gwn-rs').forEach(handle => {
-		const dx = handle.dataset.d.includes('e'), dy = handle.dataset.d.includes('s');
-		dragWith(handle, () => ({ w: box.offsetWidth, h: box.offsetHeight }),
-			(s0, x, y) => applySize(dx ? s0.w + x : (prefs.w ? s0.w : 0), dy ? s0.h + y : (prefs.h ? s0.h : 0)),
-			() => { if (dx) prefs.w = box.offsetWidth; if (dy) prefs.h = box.offsetHeight; });
-		handle.addEventListener('dblclick', () => { prefs.w = 0; prefs.h = 0; prefs.save?.(); applySize(0, 0); });
-	});
+	const split = $('.gwn-split');
+	resizer = WinResize.attach(win, { box: () => $('#GrupoWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH }, onResize: syncSize });
 	dragWith(split, () => $('.gwn-l').offsetWidth, (left, x) => { prefs.left = Math.round(left + x); applySplit(); split.classList.add('drag'); },
 		() => split.classList.remove('drag'));
 	split.addEventListener('dblclick', () => { prefs.left = 0; prefs.save?.(); applySplit(); });
@@ -638,7 +631,7 @@ win.init = function () {
 	});
 };
 win.onAppend = function () {
-	applySize(prefs.w || 0, prefs.h || 0);
+	resizer?.apply();
 	draw();
 	if (!raf) raf = requestAnimationFrame(animar);
 	syncTimer();

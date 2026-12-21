@@ -5,6 +5,7 @@
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Renderer from 'Renderer/Renderer.js';
@@ -35,7 +36,11 @@ import css from './BestiarioWindow.css?raw';
 const CMD = 'bestui', PAGE = 24, FRAME = 100;
 const REWARDS = ['', 'HP do alvo', 'Folha de sprites'];   // o que cada rank libera: C, no AlvoWidget; B, no visualizador
 const SHEET_RANK = 2;           // rank B libera a folha de sprites
+// Tamanho (WinResize, #1016): prefs.w/bh = largura e altura da janela inteira (0 = padrão do CSS: 1040 x cabeçalho + 540).
+// `h` antigo era a altura só da lista (.be-main): vira `bh` no primeiro onAppend com a janela na tela (prefs.rs = 1).
 const SIZE = { w: 1040, h: 540, minW: 860, minH: 360 };   // h = área da lista
+const MIN = { w: SIZE.minW, h: SIZE.minH };   // h ganha o resto da janela (título, abas, filtros, rodapé) no applySize
+let resizer = null;
 const ABOVE = 15, BELOW = 60;   // "perto do meu nível"
 
 // Maestria de MVPs (DEC-20): bit da estrela, nome, letra e como ganhar.
@@ -450,25 +455,22 @@ win.openTab = function (tab, id = 0) { solo = 0; prefs.tab = tab; pickLater = id
 win.showMob = function (id) { solo = id; page = 0; prefs.tab = 'mobs'; pickLater = id; if (this.__active) this.focus(); this.open(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
-function applySize(w, h) {
-	win._host.style.width = `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w))}px`;
-	$('.be-main').style.height = `${Math.max(SIZE.minH, Math.min(window.innerHeight - 230, h))}px`;
+/** Mínimo da janela inteira e conversão única do tamanho salvo antes do #1016 (h = altura da lista). */
+function applySize() {
+	const box = $('#BestiarioWindow'), main = $('.be-main');
+	const rest = box && main && box.offsetHeight ? box.offsetHeight - main.offsetHeight : 0;   // 0 = ainda fora da tela
+	if (rest) MIN.h = SIZE.minH + rest;
+	if (!prefs.rs && rest) {
+		prefs.rs = 1;
+		prefs.bh = prefs.h && prefs.h !== SIZE.h ? Math.round(prefs.h + rest) : 0;
+		if (prefs.w === SIZE.w) prefs.w = 0;
+		delete prefs.h;
+		prefs.save?.();
+	}
+	resizer?.apply();
 }
 function initResize() {
-	const handle = $('.be-resize'), main = $('.be-main');
-	handle.addEventListener('mousedown', event => {
-		event.preventDefault(); event.stopImmediatePropagation();
-		const host = win._host, scale = host.getBoundingClientRect().width / host.offsetWidth || 1;   // escala da HUD
-		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = main.offsetHeight;
-		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
-		const up = () => {
-			document.removeEventListener('mousemove', move, true); document.removeEventListener('mouseup', up, true);
-			prefs.w = host.offsetWidth; prefs.h = main.offsetHeight; prefs.save?.();
-		};
-		document.addEventListener('mousemove', move, true); document.addEventListener('mouseup', up, true);
-	});
-	handle.addEventListener('dblclick', () => { prefs.w = SIZE.w; prefs.h = SIZE.h; prefs.save?.(); applySize(SIZE.w, SIZE.h); });
-	applySize(prefs.w || SIZE.w, prefs.h || SIZE.h);
+	resizer = WinResize.attach(win, { box: () => $('#BestiarioWindow'), prefs, min: MIN, keyH: 'bh' });
 }
 win.init = function () {
 	// tooltips (#371, #375): cartões da grade e chips de monstro; nomes de mapa
@@ -509,6 +511,7 @@ win.init = function () {
 win.onAppend = function () {
 	Renderer.render(renderSprites);
 	draw();
+	applySize();
 	clearInterval(aliveTimer);
 	aliveTimer = setInterval(() => { if (prefs.tab === 'mvps' || (prefs.tab === 'mobs' && cat?.find(m => m.id === picked)?.mvp)) readAlive(); }, 30000);
 };

@@ -1,7 +1,6 @@
 /* Habilidades (épico 43): janela no lugar da árvore nativa. Só layout; cores e controles vêm do tema e do kit. */
 :host { --ui-mod: #4f9bd6; --cw: 184px; --ch: 62px; }
-#HabilidadesWindow { width: 1180px; height: 700px; min-width: 760px; min-height: 460px; display: flex; flex-direction: column; }
-#HabilidadesWindow.resizing { user-select: none; }
+#HabilidadesWindow { width: 1180px; height: 700px; min-width: 760px; min-height: 460px; max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); display: flex; flex-direction: column; }
 .hb-who { font: 400 calc(var(--ui-fs) - 1px) var(--ui-font); color: var(--ui-tx-3); margin-left: 8px; }
 
 /* barra de cima */
@@ -178,10 +177,4 @@ svg.hb-edges path.chain { stroke-width: 2.6; opacity: 1; }
 .sw.ln { border: 0; height: 2px; background: var(--ui-ac); }
 .sw.ld { border: 0; height: 0; border-top: 2px dashed var(--ui-line-2); background: none; }
 
-/* redimensionar: bordas direita e de baixo e o canto (como o Medidor de DPS) */
-.hb-rs { position: absolute; z-index: 60; touch-action: none; }
-.hb-rs[data-d=e] { top: 34px; right: 0; bottom: 18px; width: 5px; cursor: ew-resize; }
-.hb-rs[data-d=s] { left: 0; right: 18px; bottom: 0; height: 5px; cursor: ns-resize; }
-.hb-rs[data-d=se] { right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize;
-	background: linear-gradient(135deg, transparent 50%, var(--ui-line-2) 50%, var(--ui-line-2) 58%, transparent 58%, transparent 68%, var(--ui-line-2) 68%, var(--ui-line-2) 76%, transparent 76%); }
-.hb-rs[data-d=e]:hover, .hb-rs[data-d=s]:hover { background: color-mix(in srgb, var(--ui-mod) 25%, transparent); }
+/* redimensionar: WinResize do kit (bordas e cantos, #1016) */

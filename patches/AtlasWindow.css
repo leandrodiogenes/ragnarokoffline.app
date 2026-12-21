@@ -1,5 +1,5 @@
-:host{--ui-mod:#5d6a86;width:min(1320px,calc(100vw - 20px))}
-#AtlasWindow{--pane:var(--ui-panel);--line:var(--ui-line);--line2:var(--ui-line-2);--tx:var(--ui-tx);--mut:var(--ui-tx-2);--dim:var(--ui-tx-3);--gold:var(--ui-ac);--gold2:var(--ui-ac);--ok:var(--ui-ok);--sel:var(--ui-sel);--hov:var(--ui-tile-h);position:relative;display:flex;flex-direction:column;height:min(780px,calc(100vh - 60px));overflow:hidden;font-size:calc(var(--ui-fs) - 1px)}
+:host{--ui-mod:#5d6a86}
+#AtlasWindow{--pane:var(--ui-panel);--line:var(--ui-line);--line2:var(--ui-line-2);--tx:var(--ui-tx);--mut:var(--ui-tx-2);--dim:var(--ui-tx-3);--gold:var(--ui-ac);--gold2:var(--ui-ac);--ok:var(--ui-ok);--sel:var(--ui-sel);--hov:var(--ui-tile-h);position:relative;display:flex;flex-direction:column;width:min(1320px,calc(100vw - 20px));height:min(780px,calc(100vh - 60px));overflow:hidden;font-size:calc(var(--ui-fs) - 1px)}
 #AtlasWindow *{box-sizing:border-box}
 [hidden]{display:none!important}
 
@@ -178,15 +178,7 @@ table.at-mobs .nm{font-weight:bold;color:var(--ui-tx)}
 .at-dlg h4{margin:0 0 10px;color:var(--ui-tx);font-size:calc(var(--ui-fs) + 1px)}.at-dlg input{width:100%}
 .at-dlg .cols{display:flex;gap:6px;margin:10px 0}.at-dlg .cols i{width:22px;height:22px;border-radius:50%;cursor:pointer;border:2px solid transparent}.at-dlg .cols i.on{border-color:var(--ui-line-2)}
 .at-dlg .bt{display:flex;justify-content:flex-end;gap:6px;margin-top:12px}
-/* Redimensionar (#347): bordas direita/baixo e canto; touch-action:none para o dedo não rolar a página */
-.at-rs{position:absolute;z-index:60;touch-action:none}
-.at-rs[data-d=e]{top:34px;right:0;bottom:18px;width:4px;cursor:ew-resize}
-.at-rs[data-d=s]{left:0;right:18px;bottom:0;height:4px;cursor:ns-resize}
-.at-rs[data-d=se]{right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;
-	background:linear-gradient(135deg,transparent 50%,var(--ui-tile-h) 50%,var(--ui-tile-h) 58%,transparent 58%,transparent 68%,var(--ui-tile-h) 68%,var(--ui-tile-h) 76%,transparent 76%)}
-.at-rs[data-d=se]:hover,.resizing .at-rs[data-d=se]{background:linear-gradient(135deg,transparent 50%,var(--gold) 50%,var(--gold) 58%,transparent 58%,transparent 68%,var(--gold) 68%,var(--gold) 76%,transparent 76%)}
-.at-rs[data-d=e]:hover,.at-rs[data-d=s]:hover{background:color-mix(in srgb,var(--ui-ac) 20%,transparent)}
-#AtlasWindow.resizing{user-select:none}
+/* Redimensionar: WinResize do kit (4 bordas e 4 cantos, #1016) */
 /* Mundos do mapa-múndi (#355) */
 .at-wbox{position:relative;width:100%;height:100%;display:flex;flex-direction:column;min-height:0}
 .at-wbar{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--ui-panel)}

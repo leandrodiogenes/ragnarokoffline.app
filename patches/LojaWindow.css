@@ -1,6 +1,6 @@
-:host{--ui-mod:#c9a35a; width: 480px; }
+:host{--ui-mod:#c9a35a}
 
-#LojaWindow{position: relative;display: flex;flex-direction: column;height: 600px;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
+#LojaWindow{position: relative;display: flex;flex-direction: column;width: 480px;height: 600px;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
 #LojaWindow * { box-sizing: border-box; }
 #LojaWindow [hidden] { display: none !important; }
 
@@ -156,8 +156,4 @@
 #LojaWindow .lw-go:disabled { border-color: var(--ui-line); background: var(--ui-field); color: var(--ui-tx-3); cursor: default; }
 #LojaWindow .lw-go.confirm { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-size: calc(var(--ui-fs) - 1.5px); }
 
-/* ---- Redimensionar ---- */
-#LojaWindow .lw-resize {
-	position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
-	background: linear-gradient(135deg, transparent 50%, var(--ui-tile-h) 50%, var(--ui-tile-h) 60%, transparent 60%, transparent 70%, var(--ui-tile-h) 70%, var(--ui-tile-h) 80%, transparent 80%);
-}
+/* ---- Redimensionar: WinResize do kit (bordas e cantos, #1016) ---- */

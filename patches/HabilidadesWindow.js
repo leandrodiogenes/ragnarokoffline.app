@@ -13,6 +13,7 @@
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import UIManager from 'UI/UIManager.js';
 import Session from 'Engine/SessionStorage.js';
 import Client from 'Core/Client.js';
@@ -639,33 +640,11 @@ function editBuild(b, mode) {
 	});
 }
 
-// ---------------------------------------------------------------- redimensionar e arrastar o quadro
-function applySize(w, h) {
-	const box = $('#HabilidadesWindow'); if (!box) return;
-	box.style.width = `${Math.max(SIZE.minW, Math.min(window.innerWidth - 20, w || SIZE.w))}px`;
-	box.style.height = `${Math.max(SIZE.minH, Math.min(window.innerHeight - 20, h || SIZE.h))}px`;
-}
+// ---------------------------------------------------------------- redimensionar (WinResize do kit, #1016) e arrastar o quadro
+// prefs.w / prefs.h = largura e altura da janela inteira (0 = padrão do CSS, 1180 x 700), o mesmo significado de antes.
+let resizer = null;
 function initResize() {
-	const box = $('#HabilidadesWindow');
-	box.querySelectorAll('.hb-rs').forEach(handle => {
-		const dx = handle.dataset.d.includes('e'), dy = handle.dataset.d.includes('s');
-		handle.addEventListener('pointerdown', event => {
-			if (event.button !== 0) return;
-			event.preventDefault(); event.stopPropagation();
-			const scale = box.getBoundingClientRect().width / box.offsetWidth || 1;
-			const sx = event.clientX, sy = event.clientY, sw = box.offsetWidth, sh = box.offsetHeight;
-			try { handle.setPointerCapture(event.pointerId); } catch (_e) { /* ponteiro sintético */ }
-			box.classList.add('resizing');
-			const move = ev => applySize(dx ? sw + (ev.clientX - sx) / scale : sw, dy ? sh + (ev.clientY - sy) / scale : sh);
-			const up = () => {
-				handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
-				box.classList.remove('resizing');
-				prefs.w = box.offsetWidth; prefs.h = box.offsetHeight; prefs.save();
-			};
-			handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
-		});
-		handle.addEventListener('dblclick', () => { prefs.w = 0; prefs.h = 0; prefs.save(); applySize(0, 0); });
-	});
+	resizer = WinResize.attach(win, { box: () => $('#HabilidadesWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH } });
 }
 /** Segurar e arrastar o fundo do quadro move a rolagem (mouse, dedo ou caneta). */
 function initPan() {
@@ -852,7 +831,7 @@ win.open = function () { keepOpen = true; if (!this.__active) this.append(); els
 win.close = function () { keepOpen = false; S.plan.clear(); this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.onAppend = function () {
-	applySize(prefs.w, prefs.h);
+	resizer?.apply();
 	S.job = -1; S.tabs = [];
 	renderAll();
 	loadBuilds();

@@ -1,6 +1,6 @@
-:host{--ui-mod:#6a9fd8; width: 880px; }
+:host{--ui-mod:#6a9fd8}
 
-#BotWindow{position: relative;display: flex;flex-direction: column;height: 640px;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
+#BotWindow{position: relative;width: 880px;display: flex;flex-direction: column;height: 640px;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
 #BotWindow * { box-sizing: border-box; }
 #BotWindow [hidden] { display: none !important; }
 #BotWindow .bw-grow { flex: 1; }
@@ -323,6 +323,4 @@
 #BotWindow .bw-diag-t img { width: 18px; height: 18px; vertical-align: middle; image-rendering: pixelated; }
 #BotWindow .bw-dialog { z-index: 110; }
 #BotWindow .bw-boss { border: 0; padding: 0; gap: 4px; white-space: nowrap; flex: none; }
-/* Altura ajustável: pega na borda de baixo */
-#BotWindow .bw-rs { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; z-index: 60; cursor: ns-resize; touch-action: none; }
-#BotWindow .bw-rs:hover, #BotWindow.resizing .bw-rs { background: color-mix(in srgb, var(--ui-ac) 25%, transparent); }
+/* Redimensionar: WinResize do kit (bordas e cantos, #1016); largura e altura no #BotWindow */

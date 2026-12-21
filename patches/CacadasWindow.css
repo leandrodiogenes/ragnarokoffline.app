@@ -1,6 +1,6 @@
-:host{--ui-mod:#c96a5c; width: 880px; }
+:host{--ui-mod:#c96a5c}
 
-#CacadasWindow{position: relative;overflow: hidden;font-size:calc(var(--ui-fs) - 1px)}
+#CacadasWindow{position: relative;width: 880px;display: flex;flex-direction: column;overflow: hidden;font-size:calc(var(--ui-fs) - 1px)}
 #CacadasWindow * { box-sizing: border-box; }
 
 #CacadasWindow .cw-title{display: flex;align-items: center;gap: 8px}
@@ -25,7 +25,8 @@
 #CacadasWindow .cw-refresh:hover { filter: var(--ui-hov-f); background: var(--ui-field); }
 
 /* ---- Colunas ---- */
-#CacadasWindow .cw-columns { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; padding: 4px 14px 8px; height: 610px; }
+/* sem altura na janela: as colunas têm 610 px; com altura (WinResize, #1016) elas ocupam o resto */
+#CacadasWindow .cw-columns { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; padding: 4px 14px 8px; flex: 1 1 610px; min-height: 0; }
 
 /* Lista */
 #CacadasWindow .cw-list { overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 6px; }
@@ -169,13 +170,7 @@
 }
 #CacadasWindow .cw-admin:hover { background: var(--ui-sel); }
 
-/* Redimensionar */
-#CacadasWindow .cw-resize {
-	position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize;
-	background: linear-gradient(135deg, transparent 0 45%, var(--ui-tile-h) 45% 52%, transparent 52% 64%, var(--ui-tile-h) 64% 71%, transparent 71% 83%, var(--ui-tile-h) 83% 90%, transparent 90%);
-	opacity: .8;
-}
-#CacadasWindow .cw-resize:hover { opacity: 1; filter: brightness(1.3); }
+/* Redimensionar: WinResize do kit (bordas e cantos, #1016) */
 #CacadasWindow .cw-detail { min-height: 0; }
 
 /* Cartão da lista: mapa e recompensas organizados */

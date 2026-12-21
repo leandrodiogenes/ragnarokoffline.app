@@ -42,6 +42,7 @@ import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import WorldData from 'UI/Components/Tooltips/WorldData.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import { grupoEstado, aoMudar, jobName, corDe, INTERVALOS, intervalo, setIntervalo } from 'UI/Components/GrupoWidget/GrupoWidget.js';
 import html from './CacadasWindow.html?raw';
 import css from './CacadasWindow.css?raw';
@@ -50,9 +51,13 @@ const CMD = 'cacadasui';
 const CacadasWindow = new GUIComponent('CacadasWindow', css + cartaTileCss);
 CacadasWindow.render = () => html;
 // Posição e tamanho (largura da janela, altura da área das colunas), lembrados.
-const position = Preferences.get('CacadasWindow', { x: 260, y: 110, w: 880, h: 610 }, 1.0);
+const position = Preferences.get('CacadasWindow', { x: 260, y: 110 }, 1.0);
 let keyControl = null;
-const SIZE = { minW: 720, maxW: 2600, minH: 360, maxH: 1600, defW: 880, defH: 610 };
+// Tamanho (WinResize, #1016): `w`/`bh` = largura e altura da janela (0 = padrão do CSS: 880 x colunas de 610 + o resto).
+// Antes do #1016, `h` era a altura só das colunas (lista + detalhe): vira `bh` no primeiro onAppend (`rs` = já convertido).
+const SIZE = { minW: 720, minH: 360, defW: 880, defH: 610 };
+const MIN = { w: SIZE.minW, h: SIZE.minH };   // h ganha a altura de título, barra e rodapé no onAppend
+let resizer = null;
 
 // ---------------------------------------------------------------------------
 // Estado
@@ -3420,14 +3425,22 @@ function onTop(comp) {
 		&& (parseInt(o._host ? o._host.style.zIndex : o.ui?.css?.('zIndex'), 10) || 0) > mine);
 }
 
-function applySize(w, h) {
-	const host = CacadasWindow._host;
+/** Mínimo com título, barra e rodapé; converte o tamanho salvo antes do #1016 (h = altura das colunas). Só CSS: nada é redesenhado. */
+function applySize() {
+	const box = $('#CacadasWindow');
 	const cols = $('.cw-columns');
-	if (!host || !cols) return;
-	const cw = Math.round(Math.min(SIZE.maxW, Math.max(SIZE.minW, Number(w) || SIZE.defW)));
-	const ch = Math.round(Math.min(SIZE.maxH, Math.max(SIZE.minH, Number(h) || SIZE.defH)));
-	host.style.width = `${cw}px`;
-	cols.style.height = `${ch}px`;
+	if (!box || !cols || !cols.offsetHeight) { resizer?.apply(); return; }
+	const chrome = box.offsetHeight - cols.offsetHeight;   // o que não é coluna (vale com ou sem altura posta)
+	MIN.h = SIZE.minH + chrome;
+	if (!position.rs) {
+		position.rs = 1;
+		const w = Number(position.w) || 0, h = Number(position.h) || 0;
+		position.w = w && w !== SIZE.defW ? Math.max(SIZE.minW, Math.round(w)) : 0;
+		position.bh = h && h !== SIZE.defH ? Math.round(Math.max(SIZE.minH, h) + chrome) : 0;
+		delete position.h;
+		position.save?.();
+	}
+	resizer?.apply();
 }
 
 CacadasWindow.init = function () {
@@ -3436,32 +3449,9 @@ CacadasWindow.init = function () {
 	MapTooltip.delegate(this.getRoot(), '[data-map]', n => n.dataset.map);
 	this._host.style.left = `${position.x}px`;
 	this._host.style.top = `${position.y}px`;
-	applySize(position.w, position.h);
 	this.draggable('.cw-titlebar');
-	// Alça do canto: a lista cresce na largura; o detalhe só acompanha a altura.
-	$('.cw-resize').addEventListener('mousedown', event => {
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		const host = this._host;
-		const cols = $('.cw-columns');
-		// com a escala da HUD (UIScale), o mouse anda em px de tela: converte
-		const scale = (host.getBoundingClientRect().width / host.offsetWidth) || 1;
-		const sx = event.clientX, sy = event.clientY, sw = host.offsetWidth, sh = cols.offsetHeight;
-		const move = ev => applySize(sw + (ev.clientX - sx) / scale, sh + (ev.clientY - sy) / scale);
-		const up = () => {
-			document.removeEventListener('mousemove', move, true);
-			document.removeEventListener('mouseup', up, true);
-			position.w = host.offsetWidth;
-			position.h = cols.offsetHeight;
-			position.save?.();
-		};
-		document.addEventListener('mousemove', move, true);
-		document.addEventListener('mouseup', up, true);
-	});
-	$('.cw-resize').addEventListener('dblclick', () => {
-		applySize(SIZE.defW, SIZE.defH);
-		position.w = SIZE.defW; position.h = SIZE.defH; position.save?.();
-	});
+	// bordas e cantos (#1016): a lista cresce na largura; o detalhe só acompanha a altura (tudo pelo CSS, sem redesenhar)
+	resizer = WinResize.attach(this, { box: () => $('#CacadasWindow'), prefs: position, min: MIN, keyH: 'bh' });
 	$('.cw-close').addEventListener('click', () => this.close());
 	$('.cw-refresh').addEventListener('click', () => {
 		refresh();
@@ -3503,6 +3493,7 @@ CacadasWindow.init = function () {
 };
 
 CacadasWindow.onAppend = function () {
+	applySize();
 	// Renderer.stop() limpa os callbacks no teleporte: registra de novo.
 	Renderer.render(renderSprite);
 	clearInterval(clock);
@@ -3537,9 +3528,7 @@ CacadasWindow.onRemove = function () {
 	ItemTooltip.hide();
 	position.x = this._host.offsetLeft;
 	position.y = this._host.offsetTop;
-	const cols = $('.cw-columns');
-	if (cols?.offsetHeight) { position.w = this._host.offsetWidth; position.h = cols.offsetHeight; }
-	position.save?.();
+	position.save?.();   // o tamanho o WinResize já grava ao soltar a pega
 };
 
 // ---------------------------------------------------------------------------

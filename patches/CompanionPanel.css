@@ -266,20 +266,7 @@
 
 #CompanionPanel .sex-choice button { padding: 2px 6px; font-size: 10px; }
 
-/* ── resize grip ──────────────────────────────────────────────────────── */
-
-#CompanionPanel .resize-grip {
-	position: absolute;
-	right: 0;
-	bottom: 0;
-	width: 14px;
-	height: 14px;
-	cursor: nwse-resize;
-	/* corner marks, drawn rather than loaded: no bitmap to get wrong */
-	background:
-		linear-gradient(135deg, transparent 0 55%, #8a7a58 55% 62%, transparent 62%),
-		linear-gradient(135deg, transparent 0 72%, #8a7a58 72% 79%, transparent 79%);
-}
+/* ── redimensionar: WinResize do kit (bordas e cantos, #1016), pegas em #CompanionPanel ── */
 
 /* ── in-window confirmation ──────────────────────────────────────────────
    Drawn inside the panel rather than via window.confirm(), which would block

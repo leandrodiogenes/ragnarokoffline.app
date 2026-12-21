@@ -261,29 +261,13 @@
 #chatbox.minimal .cb-body { display: none; }
 #chatbox.minimal .cb-foot { border-radius: 6px; }
 
-/* ---- redimensionar ---- */
-/* Alças: bordas de cima, esquerda e direita (a base fica parada). O canto de cima à
-   direita tem uma pega visível; as bordas acendem em dourado ao passar o mouse. */
-.cb-rz { position: absolute; z-index: 6; }
-.rz-n { top: -4px; left: 14px; right: 14px; height: 8px; cursor: ns-resize; }
-.rz-e { top: 14px; bottom: 10px; right: -4px; width: 8px; cursor: ew-resize; }
-.rz-w { top: 14px; bottom: 10px; left: -4px; width: 8px; cursor: ew-resize; }
-.rz-ne { top: -6px; right: -6px; width: 24px; height: 24px; cursor: nesw-resize; }
-.rz-nw { top: -5px; left: -5px; width: 18px; height: 18px; cursor: nwse-resize; }
-.rz-n::after, .rz-e::after, .rz-w::after {
-	content: '';
-	position: absolute;
-	border-radius: 2px;
-	background: var(--ui-ac);
-	opacity: 0;
-	transition: opacity 0.15s;
-}
-.rz-n::after { left: 0; right: 0; top: 3px; height: 2px; }
-.rz-e::after { top: 0; bottom: 0; left: 3px; width: 2px; }
-.rz-w::after { top: 0; bottom: 0; left: 3px; width: 2px; }
-.rz-n:hover::after, .rz-e:hover::after, .rz-w:hover::after,
-#chatbox.resizing .cb-rz.on::after { opacity: 0.85; }
-.rz-ne::before {
+/* ---- redimensionar: WinResize do kit (.ui-rs, #1016) ---- */
+/* Pegas na borda de cima, nas laterais e nos cantos de cima (a base fica parada). Aqui só o que é do chat: a pega
+   visível no canto de cima à direita, o contorno durante o arraste e sumir quando travado ou só com a entrada. */
+#chatbox > .ui-rs[data-d="e"], #chatbox > .ui-rs[data-d="w"] { bottom: 10px; }
+#chatbox > .ui-rs[data-d="ne"] { top: -6px; right: -6px; width: 24px; height: 24px; }
+#chatbox > .ui-rs[data-d="ne"]::after { display: none; }
+#chatbox > .ui-rs[data-d="ne"]::before {
 	content: '';
 	position: absolute;
 	top: 6px;
@@ -295,26 +279,27 @@
 	border-radius: 0 3px 0 0;
 	opacity: 0.3;
 	transition: opacity 0.2s;
+	pointer-events: none;
 }
-#chatbox:hover .rz-ne::before { opacity: 0.7; }
-#chatbox.idle .rz-ne::before { opacity: 0; }
-.rz-ne:hover::before, #chatbox.resizing .rz-ne.on::before { opacity: 1; }
-#chatbox.locked .cb-rz,
-#chatbox.minimal .cb-rz { display: none; }
-#chatbox.resizing { outline: 1px dashed color-mix(in srgb,var(--ui-ac) 55%,transparent); outline-offset: 2px; }
+#chatbox:hover > .ui-rs[data-d="ne"]::before { opacity: 0.7; }
+#chatbox.idle > .ui-rs[data-d="ne"]::before { opacity: 0; }
+#chatbox > .ui-rs[data-d="ne"]:hover::before, #chatbox > .ui-rs[data-d="ne"].on::before { opacity: 1; }
+#chatbox.locked > .ui-rs,
+#chatbox.minimal > .ui-rs { display: none; }
+#chatbox.ui-resizing { outline: 1px dashed color-mix(in srgb,var(--ui-ac) 55%,transparent); outline-offset: 2px; }
 
 /* ---- toque: o que o hover do mouse mostra, o toque também mostra; alças maiores ---- */
-.cb-rz, .cl-bar, .cb-tab, .cb-drag { touch-action: none; }
-#chatbox.touched .rz-ne::before { opacity: 0.85; }
-#chatbox.touched .rz-ne { top: -14px; right: -14px; width: 40px; height: 40px; }
-#chatbox.touched .rz-ne::before { top: 14px; right: 14px; }
-#chatbox.touched .rz-nw { top: -14px; left: -14px; width: 40px; height: 40px; }
-#chatbox.touched .rz-n { top: -10px; height: 20px; }
-#chatbox.touched .rz-n::after { top: 9px; }
-#chatbox.touched .rz-e, #chatbox.touched .rz-w { width: 20px; }
-#chatbox.touched .rz-e { right: -10px; }
-#chatbox.touched .rz-w { left: -10px; }
-#chatbox.touched .rz-e::after, #chatbox.touched .rz-w::after { left: 9px; }
+.cl-bar, .cb-tab, .cb-drag { touch-action: none; }
+#chatbox.touched > .ui-rs[data-d="ne"]::before { opacity: 0.85; }
+#chatbox.touched > .ui-rs[data-d="ne"] { top: -14px; right: -14px; width: 40px; height: 40px; }
+#chatbox.touched > .ui-rs[data-d="ne"]::before { top: 14px; right: 14px; }
+#chatbox.touched > .ui-rs[data-d="nw"] { top: -14px; left: -14px; width: 40px; height: 40px; }
+#chatbox.touched > .ui-rs[data-d="n"] { top: -10px; height: 20px; }
+#chatbox.touched > .ui-rs[data-d="n"]::after { top: 9px; }
+#chatbox.touched > .ui-rs[data-d="e"], #chatbox.touched > .ui-rs[data-d="w"] { width: 20px; }
+#chatbox.touched > .ui-rs[data-d="e"] { right: -10px; }
+#chatbox.touched > .ui-rs[data-d="w"] { left: -10px; }
+#chatbox.touched > .ui-rs[data-d="e"]::after, #chatbox.touched > .ui-rs[data-d="w"]::after { left: 9px; }
 #chatbox.touched .cl-bar.on { opacity: 1; width: 7px; background: var(--ui-tile-h); }
 
 /* ---- autocompletar de comandos (#328): lista acima da entrada ---- */

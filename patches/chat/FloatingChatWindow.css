@@ -74,31 +74,13 @@
 .fc.idle .fc-body { background-color: rgba(var(--cb-bg), var(--cb-idle)); border-color: transparent; }
 .fc.idle .cl-bar { opacity: 0; }
 
-/* Alças: as 4 bordas e os 4 cantos. O canto de cima à direita tem a pega dourada, como
-   na janela principal (os botões recuam para não encostar nela); as bordas acendem no hover. */
-.cb-rz { position: absolute; z-index: 6; }
-.rz-n { top: -4px; left: 14px; right: 14px; height: 8px; cursor: ns-resize; }
-.rz-s { bottom: -4px; left: 14px; right: 14px; height: 8px; cursor: ns-resize; }
-.rz-e { top: 14px; bottom: 14px; right: -4px; width: 8px; cursor: ew-resize; }
-.rz-w { top: 14px; bottom: 14px; left: -4px; width: 8px; cursor: ew-resize; }
-.rz-ne { top: -6px; right: -6px; width: 24px; height: 24px; cursor: nesw-resize; }
-.rz-sw { bottom: -5px; left: -5px; width: 18px; height: 18px; cursor: nesw-resize; }
-.rz-nw { top: -5px; left: -5px; width: 18px; height: 18px; cursor: nwse-resize; }
-.rz-se { bottom: -5px; right: -5px; width: 20px; height: 20px; cursor: nwse-resize; }
-.rz-n::after, .rz-s::after, .rz-e::after, .rz-w::after {
-	content: '';
-	position: absolute;
-	border-radius: 2px;
-	background: var(--ui-ac);
-	opacity: 0;
-	transition: opacity 0.15s;
-}
-.rz-n::after, .rz-s::after { left: 0; right: 0; top: 3px; height: 2px; }
-.rz-e::after, .rz-w::after { top: 0; bottom: 0; left: 3px; width: 2px; }
-.rz-n:hover::after, .rz-s:hover::after, .rz-e:hover::after, .rz-w:hover::after,
-.fc.resizing .cb-rz.on::after { opacity: 0.85; }
+/* Pegas de redimensionar: as 8 do WinResize do kit (.ui-rs, #1016), por cima da borda. Aqui só o que é do chat:
+   a pega dourada visível no canto de cima à direita (os botões recuam para não encostar nela), o contorno
+   tracejado durante o arraste, sumir quando travado e pegas maiores no toque. */
+.fc > .ui-rs[data-d="ne"] { top: -6px; right: -6px; width: 24px; height: 24px; }
+.fc > .ui-rs[data-d="ne"]::after { display: none; }
 /* Dentro do título (abaixo do filete dourado do topo), no espaço que os botões deixam. */
-.rz-ne::before {
+.fc > .ui-rs[data-d="ne"]::before {
 	content: '';
 	position: absolute;
 	top: 12px;
@@ -110,27 +92,30 @@
 	border-radius: 0 3px 0 0;
 	opacity: 0.45;
 	transition: opacity 0.2s;
+	pointer-events: none;
 }
-.fc:hover .rz-ne::before { opacity: 0.85; }
-.rz-ne:hover::before, .fc.resizing .rz-ne.on::before { opacity: 1; }
-.fc.idle .rz-ne::before { opacity: 0; }
-.fc.resizing { outline: 1px dashed color-mix(in srgb,var(--ui-ac) 55%,transparent); outline-offset: 2px; }
-.fc.locked .cb-rz { display: none; }
+.fc:hover > .ui-rs[data-d="ne"]::before { opacity: 0.85; }
+.fc > .ui-rs[data-d="ne"]:hover::before, .fc > .ui-rs[data-d="ne"].on::before { opacity: 1; }
+.fc.idle > .ui-rs[data-d="ne"]::before { opacity: 0; }
+.fc.ui-resizing { outline: 1px dashed color-mix(in srgb,var(--ui-ac) 55%,transparent); outline-offset: 2px; }
+.fc.locked > .ui-rs { display: none; }
 
 /* toque: pega e bordas maiores e visíveis (como no hover do mouse) */
-.cb-rz, .fc-drag, .fc-title { touch-action: none; }
-.fc.touched .rz-ne::before { opacity: 0.85; }
-.fc.touched .rz-ne { top: -14px; right: -14px; width: 40px; height: 40px; }
-.fc.touched .rz-ne::before { top: 20px; right: 20px; }
-.fc.touched .rz-nw, .fc.touched .rz-sw, .fc.touched .rz-se { width: 36px; height: 36px; }
-.fc.touched .rz-n, .fc.touched .rz-s { height: 20px; }
-.fc.touched .rz-n { top: -10px; }
-.fc.touched .rz-s { bottom: -10px; }
-.fc.touched .rz-n::after, .fc.touched .rz-s::after { top: 9px; }
-.fc.touched .rz-e, .fc.touched .rz-w { width: 20px; }
-.fc.touched .rz-e { right: -10px; }
-.fc.touched .rz-w { left: -10px; }
-.fc.touched .rz-e::after, .fc.touched .rz-w::after { left: 9px; }
+.fc-drag, .fc-title { touch-action: none; }
+.fc.touched > .ui-rs[data-d="ne"]::before { opacity: 0.85; top: 20px; right: 20px; }
+.fc.touched > .ui-rs[data-d="ne"] { top: -14px; right: -14px; width: 40px; height: 40px; }
+.fc.touched > .ui-rs[data-d="nw"], .fc.touched > .ui-rs[data-d="sw"], .fc.touched > .ui-rs[data-d="se"] { width: 36px; height: 36px; }
+.fc.touched > .ui-rs[data-d="nw"] { top: -14px; left: -14px; }
+.fc.touched > .ui-rs[data-d="sw"] { bottom: -14px; left: -14px; }
+.fc.touched > .ui-rs[data-d="se"] { bottom: -14px; right: -14px; }
+.fc.touched > .ui-rs[data-d="n"], .fc.touched > .ui-rs[data-d="s"] { height: 20px; }
+.fc.touched > .ui-rs[data-d="n"] { top: -10px; }
+.fc.touched > .ui-rs[data-d="s"] { bottom: -10px; }
+.fc.touched > .ui-rs[data-d="n"]::after, .fc.touched > .ui-rs[data-d="s"]::after { top: 9px; }
+.fc.touched > .ui-rs[data-d="e"], .fc.touched > .ui-rs[data-d="w"] { width: 20px; }
+.fc.touched > .ui-rs[data-d="e"] { right: -10px; }
+.fc.touched > .ui-rs[data-d="w"] { left: -10px; }
+.fc.touched > .ui-rs[data-d="e"]::after, .fc.touched > .ui-rs[data-d="w"]::after { left: 9px; }
 .fc.touched .cl-bar.on { opacity: 1; width: 7px; }
 
 /* tema claro: ícones com traço escuro (o traço claro some no vidro claro) */

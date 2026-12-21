@@ -10,6 +10,7 @@ import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import { mountHotkeyControl, normalizeHotkey, sameHotkey } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 
 const DEF = { w: 1000, h: 700 }, MIN = { w: 640, h: 440 };
@@ -38,7 +39,7 @@ const FIXED = { Tab: 'Tab', CapsLock: 'Caps', ShiftLeft: 'Shift', Space: 'Espaç
 
 const CSS = `
 :host{--ui-mod:#4fb3a9}
-#Atalhos{display:flex;flex-direction:column;position:relative;box-sizing:border-box;max-width:calc(100vw - 8px);max-height:calc(100vh - 8px)}
+#Atalhos{display:flex;flex-direction:column;position:relative;box-sizing:border-box;width:1000px;height:700px;max-width:calc(100vw - 8px);max-height:calc(100vh - 8px)}
 #Atalhos *{box-sizing:border-box}
 .ak-title{touch-action:none}
 .ak-body{flex:1;min-height:0;display:grid;grid-template-columns:190px minmax(0,1fr);gap:var(--ui-gap);padding:var(--ui-pad)}
@@ -79,11 +80,6 @@ const CSS = `
 	.lr > .tags:empty{display:none}
 	.lr.head > :nth-child(3), .lr.head > :nth-child(4){display:none}
 }
-.rz{position:absolute;z-index:5}
-.rz.e{top:0;right:-3px;width:7px;height:100%;cursor:ew-resize}
-.rz.s{left:0;bottom:-3px;height:7px;width:100%;cursor:ns-resize}
-.rz.se{right:-3px;bottom:-3px;width:14px;height:14px;cursor:nwse-resize}
-.rz.se::after{content:"";position:absolute;right:5px;bottom:5px;width:7px;height:7px;border-right:2px solid var(--ui-line-2);border-bottom:2px solid var(--ui-line-2)}
 .kb{border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-panel);padding:8px 10px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
 .kb[hidden]{display:none}
 .kb-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -137,7 +133,6 @@ win.render = () => `<div id="Atalhos" class="ui-win">
 <div class="ui-win-foot"><span class="ui-muted ak-sum"></span><span class="grow"></span>
 	<button class="ui-btn ghost ak-reset-all">Restaurar todos os padrões</button>
 	<button class="ui-btn pri ak-close2">Fechar</button></div>
-<div class="rz e" data-rz="e"></div><div class="rz s" data-rz="s"></div><div class="rz se" data-rz="se" title="Arraste para redimensionar · clique duplo volta ao tamanho padrão"></div>
 <div class="ui-dialog ak-dlg" hidden><div class="box"><h3></h3><p></p><div class="who"></div><div class="acts"></div></div></div>
 </div>`;
 win.needFocus = true;
@@ -310,11 +305,8 @@ function openGamepad() {
 }
 
 // ---------------------------------------------------------------- janela
-function applySize() {
-	const box = $('#Atalhos');
-	box.style.width = `${Math.max(MIN.w, prefs.w || DEF.w)}px`;
-	box.style.height = `${Math.max(MIN.h, prefs.h || DEF.h)}px`;
-}
+// Tamanho: WinResize nas 4 bordas e 4 cantos (#1016). prefs.w/h já eram a janela inteira; 0 = tamanho do CSS (1000×700).
+let resizer = null;
 
 win.open = function () { if (!this.__active) this.append(); else this.focus?.(); };
 win.close = function () { this.remove(); };
@@ -322,7 +314,7 @@ win.toggle = function () { if (this.__active) this.close(); else this.open(); };
 win.init = function () {
 	const r = this.getRoot();
 	this.draggable('.ak-title');
-	applySize();
+	resizer = WinResize.attach(this, { box: () => $('#Atalhos'), prefs, min: MIN });
 	r.querySelector('.ak-close').addEventListener('click', () => this.close());
 	r.querySelector('.ak-close2').addEventListener('click', () => this.close());
 	r.querySelector('.ak-pad').addEventListener('click', openGamepad);
@@ -367,24 +359,6 @@ win.init = function () {
 		const users = visibleList().filter(h => sameHotkey(h.key(), key));
 		$('.kb-tip').textContent = `${keyName(key) || k.textContent}: ` + (users.map(h => `${labelOf(h)}${h.entry.native ? ` (jogo${Hotkeys.battleOnly(h.id, key) ? ', modo batalha' : ''})` : ''}`).join(' · ') || 'livre');
 	});
-	// Redimensionar pelas bordas e pelo canto (como o Atlas, #347); clique duplo volta ao padrão.
-	let drag = null;
-	r.addEventListener('pointerdown', e => {
-		const z = e.target.closest('[data-rz]');
-		if (!z) return;
-		e.preventDefault(); e.stopPropagation();
-		z.setPointerCapture(e.pointerId);
-		const box = $('#Atalhos');
-		drag = { z: z.dataset.rz, x: e.clientX, y: e.clientY, w: box.offsetWidth, h: box.offsetHeight };
-	});
-	r.addEventListener('pointermove', e => {
-		if (!drag) return;
-		if (drag.z !== 's') prefs.w = Math.max(MIN.w, drag.w + e.clientX - drag.x);
-		if (drag.z !== 'e') prefs.h = Math.max(MIN.h, drag.h + e.clientY - drag.y);
-		applySize();
-	});
-	r.addEventListener('pointerup', () => { if (drag) { drag = null; prefs.save?.(); } });
-	r.addEventListener('dblclick', e => { if (e.target.closest('[data-rz]')) { prefs.w = DEF.w; prefs.h = DEF.h; prefs.save?.(); applySize(); } });
 	window.addEventListener('ro-hotkey-changed', () => { if (win.__active && !dialogDone) setTimeout(draw, 0); });
 };
 win.onAppend = function () {
@@ -393,7 +367,7 @@ win.onAppend = function () {
 		host.style.left = `${Math.max(0, (window.innerWidth - (prefs.w || DEF.w)) / 2)}px`;
 		host.style.top = `${Math.max(0, (window.innerHeight - (prefs.h || DEF.h)) / 3)}px`;
 	} else { host.style.left = `${prefs.x}px`; host.style.top = `${prefs.y}px`; }
-	applySize();
+	resizer?.apply();
 	draw();
 };
 win.onRemove = function () {

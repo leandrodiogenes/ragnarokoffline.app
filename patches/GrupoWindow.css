@@ -4,7 +4,7 @@
 #GrupoWindow *{box-sizing:border-box}
 #GrupoWindow .grow{flex:1}
 #GrupoWindow .gwn-title{cursor:move}
-/* #815: tamanho pelas pegas (px inline no #GrupoWindow) e divisória entre as colunas (--gwn-left) */
+/* #815: tamanho pelas pegas do WinResize do kit (#1016; px inline no #GrupoWindow) e divisória entre as colunas (--gwn-left) */
 #GrupoWindow.alto{display:flex;flex-direction:column}
 #GrupoWindow.alto .gwn-body{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 #GrupoWindow.alto .gwn-l{max-height:none}
@@ -13,11 +13,6 @@
 #GrupoWindow .gwn-split{cursor:col-resize;touch-action:none;position:relative}
 #GrupoWindow .gwn-split::after{content:"";position:absolute;left:4px;top:30%;bottom:30%;width:2px;border-radius:1px;background:var(--ui-line-2);transition:background .12s}
 #GrupoWindow .gwn-split:hover::after,#GrupoWindow .gwn-split.drag::after{background:var(--ui-ac);top:0;bottom:0}
-#GrupoWindow .gwn-rs{position:absolute;z-index:6;touch-action:none}
-#GrupoWindow .gwn-rs[data-d=e]{top:40px;right:0;bottom:16px;width:6px;cursor:ew-resize}
-#GrupoWindow .gwn-rs[data-d=s]{left:0;right:16px;bottom:0;height:6px;cursor:ns-resize}
-#GrupoWindow .gwn-rs[data-d=se]{right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 58%,transparent 58%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 78%,transparent 78%)}
-#GrupoWindow .gwn-rs:hover,#GrupoWindow.gwn-resizing .gwn-rs{background-color:color-mix(in srgb,var(--ui-ac) 30%,transparent)}
 #GrupoWindow.gwn-resizing{user-select:none}
 #GrupoWindow .gwn-l{display:flex;flex-direction:column;gap:6px;min-width:0;max-height:min(760px, calc(100vh - 140px));overflow-y:auto;padding-right:4px}
 #GrupoWindow .gwn-r{display:flex;flex-direction:column;gap:10px;min-width:0;padding-left:4px}

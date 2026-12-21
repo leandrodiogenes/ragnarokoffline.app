@@ -5,6 +5,7 @@
  */
 import GUIComponent from 'UI/GUIComponent.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
@@ -265,12 +266,41 @@ function drawFull() {
 	drawInfo();
 	if (wanted) trace();
 }
+/**
+ * Tamanho (WinResize, #1016). prefs.w = largura sem a gaveta de presets, prefs.h = altura do corpo (.at-full, sem o título);
+ * 0 = padrão (WIDTH x HEIGHT, que também é o mínimo). Os prefs não mudaram de sentido: o `size` do WinResize converte o
+ * tamanho da janela inteira para eles. A compacta (e a presa ao Equipamento) não muda de tamanho: as pegas somem no CSS.
+ */
+const MIN = { w: WIDTH, h: HEIGHT };   // da janela inteira: ganha a gaveta e o título no applySize
+const titleH = () => $('.at-title')?.offsetHeight || 0;
+function applySize() {
+	const extra = prefs.drawer ? DRAWER : 0;
+	MIN.w = WIDTH + extra;
+	MIN.h = HEIGHT + titleH();
+	win._host.style.width = isCompact() ? '' : `${Math.max(WIDTH, prefs.w || 0) + extra}px`;
+	$('.at-full').style.height = `${Math.max(HEIGHT, prefs.h || 0)}px`;
+}
+function initResize() {
+	WinResize.attach(win, {
+		box: () => $('#AtributosWindow'),
+		min: MIN,
+		// w/h = tamanho pedido da janela inteira (0 = voltar ao padrão)
+		size: (w, h) => {
+			if (isCompact()) return;
+			// tamanho atual + a diferença pedida: título e bordas ficam fora da conta (medir pelo offset somava a borda a cada passo)
+			const box = $('#AtributosWindow'), full = $('.at-full');
+			prefs.w = w ? Math.round(Math.max(WIDTH, (prefs.w || WIDTH) + (w - box.offsetWidth))) : 0;
+			prefs.h = h ? Math.round(Math.max(HEIGHT, (parseFloat(full.style.height) || full.offsetHeight) + (h - box.offsetHeight))) : 0;
+			applySize();
+		},
+		onEnd: () => { prefs.save?.(); redraw(); },
+	});
+}
 function draw() {
 	win._host.classList.toggle('compact', isCompact());
 	win._host.classList.toggle('embed', Boolean(anchor));
 	win._host.classList.toggle('drawer', Boolean(prefs.drawer) && !isCompact());
-	win._host.style.width = isCompact() ? '' : `${Math.max(WIDTH, prefs.w || 0) + (prefs.drawer ? DRAWER : 0)}px`;
-	$('.at-full').style.height = `${Math.max(HEIGHT, prefs.h || 0)}px`;
+	applySize();
 	$('.at-mode').textContent = isCompact() ? 'Completa' : 'Compacta';
 	if (isCompact()) drawMini(); else drawFull();
 }
@@ -299,20 +329,7 @@ win.init = function () {
 	$('.at-close').addEventListener('click', () => this.toggle());
 	$('.at-mode').addEventListener('click', () => setCompact(!prefs.compact));
 	$('.at-presets').addEventListener('click', toggleDrawer);
-	const grip = $('.at-resize');
-	grip.addEventListener('pointerdown', event => {
-		event.preventDefault(); event.stopPropagation();
-		grip.setPointerCapture(event.pointerId);
-		const scale = this.scale || 1, box = this._host.getBoundingClientRect(), extra = prefs.drawer ? DRAWER : 0, from = { x: event.clientX, y: event.clientY, w: Math.max(WIDTH, prefs.w || 0), h: Math.max(HEIGHT, prefs.h || 0) };
-		const most = { w: (window.innerWidth - box.left) / scale - extra, h: (window.innerHeight - box.top) / scale - 38 };
-		const move = e => {
-			prefs.w = Math.round(Math.max(WIDTH, Math.min(most.w, from.w + (e.clientX - from.x) / scale))); prefs.h = Math.round(Math.max(HEIGHT, Math.min(most.h, from.h + (e.clientY - from.y) / scale)));
-			this._host.style.width = `${prefs.w + extra}px`; $('.at-full').style.height = `${prefs.h}px`;
-		};
-		grip.addEventListener('pointermove', move);
-		grip.addEventListener('lostpointercapture', () => { grip.removeEventListener('pointermove', move); prefs.save?.(); redraw(); }, { once: true });
-	});
-	grip.addEventListener('dblclick', () => { prefs.w = prefs.h = 0; prefs.save?.(); draw(); });
+	initResize();
 	// a busca fica dentro da caixa do kit (label.ui-search, #555): as abas entram antes da caixa, não do input
 	const searchBox = $('.at-search').closest('.ui-search') || $('.at-search');
 	for (const tab of TABS) $('.at-tabs').insertBefore(btn(tab, () => openTab(tab)), searchBox);

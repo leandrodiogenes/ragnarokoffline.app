@@ -1,6 +1,6 @@
-:host{--ui-mod:#c9a35a; width: 900px; }
+:host{--ui-mod:#c9a35a}
 
-#MercadoWindow{position: relative;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
+#MercadoWindow{position: relative;width: 900px;display: flex;flex-direction: column;overflow: hidden;user-select: none;font-size:calc(var(--ui-fs) - 1px)}
 #MercadoWindow * { box-sizing: border-box; }
 #MercadoWindow [hidden] { display: none !important; }
 
@@ -15,7 +15,8 @@
 }
 
 /* ---- Corpo ---- */
-#MercadoWindow .mw-body { display: flex; height: 560px; }
+/* sem altura na janela: o corpo tem 560 px; com altura (WinResize, #1016) ele ocupa o resto */
+#MercadoWindow .mw-body { display: flex; flex: 1 1 560px; min-height: 0; }
 #MercadoWindow .mw-side {
 	width: 170px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 6px;
 	background: var(--ui-tile); border-right: 1px solid var(--ui-line);
@@ -200,11 +201,7 @@
 /* #750: abas do kit (ui-tabs), iguais às da Mochila/Kafra; só o respiro em volta é daqui */
 #MercadoWindow .mw-ctabs { padding: 6px 10px 0; }
 
-/* ---- Redimensionar ---- */
-#MercadoWindow .mw-resize {
-	position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 5;
-	background: linear-gradient(135deg, transparent 50%, var(--ui-tile-h) 50%, var(--ui-tile-h) 60%, transparent 60%, transparent 70%, var(--ui-tile-h) 70%, var(--ui-tile-h) 80%, transparent 80%);
-}
+/* ---- Redimensionar: WinResize do kit (bordas e cantos, #1016) ---- */
 #MercadoWindow .mw-split { height: 6px; flex: none; cursor: ns-resize; background: var(--ui-tile); border-top: 1px solid var(--ui-line); }
 #MercadoWindow .mw-split:hover { background: var(--ui-sel); }
 #MercadoWindow .mw-lojas-next { display: block; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 2.5px); margin-top: 2px; }

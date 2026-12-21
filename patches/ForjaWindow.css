@@ -1,5 +1,5 @@
-:host{--ui-mod:#c08a55;width:900px}
-#ForjaWindow{position:relative;overflow:hidden;font-size:calc(var(--ui-fs) - 1px);display:flex;flex-direction:column;height:690px}
+:host{--ui-mod:#c08a55}
+#ForjaWindow{position:relative;width:900px;overflow:hidden;font-size:calc(var(--ui-fs) - 1px);display:flex;flex-direction:column;height:690px}
 #ForjaWindow *{box-sizing:border-box}
 [hidden]{display:none!important}
 
@@ -44,7 +44,7 @@ button.fj-row.on:hover { filter: var(--ui-hov-f); }
 .fj-cost button,.fj-source-body button{padding:4px 8px}
 .fj-wide{width:100%}
 .fj-source .fj-box{width:min(720px,100%)}.fj-source td small{display:block;color:var(--ui-tx-2);margin-top:2px}.fj-source label input{width:16px;height:16px;accent-color:var(--ui-ac)}.fj-source label{margin-bottom:6px;cursor:pointer}.fj-travel{display:inline-flex;gap:4px;white-space:nowrap}
-.fj-configuring{min-height:min(760px,96vh)}
+.fj-configuring{min-height:min(760px,96vh);min-width:980px}
 .fj-wide td:first-child{white-space:nowrap}
 .fj-box h4{margin:12px 0 5px;font-size:var(--ui-fs);color:var(--ui-tx)}
 .fj-box table{width:100%;border-collapse:collapse}
@@ -77,15 +77,10 @@ button.fj-row.on:hover { filter: var(--ui-hov-f); }
 .fj-effect{display:grid;grid-template-columns:max-content 1fr;gap:5px 14px;padding:8px 12px 10px;line-height:1.45}
 .fj-effect b{max-width:150px;color:var(--ui-gold);font-weight:normal}.fj-effect span{color:var(--ui-info);white-space:pre-line}.fj-pay .fj-effect{padding:8px 0}
 
-/* ---------- divisória e pegas de redimensionar (#764) ---------- */
+/* ---------- divisória (#764); redimensionar a janela: WinResize do kit (bordas e cantos, #1016) ---------- */
 .fj-split{cursor:col-resize;touch-action:none;position:relative}
 .fj-split::after{content:"";position:absolute;left:4px;top:30%;bottom:30%;width:2px;border-radius:1px;background:var(--ui-line-2);transition:background .12s}
 .fj-split:hover::after,.fj-split.drag::after{background:var(--ui-ac);top:0;bottom:0}
-.fj-rs{position:absolute;z-index:6;touch-action:none}
-.fj-rs[data-d=e]{top:40px;right:0;bottom:16px;width:6px;cursor:ew-resize}
-.fj-rs[data-d=s]{left:0;right:16px;bottom:0;height:6px;cursor:ns-resize}
-.fj-rs[data-d=se]{right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--ui-line-2) 50%,var(--ui-line-2) 58%,transparent 58%,transparent 70%,var(--ui-line-2) 70%,var(--ui-line-2) 78%,transparent 78%)}
-.fj-rs:hover,.fj-resizing .fj-rs{background-color:color-mix(in srgb,var(--ui-ac) 30%,transparent)}
 .fj-resizing{user-select:none}
 .fj-fx{display:flex;align-items:center;gap:6px}.fj-fx select{padding:2px 4px}
 .fj-row .fj-pickq{width:16px;height:16px;flex:none;accent-color:var(--ui-ac)}

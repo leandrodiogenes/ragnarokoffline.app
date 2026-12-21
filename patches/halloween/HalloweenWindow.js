@@ -9,6 +9,7 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import Preferences from 'Core/Preferences.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos do kit
 import Session from 'Engine/SessionStorage.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -55,6 +56,7 @@ const tracker = createTracker('HalloweenTracker', { mod: MOD });
 const speech = createSpeech({ id: 'halloween' });
 
 const prefs = Preferences.get('HalloweenWindow', { x: 220, y: 80, hotkey: null, w: 0, h: 0 }, 1.0);
+let resizer = null;
 let ask = null, tab = 'noite', entrada = null, moon = 0, showStory = false, busy = false;
 let state = null, stateAt = 0, result = null, keepOpen = false, msgErr = '', jakk = null;
 
@@ -590,26 +592,16 @@ win.serverEvent = function (text) {
 win.init = function () {
 	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
 	this.draggable('.hw-title');
-	// tamanho escolhido pela pega do canto (CSS resize): lembrado; clique duplo no título volta ao padrão
-	const frame = $('#HalloweenWindow');
-	if (prefs.w) frame.style.width = `${prefs.w}px`;
-	if (prefs.h) frame.style.height = `${prefs.h}px`;
-	let sizing = false;
-	frame.addEventListener('pointerdown', () => { sizing = true; });
-	addEventListener('pointerup', () => {
-		if (!sizing) return;
-		sizing = false;
-		const w = Math.round(frame.offsetWidth), h = Math.round(frame.offsetHeight);
-		if (w !== prefs.w || h !== prefs.h) { prefs.w = w; prefs.h = h; prefs.save?.(); }
-	});
-	$('.hw-title').addEventListener('dblclick', () => { frame.style.width = ''; frame.style.height = ''; prefs.w = 0; prefs.h = 0; prefs.save?.(); });
+	// tamanho pelas 4 bordas e 4 cantos (WinResize do kit, #1016): prefs.w / prefs.h = largura e altura da janela
+	// (0 = padrão do CSS, 860 x 640), o mesmo significado do resize do CSS de antes. Clique duplo numa pega volta ao padrão.
+	resizer = WinResize.attach(this, { box: () => $('#HalloweenWindow'), prefs, min: { w: 620, h: 360 } });
 	root().querySelectorAll('.hw-tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; msgErr = ''; if (tab === 'jakk') jakk = null; draw(); if (tab === 'noite' && !entrada) refresh(); }));
 	$('.hw-close').addEventListener('click', () => this.close());
 	$('.hw-help').addEventListener('click', () => { $('.hw-helpbox').hidden = false; });
 	$('.hw-help-done').addEventListener('click', () => { $('.hw-helpbox').hidden = true; });
 	speech.on(() => { if (win.__active && tab === 'diario') draw(); });
 };
-win.onAppend = draw;
+win.onAppend = function () { resizer?.apply(); draw(); };
 win.onRemove = function () { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; prefs.save?.(); };
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
