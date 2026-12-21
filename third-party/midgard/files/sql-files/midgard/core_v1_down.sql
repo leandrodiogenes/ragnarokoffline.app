@@ -40,3 +40,5 @@ DROP TABLE IF EXISTS `midgard_grupo_conta`;
 DROP TABLE IF EXISTS `midgard_lootf_rule`;
 DROP TABLE IF EXISTS `midgard_lootf_hist`;
 DROP TABLE IF EXISTS `midgard_lootf_pass`;
+DROP TABLE IF EXISTS `midgard_itemedit_item`;
+DROP TABLE IF EXISTS `midgard_itemedit_hist`;

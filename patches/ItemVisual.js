@@ -40,12 +40,51 @@ import { equipmentEffect } from 'Renderer/Effects/RagEffect/StatusChange.js';
 import { bindRagEffects } from 'Renderer/Effects/RagEffect/RagEffectEngine.js';
 import { whenHatScriptLoaded, isHatEffect } from 'DB/Effects/HatEffectLoader.js';
 import Renderer from 'Renderer/Renderer.js';
+import JobConst from 'DB/Jobs/JobConst.js';
+import MonsterTable from 'DB/Monsters/MonsterTable.js';
 
 /** Classes da 4ª (as do simulador das Caixas) para trocar no visualizador. */
 const CLASSES = [['Sky Emperor', 4302], ['Dragon Knight', 4252], ['Imperial Guard', 4258], ['Arch Mage', 4255], ['Elemental Master', 4261],
 	['Meister', 4253], ['Biolo', 4259], ['Cardinal', 4256], ['Inquisitor', 4262], ['Windhawk', 4257], ['Troubadour', 4263], ['Trouvere', 4264],
 	['Shadow Cross', 4254], ['Abyss Chaser', 4260], ['Soul Ascetic', 4303], ['Shinkiro', 4304], ['Shiranui', 4305], ['Night Watch', 4306],
 	['Hyper Novice', 4307], ['Spirit Handler', 4308]];
+
+/**
+ * Todas as classes jogáveis do client, agrupadas (#984): do JobConst, sem montarias, transformações, roupas de evento e as
+ * variantes de costume. Nome como no jogo (MonsterTable, o mesmo da janela Personagens). Montada uma vez.
+ */
+const NOT_PLAYABLE = /RIDING|CHICKEN|^(FROG|PECO|PIG|OSTRICH|PORING|SHEEP|FOX|DOG|LION|HAETAE)_|^COSTUME_|_2ND$|^JOB_|^DO_CART|^TRIBE_|^(MARRIED|XMAS|SUMMER|SUMMER2|HANBOK|OKTOBERFEST|WEREWOLF|WERERAPTOR|GANGSI|DEATHKNIGHT|COLLECTOR)$|[A-Z]2(_[HB])?$/;
+const GROUPS = ['4ª classes', '3ª classes', 'Transcendentais', '2ª classes', '1ª classes', 'Expandidas', 'Bebês'];
+function groupOf(key, id) {
+	if (/_B$/.test(key)) return 'Bebês';
+	if ((id >= 4252 && id <= 4264) || (id >= 4302 && id <= 4308)) return '4ª classes';
+	if (id >= 4054 && id <= 4079) return '3ª classes';
+	if (id >= 4001 && id <= 4022) return 'Transcendentais';
+	if (id >= 7 && id <= 21) return '2ª classes';
+	if (id <= 6) return '1ª classes';
+	return 'Expandidas';
+}
+let jobsCache = null;
+/** [{ group, list: [[nome, id], ...] }] na ordem de GROUPS. */
+export function jobGroups() {
+	if (jobsCache) return jobsCache;
+	const by = new Map(GROUPS.map(g => [g, []]));
+	for (const [key, id] of Object.entries(JobConst)) {
+		if (typeof id !== 'number' || NOT_PLAYABLE.test(key)) continue;
+		const name = MonsterTable[id] ? String(MonsterTable[id]) : key.toLowerCase().replace(/(^|_)(\w)/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase());
+		by.get(groupOf(key, id)).push([name, id]);
+	}
+	jobsCache = GROUPS.map(group => ({ group, list: by.get(group).sort((a, b) => a[1] - b[1]) })).filter(g => g.list.length);
+	return jobsCache;
+}
+/** Classes de um sexo só (1 = masculino, 0 = feminino): Bard/Clown/Minstrel/Troubadour e Kagerou só masculinos; Dancer/Gypsy/
+ *  Wanderer/Trouvere e Oboro só femininas; Shinkiro masculino e Shiranui feminina (com as versões bebê). */
+export const SEX_LOCK = {
+	19: 1, 4020: 1, 4042: 1, 4068: 1, 4075: 1, 4104: 1, 4263: 1, 4211: 1, 4223: 1, 4304: 1,
+	20: 0, 4021: 0, 4043: 0, 4069: 0, 4076: 0, 4105: 0, 4264: 0, 4212: 0, 4224: 0, 4305: 0,
+};
+/** Lista simples [[nome, id]] de todas as classes (pacote .zip com "Todas as classes"). */
+export const allJobs = () => jobGroups().flatMap(g => g.list);
 
 export const css = viewerCss + `
 .sv-extra .ui-select select{min-width:150px}
@@ -270,7 +309,9 @@ function select(options, value, onChange) {
 	const wrap = document.createElement('span');
 	wrap.className = 'ui-select';
 	const sel = document.createElement('select');
-	sel.innerHTML = options.map(([t, v]) => `<option value="${v}">${esc(t)}</option>`).join('');
+	// [[texto, valor]] ou [{ group, list }] (com optgroup)
+	const opt = ([t, v]) => `<option value="${v}">${esc(t)}</option>`;
+	sel.innerHTML = options.map(o => (Array.isArray(o) ? opt(o) : `<optgroup label="${esc(o.group)}">${o.list.map(opt).join('')}</optgroup>`)).join('');
 	sel.value = String(value);
 	sel.addEventListener('change', () => onChange(Number(sel.value)));
 	sel.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
@@ -279,14 +320,17 @@ function select(options, value, onChange) {
 }
 
 /** Liga o visualizador a um elemento da janela (`host`: o elemento ou uma função que o devolve; criado no 1º open). */
-export function attach(host, { fail = () => {} } = {}) {
+export function attach(host, { fail = () => {}, view = null } = {}) {
+	// `view(id)`: View de fora (rascunho do editor de itens, #984) para chapéu e capa; trocar classe ou sexo mantém ele
 	let viewer = null, raf = 0, current = 0, parent = null;
 	const stop = () => cancelAnimationFrame(raf);
 	const api = {
 		get active() { return !!viewer?.active; },
 		/** `keep`: mesma peça com outra classe/sexo; mantém o estado do visualizador (ação, direção, pausa, zoom, posição). */
 		open(id, keep = false) {
-			const L = lookOf(id);
+			const L0 = lookOf(id);
+			const ov = view && L0?.part && L0.part !== 'weapon' && L0.part !== 'shield' ? view(id) : undefined;
+			const L = ov === undefined || ov === null ? L0 : { ...L0, v: Number(ov), view: Number(ov) };
 			if (!L) return false;
 			const el = typeof host === 'function' ? host() : host;
 			if (!el) return false;
@@ -304,13 +348,14 @@ export function attach(host, { fail = () => {} } = {}) {
 			const e = Session.Entity;
 			if (pick.job < 0) pick.job = Number(e?.job) || CLASSES[0][1];
 			if (pick.sex < 0) pick.sex = Number(e?.sex) || 0;
+			if (pick.job in SEX_LOCK) pick.sex = SEX_LOCK[pick.job];   // classe de um sexo só: vai direto para ele
 			const look = { job: pick.job, sex: pick.sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
 			if (L.part) look[L.part] = L.v;
 			const entity = makeChar(look, `visual_${id}_${pick.job}_${pick.sex}`);
 			hideBody(entity, L.part);
 			entity.measureTag = () => (onlyItem ? 'item' : '');   // o contorno mede o que está desenhado agora   // "Só o item" (o personagem novo mede a área de novo: o zoom se ajusta ao item)
-			const jobs = CLASSES.slice();
-			if (!jobs.some(j => j[1] === pick.job)) jobs.unshift([Number(e?.job) === pick.job ? 'Sua classe atual' : `Classe ${pick.job}`, pick.job]);
+			const jobs = jobGroups().slice();
+			if (!allJobs().some(j => j[1] === pick.job)) jobs.unshift({ group: 'Sua classe', list: [[Number(e?.job) === pick.job ? 'Sua classe atual' : `Classe ${pick.job}`, pick.job]] });
 			const info = document.createElement('span');
 			info.className = 'iv-info';
 			const noView = (L.part === 'robe' || L.part.startsWith('accessory')) && !L.view;
@@ -322,7 +367,9 @@ export function attach(host, { fail = () => {} } = {}) {
 					: L.part === 'weapon' ? ' · se a arma não aparecer, escolha uma classe que a use' : '');
 			const extra = [
 				select(jobs, pick.job, v => { pick.job = v; api.open(current, true); }),
-				select([['Masculino', 1], ['Feminino', 0]], pick.sex, v => { pick.sex = v; api.open(current, true); }),
+				// classe de um sexo só mostra só ele (Trouvere, Oboro...)
+				select(pick.job in SEX_LOCK ? [[SEX_LOCK[pick.job] ? 'Masculino (só)' : 'Feminino (só)', SEX_LOCK[pick.job]]] : [['Masculino', 1], ['Feminino', 0]],
+					pick.sex, v => { pick.sex = v; api.open(current, true); }),
 				// "Só o item" vale no próximo quadro (o desenho lê a opção): sem reabrir, sem reenquadrar; só a folha é refeita
 				onlySwitch(!!L.part, v => { setOnlyItem(v); viewer.refresh(); }),
 				gridSwitch(),
@@ -363,5 +410,11 @@ export function attach(host, { fail = () => {} } = {}) {
 	return api;
 }
 
-const ItemVisual = { css, lookOf, has, attach, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying };
+/** O View ou o recurso do item mudou (editor de itens, #929): esquece o "tem sprite?" guardado. Sem id, esquece todos. */
+export function forget(id) {
+	if (id === undefined) stateCache.clear();
+	else stateCache.delete(Number(id));
+}
+
+const ItemVisual = { css, lookOf, has, attach, jobGroups, allJobs, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, forget };
 export default ItemVisual;

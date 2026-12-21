@@ -337,6 +337,26 @@
 .ui-card { border: 1px solid var(--ui-line); border-radius: var(--ui-r-lg); background: var(--ui-card-bg, var(--ui-tile)); }
 .ui-sec { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px 6px; color: var(--ui-sec-tx, var(--ui-tx-2)); font-size: calc(var(--ui-fs) - 2px); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
 .ui-sec .grow { flex: 1; }
+/* pegas de redimensionar (WinResize.js, #993): 4 bordas e 4 cantos por cima da borda da janela. O cursor do jogo não vira
+   seta de redimensionar, então a faixa da pega acende no hover e enquanto arrasta. */
+.ui-rs { position: absolute; z-index: 8; touch-action: none; }
+.ui-rs[data-d="n"], .ui-rs[data-d="s"] { left: 14px; right: 14px; height: 8px; cursor: ns-resize; }
+.ui-rs[data-d="e"], .ui-rs[data-d="w"] { top: 14px; bottom: 14px; width: 8px; cursor: ew-resize; }
+.ui-rs[data-d="n"] { top: -4px; } .ui-rs[data-d="s"] { bottom: -4px; }
+.ui-rs[data-d="e"] { right: -4px; } .ui-rs[data-d="w"] { left: -4px; }
+.ui-rs[data-d="ne"], .ui-rs[data-d="nw"], .ui-rs[data-d="se"], .ui-rs[data-d="sw"] { width: 16px; height: 16px; }
+.ui-rs[data-d="ne"] { top: -4px; right: -4px; cursor: nesw-resize; } .ui-rs[data-d="sw"] { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.ui-rs[data-d="nw"] { top: -4px; left: -4px; cursor: nwse-resize; } .ui-rs[data-d="se"] { bottom: -4px; right: -4px; cursor: nwse-resize; }
+.ui-rs::after { content: ""; position: absolute; border-radius: 3px; background: var(--ui-ac); opacity: 0; transition: opacity .12s; pointer-events: none; }
+.ui-rs[data-d="n"]::after, .ui-rs[data-d="s"]::after { left: 0; right: 0; top: 3px; height: 3px; }
+.ui-rs[data-d="e"]::after, .ui-rs[data-d="w"]::after { top: 0; bottom: 0; left: 3px; width: 3px; }
+.ui-rs[data-d="ne"]::after, .ui-rs[data-d="nw"]::after, .ui-rs[data-d="se"]::after, .ui-rs[data-d="sw"]::after { inset: 3px; border-radius: 50%; }
+.ui-rs:hover::after, .ui-rs.on::after { opacity: .85; }
+.ui-resizing, .ui-resizing * { user-select: none; }
+/* corpo de cartão para conteúdo livre (o ui-row já traz o seu espaçamento; #930) */
+.ui-card-body { display: flex; flex-direction: column; gap: var(--ui-gap); padding: 0 12px 12px; min-width: 0; }
+.ui-sec + .ui-card-body { padding-top: 0; }
+.ui-card-body:first-child { padding-top: 12px; }
 .ui-sec .n { letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--ui-tx-3); }
 .ui-row { display: flex; align-items: center; gap: 14px; padding: calc(var(--ui-pad) - 3px) 12px; border-top: 1px solid var(--ui-line); }
 .ui-row .lab { flex: 1; min-width: 0; }

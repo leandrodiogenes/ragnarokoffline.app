@@ -427,6 +427,17 @@ ACMD_FUNC(lootfui)
 }
 ''')
 
+# @itemedui: editor de itens no jogo (épico 61, #928, itemedit.hpp). Ficha e correções; só GM 99 grava (o servidor confere).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(itemedui)', 'ACMD_DEF(itemedui), // Midgard: editor de itens')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_itemedui', '''
+/* @itemedui -- editor de itens no jogo. Marker: atcommand_midgard_itemedui */
+#include "../map/midgard/itemedit.hpp"
+ACMD_FUNC(itemedui)
+{
+	return midgard::itemedit_ui(fd, sd, message);
+}
+''')
+
 # @ponteui: aperto de mão da ponte por pacote (épico 53, #773, ponte.hpp). O pacote 0x0CF0 entra no clif mais abaixo.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ponteui)', 'ACMD_DEF(ponteui), // Midgard: ponte por pacote')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_ponteui', '''
@@ -925,6 +936,10 @@ for name, edits in {
     'atcommand.cpp': [
         (obs, '#include "atcommand.hpp"\n', '#include "atcommand.hpp"\n' + obs),
         ('midgard_gm_kill;', gm_kill, '\tmidgard::kill_ignore_scope midgard_gm_kill; // Midgard: nao conta como abate\n' + gm_kill),
+        # Editor de itens (#928): o @reloaditemdb recria o item_db; o View corrigido no jogo volta na hora.
+        ('#include "midgard/itemedit.hpp"', '#include "atcommand.hpp"\n', '#include "atcommand.hpp"\n#include "midgard/itemedit.hpp" // Midgard\n'),
+        ('midgard::itemedit_reapply(', '\titemdb_reload();\n\tclif_displaymessage(fd, msg_txt(sd,97)); // Item database has been reloaded.\n',
+         '\titemdb_reload();\n\tmidgard::itemedit_reapply(); // Midgard: editor de itens (#928)\n\tclif_displaymessage(fd, msg_txt(sd,97)); // Item database has been reloaded.\n'),
     ],
 }.items():
     path = server / 'src/map' / name

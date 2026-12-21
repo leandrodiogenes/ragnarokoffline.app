@@ -49,6 +49,7 @@
 #include "affix_ceiling.hpp"
 #include "item_guard.hpp"
 #include "lootfiltro.hpp"
+#include "itemedit.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
 
@@ -1885,6 +1886,58 @@ void midgard_selftest() {
 		check("lootfiltro: carta recusada, desligado pega tudo, regra tirada", card && off && has("\"m\":[]") && !midgard::lootf_blocks(sd, it, m));
 		lf("10 info 909,4001");
 		check("lootfiltro: preço no NPC e tipo", has("[909,") && has(",6]"));
+	}
+	{   // Editor de itens (#928): ficha, salvar com View ao vivo, histórico, desfazer, voltar ao original e só GM
+		auto ie = [](const std::string& line) { midgard::itemedit_ui(0, sd, line.c_str()); };
+		auto has = [](const char* text) { return midgard::ui_last_reply.find(text) != std::string::npos; };
+		const auto group = sd->group;
+		sd->group = player_group_db.find(99);
+		const uint32 look0 = itemdb_search(2220)->look;   // Hat
+		ie("1 get 2220");
+		const bool get = has("\"aegis\":\"Hat\"") && has("\"ed\":{}");
+		ie("2 set 2220 n=Chap%C3%A9u%20novo d=Linha%201%0ALinha%202 w=17");
+		const bool set = has("\"n\":\"Chap%C3%A9u%20novo\"") && has("\"w\":17") && itemdb_search(2220)->look == 17
+			&& has(("\"look0\":" + std::to_string(look0)).c_str());
+		ie("3 set 2220 n=a'b");
+		const bool bad = has("err|Valor");
+		ie("4 since 0");
+		const bool since = has("[2220,{\"n\":");
+		ie("5 hist 2220");
+		const bool hist = has("\"d\":[[");
+		ie("6 undo 2220");
+		const bool undo = has("\"ed\":{}") && itemdb_search(2220)->look == look0;
+		ie("7 set 2220 w=18 i=ro_2220_ab12");
+		ie("8 reset 2220");
+		const bool reset = has("\"ed\":{}") && itemdb_search(2220)->look == look0;
+		check("itemedit: ficha, salvar com View, recusa, since, histórico, desfazer e original", get && set && bad && since && hist && undo && reset);
+		// #983: excluir versão do histórico; a do original (sem campos) fica
+		ie("81 hist 2220");
+		const std::string hl = midgard::ui_last_reply;
+		// linhas: [hid,versão,"data","autor",{campos}]; devolve o hid da 1ª linha com campos vazios (original) ou não
+		auto hid_of = [&](bool want_empty) {
+			size_t p = hl.find("\"d\":[[");
+			if (p == std::string::npos) return std::string();
+			for (p += 5; p < hl.size() && hl[p] == '[';) {
+				const size_t end = hl.find("}]", p);
+				if (end == std::string::npos) break;
+				const std::string row = hl.substr(p, end - p + 2);
+				if ((row.find(",{}]") != std::string::npos) == want_empty) return row.substr(1, row.find(',') - 1);
+				p = end + 3;
+			}
+			return std::string();
+		};
+		const std::string orig = hid_of(true), edited = hid_of(false);
+		ie("82 histdel 2220 " + orig);
+		const bool keep = has("err|A versão do original");
+		ie("83 histdel 2220 " + edited);
+		const bool gone = has("\"aegis\"");
+		check("itemedit: exclui versão do histórico, a do original fica", !orig.empty() && !edited.empty() && keep && gone);
+		sd->group = player_group_db.find(0);
+		ie("9 set 2220 n=x");
+		const bool gm = has("err|Só GM");
+		ie("10 since 0");
+		check("itemedit: só GM grava, todo jogador lê o since", gm && has("\"v\":"));
+		sd->group = group;
 	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)

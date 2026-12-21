@@ -17,6 +17,7 @@
  *   ItemMeta.ids()                 // todos os IDs do item_db (Caixas: itens fora das caixas, #913)
  *   ItemMeta.hatEffect(item)       // efeito de chapéu que o item liga (aura, pé...) ou 0 (#913)
  *   ItemMeta.view(item)            // View do item_db (visual que o servidor manda: chapéu, capa, escudo) ou 0 (#913)
+ *                                  // (com a correção do editor de itens por cima, #929; baseView = sem ela)
  *
  * Regra de classe = a do rAthena renewal (pc_job_can_use_item + pc_isItemClass).
  */
@@ -355,11 +356,25 @@ export function hatEffect(item) {
 /** View do item_db: o visual que o servidor manda para chapéu, capa e escudo (`id->look`), ou 0. Prefira ao ClassNum do
  *  itemInfo do client, que falta ou difere em parte dos costumes novos (ex.: 480288, ClassNum 0 e View 164; #913). */
 export function view(item) {
+	const id = String(idOf(item));
+	if (id in LIVE_VIEW) return LIVE_VIEW[id];
+	return (META.vw && META.vw[id]) || 0;
+}
+
+/** Editor de itens no jogo (#929): View corrigido pelo servidor (ItemEditLive), por cima da tabela compilada. null volta ao original. */
+const LIVE_VIEW = Object.create(null);
+export function setLiveView(item, value) {
+	const id = String(idOf(item));
+	if (value === null || value === undefined) delete LIVE_VIEW[id];
+	else LIVE_VIEW[id] = Number(value) || 0;
+}
+/** View da tabela compilada, sem a correção do editor. */
+export function baseView(item) {
 	return (META.vw && META.vw[String(idOf(item))]) || 0;
 }
 
 const ItemMeta = {
-	get, known, ids, hatEffect, view, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, hatEffect, view, setLiveView, baseView, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

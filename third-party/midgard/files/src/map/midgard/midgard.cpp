@@ -18,6 +18,7 @@
 #include "dpsmeter.hpp"
 #include "loot.hpp"
 #include "lootfiltro.hpp"
+#include "itemedit.hpp"
 #include "skill_builds.hpp"
 #include "grupo.hpp"
 
@@ -621,6 +622,30 @@ const std::vector<s_step>& core_steps() {
 			" KEY `account_at` (`account_id`, `at`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Editor de itens no jogo, fase 1 (épico 61, #928, itemedit.hpp): estado atual de cada item corrigido (campo NULL = original
+		// do jogo; texto em encodeURIComponent) e a versão anterior de cada salvamento, para Desfazer e Histórico.
+		{ 34, "Editor de itens", {
+			"CREATE TABLE IF NOT EXISTS `midgard_itemedit_item` ("
+			" `item_id` int unsigned NOT NULL,"
+			" `n` text NULL, `d` mediumtext NULL, `i` varchar(400) NULL, `a` varchar(400) NULL, `c` varchar(8) NULL, `w` varchar(8) NULL,"
+			" `criado` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `versao` int unsigned NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`item_id`),"
+			" KEY `versao` (`versao`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_itemedit_hist` ("
+			" `hid` bigint unsigned NOT NULL AUTO_INCREMENT,"
+			" `item_id` int unsigned NOT NULL,"
+			" `versao` int unsigned NOT NULL,"
+			" `n` text NULL, `d` mediumtext NULL, `i` varchar(400) NULL, `a` varchar(400) NULL, `c` varchar(8) NULL, `w` varchar(8) NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`hid`),"
+			" KEY `item_id` (`item_id`, `hid`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -965,6 +990,7 @@ void init() {
 	observatory_init();
 	caixas_init();  // depois do g_ready: semeia as listas gravando config (set_config exige o núcleo pronto)
 	mercado_init();  // Mercado Central (#720): depois do g_ready
+	itemedit_init();  // Editor de itens (#928): depois do g_ready; aplica o View editado
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
 		if (key.second == "enabled" && cfg.has_int && cfg.value_int != 0)
@@ -996,6 +1022,7 @@ void final() {
 	caixa_final();
 	caixas_final();
 	mercado_final();
+	itemedit_final();
 	item_guard_final();
 	g_queue.clear();
 	g_origins.clear();
@@ -1182,7 +1209,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

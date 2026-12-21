@@ -33,6 +33,7 @@
 import DB from 'DB/DBManager.js';
 import Client from 'Core/Client.js';
 import css from './ItemTooltip.css?raw';
+import TOKENS from 'UI/Components/UiTheme/UiTokens.css?raw';   // prévia num shadow root (#982): o tema forçado precisa dos tokens lá dentro
 import { tierOf, nameOf, isPerfect, PERFECT } from 'UI/Components/AffixRarity/AffixRarity.js';
 import Equipment from 'UI/Components/Equipment/Equipment.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -100,11 +101,17 @@ function isCard(item, inf) { return item.type === 6 || !!inf?.illustResourcesNam
 // Arte (carregada do GRF, com cache; o tooltip redesenha quando chega)
 // ---------------------------------------------------------------------------
 const artCache = new Map();   // path -> url | null
+// prévia do editor (previewInto): quem desenhou pede de novo quando a arte chega, com o rascunho dele por cima (#994)
+let previewRefresh = null;
+function artArrived() {
+	redraw();
+	try { previewRefresh?.(); } catch (e) { console.warn('[ItemTooltip] prévia', e); }
+}
 function loadArt(path) {
 	if (artCache.has(path)) return artCache.get(path);
 	artCache.set(path, undefined);
 	try {
-		Client.loadFile(path, url => { artCache.set(path, url || null); redraw(); }, () => { artCache.set(path, null); redraw(); });
+		Client.loadFile(path, url => { artCache.set(path, url || null); artArrived(); }, () => { artCache.set(path, null); artArrived(); });
 	} catch (e) { artCache.set(path, null); }
 	return undefined;
 }
@@ -174,7 +181,9 @@ function lighten(hex) {
 // Tooltip escuro: as cores escuras do texto original ficam ilegíveis e sobem a luminosidade.
 // Tooltip claro (tema claro com "Tooltips e avisos: Seguem o tema"): as cores originais do jogo, feitas para o fundo branco,
 // voltam; só as quase brancas escurecem.
+let forcedTip = null;   // prévia do editor de itens (#982): 'dark' | 'light' só durante o previewInto
 function lightTip() {
+	if (forcedTip) return forcedTip === 'light';
 	const t = globalThis.__uiTheme?.get?.();
 	return Boolean(t && t.resolved === 'light' && t.tips !== 'dark');
 }
@@ -324,6 +333,8 @@ function stats(item) {
 const REFINE_AT = [/^refine level\s*\+?(\d+)/i, /^when refined to\s*\+?(\d+)/i, /^at refine level\s*\+?(\d+)/i,
 	/^if (?:the )?refine(?:d| level| rate)?(?: is)?\s*\+?(\d+)\s*or (?:higher|more)/i];
 const REFINE_EVERY = /^(?:for each|for every|every)\s+(\d+)\s+refine levels?/i;
+// #990: "For every 10 Base Levels:" -> o bônus multiplicado pelo nível de base do personagem, como o "a cada N refinos"
+const LEVEL_EVERY = /^(?:for each|for every|every)\s+(\d+)\s+base levels?/i;
 const GRADE_LINE = /^\[grade\s+([dcba])\]/i;
 const SET_LINE = /^when equipped (?:together )?with\s+(.+?)\s*:?\s*$/i;
 const GRADE_IX = { d: 1, c: 2, b: 3, a: 4 };
@@ -332,6 +343,7 @@ function headOf(t) {
 	for (const re of REFINE_AT) { const m = re.exec(t); if (m) return { kind: 'at', n: Number(m[1]) }; }
 	let m = REFINE_EVERY.exec(t);
 	if (m) return { kind: 'every', n: Number(m[1]) };
+	if ((m = LEVEL_EVERY.exec(t))) return { kind: 'level', n: Number(m[1]) };
 	if ((m = GRADE_LINE.exec(t))) return { kind: 'grade', g: GRADE_IX[m[1].toLowerCase()], name: m[1].toUpperCase() };
 	if ((m = SET_LINE.exec(t))) return { kind: 'set', pieces: m[1] };
 	return null;
@@ -372,7 +384,11 @@ function wornNames() {
 	}
 	return names;
 }
+// prévia do editor com "Conjunto equipado" (#987): toda peça conta como vestida
+const ALL_WORN = new Map();
+let previewSet = null;
 function pieceWorn(piece, worn) {
+	if (worn === ALL_WORN) return true;
 	let p = strip(piece).toLowerCase().trim();
 	// "any Dim Glacier weapon": qualquer arma vestida com esse nome
 	const weapon = /\bweapons?$/.test(p) && /^(?:any|a|an)\s/.test(p);
@@ -384,6 +400,30 @@ function pieceWorn(piece, worn) {
 	}
 	return false;
 }
+// #991: a conta no fim de CADA linha de bônus ("ATK + 1" ×265 -> "ATK + 1 → +265"), marcada com \u0001...\u0002 no texto cru
+// e trocada por <span class="calc"> depois do blockHtml. Vale até a linha em branco ou o próximo cabeçalho.
+const CALC_A = '\u0001', CALC_B = '\u0002';
+function lineValues(raw, k) {
+	const t = strip(raw);
+	const neg = /\b(decreas|reduc)/i.test(t);
+	const num = v => String(Math.round(v * 10) / 10).replace('.', ',');
+	const out = [];
+	for (const m of t.matchAll(/([+\-−])\s?(\d+(?:\.\d+)?)(%?)/g)) out.push(`${m[1] === '+' ? '+' : '−'}${num(Number(m[2]) * k)}${m[3]}`);
+	if (!out.length) for (const m of t.matchAll(/\bby\s+(\d+(?:\.\d+)?)(%?)/gi)) out.push(`${neg ? '−' : '+'}${num(Number(m[1]) * k)}${m[2]}`);
+	return out.slice(0, 3).join(', ');
+}
+/** Linhas com a conta de cada uma; `from` = índice da 1ª linha de bônus (depois do cabeçalho). */
+function calcLines(lines, from, k) {
+	const out = lines.slice();
+	for (let i = from; i < out.length; i++) {
+		const t = strip(out[i]).trim();
+		if (!t || headOf(t)) break;
+		const v = lineValues(out[i], k);
+		if (v) out[i] = `${out[i]}${CALC_A}${v}${CALC_B}`;
+	}
+	return out;
+}
+const calcHtml = html => html.replace(/\u0001([^\u0002]*)\u0002/g, (m, v) => ` <span class="calc">→ ${v}</span>`);
 // "POW +1, CON +1" ×5 -> "POW +5, CON +5"; "by 5%" ×3 -> "+15%"
 function multiplied(lines, k) {
 	const parts = [];
@@ -399,9 +439,24 @@ function multiplied(lines, k) {
 	return parts.slice(0, 4).join(', ');
 }
 function segHtml(seg, ctx) {
-	const html = blockHtml(seg.lines);
-	if (!html) return '';
 	const h = seg.head;
+	let lines = seg.lines;
+	// a cada N refinos / N níveis: a conta em cada linha (#991)
+	if (h && !ctx.isCard && h.kind === 'every' && ctx.refine !== null && Math.floor(ctx.refine / h.n) > 1) lines = calcLines(lines, 1, Math.floor(ctx.refine / h.n));
+	if (h?.kind === 'level' && ctx.level && Math.floor(ctx.level / h.n) > 1) lines = calcLines(lines, 1, Math.floor(ctx.level / h.n));
+	// dentro de um conjunto, "Every N Base Levels:" também calcula (o nível é do personagem, não de outra peça)
+	if (h?.kind === 'set' && ctx.level) {
+		for (let i = 1; i < lines.length; i++) {
+			const m = LEVEL_EVERY.exec(strip(lines[i]).trim());
+			const k = m ? Math.floor(ctx.level / Number(m[1])) : 0;
+			if (k > 1) {
+				lines = calcLines(lines, i + 1, k);
+				lines[i] = `${lines[i]}${CALC_A}×${k} (Nv ${ctx.level})${CALC_B}`;
+			}
+		}
+	}
+	const html = calcHtml(blockHtml(lines));
+	if (!html) return '';
 	if (!h) return `<div class="seg">${html}</div>`;
 	let state = '', tag = '', extra = '';
 	if (h.kind === 'at' || h.kind === 'every') {
@@ -414,9 +469,15 @@ function segHtml(seg, ctx) {
 				const k = Math.floor(ctx.refine / h.n);
 				state = k > 0 ? 'on' : 'off';
 				tag = k > 0 ? `<span class="tag ok">+${ctx.refine}</span>` : `<span class="tag no">falta +${h.n - ctx.refine}</span>`;
-				const calc = k > 1 ? multiplied(seg.lines.slice(1), k) : '';   // ×1 repetiria o texto
-				if (calc) extra = ` <span class="calc">→ ${escape(calc)}</span>`;
+				// a conta vai em cada linha (calcLines, #991); ×1 repetiria o texto
 			}
+		}
+	} else if (h.kind === 'level') {
+		if (ctx.level) {
+			const k = Math.floor(ctx.level / h.n);
+			state = k > 0 ? 'on' : 'off';
+			tag = k > 0 ? `<span class="tag ok">Nv ${ctx.level}</span>` : `<span class="tag no">falta Nv ${h.n - ctx.level}</span>`;
+			// a conta vai em cada linha (calcLines, #991)
 		}
 	} else if (h.kind === 'grade') {
 		if (ctx.grade !== null) {
@@ -453,8 +514,9 @@ function desc(item) {
 		refine: copy ? item.RefiningLevel : null,
 		grade: copy ? Number(item.enchantgrade) || 0 : null,
 		worn: null,
+		level: Number(ItemMeta.player()?.level) || 0,
 	};
-	if (effect.some(b => b.some(l => SET_LINE.test(strip(l).trim())))) ctx.worn = wornNames();
+	if (effect.some(b => b.some(l => SET_LINE.test(strip(l).trim())))) ctx.worn = previewSet === 'all' ? ALL_WORN : wornNames();
 	const eff = effect.map(b => segments(b).map(s => segHtml(s, ctx)).join('')).filter(Boolean);
 	if (!eff.length) return null;
 	const d = el('div', 'desc');
@@ -889,6 +951,50 @@ export function show(item, x, y, options = {}) {
 	place(x, y, options.offsetY ?? 18, options.anchorRect);
 }
 
+/**
+ * Prévia do tooltip dentro de outro elemento (editor de itens, #930): o mesmo desenho, num shadow root próprio do `target`,
+ * sem seguir o mouse. Lê o item como está agora no ItemTable (o editor põe o rascunho por cima antes de chamar).
+ */
+export function previewInto(target, item, options = {}) {
+	const it = asItem(item);
+	if (!target) return;
+	let shadow = target.shadowRoot;
+	if (!shadow) {
+		shadow = target.attachShadow({ mode: 'open' });
+		const style = document.createElement('style');
+		// os tokens de cada tema valem também aqui dentro (o seletor do <head> não entra em shadow root)
+		const tokens = String(TOKENS).replace(/\[data-ui-theme="(\w+)"\]/g, ':host([data-ui-theme="$1"])');
+		style.textContent = `${tokens}\n${css} .group{position:static;display:block;pointer-events:auto} .tip{position:static!important;max-width:none}`;
+		shadow.append(style, Object.assign(document.createElement('div'), { className: 'group' }));
+	}
+	// tema (#982): 'game' = como o tooltip do jogo (Esc → Aparência, "Tooltips e avisos"); 'dark'/'light' = forçado
+	const theme = options.theme === 'dark' || options.theme === 'light' ? options.theme : 'game';
+	if (theme === 'game') globalThis.__uiTheme?.surface(target);
+	else {
+		target.removeAttribute('data-ui-surface');
+		target.setAttribute('data-ui-theme', theme);
+	}
+	const group = shadow.querySelector('.group');
+	if (!it) { group.replaceChildren(); return; }
+	forcedTip = theme === 'game' ? null : theme;
+	previewSet = options.set ? 'all' : null;
+	// arte ainda carregando: quem chamou redesenha a prévia quando ela chegar (`refresh`)
+	previewRefresh = typeof options.refresh === 'function' ? options.refresh : null;
+	try {
+		const tip = tipNode(it, { market: false, ...options });
+		group.replaceChildren(tip);
+		layout(tip);
+	} finally {
+		forcedTip = null;
+		previewSet = null;
+	}
+}
+/** Cor de um código ^RRGGBB como o tooltip mostra (escuro: clareada; claro: a original, só as quase brancas escurecem). */
+export function tipColor(hex, light = lightTip()) {
+	const k = String(hex).replace(/^[#^]/, '').toLowerCase();
+	return '#' + (light ? darken(k) : (READABLE[k] || lighten(k)));
+}
+
 /** Redesenha o que está na tela (arte, mercado ou banco de afixos chegou). */
 export function redraw(id) {
 	if (!lastShow || box?.style.display !== 'block') return;
@@ -950,4 +1056,4 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };
+export default { previewInto, tipColor, attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };

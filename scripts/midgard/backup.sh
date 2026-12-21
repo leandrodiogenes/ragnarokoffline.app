@@ -101,6 +101,8 @@ cmd_snapshot() {
   # client-configs: cópias das configurações do client (#282); só existe depois da primeira cópia.
   local configs=""
   [ -d "$APPDATA_DIR/state/client-configs" ] && configs="client-configs"
+  # item-editor: originais enviados pelo editor de itens no jogo (#927); os arquivos do jogo se refazem a partir deles.
+  [ -d "$APPDATA_DIR/state/item-editor" ] && configs="$configs item-editor"
   ( cd "$APPDATA_DIR/state" && tar -czf "$dir/state.tar.gz" \
       mods mod-settings.json settings.json image-bundle.id modmaps.txt $configs 2>/dev/null ) \
     || die "falha ao empacotar state/"

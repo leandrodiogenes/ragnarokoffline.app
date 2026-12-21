@@ -364,6 +364,8 @@ export function open(event, item, where) {
 	if (!build) return false;
 	let entries;
 	try { entries = build(item); } catch (e) { console.error('[ItemMenu]', e); return false; }
+	// Editor de itens no jogo (#933): só GM 99; o editor devolve [] para os outros
+	try { entries.push(...(globalThis.__itemEditor?.menuEntries?.(item) || [])); } catch (e) { console.error('[ItemMenu] editor', e); }
 	event.preventDefault?.();
 	event.stopImmediatePropagation?.();
 	return PopupMenu.open(event.clientX, event.clientY, entries);

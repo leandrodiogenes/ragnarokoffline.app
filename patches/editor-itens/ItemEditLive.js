@@ -1,0 +1,198 @@
+/**
+ * UI/Components/ItemEditor/ItemEditLive.js — camada ao vivo do editor de itens no jogo (épico 61, #929).
+ * Plano: ro-source/docs/editor-itens/PLANO.md. Servidor: módulo Midgard `itemedit` (@itemedui, itemedit.hpp).
+ *
+ * Vale para TODO jogador, não só o GM: as correções de nome, descrição, recurso (ícone, arte e sprite no chão), ClassNum e
+ * View chegam do servidor e trocam o ItemTable do client (o objeto vivo que o DB.getItemInfo devolve) e a camada por cima do
+ * ItemMeta. Nada é gravado no PC: a cada abertura do client a lista inteira vem de novo (`since 0`), e depois só o que mudou
+ * (`@@event itemedit <id> <versão>` → `since <última versão>`).
+ *
+ * Campo ausente = original do jogo: o original de cada item tocado fica guardado aqui (`original(id)`), e volta quando a
+ * correção sai. Textos chegam em encodeURIComponent.
+ *
+ *   import ItemEditLive from 'UI/Components/ItemEditor/ItemEditLive.js';   // ou globalThis.__itemEditLive
+ *   ItemEditLive.sync()            // pede o que mudou (o MapEngine chama a cada mapa; só a 1ª vez vai ao servidor)
+ *   ItemEditLive.edited(id)        // campos corrigidos do item: { n, d, i, a, c, w } (texto já decodificado) ou null
+ *   ItemEditLive.original(id)      // { name, desc, res, classNum, view } como o jogo trazia
+ *   ItemEditLive.isGM()            // o servidor disse que este personagem é GM 99
+ *   ItemEditLive.onChange(fn)      // fn(ids) depois de aplicar uma mudança (a janela do editor relê a ficha)
+ */
+import DB from 'DB/DBManager.js';
+import Inventory from 'UI/Components/Inventory/Inventory.js';
+import Storage from 'UI/Components/Storage/Storage.js';
+import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import { forget as forgetVisual } from 'UI/Components/ItemVisual/ItemVisual.js';
+
+const CMD = 'itemedui';
+let ask = null;
+let version = -1;          // -1 = nunca sincronizou nesta abertura do client
+let busy = null;
+let gm = false;           // o servidor diz se este personagem é GM 99 (o editor e o menu só aparecem para ele)
+let again = false;
+const edits = new Map();   // id -> { n, d, i, a, c, w } (decodificados)
+const originals = new Map();
+const listeners = new Set();
+
+const unpack = text => {
+	try {
+		return decodeURIComponent(String(text));
+	} catch {
+		return String(text);
+	}
+};
+export const pack = text => encodeURIComponent(String(text)).replace(/[!'()*~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+
+export function setTransport(fn) {
+	ask = fn;
+}
+export function onChange(fn) {
+	listeners.add(fn);
+	return () => listeners.delete(fn);
+}
+
+/** Pedido ao servidor: devolve o corpo depois de "ok|" ou lança o erro. */
+export async function call(line, timeout = 10000) {
+	if (!ask) throw new Error('Servidor indisponível.');
+	const text = String(await ask(CMD, line, timeout));
+	const bar = text.indexOf('|');
+	const head = bar < 0 ? text : text.slice(0, bar);
+	const body = bar < 0 ? '' : text.slice(bar + 1);
+	if (head !== 'ok') throw new Error(body || 'Resposta inesperada do servidor.');
+	return body;
+}
+
+/** Como o jogo trazia o item (guardado antes da primeira correção). */
+export function original(id) {
+	id = Number(id);
+	if (originals.has(id)) return originals.get(id);
+	const it = DB.getItemInfo(id);
+	return {
+		name: it.identifiedDisplayName || '',
+		desc: it.identifiedDescriptionName || '',
+		res: it.identifiedResourceName || '',
+		illust: it.illustResourcesName || '',
+		classNum: it.ClassNum,
+		view: ItemMeta.baseView(id),
+		known: it !== DB.getItemInfo(-1)
+	};
+}
+export function edited(id) {
+	return edits.get(Number(id)) || null;
+}
+export function editedIds() {
+	return [...edits.keys()];
+}
+
+/** Põe a correção (ou o original) no ItemTable e no ItemMeta. */
+function applyOne(id, raw) {
+	const fields = {};
+	for (const [k, v] of Object.entries(raw || {})) fields[k] = k === 'c' || k === 'w' ? Number(v) : unpack(v);
+	const has = Object.keys(fields).length > 0;
+	if (has && !originals.has(id)) originals.set(id, original(id));
+	const base = originals.get(id);
+	if (!base) return;   // nunca tocado e sem correção: nada a fazer
+	const it = DB.getItemInfo(id);
+	if (!base.known && has && !it.identifiedDisplayName) return;   // item que o client não conhece (fase 4 cria)
+	it.identifiedDisplayName = 'n' in fields ? fields.n : base.name;
+	it.identifiedDescriptionName = 'd' in fields ? fields.d : base.desc;
+	it.identifiedResourceName = 'i' in fields ? fields.i : base.res;
+	// ilustração da carta (#992): o campo `a` do servidor
+	if ('a' in fields) it.illustResourcesName = fields.a;
+	else if (base.illust) it.illustResourcesName = base.illust;
+	else delete it.illustResourcesName;
+	if ('c' in fields) it.ClassNum = fields.c;
+	else if (base.classNum === undefined) delete it.ClassNum;
+	else it.ClassNum = base.classNum;
+	ItemMeta.setLiveView(id, 'w' in fields ? fields.w : null);
+	forgetVisual(id);
+	if (has) edits.set(id, fields);
+	else edits.delete(id);
+}
+
+/** Redesenha o que está na tela com o item: Mochila e Kafra (setItems de novo) e quem ouve o evento. */
+function redraw(ids) {
+	const set = new Set(ids.map(Number));
+	for (const [name, ctl] of [['Mochila', Inventory], ['Kafra', Storage]]) {
+		try {
+			const comp = ctl?.getUI?.() || ctl;
+			const list = typeof comp?.stList === 'function' ? comp.stList() : comp?.list;
+			if (!Array.isArray(list) || typeof comp.setItems !== 'function') continue;
+			const hit = list.filter(item => set.has(Number(item.ITID))).map(item => ({ ...item }));
+			if (hit.length) comp.setItems(hit);
+		} catch (error) {
+			console.warn('[itemedit] redesenho', name, error);
+		}
+	}
+	globalThis.__itemTooltip?.refresh?.();
+	window.dispatchEvent(new CustomEvent('ro-itemedit', { detail: { ids: [...set] } }));
+	for (const fn of listeners) {
+		try {
+			fn([...set]);
+		} catch (error) {
+			console.error('[itemedit]', error);
+		}
+	}
+}
+
+/** Aplica uma resposta do `since`. */
+export function applySince(body) {
+	const data = typeof body === 'string' ? JSON.parse(body) : body;
+	const ids = [];
+	for (const [id, fields] of data.d || []) {
+		applyOne(Number(id), fields);
+		ids.push(Number(id));
+	}
+	version = Math.max(version, Number(data.v) || 0);
+	if ('gm' in data) gm = Number(data.gm) === 1;
+	if (ids.length) redraw(ids);
+	return ids;
+}
+
+/** Pede ao servidor o que mudou desde a última versão conhecida. Sem `force`, só a primeira vez (login). */
+export function sync(force = false) {
+	if (!ask) return Promise.resolve([]);
+	if (!force && version >= 0) return Promise.resolve([]);
+	if (busy) {
+		again = again || force;
+		return busy;
+	}
+	busy = (async () => {
+		try {
+			return applySince(await call(`since ${Math.max(0, version)}`));
+		} catch (error) {
+			if (!/not in game|fora do jogo/i.test(String(error?.message))) console.warn('[itemedit] since:', error?.message || error);
+			return [];
+		} finally {
+			busy = null;
+			if (again) {
+				again = false;
+				sync(true);
+			}
+		}
+	})();
+	return busy;
+}
+
+/** `@@event itemedit <id> <versão>`: outro GM (ou você) salvou; pede o que mudou. */
+export function serverEvent(text) {
+	const [, ver] = String(text).trim().split(/\s+/).map(Number);
+	if (ver && ver <= version) return;
+	sync(true);
+}
+
+/** Depois de um salvamento pela janela: a ficha já voltou; aplica sem esperar o evento. */
+export function applyFicha(ficha) {
+	applyOne(Number(ficha.id), ficha.ed || {});
+	if (ficha.v > version && version >= 0) sync(true);
+	redraw([ficha.id]);
+}
+
+// troca de personagem do grupo (#801): o GM pode ter mudado; pede de novo (as correções são do servidor, não mudam)
+if (typeof window !== 'undefined') window.addEventListener('ro-personagem-pronto', () => sync(true));
+
+/** O personagem logado é GM 99 (pela resposta do servidor; false até sincronizar). */
+export const isGM = () => gm;
+
+const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, original, edited, editedIds, pack, unpack };
+globalThis.__itemEditLive = ItemEditLive;
+export default ItemEditLive;

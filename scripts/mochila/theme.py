@@ -72,7 +72,7 @@ SKILL_TABS_FN = (
     "\t}\n\n"
 )
 
-FILES = ('UiTheme.js', 'UiToast.js', 'UiTokens.css', 'UiKit.css', 'ClassicSkin.js', 'ClassicSkin.css', 'ThemeScroll.js')
+FILES = ('UiTheme.js', 'UiToast.js', 'UiTokens.css', 'UiKit.css', 'ClassicSkin.js', 'ClassicSkin.css', 'ThemeScroll.js', 'WinResize.js')
 
 
 def apply(root: Path, rb: Path):
