@@ -83,6 +83,10 @@
 .ko-rrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--ui-line); }
 .ko-rrow .em { text-align: center; font-size: calc(var(--ui-fs) + 3px); }
 .ko-rrow small { display: block; height: 15px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ko-keepbar { display: flex; gap: 8px; align-items: center; }
+.ko-keepbar > .ui-search { flex: 1; min-width: 0; }
+.ko-keepseg { flex: none; }
+.ko-keepseg .c { font-variant-numeric: tabular-nums; opacity: .75; }
 .ko-keeps { display: flex; flex-direction: column; flex: 1; min-height: 90px; overflow-y: auto; overflow-x: hidden; padding-right: 4px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-md); background: var(--ui-well); }
 .ko-keeps .ko-keep { padding: 4px 6px; }
 .ko-keeps [hidden] { display: none; }
@@ -106,7 +110,14 @@
 .ko-h .ui-chip { cursor: pointer; }
 .ko-word { width: 96px; user-select: text; }
 .ko-sub { margin: 14px 0 6px; color: var(--ui-tx-2); }
-.ko-pins { display: flex; flex-wrap: wrap; gap: 6px; }
+.ko-pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; }
+.ko-hview .c { font-variant-numeric: tabular-nums; opacity: .75; display: inline-block; min-width: 3ch; text-align: left; }
+.ko-pinsearch { margin: 2px 0 8px; }
+.ko-pingroup { margin-bottom: 10px; }
+.ko-pingroup h4 { margin: 6px 0; font-size: calc(var(--ui-fs) - 1px); color: var(--ui-tx-2); }
+.ko-pingroup h4 .c { color: var(--ui-tx-3); font-weight: 400; }
+.ko-pingroups [hidden] { display: none; }
+.ko-pin .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ko-pin { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 3px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-md); background: var(--ui-tile); }
 
 /* diálogo da quantidade que fica */

@@ -69,6 +69,7 @@ struct Receita {
 	uint32 modos = RECEITA_MODOS;    // 2 bits por aba (e_modo)
 	uint32 opcoes = RECEITA_OPCOES;  // OPC_*
 	std::map<t_itemid, int32> fica;  // item -> quanto fica na mochila (0 = nunca guarda)
+	std::map<t_itemid, uint32> quando;  // item -> quando entrou na lista (unix; 0 = antes de existir a coluna)
 	e_modo modo(e_aba a) const { return static_cast<e_modo>((modos >> (2 * a)) & 3u); }
 };
 enum e_fica : int32 { FICA_NUNCA = 1, FICA_QTD, FICA_SEM_CASA, FICA_CHEIA, FICA_NAO_PODE };

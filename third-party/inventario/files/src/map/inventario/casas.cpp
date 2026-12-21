@@ -17,7 +17,7 @@
 // Executar a prévia: pacote do lote (lote.cpp, FLAG_PLAN) com as linhas desmarcadas. Vale com a Kafra fechada (#1025).
 //
 // Guardar pela receita (#1024, sem a Kafra aberta):
-//   @kafraui <req> receita                    -> {"m":modos,"o":opções,"f":[[item,fica],...],"a":[[item,piso do Auto Store],...]}
+//   @kafraui <req> receita                    -> {"m":modos,"o":opções,"f":[[item,fica,quando],...],"a":[[item,piso do Auto Store],...]}
 //   @kafraui <req> receita <modos> <opções>   -> <receita>   (modos: 2 bits por aba, e_aba/e_modo em casas.hpp)
 //   @kafraui <req> fica <qtd|-> <item>,<item>,...   -> <receita>   (- = tira da lista)
 //   @kafraui <req> guardar                    -> {"t":plano,"m":modos,"r":[[linha,item,qtd,refino,índice,destino,motivo,faixa,aba],...],
@@ -33,6 +33,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <sstream>
 #include <tuple>
@@ -125,7 +126,8 @@ bool ensure() {
 			&& query("CREATE TABLE IF NOT EXISTS `kafra_receita` (`account_id` INT UNSIGNED NOT NULL,"  // #1024
 				" `modos` INT UNSIGNED NOT NULL, `opcoes` INT UNSIGNED NOT NULL, PRIMARY KEY (`account_id`)) ENGINE=InnoDB")
 			&& query("CREATE TABLE IF NOT EXISTS `kafra_fica` (`account_id` INT UNSIGNED NOT NULL,"
-				" `nameid` INT UNSIGNED NOT NULL, `qtd` INT NOT NULL, PRIMARY KEY (`account_id`, `nameid`)) ENGINE=InnoDB");
+				" `nameid` INT UNSIGNED NOT NULL, `qtd` INT NOT NULL, PRIMARY KEY (`account_id`, `nameid`)) ENGINE=InnoDB")
+			&& query("ALTER TABLE `kafra_fica` ADD COLUMN IF NOT EXISTS `quando` INT UNSIGNED NOT NULL DEFAULT 0");  // a lista mostra o mais recente primeiro
 	return ok;
 }
 
@@ -574,10 +576,11 @@ Receita& receita_de(uint32 account_id) {
 		}
 		Sql_FreeResult(mmysql_handle);
 	}
-	if (ensure() && query("SELECT `nameid`, `qtd` FROM `kafra_fica` WHERE `account_id` = " + aid)) {
+	if (ensure() && query("SELECT `nameid`, `qtd`, `quando` FROM `kafra_fica` WHERE `account_id` = " + aid)) {
 		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
 			const t_itemid id = static_cast<t_itemid>(num(0));
 			r.fica[id] = std::max<int32>(0, static_cast<int32>(num(1)));
+			r.quando[id] = static_cast<uint32>(num(2));
 		}
 		Sql_FreeResult(mmysql_handle);
 	}
@@ -587,7 +590,8 @@ Receita& receita_de(uint32 account_id) {
 std::string receita_json(map_session_data* sd, const Receita& r) {
 	std::string f, a;
 	for (const auto& [id, n] : r.fica)
-		f += (f.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + "]";
+		f += (f.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + ","
+			+ std::to_string(r.quando.count(id) ? r.quando.at(id) : 0) + "]";
 	for (const auto& [id, n] : autostore_pisos(sd))
 		a += (a.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + "]";
 	return "ok|{\"m\":" + std::to_string(r.modos) + ",\"o\":" + std::to_string(r.opcoes) + ",\"f\":[" + f + "],\"a\":[" + a + "]}";
@@ -1039,18 +1043,24 @@ int32 casas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		std::string in_list, values;
 		for (const t_itemid id : ids) {
 			in_list += (in_list.empty() ? "" : ",") + std::to_string(id);
-			values += (values.empty() ? "(" : ",(") + a + "," + std::to_string(id) + "," + std::to_string(n) + ")";
+			values += (values.empty() ? "(" : ",(") + a + "," + std::to_string(id) + "," + std::to_string(n) + ",UNIX_TIMESTAMP())";
 		}
 		if (!query(del ? "DELETE FROM `kafra_fica` WHERE `account_id` = " + a + " AND `nameid` IN (" + in_list + ")"
-				: "REPLACE INTO `kafra_fica` (`account_id`, `nameid`, `qtd`) VALUES " + values)) {
+				// mudar a quantidade não muda a data de entrada na lista
+				: "INSERT INTO `kafra_fica` (`account_id`, `nameid`, `qtd`, `quando`) VALUES " + values + " ON DUPLICATE KEY UPDATE `qtd` = VALUES(`qtd`)")) {
 			reply(fd, req, "err|Não consegui salvar.");
 			return 0;
 		}
+		const uint32 now = static_cast<uint32>(std::time(nullptr));
 		for (const t_itemid id : ids)
-			if (del)
+			if (del) {
 				r.fica.erase(id);
-			else
+				r.quando.erase(id);
+			} else {
+				if (!r.fica.count(id))
+					r.quando[id] = now;
 				r.fica[id] = n;
+			}
 		auto_estado.clear();
 		reply(fd, req, receita_json(sd, r));
 		return 0;

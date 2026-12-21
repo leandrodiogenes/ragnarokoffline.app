@@ -94,7 +94,7 @@ win.render = () => `<div id="KafraOrganizar" class="ui-win" data-ui-toast="titul
 	</div>
 	<div class="ko-page" data-page="rc"><div class="ko-body ko-recipe"></div></div>
 	<div class="ko-page" data-page="homes">
-		<div class="ko-bar"><span class="ko-lbl">O que mora em cada depósito. Salva na hora.</span><span class="ui-grow"></span><button class="ui-btn sm ko-suggest" title="Preenche olhando o que já está em cada depósito">Sugerir pelo conteúdo</button></div>
+		<div class="ko-bar"><div class="ui-seg ko-hview"><button data-hview="pages" title="O que mora em cada depósito (categoria e nome). Salva na hora.">Depósitos</button><button data-hview="pins" title="Os itens com &quot;Sempre guardar em&quot;: cada um vai sempre para o depósito escolhido">Itens fixados <span class="c ko-npins">0</span></button></div><span class="ui-grow"></span><button class="ui-btn sm ko-suggest" title="Preenche olhando o que já está em cada depósito">Sugerir pelo conteúdo</button></div>
 		<div class="ko-body ko-homes"></div>
 	</div>
 	<div class="ui-win-foot"><span class="ko-msg" role="status"></span><button class="ui-btn ko-undo" title="Volta o último lote para onde estava">Desfazer</button><button class="ui-btn pri ko-go">Guardar</button></div>
@@ -118,6 +118,11 @@ let dep = null;          // prévia entre depósitos: { token, scope, rows, sem,
 let busy = false, tab = 'go', scope = 'mochila', armed = 0, highlight = 0, lastAuto = 0;
 let stayPick = 0;        // Ficam: motivo escolhido no chip (0 = todos)
 let keepFilter = '';     // Receita: filtro da lista "Fica na mochila"
+let keepView = 'mine';
+let homesView = 'pages'; // Casas: 'pages' = o que mora em cada depósito | 'pins' = itens fixados ("Sempre guardar em")
+let pinFilter = '';   // Receita: 'mine' = os que você marcou (mais recente primeiro) | 'auto' = os do Auto Store
+/** "21/12 17:40" de um unix (0 = sem data: marcado antes de a data existir). */
+const quandoTxt = t => (t ? new Date(t * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '');
 
 const $ = sel => win.getRoot().querySelector(sel);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
@@ -188,7 +193,9 @@ function takePages(list) {
 }
 const loadPages = async () => takePages((await request('paginas')).p);
 function takeRecipe(d) {
-	recipe = { modos: d.m >>> 0, opcoes: d.o >>> 0, fica: new Map(d.f || []), as: new Map(d.a || []) };
+	const f = d.f || [];
+	recipe = { modos: d.m >>> 0, opcoes: d.o >>> 0, fica: new Map(f.map(([id, q]) => [id, q])), quando: new Map(f.map(([id, , t]) => [id, t || 0])),
+		as: new Map(d.a || []) };
 	return recipe;
 }
 const loadRecipe = async () => takeRecipe(await request('receita'));
@@ -734,17 +741,33 @@ function drawRecipe() {
 	kb.append(switchRow(!!(recipe.opcoes & OPC_REPOR), 'Usar o "Repor" do Auto Store como mínimo', 'As regras ativas do Auto Store dizem quanto fica',
 		on => saveOpt(OPC_REPOR, on)));
 	const list = el('div', 'ko-keeps');
-	const ids = new Set([...recipe.fica.keys(), ...(recipe.opcoes & OPC_REPOR ? recipe.as.keys() : [])]);
+	// duas vistas: os que você marcou (o mais recente primeiro) e os que vêm das regras do Auto Store
+	const mineIds = [...recipe.fica.keys()].sort((x, y) => (recipe.quando.get(y) || 0) - (recipe.quando.get(x) || 0) || itemName(x).localeCompare(itemName(y)));
+	const autoIds = recipe.opcoes & OPC_REPOR ? [...recipe.as.keys()].filter(id => !recipe.fica.has(id)).sort((x, y) => itemName(x).localeCompare(itemName(y))) : [];
+	if (keepView === 'auto' && !(recipe.opcoes & OPC_REPOR)) keepView = 'mine';
+	const ids = keepView === 'mine' ? mineIds : autoIds;
+	const bar = el('div', 'ko-keepbar'), seg = el('div', 'ui-seg ko-keepseg');
+	for (const [v, label, n, hint] of [['mine', 'Seus', mineIds.length, 'Os que você marcou para ficar, do mais recente para o mais antigo'],
+		['auto', 'Do Auto Store', autoIds.length, recipe.opcoes & OPC_REPOR ? 'Os que ficam pelo "Repor" das regras do Auto Store (mudam lá)' : 'Ligue "Usar o Repor do Auto Store" acima']]) {
+		const b = el('button', keepView === v ? 'on' : '');
+		b.type = 'button';
+		b.title = hint;
+		b.disabled = v === 'auto' && !(recipe.opcoes & OPC_REPOR);
+		b.append(el('span', '', `${label} `), el('span', 'c', String(n)));
+		b.addEventListener('click', () => { if (keepView !== v) { keepView = v; drawRecipe(); } });
+		seg.append(b);
+	}
 	const find = el('input', 'ko-keepfind');
 	find.type = 'text';
-	find.placeholder = `Filtrar ${plural(ids.size, 'item', 'itens')}…`;
+	find.placeholder = `Filtrar ${plural(ids.length, 'item', 'itens')}…`;
 	find.value = keepFilter;
 	keyStop(find);
 	let findT = 0;
 	find.addEventListener('input', () => { clearTimeout(findT); findT = setTimeout(() => { keepFilter = find.value; paintKeeps(); }, 120); });
-	kb.append(UiTheme.search ? UiTheme.search(find) : find);
+	bar.append(seg, UiTheme.search ? UiTheme.search(find) : find);
+	kb.append(bar);
 	const rows = [];
-	if (!ids.size) list.append(el('div', 'ko-none', 'Nenhum item. Clique direito num item da Mochila ou da Kafra → "Deixar na mochila".'));
+	if (!ids.length) list.append(el('div', 'ko-none', keepView === 'mine' ? 'Nenhum item. Clique direito num item da Mochila ou da Kafra → "Deixar na mochila".' : 'Nenhuma regra ativa do Auto Store deixa itens na mochila.'));
 	const none = el('div', 'ko-none', 'Nenhum item com esse nome.');
 	const paintKeeps = () => {
 		const q = keepFilter.trim().toLowerCase();
@@ -752,10 +775,12 @@ function drawRecipe() {
 		for (const [row, name] of rows) { const on = !q || name.includes(q); row.hidden = !on; shown += on; }
 		none.hidden = !rows.length || shown > 0;
 	};
-	for (const id of [...ids].sort((x, y) => itemName(x).localeCompare(itemName(y)))) {
+	for (const id of ids) {
 		const mine = recipe.fica.get(id), auto = recipe.opcoes & OPC_REPOR ? recipe.as.get(id) : undefined;
 		const row = el('div', 'ko-keep'), nm = el('div', 'nm');
-		nm.append(el('span', '', itemName(id)), el('small', '', mine === undefined ? `do Auto Store (Repor ${auto})` : auto !== undefined ? `você · Auto Store deixa ${auto}` : 'você'));
+		const when = quandoTxt(recipe.quando.get(id));
+		const sub = mine === undefined ? `do Auto Store (Repor ${auto})` : [when ? `desde ${when}` : 'você', auto !== undefined ? `Auto Store deixa ${auto}` : ''].filter(Boolean).join(' · ');
+		nm.append(el('span', '', itemName(id)), el('small', '', sub));
 		nm.title = itemName(id);
 		const input = el('input', 'ui-input');
 		input.type = 'text';
@@ -833,7 +858,11 @@ function drawHomes() {
 	if (!win.__active) return;
 	const body = $('.ko-homes'), top = body.scrollTop;
 	body.replaceChildren();
+	win.getRoot().querySelectorAll('[data-hview]').forEach(b => b.classList.toggle('on', b.dataset.hview === homesView));
+	$('.ko-npins').textContent = String(homes?.pins.size ?? 0);
+	$('.ko-suggest').disabled = busy || homesView !== 'pages';
 	if (!homes) { body.append(el('div', 'ui-empty', 'Carregando…')); return; }
+	if (homesView === 'pins') { drawPins(body); return; }
 	body.append(el('p', 'ko-tip', 'Nome: equipamento com essa palavra no nome (em inglês, ex.: lava) mora aqui, antes do tier. Item sem casa vai para o depósito que já tem igual.'));
 	let hl = null;
 	for (const p of pageList()) {
@@ -871,23 +900,63 @@ function drawHomes() {
 		body.append(row);
 		if (id === highlight) hl = row;
 	}
-	body.append(el('h4', 'ko-sub', 'Itens fixados'));
-	if (!homes.pins.size) body.append(el('p', 'ko-tip', 'Nenhum. Clique com o botão direito num item e escolha "Sempre guardar em".'));
-	const list = el('div', 'ko-pins');
-	for (const [id, page] of homes.pins) {
-		const pin = el('div', 'ko-pin'), x = el('button', 'ui-iconbtn ko-x2', '✕');
-		x.type = 'button';
-		x.title = 'Tirar';
-		x.addEventListener('click', () => setPin(id, 0));
-		pin.append(ItemSlot.create(id, { light: true }), el('span', '', `${itemName(id)} → ${pageName(page)}`), x);
-		list.append(pin);
-	}
-	body.append(list);
 	body.scrollTop = top;
 	if (hl) {   // rola só a lista (nunca scrollIntoView: rola o jogo junto)
 		body.scrollTop += hl.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
 		highlight = 0;
 	}
+}
+
+/** Itens fixados ("Sempre guardar em"), agrupados pelo depósito, com busca, troca de depósito e tirar. */
+function drawPins(body) {
+	body.append(el('p', 'ko-tip', 'Cada item daqui vai sempre para o depósito dele, seja qual for a categoria (vale antes das casas). Para fixar: clique direito num item → "Sempre guardar em".'));
+	const find = el('input');
+	find.type = 'text';
+	find.placeholder = `Filtrar ${plural(homes.pins.size, 'item fixado', 'itens fixados')}…`;
+	find.value = pinFilter;
+	keyStop(find);
+	const box = el('div', 'ko-pinsearch');
+	box.append(UiTheme.search ? UiTheme.search(find) : find);
+	body.append(box);
+	if (!homes.pins.size) { body.append(el('div', 'ui-empty', 'Nenhum item fixado.')); return; }
+	const groups = el('div', 'ko-pingroups'), none = el('div', 'ko-none', 'Nenhum item com esse nome.');
+	const order = pageList().map(p => p.id);
+	const by = new Map();
+	for (const [id, page] of homes.pins) { if (!by.has(page)) by.set(page, []); by.get(page).push(id); }
+	const pages = [...by.keys()].sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
+	const rows = [];
+	for (const page of pages) {
+		const sec = el('div', 'ko-pingroup'), h = el('h4');
+		const ids = by.get(page).sort((x, y) => itemName(x).localeCompare(itemName(y)));
+		h.append(el('span', '', pageName(page)), el('span', 'c', ` (${ids.length})`));
+		sec.append(h);
+		const list = el('div', 'ko-pins');
+		for (const id of ids) {
+			const pin = el('div', 'ko-pin'), move = el('button', 'ui-btn sm ghost', 'Mudar ▾'), x = el('button', 'ui-iconbtn ko-x2', '✕');
+			move.type = 'button'; x.type = 'button';
+			move.title = 'Fixar em outro depósito';
+			move.addEventListener('click', e => PopupMenu.open(e.clientX, e.clientY, [{ title: `${itemName(id)}: sempre guardar em` }, ...win.pinEntries([id], p => setPin(id, p))]));
+			x.title = 'Tirar (o Guardar volta a usar a casa do item)';
+			x.addEventListener('click', () => setPin(id, 0));
+			pin.append(ItemSlot.create(id, { light: true }), el('span', 'nm', itemName(id)), move, x);
+			list.append(pin);
+			rows.push([pin, itemName(id).toLowerCase(), sec]);
+		}
+		sec.append(list);
+		groups.append(sec);
+	}
+	groups.append(none);
+	body.append(groups);
+	const paint = () => {
+		const q = pinFilter.trim().toLowerCase();
+		const shown = new Map();
+		for (const [pin, name, sec] of rows) { const on = !q || name.includes(q); pin.hidden = !on; shown.set(sec, (shown.get(sec) || 0) + on); }
+		for (const [sec, n] of shown) sec.hidden = !n;
+		none.hidden = [...shown.values()].some(Boolean);
+	};
+	let t = 0;
+	find.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { pinFilter = find.value; paint(); }, 120); });
+	paint();
 }
 
 /** Fixa (page 0 = tira) uma lista inteira num pedido (ponte por pacote); no chat, em pedaços de 180 letras. */
@@ -931,6 +1000,7 @@ win.pinEntries = function (ids, choose) {
 	return [
 		...pageList().map(p => ({ label: p.name, checked: now.length > 0 && now.every(x => x === p.id), action: () => choose(p.id) })),
 		'-', { label: 'Não fixar', disabled: !!homes && now.every(x => !x), action: () => choose(0) },
+		{ label: 'Ver todos os itens fixados…', icon: '📋', action: () => { homesView = 'pins'; win.open({ tab: 'homes' }); } },
 	];
 };
 
@@ -1002,7 +1072,7 @@ function sync() {
 		b.classList.toggle('on', b.dataset.scope === scope);
 		b.disabled = busy || (b.dataset.scope === 'aberto' && !kafra());
 	});
-	$('.ko-suggest').disabled = busy;
+	$('.ko-suggest').disabled = busy || homesView !== 'pages';
 }
 function show(next) {
 	tab = next;
@@ -1118,6 +1188,7 @@ win.init = function () {
 	$('.ko-go').addEventListener('click', execute);
 	$('.ko-undo').addEventListener('click', () => undo(win));
 	$('.ko-suggest').addEventListener('click', askSuggest);
+	root.querySelectorAll('[data-hview]').forEach(b => b.addEventListener('click', () => { if (homesView !== b.dataset.hview) { homesView = b.dataset.hview; drawHomes(); } }));
 	$('.ko-ask-ok').addEventListener('click', () => saveAsk(false));
 	$('.ko-ask-del').addEventListener('click', () => saveAsk(true));
 	$('.ko-ask-no').addEventListener('click', closeAsk);
