@@ -54,6 +54,15 @@ def apply(root: Path, rb: Path):
              "\n\tclearPlayerStatuses(); // #1010: os status do personagem anterior não vão para este",
              "clearPlayerStatuses(); // #1010"),
         ],
+        # #1011: o campo objecttype do spawn refaz o EntityAction, que zera o relógio da animação. No STANDENTRY o `state`
+        # chama setAction e o relógio volta; o NEWENTRY (quem aparece no mapa, como o membro que entra no grupo) não tem
+        # `state`, e o relógio ficava em 0. O quadro dos chapéus e capas animados (syncedFrame) conta `now - tick` em
+        # float32: com 0 só mudava a cada ~3 min e o costume parecia parado. Bug do upstream: levar ao fork no próximo merge.
+        'src/Renderer/Entity/Entity.js': [
+            ("\t\t\t\t\tthis.objecttype = unit.job === 45 ? Entity.TYPE_WARP : unit.objecttype;\n\t\t\t\t\tentityAction.call(this);",
+             "\n\t\t\t\t\tthis.animation.tick = Date.now(); // #1011: nunca 0 (chapéus animados paravam)",
+             "this.animation.tick = Date.now(); // #1011"),
+        ],
         'src/Plugins/Ragnarok/ExtensionBridge.mjs': [
             ("        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);",
              "\n        if (command === 'grupo') component('GrupoTroca')?.serverEvent?.(text); // troca de personagem do grupo (#786)",
