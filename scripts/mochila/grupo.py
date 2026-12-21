@@ -45,6 +45,14 @@ def apply(root: Path, rb: Path):
             ("\t\tTrocaPersonagem.onMapReady(); // fim de uma troca rápida (#435)",
              "\n\t\tUIManager.getComponent('GrupoTroca')?.onMapReady?.(); // direção de antes da troca do grupo (#786)",
              "getComponent('GrupoTroca')?.onMapReady"),
+            # #1010: todos os personagens da conta têm o mesmo ID no client. Os status guardados do anterior (o Sun Stance do
+            # Sky Emperor) eram reaplicados no próximo a cada mapa. Personagem novo no map-server (seleção, troca rápida): zera.
+            ("import { reapplyPlayerStatuses } from 'Renderer/Effects/RagEffect/StatusChange.js';",
+             "\nimport { clearPlayerStatuses } from 'Renderer/Effects/RagEffect/StatusChange.js'; // #1010",
+             "import { clearPlayerStatuses }"),
+            ("\tGuildEngine.resetForNewCharacter();",
+             "\n\tclearPlayerStatuses(); // #1010: os status do personagem anterior não vão para este",
+             "clearPlayerStatuses(); // #1010"),
         ],
         'src/Plugins/Ragnarok/ExtensionBridge.mjs': [
             ("        if (command === 'bountyui') component('BountyWindow')?.serverEvent?.(text);",

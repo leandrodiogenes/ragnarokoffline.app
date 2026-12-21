@@ -22,6 +22,7 @@ import BasicInfo from 'UI/Components/BasicInfo/BasicInfo.js';
 import PACKETVER from 'Network/PacketVerManager.js';
 import Player from 'Renderer/Entity/Player.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
+import { clearPlayerStatuses } from 'Renderer/Effects/RagEffect/StatusChange.js';
 import Camera from 'Renderer/Camera.js';
 import Renderer from 'Renderer/Renderer.js';
 import Preferences from 'Core/Preferences.js';
@@ -370,6 +371,9 @@ function troca(text) {
 	} catch (error) {
 		console.error('[GrupoTroca] StatusIcons', error);
 	}
+	// #1010: os status guardados também. Todos os personagens da conta têm o mesmo ID no client, e o mapa que recarrega
+	// reaplicava os efeitos do anterior no novo (as esferas do Sun Stance do Sky Emperor em qualquer personagem).
+	clearPlayerStatuses();
 	try {
 		if (PACKETVER.value >= 20200520) {
 			BasicInfo.selectUIVersionWithJob(DB.getJobClass(job));
