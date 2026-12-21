@@ -114,6 +114,7 @@ const CSS = `
 .pic .box img{max-width:100%;max-height:100%;object-fit:contain}
 .pic .lbl{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
 .pic .box.pending{border-color:var(--ui-warn)}
+.pic .box.drop{border-color:var(--ui-ac);box-shadow:0 0 0 2px var(--ui-ac-soft)}
 .acts{display:flex;flex-direction:column;gap:6px}
 .res{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);word-break:break-all;min-height:2.6em}
 .row{display:flex;gap:6px;align-items:center}
@@ -2017,9 +2018,11 @@ function chooseFile() {
 		input.click();
 	});
 }
-async function fromPc(kind) {
-	const file = await chooseFile();
+/** Imagem do PC (#926): pelo menu ("Do meu PC…") ou arrastada até o quadro. Qualquer tamanho: corta a borda vazia e encaixa. */
+async function fromPc(kind, given) {
+	const file = given || await chooseFile();
 	if (!file) return;
+	if (!/^image\//.test(file.type) && !/\.(bmp|png|jpe?g|gif|webp)$/i.test(file.name)) { toast('Isso não é uma imagem (PNG, BMP, JPG, GIF ou WEBP).', 'bad'); return; }
 	try {
 		const img = await ItemImage.loadImage(file);
 		if (kind === 'card') {
@@ -2031,12 +2034,12 @@ async function fromPc(kind) {
 			return;
 		}
 		const size = kind === 'icon' ? ItemImage.ICON : ItemImage.ART;
-		const canvas = ItemImage.fit(img, size, { magenta: /\.bmp$/i.test(file.name) });
+		const canvas = ItemImage.fit(img, size, { magenta: /\.bmp$/i.test(file.name), trim: true });
 		files = files || { originais: [] };
 		files[kind] = canvas;
 		files.originais.push({ nome: `${kind === 'icon' ? 'icone' : 'arte'}-${file.name}`, dados: ItemImage.b64(new Uint8Array(await file.arrayBuffer())) });
 		const big = (img.naturalWidth !== size.w || img.naturalHeight !== size.h);
-		toast(big ? `Ajustada para ${size.w}×${size.h} (era ${img.naturalWidth}×${img.naturalHeight}).` : 'Imagem pronta; Salve para valer.', big ? 'warn' : 'ok');
+		toast(big ? `Ajustada para ${size.w}×${size.h} (era ${img.naturalWidth}×${img.naturalHeight}); Salve para valer.` : 'Imagem pronta; Salve para valer.', 'ok');
 		paintFicha();
 	} catch (error) {
 		toast(error.message || String(error), 'bad');
@@ -2334,6 +2337,21 @@ win.init = function () {
 	$('.ie-micon').addEventListener('click', e => picMenu('icon', e));
 	$('.ie-mart').addEventListener('click', e => picMenu('art', e));
 	$('.ie-millu').addEventListener('click', e => illuMenu(e));
+	// arrastar uma imagem do PC até o quadro (#926): o mesmo caminho do "Do meu PC…"; o jogo e o navegador não recebem o arquivo
+	for (const [cls, kind] of [['.ie-icon', 'icon'], ['.ie-art', 'art'], ['.ie-illu', 'card']]) {
+		const box = $(cls);
+		const can = () => !!sel && !!draft && !busy && (kind !== 'card' || isCardItem(sel));
+		box.title = kind === 'card' ? 'Arraste uma imagem aqui (só cartas)' : 'Arraste uma imagem aqui (qualquer tamanho: corta a borda e encaixa)';
+		box.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = can() ? 'copy' : 'none'; box.classList.toggle('drop', can()); });
+		box.addEventListener('dragleave', () => box.classList.remove('drop'));
+		box.addEventListener('drop', e => {
+			e.preventDefault();
+			e.stopPropagation();
+			box.classList.remove('drop');
+			const file = e.dataTransfer?.files?.[0];
+			if (file && can()) fromPc(kind, file);
+		});
+	}
 	$('.ie-mboth').addEventListener('click', () => pickItem('Usar o ícone, a arte e o sprite no chão de outro item', id => {
 		files = null;
 		draft.i = DB.getItemInfo(id).identifiedResourceName;

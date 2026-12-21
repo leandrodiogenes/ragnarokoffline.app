@@ -165,6 +165,6 @@ export async function charSource(entity, { grid = () => false, bounds = () => fa
 		actions: MOVES.map(m => m[0]),
 		frames: (i, d) => timing(entity, action(i), d),
 		draw: (canvas, view) => drawChar(canvas, entity, { ...view, action: action(view.action), directions: ALL, max: 6, grid: grid(), bounds: bounds() }),
-		sheet: canvas => paintSheet(canvas, MOVES.flatMap(([name, a]) => [0, 4].map(d => ({ title: d ? '' : name, count: timing(entity, a, d).count, box: boxOf(entity, a, [d], entity.measureTag?.() || ''), draw: (ctx, f) => paint(ctx, entity, a, d, f) }))))
+		sheet: (canvas, opts) => paintSheet(canvas, MOVES.flatMap(([name, a]) => [0, 4].map(d => ({ title: d ? '' : name, count: timing(entity, a, d).count, box: boxOf(entity, a, [d], entity.measureTag?.() || ''), draw: (ctx, f) => paint(ctx, entity, a, d, f) }))), opts)
 	};
 }

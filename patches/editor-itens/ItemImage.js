@@ -60,10 +60,64 @@ function keyMagenta(ctx, w, h) {
 }
 
 /**
- * Desenha a imagem no tamanho do jogo (cabe inteira, centralizada, sem esticar). `magenta`: o fundo do BMP do jogo
- * volta a ser transparente antes de redimensionar.
+ * Corta a borda vazia (#926): transparente, ou da cor do canto quando a imagem não tem transparência (print com fundo branco).
+ * Devolve um canvas só com o desenho (folga de 1 px) ou a própria imagem se não houver o que cortar.
  */
-export function fit(img, size, { magenta = false, smooth = true } = {}) {
+function trimmed(src) {
+	const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+	if (!w || !h || w * h > 16e6) return src;
+	const t = document.createElement('canvas');
+	t.width = w;
+	t.height = h;
+	const tc = t.getContext('2d', { willReadFrequently: true });
+	tc.drawImage(src, 0, 0);
+	const d = tc.getImageData(0, 0, w, h).data;
+	let alpha = false;
+	for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { alpha = true; break; }
+	const [r0, g0, b0] = [d[0], d[1], d[2]];
+	const empty = i => (alpha ? d[i + 3] < 12 : Math.abs(d[i] - r0) + Math.abs(d[i + 1] - g0) + Math.abs(d[i + 2] - b0) < 24);
+	let x0 = w, y0 = h, x1 = -1, y1 = -1;
+	for (let y = 0; y < h; y++) {
+		for (let x = 0; x < w; x++) {
+			if (empty((y * w + x) * 4)) continue;
+			if (x < x0) x0 = x;
+			if (x > x1) x1 = x;
+			if (y < y0) y0 = y;
+			if (y > y1) y1 = y;
+		}
+	}
+	if (x1 < 0) return src;
+	x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(w - 1, x1 + 1); y1 = Math.min(h - 1, y1 + 1);
+	if (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1) return src;
+	const c = document.createElement('canvas');
+	c.width = x1 - x0 + 1;
+	c.height = y1 - y0 + 1;
+	c.getContext('2d').drawImage(t, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
+	return c;
+}
+/** Reduz pela metade até ficar perto do alvo: a redução de uma vez só (ex.: 1024 → 24) serrilha e perde o desenho. */
+function halved(src, tw, th) {
+	let cur = src, w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+	while (w / 2 >= tw && h / 2 >= th) {
+		const c = document.createElement('canvas');
+		c.width = Math.max(1, Math.round(w / 2));
+		c.height = Math.max(1, Math.round(h / 2));
+		const cx = c.getContext('2d');
+		cx.imageSmoothingQuality = 'high';
+		cx.drawImage(cur, 0, 0, c.width, c.height);
+		cur = c;
+		w = c.width;
+		h = c.height;
+	}
+	return cur;
+}
+
+/**
+ * Desenha a imagem no tamanho do jogo (cabe inteira, centralizada, sem esticar). `magenta`: o fundo do BMP do jogo
+ * volta a ser transparente antes de redimensionar. `trim` (imagem de fora, #926): corta a borda vazia antes, para o desenho
+ * ocupar o quadro; imagem grande é reduzida aos poucos, com qualidade.
+ */
+export function fit(img, size, { magenta = false, smooth = true, trim = false } = {}) {
 	const c = document.createElement('canvas');
 	c.width = size.w;
 	c.height = size.h;
@@ -78,10 +132,18 @@ export function fit(img, size, { magenta = false, smooth = true } = {}) {
 		keyMagenta(tc, t.width, t.height);
 		src = t;
 	}
-	const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+	if (trim) src = trimmed(src);
+	let sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+	if (smooth && (sw > size.w * 2 || sh > size.h * 2)) {
+		const k0 = Math.min(size.w / sw, size.h / sh);
+		src = halved(src, Math.ceil(sw * k0), Math.ceil(sh * k0));
+		sw = src.width;
+		sh = src.height;
+	}
 	const k = Math.min(size.w / sw, size.h / sh, sw <= size.w && sh <= size.h ? 1 : Infinity);
 	const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
 	ctx.imageSmoothingEnabled = smooth && k !== 1;
+	ctx.imageSmoothingQuality = 'high';
 	ctx.drawImage(src, Math.floor((size.w - w) / 2), Math.floor((size.h - h) / 2), w, h);
 	return c;
 }

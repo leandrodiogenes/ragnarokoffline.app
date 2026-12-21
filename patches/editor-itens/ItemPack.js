@@ -149,11 +149,11 @@ export function open(win, id, ui) {
 		<div class="pack">
 			<label class="ui-check"><input type="checkbox" data-k="draw" ${look?.part ? 'checked' : 'disabled'}><i></i>Desenho no personagem (.spr e .act, como estão no jogo)</label>
 			<label class="ui-check"><input type="checkbox" data-k="pal" ${look?.part ? 'checked' : 'disabled'}><i></i>Paleta (.pal de 256 cores e PNG 16×16)</label>
+			<label class="ui-check" title="Todas as animações, fundo transparente: uma só com o item e outra com o personagem vestido (classe e sexo do seu personagem; com 4ª classes, uma por classe)"><input type="checkbox" data-k="sheet" ${look?.part ? 'checked' : 'disabled'}><i></i>Folhas de sprites em PNG (só o item e com o personagem)</label>
 			<label class="ui-check"><input type="checkbox" data-k="img" checked><i></i>Ícone e arte (.bmp do jogo e cópia em .png)</label>
 			<label class="ui-check"><input type="checkbox" data-k="drop" checked><i></i>Sprite no chão</label>
 			<label class="ui-check"><input type="checkbox" data-k="card" ${card ? 'checked' : 'disabled'}><i></i>Ilustração da carta</label>
 			${perClass ? `<div class="row"><span>Classes</span><span class="ui-seg pk-cls"><button class="on" data-v="mine">A sua</button><button data-v="fourth">4ª classes</button><button data-v="all" title="Todas as classes do jogo (demora mais)">Todas</button></span></div>` : ''}
-			<div class="hint">Folha de sprites em PNG: abra "Ver no personagem" → Folha → Salvar imagem (com o personagem ou "Só o item").</div>
 		</div>
 		<div class="acts"><span class="hint pk-st">&nbsp;</span><span class="grow"></span><button class="ui-btn ghost" data-a="no">Fechar</button><button class="ui-btn pri pk-go">Baixar .zip</button></div>`, 'sm');
 	let cls = 'mine';
@@ -171,7 +171,7 @@ export function open(win, id, ui) {
 		const want = k => box.querySelector(`[data-k="${k}"]`)?.checked;
 		const st = t => (box.querySelector('.pk-st').textContent = t);
 		try {
-			const blob = await build(id, look, { draw: want('draw'), pal: want('pal'), img: want('img'), drop: want('drop'), card: want('card'), cls }, st);
+			const blob = await build(id, look, { draw: want('draw'), pal: want('pal'), sheet: want('sheet'), img: want('img'), drop: want('drop'), card: want('card'), cls }, st);
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(blob);
 			a.download = `item_${id}.zip`;
@@ -193,7 +193,8 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 async function build(id, look, want, status) {
 	const it = DB.getItemInfo(id);
 	const entries = [], missing = [], sources = [];
-	const add = (name, data, from) => { entries.push({ name, data }); if (from) sources.push(`${name} <- ${uni(from)}`); };
+	const fromOf = {};   // arquivo do .zip → caminho no jogo (info.json)
+	const add = (name, data, from) => { entries.push({ name, data }); if (from) { sources.push(`${name} <- ${uni(from)}`); fromOf[name] = uni(from); } };
 	const res = it.identifiedResourceName || '';
 	if (want.img && res) {
 		status('ícone e arte…');
@@ -247,6 +248,24 @@ async function build(id, look, want, status) {
 		}
 		if (!paths.length) missing.push('desenho: o item não tem View/desenho no client');
 	}
+	// folhas de sprites em PNG (#980): fora da tela, pelo mesmo desenho do "Ver no personagem"; com "Todas", só a sua classe
+	// (uma folha por classe do jogo seria lenta e enorme)
+	if (want.sheet && look?.part) {
+		const mine = Number(Session.Entity?.job) || 0, sex = Number(Session.Entity?.sex) || 0;
+		const safe = n => String(n).replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '_') || 'classe';
+		const mineName = safe(ItemVisual.allJobs().find(j => j[1] === mine)?.[0] || `classe_${mine}`);
+		const list = want.cls === 'fourth' ? FOURTH.map(([j, n]) => [j, safe(n)]) : [[mine, mineName]];
+		let k = 0;
+		for (const [job, name] of list) {
+			for (const only of [true, false]) {
+				status(`folha de sprites ${++k}/${list.length * 2}…`);
+				const png = await ItemVisual.sheetPng(id, { job, sex, only }).catch(() => null);
+				const file = `folha/${name}_${(job in SEX_LOCK ? SEX_LOCK[job] : sex) ? 'masc' : 'fem'}_${only ? 'so-item' : 'com-personagem'}.png`;
+				if (png) add(file, png);
+				else missing.push(file);
+			}
+		}
+	}
 	const info = [
 		`Item #${id}: ${it.identifiedDisplayName || ''}`,
 		`Tipo: ${ItemMeta.typeText(id) || '?'}`,
@@ -265,6 +284,23 @@ async function build(id, look, want, status) {
 		String(it.identifiedDescriptionName || ''),
 	].filter(l => l !== undefined).join('\r\n');
 	add('info.txt', new TextEncoder().encode(info));
+	// o mesmo em JSON, para script ou ferramenta ler sem interpretar texto
+	const json = {
+		id,
+		nome: it.identifiedDisplayName || '',
+		tipo: ItemMeta.typeText(id) || '',
+		visual: look?.part ? { parte: look.part, onde: look.txt, view: look.view || 0 } : null,
+		recurso: uni(res) || '',
+		ilustracao: it.illustResourcesName ? uni(it.illustResourcesName) : '',
+		classNum: it.ClassNum ?? null,
+		slots: Number(it.slotCount) || 0,
+		descricao: String(it.identifiedDescriptionName || ''),
+		arquivos: entries.filter(e => e.name !== 'info.txt').map(e => ({ nome: e.name, bytes: e.data.length, origem: fromOf[e.name] || null })),
+		faltou: missing,
+		opcoes: { ...want },
+		gerado: new Date().toISOString(),
+	};
+	add('info.json', new TextEncoder().encode(JSON.stringify(json, null, 2)));
 	status('montando o .zip…');
 	return zip(entries);
 }

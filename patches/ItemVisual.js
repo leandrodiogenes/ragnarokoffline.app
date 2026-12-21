@@ -253,12 +253,12 @@ function setOnlyItem(v) {
 /** "Só o item": o personagem do visualizador desenha só as camadas do sprite da peça do item (`part`); corpo, cabelo,
  *  outros chapéus, arma/escudo padrão, sombra e o resto ficam de fora (só esta instância). A comparação é pelo sprite
  *  (files[part]), porque chapéus e cabelo chegam com o mesmo tipo 'head' no renderLayer. */
-function hideBody(entity, part) {
+function hideBody(entity, part, only = () => onlyItem) {
 	const draw = entity.renderLayer;
 	entity.renderLayer = function (layer, spr, pal, size, pos, type, ...rest) {
 		const f = part && this.files?.[part];
 		const item = !!f?.spr && Client.loadFile(f.spr) === spr;
-		if (onlyItem && !item) return;
+		if (only() && !item) return;
 		// o contorno do sprite (CharSprite `bounds`) pega só as camadas do item, com o tamanho do quadro no .spr
 		this._boundsLayer = item;
 		try { return draw.call(this, layer, spr, pal, size, pos, type, ...rest); } finally { this._boundsLayer = false; }
@@ -320,6 +320,27 @@ function select(options, value, onChange) {
 }
 
 /** Liga o visualizador a um elemento da janela (`host`: o elemento ou uma função que o devolve; criado no 1º open). */
+/**
+ * Folha de sprites do item vestido, em PNG com fundo transparente, fora da tela (#980, "Baixar pacote"). `only`: só o item
+ * (sem corpo nem cabelo). Classe de um sexo só usa o dela. null = o item não aparece no personagem ou a classe não carregou.
+ */
+export async function sheetPng(id, { job, sex = 0, only = false } = {}) {
+	const L = lookOf(id);
+	if (!L?.part) return null;
+	if (job in SEX_LOCK) sex = SEX_LOCK[job];
+	const e = Session.Entity;
+	const look = { job, sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
+	look[L.part] = L.v;
+	const entity = makeChar(look, `pack_${id}_${job}_${sex}_${only ? 1 : 0}`);
+	hideBody(entity, L.part, () => only);
+	entity.measureTag = () => (only ? 'item' : '');
+	const src = await charSource(entity);
+	if (!src) return null;
+	const canvas = document.createElement('canvas');
+	src.sheet(canvas, { bg: null });
+	const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+	return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+}
 export function attach(host, { fail = () => {}, view = null } = {}) {
 	// `view(id)`: View de fora (rascunho do editor de itens, #984) para chapéu e capa; trocar classe ou sexo mantém ele
 	let viewer = null, raf = 0, current = 0, parent = null;
@@ -416,5 +437,5 @@ export function forget(id) {
 	else stateCache.delete(Number(id));
 }
 
-const ItemVisual = { css, lookOf, has, attach, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, forget };
+const ItemVisual = { css, lookOf, has, attach, sheetPng, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, forget };
 export default ItemVisual;

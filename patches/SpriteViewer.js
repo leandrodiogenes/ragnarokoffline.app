@@ -194,8 +194,9 @@ export function createViewer(parent, fail, { pan = false } = {}) {
 	return api;
 }
 
-/** Folha: linhas { title, count, box, draw(ctx, i) } sobre fundo branco, reduzidas para caberem 8 por linha. */
-export function paintSheet(canvas, list) {
+/** Folha: linhas { title, count, box, draw(ctx, i) } sobre fundo branco, reduzidas para caberem 8 por linha.
+ *  `bg: null` = fundo transparente (folha em PNG do pacote do item, #980). */
+export function paintSheet(canvas, list, { bg = '#fff' } = {}) {
 	const GAP = 10, TITLE = 26, WIDTH = 900, rows = [];
 	for (const { title, count, box, draw } of list) {
 		const scale = Math.min(1, ((WIDTH - GAP) / 8 - GAP - 1) / (box.x2 - box.x1)), w = Math.ceil((box.x2 - box.x1) * scale) + GAP, h = Math.ceil((box.y2 - box.y1) * scale) + GAP, fit = Math.max(1, Math.floor((WIDTH - GAP) / w));
@@ -204,8 +205,10 @@ export function paintSheet(canvas, list) {
 	canvas.width = Math.max(WIDTH, ...rows.map(r => r.w + GAP));
 	canvas.height = rows.reduce((s, r) => s + r.h + (r.title ? TITLE : 0), GAP);
 	const ctx = canvas.getContext('2d');
-	ctx.fillStyle = '#fff';
-	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	if (bg) {
+		ctx.fillStyle = bg;
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+	}
 	let y = GAP / 2;
 	for (const r of rows) {
 		if (r.title) {
