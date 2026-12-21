@@ -5,6 +5,9 @@
 // e migrado e a janela AutoSellWindow do client fala com este codigo sem mudar uma linha.
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
@@ -24,6 +27,10 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 /// Guarda o excedente e repoe ate o alvo pelas regras agora. Falso se desligado ou (com "so perto
 /// de uma Kafra") longe de uma; `why` diz o motivo.
 bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const char** why);
+
+/// Quanto cada regra ATIVA do Auto Store deixa na mochila (item, quantidade): "Repor ate" (repor), o maior entre
+/// "Manter" e "Repor ate" (guardar e repor) ou "Manter" (guardar). O Organizar usa como minimo (#1024).
+std::vector<std::pair<int32, int32>> autostore_pisos(map_session_data* sd);
 
 /// Ha regra (ativa ou pausada, de qualquer escopo) do Auto Sell ou do Auto Store para este item?
 /// A reciclagem automatica do Midgard nao toca nele.

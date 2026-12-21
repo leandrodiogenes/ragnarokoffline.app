@@ -435,6 +435,13 @@
 .ui-wtoast.ok { --t: var(--ui-ok); } .ui-wtoast.bad { --t: var(--ui-bad); } .ui-wtoast.warn { --t: var(--ui-warn); }
 .ui-wtoast.out { opacity: 0; transition: opacity .25s; }
 @keyframes ui-wtoast-in { from { opacity: 0; transform: translateY(-6px); } }
+/* aviso na barra de título (#1027): janela com data-ui-toast="titulo"; centrado, uma linha, por cima do título */
+.titlebar:has(> .ui-wtoast-host.in-title) { position: relative; }
+.ui-wtoast-host.in-title { top: 50%; transform: translate(-50%, -50%); max-width: 64%; z-index: 5; }
+.ui-wtoast-host.in-title .ui-wtoast { padding: 2px 12px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; box-sizing: border-box; cursor: pointer; font: 400 var(--ui-fs) var(--ui-font); background: color-mix(in srgb, var(--t) 22%, var(--ui-bg)); }
+/* botão de ação no aviso (Desfazer, #1027): winToast(onde, texto, tipo, ms, { label, run }) */
+.ui-wtoast-act { margin-left: 12px; padding: 0; border: 0; background: none; color: var(--ui-ac); font: inherit; font-weight: bold; cursor: pointer; }
+.ui-wtoast-act:hover { text-decoration: underline; }
 .ui-spinner { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ui-line-2); border-top-color: var(--ui-ac); animation: ui-spin .8s linear infinite; vertical-align: middle; }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
 .ui-zeny { color: var(--ui-zeny); font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -8,6 +8,12 @@
  *     onde  a janela (GUIComponent: `MinhaJanela`), o shadow root dela, o elemento `.ui-win` ou qualquer elemento dentro
  *     tipo  'ok' | 'bad' (ou 'error') | 'warn' | '' (informação)
  *     ms    quanto fica (padrão 4 s; erro 7 s). Clique fecha. No máximo 3 de uma vez; texto igual ao último só renova o tempo.
+ *     acao  opcional, um botão no aviso: { label: 'Desfazer', run: () => ... } (#1027). Clicar nele roda e fecha; com botão o
+ *           aviso fica 8 s se `ms` não disser outra coisa.
+ *
+ * No título da janela (#1027): com `data-ui-toast="titulo"` na raiz da janela (o `.ui-win` ou o primeiro elemento da janela
+ * clássica), o aviso aparece DENTRO da barra de título (`.ui-win-title` ou `.titlebar`), centrado e numa linha, em vez de
+ * cobrir o conteúdo. Um aviso por vez (o novo troca o anterior). Janela que não tem a marca continua como antes.
  *
  * Sem dependências, de propósito: o mesmo código roda no jogo e nas prévias.
  */
@@ -25,20 +31,25 @@ function janela(onde) {
 	return x.closest?.('.ui-win') || x.querySelector?.('.ui-win') || x;
 }
 
-export function winToast(onde, texto, tipo = '', ms = 0) {
+export function winToast(onde, texto, tipo = '', ms = 0, acao = null) {
 	const raiz = janela(onde);
 	if (!raiz || !texto) return;
 	if (tipo === 'error') tipo = 'bad';
-	let host = raiz.querySelector(':scope > .ui-wtoast-host');
+	// a marca fica na raiz da janela ou num elemento dela (janela clássica: o shadow root começa com um invólucro)
+	const marcada = raiz.dataset?.uiToast === 'titulo' ? raiz : raiz.querySelector?.('[data-ui-toast="titulo"]');
+	const barra = marcada ? marcada.querySelector('.ui-win-title, .titlebar') : null;
+	const dono = barra || raiz;
+	let host = dono.querySelector(':scope > .ui-wtoast-host');
 	if (!host) {
 		host = document.createElement('div');
-		host.className = 'ui-wtoast-host';
-		raiz.append(host);
+		host.className = barra ? 'ui-wtoast-host in-title' : 'ui-wtoast-host';
+		dono.append(host);
 	}
-	const tempo = ms || (tipo === 'bad' ? 7000 : 4000);
+	if (barra) host.replaceChildren();   // na barra cabe um só
+	const tempo = ms || (acao ? 8000 : tipo === 'bad' ? 7000 : 4000);
 	const fecha = t => { clearTimeout(t.__fim); t.classList.add('out'); setTimeout(() => t.remove(), 260); };
 	const ultimo = host.lastElementChild;
-	if (ultimo && ultimo.textContent === texto && ultimo.dataset.tipo === tipo && !ultimo.classList.contains('out')) {
+	if (!acao && ultimo && ultimo.textContent === texto && ultimo.dataset.tipo === tipo && !ultimo.classList.contains('out')) {
 		clearTimeout(ultimo.__fim);
 		ultimo.__fim = setTimeout(() => fecha(ultimo), tempo);
 		return;
@@ -49,6 +60,15 @@ export function winToast(onde, texto, tipo = '', ms = 0) {
 	t.setAttribute('role', tipo === 'bad' ? 'alert' : 'status');
 	t.textContent = texto;
 	t.addEventListener('click', () => fecha(t));
+	if (acao?.label && typeof acao.run === 'function') {
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.className = 'ui-wtoast-act';
+		b.textContent = acao.label;
+		b.addEventListener('mousedown', e => e.stopPropagation());
+		b.addEventListener('click', e => { e.stopPropagation(); fecha(t); acao.run(); });
+		t.append(b);
+	}
 	host.append(t);
 	while (host.children.length > 3) host.firstElementChild.remove();
 	t.__fim = setTimeout(() => fecha(t), tempo);
@@ -69,7 +89,9 @@ export function winResult(onde, texto, tom) {
 
 /** Tira os avisos que ainda estão na janela (ex.: ao fechar ou trocar de aba, se a tela quiser limpar). */
 export function clearWinToasts(onde) {
-	janela(onde)?.querySelector(':scope > .ui-wtoast-host')?.replaceChildren();
+	const raiz = janela(onde);
+	raiz?.querySelector(':scope > .ui-wtoast-host')?.replaceChildren();
+	raiz?.querySelector('.ui-win-title > .ui-wtoast-host, .titlebar > .ui-wtoast-host')?.replaceChildren();
 }
 
 export default { winToast, winResult, clearWinToasts };

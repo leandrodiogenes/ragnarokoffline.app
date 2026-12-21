@@ -14,7 +14,16 @@
 //   @kafraui <req> tirar <página> <chave> <qtd>   -> tira para a mochila; a resposta vai em @@event kafralote (lote.cpp)
 //   @kafraui <req> plano organizar mochila|aberto|tudo  ou  plano juntar
 //        -> {"t":plano,"g":[[de,para,categoria,[[linha,item,qtd,refino,índice do cliente],...]],...],"sem":n,"cheio":n}
-// Executar a prévia: pacote do lote (lote.cpp, FLAG_PLAN) com as linhas desmarcadas.
+// Executar a prévia: pacote do lote (lote.cpp, FLAG_PLAN) com as linhas desmarcadas. Vale com a Kafra fechada (#1025).
+//
+// Guardar pela receita (#1024, sem a Kafra aberta):
+//   @kafraui <req> receita                    -> {"m":modos,"o":opções,"f":[[item,fica],...],"a":[[item,piso do Auto Store],...]}
+//   @kafraui <req> receita <modos> <opções>   -> <receita>   (modos: 2 bits por aba, e_aba/e_modo em casas.hpp)
+//   @kafraui <req> fica <qtd|-> <item>,<item>,...   -> <receita>   (- = tira da lista)
+//   @kafraui <req> guardar                    -> {"t":plano,"m":modos,"r":[[linha,item,qtd,refino,índice,destino,motivo,faixa,aba],...],
+//        "f":[[índice,item,qtd,motivo,aba],...],"p":[[página,"nome hex",ocupados,vagas],...]}
+//        faixa 0 = vai agora, 1 = revisar; motivo da linha = Por (1 fixado, 2 nome, 3 categoria, 4 já tem lá);
+//        motivo do que fica = e_fica (1 receita Nunca, 2 Fica na mochila, 3 sem casa, 4 casa cheia, 5 não pode ir para a Kafra)
 //
 // Para onde vai cada item: fixado > nome (só equipamento) > categoria. O que já está numa casa dele fica.
 // Tudo em tabelas próprias por conta (kafra_home, kafra_pin), criadas na primeira vez.
@@ -39,6 +48,8 @@
 #include "../pet.hpp"
 #include "../storage.hpp"
 #include "../midgard/grupo.hpp"  // Kafra da conta principal (contas ligadas, #796)
+#include "../autocaca/autoitens.hpp"  // #1024: o Repor do Auto Store como mínimo
+#include <common/timer.hpp>
 
 namespace inventario {
 
@@ -110,7 +121,11 @@ bool ensure() {
 				" `page` TINYINT UNSIGNED NOT NULL, `cats` INT UNSIGNED NOT NULL DEFAULT 0, `prio` TINYINT NOT NULL DEFAULT 0,"  // prio: sem uso desde 2026-12-11
 				" `name` VARBINARY(40) NOT NULL DEFAULT '', PRIMARY KEY (`account_id`, `page`)) ENGINE=InnoDB")
 			&& query("CREATE TABLE IF NOT EXISTS `kafra_pin` (`account_id` INT UNSIGNED NOT NULL,"
-				" `nameid` INT UNSIGNED NOT NULL, `page` TINYINT UNSIGNED NOT NULL, PRIMARY KEY (`account_id`, `nameid`)) ENGINE=InnoDB");
+				" `nameid` INT UNSIGNED NOT NULL, `page` TINYINT UNSIGNED NOT NULL, PRIMARY KEY (`account_id`, `nameid`)) ENGINE=InnoDB")
+			&& query("CREATE TABLE IF NOT EXISTS `kafra_receita` (`account_id` INT UNSIGNED NOT NULL,"  // #1024
+				" `modos` INT UNSIGNED NOT NULL, `opcoes` INT UNSIGNED NOT NULL, PRIMARY KEY (`account_id`)) ENGINE=InnoDB")
+			&& query("CREATE TABLE IF NOT EXISTS `kafra_fica` (`account_id` INT UNSIGNED NOT NULL,"
+				" `nameid` INT UNSIGNED NOT NULL, `qtd` INT NOT NULL, PRIMARY KEY (`account_id`, `nameid`)) ENGINE=InnoDB");
 	return ok;
 }
 
@@ -211,8 +226,22 @@ public:
 	}
 
 	/// Páginas onde o item pode morar, na ordem de preferência.
-	std::vector<int32> homes(const item& it) const {
-		return homes_of(casas_, it.nameid, [this](int32 page) { return free_.count(page) > 0; });
+	std::vector<int32> homes(const item& it, Por* why = nullptr) const {
+		return homes_of(casas_, it.nameid, [this](int32 page) { return free_.count(page) > 0; }, why);
+	}
+
+	/// Sem casa (#1024): os depósitos que já têm o item, do que tem mais para o que tem menos.
+	std::vector<int32> having(t_itemid id) const {
+		std::vector<std::pair<int32, int32>> list;
+		if (auto h = has_.find(id); h != has_.end())
+			for (const auto& [page, n] : h->second)
+				if (n > 0 && free_.count(page))
+					list.push_back({ n, page });
+		std::stable_sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+		std::vector<int32> out;
+		for (const auto& [n, page] : list)
+			out.push_back(page);
+		return out;
 	}
 
 	/// Reserva lugar na primeira casa com espaço; 0 = nenhuma.
@@ -524,6 +553,128 @@ std::string onde_json(map_session_data* sd, const Casas& casas, t_itemid id) {
 		+ ",\"h\":[" + h + "],\"t\":[" + t + "]}";
 }
 
+
+// ---- #1024: receita do Guardar (por conta, cache em memória: o Auto Store lê a cada ciclo)
+std::unordered_map<uint32, Receita> receitas;
+
+Receita& receita_de(uint32 account_id) {
+	if (auto hit = receitas.find(account_id); hit != receitas.end())
+		return hit->second;
+	Receita r;
+	const std::string aid = std::to_string(account_id);
+	char* d = nullptr;
+	auto num = [&](size_t i) {
+		Sql_GetData(mmysql_handle, i, &d, nullptr);
+		return d ? std::strtol(d, nullptr, 10) : 0L;
+	};
+	if (ensure() && query("SELECT `modos`, `opcoes` FROM `kafra_receita` WHERE `account_id` = " + aid)) {
+		if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			r.modos = static_cast<uint32>(num(0));
+			r.opcoes = static_cast<uint32>(num(1));
+		}
+		Sql_FreeResult(mmysql_handle);
+	}
+	if (ensure() && query("SELECT `nameid`, `qtd` FROM `kafra_fica` WHERE `account_id` = " + aid)) {
+		while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+			const t_itemid id = static_cast<t_itemid>(num(0));
+			r.fica[id] = std::max<int32>(0, static_cast<int32>(num(1)));
+		}
+		Sql_FreeResult(mmysql_handle);
+	}
+	return receitas[account_id] = r;
+}
+
+std::string receita_json(map_session_data* sd, const Receita& r) {
+	std::string f, a;
+	for (const auto& [id, n] : r.fica)
+		f += (f.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + "]";
+	for (const auto& [id, n] : autostore_pisos(sd))
+		a += (a.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n) + "]";
+	return "ok|{\"m\":" + std::to_string(r.modos) + ",\"o\":" + std::to_string(r.opcoes) + ",\"f\":[" + f + "],\"a\":[" + a + "]}";
+}
+
+/// Quanto fica de cada item: o "Fica na mochila" e, com a opção, o Repor do Auto Store (o maior dos dois).
+std::map<t_itemid, int32> keep_of(map_session_data* sd, const Receita& r) {
+	std::map<t_itemid, int32> out(r.fica.begin(), r.fica.end());
+	if (r.opcoes & OPC_REPOR)
+		for (const auto& [id, n] : autostore_pisos(sd)) {
+			auto [hit, fresh] = out.try_emplace(static_cast<t_itemid>(id), n);
+			if (!fresh)
+				hit->second = std::max(hit->second, n);
+		}
+	return out;
+}
+
+/// A mochila que pode ir para a Kafra (slot -> item); o que não pode vai em `no` (favorito, vinculado, não armazenável).
+std::map<int32, item> bag_of(map_session_data* sd, std::vector<Fica>* no) {
+	std::map<int32, item> bag;
+	for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+		const item& it = sd->inventory.u.items_inventory[i];
+		if (it.nameid == 0 || it.equip || it.equipSwitch)
+			continue;  // vestido: nem é da mochila
+		if (lote_pode_guardar(sd, i))
+			bag[i] = it;
+		else if (no)
+			no->push_back({ i, it, FICA_NAO_PODE });
+	}
+	return bag;
+}
+
+std::string guardar_json(map_session_data* sd, Plano plan, const std::vector<Fica>& stay, const Depositos& stores, const Receita& r) {
+	last_token = last_token % 60000 + 1;
+	std::string rows, left, pg;
+	for (size_t i = 0; i < plan.rows.size(); ++i) {
+		const PlanoLinha& l = plan.rows[i];
+		rows += (rows.empty() ? "[" : ",[") + std::to_string(i) + "," + std::to_string(l.it.nameid) + "," + std::to_string(l.it.amount) + ","
+			+ std::to_string(static_cast<int32>(l.it.refine)) + "," + std::to_string(l.idx + 2) + "," + std::to_string(l.dst) + ","
+			+ std::to_string(l.por) + "," + std::to_string(l.faixa) + "," + std::to_string(static_cast<int32>(receita_aba(l.it.nameid))) + "]";
+	}
+	for (const Fica& f : stay)
+		left += (left.empty() ? "[" : ",[") + std::to_string(f.idx + 2) + "," + std::to_string(f.it.nameid) + "," + std::to_string(f.it.amount) + ","
+			+ std::to_string(f.motivo) + "," + std::to_string(static_cast<int32>(receita_aba(f.it.nameid))) + "]";
+	for (const auto& [page, st] : stores)
+		pg += (pg.empty() ? "[" : ",[") + std::to_string(page) + ",\"" + to_hex(storage_getName(static_cast<uint8>(page - 1))) + "\","
+			+ std::to_string(st->amount) + "," + std::to_string(std::min<int32>(st->max_amount, MAX_STORAGE)) + "]";
+	const std::string out = "ok|{\"t\":" + std::to_string(last_token) + ",\"m\":" + std::to_string(r.modos) + ",\"r\":[" + rows + "],\"f\":["
+		+ left + "],\"p\":[" + pg + "]}";
+	plans[sd->status.char_id] = { last_token, std::move(plan) };
+	return out;
+}
+
+/// Monta o plano do Guardar com as páginas em mãos.
+Plano guardar_plano(map_session_data* sd, const Casas& casas, const Depositos& stores, const Receita& r, std::vector<Fica>& stay) {
+	const std::map<int32, item> bag = bag_of(sd, &stay);
+	return plano_guardar(casas, stores, bag, r, keep_of(sd, r), stay);
+}
+
+// ---- #1030: Auto Store pela receita
+struct AutoEstado {
+	t_tick last = 0;
+	uint64 nada = 0;  // a mochila da última vez que não havia o que guardar
+};
+std::unordered_map<uint32, AutoEstado> auto_estado;  // personagem
+constexpr int32 AUTO_INTERVALO = 30000;
+
+/// O que a parte Automática levaria, só pela mochila (sem ler os depósitos): 0 = nada.
+uint64 auto_assinatura(map_session_data* sd, const Casas& casas, const Receita& r) {
+	const std::map<t_itemid, int32> keep = keep_of(sd, r);
+	std::map<t_itemid, int32> total;
+	for (const auto& [idx, it] : bag_of(sd, nullptr)) {
+		const e_modo m = r.modo(receita_aba(it.nameid));
+		if (m == MODO_NUNCA || (m == MODO_REVISAR && !casas.pins.count(it.nameid)))
+			continue;
+		total[it.nameid] += it.amount;
+	}
+	uint64 h = 0;
+	for (const auto& [id, n] : total) {
+		auto k = keep.find(id);
+		const int32 sobra = n - (k == keep.end() ? 0 : k->second);
+		if (sobra > 0)
+			h = h * 1000003ULL + static_cast<uint64>(id) * 65599ULL + static_cast<uint64>(sobra) + 1;
+	}
+	return h;
+}
+
 }  // namespace
 
 e_casa casa_categoria(t_itemid nameid) {
@@ -582,6 +733,119 @@ Plano plano_organizar(const Casas& c, const Depositos& stores, const std::vector
 	return out;
 }
 
+e_aba receita_aba(t_itemid nameid) {
+	const item_data* d = itemdb_search(nameid);
+	switch (d->type) {
+		case IT_CARD: return ABA_CARTA;
+		case IT_ARMOR:
+		case IT_WEAPON:
+		case IT_SHADOWGEAR: return (d->equip & EQP_COSTUME) ? ABA_VISUAL : ABA_EQUIP;
+		case IT_HEALING:
+		case IT_USABLE:
+		case IT_DELAYCONSUME:
+		case IT_CASH:
+		case IT_AMMO: return ABA_CONSUMIVEL;
+		default: return ABA_OUTROS;
+	}
+}
+
+Plano plano_guardar(const Casas& c, const Depositos& stores, const std::map<int32, item>& bag, const Receita& r,
+	const std::map<t_itemid, int32>& keep, std::vector<Fica>& stay) {
+	Plano out;
+	Chooser pick(c, stores);
+	// quanto sai de cada item: o total menos o que fica; as primeiras pilhas vão, as últimas ficam
+	std::map<t_itemid, int32> left;
+	for (const auto& [idx, it] : bag)
+		left[it.nameid] += it.amount;
+	for (auto& [id, n] : left)
+		if (auto k = keep.find(id); k != keep.end())
+			n = std::max(0, n - k->second);
+	for (const auto& [idx, it] : bag) {
+		const e_modo modo = r.modo(receita_aba(it.nameid));
+		if (modo == MODO_NUNCA) {
+			stay.push_back({ idx, it, FICA_NUNCA });
+			continue;
+		}
+		int32& l = left[it.nameid];
+		const int32 move = std::min<int32>(l, it.amount);
+		if (move <= 0) {
+			stay.push_back({ idx, it, FICA_QTD });
+			continue;
+		}
+		Por why = POR_NADA;
+		std::vector<int32> homes = pick.homes(it, &why);
+		if (homes.empty()) {
+			homes = pick.having(it.nameid);
+			why = homes.empty() ? POR_NADA : POR_TEM;
+		}
+		if (homes.empty()) {
+			stay.push_back({ idx, it, FICA_SEM_CASA });
+			out.homeless++;
+			continue;
+		}
+		const int32 dst = pick.take(it, homes);
+		if (dst == 0) {
+			stay.push_back({ idx, it, FICA_CHEIA });
+			out.full++;
+			continue;
+		}
+		l -= move;
+		item part = it;
+		part.amount = static_cast<int16>(move);
+		if (move < it.amount) {
+			item rest = it;
+			rest.amount = static_cast<int16>(it.amount - move);
+			stay.push_back({ idx, rest, FICA_QTD });
+		}
+		// fixado ("Sempre guardar em") vai direto mesmo numa aba em Revisar
+		const int32 faixa = modo == MODO_AUTO || why == POR_FIXADO ? 0 : 1;
+		out.rows.push_back({ 0, dst, casa_categoria(it.nameid), idx, part, static_cast<int32>(why), faixa });
+	}
+	return out;
+}
+
+void casas_auto_receita(map_session_data* sd) {
+	if (sd == nullptr || !sd->state.active || !sd->vars_ok || lote_ocupado(sd->status.account_id) || lote_aberta(sd) >= 0)
+		return;  // com a Kafra aberta o jogador está mexendo nela: não guarda por cima
+	const uint32 aid = midgard::conta_de(*sd);
+	const Receita r = receita_de(aid);
+	if (!(r.opcoes & OPC_AUTO_STORE))
+		return;
+	AutoEstado& e = auto_estado[sd->status.char_id];
+	const t_tick now = gettick();
+	if (e.last && DIFF_TICK(now, e.last) < AUTO_INTERVALO)
+		return;
+	e.last = now;
+	Casas casas;
+	if (!load(aid, casas))
+		return;
+	const uint64 sig = auto_assinatura(sd, casas, r);
+	if (sig == 0 || sig == e.nada)
+		return;
+	const uint32 cid = sd->status.char_id;
+	lote_ler(sd, [=](map_session_data* who, const LotePaginas& page, const char* error) {
+		if (error)
+			return;
+		const Depositos stores = all_pages(page);
+		std::vector<Fica> stay;
+		const Plano plan = guardar_plano(who, casas, stores, r, stay);
+		std::vector<Lote> lots;
+		std::map<int32, size_t> at;
+		for (const PlanoLinha& l : plan.rows) {
+			if (l.faixa != 0)
+				continue;
+			auto [hit, fresh] = at.try_emplace(l.dst, lots.size());
+			if (fresh)
+				lots.push_back({ -1, l.dst - 1, false, {}, {} });
+			lots[hit->second].keys.push_back({ l.it, l.idx, -1 });
+		}
+		if (lots.empty() || lote_iniciar_auto(who, std::move(lots)) != nullptr)
+			auto_estado[cid].nada = sig;
+		else
+			auto_estado[cid].nada = 0;
+	});
+}
+
 Plano plano_juntar(const Casas& c, const Depositos& stores) {
 	Plano out;
 	Chooser pick(c, stores);
@@ -610,19 +874,25 @@ Plano plano_juntar(const Casas& c, const Depositos& stores) {
 	return out;
 }
 
-const char* casas_lotes(map_session_data* sd, int32 token, const std::set<int32>& skip, std::vector<Lote>& out) {
+const char* casas_lotes(map_session_data* sd, int32 token, const std::map<int32, int32>& edits, std::vector<Lote>& out) {
 	auto p = plans.find(sd->status.char_id);
 	if (p == plans.end() || p->second.token != token)
 		return "A prévia não vale mais; monte de novo.";
 	std::map<std::pair<int32, int32>, size_t> at;
 	const std::vector<PlanoLinha>& rows = p->second.plan.rows;
 	for (size_t i = 0; i < rows.size(); ++i) {
-		if (skip.count(static_cast<int32>(i)))
-			continue;
+		int32 dst = rows[i].dst;
+		if (auto e = edits.find(static_cast<int32>(i)); e != edits.end()) {
+			if (e->second == 0 || !valid_page(e->second))
+				continue;  // desmarcada (ou página que não existe: fica)
+			dst = e->second;  // outro depósito só desta vez (#1026)
+		}
 		const PlanoLinha& r = rows[i];
-		auto [hit, fresh] = at.try_emplace({ r.src, r.dst }, out.size());
+		if (dst == r.src)
+			continue;
+		auto [hit, fresh] = at.try_emplace({ r.src, dst }, out.size());
 		if (fresh)
-			out.push_back({ r.src - 1, r.dst - 1, false, {}, {} });
+			out.push_back({ r.src - 1, dst - 1, false, {}, {} });
 		out[hit->second].keys.push_back({ r.it, r.idx, -1 });
 	}
 	plans.erase(p);
@@ -724,6 +994,77 @@ int32 casas_ui(const int32 fd, map_session_data* sd, const char* message) {
 				for (const auto& [p, st] : stores)
 					from.push_back(p);
 			reply(who->fd, req, plano_json(who, plano_organizar(casas, stores, from, bag)));
+		});
+		if (why)
+			reply(fd, req, std::string("err|") + why);
+		return 0;
+	} else if (verb == "receita") {
+		uint32 modos = 0, opcoes = 0;
+		Receita& r = receita_de(midgard::conta_de(*sd));
+		if (in >> modos >> opcoes) {
+			modos &= (1u << (2 * ABA_MAX)) - 1;
+			for (int32 a = 0; a < ABA_MAX; ++a)
+				if (((modos >> (2 * a)) & 3u) == 3u)
+					modos &= ~(3u << (2 * a));  // valor inválido = Automático
+			opcoes &= OPC_REPOR | OPC_AO_ABRIR | OPC_AUTO_STORE;
+			if (!query("REPLACE INTO `kafra_receita` (`account_id`, `modos`, `opcoes`) VALUES (" + a + "," + std::to_string(modos) + ","
+					+ std::to_string(opcoes) + ")")) {
+				reply(fd, req, "err|Não consegui salvar a receita.");
+				return 0;
+			}
+			r.modos = modos;
+			r.opcoes = opcoes;
+			auto_estado.clear();
+		}
+		reply(fd, req, receita_json(sd, r));
+		return 0;
+	} else if (verb == "fica") {
+		std::string qtd, list, part;
+		in >> qtd >> list;
+		const bool del = qtd == "-";
+		const int32 n = del ? 0 : std::atoi(qtd.c_str());
+		std::vector<t_itemid> ids;
+		std::istringstream items(list);
+		while (std::getline(items, part, ','))
+			ids.push_back(static_cast<t_itemid>(std::strtoul(part.c_str(), nullptr, 10)));
+		Receita& r = receita_de(midgard::conta_de(*sd));
+		bool ok = !ids.empty() && (del || (!qtd.empty() && qtd.find_first_not_of("0123456789") == std::string::npos && n <= MAX_AMOUNT * 10))
+			&& (del || r.fica.size() + ids.size() <= MAX_PINS * 2);
+		for (const t_itemid id : ids)
+			ok = ok && item_db.exists(id);
+		if (!ok) {
+			reply(fd, req, "err|Item ou quantidade inválida.");
+			return 0;
+		}
+		std::string in_list, values;
+		for (const t_itemid id : ids) {
+			in_list += (in_list.empty() ? "" : ",") + std::to_string(id);
+			values += (values.empty() ? "(" : ",(") + a + "," + std::to_string(id) + "," + std::to_string(n) + ")";
+		}
+		if (!query(del ? "DELETE FROM `kafra_fica` WHERE `account_id` = " + a + " AND `nameid` IN (" + in_list + ")"
+				: "REPLACE INTO `kafra_fica` (`account_id`, `nameid`, `qtd`) VALUES " + values)) {
+			reply(fd, req, "err|Não consegui salvar.");
+			return 0;
+		}
+		for (const t_itemid id : ids)
+			if (del)
+				r.fica.erase(id);
+			else
+				r.fica[id] = n;
+		auto_estado.clear();
+		reply(fd, req, receita_json(sd, r));
+		return 0;
+	} else if (verb == "guardar") {
+		const Receita r = receita_de(midgard::conta_de(*sd));
+		const char* why = lote_ler(sd, [=](map_session_data* who, const LotePaginas& page, const char* error) {
+			if (error) {
+				reply(who->fd, req, std::string("err|") + error);
+				return;
+			}
+			const Depositos stores = all_pages(page);
+			std::vector<Fica> stay;
+			Plano plan = guardar_plano(who, casas, stores, r, stay);
+			reply(who->fd, req, guardar_json(who, std::move(plan), stay, stores, r));
 		});
 		if (why)
 			reply(fd, req, std::string("err|") + why);

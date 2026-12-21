@@ -488,6 +488,7 @@ export function installPages(Component) {
 		render();
 		setTitle();
 		globalThis.__kafraLote?.pageChanged?.();  // #241: as marcas são da página
+		globalThis.__kafraOrganizar?.itensMudaram?.('page');  // #1026: "Este depósito" é a página aberta
 		pageChanged = true;  // a venda da Kafra relista quando a contagem da página chegar
 		globalThis.__inventarioPlus?.syncControls?.('st');
 	}
@@ -709,7 +710,7 @@ export function installPages(Component) {
 		}
 	}
 
-	Component.stOnAppend = function stOnAppend() { render(); setTitle(); };
+	Component.stOnAppend = function stOnAppend() { render(); setTitle(); globalThis.__kafraOrganizar?.kafraAberta?.(); };   // #1029
 	Component.stOnRemove = function stOnRemove() {
 		trace('remove');
 		closeMenus(); editing = 0;

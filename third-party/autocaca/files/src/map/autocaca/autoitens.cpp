@@ -15,6 +15,7 @@
 #include "autoitens.hpp"
 
 #include "../inventario/lote.hpp"  // #240
+#include "../inventario/casas.hpp"  // #1030: Auto Store pela receita do Organizar
 
 #include <algorithm>
 #include <cctype>
@@ -988,6 +989,8 @@ bool autostore_run(map_session_data* sd, int32& stored, int32& restocked, const 
 	const int32 wait = continue_job(sd, tasks, stored, restocked);
 	if (wait)
 		g_jobs[sd->status.account_id] = { std::move(tasks), wait, gettick(), 0, 0 };
+	else
+		inventario::casas_auto_receita(sd);  // #1030: depois das regras; a opcao fica na Receita do Organizar
 	g_mod = MOD;
 	return true;
 }
@@ -1205,6 +1208,19 @@ int32 autostore_atcommand(const int32 fd, map_session_data* sd, const char* mess
 	}
 	g_mod = MOD;
 	return 0;
+}
+
+std::vector<std::pair<int32, int32>> autostore_pisos(map_session_data* sd) {
+	std::vector<std::pair<int32, int32>> out;
+	if (sd == nullptr)
+		return out;
+	const char* prev = g_mod;
+	g_mod = MOD_STORE;
+	for (const StoreRule& r : store_rules(sd))
+		if (r.on)
+			out.push_back({ r.id, r.mode == 1 ? r.trig : r.mode == 2 ? std::max(r.keep, r.rmin) : r.keep });
+	g_mod = prev;
+	return out;
 }
 
 bool autoitens_has_rule(map_session_data* sd, uint32 nameid) {

@@ -13,10 +13,14 @@
  *     { label: 'Selado', checked: true, action: ... },   // marca ✓ à esquerda
  *     { label: 'Refino +N', detail: 'Refine Level +7:', note: '3.964 itens', action }, // 2ª linha apagada e texto à direita
  *   ], { wide: true });                                  // wide: menu largo (até 480 px), para entradas com `detail`
+ *   PopupMenu.open(x, y, listaLonga, { search: true, max: 420 }); // campo de busca no topo e no máximo 420 px de altura (#1028)
+ *   { label: 'Red Potion', item: itemOuId, action }     // ícone do item à esquerda e o tooltip de item ao lado do menu
  *   PopupMenu.close(); PopupMenu.isOpen();
  * Sem import: `globalThis.__popupMenu.open(...)`.
  *
  * Entradas falsy/null são ignoradas (dá para montar a lista com `cond && {...}`).
+ * Menu mais alto que a tela rola (nunca passa da tela). `search: true` põe um campo que filtra as opções pelo texto
+ * (Enter escolhe a primeira que sobrou); `max` limita a altura em px. Use para listas longas (itens, páginas, mapas).
  * Fica num host próprio no <body> (fixed, acima de tudo, como o ItemTooltip),
  * engole os eventos de mouse (o jogo não anda ao clicar no menu) e fecha com
  * clique fora, Esc, roda do mouse ou perda de foco.
@@ -49,6 +53,15 @@ const CSS = `
 .cm .mi.off { opacity: .4; background: none; color: var(--ui-tx); }
 .cm hr { border: none; border-top: 1px solid var(--ui-line); margin: 3px 0; }
 .cm.wide { min-width: 320px; max-width: 480px; }
+.cm { max-height: calc(100vh - 8px); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.cm .sr { position: sticky; top: -3px; z-index: 1; margin: -3px -3px 3px; padding: 5px; background: var(--ui-panel); border-bottom: 1px solid var(--ui-line); }
+.cm .sr input { width: 100%; box-sizing: border-box; height: 24px; padding: 0 8px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-field, var(--ui-bg)); color: var(--ui-tx); font: inherit; outline: none; user-select: text; }
+.cm .sr input:focus { border-color: var(--ui-ac); }
+.cm .mi[hidden], .cm hr[hidden] { display: none; }
+.cm .none { padding: 6px 10px; color: var(--ui-tx-3); }
+.cm .mi.it { padding-top: 3px; padding-bottom: 3px; }
+.cm .mi .ic.ii { width: 24px; height: 24px; display: grid; place-items: center; }
+.cm .mi .ic.ii img { width: 24px; height: 24px; image-rendering: pixelated; }
 /* com o cursor do jogo ligado, nada aqui mostra o do Windows (mesma regra do Common.css de cada janela; o host tem shadow root próprio) */
 @container style(--ro-game-cursor: on) { * { cursor: none !important; } }
 .cm .mi .lb .dt { display: block; font: calc(var(--ui-fs) - 3px) var(--ui-mono, Consolas, monospace); color: var(--ui-tx-3); overflow: hidden; text-overflow: ellipsis; }
@@ -90,8 +103,9 @@ function el(tag, cls, text) {
 	return n;
 }
 
-function build(entries, level, wide) {
+function build(entries, level, wide, opts = {}) {
 	const box = el('div', 'cm' + (wide ? ' wide' : ''));
+	if (opts.max) box.style.maxHeight = `min(${opts.max}px, calc(100vh - 8px))`;
 	let lastSep = true;
 	for (const e of entries) {
 		if (!e) continue;
@@ -109,7 +123,19 @@ function build(entries, level, wide) {
 		}
 		const off = !!e.disabled || (!e.action && !e.submenu);
 		const mi = el('div', 'mi' + (off ? ' off' : '') + (e.danger ? ' danger' : ''));
-		mi.appendChild(el('span', 'ic', e.checked ? '✓' : (e.icon || '')));
+		if (e.item && !e.checked) {   // ícone do item + tooltip de item fora do menu (não cobre as opções)
+			mi.classList.add('it');
+			const ic = el('span', 'ic ii');
+			const img = globalThis.__itemSlot?.img?.(e.item);
+			if (img) ic.appendChild(img);
+			mi.appendChild(ic);
+			mi.addEventListener('mouseenter', () => {
+				const r = mi.getBoundingClientRect();
+				const m = box.getBoundingClientRect();   // ao lado do menu inteiro (largura 0: colado nele, sem pular uma largura)
+				globalThis.__itemTooltip?.show?.(e.item, r.right, r.top, { offsetY: 0, anchorRect: { left: m.left, right: m.right, top: m.top, bottom: m.bottom, width: 0, height: m.height } });
+			});
+			mi.addEventListener('mouseleave', () => globalThis.__itemTooltip?.hide?.());
+		} else mi.appendChild(el('span', 'ic', e.checked ? '✓' : (e.icon || '')));
 		const lb = el('span', 'lb', e.label);
 		if (e.detail) lb.appendChild(el('span', 'dt', e.detail));
 		mi.appendChild(lb);
@@ -140,12 +166,38 @@ function build(entries, level, wide) {
 		box.appendChild(mi);
 	}
 	if (box.lastChild?.tagName === 'HR') box.lastChild.remove();
+	if (opts.search) addSearch(box);
 	return box;
 }
 
+/** Campo que filtra as opções (só o 1º nível). O teclado não chega ao jogo; Enter escolhe a primeira opção visível. */
+function addSearch(box) {
+	const wrap = el('div', 'sr'), input = el('input'), none = el('div', 'none', 'Nada com esse nome.');
+	input.type = 'text';
+	input.placeholder = 'Buscar…';
+	wrap.appendChild(input);
+	const title = box.querySelector(':scope > .t');
+	box.insertBefore(wrap, title ? title.nextSibling : box.firstChild);
+	none.hidden = true;
+	box.appendChild(none);
+	const items = [...box.querySelectorAll(':scope > .mi')];
+	input.addEventListener('input', () => {
+		const q = input.value.trim().toLowerCase();
+		let shown = 0;
+		for (const mi of items) { const on = !q || mi.textContent.toLowerCase().includes(q); mi.hidden = !on; shown += on; }
+		box.querySelectorAll(':scope > hr').forEach(hr => { hr.hidden = !!q; });
+		none.hidden = shown > 0;
+	});
+	for (const t of ['keydown', 'keyup', 'keypress']) input.addEventListener(t, e => {
+		e.stopPropagation();
+		if (t === 'keydown' && e.key === 'Enter') items.find(mi => !mi.hidden && !mi.classList.contains('off'))?.click();
+	});
+	box.__search = input;
+}
+
 /** Abre o nível `level` em (x, y); `flipX` é o x para abrir à esquerda se não couber. */
-function show(entries, x, y, level, flipX, wide) {
-	const box = build(entries, level, wide);
+function show(entries, x, y, level, flipX, wide, opts = {}) {
+	const box = build(entries, level, wide, opts);
 	shadow.appendChild(box);
 	// o cursor do jogo vira a mão nas opções (cursor: pointer da CSS), como nos botões das janelas
 	try { setupShadowCursorEvents({ _container: box }); } catch (_e) { /* sem o MouseMode: fica a seta */ }
@@ -157,6 +209,7 @@ function show(entries, x, y, level, flipX, wide) {
 	if (top + h > H - 4) top = H - h - 4;
 	box.style.left = Math.max(4, left) + 'px';
 	box.style.top = Math.max(4, top) + 'px';
+	box.__search?.focus({ preventScroll: true });
 }
 
 function closeFrom(level) {
@@ -185,7 +238,7 @@ export function open(x, y, entries, options = {}) {
 	const list = (entries || []).filter(Boolean);
 	if (!list.some(e => e !== '-' && e.title === undefined)) return false;
 	ensureHost();
-	show(list, x, y, 0, undefined, !!options.wide);
+	show(list, x, y, 0, undefined, !!options.wide, { search: !!options.search, max: options.max || 0 });
 	onCloseCb = options.onClose || null;
 	globalThis.__itemTooltip?.hide?.();
 	window.addEventListener('mousedown', outside, true);
@@ -199,6 +252,7 @@ export function open(x, y, entries, options = {}) {
 export function close() {
 	if (!stack.length) return;
 	closeFrom(0);
+	globalThis.__itemTooltip?.hide?.();
 	window.removeEventListener('mousedown', outside, true);
 	window.removeEventListener('contextmenu', outside, true);
 	window.removeEventListener('keydown', onKey, true);

@@ -6,8 +6,13 @@
 //   {índice, qtd} {id & 0xFFFF, id >> 16}     um par por item; índice do cliente (mochila + 2, Kafra + 1)
 // O socket do cliente derruba pacote acima de 2 KB: a janela divide a lista em vários pacotes.
 //   {0xFFFE, 8 | último} {plano, 0} {linha recusada, 0}...   executa a prévia do Organizar (casas.cpp)
+//        {linha, página} no lugar de {linha, 0}: essa linha vai para outra página só desta vez (#1026)
 // Resposta: @@event kafralote ok|{"n","q","fora","cheio","recusado","de","para","undo","volta","lotes","parou"} ou err|<texto>; antes dela,
 // vagas|<página>:<ocupadas>,... dos depósitos tocados.
+//
+// Com a Kafra fechada (#1025): a prévia (lote_ler), o lote da prévia (FLAG_PLAN), o desfazer e o Auto Store pela receita
+// (#1030) valem em qualquer lugar, como o Auto Store e o "tirar" do Mercado. O lote "solto" (índices da tela) continua
+// pedindo a Kafra aberta.
 //
 // O rAthena só tem UMA página extra em memória (sd->premiumStorage). Se a origem ou o destino não é o
 // depósito principal nem essa página, o lote pede a página ao char-server e a guarda num buffer próprio.
@@ -25,6 +30,7 @@
 #include <unordered_map>
 
 #include <common/showmsg.hpp>
+#include <common/strlib.hpp>
 #include <common/timer.hpp>
 #include "../autocaca/autoitens.hpp"
 #include "../chrif.hpp"
@@ -36,6 +42,7 @@
 #include "../packets.hpp"
 #include "../pc.hpp"
 #include "../storage.hpp"
+#include "../midgard/grupo.hpp"  // #1025: Kafra da conta principal
 
 namespace inventario {
 namespace {
@@ -60,6 +67,8 @@ struct Job {
 	bool undo = false;
 	bool multi = false;       // vários lotes: a página aberta é reenviada só no fim
 	bool sem_tela = false;    // pedido de outra janela (Mercado, #751): vale com a Kafra fechada
+	bool livre = false;       // prévia, Guardar e desfazer (#1025): vale com a Kafra fechada e entra no Desfazer
+	bool auto_store = false;  // Auto Store pela receita (#1030): sem Desfazer; o aviso vai no chat, não na janela
 	LoteResultado cur, total;
 	std::vector<Lote> done;   // já feitos, prontos para o desfazer
 };
@@ -71,7 +80,7 @@ struct Draft {
 std::unordered_map<uint32, Job> jobs;      // conta -> lote em andamento
 std::unordered_map<uint32, Draft> drafts;  // personagem -> lote chegando em vários pacotes
 std::unordered_map<uint32, std::vector<Lote>> undos;  // personagem -> como voltar o último pedido
-std::unordered_map<uint32, std::set<int32>> refused;  // personagem -> linhas da prévia que ele desmarcou
+std::unordered_map<uint32, std::map<int32, int32>> refused;  // personagem -> linha da prévia -> 0 (desmarcou) ou outra página (#1026)
 std::set<std::pair<uint32, int32>> late;   // páginas pedidas que estouraram o tempo: não podem abrir a janela
 
 void answer(map_session_data* sd, const std::string& text) {
@@ -278,6 +287,8 @@ void fail(map_session_data* sd, uint32 aid, const char* text) {
 		return;
 	if (j.reader)
 		j.reader(sd, nullptr, text);
+	else if (j.auto_store)  // #1030: ninguém esperando; tenta no próximo ciclo
+		ShowInfo("kafralote: AID %d: Auto Store pela receita: %s\n", sd->status.account_id, text);
 	else
 		answer(sd, std::string("err|") + text);
 }
@@ -287,12 +298,13 @@ void finish(map_session_data* sd, uint32 aid, bool stopped) {
 	Job j = std::move(jobs[aid]);
 	jobs.erase(aid);
 	const bool moved = !j.done.empty();
-	if (j.multi && moved && open_sid(sd) == j.screen)
+	if (j.multi && moved && j.screen != NONE && open_sid(sd) == j.screen)
 		resend(sd, *screen_storage(sd, j));
 	// #759: o "tirar" do Mercado (sem_tela) não entra no Desfazer da Kafra: o item vai ser anunciado, e o
 	// desfazer que o jogador já tinha continua valendo
-	const bool can_undo = moved && !j.sem_tela ? !j.undo : undos.count(sd->status.char_id) > 0;
-	if (moved && !j.sem_tela) {
+	const bool keeps_undo = j.sem_tela || j.auto_store;
+	const bool can_undo = moved && !keeps_undo ? !j.undo : undos.count(sd->status.char_id) > 0;
+	if (moved && !keeps_undo) {
 		if (j.undo)
 			undos.erase(sd->status.char_id);
 		else {
@@ -311,6 +323,14 @@ void finish(map_session_data* sd, uint32 aid, bool stopped) {
 		answer(sd, used);
 	const LoteResultado& r = j.total;
 	const Lote& l = j.lots.front();
+	if (j.auto_store) {  // #1030: só avisa se guardou; o resultado não é de nenhuma janela
+		if (r.items > 0 && sd->fd) {
+			char msg[CHAT_SIZE_MAX];
+			safesnprintf(msg, sizeof(msg), "Auto Store: guardou %d %s pela receita do Organizar.", r.items, r.items == 1 ? "item" : "itens");
+			clif_displaymessage(sd->fd, msg);
+		}
+		return;
+	}
 	answer(sd, "ok|{\"n\":" + std::to_string(r.items) + ",\"q\":" + std::to_string(r.units)
 		+ ",\"fora\":" + std::to_string(r.absent) + ",\"cheio\":" + std::to_string(r.full) + ",\"recusado\":" + std::to_string(r.refused)
 		+ ",\"de\":" + std::to_string(l.src + 1) + ",\"para\":" + std::to_string(l.dst + 1)
@@ -423,8 +443,10 @@ const char* start(map_session_data* sd, Job j) {
 		return "Ainda estou movendo o lote anterior.";
 	j.char_id = sd->status.char_id;
 	j.screen = open_sid(sd);
-	if (j.screen == NONE && !j.sem_tela)
+	if (j.screen == NONE && !j.sem_tela && !j.livre && !j.auto_store)
 		return "Abra a Kafra antes.";
+	if (j.screen == NONE && !midgard::grupo_kafra_livre(*sd))  // #796: a Kafra da conta é de quem tem a conexão
+		return "A Kafra está com o personagem que você controla.";
 	if (const char* why = busy(sd))
 		return why;
 	std::set<int32> need(j.need.begin(), j.need.end());
@@ -525,11 +547,11 @@ bool lote_pacote(map_session_data* sd, int32 n, const PACKET_CZ_PC_SELL_ITEMLIST
 	const int32 flags = list[0].amount;
 	const uint32 cid = sd->status.char_id;
 	if (flags & FLAG_PLAN) {
-		std::set<int32>& no = refused[cid];
+		std::map<int32, int32>& no = refused[cid];
 		for (int32 i = 2; i < n; ++i)
-			no.insert(list[i].index);
+			no[list[i].index] = list[i].amount;
 		if (flags & FLAG_LAST) {
-			const std::set<int32> skip = std::move(no);
+			const std::map<int32, int32> skip = std::move(no);
 			refused.erase(cid);
 			std::vector<Lote> lots;
 			if (const char* why = casas_lotes(sd, list[1].index, skip, lots))
@@ -548,6 +570,7 @@ bool lote_pacote(map_session_data* sd, int32 n, const PACKET_CZ_PC_SELL_ITEMLIST
 		}
 		Job j;
 		j.undo = true;
+		j.livre = true;  // #1025: desfaz com a Kafra fechada
 		j.lots = u->second;
 		start_or_tell(sd, std::move(j));
 		return true;
@@ -627,8 +650,18 @@ void lote_iniciar(map_session_data* sd, std::vector<Lote> lots) {
 	if (lots.empty())
 		return answer(sd, "err|Nada para mover.");
 	Job j;
+	j.livre = true;  // #1025: a prévia vale com a Kafra fechada
 	j.lots = std::move(lots);
 	start_or_tell(sd, std::move(j));
+}
+
+const char* lote_iniciar_auto(map_session_data* sd, std::vector<Lote> lots) {
+	if (lots.empty())
+		return "Nada para mover.";
+	Job j;
+	j.auto_store = true;
+	j.lots = std::move(lots);
+	return start(sd, std::move(j));
 }
 
 const char* lote_tirar(map_session_data* sd, int32 sid, const item& key, int32 amount) {
@@ -646,6 +679,7 @@ const char* lote_tirar(map_session_data* sd, int32 sid, const item& key, int32 a
 
 const char* lote_ler(map_session_data* sd, LoteLeitor reader) {
 	Job j;
+	j.livre = true;  // #1025
 	j.reader = std::move(reader);
 	j.need.push_back(0);
 	for (int32 sid = 1; sid <= UINT8_MAX; ++sid)

@@ -301,28 +301,34 @@ async function undo(c) {
 	for (const x of Object.values(ctxs)) paint(x);
 }
 
-/** Pedido sem janela própria (Organizar): devolve o resumo, que também vai para o chat. */
-async function plain(total, send) {
-	const st = kafra();
-	if (!st) throw Error('Abra a Kafra antes.');
-	if (waiting || st.stBusy?.()) throw Error('A Kafra ainda está movendo itens; espere terminar.');
+/** Pedido sem janela própria (Organizar): devolve o resumo, que também vai para o chat. Vale com a Kafra fechada (#1025). */
+async function plain(total, send, names = null) {
+	const st = UIManager.getComponent('Storage');
+	if (waiting || (st?.__active && st.stBusy?.())) throw Error('A Kafra ainda está movendo itens; espere terminar.');
 	const done = reply(null, total);
 	await send();
 	const r = await done;
 	canUndo = !!r.undo;
-	const text = summary(r, r.para ? pageName(st, r.para) : 'Mochila');
+	const name = id => names?.(id) || (st ? pageName(st, id) : `Storage ${id}`);
+	const text = summary(r, r.para ? name(r.para) : 'Mochila');
 	say(`Kafra: ${text}`, !r.n);
 	for (const x of Object.values(ctxs)) paint(x);
+	lastResult = r;
 	return text;
 }
-const undoLast = () => plain(5000, () => sendRows([[MARK, LAST | UNDO], [0, 0]]));
-/** Executa a prévia do Organizar (#246); `off` = linhas desmarcadas. */
-const runPlan = (token, off, total) => plain(total, async () => {
-	for (let at = 0; !at || at < off.length; at += CHUNK) {
+let lastResult = null;
+const undoLast = names => plain(5000, () => sendRows([[MARK, LAST | UNDO], [0, 0]]), names);
+/**
+ * Executa a prévia do Organizar (#246); `off` = linhas desmarcadas; `alt` = [[linha, página], ...] que vão para outro
+ * depósito só desta vez (#1026). `names(página)` = nome do depósito para o resumo (com a Kafra fechada).
+ */
+const runPlan = (token, off, total, alt = [], names = null) => plain(total, async () => {
+	const rows = [...off.map(seq => [seq, 0]), ...alt.map(([seq, page]) => [seq, page])];
+	for (let at = 0; !at || at < rows.length; at += CHUNK) {
 		if (at) await sleep(60);
-		sendRows([[MARK, PLAN | (at + CHUNK >= off.length ? LAST : 0)], [token, 0], ...off.slice(at, at + CHUNK).map(seq => [seq, 0])]);
+		sendRows([[MARK, PLAN | (at + CHUNK >= rows.length ? LAST : 0)], [token, 0], ...rows.slice(at, at + CHUNK)]);
 	}
-});
+}, names);
 
 /** ExtensionBridge: `@@event kafralote ok|{...}` ou `err|...`. */
 function serverEvent(text) {
@@ -432,6 +438,7 @@ function closed() {
 	if (ctxs.inv) sync(ctxs.inv);
 }
 
-const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, undoLast, ouvir, canUndo: () => canUndo && !waiting };
+const KafraLote = { attach, drop, pageChanged, closed, sync: syncAll, serverEvent, runPlan, undoLast, ouvir, canUndo: () => canUndo && !waiting,
+	busy: () => !!waiting, last: () => lastResult };
 globalThis.__kafraLote = KafraLote;
 export default KafraLote;

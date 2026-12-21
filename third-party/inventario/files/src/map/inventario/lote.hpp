@@ -46,8 +46,10 @@ struct Lote {
 	std::vector<LotePedido> picks;  // por slot (a janela acabou de mostrar)
 	std::vector<LoteMovido> keys;   // ou pela identidade do item (amount = quanto; from = slot provável)
 };
-/// Move vários lotes em sequência; a resposta vai em @@event kafralote e o desfazer devolve todos.
+/// Move vários lotes em sequência; a resposta vai em @@event kafralote e o desfazer devolve todos. Vale com a Kafra fechada (#1025).
 void lote_iniciar(map_session_data* sd, std::vector<Lote> lots);
+/// Auto Store pela receita (#1030): como lote_iniciar, sem mexer no Desfazer e com o aviso no chat. nullptr = começou.
+const char* lote_iniciar_auto(map_session_data* sd, std::vector<Lote> lots);
 /// Carrega todos os depósitos (sem abrir janela) e entrega: page(sid) = o depósito; ou error != nullptr.
 using LotePaginas = std::function<s_storage*(int32 sid)>;
 using LoteLeitor = std::function<void(map_session_data* sd, const LotePaginas& page, const char* error)>;

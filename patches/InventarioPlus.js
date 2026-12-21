@@ -14,9 +14,9 @@
  *         vira seções com cabeçalho (clique recolhe). Por classe: "Todas as classes",
  *         depois a família do personagem, depois as outras; item de várias famílias
  *         fica na 1ª permitida e ganha o selo "+N".
- *  - #174 "Guardar repetidos": com a Kafra aberta, guarda os itens da aba/busca atuais
- *         da Mochila que já existem em alguma página (índice do StoragePages), na página
- *         com mais unidades. Sem favoritos, travados, lixo e vestidos. 2º clique confirma.
+ *  - #1027 "Guardar" (no lugar do "Guardar repetidos", #174, e do "Guardar nas casas", #246): guarda a parte
+ *         Automática da receita do Organizar num lote só, com a Kafra fechada e Desfazer no aviso; ▾ = ver antes,
+ *         só esta aba, revisar, receita (KafraOrganizar.guardarAgora / mochilaMenu).
  *  - #37  Painel "Organizar" preso à esquerda da Mochila (botão ▦ no título; aberto/fechado
  *         salvo). Grade de colunas×linhas configurável (⚙). Arrastar da Mochila põe uma
  *         REFERÊNCIA na célula (o item continua no grid); arrastar dentro do painel
@@ -75,6 +75,11 @@ const STYLE = `
 :is(#InventoryV3, #Storage) .ip-gear, :is(#InventoryV3, #Storage) .ip-btn { height: 22px; padding: 0 6px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); color: var(--ui-ac); font: calc(var(--ui-fs) - 2px) var(--ui-font); cursor: pointer; }
 :is(#InventoryV3, #Storage) .ip-gear:hover, :is(#InventoryV3, #Storage) .ip-btn:hover { background: var(--ui-bg); }
 :is(#InventoryV3, #Storage) .ip-btn.confirm { background: var(--ui-ac-soft); border-color: var(--ui-ac-line); color: var(--ui-zeny); font-weight: bold; }
+#InventoryV3 .ip-guardar { display: inline-flex; flex: none; }
+#InventoryV3 .ip-guardar .ip-btn { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); font-weight: bold; }
+#InventoryV3 .ip-guardar .ip-btn:hover { background: var(--ui-ac); filter: var(--ui-hov-f); }
+#InventoryV3 .ip-guardar .ip-go { border-radius: 5px 0 0 5px; padding: 0 10px; }
+#InventoryV3 .ip-guardar .ip-more { border-radius: 0 5px 5px 0; border-left-color: var(--ui-on-ac); width: 20px; padding: 0; }
 :is(#InventoryV3, #Storage) .ip-bands-row { display: flex; gap: 6px; margin-top: 6px; }
 :is(#InventoryV3, #Storage) .ip-bands-row button { height: 22px; border: 1px solid var(--ui-line-2); border-radius: 5px; background: var(--ui-panel); cursor: pointer; }
 #InventoryV3 .ip-area { display: none; position: absolute; top: 0; right: calc(100% + 6px); padding: 0 6px 6px; background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: 10px; box-shadow: 0 10px 36px rgba(0, 0, 0, .35); color: var(--ui-tx); font: calc(var(--ui-fs) - 2px) var(--ui-font); }
@@ -113,91 +118,6 @@ function style(root) {
 	root.append(node);
 }
 
-// ---------------------------------------------------------------------------
-// #174 Guardar repetidos
-// ---------------------------------------------------------------------------
-const storage = () => UIManager.getComponent('Storage');
-let armed = 0, plan = null;
-
-function buildPlan() {
-	const st = storage();
-	if (!st?.__active || typeof st.stIndex !== 'function') return { error: 'Abra a Kafra para guardar os repetidos.' };
-	const idx = st.stIndex();
-	const pages = st.stPages?.()?.list?.map(p => p.id) || [];
-	const cur = st.stCurrentPage?.() || 1;
-	const missing = pages.filter(id => !idx[id]);
-	const best = new Map();   // ITID -> página
-	const pick = itid => {
-		if (best.has(itid)) return best.get(itid);
-		let page = 0, most = 0;
-		for (const id of pages) {
-			const n = idx[id]?.items?.[itid] || 0;
-			if (n > most || (n === most && n > 0 && id === cur)) { most = n; page = id; }
-		}
-		best.set(itid, page);
-		return page;
-	};
-	const marks = globalThis.__itemMarks;
-	const inv = comps.inv;
-	const byPage = new Map();
-	for (const item of Inventory.list || []) {
-		if (!item || item.WearState || item.PlaceETCTab) continue;
-		if (marks?.get?.(item)) continue;              // travado ou lixo
-		if (inv?.ipVisible && !inv.ipVisible(item)) continue;  // aba, busca e filtro de uso atuais
-		const page = pick(item.ITID);
-		if (!page) continue;
-		if (!byPage.has(page)) byPage.set(page, []);
-		byPage.get(page).push(item);
-	}
-	const total = [...byPage.values()].reduce((n, l) => n + l.length, 0);
-	return { st, cur, byPage, total, missing };
-}
-
-async function runPlan(p) {
-	const { st, cur, byPage } = p;
-	let done = 0, failed = 0;
-	const order = [...byPage.keys()].sort((a, b) => (a === cur ? -1 : b === cur ? 1 : 0));
-	// uma entrada na fila por página: abre a página uma vez e guarda tudo em sequência
-	for (const page of order) {
-		await st.stEnqueue(async () => {
-			for (const item of byPage.get(page)) {
-				try { await st.stStoreToPage(item, page, item.count || 1, false); done++; }
-				catch (e) { failed++; say(`Guardar repetidos: ${e.message}`, true); }
-			}
-		});
-	}
-	await st.stEnqueue(() => st.stOpenPage(cur));
-	say(`Guardar repetidos: ${done} ${done === 1 ? 'item guardado' : 'itens guardados'}${failed ? `, ${failed} com falha` : ''}.`, !!failed);
-}
-
-function quickStore(btn) {
-	if (armed && plan) {
-		clearTimeout(armed); armed = 0;
-		btn.classList.remove('confirm'); btn.textContent = 'Guardar repetidos';
-		const p = plan; plan = null;
-		runPlan(p);
-		return;
-	}
-	const p = buildPlan();
-	if (p.error) { say(p.error, true); return; }
-	if (p.st.stBusy?.()) { say('A Kafra ainda está movendo itens; espere terminar.', true); return; }
-	if (!p.total) {
-		say(`Nada nesta aba da mochila que já exista na Kafra${p.missing.length ? ` (sem índice: ${p.missing.map(id => p.st.stPageName(id)).join(', ')} — use "Índice" na Kafra)` : ''}.`, false, 'warn');
-		return;
-	}
-	plan = p;
-	const lines = [...p.byPage.entries()].map(([page, list]) => `${list.length} → ${p.st.stPageName(page)}`);
-	btn.classList.add('confirm');
-	btn.textContent = `Confirmar: ${p.total} ${p.total === 1 ? 'item' : 'itens'}`;
-	btn.title = lines.join('\n') + (p.missing.length ? `\nSem índice: ${p.missing.map(id => p.st.stPageName(id)).join(', ')}` : '');
-	say(`Guardar repetidos: ${lines.join(' · ')}. Clique de novo para confirmar.`, false, 'warn');
-	armed = setTimeout(() => {
-		armed = 0; plan = null;
-		btn.classList.remove('confirm'); btn.textContent = 'Guardar repetidos';
-		btn.title = QS_TITLE;
-	}, 5000);
-}
-const QS_TITLE = 'Com a Kafra aberta: guarda os itens desta aba que já existem em alguma página da Kafra (na página com mais unidades)';
 
 // ---------------------------------------------------------------------------
 // #37 Painel "Organizar"
@@ -410,7 +330,12 @@ function watchItems(component, w) {
 	for (const fn of ['addItem', 'removeItem', 'updateItem', 'setItems', 'stOnCount']) {
 		const orig = component[fn];
 		if (typeof orig !== 'function' || orig.__igWatched) continue;
-		component[fn] = function (...args) { const r = orig.apply(this, args); ItemGrid.itemsChanged(w); return r; };
+		component[fn] = function (...args) {
+			const r = orig.apply(this, args);
+			ItemGrid.itemsChanged(w);
+			globalThis.__kafraOrganizar?.itensMudaram?.(w);   // #1026: a prévia do Organizar acompanha a mochila e a Kafra
+			return r;
+		};
 		component[fn].__igWatched = true;
 	}
 }
@@ -436,6 +361,8 @@ function attachInventory(inventory) {
 	if (!root || root.querySelector('.ip-sell')) return;
 	style(root);
 	ItemGrid.style(root);   // CSS da grade padrão na raiz da janela (a barra ainda está fora da página)
+	const inv = root.querySelector('#InventoryV3');
+	if (inv) inv.dataset.uiToast = 'titulo';   // #1027: o aviso do Guardar vai na barra de título, não por cima dos itens
 	const title = root.querySelector('#InventoryV3 .titlebar .right');
 	if (title) {
 		const sell = el('button', 'ip-sell', 'z');
@@ -449,20 +376,20 @@ function attachInventory(inventory) {
 	const bar = root.querySelector('#InventoryV3 .inv-toolbar');
 	if (bar) {
 		ItemGrid.controls('inv', bar);
-		const qs = el('button', 'ip-btn ip-qs', 'Guardar repetidos');
-		qs.title = QS_TITLE;
-		qs.addEventListener('mousedown', e => e.stopPropagation());
-		qs.addEventListener('click', () => quickStore(qs));
-		bar.append(qs);
-		const store = el('button', 'ip-btn', 'Guardar nas casas');   // #246
-		store.type = 'button';
-		store.title = 'Com a Kafra aberta: manda cada item da mochila para o depósito onde ele mora (mostra a prévia antes)';
-		store.addEventListener('mousedown', e => e.stopPropagation());
-		store.addEventListener('click', () => {
-			if (!storage()?.__active) { say('Abra a Kafra para guardar os itens.', true); return; }
-			globalThis.__kafraOrganizar?.open({ scope: 'mochila' });
-		});
-		bar.append(store);
+		// #1027: um botão só, com a Kafra fechada; o texto não muda (o que vai aparece no aviso)
+		const split = el('span', 'ip-guardar');
+		const go = el('button', 'ip-btn ip-go', 'Guardar');
+		go.type = 'button';
+		go.title = 'Guarda agora a parte Automática da receita do Organizar (todas as abas), num lote só, sem abrir a Kafra. Depois: Desfazer no aviso.';
+		go.addEventListener('mousedown', e => e.stopPropagation());
+		go.addEventListener('click', () => globalThis.__kafraOrganizar?.guardarAgora?.({ host: inventory, inventory }));
+		const more = el('button', 'ip-btn ip-more', '▾');
+		more.type = 'button';
+		more.title = 'Ver antes, guardar só esta aba, revisar, configurar a receita';
+		more.addEventListener('mousedown', e => e.stopPropagation());
+		more.addEventListener('click', e => globalThis.__kafraOrganizar?.mochilaMenu?.(e, inventory));
+		split.append(go, more);
+		bar.append(split);
 		KafraLote.attach('inv', inventory);   // #241: marcar e mover em lote
 	}
 	// peso da aba no rodapé, à direita (pedido do usuário)
@@ -495,7 +422,7 @@ function attachStorage(st) {
 	const cell = root.querySelector('#Storage .item_num_display')?.closest('tr')?.lastElementChild;
 	if (count && cell) { cell.classList.add('ip-st-countcell'); cell.append(count); }
 	const reindex = el('button', 'sp-tbb ip-tb', 'Índice');
-	reindex.title = 'Visitar as páginas para atualizar o índice usado pelo "Guardar repetidos" da Mochila';
+	reindex.title = 'Visitar as páginas para atualizar o índice das páginas da Kafra';
 	reindex.addEventListener('mousedown', e => e.stopPropagation());
 	reindex.addEventListener('click', () => st.stReindex?.());
 	const sell = el('button', 'sp-tbb ip-tb ip-st-sell', 'Vender');
@@ -511,7 +438,7 @@ function attachStorage(st) {
 	KafraLote.attach('st', st);   // #241
 	const org = el('button', 'sp-tbb ip-tb', 'Organizar');   // #246
 	org.type = 'button';
-	org.title = 'Mandar cada item para o depósito onde ele mora, juntar repetidos';
+	org.title = 'Guardar pela receita, mandar cada item para o depósito onde ele mora, juntar repetidos';
 	org.addEventListener('mousedown', e => e.stopPropagation());
 	org.addEventListener('click', () => globalThis.__kafraOrganizar?.open());
 	reindex.before(org);
