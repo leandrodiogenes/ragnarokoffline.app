@@ -12,6 +12,7 @@
  * - Desenho próprio de chapéu e capa (#941): `EnviarSprite` (escolher, conferir, prévia, variar a cor); o rascunho guarda o desenho em
  *   `files.sprite` e o Salvar manda ao launcher e ao servidor (`sp=`), que dá o View (a partir de 9123).
  * - Onde cai (#942): `OndeCaiPane`, os drops de monstro ao vivo; o rascunho guarda as edições em `draft.dr`.
+ * - Ponte de rascunhos (#1084): `PonteRascunho` cria aqui o rascunho que outro programa mandou ao launcher; começa no primeiro mapa.
  * - Baixar pacote (.zip) do item (#932), clique direito em qualquer item (#933), atalho no HotkeyHub e cartão no Esc.
  * Instalado por scripts/mochila/editor_itens.py.
  */
@@ -36,6 +37,7 @@ import NovoItem from './NovoItem.js';
 import ItemEditLive from './ItemEditLive.js';
 import ItemImage from './ItemImage.js';
 import ItemPack from './ItemPack.js';
+import ItemUpload, { cardCanvas, groundAct, launcherUrl, whiteArt } from './ItemUpload.js';
 import EnviarSprite from './EnviarSprite.js';
 import DescModels from './DescModels.js';
 import BonusPane from './BonusPane.js';
@@ -44,6 +46,7 @@ import EfeitosPane from './EfeitosPane.js';
 import ComboPane from './ComboPane.js';
 import OndeCaiPane from './OndeCaiPane.js';
 import ConferirPane from './ConferirPane.js';
+import PonteRascunho from './PonteRascunho.js';
 import FxRecipes from './FxRecipes.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import SkillTreeView from 'DB/Skills/SkillTreeView.js';
@@ -56,8 +59,6 @@ import CodeArea from 'UI/Components/UiTheme/CodeArea.js';
 const prefs = Preferences.get('ItemEditorWindow', { w: 0, h: 0, left: 300, vcol: 330, tcol: 380, tab: 'visual', chip: 'all', tipTheme: 'game', view: 'cards', limit: 300, cat: '', sort: 'id', galLimit: 300, picCat: '' }, 1.0);
 const SIZE = { minW: 900, minH: 560, defW: 1180, defH: 720, minLeft: 220, minRight: 520 };
 const MAX_LIST = 300;
-const PORT = 3340;
-const launcherUrl = path => `http://${globalThis.location.hostname}:${PORT}/v1/itens/${path}`;
 
 // Cores da descrição nomeadas pelo uso (contadas na tradução; a contagem real é refeita no client a cada abertura)
 const COLORS = [
@@ -1169,57 +1170,13 @@ async function upload() {
 	const artCanvas = files.art || (await canvasOf(`${DB.INTERFACE_PATH}collection/${res}.bmp`, ItemImage.ART, false)) || whiteArt(iconCanvas);
 	if (!iconCanvas && !files.art) return res;   // só veio o sprite no chão e o item não tem ícone: fica como está
 	if (!iconCanvas) throw new Error('Este item não tem ícone: escolha um ícone antes de trocar só a arte.');
-	const act = files.ground?.act || await groundAct();
-	const arquivos = {
-		icone: ItemImage.b64(ItemImage.bmp24(iconCanvas, [255, 0, 255])),
-		arte: ItemImage.b64(ItemImage.bmp24(artCanvas, [255, 255, 255])),
-	};
-	if (act) {
-		arquivos.spr = ItemImage.b64(files.ground?.spr || ItemImage.sprFromIcon(iconCanvas));
-		arquivos.act = ItemImage.b64(act);
-	}
-	const body = { id: sel, arquivos, originais: files.originais || [] };
-	let r;
-	try {
-		r = await fetch(launcherUrl('recurso'), { method: 'POST', cache: 'no-store', body: JSON.stringify(body), headers: { 'content-type': 'text/plain' } });
-	} catch {
-		throw new Error('O launcher não respondeu (porta 3340). Ele precisa estar aberto neste PC para gravar imagens.');
-	}
-	const data = await r.json().catch(() => ({}));
-	if (!r.ok) throw new Error(data.erro || `Launcher recusou (${r.status}).`);
-	return data.recurso;
+	return ItemUpload.pics(sel, { icon: iconCanvas, art: artCanvas, ground: files.ground, originais: files.originais });
 }
-/** Ilustração da carta (#992): BMP em fundo branco, no tamanho dela (até 300×400; maior é reduzida sem esticar). */
-function cardCanvas(img) {
-	const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
-	const k = Math.min(1, 300 / sw, 400 / sh);
-	return ItemImage.fit(img, { w: Math.max(1, Math.round(sw * k)), h: Math.max(1, Math.round(sh * k)) });
-}
-async function uploadCard() {
-	const body = { id: sel, arquivos: { carta: ItemImage.b64(ItemImage.bmp24(files.card, [255, 255, 255])) }, originais: (files.originais || []).filter(o => o.nome.startsWith('ilustracao-')) };
-	let r;
-	try {
-		r = await fetch(launcherUrl('recurso'), { method: 'POST', cache: 'no-store', body: JSON.stringify(body), headers: { 'content-type': 'text/plain' } });
-	} catch {
-		throw new Error('O launcher não respondeu (porta 3340). Ele precisa estar aberto neste PC para gravar imagens.');
-	}
-	const data = await r.json().catch(() => ({}));
-	if (!r.ok) throw new Error(data.erro || `Launcher recusou (${r.status}).`);
-	return data.recurso;
-}
+const uploadCard = () => ItemUpload.card(sel, files.card, (files.originais || []).filter(o => o.nome.startsWith('ilustracao-')));
 async function canvasOf(path, size, magenta) {
 	const bytes = await ItemImage.fetchBytes(path);
 	if (!bytes) return null;
 	try { return ItemImage.fit(await ItemImage.loadImage(bytes), size, { magenta, smooth: false }); } catch { return null; }
-}
-function whiteArt(icon) {
-	const c = document.createElement('canvas');
-	c.width = ItemImage.ART.w;
-	c.height = ItemImage.ART.h;
-	const x = c.getContext('2d');
-	x.imageSmoothingEnabled = false;
-	if (icon) x.drawImage(icon, (c.width - 48) / 2, (c.height - 48) / 2, 48, 48);
-	return c;
 }
 /** Ícone, arte e sprite no chão que o item tem agora, contando o rascunho: { icon, art: canvas, ground: { spr, act } }, null no que falta. */
 async function currentPics() {
@@ -1231,17 +1188,6 @@ async function currentPics() {
 		f?.ground?.act || (f?.icon ? groundAct() : floor ? ItemImage.fetchBytes(`${floor}.act`) : null),
 	]);
 	return { icon, art, ground: spr && act ? { spr, act } : null };
-}
-let actCache = null;
-/** O .act do sprite no chão: o de um item comum (todos os itens de chão usam a mesma animação de um quadro). */
-async function groundAct() {
-	if (actCache) return actCache;
-	for (const id of [501, 502, 909]) {
-		const res = ItemEditLive.original(id).res;
-		const bytes = res && (await ItemImage.fetchBytes(`${DB.getItemPath(id, true).replace(/[^/]+$/, '')}${res}.act`));
-		if (bytes && bytes[0] === 0x41 && bytes[1] === 0x43) return (actCache = bytes);
-	}
-	return null;
 }
 
 async function save() {
@@ -2591,6 +2537,7 @@ win.serverEvent = text => ItemEditLive.serverEvent(text);
 /** MapEngine, a cada mapa pronto: as correções do servidor (só a 1ª vez vai ao servidor) e a janela volta se estava aberta. */
 win.mapReady = function () {
 	ItemEditLive.sync();
+	PonteRascunho.start();
 	if (this.keepOpen && !this.__active && ItemEditLive.isGM()) {
 		this.append();
 		applySize();

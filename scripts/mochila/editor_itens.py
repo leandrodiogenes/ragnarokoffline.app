@@ -19,7 +19,7 @@ import shutil
 
 from selo import add_after, add_before
 
-FILES = ('ItemEditLive.js', 'NovoItem.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'OndeCaiPane.js', 'MobPicker.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js', 'EnviarSprite.js')
+FILES = ('ItemEditLive.js', 'NovoItem.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'OndeCaiPane.js', 'MobPicker.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js', 'EnviarSprite.js', 'ItemUpload.js', 'PonteRascunho.js')
 
 KIT = ('SpriteFile.js', 'SpriteIntake.js', 'SpriteColor.js', 'SpritePreview.js')
 

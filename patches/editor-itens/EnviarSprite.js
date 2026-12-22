@@ -13,6 +13,7 @@
  *   enviar.open({ drop: dt })     // já com o que foi solto na aba Visual
  *   enviar.open({ vary: true })   // variação de cor do desenho atual (seu ou do jogo)
  *   await EnviarSprite.upload(id, set, url) → nome do arquivo   // o Salvar chama
+ *   await EnviarSprite.prepare(d, 'h' | 'r') e readPics(d)       // conferir sem a tela: a ponte de rascunhos (#1084) usa
  */
 import DB from 'DB/DBManager.js';
 import HatTable from 'DB/Items/HatTable.js';
@@ -222,6 +223,36 @@ function toLatin(text) {
 	return [...text].map(c => latinOf.get(c) || c).join('');
 }
 
+/** Do desenho achado no pacote ao desenho pronto para gravar: { set, errors, warns, info } (set = null se tem erro). Usado também pela ponte (#1084). */
+export async function prepare(d, itemKind, status = () => {}) {
+	const notes = [], errors = [], set = makeSet(d.kind, d.name, (d.kind === 'r' ? fillRobe : fillHat)(d.files, notes, errors));
+	if (itemKind === 'r' && d.kind === 'h' && !errors.length) notes.unshift('Desenho feito para a cabeça: na capa ele fica preso à cabeça e vale para todas as classes.');
+	const r = errors.length ? { errors, warns: [], info: '' } : await check(set, status);
+	return { ...r, set: r.errors.length ? null : set, warns: [...notes, ...r.warns] };
+}
+/** Ícone, arte e sprite no chão do pacote; imagem solta é reconhecida pelo tamanho (24×24 e 75×100). */
+export async function readPics(d) {
+	const image = async f => { try { return f && (await ItemImage.loadImage(await f.read())); } catch { return null; } };
+	let icon = await image(d.icon), art = await image(d.art);
+	let iconFile = d.icon, artFile = d.art;
+	for (const f of (d.loose || []).slice(0, 6)) {
+		const img = await image(f);
+		if (!img) continue;
+		if (!icon && img.naturalWidth <= 32 && img.naturalHeight <= 32) { icon = img; iconFile = f; }
+		else if (!art && img.naturalWidth > 32) { art = img; artFile = f; }
+	}
+	const ground = d.ground ? { spr: await d.ground.spr.read(), act: await d.ground.act.read() } : null;
+	const okGround = ground && !SpriteFile.inspect(ground.spr, ground.act, { actions: [], anchors: false }).errors.length ? ground : null;
+	if (!icon && !art && !okGround) return null;
+	const originais = [];
+	for (const [n, f] of [['icone', icon && iconFile], ['arte', art && artFile]]) if (f) originais.push({ nome: `${n}-${f.path.split(/[\\/]/).pop()}`, dados: ItemImage.b64(await f.read()) });
+	return {
+		icon: icon && ItemImage.fit(icon, ItemImage.ICON, { magenta: true, smooth: icon.naturalWidth > 24 }),
+		art: art && ItemImage.fit(art, ItemImage.ART, { magenta: true, smooth: art.naturalWidth > 75 }),
+		ground: okGround, originais,
+	};
+}
+
 /** Manda o desenho ao launcher; devolve o nome do arquivo (ro_<id>_<hash>). Arquivo repetido vai uma vez só. */
 export async function upload(id, set, url, status = () => {}) {
 	const blobs = [], arquivos = {}, known = new Map(), sent = new Map();
@@ -343,10 +374,10 @@ export function create(ctx) {
 			}).join('') + (hit.length > MAX_LIST ? `<div class="hint">Mostrando ${MAX_LIST} de ${hit.length.toLocaleString('pt-BR')}: busque pelo nome.</div>` : '')
 				: `<div class="ui-empty">${list.length ? 'Nenhum desenho com esse nome.' : 'Os desenhos encontrados aparecem aqui.'}</div>`;
 		};
-		const drawCheck = (r, notes) => {
+		const drawCheck = r => {
 			const row = (c, t) => `<div class="${c}">${esc(t)}</div>`;
-			q('.es-check').innerHTML = r.errors.map(t => row('e', t)).join('') + [...notes, ...r.warns].map(t => row('w', t)).join('')
-				+ (!r.errors.length && !notes.length && !r.warns.length ? row('k', 'Tudo certo com o desenho.') : '') + (r.info ? row('hint', r.info) : '');
+			q('.es-check').innerHTML = r.errors.map(t => row('e', t)).join('') + r.warns.map(t => row('w', t)).join('')
+				+ (!r.errors.length && !r.warns.length ? row('k', 'Tudo certo com o desenho.') : '') + (r.info ? row('hint', r.info) : '');
 			q('.es-check').scrollTop = 0;
 		};
 		const clear = () => {
@@ -362,21 +393,19 @@ export function create(ctx) {
 		};
 		/** Confere e mostra um desenho. */
 		async function take(d) {
-			const t = ++turn, notes = [], errors = [];
+			const t = ++turn;
 			clear();
 			cur = d;
 			drawList();
 			status('Lendo…');
 			try {
-				const keys = (d.kind === 'r' ? fillRobe : fillHat)(d.files, notes, errors), next = makeSet(d.kind, d.name, keys);
-				if (d.color) next.color = { ...d.color };
-				if (kind === 'r' && d.kind === 'h' && !errors.length) notes.unshift('Desenho feito para a cabeça: na capa ele fica preso à cabeça e vale para todas as classes.');
-				const r = errors.length ? { errors, warns: [], info: '' } : await check(next, status);
+				const r = await prepare(d, kind, status), keys = r.set?.keys;
 				if (!alive(t)) return;
-				drawCheck(r, notes);
+				drawCheck(r);
 				status(r.errors.length ? 'Este desenho não pode ser usado.' : '');
 				if (r.errors.length) return;
-				set = next;
+				if (d.color) r.set.color = { ...d.color };
+				set = r.set;
 				fitTo(set.kind);
 				const first = [...keys.keys()].find(k => k.endsWith('.spr'));
 				color.source(await set.raw(first));
@@ -393,7 +422,7 @@ export function create(ctx) {
 				if (!alive(t)) return;
 				clear();
 				status('');
-				drawCheck({ errors: [error.message || String(error)], warns: [], info: '' }, []);
+				drawCheck({ errors: [error.message || String(error)], warns: [], info: '' });
 			}
 		}
 		async function load(promise) {
@@ -461,29 +490,7 @@ export function create(ctx) {
 		if (dropped) load(dropped);
 		else if (vary) takeCurrent();
 	}
-	/** Ícone, arte e sprite no chão do pacote; imagem solta é reconhecida pelo tamanho (24×24 e 75×100). */
-	async function readPics(d) {
-		const image = async f => { try { return f && (await ItemImage.loadImage(await f.read())); } catch { return null; } };
-		let icon = await image(d.icon), art = await image(d.art);
-		let iconFile = d.icon, artFile = d.art;
-		for (const f of (d.loose || []).slice(0, 6)) {
-			const img = await image(f);
-			if (!img) continue;
-			if (!icon && img.naturalWidth <= 32 && img.naturalHeight <= 32) { icon = img; iconFile = f; }
-			else if (!art && img.naturalWidth > 32) { art = img; artFile = f; }
-		}
-		const ground = d.ground ? { spr: await d.ground.spr.read(), act: await d.ground.act.read() } : null;
-		const okGround = ground && !SpriteFile.inspect(ground.spr, ground.act, { actions: [], anchors: false }).errors.length ? ground : null;
-		if (!icon && !art && !okGround) return null;
-		const originais = [];
-		for (const [n, f] of [['icone', icon && iconFile], ['arte', art && artFile]]) if (f) originais.push({ nome: `${n}-${f.path.split(/[\\/]/).pop()}`, dados: ItemImage.b64(await f.read()) });
-		return {
-			icon: icon && ItemImage.fit(icon, ItemImage.ICON, { magenta: true, smooth: icon.naturalWidth > 24 }),
-			art: art && ItemImage.fit(art, ItemImage.ART, { magenta: true, smooth: art.naturalWidth > 75 }),
-			ground: okGround, originais,
-		};
-	}
 	return { open };
 }
 
-export default { create, upload, CSS };
+export default { create, prepare, readPics, upload, CSS };
