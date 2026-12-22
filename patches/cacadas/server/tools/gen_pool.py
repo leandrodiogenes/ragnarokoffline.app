@@ -14,6 +14,10 @@ Regras (o que fica de fora):
     npc/re/world_sync/spawns.txt menos quest/PvP/evento/interiores: MAP_SKIP);
   - MVPs, spawns com nome/nível trocado (eventos, variações) e monstros raros
     no mapa (menos de MIN_AMOUNT no total daquele mapa);
+  - spawns que renascem devagar (mais de MAX_DELAY ms no rAthena, ex.: os 3 de
+    cada monstro do bl_depth2 voltam em 30-40 min): a caçada pede no mínimo 5
+    abates e não daria para terminar (#1038). O tempo vem do npc/ do
+    vendor/rathena (o mob-index não traz); spawn de mod fora dele conta como rápido;
   - mapas com menos de MIN_MAP_TOTAL monstros no total.
 O NPC ainda descarta, ao carregar, monstros que não dão EXP (plantas etc.)
 e mapas que o servidor não carregou (getmapusers < 0).
@@ -30,6 +34,7 @@ from pathlib import Path
 import re
 import sys
 
+RATHENA = Path(__file__).resolve().parents[4] / "vendor" / "rathena"
 DEFAULT_INDEX = Path(r"J:\Games\Ragnarok Offline\resources\payload\mods\navigation-server-monsters\mob-index.tsv")
 OUT = Path(__file__).resolve().parent.parent / "npc" / "cacadas_pool.txt"
 ERA = "renewal"
@@ -42,7 +47,29 @@ MAP_SKIP = re.compile(r"^(que_|job_|job\d|pvp_|bossnia|evt_|iz_ac01|iz_dun0\dt|j
 MIN_AMOUNT = 3      # monstro com menos que isso no mapa = raro/chefe local
 MIN_MAP_TOTAL = 15  # mapa quase vazio não serve pra caçada
 MAX_MOBS_PER_MAP = 16
+MAX_DELAY = 600000  # renasce em mais de 10 min = fora (#1038)
+SPAWN_RX = re.compile(r"^([A-Za-z0-9_@-]+),\d+,\d+(?:,\d+,\d+)?	(?:boss_)?monster	[^	]*	([A-Za-z0-9_]+),(\d+)(?:,(\d+))?")
 CHUNK = 40
+
+
+def load_delays(aegis):
+    """(arquivo, mapa, id, qtd) -> lista de tempos de renascimento, na ordem do arquivo."""
+    delays, cache = defaultdict(list), set()
+    def read(rel):
+        if rel in cache:
+            return
+        cache.add(rel)
+        f = RATHENA / rel
+        if not f.is_file():
+            return
+        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = SPAWN_RX.match(line)
+            if not m:
+                continue
+            who = m.group(2)
+            mid = int(who) if who.isdigit() else aegis.get(who)
+            delays[(rel, m.group(1), mid, int(m.group(3)))].append(int(m.group(4) or 0))
+    return delays, read
 
 
 def main():
@@ -50,6 +77,8 @@ def main():
     loaded, mobs, aegis = set(), {}, {}
     spawns = defaultdict(lambda: defaultdict(int))  # map -> mob id -> amount
     current = None
+    slow = defaultdict(int)  # map -> monstros descartados por renascer devagar
+    delays, read_delays = load_delays(aegis)
     renamed = defaultdict(int)
     mvp_spawns = defaultdict(lambda: defaultdict(int))  # mvp id -> map -> amount
     for raw in index.read_text(encoding="utf-8").splitlines():
@@ -84,6 +113,11 @@ def main():
             if level or (name and name.casefold() != mobs[mid]["name"].casefold() and name != "--ja--"):
                 renamed[(name, mobs[mid]["name"])] += 1
                 continue  # variação de evento / nível ou nome trocado
+            read_delays(current)
+            dl = delays.get((current, mapname, mid, amount))
+            if dl and dl.pop(0) > MAX_DELAY:
+                slow[mapname] += amount
+                continue  # renasce devagar: não dá para terminar a caçada (#1038)
             spawns[mapname][mid] += amount
 
     rows = []
@@ -127,6 +161,8 @@ def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(out), encoding="utf-8", newline="\n")
     print(f"{len(rows)} mapas -> {OUT}")
+    print("monstros descartados por renascer devagar:", sum(slow.values()), "em", len(slow), "mapas:",
+          ", ".join(sorted(slow)))
     print("spawns descartados por nome/nivel trocado:", sum(renamed.values()), sorted(renamed.items(), key=lambda kv: -kv[1])[:15])
 
 
