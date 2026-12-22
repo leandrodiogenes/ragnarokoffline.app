@@ -37,6 +37,7 @@ import BonusPane from './BonusPane.js';
 import DadosPane from './DadosPane.js';
 import EfeitosPane from './EfeitosPane.js';
 import ComboPane from './ComboPane.js';
+import ConferirPane from './ConferirPane.js';
 import FxRecipes from './FxRecipes.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import SkillTreeView from 'DB/Skills/SkillTreeView.js';
@@ -70,6 +71,7 @@ const CSS = `
 .side .flt .ui-search{width:100%}
 .chips{display:flex;flex-wrap:wrap;gap:4px}
 .chips .n{color:var(--ui-tx-3);margin-left:3px;font-variant-numeric:tabular-nums}
+.chips .n[data-n="sus"],.chips .n[data-n="lint"]{display:inline-block;min-width:3.2ch;text-align:left}
 .list{flex:1;min-height:0;overflow:auto}
 .list .ie-sent{padding:8px;text-align:center;flex:none}
 .list .ui-li{gap:8px;padding:4px 8px;flex:none;content-visibility:auto;contain-intrinsic-size:auto 33px}
@@ -126,7 +128,7 @@ const CSS = `
 .row{display:flex;gap:6px;align-items:center}
 .row .ui-input{flex:1;min-width:0}
 .num{width:90px;flex:none}
-.stage{flex:1;min-height:300px;position:relative;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-panel);overflow:hidden}
+.stage{flex:1;min-height:300px;position:relative;isolation:isolate;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-panel);overflow:hidden}
 .stage .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ui-tx-3);padding:20px;text-align:center}
 .stage .empty[hidden]{display:none}
 /* prévia embutida (#984): não é diálogo, então sem Fechar e sem o fundo escurecido */
@@ -254,10 +256,10 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 // blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
 // e o seletor do <head> não entra no shadow root
 const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
-const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + FxRecipes.CSS + ItemVisual.css + THEMES);
+const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + ConferirPane.CSS + FxRecipes.CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
-	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens"><button data-m="itens">Itens</button><button data-m="combos">Combos</button></span>
+	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens. Conferir: ícones que não batem com o desenho, em lote"><button data-m="itens">Itens</button><button data-m="combos">Combos</button><button data-m="conferir">Conferir</button></span>
 	<button class="ui-titlebtn ie-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x ie-close" title="Fechar (Esc)">×</button></div>
 <div class="ui-win-body">
 	<div class="side">
@@ -267,6 +269,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 				<button class="ui-chip" data-c="all">Todos</button><button class="ui-chip" data-c="ed">Corrigidos <span class="n" data-n="ed">0</span></button>
 				<button class="ui-chip" data-c="noicon" title="Sem recurso de ícone no client">Sem ícone <span class="n" data-n="noicon">0</span></button>
 				<button class="ui-chip" data-c="nodesc">Sem descrição <span class="n" data-n="nodesc">0</span></button>
+				<button class="ui-chip" data-c="sus" title="Chapéu ou capa com ícone que não bate com o desenho (modo Conferir, #939)">Ícone suspeito <span class="n" data-n="sus">…</span></button>
 				<button class="ui-chip" data-c="lint" title="Descrição com aviso da conferência de padrão (#1007)">Fora do padrão <span class="n" data-n="lint">…</span></button></div>
 			<div class="vrow"><span class="hint ie-total">&nbsp;</span><span class="grow"></span>
 				<span class="ui-select" title="Tipo do item (as abas da Mochila e da Kafra)"><select class="ie-cat"><option value="">Todos os tipos</option>
@@ -367,6 +370,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 	<button class="ui-btn ghost ie-discard" disabled title="Descarta o que não foi salvo">Descartar</button>
 	<button class="ui-btn pri ie-save" disabled>Salvar</button></div>
 ${ComboPane.HTML}
+${ConferirPane.HTML}
 <div class="ui-dialog ie-dlg" hidden><div class="box"></div></div>
 </div>`;
 win.needFocus = true;
@@ -436,6 +440,7 @@ let bonus = null;   // aba Bônus (BonusPane, #934)
 let dados = null;   // aba Dados (DadosPane, #936)
 let efeitos = null;   // aba Efeitos (EfeitosPane, #937)
 let combos = null;   // modo Combos (ComboPane, #938)
+let conferir = null;   // modo Conferir (ConferirPane, #939)
 const cbDetail = new Map();   // gid -> ficha do conjunto (aba Combos do item)
 const dirty = () => !!draft && !!saved && (!!files || FIELDS.some(k => draft[k] !== saved[k]));
 const isCardItem = id => !!id && (catOf(id) === 'card' || !!DB.getItemInfo(id).illustResourcesName);
@@ -491,6 +496,7 @@ function matches(id, q, chip) {
 	if (chip === 'noicon' && it.identifiedResourceName) return false;
 	if (chip === 'nodesc' && String(it.identifiedDescriptionName || '').trim()) return false;
 	if (chip === 'lint' && !lintIds?.has(id)) return false;
+	if (chip === 'sus' && !conferir?.suspect(id)) return false;
 	if (!q) return true;
 	if (/^\d+$/.test(q)) return String(id).startsWith(q);
 	return String(it.identifiedDisplayName || '').toLowerCase().includes(q);
@@ -504,6 +510,7 @@ function paintList() {
 	const pool = poolSorted(chip === 'ed' ? ItemEditLive.editedIds() : allIds(), chip);
 	counts.ed = ItemEditLive.editedIds().length;
 	if (lintIds) counts.lint = lintIds.size;
+	if (chip === 'sus' && conferir) counts.sus = conferir.count();
 	for (const [k, v] of Object.entries(counts)) {
 		const el = root.getRootNode().querySelector(`.ie-chips [data-n="${k}"]`);
 		if (el) el.textContent = v.toLocaleString('pt-BR');
@@ -653,7 +660,8 @@ function cardRow(id) {
 	body.className = 'cb';
 	const flags = [ItemEditLive.edited(id) ? '<span class="ui-tag ac" title="Corrigido no editor">✎ corrigido</span>' : '',
 		!it.identifiedResourceName ? '<span class="ui-tag warn">sem ícone</span>' : '',
-		!plain(it.identifiedDescriptionName) ? '<span class="ui-tag warn">sem descrição</span>' : ''].join('');
+		!plain(it.identifiedDescriptionName) ? '<span class="ui-tag warn">sem descrição</span>' : '',
+		prefs.chip === 'sus' && conferir?.suspect(id) ? `<span class="ui-tag warn" title="${esc(conferir.suspect(id).why)}">ícone suspeito</span>` : ''].join('');
 	body.innerHTML = `<div class="l1"><b class="nm">${esc(nameOf(id))}</b><span class="id">#${id}</span></div>
 		<div class="l2">${esc(ItemMeta.typeText(id) || 'tipo desconhecido')}${look?.txt ? ` · ${esc(look.txt)}` : ''}${look?.view ? ` · View ${look.view}` : ''}</div>
 		<div class="l3">${flags}<span class="ds">${esc(plain(it.identifiedDescriptionName).slice(0, 140))}</span></div>`;
@@ -870,9 +878,11 @@ function fillIcons(el) {
 }
 /** Seletor Itens | Combos (#938) no título. */
 function setMode(m) {
-	prefs.mode = m === 'combos' ? 'combos' : 'itens';
+	prefs.mode = m === 'combos' || m === 'conferir' ? m : 'itens';
 	prefs.save?.();
 	$$('.ie-mode > button').forEach(b => b.classList.toggle('on', b.dataset.m === prefs.mode));
+	if (prefs.mode === 'conferir') { combos?.hide(); conferir?.show(); return; }
+	conferir?.hide();
 	if (prefs.mode === 'combos') { combos?.show(); return; }
 	combos?.hide();
 	// um conjunto pode ter mudado no modo Combos: a aba Combos do item lê de novo
@@ -2567,12 +2577,18 @@ win.init = function () {
 		// #1041: gravar o desligar nas peças (o UnEquipScript atual, aba aberta com mudanças fica de fora, aba aberta atualiza)
 		scriptsOf, itemBusy: id => openTabs.some(t => t.id === id && tabDirty(t)), itemSaved,
 	});
+	conferir = ConferirPane.create({
+		$, $$, prefs, toast, nameOf, fillIcons, tips: el => ItemTooltip.delegate(el),
+		call: (line, timeout) => ItemEditLive.call(line, timeout), pack: ItemEditLive.pack,
+		openItem: (id, tab) => { setMode('itens'); select(id, tab, 'keep'); },
+		itemBusy: id => openTabs.some(t => t.id === id && tabDirty(t)), itemSaved,
+	});
 	$('.ie-mode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); });
 	$('.ie-csets').addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (b) openCombo(Number(b.dataset.g)); });
 	$('.ie-cnew').addEventListener('click', () => { if (sel) { setMode('combos'); combos.newWith(sel); } });
 	efeitos = EfeitosPane.create({
 		$, $$, toast, esc, nameOf, prefs, root: () => win.getRoot(), sel: () => sel, draft: () => draft, saved: () => saved,
-		changed: () => paintFicha(), visible: () => prefs.tab === 'efeitos' && !!win.__active && !combos?.visible(), openItem: id => select(id, 'efeitos', 'keep'),
+		changed: () => paintFicha(), visible: () => prefs.tab === 'efeitos' && !!win.__active && !combos?.visible() && !conferir?.visible(), openItem: id => select(id, 'efeitos', 'keep'),
 	});
 	dados = DadosPane.create({
 		$, $$, toast, root: () => win.getRoot(), sel: () => sel, draft: () => draft, ficha: () => ficha,
@@ -2685,9 +2701,9 @@ export function menuEntries(item) {
 // nem para o navegador). Com um diálogo aberto não fazem nada.
 const dlgOpen = () => !!$('.ie-dlg') && !$('.ie-dlg').hidden;
 for (const [id, label, key, run] of [
-	['itemedit.tabclose', 'Editor de itens: fechar a aba do item', { code: 'KeyW', ctrl: true }, () => (combos?.visible() ? combos.closeActive() : closeTab(act))],
-	['itemedit.tabnext', 'Editor de itens: próxima aba', { code: 'Tab', ctrl: true }, () => (combos?.visible() ? combos.cycle(1) : cycleTab(1))],
-	['itemedit.tabprev', 'Editor de itens: aba anterior', { code: 'Tab', ctrl: true, shift: true }, () => (combos?.visible() ? combos.cycle(-1) : cycleTab(-1))],
+	['itemedit.tabclose', 'Editor de itens: fechar a aba do item', { code: 'KeyW', ctrl: true }, () => (conferir?.visible() ? null : combos?.visible() ? combos.closeActive() : closeTab(act))],
+	['itemedit.tabnext', 'Editor de itens: próxima aba', { code: 'Tab', ctrl: true }, () => (conferir?.visible() ? null : combos?.visible() ? combos.cycle(1) : cycleTab(1))],
+	['itemedit.tabprev', 'Editor de itens: aba anterior', { code: 'Tab', ctrl: true, shift: true }, () => (conferir?.visible() ? null : combos?.visible() ? combos.cycle(-1) : cycleTab(-1))],
 	['itemedit.find', 'Editor de itens: buscar no campo de texto com o foco', { code: 'KeyF', ctrl: true }, () => findKey()],
 ]) {
 	Hotkeys.register({

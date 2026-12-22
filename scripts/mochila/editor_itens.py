@@ -17,7 +17,7 @@ import shutil
 
 from selo import add_after
 
-FILES = ('ItemEditLive.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'FxRecipes.js')
+FILES = ('ItemEditLive.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js')
 
 
 def hat_effects(root: Path) -> list:

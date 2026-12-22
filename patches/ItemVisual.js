@@ -17,6 +17,9 @@
  *   ItemVisual.tryItem(id) / untry() // veste no personagem do jogador, só no client: efeito de chapéu + visual na peça ('' ou erro)
  *   ItemVisual.tryOn(fx)           // só o efeito de chapéu
  *   ItemVisual.isOn(fx)            // esse efeito de chapéu está provado agora?
+ *   await ItemVisual.thumb(id, canvas, { only, view, max }) // miniatura parada (de frente) do item vestido no canvas; true/false.
+ *                                  // Em fila (3 por vez); canvas fora da página é pulado; `max` = zoom máximo. Cartões do Conferir do editor (#939)
+ *   const stop = ItemVisual.thumbPlay(canvas) // anima a miniatura já desenhada (chapéu/capa animados); stop() volta a parada
  *   ItemVisual.playOnce(efId)      // toca um efeito de um instante (EF_*, o do specialeffect2) no personagem, só no client ('' ou erro)
  *   "Só o item" (switch no visualizador, localStorage ItemVisual.soItem): só o sprite do item, na prévia e na folha
  *   "Grade de pixels" (switch, localStorage ItemVisual.grade): ladrilhos de 1 pixel do sprite no fundo da prévia, com o zoom
@@ -34,7 +37,7 @@ import Session from 'Engine/SessionStorage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
-import { charSource, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
+import { charSource, makeChar, loadChar, drawChar } from 'UI/Components/LegadoWindow/CharSprite.js';
 import EffectManager from 'Renderer/EffectManager.js';
 // Efeito de chapéu pelo motor do client oficial (merge do upstream de 2026-12): o mesmo caminho do pacote
 // ZC_EQUIPMENT_EFFECT. SetStackedEffect empilha, então provar e tirar não apaga o efeito que o item vestido já liga.
@@ -353,6 +356,64 @@ export async function sheetPng(id, { job, sex = 0, only = false } = {}) {
 	const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 	return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
 }
+/**
+ * Miniatura parada do item vestido: personagem de frente, parado, com a classe e o sexo do jogador (#939, cartões do
+ * Conferir do editor de itens). `only`: só o item. `view`: outro View para chapéu e capa (rascunho). Fila de 3 por vez:
+ * cada uma carrega um personagem; canvas que saiu da página antes da vez é pulado. true = desenhou.
+ */
+const thumbQueue = [];
+let thumbRunning = 0;
+const thumbOf = new WeakMap();   // canvas -> { entity, max } da última miniatura (para animar no hover)
+export function thumb(id, canvas, { only = false, view = 0, max = 0 } = {}) {
+	return new Promise(resolve => {
+		thumbQueue.push(async () => {
+			if (!canvas?.isConnected) return false;
+			const L0 = lookOf(id);
+			if (!L0?.part) return false;
+			const L = view && L0.part !== 'weapon' && L0.part !== 'shield' ? { ...L0, v: Number(view) } : L0;
+			const e = Session.Entity;
+			const job = Number(e?.job) || CLASSES[0][1];
+			const sex = job in SEX_LOCK ? SEX_LOCK[job] : Number(e?.sex) || 0;
+			const look = { job, sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
+			look[L.part] = L.v;
+			const entity = makeChar(look, `thumb_${id}_${L.v}_${only ? 1 : 0}`);
+			hideBody(entity, L.part, () => only);
+			entity.measureTag = () => (only ? 'item' : '');
+			if (!await loadChar(entity) || !canvas.isConnected) return false;
+			const top = max || (only ? 3 : 2);
+			// time 0: parado de frente (sem o quadro da cabeça virada que o relógio escolheria)
+			drawChar(canvas, entity, { action: 0, direction: 0, play: false, time: 0, max: top });
+			thumbOf.set(canvas, { entity, max: top });
+			return true;
+		});
+		thumbQueue[thumbQueue.length - 1].done = resolve;
+		pumpThumbs();
+	});
+}
+/** Anima a miniatura desenhada por `thumb` (parado, de frente: só chapéus e capas animados se mexem). Devolve stop(). */
+export function thumbPlay(canvas) {
+	const t = thumbOf.get(canvas);
+	if (!t) return () => {};
+	let raf = 0;
+	const tick = () => {
+		if (!canvas.isConnected) return;
+		drawChar(canvas, t.entity, { action: 0, direction: 0, play: true, max: t.max });
+		raf = requestAnimationFrame(tick);
+	};
+	tick();
+	return () => {
+		cancelAnimationFrame(raf);
+		if (canvas.isConnected) drawChar(canvas, t.entity, { action: 0, direction: 0, play: false, time: 0, max: t.max });
+	};
+}
+function pumpThumbs() {
+	while (thumbRunning < 3 && thumbQueue.length) {
+		const job = thumbQueue.shift();
+		thumbRunning++;
+		job().catch(() => false).then(ok => { thumbRunning--; job.done(!!ok); pumpThumbs(); });
+	}
+}
+
 export function attach(host, { fail = () => {}, view = null } = {}) {
 	// `view(id)`: View de fora (rascunho do editor de itens, #984) para chapéu e capa; trocar classe ou sexo mantém ele
 	let viewer = null, raf = 0, current = 0, parent = null;
@@ -449,5 +510,5 @@ export function forget(id) {
 	else stateCache.delete(Number(id));
 }
 
-const ItemVisual = { css, lookOf, has, attach, sheetPng, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, isOn, playOnce, forget };
+const ItemVisual = { css, lookOf, has, attach, sheetPng, thumb, thumbPlay, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, isOn, playOnce, forget };
 export default ItemVisual;
