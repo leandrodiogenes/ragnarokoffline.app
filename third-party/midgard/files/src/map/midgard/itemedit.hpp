@@ -9,7 +9,11 @@
 // O View é reaplicado no boot e depois do @reloaditemdb (gancho no atcommand.cpp, itemedit_reapply).
 //
 // Campos (chave de uma letra): n nome, d descrição, i recurso (ícone, arte e sprite no chão), a recurso da ilustração da carta
-// (cardbmp, #992), c ClassNum, w View.
+// (cardbmp, #992), c ClassNum, w View; s Script, e EquipScript, u UnEquipScript (#934: aplicados ao vivo no item_data, com
+// recálculo de quem está com o item ou a carta vestidos; script que não compila nunca é gravado).
+// O texto original dos scripts vem do gancho no itemdb.cpp (itemedit_source): o rAthena só guarda o compilado.
+// x: dados do item_db (#936), só o que difere: "t.5_l.256_w.100_j0.-1" (chaves em DFIELDS no itemedit.cpp; GUIA → "Aba Dados").
+//   get traz "dt" (agora) e "dt0" (o item_db). Quem tem o item recebe peso, mochila e recálculo; equipamento que não serve mais sai.
 // Texto vai e volta como encodeURIComponent (com ' também em %27): só [A-Za-z0-9%-_.!~*()] no banco e no JSON.
 // Campo ausente = original do jogo. Item com todos os campos ausentes = original (a linha fica, com versão nova, para os
 // clients saberem que voltou).
@@ -24,10 +28,20 @@
 //   reset <id>              (GM 99) volta ao original (a atual vai para o histórico)   -> como o get
 //   histdel <id> <hid>      (GM 99) exclui uma versão do histórico; a do original do jogo (sem campos) nunca  -> como o get
 //   list                    (GM 99) -> ok|{"d":[[id,versão,"data","autor","campos"],...]}  itens com alguma correção
+//   get também traz "src":{"s":"..","e":"..","u":".."} (scripts originais, codificados) e "cb":[[ids],...] (conjuntos do item)
+//   check s=.. e=.. u=..    (GM 99) compila sem gravar -> ok|{"e":[["s",linha,"mensagem","texto da linha"],...]}  (vazio = ok)
+//   src <id>                (GM 99) scripts de outro item -> ok|{"id":..,"src":{..},"ed":{..}}
+//   combos                  (GM 99) conjuntos (combos) #938 -> ok|{"d":[[gid,flags,"a,b;c,d","nome"],...]}  flags: 1 editado, 2 criado, 4 desligado
+//   combo <gid>             (GM 99) -> ok|{"gid","f","n","p","p0","s","s0","v","at","por"}  (p0/s0 = o do item_db)
+//   comboset <gid|0> [n=..] [p=a,b;c,d] [s=..] [off=0|1]  (GM 99) grava e liga na hora (0 cria; gid criado = 100000 + linha)
+//   combodel <gid>          (GM 99) criado: apaga; nativo: volta ao item_db
+//   get traz também "cb":[[gid,flags,"a,b;c,d"],...] (conjuntos em que o item entra)
+//   uses <palavra>          (GM 99) itens cujo script atual tem a palavra (bônus ou comando) -> ok|{"n":total,"d":[ids, até 200]}
 // Aviso a todos os clients depois de cada mudança: @@event itemedit <id> <versão>
 #pragma once
 
 #include <common/cbasetypes.hpp>
+#include <string>
 
 class map_session_data;
 
@@ -38,5 +52,11 @@ void itemedit_final();
 int32 itemedit_ui(int32 fd, map_session_data* sd, const char* message);
 /// Depois do @reloaditemdb: o item_db foi recriado; volta o View editado.
 void itemedit_reapply();
+/// Gancho no itemdb.cpp (#934): texto do Script (0), EquipScript (1) e UnEquipScript (2) de cada item lido do item_db.
+void itemedit_source(uint32 nameid, int32 which, const char* text);
+/// Gancho no script.cpp (#934): erro do parse_script; só é guardado quando o editor está compilando.
+void itemedit_parse_error(const char* src, const char* msg, const char* pos);
+/// Gancho no itemdb.cpp (#938): texto do script de cada combo e o lugar no YAML (file:linha), que agrupa as combinações.
+void itemedit_combo_source(uint16 id, const char* script, const char* where);
 
 }  // namespace midgard

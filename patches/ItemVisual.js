@@ -16,6 +16,8 @@
  *   ItemVisual.spriteState(id)     // 'yes' | 'fx' (só efeito) | 'no' (chapéu/capa sem desenho) | 'none' (sem lugar) | 'unknown'
  *   ItemVisual.tryItem(id) / untry() // veste no personagem do jogador, só no client: efeito de chapéu + visual na peça ('' ou erro)
  *   ItemVisual.tryOn(fx)           // só o efeito de chapéu
+ *   ItemVisual.isOn(fx)            // esse efeito de chapéu está provado agora?
+ *   ItemVisual.playOnce(efId)      // toca um efeito de um instante (EF_*, o do specialeffect2) no personagem, só no client ('' ou erro)
  *   "Só o item" (switch no visualizador, localStorage ItemVisual.soItem): só o sprite do item, na prévia e na folha
  *   "Grade de pixels" (switch, localStorage ItemVisual.grade): ladrilhos de 1 pixel do sprite no fundo da prévia, com o zoom
  *   "Contorno do sprite" (switch, localStorage ItemVisual.contorno): borda no quadro do .spr do item, com "L × A px"
@@ -162,6 +164,16 @@ export function tryItem(id) {
 	if (!L) return 'Este item não aparece no personagem.';
 	if (L.part && spriteState(id) !== 'no' && spriteState(id) !== 'fx') tryLook(L);
 	return L.fx ? tryOn(L.fx) : '';
+}
+export const isOn = fx => trying.has(fx);
+/** Toca uma vez um efeito EF_* no personagem do jogador, só neste client (o mesmo que o pacote do specialeffect2 faz). */
+export function playOnce(efId) {
+	const e = Session.Entity;
+	if (!e) return 'Sem personagem no mapa.';
+	if (!(Number(efId) >= 0)) return 'Efeito desconhecido.';
+	bindRagEffects(EffectManager);
+	EffectManager.spam({ effectId: Number(efId), ownerAID: e.GID });
+	return '';
 }
 export function tryOn(fx) {
 	const e = Session.Entity;
@@ -437,5 +449,5 @@ export function forget(id) {
 	else stateCache.delete(Number(id));
 }
 
-const ItemVisual = { css, lookOf, has, attach, sheetPng, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, forget };
+const ItemVisual = { css, lookOf, has, attach, sheetPng, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, isOn, playOnce, forget };
 export default ItemVisual;

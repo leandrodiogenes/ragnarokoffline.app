@@ -42,3 +42,4 @@ DROP TABLE IF EXISTS `midgard_lootf_hist`;
 DROP TABLE IF EXISTS `midgard_lootf_pass`;
 DROP TABLE IF EXISTS `midgard_itemedit_item`;
 DROP TABLE IF EXISTS `midgard_itemedit_hist`;
+DROP TABLE IF EXISTS `midgard_itemedit_combo`;

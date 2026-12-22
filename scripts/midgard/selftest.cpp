@@ -1932,6 +1932,70 @@ void midgard_selftest() {
 		ie("83 histdel 2220 " + edited);
 		const bool gone = has("\"aegis\"");
 		check("itemedit: exclui versão do histórico, a do original fica", !orig.empty() && !edited.empty() && keep && gone);
+		// #934: scripts ao vivo. Texto original guardado, validar sem gravar, erro com linha, aplicar e voltar ao compilado original.
+		script_code* const s0 = itemdb_search(2220)->script;
+		ie("84 get 2220");
+		const bool src = has("\"src\":{\"s\":\"") && has("\"cb\":[");
+		ie("85 check s=bonus%20bStr%2C2%3B e=");
+		const bool chk_ok = has("\"e\":[]");
+		ie("86 check s=bonus%20bStr%2C2%3B%0Abonus%20bAgi%202");
+		const bool chk_bad = has("[\"s\",2,");
+		ie("87 set 2220 s=bonus%20bStr%2C2%0Abonus");
+		const bool set_bad = has("err|Script, linha") && itemdb_search(2220)->script == s0;
+		ie("88 set 2220 s=bonus%20bStr%2C5%3B u=");
+		const bool set_ok = has("\"s\":\"bonus%20bStr%2C5%3B\"") && itemdb_search(2220)->script != s0 && itemdb_search(2220)->script != nullptr
+			&& itemdb_search(2220)->unequip_script == nullptr;
+		ie("89 uses bStr");
+		const bool uses = has("\"n\":") && has("2220");
+		ie("90 src 2220");
+		const bool other = has("\"ed\":{\"s\":");
+		ie("91 reset 2220");
+		const bool back = itemdb_search(2220)->script == s0;
+		check("itemedit: scripts (texto original, validar, erro com linha, aplicar, uses, src, voltar)",
+			src && chk_ok && chk_bad && set_bad && set_ok && uses && other && back);
+		// #936: dados do item_db ao vivo (peso, slots, quem equipa), recusa de campo inválido e volta ao original
+		const uint32 w0 = itemdb_search(2220)->weight;
+		const uint16 sl0 = itemdb_search(2220)->slots;
+		ie("92 set 2220 x=w.123_sl.2_j0.-1");
+		const bool d_ok = has("\"x\":\"w.123_sl.2_j0.-1\"") && has("\"dt\":{") && has(("\"w\":" + std::to_string(w0)).c_str())
+			&& itemdb_search(2220)->weight == 123 && itemdb_search(2220)->slots == 2 && itemdb_search(2220)->class_base[0] == UINT64_MAX;
+		ie("93 set 2220 x=zz.1");
+		const bool d_bad = has("err|Dados");
+		ie("94 set 2220 x=sl.99");
+		const bool d_range = has("err|Dados") && itemdb_search(2220)->slots == 2;
+		ie("95 reset 2220");
+		const bool d_back = itemdb_search(2220)->weight == w0 && itemdb_search(2220)->slots == sl0;
+		check("itemedit: dados do item_db (aplicar, recusar, voltar)", d_ok && d_bad && d_range && d_back);
+		// #938: combos. Lista, criar (liga nas peças), recusar peça inexistente e script com erro, editar um nativo e voltar.
+		auto combos_of = [](t_itemid id) { return itemdb_search(id)->combos.size(); };
+		const size_t c0 = combos_of(2220);
+		ie("96 combos");
+		const bool c_list = has("\"d\":[[");
+		ie("97 comboset 0 n=Teste p=2220,2104 s=bonus%20bStr%2C3%3B");
+		const bool c_new = has("\"gid\":1000") && combos_of(2220) == c0 + 1;
+		const std::string made = midgard::ui_last_reply;
+		const size_t gp = made.find("\"gid\":");
+		const std::string gid = gp == std::string::npos ? "0" : made.substr(gp + 6, made.find(',', gp) - gp - 6);
+		ie("98 comboset " + gid + " p=2220,99999999");
+		const bool c_bad = has("err|O item");
+		ie("99 comboset " + gid + " s=bonus%20bStr");
+		const bool c_badscript = has("err|Script do combo, linha");
+		ie("100 combodel " + gid);
+		const bool c_gone = has("\"gid\":0") && combos_of(2220) == c0;
+		// nativo: o 1º conjunto da lista; editar o script troca os combos das peças e combodel devolve os originais
+		ie("101 combos");
+		const std::string lst = midgard::ui_last_reply;
+		const size_t a = lst.find("[[");
+		const std::string first = a == std::string::npos ? "0" : lst.substr(a + 2, lst.find(',', a) - a - 2);
+		const uint16 nid = static_cast<uint16>(std::atoi(first.c_str()));
+		const auto native = itemdb_combo.find(nid);
+		const t_itemid piece = native != nullptr ? native->nameid.front() : 0;
+		auto linked = [&](uint16 id) { for (const auto& c : itemdb_search(piece)->combos) if (c->id == id) return true; return false; };
+		ie("102 comboset " + first + " s=bonus%20bLuk%2C1%3B");
+		const bool c_edit = native != nullptr && !linked(nid) && has("\"f\":1");
+		ie("103 combodel " + first);
+		const bool c_back = native != nullptr && linked(nid) && has("\"f\":0");
+		check("itemedit: combos (lista, criar, recusar, apagar, editar nativo e voltar)", c_list && c_new && c_bad && c_badscript && c_gone && c_edit && c_back);
 		sd->group = player_group_db.find(0);
 		ie("9 set 2220 n=x");
 		const bool gm = has("err|Só GM");

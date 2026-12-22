@@ -83,6 +83,18 @@ export function editedIds() {
 	return [...edits.keys()];
 }
 
+/** Campo `x` do servidor ("t.5_l.256_j0.-1", #936) → { t: 5, l: 256, j0: -1 }. */
+export function dataOf(x) {
+	const o = {};
+	for (const tok of String(x || '').split('_')) {
+		const i = tok.indexOf('.');
+		if (i > 0 && /^-?\d+$/.test(tok.slice(i + 1))) o[tok.slice(0, i)] = Number(tok.slice(i + 1));
+	}
+	return o;
+}
+/** { t: 5, l: 256 } → "t.5_l.256" (vazio = nada mudou). */
+export const dataText = o => Object.entries(o).map(([k, v]) => `${k}.${Math.trunc(Number(v))}`).join('_');
+
 /** Põe a correção (ou o original) no ItemTable e no ItemMeta. */
 function applyOne(id, raw) {
 	const fields = {};
@@ -104,6 +116,7 @@ function applyOne(id, raw) {
 	else if (base.classNum === undefined) delete it.ClassNum;
 	else it.ClassNum = base.classNum;
 	ItemMeta.setLiveView(id, 'w' in fields ? fields.w : null);
+	ItemMeta.setLiveData(id, 'x' in fields ? dataOf(fields.x) : null);   // aba Dados (#936): peso, preço, tipo, posição, quem equipa
 	forgetVisual(id);
 	if (has) edits.set(id, fields);
 	else edits.delete(id);
@@ -193,6 +206,6 @@ if (typeof window !== 'undefined') window.addEventListener('ro-personagem-pronto
 /** O personagem logado é GM 99 (pela resposta do servidor; false até sincronizar). */
 export const isGM = () => gm;
 
-const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, original, edited, editedIds, pack, unpack };
+const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, original, edited, editedIds, pack, unpack, dataOf, dataText };
 globalThis.__itemEditLive = ItemEditLive;
 export default ItemEditLive;

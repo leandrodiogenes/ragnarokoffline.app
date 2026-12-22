@@ -542,3 +542,21 @@
 .ui-doctab .mk { width: 1ch; flex: none; color: var(--ui-ac); font-weight: 700; }
 .ui-doctab .x { width: 18px; height: 18px; flex: none; border: 0; background: none; color: var(--ui-tx-3); border-radius: 3px; padding: 0; line-height: 18px; font-size: calc(var(--ui-fs) + 1px); cursor: pointer; }
 .ui-doctab .x:hover { background: var(--ui-tile-h); color: var(--ui-bad); }
+
+/* SplitStack: painéis empilhados com divisórias de altura em % (#934; theme/SplitStack.js). A altura é flex-grow; o rótulo do % tem
+   largura fixa. */
+.ui-splitstack { display: flex; flex-direction: column; min-height: 0; }
+.ui-splitstack > .ui-ss-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.ui-ss-split { flex: none; height: 9px; cursor: row-resize; position: relative; touch-action: none; }
+.ui-ss-split::after { content: ""; position: absolute; left: 40%; right: 40%; top: 3px; height: 3px; border-radius: 2px; background: var(--ui-line-2); }
+.ui-ss-split:hover::after, .ui-ss-split.drag::after { background: var(--ui-ac); }
+.ui-ss-pane [data-ss-pct] { display: inline-block; min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--ui-tx-3); }
+
+/* CodeArea: campo de código com cores (#1034; theme/CodeArea.js, CodeMirror 6). As cores das palavras ficam no tema do próprio
+   CodeArea (tokens); aqui só a caixa, que tem o mesmo jeito de um campo do kit. */
+.ui-code { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-md); background: linear-gradient(var(--ui-field), var(--ui-field)), var(--ui-panel); overflow: hidden; }
+/* o fundo é opaco (o campo do escuro é translúcido): com tema próprio (#1035), sobre a janela do outro tema ficaria cinza */
+.ui-code:focus-within { border-color: var(--ui-ac-line); box-shadow: 0 0 0 1px var(--ui-ac-line); }
+.ui-code.bad { border-color: var(--ui-bad); box-shadow: 0 0 0 1px var(--ui-bad); }
+.ui-code.off { opacity: .55; }
+.ui-code > .cm-editor { flex: 1; min-height: 0; }

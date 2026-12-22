@@ -33,12 +33,18 @@ import ItemEditLive from './ItemEditLive.js';
 import ItemImage from './ItemImage.js';
 import ItemPack from './ItemPack.js';
 import DescModels from './DescModels.js';
+import BonusPane from './BonusPane.js';
+import DadosPane from './DadosPane.js';
+import EfeitosPane from './EfeitosPane.js';
+import ComboPane from './ComboPane.js';
+import FxRecipes from './FxRecipes.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import SkillTreeView from 'DB/Skills/SkillTreeView.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import TOKENS from 'UI/Components/UiTheme/UiTokens.css?raw';
 import TextFind from 'UI/Components/UiTheme/TextFind.js';
 import DocTabs from 'UI/Components/UiTheme/DocTabs.js';
+import CodeArea from 'UI/Components/UiTheme/CodeArea.js';
 
 const prefs = Preferences.get('ItemEditorWindow', { w: 0, h: 0, left: 300, vcol: 330, tcol: 380, tab: 'visual', chip: 'all', tipTheme: 'game', view: 'cards', limit: 300, cat: '', sort: 'id', galLimit: 300, picCat: '' }, 1.0);
 const SIZE = { minW: 900, minH: 560, defW: 1180, defH: 720, minLeft: 220, minRight: 520 };
@@ -248,9 +254,10 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 // blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
 // e o seletor do <head> não entra no shadow root
 const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
-const win = new GUIComponent('ItemEditorWindow', CSS + ItemVisual.css + THEMES);
+const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + FxRecipes.CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
+	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens"><button data-m="itens">Itens</button><button data-m="combos">Combos</button></span>
 	<button class="ui-titlebtn ie-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x ie-close" title="Fechar (Esc)">×</button></div>
 <div class="ui-win-body">
 	<div class="side">
@@ -278,8 +285,9 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 		<div class="ie-open" title="Itens abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa; arraste ou role a roda para ver as outras"></div>
 		<div class="head"><span class="ie-hicon"></span><div class="who"><h3 class="ie-hname">Escolha um item na lista</h3><div class="sub ie-hsub">&nbsp;</div></div>
 			<button class="ui-btn ie-pack" disabled title="Sprite, act, paleta, ícone, arte e folhas num .zip">Baixar pacote…</button></div>
-		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
+		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="dados">Dados</button><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="bonus">Bônus</button><button data-p="efeitos">Efeitos <span class="c ie-fxn">0</span></button><button data-p="combos">Combos <span class="c ie-cbn">0</span></button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
 		<div class="panes">
+			${DadosPane.HTML}
 			<div class="pane" data-p="visual">
 				<div class="col fixed ie-vcol" style="width:var(--ie-vcol,330px)">
 					<div class="ui-card"><h3 class="ui-sec">Ícone e arte</h3><div class="ui-card-body">
@@ -337,6 +345,13 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 					<div class="ie-rp" data-r="chk" hidden><div class="lint ie-lint"></div></div>
 				</div>
 			</div>
+			${BonusPane.HTML}
+			${EfeitosPane.HTML}
+			<div class="pane cpane" data-p="combos" hidden><div class="col grow">
+				<div class="hint">Conjuntos em que este item entra. O bônus liga quando todas as peças de uma das linhas estão vestidas.</div>
+				<div class="col ie-csets"></div>
+				<div><button class="ui-btn sm pri ie-cnew" title="Abre o editor de combos com este item na primeira linha">Novo combo com este item…</button></div>
+			</div></div>
 			<div class="pane" data-p="hist" hidden>
 				<div class="col grow">
 					<div class="hint">Cada salvamento guarda a versão anterior. "Voltar a esta versão" guarda a atual no histórico antes. A versão do original do jogo não pode ser excluída.</div>
@@ -351,6 +366,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 	<button class="ui-btn ghost danger ie-reset" disabled title="Apaga a correção: o item volta a ser o do jogo (2 cliques)">Voltar ao original</button>
 	<button class="ui-btn ghost ie-discard" disabled title="Descarta o que não foi salvo">Descartar</button>
 	<button class="ui-btn pri ie-save" disabled>Salvar</button></div>
+${ComboPane.HTML}
 <div class="ui-dialog ie-dlg" hidden><div class="box"></div></div>
 </div>`;
 win.needFocus = true;
@@ -395,7 +411,32 @@ function current(id) {
 	return { n: it.identifiedDisplayName || '', d: it.identifiedDescriptionName || '', i: it.identifiedResourceName || '',
 		c: it.ClassNum === undefined ? '' : String(it.ClassNum), w: String(ItemMeta.view(id) || ''), a: it.illustResourcesName || '' };
 }
-const FIELDS = ['n', 'd', 'i', 'a', 'c', 'w'];
+const FIELDS = ['n', 'd', 'i', 'a', 'c', 'w', ...BonusPane.KEYS, 'x'];
+/** O que só a ficha do servidor traz: os três scripts (#934; o editado, se houver, senão o do jogo) e os Dados editados (#936, `x`). */
+function scriptsOf(f) {
+	const o = {};
+	for (const k of BonusPane.KEYS) o[k] = ItemEditLive.unpack(f.ed && k in f.ed ? f.ed[k] : f.src?.[k] || '');
+	o.x = f.ed?.x ? ItemEditLive.unpack(f.ed.x) : '';
+	return o;
+}
+const withScripts = (obj, f) => (f?.src ? Object.assign(obj, scriptsOf(f)) : obj);
+/** Um item salvo por fora da aba dele (#1041): o client já vê, e a aba aberta sem mudanças passa a mostrar o novo. */
+function itemSaved(id, f) {
+	ItemEditLive.applyFicha(f);
+	for (const t of openTabs) {
+		if (t.id !== id || tabDirty(t)) continue;
+		t.saved = withScripts({ ...t.saved }, f);
+		t.draft = { ...t.saved };
+		t.ficha = f;
+		if (t === act) ({ saved, draft, ficha } = t);
+	}
+	if (id === sel) paintFicha();
+}
+let bonus = null;   // aba Bônus (BonusPane, #934)
+let dados = null;   // aba Dados (DadosPane, #936)
+let efeitos = null;   // aba Efeitos (EfeitosPane, #937)
+let combos = null;   // modo Combos (ComboPane, #938)
+const cbDetail = new Map();   // gid -> ficha do conjunto (aba Combos do item)
 const dirty = () => !!draft && !!saved && (!!files || FIELDS.some(k => draft[k] !== saved[k]));
 const isCardItem = id => !!id && (catOf(id) === 'card' || !!DB.getItemInfo(id).illustResourcesName);
 
@@ -657,6 +698,7 @@ async function select(id, tab, how = 'temp') {
 }
 async function activate(t) {
 	if (act && act !== t) stash();
+	if (act !== t) { bonus?.reset(); efeitos?.reset(); }
 	act = t;
 	sel = t.id;
 	({ draft, saved, ficha, files } = t);
@@ -673,6 +715,11 @@ async function activate(t) {
 	try {
 		const f = JSON.parse(await ItemEditLive.call(`get ${t.id}`));
 		t.ficha = f;
+		if (t.saved.s === undefined && f.src) {   // scripts: só a ficha traz (#934); o rascunho de texto não se perde
+			const sc = scriptsOf(f);
+			Object.assign(t.saved, sc);
+			for (const k of Object.keys(sc)) if (t.draft[k] === undefined) t.draft[k] = sc[k];
+		}
 		if (act !== t) return;
 		ficha = f;
 	} catch (error) {
@@ -734,6 +781,15 @@ function bindTabs() {
 
 // ---------------------------------------------------------------- buscar na descrição (Ctrl+F, #1013): componente TextFind do kit
 let finder = null;
+/** Ctrl+F: só com o foco na descrição (abre o TextFind dela). Num campo de script (CodeArea) a tecla segue para a busca do próprio
+ *  campo; fora dos dois, não faz nada (antes abria a busca da descrição de qualquer lugar da janela). */
+function findKey() {
+	const a = win.getRoot()?.activeElement;
+	if (CodeArea.hasFocus(win.getRoot())) return false;
+	if (!a || !a.matches?.('.ie-desc')) return false;
+	findOpen();
+	return true;
+}
 function findOpen() {
 	if (!sel || !draft) return;
 	if (prefs.tab !== 'texto') setTab('texto');
@@ -773,6 +829,60 @@ function paintFicha() {
 	$('.ie-dcount').textContent = has ? `${draft.d.split('\n').length} linhas` : '';
 	paintTip();
 	paintFoot();
+	bonus?.paint();
+	dados?.paint();
+	efeitos?.paint();
+	const fxn = has && draft.s !== undefined ? (String(draft.s).match(/hateffect\s*\(?\s*\w+\s*,\s*(?:true|1)/g) || []).length : 0;
+	$('.ie-fxn').textContent = String(fxn);
+	$('.ie-cbn').textContent = String(has && ficha?.id === sel && Array.isArray(ficha.cb) ? ficha.cb.length : 0);
+	if (prefs.tab === 'combos') paintItemCombos();
+}
+/** Aba Combos da ficha (#938): os conjuntos do item, com as peças, o script e "Abrir no editor de combos". */
+function paintItemCombos() {
+	const box = $('.ie-csets');
+	if (!box) return;
+	$('.ie-cnew').disabled = !sel;
+	const list = sel && ficha?.id === sel && Array.isArray(ficha.cb) ? ficha.cb : null;
+	if (!sel) { box.innerHTML = ''; return; }
+	if (!list) { box.innerHTML = '<div class="hint">Lendo o servidor…</div>'; return; }
+	if (!list.length) { box.innerHTML = '<div class="hint">Este item não entra em nenhum conjunto.</div>'; return; }
+	if (!box._tips) box._tips = ItemTooltip.delegate(box);   // tooltip de qualquer peça (data-tip-item)
+	box.innerHTML = list.map(([gid, flags, p]) => {
+		const d = cbDetail.get(gid);
+		const lines = combos.parseP(p);
+		const tag = flags & 2 ? 'criado' : flags & 1 ? 'editado' : 'nativo';
+		const { common, variants } = combos.summarize(lines);
+		return `<div class="cset" data-g="${gid}"><div class="cset-h"><b>${esc(d?.n || combos.title(lines))}</b><span class="ui-tag">${tag}${flags & 4 ? ' · desligado' : ''}</span>
+			<span class="grow"></span><button class="ui-btn sm" data-g="${gid}">Abrir no editor de combos</button></div>
+			${combos.piecesHtml(common, variants, sel)}
+			<pre class="cscr">${d ? esc(d.s || '(sem script)') : 'lendo o script…'}</pre></div>`;
+	}).join('');
+	fillIcons(box);
+	for (const [gid] of list) {
+		if (cbDetail.has(gid)) continue;
+		cbDetail.set(gid, null);
+		combos.fetch(gid).then(d => { cbDetail.set(gid, d); if (prefs.tab === 'combos') paintItemCombos(); }).catch(() => cbDetail.delete(gid));
+	}
+}
+/** Ícones dos itens nos marcadores <span class="ic" data-id> (o ItemSlot.img carrega depois; não dá para pôr como texto). */
+function fillIcons(el) {
+	for (const s of el.querySelectorAll('.ic[data-id]')) s.replaceWith(ItemSlot.img({ ITID: Number(s.dataset.id), IsIdentified: 1 }, 'ic'));
+}
+/** Seletor Itens | Combos (#938) no título. */
+function setMode(m) {
+	prefs.mode = m === 'combos' ? 'combos' : 'itens';
+	prefs.save?.();
+	$$('.ie-mode > button').forEach(b => b.classList.toggle('on', b.dataset.m === prefs.mode));
+	if (prefs.mode === 'combos') { combos?.show(); return; }
+	combos?.hide();
+	// um conjunto pode ter mudado no modo Combos: a aba Combos do item lê de novo
+	cbDetail.clear();
+	const id = sel;
+	if (id) ItemEditLive.call(`get ${id}`).then(body => { if (sel !== id) return; ficha = JSON.parse(body); if (act) act.ficha = ficha; paintFicha(); }).catch(() => {});
+}
+function openCombo(gid) {
+	setMode('combos');
+	combos?.show(gid);
 }
 function decodeSafe(t) {
 	try { return decodeURIComponent(t); } catch { return t; }
@@ -882,15 +992,20 @@ function setTab(tab) {
 	if (tab === 'texto') paintTip();
 	if (tab === 'visual') showVisual(50);
 	if (tab === 'hist') loadHist();
+	if (tab === 'bonus') bonus?.onShow();
+	if (tab === 'efeitos') efeitos?.onShow();
+	if (tab === 'combos') paintItemCombos();
 }
 
 // ---------------------------------------------------------------- salvar
 function changes() {
 	const orig = ItemEditLive.original(sel);
 	const base = { n: orig.name, d: orig.desc, i: orig.res, a: orig.illust || '', c: orig.classNum === undefined ? '' : String(orig.classNum), w: String(orig.view || '') };
+	if (ficha?.src && ficha.id === sel) Object.assign(base, Object.fromEntries(BonusPane.KEYS.map(k => [k, ItemEditLive.unpack(ficha.src[k] || '')])));
+	base.x = '';   // Dados: o rascunho já guarda só o que difere do item_db
 	const out = [];
 	for (const k of FIELDS) {
-		if (draft[k] === saved[k]) continue;
+		if (draft[k] === saved[k] || draft[k] === undefined) continue;
 		if (draft[k] === base[k] || ((k === 'c' || k === 'w') && draft[k] === '')) out.push(`-${k}`);
 		else out.push(`${k}=${k === 'c' || k === 'w' ? Number(draft[k]) : ItemEditLive.pack(k === 'i' || k === 'a' ? latin(draft[k]) : draft[k])}`);
 	}
@@ -983,13 +1098,19 @@ async function save() {
 			toast('Nada mudou.', 'warn');
 			return;
 		}
-		ficha = JSON.parse(await ItemEditLive.call(`set ${sel} ${list.join(' ')}`, 15000));
+		const line = `set ${sel} ${list.join(' ')}`;
+		if (line.length > 30000) throw new Error(`Grande demais para um salvamento (${Math.round(line.length / 1024)} KB; o teto é ~30 KB). Salve em partes: texto primeiro, scripts depois.`);
+		ficha = JSON.parse(await ItemEditLive.call(line, 15000));
 		ItemEditLive.applyFicha(ficha);
-		saved = current(sel);
+		saved = withScripts(current(sel), ficha);
 		draft = { ...saved };
-		toast('Salvo. Já vale no jogo para todos.', 'ok');
+		if (act) Object.assign(act, { saved, draft, ficha });
+		bonus?.reset();
+		toast(list.some(x => /^-?[seux]\b/.test(x)) ? 'Salvo. Já vale no jogo; quem está com o item foi recalculado.' : 'Salvo. Já vale no jogo para todos.', 'ok');
 	} catch (error) {
-		toast(error.message || String(error), 'bad');
+		const msg = error.message || String(error);
+		bonus?.showError(msg);
+		toast(msg, 'bad');
 	} finally {
 		busy = false;
 		paintFicha();
@@ -1002,7 +1123,7 @@ function serverStep(verb, okText) {
 }
 
 // ---------------------------------------------------------------- histórico
-const FIELD = { n: 'nome', d: 'descrição', i: 'ícone/arte', a: 'arte', c: 'ClassNum', w: 'View' };
+const FIELD = { n: 'nome', d: 'descrição', i: 'ícone/arte', a: 'arte', c: 'ClassNum', w: 'View', s: 'Script', e: 'EquipScript', u: 'UnEquipScript', x: 'dados' };
 async function loadHist() {
 	const body = $('.ie-hist');
 	if (!body || !sel) { body?.replaceChildren(); return; }
@@ -2156,6 +2277,8 @@ function applySplits() {
 	box.style.setProperty('--ie-left', `${left}px`);
 	box.style.setProperty('--ie-vcol', `${Math.max(260, Math.min(560, prefs.vcol || 330))}px`);
 	box.style.setProperty('--ie-tcol', `${Math.max(300, Math.min(1200, prefs.tcol || 380))}px`);
+	box.style.setProperty('--ie-bcol', `${Math.max(260, Math.min(760, prefs.bcol || 380))}px`);
+	box.style.setProperty('--ie-title-h', `${box.querySelector('.ie-title')?.offsetHeight || 36}px`);
 }
 function dragWith(handle, start, move) {
 	handle.addEventListener('pointerdown', event => {
@@ -2220,12 +2343,18 @@ win.open = function (id, tab) {
 	applySize();
 	paintList();
 	loadVersions();
-	if (id) select(id, tab);
+	if (id && tab === 'combos') { setMode('itens'); select(id, 'combos'); }
+	else if (id) { setMode('itens'); select(id, tab); }
 	else paintFicha();
 };
 win.close = function () {
 	this.keepOpen = false;
 	visual?.close();
+	// provas das receitas e da aba Efeitos saem do personagem com a janela
+	bonus?.fxReset?.();
+	combos?.fxReset?.();
+	efeitos?.reset();
+	ItemVisual.untry();
 	if (this.__active) this.remove();
 };
 win.toggle = function () {
@@ -2242,6 +2371,7 @@ win.onKeyDown = function (event) {
 win.onAppend = function () {
 	applySize();
 	setTab(prefs.tab || 'visual');
+	setMode(prefs.mode);
 	paintList();
 	paintFicha();
 	paintTabs();
@@ -2426,10 +2556,62 @@ win.init = function () {
 	// setas e letras no campo não andam com o personagem nem disparam atalho
 	root.addEventListener('keydown', e => { if (e.key !== 'Escape' && e.target.matches?.('input, textarea')) e.stopPropagation(); });
 	initResize();
+	combos = ComboPane.create({
+		$, $$, prefs, toast, esc, nameOf, root: () => win.getRoot(), sel: () => sel,
+		call: (line, timeout) => ItemEditLive.call(line, timeout), pack: ItemEditLive.pack, unpack: ItemEditLive.unpack,
+		pickItem, closeDialog, confirmDialog, fillIcons, icon: id => `<span class="ic" data-id="${id}"></span>`, catOf, DocTabs, CATEGORIES,
+		iconEl: id => ItemSlot.img({ ITID: id, IsIdentified: 1 }, 'ic'), typeOf: id => ItemMeta.get(id)?.type || '',
+		tips: el => ItemTooltip.delegate(el), searchAll: el => UiTheme.searchAll?.(el),
+		tryOn: id => ItemVisual.tryOn(id), untry: id => ItemVisual.untry(id), isOn: id => ItemVisual.isOn(id), playOnce: id => ItemVisual.playOnce(id),
+		openItem: (id, tab) => { setMode('itens'); select(id, tab, 'keep'); },
+		// #1041: gravar o desligar nas peças (o UnEquipScript atual, aba aberta com mudanças fica de fora, aba aberta atualiza)
+		scriptsOf, itemBusy: id => openTabs.some(t => t.id === id && tabDirty(t)), itemSaved,
+	});
+	$('.ie-mode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); });
+	$('.ie-csets').addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (b) openCombo(Number(b.dataset.g)); });
+	$('.ie-cnew').addEventListener('click', () => { if (sel) { setMode('combos'); combos.newWith(sel); } });
+	efeitos = EfeitosPane.create({
+		$, $$, toast, esc, nameOf, prefs, root: () => win.getRoot(), sel: () => sel, draft: () => draft, saved: () => saved,
+		changed: () => paintFicha(), visible: () => prefs.tab === 'efeitos' && !!win.__active && !combos?.visible(), openItem: id => select(id, 'efeitos', 'keep'),
+	});
+	dados = DadosPane.create({
+		$, $$, toast, root: () => win.getRoot(), sel: () => sel, draft: () => draft, ficha: () => ficha,
+		changed: () => paintFoot(), focused: () => win.getRoot()?.activeElement,
+	});
+	bonus = BonusPane.create({
+		$, $$, prefs, toast, esc, nameOf, dialog, closeDialog, setTab, allIds,
+		call: (line, timeout) => ItemEditLive.call(line, timeout), pack: ItemEditLive.pack, unpack: ItemEditLive.unpack,
+		root: () => win.getRoot(), sel: () => sel, draft: () => draft, saved: () => saved, ficha: () => ficha,
+		typeText: () => ItemMeta.typeText(sel), skillName: aegisSkill, putInDesc, openCombo, searchAll: el => UiTheme.searchAll?.(el),
+		changed: () => paintFoot(), openItem: id => select(id, 'bonus', 'keep'),
+	});
 	applySize();
 	bindTabs();
 	bindFind();
 };
+/** Nome da skill pelo AegisName ("MO_EXTREMITYFIST" → "Asura Strike"), para o Gerar descrição (#934). */
+let aegisMap = null;
+function aegisSkill(name) {
+	if (!aegisMap) {
+		aegisMap = new Map();
+		for (const id of Object.keys(SkillInfo)) if (SkillInfo[id]?.Name) aegisMap.set(String(SkillInfo[id].Name).toUpperCase(), SkillInfo[id].SkillName);
+	}
+	return aegisMap.get(String(name).toUpperCase()) || '';
+}
+/** Gerar descrição (#934): entra antes do primeiro separador (onde ficam os bônus) ou no fim. */
+function putInDesc(text) {
+	if (!draft) return;
+	const d = draft.d || '', add = String(text).replace(/\s+$/, '');
+	if (!add) return;
+	const m = /^_{5,}[ \t]*$/m.exec(d);
+	if (m) {
+		const head = d.slice(0, m.index);
+		draft.d = `${head}${head && !head.endsWith('\n') ? '\n' : ''}${add}\n${d.slice(m.index)}`;
+	} else draft.d = `${d}${d && !d.endsWith('\n') ? '\n' : ''}${add}`;
+	setTab('texto');
+	paintFicha();
+	toast('Posto na descrição (ainda não salvo).', 'ok');
+}
 async function serverStepWith(line, okText) {
 	if (busy || !sel) return;
 	busy = true;
@@ -2438,8 +2620,10 @@ async function serverStepWith(line, okText) {
 		ficha = JSON.parse(await ItemEditLive.call(line, 15000));
 		ItemEditLive.applyFicha(ficha);
 		files = null;
-		saved = current(sel);
+		saved = withScripts(current(sel), ficha);
 		draft = { ...saved };
+		if (act) Object.assign(act, { saved, draft, ficha });
+		bonus?.reset();
 		toast(okText, 'ok');
 	} catch (error) {
 		toast(error.message || String(error), 'bad');
@@ -2458,9 +2642,19 @@ ItemEditLive.onChange(changed => {
 	if (!win.__active) return;
 	if (prefs.sort === 'recent') loadVersions();
 	if (sel && changed.includes(sel) && !dirty()) {
+		const id = sel;
 		saved = current(sel);
 		draft = { ...saved };
 		paintFicha();
+		// os scripts só vêm na ficha: pede de novo (outro GM pode ter mudado o bônus)
+		ItemEditLive.call(`get ${id}`).then(body => {
+			if (sel !== id || dirty()) return;
+			ficha = JSON.parse(body);
+			saved = withScripts(current(id), ficha);
+			draft = { ...saved };
+			if (act) Object.assign(act, { saved, draft, ficha });
+			paintFicha();
+		}).catch(() => {});
 	}
 	for (const t of openTabs) if (t !== act && changed.includes(t.id) && !tabDirty(t)) { t.saved = current(t.id); t.draft = { ...t.saved }; t.ficha = null; }
 	paintTabs();
@@ -2475,8 +2669,12 @@ export function menuEntries(item) {
 	return ['-', {
 		label: 'Editar no editor de itens', icon: '✎',
 		submenu: [
+			{ label: 'Dados', icon: '⚙', action: () => win.open(id, 'dados') },
 			{ label: 'Visual', icon: '👒', action: () => win.open(id, 'visual') },
 			{ label: 'Texto', icon: '✍', action: () => win.open(id, 'texto') },
+			{ label: 'Bônus', icon: '✦', action: () => win.open(id, 'bonus') },
+			{ label: 'Efeitos', icon: '✧', action: () => win.open(id, 'efeitos') },
+			{ label: 'Combos', icon: '⛓', action: () => win.open(id, 'combos') },
 			{ label: 'Histórico', icon: '🕘', action: () => win.open(id, 'hist') },
 		],
 	}, { label: 'Baixar pacote…', icon: '⤓', action: () => { win.open(id); ItemPack.open(win, id, { dialog, closeDialog, toast }); } }];
@@ -2487,14 +2685,14 @@ export function menuEntries(item) {
 // nem para o navegador). Com um diálogo aberto não fazem nada.
 const dlgOpen = () => !!$('.ie-dlg') && !$('.ie-dlg').hidden;
 for (const [id, label, key, run] of [
-	['itemedit.tabclose', 'Editor de itens: fechar a aba do item', { code: 'KeyW', ctrl: true }, () => closeTab(act)],
-	['itemedit.tabnext', 'Editor de itens: próxima aba', { code: 'Tab', ctrl: true }, () => cycleTab(1)],
-	['itemedit.tabprev', 'Editor de itens: aba anterior', { code: 'Tab', ctrl: true, shift: true }, () => cycleTab(-1)],
-	['itemedit.find', 'Editor de itens: buscar na descrição', { code: 'KeyF', ctrl: true }, () => findOpen()],
+	['itemedit.tabclose', 'Editor de itens: fechar a aba do item', { code: 'KeyW', ctrl: true }, () => (combos?.visible() ? combos.closeActive() : closeTab(act))],
+	['itemedit.tabnext', 'Editor de itens: próxima aba', { code: 'Tab', ctrl: true }, () => (combos?.visible() ? combos.cycle(1) : cycleTab(1))],
+	['itemedit.tabprev', 'Editor de itens: aba anterior', { code: 'Tab', ctrl: true, shift: true }, () => (combos?.visible() ? combos.cycle(-1) : cycleTab(-1))],
+	['itemedit.find', 'Editor de itens: buscar no campo de texto com o foco', { code: 'KeyF', ctrl: true }, () => findKey()],
 ]) {
 	Hotkeys.register({
 		id, label, module: 'Editor de itens', group: 'itens', default: key, scope: 'window:ItemEditorWindow', typing: true, priority: 10,
-		run: () => { if (!dlgOpen()) run(); return true; },
+		run: () => (dlgOpen() ? true : run() !== false),   // false: a tecla segue (ex.: Ctrl+F num campo de script vai para a busca dele)
 	});
 }
 Hotkeys.register({

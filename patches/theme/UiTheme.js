@@ -9,6 +9,7 @@
  * - Quem desenha com cor no JS/canvas: UiTheme.on(fn) para redesenhar e UiTheme.color('--ui-ac') para ler.
  * - Tooltip/aviso com a opção "Sempre escuros": UiTheme.surface(host) põe o tema certo no host.
  * - Chat com tema próprio (opção "Chat"): UiTheme.chatSurface(host) em cada host do chat.
+ * - Editores de código com tema próprio (opção "Editores de código", #1035): UiTheme.codeSurface(el) em cada CodeArea.
  * - Janelas clássicas do jogo (opção "Janelas clássicas", épico 38): o GUIComponent chama UiTheme.classic(componente);
  *   a pele mora no ClassicSkin.js/.css e só vale com data-classic no host.
  *
@@ -20,7 +21,7 @@ import Preferences from 'Core/Preferences.js';
 import { winToast, winResult, clearWinToasts } from './UiToast.js';   // aviso de resultado na janela (#781); as prévias importam direto
 import { attach as classicAttach, watchClient as classicWatchClient } from './ClassicSkin.js';
 
-export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', accent: 'theme', classic: 'theme' };
+export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', code: 'app', accent: 'theme', classic: 'theme' };
 export const OPTIONS = {
 	theme: [['dark', 'Escuro'], ['light', 'Claro'], ['auto', 'Seguir o Windows']],
 	ident: [['none', 'Mesma para todos'], ['strip', 'Faixa no título'], ['accent', 'Destaque da janela']],
@@ -30,6 +31,7 @@ export const OPTIONS = {
 	tips: [['theme', 'Seguem o tema'], ['dark', 'Sempre escuros']],
 	sb: [['theme', 'Do tema'], ['game', 'Do jogo']],
 	chat: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro']],
+	code: [['app', 'Segue o app'], ['dark', 'Escuro'], ['light', 'Claro']],
 	accent: [['theme', 'Do tema'], ['gold', 'Dourado'], ['blue', 'Azul'], ['green', 'Verde'], ['teal', 'Turquesa'],
 		['purple', 'Roxo'], ['pink', 'Rosa'], ['red', 'Vermelho'], ['orange', 'Laranja']],
 	classic: [['theme', 'Do tema'], ['game', 'Originais do jogo']],
@@ -78,6 +80,7 @@ function apply() {
 	html.style.setProperty('--ui-fs', `${Number(o.fs) || 13}px`);
 	document.querySelectorAll('[data-ui-surface]').forEach(paintSurface);
 	for (const host of chatHosts) paintChat(host);
+	for (const el of codeHosts) paintCode(el);
 	for (const host of classicHosts) paintClassic(host);
 	for (const fn of listeners) { try { fn(state()); } catch (e) { console.error('[UiTheme]', e); } }
 }
@@ -93,6 +96,11 @@ function chatTheme(o = current()) { return o.chat === 'dark' || o.chat === 'ligh
 // Host fora da tela (aba destacada fechada) continua na lista: ao voltar já está no tema certo. São poucos.
 function paintChat(host) { host.setAttribute('data-ui-theme', chatTheme()); }
 
+// Editores de código (CodeArea do kit, #1035): tema próprio, opção "Editores de código" do Aparência, como a do chat.
+const codeHosts = new Set();
+function codeTheme(o = current()) { return o.code === 'dark' || o.code === 'light' ? o.code : resolved(o); }
+function paintCode(el) { el.setAttribute('data-ui-theme', codeTheme()); }
+
 // Janelas clássicas do jogo com a pele do tema (épico 38): data-classic="dark|light" liga a pele; sem ele, original.
 const classicHosts = new Set();
 function paintClassic(host) {
@@ -101,7 +109,7 @@ function paintClassic(host) {
 	if (o.sb === 'theme') host.setAttribute('data-cs-sb', ''); else host.removeAttribute('data-cs-sb');
 }
 
-function state() { return { ...current(), resolved: resolved(), chatResolved: chatTheme() }; }
+function state() { return { ...current(), resolved: resolved(), chatResolved: chatTheme(), codeResolved: codeTheme() }; }
 
 /**
  * Campo numérico com máscara de milhar (1.234.567). O `value` do campo continua devolvendo só os dígitos ("1234567"),
@@ -236,6 +244,19 @@ const UiTheme = {
 		if (l <= target) return color;
 		const k = target / l;
 		return '#' + [r, g, b].map(v => Math.round(Math.min(1, v * k) * 255).toString(16).padStart(2, '0')).join('');
+	},
+	/** 'dark' | 'light' dos editores de código agora (opção "Editores de código": segue o app ou fixo). */
+	codeTheme: () => codeTheme(),
+	/**
+	 * Editor de código (o CodeArea chama ao montar): o elemento ganha data-ui-theme com o tema dos editores e acompanha as
+	 * mudanças. Os tokens do tema valem pelo seletor [data-ui-theme] (o CodeArea põe os blocos do UiTokens no root dele).
+	 * Devolve a função que tira o elemento da lista (CodeArea.destroy).
+	 */
+	codeSurface(el) {
+		if (!el) return () => {};
+		codeHosts.add(el);
+		paintCode(el);
+		return () => codeHosts.delete(el);
 	},
 	/** 'dark' | 'light' do chat agora (opção "Chat": segue o app ou fixo). */
 	chatTheme: () => chatTheme(),

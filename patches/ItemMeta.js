@@ -30,8 +30,9 @@ const EQUIP = new Set(['Armor', 'Weapon', 'Ammo', 'Shadowgear', 'Petarmor'].map(
 const J = META.jobl, IJ = META.itemj, M = META.mapid;
 const B21 = J['2_1'], B22 = J['2_2'];
 
-/** Linha crua da tabela ou null. */
-function row(itid) { return META.i[String(itid)] || null; }
+/** Linha crua da tabela ou null (com os Dados do editor de itens por cima, #936). */
+function row(itid) { return LIVE_ROW[String(itid)] || META.i[String(itid)] || null; }
+const LIVE_ROW = Object.create(null);
 const idOf = item => (item && typeof item === 'object' ? item.ITID : Number(item)) || 0;
 
 /** Dados do item (id ou item) ou null. */
@@ -372,13 +373,63 @@ export function setLiveView(item, value) {
 	if (value === null || value === undefined) delete LIVE_VIEW[id];
 	else LIVE_VIEW[id] = Number(value) || 0;
 }
+// Editor de itens, aba Dados (#936): números do item_db do rAthena → formato da tabela compilada
+const RA_TYPE = { 0: 'Healing', 2: 'Usable', 3: 'Etc', 4: 'Armor', 5: 'Weapon', 6: 'Card', 7: 'Petegg', 8: 'Petarmor', 10: 'Ammo', 11: 'Delayconsume', 12: 'Shadowgear', 18: 'Cash' };
+export const RA_WEAPON = ['Fist', 'Dagger', '1hSword', '2hSword', '1hSpear', '2hSpear', '1hAxe', '2hAxe', 'Mace', '2hMace', 'Staff', 'Bow', 'Knuckle',
+	'Musical', 'Whip', 'Book', 'Katar', 'Revolver', 'Rifle', 'Gatling', 'Shotgun', 'Grenade', 'Huuma', '2hStaff'];
+export const RA_AMMO = ['', 'Arrow', 'Dagger', 'Bullet', 'Shell', 'Grenade', 'Shuriken', 'Kunai', 'Cannonball', 'Throwweapon'];
+/** Nomes de posição (os da tabela) de uma máscara de bits do rAthena. */
+export function locNames(mask) {
+	const out = [];
+	let m = Number(mask) || 0;
+	for (const [name, bit] of [['Both_Hand', 0x22], ['Both_Accessory', 0x88]]) if ((m & bit) === bit) { out.push(name); m &= ~bit; }
+	for (const [name, bit] of Object.entries(LOC_BIT)) if (bit !== 0x22 && bit !== 0x88 && (m & bit) === bit) out.push(name);
+	return out;
+}
+/**
+ * Dados do item corrigidos pelo editor (ItemEditLive): `o` = os campos do servidor que mudaram ({ t, st, l, w, s, el, ex, sx, tr, j0, j1, j2, cu })
+ * por cima da linha compilada; null volta ao original. Vale para peso, preço, tipo, posição, nível, sexo e quem equipa.
+ */
+export function setLiveData(item, o) {
+	const id = String(idOf(item));
+	delete LIVE_ROW[id];
+	if (!o || !Object.keys(o).length) return;
+	const base = META.i[id] || [0, 0, T('Etc'), -1, 0, 0, 0, -1, 2, 0];
+	const r = base.length > 4 ? base.slice() : [...base.slice(0, 4), 0, 0, 0, -1, 2, base[4] || 0];
+	if ('s' in o) r[0] = Number(o.s) || 0;
+	if ('w' in o) r[1] = Number(o.w) || 0;
+	if ('t' in o && RA_TYPE[o.t] !== undefined) r[2] = T(RA_TYPE[o.t]);
+	if ('st' in o || 't' in o) {
+		const type = TYPES[r[2]];
+		const st = Number('st' in o ? o.st : -1);
+		const name = type === 'Weapon' ? RA_WEAPON[st] : type === 'Ammo' ? RA_AMMO[st] : type === 'Card' ? (st === 1 ? 'Enchant' : 'Normal') : '';
+		const i = name ? META.subtypes.indexOf(name) : -1;
+		r[3] = i >= 0 ? i : 'st' in o ? -1 : r[3];
+	}
+	if ('el' in o) r[4] = Number(o.el) || 0;
+	if ('ex' in o) r[5] = Number(o.ex) || 0;
+	if ('l' in o) r[6] = locNames(o.l).reduce((m, n) => m | (META.loc.indexOf(n) >= 0 ? 1 << META.loc.indexOf(n) : 0), 0);
+	if (['j0', 'j1', 'j2', 'cu'].some(k => k in o)) {
+		const cur = r[7] >= 0 ? META.sets[r[7]] : [-1, -1, -1, IJ.ALL];
+		const v = k => (Number(o[k]) < 0 ? 0xFFFFFFFF : Number(o[k]) % 4294967296);   // como o gerador: bits de família < 32
+		const set = ['j0', 'j1', 'j2'].map((k, i) => (k in o ? v(k) : cur[i])).concat('cu' in o ? Number(o.cu) : cur[3]);
+		let i = META.sets.findIndex(s => s.every((x, j) => x === set[j]));
+		if (i < 0) i = META.sets.push(set) - 1;
+		r[7] = i;
+	}
+	if ('sx' in o) r[8] = Number(o.sx);
+	if ('tr' in o) r[9] = (r[9] & ~1) | ((Number(o.tr) & 8) ? 1 : 0);
+	LIVE_ROW[id] = r;
+}
+/** Linha compilada, sem a correção do editor (para a aba Dados comparar). */
+export const baseRow = item => META.i[String(idOf(item))] || null;
 /** View da tabela compilada, sem a correção do editor. */
 export function baseView(item) {
 	return (META.vw && META.vw[String(idOf(item))]) || 0;
 }
 
 const ItemMeta = {
-	get, known, ids, hatEffect, view, setLiveView, baseView, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, hatEffect, view, setLiveView, baseView, setLiveData, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -15,11 +16,14 @@
 
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
+#include <common/utilities.hpp>
 
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../pc.hpp"
+#include "../script.hpp"
+#include "../status.hpp"
 #include "../population_engine.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -28,9 +32,19 @@ namespace midgard {
 namespace {
 
 constexpr int32 GM_LEVEL = 99;
-constexpr size_t NF = 6;
-constexpr const char* KEYS[NF] = { "n", "d", "i", "a", "c", "w" };
-constexpr size_t MAX_LEN[NF] = { 600, 30000, 400, 400, 8, 8 };   // texto codificado (encodeURIComponent)
+constexpr size_t NF = 10;
+constexpr const char* KEYS[NF] = { "n", "d", "i", "a", "c", "w", "s", "e", "u", "x" };
+constexpr size_t MAX_LEN[NF] = { 600, 30000, 400, 400, 8, 8, 24000, 12000, 12000, 600 };   // texto codificado (encodeURIComponent)
+constexpr size_t K_DATA = 9;     // x: dados do item_db, "t.5_l.256_w.10" (#936)
+constexpr size_t K_SCRIPT = 6;   // s Script, e EquipScript, u UnEquipScript (#934)
+constexpr const char* SCRIPT_NAME[3] = { "Script", "EquipScript", "UnEquipScript" };
+/// `n`, `d`, ... na ordem de KEYS, para os SELECT/INSERT
+std::string cols() {
+	std::string o;
+	for (size_t k = 0; k < NF; ++k)
+		o += (k ? ", `" : "`") + std::string(KEYS[k]) + "`";
+	return o;
+}
 constexpr int32 HIST_MAX = 50;
 
 struct s_row {
@@ -121,11 +135,12 @@ std::string jstr(const std::string& s) {
 }
 std::string sqlv(bool has, const std::string& v) { return has ? "'" + v + "'" : "NULL"; }
 
-std::string fields_json(const s_row& r) {
+/// scripts = false: sem s/e/u (o `since` vai a todo jogador no login, e o client só usa os campos que ele desenha)
+std::string fields_json(const s_row& r, bool scripts = true) {
 	std::string o = "{";
 	for (size_t k = 0; k < NF; ++k)
-		if (r.has[k])
-			o += (o.size() > 1 ? ",\"" : "\"") + std::string(KEYS[k]) + "\":" + (k >= 4 ? r.v[k] : "\"" + r.v[k] + "\"");
+		if (r.has[k] && (scripts || k < K_SCRIPT || k >= K_SCRIPT + 3))
+			o += (o.size() > 1 ? ",\"" : "\"") + std::string(KEYS[k]) + "\":" + (k == 4 || k == 5 ? r.v[k] : "\"" + r.v[k] + "\"");
 	return o + "}";
 }
 
@@ -170,6 +185,329 @@ bool apply_look(uint32 id, const s_row* r) {
 	return data->look != before;
 }
 
+// ---------------------------------------------------------------- scripts (#934)
+
+/// Texto original dos três scripts de cada item, guardado pelo gancho no itemdb.cpp ao ler o item_db (o rAthena só guarda o
+/// script compilado). Base da aba Bônus e da busca "Scripts de outro item".
+std::unordered_map<uint32, std::array<std::string, 3>> g_src;
+/// Script compilado original de cada item com script editado (o item_data aponta para o nosso; o original volta no "voltar").
+struct s_code0 { std::array<script_code*, 3> code{}; std::array<bool, 3> saved{}; };
+std::unordered_map<uint32, s_code0> g_code0;
+/// Último erro do parse_script (gancho no script.cpp); só vale durante compile().
+bool g_capture = false, g_failed = false;
+int32 g_err_line = 0;
+std::string g_err_msg, g_err_text;
+
+std::string unpct(const std::string& s) {
+	std::string o;
+	for (size_t i = 0; i < s.size(); ++i)
+		if (s[i] == '%' && i + 2 < s.size()) {
+			o += static_cast<char>(std::strtol(s.substr(i + 1, 2).c_str(), nullptr, 16));
+			i += 2;
+		} else
+			o += s[i];
+	return o;
+}
+
+/// Compila sem aplicar. ok = compilou (ou vazio); code = o compilado (nullptr se vazio). Quem recebe o code é dono dele.
+bool compile(const std::string& text, script_code** code) {
+	*code = nullptr;
+	g_capture = true;
+	g_failed = false;
+	g_err_line = 0;
+	g_err_msg.clear();
+	g_err_text.clear();
+	script_code* c = parse_script(text.c_str(), "itemedit", 1, SCRIPT_IGNORE_EXTERNAL_BRACKETS);
+	g_capture = false;
+	if (g_failed) {
+		if (c != nullptr)
+			script_free_code(c);
+		return false;
+	}
+	*code = c;
+	return true;
+}
+/// Confere sem gravar. "" = ok; senão "Script, linha 3: <mensagem>|<texto da linha>".
+std::string check_script(size_t k, const std::string& encoded) {
+	script_code* code = nullptr;
+	if (compile(unpct(encoded), &code)) {
+		if (code != nullptr)
+			script_free_code(code);
+		return "";
+	}
+	return std::string(SCRIPT_NAME[k - K_SCRIPT]) + ", linha " + std::to_string(g_err_line) + ": " + g_err_msg;
+}
+
+script_code** slot_of(item_data& d, size_t j) { return j == 0 ? &d.script : j == 1 ? &d.equip_script : &d.unequip_script; }
+
+/// Troca os scripts do item_data pelos editados (ou devolve os originais). true se mudou alguma coisa.
+bool apply_scripts(uint32 id, const s_row* r) {
+	const std::shared_ptr<item_data> data = item_db.find(id);
+	if (data == nullptr)
+		return false;
+	bool changed = false;
+	for (size_t j = 0; j < 3; ++j) {
+		const size_t k = K_SCRIPT + j;
+		script_code** slot = slot_of(*data, j);
+		auto it = g_code0.find(id);
+		const bool saved = it != g_code0.end() && it->second.saved[j];
+		if (r != nullptr && r->has[k]) {
+			script_code* code = nullptr;
+			if (!compile(unpct(r->v[k]), &code)) {
+				ShowWarning("Midgard: editor de itens, %s do item %u não compila mais; fica o original.\n", SCRIPT_NAME[j], id);
+				continue;
+			}
+			s_code0& o = g_code0[id];
+			if (!o.saved[j]) {
+				o.code[j] = *slot;   // o original fica guardado (não é liberado)
+				o.saved[j] = true;
+			} else if (*slot != nullptr)
+				script_free_code(*slot);   // o editado anterior
+			*slot = code;
+			changed = true;
+		} else if (saved) {
+			if (*slot != nullptr)
+				script_free_code(*slot);
+			*slot = it->second.code[j];
+			it->second.saved[j] = false;
+			it->second.code[j] = nullptr;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+/// Quem está com o item (ou com a carta) num equipamento vestido recalcula os bônus. Usável não precisa: o Script roda no uso.
+void refresh_bonus(uint32 nameid) {
+	s_mapiterator* iter = mapit_geteachpc();
+	for (auto* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter))) {
+		if (sd == nullptr || !sd->state.active)
+			continue;
+		bool has = false;
+		for (int32 e = 0; e < EQI_MAX && !has; ++e) {
+			const int16 i = sd->equip_index[e];
+			if (i < 0 || sd->inventory_data[i] == nullptr)
+				continue;
+			const item& it = sd->inventory.u.items_inventory[i];
+			has = it.nameid == nameid;
+			for (int32 c = 0; c < MAX_SLOTS && !has; ++c)
+				has = it.card[c] == nameid;
+		}
+		if (has)
+			status_calc_pc(sd, SCO_FORCE);
+	}
+	mapit_free(iter);
+}
+
+/// Busca "Scripts de outro item" por bônus: itens cujo script atual (editado ou original) tem a palavra inteira.
+std::string uses(const std::string& word, int32 limit) {
+	auto is_word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	auto has_word = [&](const std::string& s) {
+		for (size_t p = s.find(word); p != std::string::npos; p = s.find(word, p + 1))
+			if ((p == 0 || !is_word(s[p - 1])) && (p + word.size() >= s.size() || !is_word(s[p + word.size()])))
+				return true;
+		return false;
+	};
+	std::vector<uint32> found;
+	int32 total = 0;
+	for (const auto& [id, src] : item_db) {
+		const auto row = g_rows.find(id);
+		bool hit = false;
+		for (size_t j = 0; j < 3 && !hit; ++j) {
+			const size_t k = K_SCRIPT + j;
+			hit = row != g_rows.end() && row->second.has[k] ? has_word(unpct(row->second.v[k])) : has_word(g_src.count(id) ? g_src[id][j] : std::string());
+		}
+		if (hit)
+			found.push_back(id);
+	}
+	std::sort(found.begin(), found.end());
+	total = static_cast<int32>(found.size());
+	if (found.size() > static_cast<size_t>(limit))
+		found.resize(limit);
+	std::string d;
+	for (uint32 id : found)
+		d += (d.empty() ? "" : ",") + std::to_string(id);
+	return "ok|{\"n\":" + std::to_string(total) + ",\"d\":[" + d + "]}";
+}
+
+/// Os três scripts originais de um item, codificados.
+std::string src_json(uint32 id) {
+	const auto it = g_src.find(id);
+	std::string o = "{";
+	for (size_t j = 0; j < 3; ++j)
+		o += std::string(j ? ",\"" : "\"") + KEYS[K_SCRIPT + j] + "\":\"" + (it != g_src.end() ? pct(it->second[j]) : "") + "\"";
+	return o + "}";
+}
+
+/// Conjuntos (combos) em que o item entra: só as peças (edição dos combos: #938).
+std::string combos_json(const item_data& d) {
+	std::string o = "[";
+	for (const auto& c : d.combos) {
+		if (c == nullptr)
+			continue;
+		o += o.size() > 1 ? ",[" : "[";
+		for (size_t i = 0; i < c->nameid.size(); ++i)
+			o += (i ? "," : "") + std::to_string(c->nameid[i]);
+		o += "]";
+	}
+	return o + "]";
+}
+
+// ---------------------------------------------------------------- dados do item_db (#936)
+
+/// Um campo numérico do item_data editável na aba Dados: chave curta, faixa e como ler/gravar.
+struct s_dfield {
+	const char* key;
+	int64 lo, hi;
+	int64 (*get)(const item_data&);
+	void (*set)(item_data&, int64);
+};
+uint64 jmask(int64 v) { return v < 0 ? UINT64_MAX : static_cast<uint64>(v); }
+int64 jval(uint64 v) { return v == UINT64_MAX ? -1 : static_cast<int64>(v & 0xFFFFFFFFFFFFull); }
+bool trade_bit(const item_data& d, int32 b) {
+	const auto& t = d.flag.trade_restriction;
+	const bool v[9] = { t.drop, t.trade, t.trade_partner, t.sell, t.cart, t.storage, t.guild_storage, t.mail, t.auction };
+	return v[b];
+}
+void set_trade(item_data& d, int64 m) {
+	auto& t = d.flag.trade_restriction;
+	t.drop = m & 1; t.trade = m & 2; t.trade_partner = m & 4; t.sell = m & 8; t.cart = m & 16;
+	t.storage = m & 32; t.guild_storage = m & 64; t.mail = m & 128; t.auction = m & 256;
+}
+const s_dfield DFIELDS[] = {
+	{ "t", 0, 18, [](const item_data& d) -> int64 { return d.type; }, [](item_data& d, int64 v) { d.type = static_cast<item_types>(v); } },
+	{ "st", 0, 255, [](const item_data& d) -> int64 { return d.subtype; }, [](item_data& d, int64 v) { d.subtype = static_cast<uint8>(v); } },
+	{ "l", 0, 0x7FFFFFFF, [](const item_data& d) -> int64 { return d.equip; }, [](item_data& d, int64 v) { d.equip = static_cast<uint32>(v); } },
+	{ "w", 0, 1000000, [](const item_data& d) -> int64 { return d.weight; }, [](item_data& d, int64 v) { d.weight = static_cast<uint32>(v); } },
+	{ "b", 0, 1000000000, [](const item_data& d) -> int64 { return d.value_buy; }, [](item_data& d, int64 v) { d.value_buy = static_cast<uint32>(v); } },
+	{ "s", 0, 1000000000, [](const item_data& d) -> int64 { return d.value_sell; }, [](item_data& d, int64 v) { d.value_sell = static_cast<uint32>(v); } },
+	{ "a", 0, 1000000, [](const item_data& d) -> int64 { return d.atk; }, [](item_data& d, int64 v) { d.atk = static_cast<uint32>(v); } },
+#ifdef RENEWAL
+	{ "m", 0, 1000000, [](const item_data& d) -> int64 { return d.matk; }, [](item_data& d, int64 v) { d.matk = static_cast<uint32>(v); } },
+#endif
+	{ "d", 0, 1000000, [](const item_data& d) -> int64 { return d.def; }, [](item_data& d, int64 v) { d.def = static_cast<uint32>(v); } },
+	{ "r", 0, 30, [](const item_data& d) -> int64 { return d.range; }, [](item_data& d, int64 v) { d.range = static_cast<uint16>(v); } },
+	{ "sl", 0, MAX_SLOTS, [](const item_data& d) -> int64 { return d.slots; }, [](item_data& d, int64 v) { d.slots = static_cast<uint16>(v); } },
+	{ "el", 0, 1000, [](const item_data& d) -> int64 { return d.elv; }, [](item_data& d, int64 v) { d.elv = static_cast<uint16>(v); } },
+	{ "ex", 0, 1000, [](const item_data& d) -> int64 { return d.elvmax; }, [](item_data& d, int64 v) { d.elvmax = static_cast<uint16>(v); } },
+	{ "wl", 0, 5, [](const item_data& d) -> int64 { return d.weapon_level; }, [](item_data& d, int64 v) { d.weapon_level = static_cast<uint16>(v); } },
+	{ "al", 0, 5, [](const item_data& d) -> int64 { return d.armor_level; }, [](item_data& d, int64 v) { d.armor_level = static_cast<uint16>(v); } },
+	{ "sx", 0, 2, [](const item_data& d) -> int64 { return d.sex; }, [](item_data& d, int64 v) { d.sex = static_cast<uint8>(v); } },
+	{ "rf", 0, 1, [](const item_data& d) -> int64 { return d.flag.no_refine ? 0 : 1; }, [](item_data& d, int64 v) { d.flag.no_refine = v ? 0 : 1; } },
+	{ "gr", 0, 1, [](const item_data& d) -> int64 { return d.flag.gradable; }, [](item_data& d, int64 v) { d.flag.gradable = v ? 1 : 0; } },
+	{ "tr", 0, 511, [](const item_data& d) -> int64 { int64 m = 0; for (int32 b = 0; b < 9; ++b) m |= trade_bit(d, b) ? (1LL << b) : 0; return m; }, set_trade },
+	{ "j0", -1, 0xFFFFFFFFFFFFll, [](const item_data& d) -> int64 { return jval(d.class_base[0]); }, [](item_data& d, int64 v) { d.class_base[0] = jmask(v); } },
+	{ "j1", -1, 0xFFFFFFFFFFFFll, [](const item_data& d) -> int64 { return jval(d.class_base[1]); }, [](item_data& d, int64 v) { d.class_base[1] = jmask(v); } },
+	{ "j2", -1, 0xFFFFFFFFFFFFll, [](const item_data& d) -> int64 { return jval(d.class_base[2]); }, [](item_data& d, int64 v) { d.class_base[2] = jmask(v); } },
+	{ "cu", 0, 0xFFFF, [](const item_data& d) -> int64 { return d.class_upper; }, [](item_data& d, int64 v) { d.class_upper = static_cast<uint16>(v); } },
+};
+constexpr size_t ND = sizeof(DFIELDS) / sizeof(DFIELDS[0]);
+using s_dvals = std::array<int64, ND>;
+/// Valores originais (do item_db) dos itens com Dados editados.
+std::unordered_map<uint32, s_dvals> g_data0;
+
+s_dvals read_data(const item_data& d) {
+	s_dvals v{};
+	for (size_t i = 0; i < ND; ++i)
+		v[i] = DFIELDS[i].get(d);
+	return v;
+}
+void write_data(item_data& d, const s_dvals& v) {
+	for (size_t i = 0; i < ND; ++i)
+		DFIELDS[i].set(d, v[i]);
+}
+/// "t.5_l.256_j0.-1" -> pares (índice do campo, valor). false se tem chave ou valor inválido.
+bool parse_data(const std::string& x, std::vector<std::pair<size_t, int64>>& out) {
+	out.clear();
+	size_t p = 0;
+	while (p < x.size()) {
+		size_t e = x.find('_', p);
+		if (e == std::string::npos)
+			e = x.size();
+		const std::string tok = x.substr(p, e - p);
+		p = e + 1;
+		const size_t dot = tok.find('.');
+		if (dot == std::string::npos || dot == 0 || dot + 1 >= tok.size())
+			return false;
+		const std::string key = tok.substr(0, dot), val = tok.substr(dot + 1);
+		size_t i = ND;
+		for (size_t j = 0; j < ND; ++j)
+			if (key == DFIELDS[j].key)
+				i = j;
+		if (i == ND || val.size() > 16 || val.find_first_not_of("-0123456789") != std::string::npos || val.find('-', 1) != std::string::npos)
+			return false;
+		const int64 v = std::atoll(val.c_str());
+		if (v < DFIELDS[i].lo || v > DFIELDS[i].hi)
+			return false;
+		out.emplace_back(i, v);
+	}
+	return true;
+}
+std::string data_json(const s_dvals& v) {
+	std::string o = "{";
+	for (size_t i = 0; i < ND; ++i)
+		o += std::string(i ? ",\"" : "\"") + DFIELDS[i].key + "\":" + std::to_string(v[i]);
+	return o + "}";
+}
+
+/// Troca os Dados do item_data pelos editados (ou devolve os originais). true se mudou alguma coisa.
+bool apply_data(uint32 id, const s_row* r) {
+	const std::shared_ptr<item_data> data = item_db.find(id);
+	if (data == nullptr)
+		return false;
+	const s_dvals before = read_data(*data);
+	auto orig = g_data0.find(id);
+	std::vector<std::pair<size_t, int64>> list;
+	if (r != nullptr && r->has[K_DATA] && parse_data(r->v[K_DATA], list) && !list.empty()) {
+		if (orig == g_data0.end())
+			orig = g_data0.emplace(id, before).first;
+		s_dvals v = orig->second;
+		for (const auto& [i, val] : list)
+			v[i] = val;
+		write_data(*data, v);
+	} else if (orig != g_data0.end()) {
+		write_data(*data, orig->second);
+		g_data0.erase(orig);
+	}
+	return read_data(*data) != before;
+}
+
+/// Quem tem o item: peso de novo, a lista da mochila de novo (tipo, posição) e, se veste, confere se ainda pode e recalcula.
+void refresh_holders(uint32 nameid) {
+	s_mapiterator* iter = mapit_geteachpc();
+	for (auto* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter))) {
+		if (sd == nullptr || !sd->state.active)
+			continue;
+		bool has = false, worn = false;
+		uint32 weight = 0;
+		for (int32 i = 0; i < MAX_INVENTORY; ++i) {
+			const item& it = sd->inventory.u.items_inventory[i];
+			if (it.nameid == 0 || sd->inventory_data[i] == nullptr)
+				continue;
+			weight += sd->inventory_data[i]->weight * it.amount;
+			if (it.nameid != nameid)
+				continue;
+			has = true;
+			if (it.equip == 0)
+				continue;
+			worn = true;
+			if ((it.equip & ~pc_equippoint(sd, i)) != 0 || pc_isequip(sd, i) != ITEM_EQUIP_ACK_OK)
+				pc_unequipitem(sd, i, 2);   // a posição ou quem equipa mudou: tira (o jogador veste de novo)
+		}
+		if (!has)
+			continue;
+		if (sd->weight != weight) {
+			sd->weight = weight;
+			clif_updatestatus(*sd, SP_WEIGHT);
+		}
+		if (worn)
+			status_calc_pc(sd, SCO_FORCE);
+		if (sd->fd > 0 && !population_engine_is_population_pc(sd->id))
+			clif_inventorylist(sd);
+	}
+	mapit_free(iter);
+}
+
 void broadcast(uint32 id) {
 	const std::string line = "@@event itemedit " + std::to_string(id) + " " + std::to_string(g_versao);
 	s_mapiterator* iter = mapit_geteachpc();
@@ -195,11 +533,11 @@ s_row row_of(const std::vector<std::pair<bool, std::string>>& r, size_t first) {
 bool load() {
 	g_rows.clear();
 	g_versao = 0;
-	for (const auto& r : rows("SELECT `item_id`, `n`, `d`, `i`, `a`, `c`, `w`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por` FROM `midgard_itemedit_item`", 10)) {
+	for (const auto& r : rows("SELECT `item_id`, " + cols() + ", `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por` FROM `midgard_itemedit_item`", 4 + static_cast<int32>(NF))) {
 		s_row row = row_of(r, 1);
-		row.versao = static_cast<uint32>(std::strtoul(r[7].second.c_str(), nullptr, 10));
-		row.at = r[8].second;
-		row.por = safe(r[9].second, 80) ? r[9].second : "";
+		row.versao = static_cast<uint32>(std::strtoul(r[1 + NF].second.c_str(), nullptr, 10));
+		row.at = r[2 + NF].second;
+		row.por = safe(r[3 + NF].second, 80) ? r[3 + NF].second : "";
 		g_versao = std::max(g_versao, row.versao);
 		g_rows[static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10))] = std::move(row);
 	}
@@ -214,7 +552,7 @@ bool snapshot(uint32 id) {
 	const auto it = g_rows.find(id);
 	const s_row empty;
 	const s_row& r = it != g_rows.end() ? it->second : empty;
-	std::string sql = "INSERT INTO `midgard_itemedit_hist` (`item_id`, `versao`, `n`, `d`, `i`, `a`, `c`, `w`, `por`, `at`) VALUES ("
+	std::string sql = "INSERT INTO `midgard_itemedit_hist` (`item_id`, `versao`, " + cols() + ", `por`, `at`) VALUES ("
 		+ std::to_string(id) + "," + std::to_string(r.versao);
 	for (size_t k = 0; k < NF; ++k)
 		sql += "," + sqlv(r.has[k], r.v[k]);
@@ -230,11 +568,13 @@ bool snapshot(uint32 id) {
 bool write(uint32 id, s_row row, map_session_data* sd) {
 	row.versao = ++g_versao;
 	row.por = sd != nullptr ? pct(sd->status.name) : "";
-	std::string sql = "INSERT INTO `midgard_itemedit_item` (`item_id`, `n`, `d`, `i`, `a`, `c`, `w`, `versao`, `por`, `at`) VALUES (" + std::to_string(id);
+	std::string sql = "INSERT INTO `midgard_itemedit_item` (`item_id`, " + cols() + ", `versao`, `por`, `at`) VALUES (" + std::to_string(id);
 	for (size_t k = 0; k < NF; ++k)
 		sql += "," + sqlv(row.has[k], row.v[k]);
-	sql += "," + std::to_string(row.versao) + ",'" + row.por + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `n` = VALUES(`n`), `d` = VALUES(`d`), `i` = VALUES(`i`),"
-		" `a` = VALUES(`a`), `c` = VALUES(`c`), `w` = VALUES(`w`), `versao` = VALUES(`versao`), `por` = VALUES(`por`), `at` = VALUES(`at`)";
+	sql += "," + std::to_string(row.versao) + ",'" + row.por + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE";
+	for (size_t k = 0; k < NF; ++k)
+		sql += " `" + std::string(KEYS[k]) + "` = VALUES(`" + KEYS[k] + "`),";
+	sql += " `versao` = VALUES(`versao`), `por` = VALUES(`por`), `at` = VALUES(`at`)";
 	if (!run(sql))
 		return false;
 	for (const auto& r : rows("SELECT DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i')", 1))
@@ -242,9 +582,15 @@ bool write(uint32 id, s_row row, map_session_data* sd) {
 	g_rows[id] = row;
 	if (apply_look(id, &g_rows[id]))
 		refresh_wearers(id);
+	if (apply_scripts(id, &g_rows[id]))
+		refresh_bonus(id);
+	if (apply_data(id, &g_rows[id]))
+		refresh_holders(id);
 	broadcast(id);
 	return true;
 }
+
+std::string combos_of(t_itemid id);   // #938, mais abaixo
 
 std::string ficha(uint32 id) {
 	const std::shared_ptr<item_data> data = item_db.find(id);
@@ -260,10 +606,426 @@ std::string ficha(uint32 id) {
 		+ ",\"loc\":" + std::to_string(data->equip) + ",\"look\":" + std::to_string(data->look)
 		+ ",\"look0\":" + std::to_string(orig != g_look0.end() ? orig->second : data->look)
 		+ ",\"ed\":" + (it != g_rows.end() ? fields_json(it->second) : "{}") + ",\"h\":" + std::to_string(hist)
+		+ ",\"src\":" + src_json(id) + ",\"cb\":" + combos_of(id)
+		+ ",\"dt\":" + data_json(read_data(*data)) + ",\"dt0\":" + data_json(g_data0.count(id) ? g_data0[id] : read_data(*data))
 		+ ",\"v\":" + std::to_string(it != g_rows.end() ? it->second.versao : 0);
 	if (it != g_rows.end())
 		o += ",\"at\":" + jstr(it->second.at) + ",\"por\":" + jstr(it->second.por);
 	return o + "}";
+}
+
+// ---------------------------------------------------------------- combos (#938)
+//
+// O rAthena guarda cada combinação como um s_item_combo (peças em ordem + script compilado próprio) e liga em
+// item_data->combos de cada peça; o "conjunto" do YAML (várias combinações com um script) não sobra depois do load.
+// O gancho no itemdb.cpp (itemedit_combo_source) guarda o texto do script e o lugar do YAML de cada combo; o editor agrupa
+// por esse lugar. Conjunto nativo = gid igual ao menor id de combo do grupo; conjunto criado = gid 100000 + cid do banco.
+//
+// Ao mudar um conjunto: quem veste uma peça perde os combos ativos (sd->combos guarda o ponteiro do script, que pode ser
+// liberado), os s_item_combo antigos saem de item_data->combos (os nativos ficam guardados para voltar) e os novos entram;
+// depois pc_load_combo + status_calc_pc de novo.
+
+constexpr uint32 CREATED_BASE = 100000;
+struct s_csrc { std::string script, where; };
+std::unordered_map<uint16, s_csrc> g_csrc;   // id do combo nativo -> texto do script e lugar no YAML
+
+struct s_cgroup {
+	uint32 gid = 0;
+	std::string where;                                  // lugar no YAML (nativo) ou "" (criado)
+	std::vector<std::shared_ptr<s_item_combo>> orig;    // combos nativos (vivos; fora das peças enquanto há edição)
+	std::vector<std::shared_ptr<s_item_combo>> mine;    // combos nossos ligados nas peças agora
+	// estado editado (do banco)
+	uint32 cid = 0;                                     // linha do banco (0 = sem edição)
+	bool has_n = false, has_p = false, has_s = false, off = false;
+	std::string nome, p, s;                             // nome e script codificados; p = "a,b;c,d"
+	uint32 versao = 0;
+	std::string at, por;
+};
+std::map<uint32, s_cgroup> g_groups;
+bool g_groups_built = false;
+uint16 g_next_cid = 60000;
+
+std::string combo_key(const std::vector<t_itemid>& ids) {
+	std::string o;
+	for (size_t i = 0; i < ids.size(); ++i)
+		o += (i ? "," : "") + std::to_string(ids[i]);
+	return o;
+}
+/// "a,b;c,d" -> combinações (cada uma em ordem, sem repetir). false se tem peça que não existe ou combinação com menos de 2.
+bool parse_pieces(const std::string& p, std::vector<std::vector<t_itemid>>& out, std::string& why) {
+	out.clear();
+	std::stringstream all(p);
+	std::string part;
+	while (std::getline(all, part, ';')) {
+		std::vector<t_itemid> ids;
+		std::stringstream one(part);
+		std::string tok;
+		while (std::getline(one, tok, ',')) {
+			if (tok.empty() || tok.size() > 9 || tok.find_first_not_of("0123456789") != std::string::npos) {
+				why = "Peça inválida: " + tok;
+				return false;
+			}
+			const t_itemid id = static_cast<t_itemid>(std::strtoul(tok.c_str(), nullptr, 10));
+			if (item_db.find(id) == nullptr) {
+				why = "O item " + tok + " não existe no servidor.";
+				return false;
+			}
+			ids.push_back(id);
+		}
+		if (ids.size() < 2) {
+			why = "Cada combinação precisa de pelo menos 2 peças.";
+			return false;
+		}
+		std::sort(ids.begin(), ids.end());
+		if (std::find(out.begin(), out.end(), ids) == out.end())
+			out.push_back(ids);
+	}
+	if (out.empty() || out.size() > 64) {
+		why = out.empty() ? "Nenhuma combinação." : "Combinações demais (máximo 64).";
+		return false;
+	}
+	return true;
+}
+std::string pieces_of(const std::vector<std::shared_ptr<s_item_combo>>& v) {
+	std::string o;
+	for (const auto& c : v)
+		o += (o.empty() ? "" : ";") + combo_key(c->nameid);
+	return o;
+}
+std::string orig_script(const s_cgroup& g) {
+	if (g.orig.empty())
+		return "";
+	const auto it = g_csrc.find(g.orig.front()->id);
+	return it != g_csrc.end() ? it->second.script : "";
+}
+
+/// Monta os grupos dos combos nativos (uma vez por load do item_db).
+void build_groups() {
+	if (g_groups_built)
+		return;
+	g_groups_built = true;
+	std::map<std::string, std::vector<std::shared_ptr<s_item_combo>>> by;
+	for (const auto& [id, combo] : itemdb_combo) {
+		const auto src = g_csrc.find(id);
+		by[src != g_csrc.end() ? src->second.where : "#" + std::to_string(id)].push_back(combo);
+	}
+	for (auto& [where, list] : by) {
+		std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a->id < b->id; });
+		s_cgroup g;
+		g.gid = list.front()->id;
+		g.where = where;
+		g.orig = list;
+		g_groups[g.gid] = std::move(g);
+	}
+}
+
+void unlink(const std::shared_ptr<s_item_combo>& c) {
+	for (t_itemid id : c->nameid)
+		if (const auto it = item_db.find(id); it != nullptr)
+			rathena::util::vector_erase_if_exists(it->combos, c);
+}
+void link(const std::shared_ptr<s_item_combo>& c) {
+	for (t_itemid id : c->nameid)
+		if (const auto it = item_db.find(id); it != nullptr && std::find(it->combos.begin(), it->combos.end(), c) == it->combos.end())
+			it->combos.push_back(c);
+}
+
+/// Quem veste alguma das peças: tira os combos ativos antes de trocar (o ponteiro do script pode morrer) e refaz depois.
+std::vector<map_session_data*> combo_players(const std::set<t_itemid>& ids) {
+	std::vector<map_session_data*> out;
+	s_mapiterator* iter = mapit_geteachpc();
+	for (auto* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter))) {
+		if (sd == nullptr || !sd->state.active)
+			continue;
+		bool wears = ids.empty();
+		for (int32 e = 0; e < EQI_MAX && !wears; ++e) {
+			const int16 i = sd->equip_index[e];
+			if (i < 0 || sd->inventory_data[i] == nullptr)
+				continue;
+			const item& it = sd->inventory.u.items_inventory[i];
+			wears = ids.count(it.nameid) > 0;
+			for (int32 c = 0; c < MAX_SLOTS && !wears; ++c)
+				wears = ids.count(it.card[c]) > 0;
+		}
+		if (!wears)
+			continue;
+		sd->combos.clear();
+		out.push_back(sd);
+	}
+	mapit_free(iter);
+	return out;
+}
+void combo_players_done(const std::vector<map_session_data*>& list) {
+	for (auto* sd : list) {
+		pc_load_combo(sd);
+		status_calc_pc(sd, SCO_FORCE);
+	}
+}
+
+/// Liga no jogo o estado do grupo (editado, criado, desligado ou o original). true se compilou tudo.
+bool apply_group(s_cgroup& g, bool refresh) {
+	std::set<t_itemid> ids;
+	for (const auto* v : { &g.orig, &g.mine })
+		for (const auto& c : *v)
+			ids.insert(c->nameid.begin(), c->nameid.end());
+	std::vector<std::vector<t_itemid>> want;
+	std::string why;
+	const bool edited = g.cid != 0;
+	if (edited && !g.off) {
+		if (!parse_pieces(g.has_p ? g.p : pieces_of(g.orig), want, why)) {
+			ShowWarning("Midgard: editor de itens, combo %u: %s Fica o original.\n", g.gid, why.c_str());
+			want.clear();
+		}
+		for (const auto& w : want)
+			ids.insert(w.begin(), w.end());
+	}
+	const auto players = refresh ? combo_players(ids) : std::vector<map_session_data*>{};
+	for (const auto& c : g.mine)
+		unlink(c);
+	g.mine.clear();
+	const std::string text = g.has_s ? unpct(g.s) : orig_script(g);
+	bool ok = true;
+	if (!edited) {
+		for (const auto& c : g.orig)
+			link(c);
+	} else {
+		for (const auto& c : g.orig)
+			unlink(c);
+		for (const auto& w : want) {
+			script_code* code = nullptr;
+			if (!compile(text, &code)) {
+				ok = false;
+				ShowWarning("Midgard: editor de itens, o script do combo %u não compila mais.\n", g.gid);
+				break;
+			}
+			auto c = std::make_shared<s_item_combo>();
+			c->nameid = w;
+			c->script = code;
+			c->id = g_next_cid++;
+			link(c);
+			g.mine.push_back(c);
+		}
+		if (!ok) {   // volta ao original
+			for (const auto& c : g.mine)
+				unlink(c);
+			g.mine.clear();
+			for (const auto& c : g.orig)
+				link(c);
+		}
+	}
+	combo_players_done(players);
+	return ok;
+}
+
+void load_combos() {
+	for (const auto& r : rows("SELECT `cid`, `chave`, `nome`, `p`, `s`, `off`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por` FROM `midgard_itemedit_combo`", 9)) {
+		const uint32 cid = static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10));
+		s_cgroup* g = nullptr;
+		if (r[1].first) {   // nativo: acha o grupo pela 1ª combinação original
+			std::vector<std::vector<t_itemid>> key;
+			std::string why;
+			if (!parse_pieces(r[1].second, key, why))
+				continue;
+			for (auto& [gid, grp] : g_groups)
+				for (const auto& c : grp.orig)
+					if (c->nameid == key.front())
+						g = &grp;
+			if (g == nullptr) {
+				ShowWarning("Midgard: editor de itens, combo editado (%s) não existe mais no item_db.\n", r[1].second.c_str());
+				continue;
+			}
+		} else {
+			s_cgroup& ng = g_groups[CREATED_BASE + cid];
+			ng.gid = CREATED_BASE + cid;
+			g = &ng;
+		}
+		g->cid = cid;
+		g->has_n = r[2].first && safe(r[2].second, 600);
+		g->nome = g->has_n ? r[2].second : "";
+		g->has_p = r[3].first;
+		g->p = r[3].second;
+		g->has_s = r[4].first && safe(r[4].second, MAX_LEN[K_SCRIPT]);
+		g->s = g->has_s ? r[4].second : "";
+		g->off = r[5].second == "1";
+		g->versao = static_cast<uint32>(std::strtoul(r[6].second.c_str(), nullptr, 10));
+		g->at = r[7].second;
+		g->por = safe(r[8].second, 80) ? r[8].second : "";
+	}
+}
+
+int32 combo_flags(const s_cgroup& g) {
+	int32 f = 0;
+	if (g.cid && !g.where.empty())
+		f |= 1;   // nativo editado
+	if (g.where.empty())
+		f |= 2;   // criado
+	if (g.off)
+		f |= 4;   // desligado
+	return f;
+}
+std::string group_pieces(const s_cgroup& g) { return g.cid && g.has_p ? g.p : pieces_of(g.orig); }
+
+std::string combos_list() {
+	build_groups();
+	std::string o = "ok|{\"d\":[";
+	bool first = true;
+	for (const auto& [gid, g] : g_groups) {
+		o += (first ? "[" : ",[") + std::to_string(gid) + "," + std::to_string(combo_flags(g)) + "," + jstr(group_pieces(g)) + ","
+			+ jstr(g.has_n ? g.nome : "") + "]";
+		first = false;
+	}
+	return o + "]}";
+}
+std::string combo_ficha(uint32 gid) {
+	build_groups();
+	const auto it = g_groups.find(gid);
+	if (it == g_groups.end())
+		return "err|Esse combo não existe.";
+	const s_cgroup& g = it->second;
+	std::string o = "ok|{\"gid\":" + std::to_string(gid) + ",\"f\":" + std::to_string(combo_flags(g)) + ",\"n\":" + jstr(g.has_n ? g.nome : "")
+		+ ",\"p\":" + jstr(group_pieces(g)) + ",\"p0\":" + jstr(pieces_of(g.orig)) + ",\"s\":" + jstr(g.has_s ? g.s : pct(orig_script(g)))
+		+ ",\"s0\":" + jstr(pct(orig_script(g))) + ",\"v\":" + std::to_string(g.versao);
+	if (g.cid)
+		o += ",\"at\":" + jstr(g.at) + ",\"por\":" + jstr(g.por);
+	return o + "}";
+}
+/// Conjuntos em que o item entra: [[gid,flags,"a,b;c,d"],...]
+std::string combos_of(t_itemid id) {
+	build_groups();
+	const std::string me = std::to_string(id);
+	std::string o = "[";
+	for (const auto& [gid, g] : g_groups) {
+		const std::string p = group_pieces(g);
+		std::stringstream all(p);
+		std::string tok;
+		bool has = false;
+		while (!has && std::getline(all, tok, ';')) {
+			std::stringstream one(tok);
+			std::string x;
+			while (!has && std::getline(one, x, ','))
+				has = x == me;
+		}
+		if (has)
+			o += (o.size() > 1 ? ",[" : "[") + std::to_string(gid) + "," + std::to_string(combo_flags(g)) + "," + jstr(p) + "]";
+	}
+	return o + "]";
+}
+
+/// comboset <gid|0> [n=..] [p=a,b;c,d] [s=..] [off=0|1]
+std::string combo_set(map_session_data* sd, uint32 gid, std::istringstream& in) {
+	build_groups();
+	s_cgroup draft;
+	const bool create = gid == 0;
+	if (!create) {
+		const auto it = g_groups.find(gid);
+		if (it == g_groups.end())
+			return "err|Esse combo não existe.";
+		draft = it->second;
+	}
+	std::string tok;
+	while (in >> tok) {
+		const size_t eq = tok.find('=');
+		if (eq == std::string::npos)
+			return "err|Campo desconhecido: " + jstr(tok);
+		const std::string k = tok.substr(0, eq), v = tok.substr(eq + 1);
+		if (k == "n") {
+			if (!safe(v, 600))
+				return "err|Nome inválido ou longo demais.";
+			draft.has_n = !v.empty();
+			draft.nome = v;
+		} else if (k == "p") {
+			std::vector<std::vector<t_itemid>> list;
+			std::string why;
+			if (!parse_pieces(v, list, why))
+				return "err|" + why;
+			std::string canon;
+			for (const auto& l : list)
+				canon += (canon.empty() ? "" : ";") + combo_key(l);
+			draft.has_p = canon != pieces_of(draft.orig) || draft.where.empty();
+			draft.p = canon;
+		} else if (k == "s") {
+			if (!safe(v, MAX_LEN[K_SCRIPT]))
+				return "err|Script longo demais.";
+			if (!check_script(K_SCRIPT, v).empty())
+				return "err|Script do combo, linha " + std::to_string(g_err_line) + ": " + g_err_msg;
+			draft.has_s = unpct(v) != orig_script(draft) || draft.where.empty();
+			draft.s = v;
+		} else if (k == "off") {
+			draft.off = v == "1";
+		} else
+			return "err|Campo desconhecido: " + jstr(k);
+	}
+	if (create && (!draft.has_p || draft.p.empty()))
+		return "err|Ponha as peças do combo.";
+	const std::string sqlv_n = draft.has_n ? "'" + draft.nome + "'" : "NULL";
+	const std::string sqlv_p = draft.has_p ? "'" + draft.p + "'" : "NULL";
+	const std::string sqlv_s = draft.has_s ? "'" + draft.s + "'" : "NULL";
+	const std::string por = sd != nullptr ? pct(sd->status.name) : "";
+	draft.versao = ++g_versao;
+	if (draft.cid == 0) {
+		const std::string chave = create ? "NULL" : "'" + combo_key(draft.orig.front()->nameid) + "'";
+		if (!run("INSERT INTO `midgard_itemedit_combo` (`chave`, `nome`, `p`, `s`, `off`, `versao`, `por`, `at`) VALUES (" + chave + "," + sqlv_n + ","
+				+ sqlv_p + "," + sqlv_s + "," + (draft.off ? "1" : "0") + "," + std::to_string(draft.versao) + ",'" + por + "',UTC_TIMESTAMP())"))
+			return "err|Não consegui gravar; veja o log do servidor.";
+		for (const auto& r : rows("SELECT LAST_INSERT_ID()", 1))
+			draft.cid = static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10));
+	} else if (!run("UPDATE `midgard_itemedit_combo` SET `nome` = " + sqlv_n + ", `p` = " + sqlv_p + ", `s` = " + sqlv_s + ", `off` = "
+			+ (draft.off ? "1" : "0") + ", `versao` = " + std::to_string(draft.versao) + ", `por` = '" + por + "', `at` = UTC_TIMESTAMP() WHERE `cid` = "
+			+ std::to_string(draft.cid)))
+		return "err|Não consegui gravar; veja o log do servidor.";
+	draft.por = por;
+	for (const auto& r : rows("SELECT DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i')", 1))
+		draft.at = r[0].second;
+	if (create) {
+		draft.gid = CREATED_BASE + draft.cid;
+		draft.where.clear();
+	}
+	s_cgroup& g = g_groups[draft.gid];
+	std::vector<std::shared_ptr<s_item_combo>> mine = std::move(g.mine);
+	g = draft;
+	g.mine = std::move(mine);
+	apply_group(g, true);
+	return combo_ficha(g.gid);
+}
+
+/// combodel <gid>: criado sai de vez; nativo volta ao original.
+std::string combo_del(uint32 gid) {
+	build_groups();
+	const auto it = g_groups.find(gid);
+	if (it == g_groups.end())
+		return "err|Esse combo não existe.";
+	s_cgroup& g = it->second;
+	if (g.cid == 0)
+		return combo_ficha(gid);
+	if (!run("DELETE FROM `midgard_itemedit_combo` WHERE `cid` = " + std::to_string(g.cid)))
+		return "err|Não consegui apagar; veja o log do servidor.";
+	++g_versao;
+	g.cid = 0;
+	g.has_n = g.has_p = g.has_s = g.off = false;
+	g.nome.clear(); g.p.clear(); g.s.clear();
+	apply_group(g, true);
+	if (g.where.empty()) {
+		g_groups.erase(it);
+		return "ok|{\"gid\":0}";
+	}
+	return combo_ficha(gid);
+}
+
+/// Boot e @reloaditemdb: grupos de novo, edições do banco ligadas. Quem está no jogo refaz os combos.
+void combos_reset(bool players) {
+	const auto list = players ? combo_players({}) : std::vector<map_session_data*>{};   // vazio = todos (o item_db foi recriado)
+	g_groups.clear();
+	g_groups_built = false;
+	g_next_cid = 60000;
+	build_groups();
+	load_combos();
+	int32 n = 0;
+	for (auto& [gid, g] : g_groups)
+		if (g.cid && apply_group(g, false))
+			++n;
+	if (n)
+		ShowStatus("Midgard: editor de itens com %d combo(s) editado(s) ou criado(s).\n", n);
+	combo_players_done(list);
 }
 
 std::string handle(map_session_data* sd, const std::string& verb, std::istringstream& in) {
@@ -273,7 +1035,7 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		std::string d;
 		for (const auto& [id, r] : g_rows)
 			if (r.versao > since)
-				d += (d.empty() ? "[" : ",[") + std::to_string(id) + "," + fields_json(r) + "]";
+				d += (d.empty() ? "[" : ",[") + std::to_string(id) + "," + fields_json(r, false) + "]";
 		return "ok|{\"v\":" + std::to_string(g_versao) + ",\"gm\":" + (is_gm(sd) ? "1" : "0") + ",\"d\":[" + d + "]}";
 	}
 	if (!is_gm(sd))
@@ -290,17 +1052,59 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 			}
 		return "ok|{\"d\":[" + d + "]}";
 	}
+	if (verb == "combos")   // #938: todos os conjuntos [[gid,flags,"a,b;c,d","nome"],...]
+		return combos_list();
+	if (verb == "combo" || verb == "comboset" || verb == "combodel") {
+		uint32 gid = 0;
+		in >> gid;
+		if (verb == "combo")
+			return combo_ficha(gid);
+		if (verb == "combodel")
+			return combo_del(gid);
+		return combo_set(sd, gid, in);
+	}
+	if (verb == "uses") {   // #934: itens que usam um bônus/comando (palavra inteira), até 200
+		std::string w;
+		in >> w;
+		if (w.empty() || w.size() > 40 || w.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos)
+			return "err|Palavra inválida.";
+		return uses(w, 200);
+	}
+	if (verb == "check") {   // #934: compila sem gravar; s=.. e=.. u=.. (codificados) -> {"e":[[campo,linha,"msg","linha"],...]}
+		std::string tok, errs;
+		while (in >> tok) {
+			const std::string key = tok.substr(0, tok.find('='));
+			size_t k = NF;
+			for (size_t j = K_SCRIPT; j < K_SCRIPT + 3; ++j)
+				if (key == KEYS[j])
+					k = j;
+			if (k == NF || tok.find('=') == std::string::npos)
+				return "err|Campo desconhecido: " + jstr(key);
+			const std::string v = tok.substr(tok.find('=') + 1);
+			if (!valid(k, v))
+				return std::string("err|Script longo demais em ") + SCRIPT_NAME[k - K_SCRIPT] + ".";
+			if (!check_script(k, v).empty())
+				errs += std::string(errs.empty() ? "[" : ",[") + jstr(KEYS[k]) + "," + std::to_string(g_err_line) + "," + jstr(g_err_msg) + "," + jstr(g_err_text) + "]";
+		}
+		return "ok|{\"e\":" + (errs.empty() ? std::string("[]") : errs + "]") + "}";
+	}
 	uint32 id = 0;
 	if (!(in >> id) || id == 0)
 		return "err|Item inválido.";
 	if (verb == "get")
 		return ficha(id);
+	if (verb == "src") {   // #934: os três scripts de outro item (originais e, se houver, os editados)
+		if (item_db.find(id) == nullptr)
+			return "err|Item " + std::to_string(id) + " não existe no servidor.";
+		const auto r = g_rows.find(id);
+		return "ok|{\"id\":" + std::to_string(id) + ",\"src\":" + src_json(id) + ",\"ed\":" + (r != g_rows.end() ? fields_json(r->second) : "{}") + "}";
+	}
 	if (item_db.find(id) == nullptr)
 		return "err|Item " + std::to_string(id) + " não existe no servidor.";
 	if (verb == "hist") {
 		std::string d;
-		for (const auto& r : rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, `n`, `d`, `i`, `a`, `c`, `w` FROM `midgard_itemedit_hist`"
-				" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT " + std::to_string(HIST_MAX), 10)) {
+		for (const auto& r : rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + " FROM `midgard_itemedit_hist`"
+				" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT " + std::to_string(HIST_MAX), 4 + static_cast<int32>(NF))) {
 			const s_row h = row_of(r, 4);
 			d += (d.empty() ? "[" : ",[") + r[0].second + "," + r[1].second + "," + jstr(r[2].second) + "," + jstr(safe(r[3].second, 80) ? r[3].second : "")
 				+ "," + fields_json(h) + "]";
@@ -336,6 +1140,15 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		}
 		if (!any)
 			return "err|Nada para gravar.";
+		std::vector<std::pair<size_t, int64>> dl;
+		if (row.has[K_DATA] && !parse_data(row.v[K_DATA], dl))
+			return "err|Dados inválidos (campo ou valor fora da faixa).";
+		for (size_t k = K_SCRIPT; k < K_SCRIPT + 3; ++k)   // #934: script que não compila nunca é gravado
+			if (row.has[k] && (cur == g_rows.end() || !cur->second.has[k] || cur->second.v[k] != row.v[k])) {
+				const std::string e = check_script(k, row.v[k]);
+				if (!e.empty())
+					return "err|" + e;
+			}
 		bool same = cur != g_rows.end();
 		for (size_t k = 0; same && k < NF; ++k)
 			same = row.has[k] == cur->second.has[k] && row.v[k] == cur->second.v[k];
@@ -344,8 +1157,8 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		return snapshot(id) && write(id, row, sd) ? ficha(id) : FAIL;
 	}
 	if (verb == "undo") {
-		const auto last = rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, `n`, `d`, `i`, `a`, `c`, `w` FROM `midgard_itemedit_hist`"
-			" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT 1", 10);
+		const auto last = rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + " FROM `midgard_itemedit_hist`"
+			" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT 1", 4 + static_cast<int32>(NF));
 		if (last.empty())
 			return "err|Nada para desfazer.";
 		if (!run("DELETE FROM `midgard_itemedit_hist` WHERE `hid` = " + last[0][0].second))
@@ -357,8 +1170,8 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		in >> hid;
 		if (!number(hid, 1, 99999999))
 			return "err|Versão inválida.";
-		const auto h = rows("SELECT `hid`, `versao`, `at`, `por`, `n`, `d`, `i`, `a`, `c`, `w` FROM `midgard_itemedit_hist` WHERE `hid` = " + hid
-			+ " AND `item_id` = " + std::to_string(id), 10);
+		const auto h = rows("SELECT `hid`, `versao`, `at`, `por`, " + cols() + " FROM `midgard_itemedit_hist` WHERE `hid` = " + hid
+			+ " AND `item_id` = " + std::to_string(id), 4 + static_cast<int32>(NF));
 		if (h.empty())
 			return "err|Essa versão não está no histórico.";
 		return snapshot(id) && write(id, row_of(h[0], 4), sd) ? ficha(id) : FAIL;
@@ -368,8 +1181,8 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		in >> hid;
 		if (!number(hid, 1, 99999999))
 			return "err|Versão inválida.";
-		const auto h = rows("SELECT `hid`, `versao`, `at`, `por`, `n`, `d`, `i`, `a`, `c`, `w` FROM `midgard_itemedit_hist` WHERE `hid` = " + hid
-			+ " AND `item_id` = " + std::to_string(id), 10);
+		const auto h = rows("SELECT `hid`, `versao`, `at`, `por`, " + cols() + " FROM `midgard_itemedit_hist` WHERE `hid` = " + hid
+			+ " AND `item_id` = " + std::to_string(id), 4 + static_cast<int32>(NF));
 		if (h.empty())
 			return "err|Essa versão não está no histórico.";
 		if (row_of(h[0], 4).empty())
@@ -391,24 +1204,74 @@ void itemedit_init() {
 	if (!ready())
 		return;
 	load();
-	int32 n = 0;
-	for (const auto& [id, r] : g_rows)
+	int32 n = 0, ns = 0;
+	for (const auto& [id, r] : g_rows) {
 		if (r.has[5] && apply_look(id, &r))
 			++n;
+		if (apply_scripts(id, &r))
+			++ns;
+		apply_data(id, &r);
+	}
 	if (!g_rows.empty())
-		ShowStatus("Midgard: editor de itens com %u item(ns) corrigido(s), %d View aplicado(s).\n", static_cast<uint32>(g_rows.size()), n);
+		ShowStatus("Midgard: editor de itens com %u item(ns) corrigido(s), %d View e %d script(s) aplicado(s).\n", static_cast<uint32>(g_rows.size()), n, ns);
+	combos_reset(false);   // #938
 }
 
 void itemedit_final() {
+	g_groups.clear();
+	g_data0.clear();
 	g_rows.clear();
 	g_look0.clear();
 }
 
 void itemedit_reapply() {
 	g_look0.clear();   // o item_db foi recriado com os originais
-	for (const auto& [id, r] : g_rows)
+	// os originais guardados não são mais de nenhum item_data (o reload liberou os editados e criou outros)
+	for (auto& [id, o] : g_code0)
+		for (size_t j = 0; j < 3; ++j)
+			if (o.saved[j] && o.code[j] != nullptr)
+				script_free_code(o.code[j]);
+	g_code0.clear();
+	g_data0.clear();
+	for (const auto& [id, r] : g_rows) {
 		if (r.has[5] && apply_look(id, &r))
 			refresh_wearers(id);
+		if (apply_scripts(id, &r))
+			refresh_bonus(id);
+		if (apply_data(id, &r))
+			refresh_holders(id);
+	}
+	combos_reset(true);   // #938: os combos do item_db foram recriados
+}
+
+void itemedit_combo_source(uint16 id, const char* script, const char* where) {
+	g_csrc[id] = { script != nullptr ? script : "", where != nullptr ? where : "" };
+	g_groups_built = false;
+}
+
+void itemedit_source(uint32 nameid, int32 which, const char* text) {
+	if (which >= 0 && which <= 2)
+		g_src[nameid][which] = text != nullptr ? text : "";
+}
+
+void itemedit_parse_error(const char* src, const char* msg, const char* pos) {
+	if (!g_capture)
+		return;
+	g_failed = true;
+	g_err_msg = msg != nullptr ? msg : "erro";
+	g_err_line = 1;
+	if (src == nullptr || pos == nullptr || pos < src)
+		return;
+	const char* line_start = src;
+	for (const char* p = src; p < pos && *p; ++p)
+		if (*p == '\n') {
+			++g_err_line;
+			line_start = p + 1;
+		}
+	const char* end = std::strchr(line_start, '\n');
+	g_err_text = end != nullptr ? std::string(line_start, end) : std::string(line_start);
+	if (g_err_text.size() > 200)
+		g_err_text.resize(200);
 }
 
 int32 itemedit_ui(int32 fd, map_session_data* sd, const char* message) {

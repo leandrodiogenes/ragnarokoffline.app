@@ -1,0 +1,260 @@
+/**
+ * DadosPane — aba Dados do Editor de itens (#936): o resto do item_db, ao vivo (tipo, posição, peso, preços, ATK/MATK/DEF, alcance,
+ * slots, níveis, sexo, refinável, grau, restrições de troca e quem equipa). Prévia aprovada: ro-source/docs/editor-itens/preview.html.
+ *
+ * - O servidor manda na ficha `dt` (como está agora) e `dt0` (o original do item_db); o rascunho guarda só o que difere do original
+ *   no campo `x` ("t.5_l.256_j0.-1", ItemEditLive.dataText). Salvar é o da janela; Voltar ao original da janela também volta isto.
+ * - Cada campo tem um ↺ (lugar reservado: aparece só quando o campo difere do original, sem mexer em nada).
+ * - Quem equipa: as famílias do ItemMeta.FAMILIES (bits do class_base do rAthena, iguais aos do gerador do ItemMeta) e as classes
+ *   (normais, transcendentais, bebês, 3ª, 4ª: class_upper).
+ *
+ *   const pane = DadosPane.create(ctx);   pane.paint();
+ */
+import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import ItemEditLive from './ItemEditLive.js';
+
+const TYPES = [[0, 'Cura'], [2, 'Usável'], [11, 'Usável (com espera)'], [3, 'Diversos'], [4, 'Armadura'], [5, 'Arma'], [6, 'Carta'], [7, 'Ovo de mascote'],
+	[8, 'Acessório de mascote'], [10, 'Munição'], [12, 'Equipamento sombrio'], [18, 'Cash']];
+const WEAPON_PT = ['Punho', 'Adaga', 'Espada', 'Espada de duas mãos', 'Lança', 'Lança de duas mãos', 'Machado', 'Machado de duas mãos', 'Maça',
+	'Maça de duas mãos', 'Cajado', 'Arco', 'Soqueira', 'Instrumento', 'Chicote', 'Livro', 'Katar', 'Revólver', 'Rifle', 'Metralhadora', 'Escopeta',
+	'Lança-granadas', 'Shuriken Huuma', 'Cajado de duas mãos'];
+const AMMO_PT = ['—', 'Flecha', 'Adaga de arremesso', 'Bala', 'Cartucho', 'Granada', 'Shuriken', 'Kunai', 'Bala de canhão', 'Arremesso'];
+const subOptions = t => (t === 5 ? WEAPON_PT : t === 10 ? AMMO_PT : t === 6 ? ['Carta', 'Encantamento'] : null);
+// Posição em tabela: uma linha por lugar do corpo, colunas Equipamento | Visual (costume) | Sombra (0 = não existe ali)
+const LOC_ROWS = [
+	['Cabeça: topo', 0x100, 0x400, 0], ['Cabeça: meio', 0x200, 0x800, 0], ['Cabeça: baixo', 0x1, 0x1000, 0],
+	['Armadura', 0x10, 0, 0x10000], ['Capa', 0x4, 0x2000, 0], ['Calçado', 0x40, 0, 0x80000],
+	['Mão direita (arma)', 0x2, 0, 0x20000], ['Mão esquerda (escudo)', 0x20, 0, 0x40000],
+	['Acessório direito', 0x8, 0, 0x100000], ['Acessório esquerdo', 0x80, 0, 0x200000], ['Munição', 0x8000, 0, 0],
+];
+const locCell = bit => (bit ? `<label class="ui-check dlc"><input type="checkbox" class="ie-dl" data-bit="${bit}"><i></i></label>` : '<span class="dln">—</span>');
+const TO_COSTUME = [[0x100, 0x400], [0x200, 0x800], [0x1, 0x1000], [0x4, 0x2000]];
+const NUMS = [
+	['w', 'Peso', 'Peso do jogo (10 = 1,0)', 0.1], ['b', 'Preço de compra (zeny)', 'O que a loja de NPC cobra'], ['s', 'Preço de venda (zeny)', 'O que o NPC paga'],
+	['a', 'ATK', 'Ataque da arma (ou da munição)'], ['m', 'MATK', 'Ataque mágico da arma'], ['d', 'DEF', 'Defesa do equipamento'],
+	['r', 'Alcance', 'Alcance da arma em células'], ['sl', 'Slots de carta', '0 a 4'], ['el', 'Nível mínimo', '0 = sem exigência'],
+	['ex', 'Nível máximo', '0 = sem teto'], ['wl', 'Nível de arma', '1 a 5'], ['al', 'Nível de armadura', '1 a 2'],
+];
+const TRADE = [[1, 'jogar no chão'], [2, 'negociar'], [4, 'negociar com parceiro'], [8, 'vender ao NPC'], [16, 'pôr no carrinho'],
+	[32, 'guardar na Kafra'], [64, 'guardar no armazém do clã'], [128, 'enviar por correio'], [256, 'leiloar']];
+const UPPER = [[1, 'Normais'], [2, 'Transcendentais'], [4, 'Bebês'], [8, '3ª classe'], [16, '3ª trans.'], [32, '3ª bebê'], [64, '4ª classe']];
+// ordem do campo `x` (a mesma do servidor)
+const ORDER = ['t', 'st', 'l', 'w', 'b', 's', 'a', 'm', 'd', 'r', 'sl', 'el', 'ex', 'wl', 'al', 'sx', 'rf', 'gr', 'tr', 'j0', 'j1', 'j2', 'cu'];
+
+export const HTML = `<div class="pane dpane" data-p="dados" hidden>
+	<div class="col grow">
+		<div class="dhead"><span class="hint ie-dnote">Dados do servidor (item_db). Mudar aqui vale na hora, como os bônus; quem está com o item recebe a mochila de novo.</span>
+			<span class="grow"></span><button class="ui-btn sm ghost ie-dreset" title="Volta todos os campos desta aba ao item_db (só no rascunho; vale ao Salvar)">Dados originais</button></div>
+		<div class="dgrid">
+			<div class="ui-card"><h3 class="ui-sec">Tipo e posição</h3><div class="ui-card-body dform">
+				<div class="df" data-k="t"><label>Tipo</label><span class="ui-select"><select class="ie-d" data-k="t">${TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="df" data-k="st"><label>Subtipo</label><span class="ui-select"><select class="ie-d" data-k="st"></select></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="df" data-k="sx"><label>Sexo</label><span class="ui-select"><select class="ie-d" data-k="sx"><option value="2">Ambos</option><option value="0">Só feminino</option><option value="1">Só masculino</option></select></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="dloc" data-k="l"><div class="dlh"><label>Posição</label><span class="grow"></span>
+					<button class="ui-btn sm ghost ie-dcos" title="Cabeça e capa viram as posições de visual (costume)">Virar visual</button>
+					<button class="ui-btn sm ghost ie-dequ" title="As posições de visual viram as de equipamento">Virar equipamento</button><button class="dr" title="Voltar ao original">↺</button></div>
+					<div class="dltab"><span class="dlh2"></span><span class="dlh2">Equipamento</span><span class="dlh2">Visual</span><span class="dlh2">Sombra</span>
+						${LOC_ROWS.map(([l, e, c, s]) => `<span class="dll">${l}</span>${locCell(e)}${locCell(c)}${locCell(s)}`).join('')}</div>
+				</div>
+			</div></div>
+			<div class="ui-card"><h3 class="ui-sec">Números</h3><div class="ui-card-body dnums">
+				${NUMS.map(([k, l, t, step]) => `<div class="df" data-k="${k}"><label title="${t}">${l}</label><input class="ui-input ie-d" data-k="${k}" type="number" min="0" step="${step || 1}" title="${t}"><button class="dr" title="Voltar ao original">↺</button></div>`).join('')}
+			</div></div>
+			<div class="ui-card"><h3 class="ui-sec">Quem equipa</h3><div class="ui-card-body">
+				<div class="df wide" data-k="j"><label>Famílias</label><span class="grow"></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="chips ie-djobs"><button class="ui-chip" data-all="1" title="Todas as classes (inclusive Novice)">Todas</button>${ItemMeta.FAMILIES.map(f => `<button class="ui-chip" data-fam="${f.key}">${f.name}</button>`).join('')}</div>
+				<div class="hint">Família marcada = a classe e as evoluções dela. Para só a 2ª classe (ex.: Knight sem Crusader), mantenha o original.</div>
+				<div class="df wide" data-k="cu"><label>Classes</label><span class="grow"></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="chips ie-dupper">${UPPER.map(([b, l]) => `<button class="ui-chip" data-up="${b}">${l}</button>`).join('')}</div>
+			</div></div>
+			<div class="ui-card"><h3 class="ui-sec">Regras</h3><div class="ui-card-body">
+				<div class="df wide" data-k="rf"><label class="ui-switch"><input type="checkbox" class="ie-dsw" data-k="rf"><i></i>Refinável</label><span class="grow"></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="df wide" data-k="gr"><label class="ui-switch"><input type="checkbox" class="ie-dsw" data-k="gr"><i></i>Tem grau (Gradable)</label><span class="grow"></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="df wide" data-k="tr"><label>Não pode</label><span class="grow"></span><button class="dr" title="Voltar ao original">↺</button></div>
+				<div class="dtr">${TRADE.map(([b, l]) => `<label class="ui-check"><input type="checkbox" class="ie-dtr" data-bit="${b}"><i></i>${l}</label>`).join('')}</div>
+			</div></div>
+		</div>
+	</div>
+</div>`;
+
+export const CSS = `
+.dpane .col{overflow:auto}
+.dhead{display:flex;align-items:center;gap:8px;flex:none;height:30px}
+.dhead .hint{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dhead .grow{flex:1}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:var(--ui-gap);align-items:start}
+.dform,.dnums{display:flex;flex-direction:column;gap:6px}
+.dnums{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 12px}
+.df{display:flex;align-items:center;gap:6px;min-height:28px}
+.df>label{flex:none;width:110px;color:var(--ui-tx-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dnums .df>label{width:auto;flex:1;min-width:0}
+.df .ui-select,.df>input{flex:1;min-width:0}
+.dnums .df>input{flex:none;width:90px;font-variant-numeric:tabular-nums}
+.df.wide>label{width:auto}
+.df .grow,.dlh .grow{flex:1}
+.dr{all:unset;flex:none;width:18px;text-align:center;cursor:pointer;color:var(--ui-ac);visibility:hidden}
+.df.chg .dr,.dloc.chg .dr{visibility:visible}
+.df.chg>label,.dloc.chg .dlh>label{color:var(--ui-ac)}
+.dloc{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.dlh{display:flex;align-items:center;gap:6px}
+.dlh>label{color:var(--ui-tx-2)}
+.dltab{display:grid;grid-template-columns:minmax(130px,1fr) repeat(3,82px);align-items:center;row-gap:1px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);overflow:hidden}
+.dltab>*{padding:2px 8px;min-height:22px;display:flex;align-items:center}
+.dltab>.dlh2{background:var(--ui-well);color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);justify-content:center}
+.dltab>.dlh2:first-child{justify-content:flex-start}
+.dltab>.dll{color:var(--ui-tx-2)}
+.dltab>.dlc,.dltab>.dln{justify-content:center}
+.dltab>.dln{color:var(--ui-tx-3)}
+.dltab>:nth-child(8n+5),.dltab>:nth-child(8n+6),.dltab>:nth-child(8n+7),.dltab>:nth-child(8n+8){background:var(--ui-tile)}
+.dtr{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
+.ie-djobs,.ie-dupper{margin:2px 0 6px}
+`;
+
+export function create(ctx) {
+	const { $, $$, toast } = ctx;
+	const d0 = () => { const f = ctx.ficha(); return f && f.id === ctx.sel() && f.dt0 ? f.dt0 : null; };
+	const over = () => ItemEditLive.dataOf(ctx.draft()?.x || '');
+	const val = k => { const o = over(); return k in o ? o[k] : d0()?.[k]; };
+	function set(k, v) {
+		const d = ctx.draft(), base = d0();
+		if (!d || !base) return;
+		const o = over();
+		if (Number(v) === Number(base[k])) delete o[k];
+		else o[k] = Math.trunc(Number(v));
+		const sorted = Object.fromEntries(ORDER.filter(x => x in o).map(x => [x, o[x]]));
+		d.x = ItemEditLive.dataText(sorted);
+		paint();
+		ctx.changed();
+	}
+	function setMany(pairs) {
+		const d = ctx.draft(), base = d0();
+		if (!d || !base) return;
+		const o = over();
+		for (const [k, v] of pairs) {
+			if (Number(v) === Number(base[k])) delete o[k];
+			else o[k] = Math.trunc(Number(v));
+		}
+		d.x = ItemEditLive.dataText(Object.fromEntries(ORDER.filter(x => x in o).map(x => [x, o[x]])));
+		paint();
+		ctx.changed();
+	}
+	// famílias: bit da família nos 3 índices do class_base (Novice só no 0, Super Novice só no 1), como o ItemMeta.famOk
+	const famBits = f => {
+		const bit = 2 ** (f.mapid & 0xff);
+		return f.key === 'NOVICE' ? [bit, 0, 0] : f.key === 'SUPER_NOVICE' ? [0, bit, 0] : [bit, bit, bit];
+	};
+	const ALL_FAM = ItemMeta.FAMILIES.reduce((a, f) => famBits(f).map((b, i) => a[i] + (Math.floor(a[i] / b) % 2 ? 0 : b)), [0, 0, 0]);
+	const jobs = () => ['j0', 'j1', 'j2'].map(k => Number(val(k)));
+	const has = (n, bit) => n < 0 || Math.floor(n / bit) % 2 === 1;
+	const famOn = f => famBits(f).some((b, i) => b && has(jobs()[i], b));
+
+	function paint() {
+		const base = d0(), dr = ctx.draft();
+		const ok = !!base && !!dr;
+		$$('.dpane .ie-d, .dpane .ie-dl, .dpane .ie-dsw, .dpane .ie-dtr, .dpane .ie-djobs button, .dpane .ie-dupper button, .ie-dcos, .ie-dequ, .ie-dreset').forEach(c => (c.disabled = !ok));
+		$('.ie-dnote').textContent = !ctx.sel() ? ' ' : !ok ? 'Lendo o servidor…'
+			: `Dados do servidor (item_db, AegisName ${ctx.ficha().aegis}). Mudar aqui vale na hora, como os bônus; quem está com o item recebe a mochila de novo.`;
+		if (!ok) return;
+		const o = over();
+		const t = Number(val('t'));
+		$('.ie-d[data-k="t"]').value = String(t);
+		const subs = subOptions(t), sub = $('.ie-d[data-k="st"]');
+		const want = subs ? subs.map((l, i) => `<option value="${i}">${l}</option>`).join('') : '<option value="0">—</option>';
+		if (sub.dataset.for !== String(t)) { sub.innerHTML = want; sub.dataset.for = String(t); }
+		sub.value = String(val('st'));
+		sub.disabled = !subs;
+		$('.ie-d[data-k="sx"]').value = String(val('sx'));
+		for (const [k, , , step] of NUMS) {
+			const el = $(`.ie-d[data-k="${k}"]`);
+			const v = k === 'w' ? Number(val(k)) / 10 : Number(val(k));
+			if (el !== ctx.focused() || Number(el.value) !== v) el.value = String(v ?? '');
+			el.disabled = !(k in base);
+			if (step) el.title = 'Peso do jogo (o item_db guarda ×10)';
+		}
+		const loc = Number(val('l'));
+		$$('.ie-dl').forEach(c => (c.checked = (loc & Number(c.dataset.bit)) === Number(c.dataset.bit)));
+		for (const k of ['rf', 'gr']) $(`.ie-dsw[data-k="${k}"]`).checked = !!Number(val(k));
+		const tr = Number(val('tr'));
+		$$('.ie-dtr').forEach(c => (c.checked = !!(tr & Number(c.dataset.bit))));
+		const all = jobs().every(n => n < 0);
+		$('.ie-djobs [data-all]').classList.toggle('on', all);
+		$$('.ie-djobs [data-fam]').forEach(b => b.classList.toggle('on', !all && famOn(ItemMeta.FAMILIES.find(f => f.key === b.dataset.fam))));
+		const cu = Number(val('cu'));
+		$$('.ie-dupper [data-up]').forEach(b => b.classList.toggle('on', !!(cu & Number(b.dataset.up))));
+		// marca do que difere do original (o ↺ tem lugar reservado: só aparece)
+		$$('.dpane .df[data-k], .dpane .dloc').forEach(el => {
+			const k = el.dataset.k;
+			el.classList.toggle('chg', k === 'j' ? ['j0', 'j1', 'j2'].some(x => x in o) : k in o);
+		});
+	}
+	function toggleFam(key) {
+		const f = ItemMeta.FAMILIES.find(x => x.key === key);
+		if (!f) return;
+		let j = jobs().map((n, i) => (n < 0 ? ALL_FAM[i] : n));   // "Todas" vira a lista das famílias, para tirar uma
+		const on = famOn(f);
+		j = j.map((n, i) => { const b = famBits(f)[i]; if (!b) return n; const hasB = Math.floor(n / b) % 2 === 1; return on ? (hasB ? n - b : n) : (hasB ? n : n + b); });
+		setMany([['j0', j[0]], ['j1', j[1]], ['j2', j[2]]]);
+	}
+
+	const root = ctx.root();
+	root.addEventListener('change', e => {
+		const t = e.target;
+		if (t.matches?.('.dpane select.ie-d')) {
+			if (t.dataset.k === 't') setMany([['t', t.value], ['st', 0]]);
+			else set(t.dataset.k, t.value);
+		} else if (t.matches?.('.ie-dl')) {
+			const bit = Number(t.dataset.bit), cur = Number(val('l'));
+			set('l', t.checked ? (cur | bit) >>> 0 : (cur & ~bit) >>> 0);
+		} else if (t.matches?.('.ie-dsw')) set(t.dataset.k, t.checked ? 1 : 0);
+		else if (t.matches?.('.ie-dtr')) {
+			const bit = Number(t.dataset.bit), cur = Number(val('tr'));
+			set('tr', t.checked ? cur | bit : cur & ~bit);
+		}
+	});
+	root.addEventListener('input', e => {
+		const t = e.target;
+		if (!t.matches?.('.dpane input.ie-d')) return;
+		if (t.value === '' || Number(t.value) < 0) return;
+		const k = t.dataset.k;
+		set(k, k === 'w' ? Math.round(Number(t.value) * 10) : Math.trunc(Number(t.value)));
+	});
+	$('.dpane').addEventListener('click', e => {
+		const r = e.target.closest('.dr');
+		if (r) {
+			const k = r.closest('[data-k]')?.dataset.k;
+			const base = d0();
+			if (!k || !base) return;
+			if (k === 'j') setMany(['j0', 'j1', 'j2'].map(x => [x, base[x]]));
+			else set(k, base[k]);
+			return;
+		}
+		const fam = e.target.closest('[data-fam]');
+		if (fam && !fam.disabled) { toggleFam(fam.dataset.fam); return; }
+		const all = e.target.closest('[data-all]');
+		if (all && !all.disabled) {
+			const isAll = jobs().every(n => n < 0);
+			setMany(isAll ? [['j0', 0], ['j1', 0], ['j2', 0]] : [['j0', -1], ['j1', -1], ['j2', -1]]);
+			return;
+		}
+		const up = e.target.closest('[data-up]');
+		if (up && !up.disabled) { set('cu', Number(val('cu')) ^ Number(up.dataset.up)); return; }
+		if (e.target.closest('.ie-dcos, .ie-dequ')) {
+			const toCos = !!e.target.closest('.ie-dcos');
+			let l = Number(val('l'));
+			for (const [eq, cos] of TO_COSTUME) {
+				const [from, to] = toCos ? [eq, cos] : [cos, eq];
+				if (l & from) l = ((l & ~from) | to) >>> 0;
+			}
+			set('l', l);
+			toast(toCos ? 'Posições de visual (costume) marcadas; ao Salvar vale.' : 'Posições de equipamento marcadas; ao Salvar vale.', 'ok');
+			return;
+		}
+		if (e.target.closest('.ie-dreset')) {
+			const d = ctx.draft();
+			if (d && d.x) { d.x = ''; paint(); ctx.changed(); }
+		}
+	});
+	return { paint };
+}
+
+export default { create, HTML, CSS };

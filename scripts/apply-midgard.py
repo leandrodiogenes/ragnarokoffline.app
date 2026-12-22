@@ -771,7 +771,7 @@ for name, edits in {
          '\t\tif (midgard::lootf_drop(sd, md, ditem->item_data)) // Midgard: Filtro de Loot (épico 48)\n\t\t\treturn;\n'),
     ],
 }.items():
-    path = server / 'src/map' / name
+    path = server / 'src/map' / name.split('#')[0]   # 'arquivo#assunto': mais de um grupo de ganchos no mesmo arquivo
     text = path.read_text(encoding='utf-8')
     for marker, anchor, block in edits:
         if marker in text:
@@ -941,8 +941,32 @@ for name, edits in {
         ('midgard::itemedit_reapply(', '\titemdb_reload();\n\tclif_displaymessage(fd, msg_txt(sd,97)); // Item database has been reloaded.\n',
          '\titemdb_reload();\n\tmidgard::itemedit_reapply(); // Midgard: editor de itens (#928)\n\tclif_displaymessage(fd, msg_txt(sd,97)); // Item database has been reloaded.\n'),
     ],
+    # Editor de itens, bônus ao vivo (#934): o rAthena só guarda o script compilado; o editor precisa do texto (aba Bônus e
+    # "Scripts de outro item"). Uma linha depois de cada parse_script do item.
+    'itemdb.cpp': [
+        ('#include "midgard/itemedit.hpp"', '#include "itemdb.hpp"\n', '#include "itemdb.hpp"\n#include "midgard/itemedit.hpp" // Midgard\n'),
+    ] + [
+        (f'midgard::itemedit_source(item->nameid, {i},',
+         f'\t\titem->{field} = parse_script(script.c_str(), this->getCurrentFile().c_str(), this->getLineNumber(node["{node}"]), SCRIPT_IGNORE_EXTERNAL_BRACKETS);\n',
+         f'\t\titem->{field} = parse_script(script.c_str(), this->getCurrentFile().c_str(), this->getLineNumber(node["{node}"]), SCRIPT_IGNORE_EXTERNAL_BRACKETS);\n'
+         f'\t\tmidgard::itemedit_source(item->nameid, {i}, script.c_str()); // Midgard: texto do script (#934)\n')
+        for i, (field, node) in enumerate([('script', 'Script'), ('equip_script', 'EquipScript'), ('unequip_script', 'UnEquipScript')])
+    ],
+    # Combos do editor (#938): o texto do script de cada combo e o lugar no YAML (agrupa as combinações de um conjunto).
+    'itemdb.cpp#combo': [
+        ('midgard::itemedit_combo_source(', '\t\t\tcombo->script = parse_script(script.c_str(), this->getCurrentFile().c_str(), this->getLineNumber(node["Script"]), SCRIPT_IGNORE_EXTERNAL_BRACKETS);\n',
+         '\t\t\tcombo->script = parse_script(script.c_str(), this->getCurrentFile().c_str(), this->getLineNumber(node["Script"]), SCRIPT_IGNORE_EXTERNAL_BRACKETS);\n'
+         '\t\t\tmidgard::itemedit_combo_source(combo->id, script.c_str(), (this->getCurrentFile() + ":" + std::to_string(this->getLineNumber(node["Script"]))).c_str()); // Midgard (#938)\n'),
+    ],
+    # Validar do editor (#934): a mensagem e a posição do erro do parse_script (o rAthena só as manda para o log).
+    'script.cpp': [
+        ('#include "midgard/itemedit.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/itemedit.hpp" // Midgard\n'),
+        ('midgard::itemedit_parse_error(', '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n',
+         '\t\tmidgard::itemedit_parse_error(src, error_msg, error_pos); // Midgard: Validar do editor de itens (#934)\n'
+         '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n'),
+    ],
 }.items():
-    path = server / 'src/map' / name
+    path = server / 'src/map' / name.split('#')[0]   # 'arquivo#assunto': mais de um grupo de ganchos no mesmo arquivo
     text = path.read_text(encoding='utf-8')
     for marker, anchor, block in edits:
         if marker in text:

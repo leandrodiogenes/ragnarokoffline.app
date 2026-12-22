@@ -251,7 +251,7 @@ function collect() {
 		const id = known ? known[0] : (btn.classList.contains('hooked') ? `hook:${label}` : `esc:${cls}`);
 		list.push({ id, c: 'cfg', l: label, i: known ? known[2] : 'gear', kw: known ? known[3] : '', run() { btn.click(); } });
 	});
-	list.push({ id: 'look', c: 'cfg', l: 'Aparência', i: 'palette', kw: 'tema claro escuro letra fonte tamanho densidade cor modulo destaque titulo tooltip aviso barra rolagem visual chat classicas classico originais antigas', self: 'look' });
+	list.push({ id: 'look', c: 'cfg', l: 'Aparência', i: 'palette', kw: 'tema claro escuro letra fonte tamanho densidade cor modulo destaque titulo tooltip aviso barra rolagem visual chat classicas classico originais antigas editor codigo script', self: 'look' });
 	list.push({ id: 'escm', c: 'cfg', l: 'Menu Esc', i: 'gear', kw: 'layout fixados gaveta painel atalho', self: 'cfg' });
 	ITEMS = list;
 	BY = Object.fromEntries(list.map(x => [x.id, x]));
@@ -416,6 +416,7 @@ function renderLook() {
 	<div class="card"><h3>Sobre o jogo</h3>
 		<div class="row"><div class="lab"><b>Tooltips e avisos</b><small>Sempre escuros lê melhor sobre mapas claros.</small></div>${seg('tips', opt('tips'))}</div>
 		<div class="row"><div class="lab"><b>Chat</b><small>Tema da janela do chat e das abas destacadas, separado do resto.</small></div>${seg('chat', opt('chat'))}</div>
+		<div class="row"><div class="lab"><b>Editores de código</b><small>Campos de script com cores (Editor de itens e outros editores), separados do resto.</small></div>${seg('code', opt('code'))}</div>
 		<div class="row"><div class="lab"><b>Barra de rolagem</b><small>Nas janelas novas e nas clássicas no tema. Do jogo é a barra em imagem antiga.</small></div>${seg('sb', opt('sb'))}</div>
 	</div>
 	<div class="card"><h3>Padrão</h3>

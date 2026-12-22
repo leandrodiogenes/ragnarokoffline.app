@@ -646,6 +646,27 @@ const std::vector<s_step>& core_steps() {
 			" KEY `item_id` (`item_id`, `hid`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Editor de itens, fase 2: Script, EquipScript e UnEquipScript (#934) e os dados do item_db (#936, `x`) editados (NULL = o do jogo).
+		{ 35, "Editor de itens: scripts", {
+			"ALTER TABLE `midgard_itemedit_item` ADD COLUMN `s` mediumtext NULL AFTER `w`, ADD COLUMN `e` mediumtext NULL AFTER `s`,"
+			" ADD COLUMN `u` mediumtext NULL AFTER `e`, ADD COLUMN `x` varchar(600) NULL AFTER `u`",
+			"ALTER TABLE `midgard_itemedit_hist` ADD COLUMN `s` mediumtext NULL AFTER `w`, ADD COLUMN `e` mediumtext NULL AFTER `s`,"
+			" ADD COLUMN `u` mediumtext NULL AFTER `e`, ADD COLUMN `x` varchar(600) NULL AFTER `u`",
+		} },
+		// Editor de itens, combos (#938): conjunto nativo editado (chave = 1ª combinação original) ou criado (chave NULL).
+		// Campo NULL = o do item_db; p = combinações "a,b;c,d"; nome e script em encodeURIComponent.
+		{ 36, "Editor de itens: combos", {
+			"CREATE TABLE IF NOT EXISTS `midgard_itemedit_combo` ("
+			" `cid` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `chave` varchar(600) NULL,"
+			" `nome` varchar(600) NULL, `p` text NULL, `s` mediumtext NULL,"
+			" `off` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `versao` int unsigned NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`cid`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

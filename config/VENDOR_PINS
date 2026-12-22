@@ -9,7 +9,7 @@
 # what scripts/vendor-bump.sh resolves -- builds fetch the commit.
 #
 #   name              url                                                commit                                    branch
-roBrowserLegacy   https://github.com/leandrodiogenes/roBrowserLegacy.git   f6a4b72d0512a4140ef4212019bdd36099a3e87e  ragnarokoffline
+roBrowserLegacy   https://github.com/leandrodiogenes/roBrowserLegacy.git   f2dc4456b2acdf38ba86b662f33ad08827ee82a2  ragnarokoffline
 ROenglishRE       https://github.com/llchrisll/ROenglishRE.git     0684eddba47f87f6c77a14c25416e86a35d30461
 rathena           https://github.com/leandrodiogenes/rathena.git   8307c571fa2bc6d634e13362d90a91f5562159b4  ragnarokoffline
 #

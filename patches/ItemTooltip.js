@@ -10,6 +10,7 @@
  *   const detach = ItemTooltip.attach(element, 501);          // an item id
  *   ItemTooltip.attach(element, () => inventoryItem);           // or an item, read on hover
  *   ItemTooltip.attach(element, id, { note: () => '12/40' });   // optional extra line
+ *   ItemTooltip.delegate(list);                                 // one listener: every [data-tip-item="501"] inside (big lists)
  *   ItemTooltip.show(item, clientX, clientY); ItemTooltip.hide();
  *   ItemTooltip.showAt(item, slotElement, note);                // beside a slot (inventory hover)
  *
@@ -1392,4 +1393,32 @@ export function attach(target, item, options = {}) {
 	};
 }
 
-export default { previewInto, headKind, tipColor, attach, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };
+/**
+ * Um ouvinte só para uma lista inteira (#938): todo elemento dentro de `root` com `data-tip-item="<id>"` mostra o tooltip do item.
+ * Para lista grande ou que se redesenha (não precisa de attach por ícone). Devolve a função que desliga.
+ *   ItemTooltip.delegate(lista);   // <img data-tip-item="501"> dentro dela
+ */
+export function delegate(root, { attr = 'data-tip-item', options = {} } = {}) {
+	if (!root) return () => {};
+	let cur = null;
+	const over = event => {
+		const el = event.target.closest?.(`[${attr}]`);
+		if (el === cur) return;
+		cur = el && root.contains(el) ? el : null;
+		if (!cur) { hide(); return; }
+		const v = cur.getAttribute(attr);
+		show(/^\d+$/.test(v) ? Number(v) : v, event.clientX, event.clientY, options);
+	};
+	const mv = event => { if (cur) move(event.clientX, event.clientY); };
+	const leave = () => { if (cur) { cur = null; hide(); } };
+	root.addEventListener('mouseover', over);
+	root.addEventListener('mousemove', mv);
+	root.addEventListener('mouseleave', leave);
+	root.addEventListener('mousedown', leave);
+	root.addEventListener('contextmenu', leave);
+	return () => {
+		for (const [ev, fn] of [['mouseover', over], ['mousemove', mv], ['mouseleave', leave], ['mousedown', leave], ['contextmenu', leave]]) root.removeEventListener(ev, fn);
+	};
+}
+
+export default { previewInto, headKind, tipColor, attach, delegate, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };

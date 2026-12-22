@@ -72,7 +72,7 @@ SKILL_TABS_FN = (
     "\t}\n\n"
 )
 
-FILES = ('UiTheme.js', 'UiToast.js', 'UiTokens.css', 'UiKit.css', 'ClassicSkin.js', 'ClassicSkin.css', 'ThemeScroll.js', 'WinResize.js', 'TextFind.js', 'DocTabs.js')
+FILES = ('UiTheme.js', 'UiToast.js', 'UiTokens.css', 'UiKit.css', 'ClassicSkin.js', 'ClassicSkin.css', 'ThemeScroll.js', 'WinResize.js', 'TextFind.js', 'DocTabs.js', 'SplitStack.js', 'CodeArea.js')
 
 
 def apply(root: Path, rb: Path):
@@ -81,6 +81,9 @@ def apply(root: Path, rb: Path):
     dst.mkdir(parents=True, exist_ok=True)
     for name in FILES:
         shutil.copyfile(src / name, dst / name)
+    # bibliotecas de terceiros do kit (#1034: CodeMirror do CodeArea), vendor/README.md
+    (dst / 'vendor').mkdir(exist_ok=True)
+    shutil.copyfile(src / 'vendor/codemirror.js', dst / 'vendor/codemirror.js')
     # pele das janelas clássicas (épico 38): um CSS sob medida por janela em classic/
     (dst / 'classic').mkdir(exist_ok=True)
     for css in (src / 'classic').glob('*.css'):
