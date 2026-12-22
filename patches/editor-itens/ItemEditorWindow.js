@@ -29,6 +29,7 @@ import { CATEGORIES, categoryOf } from 'UI/Components/ItemCategory/ItemCategory.
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import NovoItem from './NovoItem.js';
 import ItemEditLive from './ItemEditLive.js';
 import ItemImage from './ItemImage.js';
 import ItemPack from './ItemPack.js';
@@ -209,8 +210,11 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 .hist td{vertical-align:top}
 .hist .nw{white-space:nowrap}
 .hist .f{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
-.foot .st{min-width:260px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.foot .ui-btn{min-width:110px}
+.foot .st{flex:1;min-width:120px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.foot .ui-btn{min-width:100px}
+.foot .ie-life{min-width:170px}
+.foot .ie-reset{min-width:150px}
+.foot .ie-save{min-width:130px}
 .resizing{user-select:none}
 .ui-dialog{z-index:110}
 .ui-dialog[hidden]{display:none}
@@ -256,7 +260,7 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 // blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
 // e o seletor do <head> não entra no shadow root
 const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
-const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + ConferirPane.CSS + FxRecipes.CSS + ItemVisual.css + THEMES);
+const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
 	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens. Conferir: ícones que não batem com o desenho, em lote"><button data-m="itens">Itens</button><button data-m="combos">Combos</button><button data-m="conferir">Conferir</button></span>
@@ -267,6 +271,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 			<input class="ie-q" data-ui-search placeholder="Nome ou ID">
 			<div class="chips ie-chips">
 				<button class="ui-chip" data-c="all">Todos</button><button class="ui-chip" data-c="ed">Corrigidos <span class="n" data-n="ed">0</span></button>
+				<button class="ui-chip" data-c="novo" title="Itens criados no editor e rascunhos (#940)">Criados <span class="n" data-n="novo">0</span></button>
 				<button class="ui-chip" data-c="noicon" title="Sem recurso de ícone no client">Sem ícone <span class="n" data-n="noicon">0</span></button>
 				<button class="ui-chip" data-c="nodesc">Sem descrição <span class="n" data-n="nodesc">0</span></button>
 				<button class="ui-chip" data-c="sus" title="Chapéu ou capa com ícone que não bate com o desenho (modo Conferir, #939)">Ícone suspeito <span class="n" data-n="sus">…</span></button>
@@ -281,12 +286,13 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 				<span class="ui-seg ie-lview"><button data-v="cards" title="Cartões com tipo, posição, View e o começo da descrição">Cartões</button><button data-v="list" title="Uma linha por item">Lista</button></span></div>
 		</div>
 		<div class="list ie-list ui-list"></div>
-		<div class="tail"><button class="ui-btn sm ie-import" title="Traz as correções feitas no editor do launcher (overrides.json e imagens)">Importar do launcher…</button></div>
+		<div class="tail"><button class="ui-btn sm pri ie-new" title="Cria um item: copiando um que existe ou do zero. Começa como rascunho; nada vai para o jogo até Criar item…">+ Novo item…</button><button class="ui-btn sm ie-import" title="Traz as correções feitas no editor do launcher (overrides.json e imagens)">Importar do launcher…</button></div>
 	</div>
 	<div class="vsplit ie-split" title="Arraste para mudar a largura (clique duplo volta)"></div>
 	<div class="main">
 		<div class="ie-open" title="Itens abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa; arraste ou role a roda para ver as outras"></div>
 		<div class="head"><span class="ie-hicon"></span><div class="who"><h3 class="ie-hname">Escolha um item na lista</h3><div class="sub ie-hsub">&nbsp;</div></div>
+			<button class="ui-btn ie-give" disabled title="Põe um deste item na sua mochila">Pegar um</button>
 			<button class="ui-btn ie-pack" disabled title="Sprite, act, paleta, ícone, arte e folhas num .zip">Baixar pacote…</button></div>
 		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="dados">Dados</button><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="bonus">Bônus</button><button data-p="efeitos">Efeitos <span class="c ie-fxn">0</span></button><button data-p="combos">Combos <span class="c ie-cbn">0</span></button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
 		<div class="panes">
@@ -364,7 +370,8 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 		</div>
 	</div>
 </div>
-<div class="ui-win-foot foot"><span class="st ie-st">&nbsp;</span><span class="grow"></span>
+<div class="ui-win-foot foot"><span class="st ie-st">&nbsp;</span>
+	<button class="ui-btn ie-life" disabled>Novo a partir deste…</button>
 	<button class="ui-btn ghost ie-undo" disabled title="Volta à versão anterior salva">Desfazer</button>
 	<button class="ui-btn ghost danger ie-reset" disabled title="Apaga a correção: o item volta a ser o do jogo (2 cliques)">Voltar ao original</button>
 	<button class="ui-btn ghost ie-discard" disabled title="Descarta o que não foi salvo">Descartar</button>
@@ -411,8 +418,10 @@ let shown = 0;   // 0 = o limite escolhido (prefs.limit; 0 = tudo)
 const pageSize = () => Number(prefs.limit) || Infinity;
 
 function current(id) {
+	const made = ItemEditLive.stateOf(id) !== null ? ItemEditLive.edited(id) : null;
+	if (!made && NovoItem.inRange(id)) return { n: '', d: '', i: '', c: '', w: '', a: '' };   // rascunho que o client ainda não leu
 	const it = DB.getItemInfo(id);
-	return { n: it.identifiedDisplayName || '', d: it.identifiedDescriptionName || '', i: it.identifiedResourceName || '',
+	return { n: made ? made.n || '' : it.identifiedDisplayName || '', d: it.identifiedDescriptionName || '', i: it.identifiedResourceName || '',
 		c: it.ClassNum === undefined ? '' : String(it.ClassNum), w: String(ItemMeta.view(id) || ''), a: it.illustResourcesName || '' };
 }
 const FIELDS = ['n', 'd', 'i', 'a', 'c', 'w', ...BonusPane.KEYS, 'x'];
@@ -440,6 +449,7 @@ let bonus = null;   // aba Bônus (BonusPane, #934)
 let dados = null;   // aba Dados (DadosPane, #936)
 let efeitos = null;   // aba Efeitos (EfeitosPane, #937)
 let combos = null;   // modo Combos (ComboPane, #938)
+let novo = null;   // criar, rascunho, desativar e excluir (NovoItem, #940)
 let conferir = null;   // modo Conferir (ConferirPane, #939)
 const cbDetail = new Map();   // gid -> ficha do conjunto (aba Combos do item)
 const dirty = () => !!draft && !!saved && (!!files || FIELDS.some(k => draft[k] !== saved[k]));
@@ -479,7 +489,7 @@ async function loadVersions() {
 const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 let sortedFor = '', sortedPool = [];
 function poolSorted(pool, chip) {
-	const key = `${prefs.sort}|${chip}|${pool.length}|${versionsAt}`;
+	const key = `${prefs.sort}|${chip}|${pool.length}|${versionsAt}|${novo?.stamp() || 0}`;
 	if (key === sortedFor) return sortedPool;
 	const list = pool.slice();
 	if (prefs.sort === 'name') list.sort((a, b) => collator.compare(nameOf(a), nameOf(b)) || a - b);
@@ -491,7 +501,6 @@ function poolSorted(pool, chip) {
 }
 function matches(id, q, chip) {
 	if (prefs.cat && catOf(id) !== prefs.cat) return false;
-	if (chip === 'ed' && !ItemEditLive.edited(id)) return false;
 	const it = DB.getItemInfo(id);
 	if (chip === 'noicon' && it.identifiedResourceName) return false;
 	if (chip === 'nodesc' && String(it.identifiedDescriptionName || '').trim()) return false;
@@ -507,8 +516,9 @@ function paintList() {
 	const q = ($('.ie-q').value || '').trim().toLowerCase();
 	const chip = prefs.chip;
 	if (chip === 'lint' && !lintIds) scanLint();
-	const pool = poolSorted(chip === 'ed' ? ItemEditLive.editedIds() : allIds(), chip);
+	const pool = poolSorted(chip === 'ed' ? ItemEditLive.editedIds() : chip === 'novo' ? novo.ids() : allIds(), chip);
 	counts.ed = ItemEditLive.editedIds().length;
+	counts.novo = novo?.ids().length || 0;
 	if (lintIds) counts.lint = lintIds.size;
 	if (chip === 'sus' && conferir) counts.sus = conferir.count();
 	for (const [k, v] of Object.entries(counts)) {
@@ -597,6 +607,7 @@ function forgetRows(ids) {
 	for (const id of ids) {
 		rowCache.delete(`l:${id}`);
 		rowCache.delete(`c:${id}`);
+		catCache.delete(id);
 	}
 }
 /** Lugar do ícone (24×24), trocado pelo ItemSlot quando a linha entra na tela. */
@@ -644,7 +655,7 @@ function listRow(id) {
 	nm.textContent = nameOf(id);
 	const tag = document.createElement('span');
 	tag.className = 'id';
-	tag.innerHTML = `${ItemEditLive.edited(id) ? '<b class="ed" title="Corrigido no editor">✎</b> ' : ''}#${id}`;
+	tag.innerHTML = `${NovoItem.tag(id) || (ItemEditLive.edited(id) ? '<b class="ed" title="Corrigido no editor">✎</b> ' : '')}#${id}`;
 	li.append(nm, tag);
 	return li;
 }
@@ -658,9 +669,9 @@ function cardRow(id) {
 	li.append(slotPlace(id));
 	const body = document.createElement('div');
 	body.className = 'cb';
-	const flags = [ItemEditLive.edited(id) ? '<span class="ui-tag ac" title="Corrigido no editor">✎ corrigido</span>' : '',
+	const flags = [NovoItem.tag(id) || (ItemEditLive.edited(id) ? '<span class="ui-tag ac" title="Corrigido no editor">✎ corrigido</span>' : ''),
 		!it.identifiedResourceName ? '<span class="ui-tag warn">sem ícone</span>' : '',
-		!plain(it.identifiedDescriptionName) ? '<span class="ui-tag warn">sem descrição</span>' : '',
+		!plain(it.identifiedDescriptionName) && ItemEditLive.stateOf(id) !== 0 ? '<span class="ui-tag warn">sem descrição</span>' : '',
 		prefs.chip === 'sus' && conferir?.suspect(id) ? `<span class="ui-tag warn" title="${esc(conferir.suspect(id).why)}">ícone suspeito</span>` : ''].join('');
 	body.innerHTML = `<div class="l1"><b class="nm">${esc(nameOf(id))}</b><span class="id">#${id}</span></div>
 		<div class="l2">${esc(ItemMeta.typeText(id) || 'tipo desconhecido')}${look?.txt ? ` · ${esc(look.txt)}` : ''}${look?.view ? ` · View ${look.view}` : ''}</div>
@@ -723,6 +734,13 @@ async function activate(t) {
 	try {
 		const f = JSON.parse(await ItemEditLive.call(`get ${t.id}`));
 		t.ficha = f;
+		if (f.novo?.st === 0) {   // rascunho (#940): só a ficha traz os campos; o que não foi salvo fica
+			const clean = !tabDirty(t);
+			ItemEditLive.applyFicha(f, true);
+			t.saved = withScripts(current(t.id), f);
+			if (clean) t.draft = { ...t.saved };
+			if (act === t) ({ draft, saved } = t);
+		}
 		if (t.saved.s === undefined && f.src) {   // scripts: só a ficha traz (#934); o rascunho de texto não se perde
 			const sc = scriptsOf(f);
 			Object.assign(t.saved, sc);
@@ -730,6 +748,7 @@ async function activate(t) {
 		}
 		if (act !== t) return;
 		ficha = f;
+		paintTabs();
 	} catch (error) {
 		if (act === t) toast(error.message || String(error), 'bad');
 		if (act !== t) return;
@@ -815,10 +834,13 @@ function paintFicha() {
 	icon.replaceChildren(has ? ItemSlot.create({ ITID: sel, IsIdentified: 1 }, { info: false }) : '');
 	$('.ie-hname').textContent = has ? draft.n || nameOf(sel) : 'Escolha um item na lista';
 	const look = has ? ItemVisual.lookOf(sel) : null;
-	const ed = ItemEditLive.edited(sel);
+	const ed = ItemEditLive.edited(sel), st = ItemEditLive.stateOf(sel);
 	$('.ie-hsub').textContent = !has ? ' ' : [`#${sel}`, ItemMeta.typeText(sel) || '', look?.txt ? `vestido em: ${look.txt}` : '',
-		ficha ? `AegisName ${ficha.aegis}` : 'lendo o servidor…', ed ? `corrigido${ficha?.por ? ` por ${decodeSafe(ficha.por)}` : ''}${ficha?.at ? ` em ${ficha.at} UTC` : ''}` : ''].filter(Boolean).join(' · ');
+		ficha ? (ficha.aegis ? `AegisName ${ficha.aegis}` : 'AegisName sai do nome') : 'lendo o servidor…', st !== null ? NovoItem.STATE[st] : ed ? `corrigido${ficha?.por ? ` por ${decodeSafe(ficha.por)}` : ''}${ficha?.at ? ` em ${ficha.at} UTC` : ''}` : ''].filter(Boolean).join(' · ');
 	$('.ie-pack').disabled = !has;
+	const isDraft = has && ItemEditLive.stateOf(sel) === 0;
+	$('.ie-give').disabled = !has || isDraft;
+	$('.ie-give').title = isDraft ? 'Rascunho ainda não existe no jogo: clique em Criar item… antes' : 'Põe um deste item na sua mochila (como está salvo)';
 	$('.ie-hcount').textContent = String(ficha?.h || 0);
 	// Visual
 	paintPics();
@@ -833,7 +855,7 @@ function paintFicha() {
 	if (has && $('.ie-name').value !== draft.n) $('.ie-name').value = draft.n;
 	if (has && $('.ie-desc').value !== draft.d) $('.ie-desc').value = draft.d;
 	if (!has) { $('.ie-name').value = ''; $('.ie-desc').value = ''; }
-	$('.ie-srvname').textContent = ficha ? `Nome no servidor: ${ficha.nome}${ficha.nome === draft.n ? ' (igual)' : ''}` : ' ';
+	$('.ie-srvname').textContent = ficha?.novo ? ' ' : ficha ? `Nome no servidor: ${ficha.nome}${ficha.nome === draft.n ? ' (igual)' : ''}` : ' ';
 	$('.ie-dcount').textContent = has ? `${draft.d.split('\n').length} linhas` : '';
 	paintTip();
 	paintFoot();
@@ -849,7 +871,7 @@ function paintFicha() {
 function paintItemCombos() {
 	const box = $('.ie-csets');
 	if (!box) return;
-	$('.ie-cnew').disabled = !sel;
+	$('.ie-cnew').disabled = !sel || ItemEditLive.stateOf(sel) === 0;   // peça de conjunto tem de existir no servidor
 	const list = sel && ficha?.id === sel && Array.isArray(ficha.cb) ? ficha.cb : null;
 	if (!sel) { box.innerHTML = ''; return; }
 	if (!list) { box.innerHTML = '<div class="hint">Lendo o servidor…</div>'; return; }
@@ -988,10 +1010,20 @@ function paintFoot() {
 	$('.ie-save').disabled = !d || busy;
 	$('.ie-discard').disabled = !d || busy;
 	$('.ie-undo').disabled = busy || !ficha?.h;
+	const st = sel ? ItemEditLive.stateOf(sel) : null;   // item criado no editor (#940): os mesmos dois botões mudam de papel
 	const reset = $('.ie-reset');
-	reset.disabled = busy || !ItemEditLive.edited(sel);
+	const label = NovoItem.RESET[st] || ['Voltar ao original', 'Apaga a correção: o item volta a ser o do jogo (2 cliques)'];
+	[reset.textContent, reset.title] = label;
+	reset.disabled = busy || !sel || (st === null && !ItemEditLive.edited(sel));
 	if (reset.disabled) reset.classList.remove('armed');
-	$('.ie-st').textContent = !sel ? ' ' : busy ? 'Gravando…' : d ? 'Mudanças não salvas' : ItemEditLive.edited(sel) ? 'Corrigido · igual ao que está no jogo' : 'Original do jogo';
+	const life = $('.ie-life');
+	[life.textContent, life.title] = NovoItem.LIFE[st] || NovoItem.LIFE.game;
+	life.disabled = busy || !sel || !ficha;
+	life.classList.toggle('pri', st === 0 && !d);
+	$('.ie-save').textContent = st === 0 ? 'Salvar rascunho' : 'Salvar';
+	$('.ie-save').title = st === 0 ? 'Guarda o rascunho no servidor (ainda não vai para o jogo)' : '';
+	$('.ie-st').textContent = !sel ? ' ' : busy ? 'Gravando…' : d ? 'Mudanças não salvas' : st === 0 ? 'Rascunho salvo · falta Criar item… para existir no jogo'
+		: st === 1 ? 'Item criado · igual ao que está no jogo' : st === 2 ? 'Item desativado' : ItemEditLive.edited(sel) ? 'Corrigido · igual ao que está no jogo' : 'Original do jogo';
 }
 
 function setTab(tab) {
@@ -1012,10 +1044,12 @@ function changes() {
 	const orig = ItemEditLive.original(sel);
 	const base = { n: orig.name, d: orig.desc, i: orig.res, a: orig.illust || '', c: orig.classNum === undefined ? '' : String(orig.classNum), w: String(orig.view || '') };
 	if (ficha?.src && ficha.id === sel) Object.assign(base, Object.fromEntries(BonusPane.KEYS.map(k => [k, ItemEditLive.unpack(ficha.src[k] || '')])));
+	const st = ItemEditLive.stateOf(sel);
 	base.x = '';   // Dados: o rascunho já guarda só o que difere do item_db
 	const out = [];
 	for (const k of FIELDS) {
 		if (draft[k] === saved[k] || draft[k] === undefined) continue;
+		if (st !== null && k === 'w') { out.push(`w=${Number(draft.w) || 0}`); continue; }   // #940: sem o campo valeria o View da base
 		if (draft[k] === base[k] || ((k === 'c' || k === 'w') && draft[k] === '')) out.push(`-${k}`);
 		else out.push(`${k}=${k === 'c' || k === 'w' ? Number(draft[k]) : ItemEditLive.pack(k === 'i' || k === 'a' ? latin(draft[k]) : draft[k])}`);
 	}
@@ -1096,7 +1130,9 @@ async function groundAct() {
 }
 
 async function save() {
-	if (!dirty() || busy) return;
+	if (!dirty() || busy) return false;
+	const isDraft = ItemEditLive.stateOf(sel) === 0;
+	let ok = false;
 	busy = true;
 	paintFoot();
 	try {
@@ -1106,9 +1142,9 @@ async function save() {
 		const list = changes();
 		if (!list.length) {
 			toast('Nada mudou.', 'warn');
-			return;
+			return false;
 		}
-		const line = `set ${sel} ${list.join(' ')}`;
+		const line = `${isDraft ? 'rasc' : 'set'} ${sel} ${list.join(' ')}`;
 		if (line.length > 30000) throw new Error(`Grande demais para um salvamento (${Math.round(line.length / 1024)} KB; o teto é ~30 KB). Salve em partes: texto primeiro, scripts depois.`);
 		ficha = JSON.parse(await ItemEditLive.call(line, 15000));
 		ItemEditLive.applyFicha(ficha);
@@ -1116,7 +1152,9 @@ async function save() {
 		draft = { ...saved };
 		if (act) Object.assign(act, { saved, draft, ficha });
 		bonus?.reset();
-		toast(list.some(x => /^-?[seux]\b/.test(x)) ? 'Salvo. Já vale no jogo; quem está com o item foi recalculado.' : 'Salvo. Já vale no jogo para todos.', 'ok');
+		novo.note(ficha);
+		ok = true;
+		toast(isDraft ? 'Rascunho salvo. Ele ainda não existe no jogo: falta clicar em Criar item…' : list.some(x => /^-?[seux]\b/.test(x)) ? 'Salvo. Já vale no jogo; quem está com o item foi recalculado.' : 'Salvo. Já vale no jogo para todos.', isDraft ? 'warn' : 'ok');
 	} catch (error) {
 		const msg = error.message || String(error);
 		bonus?.showError(msg);
@@ -1127,6 +1165,7 @@ async function save() {
 		paintList();
 		showVisual(100);
 	}
+	return ok;
 }
 function serverStep(verb, okText) {
 	return serverStepWith(`${verb} ${sel}`, okText);
@@ -1192,7 +1231,7 @@ function confirmDialog(title, text, ok) {
 }
 
 /** Escolher um item (ícone, arte ou os dois de outro item), com miniaturas. */
-function pickItem(title, onPick) {
+function pickItem(title, onPick, any = false) {   // any: vale também o item aberto
 	const tabs = [{ id: '', label: 'Todos' }, ...CATEGORIES];
 	const box = dialog(`<h3>${title}</h3>
 		<div class="ui-tabs pk-tabs">${tabs.map(c => `<button data-c="${c.id}"${(prefs.picCat || '') === c.id ? ' class="on"' : ''}>${c.label}</button>`).join('')}</div>
@@ -1207,7 +1246,7 @@ function pickItem(title, onPick) {
 		let total = 0;
 		for (const id of allIds()) {
 			const it = DB.getItemInfo(id);
-			if (!it.identifiedResourceName || id === sel) continue;
+			if (!it.identifiedResourceName || (id === sel && !any) || ItemEditLive.stateOf(id) === 0) continue;
 			if (cat && catOf(id) !== cat) continue;
 			if (q && !(/^\d+$/.test(q) ? String(id).startsWith(q) : String(it.identifiedDisplayName || '').toLowerCase().includes(q))) continue;
 			total++;
@@ -2353,6 +2392,7 @@ win.open = function (id, tab) {
 	applySize();
 	paintList();
 	loadVersions();
+	novo.load();
 	if (id && tab === 'combos') { setMode('itens'); select(id, 'combos'); }
 	else if (id) { setMode('itens'); select(id, tab); }
 	else paintFicha();
@@ -2402,6 +2442,8 @@ win.init = function () {
 		<p>Corrige nome, descrição, ícone, arte e o desenho no personagem (View) <b>sem reiniciar</b> o servidor nem o client. Vale para todos os
 		jogadores na hora. Nenhum arquivo do jogo é editado: as correções ficam no banco do servidor e as imagens novas são gravadas pelo launcher com
 		um nome novo a cada versão.</p><p>Cada salvamento guarda a versão anterior (Desfazer, Histórico). Voltar ao original apaga a correção.</p>
+		<p><b>+ Novo item…</b> cria um item (IDs a partir de 2912345) copiando outro ou do zero. Ele começa como rascunho e só entra no jogo em
+		<b>Criar item…</b>. Excluir vale só para itens criados aqui; se alguém tem cópias, o item é desativado e o nome ganha [DISABLED] no fim.</p>
 		<p>Clique direito em qualquer item (Mochila, Kafra, Equipamento, Carrinho, Mercado, Caixas) → "Editar no editor de itens".</p>
 		<div class="acts"><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`, 'sm').addEventListener('click', e => { if (e.target.closest('[data-a]')) closeDialog(); }));
 	$('.ie-tabs').addEventListener('click', e => {
@@ -2448,7 +2490,7 @@ win.init = function () {
 		} else if (t.matches('.ie-name') && draft) {
 			draft.n = t.value;
 			$('.ie-hname').textContent = draft.n || nameOf(sel);
-			if (ficha) $('.ie-srvname').textContent = `Nome no servidor: ${ficha.nome}${ficha.nome === draft.n ? ' (igual)' : ''}`;
+			if (ficha && !ficha.novo) $('.ie-srvname').textContent = `Nome no servidor: ${ficha.nome}${ficha.nome === draft.n ? ' (igual)' : ''}`;
 			paintTip();
 			paintFoot();
 		} else if (t.matches('.ie-desc') && draft) {
@@ -2525,20 +2567,24 @@ win.init = function () {
 		const ta = $('.ie-desc');
 		paintRange(ta.selectionStart, ta.selectionEnd, '');
 	});
+	$('.ie-give').addEventListener('click', () => giveOne());
 	$('.ie-pack').addEventListener('click', () => ItemPack.open(win, sel, { dialog, closeDialog, toast }));
 	$('.ie-import').addEventListener('click', () => importLauncher());
 	$('.ie-save').addEventListener('click', () => save());
 	$('.ie-discard').addEventListener('click', () => { files = null; draft = { ...saved }; paintFicha(); });
 	$('.ie-undo').addEventListener('click', () => serverStep('undo', 'Voltou à versão anterior.'));
+	$('.ie-new').addEventListener('click', () => novo.start());
+	$('.ie-life').addEventListener('click', () => novo.life());
 	$('.ie-reset').addEventListener('click', e => {
 		const b = e.currentTarget;
 		if (!b.classList.contains('armed')) {
 			b.classList.add('armed');
 			setTimeout(() => b.classList.remove('armed'), 3000);
-			toast('Clique de novo para voltar ao original do jogo.', 'warn');
+			toast(NovoItem.ARM[ItemEditLive.stateOf(sel)] || 'Clique de novo para voltar ao original do jogo.', 'warn');
 			return;
 		}
 		b.classList.remove('armed');
+		if (ItemEditLive.stateOf(sel) !== null) { novo.remove(); return; }
 		serverStep('reset', 'O item voltou ao original do jogo.');
 	});
 	$('.ie-hist').addEventListener('click', e => {
@@ -2576,6 +2622,14 @@ win.init = function () {
 		openItem: (id, tab) => { setMode('itens'); select(id, tab, 'keep'); },
 		// #1041: gravar o desligar nas peças (o UnEquipScript atual, aba aberta com mudanças fica de fora, aba aberta atualiza)
 		scriptsOf, itemBusy: id => openTabs.some(t => t.id === id && tabDirty(t)), itemSaved,
+	});
+	novo = NovoItem.create({
+		dialog, closeDialog, toast, esc, nameOf, pickItem, fillIcons, current, save, sel: () => sel, dirty, draft: () => draft, ficha: () => ficha,
+		busy: () => busy, step: (line, text) => serverStepWith(line, text), open: (id, tab) => { setMode('itens'); return select(id, tab, 'keep'); },
+		changed: list => { ids = null; forgetRows(list); if (win.__active) { paintList(); paintTabs(); paintFoot(); } },
+		// rascunho descartado ou item excluído: a aba fecha sem perguntar
+		drop: id => { const t = openTabs.find(x => x.id === id); if (!t) return; t.files = null; t.draft = { ...t.saved }; if (t === act) { files = null; draft = t.draft; saved = t.saved; } closeTab(t); },
+		openIds: () => openTabs.map(t => t.id),
 	});
 	conferir = ConferirPane.create({
 		$, $$, prefs, toast, nameOf, fillIcons, tips: el => ItemTooltip.delegate(el),
@@ -2628,8 +2682,24 @@ function putInDesc(text) {
 	paintFicha();
 	toast('Posto na descrição (ainda não salvo).', 'ok');
 }
+/** Pegar um: o servidor põe uma cópia na mochila deste personagem. Um pedido por vez (clique duplo não dá dois). */
+let giving = false;
+async function giveOne() {
+	if (!sel || giving) return;
+	giving = true;
+	const id = sel, name = nameOf(id);
+	try {
+		await ItemEditLive.call(`dar ${id}`);
+		toast(`${name} foi para a sua mochila.`, 'ok');
+	} catch (error) {
+		toast(error.message || String(error), 'bad');
+	} finally {
+		giving = false;
+	}
+}
 async function serverStepWith(line, okText) {
-	if (busy || !sel) return;
+	if (busy || !sel) return null;
+	let done = null;
 	busy = true;
 	paintFoot();
 	try {
@@ -2640,7 +2710,9 @@ async function serverStepWith(line, okText) {
 		draft = { ...saved };
 		if (act) Object.assign(act, { saved, draft, ficha });
 		bonus?.reset();
-		toast(okText, 'ok');
+		novo.note(ficha);
+		done = ficha;
+		if (okText) toast(okText, 'ok');
 	} catch (error) {
 		toast(error.message || String(error), 'bad');
 	} finally {
@@ -2650,11 +2722,13 @@ async function serverStepWith(line, okText) {
 		showVisual(100);
 		if (prefs.tab === 'hist') loadHist();
 	}
+	return done;
 }
 
 // Outro GM (ou o login) mudou itens: a lista e a ficha aberta acompanham (sem perder o rascunho)
 ItemEditLive.onChange(changed => {
 	forgetRows(changed);
+	if (changed.some(NovoItem.inRange)) novo?.sync(changed);
 	if (!win.__active) return;
 	if (prefs.sort === 'recent') loadVersions();
 	if (sel && changed.includes(sel) && !dirty()) {
@@ -2693,7 +2767,8 @@ export function menuEntries(item) {
 			{ label: 'Combos', icon: '⛓', action: () => win.open(id, 'combos') },
 			{ label: 'Histórico', icon: '🕘', action: () => win.open(id, 'hist') },
 		],
-	}, { label: 'Baixar pacote…', icon: '⤓', action: () => { win.open(id); ItemPack.open(win, id, { dialog, closeDialog, toast }); } }];
+	}, { label: 'Novo item a partir deste…', icon: '＋', action: () => { win.open(); novo.copy(id); } },
+	{ label: 'Baixar pacote…', icon: '⤓', action: () => { win.open(id); ItemPack.open(win, id, { dialog, closeDialog, toast }); } }];
 }
 
 // ---------------------------------------------------------------- atalho (HotkeyHub) e cartão no Esc (#933)

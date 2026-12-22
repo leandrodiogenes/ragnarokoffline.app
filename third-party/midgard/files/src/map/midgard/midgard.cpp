@@ -667,6 +667,21 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`cid`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Editor de itens, itens criados (#940, DEC-37): IDs 2.900.000 a 2.999.999. estado 0 rascunho, 1 ativo, 2 desativado,
+		// 3 excluído (a linha fica: o ID não volta). base = item copiado (0 = do zero); rasc = campos do rascunho ("k=v k=v").
+		{ 37, "Editor de itens: itens criados", {
+			"CREATE TABLE IF NOT EXISTS `midgard_itemedit_novo` ("
+			" `item_id` int unsigned NOT NULL,"
+			" `estado` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `base` int unsigned NOT NULL DEFAULT 0,"
+			" `tipo` varchar(12) NOT NULL,"
+			" `aegis` varchar(50) NOT NULL DEFAULT '',"
+			" `rasc` mediumtext NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

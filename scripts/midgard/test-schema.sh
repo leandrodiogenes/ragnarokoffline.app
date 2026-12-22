@@ -70,7 +70,11 @@ echo "  tabelas: $(sql "SELECT GROUP_CONCAT(table_name ORDER BY table_name), GRO
 sql "INSERT INTO midgard_event (operation_id,event_type,source,created_at,payload) VALUES ('t-1','test','test',UTC_TIMESTAMP(3),'{\"ok\":1}');"
 
 echo "== caso 2: segunda subida (nada a aplicar, dados preservados)"
+# Itens criados no editor (#940): um ativo (cópia do 2220), um desativado do zero, um rascunho e um excluído
+sql "INSERT INTO midgard_itemedit_novo VALUES (2900000,1,2220,'armadura','Teste_A',NULL,'x',UTC_TIMESTAMP()),(2900001,2,0,'arma','Teste_B',NULL,'x',UTC_TIMESTAMP()),(2900002,0,0,'etc','','n=Rasc','x',UTC_TIMESTAMP()),(2900003,3,0,'etc','Teste_D',NULL,'x',UTC_TIMESTAMP()); INSERT INTO midgard_itemedit_item (item_id,n,s,x,versao,por,at) VALUES (2900000,'Teste','bonus%20bStr%2C2%3B','w.70',1,'x',UTC_TIMESTAMP()),(2900001,'Teste','bonus%20bStr%2C2%3B',NULL,2,'x',UTC_TIMESTAMP());"
 run_map 2
+slim exec "$MAPC" sh -c 'grep -q "editor de itens com 2 item(ns) criado(s)" /tmp/map.log && ! grep -qi "compila mais\|sumiu do item_db\|campo inv" /tmp/map.log' && echo "  editor: itens criados voltam no boot" || echo "FALHA: itens criados no editor não voltaram no boot"
+sql "DELETE FROM midgard_itemedit_novo; DELETE FROM midgard_itemedit_item"
 echo "  eventos preservados: $(sql "SELECT COUNT(*) FROM midgard_event")"
 echo "  json inválido recusado: $(sql "INSERT INTO midgard_event (operation_id,event_type,source,created_at,payload) VALUES ('t-2','test','test',UTC_TIMESTAMP(3),'nao-json');" 2>&1 | grep -c CONSTRAINT)"
 echo "  duplicata ignorada: $(sql "INSERT IGNORE INTO midgard_event (operation_id,event_type,source,created_at) VALUES ('t-1','test','test',UTC_TIMESTAMP(3)); SELECT ROW_COUNT();")"

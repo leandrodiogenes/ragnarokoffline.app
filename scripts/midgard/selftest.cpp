@@ -1996,6 +1996,77 @@ void midgard_selftest() {
 		ie("103 combodel " + first);
 		const bool c_back = native != nullptr && linked(nid) && has("\"f\":0");
 		check("itemedit: combos (lista, criar, recusar, apagar, editar nativo e voltar)", c_list && c_new && c_bad && c_badscript && c_gone && c_edit && c_back);
+		// #940: itens criados (rascunho, criar, desativar com cópias, excluir sem cópias, reload)
+		ie("110 novo costume 0 n=Elmo%20do%20Drag%C3%A3o i=abc");
+		const bool n_new = has("\"id\":2912345") && has("\"st\":0") && has("\"k\":\"costume\"") && item_db.find(2912345) == nullptr;
+		ie("111 rasc 2912345 x=w.70_sl.1 s=bonus%20bStr");
+		ie("112 criar 2912345");
+		const bool n_badscript = has("err|Script, linha") && item_db.find(2912345) == nullptr;
+		ie("113 rasc 2912345 s=bonus%20bStr%2C2%3B ae=Hat");
+		const bool n_dup = has("err|J");
+		ie("114 rasc 2912345 s=bonus%20bStr%2C2%3B");
+		ie("115 criar 2912345");
+		auto nd = item_db.find(2912345);
+		const bool n_made = nd != nullptr && nd->weight == 70 && nd->slots == 1 && nd->type == IT_ARMOR && nd->script != nullptr && has("\"st\":1")
+			&& item_db.search_aegisname("Elmo_do_Drago") == nd;
+		ie("116 since 0");
+		const bool n_since = has("[2912345,{") && has("\"z\":1,\"k\":\"t.4_");
+		ie("117 reset 2912345");
+		const bool n_reset = has("err|Item criado");
+		check("itemedit: criar item (rascunho, script com erro, nome repetido, criar, since, reset recusado)", n_new && n_badscript && n_dup && n_made && n_since && n_reset);
+		// cópia de item do jogo: traz os scripts como campo e não divide o compilado; cópia de criado parte do mesmo modelo
+		ie("118 novo - 2220 n=Copia");
+		const bool cp_kind = has("\"base\":2220") && has("\"k\":\"armadura\"");
+		ie("119 criar 2912346");
+		auto cd = item_db.find(2912346);
+		const bool cp_ok = cd != nullptr && cd->def == itemdb_search(2220)->def && cd->look == itemdb_search(2220)->look
+			&& (cd->script == nullptr || cd->script != itemdb_search(2220)->script);
+		ie("120 novo - 2912345 n=Copia2");
+		const bool cp_new = has("\"base\":0") && has("\"k\":\"costume\"") && has("\"x\":\"w.70_sl.1\"");
+		ie("121 rascdel 2912347");
+		const bool cp_del = has("\"del\":1");
+		check("itemedit: copiar item do jogo e item criado, descartar rascunho", cp_kind && cp_ok && cp_new && cp_del);
+		// uma cópia na mochila (como carta de outro item), uma na Kafra 2 e uma anunciada no Mercado
+		auto sql = [](const char* q) { if (SQL_ERROR == Sql_QueryStr(mmysql_handle, q)) Sql_ShowDebug(mmysql_handle); };
+		sql("INSERT INTO `inventory` (`char_id`,`nameid`,`amount`,`card0`) VALUES (999999,1201,1,2912345)");
+		sql("INSERT INTO `storage` (`account_id`,`nameid`,`amount`) VALUES (999999,2912345,3)");
+		sql("REPLACE INTO `mod_store` (`mod_name`,`scope`,`owner`,`path`,`kind`,`num`,`str`) VALUES ('mercado-central',0,0,'a.99','s',0,'7|Fulano|2912345:1:500:0|0'),"
+			"('mercado-central',0,0,'a.98','s',0,'7|Fulano|12912345:1:500:0|0')");
+		ie("122 excluir 2912345");
+		const bool x_off = has("\"st\":2") && has("\"copias\":[[\"Kafra\",1],[\"Mercado\",1],[\"mochila\",1]]") && item_db.find(2912345) != nullptr;
+		sql("DELETE FROM `inventory` WHERE `char_id` = 999999");
+		sql("DELETE FROM `storage` WHERE `account_id` = 999999");
+		sql("DELETE FROM `mod_store` WHERE `path` IN ('a.98','a.99')");
+		ie("123 reativar 2912345");
+		const bool x_on = has("\"st\":1");
+		ie("124 excluir 2220");
+		const bool x_game = has("err|S") && item_db.find(2220) != nullptr;
+		nd = nullptr;
+		itemdb_reload();
+		midgard::itemedit_reapply();
+		nd = item_db.find(2912345);
+		const bool x_reload = nd != nullptr && nd->weight == 70 && nd->script != nullptr && item_db.find(2912346) != nullptr;
+		nd = nullptr;
+		cd = nullptr;
+		ie("125 excluir 2912345");
+		const bool x_del = has("\"del\":1") && item_db.find(2912345) == nullptr && item_db.search_aegisname("Elmo_do_Drago") == nullptr;
+		ie("126 since 0");
+		const bool x_since = has("[2912345,{\"z\":3}]");
+		ie("127 novo etc 0 n=Outro");
+		const bool x_id = has("\"id\":2912347");
+		ShowInfo("MGT excluir: %d%d%d%d%d%d%d\n", x_off, x_on, x_game, x_reload, x_del, x_since, x_id);
+		check("itemedit: excluir (com cópia desativa, item do jogo nunca, reload, sem cópia apaga, ID não volta)",
+			x_off && x_on && x_game && x_reload && x_del && x_since && x_id);
+		{   // botão "Pegar um": item do jogo entra na mochila; rascunho não
+			auto have = [](t_itemid id) { int32 n = 0; for (const auto& i : sd->inventory.u.items_inventory) if (i.nameid == id) n += i.amount; return n; };
+			const int32 n0 = have(501);
+			ie("130 dar 501");
+			const bool g_ok = has("ok|") && have(501) == n0 + 1;
+			ie("131 dar 2912347");
+			const bool g_draft = has("err|Este item ainda");
+			ie("132 dar 99999999");
+			check("itemedit: pegar um (item do jogo, rascunho e inexistente recusados)", g_ok && g_draft && has("err|Item"));
+		}
 		sd->group = player_group_db.find(0);
 		ie("9 set 2220 n=x");
 		const bool gm = has("err|Só GM");

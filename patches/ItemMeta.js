@@ -350,7 +350,16 @@ export function bandOf(item, bands) {
 /** Todos os IDs do item_db do servidor (números, uma lista só, montada na primeira chamada). Não altere a lista devolvida. */
 let allIds = null;
 export function ids() {
-	return allIds || (allIds = Object.keys(META.i).map(Number));
+	return allIds || (allIds = Object.keys(META.i).map(Number).concat([...LIVE_IDS]));
+}
+/** Itens criados no editor (#940): entram (ou saem) da lista de IDs; os números deles vêm pelo setLiveData. */
+const LIVE_IDS = new Set();
+export function setLiveId(item, on) {
+	const id = Number(idOf(item));
+	if (!id || META.i[String(id)] || LIVE_IDS.has(id) === !!on) return;
+	if (on) LIVE_IDS.add(id);
+	else LIVE_IDS.delete(id);
+	allIds = null;
 }
 
 /** Efeito de chapéu que o item liga ao equipar (`hateffect(HAT_EF_X, true)` no script: aura, efeito no pé...), ou 0 (#913). */
@@ -429,7 +438,7 @@ export function baseView(item) {
 }
 
 const ItemMeta = {
-	get, known, ids, hatEffect, view, setLiveView, baseView, setLiveData, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

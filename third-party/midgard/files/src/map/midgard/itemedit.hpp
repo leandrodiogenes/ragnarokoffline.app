@@ -37,6 +37,22 @@
 //   combodel <gid>          (GM 99) criado: apaga; nativo: volta ao item_db
 //   get traz também "cb":[[gid,flags,"a,b;c,d"],...] (conjuntos em que o item entra)
 //   uses <palavra>          (GM 99) itens cujo script atual tem a palavra (bônus ou comando) -> ok|{"n":total,"d":[ids, até 200]}
+//
+// Itens criados (#940, fase 4): IDs 2.900.000 a 2.999.999 (DEC-37), dados a partir de 2912345, tabela midgard_itemedit_novo (estado 0 rascunho, 1 ativo,
+// 2 desativado, 3 excluído; base = item copiado, 0 = do zero; tipo = usavel|etc|carta|arma|armadura|costume|shadow|caixa).
+// O item entra no item_db em memória a partir do modelo (o item_db original da base ou o do tipo) e os campos de sempre vão por
+// cima, como uma edição (midgard_itemedit_item). Recriado no boot e dentro do itemdb_reload, antes de conferir as mochilas.
+//   novos                   (GM 99) -> ok|{"d":[[id,estado,"tipo",base,"aegis","nome"(,"ícone","Dados")],...]}   rascunhos (com ícone e Dados) e criados
+//   novo <tipo|-> <base> [k=v ...]  (GM 99) rascunho novo (base > 0 copia o item; - = o tipo da base) -> ficha do rascunho
+//   rasc <id> [ae=Aegis] k=v ... -k  (GM 99) grava o rascunho (sem compilar)                       -> ficha do rascunho
+//   criar <id>              (GM 99) confere nome, AegisName e scripts e põe o item no jogo           -> ficha
+//   rascdel <id>            (GM 99) descarta o rascunho
+//   excluir <id>            (GM 99) sem cópias no jogo: apaga (o ID não volta); com cópias: desativa -> ficha com "copias"
+//   desativar|reativar <id> (GM 99) desativado: o client põe " [DISABLED]" no fim do nome
+//   dar <id>                (GM 99) põe uma cópia na mochila de quem pediu (qualquer item; rascunho não) -> ok|{"id":..}
+//   get/ficha trazem "novo":{"st":..,"base":..,"k":"..","aegis":".."}; o since traz "z" (estado) e "k" (Dados completos,
+//   "t.5_l.256_...") dos itens criados, para o client criar a entrada que ele não tem; z 3 = excluído.
+//   reset de item criado é recusado (não há original do jogo).
 // Aviso a todos os clients depois de cada mudança: @@event itemedit <id> <versão>
 #pragma once
 
@@ -58,5 +74,7 @@ void itemedit_source(uint32 nameid, int32 which, const char* text);
 void itemedit_parse_error(const char* src, const char* msg, const char* pos);
 /// Gancho no itemdb.cpp (#938): texto do script de cada combo e o lugar no YAML (file:linha), que agrupa as combinações.
 void itemedit_combo_source(uint16 id, const char* script, const char* where);
+/// Gancho no itemdb_reload (#940): recria os itens criados no editor antes de conferir as mochilas (senão as cópias somem).
+void itemedit_created();
 
 }  // namespace midgard

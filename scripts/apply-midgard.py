@@ -296,6 +296,9 @@ mod_store_cpp = server / 'src/map/mod_store.cpp'
 text = mod_store_cpp.read_text(encoding='utf-8')
 for marker, anchor, block in [
     ('#include "midgard/grupo.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/grupo.hpp" // Midgard: conta principal\n'),
+    ('void midgard_flush()', 'void final() {\n\tif (ready)\n\t\tsave_all();\n',
+     '/// Midgard (#940): grava o pendente antes de o editor contar as cópias de um item.\nvoid midgard_flush() {\n\tif (ready)\n\t\tsave_all();\n}\n\n'
+     'void final() {\n\tif (ready)\n\t\tsave_all();\n'),
     ('midgard::conta_de(*sd); // Midgard',
      '\tout.owner = scope == SCOPE_CHAR ? sd->status.char_id : sd->status.account_id;\n',
      '\tout.owner = scope == SCOPE_CHAR ? sd->status.char_id : midgard::conta_de(*sd); // Midgard: contas ligadas na principal (#797)\n'),
@@ -957,6 +960,28 @@ for name, edits in {
         ('midgard::itemedit_combo_source(', '\t\t\tcombo->script = parse_script(script.c_str(), this->getCurrentFile().c_str(), this->getLineNumber(node["Script"]), SCRIPT_IGNORE_EXTERNAL_BRACKETS);\n',
          '\t\t\tcombo->script = parse_script(script.c_str(), this->getCurrentFile().c_str(), this->getLineNumber(node["Script"]), SCRIPT_IGNORE_EXTERNAL_BRACKETS);\n'
          '\t\t\tmidgard::itemedit_combo_source(combo->id, script.c_str(), (this->getCurrentFile() + ":" + std::to_string(this->getLineNumber(node["Script"]))).c_str()); // Midgard (#938)\n'),
+    ],
+    # Itens criados no editor (#940): voltam ao item_db dentro do itemdb_reload, antes de as mochilas serem conferidas, e entram na
+    # busca por nome (os mapas de nome são privados da classe).
+    'itemdb.hpp': [
+        ('midgard_name(', '\tstd::shared_ptr<item_data> search_aegisname( const char *name );\n',
+         '\tstd::shared_ptr<item_data> search_aegisname( const char *name );\n'
+         '\tvoid midgard_name( const std::shared_ptr<item_data>& item, bool add ); // Midgard: itens criados no editor (#940)\n'),
+    ],
+    'itemdb.cpp#novo': [
+        ('midgard::itemedit_created(', '\tmob_reload_itemmob_data();\n\n\t// readjust itemdb pointer cache for each player\n',
+         '\tmidgard::itemedit_created(); // Midgard: itens criados no editor (#940)\n'
+         '\tmob_reload_itemmob_data();\n\n\t// readjust itemdb pointer cache for each player\n'),
+        ('void ItemDatabase::midgard_name(', 'void itemdb_reload(void) {\n',
+         '// Midgard: nomes de um item criado no editor (#940)\n'
+         'void ItemDatabase::midgard_name( const std::shared_ptr<item_data>& item, bool add ){\n'
+         '\tstd::string aegis = item->name, ename = item->ename;\n'
+         '\tutil::tolower( aegis );\n\tutil::tolower( ename );\n'
+         '\tif( add ){\n\t\tthis->aegisNameToItemDataMap[aegis] = item;\n\t\tthis->nameToItemDataMap.emplace( ename, item );\n\t\treturn;\n\t}\n'
+         '\tthis->aegisNameToItemDataMap.erase( aegis );\n'
+         '\tauto it = this->nameToItemDataMap.find( ename );\n'
+         '\tif( it != this->nameToItemDataMap.end() && it->second == item )\n\t\tthis->nameToItemDataMap.erase( it );\n'
+         '}\n\nvoid itemdb_reload(void) {\n'),
     ],
     # Validar do editor (#934): a mensagem e a posição do erro do parse_script (o rAthena só as manda para o log).
     'script.cpp': [

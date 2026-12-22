@@ -20,13 +20,17 @@
 
 #include "../clif.hpp"
 #include "../itemdb.hpp"
+#include "../log.hpp"
 #include "../map.hpp"
 #include "../pc.hpp"
+#include "../pet.hpp"
 #include "../script.hpp"
 #include "../status.hpp"
 #include "../population_engine.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
+
+namespace mod_store { void midgard_flush(); }   // gancho no mod_store.cpp (#940): grava o que está pendente na memória
 
 namespace midgard {
 namespace {
@@ -590,6 +594,505 @@ bool write(uint32 id, s_row row, map_session_data* sd) {
 	return true;
 }
 
+// ---------------------------------------------------------------- itens criados (#940, DEC-37)
+//
+// O item criado mora em midgard_itemedit_novo (estado, base, tipo, AegisName; os campos do rascunho em `rasc`) e, depois de
+// criado, os campos vivem em midgard_itemedit_item como os de qualquer item editado: since, histórico e desfazer valem igual.
+// Na memória ele é um item_data novo feito do modelo (o item_db original da base ou o do tipo), e os campos vão por cima
+// pelos mesmos apply_look/apply_scripts/apply_data. Refeito no boot e dentro do itemdb_reload (itemedit_created).
+
+constexpr uint32 NEW_MIN = 2900000, NEW_MAX = 2999999;   // faixa reservada (DEC-37)
+constexpr uint32 NEW_FIRST = 2912345;   // 1º ID dado: mais fácil de ler que 2900000 (pedido do usuário)
+enum e_novo : uint8 { NV_RASC = 0, NV_ATIVO = 1, NV_OFF = 2, NV_FORA = 3 };
+struct s_novo {
+	uint8 st = NV_RASC;
+	uint32 base = 0;
+	std::string kind, aegis;
+	s_row rasc;   // campos do rascunho (só no estado 0)
+	std::string at, por;
+};
+std::map<uint32, s_novo> g_novos;
+constexpr const char* KINDS[] = { "usavel", "etc", "carta", "arma", "armadura", "costume", "shadow", "caixa" };
+
+bool kind_ok(const std::string& k) { return std::find(std::begin(KINDS), std::end(KINDS), k) != std::end(KINDS); }
+std::string kind_of(const item_data& d) {
+	switch (d.type) {
+		case IT_WEAPON: return "arma";
+		case IT_ARMOR: return (d.equip & EQP_COSTUME) ? "costume" : "armadura";
+		case IT_SHADOWGEAR: return "shadow";
+		case IT_CARD: return "carta";
+		case IT_ETC: case IT_PETEGG: case IT_PETARMOR: case IT_AMMO: return "etc";
+		default: return "usavel";
+	}
+}
+const s_novo* created(uint32 id) {
+	const auto it = g_novos.find(id);
+	return it != g_novos.end() && (it->second.st == NV_ATIVO || it->second.st == NV_OFF) ? &it->second : nullptr;
+}
+s_novo* draft_of(uint32 id) {
+	const auto it = g_novos.find(id);
+	return it != g_novos.end() && it->second.st == NV_RASC ? &it->second : nullptr;
+}
+
+/// item_data novo do modelo: a base como veio do item_db (sem as correções do editor nem os scripts) ou o modelo do tipo.
+std::shared_ptr<item_data> make_item(uint32 id, const s_novo& n) {
+	auto d = std::make_shared<item_data>();
+	const std::shared_ptr<item_data> b = n.base ? item_db.find(n.base) : nullptr;
+	if (b != nullptr) {
+		*d = *b;
+		d->script = d->equip_script = d->unequip_script = nullptr;   // cada item_data é dono dos seus; os daqui vêm dos campos
+		d->combos.clear();
+		if (const auto l = g_look0.find(n.base); l != g_look0.end())
+			d->look = l->second;
+		if (const auto o = g_data0.find(n.base); o != g_data0.end())
+			write_data(*d, o->second);
+	} else {
+		if (n.base)
+			ShowWarning("Midgard: editor de itens, a base %u do item criado %u sumiu do item_db; usa o modelo de %s.\n", n.base, id, n.kind.c_str());
+		const std::string& k = n.kind;
+		const bool arma = k == "arma", armad = k == "armadura", cost = k == "costume", shad = k == "shadow", carta = k == "carta";
+		d->type = arma ? IT_WEAPON : armad || cost ? IT_ARMOR : shad ? IT_SHADOWGEAR : carta ? IT_CARD : k == "etc" ? IT_ETC : IT_USABLE;
+		d->subtype = arma ? static_cast<uint8>(W_DAGGER) : 0;
+		d->equip = arma ? EQP_HAND_R : armad || carta ? EQP_ARMOR : cost ? EQP_COSTUME_HEAD_TOP : shad ? EQP_SHADOW_ARMOR : 0;
+		d->weight = arma ? 500 : armad ? 300 : 10;
+		d->value_buy = 20;
+		d->value_sell = 10;
+		d->atk = arma ? 10 : 0;
+		d->def = armad ? 1 : 0;
+		d->range = arma ? 1 : 0;
+		d->weapon_level = arma ? 1 : 0;
+		d->armor_level = armad || cost || shad ? 1 : 0;
+		d->elvmax = MAX_LEVEL;
+		d->class_base[0] = d->class_base[1] = d->class_base[2] = UINT64_MAX;
+		d->class_upper = ITEMJ_ALL;
+		d->sex = SEX_BOTH;
+		d->flag.no_refine = !(arma || armad || shad);
+		d->flag.dropEffect = DROPEFFECT_NONE;
+		d->gm_lv_trade_override = 100;
+		d->item_usage.override = 100;
+		d->delay.sc = SC_NONE;
+	}
+	std::memset(d->mob, 0, sizeof(d->mob));
+	d->maxchance = 0;
+	d->nameid = id;
+	d->name = n.aegis;
+	d->ename = n.aegis;
+	d->flag.available = true;
+	return d;
+}
+void put_item(uint32 id, const s_novo& n) {
+	const std::shared_ptr<item_data> d = make_item(id, n);
+	// direto no mapa: o put do item_db esticaria o cache dele até 2,9 milhões de lugares (o find cai no mapa acima do cache)
+	item_db.TypesafeYamlDatabase<t_itemid, item_data>::put(id, d);
+	item_db.midgard_name(d, true);
+}
+/// Item recém-posto no item_db: esquece os "originais" guardados do anterior e põe os campos por cima.
+void apply_created(uint32 id) {
+	g_look0.erase(id);
+	g_data0.erase(id);
+	g_code0.erase(id);   // o modelo não tem script e o compilado anterior morreu com o item_data anterior
+	const auto r = g_rows.find(id);
+	if (r == g_rows.end())
+		return;
+	apply_look(id, &r->second);
+	apply_scripts(id, &r->second);
+	apply_data(id, &r->second);
+}
+int32 build_created() {
+	int32 c = 0;
+	for (const auto& [id, n] : g_novos)
+		if (created(id) != nullptr && item_db.find(id) == nullptr) {
+			put_item(id, n);
+			apply_created(id);
+			++c;
+		}
+	return c;
+}
+
+/// Campos "k=v k=v" (o mesmo formato do set). ae = AegisName, só quando `ae` não é nulo. "" = ok; senão o erro.
+std::string parse_fields(std::istringstream& in, s_row& row, std::string* ae) {
+	std::string tok;
+	while (in >> tok) {
+		const bool clear = tok[0] == '-';
+		const size_t eq = tok.find('=');
+		const std::string key = clear ? tok.substr(1) : tok.substr(0, eq);
+		if (!clear && eq == std::string::npos)
+			return "Campo desconhecido: " + jstr(key);
+		const std::string v = clear ? "" : tok.substr(eq + 1);
+		if (ae != nullptr && key == "ae") {
+			if (v.size() > 49 || v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos)
+				return "AegisName inválido (letras, números e _, até 49).";
+			*ae = v;
+			continue;
+		}
+		size_t k = NF;
+		for (size_t j = 0; j < NF; ++j)
+			if (key == KEYS[j])
+				k = j;
+		if (k == NF)
+			return "Campo desconhecido: " + jstr(key);
+		if (clear) {
+			row.has[k] = false;
+			row.v[k].clear();
+			continue;
+		}
+		std::vector<std::pair<size_t, int64>> dl;
+		if (!valid(k, v) || (k == K_DATA && !parse_data(v, dl)))
+			return std::string("Valor inválido ou longo demais no campo ") + KEYS[k] + ".";
+		row.has[k] = true;
+		row.v[k] = v;
+	}
+	return "";
+}
+std::string fields_text(const s_row& r) {
+	std::string o;
+	for (size_t k = 0; k < NF; ++k)
+		if (r.has[k])
+			o += (o.empty() ? "" : " ") + std::string(KEYS[k]) + "=" + r.v[k];
+	return o;
+}
+
+bool load_novos() {
+	g_novos.clear();
+	for (const auto& r : rows("SELECT `item_id`, `estado`, `base`, `tipo`, `aegis`, `rasc`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por` FROM `midgard_itemedit_novo`", 8)) {
+		const uint32 id = static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10));
+		s_novo n;
+		n.st = static_cast<uint8>(std::min(3, std::atoi(r[1].second.c_str())));
+		n.base = static_cast<uint32>(std::strtoul(r[2].second.c_str(), nullptr, 10));
+		n.kind = kind_ok(r[3].second) ? r[3].second : "etc";
+		n.aegis = r[4].second;
+		std::istringstream in(r[5].second);
+		if (n.st == NV_RASC && !parse_fields(in, n.rasc, nullptr).empty())
+			ShowWarning("Midgard: editor de itens, rascunho %u com campo inválido no banco.\n", id);
+		n.at = r[6].second;
+		n.por = safe(r[7].second, 80) ? r[7].second : "";
+		if (id >= NEW_MIN && id <= NEW_MAX)
+			g_novos[id] = std::move(n);
+	}
+	return true;
+}
+bool save_novo(uint32 id, s_novo& n, map_session_data* sd) {
+	if (sd != nullptr)
+		n.por = pct(sd->status.name);
+	const std::string text = n.st == NV_RASC ? "'" + fields_text(n.rasc) + "'" : std::string("NULL");
+	if (!run("INSERT INTO `midgard_itemedit_novo` (`item_id`, `estado`, `base`, `tipo`, `aegis`, `rasc`, `por`, `at`) VALUES (" + std::to_string(id)
+			+ "," + std::to_string(n.st) + "," + std::to_string(n.base) + ",'" + n.kind + "','" + n.aegis + "'," + text + ",'" + n.por + "',UTC_TIMESTAMP())"
+			" ON DUPLICATE KEY UPDATE `estado` = VALUES(`estado`), `base` = VALUES(`base`), `tipo` = VALUES(`tipo`), `aegis` = VALUES(`aegis`),"
+			" `rasc` = VALUES(`rasc`), `por` = VALUES(`por`), `at` = VALUES(`at`)"))
+		return false;
+	for (const auto& r : rows("SELECT DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i')", 1))
+		n.at = r[0].second;
+	return true;
+}
+
+std::string data_text(const s_dvals& v) {
+	std::string o;
+	for (size_t i = 0; i < ND; ++i)
+		o += std::string(i ? "_" : "") + DFIELDS[i].key + "." + std::to_string(v[i]);
+	return o;
+}
+std::string novo_json(uint32 id) {
+	const auto it = g_novos.find(id);
+	if (it == g_novos.end())
+		return "";
+	return ",\"novo\":{\"st\":" + std::to_string(it->second.st) + ",\"base\":" + std::to_string(it->second.base) + ",\"k\":" + jstr(it->second.kind)
+		+ ",\"aegis\":" + jstr(it->second.aegis) + "}";
+}
+/// Campos do since: os do item e, se foi criado aqui, o estado (z) e os Dados completos (k) para o client criar a entrada.
+std::string since_json(uint32 id, const s_row& r) {
+	std::string o = fields_json(r, false);
+	const auto it = g_novos.find(id);
+	if (it == g_novos.end() || it->second.st == NV_RASC)
+		return o;
+	o.pop_back();
+	o += (o.size() > 1 ? ",\"z\":" : "\"z\":") + std::to_string(it->second.st);
+	const std::shared_ptr<item_data> d = item_db.find(id);
+	if (d != nullptr && it->second.st != NV_FORA)
+		o += ",\"k\":\"" + data_text(read_data(*d)) + "\"";
+	return o + "}";
+}
+/// Ficha do rascunho, no mesmo formato da ficha de um item do jogo (o item ainda não existe no item_db).
+std::string draft_ficha(uint32 id) {
+	const s_novo* n = draft_of(id);
+	if (n == nullptr)
+		return "err|Esse rascunho não existe mais.";
+	const std::shared_ptr<item_data> d = make_item(id, *n);
+	const s_dvals dt0 = read_data(*d);
+	s_dvals dt = dt0;
+	std::vector<std::pair<size_t, int64>> list;
+	if (n->rasc.has[K_DATA] && parse_data(n->rasc.v[K_DATA], list))
+		for (const auto& [i, v] : list)
+			dt[i] = v;
+	return "ok|{\"id\":" + std::to_string(id) + ",\"aegis\":" + jstr(n->aegis) + ",\"nome\":\"\",\"tipo\":" + std::to_string(dt[0])
+		+ ",\"sub\":" + std::to_string(dt[1]) + ",\"loc\":" + std::to_string(dt[2])
+		+ ",\"look\":" + (n->rasc.has[5] ? n->rasc.v[5] : std::to_string(d->look)) + ",\"look0\":" + std::to_string(d->look)
+		+ ",\"ed\":" + fields_json(n->rasc) + ",\"h\":0,\"src\":{\"s\":\"\",\"e\":\"\",\"u\":\"\"},\"cb\":[]"
+		+ ",\"dt\":" + data_json(dt) + ",\"dt0\":" + data_json(dt0) + ",\"v\":0,\"at\":" + jstr(n->at) + ",\"por\":" + jstr(n->por) + novo_json(id) + "}";
+}
+
+bool aegis_taken(uint32 id, const std::string& a) {
+	const std::shared_ptr<item_data> d = item_db.search_aegisname(a.c_str());
+	if (d != nullptr && d->nameid != id)
+		return true;
+	for (const auto& [oid, n] : g_novos)
+		if (oid != id && n.st != NV_FORA && strcasecmp(n.aegis.c_str(), a.c_str()) == 0)
+			return true;
+	return false;
+}
+/// AegisName a partir do nome ("Elmo do Dragão" -> "Elmo_do_Drago"), único.
+std::string make_aegis(uint32 id, const std::string& encoded) {
+	std::string a;
+	for (const char c : unpct(encoded)) {
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+			a += c;
+		else if ((c == ' ' || c == '_' || c == '-') && !a.empty() && a.back() != '_')
+			a += '_';
+		if (a.size() >= 40)
+			break;
+	}
+	while (!a.empty() && a.back() == '_')
+		a.pop_back();
+	if (a.empty() || (a[0] >= '0' && a[0] <= '9'))
+		a = "Item_" + a;
+	if (aegis_taken(id, a))
+		a += "_" + std::to_string(id);
+	return a;
+}
+
+/// Cópias do item no jogo: tabelas de itens do banco (mochila, carrinho, Kafra com as páginas, clã, correio, leilão; também como
+/// carta de outro item), os textos que guardam itens (Mercado e Lixeira no mod_store, caixas no midgard_box) e a mochila, o carrinho e
+/// a Kafra dos jogadores online (o que ainda não foi gravado; vale o maior dos dois). false = uma consulta falhou: não dá para saber.
+bool copies(uint32 id, std::vector<std::pair<std::string, int64>>& out) {
+	std::map<std::string, int64> db, mem;
+	const std::string sid = std::to_string(id);
+	std::vector<std::string> tables;
+	for (const auto& r : rows("SELECT `table_name` FROM `information_schema`.`columns` WHERE `table_schema` = DATABASE() AND `column_name` = 'card0'"
+			" AND `table_name` NOT LIKE '%log%' ORDER BY `table_name`", 1))
+		tables.push_back(r[0].second);
+	if (tables.empty())
+		return false;
+	auto count_sql = [&](const std::string& sql, const std::string& label) {
+		const auto r = rows(sql, 1);
+		if (r.empty())
+			return false;
+		db[label] += std::atoll(r[0][0].second.c_str());
+		return true;
+	};
+	mod_store::midgard_flush();
+	const std::string word = " REGEXP '(^|[^0-9])" + sid + "([^0-9]|$)'";
+	// a. anúncios, o. ordens de compra, d. entregas no Armazém (h. é só o histórico)
+	if (!count_sql("SELECT COUNT(*) FROM `mod_store` WHERE `mod_name` = 'mercado-central' AND (`path` LIKE 'a.%' OR `path` LIKE 'o.%' OR `path` LIKE 'd.%')"
+			" AND `str`" + word, "Mercado")
+		|| !count_sql("SELECT COUNT(*) FROM `mod_store` WHERE `mod_name` = 'recycle-bin' AND `str`" + word, "Lixeira")
+		|| !count_sql("SELECT COUNT(*) FROM `midgard_box` WHERE `items`" + word, "caixas"))
+		return false;
+	for (const std::string& tb : tables) {
+		const std::string label = tb == "inventory" ? "mochila" : tb == "cart_inventory" ? "carrinho" : tb.rfind("storage", 0) == 0 ? "Kafra"
+			: tb == "guild_storage" ? "armazém do clã" : tb == "mail_attachments" ? "correio" : tb == "auction" ? "leilão" : tb;
+		if (!count_sql("SELECT COUNT(*) FROM `" + tb + "` WHERE `nameid` = " + sid + " OR `card0` = " + sid + " OR `card1` = " + sid
+				+ " OR `card2` = " + sid + " OR `card3` = " + sid, label))
+			return false;
+	}
+	auto count = [&](const struct item* list, int32 max, const char* label) {
+		for (int32 i = 0; i < max; ++i) {
+			bool hit = list[i].nameid == id;
+			for (int32 c = 0; c < MAX_SLOTS && !hit; ++c)
+				hit = list[i].nameid != 0 && list[i].card[c] == id;
+			if (hit)
+				++mem[label];
+		}
+	};
+	s_mapiterator* iter = mapit_geteachpc();
+	for (auto* p = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); p = reinterpret_cast<map_session_data*>(mapit_next(iter))) {
+		if (p == nullptr || population_engine_is_population_pc(p->id))
+			continue;
+		count(p->inventory.u.items_inventory, MAX_INVENTORY, "mochila");
+		count(p->cart.u.items_cart, MAX_CART, "carrinho");
+		count(p->storage.u.items_storage, MAX_STORAGE, "Kafra");
+	}
+	mapit_free(iter);
+	out.clear();
+	for (auto& [label, n] : mem)
+		db[label] = std::max(db[label], n);
+	for (const auto& [label, n] : db)
+		if (n > 0)
+			out.emplace_back(label, n);
+	return true;
+}
+
+std::string ficha(uint32 id);   // mais abaixo
+
+/// Verbos dos itens criados. "" = não é um deles.
+std::string novo_verb(map_session_data* sd, const std::string& verb, std::istringstream& in) {
+	constexpr const char* FAIL = "err|Não consegui gravar; veja o log do servidor.";
+	if (verb == "novos") {
+		std::string d;
+		for (const auto& [id, n] : g_novos) {
+			if (n.st == NV_FORA)
+				continue;
+			const auto r = g_rows.find(id);
+			const s_row* row = n.st == NV_RASC ? &n.rasc : r != g_rows.end() ? &r->second : nullptr;
+			d += (d.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(n.st) + "," + jstr(n.kind) + "," + std::to_string(n.base) + "," + jstr(n.aegis)
+				+ ",\"" + (row != nullptr && row->has[0] ? row->v[0] : "") + "\"";
+			if (n.st == NV_RASC) {   // o since não leva rascunho: ícone e Dados para a lista da janela
+				const std::shared_ptr<item_data> m = make_item(id, n);
+				s_dvals dt = read_data(*m);
+				std::vector<std::pair<size_t, int64>> list;
+				if (n.rasc.has[K_DATA] && parse_data(n.rasc.v[K_DATA], list))
+					for (const auto& [i, v] : list)
+						dt[i] = v;
+				d += ",\"" + (n.rasc.has[2] ? n.rasc.v[2] : "") + "\",\"" + data_text(dt) + "\"";
+			}
+			d += "]";
+		}
+		return "ok|{\"d\":[" + d + "]}";
+	}
+	if (verb == "novo") {
+		std::string kind;
+		uint32 base = 0;
+		if (!(in >> kind >> base))
+			return "err|Pedido inválido.";
+		s_novo n;
+		n.kind = kind;
+		if (base) {
+			const std::shared_ptr<item_data> b = item_db.find(base);
+			if (b == nullptr)
+				return "err|O item " + std::to_string(base) + " não existe no servidor.";
+			n.base = base;
+			if (const s_novo* from = created(base))   // cópia de item criado: parte do mesmo modelo dele
+				n.base = from->base, n.kind = from->kind;
+			else if (!kind_ok(kind))
+				n.kind = kind_of(*b);
+			const auto r = g_rows.find(base);
+			if (r != g_rows.end())
+				n.rasc = r->second;
+			if (!n.rasc.has[5] && b->look > 0 && b->look <= 65535) {   // View sempre explícito: o client não conhece o da base
+				n.rasc.has[5] = true;
+				n.rasc.v[5] = std::to_string(b->look);
+			}
+			// scripts: o texto (editado ou o do item_db) vira campo do rascunho; compilado é de cada item_data
+			const auto src = g_src.find(base);
+			for (size_t j = 0; j < 3; ++j)
+				if (!n.rasc.has[K_SCRIPT + j] && src != g_src.end() && !src->second[j].empty()) {
+					n.rasc.v[K_SCRIPT + j] = pct(src->second[j]);
+					n.rasc.has[K_SCRIPT + j] = valid(K_SCRIPT + j, n.rasc.v[K_SCRIPT + j]);
+				}
+		} else if (!kind_ok(kind))
+			return "err|Tipo desconhecido.";
+		n.rasc.versao = 0;
+		const std::string e = parse_fields(in, n.rasc, &n.aegis);   // o client manda nome, descrição e recursos que o servidor não tem
+		if (!e.empty())
+			return "err|" + e;
+		uint32 id = g_novos.empty() ? NEW_FIRST : std::max(NEW_FIRST, g_novos.rbegin()->first + 1);
+		while (id <= NEW_MAX && item_db.find(id) != nullptr)
+			++id;
+		if (id > NEW_MAX)
+			return "err|A faixa de IDs dos itens criados acabou.";
+		if (!n.aegis.empty() && aegis_taken(id, n.aegis))
+			return "err|Já existe um item com o AegisName " + n.aegis + ".";
+		if (!save_novo(id, n, sd))
+			return FAIL;
+		g_novos[id] = std::move(n);
+		return draft_ficha(id);
+	}
+	const bool draft_verb = verb == "rasc" || verb == "criar" || verb == "rascdel";
+	const bool item_verb = verb == "excluir" || verb == "desativar" || verb == "reativar";
+	if (!draft_verb && !item_verb)
+		return "";
+	uint32 id = 0;
+	in >> id;
+	if (draft_verb) {
+		s_novo* n = draft_of(id);
+		if (n == nullptr)
+			return "err|Esse rascunho não existe mais.";
+		if (verb == "rascdel") {
+			if (!run("DELETE FROM `midgard_itemedit_novo` WHERE `item_id` = " + std::to_string(id)))
+				return FAIL;
+			g_novos.erase(id);
+			return "ok|{\"del\":1}";
+		}
+		if (verb == "rasc") {
+			s_novo c = *n;
+			const std::string e = parse_fields(in, c.rasc, &c.aegis);
+			if (!e.empty())
+				return "err|" + e;
+			if (!c.aegis.empty() && aegis_taken(id, c.aegis))
+				return "err|Já existe um item com o AegisName " + c.aegis + ".";
+			if (!save_novo(id, c, sd))
+				return FAIL;
+			*n = std::move(c);
+			return draft_ficha(id);
+		}
+		// criar
+		if (!n->rasc.has[0] || unpct(n->rasc.v[0]).find_first_not_of(' ') == std::string::npos)
+			return "err|Dê um nome ao item (aba Texto).";
+		for (size_t k = K_SCRIPT; k < K_SCRIPT + 3; ++k)
+			if (n->rasc.has[k]) {
+				const std::string e = check_script(k, n->rasc.v[k]);
+				if (!e.empty())
+					return "err|" + e;
+			}
+		s_novo c = *n;
+		if (c.aegis.empty())
+			c.aegis = make_aegis(id, c.rasc.v[0]);
+		else if (aegis_taken(id, c.aegis))
+			return "err|Já existe um item com o AegisName " + c.aegis + ".";
+		const s_row row = c.rasc;
+		c.rasc = s_row{};
+		c.st = NV_ATIVO;
+		if (!save_novo(id, c, sd))
+			return FAIL;
+		*n = std::move(c);
+		put_item(id, *n);
+		apply_created(id);
+		return write(id, row, sd) ? ficha(id) : FAIL;
+	}
+	const s_novo* cur = created(id);
+	if (cur == nullptr)
+		return "err|Só dá para excluir ou desativar itens criados no editor.";
+	s_novo n = *cur;
+	const auto r = g_rows.find(id);
+	const s_row row = r != g_rows.end() ? r->second : s_row{};
+	if (verb != "excluir") {
+		n.st = verb == "desativar" ? NV_OFF : NV_ATIVO;
+		if (!save_novo(id, n, sd))
+			return FAIL;
+		g_novos[id] = std::move(n);
+		return write(id, row, sd) ? ficha(id) : FAIL;   // versão nova: os clients trocam o nome
+	}
+	std::vector<std::pair<std::string, int64>> cp;
+	if (!copies(id, cp))
+		return "err|Não consegui conferir as cópias do item: nada foi excluído. Veja o log do servidor.";
+	if (!cp.empty()) {   // decisão do usuário (2026-12-22): com cópias, só desativa
+		n.st = NV_OFF;
+		if (!save_novo(id, n, sd))
+			return FAIL;
+		g_novos[id] = std::move(n);
+		if (!write(id, row, sd))
+			return FAIL;
+		std::string f = ficha(id);
+		std::string l;
+		for (const auto& [label, q] : cp)
+			l += (l.empty() ? "[" : ",[") + jstr(label) + "," + std::to_string(q) + "]";
+		f.pop_back();
+		return f + ",\"copias\":[" + l + "]}";
+	}
+	const std::shared_ptr<item_data> d = item_db.find(id);
+	if (d != nullptr) {
+		item_db.midgard_name(d, false);
+		item_db.erase(id);
+	}
+	g_look0.erase(id);
+	g_data0.erase(id);
+	g_code0.erase(id);
+	n.st = NV_FORA;
+	if (!save_novo(id, n, sd))
+		return FAIL;
+	g_novos[id] = std::move(n);
+	run("DELETE FROM `midgard_itemedit_hist` WHERE `item_id` = " + std::to_string(id));
+	return write(id, s_row{}, sd) ? "ok|{\"del\":1}" : FAIL;   // a linha vazia avisa os clients (z 3) e o ID não volta
+}
+
 std::string combos_of(t_itemid id);   // #938, mais abaixo
 
 std::string ficha(uint32 id) {
@@ -611,7 +1114,7 @@ std::string ficha(uint32 id) {
 		+ ",\"v\":" + std::to_string(it != g_rows.end() ? it->second.versao : 0);
 	if (it != g_rows.end())
 		o += ",\"at\":" + jstr(it->second.at) + ",\"por\":" + jstr(it->second.por);
-	return o + "}";
+	return o + novo_json(id) + "}";
 }
 
 // ---------------------------------------------------------------- combos (#938)
@@ -1035,11 +1538,13 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		std::string d;
 		for (const auto& [id, r] : g_rows)
 			if (r.versao > since)
-				d += (d.empty() ? "[" : ",[") + std::to_string(id) + "," + fields_json(r, false) + "]";
+				d += (d.empty() ? "[" : ",[") + std::to_string(id) + "," + since_json(id, r) + "]";
 		return "ok|{\"v\":" + std::to_string(g_versao) + ",\"gm\":" + (is_gm(sd) ? "1" : "0") + ",\"d\":[" + d + "]}";
 	}
 	if (!is_gm(sd))
 		return "err|Só GM 99 usa o editor de itens.";
+	if (const std::string nv = novo_verb(sd, verb, in); !nv.empty())   // #940: rascunhos e itens criados
+		return nv;
 	if (verb == "list") {
 		std::string d;
 		for (const auto& [id, r] : g_rows)
@@ -1091,6 +1596,13 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 	uint32 id = 0;
 	if (!(in >> id) || id == 0)
 		return "err|Item inválido.";
+	if (draft_of(id) != nullptr) {
+		if (verb == "get")
+			return draft_ficha(id);
+		if (verb == "hist")
+			return "ok|{\"d\":[]}";
+		return "err|Este item ainda é um rascunho: crie o item primeiro.";
+	}
 	if (verb == "get")
 		return ficha(id);
 	if (verb == "src") {   // #934: os três scripts de outro item (originais e, se houver, os editados)
@@ -1101,6 +1613,18 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 	}
 	if (item_db.find(id) == nullptr)
 		return "err|Item " + std::to_string(id) + " não existe no servidor.";
+	if (verb == "dar") {   // botão "Pegar um": uma cópia para quem pediu, como o @item
+		if (!pet_create_egg(sd, id)) {
+			struct item it = {};
+			it.nameid = id;
+			it.identify = 1;
+			const e_additem_result r = pc_additem(sd, &it, 1, LOG_TYPE_COMMAND);
+			if (r != ADDITEM_SUCCESS)
+				return r == ADDITEM_OVERWEIGHT ? "err|Sem peso livre para mais este item." : r == ADDITEM_OVERITEM ? "err|A mochila está cheia."
+					: r == ADDITEM_OVERAMOUNT || r == ADDITEM_STACKLIMIT ? "err|Você já tem o máximo deste item." : "err|Não consegui pôr o item na mochila.";
+		}
+		return "ok|{\"id\":" + std::to_string(id) + "}";
+	}
 	if (verb == "hist") {
 		std::string d;
 		for (const auto& r : rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + " FROM `midgard_itemedit_hist`"
@@ -1190,6 +1714,8 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		return run("DELETE FROM `midgard_itemedit_hist` WHERE `hid` = " + hid) ? ficha(id) : FAIL;
 	}
 	if (verb == "reset") {
+		if (created(id) != nullptr)
+			return "err|Item criado no editor não tem original do jogo: use o Histórico.";
 		if (cur == g_rows.end() || cur->second.empty())
 			return ficha(id);
 		return snapshot(id) && write(id, s_row{}, sd) ? ficha(id) : FAIL;
@@ -1204,8 +1730,14 @@ void itemedit_init() {
 	if (!ready())
 		return;
 	load();
+	load_novos();
+	const int32 nc = build_created();   // #940: antes das correções (a base ainda é a do item_db)
+	if (nc)
+		ShowStatus("Midgard: editor de itens com %d item(ns) criado(s).\n", nc);
 	int32 n = 0, ns = 0;
 	for (const auto& [id, r] : g_rows) {
+		if (created(id) != nullptr)
+			continue;
 		if (r.has[5] && apply_look(id, &r))
 			++n;
 		if (apply_scripts(id, &r))
@@ -1222,18 +1754,34 @@ void itemedit_final() {
 	g_data0.clear();
 	g_rows.clear();
 	g_look0.clear();
+	g_novos.clear();
+}
+
+void itemedit_created() {
+	build_created();   // o item_db acabou de ser recriado: os itens criados voltam antes de a mochila ser conferida
 }
 
 void itemedit_reapply() {
-	g_look0.clear();   // o item_db foi recriado com os originais
+	// o item_db foi recriado com os originais; os itens criados já voltaram dentro do itemdb_reload (itemedit_created)
+	build_created();
 	// os originais guardados não são mais de nenhum item_data (o reload liberou os editados e criou outros)
-	for (auto& [id, o] : g_code0)
+	for (auto it = g_code0.begin(); it != g_code0.end();) {
+		if (created(it->first) != nullptr) {
+			++it;
+			continue;
+		}
 		for (size_t j = 0; j < 3; ++j)
-			if (o.saved[j] && o.code[j] != nullptr)
-				script_free_code(o.code[j]);
-	g_code0.clear();
-	g_data0.clear();
+			if (it->second.saved[j] && it->second.code[j] != nullptr)
+				script_free_code(it->second.code[j]);
+		it = g_code0.erase(it);
+	}
+	for (auto it = g_look0.begin(); it != g_look0.end();)
+		it = created(it->first) != nullptr ? std::next(it) : g_look0.erase(it);
+	for (auto it = g_data0.begin(); it != g_data0.end();)
+		it = created(it->first) != nullptr ? std::next(it) : g_data0.erase(it);
 	for (const auto& [id, r] : g_rows) {
+		if (created(id) != nullptr)
+			continue;
 		if (r.has[5] && apply_look(id, &r))
 			refresh_wearers(id);
 		if (apply_scripts(id, &r))

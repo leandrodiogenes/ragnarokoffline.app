@@ -15,9 +15,13 @@
  *   ItemEditLive.edited(id)        // campos corrigidos do item: { n, d, i, a, c, w } (texto já decodificado) ou null
  *   ItemEditLive.original(id)      // { name, desc, res, classNum, view } como o jogo trazia
  *   ItemEditLive.isGM()            // o servidor disse que este personagem é GM 99
+ *   ItemEditLive.stateOf(id)       // item criado no editor (#940): 0 rascunho (só o GM vê), 1 ativo, 2 desativado; null = item do jogo
+ *   ItemEditLive.draftEntry(id, { n, i, k })   // o client passa a conhecer um rascunho (lista da janela)
+ *   ItemEditLive.forget(id)        // rascunho descartado ou item excluído
  *   ItemEditLive.onChange(fn)      // fn(ids) depois de aplicar uma mudança (a janela do editor relê a ficha)
  */
 import DB from 'DB/DBManager.js';
+import ItemTable from 'DB/Items/ItemTable.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Storage from 'UI/Components/Storage/Storage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -32,6 +36,8 @@ let again = false;
 const edits = new Map();   // id -> { n, d, i, a, c, w } (decodificados)
 const originals = new Map();
 const listeners = new Set();
+const made = new Map();    // itens criados no editor (#940): id -> 0 rascunho, 1 ativo, 2 desativado
+export const DISABLED = ' [DISABLED]';
 
 const unpack = text => {
 	try {
@@ -64,6 +70,7 @@ export async function call(line, timeout = 10000) {
 /** Como o jogo trazia o item (guardado antes da primeira correção). */
 export function original(id) {
 	id = Number(id);
+	if (made.has(id)) return { name: '', desc: '', res: '', illust: '', classNum: undefined, view: 0, known: true };
 	if (originals.has(id)) return originals.get(id);
 	const it = DB.getItemInfo(id);
 	return {
@@ -80,7 +87,45 @@ export function edited(id) {
 	return edits.get(Number(id)) || null;
 }
 export function editedIds() {
-	return [...edits.keys()];
+	return [...edits.keys()].filter(id => !made.has(id));
+}
+export const stateOf = id => (made.has(Number(id)) ? made.get(Number(id)) : null);
+
+/** Item criado no editor (#940): o client não tem a entrada dele; cria no ItemTable e no ItemMeta. `z` = estado, `k` = Dados completos. */
+function applyMade(id, raw) {
+	const st = Number(raw.z);
+	if (st === 3) { forget(id); return; }
+	const f = {};
+	for (const [k, v] of Object.entries(raw)) if (k !== 'z' && k !== 'k') f[k] = k === 'c' || k === 'w' ? Number(v) : unpack(v);
+	const data = dataOf(raw.k);
+	made.set(id, st);
+	edits.set(id, f);
+	const name = (f.n || `#${id}`) + (st === 2 ? DISABLED : ''), desc = f.d || '', res = f.i || '';
+	const it = ItemTable[id] || (ItemTable[id] = {});
+	Object.assign(it, { identifiedDisplayName: name, identifiedDescriptionName: desc, identifiedResourceName: res,
+		unidentifiedDisplayName: name, unidentifiedDescriptionName: desc, unidentifiedResourceName: res, slotCount: data.sl || 0 });
+	if ('c' in f) it.ClassNum = f.c;
+	else delete it.ClassNum;
+	if (f.a) it.illustResourcesName = f.a;
+	else delete it.illustResourcesName;
+	ItemMeta.setLiveId(id, true);
+	ItemMeta.setLiveView(id, 'w' in f ? f.w : null);
+	ItemMeta.setLiveData(id, data);
+	forgetVisual(id);
+}
+export function draftEntry(id, fields) {
+	applyMade(Number(id), { ...fields, z: 0 });
+}
+export function forget(id) {
+	id = Number(id);
+	if (!made.has(id)) return;
+	made.delete(id);
+	edits.delete(id);
+	delete ItemTable[id];
+	ItemMeta.setLiveId(id, false);
+	ItemMeta.setLiveView(id, null);
+	ItemMeta.setLiveData(id, null);
+	forgetVisual(id);
 }
 
 /** Campo `x` do servidor ("t.5_l.256_j0.-1", #936) → { t: 5, l: 256, j0: -1 }. */
@@ -97,6 +142,7 @@ export const dataText = o => Object.entries(o).map(([k, v]) => `${k}.${Math.trun
 
 /** Põe a correção (ou o original) no ItemTable e no ItemMeta. */
 function applyOne(id, raw) {
+	if (raw && 'z' in raw) { applyMade(id, raw); return; }
 	const fields = {};
 	for (const [k, v] of Object.entries(raw || {})) fields[k] = k === 'c' || k === 'w' ? Number(v) : unpack(v);
 	const has = Object.keys(fields).length > 0;
@@ -194,8 +240,9 @@ export function serverEvent(text) {
 }
 
 /** Depois de um salvamento pela janela: a ficha já voltou; aplica sem esperar o evento. */
-export function applyFicha(ficha) {
-	applyOne(Number(ficha.id), ficha.ed || {});
+export function applyFicha(ficha, quiet = false) {
+	applyOne(Number(ficha.id), ficha.novo ? { ...ficha.ed, z: ficha.novo.st, k: dataText(ficha.dt) } : ficha.ed || {});
+	if (quiet) return;
 	if (ficha.v > version && version >= 0) sync(true);
 	redraw([ficha.id]);
 }
@@ -206,6 +253,6 @@ if (typeof window !== 'undefined') window.addEventListener('ro-personagem-pronto
 /** O personagem logado é GM 99 (pela resposta do servidor; false até sincronizar). */
 export const isGM = () => gm;
 
-const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, original, edited, editedIds, pack, unpack, dataOf, dataText };
+const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, stateOf, draftEntry, forget, original, edited, editedIds, pack, unpack, dataOf, dataText };
 globalThis.__itemEditLive = ItemEditLive;
 export default ItemEditLive;
