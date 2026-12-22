@@ -29,6 +29,7 @@ import ItemImage from './ItemImage.js';
 const PART = { h: 'chapéu', r: 'capa' };
 const SEX = { m: 'macho', f: 'fêmea' };
 const MAX_LIST = 300;
+const MAX_GROUND = 4 * 1024 * 1024;   // sprite no chão: vai com as imagens (MAX_FILE no itemfiles.py)
 const breathe = () => new Promise(r => setTimeout(r, 0));
 
 export const CSS = SpriteColor.CSS + `
@@ -242,7 +243,7 @@ export async function readPics(d) {
 		else if (!art && img.naturalWidth > 32) { art = img; artFile = f; }
 	}
 	const ground = d.ground ? { spr: await d.ground.spr.read(), act: await d.ground.act.read() } : null;
-	const okGround = ground && !SpriteFile.inspect(ground.spr, ground.act, { actions: [], anchors: false }).errors.length ? ground : null;
+	const okGround = ground && !SpriteFile.inspect(ground.spr, ground.act, { actions: [], anchors: false, max: MAX_GROUND }).errors.length ? ground : null;
 	if (!icon && !art && !okGround) return null;
 	const originais = [];
 	for (const [n, f] of [['icone', icon && iconFile], ['arte', art && artFile]]) if (f) originais.push({ nome: `${n}-${f.path.split(/[\\/]/).pop()}`, dados: ItemImage.b64(await f.read()) });

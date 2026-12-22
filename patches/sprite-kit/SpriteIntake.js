@@ -119,7 +119,7 @@ export async function unzip(blob, label = 'O .zip') {
 		out.push({
 			path: name, size: full,
 			read: async () => {
-				if (full > 32 * 1024 * 1024) throw bad(`${name} é grande demais.`);
+				if (full > 100 * 1024 * 1024) throw bad(`${name} é grande demais.`);
 				const h = await part(local, local + 30), from = local + 30 + h.getUint16(26, true) + h.getUint16(28, true);
 				const body = blob.slice(from, from + packed);
 				if (method === 0) return new Uint8Array(await body.arrayBuffer());

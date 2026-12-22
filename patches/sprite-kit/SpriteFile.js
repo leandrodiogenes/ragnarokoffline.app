@@ -7,13 +7,13 @@
  *   import SpriteFile from 'UI/Components/SpriteKit/SpriteFile.js';
  *   SpriteFile.spr(bytes)                     // { version, frames: [{ w, h, rgba }], palAt } ou lança Error com o motivo em português
  *   SpriteFile.act(bytes)                     // { version, actions: [[{ layers: [{ index, type }], anchor }]] } ou lança Error
- *   SpriteFile.inspect(spr, act, { actions }) // { errors: [], warns: [], info: '' }; `actions` = nomes dos grupos de 8 direções
+ *   SpriteFile.inspect(spr, act, { actions }) // { errors: [], warns: [], info: '' }; `actions` = nomes dos grupos de 8 direções; `max` = bytes por arquivo
  *   SpriteFile.recolor(spr, { h, s, l })      // bytes novos: h -180..180 (matiz), s e l -100..100; só a paleta e os quadros em cor real
  *   SpriteFile.palette(spr)                   // 1024 bytes (256 × RGBA) ou null
  *   SpriteFile.isNeutral(color)               // nenhuma mudança de cor
  *   SpriteFile.HUMAN                          // as 13 ações de personagem (chapéu, capa, corpo)
  */
-export const MAX_BYTES = 4 * 1024 * 1024;   // o launcher recusa acima disto (itemfiles.py)
+export const MAX_BYTES = 100 * 1024 * 1024;   // por arquivo; o launcher recusa acima disto (MAX_SPRITE no itemfiles.py, #1070)
 export const HUMAN = ['Parado', 'Andando', 'Sentado', 'Pegando item', 'Em guarda', 'Ataque 1', 'Apanhando', 'Congelado', 'Caído', 'Congelado 2',
 	'Ataque 2', 'Ataque 3', 'Conjurando'];
 
@@ -94,11 +94,11 @@ export function act(bytes) {
 }
 
 /** Confere o par. Erro = o jogo não desenha; aviso = desenha, mas algo falta. */
-export function inspect(sprBytes, actBytes, { actions = HUMAN, anchors = true } = {}) {
+export function inspect(sprBytes, actBytes, { actions = HUMAN, anchors = true, max = MAX_BYTES } = {}) {
 	const errors = [], warns = [];
 	let s = null, a = null;
 	for (const [what, bytes, read] of [['.spr', sprBytes, () => (s = spr(sprBytes))], ['.act', actBytes, () => (a = act(actBytes))]]) {
-		if (bytes && bytes.length > MAX_BYTES) { errors.push(`O ${what} tem ${kb(bytes.length)}; o máximo é ${kb(MAX_BYTES)}.`); continue; }
+		if (bytes && bytes.length > max) { errors.push(`O ${what} tem ${kb(bytes.length)}; o máximo é ${kb(max)}.`); continue; }
 		try { read(); } catch (error) { errors.push(error.message); }
 	}
 	if (!s || !a) return { errors, warns, info: '' };
