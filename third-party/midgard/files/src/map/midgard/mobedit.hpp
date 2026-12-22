@@ -1,0 +1,100 @@
+// Midgard -- Drops editados no jogo (#942, épico 61): base comum do Editor de itens (aba Onde cai) e do Editor de monstros (épico 66).
+// Desenho aprovado: ro-source/docs/editor-monstros/PLANO.md → "Onde cai (#942)". Regra: DEC-40.
+//
+// Um cadastro só: cada linha de midgard_mobedit_drop diz como um item cai de um monstro (mob, item, prêmio de MVP). Sem linha = o do jogo.
+//   rate   chance final em 0,01% (1 a 10000), a que vale no jogo: não passa pelas taxas do servidor. 0 = tirado.
+//   steal  1 = protegido contra Steal.
+// Aplicado no s_mob_db em memória (dropitem e mvpitem), então o monstro que já está no mapa muda na hora e quem lê a lista (Bestiário,
+// Atlas, Forja, Caçadas, autoloot) vê sozinho. Refeito no boot e depois do mob_reload (gancho no mob.cpp). Nenhum YAML é editado.
+// Item criado e desativado ([DISABLED], itemedit) não cai: as linhas ficam e voltam a valer ao reativar.
+// Monstro com o mesmo item em duas linhas do jogo: a edição deixa uma só (a chance digitada é a do abate).
+//
+// Um sorteio só por equipamento (pedido do usuário em 2026-12-22, DEC-40), em todo drop normal de monstro, editado ou não:
+//   1. o item cai? A chance é a do drop. O mesmo equipamento duas vezes na lista do monstro também não sai duas vezes no abate.
+//   2. caiu: vem com afixos? drop_mult / (100 + drop_mult) das vezes (metade, com os 100% do mod affix-forge).
+// Antes o affix-forge fazia, a cada abate, um 2º sorteio de cada equipamento e entregava uma cópia com afixos: podiam sair os dois. Os afixos
+// saem da lista e das regras do próprio mod, lidas do NPC dele; sem o mod, cai sempre sem afixos. Item que já cai com atributos próprios
+// (RandomOptionGroup no mob_db, ex.: armas Scarlet) fica com os dele.
+//
+// Texto de uma lista de edições, do lado do item: "monstro.n|m.rate.steal_..." (n drop, m prêmio de MVP; ex. "1002.n.20.0_1039.m.500.0");
+// do lado do monstro, "item.n|m.rate.steal_...". O pedido traz a lista inteira: o que faltar volta ao original.
+// Histórico (midgard_mobedit_hist): cada salvamento é uma operação `op` (o mesmo número do histórico do item, no salvamento que muda os
+// dois), com o antes (r0/s0) e o depois (r1/s1) de cada linha; NULL = sem edição.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <common/cbasetypes.hpp>
+
+struct item;
+struct s_mob_db;
+struct s_mob_drop;
+struct mob_data;
+
+namespace midgard {
+
+/// De que lado se olha o cadastro: os monstros de um item ou os itens de um monstro.
+enum e_drop_side : uint8 { DROPS_OF_ITEM, DROPS_OF_MOB };
+
+void mobedit_init();
+void mobedit_final();
+/// Gancho no mob_reload: o mob_db foi relido; põe as edições de novo.
+void mobedit_reapply();
+/// Item criado desativado ou reativado (itemedit): tira ou devolve os drops dele.
+void mobedit_item_changed(uint32 item);
+/// Item criado excluído de vez: apaga as linhas e o histórico dele.
+bool mobedit_item_gone(uint32 item);
+
+/// Gancho no mob_dead, em volta dos drops normais de um abate: lembra os equipamentos que já caíram nele.
+class drop_once {
+	drop_once* m_prev;
+	std::vector<uint32> m_got;
+	friend void mobedit_affixes(const mob_data& md, item& it);
+public:
+	drop_once();
+	~drop_once();
+	drop_once(const drop_once&) = delete;
+	drop_once& operator=(const drop_once&) = delete;
+	bool fell(uint32 item) const;
+};
+/// Gancho no mob_dead, no item que acabou de sair: equipamento pode vir com afixos (`it` é mudado).
+void mobedit_affixes(const mob_data& md, item& it);
+/// Gancho no getmobdrops: o NPC do affix-forge não vê os equipamentos (o sorteio deles é um só, acima). oid = NPC que chamou.
+bool mobedit_one_roll(int32 oid, uint32 mob, uint32 item);
+/// De cada 100 vezes que o item cai de um monstro, quantas vem com afixos (0 = não é equipamento ou o mod está desligado).
+int32 mobedit_affix_share(uint32 item);
+
+/// Edições no formato de texto acima ("" = nenhuma).
+std::string mobedit_edits(e_drop_side side, uint32 key);
+/// Drops do jogo: [[outro,mvp 0|1,rate,steal,quantas linhas],...] (outro = monstro ou item).
+std::string mobedit_originals(e_drop_side side, uint32 key);
+/// Drops do próprio mapa (map_drops.yml), só leitura: [["mapa",chance em 0,001%,monstro (0 = qualquer um)],...].
+std::string mobedit_map_drops(uint32 item);
+/// Itens com alguma edição de drop: [ids].
+std::string mobedit_items();
+/// Confere uma lista sem gravar. "" = ok; senão o erro.
+std::string mobedit_check(e_drop_side side, uint32 key, const std::string& text);
+/// Grava a lista inteira e aplica. Devolve quantas linhas mudaram ou -1 (erro no banco; nada foi gravado).
+int32 mobedit_set(e_drop_side side, uint32 key, const std::string& text, uint32 op, const std::string& por);
+/// Última operação que tocou o item (ou o monstro); 0 = nenhuma.
+uint32 mobedit_last_op(e_drop_side side, uint32 key);
+/// Quantas operações há no histórico.
+int32 mobedit_ops(e_drop_side side, uint32 key);
+/// Desfaz a última operação naquele item (ou monstro) e a tira do histórico.
+bool mobedit_undo(e_drop_side side, uint32 key);
+/// Volta ao que era antes da operação `op`, como uma operação nova. Mesmo retorno do mobedit_set (0 = `op` não está no histórico).
+int32 mobedit_restore(e_drop_side side, uint32 key, uint32 op, uint32 nova, const std::string& por);
+/// [[op,"data","autor",[[outro,mvp,r0,s0,r1,s1],...]],...]  da mais nova para a mais antiga (até 50); r -1 = sem edição.
+std::string mobedit_hist(e_drop_side side, uint32 key);
+/// @@event itemedit <item> <versão> drops, a todo jogador: os caches de drop do client são refeitos.
+void mobedit_broadcast(uint32 item, uint32 versao);
+/// Todos os monstros, para o "Adicionar monstro": {"mm":modo do prêmio de MVP,"maps":["mapa",...],
+/// "d":[[id,"nome",nível,raça,elemento,nível do elemento,tamanho,0|1 chefe|2 MVP,[[mapa (posição em maps),quantos],...]],...]}
+std::string mobedit_mobs();
+
+/// Lista de drops do jogo, sem as edições. O Álbum e o Arsenal montam as metas por ela (DEC-40): editar um drop não muda progresso.
+std::vector<std::shared_ptr<s_mob_drop>> mobedit_original_list(const s_mob_db& mob, bool mvp);
+
+}  // namespace midgard

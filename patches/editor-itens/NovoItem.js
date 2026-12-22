@@ -18,8 +18,8 @@ const kindName = k => KINDS.find(x => x[0] === k)?.[1] || k;
 export const STATE = ['rascunho', 'criado no editor', 'criado no editor, desativado'];
 export const LIFE = {
 	0: ['Criar item…', 'Mostra o resumo e põe o item no jogo'],
-	1: ['Desativar', 'O item continua existindo, com [DISABLED] no fim do nome'],
-	2: ['Reativar', 'Tira o [DISABLED] do nome'],
+	1: ['Desativar', 'O item continua existindo, com [DISABLED] no fim do nome, e para de cair dos monstros'],
+	2: ['Reativar', 'Tira o [DISABLED] do nome e os drops dele voltam'],
 	game: ['Novo a partir deste…', 'Cria um item novo (rascunho) com tudo deste'],
 };
 const DEL = ['Excluir item', 'Sem cópias no jogo, apaga de vez; com cópias, só desativa (2 cliques)'];
@@ -159,7 +159,7 @@ export function create(ctx) {
 			ctx.closeDialog();
 			if (b.dataset.a !== 'ok' || ctx.sel() !== id) return;
 			if (ae !== nv.aegis && !(await ctx.step(`rasc ${id} ae=${ae}`, ''))) return;
-			await ctx.step(`criar ${id}`, `Item criado. Para receber: @item ${id}`);
+			await ctx.step(`criar ${id}`, 'Item criado. Ele ainda não cai de nenhum monstro: escolha na aba Onde cai. Para receber agora: Pegar um.');
 		});
 	}
 	/** Botão de ciclo de vida do rodapé. */
@@ -173,7 +173,7 @@ export function create(ctx) {
 			return;
 		}
 		if (ctx.dirty()) { toast('Salve ou descarte as mudanças antes.', 'warn'); return; }
-		ctx.step(`${st === 1 ? 'desativar' : 'reativar'} ${id}`, st === 1 ? 'Item desativado: o nome ganhou [DISABLED] no fim.' : 'Item reativado.');
+		ctx.step(`${st === 1 ? 'desativar' : 'reativar'} ${id}`, st === 1 ? 'Item desativado: o nome ganhou [DISABLED] no fim e ele não cai mais.' : 'Item reativado.');
 	}
 	/** Descartar o rascunho ou excluir o item criado (o 2º clique já confirmou). */
 	async function remove() {

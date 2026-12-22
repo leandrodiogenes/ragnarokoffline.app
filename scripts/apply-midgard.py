@@ -886,6 +886,18 @@ for name, edits in {
         # Caixas do épico 50 (caixas.hpp): Arsenal, Relicário, Costume, Shadow e, com arpg=1, as Caixas ARPG.
         ('#include "midgard/caixas.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/caixas.hpp" // Midgard\n'),
         ('midgard::caixas_kill(*md, first_sd, type', kill, kill + '\t\tmidgard::caixas_kill(*md, first_sd, type, md->state.npc_killmonster); // Midgard: caixas\n'),
+        # Drops editados no jogo (#942): o mob_reload relê o mob_db; as edições voltam antes de os monstros vivos apontarem para ele.
+        ('#include "midgard/mobedit.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/mobedit.hpp" // Midgard\n'),
+        ('midgard::mobedit_reapply(', '\tdo_final_mob(true);\n\tmob_db_load(true);\n', '\tdo_final_mob(true);\n\tmob_db_load(true);\n\tmidgard::mobedit_reapply(); // Midgard: drops editados (#942)\n'),
+        # Equipamento: um sorteio só por abate, com ou sem afixos (#942; no lugar da 2ª cópia do affix-forge).
+        ('midgard::mobedit_affixes(', '\t\t\tstd::shared_ptr<s_item_drop> ditem = mob_setdropitem(entry, 1, md->mob_id);\n\n\t\t\t//A Rare Drop',
+         '\t\t\tstd::shared_ptr<s_item_drop> ditem = mob_setdropitem(entry, 1, md->mob_id);\n'
+         '\t\t\tmidgard::mobedit_affixes(*md, ditem->item_data); // Midgard: drop editado (#942)\n\n\t\t\t//A Rare Drop'),
+        ('midgard::drop_once midgard_once;', '\t\t// Regular mob drops drop after script-granted drops\n',
+         '\t\tmidgard::drop_once midgard_once; // Midgard: o mesmo equipamento não cai duas vezes no abate (#942)\n\t\t// Regular mob drops drop after script-granted drops\n'),
+        ('midgard_once.fell(', '\t\t\tdrop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md);\n',
+         '\t\t\tif (midgard_once.fell(entry->nameid)) // Midgard (#942)\n\t\t\t\tcontinue;\n\n'
+         '\t\t\tdrop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md);\n'),
         # Campo de Treino (#500, #507): monstro do campo nasce com evento (sem OnNPCKillEvent); escolta própria desligada não invoca.
         ('#include "midgard/treino.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/treino.hpp" // Midgard\n'),
         ('midgard::treino_on_spawn(', '\tif(map_addblock(md))\n\t\treturn 2;\n\tif( map_getmapdata(md->m)->users )\n\t\tclif_spawn(md);\n',
@@ -989,6 +1001,11 @@ for name, edits in {
         ('midgard::itemedit_parse_error(', '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n',
          '\t\tmidgard::itemedit_parse_error(src, error_msg, error_pos); // Midgard: Validar do editor de itens (#934)\n'
          '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n'),
+        # Um sorteio só por abate (#942): o NPC do affix-forge não vê os equipamentos, para não entregar uma 2ª cópia.
+        ('#include "midgard/mobedit.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/mobedit.hpp" // Midgard\n'),
+        ('midgard::mobedit_one_roll(', '\t\tif( !item_db.exists(entry->nameid) )\n\t\t\tcontinue;\n\n\t\tmapreg_setreg(reference_uid(add_str("$@MobDrop_item"), j), entry->nameid);\n',
+         '\t\tif( !item_db.exists(entry->nameid) )\n\t\t\tcontinue;\n\t\tif( midgard::mobedit_one_roll(st->oid, class_, entry->nameid) ) // Midgard: drop editado (#942)\n\t\t\tcontinue;\n\n'
+         '\t\tmapreg_setreg(reference_uid(add_str("$@MobDrop_item"), j), entry->nameid);\n'),
     ],
 }.items():
     path = server / 'src/map' / name.split('#')[0]   # 'arquivo#assunto': mais de um grupo de ganchos no mesmo arquivo

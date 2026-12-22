@@ -45,3 +45,5 @@ DROP TABLE IF EXISTS `midgard_itemedit_hist`;
 DROP TABLE IF EXISTS `midgard_itemedit_combo`;
 DROP TABLE IF EXISTS `midgard_itemedit_novo`;
 DROP TABLE IF EXISTS `midgard_itemedit_view`;
+DROP TABLE IF EXISTS `midgard_mobedit_drop`;
+DROP TABLE IF EXISTS `midgard_mobedit_hist`;

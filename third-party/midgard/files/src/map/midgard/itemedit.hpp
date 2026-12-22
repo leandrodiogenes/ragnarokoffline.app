@@ -62,6 +62,15 @@
 //                           Só a camada muda? O mesmo pedido, com o arquivo e o View que o desenho já tem.
 //   since traz "vw":[[view,"h","arquivo","camada"],...] (só os que mudaram); get/ficha trazem "vw":[view,"h","arquivo",quantos itens usam,"camada"]
 //   hist guarda em "f" o arquivo e em "fc" a camada (só se não for a automática) que o View próprio usava: undo e restore voltam os dois
+// Onde cai (#942, DEC-40): os drops moram na base comum com o Editor de monstros (mobedit.hpp).
+//   get/ficha trazem "dr":"monstro.n|m.rate.steal_..." (edições), "ds":[[monstro,mvp,rate,steal,linhas],...] (os do jogo),
+//                           "dm":[["mapa",chance em 0,001%,monstro],...] (do próprio mapa, só leitura) e "dh" (salvamentos de drops no histórico)
+//   set com dr=<lista>      a lista inteira de edições (vazia = volta aos do jogo); no mesmo salvamento que os campos, se vierem juntos
+//   monstros                (GM 99) todos os monstros, com onde nascem (mobedit_mobs)
+//   drestore <id> <op>      (GM 99) os drops voltam ao que eram antes daquele salvamento                       -> ficha
+//   hist traz também "dr":[[op,"data","autor",[[monstro,mvp,r0,s0,r1,s1],...]],...]; undo desfaz o último salvamento, da ficha, dos
+//   drops ou dos dois; reset volta os dois ao jogo; o since do GM traz "dd":[ids com drop editado].
+//   @@event itemedit <id> <versão> drops   os drops do item mudaram: os clients refazem o que guardam deles
 //   usados <id>             (GM 99) nomes ro_<id>_* em uso (itens, histórico, rascunhos, Views) -> ok|{"m":["ro_..",...]}
 // Aviso a todos os clients depois de cada mudança: @@event itemedit <id> <versão>
 #pragma once
@@ -86,5 +95,7 @@ void itemedit_parse_error(const char* src, const char* msg, const char* pos);
 void itemedit_combo_source(uint16 id, const char* script, const char* where);
 /// Gancho no itemdb_reload (#940): recria os itens criados no editor antes de conferir as mochilas (senão as cópias somem).
 void itemedit_created();
+/// Item criado e desativado (#942): não cai de monstro nenhum.
+bool itemedit_off(uint32 id);
 
 }  // namespace midgard

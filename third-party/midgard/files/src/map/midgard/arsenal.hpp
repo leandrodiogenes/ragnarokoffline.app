@@ -32,6 +32,8 @@ void arsenal_bonus(map_session_data& sd);
 int32 arsenal_recycle_rate(const map_session_data& sd);
 /// Dust extra da Reciclagem sobre `dust`. A fração que sobra vale na próxima vez.
 int64 arsenal_recycle(const map_session_data& sd, int64 dust);
+/// Um drop foi editado no jogo (#942): atualiza a chance mostrada. O que entra na coleção continua o dos drops do jogo (DEC-40).
+void arsenal_drops_changed();
 int32 arsenal_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

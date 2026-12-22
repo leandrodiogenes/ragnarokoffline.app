@@ -28,6 +28,7 @@
 #include "compendium.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
+#include "mobedit.hpp"
 #include "observatory.hpp"
 
 namespace midgard {
@@ -78,7 +79,34 @@ int32 type_of(t_itemid id) {
 	return item == nullptr ? -1 : item->type == IT_WEAPON ? 0 : item->type == IT_ARMOR ? 1 : item->type == IT_SHADOWGEAR ? 2 : -1;
 }
 
-/// Monta o catálogo pelos monstros que nascem nos mapas.
+/// Chance mostrada de cada equipamento: a maior de agora, com os drops editados no jogo (#942).
+void live_rates() {
+	for (auto& [id, i] : g_catalog)
+		i.rate = 0;
+	auto put = [](t_itemid id, uint32 rate) {
+		if (const auto i = g_catalog.find(id); i != g_catalog.end())
+			i->second.rate = std::max(i->second.rate, rate);
+	};
+	for (const auto& [index, mobs] : mob_spawns()) {
+		const int16 m = map_mapindex2mapid(index);
+		const std::shared_ptr<s_map_drops> extra = m >= 0 ? map_drop_db.find(m) : nullptr;
+		for (const auto& [id, qty] : mobs) {
+			if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr)
+				for (const auto* list : { &mob->dropitem, &mob->mvpitem })
+					for (const std::shared_ptr<s_mob_drop>& d : *list)
+						if (d != nullptr)
+							put(d->nameid, d->rate * 10);
+			if (extra != nullptr)
+				if (const auto own = extra->specific.find(id); own != extra->specific.end())
+					for (const auto& [k, d] : own->second)
+						put(d->nameid, d->rate);
+		}
+		if (extra != nullptr)
+			for (const auto& [k, d] : extra->globals)
+				put(d->nameid, d->rate);
+	}
+}
+/// Monta o catálogo pelos monstros que nascem nos mapas. Vale o drop do jogo, sem os editados (DEC-40): a coleção não muda sozinha.
 void build() {
 	g_catalog.clear();
 	g_maps.clear();
@@ -101,10 +129,10 @@ void build() {
 				continue;
 			const e_mob_bosstype boss = mob->get_bosstype();
 			lowest = std::min<int32>(lowest, mob->lv);
-			for (const std::shared_ptr<s_mob_drop>& d : mob->dropitem)
+			for (const std::shared_ptr<s_mob_drop>& d : mobedit_original_list(*mob, false))
 				if (d != nullptr)
 					put(index, d->nameid, d->rate * 10, boss == BOSSTYPE_MVP ? battle_config.item_rate_equip_mvp : boss == BOSSTYPE_MINIBOSS ? battle_config.item_rate_equip_boss : battle_config.item_rate_equip, mob->lv);
-			for (const std::shared_ptr<s_mob_drop>& d : mob->mvpitem)
+			for (const std::shared_ptr<s_mob_drop>& d : mobedit_original_list(*mob, true))
 				if (d != nullptr)
 					put(index, d->nameid, d->rate * 10, battle_config.item_rate_mvp, mob->lv);
 			if (extra != nullptr)
@@ -118,6 +146,7 @@ void build() {
 	}
 	for (auto it = g_maps.begin(); it != g_maps.end();)
 		it = it->second.size() < MAP_MIN ? g_maps.erase(it) : std::next(it);
+	live_rates();
 }
 void recount(s_account& a) {
 	a.points = 0;
@@ -377,6 +406,11 @@ void arsenal_found(map_session_data& sd, t_itemid nameid) {
 	}
 	if (better)
 		add_timer(gettick() + 100, recalc, sd.id, 0);
+}
+
+void arsenal_drops_changed() {
+	if (!g_catalog.empty())
+		live_rates();
 }
 
 void arsenal_bonus(map_session_data& sd) {

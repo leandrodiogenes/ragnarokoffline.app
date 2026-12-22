@@ -33,6 +33,7 @@
 #include "compendium.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
+#include "mobedit.hpp"
 #include "observatory.hpp"
 
 namespace midgard {
@@ -163,13 +164,12 @@ int32 tier_of_mob(const s_mob_db& mob, bool prize) {
 	// Chefe = base única do chefes.hpp (#405): Álbum, Atlas, Caçadas e Auto Caça usam a mesma regra.
 	return prize || mob.get_bosstype() == BOSSTYPE_MVP ? 3 : is_chefe(mob) ? 2 : 1;
 }
+/// Drops do jogo, sem os editados (DEC-40: editar um drop não muda o tier nem a meta da carta).
 template <typename F> void each_drop(const s_mob_db& mob, F&& f) {
-	for (const std::shared_ptr<s_mob_drop>& d : mob.dropitem)
-		if (d != nullptr && d->nameid != 0)
-			f(*d, false);
-	for (const std::shared_ptr<s_mob_drop>& d : mob.mvpitem)
-		if (d != nullptr && d->nameid != 0)
-			f(*d, true);
+	for (const bool mvp : { false, true })
+		for (const std::shared_ptr<s_mob_drop>& d : mobedit_original_list(mob, mvp))
+			if (d != nullptr && d->nameid != 0)
+				f(*d, mvp);
 }
 std::set<uint32> spawned_mobs() {
 	std::set<uint32> out;
@@ -206,6 +206,22 @@ void retier() {
 		g_catalog[id].tier = tier;
 }
 
+/// De onde a carta vem agora (nasce em mapa ou só em outro lugar), com os drops editados no jogo (#942).
+void resource() {
+	for (auto& [id, c] : g_catalog)
+		c.source &= ~(ALBUM_MAP | ALBUM_MOB);
+	const std::set<uint32> spawned = spawned_mobs();
+	for (const auto& [mob_id, mob] : mob_db) {
+		if (mob == nullptr)
+			continue;
+		const int32 flag = spawned.count(mob_id) != 0 ? ALBUM_MAP : ALBUM_MOB;
+		for (const auto* list : { &mob->dropitem, &mob->mvpitem })
+			for (const std::shared_ptr<s_mob_drop>& d : *list)
+				if (const auto c = d != nullptr ? g_catalog.find(d->nameid) : g_catalog.end(); c != g_catalog.end())
+					c->second.source |= flag;
+	}
+}
+
 /// Monta o catálogo com os mapas, NPCs e caixas já carregados.
 void build() {
 	g_catalog.clear();
@@ -215,16 +231,7 @@ void build() {
 			c.where = where_of(*item);
 			c.tier = item->ename.find("(MVP)") != std::string::npos ? 3 : 1;
 		}
-	const std::set<uint32> spawned = spawned_mobs();
-	for (const auto& [mob_id, mob] : mob_db) {
-		if (mob == nullptr)
-			continue;
-		const bool here = spawned.count(mob_id) != 0;
-		each_drop(*mob, [&](const s_mob_drop& d, bool) {
-			if (const auto c = g_catalog.find(d.nameid); c != g_catalog.end())
-				c->second.source |= here ? ALBUM_MAP : ALBUM_MOB;
-		});
-	}
+	resource();
 	retier();  // menor tier entre os monstros de mapa (ou entre todos, se nenhum é de mapa)
 	for (const auto& [gid, group] : itemdb_group)
 		if (group != nullptr)
@@ -1007,6 +1014,11 @@ void album_chefes_changed() {
 		return;
 	retier();
 	refresh_all();
+}
+
+void album_drops_changed() {
+	if (g_built)
+		resource();
 }
 
 void album_final() {

@@ -51,6 +51,7 @@
 #include "caixa.hpp"
 #include "caixas.hpp"
 #include "mercado.hpp"
+#include "mobedit.hpp"
 #include "item_guard.hpp"
 #include "forge.hpp"
 #include "album.hpp"
@@ -701,6 +702,34 @@ const std::vector<s_step>& core_steps() {
 			"ALTER TABLE `midgard_itemedit_view` ADD COLUMN `camada` char(1) NOT NULL DEFAULT 'a' AFTER `arquivo`",
 			"ALTER TABLE `midgard_itemedit_hist` ADD COLUMN `fc` char(1) NULL AFTER `f`",
 		} },
+		// Drops editados no jogo (#942, DEC-40; mobedit.hpp): cadastro único do Editor de itens (Onde cai) e do Editor de monstros. rate = chance
+		// final em 0,01%, 0 = tirado. hist: um grupo de linhas por salvamento (`op`), NULL = sem edição. itemedit_hist.op = o mesmo número.
+		{ 40, "Editor de itens: onde cai", {
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_drop` ("
+			" `mob_id` int unsigned NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `mvp` tinyint unsigned NOT NULL,"
+			" `rate` smallint unsigned NOT NULL,"
+			" `steal` tinyint unsigned NOT NULL DEFAULT 0,"
+			" PRIMARY KEY (`mob_id`, `item_id`, `mvp`),"
+			" KEY `item_id` (`item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_hist` ("
+			" `hid` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `op` int unsigned NOT NULL,"
+			" `mob_id` int unsigned NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `mvp` tinyint unsigned NOT NULL,"
+			" `r0` smallint unsigned NULL, `s0` tinyint unsigned NULL,"
+			" `r1` smallint unsigned NULL, `s1` tinyint unsigned NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`hid`),"
+			" KEY `item_id` (`item_id`, `op`),"
+			" KEY `mob_id` (`mob_id`, `op`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"ALTER TABLE `midgard_itemedit_hist` ADD COLUMN `op` int unsigned NOT NULL DEFAULT 0 AFTER `fc`",
+		} },
 	};
 	return steps;
 }
@@ -1046,6 +1075,7 @@ void init() {
 	caixas_init();  // depois do g_ready: semeia as listas gravando config (set_config exige o núcleo pronto)
 	mercado_init();  // Mercado Central (#720): depois do g_ready
 	itemedit_init();  // Editor de itens (#928): depois do g_ready; aplica o View editado
+	mobedit_init();  // Drops editados (#942): depois dos itens criados
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
 		if (key.second == "enabled" && cfg.has_int && cfg.value_int != 0)
@@ -1078,6 +1108,7 @@ void final() {
 	caixas_final();
 	mercado_final();
 	itemedit_final();
+	mobedit_final();
 	item_guard_final();
 	g_queue.clear();
 	g_origins.clear();

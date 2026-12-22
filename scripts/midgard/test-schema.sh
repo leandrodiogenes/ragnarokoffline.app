@@ -154,6 +154,11 @@ Body:
 YML
 # NPC do teste in-game (test-item-npc.txt): aqui só valida sintaxe e carga.
 slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/midgard_item.txt && echo "npc: npc/test/midgard_item.txt" >> /rathena/conf/import/map_conf.txt' < "$HERE/test-item-npc.txt"
+# Afixos do affix-forge (#942): o NPC do mod instalado, com as configurações padrão dele.
+AFX="$DATA/state/mods/affix-forge/npc/affix_drops.txt"
+[ -f "$AFX" ] || echo "FALHA: sem o mod affix-forge em $AFX"
+{ printf 'function\tscript\tF_ModSetting\t{\n\treturn getarg(2, 0);\n}\n'; cat "$AFX"; } \
+  | slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/affix_drops.txt && echo "npc: npc/test/affix_drops.txt" >> /rathena/conf/import/map_conf.txt'
 # MGT_NPCS="arquivo1:arquivo2": NPCs de mods alterados, só para conferir a sintaxe.
 IFS=: read -ra extra <<< "${MGT_NPCS:-}"
 for f in "${extra[@]}"; do

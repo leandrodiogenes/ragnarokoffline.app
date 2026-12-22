@@ -875,6 +875,10 @@ int32 atlas_ui(const int32 fd, map_session_data* sd, const char* message) {
 	return 0;
 }
 
+void atlas_drops_changed() {
+	g_drop_index_gen = 0;
+}
+
 void atlas_map_loaded(map_session_data& sd) {
 	const auto went = g_went.find(sd.status.char_id);
 	bool by_atlas = false;

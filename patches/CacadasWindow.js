@@ -2466,6 +2466,7 @@ function drawMvpList(list) {
 // Drops do MVP com a chance do servidor e a com os bônus do personagem (#167), em 0,001%.
 // Vêm do Bestiário (@bestui get, a mesma conta do @mobinfo); sem ele, do NPC das Caçadas (mobdrops, só a do servidor).
 const dropCache = new Map();
+window.addEventListener('ro-drops', () => dropCache.clear());   // drops editados no jogo (#942)
 function parseReply(text) {
 	const s = String(text), cut = s.indexOf('|');
 	if (s.slice(0, cut) !== 'ok') throw Error(s.slice(cut + 1));

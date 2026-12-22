@@ -154,4 +154,7 @@ const WorldData = {
 	get actions() { return atlas?.actions || null; },
 };
 
+// Drops editados no jogo (#942): as fichas guardadas têm a lista antiga
+if (typeof window !== 'undefined') window.addEventListener('ro-drops', () => { mobs.clear(); maps.clear(); });
+
 export default WorldData;

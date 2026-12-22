@@ -28,6 +28,7 @@
 #include "../status.hpp"
 #include "../population_engine.hpp"
 #include "midgard.hpp"
+#include "mobedit.hpp"
 #include "observatory.hpp"
 
 namespace mod_store { void midgard_flush(); }   // gancho no mod_store.cpp (#940): grava o que está pendente na memória
@@ -579,24 +580,27 @@ bool load() {
 		g_versao = std::max(g_versao, row.versao);
 		g_rows[static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10))] = std::move(row);
 	}
-	for (const auto& r : rows("SELECT MAX(`versao`) FROM `midgard_itemedit_hist`", 1))
-		if (r[0].first)
-			g_versao = std::max(g_versao, static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10)));
+	for (const auto& r : rows("SELECT GREATEST(IFNULL(MAX(`versao`), 0), IFNULL(MAX(`op`), 0), (SELECT IFNULL(MAX(`op`), 0) FROM `midgard_mobedit_hist`))"
+			" FROM `midgard_itemedit_hist`", 1))
+		g_versao = std::max(g_versao, static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10)));
 	return true;
 }
 
+/// Número do salvamento que começa agora: o mesmo no histórico do item e no dos drops (#942), para o Desfazer saber qual é o último.
+uint32 next_op() { return g_versao + 1; }
+
 /// Guarda o estado atual (ou "original", se o item nunca foi editado) no histórico.
-bool snapshot(uint32 id) {
+bool snapshot(uint32 id, uint32 op) {
 	const auto it = g_rows.find(id);
 	const s_row empty;
 	const s_row& r = it != g_rows.end() ? it->second : empty;
-	std::string sql = "INSERT INTO `midgard_itemedit_hist` (`item_id`, `versao`, " + cols() + ", `f`, `fc`, `por`, `at`) VALUES ("
+	std::string sql = "INSERT INTO `midgard_itemedit_hist` (`item_id`, `versao`, " + cols() + ", `f`, `fc`, `op`, `por`, `at`) VALUES ("
 		+ std::to_string(id) + "," + std::to_string(r.versao);
 	for (size_t k = 0; k < NF; ++k)
 		sql += "," + sqlv(r.has[k], r.v[k]);
 	const uint32 view = own_view(r);   // #941: o arquivo que o View próprio usava nesta versão (o número não muda na troca)
 	sql += "," + sqlv(view != 0, view ? g_views[view].file : "") + "," + sqlv(view != 0, view ? std::string(1, g_views[view].cam) : "");
-	sql += ",'" + r.por + "'," + (r.at.empty() ? "UTC_TIMESTAMP()" : "'" + r.at + ":00'") + ")";
+	sql += "," + std::to_string(op) + ",'" + r.por + "'," + (r.at.empty() ? "UTC_TIMESTAMP()" : "'" + r.at + ":00'") + ")";
 	if (!run(sql))
 		return false;
 	// histórico limitado por item
@@ -1211,6 +1215,8 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 		if (!save_novo(id, n, sd))
 			return FAIL;
 		g_novos[id] = std::move(n);
+		mobedit_item_changed(id);   // #942: desativado não cai
+		mobedit_broadcast(id, g_versao);
 		return write(id, row, sd) ? ficha(id) : FAIL;   // versão nova: os clients trocam o nome
 	}
 	std::vector<std::pair<std::string, int64>> cp;
@@ -1221,6 +1227,8 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 		if (!save_novo(id, n, sd))
 			return FAIL;
 		g_novos[id] = std::move(n);
+		mobedit_item_changed(id);
+		mobedit_broadcast(id, g_versao);
 		if (!write(id, row, sd))
 			return FAIL;
 		std::string f = ficha(id);
@@ -1230,6 +1238,9 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 		f.pop_back();
 		return f + ",\"copias\":[" + l + "]}";
 	}
+	if (!mobedit_item_gone(id))   // #942: os drops dele saem antes de o item sumir
+		return FAIL;
+	mobedit_broadcast(id, g_versao);
 	const std::shared_ptr<item_data> d = item_db.find(id);
 	if (d != nullptr) {
 		item_db.midgard_name(d, false);
@@ -1267,6 +1278,11 @@ std::string ficha(uint32 id) {
 		+ ",\"v\":" + std::to_string(it != g_rows.end() ? it->second.versao : 0);
 	if (it != g_rows.end())
 		o += ",\"at\":" + jstr(it->second.at) + ",\"por\":" + jstr(it->second.por);
+	// #942: dr = drops editados, ds = os do jogo, dm = os do mapa (só leitura), dh = salvamentos de drops no histórico,
+	// af = de cada 100 que caem de um monstro, quantos vêm com afixos
+	o += ",\"dr\":\"" + mobedit_edits(DROPS_OF_ITEM, id) + "\",\"ds\":" + mobedit_originals(DROPS_OF_ITEM, id)
+		+ ",\"dm\":" + mobedit_map_drops(id) + ",\"dh\":" + std::to_string(mobedit_ops(DROPS_OF_ITEM, id))
+		+ ",\"af\":" + std::to_string(mobedit_affix_share(id));
 	return o + view_json(data->look) + novo_json(id) + "}";
 }
 
@@ -1696,7 +1712,7 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		for (const auto& [view, v] : g_views)
 			if (v.versao > since)
 				w += (w.empty() ? "[" : ",[") + std::to_string(view) + ",\"" + v.peca + "\",\"" + v.file + "\",\"" + v.cam + "\"]";
-		return "ok|{\"v\":" + std::to_string(g_versao) + ",\"gm\":" + (is_gm(sd) ? "1" : "0") + ",\"vw\":[" + w + "],\"d\":[" + d + "]}";
+		return "ok|{\"v\":" + std::to_string(g_versao) + ",\"gm\":" + (is_gm(sd) ? "1,\"dd\":" + mobedit_items() : "0") + ",\"vw\":[" + w + "],\"d\":[" + d + "]}";
 	}
 	if (!is_gm(sd))
 		return "err|Só GM 99 usa o editor de itens.";
@@ -1714,6 +1730,8 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 			}
 		return "ok|{\"d\":[" + d + "]}";
 	}
+	if (verb == "monstros")   // #942: todos os monstros, para o "Adicionar monstro"
+		return "ok|" + mobedit_mobs();
 	if (verb == "combos")   // #938: todos os conjuntos [[gid,flags,"a,b;c,d","nome"],...]
 		return combos_list();
 	if (verb == "combo" || verb == "comboset" || verb == "combodel") {
@@ -1805,9 +1823,13 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 			d += (d.empty() ? "[" : ",[") + r[0].second + "," + r[1].second + "," + jstr(r[2].second) + "," + jstr(safe(r[3].second, 80) ? r[3].second : "")
 				+ "," + fj + "]";
 		}
-		return "ok|{\"d\":[" + d + "]}";
+		return "ok|{\"d\":[" + d + "],\"dr\":" + mobedit_hist(DROPS_OF_ITEM, id) + "}";
 	}
 	constexpr const char* FAIL = "err|Não consegui gravar; veja o log do servidor.";
+	const uint32 op = next_op();
+	const std::string por = pct(sd->status.name);
+	// drops de um salvamento: a versão sobe junto e os clients refazem o que guardam deles
+	auto drops_done = [&]() { g_versao = std::max(g_versao, op); mobedit_broadcast(id, g_versao); };
 	const auto cur = g_rows.find(id);
 	s_row row = cur != g_rows.end() ? cur->second : s_row{};
 	if (verb == "set") {
@@ -1815,8 +1837,16 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		s_sprite sp;
 		if (const std::string e = take_sprite(in, sp); !e.empty())
 			return "err|" + e;
-		bool any = sp.on;
+		bool any = sp.on, has_dr = false;
+		std::string dr;
 		while (in >> tok) {
+			if (tok.compare(0, 3, "dr=") == 0) {   // #942: a lista inteira de drops editados (vazia = os do jogo)
+				has_dr = true;
+				dr = tok.substr(3);
+				if (const std::string e = mobedit_check(DROPS_OF_ITEM, id, dr); !e.empty())
+					return "err|" + e;
+				continue;
+			}
 			const bool clear = tok[0] == '-';
 			const std::string key = clear ? tok.substr(1) : tok.substr(0, tok.find('='));
 			size_t k = NF;
@@ -1837,7 +1867,7 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 			}
 			any = true;
 		}
-		if (!any)
+		if (!any && !has_dr)
 			return "err|Nada para gravar.";
 		std::vector<std::pair<size_t, int64>> dl;
 		if (row.has[K_DATA] && !parse_data(row.v[K_DATA], dl))
@@ -1852,18 +1882,37 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		for (size_t k = 0; same && k < NF; ++k)
 			same = row.has[k] == cur->second.has[k] && row.v[k] == cur->second.v[k];
 		if (same && (!sp.on || (sp.view && own_view(row) == sp.view && g_views[sp.view].file == sp.file && (!sp.cam || g_views[sp.view].cam == sp.cam))))
+			any = false;
+		if (has_dr) {   // antes dos campos: se o banco recusar, nada foi gravado
+			const int32 n = mobedit_set(DROPS_OF_ITEM, id, dr, op, por);
+			if (n < 0)
+				return FAIL;
+			if (n > 0)
+				drops_done();
+		}
+		if (!any)
 			return ficha(id);
-		if (!snapshot(id))
+		if (!snapshot(id, op))
 			return FAIL;
 		if (const std::string e = put_sprite(sp, sd, row); !e.empty())
 			return "err|" + e;
 		return write(id, row, sd) ? ficha(id) : FAIL;
 	}
 	if (verb == "undo") {
-		const auto last = rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + ", `f`, `fc` FROM `midgard_itemedit_hist`"
-			" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT 1", 6 + static_cast<int32>(NF));
-		if (last.empty())
+		const auto last = rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + ", `f`, `fc`, `op` FROM `midgard_itemedit_hist`"
+			" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT 1", 7 + static_cast<int32>(NF));
+		// #942: desfaz o último salvamento, seja da ficha, dos drops ou dos dois juntos (mesmo op)
+		const uint32 op_d = mobedit_last_op(DROPS_OF_ITEM, id);
+		const uint32 op_i = last.empty() ? 0 : static_cast<uint32>(std::strtoul(last[0][6 + NF].second.c_str(), nullptr, 10));
+		if (last.empty() && op_d == 0)
 			return "err|Nada para desfazer.";
+		if (op_d > 0 && op_d >= op_i) {
+			if (!mobedit_undo(DROPS_OF_ITEM, id))
+				return FAIL;
+			drops_done();
+			if (last.empty() || op_d > op_i)
+				return ficha(id);
+		}
 		if (!run("DELETE FROM `midgard_itemedit_hist` WHERE `hid` = " + last[0][0].second))
 			return FAIL;
 		const s_row prev = row_of(last[0], 4);
@@ -1879,7 +1928,19 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		if (h.empty())
 			return "err|Essa versão não está no histórico.";
 		const s_row prev = row_of(h[0], 4);
-		return snapshot(id) && back_sprite(prev, h[0][4 + NF].second, h[0][5 + NF].second, sd) && write(id, prev, sd) ? ficha(id) : FAIL;
+		return snapshot(id, op) && back_sprite(prev, h[0][4 + NF].second, h[0][5 + NF].second, sd) && write(id, prev, sd) ? ficha(id) : FAIL;
+	}
+	if (verb == "drestore") {   // #942: os drops voltam ao que eram antes daquele salvamento
+		std::string old;
+		in >> old;
+		if (!number(old, 1, 99999999))
+			return "err|Versão inválida.";
+		const int32 n = mobedit_restore(DROPS_OF_ITEM, id, static_cast<uint32>(std::atoi(old.c_str())), op, por);
+		if (n < 0)
+			return FAIL;
+		if (n > 0)
+			drops_done();
+		return ficha(id);
 	}
 	if (verb == "histdel") {   // #983: tira uma versão do histórico; a do original do jogo (sem campos) nunca sai
 		std::string hid;
@@ -1897,9 +1958,14 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 	if (verb == "reset") {
 		if (created(id) != nullptr)
 			return "err|Item criado no editor não tem original do jogo: use o Histórico.";
+		if (!mobedit_edits(DROPS_OF_ITEM, id).empty()) {   // #942: os drops também voltam
+			if (mobedit_set(DROPS_OF_ITEM, id, "", op, por) < 0)
+				return FAIL;
+			drops_done();
+		}
 		if (cur == g_rows.end() || cur->second.empty())
 			return ficha(id);
-		return snapshot(id) && write(id, s_row{}, sd) ? ficha(id) : FAIL;
+		return snapshot(id, op) && write(id, s_row{}, sd) ? ficha(id) : FAIL;
 	}
 	return "err|Pedido desconhecido.";
 }
@@ -1937,6 +2003,11 @@ void itemedit_final() {
 	g_look0.clear();
 	g_novos.clear();
 	g_views.clear();
+}
+
+bool itemedit_off(uint32 id) {
+	const auto it = g_novos.find(id);
+	return it != g_novos.end() && it->second.st == NV_OFF;
 }
 
 void itemedit_created() {

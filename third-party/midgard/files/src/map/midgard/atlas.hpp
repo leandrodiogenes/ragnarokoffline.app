@@ -38,6 +38,8 @@ int32 atlas_ui(const int32 fd, map_session_data* sd, const char* message);
 int32 atlas_go(const int32 fd, map_session_data* sd, const char* message);
 /// Mapa carregado (clif_parse_LoadEndAck): grava o recente; origem 1 quando foi o Atlas que teleportou (#356).
 void atlas_map_loaded(map_session_data& sd);
+/// Um drop foi editado no jogo (#942): o "onde cai" é refeito no próximo pedido, sem esperar os 30 s.
+void atlas_drops_changed();
 
 }  // namespace midgard
 

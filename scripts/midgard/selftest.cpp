@@ -8,6 +8,7 @@
 #include <iterator>
 #include <sys/stat.h>
 #include <string>
+#include <unordered_map>
 
 #include <common/db.hpp>
 #include <common/showmsg.hpp>
@@ -22,6 +23,7 @@
 #include "../mapreg.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
+#include "../npc.hpp"
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
@@ -50,8 +52,11 @@
 #include "item_guard.hpp"
 #include "lootfiltro.hpp"
 #include "itemedit.hpp"
+#include "mobedit.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
+
+extern std::unordered_map<uint32, std::shared_ptr<s_item_drop_list>> mob_delayed_drops;   // mob.cpp
 
 namespace {
 
@@ -2130,6 +2135,214 @@ void midgard_selftest() {
 			check("itemedit: desenho próprio (View novo, trocar arquivo, histórico, desfazer, em uso, since, boot)", v_new && v_swap && v_hist && v_use && v_undo && v_free
 				&& v_since && v_reset && v_restore && v_boot);
 			check("itemedit: desenho próprio recusa peça errada, View do jogo e nome inválido; capa e rascunho", v_kind && v_game && v_name && v_next && v_draft);
+		}
+		{   // #942: onde cai (drops ao vivo): criar, prêmio de MVP, mudar, tirar, voltar, histórico, desfazer, reload, desativado, excluir
+			auto find = [](uint32 mob, bool mvp, t_itemid id) -> std::shared_ptr<s_mob_drop> {
+				const auto db = mob_db.find(mob);
+				if (db != nullptr)
+					for (const auto& d : mvp ? db->mvpitem : db->dropitem)
+						if (d != nullptr && d->nameid == id)
+							return d;
+				return nullptr;
+			};
+			auto rate = [&](uint32 mob, bool mvp, t_itemid id) { const auto d = find(mob, mvp, id); return d != nullptr ? static_cast<int32>(d->rate) : -1; };
+			const int32 j0 = rate(1002, false, 909);   // Jellopy do Poring
+			const size_t len0 = mob_db.find(1002)->dropitem.size();
+			const t_itemid first0 = mob_db.find(1002)->dropitem.front()->nameid;
+			ie("200 monstros");
+			const bool m_list = has("[1002,\"Poring\",1,") && has("[1039,\"Baphomet\",") && has("\"prt_fild08\"");
+			ie("201 set 2912346 dr=1002.n.20.0_1039.m.500.1");
+			const bool m_new = rate(1002, false, 2912346) == 20 && rate(1039, true, 2912346) == 500 && has("\"dr\":\"1002.n.20.0_1039.m.500.1\"") && has("\"ds\":[]")
+				&& has("\"dh\":1") && itemdb_search(2912346)->maxchance == 51 && itemdb_search(2912346)->mob[0].id == 1002;
+			ie("202 set 2912346 dr=1002.m.500.0");
+			const bool e_mvp = has("err|Prêmio de MVP");
+			ie("203 set 2912346 dr=1002.n.10001.0");
+			const bool e_rate = has("err|A chance");
+			ie("204 set 2912346 dr=99999.n.10.0");
+			const bool e_mob = has("err|O monstro 99999");
+			ie("205 set 2912346 dr=1002.n.10");
+			const bool e_txt = has("err|Lista") && rate(1002, false, 2912346) == 20;
+			ShowInfo("MGT drops criar: %d%d%d%d%d%d\n", m_list, m_new, e_mvp, e_rate, e_mob, e_txt);
+			check("mobedit: criar drop e prêmio de MVP, recusas, lista de monstros", m_list && m_new && e_mvp && e_rate && e_mob && e_txt);
+			// drop do jogo: mudar (com proteção), a ficha guarda o original, tirar, igual ao do jogo não é edição, voltar no mesmo lugar
+			ie("206 set 909 dr=1002.n.1234.1");
+			const auto jd = find(1002, false, 909);
+			const bool n_edit = jd != nullptr && jd->rate == 1234 && jd->steal_protected && has("\"dr\":\"1002.n.1234.1\"")
+				&& has(("[1002,0," + std::to_string(j0) + ",0,1]").c_str());
+			ie("207 set 909 n=Geleia dr=1002.n.0.0");
+			const bool n_out = rate(1002, false, 909) == -1 && has("\"n\":\"Geleia\"") && mob_db.find(1002)->dropitem.size() == len0 && has("\"dh\":2");   // -1 Jellopy, +1 o criado
+			ie("208 hist 909");
+			const bool n_hist = has("\"dr\":[[") && has("[[1002,0,1234,1,0,0]]") && has("[[1002,0,-1,0,1234,1]]");
+			ie("209 undo 909");   // ficha e drops do mesmo salvamento voltam juntos
+			const bool n_undo = rate(1002, false, 909) == 1234 && has("\"ed\":{}") && has("\"dh\":1");
+			ie("210 set 909 n=Geleia");
+			ie("211 undo 909");   // o último foi só a ficha: os drops ficam
+			const bool n_undo2 = rate(1002, false, 909) == 1234 && has("\"ed\":{}");
+			ie("212 undo 909");
+			const bool n_undo3 = rate(1002, false, 909) == j0 && has("\"dr\":\"\"") && has("\"dh\":0");
+			ie("213 undo 909");
+			const bool n_none = has("\"ed\":{}") || has("err|Nada");
+			ie(("214 set 909 dr=1002.n." + std::to_string(j0) + ".0").c_str());
+			const bool n_same = has("\"dr\":\"\"") && has("\"dh\":0");
+			ie("215 set 909 dr=1002.n.0.0");
+			ie("216 set 909 dr=1002.n.50.0");
+			ie("217 hist 909");
+			const std::string dh = midgard::ui_last_reply;
+			const size_t p1 = dh.find("\"dr\":[["), p2 = p1 == std::string::npos ? p1 : dh.find("]],[", p1);
+			ie("218 drestore 909 " + (p2 == std::string::npos ? std::string("0") : dh.substr(p2 + 4, dh.find(',', p2 + 4) - p2 - 4)));
+			const bool n_rest = rate(1002, false, 909) == j0 && has("\"dh\":3");
+			ie("219 set 909 dr=1002.n.77.0");
+			ie("220 reset 909");
+			const bool n_reset = rate(1002, false, 909) == j0 && has("\"dr\":\"\"") && mob_db.find(1002)->dropitem.front()->nameid == first0;
+			ShowInfo("MGT drops do jogo: %d%d%d%d%d%d%d%d%d%d\n", n_edit, n_out, n_hist, n_undo, n_undo2, n_undo3, n_none, n_same, n_rest, n_reset);
+			check("mobedit: mudar e tirar drop do jogo, histórico, desfazer, voltar a uma versão e ao original",
+				n_edit && n_out && n_hist && n_undo && n_undo2 && n_undo3 && n_none && n_same && n_rest && n_reset);
+			// Álbum (DEC-40): carta de MVP posta num monstro comum continua com o tier dela, e a origem passa a ser um mapa
+			const int32 t0 = midgard::album_tier(4147);
+			ie("221 set 4147 dr=1002.n.10.0");
+			const bool a_tier = t0 == 3 && midgard::album_tier(4147) == 3 && (midgard::album_source(4147) & midgard::ALBUM_MAP) != 0 && rate(1002, false, 4147) == 10;
+			midgard::album_chefes_changed();
+			check("mobedit: tier da carta no Álbum não muda com drop editado", a_tier && midgard::album_tier(4147) == 3);
+			// recarregar o mob_db (taxas mudadas no jogo) e reiniciar
+			ie("222 set 909 dr=1002.n.1234.0");
+			const int32 r0 = battle_config.item_rate_common;
+			battle_config.item_rate_common = r0 * 2;
+			mob_reload();
+			const bool r_reload = rate(1002, false, 909) == 1234 && rate(1002, false, 2912346) == 20 && rate(1039, true, 2912346) == 500 && rate(1002, false, 4147) == 10;
+			battle_config.item_rate_common = r0;
+			mob_reload();
+			itemdb_reload();
+			midgard::itemedit_reapply();
+			const bool r_items = rate(1002, false, 2912346) == 20 && itemdb_search(2912346)->mob[0].id == 1002;
+			midgard::mobedit_final();
+			midgard::itemedit_final();
+			mob_reload();
+			const bool r_off = rate(1002, false, 909) == j0;
+			midgard::itemedit_init();
+			midgard::mobedit_init();
+			const bool r_boot = rate(1002, false, 909) == 1234 && rate(1002, false, 2912346) == 20;
+			ie("223 since 0");
+			const bool r_since = has("\"gm\":1,\"dd\":[909,4147,2912346]");
+			ShowInfo("MGT drops reload: %d%d%d%d%d\n", r_reload, r_items, r_off, r_boot, r_since);
+			check("mobedit: de pé depois do mob_reload com outra taxa, do itemdb_reload e do reinício", r_reload && r_items && r_off && r_boot && r_since);
+			// item criado: desativado não cai, reativado volta, excluído some do banco
+			ie("224 desativar 2912346");
+			const bool d_off = rate(1002, false, 2912346) == -1 && rate(1039, true, 2912346) == -1 && has("\"dr\":\"1002.n.20.0_1039.m.500.1\"");
+			mob_reload();
+			const bool d_off2 = rate(1002, false, 2912346) == -1;
+			ie("225 reativar 2912346");
+			const bool d_on = rate(1002, false, 2912346) == 20 && rate(1039, true, 2912346) == 500;
+			ie("226 excluir 2912346");
+			const bool d_del = has("\"del\":1") && rate(1002, false, 2912346) == -1 && midgard::mobedit_ops(midgard::DROPS_OF_ITEM, 2912346) == 0;
+			ShowInfo("MGT drops desativado: %d%d%d%d\n", d_off, d_off2, d_on, d_del);
+			check("mobedit: item desativado para de cair, reativado volta, excluído perde os drops", d_off && d_off2 && d_on && d_del);
+			// o mesmo cadastro visto do lado do monstro (base do Editor de monstros, #1046)
+			using namespace midgard;
+			const uint32 op = mobedit_last_op(DROPS_OF_ITEM, 909) + 1000;
+			const bool k_read = mobedit_edits(DROPS_OF_MOB, 1002) == "909.n.1234.0_4147.n.10.0" && mobedit_originals(DROPS_OF_MOB, 1002).find("[909,0," + std::to_string(j0) + ",0,1]") != std::string::npos;
+			const bool k_set = mobedit_set(DROPS_OF_MOB, 1002, "909.n.0.0_501.n.300.1", op, "x") == 3 && rate(1002, false, 909) == -1 && rate(1002, false, 501) == 300
+				&& rate(1002, false, 4147) == -1 && mobedit_edits(DROPS_OF_ITEM, 501) == "1002.n.300.1";
+			const bool k_undo = mobedit_undo(DROPS_OF_ITEM, 501) && rate(1002, false, 501) == -1 && rate(1002, false, 909) == -1 && mobedit_undo(DROPS_OF_MOB, 1002)
+				&& rate(1002, false, 909) == 1234 && rate(1002, false, 4147) == 10;
+			ie("227 reset 909");
+			ie("228 reset 4147");
+			ShowInfo("MGT drops monstro: %d%d%d\n", k_read, k_set, k_undo);
+			check("mobedit: ler, gravar e desfazer pelo lado do monstro", k_read && k_set && k_undo && mobedit_items() == "[]" && rate(1002, false, 909) == j0);
+
+			// equipamento: um item por abate, na chance do drop, parte com afixos (o affix-forge não entrega a 2ª cópia).
+			// O NPC é o do mod de verdade (test-schema.sh); mob_dead de verdade, sem jogador: os itens ficam no mob_delayed_drops.
+			npc_event_do("AffixForge_Drops::OnInit");
+			struct s_kills { int32 none = 0, one = 0, more = 0, affix = 0, bad = 0, ident = 0; };
+			auto kills = [&](int32 n, t_itemid id) {
+				s_kills out;
+				const int16 m = map_mapname2mapid("prt_fild08");
+				for (int32 i = 0; i < n; ++i) {
+					const int32 gid = mob_once_spawn(nullptr, m, 150, 150, "--ja--", 1002, 1, "", SZ_SMALL, AI_NONE);
+					mob_data* md = map_id2md(gid);
+					if (md == nullptr)
+						continue;
+					mob_dead(md, nullptr, 0);
+					int32 got = 0;
+					if (const auto l = mob_delayed_drops.find(gid); l != mob_delayed_drops.end()) {
+						for (const auto& d : l->second->items) {
+							if (d->item_data.nameid != id)
+								continue;
+							++got;
+							const item& it = d->item_data;
+							out.affix += it.option[0].id != 0;
+							out.ident += it.identify != 0;
+							const bool weapon = itemdb_type(id) == IT_WEAPON;
+							for (int32 a = 0; a < 5; ++a) {
+								out.bad += it.option[a].id != 0 && (it.option[a].value < 1 || a == 4 || it.identify != 1);
+								const int32 op = it.option[a].id;   // só de arma num chapéu, só de armadura numa arma
+								out.bad += weapon ? op == 186 || (op >= 501 && op <= 504) || (op >= 76 && op <= 85) : op == 185 || op == 186 || op == 163 || (op >= 175 && op <= 184);
+								for (int32 b = 0; b < a; ++b)
+									out.bad += it.option[a].id != 0 && it.option[a].id == it.option[b].id;
+							}
+						}
+						mob_delayed_drops.erase(l);
+					}
+					++(got == 0 ? out.none : got == 1 ? out.one : out.more);
+				}
+				return out;
+			};
+			ie("229 set 2220 dr=1002.n.10000.0");
+			const bool x_share = has("\"af\":50");
+			const s_kills all = kills(600, 2220);
+			ie("230 set 2220 dr=1002.n.5000.0");
+			const s_kills half = kills(600, 2220);
+			ie("231 set 909 dr=1002.n.10000.0");   // não é equipamento: nunca com afixos
+			const bool x_etc = has("\"af\":0");
+			const s_kills etc = kills(60, 909);
+			ShowInfo("MGT um sorteio: 100%% %d/%d/%d afixos %d ruins %d | 50%% %d/%d/%d afixos %d | etc %d afixos %d | af %d%d\n", all.none, all.one, all.more, all.affix, all.bad,
+				half.none, half.one, half.more, half.affix, etc.one, etc.affix, x_share, x_etc);
+			check("mobedit: equipamento editado cai um por abate, na chance digitada, metade com afixos", x_share && x_etc && all.one == 600 && all.affix > 230 && all.affix < 370
+				&& all.bad == 0 && half.more == 0 && half.one > 230 && half.one < 370 && half.affix > 90 && half.affix < 210 && etc.one == 60 && etc.affix == 0);
+			const int32 forge = npc_name2id("AffixForge_Drops")->id, outro = npc_name2id("MidgardTest")->id;
+			check("mobedit: affix-forge não vê os equipamentos, só o resto; os outros NPCs veem tudo", mobedit_one_roll(forge, 1002, 2220) && mobedit_one_roll(forge, 1002, 1202)
+				&& !mobedit_one_roll(outro, 1002, 1202) && !mobedit_one_roll(forge, 1002, 909));
+			{   // drop do jogo, sem edição (Knife do Poring): na chance dele, a 100%, duas vezes na lista e com atributos próprios
+				auto pdb = mob_db.find(1002);
+				const auto knife = find(1002, false, 1202);
+				const int32 k0 = knife->rate;
+				const uint16 g0 = knife->randomopt_group;
+				const s_kills game = kills(4000, 1202);
+				knife->rate = 10000;
+				const s_kills sure = kills(600, 1202);
+				pdb->dropitem.push_back(std::make_shared<s_mob_drop>(*knife));
+				const s_kills rep = kills(600, 1202);
+				pdb->dropitem.pop_back();
+				for (const auto& [gid, group] : random_option_group)
+					if (group != nullptr && !group->slots.empty()) {
+						knife->randomopt_group = gid;
+						break;
+					}
+				const bool has_group = knife->randomopt_group != 0;
+				const s_kills own = kills(300, 1202);
+				knife->randomopt_group = g0;
+				knife->rate = k0;
+				ShowInfo("MGT drop do jogo: %d em 10000 = %d/%d/%d afixos %d | 100%% %d/%d/%d afixos %d ruins %d | repetido %d/%d/%d afixos %d | próprios %d afixos %d ident %d\n", k0, game.none, game.one,
+					game.more, game.affix, sure.none, sure.one, sure.more, sure.affix, sure.bad, rep.none, rep.one, rep.more, rep.affix, own.one, own.affix, own.ident);
+				const double mean = 4000 * k0 / 10000.0;
+				check("mobedit: equipamento do jogo sem edição cai um por abate, na chance do drop, metade com afixos", k0 > 0 && game.more == 0 && game.one > mean * 0.7 && game.one < mean * 1.3
+					&& game.affix > game.one * 0.3 && game.affix < game.one * 0.7 && sure.one == 600 && sure.affix > 230 && sure.affix < 370 && sure.bad == 0 && sure.ident == sure.affix);
+				check("mobedit: equipamento repetido na lista cai um só; o que já tem atributos próprios fica com eles", rep.one == 600 && rep.more == 0 && has_group
+					&& own.one == 300 && own.affix == 300 && own.ident == 0);
+			}
+			ie("232 reset 2220");
+			ie("233 reset 909");
+			// drop do jogo repetido na lista do monstro: editado, vira uma linha só; ao voltar, as duas no mesmo lugar
+			auto poring = mob_db.find(1002);
+			const auto before = poring->dropitem;
+			poring->dropitem.push_back(std::make_shared<s_mob_drop>(*before.front()));
+			const auto twice = poring->dropitem;
+			const t_itemid rep = before.front()->nameid;
+			ie(("234 set " + std::to_string(rep) + " dr=1002.n.9000.0").c_str());
+			const bool w_one = std::count_if(poring->dropitem.begin(), poring->dropitem.end(), [&](const auto& d) { return d->nameid == rep; }) == 1 && rate(1002, false, rep) == 9000;
+			ie(("235 reset " + std::to_string(rep)).c_str());
+			const bool w_back = poring->dropitem == twice;
+			poring->dropitem = before;
+			check("mobedit: item repetido na lista do jogo vira um sorteio só e volta como era", w_one && w_back);
 		}
 		sd->group = player_group_db.find(0);
 		ie("9 set 2220 n=x");

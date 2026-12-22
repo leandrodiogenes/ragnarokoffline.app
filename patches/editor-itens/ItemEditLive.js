@@ -22,6 +22,8 @@
  *   ItemEditLive.spriteName(capa?, view)   // nome do desenho do View naquela posição
  *   ItemEditLive.wearsView(id)     // chapéu ou capa: o desenho é o View
  *   ItemEditLive.followsView(id)   // o ClassNum acompanha o View (item criado ou com View corrigido, sem ClassNum próprio)
+ *   ItemEditLive.dropIds()         // itens com drop editado (#942; só o GM recebe a lista); onDrops(fn) avisa os que entraram ou saíram dela
+ *   evento de janela 'ro-drops' ({ detail: { id } })   // os drops de um item mudaram: quem guarda cópia (WorldData, Atlas, Caçadas, Álbum) refaz
  *   ItemEditLive.onChange(fn)      // fn(ids) depois de aplicar uma mudança (a janela do editor relê a ficha)
  */
 import DB from 'DB/DBManager.js';
@@ -46,6 +48,10 @@ const originals = new Map();
 const listeners = new Set();
 const made = new Map();    // itens criados no editor (#940): id -> 0 rascunho, 1 ativo, 2 desativado
 export const DISABLED = ' [DISABLED]';
+let drops = new Set();     // itens com drop editado (#942), só para o GM
+const dropListeners = new Set();
+export const dropIds = () => drops;
+export const onDrops = fn => { dropListeners.add(fn); };
 
 // ---------------------------------------------------------------- desenho próprio (#941, DEC-38)
 // O servidor manda a lista View → arquivo (`vw` no since e na ficha); aqui ela entra na HatTable/RobeTable, como os desenhos do jogo.
@@ -282,6 +288,11 @@ export function applySince(body) {
 	}
 	version = Math.max(version, Number(data.v) || 0);
 	if ('gm' in data) gm = Number(data.gm) === 1;
+	if (data.dd) {
+		const now = new Set(data.dd.map(Number)), diff = [...now].filter(id => !drops.has(id)).concat([...drops].filter(id => !now.has(id)));
+		drops = now;
+		if (diff.length) for (const fn of dropListeners) fn(diff);
+	}
 	if (ids.length) redraw(ids);
 	return ids;
 }
@@ -311,9 +322,10 @@ export function sync(force = false) {
 	return busy;
 }
 
-/** `@@event itemedit <id> <versão>`: outro GM (ou você) salvou; pede o que mudou. */
+/** `@@event itemedit <id> <versão> [drops]`: outro GM (ou você) salvou; pede o que mudou. */
 export function serverEvent(text) {
-	const [, ver] = String(text).trim().split(/\s+/).map(Number);
+	const [id, ver, what] = String(text).trim().split(/\s+/).map((t, i) => (i < 2 ? Number(t) : t));
+	if (what === 'drops') window.dispatchEvent(new CustomEvent('ro-drops', { detail: { id } }));
 	if (ver && ver <= version) return;
 	sync(true);
 }
@@ -333,6 +345,6 @@ if (typeof window !== 'undefined') window.addEventListener('ro-personagem-pronto
 /** O personagem logado é GM 99 (pela resposta do servidor; false até sincronizar). */
 export const isGM = () => gm;
 
-const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, stateOf, draftEntry, forget, ownView, spriteName, wearsView, followsView, original, edited, editedIds, pack, unpack, dataOf, dataText };
+const ItemEditLive = { isGM, setTransport, onChange, dropIds, onDrops, call, sync, serverEvent, applySince, applyFicha, stateOf, draftEntry, forget, ownView, spriteName, wearsView, followsView, original, edited, editedIds, pack, unpack, dataOf, dataText };
 globalThis.__itemEditLive = ItemEditLive;
 export default ItemEditLive;

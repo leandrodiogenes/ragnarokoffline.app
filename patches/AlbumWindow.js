@@ -203,6 +203,7 @@ function art(id, cls = 'al-art', lazy = false) {
 // ---------------------------------------------------------------- #1023: do menu da carta para o monstro dela
 // O monstro vem do `get <carta>` (o mesmo do detalhe), guardado por carta; o detalhe aberto já tem a resposta.
 const mobsDe = new Map();
+window.addEventListener('ro-drops', () => mobsDe.clear());   // drops editados no jogo (#942)
 function monstrosDa(id) {
 	if (picked === id && info?.mobs) return Promise.resolve(info.mobs);
 	if (!mobsDe.has(id)) mobsDe.set(id, request(`get ${id}`).then(r => r?.mobs || []).catch(error => { mobsDe.delete(id); throw error; }));

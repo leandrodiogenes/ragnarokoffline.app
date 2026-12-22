@@ -968,6 +968,13 @@ ItemTooltip.setAtlas?.(id => {
 	return null;
 });
 
+// Drops editados no jogo (#942): as fichas de mapa e os "onde cai" guardados são refeitos; item novo entra na busca
+window.addEventListener('ro-drops', e => {
+	details.clear(); itemMaps.clear(); tipCache.clear(); sugg = null;
+	const id = e.detail?.id;
+	if (cat && id && !cat.items.has(id)) { cat.items.add(id); cat.itemIndex = null; }
+});
+
 // ---------------------------------------------------------------- componente
 win.setTransport = fn => { ask = fn; WorldData.setTransport(fn); };
 // Tooltips de monstro e de mapa (#371, #375): o Atlas é o dono do catálogo, da conta e das ações.
