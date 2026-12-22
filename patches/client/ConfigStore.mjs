@@ -25,7 +25,7 @@ export const GROUPS = Object.freeze([
 // Nunca vão para a cópia: login e modo desta máquina, cache, diagnóstico e o que mora no banco.
 // `roAgent` liga o controle da página por um agente de testes: não pode viajar numa cópia.
 const NEVER = new Set(['roAgent', 'undefined', 'WinLogin', 'CharSelectV4', 'IconesDebug', 'StoragePagesDebug', 'StoragePagesIndex',
-	'StoragePages', '_BOOK_INFORMATION', 'MochilaWindow', 'ragnarok:plugin:mobile-ui:layout']);
+	'StoragePages', '_BOOK_INFORMATION', 'MochilaWindow', 'ragnarok:plugin:mobile-ui:layout', 'ItemEditor.desenhos']);
 const NEVER_LIKE = /^(RoConfig|ItemMarks_|InventarioArea_|ragnarok:phone:|ragnarok:plugin:autologin:)/;
 /** Mods que saíram; o prefixo deles só é limpo se o mod não estiver ligado. */
 const OLD_MODS = ['huntcraft', 'auto-hunt', 'auto-sell', 'auto-store', 'card-remover', 'dps-meter', 'storage-plus', 'item-collection-ui'];

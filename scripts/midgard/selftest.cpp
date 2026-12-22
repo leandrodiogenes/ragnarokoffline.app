@@ -2067,6 +2067,70 @@ void midgard_selftest() {
 			ie("132 dar 99999999");
 			check("itemedit: pegar um (item do jogo, rascunho e inexistente recusados)", g_ok && g_draft && has("err|Item"));
 		}
+		{   // #941: desenho próprio (View a partir de 9123, trocar o arquivo, histórico com o arquivo, o que está em uso)
+			const uint32 l0 = itemdb_search(2220)->look;
+			ie("140 set 2220 sp=h.ro_2220_0000000a.0 n=Pr%C3%B3prio");
+			const bool v_new = has("\"vw\":[9123,\"h\",\"ro_2220_0000000a\",1,\"a\"]") && itemdb_search(2220)->look == 9123 && has("\"n\":\"Pr%C3%B3prio\"");
+			ie("141 set 2220 sp=h.ro_2220_0000000b.9123");
+			const bool v_swap = has("\"vw\":[9123,\"h\",\"ro_2220_0000000b\",1,\"a\"]") && itemdb_search(2220)->look == 9123;
+			ie("142 hist 2220");
+			const bool v_hist = has("\"f\":\"ro_2220_0000000a\"");
+			ie("143 usados 2220");
+			const bool v_use = has("\"m\":[\"ro_2220_0000000a\",\"ro_2220_0000000b\"]");
+			ie("144 undo 2220");
+			const bool v_undo = has("\"ro_2220_0000000a\",1,\"a\"]") && itemdb_search(2220)->look == 9123;
+			ie("145 usados 2220");
+			const bool v_free = has("\"m\":[\"ro_2220_0000000a\"]");
+			ie("146 since 0");
+			const bool v_since = has("\"vw\":[[9123,\"h\",\"ro_2220_0000000a\",\"a\"]]");
+			ie("147 set 2220 sp=r.ro_2220_0000000c.9123");
+			const bool v_kind = has("err|O View 9123");
+			ie("148 set 2220 sp=h.ro_2220_0000000c.17");
+			const bool v_game = has("err|O View 17");
+			ie("149 set 2220 sp=h.../x.0");
+			const bool v_name = has("err|Desenho");
+			ie("150 set 501 sp=r.ro_501_0000000d.0");
+			const bool v_next = has("\"vw\":[9124,\"r\",\"ro_501_0000000d\",1,\"a\"]");
+			ie("151 rasc 2912347 sp=h.ro_2912347_0000000e.9123 w=5");
+			const bool v_draft = has("\"vw\":[9123,\"h\",\"ro_2912347_0000000e\",2,\"a\"]") && has("\"w\":9123");
+			ie("152 reset 2220");
+			const bool v_reset = itemdb_search(2220)->look == l0;
+			ie("153 hist 2220");
+			const std::string hv = midgard::ui_last_reply;
+			const size_t hp = hv.find("\"d\":[[");
+			ie("154 restore 2220 " + (hp == std::string::npos ? std::string("0") : hv.substr(hp + 6, hv.find(',', hp) - hp - 6)));
+			const bool v_restore = has("\"vw\":[9123,\"h\",\"ro_2912347_0000000e\",2,\"a\"]") && itemdb_search(2220)->look == 9123;
+			midgard::itemedit_final();
+			itemdb_reload();   // como no boot: o item_db volta com os originais antes do init
+			midgard::itemedit_init();
+			ie("155 get 2220");
+			const bool v_boot = has("\"vw\":[9123,") && itemdb_search(2220)->look == 9123;
+			// camada (schema v39): só ela muda, o arquivo novo mantém, desfazer volta, valor errado é recusado, fica no banco
+			ie("158 set 2220 sp=h.ro_2912347_0000000e.9123.f");
+			const bool c_set = has("\"ro_2912347_0000000e\",2,\"f\"]");
+			ie("159 set 2220 sp=h.ro_2220_0000000f.9123");
+			const bool c_keep = has("\"ro_2220_0000000f\",2,\"f\"]");
+			ie("160 hist 2220");
+			const bool c_hist = has("\"f\":\"ro_2912347_0000000e\",\"fc\":\"f\"}");
+			ie("161 set 2220 sp=h.ro_2220_0000000f.9123.t");
+			ie("162 undo 2220");
+			const bool c_undo = has("\"ro_2220_0000000f\",2,\"f\"]");
+			ie("163 set 2220 sp=h.ro_2220_0000000f.9123.x");
+			const bool c_bad = has("err|Desenho");
+			midgard::itemedit_final();
+			itemdb_reload();
+			midgard::itemedit_init();
+			ie("164 since 0");
+			const bool c_boot = has("[9123,\"h\",\"ro_2220_0000000f\",\"f\"]");
+			ShowInfo("MGT camada: %d%d%d%d%d%d\n", c_set, c_keep, c_hist, c_undo, c_bad, c_boot);
+			check("itemedit: camada do desenho próprio (mudar, manter na troca, histórico, desfazer, recusa, boot)", c_set && c_keep && c_hist && c_undo && c_bad && c_boot);
+			ie("156 reset 2220");
+			ie("157 reset 501");
+			ShowInfo("MGT sprite: %d%d%d%d%d%d%d%d%d%d%d%d%d%d%d\n", v_new, v_swap, v_hist, v_use, v_undo, v_free, v_since, v_kind, v_game, v_name, v_next, v_draft, v_reset, v_restore, v_boot);
+			check("itemedit: desenho próprio (View novo, trocar arquivo, histórico, desfazer, em uso, since, boot)", v_new && v_swap && v_hist && v_use && v_undo && v_free
+				&& v_since && v_reset && v_restore && v_boot);
+			check("itemedit: desenho próprio recusa peça errada, View do jogo e nome inválido; capa e rascunho", v_kind && v_game && v_name && v_next && v_draft);
+		}
 		sd->group = player_group_db.find(0);
 		ie("9 set 2220 n=x");
 		const bool gm = has("err|Só GM");

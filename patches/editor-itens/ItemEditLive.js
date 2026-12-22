@@ -18,14 +18,22 @@
  *   ItemEditLive.stateOf(id)       // item criado no editor (#940): 0 rascunho (só o GM vê), 1 ativo, 2 desativado; null = item do jogo
  *   ItemEditLive.draftEntry(id, { n, i, k })   // o client passa a conhecer um rascunho (lista da janela)
  *   ItemEditLive.forget(id)        // rascunho descartado ou item excluído
+ *   ItemEditLive.ownView(view)     // desenho próprio (#941): { k: 'h' | 'r', f: arquivo, c: camada na Capa 'a' | 'f' | 't' } ou null
+ *   ItemEditLive.spriteName(capa?, view)   // nome do desenho do View naquela posição
+ *   ItemEditLive.wearsView(id)     // chapéu ou capa: o desenho é o View
+ *   ItemEditLive.followsView(id)   // o ClassNum acompanha o View (item criado ou com View corrigido, sem ClassNum próprio)
  *   ItemEditLive.onChange(fn)      // fn(ids) depois de aplicar uma mudança (a janela do editor relê a ficha)
  */
 import DB from 'DB/DBManager.js';
 import ItemTable from 'DB/Items/ItemTable.js';
+import HatTable from 'DB/Items/HatTable.js';
+import RobeTable from 'DB/Items/RobeTable.js';
+import RobeLayer from 'DB/Items/RobeLayer.js';
+import EntityManager from 'Renderer/EntityManager.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Storage from 'UI/Components/Storage/Storage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
-import { forget as forgetVisual } from 'UI/Components/ItemVisual/ItemVisual.js';
+import { forget as forgetVisual, lookOf, setOwn } from 'UI/Components/ItemVisual/ItemVisual.js';
 
 const CMD = 'itemedui';
 let ask = null;
@@ -38,6 +46,63 @@ const originals = new Map();
 const listeners = new Set();
 const made = new Map();    // itens criados no editor (#940): id -> 0 rascunho, 1 ativo, 2 desativado
 export const DISABLED = ' [DISABLED]';
+
+// ---------------------------------------------------------------- desenho próprio (#941, DEC-38)
+// O servidor manda a lista View → arquivo (`vw` no since e na ficha); aqui ela entra na HatTable/RobeTable, como os desenhos do jogo.
+// A última lista fica no localStorage: na seleção de personagem e nos primeiros segundos do mapa o since ainda não chegou, e sem ela o
+// chapéu apareceria só depois. O since 0 do login sempre manda a lista inteira e corrige.
+const VIEWS_KEY = 'ItemEditor.desenhos';
+const HAT_PARTS = ['accessory', 'accessory2', 'accessory3'];
+const views = new Map();   // view -> { k: 'h' chapéu | 'r' capa, f: arquivo, c: camada }
+function setView(view, k, f, c) {
+	const was = views.get(view);
+	if (was && was.k === k && was.f === f && was.c === c) return false;
+	if (was && was.k !== k) dropView(view);
+	views.set(view, { k, f, c });
+	RobeLayer.setLayer(view, c);   // o desenho lê a camada a cada quadro: quem está na tela muda na hora
+	if (k === 'r') RobeTable[view] = f;
+	else HatTable[view] = `_${f}`;
+	setOwn(k, view, true);
+	return true;
+}
+function dropView(view) {
+	const was = views.get(view);
+	if (!was) return false;
+	views.delete(view);
+	RobeLayer.setLayer(view, 'a');
+	delete (was.k === 'r' ? RobeTable : HatTable)[view];
+	setOwn(was.k, view, false);
+	return true;
+}
+/** Quem está na tela com um desenho que mudou pede os arquivos de novo (o View é o mesmo, o servidor não avisa). */
+function redress(changed) {
+	if (!changed.size) return;
+	EntityManager.forEach(e => {
+		for (const part of [...HAT_PARTS, 'robe']) {
+			const view = e[part];
+			if (changed.has(view) && (part === 'robe' || views.get(view)?.k !== 'r')) e[part] = view;   // desenho de chapéu também veste a Capa
+		}
+	});
+}
+const camOf = c => (c === 'f' || c === 't' ? c : 'a');
+/** [[view, 'h' | 'r', arquivo, camada], ...]; `all`: a lista é a inteira (o que não veio deixou de existir). */
+function applyViews(list, all = false) {
+	const changed = new Set(), seen = new Set();
+	for (const [view, k, f, c] of list || []) {
+		seen.add(Number(view));
+		if (setView(Number(view), k === 'r' ? 'r' : 'h', String(f), camOf(c))) changed.add(Number(view));
+	}
+	if (all) for (const view of [...views.keys()]) if (!seen.has(view) && dropView(view)) changed.add(view);
+	if (!changed.size) return;
+	try { localStorage.setItem(VIEWS_KEY, JSON.stringify([...views].map(([v, { k, f, c }]) => [v, k, f, c]))); } catch { /* cheio: só perde o adiantamento */ }
+	redress(changed);
+}
+try {
+	for (const [view, k, f, c] of JSON.parse(localStorage.getItem(VIEWS_KEY) || '[]')) if (/^ro_\d+_[0-9a-f]{8}$/.test(f)) setView(Number(view), k, f, camOf(c));
+} catch { /* sem a lista guardada, espera o since */ }
+export const ownView = view => views.get(Number(view)) || null;
+/** Nome do desenho de um View na posição: capa usa a RobeTable, menos o desenho próprio de chapéu. */
+export const spriteName = (robe, view) => (robe && ownView(view)?.k !== 'h' ? RobeTable : HatTable)[view] || '';
 
 const unpack = text => {
 	try {
@@ -89,6 +154,17 @@ export function edited(id) {
 export function editedIds() {
 	return [...edits.keys()].filter(id => !made.has(id));
 }
+/** Chapéu ou capa: o desenho no personagem é o View (arma e escudo saem do tipo). */
+export const wearsView = id => /^(accessory|robe)/.test(lookOf(Number(id))?.part || '');
+/** ClassNum (cópia do View no client): sem correção própria, acompanha o View que o editor mudou. */
+export function followsView(id) {
+	id = Number(id);
+	const f = edits.get(id);
+	return !!f && !('c' in f) && (made.has(id) || 'w' in f) && wearsView(id);
+}
+function followView(id, it) {
+	if (followsView(id) && ItemMeta.view(id)) it.ClassNum = ItemMeta.view(id);
+}
 export const stateOf = id => (made.has(Number(id)) ? made.get(Number(id)) : null);
 
 /** Item criado no editor (#940): o client não tem a entrada dele; cria no ItemTable e no ItemMeta. `z` = estado, `k` = Dados completos. */
@@ -111,6 +187,7 @@ function applyMade(id, raw) {
 	ItemMeta.setLiveId(id, true);
 	ItemMeta.setLiveView(id, 'w' in f ? f.w : null);
 	ItemMeta.setLiveData(id, data);
+	followView(id, it);
 	forgetVisual(id);
 }
 export function draftEntry(id, fields) {
@@ -163,9 +240,10 @@ function applyOne(id, raw) {
 	else it.ClassNum = base.classNum;
 	ItemMeta.setLiveView(id, 'w' in fields ? fields.w : null);
 	ItemMeta.setLiveData(id, 'x' in fields ? dataOf(fields.x) : null);   // aba Dados (#936): peso, preço, tipo, posição, quem equipa
-	forgetVisual(id);
 	if (has) edits.set(id, fields);
 	else edits.delete(id);
+	followView(id, it);
+	forgetVisual(id);
 }
 
 /** Redesenha o que está na tela com o item: Mochila e Kafra (setItems de novo) e quem ouve o evento. */
@@ -197,6 +275,7 @@ function redraw(ids) {
 export function applySince(body) {
 	const data = typeof body === 'string' ? JSON.parse(body) : body;
 	const ids = [];
+	if (data.vw) applyViews(data.vw, version < 0);
 	for (const [id, fields] of data.d || []) {
 		applyOne(Number(id), fields);
 		ids.push(Number(id));
@@ -241,6 +320,7 @@ export function serverEvent(text) {
 
 /** Depois de um salvamento pela janela: a ficha já voltou; aplica sem esperar o evento. */
 export function applyFicha(ficha, quiet = false) {
+	if (ficha.vw) applyViews([[ficha.vw[0], ficha.vw[1], ficha.vw[2], ficha.vw[4]]]);   // [3] = quantos itens usam
 	applyOne(Number(ficha.id), ficha.novo ? { ...ficha.ed, z: ficha.novo.st, k: dataText(ficha.dt) } : ficha.ed || {});
 	if (quiet) return;
 	if (ficha.v > version && version >= 0) sync(true);
@@ -253,6 +333,6 @@ if (typeof window !== 'undefined') window.addEventListener('ro-personagem-pronto
 /** O personagem logado é GM 99 (pela resposta do servidor; false até sincronizar). */
 export const isGM = () => gm;
 
-const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, stateOf, draftEntry, forget, original, edited, editedIds, pack, unpack, dataOf, dataText };
+const ItemEditLive = { isGM, setTransport, onChange, call, sync, serverEvent, applySince, applyFicha, stateOf, draftEntry, forget, ownView, spriteName, wearsView, followsView, original, edited, editedIds, pack, unpack, dataOf, dataText };
 globalThis.__itemEditLive = ItemEditLive;
 export default ItemEditLive;

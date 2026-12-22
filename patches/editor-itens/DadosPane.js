@@ -29,6 +29,11 @@ const LOC_ROWS = [
 ];
 const locCell = bit => (bit ? `<label class="ui-check dlc"><input type="checkbox" class="ie-dl" data-bit="${bit}"><i></i></label>` : '<span class="dln">—</span>');
 const TO_COSTUME = [[0x100, 0x400], [0x200, 0x800], [0x1, 0x1000], [0x4, 0x2000]];
+// Um item é de um grupo só: equipamento, visual ou sombra. Misturado, o servidor o põe nos dois lugares e soma os bônus duas vezes.
+const GROUPS = { e: LOC_ROWS.reduce((m, r) => m | r[1], 0), c: LOC_ROWS.reduce((m, r) => m | r[2], 0x4000), s: LOC_ROWS.reduce((m, r) => m | r[3], 0) };
+const groupOf = bit => (bit & GROUPS.c ? 'c' : bit & GROUPS.s ? 's' : 'e');
+const mixed = l => Object.values(GROUPS).filter(g => l & g).length > 1;
+const SHADOW = 12;   // só o tipo Equipamento sombrio usa as posições de sombra (regra do item_db)
 const NUMS = [
 	['w', 'Peso', 'Peso do jogo (10 = 1,0)', 0.1], ['b', 'Preço de compra (zeny)', 'O que a loja de NPC cobra'], ['s', 'Preço de venda (zeny)', 'O que o NPC paga'],
 	['a', 'ATK', 'Ataque da arma (ou da munição)'], ['m', 'MATK', 'Ataque mágico da arma'], ['d', 'DEF', 'Defesa do equipamento'],
@@ -55,6 +60,7 @@ export const HTML = `<div class="pane dpane" data-p="dados" hidden>
 					<button class="ui-btn sm ghost ie-dequ" title="As posições de visual viram as de equipamento">Virar equipamento</button><button class="dr" title="Voltar ao original">↺</button></div>
 					<div class="dltab"><span class="dlh2"></span><span class="dlh2">Equipamento</span><span class="dlh2">Visual</span><span class="dlh2">Sombra</span>
 						${LOC_ROWS.map(([l, e, c, s]) => `<span class="dll">${l}</span>${locCell(e)}${locCell(c)}${locCell(s)}`).join('')}</div>
+					<div class="hint ie-dlnote">&nbsp;</div>
 				</div>
 			</div></div>
 			<div class="ui-card"><h3 class="ui-sec">Números</h3><div class="ui-card-body dnums">
@@ -106,6 +112,8 @@ export const CSS = `
 .dltab>.dlc,.dltab>.dln{justify-content:center}
 .dltab>.dln{color:var(--ui-tx-3)}
 .dltab>:nth-child(8n+5),.dltab>:nth-child(8n+6),.dltab>:nth-child(8n+7),.dltab>:nth-child(8n+8){background:var(--ui-tile)}
+.ie-dlnote{min-height:2.8em}
+.ie-dlnote.w{color:var(--ui-warn)}
 .dtr{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
 .ie-djobs,.ie-dupper{margin:2px 0 6px}
 `;
@@ -172,7 +180,18 @@ export function create(ctx) {
 			if (step) el.title = 'Peso do jogo (o item_db guarda ×10)';
 		}
 		const loc = Number(val('l'));
-		$$('.ie-dl').forEach(c => (c.checked = (loc & Number(c.dataset.bit)) === Number(c.dataset.bit)));
+		const shadow = t === SHADOW;
+		$$('.ie-dl').forEach(c => {
+			c.checked = (loc & Number(c.dataset.bit)) === Number(c.dataset.bit);
+			c.disabled = (groupOf(Number(c.dataset.bit)) === 's') !== shadow && !c.checked;   // posição errada já marcada continua podendo sair
+		});
+		$('.ie-dcos').disabled = $('.ie-dequ').disabled = shadow;
+		const wrong = (loc & GROUPS.s ? !shadow : shadow && !!loc), none = !loc && [4, 5, SHADOW].includes(t);
+		$('.ie-dlnote').textContent = mixed(loc) ? 'Misturado: o item ocuparia os dois lugares e somaria os bônus em dobro. Deixe um grupo só.'
+			: wrong ? 'Esta posição não serve para o tipo escolhido: sombra só com o tipo Equipamento sombrio.'
+				: none ? 'Sem posição marcada: ninguém consegue vestir este item.'
+					: shadow ? 'Equipamento sombrio usa só a coluna Sombra.' : 'Um grupo por item: marcar em outra coluna troca. Sombra só com o tipo Equipamento sombrio.';
+		$('.ie-dlnote').classList.toggle('w', mixed(loc) || wrong || none);
 		for (const k of ['rf', 'gr']) $(`.ie-dsw[data-k="${k}"]`).checked = !!Number(val(k));
 		const tr = Number(val('tr'));
 		$$('.ie-dtr').forEach(c => (c.checked = !!(tr & Number(c.dataset.bit))));
@@ -187,6 +206,17 @@ export function create(ctx) {
 			el.classList.toggle('chg', k === 'j' ? ['j0', 'j1', 'j2'].some(x => x in o) : k in o);
 		});
 	}
+	/** Troca do tipo: entrando ou saindo de Equipamento sombrio, a posição vai para a coluna certa (ou volta à original com o tipo original). */
+	function setType(t) {
+		const was = Number(val('t')), l = Number(val('l')), base = d0();
+		let to = l;
+		if ((t === SHADOW) !== (was === SHADOW)) {
+			to = LOC_ROWS.reduce((m, [, e, , s]) => (t === SHADOW ? (l & e && s ? m | s : m) : l & s ? m | e : m), 0);
+			if (t === Number(base?.t)) to = Number(base.l);
+		}
+		setMany([['t', t], ['st', 0], ['l', to]]);
+		if (to !== l) toast(to ? 'Posição ajustada para o tipo novo: confira na tabela.' : 'A posição antiga não serve para o tipo novo: marque outra na tabela.', 'warn');
+	}
 	function toggleFam(key) {
 		const f = ItemMeta.FAMILIES.find(x => x.key === key);
 		if (!f) return;
@@ -200,11 +230,11 @@ export function create(ctx) {
 	root.addEventListener('change', e => {
 		const t = e.target;
 		if (t.matches?.('.dpane select.ie-d')) {
-			if (t.dataset.k === 't') setMany([['t', t.value], ['st', 0]]);
+			if (t.dataset.k === 't') setType(Number(t.value));
 			else set(t.dataset.k, t.value);
 		} else if (t.matches?.('.ie-dl')) {
 			const bit = Number(t.dataset.bit), cur = Number(val('l'));
-			set('l', t.checked ? (cur | bit) >>> 0 : (cur & ~bit) >>> 0);
+			set('l', t.checked ? ((cur & GROUPS[groupOf(bit)]) | bit) >>> 0 : (cur & ~bit) >>> 0);   // marcar em outra coluna troca de grupo
 		} else if (t.matches?.('.ie-dsw')) set(t.dataset.k, t.checked ? 1 : 0);
 		else if (t.matches?.('.ie-dtr')) {
 			const bit = Number(t.dataset.bit), cur = Number(val('tr'));
@@ -245,6 +275,8 @@ export function create(ctx) {
 				const [from, to] = toCos ? [eq, cos] : [cos, eq];
 				if (l & from) l = ((l & ~from) | to) >>> 0;
 			}
+			l &= toCos ? GROUPS.c : GROUPS.e;   // armadura, calçado... não têm posição de visual
+			if (!l) { toast(toCos ? 'Só cabeça e capa têm posição de visual.' : 'Nada marcado em Visual.', 'warn'); return; }
 			set('l', l);
 			toast(toCos ? 'Posições de visual (costume) marcadas; ao Salvar vale.' : 'Posições de equipamento marcadas; ao Salvar vale.', 'ok');
 			return;

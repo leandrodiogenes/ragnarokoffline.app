@@ -63,6 +63,15 @@ std::map<uint32, s_row> g_rows;                 // estado atual de cada item edi
 std::unordered_map<uint32, uint32> g_look0;     // View original dos itens com View editado
 uint32 g_versao = 0;
 
+// Desenho próprio (#941, DEC-38): View 9.000 a 9.999 → arquivo gravado pelo launcher. O item só aponta para o View; trocar o
+// arquivo mantém o número e muda o nome, então vale na hora e em todo item que o usa.
+constexpr uint32 VIEW_MIN = 9000, VIEW_MAX = 9999;
+constexpr uint32 VIEW_FIRST = 9123;   // 1º View dado: fácil de ler (pedido do usuário)
+struct s_view { char peca = 'h'; std::string file; char cam = 'a'; uint32 versao = 0; };   // peca: h chapéu, r capa; cam: a automática, f frente, t trás
+std::map<uint32, s_view> g_views;
+struct s_sprite { bool on = false; char peca = 'h'; std::string file; uint32 view = 0; char cam = 0; };   // token sp= (view 0 = View novo; cam 0 = não disse)
+bool cam_ok(const std::string& c) { return c == "a" || c == "f" || c == "t"; }
+
 bool run(const std::string& sql) {
 	if (SQL_ERROR != Sql_QueryStr(mmysql_handle, sql.c_str()))
 		return true;
@@ -534,9 +543,34 @@ s_row row_of(const std::vector<std::pair<bool, std::string>>& r, size_t first) {
 	return out;
 }
 
+/// Nome que o launcher dá: ro_<id>_<8 hex>.
+bool sprite_name(const std::string& s) {
+	if (s.size() < 13 || s.size() > 19 || s.compare(0, 3, "ro_") != 0 || s[s.size() - 9] != '_')
+		return false;
+	return s.find_first_not_of("0123456789", 3) == s.size() - 9 && s.find_first_not_of("0123456789abcdef", s.size() - 8) == std::string::npos;
+}
+/// View do item, se for um desenho próprio (0 = não é).
+uint32 own_view(const s_row& r) {
+	const uint32 v = r.has[5] ? static_cast<uint32>(std::atoi(r.v[5].c_str())) : 0;
+	return g_views.count(v) ? v : 0;
+}
+
 bool load() {
 	g_rows.clear();
+	g_views.clear();
 	g_versao = 0;
+	for (const auto& r : rows("SELECT `view`, `peca`, `arquivo`, `versao`, `camada` FROM `midgard_itemedit_view`", 5)) {
+		const uint32 view = static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10));
+		if (view < VIEW_MIN || view > VIEW_MAX || !sprite_name(r[2].second))
+			continue;
+		s_view v;
+		v.peca = r[1].second == "r" ? 'r' : 'h';
+		v.file = r[2].second;
+		v.versao = static_cast<uint32>(std::strtoul(r[3].second.c_str(), nullptr, 10));
+		v.cam = cam_ok(r[4].second) ? r[4].second[0] : 'a';
+		g_versao = std::max(g_versao, v.versao);
+		g_views[view] = std::move(v);
+	}
 	for (const auto& r : rows("SELECT `item_id`, " + cols() + ", `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por` FROM `midgard_itemedit_item`", 4 + static_cast<int32>(NF))) {
 		s_row row = row_of(r, 1);
 		row.versao = static_cast<uint32>(std::strtoul(r[1 + NF].second.c_str(), nullptr, 10));
@@ -556,10 +590,12 @@ bool snapshot(uint32 id) {
 	const auto it = g_rows.find(id);
 	const s_row empty;
 	const s_row& r = it != g_rows.end() ? it->second : empty;
-	std::string sql = "INSERT INTO `midgard_itemedit_hist` (`item_id`, `versao`, " + cols() + ", `por`, `at`) VALUES ("
+	std::string sql = "INSERT INTO `midgard_itemedit_hist` (`item_id`, `versao`, " + cols() + ", `f`, `fc`, `por`, `at`) VALUES ("
 		+ std::to_string(id) + "," + std::to_string(r.versao);
 	for (size_t k = 0; k < NF; ++k)
 		sql += "," + sqlv(r.has[k], r.v[k]);
+	const uint32 view = own_view(r);   // #941: o arquivo que o View próprio usava nesta versão (o número não muda na troca)
+	sql += "," + sqlv(view != 0, view ? g_views[view].file : "") + "," + sqlv(view != 0, view ? std::string(1, g_views[view].cam) : "");
 	sql += ",'" + r.por + "'," + (r.at.empty() ? "UTC_TIMESTAMP()" : "'" + r.at + ":00'") + ")";
 	if (!run(sql))
 		return false;
@@ -592,6 +628,82 @@ bool write(uint32 id, s_row row, map_session_data* sd) {
 		refresh_holders(id);
 	broadcast(id);
 	return true;
+}
+
+// ---------------------------------------------------------------- desenho próprio (#941, DEC-38)
+
+/// Tira o token "sp=<h|r>.<arquivo>.<view|0>[.<a|f|t>]" do pedido; o resto continua em `in`. "" = ok; senão o erro.
+std::string take_sprite(std::istringstream& in, s_sprite& sp) {
+	std::string tok, rest, err;
+	while (in >> tok) {
+		if (tok.compare(0, 3, "sp=") != 0) {
+			rest += tok + " ";
+			continue;
+		}
+		std::istringstream p(tok.substr(3));
+		std::string peca, view, cam;
+		if (!std::getline(p, peca, '.') || !std::getline(p, sp.file, '.') || !std::getline(p, view, '.') || (peca != "h" && peca != "r")
+				|| !sprite_name(sp.file) || !number(view, 0, VIEW_MAX) || (std::getline(p, cam) && !cam_ok(cam))) {
+			err = "Desenho inválido.";
+			continue;
+		}
+		sp.on = true;
+		sp.peca = peca[0];
+		sp.cam = cam.empty() ? 0 : cam[0];
+		sp.view = static_cast<uint32>(std::atoi(view.c_str()));
+		const auto v = g_views.find(sp.view);
+		if (sp.view && v == g_views.end())
+			err = "O View " + view + " não é de um desenho próprio.";
+		else if (sp.view && v->second.peca != sp.peca)
+			err = "O View " + view + " é de " + (v->second.peca == 'r' ? "capa" : "chapéu") + ".";
+	}
+	in.clear();
+	in.str(rest);
+	return err;
+}
+bool save_view(uint32 view, char peca, const std::string& file, char cam, map_session_data* sd) {
+	s_view v;
+	v.peca = peca;
+	v.file = file;
+	v.cam = cam;
+	v.versao = ++g_versao;
+	const std::string por = sd != nullptr ? pct(sd->status.name) : "";
+	if (!run("INSERT INTO `midgard_itemedit_view` (`view`, `peca`, `arquivo`, `camada`, `versao`, `por`, `at`) VALUES (" + std::to_string(view) + ",'" + peca + "','"
+			+ file + "','" + cam + "'," + std::to_string(v.versao) + ",'" + por + "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `peca` = VALUES(`peca`),"
+			" `arquivo` = VALUES(`arquivo`), `camada` = VALUES(`camada`), `versao` = VALUES(`versao`), `por` = VALUES(`por`), `at` = VALUES(`at`)"))
+		return false;
+	g_views[view] = std::move(v);
+	return true;
+}
+/// Grava o desenho (View novo ou o arquivo do que já existe) e aponta o item para ele. "" = ok; senão o erro.
+std::string put_sprite(const s_sprite& sp, map_session_data* sd, s_row& row) {
+	if (!sp.on)
+		return "";
+	uint32 view = sp.view;
+	if (!view) {
+		view = g_views.empty() ? VIEW_FIRST : std::max(VIEW_FIRST, g_views.rbegin()->first + 1);
+		if (view > VIEW_MAX)
+			for (view = VIEW_MIN; view <= VIEW_MAX && g_views.count(view);)
+				++view;
+		if (view > VIEW_MAX)
+			return "A faixa de Views dos desenhos próprios acabou.";
+	}
+	const auto cur = g_views.find(view);
+	const char cam = sp.cam ? sp.cam : cur != g_views.end() ? cur->second.cam : 'a';   // trocar o arquivo sem dizer a camada mantém a do desenho
+	if ((cur == g_views.end() || cur->second.file != sp.file || cur->second.cam != cam) && !save_view(view, sp.peca, sp.file, cam, sd))
+		return "Não consegui gravar; veja o log do servidor.";
+	row.has[5] = true;
+	row.v[5] = std::to_string(view);
+	return "";
+}
+/// Desfazer e Voltar a esta versão: o View próprio volta ao arquivo e à camada que usava naquela versão.
+bool back_sprite(const s_row& row, const std::string& file, const std::string& fc, map_session_data* sd) {
+	const uint32 view = own_view(row);
+	if (!view || !sprite_name(file))
+		return true;
+	const s_view v = g_views[view];
+	const char cam = cam_ok(fc) ? fc[0] : 'a';
+	return (v.file == file && v.cam == cam) || save_view(view, v.peca, file, cam, sd);
 }
 
 // ---------------------------------------------------------------- itens criados (#940, DEC-37)
@@ -811,6 +923,39 @@ std::string since_json(uint32 id, const s_row& r) {
 		o += ",\"k\":\"" + data_text(read_data(*d)) + "\"";
 	return o + "}";
 }
+/// Desenho próprio de um View para a ficha: [view,"peça","arquivo",quantos itens e rascunhos usam,"camada"]. "" = não é próprio.
+std::string view_json(uint32 view) {
+	const auto v = g_views.find(view);
+	if (v == g_views.end())
+		return "";
+	const std::string sv = std::to_string(view);
+	int32 n = 0;
+	for (const auto& [id, r] : g_rows)
+		n += r.has[5] && r.v[5] == sv;
+	for (const auto& [id, nv] : g_novos)
+		n += nv.st == NV_RASC && nv.rasc.has[5] && nv.rasc.v[5] == sv;
+	return ",\"vw\":[" + sv + ",\"" + v->second.peca + "\",\"" + v->second.file + "\"," + std::to_string(n) + ",\"" + v->second.cam + "\"]";
+}
+/// Nomes ro_<id>_* em uso por qualquer item, versão do histórico, rascunho ou desenho próprio (Limpar versões antigas, #941).
+/// false = a consulta falhou: não dá para saber.
+bool in_use(uint32 id, std::set<std::string>& out) {
+	const std::string pre = "ro_" + std::to_string(id) + "_";
+	auto add = [&](const std::string& s) { if (s.compare(0, pre.size(), pre) == 0 && sprite_name(s)) out.insert(s); };
+	auto add_row = [&](const s_row& r) { if (r.has[2]) add(r.v[2]); if (r.has[3]) add(r.v[3]); };
+	for (const auto& [rid, r] : g_rows)
+		add_row(r);
+	for (const auto& [nid, n] : g_novos)
+		add_row(n.rasc);
+	for (const auto& [view, v] : g_views)
+		add(v.file);
+	const std::string like = " LIKE '" + pre + "%'";
+	const auto h = rows("SELECT '-', NULL, NULL UNION ALL SELECT `i`, `a`, `f` FROM `midgard_itemedit_hist` WHERE `i`" + like + " OR `a`" + like + " OR `f`" + like, 3);
+	for (const auto& r : h)
+		for (const auto& c : r)
+			if (c.first)
+				add(c.second);
+	return !h.empty();
+}
 /// Ficha do rascunho, no mesmo formato da ficha de um item do jogo (o item ainda não existe no item_db).
 std::string draft_ficha(uint32 id) {
 	const s_novo* n = draft_of(id);
@@ -827,7 +972,8 @@ std::string draft_ficha(uint32 id) {
 		+ ",\"sub\":" + std::to_string(dt[1]) + ",\"loc\":" + std::to_string(dt[2])
 		+ ",\"look\":" + (n->rasc.has[5] ? n->rasc.v[5] : std::to_string(d->look)) + ",\"look0\":" + std::to_string(d->look)
 		+ ",\"ed\":" + fields_json(n->rasc) + ",\"h\":0,\"src\":{\"s\":\"\",\"e\":\"\",\"u\":\"\"},\"cb\":[]"
-		+ ",\"dt\":" + data_json(dt) + ",\"dt0\":" + data_json(dt0) + ",\"v\":0,\"at\":" + jstr(n->at) + ",\"por\":" + jstr(n->por) + novo_json(id) + "}";
+		+ ",\"dt\":" + data_json(dt) + ",\"dt0\":" + data_json(dt0) + ",\"v\":0,\"at\":" + jstr(n->at) + ",\"por\":" + jstr(n->por)
+		+ view_json(n->rasc.has[5] ? static_cast<uint32>(std::atoi(n->rasc.v[5].c_str())) : d->look) + novo_json(id) + "}";
 }
 
 bool aegis_taken(uint32 id, const std::string& a) {
@@ -1013,14 +1159,21 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 		}
 		if (verb == "rasc") {
 			s_novo c = *n;
-			const std::string e = parse_fields(in, c.rasc, &c.aegis);
+			s_sprite sp;
+			std::string e = take_sprite(in, sp);
+			if (e.empty())
+				e = parse_fields(in, c.rasc, &c.aegis);
 			if (!e.empty())
 				return "err|" + e;
 			if (!c.aegis.empty() && aegis_taken(id, c.aegis))
 				return "err|Já existe um item com o AegisName " + c.aegis + ".";
+			if (e = put_sprite(sp, sd, c.rasc); !e.empty())
+				return "err|" + e;
 			if (!save_novo(id, c, sd))
 				return FAIL;
 			*n = std::move(c);
+			if (sp.on)
+				broadcast(id);   // o desenho pode ser de um View que outros itens já usam
 			return draft_ficha(id);
 		}
 		// criar
@@ -1114,7 +1267,7 @@ std::string ficha(uint32 id) {
 		+ ",\"v\":" + std::to_string(it != g_rows.end() ? it->second.versao : 0);
 	if (it != g_rows.end())
 		o += ",\"at\":" + jstr(it->second.at) + ",\"por\":" + jstr(it->second.por);
-	return o + novo_json(id) + "}";
+	return o + view_json(data->look) + novo_json(id) + "}";
 }
 
 // ---------------------------------------------------------------- combos (#938)
@@ -1539,7 +1692,11 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		for (const auto& [id, r] : g_rows)
 			if (r.versao > since)
 				d += (d.empty() ? "[" : ",[") + std::to_string(id) + "," + since_json(id, r) + "]";
-		return "ok|{\"v\":" + std::to_string(g_versao) + ",\"gm\":" + (is_gm(sd) ? "1" : "0") + ",\"d\":[" + d + "]}";
+		std::string w;
+		for (const auto& [view, v] : g_views)
+			if (v.versao > since)
+				w += (w.empty() ? "[" : ",[") + std::to_string(view) + ",\"" + v.peca + "\",\"" + v.file + "\",\"" + v.cam + "\"]";
+		return "ok|{\"v\":" + std::to_string(g_versao) + ",\"gm\":" + (is_gm(sd) ? "1" : "0") + ",\"vw\":[" + w + "],\"d\":[" + d + "]}";
 	}
 	if (!is_gm(sd))
 		return "err|Só GM 99 usa o editor de itens.";
@@ -1596,6 +1753,15 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 	uint32 id = 0;
 	if (!(in >> id) || id == 0)
 		return "err|Item inválido.";
+	if (verb == "usados") {   // #941: o que o launcher não pode apagar em "Limpar versões antigas"
+		std::set<std::string> used;
+		if (!in_use(id, used))
+			return "err|Não consegui conferir o que está em uso: nada foi apagado. Veja o log do servidor.";
+		std::string d;
+		for (const std::string& s : used)
+			d += (d.empty() ? "\"" : ",\"") + s + "\"";
+		return "ok|{\"m\":[" + d + "]}";
+	}
 	if (draft_of(id) != nullptr) {
 		if (verb == "get")
 			return draft_ficha(id);
@@ -1627,11 +1793,17 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 	}
 	if (verb == "hist") {
 		std::string d;
-		for (const auto& r : rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + " FROM `midgard_itemedit_hist`"
-				" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT " + std::to_string(HIST_MAX), 4 + static_cast<int32>(NF))) {
+		for (const auto& r : rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + ", `f`, `fc` FROM `midgard_itemedit_hist`"
+				" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT " + std::to_string(HIST_MAX), 6 + static_cast<int32>(NF))) {
 			const s_row h = row_of(r, 4);
+			std::string fj = fields_json(h);
+			if (const auto& f = r[4 + NF]; f.first && sprite_name(f.second)) {   // #941: desenho próprio daquela versão
+				fj.pop_back();
+				const std::string& c = r[5 + NF].second;
+				fj += ",\"f\":\"" + f.second + "\"" + (cam_ok(c) && c != "a" ? ",\"fc\":\"" + c + "\"" : "") + "}";   // nunca é o único campo: vem junto do View
+			}
 			d += (d.empty() ? "[" : ",[") + r[0].second + "," + r[1].second + "," + jstr(r[2].second) + "," + jstr(safe(r[3].second, 80) ? r[3].second : "")
-				+ "," + fields_json(h) + "]";
+				+ "," + fj + "]";
 		}
 		return "ok|{\"d\":[" + d + "]}";
 	}
@@ -1640,7 +1812,10 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 	s_row row = cur != g_rows.end() ? cur->second : s_row{};
 	if (verb == "set") {
 		std::string tok;
-		bool any = false;
+		s_sprite sp;
+		if (const std::string e = take_sprite(in, sp); !e.empty())
+			return "err|" + e;
+		bool any = sp.on;
 		while (in >> tok) {
 			const bool clear = tok[0] == '-';
 			const std::string key = clear ? tok.substr(1) : tok.substr(0, tok.find('='));
@@ -1676,29 +1851,35 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 		bool same = cur != g_rows.end();
 		for (size_t k = 0; same && k < NF; ++k)
 			same = row.has[k] == cur->second.has[k] && row.v[k] == cur->second.v[k];
-		if (same)
+		if (same && (!sp.on || (sp.view && own_view(row) == sp.view && g_views[sp.view].file == sp.file && (!sp.cam || g_views[sp.view].cam == sp.cam))))
 			return ficha(id);
-		return snapshot(id) && write(id, row, sd) ? ficha(id) : FAIL;
+		if (!snapshot(id))
+			return FAIL;
+		if (const std::string e = put_sprite(sp, sd, row); !e.empty())
+			return "err|" + e;
+		return write(id, row, sd) ? ficha(id) : FAIL;
 	}
 	if (verb == "undo") {
-		const auto last = rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + " FROM `midgard_itemedit_hist`"
-			" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT 1", 4 + static_cast<int32>(NF));
+		const auto last = rows("SELECT `hid`, `versao`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, " + cols() + ", `f`, `fc` FROM `midgard_itemedit_hist`"
+			" WHERE `item_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT 1", 6 + static_cast<int32>(NF));
 		if (last.empty())
 			return "err|Nada para desfazer.";
 		if (!run("DELETE FROM `midgard_itemedit_hist` WHERE `hid` = " + last[0][0].second))
 			return FAIL;
-		return write(id, row_of(last[0], 4), sd) ? ficha(id) : FAIL;
+		const s_row prev = row_of(last[0], 4);
+		return back_sprite(prev, last[0][4 + NF].second, last[0][5 + NF].second, sd) && write(id, prev, sd) ? ficha(id) : FAIL;
 	}
 	if (verb == "restore") {
 		std::string hid;
 		in >> hid;
 		if (!number(hid, 1, 99999999))
 			return "err|Versão inválida.";
-		const auto h = rows("SELECT `hid`, `versao`, `at`, `por`, " + cols() + " FROM `midgard_itemedit_hist` WHERE `hid` = " + hid
-			+ " AND `item_id` = " + std::to_string(id), 4 + static_cast<int32>(NF));
+		const auto h = rows("SELECT `hid`, `versao`, `at`, `por`, " + cols() + ", `f`, `fc` FROM `midgard_itemedit_hist` WHERE `hid` = " + hid
+			+ " AND `item_id` = " + std::to_string(id), 6 + static_cast<int32>(NF));
 		if (h.empty())
 			return "err|Essa versão não está no histórico.";
-		return snapshot(id) && write(id, row_of(h[0], 4), sd) ? ficha(id) : FAIL;
+		const s_row prev = row_of(h[0], 4);
+		return snapshot(id) && back_sprite(prev, h[0][4 + NF].second, h[0][5 + NF].second, sd) && write(id, prev, sd) ? ficha(id) : FAIL;
 	}
 	if (verb == "histdel") {   // #983: tira uma versão do histórico; a do original do jogo (sem campos) nunca sai
 		std::string hid;
@@ -1755,6 +1936,7 @@ void itemedit_final() {
 	g_rows.clear();
 	g_look0.clear();
 	g_novos.clear();
+	g_views.clear();
 }
 
 void itemedit_created() {

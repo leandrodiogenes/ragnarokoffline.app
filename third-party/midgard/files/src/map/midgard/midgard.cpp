@@ -682,6 +682,25 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`item_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Editor de itens, desenho próprio (#941, DEC-38): Views 9.000 a 9.999. peca h = chapéu, r = capa; arquivo = nome que o launcher
+		// gravou (ro_<id>_<hash>). hist.f = arquivo que o View próprio do item usava naquela versão.
+		{ 38, "Editor de itens: desenhos próprios", {
+			"CREATE TABLE IF NOT EXISTS `midgard_itemedit_view` ("
+			" `view` smallint unsigned NOT NULL,"
+			" `peca` char(1) NOT NULL,"
+			" `arquivo` varchar(40) NOT NULL,"
+			" `versao` int unsigned NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`view`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"ALTER TABLE `midgard_itemedit_hist` ADD COLUMN `f` varchar(40) NULL AFTER `x`",
+		} },
+		// Editor de itens, camada do desenho próprio num item de Capa (#941, DEC-39): a automática, f sempre na frente, t sempre atrás.
+		{ 39, "Editor de itens: camada dos desenhos próprios", {
+			"ALTER TABLE `midgard_itemedit_view` ADD COLUMN `camada` char(1) NOT NULL DEFAULT 'a' AFTER `arquivo`",
+			"ALTER TABLE `midgard_itemedit_hist` ADD COLUMN `fc` char(1) NULL AFTER `f`",
+		} },
 	};
 	return steps;
 }

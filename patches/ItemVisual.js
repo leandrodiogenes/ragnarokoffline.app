@@ -14,6 +14,9 @@
  *   ItemVisual.lookOf(id)          // { part, v, txt, view } ou null
  *   await ItemVisual.spriteIndex() // lista de sprites do servidor de arquivos (uma vez por sessão, ~0,6 s)
  *   ItemVisual.spriteState(id)     // 'yes' | 'fx' (só efeito) | 'no' (chapéu/capa sem desenho) | 'none' (sem lugar) | 'unknown'
+ *   ItemVisual.setOwn('h' | 'r', view, on) // chapéu ou capa gravado depois que a lista foi lida (desenho próprio, #941): conta como 'yes'.
+ *                                         // Desenho de chapéu também serve à Capa: fica preso à cabeça (RobeLayer.setHelm)
+ *   await ItemVisual.searchFiles(regex)    // caminhos do servidor de arquivos (UTF-8, barra invertida)
  *   ItemVisual.tryItem(id) / untry() // veste no personagem do jogador, só no client: efeito de chapéu + visual na peça ('' ou erro)
  *   ItemVisual.tryOn(fx)           // só o efeito de chapéu
  *   ItemVisual.isOn(fx)            // esse efeito de chapéu está provado agora?
@@ -33,6 +36,7 @@
  */
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
+import RobeLayer from 'DB/Items/RobeLayer.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -145,6 +149,7 @@ export function untry(fx) {
 	for (const [part, { prev, v }] of lookTry) {
 		lookTry.delete(part);
 		if (!e) continue;
+		if (part === 'robe') delete e._robeLayer;
 		// só volta se ninguém mudou a peça no meio (o servidor manda o visual novo quando o jogador troca de item)
 		const now = Number(e[part]) || 0;
 		if (now !== v && now !== prev) continue;
@@ -154,18 +159,19 @@ export function untry(fx) {
 	}
 }
 /** Veste o visual do item (chapéu, capa, arma, escudo) no personagem do jogador, só no client, até `untry()`. */
-function tryLook(L) {
+function tryLook(L, layer) {
 	const e = Session.Entity;
 	if (!e || !L?.part || !L.v) return;
 	const cur = lookTry.get(L.part);
 	lookTry.set(L.part, { prev: cur ? cur.prev : Number(e[L.part]) || 0, v: L.v });
+	if (L.part === 'robe' && layer) e._robeLayer = layer;
 	e[L.part] = L.v;
 }
-/** Prova o item no personagem: o efeito de chapéu e, se tiver desenho, o visual na peça dele. '' ou o motivo de não ligar o efeito. */
-export function tryItem(id) {
+/** Prova o item no personagem (`layer`: função com a camada do rascunho, editor de itens): o efeito de chapéu e, se tiver desenho, o visual na peça dele. '' ou o motivo de não ligar o efeito. */
+export function tryItem(id, layer = null) {
 	const L = lookOf(id);
 	if (!L) return 'Este item não aparece no personagem.';
-	if (L.part && spriteState(id) !== 'no' && spriteState(id) !== 'fx') tryLook(L);
+	if (L.part && spriteState(id) !== 'no' && spriteState(id) !== 'fx') tryLook(L, layer);
 	return L.fx ? tryOn(L.fx) : '';
 }
 export const isOn = fx => trying.has(fx);
@@ -206,6 +212,16 @@ function uni(text) {
 }
 const BS = String.fromCharCode(92);   // barra invertida dos caminhos da lista do servidor
 const norm = path => uni(path).replace(/\//g, BS).toLowerCase();
+/** Desenhos próprios (#941) e prévias: gravados depois da lista de sprites, que é lida uma vez por sessão. */
+const own = { h: new Set(), r: new Set() };
+export function setOwn(kind, view, on) {
+	if (on) own[kind].add(Number(view));
+	else own[kind].delete(Number(view));
+	if (kind === 'h') RobeLayer.setHelm(view, on);
+	stateCache.clear();
+}
+const isOwn = L => own.h.has(Number(L.view)) || (L.part === 'robe' && own.r.has(Number(L.view)));
+export { search as searchFiles };
 async function search(filter) {
 	const base = String(globalThis.ROConfig?.remoteClient || '/');
 	const r = await fetch(base, { method: 'POST', headers: { 'Content-type': 'application/x-www-form-urlencoded' }, body: `filter=${encodeURIComponent(filter)}` });
@@ -237,7 +253,7 @@ export function spriteState(id) {
 	const L = lookOf(id);
 	if (!L) return 'none';
 	if (!L.part) return 'fx';
-	if (L.part === 'weapon' || L.part === 'shield') return 'yes';
+	if (L.part === 'weapon' || L.part === 'shield' || isOwn(L)) return 'yes';
 	if (!index) return 'unknown';
 	let st = stateCache.get(id);
 	if (st) return st;
@@ -414,7 +430,8 @@ function pumpThumbs() {
 	}
 }
 
-export function attach(host, { fail = () => {}, view = null } = {}) {
+export function attach(host, { fail = () => {}, view = null, layer = null } = {}) {
+	// `layer()`: camada do desenho na Capa ainda não salva ('a' | 'f' | 't', editor de itens #941)
 	// `view(id)`: View de fora (rascunho do editor de itens, #984) para chapéu e capa; trocar classe ou sexo mantém ele
 	let viewer = null, raf = 0, current = 0, parent = null;
 	const stop = () => cancelAnimationFrame(raf);
@@ -438,7 +455,7 @@ export function attach(host, { fail = () => {}, view = null } = {}) {
 			current = id;
 			// item com aura: já veste no personagem ao abrir, efeito e visual juntos (o canvas não desenha efeito); trocar
 			// classe/sexo não religa o que o jogador tirou. Falha (pegadas, já usando de verdade, sem mapa) fica quieta.
-			if (fresh && L.fx) tryItem(id);
+			if (fresh && L.fx) tryItem(id, layer);
 			const e = Session.Entity;
 			if (pick.job < 0) pick.job = Number(e?.job) || CLASSES[0][1];
 			if (pick.sex < 0) pick.sex = Number(e?.sex) || 0;
@@ -446,6 +463,7 @@ export function attach(host, { fail = () => {}, view = null } = {}) {
 			const look = { job: pick.job, sex: pick.sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
 			if (L.part) look[L.part] = L.v;
 			const entity = makeChar(look, `visual_${id}_${pick.job}_${pick.sex}`);
+			if (layer) entity._robeLayer = layer;
 			hideBody(entity, L.part);
 			entity.measureTag = () => (onlyItem ? 'item' : '');   // o contorno mede o que está desenhado agora   // "Só o item" (o personagem novo mede a área de novo: o zoom se ajusta ao item)
 			const jobs = jobGroups().slice();
@@ -453,8 +471,8 @@ export function attach(host, { fail = () => {}, view = null } = {}) {
 			const info = document.createElement('span');
 			info.className = 'iv-info';
 			const noView = (L.part === 'robe' || L.part.startsWith('accessory')) && !L.view;
-			const st = spriteState(id);
-			info.innerHTML = `#${id} · ${esc(ItemMeta.typeText(id) || '')} · ${L.part ? `vestido em: ${esc(L.txt)}` : 'só efeito'}${L.view ? ` · View ${L.view}` : ''}`
+			const st = L.part && isOwn(L) ? 'yes' : spriteState(id);
+			info.innerHTML = `#${id} · ${esc(ItemMeta.typeText(id) || '')} · ${L.part ? `vestido em: ${esc(L.txt)}` : 'só efeito'}${L.view > 65000 ? ' · desenho novo, ainda não salvo' : L.view ? ` · View ${L.view}` : ''}`
 				+ (L.fx ? ` <span class="ui-tag info">efeito no personagem (nº ${L.fx}): o jogo desenha no mapa, não aqui</span>`
 					: noView ? ' <span class="ui-tag warn">sem View/ClassNum: o item não aparece</span>'
 					: st === 'no' ? ' <span class="ui-tag warn">sem sprite no client: o item não aparece</span>'
@@ -510,5 +528,5 @@ export function forget(id) {
 	else stateCache.delete(Number(id));
 }
 
-const ItemVisual = { css, lookOf, has, attach, sheetPng, thumb, thumbPlay, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, tryOn, tryItem, untry, isTrying, isOn, playOnce, forget };
+const ItemVisual = { css, lookOf, has, attach, sheetPng, thumb, thumbPlay, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, setOwn, searchFiles: search, tryOn, tryItem, untry, isTrying, isOn, playOnce, forget };
 export default ItemVisual;

@@ -9,6 +9,8 @@
  *   versionado `ro_<id>_<hash>`; ícone, arte e sprite no chão usam o mesmo nome de recurso.
  * - Visual no personagem: o `ItemVisual` (No personagem / Só o item, Animação / Folha, Salvar imagem); "Escolher sprite…"
  *   mostra os desenhos de chapéu e capa que já existem e muda só o View (#931).
+ * - Desenho próprio de chapéu e capa (#941): `EnviarSprite` (escolher, conferir, prévia, variar a cor); o rascunho guarda o desenho em
+ *   `files.sprite` e o Salvar manda ao launcher e ao servidor (`sp=`), que dá o View (a partir de 9123).
  * - Baixar pacote (.zip) do item (#932), clique direito em qualquer item (#933), atalho no HotkeyHub e cartão no Esc.
  * Instalado por scripts/mochila/editor_itens.py.
  */
@@ -33,6 +35,7 @@ import NovoItem from './NovoItem.js';
 import ItemEditLive from './ItemEditLive.js';
 import ItemImage from './ItemImage.js';
 import ItemPack from './ItemPack.js';
+import EnviarSprite from './EnviarSprite.js';
 import DescModels from './DescModels.js';
 import BonusPane from './BonusPane.js';
 import DadosPane from './DadosPane.js';
@@ -125,9 +128,14 @@ const CSS = `
 .pic .box.pending{border-color:var(--ui-warn)}
 .pic .box.drop{border-color:var(--ui-ac);box-shadow:0 0 0 2px var(--ui-ac-soft)}
 .acts{display:flex;flex-direction:column;gap:6px}
-.res{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);word-break:break-all;min-height:2.6em}
+.res{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);word-break:break-all;min-height:2.8em}
 .row{display:flex;gap:6px;align-items:center}
 .row .ui-input{flex:1;min-width:0}
+.ie-cillu[hidden],.ie-cvis[hidden]{display:none}
+.ie-vnote{min-height:2.8em}
+.ie-cvis .row .ui-select{flex:1;min-width:0}
+.ie-cnote{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ie-cnote.w{color:var(--ui-warn)}
 .num{width:90px;flex:none}
 .stage{flex:1;min-height:300px;position:relative;isolation:isolate;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-panel);overflow:hidden}
 .stage .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ui-tx-3);padding:20px;text-align:center}
@@ -206,6 +214,9 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 .ie-pref{width:56px}
 .tipwrap{flex:1;min-height:0;overflow:auto;border:1px dashed var(--ui-line);border-radius:var(--ui-r-md);padding:8px;background:var(--ui-well)}
 .hint{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
+.ie-hhint{flex:1;min-width:0}
+.ie-clean{flex:none}
+.stage.drop{box-shadow:inset 0 0 0 2px var(--ui-ac)}
 .hist{flex:1;min-height:0}
 .hist td{vertical-align:top}
 .hist .nw{white-space:nowrap}
@@ -260,7 +271,7 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 // blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
 // e o seletor do <head> não entra no shadow root
 const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
-const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + ItemVisual.css + THEMES);
+const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + EnviarSprite.CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
 	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens. Conferir: ícones que não batem com o desenho, em lote"><button data-m="itens">Itens</button><button data-m="combos">Combos</button><button data-m="conferir">Conferir</button></span>
@@ -307,17 +318,21 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 								<button class="ui-btn sm ghost ie-mboth" title="Usa o ícone, a arte e o sprite no chão de outro item (sem enviar arquivo)">Usar os de outro item…</button></div>
 						</div>
 						<div class="res ie-res">&nbsp;</div></div></div>
-					<div class="ui-card"><h3 class="ui-sec">Ilustração da carta</h3><div class="ui-card-body">
+					<div class="ui-card ie-cillu" hidden><h3 class="ui-sec">Ilustração da carta</h3><div class="ui-card-body">
 						<div class="pics">
 							<div class="pic"><div class="box illu ie-illu"></div><span class="lbl">ilustração</span></div>
 							<div class="acts"><button class="ui-btn sm ie-millu" title="Só para cartas">Trocar a ilustração ▾</button></div>
 						</div>
 						<div class="res ie-illres">&nbsp;</div></div></div>
-					<div class="ui-card"><h3 class="ui-sec">Visual no personagem</h3><div class="ui-card-body">
+					<div class="ui-card ie-cvis"><h3 class="ui-sec">Visual no personagem</h3><div class="ui-card-body">
 						<div class="row"><span>View</span><input class="ui-input num ie-view" inputmode="numeric" title="Número do desenho de chapéu ou capa (o mesmo do item_db)">
-							<button class="ui-btn sm ie-gal">Escolher sprite…</button></div>
-						<div class="row"><span>ClassNum</span><input class="ui-input num ie-cls" inputmode="numeric" title="Desenho de chapéu do client (itemInfo); vazio = o do jogo">
-							<span class="hint">só o client usa</span></div>
+							<button class="ui-btn sm ie-gal" title="Desenhos de chapéu e capa que já existem (do jogo e seus)">Escolher sprite…</button></div>
+						<div class="row"><button class="ui-btn sm ie-send" title="Um desenho seu: .spr e .act, .zip ou pasta de pacote (também arrastando até a prévia). O do jogo não é tocado">Enviar sprite…</button>
+							<button class="ui-btn sm ie-vary" title="Muda matiz, saturação e brilho do desenho atual e salva como desenho novo">Variar a cor…</button></div>
+						<div class="row"><span>Camada</span><span class="ui-select"><select class="ie-cam" disabled><option value="a">Automática (como as capas do jogo)</option><option value="f">Sempre na frente do personagem</option><option value="t">Sempre atrás do personagem</option></select></span></div>
+						<div class="row"><span>ClassNum</span><input class="ui-input num ie-cls" inputmode="numeric" title="Cópia do View que fica no client; a prévia do jogo usa quando o servidor não informa o desenho. Vazio: segue o View (item criado ou com View trocado) ou fica o do jogo">
+							<button class="ui-btn sm ie-csame" title="Põe no ClassNum o mesmo número do View" disabled>Igualar ao View</button></div>
+						<div class="hint ie-cnote">&nbsp;</div>
 						<div class="hint ie-vnote">&nbsp;</div></div></div>
 				</div>
 				<div class="isplit" data-for="vcol" title="Arraste para mudar a largura"></div>
@@ -363,7 +378,8 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 			</div></div>
 			<div class="pane" data-p="hist" hidden>
 				<div class="col grow">
-					<div class="hint">Cada salvamento guarda a versão anterior. "Voltar a esta versão" guarda a atual no histórico antes. A versão do original do jogo não pode ser excluída.</div>
+					<div class="row"><div class="hint ie-hhint">Cada salvamento guarda a versão anterior. "Voltar a esta versão" guarda a atual no histórico antes. A versão do original do jogo não pode ser excluída.</div>
+						<button class="ui-btn sm ie-clean" title="Apaga do PC as imagens e os desenhos enviados para este item que nenhuma versão usa mais">Limpar versões antigas…</button></div>
 					<div class="ui-panel hist"><table class="ui-table"><thead><tr><th>Quando</th><th>Quem</th><th>O que tinha</th><th></th></tr></thead><tbody class="ie-hist"></tbody></table></div>
 				</div>
 			</div>
@@ -410,7 +426,7 @@ let sel = 0;
 let ficha = null;        // resposta do servidor (get)
 let draft = null;        // { n, d, i, c, w } como na tela
 let saved = null;        // { n, d, i, c, w } como está agora no jogo
-let files = null;        // { icon: canvas, art: canvas, originais: [] } a gravar no launcher
+let files = null;        // { icon: canvas, art: canvas, card: canvas, ground: { spr, act }, sprite: { set, prev, replace }, originais: [] } a gravar no launcher
 let busy = false;
 let visual = null;
 let qTimer = 0;
@@ -419,12 +435,13 @@ const pageSize = () => Number(prefs.limit) || Infinity;
 
 function current(id) {
 	const made = ItemEditLive.stateOf(id) !== null ? ItemEditLive.edited(id) : null;
-	if (!made && NovoItem.inRange(id)) return { n: '', d: '', i: '', c: '', w: '', a: '' };   // rascunho que o client ainda não leu
+	if (!made && NovoItem.inRange(id)) return { n: '', d: '', i: '', c: '', w: '', a: '', m: 'a' };   // rascunho que o client ainda não leu
 	const it = DB.getItemInfo(id);
 	return { n: made ? made.n || '' : it.identifiedDisplayName || '', d: it.identifiedDescriptionName || '', i: it.identifiedResourceName || '',
-		c: it.ClassNum === undefined ? '' : String(it.ClassNum), w: String(ItemMeta.view(id) || ''), a: it.illustResourcesName || '' };
+		c: it.ClassNum === undefined || ItemEditLive.followsView(id) ? '' : String(it.ClassNum), w: String(ItemMeta.view(id) || ''), a: it.illustResourcesName || '', m: ItemEditLive.ownView(ItemMeta.view(id))?.c || 'a' };
 }
 const FIELDS = ['n', 'd', 'i', 'a', 'c', 'w', ...BonusPane.KEYS, 'x'];
+const DRAFT = [...FIELDS, 'm'];   // `m` = camada do desenho próprio na Capa: é do View, vai no pedido junto dele (sp=)
 /** O que só a ficha do servidor traz: os três scripts (#934; o editado, se houver, senão o do jogo) e os Dados editados (#936, `x`). */
 function scriptsOf(f) {
 	const o = {};
@@ -452,7 +469,17 @@ let combos = null;   // modo Combos (ComboPane, #938)
 let novo = null;   // criar, rascunho, desativar e excluir (NovoItem, #940)
 let conferir = null;   // modo Conferir (ConferirPane, #939)
 const cbDetail = new Map();   // gid -> ficha do conjunto (aba Combos do item)
-const dirty = () => !!draft && !!saved && (!!files || FIELDS.some(k => draft[k] !== saved[k]));
+/** Tira do rascunho o que ainda não foi gravado: `keys` (ou tudo). O desenho próprio solta a prévia dele. */
+function dropFiles(f, ...keys) {
+	if (!f) return null;
+	for (const k of keys.length ? keys : ['icon', 'art', 'card', 'ground', 'sprite']) {
+		if (k === 'sprite') f.sprite?.prev.release();
+		if (k === 'icon') delete f.ground;   // o sprite no chão do pacote acompanha o ícone
+		delete f[k];
+	}
+	return f.icon || f.art || f.card || f.sprite || f.ground ? f : null;
+}
+const dirty = () => !!draft && !!saved && (!!files || DRAFT.some(k => draft[k] !== saved[k]));
 const isCardItem = id => !!id && (catOf(id) === 'card' || !!DB.getItemInfo(id).illustResourcesName);
 
 // ---------------------------------------------------------------- lista
@@ -686,7 +713,7 @@ function cardRow(id) {
 // ou um clique duplo. "Abrir no editor" dos Exemplos e o clique duplo na lista abrem uma aba fixa.
 let openTabs = [];
 let act = null;
-const tabDirty = t => (t === act ? dirty() : !!t.files || FIELDS.some(k => t.draft[k] !== t.saved[k]));
+const tabDirty = t => (t === act ? dirty() : !!t.files || DRAFT.some(k => t.draft[k] !== t.saved[k]));
 function stash() {
 	if (!act) return;
 	Object.assign(act, { draft, saved, ficha, files, tab: prefs.tab, rtab });
@@ -761,6 +788,7 @@ async function closeTab(t) {
 	if (tabDirty(t) && !(await confirmDialog('Fechar sem salvar?', `As mudanças em ${esc((t === act ? draft : t.draft)?.n || nameOf(t.id))} se perdem.`, 'Fechar'))) return;
 	const i = openTabs.indexOf(t);
 	if (i < 0) return;
+	dropFiles(t === act ? files : t.files);
 	openTabs.splice(i, 1);
 	if (t !== act) { paintTabs(); saveOpen(); return; }
 	act = null;
@@ -845,11 +873,16 @@ function paintFicha() {
 	// Visual
 	paintPics();
 	$('.ie-view').value = has ? draft.w : '';
-	$('.ie-cls').value = has ? draft.c : '';
+	const wears = !!look?.part && look.part !== 'weapon' && look.part !== 'shield';
+	$('.ie-send').disabled = !wears;
+	$('.ie-vary').disabled = !wears || !(Number(draft.w) || files?.sprite);
 	$$('.ie-view, .ie-cls, .ie-gal, .ie-micon, .ie-mart, .ie-mboth, .ie-vopen, .ie-name, .ie-desc, .ie-fam, .ie-color, .ie-nocolor').forEach(c => (c.disabled = !has));
 	const orig = has ? ItemEditLive.original(sel) : null;
-	$('.ie-vnote').textContent = !has ? ' ' : !look ? 'Este item não aparece no personagem.'
-		: look.part === 'weapon' || look.part === 'shield' ? 'Arma e escudo: o desenho vem do tipo do item (desenho próprio entra na fase 4).'
+	$('.ie-vnote').textContent = !has ? ' ' : !look ? (ItemMeta.get(sel)?.type === 'Shadowgear' ? 'Sombra: o jogo não desenha este equipamento no personagem.' : 'Este item não aparece no personagem.')
+		: look.part === 'weapon' || look.part === 'shield' ? 'Arma e escudo: o desenho vem do tipo do item (desenho próprio só para chapéu e capa).'
+			: files?.sprite ? `Desenho novo no rascunho${files.sprite.replace ? ` (troca o do View ${files.sprite.replace})` : ' (ganha um View próprio)'}: vai para o jogo ao Salvar.`
+			: capeOnHead(look) ? 'Desenho de capa não aparece na cabeça: envie um de chapéu.'
+			: ownOf(Number(draft.w)) ? `Desenho seu (View próprio)${ownOf(Number(draft.w)).n > 1 ? ` · ${ownOf(Number(draft.w)).n} itens usam` : ''} · View do jogo: ${orig?.view || 0}`
 			: `View do jogo: ${orig?.view || 0}${ficha && ficha.look0 !== ficha.look ? ` · no servidor agora: ${ficha.look}` : ''}`;
 	// Texto
 	if (has && $('.ie-name').value !== draft.n) $('.ie-name').value = draft.n;
@@ -857,6 +890,8 @@ function paintFicha() {
 	if (!has) { $('.ie-name').value = ''; $('.ie-desc').value = ''; }
 	$('.ie-srvname').textContent = ficha?.novo ? ' ' : ficha ? `Nome no servidor: ${ficha.nome}${ficha.nome === draft.n ? ' (igual)' : ''}` : ' ';
 	$('.ie-dcount').textContent = has ? `${draft.d.split('\n').length} linhas` : '';
+	paintClass();
+	paintLayer();
 	paintTip();
 	paintFoot();
 	bonus?.paint();
@@ -866,6 +901,39 @@ function paintFicha() {
 	$('.ie-fxn').textContent = String(fxn);
 	$('.ie-cbn').textContent = String(has && ficha?.id === sel && Array.isArray(ficha.cb) ? ficha.cb.length : 0);
 	if (prefs.tab === 'combos') paintItemCombos();
+}
+/** O ClassNum do rascunho segue o View? Chapéu ou capa criado aqui, ou com o View diferente do original. */
+const classFollows = () => ItemEditLive.wearsView(sel) && (ItemEditLive.stateOf(sel) !== null || !!files?.sprite || Number(draft.w) !== Number(ItemEditLive.original(sel).view || 0));
+/** Linha do ClassNum: diz se bate com o View e liga o "Igualar ao View". Sempre no mesmo lugar. */
+function paintClass() {
+	const has = !!sel && !!draft, input = $('.ie-cls'), note = $('.ie-cnote');
+	if (has ? input.value !== draft.c : input.value) input.value = has ? draft.c : '';
+	const wears = has && ItemEditLive.wearsView(sel), view = has ? Number(draft.w) || 0 : 0, fresh = !!files?.sprite && !files.sprite.replace;
+	const auto = has && draft.c === '' && classFollows(), num = Number(draft?.c) || 0;
+	const differs = wears && num > 0 && (fresh || num !== view);
+	input.placeholder = auto ? (fresh ? 'segue o View' : String(view || '')) : '';
+	const text = !has ? '' : !wears ? 'Só o client usa.' : auto ? 'Segue o View sozinho.' : !num ? 'Sem número: o jogo usa só o View.'
+		: differs ? `Diferente do View${fresh ? ' novo' : ` (${view})`}.` : 'Igual ao View.';
+	note.textContent = text || '\u00a0';
+	note.title = differs ? `${text} O personagem usa o View; só a prévia do jogo pode mostrar o desenho do ClassNum.` : text;
+	note.classList.toggle('w', differs);
+	$('.ie-csame').disabled = !wears || auto || !(fresh || (view && num !== view));
+}
+/** Camada (#941): só para desenho próprio num item de Capa; o resto segue a ordem do jogo. */
+function paintLayer() {
+	const has = !!sel && !!draft, own = has ? ItemEditLive.ownView(draft.w) : null, box = $('.ie-cam');
+	// outro item (ou outro GM) mudou a camada do mesmo desenho: sem mudança aqui, a tela acompanha
+	if (own && draft.m === saved.m && draft.w === saved.w && !files?.sprite) draft.m = saved.m = own.c;
+	const cape = has && ItemVisual.lookOf(sel)?.part === 'robe', mine = !!files?.sprite || !!own;
+	box.value = has ? draft.m || 'a' : 'a';
+	box.disabled = !cape || !mine;
+	box.title = !cape ? 'Só para item de Capa: na cabeça o desenho fica sempre na frente' : !mine ? 'Só para desenho seu (Enviar sprite… ou Variar a cor…): os do jogo têm a própria ordem'
+		: 'Automática: atrás do personagem de frente, na frente dele de costas. Vale para todo item que usa este desenho';
+}
+/** O View do rascunho mudou: o ClassNum volta a acompanhar (ou ao salvo, se o View voltou). Um número digitado depois vale. */
+function viewChanged() {
+	draft.m = files?.sprite ? 'a' : ItemEditLive.ownView(draft.w)?.c || 'a';
+	if (ItemEditLive.wearsView(sel)) draft.c = draft.w === saved.w && !files?.sprite ? saved.c : '';
 }
 /** Aba Combos da ficha (#938): os conjuntos do item, com as peças, o script e "Abrir no editor de combos". */
 function paintItemCombos() {
@@ -921,7 +989,18 @@ function decodeSafe(t) {
 }
 
 /** Ícone e arte: o pendente (canvas) ou o do recurso do rascunho. */
+/** O segundo cartão da aba Visual depende do tipo: equipamento, visual e sombra mostram o Visual no personagem; carta, a Ilustração;
+ *  o resto (consumível, munição, diversos...) não tem nenhum dos dois. O tipo mudado na aba Dados já conta. */
+const EQUIP_TYPES = { Armor: 4, Weapon: 5, Shadowgear: 12 };
+function paintCards() {
+	const has = !!sel && !!draft, x = has ? ItemEditLive.dataOf(draft.x || '').t : undefined, type = has ? ItemMeta.get(sel)?.type : '';
+	const equip = !has || (x === undefined ? type in EQUIP_TYPES : Object.values(EQUIP_TYPES).includes(x));
+	const card = !equip && (x === undefined ? isCardItem(sel) : x === 6);
+	$('.ie-cvis').hidden = !equip;
+	$('.ie-cillu').hidden = !card;
+}
 function paintPics() {
+	paintCards();
 	const icon = $('.ie-icon'), art = $('.ie-art');
 	icon.classList.toggle('pending', !!files?.icon);
 	art.classList.toggle('pending', !!files?.art);
@@ -958,7 +1037,7 @@ function paintPics() {
 	$('.ie-millu').disabled = !card;
 	$('.ie-illres').textContent = !sel ? '\u00a0' : !card ? 'Só para cartas.' : files?.card ? 'Ilustração nova: vai para o jogo ao Salvar.'
 		: `Ilustração: ${draft?.a ? uni(draft.a) : '(nenhuma)'}${saved && draft?.a !== saved.a ? ' · muda ao Salvar' : ''}`;
-	$('.ie-res').textContent = !sel ? ' ' : files ? 'Imagem nova: vai para o jogo ao Salvar (o launcher grava com um nome novo).'
+	$('.ie-res').textContent = !sel ? ' ' : files?.icon || files?.art || files?.ground ? 'Imagem nova: vai para o jogo ao Salvar (o launcher grava com um nome novo).'
 		: `Recurso: ${res ? uni(res) : '(nenhum)'}${saved && res !== saved.i ? ' · muda ao Salvar' : ''}`;
 }
 const euckr = typeof TextDecoder !== 'undefined' ? new TextDecoder('euc-kr') : null;
@@ -1048,7 +1127,7 @@ function changes() {
 	base.x = '';   // Dados: o rascunho já guarda só o que difere do item_db
 	const out = [];
 	for (const k of FIELDS) {
-		if (draft[k] === saved[k] || draft[k] === undefined) continue;
+		if (draft[k] === saved[k] || draft[k] === undefined || (k === 'w' && files?.sprite)) continue;   // desenho próprio: o servidor dá o View
 		if (st !== null && k === 'w') { out.push(`w=${Number(draft.w) || 0}`); continue; }   // #940: sem o campo valeria o View da base
 		if (draft[k] === base[k] || ((k === 'c' || k === 'w') && draft[k] === '')) out.push(`-${k}`);
 		else out.push(`${k}=${k === 'c' || k === 'w' ? Number(draft[k]) : ItemEditLive.pack(k === 'i' || k === 'a' ? latin(draft[k]) : draft[k])}`);
@@ -1064,14 +1143,15 @@ async function upload() {
 	// ícone e arte vão juntos (o client acha os dois pelo mesmo recurso): o que não mudou vem do recurso atual
 	const iconCanvas = files.icon || (await canvasOf(`${DB.INTERFACE_PATH}item/${res}.bmp`, ItemImage.ICON, true));
 	const artCanvas = files.art || (await canvasOf(`${DB.INTERFACE_PATH}collection/${res}.bmp`, ItemImage.ART, false)) || whiteArt(iconCanvas);
+	if (!iconCanvas && !files.art) return res;   // só veio o sprite no chão e o item não tem ícone: fica como está
 	if (!iconCanvas) throw new Error('Este item não tem ícone: escolha um ícone antes de trocar só a arte.');
-	const act = await groundAct();
+	const act = files.ground?.act || await groundAct();
 	const arquivos = {
 		icone: ItemImage.b64(ItemImage.bmp24(iconCanvas, [255, 0, 255])),
 		arte: ItemImage.b64(ItemImage.bmp24(artCanvas, [255, 255, 255])),
 	};
 	if (act) {
-		arquivos.spr = ItemImage.b64(ItemImage.sprFromIcon(iconCanvas));
+		arquivos.spr = ItemImage.b64(files.ground?.spr || ItemImage.sprFromIcon(iconCanvas));
 		arquivos.act = ItemImage.b64(act);
 	}
 	const body = { id: sel, arquivos, originais: files.originais || [] };
@@ -1117,6 +1197,17 @@ function whiteArt(icon) {
 	if (icon) x.drawImage(icon, (c.width - 48) / 2, (c.height - 48) / 2, 48, 48);
 	return c;
 }
+/** Ícone, arte e sprite no chão que o item tem agora, contando o rascunho: { icon, art: canvas, ground: { spr, act } }, null no que falta. */
+async function currentPics() {
+	const res = draft?.i || '', f = files, floor = res && DB.getItemPath(sel, true).replace(/[^/]+$/, '') + res;
+	const [icon, art, spr, act] = await Promise.all([
+		f?.icon || (res ? canvasOf(`${DB.INTERFACE_PATH}item/${res}.bmp`, ItemImage.ICON, true) : null),
+		f?.art || (res ? canvasOf(`${DB.INTERFACE_PATH}collection/${res}.bmp`, ItemImage.ART, false) : null),
+		f?.ground?.spr || (f?.icon ? ItemImage.sprFromIcon(f.icon) : floor ? ItemImage.fetchBytes(`${floor}.spr`) : null),
+		f?.ground?.act || (f?.icon ? groundAct() : floor ? ItemImage.fetchBytes(`${floor}.act`) : null),
+	]);
+	return { icon, art, ground: spr && act ? { spr, act } : null };
+}
 let actCache = null;
 /** O .act do sprite no chão: o de um item comum (todos os itens de chão usam a mesma animação de um quadro). */
 async function groundAct() {
@@ -1137,9 +1228,15 @@ async function save() {
 	paintFoot();
 	try {
 		if (files?.card) draft.a = await uploadCard();   // ilustração da carta: arquivo próprio (#992)
-		if (files?.icon || files?.art) draft.i = await upload();
-		files = null;
-		const list = changes();
+		if (files?.icon || files?.art || files?.ground) draft.i = await upload();
+		files = dropFiles(files, 'icon', 'art', 'card', 'ground');   // já gravados, com nome novo no rascunho
+		const list = changes(), sprite = files?.sprite;
+		if (sprite) {   // desenho próprio (#941): o arquivo antes, o View quem dá é o servidor
+			const file = await EnviarSprite.upload(sel, sprite.set, launcherUrl('sprite'), t => ($('.ie-st').textContent = t));
+			list.push(`sp=${sprite.set.kind}.${file}.${sprite.replace}.${draft.m}`);
+		}
+		const own = ItemEditLive.ownView(draft.w);
+		if (!sprite && own && draft.m !== own.c) list.push(`sp=${own.k}.${own.f}.${Number(draft.w)}.${draft.m}`);   // só a camada mudou
 		if (!list.length) {
 			toast('Nada mudou.', 'warn');
 			return false;
@@ -1148,9 +1245,11 @@ async function save() {
 		if (line.length > 30000) throw new Error(`Grande demais para um salvamento (${Math.round(line.length / 1024)} KB; o teto é ~30 KB). Salve em partes: texto primeiro, scripts depois.`);
 		ficha = JSON.parse(await ItemEditLive.call(line, 15000));
 		ItemEditLive.applyFicha(ficha);
+		if (sprite && ItemVisual.isTrying(ItemVisual.lookOf(sel)?.fx || 0)) ItemVisual.untry();   // estava provando a prévia, que sai agora
+		files = dropFiles(files);
 		saved = withScripts(current(sel), ficha);
 		draft = { ...saved };
-		if (act) Object.assign(act, { saved, draft, ficha });
+		if (act) Object.assign(act, { saved, draft, ficha, files });
 		bonus?.reset();
 		novo.note(ficha);
 		ok = true;
@@ -1172,7 +1271,7 @@ function serverStep(verb, okText) {
 }
 
 // ---------------------------------------------------------------- histórico
-const FIELD = { n: 'nome', d: 'descrição', i: 'ícone/arte', a: 'arte', c: 'ClassNum', w: 'View', s: 'Script', e: 'EquipScript', u: 'UnEquipScript', x: 'dados' };
+const FIELD = { n: 'nome', d: 'descrição', i: 'ícone/arte', a: 'arte', c: 'ClassNum', w: 'View', f: 'desenho próprio', fc: 'camada', s: 'Script', e: 'EquipScript', u: 'UnEquipScript', x: 'dados' };
 async function loadHist() {
 	const body = $('.ie-hist');
 	if (!body || !sel) { body?.replaceChildren(); return; }
@@ -1180,7 +1279,7 @@ async function loadHist() {
 		const data = JSON.parse(await ItemEditLive.call(`hist ${sel}`));
 		body.innerHTML = (data.d || []).map(([hid, ver, at, por, f]) => {
 			const keys = Object.keys(f);
-			const what = keys.length ? keys.map(k => `${FIELD[k] || k}${k === 'n' ? `: ${esc(decodeSafe(f[k]))}` : k === 'w' || k === 'c' ? ` ${f[k]}` : ''}`).join(' · ') : 'original do jogo';
+			const what = keys.length ? keys.map(k => `${FIELD[k] || k}${k === 'n' ? `: ${esc(decodeSafe(f[k]))}` : k === 'w' || k === 'c' ? ` ${f[k]}` : k === 'fc' ? ` ${f[k] === 'f' ? 'na frente' : 'atrás'}` : ''}`).join(' · ') : 'original do jogo';
 			return `<tr><td>${esc(at)} UTC<div class="f">versão ${ver}</div></td><td>${esc(decodeSafe(por)) || '-'}</td><td>${what}</td>
 				<td class="r nw"><button class="ui-btn sm" data-hid="${hid}">Voltar a esta versão</button>
 					<button class="ui-btn sm ghost danger" data-del="${hid}" ${keys.length ? 'title="Exclui esta versão do histórico (2 cliques)"' : 'disabled title="A versão do original do jogo fica sempre"'}>Excluir</button></td></tr>`;
@@ -1292,6 +1391,53 @@ function pickItem(title, onPick, any = false) {   // any: vale também o item ab
 	box.querySelector('.pk-q').focus();
 }
 
+// ---------------------------------------------------------------- desenho próprio (#941)
+/** O View é um desenho próprio que este item já usa no servidor? { n: quantos itens usam, k: 'h' chapéu | 'r' capa }. */
+function ownOf(view) {
+	const v = ficha?.id === sel ? ficha.vw : null;
+	return view && v?.[0] === view ? { n: v[3], k: v[1] } : null;
+}
+/** Desenho próprio de capa num item de cabeça: o client não tem como mostrar (o contrário funciona, preso à cabeça). */
+const capeOnHead = look => look?.part !== 'robe' && ItemEditLive.ownView(draft?.w)?.k === 'r';
+let enviar = null;
+/** "Usar este desenho": entra no rascunho; nada vai para o jogo até Salvar. */
+function useSprite({ set, prev, replace, pics }) {
+	ItemVisual.untry();
+	files = dropFiles(files, 'sprite') || { originais: [] };
+	files.originais ||= [];
+	files.sprite = { set, prev, replace };
+	if (!replace) viewChanged();   // trocar o arquivo mantém o View
+	if (pics) {
+		for (const k of ['icon', 'art', 'ground']) if (pics[k]) files[k] = pics[k];
+		files.originais.push(...pics.originais);
+	}
+	if (act) act.temp = false;
+	paintFicha();
+	showVisual();
+	toast('Desenho no rascunho: Salve para valer.', 'ok');
+}
+/** Apaga do PC as versões que ninguém usa. A lista do que está em uso vem do servidor (histórico de todos os itens, rascunhos, Views). */
+async function cleanOld() {
+	const id = sel;
+	if (!id || busy) return;
+	if (!(await confirmDialog('Limpar versões antigas?', 'Apaga deste PC as imagens e os desenhos enviados para este item que nenhuma versão do Histórico nem outro item usa. Não dá para desfazer; o que está em uso fica.', 'Limpar'))) return;
+	try {
+		const { m } = JSON.parse(await ItemEditLive.call(`usados ${id}`));
+		let r;
+		try {
+			r = await fetch(launcherUrl('limpar'), { method: 'POST', cache: 'no-store', body: JSON.stringify({ id, manter: m }), headers: { 'content-type': 'text/plain' } });
+		} catch {
+			throw new Error('O launcher não respondeu (porta 3340). Ele precisa estar aberto neste PC.');
+		}
+		const data = await r.json().catch(() => ({}));
+		if (!r.ok) throw new Error(data.erro || `Launcher recusou (${r.status}).`);
+		const n = (data.apagados || 0) + (data.desenhos || 0);
+		toast(n ? `${n} versão(ões) antiga(s) apagada(s).` : 'Nada para apagar: tudo está em uso.', 'ok');
+	} catch (error) {
+		toast(error.message || String(error), 'bad');
+	}
+}
+
 /** Galeria de desenhos de chapéu/capa que já existem (#931, #985): clicar mostra a prévia ao lado; só "Usar este desenho" escolhe.
  *  Filtros pelos itens que usam cada desenho: Costume ou Equipamento, e a posição (Topo, Meio, Baixo; Capa nas capas). */
 const POS = { Head_Top: 'top', Head_Mid: 'mid', Head_Low: 'low', Garment: 'robe' };
@@ -1309,12 +1455,12 @@ async function pickSprite() {
 		return;
 	}
 	const robe = look.part === 'robe';
-	const table = robe ? RobeTable : HatTable;
+	const nameOfView = v => ItemEditLive.spriteName(robe, v);
 	const box = dialog(`<h3>Escolher um desenho que já existe <small class="ui-muted">${robe ? 'capas' : 'chapéus'}</small></h3>
 		<div class="sp-wrap">
 			<div class="sp-left">
 				<div class="pk-bar"><input class="sp-q" data-ui-search placeholder="Nome de um item com esse desenho, ou o número do View">${galLimitHtml('sp-lim')}</div>
-				<div class="sp-flt"><span class="ui-seg sp-grp"><button class="on" data-g="all">Todos</button><button data-g="cos">Costume</button><button data-g="eq">Equipamento</button></span>
+				<div class="sp-flt"><span class="ui-seg sp-grp"><button class="on" data-g="all">Todos</button><button data-g="cos">Costume</button><button data-g="eq">Equipamento</button><button data-g="own" title="Os desenhos que você enviou">Seus</button></span>
 					<span class="ui-seg sp-pos"><button class="on" data-p="all">Todas</button>${(robe ? ['robe'] : ['top', 'mid', 'low']).map(p => `<button data-p="${p}">${POS_TXT[p]}</button>`).join('')}</span></div>
 				<div class="scroll"><div class="grid sp-grid"><div class="ui-empty">Lendo a lista de sprites…</div></div></div>
 			</div>
@@ -1335,13 +1481,18 @@ async function pickSprite() {
 	}
 	await ItemVisual.spriteIndex();
 	if (!box.isConnected) return;
-	const views = Object.keys(table).map(Number).filter(Boolean).sort((a, b) => a - b);
+	// capa também aceita os desenhos de chapéu que você enviou (ficam presos à cabeça)
+	const views = [...Object.keys(robe ? RobeTable : HatTable), ...(robe ? Object.keys(HatTable).filter(v => ItemEditLive.ownView(v)) : [])].map(Number).filter(Boolean).sort((a, b) => a - b);
 	const grid = box.querySelector('.sp-grid');
 	let grp = 'all', pos = 'all', pick = 0;
-	const fits = who => (grp === 'all' && pos === 'all') || who.some(id => {
-		const u = usage(id);
-		return (grp === 'all' || (grp === 'cos') === u.costume) && (pos === 'all' || u.pos.has(pos));
-	});
+	const fits = (who, v) => {
+		if (grp === 'own' && !ItemEditLive.ownView(v)) return false;
+		const all = grp === 'all' || grp === 'own';
+		return (all && pos === 'all') || who.some(id => {
+			const u = usage(id);
+			return (all || (grp === 'cos') === u.costume) && (pos === 'all' || u.pos.has(pos));
+		});
+	};
 	const paint = () => {
 		const q = (box.querySelector('.sp-q').value || '').trim().toLowerCase();
 		const out = [];
@@ -1349,8 +1500,8 @@ async function pickSprite() {
 		let total = 0;
 		for (const v of views) {
 			const who = users.get(v) || [];
-			if (!fits(who)) continue;
-			if (q && !(/^\d+$/.test(q) ? String(v).startsWith(q) : who.some(id => nameOf(id).toLowerCase().includes(q)) || uni(table[v]).toLowerCase().includes(q))) continue;
+			if (!fits(who, v)) continue;
+			if (q && !(/^\d+$/.test(q) ? String(v).startsWith(q) : who.some(id => nameOf(id).toLowerCase().includes(q)) || uni(nameOfView(v)).toLowerCase().includes(q))) continue;
 			total++;
 			if (out.length < max) out.push([v, who]);
 		}
@@ -1366,7 +1517,7 @@ async function pickSprite() {
 			}
 			const t = document.createElement('span');
 			t.className = 't';
-			t.innerHTML = `${esc(who[0] ? nameOf(who[0]) : uni(table[v]))}<small>View ${v}${who.length > 1 ? ` · ${who.length} itens` : ''}${String(v) === draft.w ? ' · atual' : ''}</small>`;
+			t.innerHTML = `${esc(who[0] ? nameOf(who[0]) : ItemEditLive.ownView(v) ? 'Desenho seu' : uni(nameOfView(v)))}<small>View ${v}${who.length > 1 ? ` · ${who.length} itens` : ''}${String(v) === draft.w ? ' · atual' : ''}</small>`;
 			c.append(t);
 			return c;
 		}));
@@ -1403,7 +1554,9 @@ async function pickSprite() {
 		if (e.target.closest('.sp-use')) {
 			if (!pick) return;
 			closeDialog();
+			files = dropFiles(files, 'sprite');
 			draft.w = String(pick);
+			viewChanged();
 			paintFicha();
 			showVisual();
 			toast(`View ${pick} no rascunho: Salve para valer.`, 'ok');
@@ -2197,6 +2350,7 @@ async function fromPc(kind, given) {
 		const img = await ItemImage.loadImage(file);
 		if (kind === 'card') {
 			files = files || { originais: [] };
+			files.originais ||= [];
 			files.card = cardCanvas(img);
 			files.originais.push({ nome: `ilustracao-${file.name}`, dados: ItemImage.b64(new Uint8Array(await file.arrayBuffer())) });
 			toast(`Ilustração pronta (${files.card.width}×${files.card.height}); Salve para valer.`, 'ok');
@@ -2232,7 +2386,7 @@ function illuMenu(event) {
 		{ label: 'De outra carta…', icon: '🔎', action: () => { prefs.picCat = 'card'; pickItem('Ilustração de outra carta', id => fromCard(id)); } },
 		{ label: 'Usar a de outra carta sem enviar arquivo…', icon: '🔗', action: () => { prefs.picCat = 'card'; pickItem('Usar a ilustração de outra carta', id => { draft.a = DB.getItemInfo(id).illustResourcesName || ''; if (files) delete files.card; paintFicha(); }); } },
 		'-',
-		{ label: 'Desfazer a troca', icon: '↶', disabled: !files?.card, action: () => { delete files.card; if (!files.icon && !files.art && !files.card) files = null; paintFicha(); } },
+		{ label: 'Desfazer a troca', icon: '↶', disabled: !files?.card, action: () => { files = dropFiles(files, 'card'); paintFicha(); } },
 		{ label: 'Voltar à do jogo', icon: '⟲', disabled: !sel || (draft.a === orig && !files?.card), action: () => { if (files) delete files.card; draft.a = orig; paintFicha(); } },
 	]);
 }
@@ -2251,8 +2405,8 @@ function picMenu(kind, event) {
 		{ label: 'Do meu PC…', icon: '📁', action: () => fromPc(kind) },
 		{ label: 'De outro item…', icon: '🔎', action: () => pickItem(`${kind === 'icon' ? 'Ícone' : 'Arte'} de outro item`, id => fromItem(kind, id)) },
 		'-',
-		{ label: 'Desfazer a troca', icon: '↶', disabled: !files?.[kind], action: () => { delete files[kind]; if (!files.icon && !files.art && !files.card) files = null; paintFicha(); } },
-		{ label: 'Voltar ao do jogo', icon: '⟲', disabled: !sel || draft.i === ItemEditLive.original(sel).res, action: () => { files = null; draft.i = ItemEditLive.original(sel).res; paintFicha(); } },
+		{ label: 'Desfazer a troca', icon: '↶', disabled: !files?.[kind], action: () => { files = dropFiles(files, kind); paintFicha(); } },
+		{ label: 'Voltar ao do jogo', icon: '⟲', disabled: !sel || draft.i === ItemEditLive.original(sel).res, action: () => { files = dropFiles(files, 'icon', 'art'); draft.i = ItemEditLive.original(sel).res; paintFicha(); } },
 	]);
 }
 
@@ -2260,15 +2414,15 @@ function picMenu(kind, event) {
 /** Põe o View do rascunho na camada do ItemMeta só durante `fn` (prévia e provar antes de salvar). */
 function withDraftView(fn) {
 	const keep = ItemEditLive.edited(sel)?.w;
-	const hasDraft = !!draft && !!saved && draft.w !== saved.w;
-	if (hasDraft) ItemMeta.setLiveView(sel, draft.w === '' ? null : Number(draft.w));
+	const hasDraft = !!draft && !!saved && (draft.w !== saved.w || !!files?.sprite);
+	if (hasDraft) ItemMeta.setLiveView(sel, files?.sprite ? files.sprite.prev.view : draft.w === '' ? null : Number(draft.w));
 	ItemVisual.forget(sel);
 	try { return fn(); } finally {
 		if (hasDraft) { ItemMeta.setLiveView(sel, keep === undefined ? null : keep); ItemVisual.forget(sel); }
 	}
 }
 /** View do rascunho (só quando difere do salvo), para a prévia. */
-const draftView = id => (id === sel && draft && saved && draft.w !== saved.w && draft.w !== '' ? Number(draft.w) : undefined);
+const draftView = id => (id === sel && files?.sprite ? files.sprite.prev.view : id === sel && draft && saved && draft.w !== saved.w && draft.w !== '' ? Number(draft.w) : undefined);
 /** Prévia automática (#984): abre sozinha quando o item tem o que mostrar e a aba Visual está na frente. */
 let visualTimer = 0;
 function showVisual(delay = 0) {
@@ -2284,7 +2438,7 @@ function showVisual(delay = 0) {
 			return;
 		}
 		// o View do rascunho entra pelo `view` do visualizador: trocar classe ou sexo não volta ao desenho do item (#984)
-		if (!visual) visual = ItemVisual.attach(() => $('.ie-stage'), { fail: t => toast(t, 'warn'), view: draftView });
+		if (!visual) visual = ItemVisual.attach(() => $('.ie-stage'), { fail: t => toast(t, 'warn'), view: draftView, layer: () => draft?.m });
 		const ok = visual.open(sel, true);
 		if (empty) empty.hidden = !!ok;
 		paintTry();
@@ -2306,7 +2460,7 @@ function tryOnMe() {
 	if (!look) return;
 	if (ItemVisual.isTrying(look.fx || 0)) ItemVisual.untry();
 	else {
-		const err = withDraftView(() => ItemVisual.tryItem(sel));
+		const err = withDraftView(() => ItemVisual.tryItem(sel, () => draft?.m));
 		if (err) toast(err, 'warn');
 		else toast('Vestido no seu personagem (só neste client). Afaste a janela para ver.', 'ok');
 	}
@@ -2444,6 +2598,10 @@ win.init = function () {
 		um nome novo a cada versão.</p><p>Cada salvamento guarda a versão anterior (Desfazer, Histórico). Voltar ao original apaga a correção.</p>
 		<p><b>+ Novo item…</b> cria um item (IDs a partir de 2912345) copiando outro ou do zero. Ele começa como rascunho e só entra no jogo em
 		<b>Criar item…</b>. Excluir vale só para itens criados aqui; se alguém tem cópias, o item é desativado e o nome ganha [DISABLED] no fim.</p>
+		<p><b>Enviar sprite…</b> (aba Visual) põe um desenho seu num chapéu ou numa capa: .spr e .act, .zip ou a pasta do pacote, com prévia no personagem e
+		variação de cor. O desenho ganha um View próprio (a partir de 9123); o do jogo não é tocado. Desenho feito para a cabeça também
+		serve numa capa (asas costumam vir assim); desenho de capa não serve na cabeça. Na capa, <b>Camada</b> escolhe se ele fica na frente ou atrás. <b>Limpar versões antigas…</b> (Histórico) apaga do
+		PC o que nenhuma versão usa mais.</p>
 		<p>Clique direito em qualquer item (Mochila, Kafra, Equipamento, Carrinho, Mercado, Caixas) → "Editar no editor de itens".</p>
 		<div class="acts"><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`, 'sm').addEventListener('click', e => { if (e.target.closest('[data-a]')) closeDialog(); }));
 	$('.ie-tabs').addEventListener('click', e => {
@@ -2500,10 +2658,16 @@ win.init = function () {
 			paintFoot();
 		} else if (t.matches('.ie-view') && draft) {
 			draft.w = t.value.replace(/\D/g, '').slice(0, 5);
+			const sent = !!files?.sprite;
+			if (sent) files = dropFiles(files, 'sprite');   // View digitado no lugar do desenho enviado
+			viewChanged();
+			if (sent) paintFicha();
+			else { paintClass(); paintLayer(); }
 			paintFoot();
 			showVisual(400);   // a prévia acompanha o View digitado
 		} else if (t.matches('.ie-cls') && draft) {
 			draft.c = t.value.replace(/\D/g, '').slice(0, 5);
+			paintClass();
 			paintFoot();
 		}
 	});
@@ -2535,12 +2699,31 @@ win.init = function () {
 		});
 	}
 	$('.ie-mboth').addEventListener('click', () => pickItem('Usar o ícone, a arte e o sprite no chão de outro item', id => {
-		files = null;
+		files = dropFiles(files, 'icon', 'art');
 		draft.i = DB.getItemInfo(id).identifiedResourceName;
 		paintFicha();
 		toast(`Vai usar as imagens de ${nameOf(id)} ao Salvar.`, 'ok');
 	}));
 	$('.ie-gal').addEventListener('click', () => pickSprite());
+	enviar = EnviarSprite.create({
+		dialog, closeDialog, toast, esc, id: () => sel, name: () => draft?.n || nameOf(sel), look: () => (sel ? ItemVisual.lookOf(sel) : null),
+		view: () => Number(draft?.w) || 0, own: ownOf, pending: () => files?.sprite || null, pics: currentPics, use: useSprite, onLeave: fn => (dialogLeave = fn),
+	});
+	$('.ie-send').addEventListener('click', () => enviar.open());
+	$('.ie-cam').addEventListener('change', e => { draft.m = e.target.value; paintFoot(); });   // a prévia lê a camada a cada quadro
+	$('.ie-csame').addEventListener('click', () => { draft.c = classFollows() ? '' : String(Number(draft.w)); paintClass(); paintFoot(); });
+	$('.ie-vary').addEventListener('click', () => enviar.open({ vary: true }));
+	$('.ie-clean').addEventListener('click', () => cleanOld());
+	// soltar .spr/.act, .zip ou a pasta em cima da prévia (#941)
+	const stage = $('.ie-stage'), canSend = () => !!sel && !!draft && !busy && !$('.ie-send').disabled;
+	stage.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = canSend() ? 'copy' : 'none'; stage.classList.toggle('drop', canSend()); });
+	stage.addEventListener('dragleave', e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove('drop'); });
+	stage.addEventListener('drop', e => {
+		e.preventDefault();
+		e.stopPropagation();
+		stage.classList.remove('drop');
+		if (canSend()) enviar.open({ drop: e.dataTransfer });
+	});
 	$('.ie-vopen').addEventListener('click', () => tryOnMe());
 	// botões de ferramenta não tiram o foco do texto (o cursor fica onde estava, #987)
 	$('.ie-tools').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
@@ -2571,7 +2754,7 @@ win.init = function () {
 	$('.ie-pack').addEventListener('click', () => ItemPack.open(win, sel, { dialog, closeDialog, toast }));
 	$('.ie-import').addEventListener('click', () => importLauncher());
 	$('.ie-save').addEventListener('click', () => save());
-	$('.ie-discard').addEventListener('click', () => { files = null; draft = { ...saved }; paintFicha(); });
+	$('.ie-discard').addEventListener('click', () => { files = dropFiles(files); draft = { ...saved }; paintFicha(); showVisual(); });
 	$('.ie-undo').addEventListener('click', () => serverStep('undo', 'Voltou à versão anterior.'));
 	$('.ie-new').addEventListener('click', () => novo.start());
 	$('.ie-life').addEventListener('click', () => novo.life());
@@ -2628,7 +2811,7 @@ win.init = function () {
 		busy: () => busy, step: (line, text) => serverStepWith(line, text), open: (id, tab) => { setMode('itens'); return select(id, tab, 'keep'); },
 		changed: list => { ids = null; forgetRows(list); if (win.__active) { paintList(); paintTabs(); paintFoot(); } },
 		// rascunho descartado ou item excluído: a aba fecha sem perguntar
-		drop: id => { const t = openTabs.find(x => x.id === id); if (!t) return; t.files = null; t.draft = { ...t.saved }; if (t === act) { files = null; draft = t.draft; saved = t.saved; } closeTab(t); },
+		drop: id => { const t = openTabs.find(x => x.id === id); if (!t) return; dropFiles(t === act ? files : t.files); t.files = null; t.draft = { ...t.saved }; if (t === act) { files = null; draft = t.draft; saved = t.saved; } closeTab(t); },
 		openIds: () => openTabs.map(t => t.id),
 	});
 	conferir = ConferirPane.create({
@@ -2646,7 +2829,7 @@ win.init = function () {
 	});
 	dados = DadosPane.create({
 		$, $$, toast, root: () => win.getRoot(), sel: () => sel, draft: () => draft, ficha: () => ficha,
-		changed: () => paintFoot(), focused: () => win.getRoot()?.activeElement,
+		changed: () => { paintFoot(); paintCards(); }, focused: () => win.getRoot()?.activeElement,
 	});
 	bonus = BonusPane.create({
 		$, $$, prefs, toast, esc, nameOf, dialog, closeDialog, setTab, allIds,

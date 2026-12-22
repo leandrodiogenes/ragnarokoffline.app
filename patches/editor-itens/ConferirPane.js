@@ -20,11 +20,10 @@
  */
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
-import HatTable from 'DB/Items/HatTable.js';
-import RobeTable from 'DB/Items/RobeTable.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 import IconCheck, { KINDS } from './IconCheck.js';
+import ItemEditLive from './ItemEditLive.js';
 
 const PAGE = 60;
 // tamanho do cartão: lado do desenho (px), altura da linha da grade, largura mínima da coluna, zoom máximo (personagem / só o item)
@@ -106,7 +105,7 @@ export function create(ctx) {
 			ids: ItemMeta.ids(),
 			look: id => ItemVisual.lookOf(id),
 			res: id => DB.getItemInfo(id)?.identifiedResourceName || '',
-			sprite: (kind, v) => (kind === 'robe' ? RobeTable : HatTable)[v] || '',
+			sprite: (kind, v) => ItemEditLive.spriteName(kind === 'robe', v),
 		});
 		scan.ms = Math.round(performance.now() - t0);
 		state.clear();

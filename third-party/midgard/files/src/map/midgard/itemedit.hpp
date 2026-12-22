@@ -53,6 +53,16 @@
 //   get/ficha trazem "novo":{"st":..,"base":..,"k":"..","aegis":".."}; o since traz "z" (estado) e "k" (Dados completos,
 //   "t.5_l.256_...") dos itens criados, para o client criar a entrada que ele não tem; z 3 = excluído.
 //   reset de item criado é recusado (não há original do jogo).
+//
+// Desenho próprio (#941, DEC-38): Views 9.000 a 9.999, dados a partir de 9123, tabela midgard_itemedit_view (View → peça h chapéu ou
+// r capa, arquivo ro_<id>_<hash> gravado pelo launcher). O item aponta para o View no campo w, como para qualquer desenho do jogo.
+//   set / rasc com sp=<h|r>.<arquivo>.<view|0>[.<camada>]   0 = View novo; um View próprio = troca o arquivo dele (o número fica e todo item que o
+//                           usa muda junto). O w do item passa a ser esse View.
+//                           camada (item de Capa): a automática (como as capas do jogo), f sempre na frente, t sempre atrás; sem ela, fica a atual.
+//                           Só a camada muda? O mesmo pedido, com o arquivo e o View que o desenho já tem.
+//   since traz "vw":[[view,"h","arquivo","camada"],...] (só os que mudaram); get/ficha trazem "vw":[view,"h","arquivo",quantos itens usam,"camada"]
+//   hist guarda em "f" o arquivo e em "fc" a camada (só se não for a automática) que o View próprio usava: undo e restore voltam os dois
+//   usados <id>             (GM 99) nomes ro_<id>_* em uso (itens, histórico, rascunhos, Views) -> ok|{"m":["ro_..",...]}
 // Aviso a todos os clients depois de cada mudança: @@event itemedit <id> <versão>
 #pragma once
 

@@ -110,7 +110,7 @@ export function create(ctx) {
 	}
 	function copy(id) {
 		const { n, d, i, a, c } = ctx.current(id);
-		return make('-', id, { n: `${n} (cópia)`, d, i, a, c });
+		return make('-', id, { n: `${n} (cópia)`, d, i, a, c: ItemEditLive.wearsView(id) ? '' : c });   // chapéu e capa: o ClassNum segue o View da cópia
 	}
 	/** + Novo item…: copiar um item ou do zero, por tipo. */
 	function start() {

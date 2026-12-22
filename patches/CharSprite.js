@@ -42,6 +42,7 @@ export function timing(entity, action, direction) {
 	const act = actionOf(entity, realAction(entity, action), direction);
 	return { count: act?.animations.length || 0, delay: still(action) ? 500 : Math.max(40, act?.delay || 150) };
 }
+const scratch = document.createElement('canvas').getContext('2d');
 /** Desenha com os pés na origem do ctx. Tocando, parado e sentado só movem os chapéus; pausado, `frame` gira a cabeça. */
 function paint(ctx, entity, action, direction, frame, play = false) {
 	const real = realAction(entity, action), camera = Camera.direction;
@@ -54,7 +55,12 @@ function paint(ctx, entity, action, direction, frame, play = false) {
 	// passos de 24 ms), onde o float32 só muda a cada ~3 minutos: tudo parava (pós-merge do upstream de 2026-12-20).
 	const tick = entity._spriteStart || (entity._spriteStart = Date.now());
 	Object.assign(entity.animation, { save: false, length: false, speed: false, next: false, tick, repeat: true, play: play && still(real), frame: still(real) ? 0 : frame });
-	try { SpriteRenderer.bind2DContext(ctx, 0, 0); entity.renderEntity(); } catch (_e) { /* peça ausente: sai sem ela */ } finally { Camera.direction = camera; }
+	try {
+		// asa de chapéu na Capa (#941) sai antes do corpo e usa a âncora do desenho anterior: aqui cada quadro pode ser desenhado uma vez só
+		if (entity._robeIsHelm) { SpriteRenderer.bind2DContext(scratch, 0, 0); entity.renderEntity(); }
+		SpriteRenderer.bind2DContext(ctx, 0, 0);
+		entity.renderEntity();
+	} catch (_e) { /* peça ausente: sai sem ela */ } finally { Camera.direction = camera; }
 }
 const buffer = document.createElement('canvas');
 buffer.width = buffer.height = SIZE;
