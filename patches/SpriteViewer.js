@@ -104,7 +104,7 @@ export function createViewer(parent, fail, { pan = false } = {}) {
 		// Botão esquerdo (ou um dedo) gira, como sempre; botão do meio move; dois dedos dão zoom e movem (pinça).
 		stage.style.touchAction = 'none';   // o dedo não rola a página nem chega ao mapa
 		stage.title = 'Arraste para girar; botão do meio arrasta para mover; roda do mouse (ou dois dedos) para o zoom no ponto; clique duplo volta ao início';
-		$('.sv-turn > span').textContent = 'Arraste para girar, botão do meio move, roda dá zoom no cursor, clique duplo volta';
+		$('.sv-turn > span:last-child').textContent = 'Arraste para girar, botão do meio move, roda dá zoom no cursor, clique duplo volta';
 		const pts = new Map();   // ponteiro -> { x, y, mode: 'turn' | 'pan', turnX }
 		let pinch = 0, mid = null;
 		const both = () => { const [a, b] = [...pts.values()]; return [Math.hypot(a.x - b.x, a.y - b.y), (a.x + b.x) / 2, (a.y + b.y) / 2]; };
