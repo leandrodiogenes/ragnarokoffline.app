@@ -5,7 +5,7 @@
 
 namespace autocaca_itens {
 
-enum : uint8 { HP = 1, SP = 2, AUTO = 4, VEL = 8, BUF = 16 };
+enum : uint8 { HP = 1, SP = 2, AUTO = 4, VEL = 8, BUF = 16, EXP = 32 };
 struct Row { int32 id; uint8 flags; sc_type sc; };
 
 // Em ordem de id (busca binária).
@@ -112,6 +112,7 @@ inline const Row ROWS[] = {
 	{ 684, BUF, SC_ATKPOTION }, // Durian
 	{ 685, HP | SP, SC_NONE }, // RAMADAN
 	{ 9610, BUF, SC_M_LIFEPOTION }, // E_Mysterious_Water
+	{ 9862, EXP, SC_JEXPBOOST }, // Comp_Job_Manual50
 	{ 9895, BUF, SC_INCCRI }, // DF_Abrasive
 	{ 9896, BUF, SC_LIMIT_POWER_BOOSTER }, // DF_Power_Booster
 	{ 9908, BUF, SC_INCREASE_MAXSP }, // DF_Mental_Potion
@@ -325,6 +326,8 @@ inline const Row ROWS[] = {
 	{ 12205, BUF, SC_FOOD_DEX_CASH }, // Dex_Dish10_
 	{ 12206, BUF, SC_FOOD_LUK_CASH }, // Luk_Dish10_
 	{ 12207, BUF, SC_FOOD_VIT_CASH }, // Vit_Dish10_
+	{ 12208, EXP, SC_EXPBOOST }, // Battle_Manual
+	{ 12210, EXP, SC_ITEMBOOST }, // Bubble_Gum
 	{ 12226, BUF, SC_STRFOOD }, // Examination1
 	{ 12227, BUF, SC_INTFOOD }, // Examination2
 	{ 12228, BUF, SC_AGIFOOD }, // Examination3
@@ -342,6 +345,8 @@ inline const Row ROWS[] = {
 	{ 12254, BUF, SC_LUKFOOD }, // Luk_Dish10_M
 	{ 12255, BUF, SC_VITFOOD }, // Vit_Dish10_M
 	{ 12257, HP | SP, SC_NONE }, // Cold_Medicine
+	{ 12263, EXP, SC_EXPBOOST }, // Comp_Battle_Manual
+	{ 12264, EXP, SC_ITEMBOOST }, // Comp_Bubble_Gum
 	{ 12266, BUF, SC_HITFOOD }, // Sesame_Pastry_
 	{ 12267, BUF, SC_FLEEFOOD }, // Honey_Pastry_
 	{ 12268, BUF, SC_ATKPOTION }, // Rainbow_Cake_
@@ -360,6 +365,7 @@ inline const Row ROWS[] = {
 	{ 12293, SP, SC_NONE }, // Dried_Yggdrasilberry
 	{ 12298, BUF, SC_SPCOST_RATE }, // SP_Potion
 	{ 12310, BUF, SC_FLEEFOOD }, // Spray_Of_Flowers
+	{ 12312, EXP, SC_EXPBOOST }, // Thick_Manual50
 	{ 12319, BUF, SC_ATKPOTION }, // Strawberry_Cake
 	{ 12320, BUF, SC_HITFOOD }, // Pineapple_Juice
 	{ 12321, BUF, SC_INCCRI }, // Spicy_Sandwich
@@ -371,6 +377,8 @@ inline const Row ROWS[] = {
 	{ 12337, HP | SP, SC_NONE }, // Grilled_Sausage
 	{ 12375, BUF, SC_ACARAJE }, // Acaraje
 	{ 12404, BUF, SC_VITALIZE_POTION }, // Acti_Potion
+	{ 12411, EXP, SC_EXPBOOST }, // HE_Battle_Manual
+	{ 12412, EXP, SC_ITEMBOOST }, // HE_Bubble_Gum
 	{ 12414, VEL, SC_ASPDPOTION0 }, // Guarana_Candy
 	{ 12417, BUF, SC_BOOST500 }, // Boost500
 	{ 12418, BUF, SC_FULL_SWING_K }, // Full_SwingK
@@ -391,6 +399,8 @@ inline const Row ROWS[] = {
 	{ 12434, BUF, SC_PUTTI_TAILS_NOODLES }, // Petti_Tail_Noodle
 	{ 12436, BUF, SC_VITATA_500 }, // Vitata500
 	{ 12437, BUF, SC_EXTRACT_SALAMINE_JUICE }, // Enrich_Celermine_Juice
+	{ 12439, EXP, SC_EXPBOOST }, // F_Battle_Manual
+	{ 12441, EXP, SC_ITEMBOOST }, // F_Bubble_Gum
 	{ 12445, BUF, SC_STRFOOD }, // F_Str_Dish10_
 	{ 12446, BUF, SC_AGIFOOD }, // F_Agi_Dish10_
 	{ 12447, BUF, SC_INTFOOD }, // F_Int_Dish10_
@@ -405,6 +415,8 @@ inline const Row ROWS[] = {
 	{ 12463, BUF, SC_MDEF_RATE }, // F_S_Mdef_Potion
 	{ 12464, BUF, SC_DEF_RATE }, // F_B_Def_Potion
 	{ 12465, BUF, SC_DEF_RATE }, // F_S_Def_Potion
+	{ 12495, EXP, SC_EXPBOOST }, // E_Battle_Manual
+	{ 12497, EXP, SC_ITEMBOOST }, // E_Bubble_Gum
 	{ 12501, BUF, SC_STRFOOD }, // E_Str_Dish10_
 	{ 12502, BUF, SC_AGIFOOD }, // E_Agi_Dish10_
 	{ 12503, BUF, SC_INTFOOD }, // E_Int_Dish10_
@@ -415,6 +427,7 @@ inline const Row ROWS[] = {
 	{ 12515, BUF, SC_L_LIFEPOTION }, // E_Med_Life_Potion
 	{ 12516, BUF, SC_S_LIFEPOTION }, // E_Small_Life_Potion
 	{ 12517, BUF, SC_INCHEALRATE }, // E_Regeneration_Potion
+	{ 12562, EXP, SC_ITEMBOOST }, // Bubble_Gum_Plus
 	{ 12578, BUF, SC_G_LIFEPOTION }, // Rapid_Life_Water
 	{ 12601, HP | SP, SC_NONE }, // Cold_Watermelon_Juice
 	{ 12624, HP | SP, SC_NONE }, // Delicious_Jelly
@@ -425,12 +438,15 @@ inline const Row ROWS[] = {
 	{ 12669, BUF, SC_SKF_CAST }, // Thai_Perfume_CAST
 	{ 12684, VEL, SC_ATTHASTE_CASH }, // ASPD_Potion
 	{ 12704, HP, SC_NONE }, // Elixir_Of_Life
+	{ 12705, EXP, SC_EXPBOOST }, // Noble_Nameplate
 	{ 12709, HP | SP, SC_NONE }, // Guyak_Candy
 	{ 12710, VEL, SC_SPEEDUP1 }, // Guyak_Pudding
 	{ 12711, HP | AUTO, SC_NONE }, // Pretzel
+	{ 12766, EXP, SC_JEXPBOOST }, // Reward_Job_BM25
 	{ 12791, BUF, SC_COMBAT_PILL }, // Combat_Pill
 	{ 12805, BUF, SC_MYSTICPOWDER }, // Mystic_Powder
 	{ 12832, BUF, SC_M_LIFEPOTION }, // Mysterious_Water
+	{ 12872, EXP, SC_EXPBOOST }, // Battle_Manual_Limit
 	{ 12883, BUF, SC_ALMIGHTY }, // Almighty
 	{ 12884, VEL, SC_ASPDPOTION0 }, // Infinite_Center_Potion
 	{ 12885, VEL, SC_ASPDPOTION1 }, // Ifn_Awakening_Potion
@@ -445,6 +461,8 @@ inline const Row ROWS[] = {
 	{ 14526, BUF, SC_MATKPOTION }, // Oriental_Pastry
 	{ 14530, BUF, SC_FLEEFOOD }, // Flee_30_Scroll
 	{ 14531, BUF, SC_HITFOOD }, // Accuracy_30_Scroll
+	{ 14532, EXP, SC_EXPBOOST }, // Battle_Manual25
+	{ 14533, EXP, SC_EXPBOOST }, // Battle_Manual100
 	{ 14534, BUF, SC_S_LIFEPOTION }, // Small_Life_Potion
 	{ 14535, BUF, SC_L_LIFEPOTION }, // Med_Life_Potion
 	{ 14536, BUF, SC_INCCRI }, // Abrasive
@@ -453,6 +471,7 @@ inline const Row ROWS[] = {
 	{ 14542, BUF, SC_DEF_RATE }, // B_Def_Potion
 	{ 14543, BUF, SC_MDEF_RATE }, // S_Mdef_Potion
 	{ 14544, BUF, SC_MDEF_RATE }, // B_Mdef_Potion
+	{ 14545, EXP, SC_EXPBOOST }, // Battle_Manual_X3
 	{ 14551, BUF, SC_STRFOOD }, // Str_Dish01_
 	{ 14552, BUF, SC_STRFOOD }, // Str_Dish02_
 	{ 14553, BUF, SC_STRFOOD }, // Str_Dish03_
@@ -477,8 +496,10 @@ inline const Row ROWS[] = {
 	{ 14578, BUF, SC_AGIFOOD }, // Agi_Dish05_
 	{ 14579, BUF, SC_DEXFOOD }, // Dex_Dish05_
 	{ 14580, BUF, SC_LUKFOOD }, // Luk_Dish05_
+	{ 14592, EXP, SC_JEXPBOOST }, // Job_Manual50
 	{ 14600, BUF, SC_MENTAL_POTION }, // Mental_Potion
 	{ 14601, BUF, SC_FLEEFOOD }, // Tyr's_Blessing
+	{ 14606, EXP, SC_JEXPBOOST }, // Job_Manual25
 	{ 14611, BUF, SC_DEF_RATE }, // M_Def_Potion
 	{ 14612, BUF, SC_MDEF_RATE }, // M_Mdef_Potion
 	{ 14614, BUF, SC_DEF_RATE }, // Ex_Def_Potion
@@ -488,6 +509,7 @@ inline const Row ROWS[] = {
 	{ 14620, BUF, SC_FOOD_DEX_CASH }, // DEX_Biscuit_Stick
 	{ 14621, BUF, SC_FOOD_LUK_CASH }, // LUK_Biscuit_Stick
 	{ 14646, BUF, SC_ALMIGHTY }, // Orleans_Full_Course
+	{ 14765, EXP, SC_JEXPBOOST }, // Job_Manual_Limit
 	{ 14766, BUF, SC_LIMIT_POWER_BOOSTER }, // Limit_Power_Booster
 	{ 14841, HP, SC_NONE }, // DF_Songpyun
 	{ 14847, BUF, SC_S_LIFEPOTION }, // DF_Small_Life_Potion
@@ -507,6 +529,7 @@ inline const Row ROWS[] = {
 	{ 22544, VEL, SC_ASPDPOTION1 }, // Awakening_Potion_B
 	{ 22545, VEL, SC_SPEEDUP1 }, // Speed_Up_Potion_B
 	{ 22553, BUF, SC_BATKFOOD }, // Rainbow_Cake_B
+	{ 22614, EXP, SC_EXPBOOST }, // Premium_Manual
 	{ 22624, HP, SC_NONE }, // Riesen_Bretzel
 	{ 22657, HP, SC_NONE }, // Honey_Rice_Cake_
 	{ 22675, BUF, SC_INTFOOD }, // Mystery_Scroll
@@ -519,6 +542,7 @@ inline const Row ROWS[] = {
 	{ 22818, BUF, SC_L_LIFEPOTION }, // G_Med_Life_Potion
 	{ 22819, BUF, SC_ALMIGHTY }, // G_Almighty
 	{ 22820, VEL, SC_ATTHASTE_CASH }, // G_ASPD_Potion
+	{ 22979, EXP, SC_EXPBOOST }, // Comp_Battle_Bubble
 	{ 23012, BUF, SC_S_MANAPOTION }, // Comp_Small_Mana_Potion
 	{ 23042, HP | SP, SC_NONE }, // Seed_Of_Yggdrasil_
 	{ 23046, BUF, SC_MYSTICPOWDER }, // Comp_Mystic_Powder
@@ -558,17 +582,23 @@ inline const Row ROWS[] = {
 	{ 100078, BUF, SC_STRFOOD }, // DishSet08
 	{ 100079, BUF, SC_STRFOOD }, // DishSet09
 	{ 100080, BUF, SC_STRFOOD }, // DishSet10
+	{ 100081, EXP, SC_EXPBOOST }, // Kr_B_Special01
 	{ 100316, BUF, SC_FLEEFOOD }, // G_Tyrs_Blessing
 	{ 100317, BUF, SC_MENTAL_POTION }, // G_Mental_Potion
 	{ 100333, BUF, SC_INFINITY_DRINK }, // E_Infinity_Drink
+	{ 100351, EXP, SC_EXPBOOST }, // Core_Battle_Manual
+	{ 100352, EXP, SC_EXPBOOST }, // Real_Battle_Manual
 	{ 100848, HP | SP, SC_NONE }, // Watermelon_Pudding_J
 	{ 100906, BUF, SC_S_LIFEPOTION }, // E_All_In_One_Buff
 	{ 101097, BUF, SC_INFINITY_DRINK }, // DF_Infinity_Drink
 	{ 101126, HP | SP, SC_NONE }, // DF_Halloween_Candy
 	{ 101322, HP | SP, SC_NONE }, // TH_DF_Special01
 	{ 101336, BUF, SC_FOOD_DEX_CASH }, // DF_DEX_Biscuit_Stick
+	{ 101474, EXP, SC_EXPBOOST }, // Booster_B_M_1
+	{ 101475, EXP, SC_EXPBOOST }, // Booster_B_M_2
 	{ 101513, BUF, SC_FOOD_STR_CASH }, // DF_STR_Biscuit_Stick
 	{ 101514, BUF, SC_FOOD_INT_CASH }, // DF_INT_Biscuit_Stick
+	{ 101947, EXP, SC_ITEMBOOST }, // A_Bubble_Gum
 	{ 102121, BUF, SC_FOOD_AGI_CASH }, // DF_AGI_Biscuit_Stick
 	{ 102128, BUF, SC_LIMIT_POWER_BOOSTER }, // All_In_One_buff
 	{ 102129, BUF, SC_S_LIFEPOTION }, // All_In_One_Healing

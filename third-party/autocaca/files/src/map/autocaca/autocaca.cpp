@@ -3482,14 +3482,15 @@ bool named(const item_data* id, std::initializer_list<const char*> parts) {
 /// O status que um item de velocidade/EXP mantem (SC_NONE = nao e da categoria).
 sc_type item_keep_sc(const item_data* id, Cat cat) {
 	const autocaca_itens::Row* r = id != nullptr ? cons_row(static_cast<int32>(id->nameid)) : nullptr;
-	if (r != nullptr && (r->flags & (cat == Cat::Vel ? autocaca_itens::VEL : cat == Cat::Buf ? autocaca_itens::BUF : 0)))
+	if (r != nullptr && (r->flags & (cat == Cat::Vel ? autocaca_itens::VEL : cat == Cat::Buf ? autocaca_itens::BUF
+		: cat == Cat::Exp ? autocaca_itens::EXP : 0)))
 		return r->sc;
 	if (cat == Cat::Vel) {
 		if (named(id, { "center_potion", "concentration potion" })) return SC_ASPDPOTION0;
 		if (named(id, { "awakening_potion", "awakening potion" })) return SC_ASPDPOTION1;
 		if (named(id, { "berserk_potion", "berserk potion" })) return SC_ASPDPOTION2;
 		if (named(id, { "speed_up_potion", "speed up potion", "speed potion" })) return SC_SPEEDUP1;
-	} else if (cat == Cat::Exp) {
+	} else if (cat == Cat::Exp) {  // so item fora do item_db do rAthena; os dele vem da tabela, pelo script
 		if (named(id, { "job_manual", "job manual" })) return SC_JEXPBOOST;
 		if (named(id, { "battle_manual", "battle manual", "field_manual", "field manual" })) return SC_EXPBOOST;
 		if (named(id, { "bubble_gum", "bubble gum" })) return SC_ITEMBOOST;

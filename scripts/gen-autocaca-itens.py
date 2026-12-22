@@ -5,11 +5,12 @@
 Rodar de novo só quando o banco de itens do rAthena mudar. O resultado é versionado:
 third-party/autocaca/files/src/map/autocaca/autocaca_itens.hpp
 
-Só entra item de script simples (cura, status, efeito visual). Três usos:
+Só entra item de script simples (cura, status, efeito visual). Quatro usos:
   HP/SP  cura. AUTO = o modo "qualquer poção compatível" pode beber. Cura em porcentagem
          (Semente de Yggdrasil, bolos de evento) e Geleia Real só quando escolhidas a dedo.
   VEL    poção de velocidade (aba Consumíveis, "Poções de velocidade").
   BUF    os demais buffs por item (comidas, ATK/MATK, HIT/FLEE...).
+  EXP    bônus de EXP e de drop (manuais e chicletes, qualquer que seja o nome). Ganha dos outros usos.
 """
 from pathlib import Path
 import re
@@ -26,6 +27,7 @@ ONLY_CHOSEN = {526}      # Geleia Real: cura status, cara demais para beber sozi
 ALWAYS_AUTO = {501, 502, 503, 504, 505, 507, 508, 509, 510, 512, 513, 514, 515, 516, 517, 518, 519, 520, 521, 522, 529, 530, 531,
     532, 533, 534, 535, 538, 539, 544, 545, 546, 547, 548, 550, 551, 569, 578}
 VEL = {'SC_ASPDPOTION0', 'SC_ASPDPOTION1', 'SC_ASPDPOTION2', 'SC_ATTHASTE_CASH', 'SC_SPEEDUP1'}
+EXP = {'SC_EXPBOOST', 'SC_JEXPBOOST', 'SC_ITEMBOOST'}
 BUF = {f'SC_{s}FOOD' for s in 'STR AGI VIT DEX INT LUK HIT FLEE BATK WATK MATK CRI'.split()}
 BUF |= {f'SC_FOOD_{s}_CASH' for s in 'STR AGI VIT DEX INT LUK'.split()}
 BUF |= {'SC_' + s for s in '''ATKPOTION MATKPOTION INCCRI DEF_RATE MDEF_RATE INCHEALRATE SPCOST_RATE INCREASE_MAXHP INCREASE_MAXSP
@@ -74,14 +76,16 @@ def classify(item):
             flags |= {k for k, a in zip(('HP', 'SP'), args) if a != '0'}
         elif m[1].startswith('sc_start'):
             harm |= args[0] in BAD
-            if not status and args[0] in VEL | BUF:
+            if args[0] in EXP and status not in EXP:
                 status = args[0]
-            elif args[0] not in VEL | BUF:
+            elif not status and args[0] in VEL | BUF:
+                status = args[0]
+            elif args[0] not in VEL | BUF | EXP:
                 flags.add('OTHER')
     if harm:
         return None
     if status:
-        return {'VEL' if status in VEL else 'BUF'}, status
+        return {'EXP' if status in EXP else 'VEL' if status in VEL else 'BUF'}, status
     if item.get('Type') != 'Healing' or not flags & {'HP', 'SP'} or 'OTHER' in flags:
         return None
     if item['Id'] in ALWAYS_AUTO or not (percent or item['Id'] in ONLY_CHOSEN or item['AegisName'] in PET_FOOD):
@@ -103,12 +107,12 @@ for name in ('item_db_regional.yml', 'item_db_usable.yml', 'item_db_etc.yml'):
 
 text = ['// Gerado por scripts/gen-autocaca-itens.py a partir do item_db do rAthena. Não edite à mão.', '#pragma once', '',
         '#include "../status.hpp"', '', 'namespace autocaca_itens {', '',
-        'enum : uint8 { HP = 1, SP = 2, AUTO = 4, VEL = 8, BUF = 16 };',
+        'enum : uint8 { HP = 1, SP = 2, AUTO = 4, VEL = 8, BUF = 16, EXP = 32 };',
         'struct Row { int32 id; uint8 flags; sc_type sc; };', '', '// Em ordem de id (busca binária).', 'inline const Row ROWS[] = {']
 for i, (flags, status, name) in sorted(rows.items()):
-    f = ' | '.join(k for k in ('HP', 'SP', 'AUTO', 'VEL', 'BUF') if k in flags)
+    f = ' | '.join(k for k in ('HP', 'SP', 'AUTO', 'VEL', 'BUF', 'EXP') if k in flags)
     text.append(f'\t{{ {i}, {f}, {status or "SC_NONE"} }}, // {name}')
 text += ['};', '', '} // namespace autocaca_itens', '']
 out.write_text('\n'.join(text), encoding='utf-8', newline='\n')
-for k in ('HP', 'SP', 'AUTO', 'VEL', 'BUF'):
+for k in ('HP', 'SP', 'AUTO', 'VEL', 'BUF', 'EXP'):
     print(k, sum(k in r[0] for r in rows.values()))
