@@ -861,12 +861,16 @@ function paintFicha() {
 	const icon = $('.ie-hicon');
 	icon.replaceChildren(has ? ItemSlot.create({ ITID: sel, IsIdentified: 1 }, { info: false }) : '');
 	$('.ie-hname').textContent = has ? draft.n || nameOf(sel) : 'Escolha um item na lista';
-	const look = has ? ItemVisual.lookOf(sel) : null;
-	const ed = ItemEditLive.edited(sel), st = ItemEditLive.stateOf(sel);
-	$('.ie-hsub').textContent = !has ? ' ' : [`#${sel}`, ItemMeta.typeText(sel) || '', look?.txt ? `vestido em: ${look.txt}` : '',
-		ficha ? (ficha.aegis ? `AegisName ${ficha.aegis}` : 'AegisName sai do nome') : 'lendo o servidor…', st !== null ? NovoItem.STATE[st] : ed ? `corrigido${ficha?.por ? ` por ${decodeSafe(ficha.por)}` : ''}${ficha?.at ? ` em ${ficha.at} UTC` : ''}` : ''].filter(Boolean).join(' · ');
+	const look = has ? lookNow() : null;
+	$('.ie-hsub').textContent = has ? subText(look) : ' ';
 	$('.ie-pack').disabled = !has;
 	const isDraft = has && ItemEditLive.stateOf(sel) === 0;
+/** Linha embaixo do nome: número, tipo, lugar no corpo (os do rascunho), AegisName e estado. */
+function subText(look) {
+	const ed = ItemEditLive.edited(sel), st = ItemEditLive.stateOf(sel);
+	return [`#${sel}`, withDraftLook(() => ItemMeta.typeText(sel)) || '', look?.txt ? `vestido em: ${look.txt}` : '',
+		ficha ? (ficha.aegis ? `AegisName ${ficha.aegis}` : 'AegisName sai do nome') : 'lendo o servidor…', st !== null ? NovoItem.STATE[st] : ed ? `corrigido${ficha?.por ? ` por ${decodeSafe(ficha.por)}` : ''}${ficha?.at ? ` em ${ficha.at} UTC` : ''}` : ''].filter(Boolean).join(' · ');
+}
 	$('.ie-give').disabled = !has || isDraft;
 	$('.ie-give').title = isDraft ? 'Rascunho ainda não existe no jogo: clique em Criar item… antes' : 'Põe um deste item na sua mochila (como está salvo)';
 	$('.ie-hcount').textContent = String(ficha?.h || 0);
@@ -875,17 +879,18 @@ function paintFicha() {
 	$('.ie-view').value = has ? draft.w : '';
 	const wears = !!look?.part && look.part !== 'weapon' && look.part !== 'shield';
 	$('.ie-send').disabled = !wears;
-	$('.ie-vary').disabled = !wears || !(Number(draft.w) || files?.sprite);
+	$('.ie-vary').disabled = !wears || cape || !(Number(draft.w) || files?.sprite);
 	$$('.ie-view, .ie-cls, .ie-gal, .ie-micon, .ie-mart, .ie-mboth, .ie-vopen, .ie-name, .ie-desc, .ie-fam, .ie-color, .ie-nocolor').forEach(c => (c.disabled = !has));
 	const orig = has ? ItemEditLive.original(sel) : null;
-	$('.ie-vnote').textContent = !has ? ' ' : !look ? (ItemMeta.get(sel)?.type === 'Shadowgear' ? 'Sombra: o jogo não desenha este equipamento no personagem.' : 'Este item não aparece no personagem.')
+	$('.ie-vnote').textContent = !has ? ' ' : !look ? (withDraftLook(() => ItemMeta.get(sel))?.type === 'Shadowgear' ? 'Sombra: o jogo não desenha este equipamento no personagem.' : 'Este item não aparece no personagem.')
 		: look.part === 'weapon' || look.part === 'shield' ? 'Arma e escudo: o desenho vem do tipo do item (desenho próprio só para chapéu e capa).'
 			: files?.sprite ? `Desenho novo no rascunho${files.sprite.replace ? ` (troca o do View ${files.sprite.replace})` : ' (ganha um View próprio)'}: vai para o jogo ao Salvar.`
-			: capeOnHead(look) ? 'Desenho de capa não aparece na cabeça: envie um de chapéu.'
 			: ownOf(Number(draft.w)) ? `Desenho seu (View próprio)${ownOf(Number(draft.w)).n > 1 ? ` · ${ownOf(Number(draft.w)).n} itens usam` : ''} · View do jogo: ${orig?.view || 0}`
 			: `View do jogo: ${orig?.view || 0}${ficha && ficha.look0 !== ficha.look ? ` · no servidor agora: ${ficha.look}` : ''}`;
 	// Texto
 	if (has && $('.ie-name').value !== draft.n) $('.ie-name').value = draft.n;
+	const cape = has && capeOnHead(look);
+	partSeen = has ? { id: sel, part: look?.part || '', cape, sub: subText(look) } : null;
 	if (has && $('.ie-desc').value !== draft.d) $('.ie-desc').value = draft.d;
 	if (!has) { $('.ie-name').value = ''; $('.ie-desc').value = ''; }
 	$('.ie-srvname').textContent = ficha?.novo ? ' ' : ficha ? `Nome no servidor: ${ficha.nome}${ficha.nome === draft.n ? ' (igual)' : ''}` : ' ';
@@ -893,6 +898,8 @@ function paintFicha() {
 	paintClass();
 	paintLayer();
 	paintTip();
+			: cape ? (files?.sprite || ItemEditLive.ownView(draft.w) ? `Desenho de capa não aparece na cabeça: ${capeFix()}.`
+				: `O View ${draft.w} é de capa; na cabeça esse número é outro desenho. Escolha ou envie um de chapéu.`)
 	paintFoot();
 	bonus?.paint();
 	dados?.paint();
@@ -903,12 +910,12 @@ function paintFicha() {
 	if (prefs.tab === 'combos') paintItemCombos();
 }
 /** O ClassNum do rascunho segue o View? Chapéu ou capa criado aqui, ou com o View diferente do original. */
-const classFollows = () => ItemEditLive.wearsView(sel) && (ItemEditLive.stateOf(sel) !== null || !!files?.sprite || Number(draft.w) !== Number(ItemEditLive.original(sel).view || 0));
+const classFollows = () => wearsNow() && (ItemEditLive.stateOf(sel) !== null || !!files?.sprite || Number(draft.w) !== Number(ItemEditLive.original(sel).view || 0));
 /** Linha do ClassNum: diz se bate com o View e liga o "Igualar ao View". Sempre no mesmo lugar. */
 function paintClass() {
 	const has = !!sel && !!draft, input = $('.ie-cls'), note = $('.ie-cnote');
 	if (has ? input.value !== draft.c : input.value) input.value = has ? draft.c : '';
-	const wears = has && ItemEditLive.wearsView(sel), view = has ? Number(draft.w) || 0 : 0, fresh = !!files?.sprite && !files.sprite.replace;
+	const wears = has && wearsNow(), view = has ? Number(draft.w) || 0 : 0, fresh = !!files?.sprite && !files.sprite.replace;
 	const auto = has && draft.c === '' && classFollows(), num = Number(draft?.c) || 0;
 	const differs = wears && num > 0 && (fresh || num !== view);
 	input.placeholder = auto ? (fresh ? 'segue o View' : String(view || '')) : '';
@@ -924,7 +931,7 @@ function paintLayer() {
 	const has = !!sel && !!draft, own = has ? ItemEditLive.ownView(draft.w) : null, box = $('.ie-cam');
 	// outro item (ou outro GM) mudou a camada do mesmo desenho: sem mudança aqui, a tela acompanha
 	if (own && draft.m === saved.m && draft.w === saved.w && !files?.sprite) draft.m = saved.m = own.c;
-	const cape = has && ItemVisual.lookOf(sel)?.part === 'robe', mine = !!files?.sprite || !!own;
+	const cape = has && lookNow()?.part === 'robe', mine = !!files?.sprite || !!own;
 	box.value = has ? draft.m || 'a' : 'a';
 	box.disabled = !cape || !mine;
 	box.title = !cape ? 'Só para item de Capa: na cabeça o desenho fica sempre na frente' : !mine ? 'Só para desenho seu (Enviar sprite… ou Variar a cor…): os do jogo têm a própria ordem'
@@ -933,7 +940,8 @@ function paintLayer() {
 /** O View do rascunho mudou: o ClassNum volta a acompanhar (ou ao salvo, se o View voltou). Um número digitado depois vale. */
 function viewChanged() {
 	draft.m = files?.sprite ? 'a' : ItemEditLive.ownView(draft.w)?.c || 'a';
-	if (ItemEditLive.wearsView(sel)) draft.c = draft.w === saved.w && !files?.sprite ? saved.c : '';
+	draft.vk = partKind(lookNow());
+	if (wearsNow()) draft.c = draft.w === saved.w && !files?.sprite ? saved.c : '';
 }
 /** Aba Combos da ficha (#938): os conjuntos do item, com as peças, o script e "Abrir no editor de combos". */
 function paintItemCombos() {
@@ -1397,8 +1405,25 @@ function ownOf(view) {
 	const v = ficha?.id === sel ? ficha.vw : null;
 	return view && v?.[0] === view ? { n: v[3], k: v[1] } : null;
 }
-/** Desenho próprio de capa num item de cabeça: o client não tem como mostrar (o contrário funciona, preso à cabeça). */
-const capeOnHead = look => look?.part !== 'robe' && ItemEditLive.ownView(draft?.w)?.k === 'r';
+const partKind = look => (look?.part === 'robe' ? 'r' : /^accessory/.test(look?.part || '') ? 'h' : '');
+/** O desenho do rascunho é de chapéu ('h') ou de capa ('r')? O número do View não diz: cada lugar tem a sua tabela. Vale o lugar que o item
+ *  tinha quando o desenho foi escolhido (`draft.vk`, posto pelo viewChanged) ou, sem escolha nova, o que está salvo. */
+const drawKind = () => files?.sprite?.set.kind || ItemEditLive.ownView(draft.w)?.k || (!Number(draft.w) ? '' : draft.w !== saved.w && draft.vk || partKind(ItemVisual.lookOf(sel)));
+/** Desenho de capa num item de cabeça: o client não tem como mostrar (o contrário funciona, preso à cabeça). */
+const capeOnHead = look => partKind(look) === 'h' && drawKind() === 'r';
+/** Marcado na cabeça e na Capa ao mesmo tempo: o jogo usa a cabeça. */
+const bothPlaces = () => partKind(lookNow()) === 'h' && withDraftLook(() => ItemMeta.get(sel).loc.some(n => /Garment$/.test(n)));
+const capeFix = () => (bothPlaces() ? 'na aba Dados, deixe só a Capa marcada, ou envie um de chapéu' : 'envie um de chapéu ou volte a posição para Capa');
+let partSeen = null;   // { id, part, cape, sub } da última pintura da ficha
+/** A aba Dados mudou: se o tipo ou o lugar do item no corpo mudou, tudo que depende deles acompanha antes de salvar (#1071). */
+function dataChanged() {
+	const was = partSeen, look = lookNow();
+	if (was?.id === sel && was.sub === subText(look)) { paintFoot(); paintCards(); return; }
+	if (was?.part !== (look?.part || '')) ItemVisual.untry();   // o que estava provado era do lugar antigo
+	paintFicha();
+	showVisual();
+	if (partSeen?.cape && !was?.cape) toast(`O desenho deste item é de capa e não serve na cabeça. Ele continua no rascunho: ${capeFix()}.`, 'warn');
+}
 let enviar = null;
 /** "Usar este desenho": entra no rascunho; nada vai para o jogo até Salvar. */
 function useSprite({ set, prev, replace, pics }) {
@@ -1449,7 +1474,7 @@ function usage(id) {
 	return { costume, pos };
 }
 async function pickSprite() {
-	const look = ItemVisual.lookOf(sel);
+	const look = lookNow();
 	if (!look?.part || look.part === 'weapon' || look.part === 'shield') {
 		toast('Só chapéu e capa escolhem desenho pelo View.', 'warn');
 		return;
@@ -1527,7 +1552,7 @@ async function pickSprite() {
 	};
 	bindGalLimit(box, 'sp-lim', () => paint());
 	// prévia ao lado: o item aberto com o View escolhido, só na prévia (nada muda até "Usar este desenho")
-	const galVisual = ItemVisual.attach(() => box.querySelector('.sp-stage'), { fail: t => toast(t, 'warn'), view: () => pick || undefined });
+	const galVisual = ItemVisual.attach(() => box.querySelector('.sp-stage'), { fail: t => toast(t, 'warn'), view: () => pick || undefined, scope: withDraftLook });
 	dialogLeave = () => { galVisual.close(); lazyGal.disconnect(); };
 	const preview = v => {
 		pick = v;
@@ -2411,16 +2436,23 @@ function picMenu(kind, event) {
 }
 
 // ---------------------------------------------------------------- visual
-/** Põe o View do rascunho na camada do ItemMeta só durante `fn` (prévia e provar antes de salvar). */
-function withDraftView(fn) {
-	const keep = ItemEditLive.edited(sel)?.w;
-	const hasDraft = !!draft && !!saved && (draft.w !== saved.w || !!files?.sprite);
-	if (hasDraft) ItemMeta.setLiveView(sel, files?.sprite ? files.sprite.prev.view : draft.w === '' ? null : Number(draft.w));
-	ItemVisual.forget(sel);
-	try { return fn(); } finally {
-		if (hasDraft) { ItemMeta.setLiveView(sel, keep === undefined ? null : keep); ItemVisual.forget(sel); }
-	}
+/** Tipo e posição do rascunho (aba Dados), ou null quando são os que já valem no jogo (#1071). */
+function draftData() {
+	if (!draft || !saved || (draft.x || '') === (saved.x || '') || ficha?.id !== sel || !ficha.dt0) return null;
+	const { t, st, l } = { ...ficha.dt0, ...ItemEditLive.dataOf(draft.x || '') };
+	return { t, st, l };
 }
+/** Roda `fn` com o tipo, a posição e o View do rascunho valendo (ficha, prévia e provar antes de salvar); ao sair o jogo volta ao salvo. */
+function withDraftLook(fn) {
+	const data = draftData(), hasView = !!draft && !!saved && (draft.w !== saved.w || !!files?.sprite);
+	if (!data && !hasView) return fn();
+	const view = !hasView ? undefined : files?.sprite ? files.sprite.prev.view : draft.w === '' ? null : Number(draft.w);
+	ItemVisual.forget(sel);   // o "tem sprite?" guardado é do que está salvo
+	try { return ItemMeta.withDraft(sel, { data, view }, fn); } finally { ItemVisual.forget(sel); }
+}
+/** Onde o item aberto aparece no personagem, contando o rascunho. */
+const lookNow = () => (sel ? withDraftLook(() => ItemVisual.lookOf(sel)) : null);
+const wearsNow = () => withDraftLook(() => ItemEditLive.wearsView(sel));
 /** View do rascunho (só quando difere do salvo), para a prévia. */
 const draftView = id => (id === sel && files?.sprite ? files.sprite.prev.view : id === sel && draft && saved && draft.w !== saved.w && draft.w !== '' ? Number(draft.w) : undefined);
 /** Prévia automática (#984): abre sozinha quando o item tem o que mostrar e a aba Visual está na frente. */
@@ -2430,7 +2462,7 @@ function showVisual(delay = 0) {
 	visualTimer = setTimeout(() => {
 		const empty = $('.ie-stage .empty');
 		if (!sel || prefs.tab !== 'visual' || !win.__active) return;
-		const look = ItemVisual.lookOf(sel);
+		const look = lookNow();
 		if (!look) {
 			visual?.close();
 			if (empty) { empty.hidden = false; empty.textContent = 'Este item não aparece no personagem: não há desenho para mostrar.'; }
@@ -2438,7 +2470,7 @@ function showVisual(delay = 0) {
 			return;
 		}
 		// o View do rascunho entra pelo `view` do visualizador: trocar classe ou sexo não volta ao desenho do item (#984)
-		if (!visual) visual = ItemVisual.attach(() => $('.ie-stage'), { fail: t => toast(t, 'warn'), view: draftView, layer: () => draft?.m });
+		if (!visual) visual = ItemVisual.attach(() => $('.ie-stage'), { fail: t => toast(t, 'warn'), view: draftView, layer: () => draft?.m, scope: withDraftLook });
 		const ok = visual.open(sel, true);
 		if (empty) empty.hidden = !!ok;
 		paintTry();
@@ -2448,7 +2480,7 @@ function showVisual(delay = 0) {
 function paintTry() {
 	const b = $('.ie-vopen');
 	if (!b) return;
-	const look = sel ? ItemVisual.lookOf(sel) : null;
+	const look = lookNow();
 	const on = !!look && ItemVisual.isTrying(look.fx || 0);
 	b.disabled = !look || !look.part && !look.fx;
 	b.textContent = on ? 'Tirar do personagem' : 'Provar no personagem';
@@ -2456,11 +2488,11 @@ function paintTry() {
 	b.classList.toggle('pri', !on);
 }
 function tryOnMe() {
-	const look = ItemVisual.lookOf(sel);
+	const look = lookNow();
 	if (!look) return;
 	if (ItemVisual.isTrying(look.fx || 0)) ItemVisual.untry();
 	else {
-		const err = withDraftView(() => ItemVisual.tryItem(sel, () => draft?.m));
+		const err = withDraftLook(() => ItemVisual.tryItem(sel, () => draft?.m));
 		if (err) toast(err, 'warn');
 		else toast('Vestido no seu personagem (só neste client). Afaste a janela para ver.', 'ok');
 	}
@@ -2706,7 +2738,7 @@ win.init = function () {
 	}));
 	$('.ie-gal').addEventListener('click', () => pickSprite());
 	enviar = EnviarSprite.create({
-		dialog, closeDialog, toast, esc, id: () => sel, name: () => draft?.n || nameOf(sel), look: () => (sel ? ItemVisual.lookOf(sel) : null),
+		dialog, closeDialog, toast, esc, id: () => sel, name: () => draft?.n || nameOf(sel), look: lookNow, scope: withDraftLook, bothPlaces,
 		view: () => Number(draft?.w) || 0, own: ownOf, pending: () => files?.sprite || null, pics: currentPics, use: useSprite, onLeave: fn => (dialogLeave = fn),
 	});
 	$('.ie-send').addEventListener('click', () => enviar.open());
@@ -2829,7 +2861,7 @@ win.init = function () {
 	});
 	dados = DadosPane.create({
 		$, $$, toast, root: () => win.getRoot(), sel: () => sel, draft: () => draft, ficha: () => ficha,
-		changed: () => { paintFoot(); paintCards(); }, focused: () => win.getRoot()?.activeElement,
+		changed: () => dataChanged(), focused: () => win.getRoot()?.activeElement,
 	});
 	bonus = BonusPane.create({
 		$, $$, prefs, toast, esc, nameOf, dialog, closeDialog, setTab, allIds,

@@ -290,7 +290,7 @@ export function create(ctx) {
 		const q = s => box.querySelector(s);
 		const status = t => { q('.es-st').textContent = t || '\u00a0'; q('.es-st').title = t || ''; };
 		let list = [], cur = null, set = null, prev = null, turn = 0, handed = false, pics = null, had = null;
-		const visual = ItemVisual.attach(() => q('.sp-stage'), { fail: t => toast(t, 'warn'), view: () => prev?.view });
+		const visual = ItemVisual.attach(() => q('.sp-stage'), { fail: t => toast(t, 'warn'), view: () => prev?.view, scope: ctx.scope });
 		const color = SpriteColor.attach(q('.es-color'), { onChange: v => { if (set) { set.color = v; prev?.repaint(); } } });
 		const alive = t => box.isConnected && t === turn;
 		ctx.onLeave(() => { turn++; visual.close(); if (!handed) prev?.release(); });
@@ -407,7 +407,7 @@ export function create(ctx) {
 				const all = Intake.group(files);
 				list = all.filter(d => d.kind === kind || kind === 'r');
 				cur = null;
-				if (!list.length) throw new Error(all.length ? `Só achei desenho de ${PART[all[0].kind]}, e este item é ${PART[kind]}.` : 'Não achei nenhum desenho de personagem (só sprite de chão ou imagens).');
+				if (!list.length) throw new Error(all.length ? ctx.bothPlaces() ? 'Só achei desenho de capa, e este item também está marcado na cabeça. Na aba Dados, deixe só a Capa marcada.' : `Só achei desenho de ${PART[all[0].kind]}, e este item é ${PART[kind]}.` : 'Não achei nenhum desenho de personagem (só sprite de chão ou imagens).');
 				drawList();
 				status(list.length === 1 ? '' : `${list.length.toLocaleString('pt-BR')} desenhos: escolha um na lista.`);
 				if (list.length === 1) await take(list[0]);
@@ -429,6 +429,7 @@ export function create(ctx) {
 			else files = await fromView(now, view, status).catch(() => new Map());
 			if (!alive(t)) return;
 			if (!files.size) { status(''); toast('Não achei os arquivos do desenho atual no jogo.', 'bad'); return; }
+			if (kind === 'h' && (mine ? mine.set.kind : now) === 'r') { status(''); toast('O desenho atual é de capa e não serve na cabeça: envie um de chapéu.', 'warn'); return; }
 			list = [{ name, kind: mine ? mine.set.kind : now, files, color: tint, loose: [] }];
 			await take(list[0]);
 			if (tint && set) color.reset(tint);

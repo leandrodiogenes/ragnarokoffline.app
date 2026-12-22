@@ -18,6 +18,7 @@
  *   ItemMeta.hatEffect(item)       // efeito de chapéu que o item liga (aura, pé...) ou 0 (#913)
  *   ItemMeta.view(item)            // View do item_db (visual que o servidor manda: chapéu, capa, escudo) ou 0 (#913)
  *                                  // (com a correção do editor de itens por cima, #929; baseView = sem ela)
+ *   ItemMeta.withDraft(item, { data, view }, fn)   // roda fn com o rascunho do editor valendo e volta ao que era (#1071)
  *
  * Regra de classe = a do rAthena renewal (pc_job_can_use_item + pc_isItemClass).
  */
@@ -430,6 +431,19 @@ export function setLiveData(item, o) {
 	if ('tr' in o) r[9] = (r[9] & ~1) | ((Number(o.tr) & 8) ? 1 : 0);
 	LIVE_ROW[id] = r;
 }
+/**
+ * Rascunho do editor (#1071): roda `fn` com o item valendo com estes Dados e/ou este View e devolve o resultado; ao sair, tudo volta como
+ * estava. Só para código síncrono: nada do que não foi salvo chega ao resto do jogo. Pode ser chamada dentro dela mesma.
+ */
+export function withDraft(item, { data = null, view: look } = {}, fn) {
+	const id = String(idOf(item)), hadRow = id in LIVE_ROW, wasRow = LIVE_ROW[id], hadView = id in LIVE_VIEW, wasView = LIVE_VIEW[id];
+	if (data) setLiveData(id, data);
+	if (look !== undefined) setLiveView(id, look);
+	try { return fn(); } finally {
+		if (hadRow) LIVE_ROW[id] = wasRow; else delete LIVE_ROW[id];
+		if (hadView) LIVE_VIEW[id] = wasView; else delete LIVE_VIEW[id];
+	}
+}
 /** Linha compilada, sem a correção do editor (para a aba Dados comparar). */
 export const baseRow = item => META.i[String(idOf(item))] || null;
 /** View da tabela compilada, sem a correção do editor. */
@@ -438,7 +452,7 @@ export function baseView(item) {
 }
 
 const ItemMeta = {
-	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, withDraft, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

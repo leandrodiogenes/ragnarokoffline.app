@@ -430,7 +430,8 @@ function pumpThumbs() {
 	}
 }
 
-export function attach(host, { fail = () => {}, view = null, layer = null } = {}) {
+export function attach(host, { fail = () => {}, view = null, layer = null, scope = fn => fn() } = {}) {
+	// `scope(fn)`: roda `fn` com o rascunho do item valendo (tipo, posição e View ainda não salvos, editor de itens #1071)
 	// `layer()`: camada do desenho na Capa ainda não salva ('a' | 'f' | 't', editor de itens #941)
 	// `view(id)`: View de fora (rascunho do editor de itens, #984) para chapéu e capa; trocar classe ou sexo mantém ele
 	let viewer = null, raf = 0, current = 0, parent = null;
@@ -438,7 +439,8 @@ export function attach(host, { fail = () => {}, view = null, layer = null } = {}
 	const api = {
 		get active() { return !!viewer?.active; },
 		/** `keep`: mesma peça com outra classe/sexo; mantém o estado do visualizador (ação, direção, pausa, zoom, posição). */
-		open(id, keep = false) {
+		open(id, keep = false) { return scope(() => api.show(id, keep)); },
+		show(id, keep) {   // só pelo open: o `scope` precisa valer aqui dentro
 			const L0 = lookOf(id);
 			const ov = view && L0?.part && L0.part !== 'weapon' && L0.part !== 'shield' ? view(id) : undefined;
 			const L = ov === undefined || ov === null ? L0 : { ...L0, v: Number(ov), view: Number(ov) };
@@ -499,7 +501,7 @@ export function attach(host, { fail = () => {}, view = null, layer = null } = {}
 				};
 				b.addEventListener('click', () => {
 					if (isTrying(L.fx)) untry();
-					else { const err = tryItem(id); if (err) fail(err); }
+					else { const err = scope(() => tryItem(id, layer)); if (err) fail(err); }
 					paint();
 				});
 				paint();
