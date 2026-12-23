@@ -6,6 +6,7 @@
  *   box.innerHTML = MobPicker.HTML + ...;          // dentro de um .ui-dialog da janela; a CSS da janela soma MobPicker.CSS
  *   const pick = MobPicker.attach(box, { prefs, taken: id => 'já cai: 5%', changed: chosen => ... });
  *   attach(box, { start: [ids] })                  // já marcados ao abrir
+ *   Ordem (nível, nome ou ID) e sentido: `prefs.pickSort` e `prefs.pickDesc`, lembrados entre um diálogo e outro.
  *   attach(box, { one: true })                     // um só: clicar em outro troca
  *   pick.chosen                                    // Set de ids; pick.onlyMvp(true) limita a MVPs; pick.refresh() relê `taken`
  *   MobPicker.mobOf(id), nameOf(id), line(mob), tag(mob), whereHtml(mob), canvasHtml(id) + watch(el)   // para uma linha de lista própria
@@ -15,6 +16,7 @@ import MobLook from 'DB/Monsters/MobLook.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { RACES, ELEMENTS, SIZES } from 'UI/Components/CacadasWindow/CacadasShared.js';
 
+const collator = new Intl.Collator('pt-BR');
 const STEP = 200;   // linhas por vez; o resto entra ao rolar
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const num = n => Number(n).toLocaleString('pt-BR');
@@ -32,6 +34,8 @@ export const CSS = `
 .mp-flt{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;flex:none}
 .mp-flt .ui-search{flex:1;min-width:150px}
 .mp-flt .lv{width:58px}
+.mp-flt [hidden]{display:none}
+.mp-ord{display:inline-flex;gap:4px;align-items:center;flex:none}.mp-ord .mp-dir{flex:none;width:30px;padding:0}
 .mp-flt label{color:var(--ui-tx-2);display:inline-flex;gap:5px;align-items:center}
 .mp-list{flex:1;min-height:0;overflow:auto;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well)}
 .mp-row{display:flex;align-items:center;gap:8px;padding:2px 10px;height:46px;box-sizing:border-box;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 46px}
@@ -97,7 +101,8 @@ export function whereHtml(m) {
 	return list.map(([n, map]) => `<span data-map="${esc(map)}">${esc(n)}</span>`).join(', ') + (m.maps.length > list.length ? ` · ${m.maps.length} mapas` : '');
 }
 const opt = (list, all) => `<option value="">${all}</option>${list.map((t, i) => `<option value="${i}">${t}</option>`).join('')}`;
-export const HTML = `<div class="mp-flt"><input class="mp-q" data-ui-search placeholder="Nome ou ID do monstro"><input class="mp-map" data-ui-search placeholder="Mapa (nome ou código)"></div>
+export const HTML = `<div class="mp-flt"><input class="mp-q" data-ui-search placeholder="Nome ou ID do monstro"><input class="mp-map" data-ui-search placeholder="Mapa (nome ou código)">
+		<span class="mp-ord"><span class="ui-select"><select class="mp-sort" title="Ordem da lista"><option value="lv">Por nível</option><option value="name">Por nome</option><option value="id">Por ID</option></select></span><button class="ui-iconbtn mp-dir" type="button"></button></span></div>
 	<div class="mp-flt"><label>Nível <input class="ui-input lv mp-lo" inputmode="numeric" placeholder="de"> a <input class="ui-input lv mp-hi" inputmode="numeric" placeholder="até"></label>
 		<span class="ui-select"><select class="mp-race" title="Raça">${opt(RACES, 'Toda raça')}</select></span><span class="ui-select"><select class="mp-ele" title="Elemento">${opt(ELEMENTS, 'Todo elemento')}</select></span>
 		<span class="ui-select"><select class="mp-boss" title="Tipo"><option value="">Comuns, chefes e MVPs</option><option value="0">Só comuns</option><option value="1">Só chefes</option><option value="2">Só MVPs</option></select></span>
@@ -110,6 +115,8 @@ export const HTML = `<div class="mp-flt"><input class="mp-q" data-ui-search plac
 export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, one = false, start = [] } = {}) {
 	const q = s => box.querySelector(s), list = q('.mp-list'), chosen = new Set(start);
 	let hits = [], out = 0, timer = 0, mvp = false;
+	const by = (a, b) => (prefs.pickSort === 'name' ? collator.compare(a.name, b.name) : prefs.pickSort === 'id' ? a.id - b.id : a.lv - b.lv);
+	const paintDir = () => { const b = q('.mp-dir'); b.textContent = prefs.pickDesc ? '↓' : '↑'; b.title = `${prefs.pickDesc ? 'Do maior para o menor, ou de Z a A' : 'Do menor para o maior, ou de A a Z'} (clique inverte)`; };
 	const draw = () => {
 		const part = hits.slice(out, out + STEP);
 		list.insertAdjacentHTML('beforeend', part.map(m => {
@@ -133,7 +140,7 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, 
 		const race = q('.mp-race').value, ele = q('.mp-ele').value, boss = mvp ? '2' : q('.mp-boss').value, only = q('.mp-only').checked;
 		hits = [...cat.mobs.values()].filter(m => m.lv >= lo && m.lv <= hi && (!race || m.race === +race) && (!ele || m.ele === +ele) && (!boss || m.boss === +boss) && (!only || m.maps.length || m.made)
 			&& (!text || (/^\d+$/.test(text) ? String(m.id).startsWith(text) : lower(m.name).includes(text) || lower(m.en).includes(text)))
-			&& (!map || m.maps.some(([x]) => x.includes(map) || lower(mapDisplay(x)).includes(map)))).sort((a, b) => a.lv - b.lv || a.id - b.id);
+			&& (!map || m.maps.some(([x]) => x.includes(map) || lower(mapDisplay(x)).includes(map)))).sort((a, b) => (prefs.pickDesc ? -1 : 1) * by(a, b) || a.id - b.id);
 		out = 0;
 		list.replaceChildren();
 		list.scrollTop = 0;
@@ -143,6 +150,10 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, 
 	};
 	const refresh = () => { for (const m of [...chosen]) if (taken(m) || (mvp && mobOf(m)?.boss !== 2)) chosen.delete(m); find(); };
 	q('.mp-only').checked = !prefs.dropAnyMob;
+	q('.mp-sort').value = ['name', 'id'].includes(prefs.pickSort) ? prefs.pickSort : 'lv';
+	paintDir();
+	q('.mp-sort').addEventListener('change', e => { prefs.pickSort = e.target.value; prefs.save?.(); });   // o `input` da faixa refaz a lista
+	q('.mp-dir').addEventListener('click', () => { prefs.pickDesc = !prefs.pickDesc; prefs.save?.(); paintDir(); find(); });
 	if (one) q('.mp-all').hidden = true;   // antes de aparecer: nada sai do lugar depois
 	list.addEventListener('scroll', () => { if (out < hits.length && list.scrollTop + list.clientHeight > list.scrollHeight - 400) draw(); });
 	box.addEventListener('input', e => { if (e.target.closest('.mp-flt')) { clearTimeout(timer); timer = setTimeout(find, 150); } });
