@@ -82,7 +82,7 @@ std::map<std::pair<int16, uint32>, s_chefe_state> collect(int16 only_m, uint32 o
 	std::map<std::pair<int16, uint32>, s_chefe_state> out;
 	std::set<const spawn_data*> seen;
 	auto wanted = [&](const spawn_data* s) {
-		return s != nullptr && s->id > 0 && !mob_created(static_cast<uint32>(s->id)) && (only_m < 0 || static_cast<int16>(s->m) == only_m)
+		return s != nullptr && s->id > 0 && (only_m < 0 || static_cast<int16>(s->m) == only_m)
 			&& (only_mob == 0 || static_cast<uint32>(s->id) == only_mob) && is_chefe(static_cast<uint32>(s->id));
 	};
 	auto add_line = [&](const spawn_data* s) {
@@ -195,7 +195,7 @@ std::string chefes_list(map_session_data* sd) {
 			if (const auto mob = mob_db.find(id); mob != nullptr)
 				cards.insert(card_of(*mob));
 		for (const auto& [id, mob] : mob_db)
-			if (mob != nullptr && !mob_created(id) && mob->get_bosstype() == BOSSTYPE_MVP)
+			if (mob != nullptr && mobnovo_counts(id, 'a') && mob->get_bosstype() == BOSSTYPE_MVP)
 				cards.insert(card_of(*mob));
 		for (const int32 card : cards) {
 			const int32 tier = card > 0 ? album_tier(static_cast<t_itemid>(card)) : 0;

@@ -18,6 +18,7 @@ import { decode } from 'UI/Components/LegadoWindow/LegadoTabuleiro.js';
 import ArsenalWindow, { markText } from 'UI/Components/ArsenalWindow/ArsenalWindow.js';
 import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
+import MobLook from 'DB/Monsters/MobLook.js';
 import html from './CompendioWindow.html?raw';
 import css from './CompendioWindow.css?raw';
 /** Nome de mapa e de monstro com o tooltip deles (#371, #375). */
@@ -149,6 +150,15 @@ function card(title, lines, part, buttons) {
 	c.append(el('h3', '', title), el('b', '', lines[0]), bar, ...lines.slice(1).map(t => el('div', '', t)), foot);
 	return c;
 }
+/** Monstros criados no Editor de monstros que estão no Bestiário (#1150); nenhum = sem cartão. Os pontos deles já entram no cartão do Bestiário. */
+function madeCard(best) {
+	const all = MobLook.counts('b'), kills = new Map(best.kills), mvps = new Map(best.mvps.map(m => [m[0], m]));
+	if (!all.length) return null;
+	const hunted = all.filter(id => kills.get(id) > 0), stars = all.reduce((n, id) => n + STARS.filter(([bit]) => mvps.get(id)?.[1] & bit).length, 0);
+	const fast = all.map(id => mvps.get(id)).filter(m => m?.[2] > 0).sort((a, b) => a[2] - b[2])[0];
+	return card('Monstros próprios', [`${fmt(hunted.length)} de ${fmt(all.length)} já caçados`, `${fmt(hunted.reduce((n, id) => n + kills.get(id), 0))} abates, ${fmt(stars)} ${stars === 1 ? 'estrela' : 'estrelas'} de MVP`,
+		fast ? `Luta mais rápida: ${mobName(fast[0])}, ${(fast[2] / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s` : 'Nenhum MVP próprio vencido ainda'], hunted.length / all.length, [btn('Abrir', () => BestiarioWindow.openTab('mobs', hunted[0] || all[0]))]);
+}
 function drawSum() {
 	const { best, legacy, board, ars } = now, out = [], part = (steps, n) => { const next = nextOf(steps, n); if (!next) return 1; const from = steps[steps.indexOf(next) - 1] || 0; return (n - from) / (next - from); };
 	const line = (steps, n, text) => { const next = nextOf(steps, n); return next ? `Faltam ${fmt(next - n)} para ${text(steps.indexOf(next))}` : 'Todos os marcos alcançados'; };
@@ -156,6 +166,7 @@ function drawSum() {
 		out.push(card('Bestiário', [`${fmt(best.total)} pontos`, `${fmt(best.kills.length)} monstros diferentes caçados`, line(best.gt, best.total, i => MARKS[i])], part(best.gt, best.total), [btn('Monstros', () => BestiarioWindow.openTab('mobs')), btn('Mapas', () => BestiarioWindow.openTab('maps'))]));
 		out.push(card('MVPs', [`${fmt(best.stars)} estrelas`, `${fmt(best.variety)} MVPs diferentes`, line(best.st, best.stars, i => `dano contra chefes +${i + 1}%`)], part(best.st, best.stars), [btn('Abrir', () => BestiarioWindow.openTab('mvps'))]));
 	}
+	if (best && madeCard(best)) out.push(madeCard(best));
 	if (ars) out.push(card('Arsenal', [`${fmt(ars.points)} pontos`, `${fmt(ars.have.length)} equipamentos no álbum`, line(ars.marks, ars.points, i => markText(ars, i + 1))], part(ars.marks, ars.points), [btn('Equipamentos', () => ArsenalWindow.openTab('items')), btn('Mapas', () => ArsenalWindow.openTab('maps'))]));
 	if (legacy) out.push(card('Legado de classes', [`${fmt(legacy.ranks)} ranks`, `${fmt(legacy.paths.filter(p => p[0] >= legacy.lv[0]).length)} classes com rank`, legacy.now ? `EXP +${legacy.now}% neste personagem` : 'EXP extra para os personagens menores'], legacy.ranks / (PATHS.length * legacy.lv.length), [btn('Abrir', () => LegadoWindow.openTab('list'))]));
 	if (board) {
@@ -217,6 +228,7 @@ function draw() {
 	box.scrollTop = top;
 }
 
+window.addEventListener('ro-mobcriado', () => { fixed = null; if (win.__active) refresh(true); });
 win.setTransport = fn => { ask = fn; };
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
 win.close = function () { keepOpen = false; this.remove(); };

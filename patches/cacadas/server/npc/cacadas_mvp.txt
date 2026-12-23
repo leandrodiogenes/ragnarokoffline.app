@@ -16,6 +16,9 @@
 // Grupos ($@ccm_grp$ = NPC do servidor que cria o MVP; #144): um vivo por vez. O
 // sorteado é o único com $ccm_n_ de verdade; os outros ficam com 2147483647, que o
 // bot lê como "não vai nascer". $@ccm_bykill = nasce por abates (lhz_dun_n), não por tempo.
+// MVPs criados no Editor de monstros (#1139): o map-server entrega a lista em $@mgo_row$[] ("monstro|mapa|segundos|quantos|
+// onde conta|carta|nível|nome", total em $@mgo_n - 1) e chama OnOwn; F_CCM_Own refaz as linhas depois de $@ccm_base e os
+// MVPs do fim de $@cc_mvp. Um spawn por MVP, com a chave "<mapa>_<monstro>_<n>": o relógio e o tempo próprio valem como nos outros.
 // Pedidos (pela ponte do cacadas_ctrl): "mvpstate" (todos) e "adm_mr*" (admin).
 // =============================================================================
 -	script	cacadas_mvp	-1,{
@@ -24,6 +27,10 @@
 OnInit:
 	callfunc "F_CCM_Table";
 	deletearray $@ccm_gid;
+	deletearray $@ccm_fl$;
+	$@mgo_n = 0;             // o map-server entrega os MVPs criados em até 3 s
+	$@ccm_seen = 0;
+	$@ccm_gap = 0;
 	$@ccm_rm = 0;
 	$@ccm_prog = 0;
 	$@ccm_pause = 0;
@@ -42,6 +49,8 @@ OnInit:
 	// Relógio parado com o servidor desligado: empurra quem ainda ia nascer.
 	if (!$ccm_offclock && $ccm_hb > 0 && .@now > $ccm_hb) {
 		.@gap = .@now - $ccm_hb;
+		$@ccm_gap = .@gap;
+		$@ccm_was = $ccm_hb;
 		freeloop(1);
 		for (.@i = 0; .@i < getarraysize($@ccm_mob); .@i++) {
 			.@v$ = "$ccm_n_" + $@ccm_key$[.@i];
@@ -51,7 +60,8 @@ OnInit:
 	}
 	$ccm_hb = .@now;
 	$ccm_boot = .@now;
-	debugmes "[cacadas_mvp] " + getarraysize($@ccm_mob) + " spawns de MVP sob controle do mod";
+	$@ccm_base = getarraysize($@ccm_mob);
+	debugmes "[cacadas_mvp] " + $@ccm_base + " spawns de MVP sob controle do mod";
 	callfunc "F_CCM_Tick";
 	initnpctimer;
 	end;
@@ -60,6 +70,12 @@ OnTimer15000:
 	$ccm_hb = gettimetick(2);
 	callfunc "F_CCM_Tick";
 	initnpctimer;
+	end;
+
+// A lista dos MVPs criados mudou (mobnovo.cpp).
+OnOwn:
+	callfunc "F_CCM_Own";
+	callfunc "F_CCM_Tick";
 	end;
 
 // Aviso "MVP nasceu" para todos online: a janela de Caçadas mostra no topo da tela.
@@ -79,6 +95,92 @@ OnMvpDead:
 	}
 	callfunc "F_CCM_Dead", .@g, .@who$;
 	end;
+}
+
+// Refaz o fim da tabela com os MVPs criados. Quem continua guarda o monstro vivo; quem saiu some sem loot.
+function	script	F_CCM_Own	{
+	.@base = $@ccm_base;
+	.@all = getarraysize($@ccm_mob);
+	.@n = 0;    // spawns
+	.@u = 0;    // monstros diferentes
+	freeloop(1);
+	for (.@r = 0; .@r < $@mgo_n - 1; .@r++) {
+		deletearray .@p$;
+		explode(.@p$, $@mgo_row$[.@r], "|");
+		.@mob = atoi(.@p$[0]);
+		.@q = atoi(.@p$[3]);
+		if (.@last != .@mob) {   // as linhas de um monstro vêm juntas
+			.@last = .@mob;
+			.@um[.@u] = .@mob;
+			.@us$[.@u] = .@p$[1] + ":" + .@q;
+			.@u++;
+		} else {
+			.@w = .@u - 1;
+			.@us$[.@w] = .@us$[.@w] + "," + .@p$[1] + ":" + .@q;
+		}
+		if (.@q > 20) continue;   // em bando: nasce pela lista do mapa, fora do relógio (MVP_CLOCK_MAX)
+		for (.@k = 0; .@k < .@q; .@k++) {
+			.@m[.@n] = .@mob;
+			.@mp$[.@n] = .@p$[1];
+			.@d[.@n] = atoi(.@p$[2]);
+			.@ky$[.@n] = .@p$[1] + "_" + .@mob + "_" + .@k;
+			.@fl$[.@n] = .@p$[4] + "." + .@p$[5];
+			.@g[.@n] = 0;
+			.@n++;
+		}
+	}
+	for (.@i = .@base; .@i < .@all; .@i++) {
+		if ($@ccm_gid[.@i] < 1) continue;
+		for (.@j = 0; .@j < .@n; .@j++)
+			if (.@ky$[.@j] == $@ccm_key$[.@i]) break;
+		if (.@j < .@n) .@g[.@j] = $@ccm_gid[.@i];
+		else callfunc "F_CCM_Remove", .@i, 0;
+	}
+	.@now = gettimetick(2);
+	for (.@j = 0; .@j < max(.@n, .@all - .@base); .@j++) {   // passou do fim: 0 e "" tiram a posição do array
+		.@i = .@base + .@j;
+		$@ccm_gid[.@i] = .@g[.@j];
+		$@ccm_map$[.@i] = .@mp$[.@j];
+		$@ccm_x[.@i] = 0;
+		$@ccm_y[.@i] = 0;
+		$@ccm_xs[.@i] = 0;
+		$@ccm_ys[.@i] = 0;
+		$@ccm_d1[.@i] = .@d[.@j];
+		$@ccm_d2[.@i] = 0;
+		$@ccm_key$[.@i] = .@ky$[.@j];
+		$@ccm_fl$[.@i] = .@fl$[.@j];
+		$@ccm_grp$[.@i] = "";
+		$@ccm_bykill[.@i] = 0;
+		$@ccm_mob[.@i] = .@m[.@j];
+		if (.@j >= .@n) continue;
+		// relógio parado com o servidor desligado: o mesmo empurrão que o OnInit deu nos outros
+		.@v$ = "$ccm_n_" + .@ky$[.@j];
+		if (!$@ccm_seen && $@ccm_gap > 0 && getd(.@v$) > $@ccm_was) setd .@v$, getd(.@v$) + $@ccm_gap;
+	}
+	$@ccm_seen = 1;
+	// A lista de MVPs (janela, sorteio e admin das Caçadas)
+	if ($@cc_mvpb == 0) $@cc_mvpb = getarraysize($@cc_mvp);
+	.@old = getarraysize($@cc_mvp) - $@cc_mvpb;
+	for (.@j = 0; .@j < max(.@u, .@old); .@j++) {
+		$@cc_mvp[$@cc_mvpb + .@j] = .@um[.@j];
+		$@cc_mvpsp$[$@cc_mvpb + .@j] = .@us$[.@j];
+	}
+	freeloop(0);
+	donpcevent "cacadas_ctrl::OnOwnMvps";
+	return;
+}
+
+// O MVP criado getarg(0) entra no sorteio das caçadas? Monstro do jogo: sempre 1.
+function	script	F_CCM_Hunts	{
+	.@mob = getarg(0);
+	if (.@mob < 31000 || .@mob > 31999) return 1;
+	for (.@r = 0; .@r < $@mgo_n - 1; .@r++) {
+		if (!compare("*" + $@mgo_row$[.@r], "*" + .@mob + "|")) continue;
+		deletearray .@p$;
+		explode(.@p$, $@mgo_row$[.@r], "|");
+		return compare(.@p$[4], "c");
+	}
+	return 0;
 }
 
 // Índice do spawn cujo monstro vivo é este GID (-1 = nenhum).
@@ -329,9 +431,9 @@ function	script	F_CCM_State	{
 		.@o$ += (.@i ? "~" : "") + .@i + ":" + $@ccm_mob[.@i] + ":" + $@ccm_map$[.@i] + ":" + .@st
 			+ ":" + .@next + ":" + getd("$ccm_d_" + .@k$) + ":" + getd("$ccm_c_" + .@k$)
 			+ ":" + callfunc("F_CCM_Clean", getd("$ccm_k_" + .@k$ + "$")) + ":" + getd("$ccm_s_" + .@k$);
-		if (getarg(0, 0))  // admin: + x, y, área, tempo padrão (s), variação, tempo próprio (min)
+		if (getarg(0, 0))  // admin: + x, y, área, tempo padrão (s), variação, tempo próprio (min), "onde conta.carta" (só MVP criado)
 			.@o$ += ":" + $@ccm_x[.@i] + ":" + $@ccm_y[.@i] + ":" + $@ccm_xs[.@i] + ":" + $@ccm_ys[.@i]
-				+ ":" + $@ccm_d1[.@i] + ":" + $@ccm_d2[.@i] + ":" + getd("$ccm_m_" + .@k$);
+				+ ":" + $@ccm_d1[.@i] + ":" + $@ccm_d2[.@i] + ":" + getd("$ccm_m_" + .@k$) + ":" + $@ccm_fl$[.@i];
 	}
 	freeloop(0);
 	return "ok|" + .@now + "|" + .@o$;

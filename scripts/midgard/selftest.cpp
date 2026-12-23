@@ -1,5 +1,6 @@
 // Só entra no build de teste (build-test.sh); nunca no servidor do jogo.
 // Recicla itens de um personagem falso e confere mochila, saldos e recusas. Chamado por `@midgard selftest`.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -32,6 +33,7 @@
 #include "../packets.hpp"
 #include "../storage.hpp"
 #include "album.hpp"
+#include "bossnia.hpp"
 #include "atlas.hpp"
 #include "chefes.hpp"
 #include "arsenal.hpp"
@@ -2443,7 +2445,7 @@ void midgard_selftest() {
 				me("343 reativar 31235");
 				const bool n_on = has("\"nv\":1") && alive(31235) == 7;
 				me("344 visual");
-				const bool n_vis = has("[31234,\"Drag%C3%A3o%20Velho\",\"\",150,1039,1,\"\"]") && has("[31235,\"Bolha%20Azul\",\"1039\",0,1002,1,\"\"]");
+				const bool n_vis = has("[31234,\"Drag%C3%A3o%20Velho\",\"\",150,1039,1,\"\",\"\"]") && has("[31235,\"Bolha%20Azul\",\"1039\",0,1002,1,\"\",\"\"]");
 				me("345 set 31234 ex=n=Drag%C3%A3o;s=ro_m31234_0a1b2c3d at=lv.99");
 				me("346 arquivos");
 				const bool n_file = has("ok|{\"f\":[\"ro_m31234_0a1b2c3d\"]}") && novo->lv == 99;
@@ -2491,7 +2493,7 @@ void midgard_selftest() {
 					const bool l_undo = plain->get_bosstype() == BOSSTYPE_MVP && plain->mvpitem.size() == 1;
 					me("368 set 31235 ex=n=Bolha%20Azul;e=678.679");
 					me("369 visual");
-					const bool l_fx = has("\"678.679\"]");
+					const bool l_fx = has("\"678.679\",\"\"]");
 					// fases: um Poring de verdade, apanhando
 					const int32 gid = mob_once_spawn(sd, sd->m, 175, 200, "--ja--", 1002, 1, "", SZ_SMALL, AI_NONE);
 					mob_data* pig = map_id2md(gid);
@@ -2536,6 +2538,97 @@ void midgard_selftest() {
 					const bool l_reset = luta_text(1002).empty() && mob_db.find(1002)->skill.size() != 1 && mob_db.find(31234)->skill.size() == had;
 					ShowInfo("MGT luta: %d %d%d%d%d%d%d%d%d%d%d%d%d%d\n", l_try, l_list, l_same, l_add, l_game, l_no, l_mvp, l_mini, l_undo, l_fx, l_phase, l_heal, l_boot, l_reset);
 					check("mobluta: habilidades, falas, capangas, chefe, MVP, fases, histórico, reinício", l_try && l_list && l_same && l_add && l_game && l_no && l_mvp && l_mini && l_undo && l_fx && l_phase && l_heal && l_boot && l_reset);
+				}
+				// onde cada criado conta (#1139): Bestiário, Álbum, Chefes, Bossnia e o relógio das Caçadas
+				{
+					const uint32 acc = 2000001;
+					auto cat = []() { midgard::bestiary_ui(0, sd, "400 cat"); return ui_last_reply.find("[31235,") != std::string::npos; };
+					auto one_of = [](uint32 id) { static mob_data* got; static uint32 want; got = nullptr; want = id;
+						map_foreachmob([](mob_data* md, va_list) { if (static_cast<uint32>(md->mob_id) == want && md->status.hp > 0 && md->prev != nullptr) got = md; return 0; }); return got; };
+					me("401 set 31235 ex=n=Bolha%20Azul;w=" + home + ":3:30 lu=t=1");   // chefe comum, nasce pela lista do mapa
+					mob_data* blob = one_of(31235);
+					bool c_best = blob != nullptr && !cat();
+					if (blob != nullptr) {
+						bestiary_kill(*blob, sd);
+						c_best = c_best && bestiary_rank(acc, 31235).kills == 0;
+						me("402 conta 31235 b 1");
+						c_best = c_best && has("\"ex\":\"n=Bolha%20Azul;c=b;w=") && cat();
+						for (int32 i = 0; i < 30; ++i)
+							bestiary_kill(*blob, sd);
+						const s_bestiary_rank up = bestiary_rank(acc, 31235);
+						me("403 conta 31235 b 0");
+						const bool gone = bestiary_rank(acc, 31235).kills == 0 && !cat();
+						me("404 undo 31235");
+						c_best = c_best && up.kills == 30 && up.rank == 1 && gone && bestiary_rank(acc, 31235).kills == 30 && mobnovo_extra(31235).find("c=b") != std::string::npos;
+					}
+					// carta própria: entra no Álbum só enquanto um criado que conta nele a derruba; a do jogo não muda de tier
+					auto card = std::make_shared<item_data>(*item_db.find(4147));
+					card->nameid = 2999990;
+					item_db.put(2999990, card);
+					const int32 game_tier = album_tier(4147);
+					me("405 set 31235 dr=2999990.n.100.0_4147.n.100.0");
+					bool c_album = has("ok|") && album_tier(2999990) == 0;
+					me("406 conta 31235 a 1");
+					c_album = c_album && album_tier(2999990) == 2 && (album_source(2999990) & ALBUM_MAP) != 0 && album_tier(4147) == game_tier;
+					me("407 desativar 31235");
+					c_album = c_album && album_tier(2999990) == 0 && bestiary_rank(acc, 31235).kills == 0;
+					me("408 reativar 31235");
+					c_album = c_album && album_tier(2999990) == 2;
+					const bool c_boss = chefes_list(sd).find("[31235,") != std::string::npos;
+					bool c_no = true;
+					for (const char* bad : { "conta 1002 b 1", "conta 31235 x 1", "conta 31235 b", "set 1002 ex=c=b", "set 31235 ex=n=A;c=bz" }) {
+						me(std::string("409 ") + bad);
+						if (!has("err|")) {
+							c_no = false;
+							ShowInfo("MGT conta aceitou: %s\n", bad);
+						}
+					}
+					// MVP: Bossnia pela chave dele
+					auto in_pool = []() { const auto ids = bossnia_pool(); return std::count(ids.begin(), ids.end(), 31234) == 1; };
+					const bool was_in = in_pool();
+					me("410 conta 31234 o 1");
+					bool c_pool = !was_in && in_pool() && mob_db.find(31234)->get_bosstype() == BOSSTYPE_MVP;
+					// MVP com o relógio das Caçadas (NPC de verdade, quando o teste o carrega)
+					bool c_clock = false, c_ran = false;
+					if (npc_name2id("cacadas_mvp") != nullptr) {
+						c_ran = true;
+						if (mapreg_readreg(reference_uid(add_str("$@ccm_base"), 0)) == 0) {
+							npc_event_do("cacadas_ctrl::OnInit");
+							npc_event_do("cacadas_mvp::OnInit");
+						}
+						const uint32 base_rows = static_cast<uint32>(mapreg_readreg(reference_uid(add_str("$@ccm_base"), 0)));
+						auto row = [&](uint32 i) { return mapreg_readreg(reference_uid(add_str("$@ccm_mob"), base_rows + i)); };
+						auto flags = [&](uint32 i) { const char* t = mapreg_readregstr(reference_uid(add_str("$@ccm_fl$"), base_rows + i)); return std::string(t != nullptr ? t : ""); };
+						auto listed = []() { for (uint32 i = 0; i < 600; ++i) if (mapreg_readreg(reference_uid(add_str("$@cc_mvp"), i)) == 31234) return static_cast<int32>(i); return -1; };
+						me("411 set 31234 ex=n=Drag%C3%A3o;c=co;w=" + home + ":2:600");
+						const bool r1 = base_rows > 50 && row(0) == 31234 && row(1) == 31234 && row(2) == 0 && alive(31234) == 2 && listed() > 0;
+						npc_event_do("MidgardTest::OnOwnMvp");
+						const bool r2 = flags(0).compare(0, 3, "co.") == 0 && mapreg_readreg(reference_uid(add_str("$@mgt_own"), 0)) == 1;
+						const auto all_here = mob_spawns(true), game_here = mob_spawns();
+						const uint16 idx = map_getmapdata(sd->m)->index;
+						const bool r3 = all_here.at(idx).count(31234) != 0 && all_here.at(idx).at(31234) == 2 && (game_here.count(idx) == 0 || game_here.at(idx).count(31234) == 0);
+						const bool r4 = mobnovo_spawns_step() == 0;   // nada mudou: não entrega de novo
+						const int32 kept = one_of(31234) != nullptr ? one_of(31234)->id : 0;
+						me("412 set 31234 ex=n=Drag%C3%A3o;c=co;w=" + home + ":2:900");
+						const bool r5 = alive(31234) == 2 && one_of(31234)->id == kept && mapreg_readreg(reference_uid(add_str("$@ccm_d1"), base_rows)) == 900;   // só o tempo: os vivos ficam
+						me("413 desativar 31234");
+						const bool r6 = alive(31234) == 0 && row(0) == 0 && listed() < 0 && !in_pool();
+						me("414 reativar 31234");
+						const bool r7 = alive(31234) == 2 && row(1) == 31234;
+						me("415 set 31234 ex=n=Drag%C3%A3o;c=co;w=" + home + ":25:600");   // em bando: lista do mapa
+						const bool r8 = alive(31234) == 25 && row(0) == 0 && listed() > 0;
+						npc_event_do("cacadas_mvp::OnInit");   // como num @reloadscript
+						me("416 set 31234 ex=n=Drag%C3%A3o;c=co;w=" + home + ":1:600");
+						const bool r9 = alive(31234) == 1 && row(0) == 31234 && row(1) == 0;
+						me("417 set 31234 ex=n=Drag%C3%A3o");
+						const bool r10 = alive(31234) == 0 && row(0) == 0 && listed() < 0;
+						ShowInfo("MGT relogio: %d%d%d%d%d%d%d%d%d%d base %u\n", r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, base_rows);
+						c_clock = r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9 && r10;
+					}
+					ShowInfo("MGT conta: %d%d%d%d%d\n", c_best, c_album, c_boss, c_no, c_pool);
+					check("mobnovo: onde conta (Bestiário, Álbum, Chefes, Bossnia, recusas)", c_best && c_album && c_boss && c_no && c_pool);
+					check("mobnovo: MVP no relógio das Caçadas", c_ran && c_clock);
+					item_db.erase(2999990);
 				}
 				me("349 desativar 31235");
 				map_getmapdata(sd->m)->users -= 1;

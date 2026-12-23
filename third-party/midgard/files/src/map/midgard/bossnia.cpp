@@ -29,6 +29,8 @@
 #include "bestiary.hpp"
 #include "album.hpp"
 #include "midgard.hpp"
+#include "mobedit.hpp"
+#include "mobnovo.hpp"
 #include "observatory.hpp"
 
 namespace midgard {
@@ -188,7 +190,17 @@ std::vector<int32> parse_ids(const std::string& raw) {
     }
     return ids;
 }
-std::vector<int32> pool() { return parse_ids(config_str(MODULE, "pool", DEFAULT_POOL)); }
+/// Os do jogo vêm da configuração; os criados no editor, da chave de cada um (#1139).
+std::vector<int32> game_pool() {
+    auto ids = parse_ids(config_str(MODULE, "pool", DEFAULT_POOL));
+    ids.erase(std::remove_if(ids.begin(), ids.end(), [](int32 id) { return mob_created(static_cast<uint32>(id)); }), ids.end());
+    return ids;
+}
+std::vector<int32> pool() {
+    auto ids = game_pool();
+    for (uint32 id : mobnovo_counting('o')) ids.push_back(static_cast<int32>(id));
+    return ids;
+}
 std::vector<int32> specials() { return parse_ids(config_str(MODULE, "specials", default_specials())); }
 bool has(const std::vector<int32>& ids, int32 id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); }
 std::string special_note(int32 id) {
@@ -518,8 +530,10 @@ int32 bossnia_ui(int32 fd, map_session_data* sd, const char* message) {
                 auto mob = mob_db.find(id);
                 if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos || !mob || mob->get_bosstype() != BOSSTYPE_MVP || (selected != 0 && selected != 1))
                     out = "err|ID de MVP ou escolha inválida.";
+                else if (!special && mob_created(static_cast<uint32>(id)))   // a chave dele, a mesma do admin das Caçadas e do editor
+                    out = mobedit_count_set(static_cast<uint32>(id), 'o', selected != 0, sd->status.name) ? state(sd) : "err|Não foi possível salvar.";
                 else {
-                    auto ids = special ? specials() : pool();
+                    auto ids = special ? specials() : game_pool();
                     ids.erase(std::remove(ids.begin(), ids.end(), id), ids.end());
                     if (selected) ids.push_back(id);
                     std::ostringstream serialized;

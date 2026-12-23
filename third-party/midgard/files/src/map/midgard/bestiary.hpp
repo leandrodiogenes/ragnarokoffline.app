@@ -4,7 +4,7 @@
 //                              "level":nível,"dust":a receber,"c":[abates por rank],"m":[MVP],"dc":[dust por rank],"dm":[MVP],"rt":[pontos por nível de raça],"gt":[pontos por marco]}
 //        Maestria (DEC-20): "mvps":[[monstro,estrelas,melhor luta em ms,"personagem","primeiro dia"]],"stars":total,"variety":MVPs diferentes,"st":[passos de estrelas],
 //        "vt":[passos de variedade],"star":[segundos da Veloz,dust por estrela]. Estrelas: 1 Veloz, 2 Sem cair, 4 Na mão.
-//   @bestui <req> cat      -> ok|[[monstro,"nome",nível,raça,elemento,nível do elemento,tamanho,MVP 0|1,mapas]]   (todos os que nascem em algum mapa)
+//   @bestui <req> cat      -> ok|[[monstro,"nome",nível,raça,elemento,nível do elemento,tamanho,MVP 0|1,mapas]]   (todos os que nascem em algum mapa; dos criados no editor, os que o GM pôs no Bestiário, #1139)
 //   @bestui <req> maps     -> ok|[["mapa",dá para teleportar,[[monstro,qtd]]]]
 //   @bestui <req> get <monstro>
 //     -> ok|{"hp","sp","atk":[mín,máx],"def","mdef","hit","flee","str","agi","vit","int","dex","luk","exp","job","mexp","range","speed","aggro":0|1,"matk":[mín,máx] (#371),
@@ -35,7 +35,7 @@ struct s_mob_db;
 
 namespace midgard {
 
-/// Quantos de cada monstro nascem em cada mapa (mapindex), com os MVPs do mod cacadas.
+/// Quantos de cada monstro nascem em cada mapa (mapindex), com os MVPs do mod cacadas. `created` = também os criados no editor.
 std::map<uint16, std::map<uint32, uint32>> mob_spawns(bool created = false);
 bool can_warp(map_session_data* sd, uint16 index);
 /// Chance de drop para este personagem, como no @mobinfo (mob_getdroprate: bônus de drop por raça/classe, buffs, VIP e teto).
@@ -75,6 +75,8 @@ struct s_bestiary_owned {
 	int64 kills = 0, next = 0;
 };
 std::vector<s_bestiary_owned> bestiary_owned(uint32 account_id);
+/// Mudou quais monstros criados no editor contam (#1139): refaz os pontos e recalcula quem está no jogo.
+void bestiary_created_changed();
 /// Bestiário ligado (nasce ligado: config "enabled" ausente = 1).
 bool bestiary_on();
 int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message);

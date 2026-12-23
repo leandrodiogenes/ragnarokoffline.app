@@ -62,6 +62,8 @@ int32 album_ui(const int32 fd, map_session_data* sd, const char* message);
 void album_chefes_changed();
 /// Um drop foi editado no jogo (#942): refaz de onde cada carta vem. O tier continua o dos drops do jogo (DEC-40).
 void album_drops_changed();
+/// Mudou quais monstros criados no editor contam no Álbum, ou o que eles derrubam (#1139, #1052).
+void album_created_changed();
 
 // ------------------------------------------------------------------ celebração de carta (épico 29, #413)
 // Toda carta do Álbum que entra na mochila passa pelo pc_additem; só as de fonte permitida avisam o client, que mostra a celebração

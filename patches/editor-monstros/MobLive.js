@@ -3,6 +3,9 @@
  *
  * `@mobedui visual` no primeiro mapa e a cada `@@event mobvisual`; a última lista fica no localStorage para o monstro já nascer certo na tela
  * antes de o servidor responder. Quem já está à vista é redesenhado. Evento de janela `ro-mobvisual` ({ detail: { ids } }).
+ * O aviso também chega quando muda onde um criado nasce, o que ele derruba ou onde ele conta (#1139): evento `ro-mobcriado`, para quem guarda
+ * lista de monstros ou de cartas pedir de novo.
+ * `request(verbo)` faz um pedido do editor de fora dele (admin das Caçadas); devolve o objeto ou joga o erro do servidor.
  */
 import EntityManager from 'Renderer/EntityManager.js';
 import EffectManager from 'Renderer/EffectManager.js';
@@ -13,6 +16,12 @@ import { forget } from 'UI/Components/BestiarioWindow/MobSprite.js';
 const KEY = 'MobEditor.visual';
 let ask = null, done = false, busy = null, again = false;
 export function setTransport(fn) { ask = fn; }
+export async function request(line) {
+	if (!ask) throw Error('Servidor indisponível.');
+	const text = String(await ask('mobedui', line, 15000)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1));
+}
 
 const light = e => SizeEffect.applyEffects(e._job, e, EffectManager, e.isVisible?.() !== false);
 /** `@@event mobfase <gid> <efeitos|-> <tamanho>`: o monstro mudou de fase, ou o aviso repetido de quem já mudou. */
@@ -54,6 +63,7 @@ export function sync(force = false) {
 			const list = JSON.parse(text.slice(3)).d;
 			done = true;
 			apply(list);
+			if (force) window.dispatchEvent(new CustomEvent('ro-mobcriado'));
 			try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* cheio: só perde o adiantamento */ }
 		} catch (error) {
 			console.warn('[mobedit] visual:', error?.message || error);
@@ -64,4 +74,4 @@ export function sync(force = false) {
 	})();
 	return busy;
 }
-export default { setTransport, sync, apply, phase };
+export default { setTransport, request, sync, apply, phase };

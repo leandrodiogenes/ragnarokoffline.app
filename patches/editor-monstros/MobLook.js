@@ -2,7 +2,7 @@
  * DB/Monsters/MobLook.js — nome, desenho e tamanho trocados no Editor de monstros (#1048, #1049, DEC-43). Sem interface: quem fala com o
  * servidor é o MobLive.js.
  *
- * O servidor manda [[id, nome, desenho, tamanho %, base, estado, efeitos], ...]. Desenho = ID de outro monstro ou arquivo próprio (`ro_m<id>_<hash>`,
+ * O servidor manda [[id, nome, desenho, tamanho %, base, estado, efeitos, onde conta], ...]. Desenho = ID de outro monstro ou arquivo próprio (`ro_m<id>_<hash>`,
  * em data/sprite/몬스터/). Aqui isso entra na MonsterTable e na MonsterNameTable, as mesmas que o jogo inteiro lê; o original volta quando a
  * troca sai. Monstro criado (31.000 a 31.999) sem desenho próprio usa o da base.
  *
@@ -11,6 +11,7 @@
  *   MobLook.art(id)                           de quem é o desenho: sombra, tamanho e aura vêm dele
  *   MobLook.effects(id, gid)                  efeitos trocados (da fase ou do monstro); null = os do jogo (MonsterSizeEffect)
  *   MobLook.setPhase(gid, fx, tamanho)        fase por HP (#1051): vale enquanto o servidor repete o aviso
+ *   MobLook.counts('b') → ids dos criados e ativos que contam ali (a Álbum, b Bestiário, c Caçadas, o Bossnia; #1139)
  *   MobLook.fileOf(id)                        nome do arquivo do desenho que está valendo
  */
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
@@ -22,6 +23,7 @@ const phases = new Map();   // gid → { fx: [ids] | null, size, at }
 const PHASE_MS = 10000;     // o servidor repete a cada 3 s; sem aviso, o monstro morreu longe daqui
 const natives = new Map();  // id → { t, n } como o jogo trazia
 export const isMade = id => id >= 31000 && id <= 31999;
+export const counts = where => [...looks].filter(([, l]) => l.st === 1 && l.c.includes(where)).map(([id]) => id);
 export const get = id => looks.get(Number(id)) || null;
 const native = id => (natives.has(id) ? natives.get(id).t : MonsterTable[id]);
 export const nativeName = id => (natives.has(id) ? natives.get(id).n : MonsterNameTable[id]);
@@ -53,9 +55,9 @@ function put(id, l) {
 	for (const [table, value] of [[MonsterTable, file], [MonsterNameTable, name]]) if (value === undefined) delete table[id]; else table[id] = value;
 	if (isMade(id)) for (const t of [AttackEffect.PROJECTILE, AttackEffect.SPAWN]) if (l && from in t) t[id] = t[from]; else delete t[id];
 }
-const same = (a, b) => !!a && !!b && a.n === b.n && a.s === b.s && a.z === b.z && a.b === b.b && a.st === b.st && a.e === b.e;
+const same = (a, b) => !!a && !!b && a.n === b.n && a.s === b.s && a.z === b.z && a.b === b.b && a.st === b.st && a.e === b.e && a.c === b.c;
 export function set(list) {
-	const next = new Map(list.map(([id, n, s, z, b, st, e]) => { let name = String(n || ''); try { name = decodeURIComponent(name); } catch { /* fica como veio */ } return [Number(id), { n: name, s: String(s || ''), z: Number(z) || 0, b: Number(b) || 0, st: Number(st) || 0, e: String(e || '') }]; }));
+	const next = new Map(list.map(([id, n, s, z, b, st, e, c]) => { let name = String(n || ''); try { name = decodeURIComponent(name); } catch { /* fica como veio */ } return [Number(id), { n: name, s: String(s || ''), z: Number(z) || 0, b: Number(b) || 0, st: Number(st) || 0, e: String(e || ''), c: String(c || '') }]; }));
 	const changed = [...new Set([...looks.keys(), ...next.keys()])].filter(id => !same(looks.get(id), next.get(id)));
 	looks.clear();
 	for (const [id, l] of next) looks.set(id, l);
@@ -65,5 +67,5 @@ export function set(list) {
 /** As tabelas foram relidas (login): põe tudo por cima de novo. */
 export function reapply() { for (const [id, l] of looks) put(id, l); }
 
-const MobLook = { effects, setPhase, clearPhase, set, get, isMade, size, art, fileOf, nativeFile, nativeName, reapply };
+const MobLook = { counts, effects, setPhase, clearPhase, set, get, isMade, size, art, fileOf, nativeFile, nativeName, reapply };
 export default MobLook;

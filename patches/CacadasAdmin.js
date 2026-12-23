@@ -23,6 +23,7 @@ import Renderer from 'Renderer/Renderer.js';
 import Entity from 'Renderer/Entity/Entity.js';
 import SpriteRenderer from 'Renderer/SpriteRenderer.js';
 import Camera from 'Renderer/Camera.js';
+import MobLive from 'UI/Components/MobEditor/MobLive.js';   // onde um MVP criado conta (#1139)
 import MonsterNameTable from 'DB/Monsters/MonsterNameTable.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -1918,7 +1919,8 @@ async function loadMr() {
 			const f = t.split(':');
 			return {
 				i: +f[0], mob: +f[1], map: f[2], st: +f[3], next: +f[4], death: +f[5], kills: +f[6], killer: f[7] || '', born: +f[8],
-				x: +f[9], y: +f[10], xs: +f[11], ys: +f[12], d1: +f[13], d2: +f[14], own: +f[15]
+				x: +f[9], y: +f[10], xs: +f[11], ys: +f[12], d1: +f[13], d2: +f[14], own: +f[15],
+				made: f[16] ? { on: f[16].split('.')[0].replace('-', ''), card: +f[16].split('.')[1] || 0 } : null   // MVP criado no Editor de monstros (#1139)
 			};
 		});
 		mr = { offset: (+p[0] || 0) - Date.now() / 1000, mul: +p[2] || 0, off: p[3] === '1', ann: p[4] === '1', boot: +p[5] || 0, rows };
@@ -1952,6 +1954,16 @@ async function mrDo(op, args, okText) {
 	} catch (error) { message(error.message, 'error'); }
 	await loadMr();
 }
+/** Onde um MVP criado conta: a mesma chave da aba Onde nasce do Editor de monstros. */
+const MR_COUNT = [['c', 'Caçadas', 'Pode ser sorteado nas caçadas de MVP e dá Pedra da Alma para a Arena.'], ['a', 'Álbum', 'A carta própria dele entra no Álbum de Cartas.'], ['o', 'Bossnia', 'Entra no sorteio da Bossnia.']];
+async function mrCount(r, k, on) {
+	mrCount.busy = true;   // o aviso do servidor chega antes da resposta: relê uma vez só
+	try {
+		await MobLive.request(`conta ${r.mob} ${k} ${on ? 1 : 0}`);
+		message(`${mobName(r.mob)}: ${MR_COUNT.find(c => c[0] === k)[1]} ${on ? 'ligado' : 'desligado'}.`, 'ok');
+	} catch (error) { message(error.message, 'error'); } finally { mrCount.busy = false; }
+	await loadMr();
+}
 function mrArmed(id, b, label, run) {
 	if (mrArm?.id !== id) {
 		clearTimeout(mrArm?.timer);
@@ -1964,6 +1976,7 @@ function mrArmed(id, b, label, run) {
 	mrArm = null;
 	run();
 }
+window.addEventListener('ro-mobcriado', () => { if (CacadasAdmin.__active && mode === 'mvp' && !mrCount.busy) loadMr(); });
 function mrTick() {
 	if (!CacadasAdmin.__active || mode !== 'mvp' || !mr) return;
 	for (const cell of root().querySelectorAll('.ca-mr-state')) {
@@ -2014,16 +2027,16 @@ function drawMr() {
 	q.placeholder = 'Filtrar por MVP ou mapa';
 	q.value = mrFilter;
 	const sel = el('select', 'ca-select');
-	for (const [v, t] of [['all', 'Todos'], ['alive', 'Vivos'], ['dead', 'Mortos'], ['off', 'Desligados']]) {
+	for (const [v, t] of [['all', 'Todos'], ['alive', 'Vivos'], ['dead', 'Mortos'], ['off', 'Desligados'], ['made', 'Criados por mim']]) {
 		const o = el('option', '', t); o.value = v; if (v === mrState) o.selected = true; sel.append(o);
 	}
-	bar.append(UiTheme.search(q), sel, el('span', 'ca-hint small', 'Remover = tira do mapa SEM loot e sem contar abate. "Nasce em" vale para MVP morto (0 = agora). Tempo próprio em minutos (0 = o do servidor).'));
+	bar.append(UiTheme.search(q), sel, el('span', 'ca-hint small', 'Remover = tira do mapa SEM loot e sem contar abate. "Nasce em" vale para MVP morto (0 = agora). Tempo próprio em minutos (0 = o do servidor; nos MVPs criados por você, o do Editor de monstros).'));
 	box.append(bar);
 
 	// Tabela
 	const table = el('div', 'ca-mr-table');
 	const head = el('div', 'ca-mr-row head');
-	for (const t of ['MVP', 'Mapa', 'Estado', 'Tempo do servidor', 'Tempo próprio', 'Última morte', 'Abates', 'Ações']) head.append(el('span', '', t));
+	for (const t of ['MVP', 'Mapa', 'Estado', 'Tempo do servidor', 'Tempo próprio', 'Última morte', 'Abates', 'Ações', 'Conta em (só os seus)']) head.append(el('span', '', t));
 	table.append(head);
 	const rowsBox = el('div', 'ca-mr-rows');
 	const now = mrNow();
@@ -2044,6 +2057,13 @@ function drawMr() {
 		const ownBox = el('span', 'ca-mr-own');
 		ownBox.append(ownIn, button('ok', 'ca-btn tiny', () => mrDo('adm_mr_delay', `${r.i} ${own}`, own ? `Tempo próprio: ${own} min (vale a partir da próxima morte).` : 'Voltou ao tempo do servidor.')));
 		const last = el('span', 'ca-mr-last', r.death ? `há ${mrDur(now - r.death)}${r.killer ? ` · ${r.killer}` : ''}` : '—');
+		const count = el('span', 'ca-mr-count');
+		if (r.made) for (const [k, text, title] of MR_COUNT) {
+			const on = r.made.on.includes(k), noCard = k === 'c' && !r.made.card;
+			const b = button(text, `ca-btn tiny${on ? ' primary' : ''}`, () => mrCount(r, k, !on), noCard ? 'Ele não derruba nenhuma carta: as caçadas não sorteiam MVP sem carta. Ponha uma na aba Drops do Editor de monstros.' : `${title} ${on ? 'Clique para desligar.' : 'Clique para ligar.'}`);
+			b.disabled = noCard && !on;
+			count.append(b);
+		}
 		const acts = el('span', 'ca-mr-acts');
 		if (r.st === 1) {
 			const rm = button('Remover', 'ca-btn tiny danger', () => mrArmed(`rm${r.i}`, rm, 'Remover', () => mrDo('adm_mr_remove', `${r.i} 1`, 'Removido sem loot; o respawn começou a contar.')),
@@ -2059,7 +2079,7 @@ function drawMr() {
 		if (r.st !== 3) acts.append(button(r.st === 2 ? 'Ligar' : 'Desligar', 'ca-btn tiny', () => mrDo('adm_mr_toggle', String(r.i), r.st === 2 ? 'Spawn ligado.' : 'Spawn desligado (o MVP vivo foi removido sem loot).'),
 			r.st === 2 ? 'Volta a spawnar normalmente.' : 'Não spawna mais (remove o vivo sem loot).'));
 		if (r.st !== 3) acts.append(button('Ir', 'ca-btn tiny', () => mrDo('adm_mr_go', String(r.i)), `Teleporta você para ${r.map}`));
-		row.append(name, map, st, base, ownBox, last, el('span', 'ca-mr-kills', fmt(r.kills)), acts);
+		row.append(name, map, st, base, ownBox, last, el('span', 'ca-mr-kills', fmt(r.kills)), acts, count);
 		rowsBox.append(row);
 	}
 	table.append(rowsBox);
@@ -2069,7 +2089,7 @@ function drawMr() {
 		for (const row of rowsBox.children) {
 			const r = row._r;
 			const okText = !f || mobName(r.mob).toLowerCase().includes(f) || r.map.toLowerCase().includes(f) || mapName(r.map).toLowerCase().includes(f) || String(r.mob) === f;
-			const okState = mrState === 'all' || (mrState === 'alive' ? r.st === 1 : mrState === 'dead' ? r.st === 0 : r.st >= 2);
+			const okState = mrState === 'all' || (mrState === 'alive' ? r.st === 1 : mrState === 'dead' ? r.st === 0 : mrState === 'made' ? !!r.made : r.st >= 2);
 			row.style.display = okText && okState ? '' : 'none';
 		}
 	};

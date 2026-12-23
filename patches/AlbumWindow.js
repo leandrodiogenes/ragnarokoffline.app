@@ -140,9 +140,13 @@ function hookInventory() {
 	hookedUI = ui;
 }
 
+// Carta própria entrou ou saiu do Álbum (#1052, #1139): catálogo e "quem derruba" de novo.
+let stale = false;
+window.addEventListener('ro-mobcriado', () => { stale = true; mobsDe.clear(); if (win.__active) refresh(true); });
 /** Catálogo, configuração e combos: lidos uma vez (o ↻ e o salvar da configuração limpam). */
 async function loadBase() {
-	if (!cat) cat = new Map((await request('cat')).map(([id, tier, where, src = NATURAL]) => [id, { id, tier, where, src, name: String(itemName(asCard(id)) || `Carta #${id}`) }]));
+	if (!cat || stale) cat = new Map((await request('cat')).map(([id, tier, where, src = NATURAL]) => [id, { id, tier, where, src, name: String(itemName(asCard(id)) || `Carta #${id}`) }]));
+	stale = false;
 	if (!cfg) cfg = await request('cfg');
 	if (!combos) combos = readCombos(await request('combos'));
 }

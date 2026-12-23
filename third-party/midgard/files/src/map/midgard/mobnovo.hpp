@@ -6,19 +6,25 @@
 // Refeito no boot e no mob_reload, antes das edições. Base 0 = do zero (corpo de Poring, sem drops nem habilidades).
 //   - Não aparece em lugar nenhum até ser invocado ou ganhar um mapa: é o rascunho dele.
 //   - Nunca some do banco: "excluir" é só desativar (decisão do usuário): sai dos mapas e não pode ser invocado; volta com tudo.
-//   - Não conta no progresso (Bestiário, Álbum, Arsenal, Chefes, Caçadas): mob_created() é a porta em cada um (pendência #1139).
+//   - No progresso, só onde o GM ligar (`c`, #1139): quem conta abates ou monta metas pergunta mobnovo_counts(). Arsenal nunca conta.
+//     Desativado não conta em lugar nenhum; os abates e as cartas ficam guardados e voltam com ele. Na lista de Chefões aparece todo o que nasce em mapa.
 //
 // Aparência e mapas (`ex`), texto "chave=valor;..." em midgard_mobedit_extra (histórico em _extra_hist, com o mesmo `op` dos drops e atributos):
 //   n nome em encodeURIComponent, até 23 bytes (só criado) · s desenho: ID de outro monstro ou arquivo próprio `ro_m<id>_<8 hex>` ·
-//   z tamanho em % (30 a 400) · e efeitos visuais que ficam ligados, "678.679" (EF_*, até 5) ou "-" (tira os do jogo) · w onde nasce, "mapa:quantos:segundos,..." (só criado)
+//   z tamanho em % (30 a 400) · e efeitos visuais que ficam ligados, "678.679" (EF_*, até 5) ou "-" (tira os do jogo) ·
+//   c onde conta (só criado), letras em ordem: a Álbum, b Bestiário, c Caçadas com Pedra da Alma e Arena, o Bossnia (as duas últimas só valem para MVP) · w onde nasce, "mapa:quantos:segundos,..." (só criado)
 // O client recebe a lista inteira por `@mobedui visual` (todo jogador) e o aviso `@@event mobvisual` a cada mudança.
 //
 // Nascimento: um timer confere as listas dinâmicas dos mapas (moblist) com o que o cadastro pede, e só mexe na diferença. Assim o boot, um
 // salvamento e o @reloadscript (que esvazia as listas) usam o mesmo caminho. As nossas linhas têm SPAWN_MARK no `filepath`.
+// MVP (#1139): quem faz nascer é o relógio das Caçadas (cacadas_mvp.txt), que sobrevive ao reinício. Aqui só vai a lista, em $@mgo_row$[]
+// ("monstro|mapa|segundos|quantos|onde conta|carta", total em $@mgo_n), e o NPC refaz o fim da tabela dele em cacadas_mvp::OnOwn.
+// Mais de MVP_CLOCK_MAX no mesmo mapa, ou servidor sem as Caçadas: nasce pela lista do mapa, como os outros.
 #pragma once
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 
@@ -30,6 +36,13 @@ namespace midgard {
 constexpr uint32 MOB_NEW_MIN = 31000, MOB_NEW_MAX = 31999, MOB_NEW_FIRST = 31234;
 /// Monstro criado no editor. Barato: o jogo não usa a faixa.
 constexpr bool mob_created(uint32 id) { return id >= MOB_NEW_MIN && id <= MOB_NEW_MAX; }
+
+/// Conta em `where` ('a' Álbum, 'b' Bestiário, 'c' Caçadas, 'o' Bossnia)? Monstro do jogo: sempre true.
+bool mobnovo_counts(uint32 id, char where);
+/// Os criados e ativos que contam em `where`; 'c' e 'o' só trazem MVPs.
+std::vector<uint32> mobnovo_counting(char where);
+/// O texto `ex` com `where` ligado ou desligado, para gravar com mobnovo_commit.
+std::string mobnovo_count_text(uint32 id, char where, bool on);
 
 /// Lê as tabelas e põe os criados no mob_db. Antes de qualquer edição.
 void mobnovo_load();
@@ -44,6 +57,8 @@ int32 mobnovo_state(uint32 id);
 uint32 mobnovo_base(uint32 id);
 /// Cria a partir da base (0 = do zero). Devolve o ID; 0 = `err` diz por quê. Não copia as edições da base: quem chama faz.
 uint32 mobnovo_create(uint32 base, const std::string& name, const std::string& por, std::string& err);
+/// Mudou alguma coisa num criado (tipo, mapas, drops, onde conta): nascimento, Bestiário e Álbum refazem a parte deles.
+void mobnovo_refresh();
 /// Desativa (sai dos mapas, inclusive os vivos) ou reativa. false = erro no banco.
 bool mobnovo_enable(uint32 id, bool on, const std::string& por);
 
@@ -65,7 +80,11 @@ std::string mobnovo_reset_text(uint32 id);
 bool mobnovo_before(uint32 id, uint32 op, std::string& out);
 uint32 mobnovo_last_op(uint32 id);
 std::string mobnovo_hist(uint32 id);
-/// [[id,"nome","desenho",tamanho,base,estado,"efeitos"],...]
+/// A primeira carta entre os drops, que é a que as Caçadas usam. 0 = nenhuma.
+int32 mobnovo_card(uint32 id);
+/// O que o admin das Caçadas pôs por cima do tempo do editor: [["mapa",minutos,quantos desligados],...]; mapa sem nada por cima não vem.
+std::string mobnovo_clock(uint32 id);
+/// [[id,"nome","desenho",tamanho,base,estado,"efeitos","onde conta"],...]
 std::string mobnovo_visual();
 /// Arquivos próprios em uso por qualquer monstro ou versão do histórico: ["ro_m31234_...",...]. "" = erro no banco.
 std::string mobnovo_files();

@@ -48,7 +48,7 @@ bool can_warp(map_session_data* sd, uint16 index) {
 	return m >= 0 && std::strcmp(mapindex_id2name(index), "bossnia_01") != 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
 }
 /// Quantos de cada monstro nascem em cada mapa, com os MVPs que o mod cacadas faz nascer ($@ccm_map$, $@ccm_mob).
-/// Monstro criado no editor (#1048) só com `created`: fora do Atlas e do próprio editor ele não conta.
+/// Monstro criado no editor (#1048) só com `created`; o módulo que conta progresso escolhe os dele pelo mobnovo_counts (#1139).
 std::map<uint16, std::map<uint32, uint32>> mob_spawns(bool created) {
 	std::map<uint16, std::map<uint32, uint32>> out;
 	for (const auto& [mob_id, list] : mob_spawn_data)
@@ -56,16 +56,18 @@ std::map<uint16, std::map<uint32, uint32>> mob_spawns(bool created) {
 			for (const spawn_info& s : list)
 				out[s.mapindex][mob_id] += s.qty;
 	const int64 mobs = add_str("$@ccm_mob"), maps = add_str("$@ccm_map$");
-	for (uint32 i = 0; i < 500; ++i) {
+	for (uint32 i = 0; i < 2000; ++i) {
 		const uint32 id = static_cast<uint32>(mapreg_readreg(reference_uid(mobs, i)));
 		if (id == 0)
 			break;
 		const char* name = mapreg_readregstr(reference_uid(maps, i));
-		if (const int16 m = name != nullptr ? map_mapname2mapid(name) : -1; m >= 0 && mob_db.exists(id))
+		if (const int16 m = name != nullptr ? map_mapname2mapid(name) : -1; m >= 0 && mob_db.exists(id) && (created || !mob_created(id)))
 			++out[map_id2index(m)][id];
 	}
 	if (const int16 m = map_mapname2mapid("bossnia_01"); m >= 0)
-		for (int32 id : bossnia_pool()) out[map_id2index(m)][id] = 1;
+		for (int32 id : bossnia_pool())
+			if (created || !mob_created(static_cast<uint32>(id)))
+				out[map_id2index(m)][id] = 1;
 	return out;
 }
 
@@ -140,14 +142,27 @@ int32 points_of(int32 rank, bool mvp) {
 bool is_mvp(const s_mob_db& mob) {
 	return mob.get_bosstype() == BOSSTYPE_MVP;
 }
+/// Criado no editor e fora do Bestiário: não conta, não aparece e não soma pontos. Os abates ficam guardados para quando voltar.
+bool hidden(uint32 mob_id) {
+	return !mobnovo_counts(mob_id, 'b');
+}
+std::map<uint16, std::map<uint32, uint32>> listed_spawns() {
+	auto out = mob_spawns(true);
+	for (auto it = out.begin(); it != out.end();) {
+		for (auto m = it->second.begin(); m != it->second.end();)
+			m = hidden(m->first) ? it->second.erase(m) : std::next(m);
+		it = it->second.empty() ? out.erase(it) : std::next(it);
+	}
+	return out;
+}
 void recount(s_account& a) {
 	a.total = 0;
 	a.race.fill(0);
 	a.stars = a.variety = 0;
 	for (const auto& [id, v] : a.mvps)
-		a.stars += count_stars(v.stars);
+		a.stars += hidden(id) ? 0 : count_stars(v.stars);
 	for (const auto& [id, e] : a.mobs)
-		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr) {
+		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr && !hidden(id)) {
 			a.variety += is_mvp(*mob) && e.kills > 0 ? 1 : 0;
 			const int32 p = points_of(rank_of(e.kills, is_mvp(*mob)), is_mvp(*mob));
 			a.total += p;
@@ -192,9 +207,9 @@ template <size_t N> int32 level_of(const std::array<int32, N>& steps, int32 poin
 int64 owed(const s_account& a) {
 	int64 dust = 0;
 	for (const auto& [id, v] : a.mvps)
-		dust += static_cast<int64>(count_stars(v.stars & ~v.claimed)) * g_config.star[1];
+		dust += hidden(id) ? 0 : static_cast<int64>(count_stars(v.stars & ~v.claimed)) * g_config.star[1];
 	for (const auto& [id, e] : a.mobs)
-		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr)
+		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr && !hidden(id))
 			for (int32 r = e.claimed; r < rank_of(e.kills, is_mvp(*mob)); ++r)
 				dust += g_config.dust[is_mvp(*mob)][r];
 	return dust;
@@ -216,10 +231,12 @@ std::string list(map_session_data* sd) {
 	const s_account& a = g_accounts[conta_de(*sd)];
 	std::string kills;
 	for (const auto& [id, e] : a.mobs)
-		kills += (kills.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(e.kills) + "," + std::to_string(e.claimed) + "]";
+		if (!hidden(id))
+			kills += (kills.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(e.kills) + "," + std::to_string(e.claimed) + "]";
 	std::string mvps;
 	for (const auto& [id, v] : a.mvps)
-		mvps += (mvps.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(v.stars) + "," + std::to_string(v.best) + ",\"" + v.who + "\",\"" + v.first + "\"]";
+		if (!hidden(id))
+			mvps += (mvps.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(v.stars) + "," + std::to_string(v.best) + ",\"" + v.who + "\",\"" + v.first + "\"]";
 	return "ok|{\"mvps\":[" + mvps + "],\"stars\":" + std::to_string(a.stars) + ",\"variety\":" + std::to_string(a.variety) + ",\"st\":" + numbers(g_config.stars) + ",\"vt\":" + numbers(g_config.variety)
 		+ ",\"star\":" + numbers(g_config.star) + ",\"kills\":[" + kills + "],\"total\":" + std::to_string(a.total) + ",\"race\":" + numbers(a.race) + ",\"level\":" + std::to_string(sd->status.base_level) + ",\"dust\":" + std::to_string(owed(a))
 		+ ",\"c\":" + numbers(g_config.kills[0]) + ",\"m\":" + numbers(g_config.kills[1]) + ",\"dc\":" + numbers(g_config.dust[0]) + ",\"dm\":" + numbers(g_config.dust[1])
@@ -229,10 +246,12 @@ std::string list(map_session_data* sd) {
 std::string catalog() {
 	std::string out;
 	std::map<uint32, int32> all;  // monstro -> mapas
-	for (const auto& [index, mobs] : mob_spawns())
+	for (const auto& [index, mobs] : listed_spawns())
 		for (const auto& [id, qty] : mobs)
 			++all[id];
 	for (const uint32 id : SCRIPTED)
+		all.try_emplace(id, 0);
+	for (const uint32 id : mobnovo_counting('b'))   // sem mapa ainda (#1139)
 		all.try_emplace(id, 0);
 	for (const auto& [id, count] : all) {
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
@@ -246,7 +265,7 @@ std::string catalog() {
 
 std::string all_maps(map_session_data* sd) {
 	std::string out;
-	for (const auto& [index, mobs] : mob_spawns()) {
+	for (const auto& [index, mobs] : listed_spawns()) {
 		std::string row;
 		for (const auto& [id, qty] : mobs)
 			row += (row.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(qty) + "]";
@@ -273,7 +292,7 @@ std::string details(map_session_data* sd, std::istringstream& in) {
 	};
 	std::map<t_itemid, std::pair<uint32, int32>> extra;  // drop de mapa: maior chance e em quantos mapas
 	std::string maps;
-	for (const auto& [index, mobs] : mob_spawns()) {
+	for (const auto& [index, mobs] : mob_spawns(mob_created(id))) {   // a ficha de um criado abre também no Atlas e nas Caçadas
 		const auto here = mobs.find(id);
 		if (here == mobs.end())
 			continue;
@@ -316,13 +335,13 @@ std::string claim(map_session_data* sd) {
 	std::string rows;
 	for (auto& [id, e] : a.mobs)
 		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr)
-			if (const int32 rank = rank_of(e.kills, is_mvp(*mob)); rank > e.claimed) {
+			if (const int32 rank = rank_of(e.kills, is_mvp(*mob)); rank > e.claimed && !hidden(id)) {
 				e.claimed = rank;
 				rows += (rows.empty() ? "(" : ",(") + std::to_string(conta_de(*sd)) + "," + std::to_string(id) + ",0," + std::to_string(rank) + ")";
 			}
 	std::string stars;
 	for (auto& [id, v] : a.mvps)
-		if (v.stars & ~v.claimed) {
+		if ((v.stars & ~v.claimed) && !hidden(id)) {
 			v.claimed = v.stars;
 			stars += (stars.empty() ? "" : ",") + std::to_string(id);
 		}
@@ -448,7 +467,7 @@ bool natural_spawn(const mob_data& md) {
 /// Vale para o Bestiário: nasceu no mapa, ou é MVP criado pelo script de uma instância, mapa ou evento (DEC-28).
 /// Chefe das Caçadas fica de fora; Bloody Branch, @summon e escravos não têm evento de script.
 static bool counted_spawn(const mob_data& md) {
-	if (mob_created(static_cast<uint32>(md.mob_id)))   // criado no editor (DEC-43)
+	if (hidden(static_cast<uint32>(md.mob_id)))   // criado no editor e fora do Bestiário (#1139)
 		return false;
 	return natural_spawn(md) || (md.npc_event[0] != '\0' && md.master_id == 0 && md.get_bosstype() == BOSSTYPE_MVP && std::strncmp(md.npc_event, "cacadas_", 8) != 0);
 }
@@ -615,7 +634,7 @@ void bestiary_bonus(map_session_data& sd) {
 s_bestiary_rank bestiary_rank(uint32 account_id, uint32 mob_id) {
 	s_bestiary_rank out;
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(mob_id);
-	if (mob == nullptr || !active())
+	if (mob == nullptr || !active() || hidden(mob_id))
 		return out;
 	const bool mvp = is_mvp(*mob);
 	if (const auto a = g_accounts.find(account_id); a != g_accounts.end())
@@ -628,6 +647,18 @@ s_bestiary_rank bestiary_rank(uint32 account_id, uint32 mob_id) {
 
 bool bestiary_on() { return active(); }
 
+void bestiary_created_changed() {
+	if (!active())
+		return;
+	for (auto& [id, a] : g_accounts)
+		recount(a);
+	s_mapiterator* it = mapit_getallusers();
+	for (auto* sd = reinterpret_cast<map_session_data*>(mapit_first(it)); mapit_exists(it); sd = reinterpret_cast<map_session_data*>(mapit_next(it)))
+		if (sd->state.active && !population_engine_is_population_pc(sd->id))
+			status_calc_pc(sd, SCO_NONE);
+	mapit_free(it);
+}
+
 std::vector<s_bestiary_owned> bestiary_owned(uint32 account_id) {
 	std::vector<s_bestiary_owned> out;
 	if (!active())
@@ -637,7 +668,7 @@ std::vector<s_bestiary_owned> bestiary_owned(uint32 account_id) {
 		return out;
 	for (const auto& [id, e] : a->second.mobs) {
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
-		if (mob == nullptr || e.kills <= 0)
+		if (mob == nullptr || e.kills <= 0 || hidden(id))
 			continue;
 		s_bestiary_owned o;
 		o.mob_id = id;
@@ -652,7 +683,7 @@ std::vector<s_bestiary_owned> bestiary_owned(uint32 account_id) {
 std::string bestiary_target(const map_session_data& sd, const mob_data& md) {
 	const bool mvp = is_mvp(*md.db);
 	int32 rank = 0;
-	if (active())
+	if (active() && !hidden(static_cast<uint32>(md.mob_id)))
 		if (const auto a = g_accounts.find(conta_de(sd)); a != g_accounts.end())
 			if (const auto e = a->second.mobs.find(md.mob_id); e != a->second.mobs.end())
 				rank = rank_of(e->second.kills, mvp);

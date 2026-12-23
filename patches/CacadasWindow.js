@@ -2012,6 +2012,12 @@ function loadChefes(force = false) {
 		.finally(() => { chefeLoading = null; });
 	return chefeLoading;
 }
+// MVP ou chefe criado no Editor de monstros (#1139): as listas guardadas não valem mais.
+window.addEventListener('ro-mobcriado', () => {
+	mvpData.loaded = false;
+	chefeData.at = mvpState.at = 0;
+	if (CacadasWindow.__active && tab === 'mvp') { loadMvps(); loadChefes(true); loadMvpState(true); }
+});
 const chefeAlive = x => Math.max(0, x.total - x.dead);
 /** Segundos até o próximo chefe do mapa nascer (0 = ninguém esperando). */
 function chefeLeft(x) { return x.dead && x.next ? Math.max(0, x.next - (Date.now() - chefeData.at) / 1000) : 0; }

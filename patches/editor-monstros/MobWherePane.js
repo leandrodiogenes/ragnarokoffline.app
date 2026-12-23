@@ -2,6 +2,9 @@
  * MobWherePane — aba Onde nasce do Editor de monstros (#1048, DEC-43): invocar um agora e, no monstro criado, os mapas em que ele nasce sozinho.
  *
  * - Invocar vale para qualquer monstro, já com o que foi salvo. É de verdade: cai loot e dá EXP. "Tirar" remove só os invocados daqui.
+ * - Onde conta (#1139): Bestiário e Álbum para qualquer criado; Caçadas (com Pedra da Alma e Arena) e Bossnia só para MVP. As chaves de MVP
+ *   são as mesmas do admin das Caçadas. Nasce tudo desligado.
+ * - MVP com até 20 no mapa nasce pelo relógio das Caçadas (sobrevive ao reinício); o "tempo próprio" de lá vale por cima do daqui.
  * - Mapas: quantidade e tempo para renascer, em qualquer ponto do mapa. Só monstro criado; os do jogo ficam para a ferramenta de mapas (#1055).
  */
 import MobLook from 'DB/Monsters/MobLook.js';
@@ -13,9 +16,16 @@ import MobExtra from './MobExtra.js';
 
 const UNITS = [[1, 'segundos'], [60, 'minutos'], [3600, 'horas']];
 const num = n => Number(n).toLocaleString('pt-BR');
+const TIPS = {
+	b: 'Aparece no Bestiário, conta abates e dá Dust, pontos e bônus como os outros. Desligar tira os pontos dele; os abates ficam guardados',
+	a: 'As cartas feitas por você que ele derruba entram no Álbum de Cartas',
+	c: 'Só MVP com carta nos drops: pode ser sorteado nas caçadas de MVP, e dá Pedra da Alma para a Arena',
+	o: 'Só MVP: entra no sorteio da Bossnia'
+};
 export const HTML = `<div class="pane mw" data-p="mapas" hidden><div class="col">
 	<div class="ui-card"><h3 class="ui-sec">Agora</h3><div class="ui-card-body mw-now"><button class="ui-btn pri" data-a="call" title="Põe um do seu lado, no mapa em que você está, com o que já foi salvo. Não renasce">Invocar um do meu lado</button><button class="ui-btn" data-a="gone" title="Tira do jogo os que você invocou por aqui">Tirar os invocados <span class="n">0</span></button>
 		<span class="hint">É de verdade: ele ataca, cai loot e dá EXP. Para testar sem isso, use o Campo de Treino na aba Atributos.</span></div></div>
+	<div class="ui-card mw-count"><h3 class="ui-sec">Onde ele conta</h3><div class="ui-card-body mw-now mw-cn">${Object.entries(MobExtra.WHERE).map(([k, [name]]) => `<label class="ui-switch" title="${TIPS[k]}"><input type="checkbox" data-c="${k}"><i></i>${name}</label>`).join('')}<span class="hint mw-ch">&nbsp;</span></div></div>
 	<div class="ui-card mw-maps"><h3 class="ui-sec">Mapas em que nasce sozinho<span class="grow"></span><button class="ui-btn sm" data-a="here">O mapa em que estou</button><button class="ui-btn sm" data-a="add">Adicionar mapa…</button></h3>
 		<div class="mw-list"><table class="ui-table"><thead><tr><th>Mapa</th><th>Quantos</th><th>Volta depois de</th><th></th></tr></thead><tbody></tbody></table></div><div class="hint mw-hint">&nbsp;</div></div></div></div>`;
 export const CSS = `
@@ -24,6 +34,8 @@ export const CSS = `
 .mw .ui-card-body.mw-now{display:flex;flex-direction:row;align-items:center;gap:8px}
 .mw-now .ui-btn{flex:none}.mw-now .n{display:inline-block;min-width:2ch;font-variant-numeric:tabular-nums}
 .mw-now .hint{flex:1;min-width:0}
+.mw .ui-card-body.mw-now.mw-cn{gap:26px}.mw-count label{flex:none}
+.mw-ch{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mw .ui-card.mw-maps{flex:1;min-height:0;display:flex;flex-direction:column}
 .mw-list{flex:1;min-height:0;overflow:auto}
 .mw-list td{height:34px}
@@ -63,7 +75,13 @@ export function create(ctx) {
 		const f = ctx.ficha(), made = own(), off = f?.nv === 2;
 		for (const b of $('.mw').querySelectorAll('[data-a]')) b.disabled = ctx.busy() || !f || (['add', 'here'].includes(b.dataset.a) ? !made : b.dataset.a === 'call' ? off : !f.iv);
 		$('.mw-now .n').textContent = String(f?.iv || 0);
-		$('.mw-hint').textContent = !f ? '\u00a0' : !made ? 'Aqui só leitura. Mudar onde nascem os monstros do jogo virá com a ferramenta de mapas.' : off ? 'Desativado: não nasce em mapa nenhum até você reativar.' : 'Vale ao Salvar, sem reiniciar. Ele nasce em qualquer ponto do mapa.';
+		const mvp = ctx.type() === 2, on = now().c, over = f?.rl || [];
+		for (const c of $('.mw').querySelectorAll('[data-c]')) {
+			c.checked = made && on.includes(c.dataset.c);
+			c.disabled = ctx.busy() || !f || !made || (MobExtra.WHERE[c.dataset.c][1] && !mvp);
+		}
+		$('.mw-ch').textContent = !f ? '\u00a0' : !made ? 'Os monstros do jogo já contam onde devem.' : !on ? 'Em lugar nenhum: bom para testar.' : !mvp ? 'Caçadas e Bossnia são só para MVP.' : on.includes('c') && !f.cd ? 'Sem carta nos drops salvos: as caçadas não sorteiam ele.' : '\u00a0';
+		$('.mw-hint').textContent = over.length && made && f.nv !== 2 ? `O admin das Caçadas está por cima do tempo daqui: ${over.map(([m, min, off]) => `${mapDisplay(m)} ${off ? 'desligado' : `(${MobExtra.span(min * 60)})`}`).join(', ')}.` : !f ? '\u00a0' : !made ? 'Aqui só leitura. Mudar onde nascem os monstros do jogo virá com a ferramenta de mapas.' : off ? 'Desativado: não nasce em mapa nenhum até você reativar.' : 'Vale ao Salvar, sem reiniciar. Ele nasce em qualquer ponto do mapa.';
 		rows();
 	}
 	function add(map) {
@@ -94,6 +112,8 @@ export function create(ctx) {
 	}
 	const pane = $('.mw');
 	pane.addEventListener('change', e => {
+		const c = e.target.dataset.c;
+		if (c) { const o = now(); ctx.writeExtra(MobExtra.text({ ...o, c: o.c.replace(c, '') + (e.target.checked ? c : '') })); paint(); return; }
 		const tr = e.target.closest('tr[data-m]'), map = tr?.dataset.m;
 		if (!map) return;
 		const get = f => Number(String(tr.querySelector(`[data-f=${f}]`).value).replace(/\./g, '').replace(',', '.')) || 0, u = get('u');

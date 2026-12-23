@@ -1097,7 +1097,7 @@ std::string ficha(const map_session_data& sd, uint32 id) {
 		{ "def", s.def }, { "mdef", s.mdef }, { "hit", s.hit }, { "flee", s.flee }, { "str", s.str }, { "agi", s.agi }, { "vit", s.vit }, { "int", s.int_ }, { "dex", s.dex }, { "luk", s.luk },
 		{ "exp", static_cast<int64>(mob->base_exp) }, { "job", static_cast<int64>(mob->job_exp) }, { "mexp", static_cast<int64>(mob->mexp) }, { "range", s.rhw.range }, { "speed", s.speed },
 		{ "adelay", s.adelay }, { "race", s.race }, { "ele", s.def_ele }, { "elv", s.ele_lv }, { "size", s.size }, { "zn", mean_zeny(*mob) }, { "mm", battle_config.item_drop_mvp_mode },
-		{ "dh", all_ops(id) }, { "nv", mobnovo_state(id) }, { "nb", mobnovo_base(id) }, { "iv", mobnovo_summoned(id) }, { "dt", mob->damagetaken }, { "res", s.res }, { "mres", s.mres } };
+		{ "dh", all_ops(id) }, { "nv", mobnovo_state(id) }, { "nb", mobnovo_base(id) }, { "iv", mobnovo_summoned(id) }, { "cd", mobnovo_card(id) }, { "dt", mob->damagetaken }, { "res", s.res }, { "mres", s.mres } };
 	std::string o;
 	for (const auto& [name, value] : fields)
 		o += "\"" + std::string(name) + "\":" + std::to_string(value) + ",";
@@ -1145,7 +1145,7 @@ std::string ficha(const map_session_data& sd, uint32 id) {
 	}
 	return "ok|{" + o + "\"atk\":[" + std::to_string(s.rhw.atk) + "," + std::to_string(s.rhw.atk2) + "],\"matk\":[" + std::to_string(s.matk_min) + "," + std::to_string(s.matk_max)
 		+ "],\"nome\":\"" + clean(mob->jname) + "\",\"aegis\":\"" + clean(mob->sprite) + "\",\"md\":[" + md + "],\"maps\":[" + maps + "],\"dm\":[" + dm + "],\"cp\":" + callers(*mob)
-		+ ",\"ct\":" + (status_has_mode(&origin, MD_MVP) ? "2" : origin.class_ == CLASS_BOSS ? "1" : "0") + ",\"lu\":\"" + luta_text(id) + "\",\"lu0\":\"" + luta_native_text(*mob) + "\",\"fa\":" + luta_native_chats(*mob) + ",\"ex\":\"" + mobnovo_extra(id) + "\",\"at\":\"" + (at != g_attrs.end() ? attrs_text(at->second) : "") + "\",\"o\":{" + native + "},\"eu\":[" + eu + "],\"it\":" + where_else(items, id) + ",\"dr\":\"" + mobedit_edits(DROPS_OF_MOB, id) + "\",\"ds\":" + mobedit_originals(DROPS_OF_MOB, id) + "}";
+		+ ",\"ct\":" + (status_has_mode(&origin, MD_MVP) ? "2" : origin.class_ == CLASS_BOSS ? "1" : "0") + ",\"rl\":" + mobnovo_clock(id) + ",\"lu\":\"" + luta_text(id) + "\",\"lu0\":\"" + luta_native_text(*mob) + "\",\"fa\":" + luta_native_chats(*mob) + ",\"ex\":\"" + mobnovo_extra(id) + "\",\"at\":\"" + (at != g_attrs.end() ? attrs_text(at->second) : "") + "\",\"o\":{" + native + "},\"eu\":[" + eu + "],\"it\":" + where_else(items, id) + ",\"dr\":\"" + mobedit_edits(DROPS_OF_MOB, id) + "\",\"ds\":" + mobedit_originals(DROPS_OF_MOB, id) + "}";
 }
 /// Itens cujo drop muda entre duas listas de edições do monstro: vão no aviso aos clients.
 std::set<uint32> touched(const std::map<t_key, s_edit>& a, const std::map<t_key, s_edit>& b) {
@@ -1280,6 +1280,15 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		mobnovo_dismiss(id);
 		return ficha(sd, id);
 	}
+	if (verb == "conta") {   // conta <id> <a|b|c|o> <0|1>: uma chave só, já gravada (admin das Caçadas)
+		std::string where;
+		int32 on = -1;
+		if (!(in >> where >> on) || where.size() != 1 || std::strchr("abco", where[0]) == nullptr || (on != 0 && on != 1))
+			return "err|Pedido inválido.";
+		if (!mob_created(id))
+			return "err|Só dá para escolher onde conta um monstro criado aqui.";
+		return mobedit_count_set(id, where[0], on != 0, sd.status.name) ? ficha(sd, id) : FAIL;
+	}
 	if (verb == "desativar" || verb == "reativar") {
 		if (mobnovo_state(id) == 0)
 			return "err|Só dá para desativar monstro criado aqui.";
@@ -1390,6 +1399,8 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	const auto after = edits_of(id);
 	const auto has = g_attrs.find(id);
 	const bool attrs = at0 != (has != g_attrs.end() ? attrs_text(has->second) : "") || ex0 != mobnovo_extra(id) || lu0 != luta_text(id);
+	if (mob_created(id) && (before != after || attrs))
+		mobnovo_refresh();
 	if (before != after || attrs) {
 		itemedit_saved(op);
 		const std::set<uint32> items = touched(before, after);
@@ -1403,6 +1414,21 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 }
 
 }  // namespace
+
+bool mobedit_count_set(uint32 id, char where, bool on, const std::string& who) {
+	if (mobnovo_state(id) == 0)
+		return false;
+	const std::string text = mobnovo_count_text(id, where, on);
+	if (text == mobnovo_extra(id))
+		return true;
+	const uint32 op = itemedit_next_op();
+	if (!mobnovo_commit(id, text, op, pct(who)))
+		return false;
+	mobnovo_refresh();
+	itemedit_saved(op);
+	mobedit_broadcast(0, op);
+	return true;
+}
 
 int32 mobedit_ui(int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)

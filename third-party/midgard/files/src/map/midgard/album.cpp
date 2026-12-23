@@ -172,9 +172,20 @@ template <typename F> void each_drop(const s_mob_db& mob, F&& f) {
 			if (d != nullptr && d->nameid != 0)
 				f(*d, mvp);
 }
+/// Drops como estão agora.
+template <typename F> void each_live_drop(const s_mob_db& mob, F&& f) {
+	for (const bool mvp : { false, true })
+		for (const std::shared_ptr<s_mob_drop>& d : mvp ? mob.mvpitem : mob.dropitem)
+			if (d != nullptr && d->nameid != 0)
+				f(*d, mvp);
+}
+/// Carta feita no editor de itens (faixa da DEC-37).
+bool own_card(t_itemid id) {
+	return id >= 2900000 && id <= 2999999;
+}
 std::set<uint32> spawned_mobs() {
 	std::set<uint32> out;
-	for (const auto& [index, mobs] : mob_spawns())
+	for (const auto& [index, mobs] : mob_spawns(true))   // quem usa a lista pula os criados que não contam no Álbum
 		for (const auto& [mob, qty] : mobs)
 			out.insert(mob);
 	return out;
@@ -203,17 +214,49 @@ void retier() {
 			}
 		});
 	}
-	for (const auto& [id, tier] : best)
-		g_catalog[id].tier = tier;
+	// Monstro criado que conta no Álbum (#1139): só decide o tier de carta que nenhum monstro do jogo derruba.
+	std::map<t_itemid, int32> own;
+	for (const uint32 id : mobnovo_counting('a')) {
+		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+		each_live_drop(*mob, [&](const s_mob_drop& d, bool prize) {
+			if (g_catalog.count(d.nameid) == 0 || best.count(d.nameid) != 0)
+				return;
+			const int32 tier = tier_of_mob(*mob, prize);
+			const auto [it, fresh] = own.try_emplace(d.nameid, tier);
+			if (!fresh)
+				it->second = std::min(it->second, tier);
+		});
+	}
+	for (const auto& list : { best, own })
+		for (const auto& [id, tier] : list)
+			g_catalog[id].tier = tier;
+}
+
+/// Cartas feitas no editor (#1052): entram no Álbum quando um monstro criado que conta nele as derruba, e saem quando nenhum derruba.
+/// As cópias registradas na conta ficam guardadas.
+void own_cards() {
+	std::set<t_itemid> now;
+	for (const uint32 id : mobnovo_counting('a'))
+		each_live_drop(*mob_db.find(id), [&](const s_mob_drop& d, bool) {
+			if (const auto item = own_card(d.nameid) ? item_db.find(d.nameid) : nullptr; item != nullptr && item->type == IT_CARD && item->subtype != CARD_ENCHANT)
+				now.insert(d.nameid);
+		});
+	for (auto it = g_catalog.begin(); it != g_catalog.end();)
+		it = own_card(it->first) && now.count(it->first) == 0 ? g_catalog.erase(it) : std::next(it);
+	for (const t_itemid id : now) {
+		s_card& c = g_catalog[id];
+		c.where = where_of(*item_db.find(id));
+	}
 }
 
 /// De onde a carta vem agora (nasce em mapa ou só em outro lugar), com os drops editados no jogo (#942).
 void resource() {
+	own_cards();
 	for (auto& [id, c] : g_catalog)
 		c.source &= ~(ALBUM_MAP | ALBUM_MOB);
 	const std::set<uint32> spawned = spawned_mobs();
 	for (const auto& [mob_id, mob] : mob_db) {
-		if (mob == nullptr || mob_created(mob_id))
+		if (mob == nullptr || !mobnovo_counts(mob_id, 'a'))
 			continue;
 		const int32 flag = spawned.count(mob_id) != 0 ? ALBUM_MAP : ALBUM_MOB;
 		for (const auto* list : { &mob->dropitem, &mob->mvpitem })
@@ -227,7 +270,7 @@ void resource() {
 void build() {
 	g_catalog.clear();
 	for (const auto& [id, item] : item_db)
-		if (item != nullptr && is_album_card(*item)) {
+		if (item != nullptr && !own_card(id) && is_album_card(*item)) {
 			s_card& c = g_catalog[id];
 			c.where = where_of(*item);
 			c.tier = item->ename.find("(MVP)") != std::string::npos ? 3 : 1;
@@ -308,15 +351,20 @@ std::string catalog() {
 
 std::string cards_here(map_session_data* sd) {
 	const uint16 index = map_id2index(sd->m);
-	const auto spawns = mob_spawns();  // inclui os MVPs de $@ccm_map$/$@ccm_mob das Caçadas
+	const auto spawns = mob_spawns(true);  // inclui os MVPs de $@ccm_map$/$@ccm_mob das Caçadas
 	std::set<t_itemid> cards;
 	if (const auto found = spawns.find(index); found != spawns.end())
 		for (const auto& [mob_id, qty] : found->second)
-			if (const auto mob = mob_db.find(mob_id); mob != nullptr)
-				each_drop(*mob, [&](const s_mob_drop& d, bool) {
-				if (g_catalog.count(d.nameid))
-					cards.insert(d.nameid);
-			});
+			if (const auto mob = mob_db.find(mob_id); mob != nullptr && mobnovo_counts(mob_id, 'a')) {
+				const auto take = [&](const s_mob_drop& d, bool) {
+					if (g_catalog.count(d.nameid))
+						cards.insert(d.nameid);
+				};
+				if (mob_created(mob_id))
+					each_live_drop(*mob, take);
+				else
+					each_drop(*mob, take);
+			}
 	std::string out;
 	for (const t_itemid id : cards)
 		out += (out.empty() ? "" : ",") + std::to_string(id);
@@ -499,7 +547,7 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 	if (card == g_catalog.end())
 		return "err|Esta carta não está no álbum.";
 	std::map<uint32, std::vector<std::pair<uint32, uint16>>> where;  ///< monstro -> [(qtd, mapa)]
-	for (const auto& [index, mobs] : mob_spawns())
+	for (const auto& [index, mobs] : mob_spawns(true))
 		for (const auto& [mob, qty] : mobs)
 			where[mob].emplace_back(qty, index);
 	struct s_row {
@@ -509,16 +557,20 @@ std::string sources(map_session_data* sd, std::istringstream& in) {
 	};
 	std::vector<s_row> rows;
 	for (const auto& [mob_id, mob] : mob_db) {
-		if (mob == nullptr)
+		if (mob == nullptr || !mobnovo_counts(mob_id, 'a'))
 			continue;
 		uint32 rate = 0;
 		int32 mine = 0;
-		each_drop(*mob, [&](const s_mob_drop& d, bool prize) {
+		const auto look = [&](const s_mob_drop& d, bool prize) {
 			if (d.nameid != id)
 				return;
 			rate = std::max<uint32>(rate, d.rate);
 			mine = std::max(mine, prize ? static_cast<int32>(d.rate) : drop_with_bonus(sd, mob, d.rate));  // prêmio de MVP: sem bônus de drop
-		});
+		};
+		if (mob_created(mob_id))
+			each_live_drop(*mob, look);
+		else
+			each_drop(*mob, look);
 		if (rate != 0)
 			rows.push_back({ mob_id, rate, mob->get_bosstype() == BOSSTYPE_MVP, where.count(mob_id) != 0, mob->lv, mine });
 	}
@@ -1020,6 +1072,14 @@ void album_chefes_changed() {
 void album_drops_changed() {
 	if (g_built)
 		resource();
+}
+
+void album_created_changed() {
+	if (!g_built)
+		return;
+	resource();
+	retier();
+	refresh_all();
 }
 
 void album_final() {

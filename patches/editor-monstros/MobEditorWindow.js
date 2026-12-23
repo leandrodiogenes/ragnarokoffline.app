@@ -326,7 +326,7 @@ function paint() {
 	foot();
 }
 function foot() {
-	const d = dirty(act), f = act?.ficha, n = act ? DropRate.parseEdits(act.saved).size + Object.keys(MobAttrPane.parse(act.savedA)).length + MobExtra.changes('', act.savedE, ['s', 'z', 'e', 'w']) + (f ? MobLuta.counts(act.savedL, f.lu0).skills + MobLuta.counts(act.savedL, f.lu0).boss : 0) : 0, reset = $('.me-reset');
+	const d = dirty(act), f = act?.ficha, n = act ? DropRate.parseEdits(act.saved).size + Object.keys(MobAttrPane.parse(act.savedA)).length + MobExtra.changes('', act.savedE, ['s', 'z', 'e', 'c', 'w']) + (f ? MobLuta.counts(act.savedL, f.lu0).skills + MobLuta.counts(act.savedL, f.lu0).boss : 0) : 0, reset = $('.me-reset');
 	$('.me-dn').textContent = String(dropsPane?.count() || 0);
 	$('.me-an').textContent = String(attrPane?.count() || 0);
 	$('.me-vn').textContent = String(act ? MobExtra.changes('', act.draftE, ['s', 'z', 'e']) : 0);

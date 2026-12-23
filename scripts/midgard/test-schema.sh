@@ -137,6 +137,19 @@ OnInit:
 	atcommand "@midgard selftest";
 	debugmes "MGT teste_ligado=" + midgard_enabled("teste");
 	end;
+// Chamado pelo selftest com o 31234 (chaves c e o, 2 em prt_fild08) no relógio das Caçadas (#1139)
+OnOwnMvp:
+	.@s$ = callfunc("F_CCM_State", 1);
+	.@ok = compare(.@s$, ":31234:prt_fild08:1:") && compare(.@s$, ":600:0:0:co.4147");
+	.@n = getarraysize($@cc_mvp);
+	.@i = .@n - 1;
+	.@w$ = callfunc("F_CCM_Where", .@i);
+	.@h1 = callfunc("F_CCM_Hunts", 31234);
+	.@h2 = callfunc("F_CCM_Hunts", 31235);
+	.@h3 = callfunc("F_CCM_Hunts", 1039);
+	debugmes "MGT cacadas: estado " + .@ok + " onde " + .@w$ + " sorteio " + .@h1 + .@h2 + .@h3;
+	$@mgt_own = (.@ok && .@w$ == "prt_fild08:2" && .@h1 && !.@h2 && .@h3) ? 1 : 0;
+	end;
 }
 NPC
 # Taxas do servidor do jogo, para as listas de drop saírem iguais.
@@ -159,6 +172,10 @@ AFX="$DATA/state/mods/affix-forge/npc/affix_drops.txt"
 [ -f "$AFX" ] || echo "FALHA: sem o mod affix-forge em $AFX"
 { printf 'function\tscript\tF_ModSetting\t{\n\treturn getarg(2, 0);\n}\n'; cat "$AFX"; } \
   | slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/affix_drops.txt && echo "npc: npc/test/affix_drops.txt" >> /rathena/conf/import/map_conf.txt'
+# Caçadas (#1139): os NPCs do repositório, para o relógio dos MVPs criados no editor.
+for n in cacadas_pool cacadas_mvp_table cacadas_mvp cacadas; do
+  slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n.txt && echo 'npc: npc/test/$n.txt' >> /rathena/conf/import/map_conf.txt" < "$HERE/../../patches/cacadas/server/npc/$n.txt"
+done
 # MGT_NPCS="arquivo1:arquivo2": NPCs de mods alterados, só para conferir a sintaxe.
 IFS=: read -ra extra <<< "${MGT_NPCS:-}"
 for f in "${extra[@]}"; do
@@ -166,6 +183,8 @@ for f in "${extra[@]}"; do
   slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n && echo 'npc: npc/test/$n' >> /rathena/conf/import/map_conf.txt" < "$f"
 done
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
+cac=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -A8 -E 'script error on.*npc/test/cacadas|cacadas_(ctrl|mvp).*rror|Source.*cacadas_|script:.*rror' | head -40")
+[ -z "$cac" ] && echo "  Caçadas: NPCs sem erro" || echo "FALHA: erro de script nas Caçadas: $cac"
 for try in 1 2 3; do  # a leitura às vezes volta vazia
   out="$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' | cut -c1-9000 | head -4000")"
   [ -n "$out" ] && break

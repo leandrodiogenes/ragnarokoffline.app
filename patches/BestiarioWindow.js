@@ -58,7 +58,7 @@ icon.mouseMode = GUIComponent.MouseMode.CROSS;
 const prefs = Preferences.get('BestiarioWindow', { x: 180, y: 70, hotkey: null, tab: 'mobs', show: 'near', near: true, only: false, names: -1 }, 1.0);
 mobRank.always = prefs.names ?? -1;
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
-let cat = null, maps = null, data = null, picked = 0, info = null, page = 0;
+let cat = null, maps = null, stale = false, data = null, picked = 0, info = null, page = 0;
 /** Monstro único pedido por outra janela (Bossnia, #316); qualquer filtro mexido volta à lista normal. */
 let solo = 0;
 
@@ -115,8 +115,10 @@ async function refresh(quiet = false) {
 	const mine = ++epoch;
 	if (!quiet) setMessage('Carregando…');
 	try {
-		if (!cat) cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp }));
+		if (stale) maps = null;
+		if (!cat || stale) cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp }));
 		if ((prefs.tab === 'maps' || prefs.tab === 'mvps' || prefs.show === 'here') && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
+		stale = false;
 		const raw = await request('list');
 		if (mine !== epoch) return;
 		merge(raw);
@@ -229,6 +231,8 @@ win.serverEvent = function (text) {
 	if (this.__active && !viewer.active) refresh(true);
 };
 let pickLater = 0;
+// Monstro criado no Editor de monstros entrou, saiu ou mudou de mapa (#1139): os catálogos guardados não valem mais.
+window.addEventListener('ro-mobcriado', () => { stale = true; WorldData.resetRanks(); if (win.__active && !viewer.active) refresh(true); });
 /** Estrela nova ou recorde de tempo num MVP. */
 function mvpToast(id, stars, ms, record, dust) {
 	const m = cat?.find(x => x.id === id) || { id, name: '' }, canvas = el('canvas'), won = STARS.filter(s => stars & s[0]).map(s => s[1]);

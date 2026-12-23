@@ -18,13 +18,18 @@
 
 #include "../battle.hpp"
 #include "../clif.hpp"
+#include "../itemdb.hpp"
 #include "../map.hpp"
+#include "../mapreg.hpp"
 #include "../mob.hpp"
 #include "../npc.hpp"
 #include "../pc.hpp"
 #include "../population_engine.hpp"
+#include "../script.hpp"
 #include "../status.hpp"
 #include "../unit.hpp"
+#include "album.hpp"
+#include "bestiary.hpp"
 #include "midgard.hpp"
 
 namespace midgard {
@@ -38,20 +43,23 @@ constexpr int32 SUMMON_MAX = 20;      // invocados vivos de um mesmo monstro
 constexpr uint32 BLANK_BODY = 1002;   // corpo do monstro feito do zero
 constexpr int32 HIST_MAX = 50;
 constexpr size_t FX_MAX = 5;
+constexpr const char* COUNTS = "abco";   // onde conta (mobnovo.hpp)
+constexpr int32 MVP_CLOCK_MAX = 20;       // MVPs por mapa no relógio das Caçadas
 
 struct s_novo { bool on = true; uint32 base = 0; };
 struct s_place { std::string map; int32 qty = 0, secs = 0; };
 struct s_extra {
-	std::string name, sprite, fx;   // nome já em texto; desenho = ID ou arquivo; efeitos "678.679" ou "-" (nenhum)
+	std::string name, sprite, fx, count;   // nome já em texto; desenho = ID ou arquivo; efeitos "678.679" ou "-" (nenhum)
 	int32 size = 0;
 	std::vector<s_place> where;
-	bool empty() const { return name.empty() && sprite.empty() && fx.empty() && size == 0 && where.empty(); }
+	bool empty() const { return name.empty() && sprite.empty() && fx.empty() && count.empty() && size == 0 && where.empty(); }
 };
 std::map<uint32, s_novo> g_novos;
 std::map<uint32, s_extra> g_extra;
 std::map<uint32, view_data> g_views;     // aparência do jogo de quem trocou de desenho
 std::map<int32, uint32> g_summoned;      // gid -> monstro
 std::set<int16> g_maps;                  // mapas onde já pusemos alguém
+std::vector<std::string> g_clock;        // o que o relógio das Caçadas recebeu
 bool g_timer = false;
 
 bool run(const std::string& sql) {
@@ -135,6 +143,7 @@ std::string text_of(const s_extra& x) {
 	add("s", x.sprite);
 	add("z", x.size != 0 ? std::to_string(x.size) : "");
 	add("e", x.fx);
+	add("c", x.count);
 	for (const s_place& p : x.where)
 		w += (w.empty() ? "" : ",") + p.map + ":" + std::to_string(p.qty) + ":" + std::to_string(p.secs);
 	add("w", w);
@@ -181,6 +190,14 @@ std::string parse(uint32 id, const std::string& text, s_extra& x, bool live) {
 			if (many > FX_MAX || v.back() == '.')
 				return "São até " + std::to_string(FX_MAX) + " efeitos por monstro.";
 			x.fx = v;
+		} else if (tok[0] == 'c') {
+			if (!own)
+				return "Só dá para escolher onde conta um monstro criado aqui.";
+			if (v.find_first_not_of(COUNTS) != std::string::npos)
+				return "Lista de onde ele conta inválida.";
+			for (const char* k = COUNTS; *k != 0; ++k)
+				if (v.find(*k) != std::string::npos)
+					x.count += *k;
 		} else if (tok[0] == 'w') {
 			if (!own)
 				return "Só dá para escolher os mapas de monstro criado aqui.";
@@ -356,6 +373,41 @@ bool put_in(int16 m, map_data& mapdata, const s_mob_db& mob, int32 qty, uint32 d
 		npc_parse_mob2(s);
 	return true;
 }
+bool is_mvp(const s_mob_db& mob) { return mob.get_bosstype() == BOSSTYPE_MVP; }
+/// O relógio das Caçadas está no ar (cacadas_mvp.txt põe a marca no OnInit)?
+bool clock_on() { return mapreg_readreg(reference_uid(add_str("$@ccm_base"), 0)) > 0; }
+int32 card_of(const s_mob_db& mob) {
+	for (const std::shared_ptr<s_mob_drop>& d : mob.dropitem)
+		if (const std::shared_ptr<item_data> item = d != nullptr && d->nameid != 0 ? item_db.find(d->nameid) : nullptr; item != nullptr && item->type == IT_CARD)
+			return static_cast<int32>(d->nameid);
+	return 0;
+}
+/// Entrega ao NPC a lista dos MVPs criados, se mudou ou se os scripts foram recarregados. 1 = entregou.
+int32 publish_mvps() {
+	if (!clock_on())
+		return 0;
+	std::vector<std::string> list;
+	for (const auto& [id, n] : g_novos) {
+		const auto x = g_extra.find(id);
+		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+		if (!n.on || x == g_extra.end() || mob == nullptr || !is_mvp(*mob))
+			continue;
+		const std::string tail = "|" + (x->second.count.empty() ? "-" : x->second.count) + "|" + std::to_string(card_of(*mob)) + "|" + std::to_string(mob->lv) + "|" + pct(mob->jname);
+		for (const s_place& p : x->second.where)
+			if (map_mapname2mapid(p.map.c_str()) >= 0)
+				list.push_back(std::to_string(id) + "|" + p.map + "|" + std::to_string(p.secs) + "|" + std::to_string(p.qty) + tail);
+	}
+	const int64 total = reference_uid(add_str("$@mgo_n"), 0), rows_reg = add_str("$@mgo_row$");
+	const int64 have = mapreg_readreg(total);   // 0 = scripts recarregados; senão, quantas linhas + 1
+	if (have == static_cast<int64>(list.size()) + 1 && list == g_clock)
+		return 0;
+	for (size_t i = 0; i < std::max(list.size(), g_clock.size()); ++i)
+		mapreg_setregstr(reference_uid(rows_reg, static_cast<uint32>(i)), i < list.size() ? list[i].c_str() : "");
+	mapreg_setreg(total, static_cast<int64>(list.size()) + 1);
+	g_clock = list;
+	npc_event_do("cacadas_mvp::OnOwn");
+	return 1;
+}
 TIMER_FUNC(mobnovo_timer) {
 	mobnovo_spawns_step();
 	return 0;
@@ -418,6 +470,33 @@ void mobnovo_final() {   // as linhas de nascimento são liberadas com as do map
 	g_extra.clear();
 	g_views.clear();
 	g_summoned.clear();
+	g_clock.clear();
+}
+
+bool mobnovo_counts(uint32 id, char where) {
+	if (!mob_created(id))
+		return true;
+	const auto n = g_novos.find(id);
+	const auto x = g_extra.find(id);
+	return n != g_novos.end() && n->second.on && x != g_extra.end() && x->second.count.find(where) != std::string::npos;
+}
+std::vector<uint32> mobnovo_counting(char where) {
+	std::vector<uint32> out;
+	for (const auto& [id, n] : g_novos)
+		if (mobnovo_counts(id, where))
+			if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr && ((where != 'c' && where != 'o') || is_mvp(*mob)))
+				out.push_back(id);
+	return out;
+}
+std::string mobnovo_count_text(uint32 id, char where, bool on) {
+	const auto x = g_extra.find(id);
+	s_extra v = x != g_extra.end() ? x->second : s_extra{};
+	std::string count;
+	for (const char* k = COUNTS; *k != 0; ++k)
+		if (*k == where ? on : v.count.find(*k) != std::string::npos)
+			count += *k;
+	v.count = count;
+	return text_of(v);
 }
 
 int32 mobnovo_state(uint32 id) {
@@ -460,6 +539,12 @@ uint32 mobnovo_create(uint32 base, const std::string& name, const std::string& p
 	tell_clients();
 	return id;
 }
+void mobnovo_refresh() {
+	mobnovo_spawns_step();
+	bestiary_created_changed();
+	album_created_changed();
+	tell_clients();   // Bestiário, Álbum e Caçadas abertos releem a lista
+}
 bool mobnovo_enable(uint32 id, bool on, const std::string& por) {
 	const auto n = g_novos.find(id);
 	if (n == g_novos.end())
@@ -469,7 +554,7 @@ bool mobnovo_enable(uint32 id, bool on, const std::string& por) {
 	if (!save_novo(id, c, por))
 		return false;
 	n->second = c;
-	mobnovo_spawns_step();
+	mobnovo_refresh();
 	if (!on) {   // também os invocados e os do Campo de Treino
 		g_gids.clear();
 		map_foreachmob(gids_of_mob, id);
@@ -570,6 +655,7 @@ std::string mobnovo_reset_text(uint32 id) {
 	if (mob_created(id)) {
 		keep.name = x->second.name;
 		keep.where = x->second.where;
+		keep.count = x->second.count;
 	}
 	return text_of(keep);
 }
@@ -595,6 +681,32 @@ std::string mobnovo_hist(uint32 id) {
 	return "[" + o + "]";
 }
 
+int32 mobnovo_card(uint32 id) {
+	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+	return mob != nullptr ? card_of(*mob) : 0;
+}
+std::string mobnovo_clock(uint32 id) {
+	const auto x = g_extra.find(id);
+	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+	if (!mob_created(id) || x == g_extra.end() || mob == nullptr || !is_mvp(*mob) || !clock_on())
+		return "[]";
+	std::string o;
+	for (const s_place& p : x->second.where) {
+		if (p.qty > MVP_CLOCK_MAX)
+			continue;
+		int64 mins = 0;
+		int32 off = 0;
+		for (int32 k = 0; k < p.qty; ++k) {
+			const std::string key = p.map + "_" + std::to_string(id) + "_" + std::to_string(k);
+			mins = std::max(mins, mapreg_readreg(reference_uid(add_str(("$ccm_m_" + key).c_str()), 0)));
+			off += mapreg_readreg(reference_uid(add_str(("$ccm_x_" + key).c_str()), 0)) != 0;
+		}
+		if (mins > 0 || off > 0)
+			o += (o.empty() ? "[\"" : ",[\"") + p.map + "\"," + std::to_string(mins) + "," + std::to_string(off) + "]";
+	}
+	return "[" + o + "]";
+}
+
 std::string mobnovo_visual() {
 	std::set<uint32> ids;
 	for (const auto& [id, n] : g_novos)
@@ -608,7 +720,7 @@ std::string mobnovo_visual() {
 		const auto n = g_novos.find(id);
 		const s_extra v = x != g_extra.end() ? x->second : s_extra{};
 		o += (o.empty() ? "[" : ",[") + std::to_string(id) + ",\"" + pct(v.name) + "\",\"" + v.sprite + "\"," + std::to_string(v.size) + ","
-			+ std::to_string(n == g_novos.end() ? 0 : n->second.base != 0 ? n->second.base : BLANK_BODY) + "," + std::to_string(mobnovo_state(id)) + ",\"" + v.fx + "\"]";
+			+ std::to_string(n == g_novos.end() ? 0 : n->second.base != 0 ? n->second.base : BLANK_BODY) + "," + std::to_string(mobnovo_state(id)) + ",\"" + v.fx + "\",\"" + v.count + "\"]";
 	}
 	return "[" + o + "]";
 }
@@ -630,8 +742,10 @@ std::string mobnovo_files() {
 }
 
 int32 mobnovo_spawns_step() {
+	const int32 told = publish_mvps();
 	if (!battle_config.dynamic_mobs)
-		return 0;
+		return told;
+	const bool clock = clock_on();
 	struct s_want { int32 qty; uint32 delay; };
 	std::map<std::pair<int16, uint32>, s_want> want;
 	for (const auto& [id, n] : g_novos) {
@@ -640,12 +754,12 @@ int32 mobnovo_spawns_step() {
 		if (!n.on || x == g_extra.end() || mob == nullptr)
 			continue;
 		for (const s_place& p : x->second.where)
-			if (const int16 m = map_mapname2mapid(p.map.c_str()); m >= 0) {
+			if (const int16 m = map_mapname2mapid(p.map.c_str()); m >= 0 && !(clock && is_mvp(*mob) && p.qty <= MVP_CLOCK_MAX)) {
 				want[{ m, id }] = { p.qty, delay_for(*mob, p.secs) };
 				g_maps.insert(m);
 			}
 	}
-	int32 changed = 0;
+	int32 changed = told;
 	for (const int16 m : g_maps) {
 		map_data* mapdata = map_getmapdata(m);
 		if (mapdata == nullptr)

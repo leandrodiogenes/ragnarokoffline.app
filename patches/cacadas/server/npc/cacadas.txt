@@ -152,6 +152,7 @@ OnInit:
 	// Pool de mapas (npc/cacadas_pool.txt, gerado). Tira monstros que não dão
 	// EXP (plantas, etc.) e mapas que ficam vazios.
 	callfunc "F_CC_Pool";
+	$@cc_mvpb = getarraysize($@cc_mvp);   // daqui em diante, os criados no editor (F_CCM_Own)
 	// Card de cada MVP (0 = não tem): caçada de MVP só sorteia quem tem card,
 	// senão o fragmento não serve para nada.
 	deletearray .mvpc;
@@ -159,6 +160,7 @@ OnInit:
 	for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++)
 		.mvpc[.@i] = callsub(S_MobCard, $@cc_mvp[.@i]);
 	freeloop(0);
+	.mvpl$ = "";
 	.@n = getarraysize($@cc_pmap$);
 	.pool = 0;
 	freeloop(1);
@@ -2529,6 +2531,7 @@ S_GenMvp:
 		.@n = 0;
 		for (.@i = 0; .@i < getarraysize($@cc_mvp); .@i++) {
 			if (.mvpc[.@i] < 1) continue;  // sem card: fragmento inútil
+			if (!callfunc("F_CCM_Hunts", $@cc_mvp[.@i])) continue;  // criado no editor: só com a chave Caçadas (#1139)
 			.@where$ = callfunc("F_CCM_Where", .@i);
 			if (.@where$ == "") continue;
 			if (!(.@try & 2) && compare(.@hs$, "|" + $@cc_mvp[.@i] + "|")) continue;
@@ -2797,6 +2800,13 @@ OnPCDieEvent:
 // no mesmo mapa recebem (inclusive quando quem matou foi um companheiro do mod
 // companion-party-overhaul: eles são personagens do grupo com conta >= 95000000,
 // e o evento chega no personagem do companheiro, não no seu).
+// Os MVPs criados no editor mudaram (F_CCM_Own, #1139): cartas deles e a lista guardada da aba MVPs.
+OnOwnMvps:
+	for (.@i = $@cc_mvpb; .@i < getarraysize($@cc_mvp); .@i++)
+		.mvpc[.@i] = callsub(S_MobCard, $@cc_mvp[.@i]);
+	.mvpl$ = "";
+	end;
+
 OnNPCKillEvent:
 	.@mob = killedrid;          // guardados ANTES do attachrid (são do matador)
 	.@map$ = strcharinfo(3);
@@ -2826,7 +2836,7 @@ OnNPCKillEvent:
 // em toda caçada ativa que ele atende (sem ordem entre objetivos).
 S_CountKill:
 	.@kid = getarg(0);
-	if (.@kid >= 31000 && .@kid <= 31999) return;   // monstro criado no editor (#1048) não conta em caçada nenhuma
+	if (.@kid >= 31000 && .@kid <= 31999 && !callfunc("F_CCM_Hunts", .@kid)) return;   // criado no editor: só MVP com a chave Caçadas (#1139)
 	.@map$ = getarg(1);
 	// #468: porta de entrada. A cada abate (do grupo todo) o resto desta função desmontava todas as caçadas ativas.
 	// @cc_kill_mobs$/@cc_kill_maps$ guardam os monstros e os mapas ("qualquer monstro do mapa") que alguma caçada
