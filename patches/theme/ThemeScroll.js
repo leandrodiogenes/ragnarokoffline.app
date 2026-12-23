@@ -12,6 +12,9 @@
  * jogo já trata como clicável (mão). O arrasto usa pointer capture: o movimento continua chegando à página e o cursor
  * do jogo acompanha.
  *
+ * Lista dentro de diálogo, menu ou painel sobreposto (z-index acima de 99) usa outra camada, na altura dele: com uma camada
+ * só, em 99, a barra ficava escondida atrás de todo `.ui-dialog` (#1149).
+ *
  * Fica de fora: lista que também rola na horizontal (a nativa continua), elemento com `data-no-theme-scroll` e barra
  * escondida de propósito (scrollbar-width: none, sem espaço).
  */
@@ -21,6 +24,7 @@ const TICK = 400;            // acompanha conteúdo que cresce, janela redimensi
 const SCAN_GAP = 250;        // no máximo uma varredura por janela a cada 250 ms
 const FULL_GAP = 10000;      // janela inteira de novo (ao passar o mouse) no máximo a cada 10 s (#674)
 const MAX_DIRTY = 200;       // mudança maior que isso: percorre a janela inteira de uma vez
+const BASE_Z = 99;           // z-index da .ts-layer no UiKit.css
 const watched = new Set();   // estados por container
 
 function scaleOf(el) {
@@ -50,8 +54,10 @@ function makeBar(st, el) {
 	const thumb = document.createElement('div');
 	thumb.className = 'ts-thumb';
 	bar.append(thumb);
-	layerOf(st).append(bar);
-	const b = { el, bar, thumb, drag: null };
+	const b = { el, bar, thumb, drag: null, z: depthOf(st, el) };
+	layerOf(st, b.z).append(bar);
+	// a barra mora fora do diálogo/menu da lista: o clique nela não pode contar como "clicou fora"
+	bar.addEventListener('click', e => e.stopPropagation());
 
 	thumb.addEventListener('pointerdown', e => {
 		if (e.button !== 0) return;
@@ -82,6 +88,7 @@ function makeBar(st, el) {
 	bar.addEventListener('pointerdown', e => {
 		if (e.target !== bar || e.button !== 0) return;
 		e.preventDefault();
+		e.stopPropagation();
 		const r = thumb.getBoundingClientRect();
 		el.scrollTop += (e.clientY < r.top ? -1 : 1) * el.clientHeight * 0.9;
 	});
@@ -100,13 +107,23 @@ function makeBar(st, el) {
 	return b;
 }
 
-function layerOf(st) {
-	if (!st.layer || !st.layer.isConnected) {
-		st.layer = document.createElement('div');
-		st.layer.className = 'ts-layer';
-		st.root.append(st.layer);
+/** Altura da camada: 99, ou a do diálogo/menu em volta da lista quando ele passa disso (empate: a camada vem depois e ganha). */
+function depthOf(st, el) {
+	let z = BASE_Z;
+	for (let n = el; n && n !== st.root; n = n.parentElement) z = Math.max(z, parseInt(getComputedStyle(n).zIndex, 10) || 0);
+	return z;
+}
+
+function layerOf(st, z) {
+	let layer = st.layers.get(z);
+	if (!layer || !layer.isConnected) {
+		layer = document.createElement('div');
+		layer.className = 'ts-layer';
+		if (z > BASE_Z) layer.style.zIndex = z;
+		st.root.append(layer);
+		st.layers.set(z, layer);
 	}
-	return st.layer;
+	return layer;
 }
 
 function drop(st, b) {
@@ -122,7 +139,7 @@ function place(st, b) {
 	const r = el.getBoundingClientRect();
 	const g = gutterOf(el);
 	if (!r.height || g <= 0 || (el.checkVisibility && !el.checkVisibility())) { bar.hidden = true; return; }
-	const s = scaleOf(layerOf(st)), lr = st.layer.getBoundingClientRect();
+	const layer = layerOf(st, b.z), s = scaleOf(layer), lr = layer.getBoundingClientRect();
 	const cs = getComputedStyle(el);
 	const bt = parseFloat(cs.borderTopWidth) || 0, br = parseFloat(cs.borderRightWidth) || 0, bb = parseFloat(cs.borderBottomWidth) || 0;
 	const left = (r.right - lr.left) / s - br - g, top = (r.top - lr.top) / s + bt;
@@ -222,7 +239,7 @@ const ThemeScroll = {
 	/** Liga a barra do tema nas listas dentro de `root` (o container da janela, dentro do shadow root). */
 	watch(root) {
 		if (!root || root._themeScroll) return;
-		const st = { root, shadow: root.getRootNode(), bars: new Map(), cands: new Set(), dirty: new Set(), full: true, layer: null, pending: 0, lastScan: 0, lastFull: 0 };
+		const st = { root, shadow: root.getRootNode(), bars: new Map(), cands: new Set(), dirty: new Set(), full: true, layers: new Map(), pending: 0, lastScan: 0, lastFull: 0 };
 		root._themeScroll = st;
 		watched.add(st);
 		new MutationObserver(muts => {
