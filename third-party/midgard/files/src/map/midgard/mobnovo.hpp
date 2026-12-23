@@ -80,6 +80,9 @@ std::string mobnovo_reset_text(uint32 id);
 bool mobnovo_before(uint32 id, uint32 op, std::string& out);
 uint32 mobnovo_last_op(uint32 id);
 std::string mobnovo_hist(uint32 id);
+/// Onde um criado e ativo nasce de verdade, com o tempo do admin das Caçadas por cima (#1072). per_day: quantos podem morrer lá num dia.
+struct s_mob_place { std::string map; int32 qty; double per_day; };
+std::vector<s_mob_place> mobnovo_places(uint32 id);
 /// A primeira carta entre os drops, que é a que as Caçadas usam. 0 = nenhuma.
 int32 mobnovo_card(uint32 id);
 /// O que o admin das Caçadas pôs por cima do tempo do editor: [["mapa",minutos,quantos desligados],...]; mapa sem nada por cima não vem.

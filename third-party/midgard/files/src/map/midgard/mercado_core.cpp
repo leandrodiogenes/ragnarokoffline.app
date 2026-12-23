@@ -107,23 +107,66 @@ size_t bisect_l(const std::vector<double>& a, double x) { return std::lower_boun
 size_t bisect_r(const std::vector<double>& a, double x) { return std::upper_bound(a.begin(), a.end(), x) - a.begin(); }
 } // namespace
 
-std::vector<std::vector<Fonte>> fontes(const Dados& D, const Params& P) {
+std::vector<std::vector<Fonte>> fontes(const Dados& D, const Params& P, const Mundo& vivo) {
 	using namespace dados;
 	std::vector<std::vector<Fonte>> out(D.itens.size());
 	auto add = [&](int32_t iid, double r, double mu) {
 		if (r <= 0) return;
 		auto it = D.idx.find(iid);
-		if (it != D.idx.end()) out[it->second].push_back({r, mu});
+		if (it != D.idx.end() && !D.itens[it->second].fora) out[it->second].push_back({r, mu});
 	};
 	const double fator = std::pow(P.drop_ref, -P.escassez);
+	// monstros: os da tabela, na ordem dela, com a lista de drops trocada se foi editada; os criados no fim (#1072)
+	struct Mb { int32_t lv; bool mvp, criado; std::vector<DropVivo> ds; double por_dia; double mortos; };   // por_dia < 0: sem limite
+	std::vector<Mb> mobs;
+	mobs.reserve(N_MOBS + vivo.size());
+	auto so_negociados = [&](const std::vector<DropVivo>& ds) {
+		std::vector<DropVivo> r;
+		for (const DropVivo& d : ds) if (d.p > 0 && D.item(d.item)) r.push_back({d.item, std::min(1.0, d.p)});
+		return r;
+	};
+	std::unordered_map<int32_t, int32_t> da_tabela;
+	for (int m = 0; m < N_MOBS; m++) {
+		const Mob& s = MOBS[m];
+		Mb b{s.lv, s.mvp != 0, false, {}, -1, 0};
+		if (!vivo.empty()) da_tabela[s.id] = m;
+		auto ed = vivo.find(s.id);
+		if (ed != vivo.end()) b.ds = so_negociados(ed->second.drops);
+		else for (int d = 0; d < s.dn; d++) {
+			const Drop& dr = DROPS[s.d0 + d];
+			if (D.item(dr.item)) b.ds.push_back({dr.item, chance(D, P, dr.item, dr.rate, b.mvp)});
+		}
+		mobs.push_back(std::move(b));
+	}
 	// mapas em ordem de nível (estável: dentro do mesmo nível, a ordem do arquivo = nome)
-	struct M { double lv; int32_t s0, sn, tot; };
+	struct Sp { int32_t mob, q; double por_dia; };
+	struct M { double lv; std::vector<Sp> sp; int32_t tot; bool criados; };
 	std::vector<M> mapas;
+	std::unordered_map<std::string, size_t> por_nome;
 	for (int k = 0; k < N_MAPAS; k++) {
 		const Mapa& mp = MAPAS[k];
-		double s = 0; int32_t tot = 0;
-		for (int j = 0; j < mp.sn; j++) { const Spawn& sp = SPAWNS[mp.s0 + j]; s += MOBS[sp.mob].lv * sp.q; tot += sp.q; }
-		mapas.push_back({s / tot, mp.s0, mp.sn, tot});
+		M n{0, {}, 0, false};
+		double s = 0;
+		for (int j = 0; j < mp.sn; j++) { const Spawn& sp = SPAWNS[mp.s0 + j]; s += MOBS[sp.mob].lv * sp.q; n.tot += sp.q; n.sp.push_back({sp.mob, sp.q, -1}); }
+		n.lv = s / n.tot;
+		if (!vivo.empty()) por_nome[MAPAS_NOME[k]] = mapas.size();
+		mapas.push_back(std::move(n));
+	}
+	for (const auto& [id, v] : vivo) {
+		if (v.nasce.empty() || da_tabela.count(id)) continue;
+		const int32_t m = static_cast<int32_t>(mobs.size());
+		Mb b{v.lv, v.mvp, true, so_negociados(v.drops), 0, 0};
+		for (const Nasce& n : v.nasce) b.por_dia += n.por_dia;
+		mobs.push_back(std::move(b));
+		if (v.mvp) continue;   // MVP não entra na caça comum, como os do jogo
+		for (const Nasce& n : v.nasce) {
+			auto it = por_nome.find(n.mapa);
+			if (it == por_nome.end()) { it = por_nome.emplace(n.mapa, mapas.size()).first; mapas.push_back({static_cast<double>(v.lv), {}, 0, true}); }
+			M& mp = mapas[it->second];   // o nível do mapa continua o dos monstros do jogo
+			mp.sp.push_back({m, n.q, n.por_dia});
+			mp.tot += n.q;
+			mp.criados = true;
+		}
 	}
 	std::stable_sort(mapas.begin(), mapas.end(), [](const M& a, const M& b) { return a.lv < b.lv; });
 	std::vector<double> chave;
@@ -137,34 +180,42 @@ std::vector<std::vector<Fonte>> fontes(const Dados& D, const Params& P) {
 		if (a >= b) continue;
 		for (size_t k = a; k < b; k++) h_mapa[k] += H * (1 - P.farm) * w / (b - a);
 	}
-	for (size_t k = 0; k < mapas.size(); k++) {
-		if (!h_mapa[k]) continue;
+	// Caça: primeiro os monstros do jogo, como sempre; depois os criados, com pelo menos a média de caçadores por mapa (num mapa de
+	// nível alto demais para o mundo, ou longe da moda, quase ninguém iria, e o que ele derruba nunca apareceria à venda).
+	const double media = H * (1 - P.farm) / N_MAPAS;
+	for (size_t k = 0; k < mapas.size(); k++) for (const bool criados : {false, true}) {
 		const M& mp = mapas[k];
+		const double h = criados ? std::max(h_mapa[k], media) : h_mapa[k];
+		if (!h || (criados && !mp.criados)) continue;
 		std::vector<std::pair<int32_t, double>> e;        // ordem de inserção, como o Map do JS
 		std::unordered_map<int32_t, size_t> pos;
-		for (int j = 0; j < mp.sn; j++) {
-			const Spawn& sp = SPAWNS[mp.s0 + j];
-			const Mob& mob = MOBS[sp.mob];
-			for (int d = 0; d < mob.dn; d++) {
-				const Drop& dr = DROPS[mob.d0 + d];
-				if (!D.item(dr.item)) continue;
-				const double v = static_cast<double>(sp.q) / mp.tot * chance(D, P, dr.item, dr.rate, mob.mvp);
+		for (const Sp& sp : mp.sp) {
+			Mb& mob = mobs[sp.mob];
+			if (mob.criado != criados) continue;
+			double parte = static_cast<double>(sp.q) / mp.tot;
+			if (sp.por_dia >= 0) {   // não morre mais vezes do que renasce
+				const double mortes = h * P.abates_dia * parte;
+				if (mortes > sp.por_dia) parte *= sp.por_dia / mortes;
+				mob.mortos += std::min(mortes, sp.por_dia);
+			}
+			for (const DropVivo& dr : mob.ds) {
+				const double v = parte * dr.p;
 				auto it = pos.find(dr.item);
 				if (it == pos.end()) { pos[dr.item] = e.size(); e.push_back({dr.item, v}); }
 				else e[it->second].second += v;
 			}
 		}
-		for (auto& [iid, ek] : e) { const double mu = ek * P.abates_dia; add(iid, h_mapa[k] * (1 - std::exp(-mu)), mu); }
+		for (auto& [iid, ek] : e) { const double mu = ek * P.abates_dia; add(iid, h * (1 - std::exp(-mu)), mu); }
 	}
 	// farm de carta
 	struct A { int32_t lv; int32_t mob; double w; };
 	std::vector<A> alvos;
-	for (int m = 0; m < N_MOBS; m++) {
-		const Mob& mob = MOBS[m];
-		if (mob.mvp) continue;
-		for (int d = 0; d < mob.dn; d++) {
-			const ItemDef* x = D.item(DROPS[mob.d0 + d].item);
-			if (x && x->cat == CARTA && !x->mvp) { alvos.push_back({mob.lv, m, std::pow(x->kro * fator, P.farm_peso)}); break; }
+	for (size_t m = 0; m < mobs.size(); m++) {
+		const Mb& mob = mobs[m];
+		if (mob.mvp || (mob.criado && mob.por_dia <= mob.mortos)) continue;
+		for (const DropVivo& dr : mob.ds) {
+			const ItemDef* x = D.item(dr.item);
+			if (x && x->cat == CARTA && !x->mvp && !x->fora) { alvos.push_back({mob.lv, static_cast<int32_t>(m), std::pow(x->criado ? x->vfix : x->kro * fator, P.farm_peso)}); break; }
 		}
 	}
 	std::stable_sort(alvos.begin(), alvos.end(), [](const A& a, const A& b) { return a.lv < b.lv; });
@@ -184,27 +235,24 @@ std::vector<std::vector<Fonte>> fontes(const Dados& D, const Params& P) {
 	}
 	for (size_t k = 0; k < alvos.size(); k++) {
 		if (!h_alvo[k]) continue;
-		const Mob& mob = MOBS[alvos[k].mob];
-		for (int d = 0; d < mob.dn; d++) {
-			const Drop& dr = DROPS[mob.d0 + d];
-			if (!D.item(dr.item)) continue;
-			const double mu = chance(D, P, dr.item, dr.rate, false) * P.farm_abates;
+		const Mb& mob = mobs[alvos[k].mob];
+		double abates = P.farm_abates;
+		if (mob.criado) abates = std::min(abates, (mob.por_dia - mob.mortos) / h_alvo[k]);   // o que sobrou do que renasce
+		for (const DropVivo& dr : mob.ds) {
+			const double mu = dr.p * abates;
 			add(dr.item, h_alvo[k] * (1 - std::exp(-mu)), mu);
 		}
 	}
 	// álbuns
 	std::vector<int32_t> c_mvp, c_comum;
-	for (const ItemDef& x : D.itens) if (x.cat == CARTA) (x.mvp ? c_mvp : c_comum).push_back(x.id);
+	for (const ItemDef& x : D.itens) if (x.cat == CARTA && !x.criado) (x.mvp ? c_mvp : c_comum).push_back(x.id);
 	for (int32_t c : c_mvp) add(c, P.album_dia * P.album_mvp / c_mvp.size(), 0);
 	for (int32_t c : c_comum) add(c, P.album_dia * (1 - P.album_mvp) / c_comum.size(), 0);
 	// mortes de MVP
-	for (int m = 0; m < N_MOBS; m++) {
-		const Mob& mob = MOBS[m];
+	for (const Mb& mob : mobs) {
 		if (!mob.mvp) continue;
-		for (int d = 0; d < mob.dn; d++) {
-			const Drop& dr = DROPS[mob.d0 + d];
-			if (D.item(dr.item)) add(dr.item, P.mvp_dia * chance(D, P, dr.item, dr.rate, true), 0);
-		}
+		const double mortes = mob.criado ? std::min(P.mvp_dia, mob.por_dia) : P.mvp_dia;
+		for (const DropVivo& dr : mob.ds) add(dr.item, mortes * dr.p, 0);
 	}
 	return out;
 }
@@ -229,7 +277,7 @@ static int32_t lote_trunc(Rng& r, double mu) {
 // ================================================================== motor
 void Motor::recalcula_fontes() {
 	fontes_velhas = false;
-	fs = fontes(*D, P);
+	fs = fontes(*D, P, mundo_vivo);
 	for (auto& [id, a] : ajustes) {
 		auto it = D->idx.find(id);
 		if (it != D->idx.end() && a.extra > 0) fs[it->second].push_back({a.extra, 0});
@@ -244,6 +292,89 @@ void Motor::registra(int32_t id, double V, int32_t npc, bool unitario, uint8_t g
 	dados.idx[id] = static_cast<int32_t>(dados.itens.size());
 	dados.itens.push_back(x);
 	fs.resize(dados.itens.size());
+}
+
+void Motor::criado(int32_t id, double V, int32_t npc, double d, uint8_t cat, bool mvp, bool unitario) {
+	auto it = dados.idx.find(id);
+	if (it == dados.idx.end()) {
+		dados.idx[id] = static_cast<int32_t>(dados.itens.size());
+		dados.itens.push_back(ItemDef{id, 0, npc, d, cat, 0, mvp, unitario});
+		it = dados.idx.find(id);
+	}
+	ItemDef& x = dados.itens[it->second];
+	x.npc = npc; x.d = d; x.cat = cat; x.mvp = mvp; x.unitario = unitario;
+	x.vfix = std::max(1.0, V);
+	x.criado = true;
+	x.fora = false;
+	fontes_velhas = true;
+}
+
+void Motor::desliga(int32_t id) {
+	auto it = dados.idx.find(id);
+	if (it == dados.idx.end() || !dados.itens[it->second].criado) return;
+	dados.itens[it->second].fora = true;
+	dados.itens[it->second].d = 0;
+	fontes_velhas = true;
+	auto l = livros.find(id);
+	if (l == livros.end()) return;
+	Livro& x = l->second;
+	x.D = 0;
+	x.asks.erase(std::remove_if(x.asks.begin(), x.asks.end(), [](const Anuncio& a) { return a.dono == 0; }), x.asks.end());
+	x.fbids.erase(std::remove_if(x.fbids.begin(), x.fbids.end(), [](const Ordem& b) { return b.dono == 0; }), x.fbids.end());
+	x.pend.clear();
+	x.pend_i = 0;
+	x.sujo = true;
+}
+
+void Motor::recomeca(int32_t id, double agora) {
+	auto it = livros.find(id);
+	if (it != livros.end()) {
+		Livro& l = it->second;
+		const bool jogador = std::any_of(l.asks.begin(), l.asks.end(), [](const Anuncio& a) { return a.dono != 0; })
+			|| std::any_of(l.fbids.begin(), l.fbids.end(), [](const Ordem& b) { return b.dono != 0; });
+		if (jogador) {
+			const ItemDef& x = D->itens[l.ix];
+			auto aj = ajustes.find(id);
+			l.V = valor(l.ix);
+			l.npc = x.npc;
+			l.piso = static_cast<int64_t>(std::floor(x.npc * 1.24)) + 1;
+			l.D = (aj != ajustes.end() && aj->second.D >= 0 ? aj->second.D : x.d) * P.demanda;
+			acompanha_valor(l);
+			return;
+		}
+		const uint32_t cid = l.prox_cid;
+		livros.erase(it);
+		if (Livro* n = livro(id, agora)) { n->prox_cid = std::max(n->prox_cid, cid); n->sujo = true; }
+		return;
+	}
+	livro(id, agora);
+}
+
+bool Motor::parecidos(uint8_t cat, bool mvp, double lam, double& V, double& d) {
+	garante_fontes();
+	struct C { double longe, V, d; };
+	std::vector<C> cs;
+	for (size_t i = 0; i < D->itens.size(); i++) {
+		const ItemDef& x = D->itens[i];
+		if (x.criado || x.kro <= 0 || x.cat != cat || (cat == CARTA && x.mvp != mvp)) continue;
+		const double l = i < fs.size() ? lam_fontes(fs[i]) : 0;
+		if (lam > 0 && l <= 0) continue;
+		cs.push_back({lam > 0 ? std::fabs(std::log(l / lam)) : 0, valor(static_cast<int32_t>(i)), x.d});
+	}
+	if (cs.empty()) return false;
+	if (lam > 0) {
+		std::stable_sort(cs.begin(), cs.end(), [](const C& a, const C& b) { return a.longe < b.longe; });
+		if (cs.size() > 21) cs.resize(21);
+	}
+	auto meio = [&](double C::*campo) {
+		std::vector<double> v;
+		for (const C& x : cs) v.push_back(x.*campo);
+		std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+		return v[v.size() / 2];
+	};
+	V = meio(&C::V);
+	d = meio(&C::d);
+	return true;
 }
 
 void Motor::ajusta(int32_t id, const Ajuste& a) {

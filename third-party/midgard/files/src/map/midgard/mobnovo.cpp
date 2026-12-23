@@ -685,6 +685,35 @@ int32 mobnovo_card(uint32 id) {
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
 	return mob != nullptr ? card_of(*mob) : 0;
 }
+std::vector<s_mob_place> mobnovo_places(uint32 id) {
+	std::vector<s_mob_place> out;
+	const auto x = g_extra.find(id);
+	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+	if (mobnovo_state(id) != 1 || x == g_extra.end() || mob == nullptr)
+		return out;
+	const int64 mul = clock_on() ? mapreg_readreg(reference_uid(add_str("$ccm_mul"), 0)) : 100;
+	for (const s_place& p : x->second.where) {
+		if (map_mapname2mapid(p.map.c_str()) < 0)
+			continue;
+		if (!is_mvp(*mob) || p.qty > MVP_CLOCK_MAX || !clock_on()) {
+			out.push_back({ p.map, p.qty, 86400.0 * p.qty / p.secs });
+			continue;
+		}
+		double day = 0;   // relógio das Caçadas: cada um tem o tempo próprio e a chave dele
+		int32 on = 0;
+		for (int32 k = 0; k < p.qty; ++k) {
+			const std::string key = p.map + "_" + std::to_string(id) + "_" + std::to_string(k);
+			if (mapreg_readreg(reference_uid(add_str(("$ccm_x_" + key).c_str()), 0)) != 0)
+				continue;
+			const int64 mins = mapreg_readreg(reference_uid(add_str(("$ccm_m_" + key).c_str()), 0));
+			day += 86400.0 / std::max(1.0, (mins > 0 ? mins * 60.0 : p.secs) * mul / 100.0);
+			++on;
+		}
+		if (on > 0)
+			out.push_back({ p.map, on, day });
+	}
+	return out;
+}
 std::string mobnovo_clock(uint32 id) {
 	const auto x = g_extra.find(id);
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);

@@ -1127,6 +1127,8 @@ const marketAsking = new Set();
 let marketWait = 0;
 
 export function setMarket(fn) { marketFn = fn; }
+/** Esquece o que o mercado já respondeu (item do Editor de itens entrou, saiu ou mudou de preço, #1072). */
+export function resetMarket() { marketCache.clear(); }
 
 function askMarket(id) {
 	if (!marketFn || marketAsking.has(id)) return;
@@ -1421,4 +1423,4 @@ export function delegate(root, { attr = 'data-tip-item', options = {} } = {}) {
 	};
 }
 
-export default { previewInto, headKind, tipColor, attach, delegate, show, showAt, move, hide, itemName, asItem, sections, setMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };
+export default { previewInto, headKind, tipColor, attach, delegate, show, showAt, move, hide, itemName, asItem, sections, setMarket, resetMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };

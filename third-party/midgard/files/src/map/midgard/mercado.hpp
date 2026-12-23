@@ -11,6 +11,8 @@
 //   lojas <v1,v2,...> <c1,c2,...>      pessoas da rua abertas (venda e compra): os anúncios/ordens fake são repartidos entre elas
 //   registra <item> <valor> <npc> <1 em 1?> [grupo]   item que a tabela não tem (o mercado do script negocia ~22 mil);
 //                                      grupo 1 costume, 2 shadow gear: valor cru, o motor multiplica (#769)
+//   criados                            "id:preço:categoria:subcategoria:de MVP 0|1;..." itens do Editor de itens à venda (#1072);
+//                                      mudou a lista: o motor chama mercado_ctrl::OnCriados
 //   acompanha                          depois dos números: livro com preço longe do valor novo vai junto (#769) -> quantos
 //   ajuste <item> <valor|-1> <comerc.×100|-1> <oferta×100|0>   Admin > Preço de itens
 //   p <item>                           preço de mercado (0 = o motor não conhece)
@@ -39,10 +41,18 @@
 #include <string>
 #include <vector>
 
+struct item_data;
+
 namespace midgard {
 
+/// Depois do itemedit_init e do mobedit_init: a oferta lê os itens criados e os drops editados.
 void mercado_init();
 void mercado_final();
+/// Item criado, drop ou mapa mudou nos editores (#1072): o motor acompanha na hora; o relógio confere a cada minuto.
+void mercado_sync();
+/// Para a aba Dados do Editor de itens: {"p":preço sugerido,"lam":quantos aparecem por dia,"mvp":0|1,"on":à venda,"P":preço de agora,
+/// "n":quantos à venda,"menor":menor anúncio}
+std::string mercado_ficha(const item_data& d);
 std::string mercado_api(const std::string& op, const std::vector<std::string>& args);
 
 }  // namespace midgard

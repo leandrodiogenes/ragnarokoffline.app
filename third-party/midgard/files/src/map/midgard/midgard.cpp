@@ -1138,9 +1138,9 @@ void init() {
 	g_ready = true;
 	observatory_init();
 	caixas_init();  // depois do g_ready: semeia as listas gravando config (set_config exige o núcleo pronto)
-	mercado_init();  // Mercado Central (#720): depois do g_ready
 	itemedit_init();  // Editor de itens (#928): depois do g_ready; aplica o View editado
 	mobedit_init();  // Drops editados (#942): depois dos itens criados
+	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
 		if (key.second == "enabled" && cfg.has_int && cfg.value_int != 0)

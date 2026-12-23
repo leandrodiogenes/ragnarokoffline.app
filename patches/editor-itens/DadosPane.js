@@ -8,6 +8,9 @@
  * - Quem equipa: as famílias do ItemMeta.FAMILIES (bits do class_base do rAthena, iguais aos do gerador do ItemMeta) e as classes
  *   (normais, transcendentais, bebês, 3ª, 4ª: class_upper).
  *
+ * - Mercado (#1072), só item criado no editor: ligar grava o preço de referência no campo `mk`; a sugestão e quantos aparecem por dia vêm
+ *   do servidor (`mercado <id>`), com os drops já salvos.
+ *
  *   const pane = DadosPane.create(ctx);   pane.paint();
  */
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -44,7 +47,9 @@ const TRADE = [[1, 'jogar no chão'], [2, 'negociar'], [4, 'negociar com parceir
 	[32, 'guardar na Kafra'], [64, 'guardar no armazém do clã'], [128, 'enviar por correio'], [256, 'leiloar']];
 const UPPER = [[1, 'Normais'], [2, 'Transcendentais'], [4, 'Bebês'], [8, '3ª classe'], [16, '3ª trans.'], [32, '3ª bebê'], [64, '4ª classe']];
 // ordem do campo `x` (a mesma do servidor)
-const ORDER = ['t', 'st', 'l', 'w', 'b', 's', 'a', 'm', 'd', 'r', 'sl', 'el', 'ex', 'wl', 'al', 'sx', 'rf', 'gr', 'tr', 'j0', 'j1', 'j2', 'cu'];
+const ORDER = ['t', 'st', 'l', 'w', 'b', 's', 'a', 'm', 'd', 'r', 'sl', 'el', 'ex', 'wl', 'al', 'sx', 'rf', 'gr', 'tr', 'j0', 'j1', 'j2', 'cu', 'mk'];
+const MK_MAX = 2e9, fmt = n => Number(n).toLocaleString('pt-BR');
+const perDay = n => (n >= 1 ? `cerca de ${fmt(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10)} por dia` : `um a cada ${fmt(Math.round(1 / n))} dias`);
 
 export const HTML = `<div class="pane dpane" data-p="dados" hidden>
 	<div class="col grow">
@@ -65,6 +70,11 @@ export const HTML = `<div class="pane dpane" data-p="dados" hidden>
 			</div></div>
 			<div class="ui-card"><h3 class="ui-sec">Números</h3><div class="ui-card-body dnums">
 				${NUMS.map(([k, l, t, step]) => `<div class="df" data-k="${k}"><label title="${t}">${l}</label><input class="ui-input ie-d" data-k="${k}" type="number" min="0" step="${step || 1}" title="${t}"><button class="dr" title="Voltar ao original">↺</button></div>`).join('')}
+			</div></div>
+			<div class="ui-card dmk"><h3 class="ui-sec">Mercado</h3><div class="ui-card-body">
+				<label class="ui-switch" title="Outros personagens passam a vender e comprar este item no Mercado Central, e você também"><input type="checkbox" class="ie-mk"><i></i>Vender no Mercado</label>
+				<div class="df"><label title="O preço sobe e desce em volta deste valor">Preço de referência</label><input class="ui-input ie-mkp" inputmode="numeric" maxlength="13"><span class="ui-muted">z</span><button class="ui-btn sm ie-mks" title="Itens do mesmo tipo que aparecem mais ou menos o mesmo tanto">Usar o sugerido</button></div>
+				<div class="hint ie-mkn"></div>
 			</div></div>
 			<div class="ui-card"><h3 class="ui-sec">Quem equipa</h3><div class="ui-card-body">
 				<div class="df wide" data-k="j"><label>Famílias</label><span class="grow"></span><button class="dr" title="Voltar ao original">↺</button></div>
@@ -116,6 +126,10 @@ export const CSS = `
 .ie-dlnote.w{color:var(--ui-warn)}
 .dtr{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
 .ie-djobs,.ie-dupper{margin:2px 0 6px}
+.dmk .df>input{text-align:right;font-variant-numeric:tabular-nums}.dmk .df .ui-btn{flex:none}
+.dmk .df{margin:6px 0}.dmk .df>label{width:auto}
+.ie-mkn{height:4.3em;overflow:hidden}
+.ie-mkn.w{color:var(--ui-warn)}
 `;
 
 export function create(ctx) {
@@ -156,7 +170,39 @@ export function create(ctx) {
 	const has = (n, bit) => n < 0 || Math.floor(n / bit) % 2 === 1;
 	const famOn = f => famBits(f).some((b, i) => b && has(jobs()[i], b));
 
+	// Mercado: a resposta vale para aquela versão do item (drops e estado salvos)
+	let mk = null, mkKey = '', mkOld = 0;
+	const made = () => !!ctx.ficha()?.novo;
+	async function askMarket() {
+		const f = ctx.ficha(), key = `${ctx.sel()}|${f?.v}|${f?.dh}|${f?.novo?.st}`;
+		if (key === mkKey) return;
+		mkKey = key;
+		mk = null;
+		try { const got = JSON.parse(String(await ctx.call(`mercado ${ctx.sel()}`))); if (key === mkKey) mk = got; }
+		catch (error) { if (key === mkKey) mk = { erro: error.message || String(error) }; }
+		if (key === mkKey) paintMarket();
+	}
+	function paintMarket() {
+		const base = d0(), ok = !!base && !!ctx.draft(), can = ok && made() && 'mk' in base, price = can ? Number(val('mk')) : 0, box = $('.ie-mkp'), note = $('.ie-mkn');
+		if (can && ctx.visible()) askMarket();
+		const locked = can && !!(Number(val('tr')) & 2), off = ctx.ficha()?.novo?.st === 2, ready = mk && !mk.erro;
+		$('.ie-mk').disabled = !can || (!price && !ready);
+		$('.ie-mk').checked = price > 0;
+		box.disabled = !price;
+		if (box !== ctx.focused()) box.value = price ? fmt(price) : '';
+		$('.ie-mks').disabled = !price || !ready || price === mk.p;
+		const how = !ready ? '' : mk.lam > 0 ? `Pelos drops salvos, aparece ${perDay(mk.lam)}.` : 'Nenhum monstro em mapa derruba este item: ele entra no Mercado, mas sem ofertas.';
+		note.classList.toggle('w', !!price && (locked || off || (ready && !mk.lam)));
+		note.textContent = !ok ? '' : !made() ? 'Só para item criado por você. Os do jogo já estão no Mercado.'
+			: !can ? 'O servidor ainda não tem esta opção.'
+				: locked ? 'Este item não pode ser negociado (veja Regras): ele não vai ao Mercado.'
+					: off ? 'Item desativado: fora do Mercado até você reativar.'
+						: mk?.erro ? `Não consegui a sugestão: ${mk.erro}`
+							: !ready ? 'Calculando a sugestão…'
+								: `${how} Preço sugerido: ${fmt(mk.p)} z.${mk.on && price ? ` No Mercado agora: ${fmt(mk.P)} z, ${mk.n ? `${fmt(mk.n)} à venda` : 'nenhum à venda'}.` : price ? ' Vale ao Salvar.' : ''}`;
+	}
 	function paint() {
+		paintMarket();
 		const base = d0(), dr = ctx.draft();
 		const ok = !!base && !!dr;
 		$$('.dpane .ie-d, .dpane .ie-dl, .dpane .ie-dsw, .dpane .ie-dtr, .dpane .ie-djobs button, .dpane .ie-dupper button, .ie-dcos, .ie-dequ, .ie-dreset').forEach(c => (c.disabled = !ok));
@@ -229,6 +275,12 @@ export function create(ctx) {
 	const root = ctx.root();
 	root.addEventListener('change', e => {
 		const t = e.target;
+		if (t.matches?.('.ie-mk')) {
+			if (!t.checked) mkOld = Number(val('mk'));   // religar antes de salvar devolve o preço que estava lá
+			set('mk', t.checked ? mkOld || mk?.p || 1 : 0);
+			mkOld = t.checked ? 0 : mkOld;
+			return;
+		}
 		if (t.matches?.('.dpane select.ie-d')) {
 			if (t.dataset.k === 't') setType(Number(t.value));
 			else set(t.dataset.k, t.value);
@@ -243,12 +295,20 @@ export function create(ctx) {
 	});
 	root.addEventListener('input', e => {
 		const t = e.target;
+		if (t.matches?.('.ie-mkp')) {
+			const n = Math.min(MK_MAX, Number(t.value.replace(/\D/g, '')) || 0);
+			if (n > 0) set('mk', n);
+			return;
+		}
 		if (!t.matches?.('.dpane input.ie-d')) return;
 		if (t.value === '' || Number(t.value) < 0) return;
 		const k = t.dataset.k;
 		set(k, k === 'w' ? Math.round(Number(t.value) * 10) : Math.trunc(Number(t.value)));
 	});
+	$('.ie-mkp').addEventListener('blur', () => setTimeout(paintMarket, 0));   // fora do campo, com os pontos de milhar
+	$('.ie-mkp').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 	$('.dpane').addEventListener('click', e => {
+		if (e.target.closest('.ie-mks')) { if (mk?.p) set('mk', mk.p); return; }
 		const r = e.target.closest('.dr');
 		if (r) {
 			const k = r.closest('[data-k]')?.dataset.k;

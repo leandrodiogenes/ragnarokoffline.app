@@ -20,9 +20,16 @@
 #include <common/timer.hpp>
 
 #include "../battle.hpp"
+#include "../itemdb.hpp"
 #include "../map.hpp"
+#include "../mob.hpp"
+#include "../npc.hpp"
+#include "../pc.hpp"
+#include "itemedit.hpp"
 #include "mercado_core.hpp"
 #include "midgard.hpp"
+#include "mobedit.hpp"
+#include "mobnovo.hpp"
 
 namespace midgard {
 namespace {
@@ -199,10 +206,185 @@ void carrega() {
 		static_cast<uint32>(g_pend.size()), static_cast<uint32>(ruim));
 }
 
+// ------------------------------------------------------------------ itens e monstros criados, drops editados (#1072)
+double lam(int32 id);                    // aparece por dia; mais abaixo
+struct s_criado { int64 preco = 0; int32 npc = 0; uint8 cat = 0; bool mvp = false, unitario = false;
+	bool operator==(const s_criado& o) const { return preco == o.preco && npc == o.npc && cat == o.cat && mvp == o.mvp && unitario == o.unitario; } };
+std::map<int32, s_criado> g_criados;     ///< à venda agora
+std::string g_vivo;                      ///< o mundo que o motor tem, em texto (para comparar)
+
+constexpr bool item_criado(t_itemid id) { return id >= 2900000 && id <= 2999999; }   // faixa da DEC-37
+
+/// Categoria do núcleo, com as regras do gerar.py.
+uint8 categoria(const item_data& d) {
+	switch (d.type) {
+		case IT_WEAPON: return mercado::ARMA;
+		case IT_ARMOR: return (d.equip & EQP_COSTUME) ? mercado::VISUAL : (d.equip & EQP_ACC) ? mercado::ACESSORIO : mercado::EQUIP;
+		case IT_SHADOWGEAR: return mercado::EQUIP;
+		case IT_CARD: return mercado::CARTA;
+		case IT_PETEGG: case IT_PETARMOR: return mercado::PET;
+		case IT_AMMO: return mercado::MUNICAO;
+		case IT_HEALING: case IT_USABLE: case IT_DELAYCONSUME: case IT_CASH: return mercado::CONSUMIVEL;
+		default: return mercado::MATERIAL;
+	}
+}
+/// Categoria e subcategoria da janela (CATS e SUBS do gerar_npc.py; 0 = outros).
+int32 cat_janela(uint8 c) { return c == mercado::PET ? 9 : c <= mercado::CARTA ? c + 1 : c; }
+int32 sub_janela(const item_data& d) {
+	const uint32 e = d.equip;
+	switch (categoria(d)) {
+		case mercado::ARMA: return d.subtype == W_2HSTAFF ? 11 : d.subtype >= W_DAGGER && d.subtype <= W_STAFF ? d.subtype : d.subtype >= W_BOW && d.subtype <= W_HUUMA ? d.subtype + 1 : 0;
+		case mercado::EQUIP: return e & EQP_HEAD_TOP ? 1 : e & EQP_HEAD_MID ? 2 : e & EQP_HEAD_LOW ? 3 : e & EQP_ARMOR ? 4 : e & EQP_HAND_L ? 5 : e & EQP_GARMENT ? 6 : e & EQP_SHOES ? 7 : 0;
+		case mercado::VISUAL: return e & EQP_COSTUME_HEAD_TOP ? 1 : e & EQP_COSTUME_HEAD_MID ? 2 : e & EQP_COSTUME_HEAD_LOW ? 3 : e & EQP_COSTUME_GARMENT ? 4 : 0;
+		case mercado::CARTA: {
+			const uint32 g[] = { EQP_HAND_R, EQP_ARMOR, EQP_HAND_L, EQP_GARMENT, EQP_SHOES, EQP_HELM, EQP_ACC };
+			int32 n = 0, um = 0;
+			for (int32 k = 0; k < 7; ++k)
+				if (e & g[k]) { ++n; if (!um) um = k + 1; }
+			return n > 2 ? 8 : um;
+		}
+		case mercado::PET: return d.type == IT_PETEGG ? 1 : 2;
+		case mercado::CONSUMIVEL: return d.type == IT_HEALING ? 1 : d.type == IT_USABLE ? 2 : d.type == IT_DELAYCONSUME ? 3 : 4;
+		case mercado::MUNICAO: {
+			static const int32 S[] = { 0, 1, 7, 2, 2, 3, 6, 4, 5, 7 };   // e_ammo_type -> SUBS[8]
+			return d.subtype < std::size(S) ? S[d.subtype] : 0;
+		}
+		default: return 0;
+	}
+}
+
+/// Drops de agora, em chance final. Prêmio de MVP só de item criado: os do jogo não entram na tabela.
+std::vector<mercado::DropVivo> drops_vivos(const s_mob_db& mob) {
+	std::vector<mercado::DropVivo> v;
+	for (const auto& d : mob.dropitem)
+		if (d != nullptr && d->nameid != 0 && d->rate > 0) v.push_back({ static_cast<int32>(d->nameid), d->rate / 10000.0 });
+	if (mob.get_bosstype() == BOSSTYPE_MVP)
+		for (const auto& d : mob.mvpitem)
+			if (d != nullptr && item_criado(d->nameid) && d->rate > 0) v.push_back({ static_cast<int32>(d->nameid), d->rate / 10000.0 });
+	return v;
+}
+mercado::Mundo mundo_vivo() {
+	mercado::Mundo w;
+	for (uint32 id : mobedit_edited_mobs())
+		if (!mob_created(id))
+			if (const auto mob = mob_db.find(id); mob != nullptr) w[id].drops = drops_vivos(*mob);
+	for (uint32 id = MOB_NEW_MIN; id <= MOB_NEW_MAX; ++id) {
+		if (mobnovo_state(id) != 1) continue;
+		const auto places = mobnovo_places(id);
+		const auto mob = mob_db.find(id);
+		if (places.empty() || mob == nullptr) continue;
+		mercado::MobVivo& v = w[id];
+		v.lv = mob->lv;
+		v.mvp = mob->get_bosstype() == BOSSTYPE_MVP;
+		v.drops = drops_vivos(*mob);
+		for (const auto& p : places) v.nasce.push_back({ p.map, p.qty, p.per_day });
+	}
+	return w;
+}
+std::string mundo_texto(const mercado::Mundo& w) {
+	std::ostringstream o;
+	o << std::setprecision(12);
+	for (const auto& [id, v] : w) {
+		o << id << '/' << v.lv << '/' << v.mvp;
+		for (const auto& d : v.drops) o << ',' << d.item << ':' << d.p;
+		for (const auto& n : v.nasce) o << ';' << n.mapa << ':' << n.q << ':' << n.por_dia;
+		o << '|';
+	}
+	return o.str();
+}
+/// Só MVP derruba: carta (ou item) de MVP, com preço e comparação próprios.
+bool so_de_mvp(const mercado::Mundo& w, int32 item) {
+	bool algum = false;
+	for (const auto& [id, v] : w)
+		for (const auto& d : v.drops)
+			if (d.item == item) {
+				const auto mob = mob_db.find(id);
+				if (mob == nullptr || mob->get_bosstype() != BOSSTYPE_MVP) return false;
+				algum = true;
+			}
+	return algum;
+}
+bool de_um_em_um(uint8 cat) { return cat <= mercado::PET; }
+
+/// Oferta por dia que um item teria com o mundo `w`, mesmo que ele não esteja à venda (sugestão de preço).
+double oferta_de(const mercado::Mundo& w, int32 id, uint8 cat, bool mvp, double V) {
+	mercado::Dados d = *g->D;
+	const auto it = d.idx.find(id);
+	mercado::ItemDef x{ id, 0, 0, 0, cat, 0, mvp, de_um_em_um(cat) };
+	x.vfix = std::max(1.0, V);
+	x.criado = true;
+	size_t ix = d.itens.size();
+	if (it != d.idx.end()) d.itens[ix = it->second] = x;
+	else { d.idx[id] = static_cast<int32>(ix); d.itens.push_back(x); }
+	return mercado::lam_fontes(mercado::fontes(d, g->P, w)[ix]);
+}
+/// Preço sugerido: o meio dos itens da tabela da mesma categoria que aparecem mais ou menos tantas vezes por dia.
+double sugere(const mercado::Mundo& w, int32 id, uint8 cat, bool mvp, double& lam_dia, double& compradores) {
+	double V = 1;
+	compradores = 0.5;
+	lam_dia = 0;
+	if (!g->parecidos(cat, mvp, 0, V, compradores)) return 0;
+	lam_dia = oferta_de(w, id, cat, mvp, V);
+	if (lam_dia > 0) g->parecidos(cat, mvp, lam_dia, V, compradores);
+	return V;
+}
+/// Dois algarismos: 1.106.295 vira 1.100.000.
+int64 redondo(double v) {
+	double p = 1;
+	while (v / p >= 100) p *= 10;
+	return static_cast<int64>(std::llround(v / p) * p);
+}
+
+/// Põe no motor o que mudou nos editores. true = a lista de itens criados à venda mudou.
+bool sincroniza_criados() {
+	const mercado::Mundo w = mundo_vivo();
+	const std::string texto = mundo_texto(w);
+	std::map<int32, s_criado> lista;
+	for (const s_market_item& i : itemedit_market()) {
+		const auto d = item_db.find(i.id);
+		if (i.price <= 0 || d == nullptr) continue;
+		s_criado c;
+		c.preco = i.price;
+		c.npc = static_cast<int32>(d->value_sell);
+		c.cat = categoria(*d);
+		c.mvp = so_de_mvp(w, i.id);
+		c.unitario = de_um_em_um(c.cat);
+		lista[i.id] = c;
+	}
+	const bool mundo = texto != g_vivo, itens = lista != g_criados;
+	if (!mundo && !itens) return false;
+	std::map<int32, double> antes;
+	for (const auto& [id, c] : g_criados) antes[id] = lam(id);
+	if (mundo) {
+		g->mundo_vivo = w;
+		g->fontes_velhas = true;
+		g_vivo = texto;
+	}
+	for (const auto& [id, c] : g_criados)
+		if (!lista.count(id)) g->desliga(id);
+	for (const auto& [id, c] : lista) g->criado(id, static_cast<double>(c.preco), c.npc, 0.5, c.cat, c.mvp, c.unitario);
+	const double h = agora();
+	std::vector<int32> refaz;
+	for (const auto& [id, c] : lista) {
+		const double l = lam(id);
+		double V = 0, d = 0.5;
+		g->parecidos(c.cat, c.mvp, l, V, d);
+		g->criado(id, static_cast<double>(c.preco), c.npc, d, c.cat, c.mvp, c.unitario);
+		const auto era = g_criados.find(id);
+		const double a = antes.count(id) ? antes[id] : 0;
+		// livro novo quando o item chega, muda de preço ou passa a aparecer bem mais (ou menos): a venda já abre com o mercado de agora
+		if (era == g_criados.end() || !(era->second == c) || (a > 0) != (l > 0) || l > a * 1.5 || l * 1.5 < a) refaz.push_back(id);
+	}
+	g_criados = std::move(lista);
+	for (const int32 id : refaz) g->recomeca(id, h);
+	return itens;
+}
+
 // ------------------------------------------------------------------ relógio
 TIMER_FUNC(tick_timer) {
 	if (!g) return 0;
 	sincroniza_rates();
+	mercado_sync();   // o que mudou fora dos editores (tempo do MVP no admin das Caçadas)
 	const double h = agora();
 	// itens em que o jogador tem anúncio ou ordem: andam a cada minuto (avisos chegam rápido)
 	for (auto& [id, l] : g->livros) {
@@ -296,8 +478,24 @@ void mercado_init() {
 	g = new mercado::Motor();
 	g_pend.clear();
 	sincroniza_rates();
-	g->recalcula_fontes();   // antes de carregar: restaurar o dia em andamento refaz os vendedores dele
+	// itens criados e drops editados (#1072) antes de carregar: o livro gravado de cada um só volta se o motor já o conhece
+	g_criados.clear();
+	g_vivo.clear();
+	sincroniza_criados();
+	g->livros.clear();       // os de teste do passo acima; os de verdade vêm do banco
+	g->recalcula_fontes();   // restaurar o dia em andamento refaz os vendedores dele
 	carrega();
+	// item criado que saiu de venda: o livro volta parado, para o jogador poder cancelar o que deixou lá
+	for (auto it = g_pend.begin(); it != g_pend.end();) {
+		if (!item_criado(it->first)) { ++it; continue; }
+		const int32 id = it->first;
+		g->criado(id, 1, 0, 0, mercado::MATERIAL, false, false);
+		mercado::Livro& l = g->livros[id];
+		l.init(*g, g->D->idx.at(id));
+		if (l.carrega(it->second)) { l.restaura(*g); l.sem_duplicatas(); } else g->livros.erase(id);
+		g->desliga(id);
+		it = g_pend.erase(it);
+	}
 	// todos os itens acordam já no boot (~1 s para os ~3.600 com 14 dias de mercado), em vez de esperar a varredura de
 	// 30 min: a lista, a rua e as ofertas aparecem cheias logo que o servidor sobe
 	{
@@ -323,6 +521,29 @@ void mercado_final() {
 	g = nullptr;
 }
 
+void mercado_sync() {
+	if (g != nullptr && sincroniza_criados())
+		npc_event_do("mercado_ctrl::OnCriados");   // o script passa a negociar (ou deixa de negociar) o item
+}
+
+std::string mercado_ficha(const item_data& d) {
+	if (g == nullptr) return "{\"off\":1}";
+	const mercado::Mundo w = mundo_vivo();
+	const int32 id = static_cast<int32>(d.nameid);
+	const uint8 cat = categoria(d);
+	const bool mvp = so_de_mvp(w, id);
+	double por_dia = 0, compradores = 0;
+	const double V = sugere(w, id, cat, mvp, por_dia, compradores);
+	const bool on = g_criados.count(id) != 0;
+	auto* l = on ? g->livro(id, agora()) : nullptr;
+	std::ostringstream o;
+	o << std::fixed << std::setprecision(4);
+	o << "{\"p\":" << std::max<int64>(redondo(V), d.value_sell * 124LL / 100 + 1) << ",\"lam\":" << por_dia << ",\"mvp\":" << (mvp ? 1 : 0)
+		<< ",\"on\":" << (on ? 1 : 0) << ",\"P\":" << (l != nullptr ? r(l->P) : 0) << ",\"n\":" << (l != nullptr ? l->estoque() : 0)
+		<< ",\"menor\":" << (l != nullptr ? r(l->menor_anuncio()) : 0) << '}';
+	return o.str();
+}
+
 std::string mercado_api(const std::string& op, const std::vector<std::string>& a) {
 	if (!g) return "err|Motor do mercado desligado (Midgard não está pronto).";
 	const double h = agora();
@@ -332,6 +553,15 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 		for (const Chave& c : CHAVES)
 			if (arg(a, 0) == c.admin) { g->set(c.campo, larg(a, 1) / c.div); return "ok"; }
 		return "err|Ajuste desconhecido: " + arg(a, 0);
+	}
+	if (op == "criados") {
+		size_t k = 0;
+		for (const auto& [id, c] : g_criados) {
+			const auto d = item_db.find(id);
+			if (k++) o << ';';
+			o << id << ':' << c.preco << ':' << cat_janela(c.cat) << ':' << (d != nullptr ? sub_janela(*d) : 0) << ':' << (c.mvp ? 1 : 0);
+		}
+		return o.str();
 	}
 	if (op == "nivel") return std::to_string(g->nivel);   // DEC-35: só lê (migração dos números "por nível" no NPC)
 	if (op == "avanca") {

@@ -65,6 +65,8 @@ run_map() { # $1 = rótulo
 
 echo "== caso 1: banco sem Midgard"
 run_map 1
+# MGT_RAPIDO=1: só o caso 5 (selftest), para depurar. A conferência final roda sem isto.
+if [ -z "${MGT_RAPIDO:-}" ]; then
 echo "  versão: $(sql "SELECT CONCAT(module,' v',version) FROM midgard_schema")"
 echo "  tabelas: $(sql "SELECT GROUP_CONCAT(table_name ORDER BY table_name), GROUP_CONCAT(DISTINCT engine) FROM information_schema.tables WHERE table_schema='ragnarok' AND table_name LIKE 'midgard%'")"
 sql "INSERT INTO midgard_event (operation_id,event_type,source,created_at,payload) VALUES ('t-1','test','test',UTC_TIMESTAMP(3),'{\"ok\":1}');"
@@ -103,6 +105,7 @@ run_map 4
 atl=$(sql "SELECT GROUP_CONCAT(CONCAT(account_id,':',char_id,':',map) ORDER BY char_id) FROM midgard_atlas_fav WHERE account_id=7")
 [ "$atl" = "7:0:payon,7:7:prontera" ] && echo "  atlas: favoritos do mod migrados" || echo "FALHA: migração do Atlas ($atl)"
 echo "  versão: $(sql "SELECT CONCAT(module,' v',version) FROM midgard_schema")"
+fi
 echo "== caso 5: flags, config e eventos pelos comandos de script (NPC de teste no OnInit)"
 sql "INSERT INTO midgard_config (module,cfg_key,value_int,version,updated_at) VALUES ('ligado','enabled',1,1,UTC_TIMESTAMP(3)),('teste','valor',42,1,UTC_TIMESTAMP(3));"
 sql "INSERT INTO ragnarok.char (char_id,account_id,name) VALUES (5,0,'Teste'); INSERT INTO midgard_metric_hour VALUES (UTC_TIMESTAMP(),0,5,'kill','mob','1002','prt_fild08',1,7,0,0),(UTC_TIMESTAMP(),0,5,'zeny','script','NPC \"x\"','prontera',0,1,0,500),(UTC_TIMESTAMP(),9,9,'kill','mob','1','outra_conta',0,99,0,0);"

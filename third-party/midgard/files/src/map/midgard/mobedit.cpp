@@ -32,6 +32,7 @@
 #include "bestiary.hpp"
 #include "chefes.hpp"
 #include "itemedit.hpp"
+#include "mercado.hpp"
 #include "midgard.hpp"
 #include "mobluta.hpp"
 #include "mobnovo.hpp"
@@ -765,6 +766,12 @@ bool mobedit_item_gone(uint32 item) {
 	return true;
 }
 
+std::set<uint32> mobedit_edited_mobs() {
+	std::set<uint32> out;
+	for (const auto& [k, e] : g_edits)
+		out.insert(std::get<0>(k));
+	return out;
+}
 std::string mobedit_edits(e_drop_side side, uint32 key) {
 	std::string o;
 	for (const auto& [k, e] : g_edits)
@@ -1438,7 +1445,14 @@ int32 mobedit_ui(int32 fd, map_session_data* sd, const char* message) {
 	in >> req >> verb;
 	if (in.fail() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
-	ui_reply(fd, req.c_str(), !ready() || population_engine_is_population_pc(sd->id) ? "err|Editor indisponível agora." : handle(*sd, verb, in));
+	const std::string out = !ready() || population_engine_is_population_pc(sd->id) ? "err|Editor indisponível agora." : handle(*sd, verb, in);
+	if (out.compare(0, 3, "ok|") == 0)
+		for (const char* w : { "set", "undo", "drestore", "reset", "desativar", "reativar" })
+			if (verb == w) {
+				mercado_sync();   // #1072: a oferta do Mercado segue os drops e os mapas de agora
+				break;
+			}
+	ui_reply(fd, req.c_str(), out);
 	return 0;
 }
 

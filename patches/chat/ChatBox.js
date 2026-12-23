@@ -1582,31 +1582,7 @@ ChatBox.insertText = function insertText(text) {
 	setCaretToEnd(input);
 };
 
-/** Copia texto. Promise<boolean>. Sem a API de área de transferência, usa um textarea. */
-function copy(text) {
-	const fallback = () => {
-		const area = document.createElement('textarea');
-		area.value = text;
-		area.setAttribute('readonly', '');
-		area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
-		document.body.appendChild(area);
-		area.select();
-		let ok = false;
-		try {
-			ok = document.execCommand('copy');
-		} catch (_e) {
-			ok = false;
-		}
-		area.remove();
-		return ok;
-	};
-	try {
-		if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => true, () => fallback());
-	} catch (_e) {
-		/* cai no textarea */
-	}
-	return Promise.resolve(fallback());
-}
+const copy = text => UiTheme.copyText(text);   // Promise<boolean>
 
 /**
  * Limpa a aba. Com `button`, pede confirmação: o 1º clique deixa o botão vermelho por 3 s

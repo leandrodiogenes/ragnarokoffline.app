@@ -72,11 +72,14 @@
 //   drops ou dos dois; reset volta os dois ao jogo; o since do GM traz "dd":[ids com drop editado].
 //   @@event itemedit <id> <versão> drops   os drops do item mudaram: os clients refazem o que guardam deles
 //   usados <id>             (GM 99) nomes ro_<id>_* em uso (itens, histórico, rascunhos, Views) -> ok|{"m":["ro_..",...]}
+// Mercado (#1072): o campo mk dos Dados (x) é o preço de referência; só vale em item criado, ativo e negociável. Cópia nasce sem ele.
+//   mercado <id>            (GM 99) sugestão de preço e como o item está no Mercado (mercado_ficha, mercado.hpp); aceita rascunho
 // Aviso a todos os clients depois de cada mudança: @@event itemedit <id> <versão>
 #pragma once
 
 #include <common/cbasetypes.hpp>
 #include <string>
+#include <vector>
 
 class map_session_data;
 
@@ -95,6 +98,10 @@ void itemedit_parse_error(const char* src, const char* msg, const char* pos);
 void itemedit_combo_source(uint16 id, const char* script, const char* where);
 /// Gancho no itemdb_reload (#940): recria os itens criados no editor antes de conferir as mochilas (senão as cópias somem).
 void itemedit_created();
+/// Itens criados no editor, ativos ou desativados, com o preço de referência no Mercado (#1072; campo mk dos Dados). 0 = não vai à venda
+/// (sem preço, desativado ou com "não pode negociar").
+struct s_market_item { uint32 id; int64 price; };
+std::vector<s_market_item> itemedit_market();
 /// Item criado e desativado (#942): não cai de monstro nenhum.
 bool itemedit_off(uint32 id);
 /// Número do salvamento que começa agora, comum aos dois editores (#1046); `itemedit_saved` avisa que ele foi usado.

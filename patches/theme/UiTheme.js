@@ -168,8 +168,36 @@ function numMask(input, opts = {}) {
 /** Folha do kit, criada na primeira janela (kitSheet). */
 let kitSheetCache = null;
 
+/** Copia texto. Promise<boolean>. Sem a API de área de transferência, usa um textarea. */
+function copyText(text) {
+	const fallback = () => {
+		const area = document.createElement('textarea');
+		area.value = text;
+		area.setAttribute('readonly', '');
+		area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+		document.body.appendChild(area);
+		area.select();
+		let ok = false;
+		try {
+			ok = document.execCommand('copy');
+		} catch (_e) {
+			ok = false;
+		}
+		area.remove();
+		return ok;
+	};
+	try {
+		if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => true, () => fallback());
+	} catch (_e) {
+		/* cai no textarea */
+	}
+	return Promise.resolve(fallback());
+}
+
 const UiTheme = {
 	DEFAULTS,
+	/** Copia um texto para a área de transferência: UiTheme.copyText(texto).then(ok => ...). */
+	copyText,
 	/** Máscara de milhar num campo de número: UiTheme.numMask(input, { max, min }). */
 	numMask,
 	/** Aviso de resultado na janela: UiTheme.winToast(MinhaJanela, 'Salvo.', 'ok' | 'bad' | 'warn'). Guia: UI-PADROES.md. */

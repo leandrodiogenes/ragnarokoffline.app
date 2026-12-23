@@ -29,6 +29,8 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemCompare from 'UI/Components/ItemCompare/ItemCompare.js';
 import InputBox from 'UI/Components/InputBox/InputBox.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 
 // ItemType
 const EQUIPABLE = new Set([4, 5, 8, 10, 12]); // armadura, arma, roupa de pet, munição, shadow
@@ -367,7 +369,7 @@ function cartEntries(item) {
 //   where  'inventory' | 'storage' | 'equipment' | 'cart' | 'slot' (janela nossa) | 'slot-inerte' (ItemSlot sem
 //          clique direito próprio: info false e sem menu) | 'album' ...; devolva [] onde a opção não cabe.
 //   lugar  'meio': junto das ações do item (antes da Kafra/regras); 'fim': no fim do menu (Editor de itens).
-// Hoje: Mercado ▸ (MercadoRapido, meio) e Editor de itens (GM, fim). O registro é global (`__itemMenuExtras`) para
+// Hoje: Mercado ▸ (MercadoRapido, meio), Copiar ▸ (aqui, fim) e Editor de itens (GM, fim). O registro é global (`__itemMenuExtras`) para
 // quem não importa este arquivo (ItemSlot) ler a mesma lista.
 // ---------------------------------------------------------------------------
 const REGISTRO = (globalThis.__itemMenuExtras ??= []);
@@ -384,7 +386,30 @@ export function extras(item, where, lugar) {
 	return out;
 }
 // Editor de itens no jogo (#933): só GM 99; o editor devolve [] para os outros
-registrar(item => globalThis.__itemEditor?.menuEntries?.(item) || [], { lugar: 'fim', ordem: 90 });
+const editorEntries = item => globalThis.__itemEditor?.menuEntries?.(item) || [];
+registrar(editorEntries, { lugar: 'fim', ordem: 90 });
+
+/**
+ * "Copiar ▸ Copiar ID / Copiar Nome" em todo menu de item (#1159). O nome é o que o jogador vê, sem refino, cartas nem slots.
+ * No 'slot-inerte' só entra se já houver menu ali (GM): sozinho ele tomaria o lugar do clique direito da janela.
+ */
+function copyEntries(item, where) {
+	const id = Number(item?.ITID ?? item) || 0;
+	if (!id || (where === 'slot-inerte' && !editorEntries(item).length)) return [];
+	const info = DB.getItemInfo(id) || {};
+	const unknown = typeof item === 'object' && item.IsIdentified !== undefined && !item.IsIdentified;
+	const name = String((unknown && info.unidentifiedDisplayName) || info.identifiedDisplayName || '').trim();
+	const copy = text => () => UiTheme.copyText(text).then(ok => NotifyCenter.aviso(ok
+		? { icon: '📋', title: 'Copiado', text }
+		: { icon: '⚠', title: 'Não deu para copiar', text }));
+	return ['-', {
+		label: 'Copiar', icon: '📋', submenu: [
+			{ label: 'Copiar ID', note: String(id), action: copy(String(id)) },
+			{ label: 'Copiar Nome', disabled: !name, hint: name || 'Este item não tem nome', action: copy(name) },
+		],
+	}];
+}
+registrar(copyEntries, { lugar: 'fim', ordem: 80 });
 
 const BUILDERS = { inventory: inventoryEntries, storage: storageEntries, equipment: equipmentEntries, cart: cartEntries };
 

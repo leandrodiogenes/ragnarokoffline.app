@@ -27,6 +27,7 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "../population_engine.hpp"
+#include "mercado.hpp"
 #include "midgard.hpp"
 #include "mobedit.hpp"
 #include "observatory.hpp"
@@ -388,6 +389,8 @@ void set_trade(item_data& d, int64 m) {
 	t.drop = m & 1; t.trade = m & 2; t.trade_partner = m & 4; t.sell = m & 8; t.cart = m & 16;
 	t.storage = m & 32; t.guild_storage = m & 64; t.mail = m & 128; t.auction = m & 256;
 }
+/// Preço de referência no Mercado (#1072): o item_data não tem onde guardar; só vale para item criado no editor.
+std::unordered_map<uint32, int64> g_market;
 const s_dfield DFIELDS[] = {
 	{ "t", 0, 18, [](const item_data& d) -> int64 { return d.type; }, [](item_data& d, int64 v) { d.type = static_cast<item_types>(v); } },
 	{ "st", 0, 255, [](const item_data& d) -> int64 { return d.subtype; }, [](item_data& d, int64 v) { d.subtype = static_cast<uint8>(v); } },
@@ -414,6 +417,8 @@ const s_dfield DFIELDS[] = {
 	{ "j1", -1, 0xFFFFFFFFFFFFll, [](const item_data& d) -> int64 { return jval(d.class_base[1]); }, [](item_data& d, int64 v) { d.class_base[1] = jmask(v); } },
 	{ "j2", -1, 0xFFFFFFFFFFFFll, [](const item_data& d) -> int64 { return jval(d.class_base[2]); }, [](item_data& d, int64 v) { d.class_base[2] = jmask(v); } },
 	{ "cu", 0, 0xFFFF, [](const item_data& d) -> int64 { return d.class_upper; }, [](item_data& d, int64 v) { d.class_upper = static_cast<uint16>(v); } },
+	{ "mk", 0, 2000000000, [](const item_data& d) -> int64 { const auto it = g_market.find(d.nameid); return it != g_market.end() ? it->second : 0; },
+		[](item_data& d, int64 v) { if (v > 0) g_market[d.nameid] = v; else g_market.erase(d.nameid); } },
 };
 constexpr size_t ND = sizeof(DFIELDS) / sizeof(DFIELDS[0]);
 using s_dvals = std::array<int64, ND>;
@@ -755,9 +760,11 @@ s_novo* draft_of(uint32 id) {
 /// item_data novo do modelo: a base como veio do item_db (sem as correções do editor nem os scripts) ou o modelo do tipo.
 std::shared_ptr<item_data> make_item(uint32 id, const s_novo& n) {
 	auto d = std::make_shared<item_data>();
+	g_market.erase(id);   // refeito: o preço volta pelos Dados do item
 	const std::shared_ptr<item_data> b = n.base ? item_db.find(n.base) : nullptr;
 	if (b != nullptr) {
 		*d = *b;
+		d->nameid = id;   // antes do write_data: o preço do Mercado é guardado pelo ID
 		d->script = d->equip_script = d->unequip_script = nullptr;   // cada item_data é dono dos seus; os daqui vêm dos campos
 		d->combos.clear();
 		if (const auto l = g_look0.find(n.base); l != g_look0.end())
@@ -1118,6 +1125,20 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 			const auto r = g_rows.find(base);
 			if (r != g_rows.end())
 				n.rasc = r->second;
+			if (n.rasc.has[K_DATA]) {   // a cópia não vai para o Mercado sozinha (#1072)
+				std::string& x = n.rasc.v[K_DATA];
+				for (size_t p = 0; p < x.size();) {
+					size_t e = x.find('_', p);
+					e = e == std::string::npos ? x.size() : e + 1;
+					if (x.compare(p, 3, "mk.") == 0)
+						x.erase(p, e - p);
+					else
+						p = e;
+				}
+				if (!x.empty() && x.back() == '_')
+					x.pop_back();
+				n.rasc.has[K_DATA] = !x.empty();
+			}
 			if (!n.rasc.has[5] && b->look > 0 && b->look <= 65535) {   // View sempre explícito: o client não conhece o da base
 				n.rasc.has[5] = true;
 				n.rasc.v[5] = std::to_string(b->look);
@@ -1250,6 +1271,7 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 	}
 	g_look0.erase(id);
 	g_data0.erase(id);
+	g_market.erase(id);
 	g_code0.erase(id);
 	n.st = NV_FORA;
 	if (!save_novo(id, n, sd))
@@ -1732,6 +1754,23 @@ std::string handle(map_session_data* sd, const std::string& verb, std::istringst
 			}
 		return "ok|{\"d\":[" + d + "]}";
 	}
+	if (verb == "mercado") {   // #1072: sugestão de preço e a situação no Mercado; rascunho usa o modelo com os campos dele
+		uint32 id = 0;
+		in >> id;
+		std::shared_ptr<item_data> d = item_db.find(id);
+		if (const s_novo* n = draft_of(id); n != nullptr) {
+			d = make_item(id, *n);
+			s_dvals v = read_data(*d);
+			std::vector<std::pair<size_t, int64>> l;
+			if (n->rasc.has[K_DATA] && parse_data(n->rasc.v[K_DATA], l))
+				for (const auto& [k, val] : l)
+					v[k] = val;
+			write_data(*d, v);
+			g_market.erase(id);   // rascunho não tem preço no jogo
+		} else if (created(id) == nullptr)
+			return "err|Só item criado no editor escolhe se vai ao Mercado.";
+		return d == nullptr ? "err|Item desconhecido." : "ok|" + mercado_ficha(*d);
+	}
 	if (verb == "monstros")   // #942: todos os monstros, para o "Adicionar monstro"
 		return "ok|" + mobedit_mobs();
 	if (verb == "combos")   // #938: todos os conjuntos [[gid,flags,"a,b;c,d","nome"],...]
@@ -2080,6 +2119,18 @@ void itemedit_parse_error(const char* src, const char* msg, const char* pos) {
 		g_err_text.resize(200);
 }
 
+std::vector<s_market_item> itemedit_market() {
+	std::vector<s_market_item> out;
+	for (const auto& [id, n] : g_novos) {
+		if (n.st != NV_ATIVO && n.st != NV_OFF)
+			continue;
+		const std::shared_ptr<item_data> d = item_db.find(id);
+		const auto p = g_market.find(id);
+		out.push_back({ id, n.st == NV_ATIVO && d != nullptr && p != g_market.end() && !d->flag.trade_restriction.trade ? p->second : 0 });
+	}
+	return out;
+}
+
 int32 itemedit_ui(int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)
 		return -1;
@@ -2089,6 +2140,12 @@ int32 itemedit_ui(int32 fd, map_session_data* sd, const char* message) {
 	if (in.fail() || req.size() > 15 || req.find_first_not_of("0123456789") != std::string::npos)
 		return -1;
 	const std::string out = !ready() || population_engine_is_population_pc(sd->id) ? "err|Editor indisponível agora." : handle(sd, verb, in);
+	if (out.compare(0, 3, "ok|") == 0)
+		for (const char* w : { "set", "undo", "restore", "drestore", "reset", "criar", "excluir", "desativar", "reativar" })
+			if (verb == w) {
+				mercado_sync();   // #1072: preço, estado ou drops do item criado mudaram
+				break;
+			}
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

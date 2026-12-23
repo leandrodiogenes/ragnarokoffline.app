@@ -53,7 +53,8 @@ uint32_t semente(uint32_t mundo, int32_t item, int32_t dia);
 
 // ------------------------------------------------------------------ dados do mundo
 enum Cat : uint8_t { ARMA, EQUIP, ACESSORIO, VISUAL, CARTA, PET, CONSUMIVEL, MATERIAL, MUNICAO };
-struct ItemDef { int32_t id; double kro; int32_t npc; double d; uint8_t cat; uint8_t cls; bool mvp; bool unitario; double vfix = 0; uint8_t grupo = 0; };  // vfix: valor dado pelo script (item fora da tabela)
+struct ItemDef { int32_t id; double kro; int32_t npc; double d; uint8_t cat; uint8_t cls; bool mvp; bool unitario; double vfix = 0; uint8_t grupo = 0;
+	bool criado = false, fora = false; };  // vfix: valor dado pelo script (item fora da tabela) ou no editor (criado, #1072); fora: saiu de venda
 enum Grupo : uint8_t { G_NORMAL, G_COSTUME, G_SHADOW };   // #769: multiplicador de preço próprio
 struct Dados {
 	std::vector<ItemDef> itens;
@@ -63,7 +64,12 @@ struct Dados {
 };
 struct Fonte { double r; double mu; };              // vendedores/dia; lote = Poisson(mu) >= 1 (mu 0: lote 1)
 /// Oferta de cada item (índice como em Dados::itens), esperado do mundo calculado direto (#735).
-std::vector<std::vector<Fonte>> fontes(const Dados& D, const Params& P);
+/// O que mudou no mundo depois da tabela (#1072): drops editados de monstro do jogo e monstros criados no editor. Vazio = só a tabela.
+struct DropVivo { int32_t item; double p; };        // chance final (0 a 1), já com as rates do servidor
+struct Nasce { std::string mapa; int32_t q; double por_dia; };   // por_dia: quantos podem morrer lá num dia (quantidade × 24 h ÷ tempo para renascer)
+struct MobVivo { int32_t lv = 1; bool mvp = false; std::vector<DropVivo> drops; std::vector<Nasce> nasce; };   // do jogo: só `drops` vale (a lista inteira)
+using Mundo = std::map<int32_t, MobVivo>;           // id do monstro
+std::vector<std::vector<Fonte>> fontes(const Dados& D, const Params& P, const Mundo& vivo = {});
 double lam_fontes(const std::vector<Fonte>& fs);   // unidades/dia
 
 // ------------------------------------------------------------------ livro
@@ -162,6 +168,16 @@ public:
 	void garante_fontes() { if (fontes_velhas || fs.size() < D->itens.size()) recalcula_fontes(); }
 	/// Item que a tabela não tem (ninguém dropa): o script dá o valor, o que o NPC paga e se é de 1 em 1.
 	void registra(int32_t id, double V, int32_t npc, bool unitario, uint8_t grupo = G_NORMAL);
+	/// Item criado no editor (#1072): entra ou muda. `d` = comerciantes por dia. Fica em 1 em 1 se `unitario`.
+	void criado(int32_t id, double V, int32_t npc, double d, uint8_t cat, bool mvp, bool unitario);
+	/// Sai de venda: ninguém mais anuncia nem compra; o que o jogador anunciou ou pediu continua no livro até ele cancelar.
+	void desliga(int32_t id);
+	/// O livro de novo, com os dias de mercado que um item novo ganha. Com anúncio ou ordem do jogador, só troca o valor.
+	void recomeca(int32_t id, double agora);
+	Mundo mundo_vivo;                       // #1072; mudou: fontes_velhas = true
+	/// Itens da tabela parecidos (mesma categoria, carta de MVP ou não) com a oferta mais perto de `lam` por dia: valor e comerciantes medianos.
+	/// lam <= 0: a categoria inteira. false = nenhum para comparar.
+	bool parecidos(uint8_t cat, bool mvp, double lam, double& V, double& d);
 	/// #769: o valor mudou muito (multiplicador do Admin): o preço e os anúncios/ordens fake vão junto. Devolve se mexeu.
 	bool acompanha_valor(Livro& l);
 	int32_t acompanha_valores();                         // todos os livros carregados; devolve quantos mexeu

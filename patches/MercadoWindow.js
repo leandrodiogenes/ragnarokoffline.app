@@ -215,6 +215,11 @@ async function loadCatalog() {
 				id += +deltas[i];
 				if (DB.getItemInfo(id)) out.push({ id, cat: +cats[i], sub: parseInt(subs[i] || '0', 36) || 0 });   // só o que o client conhece
 			}
+			// #1072: no fim, os itens criados no Editor de itens que estão à venda ("id:categoria:subcategoria,...")
+			for (const r of (p[4] || '').split(',').filter(Boolean)) {
+				const [cid, c, s] = r.split(':').map(Number);
+				if (cid && DB.getItemInfo(cid)) out.push({ id: cid, cat: c, sub: s || 0, criado: true });
+			}
 			catalog = out;
 			message(`${fmt(out.length)} itens no catálogo do mercado.`);
 		})().catch(e => { catalogLoading = null; message(e.message, 'error'); });
@@ -2172,8 +2177,10 @@ function drawAiResults() {
 	if (!t.length) { box.append(el('div', 'mw-empty', 'Digite parte do nome do item.')); return; }
 	if (!catalog) { box.append(el('div', 'mw-empty', 'Carregando o catálogo...')); return; }
 	const onlyNew = $('.mw-ai-onlynew')?.checked;
-	const hits = catalog.filter(c => matches(baseName(c.id), t) && !(onlyNew && aiAdjusted.has(c.id))).slice(0, 40);
-	if (!hits.length) { box.append(el('div', 'mw-empty', onlyNew ? 'Nenhum item NÃO ajustado com esse nome.' : 'Nenhum item do mercado com esse nome.')); return; }
+	// o preço do item criado mora no Editor de itens (#1072): aqui ele não entra, para não haver dois preços
+	const criado = catalog.some(c => c.criado && matches(baseName(c.id), t));
+	const hits = catalog.filter(c => !c.criado && matches(baseName(c.id), t) && !(onlyNew && aiAdjusted.has(c.id))).slice(0, 40);
+	if (!hits.length) { box.append(el('div', 'mw-empty', criado ? 'Item criado por você: mude o preço no Editor de itens → Dados → Mercado.' : onlyNew ? 'Nenhum item NÃO ajustado com esse nome.' : 'Nenhum item do mercado com esse nome.')); return; }
 	for (const c of hits) box.append(aiRow(c.id, true));
 }
 function drawAiList() {
@@ -2334,6 +2341,13 @@ ItemTooltip.setMarket(async id => {
 MercadoWindow.serverEvent = function (text) {
 	const op = String(text || '').trim().split(/\s+/)[0];
 	if (op === 'abrir') this.open();
+	else if (op === 'criados') {   // #1072: item do Editor de itens entrou, saiu ou mudou de preço
+		catalog = catalogLoading = null;
+		priceCache.clear();
+		MarketPrices.clear();
+		ItemTooltip.resetMarket();
+		if (this.__active && tab === 'comprar') refreshLista(true);
+	}
 	else if (op === 'venda') {   // #777: um anúncio vendeu / uma ordem encheu (S_Avisos)
 		MercadoAvisos.venda(String(text).trim().slice(6));
 		if (this.__active && tab === 'gerenciar') refreshSaldo();

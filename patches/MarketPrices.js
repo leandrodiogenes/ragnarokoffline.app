@@ -61,6 +61,13 @@ export function want(list) {
 	}
 }
 
+/** Esquece os preços guardados (o mercado passou a negociar, ou deixou de negociar, um item): quem mostra pede de novo. */
+export function clear() {
+	cache.clear();
+	failed.clear();
+	notify();
+}
+
 /** Avisa quando chegam preços. Devolve a função que cancela o aviso. */
 export function onChange(fn) {
 	listeners.add(fn);
@@ -129,6 +136,6 @@ async function flush() {
 	if (got) notify();
 }
 
-const MarketPrices = { price, set, want, onChange };
+const MarketPrices = { price, set, want, clear, onChange };
 globalThis.__marketPrices = MarketPrices;
 export default MarketPrices;

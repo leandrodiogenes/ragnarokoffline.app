@@ -56,10 +56,45 @@ OnInit:
 	debugmes "mercado boot: estado " + (gettimetick(0) - .@t) + " ms"; .@t = gettimetick(0);
 	callsub S_Create;
 	debugmes "mercado boot: pessoas " + (gettimetick(0) - .@t) + " ms";
+	callsub S_Criados;   // itens do Editor de itens à venda (#1072)
 	callsub S_Migra;   // anúncios e ordens do jogador entram no motor (uma vez) e itens fora da tabela são registrados
 	.booted = 0;
 	initnpctimer;
 	end;
+
+// Item criado entrou, saiu ou mudou de preço no Editor de itens (#1072, mercado.cpp).
+OnCriados:
+	callsub S_Criados;
+	addrid(0);
+	dispbottom "@@event mercado criados";
+	end;
+
+// Os itens criados à venda, com a referência que o GM deu: entram nas mesmas tabelas dos outros. $@mcv_id[] = os da última vez.
+// O motor já conhece cada um; aqui é só o que o script confere (negocia ou não, categoria, de MVP).
+S_Criados:
+	for (.@i = getarraysize($@mcv_id) - 1; .@i >= 0; .@i--) {
+		.@id = $@mcv_id[.@i];
+		$@mci_r[.@id] = 0;
+		$@mci_cat[.@id] = 0;
+		$@mci_sub[.@id] = 0;
+		$@mci_rar[.@id] = 0;
+	}
+	deletearray $@mcv_id;
+	$@mcv_cat$ = "";
+	.@tudo$ = mercado_api("criados");
+	if (.@tudo$ == "" || compare(.@tudo$, "err|")) return;
+	explode(.@l$, .@tudo$, ";");
+	for (.@i = 0; .@i < getarraysize(.@l$); .@i++) {
+		explode(.@f$, .@l$[.@i], ":");
+		.@id = atoi(.@f$[0]);
+		$@mcv_id[.@i] = .@id;
+		$@mci_r[.@id] = atoi(.@f$[1]);
+		$@mci_cat[.@id] = atoi(.@f$[2]);
+		$@mci_sub[.@id] = atoi(.@f$[3]);
+		$@mci_rar[.@id] = atoi(.@f$[4]) ? 2 : 0;
+		$@mcv_cat$ += (.@i ? "," : "") + .@id + ":" + .@f$[2] + ":" + .@f$[3];
+	}
+	return;
 
 // @mercadoui abre a janela do Mercado (o botão flutuante faz o mesmo).
 OnOpen:
@@ -413,7 +448,7 @@ OnRequest:
 	} else if (.@op$ == "info") {
 		.@out$ = callsub(S_Info, atoi(.@atcmd_parameters$[2]));
 	} else if (.@op$ == "catids") {
-		.@out$ = "ok|" + $@mc_ids$;
+		.@out$ = "ok|" + $@mc_ids$ + "|" + $@mcv_cat$;   // no fim, os criados: "id:categoria:subcategoria,..." (#1072)
 	} else if (.@op$ == "item") {
 		// #722: mercado do item (resumo, livro, dias, histórico) em JSON
 		.@id = atoi(.@atcmd_parameters$[2]);
@@ -708,6 +743,7 @@ S_AdminCustom:
 
 // Multiplicador de preço (%) do item: cartas, cartas de MVP, costumes e shadow gear (Painel Admin).
 S_Mult:
+	if (getarg(0) >= 2900000 && getarg(0) <= 2999999) return 100;   // criado no editor: o preço já é o final (#1072)
 	.@g = callsub(S_Grupo, getarg(0));
 	if (.@g == 1) return .cos_pct;
 	if (.@g == 2) return .sha_pct;

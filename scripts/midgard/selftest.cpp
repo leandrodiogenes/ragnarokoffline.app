@@ -15,6 +15,7 @@
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
 #include <common/strlib.hpp>
+#include <common/timer.hpp>
 
 #include "../battle.hpp"
 #include "../cashshop.hpp"
@@ -46,6 +47,7 @@
 #include "forge.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
+#include "mercado.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "powers.hpp"
@@ -2564,7 +2566,7 @@ void midgard_selftest() {
 					// carta própria: entra no Álbum só enquanto um criado que conta nele a derruba; a do jogo não muda de tier
 					auto card = std::make_shared<item_data>(*item_db.find(4147));
 					card->nameid = 2999990;
-					item_db.put(2999990, card);
+					item_db.TypesafeYamlDatabase<t_itemid, item_data>::put(2999990, card);   // direto no mapa, como o editor: o put do item_db estica o cache e esconde os itens criados
 					const int32 game_tier = album_tier(4147);
 					me("405 set 31235 dr=2999990.n.100.0_4147.n.100.0");
 					bool c_album = has("ok|") && album_tier(2999990) == 0;
@@ -2629,6 +2631,78 @@ void midgard_selftest() {
 					check("mobnovo: onde conta (Bestiário, Álbum, Chefes, Bossnia, recusas)", c_best && c_album && c_boss && c_no && c_pool);
 					check("mobnovo: MVP no relógio das Caçadas", c_ran && c_clock);
 					item_db.erase(2999990);
+				}
+				// Mercado com itens criados e drops editados (#1072)
+				{
+					auto it = [](const std::string& line) { midgard::itemedit_ui(0, sd, line.c_str()); };
+					auto api = [](const char* op, const std::string& arg = "") { return mercado_api(op, arg.empty() ? std::vector<std::string>{} : std::vector<std::string>{ arg }); };
+					it("500 novo carta 0 n=Carta%20Nova");
+					const size_t at = ui_last_reply.find("\"id\":");
+					const std::string cid = at == std::string::npos ? "0" : std::to_string(std::atoi(ui_last_reply.c_str() + at + 5));
+					it("501 mercado " + cid);   // rascunho já tem sugestão
+					const bool k_draft = has("ok|{\"p\":") && has("\"on\":0");
+					it("502 criar " + cid);
+					if (!has("ok|"))
+						ShowInfo("MGT mercado criar %s: %.200s\n", cid.c_str(), ui_last_reply.c_str());
+					me("503 set 31235 dr=" + cid + ".n.1000.0 ex=n=Bolha%20Azul;w=" + home + ":3:86400");
+					const bool k_no = api("criados").find(cid) == std::string::npos;   // sem a chave ninguém vende
+					it("504 set " + cid + " x=mk.5000000");
+					if (api("criados").empty())
+						ShowInfo("MGT mercado set: %.300s\n", ui_last_reply.c_str());
+					const bool k_on = has("\"mk\":5000000") && api("criados").find(cid + ":5000000:5:2:0") != std::string::npos && std::atoll(api("p", cid).c_str()) > 0;
+					it("505 mercado " + cid);
+					const std::string full = ui_last_reply;
+					const size_t lam_at = full.find("\"lam\":");
+					const double day = lam_at == std::string::npos ? 0 : std::atof(full.c_str() + lam_at + 6);
+					const bool k_lam = has("\"on\":1") && day > 0.28 && day <= 0.3001;   // 3 por dia, 10%
+					me("506 set 31235 dr=" + cid + ".n.1000.0 ex=n=Bolha%20Azul;w=" + home + ":3:172800");
+					it("507 mercado " + cid);
+					const size_t lam2 = ui_last_reply.find("\"lam\":");
+					const double half = lam2 == std::string::npos ? 0 : std::atof(ui_last_reply.c_str() + lam2 + 6);
+					const bool k_half = half > day * 0.45 && half < day * 0.55;
+					it("508 novo - " + cid + " n=Copia");
+					const bool k_copy = has("ok|") && !has("mk.5000000");
+					it("509 mercado 501");
+					const bool k_game = has("err|");
+					it("510 set " + cid + " x=tr.2_mk.5000000");   // não pode negociar
+					const bool k_trade = api("criados").find(cid) == std::string::npos;
+					it("511 undo " + cid);
+					const bool k_back = api("criados").find(cid + ":5000000:") != std::string::npos;
+					bool k_npc = true;
+					if (npc_name2id("mercado_ctrl") != nullptr) {
+						const uint32 id = static_cast<uint32>(std::atoi(cid.c_str()));
+						npc_event_do("mercado_ctrl::OnCriados");
+						auto num = [&](const char* n) { return mapreg_readreg(reference_uid(add_str(n), id)); };
+						k_npc = num("$@mci_r") == 5000000 && num("$@mci_cat") == 5 && num("$@mci_sub") == 2;
+						it("512 desativar " + cid);
+						k_npc = k_npc && num("$@mci_r") == 0;
+						it("513 reativar " + cid);
+						k_npc = k_npc && num("$@mci_r") == 5000000;
+						ShowInfo("MGT mercado: script conferido\n");
+					}
+					// anúncio do jogador: o item sai de venda e o servidor reinicia; o anúncio continua no livro até ele cancelar
+					mercado_api("anuncio", { "77", cid, "1", "90000000", "0" });
+					it("514 desativar " + cid);
+					mercado_final();
+					mercado_init();
+					const bool k_keep = mercado_api("cancela", { "a", "77", cid }) == "1";
+					it("515 reativar " + cid);
+					const bool k_boot = std::atoll(api("p", cid).c_str()) > 0;
+					// drop editado em monstro do jogo muda a oferta do item da tabela
+					auto ref = [&](const std::string& id) { const std::string t = api("ref", id); return std::atoll(t.c_str() + t.rfind('|') + 1); };
+					const int64 was = ref("4001");
+					me("516 set 1002 dr=4001.n.5000.0");
+					const int64 more = ref("4001");
+					me("517 undo 1002");
+					const bool k_game_drop = more > was * 2 && ref("4001") == was;
+					const t_tick t0 = gettick_nocache();
+					for (int32 i = 0; i < 20; ++i)
+						mercado_sync();
+					ShowInfo("MGT mercado: %d%d%d%d%d%d%d%d%d%d%d%d lam %.2f/%.2f ref %d->%d sync %d ms/20\n", k_draft, k_no, k_on, k_lam, k_half, k_copy, k_game, k_trade, k_back, k_keep, k_boot, k_game_drop,
+						day, half, static_cast<int32>(was), static_cast<int32>(more), static_cast<int32>(DIFF_TICK(gettick_nocache(), t0)));
+					check("mercado: item criado à venda, oferta pelos drops e pelo tempo, sair de venda, reinício", k_draft && k_no && k_on && k_lam && k_half && k_copy && k_game && k_trade && k_back && k_npc && k_keep && k_boot && k_game_drop);
+					it("518 rascdel " + std::to_string(std::atoi(cid.c_str()) + 1));   // não deixa nada para os testes seguintes
+					it("519 excluir " + cid);
 				}
 				me("349 desativar 31235");
 				map_getmapdata(sd->m)->users -= 1;

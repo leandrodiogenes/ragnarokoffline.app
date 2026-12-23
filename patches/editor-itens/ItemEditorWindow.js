@@ -1141,6 +1141,7 @@ function setTab(tab) {
 	if (tab === 'efeitos') efeitos?.onShow();
 	if (tab === 'combos') paintItemCombos();
 	if (tab === 'drops') onde?.onShow();
+	if (tab === 'dados') dados?.paint();   // a sugestão do Mercado só é pedida com a aba à vista (#1072)
 }
 
 // ---------------------------------------------------------------- salvar
@@ -2849,6 +2850,7 @@ win.init = function () {
 	dados = DadosPane.create({
 		$, $$, toast, root: () => win.getRoot(), sel: () => sel, draft: () => draft, ficha: () => ficha,
 		changed: () => dataChanged(), focused: () => win.getRoot()?.activeElement,
+		call: (line, timeout) => ItemEditLive.call(line, timeout), visible: () => prefs.tab === 'dados' && !!win.__active,
 	});
 	bonus = BonusPane.create({
 		$, $$, prefs, toast, esc, nameOf, dialog, closeDialog, setTab, allIds,

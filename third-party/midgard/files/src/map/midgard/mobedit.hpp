@@ -60,6 +60,7 @@
 #pragma once
 
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -119,6 +120,8 @@ void mobedit_try(mob_data& md, const std::string& attrs, const std::string& luta
 /// @mobedui (janela do Editor de monstros).
 int32 mobedit_ui(int32 fd, map_session_data* sd, const char* message);
 
+/// Monstros com algum drop editado (#1072: a oferta do Mercado lê a lista viva deles).
+std::set<uint32> mobedit_edited_mobs();
 /// Edições no formato de texto acima ("" = nenhuma).
 std::string mobedit_edits(e_drop_side side, uint32 key);
 /// Drops do jogo: [[outro,mvp 0|1,rate,steal,quantas linhas],...] (outro = monstro ou item).
