@@ -49,12 +49,13 @@ function image(spr, frame, color) {
 	byColor.set(key, canvas);
 	return canvas;
 }
-/** Camadas visíveis de um quadro da animação. */
+/** Camadas visíveis de um quadro da animação. Os quadros RGBA vêm depois dos de paleta, a partir do `old_rgba_index`. Não use o `rgba_index`:
+ *  ele vira 0 quando o mundo carregou o sprite antes (`to_rgba`), e a chama virava uma cópia pequena do monstro (#1087). */
 function layers(mob, anim) {
 	const out = [];
 	for (const layer of anim?.layers || []) {
 		if (layer.index < 0) continue;
-		const frame = mob.spr.frames[layer.index + (layer.spr_type === 1 && mob.spr.rgba_index !== 0 ? mob.spr.old_rgba_index : 0)];
+		const frame = mob.spr.frames[layer.index + (layer.spr_type === 1 ? mob.spr.old_rgba_index : 0)];
 		if (frame?.width > 0 && frame.height > 0) out.push({ layer, frame });
 	}
 	return out;
