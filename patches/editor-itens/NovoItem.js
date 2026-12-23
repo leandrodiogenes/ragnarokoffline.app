@@ -18,8 +18,8 @@ const kindName = k => KINDS.find(x => x[0] === k)?.[1] || k;
 export const STATE = ['rascunho', 'criado no editor', 'criado no editor, desativado'];
 export const LIFE = {
 	0: ['Criar item…', 'Mostra o resumo e põe o item no jogo'],
-	1: ['Desativar', 'O item continua existindo, com [DISABLED] no fim do nome, e para de cair dos monstros'],
-	2: ['Reativar', 'Tira o [DISABLED] do nome e os drops dele voltam'],
+	1: ['Desativar', 'O item continua existindo, com [DISABLED] no fim do nome, e para de cair dos monstros e de sair das caixas'],
+	2: ['Reativar', 'Tira o [DISABLED] do nome; ele volta a cair e a sair das caixas'],
 	game: ['Novo a partir deste…', 'Cria um item novo (rascunho) com tudo deste'],
 };
 const DEL = ['Excluir item', 'Sem cópias no jogo, apaga de vez; com cópias, só desativa (2 cliques)'];
@@ -112,6 +112,10 @@ export function create(ctx) {
 		const { n, d, i, a, c } = ctx.current(id);
 		return make('-', id, { n: `${n} (cópia)`, d, i, a, c: ItemEditLive.wearsView(id) ? '' : c });   // chapéu e capa: o ClassNum segue o View da cópia
 	}
+	/** Caixa nova (#943): já vem com o ícone da Caixa de Costume; a lista do que sai se escolhe depois de criar. */
+	function newBox() {
+		return make('caixa', 0, { n: 'Caixa nova', i: ItemEditLive.original(59923).res, d: 'Abra para receber um dos itens desta caixa.' });
+	}
 	/** + Novo item…: copiar um item ou do zero, por tipo. */
 	function start() {
 		const cur = ctx.sel(), can = cur && ItemEditLive.stateOf(cur) !== 0;
@@ -127,7 +131,8 @@ export function create(ctx) {
 			const b = e.target.closest('button');
 			if (!b || b.disabled) return;
 			ctx.closeDialog();
-			if (b.dataset.k) make(b.dataset.k, 0, { n: 'Item novo' });
+			if (b.dataset.k === 'caixa') newBox();
+			else if (b.dataset.k) make(b.dataset.k, 0, { n: 'Item novo' });
 			else if (b.dataset.a === 'cur') copy(cur);
 			else if (b.dataset.a === 'pick') ctx.pickItem('Copiar qual item?', copy, true);
 		});
@@ -159,6 +164,10 @@ export function create(ctx) {
 			ctx.closeDialog();
 			if (b.dataset.a !== 'ok' || ctx.sel() !== id) return;
 			if (ae !== nv.aegis && !(await ctx.step(`rasc ${id} ae=${ae}`, ''))) return;
+			if (nv.k === 'caixa') {
+				if (await ctx.step(`criar ${id}`, 'Caixa criada. Agora escolha o que sai dela em Itens desta caixa…')) await ctx.open(id, 'caixas');
+				return;
+			}
 			await ctx.step(`criar ${id}`, 'Item criado. Ele ainda não cai de nenhum monstro: escolha na aba Onde cai. Para receber agora: Pegar um.');
 		});
 	}
@@ -173,7 +182,7 @@ export function create(ctx) {
 			return;
 		}
 		if (ctx.dirty()) { toast('Salve ou descarte as mudanças antes.', 'warn'); return; }
-		ctx.step(`${st === 1 ? 'desativar' : 'reativar'} ${id}`, st === 1 ? 'Item desativado: o nome ganhou [DISABLED] no fim e ele não cai mais.' : 'Item reativado.');
+		ctx.step(`${st === 1 ? 'desativar' : 'reativar'} ${id}`, st === 1 ? 'Item desativado: o nome ganhou [DISABLED] no fim; ele não cai nem sai de caixa.' : 'Item reativado.');
 	}
 	/** Descartar o rascunho ou excluir o item criado (o 2º clique já confirmou). */
 	async function remove() {
@@ -196,7 +205,7 @@ export function create(ctx) {
 			busy = false;
 		}
 	}
-	return { load, note, sync, start, copy, life, remove, ids: () => [...map.keys()], stamp: () => stamp };
+	return { load, note, sync, start, box: newBox, copy, life, remove, ids: () => [...map.keys()], stamp: () => stamp };
 }
 
 export default { create, CSS, STATE, LIFE, RESET, ARM, tag, inRange };

@@ -795,6 +795,10 @@ const std::vector<s_step>& core_steps() {
 			" KEY `mob_id` (`mob_id`, `op`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Quantidade que sai de cada item da caixa (#943, DEC-47): só vale para item que empilha.
+		{ 44, "Caixas: quantidade por item", {
+			"ALTER TABLE `midgard_caixas_item` ADD COLUMN `qmin` smallint unsigned NOT NULL DEFAULT 1, ADD COLUMN `qmax` smallint unsigned NOT NULL DEFAULT 1",
+		} },
 	};
 	return steps;
 }

@@ -11,6 +11,7 @@
  *   mostra os desenhos de chapéu e capa que já existem e muda só o View (#931).
  * - Desenho próprio de chapéu e capa (#941): `EnviarSprite` (escolher, conferir, prévia, variar a cor); o rascunho guarda o desenho em
  *   `files.sprite` e o Salvar manda ao launcher e ao servidor (`sp=`), que dá o View (a partir de 9123).
+ * - Caixas (#943): `CaixasPane`, em que caixas o item está, pelas mesmas listas do Esc → Caixas (vale na hora, fora do rascunho).
  * - Onde cai (#942): `OndeCaiPane`, os drops de monstro ao vivo; o rascunho guarda as edições em `draft.dr`.
  * - Ponte de rascunhos (#1084): `PonteRascunho` cria aqui o rascunho que outro programa mandou ao launcher; começa no primeiro mapa.
  * - Baixar pacote (.zip) do item (#932), clique direito em qualquer item (#933), atalho no HotkeyHub e cartão no Esc.
@@ -45,6 +46,7 @@ import DadosPane from './DadosPane.js';
 import EfeitosPane from './EfeitosPane.js';
 import ComboPane from './ComboPane.js';
 import OndeCaiPane from './OndeCaiPane.js';
+import CaixasPane from './CaixasPane.js';
 import DropRate from './DropRate.js';
 import ConferirPane from './ConferirPane.js';
 import PonteRascunho from './PonteRascunho.js';
@@ -278,7 +280,7 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 // blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
 // e o seletor do <head> não entra no shadow root
 const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
-const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + OndeCaiPane.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + EnviarSprite.CSS + ItemVisual.css + THEMES);
+const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + OndeCaiPane.CSS + CaixasPane.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + EnviarSprite.CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
 	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens. Conferir: ícones que não batem com o desenho, em lote"><button data-m="itens">Itens</button><button data-m="combos">Combos</button><button data-m="conferir">Conferir</button></span>
@@ -312,7 +314,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 		<div class="head"><span class="ie-hicon"></span><div class="who"><h3 class="ie-hname">Escolha um item na lista</h3><div class="sub ie-hsub">&nbsp;</div></div>
 			<button class="ui-btn ie-give" disabled title="Põe um deste item na sua mochila">Pegar um</button>
 			<button class="ui-btn ie-pack" disabled title="Sprite, act, paleta, ícone, arte e folhas num .zip">Baixar pacote…</button></div>
-		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="dados">Dados</button><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="bonus">Bônus</button><button data-p="efeitos">Efeitos <span class="c ie-fxn">0</span></button><button data-p="combos">Combos <span class="c ie-cbn">0</span></button><button data-p="drops">Onde cai <span class="c ie-drn">0</span></button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
+		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="dados">Dados</button><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="bonus">Bônus</button><button data-p="efeitos">Efeitos <span class="c ie-fxn">0</span></button><button data-p="combos">Combos <span class="c ie-cbn">0</span></button><button data-p="drops">Onde cai <span class="c ie-drn">0</span></button><button data-p="caixas">Caixas</button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
 		<div class="panes">
 			${DadosPane.HTML}
 			<div class="pane" data-p="visual">
@@ -384,6 +386,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 				<div><button class="ui-btn sm pri ie-cnew" title="Abre o editor de combos com este item na primeira linha">Novo combo com este item…</button></div>
 			</div></div>
 			${OndeCaiPane.HTML}
+			${CaixasPane.HTML}
 			<div class="pane" data-p="hist" hidden>
 				<div class="col grow">
 					<div class="row"><div class="hint ie-hhint">Cada salvamento guarda a versão anterior. "Voltar a esta versão" guarda a atual no histórico antes. A versão do original do jogo não pode ser excluída.</div>
@@ -476,6 +479,7 @@ let bonus = null;   // aba Bônus (BonusPane, #934)
 let dados = null;   // aba Dados (DadosPane, #936)
 let efeitos = null;   // aba Efeitos (EfeitosPane, #937)
 let combos = null;   // modo Combos (ComboPane, #938)
+let caixas = null;   // aba Caixas (CaixasPane, #943)
 let onde = null;   // aba Onde cai (OndeCaiPane, #942)
 let novo = null;   // criar, rascunho, desativar e excluir (NovoItem, #940)
 let conferir = null;   // modo Conferir (ConferirPane, #939)
@@ -920,6 +924,7 @@ function paintFicha() {
 	dados?.paint();
 	efeitos?.paint();
 	onde?.paint();
+	caixas?.paint();
 	const fxn = has && draft.s !== undefined ? (String(draft.s).match(/hateffect\s*\(?\s*\w+\s*,\s*(?:true|1)/g) || []).length : 0;
 	$('.ie-fxn').textContent = String(fxn);
 	$('.ie-cbn').textContent = String(has && ficha?.id === sel && Array.isArray(ficha.cb) ? ficha.cb.length : 0);
@@ -1141,6 +1146,7 @@ function setTab(tab) {
 	if (tab === 'efeitos') efeitos?.onShow();
 	if (tab === 'combos') paintItemCombos();
 	if (tab === 'drops') onde?.onShow();
+	if (tab === 'caixas') caixas?.onShow();
 	if (tab === 'dados') dados?.paint();   // a sugestão do Mercado só é pedida com a aba à vista (#1072)
 }
 
@@ -2842,6 +2848,9 @@ win.init = function () {
 		$, $$, toast, esc, nameOf, prefs, root: () => win.getRoot(), sel: () => sel, draft: () => draft, saved: () => saved,
 		changed: () => paintFicha(), visible: () => prefs.tab === 'efeitos' && !!win.__active && !combos?.visible() && !conferir?.visible(), openItem: id => select(id, 'efeitos', 'keep'),
 	});
+	caixas = CaixasPane.create({
+		$, toast, esc, sel: () => sel, ficha: () => ficha, visible: () => prefs.tab === 'caixas' && !!win.__active, newBox: () => novo.box(),
+	});
 	onde = OndeCaiPane.create({
 		$, $$, prefs, toast, esc, nameOf, dialog, closeDialog, pickItem, call: (line, timeout) => ItemEditLive.call(line, timeout), root: () => win.getRoot(),
 		sel: () => sel, draft: () => draft, ficha: () => ficha, busy: () => busy, visible: () => prefs.tab === 'drops' && !!win.__active,
@@ -2988,6 +2997,7 @@ export function menuEntries(item) {
 			{ label: 'Efeitos', icon: '✧', action: () => win.open(id, 'efeitos') },
 			{ label: 'Combos', icon: '⛓', action: () => win.open(id, 'combos') },
 			{ label: 'Onde cai', icon: '☠', action: () => win.open(id, 'drops') },
+			{ label: 'Caixas', icon: '🎁', action: () => win.open(id, 'caixas') },
 			{ label: 'Histórico', icon: '🕘', action: () => win.open(id, 'hist') },
 		],
 	}, { label: 'Novo item a partir deste…', icon: '＋', action: () => { win.open(); novo.copy(id); } },
@@ -3018,5 +3028,5 @@ Hotkeys.register({
 	? { id: 'itemedit', c: 'item', l: 'Editor de itens', i: 'hammer', kw: 'editor item icone arte descricao nome view sprite gm', note: 'Só GM', run: () => win.open() }
 	: null));
 
-globalThis.__itemEditor = { open: (id, tab) => win.open(id, tab), menuEntries };
+globalThis.__itemEditor = { open: (id, tab) => win.open(id, tab), newBox: () => { win.open(); novo.box(); }, menuEntries };
 export default UIManager.addComponent(win);

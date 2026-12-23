@@ -12,13 +12,21 @@
 // ARPG: sem os costumes da lista cos_comum (semcos) e sem shadows (semshadow). Costume sai sem afixos (cosafixo=0),
 // shadow também (sha_afixo=0); ligados, usam os afixos do tier da caixa (Caixa de Shadow = T6).
 //
+// Caixas criadas no Editor de itens (#943, DEC-47): item criado do tipo `caixa`; a chave da lista é o ID dele ("2912355") e o script,
+// posto pelo editor, é `caixas_abrir "<ID>", <ID>`. Regras na mesma config, uma por caixa: n<ID>_on (cai de qualquer monstro), _rate, _mob
+// (nível mínimo do monstro), _afixo (0 sem, 1-6 = T1-T6; costume e shadow seguem cosafixo/sha_afixo) e _classe (só o que quem abre pode
+// usar). Cair de monstros escolhidos é o Onde cai (mobedit). Todo pedido abaixo que recebe <caixa> aceita o ID de uma criada (menos o reset).
+// Item desativado no editor não sai de caixa nenhuma, mas a linha fica; excluído, sai das listas (caixas_item_gone).
+//
 // Pedidos (@caixasui <req> ...; mudanças só GM 99; listas de ids separadas por vírgula, no máximo 20 por pedido):
 //   cfg                                 -> ok|{"gm":0|1,"c":{"chave":valor,...},"d":{padrões},"lo":{mínimos},"hi":{máximos}}
 //   set <chave> <valor> [...]           -> ok|<cfg>                 chaves e limites em KEYS (caixas.cpp)
 //   stats                               -> ok|{"caixa":[itens,ativos],...}
 //   sim <caixa> <job> <nível>           -> ok|{"box":"arsenal","it":[[id,peso],...]}   o que sairia (simulador da janela)
-//   pool <caixa> <página>               -> ok|{"box":"t6","n":185,"p":0,"pages":1,"it":[[id,peso,ativo],...]}  200 por página
+//   pool <caixa> <página>               -> ok|{"box":"t6","n":185,"p":0,"pages":1,"it":[[id,peso,ativo,mín,máx],...]}  200 por página
 //   w <caixa> <peso> <ids>              -> ok|{"n":alterados}       peso -1 = regra de nível
+//   q <caixa> <mín> <máx> <ids>         -> ok|{"n":alterados}       quantidade que sai, 1 a 1.000 (só item que empilha)
+//   de <item>                           -> ok|{"b":[["caixa",peso,ativo,mín,máx,chance em 0,0001%],...]}   em que caixas o item está
 //   on <caixa> <0|1> <ids>              -> ok|{"n":alterados}
 //   add <caixa> <ids>                   -> ok|{"n":incluídos}       peso padrão (regra no Arsenal/Relicário, 1000 nas outras)
 //   del <caixa> <ids>                   -> ok|{"n":tirados}
@@ -62,6 +70,10 @@ bool caixas_cash_has(int32 nameid);
 int32 caixas_gacha();
 /// Script do item da caixa: sorteia o item, põe os afixos e entrega. Sem item possível, devolve a caixa `self`.
 void caixas_abrir(map_session_data* sd, const char* box, int32 self);
+/// O Editor de itens criou, desativou ou reativou uma caixa.
+void caixas_boxes_changed();
+/// Item criado que vai ser excluído: sai de todas as listas; se é uma caixa, a lista dela também. false = o banco recusou.
+bool caixas_item_gone(uint32 id);
 int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

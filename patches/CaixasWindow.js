@@ -10,6 +10,9 @@
  * Clique no ícone do item (Fora das caixas e listas das caixas) abre o item vestido num personagem (componente ItemVisual):
  * ação, direção, classe e sexo escolhidos ali. Filtro "Sprite" nas duas listas (ItemVisual.spriteState).
  * Filtro de nível (de/até) nas listas e ordenação pelo cabeçalho (th[data-sort] do kit) em todas as tabelas de itens (#919).
+ * Caixas criadas no Editor de itens (#943): aba própria no grupo "Criadas por você" (chaves n<ID>_* da config) e a lista de itens como a
+ * das outras. "Nova caixa…" abre o Editor de itens. Quantidade por item (só o que empilha); Adicionar itens é o ItemPicker, de qualquer tipo.
+ * A conversa com o servidor é a do CaixasApi, a mesma da aba Caixas do Editor de itens.
  * Tudo grava no banco do servidor e vale na hora (midgard_config módulo `caixas` e tabela `midgard_caixas_item`).
  * Prévia aprovada: ro-source/docs/caixas/preview.html.
  *
@@ -31,11 +34,12 @@ import Session from 'Engine/SessionStorage.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
+import ItemPicker from 'UI/Components/ItemEditor/ItemPicker.js';
+import ItemEditLive from 'UI/Components/ItemEditor/ItemEditLive.js';
+import CaixasApi, { CMD } from './CaixasApi.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 
-const CMD = 'caixasui';
 const SIZE = { w: 1400, h: 800 };
 const STORE = 'CaixasWindow.size';
 const MIN = { w: 1000, h: 520 };
@@ -101,8 +105,8 @@ const CSS = `
 .it{display:flex;align-items:center;gap:8px;min-width:0}
 .it .islot{flex:none}
 .it .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.c-tp{width:150px}.c-lv{width:60px}.c-w{width:210px}.c-ch{width:140px}.c-on{width:62px}.c-x{width:52px}.c-ck{width:30px}.c-avg{width:120px}
-td.c-x,td.c-ck{overflow:visible}
+.c-tp{width:150px}.c-lv{width:60px}.c-w{width:210px}.c-ch{width:140px}.c-on{width:62px}.c-q{width:126px}.c-x{width:52px}.c-ck{width:30px}.c-avg{width:120px}
+.il .ui-table td.c-x,.il .ui-table td.c-ck,.il .ui-table td.c-q{overflow:visible}
 .tp{color:var(--ui-tx-2)}
 tr.gone td{opacity:.45}
 tr.gone .name{text-decoration:line-through}
@@ -112,10 +116,12 @@ tr.gone .name{text-decoration:line-through}
 .cx-msg.bad{color:var(--ui-bad)}
 .cx-msg.ok{color:var(--ui-ok)}
 .cx-msg.warn{color:var(--ui-warn)}
-.cx-items{position:absolute;inset:40px 50px;z-index:105;box-shadow:var(--ui-shadow);display:flex;flex-direction:column}
+.cx-items{position:absolute;inset:40px 24px;z-index:105;box-shadow:var(--ui-shadow);display:flex;flex-direction:column}
 .cx-items[hidden]{display:none}
 .cx-items .ix-body{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr);gap:var(--ui-gap);padding:var(--ui-pad)}
-.cx-items .ix-main{display:flex;flex-direction:column;min-height:0;min-width:0}
+.cx-items .ix-main{display:flex;flex-direction:column;min-height:0;min-width:0;container-type:inline-size}
+/* janela estreita: sem o tipo e com as outras colunas justas, para sobrar lugar para o nome */
+@container (max-width: 900px){.ix-list .c-tp{display:none}.ix-list .c-lv{width:52px}.ix-list .c-w{width:190px}.ix-list .c-q{width:112px}.ix-list .c-ch{width:84px}.ix-list .c-on{width:54px}.ix-list .c-x{width:42px}}
 .cx-items .il{flex:1}
 .bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:40px;padding:4px 12px;background:var(--ui-panel);border-top:1px solid var(--ui-line)}
 .bulk.on{background:var(--ui-ac-soft)}
@@ -137,9 +143,11 @@ td.c-add{overflow:visible}
 .ui-dialog[hidden]{display:none}
 .ui-dialog>.box{width:min(460px,92%)}
 .ui-dialog.pick>.box{width:min(760px,94%);height:min(560px,90%);display:flex;flex-direction:column}
-.pick .il{flex:1;overflow-x:hidden;margin:0 14px;border:1px solid var(--ui-line);border-radius:var(--ui-r-md)}
-.pick .tools{padding:8px 14px 10px}
-.pick .tools>.ui-search{flex-basis:100%}
+.pick>.box{gap:8px}
+.pick>.box>.ip-flt,.pick>.box>.ip-list,.pick>.box>.ip-chips{margin:0 14px}
+.pick .grow{flex:1}
+.qt{display:inline-flex;gap:4px;align-items:center;justify-content:flex-end}
+.qt input{width:42px;text-align:center;padding:0 2px}
 `;
 
 const HTML = `<div id="CaixasWindow" class="ui-win">
@@ -157,23 +165,17 @@ const HTML = `<div id="CaixasWindow" class="ui-win">
 	<div class="ui-win-title"><span class="ui-title-text">Itens das caixas</span><button class="ui-titlebtn ui-x ix-close" title="Fechar (Esc)">×</button></div>
 	<div class="ui-win-body ix-body"><div class="ui-tabs vert ix-boxes"></div><div class="ix-main"></div></div>
 </div>
-<div class="ui-dialog pick" hidden><div class="box"><h3 class="pk-t">Adicionar item</h3>
-	<div class="tools"><input data-ui-search class="ui-input pk-q" placeholder="Nome ou ID do item"></div>
-	<div class="il pk-list"></div>
-	<div class="acts"><span class="ui-muted pk-n" style="margin-right:auto"></span><button class="ui-btn pri pk-close">Pronto</button></div></div></div>
+<div class="ui-dialog pick" hidden></div>
 <div class="ui-dialog cx-dlg" hidden><div class="box"><h3 class="dl-t"></h3><p class="dl-p"></p><div class="acts dl-a"></div></div></div>
 </div>`;
 
 // ------------------------------------------------------------------ dados fixos
-const BOXDEF = [
-	...[1, 2, 3, 4, 5, 6].map(t => ({ k: `t${t}`, t: `Caixa ARPG T${t}`, g: 'ARPG' })),
-	{ k: 'arsenal', t: 'Arsenal', g: 'Novas', rule: 'ars' },
-	{ k: 'relicario', t: 'Relicário', g: 'Novas', rule: 'rel' },
-	{ k: 'cos_comum', t: 'Costume · comum', g: 'Novas' },
-	{ k: 'cos_raro', t: 'Costume · raro', g: 'Novas' },
-	{ k: 'shadow', t: 'Caixa de Shadow', g: 'Novas' },
-];
-const BOX = Object.fromEntries(BOXDEF.map(b => [b.k, b]));
+// As fixas e as criadas no Editor de itens (#943): refeitas a cada leitura da config.
+let BOXDEF = CaixasApi.boxes();
+let BOX = {};
+function setBoxes() { BOXDEF = CaixasApi.boxes(); BOX = Object.fromEntries(BOXDEF.map(b => [b.k, b])); }
+setBoxes();
+const GROUP = { ARPG: 'Caixas ARPG', Novas: 'Caixas novas', Criadas: 'Criadas por você' };
 const CLASSES = [['Sky Emperor', 4302], ['Dragon Knight', 4252], ['Imperial Guard', 4258], ['Arch Mage', 4255], ['Elemental Master', 4261],
 	['Meister', 4253], ['Biolo', 4259], ['Cardinal', 4256], ['Inquisitor', 4262], ['Windhawk', 4257], ['Troubadour', 4263], ['Trouvere', 4264],
 	['Shadow Cross', 4254], ['Abyss Chaser', 4260], ['Soul Ascetic', 4303], ['Shinkiro', 4304], ['Shiranui', 4305], ['Night Watch', 4306],
@@ -192,11 +194,10 @@ let DEF = {}, LO = {}, HI = {};
 const RATE = k => /_rate$|^t\d_[rs]$/.test(k);  // chaves de chance (0,001% no servidor, % na tela)
 
 // ------------------------------------------------------------------ estado
-const win = new GUIComponent('CaixasWindow', CSS + ItemVisual.css);
+const win = new GUIComponent('CaixasWindow', CSS + ItemPicker.CSS + ItemVisual.css);
 win.render = () => HTML;
 win.needFocus = true;
 
-let ask = null;
 let gm = false;
 let saved = {};   // config gravada (valores do servidor)
 let cur = {};     // config na tela
@@ -225,14 +226,7 @@ function msg(text, kind = '') {
 	UiTheme.winResult(win, text, kind);   // resultado de ação também no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela")
 }
 
-async function call(line, timeout = 8000) {
-	if (!ask) throw new Error('Servidor indisponível.');
-	const text = await ask(CMD, line, timeout);
-	const bar = text.indexOf('|');
-	const head = bar < 0 ? text : text.slice(0, bar), body = bar < 0 ? '' : text.slice(bar + 1);
-	if (head !== 'ok') throw new Error(body || 'Resposta inesperada do servidor.');
-	return body ? JSON.parse(body) : {};
-}
+const { call } = CaixasApi;
 
 // valor da tela: chance em %, resto como está
 const shown = k => RATE(k) ? cur[k] / 1000 : cur[k];
@@ -251,15 +245,24 @@ const search = (attr, ph, val = '') => `<input data-ui-search class="ui-input" $
 const nOn = k => stats[k]?.[1] ?? '…';
 
 // ------------------------------------------------------------------ abas
+/** As fixas e, no fim (o que está em cima não muda de lugar), uma por caixa criada e o "Nova caixa…". */
+function allTabs() {
+	const mine = BOXDEF.filter(b => b.own).map(b => ({ id: `n${b.k}`, t: esc(b.t), own: b.k, box: b.k, keys: k => k.startsWith(`n${b.k}_`) }));
+	return [...TABS, { sep: 'Criadas por você' }, ...mine, ...(gm ? [{ id: 'nova', t: '＋ Nova caixa…', add: true }] : [])];
+}
+const tabOf = id => allTabs().find(x => x.id === id);
+/** Nova caixa: é um item criado, então nasce no Editor de itens. */
+const newBox = () => globalThis.__itemEditor?.newBox?.();
 function tabs() {
+	const TABS = allTabs();
 	$('.cx-tabs').innerHTML = TABS.map(x => x.sep ? `<div class="sep">${x.sep}</div>` :
 		`<button class="${x.id === tab ? 'on' : ''}" data-tab="${x.id}">${x.t}${x.keys && tabChanged(x) ? '<i class="dot" title="Mudado, falta salvar"></i>'
-			: x.box ? `<span class="n">${x.box === 'cos_comum' ? (stats.cos_comum?.[1] ?? 0) + (stats.cos_raro?.[1] ?? 0) : nOn(x.box)}</span>` : ''}</button>`).join('');
+			: x.add ? '' : x.box ? `<span class="n">${x.box === 'cos_comum' ? (stats.cos_comum?.[1] ?? 0) + (stats.cos_raro?.[1] ?? 0) : nOn(x.box)}</span>` : ''}</button>`).join('');
 	const n = TABS.filter(x => x.keys && tabChanged(x)).length;
 	const save = $('.cx-save'), undo = $('.cx-undo');
 	save.disabled = !gm || busy || !n;
 	undo.disabled = busy || !n;
-	$('.cx-reset').style.visibility = !gm || !TABS.find(x => x.id === tab)?.keys ? 'hidden' : '';
+	$('.cx-reset').style.visibility = !gm || !tabOf(tab)?.keys ? 'hidden' : '';
 	$('.cx-gm').hidden = !gm;
 }
 
@@ -267,7 +270,8 @@ function geral() {
 	const linhas = [1, 2, 3, 4, 5, 6].map(t => [`Caixa ARPG T${t}`, cur[`t${t}_on`] && cur.arpg, cur[`t${t}_r`], `monstro nv. ${cur[`t${t}_a`]}-${cur[`t${t}_b`]}`, 'arpg'])
 		.concat([1, 2, 3, 4, 5].map(t => [`Caixa ARPG T${t} (2ª faixa)`, cur[`t${t}_on`] && cur.arpg, cur[`t${t}_s`], `monstro nv. ${cur[`t${t}_c`]}-${cur[`t${t}_d`]}`, 'arpg']))
 		.concat([['Arsenal', cur.ars_on, cur.ars_rate, `monstro nv. ${cur.ars_mob}+`, 'arsenal'], ['Relicário', cur.rel_on, cur.rel_rate, `monstro nv. ${cur.rel_mob}+`, 'relicario'],
-			['Caixa de Costume', cur.cos_on, cur.cos_rate, `monstro nv. ${cur.cos_mob}+`, 'costume'], ['Caixa de Shadow', cur.sha_on, cur.sha_rate, `monstro nv. ${cur.sha_mob}+`, 'shadow']]);
+			['Caixa de Costume', cur.cos_on, cur.cos_rate, `monstro nv. ${cur.cos_mob}+`, 'costume'], ['Caixa de Shadow', cur.sha_on, cur.sha_rate, `monstro nv. ${cur.sha_mob}+`, 'shadow']])
+		.concat(BOXDEF.filter(b => b.own).map(b => [esc(b.t), cur[`n${b.k}_on`] && ItemEditLive.stateOf(Number(b.k)) !== 2, cur[`n${b.k}_rate`], `monstro nv. ${cur[`n${b.k}_mob`]}+`, `n${b.k}`]));
 	return `<div class="ui-card"><div class="ui-sec">Chance por abate de todas as caixas<span class="grow"></span><span class="n">clique numa linha para editar</span></div>
 	<table class="ui-table"><thead><tr><th>Caixa</th><th>Quem dropa</th><th class="r">Chance</th><th class="r">Em média</th></tr></thead><tbody>
 	${linhas.map(l => `<tr data-go="${l[4]}" style="cursor:pointer"><td><b>${l[0]}</b></td><td>${l[3]}</td><td class="r">${l[1] ? pct(l[2] / 1000) : '—'}</td>
@@ -348,6 +352,26 @@ function shadow() {
 	<div class="ui-card"><div class="ui-sec">Itens ativos · ${nOn('shadow')}</div><div class="il cos-list" data-box="shadow" style="max-height:560px"></div></div></div>`;
 }
 
+/** Caixa criada no Editor de itens (#943): as mesmas peças das outras, com as chaves n<ID>_*. */
+function ownBox(k) {
+	const p = `n${k}`, id = Number(k), off = ItemEditLive.stateOf(id) === 2, tier = cur[`${p}_afixo`];
+	return `<div class="cx-cols"><div class="stack">
+	<div class="ui-card"><div class="ui-sec">Como cai</div>
+	${row(`${p}_on`, 'Cair de qualquer monstro', off ? 'Caixa desativada no Editor de itens: não cai até você reativar.' : cur[`${p}_on`] ? 'Cai a partir do nível abaixo, além dos monstros escolhidos.' : 'Desligado: só dos monstros escolhidos.', sw(`${p}_on`))}
+	${row(`${p}_rate`, 'Chance por abate', `${umEm(cur[`${p}_rate`] / 1000)} abates · ${padTxt(`${p}_rate`)}`, num(`${p}_rate`, { suf: '%', step: 10 }))}
+	${row(`${p}_mob`, 'Nível mínimo do monstro', 'Monstros abaixo disso não dropam.', num(`${p}_mob`))}
+	<div class="ui-row"><div class="lab"><b>Monstros escolhidos</b><small>Cada um com a própria chance, na aba Onde cai.</small></div><div class="ctl"><button class="ui-btn sm" data-edit-item="drops">Onde cai…</button></div></div></div>
+	<div class="ui-card"><div class="ui-sec">O que sai</div>
+	${row(`${p}_afixo`, 'Afixos em armas e armaduras', tier ? `Como na Caixa ARPG T${tier}.` : 'Saem sem afixos.',
+		`<span class="ui-select"><select data-sk="${p}_afixo"${gm ? '' : ' disabled'}>${['Sem afixos', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'].map((t, i) => `<option value="${i}"${i === tier ? ' selected' : ''}>${t}</option>`).join('')}</select></span>`)}
+	${row(`${p}_classe`, 'Só o que quem abre pode usar', 'Equipamento de outra classe ou acima do nível não sai. Os outros itens saem sempre.', sw(`${p}_classe`))}
+	<div class="ui-row"><div class="lab"><b>Itens, peso e quantidade</b><small>Cada abertura sorteia um item da lista pelo peso.</small></div><div class="ctl">${gerir(k, nOn(k))}</div></div></div>
+	<div class="ui-card"><div class="ui-sec">A caixa</div>
+	<div class="ui-row"><div class="lab"><b>Nome, ícone e descrição</b><small>#${k} · no Editor de itens</small></div><div class="ctl"><button class="ui-btn sm" data-edit-item="texto">Editar…</button></div></div></div>
+	</div>
+	<div class="ui-card"><div class="ui-sec">Itens ativos · ${nOn(k)}</div><div class="il cos-list" data-box="${k}" style="max-height:560px"></div></div></div>`;
+}
+
 const VIEWS = { geral, arpg, arsenal: () => caixaEq('arsenal'), relicario: () => caixaEq('relicario'), costume, shadow };
 
 function draw() {
@@ -356,7 +380,8 @@ function draw() {
 	const y = m.scrollTop;
 	// listas montadas uma vez (DESEMPENHO.md): saem antes do innerHTML e voltam para o mesmo lugar, com a rolagem
 	const keep = [...m.querySelectorAll('.cos-list, .sim-list')].map(el => [el.dataset.box || 'sim', el.firstElementChild, el.scrollTop]);
-	m.innerHTML = VIEWS[tab]();
+	if (!VIEWS[tab] && !BOX[tab.slice(1)]?.own) tab = 'geral';   // a caixa aberta foi excluída
+	m.innerHTML = VIEWS[tab] ? VIEWS[tab]() : ownBox(tab.slice(1));
 	globalThis.__uiTheme?.searchAll?.(m);
 	tabs();
 	for (const el of m.querySelectorAll('.cos-list')) fillReadList(el, el.dataset.box, keep);
@@ -398,7 +423,7 @@ function setText(el, text) { if (el.textContent !== text) el.textContent = text;
 // Cada tabela tem um estado { k: coluna, d: 1 crescente | -1 decrescente }. Clique no th[data-sort] alterna a direção
 // (texto começa crescente, número começa decrescente). A seta é do kit (UiKit.css: th[data-sort] + aria-sort), com lugar
 // reservado. Reordenar só acontece no clique ou ao redesenhar: editar um peso não faz a linha pular de lugar.
-const SORT = { read: { k: 'nome', d: 1 }, sim: { k: 'nivel', d: -1 }, box: { k: 'nivel', d: -1 }, fora: { k: 'nome', d: 1 }, pick: { k: '', d: 1 } };
+const SORT = { read: { k: 'nome', d: 1 }, sim: { k: 'nivel', d: -1 }, box: { k: 'nivel', d: -1 }, fora: { k: 'nome', d: 1 } };
 const TEXT_KEYS = new Set(['nome', 'tipo']);
 /** <th> ordenável: `st` = tabela (chave de SORT), `k` = coluna. */
 const sth = (st, k, label, cls = '') => {
@@ -566,9 +591,9 @@ function openBox(k) {
 function drawBoxSide() {
 	let g = '';
 	$('.ix-boxes').innerHTML = BOXDEF.map(b => {
-		const head = b.g !== g ? `<div class="sep" style="margin:6px 0 0 8px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);text-transform:uppercase;letter-spacing:.05em">${(g = b.g) === 'ARPG' ? 'Caixas ARPG' : 'Caixas novas'}</div>` : '';
+		const head = b.g !== g ? `<div class="sep" style="margin:6px 0 0 8px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);text-transform:uppercase;letter-spacing:.05em">${GROUP[g = b.g]}</div>` : '';
 		const st = stats[b.k] || [0, 0];
-		return `${head}<button class="${b.k === bx ? 'on' : ''}" data-bx="${b.k}">${b.t}<span class="n" title="ativos / na lista">${st[1]}${st[1] !== st[0] ? '/' + st[0] : ''}</span></button>`;
+		return `${head}<button class="${b.k === bx ? 'on' : ''}" data-bx="${b.k}">${esc(b.t)}<span class="n" title="ativos / na lista">${st[1]}${st[1] !== st[0] ? '/' + st[0] : ''}</span></button>`;
 	}).join('') + `<div class="sep" style="margin:6px 0 0 8px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);text-transform:uppercase;letter-spacing:.05em">Fora das caixas</div>`
 		+ FORA.map(f => `<button class="${f.k === bx ? 'on' : ''}" data-bx="${f.k}" title="${f.tip}">${f.t}<span class="n">${f.cat === 'hidden' ? fmt(hidden().size) : foraIds ? fmt(foraCount(f.cat)) : '…'}</span></button>`).join('');
 }
@@ -593,8 +618,8 @@ async function drawBox() {
 	main.innerHTML = `<div class="tools" style="padding:0 0 10px">${search('data-bq', 'Buscar nome ou ID', bq)}
 		${sprSelect('data-bspr', bspr)}
 		${lvlInputs('data-blv', blo, bhi)}
-		<button class="ui-btn sm" data-add-box${gm ? '' : ' disabled'}>+ Adicionar item</button>
-		<button class="ui-btn sm ghost" data-box-reset${gm ? '' : ' disabled'}>Restaurar padrão desta caixa</button></div>
+		<button class="ui-btn sm" data-add-box${gm ? '' : ' disabled'}>+ Adicionar itens…</button>
+		<button class="ui-btn sm ghost" data-box-reset${gm && !def.own ? '' : ' disabled'}${def.own ? ' title="Caixa criada não tem lista padrão"' : ''}>Restaurar padrão desta caixa</button></div>
 	<div class="ui-note" style="margin-bottom:8px">${def.rule ? 'Peso pela regra de nível (aba ' + def.t + ') ou próprio do item. A chance real depende da classe e do nível de quem abre: veja o simulador.'
 		: /^t\d$/.test(bx) ? 'Hoje todo item tem peso 1.000 (mesma chance). Peso maior = sai mais.' : 'Peso dentro do grupo. Peso maior = sai mais.'}
 		Mudanças aqui gravam na hora.</div>
@@ -611,7 +636,7 @@ async function drawBox() {
 	if (seq !== boxSeq || box !== bx) return;  // trocou de caixa durante a carga: a outra chamada desenha
 	const table = document.createElement('table');
 	table.className = 'ui-table';
-	table.innerHTML = `<thead><tr><th class="c-ck"><label class="ui-check"><input type="checkbox" class="ix-all"${gm ? '' : ' disabled'}><i></i></label></th>${sth('box', 'nome', 'Item')}${sth('box', 'tipo', 'Tipo', 'c-tp')}${sth('box', 'nivel', 'Nível', 'r c-lv')}${sth('box', 'peso', 'Peso', 'r c-w')}${sth('box', 'chance', 'Chance na caixa', 'r c-ch')}${sth('box', 'ativo', 'Ativo', 'r c-on')}<th class="r c-x"></th></tr></thead>`;
+	table.innerHTML = `<thead><tr><th class="c-ck"><label class="ui-check"><input type="checkbox" class="ix-all"${gm ? '' : ' disabled'}><i></i></label></th>${sth('box', 'nome', 'Item')}${sth('box', 'tipo', 'Tipo', 'c-tp')}${sth('box', 'nivel', 'Nível', 'r c-lv')}${sth('box', 'peso', 'Peso', 'r c-w')}<th class="r c-q" title="Quantos saem de uma vez, do mínimo ao máximo. Só item que empilha.">Quantidade</th>${sth('box', 'chance', 'Chance na caixa', 'r c-ch')}${sth('box', 'ativo', 'Ativo', 'r c-on')}<th class="r c-x"></th></tr></thead>`;
 	const tb = document.createElement('tbody');
 	for (const r of rows) tb.append(boxRow(bx, r));
 	table.append(tb);
@@ -643,14 +668,18 @@ function boxRow(box, r) {
 		tr = document.createElement('tr');
 		tr.dataset.id = r[0];
 		tr.innerHTML = `<td class="c-ck"><label class="ui-check"><input type="checkbox" data-sel${gm ? '' : ' disabled'}><i></i></label></td><td class="nm"></td><td class="c-tp tp"></td><td class="r c-lv"></td>
-			<td class="r c-w"><span class="w" style="justify-content:flex-end"></span></td><td class="r c-ch"></td>
+			<td class="r c-w"><span class="w" style="justify-content:flex-end"></span></td><td class="r c-q"></td><td class="r c-ch"></td>
 			<td class="r c-on"><label class="ui-switch"><input type="checkbox" data-act${gm ? '' : ' disabled'}><i></i></label></td>
 			<td class="r c-x"><button class="ui-iconbtn" data-rm title="Tirar da caixa (some da lista)"${gm ? '' : ' disabled'}>×</button></td>`;
 		tr.children[1].append(itemCell(r[0]));
 		tr.children[2].textContent = tipo(r[0]);
 		tr.children[3].textContent = lvl(r[0]) || '—';
-		tr._c = { sel: tr.querySelector('[data-sel]'), act: tr.querySelector('[data-act]'), w: tr.querySelector('.c-w .w'), ch: tr.children[5],
+		tr._c = { sel: tr.querySelector('[data-sel]'), act: tr.querySelector('[data-act]'), w: tr.querySelector('.c-w .w'), ch: tr.querySelector('.c-ch'), q: null,
 			find: `${r[0]} ${name(r[0]).toLowerCase()}` };
+		if (CaixasApi.stacks(r[0])) {
+			tr.querySelector('.c-q').innerHTML = `<span class="qt"><input class="ui-input" data-q="3" inputmode="numeric" title="Mínimo"${gm ? '' : ' disabled'}>a<input class="ui-input" data-q="4" inputmode="numeric" title="Máximo"${gm ? '' : ' disabled'}></span>`;
+			tr._c.q = tr.querySelectorAll('[data-q]');
+		} else tr.querySelector('.c-q').innerHTML = '<span class="ui-dim" title="Este item não empilha: sai um por caixa">1</span>';
 		rowCache.set(key, tr);
 	}
 	return tr;
@@ -673,6 +702,7 @@ function refreshBox(cosSet) {
 		tr.classList.toggle('gone', !!out || !r[2]);
 		c.sel.checked = bsel.has(r[0]);
 		c.act.checked = !!r[2];
+		if (c.q) for (const i of c.q) if (i !== win.getRoot().activeElement) i.value = r[i.dataset.q] ?? 1;
 		const wcell = c.w;
 		const want = rule && r[1] === -1 ? `rule:${ruleWeight(bx, r[0])}` : `w:${r[1]}`;
 		if (wcell.dataset.v !== want) {
@@ -689,13 +719,21 @@ function refreshBox(cosSet) {
 	bulkState($('.bulk'), bsel.size);
 }
 
+/** Quantidade digitada: o outro lado acompanha (mínimo nunca passa do máximo). */
+function setQty(input) {
+	const id = Number(input.closest('tr').dataset.id), r = (pools.get(bx) || []).find(x => x[0] === id), v = Math.min(1000, parseInt(input.value, 10) || 0);
+	if (!r || v < 1) return refreshBox();
+	const lo = input.dataset.q === '3' ? v : Math.min(r[3] ?? 1, v), hi = input.dataset.q === '4' ? v : Math.max(r[4] ?? 1, v);
+	return edit('q', [id], lo, hi);
+}
+
 /** Faixa de ações da seleção: SEMPRE no lugar (CLAUDE.md, "Nada que aparece empurra a tela"). Sem seleção, os controles
  *  ficam desligados e a faixa neutra; só a contagem, a cor e o "desligado" mudam, nunca o tamanho. */
 function boxBulkHtml(def) {
 	return `<span class="bk-n">Nenhum selecionado</span><span>Peso</span><input class="ui-input bk-w" style="width:80px" placeholder="${def.rule ? 'regra' : '1000'}">
 		<button class="ui-btn sm" data-bulk="w">Aplicar peso</button>${def.rule ? '<button class="ui-btn sm ghost" data-bulk="rule">Voltar à regra</button>' : ''}
 		<button class="ui-btn sm" data-bulk="off">Desativar</button><button class="ui-btn sm" data-bulk="on">Ativar</button>
-		<span class="ui-select"><select class="bk-mv"><option value="">Mover para…</option>${BOXDEF.filter(b => b.k !== def.k).map(b => `<option value="${b.k}">${b.t}</option>`).join('')}</select></span>
+		<span class="ui-select"><select class="bk-mv"><option value="">Mover para…</option>${BOXDEF.filter(b => b.k !== def.k).map(b => `<option value="${b.k}">${esc(b.t)}</option>`).join('')}</select></span>
 		<button class="ui-btn sm danger" data-bulk="del">Tirar da caixa</button><span style="flex:1"></span><button class="ui-btn sm ghost" data-bulk="none">Limpar seleção</button>`;
 }
 function bulkState(bar, n, keepOn = []) {
@@ -722,15 +760,19 @@ async function edit(verb, ids, ...args) {
 		const step = lote(20, 1000);
 		if (verb === 'reset') n = (await call(`reset ${bx}`)).n;
 		else for (let i = 0; i < ids.length; i += step) n += (await call(`${verb} ${bx} ${args.length ? args.join(' ') + ' ' : ''}${ids.slice(i, i + step).join(',')}`)).n;
-		if (verb === 'w' || verb === 'on') {  // peso e ativo: atualiza a cópia local, sem reler a caixa (#DESEMPENHO: @@reply em pedaços)
+		if (verb === 'q') {
+			const set = new Set(ids);
+			for (const r of pools.get(bx) || []) if (set.has(r[0])) { r[3] = args[0]; r[4] = args[1]; }
+		} else if (verb === 'w' || verb === 'on') {  // peso e ativo: atualiza a cópia local, sem reler a caixa (#DESEMPENHO: @@reply em pedaços)
 			const set = new Set(ids), col = verb === 'w' ? 1 : 2, v = Number(args[0]);
 			for (const r of pools.get(bx) || []) if (set.has(r[0])) r[col] = v;
 		} else for (const k of touched) {
 			for (const key of [...rowCache.keys()]) if (key.startsWith(`${k}:`)) rowCache.delete(key);
 			await pool(k, true);
 		}
-		if (verb !== 'w' && verb !== 'on') foraIds = null;   // tirar/mover/incluir muda o "Fora das caixas": recalcula ao abrir
+		if (verb !== 'w' && verb !== 'on' && verb !== 'q') foraIds = null;   // tirar/mover/incluir muda o "Fora das caixas": recalcula ao abrir
 		stats = await call('stats');
+		CaixasApi.changed('janela');
 		msg(`Gravado (${n} ${n === 1 ? 'item' : 'itens'}).`, 'ok');
 	} catch (e) {
 		msg(e.message || String(e), 'bad');
@@ -869,7 +911,7 @@ async function drawFora() {
 		<span class="ui-select"><select data-fpos title="${h ? 'Filtrar pelo grupo' : 'Filtrar pelo tipo'}"></select></span>
 		${sprSelect('data-fspr', F.spr)}
 		${lvlInputs('data-flv', F.lo, F.hi)}
-		${h ? '' : `<span class="lbl">Destino</span><span class="ui-select"><select data-fdest${gm ? '' : ' disabled'}>${f.cat === 'equip' ? '<option value="auto">Automático: armas no Arsenal, o resto no Relicário</option>' : ''}${BOXDEF.map(b => `<option value="${b.k}">${b.t}</option>`).join('')}</select></span>`}</div>
+		${h ? '' : `<span class="lbl">Destino</span><span class="ui-select"><select data-fdest${gm ? '' : ' disabled'}>${f.cat === 'equip' ? '<option value="auto">Automático: armas no Arsenal, o resto no Relicário</option>' : ''}${BOXDEF.map(b => `<option value="${b.k}">${esc(b.t)}</option>`).join('')}</select></span>`}</div>
 	<div class="ui-note" style="margin-bottom:8px">${h
 		? 'Itens escondidos das listas "Fora das caixas". <b>Mostrar de novo</b> devolve o item à lista dele. A escolha fica neste client (cópias do launcher incluídas).'
 		: `${esc(f.tip)} (nenhuma das ${BOXDEF.length} listas, contando o que você mudou aqui). Só itens do item_db do servidor.
@@ -1034,40 +1076,19 @@ const visual = ItemVisual.attach(() => $('.cx-items'), { fail: text => msg(text,
 const viewSprite = id => visual.open(id);
 const closeViewer = () => visual.close();
 
-// ------------------------------------------------------------------ Adicionar item
-let pickTimer = 0;
+// ------------------------------------------------------------------ Adicionar item (ItemPicker: vários de uma vez, de qualquer tipo)
+let picker = null;
 function openPick() {
-	$('.pick').hidden = false;
-	$('.pk-t').textContent = `Adicionar item: ${BOX[bx].t}`;
-	const q = $('.pk-q');
-	q.value = '';
-	$('.pk-list').innerHTML = '';
-	$('.pk-n').textContent = 'Digite ao menos 2 letras ou um ID';
-	q.focus();
+	const box = $('.pick'), def = BOX[bx], has = new Set((pools.get(bx) || []).map(r => r[0]));
+	box.innerHTML = `<div class="box"><h3>Adicionar itens: ${esc(def.t)}</h3>${ItemPicker.HTML}
+		<div class="acts"><span class="grow"></span><button class="ui-btn ghost pk-close">Cancelar</button><button class="ui-btn pri pk-go" disabled>Adicionar</button></div></div>`;
+	box.hidden = false;
+	UiTheme.searchAll?.(box);
+	const go = box.querySelector('.pk-go');
+	picker = ItemPicker.attach(box.firstElementChild, { taken: id => (has.has(id) ? 'já está' : CaixasApi.refuses(def, id)), changed: chosen => { go.disabled = !chosen.size; } });
+	picker.focus();
 }
-function drawPick() {
-	const q = $('.pk-q').value.trim();
-	const list = $('.pk-list');
-	if (q.length < 2 && !/^\d+$/.test(q)) { list.innerHTML = ''; $('.pk-n').textContent = 'Digite ao menos 2 letras ou um ID'; return; }
-	const has = new Set((pools.get(bx) || []).map(r => r[0]));
-	const res = searchItems(q, 100).filter(x => ItemMeta.isEquip(x.id));
-	$('.pk-n').textContent = `${res.length >= 100 ? '100+' : res.length} encontrado(s) (só equipamento)`;
-	const table = document.createElement('table');
-	table.className = 'ui-table';
-	table.innerHTML = `<thead><tr>${sth('pick', 'nome', 'Item')}${sth('pick', 'id', 'ID', 'c-lv')}${sth('pick', 'tipo', 'Tipo', 'c-tp')}${sth('pick', 'nivel', 'Nível', 'r c-lv')}<th class="r c-avg"></th></tr></thead>`;
-	const tb = document.createElement('tbody');
-	const cmp = cmpBy('pick');
-	if (cmp) res.sort((a, b) => cmp(a.id, b.id));
-	for (const x of res) {
-		const tr = document.createElement('tr');
-		tr.innerHTML = `<td class="nm"></td><td class="c-lv tp">${x.id}</td><td class="c-tp tp">${esc(tipo(x.id))}</td><td class="r c-lv">${lvl(x.id) || '—'}</td>
-			<td class="r c-avg">${has.has(x.id) ? '<span class="ui-tag">já está</span>' : `<button class="ui-btn sm" data-pickadd="${x.id}">Adicionar</button>`}</td>`;
-		tr.children[0].append(itemCell(x.id));
-		tb.append(tr);
-	}
-	table.append(tb);
-	list.replaceChildren(table);
-}
+function closePick() { picker?.close(); picker = null; const box = $('.pick'); box.hidden = true; box.replaceChildren(); }
 
 // ------------------------------------------------------------------ diálogo
 function dlg(title, text, acts) {
@@ -1091,6 +1112,8 @@ async function load() {
 	try {
 		const r = await call('cfg');
 		gm = !!r.gm;
+		CaixasApi.learn(r);
+		setBoxes();
 		saved = r.c;
 		DEF = r.d || {}; LO = r.lo || {}; HI = r.hi || {};
 		cur = { ...saved };
@@ -1152,14 +1175,23 @@ function numValue(box, raw) {
 }
 
 // ------------------------------------------------------------------ janela
-win.setTransport = fn => { ask = fn; };
+win.setTransport = fn => { CaixasApi.setTransport(fn); };
 win.open = function () {
 	if (!this.__active) this.append();
 	else this.focus?.();
 	load();
 };
+/** Abre direto numa caixa criada (aba dela) e, com `list`, na lista de itens de qualquer caixa (Editor de itens, #943). */
+win.openBox = async function (k, list = true) {
+	if (!this.__active) this.append();
+	else this.focus?.();
+	await load();
+	if (!BOX[k]) return;
+	if (BOX[k].own) { tab = `n${k}`; draw(); }
+	if (list) openBox(k);
+};
 win.close = function () {
-	const done = () => { closeViewer(); $('.cx-items').hidden = true; this.remove(); };
+	const done = () => { closeViewer(); closePick(); $('.cx-items').hidden = true; this.remove(); };
 	if (Object.keys(cur).some(changed)) dlg('Sair sem salvar?', 'Há mudanças que não foram salvas.', [['Voltar', 'ghost'], ['Descartar', 'danger', () => { cur = { ...saved }; done(); }]]);
 	else done();
 };
@@ -1180,14 +1212,13 @@ win.init = function () {
 	$('.cx-save').addEventListener('click', save);
 	$('.cx-undo').addEventListener('click', () => { cur = { ...saved }; draw(); msg(''); });
 	$('.cx-reset').addEventListener('click', () => {
-		const t = TABS.find(x => x.id === tab);
+		const t = tabOf(tab);
 		if (!t?.keys) return;
 		dlg('Restaurar padrões', `Voltar <b>${t.t}</b> aos valores padrão? Só muda na tela; vale depois de Salvar.`,
 			[['Cancelar', 'ghost'], ['Restaurar', 'pri', () => { for (const k of tabKeys(t)) if (k in DEF) cur[k] = DEF[k]; draw(); }]]);
 	});
-	$('.cx-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; $('.cx-main').scrollTop = 0; draw(); } });
+	$('.cx-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b?.dataset.tab === 'nova') newBox(); else if (b) { tab = b.dataset.tab; $('.cx-main').scrollTop = 0; draw(); } });
 	$('.ix-close').addEventListener('click', () => { closeViewer(); $('.cx-items').hidden = true; draw(); });
-	$('.pk-close').addEventListener('click', () => { $('.pick').hidden = true; });
 
 	root.addEventListener('click', e => {
 		const t = e.target;
@@ -1196,11 +1227,11 @@ win.init = function () {
 			const st = clickSort(sh);
 			if (st === 'fora') { F.show = FPAGE; return drawForaList(); }
 			if (st === 'box') return sortBox($('.ix-list tbody'));
-			if (st === 'pick') return drawPick();
 			if (st === 'sim') { const w = new Map(simRows.map(r => [r[0], r[1]])); return sortBody(simTable?.tBodies[0], cmpBy('sim', id => w.get(id) || 0)); }
 			if (st === 'read') { const tb = sh.closest('table').tBodies[0]; return sortBody(tb, cmpBy('read', id => tb.querySelector(`tr[data-id="${id}"]`)?._w || 0)); }
 			return;
 		}
+		const ei = t.closest('[data-edit-item]'); if (ei) return globalThis.__itemEditor?.open(Number(tab.slice(1)), ei.dataset.editItem);
 		const ob = t.closest('[data-open-box]'); if (ob) return openBox(ob.dataset.openBox);
 		const go = t.closest('[data-go]'); if (go) { tab = go.dataset.go; draw(); return; }
 		const st = t.closest('[data-set]'); if (st) return setKey(st.dataset.set, Number(st.dataset.v));
@@ -1243,13 +1274,16 @@ win.init = function () {
 			}
 			if (rowToggle(t)) return;
 		}
-		const pa = t.closest('[data-pickadd]'); if (pa) { const id = Number(pa.dataset.pickadd); edit('add', [id]).then(() => { if (!$('.pick').hidden) drawPick(); }); return; }
+		if (t.closest('.pk-close')) return closePick();
+		if (t.closest('.pk-go') && picker) { const ids = [...picker.chosen]; closePick(); edit('add', ids); }
 	});
 	root.addEventListener('change', e => {
 		const t = e.target;
 		if (t.matches('.cx-main input[type=checkbox][data-k]')) return setKey(t.dataset.k, t.checked ? 1 : 0);
 		if (t.matches('.cx-main .lvin')) { const v = parseInt(t.value, 10); if (Number.isFinite(v)) setKey(t.dataset.k, Math.max(0, v)); else draw(); return; }
 		const nb = t.closest('.cx-main .ui-num'); if (nb) { const v = numValue(nb, t.value); if (v !== null) setKey(nb.dataset.k, v); else draw(); return; }
+		if (t.matches('[data-sk]')) return setKey(t.dataset.sk, Number(t.value));
+		if (t.matches('[data-q]')) return setQty(t);
 		if (t.matches('.sim-cls')) { SIM[t.dataset.box].cls = Number(t.value); SIM[t.dataset.box].touched = true; return simulate(t.dataset.box); }
 		if (t.matches('[data-fsel]')) { const id = Number(t.closest('tr').dataset.id); if (t.checked) F.sel.add(id); else F.sel.delete(id); return foraBulk(); }
 		if (t.matches('.fx-all')) { for (const id of F.list.slice(0, F.show)) { if (t.checked) F.sel.add(id); else F.sel.delete(id); } return drawForaList(true); }
@@ -1271,15 +1305,32 @@ win.init = function () {
 		if (t.matches('[data-blv]')) { if (t.dataset.blv === 'lo') blo = Math.max(0, parseInt(t.value, 10) || 0); else bhi = Math.max(0, parseInt(t.value, 10) || 0); clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
 		if (t.matches('[data-fq]')) { F.q = t.value; F.show = FPAGE; clearTimeout(ixTimer); ixTimer = setTimeout(drawForaList, 150); return; }
 		if (t.matches('[data-bq]')) { bq = t.value; clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
-		if (t.matches('.pk-q')) { clearTimeout(pickTimer); pickTimer = setTimeout(drawPick, 150); }
 	});
 };
+// Lista mudada pela aba Caixas do Editor de itens: o que está guardado aqui não vale mais.
+CaixasApi.onChange(who => {
+	if (who === 'janela') return;
+	pools.clear(); readLists.clear(); rowCache.clear(); foraIds = null;
+	if (!win.__active || busy) return;
+	const list = !$('.cx-items').hidden;
+	if (!Object.keys(cur).some(changed)) load().then(() => { if (list) { drawBoxSide(); if (isFora(bx) || !BOX[bx]) return; drawBox(); } });
+});
+// Item mudado no Editor de itens: nome, tipo e, se é caixa, a própria caixa.
+ItemEditLive.onChange(ids => {
+	foraCat = null; foraIds = null;
+	const set = new Set(ids.map(String));
+	for (const key of [...rowCache.keys()]) if (set.has(key.split(':')[1])) rowCache.delete(key);
+	for (const key of [...fRows.keys()]) if (set.has(key.split(':')[1])) fRows.delete(key);
+	for (const id of ids) { fFind.delete(id); fType.delete(id); }
+	readLists.clear();
+	if (ids.some(id => id >= 2900000 && id <= 2999999) && win.__active && !Object.keys(cur).some(changed) && !busy) load();
+});
 win.onAppend = function () { resizer?.apply(); };  // tamanho guardado, sem passar da tela
 win.onKeyDown = function (event) {
 	if (event.key !== 'Escape') return true;
 	if (visual.active) closeViewer();
 	else if (!$('.cx-dlg').hidden) $('.cx-dlg').hidden = true;
-	else if (!$('.pick').hidden) $('.pick').hidden = true;
+	else if (!$('.pick').hidden) closePick();
 	else if (!$('.cx-items').hidden) { $('.cx-items').hidden = true; draw(); }
 	else this.close();
 	return false;

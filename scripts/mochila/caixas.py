@@ -79,7 +79,8 @@ def apply(root: Path, rb: Path) -> None:
     ui = rb / 'src/UI'
     dst = ui / 'Components/CaixasWindow'
     dst.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(root / 'patches/CaixasWindow.js', dst / 'CaixasWindow.js')
+    for name in ('CaixasWindow.js', 'CaixasApi.js'):   # CaixasApi: também usada pela aba Caixas do Editor de itens (#943)
+        shutil.copyfile(root / 'patches' / name, dst / name)
 
     esc = ui / 'Components/Escape'
     exp_btn = '<button class="expcard-cfg" title="Chance de drop e quanto vale cada Cartão de EXP">Cartões de EXP</button> <!-- expcard (#650) -->'

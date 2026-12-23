@@ -27,6 +27,7 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "../population_engine.hpp"
+#include "caixas.hpp"
 #include "mercado.hpp"
 #include "midgard.hpp"
 #include "mobedit.hpp"
@@ -1161,6 +1162,10 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 			++id;
 		if (id > NEW_MAX)
 			return "err|A faixa de IDs dos itens criados acabou.";
+		if (n.kind == "caixa") {   // #943: abre a lista dela mesma (também na cópia de outra caixa)
+			n.rasc.has[K_SCRIPT] = true;
+			n.rasc.v[K_SCRIPT] = pct("caixas_abrir \"" + std::to_string(id) + "\", " + std::to_string(id) + ";");
+		}
 		if (!n.aegis.empty() && aegis_taken(id, n.aegis))
 			return "err|Já existe um item com o AegisName " + n.aegis + ".";
 		if (!save_novo(id, n, sd))
@@ -1225,6 +1230,7 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 		*n = std::move(c);
 		put_item(id, *n);
 		apply_created(id);
+		caixas_boxes_changed();
 		return write(id, row, sd) ? ficha(id) : FAIL;
 	}
 	const s_novo* cur = created(id);
@@ -1239,6 +1245,7 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 			return FAIL;
 		g_novos[id] = std::move(n);
 		mobedit_item_changed(id);   // #942: desativado não cai
+		caixas_boxes_changed();
 		mobedit_broadcast(id, g_versao);
 		return write(id, row, sd) ? ficha(id) : FAIL;   // versão nova: os clients trocam o nome
 	}
@@ -1251,6 +1258,7 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 			return FAIL;
 		g_novos[id] = std::move(n);
 		mobedit_item_changed(id);
+		caixas_boxes_changed();
 		mobedit_broadcast(id, g_versao);
 		if (!write(id, row, sd))
 			return FAIL;
@@ -1261,7 +1269,7 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 		f.pop_back();
 		return f + ",\"copias\":[" + l + "]}";
 	}
-	if (!mobedit_item_gone(id))   // #942: os drops dele saem antes de o item sumir
+	if (!mobedit_item_gone(id) || !caixas_item_gone(id))   // #942, #943: sai dos drops e das caixas antes de sumir
 		return FAIL;
 	mobedit_broadcast(id, g_versao);
 	const std::shared_ptr<item_data> d = item_db.find(id);
@@ -2049,6 +2057,18 @@ void itemedit_final() {
 bool itemedit_off(uint32 id) {
 	const auto it = g_novos.find(id);
 	return it != g_novos.end() && it->second.st == NV_OFF;
+}
+
+bool itemedit_is_box(uint32 id) {
+	const s_novo* n = created(id);
+	return n != nullptr && n->kind == "caixa";
+}
+std::vector<s_own_box> itemedit_boxes() {
+	std::vector<s_own_box> out;
+	for (const auto& [id, n] : g_novos)
+		if (n.kind == "caixa" && (n.st == NV_ATIVO || n.st == NV_OFF))
+			out.push_back({ id, n.st == NV_ATIVO });
+	return out;
 }
 
 uint32 itemedit_next_op() { return next_op(); }

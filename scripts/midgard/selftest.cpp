@@ -47,6 +47,7 @@
 #include "forge.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
+#include "caixas.hpp"
 #include "mercado.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -2703,6 +2704,132 @@ void midgard_selftest() {
 					check("mercado: item criado à venda, oferta pelos drops e pelo tempo, sair de venda, reinício", k_draft && k_no && k_on && k_lam && k_half && k_copy && k_game && k_trade && k_back && k_npc && k_keep && k_boot && k_game_drop);
 					it("518 rascdel " + std::to_string(std::atoi(cid.c_str()) + 1));   // não deixa nada para os testes seguintes
 					it("519 excluir " + cid);
+				}
+				// caixas criadas no Editor de itens (#943)
+				{
+					auto it = [](const std::string& line) { midgard::itemedit_ui(0, sd, line.c_str()); };
+					auto cx = [](const std::string& line) { midgard::caixas_ui(0, sd, line.c_str()); };
+					auto made = []() { const size_t at = ui_last_reply.find("\"id\":"); return at == std::string::npos ? std::string("0") : std::to_string(std::atoi(ui_last_reply.c_str() + at + 5)); };
+					auto qty = [](t_itemid id) { int32 n = 0; for (const item& i : sd->inventory.u.items_inventory) if (i.nameid == id) n += i.amount; return n; };
+					auto wipe = [](t_itemid id) { for (int32 i = 0; i < MAX_INVENTORY; ++i) if (sd->inventory.u.items_inventory[i].nameid == id) pc_delitem(sd, i, sd->inventory.u.items_inventory[i].amount, 0, 0, LOG_TYPE_OTHER); };
+					it("600 novo caixa 0 n=Caixa%20Teste");
+					const std::string box = made();
+					const t_itemid bid = static_cast<t_itemid>(std::atoi(box.c_str()));
+					const bool x_script = has(("caixas_abrir%20%22" + box + "%22%2C%20" + box + "%3B").c_str()) || has(("caixas_abrir \\\"" + box).c_str());
+					if (!x_script)
+						ShowInfo("MGT caixa ficha: %.900s\n", ui_last_reply.c_str());
+					cx("601 pool " + box + " 0");
+					const bool x_draft = has("err|");   // rascunho ainda não é caixa
+					it("602 criar " + box);
+					cx("603 cfg");
+					const bool x_new = itemedit_is_box(bid) && has(("\"n" + box + "_rate\":100").c_str()) && has(("\"n" + box + "_on\":0").c_str()) && item_db.find(bid)->script != nullptr;
+					// lista vazia: a caixa volta
+					wipe(bid);
+					caixas_abrir(sd, box.c_str(), bid);
+					const bool x_empty = qty(bid) == 1;
+					wipe(bid);
+					cx("604 add " + box + " 501,1101," + box);   // ela mesma não entra
+					const bool x_add = has("\"n\":2");
+					cx("605 q " + box + " 5 10 501,1101");   // a espada não empilha
+					const bool x_q = has("\"n\":1");
+					cx("606 q " + box + " 5 1001 501");
+					const bool x_qbad = has("err|");
+					cx("607 pool " + box + " 0");
+					const bool x_pool = has("[501,1000,1,5,10]") && has("[1101,1000,1,1,1]");
+					cx("608 w " + box + " 0 1101");
+					wipe(501);
+					bool x_open = true;
+					for (int32 i = 0; i < 20; ++i) {
+						const int32 was = qty(501);
+						caixas_abrir(sd, box.c_str(), bid);
+						const int32 got = qty(501) - was;
+						x_open = x_open && got >= 5 && got <= 10;
+					}
+					wipe(501);
+					// afixos e "só o que pode usar"
+					cx("609 w " + box + " 1000 1101");
+					cx("610 on " + box + " 0 501");
+					wipe(1101);
+					caixas_abrir(sd, box.c_str(), bid);
+					auto sword = []() -> const item* { for (const item& i : sd->inventory.u.items_inventory) if (i.nameid == 1101) return &i; return nullptr; };
+					const bool x_plain = sword() != nullptr && sword()->option[0].id == 0;
+					wipe(1101);
+					cx("611 set n" + box + "_afixo 3 n" + box + "_classe 1");
+					const bool x_set = has(("\"n" + box + "_afixo\":3").c_str());
+					cx("612 set n" + box + "_afixo 7");
+					const bool x_lim = has("err|");
+					const auto sw = item_db.find(1101);
+					const uint16 elv0 = sw->elv;
+					sw->elv = 999;   // acima do nível de quem abre
+					caixas_abrir(sd, box.c_str(), bid);
+					const bool x_class = sword() == nullptr && qty(bid) == 1;
+					sw->elv = elv0;
+					wipe(bid);
+					cx("613 set n" + box + "_classe 0");
+					caixas_abrir(sd, box.c_str(), bid);
+					const bool x_afx = sword() != nullptr && sword()->option[0].id != 0;
+					wipe(1101);
+					// item criado: entra em caixa do jogo, desativado não sai, excluído some da lista
+					it("614 novo etc 0 n=Coisa");
+					const std::string thing = made();
+					it("615 criar " + thing);
+					cx("616 add " + box + " " + thing);
+					cx("617 add cos_comum " + thing);
+					cx("618 de " + thing);
+					const bool x_of = has(("[\"" + box + "\",1000,1,1,1,500000]").c_str()) && has("[\"cos_comum\",1000,1,1,1,");
+					it("619 desativar " + thing);
+					cx("620 de " + thing);
+					const bool x_off = has(("[\"" + box + "\",1000,1,1,1,0]").c_str());
+					it("621 excluir " + thing);
+					cx("622 pool " + box + " 0");
+					const bool x_gone = !has(thing.c_str()) && has("[501,1000,0,5,10]");
+					// cai de qualquer monstro a partir do nível, só ligada e ativa
+					static mob_data* seen;
+					seen = nullptr;
+					map_foreachmob([](mob_data* m, va_list) { if (m->mob_id == 31235 && m->status.hp > 0 && m->prev != nullptr) seen = m; return 0; });
+					mob_data* md = seen;
+					bool x_drop = md != nullptr;
+					if (md != nullptr) {
+						const int32 lv0 = md->level;
+						md->level = 50;
+						const auto kill = [&]() { const int32 was = qty(bid); caixas_kill(*md, sd, 0, false); return qty(bid) - was; };
+						const int32 k_off = kill();
+						cx("623 set n" + box + "_on 1 n" + box + "_rate 100000 n" + box + "_mob 51");
+						const int32 k_low = kill();
+						cx("624 set n" + box + "_mob 50");
+						const int32 k_yes = kill();
+						it("625 desativar " + box);
+						const int32 k_dis = kill();
+						it("626 reativar " + box);
+						const int32 k_back = kill();
+						ShowInfo("MGT caixa abate: %d %d %d %d %d\n", k_off, k_low, k_yes, k_dis, k_back);
+						x_drop = k_off == 0 && k_low == 0 && k_yes == 1 && k_dis == 0 && k_back == 1;
+						md->level = lv0;
+						wipe(bid);
+					}
+					cx("627 reset " + box);
+					const bool x_reset = has("err|");
+					cx("628 stats");
+					const bool x_stats = has(("\"" + box + "\":[2,1]").c_str());
+					// reinício: a lista e a quantidade voltam do banco
+					caixas_final();
+					caixas_init();
+					cx("629 pool " + box + " 0");
+					const bool x_boot = has("[501,1000,0,5,10]") && has("[1101,1000,1,1,1]");
+					// cópia de caixa: abre a lista dela, não a da original
+					it("630 novo - " + box + " n=Copia");
+					const std::string dup = made();
+					const bool x_dup = dup != box && has(("%22" + dup + "%22").c_str()) && !has(("%22" + box + "%22").c_str());
+					it("631 rascdel " + dup);
+					it("632 excluir " + box);
+					cx("633 pool " + box + " 0");
+					const bool x_del = has("err|") && !itemedit_is_box(bid);
+					ShowInfo("MGT caixas: %d%d%d%d%d%d%d%d%d %d%d%d%d%d %d%d%d%d %d%d%d%d%d\n", x_script, x_draft, x_new, x_empty, x_add, x_q, x_qbad, x_pool, x_open,
+						x_plain, x_set, x_lim, x_class, x_afx, x_of, x_off, x_gone, x_drop, x_reset, x_stats, x_boot, x_dup, x_del);
+					check("caixas criadas: rascunho, lista, quantidade, abrir, vazia", x_script && x_draft && x_new && x_empty && x_add && x_q && x_qbad && x_pool && x_open);
+					check("caixas criadas: afixos, só o que pode usar, limites", x_plain && x_set && x_lim && x_class && x_afx);
+					check("caixas criadas: item criado, desativado e excluído, queda por nível", x_of && x_off && x_gone && x_drop);
+					check("caixas criadas: reinício, cópia, sem padrão, exclusão", x_reset && x_stats && x_boot && x_dup && x_del);
 				}
 				me("349 desativar 31235");
 				map_getmapdata(sd->m)->users -= 1;

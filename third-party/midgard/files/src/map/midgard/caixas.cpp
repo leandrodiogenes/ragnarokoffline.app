@@ -29,6 +29,7 @@
 #include "../script.hpp"
 #include "caixas_seed.hpp"
 #include "cashshop_seed.hpp"
+#include "itemedit.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
 #include "treino.hpp"
@@ -50,7 +51,9 @@ struct s_row {
 	int32 item = 0;
 	int32 weight = 1000;  ///< RULE = regra de nível
 	bool active = true;
+	int32 qmin = 1, qmax = 1;  ///< quantidade que sai (só item que empilha, #943)
 };
+constexpr int32 MAX_QTY = 1000;
 std::map<std::string, std::vector<s_row>> g_pool;
 bool g_loaded = false;
 
@@ -109,10 +112,29 @@ const s_key KEYS[] = {
 	{ "t6_on", 1, 0, 1 }, { "t6_r", 500, 0, 100000 }, { "t6_a", 200, 1, 999 }, { "t6_b", 250, 1, 999 }, { "t6_s", 0, 0, 100000 }, { "t6_c", 0, 0, 999 }, { "t6_d", 0, 0, 999 },
 };
 
+/// Caixa criada no Editor de itens (#943): a chave da lista é o ID do item, em texto. 0 = não é uma.
+uint32 own_box(const std::string& b) {
+	if (b.size() != 7 || b.find_first_not_of("0123456789") != std::string::npos)
+		return 0;
+	const uint32 id = static_cast<uint32>(std::strtoul(b.c_str(), nullptr, 10));
+	return itemedit_is_box(id) ? id : 0;
+}
+/// Regras de cada caixa criada, na config como as das outras: n<ID>_on, _rate, _mob, _afixo (0 sem, 1-6 = T1-T6) e _classe.
+const s_key OWN_KEYS[] = { { "_on", 0, 0, 1 }, { "_rate", 100, 0, 100000 }, { "_mob", 100, 1, 999 }, { "_afixo", 0, 0, 6 }, { "_classe", 0, 0, 1 } };
+
 const s_key* find_key(const std::string& k) {
 	for (const s_key& s : KEYS)
 		if (k == s.key)
 			return &s;
+	static std::map<std::string, s_key> own;  // o nó do mapa não muda de lugar: `key` aponta para o texto dele
+	if (k.size() < 10 || k[0] != 'n' || own_box(k.substr(1, 7)) == 0)
+		return nullptr;
+	for (const s_key& s : OWN_KEYS)
+		if (k.compare(8, std::string::npos, s.key) == 0) {
+			const auto it = own.emplace(k, s).first;
+			it->second.key = it->first.c_str();
+			return &it->second;
+		}
 	return nullptr;
 }
 /// Valores guardados até a config mudar (config_version): o gancho por abate lê ~14 chaves (#DESEMPENHO "texto derivado em gancho quente").
@@ -128,7 +150,8 @@ int64 cfg(const char* key) {
 		return it->second;
 	const s_key* s = find_key(key);
 	const int64 v = config_int(MODULE, key, s != nullptr ? s->def : 0);
-	cache.emplace(key, v);
+	if (s != nullptr)  // caixa que ainda não existe não fica com o padrão errado guardado
+		cache.emplace(key, v);
 	return v;
 }
 int64 cfg(const std::string& key) { return cfg(key.c_str()); }
@@ -137,7 +160,14 @@ bool is_box(const std::string& b) {
 	for (const char* x : BOXES)
 		if (b == x)
 			return true;
-	return false;
+	return own_box(b) != 0;
+}
+/// As fixas e as criadas.
+std::vector<std::string> all_boxes() {
+	std::vector<std::string> out(std::begin(BOXES), std::end(BOXES));
+	for (const s_own_box& b : itemedit_boxes())
+		out.push_back(std::to_string(b.id));
+	return out;
 }
 bool is_tier(const std::string& b) { return b.size() == 2 && b[0] == 't' && b[1] >= '1' && b[1] <= '6'; }
 bool by_rule(const std::string& b) { return b == "arsenal" || b == "relicario"; }
@@ -171,10 +201,10 @@ bool write_box(const std::string& box, const std::vector<s_row>& rows) {
 		return false;
 	}
 	for (size_t k = 0; k < rows.size(); k += 250) {
-		std::string q = "INSERT INTO `midgard_caixas_item` (`box`, `item_id`, `weight`, `active`) VALUES ";
+		std::string q = "INSERT INTO `midgard_caixas_item` (`box`, `item_id`, `weight`, `active`, `qmin`, `qmax`) VALUES ";
 		for (size_t i = k; i < std::min(rows.size(), k + 250); ++i)
 			q += std::string(i > k ? "," : "") + "('" + box + "'," + std::to_string(rows[i].item) + "," + std::to_string(rows[i].weight) + ","
-				+ (rows[i].active ? "1" : "0") + ")";
+				+ (rows[i].active ? "1" : "0") + "," + std::to_string(rows[i].qmin) + "," + std::to_string(rows[i].qmax) + ")";
 		if (!sql(q)) {
 			sql("ROLLBACK");
 			return false;
@@ -184,8 +214,9 @@ bool write_box(const std::string& box, const std::vector<s_row>& rows) {
 }
 
 bool write_row(const std::string& box, const s_row& r) {
-	return sql("INSERT INTO `midgard_caixas_item` (`box`, `item_id`, `weight`, `active`) VALUES ('" + box + "'," + std::to_string(r.item) + ","
-		+ std::to_string(r.weight) + "," + (r.active ? "1" : "0") + ") ON DUPLICATE KEY UPDATE `weight` = VALUES(`weight`), `active` = VALUES(`active`)");
+	return sql("INSERT INTO `midgard_caixas_item` (`box`, `item_id`, `weight`, `active`, `qmin`, `qmax`) VALUES ('" + box + "'," + std::to_string(r.item) + ","
+		+ std::to_string(r.weight) + "," + (r.active ? "1" : "0") + "," + std::to_string(r.qmin) + "," + std::to_string(r.qmax)
+		+ ") ON DUPLICATE KEY UPDATE `weight` = VALUES(`weight`), `active` = VALUES(`active`), `qmin` = VALUES(`qmin`), `qmax` = VALUES(`qmax`)");
 }
 
 constexpr int32 MAX_PRICE = 1000000;
@@ -390,15 +421,15 @@ void load_cats() {
 /// Lê as listas; caixa que nunca foi semeada (config seed_<caixa> = 0) recebe a padrão.
 void load() {
 	g_pool.clear();
-	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `box`, `item_id`, `weight`, `active` FROM `midgard_caixas_item` ORDER BY `box`, `item_id`")) {
+	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, "SELECT `box`, `item_id`, `weight`, `active`, `qmin`, `qmax` FROM `midgard_caixas_item` ORDER BY `box`, `item_id`")) {
 		Sql_ShowDebug(mmysql_handle);
 		return;
 	}
 	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
-		char* d[4];
-		for (int32 i = 0; i < 4; ++i)
+		char* d[6];
+		for (int32 i = 0; i < 6; ++i)
 			Sql_GetData(mmysql_handle, i, &d[i], nullptr);
-		g_pool[d[0]].push_back({ std::atoi(d[1]), std::atoi(d[2]), std::atoi(d[3]) != 0 });
+		g_pool[d[0]].push_back({ std::atoi(d[1]), std::atoi(d[2]), std::atoi(d[3]) != 0, std::atoi(d[4]), std::atoi(d[5]) });
 	}
 	Sql_FreeResult(mmysql_handle);
 	size_t seeded = 0;
@@ -488,32 +519,33 @@ int32 rule_weight(const std::string& box, int32 elv) {
 	return static_cast<int32>(elv >= cfg(p + "_l2") ? cfg(p + "_w2") : elv >= cfg(p + "_l1") ? cfg(p + "_w1") : cfg(p + "_w0"));
 }
 
-/// Itens possíveis para quem abre, com o peso de cada um.
-std::vector<std::pair<int32, int64>> candidates(const s_who& who, const std::string& box) {
+/// Itens possíveis para quem abre, com o peso de cada um. `who` nulo = sem olhar classe nem nível (chance "entre todos").
+std::vector<std::pair<int32, int64>> candidates(const s_who* who, const std::string& box) {
 	std::vector<std::pair<int32, int64>> cand;
 	const auto it = g_pool.find(box);
 	if (it == g_pool.end())
 		return cand;
 	const bool tier = is_tier(box), rule = by_rule(box);
 	const bool semcos = cfg("semcos") != 0, semshadow = cfg("semshadow") != 0;
-	const int32 base = who.level;
+	const bool mine = own_box(box) != 0 && cfg("n" + box + "_classe") != 0;  // caixa criada: só o que quem abre pode usar
 	const int32 below = rule ? static_cast<int32>(cfg(prefix(box) + "_abaixo")) : 0;
 	for (const s_row& r : it->second) {
 		if (!r.active)
 			continue;
 		const std::shared_ptr<item_data> id = item_db.find(static_cast<t_itemid>(r.item));
-		if (id == nullptr)
+		if (id == nullptr || itemedit_off(static_cast<uint32>(r.item)))  // desativado no editor: não sai, mas fica na lista
 			continue;
 		if (tier && ((semcos && in_box("cos_comum", r.item)) || (semshadow && id->type == IT_SHADOWGEAR)))
 			continue;
 		int64 w = r.weight;
-		if (rule) {
-			const int32 elv = id->elv;  // 0 = sem nível mínimo: entra para qualquer nível (peso da regra mais baixo)
-			if ((elv > 0 && (elv > base || elv < base - below)) || (id->elvmax && base > id->elvmax) || !can_equip(who, *id))
+		const int32 elv = id->elv;  // 0 = sem nível mínimo: entra para qualquer nível (peso da regra mais baixo)
+		if (who != nullptr && (rule || (mine && id->equip != 0 && id->type != IT_CARD))) {
+			const int32 base = who->level;
+			if ((elv > 0 && (elv > base || (rule && elv < base - below))) || (id->elvmax && base > id->elvmax) || !can_equip(*who, *id))
 				continue;
-			if (w == RULE)
-				w = rule_weight(box, elv);
 		}
+		if (rule && w == RULE)
+			w = rule_weight(box, elv);
 		if (w <= 0)
 			continue;
 		cand.emplace_back(r.item, w);
@@ -523,7 +555,8 @@ std::vector<std::pair<int32, int64>> candidates(const s_who& who, const std::str
 
 /// Item sorteado da lista (0 = nenhum possível).
 int32 draw(const map_session_data& sd, const std::string& box) {
-	const std::vector<std::pair<int32, int64>> cand = candidates(who_of(sd), box);
+	const s_who who = who_of(sd);
+	const std::vector<std::pair<int32, int64>> cand = candidates(&who, box);
 	int64 total = 0;
 	for (const auto& c : cand)
 		total += c.second;
@@ -540,14 +573,16 @@ int32 draw(const map_session_data& sd, const std::string& box) {
 
 /// Tier dos afixos do item (0 = sem afixos).
 int32 affix_tier(const std::string& box, const item_data& id) {
+	const bool own = own_box(box) != 0;  // caixa criada: o tier escolhido nela (costume e shadow seguem as chaves gerais)
+	const int32 tier = is_tier(box) ? box[1] - '0' : own ? static_cast<int32>(cfg("n" + box + "_afixo")) : 6;
 	if (id.type == IT_SHADOWGEAR)  // shadow: com sha_afixo, afixos do tier da caixa (Caixa de Shadow = T6)
-		return cfg("sha_afixo") != 0 ? (is_tier(box) ? box[1] - '0' : 6) : 0;
+		return cfg("sha_afixo") != 0 ? tier : 0;
 	if (id.type != IT_WEAPON && id.type != IT_ARMOR)  // consumível (martelos da T6) e o resto: sem afixos
 		return 0;
 	if (id.equip & EQP_COSTUME)
-		return cfg("cosafixo") != 0 ? (is_tier(box) ? box[1] - '0' : 6) : 0;
-	if (is_tier(box))
-		return box[1] - '0';
+		return cfg("cosafixo") != 0 ? tier : 0;
+	if (is_tier(box) || own)
+		return tier;
 	if (by_rule(box))
 		return cfg(prefix(box) + "_afixo") != 0 ? 6 : 0;
 	return 0;
@@ -628,13 +663,18 @@ bool gm(map_session_data* sd) { return pc_get_group_level(sd) >= GM_LEVEL; }
 /// c = valor atual; d = padrão; lo/hi = limites (a janela usa os mesmos: "Restaurar padrões" e os campos).
 std::string cfg_json(map_session_data* sd) {
 	std::string c, d, lo, hi;
-	for (const s_key& s : KEYS) {
+	auto add = [&](const s_key& s) {
 		const std::string sep = c.empty() ? "" : ",", k = "\"" + std::string(s.key) + "\":";
 		c += sep + k + std::to_string(cfg(s.key));
 		d += sep + k + std::to_string(s.def);
 		lo += sep + k + std::to_string(s.lo);
 		hi += sep + k + std::to_string(s.hi);
-	}
+	};
+	for (const s_key& s : KEYS)
+		add(s);
+	for (const s_own_box& b : itemedit_boxes())  // caixas criadas: a janela acha cada uma pelas chaves n<ID>_*
+		for (const s_key& s : OWN_KEYS)
+			add(*find_key("n" + std::to_string(b.id) + s.key));
 	return "ok|{\"gm\":" + std::string(gm(sd) ? "1" : "0") + ",\"c\":{" + c + "},\"d\":{" + d + "},\"lo\":{" + lo + "},\"hi\":{" + hi + "}}";
 }
 
@@ -660,7 +700,8 @@ std::string pool_page(const std::string& box, size_t page) {
 	const size_t pages = std::max<size_t>(1, (rows.size() + PAGE - 1) / PAGE);
 	std::string it;
 	for (size_t i = page * PAGE; i < std::min(rows.size(), (page + 1) * PAGE); ++i)
-		it += std::string(it.empty() ? "" : ",") + "[" + std::to_string(rows[i].item) + "," + std::to_string(rows[i].weight) + "," + (rows[i].active ? "1" : "0") + "]";
+		it += std::string(it.empty() ? "" : ",") + "[" + std::to_string(rows[i].item) + "," + std::to_string(rows[i].weight) + "," + (rows[i].active ? "1" : "0")
+			+ "," + std::to_string(rows[i].qmin) + "," + std::to_string(rows[i].qmax) + "]";
 	return "ok|{\"box\":\"" + box + "\",\"n\":" + std::to_string(rows.size()) + ",\"p\":" + std::to_string(page) + ",\"pages\":" + std::to_string(pages)
 		+ ",\"it\":[" + it + "]}";
 }
@@ -676,6 +717,8 @@ std::string edit(map_session_data* sd, const std::string& verb, std::istringstre
 	auto find = [&rows](int32 id) { return std::find_if(rows.begin(), rows.end(), [id](const s_row& r) { return r.item == id; }); };
 	size_t n = 0;
 	if (verb == "reset") {
+		if (own_box(box) != 0)
+			return "err|Caixa criada não tem lista padrão.";
 		std::vector<s_row> fresh = seed_of(box);
 		if (!write_box(box, fresh))
 			return "err|Não consegui gravar.";
@@ -702,6 +745,25 @@ std::string edit(map_session_data* sd, const std::string& verb, std::istringstre
 		}
 		return n_json(n);
 	}
+	if (verb == "q") {  // quantidade: só item que empilha
+		int32 lo = 0, hi = 0;
+		std::string ids;
+		if (!(in >> lo >> hi >> ids) || lo < 1 || hi < lo || hi > MAX_QTY)
+			return "err|Quantidade inválida (de 1 a " + std::to_string(MAX_QTY) + ").";
+		for (const int32 id : parse_ids(ids, true)) {
+			auto r = find(id);
+			if (r == rows.end() || !itemdb_isstackable(static_cast<t_itemid>(id)))
+				continue;
+			s_row m = *r;
+			m.qmin = lo;
+			m.qmax = hi;
+			if (write_row(box, m)) {
+				*r = m;
+				++n;
+			}
+		}
+		return n_json(n);
+	}
 	std::string a, b;
 	in >> a;
 	if (verb == "move") {
@@ -711,10 +773,10 @@ std::string edit(map_session_data* sd, const std::string& verb, std::istringstre
 		std::vector<s_row>& to = g_pool[a];
 		for (const int32 id : parse_ids(b)) {
 			auto r = find(id);
-			if (r == rows.end())
+			if (r == rows.end() || std::to_string(id) == a)  // a caixa não entra nela mesma
 				continue;
 			if (std::none_of(to.begin(), to.end(), [id](const s_row& x) { return x.item == id; })) {
-				s_row m{ id, by_rule(a) ? RULE : (r->weight == RULE ? 1000 : r->weight), r->active };
+				s_row m{ id, by_rule(a) ? RULE : (r->weight == RULE ? 1000 : r->weight), r->active, r->qmin, r->qmax };
 				if (!write_row(a, m))
 					continue;
 				to.push_back(m);
@@ -728,7 +790,7 @@ std::string edit(map_session_data* sd, const std::string& verb, std::istringstre
 	}
 	for (const int32 id : parse_ids(a, verb == "add")) {
 		auto r = find(id);
-		if (verb == "add" && r == rows.end()) {
+		if (verb == "add" && r == rows.end() && std::to_string(id) != box) {
 			s_row m{ id, by_rule(box) ? RULE : 1000, true };
 			if (write_row(box, m)) {
 				rows.push_back(m);
@@ -777,7 +839,7 @@ std::string simulate(std::istringstream& in) {
 		return "err|Classe desconhecida.";
 	s_who who{ pc_jobid2mapid(static_cast<uint16>(job)), SEX_BOTH, level };
 	std::string it;
-	for (const auto& [item, w] : candidates(who, box))
+	for (const auto& [item, w] : candidates(&who, box))
 		it += std::string(it.empty() ? "" : ",") + "[" + std::to_string(item) + "," + std::to_string(w) + "]";
 	return "ok|{\"box\":\"" + box + "\",\"it\":[" + it + "]}";
 }
@@ -1151,7 +1213,7 @@ std::string adm_edit(map_session_data* sd, const std::string& verb, std::istring
 
 std::string stats() {
 	std::string out;
-	for (const char* b : BOXES) {
+	for (const std::string& b : all_boxes()) {
 		const std::vector<s_row>& rows = g_pool[b];
 		const size_t on = static_cast<size_t>(std::count_if(rows.begin(), rows.end(), [](const s_row& r) { return r.active; }));
 		out += std::string(out.empty() ? "" : ",") + "\"" + b + "\":[" + std::to_string(rows.size()) + "," + std::to_string(on) + "]";
@@ -1159,7 +1221,65 @@ std::string stats() {
 	return "ok|{" + out + "}";
 }
 
+/// Em que caixas o item está (aba Caixas do Editor de itens, #943): [caixa,peso,ativo,mín,máx,chance em 0,0001%]. A chance é
+/// entre todos os itens ativos da caixa, sem olhar classe e nível; na Caixa de Costume única já conta o grupo (comum ou raro).
+std::string boxes_of(int32 item) {
+	std::string out;
+	for (const std::string& b : all_boxes()) {
+		const auto p = g_pool.find(b);
+		if (p == g_pool.end())
+			continue;
+		const auto r = std::find_if(p->second.begin(), p->second.end(), [item](const s_row& x) { return x.item == item; });
+		if (r == p->second.end())
+			continue;
+		int64 total = 0, mine = 0;
+		for (const auto& [id, w] : candidates(nullptr, b)) {
+			total += w;
+			if (id == item)
+				mine = w;
+		}
+		double ch = total > 0 ? static_cast<double>(mine) / total : 0;
+		if (cfg("cos_modo") == 0 && (b == "cos_comum" || b == "cos_raro"))
+			ch *= (b == "cos_raro" ? cfg("cos_raro") : 100 - cfg("cos_raro")) / 100.0;
+		out += std::string(out.empty() ? "" : ",") + "[\"" + b + "\"," + std::to_string(r->weight) + "," + (r->active ? "1" : "0") + ","
+			+ std::to_string(r->qmin) + "," + std::to_string(r->qmax) + "," + std::to_string(static_cast<int64>(ch * 1e6 + 0.5)) + "]";
+	}
+	return "ok|{\"b\":[" + out + "]}";
+}
+
+/// Caixas criadas que caem de qualquer monstro a partir de um nível. Refeito só quando a config ou as caixas mudam: é lido por abate.
+struct s_own_drop { t_itemid item; int32 mob; int64 rate; };
+bool g_own_dirty = true;
+const std::vector<s_own_drop>& own_drops() {
+	static std::vector<s_own_drop> list;
+	static uint32 version = 0;
+	if (g_own_dirty || version != config_version()) {
+		list.clear();
+		for (const s_own_box& b : itemedit_boxes()) {
+			const std::string p = "n" + std::to_string(b.id);
+			if (b.active && cfg(p + "_on") != 0 && cfg(p + "_rate") > 0)
+				list.push_back({ b.id, static_cast<int32>(cfg(p + "_mob")), cfg(p + "_rate") });
+		}
+		version = config_version();
+		g_own_dirty = false;
+	}
+	return list;
+}
+
 }  // namespace
+
+void caixas_boxes_changed() { g_own_dirty = true; }
+
+bool caixas_item_gone(uint32 id) {
+	const std::string sid = std::to_string(id);
+	if (!sql("DELETE FROM `midgard_caixas_item` WHERE `item_id` = " + sid + " OR `box` = '" + sid + "'"))
+		return false;
+	g_pool.erase(sid);
+	for (auto& [box, rows] : g_pool)
+		rows.erase(std::remove_if(rows.begin(), rows.end(), [id](const s_row& r) { return r.item == static_cast<int32>(id); }), rows.end());
+	g_own_dirty = true;
+	return true;
+}
 
 void caixas_init() {
 	load();  // chamado pelo init() do núcleo já com ready()
@@ -1197,6 +1317,9 @@ void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_s
 		if (rate > 0 && rnd_value<int64>(0, 99999) < rate)
 			give_box(sd, md, d.item);
 	}
+	for (const s_own_drop& d : own_drops())
+		if (lv >= d.mob && rnd_value<int64>(0, 99999) < d.rate)
+			give_box(sd, md, d.item);
 	if (cfg("arpg") == 0)
 		return;
 	for (int32 t = 1; t <= 6; ++t) {
@@ -1274,7 +1397,8 @@ void caixas_abrir(map_session_data* sd, const char* box_name, int32 self) {
 			if (pc_additem(sd, &back, 1, LOG_TYPE_SCRIPT) != ADDITEM_SUCCESS)
 				map_addflooritem(&back, 1, sd->m, sd->x, sd->y, sd->status.char_id, 0, 0, 4, 0);
 		}
-		tell(sd, "Nada desta caixa serve para a sua classe e nível agora. A caixa voltou para a mochila.", 0xFFAA33);
+		tell(sd, candidates(nullptr, box).empty() ? "Esta caixa está vazia. Ela voltou para a mochila."
+			: "Nada desta caixa serve para a sua classe e nível agora. A caixa voltou para a mochila.", 0xFFAA33);
 		return;
 	}
 	item it{};
@@ -1283,9 +1407,14 @@ void caixas_abrir(map_session_data* sd, const char* box_name, int32 self) {
 	const int32 tier = affix_tier(box, *id);
 	if (tier > 0)
 		roll_affixes(it, *id, tier);
-	if (pc_additem(sd, &it, 1, LOG_TYPE_SCRIPT) != ADDITEM_SUCCESS)
-		map_addflooritem(&it, 1, sd->m, sd->x, sd->y, sd->status.char_id, 0, 0, 4, 0);
-	tell(sd, "Você abriu a caixa: " + item_name(id->nameid) + (tier > 0 ? ", com afixos." : "."), 0x66CCFF);
+	int32 amount = 1;
+	if (itemdb_isstackable2(id.get()))
+		for (const s_row& r : g_pool[box])
+			if (r.item == got)
+				amount = rnd_value(r.qmin, std::max(r.qmin, r.qmax));
+	if (pc_additem(sd, &it, amount, LOG_TYPE_SCRIPT) != ADDITEM_SUCCESS)
+		map_addflooritem(&it, amount, sd->m, sd->x, sd->y, sd->status.char_id, 0, 0, 4, 0);
+	tell(sd, "Você abriu a caixa: " + (amount > 1 ? std::to_string(amount) + "x " : std::string()) + item_name(id->nameid) + (tier > 0 ? ", com afixos." : "."), 0x66CCFF);
 }
 
 int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
@@ -1338,7 +1467,11 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		size_t page = 0;
 		in >> box >> page;
 		out = is_box(box) ? pool_page(box, page) : "err|Caixa desconhecida.";
-	} else if (verb == "w" || verb == "on" || verb == "add" || verb == "del" || verb == "move" || verb == "reset")
+	} else if (verb == "de") {
+		int32 id = 0;
+		in >> id;
+		out = boxes_of(id);
+	} else if (verb == "w" || verb == "q" || verb == "on" || verb == "add" || verb == "del" || verb == "move" || verb == "reset")
 		out = edit(sd, verb, in);
 	else
 		out = "err|Pedido desconhecido.";
