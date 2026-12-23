@@ -2084,9 +2084,9 @@ const ADM = {
 	anuncio_repetido: ['Anunciar item já anunciado (0/1)', '1 = pode criar outro anúncio de um item que já tem anúncio seu; 0 = um anúncio por item'],
 	anuncio_e_ordem: ['Anúncio e ordem do mesmo item (0/1)', '1 = pode vender e ter ordem de compra do mesmo item ao mesmo tempo; 0 = bloqueia (proteção)'],
 	extras_peso: ['Itens extras: frequência nas lojas', 'peso do tema dos itens marcados em Preço de itens › "Lojas fake vendem"; os temas normais têm peso 1 a 3 (0 = nenhuma loja vende os extras)'],
-	lote_k_pct: ['Tamanho das compras (%)', 'quantas unidades cada comprador leva dos seus anúncios; item mais procurado sai em compras maiores. 50 = padrão (~5 un. num item comum), 100 = o dobro, 0 = sempre 1 unidade'],
-	lote_valor_base: ['Gasto máximo por compra', 'zeny que um comprador gasta numa compra; item caro sai em menos unidades (não depende do nível)'],
-	lote_max: ['Compra média máxima (unidades)', 'limite da compra média de um comprador; atacadistas podem levar até 4× isso'],
+	lote_k_pct: ['Unidades por compra, pela procura (%)', 'este número × a raiz dos comerciantes por dia do item = unidades por compra dos seus anúncios. 50 = ~5 un. num item com 100 comerciantes por dia; 100 = o dobro; 0 = sempre 1 unidade'],
+	lote_valor_base: ['Zeny por compra (limita as unidades)', 'unidades por compra = no máximo este valor ÷ preço da unidade; item mais caro que isso continua vendendo, de 1 em 1'],
+	lote_max: ['Máximo de unidades por compra', 'limite da compra média, em unidades; atacadistas podem levar até 4× isso'],
 	atacado_pct: ['Compradores atacadistas (%)', 'chance de um comprador levar de 2× a 4× a compra média']
 };
 async function refreshAdmin() {

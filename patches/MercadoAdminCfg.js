@@ -108,14 +108,19 @@ export const SECOES = [
   },
   {
     id: 'lotes', titulo: 'Compras dos seus anúncios', icone: '📦',
-    intro: `Quando um comerciante compra um anúncio SEU de item que empilha, ele leva um lote, não uma unidade. Equipamento, carta,
-      ovo e refinado saem sempre de 1 em 1.`,
+    intro: `Quantas unidades um comerciante leva de uma vez de um anúncio SEU de item que empilha (poção, material, minério).
+      A compra média é o MENOR destes três números: unidades pela procura, unidades que cabem no zeny por compra e o máximo de unidades.
+      Estes ajustes não decidem SE um item caro vende: isso vem do valor do item ("Preço de itens") e de "Variação do quanto pagam".
+      Equipamento, carta, ovo e refinado saem sempre de 1 em 1, por qualquer preço.`,
     itens: [
-      { k: 'lote_k_pct', nome: 'Tamanho das compras', pad: 50, min: 0, max: 500, passo: 10, un: '%', curto: 'Item mais procurado sai em compras maiores.',
-        longo: `50 = padrão (~5 unidades num item comum); 100 = o dobro; 0 = sempre 1 unidade.` },
-      { k: 'lote_valor_base', nome: 'Gasto máximo por compra', pad: 75000, min: 0, max: 100000000, passo: 1000, un: 'z', curto: 'Zeny que um comprador gasta numa compra.',
-        longo: `Item caro sai em menos unidades. Não depende do nível do personagem.` },
-      { k: 'lote_max', nome: 'Compra média máxima', pad: 50, min: 1, max: 500, passo: 1, un: 'unidades', curto: 'Limite da compra média de um comprador.', longo: `Atacadistas podem levar até 4× isso.` },
+      { k: 'lote_k_pct', nome: 'Unidades por compra (pela procura)', pad: 50, min: 0, max: 500, passo: 10, un: '%', curto: 'Quanto mais comerciantes por dia o item tem, mais unidades cada um leva.',
+        longo: `Conta: este número × a raiz dos comerciantes por dia do item. Com 50%: item com 100 comerciantes por dia sai em compras de
+          ~5 unidades; com 400 por dia, ~10. 100% dobra essas compras. 0% = toda compra leva 1 unidade.` },
+      { k: 'lote_valor_base', nome: 'Zeny por compra (limita as unidades)', pad: 75000, min: 0, max: 2000000000, passo: 1000, un: 'z', curto: 'Quanto zeny cabe numa compra: limita as unidades do lote, não o preço do item.',
+        longo: `Unidades por compra = no máximo este valor ÷ preço da unidade. Com 75.000 z, um item de 5.000 z sai em compras de até
+          ~15 unidades. Item que custa mais do que este valor continua vendendo, de 1 em 1. Para um item caro sair em lotes maiores,
+          aumente (até 2.000.000.000 z).` },
+      { k: 'lote_max', nome: 'Máximo de unidades por compra', pad: 50, min: 1, max: 500, passo: 1, un: 'unidades', curto: 'Limite da compra média, em unidades, por mais procurado ou barato que o item seja.', longo: `Atacadistas podem levar até 4× isso.` },
       { k: 'atacado_pct', nome: 'Compradores atacadistas', pad: 10, min: 0, max: 50, passo: 1, un: '%', curto: 'Chance de um comprador levar de 2× a 4× a compra média.', longo: `` },
     ],
   },
