@@ -126,6 +126,7 @@ const CSS = `
 .isplit{width:9px;flex:none;cursor:col-resize;touch-action:none;border-radius:4px;position:relative}
 .isplit:hover,.isplit.drag{background:var(--ui-ac-soft)}
 .pics{display:flex;gap:14px;align-items:flex-end}
+.pics.two{justify-content:center;gap:28px;padding:10px 0}
 .pic{display:flex;flex-direction:column;align-items:center;gap:4px}
 .pic .box{overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid var(--ui-line-2);border-radius:var(--ui-r-sm);background:var(--ui-slot-bg)}
 .pic .box.icon{width:48px;height:48px}
@@ -1129,7 +1130,8 @@ function paintFoot() {
 	life.disabled = busy || !sel || !ficha;
 	life.classList.toggle('pri', st === 0 && !d);
 	$('.ie-save').textContent = st === 0 ? 'Salvar rascunho' : 'Salvar';
-	$('.ie-save').title = st === 0 ? 'Guarda o rascunho no servidor (ainda não vai para o jogo)' : '';
+	const key = Hotkeys.label(saveKey.key());
+	$('.ie-save').title = (st === 0 ? 'Guarda o rascunho no servidor (ainda não vai para o jogo)' : 'Salva o item aberto') + (key ? ` (${key})` : '');
 	$('.ie-st').textContent = !sel ? ' ' : busy ? 'Gravando…' : d ? 'Mudanças não salvas' : st === 0 ? 'Rascunho salvo · falta Criar item… para existir no jogo'
 		: st === 1 ? 'Item criado · igual ao que está no jogo' : st === 2 ? 'Item desativado' : ItemEditLive.edited(sel) || ficha?.dr ? 'Corrigido · igual ao que está no jogo' : 'Original do jogo';
 }
@@ -2398,13 +2400,34 @@ function illuMenu(event) {
 		{ label: 'Voltar à do jogo', icon: '⟲', disabled: !sel || (draft.a === orig && !files?.card), action: () => { if (files) delete files.card; draft.a = orig; paintFicha(); } },
 	]);
 }
+/** Ícone (24×24) ou arte (75×100) que outro item tem no jogo; null se não tem. */
+const picOf = (kind, id) => canvasOf(`${DB.INTERFACE_PATH}${kind === 'icon' ? 'item' : 'collection'}/${DB.getItemInfo(id).identifiedResourceName}.bmp`, kind === 'icon' ? ItemImage.ICON : ItemImage.ART, kind === 'icon');
+/** Pega o ícone (ou a arte) de outro item e pergunta se quer o outro também (#1164). */
 async function fromItem(kind, id) {
-	const res = DB.getItemInfo(id).identifiedResourceName;
-	const canvas = await canvasOf(`${DB.INTERFACE_PATH}${kind === 'icon' ? 'item' : 'collection'}/${res}.bmp`, kind === 'icon' ? ItemImage.ICON : ItemImage.ART, kind === 'icon');
+	const target = sel, other = kind === 'icon' ? 'art' : 'icon';
+	const [canvas, second] = await Promise.all([picOf(kind, id), picOf(other, id)]);
+	if (sel !== target) return;
 	if (!canvas) { toast(`${nameOf(id)} não tem ${kind === 'icon' ? 'ícone' : 'arte'} no jogo.`, 'warn'); return; }
 	files = files || { originais: [] };
 	files[kind] = canvas;
 	paintFicha();
+	if (!second) return;
+	const now = (await currentPics())[other];
+	if (sel !== target || (now && ItemImage.preview(now) === ItemImage.preview(second))) return;   // já é igual: não há o que perguntar
+	const [what, got] = other === 'art' ? ['a arte', 'o ícone'] : ['o ícone', 'a arte'];
+	const pic = (c, label) => `<div class="pic"><div class="box ${other}">${c ? `<img alt="" src="${ItemImage.preview(c)}">` : ''}</div><span class="lbl">${label}</span></div>`;
+	const box = dialog(`<h3>Pegar ${what} também?</h3><p>Você pegou ${got} de <b>${esc(nameOf(id))}</b>. Quer ${what} dele também?</p>
+		<div class="pics two">${pic(now, 'Como está')}${pic(second, 'Como fica')}</div><div class="hint">Nada vale no jogo até Salvar.</div>
+		<div class="acts"><button class="ui-btn ghost" data-a="no">Só ${got}</button><button class="ui-btn pri" data-a="ok">Pegar ${what} também</button></div>`, 'sm');
+	box.addEventListener('click', e => {
+		const a = e.target.closest('[data-a]')?.dataset.a;
+		if (!a) return;
+		closeDialog();
+		if (a !== 'ok' || sel !== target) return;
+		files = files || { originais: [] };
+		files[other] = second;
+		paintFicha();
+	});
 }
 function picMenu(kind, event) {
 	const r = event.target.getBoundingClientRect();
@@ -2849,7 +2872,7 @@ win.init = function () {
 		changed: () => paintFicha(), visible: () => prefs.tab === 'efeitos' && !!win.__active && !combos?.visible() && !conferir?.visible(), openItem: id => select(id, 'efeitos', 'keep'),
 	});
 	caixas = CaixasPane.create({
-		$, toast, esc, sel: () => sel, ficha: () => ficha, visible: () => prefs.tab === 'caixas' && !!win.__active, newBox: () => novo.box(),
+		$, toast, esc, nameOf, sel: () => sel, ficha: () => ficha, visible: () => prefs.tab === 'caixas' && !!win.__active, newBox: () => novo.box(),
 	});
 	onde = OndeCaiPane.create({
 		$, $$, prefs, toast, esc, nameOf, dialog, closeDialog, pickItem, call: (line, timeout) => ItemEditLive.call(line, timeout), root: () => win.getRoot(),
@@ -3019,6 +3042,19 @@ for (const [id, label, key, run] of [
 		run: () => (dlgOpen() ? true : run() !== false),   // false: a tecla segue (ex.: Ctrl+F num campo de script vai para a busca dele)
 	});
 }
+// Ctrl+S (#1168): só com o editor na frente e no modo Itens. Em Combos e Conferir a tecla não salva nada, e avisa.
+const saveKey = Hotkeys.register({
+	id: 'itemedit.save', label: 'Editor de itens: salvar o item aberto', module: 'Editor de itens', group: 'itens', default: { code: 'KeyS', ctrl: true },
+	scope: 'window:ItemEditorWindow', typing: true, priority: 10,
+	run: () => {
+		if (dlgOpen() || busy) return true;
+		if (combos?.visible() || conferir?.visible()) { toast('Este atalho salva só no modo Itens.', 'warn'); return true; }
+		const back = UiTheme.commitField(win.getRoot());
+		if (!sel || !dirty()) toast(sel ? 'Nada mudou neste item.' : 'Abra um item primeiro.', 'warn');
+		else save().finally(back);
+		return true;
+	},
+});
 Hotkeys.register({
 	id: 'itemedit.open', label: 'Abrir o Editor de itens (só GM)', module: 'Editor de itens', group: 'itens', default: null,
 	when: () => ItemEditLive.isGM(),

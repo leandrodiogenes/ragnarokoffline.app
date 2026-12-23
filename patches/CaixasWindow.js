@@ -142,7 +142,7 @@ td.c-add{overflow:visible}
 .ui-dialog{z-index:120}
 .ui-dialog[hidden]{display:none}
 .ui-dialog>.box{width:min(460px,92%)}
-.ui-dialog.pick>.box{width:min(760px,94%);height:min(560px,90%);display:flex;flex-direction:column}
+.ui-dialog.pick>.box{width:min(1060px,96%);height:min(620px,92%);display:flex;flex-direction:column}
 .pick>.box{gap:8px}
 .pick>.box>.ip-flt,.pick>.box>.ip-list,.pick>.box>.ip-chips{margin:0 14px}
 .pick .grow{flex:1}
@@ -194,7 +194,7 @@ let DEF = {}, LO = {}, HI = {};
 const RATE = k => /_rate$|^t\d_[rs]$/.test(k);  // chaves de chance (0,001% no servidor, % na tela)
 
 // ------------------------------------------------------------------ estado
-const win = new GUIComponent('CaixasWindow', CSS + ItemPicker.CSS + ItemVisual.css);
+const win = new GUIComponent('CaixasWindow', CSS + ItemPicker.CSS + CaixasApi.ORIGIN_CSS + ItemVisual.css);
 win.render = () => HTML;
 win.needFocus = true;
 
@@ -1077,7 +1077,7 @@ const viewSprite = id => visual.open(id);
 const closeViewer = () => visual.close();
 
 // ------------------------------------------------------------------ Adicionar item (ItemPicker: vários de uma vez, de qualquer tipo)
-let picker = null;
+let picker = null, pickFilter = '';   // o filtro de caixas fica para a próxima vez
 function openPick() {
 	const box = $('.pick'), def = BOX[bx], has = new Set((pools.get(bx) || []).map(r => r[0]));
 	box.innerHTML = `<div class="box"><h3>Adicionar itens: ${esc(def.t)}</h3>${ItemPicker.HTML}
@@ -1085,7 +1085,11 @@ function openPick() {
 	box.hidden = false;
 	UiTheme.searchAll?.(box);
 	const go = box.querySelector('.pk-go');
-	picker = ItemPicker.attach(box.firstElementChild, { taken: id => (has.has(id) ? 'já está' : CaixasApi.refuses(def, id)), changed: chosen => { go.disabled = !chosen.size; } });
+	let from = null;   // em que caixas cada item já vem (#1162): chega depois, com o lugar já reservado
+	picker = ItemPicker.attach(box.firstElementChild, { taken: id => (has.has(id) ? 'já está' : CaixasApi.refuses(def, id)), changed: chosen => { go.disabled = !chosen.size; },
+		side: id => from?.icons(id), filters: CaixasApi.ORIGIN_FILTERS(() => from), filter: pickFilter, filtered: v => { pickFilter = v; } });
+	const mine = picker;
+	CaixasApi.origins().then(o => { if (picker === mine) { from = o; mine.ready(); } }, e => { if (picker === mine) msg(`Não consegui ler em que caixas os itens já vêm: ${e.message}`, 'warn'); });
 	picker.focus();
 }
 function closePick() { picker?.close(); picker = null; const box = $('.pick'); box.hidden = true; box.replaceChildren(); }

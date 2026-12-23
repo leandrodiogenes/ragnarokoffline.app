@@ -26,7 +26,10 @@
 //   pool <caixa> <página>               -> ok|{"box":"t6","n":185,"p":0,"pages":1,"it":[[id,peso,ativo,mín,máx],...]}  200 por página
 //   w <caixa> <peso> <ids>              -> ok|{"n":alterados}       peso -1 = regra de nível
 //   q <caixa> <mín> <máx> <ids>         -> ok|{"n":alterados}       quantidade que sai, 1 a 1.000 (só item que empilha)
-//   de <item>                           -> ok|{"b":[["caixa",peso,ativo,mín,máx,chance em 0,0001%],...]}   em que caixas o item está
+//   de <item>                           -> ok|{"b":[["caixa",peso,ativo,mín,máx,chance em 0,0001%],...],"j":[[id,1|0],...]}   em que caixas o item está; j = as
+//                                          do jogo que o entregam (1 = dá para conseguir a caixa, caixas_jogo.hpp)
+//   vem                                 -> ok|{"n":{"t6":"ids",...},"j":"caixa.caixa:ids;...","r":"ids"}   de uma vez: o que sai das nossas, o das
+//                                          do jogo e quais delas dá para conseguir. ids = diferença do anterior em base 36, com ponto
 //   on <caixa> <0|1> <ids>              -> ok|{"n":alterados}
 //   add <caixa> <ids>                   -> ok|{"n":incluídos}       peso padrão (regra no Arsenal/Relicário, 1000 nas outras)
 //   del <caixa> <ids>                   -> ok|{"n":tirados}

@@ -336,6 +336,8 @@ function foot() {
 	$('.me-wn').textContent = String(f ? (f.nv ? MobExtra.parse(act.draftE).w.length : f.maps.length) : 0);
 	$('.me-hn').textContent = String(f?.dh || 0);
 	$('.me-save').disabled = $('.me-discard').disabled = !d || busy;
+	const key = Hotkeys.label(saveKey.key());
+	$('.me-save').title = `Salva o monstro aberto${key ? ` (${key})` : ''}`;
 	$('.me-undo').disabled = busy || !f?.dh;
 	reset.disabled = busy || !(act?.saved || act?.savedA || act?.savedL || MobExtra.changes('', act?.savedE, ['s', 'z', 'e']));
 	reset.title = f?.nv ? 'Tira todas as mudanças: fica igual ao monstro que serviu de modelo. O nome e os mapas ficam (2 cliques)' : 'Tira todas as mudanças: atributos, desenho e drops voltam a ser os do jogo (2 cliques)';
@@ -591,6 +593,18 @@ for (const [id, label, key, run] of [
 	['mobedit.tabnext', 'Editor de monstros: próxima aba', { code: 'Tab', ctrl: true }, () => cycle(1)],
 	['mobedit.tabprev', 'Editor de monstros: aba anterior', { code: 'Tab', ctrl: true, shift: true }, () => cycle(-1)],
 ]) Hotkeys.register({ id, label, module: 'Editor de monstros', group: 'itens', default: key, scope: 'window:MobEditorWindow', typing: true, priority: 10, run: () => { if (!dlgOpen()) run(); return true; } });
+// Ctrl+S (#1168): só com esta janela na frente
+const saveKey = Hotkeys.register({
+	id: 'mobedit.save', label: 'Editor de monstros: salvar o monstro aberto', module: 'Editor de monstros', group: 'itens', default: { code: 'KeyS', ctrl: true },
+	scope: 'window:MobEditorWindow', typing: true, priority: 10,
+	run: () => {
+		if (dlgOpen() || busy) return true;
+		const back = UiTheme.commitField(win.getRoot());
+		if (!act || !dirty(act)) toast(act ? 'Nada mudou neste monstro.' : 'Abra um monstro primeiro.', 'warn');
+		else save().finally(back);
+		return true;
+	},
+});
 Hotkeys.register({ id: 'mobedit.open', label: 'Abrir o Editor de monstros (só GM)', module: 'Editor de monstros', group: 'itens', default: null, when: () => ItemEditLive.isGM(), run: () => { win.toggle(); return true; } });
 (globalThis.__escTiles = globalThis.__escTiles || []).push(() => (ItemEditLive.isGM()
 	? { id: 'mobedit', c: 'hunt', l: 'Editor de monstros', i: 'skull', kw: 'editor monstro mob drop mvp premio chance gm criar novo sprite desenho', note: 'Só GM', run: () => win.open() }

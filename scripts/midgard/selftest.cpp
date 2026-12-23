@@ -48,6 +48,7 @@
 #include "legacy.hpp"
 #include "name_change.hpp"
 #include "caixas.hpp"
+#include "caixas_jogo.hpp"
 #include "mercado.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -2821,6 +2822,35 @@ void midgard_selftest() {
 					const std::string dup = made();
 					const bool x_dup = dup != box && has(("%22" + dup + "%22").c_str()) && !has(("%22" + box + "%22").c_str());
 					it("631 rascdel " + dup);
+					// em que caixas do jogo o item já vem (#1162): grupo, getitem no script, pacote, edição do script, dá para conseguir
+					const t_tick v0 = gettick_nocache();
+					cx("640 de 450216");   // 102778 dá por getitem
+					const bool v_script = has("[102778,");
+					const int32 v_ms = static_cast<int32>(DIFF_TICK(gettick_nocache(), v0));
+					cx("641 de 603");
+					const bool v_group = has("[12023,");
+					cx("642 de 840039");
+					const bool v_none = has("\"j\":[]");
+					cx("643 de 909");
+					const bool v_reach = has("[603,1]") || has("[617,1]") || has("[644,1]");
+					it("644 set 512 s=getitem%20840039%2C1%3B%20%2F%2F%20getitem%20501%2C1%3B");
+					const t_tick v2 = gettick_nocache();
+					cx("645 de 840039");
+					const int32 v_ms3 = static_cast<int32>(DIFF_TICK(gettick_nocache(), v2));
+					const bool v_edit = has("[512,1]");
+					cx("646 de 501");
+					const bool v_comment = !has("[512,");
+					it("647 undo 512");
+					cx("648 de 840039");
+					const bool v_undo = has("\"j\":[]");
+					const t_tick v1 = gettick_nocache();
+					cx("649 vem");
+					const int32 v_ms2 = static_cast<int32>(DIFF_TICK(gettick_nocache(), v1));
+					const std::string all = ui_last_reply;
+					const bool v_all = all.compare(0, 6, "ok|{\"n") == 0 && has(("\"" + box + "\":\"").c_str()) && all.size() > 50000 && all.size() < 400000 && has("\",\"r\":\"");
+					ShowInfo("MGT caixas do jogo: %d%d%d%d%d%d%d%d %u bytes, %d ms na 1a, %d ms, %d ms depois de salvar, %u caixas, %u dá para conseguir\n", v_script, v_group, v_none, v_reach, v_edit, v_comment, v_undo, v_all,
+						static_cast<uint32>(all.size()), v_ms, v_ms2, v_ms3, static_cast<uint32>(caixas_jogo_lista().size()), static_cast<uint32>(caixas_jogo_alcance({}).size()));
+					check("caixas do jogo: grupo, script, edição, dá para conseguir, tudo de uma vez", v_script && v_group && v_none && v_reach && v_edit && v_comment && v_undo && v_all);
 					it("632 excluir " + box);
 					cx("633 pool " + box + " 0");
 					const bool x_del = has("err|") && !itemedit_is_box(bid);

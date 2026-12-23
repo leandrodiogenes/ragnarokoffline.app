@@ -6,10 +6,12 @@
  * vale na hora, sem Salvar, e Desfazer/Histórico da ficha não mexem nisto.
  * - Chave ligada = está na lista e ativo. Desligar só desativa (peso e quantidade ficam); × tira da lista.
  * - A chance é a do servidor, entre todos os itens ativos da caixa (`de <item>`).
+ * - No fim, só para consulta, as caixas do próprio jogo que entregam o item e se dá para conseguir cada uma (#1162).
  *
  *   const pane = CaixasPane.create(ctx);   pane.paint(); pane.onShow();
  */
 import UIManager from 'UI/UIManager.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import CaixasApi from 'UI/Components/CaixasWindow/CaixasApi.js';
 import ItemEditLive from './ItemEditLive.js';
 
@@ -17,7 +19,7 @@ export const HTML = `<div class="pane cxpane" data-p="caixas" hidden>
 	<div class="col grow">
 		<div class="cp-bar"><span class="hint cp-note">&nbsp;</span><button class="ui-btn sm cp-list" title="Só para caixa criada por você: o que sai dela">Itens desta caixa…</button>
 			<button class="ui-btn sm cp-rules" title="Só para caixa criada por você: como cai, afixos e quem pode abrir">Chances e regras…</button><button class="ui-btn sm cp-new" title="Cria um item do tipo Caixa (rascunho)">Nova caixa…</button></div>
-		<div class="ui-panel cp-tab"><table class="ui-table"><colgroup><col><col style="width:78px"><col style="width:104px"><col style="width:126px"><col style="width:138px"><col style="width:80px"></colgroup>
+		<div class="ui-panel cp-tab"><table class="ui-table"><colgroup><col><col style="width:68px"><col style="width:86px"><col style="width:114px"><col style="width:118px"><col style="width:76px"></colgroup>
 			<thead><tr><th>Caixa</th><th>Está nela</th><th class="r">Peso</th><th class="r" title="Quantos saem de uma vez. Só item que empilha.">Quantidade</th><th class="r" title="Entre todos os itens ativos da caixa">Chance na caixa</th><th></th></tr></thead>
 			<tbody class="cp-body"></tbody></table></div>
 	</div>
@@ -29,23 +31,29 @@ export const CSS = `
 .cp-note{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cp-note.w{color:var(--ui-warn)}
 .cp-tab{flex:1;min-height:0;overflow:auto}
-.cp-tab table{table-layout:fixed}
+.cp-tab table{table-layout:fixed;min-width:610px}
+.cp-tab th,.cp-tab td{padding-left:8px;padding-right:8px}
 .cp-tab td{height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cp-tab td.r{font-variant-numeric:tabular-nums}
 .cp-tab tr.sep td{height:26px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);text-transform:uppercase;letter-spacing:.05em}
 .cp-tab input.ui-input{text-align:right}
-.cp-tab [data-w]{width:80px}
+.cp-tab [data-w]{width:66px}
 .cp-tab [data-q]{width:42px;text-align:center!important;padding:0 2px}
 .cp-tab .off{color:var(--ui-tx-3)}
+.cp-tab .gw{position:relative;display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:26px;vertical-align:middle}
+.cp-tab .gw>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cp-tab .gw>img{width:24px;height:24px;object-fit:contain;flex:none;image-rendering:pixelated}
+.cp-tab tr.far .gw>img{opacity:.4}.cp-tab tr.far td{color:var(--ui-tx-3)}
 `;
 
-const GROUP = { ARPG: 'Caixas ARPG', Novas: 'Caixas do jogo', Criadas: 'Criadas por você' };
+const GROUP = { ARPG: 'Caixas ARPG', Novas: 'Caixas novas', Criadas: 'Criadas por você' };
+const GAME_MAX = 60;
 const fmt = (n, d = 0) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: d });
 const pct = n => `${fmt(n, n >= 1 ? 2 : n >= 0.01 ? 3 : 4)}%`;
 
 export function create(ctx) {
 	const { $, toast, esc } = ctx;
-	let rows = null, of = 0, error = '', busy = false, seq = 0;   // rows: caixa -> [caixa,peso,ativo,mín,máx,chance]
+	let rows = null, game = [], of = 0, error = '', busy = false, seq = 0;   // rows: caixa -> [caixa,peso,ativo,mín,máx,chance]
 	const isBox = () => ctx.ficha()?.novo?.k === 'caixa';
 	const ready = () => !!ctx.sel() && ItemEditLive.stateOf(ctx.sel()) !== 0;
 
@@ -58,6 +66,7 @@ export function create(ctx) {
 			await CaixasApi.load();
 			if (my !== seq) return undefined;
 			rows = new Map(got.b.map(r => [r[0], r]));
+			game = (got.j || []).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
 			error = '';
 		} catch (e) {
 			if (my !== seq) return undefined;
@@ -85,15 +94,23 @@ export function create(ctx) {
 
 	function rowHtml(b) {
 		const id = ctx.sel(), r = rows.get(b.k), no = r ? '' : CaixasApi.refuses(b, id), dis = busy ? ' disabled' : '', out = r && r[2] && !r[5];
-		const chance = !r ? '—' : !r[2] ? 'desligado' : out ? (ItemEditLive.stateOf(id) === 2 ? 'item desativado' : 'não sai') : `${pct(r[5] / 1e4)}${b.rule ? ' entre todos' : ''}`;
-		const why = out && /^t\d$/.test(b.k) ? 'Costume e shadow não saem das Caixas ARPG (Esc → Caixas → Caixas ARPG → Conteúdo)' : b.rule ? 'A chance real depende da classe e do nível de quem abre' : '';
+		const chance = !r ? '—' : !r[2] ? 'desligado' : out ? (ItemEditLive.stateOf(id) === 2 ? 'item desativado' : 'não sai') : `${pct(r[5] / 1e4)}${b.rule ? '*' : ''}`;
+		const why = out && /^t\d$/.test(b.k) ? 'Costume e shadow não saem das Caixas ARPG (Esc → Caixas → Caixas ARPG → Conteúdo)' : b.rule ? 'Entre todos os itens: a chance real depende da classe e do nível de quem abre' : '';
 		const qty = !r ? '' : !CaixasApi.stacks(id) ? '<span class="off" title="Este item não empilha: sai um por caixa">1</span>'
 			: `<input class="ui-input" data-q="3" inputmode="numeric" title="Mínimo" value="${r[3]}"${dis}> a <input class="ui-input" data-q="4" inputmode="numeric" title="Máximo" value="${r[4]}"${dis}>`;
-		return `<tr data-k="${b.k}"><td title="${esc(b.t)}">${esc(b.t)}</td>
+		return `<tr data-k="${b.k}"><td><span class="gw" data-img="${CaixasApi.iconOf(b.k)}"><span>${esc(b.t)}</span></span></td>
 			<td><label class="ui-switch"${no ? ` title="${esc(no)}"` : ''}><input type="checkbox" class="cp-on"${r?.[2] ? ' checked' : ''}${no || busy ? ' disabled' : ''}><i></i></label></td>
 			${!r && no ? `<td class="r off" colspan="2">${esc(no)}</td>` : `<td class="r">${r ? `<input class="ui-input" data-w inputmode="numeric" value="${r[1] < 0 ? '' : r[1]}"${b.rule ? ' placeholder="regra" title="Vazio = pela regra de nível"' : ''}${dis}>` : ''}</td><td class="r">${qty}</td>`}
 			<td class="r${r?.[2] && !out ? '' : ' off'}" title="${esc(why)}">${chance}</td>
 			<td class="r"><button class="ui-iconbtn" data-open title="Abrir esta caixa no Esc → Caixas">↗</button><button class="ui-iconbtn" data-rm title="Tirar da lista desta caixa"${r && !busy ? '' : ' disabled'}>×</button></td></tr>`;
+	}
+	/** As do jogo: as que dá para conseguir primeiro; é a última parte da tabela, então pode ter o tamanho que for. */
+	function gameHtml() {
+		const some = game.slice(0, GAME_MAX), can = game.filter(g => g[1]).length;
+		return `<tr class="sep"><td colspan="6">Caixas do próprio jogo que entregam este item${game.length ? ` · ${fmt(game.length)}, dá para conseguir ${fmt(can)}` : ''}</td></tr>`
+			+ (game.length ? some.map(([id, on]) => `<tr class="gm${on ? '' : ' far'}"><td colspan="3"><span class="gw" data-img="${id}"><span>${esc(ctx.nameOf(id))}</span></span></td>
+				<td colspan="3" class="r off">${on ? 'dá para conseguir' : 'não achei como conseguir'}</td></tr>`).join('') : '<tr><td colspan="6" class="off">Nenhuma.</td></tr>')
+			+ (game.length > some.length ? `<tr><td colspan="6" class="off">e mais ${fmt(game.length - some.length)}</td></tr>` : '');
 	}
 	function paint() {
 		const id = ctx.sel(), own = !!id && isBox(), st = id ? ItemEditLive.stateOf(id) : null, fresh = of === id;
@@ -111,7 +128,8 @@ export function create(ctx) {
 			return;
 		}
 		let g = '';
-		body.innerHTML = CaixasApi.boxes().map(b => (b.g !== g ? `<tr class="sep"><td colspan="6">${GROUP[g = b.g]}</td></tr>` : '') + rowHtml(b)).join('');
+		body.innerHTML = CaixasApi.boxes().map(b => (b.g !== g ? `<tr class="sep"><td colspan="6">${GROUP[g = b.g]}</td></tr>` : '') + rowHtml(b)).join('') + gameHtml();
+		body.querySelectorAll('[data-img]').forEach(x => ItemSlot.fill(x, Number(x.dataset.img), { count: 0, badges: false }));   // tooltip e clique direito de item
 	}
 	const openBox = (k, list) => UIManager.getComponent('CaixasWindow')?.openBox?.(String(k), list);
 	const root = $('.cxpane');

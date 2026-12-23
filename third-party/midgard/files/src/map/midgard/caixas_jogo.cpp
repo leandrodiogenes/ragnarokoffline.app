@@ -1,0 +1,264 @@
+// Midgard -- em que caixas do jogo cada item já vem. Ver caixas_jogo.hpp.
+
+#include "caixas_jogo.hpp"
+
+#include <cctype>
+#include <cstdlib>
+#include <fstream>
+#include <future>
+#include <iterator>
+#include <unordered_map>
+
+#include <common/showmsg.hpp>
+
+#include "../itemdb.hpp"
+#include "../map.hpp"
+#include "../mob.hpp"
+#include "../npc.hpp"
+#include "../script.hpp"
+#include "itemedit.hpp"
+
+extern std::vector<std::string> npc_src_files;  // npc.cpp: os arquivos que o servidor carregou
+
+namespace midgard {
+
+namespace {
+
+/// O que um script entrega, só pelo texto: números e nomes dos `getitem`, e os grupos IG_*.
+struct s_achado {
+	std::set<uint32> ids;
+	std::set<std::string> names, groups;
+};
+
+bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '@' || c == '.' || c == '$'; }
+
+const std::set<std::string>& give_words() {
+	static const std::set<std::string> w = { "getitem", "getitem2", "getitem3", "getitem4", "getitembound", "getitembound2", "getitembound3", "getitembound4",
+		"getnameditem", "rentitem", "rentitem2", "rentitem3", "rentitem4", "getrandomoptgroupitem" };
+	return w;
+}
+
+/// Uma passada pelo texto. Item escolhido por variável (`getitem .@id`): valem os números dos setarray do mesmo script.
+void scan(const std::string& t, s_achado& out) {
+	bool variable = false;
+	std::set<uint32> arrays;
+	const size_t n = t.size();
+	for (size_t i = 0; i < n;) {
+		const char c = t[i];
+		if (c == '/' && i + 1 < n && t[i + 1] == '/') {
+			while (i < n && t[i] != '\n')
+				++i;
+			continue;
+		}
+		if (c == '/' && i + 1 < n && t[i + 1] == '*') {
+			const size_t e = t.find("*/", i + 2);
+			i = e == std::string::npos ? n : e + 2;
+			continue;
+		}
+		if (c == '"') {
+			for (++i; i < n && t[i] != '"' && t[i] != '\n'; ++i)
+				if (t[i] == '\\')
+					++i;
+			++i;
+			continue;
+		}
+		if (!word_char(c)) {
+			++i;
+			continue;
+		}
+		size_t e = i;
+		while (e < n && word_char(t[e]))
+			++e;
+		const std::string w = t.substr(i, e - i);
+		i = e;
+		if (w.compare(0, 3, "IG_") == 0)
+			out.groups.insert(w);
+		else if (w == "setarray") {
+			const size_t end = std::min(t.find(';', i), n);
+			for (size_t p = i; p < end;) {
+				if (!word_char(t[p])) {
+					++p;
+					continue;
+				}
+				size_t q = p;
+				bool digits = true;
+				for (; q < end && word_char(t[q]); ++q)
+					digits = digits && std::isdigit(static_cast<unsigned char>(t[q]));
+				if (digits && q - p >= 3 && q - p <= 7)
+					arrays.insert(static_cast<uint32>(std::strtoul(t.substr(p, q - p).c_str(), nullptr, 10)));
+				p = q;
+			}
+		} else if (give_words().count(w) != 0) {
+			while (i < n && (t[i] == ' ' || t[i] == '\t' || t[i] == '('))
+				++i;
+			if (i < n && t[i] == '"') {
+				const size_t q = t.find('"', i + 1);
+				if (q != std::string::npos && q - i < 60)
+					out.names.insert(t.substr(i + 1, q - i - 1));
+				continue;
+			}
+			size_t q = i;
+			bool digits = true;
+			for (; q < n && word_char(t[q]); ++q)
+				digits = digits && std::isdigit(static_cast<unsigned char>(t[q]));
+			if (q == i)
+				variable = true;
+			else if (digits)
+				out.ids.insert(static_cast<uint32>(std::strtoul(t.substr(i, q - i).c_str(), nullptr, 10)));
+			else if (std::isalpha(static_cast<unsigned char>(t[i])) && t.compare(i, 3, "IG_") != 0 && t[q] != '(' && t[q] != '[')
+				out.names.insert(t.substr(i, q - i));   // constante com o AegisName; variável temporária começa com . ou @
+			else
+				variable = true;
+		}
+	}
+	if (variable)
+		out.ids.insert(arrays.begin(), arrays.end());
+}
+
+void group_items(const std::string& name, std::set<uint32>& out) {
+	int64 v = 0;
+	if (!script_get_constant(name.c_str(), &v))
+		return;
+	const std::shared_ptr<s_item_group_db> g = itemdb_group.find(static_cast<uint16>(v));
+	if (g == nullptr)
+		return;
+	for (const auto& [sub, r] : g->random)
+		for (const auto& [i, e] : r->data)
+			if (e != nullptr)
+				out.insert(e->nameid);
+}
+/// Números, nomes e grupos achados -> itens que existem.
+void resolve(const s_achado& a, std::set<uint32>& out) {
+	for (const uint32 id : a.ids)
+		if (item_db.find(id) != nullptr)
+			out.insert(id);
+	for (const std::string& s : a.names)
+		if (const std::shared_ptr<item_data> d = item_db.search_aegisname(s.c_str()); d != nullptr)
+			out.insert(d->nameid);
+	for (const std::string& g : a.groups)
+		group_items(g, out);
+}
+
+bool box_type(const item_data& d) {
+	return d.type == IT_USABLE || d.type == IT_CASH || d.type == IT_DELAYCONSUME || d.type == IT_HEALING || d.type == IT_ETC;
+}
+
+std::map<uint32, std::vector<uint32>> g_boxes;
+bool g_dirty = true;
+std::future<s_achado> g_npc_scan;
+s_achado g_npc;
+
+std::set<uint32> g_shop;  // preenchido pelo map_foreachnpc
+int32 shop_items(npc_data* nd, va_list) {
+	if (nd->subtype == NPCTYPE_SHOP || nd->subtype == NPCTYPE_CASHSHOP || nd->subtype == NPCTYPE_ITEMSHOP || nd->subtype == NPCTYPE_POINTSHOP || nd->subtype == NPCTYPE_MARKETSHOP)
+		for (uint16 i = 0; i < nd->u.shop.count; ++i)
+			g_shop.insert(nd->u.shop.shop_item[i].nameid);
+	return 0;
+}
+
+}  // namespace
+
+void caixas_jogo_init() {
+	g_dirty = true;
+	// só arquivo e texto: nada do servidor é tocado no thread
+	g_npc_scan = std::async(std::launch::async, [files = npc_src_files]() {
+		s_achado all;
+		for (const std::string& f : files) {
+			std::ifstream in(f, std::ios::binary);
+			if (in)
+				scan(std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()), all);
+		}
+		return all;
+	});
+}
+
+void caixas_jogo_final() {
+	if (g_npc_scan.valid())
+		g_npc_scan.wait();
+	g_npc_scan = {};
+	g_npc = {};
+	g_boxes.clear();
+	g_dirty = true;
+}
+
+namespace {
+/// Lê (de novo) o que um item entrega.
+void read_item(uint32 id, const item_data& d) {
+	std::set<uint32> got;
+	if (box_type(d)) {
+		if (const std::string text = itemedit_script(id); !text.empty()) {
+			s_achado a;
+			scan(text, a);
+			resolve(a, got);
+		}
+		if (const std::shared_ptr<s_item_package> p = item_package_db.find(id); p != nullptr)
+			for (const auto& [g, grp] : p->groups)
+				for (const auto& [i, e] : grp->items)
+					got.insert(i);
+		got.erase(id);
+	}
+	if (got.empty())
+		g_boxes.erase(id);
+	else
+		g_boxes[id].assign(got.begin(), got.end());
+}
+}  // namespace
+
+void caixas_jogo_changed(uint32 id) {
+	if (id == 0)
+		g_dirty = true;
+	if (g_dirty)
+		return;
+	if (const std::shared_ptr<item_data> d = item_db.find(id); d != nullptr)
+		read_item(id, *d);
+	else
+		g_boxes.erase(id);
+}
+
+const std::map<uint32, std::vector<uint32>>& caixas_jogo_lista() {
+	if (!g_dirty)
+		return g_boxes;
+	g_dirty = false;
+	g_boxes.clear();
+	for (const auto& [id, d] : item_db)
+		if (d != nullptr)
+			read_item(id, *d);
+	return g_boxes;
+}
+
+std::set<uint32> caixas_jogo_alcance(const std::set<uint32>& seeds) {
+	if (g_npc_scan.valid())
+		g_npc = g_npc_scan.get();
+	const auto& boxes = caixas_jogo_lista();
+	std::set<uint32> have = seeds;
+	resolve(g_npc, have);
+	for (const auto& [id, mob] : mob_db)
+		for (const auto* list : { &mob->dropitem, &mob->mvpitem })
+			for (const std::shared_ptr<s_mob_drop>& d : *list)
+				if (d != nullptr && d->rate > 0)
+					have.insert(d->nameid);
+	g_shop.clear();
+	map_foreachnpc(shop_items);
+	have.insert(g_shop.begin(), g_shop.end());
+	for (const auto& [name, b] : barter_db)
+		for (const auto& [i, it] : b->items)
+			have.insert(it->nameid);
+	// de caixa em caixa, até não aparecer mais nada
+	std::vector<uint32> todo;
+	std::set<uint32> out;
+	for (const uint32 id : have)
+		if (boxes.count(id) != 0)
+			todo.push_back(id);
+	while (!todo.empty()) {
+		const uint32 b = todo.back();
+		todo.pop_back();
+		if (!out.insert(b).second)
+			continue;
+		for (const uint32 i : boxes.at(b))
+			if (boxes.count(i) != 0 && out.count(i) == 0)
+				todo.push_back(i);
+	}
+	return out;
+}
+
+}  // namespace midgard

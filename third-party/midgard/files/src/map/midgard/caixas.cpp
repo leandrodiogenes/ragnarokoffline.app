@@ -27,6 +27,7 @@
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "caixas_jogo.hpp"
 #include "caixas_seed.hpp"
 #include "cashshop_seed.hpp"
 #include "itemedit.hpp"
@@ -1221,6 +1222,16 @@ std::string stats() {
 	return "ok|{" + out + "}";
 }
 
+/// O que se consegue sem depender de caixa do jogo: a loja de cash e o que sai das nossas.
+std::set<uint32> game_seeds() {
+	ensure_shop();
+	std::set<uint32> s(g_cash_shown.begin(), g_cash_shown.end());
+	for (const std::string& b : all_boxes())
+		for (const auto& [id, w] : candidates(nullptr, b))
+			s.insert(static_cast<uint32>(id));
+	return s;
+}
+
 /// Em que caixas o item está (aba Caixas do Editor de itens, #943): [caixa,peso,ativo,mín,máx,chance em 0,0001%]. A chance é
 /// entre todos os itens ativos da caixa, sem olhar classe e nível; na Caixa de Costume única já conta o grupo (comum ou raro).
 std::string boxes_of(int32 item) {
@@ -1244,7 +1255,49 @@ std::string boxes_of(int32 item) {
 		out += std::string(out.empty() ? "" : ",") + "[\"" + b + "\"," + std::to_string(r->weight) + "," + (r->active ? "1" : "0") + ","
 			+ std::to_string(r->qmin) + "," + std::to_string(r->qmax) + "," + std::to_string(static_cast<int64>(ch * 1e6 + 0.5)) + "]";
 	}
-	return "ok|{\"b\":[" + out + "]}";
+	// caixas do jogo que entregam o item: [id, dá para conseguir]
+	const std::set<uint32> have = caixas_jogo_alcance(game_seeds());
+	std::string game;
+	for (const auto& [b, items] : caixas_jogo_lista())
+		if (std::binary_search(items.begin(), items.end(), static_cast<uint32>(item)))
+			game += std::string(game.empty() ? "" : ",") + "[" + std::to_string(b) + "," + (have.count(b) != 0 ? "1" : "0") + "]";
+	return "ok|{\"b\":[" + out + "],\"j\":[" + game + "]}";
+}
+
+std::string b36(uint32 n) {
+	std::string s;
+	do
+		s.insert(s.begin(), "0123456789abcdefghijklmnopqrstuvwxyz"[n % 36]);
+	while ((n /= 36) != 0);
+	return s;
+}
+/// Ids em ordem, cada um como a diferença do anterior, em base 36.
+template <class T> std::string deltas(const T& ids) {
+	std::string s;
+	uint32 last = 0;
+	for (const uint32 id : ids) {
+		s += (s.empty() ? "" : ".") + b36(id - last);
+		last = id;
+	}
+	return s;
+}
+/// Tudo de uma vez para a janela (#1162): as nossas (só o que sai) e as do jogo. Caixas do jogo com a mesma lista vão juntas.
+std::string all_origins() {
+	std::string ours, game;
+	for (const std::string& b : all_boxes()) {
+		std::set<uint32> ids;
+		for (const auto& [id, w] : candidates(nullptr, b))
+			ids.insert(static_cast<uint32>(id));
+		ours += std::string(ours.empty() ? "" : ",") + "\"" + b + "\":\"" + deltas(ids) + "\"";
+	}
+	std::map<std::string, std::string> lists;
+	for (const auto& [b, items] : caixas_jogo_lista()) {
+		std::string& who = lists[deltas(items)];
+		who += (who.empty() ? "" : ".") + b36(b);
+	}
+	for (const auto& [items, who] : lists)
+		game += (game.empty() ? "" : ";") + who + ":" + items;
+	return "ok|{\"n\":{" + ours + "},\"j\":\"" + game + "\",\"r\":\"" + deltas(caixas_jogo_alcance(game_seeds())) + "\"}";
 }
 
 /// Caixas criadas que caem de qualquer monstro a partir de um nível. Refeito só quando a config ou as caixas mudam: é lido por abate.
@@ -1283,11 +1336,13 @@ bool caixas_item_gone(uint32 id) {
 
 void caixas_init() {
 	load();  // chamado pelo init() do núcleo já com ready()
+	caixas_jogo_init();
 }
 
 void caixas_final() {
 	g_pool.clear();
 	g_loaded = false;
+	caixas_jogo_final();
 }
 
 void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_script) {
@@ -1467,7 +1522,9 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		size_t page = 0;
 		in >> box >> page;
 		out = is_box(box) ? pool_page(box, page) : "err|Caixa desconhecida.";
-	} else if (verb == "de") {
+	} else if (verb == "vem")
+		out = all_origins();
+	else if (verb == "de") {
 		int32 id = 0;
 		in >> id;
 		out = boxes_of(id);

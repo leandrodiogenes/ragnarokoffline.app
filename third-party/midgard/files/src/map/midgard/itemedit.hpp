@@ -108,6 +108,8 @@ bool itemedit_off(uint32 id);
 struct s_own_box { uint32 id; bool active; };
 std::vector<s_own_box> itemedit_boxes();
 bool itemedit_is_box(uint32 id);
+/// Texto do Script do item como está valendo: o editado ou o do item_db.
+std::string itemedit_script(uint32 id);
 /// Número do salvamento que começa agora, comum aos dois editores (#1046); `itemedit_saved` avisa que ele foi usado.
 uint32 itemedit_next_op();
 void itemedit_saved(uint32 op);

@@ -28,6 +28,7 @@
 #include "../status.hpp"
 #include "../population_engine.hpp"
 #include "caixas.hpp"
+#include "caixas_jogo.hpp"
 #include "mercado.hpp"
 #include "midgard.hpp"
 #include "mobedit.hpp"
@@ -2059,6 +2060,14 @@ bool itemedit_off(uint32 id) {
 	return it != g_novos.end() && it->second.st == NV_OFF;
 }
 
+std::string itemedit_script(uint32 id) {
+	const auto r = g_rows.find(id);
+	if (r != g_rows.end() && r->second.has[K_SCRIPT])
+		return unpct(r->second.v[K_SCRIPT]);
+	const auto s = g_src.find(id);
+	return s != g_src.end() ? s->second[0] : std::string();
+}
+
 bool itemedit_is_box(uint32 id) {
 	const s_novo* n = created(id);
 	return n != nullptr && n->kind == "caixa";
@@ -2164,6 +2173,11 @@ int32 itemedit_ui(int32 fd, map_session_data* sd, const char* message) {
 		for (const char* w : { "set", "undo", "restore", "drestore", "reset", "criar", "excluir", "desativar", "reativar" })
 			if (verb == w) {
 				mercado_sync();   // #1072: preço, estado ou drops do item criado mudaram
+				std::istringstream again(message);   // #1162: o script pode dar outros itens
+				std::string skip;
+				uint32 id = 0;
+				again >> skip >> skip >> id;
+				caixas_jogo_changed(id);
 				break;
 			}
 	ui_reply(fd, req.c_str(), out);

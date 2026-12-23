@@ -168,6 +168,21 @@ function numMask(input, opts = {}) {
 /** Folha do kit, criada na primeira janela (kitSheet). */
 let kitSheetCache = null;
 
+/**
+ * Atalho de salvar (Ctrl+S, #1168): o campo que está sendo digitado só entrega o valor ao perder o foco (`change`). Isto entrega agora e
+ * devolve o foco, sem rolar. Chame antes de conferir se há mudança. Devolve uma função para chamar depois de salvar: a tela desliga os campos
+ * enquanto grava, e o cursor volta para onde estava (se o jogador não foi para outro campo).
+ */
+function commitField(root) {
+	let el = root?.activeElement;
+	while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+	if (!el?.blur || !el.matches?.('input, textarea, select, [contenteditable]')) return () => {};
+	const back = () => { if (el.isConnected && !el.disabled && !root.activeElement) el.focus({ preventScroll: true }); };
+	el.blur();
+	back();
+	return back;
+}
+
 /** Copia texto. Promise<boolean>. Sem a API de área de transferência, usa um textarea. */
 function copyText(text) {
 	const fallback = () => {
@@ -198,6 +213,8 @@ const UiTheme = {
 	DEFAULTS,
 	/** Copia um texto para a área de transferência: UiTheme.copyText(texto).then(ok => ...). */
 	copyText,
+	/** Antes de salvar por atalho: entrega o valor do campo que está com o foco (commitField no topo). */
+	commitField,
 	/** Máscara de milhar num campo de número: UiTheme.numMask(input, { max, min }). */
 	numMask,
 	/** Aviso de resultado na janela: UiTheme.winToast(MinhaJanela, 'Salvo.', 'ok' | 'bad' | 'warn'). Guia: UI-PADROES.md. */
