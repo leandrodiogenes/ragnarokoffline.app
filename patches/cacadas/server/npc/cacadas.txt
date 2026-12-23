@@ -2826,6 +2826,7 @@ OnNPCKillEvent:
 // em toda caçada ativa que ele atende (sem ordem entre objetivos).
 S_CountKill:
 	.@kid = getarg(0);
+	if (.@kid >= 31000 && .@kid <= 31999) return;   // monstro criado no editor (#1048) não conta em caçada nenhuma
 	.@map$ = getarg(1);
 	// #468: porta de entrada. A cada abate (do grupo todo) o resto desta função desmontava todas as caçadas ativas.
 	// @cc_kill_mobs$/@cc_kill_maps$ guardam os monstros e os mapas ("qualquer monstro do mapa") que alguma caçada

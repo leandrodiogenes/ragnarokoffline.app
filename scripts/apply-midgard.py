@@ -899,6 +899,11 @@ for name, edits in {
         ('midgard::caixas_kill(*md, first_sd, type', kill, kill + '\t\tmidgard::caixas_kill(*md, first_sd, type, md->state.npc_killmonster); // Midgard: caixas\n'),
         # Drops editados no jogo (#942): o mob_reload relê o mob_db; as edições voltam antes de os monstros vivos apontarem para ele.
         ('#include "midgard/mobedit.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/mobedit.hpp" // Midgard\n'),
+        # Fases por HP do Editor de monstros (#1051): no fim do mob_damage, com o HP já descido, venha o dano de onde vier.
+        ('#include "midgard/mobluta.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/mobluta.hpp" // Midgard\n'),
+        ('midgard::luta_hit(', 'void mob_damage(mob_data *md, block_list *src, int32 damage)\n{\n\tif (src != nullptr) { //Store total damage...\n\t\t//Log damage\n\t\tmob_log_damage(md, src, static_cast<int64>(damage));\n\t}\n',
+         'void mob_damage(mob_data *md, block_list *src, int32 damage)\n{\n\tif (src != nullptr) { //Store total damage...\n\t\t//Log damage\n\t\tmob_log_damage(md, src, static_cast<int64>(damage));\n\t}\n'
+         '\tmidgard::luta_hit(*md); // Midgard: fases por HP (#1051)\n'),
         ('midgard::mobedit_reapply(', '\tdo_final_mob(true);\n\tmob_db_load(true);\n', '\tdo_final_mob(true);\n\tmob_db_load(true);\n\tmidgard::mobedit_reapply(); // Midgard: drops editados (#942)\n'),
         # Equipamento: um sorteio só por abate, com ou sem afixos (#942; no lugar da 2ª cópia do affix-forge).
         ('midgard::mobedit_affixes(', '\t\t\tstd::shared_ptr<s_item_drop> ditem = mob_setdropitem(entry, 1, md->mob_id);\n\n\t\t\t//A Rare Drop',
@@ -921,6 +926,9 @@ for name, edits in {
         ('#include "midgard/treino.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/treino.hpp" // Midgard\n'),
         ('midgard::treino_on_spawn(', '\tif(map_addblock(md))\n\t\treturn 2;\n\tif( map_getmapdata(md->m)->users )\n\t\tclif_spawn(md);\n',
          '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n\tif(map_addblock(md))\n\t\treturn 2;\n\tif( map_getmapdata(md->m)->users )\n\t\tclif_spawn(md);\n'),
+        # entrada própria: a árvore já aplicada tem o treino_on_spawn e não este
+        ('midgard::luta_on_spawn(', '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n',
+         '\tmidgard::treino_on_spawn(*md); // Midgard: Campo de Treino\n\tmidgard::luta_on_spawn(*md); // Midgard: fases por HP (#1051)\n'),
         ('midgard::treino_no_skill(', '\tif (!battle_config.mob_skill_rate || md->ud.skilltimer != INVALID_TIMER || ms.empty() || status_has_mode(&md->status,MD_NOCAST))\n\t\treturn 0;\n',
          '\tif (!battle_config.mob_skill_rate || md->ud.skilltimer != INVALID_TIMER || ms.empty() || status_has_mode(&md->status,MD_NOCAST))\n\t\treturn 0;\n\tif (midgard::treino_no_skill(*md)) // Midgard: Campo de Treino, dummy sem skills\n\t\treturn 0;\n'),
         ('midgard::treino_block_summon(', 'int32 mob_summonslave(mob_data *md2,int32 *value,int32 amount,uint16 skill_id)\n{\n',

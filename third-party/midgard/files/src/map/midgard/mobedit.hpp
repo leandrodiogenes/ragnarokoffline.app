@@ -30,16 +30,23 @@
 //   lista                  {"d":[monstros com drop editado]}
 //   get <mob>              ficha (abaixo)
 //   onde <item,item,...>   {"it":{"909":[em quantos outros monstros cai,% com afixos],...}}
-//   set <mob> [dr=<lista>] [at=<atributos>]   grava a lista inteira de cada um (vazia = o do jogo) no mesmo salvamento e devolve a ficha
+//   set <mob> [dr=<lista>] [at=<atributos>] [ex=<aparência e mapas>] [lu=<luta>]   grava a lista inteira de cada um (vazia = o do jogo) no mesmo salvamento e devolve a ficha
 //   todos                  {"d":[[id,nível,tipo,HP,dano que recebe,ataque,ataque mágico,def,mdef,res,mres,EXP,EXP de classe],...]} do jogo, sem edição
+//   niveis                 {"lv","jl" de quem pediu,"ml" sobe vários níveis num abate,"t":[[classe,[EXP base de cada nível],[EXP de classe]],...]}
 //   undo <mob>             desfaz o último salvamento que tocou o monstro (de qualquer um dos dois editores)
 //   drestore <mob> <op>    volta ao que era antes daquele salvamento
 //   reset <mob>            tira todas as edições
-//   hist <mob>             {"dr":[...]} (mobedit_hist)
+//   hist <mob>             {"dr":[...],"at":[...],"ex":[...]}
+//   skills                 {"d":[...]} habilidades que dá para escolher (luta_skills)
+//   visual                 {"d":[...]} nome e desenho trocados (mobnovo_visual); o único que não pede GM
+//   criar <base|0> <nome>  monstro novo (#1048), cópia da base com as edições dela; devolve a ficha
+//   desativar | reativar <mob>   só monstro criado · invocar <mob> (um do seu lado, já com o que foi salvo) · tirar <mob> (os invocados)
+//   arquivos               {"f":["ro_m31234_...",...]} desenhos próprios em uso
 // Ficha: atributos do s_mob_db, "md" (comportamento: agressivo, parado, ajuda os outros, cata itens, percebe conjuração, vê escondidos),
 //   "maps":[["mapa",quantos],...], "ds"/"dr" (do jogo e edições), "dm":[["mapa",item,chance em 0,001%,1 só dele],...], "it" (como em `onde`),
 //   "dh" (salvamentos), "zn" (zeny médio que o próprio monstro dá, sozinho e sem bônus; 0 = desligado), "mm" (modo do prêmio) e
 //   "cp":[[tipo 0 capanga|1 solto|2 ao morrer,quantos,[monstros],condição,valor],...] (quem ele chama; só leitura).
+//   "lu"/"lu0"/"fa" (luta editada, habilidades do jogo e falas do jogo, mobluta.hpp), "ex" (aparência e mapas, mobnovo.hpp), "nv" (0 do jogo, 1 criado, 2 desativado), "nb" (base), "iv" (invocados vivos),
 //   "at" (atributos editados), "o" (os do jogo, nas mesmas chaves) e "eu" (quem pediu: nível, HP, def, mdef, res, hit, flee) para a conta contra ele.
 //
 // Atributos (#1047, DEC-42): texto "chave.valor_..." só com o que difere do jogo, em midgard_mobedit_attr (histórico em _attr_hist, com o mesmo `op`).
@@ -104,8 +111,10 @@ int32 mobedit_draws(uint32 mob);
 int32 mobedit_original_race(const s_mob_db& mob);
 int32 mobedit_original_level(const s_mob_db& mob);
 /// Atributos de um rascunho num monstro só (Campo de Treino, "Testar" do Editor de monstros): nada é gravado e o cadastro não muda. "" = ok.
-std::string mobedit_try_check(uint32 mob, const std::string& attrs);
-void mobedit_try(mob_data& md, const std::string& attrs);
+/// `luta` (mobluta.hpp): "" = a salva, "-" = a do jogo; sai normalizada.
+std::string mobedit_try_check(uint32 mob, const std::string& attrs, std::string& luta);
+inline std::string mobedit_try_check(uint32 mob, const std::string& attrs) { std::string none; return mobedit_try_check(mob, attrs, none); }
+void mobedit_try(mob_data& md, const std::string& attrs, const std::string& luta = "");
 /// @mobedui (janela do Editor de monstros).
 int32 mobedit_ui(int32 fd, map_session_data* sd, const char* message);
 
@@ -134,7 +143,7 @@ std::string mobedit_hist(e_drop_side side, uint32 key);
 /// @@event itemedit <item> <versão> drops, a todo jogador: os caches de drop do client são refeitos. `more`: outros itens do mesmo salvamento.
 void mobedit_broadcast(uint32 item, uint32 versao, const std::string& more = "");
 /// Todos os monstros, para o "Adicionar monstro": {"mm":modo do prêmio de MVP,"maps":["mapa",...],
-/// "d":[[id,"nome",nível,raça,elemento,nível do elemento,tamanho,0|1 chefe|2 MVP,[[mapa (posição em maps),quantos],...]],...]}
+/// "d":[[id,"nome",nível,raça,elemento,nível do elemento,tamanho,0|1 chefe|2 MVP,[[mapa (posição em maps),quantos],...][,1 criado|2 desativado]],...]}
 std::string mobedit_mobs();
 
 /// Lista de drops do jogo, sem as edições. O Álbum e o Arsenal montam as metas por ela (DEC-40): editar um drop não muda progresso.

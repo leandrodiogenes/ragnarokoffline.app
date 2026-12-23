@@ -33,6 +33,7 @@
 #include "chefes.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
+#include "mobnovo.hpp"
 #include "mobedit.hpp"
 #include "observatory.hpp"
 
@@ -47,10 +48,11 @@ bool can_warp(map_session_data* sd, uint16 index) {
 	return m >= 0 && std::strcmp(mapindex_id2name(index), "bossnia_01") != 0 && (!map_getmapflag(m, MF_NOWARPTO) || pc_has_permission(sd, PC_PERM_WARP_ANYWHERE));
 }
 /// Quantos de cada monstro nascem em cada mapa, com os MVPs que o mod cacadas faz nascer ($@ccm_map$, $@ccm_mob).
-std::map<uint16, std::map<uint32, uint32>> mob_spawns() {
+/// Monstro criado no editor (#1048) só com `created`: fora do Atlas e do próprio editor ele não conta.
+std::map<uint16, std::map<uint32, uint32>> mob_spawns(bool created) {
 	std::map<uint16, std::map<uint32, uint32>> out;
 	for (const auto& [mob_id, list] : mob_spawn_data)
-		if (mob_db.exists(mob_id))
+		if (mob_db.exists(mob_id) && (created || !mob_created(mob_id)))
 			for (const spawn_info& s : list)
 				out[s.mapindex][mob_id] += s.qty;
 	const int64 mobs = add_str("$@ccm_mob"), maps = add_str("$@ccm_map$");
@@ -446,6 +448,8 @@ bool natural_spawn(const mob_data& md) {
 /// Vale para o Bestiário: nasceu no mapa, ou é MVP criado pelo script de uma instância, mapa ou evento (DEC-28).
 /// Chefe das Caçadas fica de fora; Bloody Branch, @summon e escravos não têm evento de script.
 static bool counted_spawn(const mob_data& md) {
+	if (mob_created(static_cast<uint32>(md.mob_id)))   // criado no editor (DEC-43)
+		return false;
 	return natural_spawn(md) || (md.npc_event[0] != '\0' && md.master_id == 0 && md.get_bosstype() == BOSSTYPE_MVP && std::strncmp(md.npc_event, "cacadas_", 8) != 0);
 }
 

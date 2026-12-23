@@ -90,6 +90,7 @@ struct Trial {
 	bool again = false;   // renasce ao morrer; sem isso, morreu, acabou (pedido do usuário, 2026-12-22)
 	std::string attrs;
 	bool immortal = false;   // o golpe que mataria enche a vida (treino_immortal); segue lutando
+	std::string luta;   // habilidades e fases do rascunho (mobluta.hpp); "" = as salvas
 };
 constexpr int16 TRIAL_X = 50, TRIAL_Y = 28;
 struct Field {
@@ -365,7 +366,7 @@ void spawn_trial(Field& f) {
 	if (md == nullptr)
 		return;
 	t.u.gid = md->id;
-	mobedit_try(*md, t.attrs);
+	mobedit_try(*md, t.attrs, t.luta);
 	if (!t.skills || !t.fights)
 		tune(*md, t.fights, t.skills, 0, 1, -1);
 	if (t.immortal)
@@ -800,7 +801,10 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 		if (mob != 0)
 			in >> opts;
 		const bool bad = in.fail();
-		in >> attrs;
+		std::string luta;
+		in >> attrs >> luta;   // "-" no lugar dos atributos = sem mudança
+		if (attrs == "-")
+			attrs.clear();
 		if (pc_get_group_level(sd) < 99)
 			out = "err|Só GM 99 usa o editor de monstros.";
 		else if (bad || mob < 0 || opts < 0 || opts > 15)
@@ -811,7 +815,7 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 				f->trial = Trial{};
 			}
 			out = "ok|0";
-		} else if (std::string why = mobedit_try_check(mob, attrs); !why.empty())
+		} else if (std::string why = mobedit_try_check(mob, attrs, luta); !why.empty())
 			out = "err|" + why;
 		else {
 			const bool here = inside(sd);
@@ -821,7 +825,7 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 			}
 			if (Field* f = field_of(sd)) {
 				remove_unit(f->trial.u);
-				f->trial = Trial{ Unit{ mob, 0, 0 }, (opts & 1) != 0, (opts & 4) == 0, (opts & 2) != 0, attrs, (opts & 8) != 0 };
+				f->trial = Trial{ Unit{ mob, 0, 0 }, (opts & 1) != 0, (opts & 4) == 0, (opts & 2) != 0, attrs, (opts & 8) != 0, luta };
 				spawn_trial(*f);
 			}
 			if (!here)

@@ -5,10 +5,13 @@
  *   await MobPicker.load(call);                    // `call('monstros')` do @itemedui; uma vez por sessão. Devolve { mobs: Map, mm }
  *   box.innerHTML = MobPicker.HTML + ...;          // dentro de um .ui-dialog da janela; a CSS da janela soma MobPicker.CSS
  *   const pick = MobPicker.attach(box, { prefs, taken: id => 'já cai: 5%', changed: chosen => ... });
+ *   attach(box, { start: [ids] })                  // já marcados ao abrir
+ *   attach(box, { one: true })                     // um só: clicar em outro troca
  *   pick.chosen                                    // Set de ids; pick.onlyMvp(true) limita a MVPs; pick.refresh() relê `taken`
  *   MobPicker.mobOf(id), nameOf(id), line(mob), tag(mob), whereHtml(mob), canvasHtml(id) + watch(el)   // para uma linha de lista própria
  */
 import MobTooltip, { mapDisplay, mobLabel } from 'UI/Components/Tooltips/MobTooltip.js';
+import MobLook from 'DB/Monsters/MobLook.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { RACES, ELEMENTS, SIZES } from 'UI/Components/CacadasWindow/CacadasShared.js';
 
@@ -49,8 +52,8 @@ export function load(call) {
 	if (cat) return Promise.resolve(cat);
 	loading ||= call('monstros', 30000).then(body => {
 		const raw = JSON.parse(body), mobs = new Map();
-		for (const [id, name, lv, race, ele, eleLv, size, boss, maps] of raw.d)
-			mobs.set(id, { id, name: mobLabel(id).startsWith('Monstro #') ? name : mobLabel(id), en: name, lv, race, ele, eleLv, size, boss,
+		for (const [id, name, lv, race, ele, eleLv, size, boss, maps, made = 0] of raw.d)
+			mobs.set(id, { id, name: mobLabel(id).startsWith('Monstro #') ? name : mobLabel(id), en: name, lv, race, ele, eleLv, size, boss, made,
 				maps: maps.map(([m, q]) => [raw.maps[m], q]).sort((a, b) => b[1] - a[1]) });
 		cat = { mobs, mm: raw.mm };
 		return cat;
@@ -65,9 +68,11 @@ export function update(id, fields) {
 	Object.assign(m, fields);
 	return true;
 }
+/** Monstro criado agora (#1048): entra na lista sem ler tudo de novo. */
+export function add(m) { cat?.mobs.set(m.id, { en: m.name, ...m }); return mobOf(m.id); }
 export const nameOf = id => mobOf(id)?.name || mobLabel(id);
 const TAGS = ['', '<span class="ui-tag info">chefe</span>', '<span class="ui-tag warn">MVP</span>'];
-export const tag = m => (m ? TAGS[m.boss] : '');
+export const tag = m => (m ? (m.made ? `<span class="ui-tag${m.made === 2 ? '' : ' ok'}" title="Criado no editor${m.made === 2 ? ' e desativado: não aparece no jogo' : ''}">${m.made === 2 ? 'desativado' : 'criado'}</span>` : '') + TAGS[m.boss] : '');
 export const line = m => `#${m.id} · nv ${m.lv} · ${RACES[m.race] || '?'} · ${ELEMENTS[m.ele] || '?'} ${m.eleLv} · ${SIZES[m.size] || '?'}`;
 
 /** Desenho parado do monstro, só quando a linha aparece. */
@@ -102,8 +107,8 @@ export const HTML = `<div class="mp-flt"><input class="mp-q" data-ui-search plac
 	<div class="mp-chips"></div>`;
 
 /** Liga o escolhedor num elemento que já tem o HTML acima. `taken(id)`: texto de quem não pode ser marcado ('' = pode). `prefs.dropAnyMob` guarda o "Só quem nasce em mapa". */
-export function attach(box, { prefs = {}, taken = () => '', changed = () => {} } = {}) {
-	const q = s => box.querySelector(s), list = q('.mp-list'), chosen = new Set();
+export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, one = false, start = [] } = {}) {
+	const q = s => box.querySelector(s), list = q('.mp-list'), chosen = new Set(start);
 	let hits = [], out = 0, timer = 0, mvp = false;
 	const draw = () => {
 		const part = hits.slice(out, out + STEP);
@@ -118,7 +123,7 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {} }
 	const marks = () => {
 		for (const r of list.querySelectorAll('.mp-row')) { const on = chosen.has(Number(r.dataset.id)); r.classList.toggle('on', on); r.querySelector('.mk').textContent = on ? '✓' : ''; }
 		q('.mp-chips').innerHTML = [...chosen].slice(0, 60).map(m => `<span class="ui-chip on">${esc(nameOf(m))}<span class="x" data-x="${m}" title="Desmarcar">✕</span></span>`).join('')
-			+ (chosen.size > 60 ? `<span class="hint">e mais ${chosen.size - 60}</span>` : '') || '<span class="hint">Clique nos monstros da lista para marcar quantos quiser.</span>';
+			+ (chosen.size > 60 ? `<span class="hint">e mais ${chosen.size - 60}</span>` : '') || `<span class="hint">${one ? 'Clique num monstro da lista.' : 'Clique nos monstros da lista para marcar quantos quiser.'}</span>`;
 		q('.mp-cnt').textContent = `${num(hits.length)} no filtro · ${num(chosen.size)} ${chosen.size === 1 ? 'marcado' : 'marcados'}`;
 		q('.mp-none').disabled = !chosen.size;
 		changed(chosen);
@@ -126,7 +131,7 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {} }
 	const find = () => {
 		const text = lower(q('.mp-q').value.trim()), map = lower(q('.mp-map').value.trim()), lo = Number(q('.mp-lo').value) || 0, hi = Number(q('.mp-hi').value) || Infinity;
 		const race = q('.mp-race').value, ele = q('.mp-ele').value, boss = mvp ? '2' : q('.mp-boss').value, only = q('.mp-only').checked;
-		hits = [...cat.mobs.values()].filter(m => m.lv >= lo && m.lv <= hi && (!race || m.race === +race) && (!ele || m.ele === +ele) && (!boss || m.boss === +boss) && (!only || m.maps.length)
+		hits = [...cat.mobs.values()].filter(m => m.lv >= lo && m.lv <= hi && (!race || m.race === +race) && (!ele || m.ele === +ele) && (!boss || m.boss === +boss) && (!only || m.maps.length || m.made)
 			&& (!text || (/^\d+$/.test(text) ? String(m.id).startsWith(text) : lower(m.name).includes(text) || lower(m.en).includes(text)))
 			&& (!map || m.maps.some(([x]) => x.includes(map) || lower(mapDisplay(x)).includes(map)))).sort((a, b) => a.lv - b.lv || a.id - b.id);
 		out = 0;
@@ -138,13 +143,14 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {} }
 	};
 	const refresh = () => { for (const m of [...chosen]) if (taken(m) || (mvp && mobOf(m)?.boss !== 2)) chosen.delete(m); find(); };
 	q('.mp-only').checked = !prefs.dropAnyMob;
+	if (one) q('.mp-all').hidden = true;   // antes de aparecer: nada sai do lugar depois
 	list.addEventListener('scroll', () => { if (out < hits.length && list.scrollTop + list.clientHeight > list.scrollHeight - 400) draw(); });
 	box.addEventListener('input', e => { if (e.target.closest('.mp-flt')) { clearTimeout(timer); timer = setTimeout(find, 150); } });
 	q('.mp-only').addEventListener('change', e => { prefs.dropAnyMob = !e.target.checked; prefs.save?.(); });
 	box.addEventListener('click', e => {
 		const x = e.target.closest('.mp-chips [data-x]'), r = e.target.closest('.mp-row');
 		if (x) chosen.delete(Number(x.dataset.x));
-		else if (r && !r.classList.contains('has')) { const m = Number(r.dataset.id); if (!chosen.delete(m)) chosen.add(m); }
+		else if (r && !r.classList.contains('has')) { const m = Number(r.dataset.id); if (one) { chosen.clear(); chosen.add(m); } else if (!chosen.delete(m)) chosen.add(m); }
 		else if (e.target.closest('.mp-all')) { for (const m of hits) if (!taken(m.id)) chosen.add(m.id); }
 		else if (e.target.closest('.mp-none')) chosen.clear();
 		else return;
@@ -155,4 +161,8 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {} }
 	return { chosen, refresh, onlyMvp(on) { mvp = !!on; q('.mp-boss').disabled = mvp; refresh(); }, focus: () => q('.mp-q').focus({ preventScroll: true }) };
 }
 
-export default { load, update, mobOf, nameOf, line, tag, whereHtml, canvasHtml, watch, lower, HTML, CSS, attach };
+window.addEventListener('ro-mobvisual', e => {   // nome trocado ou monstro desativado por outro GM
+	for (const id of e.detail.ids) { const m = mobOf(id), l = MobLook.get(id); if (m && l && MobLook.isMade(id)) Object.assign(m, { name: l.n, en: l.n, made: l.st }); }
+});
+
+export default { load, add, update, mobOf, nameOf, line, tag, whereHtml, canvasHtml, watch, lower, HTML, CSS, attach };

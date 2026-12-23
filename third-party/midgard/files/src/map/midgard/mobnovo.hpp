@@ -1,0 +1,78 @@
+// Midgard -- Monstros criados no jogo (#1048) e aparência de qualquer monstro (#1049), épico 66. Regra: DEC-43.
+// Plano: ro-source/docs/editor-monstros/PLANO.md. Quem atende a janela é o mobedit (@mobedui); aqui moram o cadastro e o que ele muda no mundo.
+//
+// Monstro criado: IDs 31.000 a 31.999, dados em sequência a partir de 31234. Na memória é um s_mob_db copiado da base **como o jogo a trazia**
+// (atributos, drops, habilidades); o que muda vai por cima, nas mesmas tabelas de qualquer monstro editado (midgard_mobedit_drop, _attr, _extra).
+// Refeito no boot e no mob_reload, antes das edições. Base 0 = do zero (corpo de Poring, sem drops nem habilidades).
+//   - Não aparece em lugar nenhum até ser invocado ou ganhar um mapa: é o rascunho dele.
+//   - Nunca some do banco: "excluir" é só desativar (decisão do usuário): sai dos mapas e não pode ser invocado; volta com tudo.
+//   - Não conta no progresso (Bestiário, Álbum, Arsenal, Chefes, Caçadas): mob_created() é a porta em cada um (pendência #1139).
+//
+// Aparência e mapas (`ex`), texto "chave=valor;..." em midgard_mobedit_extra (histórico em _extra_hist, com o mesmo `op` dos drops e atributos):
+//   n nome em encodeURIComponent, até 23 bytes (só criado) · s desenho: ID de outro monstro ou arquivo próprio `ro_m<id>_<8 hex>` ·
+//   z tamanho em % (30 a 400) · e efeitos visuais que ficam ligados, "678.679" (EF_*, até 5) ou "-" (tira os do jogo) · w onde nasce, "mapa:quantos:segundos,..." (só criado)
+// O client recebe a lista inteira por `@mobedui visual` (todo jogador) e o aviso `@@event mobvisual` a cada mudança.
+//
+// Nascimento: um timer confere as listas dinâmicas dos mapas (moblist) com o que o cadastro pede, e só mexe na diferença. Assim o boot, um
+// salvamento e o @reloadscript (que esvazia as listas) usam o mesmo caminho. As nossas linhas têm SPAWN_MARK no `filepath`.
+#pragma once
+
+#include <memory>
+#include <string>
+
+#include <common/cbasetypes.hpp>
+
+struct s_mob_db;
+class map_session_data;
+
+namespace midgard {
+
+constexpr uint32 MOB_NEW_MIN = 31000, MOB_NEW_MAX = 31999, MOB_NEW_FIRST = 31234;
+/// Monstro criado no editor. Barato: o jogo não usa a faixa.
+constexpr bool mob_created(uint32 id) { return id >= MOB_NEW_MIN && id <= MOB_NEW_MAX; }
+
+/// Lê as tabelas e põe os criados no mob_db. Antes de qualquer edição.
+void mobnovo_load();
+/// mob_reload: o mob_db foi refeito; põe os criados de volta.
+void mobnovo_rebuild();
+/// Nome, aparência e nascimento por cima do mob_db (depois do load/rebuild).
+void mobnovo_apply();
+void mobnovo_final();
+
+/// 0 = do jogo, 1 = criado e ativo, 2 = criado e desativado.
+int32 mobnovo_state(uint32 id);
+uint32 mobnovo_base(uint32 id);
+/// Cria a partir da base (0 = do zero). Devolve o ID; 0 = `err` diz por quê. Não copia as edições da base: quem chama faz.
+uint32 mobnovo_create(uint32 base, const std::string& name, const std::string& por, std::string& err);
+/// Desativa (sai dos mapas, inclusive os vivos) ou reativa. false = erro no banco.
+bool mobnovo_enable(uint32 id, bool on, const std::string& por);
+
+/// Põe um do lado do GM, com as edições salvas, sem renascer. "" = ok.
+std::string mobnovo_summon(map_session_data& sd, uint32 id);
+/// Tira os que foram invocados por mobnovo_summon. Devolve quantos.
+int32 mobnovo_dismiss(uint32 id);
+/// Invocados daquele monstro que ainda estão vivos.
+int32 mobnovo_summoned(uint32 id);
+
+std::string mobnovo_extra(uint32 id);
+/// Confere e normaliza. "" = ok; senão o erro.
+std::string mobnovo_check(uint32 id, const std::string& text, std::string& out);
+/// Grava e aplica (`text` já normalizado). op 0 = sem histórico; `extra` = SQL na mesma transação.
+bool mobnovo_commit(uint32 id, const std::string& text, uint32 op, const std::string& por, const std::string& extra = "");
+/// "Voltar ao original": o criado mantém o nome e os mapas.
+std::string mobnovo_reset_text(uint32 id);
+/// Como era antes daquele salvamento; false = nada mudou desde então.
+bool mobnovo_before(uint32 id, uint32 op, std::string& out);
+uint32 mobnovo_last_op(uint32 id);
+std::string mobnovo_hist(uint32 id);
+/// [[id,"nome","desenho",tamanho,base,estado,"efeitos"],...]
+std::string mobnovo_visual();
+/// Arquivos próprios em uso por qualquer monstro ou versão do histórico: ["ro_m31234_...",...]. "" = erro no banco.
+std::string mobnovo_files();
+/// Confere os nascimentos agora (o timer faz a cada 3 s). Devolve quantas linhas mudou.
+int32 mobnovo_spawns_step();
+
+/// mobedit.cpp: o monstro como o jogo o trazia (atributos e drops sem edição).
+s_mob_db mobedit_pristine(const s_mob_db& mob);
+
+}  // namespace midgard

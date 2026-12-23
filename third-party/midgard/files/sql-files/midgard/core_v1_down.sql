@@ -49,3 +49,8 @@ DROP TABLE IF EXISTS `midgard_mobedit_drop`;
 DROP TABLE IF EXISTS `midgard_mobedit_hist`;
 DROP TABLE IF EXISTS `midgard_mobedit_attr`;
 DROP TABLE IF EXISTS `midgard_mobedit_attr_hist`;
+DROP TABLE IF EXISTS `midgard_mobedit_novo`;
+DROP TABLE IF EXISTS `midgard_mobedit_extra`;
+DROP TABLE IF EXISTS `midgard_mobedit_extra_hist`;
+DROP TABLE IF EXISTS `midgard_mobedit_luta`;
+DROP TABLE IF EXISTS `midgard_mobedit_luta_hist`;

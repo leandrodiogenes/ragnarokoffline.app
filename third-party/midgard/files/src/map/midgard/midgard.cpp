@@ -749,6 +749,52 @@ const std::vector<s_step>& core_steps() {
 			" KEY `mob_id` (`mob_id`, `op`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Monstros criados (#1048) e aparência de qualquer monstro (#1049): formato do `x` no mobnovo.hpp.
+		{ 42, "Editor de monstros: criar monstro e aparência", {
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_novo` ("
+			" `mob_id` int unsigned NOT NULL,"
+			" `estado` tinyint unsigned NOT NULL DEFAULT 1,"
+			" `base` int unsigned NOT NULL DEFAULT 0,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`mob_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_extra` ("
+			" `mob_id` int unsigned NOT NULL,"
+			" `x` varchar(1200) NOT NULL,"
+			" PRIMARY KEY (`mob_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_extra_hist` ("
+			" `hid` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `op` int unsigned NOT NULL,"
+			" `mob_id` int unsigned NOT NULL,"
+			" `x0` varchar(1200) NOT NULL,"
+			" `x1` varchar(1200) NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`hid`),"
+			" KEY `mob_id` (`mob_id`, `op`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
+		// Habilidades, fases e tipo dos monstros (#1050, #1051): formato do `x` no mobluta.hpp.
+		{ 43, "Editor de monstros: habilidades e fases", {
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_luta` ("
+			" `mob_id` int unsigned NOT NULL,"
+			" `x` text NOT NULL,"
+			" PRIMARY KEY (`mob_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_luta_hist` ("
+			" `hid` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `op` int unsigned NOT NULL,"
+			" `mob_id` int unsigned NOT NULL,"
+			" `x0` text NOT NULL,"
+			" `x1` text NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`hid`),"
+			" KEY `mob_id` (`mob_id`, `op`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

@@ -228,7 +228,7 @@ uint32 g_spawns_gen = 0;
 const t_spawns& spawns_now() {
 	const t_tick now = gettick();
 	if (g_spawns_gen == 0 || DIFF_TICK(now, g_spawns_at) >= SPAWN_TTL) {
-		g_spawns = mob_spawns();
+		g_spawns = mob_spawns(true);
 		g_spawns_at = now;
 		++g_spawns_gen;
 	}

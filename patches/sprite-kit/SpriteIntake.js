@@ -6,6 +6,7 @@
  *   import Intake from 'UI/Components/SpriteKit/SpriteIntake.js';
  *   const files = await Intake.fromDrop(event.dataTransfer);    // no próprio `drop` (o navegador esvazia o dataTransfer depois)
  *   const files = await Intake.choose({ folder: true });        // escolher no PC (arquivos ou pasta); null = desistiu
+ *   const list = Intake.pairs(files);                           // pares .spr + .act pelo nome, de qualquer coisa (monstro): [{ name, spr, act }]
  *   const list = Intake.group(files);                           // [{ name, kind: 'h' | 'r', files: Map(chave → arquivo), icon, art, ground, loose }]
  *
  * Reconhece macho (남) e fêmea (여) no nome ou na pasta, mesmo com o coreano embaralhado (latin-1, cp437, cp850), como sai de .rar e .zip
@@ -198,4 +199,19 @@ export function group(files) {
 	return list.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export default { fromDrop, fromInput, choose, unzip, classify, group, fixName };
+/** Pares .spr + .act pelo nome, sem olhar o que são (monstro, NPC): [{ name, spr, act }], com `spr` ou `act` null se falta o par. */
+export function pairs(files) {
+	const out = new Map();
+	for (const f of files) {
+		const path = fixName(f.path), ext = path.slice(-4).toLowerCase(), key = path.slice(0, -4).toLowerCase();
+		if (ext !== '.spr' && ext !== '.act') continue;
+		if (!out.has(key)) out.set(key, { name: path.slice(0, -4).split(/[\\/]/).pop(), spr: null, act: null });
+		out.get(key)[ext.slice(1)] ||= f;
+	}
+	const list = [...out.values()], loose = list.filter(p => !p.spr || !p.act);
+	if (list.length === 2 && loose.length === 2 && loose.some(p => p.spr) && loose.some(p => p.act))   // só dois arquivos, com nomes diferentes
+		return [{ name: loose.find(p => p.spr).name, spr: loose.find(p => p.spr).spr, act: loose.find(p => p.act).act }];
+	return list.sort((a, b) => (!a.spr || !a.act) - (!b.spr || !b.act) || a.name.localeCompare(b.name));
+}
+
+export default { pairs, fromDrop, fromInput, choose, unzip, classify, group, fixName };

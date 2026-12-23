@@ -77,7 +77,7 @@ export function create(ctx) {
 	const { now, put } = drops;
 	const keys = list => drops.keys(list).filter(k => k !== DRAWS);
 	const draws = (list = drops.edits()) => list.get(DRAWS)?.rate || 1;
-	const isMvp = () => ctx.ficha()?.ch === 2;
+	const isMvp = () => ctx.type() === 2;
 	/** [em quantos outros monstros, % com afixos] do item; o que entrou agora é perguntado ao servidor (`onde`). */
 	const about = item => ctx.ficha()?.it?.[item] || extra.get(item) || null;
 	const equip = item => ItemMeta.isEquip(item);

@@ -3,6 +3,10 @@
  * Plano: ro-source/docs/editor-monstros/PLANO.md. Servidor: módulo Midgard `mobedit` (@mobedui, mobedit.hpp).
  *
  * - Lista de todos os monstros do servidor com filtros; abas dos abertos (DocTabs); Ficha (só leitura), Drops e Histórico.
+ * - Novo monstro (#1048): NovoMonstro (copiar ou do zero), aba Onde nasce (MobWherePane) e Desativar. Aparência (#1049): MobVisualPane.
+ *   Nome, desenho, tamanho e mapas são o terceiro texto do rascunho, `draftE` (MobExtra); arquivo ainda não enviado fica em `art`.
+ * - Habilidades (MobSkillPane) e Chefe e fases (MobBossPane) (#1050, #1051): o quarto texto do rascunho, `draftL` (MobLuta).
+ * - MobLive: nome e desenho valem para todo jogador, não só o GM; quem pede e recebe é esta janela, mesmo fechada.
  * - Atributos (#1047): MobAttrPane, no mesmo Salvar, Desfazer e Histórico dos drops; o rascunho de cada aba são dois textos, `draft` (drops) e `draftA`.
  * - Drops: o mesmo cadastro da aba Onde cai do Editor de itens. Salvar aqui avisa o outro (evento `ro-drops`) e vice-versa; mudança ainda não
  *   salva fica por cima do que o outro gravou (DropRate.rebase).
@@ -26,9 +30,17 @@ import { RACES, ELEMENTS } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import MobFichaPane from './MobFichaPane.js';
 import MobDropsPane from './MobDropsPane.js';
 import MobAttrPane from './MobAttrPane.js';
+import MobVisualPane from './MobVisualPane.js';
+import MobWherePane from './MobWherePane.js';
+import MobSkillPane from './MobSkillPane.js';
+import MobBossPane from './MobBossPane.js';
+import MobLuta from './MobLuta.js';
+import MobExtra, { PENDING } from './MobExtra.js';
+import MobLive from './MobLive.js';
+import NovoMonstro from './NovoMonstro.js';
 
 const prefs = Preferences.get('MobEditorWindow', { w: 0, h: 0, tab: 'drops', chip: 'all', sort: 'lv', desc: false, any: false, dropUnit: 'one', farm: 100, open: [], openAct: 0 }, 1.0);
-const SIZE = { minW: 1040, minH: 640, defW: 1240, defH: 760 };
+const SIZE = { minW: 1180, minH: 640, defW: 1240, defH: 760 };
 const STEP = 200;   // linhas da lista por vez; o resto entra ao rolar
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const num = n => Number(n).toLocaleString('pt-BR');
@@ -43,8 +55,10 @@ const CSS = `
 .me-side{width:clamp(296px,25%,340px);flex:none;display:flex;flex-direction:column;border-right:1px solid var(--ui-line)}
 .me-flt{padding:var(--ui-pad);display:flex;flex-direction:column;gap:6px;flex:none}
 .me-flt .ui-search{width:100%}
-.me-chips{display:flex;gap:4px}
-.me-chips .ui-chip{padding-left:8px;padding-right:8px}
+.me-chips{display:flex;gap:3px;justify-content:space-between}
+.me-chips .ui-chip{padding-left:4px;padding-right:4px;font-size:calc(var(--ui-fs) - 1px)}
+
+.me-new{display:flex;gap:6px}.me-new .me-make{flex:1}
 .me-chips .n{color:var(--ui-tx-3);display:inline-block;min-width:2ch;font-variant-numeric:tabular-nums}
 .me-r{display:flex;gap:6px;align-items:center}
 .me-r .ui-select{flex:1;min-width:0}.me-r .ui-select select{width:100%}
@@ -71,6 +85,7 @@ const CSS = `
 .me-head h3{margin:0;display:flex;align-items:center;gap:8px;font-size:calc(var(--ui-fs) + 2px);min-width:0}
 .me-head h3 span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .me-head .ui-tag{flex:none}
+.me-tag{display:flex;gap:4px;flex:none}
 .me-head .sub{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .me-tabs{margin:6px var(--ui-pad) 0;flex:none}
 .me-tabs .c{display:inline-block;min-width:2ch;text-align:center}
@@ -84,6 +99,7 @@ const CSS = `
 .me-hist .nw{white-space:nowrap}
 .me-foot .st{flex:1;min-width:80px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .me-foot .ui-btn{min-width:100px}
+.me-head .me-off{min-width:92px}
 .me-foot .me-reset{min-width:150px}.me-foot .me-save{min-width:130px}
 .ui-dialog{z-index:110}
 .ui-dialog[hidden]{display:none}
@@ -95,14 +111,15 @@ const CSS = `
 .ui-dialog .box.wide{width:min(900px,94%);height:86%}
 `;
 
-const win = new GUIComponent('MobEditorWindow', CSS + MobPicker.CSS + DropRate.CSS + MobFichaPane.CSS + MobDropsPane.CSS + MobAttrPane.CSS);
+const win = new GUIComponent('MobEditorWindow', CSS + MobPicker.CSS + DropRate.CSS + MobFichaPane.CSS + MobDropsPane.CSS + MobAttrPane.CSS + MobVisualPane.CSS + MobWherePane.CSS + NovoMonstro.CSS + MobSkillPane.CSS + MobBossPane.CSS);
 win.render = () => `<div id="MobEditorWindow" class="ui-win ui-scope">
 <div class="me-title ui-win-title"><span class="ui-title-text">Editor de monstros<small>só GM · muda na hora, sem reiniciar</small></span>
 	<button class="ui-titlebtn me-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x me-close" title="Fechar (Esc)">×</button></div>
 <div class="ui-win-body">
 	<div class="me-side"><div class="me-flt">
+		<div class="me-new"><button class="ui-btn me-make" title="Cria um monstro seu, copiando outro ou do zero. Só aparece no jogo quando você invocar ou escolher um mapa">+ Novo monstro…</button><button class="ui-btn ghost me-copy" disabled title="Novo monstro igual ao que está aberto">Copiar este…</button></div>
 		<input class="me-q" data-ui-search placeholder="Nome ou ID"><input class="me-qm" data-ui-search placeholder="Mapa onde nasce (nome ou código)">
-		<div class="me-chips"><button class="ui-chip" data-c="all">Todos</button><button class="ui-chip" data-c="ed" title="Monstros com drop ou atributo mudado">Mudados <span class="n">0</span></button><button class="ui-chip" data-c="1">Chefes</button><button class="ui-chip" data-c="2">MVPs</button></div>
+		<div class="me-chips"><button class="ui-chip" data-c="all">Todos</button><button class="ui-chip" data-c="ed" title="Monstros com alguma coisa mudada, e os criados">Mudados <span class="n">0</span></button><button class="ui-chip" data-c="new" title="Criados aqui">Criados</button><button class="ui-chip" data-c="1">Chefes</button><button class="ui-chip" data-c="2">MVPs</button></div>
 		<div class="me-r"><span class="ui-select"><select class="me-race" title="Raça">${opt(RACES, 'Toda raça')}</select></span><span class="ui-select"><select class="me-ele" title="Elemento">${opt(ELEMENTS, 'Todo elemento')}</select></span></div>
 		<div class="me-r"><label>Nível <input class="ui-input lv me-lo" inputmode="numeric" placeholder="de"> a <input class="ui-input lv me-hi" inputmode="numeric" placeholder="até"></label>
 			<span class="ui-select"><select class="me-sort" title="Ordem da lista"><option value="lv">Por nível</option><option value="name">Por nome</option><option value="id">Por ID</option></select></span><button class="ui-iconbtn me-dir"></button></div>
@@ -111,10 +128,10 @@ win.render = () => `<div id="MobEditorWindow" class="ui-win ui-scope">
 	<div class="me-main">
 		<div class="me-open" title="Monstros abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa"></div>
 		<div class="me-head"><span class="me-pic"></span><div class="who"><h3><span class="me-name">Escolha um monstro na lista</span><span class="me-tag"></span></h3><div class="sub me-sub">&nbsp;</div></div>
-			<button class="ui-btn me-best" disabled title="Abre o Bestiário neste monstro">Ver no Bestiário</button></div>
-		<div class="ui-tabs me-tabs"><button data-p="ficha">Ficha</button><button data-p="attr">Atributos <span class="c me-an">0</span></button><button data-p="drops">Drops <span class="c me-dn">0</span></button><button data-p="hist">Histórico <span class="c me-hn">0</span></button></div>
-		<div class="me-panes">${MobFichaPane.HTML}${MobAttrPane.HTML}${MobDropsPane.HTML}
-			<div class="pane" data-p="hist" hidden><div class="col"><div class="hint">Cada salvamento guarda como era antes, de atributos e de drops, inclusive o que foi mudado neste monstro pela aba Onde cai do Editor de itens.</div>
+			<button class="ui-btn me-off" disabled>Desativar</button><button class="ui-btn me-best" disabled title="Abre o Bestiário neste monstro">Ver no Bestiário</button></div>
+		<div class="ui-tabs me-tabs"><button data-p="ficha">Ficha</button><button data-p="attr">Atributos <span class="c me-an">0</span></button><button data-p="visual">Aparência <span class="c me-vn">0</span></button><button data-p="skills">Habilidades <span class="c me-sn">0</span></button><button data-p="boss">Chefe e fases <span class="c me-bn">0</span></button><button data-p="drops">Drops <span class="c me-dn">0</span></button><button data-p="mapas">Onde nasce <span class="c me-wn">0</span></button><button data-p="hist">Histórico <span class="c me-hn">0</span></button></div>
+		<div class="me-panes">${MobFichaPane.HTML}${MobAttrPane.HTML}${MobVisualPane.HTML}${MobSkillPane.HTML}${MobBossPane.HTML}${MobDropsPane.HTML}${MobWherePane.HTML}
+			<div class="pane" data-p="hist" hidden><div class="col"><div class="hint">Cada salvamento guarda como era antes, de tudo, inclusive o que foi mudado neste monstro pela aba Onde cai do Editor de itens.</div>
 				<div class="ui-panel me-hist"><table class="ui-table"><thead><tr><th>Quando</th><th>Quem</th><th>O que mudou</th><th></th></tr></thead><tbody class="me-hb"></tbody></table></div></div></div></div>
 	</div>
 </div>
@@ -151,10 +168,11 @@ async function training(line) {
 // ---------------------------------------------------------------- estado
 let cat = null;                 // Map id → monstro (MobPicker)
 let edited = new Set();         // monstros com drop editado
-let openTabs = [], act = null;  // { id, saved, draft, savedA, draftA, ficha, temp }; texto das edições de drops e de atributos (A)
-let busy = false, docTabs = null, fichaPane = null, dropsPane = null, attrPane = null, resizer = null;
+let openTabs = [], act = null;  // { id, saved, draft, savedA, draftA, savedE, draftE, art, ficha, temp }; textos das edições: drops, atributos (A), aparência e mapas (E), luta (L)
+let busy = false, docTabs = null, fichaPane = null, dropsPane = null, attrPane = null, visualPane = null, wherePane = null, skillPane = null, bossPane = null, resizer = null;
 const nameOf = id => MobPicker.nameOf(id);
-const dirty = t => !!t && (t.draft !== t.saved || t.draftA !== t.savedA);
+const dirty = t => !!t && (t.draft !== t.saved || t.draftA !== t.savedA || t.draftE !== t.savedE || t.draftL !== t.savedL);
+const blankTab = (id, temp) => ({ id, saved: '', draft: '', savedA: '', draftA: '', savedE: '', draftE: '', savedL: '', draftL: '', art: null, ficha: null, temp });
 const visible = tab => win.__active && prefs.tab === tab;
 
 // ---------------------------------------------------------------- lista
@@ -180,20 +198,22 @@ function paintDir() {
 	b.textContent = d ? '↓' : '↑';
 	b.title = `${{ lv: d ? 'Do maior nível para o menor' : 'Do menor nível para o maior', name: d ? 'De Z a A' : 'De A a Z', id: d ? 'Do maior ID para o menor' : 'Do menor ID para o maior' }[prefs.sort] || ''} (clique inverte)`;
 }
-function paintList() {
+/** `stay`: a lista é refeita no mesmo lugar da rolagem. */
+function paintList(stay = false) {
 	const box = $('.me-list');
 	if (!box || !cat) return;
 	const q = lower($('.me-q').value.trim()), qm = lower($('.me-qm').value.trim()), byId = /^\d+$/.test(q), lo = Number($('.me-lo').value) || 0, hi = Number($('.me-hi').value) || Infinity;
 	const race = $('.me-race').value, ele = $('.me-ele').value, only = !prefs.any, chip = prefs.chip, sort = prefs.sort, dir = prefs.desc ? -1 : 1;
-	hits = [...cat.values()].filter(m => (chip === 'all' || (chip === 'ed' ? edited.has(m.id) : m.boss === Number(chip))) && m.lv >= lo && m.lv <= hi && (!race || m.race === +race) && (!ele || m.ele === +ele)
-		&& (!only || m.maps.length || chip === 'ed') && (!q || (byId ? String(m.id).startsWith(q) : lower(m.name).includes(q) || lower(m.en).includes(q)))
+	hits = [...cat.values()].filter(m => (chip === 'all' || (chip === 'ed' ? edited.has(m.id) : chip === 'new' ? m.made : m.boss === Number(chip))) && m.lv >= lo && m.lv <= hi && (!race || m.race === +race) && (!ele || m.ele === +ele)
+		&& (!only || m.maps.length || m.made || chip === 'ed') && (!q || (byId ? String(m.id).startsWith(q) : lower(m.name).includes(q) || lower(m.en).includes(q)))
 		&& (!qm || m.maps.some(([x]) => x.includes(qm) || lower(mapDisplay(x)).includes(qm))))
 		.sort((a, b) => (sort === 'name' ? collator.compare(a.name, b.name) : sort === 'id' ? a.id - b.id : a.lv - b.lv) * dir || a.id - b.id);
+	const top = stay === true ? box.scrollTop : 0, need = top ? shown : 0;
 	shown = 0;
 	box.replaceChildren();
-	box.scrollTop = 0;
-	if (hits.length) more();
-	else box.innerHTML = `<div class="ui-empty">${chip === 'ed' && !edited.size ? 'Nenhum monstro mudado ainda.' : 'Nenhum monstro com esse filtro.'}</div>`;
+	if (hits.length) do more(); while (shown < Math.min(need, hits.length));
+	else box.innerHTML = `<div class="ui-empty">${chip === 'ed' && !edited.size ? 'Nenhum monstro mudado ainda.' : chip === 'new' ? 'Nenhum monstro criado com esse filtro.' : 'Nenhum monstro com esse filtro.'}</div>`;
+	box.scrollTop = top;
 	$('.me-tot').textContent = `${num(hits.length)} ${hits.length === 1 ? 'monstro' : 'monstros'}`;
 	marks();
 }
@@ -225,7 +245,7 @@ function select(id, { tab = '', keep = false } = {}) {
 	id = Number(id);
 	let t = openTabs.find(x => x.id === id);
 	if (!t) {
-		t = { id, saved: '', draft: '', savedA: '', draftA: '', ficha: null, temp: !keep };
+		t = blankTab(id, !keep);
 		const reuse = keep ? -1 : openTabs.findIndex(x => x.temp && !dirty(x));
 		if (reuse >= 0) openTabs[reuse] = t;
 		else openTabs.splice(act ? openTabs.indexOf(act) + 1 : openTabs.length, 0, t);
@@ -247,13 +267,20 @@ async function load(t) {
 function take(t, f, clean = false) {
 	t.draft = clean || t.draft === t.saved ? f.dr : DropRate.rebase(t.saved, t.draft, f.dr);
 	t.draftA = clean || t.draftA === t.savedA ? f.at : MobAttrPane.rebase(t.savedA, t.draftA, f.at);
+	t.draftE = clean || t.draftE === t.savedE ? f.ex : MobExtra.rebase(t.savedE, t.draftE, f.ex);
+	if (MobExtra.parse(t.draftE).s !== PENDING) t.art = null;
 	t.saved = f.dr;
 	t.savedA = f.at;
+	t.savedE = f.ex;
+	t.draftL = clean || t.draftL === t.savedL ? f.lu : MobLuta.rebase(t.savedL, t.draftL, f.lu);
+	t.savedL = f.lu;
 	t.ficha = f;
-	const on = !!(f.dr || f.at);
+	const on = !!(f.dr || f.at || f.ex || f.lu);
 	if (edited.has(t.id) !== on) { if (on) edited.add(t.id); else edited.delete(t.id); marks(); }
 	// a lista e o alto da ficha mostram nível, raça e elemento: acompanham a mudança
-	if (MobPicker.update(t.id, { lv: f.lv, race: f.race, ele: f.ele, eleLv: f.elv, size: f.size })) for (const li of $$('.me-li')) if (Number(li.dataset.id) === t.id) li.querySelector('small').textContent = lineOf(cat.get(t.id));
+	const m = cat?.get(t.id), was = m && `${m.made}|${m.name}`;
+	if (m) { m.maps = [...f.maps].sort((a, b) => b[1] - a[1]); if (f.nv) { m.made = f.nv; m.name = m.en = MobExtra.parse(f.ex).n; } if (was !== `${m.made}|${m.name}`) { paintList(true); paintTabs(); } }
+	if (MobPicker.update(t.id, { lv: f.lv, race: f.race, ele: f.ele, eleLv: f.elv, size: f.size, boss: f.ch })) for (const li of $$('.me-li')) if (Number(li.dataset.id) === t.id) li.querySelector('small').textContent = lineOf(cat.get(t.id));
 	if (t === act) paint();
 	docTabs?.mark(t.id, { dirty: dirty(t) });
 }
@@ -282,28 +309,43 @@ function paint() {
 	$('.me-name').textContent = id ? nameOf(id) : 'Escolha um monstro na lista';
 	$('.me-tag').innerHTML = m ? MobPicker.tag(m) : '';
 	$('.me-sub').textContent = m ? `${MobPicker.line(m)}${act.ficha ? ` · ${act.ficha.aegis}` : ''}` : '\u00a0';
-	$('.me-best').disabled = !id;
+	const nv = act?.ficha?.nv || 0, off = $('.me-off');
+	$('.me-best').disabled = !id || !!m?.made;
+	$('.me-copy').disabled = !id;
+	off.disabled = busy || !nv;
+	off.textContent = nv === 2 ? 'Reativar' : 'Desativar';
+	off.title = nv === 2 ? 'Volta a valer, com os mesmos mapas' : nv ? 'Some do jogo na hora, sem apagar nada: dá para reativar' : 'Só monstro criado aqui pode ser desativado';
 	fichaPane?.paint();
 	attrPane?.paint();
+	visualPane?.paint();
+	skillPane?.paint();
+	bossPane?.paint();
 	dropsPane?.paint();
+	wherePane?.paint();
 	if (prefs.tab === 'hist') loadHist();
 	foot();
 }
 function foot() {
-	const d = dirty(act), f = act?.ficha, n = act ? DropRate.parseEdits(act.saved).size + Object.keys(MobAttrPane.parse(act.savedA)).length : 0, reset = $('.me-reset');
+	const d = dirty(act), f = act?.ficha, n = act ? DropRate.parseEdits(act.saved).size + Object.keys(MobAttrPane.parse(act.savedA)).length + MobExtra.changes('', act.savedE, ['s', 'z', 'e', 'w']) + (f ? MobLuta.counts(act.savedL, f.lu0).skills + MobLuta.counts(act.savedL, f.lu0).boss : 0) : 0, reset = $('.me-reset');
 	$('.me-dn').textContent = String(dropsPane?.count() || 0);
 	$('.me-an').textContent = String(attrPane?.count() || 0);
+	$('.me-vn').textContent = String(act ? MobExtra.changes('', act.draftE, ['s', 'z', 'e']) : 0);
+	const luta = act && f ? MobLuta.counts(act.draftL, f.lu0) : { all: 0, boss: 0 };
+	$('.me-sn').textContent = String(luta.all);
+	$('.me-bn').textContent = String(luta.boss);
+	$('.me-wn').textContent = String(f ? (f.nv ? MobExtra.parse(act.draftE).w.length : f.maps.length) : 0);
 	$('.me-hn').textContent = String(f?.dh || 0);
 	$('.me-save').disabled = $('.me-discard').disabled = !d || busy;
 	$('.me-undo').disabled = busy || !f?.dh;
-	reset.disabled = busy || !(act?.saved || act?.savedA);
+	reset.disabled = busy || !(act?.saved || act?.savedA || act?.savedL || MobExtra.changes('', act?.savedE, ['s', 'z', 'e']));
+	reset.title = f?.nv ? 'Tira todas as mudanças: fica igual ao monstro que serviu de modelo. O nome e os mapas ficam (2 cliques)' : 'Tira todas as mudanças: atributos, desenho e drops voltam a ser os do jogo (2 cliques)';
 	if (reset.disabled) reset.classList.remove('armed');
-	$('.me-st').textContent = !act ? '\u00a0' : busy ? 'Gravando…' : !f ? 'Lendo o servidor…' : d ? 'Mudanças não salvas' : n ? `${n} ${n === 1 ? 'mudança' : 'mudanças'} · igual ao que está no jogo` : 'Como no jogo';
+	$('.me-st').textContent = !act ? '\u00a0' : busy ? 'Gravando…' : !f ? 'Lendo o servidor…' : d ? 'Mudanças não salvas' : n ? `${n} ${n === 1 ? 'mudança' : 'mudanças'} · igual ao que está no jogo` : f.nv ? 'Igual ao modelo' : 'Como no jogo';
 	if (act?.temp && d) act.temp = false;
 	if (act) docTabs?.mark(act.id, { dirty: d, temp: act.temp });
 }
 function setTab(tab) {
-	prefs.tab = ['ficha', 'attr', 'drops', 'hist'].includes(tab) ? tab : 'drops';
+	prefs.tab = ['ficha', 'attr', 'visual', 'skills', 'boss', 'drops', 'mapas', 'hist'].includes(tab) ? tab : 'drops';
 	prefs.save?.();
 	$$('.me-tabs > button').forEach(b => b.classList.toggle('on', b.dataset.p === prefs.tab));
 	$$('.me-panes > .pane').forEach(p => (p.hidden = p.dataset.p !== prefs.tab));
@@ -312,7 +354,7 @@ function setTab(tab) {
 
 // ---------------------------------------------------------------- salvar, desfazer, histórico
 /** `resort`: a lista volta à ordem de chance (depois de Desfazer, Voltar...); ao Salvar ela fica como está, sem pular. */
-async function step(line, okText, resort = true) {
+async function step(line, okText, resort = true, clean = true) {
 	if (busy || !act) return false;
 	const t = act;
 	busy = true;
@@ -321,7 +363,7 @@ async function step(line, okText, resort = true) {
 		const f = JSON.parse(await call(line, 15000));
 		busy = false;
 		if (resort) dropsPane.forget();
-		take(t, f, true);
+		take(t, f, clean);
 		if (okText) toast(okText, 'ok');
 		return true;
 	} catch (error) {
@@ -332,10 +374,20 @@ async function step(line, okText, resort = true) {
 		paint();
 	}
 }
-function save() {
-	if (!dirty(act)) return false;
-	const dr = act.draft !== act.saved, at = act.draftA !== act.savedA;
-	return step(`set ${act.id}${dr ? ` dr=${act.draft}` : ''}${at ? ` at=${act.draftA}` : ''}`, at ? 'Salvo. Quem já está no mapa mudou na hora.' : 'Salvo. O monstro já dropa assim, sem reiniciar.', false);
+async function save() {
+	if (busy || !dirty(act)) return false;
+	const t = act, dr = t.draft !== t.saved, at = t.draftA !== t.savedA, ex = t.draftE !== t.savedE, lu = t.draftL !== t.savedL;
+	if (MobExtra.parse(t.draftE).s === PENDING) {   // o arquivo vai primeiro ao launcher: o servidor só guarda o nome dele
+		busy = true;
+		paint();
+		try {
+			const file = await MobVisualPane.upload(t.id, t.art);
+			t.draftE = MobExtra.text({ ...MobExtra.parse(t.draftE), s: file });
+			t.art = null;
+		} catch (error) { toast(error.message || String(error), 'bad'); return false; } finally { busy = false; paint(); }
+		if (t !== act) { toast(`O desenho de ${nameOf(t.id)} foi enviado, mas falta salvar: volte à aba dele.`, 'warn'); return false; }
+	}
+	return step(`set ${t.id}${dr ? ` dr=${t.draft}` : ''}${at ? ` at=${t.draftA}` : ''}${ex ? ` ex=${t.draftE}` : ''}${lu ? ` lu=${t.draftL}` : ''}`, at || ex || lu ? 'Salvo. Quem já está no mapa mudou na hora.' : 'Salvo. O monstro já dropa assim, sem reiniciar.', false);
 }
 async function loadHist() {
 	const body = $('.me-hb'), t = act;
@@ -344,6 +396,8 @@ async function loadHist() {
 		const got = JSON.parse(await call(`hist ${t.id}`)), ops = new Map();   // drops e atributos salvos juntos são uma linha só
 		for (const [op, at, por, rows] of got.dr || []) ops.set(op, [op, at, por, rows.map(x => MobDropsPane.opText(x))]);
 		for (const [op, at, por, x0, x1] of got.at || []) { const o = ops.get(op) || [op, at, por, []]; o[3] = [...MobAttrPane.histLines(x0, x1, t.ficha?.o || {}), ...o[3]]; ops.set(op, o); }
+		for (const [op, at, por, x0, x1] of got.ex || []) { const o = ops.get(op) || [op, at, por, []]; o[3] = [...MobExtra.histLines(x0, x1, nameOf, mapDisplay), ...o[3]]; ops.set(op, o); }
+		for (const [op, at, por, x0, x1] of got.lu || []) { const o = ops.get(op) || [op, at, por, []]; o[3] = [...MobLuta.histLines(x0, x1, MobSkillPane.words, t.ficha?.lu0 || ''), ...o[3]]; ops.set(op, o); }
 		const list = [...ops.values()].sort((a, b) => b[0] - a[0]);
 		if (t !== act || prefs.tab !== 'hist') return;
 		const who = s => { try { return decodeURIComponent(s); } catch { return s; } };
@@ -385,6 +439,10 @@ function confirmDialog(title, text, ok) {
 const help = () => dialog(`<h3>Editor de monstros</h3>
 	<p>Muda a força e o que cada monstro solta, <b>sem reiniciar</b> nada. Vale na hora para todos, até para os monstros que já estão no mapa. Nenhum arquivo do jogo é editado: dá sempre para voltar ao original.</p>
 	<p><b>Atributos:</b> embaixo de cada número aparece o que ele faz com o <b>seu</b> personagem. Em <b>Desafio</b> você diz o que quer (durar 60 s, tirar 20% do seu HP) e a janela acha os números. <b>Testar no Campo de Treino</b> põe o monstro na sua frente sem salvar nada; lá não cai loot. Bestiário, Álbum e Arsenal contam sempre pelo monstro original.</p>
+	<p><b>Novo monstro:</b> copia um que existe ou começa do zero. Ele só aparece quando você invoca ou escolhe um mapa em <b>Onde nasce</b>. Não conta para Bestiário, Álbum nem Caçadas. <b>Desativar</b> tira ele do jogo sem apagar nada.</p>
+	<p><b>Aparência:</b> desenho de outro monstro, arquivo seu (.spr e .act), cor e tamanho. O desenho original do jogo nunca é mexido.</p>
+	<p><b>Habilidades:</b> cada linha é uma frase: quando, o quê, em quem e com que frequência. Clique numa para mudar à direita. As do jogo que você tira ficam no fim, para devolver.</p>
+	<p><b>Chefe e fases:</b> o monstro criado pode virar chefe ou MVP. As fases mudam força, tamanho, efeitos, fala e capangas quando o HP chega na porcentagem escolhida, em qualquer monstro.</p>
 	<p><b>Chance:</b> é a que vale no jogo e não muda com as taxas do servidor. Equipamento cai no máximo 1 por abate, parte das vezes com afixos.</p>
 	<p><b>Prêmio de MVP:</b> cada morte sorteia um prêmio, em ordem embaralhada. Em <b>Sorteios por morte</b> você escolhe mais de um para aquele MVP; o mesmo prêmio não sai duas vezes.</p>
 	<p><b>A cada N abates:</b> quantos itens caem em média, quanto valem no NPC e o zeny que o próprio monstro dá. Escolha o N.</p>
@@ -392,9 +450,13 @@ const help = () => dialog(`<h3>Editor de monstros</h3>
 	<div class="acts"><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`, 'sm').addEventListener('click', e => { if (e.target.closest('[data-a]')) closeDialog(); });
 
 // ---------------------------------------------------------------- abrir, fechar, Esc
-win.setTransport = fn => { ask = fn; };
+win.setTransport = fn => { ask = fn; MobLive.setTransport(fn); };
+/** `@@event mobvisual`: nome ou desenho de algum monstro mudou. */
+win.serverEvent = () => MobLive.sync(true);
+/** `@@event mobfase`: um monstro por perto mudou de fase. */
+win.phaseEvent = text => MobLive.phase(text);
 /** MapEngine, a cada mapa pronto: o teleporte desmonta tudo; a janela volta se estava aberta. */
-win.mapReady = function () { if (this.keepOpen && !this.__active && ItemEditLive.isGM()) this.append(); };
+win.mapReady = function () { MobLive.sync(); if (this.keepOpen && !this.__active && ItemEditLive.isGM()) this.append(); };
 win.open = function (id, tab) {
 	if (!ItemEditLive.isGM()) { NotifyCenter.aviso({ title: 'Editor de monstros', text: 'Só GM 99 usa o editor de monstros.' }); return; }
 	this.keepOpen = true;
@@ -409,7 +471,7 @@ win.onKeyDown = function (event) {
 	if (!closeDialog()) this.close();
 	return false;
 };
-win.onRemove = function () { fichaPane?.stop(); };
+win.onRemove = function () { fichaPane?.stop(); visualPane?.stop(); };
 let start = Promise.resolve();   // a lista de monstros chegou (nomes e filtros)
 win.onAppend = function () {
 	resizer?.apply();
@@ -420,7 +482,7 @@ win.onAppend = function () {
 		cat = c.mobs;
 		paintList();
 		if (!openTabs.length) {
-			for (const id of prefs.open || []) if (cat.has(Number(id))) openTabs.push({ id: Number(id), saved: '', draft: '', savedA: '', draftA: '', ficha: null, temp: false });
+			for (const id of prefs.open || []) if (cat.has(Number(id))) openTabs.push(blankTab(Number(id), false));
 			act = openTabs.find(t => t.id === Number(prefs.openAct)) || openTabs[0] || null;
 		}
 		paintTabs();
@@ -435,10 +497,17 @@ win.init = function () {
 	this.draggable('.me-title');
 	resizer = WinResize.attach(this, { box: () => $('#MobEditorWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH } });
 	const ctx = { $, $$, prefs, toast, esc, call, dialog, closeDialog, nameOf, visible, root: () => win.getRoot(), busy: () => busy, sel: () => act?.id || 0, ficha: () => act?.ficha || null, draft: () => act?.draft || '',
-		write: text => { if (act) { act.draft = text; foot(); } }, attrs: () => act?.draftA || '', writeAttrs: text => { if (act) { act.draftA = text; foot(); } }, training, mobs: () => [...(cat?.values() || [])], open: id => select(id, { keep: true }) };
+		write: text => { if (act) { act.draft = text; foot(); } }, attrs: () => act?.draftA || '', writeAttrs: text => { if (act) { act.draftA = text; foot(); } }, training, step: (line, text) => step(line, text, false, false),
+		extra: () => act?.draftE || '', writeExtra: text => { if (act) { act.draftE = text; foot(); } }, luta: () => act?.draftL || '', savedLuta: () => act?.savedL || '', writeLuta: text => { if (act) { act.draftL = text; foot(); } }, type: () => bossPane?.type() || 0,
+		art: () => act?.art || null, setArt: art => { if (act) act.art = art; },
+		 mobs: () => [...(cat?.values() || [])], open: id => select(id, { keep: true }) };
 	fichaPane = MobFichaPane.create(ctx);
 	dropsPane = MobDropsPane.create(ctx);
 	attrPane = MobAttrPane.create(ctx);
+	visualPane = MobVisualPane.create(ctx);
+	wherePane = MobWherePane.create(ctx);
+	skillPane = MobSkillPane.create(ctx);
+	bossPane = MobBossPane.create(ctx);
 	docTabs = DocTabs.attach($('.me-open'), {
 		empty: 'Nenhum monstro aberto: escolha um na lista.',
 		onSelect: k => { const t = openTabs.find(x => x.id === Number(k)); select(t.id, { keep: !t.temp }); },
@@ -449,9 +518,25 @@ win.init = function () {
 	$('.me-help').addEventListener('click', help);
 	$('.me-tabs').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (b) setTab(b.dataset.p); });
 	$('.me-best').addEventListener('click', () => { if (act) UIManager.components.BestiarioWindow?.showMob?.(act.id); });
-	const later = () => { clearTimeout(timer); timer = setTimeout(paintList, 150); };
+	const make = base => NovoMonstro.open(ctx, { base, done: async (f, name) => {
+		await MobLive.sync(true);   // o client passa a conhecer o nome e o desenho
+		MobPicker.add({ id: f.id, name, lv: f.lv, race: f.race, ele: f.ele, eleLv: f.elv, size: f.size, boss: f.ch, maps: [], made: 1 });
+		edited.add(f.id);
+		paintList(true);
+		select(f.id, { tab: 'attr', keep: true });
+		toast(`${name} foi criado. Ele só aparece no jogo quando você invocar ou escolher um mapa em Onde nasce.`, 'ok');
+	} });
+	$('.me-make').addEventListener('click', () => { if (cat) make(0); });
+	$('.me-copy').addEventListener('click', () => { if (!cat || !act) return; if (dirty(act)) toast('O que você ainda não salvou neste monstro não vai para a cópia.', 'warn'); make(act.id); });
+	$('.me-off').addEventListener('click', async () => {
+		const t = act, off = t?.ficha?.nv === 1;
+		if (!t?.ficha?.nv || (off && !(await confirmDialog('Desativar este monstro?', `${esc(nameOf(t.id))} some de todos os mapas agora. Nada é apagado: dá para reativar quando quiser.`, 'Desativar')))) return;
+		if (t !== act) return;
+		step(`${off ? 'desativar' : 'reativar'} ${t.id}`, off ? 'Desativado: saiu do jogo.' : 'Reativado: voltou aos mapas dele.', false, false);
+	});
+	const later = () => { clearTimeout(timer); timer = setTimeout(() => paintList(), 150); };
 	for (const c of ['.me-q', '.me-qm', '.me-lo', '.me-hi']) $(c).addEventListener('input', later);
-	for (const c of ['.me-race', '.me-ele']) $(c).addEventListener('change', paintList);
+	for (const c of ['.me-race', '.me-ele']) $(c).addEventListener('change', () => paintList());
 	$('.me-sort').value = prefs.sort;
 	$('.me-sort').addEventListener('change', e => { prefs.sort = e.target.value; prefs.save?.(); paintDir(); paintList(); });
 	$('.me-dir').addEventListener('click', () => { prefs.desc = !prefs.desc; prefs.save?.(); paintDir(); paintList(); });
@@ -466,7 +551,7 @@ win.init = function () {
 	list.addEventListener('dblclick', e => { const li = e.target.closest('.me-li[data-id]'); if (li) select(Number(li.dataset.id), { keep: true }); });
 	MobTooltip.delegate(list, '.me-li canvas', el => Number(el.dataset.id));
 	$('.me-save').addEventListener('click', save);
-	$('.me-discard').addEventListener('click', () => { if (act) { act.draft = act.saved; act.draftA = act.savedA; dropsPane.forget(); paint(); } });
+	$('.me-discard').addEventListener('click', () => { if (act) { act.draft = act.saved; act.draftA = act.savedA; act.draftE = act.savedE; act.draftL = act.savedL; act.art = null; dropsPane.forget(); paint(); } });
 	$('.me-undo').addEventListener('click', async () => {
 		if (dirty(act) && !(await confirmDialog('Desfazer o último salvamento?', 'As mudanças que você ainda não salvou neste monstro se perdem.', 'Desfazer'))) return;
 		step(`undo ${act.id}`, 'Voltou ao que era antes do último salvamento.');
@@ -484,6 +569,14 @@ win.init = function () {
 	});
 };
 
+window.addEventListener('ro-mobvisual', e => {   // nome ou desenho novo: a lista e o alto da ficha acompanham
+	if (!win.__active || !cat) return;
+	paintList(true);
+	paintTabs();
+	if (act && e.detail.ids.includes(act.id)) { $('.me-pic').dataset.id = ''; fichaPane?.stop(); }
+	paint();
+});
+
 // Drops mudados pelo Editor de itens ou por outro GM: a aba à vista relê; as outras releem quando forem abertas (select chama load)
 window.addEventListener('ro-drops', () => {
 	if (!win.__active || busy) return;
@@ -500,7 +593,7 @@ for (const [id, label, key, run] of [
 ]) Hotkeys.register({ id, label, module: 'Editor de monstros', group: 'itens', default: key, scope: 'window:MobEditorWindow', typing: true, priority: 10, run: () => { if (!dlgOpen()) run(); return true; } });
 Hotkeys.register({ id: 'mobedit.open', label: 'Abrir o Editor de monstros (só GM)', module: 'Editor de monstros', group: 'itens', default: null, when: () => ItemEditLive.isGM(), run: () => { win.toggle(); return true; } });
 (globalThis.__escTiles = globalThis.__escTiles || []).push(() => (ItemEditLive.isGM()
-	? { id: 'mobedit', c: 'hunt', l: 'Editor de monstros', i: 'skull', kw: 'editor monstro mob drop mvp premio chance gm', note: 'Só GM', run: () => win.open() }
+	? { id: 'mobedit', c: 'hunt', l: 'Editor de monstros', i: 'skull', kw: 'editor monstro mob drop mvp premio chance gm criar novo sprite desenho', note: 'Só GM', run: () => win.open() }
 	: null));
 
 globalThis.__mobEditor = { open: (id, tab) => win.open(id, tab) };

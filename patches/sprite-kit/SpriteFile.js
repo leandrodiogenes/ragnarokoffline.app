@@ -11,11 +11,13 @@
  *   SpriteFile.recolor(spr, { h, s, l })      // bytes novos: h -180..180 (matiz), s e l -100..100; só a paleta e os quadros em cor real
  *   SpriteFile.palette(spr)                   // 1024 bytes (256 × RGBA) ou null
  *   SpriteFile.isNeutral(color)               // nenhuma mudança de cor
+ *   SpriteFile.MONSTER                        // as 5 ações de monstro
  *   SpriteFile.HUMAN                          // as 13 ações de personagem (chapéu, capa, corpo)
  */
 export const MAX_BYTES = 100 * 1024 * 1024;   // por arquivo; o launcher recusa acima disto (MAX_SPRITE no itemfiles.py, #1070)
 export const HUMAN = ['Parado', 'Andando', 'Sentado', 'Pegando item', 'Em guarda', 'Ataque 1', 'Apanhando', 'Congelado', 'Caído', 'Congelado 2',
 	'Ataque 2', 'Ataque 3', 'Conjurando'];
+export const MONSTER = ['Parado', 'Andando', 'Atacando', 'Apanhando', 'Morrendo'];
 
 const kb = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -184,4 +186,4 @@ export function palette(bytes) {
 	}
 }
 
-export default { MAX_BYTES, HUMAN, spr, act, inspect, recolor, shader, isNeutral, palette, size: kb };
+export default { MAX_BYTES, HUMAN, MONSTER, spr, act, inspect, recolor, shader, isNeutral, palette, size: kb };

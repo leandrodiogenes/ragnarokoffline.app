@@ -53,6 +53,8 @@
 #include "lootfiltro.hpp"
 #include "itemedit.hpp"
 #include "mobedit.hpp"
+#include "mobluta.hpp"
+#include "mobnovo.hpp"
 #include "treino.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
@@ -2369,12 +2371,191 @@ void midgard_selftest() {
 			const bool g_reset = rate(1002, false, 501) == -1 && mobedit_edits(DROPS_OF_MOB, 1002).empty();
 			me("310 onde 909,2220");
 			const bool g_where = has("\"909\":[") && has("\"2220\":[") && has(",50]");
+			me("313 niveis");   // EXP por nível (#1143): Novice, nível 1, a tabela do próprio servidor
+			const bool g_lv = has(("[0,[" + std::to_string(job_db.get_baseExp(JOB_NOVICE, 1)) + ",").c_str()) && has("[4252,[") && has("\"ml\":") && job_db.get_baseExp(JOB_NOVICE, 1) > 0;
+			check("mobedui: EXP que cada nível pede, por classe", g_lv);
 			me("311 set 1002 dr=501.m.300.0");
 			const bool g_mvp = has("err|Prêmio de MVP");
 			me("312 get 99999");
 			const bool g_none = has("err|Esse monstro");
 			ShowInfo("MGT mobedui: %d%d%d%d%d%d%d%d%d%d%d%d\n", g_ficha, g_set, g_list, g_item, g_hist, g_undo, g_rest, g_undo2, g_reset, g_where, g_mvp, g_none);
 			check("mobedui: ficha, gravar, lista, histórico, desfazer, voltar, original e recusas", g_ficha && g_set && g_list && g_item && g_hist && g_undo && g_rest && g_undo2 && g_reset && g_where && g_mvp && g_none);
+
+			// monstros criados e aparência (#1048, #1049)
+			{
+				using namespace midgard;
+				auto alive = [](uint32 id) { int32 n = 0; static uint32 want; static int32* out; want = id; out = &n;
+					map_foreachmob([](mob_data* md, va_list) { *out += static_cast<uint32>(md->mob_id) == want && md->status.hp > 0 && md->prev != nullptr; return 0; }); return n; };
+				// num campo de verdade: no mapa 0 falta chão livre e o nascimento fica esperando vaga
+				const int16 was_m = sd->m, was_x = sd->x, was_y = sd->y;
+				block_list inside{};
+				block_list* const was_prev = sd->prev;
+				sd->m = map_mapname2mapid("prt_fild08");
+				sd->x = 170;
+				sd->y = 200;
+				sd->prev = &inside;
+				const std::string home = "prt_fild08";
+				me("330 set 1039 dr=501.n.300.0 at=lv.150 ex=z=150");
+				const bool n_look = has("\"ex\":\"z=150\"") && has("\"nv\":0");
+				me("331 criar 1039 Drag%C3%A3o%20Velho");
+				const std::shared_ptr<s_mob_db> novo = mob_db.find(MOB_NEW_FIRST), base = mob_db.find(1039);
+				const bool n_make = has("ok|{\"id\":31234,") && has("\"nv\":1") && has("\"nb\":1039") && has("\"dr\":\"501.n.300.0\"") && has("\"at\":\"lv.150\"") && has("\"ex\":\"n=Drag%C3%A3o%20Velho;z=150\"")
+					&& has("\"dh\":0") && novo != nullptr && novo->lv == 150 && novo->jname == "Dragão Velho" && novo->vd.look[LOOK_BASE] == 31234 && novo->skill.size() == base->skill.size()
+					&& novo->status.max_hp == base->status.max_hp && novo->get_bosstype() == BOSSTYPE_MVP;
+				me("332 reset 1039");
+				const bool n_free = base->lv != 150 && novo->lv == 150 && rate(31234, false, 501) == 300 && rate(1039, false, 501) == -1;   // mexer na base não mexe na cópia
+				me("333 criar 0 Bolha");
+				const std::shared_ptr<s_mob_db> zero = mob_db.find(31235);
+				const bool n_zero = has("\"id\":31235") && zero != nullptr && zero->dropitem.empty() && zero->skill.empty() && zero->lv == 1 && zero->status.race == RC_FORMLESS;
+				bool n_no = true;
+				for (const char* bad : { "criar 99999 X", "criar 1002 ", "criar 1002 NomeGrandeDemaisParaCaberNoJogo", "criar 1002 a%22b", "set 1002 ex=n=Outro", "set 1002 ex=w=prontera:1:5", "set 31234 ex=z=150",
+						"set 31234 ex=n=A;w=nao_existe:1:5", "set 31234 ex=n=A;w=prontera:0:5", "set 31234 ex=n=A;w=prontera:1:5,prontera:2:5", "set 31234 ex=n=A;w=1@tower:1:5", "set 31234 ex=n=A;s=99999", "set 31234 ex=n=A;s=../x",
+						"set 31234 ex=n=A;z=5000", "desativar 1002" }) {
+					me(std::string("334 ") + bad);
+					if (!has("err|")) {
+						n_no = false;
+						ShowInfo("MGT novo aceitou: %s\n", bad);
+					}
+				}
+				me("335 invocar 31235");
+				me("336 invocar 31235");
+				const bool n_call = has("\"iv\":2") && alive(31235) == 2;
+				if (!n_call)
+					ShowInfo("MGT novo invocar: vivos %d prev %d morto %d: %.200s\n", alive(31235), sd->prev != nullptr, pc_isdead(sd), ui_last_reply.c_str());
+				me("337 tirar 31235");
+				const bool n_back = has("\"iv\":0") && alive(31235) == 0;
+				map_getmapdata(sd->m)->users += 1;   // com gente no mapa, nasce na hora
+				me("338 set 31235 ex=n=Bolha%20Azul;s=1039;w=" + home + ":7:30");
+				const bool n_map = has(("[\"" + home + "\",7]").c_str()) && alive(31235) == 7 && mobnovo_spawns_step() == 0 && zero->jname == "Bolha Azul";
+				if (!n_map) {
+					const size_t at = ui_last_reply.find("\"maps\"");
+					ShowInfo("MGT novo mapa: vivos %d nome %s casa %s: %.120s\n", alive(31235), zero->jname.c_str(), home.c_str(), at == std::string::npos ? ui_last_reply.c_str() : ui_last_reply.c_str() + at);
+				}
+				const bool n_out = mob_spawns().at(map_getmapdata(sd->m)->index).count(31235) == 0 && mob_spawns(true).at(map_getmapdata(sd->m)->index).at(31235) == 7;
+				me("339 set 31235 ex=n=Bolha%20Azul;s=1039;w=" + home + ":3:30");
+				const bool n_less = alive(31235) == 3;
+				me("340 undo 31235");
+				const bool n_undo = alive(31235) == 7;
+				me("341 desativar 31235");
+				const bool n_off = has("\"nv\":2") && alive(31235) == 0;
+				me("342 invocar 31235");
+				const bool n_off2 = has("err|") && !mobedit_try_check(31235, "").empty();
+				me("343 reativar 31235");
+				const bool n_on = has("\"nv\":1") && alive(31235) == 7;
+				me("344 visual");
+				const bool n_vis = has("[31234,\"Drag%C3%A3o%20Velho\",\"\",150,1039,1,\"\"]") && has("[31235,\"Bolha%20Azul\",\"1039\",0,1002,1,\"\"]");
+				me("345 set 31234 ex=n=Drag%C3%A3o;s=ro_m31234_0a1b2c3d at=lv.99");
+				me("346 arquivos");
+				const bool n_file = has("ok|{\"f\":[\"ro_m31234_0a1b2c3d\"]}") && novo->lv == 99;
+				me("347 undo 31234");   // nome, desenho e nível juntos: um Desfazer só
+				const bool n_undo2 = novo->jname == "Dragão Velho" && novo->lv == 150 && mobnovo_extra(31234) == "n=Drag%C3%A3o%20Velho;z=150";
+				me("348 reset 31235");
+				const bool n_reset = mobnovo_extra(31235) == "n=Bolha%20Azul;w=" + home + ":7:30" && alive(31235) == 7;
+				mobedit_final();
+				mob_reload();        // sem o cadastro: os criados somem e voltam com o init (como num reinício)
+				mobedit_init();
+				const std::shared_ptr<s_mob_db> again = mob_db.find(31234);
+				const bool n_boot = again != nullptr && again->lv == 150 && again->jname == "Dragão Velho" && rate(31234, false, 501) == 300 && mobnovo_spawns_step() >= 0;
+				mob_reload();
+				const bool n_reload = mob_db.find(31234) != nullptr && mob_db.find(31234)->lv == 150 && mob_db.find(31235)->jname == "Bolha Azul";
+				// habilidades, tipo e fases (#1050, #1051)
+				{
+					const std::shared_ptr<s_mob_db> boss = mob_db.find(31234), plain = mob_db.find(31235), game = mob_db.find(1002);
+					const size_t had = boss->skill.size();
+					const std::string all = luta_native_text(*boss);
+					me("360 skills");
+					const bool l_list = has("ok|{\"d\":[[") && has("\"NPC_SUMMONSLAVE\"") && has("\"WZ_VERMILION\"");
+					me("361 set 31234 lu=k=" + all);   // igual ao do jogo não é edição
+					const bool l_same = luta_text(31234).empty() && boss->skill.size() == had;
+					me("362 set 31234 lu=k=" + all + ";4,196,3,10000,0,5000,0,2,0,0,1002.1113.0.0.0,-1,Venham%2C%20todos%21");
+					const bool l_add = has("ok|") && boss->skill.size() == had + 1 && boss->skill.back()->skill_id == NPC_SUMMONSLAVE && boss->skill.back()->skill_lv == 3 && boss->skill.back()->val[1] == 1113
+						&& boss->skill.back()->msg_id != 0 && mob_db.find(1039)->skill.size() == had;
+					me("363 set 1002 lu=k=4,85,10,3000,1000,5000,1,0,1,50,0.0.0.0.0,29,|f=50,200,50,200,200,678.679,150,Agora%20chega,1113:2");
+					const bool l_game = has("ok|") && game->skill.size() == 1 && game->skill[0]->skill_id == 85 && game->skill[0]->cond1 == MSC_MYHPLTMAXRATE && game->skill[0]->cond2 == 50;
+					bool l_no = true;
+					for (const char* bad : { "set 1002 lu=t=2", "set 31234 lu=t=3", "set 1002 lu=k=4,99999,1,1,0,0,0,0,0,0,0.0.0.0.0,-1,", "set 1002 lu=k=4,85,10,3000,1000,5000,1,0,1,50,0.0.0.0.0,29",
+							"set 1002 lu=k=4,85,10,0,0,0,1,0,0,0,0.0.0.0.0,-1,", "set 1002 lu=k=4,196,3,10000,0,0,0,2,0,0,1002.0.0.0.0,-1,", "set 1002 lu=k=4,196,3,10000,0,0,0,2,0,0,0.0.0.0.0,-1,",
+							"set 31235 lu=k=4,196,3,10000,0,0,0,2,0,0,31234.0.0.0.0,-1,|x=1", "set 1002 lu=f=50,200,50,200,200,,0,,;50,100,100,100,100,,0,,", "set 1002 lu=f=0,200,50,200,200,,0,,",
+							"set 1002 lu=k=4,196,1,10000,0,0,0,2,0,0,31234.0.0.0.0,-1," }) {   // o último: 31234 já chama 1002
+						me(std::string("364 ") + bad);
+						if (!has("err|")) {
+							l_no = false;
+							ShowInfo("MGT luta aceitou: %s\n", bad);
+						}
+					}
+					me("365 set 31235 dr=501.m.5000.0 lu=t=2");   // vira MVP e ganha prêmio no mesmo salvamento
+					const bool l_mvp = has("\"ch\":2") && plain->get_bosstype() == BOSSTYPE_MVP && plain->mvpitem.size() == 1;
+					me("366 set 31235 dr= lu=t=1");
+					const bool l_mini = plain->get_bosstype() == BOSSTYPE_MINIBOSS && plain->mvpitem.empty();
+					me("367 undo 31235");
+					const bool l_undo = plain->get_bosstype() == BOSSTYPE_MVP && plain->mvpitem.size() == 1;
+					me("368 set 31235 ex=n=Bolha%20Azul;e=678.679");
+					me("369 visual");
+					const bool l_fx = has("\"678.679\"]");
+					// fases: um Poring de verdade, apanhando
+					const int32 gid = mob_once_spawn(sd, sd->m, 175, 200, "--ja--", 1002, 1, "", SZ_SMALL, AI_NONE);
+					mob_data* pig = map_id2md(gid);
+					bool l_phase = false, l_heal = false;
+					if (pig != nullptr) {
+						const status_data was = pig->status;
+						const int32 before = alive(1113);
+						pig->status.hp = pig->status.max_hp * 60 / 100;
+						luta_hit(*pig);
+						const bool none = luta_phase(*pig) == 0;
+						pig->status.hp = pig->status.max_hp * 40 / 100;
+						luta_hit(*pig);
+						l_phase = none && luta_phase(*pig) == 1 && pig->status.rhw.atk2 == was.rhw.atk2 * 2 && pig->status.speed == was.speed / 2 && pig->status.def == was.def / 2 && alive(1113) == before + 2
+							&& game->status.rhw.atk2 == was.rhw.atk2;
+						pig->status.hp = pig->status.max_hp;
+						luta_hit(*pig);
+						l_heal = luta_phase(*pig) == 1;
+						ShowInfo("MGT fase: %d atk %d->%d vel %d->%d def %d->%d drops %d->%d\n", luta_phase(*pig), was.rhw.atk2, pig->status.rhw.atk2, was.speed, pig->status.speed, was.def, pig->status.def, before, alive(1113));
+						mob_deleteslave(pig);
+						unit_free(pig, CLR_OUTSIGHT);
+					}
+					// rascunho num monstro só (Campo de Treino): o cadastro e os outros não mudam
+					bool l_try = false;
+					if (mob_data* one = map_id2md(mob_once_spawn(sd, sd->m, 176, 200, "--ja--", 1113, 1, "", SZ_SMALL, AI_NONE)); one != nullptr) {
+						const size_t drops_had = mob_db.find(1113)->skill.size();
+						std::string draft = "k=4,85,10,3000,1000,5000,1,0,0,0,0.0.0.0.0,-1,Teste|f=90,300,100,100,100,,0,,";
+						const bool fine = mobedit_try_check(1113, "hp.5000", draft).empty();
+						mobedit_try(*one, "hp.5000", draft);
+						const int32 atk = one->status.rhw.atk2;
+						one->status.hp = 4000;
+						luta_hit(*one);
+						l_try = fine && one->db != mob_db.find(1113) && one->db->skill.size() == 1 && one->db->skill[0]->msg_id != 0 && one->status.max_hp == 5000 && luta_phase(*one) == 1
+							&& one->status.rhw.atk2 == atk * 3 && mob_db.find(1113)->skill.size() == drops_had && luta_text(1113).empty();
+						unit_free(one, CLR_OUTSIGHT);
+					}
+					mobedit_final();
+					mob_reload();
+					mobedit_init();
+					const bool l_boot = mob_db.find(31234)->skill.size() == had + 1 && mob_db.find(31235)->get_bosstype() == BOSSTYPE_MVP && mob_db.find(1002)->skill.size() == 1;
+					me("370 reset 1002");
+					me("371 reset 31234");
+					const bool l_reset = luta_text(1002).empty() && mob_db.find(1002)->skill.size() != 1 && mob_db.find(31234)->skill.size() == had;
+					ShowInfo("MGT luta: %d %d%d%d%d%d%d%d%d%d%d%d%d%d\n", l_try, l_list, l_same, l_add, l_game, l_no, l_mvp, l_mini, l_undo, l_fx, l_phase, l_heal, l_boot, l_reset);
+					check("mobluta: habilidades, falas, capangas, chefe, MVP, fases, histórico, reinício", l_try && l_list && l_same && l_add && l_game && l_no && l_mvp && l_mini && l_undo && l_fx && l_phase && l_heal && l_boot && l_reset);
+				}
+				me("349 desativar 31235");
+				map_getmapdata(sd->m)->users -= 1;
+				me("350 lista");
+				const bool n_list = has("31234") && has("31235");
+				sd->m = was_m;
+				sd->x = was_x;
+				sd->y = was_y;
+				sd->prev = was_prev;
+				// não deixa nada para os testes seguintes
+				for (const char* t : { "luta", "luta_hist", "novo", "extra", "extra_hist", "attr", "attr_hist", "drop", "hist" })
+					Sql_Query(mmysql_handle, "DELETE FROM `midgard_mobedit_%s` WHERE `mob_id` IN (1002, 1039, 31234, 31235)", t);
+				mob_db.erase(31234);
+				mob_db.erase(31235);
+				mobedit_final();
+				mobedit_init();
+				ShowInfo("MGT novo: %d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d\n", n_look, n_make, n_free, n_zero, n_no, n_call, n_back, n_map, n_out, n_less, n_undo, n_off, n_off2, n_on, n_vis, n_file, n_undo2, n_reset, n_boot, n_reload, n_list);
+				check("mobnovo: criar, aparência, mapas, invocar, desativar, histórico, reinício", n_look && n_make && n_free && n_zero && n_no && n_call && n_back && n_map && n_out && n_less && n_undo && n_off && n_off2 && n_on
+					&& n_vis && n_file && n_undo2 && n_reset && n_boot && n_reload && n_list);
+			}
 
 			// prêmio de MVP (#1081): três prêmios a 100% saem um terço das vezes cada; com 2 sorteios saem dois diferentes
 			auto baph = mob_db.find(1039);

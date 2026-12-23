@@ -33,6 +33,7 @@
 #include "compendium.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
+#include "mobnovo.hpp"
 #include "mobedit.hpp"
 #include "observatory.hpp"
 
@@ -188,7 +189,7 @@ void retier() {
 	std::map<t_itemid, int32> best;
 	std::map<t_itemid, bool> best_map;
 	for (const auto& [mob_id, mob] : mob_db) {
-		if (mob == nullptr)
+		if (mob == nullptr || mob_created(mob_id))
 			continue;
 		const bool here = spawned.count(mob_id) != 0;
 		each_drop(*mob, [&](const s_mob_drop& d, bool prize) {
@@ -212,7 +213,7 @@ void resource() {
 		c.source &= ~(ALBUM_MAP | ALBUM_MOB);
 	const std::set<uint32> spawned = spawned_mobs();
 	for (const auto& [mob_id, mob] : mob_db) {
-		if (mob == nullptr)
+		if (mob == nullptr || mob_created(mob_id))
 			continue;
 		const int32 flag = spawned.count(mob_id) != 0 ? ALBUM_MAP : ALBUM_MOB;
 		for (const auto* list : { &mob->dropitem, &mob->mvpitem })

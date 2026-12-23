@@ -10,7 +10,7 @@
 //   respawn <vaga>       renasce a vaga agora
 //   enter | leave        entra na instância (guarda de onde veio) | volta para onde estava
 //   heal                 HP, SP e AP cheios e recargas zeradas (só dentro do campo)
-//   prova <mob> <opções> [atributos]   (GM 99; opções = 1 usa habilidades + 2 renasce + 4 parado, sem atacar + 8 imortal: a vida enche no golpe fatal) "Testar" do Editor de monstros (#1047): um alvo à parte das 10 vagas, sem rank e sem gravar nada, com
+//   prova <mob> <opções> [atributos|-] [luta]   (GM 99; opções = 1 usa habilidades + 2 renasce + 4 parado, sem atacar + 8 imortal: a vida enche no golpe fatal) "Testar" do Editor de monstros (#1047): um alvo à parte das 10 vagas, sem rank e sem gravar nada, com
 //                        os atributos do rascunho (texto do mobedit.hpp). Fora do campo, entra nele. Morreu, acabou: só renasce (em 2 s) com a opção 2. Outro pedido troca o alvo.
 //   prova 0              tira o alvo do teste e não deixa renascer
 //   opcoes <opções>      muda as opções do alvo que já está lá (se o jeito de lutar mudou, ele entra de novo)

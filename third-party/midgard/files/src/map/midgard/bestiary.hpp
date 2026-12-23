@@ -36,7 +36,7 @@ struct s_mob_db;
 namespace midgard {
 
 /// Quantos de cada monstro nascem em cada mapa (mapindex), com os MVPs do mod cacadas.
-std::map<uint16, std::map<uint32, uint32>> mob_spawns();
+std::map<uint16, std::map<uint32, uint32>> mob_spawns(bool created = false);
 bool can_warp(map_session_data* sd, uint16 index);
 /// Chance de drop para este personagem, como no @mobinfo (mob_getdroprate: bônus de drop por raça/classe, buffs, VIP e teto).
 /// `rate` e o retorno em 0,01%, já com a taxa do servidor.

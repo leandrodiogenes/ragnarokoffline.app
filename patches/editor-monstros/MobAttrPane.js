@@ -4,11 +4,13 @@
  * - `ficha.o` = valores do jogo, `ficha.at` = edições ("hp.500_dt.10"); o rascunho é o mesmo texto, só com o que difere do jogo.
  * - Embaixo de cada barra, o efeito em você (`ficha.eu` = os seus atributos de agora, no servidor). A barra compara com os monstros do mesmo
  *   tipo e de nível parecido (`todos`, uma vez por sessão). Só avisa, nunca trava. Contas: MobMath.js.
+ * - EXP vista por (#1143): quanto a EXP base e a de classe valem para o nível e a classe escolhidos (`niveis`, a tabela do servidor).
  * - Desafio: durar N segundos, tirar N% do seu HP, acertar N%, subir tudo na proporção do jogo, EXP na proporção do HP.
  * - Testar no Campo de Treino: o rascunho vai num alvo à parte (@treinoui prova), sem salvar; lá não cai loot nem EXP.
  */
+import MonsterTable from 'DB/Monsters/MonsterTable.js';   // nome da classe
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
-import { RACES, ELEMENTS, SIZES, nextLevelExp } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { RACES, ELEMENTS, SIZES } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import * as M from './MobMath.js';
 
 const br = (n, d = 0) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: d });
@@ -57,12 +59,16 @@ export function histLines(x0, x1, o) {
 
 const row = ([k, name, max, cmp, tip]) => `<div class="ma-f" data-k="${k}"><span class="lb" title="${tip}">${name}</span><input class="ui-input" data-max="${max}" title="${tip}">
 	<div class="gg">${cmp ? '<div class="rg"><span class="m"></span><span class="md"></span><span class="d"></span></div>' : ''}<small>&nbsp;</small></div><span class="vs"></span><button class="ui-iconbtn bk" title="Voltar ao do jogo">↺</button></div>`;
+const FOR = `<div class="ma-x"><div><span class="lb">EXP vista por</span><span class="ui-select" title="Cada classe pede uma quantidade de EXP diferente para subir"><select class="ma-xc"></select></span>
+	<label title="Nível base de quem mata o monstro">nível<input class="ui-input ma-xl" inputmode="numeric" data-max="275"></label><label title="Nível de classe de quem mata o monstro">classe<input class="ui-input ma-xn" inputmode="numeric" data-max="99"></label></div>
+	<div><small class="ma-xh">&nbsp;</small><button class="ui-btn sm" data-x="me" title="A sua classe e os seus níveis de agora">Eu</button><button class="ui-btn sm" data-x="mob" title="Quem tem o mesmo nível base do monstro">Nível dele</button></div></div>`;
+const TIERS = { 0: 'Novice', 1: '1ª classe', 7: '2ª classe', 4008: '2ª transcendente', 4054: '3ª classe', 4252: '4ª classe' };
 const opts = list => list.map((t, i) => `<option value="${i}">${t}</option>`).join('');
 const sw = ([bit, t]) => `<label class="ui-switch"><input type="checkbox" data-bit="${bit}"><i></i>${t}</label>`;
 const goal = (id, label, value, unit, tip) => `<div class="ma-g" title="${tip}"><span>${label}</span><input class="ui-input" data-g="${id}" value="${value}" inputmode="decimal"><span class="un">${unit}</span><button class="ui-btn sm" data-go="${id}">Aplicar</button></div>`;
 
 export const HTML = `<div class="pane ma" data-p="attr" hidden><div class="ma-l">
-	<div class="ui-card"><h3 class="ui-sec">Força<span class="grow"></span><span class="ma-leg"><span><i></i>faixa comum</span><span><u></u>típico</span><span class="ma-who"></span></span></h3><div class="ui-card-body ma-rows">${POWER.map(row).join('')}</div></div>
+	<div class="ui-card"><h3 class="ui-sec">Força<span class="grow"></span><span class="ma-leg"><span><i></i>faixa comum</span><span><u></u>típico</span><span class="ma-who"></span></span></h3><div class="ui-card-body ma-rows">${POWER.map(p => (p[0] === 'xb' ? FOR : '') + row(p)).join('')}</div></div>
 	<div class="ui-card"><h3 class="ui-sec">Atributos</h3><div class="ui-card-body"><div class="ma-six">${STATS.map(([k, t, tip]) => `<label data-k="${k}" title="${tip}">${t}<input class="ui-input" data-max="5000"></label>`).join('')}</div><div class="hint ma-aim">&nbsp;</div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Movimento</h3><div class="ui-card-body"><div class="ma-six">${MOVES.map(([k, t, max, tip, min]) => `<label data-k="${k}" title="${tip}">${t}<input class="ui-input" data-max="${max}" data-min="${min}"></label>`).join('')}</div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Tipo e comportamento</h3><div class="ui-card-body"><div class="ma-ty"><label data-k="ra">Raça<span class="ui-select"><select>${opts(RACES)}</select></span></label><label data-k="el">Elemento<span class="ui-select"><select>${opts(ELEMENTS)}</select></span></label>
@@ -94,6 +100,14 @@ export const CSS = `
 .ui-card-body.ma-rows{gap:2px}
 .ma-f{display:grid;grid-template-columns:150px 116px 1fr 46px 26px;gap:0 8px;align-items:center;height:40px}
 .ma-f[hidden]{display:none}
+.ma-x{height:62px;display:flex;flex-direction:column;justify-content:center;gap:4px;border-top:1px solid var(--ui-line)}
+.ma-x>div{display:flex;align-items:center;gap:8px;min-width:0}
+.ma-x .lb{flex:none;color:var(--ui-tx-2)}
+.ma-x .ui-select{flex:1;min-width:0}.ma-x .ui-select select{width:100%}
+.ma-x label{flex:none;display:flex;align-items:center;gap:5px;color:var(--ui-tx-2)}
+.ma .ma-x .ui-input{width:48px}
+.ma-xh{flex:1;min-width:0;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ma-x .ui-btn{flex:none}
 .ma-f .lb{color:var(--ui-tx-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ma .ui-input{text-align:right;font-variant-numeric:tabular-nums;width:100%;box-sizing:border-box;min-height:0;height:26px}
 .ma .chg .ui-input,.ma .chg select{border-color:var(--ui-warn)}
@@ -138,10 +152,10 @@ export const CSS = `
 
 export function create(ctx) {
 	const { $, $$, prefs, toast, esc, root } = ctx;
-	let pares = null, asking = null;
+	let pares = null, asking = null, levels = null, askingLevels = null;   // levels = { lv, jl, ml, t } (niveis)
 	const ready = () => !!ctx.sel() && !!ctx.ficha()?.o;
 	const native = () => ctx.ficha().o, now = () => ({ ...native(), ...parse(ctx.attrs()) });
-	const type = () => ctx.ficha().ch, mvp = () => type() === 2, eu = () => ctx.ficha().eu;
+	const type = () => ctx.type(), mvp = () => type() === 2, eu = () => ctx.ficha().eu;
 	const count = () => (ready() ? Object.keys(parse(ctx.attrs())).length : 0);
 	/** Muda chaves no rascunho; igual ao jogo sai da lista. */
 	function put(changes) { ctx.writeAttrs(text(native(), { ...now(), ...changes })); }
@@ -174,9 +188,36 @@ export function create(ctx) {
 		return { secs: M.realHp(v) / Math.max(1, eff), eff };
 	}
 
+	// ------------------------------------------------------------ quanto a EXP vale para o nível escolhido (#1143)
+	/** Quem mata: { t: [classe, base, classe], lv, jl }. Sem escolha, você. */
+	function killer() {
+		const t = levels.t[Math.max(0, levels.t.findIndex((x, i) => i && String(x[0]) === String(prefs.expJob)))];
+		return { t, lv: Math.min(prefs.expLv || levels.lv, t[1].length + 1), jl: Math.min(prefs.expJl || levels.jl, t[2].length + 1) };
+	}
+	const share = p => (p >= 100 ? br(p) : p >= 1 ? br(p, 1) : p >= 0.01 ? br(p, 2) : p > 0 ? '< 0,01' : '0') + '%';
+	function worth(x, col) {
+		if (!levels) return '';
+		const k = killer(), lv = col === 1 ? k.lv : k.jl, r = M.expAt(x, k.t[col], lv, levels.ml), what = `nível ${lv}`;   // a linha já diz se é EXP base ou de classe
+		if (!r) return `${what} já é o máximo desta classe`;
+		return !x ? `não dá nada para o ${what}` : r.to > lv ? `um abate leva do ${what} ao ${r.to}` : `${share(r.pct)} do ${what} · ${short(r.kills)} ${r.kills === 1 ? 'abate' : 'abates'}`;
+	}
+	function paintFor(typing) {
+		const sel = $('.ma-xc'), l = $('.ma-xl'), n = $('.ma-xn'), hint = $('.ma-xh');
+		for (const f of [sel, l, n, ...$$('.ma-x button')]) f.disabled = !levels;
+		if (!levels) return;
+		if (!sel.options.length) sel.innerHTML = levels.t.map((x, i) => `<option value="${i ? x[0] : 'me'}">${esc(i ? TIERS[x[0]] || MonsterTable[x[0]] || x[0] : `Minha classe (${MonsterTable[x[0]] || x[0]})`)}</option>`).join('');
+		const k = killer();
+		sel.value = k.t === levels.t[0] ? 'me' : String(k.t[0]);
+		if (typing !== l) l.value = String(k.lv);
+		if (typing !== n) n.value = String(k.jl);
+		const list = pares && M.near(pares, k.lv, 0), mid = list?.length ? M.expAt(M.quant(M.valuesOf(list, 'xb'), 0.5), k.t[1], k.lv, levels.ml) : null;
+		hint.textContent = !mid ? '\u00a0' : `Comum do nível ${k.lv}: ${share(mid.pct)} da EXP base`;
+		hint.title = 'O mais típico entre os monstros comuns do jogo de nível parecido, com as taxas deste servidor. Sem grupo nem bônus de EXP.';
+	}
+
 	// ------------------------------------------------------------ o que cada número faz
 	function effect(k, v) {
-		const me = eu(), perLevel = (x, job) => { const n = nextLevelExp(0, job); return n > 0 && x > 0 ? `${br(Math.max(1, Math.ceil(n / x)))} ${n / x <= 1 ? 'abate' : 'abates'} por nível seu` : ''; };
+		const me = eu();
 		if (k === 'lv') return `zeny médio ${short(mvp() ? (v.lv + (v.lv - 1) / 2) * 124.5 : v.lv + (v.lv - 1) / 2)} por abate`;
 		if (k === 'hp') return v.dt === 100 ? '' : `na prática são ${short(M.realHp(v))}`;
 		if (k === 'dt') return v.dt === 100 ? 'dano normal' : `1 milhão de dano seu vira ${short(1e4 * v.dt)}`;
@@ -186,8 +227,8 @@ export function create(ctx) {
 		if (k === 'md') return `corta ${cut(M.passMdef(v.md))} do seu dano mágico`;
 		if (k === 'rs') return v.rs ? `corta mais ${cut(M.passRes(v.rs))} do físico` : 'não tem';
 		if (k === 'mr') return v.mr ? `corta mais ${cut(M.passRes(v.mr))} do mágico` : 'não tem';
-		if (k === 'xb') return perLevel(v.xb, false);
-		if (k === 'xj') return perLevel(v.xj, true);
+		if (k === 'xb') return worth(v.xb, 1);
+		if (k === 'xj') return worth(v.xj, 2);
 		return '';
 	}
 	function gauge(el, k, v, list) {
@@ -213,11 +254,12 @@ export function create(ctx) {
 			f.disabled = busy;
 			el.classList.toggle('chg', v[k] !== o[k]);
 			if (!el.classList.contains('ma-f')) continue;
-			el.querySelector('small').textContent = effect(k, v) || '\u00a0';
+			el.querySelector('small').textContent = el.querySelector('small').title = effect(k, v) || '\u00a0';
 			const w = gauge(el, k, v, list);
 			if (w && k !== 'xj') warn.push(w);
 		}
 		$('.ma-f[data-k="xm"]').hidden = !mvp();
+		paintFor(typing);
 		$('.ma-who').textContent = `entre ${['comuns', 'chefes', 'MVPs'][type()]} do nível`;
 		$('.ma-aim').textContent = `Ele acerta ${br(M.hitsMe(v, eu()))}% dos golpes em você · você acerta ${br(M.hitsIt(v, eu()))}% nele (habilidades com acerto próprio mudam isso)`;
 		for (const i of $$('.ma [data-bit]')) { i.checked = !!(v.mo >> i.dataset.bit & 1); i.disabled = busy; }
@@ -240,9 +282,10 @@ export function create(ctx) {
 		$('.ma').style.visibility = ok ? '' : 'hidden';   // o lugar já é o final: nada pula quando a ficha chega
 		if (!ok) return;
 		if (!pares && !asking) asking = ctx.call('todos', 30000).then(b => { pares = JSON.parse(b).d; fill(); }).catch(e => toast(e.message || String(e), 'bad')).finally(() => { asking = null; });
+		if (!levels && !askingLevels) askingLevels = ctx.call('niveis').then(b => { levels = JSON.parse(b); fill(); }).catch(() => {}).finally(() => { askingLevels = null; });   // servidor antigo: a linha fica desligada
 		paintFights();
 		const typing = root()?.activeElement;
-		fill(typing?.matches?.('.ma [data-k] .ui-input, .ma-my') ? typing : null);
+		fill(typing?.matches?.('.ma [data-k] .ui-input, .ma-my, .ma-x .ui-input') ? typing : null);
 	}
 
 	// ------------------------------------------------------------ desafio
@@ -272,7 +315,8 @@ export function create(ctx) {
 		const b = $('.ma-try'), id = ctx.sel(), { df, rs, dt } = now();
 		b.disabled = true;
 		try {
-			await ctx.training(`prova ${id} ${options()}${ctx.attrs() ? ` ${ctx.attrs()}` : ''}`);
+			const luta = ctx.luta() === ctx.savedLuta() ? '' : ctx.luta() || '-';   // habilidades e fases ainda não salvas também vão
+			await ctx.training(`prova ${id} ${options()}${ctx.attrs() || luta ? ` ${ctx.attrs() || '-'}` : ''}${luta ? ` ${luta}` : ''}`);
 			prefs.trials = [{ id, at: Date.now(), df, rs, dt }, ...(prefs.trials || [])].slice(0, 30);
 			prefs.save?.();
 			toast(`${ctx.nameOf(id)} está no Campo de Treino, como neste rascunho.`, 'ok');
@@ -288,13 +332,16 @@ export function create(ctx) {
 	$('.ma-immortal').checked = !!prefs.tryImmortal;
 	const min = k => (k === 'lv' || k === 'hp' || k === 'dt' ? 1 : Number($(`.ma [data-k="${k}"] .ui-input`)?.dataset.min) || 0);
 	pane.addEventListener('input', e => {
-		const k = e.target.closest('[data-k]')?.dataset.k;
-		if (e.target.matches('.ma-my')) { prefs.dpsOwn = Number(e.target.value) || 0; prefs.dpsFrom = $('.ma-dps').value = 'own'; prefs.save?.(); fill(e.target); }
+		const k = e.target.closest('[data-k]')?.dataset.k, xl = e.target.matches('.ma-xl');
+		if (xl || e.target.matches('.ma-xn')) { if (Number(e.target.value) >= 1) { prefs[xl ? 'expLv' : 'expJl'] = Number(e.target.value); prefs.save?.(); fill(e.target); } }
+		else if (e.target.matches('.ma-my')) { prefs.dpsOwn = Number(e.target.value) || 0; prefs.dpsFrom = $('.ma-dps').value = 'own'; prefs.save?.(); fill(e.target); }
 		else if (k && e.target.matches('.ui-input') && e.target.value !== '' && Number(e.target.value) >= min(k)) { put({ [k]: Number(e.target.value) }); fill(e.target); }
 	});
 	pane.addEventListener('change', e => {
 		const t = e.target, k = t.closest('[data-k]')?.dataset.k;
-		if (t.matches('.ma-dps')) { prefs.dpsFrom = t.value; prefs.save?.(); fill(); }
+		if (t.matches('.ma-xc')) { prefs.expJob = t.value; prefs.save?.(); fill(); }
+		else if (t.matches('.ma-x .ui-input')) { const w = killer(); prefs.expLv = w.lv; prefs.expJl = w.jl; prefs.save?.(); fill(); }   // acima do máximo da classe: fica no máximo
+		else if (t.matches('.ma-dps')) { prefs.dpsFrom = t.value; prefs.save?.(); fill(); }
 		else if (t.matches('.ma-immortal')) { prefs.tryImmortal = t.checked; prefs.save?.(); live(); }
 		else if (t.matches('.ma-again')) { prefs.tryAgain = t.checked; prefs.save?.(); live(); }
 		else if (t.dataset.bit) { const b = 1 << t.dataset.bit, mo = now().mo; put({ mo: t.checked ? mo | b : mo & ~b }); fill(); }
@@ -304,7 +351,9 @@ export function create(ctx) {
 	pane.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.ui-input')) { const g = e.target.dataset.g; if (g) apply(g); else e.target.blur(); } });
 	pane.addEventListener('click', e => {
 		const bk = e.target.closest('.bk'), go = e.target.closest('[data-go]')?.dataset.go;
-		if (bk) { const k = bk.closest('[data-k]').dataset.k; put({ [k]: native()[k] }); fill(); }
+		const x = e.target.closest('[data-x]')?.dataset.x;
+		if (x) { if (x === 'me') Object.assign(prefs, { expJob: 'me', expLv: 0, expJl: 0 }); else prefs.expLv = now().lv; prefs.save?.(); fill(); }
+		else if (bk) { const k = bk.closest('[data-k]').dataset.k; put({ [k]: native()[k] }); fill(); }
 		else if (go) apply(go);
 		else if (e.target.closest('[data-mode]')) { prefs.tryMode = Number(e.target.closest('[data-mode]').dataset.mode); prefs.save?.(); paintMode(); live(); }
 		else if (e.target.closest('.ma-try')) trial();

@@ -105,7 +105,7 @@ export function create(ctx) {
 			+ (f.cp.length ? card('Chama outros monstros', `<ul class="me-calls">${f.cp.map(c => callText(c, esc)).join('')}</ul>`) : '')
 			+ card(`Onde nasce <span class="n">${maps.length} ${maps.length === 1 ? 'mapa' : 'mapas'}</span>`, maps.length ? `<div class="me-maps">${maps.map(([m, q]) => `<div data-map="${esc(m)}"><span class="m">${esc(mapDisplay(m))}</span><span class="q">×${num(q)}</span></div>`).join('')}</div>`
 				: '<span class="hint">Não nasce sozinho em mapa: é invocado, de evento ou de instância.</span>', `<button class="ui-btn sm me-atlas"${maps.length ? '' : ' disabled'} title="Abre o Atlas nos mapas onde ele nasce">Ver no Atlas</button>`)
-			+ '<div class="hint">Para mudar, use a aba Atributos. Escolher quem ele chama vem numa próxima fase.</div>';
+			+ '<div class="hint">Para mudar, use as abas Atributos, Aparência e Drops. Escolher quem ele chama vem numa próxima fase.</div>';
 	}
 	const cards = $('.me-cards');
 	cards.addEventListener('click', e => {

@@ -91,3 +91,12 @@ export function typical(v, type, pares) {
 	const list = near(pares, v.lv, type), med = k => { const s = valuesOf(list, k); return s.length ? Math.round(quant(s, 0.5)) : v[k]; };
 	return { dt: 100, hp: Math.min(HP_MAX, med('hp')), at: med('at'), ma: med('ma'), df: med('df'), md: med('md'), xb: med('xb'), xj: med('xj') };
 }
+/** Quanto `exp` vale para quem está no nível `lv` da tabela (EXP que cada nível pede, a partir do 1). null = nível máximo.
+ *  { pct: % do nível, kills: abates para subir, to: nível em que fica depois de um abate só (`multi`: o servidor deixa subir vários) } */
+export function expAt(exp, table, lv, multi) {
+	const next = table?.[lv - 1];
+	if (!(next > 0)) return null;
+	let to = lv, left = exp;
+	while (left >= table[to - 1] && (multi || to === lv)) left -= table[to++ - 1];
+	return { pct: exp / next * 100, kills: exp > 0 ? Math.ceil(next / exp) : Infinity, to };
+}
