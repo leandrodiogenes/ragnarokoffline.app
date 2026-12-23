@@ -971,8 +971,7 @@ ItemTooltip.setAtlas?.(id => {
 // Drops editados no jogo (#942): as fichas de mapa e os "onde cai" guardados são refeitos; item novo entra na busca
 window.addEventListener('ro-drops', e => {
 	details.clear(); itemMaps.clear(); tipCache.clear(); sugg = null;
-	const id = e.detail?.id;
-	if (cat && id && !cat.items.has(id)) { cat.items.add(id); cat.itemIndex = null; }
+	for (const id of e.detail?.ids || []) if (cat && !cat.items.has(id)) { cat.items.add(id); cat.itemIndex = null; }
 });
 
 // ---------------------------------------------------------------- componente

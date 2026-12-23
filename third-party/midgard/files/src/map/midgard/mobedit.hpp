@@ -16,10 +16,30 @@
 // saem da lista e das regras do próprio mod, lidas do NPC dele; sem o mod, cai sempre sem afixos. Item que já cai com atributos próprios
 // (RandomOptionGroup no mob_db, ex.: armas Scarlet) fica com os dele.
 //
+// Prêmio de MVP (decisão do usuário em 2026-12-22, DEC-41): cada morte faz N sorteios (1 por padrão, escolhido por MVP, até 10). Em cada sorteio os
+// prêmios entram em ordem embaralhada, cada um com a própria chance, e sai o primeiro que acertar; quem já saiu não entra nos seguintes.
+// Antes a ordem era a da lista: com o primeiro a 100%, os outros nunca saíam. O número de sorteios é uma edição como as outras, com o item 0
+// na lista do prêmio e a quantidade no lugar da chance ("0.m.2.0"): entra no mesmo histórico e no Desfazer. Só pelo lado do monstro.
+//
 // Texto de uma lista de edições, do lado do item: "monstro.n|m.rate.steal_..." (n drop, m prêmio de MVP; ex. "1002.n.20.0_1039.m.500.0");
 // do lado do monstro, "item.n|m.rate.steal_...". O pedido traz a lista inteira: o que faltar volta ao original.
 // Histórico (midgard_mobedit_hist): cada salvamento é uma operação `op` (o mesmo número do histórico do item, no salvamento que muda os
 // dois), com o antes (r0/s0) e o depois (r1/s1) de cada linha; NULL = sem edição.
+//
+// Comando da janela do Editor de monstros (#1046): @mobedui <req> <verbo> ..., só GM 99. Resposta "ok|{json}" ou "err|motivo".
+//   lista                  {"d":[monstros com drop editado]}
+//   get <mob>              ficha (abaixo)
+//   onde <item,item,...>   {"it":{"909":[em quantos outros monstros cai,% com afixos],...}}
+//   set <mob> dr=<lista>   grava a lista inteira de edições (vazia = drops do jogo) e devolve a ficha
+//   undo <mob>             desfaz o último salvamento que tocou o monstro (de qualquer um dos dois editores)
+//   drestore <mob> <op>    volta ao que era antes daquele salvamento
+//   reset <mob>            tira todas as edições
+//   hist <mob>             {"dr":[...]} (mobedit_hist)
+// Ficha: atributos do s_mob_db, "md" (comportamento: agressivo, parado, ajuda os outros, cata itens, percebe conjuração, vê escondidos),
+//   "maps":[["mapa",quantos],...], "ds"/"dr" (do jogo e edições), "dm":[["mapa",item,chance em 0,001%,1 só dele],...], "it" (como em `onde`),
+//   "dh" (salvamentos), "zn" (zeny médio que o próprio monstro dá, sozinho e sem bônus; 0 = desligado), "mm" (modo do prêmio) e
+//   "cp":[[tipo 0 capanga|1 solto|2 ao morrer,quantos,[monstros],condição,valor],...] (quem ele chama; só leitura).
+// Depois de mudar: @@event itemedit <item> <versão> drops [item,item,...]; item 0 = refaça tudo.
 #pragma once
 
 #include <memory>
@@ -32,6 +52,7 @@ struct item;
 struct s_mob_db;
 struct s_mob_drop;
 struct mob_data;
+class map_session_data;
 
 namespace midgard {
 
@@ -66,6 +87,13 @@ bool mobedit_one_roll(int32 oid, uint32 mob, uint32 item);
 /// De cada 100 vezes que o item cai de um monstro, quantas vem com afixos (0 = não é equipamento ou o mod está desligado).
 int32 mobedit_affix_share(uint32 item);
 
+/// Gancho no mob_dead, antes do prêmio de MVP: troca a lista pelos prêmios já sorteados desta morte. false = o rAthena sorteia (como antes).
+bool mobedit_mvp_roll(const mob_data& md, map_session_data& sd, std::vector<std::shared_ptr<s_mob_drop>>& list);
+/// Sorteios de prêmio escolhidos para o MVP; 0 = o padrão.
+int32 mobedit_draws(uint32 mob);
+/// @mobedui (janela do Editor de monstros).
+int32 mobedit_ui(int32 fd, map_session_data* sd, const char* message);
+
 /// Edições no formato de texto acima ("" = nenhuma).
 std::string mobedit_edits(e_drop_side side, uint32 key);
 /// Drops do jogo: [[outro,mvp 0|1,rate,steal,quantas linhas],...] (outro = monstro ou item).
@@ -88,8 +116,8 @@ bool mobedit_undo(e_drop_side side, uint32 key);
 int32 mobedit_restore(e_drop_side side, uint32 key, uint32 op, uint32 nova, const std::string& por);
 /// [[op,"data","autor",[[outro,mvp,r0,s0,r1,s1],...]],...]  da mais nova para a mais antiga (até 50); r -1 = sem edição.
 std::string mobedit_hist(e_drop_side side, uint32 key);
-/// @@event itemedit <item> <versão> drops, a todo jogador: os caches de drop do client são refeitos.
-void mobedit_broadcast(uint32 item, uint32 versao);
+/// @@event itemedit <item> <versão> drops, a todo jogador: os caches de drop do client são refeitos. `more`: outros itens do mesmo salvamento.
+void mobedit_broadcast(uint32 item, uint32 versao, const std::string& more = "");
 /// Todos os monstros, para o "Adicionar monstro": {"mm":modo do prêmio de MVP,"maps":["mapa",...],
 /// "d":[[id,"nome",nível,raça,elemento,nível do elemento,tamanho,0|1 chefe|2 MVP,[[mapa (posição em maps),quantos],...]],...]}
 std::string mobedit_mobs();

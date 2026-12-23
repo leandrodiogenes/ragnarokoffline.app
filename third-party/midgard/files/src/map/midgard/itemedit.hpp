@@ -97,5 +97,8 @@ void itemedit_combo_source(uint16 id, const char* script, const char* where);
 void itemedit_created();
 /// Item criado e desativado (#942): não cai de monstro nenhum.
 bool itemedit_off(uint32 id);
+/// Número do salvamento que começa agora, comum aos dois editores (#1046); `itemedit_saved` avisa que ele foi usado.
+uint32 itemedit_next_op();
+void itemedit_saved(uint32 op);
 
 }  // namespace midgard

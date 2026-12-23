@@ -40,7 +40,7 @@ import RobeLayer from 'DB/Items/RobeLayer.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { createViewer, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
+import { createViewer, pixelTools, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 import { charSource, makeChar, loadChar, drawChar } from 'UI/Components/LegadoWindow/CharSprite.js';
 import EffectManager from 'Renderer/EffectManager.js';
 // Efeito de chapéu pelo motor do client oficial (merge do upstream de 2026-12): o mesmo caminho do pacote
@@ -295,37 +295,6 @@ function hideBody(entity, part, only = () => onlyItem) {
 		try { return draw.call(this, layer, spr, pal, size, pos, type, ...rest); } finally { this._boundsLayer = false; }
 	};
 }
-// "Grade de pixels" (#919): fundo de ladrilhos com 1 pixel do sprite cada, acompanhando o zoom (CharSprite, `grid`).
-// Lido a cada quadro: ligar/desligar não reabre o visualizador. Gravado no localStorage.
-const GRID_KEY = 'ItemVisual.grade';
-let gridOn = (() => { try { return localStorage.getItem(GRID_KEY) === '1'; } catch { return false; } })();
-function gridSwitch() {
-	const lab = document.createElement('label');
-	lab.className = 'ui-switch iv-only';
-	lab.title = 'Fundo em ladrilhos: cada ladrilho é um pixel do sprite (acompanha o zoom da roda do mouse)';
-	lab.innerHTML = `<input type="checkbox"${gridOn ? ' checked' : ''}><i></i>Grade de pixels`;
-	lab.firstChild.addEventListener('change', e => {
-		gridOn = e.target.checked;
-		try { if (gridOn) localStorage.setItem(GRID_KEY, '1'); else localStorage.removeItem(GRID_KEY); } catch { /* cheio */ }
-	});
-	return lab;
-}
-
-// "Contorno do sprite" (#919): borda fina no quadro do .spr do item desenhado agora, com o tamanho do arquivo (CharSprite, `bounds`).
-const BOUNDS_KEY = 'ItemVisual.contorno';
-let boundsOn = (() => { try { return localStorage.getItem(BOUNDS_KEY) === '1'; } catch { return false; } })();
-function boundsSwitch() {
-	const lab = document.createElement('label');
-	lab.className = 'ui-switch iv-only';
-	lab.title = 'Borda fina no quadro do .spr do item que está sendo desenhado, do tamanho que está no arquivo (com a parte transparente), com a largura e a altura em pixels';
-	lab.innerHTML = `<input type="checkbox"${boundsOn ? ' checked' : ''}><i></i>Contorno do sprite`;
-	lab.firstChild.addEventListener('change', e => {
-		boundsOn = e.target.checked;
-		try { if (boundsOn) localStorage.setItem(BOUNDS_KEY, '1'); else localStorage.removeItem(BOUNDS_KEY); } catch { /* cheio */ }
-	});
-	return lab;
-}
-
 function onlySwitch(enabled, onChange) {
 	const lab = document.createElement('label');
 	lab.className = 'ui-switch iv-only';
@@ -479,6 +448,7 @@ export function attach(host, { fail = () => {}, view = null, layer = null, scope
 					: noView ? ' <span class="ui-tag warn">sem View/ClassNum: o item não aparece</span>'
 					: st === 'no' ? ' <span class="ui-tag warn">sem sprite no client: o item não aparece</span>'
 					: L.part === 'weapon' ? ' · se a arma não aparecer, escolha uma classe que a use' : '');
+			const pixels = pixelTools();   // grade de pixels e contorno (#919)
 			const extra = [
 				select(jobs, pick.job, v => { pick.job = v; api.open(current, true); }),
 				// classe de um sexo só mostra só ele (Trouvere, Oboro...)
@@ -486,8 +456,7 @@ export function attach(host, { fail = () => {}, view = null, layer = null, scope
 					pick.sex, v => { pick.sex = v; api.open(current, true); }),
 				// "Só o item" vale no próximo quadro (o desenho lê a opção): sem reabrir, sem reenquadrar; só a folha é refeita
 				onlySwitch(!!L.part, v => { setOnlyItem(v); viewer.refresh(); }),
-				gridSwitch(),
-				boundsSwitch(),
+				...pixels.switches,
 			];
 			if (L.fx) {
 				// um botão só, de largura fixa: Provar ⇄ Tirar (o texto muda, o lugar não)
@@ -508,7 +477,7 @@ export function attach(host, { fail = () => {}, view = null, layer = null, scope
 				extra.push(b);
 			}
 			extra.push(info);
-			viewer.open(nameOf(id), charSource(entity, { grid: () => gridOn, bounds: () => boundsOn }), { extra, keep: keep && !fresh, missing: 'Não encontrei a imagem do personagem desta classe.' });
+			viewer.open(nameOf(id), charSource(entity, pixels), { extra, keep: keep && !fresh, missing: 'Não encontrei a imagem do personagem desta classe.' });
 			stop();
 			const tick = () => {
 				// fechou (Fechar, Esc, janela fechada ou desmontada no teleporte): o efeito provado sai junto

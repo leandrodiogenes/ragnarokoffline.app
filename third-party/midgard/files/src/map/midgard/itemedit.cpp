@@ -2010,6 +2010,9 @@ bool itemedit_off(uint32 id) {
 	return it != g_novos.end() && it->second.st == NV_OFF;
 }
 
+uint32 itemedit_next_op() { return next_op(); }
+void itemedit_saved(uint32 op) { g_versao = std::max(g_versao, op); }
+
 void itemedit_created() {
 	build_created();   // o item_db acabou de ser recriado: os itens criados voltam antes de a mochila ser conferida
 }

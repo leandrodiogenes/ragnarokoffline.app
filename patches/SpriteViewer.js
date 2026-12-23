@@ -2,6 +2,8 @@
  * Visualizador de sprites: animações, rotação (setas, arrastar ou lista de direção), zoom, quadro a quadro e folha com "Salvar imagem".
  * Usado pelo Bestiário (MobSprite.js), pelo Legado (CharSprite.js) e pela janela Caixas (visual do item vestido, #913). A janela soma `viewerCss` ao CSS dela.
  * O `viewerCss` traz a própria regra de `[hidden]`: não depende de a janela ter uma (sem ela o visualizador não fechava, #913).
+ * `pixelTools()`: os interruptores "Grade de pixels" e "Contorno do sprite" (a escolha é a mesma em todas as janelas) para pôr no `extra` do open;
+ * a fonte lê `grid()` e `bounds()` a cada quadro e desenha com `paintGrid` / `paintBounds` (ItemVisual e MobSprite usam).
  * Fonte: { actions: [nome], frames(ação, direção) -> { count, delay }, draw(canvas, { action, direction, time, zoom, play }), sheet(canvas) }
  */
 import { el } from 'UI/Components/CacadasWindow/CacadasShared.js';
@@ -27,8 +29,9 @@ const HTML = `<div class="sv-box"><h3><span class="sv-title"></span><span><butto
 /** Cria o visualizador dentro de `parent`. `fail(texto)` mostra um erro na janela.
  *  `pan` (#919): a roda dá zoom no ponto do cursor, arrastar com o botão do meio move a imagem, dois dedos dão zoom e movem
  *  (pinça) e o clique duplo volta ao enquadramento. Arrastar com o botão esquerdo (ou um dedo) gira, com ou sem `pan`.
- *  A fonte recebe `view.panX/panY` (pixels do canvas) junto com `view.zoom`. */
-export function createViewer(parent, fail, { pan = false } = {}) {
+ *  A fonte recebe `view.panX/panY` (pixels do canvas) junto com `view.zoom`.
+ *  `fit` (#1046): o palco tem o tamanho do lugar em que está (embutido numa aba), em vez de 760×460 com faixas vazias em volta. */
+export function createViewer(parent, fail, { pan = false, fit = false } = {}) {
 	const box = el('div', 'sv'), $ = sel => box.querySelector(sel);
 	let view = null;   // { source, sheetLock, action, direction, spin, play, zoom, panX, panY, time, at, turned, sheet }
 	// "Girar sozinho" lembrado entre aberturas (#1001); só o clique no botão grava (girar à mão para só nesta abertura)
@@ -62,6 +65,10 @@ export function createViewer(parent, fail, { pan = false } = {}) {
 	}
 	const turn = n => { if (view) { view.direction = (view.direction + n + 8) % 8; view.spin = false; $('.sv-spin').classList.remove('on'); } };
 	const stage = $('.sv-stage'), slider = $('.sv-frame');
+	if (fit) new ResizeObserver(([entry]) => {
+		const { width, height } = entry.contentRect, k = Math.min(2, globalThis.devicePixelRatio || 1), w = Math.round(width * k), h = Math.round(height * k);
+		if (w > 0 && h > 0 && (w !== stage.width || h !== stage.height)) { stage.width = w; stage.height = h; }
+	}).observe(stage);
 	slider.addEventListener('input', () => show(+slider.value));
 	slider.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });   // setas não andam com o personagem
 	$('.sv-prev').addEventListener('click', () => show(+slider.value - 1));
@@ -192,6 +199,75 @@ export function createViewer(parent, fail, { pan = false } = {}) {
 		}
 	};
 	return api;
+}
+
+/** Grade de pixels (#919): ladrilhos de 1×1 no mesmo espaço em que o sprite é desenhado, então cada ladrilho é exatamente um
+ *  pixel do sprite em qualquer zoom. Cores dos tokens do tema (--ui-panel / --ui-bg), lidas do canvas. */
+const gridCache = { key: '', pattern: null };
+export function paintGrid(ctx, canvas, scale, cx, cy) {
+	const cs = getComputedStyle(canvas);
+	const a = cs.getPropertyValue('--ui-panel').trim(), b = cs.getPropertyValue('--ui-bg').trim();
+	if (!a || !b) return;
+	if (gridCache.key !== `${a}|${b}`) {
+		const tile = document.createElement('canvas');
+		tile.width = tile.height = 2;
+		const t = tile.getContext('2d');
+		t.fillStyle = a; t.fillRect(0, 0, 2, 2);
+		t.fillStyle = b; t.fillRect(1, 0, 1, 1); t.fillRect(0, 1, 1, 1);
+		gridCache.key = `${a}|${b}`;
+		gridCache.pattern = ctx.createPattern(tile, 'repeat');
+	}
+	const hw = canvas.width / 2 / scale + 2, hh = canvas.height / 2 / scale + 2;
+	ctx.save();
+	ctx.imageSmoothingEnabled = false;
+	ctx.fillStyle = gridCache.pattern;
+	ctx.fillRect(Math.floor(cx - hw), Math.floor(cy - hh), Math.ceil(hw * 2) + 2, Math.ceil(hh * 2) + 2);
+	ctx.restore();
+}
+/** Contorno do sprite (#919): o retângulo de cada quadro do .spr, do tamanho que está no arquivo (transparência incluída), com "L × A px".
+ *  rects: [{ m: matriz do canvas ao desenhar, sw, sh: tamanho no arquivo, dx, dy, dw, dh: onde foi desenhado }]. Cor --ui-ac. */
+export function paintBounds(ctx, canvas, rects) {
+	if (!rects.length) return;
+	const color = getComputedStyle(canvas).getPropertyValue('--ui-ac').trim() || 'currentColor';
+	ctx.save();
+	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	ctx.strokeStyle = color;
+	ctx.fillStyle = color;
+	ctx.lineWidth = 1;
+	ctx.font = '11px sans-serif';
+	ctx.textBaseline = 'bottom';
+	for (const { m, sw, sh, dx, dy, dw, dh } of rects) {
+		const pt = (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+		const c = [pt(dx, dy), pt(dx + dw, dy), pt(dx + dw, dy + dh), pt(dx, dy + dh)];
+		ctx.beginPath();
+		ctx.moveTo(c[0][0], c[0][1]);
+		for (let i = 1; i < 4; i++) ctx.lineTo(c[i][0], c[i][1]);
+		ctx.closePath();
+		ctx.stroke();
+		const top = Math.min(...c.map(q => q[1])), left = Math.min(...c.map(q => q[0]));
+		ctx.fillText(`${Math.round(sw)} × ${Math.round(sh)} px`, Math.max(2, left), Math.max(12, top - 3));
+	}
+	ctx.restore();
+}
+
+// Ligar/desligar não reabre o visualizador: quem desenha lê a cada quadro. As chaves são as do ItemVisual, onde as opções nasceram.
+const PIXEL = {
+	grid: ['ItemVisual.grade', 'Grade de pixels', 'Fundo em ladrilhos: cada ladrilho é um pixel do sprite (acompanha o zoom da roda do mouse)'],
+	bounds: ['ItemVisual.contorno', 'Contorno do sprite', 'Borda fina no quadro do .spr que está sendo desenhado, do tamanho que está no arquivo (com a parte transparente), com a largura e a altura em pixels'],
+};
+const pixelOn = Object.fromEntries(Object.entries(PIXEL).map(([k, [key]]) => { try { return [k, localStorage.getItem(key) === '1']; } catch { return [k, false]; } }));
+export function pixelTools() {
+	const make = k => {
+		const [key, text, title] = PIXEL[k], lab = el('label', 'ui-switch iv-only');
+		lab.title = title;
+		lab.innerHTML = `<input type="checkbox"${pixelOn[k] ? ' checked' : ''}><i></i>${text}`;
+		lab.firstChild.addEventListener('change', e => {
+			pixelOn[k] = e.target.checked;
+			try { if (pixelOn[k]) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch { /* cheio */ }
+		});
+		return lab;
+	};
+	return { switches: [make('grid'), make('bounds')], grid: () => pixelOn.grid, bounds: () => pixelOn.bounds };
 }
 
 /** Folha: linhas { title, count, box, draw(ctx, i) } sobre fundo branco, reduzidas para caberem 8 por linha.

@@ -23,7 +23,7 @@
  *   ItemEditLive.wearsView(id)     // chapéu ou capa: o desenho é o View
  *   ItemEditLive.followsView(id)   // o ClassNum acompanha o View (item criado ou com View corrigido, sem ClassNum próprio)
  *   ItemEditLive.dropIds()         // itens com drop editado (#942; só o GM recebe a lista); onDrops(fn) avisa os que entraram ou saíram dela
- *   evento de janela 'ro-drops' ({ detail: { id } })   // os drops de um item mudaram: quem guarda cópia (WorldData, Atlas, Caçadas, Álbum) refaz
+ *   evento de janela 'ro-drops' ({ detail: { id, ids } })   // os drops destes itens mudaram (ids null = de qualquer um): quem guarda cópia (WorldData, Atlas, Caçadas, Álbum) refaz
  *   ItemEditLive.onChange(fn)      // fn(ids) depois de aplicar uma mudança (a janela do editor relê a ficha)
  */
 import DB from 'DB/DBManager.js';
@@ -322,10 +322,11 @@ export function sync(force = false) {
 	return busy;
 }
 
-/** `@@event itemedit <id> <versão> [drops]`: outro GM (ou você) salvou; pede o que mudou. */
+/** `@@event itemedit <id> <versão> [drops [id,id,...]]`: outro GM (ou você) salvou; pede o que mudou. */
 export function serverEvent(text) {
-	const [id, ver, what] = String(text).trim().split(/\s+/).map((t, i) => (i < 2 ? Number(t) : t));
-	if (what === 'drops') window.dispatchEvent(new CustomEvent('ro-drops', { detail: { id } }));
+	const [id, ver, what, more] = String(text).trim().split(/\s+/).map((t, i) => (i < 2 ? Number(t) : t));
+	const ids = more ? more.split(',').map(Number) : id ? [id] : null;   // null (Editor de monstros, muitos de uma vez): qualquer item
+	if (what === 'drops') window.dispatchEvent(new CustomEvent('ro-drops', { detail: { id, ids } }));
 	if (ver && ver <= version) return;
 	sync(true);
 }

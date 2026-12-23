@@ -5,7 +5,7 @@
  */
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
-import { paintSheet } from 'UI/Components/SpriteViewer/SpriteViewer.js';
+import { paintBounds, paintGrid, paintSheet } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 
 const ACTIONS = ['Parado', 'Andando', 'Atacando', 'Apanhando', 'Morrendo', 'Especial 1', 'Especial 2', 'Especial 3'];
 
@@ -75,28 +75,33 @@ export function bounds(mob, action, directions = [0]) {
 	for (const d of directions) for (const anim of actionOf(mob, action, d).animations) grow(box, mob, anim);
 	return box.x2 > box.x1 ? box : { x1: -20, y1: -40, x2: 20, y2: 0 };
 }
-function paint(ctx, mob, anim) {
+function paint(ctx, mob, anim, rects = null) {
 	for (const { layer, frame } of layers(mob, anim)) {
 		ctx.save();
 		ctx.translate(layer.pos[0], layer.pos[1]);
 		ctx.rotate(layer.angle * Math.PI / 180);
 		ctx.scale(layer.scale[0] * (layer.is_mirror ? -1 : 1), layer.scale[1]);
 		ctx.drawImage(image(mob.spr, frame, layer.color), -frame.width / 2, -frame.height / 2);
+		rects?.push({ m: ctx.getTransform(), sw: frame.originalWidth || frame.width, sh: frame.originalHeight || frame.height, dx: -frame.width / 2, dy: -frame.height / 2, dw: frame.width, dh: frame.height });
 		ctx.restore();
 	}
 }
-/** Desenha o quadro do momento, centralizado e do maior tamanho que cabe (até `max` vezes). */
-export function drawMob(canvas, mob, { action = 0, direction = 0, time = Date.now(), box = bounds(mob, action, [direction]), max = 3, zoom = 1 } = {}) {
+/** Desenha o quadro do momento, centralizado e do maior tamanho que cabe (até `max` vezes). `grid`, `outline`: grade de pixels e contorno dos
+ *  quadros do .spr; `panX/panY`: deslocamento em pixels do canvas (SpriteViewer com `pan`). */
+export function drawMob(canvas, mob, { action = 0, direction = 0, time = Date.now(), box = bounds(mob, action, [direction]), max = 3, zoom = 1, grid = false, outline = false, panX = 0, panY = 0 } = {}) {
 	const ctx = canvas.getContext('2d'), act = actionOf(mob, action, direction), list = act.animations;
 	const scale = Math.min(max, (canvas.width - 8) / (box.x2 - box.x1), (canvas.height - 8) / (box.y2 - box.y1)) * zoom;
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.clearRect(0, 0, canvas.width, canvas.height);
 	if (!list.length) return;
 	ctx.imageSmoothingEnabled = scale < 1;
-	ctx.translate(canvas.width / 2, canvas.height / 2);
+	ctx.translate(canvas.width / 2 + panX, canvas.height / 2 + panY);
 	ctx.scale(scale, scale);
 	ctx.translate(-(box.x1 + box.x2) / 2, -(box.y1 + box.y2) / 2);
-	paint(ctx, mob, list[Math.floor(time / timing(mob, action, direction).delay) % list.length]);
+	if (grid) paintGrid(ctx, canvas, scale, (box.x1 + box.x2) / 2 - panX / scale, (box.y1 + box.y2) / 2 - panY / scale);
+	const rects = outline ? [] : null;
+	paint(ctx, mob, list[Math.floor(time / timing(mob, action, direction).delay) % list.length], rects);
+	if (rects) paintBounds(ctx, canvas, rects);
 }
 /** Folha de sprites: cada ação, de frente e de costas, com os quadros em sequência. */
 function sheet(canvas, mob) {
@@ -113,13 +118,13 @@ function sheet(canvas, mob) {
 	paintSheet(canvas, rows);
 }
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
-/** Fonte para o SpriteViewer, ou null se o monstro não tem sprite. */
-export async function mobSource(id) {
+/** Fonte para o SpriteViewer, ou null se o monstro não tem sprite. `grid()` / `bounds()`: ver `pixelTools` do SpriteViewer. */
+export async function mobSource(id, { grid = () => false, bounds: outline = () => false } = {}) {
 	const mob = await loadMob(id), boxes = [];
 	return mob && {
 		actions: ACTIONS.slice(0, actionCount(mob)),
 		frames: (action, direction) => timing(mob, action, direction),
-		draw: (canvas, { action, direction, time, zoom }) => drawMob(canvas, mob, { action, direction, time, zoom, max: 6, box: boxes[action] ||= bounds(mob, action, ALL) }),
+		draw: (canvas, { action, direction, time, zoom, panX, panY }) => drawMob(canvas, mob, { action, direction, time, zoom, panX, panY, grid: grid(), outline: outline(), max: 6, box: boxes[action] ||= bounds(mob, action, ALL) }),
 		sheet: canvas => sheet(canvas, mob)
 	};
 }

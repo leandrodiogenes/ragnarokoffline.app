@@ -441,6 +441,17 @@ ACMD_FUNC(itemedui)
 }
 ''')
 
+# @mobedui: Editor de monstros (épico 66, #1046, mobedit.hpp). Só GM 99.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(mobedui)', 'ACMD_DEF(mobedui), // Midgard: editor de monstros')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_mobedui', '''
+/* @mobedui -- editor de monstros no jogo. Marker: atcommand_midgard_mobedui */
+#include "../map/midgard/mobedit.hpp"
+ACMD_FUNC(mobedui)
+{
+	return midgard::mobedit_ui(fd, sd, message);
+}
+''')
+
 # @ponteui: aperto de mão da ponte por pacote (épico 53, #773, ponte.hpp). O pacote 0x0CF0 entra no clif mais abaixo.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ponteui)', 'ACMD_DEF(ponteui), // Midgard: ponte por pacote')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_ponteui', '''
@@ -893,6 +904,14 @@ for name, edits in {
         ('midgard::mobedit_affixes(', '\t\t\tstd::shared_ptr<s_item_drop> ditem = mob_setdropitem(entry, 1, md->mob_id);\n\n\t\t\t//A Rare Drop',
          '\t\t\tstd::shared_ptr<s_item_drop> ditem = mob_setdropitem(entry, 1, md->mob_id);\n'
          '\t\t\tmidgard::mobedit_affixes(*md, ditem->item_data); // Midgard: drop editado (#942)\n\n\t\t\t//A Rare Drop'),
+        # Prêmio de MVP (#1081, DEC-41): sorteios em ordem embaralhada, sem repetir; a lista já chega ao laço do rAthena só com quem saiu.
+        ('midgard::mobedit_mvp_roll(', '\t\t\tfor( const std::shared_ptr<s_mob_drop>& entry : mdrop ){\n',
+         '\t\t\tconst bool midgard_mvp_won = midgard::mobedit_mvp_roll(*md, *mvp_sd, mdrop); // Midgard: prêmio de MVP (#1081)\n'
+         '\t\t\tfor( const std::shared_ptr<s_mob_drop>& entry : mdrop ){\n'),
+        ('if (!midgard_mvp_won && temp != 10000)', '\t\t\t\tif (temp != 10000) {\n\t\t\t\t\tif(temp <= 0 && !battle_config.drop_rate0item)\n\t\t\t\t\t\ttemp = 1;\n\t\t\t\t\tif(rnd()%10000 >= temp) //if ==0, then it doesn\'t drop\n',
+         '\t\t\t\tif (!midgard_mvp_won && temp != 10000) { // Midgard (#1081)\n\t\t\t\t\tif(temp <= 0 && !battle_config.drop_rate0item)\n\t\t\t\t\t\ttemp = 1;\n\t\t\t\t\tif(rnd()%10000 >= temp) //if ==0, then it doesn\'t drop\n'),
+        ('if(!midgard_mvp_won && battle_config.item_drop_mvp_mode != 2)', '\t\t\t\tif(battle_config.item_drop_mvp_mode != 2) {\n',
+         '\t\t\t\tif(!midgard_mvp_won && battle_config.item_drop_mvp_mode != 2) { // Midgard (#1081)\n'),
         ('midgard::drop_once midgard_once;', '\t\t// Regular mob drops drop after script-granted drops\n',
          '\t\tmidgard::drop_once midgard_once; // Midgard: o mesmo equipamento não cai duas vezes no abate (#942)\n\t\t// Regular mob drops drop after script-granted drops\n'),
         ('midgard_once.fell(', '\t\t\tdrop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md);\n',

@@ -45,6 +45,7 @@ import DadosPane from './DadosPane.js';
 import EfeitosPane from './EfeitosPane.js';
 import ComboPane from './ComboPane.js';
 import OndeCaiPane from './OndeCaiPane.js';
+import DropRate from './DropRate.js';
 import ConferirPane from './ConferirPane.js';
 import PonteRascunho from './PonteRascunho.js';
 import FxRecipes from './FxRecipes.js';
@@ -2952,11 +2953,21 @@ ItemEditLive.onChange(changed => {
 	paintList();
 });
 
-// Drops mudados (#942), por esta janela, por outro GM ou pelo Editor de monstros: a aba aberta sem mudanças relê a ficha
+// Drops mudados (#942), por esta janela, por outro GM ou pelo Editor de monstros: as abas abertas releem a ficha. Com mudanças em Onde cai
+// ainda não salvas, elas ficam por cima do que está no jogo agora (rebase): salvar aqui não desfaz o que o outro editor acabou de gravar.
 window.addEventListener('ro-drops', e => {
-	const id = e.detail?.id;
-	if (!win.__active || busy || !openTabs.some(t => t.id === id && !tabDirty(t))) return;
-	ItemEditLive.call(`get ${id}`).then(body => { const f = JSON.parse(body), t = openTabs.find(x => x.id === id); if (t && !busy && !tabDirty(t) && (f.dr !== t.saved.dr || f.dh !== t.ficha?.dh)) itemSaved(id, f); }).catch(() => {});
+	const ids = e.detail?.ids;
+	if (!win.__active || busy) return;
+	for (const { id } of openTabs.filter(t => t.ficha && (!ids || ids.includes(t.id))))
+		ItemEditLive.call(`get ${id}`).then(body => {
+			const f = JSON.parse(body), t = openTabs.find(x => x.id === id);
+			if (!t || busy || t.saved.dr === undefined || (f.dr === t.saved.dr && f.dh === t.ficha?.dh)) return;
+			if (!tabDirty(t)) { itemSaved(id, f); return; }
+			t.draft.dr = DropRate.rebase(t.saved.dr, t.draft.dr, f.dr);
+			t.saved.dr = f.dr;
+			t.ficha = f;
+			if (t === act) { ficha = f; paintFicha(); }
+		}).catch(() => {});
 });
 ItemEditLive.onDrops(ids => { forgetRows(ids); if (win.__active) paintList(); });
 

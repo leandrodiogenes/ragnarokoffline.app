@@ -2343,8 +2343,103 @@ void midgard_selftest() {
 			const bool w_back = poring->dropitem == twice;
 			poring->dropitem = before;
 			check("mobedit: item repetido na lista do jogo vira um sorteio só e volta como era", w_one && w_back);
+
+			// comando da janela do Editor de monstros (#1046)
+			auto me = [](const std::string& line) { midgard::mobedit_ui(0, sd, line.c_str()); };
+			me("300 get 1002");
+			const bool g_ficha = has("ok|{\"id\":1002,") && has("\"aegis\":\"PORING\"") && has("\"dr\":\"\"") && has("[\"prt_fild08\",") && has("\"909\":[") && has("\"zn\":") && has("\"cp\":[]");
+			me("301 set 1002 dr=909.n.0.0_501.n.300.1");
+			const bool g_set = has("\"dr\":\"501.n.300.1_909.n.0.0\"") && has("\"dh\":") && rate(1002, false, 501) == 300 && rate(1002, false, 909) == -1;
+			me("302 lista");
+			const bool g_list = has("ok|{\"d\":[1002]}");
+			ie("303 get 501");   // o mesmo cadastro visto pelo item, com o mesmo número de salvamento
+			const bool g_item = has("\"dr\":\"1002.n.300.1\"");
+			me("304 hist 1002");
+			const bool g_hist = has("[501,0,-1,0,300,1]") && has("[909,0,-1,0,0,0]");
+			const uint32 g_op = mobedit_last_op(DROPS_OF_MOB, 1002);
+			me("305 set 1002 dr=501.n.900.0");
+			me("306 undo 1002");
+			const bool g_undo = rate(1002, false, 501) == 300 && rate(1002, false, 909) == -1;
+			me("307 drestore 1002 " + std::to_string(g_op));
+			const bool g_rest = has("\"dr\":\"\"") && rate(1002, false, 501) == -1 && rate(1002, false, 909) == j0;
+			me("308 undo 1002");
+			const bool g_undo2 = rate(1002, false, 501) == 300;
+			me("309 reset 1002");
+			const bool g_reset = rate(1002, false, 501) == -1 && mobedit_edits(DROPS_OF_MOB, 1002).empty();
+			me("310 onde 909,2220");
+			const bool g_where = has("\"909\":[") && has("\"2220\":[") && has(",50]");
+			me("311 set 1002 dr=501.m.300.0");
+			const bool g_mvp = has("err|Prêmio de MVP");
+			me("312 get 99999");
+			const bool g_none = has("err|Esse monstro");
+			ShowInfo("MGT mobedui: %d%d%d%d%d%d%d%d%d%d%d%d\n", g_ficha, g_set, g_list, g_item, g_hist, g_undo, g_rest, g_undo2, g_reset, g_where, g_mvp, g_none);
+			check("mobedui: ficha, gravar, lista, histórico, desfazer, voltar, original e recusas", g_ficha && g_set && g_list && g_item && g_hist && g_undo && g_rest && g_undo2 && g_reset && g_where && g_mvp && g_none);
+
+			// prêmio de MVP (#1081): três prêmios a 100% saem um terço das vezes cada; com 2 sorteios saem dois diferentes
+			auto baph = mob_db.find(1039);
+			mob_data prize_md = {};
+			prize_md.db = baph;
+			prize_md.mob_id = 1039;
+			const auto prizes0 = baph->mvpitem;
+			for (auto& d : baph->mvpitem) {
+				d = std::make_shared<s_mob_drop>(*d);
+				d->rate = 10000;
+			}
+			struct s_prizes { std::map<t_itemid, int32> hit; int32 total = 0, repeat = 0; bool on = true; };
+			auto draw = [&](int32 n) {
+				s_prizes out;
+				for (int32 i = 0; i < n; ++i) {
+					auto l = baph->mvpitem;
+					out.on = mobedit_mvp_roll(prize_md, *sd, l) && out.on;
+					std::set<t_itemid> seen;
+					for (const auto& d : l) {
+						++out.hit[d->nameid];
+						++out.total;
+						out.repeat += !seen.insert(d->nameid).second;
+					}
+				}
+				return out;
+			};
+			const size_t kinds = baph->mvpitem.size();
+			const s_prizes one = draw(3000);
+			bool even = one.hit.size() == kinds;
+			for (const auto& [id, n] : one.hit)
+				even = even && n > 3000 / static_cast<int32>(kinds) * 85 / 100 && n < 3000 / static_cast<int32>(kinds) * 115 / 100;
+			me("313 set 1039 dr=0.m.2.0");
+			const bool p_set = has("\"dr\":\"0.m.2.0\"") && mobedit_draws(1039) == 2 && mobedit_items() == "[]";
+			const s_prizes two = draw(1000);
+			me("314 set 1039 dr=0.m.9.0");
+			const s_prizes nine = draw(100);
+			baph->mvpitem.back()->rate = 0;   // chance 0 não sai (sem o drop_rate0item, 0,01%)
+			baph->mvpitem.front()->rate = 5000;
+			me("315 set 1039 dr=0.m.1.0");   // um é o padrão: não é edição
+			const bool p_one = has("\"dr\":\"\"") && mobedit_draws(1039) == 0;
+			s_prizes low = draw(3000);
+			const int32 half_hit = low.hit[baph->mvpitem.front()->nameid];   // 50% contra um de 100%: sai em 25% das mortes
+			baph->mvpitem = prizes0;
+			const int32 mode0 = battle_config.item_drop_mvp_mode;
+			battle_config.item_drop_mvp_mode = 2;
+			auto untouched = baph->mvpitem;
+			const bool p_mode2 = !mobedit_mvp_roll(prize_md, *sd, untouched) && untouched == prizes0;
+			battle_config.item_drop_mvp_mode = mode0;
+			me("316 set 1039 dr=0.m.11.0");
+			const bool p_big = has("err|O MVP faz");
+			me("317 set 1002 dr=0.m.2.0");
+			const bool p_not = has("err|Sorteios");
+			ie("318 set 2220 dr=0.m.2.0");
+			const bool p_item = has("err|");
+			me("319 get 1039");
+			const bool p_call = has("[0,4,[1101],\"nasce\",0]") && has("[0,6,[1431],\"ate\",3]");
+			ShowInfo("MGT premio: tipos %d um %d/%d par %d | dois %d rep %d | nove %d | 50%% %d | %d%d%d%d%d%d%d\n", static_cast<int32>(kinds), one.total, one.repeat, even, two.total, two.repeat, nine.total, half_hit,
+				p_set, p_one, p_mode2, p_big, p_not, p_item, p_call);
+			check("mobedit: prêmio de MVP em ordem sorteada, um por morte", one.on && one.total == 3000 && even && half_hit > 630 && half_hit < 870 && p_mode2);
+			check("mobedit: mais de um sorteio por MVP, sem repetir, no histórico e no Desfazer", p_set && two.total == 2000 && two.repeat == 0 && nine.total == 100 * static_cast<int32>(kinds) && p_one && p_big && p_not && p_item);
+			check("mobedui: capangas do Baphomet na ficha", p_call);
+			me("320 reset 1039");
 		}
 		sd->group = player_group_db.find(0);
+		midgard::mobedit_ui(0, sd, "321 get 1002");
+		check("mobedui: só GM 99", has("err|Só GM"));
 		ie("9 set 2220 n=x");
 		const bool gm = has("err|Só GM");
 		ie("10 since 0");
