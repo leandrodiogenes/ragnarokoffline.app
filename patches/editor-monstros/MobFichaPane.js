@@ -1,5 +1,5 @@
 /**
- * MobFichaPane — aba Ficha do Editor de monstros (#1046): o monstro desenhado e o que o servidor sabe dele, só leitura (mudar é a #1047).
+ * MobFichaPane — aba Ficha do Editor de monstros (#1046): o monstro desenhado e o que o servidor sabe dele, só leitura (mudar é a aba Atributos, #1047).
  *
  * - Desenho: `SpriteViewer` com `pan` (arrastar gira, botão do meio move, roda dá zoom no cursor, clique duplo volta; pausa, quadro a quadro,
  *   folha) e os interruptores "Grade de pixels" e "Contorno do sprite" do `pixelTools`. A animação só roda com a aba à vista.
@@ -95,8 +95,8 @@ export function create(ctx) {
 			box.innerHTML = id ? ['Combate', 'Atributos', 'Tipo e comportamento'].map((t, i) => card(t, kv(Array.from({ length: [12, 6, 4][i] }, () => ['&nbsp;', '<span class="ui-sk" style="display:inline-block;width:60px;height:10px"></span>'])))).join('') : '';
 			return;
 		}
-		const mvp = f.ch === 2, maps = [...f.maps].sort((a, b) => b[1] - a[1]), tags = MODES.filter((_, i) => f.md[i]);
-		box.innerHTML = card('Combate', kv([['HP', num(f.hp)], ['SP', num(f.sp)], ['Ataque', `${num(f.atk[0])}–${num(f.atk[1])}`], ['Ataque mágico', `${num(f.matk[0])}–${num(f.matk[1])}`], ['Defesa', num(f.def)], ['Defesa mágica', num(f.mdef)],
+		const mvp = f.ch === 2, maps = [...f.maps].sort((a, b) => b[1] - a[1]), tags = MODES.filter((_, i) => f.md[i]), low = f.dt !== 100;
+		box.innerHTML = card('Combate', kv([['HP', num(f.hp), low ? `Só recebe ${f.dt}% do dano: na prática são ${num(f.hp * 100 / f.dt)} de HP` : ''], ['SP', num(f.sp)], ['Ataque', `${num(f.atk[0])}–${num(f.atk[1])}`], ['Ataque mágico', `${num(f.matk[0])}–${num(f.matk[1])}`], ['Defesa', num(f.def)], ['Defesa mágica', num(f.mdef)],
 			['Acerto (HIT)', num(f.hit)], ['Esquiva (FLEE)', num(f.flee)], ['EXP base', num(f.exp)], ['EXP de classe', num(f.job)], ['EXP de MVP', mvp ? num(f.mexp) : '—'],
 			['Zeny médio', f.zn ? `${num(f.zn)} z` : '—', mvp ? 'Média de quem o mata sozinho: (nível + sorteio até o nível) × um sorteio de 0 a 249. Não depende do seu nível' : 'Média de quem o mata sozinho: nível do monstro + um sorteio até o nível dele. Não depende do seu nível']]))
 			+ card('Atributos', kv([['Str', f.str], ['Agi', f.agi], ['Vit', f.vit], ['Int', f.int], ['Dex', f.dex], ['Luk', f.luk]]))
@@ -105,7 +105,7 @@ export function create(ctx) {
 			+ (f.cp.length ? card('Chama outros monstros', `<ul class="me-calls">${f.cp.map(c => callText(c, esc)).join('')}</ul>`) : '')
 			+ card(`Onde nasce <span class="n">${maps.length} ${maps.length === 1 ? 'mapa' : 'mapas'}</span>`, maps.length ? `<div class="me-maps">${maps.map(([m, q]) => `<div data-map="${esc(m)}"><span class="m">${esc(mapDisplay(m))}</span><span class="q">×${num(q)}</span></div>`).join('')}</div>`
 				: '<span class="hint">Não nasce sozinho em mapa: é invocado, de evento ou de instância.</span>', `<button class="ui-btn sm me-atlas"${maps.length ? '' : ' disabled'} title="Abre o Atlas nos mapas onde ele nasce">Ver no Atlas</button>`)
-			+ '<div class="hint">Só leitura por enquanto: mudar atributos e quem ele chama vem nas próximas fases.</div>';
+			+ '<div class="hint">Para mudar, use a aba Atributos. Escolher quem ele chama vem numa próxima fase.</div>';
 	}
 	const cards = $('.me-cards');
 	cards.addEventListener('click', e => {

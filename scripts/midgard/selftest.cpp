@@ -53,6 +53,7 @@
 #include "lootfiltro.hpp"
 #include "itemedit.hpp"
 #include "mobedit.hpp"
+#include "treino.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
 
@@ -2436,6 +2437,72 @@ void midgard_selftest() {
 			check("mobedit: mais de um sorteio por MVP, sem repetir, no histórico e no Desfazer", p_set && two.total == 2000 && two.repeat == 0 && nine.total == 100 * static_cast<int32>(kinds) && p_one && p_big && p_not && p_item);
 			check("mobedui: capangas do Baphomet na ficha", p_call);
 			me("320 reset 1039");
+
+			// atributos ao vivo (#1047): cadastro, monstro que já está no mapa, histórico comum com os drops, progresso pelo original
+			const auto por = mob_db.find(1002);
+			const s_mob_db por0 = *por;
+			const int32 live_id = mob_once_spawn(nullptr, map_mapname2mapid("prt_fild08"), 150, 150, "--ja--", 1002, 1, "", SZ_SMALL, AI_NONE);
+			mob_data* live = map_id2md(live_id);
+			live->status.hp = live->status.max_hp / 2;
+			me("330 get 1002");
+			const bool a_get = has("\"at\":\"\"") && has("\"o\":{\"lv\":1,") && has(("\"eu\":[" + std::to_string(sd->status.base_level) + ",").c_str()) && has("\"dt\":100");
+			const uint32 a_op0 = mobedit_last_op(DROPS_OF_MOB, 1002);
+			me("331 set 1002 at=lv.200_hp.1000000_dt.50_at.60000_ma.3000_df.500_de.300_ra.6_el.7_ev.4_sz.2_sp.120_xb.123456789012_mo.67 dr=501.n.300.0");
+			const status_data& ps = por->status;
+			const bool a_db = por->lv == 200 && ps.max_hp == 1000000 && por->damagetaken == 50 && ps.def == 500 && ps.dex == 300 && ps.race == RC_DEMON && ps.def_ele == ELE_DARK && ps.ele_lv == 4 && ps.size == SZ_BIG
+				&& ps.speed == 120 && por->base_exp == 123456789012 && ps.rhw.atk == 54612 * 80 / 100 && ps.rhw.atk2 == 54612 * 120 / 100 && ps.batk == 60000 - 54612 + 200 + ps.str && ps.hit == 200 + 300 + 150
+				&& ps.matk_max == ps.int_ + 200 + 3000 * 130 / 100 && (ps.mode & MD_AGGRESSIVE) != 0 && (ps.mode & MD_CANMOVE) == 0 && (ps.mode & MD_IGNOREMELEE) != 0 && rate(1002, false, 501) == 300;
+			const bool a_live = live->level == 200 && live->status.max_hp == 1000000 && live->status.hp >= 480000 && live->status.hp <= 520000 && live->damagetaken == 50 && live->status.race == RC_DEMON
+				&& live->status.def == 500 && live->status.speed == 120 && live->status.rhw.atk2 == ps.rhw.atk2 && live->status.batk == ps.batk && live->status.matk_max == ps.matk_max && live->status.hit == ps.hit;
+			const bool a_orig = mobedit_original_level(*por) == 1 && mobedit_original_race(*por) == RC_PLANT;
+			me("332 lista");
+			const bool a_list = has("[1002]");
+			me("333 hist 1002");
+			const bool a_hist = has("\"at\":[[") && has(",\"\",\"lv.200_hp.1000000_") && has("[501,0,-1,0,300,0]");
+			me("334 undo 1002");   // um salvamento dos dois volta inteiro
+			const bool a_undo = has("\"at\":\"\"") && std::memcmp(&por->status, &por0.status, sizeof(status_data)) == 0 && por->lv == 1 && por->base_exp == por0.base_exp && rate(1002, false, 501) == -1 && live->level == 1
+				&& mobedit_last_op(DROPS_OF_MOB, 1002) == a_op0;
+			me("335 set 1002 at=hp.777");
+			me("336 set 1002 at=hp.777 dr=501.n.300.0");
+			me("337 undo 1002");
+			const bool a_undo2 = has("\"at\":\"hp.777\"") && rate(1002, false, 501) == -1 && ps.max_hp == 777;
+			me("338 set 1002 at=hp.999999_lv.1");
+			const bool a_norm = has("\"at\":\"hp.999999\"");
+			mob_reload();
+			const auto por2 = mob_db.find(1002);
+			const bool a_reload = por2->status.max_hp == 999999 && por2->lv == 1;
+			midgard::mobedit_final();
+			midgard::mobedit_init();
+			const bool a_boot = mob_db.find(1002)->status.max_hp == 999999;
+			me("339 set 1002 at=hp.0");
+			const bool a_min = has("err|O HP vai de");
+			me("340 set 1002 at=zz.5");
+			const bool a_key = has("err|Lista de atributos");
+			me("341 todos");
+			const bool a_all = has(("[1002,1,0," + std::to_string(por0.status.max_hp) + ",100,").c_str()) && has("[1039,81,2,");
+			me("342 reset 1002");
+			const bool a_reset = has("\"at\":\"\"") && mob_db.find(1002)->status.max_hp == por0.status.max_hp && std::memcmp(&mob_db.find(1002)->status, &por0.status, sizeof(status_data)) == 0;
+			// rascunho num monstro só (Campo de Treino): o cadastro e os outros não mudam
+			const s_mob_db try0 = *mob_db.find(1002);
+			const int32 try_id = mob_once_spawn(nullptr, map_mapname2mapid("prt_fild08"), 152, 150, "--ja--", 1002, 1, "", SZ_SMALL, AI_NONE);
+			mob_data* tried = map_id2md(try_id);
+			mobedit_try(*tried, "lv.250_hp.5000000_dt.10_df.900");
+			status_calc_bl(tried, { SCB_DEF });   // um debuff recalcula pela base dele
+			const bool t_one = tried->level == 250 && tried->status.max_hp == 5000000 && tried->status.hp == 5000000 && tried->damagetaken == 10 && tried->status.def == 900 && tried->status.hit == 250 + try0.status.dex + 150;
+			const bool t_db = std::memcmp(&mob_db.find(1002)->status, &try0.status, sizeof(status_data)) == 0 && mob_db.find(1002)->lv == try0.lv && mobedit_edits(DROPS_OF_MOB, 1002).empty();
+			const bool t_bad = !mobedit_try_check(1002, "hp.0").empty() && !mobedit_try_check(99999, "").empty() && mobedit_try_check(1002, "").empty();
+			ShowInfo("MGT rascunho: %d%d%d\n", t_one, t_db, t_bad);
+			check("mobedui: testar o rascunho muda só o monstro do Campo de Treino", t_one && t_db && t_bad);
+			unit_free(tried, CLR_OUTSIGHT);
+			const std::string trial = midgard::treino_trial_test();
+			ShowInfo("MGT alvo do teste: %s\n", trial.c_str());
+			check("treino: alvo do Testar morre e não volta; renasce só com a opção; parado não ataca; imortal luta e não morre; tirar tira", trial == "1111111111");
+			if (mob_data* gone = map_id2md(live_id); gone != nullptr)
+				unit_free(gone, CLR_OUTSIGHT);
+			ShowInfo("MGT atributos: %d%d%d%d%d%d%d%d%d%d%d%d%d%d%d\n", a_get, a_db, a_live, a_orig, a_list, a_hist, a_undo, a_undo2, a_norm, a_reload, a_boot, a_min, a_key, a_all, a_reset);
+			check("mobedui: atributos no cadastro e em quem está no mapa, com a mesma parte do HP", a_get && a_db && a_live);
+			check("mobedui: atributos no histórico, Desfazer junto com os drops, original, recusas", a_list && a_hist && a_undo && a_undo2 && a_norm && a_min && a_key && a_reset);
+			check("mobedui: atributos depois do mob_reload e do reinício; comparação e progresso pelo original", a_orig && a_reload && a_boot && a_all);
 		}
 		sd->group = player_group_db.find(0);
 		midgard::mobedit_ui(0, sd, "321 get 1002");

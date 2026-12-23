@@ -10,6 +10,10 @@
 //   respawn <vaga>       renasce a vaga agora
 //   enter | leave        entra na instância (guarda de onde veio) | volta para onde estava
 //   heal                 HP, SP e AP cheios e recargas zeradas (só dentro do campo)
+//   prova <mob> <opções> [atributos]   (GM 99; opções = 1 usa habilidades + 2 renasce + 4 parado, sem atacar + 8 imortal: a vida enche no golpe fatal) "Testar" do Editor de monstros (#1047): um alvo à parte das 10 vagas, sem rank e sem gravar nada, com
+//                        os atributos do rascunho (texto do mobedit.hpp). Fora do campo, entra nele. Morreu, acabou: só renasce (em 2 s) com a opção 2. Outro pedido troca o alvo.
+//   prova 0              tira o alvo do teste e não deixa renascer
+//   opcoes <opções>      muda as opções do alvo que já está lá (se o jeito de lutar mudou, ele entra de novo)
 //   buff                 roda o Master Buffer (mod arpg-equipments) em você (só dentro do campo)
 //
 // Vaga (21 números, nesta ordem): monstro, ativo, revida, usa skills, vida (0 real, 1 ×N, 2 imortal), multiplicador (2-10000),
@@ -26,6 +30,7 @@
 #define MIDGARD_TREINO_HPP
 
 #include <common/cbasetypes.hpp>
+#include <string>
 
 class map_session_data;
 struct mob_data;
@@ -51,5 +56,8 @@ bool treino_block_summon(const mob_data& md);
 /// Dummy que não revida (ou sem skills): nenhuma skill, nem a de nascimento (mobskill_use).
 bool treino_no_skill(const mob_data& md);
 int32 treino_ui(int32 fd, map_session_data* sd, const char* message);
+#if __has_include("selftest.cpp")   // só no build de teste (build-test.sh)
+std::string treino_trial_test();
+#endif
 }  // namespace midgard
 #endif

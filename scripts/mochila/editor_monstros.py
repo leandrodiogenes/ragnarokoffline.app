@@ -1,6 +1,6 @@
 """Editor de monstros no jogo, fase 1 (épico 66, #1046) no client. Roda depois do editor_itens.py e antes do menu_esc.py.
 
-- UI/Components/MobEditor/: janela (só GM 99), aba Ficha, aba Drops e a conta do prêmio de MVP, de patches/editor-monstros/.
+- UI/Components/MobEditor/: janela (só GM 99), abas Ficha, Atributos (contas em MobMath) e Drops e a conta do prêmio de MVP, de patches/editor-monstros/.
   O que as duas janelas de edição têm em comum (MobPicker, ItemPicker, DropRate, ItemEditLive) mora em UI/Components/ItemEditor/.
 - MapEngine: prepara a janela e a reabre a cada mapa pronto (o teleporte desmonta tudo).
 - ExtensionBridge: transporte @mobedui (ponte por pacote). O aviso de mudança é o mesmo do Editor de itens (`@@event itemedit ... drops`).
@@ -12,7 +12,7 @@ import shutil
 
 from selo import add_after
 
-FILES = ('MobEditorWindow.js', 'MobFichaPane.js', 'MobDropsPane.js', 'PrizeOdds.js')
+FILES = ('MobEditorWindow.js', 'MobFichaPane.js', 'MobAttrPane.js', 'MobMath.js', 'MobDropsPane.js', 'PrizeOdds.js')
 
 
 def apply(root: Path, rb: Path):

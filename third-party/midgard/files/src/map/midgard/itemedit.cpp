@@ -580,7 +580,8 @@ bool load() {
 		g_versao = std::max(g_versao, row.versao);
 		g_rows[static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10))] = std::move(row);
 	}
-	for (const auto& r : rows("SELECT GREATEST(IFNULL(MAX(`versao`), 0), IFNULL(MAX(`op`), 0), (SELECT IFNULL(MAX(`op`), 0) FROM `midgard_mobedit_hist`))"
+	for (const auto& r : rows("SELECT GREATEST(IFNULL(MAX(`versao`), 0), IFNULL(MAX(`op`), 0), (SELECT IFNULL(MAX(`op`), 0) FROM `midgard_mobedit_hist`),"
+			" (SELECT IFNULL(MAX(`op`), 0) FROM `midgard_mobedit_attr_hist`))"
 			" FROM `midgard_itemedit_hist`", 1))
 		g_versao = std::max(g_versao, static_cast<uint32>(std::strtoul(r[0].second.c_str(), nullptr, 10)));
 	return true;

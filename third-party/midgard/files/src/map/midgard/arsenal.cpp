@@ -128,17 +128,18 @@ void build() {
 			if (mob == nullptr)
 				continue;
 			const e_mob_bosstype boss = mob->get_bosstype();
-			lowest = std::min<int32>(lowest, mob->lv);
+			const int32 lv = mobedit_original_level(*mob);   // editar o monstro não muda a coleção (DEC-42)
+			lowest = std::min<int32>(lowest, lv);
 			for (const std::shared_ptr<s_mob_drop>& d : mobedit_original_list(*mob, false))
 				if (d != nullptr)
-					put(index, d->nameid, d->rate * 10, boss == BOSSTYPE_MVP ? battle_config.item_rate_equip_mvp : boss == BOSSTYPE_MINIBOSS ? battle_config.item_rate_equip_boss : battle_config.item_rate_equip, mob->lv);
+					put(index, d->nameid, d->rate * 10, boss == BOSSTYPE_MVP ? battle_config.item_rate_equip_mvp : boss == BOSSTYPE_MINIBOSS ? battle_config.item_rate_equip_boss : battle_config.item_rate_equip, lv);
 			for (const std::shared_ptr<s_mob_drop>& d : mobedit_original_list(*mob, true))
 				if (d != nullptr)
-					put(index, d->nameid, d->rate * 10, battle_config.item_rate_mvp, mob->lv);
+					put(index, d->nameid, d->rate * 10, battle_config.item_rate_mvp, lv);
 			if (extra != nullptr)
 				if (const auto own = extra->specific.find(id); own != extra->specific.end())
 					for (const auto& [k, d] : own->second)
-						put(index, d->nameid, d->rate, 100, mob->lv);
+						put(index, d->nameid, d->rate, 100, lv);
 		}
 		if (extra != nullptr)
 			for (const auto& [k, d] : extra->globals)

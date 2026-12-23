@@ -35,6 +35,7 @@
 #include "bestiary.hpp"
 #include "chefes.hpp"
 #include "midgard.hpp"
+#include "mobedit.hpp"
 #include "observatory.hpp"
 
 namespace midgard {
@@ -81,7 +82,18 @@ struct Rot {
 	std::vector<RotStep> steps;
 	std::string err;
 };
+/// Alvo do "Testar" do Editor de monstros (#1047).
+struct Trial {
+	Unit u;
+	bool skills = true;
+	bool fights = true;   // false = parado: não ataca, não anda, sem habilidade
+	bool again = false;   // renasce ao morrer; sem isso, morreu, acabou (pedido do usuário, 2026-12-22)
+	std::string attrs;
+	bool immortal = false;   // o golpe que mataria enche a vida (treino_immortal); segue lutando
+};
+constexpr int16 TRIAL_X = 50, TRIAL_Y = 28;
 struct Field {
+	Trial trial;
 	int32 inst = 0;
 	int16 m = -1;
 	uint32 aid = 0;
@@ -342,10 +354,30 @@ void build(Field& f, int32 i) {
 	for (size_t k = 0; k < s.grp.size(); ++k)
 		spawn_unit(f, i, static_cast<int32>(k), static_cast<int32>(s.grp.size()));
 }
+void spawn_trial(Field& f) {
+	Trial& t = f.trial;
+	remove_unit(t.u);
+	if (t.u.mob == 0)
+		return;
+	int16 x = TRIAL_X, y = TRIAL_Y;
+	walkable(f.m, x, y, TRIAL_X, TRIAL_Y);
+	mob_data* md = spawn_one(f.m, x, y, t.u.mob, !t.skills || !t.fights, false);
+	if (md == nullptr)
+		return;
+	t.u.gid = md->id;
+	mobedit_try(*md, t.attrs);
+	if (!t.skills || !t.fights)
+		tune(*md, t.fights, t.skills, 0, 1, -1);
+	if (t.immortal)
+		g_immortal.insert(md->id);
+	clif_clearunit_area(*md, CLR_OUTSIGHT);   // o client viu o monstro do cadastro: manda de novo com nível, HP e velocidade do rascunho
+	clif_spawn(md);
+}
 void destroy(uint32 cid) {
 	const auto it = g_fields.find(cid);
 	if (it == g_fields.end())
 		return;
+	remove_unit(it->second.trial.u);
 	for (Slot& s : it->second.s)
 		clear_slot(s);
 	g_maps.erase(it->second.m);
@@ -391,6 +423,15 @@ Field* ensure(map_session_data* sd) {
 }
 
 void step(Field& f, t_tick now) {
+	if (Unit& u = f.trial.u; u.mob != 0 && !alive(u.gid)) {
+		if (!f.trial.again) {
+			remove_unit(u);
+			f.trial = Trial{};
+		} else if (u.dead == 0)
+			u.dead = now;
+		else if (DIFF_TICK(now, u.dead) >= RESPAWN)
+			spawn_trial(f);
+	}
 	for (int32 i = 0; i < SLOTS; ++i) {
 		Slot& s = f.s[i];
 		const Cfg& c = s.cfg;
@@ -678,6 +719,33 @@ bool treino_immortal(const mob_data& md) { return g_immortal.count(md.id) > 0 &&
 bool treino_block_summon(const mob_data& md) { return g_nosummon.count(md.id) > 0 && treino_spawn(md); }
 bool treino_no_skill(const mob_data& md) { return g_noskill.count(md.id) > 0 && treino_spawn(md); }
 
+/// Entra no campo. "" = entrou e já respondeu; senão, a resposta de erro.
+static std::string enter_field(int32 fd, map_session_data* sd, const std::string& req) {
+	if (std::string why = busy(sd); !why.empty())
+		return "err|" + why;
+	if (inside(sd))
+		return "err|Você já está no Campo de Treino.";
+	if (sd->m >= 0 && map[sd->m].instance_id > 0)
+		return "err|Saia da instância atual antes.";
+	Field* f = ensure(sd);
+	if (f == nullptr)
+		return "err|Não foi possível abrir o Campo de Treino.";
+	pc_setglobalreg_str(sd, add_str("TRN_FM$"), map_getmapdata(sd->m)->name);
+	pc_setglobalreg(sd, add_str("TRN_FX"), sd->x);
+	pc_setglobalreg(sd, add_str("TRN_FY"), sd->y);
+	// Desconectar dentro do campo: o rAthena salvaria a posição "na instância" e, no login, mandaria ao client o
+	// nome da cópia (0336#000001), que ele não carrega (mapa preto). nosave com o ponto de origem volta para lá.
+	union u_mapflag_args back = {};
+	back.nosave.map = sd->mapindex;
+	back.nosave.x = sd->x;
+	back.nosave.y = sd->y;
+	map_setmapflag_sub(f->m, MF_NOSAVE, true, &back);
+	ui_reply(fd, req.c_str(), "ok|1");
+	if (instance_enter(sd, f->inst, INSTANCE, ENTER_X, ENTER_Y) != IE_OK)
+		clif_displaymessage(fd, "Campo de Treino: não foi possível entrar.");
+	return "";
+}
+
 int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)
 		return -1;
@@ -722,32 +790,67 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 			out = state(sd);
 		}
 	} else if (verb == "enter") {
-		if (std::string why = busy(sd); !why.empty())
+		out = enter_field(fd, sd, req);
+		if (out.empty())
+			return 0;
+	} else if (verb == "prova") {
+		int32 mob = 0, opts = 1;
+		std::string attrs;
+		in >> mob;
+		if (mob != 0)
+			in >> opts;
+		const bool bad = in.fail();
+		in >> attrs;
+		if (pc_get_group_level(sd) < 99)
+			out = "err|Só GM 99 usa o editor de monstros.";
+		else if (bad || mob < 0 || opts < 0 || opts > 15)
+			out = "err|Pedido inválido.";
+		else if (mob == 0) {
+			if (Field* f = field_of(sd)) {
+				remove_unit(f->trial.u);
+				f->trial = Trial{};
+			}
+			out = "ok|0";
+		} else if (std::string why = mobedit_try_check(mob, attrs); !why.empty())
 			out = "err|" + why;
-		else if (inside(sd))
-			out = "err|Você já está no Campo de Treino.";
-		else if (sd->m >= 0 && map[sd->m].instance_id > 0)
-			out = "err|Saia da instância atual antes.";
 		else {
-			Field* f = ensure(sd);
-			if (f == nullptr)
-				out = "err|Não foi possível abrir o Campo de Treino.";
-			else {
-				pc_setglobalreg_str(sd, add_str("TRN_FM$"), map_getmapdata(sd->m)->name);
-				pc_setglobalreg(sd, add_str("TRN_FX"), sd->x);
-				pc_setglobalreg(sd, add_str("TRN_FY"), sd->y);
-				// Desconectar dentro do campo: o rAthena salvaria a posição "na instância" e, no login, mandaria ao client o
-				// nome da cópia (0336#000001), que ele não carrega (mapa preto). nosave com o ponto de origem volta para lá.
-				union u_mapflag_args back = {};
-				back.nosave.map = sd->mapindex;
-				back.nosave.x = sd->x;
-				back.nosave.y = sd->y;
-				map_setmapflag_sub(f->m, MF_NOSAVE, true, &back);
-				ui_reply(fd, req.c_str(), "ok|1");
-				if (instance_enter(sd, f->inst, INSTANCE, ENTER_X, ENTER_Y) != IE_OK)
-					clif_displaymessage(fd, "Campo de Treino: não foi possível entrar.");
+			const bool here = inside(sd);
+			if (!here && !(out = enter_field(fd, sd, req)).empty()) {
+				ui_reply(fd, req.c_str(), out);
 				return 0;
 			}
+			if (Field* f = field_of(sd)) {
+				remove_unit(f->trial.u);
+				f->trial = Trial{ Unit{ mob, 0, 0 }, (opts & 1) != 0, (opts & 4) == 0, (opts & 2) != 0, attrs, (opts & 8) != 0 };
+				spawn_trial(*f);
+			}
+			if (!here)
+				return 0;   // o enter_field já respondeu
+			out = "ok|1";
+		}
+	} else if (verb == "opcoes") {
+		int32 opts = 0;
+		in >> opts;
+		if (pc_get_group_level(sd) < 99)
+			out = "err|Só GM 99 usa o editor de monstros.";
+		else if (in.fail() || opts < 0 || opts > 15)
+			out = "err|Pedido inválido.";
+		else {
+			if (Field* f = field_of(sd)) {
+				Trial& t = f->trial;
+				const bool skills = (opts & 1) != 0, fights = (opts & 4) == 0, other = t.skills != skills || t.fights != fights;
+				t.skills = skills;
+				t.fights = fights;
+				t.again = (opts & 2) != 0;
+				t.immortal = (opts & 8) != 0;
+				if (t.immortal && alive(t.u.gid))   // vale na hora, com a vida que ele tem
+					g_immortal.insert(t.u.gid);
+				else
+					g_immortal.erase(t.u.gid);
+				if (other && alive(t.u.gid))
+					spawn_trial(*f);
+			}
+			out = "ok|1";
 		}
 	} else if (verb == "leave") {
 		if (!inside(sd))
@@ -826,4 +929,58 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }
+#if __has_include("selftest.cpp")
+/// O alvo do "Testar" sem jogador nem instância: morreu, acabou; com renascer, volta; parado não ataca; tirar não deixa voltar.
+std::string treino_trial_test() {
+	std::string out;
+	auto add = [&out](bool ok) { out += ok ? '1' : '0'; };
+	auto md_of = [](const Field& f) { return f.trial.u.gid ? map_id2md(f.trial.u.gid) : nullptr; };
+	auto kill = [&md_of](Field& f) { if (mob_data* md = md_of(f)) { md->state.npc_killmonster = 1; status_kill(md); } };
+	Field f;
+	f.m = map_mapname2mapid("prt_fild08");
+	const t_tick t0 = gettick();
+	f.trial = Trial{ Unit{ 1002, 0, 0 }, true, true, false, "hp.5000" };
+	spawn_trial(f);
+	add(alive(f.trial.u.gid) && md_of(f)->status.max_hp == 5000 && !treino_no_skill(*md_of(f)));
+	step(f, t0);
+	add(alive(f.trial.u.gid));   // vivo: ninguém mexe
+	kill(f);
+	step(f, t0 + 100);
+	step(f, t0 + 60000);
+	add(f.trial.u.mob == 0 && f.trial.u.gid == 0);   // morreu, acabou
+	f.trial = Trial{ Unit{ 1002, 0, 0 }, true, true, true, "hp.5000" };
+	spawn_trial(f);
+	const int32 first = f.trial.u.gid;
+	kill(f);
+	step(f, t0 + 100);
+	add(!alive(f.trial.u.gid));
+	step(f, t0 + 100 + RESPAWN);
+	add(alive(f.trial.u.gid) && f.trial.u.gid != first && md_of(f)->status.max_hp == 5000);
+	f.trial.fights = false;   // parado
+	spawn_trial(f);
+	const int32 mode = md_of(f)->status.mode;
+	add((mode & (MD_CANATTACK | MD_CANMOVE | MD_AGGRESSIVE)) == 0 && (mode & MD_NOCAST) != 0 && g_noskill.count(f.trial.u.gid) == 1);
+	f.trial.fights = true;
+	f.trial.skills = false;   // só golpes
+	spawn_trial(f);
+	add((md_of(f)->status.mode & MD_CANATTACK) != 0 && (md_of(f)->status.mode & MD_NOCAST) != 0 && g_noskill.count(f.trial.u.gid) == 1);
+	const bool added = g_maps.insert(f.m).second;   // imortal só vale em mapa do Campo
+	f.trial.skills = f.trial.immortal = true;
+	spawn_trial(f);
+	const int32 tough = f.trial.u.gid;
+	status_fix_damage(nullptr, md_of(f), 1000000, 0, 0);
+	add(alive(tough) && treino_immortal(*md_of(f)) && (md_of(f)->status.mode & MD_CANATTACK) != 0 && !treino_no_skill(*md_of(f)));
+	md_of(f)->state.npc_killmonster = 1;   // sem evento de abate no teste
+	g_immortal.erase(tough);   // desligou: morre como os outros
+	status_fix_damage(nullptr, md_of(f), 1000000, 0, 0);
+	add(!alive(tough));
+	if (added)
+		g_maps.erase(f.m);
+	remove_unit(f.trial.u);   // tirar
+	f.trial = Trial{};
+	step(f, t0 + 200000);
+	add(f.trial.u.gid == 0);
+	return out;
+}
+#endif
 }  // namespace midgard

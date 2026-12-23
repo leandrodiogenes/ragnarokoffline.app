@@ -730,6 +730,25 @@ const std::vector<s_step>& core_steps() {
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 			"ALTER TABLE `midgard_itemedit_hist` ADD COLUMN `op` int unsigned NOT NULL DEFAULT 0 AFTER `fc`",
 		} },
+		// Atributos de monstro editados no jogo (#1047, DEC-42; mobedit.hpp): x = "chave.valor_...", só o que difere do mob_db.
+		{ 41, "Editor de monstros: atributos", {
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_attr` ("
+			" `mob_id` int unsigned NOT NULL,"
+			" `x` varchar(600) NOT NULL,"
+			" PRIMARY KEY (`mob_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_mobedit_attr_hist` ("
+			" `hid` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `op` int unsigned NOT NULL,"
+			" `mob_id` int unsigned NOT NULL,"
+			" `x0` varchar(600) NOT NULL,"
+			" `x1` varchar(600) NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`hid`),"
+			" KEY `mob_id` (`mob_id`, `op`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

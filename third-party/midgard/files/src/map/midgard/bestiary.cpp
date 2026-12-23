@@ -33,6 +33,7 @@
 #include "chefes.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
+#include "mobedit.hpp"
 #include "observatory.hpp"
 
 namespace midgard {
@@ -148,8 +149,8 @@ void recount(s_account& a) {
 			a.variety += is_mvp(*mob) && e.kills > 0 ? 1 : 0;
 			const int32 p = points_of(rank_of(e.kills, is_mvp(*mob)), is_mvp(*mob));
 			a.total += p;
-			if (mob->status.race >= 0 && mob->status.race < RACES)
-				a.race[mob->status.race] += p;
+			if (const int32 race = mobedit_original_race(*mob); race >= 0 && race < RACES)   // editar a raça não muda os pontos (DEC-42)
+				a.race[race] += p;
 		}
 }
 

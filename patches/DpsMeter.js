@@ -227,6 +227,7 @@ function summary(f) {
 	return {
 		id: Date.now(), when: Date.now(), map: f.map, secs: Math.round(secs), dmg: Math.round(f.dmg), my: Math.round(me?.dmg || 0), hits: f.hits,
 		name: f.test?.dummy ? `${f.test.dummy.name} (teste)` : tg ? (f.tgt.size > 1 ? `${tg.name} e outros` : tg.name) : 'Luta',
+		mob: f.test?.dummy?.mobId || tg?.job || 0,   // o alvo com mais dano: o Editor de monstros desconta a defesa dele (#1047)
 		test: label, dummy: f.test?.dummy || null, solo: !!f.test?.solo,
 		top: top ? `${top.name} ${top.pct}%` : '—', crit: me ? Math.round(sumCrit(me) * 100) : 0,
 		bAvg: bs ? Math.round(bs.avg) : 0, bRate: bs ? +bs.rate.toFixed(2) : 0, bShare: bs ? Math.round(bs.share * 100) : 0,

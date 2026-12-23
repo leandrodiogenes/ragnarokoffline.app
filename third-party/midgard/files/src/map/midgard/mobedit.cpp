@@ -2,6 +2,7 @@
 #include "mobedit.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -398,6 +399,227 @@ std::map<t_key, t_edit> before_of(const std::string& where) {
 	return out;
 }
 
+// ---------------------------------------------------------------- atributos (#1047, DEC-42)
+
+enum e_attr : size_t { A_LV, A_HP, A_DT, A_AT, A_MA, A_DF, A_MD, A_RS, A_MR, A_STR, A_AGI, A_VIT, A_INT, A_DEX, A_LUK, A_RA, A_EL, A_EV, A_SZ, A_SP, A_AD, A_RG, A_XB, A_XJ, A_XM, A_MO, A_COUNT };
+struct s_field { const char* key; const char* name; int64 min, max; };
+constexpr int64 EXP_MAX = 2000000000000;   // 2 trilhões: acima do que um nível pede
+constexpr s_field FIELDS[A_COUNT] = {
+	{ "lv", "O nível", 1, MAX_LEVEL }, { "hp", "O HP", 1, 2000000000 }, { "dt", "O dano que recebe", 1, 1000 }, { "at", "O ataque", 0, 2000000 }, { "ma", "O ataque mágico", 0, 45000 },
+	{ "df", "A defesa", 0, 30000 }, { "md", "A defesa mágica", 0, 30000 }, { "rs", "A resistência", 0, 30000 }, { "mr", "A resistência mágica", 0, 30000 },
+	{ "st", "Str", 0, 5000 }, { "ag", "Agi", 0, 5000 }, { "vi", "Vit", 0, 5000 }, { "in", "Int", 0, 5000 }, { "de", "Dex", 0, 5000 }, { "lu", "Luk", 0, 5000 },
+	{ "ra", "A raça", RC_FORMLESS, RC_DRAGON }, { "el", "O elemento", ELE_NEUTRAL, ELE_UNDEAD }, { "ev", "O nível do elemento", 1, 4 }, { "sz", "O tamanho", SZ_SMALL, SZ_BIG },
+	{ "sp", "A velocidade", 20, 1000 }, { "ad", "O tempo entre ataques", 100, 10000 }, { "rg", "O alcance", 1, 14 },
+	{ "xb", "A EXP base", 0, EXP_MAX }, { "xj", "A EXP de classe", 0, EXP_MAX }, { "xm", "A EXP de MVP", 0, EXP_MAX }, { "mo", "O comportamento", 0, 0x3fff } };
+/// Ordem dos bits do campo `mo` e da lista "md" da ficha. CANMOVE entra ao contrário: ligado = não sai do lugar.
+constexpr int32 MODE_BITS[] = { MD_AGGRESSIVE, MD_CANMOVE, MD_ASSIST, MD_LOOTER, MD_CASTSENSORIDLE, MD_DETECTOR, MD_IGNOREMELEE, MD_IGNORERANGED, MD_IGNOREMAGIC, MD_KNOCKBACKIMMUNE, MD_STATUSIMMUNE, MD_TELEPORTBLOCK, MD_CHANGECHASE, MD_ANGRY };
+constexpr int64 ATK_FIELD = 54612;   // 120% disto ainda cabe no uint16 do rAthena; o resto entra no batk
+
+using t_attrs = std::map<size_t, int64>;
+struct s_base { uint16 lv; status_data status; t_exp exp, job, mexp; uint16 dt; };
+std::map<uint32, t_attrs> g_attrs;
+std::map<uint32, s_base> g_base;   // como o jogo trazia; só dos monstros já tocados
+
+std::string attrs_text(const t_attrs& a) {
+	std::string o;
+	for (const auto& [k, v] : a)
+		o += (o.empty() ? "" : "_") + std::string(FIELDS[k].key) + "." + std::to_string(v);
+	return o;
+}
+/// O ataque do mob_db: o rAthena só guarda 80% e 120% dele, e só um número dá os dois.
+int64 raw_atk(const status_data& s) {
+	for (int64 r = static_cast<int64>(s.rhw.atk) * 100 / 80; r <= static_cast<int64>(s.rhw.atk) * 100 / 80 + 2; ++r)
+		if (r * 80 / 100 == s.rhw.atk && r * 120 / 100 == s.rhw.atk2)
+			return r;
+	return static_cast<int64>(s.rhw.atk) * 100 / 80;
+}
+s_base base_now(const s_mob_db& mob) { return { mob.lv, mob.status, mob.base_exp, mob.job_exp, mob.mexp, mob.damagetaken }; }
+s_base base_of(const s_mob_db& mob) {
+	const auto b = g_base.find(mob.id);
+	return b != g_base.end() ? b->second : base_now(mob);
+}
+int64 mode_bits(int32 mode) {
+	int64 out = 0;
+	for (size_t i = 0; i < ARRAYLENGTH(MODE_BITS); ++i)
+		if (((mode & MODE_BITS[i]) != 0) != (MODE_BITS[i] == MD_CANMOVE))
+			out |= int64{ 1 } << i;
+	return out;
+}
+std::array<int64, A_COUNT> values_of(const s_base& b) {
+	const status_data& s = b.status;
+	return { b.lv, s.max_hp, b.dt, raw_atk(s), s.rhw.matk, s.def, s.mdef, s.res, s.mres, s.str, s.agi, s.vit, s.int_, s.dex, s.luk, s.race, s.def_ele, s.ele_lv, s.size, s.speed, s.adelay, s.rhw.range,
+		static_cast<int64>(b.exp), static_cast<int64>(b.job), static_cast<int64>(b.mexp), mode_bits(s.mode) };
+}
+std::string attrs_parse(const s_mob_db& mob, const std::string& text, t_attrs& out) {
+	out.clear();
+	const auto native = values_of(base_of(mob));
+	std::stringstream in(text);
+	for (std::string tok; std::getline(in, tok, '_');) {
+		const size_t dot = tok.find('.');
+		const std::string key = tok.substr(0, dot), v = dot == std::string::npos ? "" : tok.substr(dot + 1);
+		size_t k = 0;
+		while (k < A_COUNT && key != FIELDS[k].key)
+			++k;
+		if (k == A_COUNT || v.empty() || v.size() > 13 || v.find_first_not_of("0123456789") != std::string::npos)
+			return "Lista de atributos inválida.";
+		const int64 n = std::strtoll(v.c_str(), nullptr, 10);
+		if (n == native[k])   // igual ao do jogo não é edição (e pode estar fora da nossa faixa)
+			continue;
+		if (n < FIELDS[k].min || n > FIELDS[k].max)
+			return std::string(FIELDS[k].name) + " vai de " + std::to_string(FIELDS[k].min) + " a " + std::to_string(FIELDS[k].max) + ".";
+		out[k] = n;
+	}
+	return "";
+}
+/// Quem já está no mapa: recalcula mantendo a porcentagem de HP.
+int32 refresh_live(mob_data* md, va_list ap) {
+	const uint32 id = va_arg(ap, uint32);
+	const int32 old_lv = va_arg(ap, int32), old_dt = va_arg(ap, int32);
+	if (md == nullptr || md->db == nullptr || md->db->id != id)
+		return 0;
+	if (md->base_status != nullptr && md->master_id == 0)   // atributos próprios (Campo de Treino, Bossnia): o cadastro não manda nele
+		return 0;
+	const uint32 hp = md->status.hp, max = std::max<uint32>(1, md->status.max_hp);
+	if (md->level == old_lv)
+		md->level = md->db->lv;
+	if (md->damagetaken == old_dt)
+		md->damagetaken = md->db->damagetaken;
+	status_calc_mob(md, SCO_NONE);
+	const status_data& base = *status_get_base_status(md);
+	if (md->sc.empty()) {   // sem efeito ativo: é o cadastro inteiro (o status_calc_mob não refaz o ataque de monstro no renewal)
+		const uint32 sp = std::min(md->status.sp, base.max_sp);
+		std::memcpy(&md->status, &base, sizeof(status_data));
+		md->status.sp = sp;
+	} else {
+		md->status.max_hp = base.max_hp;
+		md->status.race = base.race;
+		md->status.size = base.size;
+		md->status.rhw = base.rhw;
+	}
+	md->status.hp = 0;
+	if (hp > 0)
+		md->status.hp = static_cast<uint32>(std::clamp<int64>(static_cast<int64>(static_cast<double>(hp) / max * base.max_hp), 1, base.max_hp));
+	if (md->prev != nullptr && hp > 0) {
+		clif_clearunit_area(*md, CLR_OUTSIGHT);
+		clif_spawn(md);
+	}
+	return 0;
+}
+/// Os atributos do jogo com os editados por cima, já com a conta do MobDatabase::loadingFinished refeita.
+s_base built(const s_base& b, const t_attrs& a) {
+	s_base o = b;
+	auto v = values_of(b);
+	for (const auto& [k, n] : a)
+		v[k] = n;
+	status_data& s = o.status;
+	o.lv = static_cast<uint16>(v[A_LV]);
+	o.dt = static_cast<uint16>(v[A_DT]);
+	o.exp = static_cast<t_exp>(v[A_XB]);
+	o.job = static_cast<t_exp>(v[A_XJ]);
+	o.mexp = static_cast<t_exp>(v[A_XM]);
+	s.rhw.atk = static_cast<uint16>(std::min(v[A_AT], ATK_FIELD));
+	s.rhw.matk = static_cast<uint16>(v[A_MA]);
+	s.def = static_cast<defType>(v[A_DF]);
+	s.mdef = static_cast<defType>(v[A_MD]);
+	s.res = static_cast<int16>(v[A_RS]);
+	s.mres = static_cast<int16>(v[A_MR]);
+	s.str = static_cast<int16>(v[A_STR]);
+	s.agi = static_cast<int16>(v[A_AGI]);
+	s.vit = static_cast<int16>(v[A_VIT]);
+	s.int_ = static_cast<int16>(v[A_INT]);
+	s.dex = static_cast<int16>(v[A_DEX]);
+	s.luk = static_cast<int16>(v[A_LUK]);
+	s.race = static_cast<unsigned char>(v[A_RA]);
+	s.def_ele = static_cast<unsigned char>(v[A_EL]);
+	s.ele_lv = static_cast<unsigned char>(v[A_EV]);
+	s.size = static_cast<unsigned char>(v[A_SZ]);
+	s.speed = static_cast<uint16>(v[A_SP]);
+	s.adelay = static_cast<uint16>(std::max<int64>(v[A_AD], s.amotion));
+	s.rhw.range = static_cast<uint16>(v[A_RG]);
+	for (size_t i = 0; i < ARRAYLENGTH(MODE_BITS); ++i) {
+		const bool on = ((v[A_MO] >> i) & 1) != 0;
+		s.mode = on != (MODE_BITS[i] == MD_CANMOVE) ? s.mode | MODE_BITS[i] : s.mode & ~MODE_BITS[i];
+	}
+	mob_data dummy;
+	dummy.type = BL_MOB;
+	dummy.level = o.lv;
+	std::memcpy(&dummy.status, &s, sizeof(status_data));
+	status_calc_misc(&dummy, &s, o.lv);
+	s.batk += static_cast<int32>(std::max<int64>(0, v[A_AT] - ATK_FIELD));
+	s.hp = s.max_hp = static_cast<uint32>(v[A_HP]);
+	return o;
+}
+/// Põe na memória os atributos do monstro e refaz quem já está no mapa.
+void apply_attrs(uint32 id, bool live) {
+	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+	if (mob == nullptr)
+		return;
+	const auto e = g_attrs.find(id);
+	if (g_base.count(id) == 0) {
+		if (e == g_attrs.end())
+			return;
+		g_base.emplace(id, base_now(*mob));
+	}
+	const int32 old_lv = mob->lv, old_dt = mob->damagetaken;
+	const s_base o = e != g_attrs.end() ? built(g_base.at(id), e->second) : g_base.at(id);
+	mob->lv = o.lv;
+	mob->status = o.status;
+	mob->base_exp = o.exp;
+	mob->job_exp = o.job;
+	mob->mexp = o.mexp;
+	mob->damagetaken = o.dt;
+	if (live)
+		map_foreachmob(refresh_live, id, old_lv, old_dt);
+}
+bool commit_attrs(uint32 id, const t_attrs& after, uint32 op, const std::string& por, const std::string& extra = "") {
+	const auto cur = g_attrs.find(id);
+	const std::string x0 = cur != g_attrs.end() ? attrs_text(cur->second) : "", x1 = attrs_text(after), key = std::to_string(id);
+	if (x0 == x1 && extra.empty())
+		return true;
+	bool ok = run("START TRANSACTION");
+	if (ok && op != 0)
+		ok = run("INSERT INTO `midgard_mobedit_attr_hist` (`op`, `mob_id`, `x0`, `x1`, `por`, `at`) VALUES (" + std::to_string(op) + "," + key + ",'" + x0 + "','" + x1 + "','" + por + "',UTC_TIMESTAMP())");
+	if (ok)
+		ok = run(x1.empty() ? "DELETE FROM `midgard_mobedit_attr` WHERE `mob_id` = " + key : "REPLACE INTO `midgard_mobedit_attr` (`mob_id`, `x`) VALUES (" + key + ",'" + x1 + "')");
+	if (ok && !extra.empty())
+		ok = run(extra);
+	if (!run(ok ? "COMMIT" : "ROLLBACK") || !ok)
+		return false;
+	if (x0 == x1)
+		return true;
+	if (after.empty())
+		g_attrs.erase(id);
+	else
+		g_attrs[id] = after;
+	apply_attrs(id, true);
+	return true;
+}
+uint32 attr_last_op(uint32 id) {
+	const auto r = rows("SELECT IFNULL(MAX(`op`), 0) FROM `midgard_mobedit_attr_hist` WHERE `mob_id` = " + std::to_string(id), 1);
+	return r.empty() ? 0 : num(r[0][0]);
+}
+/// Salvamentos do monstro, de drops e de atributos (os dois juntos contam um).
+int32 all_ops(uint32 id) {
+	const std::string w = " WHERE `mob_id` = " + std::to_string(id);
+	const auto r = rows("SELECT COUNT(*) FROM (SELECT `op` FROM `midgard_mobedit_hist`" + w + " UNION SELECT `op` FROM `midgard_mobedit_attr_hist`" + w + ") t", 1);
+	return r.empty() ? 0 : static_cast<int32>(num(r[0][0]));
+}
+/// Os atributos antes daquele salvamento: o `x0` da linha mais antiga a partir dele. false = nada mudou desde então.
+bool attrs_before(uint32 id, uint32 op, std::string& out) {
+	const auto r = rows("SELECT `x0` FROM `midgard_mobedit_attr_hist` WHERE `mob_id` = " + std::to_string(id) + " AND `op` >= " + std::to_string(op) + " ORDER BY `hid` LIMIT 1", 1);
+	if (r.empty())
+		return false;
+	out = r[0][0];
+	return true;
+}
+std::string attr_hist(uint32 id) {
+	std::string o;
+	for (const auto& r : rows("SELECT `op`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, `x0`, `x1` FROM `midgard_mobedit_attr_hist` WHERE `mob_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT "
+			+ std::to_string(OPS_MAX), 5))
+		o += (o.empty() ? "[" : ",[") + r[0] + ",\"" + r[1] + "\",\"" + r[2] + "\",\"" + r[3] + "\",\"" + r[4] + "\"]";
+	return "[" + o + "]";
+}
+
 std::string clean(const std::string& in) {
 	std::string out;
 	for (const char c : std::string(in.c_str()))   // sem os zeros de preenchimento
@@ -410,8 +632,21 @@ std::string clean(const std::string& in) {
 void mobedit_init() {
 	g_edits.clear();
 	g_orig.clear();
+	g_attrs.clear();
+	g_base.clear();
 	if (!ready())
 		return;
+	for (const auto& r : rows("SELECT `mob_id`, `x` FROM `midgard_mobedit_attr`", 2)) {
+		const uint32 id = num(r[0]);
+		t_attrs a;
+		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
+		if (mob == nullptr || !attrs_parse(*mob, r[1], a).empty() || a.empty())
+			continue;
+		g_attrs[id] = std::move(a);
+		apply_attrs(id, false);
+	}
+	if (!g_attrs.empty())
+		ShowStatus("Midgard: %u monstro(s) com atributos editados no jogo.\n", static_cast<uint32>(g_attrs.size()));
 	int32 lost = 0;
 	for (const auto& r : rows("SELECT `mob_id`, `mvp`, `item_id`, `rate`, `steal` FROM `midgard_mobedit_drop`", 5)) {
 		const t_key k{ num(r[0]), r[1] == "1", num(r[2]) };
@@ -429,10 +664,17 @@ void mobedit_init() {
 void mobedit_final() {
 	g_edits.clear();
 	g_orig.clear();
+	g_attrs.clear();
+	for (const auto& [id, b] : g_base)   // o cadastro volta ao do jogo: quem ler de novo não toma o editado por original
+		apply_attrs(id, false);
+	g_base.clear();
 }
 
 void mobedit_reapply() {
 	g_orig.clear();   // as linhas guardadas eram do mob_db antigo
+	g_base.clear();
+	for (const auto& [id, a] : g_attrs)
+		apply_attrs(id, false);   // os vivos são refeitos pelo próprio mob_reload
 	if (!g_edits.empty())
 		apply_all();
 }
@@ -687,6 +929,27 @@ std::vector<std::shared_ptr<s_mob_drop>> mobedit_original_list(const s_mob_db& m
 
 // ---------------------------------------------------------------- prêmio de MVP
 
+int32 mobedit_original_race(const s_mob_db& mob) { const auto b = g_base.find(mob.id); return b != g_base.end() ? b->second.status.race : mob.status.race; }
+int32 mobedit_original_level(const s_mob_db& mob) { const auto b = g_base.find(mob.id); return b != g_base.end() ? b->second.lv : mob.lv; }
+
+std::string mobedit_try_check(uint32 mob, const std::string& attrs) {
+	const std::shared_ptr<s_mob_db> db = mob_db.find(mob);
+	t_attrs a;
+	return db == nullptr || mob_is_clone(mob) ? "Esse monstro não existe no servidor." : attrs_parse(*db, attrs, a);
+}
+void mobedit_try(mob_data& md, const std::string& attrs) {
+	t_attrs a;
+	if (md.db == nullptr || !attrs_parse(*md.db, attrs, a).empty())
+		return;
+	const s_base o = built(base_of(*md.db), a);
+	if (md.base_status == nullptr)   // próprio: um debuff recalcula por ele, não pelo cadastro
+		md.base_status = static_cast<status_data*>(aCalloc(1, sizeof(status_data)));
+	std::memcpy(md.base_status, &o.status, sizeof(status_data));
+	std::memcpy(&md.status, &o.status, sizeof(status_data));
+	md.level = o.lv;
+	md.damagetaken = o.dt;
+}
+
 int32 mobedit_draws(uint32 mob) {
 	const auto e = g_edits.find(t_key{ mob, true, 0 });
 	return e != g_edits.end() ? static_cast<int32>(e->second.rate) : 0;
@@ -783,23 +1046,29 @@ std::string callers(const s_mob_db& mob) {
 	}
 	return "[" + o + "]";
 }
-std::string ficha(uint32 id) {
+std::string ficha(const map_session_data& sd, uint32 id) {
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
 	const status_data& s = mob->status;
 	const std::pair<const char*, int64> fields[] = { { "id", id }, { "lv", mob->lv }, { "ch", mob->get_bosstype() == BOSSTYPE_MVP ? 2 : is_chefe(*mob) ? 1 : 0 }, { "hp", s.max_hp }, { "sp", s.max_sp },
 		{ "def", s.def }, { "mdef", s.mdef }, { "hit", s.hit }, { "flee", s.flee }, { "str", s.str }, { "agi", s.agi }, { "vit", s.vit }, { "int", s.int_ }, { "dex", s.dex }, { "luk", s.luk },
 		{ "exp", static_cast<int64>(mob->base_exp) }, { "job", static_cast<int64>(mob->job_exp) }, { "mexp", static_cast<int64>(mob->mexp) }, { "range", s.rhw.range }, { "speed", s.speed },
 		{ "adelay", s.adelay }, { "race", s.race }, { "ele", s.def_ele }, { "elv", s.ele_lv }, { "size", s.size }, { "zn", mean_zeny(*mob) }, { "mm", battle_config.item_drop_mvp_mode },
-		{ "dh", mobedit_ops(DROPS_OF_MOB, id) } };
+		{ "dh", all_ops(id) }, { "dt", mob->damagetaken }, { "res", s.res }, { "mres", s.mres } };
 	std::string o;
 	for (const auto& [name, value] : fields)
 		o += "\"" + std::string(name) + "\":" + std::to_string(value) + ",";
-	const e_mode modes[] = { MD_AGGRESSIVE, MD_CANMOVE, MD_ASSIST, MD_LOOTER, MD_CASTSENSORIDLE, MD_DETECTOR };
 	std::string md, maps, dm;
-	for (const e_mode m : modes) {
-		const bool on = status_has_mode(&s, m) != 0;
-		md += (md.empty() ? "" : ",") + std::string((m == MD_CANMOVE ? !on : on) ? "1" : "0");
-	}
+	const int64 bits = mode_bits(s.mode);
+	for (size_t i = 0; i < ARRAYLENGTH(MODE_BITS); ++i)
+		md += (md.empty() ? "" : ",") + std::string((bits >> i) & 1 ? "1" : "0");
+	std::string native;
+	const auto nv = values_of(base_of(*mob));
+	for (size_t k = 0; k < A_COUNT; ++k)
+		native += (native.empty() ? "\"" : ",\"") + std::string(FIELDS[k].key) + "\":" + std::to_string(nv[k]);
+	const auto at = g_attrs.find(id);
+	const status_data& me = sd.battle_status;
+	const std::string eu = std::to_string(sd.status.base_level) + "," + std::to_string(me.max_hp) + "," + std::to_string(me.def) + "," + std::to_string(me.def2) + "," + std::to_string(me.mdef) + ","
+		+ std::to_string(me.mdef2) + "," + std::to_string(me.res) + "," + std::to_string(me.mres) + "," + std::to_string(me.hit) + "," + std::to_string(me.flee);
 	std::set<uint32> items;
 	for (const bool mvp : { false, true })
 		for (const auto& d : mobedit_original_list(*mob, mvp))
@@ -831,7 +1100,7 @@ std::string ficha(uint32 id) {
 	}
 	return "ok|{" + o + "\"atk\":[" + std::to_string(s.rhw.atk) + "," + std::to_string(s.rhw.atk2) + "],\"matk\":[" + std::to_string(s.matk_min) + "," + std::to_string(s.matk_max)
 		+ "],\"nome\":\"" + clean(mob->jname) + "\",\"aegis\":\"" + clean(mob->sprite) + "\",\"md\":[" + md + "],\"maps\":[" + maps + "],\"dm\":[" + dm + "],\"cp\":" + callers(*mob)
-		+ ",\"it\":" + where_else(items, id) + ",\"dr\":\"" + mobedit_edits(DROPS_OF_MOB, id) + "\",\"ds\":" + mobedit_originals(DROPS_OF_MOB, id) + "}";
+		+ ",\"at\":\"" + (at != g_attrs.end() ? attrs_text(at->second) : "") + "\",\"o\":{" + native + "},\"eu\":[" + eu + "],\"it\":" + where_else(items, id) + ",\"dr\":\"" + mobedit_edits(DROPS_OF_MOB, id) + "\",\"ds\":" + mobedit_originals(DROPS_OF_MOB, id) + "}";
 }
 /// Itens cujo drop muda entre duas listas de edições do monstro: vão no aviso aos clients.
 std::set<uint32> touched(const std::map<t_key, s_edit>& a, const std::map<t_key, s_edit>& b) {
@@ -857,9 +1126,26 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		std::set<uint32> ids;
 		for (const auto& [k, e] : g_edits)
 			ids.insert(std::get<0>(k));
+		for (const auto& [id, a] : g_attrs)
+			ids.insert(id);
 		std::string o;
 		for (const uint32 id : ids)
 			o += (o.empty() ? "" : ",") + std::to_string(id);
+		return "ok|{\"d\":[" + o + "]}";
+	}
+	if (verb == "todos") {
+		std::string o;
+		for (const auto& [id, mob] : mob_db) {
+			if (mob == nullptr || mob_is_clone(id))
+				continue;
+			const auto v = values_of(base_of(*mob));
+			if (v[A_XB] == 0)   // sem EXP: planta de evento, enfeite, ajudante
+				continue;
+			o += (o.empty() ? "[" : ",[") + std::to_string(id) + "," + std::to_string(v[A_LV]) + (mob->get_bosstype() == BOSSTYPE_MVP ? ",2" : is_chefe(*mob) ? ",1" : ",0");
+			for (const size_t k : { A_HP, A_DT, A_AT, A_MA, A_DF, A_MD, A_RS, A_MR, A_XB, A_XJ })
+				o += "," + std::to_string(v[k]);
+			o += "]";
+		}
 		return "ok|{\"d\":[" + o + "]}";
 	}
 	if (verb == "onde") {
@@ -876,48 +1162,79 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	if (!(in >> id) || mob_db.find(id) == nullptr || mob_is_clone(id))
 		return "err|Esse monstro não existe no servidor.";
 	if (verb == "get")
-		return ficha(id);
+		return ficha(sd, id);
 	if (verb == "hist")
-		return "ok|{\"dr\":" + mobedit_hist(DROPS_OF_MOB, id) + "}";
+		return "ok|{\"dr\":" + mobedit_hist(DROPS_OF_MOB, id) + ",\"at\":" + attr_hist(id) + "}";
 	const uint32 op = itemedit_next_op();
 	const std::string por = pct(sd.status.name);
 	const auto before = edits_of(id);
+	const auto had = g_attrs.find(id);
+	const std::string at0 = had != g_attrs.end() ? attrs_text(had->second) : "";
+	const s_mob_db& mob = *mob_db.find(id);
 	if (verb == "set") {
-		std::string tok;
-		if (!(in >> tok) || tok.compare(0, 3, "dr=") != 0)
+		std::string dr;
+		t_attrs at;
+		bool has_dr = false, has_at = false;
+		for (std::string tok; in >> tok;) {
+			std::string e;
+			if (tok.compare(0, 3, "dr=") == 0) {
+				has_dr = true;
+				dr = tok.substr(3);
+				e = mobedit_check(DROPS_OF_MOB, id, dr);
+			} else if (tok.compare(0, 3, "at=") == 0) {
+				has_at = true;
+				e = attrs_parse(mob, tok.substr(3), at);
+			} else
+				e = "Pedido inválido.";
+			if (!e.empty())
+				return "err|" + e;
+		}
+		if (!has_dr && !has_at)
 			return "err|Nada para gravar.";
-		const std::string dr = tok.substr(3);
-		if (const std::string e = mobedit_check(DROPS_OF_MOB, id, dr); !e.empty())
-			return "err|" + e;
-		if (mobedit_set(DROPS_OF_MOB, id, dr, op, por) < 0)
+		if ((has_dr && mobedit_set(DROPS_OF_MOB, id, dr, op, por) < 0) || (has_at && !commit_attrs(id, at, op, por)))
 			return FAIL;
 	} else if (verb == "undo") {
-		if (mobedit_last_op(DROPS_OF_MOB, id) == 0)
+		const uint32 last_d = mobedit_last_op(DROPS_OF_MOB, id), last_a = attr_last_op(id), last = std::max(last_d, last_a);   // o último, seja de que aba for
+		if (last == 0)
 			return "err|Nada para desfazer.";
-		if (!mobedit_undo(DROPS_OF_MOB, id))
+		if (last_d == last && !mobedit_undo(DROPS_OF_MOB, id))
 			return FAIL;
+		if (last_a == last) {
+			std::string x;
+			t_attrs at;
+			attrs_before(id, last, x);
+			attrs_parse(mob, x, at);
+			if (!commit_attrs(id, at, 0, "", "DELETE FROM `midgard_mobedit_attr_hist` WHERE `mob_id` = " + std::to_string(id) + " AND `op` = " + std::to_string(last)))
+				return FAIL;
+		}
 	} else if (verb == "drestore") {
 		uint32 old = 0;
 		if (!(in >> old) || old == 0)
 			return "err|Versão inválida.";
-		if (mobedit_restore(DROPS_OF_MOB, id, old, op, por) < 0)
+		std::string x;
+		t_attrs at;
+		const bool attrs = attrs_before(id, old, x);
+		attrs_parse(mob, x, at);
+		if (mobedit_restore(DROPS_OF_MOB, id, old, op, por) < 0 || (attrs && !commit_attrs(id, at, op, por)))
 			return FAIL;
 	} else if (verb == "reset") {
-		if (mobedit_set(DROPS_OF_MOB, id, "", op, por) < 0)
+		if (mobedit_set(DROPS_OF_MOB, id, "", op, por) < 0 || !commit_attrs(id, {}, op, por))
 			return FAIL;
 	} else
 		return "err|Pedido desconhecido.";
 	const auto after = edits_of(id);
-	if (before != after) {
+	const auto has = g_attrs.find(id);
+	const bool attrs = at0 != (has != g_attrs.end() ? attrs_text(has->second) : "");
+	if (before != after || attrs) {
 		itemedit_saved(op);
 		const std::set<uint32> items = touched(before, after);
 		std::string more;
-		if (items.size() <= 25)   // mais que isso: item 0, os clients refazem tudo
+		if (items.size() <= 25 && !attrs)   // mais que isso, ou atributos: item 0, os clients refazem tudo
 			for (const uint32 item : items)
 				more += (more.empty() ? "" : ",") + std::to_string(item);
 		mobedit_broadcast(more.empty() ? 0 : *items.begin(), op, more);
 	}
-	return ficha(id);
+	return ficha(sd, id);
 }
 
 }  // namespace

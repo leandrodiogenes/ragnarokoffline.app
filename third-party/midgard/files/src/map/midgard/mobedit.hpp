@@ -30,7 +30,8 @@
 //   lista                  {"d":[monstros com drop editado]}
 //   get <mob>              ficha (abaixo)
 //   onde <item,item,...>   {"it":{"909":[em quantos outros monstros cai,% com afixos],...}}
-//   set <mob> dr=<lista>   grava a lista inteira de edições (vazia = drops do jogo) e devolve a ficha
+//   set <mob> [dr=<lista>] [at=<atributos>]   grava a lista inteira de cada um (vazia = o do jogo) no mesmo salvamento e devolve a ficha
+//   todos                  {"d":[[id,nível,tipo,HP,dano que recebe,ataque,ataque mágico,def,mdef,res,mres,EXP,EXP de classe],...]} do jogo, sem edição
 //   undo <mob>             desfaz o último salvamento que tocou o monstro (de qualquer um dos dois editores)
 //   drestore <mob> <op>    volta ao que era antes daquele salvamento
 //   reset <mob>            tira todas as edições
@@ -39,6 +40,14 @@
 //   "maps":[["mapa",quantos],...], "ds"/"dr" (do jogo e edições), "dm":[["mapa",item,chance em 0,001%,1 só dele],...], "it" (como em `onde`),
 //   "dh" (salvamentos), "zn" (zeny médio que o próprio monstro dá, sozinho e sem bônus; 0 = desligado), "mm" (modo do prêmio) e
 //   "cp":[[tipo 0 capanga|1 solto|2 ao morrer,quantos,[monstros],condição,valor],...] (quem ele chama; só leitura).
+//   "at" (atributos editados), "o" (os do jogo, nas mesmas chaves) e "eu" (quem pediu: nível, HP, def, mdef, res, hit, flee) para a conta contra ele.
+//
+// Atributos (#1047, DEC-42): texto "chave.valor_..." só com o que difere do jogo, em midgard_mobedit_attr (histórico em _attr_hist, com o mesmo `op`).
+//   lv nível · hp · dt dano que recebe (%) · at ataque · ma ataque mágico (os do mob_db; o jogo usa 80% a 120% e 70% a 130%) · df md defesas ·
+//   rs mr resistências (RES, MRES) · st ag vi in de lu · ra raça · el elemento · ev nível dele · sz tamanho · sp velocidade (ms por passo) ·
+//   ad tempo entre ataques (ms) · rg alcance · xb xj xm EXP base, de classe e de MVP (o valor final, já com as taxas) · mo comportamento (bits de MODE_BITS)
+// Aplicado no s_mob_db em memória e em quem já está no mapa, com a mesma porcentagem de HP. O original fica guardado: progresso (Bestiário, Arsenal)
+// usa mobedit_original_race / _level. Ataque acima do que cabe no campo do rAthena (54.612) entra pelo ataque base.
 // Depois de mudar: @@event itemedit <item> <versão> drops [item,item,...]; item 0 = refaça tudo.
 #pragma once
 
@@ -91,6 +100,12 @@ int32 mobedit_affix_share(uint32 item);
 bool mobedit_mvp_roll(const mob_data& md, map_session_data& sd, std::vector<std::shared_ptr<s_mob_drop>>& list);
 /// Sorteios de prêmio escolhidos para o MVP; 0 = o padrão.
 int32 mobedit_draws(uint32 mob);
+/// Raça e nível do jogo, sem a edição: o progresso dos módulos conta por eles (DEC-42).
+int32 mobedit_original_race(const s_mob_db& mob);
+int32 mobedit_original_level(const s_mob_db& mob);
+/// Atributos de um rascunho num monstro só (Campo de Treino, "Testar" do Editor de monstros): nada é gravado e o cadastro não muda. "" = ok.
+std::string mobedit_try_check(uint32 mob, const std::string& attrs);
+void mobedit_try(mob_data& md, const std::string& attrs);
 /// @mobedui (janela do Editor de monstros).
 int32 mobedit_ui(int32 fd, map_session_data* sd, const char* message);
 

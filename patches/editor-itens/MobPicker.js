@@ -58,6 +58,13 @@ export function load(call) {
 	return loading;
 }
 export const mobOf = id => cat?.mobs.get(id) || null;
+/** O Editor de monstros mudou nível, raça, elemento... (#1047). Devolve se algo mudou. */
+export function update(id, fields) {
+	const m = mobOf(id);
+	if (!m || Object.keys(fields).every(k => m[k] === fields[k])) return false;
+	Object.assign(m, fields);
+	return true;
+}
 export const nameOf = id => mobOf(id)?.name || mobLabel(id);
 const TAGS = ['', '<span class="ui-tag info">chefe</span>', '<span class="ui-tag warn">MVP</span>'];
 export const tag = m => (m ? TAGS[m.boss] : '');
@@ -148,4 +155,4 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {} }
 	return { chosen, refresh, onlyMvp(on) { mvp = !!on; q('.mp-boss').disabled = mvp; refresh(); }, focus: () => q('.mp-q').focus({ preventScroll: true }) };
 }
 
-export default { load, mobOf, nameOf, line, tag, whereHtml, canvasHtml, watch, lower, HTML, CSS, attach };
+export default { load, update, mobOf, nameOf, line, tag, whereHtml, canvasHtml, watch, lower, HTML, CSS, attach };
