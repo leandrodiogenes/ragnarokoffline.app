@@ -441,6 +441,17 @@ ACMD_FUNC(itemedui)
 }
 ''')
 
+# @alqui: Alquimia (épico 59, alquimia.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(alqui)', 'ACMD_DEF(alqui), // Midgard: Alquimia')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_alqui', '''
+/* @alqui -- Alquimia. Marker: atcommand_midgard_alqui */
+#include "../map/midgard/alquimia.hpp"
+ACMD_FUNC(alqui)
+{
+	return midgard::alquimia_ui(fd, sd, message);
+}
+''')
+
 # @mobedui: Editor de monstros (épico 66, #1046, mobedit.hpp). Só GM 99.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(mobedui)', 'ACMD_DEF(mobedui), // Midgard: editor de monstros')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_mobedui', '''
@@ -975,6 +986,22 @@ for name, edits in {
          '\t\tmidgard::dps_cast(*sd, skill_id, require.sp, require.ap); // Midgard: Medidor de DPS, um uso e o SP/AP gasto\n'
          '\t\tif(require.hp || require.sp || require.ap)\n\t\t\tskill_consume_hpspap(sd, skill_id, require.hp, require.sp, require.ap);\n'),
     ],
+    # Twilight Pharmacy I, II e III sem Soul Link, sem Super Novice/Taekwon no grupo e sem gastar ponto (#893). Só elas: as outras skills
+    # de espírito continuam iguais. TEMPORARY = não entra na conta de pontos, no reset nem no banco, como as do Soul Link.
+    'pc.cpp#twilight': [
+        ('#include "midgard/alquimia.hpp"', include, include + '#include "midgard/alquimia.hpp" // Midgard\n'),
+        ('!sd->sc.getSCE(SC_SPIRIT) && !midgard::alquimia_livre(skid))\n\t\t\t\t))\n',
+         '\t(skill->inf2[INF2_ISSPIRIT] && !sd->sc.getSCE(SC_SPIRIT))\n\t\t\t\t))\n',
+         '\t(skill->inf2[INF2_ISSPIRIT] && !sd->sc.getSCE(SC_SPIRIT) && !midgard::alquimia_livre(skid))\n\t\t\t\t))\n'),
+        ('!sd->sc.getSCE(SC_SPIRIT) && !midgard::alquimia_livre(skid))\n\t\t\t) )\n',
+         '\t(skill->inf2[INF2_ISSPIRIT] && !sd->sc.getSCE(SC_SPIRIT))\n\t\t\t) )\n\t\t\t\tcontinue; //Cannot be learned via normal means.\n\n\t\t\tsd->status.skill[sk_idx].id = skid;\n',
+         '\t(skill->inf2[INF2_ISSPIRIT] && !sd->sc.getSCE(SC_SPIRIT) && !midgard::alquimia_livre(skid))\n\t\t\t) )\n\t\t\t\tcontinue; //Cannot be learned via normal means.\n\n\t\t\tsd->status.skill[sk_idx].id = skid;\n'
+         '\t\t\tif (midgard::alquimia_livre(skid)) { // Midgard: vem no nivel 1, sem poder gastar ponto (#893)\n\t\t\t\tsd->status.skill[sk_idx].lv = 1;\n\t\t\t\tsd->status.skill[sk_idx].flag = SKILL_FLAG_TEMPORARY;\n\t\t\t}\n'),
+    ],
+    'skill.cpp#twilight': [
+        ('// Midgard: Twilight II e III sem Super Novice', '\t\tcase AM_TWILIGHT2:\n\t\tcase AM_TWILIGHT3:\n\t\t\tif (!party_skill_check(&sd, sd.status.party_id, skill_id, skill_lv)) {\n\t\t\t\tclif_skill_fail( sd, skill_id );\n\t\t\t\treturn false;\n\t\t\t}\n\t\t\tbreak;\n',
+         '\t\t// Midgard: Twilight II e III sem Super Novice nem Taekwon no grupo (#893)\n'),
+    ],
     'atcommand.cpp': [
         (obs, '#include "atcommand.hpp"\n', '#include "atcommand.hpp"\n' + obs),
         ('midgard_gm_kill;', gm_kill, '\tmidgard::kill_ignore_scope midgard_gm_kill; // Midgard: nao conta como abate\n' + gm_kill),
@@ -1043,6 +1070,53 @@ for name, edits in {
         if text.count(anchor) != 1:
             sys.exit(f'{name}: âncora não encontrada ou repetida: {anchor!r}')
         text = text.replace(anchor, block, 1)
+    path.write_text(text, encoding='utf-8', newline='\n')
+
+# Alquimia (#896): o módulo tira os materiais (mochila e Kafra) e chama o skill_produce_mix; só dentro desta função, os materiais já
+# contam como pagos, o nível das skills passa pelo módulo (Legado), o resultado volta para ele e os efeitos por uso ficam mudos.
+path = server / 'src/map/skill.cpp'
+text = path.read_text(encoding='utf-8')
+if 'bool midgard_changematerial(' not in text:
+    head = 'bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, int32 slot1, int32 slot2, int32 slot3, int32 qty, int16 produce_idx)\n{\n'
+    if text.count(head) != 1:
+        sys.exit('skill.cpp: skill_produce_mix não encontrado')
+    start = text.index(head) + len(head)
+    end = text.index('\n}\n', start)
+    body = text[start:end]
+    for old, new, count in [
+        ('\t\tnum++;\n', '\t\tnum++;\n\t\tif (midgard::alquimia_fazendo()) // Midgard: a Alquimia já tirou os materiais\n\t\t\tcontinue;\n', 1),
+        ('pc_additem(sd,&tmp_item,tmp_item.amount,LOG_TYPE_PRODUCE)', 'midgard::alquimia_additem(sd,&tmp_item,tmp_item.amount)', 3),
+        ('pc_addfame(*sd, fame)', 'midgard::alquimia_addfame(*sd, fame)', 1),
+        ('pc_checkskill(sd', 'midgard::alquimia_checkskill(sd', None),
+        ('clif_produceeffect(', 'if (!midgard::alquimia_mudo()) clif_produceeffect(', None),
+        ('clif_misceffect(', 'if (!midgard::alquimia_mudo()) clif_misceffect(', None),
+        ('clif_msg_skill(', 'if (!midgard::alquimia_mudo()) clif_msg_skill(', None),
+    ]:
+        found = body.count(old)
+        if found == 0 or (count is not None and found != count):
+            sys.exit(f'skill.cpp: skill_produce_mix mudou: {found}x {old!r}')
+        body = body.replace(old, new)
+    text = text[:start] + body + text[end:]
+    anchor = 'static uint16 skill_changematerial_count;\n'
+    if text.count(anchor) != 1:
+        sys.exit('skill.cpp: âncora do Change Material não encontrada')
+    text = text.replace(anchor, anchor + '''
+// Midgard: chance e quantidades do Change Material para a janela de Alquimia (#895)
+bool midgard_changematerial(t_itemid nameid, uint16& rate, const uint16*& qty, const uint16*& qty_rate) {
+	for (const s_skill_changematerial_db& it : skill_changematerial_db)
+		if (nameid != 0 && it.nameid == nameid) {
+			rate = it.rate;
+			qty = it.qty;
+			qty_rate = it.qty_rate;
+			return true;
+		}
+	return false;
+}
+''', 1)
+    inc = '#include "skill.hpp"\n'
+    if text.count(inc) != 1:
+        sys.exit('skill.cpp: include não encontrado')
+    text = text.replace(inc, inc + '#include "midgard/alquimia.hpp" // Midgard\n', 1)
     path.write_text(text, encoding='utf-8', newline='\n')
 
 # Bônus de grade do equipamento comum (DEC-15), junto dos bônus temporários. A grade nativa, que reforça o refino,

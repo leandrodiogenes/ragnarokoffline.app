@@ -31,6 +31,7 @@
 #include "../pc.hpp"
 #include "../pc_groups.hpp"
 #include "../script.hpp"
+#include "../skill.hpp"
 #include "../inventario/casas.hpp"
 #include "../inventario/lote.hpp"
 #include "../packets.hpp"
@@ -46,6 +47,7 @@
 #include "attributes.hpp"
 #include "client_data.hpp"
 #include "compendium.hpp"
+#include "alquimia.hpp"
 #include "forge.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
@@ -982,9 +984,176 @@ void midgard_selftest() {
 	leg("263 pset 7,0,1,2,3,4,5");
 	check("poderes: desligar um poder", midgard::power_skill(sd, MC_OVERCHARGE) == 0 && pc_modifysellvalue(sd, 1000) == 1000);
 	leg("264 pcfg");
-	check("poderes: painel mostra atual e padrao", has("\"def\":[[3,6,9,12,15]") && has("[1,2,3,4,5]") && has("\"on\":[1,1,1,1,1,1,1,0,1,") && has("\"path\":[0,1,2,2,2,3,3,4,4,5,5,6,7,7,7,7,8,8,8,9,"));
+	check("poderes: painel mostra atual e padrao", has("\"def\":[[3,6,9,12,15]") && has("[1,2,3,4,5]") && has("\"on\":[1,1,1,1,1,1,1,0,1,") && has("\"path\":[0,1,2,2,2,3,3,4,4,5,5,5,6,7,7,7,7,8,8,8,9,"));
 	sd->group = group;
 	check("poderes: morte sem agressor nao gasta a Segunda chance", !midgard::power_second_chance(*sd, nullptr) && !midgard::power_second_chance(*sd, sd));
+	// ---- Alquimia (épico 59). Aqui a conta tem o Legado no rank S: o personagem de teste (Novice) usa pelo poder do Biolo.
+	{
+		auto alq = [](const std::string& s) { midgard::alquimia_ui(0, sd, s.c_str()); };
+		auto part = [](const std::string& key) {   // número logo depois de "chave":
+			const size_t at = midgard::ui_last_reply.find("\"" + key + "\":");
+			return at == std::string::npos ? -1 : std::atoi(midgard::ui_last_reply.c_str() + at + key.size() + 3);
+		};
+		auto bag = [](t_itemid id) {
+			int32 n = 0;
+			for (int32 i = 0; i < MAX_INVENTORY; ++i)
+				n += sd->inventory.u.items_inventory[i].nameid == id ? sd->inventory.u.items_inventory[i].amount : 0;
+			return n;
+		};
+		auto recipe = [](t_itemid id, uint16 skill) {
+			for (int32 i = 0; i < MAX_SKILL_PRODUCE_DB; ++i)
+				if (skill_produce_db[i].nameid == id && skill_produce_db[i].req_skill == skill)
+					return std::to_string(i);
+			return std::string("-1");
+		};
+		auto fill = [](const std::vector<std::pair<t_itemid, int32>>& items) {
+			for (int32 i = 0; i < MAX_INVENTORY; ++i)
+				put(i, 0, 0, 0);
+			int32 slot = 0;
+			for (const auto& [id, n] : items)
+				put(slot++, id, n, 0);
+			sd->weight = 100000000;   // o put() não soma peso: folga para o pc_delitem não passar de zero
+		};
+		auto gm = [](const char* key, int64 n) { midgard::set_config_int("alquimia", key, n, "teste"); };
+		const auto was_inv = std::make_unique<s_storage>(sd->inventory);
+		std::vector<item_data*> was_data(std::begin(sd->inventory_data), std::end(sd->inventory_data));
+		const status_data was_status = sd->battle_status;
+		const auto was_type = sd->type;
+		const uint32 was_max = sd->max_weight, was_weight = sd->weight;
+		const auto was_class = sd->class_;
+		sd->type = BL_PC;
+		sd->max_weight = 2000000000;
+		sd->weight = 100000000;
+		sd->battle_status.int_ = sd->battle_status.dex = sd->battle_status.luk = 500;
+		gm("livros", 2);
+		gm("tigela", 100);
+		gm("sp", 0);
+		const std::string red = recipe(501, AM_PHARMACY), grenade = recipe(7135, AM_PHARMACY), hp = recipe(12422, GN_S_PHARMACY), slim = recipe(547, AM_PHARMACY);
+		fill({ { 507, 30 }, { 1093, 30 }, { 7134, 30 } });
+		alq("280 list 0");
+		check("alquimia: o poder do Biolo libera qualquer classe, com as skills no maximo", has("\"can\":2") && has("\"228\":10") && has("\"5336\":5"));
+		alq("281 make " + red + " 5 0 0 a1");
+		check("alquimia: sem o livro recusa e nao gasta", has("err|Precisa do livro") && bag(507) == 30);
+		fill({ { 507, 30 }, { 1093, 30 }, { 7134, 30 }, { 7144, 1 } });
+		alq("282 make " + red + " 10 0 0 a2");
+		check("alquimia: 10 Red Potions com a chance no teto", part("left") == 0 && has("\"stop\":\"done\"") && bag(501) == 10 && bag(507) == 20 && bag(1093) == 20 && bag(7134) == 20 && bag(7144) == 1);
+		alq("283 make " + red + " 10 0 0 a2");
+		check("alquimia: pedido repetido nao gasta de novo", has("\"stop\":\"done\"") && bag(501) == 10 && bag(507) == 20);
+		alq("284 make " + red + " 50 0 0 a3");
+		check("alquimia: para quando acaba o material e diz qual", part("left") == 30 && has("\"stop\":\"lack\"") && has("\"why\":\"507\"") && bag(501) == 30);
+		gm("livros", 1);
+		fill({ { 507, 30 }, { 1093, 30 }, { 7134, 30 }, { 7144, 1 } });
+		alq("285 list 0");
+		fill({ { 507, 30 }, { 1093, 30 }, { 7134, 30 } });
+		alq("286 make " + red + " 5 0 0 a4");
+		check("alquimia: livro visto uma vez fica aprendido na conta", bag(501) == 5 && has("\"stop\":\"done\""));
+		gm("livros", 0);
+		gm("tigela", 0);
+		// Bottle Grenade pede Alcohol: a cadeia faz antes
+		fill({ { 713, 40 }, { 7033, 200 }, { 905, 200 }, { 1092, 40 }, { 1059, 5 } });
+		alq("287 plan " + grenade + " 5 0 0");
+		check("alquimia: plano sem cadeia mostra o que falta", has("\"lack\":{\"970\":5}") && part("max") == 0);
+		alq("288 make " + grenade + " 5 0 1 a5");
+		check("alquimia: cadeia faz o Alcohol e depois a Bottle Grenade", part("left") == 0 && bag(7135) == 5 && bag(1059) == 0 && bag(970) == 0 && bag(1092) == 35);
+		// A média mostrada bate com o que sai (chance no meio da escala)
+		sd->battle_status.int_ = 60;
+		sd->battle_status.dex = 40;
+		sd->battle_status.luk = 30;
+		auto trial = [&](const std::string& r, const std::vector<std::pair<t_itemid, int32>>& mats, int32 loops, int64& mean, double& real) {
+			int64 got = 0;
+			for (int32 k = 0; k < loops; ++k) {
+				fill(mats);
+				if (k == 0) {
+					alq("289 plan " + r + " 100 0 0");
+					const size_t at = midgard::ui_last_reply.find(",100,");
+					mean = at == std::string::npos ? -1 : std::atoi(midgard::ui_last_reply.c_str() + at + 5);   // 100 usos × média ×100
+				}
+				alq("290 make " + r + " 100 0 0 t" + r + "x" + std::to_string(k));
+				got += bag(skill_produce_db[std::atoi(r.c_str())].nameid);
+			}
+			real = got * 100.0 / loops;
+		};
+		int64 mean_slim = 0, mean_hp = 0;
+		double real_slim = 0, real_hp = 0;
+		trial(slim, { { 504, 100 }, { 1092, 100 }, { 1061, 100 } }, 60, mean_slim, real_slim);
+		trial(hp, { { 509, 1000 }, { 528, 500 }, { 713, 1000 }, { 7455, 100 } }, 20, mean_hp, real_hp);
+		int64 mean_cook = 0, mean_bio = 0;
+		double real_cook = 0, real_bio = 0;
+		sd->battle_status.dex = 120;
+		sd->battle_status.luk = 90;
+		trial(recipe(12429, GN_MIX_COOKING), { { 6248, 1000 }, { 6249, 1000 }, { 6250, 1000 }, { 6251, 1000 } }, 15, mean_cook, real_cook);
+		trial(recipe(1000276, BO_BIONIC_PHARMACY), { { 1000275, 100 }, { 7135, 100 }, { 7136, 100 }, { 6360, 200 } }, 1, mean_bio, real_bio);
+		ShowInfo("MGT alquimia: Mix Cooking %lld x %.0f; Bionic %lld x %.0f\n", static_cast<long long>(mean_cook), real_cook, static_cast<long long>(mean_bio), real_bio);
+		check("alquimia: Mix Cooking e Bionic no nivel certo da skill", mean_cook > 0 && std::abs(real_cook - mean_cook) < mean_cook * 0.06 && mean_bio == 150000 && real_bio == 150000);
+		ShowInfo("MGT alquimia: White Slim %lld x %.0f; HP Increase %lld x %.0f\n", static_cast<long long>(mean_slim), real_slim, static_cast<long long>(mean_hp), real_hp);
+		check("alquimia: a media mostrada e a que sai", mean_slim > 0 && std::abs(real_slim - mean_slim) < mean_slim * 0.06 && mean_hp > 0 && std::abs(real_hp - mean_hp) < mean_hp * 0.04);
+		sd->max_weight = 1;
+		fill({ { 507, 30 }, { 1093, 30 } });
+		alq("291 make " + red + " 5 0 0 a6");
+		check("alquimia: mochila cheia para antes de gastar", has("\"stop\":\"full\"") && bag(507) == 30);
+		sd->max_weight = 2000000000;
+		alq("295 guardar b9 1");
+		check("alquimia: guardar so aceita a producao em curso", has("err|Pedido inv"));
+		alq("296 fame");
+		check("alquimia: fama e homunculo respondem sem homunculo", has("\"hom\":null") && has("\"owns\":0"));
+		midgard::set_config_int("legacy", "pwon_bi_alchemy", 0, "teste");
+		alq("292 make " + red + " 5 0 0 a7");
+		const bool closed = has("err|Só Alchemist") && bag(507) == 30;
+		sd->class_ = MAPID_ALCHEMIST;
+		alq("293 list 0");
+		check("alquimia: sem o poder, so a classe, com as skills dela", closed && has("\"can\":1") && has("\"228\":0"));
+		sd->class_ = was_class;
+		midgard::set_config_int("legacy", "pwon_bi_alchemy", 1, "teste");
+		const std::shared_ptr<s_player_group> who = sd->group;
+		sd->group = player_group_db.find(0);
+		alq("294 cfgset livros=0");
+		check("alquimia: configurar exige GM", has("err|"));
+		sd->group = who;
+		check("alquimia: Twilight livre, Berserk Pitcher continua do Soul Link", midgard::alquimia_livre(AM_TWILIGHT3) && !midgard::alquimia_livre(AM_BERSERKPITCHER));
+		{   // Twilight Pharmacy (#893): com a Pharmacy 10, na árvore, no nível 1, sem Soul Link e fora da conta de pontos
+			const auto was = std::make_unique<mmo_charstatus>(sd->status);
+			const auto was_2nd = sd->change_level_2nd;
+			std::fill(std::begin(sd->status.skill), std::end(sd->status.skill), s_skill{});
+			auto learn = [](uint16 id, uint8 lv) { s_skill& k = sd->status.skill[skill_get_index(id)]; k.id = id; k.lv = lv; k.flag = SKILL_FLAG_PERMANENT; };
+			auto at = [](uint16 id) { return sd->status.skill[skill_get_index(id)]; };
+			sd->status.class_ = JOB_ALCHEMIST;
+			sd->class_ = MAPID_ALCHEMIST;
+			sd->status.base_level = 99;
+			sd->status.job_level = 50;
+			sd->change_level_2nd = 50;
+			learn(NV_BASIC, 9);
+			for (const uint16 id : { MC_INCCARRY, MC_DISCOUNT, MC_OVERCHARGE, MC_PUSHCART })
+				learn(id, 10);
+			learn(MC_VENDING, 9);
+			learn(AM_LEARNINGPOTION, 10);
+			learn(AM_PHARMACY, 10);
+			pc_calc_skilltree(sd);
+			bool free = true;
+			for (const uint16 id : { AM_TWILIGHT1, AM_TWILIGHT2, AM_TWILIGHT3 })
+				free = free && at(id).id == id && at(id).lv == 1 && at(id).flag == SKILL_FLAG_TEMPORARY;
+			const bool spirit = at(AM_BERSERKPITCHER).lv == 0;
+			sd->status.skill_point = 0;
+			const int32 points = pc_resetskill(sd, 2);   // só conta
+			learn(AM_PHARMACY, 9);
+			pc_calc_skilltree(sd);
+			const bool gone = at(AM_TWILIGHT1).lv == 0;
+			sd->status.skill_point = 5;
+			pc_skillup(sd, AM_PHARMACY);   // sobe para 10: aparece na hora, pelo pc_check_skilltree
+			const bool now = at(AM_TWILIGHT3).lv == 1 && at(AM_TWILIGHT3).flag == SKILL_FLAG_TEMPORARY;
+			pc_skillup(sd, AM_TWILIGHT3);
+			ShowInfo("MGT twilight: %d%d%d%d pontos=%d resta=%d\n", free, spirit, gone, now, points, static_cast<int32>(sd->status.skill_point));
+			check("alquimia: Twilight vem de graca com a Pharmacy 10, sem gastar ponto", free && spirit && gone && now && points == 69 && sd->status.skill_point == 4);
+			sd->status = *was;
+			sd->change_level_2nd = was_2nd;
+			sd->class_ = was_class;
+		}
+		sd->inventory = *was_inv;
+		std::copy(was_data.begin(), was_data.end(), std::begin(sd->inventory_data));
+		sd->battle_status = was_status;
+		sd->type = was_type;
+		sd->max_weight = was_max;
+		sd->weight = was_weight;
+	}
 	// ---- Compêndio (DEC-24): anota sem aplicar
 	sd->indexed_bonus.dropaddrace[RC_ALL] = 0;
 	midgard::compendium_ui(0, sd, "250 bonus");

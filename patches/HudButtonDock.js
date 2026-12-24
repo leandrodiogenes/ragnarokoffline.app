@@ -20,7 +20,7 @@ const SHORT = {
 	ObservatorioIcon: 'Observatório', ReciclagemIcon: 'Reciclagem', CartasIcon: 'Cartas', ForjaIcon: 'Forja',
 	BestiarioIcon: 'Bestiário', LegadoIcon: 'Legado', ArsenalIcon: 'Arsenal', CompendioIcon: 'Compêndio',
 	GuiaQuestsIcon: 'Guia', AlbumIcon: 'Álbum', BossniaIcon: 'Bossnia', AtlasIcon: 'Atlas', TreinoIcon: 'Treino',
-	AtalhosIcon: 'Atalhos', MenuEscIcon: 'Menu', GuiaClasseIcon: 'Classe',
+	AlquimiaIcon: 'Alquimia', AtalhosIcon: 'Atalhos', MenuEscIcon: 'Menu', GuiaClasseIcon: 'Classe',
 };
 // Vence a CSS de cada ícone (que desenha o botão de 43 px): só tamanho e posição; cor e borda continuam do kit (.ui-hudbtn).
 const TILE_CSS = `:host{width:${TILE_W}px!important;height:${TILE_H}px!important}

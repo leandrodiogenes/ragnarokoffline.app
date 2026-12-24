@@ -66,7 +66,10 @@ const owned = () => SkillList.ownedSkills?.() || [];
 const points = () => SkillList.skillPoints?.() || 0;
 const cur = id => owned()[id]?.level || 0;
 const avail = id => !!owned()[id];
-const eff = id => S.plan.has(id) ? S.plan.get(id) : cur(id);
+/** Twilight Pharmacy I, II e III (#893): vêm de graça com os pré-requisitos, fora da conta de pontos, do plano e das builds. */
+const GIFT = new Set([SK.AM_TWILIGHT1, SK.AM_TWILIGHT2, SK.AM_TWILIGHT3]);
+const gift = id => GIFT.has(+id);
+const eff = id => gift(id) && S.req.has(+id) ? +S.req.get(+id).every(([r, n]) => eff(r) >= n) : S.plan.has(id) ? S.plan.get(id) : cur(id);
 const info = id => SkillInfo[id] || {};
 const maxLv = id => Math.max(info(id).MaxLv || 1, cur(id));
 const nameOf = id => info(id).SkillName || DB.getSkillName?.(id) || `#${id}`;
@@ -177,7 +180,7 @@ function buildTree() {
 }
 
 // ---------------------------------------------------------------- plano
-function setPlan(id, lv) { if (lv === cur(id)) S.plan.delete(id); else S.plan.set(id, lv); }
+function setPlan(id, lv) { if (gift(id)) return; if (lv === cur(id)) S.plan.delete(id); else S.plan.set(id, lv); }
 /** Sobe id até lv no plano, puxando pré-requisitos. Devolve os pré-requisitos acrescentados. */
 function planUp(id, lv, added = [], seen = new Set()) {
 	if (seen.has(id)) return added;
@@ -189,14 +192,14 @@ function planUp(id, lv, added = [], seen = new Set()) {
 /** O que cai junto se id for para lv (recursivo). */
 function cascade(id, lv, out = new Map()) {
 	for (const d of depsOf(id)) {
-		if (eff(d) <= 0 || out.has(d)) continue;
+		if (gift(d) || eff(d) <= 0 || out.has(d)) continue;
 		const need = reqOf(d).find(([r]) => r === id)?.[1] || 1;
 		if (lv < need) { out.set(d, eff(d)); cascade(d, 0, out); }
 	}
 	return out;
 }
 function planDelta(plan = S.plan) { let up = 0, dn = 0; for (const [id, lv] of plan) { const d = lv - cur(id); if (d > 0) up += d; else dn -= d; } return { up, dn, net: up - dn }; }
-const tabSpent = (t, f = cur) => t.ids.reduce((a, id) => a + f(id), 0);
+const tabSpent = (t, f = cur) => t.ids.reduce((a, id) => a + (gift(id) ? 0 : f(id)), 0);
 
 // ---------------------------------------------------------------- servidor
 async function request(line, timeout = 15000) {
@@ -213,13 +216,13 @@ async function sendBuffer(text) {
 	const step = limit > 4000 ? limit - 16 : 180;
 	for (let i = 0; i < text.length; i += step) await request(`part ${text.slice(i, i + step)}`);
 }
-const parsePairs = s => new Map((s && s !== '~' ? s.split(',') : []).map(p => p.split(':').map(Number)).filter(([a, b]) => a > 0 && b >= 0));
+const parsePairs = s => new Map((s && s !== '~' ? s.split(',') : []).map(p => p.split(':').map(Number)).filter(([a, b]) => a > 0 && b >= 0 && !gift(a)));
 function parseSteps(s) {
 	return (s && s !== '~' ? s.split(',') : []).map(x => {
-		if (x.startsWith('r:')) return { respec: new Map(x.slice(2).split('/').map(p => p.split(':').map(Number))) };
+		if (x.startsWith('r:')) return { respec: new Map(x.slice(2).split('/').map(p => p.split(':').map(Number)).filter(([a]) => !gift(a))) };
 		const [a, b] = x.split(':').map(Number);
 		return [a, b];
-	}).filter(x => x.respec || (x[0] > 0 && x[1] > 0));
+	}).filter(x => x.respec || (x[0] > 0 && x[1] > 0 && !gift(x[0])));
 }
 const pairsText = m => [...m].map(([a, b]) => `${a}:${b}`).join(',') || '~';
 const stepsText = st => st.map(x => x.respec ? 'r:' + [...x.respec].map(([a, b]) => `${a}:${b}`).join('/') : `${x[0]}:${x[1]}`).join(',') || '~';
@@ -399,7 +402,7 @@ function renderFlow() {
 			<span class="ic" data-tip-skill="${id}" ${drag}>${icon(id)}</span><span class="nm">${esc(nameOf(id))}</span>
 			${ext.length ? `<span class="ex ${extOk ? '' : 'bad'}" title="Pede (outra aba): ${esc(extTitle)}">↖ ${esc(nameOf(ext[0][0]))}${ext.length > 1 ? ` +${ext.length - 1}` : ''}</span>` : ''}
 			<span class="lv">
-				<button class="pm" data-m="-" ${e <= 0 || fixed(id) && e <= c0 ? 'disabled' : ''} title="Tirar 1 nível (Shift: zerar)">−</button>
+				<button class="pm" data-m="-" ${e <= 0 || gift(id) || fixed(id) && e <= c0 ? 'disabled' : ''} title="Tirar 1 nível (Shift: zerar)">−</button>
 				<span class="v"><b>${e}</b>/${mx}${delta}</span>
 				<button class="pm" data-m="+" ${e >= mx ? 'disabled' : ''} title="Subir 1 nível (Shift: máximo). Puxa os pré-requisitos.">+</button></span>
 			${tags.length ? `<span class="tg">${tags.join('')}</span>` : ''}${goalBar}</div>`;
@@ -465,10 +468,10 @@ function renderDetail() {
 			<div class="tags"><span class="ui-tag ${passive(id) ? '' : 'ac'}">${passive(id) ? 'Passiva' : 'Ativa'}</span>${tab ? `<span class="ui-tag">${esc(tab.name)}</span>` : ''}
 			${gl !== undefined ? `<span class="ui-tag info">Build: meta ${gl}</span>` : ''}</div></div></div>
 		<div class="ui-card lvrow"><span class="ui-muted">Nível</span><span class="dots">${dots}</span>
-			<button class="ui-iconbtn" data-dm="-" ${e <= 0 || fixed(id) && e <= c0 ? 'disabled' : ''} title="Tirar 1 nível">−</button>
+			<button class="ui-iconbtn" data-dm="-" ${e <= 0 || gift(id) || fixed(id) && e <= c0 ? 'disabled' : ''} title="Tirar 1 nível">−</button>
 			<b style="min-width:40px;text-align:center">${e}/${mx}</b>
 			<button class="ui-iconbtn" data-dm="+" ${e >= mx ? 'disabled' : ''} title="Subir 1 nível">+</button></div>
-		${e !== c0 ? `<div class="ui-note ${e > c0 ? 'ok' : 'warn'}">No plano: ${c0} → ${e} (${e > c0 ? 'usa' : 'devolve'} ${Math.abs(e - c0)} ponto${Math.abs(e - c0) > 1 ? 's' : ''}).${e < c0 ? ' Sai sem resetar o resto, de graça.' : ''}</div>` : ''}
+		${gift(id) ? '<div class="ui-note ok">Não gasta ponto: vem junto quando os pré-requisitos estão prontos, sem Soul Link.</div>' : e !== c0 ? `<div class="ui-note ${e > c0 ? 'ok' : 'warn'}">No plano: ${c0} → ${e} (${e > c0 ? 'usa' : 'devolve'} ${Math.abs(e - c0)} ponto${Math.abs(e - c0) > 1 ? 's' : ''}).${e < c0 ? ' Sai sem resetar o resto, de graça.' : ''}</div>` : ''}
 		${d.desc ? `<p class="desc">${esc(d.desc)}</p>` : ''}
 		<div class="ui-card"><h3 class="ui-sec">Pré-requisitos <span class="grow"></span><span class="n">${reqOf(id).length}</span></h3><div class="req ui-list">${reqs}</div></div>
 		${libs ? `<div class="ui-card"><h3 class="ui-sec">Libera</h3><div class="req ui-list">${libs}</div></div>` : ''}
@@ -576,7 +579,7 @@ function plus(id, toMax) {
 }
 function minus(id, toZero) {
 	const lv = toZero ? 0 : eff(id) - 1;
-	if (lv < 0 || (fixed(id) && lv < cur(id))) return;
+	if (lv < 0 || gift(id) || (fixed(id) && lv < cur(id))) return;
 	const fall = cascade(id, lv);
 	if (!fall.size) { setPlan(id, lv); S.sel = id; say(''); renderAll(); return; }
 	const back = eff(id) - lv + [...fall.values()].reduce((a, b) => a + b, 0);
@@ -633,7 +636,7 @@ function editBuild(b, mode) {
 		if (fromPlan) {
 			const lvOf = fromPlan === 'cur' ? cur : eff;
 			b.target = new Map();
-			for (const id of S.byId.keys()) { const lv = lvOf(id); if (lv > 0 || cur(id) > 0) b.target.set(id, lv); }
+			for (const id of S.byId.keys()) { if (gift(id)) continue; const lv = lvOf(id); if (lv > 0 || cur(id) > 0) b.target.set(id, lv); }
 			b.steps = autoSteps(b.target);
 		}
 		return true;

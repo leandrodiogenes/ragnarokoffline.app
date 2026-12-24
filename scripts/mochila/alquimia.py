@@ -1,0 +1,39 @@
+"""Instala a Alquimia (épico 59, patches/AlquimiaWindow.* e AlquimiaConta.js): janela, ícone da HUD e ponte @alqui.
+Aplicado depois de dps.py (usa as linhas dele como âncora) e de item_grid.py (MarketPrices).
+Servidor: third-party/midgard (alquimia.cpp)."""
+from pathlib import Path
+import shutil
+
+from selo import add_after, add_before
+
+
+def apply(root: Path, rb: Path):
+    dst = rb / 'src/UI/Components/AlquimiaWindow'
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ('AlquimiaWindow.js', 'AlquimiaWindow.html', 'AlquimiaWindow.css', 'AlquimiaConta.js'):
+        shutil.copyfile(root / 'patches' / name, dst / name)
+    request = "?.setTransport?.((name, line, timeout) => Windows.request(name, line, timeout, serverCommand));"
+    for file, edits in {
+        'src/Engine/MapEngine.js': [
+            (add_after, "import DpsWindow, { dpsIcon, dpsStrip } from 'UI/Components/DpsWindow/DpsWindow.js';",
+             "\nimport AlquimiaWindow, { alquimiaIcon } from 'UI/Components/AlquimiaWindow/AlquimiaWindow.js';", 'UI/Components/AlquimiaWindow/AlquimiaWindow.js'),
+            (add_after, '\t\t\tdpsStrip.prepare();', '\n\t\t\tAlquimiaWindow.prepare();\n\t\t\talquimiaIcon.prepare();', 'AlquimiaWindow.prepare();'),
+            (add_after, '\t\tdpsIcon.append();', '\n\t\talquimiaIcon.append();', 'alquimiaIcon.append();'),
+            (add_after, "\t\t\tHudButtonDock.register({ icon: dpsIcon, label: 'Medidor de DPS', rank: 22 });",
+             "\n\t\t\tHudButtonDock.register({ icon: alquimiaIcon, label: 'Alquimia', rank: 24 });", 'HudButtonDock.register({ icon: alquimiaIcon'),
+        ],
+        'src/Plugins/Ragnarok/ExtensionBridge.mjs': [
+            (add_after, "    component('DpsWindow')" + request, "\n    component('AlquimiaWindow')" + request, "component('AlquimiaWindow')?.setTransport"),
+            (add_before, '        Runtime.serverEvent(command, text);',
+             "        if (command === 'alquimia') component('AlquimiaWindow')?.serverEvent?.(text);\n", "command === 'alquimia'"),
+        ],
+        'src/UI/UIScale.js': [
+            (add_after, '\tDpsWindow: TOP_LEFT,', '\n\tAlquimiaIcon: TOP_RIGHT,\n\tAlquimiaWindow: TOP_LEFT,', 'AlquimiaWindow: TOP_LEFT'),
+        ],
+    }.items():
+        path = rb / file
+        source = path.read_text(encoding='utf-8')
+        for fn, anchor, block, marker in edits:
+            source = fn(source, anchor, block, marker, path)
+        path.write_text(source, encoding='utf-8', newline='\n')
+    print('installed Alquimia window and HUD icon')

@@ -32,7 +32,7 @@ constexpr int32 ADMIN = 99, RANKS = 5;
 /// Efeitos, agrupados por caminho (ordem do PATHS em legacy.cpp) e, dentro do caminho, na ordem em que a janela mostra.
 /// Um caminho pode ter vários efeitos (DEC-33). O índice só vale para o protocolo; o que fica gravado é a chave de cada efeito.
 enum e_power : int32 {
-	PIERCE, RESIST, CAST, MATK, SP_REGEN, SP_COST, FIX_CAST, OVERCHARGE, UNBREAKABLE, DISCOUNT, UNSTRIPABLE, HP_TICK, HEAL_IN, BOSS_GUARD, ENDURE,
+	PIERCE, RESIST, CAST, MATK, SP_REGEN, SP_COST, FIX_CAST, OVERCHARGE, UNBREAKABLE, DISCOUNT, UNSTRIPABLE, ALCHEMY, HP_TICK, HEAL_IN, BOSS_GUARD, ENDURE,
 	NO_KNOCKBACK, PERFECT_HIT, LONG_ATK, CRIT_ATK, DELAY, DOUBLE, ZENY, SPEED, SP_KILL, DODGE, PATK, CHANCE, POTION, POWERS
 };
 constexpr struct {
@@ -50,6 +50,7 @@ constexpr struct {
 	{ "me_unbreak", 4, { 0, 0, 1, 1, 1 }, 0, 1 },    // Meister: equipamento inquebrável (1 = ligado neste rank)
 	{ "5", 5, { 2, 4, 6, 8, 10 }, 0, 10 },           // Biolo: nível de Discount
 	{ "bi_unstrip", 5, { 0, 0, 1, 1, 1 }, 0, 1 },    // Biolo: imune a strip (1 = ligado neste rank)
+	{ "bi_alchemy", 5, { 0, 0, 1, 1, 1 }, 0, 1 },    // Biolo: a janela de Alquimia inteira para toda a conta (1 = ligado neste rank)
 	{ "6", 6, { 10, 8, 6, 5, 4 }, 1, 600 },          // Cardinal: segundos entre curas de 1% do HP
 	{ "iq_heal", 7, { 3, 6, 9, 12, 15 }, 0, 100 },   // Inquisitor: % de cura recebida
 	{ "iq_boss", 7, { 2, 4, 6, 8, 10 }, 0, 50 },     // Inquisitor: % de dano de chefes e MVPs a menos
@@ -214,7 +215,7 @@ void power_bonus(map_session_data& sd, const board_ranks& ranks) {
 				pc_bonus(&sd, SP_SMATK, v);
 				break;
 			case POTION:   pc_bonus(&sd, SP_ADD_ITEM_HEAL_RATE, v); break;
-			default:       break;  // Overcharge, Discount, velocidade e Segunda chance têm gancho próprio
+			default:       break;  // Overcharge, Discount, Alquimia, velocidade e Segunda chance têm gancho próprio
 		}
 	}
 }
@@ -236,6 +237,10 @@ std::string power_ui(map_session_data* sd, const std::string& verb, const std::s
 
 int32 power_skill(const map_session_data* sd, uint16 skill_id) {
 	return sd == nullptr ? 0 : value_for(*sd, skill_id == MC_DISCOUNT ? DISCOUNT : OVERCHARGE);
+}
+
+bool power_alchemy(const map_session_data& sd) {
+	return value_for(sd, ALCHEMY) > 0;
 }
 
 int32 power_speed(const map_session_data& sd) {

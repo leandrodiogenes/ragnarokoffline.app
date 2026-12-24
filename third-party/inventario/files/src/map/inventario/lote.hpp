@@ -58,6 +58,10 @@ const char* lote_ler(map_session_data* sd, LoteLeitor reader);
 /// Tira `amount` de `key` (identidade do item) do depósito `sid` para a mochila, mesmo com a Kafra fechada (Mercado, #751).
 /// nullptr = começou (a resposta vai em @@event kafralote); senão o motivo.
 const char* lote_tirar(map_session_data* sd, int32 sid, const item& key, int32 amount);
+/// Guarda slots da mochila no depósito `sid`, mesmo com a Kafra fechada, sem Desfazer e sem aviso nas janelas da Kafra (Alquimia, #896).
+/// nullptr = começou, e `aviso` recebe o resultado ou o erro; senão o motivo.
+using LoteAviso = std::function<void(map_session_data* sd, const LoteResultado& r, const char* error)>;
+const char* lote_guardar_em(map_session_data* sd, int32 sid, std::vector<LotePedido> picks, LoteAviso aviso);
 bool lote_pode_guardar(map_session_data* sd, int32 idx);
 /// Depósito na tela: 0, N ou negativo (nenhum).
 int32 lote_aberta(map_session_data* sd);

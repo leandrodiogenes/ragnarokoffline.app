@@ -29,6 +29,7 @@
 #include "../script.hpp"
 #include "../skill.hpp"
 #include "../status.hpp"
+#include "alquimia.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"
@@ -201,6 +202,8 @@ std::string apply_plan(map_session_data& sd, const std::string& plan) {
 		const size_t c = pair.find(':');
 		if (c == std::string::npos || !num(pair.substr(0, c)) || !num(pair.substr(c + 1)))
 			return "err|Plano inválido.";
+		if (alquimia_livre(static_cast<uint16>(std::atoi(pair.substr(0, c).c_str()))))
+			continue;  // Twilight vem de graça com a Pharmacy (#893): build antiga pode trazer
 		want[static_cast<uint16>(std::atoi(pair.substr(0, c).c_str()))] = std::atoi(pair.substr(c + 1).c_str());
 	}
 	if (want.empty() || want.size() > 400)

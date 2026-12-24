@@ -68,6 +68,7 @@ struct Job {
 	bool multi = false;       // vários lotes: a página aberta é reenviada só no fim
 	bool sem_tela = false;    // pedido de outra janela (Mercado, #751): vale com a Kafra fechada
 	bool livre = false;       // prévia, Guardar e desfazer (#1025): vale com a Kafra fechada e entra no Desfazer
+	LoteAviso aviso;          // Alquimia (#896): o resultado é só de quem pediu
 	bool auto_store = false;  // Auto Store pela receita (#1030): sem Desfazer; o aviso vai no chat, não na janela
 	LoteResultado cur, total;
 	std::vector<Lote> done;   // já feitos, prontos para o desfazer
@@ -287,6 +288,8 @@ void fail(map_session_data* sd, uint32 aid, const char* text) {
 		return;
 	if (j.reader)
 		j.reader(sd, nullptr, text);
+	else if (j.aviso)
+		j.aviso(sd, j.total, text);
 	else if (j.auto_store)  // #1030: ninguém esperando; tenta no próximo ciclo
 		ShowInfo("kafralote: AID %d: Auto Store pela receita: %s\n", sd->status.account_id, text);
 	else
@@ -321,6 +324,8 @@ void finish(map_session_data* sd, uint32 aid, bool stopped) {
 			used += (used.empty() ? "vagas|" : ",") + std::to_string(sid + 1) + ":" + std::to_string(st->amount);
 	if (!used.empty())
 		answer(sd, used);
+	if (j.aviso)
+		return j.aviso(sd, j.total, nullptr);
 	const LoteResultado& r = j.total;
 	const Lote& l = j.lots.front();
 	if (j.auto_store) {  // #1030: só avisa se guardou; o resultado não é de nenhuma janela
@@ -674,6 +679,16 @@ const char* lote_tirar(map_session_data* sd, int32 sid, const item& key, int32 a
 	k.it.amount = static_cast<int16>(std::min<int32>(amount, MAX_AMOUNT));
 	k.from = k.to = -1;
 	j.lots.push_back({ sid, BAG, false, {}, { k } });
+	return start(sd, std::move(j));
+}
+
+const char* lote_guardar_em(map_session_data* sd, int32 sid, std::vector<LotePedido> picks, LoteAviso aviso) {
+	if (picks.empty())
+		return "Nada para guardar.";
+	Job j;
+	j.sem_tela = true;
+	j.aviso = std::move(aviso);
+	j.lots.push_back({ BAG, sid, false, std::move(picks), {} });
 	return start(sd, std::move(j));
 }
 

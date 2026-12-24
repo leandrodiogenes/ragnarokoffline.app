@@ -31,6 +31,8 @@ std::string power_ui(map_session_data* sd, const std::string& verb, const std::s
 
 /// Nível de MC_DISCOUNT ou MC_OVERCHARGE que o Legado dá; quem chama usa o maior entre ele e a skill.
 int32 power_skill(const map_session_data* sd, uint16 skill_id);
+/// Alquimia liberada para a conta, com as skills no máximo (alquimia.hpp, #900)?
+bool power_alchemy(const map_session_data& sd);
 /// % de velocidade, somada à maior aceleração ativa (Increase Agility, botas...).
 int32 power_speed(const map_session_data& sd);
 /// Chamado no começo do pc_dead. true = o personagem foi salvo e continua vivo.
