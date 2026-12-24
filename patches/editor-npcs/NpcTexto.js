@@ -1,14 +1,17 @@
 /**
  * NpcTexto — o texto de um NPC do editor, igual ao do servidor (npcedit.hpp), sem nada da tela: `read(texto)` e `write(npc)`.
- * npc: { on, name, map, x, y, dir, size, sprite, look: null | { sex, head, ... }, kind: 'janela' | 'fala' | 'conversa' | 'enfeite', window, talk,
- *        art: null | { side: 0 esquerda | 1 centro | 2 direita, file }, pages: [página] }
- * página (#1208) = uma fala: { u: número que não muda, talk, art, cost: [coisa], give: [coisa], limit: 0..4, opts: [{ text, cond, go }], go }
+ * npc: { on, name, map, x, y, dir, size, sprite, look: null | { sex, head, ... }, kind: 'janela' | 'fala' | 'conversa' | 'loja' | 'teleporte' | 'curandeiro' |
+ *        'placa' | 'script' | 'enfeite', window, talk, art: null | { side: 0 esquerda | 1 centro | 2 direita, file }, pages: [página],
+ *        shop: { only, items: [{ id, price }] }, goes: [{ price, map, x, y, name }], heal: { fee, heals, minutes, buffs: [] }, script, scene, life }
+ * life (#1213, #1214): { base, turn, click, bye, range, near, every, shuffle, moments: [gesto], walk: '' | 'a' área | 'r' rota, speed, pause, circle, points: [[x, y]] }
+ * gesto: { pose: -1 nenhuma | grupo do .act, secs: 0 uma vez | 1..60 | 99 enquanto conversa, emote: -1 | número, text: balão }
+ * página (#1208) = uma fala: { u: número que não muda, talk, art, gesture, cost: [coisa], give: [coisa], limit: 0..4, opts: [{ text, cond, go }], go }
  *        `go` da página só vale sem opções. go: { t: '' termina | 'p' outra fala | 'w' janela | 'm' outro mapa, page, window, map, x, y }
  * coisa: { t: 'z' zeny | 'i' item | 'h' cura, id, n };  cond: { t: '' sempre | 'n' nível | 'z' zeny | 'i' item, a, b }
  */
 /** Ordem do campo `a` do servidor, com os nomes do CharSprite. */
 export const LOOK = ['sex', 'head', 'headpalette', 'bodypalette', 'body', 'accessory2', 'accessory3', 'accessory', 'robe', 'weapon', 'shield', 'sit'];
-export const NAME_BYTES = 23, TALK_BYTES = 1500, OPTION_BYTES = 60, PAGES = 40, OPTIONS = 8, THINGS = 10, ZENY = 2000000000, AMOUNT = 30000, TEXT_MAX = 28000;
+export const NAME_BYTES = 23, TALK_BYTES = 1500, OPTION_BYTES = 60, BALLOON_BYTES = 120, SHOP = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40, MOMENTS = 12, POINTS = 30, PAGES = 40, OPTIONS = 8, THINGS = 10, ZENY = 2000000000, AMOUNT = 30000, TEXT_MAX = 28000;
 export const bytes = s => new TextEncoder().encode(s).length;
 const encode = s => encodeURIComponent(s).replace(/[!'()*~]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const decode = s => { try { return decodeURIComponent(s || ''); } catch { return ''; } };
@@ -23,7 +26,46 @@ const readCond = s => { const [a, b] = s.slice(1).split('x').map(Number); return
 const writeCond = c => (c.t ? `${c.t}${whole(c.a, ZENY)}${c.t === 'i' ? `x${whole(c.b, AMOUNT)}` : ''}` : '-');
 export const blankGo = (t = '', more = {}) => ({ t, page: 0, window: '', map: '', x: 0, y: 0, ...more });
 export const blankOption = (text = '', go = blankGo()) => ({ text, cond: { t: '', a: 0, b: 0 }, go });
-export const blankPage = u => ({ u, talk: '', art: null, cost: [], give: [], limit: 0, opts: [], go: blankGo() });
+export const blankGesture = (more = {}) => ({ pose: -1, secs: 0, emote: -1, text: '', ...more });
+export const hasGesture = g => g.pose >= 0 || g.emote >= 0 || !!g.text.trim();
+export const blankPage = u => ({ u, talk: '', art: null, gesture: blankGesture(), cost: [], give: [], limit: 0, opts: [], go: blankGo() });
+export const blankLife = () => ({ base: 0, turn: false, click: blankGesture(), bye: blankGesture(), range: 5, near: blankGesture(), every: 20, shuffle: false, moments: [], walk: '', speed: 200, pause: 3, circle: true, points: [] });
+/** O que só alguns tipos usam; todo NPC tem, para trocar de tipo sem perder o que já foi feito. */
+export const blankMore = () => ({ shop: { only: false, items: [] }, goes: [], heal: { fee: 0, heals: true, minutes: 10, buffs: [] }, script: '', scene: '', life: blankLife() });
+function readGesture(s) {
+	const [pose, secs, emote, ...text] = String(s || '-.0.-.').split('.');
+	return { pose: pose === '-' ? -1 : Number(pose), secs: Number(secs) || 0, emote: emote === '-' ? -1 : Number(emote), text: decode(text.join('.')) };
+}
+const writeGesture = g => `${g.pose < 0 ? '-' : g.pose}.${g.pose < 0 ? 0 : g.secs}.${g.emote < 0 ? '-' : g.emote}.${encode(g.text.trim())}`;
+function readLife(f) {
+	const l = blankLife();
+	Object.assign(l, { base: Number(f.o) || 0, turn: f.u === '1', click: readGesture(f.i), bye: readGesture(f.x) });
+	if (f.j) { const at = f.j.indexOf('.'); l.range = Number(f.j.slice(0, at)); l.near = readGesture(f.j.slice(at + 1)); }
+	if (f.r) { const [h, ...list] = f.r.split(','), [every, mix] = h.split('.'); Object.assign(l, { every: Number(every), shuffle: mix === '1', moments: list.map(readGesture) }); }
+	if (f.y) { const [h, ...pts] = f.y.split(','), [walk, speed, pause, loop] = h.split('.'); Object.assign(l, { walk, speed: Number(speed), pause: Number(pause), circle: loop !== 'v', points: pts.map(p => p.split('.').map(Number)) }); }
+	return l;
+}
+function writeLife(l) {
+	const moments = l.moments.filter(hasGesture);
+	return `${l.base ? `;o=${l.base}` : ''}${l.turn ? ';u=1' : ''}${hasGesture(l.click) ? `;i=${writeGesture(l.click)}` : ''}${hasGesture(l.bye) ? `;x=${writeGesture(l.bye)}` : ''}${hasGesture(l.near) ? `;j=${whole(l.range, 14) || 1}.${writeGesture(l.near)}` : ''}`
+		+ (moments.length ? `;r=${whole(l.every, 3600)}.${l.shuffle ? 1 : 0},${moments.map(writeGesture).join(',')}` : '')
+		+ (l.walk ? `;y=${l.walk}.${whole(l.speed, 1000)}.${whole(l.pause, 600)}${l.walk === 'r' ? (l.circle ? '.c' : '.v') : ''},${l.points.map(p => p.join('.')).join(',')}` : '');
+}
+function readMore(f) {
+	const m = blankMore();
+	if (f.l) { const [only, ...items] = f.l.split(','); m.shop = { only: only === '1', items: items.map(x => { const [id, price] = x.split(':').map(Number); return { id, price }; }) }; }
+	if (f.g) m.goes = f.g.split(',').map(x => { const [price, map, px, py, ...name] = x.split('.'); return { price: Number(price), map, x: Number(px), y: Number(py), name: decode(name.join('.')) }; });
+	if (f.h) { const [h, ...buffs] = f.h.split(','), [fee, heals, minutes] = h.split('.'); m.heal = { fee: Number(fee), heals: heals === '1', minutes: Number(minutes), buffs }; }
+	return Object.assign(m, { script: decode(f.k), scene: decode(f.q), life: readLife(f) });
+}
+const MODEL = {
+	loja: n => `;l=${n.shop.only ? 1 : 0}${n.shop.items.map(x => `,${x.id}:${whole(x.price, ZENY)}`).join('')}`,
+	teleporte: n => `;g=${n.goes.map(g => `${whole(g.price, ZENY)}.${g.map}.${whole(g.x, 9999)}.${whole(g.y, 9999)}.${encode(g.name.trim())}`).join(',')}`,
+	curandeiro: n => `;h=${whole(n.heal.fee, ZENY)}.${n.heal.heals ? 1 : 0}.${whole(n.heal.minutes, 240)}${n.heal.buffs.map(b => `,${b}`).join('')}`,
+	script: n => `;k=${encode(tidy(n.script))}`,
+};
+/** Tipos que falam o texto de `talk`; nos outros ele fica guardado no rascunho, mas não é salvo. */
+export const TALKS = new Set(['janela', 'fala', 'placa', 'loja', 'teleporte', 'curandeiro']);
 /** `by`: ':' no fim da fala, '.' no destino de uma opção. */
 function readGo(s, by) {
 	const [t, a, x, y] = String(s || '').split(by);
@@ -32,13 +74,13 @@ function readGo(s, by) {
 const writeTarget = g => (g.t === 'p' ? String(g.page) : g.t === 'w' ? `w.${g.window}` : g.t === 'm' ? `m.${g.map}.${whole(g.x, 9999)}.${whole(g.y, 9999)}` : '0');
 function readPage(text) {
 	const f = Object.fromEntries(text.split('&').map(p => [p[0], p.slice(2)])), p = blankPage(Number(f.u));
-	Object.assign(p, { talk: decode(f.t), art: readArt(f.c), cost: readThings(f.x), give: readThings(f.g), limit: Number(f.l) || 0, go: readGo(f.f, ':') });
+	Object.assign(p, { talk: decode(f.t), art: readArt(f.c), gesture: readGesture(f.a), cost: readThings(f.x), give: readThings(f.g), limit: Number(f.l) || 0, go: readGo(f.f, ':') });
 	if (f.o) p.opts = f.o.split(',').map(o => { const [to, cond, label] = o.split(':'); return { text: decode(label), cond: readCond(cond), go: readGo(to, '.') }; });
 	return p;
 }
 function writePage(p) {
 	const g = p.go, end = p.opts.length ? '' : g.t === 'p' ? `p:${g.page}` : g.t === 'w' ? `w:${g.window}` : g.t === 'm' ? `m:${g.map}:${whole(g.x, 9999)}:${whole(g.y, 9999)}` : '';
-	return `u=${p.u}&t=${encode(tidy(p.talk))}${p.art ? `&c=${writeArt(p.art)}` : ''}${p.cost.length ? `&x=${writeThings(p.cost)}` : ''}${p.give.length ? `&g=${writeThings(p.give)}` : ''}${p.limit ? `&l=${p.limit}` : ''}`
+	return `u=${p.u}&t=${encode(tidy(p.talk))}${p.art ? `&c=${writeArt(p.art)}` : ''}${hasGesture(p.gesture) ? `&a=${writeGesture({ ...p.gesture, text: '' })}` : ''}${p.cost.length ? `&x=${writeThings(p.cost)}` : ''}${p.give.length ? `&g=${writeThings(p.give)}` : ''}${p.limit ? `&l=${p.limit}` : ''}`
 		+ (p.opts.length ? `&o=${p.opts.map(o => `${writeTarget(o.go)}:${writeCond(o.cond)}:${encode(o.text.trim())}`).join(',')}` : '') + (end ? `&f=${end}` : '');
 }
 
@@ -46,16 +88,16 @@ export function read(text) {
 	const f = Object.fromEntries(String(text).split(';').map(p => [p[0], p.slice(2)])), [x, y] = (f.p || '0.0').split('.').map(Number), a = f.a ? f.a.split('.').map(Number) : null;
 	return { on: f.e === '1', name: decode(f.n), map: f.m || '', x, y, dir: Number(f.d) || 0, size: Number(f.z) || 0, sprite: Number(f.s) || 0,
 		look: a ? Object.fromEntries(LOOK.map((k, i) => [k, a[i] || 0])) : null, kind: f.f || 'enfeite', window: f.w || '', talk: decode(f.t),
-		art: readArt(f.c), pages: f.b ? f.b.split('|').map(readPage) : [] };
+		art: readArt(f.c), pages: f.b ? f.b.split('|').map(readPage) : [], ...readMore(f) };
 }
 export function write(n) {
-	const talk = (n.kind === 'janela' || n.kind === 'fala') && n.talk.trim() ? tidy(n.talk) : '';
+	const talk = TALKS.has(n.kind) && n.talk.trim() ? tidy(n.talk) : '';
 	return `e=${n.on ? 1 : 0};n=${encode(n.name.trim())};m=${n.map};p=${n.x}.${n.y};d=${n.dir};z=${n.size};s=${n.sprite}`
 		+ (n.look ? `;a=${LOOK.map(k => Math.max(0, Math.trunc(Number(n.look[k]) || 0))).join('.')}` : '')
-		+ `;f=${n.kind}${n.kind === 'janela' ? `;w=${n.window}` : ''}${talk ? `;t=${encode(talk)}` : ''}${n.art && n.kind !== 'enfeite' ? `;c=${writeArt(n.art)}` : ''}`
-		+ (n.kind === 'conversa' ? `;b=${n.pages.map(writePage).join('|')}` : '');
+		+ `;f=${n.kind}${n.kind === 'janela' ? `;w=${n.window}` : ''}${talk ? `;t=${encode(talk)}` : ''}${n.art && n.kind !== 'enfeite' && n.kind !== 'script' ? `;c=${writeArt(n.art)}` : ''}`
+		+ (n.kind === 'conversa' ? `;b=${n.pages.map(writePage).join('|')}` : '') + (MODEL[n.kind]?.(n) || '') + (n.scene.trim() ? `;q=${encode(n.scene.trim())}` : '') + writeLife(n.life);
 }
-export const clone = n => ({ ...n, look: n.look ? { ...n.look } : null, art: n.art ? { ...n.art } : null, pages: structuredClone(n.pages) });
+export const clone = n => ({ ...n, look: n.look ? { ...n.look } : null, art: n.art ? { ...n.art } : null, pages: structuredClone(n.pages), shop: structuredClone(n.shop), goes: structuredClone(n.goes), heal: structuredClone(n.heal), life: structuredClone(n.life) });
 
 const goMissing = (g, all) => (g.t === 'w' && !g.window ? 'escolha a janela que abre.' : g.t === 'm' && !(g.map && g.x > 0 && g.y > 0) ? 'escolha o destino.' : g.t === 'p' && !all.some(q => q.u === g.page) ? 'escolha o que vem depois.' : '');
 /** O que falta numa fala: null ou { why, opt: número da opção (-1 = a própria fala) }. */
@@ -63,7 +105,7 @@ export function pageProblem(p, all) {
 	const no = (why, opt = -1) => ({ why, opt });
 	if (!p.talk.trim()) return no('escreva o que o NPC fala.');
 	if (bytes(p.talk) > TALK_BYTES) return no('a fala está longa demais.');
-	if ([...p.cost, ...p.give].some(x => x.t !== 'h' && !(x.n >= 1))) return no('diga quanto cobra ou dá, em Trocas e arte.');
+	if ([...p.cost, ...p.give].some(x => x.t !== 'h' && !(x.n >= 1))) return no('diga quanto cobra ou dá, em Trocas, arte e gesto.');
 	for (const [i, o] of p.opts.entries()) {
 		if (!o.text.trim()) return no('escreva o texto da opção.', i);
 		if (o.text.includes(':')) return no('o texto da opção não pode ter dois-pontos.', i);
@@ -86,7 +128,25 @@ export function problem(n) {
 	if (!n.map) return no('Escolha o lugar.', 'place');
 	if (n.kind === 'janela' && !n.window) return no('Escolha a janela que ele abre.', 'does');
 	if (n.kind === 'fala' && !n.talk.trim()) return no('Escreva a fala.', 'does');
-	if (n.kind !== 'conversa') return bytes(n.talk) > TALK_BYTES ? no('A fala está longa demais.', 'does') : null;
+	if (n.kind === 'placa' && !n.talk.trim()) return no('Escreva o texto da placa.', 'does');
+	if (n.kind === 'script' && !n.script.trim()) return no('Escreva o script.', 'does');
+	if (n.kind === 'loja' && !n.shop.items.length) return no('Escolha o que a loja vende.', 'does');
+	if (n.kind === 'loja' && n.shop.items.some(x => !(x.price >= 1))) return no('Dê um preço a cada item da loja.', 'does');
+	if (n.kind === 'teleporte') {
+		if (!n.goes.length) return no('Escolha pelo menos um destino.', 'does');
+		if (n.goes.some(g => !g.name.trim())) return no('Dê um nome a cada destino.', 'does');
+		if (n.goes.some(g => g.name.includes(':') || bytes(g.name.trim()) > GO_BYTES)) return no('Nome de destino: até 40 letras, sem dois-pontos.', 'does');
+		if (n.goes.some(g => !g.map || !(g.x > 0) || !(g.y > 0))) return no('Diga o mapa e a posição de cada destino.', 'does');
+	}
+	if (n.kind === 'curandeiro' && !n.heal.heals && !n.heal.buffs.length) return no('Escolha a cura ou pelo menos uma bênção.', 'does');
+	if (n.kind === 'curandeiro' && !(n.heal.minutes >= 1)) return no('Diga quanto as bênçãos duram.', 'does');
+	const l = n.life;
+	if (bytes(n.scene.trim()) > SCENE_BYTES) return no('O nome da cena está longo demais.', 'place');
+	if ([l.click, l.bye, l.near, ...l.moments].some(g => bytes(g.text.trim()) > BALLOON_BYTES)) return no('Um balão passou de 120 letras.', 'life');
+	if (l.moments.some(hasGesture) && !(l.every >= 5)) return no('De tempos em tempos: use pelo menos 5 segundos.', 'life');
+	if (l.walk === 'a' && l.points.length !== 2) return no('Marque a área onde ele anda.', 'life');
+	if (l.walk === 'r' && l.points.length < 2) return no('Marque pelo menos dois pontos da rota.', 'life');
+	if (n.kind !== 'conversa') return TALKS.has(n.kind) && bytes(n.talk) > TALK_BYTES ? no('A fala está longa demais.', 'does') : write(n).length > TEXT_MAX ? no('O script ficou grande demais.', 'does') : null;
 	for (const p of n.pages) { const bad = pageProblem(p, n.pages); if (bad) return no(`Conversa: ${bad.why}`, 'does', { u: p.u, opt: bad.opt }); }
 	return write(n).length > TEXT_MAX ? no('A conversa ficou grande demais. Divida em dois NPCs.', 'does') : null;
 }

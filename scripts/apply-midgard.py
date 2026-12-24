@@ -491,6 +491,48 @@ const char* npc_midgard_parse(char* w1, char* w2, char* w3, char* w4, const char
 	return npc_parse_script(w1, w2, w3, w4, text, text, "midgard/npcedit");
 }
 ''')
+add_once(server / 'src/map/npc.cpp', 'npc_midgard_shop(', '''
+// Midgard: a loja escondida de um NPC do editor (#1211), aberta por callshop.
+const char* npc_midgard_shop(char* w1, char* w2, char* w3, char* w4, const char* text) {
+	return npc_parse_shop(w1, w2, w3, w4, text, text, "midgard/npcedit");
+}
+''')
+# Gestos dos NPCs (#1213, midgard/npcvida.hpp). Valem em qualquer script; sem o NPC ser do editor, só a animação aparece.
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcpose', 'BUILDIN_DEF(npcpose, "i???"), // Midgard: gesto de NPC (#1213)')
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcchamou', 'BUILDIN_DEF(npcchamou, ""), // Midgard: NPC clicado vira e faz o gesto dele (#1213)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(npcpose)', '''
+/*
+ * npcpose <animação>{,<segundos>{,<emote>{,"<balão>"}}} -- segundos: 0 uma vez, 99 enquanto conversa; -1 = sem animação ou sem emote.
+ * npcchamou -- vira para quem clicou, para de andar e faz o gesto de clicar. Marker: BUILDIN_FUNC(npcpose)
+ */
+#include "../map/midgard/npcvida.hpp"
+BUILDIN_FUNC(npcpose)
+{
+	midgard::s_gesture g;
+	g.pose = cap_value(script_getnum(st, 2), -1, 30);
+	if (script_hasdata(st, 3))
+		g.secs = cap_value(script_getnum(st, 3), 0, 99);
+	if (script_hasdata(st, 4))
+		g.emote = cap_value(script_getnum(st, 4), -1, ET_MAX - 1);
+	if (script_hasdata(st, 5))
+		g.text = script_getstr(st, 5);
+	midgard::npcvida_gesture(st->oid, g);
+	return SCRIPT_CMD_SUCCESS;
+}
+BUILDIN_FUNC(npcchamou)
+{
+	midgard::npcvida_click(st->oid, map_id2sd(st->rid));
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
+# Personagem andando como NPC ia no pacote como jogador de verdade: o client o tratava como gente (#1214). O nosso client sabe andar com NPC.
+clif = server / 'src/map/clif.cpp'
+text = clif.read_text(encoding='utf-8')
+if 'npc-pc-walk' not in text:
+    old = "		if (pcdb_checkid( status_get_viewdata( bl )->look[LOOK_BASE] ) && walking)\n			return 0x0;"
+    if text.count(old) != 1:
+        raise SystemExit('apply-midgard: clif_bl_type mudou, refaça o ajuste do NPC com cara de personagem que anda (#1214)')
+    clif.write_text(text.replace(old, "		if (pcdb_checkid( status_get_viewdata( bl )->look[LOOK_BASE] )) // Midgard: npc-pc-walk (#1214)\n			return 0x6;"), encoding='utf-8', newline='\n')
 
 # @ponteui: aperto de mão da ponte por pacote (épico 53, #773, ponte.hpp). O pacote 0x0CF0 entra no clif mais abaixo.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ponteui)', 'ACMD_DEF(ponteui), // Midgard: ponte por pacote')

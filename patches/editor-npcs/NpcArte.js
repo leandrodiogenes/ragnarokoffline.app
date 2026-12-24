@@ -4,6 +4,7 @@
  *                                      // devolve { paint, stop }; o HTML vem de HTML e a CSS da janela soma CSS
  *   show(canvas|img, arquivo)          // desenha a arte num <img>, do tamanho do lugar
  *   onScreen({ side, file })           // mostra na tela do jogo como o NPC mostraria, por alguns segundos; hide() tira
+ *   storeFile(blob) -> nome           // grava direto, sem diálogo (pacote de NPC)
  *   askUpload(ctx, arquivo, done)      // diálogo de envio (altura na tela, fundo rosa vira transparente); done(nome gravado)
  * Quem grava o arquivo é o launcher (POST /v1/itens/recurso, campo `canto`): só neste PC.
  */
@@ -135,6 +136,18 @@ async function store(canvas) {
 	const data = await r.json().catch(() => ({}));
 	if (!r.ok) throw new Error(data.erro || `Launcher recusou (${r.status}).`);
 	return data.recurso;
+}
+/** Grava uma imagem que chegou num pacote, sem perguntar: até 500 px de altura. Devolve o nome do arquivo. */
+export async function storeFile(blob) {
+	const bitmap = await createImageBitmap(blob), k = Math.min(1, 500 / bitmap.height, MAX_W / bitmap.width), canvas = document.createElement('canvas');
+	canvas.width = Math.max(16, Math.round(bitmap.width * k));
+	canvas.height = Math.max(16, Math.round(bitmap.height * k));
+	const ctx = canvas.getContext('2d');
+	ctx.imageSmoothingQuality = 'high';
+	ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+	const name = await store(canvas);
+	remember(name);
+	return name;
 }
 export async function askUpload({ dialog, close, fail }, file, done) {
 	let bitmap;

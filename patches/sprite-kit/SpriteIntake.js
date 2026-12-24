@@ -97,8 +97,8 @@ async function expand(files) {
 	return out;
 }
 
-/** .zip lido pelo índice do fim; cada arquivo só é aberto no read(). */
-export async function unzip(blob, label = 'O .zip') {
+/** .zip lido pelo índice do fim; cada arquivo só é aberto no read(). `also`: outros nomes que interessam (ex.: /\.json$/i). */
+export async function unzip(blob, label = 'O .zip', also = null) {
 	const bad = why => new Error(`${label}: ${why}`);
 	const part = async (a, b) => new DataView(await blob.slice(a, b).arrayBuffer());
 	const tail = await part(Math.max(0, blob.size - 65557), blob.size);
@@ -115,7 +115,7 @@ export async function unzip(blob, label = 'O .zip') {
 		const raw = new Uint8Array(dir.buffer, dir.byteOffset + at + 46, n);
 		at += 46 + n + dir.getUint16(at + 30, true) + dir.getUint16(at + 32, true);
 		const name = flags & 0x800 ? new TextDecoder().decode(raw) : fixName(String.fromCharCode(...raw));
-		if (!USED.test(name) || /\.zip$/i.test(name)) continue;
+		if ((!USED.test(name) && !also?.test(name)) || /\.zip$/i.test(name)) continue;
 		if (flags & 1) throw bad('tem senha. Extraia numa pasta.');
 		if (method !== 0 && method !== 8) throw bad('compressão não aceita. Extraia numa pasta.');
 		out.push({

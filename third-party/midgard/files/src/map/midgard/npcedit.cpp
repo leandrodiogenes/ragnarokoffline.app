@@ -29,12 +29,19 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "../unit.hpp"
+#include "itemedit.hpp"
 #include "midgard.hpp"
+#include "npctexto.hpp"
+#include "npcvida.hpp"
 #include "observatory.hpp"
 
 namespace midgard {
 namespace {
 
+using namespace npctexto;
+
+constexpr int32 LIFE = 500;               // ms entre um passo e outro de quem anda e faz gestos
+constexpr size_t SHOP_MAX = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40;
 constexpr int32 CHECK = 3000;             // ms entre uma conferência e outra
 constexpr size_t NAME_BYTES = 23, TALK_BYTES = 1500, TOTAL_MAX = 500;
 constexpr int32 MAP_ROOM = 8;             // vagas de NPC que o mapa guarda para o próprio jogo
@@ -51,13 +58,22 @@ struct s_page {
 	int32 uid = 0, limit = 0, next = 0, x = 0, y = 0;
 	std::string talk, window, map;
 	s_art art;
+	s_gesture gesture;                    // sem balão: a fala já está na caixa
 	std::vector<s_thing> cost, give;
 	std::vector<s_option> options;
 	char after = '-';                     // sem opções: p página, w janela, m mapa
 };
+struct s_go { int32 price = 0, x = 0, y = 0; std::string map, name; };
 struct s_npc {
 	s_art art;
 	std::vector<s_page> pages;
+	s_life life;
+	std::vector<std::pair<int32, int32>> shop;   // item, preço
+	bool only_buy = false, heals = true;
+	std::vector<s_go> goes;
+	int32 fee = 0, minutes = 10;
+	std::vector<std::string> buffs;
+	std::string script, scene;
 	bool on = true;
 	std::string name, map, kind, window, talk;   // nome e fala já decodificados
 	int32 x = 0, y = 0, dir = 4, size = 0, sprite = 0;
@@ -94,44 +110,6 @@ std::vector<std::vector<std::string>> rows_of(const std::string& sql, size_t col
 	Sql_FreeResult(mmysql_handle);
 	return out;
 }
-bool digits(const std::string& s, size_t max = 9) { return !s.empty() && s.size() <= max && s.find_first_not_of("0123456789") == std::string::npos; }
-int32 num(const std::string& s) { return static_cast<int32>(std::strtol(s.c_str(), nullptr, 10)); }
-std::vector<std::string> split(const std::string& s, char by) {
-	std::vector<std::string> out;
-	std::stringstream in(s);
-	for (std::string tok; std::getline(in, tok, by);)
-		out.push_back(tok);
-	return out;
-}
-std::string pct(const std::string& s) {
-	static const char* HEX = "0123456789ABCDEF";
-	std::string o;
-	for (const unsigned char c : s)
-		if (std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.')
-			o += static_cast<char>(c);
-		else {
-			o += '%';
-			o += HEX[c >> 4];
-			o += HEX[c & 15];
-		}
-	return o;
-}
-bool unpct(const std::string& s, std::string& out) {
-	out.clear();
-	for (size_t i = 0; i < s.size(); ++i) {
-		const unsigned char c = s[i];
-		if (c == '%') {
-			if (i + 2 >= s.size() || std::isxdigit(static_cast<unsigned char>(s[i + 1])) == 0 || std::isxdigit(static_cast<unsigned char>(s[i + 2])) == 0)
-				return false;
-			out += static_cast<char>(std::strtol(s.substr(i + 1, 2).c_str(), nullptr, 16));
-			i += 2;
-		} else if (std::isalnum(c) != 0 || std::strchr("-_.!~*'()", c) != nullptr)   // o que o encodeURIComponent deixa como está
-			out += static_cast<char>(c);
-		else
-			return false;
-	}
-	return true;
-}
 std::string rev_of(const std::string& text) {   // FNV-1a
 	uint32 h = 2166136261u;
 	for (const unsigned char c : text)
@@ -144,7 +122,6 @@ std::string exname_of(int32 id) { return "midgard_npc_" + std::to_string(id); }
 
 bool window_ok(const std::string& s) { return !s.empty() && s.size() <= 40 && s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos; }
 bool map_ok(const std::string& s) { return !s.empty() && s.size() < MAP_NAME_LENGTH && s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos; }
-bool blank(const std::string& s) { return s.find_first_not_of(" \n") == std::string::npos; }
 std::string talk_why(const std::string& raw, std::string& out) {
 	if (!unpct(raw, out))
 		return "Fala inválida.";
@@ -229,7 +206,7 @@ std::string parse_pages(const std::string& text, std::vector<s_page>& out) {
 		s_page p;
 		std::map<char, std::string> f;
 		for (const std::string& part : split(raw, '&'))
-			if (part.size() < 3 || part[1] != '=' || std::strchr("utcxglof", part[0]) == nullptr || !f.emplace(part[0], part.substr(2)).second)
+			if (part.size() < 3 || part[1] != '=' || std::strchr("utcxglofa", part[0]) == nullptr || !f.emplace(part[0], part.substr(2)).second)
 				return "Conversa inválida.";
 		const std::string where = "Fala " + std::to_string(out.size() + 1) + ": ";
 		if (!digits(f['u'], 3) || (p.uid = num(f['u'])) < 1 || !uids.insert(p.uid).second)
@@ -240,6 +217,8 @@ std::string parse_pages(const std::string& text, std::vector<s_page>& out) {
 			return where + "escreva a fala.";
 		if (f.count('c') != 0 && !parse_art(f['c'], p.art))
 			return where + "arte de canto inválida.";
+		if (f.count('a') != 0 && (!gesture_parse(f['a'], p.gesture) || !p.gesture.text.empty()))
+			return where + "gesto inválido.";
 		if ((f.count('x') != 0 && !parse_things(f['x'], false, p.cost)) || (f.count('g') != 0 && !parse_things(f['g'], true, p.give)))
 			return where + "confira o que ela cobra e o que ela dá.";
 		if (f.count('l') != 0 && (!digits(f['l'], 1) || (p.limit = num(f['l'])) > 4))
@@ -310,6 +289,8 @@ std::string pages_text(const std::vector<s_page>& pages) {
 		s += (s.empty() ? "u=" : "|u=") + std::to_string(p.uid) + "&t=" + pct(p.talk);
 		if (p.art.side >= 0)
 			s += "&c=" + art_text(p.art);
+		if (p.gesture.any())
+			s += "&a=" + gesture_text(p.gesture);
 		if (!p.cost.empty())
 			s += "&x=" + things_text(p.cost);
 		if (!p.give.empty())
@@ -331,6 +312,98 @@ std::string pages_text(const std::vector<s_page>& pages) {
 	return s;
 }
 
+struct s_buff { const char* key; const char* sc; int32 val; };
+/// Bênçãos do curandeiro; os nomes para o jogador ficam no client (NpcModelos.js).
+constexpr s_buff BUFFS[] = { { "bless", "SC_BLESSING", 10 }, { "agi", "SC_INCREASEAGI", 10 }, { "kyrie", "SC_KYRIE", 10 }, { "magni", "SC_MAGNIFICAT", 5 }, { "gloria", "SC_GLORIA", 5 },
+	{ "impo", "SC_IMPOSITIO", 5 }, { "angelus", "SC_ANGELUS", 10 }, { "assum", "SC_ASSUMPTIO", 5 }, { "aspd", "SC_ASPDPOTION2", 0 } };
+const s_buff* buff_of(const std::string& key) {
+	for (const s_buff& b : BUFFS)
+		if (key == b.key)
+			return &b;
+	return nullptr;
+}
+bool price_ok(const std::string& s) { return digits(s, 10) && std::strtoll(s.c_str(), nullptr, 10) <= ZENY_MAX; }
+/// Os modelos prontos (#1211) e o script livre (#1212).
+std::string parse_model(std::map<std::string, std::string>& f, s_npc& o) {
+	if (o.kind == "loja") {
+		const std::vector<std::string> v = split(f["l"], ',');
+		if (v.size() < 2)
+			return "Escolha o que a loja vende.";
+		if (v.size() > SHOP_MAX + 1)
+			return "A loja vende até 100 itens.";
+		o.only_buy = v[0] == "1";
+		for (size_t i = 1; i < v.size(); ++i) {
+			const std::vector<std::string> p = split(v[i], ':');
+			if (p.size() != 2 || !digits(p[0]) || !price_ok(p[1]) || num(p[1]) < 1)
+				return "Confira os preços da loja.";
+			for (const auto& [id, price] : o.shop)
+				if (id == num(p[0]))
+					return "A loja tem um item repetido.";
+			o.shop.emplace_back(num(p[0]), num(p[1]));
+		}
+	} else if (o.kind == "teleporte") {
+		for (const std::string& one : split(f["g"], ',')) {
+			const std::vector<std::string> v = split(one, '.', 5);
+			s_go g;
+			if (v.size() != 5 || !price_ok(v[0]) || !map_ok(v[1]) || !digits(v[2], 4) || !digits(v[3], 4) || !unpct(v[4], g.name))
+				return "Confira os destinos.";
+			g.price = num(v[0]);
+			g.map = v[1];
+			g.x = num(v[2]);
+			g.y = num(v[3]);
+			if (blank(g.name) || g.name.size() > GO_BYTES)
+				return "Dê um nome de até 40 letras a cada destino.";
+			for (const unsigned char c : g.name)
+				if (c < 32 || c == ':')
+					return "O nome do destino não pode ter dois-pontos.";
+			o.goes.push_back(g);
+		}
+		if (o.goes.empty())
+			return "Escolha pelo menos um destino.";
+		if (o.goes.size() > GOES)
+			return "Cabem até 20 destinos.";
+	} else if (o.kind == "curandeiro") {
+		const std::vector<std::string> v = split(f["h"], ','), h = v.empty() ? v : split(v[0], '.');
+		if (h.size() != 3 || !price_ok(h[0]) || !digits(h[1], 1) || !digits(h[2], 3) || num(h[2]) < 1 || num(h[2]) > 240)
+			return "Confira o preço e a duração (de 1 a 240 minutos).";
+		o.fee = num(h[0]);
+		o.heals = h[1] == "1";
+		o.minutes = num(h[2]);
+		for (size_t i = 1; i < v.size(); ++i) {
+			if (buff_of(v[i]) == nullptr || std::find(o.buffs.begin(), o.buffs.end(), v[i]) != o.buffs.end())
+				return "Bênção desconhecida.";
+			o.buffs.push_back(v[i]);
+		}
+		if (!o.heals && o.buffs.empty())
+			return "Escolha a cura ou pelo menos uma bênção.";
+	} else if (o.kind == "script") {
+		if (!unpct(f["k"], o.script) || blank(o.script))
+			return "Escreva o script.";
+		for (const unsigned char c : o.script)
+			if (c < 32 && c != '\n' && c != '\t')
+				return "O script tem uma letra inválida.";
+	} else
+		return "Escolha o que o NPC faz.";
+	return "";
+}
+std::string model_text(const s_npc& o) {
+	std::string s;
+	if (o.kind == "loja") {
+		s = std::string(";l=") + (o.only_buy ? "1" : "0");
+		for (const auto& [id, price] : o.shop)
+			s += "," + std::to_string(id) + ":" + std::to_string(price);
+	} else if (o.kind == "teleporte") {
+		for (const s_go& g : o.goes)
+			s += (s.empty() ? ";g=" : ",") + std::to_string(g.price) + "." + g.map + "." + std::to_string(g.x) + "." + std::to_string(g.y) + "." + pct(g.name);
+	} else if (o.kind == "curandeiro") {
+		s = ";h=" + std::to_string(o.fee) + "." + (o.heals ? "1" : "0") + "." + std::to_string(o.minutes);
+		for (const std::string& b : o.buffs)
+			s += "," + b;
+	} else if (o.kind == "script")
+		s = ";k=" + pct(o.script);
+	return s;
+}
+
 /// "" = entendido. Não olha o mundo (mapa, desenho): isso é do check().
 std::string parse(const std::string& text, s_npc& o) {
 	std::map<std::string, std::string> f;
@@ -340,7 +413,7 @@ std::string parse(const std::string& text, s_npc& o) {
 			return "Pedido inválido.";
 	}
 	for (const auto& [k, v] : f)
-		if (std::strchr("enmpdzsafwtcb", k[0]) == nullptr)
+		if (std::strchr("enmpdzsafwtcblghkqouixjry", k[0]) == nullptr)
 			return "Pedido inválido.";
 	if (f["e"] != "0" && f["e"] != "1")
 		return "Pedido inválido.";
@@ -388,16 +461,24 @@ std::string parse(const std::string& text, s_npc& o) {
 	if (o.kind == "janela") {
 		if (!window_ok(o.window))
 			return "Escolha a janela que o NPC abre.";
-	} else if (o.kind == "fala") {
+	} else if (o.kind == "fala" || o.kind == "placa") {
 		if (blank(o.talk))
-			return "Escreva a fala do NPC.";
+			return o.kind == "fala" ? "Escreva a fala do NPC." : "Escreva o texto da placa.";
 	} else if (o.kind == "conversa") {
 		if (const std::string why = parse_pages(f["b"], o.pages); !why.empty())
 			return why;
-	} else if (o.kind != "enfeite")
-		return "Escolha o que o NPC faz.";
-	return "";
+	} else if (o.kind != "enfeite") {
+		if (const std::string why = parse_model(f, o); !why.empty())
+			return why;
+	}
+	if (!unpct(f["q"], o.scene) || o.scene.size() > SCENE_BYTES)
+		return "Nome de cena inválido: use até 40 letras.";
+	for (const unsigned char c : o.scene)
+		if (c < 32)
+			return "Nome de cena inválido: use até 40 letras.";
+	return life_parse(f, o.life);
 }
+bool talks(const s_npc& o) { return o.kind != "enfeite" && o.kind != "conversa" && o.kind != "script"; }
 /// O texto na ordem certa e sem sobras do que não vale para aquele tipo.
 std::string normal(const s_npc& o) {
 	std::string s = std::string("e=") + (o.on ? "1" : "0") + ";n=" + pct(o.name) + ";m=" + o.map + ";p=" + std::to_string(o.x) + "." + std::to_string(o.y) + ";d=" + std::to_string(o.dir)
@@ -410,13 +491,16 @@ std::string normal(const s_npc& o) {
 	s += ";f=" + o.kind;
 	if (o.kind == "janela")
 		s += ";w=" + o.window;
-	if ((o.kind == "janela" || o.kind == "fala") && !blank(o.talk))
+	if (talks(o) && !blank(o.talk))
 		s += ";t=" + pct(o.talk);
-	if (o.kind != "enfeite" && o.art.side >= 0)
+	if (o.kind != "enfeite" && o.kind != "script" && o.art.side >= 0)
 		s += ";c=" + art_text(o.art);
 	if (o.kind == "conversa")
 		s += ";b=" + pages_text(o.pages);
-	return s;
+	s += model_text(o);
+	if (!o.scene.empty())
+		s += ";q=" + pct(o.scene);
+	return s + life_text(o.life);
 }
 
 // ---------------------------------------------------------------- mundo
@@ -459,7 +543,8 @@ std::string says(const s_npc& o, const std::string& talk, const s_art& art) {
 	std::string s;
 	if (art.side >= 0)
 		s += "\tcutin " + quoted(art.file) + "," + std::to_string(art.side) + ";\n";
-	s += "\tmes " + quoted("[" + o.name + "]") + ";\n";
+	if (o.kind != "placa")
+		s += "\tmes " + quoted("[" + o.name + "]") + ";\n";
 	for (const std::string& line : split(talk, '\n'))
 		s += "\tmes " + quoted(line.empty() ? " " : line) + ";\n";
 	return s;
@@ -496,6 +581,8 @@ std::string page_body(int32 id, const s_npc& o, const s_page& p) {
 		s += "\t" + mark + " = " + (p.limit == 1 || p.limit == 3 ? "1" : ".@day") + ";\n";
 	for (const s_thing& t : p.give)
 		s += t.kind == 'h' ? "\tpercentheal 100,100;\n" : t.kind == 'z' ? "\tZeny += " + std::to_string(t.qty) + ";\n" : "\tgetitem " + std::to_string(t.id) + "," + std::to_string(t.qty) + ";\n";
+	if (p.gesture.any())
+		s += "\tnpcpose " + std::to_string(p.gesture.pose) + "," + std::to_string(p.gesture.secs) + "," + std::to_string(p.gesture.emote) + ";\n";
 	s += says(o, p.talk, art);
 	if (!p.options.empty()) {
 		std::string all, go;
@@ -522,9 +609,48 @@ std::string page_body(int32 id, const s_npc& o, const s_page& p) {
 		s += "\twarp " + quoted(p.map) + "," + std::to_string(p.x) + "," + std::to_string(p.y) + ";\n";
 	return s + "\tend;\n";
 }
-/// O corpo do script, com as chaves.
+std::string shop_of(int32 id) { return "midgard_shop_" + std::to_string(id); }
+std::string dots(int32 n) {   // 12500 -> 12.500
+	std::string s = std::to_string(n);
+	for (int32 i = static_cast<int32>(s.size()) - 3; i > 0; i -= 3)
+		s.insert(static_cast<size_t>(i), ".");
+	return s;
+}
+std::string pay(const s_npc& o, int32 price) {
+	return price == 0 ? "" : "\tif (Zeny < " + std::to_string(price) + ") {\n" + says(o, "Você precisa de " + dots(price) + " zeny.", o.art) + "\tgoto L_X;\n\t}\n\tZeny -= " + std::to_string(price) + ";\n";
+}
+std::string model_body(int32 id, const s_npc& o) {
+	std::string s;
+	if (o.kind == "loja")
+		return (blank(o.talk) ? "" : says(o, o.talk, o.art) + BYE) + "\tcallshop " + quoted(shop_of(id)) + "," + (o.only_buy ? "1" : "0") + ";\n";
+	if (o.kind == "teleporte") {
+		std::string all, go;
+		for (size_t i = 0; i < o.goes.size(); ++i) {
+			const s_go& g = o.goes[i];
+			all += quoted(g.name + (g.price != 0 ? " (" + dots(g.price) + " zeny)" : "")) + ",";
+			go += "\tif (.@go == " + std::to_string(i + 1) + ") {\n" + pay(o, g.price) + "\twarp " + quoted(g.map) + "," + std::to_string(g.x) + "," + std::to_string(g.y) + ";\n\tend;\n\t}\n";
+		}
+		return says(o, blank(o.talk) ? "Para onde você quer ir?" : o.talk, o.art) + "\t.@go = select(" + all + quoted("Ficar por aqui") + ");\n\tclear;\n" + go + "\tend;\nL_X:\n" + BYE;
+	}
+	if (o.fee != 0)   // curandeiro
+		s += says(o, blank(o.talk) ? "Posso cuidar de você por " + dots(o.fee) + " zeny." : o.talk, o.art) + "\t.@go = select(" + quoted("Quero (" + dots(o.fee) + " zeny)") + "," + quoted("Não, obrigado") + ");\n\tclear;\n\tif (.@go != 1) end;\n" + pay(o, o.fee);
+	if (o.heals)
+		s += "\tspecialeffect2 EF_HEAL2;\n\tpercentheal 100,100;\n";
+	for (const std::string& key : o.buffs)
+		if (const s_buff* b = buff_of(key); b != nullptr)
+			s += std::string("\tsc_start ") + b->sc + "," + std::to_string(o.minutes * 60000) + "," + std::to_string(b->val) + ";\n";
+	if (o.fee == 0 && !blank(o.talk))
+		s += says(o, o.talk, o.art) + BYE;
+	return s + "\tend;\nL_X:\n" + BYE;
+}
+/// O corpo do script, com as chaves. O script livre começa na mesma linha da chave: assim a linha do erro é a que a pessoa vê.
 std::string body_of(int32 id, const s_npc& o) {
-	std::string s = "{\n";
+	const std::string hello = o.life.any() ? "npcchamou;" : "";
+	if (o.kind == "script")
+		return "{ " + hello + o.script + "\nend;\n}\n";
+	std::string s = "{\n" + (hello.empty() ? "" : "\t" + hello + "\n");
+	if (o.kind == "loja" || o.kind == "teleporte" || o.kind == "curandeiro")
+		return s + model_body(id, o) + "\tend;\n}\n";
 	if (o.kind == "conversa") {
 		for (const s_page& p : o.pages)
 			s += page_body(id, o, p);
@@ -544,7 +670,17 @@ void take_out(int32 id) {
 			if (sd->npc_id == nd->id)
 				clif_scriptclose(*sd, nd->id);
 		mapit_free(iter);
+		npcvida_drop(id, nd);
 		npc_unload(nd, true);
+	} else
+		npcvida_drop(id, nullptr);
+	if (npc_data* shop = npc_name2id(shop_of(id).c_str()); shop != nullptr) {
+		s_mapiterator* iter = mapit_getallusers();
+		for (map_session_data* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter)))
+			if (sd->npc_shopid == shop->id)
+				sd->npc_shopid = 0;
+		mapit_free(iter);
+		npc_unload(shop, true);
 	}
 	g_live.erase(id);
 }
@@ -556,6 +692,15 @@ bool put_in(int32 id, const s_npc& o, const std::string& text) {
 	script_free_code(code);
 	take_out(id);
 	const std::string ex = exname_of(id);
+	if (o.kind == "loja") {
+		std::string s1 = "-", s2 = "shop", s3 = shop_of(id), s4 = "-1,no";
+		for (const auto& [item, price] : o.shop)
+			s4 += "," + std::to_string(item) + ":" + std::to_string(price);
+		const std::string line = s1 + "\t" + s2 + "\t" + s3 + "\t" + s4 + "\n";
+		npc_midgard_shop(s1.data(), s2.data(), s3.data(), s4.data(), line.c_str());
+		if (npc_name2id(s3.c_str()) == nullptr)
+			return false;
+	}
 	std::string w1 = o.map + "," + std::to_string(o.x) + "," + std::to_string(o.y) + "," + std::to_string(o.dir), w2 = "script", w3 = o.name + "::" + ex, w4 = std::to_string(o.sprite) + ",{";
 	const std::string all = w1 + "\t" + w2 + "\t" + w3 + "\t" + w4 + body.substr(1);
 	npc_midgard_parse(w1.data(), w2.data(), w3.data(), w4.data(), all.c_str());
@@ -573,11 +718,18 @@ bool put_in(int32 id, const s_npc& o, const std::string& text) {
 	}
 	if (o.person || o.size != 0)
 		unit_refresh(nd);
+	npcvida_put(id, *nd, o.life);
+	if (o.kind == "script" && o.script.find("OnInit:") != std::string::npos)
+		npc_event_do((ex + "::OnInit").c_str());
 	g_live[id] = text;
 	return true;
 }
 TIMER_FUNC(npcedit_timer) {
 	npcedit_step();
+	return 0;
+}
+TIMER_FUNC(npcvida_timer) {
+	npcvida_tick();
 	return 0;
 }
 
@@ -586,12 +738,12 @@ TIMER_FUNC(npcedit_timer) {
 std::string row_json(int32 id, const s_saved& s) {
 	return "[" + std::to_string(id) + "," + std::to_string(state_of(id, s.npc)) + ",\"" + rev_of(s.text) + "\",\"" + s.by + "\",\"" + s.text + "\"]";
 }
-std::string answer(const map_session_data& sd, int32 id = 0) {
+std::string answer(const map_session_data& sd, int32 id = 0, const std::string& warn = "") {
 	std::string rows;
 	for (const auto& [n, s] : g_saved)
 		rows += (rows.empty() ? "" : ",") + row_json(n, s);
 	const map_data* mapdata = sd.m >= 0 ? map_getmapdata(sd.m) : nullptr;
-	return "ok|{\"map\":\"" + std::string(mapdata != nullptr ? mapdata->name : "") + "\",\"x\":" + std::to_string(sd.x) + ",\"y\":" + std::to_string(sd.y) + ",\"id\":" + std::to_string(id) + ",\"rows\":[" + rows + "]}";
+	return "ok|{\"map\":\"" + std::string(mapdata != nullptr ? mapdata->name : "") + "\",\"x\":" + std::to_string(sd.x) + ",\"y\":" + std::to_string(sd.y) + ",\"id\":" + std::to_string(id) + ",\"warn\":\"" + warn + "\",\"rows\":[" + rows + "]}";
 }
 bool can_go(const std::string& map, int32 x, int32 y) {
 	const int16 m = map_mapname2mapid(map.c_str());
@@ -624,9 +776,61 @@ std::string check_pages(const s_npc& o) {
 	}
 	return "";
 }
-/// "" = pode gravar assim.
-std::string check(int32 id, const s_npc& o) {
+std::string check_model(const s_npc& o) {
+	for (const auto& [id, price] : o.shop)
+		if (!item_db.exists(static_cast<t_itemid>(id)))
+			return "O item " + std::to_string(id) + " não existe no servidor.";
+	for (const s_go& g : o.goes)
+		if (!can_go(g.map, g.x, g.y))
+			return "Não dá para chegar em " + g.name + ": " + g.map + " " + std::to_string(g.x) + ", " + std::to_string(g.y) + ".";
+	return "";
+}
+/// Loja que dá lucro a quem compra e vende de volta (com o Overcharge no máximo). "" = nenhuma. Em encodeURIComponent.
+std::string shop_warn(const s_npc& o) {
+	std::string s;
+	int32 n = 0;
+	for (const auto& [id, price] : o.shop)
+		if (const std::shared_ptr<item_data> it = item_db.find(static_cast<t_itemid>(id)); it != nullptr && price < it->value_sell * 1.24 && ++n <= 3)
+			s += (s.empty() ? "" : ", ") + it->ename;
+	return n == 0 ? "" : pct("Salvo, mas dá para comprar e vender de volta com lucro: " + s + (n > 3 ? " e outros " + std::to_string(n - 3) : "") + ".");
+}
+/// Um "}" a mais fecharia o script antes da hora, em silêncio.
+std::string check_braces(const std::string& s) {
+	int32 depth = 0, line = 1;
+	for (size_t i = 0; i < s.size(); ++i) {
+		if (s[i] == '\n')
+			++line;
+		else if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '/')
+			while (i + 1 < s.size() && s[i + 1] != '\n')
+				++i;
+		else if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '*') {
+			for (i += 2; i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/'); ++i)
+				line += s[i] == '\n';
+			++i;
+		} else if (s[i] == '"')
+			while (++i < s.size() && s[i] != '"') {
+				i += s[i] == '\\';
+				line += i < s.size() && s[i] == '\n';
+			}
+		else if (s[i] == '{')
+			++depth;
+		else if (s[i] == '}' && --depth < 0)
+			return "Linha " + std::to_string(line) + ": sobra um }.";
+	}
+	return depth > 0 ? "Falta fechar " + std::to_string(depth) + " chave(s) }." : "";
+}
+std::string compile_why(int32 id, const s_npc& o) {
+	if (o.kind == "script")
+		if (const std::string why = check_braces(o.script); !why.empty())
+			return why;
+	const std::string why = itemedit_script_why(body_of(id, o), "midgard/npcedit");
+	return why.empty() ? "" : o.kind == "script" ? why : "O servidor não entendeu a fala. O NPC continua como estava.";
+}
+/// "" = pode gravar assim. `moving`: os que mudam de lugar junto (cena) não contam como ocupando a célula.
+std::string check(int32 id, const s_npc& o, const std::set<int32>& moving = {}) {
 	if (const std::string why = check_pages(o); !why.empty())
+		return why;
+	if (const std::string why = check_model(o); !why.empty())
 		return why;
 	const int16 m = map_mapname2mapid(o.map.c_str());
 	const map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
@@ -638,13 +842,17 @@ std::string check(int32 id, const s_npc& o) {
 		return "Esse lugar fica fora do mapa.";
 	if (!sprite_ok(o))
 		return "Este servidor não tem esse desenho.";
+	if (const std::string why = life_check(o.life, m, o.x, o.y); !why.empty())
+		return why;
 	if (!o.on)
 		return "";
 	if (state_of(id, o) == FULL)
 		return "O mapa já tem NPCs demais.";
-	const npc_data* mine = live_of(id);
+	std::set<const npc_data*> mine = { live_of(id) };
+	for (const int32 n : moving)
+		mine.insert(live_of(n));
 	for (int32 i = 0; i < mapdata->npc_num; ++i)
-		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && nd != mine && nd->x == o.x && nd->y == o.y && nd->class_ != JT_FAKENPC && nd->state == NPCVIEW_ENABLE)
+		if (const npc_data* nd = mapdata->npc[i]; nd != nullptr && mine.count(nd) == 0 && nd->x == o.x && nd->y == o.y && nd->class_ != JT_FAKENPC && nd->state == NPCVIEW_ENABLE)
 			return std::string("Já existe um NPC nesse lugar: ") + std::string(nd->name).substr(0, std::string(nd->name).find('#')) + ".";
 	return "";
 }
@@ -750,9 +958,43 @@ std::string drop_sprite(int32 id) {
 	tell_clients();
 	return sprites_json();
 }
+/// Leva um NPC, e com ele a cena inteira, mantendo a distância entre eles. Ou vão todos, ou nenhum.
+std::string move_scene(map_session_data& sd, int32 id, const std::string& map, int32 x, int32 y, const std::string& by) {
+	const s_npc from = g_saved[id].npc;
+	std::map<int32, s_npc> all;
+	std::set<int32> ids;
+	for (const auto& [n, s] : g_saved)
+		if (n == id || (!from.scene.empty() && s.npc.scene == from.scene)) {
+			s_npc npc = s.npc;
+			npc.map = map;
+			npc.x += x - from.x;
+			npc.y += y - from.y;
+			for (auto& [px, py] : npc.life.points) {
+				px += x - from.x;
+				py += y - from.y;
+			}
+			all[n] = npc;
+			ids.insert(n);
+		}
+	for (const auto& [n, npc] : all)
+		if (const std::string why = check(n, npc, ids); !why.empty())
+			return "err|" + (all.size() > 1 ? npc.name + ": " : "") + why;
+	for (const auto& [n, npc] : all) {   // todos saem antes: um pode ir para a célula do outro
+		const std::string clean = quote_free(normal(npc));
+		if (store(n, clean, by) == 0)
+			return "err|Não consegui gravar; veja o log do servidor.";
+		take_out(n);
+		g_saved[n] = { clean, by, npc };
+		g_broken.erase(n);
+	}
+	npcedit_step();
+	return answer(sd, id);
+}
 std::string handle(map_session_data& sd, const std::string& verb, std::istringstream& in) {
 	if (verb == "desenhos")
 		return sprites_json();
+	if (verb == "vida")
+		return npcvida_bases(sd.m);
 	if (pc_get_group_level(&sd) < 99)
 		return "err|Só GM 99 cria NPCs.";
 	if (verb == "lista") {
@@ -762,6 +1004,16 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	if (verb == "apagados")
 		return old_rows("SELECT `h`.`id`, `h`.`at`, `h`.`por`, `h`.`x0` FROM `midgard_npcedit_hist` AS `h` LEFT JOIN `midgard_npcedit` AS `n` ON `n`.`id` = `h`.`id` WHERE `h`.`x1` = '' AND `n`.`id` IS NULL ORDER BY `h`.`hid` DESC LIMIT 30");
 	std::string word, rev, text;
+	if (verb == "script") {   // o script que o formulário gera, para ver ou para virar script livre
+		s_npc npc;
+		if (!(in >> word >> text) || !digits(word))
+			return "err|Pedido inválido.";
+		if (const std::string why = parse(text, npc); !why.empty())
+			return "err|" + why;
+		npc.life = {};
+		const std::string body = body_of(num(word), npc);
+		return "ok|{\"s\":\"" + pct(npc.kind == "script" ? npc.script : body.substr(2, body.rfind('}') - 2)) + "\"}";
+	}
 	if (!(in >> word) || !digits(word))
 		return "err|Pedido inválido.";
 	const int32 id = num(word);
@@ -794,6 +1046,12 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		g_saved.erase(id);
 		return answer(sd);
 	}
+	if (verb == "levar") {
+		std::string map, x, y;
+		if (id == 0 || !(in >> map >> x >> y) || !map_ok(map) || !digits(x, 4) || !digits(y, 4))
+			return "err|Pedido inválido.";
+		return move_scene(sd, id, map, num(x), num(y), by);
+	}
 	if (verb == "salvar") {
 		if (!(in >> text))
 			return "err|Pedido inválido.";
@@ -806,20 +1064,18 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 			return "err|O editor guarda até 500 NPCs. Apague algum antes.";
 		const std::string clean = quote_free(normal(npc));
 		if (clean.size() > TEXT_MAX)
-			return "err|A conversa ficou grande demais. Divida em dois NPCs.";
+			return npc.kind == "script" ? "err|O script ficou grande demais." : "err|A conversa ficou grande demais. Divida em dois NPCs.";
 		if (id != 0 && clean == it->second.text)
 			return answer(sd, id);
-		script_code* code = parse_script(body_of(id, npc).c_str(), "midgard/npcedit", 1, 0);
-		if (code == nullptr)
-			return "err|O servidor não entendeu a fala. O NPC continua como estava.";
-		script_free_code(code);
+		if (const std::string why = compile_why(id, npc); !why.empty())
+			return "err|" + why;
 		const int32 now = store(id, clean, by);
 		if (now == 0)
 			return "err|Não consegui gravar; veja o log do servidor.";
 		g_saved[now] = { clean, by, npc };
 		g_broken.erase(now);
 		npcedit_step();
-		return answer(sd, now);
+		return answer(sd, now, shop_warn(npc));
 	}
 	return "err|Pedido desconhecido.";
 }
@@ -856,6 +1112,7 @@ void npcedit_init() {
 	g_sprites.clear();
 	g_live.clear();
 	g_broken.clear();
+	npcvida_clear();
 	if (!ready())
 		return;
 	for (const auto& r : rows_of("SELECT `id`, `arquivo`, `nome`, `anda`, `por` FROM `midgard_npcedit_sprite`", 5))
@@ -873,6 +1130,8 @@ void npcedit_init() {
 	if (!g_timer) {
 		add_timer_func_list(npcedit_timer, "midgard_npcedit_timer");
 		add_timer_interval(gettick() + CHECK, npcedit_timer, 0, 0, CHECK);
+		add_timer_func_list(npcvida_timer, "midgard_npcvida_timer");
+		add_timer_interval(gettick() + CHECK, npcvida_timer, 0, 0, LIFE);
 		g_timer = true;
 	}
 }
@@ -881,6 +1140,7 @@ void npcedit_final() {
 	g_sprites.clear();
 	g_live.clear();
 	g_broken.clear();
+	npcvida_clear();
 }
 
 int32 npcedit_ui(int32 fd, map_session_data* sd, const char* message) {

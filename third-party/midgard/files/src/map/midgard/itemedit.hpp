@@ -94,6 +94,8 @@ void itemedit_reapply();
 void itemedit_source(uint32 nameid, int32 which, const char* text);
 /// Gancho no script.cpp (#934): erro do parse_script; só é guardado quando o editor está compilando.
 void itemedit_parse_error(const char* src, const char* msg, const char* pos);
+/// Compila um script com chaves, sem aplicar nada. "" = compilou; senão "Linha 3: <mensagem>" (Editor de NPCs, #1212).
+std::string itemedit_script_why(const std::string& text, const char* file);
 /// Gancho no itemdb.cpp (#938): texto do script de cada combo e o lugar no YAML (file:linha), que agrupa as combinações.
 void itemedit_combo_source(uint16 id, const char* script, const char* where);
 /// Gancho no itemdb_reload (#940): recria os itens criados no editor antes de conferir as mochilas (senão as cópias somem).

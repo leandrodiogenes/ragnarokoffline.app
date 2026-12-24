@@ -34,7 +34,7 @@ export function moves(mob) {
 	return { frames: Math.max(1, ...group(0).map(a => a.animations.length)), dirs: Math.max(1, new Set(idle).size), walks: actions.length >= 16 && group(1).some(drawn) && walk.join() !== idle.join() };
 }
 
-async function store(spr, act) {
+export async function store(spr, act) {
 	const post = (path, body) => fetch(launcherUrl(path), body ? { method: 'POST', cache: 'no-store', body: JSON.stringify(body), headers: { 'content-type': 'text/plain' } } : { cache: 'no-store' });
 	let r;
 	try {

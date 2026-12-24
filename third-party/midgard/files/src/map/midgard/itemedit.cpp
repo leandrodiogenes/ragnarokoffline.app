@@ -2156,6 +2156,18 @@ void itemedit_source(uint32 nameid, int32 which, const char* text) {
 		g_src[nameid][which] = text != nullptr ? text : "";
 }
 
+std::string itemedit_script_why(const std::string& text, const char* file) {
+	g_capture = true;
+	g_failed = false;
+	g_err_line = 0;
+	g_err_msg.clear();
+	script_code* code = parse_script(text.c_str(), file, 1, 0);
+	g_capture = false;
+	if (code != nullptr)
+		script_free_code(code);
+	return !g_failed && code != nullptr ? "" : "Linha " + std::to_string(g_err_line) + ": " + g_err_msg;
+}
+
 void itemedit_parse_error(const char* src, const char* msg, const char* pos) {
 	if (!g_capture)
 		return;

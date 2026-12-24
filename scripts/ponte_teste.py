@@ -136,6 +136,24 @@ s, r = call('POST', f"pedidos/{r['id']}/cancelar", b'')
 check('cancelar tarde fala do editor certo', s == 409 and 'Editor de monstros' in r['erro'], r)
 fila().clients.clear()
 
+# NPC (#1232)
+npc = lambda files=None, **kw: pack(files or MOB, tipo='npc', **{'chave': 'npc:boneco', 'nome': 'Boneco', 'descricao': '', 'dados': {}, **kw})
+refused('npc: letra proibida', npc(nome='Bon:eco'), 'não pode ter')
+refused('npc: nome longo', npc(nome='Dragão do Fogo Eterno São'), 'passa de 23')
+refused('npc: campo de monstro', npc(dados={'base': 1002}), 'não conhece: base')
+refused('npc: sem o .act', npc({'a.spr': MOB['monster/Boneco.spr']}), '1 .spr e 0 .act')
+refused('npc: duas imagens', npc({**MOB, 'a.png': b'x' * 30, 'b.png': b'y' * 30}), 'no máximo uma imagem')
+refused('npc: cadastro estragado', npc(npc='com espaço'), 'não é o texto')
+one = call('POST', 'pedidos', npc({**MOB, 'arte.png': b'x' * 30, 'wav/a.wav': wav}, npc='e=1;n=Boneco'))[1]
+check('npc na fila, sem os sons', one['estado'] == 'na_fila' and 'sons' in one['avisos'][0], one)
+check('client de antes não recebe npc', call('GET', f'espera?cliente={A}&gm=1&tipos=monstro')[1] == {})
+check('client de antes: jogo antigo para npc', call('GET', 'estado?tipo=npc')[1]['jogo'] == 'antigo')
+r = call('GET', f'espera?cliente={A}&gm=1&tipos=monstro,npc')[1]['pedido']
+check('client novo recebe o npc', r['tipo'] == 'npc' and r['npc'] == 'e=1;n=Boneco', r)
+check('só o desenho e a arte vão ao jogo', zipfile.ZipFile(io.BytesIO(call('GET', f"pedidos/{r['id']}/zip")[1])).namelist() == [*MOB, 'arte.png'])
+call('POST', f"pedidos/{r['id']}/cancelar")
+fila().clients.clear()
+
 # sons próprios de monstro (#1217)
 import base64  # noqa: E402
 import os  # noqa: E402

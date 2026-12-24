@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <string>
 #include <unordered_map>
 
@@ -67,6 +68,7 @@
 #include "mobnovo.hpp"
 #include "mapmobs.hpp"
 #include "npcedit.hpp"
+#include "npcvida.hpp"
 #include "treino.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
@@ -3647,6 +3649,87 @@ void midgard_selftest() {
 						check("npcedit: desenho proprio", s_new && s_use && s_no && s_swap && s_all && s_db && s_del && s_fresh);
 						ShowInfo("MGT conversa: nova %d recusas %d rodar %d (%d %d %d %d %d)\n", c_new, c_no, c_run, once, daily, poor, free_, broke);
 						check("npcedit: conversa por blocos, arte, limites e cobranca", c_new && c_no && c_run && nd_of(cid) == nullptr);
+						// Modelos prontos, script livre, gestos, andar e cena (#1211 a #1214)
+						const std::string base = "e=1;n=Modelo;m=" + home + ";p=" + beside + ";d=4;z=0;s=744;";
+						ne("550 salvar 0 0 " + base + "f=loja;t=Bem-vindo;l=0,501:50,502:1");
+						const std::string mid = nid();
+						const auto save = [&](const std::string& t) { ne("551 lista"); ne("552 salvar " + mid + " " + nrev(mid) + " " + t); return has("ok|{"); };
+						const auto shop = [&]() { return npc_name2id(("midgard_shop_" + mid).c_str()); };
+						const bool m_shop = has("ok|{") && has("lucro") && shop() != nullptr && shop()->subtype == NPCTYPE_SHOP && shop()->u.shop.count == 2 && shop()->u.shop.shop_item[0].nameid == 501 && shop()->u.shop.shop_item[0].value == 50 && !shop()->u.shop.discount;
+						const bool m_go = save(base + "f=teleporte;g=500.prontera.156.180.Prontera,0.prontera.150.150.Pra%C3%A7a%20%22norte%22") && shop() == nullptr && nd_of(mid) != nullptr;
+						const bool m_heal = save(base + "f=curandeiro;t=Pronto;h=1500.1.10,bless,agi,kyrie,magni,gloria,impo,angelus,assum,aspd") && save(base + "f=curandeiro;h=0.1.5,bless");
+						const bool m_sign = save(base + "f=placa;t=N%C3%A3o%20pise%20na%20grama");
+						ne("553 script " + mid + " " + base + "f=fala;t=Oi");
+						const bool m_view = has("ok|{\"s\":\"%09mes%20");
+						const bool m_script = save(base + "f=script;k=mes%20%22oi%22%3B%0Aclose%3B%0AOnInit%3A%0A%24%40mgt_oninit%20%3D%207%3B%0Aend%3B") && mapreg_readreg(add_str("$@mgt_oninit")) == 7;
+						bool m_no = !save(base + "f=script;k=mes%20%22oi%22%3B%0Aif%20(%20%7B%0Aclose%3B%0A%7D") && has("err|Linha 2: ");
+						m_no = m_no && !save(base + "f=script;k=mes%20%22oi%22%3B%0A%7D%0Aclose%3B") && has("err|Linha 2: sobra um }.");
+						for (const std::string& bad : std::initializer_list<std::string>{ "f=loja;l=0", "f=loja;l=0,501:0", "f=loja;l=0,501:5,501:6", "f=loja;l=0,99999999:5", "f=teleporte;g=0.nao_existe.5.5.X", "f=teleporte;g=0.prontera.156.180.a%3Ab", "f=teleporte;g=", "f=curandeiro;h=0.0.5", "f=curandeiro;h=0.1.0", "f=curandeiro;h=0.1.5,nada", "f=placa;t=%20", "f=script;k=",
+								"f=enfeite;o=31", "f=enfeite;i=1.61.-.", "f=enfeite;i=1.2.999.", "f=enfeite;j=0.1.0.-.", "f=enfeite;r=4.0,1.0.-.", "f=enfeite;y=a.200.2,5.5", "f=enfeite;y=r.200.2.c,5.5", "f=enfeite;y=a.10.2,5.5,9.9", "f=enfeite;y=a.200.2,1.1,2.2", "f=enfeite;y=r.200.2.v,9000.5,5.5" }) {
+							if (save(base + bad)) {
+								m_no = false;
+								ShowInfo("MGT modelo aceitou: %s\n", bad.c_str());
+							}
+						}
+						const std::string spot = ".4.-.";
+						const std::string life = "o=2;u=1;i=3.99.2.Oi%21;x=-.0.5.;j=5.4.2.1.Ol%C3%A1;r=5.1,2.1.-.,-.0.3.Pre%C3%A7o%20bom;y=a.150.0," + std::to_string(cx - 3) + "." + std::to_string(cy - 3) + "," + std::to_string(cx + 4) + "." + std::to_string(cy + 3);
+						const bool v_save = save(base + "f=enfeite;" + life) && has((";f=enfeite;" + life + "\"").c_str());
+						const int32 id_before = sd->id;
+						const bool in_db = map_id2sd(sd->id) == sd;
+						if (!in_db) {
+							sd->id = sd->status.account_id;
+							sd->type = BL_PC;
+							map_addiddb(sd);
+						}
+						const int16 m_was = sd->m, x_was = sd->x, y_was = sd->y;
+						sd->m = m;
+						sd->x = static_cast<int16>(cx + 1);
+						sd->y = static_cast<int16>(cy + 2);
+						midgard::npcvida_testing = true;
+						npc_data* vd = nd_of(mid);
+						const std::string gid = vd != nullptr ? std::to_string(vd->id) : "0";
+						midgard::npcvida_tick();   // cumprimenta
+						const bool v_near = midgard::npcvida_last == "@@event npcpose " + gid + " 4 2000 Ol%C3%A1";
+						midgard::npcvida_click(vd->id, sd);
+						const bool v_click = midgard::npcvida_last == "@@event npcpose " + gid + " 3 600000 Oi%21" && vd->ud.dir == 0;
+						sd->npc_id = vd->id;
+						midgard::npcvida_tick();
+						const bool v_talk = midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "1.0.") == 0;
+						sd->npc_id = 0;
+						ne("555 vida");
+						const bool v_base = has(("[" + gid + ",2]").c_str());
+						// de novo sem os gestos: sai andando, e parado para quem clica
+						const bool v_walk0 = save(base + "f=enfeite;y=a.150.0," + std::to_string(cx - 3) + "." + std::to_string(cy - 3) + "," + std::to_string(cx + 4) + "." + std::to_string(cy + 3));
+						const auto walks = [&]() { for (int32 i = 0; i < 30; ++i) { midgard::npcvida_tick(); if (midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "0.1.") == 0) return true; usleep(100000); } return false; };
+						vd = nd_of(mid);
+						const bool v_walk = v_walk0 && walks();
+						midgard::npcvida_click(vd->id, sd);
+						const bool v_stop = midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "1.0.") == 0;
+						const bool v_route = save(base + "f=enfeite;y=r.150.1.c," + beside + "," + at + "," + std::to_string(cx + 1) + "." + std::to_string(cy + 2)) && walks();
+						midgard::npcvida_testing = false;
+						sd->m = m_was;
+						sd->x = x_was;
+						sd->y = y_was;
+						if (!in_db) {
+							map_deliddb(sd);
+							sd->id = id_before;
+						}
+						// cena: os dois mudam juntos, um para a célula do outro
+						const bool q_a = save(base + "f=enfeite;q=Bancada");
+						ne("560 salvar 0 0 e=1;n=Par;m=" + home + ";p=" + at + ";d=4;z=0;s=744;f=enfeite;q=Bancada");
+						const std::string pid = nid();
+						ne("561 lista");
+						ne("562 levar " + pid + " " + nrev(pid) + " " + home + " " + std::to_string(cx + 1) + " " + std::to_string(cy));
+						const bool q_move = q_a && has("ok|{") && nd_of(pid) != nullptr && nd_of(pid)->x == cx + 1 && nd_of(mid) != nullptr && nd_of(mid)->x == cx + 2;
+						ne("563 levar " + pid + " " + nrev(pid) + " nao_existe 5 5");
+						const bool q_no = has("err|") && nd_of(mid) != nullptr && nd_of(mid)->x == cx + 2;
+						ne("564 lista");
+						ne("565 apagar " + pid + " " + nrev(pid));
+						ne("566 apagar " + mid + " " + nrev(mid));
+						ShowInfo("MGT modelos: loja %d teleporte %d cura %d placa %d ver %d script %d recusas %d\n", m_shop, m_go, m_heal, m_sign, m_view, m_script, m_no);
+						check("npcedit: modelos prontos e script livre", m_shop && m_go && m_heal && m_sign && m_view && m_script && m_no);
+						ShowInfo("MGT vida: gravar %d perto %d clicar %d conversa %d normal %d andar %d parar %d rota %d cena %d recusa %d\n", v_save, v_near, v_click, v_talk, v_base, v_walk, v_stop, v_route, q_move, q_no);
+						check("npcedit: gestos, andar e cena", v_save && v_near && v_click && v_talk && v_base && v_walk && v_stop && v_route && q_move && q_no && nd_of(mid) == nullptr);
 					}
 					wipe();
 					md.users -= 1;

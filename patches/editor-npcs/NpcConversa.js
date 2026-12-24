@@ -5,15 +5,16 @@
  *   talk.reveal(u, opt)                             // rola até a fala (ou a opção) e a marca: o que falta para salvar
  *   starter(npc, rótulo da janela)                  // as falas de uma conversa nova, já pronta para salvar
  *   ctx: { box, npc(), change(fn, typing), busy(), here(), dialog(html, cls), close(), toast(texto, tom), windows(),
- *          pickItem({ title, stack, taken, done, back }), pickArt({ file, side, done, back }) }
+ *          pickItem({ title, stack, taken, done, back }), pickArt({ file, side, done, back }), poses() }
  * Guardado em npc.pages (NpcTexto): a 1ª é o começo e `u` identifica a fala, para reordenar não mexer nos limites que os jogadores já usaram.
  * A ordem da lista é sempre a da tela; fala a que nada mais leva sai dela (e volta se a opção voltar a "O NPC responde").
  */
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import { nameOf } from 'UI/Components/ItemEditor/ItemPicker.js';
-import { AMOUNT, OPTIONS, PAGES, THINGS, ZENY, blankGo, blankOption, blankPage } from './NpcTexto.js';
+import { AMOUNT, OPTIONS, PAGES, THINGS, ZENY, blankGo, blankOption, blankPage, hasGesture } from './NpcTexto.js';
 import { SIDES, show } from './NpcArte.js';
+import { readInput, row as gestureRow } from './NpcGesto.js';
 
 const LIMITS = ['Sem limite', 'Uma vez por personagem', 'Uma vez por dia, por personagem', 'Uma vez por conta', 'Uma vez por dia, por conta'];
 const CONDS = [['', 'Todos veem'], ['n', 'Só a partir de um nível'], ['z', 'Só quem tem zeny'], ['i', 'Só quem tem um item']];
@@ -103,14 +104,14 @@ export function create(ctx) {
 	const target = (g, key) => (g.t === 'w' ? select(`data-gw="${key}"`, [['', 'Qual janela?'], ...ctx.windows().map(w => [w.id, w.label])], g.window) : g.t === 'm' ? `<button class="ui-btn sm" data-gm="${key}">${g.map ? esc(`${g.map} ${g.x}, ${g.y}`) : 'Escolher destino…'}</button>` : '<span></span>');
 	const condText = c => (c.t === 'n' ? `Nível ${c.a || '?'} ou mais` : c.t === 'z' ? `Com ${num(c.a)} zeny` : c.t === 'i' ? `Com ${num(c.b)} × ${c.a ? nameOf(c.a) : '?'}` : 'Todos veem');
 	const list = xs => xs.map(x => (x.t === 'h' ? 'cura' : x.t === 'z' ? `${num(x.n)} zeny` : `${num(x.n)} × ${nameOf(x.id)}`)).join(', ');
-	const extras = p => [p.cost.length && `Cobra ${list(p.cost)}`, p.give.length && `Dá ${list(p.give)}`, p.limit && LIMITS[p.limit].toLowerCase(), p.art && 'arte própria'].filter(Boolean).join(' · ');
+	const extras = p => [p.cost.length && `Cobra ${list(p.cost)}`, p.give.length && `Dá ${list(p.give)}`, p.limit && LIMITS[p.limit].toLowerCase(), p.art && 'arte própria', hasGesture(p.gesture) && 'gesto'].filter(Boolean).join(' · ');
 	function card(p, w, first) {
 		const rows = p.opts.map((o, i) => {
 			const a = actions(o.go, p, w.own, w.list), key = `${p.u}.${i}`, next = w.own.get(o.go);
 			return `<div class="nc-o" data-at="${key}"><input class="ui-input" data-ot="${key}" maxlength="60" placeholder="Ex.: Fazer alquimia" value="${esc(o.text)}">${select(`data-go="${key}"`, a.all, a.cur)}${target(o.go, key)}<button class="ui-btn sm" data-oc="${key}" title="Quem vê esta opção">${esc(condText(o.cond))}</button><button class="ui-iconbtn" data-ox="${key}" title="Tirar a opção">×</button></div>${next ? card(next, w, false) : ''}`;
 		}).join('');
 		const e = actions(p.go, p, w.own, w.list, true), next = p.opts.length ? null : w.own.get(p.go);
-		return `<div class="nc-card" data-u="${p.u}"><div class="nc-h"><b>${first ? 'O NPC fala' : 'O NPC responde'}</b><span class="hint sum" title="${esc(extras(p))}">${esc(extras(p))}</span><button class="ui-btn sm" data-more="${p.u}" title="Cobrar ou dar itens e zeny, curar, limitar, e uma arte só desta fala">Trocas e arte…</button></div>
+		return `<div class="nc-card" data-u="${p.u}"><div class="nc-h"><b>${first ? 'O NPC fala' : 'O NPC responde'}</b><span class="hint sum" title="${esc(extras(p))}">${esc(extras(p))}</span><button class="ui-btn sm" data-more="${p.u}" title="Cobrar ou dar itens e zeny, curar, limitar, e uma arte ou um gesto só desta fala">Trocas, arte e gesto…</button></div>
 			<textarea class="ui-input" data-talk="${p.u}" placeholder="O que ele diz. Cada linha é uma linha da caixa de conversa.">${esc(p.talk)}</textarea>
 			${p.opts.length ? `<div class="nc-lb">O jogador escolhe:</div>${rows}` : `<div class="nc-end" data-at="${p.u}."><span class="nc-lb">Quando ele fechar a fala:</span>${select(`data-go="${p.u}."`, e.all, e.cur)}${target(p.go, `${p.u}.`)}</div>${next ? card(next, w, false) : ''}`}
 			<div><button class="ui-btn sm" data-oadd="${p.u}"${p.opts.length >= OPTIONS ? ' disabled' : ''}>+ Opção para o jogador</button></div></div>`;
@@ -187,18 +188,19 @@ export function create(ctx) {
 	const things = (p, side, label) => `<div class="nd-ln"><span class="k">${label}</span><button class="ui-btn sm" data-put="${side}.i"${p[side].length >= THINGS ? ' disabled' : ''}>Item…</button><button class="ui-btn sm" data-put="${side}.z"${p[side].some(x => x.t === 'z') ? ' disabled' : ''}>Zeny</button>${side === 'give' ? `<button class="ui-btn sm" data-put="give.h"${p.give.some(x => x.t === 'h') ? ' disabled' : ''}>Cura</button>` : ''}
 		<span class="grow hint">${p[side].length ? '' : 'Nada'}</span></div>${p[side].map((x, i) => thing(x, side, i)).join('')}`;
 	function more(u) {
-		const p = () => at(ctx.npc(), u), dlg = ctx.dialog(`<h3>Trocas e arte desta fala</h3><p>Acontecem quando o jogador chega nesta fala.</p><div class="nd"></div>${foot}`), body = dlg.querySelector('.nd');
+		const p = () => at(ctx.npc(), u), dlg = ctx.dialog(`<h3>Trocas, arte e gesto desta fala</h3><p>Acontecem quando o jogador chega nesta fala.</p><div class="nd"></div>${foot}`), body = dlg.querySelector('.nd');
 		const draw = () => {
 			const x = p(), art = x.art || ctx.npc().art;
 			body.innerHTML = `${things(x, 'cost', 'Cobra')}${things(x, 'give', 'Dá')}<div class="nd-ln"><span class="k">Limite</span>${select('data-limit', LIMITS.map((t, v) => [v, t]), x.limit, 'grow')}</div>
 				<div class="nd-ln"><span class="hint">${!x.give.some(g => g.t !== 'h') ? 'Se faltar o que ela cobra, o NPC avisa e nada é cobrado.' : !x.cost.length && !x.limit ? 'Atenção: sem cobrar e sem limite, dá para pegar quantas vezes quiser.' : 'Tudo ou nada: se faltar algo ou não couber na mochila, nada acontece.'}</span></div>
-				<div class="nd-ln"><span class="k">Arte de canto</span><img class="th" alt=""><span class="grow">${x.art ? `Só desta fala, ${SIDES[x.art.side][1].toLowerCase()}` : art ? 'A mesma do NPC' : 'Nenhuma'}</span><button class="ui-btn sm" data-art>Trocar…</button><button class="ui-btn sm" data-noart${x.art ? '' : ' disabled'}>Usar a do NPC</button></div>`;
+				<div class="nd-ln"><span class="k">Arte de canto</span><img class="th" alt=""><span class="grow">${x.art ? `Só desta fala, ${SIDES[x.art.side][1].toLowerCase()}` : art ? 'A mesma do NPC' : 'Nenhuma'}</span><button class="ui-btn sm" data-art>Trocar…</button><button class="ui-btn sm" data-noart${x.art ? '' : ' disabled'}>Usar a do NPC</button></div>
+				<div class="nd-ln"><span class="k">Gesto</span>${gestureRow('p', x.gesture, { talk: true, text: false, poses: ctx.poses() })}</div>`;
 			show(body.querySelector('img.th'), art?.file);
 			dress(body);
 		};
 		const edit = fn => { change(n => fn(at(n, u))); draw(); };
 		body.addEventListener('input', e => { const k = e.target.dataset.n; if (!k) return; const [side, i] = k.split('.'); change(n => { const x = at(n, u)[side][i]; x.n = digits(e.target, x.t === 'z' ? ZENY : AMOUNT); }); });
-		body.addEventListener('change', e => { if ('limit' in e.target.dataset) edit(x => { x.limit = Number(e.target.value); }); });
+		body.addEventListener('change', e => { if (e.target.dataset.g) edit(x => { readInput(e.target, x.gesture); if (x.gesture.pose >= 0 && !x.gesture.secs && e.target.dataset.g.endsWith('pose')) x.gesture.secs = 99; }); else if ('limit' in e.target.dataset) edit(x => { x.limit = Number(e.target.value); }); });
 		dlg.addEventListener('click', e => {
 			const d = e.target.closest('button')?.dataset, back = () => more(u);
 			if (!d) return;

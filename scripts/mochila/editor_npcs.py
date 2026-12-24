@@ -15,7 +15,8 @@ from selo import add_after, add_before
 CENTER = "img.style.marginLeft = '-' + Math.floor(img.width / 2) + 'px';"
 MIDDLE = "img.style.marginTop = '-' + Math.floor(img.height / 2) + 'px';"
 
-FILES = ('NpcEditorWindow.js', 'NpcTexto.js', 'NpcDesenho.js', 'NpcArte.js', 'NpcConversa.js', 'NpcSprite.js', 'NpcLive.js', 'NpcCabelo.js')
+FILES = ('NpcEditorWindow.js', 'NpcTexto.js', 'NpcDesenho.js', 'NpcArte.js', 'NpcConversa.js', 'NpcSprite.js', 'NpcLive.js', 'NpcCabelo.js',
+         'NpcPose.js', 'NpcGesto.js', 'NpcModelos.js', 'NpcVida.js', 'NpcPacote.js')
 
 
 def apply(root: Path, rb: Path):
@@ -40,6 +41,8 @@ def apply(root: Path, rb: Path):
              "        if (command === 'janela') globalThis.__janelaHub?.serverEvent?.(text); // NPC abre janela pelo nome (#1206)\n", "command === 'janela'"),
             (add_before, '        Runtime.serverEvent(command, text);',
              "        if (command === 'npcvisual') component('NpcEditorWindow')?.serverEvent?.(text); // desenho próprio de NPC (#1210)\n", "command === 'npcvisual'"),
+            (add_before, '        Runtime.serverEvent(command, text);',
+             "        if (command === 'npcpose') component('NpcEditorWindow')?.poseEvent?.(text); // gesto de NPC (#1213)\n", "command === 'npcpose'"),
         ],
         'src/UI/UIScale.js': [
             (add_after, '\tMapaMonstrosWindow: TOP_LEFT,', '\n\tNpcEditorWindow: TOP_LEFT,', 'NpcEditorWindow: TOP_LEFT'),
