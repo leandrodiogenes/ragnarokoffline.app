@@ -184,6 +184,12 @@ export function createViewer(parent, fail, { pan = false, fit = false } = {}) {
 		/** Redesenha a folha de sprites aberta (a fonte mudou o que desenha, ex.: "Só o item"). A prévia já redesenha a cada quadro. */
 		refresh() { if (view?.sheet && view.source) view.source.sheet($('.sv-sheet canvas')); },
 		close() { view = null; box.hidden = true; },
+		/** Troca a animação por código, do primeiro quadro (#1224). `play`: tira da pausa. */
+		pose(action, play = false) {
+			if (!view) return;
+			Object.assign(view, { action, sheet: false, time: 0, at: Date.now() }, play ? { play } : {});
+			paint();
+		},
 		/** Chamado a cada quadro da tela. */
 		render(now = Date.now()) {
 			if (!view?.source || view.sheet) return;

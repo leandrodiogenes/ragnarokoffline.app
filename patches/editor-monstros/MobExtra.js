@@ -43,7 +43,7 @@ export function span(s) {
 export function histLines(x0, x1, nameOf, mapOf) {
 	const a = parse(x0), b = parse(x1), out = [], art = s => (!s ? 'o do jogo' : /^\d+$/.test(s) ? `o de ${nameOf(Number(s))}` : `arquivo próprio (${s.slice(-8)})`);
 	if (a.n !== b.n) out.push(`Nome: ${a.n || '-'} → ${b.n || '-'}`);
-	if (a.s !== b.s) out.push(`Desenho: ${art(a.s)} → ${art(b.s)}`);
+	if (a.s !== b.s) out.push(`${[a.s, b.s].some(s => s && !/^\d+$/.test(s)) ? 'Desenho, cor ou sons' : 'Desenho'}: ${art(a.s)} → ${art(b.s)}`);
 	if (a.z !== b.z) out.push(`Tamanho: ${a.z}% → ${b.z}%`);
 	if (!eq(a.e, b.e)) out.push(`Efeitos: ${a.e ? a.e.length : 'os do jogo'} → ${b.e ? b.e.length : 'os do jogo'}`);
 	for (const x of Object.keys(WHERE)) if (a.c.includes(x) !== b.c.includes(x)) out.push(b.c.includes(x) ? `Passa a contar em: ${WHERE[x][0]}` : `Não conta mais em: ${WHERE[x][0]}`);

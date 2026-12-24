@@ -7,29 +7,29 @@
  * - `upload(id, art)` manda ao launcher (POST /v1/itens/sprite, peca "monstro") e devolve o nome do arquivo.
  * - Sons (#1217): os .wav enviados junto que o .act cita vão antes (/v1/itens/sons), ganham nome próprio e o .act passa a citar esse nome.
  *   Som do jogo nunca é trocado; som citado e não enviado continua sendo o do jogo.
+ * - Os sons moram no desenho (aba Sons, #1224). Trocou o desenho: valem os sons do novo, com "Manter os meus sons" no aviso. O que o rascunho
+ *   guarda do desenho está em MobArt.
  */
-import DB from 'DB/DBManager.js';
 import MobLook from 'DB/Monsters/MobLook.js';
 import { createViewer, pixelTools } from 'UI/Components/SpriteViewer/SpriteViewer.js';
-import { loadArt, loadMob, mobOfBytes, mobSource } from 'UI/Components/BestiarioWindow/MobSprite.js';
+import { loadMob, mobOfBytes, mobSource } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import SpriteFile from 'UI/Components/SpriteKit/SpriteFile.js';
 import SpriteColor from 'UI/Components/SpriteKit/SpriteColor.js';
 import Intake from 'UI/Components/SpriteKit/SpriteIntake.js';
 import ItemImage from 'UI/Components/ItemEditor/ItemImage.js';
 import { launcherUrl } from 'UI/Components/ItemEditor/ItemUpload.js';
 import MobPicker, { nameOf } from 'UI/Components/ItemEditor/MobPicker.js';
+import MobArt, { NEUTRAL } from './MobArt.js';
 import MobExtra, { PENDING } from './MobExtra.js';
 import MobFx from './MobFx.js';
 import SizeEffect from 'DB/Monsters/MonsterSizeEffect.js';
 
-const DIR = 'data/sprite/\xb8\xf3\xbd\xba\xc5\xcd/';
-const NEUTRAL = { h: 0, s: 0, l: 0 };
 const same = (a, b) => a.h === b.h && a.s === b.s && a.l === b.l;
 
 export const HTML = `<div class="pane mv" data-p="visual" hidden><div class="me-stage mv-stage"></div><div class="mv-r">
 	<div class="ui-card"><h3 class="ui-sec">Nome</h3><div class="ui-card-body"><input class="ui-input mv-name" maxlength="23" placeholder="Nome do monstro"><div class="hint mv-nh">&nbsp;</div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Desenho</h3><div class="ui-card-body"><div class="mv-now" title=""><b>&nbsp;</b></div>
-		<div class="mv-btns"><button class="ui-btn sm" data-a="other" title="Usa o desenho de outro monstro do jogo ou de um criado">De outro monstro…</button><button class="ui-btn sm" data-a="files" title=".spr e .act, ou .zip; os .wav que ele toca podem vir junto. Também dá para arrastar até a prévia">Enviar arquivo…</button><button class="ui-btn sm" data-a="folder" title="Uma pasta com os arquivos">Pasta…</button><button class="ui-btn sm ghost" data-a="back" title="Tira a troca de desenho e a cor">Desenho original</button></div>
+		<div class="mv-btns"><button class="ui-btn sm" data-a="other" title="Usa o desenho de outro monstro do jogo ou de um criado">De outro monstro…</button><button class="ui-btn sm" data-a="files" title=".spr e .act, ou .zip; os .wav que ele toca podem vir junto. Também dá para arrastar até a prévia">Enviar arquivo…</button><button class="ui-btn sm" data-a="folder" title="Uma pasta com os arquivos">Pasta…</button><button class="ui-btn sm ghost" data-a="back" title="Tira a troca de desenho, a cor e os sons mudados">Desenho original</button></div>
 		<div class="ui-panel mv-check"></div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Cor</h3><div class="ui-card-body"><div class="mv-color"></div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Tamanho</h3><div class="ui-card-body"><label class="ui-range mv-size" title="Só o desenho. O tamanho que conta no dano (Pequeno, Médio, Grande) fica na aba Atributos"><span>No jogo</span><input type="range" min="30" max="400" step="5" value="100"><input class="ui-input" inputmode="numeric"><span>%</span></label></div></div>
@@ -73,9 +73,10 @@ export const MUTE = 'O launcher aberto é de antes dos sons de monstro: os sons 
 export async function upload(id, art) {
 	await needNew();
 	let bytes = art.act;
-	art.mute = !!art.sounds?.length && !(await launcher('estado')).sons;   // launcher de antes dos sons: o desenho vai, eles não
-	if (art.sounds?.length && !art.mute) {
-		const { nomes } = await launcher('sons', { sons: Object.fromEntries(art.sounds.map(([name, data]) => [name, ItemImage.b64(data)])) });
+	const cited = new Set(SpriteFile.sounds(art.act, { all: true })), sounds = (art.sounds || []).filter(([name]) => cited.has(name));   // som escolhido e depois trocado não vai
+	art.mute = !!sounds.length && !(await launcher('estado')).sons;   // launcher de antes dos sons: o desenho vai, eles não
+	if (sounds.length && !art.mute) {
+		const { nomes } = await launcher('sons', { sons: Object.fromEntries(sounds.map(([name, data]) => [name, ItemImage.b64(data)])) });
 		bytes = SpriteFile.renameSounds(bytes, nomes);
 	}
 	const blobs = [ItemImage.b64(colored(art)), ItemImage.b64(bytes)];
@@ -92,25 +93,12 @@ export const soundNote = n => (n ? `${n} ${n === 1 ? 'som vai junto' : 'sons vã
 
 export function create(ctx) {
 	const { $, $$, esc, toast } = ctx;
-	let viewer = null, raf = 0, shown = '', turn = 0, color = null, source = null, tint = 0;   // source = { key, spr, act } do desenho na tela
+	let viewer = null, raf = 0, shown = '', turn = 0, color = null, source = null, tint = 0;   // source = o desenho na tela (MobArt.current)
 	const pixels = pixelTools();
 	const visible = () => ctx.visible('visual');
 	const now = () => MobExtra.parse(ctx.extra());
 	const put = fields => ctx.writeExtra(MobExtra.text({ ...now(), ...fields }));
 	const own = () => MobLook.isMade(ctx.sel());
-	/** Nome do arquivo do desenho do rascunho; '' = o que o client já mostra para este ID (desenho de personagem, por exemplo). */
-	function fileOf(x) {
-		const id = ctx.sel(), base = ctx.ficha()?.nb || 1002;
-		if (/^\d+$/.test(x.s)) return MobLook.fileOf(Number(x.s));
-		if (x.s) return x.s;
-		return own() ? MobLook.nativeFile(base) : MobLook.get(id) ? MobLook.nativeFile(id) : '';
-	}
-	const label = x => {
-		if (x.s === PENDING) { const a = ctx.art(); return a ? `${a.name}${SpriteFile.isNeutral(a.color) ? '' : ', com outra cor'} (ainda não salvo)` : 'Arquivo novo'; }
-		if (/^\d+$/.test(x.s)) return `O de ${nameOf(Number(x.s))} #${x.s}`;
-		if (x.s) return `Arquivo próprio (${x.s})`;
-		return own() ? `O do modelo: ${nameOf(ctx.ficha()?.nb || 1002)}` : 'O do jogo';
-	};
 	function check(list) { $('.mv-check').innerHTML = list.map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join(''); $('.mv-check').scrollTop = 0; }
 	function tick() { if (!visible() || !viewer?.active) { raf = 0; return; } viewer.render(); raf = requestAnimationFrame(tick); }
 
@@ -128,40 +116,43 @@ export function create(ctx) {
 			color.source(null);
 		}
 		if (!id || !f) { if (!id) { viewer.close(); shown = ''; } return; }
-		const x = now(), art = x.s === PENDING ? ctx.art() : null, key = `${id}|${art ? `${art.key}|${Object.values(art.color)}` : fileOf(x)}`;
-		if (key === shown && viewer.active) { if (!raf) raf = requestAnimationFrame(tick); return; }
-		const t = ++turn, keep = shown.split('|')[0] === String(id);
+		const art = MobArt.pending(ctx), key = `${id}|${art ? `${art.key}|${Object.values(art.color)}` : MobArt.pathOf(ctx)}`;
+		if (key === shown && viewer.active) { if (!raf) raf = requestAnimationFrame(tick); if (art) notes(art); return; }
+		const t = ++turn, keep = shown.split('|')[0] === String(id), path = art ? '' : MobArt.pathOf(ctx);
 		shown = key;
-		let mob = null;
+		if (!art) { color.reset(NEUTRAL); color.source(null); source = null; check([['hint', 'Lendo o arquivo…']]); }
+		let src = null, mob = null;
 		try {
-			mob = art ? mobOfBytes(colored(art), art.act) : await (fileOf(x) ? loadArt(fileOf(x)) : loadMob(id));
+			src = await MobArt.current(ctx);
+			if (src) mob = mobOfBytes(art ? colored(art) : src.spr, src.act0);
+			else if (path && !/\.gr2$/i.test(path)) mob = await loadMob(id);
 		} catch { /* fica sem desenho */ }
 		if (t !== turn || !visible()) return;
-		viewer.open(nameOf(id), mobSource(mob ? Promise.resolve(mob) : Promise.resolve(null), pixels), { extra: pixels.switches, keep, missing: 'Sem desenho em sprite (modelo 3D, invisível ou arquivo que não está no PC).' });
+		viewer.open(nameOf(id), mobSource(Promise.resolve(mob), pixels), { extra: pixels.switches, keep, missing: 'Sem desenho em sprite (modelo 3D, invisível ou arquivo que não está no PC).' });
 		if (!raf) raf = requestAnimationFrame(tick);
-		if (art) { color.source(art.spr); if (!same(color.value, art.color)) color.reset(art.color); check(art.notes); source = null; return; }
-		color.reset(NEUTRAL);
-		color.source(null);
-		source = null;
-		check([['hint', 'Lendo o arquivo…']]);
-		const path = fileOf(x) ? DIR + fileOf(x).toLowerCase() : DB.getBodyPath(id, 0);
-		const [spr, act] = mob ? await Promise.all(['spr', 'act'].map(e => ItemImage.fetchBytes(`${path}.${e}`))) : [];
-		if (t !== turn) return;
-		if (!spr || !act) { check([['w', 'Não achei os arquivos deste desenho: a cor não pode ser mudada.']]); return; }
-		source = { key: path, name: label(x), spr, act };
-		color.source(spr);
-		check([['hint', SpriteFile.inspect(spr, act, { actions: SpriteFile.MONSTER, anchors: false }).info]]);
+		if (art) { source = null; color.source(art.spr); if (!same(color.value, art.color)) color.reset(art.color); notes(art); return; }
+		if (!src) { check([['w', 'Não achei os arquivos deste desenho: a cor não pode ser mudada.']]); return; }
+		source = src;
+		color.source(src.spr);
+		check([['hint', SpriteFile.inspect(src.spr, src.act0, { actions: SpriteFile.MONSTER, anchors: false }).info]]);
 	}
-	/** Cor nova: o desenho que está na tela vira um arquivo desta aba. Cor zerada num desenho que não veio de arquivo desfaz a troca. */
+	const notes = art => check([...(art.notes || []), ...(art.from !== undefined && !SpriteFile.isNeutral(art.color) ? [['k', 'Cor nova sobre o desenho atual.']] : []), ...(art.act !== art.act0 ? [['k', 'Sons mudados na aba Sons.']] : [])]);
+	/** Cor nova: o desenho que está na tela vira um arquivo desta aba. Voltou ao que era (cor e sons)? A troca some sozinha. */
 	function recolor(v) {
-		const art = ctx.art(), pending = now().s === PENDING && art;
-		if (pending && art.from !== undefined && SpriteFile.isNeutral(v)) { ctx.setArt(null); put({ s: art.from }); }
-		else if (pending) { ctx.setArt({ ...art, color: v }); put({}); }
-		else if (source && !SpriteFile.isNeutral(v)) {
-			ctx.setArt({ key: source.key, name: source.name, spr: source.spr, act: source.act, color: v, from: now().s, notes: [['k', 'Cor nova sobre o desenho atual.']] });
-			put({ s: PENDING });
-		} else return;
+		if (!MobArt.pending(ctx) && (!source || SpriteFile.isNeutral(v))) return;
+		MobArt.edit(ctx, source, { color: v });
 		paint();
+	}
+	/** Desenho trocado: os sons passam a ser os dele. Quem tinha som mudado pode ficar com os seus. */
+	async function swap(change) {
+		const id = ctx.sel(), old = await MobArt.kept(ctx).catch(() => null);
+		if (id !== ctx.sel()) return;
+		change();
+		paint();
+		if (old) toast('Agora valem os sons deste desenho.', 'ok', { label: 'Manter os meus sons', run: async () => {
+			if (id !== ctx.sel()) { toast('Volte à aba daquele monstro para manter os sons.', 'warn'); return; }
+			try { if (await MobArt.restore(ctx, id, old)) { ctx.refresh(); toast('Os seus sons continuam, no desenho novo.'); } else toast('Este desenho não aceita sons.', 'bad'); } catch (error) { toast(error.message || String(error), 'bad'); }
+		} });
 	}
 	async function take(pair, files) {
 		if (!pair.spr || !pair.act) { toast(`Falta o .${pair.spr ? 'act' : 'spr'} de ${pair.name}: o desenho precisa dos dois.`, 'bad'); return; }
@@ -172,10 +163,8 @@ export function create(ctx) {
 			if (r.errors.length) { check(r.errors.map(e => ['e', e])); toast('Este desenho não pode ser usado: veja o motivo no cartão Desenho.', 'bad'); return; }
 			const waves = await readSounds(files, act);
 			if (id !== ctx.sel()) return;
-			ctx.setArt({ key: `${pair.name}|${Date.now()}`, name: pair.name, spr, act, sounds: waves, color: { ...NEUTRAL }, notes: [...(waves.length ? [['k', soundNote(waves.length)]] : []), ...r.warns.map(w => ['w', w]), ...(r.warns.length ? [] : [['k', 'Tudo certo com o desenho.']]), ['hint', r.info]] });
-			put({ s: PENDING });
-			color?.reset(NEUTRAL);
-			paint();
+			const art = { key: `${pair.name}|${Date.now()}`, name: pair.name, spr, act0: act, act, sounds: waves, color: { ...NEUTRAL }, notes: [...(waves.length ? [['k', soundNote(waves.length)]] : []), ...r.warns.map(w => ['w', w]), ...(r.warns.length ? [] : [['k', 'Tudo certo com o desenho.']]), ['hint', r.info]] };
+			await swap(() => { ctx.setArt(art); put({ s: PENDING }); color?.reset(NEUTRAL); });
 		} catch (error) { toast(error.message || String(error), 'bad'); }
 	}
 	async function load(promise) {
@@ -204,9 +193,7 @@ export function create(ctx) {
 			const id = [...pick.chosen][0], mob = await loadMob(id);
 			if (!mob) { toast(`${nameOf(id)} não tem desenho em sprite (modelo 3D ou invisível).`, 'bad'); return; }
 			ctx.closeDialog();
-			ctx.setArt(null);
-			put({ s: String(id) });
-			paint();
+			swap(() => { ctx.setArt(null); put({ s: String(id) }); });
 		});
 	}
 	async function clean() {
@@ -222,7 +209,7 @@ export function create(ctx) {
 		if (focus !== name) name.value = made ? x.n : ctx.sel() ? nameOf(ctx.sel()) : '';
 		name.disabled = !made || busy;
 		$('.mv-nh').textContent = made ? 'Até 23 letras; letra com acento conta duas.' : 'Só dá para mudar o nome de monstro criado aqui.';
-		const text = f ? label(x) : '\u00a0';
+		const text = f ? MobArt.label(ctx) : '\u00a0';
 		$('.mv-now b').textContent = text;
 		$('.mv-now').title = text;
 		for (const b of $$('.mv [data-a]')) b.disabled = busy || (b.dataset.a === 'back' && !x.s) || (b.dataset.a === 'nofx' && !x.e);
@@ -246,7 +233,7 @@ export function create(ctx) {
 		const a = e.target.closest('.mv-r [data-a]')?.dataset.a;
 		if (a === 'other') other();
 		else if (a === 'files' || a === 'folder') load(Intake.choose({ folder: a === 'folder' }));
-		else if (a === 'back') { ctx.setArt(null); put({ s: '' }); paint(); }
+		else if (a === 'back') swap(() => { ctx.setArt(null); put({ s: '' }); });
 		else if (a === 'fx') MobFx.open(ctx, { title: 'Efeitos ligados no monstro', chosen: effects(now()), done: ids => { put({ e: ids }); paint(); } });
 		else if (a === 'nofx') { put({ e: null }); paint(); }
 		else if (a === 'clean') clean();

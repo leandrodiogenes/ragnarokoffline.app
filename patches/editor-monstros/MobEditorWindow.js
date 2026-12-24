@@ -5,6 +5,7 @@
  * - Lista de todos os monstros do servidor com filtros; abas dos abertos (DocTabs); Ficha (só leitura), Drops e Histórico.
  * - Novo monstro (#1048): NovoMonstro (copiar ou do zero), aba Onde nasce (MobWherePane) e Desativar. Aparência (#1049): MobVisualPane.
  *   Nome, desenho, tamanho e mapas são o terceiro texto do rascunho, `draftE` (MobExtra); arquivo ainda não enviado fica em `art`.
+ * - Sons (#1224): MobSoundPane. Moram no desenho, então contam como mudança de desenho (`s` do `draftE`); o número da aba vem do arquivo (MobArt).
  * - Rascunho (#1216, DEC-53): o monstro novo nasce fora do jogo (`nv` 3). Criar monstro… (`publicar`) põe; Descartar rascunho apaga de vez.
  * - PonteMonstro (#1090): outro programa manda o desenho pelo launcher e o rascunho aparece aqui.
  * - Habilidades (MobSkillPane) e Chefe e fases (MobBossPane) (#1050, #1051): o quarto texto do rascunho, `draftL` (MobLuta).
@@ -34,6 +35,8 @@ import MobFichaPane from './MobFichaPane.js';
 import MobDropsPane from './MobDropsPane.js';
 import MobAttrPane from './MobAttrPane.js';
 import MobVisualPane from './MobVisualPane.js';
+import MobSoundPane from './MobSoundPane.js';
+import MobArt from './MobArt.js';
 import MobWherePane from './MobWherePane.js';
 import MobSkillPane from './MobSkillPane.js';
 import MobBossPane from './MobBossPane.js';
@@ -93,6 +96,7 @@ const CSS = `
 .me-head .sub{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .me-tabs{margin:6px var(--ui-pad) 0;flex:none}
 .me-tabs .c{display:inline-block;min-width:2ch;text-align:center}
+.me-tabs>button{padding-left:7px;padding-right:7px}   /* as nove abas cabem no tamanho mínimo com a letra 14 */
 .me-panes{flex:1;min-height:0;position:relative}
 .pane{position:absolute;inset:0;display:flex;padding:var(--ui-pad);overflow:hidden}
 .pane[hidden]{display:none}
@@ -116,7 +120,7 @@ const CSS = `
 .ui-dialog .box.wide{width:min(900px,94%);height:86%}
 `;
 
-const win = new GUIComponent('MobEditorWindow', CSS + MobPicker.CSS + DropRate.CSS + MobFichaPane.CSS + MobDropsPane.CSS + MobAttrPane.CSS + MobVisualPane.CSS + MobWherePane.CSS + NovoMonstro.CSS + MobSkillPane.CSS + MobBossPane.CSS);
+const win = new GUIComponent('MobEditorWindow', CSS + MobPicker.CSS + DropRate.CSS + MobFichaPane.CSS + MobDropsPane.CSS + MobAttrPane.CSS + MobVisualPane.CSS + MobSoundPane.CSS + MobWherePane.CSS + NovoMonstro.CSS + MobSkillPane.CSS + MobBossPane.CSS);
 win.render = () => `<div id="MobEditorWindow" class="ui-win ui-scope">
 <div class="me-title ui-win-title"><span class="ui-title-text">Editor de monstros<small>só GM · muda na hora, sem reiniciar</small></span>
 	<button class="ui-titlebtn me-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x me-close" title="Fechar (Esc)">×</button></div>
@@ -134,8 +138,8 @@ win.render = () => `<div id="MobEditorWindow" class="ui-win ui-scope">
 		<div class="me-open" title="Monstros abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa"></div>
 		<div class="me-head"><span class="me-pic"></span><div class="who"><h3><span class="me-name">Escolha um monstro na lista</span><span class="me-tag"></span></h3><div class="sub me-sub">&nbsp;</div></div>
 			<button class="ui-btn pri me-pub none" title="Mostra o resumo e põe o monstro no jogo">Criar monstro…</button><button class="ui-btn me-off" disabled>Desativar</button><button class="ui-btn me-best" disabled title="Abre o Bestiário neste monstro">Ver no Bestiário</button></div>
-		<div class="ui-tabs me-tabs"><button data-p="ficha">Ficha</button><button data-p="attr">Atributos <span class="c me-an">0</span></button><button data-p="visual">Aparência <span class="c me-vn">0</span></button><button data-p="skills">Habilidades <span class="c me-sn">0</span></button><button data-p="boss">Chefe e fases <span class="c me-bn">0</span></button><button data-p="drops">Drops <span class="c me-dn">0</span></button><button data-p="mapas">Onde nasce <span class="c me-wn">0</span></button><button data-p="hist">Histórico <span class="c me-hn">0</span></button></div>
-		<div class="me-panes">${MobFichaPane.HTML}${MobAttrPane.HTML}${MobVisualPane.HTML}${MobSkillPane.HTML}${MobBossPane.HTML}${MobDropsPane.HTML}${MobWherePane.HTML}
+		<div class="ui-tabs me-tabs"><button data-p="ficha">Ficha</button><button data-p="attr">Atributos <span class="c me-an">0</span></button><button data-p="visual">Aparência <span class="c me-vn">0</span></button><button data-p="sons">Sons <span class="c me-son">0</span></button><button data-p="skills">Habilidades <span class="c me-sn">0</span></button><button data-p="boss">Chefe e fases <span class="c me-bn">0</span></button><button data-p="drops">Drops <span class="c me-dn">0</span></button><button data-p="mapas">Onde nasce <span class="c me-wn">0</span></button><button data-p="hist">Histórico <span class="c me-hn">0</span></button></div>
+		<div class="me-panes">${MobFichaPane.HTML}${MobAttrPane.HTML}${MobVisualPane.HTML}${MobSoundPane.HTML}${MobSkillPane.HTML}${MobBossPane.HTML}${MobDropsPane.HTML}${MobWherePane.HTML}
 			<div class="pane" data-p="hist" hidden><div class="col"><div class="hint">Cada salvamento guarda como era antes, de tudo, inclusive o que foi mudado neste monstro pela aba Onde cai do Editor de itens.</div>
 				<div class="ui-panel me-hist"><table class="ui-table"><thead><tr><th>Quando</th><th>Quem</th><th>O que mudou</th><th></th></tr></thead><tbody class="me-hb"></tbody></table></div></div></div></div>
 	</div>
@@ -152,7 +156,7 @@ win.keepOpen = false;
 
 const $ = sel => win.getRoot()?.querySelector(sel);
 const $$ = sel => [...(win.getRoot()?.querySelectorAll(sel) || [])];
-const toast = (text, kind = 'ok') => UiTheme.winToast(win, text, kind);
+const toast = (text, kind = 'ok', action = null) => UiTheme.winToast(win, text, kind, 0, action);
 
 // ---------------------------------------------------------------- servidor
 let ask = null;
@@ -174,7 +178,8 @@ async function training(line) {
 let cat = null;                 // Map id → monstro (MobPicker)
 let edited = new Set();         // monstros com drop editado
 let openTabs = [], act = null;  // { id, saved, draft, savedA, draftA, savedE, draftE, art, ficha, temp }; textos das edições: drops, atributos (A), aparência e mapas (E), luta (L)
-let busy = false, docTabs = null, fichaPane = null, dropsPane = null, attrPane = null, visualPane = null, wherePane = null, skillPane = null, bossPane = null, resizer = null;
+let paneCtx = null;   // o que as abas recebem da janela
+let busy = false, docTabs = null, fichaPane = null, dropsPane = null, attrPane = null, visualPane = null, soundPane = null, wherePane = null, skillPane = null, bossPane = null, resizer = null;
 const nameOf = id => MobPicker.nameOf(id);
 const DRAFT = MobPicker.DRAFT;
 const dirty = t => !!t && (t.draft !== t.saved || t.draftA !== t.savedA || t.draftE !== t.savedE || t.draftL !== t.savedL);
@@ -326,6 +331,7 @@ function paint() {
 	fichaPane?.paint();
 	attrPane?.paint();
 	visualPane?.paint();
+	soundPane?.paint();
 	skillPane?.paint();
 	bossPane?.paint();
 	dropsPane?.paint();
@@ -338,6 +344,7 @@ function foot() {
 	$('.me-dn').textContent = String(dropsPane?.count() || 0);
 	$('.me-an').textContent = String(attrPane?.count() || 0);
 	$('.me-vn').textContent = String(act ? MobExtra.changes('', act.draftE, ['s', 'z', 'e']) : 0);
+	$('.me-son').textContent = String(act && f ? MobArt.countSounds(paneCtx, foot) : 0);
 	const luta = act && f ? MobLuta.counts(act.draftL, f.lu0) : { all: 0, boss: 0 };
 	$('.me-sn').textContent = String(luta.all);
 	$('.me-bn').textContent = String(luta.boss);
@@ -356,8 +363,9 @@ function foot() {
 	if (act) docTabs?.mark(act.id, { dirty: d, temp: act.temp });
 }
 function setTab(tab) {
-	prefs.tab = ['ficha', 'attr', 'visual', 'skills', 'boss', 'drops', 'mapas', 'hist'].includes(tab) ? tab : 'drops';
+	prefs.tab = ['ficha', 'attr', 'visual', 'sons', 'skills', 'boss', 'drops', 'mapas', 'hist'].includes(tab) ? tab : 'drops';
 	prefs.save?.();
+	if (prefs.tab !== 'sons') soundPane?.stop();
 	$$('.me-tabs > button').forEach(b => b.classList.toggle('on', b.dataset.p === prefs.tab));
 	$$('.me-panes > .pane').forEach(p => (p.hidden = p.dataset.p !== prefs.tab));
 	paint();
@@ -484,6 +492,7 @@ const help = () => dialog(`<h3>Editor de monstros</h3>
 	<p><b>Atributos:</b> embaixo de cada número aparece o que ele faz com o <b>seu</b> personagem. Em <b>Desafio</b> você diz o que quer (durar 60 s, tirar 20% do seu HP) e a janela acha os números. <b>Testar no Campo de Treino</b> põe o monstro na sua frente sem salvar nada; lá não cai loot. Bestiário, Álbum e Arsenal contam sempre pelo monstro original.</p>
 	<p><b>Novo monstro:</b> copia um que existe ou começa do zero. Nasce como <b>rascunho</b>: mude tudo e teste no Campo de Treino; <b>Criar monstro…</b> põe no jogo e <b>Descartar rascunho</b> apaga de vez. Depois de criado, ele só aparece quando você invoca ou escolhe um mapa em <b>Onde nasce</b>, e não conta para Bestiário, Álbum nem Caçadas até você ligar. <b>Desativar</b> tira ele do jogo sem apagar nada.</p>
 	<p><b>Aparência:</b> desenho de outro monstro, arquivo seu (.spr e .act), cor e tamanho. O desenho original do jogo nunca é mexido.</p>
+	<p><b>Sons:</b> o que toca em cada pose e em que quadro. Use os de outro monstro ou um arquivo seu. Eles moram no desenho: trocar o desenho traz os sons do novo.</p>
 	<p><b>Habilidades:</b> cada linha é uma frase: quando, o quê, em quem e com que frequência. Clique numa para mudar à direita. As do jogo que você tira ficam no fim, para devolver.</p>
 	<p><b>Chefe e fases:</b> o monstro criado pode virar chefe ou MVP. As fases mudam força, tamanho, efeitos, fala e capangas quando o HP chega na porcentagem escolhida, em qualquer monstro.</p>
 	<p><b>Chance:</b> é a que vale no jogo e não muda com as taxas do servidor. Equipamento cai no máximo 1 por abate, parte das vezes com afixos.</p>
@@ -520,7 +529,7 @@ win.onKeyDown = function (event) {
 	if (!closeDialog()) this.close();
 	return false;
 };
-win.onRemove = function () { fichaPane?.stop(); visualPane?.stop(); };
+win.onRemove = function () { fichaPane?.stop(); visualPane?.stop(); soundPane?.stop(); };
 let start = Promise.resolve();   // a lista de monstros chegou (nomes e filtros)
 win.onAppend = function () {
 	resizer?.apply();
@@ -545,7 +554,7 @@ win.init = function () {
 	this._host.style.top = '50px';
 	this.draggable('.me-title');
 	resizer = WinResize.attach(this, { box: () => $('#MobEditorWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH } });
-	const ctx = { $, $$, prefs, toast, esc, call, dialog, closeDialog, nameOf, visible, root: () => win.getRoot(), busy: () => busy, sel: () => act?.id || 0, ficha: () => act?.ficha || null, draft: () => act?.draft || '',
+	const ctx = paneCtx = { $, $$, prefs, toast, refresh: () => paint(), esc, call, dialog, closeDialog, nameOf, visible, root: () => win.getRoot(), busy: () => busy, sel: () => act?.id || 0, ficha: () => act?.ficha || null, draft: () => act?.draft || '',
 		write: text => { if (act) { act.draft = text; foot(); } }, attrs: () => act?.draftA || '', writeAttrs: text => { if (act) { act.draftA = text; foot(); } }, training, step: (line, text) => step(line, text, false, false),
 		extra: () => act?.draftE || '', writeExtra: text => { if (act) { act.draftE = text; foot(); } }, luta: () => act?.draftL || '', savedLuta: () => act?.savedL || '', writeLuta: text => { if (act) { act.draftL = text; foot(); } }, type: () => bossPane?.type() || 0,
 		art: () => act?.art || null, setArt: art => { if (act) act.art = art; },
@@ -554,6 +563,7 @@ win.init = function () {
 	dropsPane = MobDropsPane.create(ctx);
 	attrPane = MobAttrPane.create(ctx);
 	visualPane = MobVisualPane.create(ctx);
+	soundPane = MobSoundPane.create(ctx);
 	wherePane = MobWherePane.create(ctx);
 	skillPane = MobSkillPane.create(ctx);
 	bossPane = MobBossPane.create(ctx);
