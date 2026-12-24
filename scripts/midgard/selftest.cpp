@@ -66,6 +66,7 @@
 #include "mobluta.hpp"
 #include "mobnovo.hpp"
 #include "mapmobs.hpp"
+#include "npcedit.hpp"
 #include "treino.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
@@ -3458,6 +3459,63 @@ void midgard_selftest() {
 					if (!m_read)
 						ShowInfo("MGT mapa resposta: %.900s\n", midgard::ui_last_reply.c_str());
 					check("mapmobs: ler, mudar, tirar, por, recusar, reload, reinicio e voltar ao original", m_read && m_set && m_rev && m_less && m_no && m_boot && m_db && m_orig);
+					{   // Editor de NPCs (#1204), no mesmo mapa vazio
+						auto ne = [&](const std::string& t) { midgard::npcedit_ui(0, sd, t.c_str()); };
+						auto nid = []() { const std::string& r = midgard::ui_last_reply; const size_t q = r.find("\"id\":"); return q == std::string::npos ? std::string("0") : std::to_string(std::atoi(r.c_str() + q + 5)); };
+						auto nrev = [](const std::string& id) { const std::string& r = midgard::ui_last_reply; size_t q = r.find("[" + id + ","); if (q == std::string::npos) return std::string("0"); q = r.find(",\"", q) + 2; return r.substr(q, r.find('"', q) - q); };
+						auto nd_of = [](const std::string& id) { return npc_name2id(("midgard_npc_" + id).c_str()); };
+						const std::string at = std::to_string(cx) + "." + std::to_string(cy), beside = std::to_string(cx + 1) + "." + std::to_string(cy);
+						const int32 count0 = md.npc_num;
+						ne("500 salvar 0 0 e=1;n=Mestre%20Jos%C3%A9;m=" + home + ";p=" + at + ";d=4;z=2;s=744;f=janela;w=Alquimia;t=Diz%20%22oi%22%20%5C%0A%0Ae%20'tchau'%20%2F%2F%20fim%20%7D");
+						const std::string id = nid();
+						npc_data* nd = nd_of(id);
+						const bool n_new = has("ok|{") && nd != nullptr && nd->m == m && nd->x == cx && nd->y == cy && nd->ud.dir == 4 && nd->size == 2 && nd->class_ == 744 && std::string(nd->name) == "Mestre Jos\xC3\xA9" && nd->u.scr.script != nullptr && md.npc_num == count0 + 1;
+						const std::string rv = nrev(id);
+						bool n_no = true;
+						for (const std::string& bad : std::initializer_list<std::string>{ "e=1;n=B;m=" + home + ";p=" + at + ";d=4;z=0;s=744;f=enfeite", "e=1;n=;m=" + home + ";p=" + beside + ";d=4;z=0;s=744;f=enfeite", "e=1;n=B;m=nao_existe;p=5.5;d=4;z=0;s=744;f=enfeite",
+								"e=1;n=B;m=" + home + ";p=9999.5;d=4;z=0;s=744;f=enfeite", "e=1;n=B;m=" + home + ";p=" + beside + ";d=8;z=0;s=744;f=enfeite", "e=1;n=B;m=" + home + ";p=" + beside + ";d=4;z=0;s=32767;f=enfeite", "e=1;n=B;m=" + home + ";p=" + beside + ";d=4;z=0;s=4001;f=enfeite",
+								"e=1;n=B;m=" + home + ";p=" + beside + ";d=4;z=0;s=744;f=fala", "e=1;n=B;m=" + home + ";p=" + beside + ";d=4;z=0;s=744;f=janela;w=a%22b", "e=1;n=B%23x;m=" + home + ";p=" + beside + ";d=4;z=0;s=744;f=enfeite", "e=1;n=B;n=C;m=" + home + ";p=" + beside + ";d=4;z=0;s=744;f=enfeite", "x" }) {
+							ne("501 salvar 0 0 " + bad);
+							if (!has("err|")) {
+								n_no = false;
+								ShowInfo("MGT npc aceitou: %s\n", bad.c_str());
+							}
+						}
+						ne("502 salvar " + id + " 1 e=0;n=B;m=" + home + ";p=" + at + ";d=4;z=0;s=744;f=enfeite");
+						n_no = n_no && has("err|Outro GM") && md.npc_num == count0 + 1;
+						sd->group = player_group_db.find(0);
+						ne("503 lista");
+						n_no = n_no && has("err|");
+						sd->group = who;
+						// vira personagem sentado, ao lado; o antigo sai do mapa
+						ne("504 salvar " + id + " " + rv + " e=1;n=Ana;m=" + home + ";p=" + beside + ";d=2;z=0;s=4259;a=0.5.3.2.0.100.0.0.0.0.0.1;f=fala;t=Oi");
+						nd = nd_of(id);
+						const bool n_look = has("ok|{") && nd != nullptr && nd->x == cx + 1 && nd->vd.look[LOOK_BASE] == 4259 && nd->vd.sex == 0 && nd->vd.look[LOOK_HAIR] == 5 && nd->vd.look[LOOK_HAIR_COLOR] == 3 && nd->vd.look[LOOK_CLOTHES_COLOR] == 2 && nd->vd.look[LOOK_HEAD_TOP] == 100 && nd->vd.dead_sit == 2 && md.npc_num == count0 + 1;
+						// @reloadscript e reinício: voltam sozinhos
+						if (nd != nullptr)
+							npc_unload(nd, true);
+						const bool n_back = nd_of(id) == nullptr && midgard::npcedit_step() == 1 && nd_of(id) != nullptr && midgard::npcedit_step() == 0;
+						if (nd_of(id) != nullptr)
+							npc_unload(nd_of(id), true);
+						midgard::npcedit_init();
+						const bool n_db = midgard::npcedit_step() >= 1 && nd_of(id) != nullptr && nd_of(id)->vd.dead_sit == 2;
+						ne("505 lista");
+						ne("506 salvar " + id + " " + nrev(id) + " e=0;n=Ana;m=" + home + ";p=" + beside + ";d=2;z=0;s=1002;f=enfeite");
+						const bool n_hide = has(("[" + id + ",0,").c_str()) && nd_of(id) == nullptr && md.npc_num == count0;
+						ne("507 salvar " + id + " " + nrev(id) + " e=1;n=Ana;m=" + home + ";p=" + beside + ";d=2;z=1;s=1002;f=enfeite");
+						const bool n_mob = nd_of(id) != nullptr && nd_of(id)->class_ == 1002 && nd_of(id)->size == 1;
+						const std::string last = nrev(id);
+						ne("508 hist " + id);
+						const bool n_hist = has("n=Mestre%20Jos%C3%A9;") && has("%27tchau%27");
+						ne("509 apagar " + id + " " + last);
+						const bool n_del = has("ok|{") && nd_of(id) == nullptr && md.npc_num == count0;
+						ne("510 apagados");
+						const bool n_gone = has(("[" + id + ",\"").c_str());
+						ne("511 lista");
+						const bool n_seed = has("Mestre%20Alquimista;m=arpg_hub;p=161.124;d=4;");
+						ShowInfo("MGT npc: novo %d recusas %d visual %d volta %d banco %d esconder %d monstro %d hist %d apagar %d apagados %d alquimia %d\n", n_new, n_no, n_look, n_back, n_db, n_hide, n_mob, n_hist, n_del, n_gone, n_seed);
+						check("npcedit: criar, recusar, trocar visual, voltar sozinho, esconder, historico e apagar", n_new && n_no && n_look && n_back && n_db && n_hide && n_mob && n_hist && n_del && n_gone && n_seed);
+					}
 					wipe();
 					md.users -= 1;
 					std::copy(before.begin(), before.end(), std::begin(md.moblist));

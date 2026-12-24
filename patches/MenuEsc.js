@@ -21,6 +21,7 @@ import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import BattleMode from 'Controls/BattleMode.js';
 import HudButtonDock from 'UI/Components/HudButtonDock/HudButtonDock.js';
+import JanelaHub from 'UI/Components/JanelaHub/JanelaHub.js';
 import TouchScroll from 'UI/TouchScroll.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { hotkeyTyping, mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
@@ -231,12 +232,7 @@ function collect() {
 		hudBtn?.querySelectorAll('.ui-hudname').forEach(x => x.remove());
 		const art = hudBtn?.innerHTML.trim() || '';
 		const k = Hotkeys.label(e.icon?.hotkey?.());   // tecla do módulo, do hub (#573)
-		list.push({ id: `hud:${e.id}`, c, l: e.label, i: art ? null : i, art, kw, badge, note, k, run() {
-			const base = String(e.id).replace(/Icon$/, '');
-			const win = [base, `${base}Window`].map(comp).find(shown);
-			if (win) return win.focus?.();
-			iroot?.querySelector('button')?.click();
-		} });
+		list.push({ id: `hud:${e.id}`, c, l: e.label, i: art ? null : i, art, kw, badge, note, k, run: () => JanelaHub.openEntry(e) });
 	}
 	// Cartões de módulos sem botão na HUD (ex.: Contador de Loot, épico 51): cada um empurra uma função que devolve
 	// { id, c, l, i, kw, note, run } em globalThis.__escTiles; é lida a cada abertura (o "Ligado" fica atual).

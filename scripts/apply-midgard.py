@@ -474,6 +474,24 @@ ACMD_FUNC(mapmobui)
 }
 ''')
 
+# @npcedui: Editor de NPCs (épico 80, #1204, npcedit.hpp). Só GM 99.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(npcedui)', 'ACMD_DEF(npcedui), // Midgard: editor de NPCs')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_npcedui', '''
+/* @npcedui -- editor de NPCs. Marker: atcommand_midgard_npcedui */
+#include "../map/midgard/npcedit.hpp"
+ACMD_FUNC(npcedui)
+{
+	return midgard::npcedit_ui(fd, sd, message);
+}
+''')
+# npc_parse_script é interno do npc.cpp: o módulo entra por aqui.
+add_once(server / 'src/map/npc.cpp', 'npc_midgard_parse(', '''
+// Midgard: NPC criado com o jogo aberto (#1204, midgard/npcedit.cpp). `text` é a linha do NPC inteira, com o script.
+const char* npc_midgard_parse(char* w1, char* w2, char* w3, char* w4, const char* text) {
+	return npc_parse_script(w1, w2, w3, w4, text, text, "midgard/npcedit");
+}
+''')
+
 # @ponteui: aperto de mão da ponte por pacote (épico 53, #773, ponte.hpp). O pacote 0x0CF0 entra no clif mais abaixo.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ponteui)', 'ACMD_DEF(ponteui), // Midgard: ponte por pacote')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_ponteui', '''

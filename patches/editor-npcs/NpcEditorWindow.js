@@ -1,0 +1,657 @@
+/**
+ * UI/Components/NpcEditor/NpcEditorWindow.js — Editor de NPCs (épico 80, #1205): criar, mudar, esconder e apagar NPCs com o jogo aberto.
+ * Só GM 99. Servidor: módulo Midgard `npcedit` (@npcedui, formatos no npcedit.hpp). Plano: docs/editor-npcs/PLANO.md; telas: docs/editor-npcs/tela-*.jpg.
+ *
+ * - Nada vale até Salvar; depois vale na hora, sem reiniciar. O rascunho é por NPC: trocar de NPC, de mapa ou teleportar não perde o que não foi salvo.
+ * - Aparência: NPC do jogo, monstro (MobPicker), homúnculo ou personagem (ItemPicker para as peças). Lugar: AreasNoChao. Janela que abre: JanelaHub.
+ * - Texto do NPC (o que o servidor guarda): NpcTexto. Desenho no canvas: NpcDesenho.
+ * - Abrir de fora: globalThis.__npcEditor.open(id?). Cartão no Esc e atalho (sem tecla de fábrica).
+ * Instalado por scripts/mochila/editor_npcs.py.
+ */
+import GUIComponent from 'UI/GUIComponent.js';
+import UIManager from 'UI/UIManager.js';
+import Preferences from 'Core/Preferences.js';
+import Session from 'Engine/SessionStorage.js';
+import MonsterTable from 'DB/Monsters/MonsterTable.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import ItemEditLive from 'UI/Components/ItemEditor/ItemEditLive.js';
+import MobPicker, { lower } from 'UI/Components/ItemEditor/MobPicker.js';
+import { HTML as ITEM_HTML, CSS as ITEM_CSS, attach as attachItems, nameOf as itemName } from 'UI/Components/ItemEditor/ItemPicker.js';
+import { lookOf } from 'UI/Components/ItemVisual/ItemVisual.js';
+import { mapDisplay } from 'UI/Components/Tooltips/MobTooltip.js';
+import AreasNoChao from 'UI/Components/MapaMonstros/AreasNoChao.js';
+import JanelaHub from 'UI/Components/JanelaHub/JanelaHub.js';
+import { LOOK, NAME_BYTES, TALK_BYTES, bytes, missing, read, write } from './NpcTexto.js';
+import { exists, homIds, npcIds, paint as paintNpc, sourceOf } from './NpcDesenho.js';
+
+const prefs = Preferences.get('NpcEditorWindow', { w: 0, h: 0, here: false, tab: 'look' }, 1.0);
+const SIZE = { minW: 820, minH: 600, defW: 940, defH: 700 };
+const FRAME = 120, STEP = 96;
+const COLOR = '#ffd35c';   // tema: dado (marca do NPC no chão)
+const SOURCES = [['npc', 'NPC do jogo'], ['mob', 'Monstro'], ['char', 'Personagem'], ['hom', 'Homúnculo']];
+const KINDS = [['janela', 'Abre uma janela'], ['fala', 'Só conversa'], ['enfeite', 'Enfeite']];
+const SIZES = [[1, 'Pequeno'], [0, 'Normal'], [2, 'Grande']];
+const DIRS = [[3, '↙', 'Sudoeste'], [4, '↓', 'Sul (de frente)'], [5, '↘', 'Sudeste'], [2, '←', 'Oeste'], [-1], [6, '→', 'Leste'], [1, '↖', 'Noroeste'], [0, '↑', 'Norte (de costas)'], [7, '↗', 'Nordeste']];
+const DIR_ORDER = [1, 0, 7, 2, -1, 6, 3, 4, 5];
+const DIR = new Map(DIRS.map(d => [d[0], d]));
+const NPC_KINDS = [['', 'Todos'], ['f', 'Mulheres'], ['m', 'Homens'], ['o', 'Objetos e outros']];
+const JOBS = [['1ª e 2ª classe', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 23, 24, 25, 4046, 4047, 4049]],
+	['Transcendente', [4008, 4009, 4010, 4011, 4012, 4013, 4015, 4016, 4017, 4018, 4019, 4020, 4021]],
+	['3ª classe', [4054, 4055, 4056, 4057, 4058, 4059, 4066, 4067, 4068, 4069, 4070, 4071, 4072]],
+	['4ª classe', [4252, 4253, 4254, 4255, 4256, 4257, 4258, 4259, 4260, 4261, 4262, 4263, 4264, 4302, 4303, 4304, 4305, 4306, 4307, 4308]]];
+const ONE_SEX = new Map([[19, 1], [4020, 1], [4068, 1], [4263, 1], [4304, 1], [20, 0], [4021, 0], [4069, 0], [4264, 0], [4305, 0]]);
+const PARTS = [['accessory2', 'Cabeça, topo'], ['accessory3', 'Cabeça, meio'], ['accessory', 'Cabeça, baixo'], ['robe', 'Capa'], ['weapon', 'Arma'], ['shield', 'Escudo']];
+const LIMIT = { head: 99, headpalette: 99, bodypalette: 99 };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const seg = (list, k) => `<span class="ui-seg" data-seg="${k}">${list.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join('')}</span>`;
+const step = (k, label) => `<div class="ln"><span>${label}</span><div><button class="ui-iconbtn" data-st="${k}" data-d="-1">−</button><input class="ui-input num" data-look="${k}" inputmode="numeric" maxlength="2"><button class="ui-iconbtn" data-st="${k}" data-d="1">+</button></div></div>`;
+
+const CSS = `
+:host{--ui-mod:#5fa8a0}
+#NpcEditorWindow{position:relative;width:${SIZE.defW}px;height:${SIZE.defH}px;max-width:calc(100vw - 10px);max-height:calc(100vh - 10px);display:flex;flex-direction:column}
+.ne-title{touch-action:none}
+.hint{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px)}
+.ne-main{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr);gap:var(--ui-pad)}
+.ne-side,.ne-edit{display:flex;flex-direction:column;gap:var(--ui-gap);min-height:0;min-width:0}
+.ne-list{flex:1;min-height:0;overflow:hidden scroll;position:relative}
+.ne-row{display:flex;align-items:center;gap:8px;height:52px;box-sizing:border-box;padding:2px 10px 2px 6px;cursor:pointer}
+.ne-row:hover{background:var(--ui-tile-h)}.ne-row.on{background:var(--ui-sel);box-shadow:inset 3px 0 0 var(--ui-ac)}
+.ne-row canvas{width:44px;height:44px;flex:none}.ne-row .t{flex:1;min-width:0}
+.ne-row b,.ne-row small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ne-row b{font-weight:600}
+.ne-row small{color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}.ne-row.off canvas,.ne-row.off b{opacity:.5}
+.ne-row .dot{width:8px;height:8px;border-radius:50%;flex:none}.ne-row.dirty .dot{background:var(--ui-warn)}
+.ne-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--ui-tx-3);pointer-events:none}
+.ne-side .ui-switch{flex:none}
+.ne-top{display:grid;grid-template-columns:190px minmax(0,1fr);gap:var(--ui-pad);flex:none}
+.ne-stage{position:relative;height:190px;border:1px solid var(--ui-line);border-radius:var(--ui-r-md);background:var(--ui-well)}
+.ne-stage canvas{width:100%;height:100%;display:block}
+.ne-stage button{position:absolute;bottom:6px}.ne-stage .l{left:6px}.ne-stage .r{right:6px}
+.ne-stage span{position:absolute;left:44px;right:44px;bottom:12px;text-align:center;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px)}
+.ln{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;align-items:center;min-height:34px}
+.ln>span{color:var(--ui-tx-2)}.ln>div{display:flex;gap:8px;align-items:center;min-width:0}.ln .grow{flex:1;min-width:0}
+.ln .num{width:52px;text-align:right}
+.ne-sum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.ne-edit .ui-seg button{min-width:86px}
+.ne-pane{flex:1;min-height:0;overflow:hidden auto;display:flex;flex-direction:column;gap:var(--ui-gap)}
+.ne-pane[hidden],.ne-pane [hidden]{display:none}
+.ne-src{flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--ui-gap)}
+.ne-bar{display:flex;gap:8px;align-items:center;flex:none}.ne-bar .ui-search{flex:1;min-width:0}.ne-bar .ui-chip{flex:none}
+.ne-grid{flex:1;min-height:0;overflow:hidden scroll;display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));grid-auto-rows:106px;gap:6px;padding:6px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well);align-content:start}
+.ne-cell{display:flex;flex-direction:column;align-items:center;justify-content:space-between;border:1px solid transparent;border-radius:var(--ui-r-sm);cursor:pointer;padding:3px;min-width:0;box-sizing:border-box}
+.ne-cell:hover{background:var(--ui-tile-h)}.ne-cell.on{border-color:var(--ui-ac);background:var(--ui-ac-soft)}
+.ne-cell canvas{width:76px;height:76px}.ne-cell small{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 3px)}
+.ne-cell.none{cursor:default;opacity:.35}
+.ne-big{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:16px}
+.ne-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 24px;align-items:start}
+.ne-cols .ln{grid-template-columns:100px minmax(0,1fr)}.ne-cols .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ne-cols .ui-seg button{min-width:80px}.ne-cols .ui-select{flex:1;min-width:0}.ne-cols .ui-select select{width:100%}
+.ne-look{flex-direction:row;align-items:center;gap:18px}.ne-dirs{display:grid;grid-template-columns:repeat(3,38px);gap:4px}.ne-dirs button{width:38px;height:34px;padding:0;justify-content:center}
+.ne-wins{flex:1;min-height:120px;overflow:hidden scroll;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));grid-auto-rows:44px;gap:6px;align-content:start;padding:6px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well)}
+.ne-win{display:flex;gap:10px;align-items:center;padding:0 10px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);cursor:pointer;min-width:0;background:var(--ui-card)}
+.ne-win:hover{background:var(--ui-tile-h)}.ne-win.on{border-color:var(--ui-ac);background:var(--ui-ac-soft)}
+.ne-win .ic{width:28px;height:28px;flex:none;display:flex;align-items:center;justify-content:center}.ne-win .ic :is(svg,img,canvas){width:26px;height:26px}
+.ne-win b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ne-talk{flex:none;display:flex;flex-direction:column;gap:4px}.ne-talk.big{flex:1;min-height:0}
+.ne-talk .hd{display:flex;justify-content:space-between}.ne-talk textarea{resize:none;height:76px;box-sizing:border-box;width:100%}.ne-talk.big textarea{flex:1;height:auto;min-height:80px}
+.ne-pick{min-width:122px}
+.ne-foot .grow{flex:1}.ne-foot .st{min-width:230px;text-align:right;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ne-foot .ne-save,.ne-foot .ne-discard{min-width:96px}
+.ui-dialog{z-index:110}.ui-dialog[hidden]{display:none}
+.ui-dialog .box{width:min(640px,96%);max-height:92%;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.ui-dialog .box.wide{height:92%}
+.ui-dialog .box>:not(h3):not(p):not(.acts){margin:0 14px}
+.ui-dialog .acts .grow{flex:1}
+.ne-old{height:340px;overflow:hidden auto;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well);position:relative}
+.ne-old .ne-row{cursor:default}
+`;
+
+const win = new GUIComponent('NpcEditorWindow', CSS + MobPicker.CSS + ITEM_CSS);
+win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
+<div class="ne-title ui-win-title"><span class="ui-title-text">Editor de NPCs</span>
+	<button class="ui-titlebtn ne-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x ne-close" title="Fechar (Esc)">×</button></div>
+<div class="ui-win-body ne-main">
+	<div class="ne-side">
+		<div class="ne-bar"><button class="ui-btn pri ne-new" disabled>Novo NPC</button><button class="ui-btn ne-trash" title="NPCs apagados, para trazer de volta">Apagados</button></div>
+		<div class="ne-bar"><input class="ne-q" data-ui-search placeholder="Procurar NPC"></div>
+		<label class="ui-switch"><input type="checkbox" class="ne-here"><i></i>Só os deste mapa</label>
+		<div class="ui-panel ne-list"><div class="rows"></div><div class="ne-none">Lendo os NPCs…</div></div>
+	</div>
+	<div class="ne-edit">
+		<div class="ne-top">
+			<div class="ne-stage"><canvas width="380" height="380"></canvas><button class="ui-iconbtn l" title="Girar">↺</button><span></span><button class="ui-iconbtn r" title="Girar">↻</button></div>
+			<div>
+				<div class="ln"><span>Nome</span><div><input class="ui-input grow ne-name" maxlength="23" placeholder="Nome do NPC"></div></div>
+				<div class="ln"><span>Tamanho</span><div>${seg(SIZES, 'size')}</div></div>
+				<div class="ln"><span>No mapa</span><div><label class="ui-switch" title="Desligado: fica guardado aqui, mas não aparece no jogo"><input type="checkbox" class="ne-on"><i></i></label><span class="hint ne-sum ne-state"></span></div></div>
+				<div class="ln"><span>Lugar</span><div><span class="ne-sum ne-where"></span></div></div>
+				<div class="ln"><span>Ao clicar</span><div><span class="ne-sum ne-does"></span></div></div>
+			</div>
+		</div>
+		<div class="ui-tabs ne-tabs"><button data-tab="look">Aparência</button><button data-tab="place">Lugar</button><button data-tab="does">O que faz</button></div>
+		<div class="ne-pane" data-pane="look">
+			<div class="ne-bar">${seg(SOURCES, 'src')}</div>
+			<div class="ne-src" data-src="art"><div class="ne-bar"><input class="ne-aq" data-ui-search placeholder="Nome do arquivo ou ID">${NPC_KINDS.map(([v, t]) => `<button class="ui-chip" data-ak="${v}">${t}</button>`).join('')}</div><div class="ne-grid"></div></div>
+			<div class="ne-src ne-big" data-src="mob"><b class="ne-mobname"></b><button class="ui-btn pri ne-mob">Escolher monstro…</button><span class="hint">Vale qualquer monstro, inclusive os criados no Editor de monstros. Como NPC ele fica parado e ninguém consegue atacá-lo.</span></div>
+			<div class="ne-src" data-src="char">
+				<div class="ne-bar"><button class="ui-btn pri ne-me" title="Classe, cabelo, cores e peças do personagem que você está usando">Copiar o meu visual</button><button class="ui-btn ne-item">Escolher peça…</button><span class="hint">Chapéu, capa, arma e escudo: o desenho entra sozinho no lugar certo.</span></div>
+				<div class="ne-cols"><div>
+					<div class="ln"><span>Classe</span><div><span class="ui-select"><select class="ne-job"></select></span></div></div>
+					<div class="ln"><span>Sexo</span><div>${seg([[0, 'Mulher'], [1, 'Homem']], 'sex')}</div></div>
+					${step('head', 'Cabelo')}${step('headpalette', 'Cor do cabelo')}${step('bodypalette', 'Cor da roupa')}
+					<div class="ln"><span>Sentado</span><div><label class="ui-switch"><input type="checkbox" class="ne-sit"><i></i></label></div></div>
+				</div><div>${PARTS.map(([k, t]) => `<div class="ln"><span>${t}</span><div><span class="nm" data-part="${k}"></span><button class="ui-iconbtn" data-clear="${k}" title="Tirar">×</button></div></div>`).join('')}</div></div>
+			</div>
+		</div>
+		<div class="ne-pane" data-pane="place"><div class="ui-card"><h3 class="ui-sec">Onde ele fica</h3><div class="ui-card-body">
+			<div class="ln"><span>Mapa</span><div><span class="ne-sum ne-map"></span></div></div>
+			<div class="ln"><span>Posição</span><div><input class="ui-input num" data-xy="x" inputmode="numeric" maxlength="3" title="X"><input class="ui-input num" data-xy="y" inputmode="numeric" maxlength="3" title="Y"><button class="ui-btn sm ne-pick">Marcar no chão</button><button class="ui-btn sm ne-mine" title="No mapa e na célula em que você está agora">Pôr onde estou</button><button class="ui-btn sm ne-go" title="Leva seu personagem até a frente dele">Ir até ele</button></div></div>
+			<div class="ln"><span></span><div><span class="hint ne-ph">&nbsp;</span></div></div></div></div>
+			<div class="ui-card"><h3 class="ui-sec">Para onde ele olha</h3><div class="ui-card-body ne-look"><div class="ne-dirs">${DIR_ORDER.map(d => (d < 0 ? '<span></span>' : `<button class="ui-btn" data-dir="${d}" title="${DIR.get(d)[2]}">${DIR.get(d)[1]}</button>`)).join('')}</div><span class="hint">Muitos NPCs do jogo só têm desenho de frente e de costas.</span></div></div>
+		</div>
+		<div class="ne-pane" data-pane="does">
+			<div class="ne-bar">${seg(KINDS, 'kind')}<span class="hint ne-kh"></span></div>
+			<div class="ne-wins"></div>
+			<div class="ne-talk"><div class="hd"><span class="ne-tl"></span><span class="hint ne-tn"></span></div><textarea class="ui-input ne-text"></textarea></div>
+		</div>
+	</div>
+</div>
+<div class="ui-win-foot ne-foot"><button class="ui-btn ghost danger ne-del">Apagar…</button><button class="ui-btn ghost ne-copy" title="Um NPC novo igual a este">Duplicar</button><button class="ui-btn ghost ne-hist" title="Versões salvas deste NPC">Histórico</button><span class="grow"></span><span class="st">&nbsp;</span>
+	<button class="ui-btn ghost ne-discard" disabled>Descartar</button><button class="ui-btn pri ne-save" disabled>Salvar</button></div>
+<div class="ui-dialog ne-dlg" hidden><div class="box"></div></div>
+</div>`;
+win.needFocus = true;
+win.keepOpen = false;
+
+const $ = sel => win.getRoot()?.querySelector(sel);
+const $$ = sel => [...(win.getRoot()?.querySelectorAll(sel) || [])];
+const toast = (text, kind = 'ok') => UiTheme.winToast(win, text, kind);
+const fail = error => toast(error.message || String(error), 'bad');
+const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+
+// ---------------------------------------------------------------- servidor
+let ask = null;
+async function call(line, timeout = 15000) {
+	if (!ask) throw new Error('Servidor indisponível.');
+	const text = String(await ask('npcedui', line, timeout)), bar = text.indexOf('|'), body = bar < 0 ? '' : text.slice(bar + 1);
+	if (text.slice(0, bar) !== 'ok') throw new Error(body || 'Resposta inesperada do servidor.');
+	return JSON.parse(body || '{}');
+}
+
+// ---------------------------------------------------------------- estado
+let here = null;               // { map, x, y } do GM, na última leitura
+const saved = new Map();       // id -> { id, state, rev, by, npc }
+const drafts = new Map();      // id (ou 'n1', 'n2'... dos novos) -> npc que está sendo mudado
+let sel = null, busy = false, loading = 0, source = 'npc', resizer = null, fresh = 0, raf = 0, lastFrame = 0;
+const clone = n => ({ ...n, look: n.look ? { ...n.look } : null });
+const isNew = id => typeof id === 'string';
+const cur = () => drafts.get(sel) || saved.get(sel)?.npc || null;
+const isDirty = id => drafts.has(id) && (isNew(id) || write(drafts.get(id)) !== write(saved.get(id).npc));
+/** O NPC escolhido, pronto para mudar. */
+function edit() {
+	const n = cur();
+	if (!n || busy) return null;
+	if (!drafts.has(sel)) drafts.set(sel, clone(n));
+	return drafts.get(sel);
+}
+function change(fn, typing = null) { const n = edit(); if (!n) return; fn(n); paintAll(typing); }
+
+function take(p) {
+	here = { map: p.map, x: p.x, y: p.y };
+	saved.clear();
+	for (const [id, state, rev, by, text] of p.rows) saved.set(id, { id, state, rev, by, npc: read(text) });
+	for (const id of [...drafts.keys()]) if (!isNew(id) && !saved.has(id)) drafts.delete(id);
+	if (sel != null && !saved.has(sel) && !drafts.has(sel)) sel = null;
+}
+async function load() {
+	const turn = ++loading;
+	stopPick();
+	try {
+		const p = await call('lista');
+		if (turn !== loading) return;
+		take(p);
+		if (sel == null) choose([...saved.values()].find(s => s.npc.map === here.map)?.id ?? saved.keys().next().value ?? null);
+		else paintAll();
+	} catch (error) {
+		if (turn !== loading) return;
+		here = null;
+		paintAll();
+		setText($('.ne-none'), error.message || String(error));
+	}
+}
+
+// ---------------------------------------------------------------- lista
+const mapName = m => (m ? mapDisplay(m) : '');
+const doesText = n => (n.kind === 'janela' ? (n.window ? `Abre ${JanelaHub.labelOf(n.window) || `“${n.window}” (não existe neste client)`}` : 'Falta escolher a janela') : n.kind === 'fala' ? 'Conversa' : 'Nada: é só enfeite');
+const STATE = { 0: 'Guardado, fora do jogo', 1: 'Está no jogo', 2: 'O mapa dele não existe mais', 3: 'O desenho dele não existe mais', 4: 'O mapa já tem NPCs demais' };
+const lines = new Map();       // id -> linha
+function rowHtml(name, small) { return `<canvas width="88" height="88"></canvas><div class="t"><b>${esc(name)}</b><small>${esc(small)}</small></div><span class="dot"></span>`; }
+function paintList() {
+	const q = lower($('.ne-q').value.trim()), only = prefs.here && here, all = [...[...drafts.keys()].filter(isNew).reverse(), ...saved.keys()];
+	const shown = all.filter(id => { const n = drafts.get(id) || saved.get(id).npc; return id === sel || ((!only || n.map === here.map) && (!q || lower(`${n.name} ${mapName(n.map)} ${n.map}`).includes(q))); });
+	const box = $('.ne-list .rows');
+	for (const [id, el] of lines) if (!shown.includes(id)) { el.remove(); lines.delete(id); }
+	shown.forEach((id, i) => {
+		const n = drafts.get(id) || saved.get(id).npc;
+		let el = lines.get(id);
+		if (!el) {
+			el = document.createElement('div');
+			el.innerHTML = rowHtml('', '');
+			el.dataset.id = id;
+			lines.set(id, el);
+		}
+		if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+		const state = saved.get(id)?.state ?? 0;
+		el.className = `ne-row${id === sel ? ' on' : ''}${isDirty(id) ? ' dirty' : ''}${n.on && state < 2 ? '' : ' off'}`;
+		el.title = isNew(id) ? 'Novo, ainda não salvo' : isDirty(id) ? 'Tem mudanças não salvas' : STATE[state];
+		setText(el.querySelector('b'), n.name || 'Sem nome');
+		setText(el.querySelector('small'), n.map ? `${mapName(n.map)} ${n.x}, ${n.y}` : 'Sem lugar');
+		const key = `${n.sprite}${JSON.stringify(n.look)}`;
+		if (el.dataset.art !== key) { el.dataset.art = key; paintNpc(el.querySelector('canvas'), { ...n, dir: 4 }, { still: true, max: 2 }); }
+	});
+	setText($('.ne-none'), !here || shown.length ? '' : all.length ? 'Nenhum NPC com esse filtro.' : 'Nenhum NPC ainda. Clique em Novo NPC.');
+}
+
+// ---------------------------------------------------------------- aparência
+let art = [], artOut = 0, artKind = '', artFor = '', worn = null;
+const seen = new IntersectionObserver(entries => {
+	for (const e of entries) {
+		if (!e.isIntersecting) continue;
+		seen.unobserve(e.target);
+		const cell = e.target, id = Number(cell.dataset.art);
+		exists(id).then(ok => { if (ok) paintNpc(cell.firstChild, { sprite: id, look: null, dir: 4 }, { still: true, max: 2 }); else { cell.classList.add('none'); cell.title = 'Este client não tem o arquivo'; } });
+	}
+}, { rootMargin: '150px' });
+function drawArt() {
+	const grid = $('.ne-grid'), n = cur();
+	for (const [id, name] of art.slice(artOut, artOut + STEP)) {
+		const cell = document.createElement('div');
+		cell.className = `ne-cell${n && !n.look && n.sprite === id ? ' on' : ''}`;
+		cell.dataset.art = id;
+		cell.title = `${name} (${id})`;
+		cell.innerHTML = `<canvas width="152" height="152"></canvas><small>${esc(name)}</small>`;
+		grid.append(cell);
+		seen.observe(cell);
+	}
+	artOut += STEP;
+}
+function findArt(force = false) {
+	const key = `${source}|${artKind}|${lower($('.ne-aq').value.trim())}`;
+	if (!force && key === artFor) { for (const c of $$('.ne-cell')) c.classList.toggle('on', !cur()?.look && Number(c.dataset.art) === cur()?.sprite); return; }
+	artFor = key;
+	const q = lower($('.ne-aq').value.trim()), sex = name => (/^\d+_F_/i.test(name) ? 'f' : /^\d+_M_/i.test(name) ? 'm' : 'o');
+	art = (source === 'hom' ? homIds() : npcIds()).filter(([id, name]) => (!q || lower(name).includes(q) || String(id).startsWith(q)) && (source === 'hom' || !artKind || sex(name) === artKind));
+	const now = art.findIndex(([id]) => id === cur()?.sprite);
+	if (now > 0 && !cur().look) art.unshift(...art.splice(now, 1));   // o que ele usa agora vem primeiro
+	artOut = 0;
+	seen.disconnect();
+	$('.ne-grid').replaceChildren();
+	$('.ne-grid').scrollTop = 0;
+	drawArt();
+}
+/** O visual do personagem em uso, com os nomes do CharSprite. */
+function myLook() {
+	const e = Session.Entity;
+	if (!e) return null;
+	const v = k => Math.max(0, Number(e[k]) || 0);
+	return { sprite: v('job'), look: Object.fromEntries(LOOK.map(k => [k, k === 'sit' ? 0 : k === 'sex' ? Math.min(1, v(k)) : v(k)])) };
+}
+/** Peça e desenho -> item, para mostrar o nome. */
+function itemOf(part, view) {
+	if (!worn) {
+		worn = new Map();
+		for (const id of ItemMeta.ids()) { const l = lookOf(id); if (l?.part && l.v && !worn.has(`${l.part}:${l.v}`)) worn.set(`${l.part}:${l.v}`, id); }
+	}
+	return worn.get(`${part}:${view}`);
+}
+const jobName = id => String(MonsterTable[id] || `Classe ${id}`);
+function paintLook(typing) {
+	const n = cur();
+	for (const b of $$('[data-seg=src] button')) { b.classList.toggle('on', b.dataset.v === source); b.disabled = !n || busy; }
+	for (const box of $$('[data-src]')) box.hidden = box.dataset.src !== (source === 'npc' || source === 'hom' ? 'art' : source);
+	if (source === 'npc' || source === 'hom') {
+		for (const c of $$('[data-ak]')) { c.classList.toggle('on', c.dataset.ak === artKind); c.disabled = source === 'hom'; }
+		if (win.__active && prefs.tab === 'look') findArt();
+	} else if (source === 'mob') setText($('.ne-mobname'), n && !n.look && sourceOf(n) === 'mob' && n.sprite ? `${MobPicker.nameOf(n.sprite)} (${n.sprite})` : 'Nenhum monstro escolhido');
+	else {
+		const l = n?.look, job = $('.ne-job');
+		if (l && !job.querySelector(`option[value="${n.sprite}"]`)) job.insertAdjacentHTML('beforeend', `<option value="${n.sprite}">${esc(jobName(n.sprite))}</option>`);
+		job.value = l ? String(n.sprite) : '';
+		for (const b of $$('[data-seg=sex] button')) { b.classList.toggle('on', !!l && Number(b.dataset.v) === l.sex); b.disabled = !l || busy || ONE_SEX.has(n.sprite); }
+		for (const i of $$('[data-look]')) { i.disabled = !l || busy; if (i !== typing) i.value = l ? l[i.dataset.look] : ''; }
+		for (const b of $$('[data-st]')) b.disabled = !l || busy;
+		$('.ne-sit').checked = !!l?.sit;
+		for (const [k] of PARTS) {
+			const el = $(`[data-part=${k}]`), v = l?.[k] || 0, id = v ? itemOf(k, v) : 0;
+			setText(el, v ? (id ? itemName(id) : `Desenho ${v}`) : 'Nada');
+			el.title = el.textContent;
+			$(`[data-clear=${k}]`).disabled = !v || busy;
+		}
+	}
+}
+function setSource(v) {
+	source = v;
+	if (v === 'char' && !cur()?.look) change(n => { const me = myLook(); Object.assign(n, me ? { sprite: me.sprite, look: me.look } : { sprite: 0, look: Object.fromEntries(LOOK.map(k => [k, k === 'head' ? 1 : 0])) }); });
+	else paintAll();
+}
+
+// ---------------------------------------------------------------- lugar e o que faz
+const picking = () => AreasNoChao.picking();
+function stopPick() { if (!picking()) return false; AreasNoChao.cancel(); paintPlace(); return true; }
+function startPick() {
+	const n = edit();
+	if (!n || !here) return;
+	AreasNoChao.pick({ rx: 0, ry: 0, color: COLOR, label: `${n.name || 'NPC'}: clique para marcar`, done: (x, y) => { change(d => { d.map = here.map; d.x = x; d.y = y; }); } });
+	paintPlace();
+}
+function paintPlace(typing = null) {
+	const n = cur(), away = n && here && n.map !== here.map, pick = $('.ne-pick');
+	setText($('.ne-map'), n?.map ? `${mapName(n.map)}${mapName(n.map) === n.map ? '' : ` (${n.map})`}` : '–');
+	for (const i of $$('[data-xy]')) { i.disabled = !n || busy; if (i !== typing) i.value = n ? n[i.dataset.xy] : ''; }
+	pick.disabled = !n || !here || busy;
+	pick.textContent = picking() ? 'Cancelar' : 'Marcar no chão';
+	pick.classList.toggle('on', picking());
+	$('.ne-mine').disabled = !n || !here || busy;
+	$('.ne-go').disabled = !n || isNew(sel) || busy;
+	setText($('.ne-ph'), picking() ? 'Clique no chão, no lugar dele. Esc cancela.' : away ? 'Ele está em outro mapa. Marcar no chão o traz para o mapa em que você está.' : '\u00a0');
+	for (const b of $$('[data-dir]')) { b.classList.toggle('on', !!n && Number(b.dataset.dir) === n.dir); b.disabled = !n || busy; }
+}
+let winsFor = '';
+const KIND_HINT = { janela: 'Clicar nele abre a janela escolhida.', fala: 'Clicar nele mostra a fala.', enfeite: 'Clicar nele não faz nada.' };
+function paintDoes(typing) {
+	const n = cur(), kind = n?.kind || 'janela', wins = $('.ne-wins'), talk = $('.ne-text');
+	for (const b of $$('[data-seg=kind] button')) { b.classList.toggle('on', !!n && b.dataset.v === kind); b.disabled = !n || busy; }
+	setText($('.ne-kh'), KIND_HINT[kind]);
+	wins.hidden = kind !== 'janela';
+	$('.ne-talk').hidden = kind === 'enfeite';
+	$('.ne-talk').classList.toggle('big', kind === 'fala');
+	if (kind === 'janela') {
+		const list = JanelaHub.list(), key = list.map(w => w.id).join();
+		if (key !== winsFor) { winsFor = key; wins.innerHTML = list.map(w => `<div class="ne-win" data-win="${esc(w.id)}" title="${esc(w.label)}"><span class="ic">${w.art}</span><b>${esc(w.label)}</b></div>`).join(''); }
+		for (const w of wins.children) w.classList.toggle('on', !!n && w.dataset.win === n.window);
+	}
+	setText($('.ne-tl'), kind === 'janela' ? 'Fala antes de abrir (opcional)' : 'Fala');
+	setText($('.ne-tn'), n ? `${bytes(n.talk)} de ${TALK_BYTES}` : '');
+	talk.disabled = !n || busy;
+	talk.placeholder = kind === 'janela' ? 'Vazio: a janela abre direto, sem conversa.' : 'O que ele diz. Cada linha é uma linha da caixa de conversa.';
+	if (talk !== typing) talk.value = n?.talk || '';
+}
+
+// ---------------------------------------------------------------- desenho
+function paintTop(typing) {
+	const n = cur(), name = $('.ne-name'), state = saved.get(sel)?.state;
+	name.disabled = !n || busy;
+	if (name !== typing) name.value = n?.name || '';
+	for (const b of $$('[data-seg=size] button')) { b.classList.toggle('on', !!n && Number(b.dataset.v) === n.size); b.disabled = !n || busy; }
+	$('.ne-on').checked = !!n?.on;
+	$('.ne-on').disabled = !n || busy;
+	setText($('.ne-state'), !n ? '\u00a0' : isNew(sel) ? 'Aparece no jogo quando você salvar' : isDirty(sel) ? 'O jogo ainda mostra a versão salva' : STATE[state]);
+	setText($('.ne-where'), n?.map ? `${mapName(n.map)} ${n.x}, ${n.y}, virado para o ${DIR.get(n.dir)[2].replace(/ \(.*/, '').toLowerCase()}` : '\u00a0');
+	setText($('.ne-does'), n ? doesText(n) : '\u00a0');
+	setText($('.ne-stage span'), n ? DIR.get(n.dir)[2] : '');
+	for (const b of $$('.ne-stage button')) b.disabled = !n || busy;
+	for (const b of $$('.ne-tabs button')) b.classList.toggle('on', b.dataset.tab === prefs.tab);
+	for (const p of $$('.ne-pane')) p.hidden = p.dataset.pane !== prefs.tab;
+}
+function paintFoot() {
+	const n = cur(), d = n && isDirty(sel), why = d ? missing(n) : '', key = Hotkeys.label(saveKey.key());
+	setText($('.ne-foot .st'), busy ? 'Salvando…' : !n ? '\u00a0' : why || (d ? 'Não salvo' : 'Tudo salvo'));
+	$('.ne-save').disabled = !d || !!why || busy;
+	$('.ne-save').title = `Vale na hora para todos, sem reiniciar${key ? ` (${key})` : ''}`;
+	$('.ne-discard').disabled = !d || busy;
+	$('.ne-del').disabled = !n || isNew(sel) || busy;
+	$('.ne-copy').disabled = !n || busy;
+	$('.ne-hist').disabled = !n || isNew(sel) || busy;
+	$('.ne-new').disabled = !here || busy;
+}
+function paintGround() {
+	const n = win.__active && here ? cur() : null;
+	AreasNoChao.show(n && n.map === here.map ? [{ x: n.x, y: n.y, rx: 0, ry: 0, color: COLOR, label: n.name || 'NPC', strong: true }] : []);
+}
+/** `typing`: o campo com o cursor não é reescrito. */
+function paintAll(typing = null) {
+	if (!$('.ne-list')) return;
+	paintTop(typing);
+	paintList();
+	paintLook(typing);
+	paintPlace(typing);
+	paintDoes(typing);
+	paintFoot();
+	paintGround();
+}
+function animate() {
+	raf = 0;
+	if (!win.__active) return;
+	const now = Date.now(), n = cur();
+	if (now - lastFrame >= FRAME) {
+		lastFrame = now;
+		paintNpc($('.ne-stage canvas'), n || { sprite: 0, look: null, dir: 4 }, { max: 3 });
+	}
+	raf = requestAnimationFrame(animate);
+}
+
+// ---------------------------------------------------------------- ações
+function choose(id) {
+	stopPick();
+	sel = id;
+	const n = cur();
+	if (n) source = n.sprite || n.look ? sourceOf(n) : 'npc';
+	artFor = '';
+	paintAll();
+}
+function create(npc) {
+	const id = `n${++fresh}`;
+	drafts.set(id, npc);
+	$('.ne-q').value = '';
+	choose(id);
+	$('.ne-list').scrollTop = 0;
+}
+const blank = () => ({ on: true, name: '', map: here.map, x: here.x, y: here.y, dir: 4, size: 0, sprite: 0, look: null, kind: 'janela', window: '', talk: '' });
+async function save() {
+	const id = sel, n = cur();
+	if (busy || !n || !isDirty(id)) return;
+	const why = missing(n);
+	if (why) { toast(why, 'warn'); return; }
+	stopPick();
+	busy = true;
+	paintAll();
+	try {
+		const p = await call(`salvar ${isNew(id) ? 0 : id} ${isNew(id) ? 0 : saved.get(id).rev} ${write(n)}`, 30000);
+		drafts.delete(id);
+		if (sel === id) sel = p.id;
+		take(p);
+		toast(n.on ? 'Salvo, já está no jogo.' : 'Salvo. Ele está guardado, fora do jogo.');
+	} catch (error) { fail(error); }
+	busy = false;
+	paintAll();
+}
+
+// ---------------------------------------------------------------- diálogos
+function dialog(html, cls = '') {
+	const dlg = $('.ne-dlg'), prev = dlg.querySelector('.box'), box = prev.cloneNode(false);
+	prev.replaceWith(box);
+	box.className = `box ${cls}`;
+	box.innerHTML = html;
+	UiTheme.searchAll?.(box);
+	dlg.hidden = false;
+	return box;
+}
+function closeDialog() {
+	const dlg = $('.ne-dlg');
+	if (!dlg || dlg.hidden) return false;
+	dlg.hidden = true;
+	dlg.querySelector('.box').replaceChildren();
+	return true;
+}
+/** Botões do diálogo: `run` devolve false para não fechar. */
+const buttons = (box, run) => box.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a && (a === 'no' || run(a) !== false)) closeDialog(); });
+const acts = (hint, ok) => `<div class="acts"><span class="hint">${hint}</span><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn pri" data-a="ok" disabled>${ok}</button></div>`;
+async function pickMob() {
+	if (!edit()) return;
+	try { await MobPicker.load((line, ms) => ItemEditLive.call(line, ms)); } catch (error) { fail(error); return; }
+	const box = dialog(`<h3>Escolher monstro</h3>${MobPicker.HTML}${acts('Só o desenho dele é usado.', 'Usar este')}`, 'wide');
+	const pick = MobPicker.attach(box, { prefs, one: true, changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
+	pick.focus();
+	buttons(box, () => { const id = [...pick.chosen][0]; change(n => { n.sprite = id; n.look = null; if (!n.name) n.name = nameFit(MobPicker.nameOf(id)); }); });
+}
+function nameFit(s) { let n = s.replace(/[#:"\\]/g, ''); while (bytes(n) > NAME_BYTES) n = n.slice(0, -1); return n.trim(); }
+function pickItem() {
+	if (!cur()?.look) return;
+	const box = dialog(`<h3>Escolher peça</h3>${ITEM_HTML}${acts('Só o desenho do item é usado; ninguém perde o item.', 'Vestir')}`, 'wide');
+	const pick = attachItems(box, { one: true, taken: id => (lookOf(id)?.part ? '' : 'não aparece no personagem'), filters: [['v', 'Só o que aparece', id => !!lookOf(id)?.part]], filter: 'v', changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
+	pick.ready?.();
+	pick.focus?.();
+	buttons(box, () => { const l = lookOf([...pick.chosen][0]); if (l?.part) change(n => { n.look[l.part] = l.v; }); });
+}
+function remove() {
+	const s = saved.get(sel);
+	if (!s || busy) return;
+	const box = dialog(`<h3>Apagar ${esc(s.npc.name)}?</h3><p>Ele sai do jogo agora. Dá para trazer de volta em <b>Apagados</b>.</p><div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn danger" data-a="ok">Apagar</button></div>`);
+	buttons(box, async () => {
+		busy = true;
+		paintFoot();
+		try {
+			const p = await call(`apagar ${s.id} ${s.rev}`);
+			drafts.delete(s.id);
+			sel = null;
+			take(p);
+			toast(`${s.npc.name} foi apagado.`);
+		} catch (error) { fail(error); }
+		busy = false;
+		choose(sel ?? saved.keys().next().value ?? null);
+	});
+}
+/** Histórico de um NPC (`id`) ou a lista de apagados (`id` nulo). O escolhido vira rascunho; só vale depois de Salvar. */
+async function openOld(id) {
+	const box = dialog(`<h3>${id ? `Histórico de ${esc(cur().name)}` : 'NPCs apagados'}</h3><div class="ne-old"><div class="ne-none">Lendo…</div></div><div class="acts"><span class="hint">${id ? 'A versão escolhida entra no editor; só vale depois de Salvar.' : 'Ele volta para o editor; só aparece no jogo depois de Salvar.'}</span><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`), list = box.querySelector('.ne-old');
+	let rows = [];
+	buttons(box, () => false);
+	list.addEventListener('click', e => {
+		const i = e.target.closest('[data-i]')?.dataset.i;
+		if (i == null) return;
+		const n = read(rows[i][3]);
+		closeDialog();
+		if (id) { choose(id); change(d => Object.assign(d, n)); source = sourceOf(n); artFor = ''; paintAll(); } else create(n);
+	});
+	try { rows = (await call(id ? `hist ${id}` : 'apagados')).rows; } catch (error) { setText(list.firstChild, error.message || String(error)); return; }
+	if (!list.isConnected) return;
+	if (!rows.length) { setText(list.firstChild, id ? 'Nenhuma versão guardada.' : 'Nenhum NPC apagado.'); return; }
+	list.innerHTML = rows.map(([, at, by, text], i) => {
+		const n = read(text), when = new Date(`${at.replace(' ', 'T')}Z`).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+		return `<div class="ne-row">${rowHtml(n.name, `${when}, por ${decodeURIComponent(by)} · ${mapName(n.map)} ${n.x}, ${n.y} · ${doesText(n)}`)}<button class="ui-btn sm" data-i="${i}">${id ? 'Usar esta' : 'Trazer de volta'}</button></div>`;
+	}).join('');
+	list.querySelectorAll('canvas').forEach((c, i) => paintNpc(c, { ...read(rows[i][3]), dir: 4 }, { still: true, max: 2 }));
+}
+const help = () => buttons(dialog(`<h3>Editor de NPCs</h3>
+	<p><b>Novo NPC</b> nasce onde você está. Escolha a aparência, o lugar e o que ele faz, e clique em Salvar. Ele aparece na hora, para todos, sem reiniciar.</p>
+	<p><b>Aparência:</b> qualquer NPC ou monstro do jogo, um homúnculo, ou um personagem montado por você. “Copiar o meu visual” parte do seu.</p>
+	<p><b>Lugar:</b> clique em Marcar no chão e depois na célula. As setas dizem para onde ele olha.</p>
+	<p><b>O que faz:</b> abrir uma janela, conversar ou só enfeitar.</p>
+	<p><b>No mapa</b> desligado guarda o NPC sem mostrá-lo. Tudo o que você salva fica no Histórico, e o que você apaga, em Apagados.</p>
+	<p>Os NPCs que já vieram com o jogo não aparecem aqui.</p>
+	<div class="acts"><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`), () => {});
+
+// ---------------------------------------------------------------- abrir, fechar, Esc
+win.setTransport = fn => { ask = fn; };
+/** MapEngine, a cada mapa pronto: o teleporte desmonta tudo; a janela volta, com os rascunhos. */
+win.mapReady = function () {
+	if (!this.keepOpen || !ItemEditLive.isGM()) return;
+	if (!this.__active) this.append(); else load();
+};
+win.open = function (id = null) {
+	if (!ItemEditLive.isGM()) { NotifyCenter.aviso({ title: 'Editor de NPCs', text: 'Só GM 99 cria NPCs.' }); return; }
+	this.keepOpen = true;
+	if (id != null) sel = id;
+	if (!this.__active) this.append(); else { this.focus?.(); if (id != null && saved.has(id)) choose(id); }
+};
+win.close = function () { this.keepOpen = false; if (this.__active) this.remove(); };
+win.toggle = function () { if (this.__active) this.close(); else this.open(); };
+win.onKeyDown = function (event) {
+	if (event.key !== 'Escape') return true;
+	if (!stopPick() && !closeDialog()) this.close();
+	return false;
+};
+win.onRemove = function () { ++loading; here = null; closeDialog(); AreasNoChao.cancel(); AreasNoChao.show([]); cancelAnimationFrame(raf); raf = 0; };
+win.onAppend = function () {
+	resizer?.apply();
+	paintAll();
+	setText($('.ne-none'), 'Lendo os NPCs…');
+	if (!raf) raf = requestAnimationFrame(animate);
+	load();
+};
+win.init = function () {
+	this._host.style.left = `${Math.max(0, Math.round((window.innerWidth - SIZE.defW) / 2))}px`;
+	this._host.style.top = '60px';
+	this.draggable('.ne-title');
+	resizer = WinResize.attach(this, { box: () => $('#NpcEditorWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH } });
+	const on = (sel_, ev, fn) => $(sel_).addEventListener(ev, fn);
+	if (!['look', 'place', 'does'].includes(prefs.tab)) prefs.tab = 'look';
+	$('.ne-job').innerHTML = JOBS.map(([t, ids]) => `<optgroup label="${t}">${ids.map(id => `<option value="${id}">${esc(jobName(id))}</option>`).join('')}</optgroup>`).join('');
+	$('.ne-here').checked = !!prefs.here;
+	on('.ne-close', 'click', () => this.close());
+	on('.ne-help', 'click', help);
+	on('.ne-new', 'click', () => create(blank()));
+	on('.ne-trash', 'click', () => openOld(null));
+	on('.ne-hist', 'click', () => openOld(sel));
+	on('.ne-copy', 'click', () => { const n = cur(); if (n) create({ ...clone(n), x: n.x + 1 }); });
+	on('.ne-del', 'click', remove);
+	on('.ne-q', 'input', paintList);
+	on('.ne-here', 'change', e => { prefs.here = e.target.checked; prefs.save?.(); paintList(); });
+	on('.ne-list', 'click', e => { const row = e.target.closest('.ne-row'); if (row && !busy) choose(isNaN(row.dataset.id) ? row.dataset.id : Number(row.dataset.id)); });
+	on('.ne-tabs', 'click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (!t) return; stopPick(); prefs.tab = t; prefs.save?.(); paintAll(); });
+	on('.ne-name', 'input', e => change(n => { n.name = e.target.value; }, e.target));
+	on('.ne-on', 'change', e => change(n => { n.on = e.target.checked; }));
+	on('.ne-stage .l', 'click', () => change(n => { n.dir = (n.dir + 1) % 8; }));
+	on('.ne-stage .r', 'click', () => change(n => { n.dir = (n.dir + 7) % 8; }));
+	for (const b of $$('[data-seg] button')) b.addEventListener('click', () => {
+		const k = b.parentElement.dataset.seg, v = b.dataset.v;
+		if (k === 'src') setSource(v);
+		else if (k === 'size') change(n => { n.size = Number(v); });
+		else if (k === 'sex') change(n => { if (n.look) n.look.sex = Number(v); });
+		else change(n => { n.kind = v; });
+	});
+	let timer = 0;
+	on('.ne-aq', 'input', () => { clearTimeout(timer); timer = setTimeout(() => findArt(), 150); });
+	for (const c of $$('[data-ak]')) c.addEventListener('click', () => { artKind = c.dataset.ak; paintLook(); });
+	on('.ne-grid', 'scroll', e => { if (artOut < art.length && e.target.scrollTop + e.target.clientHeight > e.target.scrollHeight - 400) drawArt(); });
+	on('.ne-grid', 'click', e => { const c = e.target.closest('.ne-cell'); if (c && !c.classList.contains('none')) change(n => { n.sprite = Number(c.dataset.art); n.look = null; }); });
+	on('.ne-mob', 'click', pickMob);
+	on('.ne-item', 'click', pickItem);
+	on('.ne-me', 'click', () => { const me = myLook(); if (me) change(n => { n.sprite = me.sprite; n.look = me.look; }); });
+	on('.ne-job', 'change', e => change(n => { if (!n.look) return; n.sprite = Number(e.target.value); n.look.body = 0; if (ONE_SEX.has(n.sprite)) n.look.sex = ONE_SEX.get(n.sprite); }));
+	on('.ne-sit', 'change', e => change(n => { if (n.look) n.look.sit = e.target.checked ? 1 : 0; }));
+	for (const i of $$('[data-look]')) i.addEventListener('input', () => { const v = Number(i.value); if (i.value !== '' && Number.isInteger(v) && v >= 0 && v <= LIMIT[i.dataset.look]) change(n => { n.look[i.dataset.look] = v; }, i); });
+	for (const b of $$('[data-st]')) b.addEventListener('click', () => change(n => { const k = b.dataset.st; n.look[k] = Math.max(0, Math.min(LIMIT[k], n.look[k] + Number(b.dataset.d))); }));
+	for (const b of $$('[data-clear]')) b.addEventListener('click', () => change(n => { n.look[b.dataset.clear] = 0; }));
+	for (const i of $$('[data-xy]')) { i.addEventListener('input', () => { const v = Number(i.value); if (i.value !== '' && Number.isInteger(v) && v > 0) change(n => { n[i.dataset.xy] = v; }, i); }); i.addEventListener('change', () => paintPlace()); }
+	on('.ne-pick', 'click', () => { if (!stopPick()) startPick(); });
+	on('.ne-mine', 'click', async () => { stopPick(); try { const p = await call('lista'); here = { map: p.map, x: p.x, y: p.y }; change(n => Object.assign(n, here)); } catch (error) { fail(error); } });
+	on('.ne-go', 'click', async () => { try { await call(`ir ${sel}`); } catch (error) { fail(error); } });
+	for (const b of $$('[data-dir]')) b.addEventListener('click', () => change(n => { n.dir = Number(b.dataset.dir); }));
+	on('.ne-wins', 'click', e => { const w = e.target.closest('.ne-win'); if (w) change(n => { n.window = w.dataset.win; }); });
+	on('.ne-text', 'input', e => change(n => { n.talk = e.target.value; }, e.target));
+	on('.ne-discard', 'click', () => { stopPick(); drafts.delete(sel); choose(saved.has(sel) ? sel : saved.keys().next().value ?? null); });
+	on('.ne-save', 'click', save);
+};
+
+const saveKey = Hotkeys.register({
+	id: 'npceditor.save', label: 'Editor de NPCs: salvar', module: 'Editor de NPCs', group: 'itens', default: { code: 'KeyS', ctrl: true },
+	scope: 'window:NpcEditorWindow', typing: true, priority: 10,
+	run: () => {
+		if (busy || ($('.ne-dlg') && !$('.ne-dlg').hidden)) return true;
+		const back = UiTheme.commitField(win.getRoot());
+		if (!isDirty(sel)) toast('Nada mudou neste NPC.', 'warn');
+		else save().finally(back);
+		return true;
+	},
+});
+Hotkeys.register({ id: 'npceditor.open', label: 'Abrir o Editor de NPCs (só GM)', module: 'Editor de NPCs', group: 'itens', default: null, when: () => ItemEditLive.isGM(), run: () => { win.toggle(); return true; } });
+(globalThis.__escTiles = globalThis.__escTiles || []).push(() => (ItemEditLive.isGM()
+	? { id: 'npceditor', c: 'hunt', l: 'Editor de NPCs', i: 'user', kw: 'npc criar personagem bancada mestre janela conversa fala sprite aparencia gm editor', note: 'Só GM', run: () => win.open() }
+	: null));
+
+globalThis.__npcEditor = { open: id => win.open(id) };
+export default UIManager.addComponent(win);

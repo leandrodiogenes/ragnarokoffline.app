@@ -12,7 +12,7 @@ const source = fs.readFileSync(file, 'utf8');
 const transports = [
     'BountyWindow', 'WarehouseManager', 'CacadasWindow', 'AffixWorkshop', 'MercadoStreet',
     'MercadoWindow', 'AutoSellWindow', 'AutoStoreWindow', 'SeloWindow', 'BotWindow',
-    'ObservatorioWindow', 'ReciclagemWindow', 'CartasWindow', 'ForjaWindow', 'GuiaQuestsWindow', 'AlbumWindow', 'BossniaWindow', 'MapaMonstrosWindow',
+    'ObservatorioWindow', 'ReciclagemWindow', 'CartasWindow', 'ForjaWindow', 'GuiaQuestsWindow', 'AlbumWindow', 'BossniaWindow', 'MapaMonstrosWindow', 'NpcEditorWindow',
 ];
 const events = [
     ['bountyui', 'BountyWindow'], ['cacadas', 'CacadasWindow'],
@@ -31,6 +31,9 @@ for (const [command, name] of events) {
         !source.includes(`component('${name}')?.serverEvent?.(text)`)) {
         missing.push(`${command} -> ${name}.serverEvent`);
     }
+}
+if (!source.includes('__janelaHub?.serverEvent?.(text)')) {
+    missing.push('janela -> JanelaHub.serverEvent');
 }
 if (!source.includes("from './EscapeRouter.mjs'")) {
     missing.push('EscapeRouter');

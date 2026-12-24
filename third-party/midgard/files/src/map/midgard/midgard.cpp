@@ -53,6 +53,7 @@
 #include "mercado.hpp"
 #include "mobedit.hpp"
 #include "mapmobs.hpp"
+#include "npcedit.hpp"
 #include "item_guard.hpp"
 #include "alquimia.hpp"
 #include "forge.hpp"
@@ -821,6 +822,28 @@ const std::vector<s_step>& core_steps() {
 			" KEY `map` (`map`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Editor de NPCs (#1204): um texto por NPC, formato no npcedit.hpp. O primeiro já vem posto: o de alquimia (#1207).
+		{ 46, "Editor de NPCs", {
+			"CREATE TABLE IF NOT EXISTS `midgard_npcedit` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `x` mediumtext NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_npcedit_hist` ("
+			" `hid` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `id` int unsigned NOT NULL,"
+			" `x0` mediumtext NOT NULL,"
+			" `x1` mediumtext NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`hid`),"
+			" KEY `id` (`id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"INSERT IGNORE INTO `midgard_npcedit` (`id`, `x`, `por`, `at`) VALUES (1, 'e=1;n=Mestre%20Alquimista;m=arpg_hub;p=161.124;d=4;z=0;s=744;f=janela;w=Alquimia', 'Midgard', UTC_TIMESTAMP())",
+			"INSERT INTO `midgard_npcedit_hist` (`id`, `x0`, `x1`, `por`, `at`) SELECT `id`, '', `x`, `por`, `at` FROM `midgard_npcedit` WHERE `id` = 1",
+		} },
 	};
 	return steps;
 }
@@ -1167,6 +1190,7 @@ void init() {
 	itemedit_init();  // Editor de itens (#928): depois do g_ready; aplica o View editado
 	mobedit_init();  // Drops editados (#942): depois dos itens criados
 	mapmobs_init();  // Monstros do mapa (#1055): depois dos criados no editor
+	npcedit_init();  // Editor de NPCs (#1204): depois dos monstros criados, que servem de desenho
 	alquimia_init();  // receitas do admin (#1189): depois dos itens criados no editor
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
@@ -1203,6 +1227,7 @@ void final() {
 	mercado_final();
 	itemedit_final();
 	mapmobs_final();
+	npcedit_final();
 	mobedit_final();
 	item_guard_final();
 	g_queue.clear();
@@ -1390,7 +1415,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "alqui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;
