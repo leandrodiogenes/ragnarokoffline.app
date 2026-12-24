@@ -1097,6 +1097,22 @@ void midgard_selftest() {
 		check("alquimia: guardar so aceita a producao em curso", has("err|Pedido inv"));
 		alq("296 fame");
 		check("alquimia: fama e homunculo respondem sem homunculo", has("\"hom\":null") && has("\"owns\":0"));
+		{   // Nível do Biolo configurável (#1196)
+			const int32 best = midgard::legacy_level(*sd, 5), first = midgard::power_alchemy_level();
+			gm("nivel", best + 1);
+			const bool above = !midgard::power_alchemy(*sd);
+			gm("nivel", best);
+			const bool same = midgard::power_alchemy(*sd);
+			const std::shared_ptr<s_player_group> who = sd->group;
+			sd->group = player_group_db.find(99);
+			midgard::legacy_ui(0, sd, "297 pset 11,1,0,1,1,1,1");   // no Legado: a partir do rank C
+			const bool rank = midgard::power_alchemy_level() == midgard::legacy_rank_level(1);
+			alq("298 cfgset nivel=100");
+			const bool own = has("\"nivel\":100") && midgard::power_alchemy_level() == 100;
+			sd->group = who;
+			ShowInfo("MGT nivel do Biolo: melhor=%d padrao=%d %d%d%d%d\n", best, first, above, same, rank, own);
+			check("alquimia: nivel do Biolo configuravel, na Alquimia e no Legado", first == 200 && above && same && rank && own);
+		}
 		midgard::set_config_int("legacy", "pwon_bi_alchemy", 0, "teste");
 		alq("292 make " + red + " 5 0 0 a7");
 		const bool closed = has("err|Só Alchemist") && bag(507) == 30;
@@ -1111,6 +1127,80 @@ void midgard_selftest() {
 		check("alquimia: configurar exige GM", has("err|"));
 		sd->group = who;
 		check("alquimia: Twilight livre, Berserk Pitcher continua do Soul Link", midgard::alquimia_livre(AM_TWILIGHT3) && !midgard::alquimia_livre(AM_BERSERKPITCHER));
+		{   // Receitas do admin (#1189)
+			const std::shared_ptr<s_player_group> group_was = sd->group;
+			const int32 zeny_was = sd->status.zeny;
+			auto ok = [&]() { return has("ok|"); };
+			sd->group = player_group_db.find(0);
+			alq("300 recset 0 on=1;i=501;m=507.1");
+			const bool shut = has("err|Só para administradores");
+			sd->group = player_group_db.find(99);
+			std::string wrong;   // cada recusa certa vira 1
+			for (const char* bad : { "on=1;i=501;m=507.1,507.2", "on=1;i=501;m=1201.1", "on=1;i=501;m=501.1", "on=1;i=99999999;m=507.1", "on=1;i=501;m=", "on=1;i=501;lo=5;hi=2;m=507.1",
+					"on=1;i=501;p=0;m=507.1", "on=1;i=501;c=jogo;m=507.1", "on=1;i=501;m=507.0", "x\"=1" }) {
+				alq(std::string("301 recset 0 ") + bad);
+				wrong += has("err|") ? "1" : "0";
+			}
+			ShowInfo("MGT receitas: recusas %s\n", wrong.c_str());
+			check("alquimia admin: só GM, e pedido errado nao grava", shut && wrong == "1111111111");
+			alq("302 recset 0 on=0;i=617;c=fix;p=1000;lo=2;hi=4;z=1000;l=1;d=5;m=507.2,1093.1");
+			const bool made = has("ok|1000");
+			fill({ { 507, 100 }, { 1093, 100 } });
+			sd->status.zeny = 100000;
+			alq("303 make 1000 2 0 0 r1");
+			const bool off = has("err|") && bag(507) == 100;
+			alq("304 recset 1000 on=1;i=617;c=fix;p=1000;lo=2;hi=4;z=1000;l=1;d=5;m=507.2,1093.1");
+			alq("305 list 0");
+			const bool listed = has("[1000,617,228,0,1,10000,300,2,4,") && has("\"z\":1000,\"l\":1,\"d\":[5,0]");
+			alq("306 make 1000 3 0 0 r2");
+			const int32 got = bag(617);
+			const bool three = part("left") == 0 && bag(507) == 94 && bag(1093) == 97 && got >= 6 && got <= 12 && sd->status.zeny == 97000;
+			alq("307 make 1000 9 0 0 r3");
+			const bool day = part("left") == 7 && has("\"stop\":\"day\"") && bag(507) == 90 && sd->status.zeny == 95000;
+			check("alquimia admin: criada nasce desligada, cobra zeny e respeita o limite do dia", made && off && listed && three && day);
+			alq("308 recset 1000 on=1;i=617;c=fix;p=1000;lo=1;hi=1;z=0;l=270;d=0;m=507.2");
+			alq("309 make 1000 1 0 0 r4");
+			const bool level = has("err|Precisa do nível de base 270");
+			alq("310 recset 1000 on=1;i=617;c=skill;a=-600;lo=1;hi=1;z=0;l=0;d=0;m=507.1");
+			sd->battle_status.int_ = sd->battle_status.dex = sd->battle_status.luk = 500;
+			alq("311 list 0");
+			const bool skill = has("[1000,617,228,0,1,4000,40,");   // Pharmacy no teto? 100% + ... - 60%
+			ShowInfo("MGT receitas: %d%d%d%d%d nivel=%d skill=%d saiu=%d\n", made, off, listed, three, day, level, skill, got);
+			check("alquimia admin: nivel minimo e chance da skill com ajuste", level && skill);
+			// Do jogo: os materiais mudam na janela e na skill; voltar devolve o original
+			const int32 at = std::atoi(red.c_str());
+			const t_itemid was_mat = skill_produce_db[at].mat_id[1];
+			const uint16 was_n = skill_produce_db[at].mat_amount[1];
+			const s_skill_produce_db from_file = skill_produce_db[at];
+			alq("312 recset " + red + " on=1;c=jogo;m=909.3");
+			const bool changed = ok() && skill_produce_db[at].mat_id[0] == 7144 && skill_produce_db[at].mat_amount[0] == 0 && skill_produce_db[at].mat_id[1] == 909 && skill_produce_db[at].mat_amount[1] == 3
+				&& skill_produce_db[at].mat_id[2] == 0;
+			fill({ { 909, 30 } });
+			alq("313 make " + red + " 10 0 0 r5");
+			const bool used = bag(501) == 10 && bag(909) == 0;
+			skill_produce_db[at] = from_file;   // o que o skill_readdb faz antes do gancho
+			midgard::alquimia_reapply();
+			alq("314 rec");
+			const bool again = skill_produce_db[at].mat_id[1] == 909 && has("\"on=1;c=jogo;m=909.3\"") && has("\"own\":[[1000,");
+			alq("315 recset " + red + " on=1;c=fix;p=1000;lo=7;hi=7;m=909.1");
+			fill({ { 909, 2 } });
+			alq("316 make " + red + " 2 0 0 r6");
+			const bool fixed = bag(501) == 14;
+			alq("317 recdel " + red);
+			const bool back = ok() && skill_produce_db[at].mat_id[1] == was_mat && skill_produce_db[at].mat_amount[1] == was_n;
+			ShowInfo("MGT receitas do jogo: %d%d%d%d%d\n", changed, used, again, fixed, back);
+			check("alquimia admin: receita do jogo muda na janela e na skill, e volta", changed && used && again && fixed && back);
+			alq("318 recdel 1000");
+			alq("319 list 0");
+			const bool gone = !has("[1000,617");
+			alq("320 recset 0 on=1;i=617;m=507.1");
+			const bool next = has("ok|1001");
+			alq("321 rechist 1000");
+			check("alquimia admin: excluida some, o numero nao volta e o historico fica", gone && next && has("\"x\"") && has("d=5;m=507.2,1093.1"));
+			alq("322 recdel 1001");
+			sd->group = group_was;
+			sd->status.zeny = zeny_was;
+		}
 		{   // Twilight Pharmacy (#893): com a Pharmacy 10, na árvore, no nível 1, sem Soul Link e fora da conta de pontos
 			const auto was = std::make_unique<mmo_charstatus>(sd->status);
 			const auto was_2nd = sd->change_level_2nd;

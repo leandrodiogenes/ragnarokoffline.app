@@ -3,24 +3,26 @@
   <div class="aq-top"><span class="aq-who"></span><span class="grow"></span>
     <label class="ui-switch" title="Conta e usa o que está nas 20 páginas da Kafra, sem retirar antes"><input type="checkbox" class="aq-kafra"><i></i>Usar a Kafra</label>
     <span class="ui-seg aq-first" title="De onde o material sai primeiro"><button data-first="bag">Mochila primeiro</button><button data-first="kafra">Kafra primeiro</button></span>
-    <button class="ui-btn sm aq-admin" disabled title="Só administradores: livros, Medicine Bowl e SP">Configurar</button><button class="ui-btn sm aq-refresh" title="Ler os itens de novo">↻</button></div>
+    <button class="ui-btn sm aq-recipes" disabled title="Só administradores: criar receitas e mudar as do jogo">Receitas…</button><button class="ui-btn sm aq-admin" disabled title="Só administradores: livros, Medicine Bowl e SP">Configurar</button><button class="ui-btn sm aq-refresh" title="Ler os itens de novo">↻</button></div>
   <div class="aq-main">
     <div class="aq-fam"></div>
     <div><div class="aq-bar"><input data-ui-search class="aq-search" type="search" placeholder="Buscar receita ou material"><button class="ui-chip aq-only" title="Só o que dá para fazer com o que você tem">Dá para fazer</button></div><div class="aq-list"></div></div>
-    <div><div class="ui-tabs aq-tabs"><button data-tab="rec">Receita</button><button data-tab="queue">Fila <span class="aq-count">(0)</span></button><button data-tab="fame">Fama e homúnculo</button></div><div class="aq-pane"></div></div>
+    <div><div class="ui-tabs aq-tabs"><button data-tab="rec">Receita</button><button data-tab="queue">Fila <span class="aq-count">(0)</span></button><button data-tab="fame">Fama e homúnculo</button></div><div class="aq-body"><div class="aq-pane"></div><div class="aq-scene"></div></div></div>
     <div class="aq-lock" hidden></div>
   </div>
   <div class="aq-foot"><span>Atalho: <button class="ui-btn sm aq-key" title="Gravar a tecla que abre e fecha esta janela"></button><button class="ui-btn sm ghost aq-key-clear">Limpar</button></span>
     <label title="Para onde vai o que a produção fez quando a mochila enche">Mochila cheia: <span class="ui-select"><select class="aq-dest"></select></span></label>
     <label class="ui-switch" title="Ao terminar, leva tudo o que a produção fez para o mesmo depósito"><input type="checkbox" class="aq-all"><i></i>Guardar tudo no fim</label>
+    <label title="O que aparece quando a produção termina. Completo toca também o som e o efeito de Pharmacy no personagem">Efeito: <span class="ui-select"><select class="aq-fxsel"><option value="full">Completo</option><option value="win">Só na janela</option><option value="low">Leve</option><option value="off">Desligado</option></select></span></label>
     <span class="aq-message" role="status"></span></div>
   <div class="ui-dialog aq-config" hidden><div class="box"><h3>Configurar a Alquimia</h3>
     <div class="ui-row"><div class="lab">Livros (Creation Guides)<small>vale para todos os personagens do servidor</small></div><span class="ui-select"><select data-cfg="livros"><option value="0">Não pede</option><option value="1">Uma vez, fica na conta</option><option value="2">Sempre, como no jogo</option></select></span></div>
     <div class="ui-row"><div class="lab">Medicine Bowl<small>% por unidade da Pharmacy: 0 não pede, 100 é o do jogo</small></div><input class="ui-input" data-cfg="tigela" type="number" min="0" max="100"></div>
     <div class="ui-row"><div class="lab">SP<small>% do SP da skill cobrado em cada uso: 0 não cobra</small></div><input class="ui-input" data-cfg="sp" type="number" min="0" max="100"></div>
+    <div class="ui-row"><div class="lab">Nível do Biolo que libera a conta<small>caminho do Biolo no Legado; vale para as outras classes</small></div><input class="ui-input" data-cfg="nivel" type="number" min="1" max="275"></div>
     <div class="acts"><button class="ui-btn ghost aq-config-default">Padrão</button><button class="ui-btn ghost aq-config-cancel">Cancelar</button><button class="ui-btn pri aq-config-save">Salvar</button></div></div></div>
   <div class="ui-dialog aq-help-back" hidden><div class="box aq-help-box"><h3>Como funciona</h3>
-    <p><b>Quem usa:</b> Alchemist e as classes acima dele, com as skills que aprenderam. No Legado, o caminho do <b>Biolo no nível 200</b> libera para todos os personagens da conta, com as skills de alquimia no máximo.</p>
+    <p><b>Quem usa:</b> Alchemist e as classes acima dele, com as skills que aprenderam. No Legado, o caminho do <b>Biolo no nível <span class="aq-level">200</span></b> libera para todos os personagens da conta, com as skills de alquimia no máximo.</p>
     <p><b>Chance:</b> é a mesma da skill (nível, INT, DEX e LUK). Cada unidade é sorteada, e a fama conta igual.</p>
     <p><b>Materiais:</b> com <b>Usar a Kafra</b> ligado, conta e gasta o que está nas 20 páginas, sem retirar antes. A janela não gasta SP e <b>nunca compra nada</b>.</p>
     <p><b>Intermediários:</b> ligado, faz antes o que falta. Ex.: o Fire Bottle pede Alcohol. A conta já inclui as falhas.</p>

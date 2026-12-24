@@ -89,6 +89,14 @@ std::map<uint32, t_tick> g_saved_at;  ///< char_id -> última Segunda chance
 std::string key_of(int32 power, int32 rank) {
 	return std::string("pw") + DEFAULTS[power].key + "_" + std::to_string(rank + 1);
 }
+/// O único efeito que vale por nível, não por rank (#1196). As chaves pwbi_alchemy_* só servem a quem nunca gravou o nível.
+int32 alchemy_level() {
+	int32 fallback = MAX_LEVEL + 1;
+	for (int32 r = RANKS - 1; r >= 0; --r)
+		if (config_int(MODULE, key_of(ALCHEMY, r).c_str(), DEFAULTS[ALCHEMY].value[r]) != 0)
+			fallback = legacy_rank_level(r);
+	return static_cast<int32>(std::clamp<int64>(config_int("alquimia", "nivel", fallback), 1, MAX_LEVEL + 1));
+}
 const std::array<s_power, POWERS>& powers() {
 	if (g_config_seen != config_version()) {
 		g_config_seen = config_version();
@@ -98,6 +106,8 @@ const std::array<s_power, POWERS>& powers() {
 				g_powers[i].value[r] = static_cast<int32>(std::clamp<int64>(config_int(MODULE, key_of(i, r).c_str(), d.value[r]), d.low, d.high));
 			g_powers[i].on = config_int(MODULE, (std::string("pwon_") + d.key).c_str(), 1) != 0;
 		}
+		for (int32 r = 0; r < RANKS; ++r)   // o Legado mostra os ranks que já passam do nível
+			g_powers[ALCHEMY].value[r] = legacy_rank_level(r) >= alchemy_level() ? 1 : 0;
 	}
 	return g_powers;
 }
@@ -156,9 +166,17 @@ std::string change(map_session_data* sd, const std::string& arg) {
 	const std::string by = "gm:" + std::to_string(sd->status.char_id);
 	const s_power before = powers()[v[0]];
 	bool ok = true;
-	for (int32 r = 0; r < RANKS; ++r)
-		if (before.value[r] != v[2 + r])
-			ok = set_config_int(MODULE, key_of(v[0], r).c_str(), v[2 + r], by.c_str()) && ok;
+	if (v[0] == ALCHEMY) {   // o rank escolhido no Legado vira o nível dele; "Nunca" desliga
+		const auto first = std::find(v.begin() + 2, v.end(), 1);
+		if (first == v.end())
+			v[1] = 0;
+		else if (!std::equal(v.begin() + 2, v.end(), before.value.begin()))
+			ok = set_config_int("alquimia", "nivel", legacy_rank_level(static_cast<int32>(first - v.begin()) - 2), by.c_str());
+	} else {
+		for (int32 r = 0; r < RANKS; ++r)
+			if (before.value[r] != v[2 + r])
+				ok = set_config_int(MODULE, key_of(v[0], r).c_str(), v[2 + r], by.c_str()) && ok;
+	}
 	if (before.on != (v[1] != 0))
 		ok = set_config_int(MODULE, (std::string("pwon_") + d.key).c_str(), v[1] != 0 ? 1 : 0, by.c_str()) && ok;
 	if (sd->state.active)
@@ -240,7 +258,11 @@ int32 power_skill(const map_session_data* sd, uint16 skill_id) {
 }
 
 bool power_alchemy(const map_session_data& sd) {
-	return value_for(sd, ALCHEMY) > 0;
+	return powers()[ALCHEMY].on && legacy_level(sd, DEFAULTS[ALCHEMY].path) >= alchemy_level();
+}
+
+int32 power_alchemy_level() {
+	return alchemy_level();
 }
 
 int32 power_speed(const map_session_data& sd) {

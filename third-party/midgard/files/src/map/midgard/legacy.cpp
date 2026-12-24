@@ -366,6 +366,15 @@ bool legacy_ranks(const map_session_data& sd, board_ranks& out) {
 	return found != g_accounts.end();
 }
 
+int32 legacy_level(const map_session_data& sd, int32 path) {
+	const auto found = active() && !population_engine_is_population_pc(sd.id) ? g_accounts.find(conta_de(sd)) : g_accounts.end();
+	return found == g_accounts.end() || path < 0 || path >= static_cast<int32>(COUNT) ? 0 : found->second.paths[path].level;
+}
+int32 legacy_rank_level(int32 rank) {
+	active();   // relê a configuração se mudou
+	return g_config.level[rank];
+}
+
 int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message) {
 	if (sd == nullptr || message == nullptr)
 		return -1;

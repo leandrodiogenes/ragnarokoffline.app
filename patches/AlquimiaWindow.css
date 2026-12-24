@@ -5,7 +5,7 @@
 #AlquimiaWindow [hidden] { display: none !important; }
 .aq-top { display: flex; gap: 14px; align-items: center; padding: 8px 12px; flex: none; border-bottom: 1px solid var(--ui-line); }
 .aq-top .grow { flex: 1; }
-.aq-who { width: 320px; color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aq-who { flex: 0 1 320px; min-width: 0; color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aq-who b { color: var(--ui-tx); }
 .aq-main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(250px, 310px) minmax(440px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; padding: 10px 12px; }
 .aq-main > * { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -35,23 +35,22 @@
 .aq-queue .st { width: 170px; text-align: right; color: var(--ui-tx-2); }
 .aq-tabs { flex: none; margin-bottom: 6px; }
 .aq-count { font-variant-numeric: tabular-nums; }
+.aq-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* por cima da bancada (ou dos kits, na Fila): nada se mexe e o redesenho do painel não apaga (#1201) */
+.aq-scene { position: absolute; left: 0; right: 0; top: 0; height: 104px; pointer-events: none; }
+.aq-scene.queue { height: 62px; }
 .aq-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .aq-pane > * { flex: none; }
 .aq-stage { position: relative; display: grid; grid-template-columns: 84px 1fr; gap: 2px 16px; height: 104px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--ui-line); overflow: hidden; isolation: isolate; background: radial-gradient(circle at 56px 50%, color-mix(in srgb, var(--ui-mod) 30%, transparent), transparent 120px), var(--ui-tile); }
 .aq-pot { grid-row: 1 / 4; width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, color-mix(in srgb, var(--ui-mod) 24%, transparent), transparent 70%); }
 .aq-pot .islot { width: 56px; height: 56px; background: none; border-color: transparent; }
-.aq-pot .islot > img { width: 44px; height: 44px; }
-.aq-pot.go .islot > img { animation: aq-boil .5s ease-in-out infinite; }
-@keyframes aq-boil { 0%, 100% { transform: none; } 25% { transform: translateY(-2px) rotate(-3deg); } 75% { transform: translateY(-3px) rotate(3deg); } }
+.aq-pot .islot > img.is-img { width: 44px; height: 44px; }
 .aq-stage h3 { margin: 0; align-self: center; font: bold calc(var(--ui-fs) + 3px) var(--ui-font); color: var(--ui-tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aq-chance { display: flex; gap: 10px; align-items: center; }
 .aq-chance b { min-width: 52px; color: var(--ui-gold); font-variant-numeric: tabular-nums; }
 .aq-chance .ui-progress { flex: 1; }
 .aq-chance .per { width: 130px; text-align: right; white-space: nowrap; color: var(--ui-tx-2); }
 .aq-note { color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.aq-fx { position: absolute; inset: 0; pointer-events: none; }
-.aq-fx i { position: absolute; left: 54px; bottom: 42px; width: 7px; height: 7px; border-radius: 50%; background: var(--c); animation: aq-bubble var(--t) ease-out forwards; }
-@keyframes aq-bubble { 0% { transform: none; opacity: .95; } 100% { transform: translate(var(--dx), -74px) scale(.4); opacity: 0; } }
 .aq-qty { display: flex; align-items: center; gap: 6px; height: 32px; }
 .aq-qty .ui-input { flex: none; width: 62px; text-align: right; }
 .aq-qty .mx { width: 108px; text-align: right; white-space: nowrap; color: var(--ui-tx-2); font-variant-numeric: tabular-nums; }
@@ -64,7 +63,7 @@
 .aq-mats th:first-child, .aq-mats td:first-child { text-align: left; }
 .aq-mats .mt { display: flex; align-items: center; gap: 8px; }
 .aq-mats .islot { width: 28px; height: 28px; }
-.aq-mats .islot > img { width: 22px; height: 22px; }
+.aq-mats .islot > img.is-img { width: 22px; height: 22px; }
 .aq-mats .k { color: var(--ui-info); }
 .aq-mats .lack, .aq-bad { color: var(--ui-bad); }
 .aq-steps { height: 48px; overflow: auto; padding: 5px 9px; border-radius: 5px; background: var(--ui-well); color: var(--ui-tx-2); line-height: 1.5; }
@@ -78,6 +77,21 @@
 .aq-go .side { width: 132px; }
 .aq-out { height: 92px; padding: 6px 10px; overflow: auto; border: 1px solid var(--ui-line); border-radius: 6px; color: var(--ui-tx-2); line-height: 1.5; }
 .aq-out .ui-progress { margin: 4px 0; }
+.aq-res { --t1: var(--ui-ok); display: flex; align-items: center; gap: 12px; }
+.aq-res + .aq-res { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--ui-line); }
+.aq-res.bad { --t1: var(--ui-bad); }
+.aq-res.warn { --t1: var(--ui-warn); }
+.aq-res .n { flex: none; min-width: 74px; padding: 4px 8px; box-sizing: border-box; text-align: center; border-radius: 6px; font: bold calc(var(--ui-fs) + 9px)/1.3 var(--ui-font); font-variant-numeric: tabular-nums; color: var(--t1); background: color-mix(in srgb, var(--t1) 16%, transparent); border: 1px solid color-mix(in srgb, var(--t1) 60%, transparent); }
+.aq-res .t { flex: 1; min-width: 0; }
+.aq-res .t > span { color: var(--ui-tx-2); }
+.aq-res small { display: block; line-height: 1.35; color: var(--ui-tx-3); }
+.aq-warn { color: var(--ui-warn); }
+.aq-split { height: 6px; margin: 3px 0; border-radius: 3px; overflow: hidden; background: var(--ui-bad); }
+.aq-split i { display: block; height: 100%; background: var(--ui-ok); }
+.aq-out.flash-ok { animation: aq-flash 1.2s ease-out; --t1: var(--ui-ok); }
+.aq-out.flash-bad { animation: aq-flash 1.2s ease-out; --t1: var(--ui-bad); }
+.aq-out.flash-warn { animation: aq-flash 1.2s ease-out; --t1: var(--ui-warn); }
+@keyframes aq-flash { 0%, 30% { background: color-mix(in srgb, var(--t1) 38%, transparent); border-color: var(--t1); box-shadow: 0 0 14px color-mix(in srgb, var(--t1) 60%, transparent); } }
 .aq-kits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .aq-kits button { height: 62px; padding: 6px 10px; text-align: left; border-radius: 6px; border: 1px solid var(--ui-line); background: var(--ui-tile); color: var(--ui-tx); cursor: pointer; font: inherit; }
 .aq-kits button:hover { border-color: var(--ui-ac); }
@@ -88,6 +102,7 @@
 .aq-hom .g { flex: 1; min-width: 0; line-height: 1.5; }
 .aq-foot { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 12px; flex: none; color: var(--ui-tx-2); border-top: 1px solid var(--ui-line); white-space: nowrap; }
 .aq-foot .aq-dest { width: 190px; }
+.aq-foot .aq-fxsel { width: 116px; }
 .aq-message { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; }
 .aq-message.ok { color: var(--ui-ok); }
 .aq-message.bad { color: var(--ui-bad); }

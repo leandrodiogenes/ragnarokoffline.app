@@ -1,0 +1,68 @@
+/* Admin das receitas da Alquimia (#1189). Só layout; blocos de altura fixa. */
+:host { width: 1140px; --ui-mod: #6fae7c; }
+#AlquimiaReceitas { position: relative; height: 760px; display: flex; flex-direction: column; overflow: hidden; font-size: calc(var(--ui-fs) - 1px); }
+#AlquimiaReceitas * { box-sizing: border-box; }
+#AlquimiaReceitas [hidden] { display: none !important; }
+.ar-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(470px, 1fr) 312px; grid-template-rows: minmax(0, 1fr); gap: 12px; padding: 10px 12px; }
+.ar-main > * { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.ar-main > * > * { flex: none; }
+.ar-n, .ar-g { font-variant-numeric: tabular-nums; }
+.ar-bar { display: flex; }
+.ar-bar > .ui-search { flex: 1; }
+.ar-main .ar-list { flex: 1; min-height: 0; }
+.ar-list, .ar-mats, .ar-checks { overflow: auto; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 6px; }
+.ar-row { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 9px; border-top: 1px solid var(--ui-line); color: var(--ui-tx); }
+.ar-row:first-child { border-top: 0; }
+.ar-list .ar-row { cursor: pointer; }
+.ar-list .ar-row:hover { background: var(--ui-tile); }
+.ar-list .ar-row.on { background: var(--ui-sel); }
+.ar-row .nm { flex: 1; min-width: 0; }
+.ar-row .nm > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar-row small, .ar-dim { color: var(--ui-tx-3); }
+.ar-none { width: 36px; height: 36px; display: grid; place-items: center; flex: none; border: 1px dashed var(--ui-line-2); border-radius: 7px; color: var(--ui-tx-3); }
+.ar-prod { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; height: 82px; padding: 10px 12px; }
+.ar-prod > .islot, .ar-prod > .ar-none { grid-row: 1 / 3; width: 60px; height: 60px; }
+.ar-prod > .islot > img.is-img { width: 42px; height: 42px; }
+.ar-prod h3 { margin: 0; font: bold calc(var(--ui-fs) + 2px) var(--ui-font); color: var(--ui-tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar-prod .line { display: flex; height: 30px; gap: 8px; align-items: center; color: var(--ui-tx-2); white-space: nowrap; }
+.ar-prod .line input { flex: none; width: 62px; text-align: right; }
+.ar-head { display: flex; align-items: center; gap: 8px; height: 30px; }
+.ar-head b { color: var(--ui-tx); }
+.ar-head .grow { flex: 1; }
+.ar-main .ar-mats { flex: 1 1 200px; min-height: 140px; }
+.ar-mats input { width: 76px; text-align: right; }
+.ar-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.ar-f { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; }
+.ar-f > span:first-child { flex: 1; min-width: 0; color: var(--ui-tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar-f input { flex: none; width: 84px; text-align: right; }
+.ar-f input[data-k=zeny] { width: 112px; }
+.ar-f .ui-select { flex: none; width: 146px; }
+.ar-f .ui-seg { flex: none; }
+.ar-see { display: flex; flex-direction: column; gap: 7px; height: 236px; padding: 12px; }
+.ar-see .t { display: flex; gap: 10px; align-items: center; }
+.ar-see .t > div { min-width: 0; }
+.ar-see h4 { margin: 0; font-size: calc(var(--ui-fs) + 1px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ar-see .b { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.ar-see .b b { width: 56px; color: var(--ui-gold); }
+.ar-see .b .ui-progress { flex: 1; }
+.ar-see .m { flex: 1; min-height: 0; overflow: auto; line-height: 1.7; color: var(--ui-tx-2); }
+.ar-money { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ar-money div { height: 42px; padding: 4px 9px; border-radius: 5px; background: var(--ui-tile); border: 1px solid var(--ui-line); white-space: nowrap; overflow: hidden; }
+.ar-money small { display: block; color: var(--ui-tx-3); }
+.ar-main .ar-checks { flex: 1; min-height: 0; padding: 8px 10px; line-height: 1.5; }
+.ar-checks p { display: flex; gap: 7px; margin: 0 0 5px; }
+.ar-checks i { flex: none; width: 12px; font-style: normal; font-weight: bold; }
+.ar-checks .ok i { color: var(--ui-ok); }
+.ar-checks .warn i { color: var(--ui-warn); }
+.ar-checks .bad i { color: var(--ui-bad); }
+.ar-foot { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; flex: none; border-top: 1px solid var(--ui-line); white-space: nowrap; }
+.ar-state { width: 128px; }
+.ar-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ui-tx-2); }
+.ar-w1 { min-width: 126px; }
+.ar-w2 { width: 120px; }
+.ar-pick > .box { width: min(680px, 94%); height: min(600px, 92%); display: flex; flex-direction: column; gap: 8px; }
+.ar-pick > .box > .ip-flt, .ar-pick > .box > .ip-list, .ar-pick > .box > .ip-chips { margin: 0 14px; }
+.ar-hist > .box { width: min(620px, 94%); }
+.ar-hist-list { height: 380px; margin: 0 14px 10px; overflow: auto; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-well); }
+.ar-hist-list .ar-row { height: 54px; }
+.ar-help-back > .ar-wide { width: min(620px, 94%); }

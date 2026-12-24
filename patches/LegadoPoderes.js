@@ -19,7 +19,7 @@ export const POWERS = [
 	['Mãos de mestre', v => v ? 'Equipamento não quebra' : '', '1 = ligado neste rank', 'o equipamento não quebra', 'Inquebrável', yes, 4],
 	['Discount', v => `Discount ${v}: compra de NPC por -${trade(v)}%`, 'nível da skill', 'compra mais barato dos NPCs', 'Compra', v => `-${trade(v)}%`, 5],
 	['Pele química', v => v ? 'Imune a strip' : '', '1 = ligado neste rank', 'ninguém tira seu equipamento (strip)', 'Sem strip', yes, 5],
-	['Mestre alquimista', v => v ? 'Alquimia liberada para qualquer classe' : '', '1 = ligado neste rank', 'todo personagem da conta usa a janela de Alquimia, com as skills no máximo', 'Alquimia', yes, 5],
+	['Mestre alquimista', v => v ? 'Alquimia liberada para qualquer classe' : '', '1 = ligado neste rank', 'todo personagem da conta usa a janela de Alquimia, com as skills no máximo (nível exato: Alquimia → Configurar)', 'Alquimia', yes, 5],
 	['Bênção', v => `Cura 1% do HP a cada ${v} s`, 'segundos entre curas', 'cura 1% do HP sozinho', 'A cada', v => `${v} s`, 6],
 	['Graça', v => `Cura recebida +${v}%`, '% de cura recebida', 'as curas que você recebe curam mais', 'Cura recebida', v => `+${v}%`, 7],
 	['Penitente', v => `Dano de chefes e MVPs -${v}%`, '% de dano de chefes e MVPs a menos', 'chefes e MVPs causam menos dano', 'Dano de chefes', v => `-${v}%`, 7],

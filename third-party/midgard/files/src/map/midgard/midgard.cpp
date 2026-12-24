@@ -1167,6 +1167,7 @@ void init() {
 	itemedit_init();  // Editor de itens (#928): depois do g_ready; aplica o View editado
 	mobedit_init();  // Drops editados (#942): depois dos itens criados
 	mapmobs_init();  // Monstros do mapa (#1055): depois dos criados no editor
+	alquimia_init();  // receitas do admin (#1189): depois dos itens criados no editor
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)

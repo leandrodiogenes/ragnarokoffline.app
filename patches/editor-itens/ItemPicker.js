@@ -6,6 +6,7 @@
  *   const pick = ItemPicker.attach(box, { taken: id => 'já cai: 5%', changed: chosen => ... });
  *   // opcionais: algo à direita de cada linha e filtros próprios, que podem depender de dado que ainda vai chegar
  *   attach(box, { side: id => elemento, filters: [['', 'Todos'], ['x', 'Só os X', id => bool]], filter: 'x', filtered: v => ... })
+ *   attach(box, { one: true })                      // um item só: marcar outro troca (produto de uma receita, #1189)
  *   pick.ready()                                    // o dado chegou: liga o filtro e preenche o que já está na tela (o lugar é reservado)
  *   pick.chosen                                     // Set de ids; pick.refresh() relê `taken`; pick.focus()
  */
@@ -51,10 +52,10 @@ if (typeof window !== 'undefined') ItemEditLive.onChange(ids => ids.forEach(id =
 const folded = id => { let n = names.get(id); if (n === undefined) names.set(id, (n = lower(nameOf(id)))); return n; };
 
 /** Liga o escolhedor num elemento que já tem o HTML acima. `taken(id)`: texto de quem não pode ser marcado ('' = pode). */
-export function attach(box, { taken = () => '', changed = () => {}, side = null, filters = null, filter = '', filtered = () => {} } = {}) {
+export function attach(box, { taken = () => '', changed = () => {}, side = null, filters = null, filter = '', filtered = () => {}, one = false } = {}) {
 	const q = s => box.querySelector(s), list = q('.ip-list'), chosen = new Set();
 	let hits = [], out = 0, timer = 0, loaded = !side && !filters;
-	if (filters) q('.ip-cat').parentElement.insertAdjacentHTML('afterend', `<span class="ui-select"><select class="ip-ext" title="Em que caixas o item já vem" disabled>${filters.map(([v, t]) => `<option value="${v}"${v === filter ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></span>`);
+	if (filters) q('.ip-cat').parentElement.insertAdjacentHTML('afterend', `<span class="ui-select"><select class="ip-ext" title="Mostrar só" disabled>${filters.map(([v, t]) => `<option value="${v}"${v === filter ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></span>`);
 	/** Preenche a direita da linha; só das que já apareceram (com o ícone do item). */
 	const fillSide = row => { const el = row.querySelector('.sd'); if (el && loaded && !el.childElementCount) { const got = side(Number(row.dataset.id)); if (got) el.append(got); } };
 	const lazy = new IntersectionObserver(entries => {
@@ -79,7 +80,7 @@ export function attach(box, { taken = () => '', changed = () => {}, side = null,
 	const marks = () => {
 		for (const r of list.querySelectorAll('.ip-row')) { const on = chosen.has(Number(r.dataset.id)); r.classList.toggle('on', on); r.querySelector('.mk').textContent = on ? '✓' : ''; }
 		q('.ip-chips').innerHTML = [...chosen].slice(0, 60).map(id => `<span class="ui-chip on">${esc(nameOf(id))}<span class="x" data-x="${id}" title="Desmarcar">✕</span></span>`).join('')
-			+ (chosen.size > 60 ? `<span class="hint">e mais ${chosen.size - 60}</span>` : '') || '<span class="hint">Clique nos itens da lista para marcar quantos quiser.</span>';
+			+ (chosen.size > 60 ? `<span class="hint">e mais ${chosen.size - 60}</span>` : '') || `<span class="hint">${one ? 'Clique no item da lista.' : 'Clique nos itens da lista para marcar quantos quiser.'}</span>`;
 		q('.ip-cnt').textContent = `${num(hits.length)} no filtro · ${num(chosen.size)} ${chosen.size === 1 ? 'marcado' : 'marcados'}`;
 		changed(chosen);
 	};
@@ -101,7 +102,7 @@ export function attach(box, { taken = () => '', changed = () => {}, side = null,
 	box.addEventListener('click', e => {
 		const x = e.target.closest('.ip-chips [data-x]'), r = e.target.closest('.ip-row');
 		if (x) chosen.delete(Number(x.dataset.x));
-		else if (r && !r.classList.contains('has')) { const id = Number(r.dataset.id); if (!chosen.delete(id)) chosen.add(id); }
+		else if (r && !r.classList.contains('has')) { const id = Number(r.dataset.id); if (!chosen.delete(id)) { if (one) chosen.clear(); chosen.add(id); } }
 		else return;
 		marks();
 	});

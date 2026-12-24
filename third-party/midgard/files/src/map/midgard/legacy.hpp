@@ -30,6 +30,9 @@ void legacy_bonus(map_session_data& sd);
 int32 legacy_ui(const int32 fd, map_session_data* sd, const char* message);
 /// Rank de cada caminho na conta do personagem. false = Legado desligado ou companion.
 bool legacy_ranks(const map_session_data& sd, board_ranks& out);
+/// Maior nível já alcançado no caminho (0 = nenhum, ou Legado desligado) e o nível que cada rank pede (0 = D a 4 = S).
+int32 legacy_level(const map_session_data& sd, int32 path);
+int32 legacy_rank_level(int32 rank);
 /// Caminho de uma classe (id de job), ou -1.
 int32 legacy_path(uint16 job);
 /// Personagem renomeado: troca o nome dos recordes da conta (memória e banco). name_change.hpp.

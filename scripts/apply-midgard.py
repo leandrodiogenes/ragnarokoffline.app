@@ -1132,6 +1132,13 @@ bool midgard_changematerial(t_itemid nameid, uint16& rate, const uint16*& qty, c
         sys.exit('skill.cpp: include não encontrado')
     text = text.replace(inc, inc + '#include "midgard/alquimia.hpp" // Midgard\n', 1)
     path.write_text(text, encoding='utf-8', newline='\n')
+# Receitas do admin (#1189): o @reloadskilldb relê o produce_db; as mudanças voltam por cima.
+if 'midgard::alquimia_reapply(' not in text:
+    anchor = '\tskill_arrow_db.clear();\n\n\tskill_readdb();\n'
+    if text.count(anchor) != 1:
+        sys.exit('skill.cpp: âncora do skill_reload não encontrada')
+    text = text.replace(anchor, anchor + '\tmidgard::alquimia_reapply(); // Midgard: receitas do admin (#1189)\n', 1)
+    path.write_text(text, encoding='utf-8', newline='\n')
 
 # Bônus de grade do equipamento comum (DEC-15), junto dos bônus temporários. A grade nativa, que reforça o refino,
 # continua só para os itens Gradable: ninguém recebe as duas.
