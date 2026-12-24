@@ -712,8 +712,10 @@ report.show = function (focus = 0) {
 report.close = function () { this.keepOpen = false; if (this.__active) this.remove(); };
 const ORIGEM = { 1: ['Drop', ''], 2: ['MVP', 'warn'], 4: ['Roubo', ''], 8: ['Recompensa', 'info'] };
 const origem = src => { for (const b of [2, 4, 8, 1]) if (src & b) return ORIGEM[b]; return ORIGEM[1]; };
+let lastErr = false;   // #1193: a falha não pede de novo sozinha (antes virava um laço de pedidos, com um aviso a cada 8 s)
 async function loadLast() {
-	try { const d = await req('get 1'); last = takeSession(d); MarketPrices.want([...last.it.keys()]); } catch (e) { fail(e); }
+	lastErr = false;
+	try { const d = await req('get 1'); last = takeSession(d); MarketPrices.want([...last.it.keys()]); } catch (e) { lastErr = true; fail(e); }
 	drawReport();
 }
 function drawReport(first) {
@@ -724,7 +726,14 @@ function drawReport(first) {
 	const win = r.querySelector('.rep');
 	win.style.width = `${prefs.rw}px`; win.style.height = `${prefs.rh}px`;
 	const inn = r.querySelector('.in');
-	if (!s) { inn.innerHTML = '<div class="ui-empty">Carregando…</div>'; r.querySelector('.tot-txt').textContent = ''; if (repTab && last === null) loadLast(); return; }
+	if (!s) {
+		const failed = repTab && lastErr;
+		inn.innerHTML = `<div class="ui-empty"${failed ? ' style="cursor:pointer"' : ''}>${failed ? RETRY_TEXT : 'Carregando…'}</div>`;
+		if (failed) inn.firstChild.onclick = () => { lastErr = false; drawReport(); };
+		r.querySelector('.tot-txt').textContent = '';
+		if (repTab && last === null && !lastErr) loadLast();
+		return;
+	}
 	const t = secs(s), perH = n => (t > 60 ? big(n / t * 3600) : '—');
 	const key = { npc: i => i.n * i.npc, qtd: i => i.n, mkt: i => i.n * (MarketPrices.price(i.id) || 0), nome: null }[repSort];
 	const rows = [...s.it.values()].filter(i => i.n > 0);

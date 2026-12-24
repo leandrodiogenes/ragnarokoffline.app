@@ -890,7 +890,14 @@ async function loadAdm(force = false) {
 			ADM_ORDER.length = 0;
 			ADM_ORDER.push(...[...adm.keys()].sort((a, b) => coll.compare(name(a), name(b))));
 			$('.cs-adm').textContent = '';
-		} catch (e) { msg(e.message, 'bad'); }
+		} catch (e) {
+			msg(e.message, 'bad');
+			// #1193: sem isto o painel ficava com o spinner "Lendo o catálogo…" para sempre
+			if (!adm.size) {
+				$('.cs-adm').innerHTML = '<div class="ui-empty" style="padding:40px;cursor:pointer">Sem resposta do servidor. Clique aqui para tentar de novo ↻</div>';
+				$('.cs-adm').firstChild.onclick = () => loadAdm(true);
+			}
+		}
 		finally { admLoading = null; }
 	})();
 	return admLoading;

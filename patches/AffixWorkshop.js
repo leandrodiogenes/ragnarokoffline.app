@@ -841,18 +841,24 @@ const BANK_PAGE = 100;
 let bankCap = 0;
 async function fetchBank(isCurrent = () => true) {
   const nextBank = new Map();
-  for (let page = 0; page < 1000; page++) {
-    const response = String(await ask(CMD, `bank ${page} ${BANK_PAGE}`, 10000)).split('|');
-    if (!isCurrent()) return null;
+  const page = async n => {
+    const response = String(await ask(CMD, `bank ${n} ${BANK_PAGE}`, 10000)).split('|');
     if (response[0] !== 'ok') throw Error(response[1] || 'Falha ao consultar o banco.');
-    const total = +response[1] || 0;
     if (+response[3] > 0) bankCap = +response[3];
-    for (const record of (response[2] || '').split(';').filter(Boolean)) {
+    return { total: +response[1] || 0, records: (response[2] || '').split(';').filter(Boolean) };
+  };
+  // #1192: a página 0 diz o total; as outras saem juntas (antes era uma por vez).
+  const first = await page(0);
+  if (!isCurrent()) return null;
+  const pages = Math.min(1000, Math.ceil(first.total / BANK_PAGE));
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page(i + 1)));
+  if (!isCurrent()) return null;
+  for (const { records } of [first, ...rest]) {
+    for (const record of records) {
       const comma = record.lastIndexOf(',');
       const key = record.slice(0, comma), qty = +record.slice(comma + 1);
       if (bankOption(key) && Number.isInteger(qty) && qty > 0) nextBank.set(key, qty);
     }
-    if ((page + 1) * BANK_PAGE >= total) break;
   }
   return nextBank;
 }
@@ -869,8 +875,9 @@ function setBank(map) {
 function loadBankForTooltip() {
   if (!ask || bankLoading) return;
   bankLoading = true;
-  bankLoadedAt = Date.now();   // falha: tenta de novo só no próximo ciclo
-  fetchBank().then(map => { if (map) setBank(map); }).catch(() => {}).finally(() => { bankLoading = false; });
+  bankLoadedAt = Date.now();
+  // Falhou (#1192): tenta de novo em 10 s no próximo hover (antes eram 10 min sem os selos do banco).
+  fetchBank().then(map => { if (map) setBank(map); }).catch(() => { bankLoadedAt = Date.now() - 600000 + 10000; }).finally(() => { bankLoading = false; });
 }
 ItemTooltip.setAffixBank(() => {
   if (!bankLoadedAt || Date.now() - bankLoadedAt > 600000) loadBankForTooltip();

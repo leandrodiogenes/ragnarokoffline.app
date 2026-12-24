@@ -635,10 +635,10 @@ win.onAppend = function () {
 	draw();
 	if (!raf) raf = requestAnimationFrame(animar);
 	syncTimer();
-	// Logo depois de um mapa a barra segura os pedidos por ~2,5 s (pedido no meio do warp se perde): tenta já e de novo
-	// depois. Sem a 2ª tentativa a lista "Na conta" ficava a de antes (ex.: depois do Ligar à conta, o botão continuava).
+	// Pede já (#1191: a barra não segura mais os pedidos depois do mapa) e, se não vier, de novo depois. Sem a 2ª tentativa
+	// a lista "Na conta" ficava a de antes (ex.: depois do Ligar à conta, o botão continuava).
 	const completo = async () => { if (await pedir(true)) { draw(); lerFicha(); return true; } return false; };
-	setTimeout(async () => { if (!await completo()) setTimeout(completo, 2600); }, 400);
+	setTimeout(async () => { if (!await completo()) setTimeout(completo, 2600); }, 0);
 };
 win.onRemove = () => { clearInterval(timer); timer = null; if (raf) cancelAnimationFrame(raf); raf = 0; };
 win.onKeyDown = function (event) {

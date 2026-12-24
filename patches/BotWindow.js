@@ -1668,7 +1668,7 @@ BotWindow.reopen = function () {
 			// sem resposta: os dados da tela continuam valendo
 		}
 		request('menu', '1').catch(() => {});
-	}, 1500);
+	}, 0);   // #1191: sem espera; a ponte segura o pedido feito na troca de mapa
 };
 let refreshTimer = null;
 

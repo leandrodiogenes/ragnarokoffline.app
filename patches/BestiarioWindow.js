@@ -119,10 +119,12 @@ async function refresh(quiet = false) {
 	if (!quiet) setMessage('Carregando…');
 	try {
 		if (stale) maps = null;
-		if (!cat || stale) { cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp })); extra = null; }
-		if ((prefs.tab === 'maps' || prefs.tab === 'mvps' || prefs.show === 'here' || prefs.show === 'bossnia') && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
+		// #1192: catálogo, mapas e lista saem juntos (cada um só se falta)
+		const wantMaps = (prefs.tab === 'maps' || prefs.tab === 'mvps' || prefs.show === 'here' || prefs.show === 'bossnia') && !maps;
+		const [c, m, raw] = await Promise.all([!cat || stale ? request('cat') : null, wantMaps ? request('maps') : null, request('list')]);
+		if (c) { cat = c.map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp })); extra = null; }
+		if (m) maps = m.map(([map, warp, mobs]) => ({ map, warp, mobs }));
 		stale = false;
-		const raw = await request('list');
 		if (mine !== epoch) return;
 		merge(raw);
 		syncRanks();
@@ -321,12 +323,20 @@ function drawMobs() {
 	$('.be-prev').disabled = page === 0;
 	$('.be-next').disabled = page >= pages - 1;
 }
+/** #1193: a ficha não veio. No lugar do "Lendo…", um texto que deixa pedir de novo. */
+let infoErr = false;
+function retryNote(cls) {
+	const n = el('div', cls, 'Sem resposta do servidor. Clique aqui para tentar de novo ↻');
+	n.style.cursor = 'pointer';
+	n.addEventListener('click', () => pick(picked));
+	return n;
+}
 async function pick(id) {
-	picked = id; info = null;
+	picked = id; info = null; infoErr = false;
 	root().querySelectorAll('.be-card').forEach(c => c.classList.toggle('on', +c.dataset.id === id));
 	drawDetail();
 	$('.be-detail').scrollTop = 0;
-	try { const raw = await request(`get ${id}`); if (picked === id) { info = raw; drawDetail(); if (cat.find(m => m.id === id)?.mvp) readAlive(); } } catch (error) { setMessage(error.message, 'error'); }
+	try { const raw = await request(`get ${id}`); if (picked === id) { info = raw; drawDetail(); if (cat.find(m => m.id === id)?.mvp) readAlive(); } } catch (error) { if (picked === id) { infoErr = true; drawDetail(); } setMessage(error.message, 'error'); }
 }
 function drops(title, list) {
 	if (!list.length) return [];
@@ -364,7 +374,7 @@ function drawDetail() {
 		line.append(starBox(m), el('span', '', m.mastery.best ? `Melhor luta: ${clock(m.mastery.best)}, com ${m.mastery.who}` : 'Nenhuma luta cronometrada ainda'));
 		out.push(line);
 	}
-	if (!info) out.push(el('div', 'be-empty', 'Lendo mapas e drops…'));
+	if (!info) out.push(infoErr ? retryNote('be-empty') : el('div', 'be-empty', 'Lendo mapas e drops…'));
 	else {
 		out.push(...drops('Drops', info.drops), ...drops('Prêmio de MVP', info.mvp), ...drops('Drops extras do mapa', info.extra));
 		const stats = el('div', 'be-stats');

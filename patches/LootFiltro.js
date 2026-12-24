@@ -557,7 +557,7 @@ widget.init = function () {
 };
 widget.onAppend = function () {
 	this._host.style.zIndex = '49';   // atrás de qualquer janela (elas começam em 50)
-	readyAt = Date.now() + 2500;      // pedido feito no meio da troca de mapa se perde
+	readyAt = 0;                      // #1191: sem espera; a ponte segura o pedido feito no meio da troca de mapa
 	subbed = null; built = '';
 	rebuild(true);
 	requestAnimationFrame(() => { ladoPelaPosicao(); cabecalhoNaTela(); });
@@ -568,7 +568,7 @@ widget.onAppend = function () {
 		dropsOf(curMap());   // pede os drops do mapa novo
 		fill();
 		avisoMapa();
-	}, 2600);
+	}, 0);
 	const w = globalThis.__lootFiltroWindow;
 	if (w?.keepOpen && !w.__active) w.append();
 };

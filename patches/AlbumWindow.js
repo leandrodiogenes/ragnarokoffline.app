@@ -92,9 +92,7 @@ async function refresh(quiet = false) {
 	const mine = ++epoch;
 	if (!quiet) setMessage('Carregando…');
 	try {
-		await loadBase();
-		const raw = await request('list');
-		const local = await request('here');
+		const [, raw, local] = await Promise.all([loadBase(), request('list'), request('here')]);   // #1192: juntos
 		if (mine !== epoch) return;
 		data = raw;
 		here = { map: local.map, cards: new Set(local.cards) };
@@ -145,10 +143,12 @@ let stale = false;
 window.addEventListener('ro-mobcriado', () => { stale = true; mobsDe.clear(); if (win.__active) refresh(true); });
 /** Catálogo, configuração e combos: lidos uma vez (o ↻ e o salvar da configuração limpam). */
 async function loadBase() {
-	if (!cat || stale) cat = new Map((await request('cat')).map(([id, tier, where, src = NATURAL]) => [id, { id, tier, where, src, name: String(itemName(asCard(id)) || `Carta #${id}`) }]));
+	// #1192: os três saem juntos; cada um só é pedido se ainda falta
+	const [c, f, k] = await Promise.all([!cat || stale ? request('cat') : null, !cfg ? request('cfg') : null, !combos ? request('combos') : null]);
+	if (c) cat = new Map(c.map(([id, tier, where, src = NATURAL]) => [id, { id, tier, where, src, name: String(itemName(asCard(id)) || `Carta #${id}`) }]));
 	stale = false;
-	if (!cfg) cfg = await request('cfg');
-	if (!combos) combos = readCombos(await request('combos'));
+	if (f) cfg = f;
+	if (k) combos = readCombos(k);
 }
 
 // ---------------------------------------------------------------- tooltip de carta em qualquer janela (#162)
@@ -320,12 +320,20 @@ function drawCards() {
 	$('.al-foot').textContent = `${fmt(list.length)} cartas${prefs.show === 'here' && here ? ` · ${mapName(here.map)}` : ''}`;
 	root().querySelectorAll('.al-sizes button').forEach(b => b.classList.toggle('on', b.dataset.size === prefs.size));
 }
+/** #1193: a ficha não veio. No lugar do "Lendo…", um texto que deixa pedir de novo. */
+let infoErr = false;
+function retryNote(cls) {
+	const n = el('div', cls, 'Sem resposta do servidor. Clique aqui para tentar de novo ↻');
+	n.style.cursor = 'pointer';
+	n.addEventListener('click', () => pick(picked));
+	return n;
+}
 async function pick(id) {
-	picked = id; info = null; openMaps = new Set();
+	picked = id; info = null; infoErr = false; openMaps = new Set();
 	root().querySelectorAll('.al-card').forEach(c => c.classList.toggle('on', +c.dataset.id === id));
 	drawDetail();
 	$('.al-detail').scrollTop = 0;
-	try { const raw = await request(`get ${id}`); if (picked !== id) return; info = raw; drawDetail(); } catch (error) { setMessage(error.message, 'error'); }
+	try { const raw = await request(`get ${id}`); if (picked !== id) return; info = raw; drawDetail(); } catch (error) { if (picked === id) { infoErr = true; drawDetail(); } setMessage(error.message, 'error'); }
 }
 const perText = c => bonusText((cfg.per[c.where] || []).map(([k, v]) => [k, v * cfg.mult[c.tier]]));
 function qtyBox(max, start = max) {
@@ -416,7 +424,7 @@ function howTo(c) {
 }
 /** Uma linha por monstro: chance, o mapa com mais deles e os botões. Os outros mapas abrem embaixo. */
 function dropTable() {
-	if (!info) return el('div', 'al-empty', 'Lendo quem derruba…');
+	if (!info) return infoErr ? retryNote('al-empty') : el('div', 'al-empty', 'Lendo quem derruba…');
 	if (!info.mobs.length) return el('div', 'al-empty', 'Nenhum monstro derruba esta carta. Ela vem de caixas, missões ou do Mercado.');
 	const t = el('table', 'al-drops'), head = el('tr');
 	head.append(el('th', '', 'Monstro'), el('th', '', 'Chance'), el('th', '', 'Onde'), el('th', '', ''));

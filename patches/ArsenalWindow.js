@@ -61,9 +61,10 @@ async function refresh(quiet = false) {
 	const mine = ++epoch;
 	if (!quiet) setMessage('Carregando…');
 	try {
-		if (!cat) cat = new Map((await request('cat')).map(([id, tier, rate, level, type]) => [id, { id, tier, rate, level, type, name: String(itemName(plain(id)) || `#${id}`) }]));
-		if (!maps) maps = (await request('maps')).map(([map, warp, items]) => ({ map, warp, items }));
-		const raw = await request('list');
+		// #1192: catálogo, mapas e lista saem juntos (catálogo e mapas só na 1ª vez)
+		const [c, m, raw] = await Promise.all([!cat ? request('cat') : null, !maps ? request('maps') : null, request('list')]);
+		if (c) cat = new Map(c.map(([id, tier, rate, level, type]) => [id, { id, tier, rate, level, type, name: String(itemName(plain(id)) || `#${id}`) }]));
+		if (m) maps = m.map(([map, warp, items]) => ({ map, warp, items }));
 		if (mine !== epoch) return;
 		data = raw;
 		have = new Set(raw.have);
@@ -150,12 +151,20 @@ function drawItems() {
 	$('.ar-prev').disabled = page === 0;
 	$('.ar-next').disabled = page >= pages - 1;
 }
+/** #1193: a ficha não veio. No lugar do "Lendo…", um texto que deixa pedir de novo. */
+let infoErr = false;
+function retryNote(cls) {
+	const n = el('div', cls, 'Sem resposta do servidor. Clique aqui para tentar de novo ↻');
+	n.style.cursor = 'pointer';
+	n.addEventListener('click', () => pick(picked));
+	return n;
+}
 async function pick(id) {
-	picked = id; info = null;
+	picked = id; info = null; infoErr = false;
 	root().querySelectorAll('.ar-card').forEach(c => c.classList.toggle('on', +c.dataset.id === id));
 	drawDetail();
 	$('.ar-detail').scrollTop = 0;
-	try { const raw = await request(`get ${id}`); if (picked !== id) return; info = raw; drawDetail(); if (raw.mobs.some(m => m[2])) readAlive(); } catch (error) { setMessage(error.message, 'error'); }
+	try { const raw = await request(`get ${id}`); if (picked !== id) return; info = raw; drawDetail(); if (raw.mobs.some(m => m[2])) readAlive(); } catch (error) { if (picked === id) { infoErr = true; drawDetail(); } setMessage(error.message, 'error'); }
 }
 function drawDetail() {
 	const i = cat.get(picked), box = $('.ar-detail');
@@ -164,7 +173,7 @@ function drawDetail() {
 	text.append(el('h3', '', i.name), badge(i.tier), el('span', have.has(i.id) ? 'ar-have' : 'ar-miss', have.has(i.id) ? ' ✓ No álbum' : ` Vale ${data.pts[i.tier]} ${data.pts[i.tier] === 1 ? 'ponto' : 'pontos'} e ${data.pay[i.tier]} Dust`));
 	head.append(slot(i.id), text);
 	const out = [head];
-	if (!info) out.push(el('div', 'ar-empty', 'Lendo quem derruba…'));
+	if (!info) out.push(infoErr ? retryNote('ar-empty') : el('div', 'ar-empty', 'Lendo quem derruba…'));
 	else {
 		let hidden = false;
 		const shown = list => list.filter(([map]) => { const no = hiddenMap(map); hidden ||= no; return !no; });

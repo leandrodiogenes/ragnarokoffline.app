@@ -429,12 +429,12 @@ widget.init = function () {
 };
 widget.onAppend = function () {
 	this._host.style.zIndex = '49';   // atrás de qualquer janela (elas começam em 50)
-	readyAt = Date.now() + 2500;      // pedido feito no meio da troca de mapa se perde
+	readyAt = 0;                      // #1191: sem espera; a ponte segura o pedido feito no meio da troca de mapa
 	last = '';
 	draw();                           // mantém os cartões de antes (troca e teleporte remontam a barra)
 	requestAnimationFrame(() => { ladoPelaPosicao(); cabecalhoNaTela(); });   // #843: o WindowPlace já pôs a barra no lugar dela
 	syncTimer();
-	setTimeout(() => pedir(), 2600);
+	pedir();
 	try { dispatchEvent(new CustomEvent('ro-grupo-barra-montada')); } catch { /* sem janela */ }
 };
 widget.onRemove = () => { clearInterval(timer); timer = null; };

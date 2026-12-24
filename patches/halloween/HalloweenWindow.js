@@ -616,8 +616,8 @@ icon.init = function () {
 };
 /** A HUD é remontada a cada mapa: o rastreador some fora do hw_town e a janela que estava aberta volta. */
 icon.onAppend = function () {
-	// troca de mapa: os dados da janela são relidos depois que o personagem entra no mapa
-	readyAt = Date.now() + 2500;
+	// #1191: sem espera; a ponte segura o pedido feito no meio da troca de mapa
+	readyAt = 0;
 	entrada = null;
 	jakk = null;
 	msgErr = '';

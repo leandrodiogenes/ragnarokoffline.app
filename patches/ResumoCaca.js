@@ -599,7 +599,7 @@ widget.onAppend = function () {
 	// posição salva (vale com "Posição fixa"; com âncora, o WindowPlace põe por cima). 1ª vez: perto do canto superior direito.
 	this._host.style.left = `${prefs.x ?? Math.max(0, innerWidth - prefs.right - 320)}px`;
 	this._host.style.top = `${prefs.y ?? prefs.top}px`;
-	readyAt = Date.now() + 2500;     // pedido feito no meio da troca de mapa se perde
+	readyAt = 0;                     // #1191: sem espera; a ponte segura o pedido feito no meio da troca de mapa
 	subbed = false;
 	clearInterval(timer);
 	timer = setInterval(() => {

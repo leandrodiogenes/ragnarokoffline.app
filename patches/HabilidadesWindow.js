@@ -874,7 +874,8 @@ globalThis.__habilidades = {
 	changed,
 };
 // Build carregada e "Aplicar sozinho" valem com a janela fechada: a lista é lida no primeiro mapa.
-win.prepareBuilds = () => { if (!S.listed) setTimeout(loadBuilds, 4000); };
+// #1191: pede na hora (antes esperava 4 s); se não vier, tenta mais uma vez em 4 s.
+win.prepareBuilds = () => { if (!S.listed) setTimeout(async () => { await loadBuilds(); if (!S.listed) setTimeout(loadBuilds, 4000); }, 0); };
 win.keepOpen = () => keepOpen;
 
 export default UIManager.addComponent(win);

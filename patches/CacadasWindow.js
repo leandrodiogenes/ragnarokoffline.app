@@ -1302,12 +1302,13 @@ function showMobTip(target, id) {
 	if (!win) return;
 	let tip = $('.cw-mobtip');
 	if (!tip) { tip = el('div', 'cw-mobtip'); win.append(tip); }
+	let asked = false;   // #1193: o pedido já voltou (com ou sem dado): não fica em "Lendo os dados..." para sempre
 	const fill = () => {
 		if (tipFor !== target) return;
 		const m = mobCache.get(mobKey(id));
 		const lvl = m ? ` · Nv ${m.lv}` : '';
 		tip.replaceChildren(el('div', 'cw-mobtip-title', `${mobName(id)}${lvl}`),
-			m ? mobStatsGrid(m) : el('div', 'cw-note', 'Lendo os dados...'));
+			m ? mobStatsGrid(m) : el('div', 'cw-note', asked ? 'Sem dados deste monstro agora.' : 'Lendo os dados...'));
 		// posição: ao lado do item, dentro da janela (a janela pode estar escalada)
 		const wr = win.getBoundingClientRect(), tr = target.getBoundingClientRect();
 		const scale = (wr.width / win.offsetWidth) || 1;
@@ -1321,7 +1322,7 @@ function showMobTip(target, id) {
 		tip.style.top = `${y}px`;
 	};
 	fill();
-	if (!mobCache.has(mobKey(id))) loadMobs([id]).then(fill);
+	if (!mobCache.has(mobKey(id))) loadMobs([id]).catch(() => {}).then(() => { asked = true; fill(); });
 }
 // Inimigos de um mapa (caçada "qualquer monstro do mapa"): "id:qtd:nv".
 const mapMobCache = new Map(); // mapa -> Promise<[{id, qty, lv}]>
@@ -2924,7 +2925,7 @@ function escolherAlvo(cid, ficarNoGrupo = false) {
 // o último vale) e roda uma vez quando o mapa assentar.
 let mapaEm = 0, emWarp = false, aposTimer = 0;
 const aposMapa = new Map();
-const mapaAssentado = () => !emWarp && Date.now() - mapaEm >= 2500;
+const mapaAssentado = () => !emWarp;   // #1191: sem os 2,5 s depois do mapa; a ponte segura o pedido feito na troca
 function quandoAssentar(chave, fn) {
 	if (mapaAssentado()) return false;
 	aposMapa.set(chave, fn);
@@ -2939,7 +2940,7 @@ function agendarAposMapa() {
 		const fs = [...aposMapa.values()];
 		aposMapa.clear();
 		for (const fn of fs) { try { fn(); } catch (error) { console.error('[Caçadas]', error); } }
-	}, Math.max(50, mapaEm + 2500 - Date.now()));
+	}, 50);
 }
 /** Status e semanal de cada personagem do grupo (pedidos em paralelo; respostas pelo transporte sem o `para` automático). */
 function lerGrupo(force = false) {
@@ -4141,7 +4142,7 @@ CacadasTracker.update = function (force = false) {
 	open.title = ready ? `${ready} caçada(s) pronta(s) para entregar` : 'Abrir a janela de Caçadas';
 };
 CacadasTracker.onAppend = function () {
-	emWarp = false; mapaEm = Date.now(); agendarAposMapa();   // #906: mapa pronto; os pedidos guardados saem em 2,5 s
+	emWarp = false; mapaEm = Date.now(); agendarAposMapa();   // #906: mapa pronto; os pedidos guardados saem em seguida (#1191)
 	this.update();
 };
 CacadasTracker.onRemove = function () {

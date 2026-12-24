@@ -53,7 +53,7 @@ async function refresh(quiet = false) {
 	const mine = ++epoch;
 	if (!quiet) setMessage('Carregando…');
 	try {
-		const raw = await request('list'), list = await request('chars');
+		const [raw, list] = await Promise.all([request('list'), request('chars')]);   // #1192: juntos
 		if (mine !== epoch) return;
 		data = raw;
 		chars = list.map(([path, name, job, [id, jobId, level, jobLevel, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe]]) =>

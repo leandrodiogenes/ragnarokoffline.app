@@ -85,13 +85,15 @@ async function refresh(quiet = false) {
 	const mine = ++epoch;
 	if (!quiet) setMessage('Carregando…');
 	try {
-		const bonus = await request('compui', 'bonus'), best = await soft('bestui', 'list'), legacy = await soft('legui', 'list'), board = await soft('legui', 'board'), ars = await soft('arsui', 'list');
-		let alive = null;
-		if (prefs.tab === 'next') {
-			// Só guarda quando tudo chegou: numa falha passageira, tenta de novo na próxima.
-			if (!fixed) { const got = { cat: await soft('bestui', 'cat'), maps: await soft('bestui', 'maps'), items: await soft('arsui', 'cat'), sets: await soft('arsui', 'maps') }; if (Object.values(got).every(Boolean)) fixed = got; }
-			alive = String(await ask('cacadasui', 'mvpstate', 8000).catch(() => ''));
-		}
+		// #1192: tudo junto (antes era um pedido por vez; um módulo mudo custava 15 s por pedido, em fila).
+		const next = prefs.tab === 'next';
+		const [bonus, best, legacy, board, ars, got, alive] = await Promise.all([
+			request('compui', 'bonus'), soft('bestui', 'list'), soft('legui', 'list'), soft('legui', 'board'), soft('arsui', 'list'),
+			next && !fixed ? Promise.all([soft('bestui', 'cat'), soft('bestui', 'maps'), soft('arsui', 'cat'), soft('arsui', 'maps')]).then(([cat, maps, items, sets]) => ({ cat, maps, items, sets })) : null,
+			next ? ask('cacadasui', 'mvpstate', 8000).then(String, () => '') : null,
+		]);
+		// Só guarda quando tudo chegou: numa falha passageira, tenta de novo na próxima.
+		if (got && Object.values(got).every(Boolean)) fixed = got;
 		if (mine !== epoch) return;
 		now = { bonus, best, legacy, board, ars, alive };
 		if (!quiet) setMessage('');
@@ -121,8 +123,7 @@ async function travel(map, targets = null) {
 /** Monstros que derrubam os itens naquele mapa. Drop de "qualquer monstro" não vira alvo. */
 async function droppers(map, items) {
 	const mobs = new Set();
-	for (const id of items) {
-		const info = await request('arsui', `get ${id}`);
+	for (const info of await Promise.all(items.map(id => request('arsui', `get ${id}`)))) {   // #1192: juntos
 		for (const [mob, , mvp, , , where] of info.mobs) if (!mvp && where.some(w => w[0] === map)) mobs.add(mob);
 		for (const [place, , , list] of info.extra) if (place === map) list.forEach(mob => mobs.add(mob));
 	}

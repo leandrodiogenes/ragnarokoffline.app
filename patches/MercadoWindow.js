@@ -197,12 +197,13 @@ async function refreshLista(quiet) {
 // com os nomes do client (os que o jogador vê, que às vezes diferem do item_db
 // do servidor). O preço só é pedido para os itens da página (`precos`).
 let catalog = null;          // [{ id, cat }]
-let catalogLoading = null;
+let catalogLoading = null, catalogErr = false;   // #1193: a falha tem saída no lugar do "Carregando o catálogo..."
 const priceCache = new Map();  // id -> preço de mercado
 async function loadCatalog() {
 	if (catalog) return;
 	if (!catalogLoading) {
 		catalogLoading = (async () => {
+			catalogErr = false;
 			message('Carregando o catálogo do mercado (uma vez por sessão)...');
 			const p = (await request('catids', 60000)).split('|');
 			if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida.');
@@ -222,7 +223,7 @@ async function loadCatalog() {
 			}
 			catalog = out;
 			message(`${fmt(out.length)} itens no catálogo do mercado.`);
-		})().catch(e => { catalogLoading = null; message(e.message, 'error'); });
+		})().catch(e => { catalogLoading = null; catalogErr = true; message(e.message, 'error'); });
 	}
 	await catalogLoading;
 }
@@ -258,7 +259,7 @@ function fetchPrices(ids) {
 }
 async function doFetchPrices(ids) {
 	const now = Date.now();
-	const need = ids.filter(id => !priceCache.has(id) && !(now - (priceFailedAt.get(id) || 0) < 60000));
+	const need = ids.filter(id => !priceCache.has(id) && !(now - (priceFailedAt.get(id) || 0) < 10000));   // #1192: falhou, tenta de novo em 10 s (eram 60)
 	if (!need.length || priceAsking) return;
 	priceAsking = true;
 	let got = false;
@@ -2175,7 +2176,12 @@ function drawAiResults() {
 	box.textContent = '';
 	const t = terms($('.mw-ai-search')?.value);
 	if (!t.length) { box.append(el('div', 'mw-empty', 'Digite parte do nome do item.')); return; }
-	if (!catalog) { box.append(el('div', 'mw-empty', 'Carregando o catálogo...')); return; }
+	if (!catalog) {
+		const vazio = el('div', 'mw-empty', catalogErr ? 'Sem resposta do servidor. Clique aqui para tentar de novo ↻' : 'Carregando o catálogo...');
+		if (catalogErr) { vazio.style.cursor = 'pointer'; vazio.addEventListener('click', () => { catalogErr = false; drawAiResults(); loadCatalog().then(drawAiResults); }); }
+		box.append(vazio);
+		return;
+	}
 	const onlyNew = $('.mw-ai-onlynew')?.checked;
 	// o preço do item criado mora no Editor de itens (#1072): aqui ele não entra, para não haver dois preços
 	const criado = catalog.some(c => c.criado && matches(baseName(c.id), t));

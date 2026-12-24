@@ -98,9 +98,10 @@ async function refresh() {
 	clearTimeout(timer); timer = null;
 	if (!data) setMessage('Lendo os itens…');
 	try {
-		const raw = await request(`list ${src()}`);
-		raw.shop = await request(`shop ${src()}`);
-		raw.ench = !data || prefs.tab === 'enchant' ? await request('elist') : data.ench;   // lista grande: só na aba dela
+		// #1192: os três pedidos saem juntos. A lista de encantamentos é grande: só na aba dela (ou na 1ª leitura).
+		const [raw, shop, ench] = await Promise.all([request(`list ${src()}`), request(`shop ${src()}`), !data || prefs.tab === 'enchant' ? request('elist') : null]);
+		raw.shop = shop;
+		raw.ench = ench !== null ? ench : data.ench;
 		if (mine !== epoch) return;
 		if (!data) setMessage('');
 		data = shape(raw);
