@@ -463,6 +463,17 @@ ACMD_FUNC(mobedui)
 }
 ''')
 
+# @mapmobui: Monstros do mapa (épico 67, #1055, mapmobs.hpp). Só GM 99.
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(mapmobui)', 'ACMD_DEF(mapmobui), // Midgard: monstros do mapa')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_mapmobui', '''
+/* @mapmobui -- monstros do mapa. Marker: atcommand_midgard_mapmobui */
+#include "../map/midgard/mapmobs.hpp"
+ACMD_FUNC(mapmobui)
+{
+	return midgard::mapmobs_ui(fd, sd, message);
+}
+''')
+
 # @ponteui: aperto de mão da ponte por pacote (épico 53, #773, ponte.hpp). O pacote 0x0CF0 entra no clif mais abaixo.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ponteui)', 'ACMD_DEF(ponteui), // Midgard: ponte por pacote')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_ponteui', '''
@@ -916,6 +927,9 @@ for name, edits in {
          'void mob_damage(mob_data *md, block_list *src, int32 damage)\n{\n\tif (src != nullptr) { //Store total damage...\n\t\t//Log damage\n\t\tmob_log_damage(md, src, static_cast<int64>(damage));\n\t}\n'
          '\tmidgard::luta_hit(*md); // Midgard: fases por HP (#1051)\n'),
         ('midgard::mobedit_reapply(', '\tdo_final_mob(true);\n\tmob_db_load(true);\n', '\tdo_final_mob(true);\n\tmob_db_load(true);\n\tmidgard::mobedit_reapply(); // Midgard: drops editados (#942)\n'),
+        # Monstros do mapa (#1055): o @reloadscript acabou de soltar as linhas de spawn; as nossas referências vão junto.
+        ('#include "midgard/mapmobs.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/mapmobs.hpp" // Midgard\n'),
+        ('midgard::mapmobs_reset(', '\tmob_spawn_data.clear();\n}\n', '\tmob_spawn_data.clear();\n\tmidgard::mapmobs_reset(); // Midgard: monstros do mapa (#1055)\n}\n'),
         # Equipamento: um sorteio só por abate, com ou sem afixos (#942; no lugar da 2ª cópia do affix-forge).
         ('midgard::mobedit_affixes(', '\t\t\tstd::shared_ptr<s_item_drop> ditem = mob_setdropitem(entry, 1, md->mob_id);\n\n\t\t\t//A Rare Drop',
          '\t\t\tstd::shared_ptr<s_item_drop> ditem = mob_setdropitem(entry, 1, md->mob_id);\n'

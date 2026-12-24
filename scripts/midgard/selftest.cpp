@@ -65,6 +65,7 @@
 #include "mobedit.hpp"
 #include "mobluta.hpp"
 #include "mobnovo.hpp"
+#include "mapmobs.hpp"
 #include "treino.hpp"
 #include "skill_builds.hpp"
 #include "recycling.hpp"
@@ -3257,6 +3258,121 @@ void midgard_selftest() {
 				const std::string alive_again = midgard::treino_revive_test(*sd);
 				ShowInfo("MGT renascer: %s\n", alive_again.c_str());
 				check("treino: renascer de graça só morto e só no Campo", alive_again == "1111");
+				{   // Monstros do mapa (#1055), num mapa sem ninguém e com linhas nossas, para as contas serem exatas
+					const int16 m = map_mapname2mapid("new_1-1");
+					map_data& md = *map_getmapdata(m);
+					const int16 at_m = sd->m;
+					std::vector<spawn_data*> before(std::begin(md.moblist), std::end(md.moblist));
+					std::fill(std::begin(md.moblist), std::end(md.moblist), nullptr);
+					int16 cx = 0, cy = 0;
+					map_search_freecell(nullptr, m, &cx, &cy, -1, -1, 1);
+					auto line = [&](int16 id, uint16 qty, int16 x, int16 y, int16 span, uint32 delay) {
+						auto* s = static_cast<spawn_data*>(aCalloc(1, sizeof(spawn_data)));
+						s->id = id;
+						s->m = m;
+						s->x = x;
+						s->y = y;
+						s->xs = s->ys = span;
+						s->num = s->num_base = qty;
+						s->delay1 = delay;
+						s->state.dynamic = true;
+						safestrncpy(s->name, "--ja--", NAME_LENGTH);
+						safestrncpy(s->filepath, "npc/teste.txt", sizeof(s->filepath));
+						map_addmobtolist(m, s);
+						mob_add_spawn(id, spawn_info{ md.index, qty });
+					};
+					auto fill = [&]() {
+						line(1002, 5, -1, -1, 0, 5000);
+						line(1002, 7, -1, -1, 0, 5000);   // igual à de cima: só a ordem separa
+						line(1063, 4, cx, cy, 6, 60000);
+						line(1115, 1, -1, -1, 0, 7200000);
+					};
+					auto mm = [&](const std::string& s) { midgard::mapmobs_ui(0, sd, s.c_str()); };
+					auto rev = []() { const std::string& r = midgard::ui_last_reply; const size_t p = r.find("\"rev\":\""); return p == std::string::npos ? std::string("0") : r.substr(p + 7, r.find('"', p + 7) - p - 7); };
+					auto alive = [m](int32 id) {
+						static int32 want, where, n;
+						want = id;
+						where = m;
+						n = 0;
+						map_foreachmob([](mob_data* b, va_list) { n += b->mob_id == want && b->m == where && b->prev != nullptr; return 0; });
+						return n;
+					};
+					auto listed = [&](uint16 id) { const auto s = midgard::mob_spawns(true); const auto it = s.find(md.index); return it == s.end() || it->second.count(id) == 0 ? 0u : it->second.at(id); };
+					const uint32 c0 = listed(1002), l0 = listed(1063), d0 = listed(1113);
+					const std::shared_ptr<s_player_group> who = sd->group;
+					sd->m = m;
+					const std::string a0 = "1002:-1:-1:0:0:5000:0:0", a1 = "1002:-1:-1:0:0:5000:0:1", lu = "1063:" + std::to_string(cx) + ":" + std::to_string(cy) + ":6:6:60000:0:0", ed = "1115:-1:-1:0:0:7200000:0:0";
+					fill();
+					md.users += 1;
+					map_spawnmobs(m);
+					mm("400 aqui");
+					const bool m_read = has(("[\"" + a0 + "\",1002,5,-1,-1,0,0,5,0,").c_str()) && has(("[\"" + a1 + "\",1002,7,").c_str()) && has((lu + "\",1063,4," + std::to_string(cx) + "," + std::to_string(cy) + ",10,10,60,0,").c_str())
+						&& has((ed + "\",1115,1,-1,-1,0,0,7200,4,").c_str()) && alive(1002) == 12;
+					const std::string r0 = rev(), home = "new_1-1";
+					mm("401 salvar " + home + " " + r0 + " e" + a0 + "=9,-,30;r" + a1 + ";a1=1113,6," + std::to_string(cx) + "." + std::to_string(cy) + ".4,20");
+					const bool m_set = has("ok|{") && alive(1002) == 9 && alive(1113) == 6 && listed(1002) == c0 + 9 && listed(1113) == d0 + 6 && has((a1 + "\",1002,7,-1,-1,0,0,5,2,").c_str()) && has("\",1113,6,") && rev() != r0;
+					const std::string r1 = rev();
+					mm("402 salvar " + home + " " + r0 + " -");
+					const bool m_rev = has("err|Outro GM") && alive(1002) == 9;
+					// menos monstros: os que ficam são os mesmos
+					mm("403 salvar " + home + " " + r1 + " e" + a0 + "=3,-,30;e" + lu + "=-,m,-;a1=1113,8," + std::to_string(cx) + "." + std::to_string(cy) + ".4,20");
+					const bool m_less = has("ok|{") && alive(1002) == 10 && alive(1113) == 8 && alive(1063) == 4 && listed(1063) == l0 + 4 && has((lu + "\",1063,4,-1,-1,0,0,60,1,").c_str()) && midgard::mapmobs_step() == 0;
+					bool m_no = true;
+					const std::string r2 = rev();
+					for (const std::string& bad : std::initializer_list<std::string>{ "e" + a0 + "=0,-,-", "e" + a0 + "=9999,-,-", "e" + a0 + "=5,-,0", "a1=1002,5,m,-", "a1=1115,1,m,60", "a1=9,5,m,5", "r" + ed, "e" + ed + "=2,-,-", std::string("x1=1"), "e" + a0 + "=5,1.1.61,5",
+							"a1=1002,5,m',5", "e" + a0 + "=5,-,5;e" + a0 + "=6,-,5" }) {
+						mm("404 salvar " + home + " " + r2 + " " + bad);
+						if (!has("err|")) {
+							m_no = false;
+							ShowInfo("MGT mapa aceitou: %s\n", bad.c_str());
+						}
+					}
+					mm("405 salvar prontera " + r2 + " -");
+					m_no = m_no && has("err|Você mudou de mapa");
+					sd->group = player_group_db.find(0);
+					mm("406 aqui");
+					m_no = m_no && has("err|Só GM");
+					sd->group = who;
+					// @reloadscript: as linhas do jogo voltam como eram e recebem tudo de novo
+					auto wipe = [&]() {
+						std::vector<int32> gids;
+						static std::vector<int32>* out;
+						static int32 where;
+						out = &gids;
+						where = m;
+						map_foreachmob([](mob_data* b, va_list) { if (b->m == where) out->push_back(b->id); return 0; });
+						for (const int32 id : gids)
+							if (mob_data* b = map_id2md(id); b != nullptr)
+								unit_free(b, CLR_OUTSIGHT);
+						for (spawn_data*& s : md.moblist)
+							if (s != nullptr) {
+								midgard::mapmobs_count(static_cast<uint32>(s->id), md.index, -static_cast<int32>(s->num));
+								aFree(s);
+								s = nullptr;
+							}
+						midgard::mapmobs_reset();
+					};
+					wipe();
+					fill();
+					map_spawnmobs(m);
+					const bool m_boot = midgard::mapmobs_step() > 0 && alive(1002) == 10 && alive(1113) == 8 && listed(1002) == c0 + 10 && midgard::mapmobs_step() == 0;
+					wipe();
+					midgard::mapmobs_init();   // reinício do servidor: vem do banco
+					fill();
+					map_spawnmobs(m);
+					const bool m_db = midgard::mapmobs_step() > 0 && alive(1002) == 10 && alive(1113) == 8;
+					mm("407 aqui");
+					mm("408 salvar " + home + " " + rev() + " e" + a0 + "=5,-,5");   // igual ao jogo: não fica nada gravado
+					const bool m_orig = has("ok|{") && alive(1002) == 12 && alive(1113) == 0 && alive(1063) == 4 && listed(1002) == c0 + 12 && listed(1113) == d0 && rev() == r0 && !has("\",1113,");
+					ShowInfo("MGT mapa: ler %d gravar %d rev %d menos %d recusas %d reload %d banco %d original %d (1002 %d, 1113 %d, 1063 %d)\n", m_read, m_set, m_rev, m_less, m_no, m_boot, m_db, m_orig, alive(1002), alive(1113), alive(1063));
+					if (!m_read)
+						ShowInfo("MGT mapa resposta: %.900s\n", midgard::ui_last_reply.c_str());
+					check("mapmobs: ler, mudar, tirar, por, recusar, reload, reinicio e voltar ao original", m_read && m_set && m_rev && m_less && m_no && m_boot && m_db && m_orig);
+					wipe();
+					md.users -= 1;
+					std::copy(before.begin(), before.end(), std::begin(md.moblist));
+					sd->m = at_m;
+				}
 				if (npc_name2id("cacadas_ctrl") != nullptr) {   // Caçadas: #1095 e #1186
 					const int32 was_id = sd->id;
 					sd->id = sd->status.account_id;
@@ -3266,6 +3382,9 @@ void midgard_selftest() {
 					npc_do_atcmd_event(sd, "@cacadasui", "1 status", "cacadas_ctrl::OnRequest");   // sorteia o quadro e a semana de agora
 					npc_event(sd, "MidgardTest::OnCacMorte", 0);
 					npc_event(sd, "cacadas_ctrl::OnPCDieEvent", 0);
+					npc_event(sd, "MidgardTest::OnCacMorteVer", 0);
+					npc_event(sd, "MidgardTest::OnCacMapa", 0);
+					check("cacadas: o sorteio segue os monstros mudados do mapa", ok() == 1111);
 					npc_event(sd, "MidgardTest::OnCacMorteVer", 0);
 					check("cacadas: sem morrer so falha no mapa dela ou no do campeao vivo", ok() == 111111);
 					npc_event(sd, "MidgardTest::OnCacTudo", 0);

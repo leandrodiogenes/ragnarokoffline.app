@@ -165,32 +165,12 @@ OnInit:
 	.pool = 0;
 	freeloop(1);
 	for (.@i = 0; .@i < .@n; .@i++) {
-		deletearray .@e$;
-		explode(.@e$, $@cc_pmob$[.@i], ",");
-		.@keep$ = "";
-		.@lo = 9999; .@hi = 0; .@tot = 0;
-		for (.@k = 0; .@k < getarraysize(.@e$); .@k++) {
-			deletearray .@kv$;
-			explode(.@kv$, .@e$[.@k], ":");
-			.@mid = atoi(.@kv$[0]);
-			if (getmonsterinfo(.@mid, MOB_BASEEXP) <= 0) continue;
-			.@lv = getmonsterinfo(.@mid, MOB_LV);
-			if (.@lv < 1) continue;
-			.@keep$ += (.@keep$ == "" ? "" : ",") + .@e$[.@k];
-			.@lo = min(.@lo, .@lv);
-			.@hi = max(.@hi, .@lv);
-			.@tot += atoi(.@kv$[1]);
-		}
-		if (.@keep$ == "") continue;
 		if (getmapusers($@cc_pmap$[.@i]) < 0) continue;  // mapa não carregado neste servidor
 		.pmap$[.pool] = $@cc_pmap$[.@i];
-		.pmob$[.pool] = .@keep$;
-		.pmin[.pool] = .@lo;
-		.pmax[.pool] = .@hi;
-		.ptot[.pool] = .@tot;
-		.pool++;
+		if (callsub(S_PoolRow, .pool, $@cc_pmob$[.@i])) .pool++;
 	}
 	freeloop(0);
+	callsub S_MapaMobs;
 	debugmes "[cacadas] pool: " + .pool + " mapas, quadro " + .board + ", ativas " + .max_act + ", quest_exp_rate " + .qrate;
 	// Épico 57 (#857): Arena de MVPs. MVP não foge, morrer lá não tira EXP, sem memo e sem Galho Seco.
 	if (getmapusers(.arena$) >= 0) {
@@ -2427,6 +2407,44 @@ S_FragClean:
 	return;
 
 // Card que o monstro dropa (o 1º item do tipo carta nos drops), ou 0.
+// Linha .@m do sorteio: "id:quantos,...". Tira quem não dá EXP. Devolve 0 se não sobrou ninguém (a faixa 9999-0 nunca é sorteada).
+S_PoolRow:
+	.@m = getarg(0);
+	deletearray .@e$;
+	explode(.@e$, getarg(1), ",");
+	.@keep$ = "";
+	.@lo = 9999; .@hi = 0; .@tot = 0;
+	for (.@k = 0; .@k < getarraysize(.@e$); .@k++) {
+		deletearray .@kv$;
+		explode(.@kv$, .@e$[.@k], ":");
+		.@mid = atoi(.@kv$[0]);
+		if (.@mid < 1) continue;
+		if (getmonsterinfo(.@mid, MOB_BASEEXP) <= 0) continue;
+		.@lv = getmonsterinfo(.@mid, MOB_LV);
+		if (.@lv < 1) continue;
+		.@keep$ += (.@keep$ == "" ? "" : ",") + .@e$[.@k];
+		.@lo = min(.@lo, .@lv);
+		.@hi = max(.@hi, .@lv);
+		.@tot += atoi(.@kv$[1]);
+	}
+	.pmob$[.@m] = .@keep$;
+	.pmin[.@m] = .@lo;
+	.pmax[.@m] = .@hi;
+	.ptot[.@m] = .@tot;
+	return .@keep$ != "";
+
+// Mapas mudados na janela Monstros do mapa (#1055, mapmobs.hpp): caçada nova segue os monstros de agora. Mapa que não
+// estava no sorteio continua fora (importado, cidade).
+S_MapaMobs:
+	freeloop(1);
+	for (.@i = 0; .@i < $@mgm_n; .@i++) {
+		for (.@j = 0; .@j < .pool; .@j++)
+			if (.pmap$[.@j] == $@mgm_map$[.@i]) break;
+		if (.@j < .pool) .@ok = callsub(S_PoolRow, .@j, $@mgm_mobs$[.@i]);
+	}
+	freeloop(0);
+	return;
+
 S_MobCard:
 	if (!getmobdrops(getarg(0))) return 0;
 	.@c = $@MobDrop_count;
@@ -2878,6 +2896,10 @@ OnPCDieEvent:
 // companion-party-overhaul: eles são personagens do grupo com conta >= 95000000,
 // e o evento chega no personagem do companheiro, não no seu).
 // Os MVPs criados no editor mudaram (F_CCM_Own, #1139): cartas deles e a lista guardada da aba MVPs.
+OnMapaMobs:   // o map-server mudou os monstros de algum mapa (#1055)
+	callsub S_MapaMobs;
+	end;
+
 OnOwnMvps:
 	for (.@i = $@cc_mvpb; .@i < getarraysize($@cc_mvp); .@i++)
 		.mvpc[.@i] = callsub(S_MobCard, $@cc_mvp[.@i]);

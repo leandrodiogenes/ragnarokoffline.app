@@ -30,6 +30,7 @@
 #include "../unit.hpp"
 #include "album.hpp"
 #include "bestiary.hpp"
+#include "mapmobs.hpp"
 #include "midgard.hpp"
 
 namespace midgard {
@@ -348,8 +349,7 @@ void take_out(map_data& mapdata, int32 slot) {
 	g_gids.clear();
 	map_foreachmob(gids_of_spawn, s);
 	free_gids();
-	if (const auto known = mob_spawn_data.find(static_cast<uint16>(s->id)); known != mob_spawn_data.end())
-		known->second.erase(std::remove_if(known->second.begin(), known->second.end(), [&](const spawn_info& i) { return i.mapindex == mapdata.index; }), known->second.end());
+	mapmobs_count(static_cast<uint32>(s->id), mapdata.index, -static_cast<int32>(s->num));   // só o que era daqui: o monstro pode ter linhas da janela Monstros do mapa (#1055)
 	mapdata.moblist[slot] = nullptr;
 	aFree(s);
 }

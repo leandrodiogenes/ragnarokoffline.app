@@ -52,6 +52,7 @@
 #include "caixas.hpp"
 #include "mercado.hpp"
 #include "mobedit.hpp"
+#include "mapmobs.hpp"
 #include "item_guard.hpp"
 #include "alquimia.hpp"
 #include "forge.hpp"
@@ -800,6 +801,26 @@ const std::vector<s_step>& core_steps() {
 		{ 44, "Caixas: quantidade por item", {
 			"ALTER TABLE `midgard_caixas_item` ADD COLUMN `qmin` smallint unsigned NOT NULL DEFAULT 1, ADD COLUMN `qmax` smallint unsigned NOT NULL DEFAULT 1",
 		} },
+		// Monstros do mapa (#1055): só o que difere do jogo, um texto por mapa. Formato no mapmobs.hpp.
+		{ 45, "Monstros do mapa", {
+			"CREATE TABLE IF NOT EXISTS `midgard_mapmobs` ("
+			" `map` varchar(11) NOT NULL,"
+			" `x` mediumtext NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`map`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_mapmobs_hist` ("
+			" `hid` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `map` varchar(11) NOT NULL,"
+			" `x0` mediumtext NOT NULL,"
+			" `x1` mediumtext NOT NULL,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`hid`),"
+			" KEY `map` (`map`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -1145,6 +1166,7 @@ void init() {
 	caixas_init();  // depois do g_ready: semeia as listas gravando config (set_config exige o núcleo pronto)
 	itemedit_init();  // Editor de itens (#928): depois do g_ready; aplica o View editado
 	mobedit_init();  // Drops editados (#942): depois dos itens criados
+	mapmobs_init();  // Monstros do mapa (#1055): depois dos criados no editor
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
@@ -1179,6 +1201,7 @@ void final() {
 	caixas_final();
 	mercado_final();
 	itemedit_final();
+	mapmobs_final();
 	mobedit_final();
 	item_guard_final();
 	g_queue.clear();
@@ -1366,7 +1389,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "alqui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "alqui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

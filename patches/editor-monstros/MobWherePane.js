@@ -5,7 +5,7 @@
  * - Onde conta (#1139): Bestiário e Álbum para qualquer criado; Caçadas (com Pedra da Alma e Arena) e Bossnia só para MVP. As chaves de MVP
  *   são as mesmas do admin das Caçadas. Nasce tudo desligado.
  * - MVP com até 20 no mapa nasce pelo relógio das Caçadas (sobrevive ao reinício); o "tempo próprio" de lá vale por cima do daqui.
- * - Mapas: quantidade e tempo para renascer, em qualquer ponto do mapa. Só monstro criado; os do jogo ficam para a ferramenta de mapas (#1055).
+ * - Mapas: quantidade e tempo para renascer, em qualquer ponto do mapa. Só monstro criado; os do jogo mudam na janela Monstros do mapa (#1055).
  */
 import MobLook from 'DB/Monsters/MobLook.js';
 import MapRenderer from 'Renderer/MapRenderer.js';
@@ -81,7 +81,7 @@ export function create(ctx) {
 			c.disabled = ctx.busy() || !f || !made || (MobExtra.WHERE[c.dataset.c][1] && !mvp);
 		}
 		$('.mw-ch').textContent = !f ? '\u00a0' : !made ? 'Os monstros do jogo já contam onde devem.' : !on ? 'Em lugar nenhum: bom para testar.' : !mvp ? 'Caçadas e Bossnia são só para MVP.' : on.includes('c') && !f.cd ? 'Sem carta nos drops salvos: as caçadas não sorteiam ele.' : '\u00a0';
-		$('.mw-hint').textContent = over.length && made && f.nv !== 2 ? `O admin das Caçadas está por cima do tempo daqui: ${over.map(([m, min, off]) => `${mapDisplay(m)} ${off ? 'desligado' : `(${MobExtra.span(min * 60)})`}`).join(', ')}.` : !f ? '\u00a0' : !made ? 'Aqui só leitura. Mudar onde nascem os monstros do jogo virá com a ferramenta de mapas.' : off ? 'Desativado: não nasce em mapa nenhum até você reativar.' : 'Vale ao Salvar, sem reiniciar. Ele nasce em qualquer ponto do mapa.';
+		$('.mw-hint').textContent = over.length && made && f.nv !== 2 ? `O admin das Caçadas está por cima do tempo daqui: ${over.map(([m, min, off]) => `${mapDisplay(m)} ${off ? 'desligado' : `(${MobExtra.span(min * 60)})`}`).join(', ')}.` : !f ? '\u00a0' : !made ? 'Aqui só leitura. Para mudar onde ele nasce, vá até o mapa e abra Monstros do mapa (Esc).' : off ? 'Desativado: não nasce em mapa nenhum até você reativar.' : 'Vale ao Salvar, sem reiniciar. Ele nasce em qualquer ponto do mapa.';
 		rows();
 	}
 	function add(map) {

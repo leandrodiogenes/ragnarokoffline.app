@@ -171,6 +171,24 @@ OnCacMorteVer:
 		+ 10000 * (cc_ac$[4] != "") + 100000 * (cc_wr$[0] != "" && cc_ws[0] == 1);
 	debugmes "MGT cacadas morte: " + $@mgt_cac + " (esperado 111111) em " + strcharinfo(3);
 	end;
+OnCacMapa:   // #1055: pay_fild10 mudado, um mapa sem ninguém e um que não está no sorteio
+	.@n = getvariableofnpc(.pool, "cacadas_ctrl");
+	for (.@i = 0; .@i < .@n && getvariableofnpc(.pmap$[.@i], "cacadas_ctrl") != "pay_fild10"; .@i++) freeloop(1);
+	for (.@j = 0; .@j < .@n && getvariableofnpc(.pmap$[.@j], "cacadas_ctrl") != "prt_fild08"; .@j++) freeloop(1);
+	freeloop(0);
+	.@a$ = getvariableofnpc(.pmob$[.@i], "cacadas_ctrl");
+	.@b$ = getvariableofnpc(.pmob$[.@j], "cacadas_ctrl");
+	$@mgm_n = 3;
+	setarray $@mgm_map$[0], "pay_fild10", "prt_fild08", "new_1-1";
+	setarray $@mgm_mobs$[0], "1277:50,1080:9", "-", "1002:9";
+	donpcevent "cacadas_ctrl::OnMapaMobs";
+	$@mgt_cac = (getvariableofnpc(.pmob$[.@i], "cacadas_ctrl") == "1277:50") + 10 * (getvariableofnpc(.ptot[.@i], "cacadas_ctrl") == 50)
+		+ 100 * (getvariableofnpc(.pmax[.@j], "cacadas_ctrl") == 0) + 1000 * (getvariableofnpc(.pool, "cacadas_ctrl") == .@n);
+	debugmes "MGT cacadas mapa: " + $@mgt_cac + " (esperado 1111) " + .@i + "/" + .@j + "/" + .@n + " " + getvariableofnpc(.pmob$[.@i], "cacadas_ctrl");
+	setarray $@mgm_mobs$[0], .@a$, .@b$, "-";
+	donpcevent "cacadas_ctrl::OnMapaMobs";
+	$@mgm_n = 0;
+	end;
 OnCacTudo:
 	deletearray cc_ac$; deletearray cc_pg$; deletearray cc_as; deletearray cc_wr$; deletearray cc_ws; deletearray cc_wp$;
 	cc_ac$[0] = "1/prt_fild08/0/0//d/1002:9:1/z100"; cc_pg$[0] = "9";                  // pronta
