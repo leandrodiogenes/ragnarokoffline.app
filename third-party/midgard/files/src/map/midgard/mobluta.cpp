@@ -259,6 +259,8 @@ std::string slave_error(uint32 self, int32 id) {
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(static_cast<uint32>(id));
 	if (mob == nullptr || mob_is_clone(id))
 		return "O monstro " + std::to_string(id) + " não existe no servidor.";
+	if (mobnovo_state(static_cast<uint32>(id)) == MOB_DRAFT && mobnovo_state(self) != MOB_DRAFT)
+		return std::string(mob->jname.c_str()) + " ainda é um rascunho: crie ele antes.";
 	std::set<int32> seen;
 	if (static_cast<uint32>(id) == self)
 		return "Um monstro não pode chamar a si mesmo: ia chamar sem parar.";
@@ -648,6 +650,36 @@ std::string luta_hist(uint32 id) {
 	for (const auto& c : rows_of("SELECT `op`, DATE_FORMAT(`at`, '%Y-%m-%d %H:%i'), `por`, `x0`, `x1` FROM `midgard_mobedit_luta_hist` WHERE `mob_id` = " + std::to_string(id) + " ORDER BY `hid` DESC LIMIT " + std::to_string(HIST_MAX), 5))
 		o += (o.empty() ? "[" : ",[") + c[0] + ",\"" + c[1] + "\",\"" + c[2] + "\",\"" + c[3] + "\",\"" + c[4] + "\"]";
 	return "[" + o + "]";
+}
+
+std::set<int32> luta_calls(uint32 id) {
+	std::set<int32> out;
+	const auto l = g_luta.find(id);
+	if (l == g_luta.end())
+		return out;
+	if (l->second.rows)
+		for (const s_row& r : *l->second.rows)
+			if (summons(r.skill))
+				out.insert(std::begin(r.val), std::end(r.val));
+	for (const s_phase& p : l->second.phases)
+		out.insert(p.slaves.begin(), p.slaves.end());
+	out.erase(0);
+	return out;
+}
+uint32 luta_called_by(uint32 id) {
+	for (const auto& [other, l] : g_luta)
+		if (other != id && luta_calls(other).count(static_cast<int32>(id)) != 0)
+			return other;
+	return 0;
+}
+void luta_forget(uint32 id) {
+	g_luta.erase(id);
+	g_native.erase(id);
+	if (const auto c = g_chats.find(id); c != g_chats.end()) {
+		drop_chats(c->second);
+		g_chats.erase(c);
+	}
+	recount();
 }
 
 int32 luta_type_in(const std::string& text) {

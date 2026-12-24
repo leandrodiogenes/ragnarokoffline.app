@@ -47,7 +47,7 @@ constexpr size_t FX_MAX = 5;
 constexpr const char* COUNTS = "abco";   // onde conta (mobnovo.hpp)
 constexpr int32 MVP_CLOCK_MAX = 20;       // MVPs por mapa no relógio das Caçadas
 
-struct s_novo { bool on = true; uint32 base = 0; };
+struct s_novo { int32 st = MOB_ACTIVE; uint32 base = 0; };
 struct s_place { std::string map; int32 qty = 0, secs = 0; };
 struct s_extra {
 	std::string name, sprite, fx, count;   // nome já em texto; desenho = ID ou arquivo; efeitos "678.679" ou "-" (nenhum)
@@ -390,7 +390,7 @@ int32 publish_mvps() {
 	for (const auto& [id, n] : g_novos) {
 		const auto x = g_extra.find(id);
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
-		if (!n.on || x == g_extra.end() || mob == nullptr || !is_mvp(*mob))
+		if (n.st != MOB_ACTIVE || x == g_extra.end() || mob == nullptr || !is_mvp(*mob))
 			continue;
 		const std::string tail = "|" + (x->second.count.empty() ? "-" : x->second.count) + "|" + std::to_string(card_of(*mob)) + "|" + std::to_string(mob->lv) + "|" + pct(mob->jname);
 		for (const s_place& p : x->second.where)
@@ -414,7 +414,7 @@ TIMER_FUNC(mobnovo_timer) {
 }
 
 bool save_novo(uint32 id, const s_novo& n, const std::string& por) {
-	return run("INSERT INTO `midgard_mobedit_novo` (`mob_id`, `estado`, `base`, `por`, `at`) VALUES (" + std::to_string(id) + "," + (n.on ? "1" : "2") + "," + std::to_string(n.base) + ",'" + por
+	return run("INSERT INTO `midgard_mobedit_novo` (`mob_id`, `estado`, `base`, `por`, `at`) VALUES (" + std::to_string(id) + "," + std::to_string(n.st) + "," + std::to_string(n.base) + ",'" + por
 		+ "',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `estado` = VALUES(`estado`), `por` = VALUES(`por`), `at` = VALUES(`at`)");
 }
 void tell_clients() {
@@ -435,7 +435,7 @@ void mobnovo_load() {
 	rows("SELECT `mob_id`, `estado`, `base` FROM `midgard_mobedit_novo`", 3, r);
 	for (const auto& c : r)
 		if (const uint32 id = num(c[0]); mob_created(id))
-			g_novos[id] = { c[1] == "1", num(c[2]) };
+			g_novos[id] = { c[1] == "1" ? MOB_ACTIVE : c[1] == "3" ? MOB_DRAFT : MOB_OFF, num(c[2]) };
 	rows("SELECT `mob_id`, `x` FROM `midgard_mobedit_extra`", 2, r);
 	for (const auto& c : r) {
 		s_extra x;
@@ -478,7 +478,7 @@ bool mobnovo_counts(uint32 id, char where) {
 		return true;
 	const auto n = g_novos.find(id);
 	const auto x = g_extra.find(id);
-	return n != g_novos.end() && n->second.on && x != g_extra.end() && x->second.count.find(where) != std::string::npos;
+	return n != g_novos.end() && n->second.st == MOB_ACTIVE && x != g_extra.end() && x->second.count.find(where) != std::string::npos;
 }
 std::vector<uint32> mobnovo_counting(char where) {
 	std::vector<uint32> out;
@@ -501,7 +501,7 @@ std::string mobnovo_count_text(uint32 id, char where, bool on) {
 
 int32 mobnovo_state(uint32 id) {
 	const auto n = g_novos.find(id);
-	return n == g_novos.end() ? 0 : n->second.on ? 1 : 2;
+	return n == g_novos.end() ? 0 : n->second.st;
 }
 uint32 mobnovo_base(uint32 id) {
 	const auto n = g_novos.find(id);
@@ -524,7 +524,7 @@ uint32 mobnovo_create(uint32 base, const std::string& name, const std::string& p
 		err = "A faixa de IDs dos monstros criados acabou.";
 		return 0;
 	}
-	const s_novo n{ true, base };
+	const s_novo n{ MOB_DRAFT, base };
 	const std::string text = text_of(x);
 	bool ok = run("START TRANSACTION") && save_novo(id, n, por)
 		&& run("REPLACE INTO `midgard_mobedit_extra` (`mob_id`, `x`) VALUES (" + std::to_string(id) + ",'" + text + "')");
@@ -550,7 +550,7 @@ bool mobnovo_enable(uint32 id, bool on, const std::string& por) {
 	if (n == g_novos.end())
 		return false;
 	s_novo c = n->second;
-	c.on = on;
+	c.st = on ? MOB_ACTIVE : MOB_OFF;
 	if (!save_novo(id, c, por))
 		return false;
 	n->second = c;
@@ -563,10 +563,31 @@ bool mobnovo_enable(uint32 id, bool on, const std::string& por) {
 	tell_clients();
 	return true;
 }
+std::string mobnovo_worn_by(uint32 id) {
+	const std::string text = std::to_string(id);
+	for (const auto& [other, x] : g_extra)
+		if (other != id && x.sprite == text)
+			if (const std::shared_ptr<s_mob_db> mob = mob_db.find(other); mob != nullptr)
+				return mob->jname.c_str();
+	return "";
+}
+void mobnovo_forget(uint32 id) {
+	g_gids.clear();
+	map_foreachmob(gids_of_mob, id);   // o do Campo de Treino
+	free_gids();
+	mobnovo_summoned(id);
+	g_novos.erase(id);
+	g_extra.erase(id);
+	g_views.erase(id);
+	mob_db.erase(id);
+	mobnovo_refresh();
+}
 
 std::string mobnovo_summon(map_session_data& sd, uint32 id) {
-	if (mobnovo_state(id) == 2)
+	if (mobnovo_state(id) == MOB_OFF)
 		return "Este monstro está desativado: reative antes.";
+	if (mobnovo_state(id) == MOB_DRAFT)
+		return "Este monstro ainda é um rascunho: teste no Campo de Treino ou clique em Criar monstro….";
 	if (sd.prev == nullptr || pc_isdead(&sd))
 		return "Você precisa estar vivo e dentro de um mapa.";
 	if (mobnovo_summoned(id) >= SUMMON_MAX)
@@ -689,7 +710,7 @@ std::vector<s_mob_place> mobnovo_places(uint32 id) {
 	std::vector<s_mob_place> out;
 	const auto x = g_extra.find(id);
 	const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
-	if (mobnovo_state(id) != 1 || x == g_extra.end() || mob == nullptr)
+	if (mobnovo_state(id) != MOB_ACTIVE || x == g_extra.end() || mob == nullptr)
 		return out;
 	const int64 mul = clock_on() ? mapreg_readreg(reference_uid(add_str("$ccm_mul"), 0)) : 100;
 	for (const s_place& p : x->second.where) {
@@ -780,7 +801,7 @@ int32 mobnovo_spawns_step() {
 	for (const auto& [id, n] : g_novos) {
 		const auto x = g_extra.find(id);
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
-		if (!n.on || x == g_extra.end() || mob == nullptr)
+		if (n.st != MOB_ACTIVE || x == g_extra.end() || mob == nullptr)
 			continue;
 		for (const s_place& p : x->second.where)
 			if (const int16 m = map_mapname2mapid(p.map.c_str()); m >= 0 && !(clock && is_mvp(*mob) && p.qty <= MVP_CLOCK_MAX)) {

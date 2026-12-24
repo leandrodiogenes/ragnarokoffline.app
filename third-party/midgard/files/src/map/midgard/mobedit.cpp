@@ -976,7 +976,7 @@ int32 mobedit_original_level(const s_mob_db& mob) { const auto b = g_base.find(m
 std::string mobedit_try_check(uint32 mob, const std::string& attrs, std::string& luta) {
 	const std::shared_ptr<s_mob_db> db = mob_db.find(mob);
 	t_attrs a;
-	if (mobnovo_state(mob) == 2)
+	if (mobnovo_state(mob) == MOB_OFF)
 		return "Este monstro está desativado: reative antes.";
 	if (db == nullptr || mob_is_clone(mob))
 		return "Esse monstro não existe no servidor.";
@@ -1170,6 +1170,27 @@ std::map<t_key, s_edit> edits_of(uint32 mob) {
 			out[k] = e;
 	return out;
 }
+/// Apaga um rascunho: todas as linhas dele no banco e tudo o que a memória guarda.
+bool discard(uint32 id) {
+	const std::string key = std::to_string(id);
+	bool ok = run("START TRANSACTION");
+	for (const char* t : { "novo", "extra", "extra_hist", "attr", "attr_hist", "drop", "hist", "luta", "luta_hist" })
+		ok = ok && run("DELETE FROM `midgard_mobedit_" + std::string(t) + "` WHERE `mob_id` = " + key);
+	if (!run(ok ? "COMMIT" : "ROLLBACK") || !ok)
+		return false;
+	const bool drops = !edits_of(id).empty();
+	for (auto it = g_edits.begin(); it != g_edits.end();)
+		it = std::get<0>(it->first) == id ? g_edits.erase(it) : std::next(it);
+	for (auto it = g_orig.begin(); it != g_orig.end();)
+		it = std::get<0>(it->first) == id ? g_orig.erase(it) : std::next(it);
+	g_attrs.erase(id);
+	g_base.erase(id);
+	luta_forget(id);
+	mobnovo_forget(id);
+	if (drops)
+		mobedit_broadcast(0, itemedit_next_op());
+	return true;
+}
 std::string handle(map_session_data& sd, const std::string& verb, std::istringstream& in) {
 	constexpr const char* FAIL = "err|Não consegui gravar; veja o log do servidor.";
 	if (verb == "visual")   // todo jogador: nome e desenho dos monstros criados e dos que trocaram de desenho (#1049)
@@ -1236,11 +1257,19 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		const std::string f = mobnovo_files();
 		return f.empty() ? "err|Não consegui conferir o que está em uso." : "ok|{\"f\":" + f + "}";
 	}
-	if (verb == "criar") {   // criar <base|0> <nome>: a cópia leva também o que foi mudado na base; não entra no histórico do novo
+	if (verb == "criar") {   // criar <base|0> <nome> [aparência]: rascunho; a cópia leva também o que foi mudado na base; não entra no histórico do novo
 		uint32 base = 0;
-		std::string name, e, x;
+		std::string name, more, e, x;
 		if (!(in >> base >> name) || (base != 0 && (mob_db.find(base) == nullptr || mob_is_clone(base))))
 			return "err|Escolha o monstro que serve de base.";
+		if (in >> more) {   // conferida antes: com erro, nada é criado
+			std::stringstream parts(more);
+			for (std::string tok; std::getline(parts, tok, ';');)
+				if (tok.compare(0, 2, "s=") != 0 && tok.compare(0, 2, "z=") != 0 && tok.compare(0, 2, "e=") != 0)
+					return "err|Aparência inválida.";
+			if (e = mobnovo_check(MOB_NEW_FIRST, "n=" + name + ";" + more, x); !e.empty())
+				return "err|" + e;
+		}
 		const std::string dr = base != 0 ? mobedit_edits(DROPS_OF_MOB, base) : "", look = base != 0 ? mobnovo_extra(base) : "";
 		const std::string at = g_attrs.count(base) != 0 ? attrs_text(g_attrs.at(base)) : "", por = pct(sd.status.name);
 		const uint32 op = itemedit_next_op(), root = mob_created(base) ? mobnovo_base(base) : base;
@@ -1266,6 +1295,8 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		for (std::string tok; std::getline(parts, tok, ';');)
 			if (tok.compare(0, 2, "s=") == 0 || tok.compare(0, 2, "z=") == 0 || tok.compare(0, 2, "e=") == 0)
 				text += ";" + tok;
+		if (!more.empty())
+			text += ";" + more;   // o último vale
 		ok = mobnovo_check(novo, text, x).empty() && mobnovo_commit(novo, x, 0, por) && ok;
 		if (!ok)
 			ShowWarning("Midgard: o monstro criado %u não recebeu tudo o que estava mudado na base %u.\n", novo, base);
@@ -1296,7 +1327,29 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 			return "err|Só dá para escolher onde conta um monstro criado aqui.";
 		return mobedit_count_set(id, where[0], on != 0, sd.status.name) ? ficha(sd, id) : FAIL;
 	}
+	if (verb == "publicar") {   // rascunho -> no jogo
+		if (mobnovo_state(id) != MOB_DRAFT)
+			return "err|Este monstro não é um rascunho.";
+		for (const int32 who : luta_calls(id))
+			if (mobnovo_state(static_cast<uint32>(who)) == MOB_DRAFT)
+				return "err|Ele chama " + clean(mob_db.find(static_cast<uint32>(who))->jname) + ", que ainda é um rascunho: crie esse antes.";
+		if (!mobnovo_enable(id, true, pct(sd.status.name)))
+			return FAIL;
+		mobedit_broadcast(0, itemedit_next_op());
+		return ficha(sd, id);
+	}
+	if (verb == "descartar") {   // só rascunho: some de vez, com o histórico
+		if (mobnovo_state(id) != MOB_DRAFT)
+			return "err|Só rascunho pode ser descartado; monstro já criado se desativa.";
+		if (const uint32 boss = luta_called_by(id); boss != 0 && mob_db.find(boss) != nullptr)
+			return "err|" + clean(mob_db.find(boss)->jname) + " chama este monstro: tire dele antes.";
+		if (const std::string who = mobnovo_worn_by(id); !who.empty())
+			return "err|" + clean(who) + " usa o desenho deste monstro: troque antes.";
+		return discard(id) ? "ok|{\"id\":" + std::to_string(id) + "}" : FAIL;
+	}
 	if (verb == "desativar" || verb == "reativar") {
+		if (mobnovo_state(id) == MOB_DRAFT)
+			return "err|Este monstro ainda é um rascunho: use Criar monstro… ou Descartar rascunho.";
 		if (mobnovo_state(id) == 0)
 			return "err|Só dá para desativar monstro criado aqui.";
 		if (!mobnovo_enable(id, verb == "reativar", pct(sd.status.name)))
@@ -1447,7 +1500,7 @@ int32 mobedit_ui(int32 fd, map_session_data* sd, const char* message) {
 		return -1;
 	const std::string out = !ready() || population_engine_is_population_pc(sd->id) ? "err|Editor indisponível agora." : handle(*sd, verb, in);
 	if (out.compare(0, 3, "ok|") == 0)
-		for (const char* w : { "set", "undo", "drestore", "reset", "desativar", "reativar" })
+		for (const char* w : { "set", "undo", "drestore", "reset", "desativar", "reativar", "publicar" })
 			if (verb == w) {
 				mercado_sync();   // #1072: a oferta do Mercado segue os drops e os mapas de agora
 				break;

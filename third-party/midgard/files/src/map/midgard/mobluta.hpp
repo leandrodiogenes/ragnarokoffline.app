@@ -19,6 +19,7 @@
 #pragma once
 
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,13 @@ bool luta_commit(uint32 id, const std::string& text, uint32 op, const std::strin
 bool luta_before(uint32 id, uint32 op, std::string& out);
 uint32 luta_last_op(uint32 id);
 std::string luta_hist(uint32 id);
+
+/// Quem ele chama (habilidades mudadas e fases).
+std::set<int32> luta_calls(uint32 id);
+/// O primeiro monstro com luta editada que chama `id`. 0 = nenhum.
+uint32 luta_called_by(uint32 id);
+/// Rascunho descartado: esquece as edições dele. Antes de sair do mob_db.
+void luta_forget(uint32 id);
 
 /// Tipo escolhido no texto: -1 = o da base.
 int32 luta_type_in(const std::string& text);

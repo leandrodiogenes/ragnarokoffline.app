@@ -39,7 +39,8 @@
 //   hist <mob>             {"dr":[...],"at":[...],"ex":[...]}
 //   skills                 {"d":[...]} habilidades que dá para escolher (luta_skills)
 //   visual                 {"d":[...]} nome e desenho trocados (mobnovo_visual); o único que não pede GM
-//   criar <base|0> <nome>  monstro novo (#1048), cópia da base com as edições dela; devolve a ficha
+//   criar <base|0> <nome> [s=..;z=..;e=..]  rascunho de monstro novo (#1048, #1216), cópia da base com as edições dela; devolve a ficha
+//   publicar <mob>         põe o rascunho no jogo; devolve a ficha · descartar <mob>   apaga o rascunho de vez
 //   desativar | reativar <mob>   só monstro criado · invocar <mob> (um do seu lado, já com o que foi salvo) · tirar <mob> (os invocados)
 //   conta <mob> <a|b|c|o> <0|1>   liga ou desliga onde um monstro criado conta (#1139), já gravado; devolve a ficha
 //   arquivos               {"f":["ro_m31234_...",...]} desenhos próprios em uso
@@ -47,7 +48,7 @@
 //   "maps":[["mapa",quantos],...], "ds"/"dr" (do jogo e edições), "dm":[["mapa",item,chance em 0,001%,1 só dele],...], "it" (como em `onde`),
 //   "dh" (salvamentos), "zn" (zeny médio que o próprio monstro dá, sozinho e sem bônus; 0 = desligado), "mm" (modo do prêmio) e
 //   "cp":[[tipo 0 capanga|1 solto|2 ao morrer,quantos,[monstros],condição,valor],...] (quem ele chama; só leitura).
-//   "lu"/"lu0"/"fa" (luta editada, habilidades do jogo e falas do jogo, mobluta.hpp), "ex" (aparência e mapas, mobnovo.hpp), "nv" (0 do jogo, 1 criado, 2 desativado), "nb" (base), "iv" (invocados vivos), "cd" (a carta que ele derruba), "rl" (tempo posto pelo admin das Caçadas, mobnovo_clock),
+//   "lu"/"lu0"/"fa" (luta editada, habilidades do jogo e falas do jogo, mobluta.hpp), "ex" (aparência e mapas, mobnovo.hpp), "nv" (0 do jogo, 1 criado, 2 desativado, 3 rascunho), "nb" (base), "iv" (invocados vivos), "cd" (a carta que ele derruba), "rl" (tempo posto pelo admin das Caçadas, mobnovo_clock),
 //   "at" (atributos editados), "o" (os do jogo, nas mesmas chaves) e "eu" (quem pediu: nível, HP, def, mdef, res, hit, flee) para a conta contra ele.
 //
 // Atributos (#1047, DEC-42): texto "chave.valor_..." só com o que difere do jogo, em midgard_mobedit_attr (histórico em _attr_hist, com o mesmo `op`).

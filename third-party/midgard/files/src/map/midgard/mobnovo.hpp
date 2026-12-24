@@ -4,8 +4,9 @@
 // Monstro criado: IDs 31.000 a 31.999, dados em sequência a partir de 31234. Na memória é um s_mob_db copiado da base **como o jogo a trazia**
 // (atributos, drops, habilidades); o que muda vai por cima, nas mesmas tabelas de qualquer monstro editado (midgard_mobedit_drop, _attr, _extra).
 // Refeito no boot e no mob_reload, antes das edições. Base 0 = do zero (corpo de Poring, sem drops nem habilidades).
-//   - Não aparece em lugar nenhum até ser invocado ou ganhar um mapa: é o rascunho dele.
-//   - Nunca some do banco: "excluir" é só desativar (decisão do usuário): sai dos mapas e não pode ser invocado; volta com tudo.
+//   - Nasce rascunho (#1216, DEC-53): dá para editar tudo e testar no Campo de Treino, mas não nasce em mapa, não é invocado e não conta em lugar
+//     nenhum. `publicar` o põe no jogo; `descartar` o apaga de vez, com o histórico. Só rascunho pode ser apagado, e o ID dele volta a ficar livre.
+//   - Depois de criado nunca some do banco: "excluir" é só desativar (decisão do usuário): sai dos mapas e não pode ser invocado; volta com tudo.
 //   - No progresso, só onde o GM ligar (`c`, #1139): quem conta abates ou monta metas pergunta mobnovo_counts(). Arsenal nunca conta.
 //     Desativado não conta em lugar nenhum; os abates e as cartas ficam guardados e voltam com ele. Na lista de Chefões aparece todo o que nasce em mapa.
 //
@@ -33,6 +34,8 @@ class map_session_data;
 
 namespace midgard {
 
+/// Situação de um criado, a mesma do banco (`estado`) e do client.
+enum e_mob_state : int32 { MOB_ACTIVE = 1, MOB_OFF = 2, MOB_DRAFT = 3 };
 constexpr uint32 MOB_NEW_MIN = 31000, MOB_NEW_MAX = 31999, MOB_NEW_FIRST = 31234;
 /// Monstro criado no editor. Barato: o jogo não usa a faixa.
 constexpr bool mob_created(uint32 id) { return id >= MOB_NEW_MIN && id <= MOB_NEW_MAX; }
@@ -52,15 +55,19 @@ void mobnovo_rebuild();
 void mobnovo_apply();
 void mobnovo_final();
 
-/// 0 = do jogo, 1 = criado e ativo, 2 = criado e desativado.
+/// 0 = do jogo, 1 = criado e ativo, 2 = criado e desativado, 3 = rascunho (e_mob_state).
 int32 mobnovo_state(uint32 id);
 uint32 mobnovo_base(uint32 id);
-/// Cria a partir da base (0 = do zero). Devolve o ID; 0 = `err` diz por quê. Não copia as edições da base: quem chama faz.
+/// Cria um rascunho a partir da base (0 = do zero). Devolve o ID; 0 = `err` diz por quê. Não copia as edições da base: quem chama faz.
 uint32 mobnovo_create(uint32 base, const std::string& name, const std::string& por, std::string& err);
 /// Mudou alguma coisa num criado (tipo, mapas, drops, onde conta): nascimento, Bestiário e Álbum refazem a parte deles.
 void mobnovo_refresh();
-/// Desativa (sai dos mapas, inclusive os vivos) ou reativa. false = erro no banco.
+/// Desativa (sai dos mapas, inclusive os vivos) ou ativa: reativar e pôr um rascunho no jogo. false = erro no banco.
 bool mobnovo_enable(uint32 id, bool on, const std::string& por);
+/// Quem usa o desenho deste monstro (o nome de um deles). "" = ninguém.
+std::string mobnovo_worn_by(uint32 id);
+/// Rascunho descartado: tira da memória, inclusive o que estiver no Campo de Treino. As linhas do banco já saíram (mobedit).
+void mobnovo_forget(uint32 id);
 
 /// Põe um do lado do GM, com as edições salvas, sem renascer. "" = ok.
 std::string mobnovo_summon(map_session_data& sd, uint32 id);

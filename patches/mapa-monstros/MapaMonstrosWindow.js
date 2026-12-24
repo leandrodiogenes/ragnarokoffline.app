@@ -347,7 +347,7 @@ async function openPicker() {
 	if (!page || busy) return;
 	stopPick();
 	const box = dialog(`<h3>Adicionar monstro</h3>${MobPicker.HTML}<div class="acts"><span class="hint">Entram com ${NEW.q} cada, no mapa todo. Depois você muda.</span><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn pri" data-a="ok" disabled>Adicionar</button></div>`, 'wide');
-	const pick = MobPicker.attach(box, { prefs, taken: id => { const m = MobPicker.mobOf(id); return m?.boss === 2 ? 'MVP: nas Caçadas' : m?.made === 2 ? 'desativado' : ''; }, changed: chosen => { box.querySelector('[data-a=ok]').disabled = !chosen.size; } });
+	const pick = MobPicker.attach(box, { prefs, taken: id => { const m = MobPicker.mobOf(id); return m?.boss === 2 ? 'MVP: nas Caçadas' : m?.made === 2 ? 'desativado' : m?.made === MobPicker.DRAFT ? 'rascunho' : ''; }, changed: chosen => { box.querySelector('[data-a=ok]').disabled = !chosen.size; } });
 	pick.focus();
 	box.addEventListener('click', e => {
 		const a = e.target.closest('[data-a]')?.dataset.a;

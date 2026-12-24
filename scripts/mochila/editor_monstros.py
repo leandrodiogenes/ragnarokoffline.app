@@ -29,7 +29,7 @@ def renew(s, old, new, marker, path):
     return s if marker and marker in s else s.replace(old, new)
 
 FILES = ('MobEditorWindow.js', 'MobFichaPane.js', 'MobAttrPane.js', 'MobMath.js', 'MobDropsPane.js', 'PrizeOdds.js', 'MobExtra.js',
-         'MobVisualPane.js', 'MobWherePane.js', 'NovoMonstro.js', 'MobLive.js', 'MobLuta.js', 'MobSkillPane.js', 'MobBossPane.js', 'MobFx.js')
+         'MobVisualPane.js', 'MobWherePane.js', 'NovoMonstro.js', 'MobLive.js', 'MobLuta.js', 'MobSkillPane.js', 'MobBossPane.js', 'MobFx.js', 'PonteMonstro.js')
 
 
 def apply(root: Path, rb: Path):

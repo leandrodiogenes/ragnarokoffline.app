@@ -7,6 +7,7 @@
  *   const files = await Intake.fromDrop(event.dataTransfer);    // no próprio `drop` (o navegador esvazia o dataTransfer depois)
  *   const files = await Intake.choose({ folder: true });        // escolher no PC (arquivos ou pasta); null = desistiu
  *   const list = Intake.pairs(files);                           // pares .spr + .act pelo nome, de qualquer coisa (monstro): [{ name, spr, act }]
+ *   const list = Intake.sounds(files, nomes);                   // Map(nome citado no .act → arquivo .wav), pelo fim do caminho
  *   const list = Intake.group(files);                           // [{ name, kind: 'h' | 'r', files: Map(chave → arquivo), icon, art, ground, loose }]
  *
  * Reconhece macho (남) e fêmea (여) no nome ou na pasta, mesmo com o coreano embaralhado (latin-1, cp437, cp850), como sai de .rar e .zip
@@ -42,7 +43,7 @@ export function fixName(text) {
 
 // ---------------------------------------------------------------- de onde vêm os arquivos
 const fileEntry = (file, path) => ({ path: path || file.webkitRelativePath || file.name, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()), blob: file });
-const USED = /\.(spr|act|bmp|png|zip)$/i;
+const USED = /\.(spr|act|bmp|png|zip|wav)$/i;   // .wav: sons que o .act de um monstro cita (#1217); quem não usa ignora
 
 async function walk(entry, out) {
 	if (out.length >= MAX_FILES) return;
@@ -76,7 +77,7 @@ export function choose({ folder = false } = {}) {
 		input.type = 'file';
 		input.multiple = true;
 		if (folder) input.webkitdirectory = true;
-		else input.accept = '.spr,.act,.zip,.bmp,.png';
+		else input.accept = '.spr,.act,.zip,.bmp,.png,.wav';
 		input.addEventListener('change', () => fromInput(input.files).then(resolve, no), { once: true });
 		input.addEventListener('cancel', () => resolve(null), { once: true });
 		input.click();
@@ -214,4 +215,15 @@ export function pairs(files) {
 	return list.sort((a, b) => (!a.spr || !a.act) - (!b.spr || !b.act) || a.name.localeCompare(b.name));
 }
 
-export default { pairs, fromDrop, fromInput, choose, unzip, classify, group, fixName };
+/** Os .wav enviados que o .act cita. "effect/x.wav" pede a pasta também, se houver mais de um x.wav. */
+export function sounds(files, names) {
+	const waves = files.filter(f => /\.wav$/i.test(f.path)).map(f => [`/${fixName(f.path).replace(/\\/g, '/').toLowerCase()}`, f]).sort((a, b) => a[0].length - b[0].length), out = new Map();   // o caminho mais curto primeiro: x.wav não pega effect/x.wav
+	for (const name of names) {
+		const want = `/${name.replace(/\\/g, '/').toLowerCase()}`, base = want.slice(want.lastIndexOf('/'));
+		const hit = waves.find(([p]) => p.endsWith(want)) || waves.find(([p]) => p.endsWith(base));
+		if (hit) out.set(name, hit[1]);
+	}
+	return out;
+}
+
+export default { sounds, pairs, fromDrop, fromInput, choose, unzip, classify, group, fixName };

@@ -106,6 +106,64 @@ s, r = call('POST', 'pedidos', b'PK\x03\x04' + b'0' * ponte.MAX_ZIP)
 check('zip grande demais', s == 413 and '200 MB' in str(r), (s, r))
 check('nada ficou na fila', call('GET', 'estado')[1]['na_fila'] == 0)
 
+# monstro (#1090)
+MOB = {'monster/Boneco.spr': b'SP' + b'0' * 50, 'monster/Boneco.act': b'AC' + b'0' * 50}
+mob = lambda files=None, **kw: pack(files or MOB, tipo='monstro', **{'chave': 'monster:boneco', 'nome': 'Boneco', 'descricao': '', 'dados': {'base': 1002}, **kw})
+refused('monstro: nome longo', mob(nome='Dragão do Fogo Eterno São'), 'passa de 23')
+refused('monstro: letra proibida', mob(nome='Bon;eco'), 'não pode ter')
+refused('monstro: campo de item', mob(dados={'l': 1024}), 'não conhece: l')
+refused('monstro: tamanho fora', mob(dados={'tamanho': 1000}), 'dados.tamanho')
+refused('monstro: sem o .act', mob({'a.spr': MOB['monster/Boneco.spr']}), '1 .spr e 0 .act')
+refused('monstro: dois desenhos', mob({**MOB, 'b.spr': b'SP' + b'1' * 50, 'b.act': b'AC' + b'1' * 50}), '2 .spr')
+refused('item com campo de monstro', pack(dados={'base': 1002}), 'não conhece: base')
+wav = b'RIFF' + b'0' * 4 + b'WAVE' + b'0' * 60
+refused('monstro: som que não é .wav', mob({**MOB, 'wav/a.wav': b'x' * 80}), 'não é um .wav')
+refused('monstro: som grande demais', mob({**MOB, 'wav/a.wav': b'RIFF' + b'0' * (5 << 20)}), 'o máximo é 4,0 MB', 413)
+refused('monstro: sons demais', mob({**MOB, **{f'wav/{i}.wav': wav for i in range(41)}}), '41 sons')
+check('tipos no estado', 'monstro' in call('GET', 'estado')[1]['tipos'])
+one = call('POST', 'pedidos', mob({**MOB, 'icone.png': b'x' * 30, 'wav/effect/a.wav': wav}, descricao='oi'))[1]
+check('monstro na fila, sem descrição', one['estado'] == 'na_fila' and 'descrição' in one['avisos'][0], one)
+check('client de antes não recebe monstro', call('GET', f'espera?cliente={A}&gm=1')[1] == {})
+check('client de antes: jogo antigo só para monstro', (call('GET', 'estado?tipo=monstro')[1]['jogo'], call('GET', 'estado')[1]['jogo'], call('GET', f"pedidos/{one['pedido']}")[1]['jogo']) == ('antigo', 'pronto', 'antigo'))
+r = call('GET', f'espera?cliente={A}&gm=1&tipos=monstro')[1]['pedido']
+check('client novo recebe', r['id'] == one['pedido'] and r['tipo'] == 'monstro' and r['dados'] == {'base': 1002}, r)
+check('jogo pronto para monstro', call('GET', 'estado?tipo=monstro')[1]['jogo'] == 'pronto')
+check('só o desenho e os sons vão ao jogo', zipfile.ZipFile(io.BytesIO(call('GET', f"pedidos/{r['id']}/zip")[1])).namelist() == [*MOB, 'wav/effect/a.wav'])
+for state in ({'estado': 'criando'}, {'estado': 'pronto', 'rascunho': 31240, 'desenho': 'ro_m31240_0a1b2c3d'}):
+    call('POST', f"pedidos/{r['id']}/resultado", {'cliente': A, **state})
+check('monstro pronto', call('GET', f"pedidos/{r['id']}")[1]['rascunho'] == 31240)
+s, r = call('POST', f"pedidos/{r['id']}/cancelar", b'')
+check('cancelar tarde fala do editor certo', s == 409 and 'Editor de monstros' in r['erro'], r)
+fila().clients.clear()
+
+# sons próprios de monstro (#1217)
+import base64  # noqa: E402
+import os  # noqa: E402
+import sons  # noqa: E402
+raiz = Path(tmp.name) / 'assets'
+itemfiles.roots = lambda: [(raiz, True)]
+def itens(path, body):
+    c = http.client.HTTPConnection('127.0.0.1', PORT, timeout=40)
+    c.request('POST', '/v1/itens/' + path, json.dumps(body), {'Origin': GAME})
+    r = c.getresponse()
+    out = r.status, json.loads(r.read())
+    c.close()
+    return out
+b64 = lambda b: base64.b64encode(b).decode()
+s, r = itens('sons', {'sons': {'a.wav': b64(wav), 'b.wav': b64(wav + b'1'), 'c.wav': b64(wav)}})
+nomes = r.get('nomes', {})
+check('som ganha nome próprio, e o repetido é um só', s == 200 and nomes['a.wav'] == nomes['c.wav'] != nomes['b.wav'] and len(list((raiz / 'data/wav').glob('*'))) == 2, r)
+check('som ruim é recusado', itens('sons', {'sons': {'a.wav': b64(b'x' * 80)}})[0] == 400 and itens('sons', {'sons': {}})[0] == 400)
+pasta = raiz / itemfiles._latin(itemfiles.SPRITE_DIRS['monstro'][1])
+pasta.mkdir(parents=True)
+(pasta / 'ro_m31234_00000000.act').write_bytes(b'AC' + nomes['a.wav'].encode() + b'\0')
+itens('limpar', {'monstro': 1, 'manter': ['ro_m31234_00000000']})
+check('limpar não mexe em som recém-chegado', len(list((raiz / 'data/wav').glob('*'))) == 2)
+for f in Path(tmp.name).rglob('ro_som_*'):
+    os.utime(f, (1, 1))
+r = itens('limpar', {'monstro': 1, 'manter': ['ro_m31234_00000000']})[1]
+check('limpar tira só o som que ninguém cita', r['sons'] == 1 and [f.name for f in (raiz / 'data/wav').glob('*')] == [nomes['a.wav']], r)
+
 # fila com o jogo fechado
 check('jogo fechado', call('GET', 'estado')[1]['jogo'] == 'fechado')
 s, one = new(files={'sprite/악세사리/남/남_x.spr': b'SP1', 'item.json': b'{}', 'x.exe': b'MZ'}, extra=1)

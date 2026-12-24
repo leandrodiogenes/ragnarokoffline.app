@@ -5,6 +5,8 @@
  * - Cor: matiz, saturação e brilho por cima do desenho que está valendo; vira um arquivo próprio. O desenho do jogo nunca é tocado.
  * - Nada é gravado antes do Salvar: os bytes ficam na aba do monstro (`ctx.art()`), e o rascunho marca `s=novo` (MobExtra.PENDING).
  * - `upload(id, art)` manda ao launcher (POST /v1/itens/sprite, peca "monstro") e devolve o nome do arquivo.
+ * - Sons (#1217): os .wav enviados junto que o .act cita vão antes (/v1/itens/sons), ganham nome próprio e o .act passa a citar esse nome.
+ *   Som do jogo nunca é trocado; som citado e não enviado continua sendo o do jogo.
  */
 import DB from 'DB/DBManager.js';
 import MobLook from 'DB/Monsters/MobLook.js';
@@ -27,7 +29,7 @@ const same = (a, b) => a.h === b.h && a.s === b.s && a.l === b.l;
 export const HTML = `<div class="pane mv" data-p="visual" hidden><div class="me-stage mv-stage"></div><div class="mv-r">
 	<div class="ui-card"><h3 class="ui-sec">Nome</h3><div class="ui-card-body"><input class="ui-input mv-name" maxlength="23" placeholder="Nome do monstro"><div class="hint mv-nh">&nbsp;</div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Desenho</h3><div class="ui-card-body"><div class="mv-now" title=""><b>&nbsp;</b></div>
-		<div class="mv-btns"><button class="ui-btn sm" data-a="other" title="Usa o desenho de outro monstro do jogo ou de um criado">De outro monstro…</button><button class="ui-btn sm" data-a="files" title=".spr e .act, ou .zip. Também dá para arrastar até a prévia">Enviar arquivo…</button><button class="ui-btn sm" data-a="folder" title="Uma pasta com os arquivos">Pasta…</button><button class="ui-btn sm ghost" data-a="back" title="Tira a troca de desenho e a cor">Desenho original</button></div>
+		<div class="mv-btns"><button class="ui-btn sm" data-a="other" title="Usa o desenho de outro monstro do jogo ou de um criado">De outro monstro…</button><button class="ui-btn sm" data-a="files" title=".spr e .act, ou .zip; os .wav que ele toca podem vir junto. Também dá para arrastar até a prévia">Enviar arquivo…</button><button class="ui-btn sm" data-a="folder" title="Uma pasta com os arquivos">Pasta…</button><button class="ui-btn sm ghost" data-a="back" title="Tira a troca de desenho e a cor">Desenho original</button></div>
 		<div class="ui-panel mv-check"></div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Cor</h3><div class="ui-card-body"><div class="mv-color"></div></div></div>
 	<div class="ui-card"><h3 class="ui-sec">Tamanho</h3><div class="ui-card-body"><label class="ui-range mv-size" title="Só o desenho. O tamanho que conta no dano (Pequeno, Médio, Grande) fica na aba Atributos"><span>No jogo</span><input type="range" min="30" max="400" step="5" value="100"><input class="ui-input" inputmode="numeric"><span>%</span></label></div></div>
@@ -67,11 +69,26 @@ async function launcher(path, body) {
 const needNew = async () => { if (!(await launcher('estado')).monstro) throw new Error('O launcher aberto é de uma versão sem desenho de monstro: atualize o launcher.'); };
 const colored = art => (SpriteFile.isNeutral(art.color) ? art.spr : SpriteFile.recolor(art.spr, art.color));
 /** Grava o desenho da aba; devolve o nome do arquivo. */
+export const MUTE = 'O launcher aberto é de antes dos sons de monstro: os sons ficaram de fora. Atualize o launcher e envie de novo.';
 export async function upload(id, art) {
 	await needNew();
-	const blobs = [ItemImage.b64(colored(art)), ItemImage.b64(art.act)];
+	let bytes = art.act;
+	art.mute = !!art.sounds?.length && !(await launcher('estado')).sons;   // launcher de antes dos sons: o desenho vai, eles não
+	if (art.sounds?.length && !art.mute) {
+		const { nomes } = await launcher('sons', { sons: Object.fromEntries(art.sounds.map(([name, data]) => [name, ItemImage.b64(data)])) });
+		bytes = SpriteFile.renameSounds(bytes, nomes);
+	}
+	const blobs = [ItemImage.b64(colored(art)), ItemImage.b64(bytes)];
 	return (await launcher('sprite', { id, peca: 'monstro', blobs, arquivos: { 'corpo.spr': 0, 'corpo.act': 1 } })).arquivo;
 }
+
+/** [[nome no .act, bytes], ...] dos sons que vieram junto. */
+export async function readSounds(files, act) {
+	const out = [];
+	for (const [name, f] of Intake.sounds(files, SpriteFile.sounds(act))) out.push([name, await f.read()]);
+	return out;
+}
+export const soundNote = n => (n ? `${n} ${n === 1 ? 'som vai junto' : 'sons vão juntos'}.` : '');
 
 export function create(ctx) {
 	const { $, $$, esc, toast } = ctx;
@@ -146,14 +163,16 @@ export function create(ctx) {
 		} else return;
 		paint();
 	}
-	async function take(pair) {
+	async function take(pair, files) {
 		if (!pair.spr || !pair.act) { toast(`Falta o .${pair.spr ? 'act' : 'spr'} de ${pair.name}: o desenho precisa dos dois.`, 'bad'); return; }
 		const id = ctx.sel();
 		try {
 			const [spr, act] = [await pair.spr.read(), await pair.act.read()], r = SpriteFile.inspect(spr, act, { actions: SpriteFile.MONSTER, anchors: false });
 			if (id !== ctx.sel()) return;
 			if (r.errors.length) { check(r.errors.map(e => ['e', e])); toast('Este desenho não pode ser usado: veja o motivo no cartão Desenho.', 'bad'); return; }
-			ctx.setArt({ key: `${pair.name}|${Date.now()}`, name: pair.name, spr, act, color: { ...NEUTRAL }, notes: [...r.warns.map(w => ['w', w]), ...(r.warns.length ? [] : [['k', 'Tudo certo com o desenho.']]), ['hint', r.info]] });
+			const waves = await readSounds(files, act);
+			if (id !== ctx.sel()) return;
+			ctx.setArt({ key: `${pair.name}|${Date.now()}`, name: pair.name, spr, act, sounds: waves, color: { ...NEUTRAL }, notes: [...(waves.length ? [['k', soundNote(waves.length)]] : []), ...r.warns.map(w => ['w', w]), ...(r.warns.length ? [] : [['k', 'Tudo certo com o desenho.']]), ['hint', r.info]] });
 			put({ s: PENDING });
 			color?.reset(NEUTRAL);
 			paint();
@@ -165,13 +184,13 @@ export function create(ctx) {
 			if (!files) return;
 			const pairs = Intake.pairs(files);
 			if (!pairs.length) throw new Error('Não achei .spr nem .act aí.');
-			if (pairs.length === 1) { await take(pairs[0]); return; }
+			if (pairs.length === 1) { await take(pairs[0], files); return; }
 			const row = p => `<div class="ui-li" data-i="${pairs.indexOf(p)}"><span class="nm">${esc(p.name)}</span>${p.spr && p.act ? '' : `<span class="ui-tag warn">sem .${p.spr ? 'act' : 'spr'}</span>`}</div>`;
 			const list = q => pairs.filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 300).map(row).join('') || '<div class="ui-empty">Nenhum desenho com esse nome.</div>';
 			const box = ctx.dialog(`<h3>Qual desenho usar?</h3><p>Achei ${pairs.length.toLocaleString('pt-BR')} desenhos aí.</p><input class="mv-q" data-ui-search placeholder="Nome do arquivo"><div class="ui-panel ui-list mv-pairs">${list('')}</div>
 				<div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button></div>`, 'sm');
 			box.querySelector('.mv-q').addEventListener('input', e => { box.querySelector('.mv-pairs').innerHTML = list(e.target.value.trim().toLowerCase()); });
-			box.addEventListener('click', e => { const li = e.target.closest('[data-i]'); if (li || e.target.closest('[data-a]')) ctx.closeDialog(); if (li) take(pairs[Number(li.dataset.i)]); });
+			box.addEventListener('click', e => { const li = e.target.closest('[data-i]'); if (li || e.target.closest('[data-a]')) ctx.closeDialog(); if (li) take(pairs[Number(li.dataset.i)], files); });
 		} catch (error) { toast(error.message || String(error), 'bad'); }
 	}
 	function other() {
@@ -237,4 +256,4 @@ export function create(ctx) {
 	stage.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); stage.classList.remove('drop'); if (ctx.sel() && !ctx.busy()) load(Intake.fromDrop(e.dataTransfer)); });
 	return { paint, stop() { viewer?.close(); shown = ''; } };
 }
-export default { HTML, CSS, create, upload };
+export default { HTML, CSS, create, upload, MUTE, readSounds, soundNote };

@@ -11,6 +11,8 @@
  *   SpriteFile.recolor(spr, { h, s, l })      // bytes novos: h -180..180 (matiz), s e l -100..100; só a paleta e os quadros em cor real
  *   SpriteFile.palette(spr)                   // 1024 bytes (256 × RGBA) ou null
  *   SpriteFile.isNeutral(color)               // nenhuma mudança de cor
+ *   SpriteFile.sounds(act)                    // sons que o .act cita: ['poring_move.wav', ...], como estão no arquivo ("atk", o quadro do golpe, não entra)
+ *   SpriteFile.renameSounds(act, { de: para }) // bytes novos com os sons trocados de nome (#1217); até 39 letras, só ASCII
  *   SpriteFile.MONSTER                        // as 5 ações de monstro
  *   SpriteFile.HUMAN                          // as 13 ações de personagem (chapéu, capa, corpo)
  */
@@ -92,7 +94,32 @@ export function act(bytes) {
 		}
 		actions.push(list);
 	}
-	return { version, actions };
+	return { version, actions, soundsAt: version >= 21 ? r.at : -1 };   // depois das ações: quantos sons e 40 bytes para cada um
+}
+
+const korean = typeof TextDecoder !== 'undefined' ? new TextDecoder('euc-kr') : null;
+/** [{ name, at }] dos sons citados; `at` = onde os 40 bytes do nome começam. */
+function soundList(bytes) {
+	const { soundsAt } = act(bytes), out = [];
+	if (soundsAt < 0 || soundsAt + 4 > bytes.length) return out;
+	const count = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(soundsAt, true);
+	for (let i = 0; i < count && soundsAt + 44 + i * 40 <= bytes.length; i++) {
+		const at = soundsAt + 4 + i * 40, raw = bytes.subarray(at, at + 40), end = raw.indexOf(0);
+		out.push({ name: korean.decode(end < 0 ? raw : raw.subarray(0, end)).trim(), at });
+	}
+	return out;
+}
+export const sounds = bytes => [...new Set(soundList(bytes).map(s => s.name).filter(n => /\.wav$/i.test(n)))];
+export function renameSounds(bytes, names) {
+	const out = bytes.slice();
+	for (const { name, at } of soundList(bytes)) {
+		const to = names[name];
+		if (!to) continue;
+		if (!/^[\x21-\x7e]{1,39}$/.test(to)) throw new Error(`Nome de som inválido: ${to}`);
+		out.fill(0, at, at + 40);
+		out.set(new TextEncoder().encode(to), at);
+	}
+	return out;
 }
 
 /** Confere o par. Erro = o jogo não desenha; aviso = desenha, mas algo falta. */
@@ -186,4 +213,4 @@ export function palette(bytes) {
 	}
 }
 
-export default { MAX_BYTES, HUMAN, MONSTER, spr, act, inspect, recolor, shader, isNeutral, palette, size: kb };
+export default { MAX_BYTES, HUMAN, MONSTER, spr, act, sounds, renameSounds, inspect, recolor, shader, isNeutral, palette, size: kb };

@@ -1,5 +1,5 @@
 /**
- * NovoMonstro — diálogo "Novo monstro" do Editor de monstros (#1048, DEC-43): nome e de onde ele parte (cópia de um monstro ou do zero).
+ * NovoMonstro — diálogo "Novo monstro" do Editor de monstros (#1048, DEC-43): nome e de onde ele parte (cópia de um monstro ou do zero). Nasce rascunho (#1216).
  *   NovoMonstro.open(ctx, { base, done })   // `base` já escolhida (botão Copiar); done(ficha, nome) depois de criar
  */
 import MobPicker, { nameOf } from 'UI/Components/ItemEditor/MobPicker.js';
@@ -18,7 +18,7 @@ export function open(ctx, { base = 0, done }) {
 	const box = ctx.dialog(`<h3>Novo monstro</h3>
 		<div class="nm-top"><input class="ui-input nm-name" maxlength="23" placeholder="Nome do monstro"><div class="ui-seg nm-mode"><button data-m="copy" class="on" title="Atributos, drops, habilidades e desenho iguais aos dele; depois você muda o que quiser">Copiar um monstro</button><button data-m="zero" title="Nível 1, corpo de Poring, sem drops nem habilidades">Do zero</button></div></div>
 		<div class="nm-pick">${MobPicker.HTML}</div>
-		<div class="acts"><span class="hint nm-st">&nbsp;</span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn pri" data-a="ok" disabled>Criar</button></div>`, 'wide');
+		<div class="acts"><span class="hint nm-st">&nbsp;</span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn pri" data-a="ok" disabled title="Nada vai para o jogo até Criar monstro…">Criar rascunho</button></div>`, 'wide');
 	const q = s => box.querySelector(s), name = q('.nm-name');
 	let zero = false, busy = false, typed = false;
 	const id = () => (zero ? 0 : [...(pick?.chosen || [])][0] || 0);

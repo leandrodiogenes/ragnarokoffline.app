@@ -76,7 +76,9 @@ export function update(id, fields) {
 export function add(m) { cat?.mobs.set(m.id, { en: m.name, ...m }); return mobOf(m.id); }
 export const nameOf = id => mobOf(id)?.name || mobLabel(id);
 const TAGS = ['', '<span class="ui-tag info">chefe</span>', '<span class="ui-tag warn">MVP</span>'];
-export const tag = m => (m ? (m.made ? `<span class="ui-tag${m.made === 2 ? '' : ' ok'}" title="Criado no editor${m.made === 2 ? ' e desativado: não aparece no jogo' : ''}">${m.made === 2 ? 'desativado' : 'criado'}</span>` : '') + TAGS[m.boss] : '');
+const MADE = { 1: ['ok', 'criado', 'Criado no editor'], 2: ['', 'desativado', 'Criado no editor e desativado: não aparece no jogo'], 3: ['warn', 'rascunho', 'Rascunho: ainda não existe no jogo'] };   // e_mob_state (mobnovo.hpp)
+export const DRAFT = 3;
+export const tag = m => (m ? (MADE[m.made] ? `<span class="ui-tag ${MADE[m.made][0]}" title="${MADE[m.made][2]}">${MADE[m.made][1]}</span>` : '') + TAGS[m.boss] : '');
 export const line = m => `#${m.id} · nv ${m.lv} · ${RACES[m.race] || '?'} · ${ELEMENTS[m.ele] || '?'} ${m.eleLv} · ${SIZES[m.size] || '?'}`;
 
 /** Desenho parado do monstro, só quando a linha aparece. */
@@ -172,8 +174,13 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, 
 	return { chosen, refresh, onlyMvp(on) { mvp = !!on; q('.mp-boss').disabled = mvp; refresh(); }, focus: () => q('.mp-q').focus({ preventScroll: true }) };
 }
 
-window.addEventListener('ro-mobvisual', e => {   // nome trocado ou monstro desativado por outro GM
-	for (const id of e.detail.ids) { const m = mobOf(id), l = MobLook.get(id); if (m && l && MobLook.isMade(id)) Object.assign(m, { name: l.n, en: l.n, made: l.st }); }
+window.addEventListener('ro-mobvisual', e => {   // nome trocado, situação mudada ou rascunho descartado (também por outro GM)
+	for (const id of e.detail.ids) {
+		const m = mobOf(id), l = MobLook.get(id);
+		if (!m || !MobLook.isMade(id)) continue;
+		if (l) Object.assign(m, { name: l.n, en: l.n, made: l.st });
+		else cat.mobs.delete(id);
+	}
 });
 
-export default { load, add, update, mobOf, nameOf, line, tag, whereHtml, canvasHtml, watch, lower, HTML, CSS, attach };
+export default { DRAFT, load, add, update, mobOf, nameOf, line, tag, whereHtml, canvasHtml, watch, lower, HTML, CSS, attach };

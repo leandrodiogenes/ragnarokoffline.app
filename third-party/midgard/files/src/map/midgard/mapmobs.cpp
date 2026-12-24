@@ -394,7 +394,7 @@ std::string check(int16 m, const map_data& mapdata, const std::string& text, std
 			continue;
 		}
 		const std::shared_ptr<s_mob_db> mob = mob_db.find(e.mob);
-		if (mob == nullptr || mob_is_clone(e.mob) || mobnovo_state(e.mob) == 2)
+		if (mob == nullptr || mob_is_clone(e.mob) || mobnovo_state(e.mob) >= MOB_OFF)
 			return "Esse monstro não existe mais no servidor.";
 		if (is_mvp(*mob))
 			return "MVP não entra por aqui: use a administração das Caçadas.";
@@ -430,7 +430,7 @@ int32 apply(int16 m, map_data& mapdata, const std::string& text) {
 			continue;
 		s_spot to = spot_of(l.native);
 		const s_spot from = to;
-		const bool out = l.added ? e == want.end() || e->second.mob != static_cast<uint32>(l.native.id) || mobnovo_state(l.native.id) == 2 : e != want.end() && e->second.off;
+		const bool out = l.added ? e == want.end() || e->second.mob != static_cast<uint32>(l.native.id) || mobnovo_state(l.native.id) >= MOB_OFF : e != want.end() && e->second.off;
 		if (!out && e != want.end() && !target(e->second, *mob, from, to).empty())
 			to = from;
 		n += move_line(m, mapdata, l, out ? nullptr : &to);
@@ -439,7 +439,7 @@ int32 apply(int16 m, map_data& mapdata, const std::string& text) {
 	for (const auto& [id, e] : want) {
 		const std::shared_ptr<s_mob_db> mob = id[0] == 'a' && line_of(m, id) == nullptr ? mob_db.find(e.mob) : nullptr;
 		s_spot to;
-		if (mob == nullptr || mobnovo_state(e.mob) == 2 || is_mvp(*mob) || !target(e, *mob, s_spot(), to).empty())
+		if (mob == nullptr || mobnovo_state(e.mob) >= MOB_OFF || is_mvp(*mob) || !target(e, *mob, s_spot(), to).empty())
 			continue;
 		s_line l;
 		l.key = id;

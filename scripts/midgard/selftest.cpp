@@ -2668,7 +2668,7 @@ void midgard_selftest() {
 				const bool n_look = has("\"ex\":\"z=150\"") && has("\"nv\":0");
 				me("331 criar 1039 Drag%C3%A3o%20Velho");
 				const std::shared_ptr<s_mob_db> novo = mob_db.find(MOB_NEW_FIRST), base = mob_db.find(1039);
-				const bool n_make = has("ok|{\"id\":31234,") && has("\"nv\":1") && has("\"nb\":1039") && has("\"dr\":\"501.n.300.0\"") && has("\"at\":\"lv.150\"") && has("\"ex\":\"n=Drag%C3%A3o%20Velho;z=150\"")
+				const bool n_make = has("ok|{\"id\":31234,") && has("\"nv\":3") && has("\"nb\":1039") && has("\"dr\":\"501.n.300.0\"") && has("\"at\":\"lv.150\"") && has("\"ex\":\"n=Drag%C3%A3o%20Velho;z=150\"")
 					&& has("\"dh\":0") && novo != nullptr && novo->lv == 150 && novo->jname == "Dragão Velho" && novo->vd.look[LOOK_BASE] == 31234 && novo->skill.size() == base->skill.size()
 					&& novo->status.max_hp == base->status.max_hp && novo->get_bosstype() == BOSSTYPE_MVP;
 				me("332 reset 1039");
@@ -2686,6 +2686,11 @@ void midgard_selftest() {
 						ShowInfo("MGT novo aceitou: %s\n", bad);
 					}
 				}
+				me("3341 invocar 31235");
+				n_no = n_no && has("err|") && alive(31235) == 0;   // ainda é rascunho (#1216)
+				me("3342 publicar 31234");
+				me("3343 publicar 31235");
+				n_no = n_no && has("\"nv\":1");
 				me("335 invocar 31235");
 				me("336 invocar 31235");
 				const bool n_call = has("\"iv\":2") && alive(31235) == 2;
@@ -3199,6 +3204,45 @@ void midgard_selftest() {
 					check("caixas criadas: item criado, desativado e excluído, queda por nível", x_of && x_off && x_gone && x_drop);
 					check("caixas criadas: reinício, cópia, sem padrão, exclusão", x_reset && x_stats && x_boot && x_dup && x_del);
 				}
+				{   // rascunho (#1216): não é invocado, não nasce, não conta e não vira capanga de quem já está no jogo; descartar apaga tudo
+					me("700 criar 1113 Rascunho s=ro_m31236_0a1b2c3d;z=150");
+					const bool d_new = has("\"id\":31236,") && has("\"nv\":3") && has("\"ex\":\"n=Rascunho;s=ro_m31236_0a1b2c3d;z=150\"");
+					bool d_no = true;
+					for (const char* bad : { "criar 1113 Outro s=../x", "criar 1113 Outro z=5000", "criar 1113 Outro w=prontera:1:5", "criar 1113 Outro n=X", "invocar 31236", "desativar 31236", "reativar 31236", "publicar 1113", "publicar 31234",
+							"descartar 1113", "descartar 31234", "set 31234 lu=k=4,196,1,10000,0,0,0,2,0,0,31236.0.0.0.0,-1," }) {
+						me(std::string("701 ") + bad);
+						if (!has("err|")) {
+							d_no = false;
+							ShowInfo("MGT rascunho aceitou: %s\n", bad);
+						}
+					}
+					d_no = d_no && mob_db.find(31237) == nullptr;
+					me("702 criar 0 Capanga");
+					me("703 set 31236 dr=501.n.300.0 at=lv.77 ex=n=Rascunho;c=b;w=" + home + ":4:30 lu=k=4,196,1,10000,0,0,0,2,0,0,31237.0.0.0.0,-1,");
+					const bool d_set = has("ok|{") && mob_db.find(31236)->lv == 77 && alive(31236) == 0 && !mobnovo_counts(31236, 'b') && mobedit_try_check(31236, "").empty();
+					me("704 publicar 31236");
+					const bool d_call = has("err|") && has("Capanga");
+					me("705 descartar 31237");
+					const bool d_used = has("err|") && has("Rascunho");
+					me("706 descartar 31236");
+					const bool d_gone = has("ok|{") && mob_db.find(31236) == nullptr && mobnovo_state(31236) == 0 && luta_text(31236).empty() && mobnovo_extra(31236).empty() && mobedit_edits(DROPS_OF_MOB, 31236).empty();
+					me("707 descartar 31237");
+					me("708 criar 1113 Rascunho");   // o número volta limpo
+					const bool d_clean = has("\"id\":31236,") && has("\"dh\":0") && has("\"dr\":\"\"") && has("\"at\":\"\"") && has("\"ex\":\"n=Rascunho\"") && mob_db.find(31236)->lv == mob_db.find(1113)->lv;
+					me("709 set 31236 ex=n=Rascunho;c=b;w=" + home + ":4:30");
+					mobedit_final();
+					mob_reload();
+					mobedit_init();
+					mobnovo_spawns_step();
+					const bool d_boot = mobnovo_state(31236) == MOB_DRAFT && alive(31236) == 0;
+					me("710 publicar 31236");
+					const bool d_pub = has("\"nv\":1") && alive(31236) == 4 && mobnovo_counts(31236, 'b');
+					me("711 descartar 31236");
+					const bool d_keep = has("err|") && mob_db.find(31236) != nullptr;
+					me("712 desativar 31236");
+					ShowInfo("MGT rascunho: %d%d%d%d%d%d%d%d%d%d\n", d_new, d_no, d_set, d_call, d_used, d_gone, d_clean, d_boot, d_pub, d_keep);
+					check("mobnovo: rascunho, publicar e descartar", d_new && d_no && d_set && d_call && d_used && d_gone && d_clean && d_boot && d_pub && d_keep);
+				}
 				me("349 desativar 31235");
 				map_getmapdata(sd->m)->users -= 1;
 				me("350 lista");
@@ -3209,7 +3253,8 @@ void midgard_selftest() {
 				sd->prev = was_prev;
 				// não deixa nada para os testes seguintes
 				for (const char* t : { "luta", "luta_hist", "novo", "extra", "extra_hist", "attr", "attr_hist", "drop", "hist" })
-					Sql_Query(mmysql_handle, "DELETE FROM `midgard_mobedit_%s` WHERE `mob_id` IN (1002, 1039, 31234, 31235)", t);
+					Sql_Query(mmysql_handle, "DELETE FROM `midgard_mobedit_%s` WHERE `mob_id` IN (1002, 1039, 31234, 31235, 31236)", t);
+				mob_db.erase(31236);
 				mob_db.erase(31234);
 				mob_db.erase(31235);
 				mobedit_final();

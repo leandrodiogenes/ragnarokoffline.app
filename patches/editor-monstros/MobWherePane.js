@@ -72,8 +72,9 @@ export function create(ctx) {
 	}
 	function paint() {
 		if (!ctx.visible('mapas')) return;
-		const f = ctx.ficha(), made = own(), off = f?.nv === 2;
-		for (const b of $('.mw').querySelectorAll('[data-a]')) b.disabled = ctx.busy() || !f || (['add', 'here'].includes(b.dataset.a) ? !made : b.dataset.a === 'call' ? off : !f.iv);
+		const f = ctx.ficha(), made = own(), off = f?.nv === 2, draft = f?.nv === 3;
+		for (const b of $('.mw').querySelectorAll('[data-a]')) b.disabled = ctx.busy() || !f || (['add', 'here'].includes(b.dataset.a) ? !made : b.dataset.a === 'call' ? off || draft : !f.iv);
+		$('.mw [data-a=call]').title = draft ? 'Rascunho ainda não existe no jogo: clique em Criar monstro… antes, ou teste no Campo de Treino (aba Atributos)' : 'Põe um do seu lado, no mapa em que você está, com o que já foi salvo. Não renasce';
 		$('.mw-now .n').textContent = String(f?.iv || 0);
 		const mvp = ctx.type() === 2, on = now().c, over = f?.rl || [];
 		for (const c of $('.mw').querySelectorAll('[data-c]')) {
@@ -81,7 +82,7 @@ export function create(ctx) {
 			c.disabled = ctx.busy() || !f || !made || (MobExtra.WHERE[c.dataset.c][1] && !mvp);
 		}
 		$('.mw-ch').textContent = !f ? '\u00a0' : !made ? 'Os monstros do jogo já contam onde devem.' : !on ? 'Em lugar nenhum: bom para testar.' : !mvp ? 'Caçadas e Bossnia são só para MVP.' : on.includes('c') && !f.cd ? 'Sem carta nos drops salvos: as caçadas não sorteiam ele.' : '\u00a0';
-		$('.mw-hint').textContent = over.length && made && f.nv !== 2 ? `O admin das Caçadas está por cima do tempo daqui: ${over.map(([m, min, off]) => `${mapDisplay(m)} ${off ? 'desligado' : `(${MobExtra.span(min * 60)})`}`).join(', ')}.` : !f ? '\u00a0' : !made ? 'Aqui só leitura. Para mudar onde ele nasce, vá até o mapa e abra Monstros do mapa (Esc).' : off ? 'Desativado: não nasce em mapa nenhum até você reativar.' : 'Vale ao Salvar, sem reiniciar. Ele nasce em qualquer ponto do mapa.';
+		$('.mw-hint').textContent = over.length && made && f.nv !== 2 ? `O admin das Caçadas está por cima do tempo daqui: ${over.map(([m, min, off]) => `${mapDisplay(m)} ${off ? 'desligado' : `(${MobExtra.span(min * 60)})`}`).join(', ')}.` : !f ? '\u00a0' : !made ? 'Aqui só leitura. Para mudar onde ele nasce, vá até o mapa e abra Monstros do mapa (Esc).' : off ? 'Desativado: não nasce em mapa nenhum até você reativar.' : draft ? 'Rascunho: os mapas ficam guardados e passam a valer em Criar monstro….' : 'Vale ao Salvar, sem reiniciar. Ele nasce em qualquer ponto do mapa.';
 		rows();
 	}
 	function add(map) {

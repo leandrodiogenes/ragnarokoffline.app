@@ -7,6 +7,9 @@
  * - Não abre janela: avisa pelo NotifyCenter, com um botão para abrir o rascunho.
  * - O rascunho nasce com o AegisName `ponte_<pedido>` e só o perde no `rasc` que grava tudo de uma vez. Marcado = ficou pela metade:
  *   é apagado antes de criar outro, então queda no meio não deixa dois.
+ * - Outro tipo de rascunho (monstro, #1090) se registra aqui; quem cria é a janela dele. O launcher só entrega os tipos registrados:
+ *     Ponte.register('monstro', { create(pedido, passo, zip, pronto) → { rascunho, avisos, desenho }, open(id), next: 'o que falta fazer' })
+ *   `create` joga `No` (recusa, com motivo) ou `Later` (tentar de novo depois).
  */
 import Session from 'Engine/SessionStorage.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
@@ -24,11 +27,14 @@ const MARK = /^ponte_[0-9a-f]{16}$/;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const local = () => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(globalThis.location.hostname);
 const ready = () => !!Session.Playing && !!Session.Entity && ItemEditLive.isGM();
+const kinds = new Map();
+export const register = (tipo, handler) => { kinds.set(tipo, handler); };
+const ITEM = { create: (...args) => create(...args), open: id => globalThis.__itemEditor?.open(id, 'visual'), next: 'Só entra no jogo em Criar item…' };
 const call = async line => JSON.parse(await ItemEditLive.call(line, 20000));
 
 /** Não é culpa do pedido (servidor caiu, personagem saiu): volta para a fila e tenta depois. */
-class Later extends Error {}
-class No extends Error {
+export class Later extends Error {}
+export class No extends Error {
 	constructor(text, code, draft) { super(text); this.code = code; this.draft = draft; }
 }
 
@@ -148,7 +154,7 @@ async function create(order, step) {
 // ---------------------------------------------------------------- aviso na tela
 const CSS = `.pr-box{display:flex;align-items:center;gap:14px}
 .pr-box button{flex:none;padding:5px 12px;border:1px solid var(--ui-line-2);border-radius:7px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold var(--ui-fs) var(--ui-font);cursor:pointer}`;
-function show(title, text, draft, cls) {
+function show(title, text, draft, cls, open) {
 	NotifyCenter.addStyle(CSS);
 	const box = document.createElement('div'), words = document.createElement('div');
 	box.className = 'pr-box';
@@ -156,22 +162,23 @@ function show(title, text, draft, cls) {
 	box.append(words);
 	if (draft) {
 		const b = Object.assign(document.createElement('button'), { textContent: 'Abrir rascunho' });
-		b.addEventListener('click', () => globalThis.__itemEditor?.open(draft, 'visual'));   // o clique segue e fecha o aviso
+		b.addEventListener('click', () => open(draft));   // o clique segue e fecha o aviso
 		box.append(b);
 	}
 	NotifyCenter.aviso({ icon: draft ? '✎' : '⚠', body: box, cls, secs: draft ? 25 : 15 });
 }
 
 async function serve(order) {
+	const kind = kinds.get(order.tipo) || ITEM;
 	let passo = '', draft = 0;
 	try { await tell(order.id, { estado: 'criando' }); } catch { await wait(1000); return; }   // outro client pegou, ou foi cancelado
 	const beat = setInterval(() => tell(order.id, { estado: 'criando', passo, rascunho: draft }).catch(() => {}), RENEW);
 	const step = (text, id = 0) => { passo = text; draft = id; return tell(order.id, { estado: 'criando', passo, rascunho: draft }); };
 	try {
-		const r = await create(order, step);
+		const r = await kind.create(order, step, async () => (await api(`pedidos/${order.id}/zip`)).blob(), ready);
 		clearInterval(beat);
 		await finish(order.id, { estado: 'pronto', ...r });
-		show(`Rascunho criado: ${order.nome}`, `#${r.rascunho}, enviado por ${order.origem}. ${r.avisos.length ? `${r.avisos.length} aviso(s): ${r.avisos[0]}` : 'Só entra no jogo em Criar item…'}`, r.rascunho, 'rank');
+		show(`Rascunho criado: ${order.nome}`, `#${r.rascunho}, enviado por ${order.origem}. ${r.avisos.length ? `${r.avisos.length} aviso(s): ${r.avisos[0]}` : kind.next}`, r.rascunho, 'rank', kind.open);
 	} catch (error) {
 		clearInterval(beat);
 		console.warn('[ponte]', error);
@@ -181,7 +188,7 @@ async function serve(order) {
 		}
 		const text = String(error.message || error).slice(0, 480);
 		await finish(order.id, { estado: 'recusado', motivo: text, codigo: error.code || 'falha', rascunho: error.draft || 0 });
-		show(error.code === 'repetido' ? `${order.nome} já tem rascunho` : `Não criei o rascunho de ${order.nome}`, text, error.draft, error.code === 'repetido' ? 'fav' : '');
+		show(error.code === 'repetido' ? `${order.nome} já tem rascunho` : `Não criei o rascunho de ${order.nome}`, text, error.draft, error.code === 'repetido' ? 'fav' : '', kind.open);
 	}
 }
 
@@ -196,7 +203,7 @@ export async function start() {
 			const quit = new AbortController(), look = setInterval(() => { if (ready() !== gm) quit.abort(); }, 1000);   // virou (ou deixou de ser) GM: pergunta de novo
 			let order;
 			try {
-				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
+				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}&tipos=${[...kinds.keys()].join(',')}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
 			} finally { clearInterval(look); }
 			if (order && ready()) await serve(order);
 			else if (order) await wait(1000);
@@ -206,4 +213,4 @@ export async function start() {
 	}
 }
 
-export default { start };
+export default { start, register };

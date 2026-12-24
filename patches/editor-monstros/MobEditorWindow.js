@@ -5,6 +5,8 @@
  * - Lista de todos os monstros do servidor com filtros; abas dos abertos (DocTabs); Ficha (só leitura), Drops e Histórico.
  * - Novo monstro (#1048): NovoMonstro (copiar ou do zero), aba Onde nasce (MobWherePane) e Desativar. Aparência (#1049): MobVisualPane.
  *   Nome, desenho, tamanho e mapas são o terceiro texto do rascunho, `draftE` (MobExtra); arquivo ainda não enviado fica em `art`.
+ * - Rascunho (#1216, DEC-53): o monstro novo nasce fora do jogo (`nv` 3). Criar monstro… (`publicar`) põe; Descartar rascunho apaga de vez.
+ * - PonteMonstro (#1090): outro programa manda o desenho pelo launcher e o rascunho aparece aqui.
  * - Habilidades (MobSkillPane) e Chefe e fases (MobBossPane) (#1050, #1051): o quarto texto do rascunho, `draftL` (MobLuta).
  * - MobLive: nome e desenho valem para todo jogador, não só o GM; quem pede e recebe é esta janela, mesmo fechada.
  * - Atributos (#1047): MobAttrPane, no mesmo Salvar, Desfazer e Histórico dos drops; o rascunho de cada aba são dois textos, `draft` (drops) e `draftA`.
@@ -25,6 +27,7 @@ import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import ItemEditLive from 'UI/Components/ItemEditor/ItemEditLive.js';
 import DropRate from 'UI/Components/ItemEditor/DropRate.js';
 import MobPicker, { lower } from 'UI/Components/ItemEditor/MobPicker.js';
+import MobLook from 'DB/Monsters/MobLook.js';
 import MobTooltip, { mapDisplay } from 'UI/Components/Tooltips/MobTooltip.js';
 import { RACES, ELEMENTS } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import MobFichaPane from './MobFichaPane.js';
@@ -38,6 +41,7 @@ import MobLuta from './MobLuta.js';
 import MobExtra, { PENDING } from './MobExtra.js';
 import MobLive from './MobLive.js';
 import NovoMonstro from './NovoMonstro.js';
+import './PonteMonstro.js';
 
 const prefs = Preferences.get('MobEditorWindow', { w: 0, h: 0, tab: 'drops', chip: 'all', sort: 'lv', desc: false, any: false, dropUnit: 'one', farm: 100, open: [], openAct: 0 }, 1.0);
 const SIZE = { minW: 1180, minH: 640, defW: 1240, defH: 760 };
@@ -99,7 +103,8 @@ const CSS = `
 .me-hist .nw{white-space:nowrap}
 .me-foot .st{flex:1;min-width:80px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .me-foot .ui-btn{min-width:100px}
-.me-head .me-off{min-width:92px}
+.me-head .me-off{min-width:148px}.me-head .me-pub{min-width:118px}.me-pub.none{visibility:hidden}
+.me-sum{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.me-sum>span:nth-child(odd){color:var(--ui-tx-3)}
 .me-foot .me-reset{min-width:150px}.me-foot .me-save{min-width:130px}
 .ui-dialog{z-index:110}
 .ui-dialog[hidden]{display:none}
@@ -117,9 +122,9 @@ win.render = () => `<div id="MobEditorWindow" class="ui-win ui-scope">
 	<button class="ui-titlebtn me-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x me-close" title="Fechar (Esc)">×</button></div>
 <div class="ui-win-body">
 	<div class="me-side"><div class="me-flt">
-		<div class="me-new"><button class="ui-btn me-make" title="Cria um monstro seu, copiando outro ou do zero. Só aparece no jogo quando você invocar ou escolher um mapa">+ Novo monstro…</button><button class="ui-btn ghost me-copy" disabled title="Novo monstro igual ao que está aberto">Copiar este…</button></div>
+		<div class="me-new"><button class="ui-btn me-make" title="Cria um monstro seu, copiando outro ou do zero. Começa como rascunho; nada vai para o jogo até Criar monstro…">+ Novo monstro…</button><button class="ui-btn ghost me-copy" disabled title="Novo monstro igual ao que está aberto">Copiar este…</button></div>
 		<input class="me-q" data-ui-search placeholder="Nome ou ID"><input class="me-qm" data-ui-search placeholder="Mapa onde nasce (nome ou código)">
-		<div class="me-chips"><button class="ui-chip" data-c="all">Todos</button><button class="ui-chip" data-c="ed" title="Monstros com alguma coisa mudada, e os criados">Mudados <span class="n">0</span></button><button class="ui-chip" data-c="new" title="Criados aqui">Criados</button><button class="ui-chip" data-c="1">Chefes</button><button class="ui-chip" data-c="2">MVPs</button></div>
+		<div class="me-chips"><button class="ui-chip" data-c="all">Todos</button><button class="ui-chip" data-c="ed" title="Monstros com alguma coisa mudada, e os criados">Mudados <span class="n">0</span></button><button class="ui-chip" data-c="new" title="Criados aqui e rascunhos">Criados</button><button class="ui-chip" data-c="1">Chefes</button><button class="ui-chip" data-c="2">MVPs</button></div>
 		<div class="me-r"><span class="ui-select"><select class="me-race" title="Raça">${opt(RACES, 'Toda raça')}</select></span><span class="ui-select"><select class="me-ele" title="Elemento">${opt(ELEMENTS, 'Todo elemento')}</select></span></div>
 		<div class="me-r"><label>Nível <input class="ui-input lv me-lo" inputmode="numeric" placeholder="de"> a <input class="ui-input lv me-hi" inputmode="numeric" placeholder="até"></label>
 			<span class="ui-select"><select class="me-sort" title="Ordem da lista"><option value="lv">Por nível</option><option value="name">Por nome</option><option value="id">Por ID</option></select></span><button class="ui-iconbtn me-dir"></button></div>
@@ -128,7 +133,7 @@ win.render = () => `<div id="MobEditorWindow" class="ui-win ui-scope">
 	<div class="me-main">
 		<div class="me-open" title="Monstros abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa"></div>
 		<div class="me-head"><span class="me-pic"></span><div class="who"><h3><span class="me-name">Escolha um monstro na lista</span><span class="me-tag"></span></h3><div class="sub me-sub">&nbsp;</div></div>
-			<button class="ui-btn me-off" disabled>Desativar</button><button class="ui-btn me-best" disabled title="Abre o Bestiário neste monstro">Ver no Bestiário</button></div>
+			<button class="ui-btn pri me-pub none" title="Mostra o resumo e põe o monstro no jogo">Criar monstro…</button><button class="ui-btn me-off" disabled>Desativar</button><button class="ui-btn me-best" disabled title="Abre o Bestiário neste monstro">Ver no Bestiário</button></div>
 		<div class="ui-tabs me-tabs"><button data-p="ficha">Ficha</button><button data-p="attr">Atributos <span class="c me-an">0</span></button><button data-p="visual">Aparência <span class="c me-vn">0</span></button><button data-p="skills">Habilidades <span class="c me-sn">0</span></button><button data-p="boss">Chefe e fases <span class="c me-bn">0</span></button><button data-p="drops">Drops <span class="c me-dn">0</span></button><button data-p="mapas">Onde nasce <span class="c me-wn">0</span></button><button data-p="hist">Histórico <span class="c me-hn">0</span></button></div>
 		<div class="me-panes">${MobFichaPane.HTML}${MobAttrPane.HTML}${MobVisualPane.HTML}${MobSkillPane.HTML}${MobBossPane.HTML}${MobDropsPane.HTML}${MobWherePane.HTML}
 			<div class="pane" data-p="hist" hidden><div class="col"><div class="hint">Cada salvamento guarda como era antes, de tudo, inclusive o que foi mudado neste monstro pela aba Onde cai do Editor de itens.</div>
@@ -171,6 +176,7 @@ let edited = new Set();         // monstros com drop editado
 let openTabs = [], act = null;  // { id, saved, draft, savedA, draftA, savedE, draftE, art, ficha, temp }; textos das edições: drops, atributos (A), aparência e mapas (E), luta (L)
 let busy = false, docTabs = null, fichaPane = null, dropsPane = null, attrPane = null, visualPane = null, wherePane = null, skillPane = null, bossPane = null, resizer = null;
 const nameOf = id => MobPicker.nameOf(id);
+const DRAFT = MobPicker.DRAFT;
 const dirty = t => !!t && (t.draft !== t.saved || t.draftA !== t.savedA || t.draftE !== t.savedE || t.draftL !== t.savedL);
 const blankTab = (id, temp) => ({ id, saved: '', draft: '', savedA: '', draftA: '', savedE: '', draftE: '', savedL: '', draftL: '', art: null, ficha: null, temp });
 const visible = tab => win.__active && prefs.tab === tab;
@@ -309,12 +315,14 @@ function paint() {
 	$('.me-name').textContent = id ? nameOf(id) : 'Escolha um monstro na lista';
 	$('.me-tag').innerHTML = m ? MobPicker.tag(m) : '';
 	$('.me-sub').textContent = m ? `${MobPicker.line(m)}${act.ficha ? ` · ${act.ficha.aegis}` : ''}` : '\u00a0';
-	const nv = act?.ficha?.nv || 0, off = $('.me-off');
+	const nv = act?.ficha?.nv || 0, off = $('.me-off'), pub = $('.me-pub');
+	pub.classList.toggle('none', nv !== DRAFT);
+	pub.disabled = busy;
 	$('.me-best').disabled = !id || !!m?.made;
 	$('.me-copy').disabled = !id;
 	off.disabled = busy || !nv;
-	off.textContent = nv === 2 ? 'Reativar' : 'Desativar';
-	off.title = nv === 2 ? 'Volta a valer, com os mesmos mapas' : nv ? 'Some do jogo na hora, sem apagar nada: dá para reativar' : 'Só monstro criado aqui pode ser desativado';
+	off.textContent = nv === DRAFT ? 'Descartar rascunho' : nv === 2 ? 'Reativar' : 'Desativar';
+	off.title = nv === DRAFT ? 'Apaga este rascunho de vez, com tudo o que você mudou nele' : nv === 2 ? 'Volta a valer, com os mesmos mapas' : nv ? 'Some do jogo na hora, sem apagar nada: dá para reativar' : 'Só monstro criado aqui pode ser desativado';
 	fichaPane?.paint();
 	attrPane?.paint();
 	visualPane?.paint();
@@ -337,12 +345,13 @@ function foot() {
 	$('.me-hn').textContent = String(f?.dh || 0);
 	$('.me-save').disabled = $('.me-discard').disabled = !d || busy;
 	const key = Hotkeys.label(saveKey.key());
-	$('.me-save').title = `Salva o monstro aberto${key ? ` (${key})` : ''}`;
+	$('.me-save').textContent = f?.nv === DRAFT ? 'Salvar rascunho' : 'Salvar';
+	$('.me-save').title = `${f?.nv === DRAFT ? 'Guarda o rascunho no servidor (ainda não vai para o jogo)' : 'Salva o monstro aberto'}${key ? ` (${key})` : ''}`;
 	$('.me-undo').disabled = busy || !f?.dh;
 	reset.disabled = busy || !(act?.saved || act?.savedA || act?.savedL || MobExtra.changes('', act?.savedE, ['s', 'z', 'e']));
 	reset.title = f?.nv ? 'Tira todas as mudanças: fica igual ao monstro que serviu de modelo. O nome e os mapas ficam (2 cliques)' : 'Tira todas as mudanças: atributos, desenho e drops voltam a ser os do jogo (2 cliques)';
 	if (reset.disabled) reset.classList.remove('armed');
-	$('.me-st').textContent = !act ? '\u00a0' : busy ? 'Gravando…' : !f ? 'Lendo o servidor…' : d ? 'Mudanças não salvas' : n ? `${n} ${n === 1 ? 'mudança' : 'mudanças'} · igual ao que está no jogo` : f.nv ? 'Igual ao modelo' : 'Como no jogo';
+	$('.me-st').textContent = !act ? '\u00a0' : busy ? 'Gravando…' : !f ? 'Lendo o servidor…' : d ? 'Mudanças não salvas' : f.nv === DRAFT ? 'Rascunho salvo · falta Criar monstro… para existir no jogo' : n ? `${n} ${n === 1 ? 'mudança' : 'mudanças'} · igual ao que está no jogo` : f.nv ? 'Igual ao modelo' : 'Como no jogo';
 	if (act?.temp && d) act.temp = false;
 	if (act) docTabs?.mark(act.id, { dirty: d, temp: act.temp });
 }
@@ -384,12 +393,44 @@ async function save() {
 		paint();
 		try {
 			const file = await MobVisualPane.upload(t.id, t.art);
+			if (t.art.mute) toast(MobVisualPane.MUTE, 'warn');
 			t.draftE = MobExtra.text({ ...MobExtra.parse(t.draftE), s: file });
 			t.art = null;
 		} catch (error) { toast(error.message || String(error), 'bad'); return false; } finally { busy = false; paint(); }
 		if (t !== act) { toast(`O desenho de ${nameOf(t.id)} foi enviado, mas falta salvar: volte à aba dele.`, 'warn'); return false; }
 	}
-	return step(`set ${t.id}${dr ? ` dr=${t.draft}` : ''}${at ? ` at=${t.draftA}` : ''}${ex ? ` ex=${t.draftE}` : ''}${lu ? ` lu=${t.draftL}` : ''}`, at || ex || lu ? 'Salvo. Quem já está no mapa mudou na hora.' : 'Salvo. O monstro já dropa assim, sem reiniciar.', false);
+	return step(`set ${t.id}${dr ? ` dr=${t.draft}` : ''}${at ? ` at=${t.draftA}` : ''}${ex ? ` ex=${t.draftE}` : ''}${lu ? ` lu=${t.draftL}` : ''}`, t.ficha?.nv === DRAFT ? 'Rascunho salvo. Ele ainda não existe no jogo: falta clicar em Criar monstro…' : at || ex || lu ? 'Salvo. Quem já está no mapa mudou na hora.' : 'Salvo. O monstro já dropa assim, sem reiniciar.', false);
+}
+/** Rascunho → no jogo, com um resumo do que está salvo. */
+async function publish() {
+	const t = act;
+	if (busy || t?.ficha?.nv !== DRAFT || (dirty(t) && !(await save())) || t !== act || t.ficha?.nv !== DRAFT) return;
+	const f = t.ficha, x = MobExtra.parse(t.savedE), on = [...x.c].map(k => MobExtra.WHERE[k][0]).join(', ');
+	const lines = [['Monstro', `<b>${esc(nameOf(t.id))}</b> #${t.id}`], ['Nível', num(f.lv)], ['HP', num(f.hp)], ['Tipo', ['Comum', 'Chefe', 'MVP'][f.ch]], ['Partiu de', f.nb ? `${esc(nameOf(f.nb))} #${f.nb}` : 'do zero'],
+		['Onde nasce', x.w.map(([m, q]) => `${esc(mapDisplay(m))} (${num(q)})`).join(', ') || 'em nenhum mapa ainda: só quando você invocar'], ['Onde conta', on || 'em lugar nenhum ainda']];
+	if (!(await confirmDialog('Criar monstro', `<span class="me-sum">${lines.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</span><br>Passa a existir no jogo na hora, para todos. Continua editável aqui; depois de criado ele se desativa, não se apaga.`, 'Criar monstro', 'pri')) || t !== act) return;
+	step(`publicar ${t.id}`, x.w.length ? 'Monstro criado. Ele já nasce nos mapas escolhidos.' : 'Monstro criado. Ele ainda não nasce em nenhum mapa: escolha em Onde nasce, ou invoque um.', false, false);
+}
+/** Apaga o rascunho de vez. */
+async function discard(t) {
+	if (busy || !(await confirmDialog('Descartar este rascunho?', `${esc(nameOf(t.id))} é apagado de vez, com tudo o que você mudou nele. Não dá para desfazer.`, 'Descartar rascunho'))) return;
+	busy = true;
+	paint();
+	try {
+		await call(`descartar ${t.id}`, 15000);
+		busy = false;
+		gone(t.id);
+		MobLive.sync(true);
+		toast('Rascunho apagado.', 'ok');
+	} catch (error) { toast(error.message || String(error), 'bad'); } finally { busy = false; paint(); }
+}
+/** O rascunho não existe mais: sai da lista e a aba fecha sem perguntar. */
+function gone(id) {
+	cat?.delete(id);
+	edited.delete(id);
+	const t = openTabs.find(x => x.id === id);
+	if (t) { Object.assign(t, { draft: t.saved, draftA: t.savedA, draftE: t.savedE, draftL: t.savedL, art: null }); closeTab(t); }
+	paintList(true);
 }
 async function loadHist() {
 	const body = $('.me-hb'), t = act;
@@ -431,9 +472,9 @@ function closeDialog() {
 	dialogDone = null;
 	return true;
 }
-function confirmDialog(title, text, ok) {
+function confirmDialog(title, text, ok, kind = 'danger') {
 	return new Promise(resolve => {
-		const box = dialog(`<h3>${title}</h3><p>${text}</p><div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn danger" data-a="ok">${ok}</button></div>`, 'sm');
+		const box = dialog(`<h3>${title}</h3><p>${text}</p><div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn ${kind}" data-a="ok">${ok}</button></div>`, 'sm');
 		dialogDone = resolve;
 		box.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; dialogDone = null; closeDialog(); resolve(a === 'ok'); });
 	});
@@ -441,7 +482,7 @@ function confirmDialog(title, text, ok) {
 const help = () => dialog(`<h3>Editor de monstros</h3>
 	<p>Muda a força e o que cada monstro solta, <b>sem reiniciar</b> nada. Vale na hora para todos, até para os monstros que já estão no mapa. Nenhum arquivo do jogo é editado: dá sempre para voltar ao original.</p>
 	<p><b>Atributos:</b> embaixo de cada número aparece o que ele faz com o <b>seu</b> personagem. Em <b>Desafio</b> você diz o que quer (durar 60 s, tirar 20% do seu HP) e a janela acha os números. <b>Testar no Campo de Treino</b> põe o monstro na sua frente sem salvar nada; lá não cai loot. Bestiário, Álbum e Arsenal contam sempre pelo monstro original.</p>
-	<p><b>Novo monstro:</b> copia um que existe ou começa do zero. Ele só aparece quando você invoca ou escolhe um mapa em <b>Onde nasce</b>. Não conta para Bestiário, Álbum nem Caçadas. <b>Desativar</b> tira ele do jogo sem apagar nada.</p>
+	<p><b>Novo monstro:</b> copia um que existe ou começa do zero. Nasce como <b>rascunho</b>: mude tudo e teste no Campo de Treino; <b>Criar monstro…</b> põe no jogo e <b>Descartar rascunho</b> apaga de vez. Depois de criado, ele só aparece quando você invoca ou escolhe um mapa em <b>Onde nasce</b>, e não conta para Bestiário, Álbum nem Caçadas até você ligar. <b>Desativar</b> tira ele do jogo sem apagar nada.</p>
 	<p><b>Aparência:</b> desenho de outro monstro, arquivo seu (.spr e .act), cor e tamanho. O desenho original do jogo nunca é mexido.</p>
 	<p><b>Habilidades:</b> cada linha é uma frase: quando, o quê, em quem e com que frequência. Clique numa para mudar à direita. As do jogo que você tira ficam no fim, para devolver.</p>
 	<p><b>Chefe e fases:</b> o monstro criado pode virar chefe ou MVP. As fases mudam força, tamanho, efeitos, fala e capangas quando o HP chega na porcentagem escolhida, em qualquer monstro.</p>
@@ -455,6 +496,12 @@ const help = () => dialog(`<h3>Editor de monstros</h3>
 win.setTransport = fn => { ask = fn; MobLive.setTransport(fn); };
 /** `@@event mobvisual`: nome ou desenho de algum monstro mudou. */
 win.serverEvent = () => MobLive.sync(true);
+/** Rascunho novo, daqui ou da ponte: entra na lista. O client já conhece o nome (MobLive.sync). */
+win.created = function (f, name) {
+	MobPicker.add({ id: f.id, name, lv: f.lv, race: f.race, ele: f.ele, eleLv: f.elv, size: f.size, boss: f.ch, maps: [], made: f.nv });
+	edited.add(f.id);
+	if (this.__active) paintList(true);
+};
 /** `@@event mobfase`: um monstro por perto mudou de fase. */
 win.phaseEvent = text => MobLive.phase(text);
 /** MapEngine, a cada mapa pronto: o teleporte desmonta tudo; a janela volta se estava aberta. */
@@ -522,20 +569,20 @@ win.init = function () {
 	$('.me-best').addEventListener('click', () => { if (act) UIManager.components.BestiarioWindow?.showMob?.(act.id); });
 	const make = base => NovoMonstro.open(ctx, { base, done: async (f, name) => {
 		await MobLive.sync(true);   // o client passa a conhecer o nome e o desenho
-		MobPicker.add({ id: f.id, name, lv: f.lv, race: f.race, ele: f.ele, eleLv: f.elv, size: f.size, boss: f.ch, maps: [], made: 1 });
-		edited.add(f.id);
-		paintList(true);
+		win.created(f, name);
 		select(f.id, { tab: 'attr', keep: true });
-		toast(`${name} foi criado. Ele só aparece no jogo quando você invocar ou escolher um mapa em Onde nasce.`, 'ok');
+		toast(`Rascunho de ${name} aberto. Só entra no jogo em Criar monstro…`, 'ok');
 	} });
 	$('.me-make').addEventListener('click', () => { if (cat) make(0); });
 	$('.me-copy').addEventListener('click', () => { if (!cat || !act) return; if (dirty(act)) toast('O que você ainda não salvou neste monstro não vai para a cópia.', 'warn'); make(act.id); });
 	$('.me-off').addEventListener('click', async () => {
 		const t = act, off = t?.ficha?.nv === 1;
+		if (t?.ficha?.nv === DRAFT) { discard(t); return; }
 		if (!t?.ficha?.nv || (off && !(await confirmDialog('Desativar este monstro?', `${esc(nameOf(t.id))} some de todos os mapas agora. Nada é apagado: dá para reativar quando quiser.`, 'Desativar')))) return;
 		if (t !== act) return;
 		step(`${off ? 'desativar' : 'reativar'} ${t.id}`, off ? 'Desativado: saiu do jogo.' : 'Reativado: voltou aos mapas dele.', false, false);
 	});
+	$('.me-pub').addEventListener('click', publish);
 	const later = () => { clearTimeout(timer); timer = setTimeout(() => paintList(), 150); };
 	for (const c of ['.me-q', '.me-qm', '.me-lo', '.me-hi']) $(c).addEventListener('input', later);
 	for (const c of ['.me-race', '.me-ele']) $(c).addEventListener('change', () => paintList());
@@ -572,7 +619,9 @@ win.init = function () {
 };
 
 window.addEventListener('ro-mobvisual', e => {   // nome ou desenho novo: a lista e o alto da ficha acompanham
-	if (!win.__active || !cat) return;
+	if (!cat) return;
+	for (const id of e.detail.ids) if (MobLook.isMade(id) && !MobLook.get(id) && openTabs.some(t => t.id === id)) { if (win.__active) gone(id); else { openTabs = openTabs.filter(t => t.id !== id); if (act?.id === id) act = openTabs[0] || null; } }
+	if (!win.__active) return;
 	paintList(true);
 	paintTabs();
 	if (act && e.detail.ids.includes(act.id)) { $('.me-pic').dataset.id = ''; fichaPane?.stop(); }
@@ -610,5 +659,5 @@ Hotkeys.register({ id: 'mobedit.open', label: 'Abrir o Editor de monstros (só G
 	? { id: 'mobedit', c: 'hunt', l: 'Editor de monstros', i: 'skull', kw: 'editor monstro mob drop mvp premio chance gm criar novo sprite desenho', note: 'Só GM', run: () => win.open() }
 	: null));
 
-globalThis.__mobEditor = { open: (id, tab) => win.open(id, tab) };
+globalThis.__mobEditor = { open: (id, tab) => win.open(id, tab), created: (f, name) => win.created(f, name) };
 export default UIManager.addComponent(win);

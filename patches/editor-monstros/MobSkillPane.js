@@ -233,7 +233,7 @@ export function create(ctx) {
 /** Escolher de 1 a 5 monstros (capangas), também para as fases. */
 export function pickMobs(ctx, title, now, done) {
 	const box = ctx.dialog(`<h3>${title}</h3>${MobPicker.HTML}<div class="acts"><span class="hint" style="flex:1">Até 5 tipos: com mais de um, ele alterna entre eles.</span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn pri" data-a="ok" disabled>Usar</button></div>`, 'wide');
-	const ok = box.querySelector('[data-a=ok]'), pick = MobPicker.attach(box, { prefs: ctx.prefs, start: now, taken: id => (id === ctx.sel() ? 'é este' : ''), changed: c => { ok.disabled = !c.size || c.size > 5; } });
+	const ok = box.querySelector('[data-a=ok]'), pick = MobPicker.attach(box, { prefs: ctx.prefs, start: now, taken: id => (id === ctx.sel() ? 'é este' : MobPicker.mobOf(id)?.made === MobPicker.DRAFT && ctx.ficha()?.nv !== MobPicker.DRAFT ? 'rascunho' : ''), changed: c => { ok.disabled = !c.size || c.size > 5; } });
 	box.querySelector('.mp-all').hidden = true;
 	pick.focus();
 	box.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; const ids = [...pick.chosen]; ctx.closeDialog(); if (a === 'ok') done(ids); });
