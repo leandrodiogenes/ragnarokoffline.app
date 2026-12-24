@@ -34,6 +34,7 @@ import { CATEGORIES, categoryOf } from 'UI/Components/ItemCategory/ItemCategory.
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import { frontmostComponent } from 'Plugins/Ragnarok/EscapeRouter.mjs';
 import NovoItem from './NovoItem.js';
 import ItemEditLive from './ItemEditLive.js';
 import ItemImage from './ItemImage.js';
@@ -47,6 +48,7 @@ import EfeitosPane from './EfeitosPane.js';
 import ComboPane from './ComboPane.js';
 import OndeCaiPane from './OndeCaiPane.js';
 import CaixasPane from './CaixasPane.js';
+import ColarImagem from './ColarImagem.js';
 import DropRate from './DropRate.js';
 import ConferirPane from './ConferirPane.js';
 import PonteRascunho from './PonteRascunho.js';
@@ -281,7 +283,7 @@ textarea.desc{flex:1;min-height:200px;resize:none;font-family:var(--ui-mono);fon
 // blocos de tema dos tokens aqui dentro: o trecho com o tema do tooltip (tipLook, #1008) põe data-ui-theme num elemento da janela,
 // e o seletor do <head> não entra no shadow root
 const THEMES = String(TOKENS).slice(Math.max(0, String(TOKENS).indexOf('[data-ui-theme="dark"]')));
-const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + OndeCaiPane.CSS + CaixasPane.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + EnviarSprite.CSS + ItemVisual.css + THEMES);
+const win = new GUIComponent('ItemEditorWindow', CSS + BonusPane.CSS + DadosPane.CSS + EfeitosPane.CSS + ComboPane.CSS + OndeCaiPane.CSS + CaixasPane.CSS + ColarImagem.CSS + ConferirPane.CSS + FxRecipes.CSS + NovoItem.CSS + EnviarSprite.CSS + ItemVisual.css + THEMES);
 win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 <div class="ie-title ui-win-title"><span class="ui-title-text">Editor de itens<small>só GM · muda na hora, sem reiniciar</small></span>
 	<span class="ui-seg ie-mode" title="Itens: a ficha de cada item. Combos: os conjuntos de itens. Conferir: ícones que não batem com o desenho, em lote"><button data-m="itens">Itens</button><button data-m="combos">Combos</button><button data-m="conferir">Conferir</button></span>
@@ -325,7 +327,8 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 							<div class="pic"><div class="box icon ie-icon"></div><span class="lbl">ícone 24×24</span></div>
 							<div class="pic"><div class="box art ie-art"></div><span class="lbl">arte 75×100</span></div>
 							<div class="acts"><button class="ui-btn sm ie-micon">Trocar o ícone ▾</button><button class="ui-btn sm ie-mart">Trocar a arte ▾</button>
-								<button class="ui-btn sm ghost ie-mboth" title="Usa o ícone, a arte e o sprite no chão de outro item (sem enviar arquivo)">Usar os de outro item…</button></div>
+								<button class="ui-btn sm ghost ie-mboth" title="Usa o ícone, a arte e o sprite no chão de outro item (sem enviar arquivo)">Usar os de outro item…</button>
+								<button class="ui-btn sm ghost ie-paste" title="Imagem copiada no navegador (botão direito → Copiar imagem). Nesta aba, Ctrl+V faz o mesmo">Colar imagem…</button></div>
 						</div>
 						<div class="res ie-res">&nbsp;</div></div></div>
 					<div class="ui-card ie-cillu" hidden><h3 class="ui-sec">Ilustração da carta</h3><div class="ui-card-body">
@@ -480,6 +483,7 @@ let bonus = null;   // aba Bônus (BonusPane, #934)
 let dados = null;   // aba Dados (DadosPane, #936)
 let efeitos = null;   // aba Efeitos (EfeitosPane, #937)
 let combos = null;   // modo Combos (ComboPane, #938)
+let colar = null;   // colar imagem da área de transferência (ColarImagem, #1169)
 let caixas = null;   // aba Caixas (CaixasPane, #943)
 let onde = null;   // aba Onde cai (OndeCaiPane, #942)
 let novo = null;   // criar, rascunho, desativar e excluir (NovoItem, #940)
@@ -902,7 +906,7 @@ function paintFicha() {
 	const wears = !!look?.part && look.part !== 'weapon' && look.part !== 'shield';
 	$('.ie-send').disabled = !wears;
 	$('.ie-vary').disabled = !wears || cape || !(Number(draft.w) || files?.sprite);
-	$$('.ie-view, .ie-cls, .ie-gal, .ie-micon, .ie-mart, .ie-mboth, .ie-vopen, .ie-name, .ie-desc, .ie-fam, .ie-color, .ie-nocolor').forEach(c => (c.disabled = !has));
+	$$('.ie-view, .ie-cls, .ie-gal, .ie-micon, .ie-mart, .ie-mboth, .ie-paste, .ie-vopen, .ie-name, .ie-desc, .ie-fam, .ie-color, .ie-nocolor').forEach(c => (c.disabled = !has));
 	const orig = has ? ItemEditLive.original(sel) : null;
 	$('.ie-vnote').textContent = !has ? ' ' : !look ? (withDraftLook(() => ItemMeta.get(sel))?.type === 'Shadowgear' ? 'Sombra: o jogo não desenha este equipamento no personagem.' : 'Este item não aparece no personagem.')
 		: look.part === 'weapon' || look.part === 'shield' ? 'Arma e escudo: o desenho vem do tipo do item (desenho próprio só para chapéu e capa).'
@@ -2368,7 +2372,7 @@ async function fromPc(kind, given) {
 			return;
 		}
 		const size = kind === 'icon' ? ItemImage.ICON : ItemImage.ART;
-		const canvas = ItemImage.fit(img, size, { magenta: /\.bmp$/i.test(file.name), trim: true });
+		const canvas = ItemImage.fit(img, size, { magenta: /\.bmp$/i.test(file.name) || ItemImage.magentaBack(img), trim: true });
 		files = files || { originais: [] };
 		files[kind] = canvas;
 		files.originais.push({ nome: `${kind === 'icon' ? 'icone' : 'arte'}-${file.name}`, dados: ItemImage.b64(new Uint8Array(await file.arrayBuffer())) });
@@ -2393,6 +2397,7 @@ function illuMenu(event) {
 	PopupMenu.open(r.left, r.bottom, [
 		{ title: 'Ilustração da carta' },
 		{ label: 'Do meu PC…', icon: '📁', action: () => fromPc('card') },
+		{ label: 'Colar imagem copiada…', icon: '📋', action: () => colar.open('card') },
 		{ label: 'De outra carta…', icon: '🔎', action: () => { prefs.picCat = 'card'; pickItem('Ilustração de outra carta', id => fromCard(id)); } },
 		{ label: 'Usar a de outra carta sem enviar arquivo…', icon: '🔗', action: () => { prefs.picCat = 'card'; pickItem('Usar a ilustração de outra carta', id => { draft.a = DB.getItemInfo(id).illustResourcesName || ''; if (files) delete files.card; paintFicha(); }); } },
 		'-',
@@ -2434,6 +2439,7 @@ function picMenu(kind, event) {
 	PopupMenu.open(r.left, r.bottom, [
 		{ title: kind === 'icon' ? 'Ícone (24×24)' : 'Arte (75×100)' },
 		{ label: 'Do meu PC…', icon: '📁', action: () => fromPc(kind) },
+		{ label: 'Colar imagem copiada…', icon: '📋', action: () => colar.open(kind) },
 		{ label: 'De outro item…', icon: '🔎', action: () => pickItem(`${kind === 'icon' ? 'Ícone' : 'Arte'} de outro item`, id => fromItem(kind, id)) },
 		'-',
 		{ label: 'Desfazer a troca', icon: '↶', disabled: !files?.[kind], action: () => { files = dropFiles(files, kind); paintFicha(); } },
@@ -2722,6 +2728,8 @@ win.init = function () {
 		if (li) select(li.dataset.id, null, 'keep');
 	});
 	$('.ie-micon').addEventListener('click', e => picMenu('icon', e));
+	colar = ColarImagem.create({ dialog, closeDialog, toast, isCard: () => !$('.ie-cillu').hidden, use: (kind, file) => fromPc(kind, file) });
+	$('.ie-paste').addEventListener('click', () => colar.open());
 	$('.ie-mart').addEventListener('click', e => picMenu('art', e));
 	$('.ie-millu').addEventListener('click', e => illuMenu(e));
 	// arrastar uma imagem do PC até o quadro (#926): o mesmo caminho do "Do meu PC…"; o jogo e o navegador não recebem o arquivo
@@ -3042,6 +3050,17 @@ for (const [id, label, key, run] of [
 		run: () => (dlgOpen() ? true : run() !== false),   // false: a tecla segue (ex.: Ctrl+F num campo de script vai para a busca dele)
 	});
 }
+// Ctrl+V na aba Visual com uma imagem copiada (#1169). É o evento de colar, não a tecla: colar texto num campo continua como sempre.
+window.addEventListener('paste', event => {
+	if (!win.__active || !sel || !draft || busy || dlgOpen() || prefs.tab !== 'visual' || combos?.visible() || conferir?.visible()) return;
+	const inside = event.composedPath().includes(win._host);
+	if (!inside && !(event.target === document.body && frontmostComponent() === win)) return;
+	const file = ColarImagem.imageOf(event.clipboardData);
+	if (!file) return;
+	event.preventDefault();
+	event.stopPropagation();
+	colar.open('', file);
+}, true);
 // Ctrl+S (#1168): só com o editor na frente e no modo Itens. Em Combos e Conferir a tecla não salva nada, e avisa.
 const saveKey = Hotkeys.register({
 	id: 'itemedit.save', label: 'Editor de itens: salvar o item aberto', module: 'Editor de itens', group: 'itens', default: { code: 'KeyS', ctrl: true },

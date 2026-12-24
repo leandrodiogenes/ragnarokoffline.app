@@ -848,7 +848,9 @@ function desc(item) {
 	for (const b of effect) {
 		const segs = segments(b);
 		const first = segs.find(x => x.heads?.length)?.heads[0];
-		const cont = !!lastSet && !!first && ['settotal', 'setevery', 'oat'].includes(first.kind) && segs[0].heads?.length > 0;
+		// "If the Demonic Claw's Grade is C or higher" (#1170): só quando a peça é uma das do conjunto ("the Weapon's Grade" pode ser outra).
+		const inSet = first?.kind === 'ograde' && !!lastSet?.some(p => p.toLowerCase() === strip(first.piece).trim().toLowerCase());
+		const cont = !!lastSet && !!first && (inSet || ['settotal', 'setevery', 'oat'].includes(first.kind)) && segs[0].heads?.length > 0;
 		const html = segs.map(x => segHtml(x, cont ? { ...ctx, setPieces: lastSet } : ctx)).join('');
 		if (first?.kind === 'set' && segs[0].heads?.length) lastSet = setPiecesOf(first);
 		else if (!cont) lastSet = null;

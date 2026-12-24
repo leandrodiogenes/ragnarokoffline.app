@@ -24,6 +24,10 @@ void caixas_jogo_final();
 void caixas_jogo_changed(uint32 id);
 /// Caixa -> itens que ela pode dar, em ordem.
 const std::map<uint32, std::vector<uint32>>& caixas_jogo_lista();
+/// Lê o sorteio de uma caixa do jogo no script original (#1163), se ela dá um item por abertura: grupo com um sorteio só, `.@r = rand(N)` com
+/// `if/else if/else` ou um `getitem`. Os pesos são os do jogo: a chance de cada item fica igual. "" = ok; senão, por que não dá.
+struct s_jogo_row { uint32 item; int32 weight, qty; };
+std::string caixas_jogo_sorteio(uint32 id, std::vector<s_jogo_row>& out);
 /// Caixas do jogo que dá para conseguir; `seeds` = o que já se consegue por fora (loja de cash e as nossas caixas).
 std::set<uint32> caixas_jogo_alcance(const std::set<uint32>& seeds);
 

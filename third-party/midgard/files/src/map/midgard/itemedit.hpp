@@ -104,12 +104,18 @@ struct s_market_item { uint32 id; int64 price; };
 std::vector<s_market_item> itemedit_market();
 /// Item criado e desativado (#942): não cai de monstro nenhum.
 bool itemedit_off(uint32 id);
-/// Caixas criadas no editor (#943): itens criados do tipo `caixa`, ativos ou desativados. A lista de cada uma mora no módulo `caixas`.
-struct s_own_box { uint32 id; bool active; };
+/// Caixas com lista no módulo `caixas`: as criadas no editor (#943, tipo `caixa`) e as do jogo assumidas (#1163, `game`): item cujo Script,
+/// editado, é só `caixas_abrir "<ID>", <ID>;`. O script é o estado: voltar ao original pelo editor também devolve a caixa ao jogo.
+struct s_own_box { uint32 id; bool active, game; };
 std::vector<s_own_box> itemedit_boxes();
 bool itemedit_is_box(uint32 id);
 /// Texto do Script do item como está valendo: o editado ou o do item_db.
 std::string itemedit_script(uint32 id);
+/// Script do item_db, sem a edição, e se há uma.
+std::string itemedit_script_original(uint32 id);
+bool itemedit_script_edited(uint32 id);
+/// Põe (ou tira) o script que faz o item abrir a lista dele, como uma edição do GM: entra no histórico. "" = ok; senão o erro.
+std::string itemedit_box_script(uint32 id, bool on, map_session_data* sd);
 /// Número do salvamento que começa agora, comum aos dois editores (#1046); `itemedit_saved` avisa que ele foi usado.
 uint32 itemedit_next_op();
 void itemedit_saved(uint32 op);

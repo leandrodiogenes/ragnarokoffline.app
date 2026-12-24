@@ -113,9 +113,9 @@ const s_key KEYS[] = {
 	{ "t6_on", 1, 0, 1 }, { "t6_r", 500, 0, 100000 }, { "t6_a", 200, 1, 999 }, { "t6_b", 250, 1, 999 }, { "t6_s", 0, 0, 100000 }, { "t6_c", 0, 0, 999 }, { "t6_d", 0, 0, 999 },
 };
 
-/// Caixa criada no Editor de itens (#943): a chave da lista é o ID do item, em texto. 0 = não é uma.
+/// Caixa criada no Editor de itens (#943) ou do jogo assumida (#1163): a chave da lista é o ID do item, em texto. 0 = não é uma.
 uint32 own_box(const std::string& b) {
-	if (b.size() != 7 || b.find_first_not_of("0123456789") != std::string::npos)
+	if (b.empty() || b.size() > 7 || b[0] == '0' || b.find_first_not_of("0123456789") != std::string::npos)
 		return 0;
 	const uint32 id = static_cast<uint32>(std::strtoul(b.c_str(), nullptr, 10));
 	return itemedit_is_box(id) ? id : 0;
@@ -128,10 +128,11 @@ const s_key* find_key(const std::string& k) {
 		if (k == s.key)
 			return &s;
 	static std::map<std::string, s_key> own;  // o nó do mapa não muda de lugar: `key` aponta para o texto dele
-	if (k.size() < 10 || k[0] != 'n' || own_box(k.substr(1, 7)) == 0)
+	const size_t cut = k.find('_');
+	if (k[0] != 'n' || cut == std::string::npos || own_box(k.substr(1, cut - 1)) == 0)
 		return nullptr;
 	for (const s_key& s : OWN_KEYS)
-		if (k.compare(8, std::string::npos, s.key) == 0) {
+		if (k.compare(cut, std::string::npos, s.key) == 0) {
 			const auto it = own.emplace(k, s).first;
 			it->second.key = it->first.c_str();
 			return &it->second;
@@ -694,6 +695,16 @@ std::vector<int32> parse_ids(const std::string& text, bool known = false) {
 	return out;
 }
 
+/// A lista de uma caixa do jogo, como o jogo sorteia. "" = ok; senão, por que não dá.
+std::string game_rows(uint32 id, std::vector<s_row>& out) {
+	std::vector<s_jogo_row> l;
+	const std::string e = caixas_jogo_sorteio(id, l);
+	out.clear();
+	for (const s_jogo_row& r : l)
+		out.push_back({ static_cast<int32>(r.item), r.weight, true, r.qty, r.qty });
+	return e;
+}
+
 std::string n_json(size_t n) { return "ok|{\"n\":" + std::to_string(n) + "}"; }
 
 std::string pool_page(const std::string& box, size_t page) {
@@ -718,9 +729,11 @@ std::string edit(map_session_data* sd, const std::string& verb, std::istringstre
 	auto find = [&rows](int32 id) { return std::find_if(rows.begin(), rows.end(), [id](const s_row& r) { return r.item == id; }); };
 	size_t n = 0;
 	if (verb == "reset") {
-		if (own_box(box) != 0)
-			return "err|Caixa criada não tem lista padrão.";
 		std::vector<s_row> fresh = seed_of(box);
+		if (const uint32 id = own_box(box); id != 0) {
+			if (const std::string e = game_rows(id, fresh); !e.empty())   // assumida: a lista do jogo de novo
+				return "err|Caixa criada não tem lista padrão.";
+		}
 		if (!write_box(box, fresh))
 			return "err|Não consegui gravar.";
 		rows = std::move(fresh);
@@ -1264,6 +1277,68 @@ std::string boxes_of(int32 item) {
 	return "ok|{\"b\":[" + out + "],\"j\":[" + game + "]}";
 }
 
+/// Caixas do jogo para assumir (#1163), as que dá para conseguir: [id, motivo (-1 = dá), itens, na loja de cash].
+std::string game_list() {
+	const std::set<uint32> have = caixas_jogo_alcance(game_seeds());
+	std::vector<std::string> why;
+	std::string out;
+	for (const uint32 id : have) {
+		std::vector<s_jogo_row> l;
+		const std::string e = itemedit_script_edited(id) ? "o script dela foi mudado no Editor de itens" : caixas_jogo_sorteio(id, l);
+		int32 k = -1;
+		if (!e.empty()) {
+			const auto w = std::find(why.begin(), why.end(), e);
+			k = static_cast<int32>(w - why.begin());
+			if (w == why.end())
+				why.push_back(e);
+		}
+		out += std::string(out.empty() ? "" : ",") + "[" + std::to_string(id) + "," + std::to_string(k) + "," + std::to_string(caixas_jogo_lista().at(id).size()) + ","
+			+ (g_cash_shown.count(static_cast<int32>(id)) != 0 ? "1" : "0") + "]";
+	}
+	std::string w;
+	for (const std::string& e : why)
+		w += (w.empty() ? "\"" : ",\"") + e + "\"";
+	return "ok|{\"b\":[" + out + "],\"w\":[" + w + "]}";
+}
+
+/// Assumir: a lista do jogo vem para cá e o item passa a abrir por ela. Soltar: o script do jogo volta e a lista some.
+std::string assume(map_session_data* sd, uint32 id, bool on) {
+	if (!gm(sd))
+		return "err|Só GM 99 muda as caixas.";
+	const std::string box = std::to_string(id);
+	if (item_db.find(id) == nullptr || itemedit_is_box(id) == on)
+		return on ? "err|Esta caixa já está aqui." : "err|Esta caixa não está assumida.";
+	std::vector<s_row> rows;
+	if (on) {
+		if (itemedit_script_edited(id))
+			return "err|O script desta caixa foi mudado no Editor de itens. Volte ao original antes.";
+		if (const std::string e = game_rows(id, rows); !e.empty())
+			return "err|Não dá para assumir esta caixa: ela " + e + ".";
+		if (!write_box(box, rows))
+			return "err|Não consegui gravar.";
+	} else {
+		const auto all = itemedit_boxes();
+		if (std::none_of(all.begin(), all.end(), [id](const s_own_box& b) { return b.id == id && b.game; }))
+			return "err|Esta caixa foi criada por você: ela não tem original no jogo.";
+	}
+	if (const std::string e = itemedit_box_script(id, on, sd); !e.empty()) {
+		if (on)
+			sql("DELETE FROM `midgard_caixas_item` WHERE `box` = '" + box + "'");
+		return "err|" + e;
+	}
+	if (on) {
+		g_pool[box] = rows;
+		for (const s_key& s : OWN_KEYS)   // regras de uma vez anterior não voltam: começa igual ao jogo
+			if (const std::string k = "n" + box + s.key; cfg(k) != s.def)
+				set_config_int(MODULE, k.c_str(), s.def, "caixas");
+	} else {
+		sql("DELETE FROM `midgard_caixas_item` WHERE `box` = '" + box + "'");
+		g_pool.erase(box);
+	}
+	caixas_boxes_changed();
+	return "ok|{\"n\":" + std::to_string(rows.size()) + "}";
+}
+
 std::string b36(uint32 n) {
 	std::string s;
 	do
@@ -1522,6 +1597,12 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		size_t page = 0;
 		in >> box >> page;
 		out = is_box(box) ? pool_page(box, page) : "err|Caixa desconhecida.";
+	} else if (verb == "jogo")
+		out = gm(sd) ? game_list() : "err|Só GM 99.";
+	else if (verb == "assumir" || verb == "soltar") {
+		uint32 id = 0;
+		in >> id;
+		out = assume(sd, id, verb == "assumir");
 	} else if (verb == "vem")
 		out = all_origins();
 	else if (verb == "de") {

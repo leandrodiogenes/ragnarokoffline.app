@@ -12,6 +12,8 @@
  * Filtro de nível (de/até) nas listas e ordenação pelo cabeçalho (th[data-sort] do kit) em todas as tabelas de itens (#919).
  * Caixas criadas no Editor de itens (#943): aba própria no grupo "Criadas por você" (chaves n<ID>_* da config) e a lista de itens como a
  * das outras. "Nova caixa…" abre o Editor de itens. Quantidade por item (só o que empilha); Adicionar itens é o ItemPicker, de qualquer tipo.
+ * Caixas do jogo (#1163): "Administrar caixa do jogo…" traz a lista de uma para cá (grupo "Do jogo", mesmas peças das criadas), com as chances
+ * do jogo; "Voltar ao original" devolve. Só as que dão um item por abertura.
  * A conversa com o servidor é a do CaixasApi, a mesma da aba Caixas do Editor de itens.
  * Tudo grava no banco do servidor e vale na hora (midgard_config módulo `caixas` e tabela `midgard_caixas_item`).
  * Prévia aprovada: ro-source/docs/caixas/preview.html.
@@ -146,6 +148,10 @@ td.c-add{overflow:visible}
 .pick>.box{gap:8px}
 .pick>.box>.ip-flt,.pick>.box>.ip-list,.pick>.box>.ip-chips{margin:0 14px}
 .pick .grow{flex:1}
+.jg-row{cursor:default;height:42px}.jg-row .it{flex:1}.jg-row .r{width:96px}.jg-row .ui-btn{width:130px}
+.jg-act{width:300px;flex:none;display:flex;justify-content:flex-end;padding-left:12px;box-sizing:border-box}
+.jg-why{min-width:0;color:var(--ui-tx-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(var(--ui-fs) - 1px)}
+.jg-hint{padding:0 14px}
 .qt{display:inline-flex;gap:4px;align-items:center;justify-content:flex-end}
 .qt input{width:42px;text-align:center;padding:0 2px}
 `;
@@ -175,7 +181,7 @@ let BOXDEF = CaixasApi.boxes();
 let BOX = {};
 function setBoxes() { BOXDEF = CaixasApi.boxes(); BOX = Object.fromEntries(BOXDEF.map(b => [b.k, b])); }
 setBoxes();
-const GROUP = { ARPG: 'Caixas ARPG', Novas: 'Caixas novas', Criadas: 'Criadas por você' };
+const GROUP = { ARPG: 'Caixas ARPG', Novas: 'Caixas novas', Criadas: 'Criadas por você', Jogo: 'Do jogo' };
 const CLASSES = [['Sky Emperor', 4302], ['Dragon Knight', 4252], ['Imperial Guard', 4258], ['Arch Mage', 4255], ['Elemental Master', 4261],
 	['Meister', 4253], ['Biolo', 4259], ['Cardinal', 4256], ['Inquisitor', 4262], ['Windhawk', 4257], ['Troubadour', 4263], ['Trouvere', 4264],
 	['Shadow Cross', 4254], ['Abyss Chaser', 4260], ['Soul Ascetic', 4303], ['Shinkiro', 4304], ['Shiranui', 4305], ['Night Watch', 4306],
@@ -247,8 +253,9 @@ const nOn = k => stats[k]?.[1] ?? '…';
 // ------------------------------------------------------------------ abas
 /** As fixas e, no fim (o que está em cima não muda de lugar), uma por caixa criada e o "Nova caixa…". */
 function allTabs() {
-	const mine = BOXDEF.filter(b => b.own).map(b => ({ id: `n${b.k}`, t: esc(b.t), own: b.k, box: b.k, keys: k => k.startsWith(`n${b.k}_`) }));
-	return [...TABS, { sep: 'Criadas por você' }, ...mine, ...(gm ? [{ id: 'nova', t: '＋ Nova caixa…', add: true }] : [])];
+	const own = list => list.map(b => ({ id: `n${b.k}`, t: esc(b.t), own: b.k, box: b.k, keys: k => k.startsWith(`n${b.k}_`) }));
+	return [...TABS, { sep: 'Criadas por você' }, ...own(BOXDEF.filter(b => b.own && !b.game)), ...(gm ? [{ id: 'nova', t: '＋ Nova caixa…', add: true }] : []),
+		{ sep: 'Do jogo' }, ...own(BOXDEF.filter(b => b.game)), ...(gm ? [{ id: 'jogo', t: '＋ Administrar caixa do jogo…', add: true }] : [])];
 }
 const tabOf = id => allTabs().find(x => x.id === id);
 /** Nova caixa: é um item criado, então nasce no Editor de itens. */
@@ -355,6 +362,7 @@ function shadow() {
 /** Caixa criada no Editor de itens (#943): as mesmas peças das outras, com as chaves n<ID>_*. */
 function ownBox(k) {
 	const p = `n${k}`, id = Number(k), off = ItemEditLive.stateOf(id) === 2, tier = cur[`${p}_afixo`];
+	const game = BOX[k].game;
 	return `<div class="cx-cols"><div class="stack">
 	<div class="ui-card"><div class="ui-sec">Como cai</div>
 	${row(`${p}_on`, 'Cair de qualquer monstro', off ? 'Caixa desativada no Editor de itens: não cai até você reativar.' : cur[`${p}_on`] ? 'Cai a partir do nível abaixo, além dos monstros escolhidos.' : 'Desligado: só dos monstros escolhidos.', sw(`${p}_on`))}
@@ -367,7 +375,8 @@ function ownBox(k) {
 	${row(`${p}_classe`, 'Só o que quem abre pode usar', 'Equipamento de outra classe ou acima do nível não sai. Os outros itens saem sempre.', sw(`${p}_classe`))}
 	<div class="ui-row"><div class="lab"><b>Itens, peso e quantidade</b><small>Cada abertura sorteia um item da lista pelo peso.</small></div><div class="ctl">${gerir(k, nOn(k))}</div></div></div>
 	<div class="ui-card"><div class="ui-sec">A caixa</div>
-	<div class="ui-row"><div class="lab"><b>Nome, ícone e descrição</b><small>#${k} · no Editor de itens</small></div><div class="ctl"><button class="ui-btn sm" data-edit-item="texto">Editar…</button></div></div></div>
+	<div class="ui-row"><div class="lab"><b>Nome, ícone e descrição</b><small>#${k} · no Editor de itens</small></div><div class="ctl"><button class="ui-btn sm" data-edit-item="texto">Editar…</button></div></div>
+	${game ? `<div class="ui-row"><div class="lab"><b>Caixa do jogo</b><small>Ela abre pela lista daqui. Voltar ao original apaga esta lista e devolve o sorteio do jogo.</small></div><div class="ctl"><button class="ui-btn sm danger" data-soltar${gm ? '' : ' disabled'}>Voltar ao original…</button></div></div>` : ''}</div>
 	</div>
 	<div class="ui-card"><div class="ui-sec">Itens ativos · ${nOn(k)}</div><div class="il cos-list" data-box="${k}" style="max-height:560px"></div></div></div>`;
 }
@@ -619,7 +628,7 @@ async function drawBox() {
 		${sprSelect('data-bspr', bspr)}
 		${lvlInputs('data-blv', blo, bhi)}
 		<button class="ui-btn sm" data-add-box${gm ? '' : ' disabled'}>+ Adicionar itens…</button>
-		<button class="ui-btn sm ghost" data-box-reset${gm && !def.own ? '' : ' disabled'}${def.own ? ' title="Caixa criada não tem lista padrão"' : ''}>Restaurar padrão desta caixa</button></div>
+		<button class="ui-btn sm ghost" data-box-reset${gm && (!def.own || def.game) ? '' : ' disabled'}${def.game ? ' title="Volta à lista e às chances do jogo"' : def.own ? ' title="Caixa criada não tem lista padrão"' : ''}>Restaurar padrão desta caixa</button></div>
 	<div class="ui-note" style="margin-bottom:8px">${def.rule ? 'Peso pela regra de nível (aba ' + def.t + ') ou próprio do item. A chance real depende da classe e do nível de quem abre: veja o simulador.'
 		: /^t\d$/.test(bx) ? 'Hoje todo item tem peso 1.000 (mesma chance). Peso maior = sai mais.' : 'Peso dentro do grupo. Peso maior = sai mais.'}
 		Mudanças aqui gravam na hora.</div>
@@ -1092,6 +1101,61 @@ function openPick() {
 	CaixasApi.origins().then(o => { if (picker === mine) { from = o; mine.ready(); } }, e => { if (picker === mine) msg(`Não consegui ler em que caixas os itens já vêm: ${e.message}`, 'warn'); });
 	picker.focus();
 }
+// ------------------------------------------------------------------ administrar caixa do jogo (#1163)
+const J = { all: [], why: [], q: '', cash: true, can: true };
+async function openJogo() {
+	const box = $('.pick');
+	box.innerHTML = `<div class="box"><h3>Administrar caixa do jogo</h3>
+		<div class="ip-flt"><input class="jg-q" data-ui-search placeholder="Nome ou ID da caixa" value="${esc(J.q)}"><button class="ui-chip${J.cash ? ' on' : ''}" data-jf="cash">Só da loja de cash</button><button class="ui-chip${J.can ? ' on' : ''}" data-jf="can">Só as que dá para trazer</button><span class="hint jg-n">&nbsp;</span></div>
+		<div class="hint jg-hint">A lista dela vem para cá com as mesmas chances do jogo, e você muda o que quiser. Dá para voltar ao original quando quiser.</div>
+		<div class="ip-list jg-list"><div class="ui-empty" style="padding:30px"><span class="ui-spinner"></span></div></div>
+		<div class="acts"><span class="grow"></span><button class="ui-btn ghost pk-close">Fechar</button></div></div>`;
+	box.hidden = false;
+	UiTheme.searchAll?.(box);
+	const list = box.querySelector('.jg-list');
+	box.querySelector('.jg-q').focus({ preventScroll: true });
+	try {
+		const got = await call('jogo', 20000);
+		J.why = got.w;
+		J.all = got.b.map(([id, why, n, cash]) => ({ id, why, n, cash, find: `${id} ${name(id).toLowerCase()}`, row: null })).sort((a, b) => coll.compare(name(a.id), name(b.id)) || a.id - b.id);
+	} catch (e) { if (list.isConnected) list.innerHTML = `<div class="ui-empty" style="padding:30px">${esc(e.message)}</div>`; return; }
+	if (list.isConnected) drawJogo();
+}
+function drawJogo() {
+	const list = $('.jg-list');
+	if (!list) return;
+	const q = J.q.trim().toLowerCase(), hits = J.all.filter(x => (!J.cash || x.cash) && (!J.can || x.why < 0) && (!q || x.find.includes(q)));
+	for (const x of hits) {
+		if (x.row) continue;
+		const r = x.row = document.createElement('div'), why = J.why[x.why] || '';
+		r.className = 'ip-row jg-row';
+		r.append(itemCell(x.id));
+		r.insertAdjacentHTML('beforeend', `<span class="r">${fmt(x.n)} ${x.n === 1 ? 'item' : 'itens'}</span><span class="r">${x.cash ? 'loja de cash' : ''}</span><span class="jg-act">${x.why < 0
+			? `<button class="ui-btn sm" data-assumir="${x.id}">Trazer para cá</button>` : `<span class="jg-why" title="${esc(why)}">${esc(why[0]?.toUpperCase() + why.slice(1))}</span>`}</span>`);
+	}
+	list.replaceChildren(...hits.map(x => x.row));
+	if (!hits.length) list.innerHTML = '<div class="ui-empty" style="padding:30px">Nenhuma caixa com esse filtro.</div>';
+	$('.jg-n').textContent = `${fmt(hits.length)} de ${fmt(J.all.length)}`;
+}
+/** Traz a caixa do jogo para cá (`on`) ou a devolve ao jogo. As mudanças de regra ainda não salvas não se perdem: pede para salvar antes. */
+async function assume(id, on) {
+	if (!gm || busy) return;
+	if (Object.keys(cur).some(changed)) { msg('Salve ou desfaça as mudanças antes.', 'warn'); return; }
+	busy = true;
+	msg('Gravando…');
+	let done = false;
+	try { await call(`${on ? 'assumir' : 'soltar'} ${id}`, 15000); done = true; } catch (e) { msg(e.message || String(e), 'bad'); }
+	busy = false;
+	if (!done) return;
+	pools.delete(String(id)); readLists.delete(String(id)); foraIds = null;
+	for (const key of [...rowCache.keys()]) if (key.startsWith(`${id}:`)) rowCache.delete(key);
+	closePick();
+	tab = on ? `n${id}` : 'geral';
+	await load();
+	CaixasApi.changed('janela');
+	msg(on ? `${name(id)}: a lista veio para cá, com as chances do jogo.` : `${name(id)} voltou ao original do jogo.`, 'ok');
+}
+
 function closePick() { picker?.close(); picker = null; const box = $('.pick'); box.hidden = true; box.replaceChildren(); }
 
 // ------------------------------------------------------------------ diálogo
@@ -1221,7 +1285,7 @@ win.init = function () {
 		dlg('Restaurar padrões', `Voltar <b>${t.t}</b> aos valores padrão? Só muda na tela; vale depois de Salvar.`,
 			[['Cancelar', 'ghost'], ['Restaurar', 'pri', () => { for (const k of tabKeys(t)) if (k in DEF) cur[k] = DEF[k]; draw(); }]]);
 	});
-	$('.cx-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b?.dataset.tab === 'nova') newBox(); else if (b) { tab = b.dataset.tab; $('.cx-main').scrollTop = 0; draw(); } });
+	$('.cx-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b?.dataset.tab === 'nova') newBox(); else if (b?.dataset.tab === 'jogo') openJogo(); else if (b) { tab = b.dataset.tab; $('.cx-main').scrollTop = 0; draw(); } });
 	$('.ix-close').addEventListener('click', () => { closeViewer(); $('.cx-items').hidden = true; draw(); });
 
 	root.addEventListener('click', e => {
@@ -1279,6 +1343,9 @@ win.init = function () {
 			if (rowToggle(t)) return;
 		}
 		if (t.closest('.pk-close')) return closePick();
+		const as = t.closest('[data-assumir]'); if (as) return assume(Number(as.dataset.assumir), true);
+		const jf = t.closest('[data-jf]'); if (jf) { J[jf.dataset.jf] = !J[jf.dataset.jf]; jf.classList.toggle('on', J[jf.dataset.jf]); return drawJogo(); }
+		if (t.closest('[data-soltar]')) { const id = Number(tab.slice(1)); return dlg('Voltar ao original', `Devolver <b>${esc(name(id))}</b> ao jogo? A lista daqui é apagada, e a caixa volta a sortear como antes.`, [['Cancelar', 'ghost'], ['Voltar ao original', 'danger', () => assume(id, false)]]); }
 		if (t.closest('.pk-go') && picker) { const ids = [...picker.chosen]; closePick(); edit('add', ids); }
 	});
 	root.addEventListener('change', e => {
@@ -1307,6 +1374,7 @@ win.init = function () {
 		if (t.matches('[data-simq]')) { const box = t.dataset.simq; SIM[box].q = t.value; clearTimeout(t._r); t._r = setTimeout(() => drawSim(box), 150); return; }
 		if (t.matches('[data-flv]')) { F[t.dataset.flv] = Math.max(0, parseInt(t.value, 10) || 0); F.show = FPAGE; clearTimeout(ixTimer); ixTimer = setTimeout(drawForaList, 150); return; }
 		if (t.matches('[data-blv]')) { if (t.dataset.blv === 'lo') blo = Math.max(0, parseInt(t.value, 10) || 0); else bhi = Math.max(0, parseInt(t.value, 10) || 0); clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
+		if (t.matches('.jg-q')) { J.q = t.value; clearTimeout(ixTimer); ixTimer = setTimeout(drawJogo, 150); return; }
 		if (t.matches('[data-fq]')) { F.q = t.value; F.show = FPAGE; clearTimeout(ixTimer); ixTimer = setTimeout(drawForaList, 150); return; }
 		if (t.matches('[data-bq]')) { bq = t.value; clearTimeout(ixTimer); ixTimer = setTimeout(() => refreshBox(), 150); return; }
 	});
@@ -1327,7 +1395,7 @@ ItemEditLive.onChange(ids => {
 	for (const key of [...fRows.keys()]) if (set.has(key.split(':')[1])) fRows.delete(key);
 	for (const id of ids) { fFind.delete(id); fType.delete(id); }
 	readLists.clear();
-	if (ids.some(id => id >= 2900000 && id <= 2999999) && win.__active && !Object.keys(cur).some(changed) && !busy) load();
+	if (ids.some(id => (id >= 2900000 && id <= 2999999) || BOX[id]) && win.__active && !Object.keys(cur).some(changed) && !busy) load();
 });
 win.onAppend = function () { resizer?.apply(); };  // tamanho guardado, sem passar da tela
 win.onKeyDown = function (event) {

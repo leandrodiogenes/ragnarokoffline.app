@@ -17,8 +17,8 @@ import ItemEditLive from './ItemEditLive.js';
 
 export const HTML = `<div class="pane cxpane" data-p="caixas" hidden>
 	<div class="col grow">
-		<div class="cp-bar"><span class="hint cp-note">&nbsp;</span><button class="ui-btn sm cp-list" title="Só para caixa criada por você: o que sai dela">Itens desta caixa…</button>
-			<button class="ui-btn sm cp-rules" title="Só para caixa criada por você: como cai, afixos e quem pode abrir">Chances e regras…</button><button class="ui-btn sm cp-new" title="Cria um item do tipo Caixa (rascunho)">Nova caixa…</button></div>
+		<div class="cp-bar"><span class="hint cp-note">&nbsp;</span><button class="ui-btn sm cp-list" title="Só para caixa criada por você ou do jogo administrada aqui: o que sai dela">Itens desta caixa…</button>
+			<button class="ui-btn sm cp-rules" title="Só para caixa criada por você ou do jogo administrada aqui: como cai, afixos e quem pode abrir">Chances e regras…</button><button class="ui-btn sm cp-new" title="Cria um item do tipo Caixa (rascunho)">Nova caixa…</button></div>
 		<div class="ui-panel cp-tab"><table class="ui-table"><colgroup><col><col style="width:68px"><col style="width:86px"><col style="width:114px"><col style="width:118px"><col style="width:76px"></colgroup>
 			<thead><tr><th>Caixa</th><th>Está nela</th><th class="r">Peso</th><th class="r" title="Quantos saem de uma vez. Só item que empilha.">Quantidade</th><th class="r" title="Entre todos os itens ativos da caixa">Chance na caixa</th><th></th></tr></thead>
 			<tbody class="cp-body"></tbody></table></div>
@@ -46,7 +46,7 @@ export const CSS = `
 .cp-tab tr.far .gw>img{opacity:.4}.cp-tab tr.far td{color:var(--ui-tx-3)}
 `;
 
-const GROUP = { ARPG: 'Caixas ARPG', Novas: 'Caixas novas', Criadas: 'Criadas por você' };
+const GROUP = { ARPG: 'Caixas ARPG', Novas: 'Caixas novas', Criadas: 'Criadas por você', Jogo: 'Do jogo, administradas aqui' };
 const GAME_MAX = 60;
 const fmt = (n, d = 0) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: d });
 const pct = n => `${fmt(n, n >= 1 ? 2 : n >= 0.01 ? 3 : 4)}%`;
@@ -54,7 +54,7 @@ const pct = n => `${fmt(n, n >= 1 ? 2 : n >= 0.01 ? 3 : 4)}%`;
 export function create(ctx) {
 	const { $, toast, esc } = ctx;
 	let rows = null, game = [], of = 0, error = '', busy = false, seq = 0;   // rows: caixa -> [caixa,peso,ativo,mín,máx,chance]
-	const isBox = () => ctx.ficha()?.novo?.k === 'caixa';
+	const isBox = () => ctx.ficha()?.novo?.k === 'caixa' || CaixasApi.boxes().some(b => b.own && b.k === String(ctx.sel()));   // criada ou assumida
 	const ready = () => !!ctx.sel() && ItemEditLive.stateOf(ctx.sel()) !== 0;
 
 	async function read() {

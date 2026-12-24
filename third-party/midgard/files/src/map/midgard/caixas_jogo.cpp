@@ -2,11 +2,13 @@
 
 #include "caixas_jogo.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <regex>
 #include <unordered_map>
 
 #include <common/showmsg.hpp>
@@ -224,6 +226,117 @@ const std::map<uint32, std::vector<uint32>>& caixas_jogo_lista() {
 		if (d != nullptr)
 			read_item(id, *d);
 	return g_boxes;
+}
+
+namespace {
+/// Sem comentários e com um espaço só entre as palavras.
+std::string plain(const std::string& t) {
+	std::string o;
+	for (size_t i = 0; i < t.size(); ++i) {
+		if (t[i] == '/' && i + 1 < t.size() && t[i + 1] == '/') {
+			while (i < t.size() && t[i] != '\n')
+				++i;
+			o += ' ';
+		} else if (t[i] == '/' && i + 1 < t.size() && t[i + 1] == '*') {
+			const size_t e = t.find("*/", i + 2);
+			i = e == std::string::npos ? t.size() : e + 1;
+			o += ' ';
+		} else
+			o += std::isspace(static_cast<unsigned char>(t[i])) ? ' ' : t[i];
+	}
+	std::string r;
+	for (const char c : o)
+		if (c != ' ' || (!r.empty() && r.back() != ' '))
+			r += c;
+	while (!r.empty() && r.back() == ' ')
+		r.pop_back();
+	return r;
+}
+}  // namespace
+
+std::string caixas_jogo_sorteio(uint32 id, std::vector<s_jogo_row>& out) {
+	out.clear();
+	if (item_package_db.find(id) != nullptr)
+		return "é um pacote: quem abre escolhe os itens";
+	const std::string s = plain(itemedit_script_original(id));
+	const auto add = [&out](uint32 item, int64 weight, int32 qty) -> std::string {
+		const std::shared_ptr<item_data> d = item_db.find(item);
+		if (d == nullptr)
+			return "tem item que não existe no servidor";
+		if (qty < 1 || qty > 1000 || (qty > 1 && !itemdb_isstackable2(d.get())))
+			return "tem quantidade que a lista não aceita";
+		if (weight <= 0)
+			return "";
+		for (s_jogo_row& r : out)
+			if (r.item == item) {
+				if (r.qty != qty)
+					return "repete um item com quantidades diferentes";
+				r.weight += static_cast<int32>(weight);
+				return "";
+			}
+		out.push_back({ item, static_cast<int32>(std::min<int64>(weight, 1000000)), qty });
+		return "";
+	};
+	const auto item_of = [](const std::string& t) -> uint32 {
+		if (std::all_of(t.begin(), t.end(), [](unsigned char c) { return std::isdigit(c); }))
+			return static_cast<uint32>(std::strtoul(t.c_str(), nullptr, 10));
+		const std::string name = t[0] == '"' ? t.substr(1, t.size() - 2) : t;
+		const std::shared_ptr<item_data> d = item_db.search_aegisname(name.c_str());
+		return d != nullptr ? d->nameid : 0;
+	};
+	static const std::string ITEM = R"re(getitem ?\(? ?(\w+|"[^"]+") ?(?:, ?(\d+))? ?\)? ?; ?)re";
+	static const std::regex GROUP(R"re((getgroupitem|getrandgroupitem) ?\( ?(IG_\w+) ?(, ?\w+ ?)?\) ?;)re"), ONE(ITEM),
+		RAND(R"re(\.@(\w+) ?= ?rand ?\( ?(\d+) ?\) ?; ?)re"), BRANCH(R"re((?:else )?if ?\( ?\.@(\w+) ?< ?(\d+) ?\) ?)re" + ITEM), LAST("else " + ITEM);
+	std::smatch m;
+	std::string e;
+	if (std::regex_match(s, m, GROUP)) {
+		int64 v = 0;
+		const std::shared_ptr<s_item_group_db> g = script_get_constant(m[2].str().c_str(), &v) ? itemdb_group.find(static_cast<uint16>(v)) : nullptr;
+		if (g == nullptr || g->random.empty())
+			return "usa um grupo de itens que não existe";
+		if (g->random.size() > 1)
+			return "dá mais de um item por abertura";
+		if (m[1].str() == "getrandgroupitem" && m[3].matched)
+			return "tem um sorteio que ainda não sei ler";
+		const auto& r = *g->random.begin()->second;
+		if (r.algorithm == GROUP_ALGORITHM_DROP || (r.algorithm == GROUP_ALGORITHM_ALL && r.data.size() > 1 && m[1].str() == "getgroupitem"))
+			return "dá mais de um item por abertura";
+		for (const auto& [i, x] : r.data) {
+			if (x->duration != 0 || x->bound != 0 || x->refineMinimum != 0 || x->refineMaximum != 0 || x->randomOptionGroup != nullptr || x->minimumEnchantgrade != 0
+				|| x->maximumEnchantgrade != 0 || x->isNamed)
+				return "tem item alugado, preso à conta, refinado ou com bônus sorteado";
+			if (!(e = add(x->nameid, r.algorithm == GROUP_ALGORITHM_ALL ? 1000 : x->rate, x->amount)).empty())
+				return e;
+		}
+		return out.empty() ? "não tem itens" : "";
+	}
+	if (std::regex_match(s, m, ONE))
+		return add(item_of(m[1]), 1000, m[2].matched ? std::atoi(m[2].str().c_str()) : 1);
+	auto p = s.cbegin();
+	const auto next = [&](const std::regex& re) {
+		if (!std::regex_search(p, s.cend(), m, re, std::regex_constants::match_continuous))
+			return false;
+		p = m[0].second;
+		return true;
+	};
+	const std::string odd = std::regex_search(s, ONE) || s.find("groupitem") != std::string::npos ? "dá mais de um item ou tem um sorteio que ainda não sei ler" : "não tem itens no script";
+	if (!next(RAND))
+		return odd;
+	const std::string var = m[1];
+	const int64 total = std::atoll(m[2].str().c_str());
+	int64 from = 0;
+	while (next(BRANCH)) {
+		const int64 to = std::atoll(m[2].str().c_str());
+		if (m[1].str() != var || to <= from || to > total)
+			return odd;
+		if (!(e = add(item_of(m[3]), to - from, m[4].matched ? std::atoi(m[4].str().c_str()) : 1)).empty())
+			return e;
+		from = to;
+	}
+	if (from == 0 || !next(LAST))
+		return odd;
+	e = add(item_of(m[1]), total - from, m[2].matched ? std::atoi(m[2].str().c_str()) : 1);
+	return !e.empty() ? e : p == s.cend() ? "" : odd;
 }
 
 std::set<uint32> caixas_jogo_alcance(const std::set<uint32>& seeds) {

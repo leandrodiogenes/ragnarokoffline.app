@@ -28,6 +28,10 @@
 //   q <caixa> <mín> <máx> <ids>         -> ok|{"n":alterados}       quantidade que sai, 1 a 1.000 (só item que empilha)
 //   de <item>                           -> ok|{"b":[["caixa",peso,ativo,mín,máx,chance em 0,0001%],...],"j":[[id,1|0],...]}   em que caixas o item está; j = as
 //                                          do jogo que o entregam (1 = dá para conseguir a caixa, caixas_jogo.hpp)
+//   jogo                                -> ok|{"b":[[id,motivo,itens,1|0 na loja de cash],...],"w":[motivos]}   caixas do jogo que dá para conseguir;
+//                                          motivo -1 = dá para assumir (#1163, GM 99)
+//   assumir | soltar <id>               -> ok|{"n":itens}   a lista do jogo vem para o módulo e o item abre por ela; soltar devolve o original
+//                                          (o `reset` de uma assumida relê a lista do jogo)
 //   vem                                 -> ok|{"n":{"t6":"ids",...},"j":"caixa.caixa:ids;...","r":"ids"}   de uma vez: o que sai das nossas, o das
 //                                          do jogo e quais delas dá para conseguir. ids = diferença do anterior em base 36, com ponto
 //   on <caixa> <0|1> <ids>              -> ok|{"n":alterados}

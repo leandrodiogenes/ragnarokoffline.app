@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <map>
+#include <set>
 #include <vector>
 #include <fstream>
 #include <iterator>
@@ -2851,6 +2853,81 @@ void midgard_selftest() {
 					ShowInfo("MGT caixas do jogo: %d%d%d%d%d%d%d%d %u bytes, %d ms na 1a, %d ms, %d ms depois de salvar, %u caixas, %u dá para conseguir\n", v_script, v_group, v_none, v_reach, v_edit, v_comment, v_undo, v_all,
 						static_cast<uint32>(all.size()), v_ms, v_ms2, v_ms3, static_cast<uint32>(caixas_jogo_lista().size()), static_cast<uint32>(caixas_jogo_alcance({}).size()));
 					check("caixas do jogo: grupo, script, edição, dá para conseguir, tudo de uma vez", v_script && v_group && v_none && v_reach && v_edit && v_comment && v_undo && v_all);
+					// administrar caixa do jogo (#1163): sorteio por script, por grupo, um item só, recusas, voltar ao original
+					cx("650 jogo");
+					const std::string gl = ui_last_reply;
+					int32 g_all = 0, g_ok = 0, g_cash = 0, g_cash_ok = 0;
+					const size_t g_from = gl.find("\"b\":[["), g_end = gl.find("],\"w\"");
+					for (size_t p = g_from == std::string::npos ? g_from : g_from + 5; p != std::string::npos && p < g_end;) {
+						int32 gid = 0, why = 0, n = 0, c = 0;
+						if (std::sscanf(gl.c_str() + p, "[%d,%d,%d,%d]", &gid, &why, &n, &c) != 4)
+							break;
+						++g_all; g_ok += why < 0; g_cash += c; g_cash_ok += c && why < 0;
+						p = gl.find(",[", p);
+						if (p != std::string::npos)
+							++p;
+					}
+					const bool j_list = g_all > 100 && g_ok > 50;
+					cx("651 assumir 102778");
+					const bool j_take = has("\"n\":15") && itemedit_is_box(102778);
+					cx("652 pool 102778 0");
+					const bool j_rows = has("[450216,34,1,1,1]") && has("[480341,102,1,1,1]") && has("[22819,1913,1,10,10]") && has("[6635,1912,1,5,5]");
+					cx("653 cfg");
+					const bool j_cfg = has("\"n102778_on\":0") && has("\"n102778_afixo\":0");
+					cx("654 assumir 102778");
+					const bool j_twice = has("err|");
+					std::set<int32> want;
+					{ std::vector<s_jogo_row> l; caixas_jogo_sorteio(102778, l); for (const auto& r : l) want.insert(static_cast<int32>(r.item)); }
+					bool j_open = want.size() == 15;
+					for (int32 i = 0; i < 30 && j_open; ++i) {
+						std::map<t_itemid, int32> was;
+						for (const int32 w : want) was[w] = qty(w);
+						caixas_abrir(sd, "102778", 102778);
+						int32 kinds = 0;
+						for (const int32 w : want) if (qty(w) > was[w]) { ++kinds; if (w == 22819) j_open = j_open && qty(w) - was[w] == 10; }
+						j_open = j_open && kinds == 1;
+						for (const int32 w : want) wipe(w);
+					}
+					cx("655 del 102778 450216");
+					cx("656 set n102778_afixo 3");
+					cx("657 reset 102778");
+					const bool j_reset = has("\"n\":15");
+					cx("658 soltar 102778");
+					const bool j_back = has("ok|") && !itemedit_is_box(102778) && itemedit_script(102778).find("getitem 450216") != std::string::npos && item_db.find(102778)->script != nullptr;
+					cx("659 pool 102778 0");
+					const bool j_gone = has("err|");
+					cx("660 assumir 102778");
+					cx("661 cfg");
+					const bool j_clean = has("\"n102778_afixo\":0");
+					it("662 reset 102778");   // voltar ao original pelo Editor de itens também devolve a caixa
+					const bool j_editor = !itemedit_is_box(102778);
+					cx("663 assumir 101892");   // dá um item garantido antes do sorteio
+					const bool j_token = has("err|") && !itemedit_is_box(101892);
+					cx("664 assumir 616");   // Old Card Album: por grupo
+					bool j_group = has("ok|") && itemedit_is_box(616);
+					{
+						int64 v = 0;
+						script_get_constant("IG_CardAlbum", &v);
+						const auto g = itemdb_group.find(static_cast<uint16>(v));
+						std::vector<s_jogo_row> l;
+						const std::string e = caixas_jogo_sorteio(616, l);
+						int64 a = 0, b = 0;
+						for (const auto& r : l) a += r.weight;
+						if (g != nullptr) for (const auto& [i, x] : g->random.begin()->second->data) b += x->rate;
+						ShowInfo("MGT album %s: %u itens, pesos %d e %d\n", e.c_str(), static_cast<uint32>(l.size()), static_cast<int32>(a), static_cast<int32>(b));
+						j_group = j_group && g != nullptr && a == b && a > 0;
+					}
+					it("665 novo - 616 n=Meu%20Album");   // cópia de assumida: caixa nova, com a lista dela
+					const std::string alb = made();
+					const bool j_copy = has("\"k\":\"caixa\"") && has(("%22" + alb + "%22").c_str());
+					it("666 rascdel " + alb);
+					cx("667 soltar 616");
+					cx("668 soltar " + box);
+					const bool j_mine = has("err|") && itemedit_is_box(bid);
+					ShowInfo("MGT assumir: %d%d%d%d%d%d %d%d%d%d%d%d%d%d%d | %d caixas, %d dao; loja %d, %d dao\n", j_list, j_take, j_rows, j_cfg, j_twice, j_open, j_reset, j_back, j_gone, j_clean, j_editor,
+						j_token, j_group, j_copy, j_mine, g_all, g_ok, g_cash, g_cash_ok);
+					check("caixas do jogo: assumir com as chances do jogo, abrir, lista de candidatas", j_list && j_take && j_rows && j_cfg && j_twice && j_open);
+					check("caixas do jogo: voltar ao original, recusas, grupo, cópia", j_reset && j_back && j_gone && j_clean && j_editor && j_token && j_group && j_copy && j_mine);
 					it("632 excluir " + box);
 					cx("633 pool " + box + " 0");
 					const bool x_del = has("err|") && !itemedit_is_box(bid);

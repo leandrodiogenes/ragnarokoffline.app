@@ -759,6 +759,13 @@ s_novo* draft_of(uint32 id) {
 	return it != g_novos.end() && it->second.st == NV_RASC ? &it->second : nullptr;
 }
 
+/// Script que faz o item abrir a própria lista do módulo `caixas`.
+std::string box_text(uint32 id) { return "caixas_abrir \"" + std::to_string(id) + "\", " + std::to_string(id) + ";"; }
+bool opens_own_list(uint32 id) {
+	const auto r = g_rows.find(id);
+	return r != g_rows.end() && r->second.has[K_SCRIPT] && unpct(r->second.v[K_SCRIPT]) == box_text(id);
+}
+
 /// item_data novo do modelo: a base como veio do item_db (sem as correções do editor nem os scripts) ou o modelo do tipo.
 std::shared_ptr<item_data> make_item(uint32 id, const s_novo& n) {
 	auto d = std::make_shared<item_data>();
@@ -1124,6 +1131,8 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 				n.base = from->base, n.kind = from->kind;
 			else if (!kind_ok(kind))
 				n.kind = kind_of(*b);
+			if (opens_own_list(base))   // cópia de caixa, criada ou assumida: outra caixa, com a lista dela
+				n.kind = "caixa";
 			const auto r = g_rows.find(base);
 			if (r != g_rows.end())
 				n.rasc = r->second;
@@ -1165,7 +1174,7 @@ std::string novo_verb(map_session_data* sd, const std::string& verb, std::istrin
 			return "err|A faixa de IDs dos itens criados acabou.";
 		if (n.kind == "caixa") {   // #943: abre a lista dela mesma (também na cópia de outra caixa)
 			n.rasc.has[K_SCRIPT] = true;
-			n.rasc.v[K_SCRIPT] = pct("caixas_abrir \"" + std::to_string(id) + "\", " + std::to_string(id) + ";");
+			n.rasc.v[K_SCRIPT] = pct(box_text(id));
 		}
 		if (!n.aegis.empty() && aegis_taken(id, n.aegis))
 			return "err|Já existe um item com o AegisName " + n.aegis + ".";
@@ -2070,13 +2079,32 @@ std::string itemedit_script(uint32 id) {
 
 bool itemedit_is_box(uint32 id) {
 	const s_novo* n = created(id);
-	return n != nullptr && n->kind == "caixa";
+	return n != nullptr ? n->kind == "caixa" : opens_own_list(id);
+}
+std::string itemedit_script_original(uint32 id) {
+	const auto s = g_src.find(id);
+	return s != g_src.end() ? s->second[0] : std::string();
+}
+bool itemedit_script_edited(uint32 id) {
+	const auto r = g_rows.find(id);
+	return r != g_rows.end() && r->second.has[K_SCRIPT];
+}
+std::string itemedit_box_script(uint32 id, bool on, map_session_data* sd) {
+	std::istringstream in(std::to_string(id) + (on ? " s=" + pct(box_text(id)) : std::string(" -s")));
+	const std::string out = handle(sd, "set", in);
+	if (out.compare(0, 3, "ok|") != 0)
+		return out.compare(0, 4, "err|") == 0 ? out.substr(4) : "Não consegui gravar o script do item.";
+	caixas_jogo_changed(id);
+	return "";
 }
 std::vector<s_own_box> itemedit_boxes() {
 	std::vector<s_own_box> out;
 	for (const auto& [id, n] : g_novos)
 		if (n.kind == "caixa" && (n.st == NV_ATIVO || n.st == NV_OFF))
-			out.push_back({ id, n.st == NV_ATIVO });
+			out.push_back({ id, n.st == NV_ATIVO, false });
+	for (const auto& [id, r] : g_rows)
+		if (r.has[K_SCRIPT] && g_novos.count(id) == 0 && opens_own_list(id))
+			out.push_back({ id, true, true });
 	return out;
 }
 

@@ -4,7 +4,8 @@
  *
  *   await CaixasApi.call('pool 2912355 0')      // JSON da resposta; lança o erro do servidor
  *   await CaixasApi.load()                      // lê a config (e descobre as caixas criadas); CaixasApi.learn(cfg) se já a tem
- *   CaixasApi.boxes()                           // [{ k: 't6' | 'arsenal' | '2912355'..., t: nome, g: 'ARPG' | 'Novas' | 'Criadas', rule?, own? }]
+ *   CaixasApi.boxes()                           // [{ k: 't6' | 'arsenal' | '2912355'..., t: nome, g: 'ARPG' | 'Novas' | 'Criadas' | 'Jogo', rule?, own?, game? }]
+ *                                               // own = a chave é o ID do item (criada, ou do jogo assumida: game, #1163)
  *   CaixasApi.stacks(id)                        // o item empilha? (só então vale a quantidade)
  *   const o = await CaixasApi.origins()         // em que caixas cada item já vem (#1162), nossas e do jogo
  *     o.own(id) -> ['arsenal', '2912355'...]   o.game(id) -> [ids das caixas do jogo, as que dá para conseguir primeiro]   o.reach(caixa)
@@ -46,7 +47,7 @@ export function learn(cfg) {
 	return cfg;
 }
 export const load = async () => learn(await call('cfg'));
-export const boxes = () => [...FIXED, ...own.map(k => ({ k, t: itemName(Number(k)) || `Caixa #${k}`, g: 'Criadas', own: true }))];
+export const boxes = () => [...FIXED, ...own.map(k => ({ k, t: itemName(Number(k)) || `Caixa #${k}`, g: Number(k) >= 2900000 ? 'Criadas' : 'Jogo', own: true, game: Number(k) < 2900000 }))];
 const NO_STACK = new Set(['Weapon', 'Armor', 'Shadowgear', 'Petegg', 'Petarmor']);
 export const stacks = id => !NO_STACK.has(ItemMeta.get(id)?.type);
 /** Arsenal e Relicário sorteiam pela classe e pelo nível de quem abre: só equipamento. '' = pode entrar. */

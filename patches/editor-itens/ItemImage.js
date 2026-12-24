@@ -148,6 +148,16 @@ export function fit(img, size, { magenta = false, smooth = true, trim = false } 
 	return c;
 }
 
+/** O fundo é o magenta dos BMPs do jogo? (imagem colada: não há extensão para dizer, #1169). Vale com 3 dos 4 cantos. */
+export function magentaBack(img) {
+	const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, c = document.createElement('canvas');
+	c.width = c.height = 2;
+	const x = c.getContext('2d', { willReadFrequently: true });
+	[[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]].forEach(([a, b], i) => x.drawImage(img, a, b, 1, 1, i % 2, i >> 1, 1, 1));
+	const d = x.getImageData(0, 0, 2, 2).data;
+	return [0, 4, 8, 12].filter(i => d[i] > 240 && d[i + 1] < 16 && d[i + 2] > 240 && d[i + 3] > 240).length >= 3;
+}
+
 /** Canvas → BMP 24 bits. `bg`: cor por baixo dos pixels transparentes ([255,0,255] no ícone, branco na arte). */
 export function bmp24(canvas, bg = [255, 255, 255]) {
 	const w = canvas.width, h = canvas.height;
@@ -255,4 +265,4 @@ export function fromB64(text) {
 /** Canvas → data URL para mostrar na janela. */
 export const preview = canvas => canvas.toDataURL('image/png');
 
-export default { ICON, ART, assetUrl, fetchBytes, loadImage, fit, bmp24, sprFromIcon, b64, fromB64, preview };
+export default { ICON, ART, assetUrl, fetchBytes, loadImage, fit, magentaBack, bmp24, sprFromIcon, b64, fromB64, preview };
