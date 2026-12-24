@@ -1,7 +1,7 @@
 /**
  * NpcDesenho — o desenho de um NPC do editor num canvas, venha ele de NPC, monstro, homúnculo ou personagem.
  *   paint(canvas, npc, { still, max })   // desenha agora se já carregou; senão carrega e desenha sozinho. `still`: quadro parado
- *   sourceOf(npc)      // 'npc' | 'mob' | 'hom' | 'char'
+ *   sourceOf(npc)      // 'npc' | 'own' (desenho próprio, NpcLive) | 'mob' | 'hom' | 'char'
  *   npcIds(), homIds() // desenhos que o client conhece: [[id, nome do arquivo]]
  *   exists(id)         // Promise<bool>: há arquivo para esse ID
  * Direção do servidor: 0 norte, 2 oeste, 4 sul, 6 leste; a do desenho começa no sul e gira por oeste.
@@ -10,12 +10,13 @@ import DB from 'DB/DBManager.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import { drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
+import { isOwn } from './NpcLive.js';
 
 const INVISIBLE = new Set([45, 111, 139, 32767]);
 export const artDir = dir => (12 - dir) % 8;
-export const sourceOf = n => (n.look ? 'char' : DB.isNPC(n.sprite) ? 'npc' : DB.isHomunculus(n.sprite) ? 'hom' : 'mob');
+export const sourceOf = n => (n.look ? 'char' : isOwn(n.sprite) ? 'own' : DB.isNPC(n.sprite) ? 'npc' : DB.isHomunculus(n.sprite) ? 'hom' : 'mob');
 const known = test => Object.keys(MonsterTable).map(Number).filter(id => Number.isInteger(id) && !INVISIBLE.has(id) && test(id) && MonsterTable[id]).sort((a, b) => a - b).map(id => [id, String(MonsterTable[id])]);
-export const npcIds = () => known(id => DB.isNPC(id));
+export const npcIds = () => known(id => DB.isNPC(id) && !isOwn(id));
 export const homIds = () => known(id => DB.isHomunculus(id));
 export const exists = id => loadMob(id).then(Boolean, () => false);
 
@@ -33,7 +34,8 @@ function person(n) {
 }
 const mobs = new Map();     // id -> sprite já lido (null = sem arquivo)
 const wanted = new WeakMap();   // canvas -> o que ele deve mostrar agora
-const clear = canvas => canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+/** O último desenho deixa o ctx deslocado e ampliado: sem voltar ao normal, sobraria um pedaço do NPC anterior. */
+const clear = canvas => { const ctx = canvas.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); };
 export function paint(canvas, n, { still = false, max = 3 } = {}) {
 	const key = `${n.sprite}|${JSON.stringify(n.look)}`, direction = artDir(n.dir), time = still ? 0 : Date.now(), again = () => { if (wanted.get(canvas) === key) paint(canvas, n, { still, max }); };
 	const fresh = wanted.get(canvas) !== key;

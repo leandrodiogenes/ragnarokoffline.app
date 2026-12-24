@@ -4,7 +4,7 @@
  *
  * - Nada vale até Salvar; depois vale na hora, sem reiniciar. O rascunho é por NPC: trocar de NPC, de mapa ou teleportar não perde o que não foi salvo.
  * - Aparência: NPC do jogo, monstro (MobPicker), homúnculo ou personagem (ItemPicker para as peças). Lugar: AreasNoChao. Janela que abre: JanelaHub.
- * - Texto do NPC (o que o servidor guarda): NpcTexto. Desenho no canvas: NpcDesenho.
+ * - Texto do NPC (o que o servidor guarda): NpcTexto. Desenho no canvas: NpcDesenho. Arte de canto (#1209): NpcArte. Conversa (#1208): NpcConversa. Desenho próprio (#1210): NpcSprite (enviar) e NpcLive (todo jogador).
  * - Abrir de fora: globalThis.__npcEditor.open(id?). Cartão no Esc e atalho (sem tecla de fábrica).
  * Instalado por scripts/mochila/editor_npcs.py.
  */
@@ -25,15 +25,21 @@ import { lookOf } from 'UI/Components/ItemVisual/ItemVisual.js';
 import { mapDisplay } from 'UI/Components/Tooltips/MobTooltip.js';
 import AreasNoChao from 'UI/Components/MapaMonstros/AreasNoChao.js';
 import JanelaHub from 'UI/Components/JanelaHub/JanelaHub.js';
-import { LOOK, NAME_BYTES, TALK_BYTES, bytes, missing, read, write } from './NpcTexto.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
+import { stackable } from 'UI/Components/ItemBadges/ItemBadges.js';
+import { LOOK, NAME_BYTES, TALK_BYTES, bytes, clone, problem, read, write } from './NpcTexto.js';
+import * as Arte from './NpcArte.js';
+import * as Conversa from './NpcConversa.js';
+import * as Sprite from './NpcSprite.js';
+import NpcLive from './NpcLive.js';
 import { exists, homIds, npcIds, paint as paintNpc, sourceOf } from './NpcDesenho.js';
 
 const prefs = Preferences.get('NpcEditorWindow', { w: 0, h: 0, here: false, tab: 'look' }, 1.0);
-const SIZE = { minW: 820, minH: 600, defW: 940, defH: 700 };
+const SIZE = { minW: 860, minH: 640, defW: 980, defH: 780 };
 const FRAME = 120, STEP = 96;
 const COLOR = '#ffd35c';   // tema: dado (marca do NPC no chão)
-const SOURCES = [['npc', 'NPC do jogo'], ['mob', 'Monstro'], ['char', 'Personagem'], ['hom', 'Homúnculo']];
-const KINDS = [['janela', 'Abre uma janela'], ['fala', 'Só conversa'], ['enfeite', 'Enfeite']];
+const SOURCES = [['npc', 'NPC do jogo'], ['mob', 'Monstro'], ['char', 'Personagem'], ['hom', 'Homúnculo'], ['own', 'Os meus']];
+const KINDS = [['janela', 'Abre uma janela'], ['conversa', 'Conversa'], ['fala', 'Só fala'], ['enfeite', 'Enfeite']];
 const SIZES = [[1, 'Pequeno'], [0, 'Normal'], [2, 'Grande']];
 const DIRS = [[3, '↙', 'Sudoeste'], [4, '↓', 'Sul (de frente)'], [5, '↘', 'Sudeste'], [2, '←', 'Oeste'], [-1], [6, '→', 'Leste'], [1, '↖', 'Noroeste'], [0, '↑', 'Norte (de costas)'], [7, '↗', 'Nordeste']];
 const DIR_ORDER = [1, 0, 7, 2, -1, 6, 3, 4, 5];
@@ -88,6 +94,7 @@ const CSS = `
 .ne-big{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:16px}
 .ne-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 24px;align-items:start}
 .ne-cols .ln{grid-template-columns:100px minmax(0,1fr)}.ne-cols .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ne-cols .islot,.ne-cols .no{width:30px;height:30px;flex:none}.ne-cols .no{box-sizing:border-box;border:1px dashed var(--ui-line-2);border-radius:7px}.ne-cols .sl{display:flex;flex:none}
 .ne-cols .ui-seg button{min-width:80px}.ne-cols .ui-select{flex:1;min-width:0}.ne-cols .ui-select select{width:100%}
 .ne-look{flex-direction:row;align-items:center;gap:18px}.ne-dirs{display:grid;grid-template-columns:repeat(3,38px);gap:4px}.ne-dirs button{width:38px;height:34px;padding:0;justify-content:center}
 .ne-wins{flex:1;min-height:120px;overflow:hidden scroll;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));grid-auto-rows:44px;gap:6px;align-content:start;padding:6px;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well)}
@@ -97,8 +104,11 @@ const CSS = `
 .ne-win b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ne-talk{flex:none;display:flex;flex-direction:column;gap:4px}.ne-talk.big{flex:1;min-height:0}
 .ne-talk .hd{display:flex;justify-content:space-between}.ne-talk textarea{resize:none;height:76px;box-sizing:border-box;width:100%}.ne-talk.big textarea{flex:1;height:auto;min-height:80px}
+.ne-conv{flex:1;min-height:0;display:flex}.ne-side2 button{min-width:80px}
+.ne-owns{position:relative}.ne-owns.drop{border-color:var(--ui-ac);background:var(--ui-ac-soft)}.ne-own .hint{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ne-pick{min-width:122px}
-.ne-foot .grow{flex:1}.ne-foot .st{min-width:230px;text-align:right;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ne-cols .ln{border-radius:var(--ui-r-sm)}.ne-cols .ln.can{outline:2px dashed var(--ui-ac);outline-offset:-1px;background:var(--ui-ac-soft)}.ne-cols.drag .ln[data-row]:not(.can){opacity:.4}
+.ne-foot .st.warn{color:var(--ui-warn)}.ne-foot .grow{flex:1}.ne-foot .st{min-width:230px;text-align:right;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ne-foot .ne-save,.ne-foot .ne-discard{min-width:96px}
 .ui-dialog{z-index:110}.ui-dialog[hidden]{display:none}
 .ui-dialog .box{width:min(640px,96%);max-height:92%;display:flex;flex-direction:column;gap:8px;overflow:hidden}
@@ -109,7 +119,7 @@ const CSS = `
 .ne-old .ne-row{cursor:default}
 `;
 
-const win = new GUIComponent('NpcEditorWindow', CSS + MobPicker.CSS + ITEM_CSS);
+const win = new GUIComponent('NpcEditorWindow', CSS + Arte.CSS + Conversa.CSS + Sprite.CSS + MobPicker.CSS + ITEM_CSS);
 win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 <div class="ne-title ui-win-title"><span class="ui-title-text">Editor de NPCs</span>
 	<button class="ui-titlebtn ne-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x ne-close" title="Fechar (Esc)">×</button></div>
@@ -131,19 +141,22 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 				<div class="ln"><span>Ao clicar</span><div><span class="ne-sum ne-does"></span></div></div>
 			</div>
 		</div>
-		<div class="ui-tabs ne-tabs"><button data-tab="look">Aparência</button><button data-tab="place">Lugar</button><button data-tab="does">O que faz</button></div>
+		<div class="ui-tabs ne-tabs"><button data-tab="look">Aparência</button><button data-tab="place">Lugar</button><button data-tab="does">O que faz</button><button data-tab="art">Arte de canto</button></div>
 		<div class="ne-pane" data-pane="look">
 			<div class="ne-bar">${seg(SOURCES, 'src')}</div>
 			<div class="ne-src" data-src="art"><div class="ne-bar"><input class="ne-aq" data-ui-search placeholder="Nome do arquivo ou ID">${NPC_KINDS.map(([v, t]) => `<button class="ui-chip" data-ak="${v}">${t}</button>`).join('')}</div><div class="ne-grid"></div></div>
 			<div class="ne-src ne-big" data-src="mob"><b class="ne-mobname"></b><button class="ui-btn pri ne-mob">Escolher monstro…</button><span class="hint">Vale qualquer monstro, inclusive os criados no Editor de monstros. Como NPC ele fica parado e ninguém consegue atacá-lo.</span></div>
+			<div class="ne-src" data-src="own"><div class="ne-bar"><button class="ui-btn pri ne-ofile" title="Um par .spr e .act, um .zip, uma imagem ou várias (uma por quadro)">Enviar desenho…</button><button class="ui-btn ne-odir" title="Uma pasta com arquivos .spr e .act">Enviar pasta…</button><span class="hint">Imagem comum também serve: PNG, GIF animado, WebP.</span><input type="file" class="ne-oin" accept="${Sprite.ACCEPT}" multiple hidden></div>
+				<div class="ne-grid ne-owns"></div>
+				<div class="ne-bar ne-own"><span class="hint ne-oname"></span><button class="ui-btn sm ne-oswap" title="Um arquivo novo no lugar deste, em todos os NPCs que o usam">Trocar o arquivo…</button><button class="ui-btn sm danger ne-odel">Apagar desenho</button></div></div>
 			<div class="ne-src" data-src="char">
-				<div class="ne-bar"><button class="ui-btn pri ne-me" title="Classe, cabelo, cores e peças do personagem que você está usando">Copiar o meu visual</button><button class="ui-btn ne-item">Escolher peça…</button><span class="hint">Chapéu, capa, arma e escudo: o desenho entra sozinho no lugar certo.</span></div>
+				<div class="ne-bar"><button class="ui-btn pri ne-me" title="Classe, cabelo, cores e peças do personagem que você está usando">Copiar o meu visual</button><button class="ui-btn ne-item">Escolher peça…</button><span class="hint ne-dh">Ou arraste um item da Mochila ou da Kafra até aqui.</span></div>
 				<div class="ne-cols"><div>
 					<div class="ln"><span>Classe</span><div><span class="ui-select"><select class="ne-job"></select></span></div></div>
 					<div class="ln"><span>Sexo</span><div>${seg([[0, 'Mulher'], [1, 'Homem']], 'sex')}</div></div>
 					${step('head', 'Cabelo')}${step('headpalette', 'Cor do cabelo')}${step('bodypalette', 'Cor da roupa')}
 					<div class="ln"><span>Sentado</span><div><label class="ui-switch"><input type="checkbox" class="ne-sit"><i></i></label></div></div>
-				</div><div>${PARTS.map(([k, t]) => `<div class="ln"><span>${t}</span><div><span class="nm" data-part="${k}"></span><button class="ui-iconbtn" data-clear="${k}" title="Tirar">×</button></div></div>`).join('')}</div></div>
+				</div><div>${PARTS.map(([k, t]) => `<div class="ln" data-row="${k}"><span>${t}</span><div><span class="sl" data-slotof="${k}"><span class="no"></span></span><span class="nm" data-part="${k}"></span><button class="ui-iconbtn" data-clear="${k}" title="Tirar">×</button></div></div>`).join('')}</div></div>
 			</div>
 		</div>
 		<div class="ne-pane" data-pane="place"><div class="ui-card"><h3 class="ui-sec">Onde ele fica</h3><div class="ui-card-body">
@@ -153,9 +166,14 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 			<div class="ui-card"><h3 class="ui-sec">Para onde ele olha</h3><div class="ui-card-body ne-look"><div class="ne-dirs">${DIR_ORDER.map(d => (d < 0 ? '<span></span>' : `<button class="ui-btn" data-dir="${d}" title="${DIR.get(d)[2]}">${DIR.get(d)[1]}</button>`)).join('')}</div><span class="hint">Muitos NPCs do jogo só têm desenho de frente e de costas.</span></div></div>
 		</div>
 		<div class="ne-pane" data-pane="does">
-			<div class="ne-bar">${seg(KINDS, 'kind')}<span class="hint ne-kh"></span></div>
+			<div class="ne-bar">${seg(KINDS, 'kind')}<span class="hint ne-sum ne-kh"></span><button class="ui-btn ne-test" title="Mostra a conversa aqui, sem dar nem cobrar nada">Testar conversa</button></div>
 			<div class="ne-wins"></div>
+			<div class="ne-conv" hidden>${Conversa.HTML}</div>
 			<div class="ne-talk"><div class="hd"><span class="ne-tl"></span><span class="hint ne-tn"></span></div><textarea class="ui-input ne-text"></textarea></div>
+		</div>
+		<div class="ne-pane" data-pane="art">
+			<div class="ne-bar"><span class="ne-side2">${seg(Arte.SIDES, 'side')}</span><button class="ui-btn ne-seeart" title="Mostra a arte na tela do jogo por 5 segundos, no lugar em que o jogador vai ver">Ver na tela</button><button class="ui-btn ne-noart">Tirar a arte</button><span class="hint ne-sum ne-ah"></span></div>
+			${Arte.HTML}
 		</div>
 	</div>
 </div>
@@ -186,7 +204,6 @@ let here = null;               // { map, x, y } do GM, na última leitura
 const saved = new Map();       // id -> { id, state, rev, by, npc }
 const drafts = new Map();      // id (ou 'n1', 'n2'... dos novos) -> npc que está sendo mudado
 let sel = null, busy = false, loading = 0, source = 'npc', resizer = null, fresh = 0, raf = 0, lastFrame = 0;
-const clone = n => ({ ...n, look: n.look ? { ...n.look } : null });
 const isNew = id => typeof id === 'string';
 const cur = () => drafts.get(sel) || saved.get(sel)?.npc || null;
 const isDirty = id => drafts.has(id) && (isNew(id) || write(drafts.get(id)) !== write(saved.get(id).npc));
@@ -225,7 +242,7 @@ async function load() {
 
 // ---------------------------------------------------------------- lista
 const mapName = m => (m ? mapDisplay(m) : '');
-const doesText = n => (n.kind === 'janela' ? (n.window ? `Abre ${JanelaHub.labelOf(n.window) || `“${n.window}” (não existe neste client)`}` : 'Falta escolher a janela') : n.kind === 'fala' ? 'Conversa' : 'Nada: é só enfeite');
+const doesText = n => (n.kind === 'janela' ? (n.window ? `Abre ${JanelaHub.labelOf(n.window) || `“${n.window}” (não existe neste client)`}` : 'Falta escolher a janela') : n.kind === 'fala' ? 'Fala' : n.kind === 'conversa' ? (n.pages[0]?.opts.length ? `Conversa com ${n.pages[0].opts.length} ${n.pages[0].opts.length === 1 ? 'opção' : 'opções'}` : 'Conversa') : 'Nada: é só enfeite');
 const STATE = { 0: 'Guardado, fora do jogo', 1: 'Está no jogo', 2: 'O mapa dele não existe mais', 3: 'O desenho dele não existe mais', 4: 'O mapa já tem NPCs demais' };
 const lines = new Map();       // id -> linha
 function rowHtml(name, small) { return `<canvas width="88" height="88"></canvas><div class="t"><b>${esc(name)}</b><small>${esc(small)}</small></div><span class="dot"></span>`; }
@@ -266,7 +283,7 @@ const seen = new IntersectionObserver(entries => {
 	}
 }, { rootMargin: '150px' });
 function drawArt() {
-	const grid = $('.ne-grid'), n = cur();
+	const grid = $('[data-src=art] .ne-grid'), n = cur();
 	for (const [id, name] of art.slice(artOut, artOut + STEP)) {
 		const cell = document.createElement('div');
 		cell.className = `ne-cell${n && !n.look && n.sprite === id ? ' on' : ''}`;
@@ -280,7 +297,7 @@ function drawArt() {
 }
 function findArt(force = false) {
 	const key = `${source}|${artKind}|${lower($('.ne-aq').value.trim())}`;
-	if (!force && key === artFor) { for (const c of $$('.ne-cell')) c.classList.toggle('on', !cur()?.look && Number(c.dataset.art) === cur()?.sprite); return; }
+	if (!force && key === artFor) { for (const c of $$('[data-src=art] .ne-cell')) c.classList.toggle('on', !cur()?.look && Number(c.dataset.art) === cur()?.sprite); return; }
 	artFor = key;
 	const q = lower($('.ne-aq').value.trim()), sex = name => (/^\d+_F_/i.test(name) ? 'f' : /^\d+_M_/i.test(name) ? 'm' : 'o');
 	art = (source === 'hom' ? homIds() : npcIds()).filter(([id, name]) => (!q || lower(name).includes(q) || String(id).startsWith(q)) && (source === 'hom' || !artKind || sex(name) === artKind));
@@ -288,8 +305,8 @@ function findArt(force = false) {
 	if (now > 0 && !cur().look) art.unshift(...art.splice(now, 1));   // o que ele usa agora vem primeiro
 	artOut = 0;
 	seen.disconnect();
-	$('.ne-grid').replaceChildren();
-	$('.ne-grid').scrollTop = 0;
+	$('[data-src=art] .ne-grid').replaceChildren();
+	$('[data-src=art] .ne-grid').scrollTop = 0;
 	drawArt();
 }
 /** O visual do personagem em uso, com os nomes do CharSprite. */
@@ -315,7 +332,8 @@ function paintLook(typing) {
 	if (source === 'npc' || source === 'hom') {
 		for (const c of $$('[data-ak]')) { c.classList.toggle('on', c.dataset.ak === artKind); c.disabled = source === 'hom'; }
 		if (win.__active && prefs.tab === 'look') findArt();
-	} else if (source === 'mob') setText($('.ne-mobname'), n && !n.look && sourceOf(n) === 'mob' && n.sprite ? `${MobPicker.nameOf(n.sprite)} (${n.sprite})` : 'Nenhum monstro escolhido');
+	} else if (source === 'own') paintOwn();
+	else if (source === 'mob') setText($('.ne-mobname'), n && !n.look && sourceOf(n) === 'mob' && n.sprite ? `${MobPicker.nameOf(n.sprite)} (${n.sprite})` : 'Nenhum monstro escolhido');
 	else {
 		const l = n?.look, job = $('.ne-job');
 		if (l && !job.querySelector(`option[value="${n.sprite}"]`)) job.insertAdjacentHTML('beforeend', `<option value="${n.sprite}">${esc(jobName(n.sprite))}</option>`);
@@ -329,13 +347,67 @@ function paintLook(typing) {
 			setText(el, v ? (id ? itemName(id) : `Desenho ${v}`) : 'Nada');
 			el.title = el.textContent;
 			$(`[data-clear=${k}]`).disabled = !v || busy;
+			const box = $(`[data-slotof=${k}]`);
+			if (box.dataset.id !== String(id || '')) { box.dataset.id = id || ''; box.replaceChildren(id ? ItemSlot.create({ ITID: id, IsIdentified: 1 }) : Object.assign(document.createElement('span'), { className: 'no' })); }
 		}
 	}
+}
+let ownFor = '';
+function paintOwn() {
+	const grid = $('.ne-owns'), n = cur(), all = NpcLive.list(), key = all.map(s => `${s.id}${s.file}${s.name}`).join(), now = n && !n.look ? NpcLive.get(n.sprite) : null;
+	if (key !== ownFor || (!all.length && !grid.childElementCount)) {
+		ownFor = key;
+		grid.innerHTML = all.map(s => `<div class="ne-cell" data-art="${s.id}" title="${esc(s.name)} (${s.id})${s.walks ? ', tem animação de andar' : ''}"><canvas width="152" height="152"></canvas><small>${esc(s.name)}</small></div>`).join('') || '<div class="ne-none">Nenhum desenho seu ainda. Clique em Enviar desenho… ou solte os arquivos aqui.</div>';
+		for (const c of grid.querySelectorAll('.ne-cell')) seen.observe(c);
+	}
+	for (const c of grid.querySelectorAll('.ne-cell')) c.classList.toggle('on', !!now && Number(c.dataset.art) === now.id);
+	setText($('.ne-oname'), now ? `${now.name}: ${now.walks ? 'tem animação de andar' : 'sem animação de andar'}` : all.length ? 'Clique num desenho para usar.' : '');
+	$('.ne-oswap').disabled = $('.ne-odel').disabled = !now || busy;
+	for (const b of $$('.ne-ofile,.ne-odir')) b.disabled = !n || busy;
 }
 function setSource(v) {
 	source = v;
 	if (v === 'char' && !cur()?.look) change(n => { const me = myLook(); Object.assign(n, me ? { sprite: me.sprite, look: me.look } : { sprite: 0, look: Object.fromEntries(LOOK.map(k => [k, k === 'head' ? 1 : 0])) }); });
 	else paintAll();
+}
+
+// ---------------------------------------------------------------- arrastar item da Mochila, da Kafra ou do Equipamento
+/** O item que está sendo arrastado e a peça em que ele aparece: { part, v } ou null. */
+function dragged(event) {
+	let drag = window._OBJ_DRAG_;
+	if (!drag && event?.dataTransfer) try { drag = JSON.parse(event.dataTransfer.getData('Text')); } catch { drag = null; }
+	const id = drag?.type === 'item' ? Number(drag.data?.ITID) : 0;
+	return id > 0 ? { id, look: lookOf(id) } : null;
+}
+function markDrop(on) {
+	const d = on ? dragged() : null, dress = d && prefs.tab === 'look' && source === 'char' && cur()?.look, part = dress ? d.look?.part : '', cols = $('.ne-cols');
+	if (!cols) return;
+	cols.classList.toggle('drag', !!dress);
+	for (const row of $$('.ne-cols [data-row]')) row.classList.toggle('can', !!part && row.dataset.row === part);
+	setText($('.ne-dh'), !dress ? 'Ou arraste um item da Mochila ou da Kafra até aqui.' : part ? `Solte para vestir em ${PARTS.find(p => p[0] === part)[1]}.` : 'Este item não aparece no personagem.');
+}
+function initDrop() {
+	const box = $('#NpcEditorWindow'), stop = () => markDrop(false);
+	document.addEventListener('dragstart', () => setTimeout(() => { if (win.__active) markDrop(true); }), true);   // o item preenche o _OBJ_DRAG_ depois deste aviso
+	document.addEventListener('dragend', stop, true);
+	document.addEventListener('drop', () => setTimeout(stop), true);
+	box.addEventListener('dragover', event => {
+		if (!dragged()) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+	});
+	box.addEventListener('drop', event => {
+		const d = dragged(event);
+		if (!d) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();   // senão o jogo soltaria o item no chão
+		delete window._OBJ_DRAG_;
+		stop();
+		if (!cur()?.look || prefs.tab !== 'look' || source !== 'char') toast('Para vestir o NPC, abra Aparência e escolha Personagem.', 'warn');
+		else if (!d.look?.part) toast(`${itemName(d.id)} não aparece no personagem.`, 'warn');
+		else change(n => { n.look[d.look.part] = d.look.v; });
+	});
 }
 
 // ---------------------------------------------------------------- lugar e o que faz
@@ -360,13 +432,15 @@ function paintPlace(typing = null) {
 	for (const b of $$('[data-dir]')) { b.classList.toggle('on', !!n && Number(b.dataset.dir) === n.dir); b.disabled = !n || busy; }
 }
 let winsFor = '';
-const KIND_HINT = { janela: 'Clicar nele abre a janela escolhida.', fala: 'Clicar nele mostra a fala.', enfeite: 'Clicar nele não faz nada.' };
+const KIND_HINT = { janela: 'Clicar nele abre a janela escolhida.', conversa: 'Ele fala e o jogador escolhe o que fazer.', fala: 'Clicar nele mostra a fala.', enfeite: 'Clicar nele não faz nada.' };
 function paintDoes(typing) {
 	const n = cur(), kind = n?.kind || 'janela', wins = $('.ne-wins'), talk = $('.ne-text');
 	for (const b of $$('[data-seg=kind] button')) { b.classList.toggle('on', !!n && b.dataset.v === kind); b.disabled = !n || busy; }
 	setText($('.ne-kh'), KIND_HINT[kind]);
 	wins.hidden = kind !== 'janela';
-	$('.ne-talk').hidden = kind === 'enfeite';
+	$('.ne-talk').hidden = kind === 'enfeite' || kind === 'conversa';
+	$('.ne-conv').hidden = kind !== 'conversa';
+	$('.ne-test').hidden = kind !== 'conversa';
 	$('.ne-talk').classList.toggle('big', kind === 'fala');
 	if (kind === 'janela') {
 		const list = JanelaHub.list(), key = list.map(w => w.id).join();
@@ -378,6 +452,34 @@ function paintDoes(typing) {
 	talk.disabled = !n || busy;
 	talk.placeholder = kind === 'janela' ? 'Vazio: a janela abre direto, sem conversa.' : 'O que ele diz. Cada linha é uma linha da caixa de conversa.';
 	if (talk !== typing) talk.value = n?.talk || '';
+}
+
+// ---------------------------------------------------------------- arte de canto e conversa
+let gallery = null, talks = null;
+function paintArt() {
+	const n = cur(), a = n?.art, dumb = n && (n.kind === 'enfeite' || (n.kind === 'janela' && !n.talk.trim()));
+	for (const b of $$('[data-seg=side] button')) { b.classList.toggle('on', !!a && Number(b.dataset.v) === a.side); b.disabled = !a || busy; }
+	$('.ne-seeart').disabled = !a;
+	$('.ne-noart').disabled = !a || busy;
+	setText($('.ne-ah'), dumb ? 'Só aparece com uma fala, e ele não fala.' : a ? 'Aparece com a fala, no lado escolhido.' : 'Clique numa arte para usar.');
+	if (win.__active && prefs.tab === 'art') gallery.paint();
+}
+/** Escolher a arte de uma página da conversa. */
+function pickArt({ file, side, done, back = () => {} }) {
+	let now = file, where = side;
+	const box = dialog(`<h3>Arte de canto desta fala</h3><div class="ne-bar"><span class="ne-side2">${seg(Arte.SIDES, 'pside')}</span></div>${Arte.HTML}${acts('Vale só para esta fala.', 'Usar esta')}`, 'wide'), ok = box.querySelector('[data-a=ok]');
+	const paintSide = () => { for (const b of box.querySelectorAll('[data-seg=pside] button')) b.classList.toggle('on', Number(b.dataset.v) === where); ok.disabled = !now; };
+	for (const b of box.querySelectorAll('[data-seg=pside] button')) b.addEventListener('click', () => { where = Number(b.dataset.v); paintSide(); });
+	const list = Arte.attach(box, { get: () => now, pick: f => { now = f; paintSide(); }, fail, upload: (f, got) => Arte.askUpload({ dialog, close: closeDialog, fail }, f, name => { got(name); pickArt({ file: name, side: where, done, back }); }) });
+	paintSide();
+	list.paint();
+	buttons(box, () => { list.stop(); done({ side: where, file: now }); }, back);
+}
+function pickAny({ title, stack = false, taken = () => '', done, back = () => {} }) {
+	const box = dialog(`<h3>${esc(title)}</h3>${ITEM_HTML}${acts(stack ? 'Só item que empilha: assim ninguém perde um equipamento com refino ou carta.' : '&nbsp;', 'Escolher')}`, 'wide');
+	const pick = attachItems(box, { one: true, taken: id => taken(id) || (stack && !stackable({ ITID: id, IsIdentified: 1 }) ? 'não empilha' : ''), changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
+	pick.focus?.();
+	buttons(box, () => { done([...pick.chosen][0]); }, back);
 }
 
 // ---------------------------------------------------------------- desenho
@@ -397,9 +499,11 @@ function paintTop(typing) {
 	for (const p of $$('.ne-pane')) p.hidden = p.dataset.pane !== prefs.tab;
 }
 function paintFoot() {
-	const n = cur(), d = n && isDirty(sel), why = d ? missing(n) : '', key = Hotkeys.label(saveKey.key());
+	const n = cur(), d = n && isDirty(sel), why = d ? problem(n)?.why : '', key = Hotkeys.label(saveKey.key());
 	setText($('.ne-foot .st'), busy ? 'Salvando…' : !n ? '\u00a0' : why || (d ? 'Não salvo' : 'Tudo salvo'));
-	$('.ne-save').disabled = !d || !!why || busy;
+	$('.ne-foot .st').classList.toggle('warn', !!why && !busy);
+	$('.ne-foot .st').title = why || '';
+	$('.ne-save').disabled = !d || busy;   // com algo faltando ele continua ligado: o clique diz o que é e leva até lá
 	$('.ne-save').title = `Vale na hora para todos, sem reiniciar${key ? ` (${key})` : ''}`;
 	$('.ne-discard').disabled = !d || busy;
 	$('.ne-del').disabled = !n || isNew(sel) || busy;
@@ -419,6 +523,8 @@ function paintAll(typing = null) {
 	paintLook(typing);
 	paintPlace(typing);
 	paintDoes(typing);
+	talks.paint(typing);
+	paintArt();
 	paintFoot();
 	paintGround();
 }
@@ -440,6 +546,7 @@ function choose(id) {
 	const n = cur();
 	if (n) source = n.sprite || n.look ? sourceOf(n) : 'npc';
 	artFor = '';
+	talks.start();
 	paintAll();
 }
 function create(npc) {
@@ -449,12 +556,20 @@ function create(npc) {
 	choose(id);
 	$('.ne-list').scrollTop = 0;
 }
-const blank = () => ({ on: true, name: '', map: here.map, x: here.x, y: here.y, dir: 4, size: 0, sprite: 0, look: null, kind: 'janela', window: '', talk: '' });
+const blank = () => ({ on: true, name: '', map: here.map, x: here.x, y: here.y, dir: 4, size: 0, sprite: 0, look: null, kind: 'janela', window: '', talk: '', art: null, pages: [] });
+/** Leva até o que falta para salvar. */
+function showProblem({ why, tab, u, opt }) {
+	toast(why, 'warn');
+	if (tab === 'name') { $('.ne-name').focus({ preventScroll: true }); return; }
+	prefs.tab = tab;
+	paintAll();
+	if (u) talks.reveal(u, opt);
+}
 async function save() {
 	const id = sel, n = cur();
 	if (busy || !n || !isDirty(id)) return;
-	const why = missing(n);
-	if (why) { toast(why, 'warn'); return; }
+	const bad = problem(n);
+	if (bad) { showProblem(bad); return; }
 	stopPick();
 	busy = true;
 	paintAll();
@@ -487,7 +602,7 @@ function closeDialog() {
 	return true;
 }
 /** Botões do diálogo: `run` devolve false para não fechar. */
-const buttons = (box, run) => box.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a && (a === 'no' || run(a) !== false)) closeDialog(); });
+const buttons = (box, run, back = null) => box.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a && (a === 'no' || run(a) !== false)) { closeDialog(); back?.(); } });
 const acts = (hint, ok) => `<div class="acts"><span class="hint">${hint}</span><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn pri" data-a="ok" disabled>${ok}</button></div>`;
 async function pickMob() {
 	if (!edit()) return;
@@ -547,17 +662,22 @@ async function openOld(id) {
 }
 const help = () => buttons(dialog(`<h3>Editor de NPCs</h3>
 	<p><b>Novo NPC</b> nasce onde você está. Escolha a aparência, o lugar e o que ele faz, e clique em Salvar. Ele aparece na hora, para todos, sem reiniciar.</p>
-	<p><b>Aparência:</b> qualquer NPC ou monstro do jogo, um homúnculo, ou um personagem montado por você. “Copiar o meu visual” parte do seu.</p>
+	<p><b>Aparência:</b> qualquer NPC ou monstro do jogo, um homúnculo, ou um personagem montado por você. “Copiar o meu visual” parte do seu. Em Os meus ficam os desenhos que você envia: um par .spr e .act, ou uma imagem comum, parada ou animada.</p>
 	<p><b>Lugar:</b> clique em Marcar no chão e depois na célula. As setas dizem para onde ele olha.</p>
-	<p><b>O que faz:</b> abrir uma janela, conversar ou só enfeitar.</p>
+	<p><b>O que faz:</b> abrir uma janela, conversar, falar ou só enfeitar. Na Conversa, o NPC fala, o jogador escolhe uma opção, e cada opção abre uma janela, faz o NPC responder, leva para um mapa ou termina. Em Trocas e arte, uma fala pode cobrar e dar itens e zeny.</p>
+	<p><b>Arte de canto:</b> a ilustração ao lado da fala. Use uma do jogo ou envie a sua; o PNG com fundo transparente fica melhor.</p>
 	<p><b>No mapa</b> desligado guarda o NPC sem mostrá-lo. Tudo o que você salva fica no Histórico, e o que você apaga, em Apagados.</p>
 	<p>Os NPCs que já vieram com o jogo não aparecem aqui.</p>
 	<div class="acts"><span class="grow"></span><button class="ui-btn" data-a="no">Fechar</button></div>`), () => {});
 
 // ---------------------------------------------------------------- abrir, fechar, Esc
-win.setTransport = fn => { ask = fn; };
+win.setTransport = fn => { ask = fn; NpcLive.setTransport(fn); };
+/** ExtensionBridge: "@@event npcvisual", para todo jogador. */
+win.serverEvent = () => NpcLive.sync(true);
+window.addEventListener('ro-npcvisual', () => { if (win.__active && here) paintAll(); });
 /** MapEngine, a cada mapa pronto: o teleporte desmonta tudo; a janela volta, com os rascunhos. */
 win.mapReady = function () {
+	NpcLive.sync();
 	if (!this.keepOpen || !ItemEditLive.isGM()) return;
 	if (!this.__active) this.append(); else load();
 };
@@ -574,7 +694,7 @@ win.onKeyDown = function (event) {
 	if (!stopPick() && !closeDialog()) this.close();
 	return false;
 };
-win.onRemove = function () { ++loading; here = null; closeDialog(); AreasNoChao.cancel(); AreasNoChao.show([]); cancelAnimationFrame(raf); raf = 0; };
+win.onRemove = function () { ++loading; here = null; closeDialog(); AreasNoChao.cancel(); AreasNoChao.show([]); Arte.hide(); cancelAnimationFrame(raf); raf = 0; };
 win.onAppend = function () {
 	resizer?.apply();
 	paintAll();
@@ -588,9 +708,16 @@ win.init = function () {
 	this.draggable('.ne-title');
 	resizer = WinResize.attach(this, { box: () => $('#NpcEditorWindow'), prefs, min: { w: SIZE.minW, h: SIZE.minH } });
 	const on = (sel_, ev, fn) => $(sel_).addEventListener(ev, fn);
-	if (!['look', 'place', 'does'].includes(prefs.tab)) prefs.tab = 'look';
+	if (!['look', 'place', 'does', 'art'].includes(prefs.tab)) prefs.tab = 'look';
 	$('.ne-job').innerHTML = JOBS.map(([t, ids]) => `<optgroup label="${t}">${ids.map(id => `<option value="${id}">${esc(jobName(id))}</option>`).join('')}</optgroup>`).join('');
 	$('.ne-here').checked = !!prefs.here;
+	gallery = Arte.attach($('[data-pane=art]'), { get: () => cur()?.art?.file || '', pick: file => { change(n => { n.art = { side: n.art?.side ?? 2, file }; }); const n = cur(); if (n && (n.kind === 'enfeite' || (n.kind === 'janela' && !n.talk.trim()))) toast('A arte só aparece quando o NPC fala. Em O que faz, use Conversa ou escreva uma fala.', 'warn'); }, fail, upload: (f, got) => { if (cur()) Arte.askUpload({ dialog, close: closeDialog, fail }, f, got); } });
+	talks = Conversa.create({ box: $('.ne-conv'), npc: cur, change, busy: () => busy, dialog, close: closeDialog, toast, pickItem: pickAny, pickArt, windows: () => JanelaHub.list(),
+		here: () => here });
+	on('.ne-test', 'click', () => talks.test());
+	initDrop();
+	on('.ne-noart', 'click', () => change(n => { n.art = null; }));
+	on('.ne-seeart', 'click', () => { const a = cur()?.art; if (a) Arte.onScreen(a).catch(fail); });
 	on('.ne-close', 'click', () => this.close());
 	on('.ne-help', 'click', help);
 	on('.ne-new', 'click', () => create(blank()));
@@ -611,13 +738,30 @@ win.init = function () {
 		if (k === 'src') setSource(v);
 		else if (k === 'size') change(n => { n.size = Number(v); });
 		else if (k === 'sex') change(n => { if (n.look) n.look.sex = Number(v); });
-		else change(n => { n.kind = v; });
+		else if (k === 'side') change(n => { if (n.art) n.art.side = Number(v); });
+		else change(n => { n.kind = v; if (v === 'conversa' && !n.pages.length) n.pages = Conversa.starter(n, JanelaHub.labelOf(n.window)); });
 	});
 	let timer = 0;
 	on('.ne-aq', 'input', () => { clearTimeout(timer); timer = setTimeout(() => findArt(), 150); });
 	for (const c of $$('[data-ak]')) c.addEventListener('click', () => { artKind = c.dataset.ak; paintLook(); });
-	on('.ne-grid', 'scroll', e => { if (artOut < art.length && e.target.scrollTop + e.target.clientHeight > e.target.scrollHeight - 400) drawArt(); });
-	on('.ne-grid', 'click', e => { const c = e.target.closest('.ne-cell'); if (c && !c.classList.contains('none')) change(n => { n.sprite = Number(c.dataset.art); n.look = null; }); });
+	on('[data-src=art] .ne-grid', 'scroll', e => { if (artOut < art.length && e.target.scrollTop + e.target.clientHeight > e.target.scrollHeight - 400) drawArt(); });
+	for (const g of $$('.ne-grid')) g.addEventListener('click', e => { const c = e.target.closest('.ne-cell'); if (c && !c.classList.contains('none')) change(n => { n.sprite = Number(c.dataset.art); n.look = null; }); });
+	const owns = $('.ne-owns'), sprites = { dialog, close: closeDialog, fail, call };
+	let swap = null;
+	const sendOwn = from => { const to = swap; swap = null; Sprite.send(sprites, { ...from, swap: to, done: p => { NpcLive.set(p.d); toast(to ? 'Trocado em todos os NPCs que o usam.' : 'Desenho guardado. Salve o NPC para valer no jogo.'); if (to) paintAll(); else change(n => { n.sprite = p.id; n.look = null; }); } }); };
+	on('.ne-ofile', 'click', () => { swap = null; $('.ne-oin').click(); });
+	on('.ne-oswap', 'click', () => { swap = NpcLive.get(cur()?.sprite); if (swap) $('.ne-oin').click(); });
+	on('.ne-odir', 'click', () => { swap = null; sendOwn({ folder: true }); });
+	on('.ne-oin', 'change', e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) sendOwn({ files }); });
+	owns.addEventListener('dragover', e => { e.preventDefault(); owns.classList.add('drop'); });
+	owns.addEventListener('dragleave', () => owns.classList.remove('drop'));
+	owns.addEventListener('drop', e => { e.preventDefault(); owns.classList.remove('drop'); swap = null; sendOwn({ drop: e.dataTransfer }); });
+	on('.ne-odel', 'click', () => {
+		const s = NpcLive.get(cur()?.sprite);
+		if (!s) return;
+		buttons(dialog(`<h3>Apagar o desenho ${esc(s.name)}?</h3><p>Só dá para apagar se nenhum NPC salvo o usa. O arquivo continua guardado neste PC.</p><div class="acts"><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn danger" data-a="ok">Apagar</button></div>`),
+			() => { call(`tirardesenho ${s.id}`).then(p => { NpcLive.set(p.d); toast(`${s.name} foi apagado.`); if (cur()?.sprite === s.id) change(n => { n.sprite = 0; }); else paintAll(); }).catch(fail); });
+	});
 	on('.ne-mob', 'click', pickMob);
 	on('.ne-item', 'click', pickItem);
 	on('.ne-me', 'click', () => { const me = myLook(); if (me) change(n => { n.sprite = me.sprite; n.look = me.look; }); });

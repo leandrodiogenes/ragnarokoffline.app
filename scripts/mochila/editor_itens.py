@@ -21,7 +21,7 @@ from selo import add_after, add_before
 
 FILES = ('ItemEditLive.js', 'NovoItem.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'OndeCaiPane.js', 'CaixasPane.js', 'ColarImagem.js', 'DropRate.js', 'MobPicker.js', 'ItemPicker.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js', 'EnviarSprite.js', 'ItemUpload.js', 'PonteRascunho.js')
 
-KIT = ('SpriteFile.js', 'SpriteIntake.js', 'SpriteColor.js', 'SpritePreview.js')
+KIT = ('SpriteFile.js', 'SpriteIntake.js', 'SpriteColor.js', 'SpritePreview.js', 'SpriteMake.js')
 
 
 def hat_effects(root: Path) -> list:

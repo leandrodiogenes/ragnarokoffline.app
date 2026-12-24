@@ -3560,6 +3560,93 @@ void midgard_selftest() {
 						const bool n_seed = has("Mestre%20Alquimista;m=arpg_hub;p=161.124;d=4;");
 						ShowInfo("MGT npc: novo %d recusas %d visual %d volta %d banco %d esconder %d monstro %d hist %d apagar %d apagados %d alquimia %d\n", n_new, n_no, n_look, n_back, n_db, n_hide, n_mob, n_hist, n_del, n_gone, n_seed);
 						check("npcedit: criar, recusar, trocar visual, voltar sozinho, esconder, historico e apagar", n_new && n_no && n_look && n_back && n_db && n_hide && n_mob && n_hist && n_del && n_gone && n_seed);
+						// Conversa por blocos e arte de canto (#1208, #1209)
+						const std::string talk = "e=1;n=Vendedora;m=" + home + ";p=" + beside + ";d=4;z=0;s=744;f=conversa;c=2,kafra_01.bmp;b=";
+						const std::string pages = "u=1&t=Oi%0A%22voc%C3%AA%22&o=2:-:Comprar%20po%C3%A7%C3%A3o,3:n10:Presente,4:i501x2:Trocar,5:z100:Viajar,w.Alquimia:-:Fazer%20alquimia,m.prontera.156.180:-:Ir,0:-:Nada|u=2&t=Aqui!&c=0,ep18_maram_01.png&x=z:100&g=i:501:3,h&f=p:1"
+							"|u=3&t=Toma&g=z:500&l=1|u=4&t=Feito&x=i:501:2&g=z:50&l=4&f=w:Alquimia|u=5&t=Tchau&f=m:prontera:156:180";
+						ne("520 salvar 0 0 " + talk + pages);
+						const std::string cid = nid();
+						const bool c_new = has("ok|{") && nd_of(cid) != nullptr && nd_of(cid)->u.scr.script != nullptr && has("c=2,kafra_01.bmp;b=u=1&t=Oi%0A%22voc%C3%AA%22&o=2:-:Comprar%20po%C3%A7%C3%A3o,3:n10:Presente,4:i501x2:Trocar,5:z100:Viajar,w.Alquimia:-:Fazer%20alquimia,m.prontera.156.180:-:Ir,0:-:Nada|u=2&t=Aqui%21&c=0,ep18_maram_01.png&x=z:100&g=i:501:3,h&f=p:1|");
+						bool c_no = true;
+						for (const std::string& bad : std::initializer_list<std::string>{ "u=1&t=", "u=1&t=a&f=p:9", "u=1&t=a|u=1&t=b", "u=1&t=a&o=0:n10:x", "u=1&t=a&o=0:-:a%3Ab", "u=1&t=a&o=7:-:a", "u=1&t=a&o=w.:-:a", "u=1&t=a&o=w.a-b:-:a", "u=1&t=a&o=m.nao_existe.5.5:-:a", "u=1&t=a&o=m.prontera.0.0:-:a", "u=1&t=a&o=x.a:-:a", "u=1&t=a&x=i:1201:1", "u=1&t=a&g=i:99999999:1", "u=1&t=a&g=z:0",
+								"u=1&t=a&x=h", "u=1&t=a&c=0,../x.png", "u=1&t=a&c=3,x.png", "u=1&t=a&f=m:nao_existe:5:5", "u=1&t=a&f=w:a-b", "u=1&t=a&g=i:501:1,i:501:2", "u=1&t=a&l=5", "u=1&t=a&o=0:-:a&f=p:1", "" }) {
+							ne("521 salvar " + cid + " " + nrev(cid) + " " + talk + bad);
+							if (!has("err|")) {
+								c_no = false;
+								ShowInfo("MGT conversa aceitou: %s\n", bad.c_str());
+							}
+							ne("522 lista");
+						}
+						// roda de verdade: a mesma página como primeira, para não depender de cliques
+						const int32 real_id = sd->id;
+						const bool was_there = map_id2sd(sd->id) == sd;
+						if (!was_there) {
+							sd->id = sd->status.account_id;
+							sd->type = BL_PC;
+							map_addiddb(sd);
+						}
+						const int32 zeny0 = sd->status.zeny;
+						auto talk_to = [&](const std::string& first) {
+							ne("523 lista");
+							ne("524 salvar " + cid + " " + nrev(cid) + " " + talk + first);
+							for (int32 i = 0; i < 2; ++i) {
+								if (npc_data* who_npc = nd_of(cid); who_npc != nullptr)
+									run_script(who_npc->u.scr.script, 0, sd->id, who_npc->id);
+								if (sd->st != nullptr)
+									script_free_state(sd->st);
+							}
+							return sd->status.zeny;
+						};
+						sd->status.zeny = 1000;
+						const int32 once = talk_to("u=31&t=a&g=z:500&l=1"), daily = talk_to("u=32&t=a&x=z:100&g=z:30&l=2"), poor = talk_to("u=33&t=a&x=z:900&g=z:1"), free_ = talk_to("u=34&t=a&g=z:5"), broke = talk_to("u=35&t=a&x=z:99999&g=z:7");
+						sd->status.zeny = zeny0;
+						if (!was_there) {
+							map_deliddb(sd);
+							sd->id = real_id;
+						}
+						const bool c_run = once == 1500 && daily == 1430 && poor == 531 && free_ == 541 && broke == 541;
+						ne("525 lista");
+						// Desenho próprio (#1210)
+						auto put_own = [&](const std::string& t) { ne("530 desenho " + t); };
+						put_own("0 ro_n_0a1b2c3d Bancada%20de%20alquimia 0");
+						const std::string own = nid();
+						const int32 own_id = std::atoi(own.c_str());
+						const bool s_new = own_id >= 19123 && own_id <= 19998 && has(("[" + own + ",\"ro_n_0a1b2c3d\",\"Bancada%20de%20alquimia\",0]").c_str());
+						ne("531 lista");
+						ne("532 salvar " + cid + " " + nrev(cid) + " e=1;n=Bancada;m=" + home + ";p=" + beside + ";d=4;z=0;s=" + own + ";f=enfeite");
+						const bool s_use = has("ok|{") && nd_of(cid) != nullptr && nd_of(cid)->class_ == own_id && nd_of(cid)->vd.look[LOOK_BASE] == own_id;
+						ne("533 tirardesenho " + own);
+						bool s_no = has("err|Este desenho está em uso por: Bancada.");
+						for (const std::string& bad : std::initializer_list<std::string>{ "0 ro_n_0a1b2c3 X 0", "0 ro_m_0a1b2c3d X 0", "0 ro_n_0a1b2c3G X 0", "0 ro_n_0a1b2c3d %20 0", "0 ro_n_0a1b2c3d X 2", "0 ro_n_0a1b2c3d", "19999 ro_n_0a1b2c3d X 0" }) {
+							put_own(bad);
+							s_no = s_no && has("err|");
+						}
+						ne("534 lista");
+						ne("535 salvar 0 0 e=1;n=B;m=" + home + ";p=" + at + ";d=4;z=0;s=19900;f=enfeite");
+						s_no = s_no && has("err|Este servidor não tem esse desenho.");
+						put_own(own + " ro_n_ffffffff Outra%27 1");
+						const bool s_swap = has(("[" + own + ",\"ro_n_ffffffff\",\"Outra%27\",1]").c_str()) && nid() == own;
+						sd->group = player_group_db.find(0);
+						ne("536 desenhos");
+						const bool s_all = has("ro_n_ffffffff");
+						put_own("0 ro_n_0a1b2c3d X 0");
+						s_no = s_no && has("err|Só GM");
+						sd->group = who;
+						midgard::npcedit_init();
+						ne("537 desenhos");
+						const bool s_db = has("ro_n_ffffffff");
+						midgard::npcedit_step();
+						ne("538 lista");
+						ne("526 apagar " + cid + " " + nrev(cid));
+						ne("539 tirardesenho " + own);
+						const bool s_del = has("ok|{") && !has("ro_n_ffffffff");
+						put_own("0 ro_n_0a1b2c3d X 0");
+						const bool s_fresh = std::atoi(nid().c_str()) == own_id + 1;
+						ne("540 tirardesenho " + nid());
+						ShowInfo("MGT desenho: novo %d usar %d recusas %d trocar %d todos %d banco %d tirar %d numero novo %d (%d)\n", s_new, s_use, s_no, s_swap, s_all, s_db, s_del, s_fresh, own_id);
+						check("npcedit: desenho proprio", s_new && s_use && s_no && s_swap && s_all && s_db && s_del && s_fresh);
+						ShowInfo("MGT conversa: nova %d recusas %d rodar %d (%d %d %d %d %d)\n", c_new, c_no, c_run, once, daily, poor, free_, broke);
+						check("npcedit: conversa por blocos, arte, limites e cobranca", c_new && c_no && c_run && nd_of(cid) == nullptr);
 					}
 					wipe();
 					md.users -= 1;

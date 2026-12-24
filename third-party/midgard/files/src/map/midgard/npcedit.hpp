@@ -7,14 +7,27 @@
 //   hist <id>                  versões gravadas, da mais nova para a mais velha
 //   apagados                   os últimos apagados
 //   ir <id>                    leva o GM para a frente do NPC
+//   desenho <id> <arquivo> <nome> <anda 0|1>   desenho próprio (#1210): id 0 = novo; senão troca o arquivo e o nome em todo NPC que o usa
+//   tirardesenho <id>          só se nenhum NPC usa
+//   desenhos                   qualquer jogador: o client precisa saber que arquivo é cada número. {"d":[[id,arquivo,nome,anda]]}
+//      desenho e tirardesenho devolvem {"id","d"} e avisam todos com "@@event npcvisual"
 //   -> lista: {"map","x","y","rows":[[id,estado,rev,quem,texto]]}; salvar devolve o mesmo com "id"
 //      estado: 0 escondido, 1 no mapa, 2 o mapa não existe, 3 o desenho não existe, 4 o mapa está cheio de NPCs
 //      hist e apagados: {"rows":[[id,quando (UTC),quem,texto]]}
 //
 // Texto de um NPC, campos separados por ";" sempre nesta ordem (nome e fala em encodeURIComponent; o resto é número ou letra simples):
 //   e=<0 escondido|1 no mapa>;n=<nome>;m=<mapa>;p=<x>.<y>;d=<direção 0 norte, 2 oeste, 4 sul, 6 leste>;z=<tamanho 0 normal|1 pequeno|2 grande>;
-//   s=<desenho: ID de NPC, monstro, homúnculo ou classe>[;a=<aparência, só quando s é classe>];f=<janela|fala|enfeite>[;w=<janela>][;t=<fala>]
+//   s=<desenho: ID de NPC, monstro, homúnculo ou classe>[;a=<aparência, só quando s é classe>];f=<janela|fala|conversa|enfeite>[;w=<janela>][;t=<fala>]
+//   [;c=<lado 0 esquerda|1 centro|2 direita>,<arquivo de illust/>][;b=<páginas>]
+//   s de 19123 a 19998 = desenho próprio, arquivo ro_n_<hash> em data/sprite/npc/ (o launcher grava). O número nunca é reusado.
 //   a = sexo.cabelo.cor do cabelo.cor da roupa.roupa alternativa.topo.meio.baixo.capa.arma.escudo.sentado
+//   c = arte de canto: aparece com a fala; numa conversa, é a de toda página que não tem a sua
+//   b = páginas da conversa (#1208), separadas por "|"; a primeira é a do começo. Uma página: campos separados por "&", nesta ordem
+//     u=<número da página, 1 a 999, não muda ao reordenar>  t=<fala>  c=<arte, como acima>
+//     x=<cobra>  g=<dá>   lista por ",": z:<zeny> | i:<item>:<quantos> | h (só em g: cura HP e SP)
+//     l=<limite do que ela dá: 1 uma vez por personagem, 2 por dia por personagem, 3 uma vez por conta, 4 por dia por conta>
+//     o=<opções>  lista por ",": <destino>:<condição>:<texto>; destino = página, 0 = fim, w.<janela> ou m.<mapa>.<x>.<y>; condição "-", n<nível>, z<zeny>, i<item>x<quantos>
+//     f=<sem opções, o que vem depois: p:<página> | w:<janela> | m:<mapa>:<x>:<y>>; sem f, termina
 //   w = nome do registro de janelas do client (patches/JanelaHub.js); o NPC manda "@@event janela <w>"
 //
 // Aplicar: o texto vira um script de NPC do rAthena ("midgard_npc_<id>"), compilado antes de tirar o antigo do mapa: se não compilar, o antigo

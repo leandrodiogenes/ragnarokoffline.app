@@ -19,6 +19,7 @@
 #include "../battle.hpp"
 #include "../clif.hpp"
 #include "../homunculus.hpp"
+#include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../mob.hpp"
 #include "../npc.hpp"
@@ -38,9 +39,25 @@ constexpr int32 CHECK = 3000;             // ms entre uma conferência e outra
 constexpr size_t NAME_BYTES = 23, TALK_BYTES = 1500, TOTAL_MAX = 500;
 constexpr int32 MAP_ROOM = 8;             // vagas de NPC que o mapa guarda para o próprio jogo
 constexpr size_t LOOKS = 12;
+constexpr int32 OWN_MIN = 19123, OWN_MAX = 19998;   // desenhos próprios: o client trata até 19998 como NPC, e o jogo não usa nada dali
+constexpr size_t PAGES = 40, OPTIONS = 8, OPTION_BYTES = 60, LINES_MAX = 10, TEXT_MAX = 28000;
+constexpr int32 ZENY_MAX = 2000000000, AMOUNT_MAX = 30000;
 enum e_state { HIDDEN = 0, SHOWN = 1, NO_MAP = 2, NO_SPRITE = 3, FULL = 4 };
 
+struct s_art { int32 side = -1; std::string file; };
+struct s_thing { char kind = 'z'; int32 id = 0, qty = 0; };   // z zeny, i item, h cura
+struct s_option { int32 to = 0; std::string window, map; int32 x = 0, y = 0; char cond = '-'; int32 a = 0, b = 0; std::string text; };
+struct s_page {
+	int32 uid = 0, limit = 0, next = 0, x = 0, y = 0;
+	std::string talk, window, map;
+	s_art art;
+	std::vector<s_thing> cost, give;
+	std::vector<s_option> options;
+	char after = '-';                     // sem opções: p página, w janela, m mapa
+};
 struct s_npc {
+	s_art art;
+	std::vector<s_page> pages;
 	bool on = true;
 	std::string name, map, kind, window, talk;   // nome e fala já decodificados
 	int32 x = 0, y = 0, dir = 4, size = 0, sprite = 0;
@@ -48,7 +65,9 @@ struct s_npc {
 	std::array<int32, LOOKS> look{};
 };
 struct s_saved { std::string text, by; s_npc npc; };
+struct s_sprite { std::string file, name, by; bool walks = false; };   // nome em encodeURIComponent
 std::map<int32, s_saved> g_saved;
+std::map<int32, s_sprite> g_sprites;
 std::map<int32, std::string> g_live;    // texto que está no mundo
 std::set<int32> g_broken;                 // avisados no log
 bool g_timer = false;
@@ -123,6 +142,195 @@ std::string exname_of(int32 id) { return "midgard_npc_" + std::to_string(id); }
 
 // ---------------------------------------------------------------- texto
 
+bool window_ok(const std::string& s) { return !s.empty() && s.size() <= 40 && s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos; }
+bool map_ok(const std::string& s) { return !s.empty() && s.size() < MAP_NAME_LENGTH && s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos; }
+bool blank(const std::string& s) { return s.find_first_not_of(" \n") == std::string::npos; }
+std::string talk_why(const std::string& raw, std::string& out) {
+	if (!unpct(raw, out))
+		return "Fala inválida.";
+	if (out.size() > TALK_BYTES)
+		return "A fala passou de 1.500 letras.";
+	for (const unsigned char c : out)
+		if (c < 32 && c != '\n')
+			return "Fala inválida.";
+	return "";
+}
+bool parse_art(const std::string& s, s_art& o) {
+	if (s.size() < 7 || s[1] != ',' || s[0] < '0' || s[0] > '2')
+		return false;
+	o.side = s[0] - '0';
+	o.file = s.substr(2);
+	const size_t dot = o.file.rfind('.');
+	const std::string ext = dot != std::string::npos ? o.file.substr(dot) : "";
+	return o.file.size() <= 60 && dot > 0 && (ext == ".bmp" || ext == ".png" || ext == ".jpg")
+		&& o.file.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") == std::string::npos;
+}
+bool parse_things(const std::string& s, bool give, std::vector<s_thing>& out) {
+	for (const std::string& one : split(s, ',')) {
+		const std::vector<std::string> v = split(one, ':');
+		s_thing t;
+		t.kind = one[0];
+		if (give && one == "h") {
+		} else if (v.size() == 2 && v[0] == "z" && digits(v[1], 10) && std::strtoll(v[1].c_str(), nullptr, 10) <= ZENY_MAX)
+			t.qty = num(v[1]);
+		else if (v.size() == 3 && v[0] == "i" && digits(v[1]) && digits(v[2], 5)) {
+			t.id = num(v[1]);
+			t.qty = num(v[2]);
+			if (t.qty > AMOUNT_MAX)
+				return false;
+		} else
+			return false;
+		if (t.kind != 'h' && t.qty < 1)
+			return false;
+		for (const s_thing& other : out)
+			if (other.kind == t.kind && other.id == t.id)
+				return false;
+		out.push_back(t);
+	}
+	return !out.empty() && out.size() <= LINES_MAX;
+}
+bool parse_cond(const std::string& s, s_option& o) {
+	if (s == "-")
+		return true;
+	if (s.size() < 2 || std::strchr("nzi", s[0]) == nullptr)
+		return false;
+	o.cond = s[0];
+	const std::vector<std::string> v = split(s.substr(1), 'x');
+	if (v.size() != (o.cond == 'i' ? 2u : 1u))
+		return false;
+	for (const std::string& n : v)
+		if (!digits(n, 10) || std::strtoll(n.c_str(), nullptr, 10) > ZENY_MAX || num(n) < 1)
+			return false;
+	o.a = num(v[0]);
+	o.b = v.size() > 1 ? num(v[1]) : 0;
+	return true;
+}
+/// Para onde a opção leva: página, fim (0), janela ou outro mapa, sem precisar de uma página no meio.
+bool parse_target(const std::string& s, s_option& o) {
+	const std::vector<std::string> v = split(s, '.');
+	if (v.size() == 1 && digits(s, 3))
+		o.to = num(s);
+	else if (v.size() == 2 && v[0] == "w" && window_ok(v[1]))
+		o.window = v[1];
+	else if (v.size() == 4 && v[0] == "m" && map_ok(v[1]) && digits(v[2], 4) && digits(v[3], 4)) {
+		o.map = v[1];
+		o.x = num(v[2]);
+		o.y = num(v[3]);
+	} else
+		return false;
+	return true;
+}
+std::string target_text(const s_option& o) {
+	return !o.window.empty() ? "w." + o.window : !o.map.empty() ? "m." + o.map + "." + std::to_string(o.x) + "." + std::to_string(o.y) : std::to_string(o.to);
+}
+std::string parse_pages(const std::string& text, std::vector<s_page>& out) {
+	std::set<int32> uids;
+	for (const std::string& raw : split(text, '|')) {
+		s_page p;
+		std::map<char, std::string> f;
+		for (const std::string& part : split(raw, '&'))
+			if (part.size() < 3 || part[1] != '=' || std::strchr("utcxglof", part[0]) == nullptr || !f.emplace(part[0], part.substr(2)).second)
+				return "Conversa inválida.";
+		const std::string where = "Fala " + std::to_string(out.size() + 1) + ": ";
+		if (!digits(f['u'], 3) || (p.uid = num(f['u'])) < 1 || !uids.insert(p.uid).second)
+			return "Conversa inválida.";
+		if (const std::string why = talk_why(f['t'], p.talk); !why.empty())
+			return where + why;
+		if (blank(p.talk))
+			return where + "escreva a fala.";
+		if (f.count('c') != 0 && !parse_art(f['c'], p.art))
+			return where + "arte de canto inválida.";
+		if ((f.count('x') != 0 && !parse_things(f['x'], false, p.cost)) || (f.count('g') != 0 && !parse_things(f['g'], true, p.give)))
+			return where + "confira o que ela cobra e o que ela dá.";
+		if (f.count('l') != 0 && (!digits(f['l'], 1) || (p.limit = num(f['l'])) > 4))
+			return where + "limite inválido.";
+		if (f.count('o') != 0) {
+			bool always = false;
+			for (const std::string& one : split(f['o'], ',')) {
+				const std::vector<std::string> v = split(one, ':');
+				s_option o;
+				if (v.size() != 3 || !parse_target(v[0], o) || !parse_cond(v[1], o) || !unpct(v[2], o.text))
+					return where + "opção inválida.";
+				if (blank(o.text))
+					return where + "escreva o texto de cada opção.";
+				if (o.text.size() > OPTION_BYTES)
+					return where + "uma opção passou de 60 letras.";
+				for (const unsigned char c : o.text)
+					if (c < 32 || c == ':')
+						return where + "o texto da opção não pode ter dois-pontos.";
+				always = always || o.cond == '-';
+				p.options.push_back(o);
+			}
+			if (p.options.size() > OPTIONS)
+				return where + "cabem até 8 opções.";
+			if (!always)
+				return where + "deixe pelo menos uma opção sem condição.";
+		}
+		if (f.count('f') != 0) {
+			const std::vector<std::string> v = split(f['f'], ':');
+			p.after = v[0].size() == 1 ? v[0][0] : '?';
+			if (!p.options.empty())
+				return "Conversa inválida.";
+			if (p.after == 'p' && v.size() == 2 && digits(v[1], 3))
+				p.next = num(v[1]);
+			else if (p.after == 'w' && v.size() == 2 && window_ok(v[1]))
+				p.window = v[1];
+			else if (p.after == 'm' && v.size() == 4 && map_ok(v[1]) && digits(v[2], 4) && digits(v[3], 4)) {
+				p.map = v[1];
+				p.x = num(v[2]);
+				p.y = num(v[3]);
+			} else
+				return where + "escolha o que vem depois.";
+		}
+		out.push_back(p);
+	}
+	if (out.empty())
+		return "A conversa precisa de pelo menos uma fala.";
+	if (out.size() > PAGES)
+		return "A conversa vai até 40 falas.";
+	for (size_t i = 0; i < out.size(); ++i) {
+		bool ok = out[i].after != 'p' || uids.count(out[i].next) != 0;
+		for (const s_option& o : out[i].options)
+			ok = ok && (o.to == 0 || uids.count(o.to) != 0);
+		if (!ok)
+			return "Fala " + std::to_string(i + 1) + ": leva a uma fala que não existe mais.";
+	}
+	return "";
+}
+std::string art_text(const s_art& a) { return std::to_string(a.side) + "," + a.file; }
+std::string things_text(const std::vector<s_thing>& list) {
+	std::string s;
+	for (const s_thing& t : list)
+		s += (s.empty() ? "" : ",") + (t.kind == 'h' ? std::string("h") : t.kind == 'z' ? "z:" + std::to_string(t.qty) : "i:" + std::to_string(t.id) + ":" + std::to_string(t.qty));
+	return s;
+}
+std::string pages_text(const std::vector<s_page>& pages) {
+	std::string s;
+	for (const s_page& p : pages) {
+		s += (s.empty() ? "u=" : "|u=") + std::to_string(p.uid) + "&t=" + pct(p.talk);
+		if (p.art.side >= 0)
+			s += "&c=" + art_text(p.art);
+		if (!p.cost.empty())
+			s += "&x=" + things_text(p.cost);
+		if (!p.give.empty())
+			s += "&g=" + things_text(p.give);
+		if (p.limit != 0)
+			s += "&l=" + std::to_string(p.limit);
+		std::string o;
+		for (const s_option& e : p.options)
+			o += (o.empty() ? "" : ",") + target_text(e) + ":" + e.cond + (e.cond == '-' ? "" : std::to_string(e.a)) + (e.cond == 'i' ? "x" + std::to_string(e.b) : "") + ":" + pct(e.text);
+		if (!o.empty())
+			s += "&o=" + o;
+		if (p.after == 'p')
+			s += "&f=p:" + std::to_string(p.next);
+		else if (p.after == 'w')
+			s += "&f=w:" + p.window;
+		else if (p.after == 'm')
+			s += "&f=m:" + p.map + ":" + std::to_string(p.x) + ":" + std::to_string(p.y);
+	}
+	return s;
+}
+
 /// "" = entendido. Não olha o mundo (mapa, desenho): isso é do check().
 std::string parse(const std::string& text, s_npc& o) {
 	std::map<std::string, std::string> f;
@@ -132,7 +340,7 @@ std::string parse(const std::string& text, s_npc& o) {
 			return "Pedido inválido.";
 	}
 	for (const auto& [k, v] : f)
-		if (std::strchr("enmpdzsafwt", k[0]) == nullptr)
+		if (std::strchr("enmpdzsafwtcb", k[0]) == nullptr)
 			return "Pedido inválido.";
 	if (f["e"] != "0" && f["e"] != "1")
 		return "Pedido inválido.";
@@ -145,7 +353,7 @@ std::string parse(const std::string& text, s_npc& o) {
 		if (c < 32 || std::strchr("#:\"\\", c) != nullptr)
 			return "O nome não pode ter # : \" nem \\.";
 	o.map = f["m"];
-	if (o.map.empty() || o.map.size() >= MAP_NAME_LENGTH || o.map.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+	if (!map_ok(o.map))
 		return "Este mapa não aceita NPC do editor.";
 	const std::vector<std::string> at = split(f["p"], '.');
 	if (at.size() != 2 || !digits(at[0], 4) || !digits(at[1], 4))
@@ -173,19 +381,19 @@ std::string parse(const std::string& text, s_npc& o) {
 	}
 	o.kind = f["f"];
 	o.window = f["w"];
-	if (!unpct(f["t"], o.talk))
-		return "Fala inválida.";
-	if (o.talk.size() > TALK_BYTES)
-		return "A fala passou de 1.500 letras.";
-	for (const unsigned char c : o.talk)
-		if (c < 32 && c != '\n')
-			return "Fala inválida.";
+	if (const std::string why = talk_why(f["t"], o.talk); !why.empty())
+		return why;
+	if (!f["c"].empty() && !parse_art(f["c"], o.art))
+		return "Arte de canto inválida.";
 	if (o.kind == "janela") {
-		if (o.window.empty() || o.window.size() > 40 || o.window.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos)
+		if (!window_ok(o.window))
 			return "Escolha a janela que o NPC abre.";
 	} else if (o.kind == "fala") {
-		if (o.talk.find_first_not_of(" \n") == std::string::npos)
+		if (blank(o.talk))
 			return "Escreva a fala do NPC.";
+	} else if (o.kind == "conversa") {
+		if (const std::string why = parse_pages(f["b"], o.pages); !why.empty())
+			return why;
 	} else if (o.kind != "enfeite")
 		return "Escolha o que o NPC faz.";
 	return "";
@@ -202,14 +410,20 @@ std::string normal(const s_npc& o) {
 	s += ";f=" + o.kind;
 	if (o.kind == "janela")
 		s += ";w=" + o.window;
-	if (o.kind != "enfeite" && o.talk.find_first_not_of(" \n") != std::string::npos)
+	if ((o.kind == "janela" || o.kind == "fala") && !blank(o.talk))
 		s += ";t=" + pct(o.talk);
+	if (o.kind != "enfeite" && o.art.side >= 0)
+		s += ";c=" + art_text(o.art);
+	if (o.kind == "conversa")
+		s += ";b=" + pages_text(o.pages);
 	return s;
 }
 
 // ---------------------------------------------------------------- mundo
 
 bool sprite_ok(const s_npc& o) {
+	if (o.sprite >= OWN_MIN && o.sprite <= OWN_MAX)
+		return !o.person && g_sprites.count(o.sprite) != 0;
 	if (o.person || pcdb_checkid(o.sprite))
 		return o.person && pcdb_checkid(o.sprite);
 	return (npcdb_checkid(o.sprite) && o.sprite != JT_INVISIBLE && o.sprite != JT_HIDDEN_WARP_NPC) || mobdb_checkid(o.sprite) || homdb_checkid(o.sprite);
@@ -228,24 +442,96 @@ e_state state_of(int32 id, const s_npc& o) {
 	const npc_data* nd = live_of(id);
 	return (nd == nullptr || nd->m != m) && mapdata->npc_num >= MAX_NPC_PER_MAP - MAP_ROOM ? FULL : SHOWN;
 }
+/// O rAthena não aceita a barra de escape logo depois de um byte acima de 0x7e (metade de uma letra coreana): ali o texto é partido em dois, somados.
 std::string quoted(const std::string& s) {
 	std::string o = "\"";
 	for (const char c : s) {
-		if (c == '"' || c == '\\')
+		if (c == '"' || c == '\\') {
+			if (static_cast<unsigned char>(o.back()) > 0x7e)
+				o += "\"+\"";
 			o += '\\';
+		}
 		o += c;
 	}
 	return o + "\"";
 }
-/// O corpo do script, com as chaves.
-std::string body_of(const s_npc& o) {
-	std::string s = "{\n";
-	if (o.kind != "enfeite" && !o.talk.empty()) {
-		s += "\tmes " + quoted("[" + o.name + "]") + ";\n";
-		for (const std::string& line : split(o.talk, '\n'))
-			s += "\tmes " + quoted(line.empty() ? " " : line) + ";\n";
-		s += o.kind == "janela" ? "\tclose2;\n" : "\tclose;\n";
+std::string says(const s_npc& o, const std::string& talk, const s_art& art) {
+	std::string s;
+	if (art.side >= 0)
+		s += "\tcutin " + quoted(art.file) + "," + std::to_string(art.side) + ";\n";
+	s += "\tmes " + quoted("[" + o.name + "]") + ";\n";
+	for (const std::string& line : split(talk, '\n'))
+		s += "\tmes " + quoted(line.empty() ? " " : line) + ";\n";
+	return s;
+}
+constexpr const char* BYE = "\tclose2;\n\tcutin \"\",255;\n";
+std::string item_name(int32 id) {
+	const std::shared_ptr<item_data> it = item_db.find(static_cast<t_itemid>(id));
+	return it != nullptr ? it->ename : "#" + std::to_string(id);
+}
+/// Uma página é um rótulo. Cobrança, limite e peso são conferidos antes de qualquer troca: ou tudo acontece, ou nada.
+std::string page_body(int32 id, const s_npc& o, const s_page& p) {
+	const s_art& art = p.art.side >= 0 ? p.art : o.art;
+	const std::string label = "L_" + std::to_string(p.uid), mark = std::string(p.limit > 2 ? "#" : "") + "NE" + std::to_string(id) + "_" + std::to_string(p.uid);
+	const auto refuse = [&](const std::string& when, const std::string& talk) { return "\tif (" + when + ") {\n" + says(o, talk, art) + "\tgoto L_X;\n\t}\n"; };
+	std::string s = label + ":\n", need, list, weight;
+	if (p.limit == 1 || p.limit == 3)
+		s += refuse(mark, "Isso é só uma vez, e você já recebeu.");
+	else if (p.limit != 0)
+		s += "\t.@day = atoi(gettimestr(\"%Y%m%d\",9));\n" + refuse(mark + " == .@day", "Por hoje é só. Volte amanhã.");
+	for (const s_thing& t : p.cost) {
+		need += (need.empty() ? "" : " || ") + (t.kind == 'z' ? "Zeny < " : "countitem(" + std::to_string(t.id) + ") < ") + std::to_string(t.qty);
+		list += "\n- " + std::to_string(t.qty) + (t.kind == 'z' ? " zeny" : " " + item_name(t.id));
 	}
+	if (!need.empty())
+		s += refuse(need, "Você precisa de:" + list);
+	for (const s_thing& t : p.give)
+		if (t.kind == 'i')
+			weight += (weight.empty() ? "" : ",") + std::to_string(t.id) + "," + std::to_string(t.qty);
+	if (!weight.empty())
+		s += refuse("!checkweight(" + weight + ")", "Sua mochila está cheia ou pesada demais. Abra espaço e volte.");
+	for (const s_thing& t : p.cost)
+		s += t.kind == 'z' ? "\tZeny -= " + std::to_string(t.qty) + ";\n" : "\tdelitem " + std::to_string(t.id) + "," + std::to_string(t.qty) + ";\n";
+	if (p.limit != 0)
+		s += "\t" + mark + " = " + (p.limit == 1 || p.limit == 3 ? "1" : ".@day") + ";\n";
+	for (const s_thing& t : p.give)
+		s += t.kind == 'h' ? "\tpercentheal 100,100;\n" : t.kind == 'z' ? "\tZeny += " + std::to_string(t.qty) + ";\n" : "\tgetitem " + std::to_string(t.id) + "," + std::to_string(t.qty) + ";\n";
+	s += says(o, p.talk, art);
+	if (!p.options.empty()) {
+		std::string all, go;
+		for (size_t i = 0; i < p.options.size(); ++i) {
+			const s_option& e = p.options[i];
+			const std::string when = e.cond == 'n' ? "BaseLevel >= " + std::to_string(e.a) : e.cond == 'z' ? "Zeny >= " + std::to_string(e.a) : "countitem(" + std::to_string(e.a) + ") >= " + std::to_string(e.b);
+			all += (all.empty() ? "" : ",") + (e.cond == '-' ? quoted(e.text) : "(" + when + ") ? " + quoted(e.text) + " : \"\"");
+			const std::string picked = "\tif (.@go == " + std::to_string(i + 1) + ") ";
+			if (e.to != 0)
+				go += picked + "goto L_" + std::to_string(e.to) + ";\n";
+			else if (!e.window.empty())
+				go += picked + "{\n\tdispbottom " + quoted("@@event janela " + e.window) + ";\n\tend;\n\t}\n";
+			else if (!e.map.empty())
+				go += picked + "{\n\twarp " + quoted(e.map) + "," + std::to_string(e.x) + "," + std::to_string(e.y) + ";\n\tend;\n\t}\n";
+		}
+		return s + "\t.@go = select(" + all + ");\n\tclear;\n" + go + "\tend;\n";   // o clear fecha a caixa e a arte: a próxima página abre limpa
+	}
+	if (p.after == 'p')
+		return s + "\tnext;\n\tgoto L_" + std::to_string(p.next) + ";\n";
+	s += BYE;
+	if (p.after == 'w')
+		s += "\tdispbottom " + quoted("@@event janela " + p.window) + ";\n";
+	else if (p.after == 'm')
+		s += "\twarp " + quoted(p.map) + "," + std::to_string(p.x) + "," + std::to_string(p.y) + ";\n";
+	return s + "\tend;\n";
+}
+/// O corpo do script, com as chaves.
+std::string body_of(int32 id, const s_npc& o) {
+	std::string s = "{\n";
+	if (o.kind == "conversa") {
+		for (const s_page& p : o.pages)
+			s += page_body(id, o, p);
+		return s + "L_X:\n" + BYE + "\tend;\n}\n";
+	}
+	if (o.kind != "enfeite" && !blank(o.talk))
+		s += says(o, o.talk, o.art) + BYE;
 	if (o.kind == "janela")
 		s += "\tdispbottom " + quoted("@@event janela " + o.window) + ";\n";
 	return s + "\tend;\n}\n";
@@ -263,7 +549,7 @@ void take_out(int32 id) {
 	g_live.erase(id);
 }
 bool put_in(int32 id, const s_npc& o, const std::string& text) {
-	const std::string body = body_of(o);
+	const std::string body = body_of(id, o);
 	script_code* code = parse_script(body.c_str(), "midgard/npcedit", 1, 0);
 	if (code == nullptr)
 		return false;
@@ -307,8 +593,41 @@ std::string answer(const map_session_data& sd, int32 id = 0) {
 	const map_data* mapdata = sd.m >= 0 ? map_getmapdata(sd.m) : nullptr;
 	return "ok|{\"map\":\"" + std::string(mapdata != nullptr ? mapdata->name : "") + "\",\"x\":" + std::to_string(sd.x) + ",\"y\":" + std::to_string(sd.y) + ",\"id\":" + std::to_string(id) + ",\"rows\":[" + rows + "]}";
 }
+bool can_go(const std::string& map, int32 x, int32 y) {
+	const int16 m = map_mapname2mapid(map.c_str());
+	const map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
+	return mapdata != nullptr && mapdata->instance_id <= 0 && x > 0 && y > 0 && x < mapdata->xs && y < mapdata->ys && map_getcell(m, static_cast<int16>(x), static_cast<int16>(y), CELL_CHKREACH);
+}
+/// Itens e mapas da conversa existem? "" = sim.
+std::string check_pages(const s_npc& o) {
+	for (size_t i = 0; i < o.pages.size(); ++i) {
+		const s_page& p = o.pages[i];
+		const std::string where = "Fala " + std::to_string(i + 1) + ": ";
+		for (const s_option& e : p.options) {
+			if (e.cond == 'i' && !item_db.exists(static_cast<t_itemid>(e.a)))
+				return where + "o item " + std::to_string(e.a) + " não existe no servidor.";
+			if (!e.map.empty() && !can_go(e.map, e.x, e.y))
+				return where + "não dá para chegar em " + e.map + " " + std::to_string(e.x) + ", " + std::to_string(e.y) + ".";
+		}
+		for (const std::vector<s_thing>* list : { &p.cost, &p.give })
+			for (const s_thing& t : *list) {
+				const std::shared_ptr<item_data> it = t.kind == 'i' ? item_db.find(static_cast<t_itemid>(t.id)) : nullptr;
+				if (t.kind == 'i' && it == nullptr)
+					return where + "o item " + std::to_string(t.id) + " não existe no servidor.";
+				if (it != nullptr && list == &p.cost && !itemdb_isstackable2(it.get()))
+					return where + it->ename + " não empilha: só dá para cobrar item que empilha, para não levar um equipamento seu com refino ou carta.";
+				if (it != nullptr && !itemdb_isstackable2(it.get()) && t.qty > 20)
+					return where + "dê no máximo 20 de um item que não empilha.";
+			}
+		if (p.after == 'm' && !can_go(p.map, p.x, p.y))
+			return where + "não dá para chegar em " + p.map + " " + std::to_string(p.x) + ", " + std::to_string(p.y) + ".";
+	}
+	return "";
+}
 /// "" = pode gravar assim.
 std::string check(int32 id, const s_npc& o) {
+	if (const std::string why = check_pages(o); !why.empty())
+		return why;
 	const int16 m = map_mapname2mapid(o.map.c_str());
 	const map_data* mapdata = m >= 0 ? map_getmapdata(m) : nullptr;
 	if (mapdata == nullptr)
@@ -375,7 +694,65 @@ std::string go_there(map_session_data& sd, const s_npc& o) {
 		return "err|Não consegui levar você até lá.";
 	return "ok|{}";
 }
+std::string sprites_json(int32 id = 0) {
+	std::string o;
+	for (const auto& [n, s] : g_sprites)
+		o += (o.empty() ? "[" : ",[") + std::to_string(n) + ",\"" + s.file + "\",\"" + s.name + "\"," + (s.walks ? "1" : "0") + "]";
+	return "ok|{\"id\":" + std::to_string(id) + ",\"d\":[" + o + "]}";
+}
+void tell_clients() {
+	s_mapiterator* iter = mapit_geteachpc();
+	for (auto* sd = reinterpret_cast<map_session_data*>(mapit_first(iter)); mapit_exists(iter); sd = reinterpret_cast<map_session_data*>(mapit_next(iter)))
+		if (sd != nullptr && sd->fd > 0 && !population_engine_is_population_pc(sd->id))
+			clif_displaymessage(sd->fd, "@@event npcvisual");
+	mapit_free(iter);
+}
+std::string save_sprite(int32 id, const std::string& file, const std::string& raw, const std::string& walks, const std::string& by) {
+	std::string name;
+	if (file.size() != 13 || file.compare(0, 5, "ro_n_") != 0 || file.find_first_not_of("0123456789abcdef", 5) != std::string::npos || (walks != "0" && walks != "1"))
+		return "err|Desenho inválido.";
+	if (!unpct(raw, name) || blank(name))
+		return "err|Dê um nome ao desenho.";
+	if (name.size() > 60)
+		return "err|O nome do desenho passou de 60 letras.";
+	for (const unsigned char c : name)
+		if (c < 32)
+			return "err|Dê um nome ao desenho.";
+	const s_sprite now = { file, pct(name), by, walks == "1" };
+	const std::string values = "`arquivo` = '" + now.file + "', `nome` = '" + now.name + "', `anda` = " + walks + ", `por` = '" + by + "', `at` = UTC_TIMESTAMP()";
+	if (id != 0) {
+		if (!run("UPDATE `midgard_npcedit_sprite` SET " + values + " WHERE `id` = " + std::to_string(id)))
+			return "err|Não consegui gravar; veja o log do servidor.";
+	} else {
+		if (!run("INSERT INTO `midgard_npcedit_sprite` SET " + values))
+			return "err|Não consegui gravar; veja o log do servidor.";
+		id = static_cast<int32>(Sql_LastInsertId(mmysql_handle));
+		if (id < OWN_MIN || id > OWN_MAX) {
+			run("DELETE FROM `midgard_npcedit_sprite` WHERE `id` = " + std::to_string(id));
+			return "err|Acabaram os números de desenho próprio.";
+		}
+	}
+	g_sprites[id] = now;
+	tell_clients();
+	npcedit_step();
+	return sprites_json(id);
+}
+std::string drop_sprite(int32 id) {
+	std::string who;
+	for (const auto& [n, s] : g_saved)
+		if (s.npc.sprite == id && !s.npc.person)
+			who += (who.empty() ? "" : ", ") + s.npc.name;
+	if (!who.empty())
+		return "err|Este desenho está em uso por: " + who + ".";
+	if (!run("DELETE FROM `midgard_npcedit_sprite` WHERE `id` = " + std::to_string(id)))
+		return "err|Não consegui apagar; veja o log do servidor.";
+	g_sprites.erase(id);
+	tell_clients();
+	return sprites_json();
+}
 std::string handle(map_session_data& sd, const std::string& verb, std::istringstream& in) {
+	if (verb == "desenhos")
+		return sprites_json();
 	if (pc_get_group_level(&sd) < 99)
 		return "err|Só GM 99 cria NPCs.";
 	if (verb == "lista") {
@@ -390,6 +767,14 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	const int32 id = num(word);
 	if (verb == "hist")
 		return old_rows("SELECT `id`, `at`, `por`, `x1` FROM `midgard_npcedit_hist` WHERE `id` = " + std::to_string(id) + " AND `x1` <> '' ORDER BY `hid` DESC LIMIT 30");
+	if (verb == "desenho" || verb == "tirardesenho") {
+		if (id != 0 ? g_sprites.count(id) == 0 : verb != "desenho")
+			return "err|Esse desenho não existe mais.";
+		std::string file, name, walks;
+		if (verb == "tirardesenho")
+			return drop_sprite(id);
+		return in >> file >> name >> walks ? save_sprite(id, file, name, walks, pct(sd.status.name)) : "err|Pedido inválido.";
+	}
 	const auto it = g_saved.find(id);
 	if (id != 0 && it == g_saved.end())
 		return "err|Esse NPC não existe mais. Feche e abra a janela.";
@@ -420,9 +805,11 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 		if (id == 0 && g_saved.size() >= TOTAL_MAX)
 			return "err|O editor guarda até 500 NPCs. Apague algum antes.";
 		const std::string clean = quote_free(normal(npc));
+		if (clean.size() > TEXT_MAX)
+			return "err|A conversa ficou grande demais. Divida em dois NPCs.";
 		if (id != 0 && clean == it->second.text)
 			return answer(sd, id);
-		script_code* code = parse_script(body_of(npc).c_str(), "midgard/npcedit", 1, 0);
+		script_code* code = parse_script(body_of(id, npc).c_str(), "midgard/npcedit", 1, 0);
 		if (code == nullptr)
 			return "err|O servidor não entendeu a fala. O NPC continua como estava.";
 		script_free_code(code);
@@ -466,10 +853,13 @@ int32 npcedit_step() {
 
 void npcedit_init() {
 	g_saved.clear();
+	g_sprites.clear();
 	g_live.clear();
 	g_broken.clear();
 	if (!ready())
 		return;
+	for (const auto& r : rows_of("SELECT `id`, `arquivo`, `nome`, `anda`, `por` FROM `midgard_npcedit_sprite`", 5))
+		g_sprites[num(r[0])] = { r[1], r[2], r[4], r[3] == "1" };
 	for (const auto& r : rows_of("SELECT `id`, `x`, `por` FROM `midgard_npcedit`", 3)) {
 		s_npc npc;
 		if (const std::string why = parse(r[1], npc); !why.empty()) {
@@ -488,6 +878,7 @@ void npcedit_init() {
 }
 void npcedit_final() {
 	g_saved.clear();
+	g_sprites.clear();
 	g_live.clear();
 	g_broken.clear();
 }

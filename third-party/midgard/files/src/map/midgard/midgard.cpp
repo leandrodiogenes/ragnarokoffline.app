@@ -844,6 +844,18 @@ const std::vector<s_step>& core_steps() {
 			"INSERT IGNORE INTO `midgard_npcedit` (`id`, `x`, `por`, `at`) VALUES (1, 'e=1;n=Mestre%20Alquimista;m=arpg_hub;p=161.124;d=4;z=0;s=744;f=janela;w=Alquimia', 'Midgard', UTC_TIMESTAMP())",
 			"INSERT INTO `midgard_npcedit_hist` (`id`, `x0`, `x1`, `por`, `at`) SELECT `id`, '', `x`, `por`, `at` FROM `midgard_npcedit` WHERE `id` = 1",
 		} },
+		// Desenho próprio de NPC (#1210): número -> arquivo em data/sprite/npc/. O AUTO_INCREMENT não devolve número apagado.
+		{ 47, "Editor de NPCs: desenhos próprios", {
+			"CREATE TABLE IF NOT EXISTS `midgard_npcedit_sprite` ("
+			" `id` smallint unsigned NOT NULL AUTO_INCREMENT,"
+			" `arquivo` varchar(24) NOT NULL,"
+			" `nome` varchar(200) NOT NULL,"
+			" `anda` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB AUTO_INCREMENT=19123 DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
