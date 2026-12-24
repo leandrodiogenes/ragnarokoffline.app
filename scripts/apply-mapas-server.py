@@ -7,6 +7,8 @@ Um mapa nativo vai para as tabelas base, que o import não apaga:
   - db/re/map_cache.dat   a grade do mapa (.gat, com a água do .rsw), no formato do mapcache.cpp
   - db/map_index.txt      o nome, sem índice (o rAthena continua a numeração)
   - conf/maps_athena.conf "map: <mapa>"
+patches/mapas/removidos.json (lista de nomes, escrita pela tela Importar mapa, #1054): mapa removido sai das três tabelas; se é um nome
+oficial, volta a grade oficial (vendor/rathena). Precisa ser explícito porque a camada de baixo da imagem pode já ter o mapa.
 Idempotente: rodar de novo troca o mapa pela versão atual. Chamado pelo bake-bounty-image.py.
 Pasta de um mapa: mapa.json (nome, céu, nuvens, música, efeito) + data/<mapa>.gat/.gnd/.rsw e o minimapa.
 O lado do client é o scripts/mapas-client.py. Doc: ro-source/docs/eventos/GUIA.md.
@@ -78,7 +80,10 @@ def write_cache(maps) -> bytes:
 def main():
     root, server = map(Path, sys.argv[1:3])
     folders = sorted(p.parent for p in (root / 'patches/mapas').glob('*/mapa.json'))
-    if not folders:
+    gone_path = root / 'patches/mapas/removidos.json'
+    gone = json.loads(gone_path.read_text(encoding='utf-8')) if gone_path.is_file() else []
+    gone = [name for name in gone if not (root / 'patches/mapas' / name / 'mapa.json').is_file()]
+    if not folders and not gone:
         print('no native maps')
         return
     cache_path = server / 'db/re/map_cache.dat'
@@ -91,6 +96,16 @@ def main():
     index = index_path.read_text(encoding='utf-8')
     conf = conf_path.read_text(encoding='utf-8')
     names = []
+    if gone:
+        stock = root / 'vendor/rathena/db'
+        stock_maps = {m[0]: m for m in read_cache((stock / 're/map_cache.dat').read_bytes())}
+        stock_index = {line.split()[0] for line in (stock / 'map_index.txt').read_text(encoding='utf-8').splitlines() if line.split() and not line.startswith('//')}
+        for name in gone:
+            maps = [m for m in maps if m[0] != name] + ([stock_maps[name]] if name in stock_maps else [])
+            if name not in stock_index:
+                index = ''.join(line for line in index.splitlines(True) if line.startswith('//') or line.split()[:1] != [name])
+                conf = ''.join(line for line in conf.splitlines(True) if line.split() != ['map:', name])
+        print('removed native maps:', ', '.join(gone))
     for folder in folders:
         name = json.loads((folder / 'mapa.json').read_text(encoding='utf-8'))['nome']
         if len(name) >= NAME_LEN:

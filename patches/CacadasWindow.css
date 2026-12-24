@@ -355,6 +355,20 @@
 #CacadasWindow .cw-fila-modo { height: 26px; background: var(--ui-panel); color: var(--ui-tx); border: 1px solid var(--ui-line); border-radius: 5px; }
 #CacadasWindow .cw-fila-go { margin-left: auto; }
 
+/* ---- Coletar tudo (#1186): faixa presa no alto da aba Ativas e o quadro do resultado ---- */
+#CacadasWindow .cw-coleta {
+	position: sticky; top: 0; z-index: 4; flex: none; box-sizing: border-box; height: 52px; display: flex; align-items: center; gap: 8px; margin: 0 0 2px; padding: 8px 10px;
+	background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: 7px; font-size: calc(var(--ui-fs) - 1px);
+}
+#CacadasWindow .cw-coleta-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: bold; color: var(--ui-gold); font-variant-numeric: tabular-nums; }
+#CacadasWindow .cw-coleta .cw-btn { flex: none; white-space: nowrap; }
+#CacadasWindow .cw-coleta-dlg > .box { width: min(560px, 92%); max-height: 88%; display: flex; flex-direction: column; overflow: hidden; }
+#CacadasWindow .cw-coleta-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 12px; }
+#CacadasWindow .cw-coleta-de { padding: 8px 0; border-top: 1px solid var(--ui-line); }
+#CacadasWindow .cw-coleta-de:first-child { border-top: 0; }
+#CacadasWindow .cw-coleta-de h4 { margin: 0 0 6px; font: 600 var(--ui-fs) var(--ui-font); color: var(--ui-tx); }
+#CacadasWindow .cw-coleta-de .cw-warn { margin: 6px 0 0; }
+
 /* ---- Filtro da aba Ativas (#841): Todas · MVP · Semanais · Diárias ---- */
 #CacadasWindow .cw-filtro { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: calc(var(--ui-fs) - 1px); }
 #CacadasWindow .cw-filtro-t { color: var(--ui-tx-2); }
@@ -472,7 +486,8 @@
 #CacadasWindow .gp-who .gp-seta { width: 10px; color: var(--ui-tx-3); font-size: 10px; }
 #CacadasWindow .gp-who.fechado { opacity: .85; }
 #CacadasWindow .gp-sub { margin: 6px 4px 2px; color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-#CacadasWindow .gp-fila { position: sticky; top: 0; z-index: 3; margin-bottom: 6px; flex-wrap: wrap; }
+/* presa logo abaixo da faixa de coletar (52 px), com fundo opaco: os cartões passam por trás das duas */
+#CacadasWindow .gp-fila { position: sticky; top: 52px; z-index: 3; margin-bottom: 6px; flex-wrap: wrap; background: linear-gradient(var(--ui-tile), var(--ui-tile)), var(--ui-bg); }
 #CacadasWindow .gp-subtabs { position: sticky; top: 0; z-index: 4; display: flex; margin-bottom: 6px; background: var(--ui-bg); }
 #CacadasWindow .gp-subtabs button { flex: 1; }
 #CacadasWindow .gp-sec { margin: 6px 2px 4px; }

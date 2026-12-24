@@ -18,6 +18,7 @@ import { get, post, createAssets, hostName } from './host.js';
 import { Markers, drawLabels } from './markers.js';
 import { renderPanel, PANEL_TOOLS } from './panels.js';
 import { openDialog, newMapDialog, testDialog } from './dialogs.js';
+import { PREFIXO, ehDoJogo, antesDeSalvar, textoSalvo, preparaBarra } from './versoes.js';   // mapas do jogo (#1053)
 import { pageCommands } from './remote.js';
 
 const $ = id => document.getElementById(id);
@@ -57,14 +58,14 @@ export function setDirty(on = true) {
 
 function syncButtons() {
 	const open = !!E.doc;
-	for (const id of ['btn-save', 'btn-check', 'btn-test']) $(id).disabled = !open;
+	for (const id of ['btn-save', 'btn-check', 'btn-test', 'btn-versoes']) if ($(id)) $(id).disabled = !open;
 	$('btn-undo').disabled = !E.history || !E.history.undoStack.length;
 	$('btn-redo').disabled = !E.history || !E.history.redoStack.length;
 	$('btn-undo').title = E.history && E.history.undoStack.length ? `Undo ${E.history.undoStack.at(-1).label} (Ctrl+Z)` : 'Undo (Ctrl+Z)';
 	$('btn-redo').title = E.history && E.history.redoStack.length ? `Redo ${E.history.redoStack.at(-1).label} (Ctrl+Shift+Z)` : 'Redo';
 	$('empty').hidden = open;
 	$('map-title').textContent = open ? E.doc.name : 'No map open';
-	$('map-sub').textContent = open ? `${E.doc.gat.width}×${E.doc.gat.height} · mod ${E.mod || '(not saved yet)'}${E.doc.source && E.doc.source.kind === 'client' ? ` · from ${E.doc.source.map}` : ''}` : '';
+	$('map-sub').textContent = open ? `${E.doc.gat.width}×${E.doc.gat.height} · ${ehDoJogo(E.mod) ? 'mapa do jogo' : `mod ${E.mod || '(not saved yet)'}`}${E.doc.source && E.doc.source.kind === 'client' ? ` · from ${E.doc.source.map}` : ''}` : '';
 	for (const b of document.querySelectorAll('#tools button')) { b.classList.toggle('on', b.dataset.tool === E.tool); b.disabled = !open && b.dataset.tool !== 'map'; }
 }
 
@@ -188,6 +189,7 @@ export async function openMap({ mod, map, as, discard = false, remote = false } 
 	}
 	map = String(map || '').toLowerCase().replace(/\.(rsw|gnd|gat)$/, '');
 	if (!map) throw new Error('which map?');
+	if (!mod && E.context?.nativos) mod = PREFIXO + (as || map);   // o próprio mapa do jogo, sem mod
 	const project = mod ? await get(`api/project?mod=${encodeURIComponent(mod)}`) : null;
 	if (!mod) await post('api/open-mod', { mod: null });
 	E.assets.forget();
@@ -211,6 +213,7 @@ export async function newMap({ mod, name, width = 80, height = 80, texture, disc
 		if (remote) throw new Error(`${E.doc.name} has unsaved changes: map.save first, or pass discard: true.`);
 		if (!(await ask({ title: 'Unsaved changes', text: `Discard the unsaved changes to ${E.doc.name}?`, ok: 'Discard' }))) return null;
 	}
+	if (E.context?.nativos) mod = PREFIXO + String(name || '').toLowerCase();
 	if (!mod) throw new Error('A new map needs a mod to live in: give it a name (letters, digits, - and _).');
 	const project = await get(`api/project?mod=${encodeURIComponent(mod)}`);
 	E.assets.forget();
@@ -276,6 +279,8 @@ export async function save({ silent = false, mod = null, override = false, remot
 		E.mod = mod;
 		E.project = await get(`api/project?mod=${encodeURIComponent(mod)}`);
 	}
+	const jogo = ehDoJogo(E.mod) || (!E.mod && E.context?.nativos);
+	if (jogo && !(await antesDeSalvar(E, { remote, override }))) return null;
 	if (!E.mod) {
 		if (remote) throw new Error('This map is in no mod yet: map.save with mod: "<folder name>".');
 		const name = await ask({ title: 'Save into a mod', text: 'Which mod should this map go in? A new folder in your mods is made for it.', input: `${E.doc.name.replace(/_/g, '-')}-map`, ok: 'Save', pattern: /^[A-Za-z0-9_-]{1,64}$/, invalid: 'Letters, digits, - and _.' });
@@ -283,7 +288,7 @@ export async function save({ silent = false, mod = null, override = false, remot
 		E.mod = name;
 		E.project = await get(`api/project?mod=${encodeURIComponent(name)}`);
 	}
-	if (E.doc.source && E.doc.source.kind === 'client' && E.doc.name === E.doc.source.map && !E.overrideOk && !override) {
+	if (!jogo && E.doc.source && E.doc.source.kind === 'client' && E.doc.name === E.doc.source.map && !E.overrideOk && !override) {
 		const why = `${E.doc.name} is an official map. Saving it into ${E.mod} replaces it for everyone with the mod switched on — its ground, and its map cache on the server. Rename it (Map → Name) to make a new map instead.`;
 		if (remote) throw new Error(`${why} Pass override: true to save it as an override anyway, or map.rename first.`);
 		if (!(await ask({ title: 'Override an official map?', text: why, ok: 'Save as an override' }))) return null;
@@ -301,12 +306,12 @@ export async function save({ silent = false, mod = null, override = false, remot
 	E.assets.forget(minimapPath(E.doc.name).toLowerCase());
 	E.sel = new Set(keepSel.filter(k => typeof k === 'number'));
 	E.savedAt = new Date();
-	E.doc.source = { ...(E.doc.source || {}), kind: 'mod' };
+	E.doc.source = { ...(E.doc.source || {}), kind: 'mod', ...(jogo ? { map: E.doc.name } : {}) };
 	setDirty(false);
 	rebuildMarkers();
 	renderPanel(E);
 	syncButtons();
-	if (!silent) toast(`Saved ${E.doc.name} into mods/${E.mod}: ${answer.written.length} files${built.summary.length ? ' (' + built.summary.join('; ') + ')' : ''}.`);
+	if (jogo) { if (!silent) toast(textoSalvo(E.doc.name, answer), false, 8000); } else if (!silent) toast(`Saved ${E.doc.name} into mods/${E.mod}: ${answer.written.length} files${built.summary.length ? ' (' + built.summary.join('; ') + ')' : ''}.`);
 	clearRecovery();
 	return { mod: E.mod, dir: answer.dir, written: answer.written, summary: built.summary };
 }
@@ -911,6 +916,7 @@ async function boot() {
 	$('btn-save').onclick = () => save().catch(e => toast(e.message, true));
 	$('btn-check').onclick = async () => { await check(); setTool('check'); };
 	$('btn-test').onclick = () => testDialog(E);
+	if (E.context.nativos) preparaBarra(E);
 	$('btn-top').onclick = () => { R.camera.pitch = R.camera.pitch > 85 ? 55 : 90; E.redraw = true; };
 	$('btn-reset-view').onclick = () => E.doc && fitView();
 	$('btn-shot').onclick = () => { if (!E.doc) return; const a = document.createElement('a'); a.href = screenshot(); a.download = `${E.doc.name}-${Date.now()}.png`; a.click(); };
@@ -931,4 +937,4 @@ async function boot() {
 
 boot();
 
-export { cellToRsw, hostName, renderPanel };
+export { cellToRsw, hostName, renderPanel, renderPanelTool };

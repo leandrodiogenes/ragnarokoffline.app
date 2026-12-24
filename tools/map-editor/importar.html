@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Importar mapa</title>
+<!-- Importar mapa baixado da internet (#1054). Nosso, fora do editor original. Página: ui/importar.js; servidor: server/importar.js. -->
+<!--HOST-->
+<style>
+:root{--navy:#22324d;--ink:#2f3e57;--muted:#5f6e84;--blue:#2f6fb3;--blue2:#3d86d1;--sec:rgba(227,236,246,.85);--line:rgba(160,182,210,.55);--ok:#238055;--warn:#a5620a;--bad:#c23a33}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:13px "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#eaf2fb;display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+.bar{height:48px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}
+.bar b{font-size:15px;color:var(--navy)}.bar small{color:var(--muted)}
+.pick{flex:none;height:76px;margin:14px 16px 0;padding:0 16px;display:flex;align-items:center;gap:14px;border:2px dashed #9dbbdc;border-radius:12px;background:#f7fbff}
+.pick.sobre{border-color:var(--blue);background:#e3f0ff}
+.pick .t{flex:1;min-width:0}.pick b,.pick small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pick b{color:var(--navy)}.pick small{color:var(--muted);min-height:18px}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;font-weight:600;cursor:pointer;white-space:nowrap;text-decoration:none;color:inherit}
+.btn:hover:enabled,a.btn:hover{border-color:var(--blue2)}.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}.btn.pri:hover:enabled{background:var(--blue2)}.btn:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--blue2);outline-offset:1px}
+.cols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(280px,400px) 1fr;gap:14px;padding:14px 16px}
+.card{min-height:0;min-width:0;display:flex;flex-direction:column;border-radius:12px;background:#fff;border:1px solid var(--line);overflow:hidden}
+.h{flex:none;padding:10px 14px;font-weight:700;color:var(--navy);background:var(--sec);border-bottom:1px solid var(--line);display:flex}.h span{margin-left:auto;font-weight:400;color:var(--muted)}
+.maps{flex:1;overflow-y:scroll;padding:10px;display:flex;flex-direction:column;gap:8px}
+.m{flex:none;display:grid;grid-template-columns:22px 74px 1fr;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.m:hover{border-color:var(--blue2)}.m.on{border-color:var(--blue);background:#eef6ff}
+.m img,.m .sem{width:74px;height:74px;border-radius:7px;background:#141414;object-fit:contain}.m>div{min-width:0}.m b{color:var(--navy);font-size:14px;display:block;overflow:hidden;text-overflow:ellipsis}.m small{display:block;color:var(--muted);min-height:18px}
+.tag{display:inline-block;padding:1px 8px;border-radius:9px;font-size:11.5px;font-weight:600;margin-top:4px}.tag.ok{background:#dcf3e7;color:#17694a}.tag.warn{background:#fdeccd;color:#7d4b05}.tag.bad{background:#fbdedb;color:#a8352e}
+.det{flex:1;min-height:0;display:grid;grid-template-columns:220px 1fr;gap:16px;padding:14px;overflow-y:scroll;align-content:start}
+.det img,.det .sem{width:220px;height:220px;border-radius:10px;background:#141414;object-fit:contain}.det .cap{margin-top:6px;color:var(--muted);min-height:36px}
+.f{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;margin-bottom:8px}.f input{width:100%;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.f small{grid-column:2;color:var(--muted);min-height:36px;line-height:18px}.f small.bad{color:var(--bad)}
+.ck{list-style:none;margin:10px 0 0;padding:0;border-top:1px solid var(--line)}.ck li{display:grid;grid-template-columns:22px 1fr;gap:6px;padding:7px 0;border-bottom:1px solid var(--line)}
+.ck .i{font-weight:700;text-align:center}.ck .ok{color:var(--ok)}.ck .warn{color:var(--warn)}.ck .bad{color:var(--bad)}.ck small{display:block;color:var(--muted);overflow-wrap:anywhere}.ck select{margin-top:5px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff}
+.foot{flex:none;height:60px;display:flex;align-items:center;gap:10px;padding:0 16px;background:#fff;border-top:1px solid var(--line)}.foot span{flex:1;color:var(--muted);min-width:0}
+.vazio{flex:1;display:grid;place-items:center;color:var(--muted);text-align:center;padding:20px}.det .vazio{grid-column:1/3;min-height:220px}
+dialog{width:540px;max-width:92%;padding:20px 22px;border:0;border-radius:14px;color:inherit;box-shadow:0 18px 50px rgba(20,40,70,.35)}dialog::backdrop{background:rgba(34,50,77,.35)}
+dialog h3{margin:0 0 8px;color:var(--navy)}dialog p{margin:0 0 10px;line-height:1.5}dialog .b{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap}#dp{min-height:132px}
+#aviso{position:fixed;left:50%;top:60px;transform:translateX(-50%);max-width:80%;padding:10px 16px;border-radius:10px;background:#fbdedb;color:#8e2a24;border:1px solid #eab0aa;box-shadow:0 8px 24px rgba(20,40,70,.25);opacity:0;pointer-events:none;transition:opacity .15s;z-index:5}#aviso.on{opacity:1;pointer-events:auto;cursor:pointer}
+@media (max-width:820px){.det{grid-template-columns:1fr}.det .vazio{grid-column:1}}
+.abas{margin-left:auto;display:flex;gap:6px}.abas button{padding:6px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;font-weight:600;cursor:pointer}.abas button:hover{border-color:var(--blue2)}.abas button[aria-selected=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.vista{flex:1;min-height:0;display:flex;flex-direction:column}.vista[hidden]{display:none}
+#vMeus{padding:14px 16px;gap:14px}#vMeus .card{flex:3}#vMeus .card.rem{flex:2}
+.lista{flex:1;overflow-y:scroll;padding:10px;display:flex;flex-direction:column;gap:8px}
+.l{flex:none;display:grid;grid-template-columns:74px 1fr 190px 370px;gap:14px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;min-height:92px}
+.l img,.l .sem{width:74px;height:74px;border-radius:7px;background:#141414;object-fit:contain}.l>div{min-width:0}.l b{color:var(--navy);font-size:14px}.l small{display:block;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.l .acoes{display:flex;gap:8px;justify-content:flex-end}.l .acoes .btn{padding:7px 11px}.btn.sai{color:var(--bad)}
+</style>
+</head>
+<body>
+<div class="bar"><b>Importar mapa</b><small>O pacote original não é alterado, e nada dele é executado.</small><div class="abas" role="tablist"><button role="tab" id="aImportar" aria-selected="true">Importar</button><button role="tab" id="aMeus" aria-selected="false">Meus mapas</button></div></div>
+<div class="vista" id="vImportar">
+<div class="pick" id="pick">
+  <div class="t"><b id="arq">Arraste aqui um .zip, .rar, .7z, .grf ou uma pasta</b><small id="arqs">Serve também o zip do explorador de GRF.</small></div>
+  <button class="btn" id="bArq">Escolher arquivo…</button><button class="btn" id="bPasta">Escolher pasta…</button>
+  <input type="file" id="iArq" multiple hidden accept=".zip,.rar,.7z,.grf,.gat,.gnd,.rsw,.bmp"><input type="file" id="iPasta" webkitdirectory hidden>
+</div>
+<div class="cols">
+  <div class="card"><div class="h">Mapas no pacote<span id="n"></span></div><div class="maps" id="maps"></div></div>
+  <div class="card"><div class="h">Conferência<span id="dn"></span></div><div class="det" id="det"></div></div>
+</div>
+<div class="foot"><span id="msg" role="status"></span><button class="btn" id="imp" disabled>Importar</button><button class="btn pri" id="ins" disabled>Importar e instalar no jogo</button></div>
+</div>
+<div class="vista" id="vMeus" hidden>
+  <div class="card"><div class="h">Meus mapas<span id="mN"></span></div><div class="lista" id="mLista"></div></div>
+  <div class="card rem"><div class="h">Removidos<span>guardados com a Original e as Versões; dá para trazer de volta</span></div><div class="lista" id="rLista"></div></div>
+</div>
+<div id="aviso" role="alert"></div>
+<dialog id="dlg"><h3 id="dt"></h3><div id="dp"></div><div class="b"><a class="btn" id="dEditor" target="_blank">Abrir no editor de mapas</a><button class="btn" id="dInst">Instalar no jogo</button><button class="btn pri" id="dFecha">Fechar</button></div></dialog>
+<dialog id="dlgP"><h3 id="pt"></h3><div id="pp" style="min-height:110px"></div><div class="b"><button class="btn" id="pNao">Cancelar</button><button class="btn pri" id="pSim"></button></div></dialog>
+<script type="module" src="ui/importar.js"></script>
+</body>
+</html>

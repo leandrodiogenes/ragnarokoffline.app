@@ -3079,6 +3079,55 @@ void midgard_selftest() {
 			const std::string trial = midgard::treino_trial_test();
 			ShowInfo("MGT alvo do teste: %s\n", trial.c_str());
 			check("treino: alvo do Testar morre e não volta; renasce só com a opção; parado não ataca; imortal luta e não morre; tirar tira", trial == "1111111111");
+			{
+				block_list* const was_prev = sd->prev;
+				block_list inside{};
+				const int16 was_m = sd->m;
+				sd->m = map_mapname2mapid("prt_fild08");
+				sd->prev = &inside;
+				const std::string alive_again = midgard::treino_revive_test(*sd);
+				ShowInfo("MGT renascer: %s\n", alive_again.c_str());
+				check("treino: renascer de graça só morto e só no Campo", alive_again == "1111");
+				if (npc_name2id("cacadas_ctrl") != nullptr) {   // Caçadas: #1095 e #1186
+					const int32 was_id = sd->id;
+					sd->id = sd->status.account_id;
+					sd->type = BL_PC;
+					map_addiddb(sd);
+					auto ok = []() { return mapreg_readreg(reference_uid(add_str("$@mgt_cac"), 0)); };
+					npc_do_atcmd_event(sd, "@cacadasui", "1 status", "cacadas_ctrl::OnRequest");   // sorteia o quadro e a semana de agora
+					npc_event(sd, "MidgardTest::OnCacMorte", 0);
+					npc_event(sd, "cacadas_ctrl::OnPCDieEvent", 0);
+					npc_event(sd, "MidgardTest::OnCacMorteVer", 0);
+					check("cacadas: sem morrer so falha no mapa dela ou no do campeao vivo", ok() == 111111);
+					npc_event(sd, "MidgardTest::OnCacTudo", 0);
+					npc_do_atcmd_event(sd, "@cacadasui", "2 claim-all", "cacadas_ctrl::OnRequest");
+					npc_event(sd, "MidgardTest::OnCacTudoVer", 0);
+					check("cacadas: coletar tudo paga as prontas e deixa as outras", ok() == 11111111);
+					npc_do_atcmd_event(sd, "@cacadasui", "3 claim-all", "cacadas_ctrl::OnRequest");
+					npc_event(sd, "MidgardTest::OnCacTudoVer", 0);
+					check("cacadas: coletar de novo nao paga duas vezes", ok() == 11111111);
+					{   // bônus de EXP de cada personagem; morto não recebe e a caçada fica
+						const status_data st = sd->battle_status;
+						const mmo_charstatus cs = sd->status;
+						sd->battle_status.max_hp = 1000;
+						sd->battle_status.hp = 0;
+						npc_event(sd, "MidgardTest::OnCacExp", 0);
+						npc_do_atcmd_event(sd, "@cacadasui", "4 claim-all", "cacadas_ctrl::OnRequest");
+						npc_event(sd, "MidgardTest::OnCacExpMorto", 0);
+						check("cacadas: morto nao recebe EXP e a cacada fica", ok() == 11);
+						sd->battle_status.hp = 1000;
+						npc_do_atcmd_event(sd, "@cacadasui", "5 claim-all", "cacadas_ctrl::OnRequest");
+						npc_event(sd, "MidgardTest::OnCacExpVer", 0);
+						check("cacadas: EXP com o bonus do personagem, a que da bonus primeiro", ok() == 111);
+						status_change_end(sd, SC_EXPBOOST);
+						sd->battle_status = st;
+						sd->status = cs;
+					}
+					sd->id = was_id;
+				}
+				sd->prev = was_prev;
+				sd->m = was_m;
+			}
 			if (mob_data* gone = map_id2md(live_id); gone != nullptr)
 				unit_free(gone, CLR_OUTSIGHT);
 			ShowInfo("MGT atributos: %d%d%d%d%d%d%d%d%d%d%d%d%d%d%d\n", a_get, a_db, a_live, a_orig, a_list, a_hist, a_undo, a_undo2, a_norm, a_reload, a_boot, a_min, a_key, a_all, a_reset);

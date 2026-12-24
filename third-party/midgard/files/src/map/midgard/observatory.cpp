@@ -25,6 +25,7 @@
 #include "../itemdb.hpp"
 #include "../log.hpp"
 #include "../map.hpp"
+#include "../mapreg.hpp"
 #include "../mob.hpp"
 #include "../npc.hpp"
 #include "../pc.hpp"
@@ -190,6 +191,7 @@ void observatory_config() {
 
 void observatory_init() {
 	observatory_config();
+	mapreg_setreg(reference_uid(add_str("$@mg_xp_on"), 0), 1);   // NPC: este servidor conta a EXP entregue (quest_exp)
 	if (!g_timer) {
 		add_timer_func_list(observatory_timer, "midgard_observatory_timer");
 		add_timer_interval(gettick() + TICK_INTERVAL, observatory_timer, 0, 0, TICK_INTERVAL);
@@ -293,7 +295,19 @@ void obs_workshop(const map_session_data& sd, const char* metric, const char* ki
 		add(sd, metric, kind, detail, qty, amount);
 }
 
+/// EXP dada por NPC (getexp), já com o bônus do personagem, a taxa do clã e o teto do nível: o NPC lê a soma antes e depois da
+/// entrega (#1186). @mg_xpn = quantas vezes entrou (morto ou fora do mapa, o pc_gainexp não chega aqui e nada é contado).
+static void quest_exp(map_session_data& sd, uint64 base, uint64 job) {
+	static const int64 regs[3] = { static_cast<int64>(reference_uid(add_str("@mg_xpb"), 0)), static_cast<int64>(reference_uid(add_str("@mg_xpj"), 0)),
+		static_cast<int64>(reference_uid(add_str("@mg_xpn"), 0)) };
+	const int64 more[3] = { static_cast<int64>(base), static_cast<int64>(job), 1 };
+	for (int32 i = 0; i < 3; ++i)
+		pc_setreg(&sd, regs[i], pc_readreg(&sd, regs[i]) + more[i]);
+}
+
 void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uint64 job) {
+	if (src == nullptr && !population_engine_is_population_pc(sd.id))
+		quest_exp(const_cast<map_session_data&>(sd), base, job);
 	if (!counts(sd))
 		return;
 	const char* from = src != nullptr && src->type == BL_MOB ? "mob" : "other";

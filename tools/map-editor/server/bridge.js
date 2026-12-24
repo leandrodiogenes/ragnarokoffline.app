@@ -27,6 +27,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { createRemote } from './remote.js';
+import { mapaDe } from './nativos.js';
+import { createImportar } from './importar.js';
 
 const MOD_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_BODY = 256 * 1024 * 1024;
@@ -82,6 +84,7 @@ function findCaseless(root, rel) {
  *   stack(args, input)         -> Promise<string>, `ragnarok-stack` (may throw)
  *   action(name, body)         -> Promise<any>, the app-only actions (may be null)
  *   log(text)
+ *   nativos                    createNativos(...): save into the game's own maps instead of mods (ours, #1053), or absent
  */
 export function createBridge(host) {
 	const modsDir = () => path.join(host.stateDir(), 'mods');
@@ -92,7 +95,11 @@ export function createBridge(host) {
 	let openMod = null;
 	const cache = new Map();
 
+	const importar = host.nativos ? createImportar({ nativos: host.nativos, doCliente: assetFromServer, mapas: maps, log: host.log }) : null;   // #1054
+	const doJogo = mod => (host.nativos ? mapaDe(mod) : null);   // jogo:<mapa> (#1053)
+
 	function modDir(name) {
+		if (doJogo(name)) return host.nativos.raiz(doJogo(name));
 		if (!MOD_NAME.test(name || '')) throw new Error(`"${name}" is not a mod name: letters, digits, - and _`);
 		return path.join(modsDir(), name);
 	}
@@ -147,7 +154,7 @@ export function createBridge(host) {
 	}
 
 	function listProjects() {
-		const out = [];
+		const out = host.nativos ? host.nativos.lista() : [];
 		let dirs = [];
 		try { dirs = fs.readdirSync(modsDir(), { withFileTypes: true }).filter(d => d.isDirectory() && MOD_NAME.test(d.name)); } catch { /* none yet */ }
 		for (const d of dirs) {
@@ -158,12 +165,15 @@ export function createBridge(host) {
 			try { manifest = JSON.parse(fs.readFileSync(path.join(modsDir(), d.name, 'mod.json'), 'utf8')); } catch { /* none */ }
 			out.push({ mod: d.name, maps, description: manifest?.description || '', version: manifest?.version || '' });
 		}
-		return out.sort((a, b) => b.maps.length - a.maps.length || a.mod.localeCompare(b.mod));
+		const jogo = p => (host.nativos && p.mod.startsWith('jogo:') ? 1 : 0);   // os mapas do jogo primeiro: um mod desligado pode ter o mesmo mapa
+		return out.sort((a, b) => jogo(b) - jogo(a) || b.maps.length - a.maps.length || a.mod.localeCompare(b.mod));
 	}
 
+	const notesFile = mod => path.join(notesDir(), 'projects', `${mod.replace(':', '@')}.json`);
+
 	function readProject(mod) {
-		const root = modDir(mod);
-		const out = { mod, exists: fs.existsSync(root), manifest: null, scripts: {}, signboards: null, population: null, notes: {} };
+		const root = doJogo(mod) ? host.nativos.editor(doJogo(mod)) : modDir(mod);
+		const out = { mod, exists: doJogo(mod) ? host.nativos.temMapa(doJogo(mod)) : fs.existsSync(root), manifest: null, scripts: {}, signboards: null, population: null, notes: {} };
 		try { out.manifest = JSON.parse(fs.readFileSync(path.join(root, 'mod.json'), 'utf8')); } catch { /* new */ }
 		const npc = path.join(root, 'npc');
 		const walk = (dir, rel) => {
@@ -180,7 +190,7 @@ export function createBridge(host) {
 		if (sign) out.signboards = decode(fs.readFileSync(sign));
 		const pop = findCaseless(root, 'db/population_spawn.yml');
 		if (pop) out.population = fs.readFileSync(pop, 'utf8');
-		try { out.notes = JSON.parse(fs.readFileSync(path.join(notesDir(), 'projects', `${mod}.json`), 'utf8')); } catch { /* none */ }
+		try { out.notes = JSON.parse(fs.readFileSync(notesFile(mod), 'utf8')); } catch { /* none */ }
 		return out;
 	}
 
@@ -211,12 +221,29 @@ export function createBridge(host) {
 		}
 		if (notes) {
 			fs.mkdirSync(path.join(notesDir(), 'projects'), { recursive: true });
-			fs.writeFileSync(path.join(notesDir(), 'projects', `${mod}.json`), JSON.stringify(notes, null, 1));
+			fs.writeFileSync(notesFile(mod), JSON.stringify(notes, null, 1));
 		}
 		openMod = mod;
 		cache.delete('projects');
 		host.log(`map editor: saved ${written.length} file(s) to mods/${mod}`);
 		return { mod, dir: root, written };
+	}
+
+	/** Salvar num mapa do jogo (#1053): os mesmos arquivos, no lugar do mapa, com a versão anterior guardada. */
+	async function saveNativo({ mod, files = {}, notes }) {
+		const map = doJogo(mod), bytes = {};
+		for (const [rel, value] of Object.entries(files)) {
+			if (!/^(mod\.json|data\/.+|npc\/.+\.txt|db\/.+\.yml)$/.test(rel) || !safeJoin(host.nativos.raiz(map), rel)) throw new Error(`the map editor does not write ${rel}`);
+			bytes[rel] = typeof value === 'string' ? Buffer.from(value, 'base64') : Buffer.from(value.text, 'utf8');
+		}
+		const out = await host.nativos.salva(map, bytes, { titulo: notes?.maps?.[map]?.displayName });
+		if (notes) {
+			fs.mkdirSync(path.dirname(notesFile(mod)), { recursive: true });
+			fs.writeFileSync(notesFile(mod), JSON.stringify(notes, null, 1));
+		}
+		openMod = mod;
+		cache.delete('maps');
+		return { mod, ...out };
 	}
 
 	// ---- Tables: maps, music, monsters, items, NPC sprites
@@ -365,13 +392,18 @@ export function createBridge(host) {
 				if (!bytes) return text(`no ${rel}`, 404);
 				return { status: 200, type: 'application/octet-stream', body: bytes, cache: 'max-age=600' };
 			}
+			if (importar && route.startsWith('api/importar/')) {   // antes do JSON: o corpo de api/importar/arquivo são os bytes do arquivo
+				const r = await importar.handle(route.slice(13), req.query, Buffer.from(req.body || []));
+				if (r && /(importar|remover|trazer)$/.test(route)) cache.delete('maps');
+				return r && json(r);
+			}
 			const body = req.body && req.body.length ? JSON.parse(Buffer.from(req.body).toString('utf8')) : {};
 			switch (route) {
 				case 'api/search': return json(await search(String(body.filter || '')));
 				case 'api/projects': return json(listProjects());
 				case 'api/project': { const mod = req.query.get('mod'); openMod = mod; return json(readProject(mod)); }
 				case 'api/open-mod': openMod = body.mod || null; return json({ ok: true });
-				case 'api/save': return json(save(body));
+				case 'api/save': return json(doJogo(body.mod) ? await saveNativo(body) : save(body));
 				case 'api/maps': return json(await maps());
 				case 'api/bgm': return json(await bgm());
 				case 'api/tables/mobs': return json(await mobs());
@@ -389,8 +421,14 @@ export function createBridge(host) {
 					const res = await host.fetch(`${host.assetBase()}/api/missing-files`).catch(() => null);
 					return json(res && res.ok ? await res.json() : null);
 				}
-				case 'api/context': return json({ host: host.name || 'cli', actions: host.actions || [], assetBase: host.assetBase(), stateDir: host.stateDir() });
+				case 'api/context': return json({ host: host.name || 'cli', actions: host.actions || [], nativos: !!host.nativos, assetBase: host.assetBase(), stateDir: host.stateDir() });
 				case 'api/log': host.log(`map editor: ${String(body.text || '').slice(0, 500)}`); return json({ ok: true });
+			}
+			if (host.nativos && route.startsWith('api/jogo/')) {
+				const map = doJogo(`jogo:${body.map || ''}`);
+				if (route === 'api/jogo/versoes') return json(host.nativos.versoes(map));
+				if (route === 'api/jogo/voltar') return json(host.nativos.volta(map, String(body.id || '')));
+				if (route === 'api/jogo/instalar') return json(await host.nativos.instala(map));
 			}
 			if (route.startsWith('api/remote/')) return json(await remote.page(route.slice(11), body));
 			if (route.startsWith('api/host/')) {

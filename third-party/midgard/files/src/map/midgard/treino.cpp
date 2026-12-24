@@ -720,6 +720,14 @@ bool treino_immortal(const mob_data& md) { return g_immortal.count(md.id) > 0 &&
 bool treino_block_summon(const mob_data& md) { return g_nosummon.count(md.id) > 0 && treino_spawn(md); }
 bool treino_no_skill(const mob_data& md) { return g_noskill.count(md.id) > 0 && treino_spawn(md); }
 
+bool treino_here(const map_session_data& sd) { return g_maps.count(sd.m) > 0; }
+bool treino_revive(map_session_data& sd) {
+	if (!treino_here(sd) || !pc_isdead(&sd) || sd.respawn_tid != INVALID_TIMER || !status_revive(&sd, 100, 100, 100))
+		return false;
+	clif_skill_nodamage(&sd, sd, ALL_RESURRECTION, 4);
+	return true;
+}
+
 /// Entra no campo. "" = entrou e já respondeu; senão, a resposta de erro.
 static std::string enter_field(int32 fd, map_session_data* sd, const std::string& req) {
 	if (std::string why = busy(sd); !why.empty())
@@ -910,6 +918,15 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 		if (Field* f = field_of(sd); f != nullptr && f->rot.on)
 			rot_stop(sd, *f, "Teste interrompido.");
 		out = "ok|1";
+	} else if (verb == "dentro") {
+		out = treino_here(*sd) ? "ok|1" : "ok|0";
+	} else if (verb == "renascer") {   // #1096
+		if (!treino_here(*sd))
+			out = "err|Só dentro do Campo de Treino.";
+		else if (!pc_isdead(sd))
+			out = "err|Você não está morto.";
+		else
+			out = treino_revive(*sd) ? "ok|1" : "err|Não deu para renascer agora. Tente de novo.";
 	} else if (verb == "heal") {
 		if (!inside(sd))
 			out = "err|Só dentro do Campo de Treino.";
@@ -934,6 +951,32 @@ int32 treino_ui(int32 fd, map_session_data* sd, const char* message) {
 	return 0;
 }
 #if __has_include("selftest.cpp")
+/// Renascer de graça (#1096): só morto e só num mapa do Campo; volta com a vida e o SP cheios.
+std::string treino_revive_test(map_session_data& sd) {
+	std::string out;
+	auto add = [&out](bool ok) { out += ok ? '1' : '0'; };
+	const int32 tid = sd.respawn_tid;
+	const status_data was = sd.battle_status;
+	auto kill = [&sd]() { sd.battle_status.hp = 0; sd.battle_status.sp = 0; pc_setdead(&sd); };
+	sd.respawn_tid = INVALID_TIMER;
+	sd.battle_status.max_hp = 1000;
+	sd.battle_status.max_sp = 100;
+	kill();
+	add(!treino_here(sd) && !treino_revive(sd) && pc_isdead(&sd));   // fora do Campo: não
+	const bool added = g_maps.insert(sd.m).second;
+	add(treino_here(sd) && treino_revive(sd) && !pc_isdead(&sd) && sd.battle_status.hp == 1000 && sd.battle_status.sp == 100);
+	add(!treino_revive(sd));   // vivo: não
+	kill();
+	sd.respawn_tid = 1;   // já está voltando ao ponto de retorno: não
+	add(!treino_revive(sd) && pc_isdead(&sd));
+	sd.respawn_tid = tid;
+	if (added)
+		g_maps.erase(sd.m);
+	pc_setstand(&sd, true);
+	pc_delinvincibletimer(&sd);
+	sd.battle_status = was;
+	return out;
+}
 /// O alvo do "Testar" sem jogador nem instância: morreu, acabou; com renascer, volta; parado não ataca; tirar não deixa voltar.
 std::string treino_trial_test() {
 	std::string out;

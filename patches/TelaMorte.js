@@ -6,6 +6,8 @@
  *
  * - Reviver aqui: o servidor (pc_revive_item) aceita qualquer Token of Siegfried do grupo TOKEN_OF_SIEGFRIED (7621, 6293, 6316,
  *   25310) e, sem Token, o estado Luz da Regeneração do homúnculo (volta com parte do HP e sem SP). Recusa sob Hell Power.
+ * - Campo de Treino (#1096): lá dentro o "Reviver aqui" vira "Renascer aqui", de graça (@treinoui renascer), no lugar da opção do
+ *   Token, para não gastar o item sem querer. O mapa do client (guild_vs2) só levanta a suspeita; quem confirma é o servidor.
  * - Voltar ao ponto de retorno (CZ.RESTART) e Esperar ressurreição (recolhe a tela num aviso com "Opções").
  * - EXP perdida: medida no client, comparando a EXP de antes da morte com a de depois (o pacote da perda pode chegar antes ou
  *   depois do de morte; guardamos as últimas leituras).
@@ -22,6 +24,7 @@ import PACKET from 'Network/PacketStructure.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import BasicInfo from 'UI/Components/BasicInfo/BasicInfo.js';
+import UIManager from 'UI/UIManager.js';
 import MenuEsc, { svg } from './MenuEsc.js';
 
 export const TOKENS = [7621, 6293, 6316, 25310];
@@ -62,6 +65,32 @@ setInterval(() => {
 // ---------------------------------------------------------------- camada
 let host = null, root = null, Esc = null, dead = false, waiting = false, deathAt = 0, base = null, expTimer = 0, partyAt = 0;
 const $ = s => root?.querySelector(s);
+// Campo de Treino (#1096): '' = não está lá; 'ver' = perguntando ao servidor; 'sim'; 'indo' = pedido de renascer enviado
+let campo = '', campoErro = '';
+const treino = () => { try { return UIManager.getComponent('TreinoWindow'); } catch { return null; } };
+async function conferirCampo() {
+	const morte = deathAt;
+	let sim = false;
+	try { sim = await treino().dentro(); } catch { /* sem resposta: fica a opção do Token */ }
+	if (!dead || morte !== deathAt || campo !== 'ver') return;
+	campo = sim ? 'sim' : '';
+	renderOpts();
+}
+async function renascer() {
+	if (campo !== 'sim') return;
+	const morte = deathAt;
+	campo = 'indo'; campoErro = '';
+	renderOpts();
+	try {
+		await treino().renascer();
+		if (dead && morte === deathAt) hideScreen();
+	} catch (error) {
+		if (!dead || morte !== deathAt) return;
+		campo = 'sim';
+		campoErro = error.message;
+		renderOpts();
+	}
+}
 
 let hooked = false;
 function ensure() {
@@ -114,7 +143,15 @@ function where() {
 function renderOpts() {
 	const r = reviveInfo();
 	let here;
-	if (r.pvp) {
+	const off = (nome, texto) => `<div class="opt here off"><span class="oi">${svg('revive')}</span><span class="ot"><b>${nome}</b><small>${texto}</small></span></div>`;
+	if (campo === 'ver') {
+		here = off('Reviver aqui', 'Conferindo o Campo de Treino…');
+	} else if (campo === 'indo') {
+		here = off('Renascer aqui', 'Renascendo…');
+	} else if (campo === 'sim') {
+		here = `<div class="opt here" data-d="campo"><span class="oi">${svg('revive')}</span><span class="ot"><b>Renascer aqui <span class="cnt">grátis</span></b>
+			<small>${campoErro.replace(/[<&]/g, '') || 'Campo de Treino: volta onde caiu, com HP e SP cheios. Não gasta Token.'}</small></span><kbd>1</kbd></div>`;
+	} else if (r.pvp) {
 		here = '';
 	} else if (r.hell) {
 		here = `<div class="opt here off"><span class="oi">${svg('revive')}</span><span class="ot"><b>Reviver aqui</b><small>Não dá para reviver sob Hell Power.</small></span></div>`;
@@ -128,7 +165,7 @@ function renderOpts() {
 		here = `<div class="opt here off"><span class="oi">${svg('revive')}</span><span class="ot"><b>Reviver aqui</b><small>Precisa de um Token of Siegfried na mochila.</small></span></div>`;
 	}
 	$('.opts').innerHTML = `
-		${r.pvp ? '<div class="auto">Neste mapa o servidor pode <b>te mandar de volta sozinho</b>. Não há Token aqui.</div>' : ''}
+		${r.pvp && !campo ? '<div class="auto">Neste mapa o servidor pode <b>te mandar de volta sozinho</b>. Não há Token aqui.</div>' : ''}
 		<div class="list">${here}
 		<div class="opt save" data-d="save"><span class="oi">${svg('flag')}</span><span class="ot"><b>Voltar ao ponto de retorno</b><small>O último lugar salvo na Kafra.</small></span><kbd>2</kbd></div>
 		<div class="opt wait" data-d="wait"><span class="oi">${svg('hourglass')}</span><span class="ot"><b>Esperar ressurreição</b><small>Fecha esta tela; alguém pode usar Ressurreição ou Folha de Yggdrasil em você.</small></span><kbd>3</kbd></div>
@@ -161,6 +198,7 @@ function setWaiting(v) {
 }
 
 function action(d) {
+	if (d === 'campo') { renascer(); return; }
 	if (d === 'here') { hideScreen(); Esc?.onResurectionRequest?.(); return; }
 	if (d === 'save') { hideScreen(); Esc?.onReturnSavePointRequest?.(); return; }
 	if (d === 'wait') { setWaiting(true); return; }
@@ -186,11 +224,11 @@ function onKey(event) {
 	if (a && (a.matches?.('input, textarea') || a.isContentEditable)) return;
 	const d = { 1: 'here', 2: 'save', 3: 'wait' }[event.key];
 	if (!d) return;
-	const el = $(`.opts [data-d="${d}"]`);
+	const el = $(`.opts [data-d="${d}"]`) || (d === 'here' ? $('.opts [data-d="campo"]') : null);
 	if (!el) return;
 	event.preventDefault();
 	event.stopImmediatePropagation();
-	action(d);
+	action(el.dataset.d);
 }
 window.addEventListener('keydown', onKey, true);
 
@@ -220,7 +258,10 @@ const TelaMorte = {
 		$('.who').innerHTML = `em <b>${w.name}</b>${w.pos ? ` (${w.pos})` : ''}`;
 		$('.pen').className = 'pen wait';
 		$('.pen').innerHTML = `${svg('hourglass')}<span>Calculando a EXP perdida…</span>`;
+		campo = (w.map === 'guild_vs2' || /^\d+#/.test(w.map)) && treino()?.dentro ? 'ver' : '';
+		campoErro = '';
 		renderOpts();
+		if (campo) conferirCampo();
 		setWaiting(false);
 		// tema: tokens globais (UiTheme), sem classe própria
 		root.classList.toggle('menu', MenuEsc.isOpen());

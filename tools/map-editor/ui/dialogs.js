@@ -40,7 +40,7 @@ export async function openDialog(E, tab = 'mine') {
 			const projects = await get('api/projects');
 			const rows = [];
 			for (const p of projects) {
-				for (const map of p.maps) rows.push(h('div.li', { onclick: async () => { close(); try { await app.openMap({ mod: p.mod, map }); } catch (e) { app.toast(e.message, true); } } }, h('b', map), h('small', `mod ${p.mod}`)));
+				for (const map of p.maps) rows.push(h('div.li', { onclick: async () => { close(); try { await app.openMap({ mod: p.mod, map }); } catch (e) { app.toast(e.message, true); } } }, h('b', map), h('small', p.mod.startsWith('jogo:') ? `mapa do jogo${p.description ? ` · ${p.description}` : ''}` : `mod ${p.mod}`)));
 			}
 			const empty = projects.filter(p => !p.maps.length);
 			list.replaceChildren(...(rows.length ? rows : [h('div.li.muted', 'None of your mods has a map yet. Make one in "New map", or open one of the client\'s and save it into a mod.')]),
@@ -59,17 +59,17 @@ export async function openDialog(E, tab = 'mine') {
 		choice.replaceChildren(!picked ? h('p.muted', 'Pick a map.') : h('div',
 			h('p', 'Open ', h('b', picked.map), picked.name ? ` (${picked.name})` : '', ' and save it as:'),
 			h('div.field', h('label', 'New map name'), asName),
-			h('div.field', h('label', 'Into the mod'), intoMod),
-			h('p.hint', 'Saved under a new name, it is a new map: the original is left alone. Leave the name empty to edit the original itself — an override, which changes it for everyone with the mod on.')));
+			E.context?.nativos ? '' : h('div.field', h('label', 'Into the mod'), intoMod),
+			h('p.hint', E.context?.nativos ? 'Com um nome novo, vira outro mapa do jogo e o oficial fica como está. Sem nome, você muda o próprio mapa oficial (a Original fica guardada).' : 'Saved under a new name, it is a new map: the original is left alone. Leave the name empty to edit the original itself — an override, which changes it for everyone with the mod on.')));
 	};
 	body.append(input, list, choice);
 	paintChoice();
 	const go = h('button.btn.primary', { type: 'button', onclick: async () => {
 		if (!picked) return;
 		const as = asName.value.trim().toLowerCase();
-		const mod = intoMod.value.trim() || `${(as || picked.map).replace(/[^a-z0-9-]/g, '-')}-map`;
+		const mod = E.context?.nativos ? undefined : intoMod.value.trim() || `${(as || picked.map).replace(/[^a-z0-9-]/g, '-')}-map`;
 		if (as && !MAP_NAME.test(as)) return app.toast('A map name is at most 11 characters: lowercase letters, digits, _ and -.', true);
-		if (!MOD_NAME.test(mod)) return app.toast('A mod name is letters, digits, - and _.', true);
+		if (mod && !MOD_NAME.test(mod)) return app.toast('A mod name is letters, digits, - and _.', true);
 		close();
 		try { await app.openMap({ mod, map: picked.map, as: as || undefined }); } catch (e) { app.toast(e.message, true); }
 	} }, 'Open');

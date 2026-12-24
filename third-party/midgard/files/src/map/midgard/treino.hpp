@@ -10,6 +10,8 @@
 //   respawn <vaga>       renasce a vaga agora
 //   enter | leave        entra na instância (guarda de onde veio) | volta para onde estava
 //   heal                 HP, SP e AP cheios e recargas zeradas (só dentro do campo)
+//   dentro               -> ok|1 se o personagem está num Campo de Treino (o dele ou o de quem ele acompanha), ok|0 fora
+//   renascer             levanta onde caiu, com HP, SP e AP cheios, sem gastar Token (#1096; só morto e dentro do campo)
 //   prova <mob> <opções> [atributos|-] [luta]   (GM 99; opções = 1 usa habilidades + 2 renasce + 4 parado, sem atacar + 8 imortal: a vida enche no golpe fatal) "Testar" do Editor de monstros (#1047): um alvo à parte das 10 vagas, sem rank e sem gravar nada, com
 //                        os atributos do rascunho (texto do mobedit.hpp). Fora do campo, entra nele. Morreu, acabou: só renasce (em 2 s) com a opção 2. Outro pedido troca o alvo.
 //   prova 0              tira o alvo do teste e não deixa renascer
@@ -55,9 +57,14 @@ void treino_reserve(mob_data& md, int64 hit);
 bool treino_block_summon(const mob_data& md);
 /// Dummy que não revida (ou sem skills): nenhuma skill, nem a de nascimento (mobskill_use).
 bool treino_no_skill(const mob_data& md);
+/// O personagem está no mapa de um Campo de Treino (qualquer um)?
+bool treino_here(const map_session_data& sd);
+/// Renascer de graça onde caiu (#1096): tela de morte e Auto Caça. false = fora do campo ou não está morto.
+bool treino_revive(map_session_data& sd);
 int32 treino_ui(int32 fd, map_session_data* sd, const char* message);
 #if __has_include("selftest.cpp")   // só no build de teste (build-test.sh)
 std::string treino_trial_test();
+std::string treino_revive_test(map_session_data& sd);
 #endif
 }  // namespace midgard
 #endif

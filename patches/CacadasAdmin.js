@@ -1316,7 +1316,7 @@ function drawRules() {
 	box.append(s2);
 
 	// Desafio
-	const s3 = section('☠', 'Desafio sem morrer', 'Se o jogador morrer com a caçada ativa, ela falha. Em troca, recompensa maior e um buff.');
+	const s3 = section('☠', 'Desafio sem morrer', 'Se o jogador morrer no mapa da caçada, ela falha (as semanais não falham). Em troca, recompensa maior e um buff.');
 	s3.append(
 		ruleRow('Chance de vir desafio', 'em cada caçada sorteada', num('ch', 100), '%'),
 		ruleRow('Recompensa a mais', 'EXP e zeny', num('chbonus', 1000), '%'),

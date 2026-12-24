@@ -375,6 +375,9 @@ function draw() {
 
 // ---------------------------------------------------------------- janela
 win.setTransport = fn => { ask = fn; };
+/** Tela de morte (#1096): está num Campo de Treino? E renascer de graça onde caiu (rejeita com o motivo). */
+win.dentro = async () => await request('dentro') === 1;
+win.renascer = () => request('renascer');
 win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); };
 win.close = function () { keepOpen = false; this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };

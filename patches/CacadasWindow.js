@@ -33,6 +33,7 @@ import { MVP_PLACE } from 'UI/Components/BestiarioWindow/MvpLugares.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import BestiarioWindow from 'UI/Components/BestiarioWindow/BestiarioWindow.js';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
+import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import GuiaQuestsWindow from 'UI/Components/GuiaQuestsWindow/GuiaQuestsWindow.js';
 import CacadasAdmin from './CacadasAdmin.js';
 import CacadasArena from './CacadasArena.js';
@@ -561,6 +562,7 @@ function drawList() {
 	if (drawnTab !== tab) { drawnTab = tab; list.scrollTop = 0; }  // aba nova começa do topo
 	thumbs = [];  // as miniaturas são recriadas junto com os cartões
 	if (tab === 'frag') { drawFragList(list); return; }
+	if (tab === 'active') list.append(faixaColeta());   // #1186: sempre no lugar, na sua visão e na do grupo
 	if (emGrupo()) { drawGrupoAba(list); list.scrollTop = scroll; return; }   // #831: visão do grupo
 	if (tab === 'mvp') { drawMvpList(list); list.scrollTop = scroll; return; }
 	if (tab === 'active') {
@@ -862,7 +864,10 @@ function drawDetailNow() {
 		if (lv) meta.append(el('span', 'cw-lv', lv));
 		if (meta.childElementCount) body.append(meta);
 	}
-	if (h.noDeath) body.append(el('div', 'cw-warn', '☠ Desafio: se você morrer com esta caçada ativa, ela falha e some. Em troca, a recompensa é maior.'));
+	// #1095: a diária só falha no mapa dela (a semanal ficou como estava, por decisão do usuário)
+	if (h.noDeath) body.append(el('div', 'cw-warn', h.wstate === undefined
+		? `☠ Desafio: se você morrer no mapa desta caçada${champBoss(h) ? ', ou lutando com o campeão dela em outro mapa' : ''}, ela falha e some. Morrer em outro lugar não conta. Em troca, a recompensa é maior.`
+		: '☠ Desafio: se você morrer com esta caçada ativa, ela falha e some. Em troca, a recompensa é maior.'));
 
 	// Objetivos (sem ordem: cada um conta em paralelo)
 	body.append(el('div', 'cw-heading', h.objectives.length > 1 ? 'Objetivos (em qualquer ordem)' : 'Objetivo'));
@@ -2988,7 +2993,7 @@ function lerSemana(text) {
 }
 function prontasDe(c) {
 	const d = (c.st?.active || []).map((h, i) => (dailyReady(h) ? i : -1)).filter(i => i >= 0);
-	const w = (c.wk?.entries || []).map((h, i) => (h?.wstate === 3 ? i : -1)).filter(i => i >= 0);
+	const w = (c.wk?.entries || []).map((h, i) => (h?.wstate === 3 || weekMvpReady(h) ? i : -1)).filter(i => i >= 0);
 	return { d, w, n: d.length + w.length };
 }
 const escolhaGrupo = new Set();   // "cid:índice" do quadro (ou "cid:wK" da semanal) marcados para aceitar
@@ -3186,7 +3191,7 @@ function drawGrupoAba(list) {
 		limpar.addEventListener('click', () => { escolhaGrupo.clear(); draw(); });
 		const aceitar = el('button', 'cw-btn primary', 'Aceitar selecionadas');
 		aceitar.disabled = !escolhaGrupo.size;
-		aceitar.addEventListener('click', () => emLote('aceitar'));
+		aceitar.addEventListener('click', () => aceitarEmLote());
 		bulk.append(limpar, aceitar);
 		list.append(bulk);
 	}
@@ -3222,7 +3227,6 @@ function drawGrupoAba(list) {
 function drawGrupoDetail() {
 	const box = $('.cw-detail');
 	box.classList.remove('empty');
-	const prontas = grupo.chars.reduce((n, c) => n + prontasDe(c).n, 0);
 	const acts = $('.cw-detail-actions');
 	acts.replaceChildren();
 	$('.cw-detail-body').innerHTML = `<div class="gp-acts"><h4>Caçadas do grupo</h4>
@@ -3230,54 +3234,184 @@ function drawGrupoDetail() {
 		recolher). Clique numa caçada para ver o detalhe dela aqui (aceitar, entregar, trocar, ir caçar): vale para o dono, e a
 		recompensa também.</p>
 		<p><b>Quadro do dia</b> e <b>Semanal</b>: marque com <b>+</b> e use <b>Aceitar selecionadas</b>. <b>Ativas</b>: a fila do grupo
-		no topo (🤖 em cada caçada, <b>Pôr todas</b> ou <b>Só as de MVP</b>, e <b>▶ Fazer a fila do grupo</b>).</p>
+		no topo (🤖 em cada caçada, <b>Pôr todas</b> ou <b>Só as de MVP</b>, e <b>▶ Fazer a fila do grupo</b>) e <b>Coletar do grupo todo</b>.</p>
 		<p>Para ver um personagem só, escolha o nome dele em <b>Personagem</b>.</p></div>`;
 	const aceitar = el('button', 'cw-btn primary', `Aceitar selecionadas (${escolhaGrupo.size})`);
 	aceitar.disabled = !escolhaGrupo.size;
-	aceitar.addEventListener('click', () => emLote('aceitar'));
-	const entregar = el('button', 'cw-btn', `Entregar as prontas de todos${prontas ? ` (${prontas})` : ''}`);
-	entregar.disabled = !prontas;
-	entregar.addEventListener('click', () => {
-		if (!entregar.dataset.ok) { entregar.dataset.ok = '1'; entregar.textContent = `Confirmar: entregar ${prontas}`; return; }
-		emLote('entregar');
-	});
+	aceitar.addEventListener('click', () => aceitarEmLote());
 	const reler = el('button', 'cw-btn', '⟳ Atualizar');
 	reler.addEventListener('click', () => { grupo.loaded = false; lerGrupo(true); draw(); });
-	acts.append(aceitar, entregar, reler);
+	acts.append(aceitar, reler);
 	$('.cw-stage-label').textContent = 'Caçadas do grupo';
 	setSprite(0);
 }
-async function emLote(qual) {
+async function aceitarEmLote() {
 	let feitas = 0, erros = 0;
-	message(qual === 'aceitar' ? 'Aceitando as selecionadas...' : 'Entregando as prontas de todos...');
+	message('Aceitando as selecionadas...');
 	for (const c of grupo.chars) {
 		const pre = c.eu ? '' : `para ${c.cid} `;
 		try {
-			if (qual === 'aceitar') {
-				const meus = [...escolhaGrupo].filter(k => k.startsWith(`${c.cid}:`)).map(k => k.split(':')[1]);
-				const ids = meus.filter(x => !x.startsWith('w')), sem = meus.filter(x => x.startsWith('w')).map(x => x.slice(1));
-				if (ids.length) {
-					const r = String(await rawAsk(CMD, `${pre}accept-many ${ids.join(',')}`, 9000));
-					if (r.startsWith('ok')) feitas += ids.length; else erros++;
-				}
-				for (const k of sem) {
-					const r = String(await rawAsk(CMD, `${pre}waccept ${k}`, 9000));
-					if (r.startsWith('ok')) feitas++; else erros++;
-				}
-			} else {
-				const pr = prontasDe(c);
-				for (const i of pr.d) { const r = String(await rawAsk(CMD, `${pre}claim ${i}`, 9000)); if (r.startsWith('ok')) feitas++; else erros++; }
-				for (const k of pr.w) { const r = String(await rawAsk(CMD, `${pre}wclaim ${k}`, 9000)); if (r.startsWith('ok')) feitas++; else erros++; }
+			const meus = [...escolhaGrupo].filter(k => k.startsWith(`${c.cid}:`)).map(k => k.split(':')[1]);
+			const ids = meus.filter(x => !x.startsWith('w')), sem = meus.filter(x => x.startsWith('w')).map(x => x.slice(1));
+			if (ids.length) {
+				const r = String(await rawAsk(CMD, `${pre}accept-many ${ids.join(',')}`, 9000));
+				if (r.startsWith('ok')) feitas += ids.length; else erros++;
+			}
+			for (const k of sem) {
+				const r = String(await rawAsk(CMD, `${pre}waccept ${k}`, 9000));
+				if (r.startsWith('ok')) feitas++; else erros++;
 			}
 		} catch { erros++; }
 	}
-	if (qual === 'aceitar') escolhaGrupo.clear();
-	message(`${qual === 'aceitar' ? `${feitas} caçada(s) aceita(s)` : `${feitas} caçada(s) entregue(s)`}${erros ? ` · ${erros} sem sucesso (vagas ou requisitos)` : ''}.`, erros && !feitas ? 'error' : 'ok');
+	escolhaGrupo.clear();
+	message(`${feitas} caçada(s) aceita(s)${erros ? ` · ${erros} sem sucesso (vagas ou requisitos)` : ''}.`, erros && !feitas ? 'error' : 'ok');
 	grupo.loaded = false;
 	await lerGrupo(true);
 	refresh({ quiet: true });
 	refreshWeek();
 }
+// ---------------------------------------------------------------------------
+// Coletar tudo (#1186): entrega de uma vez as caçadas prontas (diárias e semanais) de um personagem ou do grupo inteiro.
+// O servidor (`claim-all`) decide o que está pronto e responde caçada por caçada: entregue, ou o motivo de ter ficado. Um pedido
+// por personagem; cada um recebe a sua recompensa. A faixa e o botão do rastreador ficam sempre no lugar (só ligam e desligam).
+// ---------------------------------------------------------------------------
+let coletando = false, coletaBar = null;
+let coletaResultado = null;   // [{ nome, erro, linhas: [{ h, porque }] }] da última coleta (o aviso do rastreador abre)
+/** Prontas da janela: { um: de quem está escolhido, nome, grupo: de todos, temGrupo }. */
+function contaColeta() {
+	const lista = membros(), eu = grupo.chars.find(c => c.eu);
+	const doGrupo = grupo.loaded ? grupo.chars.reduce((n, c) => n + prontasDe(c).n, 0) : 0;
+	const um = visaoGrupo ? (eu ? prontasDe(eu).n : 0)
+		: state.active.filter(h => dailyReady(h)).length + week.entries.filter(h => h && (h.wstate === 3 || weekMvpReady(h))).length;
+	return { um, nome: !visaoGrupo && alvo ? alvoNome() : 'você', grupo: doGrupo, temGrupo: lista.length > 0 };
+}
+function faixaColeta() {
+	if (!coletaBar) {
+		coletaBar = el('div', 'cw-coleta');
+		const um = button2('Coletar tudo', 'cw-btn primary', () => coletar(false));
+		const todos = button2('Coletar do grupo todo', 'cw-btn primary', () => coletar(true));
+		coletaBar.append(el('span', 'cw-coleta-t'), um, todos);
+	}
+	refreshColeta();
+	return coletaBar;
+}
+/** Só muda texto e liga/desliga: nada sai do lugar. */
+function refreshColeta() {
+	const c = contaColeta();
+	if (coletaBar) {
+		const [t, um, todos] = coletaBar.children;
+		t.textContent = coletando ? 'Coletando...' : `Prontas: ${c.nome} ${c.um}${c.temGrupo ? ` · grupo ${c.grupo}` : ''}`;
+		t.title = t.textContent;
+		um.disabled = coletando || !c.um;
+		um.title = `Entrega todas as caçadas prontas de ${c.nome}, diárias e semanais`;
+		todos.disabled = coletando || !c.grupo;
+		todos.title = c.temGrupo ? 'Entrega as caçadas prontas de todos do grupo; cada um recebe a sua recompensa' : 'Só com um grupo de personagens';
+	}
+	let b = null;
+	try { b = CacadasTracker.getRoot?.()?.querySelector('.ct-coletar'); } catch { /* ainda não preparado */ }
+	if (!b) return;
+	const n = c.temGrupo ? c.grupo : c.um;
+	b.disabled = coletando || !n;
+	b.firstElementChild.textContent = c.temGrupo ? 'Coletar do grupo todo' : 'Coletar tudo';
+	b.lastElementChild.textContent = String(n);
+	b.title = n ? `Entrega ${n} caçada(s) pronta(s)${c.temGrupo ? ' do grupo; cada um recebe a sua recompensa' : ''}` : 'Nenhuma caçada pronta para coletar';
+}
+function lerColeta(texto) {
+	const p = String(texto).split('|');
+	if (p[0] !== 'ok') throw Error(p[1] || 'Resposta inválida do servidor.');
+	return (p[2] || '').split('~').filter(Boolean).map(t => {
+		const [tipo, , porque, exp, ...rec] = t.split('@'), h = parseHunt(rec.join('@'));
+		// EXP que entrou de verdade, com o bônus do personagem; sem a contagem do servidor, a da regra geral
+		const [base, job] = exp ? exp.split(',').map(Number) : [finalExp(h?.rewards.base || 0), finalExp(h?.rewards.job || 0)];
+		return { semanal: tipo === 'w', porque, h, base, job };
+	}).filter(x => x.h);
+}
+/** `todos` = o grupo inteiro; `fora` = clicado no rastreador (o resultado sai na Central de notificações, não na janela). */
+async function coletar(todos, fora = false) {
+	if (coletando || !rawAsk) return;
+	const lista = membros(), cid = visaoGrupo || fora ? 0 : alvo;
+	const quem = todos && lista.length ? lista.map(m => ({ cid: m.eu ? 0 : m.cid, nome: m.nome }))
+		: [{ cid, nome: (cid ? alvoNome() : lista.find(m => m.eu)?.nome) || 'Você' }];
+	coletando = true;
+	refreshColeta();
+	const out = [];
+	for (const q of quem) {
+		try { out.push({ nome: q.nome, linhas: lerColeta(await rawAsk(CMD, `${q.cid ? `para ${q.cid} ` : ''}claim-all`, 15000)) }); }
+		catch (error) {
+			out.push({ nome: q.nome, linhas: [], erro: /no answer/.test(String(error?.message)) ? 'O servidor não respondeu. Confira a lista antes de tentar de novo.' : error.message });
+		}
+	}
+	coletando = false;
+	coletaResultado = out.filter(q => q.erro || q.linhas.length);
+	const feitas = out.reduce((n, q) => n + q.linhas.filter(x => !x.porque).length, 0);
+	const faltou = out.reduce((n, q) => n + q.linhas.filter(x => x.porque).length + (q.erro ? 1 : 0), 0);
+	if (!fora && CacadasWindow.__active) {
+		if (coletaResultado.length) mostraColeta();
+		else message('Nenhuma caçada pronta para coletar.', 'warn');
+	} else {
+		screenToast({ icon: '🎁', title: feitas ? `${feitas} caçada(s) coletada(s)` : faltou ? 'Nada foi coletado' : 'Nenhuma caçada pronta para coletar',
+			text: coletaResultado.length ? `${faltou ? `${faltou} ficou para depois. ` : ''}Clique para ver.` : '',
+			click: coletaResultado.length ? () => { CacadasWindow.open(); mostraColeta(); } : undefined });
+	}
+	if (membros().length) { grupo.loaded = false; await lerGrupo(true); }
+	refresh({ quiet: true });
+	refreshWeek();
+	refreshFila();
+	CacadasTracker.update(true);
+}
+/** EXP recebida; quando difere da regra geral, diz quanto (bônus do personagem) ou por que veio menos. */
+function chipExp(nome, veio, regra) {
+	const pct = Math.round(veio * 100 / regra) - 100;
+	const chip = rewardChip(nome, `${fmt(veio)}${pct > 0 ? ` (+${pct}% de bônus)` : ''}`);
+	chip.title = pct > 0 ? `Sem o bônus de EXP deste personagem seriam ${fmt(regra)}` : pct < 0 ? `A caçada valia ${fmt(regra)}; nível máximo ou taxa do clã reduziu` : '';
+	return chip;
+}
+/** Quadro do resultado: por personagem, o que recebeu (somado) e o que ficou, com o motivo. */
+function mostraColeta() {
+	const dlg = $('.cw-coleta-dlg'), corpo = $('.cw-coleta-corpo');
+	if (!dlg || !coletaResultado) return;
+	corpo.replaceChildren();
+	for (const q of coletaResultado) {
+		const pagas = q.linhas.filter(x => !x.porque), ficou = q.linhas.filter(x => x.porque);
+		const sec = el('div', 'cw-coleta-de');
+		sec.append(el('h4', '', `${q.nome} · ${pagas.length} caçada${pagas.length === 1 ? '' : 's'}`));
+		if (pagas.length) {
+			const soma = { base: 0, job: 0, zeny: 0, base0: 0, job0: 0 }, itens = new Map(), pedras = new Map(), bonus = new Set();
+			for (const { h, base, job } of pagas) {
+				soma.base += base; soma.job += job; soma.zeny += h.rewards.zeny;
+				soma.base0 += finalExp(h.rewards.base); soma.job0 += finalExp(h.rewards.job);
+				for (const it of h.rewards.items) itens.set(it.id, (itens.get(it.id) || 0) + it.qty);
+				for (const b of h.rewards.buffs) bonus.add(b.label);
+				if (h.boss && !champBoss(h)) for (const b of bossList(h)) if (!mvpData.list.length || mvpCard(b.mob)) pedras.set(b.mob, (pedras.get(b.mob) || 0) + b.frags);
+			}
+			const rw = el('div', 'cw-rewards');
+			if (soma.base0) rw.append(chipExp('EXP base', soma.base, soma.base0));
+			if (soma.job0) rw.append(chipExp('EXP classe', soma.job, soma.job0));
+			if (soma.zeny) rw.append(rewardChip('Zeny', fmt(soma.zeny)));
+			for (const [mob, n] of pedras) rw.append(rewardChip(`Pedra da Alma de ${mobName(mob)}`, `×${n}`));
+			for (const [id, n] of itens) {
+				const chip = el('div', 'cw-reward item');
+				chip.append(ItemSlot.create(id, { count: 0 }), el('span', 'cw-reward-name', clientItem(id)?.name || `Item #${id}`), el('b', '', `×${n}`));
+				rw.append(chip);
+			}
+			for (const b of bonus) rw.append(rewardChip('✦', b));
+			sec.append(rw);
+		}
+		if (q.erro) sec.append(el('div', 'cw-warn', q.erro));
+		for (const { h, porque } of ficou) sec.append(el('div', 'cw-warn', `Ficou para depois: ${huntTitle(h)} (${mapLabel(h.map)}). ${porque}`));
+		corpo.append(sec);
+	}
+	corpo.scrollTop = 0;
+	dlg.style.display = '';
+}
+function fechaColeta() {
+	const dlg = $('.cw-coleta-dlg');
+	if (!dlg || dlg.style.display === 'none') return false;
+	dlg.style.display = 'none';
+	ItemTooltip.hide();
+	return true;
+}
+
 let grupoTimer = 0;
 /** #832: aplica um aviso (`prog`, `wprog`, `ready`...) aos dados do grupo do personagem `cid`, sem pedir nada ao servidor. */
 function aplicaNoGrupo(cid, texto) {
@@ -3460,6 +3594,7 @@ CacadasWindow.init = function () {
 	// bordas e cantos (#1016): a lista cresce na largura; o detalhe só acompanha a altura (tudo pelo CSS, sem redesenhar)
 	resizer = WinResize.attach(this, { box: () => $('#CacadasWindow'), prefs: position, min: MIN, keyH: 'bh' });
 	$('.cw-close').addEventListener('click', () => this.close());
+	$('.cw-coleta-ok').addEventListener('click', () => fechaColeta());
 	$('.cw-refresh').addEventListener('click', () => {
 		refresh();
 		// aba Chefões: relê MVPs (se faltaram), respawn e chefes (#422)
@@ -3524,7 +3659,7 @@ CacadasWindow.onAppend = function () {
 };
 
 CacadasWindow.onKeyDown = function (event) {
-	if (event.key === 'Escape') { this.close(); return false; }
+	if (event.key === 'Escape') { if (!fechaColeta()) this.close(); return false; }
 	return true;
 };
 
@@ -3626,6 +3761,10 @@ const trackerCss = `:host{width:250px}
 #CacadasTracker .ct-obj.full .ct-bar i{background:var(--ui-ok)}
 #CacadasTracker .ct-empty{padding:6px 4px;color:var(--ui-tx-3);text-align:center}
 #CacadasTracker .ct-open{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ac);background:var(--ui-ac);color:var(--ui-on-ac);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
+#CacadasTracker .ct-coletar{display:flex;align-items:center;justify-content:space-between;gap:8px;width:calc(100% - 12px);margin:0 6px 6px;padding:6px 9px;border-radius:5px;cursor:pointer;border:1px solid var(--ui-ok);background:color-mix(in srgb,var(--ui-ok) 14%,var(--ui-tile));color:var(--ui-tx);font:bold calc(var(--ui-fs) - 2px) var(--ui-font)}
+#CacadasTracker .ct-coletar b{min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+#CacadasTracker .ct-coletar:hover:enabled{filter:var(--ui-hov-f)}
+#CacadasTracker .ct-coletar:disabled{border-color:var(--ui-line-2);background:var(--ui-tile);color:var(--ui-tx-3);cursor:default}
 #CacadasTracker .ct-open:hover{ filter: var(--ui-hov-f);background:var(--ui-ac)}
 #CacadasTracker .ct-open b{padding:1px 7px;border-radius:9px;background:color-mix(in srgb,var(--ui-warn) 15%,transparent);font-size:calc(var(--ui-fs) - 3px)}
 #CacadasTracker .ct-open.ready{box-shadow:0 0 8px var(--ui-ok)}
@@ -3663,7 +3802,7 @@ function bossOnMap(h) {
 const CacadasTracker = new GUIComponent('CacadasTracker', trackerCss);
 CacadasTracker.render = () => '<div id="CacadasTracker"><div class="ct-head"><span class="ct-title">Caçadas</span>'
 	+ '<button class="ct-cfg" title="Configurar">⚙</button><button class="ct-min" title="Recolher">−</button><button class="ct-hide" title="Esconder (volta pelo botão Rastreador da janela)">×</button></div>'
-	+ '<div class="ct-cfgbox" hidden></div><div class="ct-body"></div><button class="ct-open">Abrir Caçadas</button></div>';
+	+ '<div class="ct-cfgbox" hidden></div><div class="ct-body"></div><button class="ct-coletar" disabled><span>Coletar tudo</span><b>0</b></button><button class="ct-open">Abrir Caçadas</button></div>';
 CacadasTracker.needFocus = false;
 CacadasTracker.init = function () {
 	this._host.style.left = `${trackerPrefs.x}px`;
@@ -3677,6 +3816,7 @@ CacadasTracker.init = function () {
 	});
 	r.querySelector('.ct-hide').addEventListener('click', () => CacadasTracker.setHidden(true));
 	r.querySelector('.ct-open').addEventListener('click', () => CacadasWindow.open());
+	r.querySelector('.ct-coletar').addEventListener('click', () => coletar(membros().length > 0, true));   // #1186
 	r.querySelector('.ct-cfg').addEventListener('click', event => { event.stopPropagation(); ctConfig(r); });
 };
 /** #904: caixinha de configuração do rastreador (engrenagem do cabeçalho): intervalo de atualização do grupo. */
@@ -3940,6 +4080,7 @@ function ctDesenhaGrupo(r, body) {
 }
 /** `force` = ação do próprio jogador no rastreador (filtro, recolher): redesenha na hora mesmo com o mouse em cima (#903). */
 CacadasTracker.update = function (force = false) {
+	refreshColeta();   // #1186: números dos botões de coletar (aqui e na janela), mesmo com o mouse em cima
 	let r = null;
 	try { r = this.getRoot?.(); } catch (e) { return; }  // ainda não preparado
 	if (!r || !this._host) return;

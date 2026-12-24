@@ -19,6 +19,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.md': 'text/markdown; charset=utf-8' };
 const LIMIT = 300 * 1024 * 1024;
@@ -39,6 +40,10 @@ function equal(a, b) {
  *   commands      extra control commands run here rather than in the page:
  *                 { name: async (args) => result }
  */
+/** Muda quando o código do servidor do editor muda: o launcher compara com o do disco e troca um servidor antigo que ninguém usa (#1054). */
+const PASTA = path.dirname(fileURLToPath(import.meta.url));
+export const VERSAO = Math.max(...['.', '../lib'].flatMap(d => fs.readdirSync(path.join(PASTA, d)).filter(f => f.endsWith('.js')).map(f => Math.floor(fs.statSync(path.join(PASTA, d, f)).mtimeMs / 1000))));
+
 export function startServer({ bridge, remote, root, token, port = 0, log = () => {}, commands = {} }) {
 	const pageToken = crypto.randomBytes(24).toString('hex');
 	let actualPort = 0;
@@ -84,7 +89,7 @@ export function startServer({ bridge, remote, root, token, port = 0, log = () =>
 		if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile() || !TYPES[path.extname(file)]) return send(404, 'not found', 'text/plain');
 		let content = fs.readFileSync(file);
 		if (/\.html$/.test(rel)) {
-			content = Buffer.from(content.toString('utf8').replace('<!--HOST-->', `<script>window.MAP_EDITOR_HOST = ${JSON.stringify({ name: 'cli', token: pageToken })};</script>`));
+			content = Buffer.from(content.toString('utf8').replace('<!--HOST-->', `<script>window.MAP_EDITOR_HOST = ${JSON.stringify({ name: 'cli', token: pageToken, versao: VERSAO })};</script>`));
 		}
 		return send(200, content, TYPES[path.extname(file)]);
 	});

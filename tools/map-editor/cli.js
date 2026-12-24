@@ -2,6 +2,7 @@
 // ragnarok-map: the map editor from a terminal, a script or an AI agent.
 //
 //   ragnarok-map serve [--port N]          the editor in your browser, on 127.0.0.1
+//       --nativos <patches/mapas>          save into the game's own maps, not mods (ours, #1053); --copias <dir>, --sem-conexao, --sem-uso <min>
 //   ragnarok-map open --mod M --map X      open a map in the editor (the app's
 //                                          window, or a headless one)
 //   ragnarok-map <command> [--arg v ...]   run a command in the open editor;
@@ -151,8 +152,10 @@ async function runLive(opts, cmd, args) {
 async function makeBridge(opts) {
 	const { createBridge, runStack } = await import('./server/bridge.js');
 	const bin = stackBin();
+	const nativos = opts.nativos ? await makeNativos(opts) : null;
 	return createBridge({
 		name: 'cli',
+		nativos,
 		stateDir: () => stateDir(opts),
 		runtimeDir: () => path.join(dataRoot(), 'runtime'),
 		repoDir,
@@ -173,6 +176,28 @@ async function makeBridge(opts) {
 	});
 }
 
+/** Os mapas do jogo (#1053): o projeto, onde ficam as versões e os passos que instalam. */
+async function makeNativos(opts) {
+	const { createNativos } = await import('./server/nativos.js');
+	const dir = path.resolve(String(opts.nativos)), app = path.resolve(dir, '..', '..');
+	const image = path.join(dataRoot(), 'runtime', 'dist', 'images.tar.gz');
+	const py = (script, ...args) => [process.platform === 'win32' ? 'py' : 'python3', [...(process.platform === 'win32' ? ['-3'] : []), path.join(app, 'scripts', script), ...args]];
+	return createNativos({
+		dir, copias: path.resolve(String(opts.copias || path.join(app, '..', 'backup', 'mapas'))),
+		doCliente: async rel => { const r = await fetch(`${assetBase(opts)}/${rel.split('/').map(encodeURIComponent).join('/')}`).catch(() => null); return r && r.ok ? Buffer.from(await r.arrayBuffer()) : null; },
+		comandosRemover: (map, pasta) => [py('bake-bounty-image.py', app, image, image, '--mapas'), py('mapas-client.py', '--remover', map, pasta)],
+		quemEsta: async map => {   // só leitura; o nome já passou pelo NOME_MAPA
+			const { runStack } = await import('./server/bridge.js'), bin = stackBin();
+			if (!bin) throw new Error('ragnarok-stack não encontrado');
+			const out = await runStack(bin, { ...process.env, RAGNAROKMAC_STATE: stateDir(opts) }, ['sql', `SELECT name FROM \`char\` WHERE last_map='${map}' OR save_map='${map}'`]);
+			return out.split('\n').slice(1).map(l => l.trim()).filter(Boolean);
+		},
+		oficial: map => { try { return new RegExp(`^${map}(\\s|$)`, 'm').test(fs.readFileSync(path.join(app, 'vendor/rathena/db/map_index.txt'), 'utf8')); } catch { return false; } },
+		comandos: map => [py('bake-bounty-image.py', app, image, image, '--mapas'), py('mapas-client.py', '--mapa', map)],
+		log: text => process.stderr.write(text + '\n'),
+	});
+}
+
 async function serve(opts, { quiet = false, writeConnection = true } = {}) {
 	const { startServer, writePrivate } = await import('./server/http.js');
 	const bridge = await makeBridge(opts);
@@ -181,7 +206,7 @@ async function serve(opts, { quiet = false, writeConnection = true } = {}) {
 	const conn = { port: server.port, token, url: `http://127.0.0.1:${server.port}/`, pid: process.pid, serve: true };
 	const file = connectionFile(opts);
 	let wrote = false;
-	if (writeConnection) {
+	if (writeConnection && !opts['sem-conexao']) {
 		const existing = await liveStatus(opts);
 		if (!existing || !existing.connected) { writePrivate(file, JSON.stringify(conn, null, 2) + '\n'); wrote = true; }
 	}
@@ -189,6 +214,11 @@ async function serve(opts, { quiet = false, writeConnection = true } = {}) {
 	process.on('exit', cleanup);
 	process.on('SIGINT', () => { cleanup(); process.exit(0); });
 	process.on('SIGTERM', () => { cleanup(); process.exit(0); });
+	if (opts['sem-uso']) {   // aberto pelo launcher: sai sozinho quando nenhuma página fala com ele há N minutos
+		let last = Date.now();
+		server.server.on('request', () => { last = Date.now(); });
+		setInterval(() => { if (!bridge.remote.connected() && Date.now() - last > Number(opts['sem-uso']) * 60000) process.exit(0); }, 30000);
+	}
 	if (!quiet) process.stderr.write(`Map editor: ${conn.url}  (Ctrl+C to stop)\n`);
 	return { server, conn, bridge };
 }

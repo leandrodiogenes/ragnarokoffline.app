@@ -68,6 +68,7 @@
 #include "../midgard/dpsmeter.hpp"
 #include "../midgard/grupo.hpp"
 #include "../midgard/lootfiltro.hpp"
+#include "../midgard/treino.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
 #include "../battle.hpp"
@@ -4077,14 +4078,17 @@ void step(map_session_data* sd, Bot& b, t_tick now) {
 		session_step(sd, b, now);
 	if (pc_isdead(sd)) {
 		// Token de Siegfried: levanta onde caiu e segue (com asa, se tiver, para sair dali).
-		if (b.mode == Mode::Hunt && b.use_token && pc_revive_item(sd)) {
+		// No Campo de Treino é de graça: não gasta o Token nem a asa (#1096).
+		const bool campo = midgard::treino_here(*sd);
+		if (b.mode == Mode::Hunt && b.use_token && (campo ? midgard::treino_revive(*sd) : pc_revive_item(sd))) {
 			b.target = 0;
 			b.goal_mob = 0;
 			b.resting = false;
 			reset_route(b);
-			b.state = "revivido pelo token";
+			b.state = campo ? "revivido no Campo de Treino" : "revivido pelo token";
 			b.wing_at = 0;
-			use_wing(sd, b, now);
+			if (!campo)
+				use_wing(sd, b, now);
 			return;
 		}
 		if (b.mode == Mode::Hunt && mvph_on_death(sd, b))

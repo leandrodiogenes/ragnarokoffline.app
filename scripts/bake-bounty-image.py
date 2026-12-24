@@ -1,6 +1,9 @@
 """Bake native Bounty Marker and Warehouse Manager NPCs into a server image.
 
-    python scripts/bake-bounty-image.py <app root> <images.tar.gz in> <images.tar.gz out>
+    python scripts/bake-bounty-image.py <app root> <images.tar.gz in> <images.tar.gz out> [--mapas]
+
+--mapas (#1053, "Instalar no jogo" do editor de mapas): só os mapas nativos, numa camada própria por cima. Não leva o que estiver
+pela metade nos outros patches. O bake completo continua levando os mapas também.
 
 The CI path (scripts/apply-server-mods.sh) puts these NPCs and the Bounty item
 into the rAthena tree before the image is compiled. An installed
@@ -66,8 +69,15 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+MAPAS_TAG = 'native maps layer (scripts/bake-bounty-image.py --mapas)'
+MAPAS_TOUCHED = ['db/re/map_cache.dat', 'db/map_index.txt', 'conf/maps_athena.conf']
+
+
 def main():
     root, src, dst = map(Path, sys.argv[1:4])
+    so_mapas = '--mapas' in sys.argv[4:]
+    tag_camada, touched = (MAPAS_TAG, MAPAS_TOUCHED) if so_mapas else (LAYER_TAG, TOUCHED)
+    era = src.stat()
     work = Path(tempfile.mkdtemp(prefix='bounty-bake-'))
     try:
         bundle = work / 'bundle'
@@ -86,13 +96,13 @@ def main():
 
         # Drop every layer an earlier run of this script added.
         layers = list(image['Layers'])
-        dropped = drop_own_layers(config, layers, oci, image, LAYER_TAG)
+        dropped = drop_own_layers(config, layers, oci, image, tag_camada)
         if dropped:
-            print(f'replacing {dropped} bounty layer(s) of earlier bakes')
+            print(f'replacing {dropped} {"map" if so_mapas else "bounty"} layer(s) of earlier bakes')
 
         # The merged view of the files we change: the topmost layer wins.
         tree = work / 'tree'
-        wanted = {'rathena/' + p for p in TOUCHED}
+        wanted = {'rathena/' + p for p in touched}
         found = {}
         for layer in reversed(layers):
             with tarfile.open(bundle / layer) as tar:
@@ -111,28 +121,37 @@ def main():
         before = {n: (tree / n).read_bytes() for n in found}
 
         python = sys.executable
-        subprocess.run([python, str(root / 'scripts/apply-bounty-server.py'), str(root), str(tree / 'rathena')], check=True)
-        subprocess.run([python, str(root / 'scripts/apply-warehouse-server.py'), str(root), str(tree / 'rathena')], check=True)
-        # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
-        subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
-        subprocess.run([python, str(root / 'scripts/apply-expcard-server.py'), str(root), str(tree / 'rathena')], check=True)  # Cartões de EXP (épico 47)
-        subprocess.run([python, str(root / 'scripts/apply-caixas-server.py'), str(root), str(tree / 'rathena')], check=True)  # Caixas (épico 50)
-        subprocess.run([python, str(root / 'scripts/apply-arpg-server.py'), str(root), str(tree / 'rathena')], check=True)  # ARPG nativo (épico 50, #714)
-        subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
-        subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
-        # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
-        subprocess.run([python, str(root / 'scripts/apply-mobfix-server.py'), str(root), str(tree / 'rathena')], check=True)
-        # Mapas nativos (patches/mapas/*) e eventos nativos com a biblioteca e as tabelas *_nativo (épico 39).
-        subprocess.run([python, str(root / 'scripts/apply-mapas-server.py'), str(root), str(tree / 'rathena')], check=True)
-        subprocess.run([python, str(root / 'scripts/apply-eventos-server.py'), str(root), str(tree / 'rathena')], check=True)
+        if so_mapas:
+            subprocess.run([python, str(root / 'scripts/apply-mapas-server.py'), str(root), str(tree / 'rathena')], check=True)
+            changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
+            if not changed:
+                if not dropped:
+                    print('os mapas da imagem já são os do projeto: nada a trocar')
+                    return
+                changed = sorted(found)  # voltou ao que a camada de baixo já tem: regrava sem a camada antiga
+        else:
+            subprocess.run([python, str(root / 'scripts/apply-bounty-server.py'), str(root), str(tree / 'rathena')], check=True)
+            subprocess.run([python, str(root / 'scripts/apply-warehouse-server.py'), str(root), str(tree / 'rathena')], check=True)
+            # Caixa de Itens (#187): item nativo na tabela base (mesmos db/re e db/pre-re do Bounty).
+            subprocess.run([python, str(root / 'scripts/apply-caixa-server.py'), str(root), str(tree / 'rathena')], check=True)
+            subprocess.run([python, str(root / 'scripts/apply-expcard-server.py'), str(root), str(tree / 'rathena')], check=True)  # Cartões de EXP (épico 47)
+            subprocess.run([python, str(root / 'scripts/apply-caixas-server.py'), str(root), str(tree / 'rathena')], check=True)  # Caixas (épico 50)
+            subprocess.run([python, str(root / 'scripts/apply-arpg-server.py'), str(root), str(tree / 'rathena')], check=True)  # ARPG nativo (épico 50, #714)
+            subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
+            subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
+            # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).
+            subprocess.run([python, str(root / 'scripts/apply-mobfix-server.py'), str(root), str(tree / 'rathena')], check=True)
+            # Mapas nativos (patches/mapas/*) e eventos nativos com a biblioteca e as tabelas *_nativo (épico 39).
+            subprocess.run([python, str(root / 'scripts/apply-mapas-server.py'), str(root), str(tree / 'rathena')], check=True)
+            subprocess.run([python, str(root / 'scripts/apply-eventos-server.py'), str(root), str(tree / 'rathena')], check=True)
 
-        changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
-        changed.append('rathena/npc/custom/bounty_ui.txt')
-        changed.append('rathena/npc/native_mods/storage-manager/warehouse_check.txt')
-        changed.append('rathena/npc/native_mods/caixa/caixa.txt')  # Caixa de Itens (#189)
-        changed.append('rathena/npc/native_mods/bossnia/bossnia.txt')
-        changed.append('rathena/npc/native_mods/treino/treino.txt')
-        changed.append('rathena/npc/native_mods/expcard/expcard.txt')  # Cartões de EXP (épico 47)
+            changed = sorted(n for n in found if (tree / n).read_bytes() != before[n])
+            changed.append('rathena/npc/custom/bounty_ui.txt')
+            changed.append('rathena/npc/native_mods/storage-manager/warehouse_check.txt')
+            changed.append('rathena/npc/native_mods/caixa/caixa.txt')  # Caixa de Itens (#189)
+            changed.append('rathena/npc/native_mods/bossnia/bossnia.txt')
+            changed.append('rathena/npc/native_mods/treino/treino.txt')
+            changed.append('rathena/npc/native_mods/expcard/expcard.txt')  # Cartões de EXP (épico 47)
         # Tudo o que os scripts criaram e não estava na lista acima (eventos nativos, tabelas *_nativo).
         for path in sorted((tree / 'rathena').rglob('*')):
             name = path.relative_to(tree).as_posix()
@@ -167,7 +186,7 @@ def main():
 
         config['rootfs']['diff_ids'].append('sha256:' + layer_digest)
         config['history'].append({'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(mtime)),
-                                  'created_by': LAYER_TAG, 'comment': 'npc/custom/bounty_ui.txt + Bounty_Marker item'})
+                                  'created_by': tag_camada, 'comment': 'native maps' if so_mapas else 'npc/custom/bounty_ui.txt + Bounty_Marker item'})
         config['created'] = config['history'][-1]['created']
         config_bytes = json.dumps(config, separators=(',', ':')).encode()
         config_digest = sha(config_bytes)
@@ -208,6 +227,10 @@ def main():
                 for name in ['blobs', 'blobs/sha256', *sorted('blobs/sha256/' + b.name for b in blobs.iterdir()),
                              'index.json', 'manifest.json', 'oci-layout', 'repositories']:
                     tar.add(bundle / name, arcname=name, recursive=False)
+        agora = src.stat()
+        if (agora.st_mtime_ns, agora.st_size) != (era.st_mtime_ns, era.st_size):
+            tmp.unlink()
+            sys.exit('a imagem do servidor mudou durante a instalação (outra instalação em andamento?): tente de novo')
         tmp.replace(dst)
         print(f'{tag}: config sha256:{config_digest}')
         print(f'{tag}: manifest sha256:{oci_digest}')

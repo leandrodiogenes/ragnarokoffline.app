@@ -19,7 +19,7 @@
 //   3 nvmax     requisito: nível de base máximo (0 = sem)
 //   4 classes   requisito: "" = todas; lista "4,12" de Class; "f<id>" = família
 //               inteira da classe <id> (ex.: f1 = Espadachim e evoluções)
-//   5 flags     "d" = desafio sem morrer (morreu com ela ativa = falha);
+//   5 flags     "d" = desafio sem morrer (morreu no mapa dela = falha);
 //               "a" = (catálogo) recompensa recalculada pelas regras ao sortear;
 //               "q" = (catálogo) quantidade de abates sorteada pelas regras;
 //               "c" = (no quadro) a caçada veio do catálogo;
@@ -524,30 +524,11 @@ OnRequest:
 			.@out$ = callsub(S_Status);
 		}
 	} else if (.@op$ == "claim") {
-		.@s = atoi(.@atcmd_parameters$[2]);
-		if (.@s < 0 || .@s >= 50 || cc_ac$[.@s] == "") {
-			.@out$ = "err|Nenhuma caçada nesse espaço.";
-		} else if (!callsub(S_IsDone, cc_ac$[.@s], cc_pg$[.@s])) {
-			.@out$ = "err|Essa caçada ainda não terminou.";
-		} else if (callsub(S_HasBoss, cc_ac$[.@s]) && cc_as[.@s] != 3) {
-			.@out$ = "err|Derrote o chefe final primeiro (invoque pela janela, em qualquer mapa fora da cidade).";
-		} else {
-			.@claimed$ = cc_ac$[.@s];
-			.@why$ = callsub(S_ReqFail, cc_ac$[.@s]);
-			if (.@why$ == "")
-				.@why$ = callsub(S_Pay, cc_ac$[.@s]);
-			if (.@why$ != "") {
-				.@out$ = "err|" + .@why$;
-			} else {
-				cc_ac$[.@s] = "";
-				cc_pg$[.@s] = "";
-				cc_as[.@s] = 0; cc_abm[.@s] = 0;
-				cc_done++;
-				for (.@k = 0; .@k < 50; .@k++) if (cc_cd$[.@k] == "") { cc_cd$[.@k] = .@claimed$; break; }
-				callsub S_GiveStones, .@claimed$;   // épico 57: MVP dá Pedra da Alma (antes: fragmento)
-				.@out$ = callsub(S_Status);
-			}
-		}
+		.@why$ = callsub(S_ClaimDaily, atoi(.@atcmd_parameters$[2]), 1);
+		if (.@why$ != "") .@out$ = "err|" + .@why$;
+		else .@out$ = callsub(S_Status);
+	} else if (.@op$ == "claim-all") {
+		.@out$ = callsub(S_ClaimAll);
 	} else if (.@op$ == "reroll") {
 		// Troca UMA caçada do quadro por outra sorteada (limite por rodada). As de MVP
 		// (10..14) gastam o mesmo contador e trocam por outra de MVP.
@@ -654,21 +635,8 @@ OnRequest:
 				}
 			}
 		} else if (.@op$ == "wclaim") {
-			// épico 57: semanal de MVP feita antes da mudança (abates completos, esperando o chefe) entrega direto
-			if (cc_ws[.@i] >= 1 && cc_ws[.@i] <= 2 && !callsub(S_HasBoss, .@rec$) && callsub(S_IsDone, .@rec$, cc_wp$[.@i])) cc_ws[.@i] = 3;
-			if (cc_ws[.@i] != 3) .@out$ = "err|Essa semanal ainda não terminou.";
-			else {
-				.@why$ = callsub(S_ReqFail, .@rec$);
-				if (.@why$ == "") .@why$ = callsub(S_Pay, .@rec$);
-				if (.@why$ != "") .@out$ = "err|" + .@why$;
-				else {
-					cc_ws[.@i] = 4;
-					cc_done++;
-					deletearray .@f$;
-					explode(.@f$, .@rec$, "/");
-					callsub S_GiveStones, .@rec$;   // épico 57
-				}
-			}
+			.@why$ = callsub(S_ClaimWeek, .@i, 1);
+			if (.@why$ != "") .@out$ = "err|" + .@why$;
 		}
 		if (.@out$ == "") .@out$ = callsub(S_WeekStatus);
 	} else if (.@op$ == "asummon") {
@@ -2720,6 +2688,94 @@ S_ReqFail:
 	}
 	return "Sua classe não pode fazer esta caçada.";
 
+// Entrega UMA diária (espaço getarg(0)). Devolve "" se pagou, ou o motivo (e a caçada continua como estava).
+// getarg(1) = 1 confere nível e classe; o "coletar tudo" confere todas antes e passa 0.
+S_ClaimDaily:
+	.@s = getarg(0);
+	if (.@s < 0 || .@s >= 50) return "Nenhuma caçada nesse espaço.";
+	.@rec$ = cc_ac$[.@s];
+	if (.@rec$ == "") return "Nenhuma caçada nesse espaço.";
+	if (!callsub(S_IsDone, .@rec$, cc_pg$[.@s])) return "Essa caçada ainda não terminou.";
+	if (callsub(S_HasBoss, .@rec$) && cc_as[.@s] != 3) return "Derrote o chefe final primeiro (invoque pela janela, em qualquer mapa fora da cidade).";
+	.@why$ = "";
+	if (getarg(1)) .@why$ = callsub(S_ReqFail, .@rec$);
+	if (.@why$ == "") .@why$ = callsub(S_Pay, .@rec$);
+	if (.@why$ != "") return .@why$;
+	cc_ac$[.@s] = "";
+	cc_pg$[.@s] = "";
+	cc_as[.@s] = 0; cc_abm[.@s] = 0;
+	cc_done++;
+	for (.@k = 0; .@k < 50; .@k++) if (cc_cd$[.@k] == "") { cc_cd$[.@k] = .@rec$; break; }
+	callsub S_GiveStones, .@rec$;   // épico 57: MVP dá Pedra da Alma (antes: fragmento)
+	return "";
+
+// Entrega UMA semanal (posição getarg(0)); mesmo contrato da S_ClaimDaily.
+S_ClaimWeek:
+	.@i = getarg(0);
+	if (.@i < 0 || .@i >= 10) return "Caçada semanal não encontrada.";
+	.@rec$ = cc_wr$[.@i];
+	if (.@rec$ == "") return "Caçada semanal não encontrada.";
+	// épico 57: semanal de MVP feita antes da mudança (abates completos, esperando o chefe) entrega direto
+	if (cc_ws[.@i] >= 1 && cc_ws[.@i] <= 2 && !callsub(S_HasBoss, .@rec$) && callsub(S_IsDone, .@rec$, cc_wp$[.@i])) cc_ws[.@i] = 3;
+	if (cc_ws[.@i] != 3) return "Essa semanal ainda não terminou.";
+	.@why$ = "";
+	if (getarg(1)) .@why$ = callsub(S_ReqFail, .@rec$);
+	if (.@why$ == "") .@why$ = callsub(S_Pay, .@rec$);
+	if (.@why$ != "") return .@why$;
+	cc_ws[.@i] = 4;
+	cc_done++;
+	callsub S_GiveStones, .@rec$;   // épico 57
+	return "";
+
+// #1186: entrega de uma vez todas as caçadas prontas (diárias e semanais) do personagem anexado.
+// "ok|<entregues>|<d|w>@<posição>@<motivo ou vazio>@<EXP base>,<EXP classe>@<registro>~..." (vazio = nada pronto). O que não
+// coube continua ativo. A EXP é a que entrou de verdade, com o bônus do personagem (vazia = servidor sem a contagem).
+// As que dão bônus de EXP vão primeiro: as outras já pagam com ele (o bônus mais fraco nunca substitui um mais forte).
+// Nível e classe de TODAS são conferidos antes de pagar a primeira: a EXP de uma pode passar do nível máximo da outra.
+S_ClaimAll:
+	.@n = 0;
+	for (.@s = 0; .@s < 50; .@s++) {
+		if (cc_ac$[.@s] == "") continue;
+		if (!callsub(S_IsDone, cc_ac$[.@s], cc_pg$[.@s])) continue;
+		if (callsub(S_HasBoss, cc_ac$[.@s]) && cc_as[.@s] != 3) continue;
+		.@k$[.@n] = "d"; .@p[.@n] = .@s; .@r$[.@n] = cc_ac$[.@s];
+		.@w$[.@n] = callsub(S_ReqFail, cc_ac$[.@s]);
+		.@n++;
+	}
+	for (.@s = 0; .@s < 10; .@s++) {
+		if (cc_wr$[.@s] == "" || cc_ws[.@s] < 1 || cc_ws[.@s] > 3) continue;
+		if (cc_ws[.@s] != 3 && (callsub(S_HasBoss, cc_wr$[.@s]) || !callsub(S_IsDone, cc_wr$[.@s], cc_wp$[.@s]))) continue;
+		.@k$[.@n] = "w"; .@p[.@n] = .@s; .@r$[.@n] = cc_wr$[.@s];
+		.@w$[.@n] = callsub(S_ReqFail, cc_wr$[.@s]);
+		.@n++;
+	}
+	.@done = 0;
+	.@o$ = "";
+	.@no = 0;
+	for (.@v = 1; .@v >= 0; .@v--)
+		for (.@x = 0; .@x < .@n; .@x++)
+			if (callsub(S_GivesExpBuff, .@r$[.@x]) == .@v) { .@ord[.@no] = .@x; .@no++; }
+	for (.@y = 0; .@y < .@n; .@y++) {
+		.@x = .@ord[.@y];
+		.@b0 = @mg_xpb; .@j0 = @mg_xpj;
+		if (.@w$[.@x] == "") {
+			if (.@k$[.@x] == "d") .@w$[.@x] = callsub(S_ClaimDaily, .@p[.@x], 0);
+			else .@w$[.@x] = callsub(S_ClaimWeek, .@p[.@x], 0);
+			if (.@w$[.@x] == "") .@done++;
+		}
+		.@o$ += (.@y ? "~" : "") + .@k$[.@x] + "@" + .@p[.@x] + "@" + .@w$[.@x] + "@";
+		if ($@mg_xp_on) .@o$ += (@mg_xpb - .@b0) + "," + (@mg_xpj - .@j0);
+		.@o$ += "@" + .@r$[.@x];
+	}
+	return "ok|" + .@done + "|" + .@o$;
+
+// 1 se a recompensa do registro traz um bônus de EXP (base ou classe).
+S_GivesExpBuff:
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	.@t$ = "," + .@f$[7];
+	return compare(.@t$, ",s" + SC_EXPBOOST + ":") || compare(.@t$, ",s" + SC_JEXPBOOST + ":");
+
 // Paga as recompensas. Confere peso/espaço ANTES de dar qualquer coisa.
 S_Pay:
 	deletearray .@f$;
@@ -2753,7 +2809,14 @@ S_Pay:
 		return "Sem peso ou espaço na mochila para os itens da recompensa.";
 	if (.@z > 0 && Zeny + .@z > MAX_ZENY)
 		return "Você não pode carregar mais zeny.";
-	if (.@b > 0 || .@j > 0) getexp .@b, .@j;
+	if (.@b > 0 || .@j > 0) {
+		// O getexp já soma o bônus de EXP que ESTE personagem tiver, mas não dá nada (e não avisa) a quem está morto ou no meio
+		// de uma troca de mapa: sem esta conferência a caçada sumiria sem pagar a EXP (#1186). É a primeira coisa a ser paga.
+		if (Hp < 1) return "Personagem morto não recebe EXP. Reviva antes.";
+		.@xn = @mg_xpn;
+		getexp .@b, .@j;
+		if ($@mg_xp_on && @mg_xpn == .@xn) return "O personagem não pôde receber EXP agora. Tente de novo em instantes.";
+	}
 	if (.@z > 0) Zeny += .@z;
 	for (.@i = 0; .@i < .@ni; .@i++)
 		getitem .@iid[.@i], .@iq[.@i];
@@ -2781,16 +2844,30 @@ S_Reply:
 	return;
 
 // -----------------------------------------------------------------------------
-// Desafio "sem morrer": morrer com uma caçada "d" ativa faz ela falhar.
+// 1 se morrer no mapa getarg(1) derruba a caçada getarg(0) (#1095): só desafio "d", e só no mapa dela ou no mapa em que
+// o campeão dela está vivo (getarg(2), "" = nenhum). Morrer em qualquer outro lugar (Campo de Treino, cidade...) não conta.
+S_DeathFails:
+	deletearray .@f$;
+	explode(.@f$, getarg(0), "/");
+	if (!compare(.@f$[5], "d")) return 0;
+	if (getarg(1) == .@f$[1]) return 1;
+	return getarg(2) != "" && getarg(1) == getarg(2);
+
+// Desafio "sem morrer" das diárias (as semanais nunca falham: decisão do usuário, #1095).
 OnPCDieEvent:
+	.@onde$ = strcharinfo(3);
 	for (.@s = 0; .@s < 50; .@s++) {
 		if (cc_ac$[.@s] == "") continue;
-		deletearray .@f$;
-		explode(.@f$, cc_ac$[.@s], "/");
-		if (!compare(.@f$[5], "d")) continue;
+		// mapa onde o campeão desta caçada está vivo ("" = não foi invocado, já caiu ou foi embora)
+		.@cm$ = "";
+		if (cc_as[.@s] == 2 && @cc_ag[.@s] > 0) {
+			if (unitexists(@cc_ag[.@s])) .@cm$ = @cc_am$[.@s];
+		}
+		if (!callsub(S_DeathFails, cc_ac$[.@s], .@onde$, .@cm$)) continue;
 		cc_ac$[.@s] = "";
 		cc_pg$[.@s] = "";
-		dispbottom "Caçada falhou: você morreu durante um desafio sem morrer.";
+		cc_as[.@s] = 0; cc_abm[.@s] = 0;
+		dispbottom "Caçada falhou: você morreu no mapa de um desafio sem morrer.";
 		callsub S_Ev, "fail " + .@s;
 	}
 	end;

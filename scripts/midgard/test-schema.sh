@@ -153,6 +153,59 @@ OnOwnMvp:
 	debugmes "MGT cacadas: estado " + .@ok + " onde " + .@w$ + " sorteio " + .@h1 + .@h2 + .@h3;
 	$@mgt_own = (.@ok && .@w$ == "prt_fild08:2" && .@h1 && !.@h2 && .@h3) ? 1 : 0;
 	end;
+// Caçadas no personagem do selftest, que está em prt_fild08 (#1095 e #1186)
+OnCacMorte:
+	deletearray cc_ac$; deletearray cc_pg$; deletearray cc_as; deletearray cc_wr$; deletearray cc_ws; deletearray cc_wp$;
+	cc_ac$[0] = "1/prt_fild08/0/0//d/1002:9:1/z10"; cc_pg$[0] = "0";      // no mapa dela: falha
+	cc_ac$[1] = "1/gef_fild00/0/0//d/1002:9:1/z10"; cc_pg$[1] = "3";      // em outro mapa: fica
+	cc_ac$[2] = "1/prt_fild08/0/0///1002:9:1/z10"; cc_pg$[2] = "0";       // sem desafio: fica
+	monster "prt_fild08", 150, 150, "Campeao", 1002, 1;
+	cc_ac$[3] = "1/gef_fild00/0/0//d/1002:9:1/z10/c"; cc_pg$[3] = "9"; cc_as[3] = 2;   // campeão vivo aqui: falha
+	@cc_ag[3] = $@mobid[0]; @cc_am$[3] = "prt_fild08";
+	cc_ac$[4] = "1/gef_fild00/0/0//d/1002:9:1/z10/c"; cc_pg$[4] = "9"; cc_as[4] = 2;   // o campeão já não existe: fica
+	@cc_ag[4] = 2147000000; @cc_am$[4] = "prt_fild08";
+	cc_wr$[0] = "1/prt_fild08/0/0//d/1002:9:1/z10"; cc_wp$[0] = "3"; cc_ws[0] = 1;     // semanal: nunca falha
+	end;
+OnCacMorteVer:
+	$@mgt_cac = (cc_ac$[0] == "") + 10 * (cc_ac$[1] != "" && cc_pg$[1] == "3") + 100 * (cc_ac$[2] != "") + 1000 * (cc_ac$[3] == "" && cc_as[3] == 0)
+		+ 10000 * (cc_ac$[4] != "") + 100000 * (cc_wr$[0] != "" && cc_ws[0] == 1);
+	debugmes "MGT cacadas morte: " + $@mgt_cac + " (esperado 111111) em " + strcharinfo(3);
+	end;
+OnCacTudo:
+	deletearray cc_ac$; deletearray cc_pg$; deletearray cc_as; deletearray cc_wr$; deletearray cc_ws; deletearray cc_wp$;
+	cc_ac$[0] = "1/prt_fild08/0/0//d/1002:9:1/z100"; cc_pg$[0] = "9";                  // pronta
+	cc_ac$[1] = "1/prt_fild08/0/0///1002:9:1/z1000"; cc_pg$[1] = "8";                  // falta abate
+	cc_ac$[2] = "1/prt_fild08/0/1///1002:9:1/z1000"; cc_pg$[2] = "9";                  // passou do nível
+	cc_ac$[3] = "2/prt_fild08/0/0///5/z20,i501x2"; cc_pg$[3] = "5";                    // pronta, com item
+	cc_ac$[4] = "1/prt_fild08/0/0///1002:9:1/z1000,i501x30000"; cc_pg$[4] = "9";       // não cabe
+	cc_ac$[5] = "1/prt_fild08/0/0///1002:9:1/z1000/c"; cc_pg$[5] = "9"; cc_as[5] = 0;  // falta o campeão
+	cc_ac$[6] = "1/prt_fild08/0/0///1002:9:1/z3/c"; cc_pg$[6] = "9"; cc_as[6] = 3;     // campeão derrotado
+	cc_wr$[0] = "1/prt_fild08/0/0///1002:9:1/z4000"; cc_wp$[0] = "9"; cc_ws[0] = 3;    // semanal pronta
+	cc_wr$[1] = "1/prt_fild08/0/0///1002:9:1/z1000"; cc_wp$[1] = "2"; cc_ws[1] = 1;    // semanal em andamento
+	cc_wr$[5] = "1/prt_fild08/0/0///1002:9:1/z50000/m1039:2"; cc_wp$[5] = "9"; cc_ws[5] = 1;   // semanal de MVP: 2 pedras
+	@mgt_z = Zeny; @mgt_i = countitem(501); @mgt_d = cc_done; @mgt_p = #ccs_1039;
+	end;
+OnCacExp:
+	deletearray cc_ac$; deletearray cc_pg$; deletearray cc_as; deletearray cc_wr$; deletearray cc_ws; deletearray cc_wp$;
+	cc_ac$[0] = "1/prt_fild08/0/0///1002:9:1/b1000,j200"; cc_pg$[0] = "9";
+	cc_ac$[1] = "1/prt_fild08/0/0///1002:9:1/b100,s" + SC_EXPBOOST + ":1800:50:EXP +50%"; cc_pg$[1] = "9";   // dá o bônus: vai primeiro
+	@mgt_b = @mg_xpb; @mgt_j = @mg_xpj;
+	end;
+OnCacExpMorto:
+	$@mgt_cac = (cc_ac$[0] != "" && cc_ac$[1] != "") + 10 * (@mg_xpb == @mgt_b && @mg_xpj == @mgt_j);
+	debugmes "MGT cacadas morto: " + $@mgt_cac + " (esperado 11) hp " + Hp;
+	end;
+OnCacExpVer:
+	.@r = getbattleflag("quest_exp_rate");
+	$@mgt_cac = (@mg_xpb - @mgt_b == (100 + 1500) * .@r / 100) + 10 * (@mg_xpj - @mgt_j == 300 * .@r / 100) + 100 * (cc_ac$[0] == "" && cc_ac$[1] == "");
+	debugmes "MGT cacadas EXP: " + $@mgt_cac + " (esperado 111) base +" + (@mg_xpb - @mgt_b) + " classe +" + (@mg_xpj - @mgt_j) + " taxa " + .@r;
+	end;
+OnCacTudoVer:
+	$@mgt_cac = (Zeny - @mgt_z == 100 + 20 + 3 + 4000 + 50000) + 10 * (countitem(501) - @mgt_i == 2) + 100 * (cc_done - @mgt_d == 5)
+		+ 1000 * (cc_ac$[0] == "" && cc_ac$[3] == "" && cc_ac$[6] == "") + 10000 * (cc_ac$[1] != "" && cc_ac$[2] != "" && cc_ac$[4] != "" && cc_ac$[5] != "")
+		+ 100000 * (cc_ws[0] == 4 && cc_ws[5] == 4) + 1000000 * (cc_ws[1] == 1) + 10000000 * (#ccs_1039 - @mgt_p == 2);
+	debugmes "MGT cacadas coletar: " + $@mgt_cac + " (esperado 11111111) zeny +" + (Zeny - @mgt_z) + " pocoes +" + (countitem(501) - @mgt_i) + " feitas +" + (cc_done - @mgt_d);
+	end;
 }
 NPC
 # Taxas do servidor do jogo, para as listas de drop saírem iguais.
@@ -177,7 +230,9 @@ AFX="$DATA/state/mods/affix-forge/npc/affix_drops.txt"
   | slim exec -i "$MAPC" sh -c 'cat > /rathena/npc/test/affix_drops.txt && echo "npc: npc/test/affix_drops.txt" >> /rathena/conf/import/map_conf.txt'
 # Caçadas (#1139): os NPCs do repositório, para o relógio dos MVPs criados no editor.
 for n in cacadas_pool cacadas_mvp_table cacadas_mvp cacadas; do
-  slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n.txt && echo 'npc: npc/test/$n.txt' >> /rathena/conf/import/map_conf.txt" < "$HERE/../../patches/cacadas/server/npc/$n.txt"
+  # a resposta à janela vai também para o log ("MGT resp"), para conferir o formato
+  sed 's/^S_Reply:\r\{0,1\}$/S_Reply:\n\tif (compare(getarg(1), "@")) debugmes "MGT resp " + getarg(0) + " " + getarg(1);/' "$HERE/../../patches/cacadas/server/npc/$n.txt" \
+    | slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n.txt && echo 'npc: npc/test/$n.txt' >> /rathena/conf/import/map_conf.txt"
 done
 # MGT_NPCS="arquivo1:arquivo2": NPCs de mods alterados, só para conferir a sintaxe.
 IFS=: read -ra extra <<< "${MGT_NPCS:-}"
