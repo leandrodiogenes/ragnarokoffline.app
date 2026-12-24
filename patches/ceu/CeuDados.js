@@ -228,12 +228,14 @@ export function load(force = false) {
 				else if (k.startsWith('sky:')) state.skies[k.slice(4)] = unpack(v);
 			}
 			state.loaded = true;
+			state.error = '';
 			state.at = Date.now();
 			const changed = before !== JSON.stringify([state.up, [...state.off], state.skies]);
 			if (changed) emit('load');
 			return changed;
 		} catch (error) {
 			console.warn('[Ceu] configuração do servidor:', error.message || error);
+			state.error = String(error.message || error || 'Sem resposta do servidor.');   // a janela mostra e deixa tentar de novo (#947)
 			state.at = Date.now();
 			return false;
 		} finally {

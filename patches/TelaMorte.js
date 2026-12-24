@@ -244,7 +244,28 @@ function hideScreen() {
 	waiting = false;
 }
 
+// ---------------------------------------------------------------- quem matou (#429)
+// O servidor avisa com `@@event morte mob <id> <nome>` ou `@@event morte pc 0 <nome>` (obs_death do Midgard). O aviso pode chegar
+// um pouco antes ou depois do pacote da morte: vale o que chegou até 5 s da morte. A linha `.who` é uma só nos dois casos.
+let killer = null;   // { kind, name, t }
+const KILLER_MS = 5000;
+const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderWho() {
+	if (!root) return;
+	const w = where(), place = `em <b>${escHtml(w.name)}</b>${w.pos ? ` (${w.pos})` : ''}`;
+	const k = killer && Math.abs(killer.t - deathAt) < KILLER_MS ? killer : null;
+	$('.who').innerHTML = k ? `Derrotado por <b class="${k.kind}">${escHtml(k.name)}</b> ${place}` : place;
+}
+function onKiller(text) {
+	const m = /^(mob|pc) (\d+) (.+)$/.exec(String(text || '').trim());
+	if (!m) return;
+	killer = { kind: m[1], name: m[3].slice(0, 60), t: Date.now() };
+	if (dead) renderWho();
+}
+
 const TelaMorte = {
+	/** Aviso do servidor de quem matou o personagem (ligado no ExtensionBridge pelo menu_esc.py). */
+	killer: onKiller,
 	/** O personagem morreu. `escape` é o componente Escape (callbacks de reviver e voltar). */
 	show(escape) {
 		Esc = escape;
@@ -254,8 +275,8 @@ const TelaMorte = {
 		const recent = hist.filter(h => deathAt - h.t < 4000);
 		const pool = recent.length ? recent : [readExp()];
 		base = { b: Math.max(...pool.map(h => h.b)), j: Math.max(...pool.map(h => h.j)) };
+		renderWho();
 		const w = where();
-		$('.who').innerHTML = `em <b>${w.name}</b>${w.pos ? ` (${w.pos})` : ''}`;
 		$('.pen').className = 'pen wait';
 		$('.pen').innerHTML = `${svg('hourglass')}<span>Calculando a EXP perdida…</span>`;
 		campo = (w.map === 'guild_vs2' || /^\d+#/.test(w.map)) && treino()?.dentro ? 'ver' : '';
@@ -280,6 +301,7 @@ const TelaMorte = {
 	reviveInfo,
 	canReviveHere,
 };
+globalThis.__telaMorte = TelaMorte;   // o ExtensionBridge entrega o aviso de quem matou por aqui (#429)
 export default TelaMorte;
 
 const CSS = `
@@ -295,6 +317,7 @@ const CSS = `
 h1{margin:0;font:600 calc(var(--ui-fs) + 31px)/1.1 var(--ui-font);letter-spacing:.06em;color:#f2c9c9;text-shadow:0 2px 18px rgba(0,0,0,.8),0 0 30px rgba(200,40,40,.35)} /* tema:sobre-o-jogo */
 .who{margin-top:8px;color:#d9d0d0;text-shadow:0 1px 4px #000} /* tema:sobre-o-jogo */
 .who b{color:#fff} /* tema:sobre-o-jogo */
+.who b.mob,.who b.pc{color:#ffb4b4} /* tema:sobre-o-jogo */
 .pen{display:inline-flex;align-items:center;gap:8px;margin-top:12px;padding:6px 12px;border-radius:20px;font-size:calc(var(--ui-fs) - 0.5px);background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.12);min-height:30px} /* tema:sobre-o-jogo */
 .pen.wait{color:#c9cfdb} /* tema:sobre-o-jogo */
 .pen.safe{color:#a9efc4;border-color:rgba(95,211,141,.35)} /* tema:sobre-o-jogo */

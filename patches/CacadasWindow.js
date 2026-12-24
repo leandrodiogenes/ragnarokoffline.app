@@ -71,6 +71,7 @@ let selected = { tab: 'board', index: -1 };
 const selectedBoard = new Set();
 let spriteMob = 0;         // monstro mostrado no detalhe (0 = nenhum)
 let statusSeq = 0;
+let statusFails = 0, statusErr = false, statusLater = 0;   // #947: o rastreador não fica preso em "Carregando caçadas..."
 let leftAt = 0;            // Date.now() da última resposta (contagem regressiva)
 let clock = null;
 // Semanal (por personagem) e fragmentos de MVP (por conta) — pedido "wstatus".
@@ -1139,8 +1140,16 @@ async function refresh({ quiet = false } = {}) {
 		// Só o pedido mais novo e visível reclama; um pedido de fundo perdido no
 		// carregamento do mapa não diz nada sobre o servidor agora.
 		if (!quiet && token === statusSeq) message('Sem resposta do servidor. Tente de novo em instantes.', 'error');
+		// Ainda sem estado nenhum (#947): tenta de novo em 4 s, 3 vezes; depois o rastreador diz e deixa clicar.
+		if (!state.day && token === statusSeq) {
+			clearTimeout(statusLater);
+			if (++statusFails <= 3) statusLater = setTimeout(() => refresh({ quiet: true }), 4000);
+			else { statusErr = true; CacadasTracker.update?.(true); }
+		}
 		return;
 	}
+	statusFails = 0;
+	if (statusErr) { statusErr = false; }
 	try { parseStatus(text); if (!quiet && token === statusSeq) message(''); }
 	catch (error) { message(error.message, 'error'); }
 }
@@ -3719,7 +3728,10 @@ CacadasIcon.onAppend = function () {
 	if (keepOpen && !CacadasWindow.__active) CacadasWindow.append();
 	CacadasAdmin.restore?.();  // o painel também volta depois do teleporte
 	clearTimeout(iconTimer);
-	iconTimer = setTimeout(() => { refresh({ quiet: true }); refreshWeek(); }, 2500);
+	// na hora: a ponte segura o pedido feito no meio da troca de mapa (#947); antes esperava 2,5 s a cada mapa
+	statusFails = 0;
+	clearTimeout(statusLater);
+	iconTimer = setTimeout(() => { refresh({ quiet: true }); refreshWeek(); }, 0);
 };
 
 
@@ -4114,7 +4126,14 @@ CacadasTracker.update = function (force = false) {
 	const weekly = week.entries.map((h, slot) => h && h.wstate >= 1 && h.wstate <= 3 && { h, slot }).filter(Boolean);
 	r.querySelector('.ct-title').textContent = `Caçadas ${active.length}/${state.maxAct}`;
 	ctCartoes(body, active, weekly, slot => CacadasWindow.openSlot(slot), slot => CacadasWindow.openWeek(slot));
-	if (!active.length && !weekly.length) body.append(el('div', 'ct-empty', state.day ? 'Nenhuma caçada ativa.' : 'Carregando caçadas...'));
+	if (!active.length && !weekly.length) {
+		const vazio = el('div', 'ct-empty', state.day ? 'Nenhuma caçada ativa.' : statusErr ? 'Sem resposta do servidor. Clique aqui para tentar de novo ↻' : 'Carregando caçadas...');
+		if (!state.day && statusErr) {
+			vazio.style.cursor = 'pointer';
+			vazio.addEventListener('click', event => { event.stopPropagation(); statusErr = false; statusFails = 0; CacadasTracker.update(true); refresh({ quiet: true }); });
+		}
+		body.append(vazio);
+	}
 	const avail = state.board.filter(Boolean).length;
 	const ready = active.filter(a => a.h.complete).length;
 	if (state.day) open.append(el('b', '', avail === 1 ? '1 disponível' : `${avail} disponíveis`));

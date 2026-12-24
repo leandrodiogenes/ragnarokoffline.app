@@ -182,6 +182,20 @@
 .tip .album em.ok { color: var(--ui-ok); }
 .tip .album span { color: var(--ui-tx); font-size: calc(var(--ui-fs) - 2px); }
 .tip .album span.loose { color: var(--ui-warn); }
+/* #373: combos do Album no tooltip da carta: bonus e miniaturas das cartas com as copias */
+.tip .album .acombo { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ui-line-2); display: flex; flex-direction: column; gap: 2px; }
+.tip .album em.warn { color: var(--ui-warn); }
+.tip .album span.abonus { color: var(--ui-ok); }
+.tip .album .acards { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; align-items: flex-end; }
+.tip .album .amini { width: 30px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.tip .album .amini img { width: 30px; height: 42px; object-fit: cover; border-radius: 2px; background: var(--ui-panel); box-shadow: 0 0 0 1px var(--ui-line-2); }
+.tip .album .amini.none img { filter: grayscale(1) brightness(.45); }
+.tip .album .amini.part img { filter: grayscale(.5) brightness(.8); }
+.tip .album .amini.full img { box-shadow: 0 0 0 1px var(--ui-gold); }
+.tip .album .amini.me img { box-shadow: 0 0 0 2px var(--ui-tx); }
+.tip .album .amini i { font-style: normal; font-size: calc(var(--ui-fs) - 4px); color: var(--ui-tx-3); font-variant-numeric: tabular-nums; }
+.tip .album .amini.full i { color: var(--ui-ok); }
+.tip .album .amore { color: var(--ui-tx-3); align-self: center; }
 /* Atlas: onde cai (#344) */
 .tip .atlas { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--ui-line-2); border-radius: 4px; background: var(--ui-menu-bg); display: flex; flex-direction: column; gap: 1px; }
 .tip .atlas .ahead { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 1px; }

@@ -472,7 +472,9 @@ async function dropStaleClientCache(partition = null) {
 	if (readIfExists(stamp).trim() === want) return;
 	try {
 		const ses = partition ? session.fromPartition(partition) : session.defaultSession;
-		await ses.clearStorageData({ storages: ['filesystem', 'cachestorage'] });
+		// indexdb: roBrowser's own resource cache (roBrowserResourceCache) keeps downloaded files for the
+		// 24 h max-age the asset server sends; without this a new item table showed up a day late.
+		await ses.clearStorageData({ storages: ['filesystem', 'cachestorage', 'indexdb'] });
 		await ses.clearCache();
 	} catch (e) {
 		// A cache we failed to clear shows stale art. A launch we refused

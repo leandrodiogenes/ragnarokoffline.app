@@ -167,7 +167,7 @@ async function carrega(id) {
 	if (minha !== vez) return;
 	dados.ref = ref;
 	ordem.set({ id, ref, m: m?.P ? m : null });
-	try { dados.meus = await MercadoApi.meus(); } catch (e) { dados.meus = null; }
+	try { dados.meus = await MercadoApi.meus(); dados.meusErro = ''; } catch (e) { dados.meus = null; dados.meusErro = e.message || 'Sem resposta do servidor.'; }
 	if (minha !== vez) return;
 	saldo(); contaSeus();
 	if (prefs.aba === 'seus') corpo();
@@ -247,11 +247,26 @@ function corpo() {
 	MercadoItem.painel(body, dados.id, { request: MercadoApi.request, janela: $('#MercadoRapido'), embutido: true, aba: prefs.aba, contexto: 'rapido', dados: dados.m });
 }
 
+async function relerSeus() {
+	const d = dados;
+	if (!d) return;
+	d.meusErro = '';
+	corpo();
+	try { d.meus = await MercadoApi.meus(); } catch (e) { d.meusErro = e.message || 'Sem resposta do servidor.'; }
+	if (dados !== d || !MercadoRapido.__active) return;
+	saldo(); contaSeus(); corpo();
+}
 function listaSeus() {
 	const box = el('div', 'mr-lista mr-seus');
 	const s = seusDoItem();
 	box.append(Object.assign(el('div', 'mw-ohead'), { innerHTML: '<span></span><span>O quê</span><span>Qtd</span><span>Preço un.</span><span></span>' }));
-	if (!s) { box.append(el('div', 'mw-empty', 'Carregando os seus negócios…')); return box; }
+	if (!s) {
+		// #947: a falha do pedido deixava a aba em "Carregando os seus negócios…" para sempre
+		const vazio = el('div', 'mw-empty', dados?.meusErro ? 'Não consegui ler os seus negócios. Clique aqui para tentar de novo ↻' : 'Carregando os seus negócios…');
+		if (dados?.meusErro) { vazio.style.cursor = 'pointer'; vazio.addEventListener('click', relerSeus); }
+		box.append(vazio);
+		return box;
+	}
 	if (!s.an.length && !s.or.length) { box.append(el('div', 'mw-empty', `Nenhum anúncio nem ordem sua de ${nomeDe(atual)}. Use o rodapé para anunciar ou ofertar compra.`)); return box; }
 	const m = dados.m?.P ? dados.m : { a: [], b: [] };
 	const quando = at => { const h = (Date.now() / 1000 - at) / 3600; return h < 1 ? 'agora há pouco' : h < 24 ? `há ${Math.round(h)} h` : `há ${Math.round(h / 24)} dia(s)`; };

@@ -507,13 +507,28 @@ async function pick(id, quiet = false) {
 	drawDetail();
 	const hit = details.get(id);
 	if (hit && Date.now() - hit.at < 60000) return;
+	detailErr.delete(id);
 	try {
 		const raw = await request(`map ${id}`);
 		details.set(id, { at: Date.now(), ...raw });
 		if (ui.sel === id && win.__active) drawDetail();
-	} catch (error) { if (!quiet) setMessage(error.message, 'error'); }
+	} catch (error) {
+		// #947: sem isto a ficha ficava em "Lendo monstros e drops…" para sempre
+		detailErr.add(id);
+		if (ui.sel === id && win.__active) drawDetail();
+		if (!quiet) setMessage(error.message, 'error');
+	}
 }
-function select(id) { pick(id); if (ui.tab === 'world') drawList(); else root().querySelector(`.at-row[data-map="${id}"]`)?.scrollIntoView({ block: 'nearest' }); }
+const detailErr = new Set();   // mapas cuja ficha não veio: a ficha diz e deixa tentar de novo
+/** Traz a linha para a área visível rolando SÓ a lista (scrollIntoView rola a página do jogo junto: UI-PADROES, "Proibido"). */
+function showRow(row) {
+	let box = row?.parentElement;
+	while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+	if (!box) return;
+	const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
+	if (r.top < b.top) box.scrollTop -= b.top - r.top; else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+}
+function select(id) { pick(id); if (ui.tab === 'world') drawList(); else showRow(root().querySelector(`.at-row[data-map="${id}"]`)); }
 
 function mobRows(m, d, tg) {
 	const table = el('table', 'at-mobs'), head = el('tr');
@@ -669,7 +684,12 @@ function drawDetail() {
 	head.append(big, info);
 	scroll.append(head);
 	// monstros, drops, prêmio de MVP, histórico
-	if (!d) scroll.append(el('div', 'at-sec at-cnt', m.tot ? 'Lendo monstros e drops…' : ''));
+	if (!d && m.tot && detailErr.has(ui.sel)) {
+		const again = el('div', 'at-sec at-cnt', 'Sem resposta do servidor. Clique aqui para tentar de novo ↻');
+		again.style.cursor = 'pointer';
+		again.addEventListener('click', () => pick(ui.sel));
+		scroll.append(again);
+	} else if (!d) scroll.append(el('div', 'at-sec at-cnt', m.tot ? 'Lendo monstros e drops…' : ''));
 	else {
 		if (d.mobs.length) {
 			const sec = el('div', 'at-sec'), h = el('div', 'at-sech');

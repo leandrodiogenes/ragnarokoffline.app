@@ -59,6 +59,14 @@ def apply(root: Path, rb: Path):
     s = add_after(s, "Escape.onRemove = function onRemove() {", "\n\tTelaMorte.hide();", "onRemove() {\n\tTelaMorte.hide();", path)
     path.write_bytes(s.encode('utf-8'))
 
+    # #429: aviso do servidor de quem matou o personagem (`@@event morte ...`) vai para a tela de morte
+    bridge = rb / 'src/Plugins/Ragnarok/ExtensionBridge.mjs'
+    b = bridge.read_text(encoding='utf-8')
+    b = add_after(b, "    Windows.listen((command, text) => {",
+                  "\n        if (command === 'morte') globalThis.__telaMorte?.killer?.(text); // tela de morte: quem matou (#429)",
+                  "globalThis.__telaMorte?.killer", bridge)
+    bridge.write_bytes(b.encode('utf-8'))
+
     path = rb / 'src/Engine/MapEngine/Entity.js'
     s = path.read_text(encoding='utf-8')
     # O upstream já aceita os Tokens e a Luz da Regeneração (canResurrect, Resurrection.js) desde o merge de 2026-12.

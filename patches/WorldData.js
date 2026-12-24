@@ -78,14 +78,18 @@ const ranks = lazyCache('ranks', 120000, () => request('bestui', 'list').then(ra
 }));
 
 // ---------------------------------------------------------------- catálogo e conta (Atlas)
-let catLoading = null, acctLoading = null;
+let catLoading = null, acctLoading = null, catFails = 0, acctFails = 0;
+// Falhou (#947): solta a trava em 3 s e AVISA, para a tela que espera pedir de novo (antes ela ficava em "Lendo…" até algo
+// redesenhar). Depois de 3 falhas seguidas, a espera volta a 30 s: servidor mudo não vira laço de pedidos.
 function needCat() {
 	if (atlas?.cat() || catLoading || !ask) return;
-	catLoading = Promise.resolve(atlas?.loadCat?.()).then(() => emit('cat')).catch(() => {}).finally(() => { setTimeout(() => { catLoading = null; }, 30000); });
+	catLoading = Promise.resolve(atlas?.loadCat?.()).then(() => { catFails = 0; emit('cat'); setTimeout(() => { catLoading = null; }, 30000); },
+		() => { setTimeout(() => { catLoading = null; emit('cat'); }, ++catFails > 3 ? 30000 : 3000); });
 }
 function needAcct() {
 	if (atlas?.acct() || acctLoading || !ask) return;
-	acctLoading = Promise.resolve(atlas?.loadAcct?.()).then(() => emit('acct')).catch(() => {}).finally(() => { setTimeout(() => { acctLoading = null; }, 30000); });
+	acctLoading = Promise.resolve(atlas?.loadAcct?.()).then(() => { acctFails = 0; emit('acct'); setTimeout(() => { acctLoading = null; }, 30000); },
+		() => { setTimeout(() => { acctLoading = null; emit('acct'); }, ++acctFails > 3 ? 30000 : 3000); });
 }
 
 const WorldData = {

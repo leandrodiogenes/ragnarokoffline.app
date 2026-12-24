@@ -21,6 +21,7 @@
 #include <common/timer.hpp>
 
 #include "../autocaca/autocaca.hpp"
+#include "../battle.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -317,7 +318,27 @@ void obs_exp(const map_session_data& sd, const block_list* src, uint64 base, uin
 		add(sd, "exp", "job", from, 1, static_cast<int64>(job));
 }
 
+/// #429: a tela de morte mostra quem matou. O client não recebe isso em pacote nenhum; vai num aviso:
+/// `@@event morte mob <id do monstro> <nome>` | `@@event morte pc 0 <nome>`. Sem aviso = causa desconhecida (veneno, script).
+/// Armadilha, pet, homúnculo e mercenário contam como o dono.
+void death_notice(const map_session_data& sd, block_list* src) {
+	if (sd.fd <= 0 || src == nullptr || population_engine_is_population_pc(sd.id))
+		return;
+	if (block_list* master = battle_get_master(src); master != nullptr)
+		src = master;
+	if (src->id == sd.id)
+		return;
+	std::string name = status_get_name(*src) != nullptr ? status_get_name(*src) : "";
+	if (name.empty() || name.size() > 60)
+		return;
+	if (src->type == BL_MOB)
+		clif_displaymessage(sd.fd, ("@@event morte mob " + std::to_string(static_cast<mob_data*>(src)->mob_id) + " " + name).c_str());
+	else if (src->type == BL_PC)
+		clif_displaymessage(sd.fd, ("@@event morte pc 0 " + name).c_str());
+}
+
 void obs_death(const map_session_data& sd, block_list* src) {
+	death_notice(sd, src);
 	mvp_player_dead(sd);
 	bossnia_death(const_cast<map_session_data&>(sd));
 	if (!counts(sd))

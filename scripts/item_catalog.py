@@ -28,6 +28,7 @@ import json
 import os
 import re
 import struct
+import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -279,14 +280,126 @@ def described(entry: dict | None) -> bool:
     return bool(entry) and any(x.strip() for x in entry["desc"]) and not any(BLANK in x for x in entry["desc"])
 
 
-def generated_description(item: dict) -> list[str]:
+# ---- descrição gerada do Script e dos combos (#920): o texto vem do ScriptDesc do Editor de itens, rodado no Node
+EQI = {"Head_Top": ["EQI_HEAD_TOP"], "Head_Mid": ["EQI_HEAD_MID"], "Head_Low": ["EQI_HEAD_LOW"], "Armor": ["EQI_ARMOR"], "Right_Hand": ["EQI_HAND_R"],
+       "Both_Hand": ["EQI_HAND_R"], "Left_Hand": ["EQI_HAND_L"], "Garment": ["EQI_GARMENT"], "Shoes": ["EQI_SHOES"], "Right_Accessory": ["EQI_ACC_R"],
+       "Left_Accessory": ["EQI_ACC_L"], "Both_Accessory": ["EQI_ACC_R", "EQI_ACC_L"], "Costume_Head_Top": ["EQI_COSTUME_HEAD_TOP"],
+       "Costume_Head_Mid": ["EQI_COSTUME_HEAD_MID"], "Costume_Head_Low": ["EQI_COSTUME_HEAD_LOW"], "Costume_Garment": ["EQI_COSTUME_GARMENT"],
+       "Shadow_Armor": ["EQI_SHADOW_ARMOR"], "Shadow_Weapon": ["EQI_SHADOW_WEAPON"], "Shadow_Shield": ["EQI_SHADOW_SHIELD"],
+       "Shadow_Shoes": ["EQI_SHADOW_SHOES"], "Shadow_Right_Accessory": ["EQI_SHADOW_ACC_R"], "Shadow_Left_Accessory": ["EQI_SHADOW_ACC_L"]}
+# classe do item → nome para a linha "Requirement" (normal, 3ª, 4ª)
+JOBS = {"Swordman": ("Swordman",) * 3, "Mage": ("Mage",) * 3, "Archer": ("Archer",) * 3, "Acolyte": ("Acolyte",) * 3, "Merchant": ("Merchant",) * 3,
+        "Thief": ("Thief",) * 3, "Novice": ("Novice",) * 3, "Knight": ("Knight", "Rune Knight", "Dragon Knight"),
+        "Crusader": ("Crusader", "Royal Guard", "Imperial Guard"), "Wizard": ("Wizard", "Warlock", "Arch Mage"),
+        "Sage": ("Sage", "Sorcerer", "Elemental Master"), "Hunter": ("Hunter", "Ranger", "Windhawk"),
+        "BardDancer": ("Bard and Dancer", "Minstrel and Wanderer", "Troubadour and Trouvere"), "Priest": ("Priest", "Arch Bishop", "Cardinal"),
+        "Monk": ("Monk", "Sura", "Inquisitor"), "Blacksmith": ("Blacksmith", "Mechanic", "Meister"), "Alchemist": ("Alchemist", "Genetic", "Biolo"),
+        "Assassin": ("Assassin", "Guillotine Cross", "Shadow Cross"), "Rogue": ("Rogue", "Shadow Chaser", "Abyss Chaser"),
+        "Gunslinger": ("Gunslinger",) * 3, "Rebellion": ("Rebellion", "Rebellion", "Night Watch"), "Ninja": ("Ninja",) * 3,
+        "KagerouOboro": ("Kagerou and Oboro", "Kagerou and Oboro", "Shinkiro and Shiranui"), "Taekwon": ("Taekwon",) * 3,
+        "StarGladiator": ("Star Gladiator", "Star Emperor", "Sky Emperor"), "SoulLinker": ("Soul Linker", "Soul Reaper", "Soul Ascetic"),
+        "SuperNovice": ("Super Novice", "Super Novice", "Hyper Novice"), "Summoner": ("Summoner", "Summoner", "Spirit Handler"),
+        "Spirit_Handler": ("Spirit Handler",) * 3}
+
+
+def requirement(item: dict) -> list[str]:
+    """Bloco "Requirement": nível e quem equipa, como nas descrições oficiais."""
+    rows = []
+    if (item.get("EquipLevelMin") or 0) > 1:
+        rows.append(f"Base Level {item['EquipLevelMin']}")
+    jobs = [j for j, on in (item.get("Jobs") or {}).items() if on]
+    classes = {c for c, on in (item.get("Classes") or {}).items() if on}
+    if jobs and "All" not in jobs:
+        tier = 2 if classes == {"Fourth"} else 1 if classes and classes <= {"Third", "Third_Upper", "Third_Baby", "Fourth", "All_Third"} else 0
+        rows.append(", ".join(dict.fromkeys(JOBS.get(j, (j,) * 3)[tier] for j in jobs)))
+    elif classes == {"Fourth"}:
+        rows.append("4th Job classes")
+    elif classes and classes <= {"Third", "Third_Upper", "Third_Baby", "Fourth", "All_Third"}:
+        rows.append("3rd Job classes and above")
+    return [LINE, "^0000CCRequirement:^000000", *rows] if rows else []
+
+
+def server_combos(db: dict[int, dict]) -> dict[int, list[tuple[list[int], str]]]:
+    """item → [(outras peças do conjunto, script)], dos item_combos do servidor (renewal + mods)."""
+    aegis = {v["AegisName"].lower(): k for k, v in db.items()}
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    out = collections.defaultdict(list)
+    files = sorted(glob.glob(str(APP / "vendor/rathena/db/re/item_combos*.yml"))) + glob.glob(str(STATE / "modbuild/db/item_combos*.yml"))
+    files += sorted(glob.glob(str(APP / "patches/*/server/db/item_combos*.yml")))
+    for f in files:
+        with open(f, encoding="utf-8") as source:
+            data = yaml.load(source, loader)
+        for entry in (data or {}).get("Body") or []:
+            script = str(entry.get("Script") or "")
+            for combo in entry.get("Combos") or []:
+                ids = [aegis.get(str(a).lower()) for a in combo.get("Combo") or []]
+                if script.strip() and all(ids):
+                    for k in ids:
+                        out[k].append(([i for i in ids if i != k], script))
+    return out
+
+
+def names_from(file: str, key: str, value: str) -> dict:
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    out = {}
+    for era in ("pre-re", "re"):
+        path = APP / f"vendor/rathena/db/{era}/{file}"
+        if path.is_file():
+            with open(path, encoding="utf-8") as source:
+                for row in (yaml.load(source, loader) or {}).get("Body") or []:
+                    if row.get(value):
+                        out[str(row[key])] = str(row[value])
+    return out
+
+
+MAX_COMBOS = 12   # item que entra em dezenas de conjuntos (cartas, armas de evento): a descrição mostra os primeiros
+
+
+def script_descriptions(ids: list[int], db: dict[int, dict], combos: dict, display) -> dict[int, tuple[list[str], int]]:
+    """Para cada item: (linhas dos bônus e dos conjuntos, quantos comandos ficaram sem tradução). Uma chamada só ao Node."""
+    jobs = []
+    for k in ids:
+        item = db[k]
+        own = [e for p, on in (item.get("Locations") or {}).items() if on for e in EQI.get(p, [])]
+        if str(item.get("Script") or "").strip():
+            jobs.append({"id": f"{k}", "script": str(item["Script"]), "self": own})
+        for n, (others, script) in enumerate(combos.get(k, [])[:MAX_COMBOS]):
+            slots = {}
+            for piece in [k, *others]:
+                for p, on in (db[piece].get("Locations") or {}).items():
+                    for e in EQI.get(p, []) if on else ():
+                        slots.setdefault(e, display(piece))
+            jobs.append({"id": f"{k}:{n}", "script": script, "slots": slots, "setSlots": len(others) + 1, "combo": [display(i) for i in others]})
+    if not jobs:
+        return {}
+    request = {"skills": names_from("skill_db.yml", "Name", "Description"), "mobs": names_from("mob_db.yml", "Id", "Name"),
+               "items": {**{str(k): display(k) for k in db}, **{v["AegisName"].upper(): display(k) for k, v in db.items()}}, "jobs": jobs}
+    try:
+        done = subprocess.run(["node", str(APP / "scripts/script_desc.mjs")], input=json.dumps(request).encode("utf-8"), capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"aviso: não deu para gerar as descrições pelo script (Node): {getattr(exc, 'stderr', b'').decode('utf-8', 'replace')[:300] or exc}")
+        return {}
+    out: dict[int, tuple[list[str], int]] = {}
+    for row in json.loads(done.stdout.decode("utf-8")):
+        k = int(row["id"].split(":")[0])
+        lines, skipped = out.get(k, ([], 0))
+        if row["lines"]:
+            lines = [*lines, *([LINE] if lines else []), *row["lines"]]
+        out[k] = (lines, skipped + len(row["skipped"]))
+    return out
+
+
+def generated_description(item: dict, bonus: list[str] | None = None) -> list[str]:
     places = [PLACES[p] for p, on in (item.get("Locations") or {}).items() if on and p in PLACES]
-    lines = []
+    lines = [*bonus, LINE] if bonus else []
     def add(label, value):
         lines.append(f"^0000CC{label}:^000000 {value}")
     kind = item.get("Type", "Etc")
-    add("Type", {"Etc": "Miscellaneous", "Petegg": "Pet Egg", "Petarmor": "Pet Equipment", "Delayconsume": "Usable",
-                 "Cash": "Usable", "Shadowgear": "Shadow Equipment"}.get(kind.capitalize(), kind.capitalize()))
+    worn = next((p for p, on in (item.get("Locations") or {}).items() if on), "")
+    piece = ("Accessory" if "Accessory" in worn else "Headgear" if worn.startswith("Head_") else "Costume" if worn.startswith("Costume_") else
+             "Shield" if worn == "Left_Hand" else worn if worn in ("Garment", "Shoes") else "") if kind == "Armor" else ""
+    add("Type", piece or {"Etc": "Miscellaneous", "Petegg": "Pet Egg", "Petarmor": "Pet Equipment", "Delayconsume": "Usable",
+                          "Cash": "Usable", "Shadowgear": "Shadow Equipment"}.get(kind.capitalize(), kind.capitalize()))
     if item.get("SubType"):
         add("Class", item["SubType"])
     if kind == "Card":
@@ -294,11 +407,11 @@ def generated_description(item: dict) -> list[str]:
     elif places:
         add("Position", ", ".join(places))
     for field, label in (("Attack", "Attack"), ("MagicAttack", "Magic Attack"), ("Defense", "Defense"), ("WeaponLevel", "Weapon Level"),
-                         ("ArmorLevel", "Armor Level"), ("EquipLevelMin", "Required Level")):
+                         ("ArmorLevel", "Armor Level")):
         if item.get(field):
             add(label, item[field])
     add("Weight", f"{item.get('Weight', 0) / 10:g}")
-    return lines
+    return lines + requirement(item)
 
 
 def clean_text(lines: list[str]) -> list[str]:
@@ -486,12 +599,22 @@ def main() -> int:
     old_res = legacy("data/idnum2itemresnametable.txt")
     by_name = collections.defaultdict(list)
     by_script = collections.defaultdict(list)
+    combos = server_combos(db)
+    def effect(k):
+        """Dois itens só são "o mesmo efeito" se a descrição inteira de um serve ao outro: mesmo script, mesma ficha, mesmos
+        requisitos, e nenhum dos dois em conjunto (o texto do gêmeo citaria as peças e a classe DELE: o 490909, do Meister,
+        saía com o conjunto e a classe do anel de Shinkiro, #920)."""
+        item = db[k]
+        if not item.get("Script") or k in combos:
+            return None
+        return (item.get("Type"), item["Script"], item.get("Attack"), item.get("Defense"), item.get("Weight"), item.get("EquipLevelMin"),
+                json.dumps([item.get("Jobs"), item.get("Classes"), item.get("Locations"), item.get("SubType")], sort_keys=True))
     for k, e in shown.items():
         if k in db:
             if icon(e["res"]):
                 by_name[plain_name(db[k]["Name"])].append(k)
-            if described(e) and db[k].get("Script"):
-                by_script[(db[k].get("Type"), db[k]["Script"], db[k].get("Attack"), db[k].get("Defense"))].append(k)
+            if described(e) and effect(k):
+                by_script[effect(k)].append(k)
 
     act = None
     for g in reversed(grfs):
@@ -531,19 +654,25 @@ def main() -> int:
         return GENERIC["Etc"]
 
     told = collections.Counter()
+    pending: list[int] = []   # descrição gerada do Script e dos combos: sai de uma chamada só, depois do laço (#920)
+    borrowed_text: dict[int, list[str]] = {}   # texto de outro servidor (RockMMO): os bônus e conjuntos de lá podem não ser os daqui
     def description(k, current):
         item = db[k]
         if str(k) in manual and manual[str(k)].get("description"):
             return [line for line in manual[str(k)]["description"].splitlines() if line.strip()]
         if described(current): return current["desc"]
-        if k in other and described(other[k]):
-            told["RockMMO"] += 1
-            return clean_text(other[k]["desc"]) or generated_description(item)
-        twins = by_script.get((item.get("Type"), item.get("Script"), item.get("Attack"), item.get("Defense"))) if item.get("Script") else None
+        # Outro servidor pode usar o mesmo ID para outro item (lá o 490909 é um anel de Shinkiro; aqui, do Meister):
+        # o texto de lá só vale quando o nome é o mesmo.
+        if k in other and described(other[k]) and plain_name(other[k]["name"]) in (plain_name(item["Name"]), plain_name((current or {}).get("name") or "")):
+            text = clean_text(other[k]["desc"])
+            if text:
+                borrowed_text[k] = text
+                return text
+        twins = by_script.get(effect(k)) if effect(k) else None
         if twins:
             told["item com o mesmo efeito"] += 1
             return shown[twins[0]]["desc"]
-        told["gerada dos dados do servidor"] += 1
+        pending.append(k)
         return generated_description(item)
 
     # ------- tabelas
@@ -563,6 +692,41 @@ def main() -> int:
         cls = item.get("View") or (WEAPON_CLASS.get(item.get("SubType"), 0) if item.get("Type") == "Weapon" else 0)
         missing[k] = {"name": name, "uname": name, "res": res, "ures": res, "desc": desc, "udesc": desc, "slots": item.get("Slots", 0),
                       "cls": cls, "costume": any(p.startswith("Costume") for p in item.get("Locations") or {}), "effect": None, "package": None}
+    def display(k):
+        e = shown.get(k) or fix.get(k) or missing.get(k)
+        name = (e or {}).get("name") or db[k]["Name"]
+        return re.sub(r"\s*\[\d+\]$", "", name)
+    scripted = script_descriptions([*pending, *borrowed_text], db, combos, display)
+    partial = []
+    # Texto do RockMMO: fica só a frase de apresentação; bônus e conjuntos saem do script DESTE servidor, quando ele foi
+    # traduzido inteiro (lá o 490910 fala de "Light Power Harp"; aqui o conjunto é com o Dim Glacier Violin).
+    for k, text in borrowed_text.items():
+        lines, skipped = scripted.get(k, ([], 0))
+        if not lines:
+            told["RockMMO"] += 1
+            continue
+        if skipped:
+            partial.append(k)
+        told["RockMMO (só a apresentação; bônus do script daqui)"] += 1
+        cut = text.index(LINE) if LINE in text else 0
+        flavor = [x for x in text[:cut] if x.strip()]
+        if any(re.search(r"[+\-]\s?\d|\d\s?%", re.sub(r"\^[0-9a-fA-F]{6}", "", x)) for x in flavor):
+            flavor = []
+        table = fix if k in fix else missing
+        table[k]["desc"] = [*flavor, *([LINE] if flavor else []), *generated_description(db[k], lines)]
+        if k in missing:
+            table[k]["udesc"] = table[k]["desc"]
+    for k in pending:
+        lines, skipped = scripted.get(k, ([], 0))
+        has_script = bool(str(db[k].get("Script") or "").strip())
+        told["gerada do script e dos conjuntos" if lines and not skipped else "gerada do script, com partes sem tradução" if lines else
+             "só a ficha (script sem tradução)" if has_script else "só a ficha (item sem script)"] += 1
+        if skipped or (has_script and not lines):
+            partial.append(k)
+        table = fix if k in fix else missing
+        table[k]["desc"] = generated_description(db[k], lines)
+        if k in missing:
+            table[k]["udesc"] = table[k]["desc"]
     system = OUT / "System"
     system.mkdir(parents=True, exist_ok=True)
     note = "-- Gerado por scripts/item_catalog.py (#268). Não edite: rode o script de novo.\ntbl = {}\n"
@@ -613,6 +777,8 @@ def main() -> int:
     print(f"\ngerado: {len(fix)} consertados, {len(missing)} cadastrados, {len(cards) - len(lost)}/{len(cards)} cartas com ilustração")
     print("  arte:", dict(used))
     print("  descrição:", dict(told))
+    if partial and args.list:
+        print("  descrição incompleta (o script tem comandos sem tradução):", ", ".join(map(str, partial)))
     if borrowed and args.list:
         print("  cartas com a ilustração da carta original:", ", ".join(map(str, borrowed)))
     if lost:

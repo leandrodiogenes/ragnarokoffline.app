@@ -59,6 +59,9 @@ const prefs = Preferences.get('BestiarioWindow', { x: 180, y: 70, hotkey: null, 
 mobRank.always = prefs.names ?? -1;
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let cat = null, maps = null, stale = false, data = null, picked = 0, info = null, page = 0;
+/** #778: monstros sem spawn (invocados, de evento, de quest): só consulta, não contam. Pedidos à parte, na 1ª vez que o jogador
+ * escolhe "Todos"/"Sem spawn" ou busca: null = ainda não pediu, Promise = pedindo, true = já estão no `cat` (com `db: true`). */
+let extra = null, extraErr = false;
 /** Monstro único pedido por outra janela (Bossnia, #316); qualquer filtro mexido volta à lista normal. */
 let solo = 0;
 
@@ -116,8 +119,8 @@ async function refresh(quiet = false) {
 	if (!quiet) setMessage('Carregando…');
 	try {
 		if (stale) maps = null;
-		if (!cat || stale) cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp }));
-		if ((prefs.tab === 'maps' || prefs.tab === 'mvps' || prefs.show === 'here') && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
+		if (!cat || stale) { cat = (await request('cat')).map(([id, name, level, race, element, elementLevel, size, mvp]) => ({ id, name, level, race, element, elementLevel, size, mvp: !!mvp })); extra = null; }
+		if ((prefs.tab === 'maps' || prefs.tab === 'mvps' || prefs.show === 'here' || prefs.show === 'bossnia') && !maps) maps = (await request('maps')).map(([map, warp, mobs]) => ({ map, warp, mobs }));
 		stale = false;
 		const raw = await request('list');
 		if (mine !== epoch) return;
@@ -127,6 +130,7 @@ async function refresh(quiet = false) {
 	} catch (error) { if (mine === epoch && win.__active && (!quiet || !data)) setMessage(error.message, 'error'); return; }
 	if (!win.__active) return;
 	draw();
+	if (wantsExtra()) loadExtra();
 	if (pickLater) { pick(pickLater); pickLater = 0; }
 	if (prefs.tab === 'mvps') readAlive();
 }
@@ -259,6 +263,28 @@ function grid(head, rows) {
 	return t;
 }
 /** Monstros que nascem no mapa onde o personagem está: id -> quantidade. */
+/** #778: a lista pedida precisa dos monstros sem spawn? ("Todos", "Sem spawn" ou busca por texto, que procura em todos) */
+const wantsExtra = () => prefs.tab === 'mobs' && !solo && (prefs.show === 'all' || prefs.show === 'db' || $('.be-search').value.trim().length >= 2);
+/** Pede uma vez os monstros sem spawn e os junta ao catálogo. Falhou: volta a null, e a próxima escolha tenta de novo. */
+function loadExtra() {
+	if (extra || !cat || !data) return;
+	const base = cat;
+	extraErr = false;
+	extra = request('catdb').then(rows => {
+		if (cat !== base) return;   // o catálogo foi relido no meio: este pedido é do antigo
+		const have = new Set(cat.map(m => m.id));
+		for (const [id, name, level, race, element, elementLevel, size, mvp] of rows)
+			if (!have.has(id)) cat.push({ id, name, level, race, element, elementLevel, size, mvp: !!mvp, db: true });
+		extra = true;
+		merge(data);
+		if (win.__active && prefs.tab === 'mobs') drawMobs();
+	}).catch(error => { extra = null; extraErr = true; if (win.__active && prefs.tab === 'mobs') { drawMobs(); if (prefs.show === 'db') setMessage(error.message, 'error'); } });
+}
+function bossniaMobs() {
+	const out = new Set();
+	for (const { map, mobs } of maps || []) if (/^bossnia/.test(map)) for (const [id] of mobs) out.add(id);
+	return out;
+}
 function hereMobs() {
 	const name = String(MapRenderer.currentMap || '').replace(/\.gat$/i, '');
 	return new Map(maps?.find(x => x.map === name)?.mobs || []);
@@ -267,8 +293,10 @@ function filtered() {
 	if (solo) return cat.filter(m => m.id === solo);
 	const text = $('.be-search').value.trim().toLowerCase(), race = $('.be-race').value, element = $('.be-element').value, size = $('.be-size').value;
 	const left = m => m.next - m.kills, show = prefs.show;
-	const here = show === 'here' ? hereMobs() : null;
-	const shown = { here: m => here.has(m.id), all: () => true, near: m => near(m.level) && !m.mvp, soon: m => m.kills && m.next && !m.mvp, new: m => !m.kills, mvp: m => m.mvp }[show];
+	const here = show === 'here' ? hereMobs() : null, boss = show === 'bossnia' ? bossniaMobs() : null;
+	// Sem spawn (m.db) só entra em "Todos", em "Sem spawn" e na busca: os outros filtros são de progresso.
+	const shown = { here: m => here.has(m.id), all: () => true, db: m => m.db, bossnia: m => boss.has(m.id), near: m => near(m.level) && !m.mvp && !m.db, soon: m => m.kills && m.next && !m.mvp && !m.db,
+		new: m => !m.kills && !m.db, mvp: m => m.mvp && !m.db }[show] || (() => true);
 	// Busca por texto procura em todos.
 	const list = cat.filter(m => (text ? nameOf(m).toLowerCase().includes(text) || String(m.id) === text : shown(m))
 		&& (race === '' || m.race === +race) && (element === '' || m.element === +element) && (size === '' || m.size === +size));
@@ -284,10 +312,11 @@ function drawMobs() {
 		const card = btn('', () => pick(m.id), `be-card${m.id === picked ? ' on' : ''}${m.kills ? '' : ' new'}`);
 		card.dataset.id = m.id;
 		card.append(badge(m.rank), sprite(m.id, 220), el('b', '', nameOf(m)), el('small', m.mvp ? 'be-mvp' : '', `${m.mvp ? 'MVP · ' : ''}Nv ${m.level} · ${RACES[m.race] || ''}`),
-			el('small', '', m.next ? `${fmt(m.kills)} / ${fmt(m.next)}` : `${fmt(m.kills)} abates`), bar(m));
-		card.title = nameOf(m);
+			el('small', '', m.db ? 'Sem spawn · só consulta' : m.next ? `${fmt(m.kills)} / ${fmt(m.next)}` : `${fmt(m.kills)} abates`), bar(m));
+		card.title = m.db ? `${nameOf(m)}: não nasce em nenhum mapa; não conta abates nem pontos` : nameOf(m);
 		return card;
-	}) : [el('div', 'be-empty', prefs.show === 'here' ? 'Nenhum monstro nasce neste mapa.' : 'Nenhum monstro com esses filtros.')]));
+	}) : [el('div', 'be-empty', prefs.show === 'here' ? 'Nenhum monstro nasce neste mapa.' : prefs.show === 'db' && extraErr ? 'Não deu para ler os monstros sem spawn. Clique em ↻ para tentar de novo.' : prefs.show === 'db' && extra !== true ? 'Lendo os monstros sem spawn…'
+		: prefs.show === 'bossnia' ? 'A Bossnia está sem chefes (ou desligada).' : 'Nenhum monstro com esses filtros.')]));
 	$('.be-pages span').textContent = `${page + 1} de ${pages} · ${fmt(list.length)} monstros`;
 	$('.be-prev').disabled = page === 0;
 	$('.be-next').disabled = page >= pages - 1;
@@ -345,7 +374,7 @@ function drawDetail() {
 		out.push(el('h4', '', 'Atributos'), stats);
 		const places = info.maps.filter(([map]) => !hiddenMap(map));
 		out.push(el('h4', '', 'Onde encontrar'), places.length ? grid(['Mapa', 'Qtd', 'Do mapa', ''], places.sort((a, b) => b[1] - a[1]).map(([map, qty, all, warp]) =>
-			[mapCell(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : accessNote(map)])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : MVP_PLACE.has(m.id) ? '' : 'Não nasce em nenhum mapa.'));
+			[mapCell(map), fmt(qty), `${Math.round(qty / all * 100)}%`, warp ? huntButtons(map, m) : accessNote(map)])) : el('div', '', info.maps.length ? 'Só na Bossnia, escondida nesta lista.' : MVP_PLACE.has(m.id) ? '' : m.db ? 'Não nasce em nenhum mapa: só consulta, não conta abates nem pontos.' : 'Não nasce em nenhum mapa.'));
 		if (MVP_PLACE.has(m.id)) out.push(placeBox(m.id));
 	}
 	const top = box.scrollTop;
@@ -383,7 +412,7 @@ async function drawMvps() {
 	const box = $('.be-wide'), top = box.dataset.tab === 'mvps' ? box.scrollTop : 0, text = $('.be-search').value.trim().toLowerCase(), want = prefs.mvp || 'all';
 	const where = new Map();
 	for (const { map, warp, mobs } of maps || []) if (!hiddenMap(map)) for (const [id] of mobs) where.set(id, [...(where.get(id) || []), { map, warp }]);
-	const rows = cat.filter(m => m.mvp && (!text || nameOf(m).toLowerCase().includes(text) || (where.get(m.id) || []).some(w => mapName(w.map).toLowerCase().includes(text)) || (MVP_PLACE.get(m.id)?.text || '').toLowerCase().includes(text))
+	const rows = cat.filter(m => m.mvp && !m.db && (!text || nameOf(m).toLowerCase().includes(text) || (where.get(m.id) || []).some(w => mapName(w.map).toLowerCase().includes(text)) || (MVP_PLACE.get(m.id)?.text || '').toLowerCase().includes(text))
 		&& (want === 'all' || (want === 'new' ? !m.kills : want === 'left' ? m.mastery.stars !== 7 : !(m.mastery.stars & +want))))
 		.sort((a, b) => a.level - b.level || a.id - b.id);
 	const next = (steps, n) => steps.find(s => n < s), st = next(data.st, data.stars), vt = next(data.vt, data.variety), level = (steps, n) => steps.filter(s => n >= s).length;
@@ -492,8 +521,11 @@ win.init = function () {
 	const again = () => { solo = 0; page = 0; if (data) draw(); };
 	$('.be-solo').addEventListener('click', again);
 	for (const s of ['.be-race', '.be-element', '.be-size']) $(s).addEventListener('change', again);
-	$('.be-search').addEventListener('input', again);
-	$('.be-show').addEventListener('change', event => { prefs.show = event.target.value; prefs.save?.(); again(); if (prefs.show === 'here' && !maps) refresh(true); });
+	$('.be-search').addEventListener('input', () => { again(); if (data && wantsExtra()) loadExtra(); });
+	$('.be-show').addEventListener('change', event => {
+		prefs.show = event.target.value; prefs.save?.(); again();
+		if ((prefs.show === 'here' || prefs.show === 'bossnia') && !maps) refresh(true); else if (data && wantsExtra()) loadExtra();
+	});
 	$('.be-near input').addEventListener('change', event => { prefs.near = event.target.checked; prefs.save?.(); again(); });
 	$('.be-bossnia input').addEventListener('change', event => { prefs.noBossnia = event.target.checked; prefs.save?.(); if (data) draw(); });
 	$('.be-only input').addEventListener('change', event => { prefs.only = event.target.checked; prefs.save?.(); });

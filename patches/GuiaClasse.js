@@ -26,6 +26,7 @@ import StatusIcons from 'UI/Components/StatusIcons/StatusIcons.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import { history as dpsHistory } from 'UI/Components/DpsWindow/DpsMeter.js';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import { fichaDoJob } from './GuiaFichas.js';
 import css from './GuiaClasse.css?raw';
 import widgetCss from './GuiaClasseWidget.css?raw';
@@ -75,18 +76,25 @@ function openSkill(id) {
 function wire(root) {
 	SkillTooltip.delegate(root, '[data-tip-skill]', n => +n.dataset.tipSkill);
 	root.addEventListener('click', e => {
+		if (e.composedPath().some(x => x?.dataset && 'retry' in x.dataset)) { e.stopPropagation(); readServer(); drawWidget(); if (win.__active) drawGuide(); return; }
 		const n = e.composedPath().find(x => x?.dataset?.hab);
 		if (n) { e.stopPropagation(); openSkill(+n.dataset.hab); }
 	});
 }
 
 // ---------------------------------------------------------------- servidor e estado da luta
+let srvErr = false, srvAsk = 0;
+/** Registros dos astros. Falhou: tenta de novo sozinho e, se não vier, o painel diz e deixa clicar (#947). */
 async function readServer() {
 	if (!ask || !mine()) return;
-	try {
+	const turn = ++srvAsk;
+	srvErr = false;
+	const got = await loadRetry(async () => {
 		const text = String(await ask('classeui', 'state', 6000)), cut = text.indexOf('|');
-		if (text.slice(0, cut) === 'ok') { srv = JSON.parse(text.slice(cut + 1)); drawWidget(); if (win.__active) drawGuide(); }
-	} catch { /* sem resposta: o widget fica sem os registros */ }
+		if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Sem resposta do servidor.');
+		return JSON.parse(text.slice(cut + 1));
+	}, { alive: () => turn === srvAsk && (widget.__active || win.__active), onFail: () => { srvErr = true; drawWidget(); if (win.__active) drawGuide(); } });
+	if (got && turn === srvAsk) { srv = got; drawWidget(); if (win.__active) drawGuide(); }
 }
 // Status em você (para as correntes do Sky Emperor): o jogo avisa pelo StatusIcons.update.
 const EFST = { RISING_SUN: 1385, NOON_SUN: 1386, SUNSET_SUN: 1387, RISING_MOON: 1388, MIDNIGHT_MOON: 1389, DAWN_MOON: 1390, SKY_ENCHANT: 1392 };
@@ -138,7 +146,7 @@ const PAINEIS = {
 		const out = today(), map = hereMap();
 		let n = 0; { const d = new Date(), y = Math.floor((d - new Date(d.getFullYear(), 0, 1)) / 864e5); while ((y + 1 + n) % 5 !== 0) n++; }
 		const head = `<div class="today">Hoje: ${out.map(k => `${SYM[k]} <b>${ASTRO.find(a => a[0] === k)[1]}</b>`).join(' + ')}${out.includes('star') ? '' : ` <span class="dim">· Estrela em ${n} dia${n > 1 ? 's' : ''}</span>`}</div>`;
-		if (!srv) return head + '<div class="dim">Lendo os registros…</div>';
+		if (!srv) return head + (srvErr ? `<div class="dim" data-retry style="cursor:pointer">${RETRY_TEXT}</div>` : '<div class="dim">Lendo os registros…</div>');
 		const rows = ASTRO.map(([k], i) => {
 			const f = srv.feel[i] || '', h = srv.hate[i] || [-1, ''], here = f && f === map;
 			return `<tr class="${here ? 'here' : ''}"><td class="a">${SYM[k]}</td><td>${f ? esc(f) : '<i class="empty">sem mapa</i>'}${here ? ' <span class="ui-tag ok">aqui</span>' : ''}</td>
@@ -215,7 +223,7 @@ widget.onAppend = function () {
 	clearInterval(timer);
 	timer = setInterval(drawWidget, 500);
 	drawWidget();
-	setTimeout(readServer, 2500);
+	readServer();   // na hora: a ponte segura o pedido feito no meio da troca de mapa (#947)
 };
 widget.onRemove = () => clearInterval(timer);
 widget.onDragStop = function () { prefs.wx = this._host.offsetLeft; prefs.wy = this._host.offsetTop; prefs.save(); };

@@ -1055,6 +1055,7 @@ export function setAlbum(fn) { albumFn = fn; }
 /** Dado do Álbum de uma carta (o tooltip de monstro e o de mapa mostram "1/3"), ou null. */
 export function albumOf(id) { try { return albumFn ? albumFn(Number(id)) : null; } catch (_e) { return null; } }
 
+const ALBUM_COMBOS = 3, ALBUM_CARDS = 16;   // #373: quantos combos e cartas por combo cabem no tooltip
 function album(item) {
 	if (!albumFn || TooltipPrefs.isOff('item.album')) return null;
 	let d = null;
@@ -1065,7 +1066,31 @@ function album(item) {
 	head.append(el('b', '', 'Álbum de Cartas'), el('em', d.done ? 'ok' : '', d.done ? `✓ ${d.have}${d.extra ? ` (+${d.extra} extras)` : ''}` : `${d.have} de ${d.need}`));
 	wrap.append(head);
 	if (d.bonus) wrap.append(el('span', '', `${d.done ? 'Dá' : 'Ao completar'}: ${d.bonus}`));
-	if (d.combos) wrap.append(el('span', '', `Combos: ${d.combos}`));
+	if (d.comboList?.length) {
+		// #373: o bônus de cada combo e as cartas dele, com as cópias que o álbum já tem. Tamanho fixo por miniatura: a arte
+		// chega depois e não mexe em nada.
+		const STATE = { on: ['ok', 'ativo'], ready: ['ok', 'pronto para ativar'], paused: ['warn', 'pausado'], '': ['', ''] };
+		for (const k of d.comboList.slice(0, ALBUM_COMBOS)) {
+			const box = el('div', 'acombo'), top = el('div', 'ahead'), row = el('div', 'acards');
+			const got = k.cards.filter(c => c.have >= c.need).length;
+			const [cls, word] = STATE[k.state] || STATE[''];
+			top.append(el('b', '', `Combo ${k.name}`), el('em', cls, word || `${got} de ${k.cards.length} cartas`));
+			box.append(top);
+			if (k.bonus) box.append(el('span', 'abonus', k.bonus));
+			for (const c of k.cards.slice(0, ALBUM_CARDS)) {
+				const mini = el('div', `amini ${c.have >= c.need ? 'full' : c.have ? 'part' : 'none'}${c.id === item.ITID ? ' me' : ''}`), img = el('img');
+				img.alt = ''; img.draggable = false;
+				mini.title = c.name;
+				try { d.art?.(c.id)?.then?.(url => { if (url) img.src = url; }).catch(() => {}); } catch (_e) { /* sem arte: fica o quadro vazio */ }
+				mini.append(img, el('i', '', `${c.have}/${c.need}`));
+				row.append(mini);
+			}
+			if (k.cards.length > ALBUM_CARDS) row.append(el('span', 'amore', `+${k.cards.length - ALBUM_CARDS}`));
+			box.append(row);
+			wrap.append(box);
+		}
+		if (d.comboList.length > ALBUM_COMBOS) wrap.append(el('span', '', `e mais ${d.comboList.length - ALBUM_COMBOS} ${d.comboList.length - ALBUM_COMBOS === 1 ? 'combo' : 'combos'} no Álbum`));
+	} else if (d.combos) wrap.append(el('span', '', `Combos: ${d.combos}`));
 	if (!d.natural) wrap.append(el('span', 'loose', d.source));
 	return wrap;
 }

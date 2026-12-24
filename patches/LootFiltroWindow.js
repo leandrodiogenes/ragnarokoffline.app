@@ -10,6 +10,7 @@
 import GUIComponent from 'UI/GUIComponent.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos
 import Preferences from 'Core/Preferences.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
@@ -369,7 +370,8 @@ function drawRules() {
 		for (const [id, mp] of L) out.push(row(id, mp, `não pegar em ${mapLabel(mp)}`));
 	}
 	const list = $('[data-list="rules"]'), top = list.scrollTop;
-	list.innerHTML = S.loaded ? out.join('') : '<div class="ui-empty">Lendo as regras…</div>';
+	list.innerHTML = S.loaded ? out.join('') : ui.loadErr ? `<div class="ui-empty" data-retry style="cursor:pointer">${RETRY_TEXT}</div>` : '<div class="ui-empty">Lendo as regras…</div>';
+	list.onclick = e => { if (e.target?.closest?.('[data-retry]')) loadAll(); };   // #947: saída do "Lendo as regras…"
 	list.scrollTop = top;
 	list.querySelectorAll('[data-slot]').forEach(s => ItemSlot.fill(s, plain(s.dataset.slot), { count: 0, menu: () => rowMenu(+s.dataset.slot, s.closest('.lfw-rr').dataset.map === '*' ? curMap() : s.closest('.lfw-rr').dataset.map, false) }));
 	list.querySelector('.lfw-rr.new')?.scrollIntoView({ block: 'nearest' });
@@ -639,10 +641,15 @@ win.onAppend = function () {
 	setTab(ui.tab);
 	setSub();
 	if (hasTransport()) {
-		Promise.all([!S.loaded && loadRules(), loadSess()].filter(Boolean)).catch(() => {}).finally(() => draw());
+		loadAll();
 		ItemGuard.load?.().catch(() => {});
 	}
 };
+/** Regras e sessão. Falhou sem as regras: a lista diz e deixa tentar de novo, em vez de ficar em "Lendo as regras…" (#947). */
+function loadAll() {
+	if (ui.loadErr) { ui.loadErr = false; draw(); }
+	Promise.all([!S.loaded && loadRules(), loadSess()].filter(Boolean)).catch(() => { ui.loadErr = !S.loaded; }).finally(() => { if (win.__active) draw(); });
+}
 win.onRemove = function () {
 	mapCb?.close(); addCb?.close(); itemAc?.close(); afAc?.close();
 	for (const c of hkControls) c?.cancel?.();

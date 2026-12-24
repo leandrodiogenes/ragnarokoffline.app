@@ -26,6 +26,7 @@ import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import WindowPlace from 'UI/WindowPlace.js';
 import css from './LootCounter.css?raw';
+import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 
 const CELL = 40, PAD = 6;
 const LIM = { cmp: { c: [4, 16], r: [1, 10] }, exp: { c: [5, 16], r: [2, 14] } };
@@ -56,7 +57,8 @@ const blank = () => ({ s: Math.floor(Date.now() / 1000), z: 0, it: new Map(), no
 let cur = blank(), last = null;
 let pins = [], goals = new Map(), hidden = new Set();
 const info = new Map();   // id -> { npc, card } (também de fixados sem contagem)
-let ask = null, readyAt = 0, loaded = false, subbed = null;
+let ask = null, loaded = false, subbed = null;
+let subTries = 0, loadErr = false, subLater = 0;   // #947: nova tentativa e saída do "Carregando…"
 
 function takeEntry(map, e) {
 	const [id, n, mob, src, seq, npc, card] = e;
@@ -96,16 +98,25 @@ async function fetchAll() {
 		const d = await req('get 0');
 		cur = takeSession(d); takeOpts(d); loaded = true;
 		MarketPrices.want([...cur.it.keys()]);
+		subTries = 0; loadErr = false;
 		rebuild(); drawReport();
-	} catch { /* troca de mapa no meio: tenta no próximo */ }
+	} catch { retrySub(); }
+}
+/** O pedido falhou: tenta de novo em 4 s, 3 vezes; depois o widget diz e deixa clicar (#947). */
+function retrySub() {
+	subbed = null;
+	clearTimeout(subLater);
+	if (++subTries <= 3) { subLater = setTimeout(syncSub, 4000); return; }
+	loadErr = true;
+	rebuild();
 }
 /** Liga a contagem e, visível, os eventos. O client manda a cada mapa (o servidor esquece quem saiu). */
 async function syncSub() {
-	if (!ask || Date.now() < readyAt) return;
+	if (!ask) return;
 	const want = visible() ? 1 : 0;
 	if (subbed === want) return;
 	subbed = want;
-	try { await req(`on ${want}`); if (want) fetchAll(); } catch { subbed = null; }
+	try { await req(`on ${want}`); if (want) fetchAll(); else subTries = 0; } catch { retrySub(); }
 }
 
 // ---------------------------------------------------------------- ordem: fixados, (cartas), o resto pela ordem escolhida
@@ -256,9 +267,10 @@ function fill(changed) {
 	while (kids.length > want.length) kids[kids.length - 1].remove();
 	slots = want;
 	let msg = b.querySelector('.empty-msg');
-	if (!L.length && !msg) b.querySelector('.gw').insertAdjacentHTML('beforeend', `<div class="empty-msg">${loaded ? 'Nada ainda. Clique direito para fixar um item.' : 'Carregando…'}</div>`);
-	else if (L.length && msg) msg.remove();
-	else if (msg && loaded && msg.textContent === 'Carregando…') msg.textContent = 'Nada ainda. Clique direito para fixar um item.';
+	const emptyText = loaded ? 'Nada ainda. Clique direito para fixar um item.' : loadErr ? RETRY_TEXT : 'Carregando…';
+	if (!L.length && !msg) { b.querySelector('.gw').insertAdjacentHTML('beforeend', '<div class="empty-msg"></div>'); msg = b.querySelector('.empty-msg'); }
+	if (L.length && msg) msg.remove();
+	else if (msg) { if (msg.textContent !== emptyText) msg.textContent = emptyText; msg.style.cursor = loadErr && !loaded ? 'pointer' : ''; }
 	setBar();
 }
 
@@ -466,6 +478,7 @@ widget.init = function () {
 	const root = this.getRoot();
 	root.addEventListener('pointerdown', onDown);
 	root.addEventListener('click', onClick);
+	root.addEventListener('click', e => { if (loadErr && !loaded && e.target?.closest?.('.empty-msg')) { loadErr = false; subTries = 0; rebuild(); syncSub(); } });
 	root.addEventListener('input', e => { if (e.target.matches?.('[data-q]')) { q = e.target.value; fill(); } });
 	root.addEventListener('dblclick', e => { if (e.target.closest('.lb') && !e.target.closest('button')) setMode(prefs.mode === 'exp' ? 'cmp' : 'exp'); });
 	// clique direito no fundo da grade ou em slot vazio: adicionar item fixo
@@ -513,11 +526,11 @@ widget.onAppend = function () {
 	this._host.style.zIndex = '49';   // atrás de qualquer janela (elas começam em 50)
 	this._host.style.left = `${prefs.x ?? Math.max(0, innerWidth - 480)}px`;
 	this._host.style.top = `${prefs.y ?? 260}px`;
-	readyAt = Date.now() + 2500;      // pedido feito no meio da troca de mapa se perde
-	subbed = null; built = '';
+	subbed = null; built = ''; subTries = 0; loadErr = false;
 	clearInterval(clock);
 	clock = setInterval(() => { if (visible()) setBar(); }, 60000);
-	setTimeout(syncSub, 2600);
+	clearTimeout(subLater);
+	syncSub();   // na hora: a ponte segura o pedido feito no meio da troca de mapa (#947)
 	rebuild(true);
 	if (report.keepOpen && !report.__active) report.append();
 };
@@ -525,7 +538,7 @@ widget.onRemove = () => { clearInterval(clock); drag = null; anchorLeft = false;
 /** Troca de personagem do grupo (#801): a contagem e os fixados são do personagem; limpa e pede os do novo na hora. */
 widget.onTrocaPersonagem = function () {
 	cur = blank(); last = null; pins = []; goals = new Map(); hidden = new Set(); loaded = false;
-	readyAt = 0; subbed = null; built = '';
+	subbed = null; built = ''; clearTimeout(subLater);
 	if (this.__active) rebuild(true);
 	drawReport();
 	syncSub();

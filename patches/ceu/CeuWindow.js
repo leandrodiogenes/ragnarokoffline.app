@@ -336,7 +336,9 @@ function paintMaps() {
 function paintWho() {
 	const el = $('.cw-who');
 	const state = CeuDados.get();
-	el.textContent = !state.loaded ? 'Carregando a configuração do servidor…'
+	el.style.cursor = !state.loaded && state.error ? 'pointer' : '';
+	el.onclick = !state.loaded && state.error ? () => { state.error = ''; paintWho(); CeuDados.load(true).then(paintAll); } : null;
+	el.textContent = !state.loaded ? (state.error ? 'Não consegui ler a configuração do servidor. Clique aqui para tentar de novo ↻' : 'Carregando a configuração do servidor…')
 		: state.gm ? 'Você é GM: o que mudar aqui vale para todos os jogadores.'
 			: 'Só GM muda esta configuração. Você vê os ajustes atuais.';
 	el.className = `ui-note cw-who${state.loaded && !state.gm ? ' warn' : ''}`;

@@ -165,8 +165,14 @@ function tipData(id) {
 	const c = cat.get(Number(id));
 	if (!c) return null;
 	const wanting = combos.filter(k => k.cards.includes(c.id)).map(k => `${k.name}${have(c.id) >= comboNeed(k, c.id) ? ' ✓' : data.active.includes(k.id) ? ' (pausado)' : ''}`);
+	// #373: cada combo com o bônus e as cartas dele (o tooltip desenha as miniaturas com "1/3", como a aba Combos)
+	const comboList = combos.filter(k => k.cards.includes(c.id)).map(k => ({
+		name: k.name, state: comboMissing(k) ? (data.active.includes(k.id) ? 'paused' : '') : data.active.includes(k.id) ? 'on' : 'ready',
+		bonus: bonusText(k.bonus) || (k.script ? 'Script próprio' : ''),
+		cards: k.cards.map(id => { const n = comboNeed(k, id); return { id, name: cat.get(id)?.name || '', have: Math.min(have(id), n), need: n }; }),
+	}));
 	return {
-		have: have(c.id), need: need(c.id), extra: extra(c.id), tier: c.tier, done: isDone(c.id), bonus: perText(c),
+		have: have(c.id), need: need(c.id), extra: extra(c.id), tier: c.tier, done: isDone(c.id), bonus: perText(c), comboList, art: cardArt,
 		combos: wanting.join(', '), natural: natural(c), source: c.src & SHOP ? 'Sem fonte natural: só aparece nas barracas' : 'Sem fonte natural neste servidor',
 	};
 }

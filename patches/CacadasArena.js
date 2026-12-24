@@ -21,6 +21,7 @@ import EntityManager from 'Renderer/EntityManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import { bounds, drawMob, loadMob } from 'UI/Components/BestiarioWindow/MobSprite.js';
 import { el, mobName } from './CacadasShared.js';
+import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
 
 const CMD = 'cacadasui';
 const ARENA = 'cell_game';
@@ -152,10 +153,18 @@ function parseStones(text) {
 	for (const [mob, q] of marked) if (!stones.get(mob)?.p || q > stones.get(mob).p) { if (stones.get(mob)?.p) marked.set(mob, stones.get(mob).p); else marked.delete(mob); }
 	return p;
 }
+let stonesErr = false, stonesAsk = 0;
+/** Falhou: tenta de novo sozinho e, se não vier, o widget diz e deixa clicar (#947). Com as pedras já lidas, a falha de uma
+ * releitura não mexe na tela. */
 async function refresh() {
 	if (!ask || !CacadasArena.__active) return;
-	try { parseStones(await ask(CMD, 'stones', 8000)); }
-	catch (error) { return; }
+	const turn = ++stonesAsk;
+	const first = !data.loaded;
+	if (first && stonesErr) { stonesErr = false; draw(); }
+	const got = await loadRetry(async () => parseStones(await ask(CMD, 'stones', 8000)), { tries: first ? 3 : 1, wait: 3000,
+		alive: () => turn === stonesAsk && CacadasArena.__active, onFail: () => { if (first) { stonesErr = true; draw(); } } });
+	if (!got || turn !== stonesAsk) return;
+	stonesErr = false;
 	draw();
 	globalThis.__cacadasStones?.(data);   // a aba Fragmentos aproveita a mesma resposta
 }
@@ -193,8 +202,10 @@ function drawList() {
 		.sort((a, b) => mobName(a.mob).localeCompare(mobName(b.mob)));
 	for (const [mob, r] of rows) if (!have.some(m => m.mob === mob)) { r.remove(); rows.delete(mob); }
 	let empty = list.querySelector('.aw-empty');
-	if (!have.length && !empty) list.append(el('div', 'aw-empty', data.loaded ? 'Sem Pedras da Alma. Entregue caçadas de MVP para ganhar.' : 'Lendo as pedras...'));
+	const emptyText = data.loaded ? 'Sem Pedras da Alma. Entregue caçadas de MVP para ganhar.' : stonesErr ? RETRY_TEXT : 'Lendo as pedras...';
+	if (!have.length && !empty) { empty = el('div', 'aw-empty', emptyText); empty.addEventListener('click', () => { if (stonesErr) refresh(); }); list.append(empty); }
 	else if (have.length && empty) empty.remove();
+	if (empty?.isConnected) { if (empty.textContent !== emptyText) empty.textContent = emptyText; empty.style.cursor = stonesErr ? 'pointer' : ''; }
 	let prev = null;
 	for (const m of have) {
 		let r = rows.get(m.mob);
@@ -462,9 +473,9 @@ let refreshLater = 0;
 CacadasArena.onAppend = function () {
 	drawCollapsed();
 	draw();
-	// pedido feito no meio do warp se perde: espera o mapa assentar (CLAUDE.md, "Pedidos @@reply enviados durante o warp")
+	// na hora: a ponte segura o pedido feito no meio da troca de mapa (#947)
 	clearTimeout(refreshLater);
-	refreshLater = setTimeout(refresh, 2500);
+	refresh();
 };
 CacadasArena.onRemove = function () {
 	clearInterval(hpTimer); hpTimer = 0;

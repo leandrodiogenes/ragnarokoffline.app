@@ -101,4 +101,41 @@ def apply(root: Path, rb: Path):
     _edit(ui / 'UIScale.js', [
         ('\tCartaConfig: TOP_LEFT,\n', '\tCartaConfig: TOP_LEFT,\n\tPosicoesWindow: TOP_LEFT, // posicoes (#582)\n', 'PosicoesWindow: TOP_LEFT'),
     ])
+    # #909: as 4 caixas da NpcStore (loja de cash, MARKETSHOP, loja de jogador) guardam x/y por tipo de loja, fora do WindowPlace.
+    # Guardadas numa tela de 5120 px, abriam em x=1979 numa de 1920: fora da tela e sem como arrastar. Ao abrir, a caixa é
+    # mostrada dentro da tela; a posição guardada só muda se o jogador arrastar (a tela grande volta com a posição dela).
+    place = ("\tPurchaseResult.style.left = `${currentPref.PurchaseResult.x}px`;\n")
+    _edit(rb / 'src/UI/Components/NpcStore/NpcStore.js', [
+        (place, place +
+         "\t[InputWindow, OutputWindow, AvailableItemsWindow, PurchaseResult].forEach(box => { // posicoes (#909)\n"
+         "\t\tconst x = parseInt(box.style.left, 10) || 0, y = parseInt(box.style.top, 10) || 0;\n"
+         "\t\tconst w = Math.min(box.offsetWidth || 280, window.innerWidth);\n"
+         "\t\tconst cx = Math.max(0, Math.min(x, window.innerWidth - w)), cy = Math.max(0, Math.min(y, window.innerHeight - 80));\n"
+         "\t\tbox.__saved = { x, y, cx, cy };\n"
+         "\t\tbox.style.left = `${cx}px`;\n"
+         "\t\tbox.style.top = `${cy}px`;\n"
+         "\t});\n",
+         'box.__saved = { x, y, cx, cy };'),
+        ("\tcurrentPref.inputWindow.x = parseInt(InputWindow.style.left, 10);\n\tcurrentPref.inputWindow.y = parseInt(InputWindow.style.top, 10);\n",
+         "\t[currentPref.inputWindow.x, currentPref.inputWindow.y] = savedPos(InputWindow); // posicoes (#909)\n",
+         'savedPos(InputWindow)'),
+        ("\tcurrentPref.outputWindow.x = parseInt(OutputWindow.style.left, 10);\n\tcurrentPref.outputWindow.y = parseInt(OutputWindow.style.top, 10);\n",
+         "\t[currentPref.outputWindow.x, currentPref.outputWindow.y] = savedPos(OutputWindow); // posicoes (#909)\n",
+         'savedPos(OutputWindow)'),
+        ("\tcurrentPref.AvailableItemsWindow.x = parseInt(AvailableItemsWindow.style.left, 10);\n\tcurrentPref.AvailableItemsWindow.y = parseInt(AvailableItemsWindow.style.top, 10);\n",
+         "\t[currentPref.AvailableItemsWindow.x, currentPref.AvailableItemsWindow.y] = savedPos(AvailableItemsWindow); // posicoes (#909)\n",
+         'savedPos(AvailableItemsWindow)'),
+        ("\tcurrentPref.PurchaseResult.x = parseInt(PurchaseResult.style.left, 10);\n\tcurrentPref.PurchaseResult.y = parseInt(PurchaseResult.style.top, 10);\n",
+         "\t[currentPref.PurchaseResult.x, currentPref.PurchaseResult.y] = savedPos(PurchaseResult); // posicoes (#909)\n",
+         'savedPos(PurchaseResult)'),
+        ("NpcStore.onRemove = function onRemove() {\n",
+         "/** posicoes (#909): onde a caixa fica guardada. Se o jogador não a tirou do lugar em que foi mostrada, vale a posição\n"
+         " * que já estava guardada (pode ser de uma tela maior); se arrastou, vale a nova. */\n"
+         "function savedPos(box) {\n"
+         "\tconst x = parseInt(box.style.left, 10), y = parseInt(box.style.top, 10), s = box.__saved;\n"
+         "\treturn s && x === s.cx && y === s.cy ? [s.x, s.y] : [x, y];\n"
+         "}\n\n"
+         "NpcStore.onRemove = function onRemove() {\n",
+         'function savedPos(box)'),
+    ])
     print('posicoes: janelas ancoradas por tamanho de tela + Esc > Janelas na tela (#582-#589)')

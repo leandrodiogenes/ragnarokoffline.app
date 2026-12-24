@@ -243,9 +243,9 @@ std::string list(map_session_data* sd) {
 		+ ",\"rt\":" + numbers(g_config.race) + ",\"gt\":" + numbers(g_config.marks) + "}";
 }
 
-std::string catalog() {
-	std::string out;
-	std::map<uint32, int32> all;  // monstro -> mapas
+/// Monstros que contam para o Bestiário: os que nascem em mapa (com a Bossnia), os de script e os criados. monstro -> mapas
+std::map<uint32, int32> counted_mobs() {
+	std::map<uint32, int32> all;
 	for (const auto& [index, mobs] : listed_spawns())
 		for (const auto& [id, qty] : mobs)
 			++all[id];
@@ -253,13 +253,27 @@ std::string catalog() {
 		all.try_emplace(id, 0);
 	for (const uint32 id : mobnovo_counting('b'))   // sem mapa ainda (#1139)
 		all.try_emplace(id, 0);
-	for (const auto& [id, count] : all) {
-		const std::shared_ptr<s_mob_db> mob = mob_db.find(id);
-		if (mob == nullptr)
-			continue;
-		out += (out.empty() ? "[" : ",[") + std::to_string(id) + ",\"" + clean(mob->jname) + "\"," + std::to_string(mob->lv) + "," + std::to_string(mob->status.race) + "," + std::to_string(mob->status.def_ele) + ","
-			+ std::to_string(mob->status.ele_lv) + "," + std::to_string(mob->status.size) + (is_mvp(*mob) ? ",1," : ",0,") + std::to_string(count) + "]";
-	}
+	return all;
+}
+std::string catalog_row(uint32 id, const s_mob_db& mob, int32 count) {
+	return "[" + std::to_string(id) + ",\"" + clean(mob.jname) + "\"," + std::to_string(mob.lv) + "," + std::to_string(mob.status.race) + "," + std::to_string(mob.status.def_ele) + ","
+		+ std::to_string(mob.status.ele_lv) + "," + std::to_string(mob.status.size) + (is_mvp(mob) ? ",1," : ",0,") + std::to_string(count) + "]";
+}
+std::string catalog() {
+	std::string out;
+	for (const auto& [id, count] : counted_mobs())
+		if (const std::shared_ptr<s_mob_db> mob = mob_db.find(id); mob != nullptr)
+			out += (out.empty() ? "" : ",") + catalog_row(id, *mob, count);
+	return "ok|[" + out + "]";
+}
+/// #778: o resto do mob_db, que não nasce em lugar nenhum (invocados, de evento, de quest). Não conta abate nem ponto: a janela
+/// mostra como banco de dados. Pedido à parte (`catdb`), só quando o jogador escolhe ver ou busca: o catálogo normal não cresce.
+std::string catalog_db() {
+	const std::map<uint32, int32> counted = counted_mobs();
+	std::string out;
+	for (const auto& [id, mob] : mob_db)
+		if (mob != nullptr && counted.find(id) == counted.end() && !hidden(id) && !mob->jname.empty())
+			out += (out.empty() ? "" : ",") + catalog_row(id, *mob, 0);
 	return "ok|[" + out + "]";
 }
 
@@ -718,6 +732,8 @@ int32 bestiary_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = "err|O Bestiário está desligado. Ligue com @midgard enable bestiary.";
 	else if (verb == "list")
 		out = list(sd);
+	else if (verb == "catdb")
+		out = catalog_db();
 	else if (verb == "cat")
 		out = catalog();
 	else if (verb == "maps")
