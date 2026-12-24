@@ -32,6 +32,7 @@ import * as Arte from './NpcArte.js';
 import * as Conversa from './NpcConversa.js';
 import * as Sprite from './NpcSprite.js';
 import NpcLive from './NpcLive.js';
+import { HAIR, clothColors, hairColors, nameOf as colorName, styles } from './NpcCabelo.js';
 import { exists, homIds, npcIds, paint as paintNpc, sourceOf } from './NpcDesenho.js';
 
 const prefs = Preferences.get('NpcEditorWindow', { w: 0, h: 0, here: false, tab: 'look' }, 1.0);
@@ -51,10 +52,10 @@ const JOBS = [['1ª e 2ª classe', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14
 	['4ª classe', [4252, 4253, 4254, 4255, 4256, 4257, 4258, 4259, 4260, 4261, 4262, 4263, 4264, 4302, 4303, 4304, 4305, 4306, 4307, 4308]]];
 const ONE_SEX = new Map([[19, 1], [4020, 1], [4068, 1], [4263, 1], [4304, 1], [20, 0], [4021, 0], [4069, 0], [4264, 0], [4305, 0]]);
 const PARTS = [['accessory2', 'Cabeça, topo'], ['accessory3', 'Cabeça, meio'], ['accessory', 'Cabeça, baixo'], ['robe', 'Capa'], ['weapon', 'Arma'], ['shield', 'Escudo']];
-const LIMIT = { head: 99, headpalette: 99, bodypalette: 99 };
+let looksFor = '', hairSet = new Set([0]), clothMax = 0;   // cores que existem para a classe, o sexo e o cabelo de agora (NpcCabelo)
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const seg = (list, k) => `<span class="ui-seg" data-seg="${k}">${list.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join('')}</span>`;
-const step = (k, label) => `<div class="ln"><span>${label}</span><div><button class="ui-iconbtn" data-st="${k}" data-d="-1">−</button><input class="ui-input num" data-look="${k}" inputmode="numeric" maxlength="2"><button class="ui-iconbtn" data-st="${k}" data-d="1">+</button></div></div>`;
+const step = (k, label) => `<div class="ln"><span>${label}</span><div><button class="ui-iconbtn" data-st="${k}" data-d="-1">−</button><input class="ui-input num" data-look="${k}" inputmode="numeric" maxlength="2"><button class="ui-iconbtn" data-st="${k}" data-d="1">+</button><span class="hint" data-top="${k}"></span></div></div>`;
 
 const CSS = `
 :host{--ui-mod:#5fa8a0}
@@ -107,6 +108,8 @@ const CSS = `
 .ne-conv{flex:1;min-height:0;display:flex}.ne-side2 button{min-width:80px}
 .ne-owns{position:relative}.ne-owns.drop{border-color:var(--ui-ac);background:var(--ui-ac-soft)}.ne-own .hint{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ne-pick{min-width:122px}
+.ne-hc{min-height:60px}.ne-hc>div{flex-wrap:wrap;gap:4px !important}.ne-cols .ne-hc button{width:19px;height:19px;min-height:0;padding:0;border-radius:50%;background:var(--c);border:1px solid var(--ui-line-2);cursor:pointer;box-sizing:border-box}
+.ne-cols .ne-hc button.on{outline:2px solid var(--ui-ac);outline-offset:1px}.ne-cols .ne-hc button:disabled{opacity:.18;cursor:default}
 .ne-cols .ln{border-radius:var(--ui-r-sm)}.ne-cols .ln.can{outline:2px dashed var(--ui-ac);outline-offset:-1px;background:var(--ui-ac-soft)}.ne-cols.drag .ln[data-row]:not(.can){opacity:.4}
 .ne-foot .st.warn{color:var(--ui-warn)}.ne-foot .grow{flex:1}.ne-foot .st{min-width:230px;text-align:right;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ne-foot .ne-save,.ne-foot .ne-discard{min-width:96px}
@@ -154,7 +157,9 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 				<div class="ne-cols"><div>
 					<div class="ln"><span>Classe</span><div><span class="ui-select"><select class="ne-job"></select></span></div></div>
 					<div class="ln"><span>Sexo</span><div>${seg([[0, 'Mulher'], [1, 'Homem']], 'sex')}</div></div>
-					${step('head', 'Cabelo')}${step('headpalette', 'Cor do cabelo')}${step('bodypalette', 'Cor da roupa')}
+					${step('head', 'Cabelo')}
+					<div class="ln ne-hc"><span>Cor do cabelo</span><div>${HAIR.map(([n, t, c]) => `<button data-hair="${n}" title="${t}" style="--c:${c}"></button>`).join('')}</div></div>
+					${step('bodypalette', 'Cor da roupa')}
 					<div class="ln"><span>Sentado</span><div><label class="ui-switch"><input type="checkbox" class="ne-sit"><i></i></label></div></div>
 				</div><div>${PARTS.map(([k, t]) => `<div class="ln" data-row="${k}"><span>${t}</span><div><span class="sl" data-slotof="${k}"><span class="no"></span></span><span class="nm" data-part="${k}"></span><button class="ui-iconbtn" data-clear="${k}" title="Tirar">×</button></div></div>`).join('')}</div></div>
 			</div>
@@ -340,7 +345,11 @@ function paintLook(typing) {
 		job.value = l ? String(n.sprite) : '';
 		for (const b of $$('[data-seg=sex] button')) { b.classList.toggle('on', !!l && Number(b.dataset.v) === l.sex); b.disabled = !l || busy || ONE_SEX.has(n.sprite); }
 		for (const i of $$('[data-look]')) { i.disabled = !l || busy; if (i !== typing) i.value = l ? l[i.dataset.look] : ''; }
-		for (const b of $$('[data-st]')) b.disabled = !l || busy;
+		const top = { head: styles(n?.sprite || 0), bodypalette: clothMax };
+		for (const b of $$('[data-st]')) { const k = b.dataset.st; b.disabled = !l || busy || (Number(b.dataset.d) < 0 ? l[k] <= (k === 'head' ? 1 : 0) : l[k] >= top[k]); }
+		for (const t of $$('[data-top]')) setText(t, !l ? '' : t.dataset.top === 'bodypalette' && l.bodypalette > 8 ? colorName(l.bodypalette) : top[t.dataset.top] ? `até ${top[t.dataset.top]}` : 'só a original');
+		for (const b of $$('[data-hair]')) { const c = Number(b.dataset.hair); b.classList.toggle('on', !!l && (l.headpalette === 8 ? 0 : l.headpalette) === c); b.disabled = !l || busy || !hairSet.has(c); }   // a 8 do jogo é igual à 0
+		if (l) readColors(n);
 		$('.ne-sit').checked = !!l?.sit;
 		for (const [k] of PARTS) {
 			const el = $(`[data-part=${k}]`), v = l?.[k] || 0, id = v ? itemOf(k, v) : 0;
@@ -351,6 +360,20 @@ function paintLook(typing) {
 			if (box.dataset.id !== String(id || '')) { box.dataset.id = id || ''; box.replaceChildren(id ? ItemSlot.create({ ITID: id, IsIdentified: 1 }) : Object.assign(document.createElement('span'), { className: 'no' })); }
 		}
 	}
+}
+/** Lê que cores existem para este visual e tira a que não existe: com ela o desenho inteiro some. */
+function readColors(n) {
+	const { sprite: job, look } = n, key = `${job}|${look.sex}|${look.head}`, id = sel;
+	if (key === looksFor) return;
+	looksFor = key;
+	Promise.all([hairColors({ job, sex: look.sex, head: look.head }), clothColors({ job, sex: look.sex })]).then(([hair, cloth]) => {
+		if (key !== looksFor) return;
+		hairSet = hair;
+		clothMax = cloth;
+		const l = cur()?.look, badHair = l && l.headpalette !== 8 && !hair.has(l.headpalette), badCloth = l && l.bodypalette > cloth;
+		if (sel === id && drafts.has(id) && (badHair || badCloth)) change(d => { if (badHair) d.look.headpalette = 0; if (badCloth) d.look.bodypalette = 0; });
+		else if (win.__active) paintLook();
+	});
 }
 let ownFor = '';
 function paintOwn() {
@@ -765,10 +788,12 @@ win.init = function () {
 	on('.ne-mob', 'click', pickMob);
 	on('.ne-item', 'click', pickItem);
 	on('.ne-me', 'click', () => { const me = myLook(); if (me) change(n => { n.sprite = me.sprite; n.look = me.look; }); });
-	on('.ne-job', 'change', e => change(n => { if (!n.look) return; n.sprite = Number(e.target.value); n.look.body = 0; if (ONE_SEX.has(n.sprite)) n.look.sex = ONE_SEX.get(n.sprite); }));
+	on('.ne-job', 'change', e => change(n => { if (!n.look) return; n.sprite = Number(e.target.value); n.look.body = 0; n.look.head = Math.min(n.look.head || 1, styles(n.sprite)); if (ONE_SEX.has(n.sprite)) n.look.sex = ONE_SEX.get(n.sprite); }));
 	on('.ne-sit', 'change', e => change(n => { if (n.look) n.look.sit = e.target.checked ? 1 : 0; }));
-	for (const i of $$('[data-look]')) i.addEventListener('input', () => { const v = Number(i.value); if (i.value !== '' && Number.isInteger(v) && v >= 0 && v <= LIMIT[i.dataset.look]) change(n => { n.look[i.dataset.look] = v; }, i); });
-	for (const b of $$('[data-st]')) b.addEventListener('click', () => change(n => { const k = b.dataset.st; n.look[k] = Math.max(0, Math.min(LIMIT[k], n.look[k] + Number(b.dataset.d))); }));
+	for (const i of $$('[data-look]')) i.addEventListener('input', () => { const v = Number(i.value); const head = i.dataset.look === 'head'; if (i.value !== '' && Number.isInteger(v) && v >= (head ? 1 : 0) && v <= (head ? styles(cur().sprite) : clothMax)) change(n => { n.look[i.dataset.look] = v; }, i); });
+	for (const i of $$('[data-look]')) i.addEventListener('change', () => paintLook());
+	for (const b of $$('[data-hair]')) b.addEventListener('click', () => change(n => { if (n.look) n.look.headpalette = Number(b.dataset.hair); }));
+	for (const b of $$('[data-st]')) b.addEventListener('click', () => change(n => { const k = b.dataset.st; const low = k === 'head' ? 1 : 0; n.look[k] = Math.max(low, Math.min(k === 'head' ? styles(n.sprite) : clothMax, n.look[k] + Number(b.dataset.d))); }));
 	for (const b of $$('[data-clear]')) b.addEventListener('click', () => change(n => { n.look[b.dataset.clear] = 0; }));
 	for (const i of $$('[data-xy]')) { i.addEventListener('input', () => { const v = Number(i.value); if (i.value !== '' && Number.isInteger(v) && v > 0) change(n => { n[i.dataset.xy] = v; }, i); }); i.addEventListener('change', () => paintPlace()); }
 	on('.ne-pick', 'click', () => { if (!stopPick()) startPick(); });

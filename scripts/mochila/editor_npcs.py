@@ -15,7 +15,7 @@ from selo import add_after, add_before
 CENTER = "img.style.marginLeft = '-' + Math.floor(img.width / 2) + 'px';"
 MIDDLE = "img.style.marginTop = '-' + Math.floor(img.height / 2) + 'px';"
 
-FILES = ('NpcEditorWindow.js', 'NpcTexto.js', 'NpcDesenho.js', 'NpcArte.js', 'NpcConversa.js', 'NpcSprite.js', 'NpcLive.js')
+FILES = ('NpcEditorWindow.js', 'NpcTexto.js', 'NpcDesenho.js', 'NpcArte.js', 'NpcConversa.js', 'NpcSprite.js', 'NpcLive.js', 'NpcCabelo.js')
 
 
 def apply(root: Path, rb: Path):
