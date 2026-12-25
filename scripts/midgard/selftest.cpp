@@ -3665,7 +3665,7 @@ void midgard_selftest() {
 						bool m_no = !save(base + "f=script;k=mes%20%22oi%22%3B%0Aif%20(%20%7B%0Aclose%3B%0A%7D") && has("err|Linha 2: ");
 						m_no = m_no && !save(base + "f=script;k=mes%20%22oi%22%3B%0A%7D%0Aclose%3B") && has("err|Linha 2: sobra um }.");
 						for (const std::string& bad : std::initializer_list<std::string>{ "f=loja;l=0", "f=loja;l=0,501:0", "f=loja;l=0,501:5,501:6", "f=loja;l=0,99999999:5", "f=teleporte;g=0.nao_existe.5.5.X", "f=teleporte;g=0.prontera.156.180.a%3Ab", "f=teleporte;g=", "f=curandeiro;h=0.0.5", "f=curandeiro;h=0.1.0", "f=curandeiro;h=0.1.5,nada", "f=placa;t=%20", "f=script;k=",
-								"f=enfeite;o=31", "f=enfeite;i=1.61.-.", "f=enfeite;i=1.2.999.", "f=enfeite;j=0.1.0.-.", "f=enfeite;j=5.61.1.30", "f=enfeite;y=r.200.9-2.c,5.5,6.6", "f=enfeite;y=a.200.2,5.5.3,9.9", "f=enfeite;r=4.0,1.0.-.", "f=enfeite;y=a.200.2,5.5", "f=enfeite;y=r.200.2.c,5.5", "f=enfeite;y=a.10.2,5.5,9.9", "f=enfeite;y=a.200.2,1.1,2.2", "f=enfeite;y=r.200.2.v,9000.5,5.5" }) {
+								"f=enfeite;o=31", "f=enfeite;v=a.wav,,b.wav", "f=enfeite;v=a%0A.wav", "f=enfeite;i=1.61.-.", "f=enfeite;i=1.2.999.", "f=enfeite;j=0.1.0.-.", "f=enfeite;j=5.61.1.30", "f=enfeite;y=r.200.9-2.c,5.5,6.6", "f=enfeite;y=a.200.2,5.5.3,9.9", "f=enfeite;r=4.0,1.0.-.", "f=enfeite;y=a.200.2,5.5", "f=enfeite;y=r.200.2.c,5.5", "f=enfeite;y=a.10.2,5.5,9.9", "f=enfeite;y=a.200.2,1.1,2.2", "f=enfeite;y=r.200.2.v,9000.5,5.5" }) {
 							if (save(base + bad)) {
 								m_no = false;
 								ShowInfo("MGT modelo aceitou: %s\n", bad.c_str());
@@ -3697,7 +3697,11 @@ void midgard_selftest() {
 						const bool v_talk = midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "1.0.") == 0;
 						sd->npc_id = 0;
 						ne("555 vida");
-						const bool v_base = has(("[" + gid + ",2,1]").c_str());
+						bool v_base = has(("[" + gid + ",2,1]").c_str());
+						// só alguns sons calados (#1255)
+						v_base = v_base && save(base + "f=enfeite;v=kafra%20a.wav,b.wav") && has(";v=kafra%20a.wav,b.wav\"") && nd_of(mid) != nullptr && midgard::npcvida_last == "@@event npcpose " + std::to_string(nd_of(mid)->id) + " -3 2";
+						ne("556 vida");
+						v_base = v_base && has((",0,\"kafra%20a.wav,b.wav\"]"));
 						// de novo sem os gestos: sai andando, e parado para quem clica
 						const bool v_walk0 = save(base + "f=enfeite;y=a.150.0," + std::to_string(cx - 3) + "." + std::to_string(cy - 3) + "," + std::to_string(cx + 4) + "." + std::to_string(cy + 3));
 						const auto walks = [&]() { for (int32 i = 0; i < 80; ++i) { midgard::npcvida_tick(); if (midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "0.1.") == 0) return true; usleep(100000); } return false; };

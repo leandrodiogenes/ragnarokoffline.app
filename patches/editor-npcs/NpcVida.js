@@ -7,7 +7,8 @@
  *   ctx: { box, npc(), change(fn, typing), busy(), here(), toast(texto, tom), show(gesto), pick({ label, done(x, y) }), stopPick(), picking(), repaint() }
  * Tudo em npc.life (NpcTexto). As três listas têm altura fixa: linha nova não tira nada do lugar.
  */
-import { MOMENTS, POINTS, blankGesture } from './NpcTexto.js';
+import { MOMENTS, POINTS, blankGesture, inArea } from './NpcTexto.js';
+import * as Som from './NpcSom.js';
 import { HEAD, posesOf, readInput, row, walks } from './NpcGesto.js';
 
 const FIXED = [['click', 'Ao clicar nele', true], ['bye', 'Fim da conversa', false]];
@@ -23,13 +24,15 @@ export const CSS = `
 .nv .n{width:52px;text-align:right}.nv-w .ui-seg button{min-width:86px}
 .nv-l{height:124px;overflow:hidden auto;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well);position:relative;margin:4px 0}
 .nv-p{display:grid;grid-template-columns:28px 84px auto minmax(0,1fr) repeat(3,30px);gap:6px;align-items:center;min-height:36px;padding:0 6px}.nv-p b{text-align:center;color:var(--ui-ac)}.nv-p .tm{display:flex;gap:6px;align-items:center}
-`;
+${Som.CSS}`;
 const list = (key, add) => `<div class="nv-l" data-list="${key}"></div><div><button class="ui-btn sm" data-more="${key}">${add}</button></div>`;
 export const HTML = `
 <div class="ui-card"><h3 class="ui-sec">Jeito dele</h3><div class="ui-card-body">
 	<div class="ln"><span>Normalmente</span><div><span class="ui-select"><select data-base></select></span><span class="hint ne-sum">A animação em que ele fica e para a qual sempre volta.</span></div></div>
-	<div class="ln"><span>Atenção</span><div><label class="ui-switch"><input type="checkbox" data-turn><i></i>Vira para quem fala com ele e depois volta</label></div></div>
-	<div class="ln"><span>Som</span><div><label class="ui-switch"><input type="checkbox" data-mute><i></i>Sem som</label><span class="hint ne-sum">Cala os barulhos do desenho, inclusive os de quando ele está parado.</span></div></div></div></div>
+	<div class="ln"><span>Atenção</span><div><label class="ui-switch"><input type="checkbox" data-turn><i></i>Vira para quem fala com ele e depois volta</label></div></div></div></div>
+<div class="ui-card"><h3 class="ui-sec">Sons do desenho</h3><div class="ui-card-body">
+	<div class="ln"><span>Todos</span><div><label class="ui-switch"><input type="checkbox" data-mute><i></i>Calar todos</label><span class="hint ne-sum">Ou escolha abaixo quais ele não faz.</span></div></div>
+	<div class="nv-l" data-sounds></div></div></div>
 <div class="ui-card"><h3 class="ui-sec">Ao falar com ele</h3><div class="ui-card-body"><div class="nv-g"><span></span>${HEAD}<span></span></div>
 	${FIXED.map(([k, t]) => `<div class="nv-g"><span>${t}</span><div data-fix="${k}"></div><button class="ui-iconbtn" data-see="${k}" title="Ver na prévia">▶</button></div>`).join('')}</div></div>
 <div class="ui-card"><h3 class="ui-sec">Quando alguém chega perto</h3><div class="ui-card-body">
@@ -50,17 +53,25 @@ export const HTML = `
 
 export function create(ctx) {
 	const { box } = ctx, q = s => box.querySelector(s), all = s => [...box.querySelectorAll(s)];
-	let poses = [], canWalk = 0, lookFor = null, first = null, drawn = '', pointsFor = '';   // first: o 1º canto da área já marcado
+	let poses = [], canWalk = 0, lookFor = null, first = null, drawn = '', pointsFor = '', sounds = null, soundsFor = '';   // first: o 1º canto da área já marcado
 	const life = () => ctx.npc()?.life;
 	const gesture = (l, key) => (LISTS[key[0]] && /^\d/.test(key.slice(1)) ? l[LISTS[key[0]]][key.slice(1)] : l[key]);
 	const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 
 	/** O desenho mudou: relê que animações ele tem. */
 	function learn(n) {
-		const key = `${n.sprite}|${n.look ? 1 : 0}`;
+		const key = `${n.sprite}|${n.look ? 1 + n.look.sex : 0}`;
 		if (key === lookFor) return;
 		lookFor = key;
-		Promise.all([posesOf(n), walks(n)]).then(([p, w]) => { if (key !== lookFor) return; poses = p; canWalk = w; drawn = ''; ctx.repaint(); });
+		sounds = null;
+		Promise.all([posesOf(n), walks(n)]).then(([p, w]) => {
+			if (key !== lookFor) return;
+			poses = p;
+			canWalk = w;
+			drawn = '';
+			ctx.repaint();
+			return Som.soundsOf(n, p).then(s => { if (key === lookFor) { sounds = s; ctx.repaint(); } });
+		});
 	}
 	const arrows = (kind, i, n) => `<button class="ui-iconbtn" data-up="${kind}${i}" title="Subir"${i ? '' : ' disabled'}>↑</button><button class="ui-iconbtn" data-down="${kind}${i}" title="Descer"${i < n - 1 ? '' : ' disabled'}>↓</button>`;
 	function paintPoints(l, typing) {
@@ -69,6 +80,15 @@ export function create(ctx) {
 		pointsFor = key;
 		el.innerHTML = l.walk === 'r' && l.points.length ? l.points.map(([x, y, lo, hi], i) => `<div class="nv-p"><b>${i + 1}</b><span>${x}, ${y}</span><span class="tm"><span>Para de</span>${num(`data-plo="${i}"`, 3, `placeholder="${l.pause[0]}" value="${lo >= 0 ? lo : ''}"`)}<span>a</span>${num(`data-phi="${i}"`, 3, `placeholder="${l.pause[1]}" value="${lo >= 0 ? hi : ''}"`)}<span>s</span></span><span class="hint ne-sum">${lo < 0 ? 'vazio = a pausa da rota' : lo === 0 && hi === 0 ? 'passa sem parar' : ''}</span>${arrows('p', i, l.points.length)}<button class="ui-iconbtn" data-pdrop="${i}" title="Tirar o ponto">×</button></div>`).join('')
 			: `<div class="ne-none">${l.walk === 'r' ? 'Os pontos da rota aparecem aqui, cada um com a pausa dele.' : 'Numa rota, dá para escolher a pausa de cada ponto aqui.'}</div>`;
+	}
+	function paintSounds(l) {
+		const el = q('[data-sounds]'), key = JSON.stringify([sounds, l.mute, l.quiet, ctx.busy()]);
+		if (key === soundsFor) return;
+		soundsFor = key;
+		const top = el.scrollTop;
+		el.innerHTML = !sounds ? '<div class="ne-none">Lendo os sons…</div>' : Som.list(sounds, l) || '<div class="ne-none">Este desenho não faz som.</div>';
+		el.scrollTop = top;
+		if (ctx.busy()) for (const i of el.querySelectorAll('input')) i.disabled = true;
 	}
 	function paint(typing = null) {
 		const n = ctx.npc(), l = n?.life;
@@ -81,6 +101,7 @@ export function create(ctx) {
 		}
 		drawn = inside ? '' : key;
 		paintPoints(l, typing);
+		paintSounds(l);
 		const base = q('[data-base]'), opts = [[0, 'Parado'], ...poses];
 		if (l.base && !opts.some(o => o[0] === l.base)) opts.push([l.base, `Animação ${l.base} (não tem neste desenho)`]);
 		const optKey = JSON.stringify(opts);
@@ -127,7 +148,6 @@ export function create(ctx) {
 		}
 		ctx.repaint();
 	}
-	const inArea = n => { const [[a, b], [c, d]] = n.life.points; return n.x >= Math.min(a, c) && n.x <= Math.max(a, c) && n.y >= Math.min(b, d) && n.y <= Math.max(b, d); };
 	function ground() {
 		const l = life();
 		if (!l?.walk) return [];
@@ -157,6 +177,7 @@ export function create(ctx) {
 		if (d.g && !d.g.endsWith('|text')) { const key = d.g.split('|')[0]; ctx.change(n => { const g = gesture(n.life, key); readInput(el, g); if (d.g.endsWith('|pose') && key === 'click' && g.pose >= 0 && !g.secs) g.secs = 2; }); if (!d.g.endsWith('|emote')) see(key); }
 		else if ('base' in d) ctx.change(n => { n.life.base = Number(el.value); });
 		else if ('speed' in d) ctx.change(n => { n.life.speed = Number(el.value); });
+		else if (d.hush !== undefined) ctx.change(n => Som.toggle(n.life, sounds, Number(d.hush), el.checked));
 		else if (el.type === 'checkbox') { const k = ['turn', 'mute', 'look', 'shuffle'].find(x => x in d); if (k) ctx.change(n => { n.life[k] = el.checked; }); }
 		else if ('lo' in d || 'hi' in d || d.plo !== undefined || d.phi !== undefined) { pointsFor = ''; ctx.change(n => sorted(n.life)); }
 		else paint();
@@ -168,6 +189,7 @@ export function create(ctx) {
 		const d = e.target.closest('button')?.dataset;
 		if (!d) return;
 		if (d.see) see(d.see);
+		else if (d.hear) Som.hear(sounds[d.hear]).then(ok => { if (!ok) ctx.toast('O arquivo deste som não existe no jogo.', 'warn'); });
 		else if (d.up || d.down) ctx.change(n => { const [arr, i] = spot(n.life, d.up || d.down), to = d.up ? i - 1 : i + 1; if (arr[to]) [arr[i], arr[to]] = [arr[to], arr[i]]; });
 		else if (d.more) { ctx.change(n => { n.life[LISTS[d.more]].push(blankGesture()); }); const el = q(`[data-list="${d.more}"]`); el.scrollTop = el.scrollHeight; }
 		else if (d.drop) ctx.change(n => { const [arr, i] = spot(n.life, d.drop); arr.splice(i, 1); });
@@ -177,5 +199,5 @@ export function create(ctx) {
 		else if ('mark' in d) mark();
 		else if ('wipe' in d) { ctx.stopPick(); ctx.change(n => { n.life.points = []; }); }
 	});
-	return { paint, ground, poses: () => poses };
+	return { paint, ground, poses: () => poses, stop: Som.stop };
 }

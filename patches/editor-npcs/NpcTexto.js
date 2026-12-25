@@ -3,7 +3,7 @@
  * npc: { on, name, map, x, y, dir, size, sprite, look: null | { sex, head, ... }, kind: 'janela' | 'fala' | 'conversa' | 'loja' | 'teleporte' | 'curandeiro' |
  *        'placa' | 'script' | 'enfeite', window, talk, art: null | { side: 0 esquerda | 1 centro | 2 direita, file }, pages: [página],
  *        shop: { only, items: [{ id, price }] }, goes: [{ price, map, x, y, name }], heal: { fee, heals, minutes, buffs: [] }, script, scene, life }
- * life (#1213, #1214, #1237, #1238): { base, turn, mute, click, bye, range, stop, look, again, greets: [gesto], every, shuffle, moments: [gesto],
+ * life (#1213, #1214, #1237, #1238): { base, turn, mute: todos os sons calados, quiet: [nome do som calado], click, bye, range, stop, look, again, greets: [gesto], every, shuffle, moments: [gesto],
  *        walk: '' | 'a' área | 'r' rota, speed, pause: [mín, máx] em s, circle, points: [[x, y, mín, máx]] (mín -1 = a pausa da rota) }
  * gesto: { pose: -1 nenhuma | grupo do .act, secs: 0 uma vez | 1..60 | 99 enquanto conversa, emote: -1 | número, text: balão }
  * página (#1208) = uma fala: { u: número que não muda, talk, art, gesture, cost: [coisa], give: [coisa], limit: 0..4, opts: [{ text, cond, go }], go }
@@ -30,7 +30,7 @@ export const blankOption = (text = '', go = blankGo()) => ({ text, cond: { t: ''
 export const blankGesture = (more = {}) => ({ pose: -1, secs: 0, emote: -1, text: '', ...more });
 export const hasGesture = g => g.pose >= 0 || g.emote >= 0 || !!g.text.trim();
 export const blankPage = u => ({ u, talk: '', art: null, gesture: blankGesture(), cost: [], give: [], limit: 0, opts: [], go: blankGo() });
-export const blankLife = () => ({ base: 0, turn: false, mute: false, click: blankGesture(), bye: blankGesture(), range: 5, stop: 0, look: true, again: 30, greets: [], every: 20, shuffle: false, moments: [], walk: '', speed: 200, pause: [3, 3], circle: true, points: [] });
+export const blankLife = () => ({ base: 0, turn: false, mute: false, quiet: [], click: blankGesture(), bye: blankGesture(), range: 5, stop: 0, look: true, again: 30, greets: [], every: 20, shuffle: false, moments: [], walk: '', speed: 200, pause: [3, 3], circle: true, points: [] });
 /** O que só alguns tipos usam; todo NPC tem, para trocar de tipo sem perder o que já foi feito. */
 export const blankMore = () => ({ shop: { only: false, items: [] }, goes: [], heal: { fee: 0, heals: true, minutes: 10, buffs: [] }, script: '', scene: '', life: blankLife() });
 function readGesture(s) {
@@ -42,7 +42,7 @@ const readSpan = s => { const [a, b = a] = String(s).split('-').map(Number); ret
 const writeSpan = (a, b) => { const lo = whole(Math.min(a, b), 600), hi = whole(Math.max(a, b), 600); return hi > lo ? `${lo}-${hi}` : String(lo); };
 function readLife(f) {
 	const l = blankLife();
-	Object.assign(l, { base: Number(f.o) || 0, turn: f.u === '1', mute: f.v === '1', click: readGesture(f.i), bye: readGesture(f.x) });
+	Object.assign(l, { base: Number(f.o) || 0, turn: f.u === '1', mute: f.v === '1', quiet: f.v && f.v !== '1' ? f.v.split(',').map(decode) : [], click: readGesture(f.i), bye: readGesture(f.x) });
 	if (f.j) {
 		const [h, ...list] = f.j.split(','), parts = h.split('.');
 		if (parts.length > 4) Object.assign(l, { range: Number(parts[0]), look: false, greets: [readGesture(f.j.slice(parts[0].length + 1))] });   // formato de antes da #1238
@@ -54,7 +54,7 @@ function readLife(f) {
 }
 function writeLife(l) {
 	const moments = l.moments.filter(hasGesture), greets = l.greets.filter(hasGesture);
-	return `${l.base ? `;o=${l.base}` : ''}${l.turn ? ';u=1' : ''}${hasGesture(l.click) ? `;i=${writeGesture(l.click)}` : ''}${hasGesture(l.bye) ? `;x=${writeGesture(l.bye)}` : ''}${l.mute ? ';v=1' : ''}${greets.length || l.stop ? `;j=${whole(l.range, 14) || 1}.${whole(l.stop, 60)}.${l.look ? 1 : 0}.${whole(l.again, 3600)}${greets.map(g => `,${writeGesture(g)}`).join('')}` : ''}`
+	return `${l.base ? `;o=${l.base}` : ''}${l.turn ? ';u=1' : ''}${hasGesture(l.click) ? `;i=${writeGesture(l.click)}` : ''}${hasGesture(l.bye) ? `;x=${writeGesture(l.bye)}` : ''}${l.mute ? ';v=1' : l.quiet.length ? `;v=${l.quiet.map(encode).join(',')}` : ''}${greets.length || l.stop ? `;j=${whole(l.range, 14) || 1}.${whole(l.stop, 60)}.${l.look ? 1 : 0}.${whole(l.again, 3600)}${greets.map(g => `,${writeGesture(g)}`).join('')}` : ''}`
 		+ (moments.length ? `;r=${whole(l.every, 3600)}.${l.shuffle ? 1 : 0},${moments.map(writeGesture).join(',')}` : '')
 		+ (l.walk ? `;y=${l.walk}.${whole(l.speed, 1000)}.${writeSpan(...l.pause)}${l.walk === 'r' ? (l.circle ? '.c' : '.v') : ''},${l.points.map(([x, y, lo, hi]) => `${x}.${y}${l.walk === 'r' && lo >= 0 ? `.${writeSpan(lo, hi)}` : ''}`).join(',')}` : '');
 }
@@ -125,6 +125,7 @@ export function pageProblem(p, all) {
 	const why = p.opts.length ? '' : goMissing(p.go, all);
 	return why ? no(why) : null;
 }
+export const inArea = n => { const [[a, b], [c, d]] = n.life.points; return n.x >= Math.min(a, c) && n.x <= Math.max(a, c) && n.y >= Math.min(b, d) && n.y <= Math.max(b, d); };
 /** O que falta para poder salvar: null ou { why, tab, u, opt }. O servidor confere de novo. */
 export function problem(n) {
 	const no = (why, tab, more = {}) => ({ why, tab, ...more });
@@ -152,6 +153,7 @@ export function problem(n) {
 	if ([l.click, l.bye, ...l.greets, ...l.moments].some(g => bytes(g.text.trim()) > BALLOON_BYTES)) return no('Um balão passou de 120 letras.', 'life');
 	if (l.moments.some(hasGesture) && !(l.every >= 5)) return no('De tempos em tempos: use pelo menos 5 segundos.', 'life');
 	if (l.walk === 'a' && l.points.length !== 2) return no('Marque a área onde ele anda.', 'life');
+	if (l.walk === 'a' && !inArea(n)) return no('Ele está fora da área onde anda.', 'place');
 	if (l.walk === 'r' && l.points.length < 2) return no('Marque pelo menos dois pontos da rota.', 'life');
 	if (n.kind !== 'conversa') return TALKS.has(n.kind) && bytes(n.talk) > TALK_BYTES ? no('A fala está longa demais.', 'does') : write(n).length > TEXT_MAX ? no('O script ficou grande demais.', 'does') : null;
 	for (const p of n.pages) { const bad = pageProblem(p, n.pages); if (bad) return no(`Conversa: ${bad.why}`, 'does', { u: p.u, opt: bad.opt }); }

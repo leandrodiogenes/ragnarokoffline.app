@@ -44,7 +44,7 @@ import CodeArea from 'UI/Components/UiTheme/CodeArea.js';
 import { HAIR, clothColors, hairColors, nameOf as colorName, styles } from './NpcCabelo.js';
 import { exists, homIds, npcIds, paint as paintNpc, sourceOf } from './NpcDesenho.js';
 
-const prefs = Preferences.get('NpcEditorWindow', { w: 0, h: 0, here: false, tab: 'look' }, 1.0);
+const prefs = Preferences.get('NpcEditorWindow', { w: 0, h: 0, here: false, tab: 'look', along: true }, 1.0);
 const SIZE = { minW: 860, minH: 640, defW: 980, defH: 780 };
 const FRAME = 120, STEP = 96;
 const COLOR = '#ffd35c', PATH = '#5fb8ff';   // tema: dado (marcas no chão: o NPC e onde ele anda)
@@ -179,6 +179,7 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 		<div class="ne-pane" data-pane="place"><div class="ui-card"><h3 class="ui-sec">Onde ele fica</h3><div class="ui-card-body">
 			<div class="ln"><span>Mapa</span><div><span class="ne-sum ne-map"></span></div></div>
 			<div class="ln"><span>Posição</span><div><input class="ui-input num" data-xy="x" inputmode="numeric" maxlength="3" title="X"><input class="ui-input num" data-xy="y" inputmode="numeric" maxlength="3" title="Y"><button class="ui-btn sm ne-pick">Marcar no chão</button><button class="ui-btn sm ne-mine" title="No mapa e na célula em que você está agora">Pôr onde estou</button><button class="ui-btn sm ne-go" title="Leva seu personagem até a frente dele">Ir até ele</button></div></div>
+			<div class="ln"><span>Rota ou área</span><div><label class="ui-switch"><input type="checkbox" class="ne-along"><i></i>Vai junto quando ele muda de lugar</label><span class="hint ne-sum">Desligado: só ele muda, e os pontos ficam onde estão.</span></div></div>
 			<div class="ln"><span></span><div><span class="hint ne-ph">&nbsp;</span></div></div></div></div>
 			<div class="ui-card"><h3 class="ui-sec">Para onde ele olha</h3><div class="ui-card-body ne-look"><div class="ne-dirs">${DIR_ORDER.map(d => (d < 0 ? '<span></span>' : `<button class="ui-btn" data-dir="${d}" title="${DIR.get(d)[2]}">${DIR.get(d)[1]}</button>`)).join('')}</div><span class="hint">Muitos NPCs do jogo só têm desenho de frente e de costas.</span></div></div>
 				<div class="ui-card"><h3 class="ui-sec">Cena</h3><div class="ui-card-body">
@@ -475,9 +476,10 @@ function initDrop() {
 const picking = () => AreasNoChao.picking();
 function stopPick() { if (!picking()) return false; AreasNoChao.cancel(); carrying = false; paintPlace(); vida?.paint(); return true; }
 /** Muda de lugar e leva junto a área ou a rota; em outro mapa, os pontos não valem mais. */
-function moveTo(n, map, x, y) {
+/** `along`: os pontos vão junto. Em outro mapa eles não existem, e somem. */
+function moveTo(n, map, x, y, along = true) {
 	const l = n.life;
-	if (map === n.map) l.points = l.points.map(([a, b, ...own]) => [Math.max(1, a + x - n.x), Math.max(1, b + y - n.y), ...own]);
+	if (map === n.map) { if (along) l.points = l.points.map(([a, b, ...own]) => [Math.max(1, a + x - n.x), Math.max(1, b + y - n.y), ...own]); }
 	else if (l.walk) Object.assign(l, { walk: '', points: [] });
 	Object.assign(n, { map, x, y });
 }
@@ -500,7 +502,7 @@ function carry() {
 function startPick() {
 	const n = edit();
 	if (!n || !here) return;
-	AreasNoChao.pick({ rx: 0, ry: 0, color: COLOR, label: `${n.name || 'NPC'}: clique para marcar`, done: (x, y) => { change(d => moveTo(d, here.map, x, y)); } });
+	AreasNoChao.pick({ rx: 0, ry: 0, color: COLOR, label: `${n.name || 'NPC'}: clique para marcar`, done: (x, y) => { change(d => moveTo(d, here.map, x, y, prefs.along)); } });
 	paintPlace();
 }
 function paintPlace(typing = null) {
@@ -508,6 +510,7 @@ function paintPlace(typing = null) {
 	setText($('.ne-map'), n?.map ? `${mapName(n.map)}${mapName(n.map) === n.map ? '' : ` (${n.map})`}` : '–');
 	for (const i of $$('[data-xy]')) { i.disabled = !n || busy; if (i !== typing) i.value = n ? n[i.dataset.xy] : ''; }
 	pick.disabled = !n || !here || busy;
+	$('.ne-along').disabled = !n?.life.points.length || busy;
 	pick.textContent = picking() && !carrying ? 'Cancelar' : 'Marcar no chão';
 	pick.classList.toggle('on', picking() && !carrying);
 	const scene = $('.ne-scene'), all = mates(n), loose = isNew(sel) || all.some(s => isDirty(s.id));
@@ -856,10 +859,10 @@ function openArrived() {
 const help = () => buttons(dialog(`<h3>Editor de NPCs</h3>
 	<p><b>Novo NPC</b> nasce onde você está. Escolha a aparência, o lugar e o que ele faz, e clique em Salvar. Ele aparece na hora, para todos, sem reiniciar.</p>
 	<p><b>Aparência:</b> qualquer NPC ou monstro do jogo, um homúnculo, ou um personagem montado por você. “Copiar o meu visual” parte do seu. Em Os meus ficam os desenhos que você envia: um par .spr e .act, ou uma imagem comum, parada ou animada.</p>
-	<p><b>Lugar:</b> clique em Marcar no chão e depois na célula. As setas dizem para onde ele olha.</p>
+	<p><b>Lugar:</b> clique em Marcar no chão e depois na célula. As setas dizem para onde ele olha. Com “Vai junto” desligado, a rota fica no lugar e só ele muda.</p>
 	<p><b>O que faz:</b> abrir uma janela, conversar, falar ou só enfeitar. Na Conversa, o NPC fala, o jogador escolhe uma opção, e cada opção abre uma janela, faz o NPC responder, leva para um mapa ou termina. Em Trocas e arte, uma fala pode cobrar e dar itens e zeny.</p>
 	<p>Loja, Teleporte, Curandeiro e Placa são formulários curtos. Script livre é para quem conhece os scripts do rAthena; “Ver script” mostra o que qualquer formulário gera.</p>
-	<p><b>Vida:</b> gestos ao clicar, ao se despedir e quando alguém chega perto, falas de tempos em tempos, e andar numa área ou rota. Depois do gesto, ele volta ao normal.</p>
+	<p><b>Vida:</b> gestos ao clicar, ao se despedir e quando alguém chega perto, falas de tempos em tempos, andar numa área ou rota, e quais sons do desenho ele não faz. Depois do gesto, ele volta ao normal.</p>
 	<p><b>Arte de canto:</b> a ilustração ao lado da fala. Use uma do jogo ou envie a sua; o PNG com fundo transparente fica melhor.</p>
 	<p><b>No mapa</b> desligado guarda o NPC sem mostrá-lo. Tudo o que você salva fica no Histórico, e o que você apaga, em Apagados.</p>
 	<p>Os NPCs que já vieram com o jogo não aparecem aqui.</p>
@@ -901,7 +904,7 @@ win.onKeyDown = function (event) {
 	if (!stopPick() && !closeDialog()) this.close();
 	return false;
 };
-win.onRemove = function () { ++loading; here = null; closeDialog(); AreasNoChao.cancel(); AreasNoChao.show([]); Arte.hide(); cancelAnimationFrame(raf); raf = 0; };
+win.onRemove = function () { ++loading; here = null; closeDialog(); AreasNoChao.cancel(); AreasNoChao.show([]); Arte.hide(); vida?.stop(); cancelAnimationFrame(raf); raf = 0; };
 win.onAppend = function () {
 	resizer?.apply();
 	paintAll();
@@ -918,6 +921,7 @@ win.init = function () {
 	if (!['look', 'place', 'does', 'art', 'life'].includes(prefs.tab)) prefs.tab = 'look';
 	$('.ne-job').innerHTML = JOBS.map(([t, ids]) => `<optgroup label="${t}">${ids.map(id => `<option value="${id}">${esc(jobName(id))}</option>`).join('')}</optgroup>`).join('');
 	$('.ne-here').checked = !!prefs.here;
+	$('.ne-along').checked = prefs.along !== false;
 	gallery = Arte.attach($('[data-pane=art]'), { get: () => cur()?.art?.file || '', pick: file => { change(n => { n.art = { side: n.art?.side ?? 2, file }; }); const n = cur(); if (n && silent(n)) toast('A arte só aparece quando o NPC fala. Em O que faz, use Conversa ou escreva uma fala.', 'warn'); }, fail, upload: (f, got) => { if (cur()) Arte.askUpload({ dialog, close: closeDialog, fail }, f, async (name, text) => { await nameArt(name, text); got(name); }); }, edit: editArt, drop: dropArt });
 	talks = Conversa.create({ box: $('.ne-conv'), npc: cur, change, busy: () => busy, dialog, close: closeDialog, toast, pickItem: pickAny, pickArt, windows: () => JanelaHub.list(),
 		here: spot, poses: () => vida.poses() });
@@ -948,6 +952,7 @@ win.init = function () {
 	on('.ne-del', 'click', remove);
 	on('.ne-q', 'input', paintList);
 	on('.ne-here', 'change', e => { prefs.here = e.target.checked; prefs.save?.(); paintList(); });
+	on('.ne-along', 'change', e => { prefs.along = e.target.checked; prefs.save?.(); });
 	on('.ne-list', 'click', e => { const row = e.target.closest('.ne-row'); if (row && !busy) choose(isNaN(row.dataset.id) ? row.dataset.id : Number(row.dataset.id)); });
 	on('.ne-tabs', 'click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (!t) return; stopPick(); prefs.tab = t; prefs.save?.(); paintAll(); });
 	on('.ne-name', 'input', e => change(n => { n.name = e.target.value; }, e.target));
@@ -993,9 +998,11 @@ win.init = function () {
 	for (const b of $$('[data-hair]')) b.addEventListener('click', () => change(n => { if (n.look) n.look.headpalette = Number(b.dataset.hair); }));
 	for (const b of $$('[data-st]')) b.addEventListener('click', () => change(n => { const k = b.dataset.st; const low = k === 'head' ? 1 : 0; n.look[k] = Math.max(low, Math.min(k === 'head' ? styles(n.sprite) : clothMax, n.look[k] + Number(b.dataset.d))); }));
 	for (const b of $$('[data-clear]')) b.addEventListener('click', () => change(n => { n.look[b.dataset.clear] = 0; }));
-	for (const i of $$('[data-xy]')) { i.addEventListener('input', () => { const v = Number(i.value); if (i.value !== '' && Number.isInteger(v) && v > 0) change(n => { const to = { x: n.x, y: n.y, [i.dataset.xy]: v }; moveTo(n, n.map, to.x, to.y); }, i); }); i.addEventListener('change', () => paintPlace()); }
+	let from = null;   // digitando "161", ele passa por 1 e 16: a conta parte sempre de onde ele estava, senão a rota entortaria na beira do mapa
+	for (const i of $$('[data-xy]')) { i.addEventListener('focus', () => { const n = cur(); from = n && { x: n.x, y: n.y, points: structuredClone(n.life.points) }; });
+		i.addEventListener('input', () => { const v = Number(i.value); if (i.value !== '' && Number.isInteger(v) && v > 0) change(n => { const at = from || { x: n.x, y: n.y, points: n.life.points }; Object.assign(n, { x: at.x, y: at.y }); n.life.points = structuredClone(at.points); const to = { x: n.x, y: n.y, [i.dataset.xy]: v }; moveTo(n, n.map, to.x, to.y, prefs.along); }, i); }); i.addEventListener('change', () => paintPlace()); }
 	on('.ne-pick', 'click', () => { if (!stopPick()) startPick(); });
-	on('.ne-mine', 'click', async () => { stopPick(); try { const p = await call('lista'); here = { map: p.map, x: p.x, y: p.y }; change(n => moveTo(n, here.map, here.x, here.y)); } catch (error) { fail(error); } });
+	on('.ne-mine', 'click', async () => { stopPick(); try { const p = await call('lista'); here = { map: p.map, x: p.x, y: p.y }; change(n => moveTo(n, here.map, here.x, here.y, prefs.along)); } catch (error) { fail(error); } });
 	on('.ne-go', 'click', async () => { try { await call(`ir ${sel}`); } catch (error) { fail(error); } });
 	for (const b of $$('[data-dir]')) b.addEventListener('click', () => change(n => { n.dir = Number(b.dataset.dir); }));
 	on('.ne-wins', 'click', e => { const w = e.target.closest('.ne-win'); if (w) change(n => { n.window = w.dataset.win; }); });

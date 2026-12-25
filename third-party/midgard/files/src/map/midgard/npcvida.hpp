@@ -2,7 +2,7 @@
 //
 // Campos do texto do NPC (npcedit.hpp), todos opcionais, nesta ordem:
 //   o=<animação normal: grupo do .act, 1 a 30; sem o campo, parado>      u=1   vira para quem fala com ele e volta depois
-//   i=<gesto ao clicar>   x=<gesto quando a conversa acaba>   v=1 sem som: o client cala os sons do desenho
+//   i=<gesto ao clicar>   x=<gesto quando a conversa acaba>   v=1 sem som nenhum, ou v=<som>,<som>,... só esses calados (#1255; nomes do .act em encodeURIComponent)
 //   j=<distância 1 a 14>.<para por quantos segundos, 0 a 60>.<1 olha para a pessoa>.<de novo com a mesma pessoa depois de s longe>,<gesto>,...
 //     alguém chegou perto (#1238): ele para, olha e faz um dos gestos, sorteado. O formato antigo, j=<distância>.<gesto>, ainda é lido.
 //   r=<a cada quantos segundos, 5 a 3600>.<0 em ordem | 1 sorteia>,<gesto>,<gesto>...   de tempos em tempos, só com gente perto
@@ -12,7 +12,7 @@
 // Gesto: <animação ou ->.<segundos: 0 toca uma vez, 1 a 60 repete, 99 enquanto conversa>.<emote ou ->.<texto do balão em encodeURIComponent, ou vazio>
 //
 // A animação é do client: "@@event npcpose <gid> <animação> <ms> <balão>" para quem está perto. ms 0 = uma vez, -1 = passa a ser a normal;
-// animação -1 = volta à normal, -2 = só o balão, -3 = sem som (ms 1) ou com som (ms 0). Quem chega no mapa pergunta as normais com "@npcedui vida".
+// animação -1 = volta à normal, -2 = só o balão, -3 = sem som (ms 1), com som (0) ou calado em parte (2: o client pergunta "vida"). Quem chega no mapa pergunta as normais com "@npcedui vida".
 // No script: npcchamou; (vira, para de andar e faz o gesto de clicar) e npcpose(<animação>{,<segundos>{,<emote>{,"<balão>"}}}).
 #pragma once
 
@@ -37,6 +37,7 @@ struct s_span { int32 lo = 0, hi = 0; };   // segundos; lo -1 = o da rota
 struct s_life {
 	int32 base = 0, range = 0, stop = 0, again = 30, every = 0, speed = 200;
 	bool turn = false, shuffle = false, circle = false, look = false, mute = false;
+	std::string hush;                      // sons calados um a um, já no formato do campo v
 	s_gesture click, bye;
 	std::vector<s_gesture> moments, greets;
 	s_span pause;
@@ -65,7 +66,7 @@ void npcvida_flow();
 /// npcchamou e npcpose.
 void npcvida_click(int32 gid, map_session_data* sd);
 void npcvida_gesture(int32 gid, const s_gesture& g);
-/// [[gid,animação,sem som],...] dos NPCs do mapa com animação normal própria ou calados.
+/// [[gid,animação,som],...] dos NPCs do mapa com animação normal própria ou calados; som: 0 com, 1 sem nenhum, ou "a.wav,b.wav" os calados.
 std::string npcvida_bases(int16 m);
 /// Para o autoteste: "<conversando>.<andando>.<x>.<y>.<gestos feitos>".
 std::string npcvida_debug(int32 id);

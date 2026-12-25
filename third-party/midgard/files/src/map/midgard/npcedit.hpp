@@ -9,7 +9,7 @@
 //   ir <id>                    leva o GM para a frente do NPC
 //   levar <id> <rev> <mapa> <x> <y>   muda de lugar; com cena (q), leva todos dela, com a mesma distância entre eles
 //   script <id> <texto>        {"s": o script que esse texto gera, em encodeURIComponent}, sem gravar nada
-//   vida                       qualquer jogador: animação normal e som dos NPCs do mapa (npcvida.hpp). {"v":[[gid,animação,sem som]]}
+//   vida                       qualquer jogador: animação normal e som dos NPCs do mapa (npcvida.hpp). {"v":[[gid,animação,0 com som | 1 sem nenhum | "sons calados"]]}
 //   artes                      artes de canto enviadas (#1240): {"n","a":[[arquivo,nome,fora 0|1]]}; fora = apagada da galeria
 //   arte <arquivo> <nome>      dá ou muda o nome.   tirararte <arquivo>   sai da galeria e de todo NPC que a usa ("n" = quantos)
 //   trocararte <arquivo> <novo>   põe a nova no lugar, em todo NPC que usava a antiga, com o mesmo nome

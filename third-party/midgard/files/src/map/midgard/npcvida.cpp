@@ -26,7 +26,7 @@ namespace {
 
 using namespace npctexto;
 
-constexpr int32 POSE_MAX = 30, WHILE_TALKING = 99, TEXT_BYTES = 120, MOMENTS = 12, POINTS = 30;
+constexpr int32 POSE_MAX = 30, WHILE_TALKING = 99, TEXT_BYTES = 120, MOMENTS = 12, POINTS = 30, SOUNDS = 40, SOUND_BYTES = 80;
 constexpr int32 SEEN = 18;                 // células: longe disso ninguém vê, e ele nem anda nem fala
 constexpr int32 STEP = 10;                 // células por trecho, sorteando na área
 constexpr t_tick CLICKED = 1500, STUCK = 3000;
@@ -61,7 +61,8 @@ void tell(const npc_data& nd, int32 pose, int32 ms, const std::string& text = ""
 		npcvida_last = line;
 		return;
 	}
-	each_player([&](map_session_data& sd) { if (sees(sd, nd, AREA_SIZE + 4)) clif_displaymessage(sd.fd, line.c_str()); });
+	const bool all = ms == -1 || pose == -3;   // o jeito normal dele vale também para quem chegar perto depois
+	each_player([&](map_session_data& sd) { if (all ? sd.m == nd.m : sees(sd, nd, AREA_SIZE + 4)) clif_displaymessage(sd.fd, line.c_str()); });
 }
 void halt(npc_data& nd, s_run& r) {
 	if (nd.ud.walktimer != INVALID_TIMER)
@@ -188,6 +189,15 @@ std::string life_parse(std::map<std::string, std::string>& f, s_life& o) {
 		return "Animação normal inválida.";
 	o.turn = f["u"] == "1";
 	o.mute = f["v"] == "1";
+	if (!o.mute && !f["v"].empty()) {
+		const std::vector<std::string> v = split(f["v"], ',');
+		std::string name;
+		for (const std::string& one : v) {
+			if (v.size() > SOUNDS || !unpct(one, name) || name.empty() || name.size() > SOUND_BYTES || std::any_of(name.begin(), name.end(), [](unsigned char c) { return c < 32; }))
+				return "Sons: confira os que você calou.";
+			o.hush += (o.hush.empty() ? "" : ",") + pct(name);
+		}
+	}
 	const auto talkless = [](int32 secs) { return secs == WHILE_TALKING ? 3 : secs; };   // fora de uma conversa não há "enquanto conversa"
 	for (const auto& [key, to] : { std::pair<const char*, s_gesture*>{ "i", &o.click }, { "x", &o.bye } })
 		if (!f[key].empty() && !gesture_parse(f[key], *to))
@@ -263,6 +273,8 @@ std::string life_text(const s_life& o) {
 		s += ";x=" + gesture_text(o.bye);
 	if (o.mute)
 		s += ";v=1";
+	else if (!o.hush.empty())
+		s += ";v=" + o.hush;
 	if (o.range != 0) {
 		s += ";j=" + std::to_string(o.range) + "." + std::to_string(o.stop) + "." + (o.look ? "1" : "0") + "." + std::to_string(o.again);
 		for (const s_gesture& g : o.greets)
@@ -296,7 +308,7 @@ std::string life_check(const s_life& o, int16 m, int32 x, int32 y) {
 	for (size_t i = 0; i < o.points.size(); ++i) {
 		const auto from = i == 0 ? std::pair<int32, int32>{ x, y } : o.points[i - 1];
 		if (!reach(from.first, from.second, o.points[i].first, o.points[i].second))
-			return "Andar: não dá para chegar ao ponto " + std::to_string(i + 1) + " num trecho só. Marque pontos mais perto um do outro.";
+			return i == 0 ? "Andar: ele está longe demais do ponto 1, ou há algo no caminho. Ponha os dois mais perto." : "Andar: não dá para chegar ao ponto " + std::to_string(i + 1) + " num trecho só. Marque pontos mais perto um do outro.";
 	}
 	if (o.circle && !reach(o.points.back().first, o.points.back().second, o.points[0].first, o.points[0].second))
 		return "Andar: o último ponto fica longe demais do primeiro para fechar o círculo.";
@@ -315,8 +327,8 @@ void npcvida_put(int32 id, npc_data& nd, const s_life& life) {
 	g_run[id] = r;
 	if (life.base != 0)
 		tell(nd, life.base, -1);
-	if (life.mute)
-		tell(nd, -3, 1);
+	if (life.mute || !life.hush.empty())
+		tell(nd, -3, life.mute ? 1 : 2);
 }
 void npcvida_drop(int32 id, npc_data* nd) {
 	if (nd != nullptr && nd->ud.walktimer != INVALID_TIMER)
@@ -450,9 +462,9 @@ void npcvida_gesture(int32 gid, const s_gesture& g) {
 std::string npcvida_bases(int16 m) {
 	std::string s;
 	for (const auto& [id, r] : g_run)
-		if (r.life.base != 0 || r.life.mute)
+		if (r.life.base != 0 || r.life.mute || !r.life.hush.empty())
 			if (const npc_data* nd = npc_name2id(r.ex.c_str()); nd != nullptr && nd->m == m)
-				s += (s.empty() ? "[" : ",[") + std::to_string(nd->id) + "," + std::to_string(r.life.base) + "," + (r.life.mute ? "1" : "0") + "]";
+				s += (s.empty() ? "[" : ",[") + std::to_string(nd->id) + "," + std::to_string(r.life.base) + "," + (r.life.mute ? "1" : r.life.hush.empty() ? "0" : "\"" + r.life.hush + "\"") + "]";
 	return "ok|{\"v\":[" + s + "]}";
 }
 std::string npcvida_debug(int32 id) {

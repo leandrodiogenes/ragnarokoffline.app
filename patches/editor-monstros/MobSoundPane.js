@@ -69,13 +69,12 @@ export const CSS = `${SoundKit.CSS}
 
 // ---------------------------------------------------------------- os sons, já lidos
 const ready = new Map(), fresh = new WeakMap(), secs = new Map();   // nome no jogo → Promise<AudioBuffer|null>; bytes ainda não gravados → o mesmo; nome → segundos
-const loadSound = name => fetch(ItemImage.assetUrl(`data/wav/${name}`)).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('404')))).then(SoundKit.decode);
 /** `mine` = [[nome, bytes], ...] dos que ainda não foram gravados. */
 function soundOf(name, mine = []) {
 	const own = mine.find(([n]) => n === name)?.[1];
 	const map = own ? fresh : ready, key = own || name;
 	if (!map.has(key)) {
-		const job = (own ? SoundKit.decode(own) : loadSound(name)).catch(() => { map.delete(key); return null; });
+		const job = (own ? SoundKit.decode(own) : SoundKit.game(name)).catch(() => { map.delete(key); return null; });
 		map.set(key, job);
 		if (map === ready && ready.size > 200) ready.delete(ready.keys().next().value);
 	}

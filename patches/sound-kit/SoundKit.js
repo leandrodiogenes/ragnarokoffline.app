@@ -4,6 +4,7 @@
  *
  *   import SoundKit from 'UI/Components/SoundKit/SoundKit.js';        // CSS: some SoundKit.CSS ao da janela
  *   const som = await SoundKit.decode(bytes);                         // AudioBuffer de .wav, .mp3, .ogg, .m4a ou .flac; lança Error em português
+ *   const som = await SoundKit.game('nome.wav');                      // um som do jogo (data/wav), pelo nome que está no .act; lança Error se não há
  *   SoundKit.play(som, { from, len, gain, solo });                    // no volume dos efeitos do jogo; `solo` cala o solo anterior
  *   SoundKit.stop();                                                  // cala o solo
  *   await SoundKit.wav(som, { from, len, gain });                     // Uint8Array de um .wav mono de 16 bits, o que o jogo toca
@@ -19,6 +20,7 @@
  */
 import SoundManager from 'Audio/SoundManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import ItemImage from 'UI/Components/ItemEditor/ItemImage.js';
 
 const RATE = 44100, HUGE = 60 * 1024 * 1024;
 const sec = n => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: n < 1 ? 2 : 1 })} s`;
@@ -30,6 +32,7 @@ export async function decode(data) {
 		return await new OfflineAudioContext(1, 1, RATE).decodeAudioData(data instanceof ArrayBuffer ? data.slice(0) : data.slice().buffer);
 	} catch { throw new Error('não parece um arquivo de som.'); }
 }
+export const game = name => fetch(ItemImage.assetUrl(`data/wav/${name}`)).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('404')))).then(decode);
 export function stop() { try { solo?.stop(); } catch { /* já tinha acabado */ } solo = null; }
 export function play(sound, { from = 0, len, gain = 1, solo: alone = false } = {}) {
 	if (alone) stop();
@@ -168,4 +171,4 @@ export function cutter(box, { max = 10, changed = () => {}, fail = () => {} } = 
 		close() { turn++; size.disconnect(); if (typeof unTheme === 'function') unTheme(); stop(); },
 	};
 }
-export default { decode, play, stop, wav, cutter, sec, HTML, CSS };
+export default { decode, game, play, stop, wav, cutter, sec, HTML, CSS };

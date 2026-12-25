@@ -16,7 +16,7 @@ CENTER = "img.style.marginLeft = '-' + Math.floor(img.width / 2) + 'px';"
 MIDDLE = "img.style.marginTop = '-' + Math.floor(img.height / 2) + 'px';"
 
 FILES = ('NpcEditorWindow.js', 'NpcTexto.js', 'NpcDesenho.js', 'NpcArte.js', 'NpcConversa.js', 'NpcSprite.js', 'NpcLive.js', 'NpcCabelo.js',
-         'NpcPose.js', 'NpcGesto.js', 'NpcModelos.js', 'NpcVida.js', 'NpcPacote.js', 'NpcAnim.js')
+         'NpcPose.js', 'NpcGesto.js', 'NpcModelos.js', 'NpcVida.js', 'NpcPacote.js', 'NpcAnim.js', 'NpcSom.js')
 
 
 def apply(root: Path, rb: Path):
@@ -54,15 +54,17 @@ def apply(root: Path, rb: Path):
         for fn, anchor, block, marker in edits:
             s = fn(s, anchor, block, marker, path)
         path.write_bytes((s.replace('\n', '\r\n') if crlf else s).encode('utf-8'))
-    # NPC sem som (#1239): o NpcPose diz quem.
+    # NPC sem som (#1239) ou com alguns sons calados (#1255): o NpcPose diz quem e quais.
     path = rb / 'src/Renderer/Entity/EntitySound.js'
     raw = path.read_bytes().decode('utf-8')
+    nl = '\r\n' if '\r\n' in raw else '\n'
+    raw = raw.replace(f'\t\tif (globalThis.__npcMudo?.has(this.entity.GID)) return; // NPC sem som (#1239){nl}', '')   # gancho de antes da #1255
     if '__npcMudo' not in raw:
-        nl = '\r\n' if '\r\n' in raw else '\n'
-        old = f'\t\tif (this.entity.objecttype === this.entity.constructor.TYPE_PET) {{{nl}\t\t\treturn;{nl}\t\t}}{nl}'
+        old = 'SoundManager.playPosition(fileName, this.entity.position);'
         if raw.count(old) != 2:
             raise RuntimeError(f'editor_npcs: play e playRange não encontrados em {path}')
-        path.write_bytes(raw.replace(old, f'{old}\t\tif (globalThis.__npcMudo?.has(this.entity.GID)) return; // NPC sem som (#1239){nl}').encode('utf-8'))
+        raw = raw.replace(old, f'if (!globalThis.__npcMudo?.(this.entity.GID, fileName)) {old} // som calado de NPC (#1255)')
+    path.write_bytes(raw.encode('utf-8'))
     path = rb / 'src/Engine/MapEngine/NPC.js'
     s = path.read_bytes().decode('utf-8')
     if 'translate(-50%, -50%)' not in s:
