@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 #include <map>
 #include <set>
 #include <sstream>
@@ -14,12 +13,10 @@
 
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
-#include <common/sql.hpp>
 
 #include "../battle.hpp"
 #include "../clif.hpp"
 #include "../homunculus.hpp"
-#include "../inventario/lote.hpp"
 #include "../itemdb.hpp"
 #include "../map.hpp"
 #include "../pc.hpp"
@@ -29,6 +26,7 @@
 #include "../status.hpp"
 #include "../storage.hpp"
 #include "../unit.hpp"
+#include "craft.hpp"
 #include "grupo.hpp"
 #include "itemedit.hpp"
 #include "midgard.hpp"
@@ -43,11 +41,12 @@ namespace midgard {
 
 namespace {
 
+using namespace craft;
+
 constexpr const char* MODULE = "alquimia";
+constexpr const char* DIA = "#ALQ_D";   ///< limite por dia de cada receita, na conta
 constexpr int32 ADMIN = 99;
 constexpr int32 LOTE = 100;        ///< usos por pedido
-constexpr int32 MAX_USOS = 30000;
-constexpr int32 FUNDO = 4;         ///< níveis de intermediário
 constexpr t_itemid MEDICINE_BOWL = 7134, EMBRYO = 7142;
 constexpr const char* LIVROS_REG = "#ALQ_LIVROS$";
 constexpr int32 OWN = 1000, MAX_OWN = 300;   ///< receitas criadas: 1000 a 1299 (as do jogo usam o índice do produce_db, até 299)
@@ -153,17 +152,6 @@ std::vector<s_skill_produce_db> g_orig;   ///< produce_db como veio do arquivo
 uint32 g_seen = UINT32_MAX;
 
 std::string key_of(int32 id) { return "r" + std::to_string(id); }
-bool plain_mat(t_itemid id) {
-	const std::shared_ptr<item_data> data = item_db.find(id);
-	return data != nullptr && itemdb_isstackable2(data.get());
-}
-bool number(const std::string& v, int32 low, int32 high, int32& out) {
-	if (v.empty() || v.size() > 10 || v.find_first_not_of("0123456789", v[0] == '-' ? 1 : 0) != std::string::npos)
-		return false;
-	const int64 n = std::strtoll(v.c_str(), nullptr, 10);
-	out = static_cast<int32>(n);
-	return n >= low && n <= high;
-}
 /// "on=1;i=504;lo=1;hi=3;c=fix;p=650;a=0;z=5000;l=200;d=20;f=esp;m=504.10,2912361.2" por cima de `rec`. "" = certo; senão o motivo.
 std::string parse(const std::string& text, s_rec& rec) {
 	std::istringstream in(text);
@@ -299,18 +287,6 @@ bool usable(int32 i) {
 	return !r.mats.empty() && std::all_of(r.mats.begin(), r.mats.end(), [](const auto& m) { return plain_mat(m.first) && !itemedit_off(static_cast<uint32>(m.first)); });
 }
 t_itemid book_of(int32 i) { return rec_of(i).book; }
-
-/// Limite por dia: "#ALQ_D<receita>" da conta = data × 100000 + usos. Zera à meia-noite do servidor.
-int64 today() {
-	const time_t t = time(nullptr);
-	const struct tm* lt = localtime(&t);
-	return ((lt->tm_year + 1900) * 10000LL + (lt->tm_mon + 1) * 100 + lt->tm_mday) * 100000;
-}
-int64 day_reg(int32 i) { return reference_uid(add_str(("#ALQ_D" + std::to_string(i)).c_str()), 0); }
-int32 used_today(const map_session_data* sd, int32 i) {
-	const int64 v = pc_readaccountreg(sd, day_reg(i)) - today();
-	return v > 0 && v < 100000 ? static_cast<int32>(v) : 0;
-}
 
 /// Conjuntos de material por uso: o Mix Cooking e o Make Bomb no nível 2 fazem 10 de uma vez.
 int32 sets_of(uint16 skill, int32 lv) {
@@ -524,111 +500,18 @@ int32 maker_of(const s_ctx& c, t_itemid id) {
 			return i;
 	return -1;
 }
-/// Todos os materiais que a receita (e os intermediários) pode pedir.
-void closure(const s_ctx& c, int32 i, bool chain, t_stock& stock, int32 depth = 0) {
-	for (const auto& [id, n] : c.mats(i, 1)) {
-		const bool seen = stock.count(id) > 0;
-		stock[id];
-		if (chain && !seen && depth < FUNDO)
-			if (const int32 sub = maker_of(c, id); sub >= 0)
-				closure(c, sub, chain, stock, depth + 1);
-	}
+/// As receitas deste personagem para o plano comum (craft.hpp). `c` precisa viver mais que o livro.
+s_livro livro_of(const s_ctx& c) {
+	return {
+		[&c](int32 i, int64 uses) { return c.mats(i, uses); },
+		[&c](t_itemid id) { return maker_of(c, id); },
+		[&c](int32 i) { return yield_of(c, i).mean; },
+	};
 }
 
-struct s_step {
-	int32 recipe;
-	int64 uses;
-};
-struct s_plan {
-	std::map<t_itemid, int64> have, use, lack;
-	std::vector<s_step> steps;
-};
-void resolve(const s_ctx& c, s_plan& p, int32 i, int64 uses, bool chain, std::set<int32>& path) {
-	path.insert(i);
-	for (const auto& [id, n] : c.mats(i, uses)) {
-		const int64 take = std::min(p.have[id], n);
-		p.have[id] -= take;
-		if (take > 0)
-			p.use[id] += take;
-		const int64 rest = n - take;
-		if (rest <= 0)
-			continue;
-		const int32 sub = chain && static_cast<int32>(path.size()) <= FUNDO ? maker_of(c, id) : -1;
-		const int64 mean = sub >= 0 && !path.count(sub) ? yield_of(c, sub).mean : 0;
-		if (mean > 0)
-			resolve(c, p, sub, (rest * 100 + mean - 1) / mean, chain, path);
-		else
-			p.lack[id] += rest;
-	}
-	path.erase(i);
-	p.steps.push_back({ i, uses });
-}
-s_plan plan_of(const s_ctx& c, const t_stock& stock, int32 i, int64 uses, bool chain) {
-	s_plan p;
-	for (const auto& [id, s] : stock)
-		p.have[id] = s.bag + s.kafra();
-	std::set<int32> path;
-	resolve(c, p, i, uses, chain, path);
-	return p;
-}
-/// Maior número de usos com o estoque de agora, até `top`.
-int64 most(const s_ctx& c, const t_stock& stock, int32 i, bool chain, int64 top) {
-	int64 low = 0, high = top;
-	while (low < high) {
-		const int64 mid = (low + high + 1) / 2;
-		if (plan_of(c, stock, i, mid, chain).lack.empty())
-			low = mid;
-		else
-			high = mid - 1;
-	}
-	return low;
-}
-
-// ------------------------------------------------------------------ onde o resultado cabe
-
-/// Cabe tudo? `freed` = peso que sai da mochila junto com os materiais.
-bool fits(map_session_data* sd, t_itemid id, int64 amount, int64 freed) {
-	if (amount <= 0)
-		return true;
-	const std::shared_ptr<item_data> data = item_db.find(id);
-	if (data == nullptr || amount > MAX_AMOUNT)
-		return false;
-	const char add = pc_checkadditem(sd, id, static_cast<int32>(amount));
-	const bool slots = add != CHKADDITEM_OVERAMOUNT && (add != CHKADDITEM_NEW || pc_inventoryblank(sd) >= data->inventorySlotNeeded(static_cast<int32>(amount)));
-	return slots && static_cast<int64>(sd->weight) - freed + static_cast<int64>(data->weight) * amount <= static_cast<int64>(sd->max_weight);
-}
-/// Entrega na mochila. O fits() já conferiu; se mesmo assim não couber, cai no chão como na skill.
-void deliver(map_session_data* sd, const std::vector<item>& made) {
-	for (item it : made)
-		if (pc_additem(sd, &it, it.amount, LOG_TYPE_PRODUCE) != ADDITEM_SUCCESS) {
-			map_addflooritem(&it, it.amount, sd->m, sd->x, sd->y, 0, 0, 0, 4, 0);
-			ShowWarning("Midgard: alquimia: %d de %u sem lugar na mochila, no chao (CID %u).\n", it.amount, it.nameid, sd->status.char_id);
-		}
-}
-
-/// O que a produção em curso pôs na mochila e ainda não guardou: o `guardar` nunca leva o que o jogador já tinha.
-struct s_run {
-	std::string id;                    ///< senha até o ponto: muda a cada produção
-	std::map<t_itemid, int64> made;
-};
-std::map<uint32, s_run> g_runs;
+runs g_runs(MODULE);
 
 // ------------------------------------------------------------------ respostas
-
-std::string pairs(const std::map<t_itemid, int64>& list) {
-	std::string out;
-	for (const auto& [id, n] : list)
-		out += (out.empty() ? "\"" : ",\"") + std::to_string(id) + "\":" + std::to_string(n);
-	return "{" + out + "}";
-}
-
-std::string json_esc(const char* in) {
-	std::string out;
-	for (; *in != '\0'; ++in)
-		if (static_cast<unsigned char>(*in) >= 0x20)
-			out += *in == '"' || *in == '\\' ? std::string("\\") + *in : std::string(1, *in);
-	return out;
-}
 
 std::string list(map_session_data* sd, int32 src) {
 	s_ctx c(sd);
@@ -662,7 +545,7 @@ std::string list(map_session_data* sd, int32 src) {
 		out += "]";
 		if (r.own || r.edited)
 			out += ",{\"f\":\"" + r.family + "\",\"o\":" + (r.own ? "1" : "0") + ",\"z\":" + std::to_string(r.zeny) + ",\"l\":" + std::to_string(r.level) + ",\"d\":["
-				+ std::to_string(r.day) + "," + std::to_string(r.day > 0 ? used_today(sd, i) : 0) + "]}";
+				+ std::to_string(r.day) + "," + std::to_string(r.day > 0 ? used_today(sd, DIA, i) : 0) + "]}";
 		out += "]";
 	}
 	std::map<t_itemid, int64> bag;
@@ -712,7 +595,7 @@ void load(s_ctx& c, t_stock& stock, int32 recipe, int32 src, bool chain) {
 	read_stock(c.sd, books, src != SRC_BAG);
 	read_books(c, books);
 	if (usable(recipe)) {
-		closure(c, recipe, chain, stock);
+		closure(livro_of(c), recipe, chain, stock);
 		read_stock(c.sd, stock, src != SRC_BAG);
 	}
 }
@@ -727,11 +610,11 @@ std::string plan(map_session_data* sd, std::istringstream& in) {
 	load(c, stock, recipe, src, chain != 0);
 	if (!usable(recipe))
 		return "err|Receita desconhecida.";
-	const s_plan p = plan_of(c, stock, recipe, uses, chain != 0);
+	const s_plan p = plan_of(livro_of(c), stock, recipe, uses, chain != 0);
 	std::string steps;
 	for (const s_step& s : p.steps)
 		steps += (steps.empty() ? "[" : ",[") + std::to_string(s.recipe) + "," + std::to_string(s.uses) + "," + std::to_string(s.uses * yield_of(c, s.recipe).mean) + "]";
-	return "ok|{\"steps\":[" + steps + "],\"use\":" + pairs(p.use) + ",\"lack\":" + pairs(p.lack) + ",\"max\":" + std::to_string(most(c, stock, recipe, chain != 0, MAX_USOS))
+	return "ok|{\"steps\":[" + steps + "],\"use\":" + pairs(p.use) + ",\"lack\":" + pairs(p.lack) + ",\"max\":" + std::to_string(most(livro_of(c), stock, recipe, chain != 0, MAX_USOS))
 		+ ",\"why\":\"" + refusal(c, recipe) + "\"}";
 }
 
@@ -756,9 +639,7 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 	std::string done, stop, why;
 	std::map<t_itemid, int64> made, spent;
 	int64 paid = 0;
-	s_run& run = g_runs[sd->status.char_id];
-	if (const std::string id = key.substr(0, key.find('.')); run.id != id)
-		run = { id, {} };
+	t_amounts& mine = g_runs.of(sd->status.char_id, key);
 	for (int32 budget = LOTE; stop.empty();) {
 		if (kafra && kafra_busy(sd)) {  // as páginas fora da memória não contam agora: esperar, não dizer que falta
 			stop = "wait";
@@ -773,39 +654,29 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 			break;
 		}
 		// O maior pedaço possível do que falta; sem material nem para um uso, para dizendo o que falta.
-		s_plan p = plan_of(c, stock, recipe, uses, chain != 0);
+		s_plan p = plan_of(livro_of(c), stock, recipe, uses, chain != 0);
 		if (!p.lack.empty()) {
-			const int64 some = most(c, stock, recipe, chain != 0, uses);
+			const int64 some = most(livro_of(c), stock, recipe, chain != 0, uses);
 			if (some <= 0) {
-				p = plan_of(c, stock, recipe, 1, chain != 0);
+				p = plan_of(livro_of(c), stock, recipe, 1, chain != 0);
 				stop = "lack";
 				why = p.lack.empty() ? "" : std::to_string(p.lack.begin()->first);
 				break;
 			}
-			p = plan_of(c, stock, recipe, some, chain != 0);
+			p = plan_of(livro_of(c), stock, recipe, some, chain != 0);
 		}
 		const s_step step = p.steps.front();
 		const s_rec& r = rec_of(step.recipe);
 		const s_yield y = yield_of(c, step.recipe);
 		int64 n = std::min<int64>(step.uses, budget);
-		auto freed = [&](int64 k) {
-			int64 w = 0;
-			for (const auto& [id, need] : c.mats(step.recipe, k)) {
-				const s_stock& s = stock[id];
-				const int64 bag = src == SRC_KAFRA_FIRST ? std::max<int64>(0, need - s.kafra()) : std::min(need, s.bag);
-				if (const std::shared_ptr<item_data> data = item_db.find(id); data != nullptr)
-					w += bag * data->weight;
-			}
-			return w;
-		};
-		while (n > 0 && !fits(sd, r.nameid, n * y.high, freed(n)))
+		while (n > 0 && !fits(sd, { { r.nameid, n * y.high } }, freed_weight(stock, c.mats(step.recipe, n), src)))
 			n /= 2;
 		if (n <= 0) {
 			stop = "full";
 			break;
 		}
 		if (r.day > 0) {
-			n = std::min<int64>(n, r.day - used_today(sd, step.recipe));
+			n = std::min<int64>(n, r.day - used_today(sd, DIA, step.recipe));
 			if (n <= 0) {
 				stop = "day";
 				break;
@@ -851,7 +722,7 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 			paid += n * r.zeny;
 		}
 		if (r.day > 0)
-			pc_setaccountreg(sd, day_reg(step.recipe), today() + used_today(sd, step.recipe) + n);
+			add_today(sd, DIA, step.recipe, n);
 		std::vector<item> out;
 		{
 			// A skill vai no pedido: com 0, o skill_produce_mix lê nível 0 e a Special Pharmacy sai do vetor de quantidades.
@@ -879,9 +750,9 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 			got += it.nameid == r.nameid ? it.amount : 0;
 			made[it.nameid] += it.amount;
 			if (step.recipe == recipe)
-				run.made[it.nameid] += it.amount;
+				mine[it.nameid] += it.amount;
 		}
-		deliver(sd, out);
+		deliver(sd, out, MODULE);
 		obs_workshop(*sd, "workshop", "alchemy", std::to_string(r.nameid), n, got);
 		done += (done.empty() ? "[" : ",[") + std::to_string(step.recipe) + "," + std::to_string(n) + "," + std::to_string(got) + ",[" + from + "]]";
 		budget -= static_cast<int32>(n);
@@ -900,37 +771,6 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 	}
 	last = { key, "ok|{\"a\":[" + done + "],\"made\":" + pairs(made) + ",\"left\":" + std::to_string(uses) + ",\"stop\":\"" + stop + "\",\"why\":\"" + why + "\"}" };
 	return last.second;
-}
-
-/// guardar <senha da produção> <página>: o que ela pôs na mochila vai para o depósito. O resultado chega em @@event alquimia guardou.
-std::string store(map_session_data* sd, std::istringstream& in) {
-	std::string id;
-	int32 page = 0;
-	in >> id >> page;
-	const auto run = g_runs.find(sd->status.char_id);
-	if (in.fail() || page < 1 || page > UINT8_MAX + 1 || run == g_runs.end() || run->second.id != id)
-		return "err|Pedido inválido.";
-	std::vector<inventario::LotePedido> picks;
-	std::map<t_itemid, int64> want = run->second.made;
-	for (int32 i = MAX_INVENTORY - 1; i >= 0; --i) {
-		const item& it = sd->inventory.u.items_inventory[i];
-		const auto w = want.find(it.nameid);
-		if (it.nameid == 0 || w == want.end() || w->second <= 0 || !inventario::lote_pode_guardar(sd, i))
-			continue;
-		const int32 n = static_cast<int32>(std::min<int64>(w->second, it.amount));
-		picks.push_back({ i, n, it.nameid });
-		w->second -= n;
-	}
-	if (picks.empty())
-		return "err|Nada desta produção na mochila.";
-	const char* why = inventario::lote_guardar_em(sd, page - 1, std::move(picks), [id, page](map_session_data* who, const inventario::LoteResultado& r, const char* error) {
-		if (const auto hit = g_runs.find(who->status.char_id); hit != g_runs.end() && hit->second.id == id)
-			for (const inventario::LoteMovido& m : r.moved)
-				hit->second.made[m.it.nameid] -= m.it.amount;
-		if (who->fd > 0)
-			clif_displaymessage(who->fd, ("@@event alquimia guardou " + id + " " + std::to_string(page) + " " + std::to_string(r.units) + " " + (error != nullptr ? error : "")).c_str());
-	});
-	return why != nullptr ? std::string("err|") + why : "ok|1";
 }
 
 /// Fama de alquimista e homúnculo (#901).
@@ -1026,19 +866,11 @@ std::string admin_list() {
 	}
 	return "ok|{\"own\":[" + own + "],\"game\":[" + game + "]}";
 }
-/// Conta às Alquimias abertas que as receitas mudaram.
-void tell_all() {
-	s_mapiterator* it = mapit_getallusers();
-	for (map_session_data* pl = (map_session_data*)mapit_first(it); mapit_exists(it); pl = (map_session_data*)mapit_next(it))
-		if (pl != nullptr && pl->fd > 0 && !population_engine_is_population_pc(pl->id))
-			clif_displaymessage(pl->fd, "@@event alquimia receitas");
-	mapit_free(it);
-}
 std::string write_rec(map_session_data* sd, int32 id, const std::string& text) {
 	if (!set_config_str(MODULE, key_of(id).c_str(), text, ("gm:" + std::to_string(sd->status.char_id)).c_str()))
 		return "err|Não consegui gravar; veja o log do servidor.";
 	load_recs();
-	tell_all();
+	tell_all("@@event alquimia receitas");
 	return "ok|" + std::to_string(id);
 }
 /// recset <id | 0 = nova> <texto>. A receita inteira vai no texto; nada é gravado se algo estiver errado.
@@ -1080,23 +912,7 @@ std::string admin_hist(std::istringstream& in) {
 	in >> id;
 	if (in.fail() || id < 0 || id >= OWN + MAX_OWN)
 		return "err|Pedido inválido.";
-	if (SQL_ERROR == Sql_QueryStr(mmysql_handle, ("SELECT DATE_FORMAT(h.`changed_at`, '%Y-%m-%dT%H:%i:%sZ'), COALESCE(c.`name`, h.`changed_by`), h.`value_str` FROM `midgard_config_history` h"
-			" LEFT JOIN `char` c ON h.`changed_by` = CONCAT('gm:', c.`char_id`) WHERE h.`module` = '" + std::string(MODULE) + "' AND h.`cfg_key` = '" + key_of(id) + "' ORDER BY h.`version` DESC LIMIT 40").c_str())) {
-		Sql_ShowDebug(mmysql_handle);
-		return "err|Não consegui ler o histórico; veja o log do servidor.";
-	}
-	std::string out;
-	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
-		out += out.empty() ? "[" : ",[";
-		for (int32 k = 0; k < 3; ++k) {
-			char* d = nullptr;
-			Sql_GetData(mmysql_handle, k, &d, nullptr);
-			out += std::string(k > 0 ? "," : "") + "\"" + json_esc(d != nullptr ? d : "") + "\"";
-		}
-		out += "]";
-	}
-	Sql_FreeResult(mmysql_handle);
-	return "ok|[" + out + "]";
+	return history(MODULE, key_of(id));
 }
 
 }  // namespace
@@ -1172,7 +988,7 @@ int32 alquimia_ui(const int32 fd, map_session_data* sd, const char* message) {
 	else if (pc_cant_act(sd) || pc_isdead(sd) || sd->mail.item[0].nameid != 0)
 		out = "err|Feche loja, troca, correio ou conversa com NPC. Nada foi gasto.";
 	else
-		out = verb == "make" ? make(sd, in) : verb == "guardar" ? store(sd, in) : homunculus(sd, in);
+		out = verb == "make" ? make(sd, in) : verb == "guardar" ? g_runs.store(sd, in) : homunculus(sd, in);
 	ui_reply(fd, req.c_str(), out);
 	return 0;
 }

@@ -337,6 +337,10 @@ for marker, anchor, block in [
      '#include "midgard/atlas.hpp" // Midgard\n#include "midgard/grupo.hpp" // Midgard: grupo de personagens\n'),
     ('midgard::grupo_map_loaded(', '\tmidgard::atlas_map_loaded(*sd); // Midgard: recentes do Atlas\n',
      '\tmidgard::atlas_map_loaded(*sd); // Midgard: recentes do Atlas\n\tmidgard::grupo_map_loaded(*sd); // Midgard: ficha completa depois da troca (#786)\n'),
+    ('#include "midgard/mesa.hpp"', '#include "midgard/grupo.hpp" // Midgard: grupo de personagens\n',
+     '#include "midgard/grupo.hpp" // Midgard: grupo de personagens\n#include "midgard/mesa.hpp" // Midgard\n'),
+    ('midgard::mesa_map_loaded(', '\tmidgard::grupo_map_loaded(*sd); // Midgard: ficha completa depois da troca (#786)\n',
+     '\tmidgard::grupo_map_loaded(*sd); // Midgard: ficha completa depois da troca (#786)\n\tmidgard::mesa_map_loaded(*sd); // Midgard: espaços de buff (#1252)\n'),
 ]:
     if marker in text:
         continue
@@ -451,6 +455,43 @@ ACMD_FUNC(alqui)
 	return midgard::alquimia_ui(fd, sd, message);
 }
 ''')
+
+# @cozui: Cozinha (épico 81, cozinha.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(cozui)', 'ACMD_DEF(cozui), // Midgard: Cozinha')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_cozui', '''
+/* @cozui -- Cozinha. Marker: atcommand_midgard_cozui */
+#include "../map/midgard/cozinha.hpp"
+ACMD_FUNC(cozui)
+{
+	return midgard::cozinha_ui(fd, sd, message);
+}
+''')
+# mesa: espaços de buff das comidas e poções (#1252, mesa.hpp). No script do item: mesa <espaço>,<segundos>,"{ <bônus> }"{,<grupo>};
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(mesa', 'BUILDIN_DEF(mesa, "iis?"), // Midgard: espaços de buff da Cozinha (#1252)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(mesa)', '''
+/* mesa <espaço 1 a 4>,<segundos>,"{ <bônus> }"{,<1 = todo o grupo no mapa>} -- Marker: BUILDIN_FUNC(mesa) */
+#include "../map/midgard/mesa.hpp"
+BUILDIN_FUNC(mesa)
+{
+	map_session_data* sd;
+	if (!script_rid2sd(sd))
+		return SCRIPT_CMD_FAILURE;
+	const bool ok = midgard::mesa_use(sd, script_getnum(st, 2), script_getnum(st, 3), script_getstr(st, 4), script_hasdata(st, 5) && script_getnum(st, 5) != 0);
+	return ok ? SCRIPT_CMD_SUCCESS : SCRIPT_CMD_FAILURE;
+}
+''')
+# Os efeitos da mesa chegam do char-server depois do login: avisa o client (#1252).
+chrif = server / 'src/map/chrif.cpp'
+text = chrif.read_text(encoding='utf-8')
+if 'midgard::mesa_map_loaded(' not in text:
+    old = "		if (sd->bonus_script.head)\n			status_calc_pc(sd,SCO_NONE);\n"
+    if text.count(old) != 1:
+        raise SystemExit('apply-midgard: chrif_bsdata_received mudou, refaça o aviso da mesa (#1252)')
+    text = text.replace(old, old + "		midgard::mesa_map_loaded(*sd); // Midgard: mesa (#1252)\n")
+    first = '#include "autocaca/autocaca.hpp"' if '#include "autocaca/autocaca.hpp"' in text else '#include "battle.hpp"'
+    if text.count(first) != 1:
+        raise SystemExit('apply-midgard: includes do chrif.cpp mudaram (#1252)')
+    chrif.write_text(text.replace(first, first + '\n#include "midgard/mesa.hpp" // Midgard'), encoding='utf-8', newline='\n')
 
 # @mobedui: Editor de monstros (épico 66, #1046, mobedit.hpp). Só GM 99.
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(mobedui)', 'ACMD_DEF(mobedui), // Midgard: editor de monstros')
@@ -1031,6 +1072,9 @@ for name, edits in {
         (obs, '#include "pc.hpp"\n', '#include "pc.hpp"\n' + obs),
         ('midgard::obs_exp(', exp, '\tmidgard::obs_exp(*sd, src, base_exp, job_exp); // Midgard\n' + exp),
         ('midgard::obs_death(', dead, dead + '\tmidgard::obs_death(*sd, src); // Midgard\n'),
+        # Os efeitos da mesa saem ao morrer: o client precisa saber que os espaços ficaram livres (#1252).
+        ('#include "midgard/mesa.hpp"', '#include "pc.hpp"\n', '#include "pc.hpp"\n#include "midgard/mesa.hpp" // Midgard\n'),
+        ('midgard::mesa_tell(', '\tpc_bonus_script_clear(sd,BSF_REM_ON_DEAD);\n', '\tpc_bonus_script_clear(sd,BSF_REM_ON_DEAD);\n\tmidgard::mesa_tell(*sd); // Midgard: mesa (#1252)\n'),
         # #615: Hatred recusado dizia so "falhou"; agora diz o motivo (tamanho ou HP minimo da vaga).
         ('Midgard: motivo do Hatred', hate_why, hate_why_new),
         # Grupo de personagens (#795): variável # que muda num personagem muda nos outros online da mesma conta principal.

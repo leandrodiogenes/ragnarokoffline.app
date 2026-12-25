@@ -68,6 +68,7 @@
 #include "../midgard/dpsmeter.hpp"
 #include "../midgard/grupo.hpp"
 #include "../midgard/lootfiltro.hpp"
+#include "../midgard/mesa.hpp"
 #include "../midgard/treino.hpp"
 #include "../mob.hpp"
 #include "../mod_store.hpp"
@@ -3513,6 +3514,7 @@ std::vector<sc_type> item_cures(const item_data* id) {
 }
 
 Cat item_cat(const item_data* id) {
+	if (id != nullptr && midgard::mesa_slot_of(id->nameid) > 0) return Cat::Buf;   // comida e pocao com espaco proprio (#1252)
 	if (item_keep_sc(id, Cat::Vel) != SC_NONE) return Cat::Vel;
 	if (item_keep_sc(id, Cat::Exp) != SC_NONE) return Cat::Exp;
 	if (!item_cures(id).empty()) return Cat::Cura;
@@ -3662,6 +3664,47 @@ bool mvp_near(map_session_data* sd, const Bot& b, int32 dist) {
 	return found;
 }
 
+/// Efeitos que se apagam um ao outro contam como um so: prato de STR e Bar Cookie de STR (#1252).
+sc_type buff_group(sc_type sc) {
+	switch (sc) {
+		case SC_FOOD_STR_CASH: return SC_STRFOOD;
+		case SC_FOOD_AGI_CASH: return SC_AGIFOOD;
+		case SC_FOOD_VIT_CASH: return SC_VITFOOD;
+		case SC_FOOD_INT_CASH: return SC_INTFOOD;
+		case SC_FOOD_DEX_CASH: return SC_DEXFOOD;
+		case SC_FOOD_LUK_CASH: return SC_LUKFOOD;
+		default: return sc;
+	}
+}
+bool buff_active(const map_session_data* sd, sc_type sc) {
+	const sc_type group = buff_group(sc);
+	if (sd->sc.getSCE(sc) != nullptr || sd->sc.getSCE(group) != nullptr)
+		return true;
+	for (sc_type other : { SC_FOOD_STR_CASH, SC_FOOD_AGI_CASH, SC_FOOD_VIT_CASH, SC_FOOD_INT_CASH, SC_FOOD_DEX_CASH, SC_FOOD_LUK_CASH })
+		if (buff_group(other) == group && sd->sc.getSCE(other) != nullptr)
+			return true;
+	// O Ultimate Cook vale pelos seis atributos e pelo Almighty.
+	return sd->sc.getSCE(SC_ULTIMATECOOK) != nullptr && (group == SC_ALMIGHTY || group == SC_STRFOOD || group == SC_AGIFOOD || group == SC_VITFOOD
+		|| group == SC_INTFOOD || group == SC_DEXFOOD || group == SC_LUKFOOD);
+}
+/// O bot pode usar este item de buff agora? So com o efeito livre: nunca gasta por cima nem apaga outro prato. Com espaco proprio (mesa),
+/// vale o espaco, seja qual for o item que esta nele; no Campo de Treino essas comidas ficam guardadas.
+bool buff_free(const map_session_data* sd, const item_data* id) {
+	if (id == nullptr)
+		return false;
+	if (const int32 slot = midgard::mesa_slot_of(id->nameid); slot > 0)
+		return midgard::mesa_active(*sd, slot) == 0 && !midgard::treino_here(*sd);
+	const sc_type sc = item_keep_sc(id, Cat::Buf);
+	if (sc == SC_NONE || buff_active(sd, sc))
+		return false;
+	for (const autocaca_itens::Multi& m : autocaca_itens::MULTI)
+		if (m.id == static_cast<int32>(id->nameid))
+			for (const sc_type* s = m.sc; *s != SC_NONE; ++s)
+				if (buff_active(sd, *s))
+					return false;
+	return true;
+}
+
 /// Um tick de sobrevivencia. Verdadeiro = usou o tick (bebeu, descansa, usou asa): nao caca agora.
 bool survive(map_session_data* sd, Bot& b, t_tick now) {
 	const status_data* st = status_get_status_data(*sd);
@@ -3724,8 +3767,13 @@ bool survive(map_session_data* sd, Bot& b, t_tick now) {
 			const int32 idx = inv_find(sd, id);
 			if (idx < 0)
 				continue;
-			const sc_type sc = item_keep_sc(sd->inventory_data[idx], Cat::Buf);
-			if (sc != SC_NONE && sd->sc.getSCE(sc) == nullptr && use_item(sd, b, idx, now, sc)) {
+			const item_data* food = sd->inventory_data[idx];
+			if (!buff_free(sd, food))
+				continue;
+			const int32 slot = midgard::mesa_slot_of(food->nameid);   // antes de usar: a ultima unidade some da mochila
+			if (use_item(sd, b, idx, now, item_keep_sc(food, Cat::Buf))) {
+				if (slot > 0 && midgard::mesa_active(*sd, slot) == 0)
+					b.item_skip[id] = now + ITEM_NO_EFFECT_MS;
 				++b.items_used;
 				b.state = "mantendo buffs";
 				return false;
@@ -8213,6 +8261,10 @@ bool autocaca_em_ciclo(int32 char_id) {
 const char* autocaca_estado(int32 char_id) {
 	auto it = autocaca::g_bots.find(char_id);
 	return it == autocaca::g_bots.end() || it->second.mode == autocaca::Mode::None ? "" : it->second.state;
+}
+
+bool autocaca_food_free(const map_session_data* sd, uint32 item) {
+	return autocaca::buff_free(sd, item_db.find(item).get());
 }
 
 bool autocaca_is_hunting(int32 char_id) {

@@ -69,3 +69,6 @@ bool autocaca_blocks_chase(const map_session_data& sd);
 /// (dentro da area de toque, +2 celulas) e voce nao esta no comando (#331, #620). Andada sua, pausa manual e a
 /// travessia de proposito do bot passam sempre. So o NPC de warp avisa no chat.
 bool autocaca_blocks_touch(map_session_data* sd, const npc_data* nd);
+
+/// O bot poderia usar esta comida ou poção de buff agora (efeito livre, espaço livre)? A mesma conta do bot, para o autoteste (#1252).
+bool autocaca_food_free(const map_session_data* sd, uint32 item);

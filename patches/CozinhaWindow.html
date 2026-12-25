@@ -1,0 +1,43 @@
+<div id="CozinhaWindow" class="ui-win ui-scope">
+  <div class="cz-title ui-win-title"><span class="ui-title-text">Cozinha</span><button class="cz-help ui-titlebtn" title="Como funciona">?</button><button class="cz-close ui-titlebtn ui-x" title="Fechar (Esc)">×</button></div>
+  <div class="cz-top">
+    <div class="cz-lv" title="Nível de Cozinha da conta"><small>Nível</small><b>–</b></div>
+    <div class="cz-exp"><span class="cz-name">Cozinha</span><span class="cz-num"></span><div class="ui-progress exp"><i></i></div></div>
+    <div class="cz-mesa" title="Comidas e poções ativas: uma por espaço"><span class="cz-seat" data-seat="1"><span class="islot"></span><small></small></span><span class="cz-seat" data-seat="2"><span class="islot"></span><small></small></span><span class="cz-seat" data-seat="3"><span class="islot"></span><small></small></span><span class="cz-seat" data-seat="4"><span class="islot"></span><small></small></span></div>
+    <span class="grow"></span>
+    <label class="ui-switch" title="Conta e usa o que está nas 20 páginas da Kafra, sem retirar antes"><input type="checkbox" class="cz-kafra"><i></i>Usar a Kafra</label>
+    <span class="ui-seg cz-first" title="De onde o ingrediente sai primeiro"><button data-first="bag">Mochila primeiro</button><button data-first="kafra">Kafra primeiro</button></span>
+    <button class="ui-btn sm cz-recipes" disabled title="Só administradores: criar receitas e mudar as que vieram prontas">Receitas…</button><button class="ui-btn sm cz-admin" disabled title="Só administradores: EXP, capricho, queima e pedidos">Configurar</button><button class="ui-btn sm cz-refresh" title="Ler os itens de novo">↻</button></div>
+  <div class="cz-main">
+    <div class="cz-fam"></div>
+    <div><div class="cz-bar"><input data-ui-search class="cz-search" type="search" placeholder="Buscar prato, efeito ou ingrediente"><button class="ui-chip cz-only" title="Só o que dá para fazer com o que você tem">Dá para fazer</button></div><div class="cz-list"></div></div>
+    <div><div class="ui-tabs cz-tabs"><button data-tab="rec">Receita</button><button data-tab="hunt">Onde caçar</button><button data-tab="queue">Fila <span class="cz-count">(0)</span></button><button data-tab="ped">Pedidos do dia <span class="cz-pcount">(0/3)</span></button><button data-tab="lv">Nível</button></div>
+      <div class="cz-body"><div class="cz-pane"></div><div class="cz-scene"></div>
+        <div class="cz-point"><b class="cz-tip">Clique em "Tirar do fogo!" quando o ponteiro estiver no dourado</b><div class="cz-heat"><i class="good"></i><i class="best"></i><u></u></div></div></div></div>
+  </div>
+  <div class="cz-foot"><span>Atalho: <button class="ui-btn sm cz-key" title="Gravar a tecla que abre e fecha esta janela"></button><button class="ui-btn sm ghost cz-key-clear">Limpar</button></span>
+    <label title="Para onde vai o que foi cozinhado quando a mochila enche">Mochila cheia: <span class="ui-select"><select class="cz-dest"></select></span></label>
+    <label class="ui-switch" title="Ao terminar, leva tudo o que foi cozinhado para o mesmo depósito"><input type="checkbox" class="cz-all"><i></i>Guardar tudo no fim</label>
+    <label title="O que aparece quando o prato fica pronto. Completo toca também o som e o efeito de cozinhar no personagem">Efeito: <span class="ui-select"><select class="cz-fxsel"><option value="full">Completo</option><option value="win">Só na janela</option><option value="low">Leve</option><option value="off">Desligado</option></select></span></label>
+    <label class="ui-switch" title="Mostra um aviso no alto da tela quando o efeito de uma comida ou poção acabar e o espaço ficar livre"><input type="checkbox" class="cz-warnend"><i></i>Avisar quando acabar</label>
+    <span class="cz-message" role="status"></span></div>
+  <div class="ui-dialog cz-config" hidden><div class="box"><h3>Configurar a Cozinha</h3>
+    <div class="ui-row"><div class="lab">EXP de Cozinha (%)<small>100 é o normal; vale para todos</small></div><input class="ui-input" data-cfg="exp" type="number" min="10" max="2000"></div>
+    <div class="ui-row"><div class="lab">Capricho (%)<small>multiplica a chance de sair o prato melhor; 0 desliga</small></div><input class="ui-input" data-cfg="capricho" type="number" min="0" max="500"></div>
+    <div class="ui-row"><div class="lab">Pode queimar<small>desligado, todo prato dá certo</small></div><span class="ui-select"><select data-cfg="queima"><option value="1">Sim</option><option value="0">Não</option></select></span></div>
+    <div class="ui-row"><div class="lab">Pedidos do dia<small>três por dia, por conta</small></div><span class="ui-select"><select data-cfg="pedidos"><option value="1">Ligados</option><option value="0">Desligados</option></select></span></div>
+    <div class="ui-row"><div class="lab">No ponto: bom e perfeito (‰)<small>quanto o capricho aumenta; 150 é 15%</small></div><input class="ui-input" data-cfg="ponto_bom" type="number" min="0" max="500"><input class="ui-input" data-cfg="ponto_perf" type="number" min="0" max="500"></div>
+    <div class="ui-row"><div class="lab">No ponto: pratos por vez<small>quantos saem de cada panela no ponto</small></div><input class="ui-input" data-cfg="ponto_lote" type="number" min="1" max="100"></div>
+    <div class="ui-row"><div class="lab">Meu nível de Cozinha (teste)<small>muda só a sua conta, na hora</small></div><input class="ui-input cz-setlv" type="number" min="1" max="100"><button class="ui-btn sm cz-setlv-go">Pôr</button></div>
+    <div class="acts"><button class="ui-btn ghost cz-config-default">Padrão</button><button class="ui-btn ghost cz-config-cancel">Cancelar</button><button class="ui-btn pri cz-config-save">Salvar</button></div></div></div>
+  <div class="ui-dialog cz-help-back" hidden><div class="box cz-help-box"><h3>Como funciona</h3>
+    <p><b>Nível:</b> é da conta e sobe cozinhando, com qualquer classe. Prato mais difícil dá mais EXP; o que queima também dá um pouco. A primeira vez de cada prato vale 5 a mais.</p>
+    <p><b>Receitas:</b> cada nível abre pratos novos, até o 100. A cada 10 níveis você aprende uma técnica (aba <b>Nível</b>).</p>
+    <p><b>Estrelas:</b> quanto mais você repete um prato, melhor ele sai. Cada estrela dá +2% de dar certo e +1% de capricho.</p>
+    <p><b>Capricho:</b> às vezes sai o prato melhor. O +4 de Força pode sair +5; o +10 pode sair a versão de 60 minutos. Onde não há prato melhor, sai em dobro.</p>
+    <p><b>No ponto:</b> cozinha poucos por vez e pede para você tirar do fogo na hora certa. Acertar aumenta o capricho e a EXP; errar não custa nada.</p>
+    <p><b>Espaços de buff:</b> as comidas e poções próprias ocupam um espaço: prato principal, bebida, sobremesa ou poção. Um item por espaço, e os quatro somam entre si e com a gum. No alto da janela dá para ver o que está ativo e quanto falta. Morrer tira o efeito; sair do jogo, não.</p>
+    <p><b>Onde caçar:</b> mostra o que falta para o prato e em que mapas cai, com os abates que faltam.</p>
+    <p><b>Ingredientes:</b> com <b>Usar a Kafra</b>, conta e gasta o que está nas 20 páginas. A janela <b>nunca compra nada</b>. Com <b>Intermediários</b>, um banquete faz antes os pratos que faltam.</p>
+    <div class="acts"><button class="ui-btn pri cz-help-done">Entendi</button></div></div></div>
+</div>

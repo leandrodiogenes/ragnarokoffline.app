@@ -1,0 +1,293 @@
+# Gerado por docs/cozinha/gerar.py (itens.py). Não editar.
+Header:
+  Type: ITEM_DB
+  Version: 3
+Body:
+  - Id: 59940
+    AegisName: Coz_Abyssal_Salt
+    Name: "Abyssal Salt"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59941
+    AegisName: Coz_Wolf_Pepper
+    Name: "Wolf Pepper"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59942
+    AegisName: Coz_Glowing_Mushroom
+    Name: "Glowing Mushroom"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59943
+    AegisName: Coz_Dragon_Marrow
+    Name: "Dragon Marrow"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59944
+    AegisName: Coz_Frost_Herb
+    Name: "Frost Herb"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59945
+    AegisName: Coz_Rgan_Roe
+    Name: "Rgan Roe"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59946
+    AegisName: Coz_Abyss_Saffron
+    Name: "Abyss Saffron"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59947
+    AegisName: Coz_Ember_Chili
+    Name: "Ember Chili"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59948
+    AegisName: Coz_Amicitia_Blossom
+    Name: "Amicitia Blossom"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59949
+    AegisName: Coz_Teddy_Syrup
+    Name: "Teddy Syrup"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59950
+    AegisName: Coz_Seafood_Stew
+    Name: "Abyssal Seafood Stew"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus bMaxHPrate,25; bonus2 bSubEle,Ele_Water,20; }";
+  - Id: 59951
+    AegisName: Coz_Wolf_Roast
+    Name: "Gray Wolf Roast"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus bShortAtkRate,50; }";
+  - Id: 59952
+    AegisName: Coz_Glow_Soup
+    Name: "Rudus Glow Soup"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus2 bMagicAtkEle,Ele_All,50; }";
+  - Id: 59953
+    AegisName: Coz_Dragon_Noodles
+    Name: "Dragonbone Noodles"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus2 bAddClass,Class_Boss,20; bonus2 bMagicAddClass,Class_Boss,20; }";
+  - Id: 59954
+    AegisName: Coz_Frozen_Hotpot
+    Name: "Frozen Scale Hotpot"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus bCritAtkRate,30; }";
+  - Id: 59955
+    AegisName: Coz_Rgan_Canapes
+    Name: "Rgan Canapes"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus bLongAtkRate,50; }";
+  - Id: 59956
+    AegisName: Coz_Nipper_Paella
+    Name: "Nipper Paella"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus bMaxHPrate,40; bonus2 bSubRace,RC_All,10; }";
+  - Id: 59957
+    AegisName: Coz_Spirit_Barbecue
+    Name: "Spirit Flame Barbecue"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,1800,"{ bonus bAtkRate,30; bonus bMatkRate,30; }";
+  - Id: 59958
+    AegisName: Coz_Coral_Tea
+    Name: "Coral Iced Tea"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 2,3600,"{ bonus bMaxSPrate,30; bonus bUseSPrate,-15; }";
+  - Id: 59959
+    AegisName: Coz_Wind_Smoothie
+    Name: "Wind Leaf Smoothie"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 2,3600,"{ bonus bAspdRate,15; bonus bVariableCastrate,-15; }";
+  - Id: 59960
+    AegisName: Coz_Pear_Cider
+    Name: "Amicitia Pear Cider"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 2,3600,"{ bonus bDelayrate,-10; }";
+  - Id: 59961
+    AegisName: Coz_Teddy_Cake
+    Name: "Teddy Honey Cake"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ bonus2 bExpAddRace,RC_All,50; }";
+  - Id: 59962
+    AegisName: Coz_Maple_Tart
+    Name: "Maple Fruit Tart"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ bonus2 bDropAddRace,RC_All,50; }";
+  - Id: 59963
+    AegisName: Coz_Crystal_Pudding
+    Name: "Shining Crystal Pudding"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 3,3600,"{ bonus2 bDropAddRace,RC_All,100; bonus2 bExpAddRace,RC_All,50; }";
+  - Id: 59964
+    AegisName: Coz_Valhalla_Banquet
+    Name: "Valhalla Banquet"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 1,3600,"{ bonus bShortAtkRate,60; bonus bLongAtkRate,60; bonus2 bMagicAtkEle,Ele_All,60; bonus bMaxHPrate,40; bonus bMaxSPrate,40; bonus bAllStats,40; }",1;
+  - Id: 59965
+    AegisName: Coz_Treasure_Potion
+    Name: "Treasure Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,1800,"{ bonus2 bDropAddRace,RC_All,50; }";
+  - Id: 59966
+    AegisName: Coz_Greater_Treasure_Potion
+    Name: "Greater Treasure Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,1800,"{ bonus2 bDropAddRace,RC_All,100; }";
+  - Id: 59967
+    AegisName: Coz_Veteran_Potion
+    Name: "Veteran Potion"
+    Type: Usable
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+    Script: |
+      mesa 4,1800,"{ bonus2 bExpAddRace,RC_All,50; }";

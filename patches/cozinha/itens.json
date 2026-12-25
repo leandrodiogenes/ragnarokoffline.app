@@ -1,0 +1,310 @@
+[
+ {
+  "id": 59940,
+  "nome": "Abyssal Salt",
+  "arte": "무한가죽주머니",
+  "desc": [
+   "Sal grosso do fundo do mar.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em iz_d05_i.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59941,
+  "nome": "Wolf Pepper",
+  "arte": "이지도르",
+  "desc": [
+   "Pimenta em flor da floresta dos lobos cinzentos.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em gw_fild01, gw_fild02.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59942,
+  "nome": "Glowing Mushroom",
+  "arte": "별무늬버섯",
+  "desc": [
+   "Cogumelo que brilha no escuro de Rudus.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em sp_rudus2, sp_rudus3.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59943,
+  "nome": "Dragon Marrow",
+  "arte": "움발라의혼",
+  "desc": [
+   "Osso com tutano, para caldo forte.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em abyss_04.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59944,
+  "nome": "Frost Herb",
+  "arte": "눈의결정",
+  "desc": [
+   "Erva que nunca descongela.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em jor_back1, jor_back2, jor_back3.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59945,
+  "nome": "Rgan Roe",
+  "arte": "Costama_Egg98",
+  "desc": [
+   "Ovas alaranjadas, salgadas e caras.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em jor_dun01, jor_dun02.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59946,
+  "nome": "Abyss Saffron",
+  "arte": "황금튤립꽃",
+  "desc": [
+   "Açafrão que cresce onde não há sol.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em jor_ab01, jor_ab02.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59947,
+  "nome": "Ember Chili",
+  "arte": "벚꽃스크롤",
+  "desc": [
+   "Pimenta em brasa dos espíritos.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em for_dun01, for_dun02.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59948,
+  "nome": "Amicitia Blossom",
+  "arte": "발할라의꽃",
+  "desc": [
+   "Flor doce de Amicitia.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em amicitia1, amicitia2.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59949,
+  "nome": "Teddy Syrup",
+  "arte": "꿀단지",
+  "desc": [
+   "Calda escura, com cheiro de mel e de fábrica.",
+   "Tempero raro: ^0000CC1 em 400^000000 abates em ein_d02_i.",
+   "Usado na Cozinha.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59950,
+  "nome": "Abyssal Seafood Stew",
+  "arte": "똠양꿍",
+  "desc": [
+   "^0000CCHP máximo +25%, resistência a Água +20% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59951,
+  "nome": "Gray Wolf Roast",
+  "arte": "E_Deli_BBQ",
+  "desc": [
+   "^0000CCDano físico corpo a corpo +50% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59952,
+  "nome": "Rudus Glow Soup",
+  "arte": "떡국",
+  "desc": [
+   "^0000CCDano mágico +50% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59953,
+  "nome": "Dragonbone Noodles",
+  "arte": "천하일품라면",
+  "desc": [
+   "^0000CCDano em chefes e MVPs +20% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59954,
+  "nome": "Frozen Scale Hotpot",
+  "arte": "E_Winter_Stew",
+  "desc": [
+   "^0000CCDano crítico +30% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59955,
+  "nome": "Rgan Canapes",
+  "arte": "캐비어팬케이크",
+  "desc": [
+   "^0000CCDano físico à distância +50% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59956,
+  "nome": "Nipper Paella",
+  "arte": "행운의떡",
+  "desc": [
+   "^0000CCHP máximo +40%, dano recebido -10% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59957,
+  "nome": "Spirit Flame Barbecue",
+  "arte": "힘요리07",
+  "desc": [
+   "^0000CCATK e MATK +30% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59958,
+  "nome": "Coral Iced Tea",
+  "arte": "모라힙티",
+  "desc": [
+   "^0000CCSP máximo +30%, custo de SP -15% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59959,
+  "nome": "Wind Leaf Smoothie",
+  "arte": "카옹",
+  "desc": [
+   "^0000CCVelocidade de ataque +15%, conjuração variável -15% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59960,
+  "nome": "Amicitia Pear Cider",
+  "arte": "Heros_Yellow_H_Jam",
+  "desc": [
+   "^0000CCPós-conjuração -10% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700bebida^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59961,
+  "nome": "Teddy Honey Cake",
+  "arte": "호박케이크",
+  "desc": [
+   "^0000CCEXP de monstros +50% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59962,
+  "nome": "Maple Fruit Tart",
+  "arte": "딸기크림케이크",
+  "desc": [
+   "^0000CCDrop de itens +50% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59963,
+  "nome": "Shining Crystal Pudding",
+  "arte": "구약푸딩",
+  "desc": [
+   "^0000CCDrop de itens +100%, EXP de monstros +50% por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700sobremesa^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59964,
+  "nome": "Valhalla Banquet",
+  "arte": "만한전석",
+  "desc": [
+   "^0000CCDano físico e mágico +60%, HP e SP máximos +40%, todos os atributos +40; vale para o grupo no mapa por 60 min.^000000",
+   "Ocupa o espaço de ^FF7700prato principal^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59965,
+  "nome": "Treasure Potion",
+  "arte": "최하급성장비약",
+  "desc": [
+   "^0000CCDrop de itens +50% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59966,
+  "nome": "Greater Treasure Potion",
+  "arte": "Tonics",
+  "desc": [
+   "^0000CCDrop de itens +100% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59967,
+  "nome": "Veteran Potion",
+  "arte": "라플레치노",
+  "desc": [
+   "^0000CCEXP de monstros +50% por 30 min.^000000",
+   "Ocupa o espaço de ^FF7700poção^000000: um por vez.",
+   "O efeito acaba se você morrer. Sair do jogo não tira.",
+   "^0000CCPeso:^000000 1"
+  ]
+ }
+]

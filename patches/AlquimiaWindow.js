@@ -16,6 +16,7 @@ import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import StageFx from 'UI/Components/UiTheme/StageFx.js';
 import { playOnce } from 'UI/Components/ItemVisual/ItemVisual.js';
+import { runner } from 'UI/Components/CraftKit/CraftKit.js';
 import { FAMILIES, KITS, MAX_USES, SKILL_NAME, conta, inFamily } from './AlquimiaConta.js';
 import html from './AlquimiaWindow.html?raw';
 import css from './AlquimiaWindow.css?raw';
@@ -36,7 +37,7 @@ let ask = null, keepOpen = false, keyControl = null, resizer = null, hookedUI = 
 let data = null, C = null;            // resposta do "list" e a conta sobre ela
 let deposits = [], fame = null;
 let sel = 0, tab = 'rec', query = '', out = '', queue = [], run = null;   // run = { recipe, stop, id }
-let epoch = 0, dirty = false, timer = null, waiting = null;
+let epoch = 0, dirty = false, timer = null;
 
 const root = () => win.getRoot();
 const $ = s => root().querySelector(s);
@@ -298,83 +299,23 @@ function card(x) {
 function flash(tone) { const box = win.__active && $('.aq-out'); if (box && prefs.fx !== 'off') box.classList.add(`flash-${tone}`); }
 
 // ---------------------------------------------------------------- produzir
-const DROPPED = 'A Kafra não respondeu a tempo.';
-/** Espera o @@event alquimia guardou desta produção. */
-function stored(id) {
-	return new Promise((done, fail) => {
-		const late = setTimeout(() => { waiting = null; fail(Error(DROPPED)); }, 30000);
-		waiting = { id, done: units => { clearTimeout(late); waiting = null; done(units); } };
-	});
-}
-/** Leva o que a produção fez para o depósito. Devolve [unidades, página]; 0 = nada coube. */
-async function stash(r, id) {
-	let page = Number(prefs.dest) || 0;
-	if (!page) page = (await request(`onde ${r.item}`, 'kafraui')).s || 1;   // casa do Organizar, onde já tem mais, ou o principal
-	for (let tries = 0; tries < 20; tries++) {
-		const answer = stored(id);
-		try { await request(`guardar ${id} ${page}`); } catch (error) {
-			waiting?.done(null);
-			await answer;
-			if (!/lote anterior|Auto Store/.test(error.message) || tries === 19) throw error;
-			await sleep(700);   // a Kafra está com outro lote: espera a vez
-			continue;
-		}
-		const { units, error } = await answer;
-		if (error && !units) throw Error(error);
-		return [units, page];
-	}
-	return [0, page];
-}
-/** ExtensionBridge: "@@event alquimia guardou <produção> <página> <unidades> <erro>". */
-win.serverEvent = text => {
-	if (text === 'receitas') { rows.clear(); terms.clear(); globalThis.__alquimiaReceitas?.changed?.(); changed(200); return; }   // o admin mudou uma receita (#1189)
-	const m = /^guardou (\S+) (\d+) (-?\d+) ?(.*)$/.exec(String(text));
-	if (m && waiting?.id === m[1]) waiting.done({ units: +m[3], error: m[4] });
-};
-const STOPS = { sp: 'acabou o SP', zeny: 'acabou o zeny', day: 'chegou ao limite de hoje', busy: 'a Kafra mudou no meio; os itens foram relidos' };
-async function produce(r, goal) {
-	const id = `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`, made = {}, from = {}, put = {};
-	let left = goal, k = 0, why = '', waits = 0, stuck = false, main = 0;
-	run.id = id;
-	const show = head => {
-		const done = goal - left;
+const craft = runner({
+	request, label, itemOf: i => C.get(i)?.item, dest: () => prefs.dest, all: () => prefs.all,
+	line: (r, left, key) => `make ${r.i} ${left} ${src()} ${prefs.chain ? 1 : 0} ${key}`,
+	stops: { sp: 'acabou o SP', zeny: 'acabou o zeny', day: 'chegou ao limite de hoje', busy: 'a Kafra mudou no meio; os itens foram relidos' },
+	show({ head, done, goal, made, item }) {
 		out = `<b>${head}</b> · ${fmt(done)} de ${fmt(goal)}<div class="ui-progress ok" style="--v:${Math.round(done / goal * 100)}%"><i></i></div>${Object.entries(made).map(([i, n]) => `${label(i)}: ${fmt(n)}`).join(' · ')}`;
 		const box = win.__active && $('.aq-out');
 		if (box) box.innerHTML = out;
-		scene.progress({ sub: `${strip(head)} · ${fmt(done)} de ${fmt(goal)}${made[r.item] ? ` · +${fmt(made[r.item])}` : ''}`, ratio: done / goal });
-	};
-	const keep = async () => { const [units, page] = await stash(r, id); if (units) put[page] = (put[page] || 0) + units; return units; };
-	if (!run.short) show(`Fazendo ${label(r.item)}`);
-	try {
-		while (left > 0 && !why) {
-			if (run.stop) { why = 'você parou'; break; }
-			const line = `make ${r.i} ${left} ${src()} ${prefs.chain ? 1 : 0} ${id}.${k++}`;
-			let a;
-			try { a = await request(line); } catch (error) {
-				if (!/timeout|tempo|timed/i.test(error.message)) throw error;
-				a = await request(line);   // mesma senha: se já tinha feito, só devolve a resposta
-			}
-			left = a.left;
-			for (const [i, n] of Object.entries(a.made)) made[i] = (made[i] || 0) + n;
-			for (const [, , , mats] of a.a || []) for (const [, places] of mats) for (const [page, n] of places) from[page] = (from[page] || 0) + n;
-			for (const s of a.a || []) if (s[0] === r.i) main += s[2];
-			if (a.a?.length) { stuck = false; waits = 0; if (left) show(`Fazendo ${label(C.get(a.a.at(-1)[0]).item)}`); }   // o fim quem conta é a cena
-			if (a.stop === 'done') break;
-			if (a.stop === 'batch') { await sleep(250); continue; }
-			if (a.stop === 'wait') { if (++waits > 40) why = 'a Kafra ficou ocupada'; else { if (run.short) { run.short = false; drawPane(); } show('Esperando a Kafra'); await sleep(500); } continue; }
-			if (a.stop === 'full') {
-				if (prefs.dest === 'stop' || stuck || !made[r.item]) { why = 'a mochila encheu'; break; }
-				show('Mochila cheia: guardando na Kafra…');
-				stuck = true;
-				if (!await keep()) why = 'a mochila e o depósito encheram';
-				continue;
-			}
-			why = a.stop === 'lack' ? `acabou ${label(a.why)}` : STOPS[a.stop] || 'o servidor parou';
-		}
-		if (prefs.all && prefs.dest !== 'stop' && made[r.item]) { show('Guardando na Kafra…'); await keep(); }
-	} catch (error) { why = esc(error.message); }
-	return { r, done: goal - left, goal, made, main, from, put, why };
-}
+		scene.progress({ sub: `${strip(head)} · ${fmt(done)} de ${fmt(goal)}${made[item] ? ` · +${fmt(made[item])}` : ''}`, ratio: done / goal });
+	},
+	long(job) { if (job.short) { job.short = false; drawPane(); } },
+});
+/** ExtensionBridge: "@@event alquimia receitas" (o admin mudou uma receita, #1189) ou "guardou …" (CraftKit). */
+win.serverEvent = text => {
+	if (text === 'receitas') { rows.clear(); terms.clear(); globalThis.__alquimiaReceitas?.changed?.(); changed(200); return; }
+	craft.serverEvent(text);
+};
 function summary(x) {
 	const parts = x.done && x.why ? [`<span class="aq-warn">Parou em ${fmt(x.done)} de ${fmt(x.goal)}: ${x.why}.</span>`] : [];
 	const more = Object.entries(x.made).filter(([i]) => +i !== x.r.item).map(([i, n]) => `${label(i)} ${fmt(n)}`);
@@ -394,7 +335,7 @@ async function makeOne() {
 	out = '';
 	drawPane();
 	working(r, n);
-	const since = performance.now(), x = await produce(r, n);
+	const since = performance.now(), x = await craft.make(r, n, run);
 	await suspense(since);
 	reveal(x);
 	out = card(x);
@@ -416,7 +357,7 @@ async function makeQueue() {
 		job.st = 'fazendo…';
 		drawPane();
 		working(r, job.n);
-		const since = performance.now(), x = await produce(r, job.n);
+		const since = performance.now(), x = await craft.make(r, job.n, run);
 		await suspense(since);
 		reveal(x);
 		job.st = x.done >= x.goal ? '<span class="ui-up">feito</span>' : `<span class="aq-bad">${fmt(x.done)} de ${fmt(x.goal)}</span>`;

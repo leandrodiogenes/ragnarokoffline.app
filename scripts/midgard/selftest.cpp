@@ -11,6 +11,7 @@
 #include <iterator>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 
@@ -33,6 +34,7 @@
 #include "../pc_groups.hpp"
 #include "../script.hpp"
 #include "../skill.hpp"
+#include "../autocaca/autocaca.hpp"
 #include "../inventario/casas.hpp"
 #include "../inventario/lote.hpp"
 #include "../packets.hpp"
@@ -49,6 +51,9 @@
 #include "client_data.hpp"
 #include "compendium.hpp"
 #include "alquimia.hpp"
+#include "cozinha.hpp"
+#include "cozinha_receitas.hpp"
+#include "mesa.hpp"
 #include "forge.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
@@ -1241,6 +1246,163 @@ void midgard_selftest() {
 			sd->change_level_2nd = was_2nd;
 			sd->class_ = was_class;
 		}
+		{   // ---- Cozinha (épico 81): nível da conta, técnicas, maestria, capricho, pedidos do dia e receitas do admin
+			auto coz = [](const std::string& t) { midgard::cozinha_ui(0, sd, t.c_str()); };
+			auto cz = [](const char* key, int64 n) { midgard::set_config_int("cozinha", key, n, "teste"); };
+			auto reg = [](const std::string& name) { return pc_readaccountreg(sd, reference_uid(add_str(name.c_str()), 0)); };
+			auto set_reg = [](const std::string& name, int64 v) { pc_setaccountreg(sd, reference_uid(add_str(name.c_str()), 0), v); };
+			auto mats_of = [](int32 id, int32 n) {
+				std::vector<std::pair<t_itemid, int32>> out;
+				for (const midgard::s_cozinha_receita& r : midgard::COZINHA_RECEITAS)
+					if (r.id == id)
+						for (const auto& [mat, q] : r.mats)
+							out.emplace_back(static_cast<t_itemid>(mat), q * n);
+				return out;
+			};
+			const std::shared_ptr<s_player_group> group_was = sd->group;
+			const int32 zeny_was = sd->status.zeny;
+			sd->group = player_group_db.find(99);
+			cz("pedidos", 0);
+			cz("queima", 0);
+			cz("capricho", 0);
+			fill(mats_of(1, 100));
+			coz("400 list 0");
+			check("cozinha: conta nova comeca no nivel 1, sem pedir classe nem Legado", has("\"lv\":1") && has("\"exp\":0") && has("[1,12041,1,10,1000,0,100,") && has("\"ped\":null"));
+			coz("401 make 7 5 0 0 0 z1");
+			check("cozinha: prato de nivel maior recusado, sem gastar", has("err|Precisa do nível 5") && bag(940) == 500);
+			coz("402 make 1 20 0 0 0 z2");
+			ShowInfo("MGT cozinha: %s\n", midgard::ui_last_reply.c_str());
+			check("cozinha: 20 pratos, EXP com o bonus da primeira vez, nivel e estrela", part("left") == 0 && bag(12041) == 20 && bag(940) == 400 && bag(7031) == 80 && part("xp") == 250 && reg("#COZ_EXP") == 250
+				&& has("\"lv\":[1,4]") && has("\"first\":[1]") && has("\"star\":[[1,1]]") && reg("#COZ_N1") == 20 && midgard::cozinha_level(sd) == 4);
+			coz("403 make 1 20 0 0 0 z2");
+			check("cozinha: pedido repetido nao gasta nem da EXP de novo", bag(12041) == 20 && reg("#COZ_EXP") == 250);
+			coz("404 make 1 200 0 0 0 z3");
+			check("cozinha: para quando acaba o ingrediente", part("left") == 120 && has("\"stop\":\"lack\"") && bag(12041) == 100);
+			// Cadeia: o banquete +5 faz antes os seis pratos
+			coz("405 nivel 30");
+			std::vector<std::pair<t_itemid, int32>> raw;
+			std::map<t_itemid, int32> sum;
+			for (int32 id = 25; id <= 30; ++id)
+				for (const auto& [mat, q] : mats_of(id, 2))
+					sum[mat] += q;
+			raw.assign(sum.begin(), sum.end());
+			fill(raw);
+			coz("406 plan 67 2 0 0");
+			const bool dry = part("max") == 0 && has("\"12045\":2");
+			coz("407 make 67 2 0 1 0 z4");
+			ShowInfo("MGT cozinha banquete: %s\n", midgard::ui_last_reply.c_str());
+			check("cozinha: banquete com os seis pratos feitos na hora", dry && part("left") == 0 && bag(100075) >= 6 && bag(12045) <= 2 && reg("#COZ_N25") == 2);   // no 30 já pode sair um prato a mais
+			// Queima e metade de volta (receita 55 no nível dela: 75%), sem capricho
+			coz("408 nivel 55");
+			cz("queima", 1);
+			set_reg("#COZ_N55", 0);
+			int64 good = 0, burnt = 0, tongue = 0;
+			const int64 burnt_was = reg("#COZ_QUE");
+			for (int32 k = 0; k < 20; ++k) {
+				fill(mats_of(55, 100));
+				set_reg("#COZ_N55", 0);
+				coz("408 nivel 55");   // os 100 pratos de antes subiram o nível
+				coz("409 make 55 100 0 0 0 q" + std::to_string(k) + ".0");
+				good += bag(12075);
+				tongue += 2000 - bag(1015);
+			}
+			burnt = reg("#COZ_QUE") - burnt_was;
+			ShowInfo("MGT cozinha: 2000 no nivel da receita: %lld pratos, %lld queimados, %lld Tongue gastas\n", static_cast<long long>(good), static_cast<long long>(burnt), static_cast<long long>(tongue));
+			// 75% certos (+10% de porção a mais); dos certos 10% não gastam; o que queima devolve metade: 20 × 2000 × (0,75 × 0,9 + 0,25 × 0,5) = 32.000
+			check("cozinha: queima, porcao a mais, sem gastar e metade de volta", std::abs(burnt - 500) < 80 && std::abs(good - 1650) < 90 && std::abs(tongue - 32000) < 1500);
+			// Média mostrada e capricho, no nível 100 com tudo ligado
+			coz("410 nivel 100");
+			cz("capricho", 100);
+			set_reg("#COZ_N55", 1000);
+			fill(mats_of(55, 100));
+			coz("411 list 0");
+			const size_t at = midgard::ui_last_reply.find("[55,12075,");
+			int32 v[12] = {};
+			if (at != std::string::npos) {
+				std::istringstream in(midgard::ui_last_reply.substr(at + 1));
+				char comma;
+				for (int32& n : v)
+					in >> n >> comma;
+			}
+			int64 plain = 0, fine = 0;
+			for (int32 k = 0; k < 40; ++k) {
+				fill(mats_of(55, 100));
+				coz("412 make 55 100 0 0 0 m" + std::to_string(k) + ".0");
+				plain += bag(12075);
+				fine += bag(12250);
+			}
+			ShowInfo("MGT cozinha: chance %d capricho %d; prato %d x %.1f; caprichado %d x %.1f\n", v[4], v[5], v[6], plain / 40.0, v[10], fine / 40.0);
+			check("cozinha: media mostrada e a que sai, com capricho em dobro no 100", v[4] == 1000 && v[5] == 385 && std::abs(plain / 40.0 - v[6]) < v[6] * 0.08 && std::abs(fine / 40.0 - v[10]) < v[10] * 0.08);
+			fill(mats_of(55, 100));
+			coz("413 make 55 21 0 0 2 p1");
+			const bool many = has("err|No ponto certo") && bag(1015) == 2000;
+			coz("414 make 55 20 0 0 2 p2");
+			check("cozinha: ponto certo so em lote pequeno", many && part("left") == 0);
+			sd->max_weight = 1;
+			fill(mats_of(1, 10));
+			coz("415 make 1 5 0 0 0 z5");
+			check("cozinha: mochila cheia para antes de gastar", has("\"stop\":\"full\"") && bag(940) == 50);
+			sd->max_weight = 2000000000;
+			// Pedidos do dia
+			coz("416 nivel 1");
+			cz("pedidos", 1);
+			cz("queima", 0);
+			coz("417 list 0");
+			const bool orders = has("\"swap\":3") && has("\"ped\":{\"l\":[[");
+			coz("418 troca 0");
+			const bool swapped = has("ok|1");
+			coz("419 troca 1");
+			coz("420 troca 2");
+			coz("421 troca 2");
+			const bool no_swap = has("err|As trocas de hoje");
+			int32 paid = 0, all = 0;
+			for (int32 id = 1; id <= 6; ++id) {
+				fill(mats_of(id, 40));
+				coz("422 nivel 1");
+				coz("423 make " + std::to_string(id) + " 16 0 0 0 d" + std::to_string(id) + ".0");
+				const size_t ped = midgard::ui_last_reply.find("\"ped\":[");
+				const std::string got = ped == std::string::npos ? "" : midgard::ui_last_reply.substr(ped + 7);
+				paid += got != "]}" ? 1 : 0;
+				all += got.find(",3]") != std::string::npos ? 1 : 0;
+			}
+			coz("424 troca 0");
+			check("cozinha: tres pedidos do dia, trocas e bonus dos tres", orders && swapped && no_swap && paid == 3 && all == 1 && has("err|Esse pedido"));
+			cz("pedidos", 0);
+			// Receitas do admin
+			coz("425 recset 0 on=0;i=12041;n=1;e=100;lo=1;hi=2;t=0;p=1000;z=0;d=0;f=;m=507.1");
+			const bool made = has("ok|1000");
+			std::string wrong;
+			for (const char* text : { "i=12041;m=12041.1", "i=12041;t=12041;m=507.1", "i=1201;m=507.1", "i=12041;m=1201.1", "i=12041;n=101;m=507.1", "i=12041;lo=5;hi=2;m=507.1", "i=12041;m=", "i=12041;m=507.1,507.2", "bla" }) {
+				coz(std::string("426 recset 0 ") + text);
+				wrong += has("err|") ? '1' : '0';
+			}
+			coz("427 list 0");
+			const bool hidden = !has("[1000,12041,");
+			coz("428 recset 1000 on=1;i=12041;n=1;e=100;lo=2;hi=2;t=0;p=1000;z=100;d=3;f=;m=507.1");
+			fill({ { 507, 50 } });
+			sd->status.zeny = 100000;
+			coz("429 make 1000 5 0 0 0 r1");
+			const bool day = has("\"stop\":\"day\"") && part("left") == 2 && bag(507) == 47 && sd->status.zeny == 99700 && bag(12041) >= 6;
+			coz("430 recset 1 on=1;i=12041;n=3;e=100;lo=1;hi=1;t=12042;p=750;f=str;m=507.2");
+			coz("431 nivel 1");
+			coz("432 make 1 1 0 0 0 r2");
+			const bool changed = has("err|Precisa do nível 3");
+			coz("433 recdel 1");
+			coz("434 recdel 1000");
+			coz("435 list 0");
+			const bool back = has("[1,12041,1,10,") && !has("[1000,12041,");
+			coz("436 rechist 1");
+			const bool hist = has("n=3;") && has("\"x\"");
+			sd->group = player_group_db.find(0);
+			coz("437 recset 0 i=12041;m=507.1");
+			const bool shut = has("err|Só para");
+			coz("438 nivel 50");
+			check("cozinha admin: cria, valida, limita por dia, muda a pronta e volta", made && wrong == "111111111" && hidden && day && changed && back && hist && shut && has("err|Só para"));
+			sd->group = group_was;
+			sd->status.zeny = zeny_was;
+			for (const char* k : { "queima", "capricho", "pedidos" })
+				cz(k, std::string(k) == "capricho" ? 100 : 1);
+		}
 		sd->inventory = *was_inv;
 		std::copy(was_data.begin(), was_data.end(), std::begin(sd->inventory_data));
 		sd->battle_status = was_status;
@@ -1399,6 +1561,91 @@ void midgard_selftest() {
 	stat("295 casts");
 	check("tempos: DEX alta zera a variavel e sobra a fixa", has((gale + "0,500,425,").c_str()));
 	sd->status.skill[0] = {};
+	{   // Espaços de buff das comidas e poções (#1252)
+		auto eat = [](t_itemid id) {
+			const std::shared_ptr<item_data> d = item_db.find(id);
+			if (d == nullptr || d->script == nullptr)
+				return;
+			sd->itemid = id;
+			run_script(d->script, 0, sd->id, fake_nd->id);
+		};
+		auto drop = [] { return sd->indexed_bonus.dropaddrace[RC_ALL]; };
+		status_calc_pc(sd, SCO_FORCE);
+		const int32 hp0 = sd->hprate, long0 = sd->bonus.long_attack_atk_rate, drop0 = drop(), exp0 = sd->indexed_bonus.expaddrace[RC_ALL], str0 = sd->battle_status.str;
+		bool slots = true;
+		for (const auto& [id, slot] : std::map<t_itemid, int32>{ { 59950, 1 }, { 59960, 2 }, { 59963, 3 }, { 59966, 4 }, { 501, 0 }, { 12075, 0 } })
+			slots = slots && midgard::mesa_slot_of(id) == slot;
+		eat(59950);
+		const bool one = midgard::mesa_active(*sd, 1) == 59950 && sd->hprate == hp0 + 25;
+		int64 left = 0;
+		eat(59955);   // outro prato: troca
+		const bool swap = midgard::mesa_active(*sd, 1, &left) == 59955 && sd->hprate == hp0 && sd->bonus.long_attack_atk_rate == long0 + 50 && left > 1700000 && sd->bonus_script.count == 1;
+		eat(59955);   // o mesmo: recomeça o tempo, não soma
+		const bool same = sd->bonus.long_attack_atk_rate == long0 + 50 && sd->bonus_script.count == 1;
+		eat(59963);   // sobremesa: drop 100 e EXP 50
+		eat(59966);   // poção: drop 100
+		const bool sum = drop() == drop0 + 200 && sd->indexed_bonus.expaddrace[RC_ALL] == exp0 + 50 && sd->bonus_script.count == 3;
+		sc_start(sd, sd, SC_ITEMBOOST, 100, 200, 60000);
+		const std::shared_ptr<s_mob_db> poring = mob_db.find(1002);
+		const int32 plain = mob_getdroprate(nullptr, poring, 100, 100), all = mob_getdroprate(sd, poring, 100, 100);
+		const bool gum = plain == 100 && all == 100 * (100 + 200 + drop()) / 100;
+		status_change_end(sd, SC_ITEMBOOST);
+		eat(59962);   // sobremesa mais fraca troca a forte: quem escolhe é o jogador
+		const bool weaker = drop() == drop0 + 150;
+		pc_bonus_script_clear(sd, BSF_REM_ON_DISPELL);
+		pc_bonus_script_clear(sd, BSF_REM_ALL);
+		const bool stay = midgard::mesa_active(*sd, 1) == 59955 && midgard::mesa_active(*sd, 3) == 59962 && midgard::mesa_active(*sd, 4) == 59966 && midgard::mesa_active(*sd, 2) == 0;
+		const std::string text = midgard::mesa_text(*sd);
+		midgard::cozinha_ui(0, sd, "440 mesa");
+		const bool told = has("ok|\"") && text.find("1:59955:") != std::string::npos && text.find("4:59966:") != std::string::npos;
+		eat(59964);   // banquete
+		const bool feast = midgard::mesa_active(*sd, 1) == 59964 && sd->hprate == hp0 + 40 && sd->battle_status.str >= str0 + 40;
+		pc_bonus_script_clear(sd, BSF_REM_ON_DEAD);   // o que o pc_dead faz: os quatro espaços ficam livres e o bônus sai
+		const bool dead = midgard::mesa_text(*sd) == "-" && sd->bonus_script.count == 0 && sd->hprate == hp0 && drop() == drop0;
+		bool native = true;   // pratos do jogo: saem na morte, como no original
+		for (const sc_type sc : { SC_STRFOOD, SC_LUKFOOD, SC_HITFOOD, SC_FLEEFOOD, SC_INFINITY_DRINK })
+			native = native && !status_db.find(sc)->flag[SCF_NOREMOVEONDEAD];
+		const int16 region = map_mapname2mapid("amicitia1");
+		const std::shared_ptr<s_map_drops> spice = region >= 0 ? map_drop_db.find(static_cast<uint16>(region)) : nullptr;
+		bool rare = false;
+		if (spice != nullptr)
+			for (const auto& [k, d] : spice->globals)
+				rare = rare || (d->nameid == 59948 && d->rate == 250);
+		const bool brew = skill_produce_db[298].nameid == 59966 && skill_produce_db[298].req_skill == AM_PHARMACY;
+		ShowInfo("MGT mesa: espacos %d um %d troca %d repete %d soma %d gum %d (%d) fraca %d fica %d texto %d banquete %d morte %d pratos %d tempero %d pocao %d\n", slots, one, swap, same, sum, gum, all, weaker, stay, told, feast, dead, native, rare, brew);
+		check("cozinha mesa: um por espaco, soma com a gum, sai ao morrer", slots && one && swap && same && sum && gum && weaker && stay && told && feast && dead && native);
+		check("cozinha mesa: temperos raros no mapa e pocoes na Alquimia", rare && brew);
+		pc_bonus_script_clear(sd, BSF_PERMANENT);
+		// O Auto Caça com tudo marcado, 200 rodadas: cada efeito uma vez só, sem um prato apagar o outro
+		for (const sc_type sc : { SC_STRFOOD, SC_FOOD_STR_CASH, SC_INTFOOD, SC_AGIFOOD, SC_VITFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_ATKPOTION })
+			status_change_end(sd, sc);
+		auto hunt = [&](const std::vector<t_itemid>& marked) {
+			std::string used;
+			for (int32 round = 0; round < 200; ++round)
+				for (const t_itemid id : marked)
+					if (autocaca_food_free(sd, id)) {
+						used += (used.empty() ? "" : ",") + std::to_string(id);
+						eat(id);
+					}
+			return used;
+		};
+		const std::string first = hunt({ 12075, 14616, 100080, 59955, 59950, 59958, 59963, 59962, 59965 });
+		status_change_end(sd, SC_STRFOOD);
+		const std::string again = hunt({ 12075, 14616, 100080, 59955, 59950, 59958, 59963, 59962, 59965 });
+		status_change_end(sd, SC_STRFOOD);
+		const std::string cookie = hunt({ 14616, 12075 });
+		status_change_end(sd, SC_FOOD_STR_CASH);
+		const std::string set = hunt({ 100080, 12075, 14616, 12080 });
+		eat(59954);   // você comeu outro prato à mão: o bot respeita
+		const std::string manual = hunt({ 59955, 59950 });
+		ShowInfo("MGT mesa bot: %s | de novo %s | cookie %s | banquete %s | manual [%s]\n", first.c_str(), again.c_str(), cookie.c_str(), set.c_str(), manual.c_str());
+		check("auto caca: comida so com o espaco livre, sem repetir nem apagar outra", first == "12075,59955,59958,59963,59965" && again == "12075" && cookie == "14616" && set == "100080" && manual.empty());
+		for (const sc_type sc : { SC_STRFOOD, SC_FOOD_STR_CASH, SC_INTFOOD, SC_AGIFOOD, SC_VITFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_ATKPOTION })
+			status_change_end(sd, sc);
+		pc_bonus_script_clear(sd, BSF_PERMANENT);
+
+		status_calc_pc(sd, SCO_FORCE);
+	}
 	map_deliddb(sd);
 	sd->prev = prev;
 	sd->state.active = 0;
@@ -2983,6 +3230,13 @@ void midgard_selftest() {
 					auto made = []() { const size_t at = ui_last_reply.find("\"id\":"); return at == std::string::npos ? std::string("0") : std::to_string(std::atoi(ui_last_reply.c_str() + at + 5)); };
 					auto qty = [](t_itemid id) { int32 n = 0; for (const item& i : sd->inventory.u.items_inventory) if (i.nameid == id) n += i.amount; return n; };
 					auto wipe = [](t_itemid id) { for (int32 i = 0; i < MAX_INVENTORY; ++i) if (sd->inventory.u.items_inventory[i].nameid == id) pc_delitem(sd, i, sd->inventory.u.items_inventory[i].amount, 0, 0, LOG_TYPE_OTHER); };
+					// o itemdb_reload dos testes acima refaz os ponteiros só de quem está no mapit; o personagem falso ficava com inventory_data de
+					// memória liberada, o wipe descontava um peso qualquer e, às vezes, tudo dizia "sem peso"
+					pc_setinventorydata(*sd);
+					sd->weight = 0;   // o put() não soma peso
+					for (int32 i = 0; i < MAX_INVENTORY; ++i)
+						if (sd->inventory_data[i] != nullptr)
+							sd->weight += sd->inventory_data[i]->weight * sd->inventory.u.items_inventory[i].amount;
 					it("600 novo caixa 0 n=Caixa%20Teste");
 					const std::string box = made();
 					const t_itemid bid = static_cast<t_itemid>(std::atoi(box.c_str()));

@@ -38,6 +38,7 @@ import MobTooltip from 'UI/Components/Tooltips/MobTooltip.js';
 import MapTooltip from 'UI/Components/Tooltips/MapTooltip.js';
 import SkillTooltip from 'UI/Components/Tooltips/SkillTooltip.js';
 import { grupoEstado, aoMudar } from 'UI/Components/GrupoWidget/GrupoWidget.js';
+import { SLOT } from 'UI/Components/CozinhaWindow/CozinhaDados.js';   // espaço de buff das comidas e poções próprias (#1252)
 import html from './BotWindow.html?raw';
 import css from './BotWindow.css?raw';
 
@@ -1086,12 +1087,15 @@ function drawList(key) {
 		}[key]));
 		return;
 	}
+	// Comida com espaço próprio: uma ativa por espaço. Marcou duas do mesmo, a de trás é reserva (#1252).
+	const SEAT = ['', 'prato', 'bebida', 'sobremesa', 'poção'], seatOf = id => (key === 'buf' && SLOT[id]) || 0;
+	const spare = id => seatOf(id) && list.ids.slice(0, list.ids.indexOf(id)).some(o => seatOf(o) === seatOf(id));
 	for (const { id, n } of shown) {
 		const order = list.ids.indexOf(id);
-		const chip = el('button', `bw-item${order >= 0 ? ' on' : ''}`);
+		const chip = el('button', `bw-item${order >= 0 ? ' on' : ''}`), seat = seatOf(id) ? `${SEAT[seatOf(id)]}${order >= 0 && spare(id) ? ' (reserva)' : ''} · ` : '';
 		if (order >= 0) chip.append(el('em', '', String(order + 1)));
-		chip.append(itemImg(id), el('span', '', itemName(id)), el('small', '', n ? `×${n}` : 'acabou'));
-		ItemTooltip.attach(chip, id, { note: () => (order >= 0 ? `Marcado (${order + 1}º): clique para tirar` : 'Clique para marcar (vai para o fim da ordem)') });
+		chip.append(itemImg(id), el('span', '', itemName(id)), el('small', '', `${seat}${n ? `×${n}` : 'acabou'}`));
+		ItemTooltip.attach(chip, id, { note: () => (order >= 0 ? `Marcado (${order + 1}º)${spare(id) ? ': reserva, entra quando o de antes acabar na mochila' : ''}: clique para tirar` : 'Clique para marcar (vai para o fim da ordem)') });
 		chip.addEventListener('contextmenu', e => showItemInfo(id, e));
 		chip.addEventListener('click', () => {
 			if (order >= 0) list.ids.splice(order, 1);

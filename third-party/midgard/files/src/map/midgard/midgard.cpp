@@ -56,6 +56,7 @@
 #include "npcedit.hpp"
 #include "item_guard.hpp"
 #include "alquimia.hpp"
+#include "cozinha.hpp"
 #include "forge.hpp"
 #include "album.hpp"
 #include "arsenal.hpp"
@@ -1215,6 +1216,7 @@ void init() {
 	mapmobs_init();  // Monstros do mapa (#1055): depois dos criados no editor
 	npcedit_init();  // Editor de NPCs (#1204): depois dos monstros criados, que servem de desenho
 	alquimia_init();  // receitas do admin (#1189): depois dos itens criados no editor
+	cozinha_init();  // Cozinha (épico 81): idem
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
@@ -1236,6 +1238,7 @@ void final() {
 	recycling_final();
 	forge_final();
 	alquimia_final();
+	cozinha_final();
 	bestiary_final();
 	legacy_final();
 	arsenal_final();
@@ -1438,7 +1441,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

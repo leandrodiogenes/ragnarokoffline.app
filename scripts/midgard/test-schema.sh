@@ -6,7 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DATA="/c/Users/Leandro/AppData/Roaming/Ragnarok Offline"
 export DOCKER_HOST="tcp://127.0.0.1:$(cat "$DATA/nebula/run/docker.sock")"
 slim() { MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" "$@"; }
-NET=midgard-test; DBC=""; MAPC=""
+# MGT_SUFIXO=x: nomes próprios de rede e containers, para rodar mais de um teste ao mesmo tempo.
+NET=midgard-test${MGT_SUFIXO:-}; DBC=""; MAPC=""
 PW="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 cleanup() {
   [ -n "$MAPC" ] && slim rm -f -v "$MAPC" >/dev/null 2>&1
@@ -15,13 +16,13 @@ cleanup() {
 }
 trap cleanup EXIT
 # Sobras de uma rodada interrompida: só os dois nomes deste script, pelo ID (ver backup.sh).
-for id in $(slim ps -a --format '{{json .}}' | grep -E '"/midgard-test-(db|map)"' | grep -oE '"Id":"[0-9a-f]+"' | cut -d'"' -f4); do
+for id in $(slim ps -a --format '{{json .}}' | grep -E '"/midgard-test-(db|map)'"${MGT_SUFIXO:-}"'"' | grep -oE '"Id":"[0-9a-f]+"' | cut -d'"' -f4); do
   slim rm -f -v "$id" >/dev/null 2>&1
 done
 slim network rm "$NET" >/dev/null 2>&1
 slim network create "$NET" >/dev/null
 
-DBC=$(slim run -d --name midgard-test-db --network "$NET" -e MARIADB_PASSWORD="$PW" -e MARIADB_ROOT_PASSWORD="$PW" ragnarokmac/mariadb:11.4 | tr -d '\r\n')
+DBC=$(slim run -d --name midgard-test-db${MGT_SUFIXO:-} --network "$NET" -e MARIADB_PASSWORD="$PW" -e MARIADB_ROOT_PASSWORD="$PW" ragnarokmac/mariadb:11.4 | tr -d '\r\n')
 printf '[client]\nhost=127.0.0.1\nuser=ragnarok\npassword=%s\n' "$PW" | slim exec -i "$DBC" sh -c 'umask 077; cat > /tmp/v.cnf'
 slim exec "$DBC" sh -c "for i in \$(seq 1 90); do mariadb --defaults-file=/tmp/v.cnf -e 'select 1' ragnarok >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1" || { echo "db não subiu"; exit 1; }
 cat "$DATA/state/sql/01-main.sql" "$DATA/state/sql/02-logs.sql" | slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf ragnarok || { echo "schema base falhou"; exit 1; }
@@ -29,22 +30,30 @@ slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf ragnarok < "$(find "$HERE
 sql() { printf '%s\n' "$1" | slim exec -i "$DBC" mariadb --defaults-file=/tmp/v.cnf -N ragnarok; }
 echo "tabelas base: $(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ragnarok'")"
 
-MAPC=$(slim run -d --name midgard-test-map --network "$NET" --entrypoint sh ragnarokmac/rathena:20221005 -c 'sleep 1800' | tr -d '\r\n')
+MAPC=$(slim run -d --name midgard-test-map${MGT_SUFIXO:-} --network "$NET" --entrypoint sh ragnarokmac/rathena:20221005 -c 'sleep 1800' | tr -d '\r\n')
 # O encadeamento exec|exec às vezes trava: passa por arquivo, sem símbolos de debug, com limite de tempo.
 BIN="$(mktemp)"
 for try in 1 2 3; do
-  timeout 60 env MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" exec midgard-build sh -c 'strip -o /tmp/map-test /src/rathena/map-server && gzip -1c /tmp/map-test' > "$BIN" && gzip -t "$BIN" 2>/dev/null     && timeout 60 env MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" exec -i "$MAPC" sh -c 'gzip -dc > /rathena/map-server-midgard && chmod +x /rathena/map-server-midgard' < "$BIN" && break
+  timeout 60 env MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" exec midgard-build sh -c "strip -o /tmp/map-test${MGT_SUFIXO:-} /src/rathena/map-server && gzip -1c /tmp/map-test${MGT_SUFIXO:-}" > "$BIN" && gzip -t "$BIN" 2>/dev/null     && timeout 60 env MSYS_NO_PATHCONV=1 "$DATA/runtime/bin/docker-slim.exe" exec -i "$MAPC" sh -c 'gzip -dc > /rathena/map-server-midgard && chmod +x /rathena/map-server-midgard' < "$BIN" && break
   echo "transferência do binário falhou ($try)"
 done
 rm -f "$BIN"
 slim exec "$MAPC" sh -c 'test -s /rathena/map-server-midgard && head -c 4 /rathena/map-server-midgard | grep -q ELF'   || { echo "FALHA: binário do map-server não chegou ao container de teste (rode build-test.sh)"; exit 1; }
 # Itens nativos (Caixa de Itens, #187): a mesma tabela base que o bake-bounty-image.py põe na imagem.
+# Copia um arquivo do container; o exec às vezes volta vazio, então confere o tamanho e tenta de novo.
+pull() { local n; for n in 1 2 3 4 5; do slim exec "$MAPC" cat "$1" > "$2"; [ -s "$2" ] && [ "$(stat -c %s "$2")" = "$(slim exec "$MAPC" stat -c %s "$1" | tr -d '\r\n')" ] && return 0; sleep 1; done; echo "FALHA: não consegui copiar $1"; exit 1; }
 DBT="$(mktemp -d)"; mkdir -p "$DBT/db/re" "$DBT/db/pre-re" "$DBT/npc"
-for era in re pre-re; do slim exec "$MAPC" cat "/rathena/db/$era/item_db.yml" > "$DBT/db/$era/item_db.yml"; done
+for era in re pre-re; do pull "/rathena/db/$era/item_db.yml" "$DBT/db/$era/item_db.yml"; done
 python "$(cygpath -w "$HERE/../apply-caixa-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-caixa-server"; exit 1; }
+# Cozinha (#1250): itens, temperos por mapa e poções.
+for f in map_drops.yml produce_db.txt; do pull "/rathena/db/re/$f" "$DBT/db/re/$f"; done
+python "$(cygpath -w "$HERE/../apply-cozinha-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-cozinha-server"; exit 1; }
+for f in map_drops.yml produce_db.txt; do slim exec -i "$MAPC" sh -c "cat > /rathena/db/re/$f" < "$DBT/db/re/$f"; done
+# status.yml: o do rAthena, que a imagem nova leva; a instalada pode ter o da Cozinha antiga (#1252).
+slim exec -i "$MAPC" sh -c "cat > /rathena/db/re/status.yml" < "$HERE/../../vendor/rathena/db/re/status.yml"
 for era in re pre-re; do slim exec -i "$MAPC" sh -c "cat > /rathena/db/$era/item_db.yml" < "$DBT/db/$era/item_db.yml"; done
 # Correções de monstros (#386, gramas do hero_dun1 viram plantas): a mesma tabela do bake-bounty-image.py.
-slim exec "$MAPC" cat /rathena/db/re/mob_db_world.yml > "$DBT/db/re/mob_db_world.yml"
+pull /rathena/db/re/mob_db_world.yml "$DBT/db/re/mob_db_world.yml"
 python "$(cygpath -w "$HERE/../apply-mobfix-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-mobfix-server"; exit 1; }
 slim exec -i "$MAPC" sh -c "cat > /rathena/db/re/mob_db_world.yml" < "$DBT/db/re/mob_db_world.yml"
 # NPC vendedor (#189): carrega junto para conferir o script (o boot acusa erro de sintaxe no log).
@@ -52,7 +61,7 @@ slim exec -i "$MAPC" sh -c 'mkdir -p /rathena/npc/native_mods/caixa && cat > /ra
 rm -rf "$DBT"
 {
   for k in login_server char_server map_server ipban_db log_db; do
-    echo "${k}_ip: midgard-test-db"; echo "${k}_id: ragnarok"; echo "${k}_pw: $PW"; echo "${k}_db: ragnarok"
+    echo "${k}_ip: midgard-test-db${MGT_SUFIXO:-}"; echo "${k}_id: ragnarok"; echo "${k}_pw: $PW"; echo "${k}_db: ragnarok"
   done
   echo "map_query_server_id: ragnarok"; echo "map_query_server_pw: $PW"
   echo "log_query_db_id: ragnarok"; echo "log_query_db_pw: $PW"

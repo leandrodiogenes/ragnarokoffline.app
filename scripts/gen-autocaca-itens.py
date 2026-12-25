@@ -45,6 +45,22 @@ pets = yaml.load((root / 'db/re/pet_db.yml').read_text(encoding='utf-8'), yaml.C
 PET_FOOD = {p.get('FoodItem') for p in pets} | {'Pet_Food'}
 
 
+# Efeitos que se apagam um ao outro (EndOnStart do status.yml): para o bot, são o mesmo efeito.
+STATS = ['STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK']
+GROUP = {f'SC_FOOD_{s}_CASH': f'SC_{s}FOOD' for s in STATS}
+
+
+def many(item):
+    """Item que dá três efeitos ou mais (banquetes, Almighty...): todos, já agrupados. O bot só o usa com todos livres."""
+    script = re.sub(r'/\*.*?\*/|//[^\n]*', '', item.get('Script') or '', flags=re.S)
+    found = []
+    for sc in re.findall(r'sc_start\d?\s+(SC_\w+)', script):
+        for one in ([f'SC_{s}FOOD' for s in STATS] + ['SC_ALMIGHTY']) if sc == 'SC_ULTIMATECOOK' else [GROUP.get(sc, sc)]:
+            if one in BUF and one not in found:
+                found.append(one)
+    return found if len(found) >= 3 else []
+
+
 def split_args(text):
     """Separa por vírgula fora de parênteses: "rand(45,65),0" -> ["rand(45,65)", "0"]."""
     parts, depth, cur = [], 0, ''
@@ -94,7 +110,7 @@ def classify(item):
 
 
 consts = (root / 'src/map/status.hpp').read_text(encoding='utf-8')
-rows = {}
+rows, multi = {}, {}
 for name in ('item_db_regional.yml', 'item_db_usable.yml', 'item_db_etc.yml'):
     for item in yaml.load((root / 'db/re' / name).read_text(encoding='utf-8'), yaml.CSafeLoader).get('Body') or []:
         if item['Id'] in FULL or item.get('Type') not in ('Healing', 'Usable', 'DelayConsume', 'Cash'):
@@ -104,6 +120,8 @@ for name in ('item_db_regional.yml', 'item_db_usable.yml', 'item_db_etc.yml'):
             if got[1] and not re.search(rf'\b{got[1]}\b', consts):
                 sys.exit(f'status desconhecido: {got[1]}')
             rows[item['Id']] = (*got, item['AegisName'])
+            if 'BUF' in got[0] and (all_sc := many(item)):
+                multi[item['Id']] = (all_sc, item['AegisName'])
 
 text = ['// Gerado por scripts/gen-autocaca-itens.py a partir do item_db do rAthena. Não edite à mão.', '#pragma once', '',
         '#include "../status.hpp"', '', 'namespace autocaca_itens {', '',
@@ -112,6 +130,11 @@ text = ['// Gerado por scripts/gen-autocaca-itens.py a partir do item_db do rAth
 for i, (flags, status, name) in sorted(rows.items()):
     f = ' | '.join(k for k in ('HP', 'SP', 'AUTO', 'VEL', 'BUF', 'EXP') if k in flags)
     text.append(f'\t{{ {i}, {f}, {status or "SC_NONE"} }}, // {name}')
+size = max(len(v[0]) for v in multi.values())
+text += ['};', '', '// Itens de três efeitos ou mais: o bot só usa com todos livres, para não apagar outro prato (#1252). SC_NONE fecha a lista.',
+         f'struct Multi {{ int32 id; sc_type sc[{size + 1}]; }};', 'inline const Multi MULTI[] = {']
+for i, (all_sc, name) in sorted(multi.items()):
+    text.append(f'\t{{ {i}, {{ {", ".join(all_sc)}, SC_NONE }} }}, // {name}')
 text += ['};', '', '} // namespace autocaca_itens', '']
 out.write_text('\n'.join(text), encoding='utf-8', newline='\n')
 for k in ('HP', 'SP', 'AUTO', 'VEL', 'BUF', 'EXP'):
