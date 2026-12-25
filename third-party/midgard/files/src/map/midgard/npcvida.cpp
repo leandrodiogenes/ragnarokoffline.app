@@ -29,16 +29,19 @@ using namespace npctexto;
 constexpr int32 POSE_MAX = 30, WHILE_TALKING = 99, TEXT_BYTES = 120, MOMENTS = 12, POINTS = 30;
 constexpr int32 SEEN = 18;                 // células: longe disso ninguém vê, e ele nem anda nem fala
 constexpr int32 STEP = 10;                 // células por trecho, sorteando na área
-constexpr t_tick GREET_AGAIN = 60000, CLICKED = 1500, STUCK = 3000;
+constexpr t_tick CLICKED = 1500, STUCK = 3000;
 
 struct s_run {
 	s_life life;
 	std::string ex;
-	bool busy = false, held = false, turned = false, moving = false, back_way = false;
+	bool busy = false, held = false, turned = false, moving = false, back_way = false, waiting = false;
+	bool flow = false;                     // o trecho de agora emenda no próximo, sem parar
+	int32 stay = 0;                        // ms que vai ficar no fim deste trecho
+	uint32 guest = 0;                      // char_id de quem ele está olhando
 	uint8 dir = 4;                         // para onde olhava antes de virar
 	size_t next = 0, at = 0;
 	int32 done = 0;                        // gestos feitos
-	t_tick moment = 0, walk_at = 0, busy_until = 0, pose_until = 0;
+	t_tick moment = 0, walk_at = 0, busy_until = 0, pose_until = 0, wait_until = 0;
 	std::map<uint32, t_tick> greeted;      // char_id -> quando
 };
 std::map<int32, s_run> g_run;
@@ -63,8 +66,9 @@ void tell(const npc_data& nd, int32 pose, int32 ms, const std::string& text = ""
 void halt(npc_data& nd, s_run& r) {
 	if (nd.ud.walktimer != INVALID_TIMER)
 		unit_stop_walking(&nd, USW_FIXPOS);
-	r.moving = false;
+	r.moving = r.flow = false;
 }
+int32 roll(const s_span& s) { return (s.lo + (s.hi > s.lo ? static_cast<int32>(rnd() % (s.hi - s.lo + 1)) : 0)) * 1000; }
 void act(npc_data& nd, s_run* r, const s_gesture& g) {
 	if (!g.any())
 		return;
@@ -99,47 +103,53 @@ s_run* run_of(const npc_data& nd) {
 			return &r;
 	return nullptr;
 }
-bool go(npc_data& nd, s_run& r, int32 x, int32 y) {
+bool go(npc_data& nd, s_run& r, int32 x, int32 y, const s_span& pause) {
 	if ((x == nd.x && y == nd.y) || !unit_walktoxy(&nd, static_cast<int16>(x), static_cast<int16>(y), 0))
 		return false;
 	r.moving = true;
+	r.stay = roll(pause);
+	r.flow = r.stay == 0;
 	return true;
 }
-void walk(npc_data& nd, s_run& r, t_tick now) {
-	const s_life& l = r.life;
-	if (r.moving) {                        // chegou
-		r.moving = false;
-		r.walk_at = now + l.pause * 1000;
-		if (l.walk == 'r' && nd.x == l.points[r.at].first && nd.y == l.points[r.at].second) {
-			const size_t n = l.points.size();
-			if (l.circle)
-				r.at = (r.at + 1) % n;
-			else {
-				if ((r.back_way && r.at == 0) || (!r.back_way && r.at + 1 == n))
-					r.back_way = !r.back_way;
-				r.at = r.back_way ? r.at - 1 : r.at + 1;
-			}
-		}
+/// O próximo ponto da rota passa a ser o seguinte.
+void next_point(s_run& r) {
+	const size_t n = r.life.points.size();
+	if (r.life.circle) {
+		r.at = (r.at + 1) % n;
+		return;
 	}
-	if (now < r.walk_at || now < r.pose_until)
-		return;
+	if ((r.back_way && r.at == 0) || (!r.back_way && r.at + 1 == n))
+		r.back_way = !r.back_way;
+	r.at = r.back_way ? r.at - 1 : r.at + 1;
+}
+/// Começa um trecho a partir de (x, y), que é onde ele está ou onde vai pisar em seguida. false = não achou para onde ir.
+bool leg(npc_data& nd, s_run& r, int32 x, int32 y) {
+	const s_life& l = r.life;
 	if (l.walk == 'r') {
-		if (nd.x == l.points[r.at].first && nd.y == l.points[r.at].second) {
-			r.moving = true;               // já está no ponto: conta como chegada
-			return;
-		}
-		if (!go(nd, r, l.points[r.at].first, l.points[r.at].second))
-			r.walk_at = now + STUCK;
-		return;
+		if (x == l.points[r.at].first && y == l.points[r.at].second)
+			next_point(r);
+		const s_span& own = l.stops[r.at];
+		return go(nd, r, l.points[r.at].first, l.points[r.at].second, own.lo < 0 ? l.pause : own);
 	}
 	const auto [x1, x2] = std::minmax(l.points[0].first, l.points[1].first);
 	const auto [y1, y2] = std::minmax(l.points[0].second, l.points[1].second);
 	for (int32 i = 0; i < 10; ++i) {
-		const int32 x = std::clamp(nd.x + static_cast<int32>(rnd() % (2 * STEP + 1)) - STEP, x1, x2), y = std::clamp(nd.y + static_cast<int32>(rnd() % (2 * STEP + 1)) - STEP, y1, y2);
-		if (map_getcell(nd.m, static_cast<int16>(x), static_cast<int16>(y), CELL_CHKPASS) && go(nd, r, x, y))
-			return;
+		const int32 tx = std::clamp(x + static_cast<int32>(rnd() % (2 * STEP + 1)) - STEP, x1, x2), ty = std::clamp(y + static_cast<int32>(rnd() % (2 * STEP + 1)) - STEP, y1, y2);
+		if ((tx != x || ty != y) && map_getcell(nd.m, static_cast<int16>(tx), static_cast<int16>(ty), CELL_CHKPASS) && go(nd, r, tx, ty, l.pause))
+			return true;
 	}
-	r.walk_at = now + STUCK;
+	return false;
+}
+/// Parado: conta a chegada, espera a pausa e sai de novo.
+void walk(npc_data& nd, s_run& r, t_tick now) {
+	if (r.moving) {
+		r.moving = r.flow = false;
+		r.walk_at = now + r.stay;
+	}
+	if (now < r.walk_at || now < r.pose_until)
+		return;
+	if (!leg(nd, r, nd.x, nd.y))
+		r.walk_at = now + STUCK;
 }
 
 }  // namespace
@@ -161,21 +171,48 @@ bool gesture_parse(const std::string& s, s_gesture& o) {
 std::string gesture_text(const s_gesture& g) {
 	return (g.pose < 0 ? "-" : std::to_string(g.pose)) + "." + std::to_string(g.secs) + "." + (g.emote < 0 ? "-" : std::to_string(g.emote)) + "." + pct(g.text);
 }
+namespace {
+/// "3" ou "3-8", até 600 segundos.
+bool span_parse(const std::string& s, s_span& o) {
+	const std::vector<std::string> v = split(s, '-');
+	if (v.empty() || v.size() > 2 || !digits(v[0], 3) || !digits(v.back(), 3))
+		return false;
+	o.lo = num(v[0]);
+	o.hi = num(v.back());
+	return o.lo <= o.hi && o.hi <= 600;
+}
+std::string span_text(const s_span& s) { return std::to_string(s.lo) + (s.hi > s.lo ? "-" + std::to_string(s.hi) : ""); }
+}  // namespace
 std::string life_parse(std::map<std::string, std::string>& f, s_life& o) {
 	if (f.count("o") != 0 && (!digits(f["o"], 2) || (o.base = num(f["o"])) > POSE_MAX))
 		return "Animação normal inválida.";
 	o.turn = f["u"] == "1";
+	o.mute = f["v"] == "1";
 	const auto talkless = [](int32 secs) { return secs == WHILE_TALKING ? 3 : secs; };   // fora de uma conversa não há "enquanto conversa"
 	for (const auto& [key, to] : { std::pair<const char*, s_gesture*>{ "i", &o.click }, { "x", &o.bye } })
 		if (!f[key].empty() && !gesture_parse(f[key], *to))
 			return "Confira os gestos: o balão vai até 120 letras.";
 	o.bye.secs = talkless(o.bye.secs);
 	if (!f["j"].empty()) {
-		const std::vector<std::string> v = split(f["j"], '.', 2);
-		if (v.size() != 2 || !digits(v[0], 2) || (o.range = num(v[0])) < 1 || o.range > AREA_SIZE || !gesture_parse(v[1], o.near))
-			return "Confira o gesto de quando alguém chega perto.";
-		o.near.secs = talkless(o.near.secs);
-		if (!o.near.any())
+		const std::vector<std::string> v = split(f["j"], ','), h = split(v[0], '.');
+		std::vector<std::string> list(v.begin() + 1, v.end());
+		const bool old = h.size() > 4;     // distância e gesto juntos (antes da #1238)
+		if (old)
+			list = { f["j"].substr(h[0].size() + 1) };
+		if (h.size() < 4 || !digits(h[0], 2) || (o.range = num(h[0])) < 1 || o.range > AREA_SIZE || (!old && (!digits(h[1], 2) || (o.stop = num(h[1])) > 60 || !digits(h[3], 4) || (o.again = num(h[3])) > 3600)))
+			return "Alguém por perto: confira a distância (1 a 14 células) e o tempo parado (até 60 segundos).";
+		o.look = !old && h[2] == "1";
+		if (list.size() > MOMENTS)
+			return "Alguém por perto: cabem até 12 falas ou gestos.";
+		for (const std::string& one : list) {
+			s_gesture g;
+			if (!gesture_parse(one, g))
+				return "Alguém por perto: o balão vai até 120 letras.";
+			g.secs = talkless(g.secs);
+			if (g.any())
+				o.greets.push_back(g);
+		}
+		if (o.greets.empty() && o.stop == 0)
 			o.range = 0;
 	}
 	if (!f["r"].empty()) {
@@ -195,14 +232,16 @@ std::string life_parse(std::map<std::string, std::string>& f, s_life& o) {
 	if (!f["y"].empty()) {
 		const std::vector<std::string> v = split(f["y"], ','), h = split(v[0], '.');
 		const bool area = h[0] == "a";
-		if ((!area && h[0] != "r") || h.size() != (area ? 3u : 4u) || !digits(h[1], 4) || (o.speed = num(h[1])) < 50 || o.speed > 1000 || !digits(h[2], 3) || (o.pause = num(h[2])) > 600)
+		if ((!area && h[0] != "r") || h.size() != (area ? 3u : 4u) || !digits(h[1], 4) || (o.speed = num(h[1])) < 50 || o.speed > 1000 || !span_parse(h[2], o.pause))
 			return "Andar: confira a velocidade e a pausa (até 600 segundos).";
 		o.circle = !area && h[3] == "c";
 		for (size_t i = 1; i < v.size(); ++i) {
 			const std::vector<std::string> p = split(v[i], '.');
-			if (p.size() != 2 || !digits(p[0], 4) || !digits(p[1], 4))
+			s_span own = { -1, -1 };
+			if (p.size() < 2 || p.size() > (area ? 2u : 3u) || !digits(p[0], 4) || !digits(p[1], 4) || (p.size() == 3 && !span_parse(p[2], own)))
 				return "Andar: ponto inválido.";
 			o.points.emplace_back(num(p[0]), num(p[1]));
+			o.stops.push_back(own);
 		}
 		if (area ? o.points.size() != 2 : o.points.size() < 2)
 			return area ? "Andar: marque os dois cantos da área." : "Andar: marque pelo menos dois pontos da rota.";
@@ -222,17 +261,22 @@ std::string life_text(const s_life& o) {
 		s += ";i=" + gesture_text(o.click);
 	if (o.bye.any())
 		s += ";x=" + gesture_text(o.bye);
-	if (o.range != 0)
-		s += ";j=" + std::to_string(o.range) + "." + gesture_text(o.near);
+	if (o.mute)
+		s += ";v=1";
+	if (o.range != 0) {
+		s += ";j=" + std::to_string(o.range) + "." + std::to_string(o.stop) + "." + (o.look ? "1" : "0") + "." + std::to_string(o.again);
+		for (const s_gesture& g : o.greets)
+			s += "," + gesture_text(g);
+	}
 	if (!o.moments.empty()) {
 		s += ";r=" + std::to_string(o.every) + "." + (o.shuffle ? "1" : "0");
 		for (const s_gesture& g : o.moments)
 			s += "," + gesture_text(g);
 	}
 	if (o.walk != '-') {
-		s += std::string(";y=") + o.walk + "." + std::to_string(o.speed) + "." + std::to_string(o.pause) + (o.walk == 'r' ? (o.circle ? ".c" : ".v") : "");
-		for (const auto& [x, y] : o.points)
-			s += "," + std::to_string(x) + "." + std::to_string(y);
+		s += std::string(";y=") + o.walk + "." + std::to_string(o.speed) + "." + span_text(o.pause) + (o.walk == 'r' ? (o.circle ? ".c" : ".v") : "");
+		for (size_t i = 0; i < o.points.size(); ++i)
+			s += "," + std::to_string(o.points[i].first) + "." + std::to_string(o.points[i].second) + (o.stops[i].lo >= 0 ? "." + span_text(o.stops[i]) : "");
 	}
 	return s;
 }
@@ -271,6 +315,8 @@ void npcvida_put(int32 id, npc_data& nd, const s_life& life) {
 	g_run[id] = r;
 	if (life.base != 0)
 		tell(nd, life.base, -1);
+	if (life.mute)
+		tell(nd, -3, 1);
 }
 void npcvida_drop(int32 id, npc_data* nd) {
 	if (nd != nullptr && nd->ud.walktimer != INVALID_TIMER)
@@ -301,8 +347,15 @@ void npcvida_tick() {
 			halt(*nd, r);
 			continue;
 		}
-		if (r.busy) {                      // acabou: volta a ser como era
-			r.busy = false;
+		if (r.waiting && !r.busy && now < r.wait_until) {   // olhando para quem chegou
+			for (const map_session_data* sd : players)
+				if (r.life.look && sd->status.char_id == r.guest && sees(*sd, *nd))
+					face(*nd, r, *sd);
+			continue;
+		}
+		if (r.busy || r.waiting) {         // acabou: volta a ser como era
+			const bool talked = r.busy;
+			r.busy = r.waiting = false;
 			if (r.held) {
 				r.held = false;
 				tell(*nd, -1, 0);
@@ -312,22 +365,34 @@ void npcvida_tick() {
 				if (nd->ud.dir != r.dir)
 					unit_setdir(nd, r.dir);
 			}
-			r.walk_at = std::max(r.walk_at, now + 1000);
-			act(*nd, &r, r.life.bye);
+			if (talked) {
+				r.walk_at = std::max(r.walk_at, now + 1000);
+				act(*nd, &r, r.life.bye);
+			}
 			continue;
 		}
 		if (!r.life.any() || std::none_of(players.begin(), players.end(), [&](const map_session_data* sd) { return sees(*sd, *nd); }))
 			continue;
 		if (r.life.range != 0) {
-			bool greeted = false;
+			const map_session_data* guest = nullptr;
 			for (const map_session_data* sd : players)
 				if (sees(*sd, *nd, r.life.range)) {
 					const auto it = r.greeted.find(sd->status.char_id);
-					greeted = greeted || it == r.greeted.end() || now - it->second > GREET_AGAIN;
+					if (it == r.greeted.end() || now - it->second > r.life.again * 1000)
+						guest = sd;
 					r.greeted[sd->status.char_id] = now;   // enquanto fica por perto, o prazo recomeça
 				}
-			if (greeted) {
-				act(*nd, &r, r.life.near);
+			if (guest != nullptr) {
+				if (r.life.stop != 0) {
+					halt(*nd, r);
+					r.waiting = true;
+					r.wait_until = now + r.life.stop * 1000;
+					r.guest = guest->status.char_id;
+					if (r.life.look)
+						face(*nd, r, *guest);
+				}
+				if (!r.life.greets.empty())
+					act(*nd, &r, r.life.greets[rnd() % r.life.greets.size()]);
 				r.moment = std::max(r.moment, now + 5000);
 				continue;
 			}
@@ -348,6 +413,23 @@ void npcvida_tick() {
 	}
 }
 
+void npcvida_flow() {
+	for (auto& [id, r] : g_run) {
+		if (!r.flow || !r.moving)
+			continue;
+		npc_data* nd = npc_name2id(r.ex.c_str());
+		if (nd == nullptr || nd->m < 0)
+			continue;
+		if (nd->ud.walktimer == INVALID_TIMER) {   // chegou antes de emendar: sai já
+			r.moving = r.flow = false;
+			leg(*nd, r, nd->x, nd->y);
+		} else if (nd->ud.walkpath.path_pos + 1 >= nd->ud.walkpath.path_len && nd->ud.state.change_walk_target == 0) {   // último passo: o trecho novo começa quando ele pisar
+			const int32 x = nd->ud.to_x, y = nd->ud.to_y;
+			if (!leg(*nd, r, x, y))
+				r.flow = false;
+		}
+	}
+}
 void npcvida_click(int32 gid, map_session_data* sd) {
 	npc_data* nd = map_id2nd(gid);
 	s_run* r = nd != nullptr ? run_of(*nd) : nullptr;
@@ -368,9 +450,9 @@ void npcvida_gesture(int32 gid, const s_gesture& g) {
 std::string npcvida_bases(int16 m) {
 	std::string s;
 	for (const auto& [id, r] : g_run)
-		if (r.life.base != 0)
+		if (r.life.base != 0 || r.life.mute)
 			if (const npc_data* nd = npc_name2id(r.ex.c_str()); nd != nullptr && nd->m == m)
-				s += (s.empty() ? "[" : ",[") + std::to_string(nd->id) + "," + std::to_string(r.life.base) + "]";
+				s += (s.empty() ? "[" : ",[") + std::to_string(nd->id) + "," + std::to_string(r.life.base) + "," + (r.life.mute ? "1" : "0") + "]";
 	return "ok|{\"v\":[" + s + "]}";
 }
 std::string npcvida_debug(int32 id) {

@@ -38,6 +38,8 @@ import * as Gesto from './NpcGesto.js';
 import * as Modelos from './NpcModelos.js';
 import * as Vida from './NpcVida.js';
 import * as Pacote from './NpcPacote.js';
+import * as Anim from './NpcAnim.js';
+import { imageOf } from 'UI/Components/ItemEditor/ColarImagem.js';
 import CodeArea from 'UI/Components/UiTheme/CodeArea.js';
 import { HAIR, clothColors, hairColors, nameOf as colorName, styles } from './NpcCabelo.js';
 import { exists, homIds, npcIds, paint as paintNpc, sourceOf } from './NpcDesenho.js';
@@ -128,7 +130,7 @@ const CSS = `
 .ui-dialog .box>:not(h3):not(p):not(.acts){margin:0 14px}
 .ui-dialog .acts .grow{flex:1}
 .ne-old{height:340px;overflow:hidden auto;border:1px solid var(--ui-line);border-radius:var(--ui-r-sm);background:var(--ui-well);position:relative}
-.ne-old .ne-row{cursor:default}
+.ne-old .ne-row{cursor:default}.ne-used{height:auto;max-height:240px}.ne-an .ui-chip{flex:none}
 `;
 
 const win = new GUIComponent('NpcEditorWindow', CSS + Arte.CSS + Conversa.CSS + Sprite.CSS + Gesto.CSS + Modelos.CSS + Vida.CSS + MobPicker.CSS + ITEM_CSS);
@@ -157,7 +159,7 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 		<div class="ui-tabs ne-tabs"><button data-tab="look">Aparência</button><button data-tab="place">Lugar</button><button data-tab="does">O que faz</button><button data-tab="art">Arte de canto</button><button data-tab="life">Vida</button></div>
 		<div class="ne-pane" data-pane="look">
 			<div class="ne-bar">${seg(SOURCES, 'src')}</div>
-			<div class="ne-src" data-src="art"><div class="ne-bar"><input class="ne-aq" data-ui-search placeholder="Nome do arquivo ou ID">${NPC_KINDS.map(([v, t]) => `<button class="ui-chip" data-ak="${v}">${t}</button>`).join('')}</div><div class="ne-grid"></div></div>
+			<div class="ne-src" data-src="art"><div class="ne-bar"><input class="ne-aq" data-ui-search placeholder="Nome do arquivo ou ID">${NPC_KINDS.map(([v, t]) => `<button class="ui-chip" data-ak="${v}">${t}</button>`).join('')}</div><div class="ne-bar ne-an">${Anim.HTML}<span class="hint ne-sum ne-ac"></span></div><div class="ne-grid"></div></div>
 			<div class="ne-src ne-big" data-src="mob"><b class="ne-mobname"></b><button class="ui-btn pri ne-mob">Escolher monstro…</button><span class="hint">Vale qualquer monstro, inclusive os criados no Editor de monstros. Como NPC ele fica parado e ninguém consegue atacá-lo.</span></div>
 			<div class="ne-src" data-src="own"><div class="ne-bar"><button class="ui-btn pri ne-ofile" title="Um par .spr e .act, um .zip, uma imagem ou várias (uma por quadro)">Enviar desenho…</button><button class="ui-btn ne-odir" title="Uma pasta com arquivos .spr e .act">Enviar pasta…</button><span class="hint">Imagem comum também serve: PNG, GIF animado, WebP.</span><input type="file" class="ne-oin" accept="${Sprite.ACCEPT}" multiple hidden></div>
 				<div class="ne-grid ne-owns"></div>
@@ -221,6 +223,8 @@ async function call(line, timeout = 15000) {
 
 // ---------------------------------------------------------------- estado
 let here = null;               // { map, x, y } do GM, na última leitura
+/** Onde o GM está agora: o mapa vem do servidor (trocar de mapa lê de novo) e a célula, do personagem na tela. */
+const spot = () => { const p = Session.Entity?.position; return here && p ? { map: here.map, x: Math.floor(p[0]), y: Math.floor(p[1]) } : here; };
 const saved = new Map();       // id -> { id, state, rev, by, npc }
 const drafts = new Map();      // id (ou 'n1', 'n2'... dos novos) -> npc que está sendo mudado
 let sel = null, busy = false, loading = 0, source = 'npc', resizer = null, fresh = 0, raf = 0, lastFrame = 0;
@@ -247,8 +251,9 @@ async function load() {
 	const turn = ++loading;
 	stopPick();
 	try {
-		const p = await call('lista');
+		const p = await call('lista'), arts = await call('artes').catch(() => null);   // servidor de antes: sem nomes
 		if (turn !== loading) return;
+		if (arts) Arte.setNames(arts.a);
 		take(p);
 		if (sel == null) choose([...saved.values()].find(s => s.npc.map === here.map)?.id ?? saved.keys().next().value ?? null);
 		else paintAll();
@@ -294,7 +299,7 @@ function paintList() {
 }
 
 // ---------------------------------------------------------------- aparência
-let art = [], artOut = 0, artKind = '', artFor = '', worn = null;
+let art = [], artOut = 0, artKind = '', artFor = '', worn = null, anim = { idle: false, walk: false }, animTurn = 0;
 const seen = new IntersectionObserver(entries => {
 	for (const e of entries) {
 		if (!e.isIntersecting) continue;
@@ -317,11 +322,28 @@ function drawArt() {
 	artOut += STEP;
 }
 function findArt(force = false) {
-	const key = `${source}|${artKind}|${lower($('.ne-aq').value.trim())}`;
+	const key = `${source}|${artKind}|${anim.idle}${anim.walk}|${lower($('.ne-aq').value.trim())}`;
 	if (!force && key === artFor) { for (const c of $$('[data-src=art] .ne-cell')) c.classList.toggle('on', !cur()?.look && Number(c.dataset.art) === cur()?.sprite); return; }
 	artFor = key;
 	const q = lower($('.ne-aq').value.trim()), sex = name => (/^\d+_F_/i.test(name) ? 'f' : /^\d+_M_/i.test(name) ? 'm' : 'o');
 	art = (source === 'hom' ? homIds() : npcIds()).filter(([id, name]) => (!q || lower(name).includes(q) || String(id).startsWith(q)) && (source === 'hom' || !artKind || sex(name) === artKind));
+	const turn = ++animTurn, moving = anim.idle || anim.walk;
+	setText($('.ne-ac'), '');
+	if (moving) {   // o resultado fica guardado: só a primeira vez demora
+		const grid = $('[data-src=art] .ne-grid'), wait = `<div class="ne-none">Lendo as animações…</div>`;
+		seen.disconnect();
+		grid.innerHTML = wait;
+		Anim.scan(art.map(a => a[0]), (n, all) => { if (turn === animTurn) setText($('.ne-ac'), `Lendo ${n} de ${all}`); }).then(() => {
+			if (turn !== animTurn || !win.__active) return;
+			art = art.filter(([id]) => Anim.has(id, anim));
+			setText($('.ne-ac'), `${art.length} ${art.length === 1 ? 'desenho' : 'desenhos'}`);
+			showArt();
+		});
+		return;
+	}
+	showArt();
+}
+function showArt() {
 	const now = art.findIndex(([id]) => id === cur()?.sprite);
 	if (now > 0 && !cur().look) art.unshift(...art.splice(now, 1));   // o que ele usa agora vem primeiro
 	artOut = 0;
@@ -455,7 +477,7 @@ function stopPick() { if (!picking()) return false; AreasNoChao.cancel(); carryi
 /** Muda de lugar e leva junto a área ou a rota; em outro mapa, os pontos não valem mais. */
 function moveTo(n, map, x, y) {
 	const l = n.life;
-	if (map === n.map) l.points = l.points.map(([a, b]) => [Math.max(1, a + x - n.x), Math.max(1, b + y - n.y)]);
+	if (map === n.map) l.points = l.points.map(([a, b, ...own]) => [Math.max(1, a + x - n.x), Math.max(1, b + y - n.y), ...own]);
 	else if (l.walk) Object.assign(l, { walk: '', points: [] });
 	Object.assign(n, { map, x, y });
 }
@@ -544,16 +566,60 @@ function paintArt() {
 	setText($('.ne-ah'), dumb ? 'Só aparece com uma fala, e ele não fala.' : a ? 'Aparece com a fala, no lado escolhido.' : 'Clique numa arte para usar.');
 	if (win.__active && prefs.tab === 'art') gallery.paint();
 }
+let artPaste = null;   // Ctrl+V no diálogo de arte de uma fala
+async function nameArt(file, name) { try { Arte.setNames((await call(`arte ${file} ${encodeURIComponent(name)}`)).a); } catch (error) { fail(error); } }
+/** Em que NPCs a arte está, salvos ou no rascunho aberto: [{ name, where }]. */
+function artUsers(file) {
+	const out = [];
+	for (const id of new Set([...saved.keys(), ...drafts.keys()])) {
+		const both = [saved.get(id)?.npc, drafts.get(id)].filter(Boolean), main = both.some(n => n.art?.file === file), talksWith = Math.max(...both.map(n => n.pages.filter(p => p.art?.file === file).length));
+		if (main || talksWith) out.push({ name: both.at(-1).name || 'Sem nome', where: [main && 'arte do NPC', talksWith && `${talksWith} ${talksWith === 1 ? 'fala' : 'falas'}`].filter(Boolean).join(' e ') });
+	}
+	return out;
+}
+/** Depois de trocar (`to`) ou apagar uma arte no servidor: rascunhos e lista acompanham. */
+async function artGone(file, to = '') {
+	const turn = a => (a?.file === file ? (to ? { ...a, file: to } : null) : a);
+	for (const n of drafts.values()) { n.art = turn(n.art); for (const p of n.pages) p.art = turn(p.art); }
+	take(await call('lista'));
+	paintAll();
+	gallery.refresh();
+}
+function editArt(file) {
+	const users = artUsers(file), box = dialog(`<h3>Editar arte</h3><div class="na-up"><div class="pv"><img alt="" style="max-width:100%;max-height:100%"></div><div class="op"><div>Nome da arte</div><input class="ui-input na-title" maxlength="40"><button class="ui-btn ne-aswap">Trocar a imagem…</button><input type="file" accept="image/*" hidden><span class="hint">${users.length ? `A imagem nova entra no lugar desta em: ${esc(users.map(u => u.name).join(', '))}.` : 'Nenhum NPC usa esta arte.'}</span></div></div>${acts('&nbsp;', 'Salvar nome')}`);
+	const label = box.querySelector('.na-title'), ok = box.querySelector('[data-a=ok]'), input = box.querySelector('input[type=file]');
+	Arte.show(box.querySelector('img'), file);
+	label.value = Arte.nameOf(file) === 'Sem nome' ? '' : Arte.nameOf(file);
+	label.addEventListener('input', () => { ok.disabled = !label.value.trim(); });
+	ok.disabled = !label.value;
+	label.focus({ preventScroll: true });
+	const swap = f => Arte.askUpload({ dialog, close: closeDialog, fail }, f, async (to, name) => {
+		try {
+			if (to !== file) { const r = await call(`trocararte ${file} ${to}`, 30000); await nameArt(to, name); await artGone(file, to); toast(r.n ? `Trocada em ${r.n} ${r.n === 1 ? 'NPC' : 'NPCs'}, já no jogo.` : 'Imagem trocada.'); } else await nameArt(to, name);
+			gallery.refresh();
+		} catch (error) { fail(error); }
+	}, { title: 'Trocar a imagem', name: label.value });
+	artPaste = swap;
+	box.querySelector('.ne-aswap').addEventListener('click', () => input.click());
+	input.addEventListener('change', () => { if (input.files[0]) swap(input.files[0]); });
+	buttons(box, () => { nameArt(file, label.value.trim()).then(() => { gallery.refresh(); paintAll(); }); }, () => { artPaste = null; });
+}
+function dropArt(file) {
+	const users = artUsers(file);
+	const box = dialog(`<h3>Apagar a arte ${esc(Arte.nameOf(file))}?</h3>${users.length ? `<p>Ela está em uso em ${users.length} ${users.length === 1 ? 'NPC' : 'NPCs'} e vai sair ${users.length === 1 ? 'dele' : 'deles'} agora, no jogo também:</p><div class="ne-old ne-used">${users.map(u => `<div class="ne-row"><div class="t"><b>${esc(u.name)}</b><small>${esc(u.where)}</small></div></div>`).join('')}</div>` : '<p>Nenhum NPC usa esta arte.</p>'}<div class="acts"><span class="hint">Quem voltar pelo Histórico ainda a mostra.</span><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn danger" data-a="ok">${users.length ? 'Apagar e tirar dos NPCs' : 'Apagar'}</button></div>`);
+	buttons(box, () => { call(`tirararte ${file}`, 30000).then(async p => { Arte.setNames(p.a); await artGone(file); toast(p.n ? `Arte apagada e tirada de ${p.n} ${p.n === 1 ? 'NPC' : 'NPCs'}.` : 'Arte apagada.'); }).catch(fail); });
+}
 /** Escolher a arte de uma página da conversa. */
 function pickArt({ file, side, done, back = () => {} }) {
 	let now = file, where = side;
 	const box = dialog(`<h3>Arte de canto desta fala</h3><div class="ne-bar"><span class="ne-side2">${seg(Arte.SIDES, 'pside')}</span></div>${Arte.HTML}${acts('Vale só para esta fala.', 'Usar esta')}`, 'wide'), ok = box.querySelector('[data-a=ok]');
 	const paintSide = () => { for (const b of box.querySelectorAll('[data-seg=pside] button')) b.classList.toggle('on', Number(b.dataset.v) === where); ok.disabled = !now; };
 	for (const b of box.querySelectorAll('[data-seg=pside] button')) b.addEventListener('click', () => { where = Number(b.dataset.v); paintSide(); });
-	const list = Arte.attach(box, { get: () => now, pick: f => { now = f; paintSide(); }, fail, upload: (f, got) => Arte.askUpload({ dialog, close: closeDialog, fail }, f, name => { got(name); pickArt({ file: name, side: where, done, back }); }) });
+	const list = Arte.attach(box, { get: () => now, pick: f => { now = f; paintSide(); }, fail, upload: (f, got) => Arte.askUpload({ dialog, close: closeDialog, fail }, f, async (name, text) => { await nameArt(name, text); got(name); pickArt({ file: name, side: where, done, back }); }) });
+	artPaste = list.send;
 	paintSide();
 	list.paint();
-	buttons(box, () => { list.stop(); done({ side: where, file: now }); }, back);
+	buttons(box, a => { artPaste = null; list.stop(); if (a === 'ok') done({ side: where, file: now }); }, () => { artPaste = null; back(); });
 }
 function pickAny({ title, stack = false, taken = () => '', done, back = () => {} }) {
 	const box = dialog(`<h3>${esc(title)}</h3>${ITEM_HTML}${acts(stack ? 'Só item que empilha: assim ninguém perde um equipamento com refino ou carta.' : '&nbsp;', 'Escolher')}`, 'wide');
@@ -643,7 +709,7 @@ function create(npc) {
 	choose(id);
 	$('.ne-list').scrollTop = 0;
 }
-const blank = () => ({ on: true, name: '', map: here.map, x: here.x, y: here.y, dir: 4, size: 0, sprite: 0, look: null, kind: 'janela', window: '', talk: '', art: null, pages: [], ...blankMore() });
+const blank = () => ({ on: true, name: '', ...spot(), dir: 4, size: 0, sprite: 0, look: null, kind: 'janela', window: '', talk: '', art: null, pages: [], ...blankMore() });
 /** Leva até o que falta para salvar. */
 function showProblem({ why, tab, u, opt }) {
 	toast(why, 'warn');
@@ -686,6 +752,7 @@ function closeDialog() {
 	const dlg = $('.ne-dlg');
 	if (!dlg || dlg.hidden) return false;
 	dlg.hidden = true;
+	artPaste = null;
 	dlg.querySelector('.box').replaceChildren();
 	return true;
 }
@@ -695,8 +762,16 @@ const acts = (hint, ok) => `<div class="acts"><span class="hint">${hint}</span><
 async function pickMob() {
 	if (!edit()) return;
 	try { await MobPicker.load((line, ms) => ItemEditLive.call(line, ms)); } catch (error) { fail(error); return; }
-	const box = dialog(`<h3>Escolher monstro</h3>${MobPicker.HTML}${acts('Só o desenho dele é usado.', 'Usar este')}`, 'wide');
-	const pick = MobPicker.attach(box, { prefs, one: true, changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
+	const box = dialog(`<h3>Escolher monstro</h3><div class="ne-bar ne-an">${Anim.HTML}<span class="hint ne-sum ne-mc"></span></div>${MobPicker.HTML}${acts('Só o desenho dele é usado.', 'Usar este')}`, 'wide'), note = box.querySelector('.ne-mc');
+	const every = (await MobPicker.load()).mobs;
+	let ready = false;
+	const moving = Anim.attach(box, async f => {
+		if ((f.idle || f.walk) && !ready) { await Anim.scan([...every.keys()], (n, all) => setText(note, `Lendo ${n} de ${all}`)); ready = true; }
+		if (!box.isConnected) return;
+		setText(note, '');
+		pick.refresh();
+	});
+	const pick = MobPicker.attach(box, { prefs, one: true, only: id => !ready || (!moving.idle && !moving.walk) || Anim.has(id, moving), changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
 	pick.focus();
 	buttons(box, () => { const id = [...pick.chosen][0]; change(n => { n.sprite = id; n.look = null; if (!n.name) n.name = nameFit(MobPicker.nameOf(id)); }); });
 }
@@ -768,7 +843,8 @@ async function seeScript() {
 /** NPC que veio num pacote: vira um rascunho aqui, onde o GM está. */
 function fromPack({ npc, name, sprite, art: file }) {
 	const n = npc ? { ...npc, on: true } : { ...blank(), kind: 'enfeite', name: nameFit(name), sprite, art: file ? { side: 2, file } : null };
-	moveTo(n, here.map, here.x, here.y);
+	const at = spot();
+	moveTo(n, at.map, at.x, at.y);
 	create(n);
 }
 let arrived = 0;   // desenho que chegou pela ponte, esperando a janela abrir
@@ -795,6 +871,15 @@ win.setTransport = fn => { ask = fn; NpcLive.setTransport(fn); NpcPose.setTransp
 win.poseEvent = text => NpcPose.event(text);
 /** ExtensionBridge: "@@event npcvisual", para todo jogador. */
 win.serverEvent = () => NpcLive.sync(true);
+window.addEventListener('paste', event => {   // Ctrl+V com uma imagem copiada: vira arte de canto
+	const dlg = win.__active && $('.ne-dlg'), field = event.composedPath?.()[0];
+	if (!dlg || (dlg.hidden ? prefs.tab !== 'art' || !cur() : !artPaste)) return;
+	const file = imageOf(event.clipboardData);
+	if (!file || (!dlg.hidden && !artPaste) || (field?.matches?.('textarea'))) return;
+	event.preventDefault();
+	event.stopImmediatePropagation();
+	(dlg.hidden ? gallery.send : artPaste)(file);
+}, true);
 window.addEventListener('ro-npcvisual', () => { if (win.__active && here) paintAll(); });
 /** MapEngine, a cada mapa pronto: o teleporte desmonta tudo; a janela volta, com os rascunhos. */
 win.mapReady = function () {
@@ -833,15 +918,15 @@ win.init = function () {
 	if (!['look', 'place', 'does', 'art', 'life'].includes(prefs.tab)) prefs.tab = 'look';
 	$('.ne-job').innerHTML = JOBS.map(([t, ids]) => `<optgroup label="${t}">${ids.map(id => `<option value="${id}">${esc(jobName(id))}</option>`).join('')}</optgroup>`).join('');
 	$('.ne-here').checked = !!prefs.here;
-	gallery = Arte.attach($('[data-pane=art]'), { get: () => cur()?.art?.file || '', pick: file => { change(n => { n.art = { side: n.art?.side ?? 2, file }; }); const n = cur(); if (n && silent(n)) toast('A arte só aparece quando o NPC fala. Em O que faz, use Conversa ou escreva uma fala.', 'warn'); }, fail, upload: (f, got) => { if (cur()) Arte.askUpload({ dialog, close: closeDialog, fail }, f, got); } });
+	gallery = Arte.attach($('[data-pane=art]'), { get: () => cur()?.art?.file || '', pick: file => { change(n => { n.art = { side: n.art?.side ?? 2, file }; }); const n = cur(); if (n && silent(n)) toast('A arte só aparece quando o NPC fala. Em O que faz, use Conversa ou escreva uma fala.', 'warn'); }, fail, upload: (f, got) => { if (cur()) Arte.askUpload({ dialog, close: closeDialog, fail }, f, async (name, text) => { await nameArt(name, text); got(name); }); }, edit: editArt, drop: dropArt });
 	talks = Conversa.create({ box: $('.ne-conv'), npc: cur, change, busy: () => busy, dialog, close: closeDialog, toast, pickItem: pickAny, pickArt, windows: () => JanelaHub.list(),
-		here: () => here, poses: () => vida.poses() });
-	models = Modelos.create({ box: $('.ne-mods'), npc: cur, change, busy: () => busy, here: () => here, pickItems: ({ title, taken, done }) => {
+		here: spot, poses: () => vida.poses() });
+	models = Modelos.create({ box: $('.ne-mods'), npc: cur, change, busy: () => busy, here: spot, pickItems: ({ title, taken, done }) => {
 		const box = dialog(`<h3>${esc(title)}</h3>${ITEM_HTML}${acts(`Até ${SHOP} itens. O preço vem com o normal do jogo e dá para mudar.`, 'Adicionar')}`, 'wide'), pick = attachItems(box, { taken, changed: c => { box.querySelector('[data-a=ok]').disabled = !c.size; } });
 		pick.focus?.();
 		buttons(box, () => { done([...pick.chosen]); });
 	} });
-	vida = Vida.create({ box: $('[data-pane=life]'), npc: cur, change, busy: () => busy, here: () => here, toast, show: showGesture, picking, stopPick, repaint: () => { if (win.__active) vida.paint(); },
+	vida = Vida.create({ box: $('[data-pane=life]'), npc: cur, change, busy: () => busy, here: spot, toast, show: showGesture, picking, stopPick, repaint: () => { if (win.__active) vida.paint(); },
 		pick: ({ label, done }) => AreasNoChao.pick({ rx: 0, ry: 0, color: PATH, label, done }) });
 	on('.ne-kind select', 'change', e => change(n => { n.kind = e.target.value; if (n.kind === 'conversa' && !n.pages.length) n.pages = Conversa.starter(n, JanelaHub.labelOf(n.window)); }));
 	on('.ne-src-see', 'click', seeScript);
@@ -879,6 +964,7 @@ win.init = function () {
 	let timer = 0;
 	on('.ne-aq', 'input', () => { clearTimeout(timer); timer = setTimeout(() => findArt(), 150); });
 	for (const c of $$('[data-ak]')) c.addEventListener('click', () => { artKind = c.dataset.ak; paintLook(); });
+	anim = Anim.attach($('.ne-an'), () => findArt());
 	on('[data-src=art] .ne-grid', 'scroll', e => { if (artOut < art.length && e.target.scrollTop + e.target.clientHeight > e.target.scrollHeight - 400) drawArt(); });
 	for (const g of $$('.ne-grid')) g.addEventListener('click', e => { const c = e.target.closest('.ne-cell'); if (c && !c.classList.contains('none')) change(n => { n.sprite = Number(c.dataset.art); n.look = null; }); });
 	const owns = $('.ne-owns'), sprites = { dialog, close: closeDialog, fail, call };

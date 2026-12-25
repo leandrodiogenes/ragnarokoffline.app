@@ -497,6 +497,14 @@ const char* npc_midgard_shop(char* w1, char* w2, char* w3, char* w4, const char*
 	return npc_parse_shop(w1, w2, w3, w4, text, text, "midgard/npcedit");
 }
 ''')
+# Sem isto, o NPC com cara de personagem some e volta a cada fim de trecho (o rAthena o recria como NPC; aqui ele já anda como NPC, #1237).
+unit = server / 'src/map/unit.cpp'
+text = unit.read_text(encoding='utf-8')
+if 'npc-pc-walk' not in text:
+    old = "		if( bl->type == BL_NPC && pcdb_checkid( status_get_viewdata( bl )->look[LOOK_BASE] ) ){"
+    if text.count(old) != 1:
+        raise SystemExit('apply-midgard: unit_walktoxy_timer mudou, refaça o ajuste do NPC com cara de personagem que anda (#1237)')
+    unit.write_text(text.replace(old, "		if( false ){ // Midgard: npc-pc-walk (#1237)"), encoding='utf-8', newline='\n')
 # Gestos dos NPCs (#1213, midgard/npcvida.hpp). Valem em qualquer script; sem o NPC ser do editor, só a animação aparece.
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcpose', 'BUILDIN_DEF(npcpose, "i???"), // Midgard: gesto de NPC (#1213)')
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(npcchamou', 'BUILDIN_DEF(npcchamou, ""), // Midgard: NPC clicado vira e faz o gesto dele (#1213)')

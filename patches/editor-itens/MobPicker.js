@@ -6,6 +6,7 @@
  *   box.innerHTML = MobPicker.HTML + ...;          // dentro de um .ui-dialog da janela; a CSS da janela soma MobPicker.CSS
  *   const pick = MobPicker.attach(box, { prefs, taken: id => 'já cai: 5%', changed: chosen => ... });
  *   attach(box, { start: [ids] })                  // já marcados ao abrir
+ *   attach(box, { only: id => bool })              // filtro de quem abre (ex.: só os que andam); pick.refresh() aplica de novo quando ele muda
  *   Ordem (nível, nome ou ID) e sentido: `prefs.pickSort` e `prefs.pickDesc`, lembrados entre um diálogo e outro.
  *   attach(box, { one: true })                     // um só: clicar em outro troca
  *   pick.chosen                                    // Set de ids; pick.onlyMvp(true) limita a MVPs; pick.refresh() relê `taken`
@@ -114,7 +115,7 @@ export const HTML = `<div class="mp-flt"><input class="mp-q" data-ui-search plac
 	<div class="mp-chips"></div>`;
 
 /** Liga o escolhedor num elemento que já tem o HTML acima. `taken(id)`: texto de quem não pode ser marcado ('' = pode). `prefs.dropAnyMob` guarda o "Só quem nasce em mapa". */
-export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, one = false, start = [] } = {}) {
+export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, one = false, start = [], only: also = null } = {}) {
 	const q = s => box.querySelector(s), list = q('.mp-list'), chosen = new Set(start);
 	let hits = [], out = 0, timer = 0, mvp = false;
 	const by = (a, b) => (prefs.pickSort === 'name' ? collator.compare(a.name, b.name) : prefs.pickSort === 'id' ? a.id - b.id : a.lv - b.lv);
@@ -140,7 +141,7 @@ export function attach(box, { prefs = {}, taken = () => '', changed = () => {}, 
 	const find = () => {
 		const text = lower(q('.mp-q').value.trim()), map = lower(q('.mp-map').value.trim()), lo = Number(q('.mp-lo').value) || 0, hi = Number(q('.mp-hi').value) || Infinity;
 		const race = q('.mp-race').value, ele = q('.mp-ele').value, boss = mvp ? '2' : q('.mp-boss').value, only = q('.mp-only').checked;
-		hits = [...cat.mobs.values()].filter(m => m.lv >= lo && m.lv <= hi && (!race || m.race === +race) && (!ele || m.ele === +ele) && (!boss || m.boss === +boss) && (!only || m.maps.length || m.made)
+		hits = [...cat.mobs.values()].filter(m => m.lv >= lo && m.lv <= hi && (!race || m.race === +race) && (!ele || m.ele === +ele) && (!boss || m.boss === +boss) && (!only || m.maps.length || m.made) && (!also || also(m.id))
 			&& (!text || (/^\d+$/.test(text) ? String(m.id).startsWith(text) : lower(m.name).includes(text) || lower(m.en).includes(text)))
 			&& (!map || m.maps.some(([x]) => x.includes(map) || lower(mapDisplay(x)).includes(map)))).sort((a, b) => (prefs.pickDesc ? -1 : 1) * by(a, b) || a.id - b.id);
 		out = 0;

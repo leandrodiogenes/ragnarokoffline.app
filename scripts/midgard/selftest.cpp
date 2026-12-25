@@ -3665,14 +3665,14 @@ void midgard_selftest() {
 						bool m_no = !save(base + "f=script;k=mes%20%22oi%22%3B%0Aif%20(%20%7B%0Aclose%3B%0A%7D") && has("err|Linha 2: ");
 						m_no = m_no && !save(base + "f=script;k=mes%20%22oi%22%3B%0A%7D%0Aclose%3B") && has("err|Linha 2: sobra um }.");
 						for (const std::string& bad : std::initializer_list<std::string>{ "f=loja;l=0", "f=loja;l=0,501:0", "f=loja;l=0,501:5,501:6", "f=loja;l=0,99999999:5", "f=teleporte;g=0.nao_existe.5.5.X", "f=teleporte;g=0.prontera.156.180.a%3Ab", "f=teleporte;g=", "f=curandeiro;h=0.0.5", "f=curandeiro;h=0.1.0", "f=curandeiro;h=0.1.5,nada", "f=placa;t=%20", "f=script;k=",
-								"f=enfeite;o=31", "f=enfeite;i=1.61.-.", "f=enfeite;i=1.2.999.", "f=enfeite;j=0.1.0.-.", "f=enfeite;r=4.0,1.0.-.", "f=enfeite;y=a.200.2,5.5", "f=enfeite;y=r.200.2.c,5.5", "f=enfeite;y=a.10.2,5.5,9.9", "f=enfeite;y=a.200.2,1.1,2.2", "f=enfeite;y=r.200.2.v,9000.5,5.5" }) {
+								"f=enfeite;o=31", "f=enfeite;i=1.61.-.", "f=enfeite;i=1.2.999.", "f=enfeite;j=0.1.0.-.", "f=enfeite;j=5.61.1.30", "f=enfeite;y=r.200.9-2.c,5.5,6.6", "f=enfeite;y=a.200.2,5.5.3,9.9", "f=enfeite;r=4.0,1.0.-.", "f=enfeite;y=a.200.2,5.5", "f=enfeite;y=r.200.2.c,5.5", "f=enfeite;y=a.10.2,5.5,9.9", "f=enfeite;y=a.200.2,1.1,2.2", "f=enfeite;y=r.200.2.v,9000.5,5.5" }) {
 							if (save(base + bad)) {
 								m_no = false;
 								ShowInfo("MGT modelo aceitou: %s\n", bad.c_str());
 							}
 						}
 						const std::string spot = ".4.-.";
-						const std::string life = "o=2;u=1;i=3.99.2.Oi%21;x=-.0.5.;j=5.4.2.1.Ol%C3%A1;r=5.1,2.1.-.,-.0.3.Pre%C3%A7o%20bom;y=a.150.0," + std::to_string(cx - 3) + "." + std::to_string(cy - 3) + "," + std::to_string(cx + 4) + "." + std::to_string(cy + 3);
+						const std::string life = "o=2;u=1;i=3.99.2.Oi%21;x=-.0.5.;v=1;j=5.3.1.30,4.2.1.Ol%C3%A1;r=5.1,2.1.-.,-.0.3.Pre%C3%A7o%20bom;y=a.150.0-4," + std::to_string(cx - 3) + "." + std::to_string(cy - 3) + "," + std::to_string(cx + 4) + "." + std::to_string(cy + 3);
 						const bool v_save = save(base + "f=enfeite;" + life) && has((";f=enfeite;" + life + "\"").c_str());
 						const int32 id_before = sd->id;
 						const bool in_db = map_id2sd(sd->id) == sd;
@@ -3688,8 +3688,8 @@ void midgard_selftest() {
 						midgard::npcvida_testing = true;
 						npc_data* vd = nd_of(mid);
 						const std::string gid = vd != nullptr ? std::to_string(vd->id) : "0";
-						midgard::npcvida_tick();   // cumprimenta
-						const bool v_near = midgard::npcvida_last == "@@event npcpose " + gid + " 4 2000 Ol%C3%A1";
+						midgard::npcvida_tick();   // cumprimenta: para e olha
+						const bool v_near = midgard::npcvida_last == "@@event npcpose " + gid + " 4 2000 Ol%C3%A1" && vd->ud.dir == 0;
 						midgard::npcvida_click(vd->id, sd);
 						const bool v_click = midgard::npcvida_last == "@@event npcpose " + gid + " 3 600000 Oi%21" && vd->ud.dir == 0;
 						sd->npc_id = vd->id;
@@ -3697,15 +3697,24 @@ void midgard_selftest() {
 						const bool v_talk = midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "1.0.") == 0;
 						sd->npc_id = 0;
 						ne("555 vida");
-						const bool v_base = has(("[" + gid + ",2]").c_str());
+						const bool v_base = has(("[" + gid + ",2,1]").c_str());
 						// de novo sem os gestos: sai andando, e parado para quem clica
 						const bool v_walk0 = save(base + "f=enfeite;y=a.150.0," + std::to_string(cx - 3) + "." + std::to_string(cy - 3) + "," + std::to_string(cx + 4) + "." + std::to_string(cy + 3));
-						const auto walks = [&]() { for (int32 i = 0; i < 30; ++i) { midgard::npcvida_tick(); if (midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "0.1.") == 0) return true; usleep(100000); } return false; };
+						const auto walks = [&]() { for (int32 i = 0; i < 80; ++i) { midgard::npcvida_tick(); if (midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "0.1.") == 0) return true; usleep(100000); } return false; };
 						vd = nd_of(mid);
 						const bool v_walk = v_walk0 && walks();
 						midgard::npcvida_click(vd->id, sd);
 						const bool v_stop = midgard::npcvida_debug(std::atoi(mid.c_str())).compare(0, 4, "1.0.") == 0;
-						const bool v_route = save(base + "f=enfeite;y=r.150.1.c," + beside + "," + at + "," + std::to_string(cx + 1) + "." + std::to_string(cy + 2)) && walks();
+						bool v_route = save(base + "f=enfeite;y=r.150.1-3.c," + beside + "," + at + ".0," + std::to_string(cx + 1) + "." + std::to_string(cy + 2) + ".2-5") && has(".2-5\"") && walks();
+						// passa direto: o destino muda antes de ele parar no ponto
+						v_route = v_route && save(base + "f=enfeite;y=r.150.0.c," + beside + "," + at + "," + std::to_string(cx + 1) + "." + std::to_string(cy + 2)) && walks();
+						vd = nd_of(mid);
+						const int16 to_x = vd->ud.to_x, to_y = vd->ud.to_y;
+						vd->ud.walkpath.path_pos = static_cast<unsigned char>(vd->ud.walkpath.path_len - 1);
+						midgard::npcvida_flow();
+						v_route = v_route && vd->ud.state.change_walk_target == 1 && (vd->ud.to_x != to_x || vd->ud.to_y != to_y);
+						// o formato antigo de "alguém por perto" continua lido
+						v_route = v_route && save(base + "f=enfeite;j=5.4.2.1.Ol%C3%A1") && has(";j=5.0.0.30,4.2.1.Ol%C3%A1\"");
 						midgard::npcvida_testing = false;
 						sd->m = m_was;
 						sd->x = x_was;
@@ -3723,6 +3732,26 @@ void midgard_selftest() {
 						const bool q_move = q_a && has("ok|{") && nd_of(pid) != nullptr && nd_of(pid)->x == cx + 1 && nd_of(mid) != nullptr && nd_of(mid)->x == cx + 2;
 						ne("563 levar " + pid + " " + nrev(pid) + " nao_existe 5 5");
 						const bool q_no = has("err|") && nd_of(mid) != nullptr && nd_of(mid)->x == cx + 2;
+						// artes de canto com nome, trocar e apagar
+						ne("570 arte ro_c_0a1b2c3d.png Mestre%20%C3%A0%20mesa");
+						bool a_ok = has("[\"ro_c_0a1b2c3d.png\",\"Mestre%20%C3%A0%20mesa\",0]") && save("e=1;n=Modelo;m=" + home + ";p=" + std::to_string(cx + 2) + "." + std::to_string(cy) + ";d=4;z=0;s=744;f=conversa;c=2,ro_c_0a1b2c3d.png;b=u=1&t=Oi&c=0,ro_c_0a1b2c3d.png");
+						ne("571 trocararte ro_c_0a1b2c3d.png ro_c_ffffffff.png");
+						a_ok = a_ok && has("\"n\":1") && has("[\"ro_c_0a1b2c3d.png\",\"Mestre%20%C3%A0%20mesa\",1]") && has("[\"ro_c_ffffffff.png\",\"Mestre%20%C3%A0%20mesa\",0]");
+						ne("572 lista");
+						a_ok = a_ok && has("c=2,ro_c_ffffffff.png;b=u=1&t=Oi&c=0,ro_c_ffffffff.png") && !has("ro_c_0a1b2c3d.png");
+						ne("573 tirararte ro_c_ffffffff.png");
+						a_ok = a_ok && has("\"n\":1");
+						midgard::npcedit_init();
+						ne("574 artes");
+						a_ok = a_ok && has("[\"ro_c_ffffffff.png\",\"Mestre%20%C3%A0%20mesa\",1]");
+						midgard::npcedit_step();
+						ne("575 lista");
+						a_ok = a_ok && !has("ro_c_ffffffff") && nd_of(mid) != nullptr;
+						for (const std::string& bad : std::initializer_list<std::string>{ "arte kafra_01.bmp X", "arte ro_c_0a1b2c3d.png %20", "arte ro_c_0a1b2c3G.png X", "trocararte ro_c_0a1b2c3d.png ro_c_0a1b2c3d.png", "tirararte ../x.png" }) {
+							ne("576 " + bad);
+							a_ok = a_ok && has("err|");
+						}
+						check("npcedit: artes com nome, trocar e apagar", a_ok);
 						ne("564 lista");
 						ne("565 apagar " + pid + " " + nrev(pid));
 						ne("566 apagar " + mid + " " + nrev(mid));

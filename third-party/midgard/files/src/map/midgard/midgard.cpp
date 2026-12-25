@@ -856,6 +856,17 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`id`)"
 			") ENGINE=InnoDB AUTO_INCREMENT=19123 DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Nome das artes de canto enviadas (#1240). fora = 1: apagada da galeria; o arquivo fica no PC.
+		{ 48, "Editor de NPCs: artes de canto com nome", {
+			"CREATE TABLE IF NOT EXISTS `midgard_npcedit_arte` ("
+			" `arquivo` varchar(24) NOT NULL,"
+			" `nome` varchar(200) NOT NULL,"
+			" `fora` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `por` varchar(80) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`arquivo`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

@@ -9,7 +9,10 @@
 //   ir <id>                    leva o GM para a frente do NPC
 //   levar <id> <rev> <mapa> <x> <y>   muda de lugar; com cena (q), leva todos dela, com a mesma distância entre eles
 //   script <id> <texto>        {"s": o script que esse texto gera, em encodeURIComponent}, sem gravar nada
-//   vida                       qualquer jogador: animação normal dos NPCs do mapa (npcvida.hpp). {"v":[[gid,animação]]}
+//   vida                       qualquer jogador: animação normal e som dos NPCs do mapa (npcvida.hpp). {"v":[[gid,animação,sem som]]}
+//   artes                      artes de canto enviadas (#1240): {"n","a":[[arquivo,nome,fora 0|1]]}; fora = apagada da galeria
+//   arte <arquivo> <nome>      dá ou muda o nome.   tirararte <arquivo>   sai da galeria e de todo NPC que a usa ("n" = quantos)
+//   trocararte <arquivo> <novo>   põe a nova no lugar, em todo NPC que usava a antiga, com o mesmo nome
 //   desenho <id> <arquivo> <nome> <anda 0|1>   desenho próprio (#1210): id 0 = novo; senão troca o arquivo e o nome em todo NPC que o usa
 //   tirardesenho <id>          só se nenhum NPC usa
 //   desenhos                   qualquer jogador: o client precisa saber que arquivo é cada número. {"d":[[id,arquivo,nome,anda]]}
@@ -21,7 +24,7 @@
 // Texto de um NPC, campos separados por ";" sempre nesta ordem (nome e fala em encodeURIComponent; o resto é número ou letra simples):
 //   e=<0 escondido|1 no mapa>;n=<nome>;m=<mapa>;p=<x>.<y>;d=<direção 0 norte, 2 oeste, 4 sul, 6 leste>;z=<tamanho 0 normal|1 pequeno|2 grande>;
 //   s=<desenho: ID de NPC, monstro, homúnculo ou classe>[;a=<aparência, só quando s é classe>];f=<janela|fala|conversa|loja|teleporte|curandeiro|placa|script|enfeite>[;w=<janela>][;t=<fala>]
-//   [;c=<lado 0 esquerda|1 centro|2 direita>,<arquivo de illust/>][;b=<páginas>][;<campo do modelo>][;q=<cena>][;<vida: o u i x j r y, no npcvida.hpp>]
+//   [;c=<lado 0 esquerda|1 centro|2 direita>,<arquivo de illust/>][;b=<páginas>][;<campo do modelo>][;q=<cena>][;<vida: o u i x v j r y, no npcvida.hpp>]
 //   Modelos (#1211, #1212), um campo cada:
 //     loja        l=<0 compra e vende|1 só vende ao jogador>,<item>:<preço>,...            até 100 itens
 //     teleporte   g=<preço>.<mapa>.<x>.<y>.<nome>,...                                       até 20 destinos

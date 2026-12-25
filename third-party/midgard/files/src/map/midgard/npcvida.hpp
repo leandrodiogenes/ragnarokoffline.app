@@ -2,14 +2,17 @@
 //
 // Campos do texto do NPC (npcedit.hpp), todos opcionais, nesta ordem:
 //   o=<animação normal: grupo do .act, 1 a 30; sem o campo, parado>      u=1   vira para quem fala com ele e volta depois
-//   i=<gesto ao clicar>   x=<gesto quando a conversa acaba>   j=<distância 1 a 14>.<gesto quando alguém chega perto; o mesmo jogador, a cada 60 s>
+//   i=<gesto ao clicar>   x=<gesto quando a conversa acaba>   v=1 sem som: o client cala os sons do desenho
+//   j=<distância 1 a 14>.<para por quantos segundos, 0 a 60>.<1 olha para a pessoa>.<de novo com a mesma pessoa depois de s longe>,<gesto>,...
+//     alguém chegou perto (#1238): ele para, olha e faz um dos gestos, sorteado. O formato antigo, j=<distância>.<gesto>, ainda é lido.
 //   r=<a cada quantos segundos, 5 a 3600>.<0 em ordem | 1 sorteia>,<gesto>,<gesto>...   de tempos em tempos, só com gente perto
-//   y=a.<ms por célula>.<pausa s>,<x1>.<y1>,<x2>.<y2>                    anda sorteando pontos nesse retângulo
-//   y=r.<ms por célula>.<pausa s>.<c em círculo | v vai e volta>,<x>.<y>,<x>.<y>...   anda de ponto em ponto
+//   y=a.<ms por célula>.<pausa>,<x1>.<y1>,<x2>.<y2>                    anda sorteando pontos nesse retângulo
+//   y=r.<ms por célula>.<pausa>.<c em círculo | v vai e volta>,<x>.<y>[.<pausa deste ponto>],...   anda de ponto em ponto
+//     pausa: segundos, ou <mínimo>-<máximo> para sortear a cada parada (#1237). 0 = passa direto, sem parar.
 // Gesto: <animação ou ->.<segundos: 0 toca uma vez, 1 a 60 repete, 99 enquanto conversa>.<emote ou ->.<texto do balão em encodeURIComponent, ou vazio>
 //
 // A animação é do client: "@@event npcpose <gid> <animação> <ms> <balão>" para quem está perto. ms 0 = uma vez, -1 = passa a ser a normal;
-// animação -1 = volta à normal, -2 = só o balão. Quem chega no mapa pergunta as normais com "@npcedui vida".
+// animação -1 = volta à normal, -2 = só o balão, -3 = sem som (ms 1) ou com som (ms 0). Quem chega no mapa pergunta as normais com "@npcedui vida".
 // No script: npcchamou; (vira, para de andar e faz o gesto de clicar) e npcpose(<animação>{,<segundos>{,<emote>{,"<balão>"}}}).
 #pragma once
 
@@ -30,11 +33,14 @@ struct s_gesture {
 	std::string text;                      // já decodificado
 	bool any() const { return pose >= 0 || emote >= 0 || !text.empty(); }
 };
+struct s_span { int32 lo = 0, hi = 0; };   // segundos; lo -1 = o da rota
 struct s_life {
-	int32 base = 0, range = 0, every = 0, speed = 200, pause = 0;
-	bool turn = false, shuffle = false, circle = false;
-	s_gesture click, bye, near;
-	std::vector<s_gesture> moments;
+	int32 base = 0, range = 0, stop = 0, again = 30, every = 0, speed = 200;
+	bool turn = false, shuffle = false, circle = false, look = false, mute = false;
+	s_gesture click, bye;
+	std::vector<s_gesture> moments, greets;
+	s_span pause;
+	std::vector<s_span> stops;             // rota: a pausa de cada ponto, na ordem de points
 	char walk = '-';                       // a área, r rota
 	std::vector<std::pair<int32, int32>> points;   // área: dois cantos
 	bool any() const { return base != 0 || turn || click.any() || bye.any() || range != 0 || !moments.empty() || walk != '-'; }
@@ -54,10 +60,12 @@ void npcvida_drop(int32 id, npc_data* nd);
 void npcvida_clear();
 /// Um passo de todos (o timer chama a cada 500 ms).
 void npcvida_tick();
+/// Emenda o próximo trecho de quem passa direto pelo ponto (a cada 60 ms; só olha quem está andando assim).
+void npcvida_flow();
 /// npcchamou e npcpose.
 void npcvida_click(int32 gid, map_session_data* sd);
 void npcvida_gesture(int32 gid, const s_gesture& g);
-/// [[gid,animação],...] dos NPCs do mapa com animação normal própria.
+/// [[gid,animação,sem som],...] dos NPCs do mapa com animação normal própria ou calados.
 std::string npcvida_bases(int16 m);
 /// Para o autoteste: "<conversando>.<andando>.<x>.<y>.<gestos feitos>".
 std::string npcvida_debug(int32 id);

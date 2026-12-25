@@ -3,7 +3,8 @@
  * npc: { on, name, map, x, y, dir, size, sprite, look: null | { sex, head, ... }, kind: 'janela' | 'fala' | 'conversa' | 'loja' | 'teleporte' | 'curandeiro' |
  *        'placa' | 'script' | 'enfeite', window, talk, art: null | { side: 0 esquerda | 1 centro | 2 direita, file }, pages: [página],
  *        shop: { only, items: [{ id, price }] }, goes: [{ price, map, x, y, name }], heal: { fee, heals, minutes, buffs: [] }, script, scene, life }
- * life (#1213, #1214): { base, turn, click, bye, range, near, every, shuffle, moments: [gesto], walk: '' | 'a' área | 'r' rota, speed, pause, circle, points: [[x, y]] }
+ * life (#1213, #1214, #1237, #1238): { base, turn, mute, click, bye, range, stop, look, again, greets: [gesto], every, shuffle, moments: [gesto],
+ *        walk: '' | 'a' área | 'r' rota, speed, pause: [mín, máx] em s, circle, points: [[x, y, mín, máx]] (mín -1 = a pausa da rota) }
  * gesto: { pose: -1 nenhuma | grupo do .act, secs: 0 uma vez | 1..60 | 99 enquanto conversa, emote: -1 | número, text: balão }
  * página (#1208) = uma fala: { u: número que não muda, talk, art, gesture, cost: [coisa], give: [coisa], limit: 0..4, opts: [{ text, cond, go }], go }
  *        `go` da página só vale sem opções. go: { t: '' termina | 'p' outra fala | 'w' janela | 'm' outro mapa, page, window, map, x, y }
@@ -29,7 +30,7 @@ export const blankOption = (text = '', go = blankGo()) => ({ text, cond: { t: ''
 export const blankGesture = (more = {}) => ({ pose: -1, secs: 0, emote: -1, text: '', ...more });
 export const hasGesture = g => g.pose >= 0 || g.emote >= 0 || !!g.text.trim();
 export const blankPage = u => ({ u, talk: '', art: null, gesture: blankGesture(), cost: [], give: [], limit: 0, opts: [], go: blankGo() });
-export const blankLife = () => ({ base: 0, turn: false, click: blankGesture(), bye: blankGesture(), range: 5, near: blankGesture(), every: 20, shuffle: false, moments: [], walk: '', speed: 200, pause: 3, circle: true, points: [] });
+export const blankLife = () => ({ base: 0, turn: false, mute: false, click: blankGesture(), bye: blankGesture(), range: 5, stop: 0, look: true, again: 30, greets: [], every: 20, shuffle: false, moments: [], walk: '', speed: 200, pause: [3, 3], circle: true, points: [] });
 /** O que só alguns tipos usam; todo NPC tem, para trocar de tipo sem perder o que já foi feito. */
 export const blankMore = () => ({ shop: { only: false, items: [] }, goes: [], heal: { fee: 0, heals: true, minutes: 10, buffs: [] }, script: '', scene: '', life: blankLife() });
 function readGesture(s) {
@@ -37,19 +38,25 @@ function readGesture(s) {
 	return { pose: pose === '-' ? -1 : Number(pose), secs: Number(secs) || 0, emote: emote === '-' ? -1 : Number(emote), text: decode(text.join('.')) };
 }
 const writeGesture = g => `${g.pose < 0 ? '-' : g.pose}.${g.pose < 0 ? 0 : g.secs}.${g.emote < 0 ? '-' : g.emote}.${encode(g.text.trim())}`;
+const readSpan = s => { const [a, b = a] = String(s).split('-').map(Number); return [a || 0, b || 0]; };
+const writeSpan = (a, b) => { const lo = whole(Math.min(a, b), 600), hi = whole(Math.max(a, b), 600); return hi > lo ? `${lo}-${hi}` : String(lo); };
 function readLife(f) {
 	const l = blankLife();
-	Object.assign(l, { base: Number(f.o) || 0, turn: f.u === '1', click: readGesture(f.i), bye: readGesture(f.x) });
-	if (f.j) { const at = f.j.indexOf('.'); l.range = Number(f.j.slice(0, at)); l.near = readGesture(f.j.slice(at + 1)); }
+	Object.assign(l, { base: Number(f.o) || 0, turn: f.u === '1', mute: f.v === '1', click: readGesture(f.i), bye: readGesture(f.x) });
+	if (f.j) {
+		const [h, ...list] = f.j.split(','), parts = h.split('.');
+		if (parts.length > 4) Object.assign(l, { range: Number(parts[0]), look: false, greets: [readGesture(f.j.slice(parts[0].length + 1))] });   // formato de antes da #1238
+		else Object.assign(l, { range: Number(parts[0]), stop: Number(parts[1]), look: parts[2] === '1', again: Number(parts[3]), greets: list.map(readGesture) });
+	}
 	if (f.r) { const [h, ...list] = f.r.split(','), [every, mix] = h.split('.'); Object.assign(l, { every: Number(every), shuffle: mix === '1', moments: list.map(readGesture) }); }
-	if (f.y) { const [h, ...pts] = f.y.split(','), [walk, speed, pause, loop] = h.split('.'); Object.assign(l, { walk, speed: Number(speed), pause: Number(pause), circle: loop !== 'v', points: pts.map(p => p.split('.').map(Number)) }); }
+	if (f.y) { const [h, ...pts] = f.y.split(','), [walk, speed, pause, loop] = h.split('.'); Object.assign(l, { walk, speed: Number(speed), pause: readSpan(pause), circle: loop !== 'v', points: pts.map(p => { const [x, y, own] = p.split('.'); return [Number(x), Number(y), ...(own === undefined ? [-1, -1] : readSpan(own))]; }) }); }
 	return l;
 }
 function writeLife(l) {
-	const moments = l.moments.filter(hasGesture);
-	return `${l.base ? `;o=${l.base}` : ''}${l.turn ? ';u=1' : ''}${hasGesture(l.click) ? `;i=${writeGesture(l.click)}` : ''}${hasGesture(l.bye) ? `;x=${writeGesture(l.bye)}` : ''}${hasGesture(l.near) ? `;j=${whole(l.range, 14) || 1}.${writeGesture(l.near)}` : ''}`
+	const moments = l.moments.filter(hasGesture), greets = l.greets.filter(hasGesture);
+	return `${l.base ? `;o=${l.base}` : ''}${l.turn ? ';u=1' : ''}${hasGesture(l.click) ? `;i=${writeGesture(l.click)}` : ''}${hasGesture(l.bye) ? `;x=${writeGesture(l.bye)}` : ''}${l.mute ? ';v=1' : ''}${greets.length || l.stop ? `;j=${whole(l.range, 14) || 1}.${whole(l.stop, 60)}.${l.look ? 1 : 0}.${whole(l.again, 3600)}${greets.map(g => `,${writeGesture(g)}`).join('')}` : ''}`
 		+ (moments.length ? `;r=${whole(l.every, 3600)}.${l.shuffle ? 1 : 0},${moments.map(writeGesture).join(',')}` : '')
-		+ (l.walk ? `;y=${l.walk}.${whole(l.speed, 1000)}.${whole(l.pause, 600)}${l.walk === 'r' ? (l.circle ? '.c' : '.v') : ''},${l.points.map(p => p.join('.')).join(',')}` : '');
+		+ (l.walk ? `;y=${l.walk}.${whole(l.speed, 1000)}.${writeSpan(...l.pause)}${l.walk === 'r' ? (l.circle ? '.c' : '.v') : ''},${l.points.map(([x, y, lo, hi]) => `${x}.${y}${l.walk === 'r' && lo >= 0 ? `.${writeSpan(lo, hi)}` : ''}`).join(',')}` : '');
 }
 function readMore(f) {
 	const m = blankMore();
@@ -142,7 +149,7 @@ export function problem(n) {
 	if (n.kind === 'curandeiro' && !(n.heal.minutes >= 1)) return no('Diga quanto as bênçãos duram.', 'does');
 	const l = n.life;
 	if (bytes(n.scene.trim()) > SCENE_BYTES) return no('O nome da cena está longo demais.', 'place');
-	if ([l.click, l.bye, l.near, ...l.moments].some(g => bytes(g.text.trim()) > BALLOON_BYTES)) return no('Um balão passou de 120 letras.', 'life');
+	if ([l.click, l.bye, ...l.greets, ...l.moments].some(g => bytes(g.text.trim()) > BALLOON_BYTES)) return no('Um balão passou de 120 letras.', 'life');
 	if (l.moments.some(hasGesture) && !(l.every >= 5)) return no('De tempos em tempos: use pelo menos 5 segundos.', 'life');
 	if (l.walk === 'a' && l.points.length !== 2) return no('Marque a área onde ele anda.', 'life');
 	if (l.walk === 'r' && l.points.length < 2) return no('Marque pelo menos dois pontos da rota.', 'life');

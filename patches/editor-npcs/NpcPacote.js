@@ -33,7 +33,7 @@ async function call(line) {
 }
 
 /** { spr, act, art } de um pacote; sem par, spr e act vêm nulos. */
-async function readFiles(files) {
+async function readFiles(files, name) {
 	const pairs = Intake.pairs(files), p = pairs[0], images = files.filter(f => IMAGE.test(f.path));
 	if (pairs.length > 1) throw new No(`O pacote tem ${pairs.length} desenhos. Envie um por vez.`, 'desenho');
 	if (p && (!p.spr || !p.act)) throw new No(`Falta o .${p.spr ? 'act' : 'spr'}: o desenho precisa dos dois.`, 'desenho');
@@ -46,7 +46,10 @@ async function readFiles(files) {
 		out.notes.push(...r.warns);
 	}
 	if (images.length) {
-		try { out.art = await Arte.storeFile(new Blob([await images[0].read()])); } catch (error) { out.notes.push(`A arte de canto ficou de fora: ${error.message}`); }
+		try {
+			out.art = await Arte.storeFile(new Blob([await images[0].read()]));
+			Arte.setNames((await call(`arte ${out.art} ${encodeURIComponent(name.slice(0, 40))}`)).a);
+		} catch (error) { out.notes.push(`A arte de canto ficou de fora: ${error.message}`); }
 	}
 	return out;
 }
@@ -65,7 +68,7 @@ async function create(order, step, getZip, ready) {
 	let list;
 	try { list = (await call('desenhos')).d; } catch (error) { throw new Later(error.message); }
 	NpcLive.set(list);
-	const pack = await readFiles(await Intake.unzip(await getZip(), 'O pacote'));
+	const pack = await readFiles(await Intake.unzip(await getZip(), 'O pacote'), order.nome);
 	if (!pack.spr) throw new No('O pacote não tem .spr nem .act.', 'desenho');
 	await step('Gravando o desenho');
 	let r;
@@ -77,7 +80,7 @@ async function create(order, step, getZip, ready) {
 Ponte.register('npc', { create, open: id => globalThis.__npcEditor?.received(id), next: 'O desenho está em Os meus. O NPC só aparece no jogo depois de Salvar.' });
 
 // ---------------------------------------------------------------- baixar e abrir um .zip
-const bytes = path => new Promise(resolve => { try { Client.getFile(path, data => resolve(data ? new Uint8Array(data) : null), () => resolve(null)); } catch { resolve(null); } });
+const bytes = path => new Promise(resolve => { try { Client.getRawFile(path, data => resolve(data ? new Uint8Array(data) : null), () => resolve(null)); } catch { resolve(null); } });
 export async function save(n) {
 	const entries = [], own = n.look ? null : NpcLive.get(n.sprite), body = n.look ? '' : DB.getBodyPath(n.sprite, 0);
 	if (own) {   // só o desenho próprio vai junto: o do jogo todo client tem
@@ -101,7 +104,7 @@ export async function open(file) {
 	let order = {};
 	if (json) try { order = JSON.parse(new TextDecoder().decode(await json.read())); } catch { throw new Error('O pedido.json do pacote está estragado.'); }
 	if (order.tipo && order.tipo !== 'npc') throw new Error('Este pacote não é de NPC.');
-	const pack = await readFiles(files.filter(f => f !== json)), name = String(order.nome || file.name.replace(/\.zip$/i, ''));
+	const name = String(order.nome || file.name.replace(/\.zip$/i, '')), pack = await readFiles(files.filter(f => f !== json), name);
 	if (!pack.spr && !order.npc) throw new Error('Não achei um NPC nem um desenho nesse pacote.');
 	return build({ name, art: pack.art, text: String(order.npc || '') }, pack.spr ? (await putSprite(pack.spr, pack.act, name)).id : 0);
 }

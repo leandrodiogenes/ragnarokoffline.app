@@ -59,3 +59,4 @@ DROP TABLE IF EXISTS `midgard_mapmobs_hist`;
 DROP TABLE IF EXISTS `midgard_npcedit`;
 DROP TABLE IF EXISTS `midgard_npcedit_hist`;
 DROP TABLE IF EXISTS `midgard_npcedit_sprite`;
+DROP TABLE IF EXISTS `midgard_npcedit_arte`;

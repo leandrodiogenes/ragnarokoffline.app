@@ -40,7 +40,7 @@ namespace {
 
 using namespace npctexto;
 
-constexpr int32 LIFE = 500;               // ms entre um passo e outro de quem anda e faz gestos
+constexpr int32 FLOW = 60, LIFE = 500;               // ms entre um passo e outro de quem anda e faz gestos
 constexpr size_t SHOP_MAX = 100, GOES = 20, GO_BYTES = 40, SCENE_BYTES = 40;
 constexpr int32 CHECK = 3000;             // ms entre uma conferência e outra
 constexpr size_t NAME_BYTES = 23, TALK_BYTES = 1500, TOTAL_MAX = 500;
@@ -84,6 +84,8 @@ struct s_saved { std::string text, by; s_npc npc; };
 struct s_sprite { std::string file, name, by; bool walks = false; };   // nome em encodeURIComponent
 std::map<int32, s_saved> g_saved;
 std::map<int32, s_sprite> g_sprites;
+struct s_file { std::string name; bool gone = false; };   // nome em encodeURIComponent
+std::map<std::string, s_file> g_arts;     // artes de canto enviadas (#1240)
 std::map<int32, std::string> g_live;    // texto que está no mundo
 std::set<int32> g_broken;                 // avisados no log
 bool g_timer = false;
@@ -413,7 +415,7 @@ std::string parse(const std::string& text, s_npc& o) {
 			return "Pedido inválido.";
 	}
 	for (const auto& [k, v] : f)
-		if (std::strchr("enmpdzsafwtcblghkqouixjry", k[0]) == nullptr)
+		if (std::strchr("enmpdzsafwtcblghkqouixvjry", k[0]) == nullptr)
 			return "Pedido inválido.";
 	if (f["e"] != "0" && f["e"] != "1")
 		return "Pedido inválido.";
@@ -732,6 +734,10 @@ TIMER_FUNC(npcvida_timer) {
 	npcvida_tick();
 	return 0;
 }
+TIMER_FUNC(npcflow_timer) {
+	npcvida_flow();
+	return 0;
+}
 
 // ---------------------------------------------------------------- respostas
 
@@ -958,6 +964,69 @@ std::string drop_sprite(int32 id) {
 	tell_clients();
 	return sprites_json();
 }
+// ---------------------------------------------------------------- artes de canto enviadas (#1240)
+
+bool art_ok(const std::string& s) { return s.size() == 17 && s.compare(0, 5, "ro_c_") == 0 && s.compare(13, 4, ".png") == 0 && s.find_first_not_of("0123456789abcdef", 5) == 13; }
+std::string arts_json(int32 n = 0) {
+	std::string o;
+	for (const auto& [file, a] : g_arts)
+		o += (o.empty() ? "[\"" : ",[\"") + file + "\",\"" + a.name + "\"," + (a.gone ? "1" : "0") + "]";
+	return "ok|{\"n\":" + std::to_string(n) + ",\"a\":[" + o + "]}";
+}
+bool art_store(const std::string& file, const s_file& a, const std::string& by) {
+	const std::string set = "`nome` = '" + a.name + "', `fora` = " + (a.gone ? "1" : "0") + ", `por` = '" + by + "', `at` = UTC_TIMESTAMP()";
+	if (!run("INSERT INTO `midgard_npcedit_arte` SET `arquivo` = '" + file + "', " + set + " ON DUPLICATE KEY UPDATE " + set))
+		return false;
+	g_arts[file] = a;
+	return true;
+}
+std::string name_art(const std::string& file, const std::string& raw, const std::string& by) {
+	std::string name;
+	if (!art_ok(file) || !unpct(raw, name) || blank(name) || name.size() > 60)
+		return "err|Dê um nome de até 60 letras à arte.";
+	for (const unsigned char c : name)
+		if (c < 32)
+			return "err|Dê um nome de até 60 letras à arte.";
+	return art_store(file, { pct(name), false }, by) ? arts_json() : "err|Não consegui gravar; veja o log do servidor.";
+}
+/// Troca uma arte por outra em todo NPC que a usa; `to` vazio = tira. O arquivo continua no PC: o Histórico pode usar.
+std::string swap_art(const std::string& file, const std::string& to, const std::string& by) {
+	if (!art_ok(file) || (!to.empty() && (!art_ok(to) || to == file)))
+		return "err|Pedido inválido.";
+	const auto turn = [&](s_art& a) {
+		if (a.side < 0 || a.file != file)
+			return false;
+		if (to.empty())
+			a = {};
+		else
+			a.file = to;
+		return true;
+	};
+	std::map<int32, s_npc> all;
+	for (const auto& [id, s] : g_saved) {
+		s_npc npc = s.npc;
+		bool hit = turn(npc.art);
+		for (s_page& p : npc.pages)
+			hit = turn(p.art) || hit;
+		if (hit)
+			all[id] = npc;
+	}
+	for (const auto& [id, npc] : all) {
+		const std::string clean = quote_free(normal(npc));
+		if (store(id, clean, by) == 0)
+			return "err|Não consegui gravar; veja o log do servidor.";
+		g_saved[id] = { clean, by, npc };
+		g_broken.erase(id);
+	}
+	s_file old = g_arts.count(file) != 0 ? g_arts[file] : s_file{};
+	if (!to.empty() && !art_store(to, { old.name, false }, by))
+		return "err|Não consegui gravar; veja o log do servidor.";
+	old.gone = true;
+	if (!art_store(file, old, by))
+		return "err|Não consegui gravar; veja o log do servidor.";
+	npcedit_step();
+	return arts_json(static_cast<int32>(all.size()));
+}
 /// Leva um NPC, e com ele a cena inteira, mantendo a distância entre eles. Ou vão todos, ou nenhum.
 std::string move_scene(map_session_data& sd, int32 id, const std::string& map, int32 x, int32 y, const std::string& by) {
 	const s_npc from = g_saved[id].npc;
@@ -1004,6 +1073,14 @@ std::string handle(map_session_data& sd, const std::string& verb, std::istringst
 	if (verb == "apagados")
 		return old_rows("SELECT `h`.`id`, `h`.`at`, `h`.`por`, `h`.`x0` FROM `midgard_npcedit_hist` AS `h` LEFT JOIN `midgard_npcedit` AS `n` ON `n`.`id` = `h`.`id` WHERE `h`.`x1` = '' AND `n`.`id` IS NULL ORDER BY `h`.`hid` DESC LIMIT 30");
 	std::string word, rev, text;
+	if (verb == "artes")
+		return arts_json();
+	if (verb == "arte" || verb == "trocararte" || verb == "tirararte") {
+		const std::string by = pct(sd.status.name);
+		if (!(in >> word) || (verb != "tirararte" && !(in >> text)))
+			return "err|Pedido inválido.";
+		return verb == "arte" ? name_art(word, text, by) : swap_art(word, verb == "trocararte" ? text : "", by);
+	}
 	if (verb == "script") {   // o script que o formulário gera, para ver ou para virar script livre
 		s_npc npc;
 		if (!(in >> word >> text) || !digits(word))
@@ -1117,6 +1194,9 @@ void npcedit_init() {
 		return;
 	for (const auto& r : rows_of("SELECT `id`, `arquivo`, `nome`, `anda`, `por` FROM `midgard_npcedit_sprite`", 5))
 		g_sprites[num(r[0])] = { r[1], r[2], r[4], r[3] == "1" };
+	g_arts.clear();
+	for (const auto& r : rows_of("SELECT `arquivo`, `nome`, `fora` FROM `midgard_npcedit_arte`", 3))
+		g_arts[r[0]] = { r[1], r[2] == "1" };
 	for (const auto& r : rows_of("SELECT `id`, `x`, `por` FROM `midgard_npcedit`", 3)) {
 		s_npc npc;
 		if (const std::string why = parse(r[1], npc); !why.empty()) {
@@ -1132,6 +1212,8 @@ void npcedit_init() {
 		add_timer_interval(gettick() + CHECK, npcedit_timer, 0, 0, CHECK);
 		add_timer_func_list(npcvida_timer, "midgard_npcvida_timer");
 		add_timer_interval(gettick() + CHECK, npcvida_timer, 0, 0, LIFE);
+		add_timer_func_list(npcflow_timer, "midgard_npcflow_timer");
+		add_timer_interval(gettick() + CHECK, npcflow_timer, 0, 0, FLOW);
 		g_timer = true;
 	}
 }

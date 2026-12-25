@@ -32,7 +32,7 @@ export const CSS = `
 .nc-h{display:flex;gap:8px;align-items:center;min-height:28px}.nc-h b{flex:none}.nc-h .sum{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
 .nc textarea{height:62px;resize:none;width:100%;box-sizing:border-box}
 .nc-lb{color:var(--ui-tx-2);min-height:20px;display:flex;align-items:center}
-.nc-o{display:grid;grid-template-columns:minmax(120px,1.2fr) minmax(150px,1fr) minmax(130px,1fr) 128px 30px;gap:6px;align-items:center}
+.nc-o{display:grid;grid-template-columns:minmax(120px,1.2fr) minmax(150px,1fr) minmax(130px,1fr) 118px 28px 28px 28px;gap:5px;align-items:center}
 .nc-o .ui-select,.nc-o .ui-select select,.nc-o .ui-input{width:100%;box-sizing:border-box;min-width:0}.nc-o .ui-btn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .nc-end{display:grid;grid-template-columns:auto minmax(150px,1fr) minmax(130px,1fr);gap:8px;align-items:center}.nc-end .ui-select,.nc-end .ui-select select{width:100%}
 .nc-look{outline:2px solid var(--ui-warn);outline-offset:2px;border-radius:var(--ui-r-sm)}
@@ -108,7 +108,7 @@ export function create(ctx) {
 	function card(p, w, first) {
 		const rows = p.opts.map((o, i) => {
 			const a = actions(o.go, p, w.own, w.list), key = `${p.u}.${i}`, next = w.own.get(o.go);
-			return `<div class="nc-o" data-at="${key}"><input class="ui-input" data-ot="${key}" maxlength="60" placeholder="Ex.: Fazer alquimia" value="${esc(o.text)}">${select(`data-go="${key}"`, a.all, a.cur)}${target(o.go, key)}<button class="ui-btn sm" data-oc="${key}" title="Quem vê esta opção">${esc(condText(o.cond))}</button><button class="ui-iconbtn" data-ox="${key}" title="Tirar a opção">×</button></div>${next ? card(next, w, false) : ''}`;
+			return `<div class="nc-o" data-at="${key}"><input class="ui-input" data-ot="${key}" maxlength="60" placeholder="Ex.: Fazer alquimia" value="${esc(o.text)}">${select(`data-go="${key}"`, a.all, a.cur)}${target(o.go, key)}<button class="ui-btn sm" data-oc="${key}" title="Quem vê esta opção">${esc(condText(o.cond))}</button><button class="ui-iconbtn" data-ou="${key}" title="Subir: a resposta vai junto"${i ? '' : ' disabled'}>↑</button><button class="ui-iconbtn" data-od="${key}" title="Descer: a resposta vai junto"${i < p.opts.length - 1 ? '' : ' disabled'}>↓</button><button class="ui-iconbtn" data-ox="${key}" title="Tirar a opção">×</button></div>${next ? card(next, w, false) : ''}`;
 		}).join('');
 		const e = actions(p.go, p, w.own, w.list, true), next = p.opts.length ? null : w.own.get(p.go);
 		return `<div class="nc-card" data-u="${p.u}"><div class="nc-h"><b>${first ? 'O NPC fala' : 'O NPC responde'}</b><span class="hint sum" title="${esc(extras(p))}">${esc(extras(p))}</span><button class="ui-btn sm" data-more="${p.u}" title="Cobrar ou dar itens e zeny, curar, limitar, e uma arte ou um gesto só desta fala">Trocas, arte e gesto…</button></div>
@@ -152,6 +152,7 @@ export function create(ctx) {
 		if (!d) return;
 		if (d.oadd) { change(n => { const p = at(n, d.oadd); p.opts.push(blankOption('', p.opts.length ? blankGo() : { ...p.go })); if (p.opts.length === 1) p.go = blankGo(); }); reveal(d.oadd, at(ctx.npc(), d.oadd).opts.length - 1); }
 		else if (d.ox) { const [u, i] = d.ox.split('.'); change(n => { at(n, u).opts.splice(i, 1); }); }
+		else if (d.ou || d.od) { const [u, i] = (d.ou || d.od).split('.').map(Number), to = d.ou ? i - 1 : i + 1; change(n => { const o = at(n, u).opts; if (o[to]) [o[i], o[to]] = [o[to], o[i]]; }); }
 		else if (d.oc) condition(d.oc);
 		else if (d.gm) place(d.gm);
 		else if (d.more) more(Number(d.more));
