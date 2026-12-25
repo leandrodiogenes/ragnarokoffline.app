@@ -77,6 +77,44 @@ check('domínio apontado para este PC', call('GET', 'estado', origin=None, heade
 check('envio sem permissão', call('POST', 'pedidos', pack(), origin='http://site.com')[0] == 403)
 check('OPTIONS do envio', call('OPTIONS', 'pedidos')[0] == 204)
 
+# site liberado (#1285): só os da lista do launcher, só as rotas de quem envia
+STUDIO = 'https://ragstudio.control3.com.br'
+check('lista de sites: só https, só o endereço', configs.parse_sites(
+    'ragstudio.control3.com.br/app, HTTPS://A.com:8443/ http://b.com https://c.com:443;ftp://d https://u@e.com') == [STUDIO, 'https://a.com:8443', 'https://c.com'])
+check('o Studio já vem na lista', configs.parse_sites(configs.settings.DEFAULTS['ponte_sites']) == [STUDIO])
+configs.ponte_sites = lambda: [STUDIO]
+
+
+def site(method, path, origin=STUDIO, body=None, headers=None, host=None):
+    c = http.client.HTTPConnection('127.0.0.1', PORT, timeout=40)
+    c.request(method, path, body, {'Origin': origin, **({'Host': host} if host else {}), **(headers or {})})
+    r = c.getresponse()
+    raw = r.read()
+    c.close()
+    return r.status, r.headers.get('Access-Control-Allow-Origin'), json.loads(raw) if raw else {}, r.headers
+
+
+check('site liberado: estado', site('GET', '/v1/ponte/estado')[:2] == (200, STUDIO))
+s, cors, _, h = site('OPTIONS', '/v1/ponte/pedidos', headers={
+    'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type', 'Access-Control-Request-Private-Network': 'true'})
+check('site liberado: OPTIONS do envio', (s, cors, h.get('Access-Control-Allow-Private-Network')) == (204, STUDIO, 'true') and 'content-type' in h['Access-Control-Allow-Headers'], (s, dict(h)))
+s, cors, sent, _ = site('POST', '/v1/ponte/pedidos', body=pack(chave='site:1'), headers={'Content-Type': 'application/zip'})
+check('site liberado: envio', (s, cors) == (200, STUDIO) and sent.get('estado') == 'na_fila', (s, sent))
+pid = sent.get('pedido', 'x')
+check('site liberado: consulta', site('GET', f'/v1/ponte/pedidos/{pid}')[2].get('chave') == 'site:1')
+closed = [site('GET', f'/v1/ponte/espera?cliente={A}&gm=1'), site('GET', f'/v1/ponte/pedidos/{pid}/zip'),
+          site('POST', f'/v1/ponte/pedidos/{pid}/resultado', body=b'{}'),
+          site('OPTIONS', f'/v1/ponte/pedidos/{pid}/resultado', headers={'Access-Control-Request-Method': 'POST'}),
+          site('GET', '/v1/lista'), site('GET', '/v1/itens/estado'), site('POST', '/v1/itens/limpar', body=b'{}'), site('OPTIONS', '/v1/salvar')]
+check('site liberado: rotas do client e o resto da porta fechados', all(r[:2] == (403, None) for r in closed), [r[:2] for r in closed])
+check('site liberado: o jogo não foi dado como aberto', call('GET', 'estado')[1]['jogo'] == 'fechado')
+check('site liberado: cancelar', site('POST', f'/v1/ponte/pedidos/{pid}/cancelar', body=b'')[2].get('estado') == 'cancelado')
+check('outro site', site('GET', '/v1/ponte/estado', origin='https://site.com')[:2] == (403, None))
+check('o mesmo site sem https', site('GET', '/v1/ponte/estado', origin=STUDIO.replace('https', 'http'))[:2] == (403, None))
+check('site liberado por um domínio apontado para este PC', site('GET', '/v1/ponte/estado', host='site.com')[:2] == (403, None))
+configs.ponte_sites = lambda: []
+check('lista vazia: nenhum site', site('GET', '/v1/ponte/estado')[:2] == (403, None) and site('OPTIONS', '/v1/ponte/pedidos')[0] == 403)
+
 # conferência do pacote
 refused('não é zip', b'oi' * 50, 'não é um .zip')
 refused('zip cortado', pack()[:80], 'cortado')
