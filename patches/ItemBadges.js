@@ -17,6 +17,9 @@
  *       refreshFlags()   // o dado do teste mudou (ex.: chegou do servidor): redesenha os slots vivos
  *     A cor vira a variável CSS --ib-flag-<nome> no :root.
  *
+ *   - "N" embaixo à direita (épico 69): visual que o Armário da conta ainda não tem. Só em item que é do jogador (tem `index`:
+ *     Mochila, Kafra, Carrinho, Equipamento); quem diz é o Armario.js, pelo setNew(teste) / refreshNew().
+ *
  * Uso (atalho global, sem import, para não criar dependência circular):
  *   globalThis.__itemBadges?.decorate(slotEl, item);           // um slot
  *   globalThis.__itemBadges?.decorateAll(root, i => item(i));  // todos .item[data-index]
@@ -100,6 +103,36 @@ export function refreshFlags() {
 	}
 }
 
+// ---------------------------------------------------------------- visual novo (Armário, épico 69)
+let isNew = null;
+export function setNew(test) { isNew = test; refreshNew(); }
+/** Põe ou tira o "N" de um slot. true = tem. */
+function paintNew(el, item) {
+	let on = false;
+	try { on = !!(isNew && item && item.index !== undefined && isNew(item)); } catch (_e) { on = false; }
+	let mark = el.querySelector(':scope > i.ib-novo');
+	if (!on) mark?.remove();
+	else if (!mark) {
+		mark = document.createElement('i');
+		mark.className = 'ib-novo';
+		mark.textContent = 'N';
+		el.append(mark);
+	}
+	return on;
+}
+/** A coleção mudou: refaz só o "N" dos slots que ainda estão na tela. */
+export function refreshNew() {
+	for (const el of live) {
+		if (!el.isConnected) { live.delete(el); continue; }
+		if (paintNew(el, el.__ibItem)) host(el);
+	}
+}
+/** O selo é absoluto: o slot precisa de position. */
+function host(el) {
+	const pos = getComputedStyle(el).position;
+	if (!pos || pos === 'static') el.classList.add('ib-host');
+}
+
 // ItemType: ARMOR 4, WEAPON 5, PETEGG 7, PETARMOR 8, SHADOWGEAR 12
 const NON_STACK = new Set([4, 5, 7, 8, 12]);
 
@@ -145,6 +178,12 @@ i.ib-lv {
 	text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
 }
 i.ib-lv.ok { color: #5fe08a; }
+/* visual novo para o Armário (épico 69); equipamento não mostra quantidade, então o canto é livre */
+i.ib-novo {
+	position: absolute; right: 0; bottom: 0; z-index: 2; pointer-events: none; width: 11px !important; height: 11px !important; box-sizing: border-box !important;
+	border-radius: 50%; background: var(--ui-ac); color: var(--ui-on-ac); font: bold 8px/11px Arial, sans-serif; font-style: normal; text-align: center;
+	box-shadow: 0 0 0 1px #000;
+}
 .ib-nostack > .amount { display: none !important; }
 /* bolinhas dos afixos (runas): uma por afixo, cor da raridade (AffixRarity) */
 span.ib-aff {
@@ -260,10 +299,8 @@ export function decorate(el, item) {
 		low.textContent = '▼';
 		low.classList.toggle('ok', meta.canEquipNow(item) === true);
 	}
-	if (text || affs.length || level || lv || flagged) {
-		const pos = getComputedStyle(el).position;
-		if (!pos || pos === 'static') el.classList.add('ib-host');
-	}
+	const fresh = paintNew(el, item);
+	if (text || affs.length || level || lv || flagged || fresh) host(el);
 }
 
 /** Todos os `.item[data-index]` de uma raiz. */
@@ -275,6 +312,6 @@ export function decorateAll(root, getItem) {
 	});
 }
 
-const ItemBadges = { decorate, decorateAll, stackable, refineText, addFlag, removeFlag, flagOf, refreshFlags };
+const ItemBadges = { decorate, decorateAll, stackable, refineText, addFlag, removeFlag, flagOf, refreshFlags, setNew, refreshNew };
 globalThis.__itemBadges = ItemBadges;
 export default ItemBadges;

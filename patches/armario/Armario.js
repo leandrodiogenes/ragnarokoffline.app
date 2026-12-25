@@ -1,0 +1,207 @@
+/**
+ * UI/Components/ArmarioWindow/Armario.js — a coleção de visuais da conta (épico 69), sem tela. A janela (ArmarioWindow.js), o selo no slot
+ * (ItemBadges), a linha do tooltip, o menu do item, a Reciclagem e os filtros das grades leem daqui. Regras e protocolo: armario.hpp.
+ *
+ * Visual = lugar + View (o desenho): vários itens com o mesmo desenho são um visual só. Chave: "<lugar>.<view>", a mesma do servidor.
+ *
+ *   import Armario from 'UI/Components/ArmarioWindow/Armario.js';      // sem import (evita ciclo): globalThis.__armario
+ *   Armario.look(item)            // { key, p, v } ou null (o item não aparece na cabeça nem na capa); p: 0 topo, 1 meio, 2 baixo, 3 capa
+ *   Armario.state(item)           // 'tem' | 'novo' | '' ('' = sem visual, não identificado, sem desenho no client ou coleção ainda não lida)
+ *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, gm, me, have, wish, sets }
+ *   await Armario.catalog()       // Map chave -> { key, p, v, ids } de todo visual que tem desenho no client
+ *   await Armario.register(keys)  // registra na conta (não gasta o item)
+ *   await Armario.ask('vestir ...')   Armario.onChange(fn)
+ */
+import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
+import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
+import ItemBadges from 'UI/Components/ItemBadges/ItemBadges.js';
+import ItemMenu from 'UI/Components/ItemMenu/ItemMenu.js';
+import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
+import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import Preferences from 'Core/Preferences.js';
+import Session from 'Engine/SessionStorage.js';
+
+const CMD = 'armui';
+/** Lugares na ordem do servidor; `part` = campo do CharSprite. */
+export const PLACES = [
+	{ id: 0, name: 'Cabeça, topo', short: 'Topo', part: 'accessory2', loc: 'Head_Top' },
+	{ id: 1, name: 'Cabeça, meio', short: 'Meio', part: 'accessory3', loc: 'Head_Mid' },
+	{ id: 2, name: 'Cabeça, baixo', short: 'Baixo', part: 'accessory', loc: 'Head_Low' },
+	{ id: 3, name: 'Capa', short: 'Capa', part: 'robe', loc: 'Garment' },
+];
+/** Conjunto fixo do servidor: nada por cima do equipamento. */
+export const ONLY_GEAR = 4000000000;
+export const HIDDEN = -1;
+
+export const prefs = Preferences.get('Armario', { badge: true, wish: true }, 1.0);
+const listeners = new Set();
+let transport = null, loading = null, looks = new Map(), cat = null, catting = null;
+export let data = null;
+
+export const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
+function emit() {
+	ItemBadges.refreshNew?.();
+	for (const fn of listeners) { try { fn(); } catch (error) { console.error('[Armario]', error); } }
+}
+
+export function setTransport(fn) { transport = fn; }
+export const ask = (line, timeout) => call(CMD, line, timeout);
+/** Pedido a outro módulo do servidor pelo mesmo transporte (ex.: onde cai, no Atlas). */
+export async function call(cmd, line, timeout = 15000) {
+	if (!transport) throw Error('Servidor indisponível.');
+	const text = String(await transport(cmd, line, timeout)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1) || '{}');
+}
+
+// ---------------------------------------------------------------- textos livres (nome de conjunto) em base64url, como nas builds
+export const enc = s => { let b = ''; for (const x of new TextEncoder().encode(String(s).trim())) b += String.fromCharCode(x); return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+export const dec = s => { try { return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); } catch { return ''; } };
+
+// ---------------------------------------------------------------- visual de um item
+const idOf = item => Number(item?.ITID ?? item) || 0;
+/** Mesma regra do servidor (armario.cpp, lugar_de): só peça de armadura com View; de vários lugares, vale o mais alto. */
+export function look(item) {
+	const id = idOf(item);
+	if (!id) return null;
+	if (looks.has(id)) return looks.get(id);
+	let out = null;
+	const m = ItemMeta.get(id), v = m?.type === 'Armor' && m.loc ? Number(ItemMeta.view(id)) || 0 : 0;
+	if (v) {
+		const locs = new Set(m.loc.map(n => n.replace(/^Costume_/, '')));
+		const place = PLACES.find(p => locs.has(p.loc));
+		if (place) out = { key: `${place.id}.${v}`, p: place.id, v };
+	}
+	looks.set(id, out);
+	return out;
+}
+/** O desenho existe no client? Só responde depois do catalog() (antes, a dúvida não vira selo). */
+const drawn = l => !!cat?.has(l.key);
+
+export function state(item) {
+	if (!data?.on) return '';
+	const l = look(item);
+	if (!l || (typeof item === 'object' && item.IsIdentified !== undefined && !item.IsIdentified)) return '';
+	return data.have.has(l.key) ? 'tem' : drawn(l) ? 'novo' : '';
+}
+
+/** Todo visual com desenho no client. Lido uma vez; `reset()` depois de o editor criar item ou desenho. */
+export function catalog() {
+	if (cat) return Promise.resolve(cat);
+	return catting ||= (async () => {
+		await ItemVisual.spriteIndex();
+		const all = new Map();
+		for (const id of ItemMeta.ids()) {
+			const l = look(id);
+			if (!l) continue;
+			const g = all.get(l.key);
+			if (g) g.ids.push(Number(id));
+			else all.set(l.key, { ...l, ids: [Number(id)] });
+		}
+		let known = false;
+		for (const [key, g] of all) {
+			const s = ItemVisual.spriteState(g.ids[0]);
+			if (s === 'unknown') continue;   // lista de sprites não veio: fica como está, para não esvaziar o armário
+			known = true;
+			if (s !== 'yes') all.delete(key);
+		}
+		if (known) cat = all;
+		return all;
+	})().finally(() => { catting = null; });
+}
+export function reset() { looks = new Map(); cat = null; }
+
+// ---------------------------------------------------------------- coleção
+const setOf = c => ({ id: c[0], name: dec(c[1]) || `Conjunto ${c[0]}`, look: c.slice(2, 6) });
+export function load() {
+	return loading ||= (async () => {
+		const r = await ask('get');
+		const map = rows => new Map(rows.map(([p, v, id]) => [`${p}.${v}`, id]));
+		data = { on: !!r.on, preco: r.preco, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf) };
+		await catalog();
+		emit();
+		return data;
+	})().finally(() => { loading = null; });
+}
+/** O que a conta tem agora: Map chave -> { n: cópias, extra: com refino, carta ou afixo, id: item com mais cópias }. */
+export async function owned() {
+	const out = new Map(), best = new Map();
+	for (const [id, n, extra] of (await ask('tenho', 30000)).i) {
+		const l = look(id);
+		if (!l) continue;
+		const o = out.get(l.key) || { n: 0, extra: 0, id };
+		o.n += n; o.extra += extra;
+		if (n > (best.get(l.key) || 0)) { best.set(l.key, n); o.id = id; }
+		out.set(l.key, o);
+	}
+	return out;
+}
+export async function register(keys) {
+	const r = await ask(`reg ${keys.join(',')}`, 30000);
+	await load();
+	return r;
+}
+export async function wish(key, id, on) {
+	await ask(`desejo ${key.replace('.', ' ')} ${id} ${on ? 1 : 0}`);
+	if (on) data.wish.set(key, id); else data.wish.delete(key);
+	emit();
+}
+
+// ---------------------------------------------------------------- selo, tooltip e menu do item
+export function setPref(key, on) { prefs[key] = !!on; prefs.save?.(); emit(); }
+ItemBadges.setNew?.(item => prefs.badge && state(item) === 'novo');
+ItemTooltip.setArmario?.(item => {
+	const s = state(item);
+	return s ? { has: s === 'tem', wish: s === 'novo' && data.wish.has(look(item).key) } : null;
+});
+
+const fail = error => NotifyCenter.aviso({ icon: '⚠', title: 'Armário', text: error.message });
+async function menuRegister(key, name) {
+	try {
+		const r = await register([key]);
+		NotifyCenter.aviso({ icon: '👒', title: 'Visual registrado', text: `${name}${r.z ? ` (−${r.z.toLocaleString('pt-BR')} z)` : ''}. O item continua com você.`, cls: 'rank' });
+	} catch (error) { fail(error); }
+}
+ItemMenu.registrar((item, where) => {
+	if (where === 'slot-inerte' || !data?.on) return [];
+	const s = state(item), l = s && look(item);
+	if (!l) return [];
+	const id = idOf(item), name = itemName(id), mine = ['inventory', 'storage', 'equipment', 'cart'].includes(where), wished = data.wish.has(l.key);
+	return [{
+		label: 'Armário', icon: '👒', submenu: [
+			{ label: 'Registrar o visual', disabled: s === 'tem' || !mine, hint: s === 'tem' ? 'Já está no Armário' : mine ? 'Guarda só o desenho; o item continua seu' : 'Só de um item que é seu', action: () => menuRegister(l.key, name) },
+			{ label: 'Provar', hint: 'Abre o Armário com este visual no seu personagem; só você vê', action: () => globalThis.__armarioWindow?.tryLook(l.key, id) },
+			{ label: wished ? 'Tirar dos desejos' : 'Pôr nos desejos', disabled: s === 'tem', hint: s === 'tem' ? 'Já está no Armário' : 'Avisa quando cair ou aparecer no Mercado', action: () => wish(l.key, id, !wished).catch(fail) },
+		],
+	}];
+}, { lugar: 'meio', ordem: 40 });
+
+// ---------------------------------------------------------------- leitura no login e avisos do servidor
+let conta = 0;
+/** A cada mapa carregado (ArmarioIcon.onAppend): lê a coleção uma vez por conta, sem pressa. */
+export function start() {
+	if (!transport || !Session.Entity || (data && conta === Session.AID)) return;
+	conta = Session.AID;
+	setTimeout(() => load().catch(() => { conta = 0; }), 3000);
+}
+/** "@@event armario desejo <lugar> <view> <item> <personagem>" e "mercado <lugar> <view> <item> <preço>"; o resto é da janela. */
+export function serverEvent(text) {
+	const [kind, , , item, ...rest] = String(text).split(' ');
+	if (kind !== 'desejo' && kind !== 'mercado') return;
+	if (!prefs.wish) return;
+	const id = Number(item), name = itemName(id);
+	const open = () => (kind === 'mercado' ? globalThis.__mercadoRapido?.openFor?.(id, { aba: 'ofertas', acao: 'comprar' }) : globalThis.__armarioWindow?.tryLook(look(id)?.key, id));
+	NotifyCenter.aviso({
+		icon: '👒', cls: 'fav', click: open,
+		title: kind === 'mercado' ? 'Desejo à venda no Mercado' : 'Visual que você queria!',
+		text: kind === 'mercado' ? `${name}, a partir de ${Number(rest[0]).toLocaleString('pt-BR')} z` : `${name} está com ${rest.join(' ')}. Registre no Armário.`,
+	});
+}
+window.addEventListener('ro-mobvisual', reset);
+
+const Armario = {
+	PLACES, ONLY_GEAR, HIDDEN, prefs, setPref, look, state, catalog, reset, load, owned, register, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
+	get data() { return data; },
+};
+globalThis.__armario = Armario;
+export default Armario;

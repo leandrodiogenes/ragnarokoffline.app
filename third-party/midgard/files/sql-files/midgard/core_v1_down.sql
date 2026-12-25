@@ -60,3 +60,7 @@ DROP TABLE IF EXISTS `midgard_npcedit`;
 DROP TABLE IF EXISTS `midgard_npcedit_hist`;
 DROP TABLE IF EXISTS `midgard_npcedit_sprite`;
 DROP TABLE IF EXISTS `midgard_npcedit_arte`;
+DROP TABLE IF EXISTS `midgard_armario_visual`;
+DROP TABLE IF EXISTS `midgard_armario_desejo`;
+DROP TABLE IF EXISTS `midgard_armario_conjunto`;
+DROP TABLE IF EXISTS `midgard_armario_char`;

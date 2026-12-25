@@ -51,10 +51,12 @@
 #include "client_data.hpp"
 #include "compendium.hpp"
 #include "alquimia.hpp"
+#include "armario.hpp"
 #include "cozinha.hpp"
 #include "cozinha_receitas.hpp"
 #include "mesa.hpp"
 #include "forge.hpp"
+#include "grupo.hpp"
 #include "legacy.hpp"
 #include "name_change.hpp"
 #include "caixas.hpp"
@@ -4124,6 +4126,222 @@ void midgard_selftest() {
 		ie("10 since 0");
 		check("itemedit: só GM grava, todo jogador lê o since", gm && has("\"v\":"));
 		sd->group = group;
+	}
+	{  // Armário de visuais (épico 69): registrar, escolher, mapas, conjuntos, membro do grupo sem client, troca sozinha, desejos.
+		auto ar = [](map_session_data* s, const std::string& t) { midgard::armario_ui(0, s, t.c_str()); };
+		auto has = [](const std::string& t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
+		auto id_of = []() { return midgard::ui_last_reply.substr(midgard::ui_last_reply.find(':') + 1, midgard::ui_last_reply.find('}') - midgard::ui_last_reply.find(':') - 1); };
+		// três chapéus de topo com desenhos diferentes, um de vários lugares, um costume de topo e uma capa
+		t_itemid h1 = 0, h2 = 0, h3 = 0, multi = 0, cos = 0, capa = 0;
+		for (const auto& [id, d] : item_db) {
+			if (d->type != IT_ARMOR || d->look == 0) continue;
+			if (d->equip == EQP_HEAD_TOP) { if (!h1) h1 = id; else if (!h2 && d->look != itemdb_search(h1)->look) h2 = id; else if (!h3 && h2 && d->look != itemdb_search(h1)->look && d->look != itemdb_search(h2)->look) h3 = id; }
+			if (!multi && d->equip == (EQP_HEAD_TOP | EQP_HEAD_MID)) multi = id;
+			if (!cos && d->equip == EQP_COSTUME_HEAD_TOP) cos = id;
+			if (!capa && (d->equip == EQP_GARMENT || d->equip == EQP_COSTUME_GARMENT)) capa = id;
+		}
+		auto look = [](t_itemid id) { return static_cast<int32>(itemdb_search(id)->look); };
+		auto L = [&](t_itemid id) { return std::to_string(look(id)); };
+		ShowInfo("MGT armario: itens %u %u %u multi %u costume %u capa %u\n", h1, h2, h3, multi, cos, capa);
+		block_list* was_prev = sd->prev;
+		const int16 was_m = sd->m;
+		const auto was_state = sd->state;
+		const mmo_charstatus was_status = sd->status;
+		block_list fim{};
+		const int16 cidade = map_mapname2mapid("prontera"), campo = map_mapname2mapid("prt_fild08");
+		const bool town = map_getmapflag(cidade, MF_TOWN) != 0;
+		map_setmapflag(cidade, MF_TOWN, true);
+		sd->prev = &fim;
+		sd->m = campo;
+		sd->state.active = sd->state.pc_loaded = true;
+		sd->id = sd->status.account_id;
+		sd->vd.look[LOOK_BASE] = 1;
+		for (int32 i = 0; i < MAX_INVENTORY; ++i) put(i, 0, 0, 0);
+		std::fill(std::begin(sd->equip_index), std::end(sd->equip_index), static_cast<int16>(-1));
+		map_addiddb(sd);
+		put(0, h1, 1, 7001); put(1, h2, 2, 7002); put(2, capa, 1, 7003);
+		sd->inventory.u.items_inventory[1].refine = 4;
+		ar(sd, "1 tenho");
+		check("armario: mostra o que a conta tem, com refino a parte", has("[" + std::to_string(h1) + ",1,0]") && has("[" + std::to_string(h2) + ",2,2]") && has("[" + std::to_string(capa) + ",1,0]"));
+		ar(sd, "2 reg 0." + L(h3));
+		check("armario: recusa visual que a conta nao tem", has("err|"));
+		ar(sd, "3 vestir " + std::to_string(sd->status.char_id) + " " + L(h1) + " 0 0 0");
+		check("armario: so usa visual registrado", has("err|"));
+		ar(sd, "4 reg 0." + L(h1) + ",0." + L(h2) + ",3." + L(capa));
+		const bool tres = has("\"n\":3");
+		ar(sd, "5 reg 0." + L(h1));
+		check("armario: registra de uma vez, repetir nao faz nada e o item fica", tres && has("\"n\":0") && sd->inventory.u.items_inventory[0].nameid == h1 && sd->inventory.u.items_inventory[1].refine == 4);
+		midgard::set_config_int("armario", "preco", 1000, "teste");
+		put(3, h3, 1, 7004);
+		sd->status.zeny = 999;
+		ar(sd, "6 reg 0." + L(h3));
+		const bool pobre = has("err|Faltam 1 z");
+		sd->status.zeny = 5000;
+		ar(sd, "7 reg 0." + L(h3));
+		check("armario: preco cobra uma vez e recusa sem zeny", pobre && has("\"n\":1,\"z\":1000") && sd->status.zeny == 4000);
+		midgard::set_config_int("armario", "preco", 0, "teste");
+		const std::string me = std::to_string(sd->status.char_id);
+		sd->equip_index[EQI_HEAD_TOP] = 0;   // veste o h1
+		pc_set_costume_view(sd);
+		const bool puro = sd->status.head_top == look(h1);
+		ar(sd, "8 vestir " + me + " " + L(h2) + " 0 0 " + L(capa));
+		check("armario: aparece por cima do equipamento e com o lugar vazio", puro && has("ok|") && sd->status.head_top == look(h2) && sd->status.robe == look(capa) && sd->vd.look[LOOK_HEAD_TOP] == look(h2));
+		sd->equip_index[EQI_HEAD_TOP] = -1;
+		pc_set_costume_view(sd);
+		check("armario: tirar o item nao tira o visual", sd->status.head_top == look(h2));
+		sd->equip_index[EQI_HEAD_TOP] = 0;
+		ar(sd, "9 vestir " + me + " -1 0 0 0");
+		check("armario: escondido nao mostra nem o equipamento", sd->status.head_top == 0 && sd->status.robe == 0);
+		ar(sd, "10 vestir " + me + " " + L(h2) + " 0 0 0");
+		map_setmapflag(campo, MF_NOCOSTUME, true);
+		pc_set_costume_view(sd);
+		const bool nocos = sd->status.head_top == look(h1);
+		map_setmapflag(campo, MF_NOCOSTUME, false);
+		pc_set_costume_view(sd);
+		sd->setlook_head_top = 77;
+		pc_set_costume_view(sd);
+		check("armario: mapa sem costume mostra o equipamento e o script fica por cima", nocos && sd->status.head_top == 77);
+		sd->setlook_head_top = 0;
+		pc_set_costume_view(sd);
+		midgard::set_config_int("armario", "ligado", 0, "teste");
+		pc_set_costume_view(sd);
+		const bool off = sd->status.head_top == look(h1);
+		midgard::set_config_int("armario", "ligado", 1, "teste");
+		pc_set_costume_view(sd);
+		check("armario: desligado volta ao equipamento", off && sd->status.head_top == look(h2));
+		if (multi != 0) {
+			put(4, multi, 1, 7005);
+			sd->equip_index[EQI_HEAD_TOP] = sd->equip_index[EQI_HEAD_MID] = 4;
+			ar(sd, "11 vestir " + me + " 0 0 0 0");
+			check("armario: peca de dois lugares desenha so no de cima", sd->status.head_top == look(multi) && sd->status.head_mid == 0);
+			sd->equip_index[EQI_HEAD_TOP] = sd->equip_index[EQI_HEAD_MID] = -1;
+		}
+		// conjuntos
+		ar(sd, "12 salvar 0 UGFzc2Vpbw " + L(h1) + " 0 0 0");
+		const std::string c1 = id_of();
+		ar(sd, "13 salvar 0 QmF0YWxoYQ " + L(h2) + " -1 0 " + L(capa));
+		const std::string c2 = id_of();
+		ar(sd, "14 salvar 0 a'b " + L(h2) + " 0 0 0");
+		const bool nome = has("err|");
+		ar(sd, "15 get");
+		check("armario: conjuntos na conta e nome conferido", nome && c1 != c2 && has("[" + c1 + ",\"UGFzc2Vpbw\"," + L(h1) + ",0,0,0]") && has("[" + c2 + ",\"QmF0YWxoYQ\"," + L(h2) + ",-1,0," + L(capa) + "]"));
+		ar(sd, "16 vestir " + me + " conj " + c1);
+		const bool veste = sd->status.head_top == look(h1);
+		ar(sd, "17 salvar " + c1 + " UGFzc2Vpbw " + L(h3) + " 0 0 0");
+		check("armario: mudar o conjunto muda quem esta usando", veste && sd->status.head_top == look(h3));
+		// membro do grupo sem client: outra conta de login, ligada à principal; nunca passa pela conexão
+		map_session_data* m2 = new map_session_data();
+		m2->status.account_id = 2000009;
+		m2->status.char_id = 150998;
+		safestrncpy(m2->status.name, "Membro", NAME_LENGTH);
+		m2->id = 2000009;
+		m2->type = BL_PC;
+		m2->fd = 0;
+		m2->vars_ok = true;
+		m2->group = player_group_db.find(0);
+		m2->regs.vars = i64db_alloc(DB_OPT_BASE);
+		m2->prev = &fim;
+		m2->m = campo;
+		m2->state.active = m2->state.pc_loaded = true;
+		m2->vd.look[LOOK_BASE] = 1;
+		std::fill(std::begin(m2->equip_index), std::end(m2->equip_index), static_cast<int16>(-1));
+		Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `midgard_grupo_conta` (`account_id`, `principal_id`, `char_id`, `criado`) VALUES (2000009, 2000001, 150998, NOW())");
+		Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `char` (`char_id`, `account_id`, `char_num`, `name`, `class`, `base_level`) VALUES (150998, 2000009, 0, 'Membro', 4256, 200)");
+		Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `char` (`char_id`, `account_id`, `char_num`, `name`, `class`, `base_level`) VALUES (150997, 2000001, 5, 'Fora', 4255, 190)");
+		Sql_QueryStr(mmysql_handle, "INSERT IGNORE INTO `char` (`char_id`, `account_id`, `char_num`, `name`, `class`, `base_level`) VALUES (150996, 2000077, 0, 'Alheio', 0, 1)");
+		sd->group = player_group_db.find(99);
+		midgard::grupo_ui(0, sd, "19 estado");   // relê as contas ligadas
+		sd->group = player_group_db.find(0);
+		map_addiddb(m2);
+		check("armario: membro e da mesma conta", midgard::conta_de(*m2) == 2000001);
+		ar(sd, "20 vestir 150998 conj " + c2);
+		check("armario: membro sem client muda na hora, sem trocar para ele", has("ok|") && m2->status.head_top == look(h2) && m2->status.robe == look(capa) && m2->vd.look[LOOK_HEAD_TOP] == look(h2) && sd->status.head_top == look(h3));
+		ar(sd, "21 auto 150998 1 " + c1 + " " + c2);
+		const bool fica = m2->status.head_top == look(h2);
+		m2->m = cidade;
+		midgard::armario_tick(gettick());
+		const bool foi = m2->status.head_top == look(h3) && m2->status.robe == 0;
+		m2->m = campo;
+		midgard::armario_tick(gettick());
+		check("armario: troca sozinha do membro na cidade e na caca, pelo servidor", fica && foi && m2->status.head_top == look(h2) && m2->status.robe == look(capa));
+		ar(sd, "22 vestir 150998 0 0 0 0");
+		midgard::armario_tick(gettick());
+		const bool manual = m2->status.head_top == 0;
+		m2->m = cidade;
+		pc_set_costume_view(m2);   // caminho do LoadEndAck
+		check("armario: escolha a mao vale ate mudar de lugar", manual && m2->status.head_top == look(h3));
+		ar(sd, "23 vestir 150996 conj " + c1);
+		const bool alheio = has("err|");
+		ar(sd, "24 vestir " + me + ",150998,150997 conj " + c2);
+		const bool todos = has("ok|") && sd->status.head_top == look(h2) && m2->status.head_top == look(h2);
+		ar(sd, "25 grupo");
+		check("armario: uniforme vale para todos, tambem para quem esta fora, e so para a conta", alheio && todos && has("[150997,\"Fora\",4255,190,0,") && has("[150998,\"Membro\",") && !has("Alheio")
+			&& has("[" + L(h2) + ",-1,0," + L(capa) + "]," + c2 + ",0,0,0,0]"));
+		Sql_QueryStr(mmysql_handle, ("INSERT INTO `inventory` (`char_id`, `nameid`, `amount`, `equip`, `identify`) VALUES (150997, " + std::to_string(h1) + ", 1, 256, 1), (150997, " + std::to_string(cos) + ", 1, 1024, 1)").c_str());
+		ar(sd, "26 grupo");
+		check("armario: equipamento de quem esta fora, costume por cima", has(",[" + L(cos) + ",0,0,0],[" + L(h2)));
+		ar(sd, "27 tenho");
+		check("armario: conta tambem o que esta com quem esta fora", has("[" + std::to_string(cos) + ",1,0]"));
+		Sql_QueryStr(mmysql_handle, ("INSERT INTO `storage` (`account_id`, `nameid`, `amount`, `identify`, `refine`) VALUES (2000001, " + std::to_string(cos) + ", 1, 1, 7), (2000001, " + std::to_string(cos) + ", 1, 0, 0)").c_str());
+		auto kafra = std::make_shared<s_storage_table>();   // no jogo a lista das páginas vem do char-server
+		safestrncpy(kafra->table, "storage", sizeof(kafra->table));
+		storage_db[0] = kafra;
+		ar(sd, "28 tenho");
+		storage_db.erase(0);
+		check("armario: conta a Kafra, menos o nao identificado", has("[" + std::to_string(cos) + ",2,1]"));
+		// só o equipamento, fixo
+		ar(sd, "29 auto " + me + " 1 4000000000 " + c1);
+		sd->equip_index[EQI_HEAD_TOP] = 0;
+		sd->m = cidade;
+		midgard::armario_tick(gettick());
+		check("armario: na cidade so o equipamento", sd->status.head_top == look(h1));
+		sd->m = campo;
+		midgard::armario_tick(gettick());
+		const bool volta = sd->status.head_top == look(h3);
+		// reinício: tudo volta do banco
+		midgard::armario_final();
+		midgard::armario_init();
+		pc_set_costume_view(sd);
+		pc_set_costume_view(m2);
+		ar(sd, "30 get");
+		check("armario: volta igual depois de reiniciar", volta && sd->status.head_top == look(h3) && m2->status.head_top == look(h2) && has("[0," + L(h1) + ",") && has("[" + c1 + ",\"UGFzc2Vpbw\""));
+		ar(sd, "31 excluir " + c1);
+		pc_set_costume_view(sd);
+		ar(sd, "32 grupo");
+		check("armario: excluir o conjunto mantem a aparencia e tira das trocas", sd->status.head_top == look(h3) && !has("," + c1 + ",1,") && !has(",4000000000," + c1 + ","));
+		// desejos
+		ar(sd, "33 desejo 0 " + L(h1) + " " + std::to_string(h1) + " 1");
+		const bool ja = has("err|");
+		ar(sd, "34 desejo 0 " + L(cos) + " " + std::to_string(cos) + " 1");
+		ar(sd, "35 get");
+		const bool quer = has("\"d\":[[0," + L(cos) + "," + std::to_string(cos) + "]]");
+		midgard::armario_tick(gettick() + 61000);   // olha o Mercado sem ninguém conectado
+		ar(sd, "36 reg 0." + L(cos));
+		ar(sd, "37 get");
+		check("armario: desejo entra, e sai ao registrar", ja && quer && has("\"d\":[]") && has("[0," + L(cos) + ","));
+		ar(sd, "38 ligar 0");
+		const bool gm = has("err|Só GM");
+		ar(sd, "39 vestir " + me + " 1;DROP 0 0 0");
+		const bool lixo = has("err|");
+		ar(sd, "40 reg 0.1');--");
+		check("armario: so GM configura e pedido torto e recusado", gm && lixo && has("err|"));
+		{   // custo do gancho para quem usa
+			const t_tick t0 = gettick_nocache();
+			for (int32 i = 0; i < 200000; ++i) midgard::armario_view(*sd);
+			ShowInfo("MGT armario: 200 mil ganchos em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t0)));
+			const t_tick t1 = gettick_nocache();
+			ar(sd, "41 tenho");
+			ShowInfo("MGT armario: tenho em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t1)));
+		}
+		map_deliddb(m2);
+		map_deliddb(sd);
+		map_setmapflag(cidade, MF_TOWN, town);
+		sd->status = was_status;
+		sd->state = was_state;
+		sd->prev = was_prev;
+		sd->m = was_m;
+		std::fill(std::begin(sd->equip_index), std::end(sd->equip_index), static_cast<int16>(-1));
+		for (int32 i = 0; i < 6; ++i) put(i, 0, 0, 0);
 	}
 	int32 count = 0;
 	for (const auto& [id, data] : item_db)

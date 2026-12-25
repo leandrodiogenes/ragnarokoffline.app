@@ -59,6 +59,7 @@
 #include "cozinha.hpp"
 #include "forge.hpp"
 #include "album.hpp"
+#include "armario.hpp"
 #include "arsenal.hpp"
 #include "legacy.hpp"
 #include "observatory.hpp"
@@ -868,6 +869,51 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`arquivo`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Armário de visuais (épico 69, armario.hpp): coleção, conjuntos e desejos da conta; escolha de cada personagem. Visual = lugar + View.
+		// topo/meio/baixo/capa: 0 = do equipamento, -1 = escondido, >0 = View. nome = base64url.
+		{ 49, "Armário de visuais", {
+			"CREATE TABLE IF NOT EXISTS `midgard_armario_visual` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `lugar` tinyint unsigned NOT NULL,"
+			" `view` int unsigned NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `lugar`, `view`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_armario_desejo` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `lugar` tinyint unsigned NOT NULL,"
+			" `view` int unsigned NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `lugar`, `view`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_armario_conjunto` ("
+			" `id` int unsigned NOT NULL AUTO_INCREMENT,"
+			" `account_id` int unsigned NOT NULL,"
+			" `nome` varchar(160) NOT NULL,"
+			" `topo` int NOT NULL DEFAULT 0,"
+			" `meio` int NOT NULL DEFAULT 0,"
+			" `baixo` int NOT NULL DEFAULT 0,"
+			" `capa` int NOT NULL DEFAULT 0,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`),"
+			" KEY `account_id` (`account_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_armario_char` ("
+			" `char_id` int unsigned NOT NULL,"
+			" `topo` int NOT NULL DEFAULT 0,"
+			" `meio` int NOT NULL DEFAULT 0,"
+			" `baixo` int NOT NULL DEFAULT 0,"
+			" `capa` int NOT NULL DEFAULT 0,"
+			" `conjunto` int unsigned NOT NULL DEFAULT 0,"
+			" `sozinho` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `cidade` int unsigned NOT NULL DEFAULT 0,"
+			" `caca` int unsigned NOT NULL DEFAULT 0,"
+			" `onde` tinyint unsigned NOT NULL DEFAULT 0,"
+			" PRIMARY KEY (`char_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -1217,6 +1263,7 @@ void init() {
 	npcedit_init();  // Editor de NPCs (#1204): depois dos monstros criados, que servem de desenho
 	alquimia_init();  // receitas do admin (#1189): depois dos itens criados no editor
 	cozinha_init();  // Cozinha (épico 81): idem
+	armario_init();  // Armário de visuais (épico 69): só lê o banco
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
 	for (const auto& [key, cfg] : g_config)
@@ -1251,6 +1298,7 @@ void final() {
 	caixa_final();
 	caixas_final();
 	mercado_final();
+	armario_final();
 	itemedit_final();
 	mapmobs_final();
 	npcedit_final();
@@ -1441,7 +1489,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

@@ -43,7 +43,7 @@ icon.render = () => '<button class="ui-hudbtn" title="Central de Reciclagem"><sv
 icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
-const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, view: 'list', cat: '' }, 1.0);
+const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, look: false, view: 'list', cat: '' }, 1.0);
 const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', card: 'tem carta equipada', affix: 'afixo protegido', perfect: 'afixo perfeito' };
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
@@ -437,7 +437,7 @@ const SORTS = {
 /** Busca, categoria e "Só sem afixos" (carta não tem afixo, então sempre passa). */
 function passes(row) {
 	const text = $('.rc-search').value.trim().toLowerCase();
-	return (!prefs.plain || tab === 'locked' || !affixes(row)) && catOk(row.item) && (!text || itemName(row.item).toLowerCase().includes(text));
+	return (!prefs.plain || tab === 'locked' || !affixes(row)) && (!prefs.look || tab !== 'gear' || globalThis.__armario?.state(row.item) === 'tem') && catOk(row.item) && (!text || itemName(row.item).toLowerCase().includes(text));
 }
 /** Também os filtros avançados do ItemGrid (Uso, afixos). */
 const shown = row => passes(row) && ItemGrid.passes(row.item, 'rc');
@@ -543,7 +543,7 @@ function drawRow(row) {
 }
 function emptyText() {
 	if (!data) return 'Sem dados da mochila.';
-	if ($('.rc-search').value || prefs.cat || (prefs.plain && tab === 'gear')) return 'Nenhum item com esta busca, categoria ou filtro.';
+	if ($('.rc-search').value || prefs.cat || ((prefs.plain || prefs.look) && tab === 'gear')) return 'Nenhum item com esta busca, categoria ou filtro.';
 	return tab === 'locked' ? 'Nenhum item protegido.' : 'Nada para reciclar aqui. Veja a aba Protegidos.';
 }
 function draw() {
@@ -564,7 +564,8 @@ function draw() {
 	$('.rc-sort').value = SORTS[prefs.sort] ? prefs.sort : 'bag';
 	$('.rc-sort').hidden = autoTab;
 	$('.rc-plain').checked = !!prefs.plain;
-	$('.rc-plain-box').hidden = tab !== 'gear';
+	$('.rc-look').checked = !!prefs.look;
+	root().querySelectorAll('.rc-plain-box').forEach(box => { box.hidden = tab !== 'gear'; });
 	fillCats();
 	ItemGrid.syncControls('rc');
 	const top = body.scrollTop;
@@ -764,6 +765,7 @@ win.init = function () {
 	});
 	ItemGrid.controls('rc', $('.rc-grid'));
 	$('.rc-sort').addEventListener('change', event => { prefs.sort = event.target.value; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
+	$('.rc-look').addEventListener('change', event => { prefs.look = event.target.checked; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
 	$('.rc-plain').addEventListener('change', event => { prefs.plain = event.target.checked; prefs.save?.(); $('.rc-body').scrollTop = 0; draw(); });
 	$('.rc-safe').addEventListener('click', () => { if (data && !busy) pickVisible(safeQty); });
 	$('.rc-all').addEventListener('click', () => { if (data && !busy) pickVisible(row => row.count); });

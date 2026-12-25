@@ -1,0 +1,57 @@
+<div id="ArmarioWindow" class="ui-win ui-scope">
+	<div class="ui-win-title am-title"><span class="ui-title-text">Armário de visuais</span><button class="ui-titlebtn am-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x am-close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-tabs am-tabs"><button data-tab="vestir" class="on">Vestir</button><button data-tab="conjuntos">Conjuntos</button><button data-tab="grupo">Grupo</button><button data-tab="colecao">Coleção</button></div>
+	<div class="am-body">
+		<section class="am-pane on" data-pane="vestir">
+			<div class="am-left">
+				<span class="ui-select am-who" title="Personagem que você está vestindo; não precisa trocar para ele"><select></select></span>
+				<div class="am-stage" title="Arraste para girar"><canvas class="am-me" width="302" height="222"></canvas><span class="ui-tag am-state">Salvo</span>
+					<div class="am-rot"><button class="ui-iconbtn" data-rot="1" title="Girar">↺</button><button class="ui-iconbtn" data-rot="-1" title="Girar">↻</button></div></div>
+				<div class="am-cmp"><label class="ui-switch" title="Mostra só o equipamento, para comparar"><input type="checkbox" class="am-gear"><i></i>Ver só o equipamento</label></div>
+				<div class="am-places"></div>
+				<div class="am-acts"><button class="ui-btn pri am-use">Usar este visual</button><button class="ui-btn am-undo">Desfazer</button><button class="ui-btn am-keep">Salvar conjunto…</button></div>
+			</div>
+			<div class="am-right">
+				<div class="am-bar"><span class="ui-seg am-seg"></span><input data-ui-search class="am-search" type="search" placeholder="Buscar por nome"></div>
+				<div class="am-bar"><span class="ui-seg am-show"><button data-show="have" class="on">Tenho</button><button data-show="miss">Faltam</button><button data-show="wish">Desejos</button></span>
+					<span class="ui-select"><select class="am-sort"><option value="name">Nome</option><option value="own">Mais cópias</option></select></span>
+					<label class="ui-switch"><input type="checkbox" class="am-only"><i></i>Só a peça</label><span class="grow"></span><button class="ui-btn am-reg" disabled>Registrar tudo…</button></div>
+				<div class="am-gridbox"><div class="am-grid"></div><div class="am-none"></div></div>
+				<div class="am-info"></div>
+			</div>
+		</section>
+		<section class="am-pane" data-pane="conjuntos">
+			<div class="ui-card am-auto"><label class="ui-switch" title="Troca o visual quando você entra e sai da cidade"><input type="checkbox" class="am-on"><i></i>Trocar sozinho</label>
+				<label>Na cidade <span class="ui-select"><select data-auto="city"></select></span><span class="ui-tag ok am-now" data-now="1">agora</span></label>
+				<label>Na caça <span class="ui-select"><select data-auto="hunt"></select></span><span class="ui-tag ok am-now" data-now="2">agora</span></label>
+				<input data-ui-search class="am-setsearch" type="search" placeholder="Buscar conjunto"></div>
+			<div class="am-sets"></div>
+		</section>
+		<section class="am-pane" data-pane="grupo">
+			<div class="ui-card am-uni"><span class="ui-seg am-scope"><button data-scope="on" class="on">No jogo</button><button data-scope="all">Toda a conta</button></span><span class="grow"></span><span>Uniforme</span><span class="ui-select"><select class="am-uniform"></select></span><button class="ui-btn pri am-dress">Vestir todos</button><button class="ui-btn am-copy" title="Liga a troca sozinha de todos os mostrados com a cidade e a caça do personagem que você controla">Copiar minha troca</button></div>
+			<div class="am-team"></div>
+		</section>
+		<section class="am-pane" data-pane="colecao">
+			<div class="ui-card am-prog"><h4 class="ui-sec">Progresso</h4><div class="am-bars"></div></div>
+			<div class="ui-card am-wl"><h4 class="ui-sec">Desejos</h4>
+				<div class="ui-row"><div class="lab">Avisar quando cair ou aparecer no Mercado</div><label class="ui-switch"><input type="checkbox" class="am-wishon"><i></i></label></div>
+				<div class="am-wishes"></div></div>
+		</section>
+	</div>
+	<div class="ui-win-foot am-foot"><span class="am-total"></span><div class="ui-progress am-totbar"><i></i></div><span class="grow"></span><span class="am-keys">Atalho: <button class="am-key"></button><button class="am-key-clear">Limpar</button></span><button class="ui-btn ghost am-opts">Opções</button></div>
+
+	<div class="ui-dialog am-savebox" hidden><div class="box"><h3>Salvar conjunto</h3><p><input class="ui-input am-name" maxlength="24" placeholder="Nome do conjunto"></p><p class="am-savenote"></p>
+		<div class="acts"><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri am-save">Salvar</button></div></div></div>
+	<div class="ui-dialog am-helpbox" hidden><div class="box"><h3>Como funciona</h3>
+		<p>Registrar guarda só o <b>desenho</b>. O item continua seu, com refino, cartas e afixos, e pode ser vendido depois.</p>
+		<p>O visual aparece por cima do equipamento, para você e para os outros, mesmo com o lugar vazio. Não dá bônus nenhum.</p>
+		<p>Itens com o mesmo desenho contam uma vez só. A coleção vale para todos os personagens da conta, de qualquer classe ou sexo.</p>
+		<p><b>Trocar sozinho</b> usa um conjunto na cidade e outro na caça. Cada personagem tem o seu, e os membros do grupo trocam sem você precisar controlar cada um.</p>
+		<p>Em mapas que proíbem costumes, aparece o equipamento.</p>
+		<div class="acts"><button class="ui-btn pri" data-close>Entendi</button></div></div></div>
+	<div class="ui-dialog am-optbox" hidden><div class="box"><h3>Opções</h3>
+		<div class="ui-row"><div class="lab">Selo N nos itens<small>Marca na Mochila, na Kafra e no Carrinho o visual que falta</small></div><label class="ui-switch"><input type="checkbox" class="am-badge"><i></i></label></div>
+		<div class="am-gm"><div class="ui-row"><div class="lab">Armário ligado<small>Só GM; vale para todos</small></div><label class="ui-switch"><input type="checkbox" class="am-enabled"><i></i></label></div>
+			<div class="ui-row"><div class="lab">Preço por visual<small>Só GM; 0 é grátis</small></div><input class="ui-input am-price" inputmode="numeric"></div></div>
+		<div class="acts"><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri am-optsave">Salvar</button></div></div></div>
+</div>

@@ -486,6 +486,16 @@ ACMD_FUNC(cozui)
 	return midgard::cozinha_ui(fd, sd, message);
 }
 ''')
+# @armui: Armário de visuais (épico 69, armario.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(armui)', 'ACMD_DEF(armui), // Midgard: Armário de visuais')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_armui', '''
+/* @armui -- Armário de visuais. Marker: atcommand_midgard_armui */
+#include "../map/midgard/armario.hpp"
+ACMD_FUNC(armui)
+{
+	return midgard::armario_ui(fd, sd, message);
+}
+''')
 # mesa: espaços de buff das comidas e poções (#1252, mesa.hpp). No script do item: mesa <espaço>,<segundos>,"{ <bônus> }"{,<grupo>};
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(mesa', 'BUILDIN_DEF(mesa, "iis?"), // Midgard: espaços de buff da Cozinha (#1252)')
 add_once(custom / 'script.inc', 'BUILDIN_FUNC(mesa)', '''
@@ -918,6 +928,13 @@ for name, edits in {
         ('midgard::album_card_gained(', '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n',
          '\tlog_pick_pc(sd, log_type, amount, &sd->inventory.u.items_inventory[i]);\n'
          '\tmidgard::album_card_gained(sd, i, amount, log_type); // Midgard: celebração de carta (#413)\n'),
+        # Armário de visuais (épico 69): por cima do equipamento e do costume, por baixo do setlook_* dos scripts; e o aviso dos desejos.
+        ('#include "midgard/armario.hpp"', include, include + '#include "midgard/armario.hpp" // Midgard\n'),
+        ('midgard::armario_view(', '\tif (sd->setlook_head_bottom)\n',
+         '\tmidgard::armario_view(*sd); // Midgard: Armário de visuais (épico 69)\n\n\tif (sd->setlook_head_bottom)\n'),
+        ('midgard::armario_item(', '\tmidgard::loot_item(sd, i, amount, log_type); // Midgard: Contador de Loot (#727)\n',
+         '\tmidgard::loot_item(sd, i, amount, log_type); // Midgard: Contador de Loot (#727)\n'
+         '\tmidgard::armario_item(sd, i, log_type); // Midgard: desejos do Armário (épico 69)\n'),
         # #198: nome trocado na seleção de personagem atualiza Legado, Bestiário e Mercado.
         ('#include "midgard/name_change.hpp"', include, include + '#include "midgard/name_change.hpp" // Midgard\n'),
         ('midgard::name_check(', '\tsd->die_counter = static_cast<int32>(pc_readglobalreg(sd, add_str(PCDIECOUNTER_VAR)));\n',

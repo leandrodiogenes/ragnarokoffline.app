@@ -1096,6 +1096,22 @@ function album(item) {
 }
 
 // ---------------------------------------------------------------------------
+// Armário de visuais (épico 69): o Armario.js registra item -> { has, wish } ou null (sem visual, ou coleção ainda não lida).
+// ---------------------------------------------------------------------------
+let armarioFn = null;
+export function setArmario(fn) { armarioFn = fn; }
+function armario(item) {
+	if (!armarioFn || TooltipPrefs.isOff('item.armario')) return null;
+	let d = null;
+	try { d = armarioFn(item); } catch (_e) { d = null; }
+	if (!d) return null;
+	const wrap = el('div', 'album'), head = el('div', 'ahead');
+	head.append(el('b', '', 'Armário'), el('em', d.has ? 'ok' : 'warn', d.has ? '✓ visual registrado' : d.wish ? '♥ visual que você quer' : 'visual novo'));
+	wrap.append(head);
+	return wrap;
+}
+
+// ---------------------------------------------------------------------------
 // Atlas de mapas (#344): onde o item cai. A AtlasWindow registra um provedor
 // id -> { where: [[mapa ou título, por 100 abates, é o mapa atual]], more } ou null
 // (item que não cai de monstro de mapa, ou ainda perguntando: o provedor chama redraw).
@@ -1133,7 +1149,7 @@ function note(item, options) {
  * A descrição do client (`desc`) é a coluna da direita (#307): fica embaixo
  * quando a caixa cabe em uma coluna e ao lado quando passaria de TWO_COLUMNS_AT.
  */
-export const sections = [header, market, stats, cards, enchants, runes, seal, grade, album, atlas, note];
+export const sections = [header, market, stats, cards, enchants, runes, seal, grade, album, armario, atlas, note];
 
 // #307 (decisão do usuário: regra por altura). Em 1 coluna a caixa passaria
 // disso? Abre a 2ª coluna. A descrição maior que SPLIT_AT divide em 2 colunas.
@@ -1450,4 +1466,4 @@ export function delegate(root, { attr = 'data-tip-item', options = {} } = {}) {
 	};
 }
 
-export default { previewInto, headKind, tipColor, attach, delegate, show, showAt, move, hide, itemName, asItem, sections, setMarket, resetMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setAtlas, addSubtitle, redraw };
+export default { previewInto, headKind, tipColor, attach, delegate, show, showAt, move, hide, itemName, asItem, sections, setMarket, resetMarket, setAffixBank, setGrade, resetGrades, setEnchantText, setAlbum, albumOf, setArmario, setAtlas, addSubtitle, redraw };

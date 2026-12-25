@@ -99,9 +99,9 @@ function captureLayers(ctx, entity, draw) {
 	return rects;
 }
 /** Ajusta ao canvas, até `max` vezes o tamanho original. `grid`: fundo com a grade de pixels do sprite. `bounds`: contorno
- *  dos quadros do .spr da peça marcada em `entity._boundsLayer`. `panX/panY`: deslocamento em pixels do canvas (SpriteViewer com `pan`). */
-export function drawChar(canvas, entity, { action = 0, direction = 0, time = Date.now(), play = true, directions = [direction], max = 2, zoom = 1, grid = false, bounds = false, panX = 0, panY = 0 } = {}) {
-	const ctx = canvas.getContext('2d'), box = boxOf(entity, action, directions), { count, delay } = timing(entity, action, direction);
+ *  dos quadros do .spr da peça marcada em `entity._boundsLayer`. `box`: recorte no lugar do personagem inteiro (ver `poseBox`). `panX/panY`: deslocamento em pixels do canvas (SpriteViewer com `pan`). */
+export function drawChar(canvas, entity, { action = 0, direction = 0, time = Date.now(), play = true, directions = [direction], max = 2, zoom = 1, grid = false, bounds = false, panX = 0, panY = 0, box: crop = null } = {}) {
+	const ctx = canvas.getContext('2d'), box = crop || boxOf(entity, action, directions), { count, delay } = timing(entity, action, direction);
 	const scale = Math.min(max, (canvas.width - 8) / (box.x2 - box.x1), (canvas.height - 8) / (box.y2 - box.y1)) * zoom;
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -114,6 +114,8 @@ export function drawChar(canvas, entity, { action = 0, direction = 0, time = Dat
 	if (!bounds) return paint(ctx, entity, action, direction, frame, play);
 	paintBounds(ctx, canvas, captureLayers(ctx, entity, () => paint(ctx, entity, action, direction, frame, play)));
 }
+/** Área { x1, y1, x2, y2 } do que o personagem desenha agora, parado e de frente, com os pés em (0, 0): serve de `box` ao drawChar. */
+export const poseBox = entity => measure(entity, [[0, 0, 0]]);
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
 /** Fonte para o SpriteViewer. `grid()` / `bounds()`: grade de pixels no fundo e contorno do sprite (lidos a cada quadro). */
 export async function charSource(entity, { grid = () => false, bounds = () => false } = {}) {

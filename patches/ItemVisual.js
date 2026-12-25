@@ -21,6 +21,8 @@
  *   ItemVisual.tryOn(fx)           // só o efeito de chapéu
  *   ItemVisual.isOn(fx)            // esse efeito de chapéu está provado agora?
  *   await ItemVisual.thumb(id, canvas, { only, view, max }) // miniatura parada (de frente) do item vestido no canvas; true/false.
+ *                                  // `focus`: chapéu recortado na cabeça e no item, maior (grade do Armário); capa continua de corpo inteiro.
+ *                                  // `who`: outro personagem { job, sex, head, headpalette, bodypalette } no lugar do jogador
  *                                  // Em fila (3 por vez); canvas fora da página é pulado; `max` = zoom máximo. Cartões do Conferir do editor (#939)
  *   const stop = ItemVisual.thumbPlay(canvas) // anima a miniatura já desenhada (chapéu/capa animados); stop() volta a parada
  *   ItemVisual.playOnce(efId)      // toca um efeito de um instante (EF_*, o do specialeffect2) no personagem, só no client ('' ou erro)
@@ -41,7 +43,7 @@ import Session from 'Engine/SessionStorage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { createViewer, pixelTools, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
-import { charSource, makeChar, loadChar, drawChar } from 'UI/Components/LegadoWindow/CharSprite.js';
+import { charSource, makeChar, loadChar, drawChar, poseBox } from 'UI/Components/LegadoWindow/CharSprite.js';
 import EffectManager from 'Renderer/EffectManager.js';
 // Efeito de chapéu pelo motor do client oficial (merge do upstream de 2026-12): o mesmo caminho do pacote
 // ZC_EQUIPMENT_EFFECT. SetStackedEffect empilha, então provar e tirar não apaga o efeito que o item vestido já liga.
@@ -349,7 +351,7 @@ export async function sheetPng(id, { job, sex = 0, only = false } = {}) {
 const thumbQueue = [];
 let thumbRunning = 0;
 const thumbOf = new WeakMap();   // canvas -> { entity, max } da última miniatura (para animar no hover)
-export function thumb(id, canvas, { only = false, view = 0, max = 0 } = {}) {
+export function thumb(id, canvas, { only = false, view = 0, max = 0, focus = false, who = null } = {}) {
 	return new Promise(resolve => {
 		thumbQueue.push(async () => {
 			if (!canvas?.isConnected) return false;
@@ -359,16 +361,25 @@ export function thumb(id, canvas, { only = false, view = 0, max = 0 } = {}) {
 			const e = Session.Entity;
 			const job = Number(e?.job) || CLASSES[0][1];
 			const sex = job in SEX_LOCK ? SEX_LOCK[job] : Number(e?.sex) || 0;
-			const look = { job, sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
+			const look = who ? { ...who } : { job, sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
 			look[L.part] = L.v;
 			const entity = makeChar(look, `thumb_${id}_${L.v}_${only ? 1 : 0}`);
-			hideBody(entity, L.part, () => only);
+			let mode = '';   // medindo: só o item, ou só a cabeça
+			hideBody(entity, L.part, () => only || mode === 'item');
+			if (focus) hideBody(entity, 'head', () => mode === 'head');
 			entity.measureTag = () => (only ? 'item' : '');
 			if (!await loadChar(entity) || !canvas.isConnected) return false;
+			let box = null;
+			if (focus && !only && L.part !== 'robe') {
+				mode = 'item'; const a = poseBox(entity);
+				mode = 'head'; const b = poseBox(entity);
+				mode = '';
+				box = { x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2 + 6) };
+			}
 			const top = max || (only ? 3 : 2);
 			// time 0: parado de frente (sem o quadro da cabeça virada que o relógio escolheria)
-			drawChar(canvas, entity, { action: 0, direction: 0, play: false, time: 0, max: top });
-			thumbOf.set(canvas, { entity, max: top });
+			drawChar(canvas, entity, { action: 0, direction: 0, play: false, time: 0, max: top, box });
+			thumbOf.set(canvas, { entity, max: top, box });
 			return true;
 		});
 		thumbQueue[thumbQueue.length - 1].done = resolve;
@@ -382,13 +393,13 @@ export function thumbPlay(canvas) {
 	let raf = 0;
 	const tick = () => {
 		if (!canvas.isConnected) return;
-		drawChar(canvas, t.entity, { action: 0, direction: 0, play: true, max: t.max });
+		drawChar(canvas, t.entity, { action: 0, direction: 0, play: true, max: t.max, box: t.box });
 		raf = requestAnimationFrame(tick);
 	};
 	tick();
 	return () => {
 		cancelAnimationFrame(raf);
-		if (canvas.isConnected) drawChar(canvas, t.entity, { action: 0, direction: 0, play: false, time: 0, max: t.max });
+		if (canvas.isConnected) drawChar(canvas, t.entity, { action: 0, direction: 0, play: false, time: 0, max: t.max, box: t.box });
 	};
 }
 function pumpThumbs() {

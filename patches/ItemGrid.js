@@ -31,7 +31,8 @@
  *                      Armazém `wh:<aba>`); sortBy[ctx] ordenar (grades nossas);
  *                      sortBy[groupKey] ordenar da Mochila e da Kafra, por aba/depósito (#263),
  *                      e das grades nossas com sortByKey (Auto Store, #383);
- *   filters[ctx]       filtros avançados, POR JANELA: { use, affixes[], affixMode, minTier };
+ *   filters[ctx]       filtros avançados, POR JANELA: { use, affixes[], affixMode, minTier, look };
+ *                      look: '' | 'novo' | 'tem' = visual que o Armário ainda não tem / já tem (épico 69);
  *   view[ctx]          exibição, POR JANELA: { dim (#233: escurece em vez de ocultar),
  *                      split (#234: agrupar por classe repete o item em cada classe) };
  *   folded[ctx]        seções recolhidas; bands  faixas de nível (todas as grades).
@@ -77,6 +78,7 @@ function filt(ctx) {
 	if (!['all', 'now', 'later'].includes(f.use)) f.use = 'all';
 	if (!Array.isArray(f.affixes)) f.affixes = [];
 	if (f.affixMode !== 'all') f.affixMode = 'any';
+	if (!['novo', 'tem'].includes(f.look)) f.look = '';
 	f.minTier = Math.max(0, Math.min(PERFECT_TIER, Number(f.minTier) || 0));
 	return f;
 }
@@ -123,8 +125,13 @@ function affixOk(item, ctx) {
 	const have = new Set(opts.map(o => Number(o.index)));
 	return f.affixMode === 'all' ? f.affixes.every(id => have.has(id)) : f.affixes.some(id => have.has(id));
 }
+/** Visual no Armário (épico 69): com o filtro ligado só sobram os itens com visual naquele estado. */
+function lookOk(item, ctx) {
+	const want = filt(ctx).look;
+	return !want || !item || !globalThis.__armario?.data || globalThis.__armario.state(item) === want;
+}
 /** O item passa nos filtros avançados da janela? */
-export function passes(item, ctx) { return useOk(item, ctx) && affixOk(item, ctx); }
+export function passes(item, ctx) { return useOk(item, ctx) && affixOk(item, ctx) && lookOk(item, ctx); }
 /** #233: a grade desenha o item? (reprovado também aparece, escurecido, no modo Escurecer) */
 export function draws(item, ctx) { return view(ctx).dim || passes(item, ctx); }
 /** #233: escurece a célula de um item reprovado pelos filtros avançados. */
@@ -132,11 +139,11 @@ export function mark(node, item, ctx) { node?.classList.toggle('igrid-dim', view
 /** Quantos filtros avançados estão ligados (0 = nenhum). */
 export function activeFilters(ctx) {
 	const f = filt(ctx);
-	return (f.use !== 'all' ? 1 : 0) + (f.affixes.length ? 1 : 0) + (f.minTier ? 1 : 0);
+	return (f.use !== 'all' ? 1 : 0) + (f.affixes.length ? 1 : 0) + (f.minTier ? 1 : 0) + (f.look ? 1 : 0);
 }
 function clearFilters(ctx) {
 	const f = filt(ctx);
-	f.use = 'all'; f.affixes = []; f.affixMode = 'any'; f.minTier = 0;
+	f.use = 'all'; f.affixes = []; f.affixMode = 'any'; f.minTier = 0; f.look = '';
 	save();
 }
 
@@ -660,6 +667,7 @@ export function editBands(ctx) {
 }
 
 const USE_OPTS = [['all', 'Todos'], ['now', 'Posso usar'], ['later', 'Poderei usar']];
+const LOOK_OPTS = [['', 'Todos'], ['novo', 'Visual novo'], ['tem', 'Já no Armário']];
 const TIER_OPTS = [[0, 'Qualquer'], [2, 'Incomum ou melhor'], [3, 'Raro ou melhor'], [4, 'Só Épico'], [PERFECT_TIER, 'Com afixo perfeito']];
 
 /** Diálogo de filtros avançados da janela (Exibição + Uso + afixos). As mudanças valem na hora. */
@@ -703,6 +711,19 @@ export function openFilters(ctx) {
 	});
 	seg.append(...segBtns);
 	useBox.append(seg);
+
+	// Armário de visuais (épico 69)
+	const lookBox = el('section', 'igrid-sec');
+	lookBox.append(el('h4', '', 'Armário de visuais'), el('p', 'igrid-hint', 'Mostra só chapéus e capas. "Já no Armário": cópias que você pode vender sem perder o visual.'));
+	const lookSeg = el('div', 'igrid-seg');
+	const lookBtns = LOOK_OPTS.map(([v, label]) => {
+		const b = button('igrid-btn', label);
+		b.addEventListener('click', () => { f.look = v; lookBtns.forEach(x => x.classList.toggle('on', x === b)); changed(); });
+		b.classList.toggle('on', f.look === v);
+		return b;
+	});
+	lookSeg.append(...lookBtns);
+	lookBox.append(lookSeg);
 
 	// Afixos
 	const affBox = el('section', 'igrid-sec');
@@ -788,11 +809,12 @@ export function openFilters(ctx) {
 		clearFilters(ctx); syncControls(ctx); refresh(ctx);
 		mode.value = 'any'; tier.value = '0';
 		segBtns.forEach((b, i) => b.classList.toggle('on', i === 0));
+		lookBtns.forEach((b, i) => b.classList.toggle('on', i === 0));
 		drawList();
 	});
 	close.addEventListener('click', closeDialog);
 	foot.append(clear, close);
-	panel.append(viewBox, useBox, affBox, foot);
+	panel.append(viewBox, useBox, lookBox, affBox, foot);
 }
 
 // ---------------------------------------------------------------------------

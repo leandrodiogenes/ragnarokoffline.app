@@ -74,6 +74,7 @@ win.render = () => `<div id="TooltipConfig" class="ui-win ui-scope">
 			<label><input type="checkbox" data-off="item.bank"> Selos do banco de afixos nas runas</label>
 			<label><input type="checkbox" data-off="item.grade"> Grade (Forja)</label>
 			<label><input type="checkbox" data-off="item.album"> Álbum de Cartas</label>
+			<label><input type="checkbox" data-off="item.armario"> Armário de visuais</label>
 			<label><input type="checkbox" data-off="item.atlas"> Onde cai (Atlas)</label>
 			<label><input type="checkbox" data-off="item.wide"> Descrição em 2 colunas quando alta</label>
 		</details>
