@@ -914,6 +914,14 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`char_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Camadas do Armário (#1295): vários visuais no mesmo lugar e a ordem deles. Formato em armario.hpp; vazio = a ordem do jogo.
+		{ 50, "Armário: camadas", {
+			"ALTER TABLE `midgard_armario_conjunto` ADD COLUMN `pilha` varchar(255) NOT NULL DEFAULT '' AFTER `capa`",
+			"ALTER TABLE `midgard_armario_char` ADD COLUMN `pilha` varchar(255) NOT NULL DEFAULT '' AFTER `capa`",
+		} },
+		{ 51, "Armário: conjunto da conta ou só dos personagens marcados", {
+			"ALTER TABLE `midgard_armario_conjunto` ADD COLUMN `donos` varchar(600) NOT NULL DEFAULT '' AFTER `pilha`",
+		} },
 	};
 	return steps;
 }

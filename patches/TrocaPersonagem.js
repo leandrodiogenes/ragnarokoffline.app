@@ -79,8 +79,8 @@ function merged() {
 		: Object.values(k);
 	return list.sort((a, b) => (a.slot < 0) - (b.slot < 0) || a.slot - b.slot || b.base - a.base);
 }
-const lookOf = (v, i) => ({ job: num(v[2]), sex: num(v[i]), head: num(v[i + 1]), headpalette: num(v[i + 2]), bodypalette: num(v[i + 3]), body: num(v[i + 4]),
-	weapon: num(v[i + 5]), shield: num(v[i + 6]), accessory: num(v[i + 7]), accessory2: num(v[i + 8]), accessory3: num(v[i + 9]), robe: num(v[i + 10]) });
+const lookOf = (v, i, pile) => ({ job: num(v[2]), sex: num(v[i]), head: num(v[i + 1]), headpalette: num(v[i + 2]), bodypalette: num(v[i + 3]), body: num(v[i + 4]),
+	weapon: num(v[i + 5]), shield: num(v[i + 6]), accessory: num(v[i + 7]), accessory2: num(v[i + 8]), accessory3: num(v[i + 9]), robe: num(v[i + 10]), pile: String(pile || '') });
 async function askJson(line) {
 	const text = String(await ask('legui', line, 10000)), cut = text.indexOf('|');
 	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1));
@@ -90,22 +90,22 @@ async function fetchServer() {
 	if (!ask) return false;
 	try {
 		// roster (#438): tudo, inclusive traits. Linha: [[id, slot, classe, base, job, zeny, hp, hp máx, sp, sp máx, 6 atributos, 6 traits,
-		// apagando, sexo, cabelo, cor do cabelo, cor da roupa, roupa, arma, escudo, baixo, topo, meio, capa], "mapa", "nome"]
+		// apagando, sexo, cabelo, cor do cabelo, cor da roupa, roupa, arma, escudo, baixo, topo, meio, capa], "mapa", "nome", "camadas do Armário"]
 		const rows = await askJson('roster');
-		server = rows.map(([v, map, name]) => ({
+		server = rows.map(([v, map, name, pile]) => ({
 			full: true, gid: num(v[0]), slot: num(v[1]), name: String(name), job: num(v[2]), base: num(v[3]), jl: num(v[4]), zeny: num(v[5]),
 			hp: [num(v[6]), num(v[7])], sp: [num(v[8]), num(v[9])], st: v.slice(10, 16).map(num), tr: v.slice(16, 22).map(num), del: Boolean(v[22]),
-			map: String(map || '').replace(/\.(gat|rsw)$/i, ''), look: lookOf(v, 23),
+			map: String(map || '').replace(/\.(gat|rsw)$/i, ''), look: lookOf(v, 23, pile),
 		}));
 	} catch {
 		try {
 			// Servidor sem o roster: só quem existe e a aparência (`legui chars`); o resto vem do que a seleção mostrou.
 			const rows = await askJson('chars');
 			// [caminho, nome, classe, [id, classe, base, job, sexo, cabelo, cor do cabelo, cor da roupa, roupa, arma, escudo, baixo, topo, meio, capa]]
-			server = rows.map(([, name, , v]) => ({
+			server = rows.map(([, name, , v, pile]) => ({
 				gid: num(v[0]), name: String(name), job: num(v[1]), base: num(v[2]), jl: num(v[3]),
 				look: { job: num(v[1]), sex: num(v[4]), head: num(v[5]), headpalette: num(v[6]), bodypalette: num(v[7]), body: num(v[8]), weapon: num(v[9]),
-					shield: num(v[10]), accessory: num(v[11]), accessory2: num(v[12]), accessory3: num(v[13]), robe: num(v[14]) },
+					shield: num(v[10]), accessory: num(v[11]), accessory2: num(v[12]), accessory3: num(v[13]), robe: num(v[14]), pile: String(pile || '') },
 			}));
 		} catch { return false; }
 	}

@@ -20,6 +20,7 @@
 #include <common/timer.hpp>
 #include <common/utilities.hpp>
 
+#include "../battle.hpp"
 #include "../clif.hpp"
 #include "../itemdb.hpp"
 #include "../log.hpp"
@@ -41,10 +42,11 @@ constexpr int32 GM_LEVEL = 99;
 constexpr int32 LUGARES = 4, TOPO = 0, MEIO = 1, BAIXO = 2, CAPA = 3;
 constexpr int32 ESCONDIDO = -1;
 constexpr int32 VIEW_MAX = 32767;          // o campo do rAthena é int16
-constexpr size_t MAX_CONJ = 60, NOME64 = 160, MAX_REG = 6000, MAX_DESEJOS = 300;
+constexpr size_t MAX_CONJ = 120, MAX_DONOS = 50, NOME64 = 160, MAX_REG = 6000, MAX_DESEJOS = 300;
 constexpr int64 PRECO_MAX = 1000000000;
 constexpr uint32 SO_EQUIPAMENTO = 4000000000u;   // conjunto fixo: nada por cima, nada escondido
 constexpr uint8 CIDADE = 1, CACA = 2;
+constexpr int32 CAMADAS = 6, CAMADAS_MAX = 12;   // camadas a mais por personagem (#1295): padrão e teto do que o GM pode pôr
 constexpr t_tick TIQUE = 1000, MERCADO_MS = 60000, REPETE_MS = 600000;
 
 using t_look = std::array<int32, LUGARES>;
@@ -52,13 +54,14 @@ using t_visual = std::pair<int32, int32>;   // lugar, View
 
 struct s_char {
 	t_look look{};
+	std::string pilha;             // camadas (#1295); vazio = a ordem do jogo, sem nada a mais
 	uint32 conj = 0;               // conjunto em uso; 0 = escolhido à mão
 	bool sozinho = false;
 	uint32 cidade = 0, caca = 0;   // conjunto de cada lugar; 0 = não trocar
 	uint8 onde = 0;                // último tipo de lugar: 1 cidade, 2 caça
 	bool sujo = false, avisar = false;
 };
-struct s_conj { std::string nome; t_look look{}; };
+struct s_conj { std::string nome; t_look look{}; std::string pilha; std::set<uint32> donos; };   // donos: vazio = da conta; senão, só estes personagens (#1307)
 struct s_conta {
 	std::map<t_visual, uint32> tem, quer;    // visual -> item de origem (nome e ícone)
 	std::map<uint32, s_conj> conj;
@@ -69,6 +72,7 @@ struct s_conta {
 std::unordered_map<uint32, s_char> g_char;      // por char_id; só quem já escolheu algo
 std::unordered_map<uint32, s_conta> g_conta;    // por conta principal
 std::unordered_map<uint32, t_look> g_eq;        // aparência do equipamento de quem está no jogo (antes do armário)
+std::unordered_map<int32, std::string> g_mostra;   // pilha que os clients têm, por block id; só quem já mostrou alguma
 t_tick g_mercado = 0;
 bool g_timer = false;
 
@@ -107,6 +111,7 @@ std::string jstr(const char* s) {
 std::string look_txt(const t_look& l) { return S(l[0]) + "," + S(l[1]) + "," + S(l[2]) + "," + S(l[3]); }
 
 bool ligado() { return ready() && config_int(MODULE, "ligado", 1) != 0; }
+int32 camadas() { return static_cast<int32>(std::clamp<int64>(config_int(MODULE, "camadas", CAMADAS), 0, CAMADAS_MAX)); }
 
 // ---------------------------------------------------------------- visual de um item
 /// Lugar em que o desenho do item aparece, como no pc_set_costume_view: peça de vários lugares fica no mais alto. -1 = não aparece.
@@ -170,15 +175,45 @@ const s_conj* conj_de(uint32 conta, uint32 id) {
 	const auto k = c->second.conj.find(id);
 	return k == c->second.conj.end() ? nullptr : &k->second;
 }
+/// O conjunto, se este personagem pode usar: da conta ou com ele marcado.
+const s_conj* conj_para(uint32 conta, uint32 id, uint32 cid) {
+	const s_conj* k = conj_de(conta, id);
+	return k != nullptr && (k->donos.empty() || k->donos.count(cid)) ? k : nullptr;
+}
+std::string donos_txt(const std::set<uint32>& donos) {
+	std::string o;
+	for (const uint32 cid : donos)
+		o += (o.empty() ? "" : ",") + S(cid);
+	return o;
+}
+std::set<uint32> le_donos(const std::string& t) {
+	std::set<uint32> o;
+	std::istringstream in(t);
+	for (std::string x; std::getline(in, x, ',');)
+		if (const uint32 cid = unum(x); cid != 0)
+			o.insert(cid);
+	return o;
+}
+/// Quem não está em `ficam` para de acompanhar o conjunto, e continua com a aparência.
+void solta_conjunto(uint32 id, const std::set<uint32>& ficam) {
+	for (auto& [cid, c] : g_char)
+		if (!ficam.count(cid) && (c.conj == id || c.cidade == id || c.caca == id)) {
+			if (c.conj == id) c.conj = 0;
+			if (c.cidade == id) c.cidade = 0;
+			if (c.caca == id) c.caca = 0;
+			c.sujo = true;
+		}
+}
 /// Veste o conjunto do lugar de agora, se a troca sozinha está ligada e há um marcado. true = mudou a escolha.
 bool veste_do_lugar(s_char& c, uint32 conta) {
 	if (!c.sozinho || c.onde == 0)
 		return false;
 	const uint32 id = c.onde == CIDADE ? c.cidade : c.caca;
 	const s_conj* k = conj_de(conta, id);
-	if (k == nullptr || (c.conj == id && c.look == k->look))
+	if (k == nullptr || (c.conj == id && c.look == k->look && c.pilha == k->pilha))
 		return false;
 	c.look = k->look;
+	c.pilha = k->pilha;
 	c.conj = id;
 	c.sujo = c.avisar = true;
 	return true;
@@ -207,8 +242,8 @@ void redesenha_todos() {
 		redesenha(cid);
 }
 void grava_char(uint32 cid, s_char& c) {
-	c.sujo = !run("REPLACE INTO `midgard_armario_char` (`char_id`, `topo`, `meio`, `baixo`, `capa`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde`) VALUES ("
-		+ S(cid) + "," + look_txt(c.look) + "," + S(c.conj) + "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(c.onde) + ")");
+	c.sujo = !run("REPLACE INTO `midgard_armario_char` (`char_id`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde`) VALUES ("
+		+ S(cid) + "," + look_txt(c.look) + ",'" + c.pilha + "'," + S(c.conj) + "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(c.onde) + ")");
 }
 map_session_data* com_conexao(map_session_data* sd) {
 	if (sd == nullptr || sd->fd > 0)
@@ -219,6 +254,30 @@ map_session_data* com_conexao(map_session_data* sd) {
 void evento(map_session_data* sd, const std::string& texto) {
 	if (sd != nullptr && sd->fd > 0)
 		clif_displaymessage(sd->fd, ("@@event armario " + texto).c_str());
+}
+
+// ---------------------------------------------------------------- camadas (#1295)
+/// O pacote do jogo só leva um desenho por lugar: a pilha vai num aviso nosso, para quem está vendo o personagem. '-' = sem pilha.
+std::string pilha_aviso(int32 id, const std::string& pilha) { return "@@event armario pilha " + S(id) + " " + (pilha.empty() ? "-" : pilha); }
+void conta_pilha(const map_session_data* sd, const std::string& linha) {
+	if (sd != nullptr && sd->fd > 0 && !population_engine_is_population_pc(sd->id))
+		clif_displaymessage(sd->fd, linha.c_str());
+}
+int32 conta_pilha_sub(block_list* bl, va_list ap) {
+	conta_pilha(BL_CAST(BL_PC, bl), *va_arg(ap, const std::string*));
+	return 0;
+}
+void espalha_pilha(const block_list& bl, const std::string& pilha) {
+	const std::string linha = pilha_aviso(bl.id, pilha);
+	map_foreachinallrange(conta_pilha_sub, const_cast<block_list*>(&bl), AREA_SIZE, BL_PC, &linha);
+}
+void mostra_pilha(map_session_data& sd, const std::string& pilha) {
+	const auto it = g_mostra.find(sd.id);
+	if (it == g_mostra.end() ? pilha.empty() : it->second == pilha)
+		return;
+	g_mostra[sd.id] = pilha;   // quem já mostrou uma continua na lista: o client guarda por id e precisa saber que acabou
+	if (sd.prev != nullptr)
+		espalha_pilha(sd, pilha);
 }
 
 // ---------------------------------------------------------------- desejos no Mercado
@@ -354,8 +413,8 @@ std::string estado(map_session_data& sd) {
 	};
 	std::string c;
 	for (const auto& [id, k] : a.conj)
-		c += (c.empty() ? "[" : ",[") + S(id) + ",\"" + k.nome + "\"," + look_txt(k.look) + "]";
-	return "ok|{\"on\":" + S(config_int(MODULE, "ligado", 1) != 0) + ",\"preco\":" + S(config_int(MODULE, "preco", 0)) + ",\"gm\":" + S(pc_get_group_level(&sd) >= GM_LEVEL)
+		c += (c.empty() ? "[" : ",[") + S(id) + ",\"" + k.nome + "\"," + look_txt(k.look) + ",\"" + k.pilha + "\",\"" + donos_txt(k.donos) + "\"]";
+	return "ok|{\"on\":" + S(config_int(MODULE, "ligado", 1) != 0) + ",\"preco\":" + S(config_int(MODULE, "preco", 0)) + ",\"camadas\":" + S(camadas()) + ",\"gm\":" + S(pc_get_group_level(&sd) >= GM_LEVEL)
 		+ ",\"me\":" + S(sd.status.char_id) + ",\"v\":[" + lista(a.tem) + "],\"c\":[" + c + "],\"d\":[" + lista(a.quer) + "]}";
 }
 std::string grupo_json(map_session_data& sd) {
@@ -381,7 +440,7 @@ std::string grupo_json(map_session_data& sd) {
 		g += (g.empty() ? "[" : ",[") + S(cid) + "," + jstr(s ? s->status.name : x[1].c_str()) + "," + (s ? S(s->status.class_) : S(num(x[2]))) + "," + (s ? S(s->status.base_level) : S(num(x[3])))
 			+ "," + S(s == nullptr ? 0 : s == &sd ? 2 : 1) + "," + S(s ? s->status.sex : (x[4] == "M" ? 1 : 0)) + "," + S(s ? s->status.hair : num(x[5])) + "," + S(s ? s->status.hair_color : num(x[6]))
 			+ "," + S(s ? s->status.clothes_color : num(x[7])) + "," + S(s ? s->status.body : num(x[8])) + ",[" + look_txt(veste) + "],[" + look_txt(c.look) + "]," + S(c.conj)
-			+ "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(s ? tipo_de_lugar(*s) : 0) + "]";
+			+ "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(s ? tipo_de_lugar(*s) : 0) + ",\"" + c.pilha + "\"]";
 	}
 	return "ok|{\"g\":[" + g + "]}";
 }
@@ -407,6 +466,36 @@ bool le_look(std::istringstream& in, const s_conta& a, t_look& l) {
 	for (int32 p = 0; p < LUGARES; ++p)
 		if (!(in >> l[p]) || l[p] < ESCONDIDO || (l[p] > 0 && !a.tem.count({ p, l[p] })))
 			return false;
+	return true;
+}
+/// Pilha do pedido (formato em armario.hpp). Falta ou '-' = sem pilha; a ordem do jogo sem camada a mais também vira vazio. false = inválida.
+bool le_pilha(std::istringstream& in, const s_conta& a, std::string& out) {
+	static const std::string DO_JOGO = "2,0,1,h,b,3";
+	std::string t;
+	out.clear();
+	if (!(in >> t) || t == "-")
+		return true;
+	if (t.size() > 250 || t.back() == ',' || t.find_first_not_of("0123456789.,hb-") != std::string::npos)
+		return false;
+	std::set<std::string> marcas;
+	std::set<t_visual> extras;
+	std::istringstream lista(t);
+	for (std::string x; std::getline(lista, x, ',');) {
+		const size_t p = x.find('.');
+		if (p == std::string::npos) {   // o visual de um lugar, o cabelo ou o corpo: cada um uma vez
+			if (x.size() != 1 || std::string("0123hb").find(x[0]) == std::string::npos || !marcas.insert(x).second || (x == "b" && !marcas.count("h")))
+				return false;
+			continue;
+		}
+		const size_t i = x[0] == '-' ? 1 : 0;   // '-' na frente = camada escondida
+		const t_visual v{ num(x.substr(i, p - i)), num(x.substr(p + 1)) };
+		if (S(v.first) + "." + S(v.second) != x.substr(i) || !a.tem.count(v) || !extras.insert(v).second)
+			return false;
+	}
+	if (marcas.size() != 6 || extras.size() > static_cast<size_t>(camadas()))
+		return false;
+	if (t != DO_JOGO)
+		out = t;
 	return true;
 }
 bool nome_ok(const std::string& s) {
@@ -466,20 +555,31 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 	static const char* const RUIM = "err|Pedido inválido.";
 	static const char* const SQL_RUIM = "err|Não consegui gravar; veja o log do servidor.";
 	static const char* const FEITO = "ok|{\"n\":1}";
+	static const char* const DE_OUTRO = "err|Esse conjunto não é deste personagem. Marque ele no ✎ do conjunto.";
 	const uint32 conta = conta_de(sd);
 	s_conta& a = g_conta[conta];
 	if (verb == "get")
 		return estado(sd);
-	if (verb == "ligar" || verb == "preco") {
+	if (verb == "pilhas") {
+		std::vector<uint32> ids;
+		if (!personagens(conta, ids))
+			return "err|Não consegui ler os personagens; veja o log do servidor.";
+		std::string o;
+		for (const uint32 cid : ids)
+			if (const std::string p = armario_pilha_de(cid); !p.empty())
+				o += (o.empty() ? "[" : ",[") + S(cid) + ",\"" + p + "\"]";
+		return "ok|{\"p\":[" + o + "]}";
+	}
+	if (verb == "ligar" || verb == "preco" || verb == "camadas") {
 		int64 v = -1;
 		in >> v;
 		if (pc_get_group_level(&sd) < GM_LEVEL)
 			return "err|Só GM.";
-		if (v < 0 || v > (verb == "ligar" ? 1 : PRECO_MAX))
+		if (v < 0 || v > (verb == "ligar" ? 1 : verb == "camadas" ? CAMADAS_MAX : PRECO_MAX))
 			return RUIM;
-		if (!set_config_int(MODULE, verb == "ligar" ? "ligado" : "preco", v, sd.status.name))
+		if (!set_config_int(MODULE, verb == "ligar" ? "ligado" : verb.c_str(), v, sd.status.name))
 			return SQL_RUIM;
-		if (verb == "ligar")
+		if (verb != "preco")
 			redesenha_todos();
 		return FEITO;
 	}
@@ -508,11 +608,15 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 		if (ids.empty())
 			return "err|Esse personagem não é da sua conta.";
 		t_look look{};
+		std::string pilha;
 		uint32 conj = 0, cidade = 0, caca = 0;
 		int32 on = 0;
 		if (verb == "auto") {
 			if (!(in >> on >> cidade >> caca) || (on != 0 && on != 1) || (cidade != 0 && conj_de(conta, cidade) == nullptr) || (caca != 0 && conj_de(conta, caca) == nullptr))
 				return RUIM;
+			for (const uint32 cid : ids)
+				if ((cidade != 0 && conj_para(conta, cidade, cid) == nullptr) || (caca != 0 && conj_para(conta, caca, cid) == nullptr))
+					return DE_OUTRO;
 		} else {
 			const std::streampos volta = in.tellg();
 			std::string modo;
@@ -522,12 +626,16 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 				const s_conj* k = conj_de(conta, conj);
 				if (k == nullptr)
 					return "err|Esse conjunto não existe mais.";
+				for (const uint32 cid : ids)
+					if (conj_para(conta, conj, cid) == nullptr)
+						return DE_OUTRO;
 				look = k->look;
+				pilha = k->pilha;
 			} else {
 				in.clear();
 				in.seekg(volta);
-				if (!le_look(in, a, look))
-					return "err|Só dá para usar visual que está no Armário.";
+				if (!le_look(in, a, look) || !le_pilha(in, a, pilha))
+					return "err|Só dá para usar visual que está no Armário, até o limite de camadas.";
 			}
 		}
 		bool gravou = true;
@@ -546,6 +654,7 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 				c.avisar = false;   // quem pediu relê sozinho
 			} else {
 				c.look = look;
+				c.pilha = pilha;
 				c.conj = conj;
 			}
 			grava_char(cid, c);
@@ -557,29 +666,43 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 	}
 	if (verb == "salvar") {
 		uint32 id = 0;
-		std::string nome;
+		std::string nome, pilha;
 		t_look look{};
-		if (!(in >> id >> nome) || !nome_ok(nome) || !le_look(in, a, look))
-			return "err|Só dá para salvar visual que está no Armário.";
+		if (!(in >> id >> nome) || !nome_ok(nome) || !le_look(in, a, look) || !le_pilha(in, a, pilha))
+			return "err|Só dá para salvar visual que está no Armário, até o limite de camadas.";
+		std::set<uint32> donos;
+		if (std::string t; in >> t) {
+			if (t != "0") {
+				const std::vector<uint32> ids = meus(sd, t);
+				if (ids.empty() || ids.size() > MAX_DONOS)
+					return "err|Esse personagem não é da sua conta.";
+				donos.insert(ids.begin(), ids.end());
+			}
+		} else if (a.conj.count(id)) {
+			donos = a.conj[id].donos;   // sem os donos no pedido, fica como estava
+		}
 		if (id == 0) {
 			if (a.conj.size() >= MAX_CONJ)
 				return "err|Limite de " + S(MAX_CONJ) + " conjuntos.";
-			if (!run("INSERT INTO `midgard_armario_conjunto` (`account_id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `at`) VALUES (" + S(conta) + ",'" + nome + "'," + look_txt(look) + ",UTC_TIMESTAMP())"))
+			if (!run("INSERT INTO `midgard_armario_conjunto` (`account_id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `donos`, `at`) VALUES (" + S(conta) + ",'" + nome + "'," + look_txt(look) + ",'" + pilha + "','" + donos_txt(donos) + "',UTC_TIMESTAMP())"))
 				return SQL_RUIM;
 			id = static_cast<uint32>(Sql_LastInsertId(mmysql_handle));
-			a.conj[id] = { nome, look };
+			a.conj[id] = { nome, look, pilha, donos };
 			return "ok|{\"id\":" + S(id) + "}";
 		}
 		if (!a.conj.count(id))
 			return "err|Esse conjunto não existe mais.";
 		if (!run("UPDATE `midgard_armario_conjunto` SET `nome` = '" + nome + "', `topo` = " + S(look[0]) + ", `meio` = " + S(look[1]) + ", `baixo` = " + S(look[2]) + ", `capa` = " + S(look[3])
-				+ ", `at` = UTC_TIMESTAMP() WHERE `id` = " + S(id) + " AND `account_id` = " + S(conta)))
+				+ ", `pilha` = '" + pilha + "', `donos` = '" + donos_txt(donos) + "', `at` = UTC_TIMESTAMP() WHERE `id` = " + S(id) + " AND `account_id` = " + S(conta)))
 			return SQL_RUIM;
-		a.conj[id] = { nome, look };
+		a.conj[id] = { nome, look, pilha, donos };
+		if (!donos.empty())
+			solta_conjunto(id, donos);
 		std::vector<uint32> usam;
 		for (auto& [cid, c] : g_char)
-			if (c.conj == id && c.look != look) {
+			if (c.conj == id && (c.look != look || c.pilha != pilha)) {
 				c.look = look;
+				c.pilha = pilha;
 				c.sujo = true;
 				usam.push_back(cid);
 			}
@@ -595,13 +718,7 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 		if (!run("DELETE FROM `midgard_armario_conjunto` WHERE `id` = " + S(id) + " AND `account_id` = " + S(conta)))
 			return SQL_RUIM;
 		a.conj.erase(id);
-		for (auto& [cid, c] : g_char)
-			if (c.conj == id || c.cidade == id || c.caca == id) {
-				if (c.conj == id) c.conj = 0;
-				if (c.cidade == id) c.cidade = 0;
-				if (c.caca == id) c.caca = 0;
-				c.sujo = true;
-			}
+		solta_conjunto(id, {});
 		return FEITO;
 	}
 	if (verb == "desejo") {
@@ -641,10 +758,10 @@ void armario_init() {
 	if (rows("SELECT `account_id`, `lugar`, `view`, `item_id` FROM `midgard_armario_desejo`", 4, r))
 		for (const auto& x : r)
 			g_conta[unum(x[0])].quer[{ num(x[1]), num(x[2]) }] = unum(x[3]);
-	if (rows("SELECT `account_id`, `id`, `nome`, `topo`, `meio`, `baixo`, `capa` FROM `midgard_armario_conjunto`", 7, r))
+	if (rows("SELECT `account_id`, `id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `donos` FROM `midgard_armario_conjunto`", 9, r))
 		for (const auto& x : r)
-			g_conta[unum(x[0])].conj[unum(x[1])] = { x[2], { num(x[3]), num(x[4]), num(x[5]), num(x[6]) } };
-	if (rows("SELECT `char_id`, `topo`, `meio`, `baixo`, `capa`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde` FROM `midgard_armario_char`", 10, r))
+			g_conta[unum(x[0])].conj[unum(x[1])] = { x[2], { num(x[3]), num(x[4]), num(x[5]), num(x[6]) }, x[7], le_donos(x[8]) };
+	if (rows("SELECT `char_id`, `topo`, `meio`, `baixo`, `capa`, `conjunto`, `sozinho`, `cidade`, `caca`, `onde`, `pilha` FROM `midgard_armario_char`", 11, r))
 		for (const auto& x : r) {
 			s_char& c = g_char[unum(x[0])];
 			c.look = { num(x[1]), num(x[2]), num(x[3]), num(x[4]) };
@@ -653,6 +770,7 @@ void armario_init() {
 			c.cidade = unum(x[7]);
 			c.caca = unum(x[8]);
 			c.onde = static_cast<uint8>(num(x[9]));
+			c.pilha = x[10];
 		}
 	g_mercado = gettick();
 	if (!g_timer) {
@@ -669,6 +787,7 @@ void armario_final() {
 	g_char.clear();
 	g_conta.clear();
 	g_eq.clear();
+	g_mostra.clear();
 }
 
 void armario_tick(t_tick tick) {
@@ -707,11 +826,11 @@ void armario_view(map_session_data& sd) {
 	g_eq[st.char_id] = { static_cast<int32>(st.head_top), static_cast<int32>(st.head_mid), static_cast<int32>(st.head_bottom), static_cast<int32>(st.robe) };
 	const auto it = g_char.find(st.char_id);
 	if (it == g_char.end() || !ligado())
-		return;
+		return mostra_pilha(sd, "");
 	if (sd.state.pc_loaded)
 		confere_lugar(sd, it->second);
 	if (sd.m >= 0 && map_getmapflag(sd.m, MF_NOCOSTUME))
-		return;
+		return mostra_pilha(sd, "");
 	const t_look& l = it->second.look;
 	auto poe = [](auto& campo, int32 v) {
 		if (v != 0)
@@ -721,6 +840,31 @@ void armario_view(map_session_data& sd) {
 	poe(st.head_mid, l[MEIO]);
 	poe(st.head_bottom, l[BAIXO]);
 	poe(st.robe, l[CAPA]);
+	mostra_pilha(sd, camadas() > 0 ? it->second.pilha : "");
+}
+
+std::string armario_pilha(int32 id) {
+	const auto it = g_mostra.find(id);
+	return it == g_mostra.end() ? "" : it->second;
+}
+std::string armario_pilha_de(uint32 cid) {
+	const map_session_data* s = map_charid2sd(cid);
+	if (no_jogo(s))
+		return armario_pilha(s->id);   // o que está aparecendo agora (mapa sem costume = nada)
+	const auto it = g_char.find(cid);
+	return it != g_char.end() && ligado() && camadas() > 0 ? it->second.pilha : "";
+}
+void armario_spawn(const block_list& bl) {
+	if (bl.type != BL_PC || g_mostra.empty())
+		return;
+	if (const auto it = g_mostra.find(bl.id); it != g_mostra.end())
+		espalha_pilha(bl, it->second);
+}
+void armario_unit(const map_session_data& sd, const block_list& bl) {
+	if (bl.type != BL_PC || g_mostra.empty())
+		return;
+	if (const auto it = g_mostra.find(bl.id); it != g_mostra.end())
+		conta_pilha(&sd, pilha_aviso(bl.id, it->second));
 }
 
 void armario_item(map_session_data* sd, int32 idx, uint32 log_type) {

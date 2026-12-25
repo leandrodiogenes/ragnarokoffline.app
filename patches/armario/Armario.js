@@ -7,7 +7,7 @@
  *   import Armario from 'UI/Components/ArmarioWindow/Armario.js';      // sem import (evita ciclo): globalThis.__armario
  *   Armario.look(item)            // { key, p, v } ou null (o item não aparece na cabeça nem na capa); p: 0 topo, 1 meio, 2 baixo, 3 capa
  *   Armario.state(item)           // 'tem' | 'novo' | '' ('' = sem visual, não identificado, sem desenho no client ou coleção ainda não lida)
- *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, gm, me, have, wish, sets }
+ *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, camadas, gm, me, have, wish, sets }
  *   await Armario.catalog()       // Map chave -> { key, p, v, ids } de todo visual que tem desenho no client
  *   await Armario.register(keys)  // registra na conta (não gasta o item)
  *   await Armario.ask('vestir ...')   Armario.onChange(fn)
@@ -20,6 +20,7 @@ import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js'
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import Preferences from 'Core/Preferences.js';
 import Session from 'Engine/SessionStorage.js';
+import Camadas from 'Renderer/Entity/Camadas.js';
 
 const CMD = 'armui';
 /** Lugares na ordem do servidor; `part` = campo do CharSprite. */
@@ -45,7 +46,17 @@ function emit() {
 }
 
 export function setTransport(fn) { transport = fn; }
-export const ask = (line, timeout) => call(CMD, line, timeout);
+export async function ask(line, timeout) {
+	const r = await call(CMD, line, timeout);
+	if (/^(vestir|auto|salvar|ligar|camadas) /.test(line)) keepPiles(1500);
+	return r;
+}
+/** Guarda no client as camadas dos personagens da conta: a seleção de personagem não tem como perguntar (#1297). */
+let keeping = null;
+function keepPiles(wait) {
+	clearTimeout(keeping);
+	keeping = setTimeout(() => call(CMD, 'pilhas').then(r => Camadas.remember(r.p, true)).catch(() => {}), wait);   // servidor antigo: fica o que já tinha
+}
 /** Pedido a outro módulo do servidor pelo mesmo transporte (ex.: onde cai, no Atlas). */
 export async function call(cmd, line, timeout = 15000) {
 	if (!transport) throw Error('Servidor indisponível.');
@@ -112,12 +123,12 @@ export function catalog() {
 export function reset() { looks = new Map(); cat = null; }
 
 // ---------------------------------------------------------------- coleção
-const setOf = c => ({ id: c[0], name: dec(c[1]) || `Conjunto ${c[0]}`, look: c.slice(2, 6) });
+const setOf = c => ({ id: c[0], name: dec(c[1]) || `Conjunto ${c[0]}`, look: c.slice(2, 6), pile: c[6] || '', who: String(c[7] || '').split(',').filter(Boolean).map(Number) });   // who: vazio = da conta; senão, só estes personagens (#1307)
 export function load() {
 	return loading ||= (async () => {
 		const r = await ask('get');
 		const map = rows => new Map(rows.map(([p, v, id]) => [`${p}.${v}`, id]));
-		data = { on: !!r.on, preco: r.preco, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf) };
+		data = { on: !!r.on, preco: r.preco, camadas: r.camadas || 0, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf) };
 		await catalog();
 		emit();
 		return data;
@@ -182,10 +193,12 @@ let conta = 0;
 export function start() {
 	if (!transport || !Session.Entity || (data && conta === Session.AID)) return;
 	conta = Session.AID;
-	setTimeout(() => load().catch(() => { conta = 0; }), 3000);
+	setTimeout(() => load().then(() => keepPiles(500)).catch(() => { conta = 0; }), 3000);
 }
-/** "@@event armario desejo <lugar> <view> <item> <personagem>" e "mercado <lugar> <view> <item> <preço>"; o resto é da janela. */
+/** "@@event armario pilha <id> <lista>" (camadas de um personagem à vista, Camadas.js), "@@event armario desejo <lugar> <view> <item> <personagem>" e "mercado <lugar> <view> <item> <preço>"; o resto é da janela. */
 export function serverEvent(text) {
+	if (text.startsWith('pilha ')) { Camadas.receive(text.slice(6)); return; }
+	if (text.startsWith('mudou ')) { keepPiles(4000); return; }   // troca sozinha
 	const [kind, , , item, ...rest] = String(text).split(' ');
 	if (kind !== 'desejo' && kind !== 'mercado') return;
 	if (!prefs.wish) return;

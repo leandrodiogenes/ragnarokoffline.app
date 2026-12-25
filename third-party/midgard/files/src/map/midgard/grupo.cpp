@@ -35,6 +35,7 @@
 #include "../status.hpp"
 #include "../unit.hpp"
 #include "../autocaca/autocaca.hpp"
+#include "armario.hpp"
 #include "midgard.hpp"
 #include "observatory.hpp"  // ui_reply
 #include "ponte.hpp"
@@ -819,7 +820,7 @@ std::string aparencia(const map_session_data& s) {
 	std::ostringstream o;
 	o << '[' << int(s.status.sex) << ',' << v.look[LOOK_HAIR] << ',' << v.look[LOOK_HAIR_COLOR] << ',' << v.look[LOOK_CLOTHES_COLOR] << ','
 	  << v.look[LOOK_BODY2] << ',' << v.look[LOOK_WEAPON] << ',' << v.look[LOOK_SHIELD] << ',' << v.look[LOOK_HEAD_BOTTOM] << ','
-	  << v.look[LOOK_HEAD_TOP] << ',' << v.look[LOOK_HEAD_MID] << ',' << v.look[LOOK_ROBE] << ']';
+	  << v.look[LOOK_HEAD_TOP] << ',' << v.look[LOOK_HEAD_MID] << ',' << v.look[LOOK_ROBE] << ",\"" << armario_pilha_de(s.status.char_id) << "\"]";   // camadas do Armário (#1297)
 	return o.str();
 }
 
@@ -872,7 +873,7 @@ std::string estado_json(map_session_data& sd, bool conta = true) {
 			std::string look = "[";
 			for (int32 i = 7; i <= 17; ++i)
 				look += std::string(i > 7 ? "," : "") + (d[i] != nullptr ? d[i] : "0");
-			look += "]";
+			look += ",\"" + armario_pilha_de(cid) + "\"]";   // camadas do Armário (#1297)
 			c += std::string(c.empty() ? "" : ",") + "[" + std::to_string(cid) + ",\"" + jesc(d[2]) + "\"," + d[3] + "," + d[4] + "," + (d[5][0] != '0' ? "1" : "0")
 				+ "," + (contas_no_mapa.count(aid) ? "0" : "1") + "," + d[6] + "," + look + ",\"" + jesc(d[18]) + "\"]";
 		}

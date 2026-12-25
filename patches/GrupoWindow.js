@@ -93,7 +93,7 @@ function toast(texto, tipo = 'ok') { try { UiTheme.winToast(win, texto, tipo); }
 // ---------------------------------------------------------------- desenho dos personagens (CharSprite, como a janela Personagens)
 const FRAME = 120;          // ~8 quadros por segundo, só com a janela aberta (DESEMPENHO.md)
 const LOOK = ['sex', 'head', 'headpalette', 'bodypalette', 'body', 'weapon', 'shield', 'accessory', 'accessory2', 'accessory3', 'robe'];
-const lookDe = (job, v) => { const o = { job }; LOOK.forEach((k, i) => { o[k] = Number(v?.[i]) || 0; }); return o; };
+const lookDe = (job, v) => { const o = { job }; LOOK.forEach((k, i) => { o[k] = Number(v?.[i]) || 0; }); o.pile = String(v?.[LOOK.length] || ''); return o; };   // pile: camadas do Armário (#1297)
 const pessoas = new Map();  // aparência -> { entity, ready, loading, retryAt }
 let pessoasN = 0;
 function pessoa(look) {

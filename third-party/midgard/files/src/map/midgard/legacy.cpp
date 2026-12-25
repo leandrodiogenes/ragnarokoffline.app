@@ -19,6 +19,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "armario.hpp"
 #include "board.hpp"
 #include "compendium.hpp"
 #include "midgard.hpp"
@@ -177,7 +178,7 @@ std::string chars(map_session_data* sd) {
 		if (static_cast<uint32>(v[0]) == s.char_id)
 			v = { v[0], s.class_, static_cast<int32>(s.base_level), static_cast<int32>(s.job_level), s.sex == SEX_FEMALE ? 0 : 1, s.hair, s.hair_color, s.clothes_color, s.body, static_cast<int32>(s.weapon), static_cast<int32>(s.shield),
 				static_cast<int32>(s.head_bottom), static_cast<int32>(s.head_top), static_cast<int32>(s.head_mid), static_cast<int32>(s.robe) };
-		out += (out.empty() ? "[" : ",[") + std::to_string(legacy_path(static_cast<uint16>(v[1]))) + ",\"" + clean(d) + "\",\"" + clean(job_name(v[1])) + "\"," + numbers(v) + "]";
+		out += (out.empty() ? "[" : ",[") + std::to_string(legacy_path(static_cast<uint16>(v[1]))) + ",\"" + clean(d) + "\",\"" + clean(job_name(v[1])) + "\"," + numbers(v) + ",\"" + armario_pilha_de(static_cast<uint32>(v[0])) + "\"]";   // camadas do Armário (#1297)
 	}
 	Sql_FreeResult(mmysql_handle);
 	return "ok|[" + out + "]";
@@ -186,7 +187,7 @@ std::string chars(map_session_data* sd) {
 /// Personagens da conta com o que a janela Personagens mostra (troca rápida, épico 32): slot, zeny, último mapa, HP/SP, atributos e
 /// traits da 4ª classe. A lista da seleção não traz traits e chega incompleta com auto-login. O online vem ao vivo.
 /// Linha: [[id, slot, classe, base, job, zeny, hp, hp máx, sp, sp máx, str, agi, vit, int, dex, luk, pow, sta, wis, spl, con, crt,
-///          apagando, sexo, cabelo, cor do cabelo, cor da roupa, roupa, arma, escudo, baixo, topo, meio, capa], "mapa", "nome"]
+///          apagando, sexo, cabelo, cor do cabelo, cor da roupa, roupa, arma, escudo, baixo, topo, meio, capa], "mapa", "nome", "camadas do Armário"]
 std::string roster(map_session_data* sd) {
 	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `char_id`, `char_num`, `class`, `base_level`, `job_level`, `zeny`, `hp`, `max_hp`, `sp`, `max_sp`, "
 			"`str`, `agi`, `vit`, `int`, `dex`, `luk`, `pow`, `sta`, `wis`, `spl`, `con`, `crt`, IF(`delete_date` > 0, 1, 0), IF(`sex` = 'F', 0, 1), "
@@ -220,7 +221,7 @@ std::string roster(map_session_data* sd) {
 		if (ordem)
 			v[1] = pos;
 		++pos;
-		out += (out.empty() ? "[" : ",[") + numbers(v) + ",\"" + map + "\",\"" + name + "\"]";
+		out += (out.empty() ? "[" : ",[") + numbers(v) + ",\"" + map + "\",\"" + name + "\",\"" + armario_pilha_de(static_cast<uint32>(v[0])) + "\"]";
 	}
 	Sql_FreeResult(mmysql_handle);
 	return "ok|[" + out + "]";

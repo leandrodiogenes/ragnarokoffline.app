@@ -361,6 +361,13 @@ for marker, anchor, block in [
      '#include "midgard/grupo.hpp" // Midgard: grupo de personagens\n#include "midgard/mesa.hpp" // Midgard\n'),
     ('midgard::mesa_map_loaded(', '\tmidgard::grupo_map_loaded(*sd); // Midgard: ficha completa depois da troca (#786)\n',
      '\tmidgard::grupo_map_loaded(*sd); // Midgard: ficha completa depois da troca (#786)\n\tmidgard::mesa_map_loaded(*sd); // Midgard: espaços de buff (#1252)\n'),
+    # Camadas do Armário (#1295): quem passa a ver o personagem recebe a pilha, depois do pacote que o cria no client.
+    ('#include "midgard/armario.hpp"', '#include "midgard/mesa.hpp" // Midgard\n',
+     '#include "midgard/mesa.hpp" // Midgard\n#include "midgard/armario.hpp" // Midgard\n'),
+    ('midgard::armario_spawn(', '\tclif_hat_effects( *bl, AREA, *bl );\n',
+     '\tclif_hat_effects( *bl, AREA, *bl );\n\tmidgard::armario_spawn(*bl); // Midgard: camadas do Armário (#1295)\n'),
+    ('midgard::armario_unit(', '\tclif_hat_effects( *bl, SELF, *sd );\n',
+     '\tclif_hat_effects( *bl, SELF, *sd );\n\tmidgard::armario_unit(*sd, *bl); // Midgard: camadas do Armário (#1295)\n'),
 ]:
     if marker in text:
         continue

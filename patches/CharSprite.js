@@ -7,6 +7,7 @@ import DB from 'DB/DBManager.js';
 import Entity from 'Renderer/Entity/Entity.js';
 import SpriteRenderer from 'Renderer/SpriteRenderer.js';
 import Camera from 'Renderer/Camera.js';
+import Camadas from 'Renderer/Entity/Camadas.js';
 import { paintBounds, paintGrid, paintSheet } from 'UI/Components/SpriteViewer/SpriteViewer.js';
 
 const ATTACK = -2;   // o golpe da arma que o personagem usa
@@ -16,12 +17,14 @@ const PARTS = ['body', 'head', 'weapon', 'shield', 'accessory', 'accessory2', 'a
 const SIZE = 480, FOOT = 340;   // área de medir: os pés ficam em (SIZE / 2, FOOT)
 const still = action => action === 0 || action === 2;   // parado e sentado: os quadros são o giro da cabeça
 
-/** look: { job, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe } */
+/** look: { job, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe, pile } — pile: camadas do Armário (Camadas.js), texto */
 export function makeChar(look, id) {
-	const { body, robe, ...rest } = look, entity = new Entity();
+	const { body, robe, pile, ...rest } = look, entity = new Entity();
 	entity.set({ GID: `legado_${id}`, objecttype: Entity.TYPE_PC, name: '', ...rest });
 	if (robe > 0) entity.robe = robe;
 	if (body > 0) entity.body = body;   // roupa alternativa: o set() não cuida dela
+	entity._pile = Camadas.parse(pile);
+	entity._asked = ['accessory', 'accessory2', 'accessory3', 'robe'].filter(p => look[p] > 0);
 	entity.hideShadow = true;
 	entity.sound.play = () => {};       // senão cada golpe da animação faz barulho
 	return entity;
@@ -30,7 +33,9 @@ export function makeChar(look, id) {
 export async function loadChar(entity) {
 	const has = part => { const f = entity.files[part]; return !f?.spr || !f.act || (Client.loadFile(f.spr) && Client.loadFile(f.act) && (!f.pal || Client.loadFile(f.pal))); };
 	await new Promise(resolve => setTimeout(resolve, 50));   // a roupa alternativa troca o corpo com atraso
-	for (let i = 0; i < 40 && !PARTS.map(has).every(Boolean); i++) await new Promise(resolve => setTimeout(resolve, 100));
+	// chapéu e capa só entram em `files` quando o .spr chega: sem esperar por eles, a miniatura saía sem a peça. 2 s: pode não existir para esta classe
+	for (let i = 0; i < 20 && entity._asked?.some(p => !entity.files[p].spr); i++) await new Promise(resolve => setTimeout(resolve, 100));
+	for (let i = 0; i < 40 && !(PARTS.map(has).every(Boolean) && Camadas.ready(entity)); i++) await new Promise(resolve => setTimeout(resolve, 100));
 	return !!entity.files.body.spr && !!entity.files.body.act && !!has('body') && !!actionOf(entity, 0, 0);
 }
 const realAction = (entity, action) => action === ATTACK ? [5, 10, 11][DB.getWeaponAction(entity.weapon, entity._job, entity._sex)] ?? 5 : action;
@@ -57,7 +62,7 @@ function paint(ctx, entity, action, direction, frame, play = false) {
 	Object.assign(entity.animation, { save: false, length: false, speed: false, next: false, tick, repeat: true, play: play && still(real), frame: still(real) ? 0 : frame });
 	try {
 		// asa de chapéu na Capa (#941) sai antes do corpo e usa a âncora do desenho anterior: aqui cada quadro pode ser desenhado uma vez só
-		if (entity._robeIsHelm) { SpriteRenderer.bind2DContext(scratch, 0, 0); entity.renderEntity(); }
+		if (entity._robeIsHelm || entity._pile) { SpriteRenderer.bind2DContext(scratch, 0, 0); entity.renderEntity(); }
 		SpriteRenderer.bind2DContext(ctx, 0, 0);
 		entity.renderEntity();
 	} catch (_e) { /* peça ausente: sai sem ela */ } finally { Camera.direction = camera; }

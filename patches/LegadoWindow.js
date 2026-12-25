@@ -56,8 +56,8 @@ async function refresh(quiet = false) {
 		const [raw, list] = await Promise.all([request('list'), request('chars')]);   // #1192: juntos
 		if (mine !== epoch) return;
 		data = raw;
-		chars = list.map(([path, name, job, [id, jobId, level, jobLevel, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe]]) =>
-			({ path, name, job, id, level, jobLevel, look: { job: jobId, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe } }));
+		chars = list.map(([path, name, job, [id, jobId, level, jobLevel, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe], pile]) =>
+			({ path, name, job, id, level, jobLevel, look: { job: jobId, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe, pile: pile || '' } }));
 		if (prefs.tab === 'board') await board.refresh();
 		if (!quiet) setMessage('');
 	} catch (error) { if (mine === epoch && win.__active) setMessage(error.message, 'error'); return; }

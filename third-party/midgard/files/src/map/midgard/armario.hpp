@@ -15,27 +15,39 @@
 // init), e o que mudou é gravado pelo relógio.
 //
 // Protocolo (@armui <req> <verbo> ...; ok|JSON ou err|texto). Visual num lugar: 0 = do equipamento, -1 = escondido, >0 = View registrada.
-//   get                                 -> {"on":1,"preco":0,"gm":0|1,"me":cid,"v":[[lugar,view,item],...],"c":[[id,"nome64",topo,meio,baixo,capa],...],
+//   get                                 -> {"on":1,"preco":0,"camadas":limite,"gm":0|1,"me":cid,"v":[[lugar,view,item],...],"c":[[id,"nome64",topo,meio,baixo,capa,"pilha","donos"],...],
 //                                          "d":[[lugar,view,item],...]}
 //   tenho                               -> {"i":[[item,cópias,com refino, carta ou afixo],...]}   só itens com visual, da conta inteira
 //   reg <lugar>.<view>,...              -> {"n":registrados,"z":zeny pago}   recusa o que a conta não tem
 //   grupo                               -> {"g":[[cid,"nome",classe,base,0 fora|1 no jogo|2 você,sexo,cabelo,cor do cabelo,cor da roupa,roupa,
-//                                          [equipamento ×4],[escolha ×4],conjunto,trocar sozinho,conjunto da cidade,conjunto da caça,0|1 cidade|2 caça],...]}
-//   vestir <cid,...> <t> <m> <b> <c>    -> {"n":1}   escolha à mão
+//                                          [equipamento ×4],[escolha ×4],conjunto,trocar sozinho,conjunto da cidade,conjunto da caça,0|1 cidade|2 caça,"pilha"],...]}
+//   vestir <cid,...> <t> <m> <b> <c> [pilha] -> {"n":1}   escolha à mão
 //   vestir <cid,...> conj <id>          -> {"n":1}
 //   auto <cid,...> <0|1> <cidade> <caça>-> {"n":1}   conjunto 0 = não trocar naquele lugar; ligado, já veste o conjunto do lugar de agora
-//   salvar <id ou 0> <nome64> <t> <m> <b> <c> -> {"id":n}   mudar um conjunto muda quem está usando
+//   salvar <id ou 0> <nome64> <t> <m> <b> <c> [pilha] [donos] -> {"id":n}   mudar um conjunto muda quem está usando
 //                                          4000000000 é o conjunto fixo "só o equipamento" (vale no vestir e no auto)
+//                                          donos: 0 = da conta; "cid,cid" = só estes vestem, na mão e na troca sozinha. Sem o campo, fica como estava
 //   excluir <id>                        -> {"n":1}   quem usava continua com a mesma aparência
+//   pilhas                              -> {"p":[[cid,"pilha"],...]}   só quem tem; o client guarda para a seleção de personagem (#1297)
 //   desejo <lugar> <view> <item> <0|1>  -> {"n":1}
-//   ligar <0|1> · preco <zeny>          -> {"n":1}   só GM 99
+//   ligar <0|1> · preco <zeny> · camadas <0 a 12> -> {"n":1}   só GM 99
 // Avisos para quem tem a conexão: @@event armario mudou <cid> | desejo <lugar> <view> <item> <nome> | mercado <lugar> <view> <item> <preço>
+//
+// Camadas (#1295, experimental): vários visuais no mesmo lugar e a ordem deles. pilha = lista da frente para trás, separada por vírgula:
+//   0 1 2 3 = o visual de cada lugar (o de sempre) | h = cabelo | b = corpo | <lugar>.<view> = camada a mais | -<lugar>.<view> = escondida
+// Os seis primeiros aparecem uma vez cada, com o cabelo à frente do corpo; camada a mais é registrada pela conta e não repete. A ordem do jogo,
+// sem camada a mais, é gravada vazia. O que vem depois do corpo aparece atrás dele (e na frente quando o personagem está de costas).
+// Os pacotes do jogo levam só um desenho por lugar, então quem vê o personagem recebe "@@event armario pilha <block id> <pilha ou ->": quando
+// muda, quando ele aparece e quando alguém passa a vê-lo. Client sem isso mostra um visual por lugar. Limite 0 desliga as camadas.
 #pragma once
+
+#include <string>
 
 #include <common/cbasetypes.hpp>
 #include <common/timer.hpp>
 
 class map_session_data;
+struct block_list;
 
 namespace midgard {
 
@@ -44,6 +56,13 @@ void armario_final();
 int32 armario_ui(int32 fd, map_session_data* sd, const char* message);
 /// pc_set_costume_view: troca os visuais já calculados (sd.status.head_* e robe) pela escolha do personagem.
 void armario_view(map_session_data& sd);
+/// clif_spawn e clif_getareachar_unit: conta a pilha de camadas para quem passa a ver o personagem (#1295).
+void armario_spawn(const block_list& bl);
+void armario_unit(const map_session_data& sd, const block_list& bl);
+/// Pilha que os clients têm deste personagem (selftest).
+std::string armario_pilha(int32 id);
+/// Camadas de um personagem, no jogo ou fora: janela do Grupo, Personagens e Legado (#1297). Só memória, sem SQL. '' = sem pilha.
+std::string armario_pilha_de(uint32 cid);
 /// pc_additem: item que entrou na posição `idx`; avisa se o visual dele está nos desejos da conta.
 void armario_item(map_session_data* sd, int32 idx, uint32 log_type);
 

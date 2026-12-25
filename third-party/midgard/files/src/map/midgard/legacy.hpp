@@ -4,7 +4,7 @@
 //                           "ranks":total,"exp":[% por rank, máximo],"now":% de EXP deste personagem,"top":maior nível da conta,"mine":caminho deste personagem ou -1,"owed":dust a receber,"admin":0|1, e os poderes (powers.hpp)}
 //                         Caminhos na ordem de PATHS (legacy.cpp), a mesma do LegadoWindow.js.
 //   @legui <req> chars  -> ok|[[caminho ou -1,"nome","classe",[char_id,classe,nível,nível de classe,sexo (1 = M),cabelo,cor do cabelo,cor da roupa,roupa,arma,escudo,
-//                           chapéu baixo,topo,meio,capa]]], do maior nível para o menor.
+//                           chapéu baixo,topo,meio,capa],"camadas do Armário"]], do maior nível para o menor.
 //   @legui <req> claim  -> ok|dust recebido. Cada rank paga uma vez por conta.
 // Os pedidos do tabuleiro (board, btry, bsave, bauto) estão em board.hpp.
 // Ao subir de rank: "@@event legado rank <caminho> <rank> <dust>".

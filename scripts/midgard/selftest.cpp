@@ -4224,7 +4224,7 @@ void midgard_selftest() {
 		ar(sd, "14 salvar 0 a'b " + L(h2) + " 0 0 0");
 		const bool nome = has("err|");
 		ar(sd, "15 get");
-		check("armario: conjuntos na conta e nome conferido", nome && c1 != c2 && has("[" + c1 + ",\"UGFzc2Vpbw\"," + L(h1) + ",0,0,0]") && has("[" + c2 + ",\"QmF0YWxoYQ\"," + L(h2) + ",-1,0," + L(capa) + "]"));
+		check("armario: conjuntos na conta e nome conferido", nome && c1 != c2 && has("[" + c1 + ",\"UGFzc2Vpbw\"," + L(h1) + ",0,0,0,\"\",\"\"]") && has("[" + c2 + ",\"QmF0YWxoYQ\"," + L(h2) + ",-1,0," + L(capa) + ",\"\",\"\"]"));
 		ar(sd, "16 vestir " + me + " conj " + c1);
 		const bool veste = sd->status.head_top == look(h1);
 		ar(sd, "17 salvar " + c1 + " UGFzc2Vpbw " + L(h3) + " 0 0 0");
@@ -4276,7 +4276,7 @@ void midgard_selftest() {
 		const bool todos = has("ok|") && sd->status.head_top == look(h2) && m2->status.head_top == look(h2);
 		ar(sd, "25 grupo");
 		check("armario: uniforme vale para todos, tambem para quem esta fora, e so para a conta", alheio && todos && has("[150997,\"Fora\",4255,190,0,") && has("[150998,\"Membro\",") && !has("Alheio")
-			&& has("[" + L(h2) + ",-1,0," + L(capa) + "]," + c2 + ",0,0,0,0]"));
+			&& has("[" + L(h2) + ",-1,0," + L(capa) + "]," + c2 + ",0,0,0,0,\"\"]"));
 		Sql_QueryStr(mmysql_handle, ("INSERT INTO `inventory` (`char_id`, `nameid`, `amount`, `equip`, `identify`) VALUES (150997, " + std::to_string(h1) + ", 1, 256, 1), (150997, " + std::to_string(cos) + ", 1, 1024, 1)").c_str());
 		ar(sd, "26 grupo");
 		check("armario: equipamento de quem esta fora, costume por cima", has(",[" + L(cos) + ",0,0,0],[" + L(h2)));
@@ -4325,6 +4325,115 @@ void midgard_selftest() {
 		const bool lixo = has("err|");
 		ar(sd, "40 reg 0.1');--");
 		check("armario: so GM configura e pedido torto e recusado", gm && lixo && has("err|"));
+		{   // camadas (#1295): h1, h2, h3, cos e a capa estão registrados
+			const std::string x2 = "0." + L(h2), x3 = "0." + L(h3), base = " " + L(h1) + " 0 0 " + L(capa) + " ";
+			const std::string p1 = x2 + ",2,0,1,h," + x3 + ",b,3";
+			ar(sd, "50 vestir " + me + base + p1);
+			const bool usa = has("ok|") && midgard::armario_pilha(sd->id) == p1 && sd->status.head_top == look(h1);
+			ar(sd, "51 vestir 150997" + base + p1);   // o do teste não está na tabela char: a lista do grupo mostra o que está fora
+			ar(sd, "51 grupo");
+			check("armario: camadas entram, aparecem e o lugar continua com o visual dele", usa && has("\"" + p1 + "\"]"));
+			bool recusa = true;
+			for (const std::string& t : { x2 + ",2,0,1,h,b", x2 + "," + x2 + ",2,0,1,h,b,3", std::string("0.32000,2,0,1,h,b,3"), std::string("2,0,1,b,h,3"), std::string("2,2,0,1,h,b,3"), std::string("2,0,1,h,b,3,"), std::string("0.01,2,0,1,h,b,3"), std::string("2,0,1,h,b,3');--") }) {
+				ar(sd, "52 vestir " + me + base + t);
+				if (!has("err|")) { recusa = false; ShowInfo("MGT armario: aceitou %s\n", t.c_str()); }
+			}
+			check("armario: pilha torta, repetida ou com visual que a conta nao tem e recusada", recusa && midgard::armario_pilha(sd->id) == p1);
+			ar(sd, "53 vestir " + me + base + "2,0,1,h,b,3");
+			const bool dojogo = has("ok|") && midgard::armario_pilha(sd->id).empty();
+			ar(sd, "54 vestir " + me + base + "0,2,1,h,b,3");
+			const bool ordem = midgard::armario_pilha(sd->id) == "0,2,1,h,b,3";
+			ar(sd, "55 vestir " + me + base + "-" + p1);
+			check("armario: a ordem do jogo e nenhuma, outra ordem vale e camada escondida e aceita", dojogo && ordem && midgard::armario_pilha(sd->id) == "-" + p1);
+			midgard::set_config_int("armario", "camadas", 1, "teste");
+			ar(sd, "56 vestir " + me + base + p1);
+			const bool limite = has("err|");
+			midgard::set_config_int("armario", "camadas", 0, "teste");
+			pc_set_costume_view(sd);
+			const bool zero = midgard::armario_pilha(sd->id).empty();
+			midgard::set_config_int("armario", "camadas", 6, "teste");
+			pc_set_costume_view(sd);
+			map_setmapflag(campo, MF_NOCOSTUME, true);
+			pc_set_costume_view(sd);
+			const bool nc = midgard::armario_pilha(sd->id).empty();
+			map_setmapflag(campo, MF_NOCOSTUME, false);
+			pc_set_costume_view(sd);
+			check("armario: limite, limite zero e mapa sem costume", limite && zero && nc && midgard::armario_pilha(sd->id) == "-" + p1);
+			// conjunto leva a pilha, e a troca sozinha do membro sem client também
+			ar(sd, "57 salvar 0 UGlsaGE" + base + p1);
+			const std::string c3 = id_of();
+			ar(sd, "58 auto 150998 1 " + c3 + " " + c2);
+			m2->m = campo; midgard::armario_tick(gettick());
+			const bool semp = midgard::armario_pilha(m2->id).empty();
+			m2->m = cidade; midgard::armario_tick(gettick());
+			check("armario: membro sem client troca sozinho com as camadas do conjunto", semp && midgard::armario_pilha(m2->id) == p1 && m2->status.head_top == look(h1));
+			{   // as outras telas (#1297): membro no jogo (m2) e personagem fora (150997), os dois com p1
+				ar(sd, "58 pilhas");
+				const bool pilhas = has("[150998,\"" + p1 + "\"]") && has("[150997,\"" + p1 + "\"]") && !has("150996");
+				midgard::legacy_ui(0, sd, "58 chars");
+				const bool chars = has("],\"" + p1 + "\"]") && has("\"Fora\"");
+				midgard::legacy_ui(0, sd, "58 roster");
+				const bool roster = has("\"Fora\",\"" + p1 + "\"]") && has("\"Membro\",\"" + p1 + "\"]");
+				sd->group = player_group_db.find(99);   // a janela do Grupo só responde a GM
+				midgard::grupo_ui(0, sd, "58 estado");
+				sd->group = player_group_db.find(0);
+				const bool grupo = has(",\"" + p1 + "\"],");
+				if (!pilhas || !chars || !roster || !grupo) ShowInfo("MGT armario: telas %d %d %d %d\n", pilhas, chars, roster, grupo);
+				check("armario: Grupo, Personagens, Legado e selecao recebem as camadas, tambem de quem esta fora", pilhas && chars && roster && grupo);
+			}
+			const std::string p2 = "2,0,1,h,b,3," + x3;
+			ar(sd, "59 salvar " + c3 + " UGlsaGE" + base + p2);
+			const bool muda = midgard::armario_pilha(m2->id) == p2;
+			midgard::armario_final();
+			midgard::armario_init();
+			pc_set_costume_view(sd);
+			pc_set_costume_view(m2);
+			ar(sd, "60 get");
+			check("armario: mudar a pilha do conjunto muda quem usa, e tudo volta depois de reiniciar", muda && midgard::armario_pilha(m2->id) == p2 && midgard::armario_pilha(sd->id) == "-" + p1 && has(",\"" + p2 + "\",\"\"]") && has("\"camadas\":6"));
+			{   // conjunto só dos personagens marcados (#1307)
+				ar(sd, "70 salvar 0 U28 " + L(h2) + " 0 0 0 - 150998");
+				const std::string c4 = id_of();
+				ar(sd, "71 get");
+				const bool dono = has("[" + c4 + ",\"U28\"," + L(h2) + ",0,0,0,\"\",\"150998\"]");
+				ar(sd, "72 vestir " + me + " conj " + c4);
+				const bool nega = has("err|");
+				ar(sd, "73 vestir 150998," + me + " conj " + c4);
+				const bool junto = has("err|") && m2->status.head_top != look(h2);
+				ar(sd, "74 auto " + me + " 1 " + c4 + " 0");
+				const bool troca = has("err|");
+				ar(sd, "75 vestir 150998 conj " + c4);
+				const bool veste = has("ok|") && m2->status.head_top == look(h2);
+				ar(sd, "76 salvar 0 U28 " + L(h2) + " 0 0 0 - 150996");
+				check("armario: conjunto de personagem marcado so ele veste, na mao e na troca, e o dono tem de ser da conta", dono && nega && junto && troca && veste && has("err|"));
+				// da conta para um personagem: os outros ficam com a aparência e param de acompanhar; sem o campo, o dono não muda
+				ar(sd, "77 vestir " + me + " conj " + c3);
+				ar(sd, "78 auto " + me + " 0 " + c3 + " " + c3);
+				ar(sd, "79 salvar " + c3 + " UGlsaGE" + base + p1 + " 150998");
+				const bool fica = midgard::armario_pilha(sd->id) == p2;
+				ar(sd, "80 salvar " + c3 + " UGlsaGE" + base + p1);
+				ar(sd, "81 get");
+				const bool mantem = has(",\"" + p1 + "\",\"150998\"]");
+				ar(sd, "82 grupo");
+				check("armario: passar o conjunto para um personagem solta os outros", fica && mantem && !has("],0,0," + c3) && has("ok|"));
+				// vários marcados: os dois vestem juntos; desmarcar um solta só ele
+				ar(sd, "84 salvar " + c4 + " U28 " + L(h2) + " 0 0 0 - " + me + ",150998");
+				ar(sd, "85 vestir 150998," + me + " conj " + c4);
+				const bool dois = has("ok|") && sd->status.head_top == look(h2) && m2->status.head_top == look(h2);
+				ar(sd, "86 salvar " + c4 + " U28 " + L(h2) + " 0 0 0 - 150998");
+				ar(sd, "87 salvar " + c4 + " U28 " + L(h3) + " 0 0 0 -");
+				const bool so = m2->status.head_top == look(h3) && sd->status.head_top == look(h2);
+				ar(sd, "88 salvar " + c4 + " U28 " + L(h2) + " 0 0 0 - 150998,150996");
+				check("armario: conjunto de varios personagens, e desmarcar um solta so ele", dois && so && has("err|"));
+				ar(sd, "89 salvar " + c4 + " U28 " + L(h2) + " 0 0 0 - 150998");
+				midgard::armario_final();
+				midgard::armario_init();
+				ar(sd, "83 get");
+				check("armario: os donos do conjunto voltam do banco", has("[" + c4 + ",\"U28\"," + L(h2) + ",0,0,0,\"\",\"150998\"]"));
+			}
+			sd->group = player_group_db.find(0);
+			ar(sd, "61 camadas 3");
+			check("armario: so GM muda o limite de camadas", has("err|Só GM"));
+		}
 		{   // custo do gancho para quem usa
 			const t_tick t0 = gettick_nocache();
 			for (int32 i = 0; i < 200000; ++i) midgard::armario_view(*sd);
