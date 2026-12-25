@@ -6,7 +6,7 @@
  * painel que edita as proteções (Central de Reciclagem e Auto Sell abrem o mesmo).
  *
  *   import ItemGuard, { RECYCLE, SELL } from 'UI/Components/ItemGuard/ItemGuard.js';
- *   ItemGuard.reasons(item, RECYCLE)   // [{ code: 'kafra' | 'affix' | 'refine', text }]
+ *   ItemGuard.reasons(item, RECYCLE)   // [{ code: 'kafra' | 'card' | 'affix' | 'perfect' | 'refine', text }]
  *   ItemGuard.guarded(item)            // algum motivo, em qualquer módulo
  *   ItemGuard.openPanel(hostEl)        // diálogo de proteções por cima de `hostEl` (position relativa)
  *   ItemGuard.onChange(fn)
@@ -17,6 +17,9 @@
  *  - affix: afixo da lista da conta, com valor mínimo opcional, nos módulos marcados;
  *  - perfect: algum afixo no teto (AffixRarity.isPerfect, a bolinha laranja), nos módulos marcados (#319);
  *  - refine: refinado (+1 ou mais). A automática e o Auto Sell por ID já não tocavam nele; aqui só aparece.
+ *  - card: equipamento com carta, encantamento ou Selo (#1282). Uma chave só para a conta, ligada de fábrica, e a única que vale
+ *    também para a ação À MÃO: vender no NPC, Mercado, descartar, chão e extrair afixos. Janela que faz o item sair do jogador
+ *    pergunta por `ItemGuard.cardLock(item)` ('' ou o texto do aviso); o servidor recusa de novo.
  * A marca da Kafra vale para o objeto da Mochila e para o item vestido (getWorn, scripts/mochila/cartas.py).
  * A transport vem da ReciclagemWindow (setTransport). Instalado por scripts/mochila/item_slot.py.
  */
@@ -36,7 +39,7 @@ const GEAR = new Set([4, 5, 12]);   // armadura, arma, shadow
 const COLOR = '#ff8a1f';            // marca laranja do slot (#287)
 
 let ask = null, gid = 0, busy = false, off = false, invTimer = 0, hooked = null;
-const state = { kafra: BOTH, perfect: 0, affix: new Map(), inv: new Set() };
+const state = { kafra: BOTH, perfect: 0, card: true, affix: new Map(), inv: new Set() };
 const listeners = new Set();
 
 function changed() {
@@ -55,6 +58,7 @@ async function request(line) {
 function take(raw) {
 	state.kafra = Number(raw.kafra) & BOTH;
 	state.perfect = Number(raw.perfect) & ALL;   // servidor sem #319 não manda: 0
+	state.card = raw.card === undefined || !!Number(raw.card);   // servidor sem #1282 não manda: ligada, só o client segura
 	state.affix = new Map((raw.affix || []).map(([opt, min, mods]) => [opt, { min, mods }]));
 	state.inv = new Set((raw.inv || []).map(i => i + INDEX));
 	changed();
@@ -106,11 +110,27 @@ export function rangeOf(opt) {
 }
 const optText = (opt, value) => affixName(opt).replace(/\bN\b/, String(value));
 
+const SPECIAL = new Set([0x00ff, 0x00fe, 0xff00]);   // forjado, criado e pet: a posição guarda outra coisa, não carta
+/** Tem carta, encantamento ou Selo em alguma das quatro posições? */
+export function hasCard(item) {
+	const s = item?.slot;
+	return !!s && !SPECIAL.has(Number(s.card1)) && ['card1', 'card2', 'card3', 'card4'].some(k => Number(s[k]) > 0);
+}
+/** #1282: '' = pode sair do jogador; senão, o aviso para mostrar. Vale para qualquer origem (mochila, Kafra, Armazém do Mercado). */
+export const cardLock = item => state.card && isGear(item) && hasCard(item)
+	? 'Item com carta está protegido: tire a carta ou desligue em Proteções (janela Reciclagem ou Auto Sell).' : '';
+export const cardOn = () => state.card;
+export async function setCard(on) {
+	try { take(await request(`card ${on ? 1 : 0}`)); }
+	catch (error) { throw /desconhecid/i.test(error.message) ? Error('O servidor ainda não tem esta opção: ele precisa ser atualizado.') : error; }
+}
+
 /** Por que o módulo (RECYCLE, SELL ou BOTH = qualquer um) não mexe sozinho neste item. */
 export function reasons(item, module = BOTH) {
 	const out = [];
 	if (!item || !isGear(item)) return out;
 	if ((state.kafra & module) && inBag(item) && state.inv.has(item.index)) out.push({ code: 'kafra', text: 'marcado (saiu da Kafra ou à mão)' });
+	if ((module & BOTH) && cardLock(item)) out.push({ code: 'card', text: 'tem carta equipada' });
 	for (const o of affixesOf(item)) {
 		const rule = state.affix.get(Number(o.index));
 		if (rule && (rule.mods & module) && Number(o.value) >= rule.min) out.push({ code: 'affix', opt: Number(o.index), text: `afixo protegido: ${optText(o.index, o.value)}` });
@@ -170,7 +190,7 @@ setInterval(() => {
 	load().catch(() => {}).finally(() => { busy = false; });
 }, 1500);
 
-ItemBadges.addFlag('guard', { color: COLOR, rank: 10, label: 'Protegido da venda e da reciclagem automáticas', test: item => guarded(item) });
+ItemBadges.addFlag('guard', { color: COLOR, rank: 10, label: 'Protegido da venda e da reciclagem automáticas (com carta: também à mão)', test: item => guarded(item) });
 
 // ---------------------------------------------------------------- painel de proteções
 const CSS = `
@@ -233,7 +253,7 @@ export function openPanel(host) {
 	const say = (text, tone = '') => { msg.textContent = text; msg.className = `ig-msg ${tone}`; };
 	const run = async (job, done) => { try { await job(); say(done, 'good'); } catch (error) { say(error.message, 'error'); } draw(); };
 
-	const kafraBox = el('div', 'ig-kafra'), perfectBox = el('div', 'ig-kafra'), list = el('div', 'ig-list');
+	const kafraBox = el('div', 'ig-kafra'), perfectBox = el('div', 'ig-kafra'), cardBox = el('div', 'ig-kafra'), list = el('div', 'ig-list');
 	const search = el('input'), pick = el('select'), min = el('input', 'ig-min'), add = el('button', '', 'Proteger');
 	search.type = 'search'; search.placeholder = 'Buscar afixo';
 	min.type = 'number'; min.min = 0; min.placeholder = 'mín.'; min.title = 'Valor mínimo (vazio ou 0 = qualquer valor)';
@@ -280,6 +300,7 @@ export function openPanel(host) {
 			modBox('Não reciclar sozinho', !!(state.perfect & RECYCLE), on => run(() => setPerfect(on ? state.perfect | RECYCLE : state.perfect & ~RECYCLE), 'Ajuste salvo.')),
 			modBox('Não vender sozinho (Auto Sell)', !!(state.perfect & SELL), on => run(() => setPerfect(on ? state.perfect | SELL : state.perfect & ~SELL), 'Ajuste salvo.')),
 			modBox('Passa pelo Filtro de Loot', !!(state.perfect & LOOT), on => run(() => setPerfect(on ? state.perfect | LOOT : state.perfect & ~LOOT), 'Ajuste salvo.')));
+		cardBox.replaceChildren(modBox('Não deixar sair, nem à mão', state.card, on => run(() => setCard(on), 'Ajuste salvo.')));
 		const rules = affixRules().sort((a, b) => affixName(a.opt).localeCompare(affixName(b.opt), 'pt-BR'));
 		list.replaceChildren(...(rules.length ? rules.map(r => {
 			const row = el('div', 'ig-row'), dot = el('i', 'ig-dot'), name = el('div', 'ig-name', affixName(r.opt)), range = rangeOf(r.opt);
@@ -310,7 +331,9 @@ export function openPanel(host) {
 	actions.append(done);
 	box.append(el('h3', '', 'Proteções'),
 		el('p', '', 'Valem para a conta inteira. Item protegido nunca é reciclado nem vendido sozinho, mesmo que a regra dele mande. Refinados (+1 ou mais) já ficam de fora.'),
-		swatch, el('h4', '', 'Equipamento marcado (saiu da Kafra ou marcado no menu do item)'), kafraBox,
+		swatch, el('h4', '', 'Carta equipada'), cardBox,
+		el('p', '', 'Equipamento com carta, encantamento ou Selo não pode ser vendido no NPC, anunciado no Mercado, descartado, jogado no chão nem ter os afixos extraídos. A reciclagem nunca aceita item com carta, mesmo com esta opção desligada.'),
+		el('h4', '', 'Equipamento marcado (saiu da Kafra ou marcado no menu do item)'), kafraBox,
 		el('p', '', 'O item ganha a marca quando sai da Kafra (a partir de agora). Pelo clique direito no equipamento dá para pôr ou tirar a marca à mão.'),
 		perfectTitle, perfectBox,
 		el('p', '', 'Item com qualquer afixo no valor máximo, de qualquer raridade (a bolinha laranja no slot). Afixos de efeito fixo não contam.'),
@@ -332,6 +355,6 @@ export function openPanel(host) {
 	return over;
 }
 
-const ItemGuard = { RECYCLE, SELL, BOTH, LOOT, ALL, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, perfectBits, setPerfect, canMark, isMarked, setMark, load, setTransport, onChange, openPanel, closePanel, panelOpen };
+const ItemGuard = { RECYCLE, SELL, BOTH, LOOT, ALL, reasons, guarded, describe, kafraBits, affixRules, rangeOf, setAffix, setKafra, perfectBits, setPerfect, hasCard, cardLock, cardOn, setCard, canMark, isMarked, setMark, load, setTransport, onChange, openPanel, closePanel, panelOpen };
 globalThis.__itemGuard = ItemGuard;
 export default ItemGuard;

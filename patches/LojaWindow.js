@@ -40,6 +40,7 @@ import { InventoryItemTransferPriority } from 'UI/Components/Inventory/Inventory
 import ItemTooltip, { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import html from './LojaWindow.html?raw';
 import css from './LojaWindow.css?raw';
 
@@ -242,7 +243,7 @@ LojaWindow.openSell = function (itemList) {
 	const list = [];
 	(itemList || []).forEach((x, i) => {
 		const it = Inventory.getItemByIndex(x.index);
-		if (!it || (!v0 && Inventory.npcsalelock && it.PlaceETCTab >= 1)) return;
+		if (!it || (!v0 && Inventory.npcsalelock && it.PlaceETCTab >= 1) || ItemGuard.cardLock(it)) return;
 		const price = x.overchargeprice || x.price;
 		list.push({
 			key: `s${x.index}`, index: x.index, order: i, item: it, price, base: x.price,
@@ -290,6 +291,7 @@ LojaWindow.openPocket = async function (src = 'inv', refresh = false) {
 					slot: { card1: c1, card2: c2, card3: c3, card4: c4 }, type: DB.getItemInfo(itid)?.type };
 			}
 			if (src === 'inv' && !v0 && Inventory.npcsalelock && it.PlaceETCTab >= 1) return;
+			if (ItemGuard.cardLock(it)) return;   // #1282
 			list.push({
 				key: `${src}${index}`, index, order: i, item: it, price, base: base || price,
 				max: it.count || 1, have: it.count || 1, weight: src === 'kafra' ? 0 : weightOf(it.ITID),
@@ -849,7 +851,8 @@ function takeFromInventory(index, from = 'Inventory') {
 	const r = rows.find(x => x.index === Number(index));
 	if (!r || r.mark === 'lock') {
 		const what = $('.lw-sum-what');
-		what.textContent = r ? 'Item travado — Alt+clique nele na mochila destrava.' : 'Esta loja não compra esse item (ou é favorito travado).';
+		const card = ItemGuard.cardLock(via === 'kafra' ? storageUI()?.getItemByIndex?.(Number(index)) : Inventory.getItemByIndex(Number(index)));
+		what.textContent = card || (r ? 'Item travado — Alt+clique nele na mochila destrava.' : 'Esta loja não compra esse item (ou é favorito travado).');
 		what.classList.add('error');
 		return true;
 	}

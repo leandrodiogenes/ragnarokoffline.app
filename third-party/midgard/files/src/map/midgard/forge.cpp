@@ -4,6 +4,8 @@
 #include "grupo.hpp"  // conta principal (contas ligadas, #797)
 
 #include <algorithm>
+#include <functional>
+#include <cmath>
 #include <iterator>
 #include <cstdlib>
 #include <map>
@@ -279,26 +281,35 @@ void count_attempt(const map_session_data* sd, const char* kind, const s_step& s
 		obs_workshop(*sd, "dust", kind, "", 1, -s.dust);
 }
 
-/// A próxima etapa do item. false = a Forja não refina este item.
-bool next_step(item& it, const item_data* id, s_step& s) {
-	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0
-		|| it.equipSwitch != 0 || (id->equip & EQP_COSTUME) || it.refine < 0 || it.refine >= MAX_REFINE)
+/// O passo +atual -> +1 sem falhas acumuladas: só a tabela e a configuração. false = não tem próximo refino.
+bool base_step(const item& now, const item_data& id, s_step& s) {
+	item it = now;
+	if (it.refine < 0 || it.refine >= MAX_REFINE)
 		return false;
-	const std::shared_ptr<s_refine_level_info> info = refine_db.findLevelInfo(*id, it);
+	const std::shared_ptr<s_refine_level_info> info = refine_db.findLevelInfo(id, it);
 	const std::shared_ptr<s_refine_cost> cost = info != nullptr ? rathena::util::umap_find(info->costs, static_cast<uint16>(REFINE_COST_NORMAL)) : nullptr;
 	if (cost == nullptr || cost->nameid == 0)
 		return false;
 	s.target = it.refine + 1;
 	s.ore = cost->nameid;
-	s.tier = tier_of(*id);
+	s.tier = tier_of(id);
 	s.zeny = static_cast<uint32>(std::min<int64>(MAX_ZENY, static_cast<int64>(cost->zeny) * cfg("tzeny", s.tier) / 100));
 	s.ores = cfg("ore", s.target) * cfg("tore", s.tier);
 	s.dust = (cfg("dust", s.target) * cfg("tdust", s.tier) + 99) / 100;
 	const int32 pct = cfg("tier", s.tier), base = cfg("base", s.target);
 	s.inc = cfg("inc", s.target) * pct / 10;
+	s.chance = base >= 100 ? 1000 : std::min(1000, base * pct / 10);
+	return true;
+}
+
+/// A próxima etapa do item. false = a Forja não refina este item.
+bool next_step(item& it, const item_data* id, s_step& s) {
+	if (it.nameid == 0 || it.amount != 1 || id == nullptr || it.unique_id == 0 || it.identify == 0 || it.attribute != 0 || it.expire_time != 0
+		|| it.equipSwitch != 0 || (id->equip & EQP_COSTUME) || !base_step(it, *id, s))
+		return false;
 	const auto n = g_refine.find(it.unique_id);
 	s.failures = n != g_refine.end() && n->second.target == s.target ? n->second.failures : 0;
-	s.chance = base >= 100 ? 1000 : static_cast<int32>(std::min<int64>(1000, base * pct / 10 + static_cast<int64>(s.failures) * s.inc));
+	s.chance = static_cast<int32>(std::min<int64>(1000, s.chance + static_cast<int64>(s.failures) * s.inc));
 	return true;
 }
 
@@ -1200,6 +1211,29 @@ constexpr s_recipe RECIPES[] = {
 	{ 1000370, 50000, { { 1000322, 3 }, { 6223, 1 } } },        // Etel Carnium
 	{ 25729, 0, { { 25728, 20 } } }, { 25731, 0, { { 25730, 20 } } },  // Shadowdecon, Zelunium
 };
+/// Preço de um minério: o do Mercado, que é o que o jogador paga. Só o que o Mercado não negocia vai pela receita mais barata (com os
+/// ingredientes). Já valeu o menor dos dois: 5 Rough Oridecon saíam por metade do Oridecon e o refino valia menos do que custou (#1281).
+/// 0 = ninguém vende nem faz.
+int64 ore_price(t_itemid id, const std::function<int64(t_itemid)>& market, int32 depth = 0) {
+	if (const int64 sold = market ? market(id) : 0; sold > 0)
+		return sold;
+	int64 best = 0;
+	for (const s_recipe& r : RECIPES) {
+		if (r.item != id || depth >= 5)
+			continue;
+		int64 sum = r.zeny;
+		bool known = true;
+		for (const auto& need : r.need)
+			if (need.id != 0) {
+				const int64 p = ore_price(need.id, market, depth + 1);
+				known = known && p > 0;
+				sum += p * need.amount;
+			}
+		if (known && (best == 0 || sum < best))
+			best = sum;
+	}
+	return best;
+}
 constexpr int32 MAX_BUY = 10000;
 
 /// Conta de uma compra: o que sai da mochila, o que falta e o zeny.
@@ -1605,6 +1639,34 @@ void forge_bonus(map_session_data& sd) {
 				break;
 		}
 	}
+}
+
+int64 forge_refine_cost(t_itemid nameid, int32 refine, const std::function<int64(t_itemid)>& market) {
+	const std::shared_ptr<item_data> id = item_db.find(nameid);
+	if (id == nullptr || (id->type != IT_WEAPON && id->type != IT_ARMOR && id->type != IT_SHADOWGEAR) || (id->equip & EQP_COSTUME))
+		return 0;
+	item it = {};
+	it.nameid = nameid;
+	double total = 0;
+	std::map<t_itemid, int64> ores;
+	for (it.refine = 0; it.refine < std::min<int32>(refine, MAX_REFINE); ++it.refine) {
+		s_step s;
+		if (!base_step(it, *id, s) || (s.chance <= 0 && s.inc <= 0))
+			break;
+		// tentativas em média, com a chance subindo a cada falha (a mesma conta do `tries` do ForjaConta.js)
+		double tries = 0, left = 1;
+		if (s.inc <= 0)
+			tries = 1000.0 / s.chance;
+		else
+			for (int32 c = s.chance; left > 0; c = std::min(1000, c + s.inc)) {
+				tries += left;
+				left *= 1 - c / 1000.0;
+			}
+		if (!ores.count(s.ore))
+			ores[s.ore] = ore_price(s.ore, market);
+		total += tries * (static_cast<double>(s.zeny) + static_cast<double>(ores[s.ore]) * s.ores);
+	}
+	return static_cast<int64>(std::llround(total));
 }
 
 void forge_final() {

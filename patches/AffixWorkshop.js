@@ -9,6 +9,7 @@ import ItemInfo from 'UI/Components/ItemInfo/ItemInfo.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import html from './AffixWorkshop.html?raw';
 import css from './AffixWorkshop.css?raw';
 import { META as metadata, isPerfect, tierOf, ceilingOf } from 'UI/Components/AffixRarity/AffixRarity.js';
@@ -304,6 +305,8 @@ function protectedReason(item) {
   if (item.HireExpireDate || item.ExpireDate || item.ExpireTime) return 'de aluguel';
   return '';
 }
+/** #1282: extrair, ou ser a origem de um Mover, destrói a peça: com carta equipada, não. Alterar os afixos dela continua liberado. */
+const consumes = role => mode === 'extract' || ((mode === 'moveone' || mode === 'moveall') && role === 'source');
 function protectedHelp(item) {
   const why = protectedReason(item);
   if (!why) return '';
@@ -320,6 +323,7 @@ function selectItem(item, chosenRole = activeRole) {
     setMessage(protectedHelp(item), true);
     return;
   }
+  if (consumes(chosenRole) && ItemGuard.cardLock(item)) { setMessage(ItemGuard.cardLock(item), true); return; }
   if (mode === 'extract') { sourceIndex = item.index; extractMask = 0; }   // começa sem nada marcado
   else if (mode === 'convert') { sourceIndex = item.index; }
   else if (mode === 'apply') { targetIndex = item.index; }
@@ -556,6 +560,7 @@ function plan() {
   const t = get(targetIndex), s = get(sourceIndex);
   // marcado depois de escolhido: nada roda até tirar a proteção
   for (const item of [s, t]) if (protectedReason(item)) return { help: protectedHelp(item) };
+  if (s && consumes('source') && ItemGuard.cardLock(s)) return { help: ItemGuard.cardLock(s) };
   if (mode === 'extract') {
     if (!s) return { help: 'Escolha o equipamento cujos afixos deseja guardar.' };
     if (signatureHelp([s])) return { help: signatureHelp([s]) };

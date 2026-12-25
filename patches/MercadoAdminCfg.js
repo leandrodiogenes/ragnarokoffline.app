@@ -138,6 +138,7 @@ export const SECOES = [
         curto: 'Multiplica o valor de todas as costumes.', longo: `A tabela kRO trata costume como item de cash (mediana 23 mi, até 447 mi). 2% = mediana ~470 mil, a mais cara ~9 mi. Mudou o número: o preço e os anúncios e ordens dos comerciantes vão junto na hora; os seus ficam.` },
       { k: 'shadow_preco_pct', nome: 'Preço das shadow gear', pad: 20, min: 1, max: 1000, passo: 1, un: '%', sim: ['shadow_mult', 100],
         curto: 'Multiplica o valor de todas as shadow gear.', longo: `Pela tabela kRO: mediana 1,1 mi, até 168 mi. 20% = mediana ~220 mil, a mais cara ~34 mi. Muda na hora como o das costumes.` },
+      { k: 'refino_pct', nome: 'Valor do refino', pad: 80, min: 0, max: 100, passo: 5, un: '% do custo', curto: 'Quanto do custo da Forja o comerciante paga a mais por uma peça refinada sua.', longo: `Custo médio de chegar ao refino pela Forja (zeny e minério, com as falhas; Dust não conta), pelos custos que você deixou nela. Mudou a Forja, muda aqui. Até 100%: acima disso, refinar para vender viraria lucro certo. 0 = refino não vale nada.` },
     ],
   },
   {

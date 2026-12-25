@@ -277,6 +277,24 @@ void midgard_selftest() {
 	midgard::item_guard_ui(0, sd, "58 perfect 0");
 	check("guarda: perfeito desligado libera", !midgard::guarded(sd, perfect, midgard::GUARD_RECYCLE));
 	perfect.option[0].id = 1;
+	// #1282: carta equipada, ligada de fábrica; vale também para a venda à mão, o chão e o Auto Sell.
+	sd->permissions.set(PC_PERM_TRADE);  // sem ela o rAthena não deixa vender nem soltar nada
+	item& carded = sd->inventory.u.items_inventory[5];
+	const item_data* cd = sd->inventory_data[5];
+	check("guarda: sem carta vende e solta", cd != nullptr && !midgard::card_locked(sd, carded) && pc_can_sell_item(sd, &carded, NPCTYPE_SHOP) && pc_candrop(sd, &carded));
+	carded.card[2] = 4001;
+	check("guarda: carta em qualquer posicao protege", midgard::card_locked(sd, carded) && !pc_can_sell_item(sd, &carded, NPCTYPE_SHOP) && !pc_candrop(sd, &carded)
+		&& midgard::guard_why(sd, carded, midgard::GUARD_SELL) == "card" && midgard::guard_why(sd, carded, midgard::GUARD_LOOT).empty());
+	midgard::item_guard_ui(0, sd, "60 card 0");
+	check("guarda: carta desligada libera", said("\"card\":0") && !midgard::card_locked(sd, carded) && pc_can_sell_item(sd, &carded, NPCTYPE_SHOP) && pc_candrop(sd, &carded));
+	midgard::item_guard_ui(0, sd, "61 card 2");
+	check("guarda: carta so aceita 0 ou 1", said("err|"));
+	midgard::item_guard_ui(0, sd, "62 card 1");
+	carded.card[2] = 0;
+	carded.card[0] = CARD0_FORGE;
+	check("guarda: nome de quem forjou nao e carta", !midgard::card_locked(sd, carded));
+	carded.card[0] = 0;
+	sd->permissions.reset(PC_PERM_TRADE);
 	// #290: pôr e tirar a marca à mão pelo menu do item.
 	midgard::item_guard_ui(0, sd, "53 mark 5 1");
 	check("guarda: marca a mao", midgard::item_kafra(sd->inventory.u.items_inventory[5].unique_id) && said("ok|[5,6]"));
@@ -3200,6 +3218,31 @@ void midgard_selftest() {
 						ShowInfo("MGT mercado: script conferido\n");
 					}
 					// anúncio do jogador: o item sai de venda e o servidor reinicia; o anúncio continua no livro até ele cancelar
+					// #1281: custo do refino pela Forja; minério a 1.000 z fixo. Arma nv 4 de nível 151+ (Oridecon, 20.000 z, faixa 5).
+					{
+						auto custo = [](t_itemid id, int32 n) { return forge_refine_cost(id, n, [](t_itemid) -> int64 { return 1000; }); };
+						t_itemid arma = 0;
+						for (const auto& [nid, it] : item_db)
+							if (it->type == IT_WEAPON && it->weapon_level == 4 && it->elv >= 151 && it->elv < 200 && it->flag.no_refine == 0) { arma = nid; break; }
+						set_config_int("refine", "tzeny_5", 700, "teste");
+						// um teste da Forja lá em cima deixa o +5 com chance 0 e +100 por falha: 1 + 1 + 0,15 = 2,15 tentativas
+						const int64 dif = custo(arma, 5) - custo(arma, 4);
+						set_config_int("refine", "base_5", 80, "teste");
+						set_config_int("refine", "inc_5", 10, "teste");
+						const int64 c4 = custo(arma, 4), c5 = custo(arma, 5), c10 = custo(arma, 10);
+						set_config_int("refine", "tzeny_5", 100, "teste");
+						const int64 b4 = custo(arma, 4);
+						ShowInfo("MGT mercado refino: item %u +4 %lld (nativo %lld) +5 %lld +10 %lld\n", arma, (long long)c4, (long long)b4, (long long)c5, (long long)c10);
+						// +1 a +4 com 100%: 4 × (20.000 × 7 + 1.000); +5 com 80% × 85% = 68% e +8,5% por falha: 1,407213 tentativa
+						check("mercado: custo do refino segue a Forja", arma != 0 && c4 == 4 * 141000 && b4 == 4 * 21000 && dif == 303150 && c5 - c4 >= 198416 && c5 - c4 <= 198418 && c10 > c5);
+						// minério pelo preço do Mercado, mesmo com a receita (5 Rough Oridecon) mais barata; a receita só quando ele não vende
+						const int64 loja = forge_refine_cost(arma, 1, [](t_itemid o) -> int64 { return o == 984 ? 3591 : o == 756 ? 373 : 0; });
+						const int64 receita = forge_refine_cost(arma, 1, [](t_itemid o) -> int64 { return o == 756 ? 373 : 0; });
+						check("mercado: minério do refino pelo preço do Mercado", loja == 20000 + 3591 && receita == 20000 + 5 * 373);
+						check("mercado: refino não vale para carta, poção e +0", custo(4001, 5) == 0 && custo(501, 5) == 0 && custo(arma, 0) == 0);
+						const std::string ex = mercado_api("refino", { std::to_string(arma), "7" });
+						check("mercado: extra do refino responde", std::atoll(ex.c_str()) > 0 && mercado_api("refino", { std::to_string(arma), "0" }) == "0");
+					}
 					mercado_api("anuncio", { "77", cid, "1", "90000000", "0" });
 					it("514 desativar " + cid);
 					mercado_final();

@@ -1,4 +1,4 @@
-// @reciclar <request id> listar|descartar <inventory index> <amount>|recuperar <key>
+// @reciclar <request id> listar|descartar <inventory index> <amount> {<1 = item com carta, confirmado>}|recuperar <key>
 // Livro persistente por personagem, sob r.<char id>.i.<ordem> no mod store.
 -	script	recycle_bin_ctrl	-1,{
 	end;
@@ -15,7 +15,7 @@ OnRequest:
 	if (.@op$ == "listar")
 		.@out$ = callsub(S_List);
 	else if (.@op$ == "descartar")
-		.@out$ = callsub(S_Discard, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
+		.@out$ = callsub(S_Discard, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]));
 	else if (.@op$ == "recuperar")
 		.@out$ = callsub(S_Restore, atoi(.@atcmd_parameters$[2]));
 	else
@@ -45,6 +45,7 @@ S_Discard:
 	if (.@j >= @inventorylist_count) return "err|O item mudou de lugar. Tente novamente.";
 	if (@inventorylist_id[.@j] == midgard_config_int("caixa", "item_id", 59910)) return "err|A Caixa de Itens não pode ser descartada (#188).";
 	if (@inventorylist_favorite[.@j]) return "err|Tire o item dos Favoritos antes de descartar.";
+	if (!getarg(2, 0) && cartaprotegida(@inventorylist_card1[.@j], @inventorylist_card2[.@j], @inventorylist_card3[.@j], @inventorylist_card4[.@j])) return "err|Item com carta está protegido: tire a carta ou desligue em Proteções (janela Reciclagem ou Auto Sell)."; // #1282
 	if (@inventorylist_equip[.@j]) return "err|Retire o equipamento antes de descartar.";
 	if (@inventorylist_bound[.@j] || @inventorylist_expire[.@j])
 		return "err|Item vinculado ou temporário não pode ser recuperado com todos os seus dados.";

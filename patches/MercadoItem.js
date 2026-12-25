@@ -283,15 +283,15 @@ export async function resumoVenda(box, id, ctx) {
 	ver.title = 'Abre embaixo o mercado do item: preço por dia, quem quer comprar e o histórico de negócios';
 	ver.onclick = () => ctx.abrir?.();
 	mk.append(ver);
-	const fila = p => { mk.querySelector('[data-fila]').innerHTML = filaVenda(m, p); };
+	const fila = (p, refinado) => { mk.querySelector('[data-fila]').innerHTML = filaVenda(m, p, refinado); };
 	return { fila, m };
 }
 
 /** Onde um anúncio a `p` fica na fila do item (HTML curto). Usado no Vender e na janela Mercado do item (#1020). */
-export function filaVenda(m, p) {
+export function filaVenda(m, p, refinado = false) {   // refinado: não vai para ordem de compra
 	const asks = m?.a || [], bids = m?.b || [];
 	const antes = asks.filter(a => a[0] < p).length;
-	return bids.length && p <= bids[0][0] ? `Há uma ordem pagando ${z(bids[0][0])}: vender para ela é na hora.` :
+	return !refinado && bids.length && p <= bids[0][0] ? `Há uma ordem pagando ${z(bids[0][0])}: vender para ela é na hora.` :
 		antes ? `<b>${antes}</b> anúncio(s) mais barato(s) na sua frente: os comerciantes levam o mais barato primeiro.` : 'Você fica com o <b>mais barato</b>: o próximo comerciante que puder pagar leva o seu.';
 }
 

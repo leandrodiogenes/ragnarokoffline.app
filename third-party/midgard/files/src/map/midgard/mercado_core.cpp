@@ -29,7 +29,7 @@ const Campo CAMPOS[] = {
 	{"demanda", &Params::demanda, false}, {"teto_sigma", &Params::teto_sigma, false}, {"navega", &Params::navega, false},
 	{"deixa_ordem", &Params::deixa_ordem, false}, {"elasticidade", &Params::elasticidade, false},
 	{"elastico_max", &Params::elastico_max, false}, {"peso_negocio", &Params::peso_negocio, false},
-	{"lote_k", &Params::lote_k, false}, {"lote_valor_base", &Params::lote_valor_base, false},
+	{"refino_pct", &Params::refino_pct, false}, {"lote_k", &Params::lote_k, false}, {"lote_valor_base", &Params::lote_valor_base, false},
 	{"lote_max", &Params::lote_max, false}, {"atacado", &Params::atacado, false},
 	{"catchup_dias", &Params::catchup_dias, false},
 };
@@ -608,7 +608,7 @@ void Livro::chega_vendedor(Motor& m, double hora, int32_t qtd) {
 	const double rmin = x.unitario ? P_.reserva_unico_min : P_.reserva_pilha_min, rmax = x.unitario ? P_.reserva_unico_max : P_.reserva_pilha_max;
 	a.min = std::max({a.min, static_cast<double>(piso), V * rng.uniform(rmin, rmax)});
 	a.p = std::max(a.p, a.min);
-	a.q = qtd; a.hora = hora; a.desde = -1; a.dono = 0; a.especial = false;
+	a.q = qtd; a.hora = hora; a.desde = -1; a.dono = 0; a.refino = 0;
 	a.cid = prox_cid++;
 	a.ch = registrar_chegadas ? static_cast<int32_t>(cid) : -1;
 	vende_para_ordens(m, a, hora);
@@ -646,22 +646,27 @@ void Livro::chega_comprador(Motor& m, double hora) {
 		quer = m.lote_sorteia(rng, m.lote_medio(*this, ref));
 	}
 	while (quer > 0 && !asks.empty()) {
-		// quantos cabem no teto (o anúncio especial do jogador, com refino/carta, conta pelo preço de mercado)
-		std::vector<size_t> cabem;
+		// quantos cabem no teto. Peça refinada do jogador (#1281): desconta do preço pedido o que o refino vale; o resto é que tem de caber
+		// e que diz o lugar dela na fila (uma +7 a "preço do item + refino" concorre com as limpas a preço do item).
+		// Antes contava pelo preço de mercado e era paga pelo pedido: uma espada +5 de 10 mil vendia por 500 milhões.
+		std::vector<std::pair<double, size_t>> cabem;
+		bool refinado = false;
 		for (size_t i = 0; i < asks.size(); i++) {
 			const Anuncio& a = asks[i];
-			const double pe = a.especial ? std::min(a.p, P) : a.p;
-			if (!a.especial && a.p > teto) break;
-			if (pe > teto) continue;
-			cabem.push_back(i);
+			const double pe = a.p - m.extra_refino(id, a.refino);
+			if (pe > teto) continue;   // a lista está pelo preço pedido: depois de um limpo caro ainda pode vir um refinado que cabe
+			cabem.push_back({pe, i});
+			refinado = refinado || a.refino > 0;
 		}
+		if (refinado) std::stable_sort(cabem.begin(), cabem.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
 		if (cabem.empty()) break;
 		const size_t n = cabem.size();
-		const size_t i = (rng() > P_.navega || n == 1) ? cabem[0] : cabem[rng.inteiro(static_cast<int32_t>(std::max<size_t>(2, n >> 1)))];
+		const size_t i = (rng() > P_.navega || n == 1) ? cabem[0].second : cabem[rng.inteiro(static_cast<int32_t>(std::max<size_t>(2, n >> 1)))].second;
 		Anuncio& a = asks[i];
 		const int32_t q = std::min(quer, a.q);
 		a.q -= q; quer -= q;
-		negocio(m, a.p, q);
+		// o preço do item limpo não sobe pelo refino, nem cai se a peça saiu por menos que o custo dele
+		negocio(m, a.refino ? std::max(a.p - m.extra_refino(id, a.refino), std::min(a.p, P)) : a.p, q);
 		if (a.dono != 0) {
 			m.pagou(hora, a.p * q);
 			m.avisos.push_back({'a', a.dono, id, q, std::llround(a.p)});
@@ -728,10 +733,10 @@ void Livro::restaura(Motor& m) {
 }
 
 // ================================================================== jogador
-void Livro::anuncio_jogador(Motor&, double agora, int64_t n, int32_t q, double preco, bool especial) {
+void Livro::anuncio_jogador(Motor&, double agora, int64_t n, int32_t q, double preco, int32_t refino) {
 	cancela('a', n);   // o mesmo anúncio de novo (migração repetida): substitui, não duplica
 	Anuncio a{};
-	a.p = preco; a.q = q; a.min = preco; a.hora = agora; a.desde = agora; a.tipo = JOGADOR; a.dono = n; a.especial = especial;
+	a.p = preco; a.q = q; a.min = preco; a.hora = agora; a.desde = agora; a.tipo = JOGADOR; a.dono = n; a.refino = static_cast<uint8_t>(std::clamp(refino, 0, 20));
 	a.dias = 1e9;
 	insere(a);
 	ev(agora, EV_ANUNCIO, preco, q, Q_VOCE);
@@ -869,8 +874,8 @@ template <class T> bool r(const std::string& s, size_t& i, T& v) {
 }
 
 // campo a campo (as structs têm bytes de preenchimento: gravar a struct inteira não é estável)
-static void wa(std::string& s, const Anuncio& a) { w(s, a.p); w(s, a.q); w(s, a.min); w(s, a.queda); w(s, a.dias); w(s, a.hora); w(s, a.desde); w(s, a.tipo); w(s, a.dono); w(s, static_cast<uint8_t>(a.especial)); w(s, a.cid); w(s, a.ch); }
-static bool ra(const std::string& s, size_t& i, Anuncio& a) { uint8_t e = 0; bool ok = r(s, i, a.p) && r(s, i, a.q) && r(s, i, a.min) && r(s, i, a.queda) && r(s, i, a.dias) && r(s, i, a.hora) && r(s, i, a.desde) && r(s, i, a.tipo) && r(s, i, a.dono) && r(s, i, e) && r(s, i, a.cid) && r(s, i, a.ch); a.especial = e != 0; return ok; }
+static void wa(std::string& s, const Anuncio& a) { w(s, a.p); w(s, a.q); w(s, a.min); w(s, a.queda); w(s, a.dias); w(s, a.hora); w(s, a.desde); w(s, a.tipo); w(s, a.dono); w(s, a.refino); w(s, a.cid); w(s, a.ch); }
+static bool ra(const std::string& s, size_t& i, Anuncio& a) { return r(s, i, a.p) && r(s, i, a.q) && r(s, i, a.min) && r(s, i, a.queda) && r(s, i, a.dias) && r(s, i, a.hora) && r(s, i, a.desde) && r(s, i, a.tipo) && r(s, i, a.dono) && r(s, i, a.refino) && r(s, i, a.cid) && r(s, i, a.ch); }   // refino era "especial" (0 ou 1): o script manda o certo no boot (anunref, #1281)
 static void wo(std::string& s, const Ordem& b) { w(s, b.p); w(s, b.q); w(s, b.exp); w(s, b.desde); w(s, b.dono); w(s, b.bid); }
 static bool ro(const std::string& s, size_t& i, Ordem& b) { return r(s, i, b.p) && r(s, i, b.q) && r(s, i, b.exp) && r(s, i, b.desde) && r(s, i, b.dono) && r(s, i, b.bid); }
 static void we(std::string& s, const Evento& e) { w(s, e.h); w(s, e.tipo); w(s, e.preco); w(s, e.q); w(s, e.quem); }

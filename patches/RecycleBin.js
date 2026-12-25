@@ -94,15 +94,18 @@ async function recover(key) {
 	finally { busy = false; }
 }
 
-async function discard(item, amount = item?.count || 1) {
+/** `confirmado`: o jogador disse sim no diálogo do menu do item (#1282): item com carta passa. */
+async function discard(item, amount = item?.count || 1, confirmado = false) {
 	if (!item || busy) return;
 	if (globalThis.__itemMarks?.isLocked?.(item)) { fail('Item travado. Destrave antes de descartar.'); return; }
+	const card = globalThis.__itemGuard?.cardLock?.(item);   // #1282
+	if (card && !confirmado) { fail('Item com carta está protegido. Para descartar mesmo assim: clique direito nele → Descartar…'); return; }
 	if (item.PlaceETCTab) { fail('Item favorito. Tire dos Favoritos antes de descartar.'); return; }
 	if (item.WearState) { fail('Retire o equipamento antes de descartar.'); return; }
 	busy = true;
 	status('Descartando...');
 	try {
-		const reply = await request(`descartar ${item.index} ${amount}`);
+		const reply = await request(`descartar ${item.index} ${amount}${confirmado ? ' 1' : ''}`);
 		if (!reply.startsWith('ok|')) throw new Error(reply.split('|')[1] || 'Falha ao descartar.');
 		if (open) await refresh();
 		status('Item guardado em Descartes recuperáveis.', 'ok');

@@ -25,6 +25,7 @@
 #include "../mob.hpp"
 #include "../npc.hpp"
 #include "../pc.hpp"
+#include "forge.hpp"
 #include "itemedit.hpp"
 #include "mercado_core.hpp"
 #include "midgard.hpp"
@@ -75,11 +76,25 @@ const Chave CHAVES[] = {
 	{"min_pilha_de", "reserva_pilha_min", 100}, {"min_pilha_ate", "reserva_pilha_max", 100},
 	{"demanda_pct", "demanda", 100}, {"com_variacao_pct", "teto_sigma", 100}, {"com_navega_pct", "navega", 100},
 	{"com_ordem_pct", "deixa_ordem", 100}, {"com_barato_pct", "elasticidade", 100},
-	{"lote_k_pct", "lote_k", 100}, {"lote_valor_base", "lote_valor_base", 1},
+	{"refino_pct", "refino_pct", 100}, {"lote_k_pct", "lote_k", 100}, {"lote_valor_base", "lote_valor_base", 1},
 	{"lote_max", "lote_max", 1}, {"atacado_pct", "atacado", 100},
 	{"carta_preco_pct", "carta_mult", 100}, {"carta_mvp_preco_pct", "carta_mvp_mult", 100},
 	{"costume_preco_pct", "costume_mult", 100}, {"shadow_preco_pct", "shadow_mult", 100},
 };
+
+/// Custo do refino pela Forja (#1281), com os custos que o admin deixou nela e o minério pelo preço de agora. Guardado por 5 s:
+/// um livro parado há dias avalia o mesmo anúncio milhares de vezes de uma vez.
+double custo_refino(int32_t id, int32_t refino) {
+	static std::unordered_map<int64, std::pair<t_tick, double>> guardado;
+	const t_tick t = gettick();
+	auto& c = guardado[static_cast<int64>(id) * 32 + refino];
+	if (c.first == 0 || DIFF_TICK(t, c.first) > 5000 || DIFF_TICK(t, c.first) < 0)
+		c = { t, static_cast<double>(forge_refine_cost(static_cast<t_itemid>(id), refino, [](t_itemid ore) -> int64 {
+			const auto it = g->livros.find(static_cast<int32>(ore));   // só olha: abrir ou andar outro livro aqui mexeria na lista no meio de um laço
+			return it == g->livros.end() ? 0 : static_cast<int64>(std::llround(it->second.P));
+		})) };
+	return c.second;
+}
 
 /// Rates do servidor (battle_config, ×100): o mundo fake dropa com eles. Muda só se o app mudou e o map reiniciou.
 void sincroniza_rates() {
@@ -476,6 +491,7 @@ void mercado_init() {
 	if (!ready()) return;
 	delete g;
 	g = new mercado::Motor();
+	g->custo_refino = custo_refino;
 	g_pend.clear();
 	sincroniza_rates();
 	// itens criados e drops editados (#1072) antes de carregar: o livro gravado de cada um só volta se o motor já o conhece
@@ -731,10 +747,21 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 	if (op == "anuncio") {
 		auto* l = g->livro(iarg(a, 1), h);
 		if (!l) return "err|item";
-		l->anuncio_jogador(*g, h, larg(a, 0), iarg(a, 2), static_cast<double>(larg(a, 3)), iarg(a, 4) != 0);
+		l->anuncio_jogador(*g, h, larg(a, 0), iarg(a, 2), static_cast<double>(larg(a, 3)), iarg(a, 4));
 		grava_itens({l->id});
 		return "ok";
 	}
+	if (op == "anunref") {
+		auto it = g->livros.find(iarg(a, 1));
+		if (it != g->livros.end())
+			for (auto& x : it->second.asks)
+				if (x.dono == larg(a, 0) && x.refino != std::clamp(iarg(a, 2), 0, 20)) {
+					x.refino = static_cast<uint8_t>(std::clamp(iarg(a, 2), 0, 20));
+					it->second.sujo = true;
+				}
+		return "ok";
+	}
+	if (op == "refino") return std::to_string(r(g->extra_refino(iarg(a, 0), std::clamp(iarg(a, 1), 0, 20))));
 	if (op == "ordem") {
 		auto* l = g->livro(iarg(a, 1), h);
 		if (!l) return "err|item";

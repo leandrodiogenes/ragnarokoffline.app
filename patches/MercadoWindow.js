@@ -32,12 +32,13 @@ import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
 import ItemGrid from 'UI/Components/ItemGrid/ItemGrid.js';
 import MarketPrices from 'UI/Components/MarketPrices/MarketPrices.js';
 import ItemCategory from 'UI/Components/ItemCategory/ItemCategory.js';   // #750: abas iguais às da Mochila/Kafra
+import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';   // #1016: bordas e cantos   // máscara de milhar nos campos de preço
 import MercadoItem from './MercadoItem.js';
 import MercadoApi, { asClientItem, saleLock } from './MercadoApi.js';
 import MercadoOfertas, { iconBox, dur, botaoConfirma } from './MercadoOfertas.js';
-import { sellCount, sellStackable, suggestPrice, precoBaixo } from './MercadoVendaForm.js';   // #1020: regras da venda
+import { sellCount, sellStackable, suggestPrice, precoBaixo, valorDe } from './MercadoVendaForm.js';   // #1020: regras da venda
 import { dicaOrdem, PCTS } from './MercadoOrdemForm.js';   // #1020: regras da ordem de compra
 import MercadoRapido from './MercadoRapido.js';   // #1021: janela Mercado do item (registra-se sozinha)   // #1019: lista viva de anúncios   // #1019: fila, transporte e leitores compartilhados
 import MercadoAdmin from './MercadoAdmin.js';   // #725: Ajustes em seções   // #722: mercado do item (preço por dia, ordens, histórico)
@@ -243,28 +244,36 @@ function matches(name, t) {
 }
 
 /**
- * Preço de mercado dos itens "sem oferta" da página (20 por pedido). Só pede
- * depois que a busca para de mudar (400 ms), e um id que falhou só é pedido de
- * novo depois de 1 min: antes, uma falha redesenhava a lista, que pedia de novo,
- * num laço de "no answer" a cada 15 s.
+ * Preço de mercado dos itens "sem oferta". Dois caminhos, uma fila só (`pricePend`):
+ * - linhas na tela (`fetchPrices`): pede depois que a busca para de mudar (400 ms);
+ * - ordem por preço (`esperaPrecos`, #1276): lê antes os preços de todos os itens filtrados e só então desenha.
+ *   Sem isso, item sem preço ia para o fim da lista e "Sem oferta" parecia não trazer nada.
+ * Lote de 400 pela ponte por pacote (o que o NPC aceita), 20 pelo chat. Um id que falhou só é pedido de novo
+ * depois de 10 s (#1192): antes, uma falha redesenhava a lista, que pedia de novo, num laço de "no answer".
  */
 let priceAsking = false;
 let priceTimer = 0;
 const priceFailedAt = new Map();   // id -> quando falhou
 const pricePend = new Set();
+let ordemEspera = 0;               // quantos preços a ordenação está esperando (0 = nenhuma espera)
+let ordemFalhou = 0;               // quando a leitura para ordenar falhou: por 30 s a lista sai sem esperar
+const loteGrande = () => (globalThis.__ponte?.limit?.('mercado') ?? 0) > 4000;
 function fetchPrices(ids) {
 	for (const id of ids) pricePend.add(id);
 	clearTimeout(priceTimer);
-	priceTimer = setTimeout(() => { const v = [...pricePend]; pricePend.clear(); doFetchPrices(v); }, 400);
+	priceTimer = setTimeout(doFetchPrices, 400);
 }
-async function doFetchPrices(ids) {
-	const now = Date.now();
-	const need = ids.filter(id => !priceCache.has(id) && !(now - (priceFailedAt.get(id) || 0) < 10000));   // #1192: falhou, tenta de novo em 10 s (eram 60)
-	if (!need.length || priceAsking) return;
+async function doFetchPrices() {
+	if (priceAsking) return;   // quem está lendo leva também o que entrou na fila agora
 	priceAsking = true;
-	let got = false;
-	for (let i = 0; i < need.length; i += 20) {
-		const chunk = need.slice(i, i + 20);
+	while (pricePend.size) {
+		const chunk = [], max = loteGrande() ? 400 : 20, now = Date.now();
+		for (const id of pricePend) {
+			if (chunk.length >= max) break;
+			pricePend.delete(id);
+			if (!priceCache.has(id) && !(now - (priceFailedAt.get(id) || 0) < 10000)) chunk.push(id);
+		}
+		if (!chunk.length) continue;
 		try {
 			const p = (await request(`precos ${chunk.join(',')}`, 20000)).split('|');
 			if (p[0] !== 'ok') throw Error('');
@@ -274,13 +283,53 @@ async function doFetchPrices(ids) {
 				MarketPrices.set(id, price);   // #209: as outras grades ordenam por ele
 			}
 			for (const id of chunk) if (!priceCache.has(id)) priceCache.set(id, 0);
-			got = true;
+			precosChegaram(chunk);
+			drawEspera();
 		} catch (e) {
 			for (const id of chunk) priceFailedAt.set(id, Date.now());   // sem preço: fica "…"
+			if (ordemEspera) {
+				pricePend.clear();
+				ordemFalhou = Date.now();
+				message('O servidor não respondeu todos os preços: os itens com "…" ficam no fim da lista.', 'warn');
+			}
 		}
 	}
 	priceAsking = false;
-	if (got) precosChegaram(need);
+	if (ordemEspera) drawRows();   // tudo lido (ou falhou): desenha já na ordem certa
+}
+
+/** Ordenando por preço com itens "sem oferta" ainda sem preço: mostra o skeleton, lê os preços e devolve true. */
+function esperaPrecos(box, all) {
+	if (ordemEspera) pricePend.clear();   // o filtro mudou no meio da leitura: larga o resto
+	ordemEspera = 0;
+	// só numa lista nova (page 0): com a lista já na tela, atualizar não troca as linhas por skeleton
+	if (page !== 0 || !/^preco/.test($('.mw-sort')?.value || 'preco') || !loteGrande() || Date.now() - ordemFalhou < 30000) return false;
+	const falta = all.filter(x => x.none && !priceCache.has(x.id));
+	if (!falta.length) return false;
+	ordemEspera = falta.length;
+	listaAtual = [];
+	semOfertaEl.clear();
+	box.textContent = '';
+	for (let n = Math.min(all.length, Math.ceil((box.clientHeight || 400) / 40)); n > 0; n--) {
+		const row = el('div', 'mw-row mw-skrow');
+		row.append(el('div', 'ui-sk mw-skicon'), ...[55, 80, 60, 40].map(w => {
+			const b = el('div', 'ui-sk mw-skbar');
+			b.style.width = `${w}%`;
+			return b;
+		}));
+		box.append(row);
+	}
+	box.scrollTop = 0;
+	drawEspera();
+	clearTimeout(priceTimer);
+	pricePend.clear();   // o que era de outro filtro não atrasa este
+	for (const x of falta) pricePend.add(x.id);
+	doFetchPrices();
+	return true;
+}
+function drawEspera() {
+	const s = ordemEspera && $('.mw-pageinfo');
+	if (s) s.textContent = `Lendo os preços para ordenar… ${fmt(Math.max(0, ordemEspera - pricePend.size))} de ${fmt(ordemEspera)}`;
 }
 /** #757: preço que chegou troca só o texto das linhas "sem oferta" já desenhadas (antes refazia todas as linhas
  *  roladas). A ordem por preço se acerta no próximo filtro/ordenação: linha não pula embaixo do mouse. */
@@ -340,9 +389,10 @@ function inCat(x) {
 function filtered() {
 	const t = terms($('.mw-search')?.value);
 	const onlyRef = $('.mw-onlyref')?.checked;
-	let base = lista;
-	// "Sem oferta" (ou favoritos sem oferta, com o catálogo já carregado)
-	if (catalog && ($('.mw-showall')?.checked || cat === -1)) {
+	// #1276: "Sem oferta" é filtro: só o que ninguém está vendendo. Nos favoritos, sem o filtro, entram os dois.
+	const soSem = $('.mw-showall')?.checked;
+	let base = soSem ? [] : lista;
+	if (catalog && (soSem || cat === -1)) {
 		const have = new Set(lista.map(x => x.id));
 		const extra = [];
 		for (const c of catalog) {
@@ -351,7 +401,7 @@ function filtered() {
 			const P = priceCache.get(c.id);
 			extra.push({ id: c.id, min: P === undefined ? NaN : P, qty: 0, offers: 0, rmin: 0, rmax: 0, cat: c.cat, sub: c.sub, var: 0, none: true });
 		}
-		base = lista.concat(extra);
+		base = base.concat(extra);
 	}
 	let out = base.filter(x => inCat(x) && (!onlyRef || x.rmax > 0) && (x.none || matches(baseName(x.id), t)));
 	const sort = $('.mw-sort')?.value || 'preco';
@@ -376,7 +426,7 @@ function drawCats() {
 	box.textContent = '';
 	const all = $('.mw-showall')?.checked && catalog;
 	const inLista = new Set(lista.map(x => x.id));
-	const count = pred => lista.filter(pred).length + (all ? catalog.filter(c => !inLista.has(c.id) && pred(c)).length : 0);
+	const count = pred => (all ? catalog.filter(c => !inLista.has(c.id) && pred(c)) : lista.filter(pred)).length;   // com "Sem oferta", conta só os sem oferta
 	const pick = (code, sc) => {
 		if (detail) closeDetail();   // trocar de categoria sai do detalhe de ofertas
 		cat = code; subcat = sc; page = 0;
@@ -419,6 +469,7 @@ function drawRows() {
 	const box = $('.mw-rows');
 	if (!box) return;
 	const all = filtered();
+	if (esperaPrecos(box, all)) return;   // #1276: volta aqui quando os preços chegarem
 	listaAtual = all;
 	// filtro/ordem mudou (page = 0): volta ao topo com o primeiro lote; senão (preços chegaram, lista atualizou) mantém o que já rolou
 	const topo = page === 0;
@@ -427,7 +478,11 @@ function drawRows() {
 	const rol = topo ? 0 : box.scrollTop;
 	box.textContent = '';
 	semOfertaEl.clear();
-	if (!all.length) box.append(el('div', 'mw-empty', lista.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma loja aberta agora.'));
+	if (!all.length && $('.mw-showall')?.checked && !catalog) {
+		const vazio = el('div', 'mw-empty', catalogErr ? 'Sem resposta do servidor. Clique aqui para tentar de novo ↻' : 'Carregando o catálogo...');
+		if (catalogErr) { vazio.style.cursor = 'pointer'; vazio.addEventListener('click', () => { catalogErr = false; drawRows(); refreshCatalog(); }); }
+		box.append(vazio);
+	} else if (!all.length) box.append(el('div', 'mw-empty', lista.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma loja aberta agora.'));
 	appendRows(box, 0, Math.min(limite, all.length));
 	box.scrollTop = rol;
 	requestAnimationFrame(maisLinhas);   // janela alta: o 1º lote pode não encher a lista (e aí não há rolagem para pedir mais)
@@ -510,7 +565,7 @@ async function openDetail(id, abaMk) {
 }
 
 
-const refOf = id => MercadoApi.refOf(id);   // #1019
+const refOf = (id, refino) => MercadoApi.refOf(id, refino);   // #1019
 
 async function createOrder() {
 	const q = Math.max(1, Math.floor(+$('.mw-do-qty').value || 1));
@@ -836,7 +891,7 @@ function sellFromInventory() {
 	try { list = UIManager.getComponent('Inventory')?.list || []; } catch (e) { list = []; }
 	const locked = saleLock();
 	return list
-		.filter(it => it && it.ITID && it.IsIdentified && !it.HireExpireDate && !(locked && it.PlaceETCTab > 0) && !ItemMarks.isLocked(it))
+		.filter(it => it && it.ITID && it.IsIdentified && !it.HireExpireDate && !(locked && it.PlaceETCTab > 0) && !ItemMarks.isLocked(it) && !ItemGuard.cardLock(it))
 		.map(it => ({ key: `m${it.index}`, fav: it.PlaceETCTab > 0, item: it }));
 }
 
@@ -902,7 +957,7 @@ async function refreshSell() {
 			await refreshWh(true);
 			const locked = saleLock();   // favoritos do Armazém seguem a trava de venda
 			// travados (mesma assinatura do item) também não são anunciados do Armazém
-			sellItems = wh.filter(w => !(locked && w.fav) && !ItemMarks.isLocked(w.item)).map(w => ({ key: `w${w.key}`, fav: w.fav, item: w.item }));
+			sellItems = wh.filter(w => !(locked && w.fav) && !ItemMarks.isLocked(w.item) && !ItemGuard.cardLock(w.item)).map(w => ({ key: `w${w.key}`, fav: w.fav, item: w.item }));
 		}
 		if (sellSel && !sellItems.some(s => s.key === sellSel.key && ItemMarks.signature(s.item) === sellSelSig)) selectSell(null);
 		prunePicks();
@@ -938,7 +993,7 @@ function drawSellGrid() {
 			cell.addEventListener('click', e => onSellClick(s, e));
 			return cell;
 		},
-		empty: ({ total }) => !sellItems.length ? 'Nada que possa ser anunciado aqui.'
+		empty: ({ total }) => !sellItems.length ? 'Nada que possa ser anunciado aqui (item com carta fica de fora: Proteções).'
 			: !total ? 'Nada com esse nome.' : 'Nenhum item passa nos filtros avançados.',
 	});
 	// ordem da tela (depois de ordenar/agrupar; seção recolhida fica de fora): Shift e "Marcar visíveis"
@@ -962,7 +1017,7 @@ async function selectSell(s) {
 	$('.mw-sf-qty').value = String(sellStackable(s.item) ? sellCount(s.item) : 1);
 	$('.mw-sf-info').textContent = 'Consultando o mercado...';
 	$('.mw-sf-order').textContent = '';
-	sellRef = await refOf(s.item.ITID);
+	sellRef = await refOf(s.item.ITID, s.item.RefiningLevel);
 	if (sellSel !== s) return;
 	const info = $('.mw-sf-info');
 	info.textContent = '';
@@ -974,6 +1029,7 @@ async function selectSell(s) {
 	$('.mw-sf-go').disabled = false;
 	const line = (k, v) => info.append(el('span', '', k), el('b', '', v));
 	line('Preço de mercado', `${fmt(sellRef.P)} z`);
+	line('Refino', sellRef.extra ? `+${fmt(sellRef.extra)} z` : '—');   // #1281: sempre na lista, para o formulário não mudar de altura
 	line('Menor oferta à venda', sellRef.min ? `${fmt(sellRef.min)} z` : 'ninguém vendendo');
 	line('NPC paga', `${fmt(sellRef.npc)} z`);
 	line('Compradores por dia', `~${fmt(sellRef.dem)}`);
@@ -1008,9 +1064,9 @@ function updateTotal() {
 	if (q > 1) linha(`${fmt(q)} × ${fmt(p)} z`, `${fmt(q * p)} z`);
 	linha('Taxa do Mercado', '0 z (sem taxa)');
 	linha('Você recebe', `${fmt(q * p)} z`, 'rec');
-	if (sellRef?.P && p > sellRef.P * 1.3) box.append(el('span', 'aviso', `Bem acima do mercado (${fmt(sellRef.P)} z): vai demorar.`));
-	else if (lowPrice()) box.append(el('span', 'aviso', `Bem abaixo do mercado (${fmt(sellRef.P)} z).`));
-	sellMk?.fila?.(p);
+	if (sellRef?.P && p > valorDe(sellRef) * 1.3) box.append(el('span', 'aviso', `Bem acima do mercado (${fmt(valorDe(sellRef))} z): vai demorar${sellRef.extra ? ' ou não vender' : ''}.`));
+	else if (lowPrice()) box.append(el('span', 'aviso', `Bem abaixo do mercado (${fmt(valorDe(sellRef))} z).`));
+	sellMk?.fila?.(sellRef?.extra ? Math.max(1, p - sellRef.extra) : p, !!sellSel?.item?.RefiningLevel);   // refinado entra na fila pelo que passa do refino
 }
 let sellMk = null;
 
@@ -1030,7 +1086,7 @@ const picks = new Map();      // chave da grade -> assinatura do item quando foi
 let pickLast = null;          // última chave clicada (Shift marca o intervalo)
 let pickView = [];            // chaves na ordem da tela
 const lotePrice = new Map();  // assinatura -> preço unitário do lote
-const loteRefs = new Map();   // ITID -> { ref, at }
+const loteRefs = new Map();   // "ITID:refino" -> { ref, at }
 let loteGroupsNow = [];
 let loteDraw = 0;
 let loteWasOn = false;
@@ -1125,20 +1181,20 @@ function drawSellPanel() {
 	loteWasOn = on;
 }
 
-async function loteRef(id) {
-	const c = loteRefs.get(id);
+async function loteRef(id, refino = 0) {
+	const k = `${id}:${refino}`, c = loteRefs.get(k);
 	if (c && Date.now() - c.at < 60000) return c.ref;
-	const ref = await refOf(id);
-	loteRefs.set(id, { ref, at: Date.now() });
+	const ref = await refOf(id, refino);
+	loteRefs.set(k, { ref, at: Date.now() });
 	return ref;
 }
 
 function rulePrice(item, ref) {
 	if (!ref?.P) return 0;
 	const mode = $('.mw-lote-mode').value;
-	if (mode === 'P') return ref.P;
-	if (mode === 'min') return Math.max(1, ref.min ? ref.min - 1 : ref.P);
-	if (mode === 'pct') return Math.max(1, Math.round(ref.P * Math.max(1, Math.floor(+$('.mw-lote-pct').value || 100)) / 100));
+	if (mode === 'P') return valorDe(ref);
+	if (mode === 'min') return Math.max(1, (ref.min ? ref.min - 1 : ref.P) + (ref.extra || 0));
+	if (mode === 'pct') return Math.max(1, Math.round(valorDe(ref) * Math.max(1, Math.floor(+$('.mw-lote-pct').value || 100)) / 100));
 	return suggestPrice(item, ref);
 }
 
@@ -1183,7 +1239,7 @@ async function drawLote() {
 	});
 	loteTotals();
 	for (const g of loteGroupsNow) {
-		const ref = await loteRef(g.id);
+		const ref = await loteRef(g.id, g.item.RefiningLevel || 0);
 		if (t !== loteDraw) return;
 		g.ref = ref;
 		if (!ref?.P) {
@@ -1379,7 +1435,8 @@ async function kafraPaginas() {
 async function kafraItens(page) {
 	const d = JSON.parse(await kafraAsk(`itens ${page}`, 30000));
 	return (d.i || []).map(([chave, id, qtd, ref, attr, c0, c1, c2, c3, , opts]) =>
-		({ key: `k${page}:${chave}`, fav: false, item: asClientItem(id, ref, attr, [c0, c1, c2, c3], opts, qtd, NaN) }));
+		({ key: `k${page}:${chave}`, fav: false, item: asClientItem(id, ref, attr, [c0, c1, c2, c3], opts, qtd, NaN) }))
+		.filter(x => !ItemGuard.cardLock(x.item));   // #1282
 }
 const mesmoItem = (a, b) => a.ITID === b.ITID && (a.RefiningLevel || 0) === (b.RefiningLevel || 0)
 	&& ['card1', 'card2', 'card3', 'card4'].every(c => (a.slot?.[c] || 0) === (b.slot?.[c] || 0));
@@ -1490,7 +1547,7 @@ const ordKey = o => `${o.person}:${o.slot}`;
 function ordPilhas(daOrigem = true) {
 	const lockedIds = new Set(ItemMarks.lockedIds());
 	return (daOrigem && sellSrc !== 'm' ? sellItems : sellFromInventory())
-		.filter(x => !x.item.RefiningLevel && !x.item.slot?.card1 && !lockedIds.has(x.item.ITID));
+		.filter(x => !x.item.RefiningLevel && !ItemGuard.hasCard(x.item) && !x.item.slot?.card1 && !lockedIds.has(x.item.ITID));
 }
 const ordOrigem = () => sellSrc === 'm' ? 'na mochila' : sellSrc === 'w' ? 'no Armazém do Mercado' : 'nesse depósito da Kafra';
 function ordHave() {
@@ -1698,7 +1755,7 @@ async function vendeTudo(id, plano) {
 	let feitas = 0, unid = 0, z = 0, erro = '';
 	const deFora = sellSrc !== 'm';
 	try { await ordTraz(id, plano.reduce((t, [, q]) => t + q, 0)); } catch (e) { erro = e.message; }
-	const simples = () => sellFromInventory().filter(x => x.item.ITID === id && !x.item.RefiningLevel && !x.item.slot?.card1);
+	const simples = () => sellFromInventory().filter(x => x.item.ITID === id && !x.item.RefiningLevel && !ItemGuard.hasCard(x.item) && !x.item.slot?.card1);
 	const naMochila = () => simples().reduce((t, x) => t + sellCount(x.item), 0);
 	for (const [o, q] of erro ? [] : plano) {
 		// a ordem pede a quantidade numa pilha só: usa a maior pilha da mochila
@@ -2087,6 +2144,7 @@ const ADM = {
 	sealed_preco_pct: ['Preço das cartas Sealed (%)', '% sobre o preço da carta normal correspondente (150 = 50% mais cara)'],
 	costume_preco_pct: ['Preço das costumes (%)', 'multiplica o preço de referência das costumes (a tabela kRO é de item de cash; 2 = 2%)'],
 	shadow_preco_pct: ['Preço das shadow gear (%)', 'multiplica o preço de referência das shadow gear (20 = 20%)'],
+	refino_pct: ['Valor do refino (%)', 'parte do custo médio da Forja (zeny e minério) que o comerciante soma ao preço do item limpo; 80 = 80%, 0 = refino não vale nada'],
 	anuncio_repetido: ['Anunciar item já anunciado (0/1)', '1 = pode criar outro anúncio de um item que já tem anúncio seu; 0 = um anúncio por item'],
 	anuncio_e_ordem: ['Anúncio e ordem do mesmo item (0/1)', '1 = pode vender e ter ordem de compra do mesmo item ao mesmo tempo; 0 = bloqueia (proteção)'],
 	extras_peso: ['Itens extras: frequência nas lojas', 'peso do tema dos itens marcados em Preço de itens › "Lojas fake vendem"; os temas normais têm peso 1 a 3 (0 = nenhuma loja vende os extras)'],
@@ -2350,6 +2408,7 @@ MercadoWindow.serverEvent = function (text) {
 	else if (op === 'criados') {   // #1072: item do Editor de itens entrou, saiu ou mudou de preço
 		catalog = catalogLoading = null;
 		priceCache.clear();
+		page = 0;   // os preços foram esquecidos: a ordem por preço lê de novo (#1276)
 		MarketPrices.clear();
 		ItemTooltip.resetMarket();
 		if (this.__active && tab === 'comprar') refreshLista(true);
@@ -2424,8 +2483,9 @@ MercadoWindow.init = function () {
 		page = 0; marcaOrdem(); drawRows();
 	}));
 	marcaOrdem();
-	$('.mw-onlyref').addEventListener('change', () => { page = 0; drawRows(); });
-	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
+	// "Refinados" só existe em oferta: os dois filtros juntos dariam sempre lista vazia, então um desliga o outro
+	$('.mw-onlyref').addEventListener('change', () => { page = 0; if ($('.mw-onlyref').checked) $('.mw-showall').checked = false; drawCats(); drawRows(); });
+	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) $('.mw-onlyref').checked = false; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
 	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.', 'warn'); });
 	$('.mw-zdepall').addEventListener('click', () => { if (meus.zeny > 0) manage(`zdep ${meus.zeny}`); else message('Você não tem Zeny na mochila.', 'warn'); });
 	initResize();
@@ -2513,6 +2573,7 @@ MercadoWindow.init = function () {
 	$('.mw-onew').addEventListener('click', () => ofertasLista.recarregar());
 	// trava mudou na mochila -> a aba Vender se refaz (travados somem)
 	ItemMarks.onChange(() => { if (this.__active && tab === 'vender') { refreshSell(); drawOrdens(); } });
+	ItemGuard.onChange(() => { if (this.__active && tab === 'vender' && sellSrc[0] !== 'k') refreshSell(); });   // #1282: ligou/desligou a proteção de carta
 	// o jogo não pode ler as teclas digitadas na busca
 	root().querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => e.stopPropagation()));
 	const grid = $('.mw-whgrid');

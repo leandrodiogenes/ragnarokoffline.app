@@ -19,6 +19,7 @@ import TOKENS from './UiTokens.css?raw';
 import KIT from './UiKit.css?raw';
 import Preferences from 'Core/Preferences.js';
 import { winToast, winResult, clearWinToasts } from './UiToast.js';   // aviso de resultado na janela (#781); as prévias importam direto
+import { winConfirm } from './WinConfirm.js';   // confirmação na janela (#1282)
 import { attach as classicAttach, watchClient as classicWatchClient } from './ClassicSkin.js';
 
 export const DEFAULTS = { theme: 'dark', ident: 'strip', fs: 13, title: 'sans', dens: 'normal', tips: 'theme', sb: 'theme', chat: 'app', code: 'app', accent: 'theme', classic: 'theme' };
@@ -221,6 +222,8 @@ const UiTheme = {
 	winToast,
 	/** O mesmo, a partir do tom da mensagem da janela (#782): UiTheme.winResult(win, texto, 'good' | 'error' | 'warn' | 'info'); sem tom não mostra. */
 	winResult,
+	/** Confirmação dentro da janela: if (await UiTheme.winConfirm(MinhaJanela, { title, text, ok, danger })) { ... } */
+	winConfirm,
 	/** Tira os avisos que ainda estão na janela. */
 	clearWinToasts,
 	OPTIONS,

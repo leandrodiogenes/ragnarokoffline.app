@@ -454,7 +454,7 @@
 .ui-ok-tx { color: var(--ui-ok); } .ui-bad-tx { color: var(--ui-bad); } .ui-warn-tx { color: var(--ui-warn); } .ui-ac-tx { color: var(--ui-ac); }
 
 /* ---------- camadas ---------- */
-.ui-dialog { position: absolute; inset: 0; z-index: var(--ui-z-dialog); display: grid; place-items: center; background: var(--ui-scrim); animation: ui-fade .12s; }
+.ui-dialog { position: absolute; inset: 0; font: var(--ui-fs)/1.4 var(--ui-font); z-index: var(--ui-z-dialog); display: grid; place-items: center; background: var(--ui-scrim); animation: ui-fade .12s; }
 .ui-dialog > .box { width: min(360px, 92%); max-height: 92%; overflow: auto; background: var(--ui-bg); color: var(--ui-tx); border: 1px solid var(--ui-line-2); border-radius: var(--ui-r-lg); box-shadow: var(--ui-shadow); }
 .ui-dialog h3 { margin: 0; padding: 12px 14px 4px; font: 600 calc(var(--ui-fs) + 1px) var(--ui-font); }
 .ui-dialog p { margin: 0; padding: 4px 14px 12px; color: var(--ui-tx-2); }

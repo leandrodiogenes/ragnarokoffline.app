@@ -422,7 +422,7 @@ OnRequest:
 	} else if (.@op$ == "inv") {
 		.@out$ = callsub(S_Inv);
 	} else if (.@op$ == "precoref") {
-		.@out$ = callsub(S_PrecoRef, atoi(.@atcmd_parameters$[2]));
+		.@out$ = callsub(S_PrecoRef, atoi(.@atcmd_parameters$[2]), atoi(.@atcmd_parameters$[3]));
 	} else if (.@op$ == "anunciar") {
 		.@out$ = callsub(S_Anunciar, .@atcmd_parameters$[2], atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]));   // 5 = trava dos favoritos
 	} else if (.@op$ == "podeanunciar") {
@@ -526,11 +526,11 @@ S_AdminKeys:
 			"min_carta_de", "min_carta_ate", "min_pilha_de", "min_pilha_ate",
 			"demanda_pct", "com_variacao_pct", "com_navega_pct", "com_ordem_pct", "com_barato_pct",
 			"lote_k_pct", "lote_valor_base", "lote_max", "atacado_pct",
-			"carta_preco_pct", "carta_mvp_preco_pct", "sealed_preco_pct", "costume_preco_pct", "shadow_preco_pct";
-		setarray .ak_lo[0], 30, 30, 10, 10, 1, 10, 0, 50, 1, 0, 0,   50, 100, 0, 100, 0, 0, 0, 0,   0, 0, 0, 0, -20, 3,   0, 0, 0, 0,   10, 5, 0, 0, 0,   0, 0, 1, 0,   10, 10, 100, 1, 1;
-		setarray .ak_hi[0], 3600, 1440, 300, 300, 48, 400, 150, 5000, 200, 1, 1,   5000, 5000, 100, 3000, 150, 200, 50, 300,   60, 60, 80, 50, 40, 40,   100, 120, 100, 120,   500, 100, 100, 100, 150,   500, 2000000000, 500, 50,   5000, 10000, 1000, 1000, 1000;
-		setarray .ak_pad[0], 300, 240, 30, 60, 6, 100, 30, 2000, 30, 1, 0,   1000, 1000, 25, 600, 50, 20, 10, 30,   20, 10, 30, 12, 6, 15,   30, 60, 10, 30,   100, 35, 30, 40, 50,   50, 75000, 50, 10,   500, 1000, 150, 2, 20;
-		setarray .ak_motor[0], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   1, 1, 1, 1, 1, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 0, 1, 1;
+			"carta_preco_pct", "carta_mvp_preco_pct", "sealed_preco_pct", "costume_preco_pct", "shadow_preco_pct", "refino_pct";
+		setarray .ak_lo[0], 30, 30, 10, 10, 1, 10, 0, 50, 1, 0, 0,   50, 100, 0, 100, 0, 0, 0, 0,   0, 0, 0, 0, -20, 3,   0, 0, 0, 0,   10, 5, 0, 0, 0,   0, 0, 1, 0,   10, 10, 100, 1, 1, 0;
+		setarray .ak_hi[0], 3600, 1440, 300, 300, 48, 400, 150, 5000, 200, 1, 1,   5000, 5000, 100, 3000, 150, 200, 50, 300,   60, 60, 80, 50, 40, 40,   100, 120, 100, 120,   500, 100, 100, 100, 150,   500, 2000000000, 500, 50,   5000, 10000, 1000, 1000, 1000, 100;
+		setarray .ak_pad[0], 300, 240, 30, 60, 6, 100, 30, 2000, 30, 1, 0,   1000, 1000, 25, 600, 50, 20, 10, 30,   20, 10, 30, 12, 6, 15,   30, 60, 10, 30,   100, 35, 30, 40, 50,   50, 75000, 50, 10,   500, 1000, 150, 2, 20, 80;
+		setarray .ak_motor[0], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   1, 1, 1, 1, 1, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 1, 1, 1,   1, 1, 1, 1,   1, 1, 0, 1, 1, 1;
 	}
 	.@out$ = "";
 	for (.@i = 0; .@i < getarraysize(.ak$); .@i++) {
@@ -815,12 +815,13 @@ S_Inv:
 	return "ok|" + .@out$;
 
 // precoref <item> -> ok|preço de mercado|menor oferta fake|npc paga|melhor ordem fake|qtd da ordem|demanda/dia
-// precoref <item> -> ok|preço de mercado|menor oferta|npc paga|melhor ordem fake|qtd da ordem|comerciantes/dia|aparece/dia (×1000)
+// precoref <item> {<refino>} -> ok|preço de mercado|menor oferta|npc paga|melhor ordem fake|qtd da ordem|comerciantes/dia|aparece/dia (×1000)|
+//   zeny que o refino soma (#1281)
 S_PrecoRef:
 	.@id = getarg(0);
 	callsub S_Reg, .@id;
 	explode(.@m$, mercado_api("ref", .@id), "|");
-	return "ok|" + callsub(S_P, .@id) + "|" + .@m$[1] + "|" + getiteminfo(.@id, ITEMINFO_SELL) + "|" + .@m$[2] + "|" + .@m$[3] + "|" + (atoi(.@m$[4]) / 100) + "|" + .@m$[5];
+	return "ok|" + callsub(S_P, .@id) + "|" + .@m$[1] + "|" + getiteminfo(.@id, ITEMINFO_SELL) + "|" + .@m$[2] + "|" + .@m$[3] + "|" + (atoi(.@m$[4]) / 100) + "|" + .@m$[5] + "|" + (getarg(1, 0) > 0 ? mercado_api("refino", .@id, getarg(1)) : "0");
 
 // Proteções do player contra negociar consigo mesmo e anúncios repetidos.
 // S_Mine(conta, item, "a"|"o") -> 1 se a conta tem anúncio ("a") / ordem ("o") desse item
@@ -883,6 +884,7 @@ S_Anunciar:
 		.@rest$ = .@f$[2] + ":" + .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8];
 		if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia " + getitemname(.@id) + ".";
 		if (getarg(3, 0) && getarraysize(.@f$) > 9 && atoi(.@f$[9])) return "err|Esse item está nos favoritos com a trava de venda ligada.";
+		if (cartaprotegida(atoi(.@f$[4]), atoi(.@f$[5]), atoi(.@f$[6]), atoi(.@f$[7]))) return "err|Item com carta está protegido: tire a carta ou desligue em Proteções (janela Reciclagem ou Auto Sell).";   // #1282
 		.@why$ = callsub(S_CanList, .@aid, .@id);
 		if (.@why$ != "") return .@why$;
 		// #760: o motor precisa conhecer o item ANTES de tirar o item (senão o anúncio nunca anda)
@@ -904,6 +906,7 @@ S_Anunciar:
 		callsub S_Reg, .@id;
 		if (atoi(mercado_api("p", .@id)) < 1) return .@semMotor$;
 		if (@inventorylist_equip[.@j] || @inventorylist_bound[.@j] || @inventorylist_expire[.@j] || !@inventorylist_identify[.@j]) return "err|Esse item não pode ser anunciado.";
+		if (cartaprotegida(@inventorylist_card1[.@j], @inventorylist_card2[.@j], @inventorylist_card3[.@j], @inventorylist_card4[.@j])) return "err|Item com carta está protegido: tire a carta ou desligue em Proteções (janela Reciclagem ou Auto Sell).";   // #1282
 		if (@inventorylist_enchantgrade[.@j]) return "err|Item com grade não pode ser anunciado: ele perderia a grade.";
 		if (getarg(3, 0) && @inventorylist_favorite[.@j]) return "err|Esse item está nos favoritos com a trava de venda ligada.";
 		if (@inventorylist_amount[.@j] < .@q) .@q = @inventorylist_amount[.@j];
@@ -920,8 +923,8 @@ S_Anunciar:
 	.@n = modstore_inc("m.an", 1);
 	modstore_set "a." + .@n, .@aid + "|" + replacestr(strcharinfo(0), "|", "/") + "|" + .@id + ":" + .@q + ":" + .@pr + ":" + .@rest$ + "|" + gettimetick(2);
 	callsub S_Hist, .@aid, "A", .@id, .@q, .@pr;
-	// motor: o anúncio entra no livro (refinado/com carta/opção = especial: o comerciante julga pelo preço de mercado)
-	if (compare(mercado_api("anuncio", .@n, .@id, .@q, .@pr, (.@rest$ != "0:0:0:0:0:0:")), "err|")) {
+	// motor: o anúncio entra no livro com o refino (1º campo do registro): o comerciante aceita item limpo + parte do custo da Forja (#1281)
+	if (compare(mercado_api("anuncio", .@n, .@id, .@q, .@pr, atoi(.@rest$)), "err|")) {
 		// #760: o motor recusou (não deveria, conferido acima): o item vai para o Armazém e o registro sai.
 		// Armazém cheio: o registro fica (anúncio parado) e o "Cancelar" devolve o item depois.
 		debugmes "Mercado #760: o motor recusou o anúncio " + .@n + " (" + .@q + "x " + .@id + ") de " + strcharinfo(0) + ".";
@@ -954,7 +957,7 @@ S_Cancelar:
 		debugmes "Mercado #758: anúncio " + getarg(0) + " (" + .@id + ") tinha " + .@sobrou + " no motor e " + .@q + " no registro; devolvi o registro.";
 	if (!callsub(S_WhAdd, .@id, .@q, .@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9])) {
 		// não coube: o anúncio volta para o livro como estava (o motor já o tinha tirado)
-		mercado_api("anuncio", getarg(0), .@id, .@q, atoi(.@f$[2]), (.@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9] != "0:0:0:0:0:0:"));
+		mercado_api("anuncio", getarg(0), .@id, .@q, atoi(.@f$[2]), atoi(.@f$[3]));
 		return "err|Armazém do Mercado cheio: libere espaço para o item voltar.";
 	}
 	modstore_delete .@key$;
@@ -1033,7 +1036,7 @@ S_Ordens:
 	freeloop(1);
 	getinventorylist;
 	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
-		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j]) continue;
+		if (@inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j] || @inventorylist_card2[.@j] || @inventorylist_card3[.@j] || @inventorylist_card4[.@j]) continue;   // #1282: as quatro posições
 		.@tem$ += (.@tem$ == "" ? "" : ",") + @inventorylist_id[.@j];
 	}
 	explode(.@l$, mercado_api("ordens", .@tem$), ";");
@@ -1076,7 +1079,7 @@ S_VenderOrdem:
 	if (.@id < 1) return "err|Essa ordem já foi preenchida.";
 	getinventorylist;
 	for (.@j = 0; .@j < @inventorylist_count; .@j++) {
-		if (@inventorylist_id[.@j] != .@id || @inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j] || @inventorylist_enchantgrade[.@j]) continue;
+		if (@inventorylist_id[.@j] != .@id || @inventorylist_equip[.@j] || @inventorylist_refine[.@j] || @inventorylist_card1[.@j] || @inventorylist_card2[.@j] || @inventorylist_card3[.@j] || @inventorylist_card4[.@j] || @inventorylist_enchantgrade[.@j]) continue;   // #1282: as quatro posições
 		if (getarg(3, 0) && @inventorylist_favorite[.@j]) continue;
 		if (@inventorylist_amount[.@j] >= .@q) break;
 	}
@@ -1742,7 +1745,8 @@ S_Migra:
 		explode(.@f$, .@a$[2], ":");
 		.@id = atoi(.@f$[0]);
 		callsub S_Reg, .@id;
-		if (.@prim) mercado_api("anuncio", .@k$[.@j], .@id, atoi(.@f$[1]), atoi(.@f$[2]), (.@f$[3] + ":" + .@f$[4] + ":" + .@f$[5] + ":" + .@f$[6] + ":" + .@f$[7] + ":" + .@f$[8] + ":" + .@f$[9] != "0:0:0:0:0:0:"));
+		if (!.@prim) mercado_api("anunref", .@k$[.@j], .@id, atoi(.@f$[3]));   // #1281: anúncio de antes só sabia "especial" (0 ou 1)
+		else mercado_api("anuncio", .@k$[.@j], .@id, atoi(.@f$[1]), atoi(.@f$[2]), atoi(.@f$[3]));
 	}
 	.@k = modstore_keys("o", .@k$);
 	for (.@j = 0; .@j < .@k; .@j++) {

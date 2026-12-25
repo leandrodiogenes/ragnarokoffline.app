@@ -47,6 +47,7 @@ function	script	F_ARPG_Extract_Bonus_Stats	{
 
 		// Filter: Armor/Costume (4), Weapon (5), Shadow Gear (12)
 		if ( .@type == 4 || .@type == 5 || .@type == 12 ) {
+			if (cartaprotegida(@inventorylist_card1[.@i], @inventorylist_card2[.@i], @inventorylist_card3[.@i], @inventorylist_card4[.@i])) continue; // #1282: item com carta não é destruído
 			// CRITICAL FIX: Store array pointer AND real inventory slot index
 			.@eq_array_idx[.@eq_count] = .@i;
 			.@eq_inv_idx[.@eq_count]   = @inventorylist_idx[.@i];

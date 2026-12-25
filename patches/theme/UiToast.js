@@ -23,7 +23,7 @@
 const desenhado = e => !!e && !['STYLE', 'LINK', 'SCRIPT', 'TEMPLATE'].includes(e.tagName);
 
 /** O `.ui-win` da janela; janela clássica sem `.ui-win` (Kafra, Mochila): o primeiro elemento desenhado dela. */
-function janela(onde) {
+export function janela(onde) {
 	let x = onde;
 	if (x && typeof x.getRoot === 'function') x = x.getRoot();          // GUIComponent -> shadow root
 	if (!x) return null;

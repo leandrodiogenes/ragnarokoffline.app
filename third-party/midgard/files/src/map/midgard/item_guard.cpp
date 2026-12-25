@@ -38,6 +38,7 @@ struct s_rule {
 struct s_guard {
 	int32 kafra = KAFRA_ALL;
 	int32 perfect = 0;  ///< afixo perfeito (#319): nasce desligado nos dois módulos
+	bool card = true;   ///< carta equipada (#1282): nasce ligada
 	std::map<int32, s_rule> affix;
 };
 
@@ -77,6 +78,8 @@ const s_guard* load(uint32 account) {
 			g.kafra = std::atoi(v) & KAFRA_ALL;
 		else if (!std::strcmp(k, "perfect"))
 			g.perfect = std::atoi(v) & ALL;
+		else if (!std::strcmp(k, "card"))
+			g.card = std::atoi(v) != 0;
 		else if (k[0] == 'a') {
 			s_rule r;
 			if (std::sscanf(v, "%d_%d", &r.min, &r.mods) == 2 && (r.mods & ALL))
@@ -109,11 +112,34 @@ std::string state(map_session_data* sd, const s_guard& g) {
 	std::string affix;
 	for (const auto& [opt, r] : g.affix)
 		affix += (affix.empty() ? "[" : ",[") + std::to_string(opt) + "," + std::to_string(r.min) + "," + std::to_string(r.mods) + "]";
-	return "ok|{\"kafra\":" + std::to_string(g.kafra) + ",\"perfect\":" + std::to_string(g.perfect) + ",\"affix\":[" + affix + "],\"inv\":"
+	return "ok|{\"kafra\":" + std::to_string(g.kafra) + ",\"perfect\":" + std::to_string(g.perfect) + ",\"card\":" + (g.card ? "1" : "0") + ",\"affix\":[" + affix + "],\"inv\":"
 		+ inventory_marks(sd) + "}";
 }
 
 }  // namespace
+
+bool has_card(const t_itemid (&card)[MAX_SLOTS]) {
+	if (itemdb_isspecial(card[0]))
+		return false;
+	for (const t_itemid c : card) {
+		const std::shared_ptr<item_data> id = c != 0 ? item_db.find(c) : nullptr;
+		if (id != nullptr && id->type == IT_CARD)
+			return true;
+	}
+	return false;
+}
+
+bool card_guard_on(const map_session_data* sd) {
+	if (sd == nullptr || !ready() || population_engine_is_population_pc(sd->id))
+		return false;
+	const s_guard* g = load(conta_de(*sd));
+	return g == nullptr || g->card;  // banco fora: melhor segurar
+}
+
+bool card_locked(const map_session_data* sd, const item& it) {
+	// as cartas primeiro: quase nenhum item tem, e aí a conta nem é consultada
+	return it.nameid != 0 && has_card(it.card) && gear(item_db.find(it.nameid).get()) && card_guard_on(sd);
+}
 
 std::string guard_why(map_session_data* sd, const item& it, int32 module) {
 	if (sd == nullptr || !ready())
@@ -123,6 +149,8 @@ std::string guard_why(map_session_data* sd, const item& it, int32 module) {
 		return "kafra";  // banco fora: melhor não mexer
 	if ((g->kafra & module) && it.unique_id != 0 && g_kafra.count(it.unique_id))
 		return "kafra";
+	if ((module & (GUARD_RECYCLE | GUARD_SELL)) && card_locked(sd, it))
+		return "card";
 	for (const s_item_randomoption& o : it.option) {
 		if (o.id == 0)
 			continue;
@@ -244,6 +272,16 @@ int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message) {
 			return 0;
 		}
 		g.perfect = a;
+	} else if (!std::strcmp(verb, "card")) {  // carta equipada (#1282)
+		if (std::sscanf(message, "%*s %*s %d", &a) != 1 || (a != 0 && a != 1)) {
+			ui_reply(fd, req, "err|Ajuste inválido.");
+			return 0;
+		}
+		if (!save(account, "card", std::to_string(a))) {
+			ui_reply(fd, req, "err|Não consegui gravar; veja o log do servidor.");
+			return 0;
+		}
+		g.card = a != 0;
 	} else if (std::strcmp(verb, "get") != 0) {
 		ui_reply(fd, req, "err|Pedido desconhecido.");
 		return 0;

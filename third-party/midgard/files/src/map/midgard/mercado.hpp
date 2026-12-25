@@ -28,7 +28,9 @@
 //   ver_ordem <item> <bid>             "qtd:preço" da ordem fake, sem vender (0:0 = não existe mais)
 //   compra <item> <cid> <qtd>          "qtd:preço" (0 = já vendido)
 //   vende <item> <bid> <qtd>           vende para UMA ordem fake -> "qtd:total"
-//   anuncio <n> <item> <qtd> <preço> <especial>   anúncio a.<n> do jogador entra no livro
+//   anuncio <n> <item> <qtd> <preço> <refino>     anúncio a.<n> do jogador entra no livro
+//   anunref <n> <item> <refino>        acerta o refino de um anúncio que já está no livro (boot, #1281)
+//   refino <item> <refino>             zeny que o refino soma ao preço do item limpo (0 = nada)
 //   ordem <n> <item> <qtd> <preço>     ordem o.<n> do jogador (pode comprar na hora: ver avisos)
 //   cancela <a|o> <n> <item>           -> qtd que sobrou no livro
 //   avisos                             "tipo:n:item:qtd:preço;..." e esvazia (a vendeu, o encheu, c comprou na criação)

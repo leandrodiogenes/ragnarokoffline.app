@@ -44,7 +44,7 @@ icon.needFocus = false;
 icon.mouseMode = GUIComponent.MouseMode.CROSS;
 
 const prefs = Preferences.get('ReciclagemWindow', { x: 260, y: 100, hotkey: null, sort: 'bag', plain: false, view: 'list', cat: '' }, 1.0);
-const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', affix: 'afixo protegido', perfect: 'afixo perfeito' };
+const GUARD_TEXT = { kafra: 'marcado (saiu da Kafra ou à mão)', card: 'tem carta equipada', affix: 'afixo protegido', perfect: 'afixo perfeito' };
 let ask = null, keepOpen = false, keyControl = null, busy = false, epoch = 0;
 let tab = 'gear', data = null;
 let batchArmed = null, touched = new Set();   // touched: índices do client com item já alterado na Oficina, Selo...

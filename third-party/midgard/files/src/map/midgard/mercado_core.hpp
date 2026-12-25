@@ -3,6 +3,7 @@
 // Modelo de referência: docs/mercado/simulador/modelo.js (mudou aqui, muda lá).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <deque>
 #include <map>
 #include <string>
@@ -30,6 +31,8 @@ struct Params {
 	double demanda = 1, teto_sigma = 0.35, navega = 0.30, deixa_ordem = 0.40, elasticidade = 0.5, elastico_max = 4;
 	double peso_negocio = 0.10;
 	// compras dos anúncios do jogador (#214). Sem teto diário e sem nível do personagem (DEC-35): o limite é a demanda
+	// #1281: peça refinada do jogador vale o item limpo + esta parte do custo do refino na Forja (abaixo de 1: refinar para vender não dá lucro)
+	double refino_pct = 0.80;
 	double lote_k = 0.5, lote_valor_base = 75000, lote_max = 50, atacado = 0.10;
 	// catch-up: no máximo tantos dias simulados de uma vez por item (servidor parado muito tempo)
 	double catchup_dias = 14;
@@ -74,7 +77,7 @@ double lam_fontes(const std::vector<Fonte>& fs);   // unidades/dia
 
 // ------------------------------------------------------------------ livro
 enum TipoVend : uint8_t { PRESSA, GANANCIOSO, PACIENTE, JOGADOR };
-struct Anuncio { double p; int32_t q; double min, queda, dias, hora, desde; uint8_t tipo; int64_t dono; bool especial; uint32_t cid; int32_t ch = -1; };  // ch: índice em `chegadas` (Simulador) ou -1
+struct Anuncio { double p; int32_t q; double min, queda, dias, hora, desde; uint8_t tipo; int64_t dono; uint8_t refino; uint32_t cid; int32_t ch = -1; };  // ch: índice em `chegadas` (Simulador) ou -1
 struct Ordem { double p; int32_t q; double exp, desde; int64_t dono; uint32_t bid = 0; };  // dono 0 = fake; senão ordem o.<n> do jogador; bid = número
 enum TipoEv : uint8_t { EV_VENDA, EV_ANUNCIO, EV_RETIRADO, EV_ORDEM };
 enum Quem : uint8_t { Q_NADA, Q_COMERCIANTE, Q_ORDEM, Q_SUA_ORDEM, Q_VOCE };
@@ -113,7 +116,7 @@ public:
 	void init(Motor& m, int32_t ix);
 	void avanca(Motor& m, double ate);
 	// ações do jogador (o tempo já andou até `agora`)
-	void anuncio_jogador(Motor& m, double agora, int64_t n, int32_t q, double preco, bool especial);
+	void anuncio_jogador(Motor& m, double agora, int64_t n, int32_t q, double preco, int32_t refino);
 	void ordem_jogador(Motor& m, double agora, int64_t n, int32_t q, double preco);
 	int32_t cancela(char tipo, int64_t n);                 // devolve o que sobrou
 	void sem_duplicatas();                                 // uma entrada por anúncio/ordem do jogador (a mais recente)
@@ -162,6 +165,10 @@ public:
 	std::unordered_map<int32_t, Livro> livros;
 	std::vector<Aviso> avisos;
 	std::map<int32_t, double> pago;         // zeny pago ao jogador por dia (só estatística); os últimos 15 dias
+
+	/// Custo médio (zeny + minério) de levar o item de +0 a +refino. Quem sabe é a Forja; sem ela (teste nativo), refino não vale nada.
+	std::function<double(int32_t id, int32_t refino)> custo_refino;
+	double extra_refino(int32_t id, int32_t refino) const { return refino > 0 && custo_refino ? P.refino_pct * custo_refino(id, refino) : 0; }
 
 	bool fontes_velhas = false;             // #754: um número do mundo mudou; refaz as fontes só quando alguém as usar
 	void recalcula_fontes();

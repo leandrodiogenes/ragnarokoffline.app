@@ -238,6 +238,26 @@ ACMD_FUNC(grupoui)
 	return midgard::grupo_ui(fd, sd, message);
 }
 ''')
+# cartaprotegida(<c1>,<c2>,<c3>,<c4>): 1 = a conta protege item com carta e alguma dessas é carta (#1282). Para NPC que tira o item
+# do jogador (Mercado, Descartes, Oficina, extração da ARPG); quem chama já sabe que o item é equipamento.
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(cartaprotegida', 'BUILDIN_DEF(cartaprotegida, "iiii"), // Midgard: carta equipada (#1282)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(cartaprotegida)', '''
+/* cartaprotegida(<c1>,<c2>,<c3>,<c4>) -> 1 = não pode sair do jogador. Marker: BUILDIN_FUNC(cartaprotegida) */
+#include "../map/midgard/item_guard.hpp"
+BUILDIN_FUNC(cartaprotegida)
+{
+	map_session_data* sd;
+	if (!script_rid2sd(sd)) {
+		script_pushint(st, 0);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	t_itemid card[MAX_SLOTS] = {};
+	for (int32 i = 0; i < MAX_SLOTS; ++i)
+		card[i] = static_cast<t_itemid>(script_getnum(st, 2 + i));
+	script_pushint(st, midgard::has_card(card) && midgard::card_guard_on(sd) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
 # contaprincipal({<account_id>}): conta principal (contas ligadas do grupo, #797). Para NPC que guarda dado por conta
 # (Mercado: saldo, anúncios, ordens). Sem argumento, a do jogador ligado ao script. getcharid(3) continua a conta de login
 # (é com ela que attachrid/isloggedin acham o personagem).
@@ -863,6 +883,13 @@ for name, edits in {
          '\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n'
          '\t\tif (log_type == LOG_TYPE_STORAGE || log_type == LOG_TYPE_GSTORAGE)\n'
          '\t\t\tmidgard::item_from_storage(sd, i); // Midgard: passou pela Kafra (#284)\n'),
+        # Carta equipada (#1282): nem a venda no NPC nem o chão aceitam equipamento com carta que a conta protege.
+        ('midgard::card_locked(sd, *item)) // Midgard: venda', '\tif (item->equip > 0 || item->amount < 0)\n\t\treturn false;\n\n\tif (battle_config.hide_fav_sell',
+         '\tif (item->equip > 0 || item->amount < 0)\n\t\treturn false;\n\n'
+         '\tif (midgard::card_locked(sd, *item)) // Midgard: venda de item com carta (#1282)\n\t\treturn false;\n\n\tif (battle_config.hide_fav_sell'),
+        ('midgard::card_locked(sd, *item)) // Midgard: chão', '\tif( item && itemdb_ishatched_egg(item) )\n\t\treturn false;\n\tif (pc_has_permission(sd, PC_PERM_TRADE_UNCONDITIONAL))',
+         '\tif( item && itemdb_ishatched_egg(item) )\n\t\treturn false;\n'
+         '\tif (item && midgard::card_locked(sd, *item)) // Midgard: chão (#1282)\n\t\treturn false;\n\tif (pc_has_permission(sd, PC_PERM_TRADE_UNCONDITIONAL))'),
         ('midgard_take(', take,
          '\tmidgard::origin_scope midgard_take(fitem->mob_id ? "mob_drop" : "ground", fitem->mob_id); // Midgard\n' + take),
         ('#include "midgard/powers.hpp"', include, include + '#include "midgard/powers.hpp" // Midgard\n'),

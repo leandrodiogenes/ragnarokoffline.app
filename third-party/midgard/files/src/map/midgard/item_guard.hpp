@@ -8,18 +8,23 @@
 //    Cada linha diz em quais módulos vale.
 //  - Afixo perfeito (#319): item com algum afixo no teto do valor (affix_ceiling.hpp, gerado; o mesmo teto da cor
 //    laranja do client). Liga/desliga por módulo; nasce desligada.
-// A reciclagem manual continua liberada: a janela só avisa. O refino já era proteção da automática
+//  - Carta equipada (#1282): equipamento com carta (ou encantamento/Selo, que ocupam posição de carta). Liga/desliga para a
+//    conta; nasce ligada. É a única que vale também para a ação MANUAL: venda no NPC, Mercado, descarte, chão e extração de
+//    afixos (card_locked no pc_can_sell_item e no pc_candrop; os NPCs perguntam por cartaprotegida()). A reciclagem recusa
+//    item com carta sempre, com a chave ligada ou não (recycling.cpp: protected_why).
+// Nas outras proteções a reciclagem manual continua liberada: a janela só avisa. O refino já era proteção da automática
 // (recycling.cpp: auto_list) e do Auto Sell por ID (autoitens.cpp: safe_slot).
 //
 // Dados em `midgard_client_data`, espaço 'guard' da conta (o @cdata não escreve nele):
-//   kafra = <bits>    perfect = <bits>    a<opção> = <mínimo>_<bits>
+//   kafra = <bits>    perfect = <bits>    card = <0|1>    a<opção> = <mínimo>_<bits>
 // Protocolo da janela:
-//   @guardui <req> get                         -> ok|{"kafra":3,"perfect":0,"affix":[[opção,mínimo,bits],...],"inv":[idx da mochila marcados]}
+//   @guardui <req> get                         -> ok|{"kafra":3,"perfect":0,"card":1,"affix":[[opção,mínimo,bits],...],"inv":[idx da mochila marcados]}
 //   @guardui <req> inv                         -> ok|[idx,...]   (índices do servidor; o client soma 2)
 //   @guardui <req> mark <idx> <0|1>            -> ok|[idx,...]   põe/tira a marca à mão (menu do item, #290); só equipamento
 //   @guardui <req> set <opção> <mínimo> <bits> -> como o get; bits 0 apaga a linha
 //   @guardui <req> kafra <bits>                -> como o get
 //   @guardui <req> perfect <bits>              -> como o get
+//   @guardui <req> card <0|1>                  -> como o get
 
 #ifndef MIDGARD_ITEM_GUARD_HPP
 #define MIDGARD_ITEM_GUARD_HPP
@@ -41,10 +46,17 @@ enum e_guard_module : int32 {
 
 int32 item_guard_ui(const int32 fd, map_session_data* sd, const char* message);
 
-/// Motivo de o módulo não mexer no item: "" (pode), "kafra", "affix:<opção>" ou "perfect:<opção>".
+/// Motivo de o módulo não mexer no item: "" (pode), "kafra", "card", "affix:<opção>" ou "perfect:<opção>".
 std::string guard_why(map_session_data* sd, const item& it, int32 module);
 /// Mesmo teste, só sim ou não (Auto Sell, a cada 8 s).
 bool guarded(map_session_data* sd, const item& it, int32 module);
+
+/// Alguma das quatro posições tem carta de verdade (carta, encantamento ou Selo)? Forja, criação e pet guardam outra coisa ali.
+bool has_card(const t_itemid (&card)[MAX_SLOTS]);
+/// Equipamento com carta que a conta protege (#1282): não pode ser vendido, anunciado, descartado nem extraído, nem à mão.
+bool card_locked(const map_session_data* sd, const item& it);
+/// Só a chave da conta (o NPC confere as cartas do registro que ele guarda).
+bool card_guard_on(const map_session_data* sd);
 
 /// O equipamento já saiu da Kafra alguma vez?
 bool item_kafra(uint64 uid);

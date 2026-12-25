@@ -75,6 +75,23 @@ function askCount(item, fn) {
 	};
 }
 
+/** Descartar item com carta, encantamento ou Selo (#1282): só depois do "sim", com o nome do que vai junto. */
+async function discardCarded(item) {
+	const ids = ['card1', 'card2', 'card3', 'card4'].map(k => Number(item.slot?.[k]) || 0).filter(Boolean);
+	const sure = await UiTheme.winConfirm(Inventory.getUI(), {
+		title: `Descartar ${plainName(item)}?`,
+		text: [`Vai junto: ${ids.map(id => DB.getItemInfo(id)?.identifiedDisplayName || `Item #${id}`).join(', ')}.`,
+			'O item vai para os Descartes recuperáveis (🗑 na Mochila), que guardam os 100 últimos.'],
+		ok: 'Descartar', danger: true,
+	});
+	if (!sure) return;
+	// a mochila pode ter mudado com o diálogo aberto
+	const now = Inventory.getItemByIndex(item.index);
+	const same = now && now.ITID === item.ITID && ['card1', 'card2', 'card3', 'card4'].every(k => (now.slot?.[k] || 0) === (item.slot?.[k] || 0));
+	if (!same) { UiTheme.winToast(Inventory.getUI(), 'O item mudou de lugar na mochila. Nada foi descartado.', 'bad'); return; }
+	recycleBin().discard(now, 1, true);
+}
+
 /**
  * Detalhe nativo (ItemInfo). Com `compare`, abre ao lado o equipamento vestido
  * no mesmo slot (ItemCompare), como o Shift+botão direito da Mochila faz —
@@ -168,12 +185,14 @@ function affixEntry(item, equipped) {
 	if (!st) return null;
 	if (equipped) return { label: 'Afixos', icon: '◆', disabled: true, hint: 'Desequipe a peça para usar a Oficina de Afixos' };
 	const blocked = st.blocked;
+	const card = globalThis.__itemGuard?.cardLock?.(item) || '';   // #1282: estas três destroem a peça
 	return {
 		label: `Afixos (${st.affixes}/${st.max})`, icon: '◆',
 		disabled: !!blocked, hint: blocked ? `Oficina de Afixos: item ${blocked}` : 'Abre a Oficina de Afixos com este item',
 		submenu: AFFIX_MODES.map(m => {
 			const why = m.needs === 'affix' && !st.affixes ? 'Este item não tem afixos'
-				: m.needs === 'room' && st.affixes >= st.max ? 'Este item já tem 5 afixos' : '';
+				: m.needs === 'room' && st.affixes >= st.max ? 'Este item já tem 5 afixos'
+				: card && ['moveone', 'moveall', 'extract'].includes(m.mode) ? card : '';
 			return {
 				label: m.label, disabled: !!why, hint: why || m.hint || '',
 				action: () => ws.openFor(m.mode, item.index),
@@ -218,6 +237,7 @@ function ruleEntries(item, from) {
 function inventoryEntries(item) {
 	const type = Number(item.type);
 	const locked = marks()?.isLocked?.(item);
+	const card = globalThis.__itemGuard?.cardLock?.(item) || '';   // #1282: com carta não sai do jogador
 	const storageOpen = visible(Storage);
 	const cartOpen = visible(CartItems);
 	const shopSell = loja()?.canReceive?.();
@@ -272,7 +292,7 @@ function inventoryEntries(item) {
 	}
 	if (shopSell) {
 		out.push({
-			label: 'Vender na loja', icon: '🪙', disabled: locked, hint: locked ? 'Item travado' : 'Põe o item na lista de venda',
+			label: 'Vender na loja', icon: '🪙', disabled: locked || !!card, hint: locked ? 'Item travado' : card ? card : 'Põe o item na lista de venda',
 			action: () => loja().receiveInventoryItemStack(item),
 		});
 	}
@@ -289,8 +309,8 @@ function inventoryEntries(item) {
 	}
 	out.push({
 		label: 'Descartar…', icon: '⤓', danger: true, disabled: locked || fav || !recycleBin()?.discard,
-		hint: locked ? 'Item travado' : fav ? 'Tire dos Favoritos antes de descartar' : 'Guarda nos Descartes recuperáveis',
-		action: () => askCount(item, n => recycleBin().discard(item, n)),
+		hint: locked ? 'Item travado' : fav ? 'Tire dos Favoritos antes de descartar' : card ? 'Tem carta: pede confirmação. Vai para os Descartes recuperáveis' : 'Guarda nos Descartes recuperáveis',
+		action: () => (card ? discardCarded(item) : askCount(item, n => recycleBin().discard(item, n))),
 	});
 	return out;
 }

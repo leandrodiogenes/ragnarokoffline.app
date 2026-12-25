@@ -21,6 +21,7 @@ import Preferences from 'Core/Preferences.js';
 import DB from 'DB/DBManager.js';
 import ItemTooltip from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import WinResize from 'UI/Components/UiTheme/WinResize.js';
 import DocTabs from 'UI/Components/UiTheme/DocTabs.js';
@@ -82,7 +83,7 @@ function alvoVenda(x) {
 		const mesmo = lst.find(it => it.index === x.item.index);
 		if (mesmo) return mesmo;
 	}
-	const simples = lst.filter(it => !it.RefiningLevel && !it.slot?.card1 && !ItemMarks.isLocked(it));
+	const simples = lst.filter(it => !it.RefiningLevel && !it.slot?.card1 && !ItemGuard.hasCard(it) && !ItemMarks.isLocked(it));
 	return simples.sort((a, b) => (b.count || 1) - (a.count || 1))[0] || lst[0] || null;
 }
 function motivoSemVenda(x, it) {
@@ -90,6 +91,7 @@ function motivoSemVenda(x, it) {
 	if (!it.IsIdentified) return 'Identifique o item primeiro.';
 	if (it.HireExpireDate) return 'Item alugado não vai ao Mercado.';
 	if (ItemMarks.isLocked(it)) return 'Item travado (Alt+clique na mochila destrava).';
+	if (ItemGuard.cardLock(it)) return ItemGuard.cardLock(it);
 	if (MercadoApi.saleLock() && it.PlaceETCTab > 0) return 'Trava de venda dos Favoritos ligada (botão da aba Fav da mochila).';
 	return '';
 }
@@ -186,7 +188,15 @@ async function formVenda(minha = vez) {
 		if (minha !== vez) return;
 		dados.ordensLidas = true;
 	}
-	venda.set({ item: it, ref: dados.ref, m: dados.m?.P ? dados.m : null, ordens: dados.ordens });
+	// #1281: o refino da peça escolhida soma no preço
+	let ref = dados.ref;
+	if (ref?.P && it.RefiningLevel) {
+		const k = `${it.ITID}:${it.RefiningLevel}`;
+		if (dados.refRefino?.k !== k) dados.refRefino = { k, ref: await MercadoApi.refOf(it.ITID, it.RefiningLevel) };
+		if (minha !== vez) return;
+		ref = dados.refRefino.ref || ref;
+	}
+	venda.set({ item: it, ref, m: dados.m?.P ? dados.m : null, ordens: dados.ordens });
 }
 
 function cabecalho(x) {

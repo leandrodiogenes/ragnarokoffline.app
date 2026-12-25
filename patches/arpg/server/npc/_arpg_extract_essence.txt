@@ -15,6 +15,7 @@ function	script	F_ARPG_Extract_Essence	{
 	for ( .@i = 0; .@i < .@inv_count; .@i++ ) {
 		.@type = getiteminfo(@inventorylist_id[.@i], ITEMINFO_TYPE);
 		if ( ( .@type == 4 || .@type == 5 || .@type == 12 ) && !@inventorylist_equip[.@i] && @inventorylist_id[.@i] != 55100 ) {
+			if (cartaprotegida(@inventorylist_card1[.@i], @inventorylist_card2[.@i], @inventorylist_card3[.@i], @inventorylist_card4[.@i])) continue; // #1282: item com carta não é destruído
 			.@eq_idx[.@eq_count] = .@i;
 			.@eq_id[.@eq_count] = @inventorylist_id[.@i];
 

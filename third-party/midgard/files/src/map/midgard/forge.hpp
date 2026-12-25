@@ -62,7 +62,10 @@
 #ifndef MIDGARD_FORGE_HPP
 #define MIDGARD_FORGE_HPP
 
+#include <functional>
+
 #include <common/cbasetypes.hpp>
+#include <common/mmo.hpp>
 
 class map_session_data;
 
@@ -71,6 +74,9 @@ namespace midgard {
 int32 forge_ui(const int32 fd, map_session_data* sd, const char* message);
 /// Soma os bônus de grade do equipamento comum vestido. Chamado pelo status_calc_pc_sub; não acessa SQL.
 void forge_bonus(map_session_data& sd);
+/// Custo médio, em zeny, de levar o item de +0 a +refine na Forja: tentativas (com a soma por falha) × (zeny + minério), pela
+/// configuração de agora. O Dust não entra (decisão do usuário, #1281). `market` dá o preço do minério (0 = o Mercado não vende: usa a receita).
+int64 forge_refine_cost(t_itemid nameid, int32 refine, const std::function<int64(t_itemid)>& market);
 void forge_final();
 
 }  // namespace midgard

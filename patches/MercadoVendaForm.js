@@ -3,7 +3,8 @@
  *
  * Regras (usadas também pelo Vender da MercadoWindow):
  *   sellCount(item), sellStackable(item)   quantidade da pilha (pacote pode omitir `count`) e se o item empilha
- *   suggestPrice(item, ref)                um pouco abaixo da menor oferta; refinado/carta nunca abaixo do mercado
+ *   suggestPrice(item, ref)                um pouco abaixo da menor oferta, mais o que o refino vale (#1281: `ref.extra`)
+ *   valorDe(ref)                           preço de mercado do item limpo + refino: é com ele que o comerciante compara
  *   precoBaixo(p, ref)                     abaixo de 70% do mercado: o Anunciar pede o 2º clique (#530)
  *
  * Formulário compacto (janela Mercado do item), duas linhas de altura fixa:
@@ -19,6 +20,7 @@ import DB from 'DB/DBManager.js';
 import UIManager from 'UI/UIManager.js';
 import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
 import ItemMarks from 'UI/Components/ItemMarks/ItemMarks.js';
+import ItemGuard from 'UI/Components/ItemGuard/ItemGuard.js';   // #1282: carta equipada
 import MercadoApi, { saleLock } from './MercadoApi.js';
 import { botaoConfirma } from './MercadoOfertas.js';
 import { filaVenda } from './MercadoItem.js';
@@ -34,14 +36,15 @@ export function sellStackable(item) {
 	const type = Number.isFinite(item?.type) ? item.type : DB.getItemInfo(item?.ITID)?.type;
 	return item?.count != null && ![4, 5, 7, 8, 12].includes(type);
 }
-/** Sugestão: um pouco abaixo da menor oferta (ou o preço de mercado); refinado/carta nunca abaixo do mercado. */
+/** Preço de mercado do item limpo + o que o refino vale (80% do custo médio na Forja, #1281). */
+export const valorDe = ref => (ref?.P || 0) + (ref?.extra || 0);
+/** Sugestão: um pouco abaixo da menor oferta limpa (ou o preço de mercado), mais o refino. */
 export function suggestPrice(item, ref) {
-	const refined = item.RefiningLevel || item.slot?.card1;
-	const base = refined ? Math.max(ref.P, ref.min) : (ref.min ? Math.min(ref.min - 1, Math.round(ref.P * 1.1)) : ref.P);
-	return Math.max(1, base);
+	const base = ref.min ? Math.min(ref.min - 1, Math.round(ref.P * 1.1)) : ref.P;
+	return Math.max(1, base + (item.RefiningLevel ? ref.extra || 0 : 0));
 }
-export const precoBaixo = (p, ref) => !!(ref?.P && p < ref.P * 0.7);
-const simples = it => !it.RefiningLevel && !it.slot?.card1;
+export const precoBaixo = (p, ref) => !!(ref?.P && p < valorDe(ref) * 0.7);
+const simples = it => !it.RefiningLevel && !it.slot?.card1 && !ItemGuard.hasCard(it);
 
 /** CSS dos dois formulários (venda e ordem): `.mf-*`. Sem crase aqui dentro (quebra o build). */
 export const formCss = `
@@ -105,10 +108,11 @@ export function create(box, opts = {}) {
 		if (!cur?.item) return;
 		const q = qtd(), p = preco();
 		$('.mf-total b').textContent = `${fmt(q * p)} z`;
-		const baixo = precoBaixo(p, cur.ref), alto = cur.ref?.P && p > cur.ref.P * 1.3;
+		const baixo = precoBaixo(p, cur.ref), valor = valorDe(cur.ref), alto = cur.ref?.P && p > valor * 1.3;
 		dica.classList.toggle('aviso', baixo || alto);
-		dica.innerHTML = baixo ? `Bem abaixo do mercado (${fmt(cur.ref.P)} z): o Anunciar pede o 2º clique.`
-			: alto ? `Bem acima do mercado (${fmt(cur.ref.P)} z): vai demorar.` : filaVenda(cur.m, p);
+		dica.innerHTML = baixo ? `Bem abaixo do mercado (${fmt(valor)} z): o Anunciar pede o 2º clique.`
+			: alto ? `Bem acima do mercado (${fmt(valor)} z): vai demorar${cur.ref.extra ? ' ou não vender' : ''}.`
+			: cur.ref.extra ? `O comerciante compara com ${fmt(valor)} z: item ${fmt(cur.ref.P)} + refino ${fmt(cur.ref.extra)}.` : filaVenda(cur.m, p);
 		dica.title = dica.textContent;
 		const pl = plano(), refinado = !simples(cur.item);
 		agora.disabled = busy || refinado || !pl.n;
@@ -122,7 +126,7 @@ export function create(box, opts = {}) {
 	box.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => {
 		if (!cur?.item) return;
 		const c = b.dataset.c, menor = cur.m?.a?.[0]?.[0] || cur.ref?.min || 0;
-		ip.value = String(c === 'menor' ? Math.max(1, (menor || cur.ref?.P || 1) - 1) : c === 'mercado' ? Math.round(cur.ref?.P || 1) : melhores()[0]?.price || ip.value);
+		ip.value = String(c === 'menor' ? Math.max(1, (menor || cur.ref?.P || 1) - 1 + (cur.ref?.extra || 0)) : c === 'mercado' ? Math.round(valorDe(cur.ref) || 1) : melhores()[0]?.price || ip.value);
 		calc();
 	}));
 
@@ -148,7 +152,7 @@ export function create(box, opts = {}) {
 			iq.value = String(sellStackable(item) ? sellCount(item) : 1);
 			ip.value = String(suggestPrice(item, ref));
 		} else if (+iq.value > sellCount(item)) iq.value = String(sellCount(item));
-		$('[data-c="ordem"]').disabled = !melhores().length;
+		$('[data-c="ordem"]').disabled = !melhores().length || !simples(item);
 		calc();
 	}
 
@@ -158,6 +162,7 @@ export function create(box, opts = {}) {
 		try { inv = UIManager.getComponent('Inventory')?.list?.find(x => x.index === cur.item.index); } catch (e) { inv = null; }
 		if (!inv || ItemMarks.signature(inv) !== cur.sig) { o.mensagem('O item mudou na mochila. Abra-o de novo.', 'error'); return false; }
 		if (ItemMarks.isLocked(inv)) { o.mensagem('Esse item está travado (Alt+clique na mochila destrava).', 'error'); return false; }
+		if (ItemGuard.cardLock(inv)) { o.mensagem(ItemGuard.cardLock(inv), 'error'); return false; }
 		if (saleLock() && inv.PlaceETCTab > 0) { o.mensagem('A trava de venda dos Favoritos está ligada (botão da aba Fav da mochila).', 'error'); return false; }
 		return true;
 	}
@@ -199,5 +204,5 @@ export function create(box, opts = {}) {
 	return { set, desliga, get ocupado() { return busy; } };
 }
 
-const MercadoVendaForm = { create, sellCount, sellStackable, suggestPrice, precoBaixo, formCss };
+const MercadoVendaForm = { create, sellCount, sellStackable, suggestPrice, precoBaixo, valorDe, formCss };
 export default MercadoVendaForm;

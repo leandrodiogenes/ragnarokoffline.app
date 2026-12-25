@@ -186,18 +186,19 @@ function sigRuleFor(id, core) {
 /**
  * A mochila agrupada: id -> { id, type, versions: Map(coreKey -> versão) }.
  * Ficam de fora (o Auto Sell nunca vende): vestidos, favoritos (aba Fav) e
- * travados (Alt+clique) — contados em `hidden` para o aviso no topo.
+ * travados (Alt+clique) e com carta protegida (#1282) — contados em `hidden` para o aviso no topo.
  */
-let hidden = { fav: 0, lock: 0 };
+let hidden = { fav: 0, lock: 0, card: 0 };
 function inventoryGroups() {
 	const groups = new Map();
-	hidden = { fav: 0, lock: 0 };
+	hidden = { fav: 0, lock: 0, card: 0 };
 	let list = [];
 	try { list = Inventory.list || []; } catch (e) { list = []; }
 	for (const it of list) {
 		if (!it || !it.ITID || it.WearState) continue;
 		if (it.PlaceETCTab) { hidden.fav += 1; continue; }
 		if (ItemMarks.isLocked(it)) { hidden.lock += 1; continue; }
+		if (ItemGuard.cardLock(it)) { hidden.card += 1; continue; }   // #1282
 		let g = groups.get(it.ITID);
 		if (!g) groups.set(it.ITID, (g = { id: it.ITID, type: it.type, total: 0, versions: new Map() }));
 		const core = coreOf(it);
@@ -492,14 +493,15 @@ function drawInventory(list) {
 		.filter(g => match(g.id, baseName(g.id)) || [...g.versions.values()].some(v => match(g.id, nameOf(v.item))))
 		.filter(g => !onlyNew || (!idRules.has(g.id) && ![...g.versions.values()].some(v => sigRuleFor(g.id, v.core))))
 		.sort((a, b) => baseName(a.id).localeCompare(baseName(b.id), 'pt-BR'));
-	if (hidden.fav || hidden.lock) {
+	if (hidden.fav || hidden.lock || hidden.card) {
 		const parts = [];
 		if (hidden.fav) parts.push(`${fmt(hidden.fav)} da aba Fav`);
 		if (hidden.lock) parts.push(`${fmt(hidden.lock)} travado(s)`);
-		const note = el('div', 'aw-hiddennote', `Ocultos: ${parts.join(' e ')} — o Auto Sell nunca vende esses itens.`);
+		if (hidden.card) parts.push(`${fmt(hidden.card)} com carta`);
+		const note = el('div', 'aw-hiddennote', `Ocultos: ${parts.join(', ')} — o Auto Sell nunca vende esses itens.`);
 		list.append(note);
 	}
-	if (!groups.length) return empty(list, 'Nada na mochila que o Auto Sell possa vender (vestidos, favoritos e travados não aparecem).');
+	if (!groups.length) return empty(list, 'Nada na mochila que o Auto Sell possa vender (vestidos, favoritos, travados e com carta não aparecem).');
 	if (!shown.length) return empty(list, 'Nenhum item com esse filtro.');
 	metaThenDraw(shown.map(g => g.id));
 	const flat = el('div', 'aw-section');

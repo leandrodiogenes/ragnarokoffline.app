@@ -8,7 +8,7 @@
  *   MercadoApi.ready()                       // true quando a ponte entregou o transporte (dentro do jogo)
  *   await MercadoApi.request('ofertas 501')  // texto cru "ok|..." do NPC/motor (comando `mercado`)
  *   await MercadoApi.raw('kafraui', linha)   // outro comando pela mesma ponte (sem a fila)
- *   await MercadoApi.refOf(501)              // { P, min, npc, bid, bidq, dem } | null
+ *   await MercadoApi.refOf(501, refino)      // { P, min, npc, bid, bidq, dem, extra } | null; extra: o que o refino soma (#1281)
  *   await MercadoApi.ofertas(501)            // [{ person, slot, qty, price, item, closes, seller }] em ordem de preço
  *   await MercadoApi.meus()                  // { saldo, zeny, an:[...], or:[...], hi:[...], max }
  *   await MercadoApi.ordens()                // ordens dos comerciantes: [{ person, slot, id, qty, price, P, npc, seller }]
@@ -83,11 +83,11 @@ export function saleLock() {
 
 // ---------------------------------------------------------------------------- leituras
 /** precoref <item>: preço de mercado, menor oferta, NPC paga, melhor ordem fake (preço e qtd), compradores por dia. */
-export async function refOf(id) {
+export async function refOf(id, refino = 0) {
 	try {
-		const p = (await request(`precoref ${id}`)).split('|');
+		const p = (await request(`precoref ${id}${refino > 0 ? ` ${refino}` : ''}`)).split('|');
 		if (p[0] !== 'ok') return null;
-		return { P: +p[1], min: +p[2], npc: +p[3], bid: +p[4], bidq: +p[5], dem: +p[6] };
+		return { P: +p[1], min: +p[2], npc: +p[3], bid: +p[4], bidq: +p[5], dem: +p[6], extra: +p[8] || 0 };   // servidor sem #1281 não manda: 0
 	} catch (e) { return null; }
 }
 

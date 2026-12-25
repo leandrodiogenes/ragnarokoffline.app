@@ -158,7 +158,7 @@ S_Fingerprint:
 	return .@h;
 
 // Retorna a posição em @inventorylist, ou -1. getarg(2): 0 equipamento,
-// 1 pergaminho. O índice do pacote do cliente tem offset +2 em relação a
+// 1 pergaminho, 2 equipamento que vai ser destruído (origem). O índice do pacote do cliente tem offset +2 em relação a
 // @inventorylist_idx e delitemidx, que usam o índice interno do servidor.
 S_Find:
 	.@slot = getarg(0) - 2;
@@ -175,6 +175,7 @@ S_Find:
 			.@ty = getiteminfo(.@id, ITEMINFO_TYPE);
 			if (.@ty != IT_ARMOR && .@ty != IT_WEAPON && .@ty != IT_SHADOWGEAR) { @aw_find_error$ = "O item selecionado não é um equipamento."; return -1; }
 			// Favorito e aluguel são protegidos de propósito (a janela também bloqueia).
+			if (.@kind == 2 && cartaprotegida(@inventorylist_card1[.@i], @inventorylist_card2[.@i], @inventorylist_card3[.@i], @inventorylist_card4[.@i])) { @aw_find_error$ = "Item com carta está protegido: tire a carta ou desligue em Proteções (janela Reciclagem ou Auto Sell)."; return -1; }   // #1282
 			if (@inventorylist_favorite[.@i] || @inventorylist_expire[.@i]) { @aw_find_error$ = "Item favorito ou de aluguel está protegido."; return -1; }
 		}
 		if (callsub(S_Fingerprint, .@i) != .@finger) { @aw_find_error$ = "Os afixos mudaram desde a última atualização. Atualize a lista."; return -1; }
@@ -259,7 +260,8 @@ S_Swap:
 S_MoveAll:
 	if (@aw_argcount != 4) return "err|Pedido incompleto.";
 	.@t = callsub(S_Find, @aw_arg[0], @aw_arg[1], 0);
-	.@s = callsub(S_Find, @aw_arg[2], @aw_arg[3], 0);
+	.@s = callsub(S_Find, @aw_arg[2], @aw_arg[3], 2);
+	if (.@s < 0) return "err|" + @aw_find_error$;
 	if (.@t < 0 || .@s < 0 || .@t == .@s) return "err|Um item mudou. Atualize a lista.";
 	callsub S_Read, .@s, 0;
 	if (callsub(S_Count, 0) < 1) return "err|A origem não tem afixos.";
@@ -277,7 +279,8 @@ S_MoveAll:
 S_MoveOne:
 	if (@aw_argcount != 6) return "err|Pedido incompleto.";
 	.@t = callsub(S_Find, @aw_arg[0], @aw_arg[1], 0);
-	.@s = callsub(S_Find, @aw_arg[2], @aw_arg[3], 0);
+	.@s = callsub(S_Find, @aw_arg[2], @aw_arg[3], 2);
+	if (.@s < 0) return "err|" + @aw_find_error$;
 	.@from = @aw_arg[4];
 	.@replace = @aw_arg[5];
 	if (.@t < 0 || .@s < 0 || .@t == .@s) return "err|Um item mudou. Atualize a lista.";
@@ -326,8 +329,9 @@ S_Remove:
 
 S_Extract:
 	if (@aw_argcount != 3) return "err|Pedido incompleto.";
-	.@s = callsub(S_Find, @aw_arg[0], @aw_arg[1], 0);
-	if (.@s < 0 || @inventorylist_id[.@s] == 55100) return "err|Item inválido ou alterado.";
+	.@s = callsub(S_Find, @aw_arg[0], @aw_arg[1], 2);
+	if (.@s < 0) return "err|" + @aw_find_error$;
+	if (@inventorylist_id[.@s] == 55100) return "err|Item inválido ou alterado.";
 	.@mask = @aw_arg[2];
 	if (.@mask < 1 || .@mask > 31) return "err|Escolha os afixos a extrair.";
 	callsub S_Read, .@s, 0;

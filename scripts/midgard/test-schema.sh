@@ -268,16 +268,18 @@ for f in "${extra[@]}"; do
   slim exec -i "$MAPC" sh -c "cat > /rathena/npc/test/$n && echo 'npc: npc/test/$n' >> /rathena/conf/import/map_conf.txt" < "$f"
 done
 slim exec "$MAPC" sh -c 'cd /rathena && timeout 600 ./map-server-midgard --run-once > /tmp/map.log 2>&1; echo "rc=$?"' | tail -1
-cac=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -A8 -E 'script error on.*npc/test/cacadas|cacadas_(ctrl|mvp).*rror|Source.*cacadas_|script:.*rror' | head -40")
+# O log inteiro vem para o PC e tudo é lido da cópia: o exec às vezes volta vazio, e vazio passava por "sem erros" (#1282).
+LOG="$(mktemp)"; RAW="$(mktemp)"
+pull /tmp/map.log "$RAW" && sed 's/\x1b\[[0-9;]*m//g' "$RAW" > "$LOG"; rm -f "$RAW"
+[ "$(grep -c MGT "$LOG")" -gt 100 ] || echo "FALHA: o log do caso 5 veio sem as checagens do selftest"
+cac=$(grep -A8 -E 'script error on.*npc/test/cacadas|cacadas_(ctrl|mvp).*rror|Source.*cacadas_|script:.*rror' "$LOG" | head -40)
 [ -z "$cac" ] && echo "  Caçadas: NPCs sem erro" || echo "FALHA: erro de script nas Caçadas: $cac"
-for try in 1 2 3; do  # a leitura às vezes volta vazia
-  out="$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -E 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' | cut -c1-9000 | head -4000")"
-  [ -n "$out" ] && break
-done
+out="$(grep -aE 'MGT|kafralote|kafraui|Midgard|MidgardTest|midgard_|CRASH_FRAME' "$LOG" | cut -c1-9000 | head -4000)"
 printf '%s\n' "$out" | sed 's/^/  [5] /'
-bad=$(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' | grep -vE 'MGT' | head -15")
+bad=$(grep -B2 -A4 -E 'midgard_item.txt|MidgardItemTest' "$LOG" | grep -vE 'MGT' | head -15)
 if [ -n "$bad" ]; then echo "  NPC de item com aviso/erro:"; echo "$bad" | sed 's/^/    /'; else echo "  NPC de item carregou sem erros"; fi
-[ ${#extra[@]} -gt 0 ] && echo "  NPCs de mods com erro: $(slim exec "$MAPC" sh -c "sed 's/\x1b\[[0-9;]*m//g' /tmp/map.log | grep -A8 -E 'script error on.*mgtx_|npc/test/mgtx_.*(not found|rror)' | head -40")"
+[ ${#extra[@]} -gt 0 ] && echo "  NPCs de mods com erro: $(grep -A8 -E 'script error on.*mgtx_|npc/test/mgtx_.*(not found|rror)' "$LOG" | head -40)"
+rm -f "$LOG"
 echo "  eventos test.*:$(sql "SELECT GROUP_CONCAT(CONCAT(event_type,'|',source,'|',char_id,'|',payload) SEPARATOR ' ; ') FROM midgard_event WHERE event_type LIKE 'test.%'")"
 echo "  config teste: $(sql "SELECT GROUP_CONCAT(CONCAT(cfg_key,'=',value_int,' v',version,' por ',updated_by) SEPARATOR ' ; ') FROM midgard_config WHERE module='teste'")"
 echo "  histórico: $(sql "SELECT GROUP_CONCAT(CONCAT(id,':',module,'.',cfg_key,'=',value_int,' v',version) ORDER BY id SEPARATOR ' ; ') FROM midgard_config_history")"

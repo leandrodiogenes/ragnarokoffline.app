@@ -239,6 +239,8 @@ export function followLock(item) {
  * true (quem chamou desiste). Usado no soltar no chão (MapControl/MapEngine).
  */
 export function refuse(item, action) {
+	const card = globalThis.__itemGuard?.cardLock?.(item);   // #1282: carta equipada não vai para o chão
+	if (card) { ChatBox.addText(`${name(item)} não pode ${action}. ${card}`, ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG); return true; }
 	if (!item || !isLocked(item)) return false;
 	ChatBox.addText(`${name(item)} está travado e não pode ${action}. Alt+clique nele na mochila destrava.`,
 		ChatBox.TYPE.ERROR, ChatBox.FILTER.PUBLIC_LOG);

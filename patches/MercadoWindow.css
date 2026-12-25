@@ -88,6 +88,10 @@
 }
 #MercadoWindow .mw-row:nth-child(odd) { background: var(--ui-tile); }
 #MercadoWindow .mw-row:hover { background: var(--ui-sel); border-color: var(--ui-ac-line); }
+#MercadoWindow .mw-skrow { pointer-events: none; }
+#MercadoWindow .mw-skicon { width: 30px; height: 30px; }
+#MercadoWindow .mw-skbar { height: 12px; }
+#MercadoWindow .mw-skrow > :nth-child(n+3) { justify-self: end; }
 #MercadoWindow .mw-icon { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--ui-panel); border: 1px solid var(--ui-line); }
 #MercadoWindow .mw-icon img { width: 24px; height: 24px; image-rendering: pixelated; }
 #MercadoWindow .mw-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ui-tx); }
