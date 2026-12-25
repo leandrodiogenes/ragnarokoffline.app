@@ -10,6 +10,7 @@
  *
  *   NotifyCenter.aviso({ icon, title, text, cls, click })   cls: '' (rosa), 'fav' (dourado), 'rank' (verde); icon: texto ou elemento
  *                                   body: elemento no lugar de title/text (CSS dele por addStyle); secs: duração própria (#777)
+ *                                   button: 'texto' + action: função = botão à direita do aviso ("Abrir rascunho", "Abrir no Studio", #1300)
  *   NotifyCenter.loot(pkt)          pacote do item pego (ZC_ITEM_PICKUP_ACK); true = tratado (o balão nativo não abre)
  *   NotifyCenter.slot(nome)         contêiner da faixa ('carta', 'cmini', 'aviso', 'loot') para quem desenha a própria peça
  *   NotifyCenter.addStyle(css)      CSS de quem põe peças nos slots (a coluna tem shadow DOM próprio)
@@ -83,6 +84,7 @@ const CSS = `
 .nc-t .ic canvas,.nc-t .ic img{width:56px;height:56px}
 .nc-t b{display:block;color:var(--ui-gold);font:bold calc(var(--ui-fs) + 1px) var(--ui-font)}
 .nc-t small{display:block;color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 2px);margin-top:1px}
+.nc-t .nc-btn{flex:none;margin-left:4px;padding:5px 12px;border:1px solid var(--ui-line-2);border-radius:7px;background:var(--ui-ac);color:var(--ui-on-ac);font:bold var(--ui-fs) var(--ui-font);cursor:pointer}
 .nc-bar{position:absolute;left:0;bottom:0;height:2px;width:100%;background:currentColor;opacity:.3;transform-origin:0 50%;pointer-events:none}
 .nc-t .nc-bar{color:var(--ui-trait)}.nc-t.fav .nc-bar{color:var(--ui-gold)}.nc-t.rank .nc-bar{color:var(--ui-ok)}
 .nc-out{animation:nc-out .45s ease-in forwards !important}
@@ -210,11 +212,16 @@ function aviso(spec) {
 function pump() {
 	if (!slots.aviso || paused) return;
 	while (queue.length && slots.aviso.querySelectorAll('.nc-t:not(.nc-out)').length < prefs.maxAviso) {
-		const { icon, title = '', text = '', cls = '', click, body: custom, secs } = queue.shift();
+		const { icon, title = '', text = '', cls = '', click, body: custom, secs, button, action } = queue.shift();
 		const t = el('div', `nc-t ${cls}`.trim()), mark = el('span', 'ic'), body = el('div');
 		if (icon instanceof Node) mark.append(icon); else mark.textContent = icon ?? '';
 		if (custom instanceof Node) body.append(custom); else body.append(el('b', '', esc(title)), el('small', '', esc(text)));
 		t.append(mark, body);
+		if (button) {   // o clique segue para o aviso, que fecha
+			const b = el('button', 'nc-btn', esc(button));
+			b.addEventListener('click', () => { try { action?.(); } catch (error) { console.error('[NotifyCenter]', error); } });
+			t.append(b);
+		}
 		const handle = life(t, secs > 0 ? secs : prefs.dAviso);
 		t.addEventListener('click', () => { handle.end(); try { click?.(); } catch (error) { console.error('[NotifyCenter]', error); } });
 		slots.aviso.append(t);

@@ -142,7 +142,7 @@ check('código errado: avisa e não insiste', exc.status == 401 and box.snapshot
 code[0] = CODE
 
 # o caminho feliz
-check('nada esperando', box.fetch_once() is False and box.snapshot()['state'] == 'ok' and fake.asked[-1] == {'v': ['1'], 'jogo': ['fechado']}, fake.asked)
+check('nada esperando', box.fetch_once() is False and box.snapshot()['state'] == 'ok' and fake.asked[-1] == {'v': ['1'], 'jogo': ['fechado'], 'aceita': ['item']}, fake.asked)
 fake.packs['p1'] = pack()
 check('chegou um pacote', box.fetch_once() is True and fila().state()['na_fila'] == 1)
 check('o Studio fica sabendo: na fila, jogo fechado', (last('p1')['estado'], last('p1')['jogo'], last('p1')['chave']) == ('na_fila', 'fechado', 'item:1') and 'pedido' not in last('p1'), last('p1'))

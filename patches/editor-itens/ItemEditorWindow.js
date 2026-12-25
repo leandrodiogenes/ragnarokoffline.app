@@ -14,6 +14,8 @@
  * - Caixas (#943): `CaixasPane`, em que caixas o item está, pelas mesmas listas do Esc → Caixas (vale na hora, fora do rascunho).
  * - Onde cai (#942): `OndeCaiPane`, os drops de monstro ao vivo; o rascunho guarda as edições em `draft.dr`.
  * - Ponte de rascunhos (#1084): `PonteRascunho` cria aqui o rascunho que outro programa mandou ao launcher; começa no primeiro mapa.
+ * - Sprite Studio (#1300, #1301): `StudioPack` manda o item ao Studio (botão da ficha e menu do item); o desenho que volta para um item
+ *   que já existe entra por `offer` no rascunho da ficha, como o "Usar este desenho", e só vale depois do Salvar.
  * - Baixar pacote (.zip) do item (#932), clique direito em qualquer item (#933), atalho no HotkeyHub e cartão no Esc.
  * Instalado por scripts/mochila/editor_itens.py.
  */
@@ -52,6 +54,8 @@ import ColarImagem from './ColarImagem.js';
 import DropRate from './DropRate.js';
 import ConferirPane from './ConferirPane.js';
 import PonteRascunho from './PonteRascunho.js';
+import StudioPack from './StudioPack.js';
+import SpritePreview from 'UI/Components/SpriteKit/SpritePreview.js';
 import FxRecipes from './FxRecipes.js';
 import SkillInfo from 'DB/Skills/SkillInfo.js';
 import SkillTreeView from 'DB/Skills/SkillTreeView.js';
@@ -316,7 +320,8 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 		<div class="ie-open" title="Itens abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa; arraste ou role a roda para ver as outras"></div>
 		<div class="head"><span class="ie-hicon"></span><div class="who"><h3 class="ie-hname">Escolha um item na lista</h3><div class="sub ie-hsub">&nbsp;</div></div>
 			<button class="ui-btn ie-give" disabled title="Põe um deste item na sua mochila">Pegar um</button>
-			<button class="ui-btn ie-pack" disabled title="Sprite, act, paleta, ícone, arte e folhas num .zip">Baixar pacote…</button></div>
+			<button class="ui-btn ie-pack" disabled title="Sprite, act, paleta, ícone, arte e folhas num .zip">Baixar pacote…</button>
+			<button class="ui-btn ie-studio" disabled title="Escolha um item.">Mandar ao Studio</button></div>
 		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="dados">Dados</button><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="bonus">Bônus</button><button data-p="efeitos">Efeitos <span class="c ie-fxn">0</span></button><button data-p="combos">Combos <span class="c ie-cbn">0</span></button><button data-p="drops">Onde cai <span class="c ie-drn">0</span></button><button data-p="caixas">Caixas</button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
 		<div class="panes">
 			${DadosPane.HTML}
@@ -805,6 +810,7 @@ async function activate(t) {
 	}
 	paintFicha();
 	if (prefs.tab === 'hist') loadHist();
+	takeIncoming();
 }
 async function closeTab(t) {
 	if (!t) return;
@@ -893,6 +899,9 @@ function paintFicha() {
 	const look = has ? lookNow() : null;
 	$('.ie-hsub').textContent = has ? subText(look) : ' ';
 	$('.ie-pack').disabled = !has;
+	const studio = has ? StudioPack.reason(sel) : 'Escolha um item.';
+	$('.ie-studio').disabled = !!studio;
+	$('.ie-studio').title = studio || 'Manda uma cópia do desenho, do ícone e da arte ao Sprite Studio, para editar lá (vai o que está salvo). O item do jogo não muda.';
 	const isDraft = has && ItemEditLive.stateOf(sel) === 0;
 	$('.ie-give').disabled = !has || isDraft;
 	$('.ie-give').title = isDraft ? 'Rascunho ainda não existe no jogo: clique em Criar item… antes' : 'Põe um deste item na sua mochila (como está salvo)';
@@ -1414,6 +1423,25 @@ function dataChanged() {
 	if (partSeen?.cape && !was?.cape) toast(`O desenho deste item é de capa e não serve na cabeça. Ele continua no rascunho: ${capeFix()}.`, 'warn');
 }
 let enviar = null;
+/** Desenho que a ponte trouxe para um item que já existe (#1301): espera a ficha do item abrir. id → { set, pics }. */
+const incoming = new Map();
+/** A ponte entrega: nada é gravado; o desenho entra no rascunho da ficha quando ela estiver aberta. */
+function offer(id, pack) {
+	incoming.set(Number(id), pack);
+	if (win.__active) takeIncoming();
+}
+/** A ficha aberta tem um desenho esperando? Entra no rascunho como o "Usar este desenho": só vale depois do Salvar. */
+function takeIncoming() {
+	const p = act && ficha?.id === sel ? incoming.get(sel) : null;
+	if (!p) return;
+	incoming.delete(sel);
+	const view = Number(draft.w) || 0, own = ownOf(view);
+	const prev = SpritePreview.mount({ kind: p.set.kind, read: k => p.set.read(k) });
+	// só este item usa o View próprio: troca o arquivo dele; senão ganha um View novo (o desenho do jogo nunca é tocado)
+	useSprite({ set: p.set, prev, replace: own && own.n <= 1 && own.k === p.set.kind ? view : 0, pics: p.pics });
+	setTab('visual');
+	toast('Desenho novo do Sprite Studio no rascunho: confira a prévia e Salve para valer.', 'ok');
+}
 /** "Usar este desenho": entra no rascunho; nada vai para o jogo até Salvar. */
 function useSprite({ set, prev, replace, pics }) {
 	ItemVisual.untry();
@@ -2801,6 +2829,7 @@ win.init = function () {
 	});
 	$('.ie-give').addEventListener('click', () => giveOne());
 	$('.ie-pack').addEventListener('click', () => ItemPack.open(win, sel, { dialog, closeDialog, toast }));
+	$('.ie-studio').addEventListener('click', () => StudioPack.send(sel, { toast }));
 	$('.ie-import').addEventListener('click', () => importLauncher());
 	$('.ie-save').addEventListener('click', () => save());
 	$('.ie-discard').addEventListener('click', () => { files = dropFiles(files); draft = { ...saved }; paintFicha(); showVisual(); });
@@ -3032,7 +3061,8 @@ export function menuEntries(item) {
 			{ label: 'Histórico', icon: '🕘', action: () => win.open(id, 'hist') },
 		],
 	}, { label: 'Novo item a partir deste…', icon: '＋', action: () => { win.open(); novo.copy(id); } },
-	{ label: 'Baixar pacote…', icon: '⤓', action: () => { win.open(id); ItemPack.open(win, id, { dialog, closeDialog, toast }); } }];
+	{ label: 'Baixar pacote…', icon: '⤓', action: () => { win.open(id); ItemPack.open(win, id, { dialog, closeDialog, toast }); } },
+	StudioPack.menuEntry(id)];
 }
 
 // ---------------------------------------------------------------- atalho (HotkeyHub) e cartão no Esc (#933)
@@ -3083,5 +3113,5 @@ Hotkeys.register({
 	? { id: 'itemedit', c: 'item', l: 'Editor de itens', i: 'hammer', kw: 'editor item icone arte descricao nome view sprite gm', note: 'Só GM', run: () => win.open() }
 	: null));
 
-globalThis.__itemEditor = { open: (id, tab) => win.open(id, tab), newBox: () => { win.open(); novo.box(); }, menuEntries };
+globalThis.__itemEditor = { open: (id, tab) => win.open(id, tab), newBox: () => { win.open(); novo.box(); }, menuEntries, offer };
 export default UIManager.addComponent(win);
