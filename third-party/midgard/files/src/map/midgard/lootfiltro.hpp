@@ -2,22 +2,26 @@
 // Prévia aprovada: ro-source/docs/lootfiltro/preview.html. Client: patches/LootFiltro.js (widget) e LootFiltroWindow.js (janela).
 //
 // Regras da CONTA (conta_de: valem para todos os personagens e para os membros do grupo), por item:
-//   nunca  -> em todo mapa (tabela midgard_lootf_rule, mapa '*')
+//   nunca  -> em todo mapa (tabela midgard_lootf_rule, mapa '*', kind 1)
+//   nunca, mesmo com afixo -> como o nunca, sem as proteções de afixo (mapa '*', kind 4, #1325)
 //   aqui   -> só naquele mapa (kind 2)
 //   livre  -> exceção a um "nunca" naquele mapa (kind 3)
 // Item filtrado não entra na mochila nem cai no chão: vira zeny pelo preço de venda ao NPC (com Overcharge, como a loja);
 // sem preço, é descartado. O gancho é o autoloot do mob_item_drop (mob.cpp); a Coleta do Auto Caça pula o que o filtro tira.
-// Sempre passam: cartas (inclusive de MVP), prêmio de MVP (não passa pelo autoloot), drop com afixo vindo do AffixForge_Drops
-// (script, não autoloot) e, conforme as proteções: equipamento com afixo a partir da raridade escolhida (affix_tier), afixos
-// protegidos e afixo perfeito do item_guard (módulo GUARD_LOOT, a mesma lista da Reciclagem) e itens fixados no Contador de Loot.
+// Sempre passam: cartas (inclusive de MVP) e prêmio de MVP (não passa pelo autoloot). Conforme as proteções, também passam:
+// equipamento com afixo a partir da raridade escolhida (affix_tier), afixos protegidos e afixo perfeito do item_guard (módulo
+// GUARD_LOOT, a mesma lista da Reciclagem) e itens fixados no Contador de Loot. O equipamento que cai com afixo segue o caminho
+// do drop comum desde a #942 (mobedit_affixes), então também é filtrado.
 //
 // Opções da conta em midgard_client_data, espaço 'lootf': on (1), tier (2 = Incomum; 0 desliga), pin (0), chat (0), days (30).
 // Histórico da conta em midgard_lootf_hist (mapa, item, vezes, zeny), gravado em lote a cada 30 s; "passaram pelas proteções"
 // em midgard_lootf_pass (os 50 últimos da conta). A contagem da sessão é do personagem, em memória.
 //
 // Protocolo (@lootfui <req> <verbo> ...; resposta inteira pela ponte por pacote):
-//   get                        -> ok|{"on":1,"tier":2,"pin":0,"chat":0,"days":30,"g":[ids],"m":[["mapa",[[id,2|3],...]],...]}
+//   get                        -> ok|{"on":1,"tier":2,"pin":0,"chat":0,"days":30,"g":[ids],"h":[ids],"m":[["mapa",[[id,2|3],...]],...]}
+//                                 g = nunca; h = os do g que são "mesmo com afixo"
 //   set <id> <mapa> take|here|never   -> como o get (transições: take com "nunca" cria a exceção; here tira o "nunca")
+//   set <id> <mapa> hard|soft  -> como o get (nunca com | sem o "mesmo com afixo"; as exceções por mapa ficam)
 //   del <id> <mapa|*>          -> como o get ('*' tira o "nunca" e as exceções do item)
 //   on 0|1 · opt tier|pin|chat|days <n>   -> como o get
 //   sub 0|1                    -> ok|1   1 = widget visível: recebe os eventos

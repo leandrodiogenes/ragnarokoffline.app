@@ -3,7 +3,7 @@
  *
  * Prévia aprovada: ro-source/docs/lootfiltro/preview.html. Janela: LootFiltroWindow.js. Instalado por scripts/mochila/lootfiltro.py.
  * Servidor: módulo Midgard `lootfiltro` (third-party/midgard/.../lootfiltro.hpp), pela ponte @lootfui:
- *   get · set <id> <mapa> take|here|never · del <id> <mapa|*> · on 0|1 · opt <chave> <n> · sub 0|1 · sess · hist · clearhist · info <ids>
+ *   get · set <id> <mapa> take|here|never|hard|soft · del <id> <mapa|*> · on 0|1 · opt <chave> <n> · sub 0|1 · sess · hist · clearhist · info <ids>
  *   @@event lootf {"d":[["mapa",id,vezes,zeny],...]} | {"p":[[id,"mapa","motivo",afixo,valor],...]}
  * Regras e opções são da conta (no servidor). Tamanho, lado da barra e opções visuais do widget ficam no Preferences.
  * Os drops de cada mapa vêm do WorldData (o mesmo @atlasui map do Atlas, com a chance já com os bônus).
@@ -51,7 +51,7 @@ export const kindOf = type => type === 6 ? 'card' : [4, 5, 8, 12].includes(type)
 
 // ---------------------------------------------------------------- estado (do servidor)
 let ask = null, readyAt = 0, subbed = null, loadedGid = 0;
-export const S = { loaded: false, on: true, tier: 2, pin: false, chat: false, days: 30, never: new Set(), maps: new Map() };
+export const S = { loaded: false, on: true, tier: 2, pin: false, chat: false, days: 30, never: new Set(), hard: new Set(), canHard: false, maps: new Map() };
 /** Contagem da sessão do personagem: `mapa|id` -> { map, id, n, z, at (ms) }. */
 export const sess = new Map();
 /** Preço de venda ao NPC (com Overcharge) e tipo: id -> { npc, type }. */
@@ -71,6 +71,8 @@ export const hasTransport = () => !!ask;
 function take(d) {
 	S.on = !!d.on; S.tier = Number(d.tier) || 0; S.pin = !!d.pin; S.chat = !!d.chat; S.days = Number(d.days) || 0;
 	S.never = new Set((d.g || []).map(Number));
+	S.hard = new Set((d.h || []).map(Number));   // os do "nunca" que nem o afixo salva (#1325)
+	S.canHard = Array.isArray(d.h);              // servidor de antes da #1325 não manda
 	S.maps = new Map((d.m || []).map(([map, list]) => [map, new Map(list.map(([id, k]) => [Number(id), Number(k)]))]));
 	S.loaded = true;
 	loadedGid = Session.GID;
@@ -87,6 +89,16 @@ export async function clearRules(id) {
 }
 /** O item tem alguma regra (em qualquer mapa)? */
 export const hasRules = id => S.never.has(Number(id)) || [...S.maps.values()].some(r => r.has(Number(id)));
+/** Afixos que salvam um item filtrado, conforme as proteções ligadas ('' = nenhum). Ex.: "afixo Incomum ou melhor". */
+const TIERS = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
+export function savedBy() {
+	const g = globalThis.__itemGuard, own = !!g && (!!(g.perfectBits?.() & g.LOOT) || !!g.affixRules?.().some(r => r.mods & g.LOOT));
+	return [S.tier > 0 && `afixo ${TIERS[S.tier]}${S.tier < 4 ? ' ou melhor' : ''}`, own && (S.tier > 0 ? 'protegido' : 'afixo protegido ou perfeito')].filter(Boolean).join(', ou ');
+}
+/** O item pode cair com afixo? (só equipamento; tipo ainda não lido = talvez) */
+export const mayAffix = (id, type) => { const t = type ?? info.get(Number(id))?.type; return t == null || kindOf(t) === 'equip'; };
+/** Texto do aviso ao marcar "Nunca": diz quando o item ainda passa por ter afixo. */
+export const neverText = id => S.hard.has(Number(id)) ? 'nunca mais é pego, mesmo com afixo.' : mayAffix(id) && savedBy() ? `nunca é pego, só com ${savedBy()}.` : 'nunca mais é pego.';
 export async function setOn(on) { take(await req(`on ${on ? 1 : 0}`)); }
 export async function setOpt(key, v) { take(await req(`opt ${key} ${Number(v) || 0}`)); }
 
@@ -105,15 +117,18 @@ export function allowedIn(id) {
 }
 
 /** Drops do mapa (WorldData): [{ it, per (por 100 abates), from: [[monstro, chance 0,001%]], type }] ou null (pede). */
-export function dropsOf(map, now = true) {
-	const d = WorldData.mapDetail(map, () => true, now);
-	return d ? d.drops.map(([it, per, from, type]) => ({ it, per: per / 1000, from, type })) : null;
-}
+const toDrops = d => d ? d.drops.map(([it, per, from, type]) => ({ it, per: per / 1000, from, type })) : null;
+export function dropsOf(map, now = true) { return toDrops(WorldData.mapDetail(map, () => true, now)); }
 export const isCard = (id, type) => (type ?? info.get(Number(id))?.type) === 6;
 /** Itens do mapa que o filtro tira (sem as cartas). null = drops ainda chegando. */
 export function filteredOn(map) {
 	const d = dropsOf(map);
 	return d ? d.filter(x => x.type !== 6 && stateOf(x.it, map) !== 'take').map(x => x.it) : null;
+}
+/** Quantos o filtro tira no mapa, sem pedir nada ao servidor: mapa ainda não lido conta só as regras próprias dele (lista de mapas). */
+export function filteredCount(map) {
+	const d = WorldData.mapPeek(map);
+	return d ? d.drops.filter(([it, , , type]) => type !== 6 && stateOf(it, map) !== 'take').length : [...(S.maps.get(map)?.values() || [])].filter(k => k === 2).length;
 }
 
 let infoWant = new Set(), infoTimer = 0;
@@ -163,7 +178,7 @@ function modsEntries(id) {
 
 // ---------------------------------------------------------------- menu de item (widget, janela, Contador de Loot, Atlas, Mochila)
 async function act(job, ok) {
-	try { await job(); if (ok) notice(ok); } catch (e) { notice(String(e?.message || e), true); }
+	try { await job(); if (ok) notice(typeof ok === 'function' ? ok() : ok); } catch (e) { notice(String(e?.message || e), true); }
 }
 function notice(text, bad = false) {
 	const w = globalThis.__lootFiltroWindow;
@@ -187,7 +202,9 @@ export function menu(id, map = curMap(), card = undefined, { mods = true } = {})
 		exc && { label: `Tirar a exceção de ${nm}`, icon: '✕', hint: 'Volta a valer o "Nunca" aqui', action: () => act(() => delRule(id, map), `${name}: volta a ser filtrado em ${nm}.`) },
 		st === 'here' && { label: `Voltar a pegar em ${nm}`, icon: '↺', action: () => act(() => setRule(id, map, 'take'), `${name}: volta a ser pego em ${nm}.`) },
 		st !== 'here' && { label: `Não pegar em ${nm}`, icon: '⛔', action: () => act(() => setRule(id, map, 'here'), `${name}: não é mais pego em ${nm}.`) },
-		st !== 'never' && { label: 'Nunca pegar (todo mapa)', icon: '⛔', action: () => act(() => setRule(id, map, 'never'), `${name}: nunca mais é pego.`) },
+		st !== 'never' && { label: 'Nunca pegar (todo mapa)', icon: '⛔', action: () => act(() => setRule(id, map, 'never'), () => `${name}: ${neverText(id)}`) },
+		S.canHard && mayAffix(id) && !exc && !S.hard.has(id) && { label: 'Nunca mesmo (nem com afixo)', icon: '⛔', hint: 'As proteções de afixo não valem para este item', action: () => act(() => setRule(id, map, 'hard'), `${name}: nunca mais é pego, mesmo com afixo.`) },
+		S.hard.has(id) && { label: 'Deixar passar com afixo', icon: '✓', hint: 'Continua "Nunca", mas as proteções de afixo voltam a valer', action: () => act(() => setRule(id, map, 'soft'), () => `${name}: ${neverText(id)}`) },
 	];
 	if (mods) out.push('-', { title: 'Outros módulos' }, ...modsEntries(id));
 	out.push('-', { label: 'Abrir no Filtro de Loot', icon: '⚙', action: () => openWindow('map', { map, id }) });
@@ -253,7 +270,7 @@ function rebuild(force) {
 function slotNote(id) {
 	const map = curMap(), e = sess.get(`${map}|${id}`), st = stateOf(id, map), p = info.get(id);
 	modsOf(id);   // o clique direito já encontra o estado dos outros módulos
-	return [st === 'never' ? 'Nunca (todo mapa)' : st === 'here' ? 'Não pegar neste mapa' : 'Pegando', p ? (p.npc ? `vende por ${fmt(p.npc)} z` : 'sem preço: descartado') : '',
+	return [st === 'never' ? `Nunca (todo mapa${S.hard.has(Number(id)) ? ', mesmo com afixo' : ''})` : st === 'here' ? 'Não pegar neste mapa' : 'Pegando', p ? (p.npc ? `vende por ${fmt(p.npc)} z` : 'sem preço: descartado') : '',
 		e?.n ? `nesta sessão: ${fmt(e.n)} evitado${e.n > 1 ? 's' : ''}${e.z ? `, +${fmt(e.z)} z` : ''}` : 'nada filtrado ainda nesta sessão', 'clique direito: voltar a pegar, outros módulos'].filter(Boolean).join(' · ');
 }
 function slotMenu(id) {

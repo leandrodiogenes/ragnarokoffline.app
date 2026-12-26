@@ -2,7 +2,7 @@
  * Filtro de Loot: a janela (épico 48, #882, #885). Abas Mapa (qualquer mapa), Regras, Histórico, Proteções e Configurações.
  * Prévia aprovada: ro-source/docs/lootfiltro/preview.html. Estado e servidor: LootFiltro.js (o widget). Instalado por scripts/mochila/lootfiltro.py.
  *
- * Calma de usar (pedido do usuário): linhas de altura fixa, o seletor de 3 posições com a mesma largura em toda linha (a carta
+ * Calma de usar (pedido do usuário): linhas de altura fixa, o seletor de 4 posições com a mesma largura em toda linha (a carta
  * troca por um selo do mesmo tamanho), detalhe à direita de largura própria (a divisória muda; o tamanho da janela não), nada
  * abre por cima da lista além do que o jogador abriu (lista de mapas, autocompletar). Resultado de ação: UiTheme.winToast.
  * Proteções de afixo: a mesma lista do ItemGuard (Reciclagem e Auto Sell), com o módulo Filtro de Loot (bit 4).
@@ -23,19 +23,19 @@ import { mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
 import { searchItems } from 'Plugins/Ragnarok/PluginWindows.mjs';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import {
-	S, sess, info, prefs as wprefs, esc, fmt, curMap, mapLabel, kindOf, stateOf, allowedIn, dropsOf, wantInfo, modsOf, MOD_LIST, onChange,
+	S, sess, info, prefs as wprefs, esc, fmt, curMap, mapLabel, kindOf, stateOf, allowedIn, dropsOf, wantInfo, savedBy, mayAffix, neverText, modsOf, MOD_LIST, onChange,
 	setRule, delRule, clearRules, hasRules, setOn, setOpt, loadRules, loadSess, req, passList as _pl, toggleOpen, visible, hkOn, hkWin, hkWidget, setSub, relayout, hasTransport,
 } from './LootFiltro.js';
 import * as LF from './LootFiltro.js';
 import css from './LootFiltroWindow.css?raw';
 
-// w / h = largura e altura da janela (0 = padrão do CSS, 1000 x 600; WinResize, #1016). Mesmo significado de antes: sem migração.
+// w / h = largura e altura da janela (0 = padrão do CSS, 1060 x 600; WinResize, #1016). Mesmo significado de antes: sem migração.
 const prefs = Preferences.get('LootFiltroWindow', { x: 120, y: 60, w: 0, h: 0, detMap: 300, detRules: 300, tab: 'map', sortK: 'chance', sortD: -1, chip: 'all', rv: 'item', tierPick: 2 }, 1.0);
 const save = () => prefs.save?.();
 const TABS = ['map', 'rules', 'hist', 'prot', 'cfg'];
 const TYPES = [['equip', 'Equipamentos'], ['use', 'Consumíveis'], ['etc', 'Etc'], ['card', 'Cartas']];
 const TIER_NAMES = ['', 'Comum', 'Incomum', 'Raro', 'Épico'];
-const ORD = { take: 2, here: 1, never: 0 };
+const ORD = { take: 3, here: 2, never: 1, hard: 0 };
 const pct = rate => { const v = rate / 1000; return v > 0 && v < 0.01 ? '<0,01%' : `${v.toLocaleString('pt-BR', { maximumFractionDigits: v >= 10 ? 1 : 2 })}%`; };
 const per = n => n > 0 && n < 0.01 ? '<0,01' : n.toLocaleString('pt-BR', { maximumFractionDigits: n >= 10 ? 1 : 2 });
 const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -90,11 +90,10 @@ win.render = () => `<div id="LootFiltroWindow" class="ui-win ui-scope">
 					<div class="ui-row"><div class="lab">Cartas de MVP<small>Não dá para filtrar.</small></div><span class="lfw-lock">🔒 sempre</span></div>
 					<div class="ui-row"><div class="lab">Prêmio de MVP<small>O que vai direto para a mochila ao matar o MVP.</small></div><span class="lfw-lock">🔒 sempre</span></div>
 					<div class="ui-row"><div class="lab">Cartas<small>Aparecem no fim da lista do mapa com a chance (já com seus bônus) e o selo "Sempre pega".</small></div><span class="lfw-lock">🔒 sempre</span></div>
-					<div class="ui-row"><div class="lab">Equipamento com afixo vindo do drop de afixos<small>O drop com afixo do Arsenal entra por outro caminho e nunca é filtrado.</small></div><span class="lfw-lock">🔒 sempre</span></div>
 					<div class="ui-row"><div class="lab">Itens fixados no Contador de Loot<small>Fixou porque está farmando? Passa enquanto estiver fixado.</small></div><label class="ui-switch"><input type="checkbox" data-opt="pin"><i></i></label></div>
 				</div>
 				<div class="ui-card"><h3 class="ui-sec">Equipamento com afixo</h3>
-					<div class="ui-row"><div class="lab">Qualquer afixo a partir da raridade<small>Passa mesmo se o item estiver filtrado.</small></div>
+					<div class="ui-row"><div class="lab">Qualquer afixo a partir da raridade<small>Passa mesmo com o item em Nunca. Para um item só, marque "Nunca mesmo": as proteções de afixo deixam de valer para ele.</small></div>
 						<span class="ui-select"><select data-a="tier">${[1, 2, 3, 4].map(t => `<option value="${t}">${TIER_NAMES[t]}</option>`).join('')}</select></span>
 						<label class="ui-switch"><input type="checkbox" data-a="tieron"><i></i></label></div>
 					<div class="ui-row"><div class="lab"><i class="lfw-pdot"></i> Afixo perfeito<small>Qualquer afixo no valor máximo, de qualquer raridade (a bolinha laranja no slot). Afixos de efeito fixo não contam.</small></div>
@@ -158,7 +157,7 @@ const h = (tag, cls = '', text) => { const e = document.createElement(tag); if (
 const ui = { tab: TABS.includes(prefs.tab) ? prefs.tab : 'map', view: '', sel: 0, selMap: '', only: false, hs: 's', hist: null, addItem: 0, addScope: 'never', addMap: '', afPick: 0 };
 export function toast(text, tone = 'ok') { UiTheme.winToast(win, text, tone); }
 async function run(job, ok) {
-	try { await job(); if (ok) toast(ok, 'ok'); return true; } catch (e) { toast(String(e?.message || e || 'Sem resposta do servidor.'), 'bad'); return false; }
+	try { await job(); if (ok) toast(typeof ok === 'function' ? ok() : ok, 'ok'); return true; } catch (e) { toast(String(e?.message || e || 'Sem resposta do servidor.'), 'bad'); return false; }
 }
 
 // ---------------------------------------------------------------- combo de mapa com busca dentro
@@ -169,7 +168,7 @@ function mapCombo(host, get, set) {
 	dd.prepend(UiTheme.search(q));
 	let hl = 0, opts = [];
 	const paint = () => { const m = get(); btn.querySelector('b').textContent = m ? mapLabel(m) : '—'; btn.querySelector('small').textContent = m || ''; };
-	const nf = m => { const ids = LF.filteredOn(m); return ids ? ids.length : (S.maps.get(m)?.size || 0); };
+	const nf = m => LF.filteredCount(m);   // nunca pede a ficha: são 1.208 mapas, e pedir todos travava o servidor por 1 min (#1328)
 	const row = m => `<div class="op${m === curMap() ? ' cur' : ''}" data-m="${esc(m)}"><b>${esc(mapLabel(m))}</b><small>${esc(m)}</small><span class="nf" title="regras ou drops filtrados">${nf(m) || ''}</span></div>`;
 	const mark = () => opts.forEach((o, i) => o.classList.toggle('hl', i === hl));
 	const fill = () => {
@@ -239,18 +238,21 @@ function autocomplete(host, placeholder, source, onPick) {
 }
 const hlTxt = (s, t) => { const i = fold(s).indexOf(t); return i < 0 ? esc(s) : esc(s.slice(0, i)) + '<mark>' + esc(s.slice(i, i + t.length)) + '</mark>' + esc(s.slice(i + t.length)); };
 
-// ---------------------------------------------------------------- seletor de 3 posições
-function st3(id, map, card) {
+// ---------------------------------------------------------------- seletor de 4 posições
+/** Como o stateOf, separando o "Nunca mesmo" (nem com afixo, #1325): take | here | never | hard. */
+const state4 = (id, map) => { const s = stateOf(id, map); return s === 'never' && S.hard.has(Number(id)) ? 'hard' : s; };
+const ST4 = [['take', 'Pegar', 'Pega normalmente'], ['here', 'Não aqui', 'Não pega neste mapa'], ['never', 'Nunca', 'Não pega em nenhum mapa; as proteções de afixo ainda valem'], ['hard', 'Nunca mesmo', 'Não pega em nenhum mapa, nem com afixo']];
+function st3(id, map, card, type) {
 	if (card) return '<span class="lfw-lockb">🔒 Sempre pega</span>';
-	const s = stateOf(id, map);
-	return `<span class="lfw-st3" data-id="${id}" data-map="${esc(map)}">${[['take', 'Pegar'], ['here', 'Não aqui'], ['never', 'Nunca']].map(([k, n]) => `<button data-s="${k}" class="${s === k ? 'on' : ''}">${n}</button>`).join('')}</span>`;
+	const s = state4(id, map), no = !mayAffix(id, type) ? 'Só equipamento vem com afixo: use Nunca' : !S.canHard ? 'Precisa reiniciar o servidor para usar' : '';
+	return `<span class="lfw-st3" data-id="${id}" data-map="${esc(map)}">${ST4.map(([k, n, tip]) => `<button data-s="${k}" class="${s === k ? 'on' : ''}" title="${k === 'hard' && no ? no : tip}" ${k === 'hard' && no ? 'disabled' : ''}>${n}</button>`).join('')}</span>`;
 }
 function why(id, map, card) {
 	if (card) return '';
 	const k = S.maps.get(map)?.get(Number(id));
 	if (k === 3) return `<span class="why exc">liberado aqui · nos outros mapas: nunca <button class="lfw-x" data-unallow="${id}" data-umap="${esc(map)}" title="Tirar a exceção: volta a valer o Nunca aqui">×</button></span>`;
 	if (k === 2) return '<span class="why">só neste mapa</span>';
-	if (S.never.has(Number(id))) { const n = allowedIn(id).length; return `<span class="why">em todo mapa${n ? ` · liberado em ${n} mapa${n > 1 ? 's' : ''}` : ''}</span>`; }
+	if (S.never.has(Number(id))) { const n = allowedIn(id).length; return `<span class="why">em todo mapa${S.hard.has(Number(id)) ? ', mesmo com afixo' : ''}${n ? ` · liberado em ${n} mapa${n > 1 ? 's' : ''}` : ''}</span>`; }
 	return '';
 }
 async function setState(id, map, to) {
@@ -260,7 +262,14 @@ async function setState(id, map, to) {
 		await run(() => clearRules(id), `${name}: regra tirada, volta a ser pego em todo mapa.`);
 		return;
 	}
-	await run(() => setRule(id, map, to), to === 'take' ? `${name}: volta a ser pego em ${nm}.` : to === 'here' ? `${name}: não é mais pego em ${nm}.` : `${name}: nunca mais é pego.`);
+	if (to === 'never' || to === 'hard') {   // o "never" tira a exceção deste mapa; depois liga ou desliga o "mesmo"
+		await run(async () => {
+			if (stateOf(id, map) !== 'never') await setRule(id, map, 'never');
+			if (S.hard.has(Number(id)) !== (to === 'hard')) await setRule(id, map, to === 'hard' ? 'hard' : 'soft');
+		}, () => `${name}: ${neverText(id)}`);
+		return;
+	}
+	await run(() => setRule(id, map, to), to === 'take' ? `${name}: volta a ser pego em ${nm}.` : `${name}: não é mais pego em ${nm}.`);
 }
 
 // ---------------------------------------------------------------- aba Mapa
@@ -283,7 +292,7 @@ function drawMap() {
 	let L = drops.filter(x => chip === 'all' || (chip === 'f' ? x.type !== 6 && stateOf(x.it, view) !== 'take' : kindOf(x.type) === chip));
 	if (q) L = L.filter(x => fold(itemName(x.it)).includes(q) || String(x.it).startsWith(q) || x.from.some(([m]) => fold(m ? mobName(m) : 'mapa').includes(q)));
 	const best = x => Math.max(0, ...x.from.map(f => f[1]));
-	const key = { name: x => itemName(x.it), chance: best, npc: x => info.get(x.it)?.npc ?? -1, st: x => ORD[stateOf(x.it, view)] }[prefs.sortK] || best;
+	const key = { name: x => itemName(x.it), chance: best, npc: x => info.get(x.it)?.npc ?? -1, st: x => ORD[state4(x.it, view)] }[prefs.sortK] || best;
 	L.sort((a, b) => { const x = key(a), y = key(b); return (typeof x === 'string' ? x.localeCompare(y) : x - y) * prefs.sortD; });
 	const normal = L.filter(x => x.type !== 6), cards = L.filter(x => x.type === 6);   // cartas sempre no fim, ordenadas entre si
 	const H = (k, t, cls = '') => `<span class="${cls}${prefs.sortK === k ? ' on' : ''}" data-sort="${k}" title="Ordenar">${t}<i>${prefs.sortK === k ? (prefs.sortD > 0 ? '▲' : '▼') : ''}</i></span>`;
@@ -294,7 +303,7 @@ function drawMap() {
 			<div class="nm"><div class="l1"><b>${esc(itemName(x.it))}</b>${why(x.it, view, card)}</div><small title="${esc(from)}">${esc(from)}</small></div>
 			<div class="num">${pct(best(x))}<small>${per(x.per)}/100</small></div>
 			<div class="num"><span class="${p ? (p.npc ? 'ui-zeny' : 'lfw-bad') : 'ui-muted'}">${p ? (p.npc ? `${fmt(p.npc)} z` : '—') : '…'}</span></div>
-			<div>${st3(x.it, view, card)}</div></div>`;
+			<div>${st3(x.it, view, card, x.type)}</div></div>`;
 	};
 	const top = list.scrollTop;
 	list.innerHTML = `<div class="lfw-hdr cols"><span></span>${H('name', 'Item · cai de (chance com seus bônus)')}${H('chance', 'Chance', 'num')}${H('npc', 'NPC', 'num')}${H('st', 'Neste mapa')}</div>`
@@ -320,21 +329,24 @@ function drawDetail(pane) {
 	const card = drop ? drop.type === 6 : p?.type === 6;
 	wantInfo([id]);
 	const st = card ? 'take' : stateOf(id, map), nm = mapLabel(map);
+	const affix = mayAffix(id, drop?.type), hard = st === 'never' && S.hard.has(id), saved = affix && !hard && savedBy();
+	const pass = passList().filter(x => x.id === id).length;
 	const say = card ? 'Carta: sempre pega. A chance já conta seus bônus de drop.'
 		: st === 'take' ? (S.never.has(id) ? `Liberado em ${nm}. Nos outros mapas, nunca.` : 'Pegando normalmente.')
-		: `${st === 'never' ? 'Filtrado em todo mapa.' : `Filtrado só em ${nm}.`} ${p ? (p.npc ? `Cada drop vira ${fmt(p.npc)} z na hora.` : 'Sem preço no NPC: cada drop é descartado.') : ''}`;
+		: `${st === 'never' ? 'Filtrado em todo mapa.' : 'Filtrado só neste mapa.'} ${p ? `${p.npc ? `Cada drop vira ${fmt(p.npc)} z na hora` : 'Sem preço no NPC: cada drop é descartado'}${saved ? `, menos com ${saved}` : hard ? ', com afixo ou não' : ''}.` : ''}`;
 	const c = sess.get(`${map}|${id}`);
 	const m = card ? null : modsOf(id);
 	const mods = card ? '' : MOD_LIST.map(x => `<div class="mr"><span>${x.n}</span><span class="st${m?.[x.k] ? ' has' : ''}" title="${esc(m?.[x.k] || '')}">${m ? (m[x.k] ? `✓ ${esc(m[x.k])}` : 'sem regra') : '<span class="ui-sk"></span>'}</span>
 		<button class="ui-btn ghost sm" data-mod="${x.k}" ${x.has() ? '' : 'disabled'}>${m?.[x.k] ? 'Editar' : 'Criar regra'}</button></div>`).join('');
 	const anyMod = m && MOD_LIST.some(x => m[x.k]);
 	box.innerHTML = `<div class="top"><span class="islot lg${card ? ' card' : ''}" data-slot="${id}"></span><div><b>${esc(itemName(id))}</b><small>#${id} · ${p ? (p.npc ? `vende por ${fmt(p.npc)} z` : 'sem preço no NPC') : '…'}</small></div></div>
-		<div class="blk"><h4>Em ${esc(nm)}</h4>${st3(id, map, card)}<div class="say">${esc(say)}</div>
-			${card ? '' : `<div class="acts">${st === 'never' ? `<button class="ui-btn sm" data-allow="${id}" data-amap="${esc(map)}" title="Continua Nunca nos outros mapas">Liberar só neste mapa</button>` : ''}
-			${hasRules(id) ? `<button class="ui-btn sm ghost" data-clear="${id}" title="Tira o Nunca, as exceções e os Não aqui de todos os mapas">Tirar todas as regras deste item</button>` : ''}</div>`}</div>
+		<div class="blk"><h4>Em ${esc(nm)}</h4>${st3(id, map, card, drop?.type)}<div class="say">${esc(say)}</div>
+			${card ? '' : `<div class="acts"><button class="ui-btn sm" data-allow="${id}" data-amap="${esc(map)}" title="Continua Nunca nos outros mapas" ${st === 'never' ? '' : 'disabled'}>Liberar só neste mapa</button>
+			<button class="ui-btn sm ghost" data-clear="${id}" title="Tira o Nunca, as exceções e os Não aqui de todos os mapas" ${hasRules(id) ? '' : 'disabled'}>Tirar todas as regras deste item</button></div>`}</div>
 		<div class="blk"><h4>Cai de <em>· chance com seus bônus</em></h4><div class="mobs">${drop ? drop.from.map(([mb, r]) => `<div><span>${esc(mb ? mobName(mb) : 'Drop do mapa')}</span><span>${pct(r)}</span></div>`).join('') : '<div><span class="ui-muted">Não cai neste mapa.</span></div>'}</div></div>
-		<div class="blk"><h4>Nesta sessão</h4>${c?.n ? `${fmt(c.n)} evitado${c.n > 1 ? 's' : ''}${c.z ? ` · <span class="ui-zeny">+${fmt(c.z)} z</span>` : ' · descartados'}` : '<span class="ui-muted">Nenhum filtrado ainda.</span>'}</div>
-		${card ? '' : `<div class="blk mods"><h4>Outros módulos</h4>${mods}${st !== 'take' && anyMod ? '<div class="ui-note warn">Enquanto estiver filtrado, este item não chega à mochila: as regras acima só valem para o que você já tem.</div>' : ''}</div>`}`;
+		<div class="blk"><h4>Nesta sessão</h4>${c?.n ? `${fmt(c.n)} evitado${c.n > 1 ? 's' : ''}${c.z ? ` · <span class="ui-zeny">+${fmt(c.z)} z</span>` : ' · descartados'}` : '<span class="ui-muted">Nenhum filtrado ainda.</span>'}
+			${card ? '' : `<div class="ps" title="Entre os 50 últimos itens da conta que passaram pelas proteções. A lista completa está na aba Histórico.">Pegos por proteção: ${pass || 'nenhum'} <span class="ui-muted">(nos 50 últimos)</span></div>`}</div>
+		${card ? '' : `<div class="blk mods"><h4>Outros módulos</h4>${mods}${st !== 'take' && anyMod ? `<div class="ui-note warn">Enquanto estiver filtrado, este item ${saved ? 'só chega à mochila com afixo' : 'não chega à mochila'}: as regras acima valem para o que você já tem${saved ? ' e para os que passarem' : ''}.</div>` : ''}</div>`}`;
 	box.querySelectorAll('[data-slot]').forEach(s => ItemSlot.fill(s, plain(id), { count: 0 }));
 }
 
@@ -347,6 +359,7 @@ function drawRules() {
 		<div><b>${esc(itemName(id))}</b> <small>#${id}</small><br><small>${esc(txt)}</small></div>
 		<small class="${p ? (p.npc ? 'ui-zeny' : 'lfw-bad') : 'ui-muted'}">${p ? (p.npc ? `vende ${fmt(p.npc)} z` : 'descarta') : '…'}</small>
 		<button class="ui-btn ghost sm" data-del="${id}" data-dmap="${esc(mp)}">Tirar regra</button></div>`; };
+	const neverRow = id => `${S.hard.has(id) ? 'nunca mesmo (nem com afixo)' : 'nunca'}${allowedIn(id).length ? ` · liberado em ${allowedIn(id).map(mapLabel).join(', ')}` : ''}`;
 	const here = [];
 	for (const [mp, r] of S.maps) for (const [id, k] of r) if (k === 2) here.push([id, mp]);
 	const never = [...S.never].sort((a, b) => itemName(a).localeCompare(itemName(b)));
@@ -360,11 +373,11 @@ function drawRules() {
 		}
 		const g = never.filter(id => ok(id));
 		out.push(`<div class="lfw-grp">Em todo mapa <span class="n">${g.length} · valem em qualquer mapa</span></div>`);
-		for (const id of g) out.push(row(id, '*', allowedIn(id).length ? `nunca · liberado em ${allowedIn(id).map(mapLabel).join(', ')}` : 'nunca'));
+		for (const id of g) out.push(row(id, '*', neverRow(id)));
 	} else {
 		const g = never.filter(id => ok(id));
 		out.push(`<div class="lfw-grp">Em todo mapa <span class="n">${g.length}</span></div>`);
-		for (const id of g) out.push(row(id, '*', allowedIn(id).length ? `nunca · liberado em ${allowedIn(id).map(mapLabel).join(', ')}` : 'nunca'));
+		for (const id of g) out.push(row(id, '*', neverRow(id)));
 		const L = here.filter(([id, mp]) => ok(id, mp)).sort((a, b) => itemName(a[0]).localeCompare(itemName(b[0])));
 		out.push(`<div class="lfw-grp">Só em alguns mapas <span class="n">${L.length}</span></div>`);
 		for (const [id, mp] of L) out.push(row(id, mp, `não pegar em ${mapLabel(mp)}`));
@@ -494,13 +507,13 @@ function draw() {
 function soon() { if (drawQueued) return; drawQueued = requestAnimationFrame(() => { drawQueued = 0; draw(); }); }
 
 // ---------------------------------------------------------------- tamanho da janela e divisória
-const MIN_W = 760, MIN_H = 440, DET = [240, 560];
+const MIN_W = 980, MIN_H = 440, DET = [300, 560];
 let resizer = null;
 /** Largura das colunas de detalhe (divisórias). O tamanho da janela é do WinResize. */
 function applyDet() {
 	const box = $('#LootFiltroWindow');
-	box.style.setProperty('--det-map', `${prefs.detMap}px`);
-	box.style.setProperty('--det-rules', `${prefs.detRules}px`);
+	box.style.setProperty('--det-map', `${Math.max(DET[0], prefs.detMap)}px`);
+	box.style.setProperty('--det-rules', `${Math.max(DET[0], prefs.detRules)}px`);
 }
 function initResize() {
 	const box = $('#LootFiltroWindow');

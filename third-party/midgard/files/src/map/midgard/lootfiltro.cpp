@@ -43,12 +43,13 @@ constexpr t_tick FLUSH_MS = 30000;    // histórico gravado em lote
 constexpr size_t LINE = 220;          // cabe no clif_displaymessage com o "@@event lootf "
 constexpr size_t MAX_RULES = 3000;    // regras por conta
 constexpr size_t MAX_SESS = 4000;     // linhas (mapa, item) por sessão
-constexpr uint8 K_NEVER = 1, K_HERE = 2, K_ALLOW = 3;
+constexpr uint8 K_NEVER = 1, K_HERE = 2, K_ALLOW = 3, K_HARD = 4;   // K_HARD (mapa '*'): nunca, mesmo com afixo (#1325)
 
 struct s_acct {
 	bool on = true, pin = false, chat = false;
 	int32 tier = 2, days = 30;
 	std::unordered_set<int32> never;
+	std::unordered_set<int32> hard;   // parte do `never`: as proteções de afixo não salvam o item (#1325)
 	std::map<std::string, std::map<int32, uint8>> maps;   // mapa -> item -> K_HERE | K_ALLOW
 	bool empty() const { return never.empty() && maps.empty(); }
 	size_t size() const { size_t n = never.size(); for (const auto& [m, r] : maps) n += r.size(); return n; }
@@ -132,8 +133,11 @@ s_acct* acct(uint32 account) {
 		const int32 id = std::atoi(r[1].c_str()), k = std::atoi(r[2].c_str());
 		if (id <= 0)
 			continue;
-		if (r[0] == "*" && k == K_NEVER)
+		if (r[0] == "*" && (k == K_NEVER || k == K_HARD)) {
 			a.never.insert(id);
+			if (k == K_HARD)
+				a.hard.insert(id);
+		}
 		else if (k == K_HERE || k == K_ALLOW)
 			a.maps[r[0]][id] = static_cast<uint8>(k);
 	}
@@ -154,9 +158,12 @@ bool del_rules(uint32 account, int32 id, const std::string& extra) {
 std::string state_json(const s_acct& a) {
 	std::vector<int32> never(a.never.begin(), a.never.end());
 	std::sort(never.begin(), never.end());
-	std::string g, m;
-	for (int32 id : never)
+	std::string g, h, m;
+	for (int32 id : never) {
 		g += (g.empty() ? "" : ",") + std::to_string(id);
+		if (a.hard.count(id))
+			h += (h.empty() ? "" : ",") + std::to_string(id);
+	}
 	for (const auto& [map, r] : a.maps) {
 		if (r.empty())
 			continue;
@@ -166,7 +173,7 @@ std::string state_json(const s_acct& a) {
 		m += (m.empty() ? "[" : ",[") + jstr(map) + ",[" + l + "]]";
 	}
 	return "ok|{\"on\":" + std::to_string(a.on ? 1 : 0) + ",\"tier\":" + std::to_string(a.tier) + ",\"pin\":" + std::to_string(a.pin ? 1 : 0)
-		+ ",\"chat\":" + std::to_string(a.chat ? 1 : 0) + ",\"days\":" + std::to_string(a.days) + ",\"g\":[" + g + "],\"m\":[" + m + "]}";
+		+ ",\"chat\":" + std::to_string(a.chat ? 1 : 0) + ",\"days\":" + std::to_string(a.days) + ",\"g\":[" + g + "],\"h\":[" + h + "],\"m\":[" + m + "]}";
 }
 
 // ---------------------------------------------------------------- decisão
@@ -184,15 +191,17 @@ bool rule_blocks(const s_acct& a, const char* map, int32 id) {
 	return a.never.count(id) != 0;
 }
 /// Motivo de o item passar mesmo filtrado ("" = não passa): tier, affix, perfect, pin. `opt`/`val` = o afixo que salvou.
+/// "Nunca, mesmo com afixo" (#1325) pula as proteções de afixo; o item fixado no Contador de Loot continua passando.
 std::string protection(map_session_data* sd, const s_acct& a, const item& it, int32& opt, int32& val) {
-	if (a.tier > 0)
+	const bool hard = a.hard.count(static_cast<int32>(it.nameid)) != 0;
+	if (!hard && a.tier > 0)
 		for (const s_item_randomoption& o : it.option)
 			if (o.id != 0 && affix_tier(o.id) >= a.tier) {
 				opt = o.id;
 				val = o.value;
 				return "tier";
 			}
-	const std::string why = guard_why(sd, it, GUARD_LOOT);
+	const std::string why = hard ? "" : guard_why(sd, it, GUARD_LOOT);
 	if (!why.empty()) {
 		const size_t cut = why.find(':');
 		if (cut != std::string::npos) {
@@ -414,7 +423,7 @@ int32 lootf_ui(int32 fd, map_session_data* sd, const char* message) {
 		std::string map, to;
 		in >> id >> map >> to;
 		std::shared_ptr<item_data> data = id > 0 ? item_db.find(id) : nullptr;
-		if (data == nullptr || !map_ok(map) || (to != "take" && to != "here" && to != "never")) {
+		if (data == nullptr || !map_ok(map) || (to != "take" && to != "here" && to != "never" && to != "hard" && to != "soft")) {
 			ui_reply(fd, req.c_str(), "err|Pedido inválido.");
 			return 0;
 		}
@@ -437,6 +446,7 @@ int32 lootf_ui(int32 fd, map_session_data* sd, const char* message) {
 			}
 		} else if (to == "here") {
 			a.never.erase(id);
+			a.hard.erase(id);
 			for (auto& [m, r] : a.maps) {
 				const auto f = r.find(id);
 				if (f != r.end() && f->second == K_ALLOW)
@@ -444,15 +454,23 @@ int32 lootf_ui(int32 fd, map_session_data* sd, const char* message) {
 			}
 			here[id] = K_HERE;
 			ok = del_rules(account, id, " AND (`map` = '*' OR `kind` = 3)") && put_rule(account, map, id, K_HERE);
-		} else {
+		} else if (to != "never" && a.never.count(id)) {   // liga ou desliga o "mesmo com afixo" sem mexer nas exceções por mapa
+			if (to == "hard")
+				a.hard.insert(id);
+			else
+				a.hard.erase(id);
+			ok = put_rule(account, "*", id, to == "hard" ? K_HARD : K_NEVER);
+		} else {   // "never" num item que já é "mesmo com afixo" continua assim (só o "soft" tira)
 			a.never.insert(id);
+			if (to == "hard")
+				a.hard.insert(id);
 			for (auto& [m, r] : a.maps) {   // "não aqui" em outros mapas fica redundante
 				const auto f = r.find(id);
 				if (f != r.end() && f->second == K_HERE)
 					r.erase(f);
 			}
 			here.erase(id);
-			ok = del_rules(account, id, " AND (`kind` = 2 OR `map` = " + q(map) + ")") && put_rule(account, "*", id, K_NEVER);
+			ok = del_rules(account, id, " AND (`kind` = 2 OR `map` = " + q(map) + ")") && put_rule(account, "*", id, a.hard.count(id) ? K_HARD : K_NEVER);
 		}
 		if (here.empty())
 			a.maps.erase(map);
@@ -472,6 +490,7 @@ int32 lootf_ui(int32 fd, map_session_data* sd, const char* message) {
 		}
 		if (map == "*") {
 			a.never.erase(id);
+			a.hard.erase(id);
 			for (auto& [m, r] : a.maps) {
 				const auto f = r.find(id);
 				if (f != r.end() && f->second == K_ALLOW)

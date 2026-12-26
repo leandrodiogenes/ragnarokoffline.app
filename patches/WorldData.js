@@ -122,6 +122,8 @@ const WorldData = {
 
 	/** Ficha do mapa (@atlasui map): { mobs, drops, mvp, album, hist } ou null (pede se `want()`). */
 	mapDetail(id, want, now = false) { return maps.get(id, want, now); },
+	/** Ficha do mapa só se já foi lida (nunca pede): para listas com muitos mapas. */
+	mapPeek(id) { return maps.peek(id); },
 	/** Recarrega a ficha do mapa agora (botão ↻ do Filtro de Loot). */
 	refreshMap(id) { maps.refresh(id); },
 	/** A ficha do mapa está sendo pedida agora? */

@@ -2422,8 +2422,29 @@ void midgard_selftest() {
 		const bool tier_on = !midgard::lootf_blocks(sd, it, m);
 		lf("5 opt tier 0");
 		const bool tier_off = midgard::lootf_blocks(sd, it, m);
-		it.option[0].id = 0;
 		check("lootfiltro: afixo a partir da raridade passa", opt > 0 && tier_on && tier_off);
+		{   // #1325: "Nunca, mesmo com afixo"
+			lf("20 opt tier 2");
+			lf("21 set 909 prontera hard");
+			const bool hard = has("\"g\":[909],\"h\":[909],\"m\":[]") && midgard::lootf_blocks(sd, it, m);
+			lf("22 set 909 prontera never");
+			const bool kept = has("\"h\":[909]") && midgard::lootf_blocks(sd, it, m);
+			midgard::lootf_final();   // relê do banco
+			lf("23 get");
+			const bool saved = has("\"g\":[909],\"h\":[909]") && midgard::lootf_blocks(sd, it, m);
+			lf("24 set 909 prontera take");
+			const bool exc = has("\"h\":[909]") && has("[\"prontera\",[[909,3]]]") && !midgard::lootf_blocks(sd, it, m);
+			lf("25 set 909 prontera soft");
+			const bool soft = has("\"g\":[909],\"h\":[]") && has("[[909,3]]");
+			lf("26 set 909 prontera never");
+			const bool normal = has("\"h\":[]") && !midgard::lootf_blocks(sd, it, m);   // volta a valer a raridade
+			lf("27 set 909 prontera hard");
+			lf("28 set 909 prontera here");
+			const bool cleared = has("\"g\":[],\"h\":[]") && !midgard::lootf_blocks(sd, it, m);
+			lf("29 opt tier 0");
+			check("lootfiltro: nunca, mesmo com afixo (liga, grava, exceção, desliga)", hard && kept && saved && exc && soft && normal && cleared);
+		}
+		it.option[0].id = 0;
 		lf("6 set 4001 prontera never");
 		const bool card = has("err|Carta");
 		lf("7 on 0");
@@ -4532,6 +4553,88 @@ void midgard_selftest() {
 			sd->group = player_group_db.find(0);
 			ar(sd, "61 camadas 3");
 			check("armario: so GM muda o limite de camadas", has("err|Só GM"));
+		}
+		{   // sprite trocado no Editor de itens (#1329): a coleção, os conjuntos e quem está usando seguem o item
+			sd->group = player_group_db.find(99);
+			auto ie = [](const std::string& line) { midgard::itemedit_ui(0, sd, line.c_str()); };
+			const int32 A = look(h1);
+			auto topo = [](const item_data& d) { return d.type == IT_ARMOR && (d.equip & (EQP_HEAD_TOP | EQP_COSTUME_HEAD_TOP)); };
+			std::vector<std::shared_ptr<item_data>> iguais;   // outros itens com o mesmo desenho
+			t_itemid h4 = 0, h5 = 0;                          // dois chapéus que a conta não registrou
+			for (const auto& [id, d] : item_db) {
+				if (!topo(*d) || d->look == 0 || id == h1) continue;
+				if (static_cast<int32>(d->look) == A) iguais.push_back(d);
+				else if (d->look != itemdb_search(h2)->look && d->look != itemdb_search(h3)->look && d->look != itemdb_search(cos)->look && d->look != itemdb_search(multi)->look) {
+					if (!h4) h4 = id; else if (!h5 && d->look != itemdb_search(h4)->look) h5 = id;
+				}
+			}
+			for (const auto& d : iguais) d->look = 0;
+			const std::string sA = std::to_string(A), sH = std::to_string(h1), x2 = "0." + L(h2);
+			const std::string pA = "0." + sA + "," + x2 + ",0,1,2,h,b,3";
+			ar(sd, "90 salvar 0 Rm94 " + sA + " 0 0 0 " + pA);
+			const std::string cj = id_of();
+			ar(sd, "91 vestir 150998 conj " + cj);
+			ar(sd, "92 vestir 150997 " + sA + " 0 0 0 -0." + sA + ",0,1,2,h,b,3");
+			const bool antes = m2->status.head_top == A && midgard::armario_pilha(m2->id) == pA;
+			ie("93 set " + sH + " sp=h.ro_" + sH + "_000000aa.0");
+			const int32 N = look(h1);
+			const std::string sN = std::to_string(N), pN = "0." + sN + "," + x2 + ",0,1,2,h,b,3";
+			ar(sd, "94 get");
+			const bool cole = N != A && has("[0," + sN + "," + sH + "]") && !has("[0," + sA + ",") && has("[" + cj + ",\"Rm94\"," + sN + ",0,0,0,\"" + pN + "\"");
+			const bool usa = m2->status.head_top == N && m2->vd.look[LOOK_HEAD_TOP] == N && midgard::armario_pilha(m2->id) == pN;
+			const bool fora = midgard::armario_pilha_de(150997) == "-0." + sN + ",0,1,2,h,b,3";
+			if (!antes || !cole || !usa || !fora) ShowInfo("MGT armario: sprite %d %d %d %d | %s\n", antes, cole, usa, fora, midgard::ui_last_reply.c_str());
+			check("armario: sprite trocado passa para a colecao, o conjunto e quem usa, no jogo e fora", antes && cole && usa && fora);
+			midgard::armario_final(); midgard::armario_init();
+			ar(sd, "95 get");
+			check("armario: sprite trocado continua depois de reiniciar", has("[0," + sN + "," + sH + "]") && has("\"" + pN + "\"") && midgard::armario_pilha_de(150997) == "-0." + sN + ",0,1,2,h,b,3");
+			ie("96 set " + sH + " sp=h.ro_" + sH + "_000000bb." + sN);   // outro arquivo no mesmo desenho: nada muda aqui
+			ar(sd, "97 get");
+			const bool mesmo = look(h1) == N && has("[0," + sN + "," + sH + "]");
+			// trocado com o Armário sem saber (versão antiga): o boot acha pelo item de origem
+			itemdb_search(h1)->look = A;
+			midgard::armario_final(); midgard::armario_init();
+			ar(sd, "98 get");
+			const bool boot = has("[0," + sA + "," + sH + "]") && !has("[0," + sN + ",") && has("\"" + pA + "\"") && midgard::armario_pilha_de(150997) == "-0." + sA + ",0,1,2,h,b,3";
+			itemdb_search(h1)->look = N;
+			midgard::armario_desenhos();
+			ie("99 reset " + sH);
+			ar(sd, "100 get");
+			check("armario: mesmo desenho com outro arquivo, conserto no boot e voltar ao original", mesmo && boot && look(h1) == A && has("[0," + sA + "," + sH + "]") && !has("[0," + sN + ","));
+			// outro item ainda tem o desenho antigo: o antigo fica e o novo entra registrado
+			const uint32 l4 = itemdb_search(h4)->look, l5 = itemdb_search(h5)->look;
+			itemdb_search(h4)->look = A;
+			itemdb_search(h1)->look = N;
+			midgard::armario_desenhos();
+			ar(sd, "101 get");
+			const bool dois = has("[0," + sA + "," + std::to_string(h4) + "]") && has("[0," + sN + "," + sH + "]") && has("\"" + pA + "\"") && midgard::armario_pilha_de(150998).find("0." + sA) != std::string::npos;
+			ar(sd, "102 vestir 150998 0 0 0 0 0." + sN + ",0." + sA + ",0,1,2,h,b,3");
+			const bool empilha = has("ok|");
+			itemdb_search(h1)->look = A;
+			midgard::armario_desenhos();
+			ar(sd, "103 get");
+			const bool junta = !has("[0," + sN + ",") && midgard::armario_pilha_de(150998) == "0." + sA + ",0,1,2,h,b,3";
+			if (!dois || !empilha || !junta) ShowInfo("MGT armario: iguais %d %d %d | %s\n", dois, empilha, junta, midgard::ui_last_reply.c_str());
+			check("armario: desenho que outro item ainda usa fica, e a camada nao repete", dois && empilha && junta);
+			// desejo segue o item; se o desenho novo já é da conta, some
+			ar(sd, "104 desejo 0 " + std::to_string(l5) + " " + std::to_string(h5) + " 1");
+			const bool pediu = has("ok|");
+			itemdb_search(h5)->look = N;
+			midgard::armario_desenhos();
+			midgard::armario_final(); midgard::armario_init();
+			ar(sd, "105 get");
+			const bool segue = has("\"d\":[[0," + sN + "," + std::to_string(h5) + "]]");
+			itemdb_search(h5)->look = look(h2);
+			midgard::armario_desenhos();
+			ar(sd, "106 get");
+			check("armario: desejo segue o item e some se o visual ja e da conta", pediu && segue && has("\"d\":[]"));
+			itemdb_search(h5)->look = l5;
+			itemdb_search(h4)->look = l4;
+			for (const auto& d : iguais) d->look = static_cast<uint32>(A);
+			const t_tick t2 = gettick_nocache();
+			for (int32 i = 0; i < 1000; ++i) midgard::armario_desenhos();
+			ShowInfo("MGT armario: mil conferencias de sprite em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t2)));
+			sd->group = player_group_db.find(0);
 		}
 		{   // custo do gancho para quem usa
 			const t_tick t0 = gettick_nocache();

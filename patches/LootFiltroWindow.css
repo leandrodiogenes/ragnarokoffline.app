@@ -1,6 +1,6 @@
 /* Filtro de Loot: a janela (épico 48, #882). Prévia aprovada: ro-source/docs/lootfiltro/preview.html. Só tokens e kit do tema. */
 :host{--ui-mod:var(--ui-bad)}
-#LootFiltroWindow{position:relative;display:flex;flex-direction:column;width:1000px;height:600px;min-width:760px;min-height:440px;max-width:calc(100vw - 20px);max-height:calc(100vh - 20px)}
+#LootFiltroWindow{position:relative;display:flex;flex-direction:column;width:1060px;height:600px;min-width:980px;min-height:440px;max-width:calc(100vw - 20px);max-height:calc(100vh - 20px)}
 #LootFiltroWindow .lfw-title{cursor:move}
 #LootFiltroWindow .lfw-tabs{flex:none;padding:8px 10px 0}
 #LootFiltroWindow .lfw-body{position:relative;flex:1;min-height:0;padding:0;gap:0}
@@ -32,7 +32,7 @@
 #LootFiltroWindow .islot img{max-width:100%;max-height:100%}
 
 /* linhas da aba Mapa: altura fixa, nada cresce nem empurra */
-#LootFiltroWindow .cols{display:grid;grid-template-columns:30px minmax(0,1fr) 78px 64px 214px;align-items:center;gap:10px}
+#LootFiltroWindow .cols{display:grid;grid-template-columns:30px minmax(0,1fr) 78px 64px 258px;align-items:center;gap:10px}
 #LootFiltroWindow .lfw-hdr{position:sticky;top:0;z-index:2;height:30px;padding:0 10px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line);
   color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.05em;text-transform:uppercase}
 #LootFiltroWindow .lfw-hdr .num{text-align:right}
@@ -59,8 +59,8 @@
   background:color-mix(in srgb,var(--ui-gold) 7%,transparent);font-size:calc(var(--ui-fs) - 2px);font-weight:600;letter-spacing:.05em;text-transform:uppercase}
 #LootFiltroWindow .lfw-cards span{color:var(--ui-tx-3);font-weight:400;letter-spacing:0;text-transform:none}
 
-/* seletor de 3 posições: a mesma largura em toda linha; a carta troca por um selo do mesmo tamanho */
-#LootFiltroWindow .lfw-st3{display:inline-grid;grid-template-columns:repeat(3,1fr);width:210px;padding:2px;gap:2px;border-radius:calc(var(--ui-r-md) + 2px);
+/* seletor de 4 posições: a mesma largura em toda linha; a carta troca por um selo do mesmo tamanho */
+#LootFiltroWindow .lfw-st3{display:inline-grid;grid-template-columns:49px 59px 50px 86px;width:254px;box-sizing:border-box;padding:2px;gap:2px;border-radius:calc(var(--ui-r-md) + 2px);
   background:var(--ui-field);border:1px solid var(--ui-line)}
 #LootFiltroWindow .lfw-st3 button{height:24px;min-height:0;padding:0;border:0;border-radius:var(--ui-r-sm);background:none;color:var(--ui-tx-2);cursor:pointer;
   font:inherit;font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
@@ -69,7 +69,9 @@
 #LootFiltroWindow .lfw-st3 button.on[data-s=take]{background:var(--ui-ok)}
 #LootFiltroWindow .lfw-st3 button.on[data-s=here]{background:var(--ui-warn)}
 #LootFiltroWindow .lfw-st3 button.on[data-s=never]{background:var(--ui-bad)}
-#LootFiltroWindow .lfw-lockb{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:210px;height:30px;border:1px dashed var(--ui-gold);
+#LootFiltroWindow .lfw-st3 button.on[data-s=hard]{background:color-mix(in srgb,var(--ui-bad) 72%,var(--ui-tx))}
+#LootFiltroWindow .lfw-st3 button:disabled{opacity:.35;cursor:default;background:none}
+#LootFiltroWindow .lfw-lockb{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:254px;height:30px;box-sizing:border-box;border:1px dashed var(--ui-gold);
   border-radius:calc(var(--ui-r-md) + 2px);color:var(--ui-gold);font-size:calc(var(--ui-fs) - 1px)}
 #LootFiltroWindow .lfw-lock{color:var(--ui-gold);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap}
 
@@ -81,7 +83,7 @@
 #LootFiltroWindow .lfw-det .blk{padding:8px 12px;border-top:1px solid var(--ui-line)}
 #LootFiltroWindow .lfw-det h4{margin:0 0 6px;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 2px);letter-spacing:.06em;text-transform:uppercase}
 #LootFiltroWindow .lfw-det h4 em{font-style:normal;font-weight:400;letter-spacing:0;text-transform:none}
-#LootFiltroWindow .lfw-det .say{min-height:36px;margin-top:6px;color:var(--ui-tx-2);line-height:1.45}
+#LootFiltroWindow .lfw-det .say{min-height:76px;margin-top:6px;color:var(--ui-tx-2);line-height:1.45}
 #LootFiltroWindow .lfw-det .mobs div{display:flex;justify-content:space-between;gap:8px;min-height:20px;align-items:center;font-variant-numeric:tabular-nums}
 #LootFiltroWindow .lfw-det .mobs span:last-child{color:var(--ui-tx-2)}
 #LootFiltroWindow .lfw-det .mr{display:grid;grid-template-columns:80px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:30px}
@@ -90,7 +92,7 @@
 #LootFiltroWindow .lfw-det .mr .ui-sk{display:inline-block;width:90px;height:10px}
 #LootFiltroWindow .lfw-det .ui-note{margin-top:6px}
 #LootFiltroWindow .lfw-det .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-#LootFiltroWindow .lfw-det .acts:empty{display:none}
+#LootFiltroWindow .lfw-det .ps{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 #LootFiltroWindow .lfw-x{min-height:0;height:16px;width:16px;padding:0;margin-left:4px;border:0;border-radius:50%;background:var(--ui-tile-h);color:var(--ui-tx-2);
   font-size:calc(var(--ui-fs) - 2px);line-height:16px;cursor:pointer;vertical-align:1px}
 #LootFiltroWindow .lfw-x:hover{background:var(--ui-bad);color:var(--ui-on-ac)}
