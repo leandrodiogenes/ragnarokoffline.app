@@ -39,6 +39,7 @@
 #include "../inventario/lote.hpp"
 #include "../packets.hpp"
 #include "../storage.hpp"
+#include "affix_rule.hpp"
 #include "album.hpp"
 #include "bossnia.hpp"
 #include "atlas.hpp"
@@ -2892,6 +2893,34 @@ void midgard_selftest() {
 				check("mobedit: equipamento repetido na lista cai um só; o que já tem atributos próprios fica com eles", rep.one == 600 && rep.more == 0 && has_group
 					&& own.one == 300 && own.affix == 300 && own.ident == 0);
 			}
+			{   // regra dos afixos (épico 84): costume e shadow não ganham afixo no abate, nem pelo grupo de atributos do rAthena
+				ie("234 set 31620 dr=1002.n.10000.0");
+				const bool c_share = has("\"af\":0");
+				const s_kills cos = kills(300, 31620);
+				ie("235 set 24792 dr=1002.n.10000.0");
+				const s_kills sha = kills(300, 24792);
+				int32 groups = 0, dirty = 0, repeated = 0, plain = 0;
+				for (const auto& [gid, group] : random_option_group) {
+					if (group == nullptr || (group->slots.empty() && group->random_options.empty()))
+						continue;
+					++groups;
+					for (int32 n = 0; n < 5; ++n) {
+						item s{}, w{};
+						s.nameid = 24792;
+						w.nameid = 1201;
+						group->apply(s);
+						group->apply(w);
+						dirty += s.option[0].id != 0;
+						plain += w.option[0].id != 0;
+						repeated += midgard::affix_rule(*item_db.find(1201), w.option) != midgard::AFFIX_OK;
+					}
+				}
+				ShowInfo("MGT afixo abate: costume %d/%d shadow %d/%d | grupos %d: shadow com afixo %d, repetidos %d, arma com afixo %d\n", cos.one, cos.affix, sha.one, sha.affix, groups, dirty, repeated, plain);
+				check("afixo: costume e shadow caem sempre sem afixo", c_share && cos.one == 300 && cos.affix == 0 && sha.one == 300 && sha.affix == 0);
+				check("afixo: grupos de atributos do rAthena respeitam a regra", groups > 20 && dirty == 0 && repeated == 0 && plain > 0);
+				ie("236 reset 31620");
+				ie("237 reset 24792");
+			}
 			ie("232 reset 2220");
 			ie("233 reset 909");
 			// drop do jogo repetido na lista do monstro: editado, vira uma linha só; ao voltar, as duas no mesmo lugar
@@ -3361,6 +3390,83 @@ void midgard_selftest() {
 					caixas_abrir(sd, box.c_str(), bid);
 					const bool x_afx = sword() != nullptr && sword()->option[0].id != 0;
 					wipe(1101);
+					{   // regra dos afixos (épico 84): quatro afixos diferentes por caixa; costume e shadow sem nenhum; rede geral; recusas
+						cx("630 set n" + box + "_afixo 6");
+						int32 full = 0, rep = 0, r166 = 0;
+						for (int32 i = 0; i < 400; ++i) {
+							caixas_abrir(sd, box.c_str(), bid);
+							if (const item* s = sword(); s != nullptr) {
+								full += s->option[3].id != 0 && s->option[4].id == 0;
+								rep += midgard::affix_rule(*sw, s->option) != midgard::AFFIX_OK;
+								for (const auto& o : s->option)
+									r166 += o.id == 166;
+							}
+							wipe(1101);
+						}
+						cx("631 add " + box + " 31620,24792");
+						cx("632 on " + box + " 0 1101");
+						int32 worn = 0, dirty = 0;
+						for (int32 i = 0; i < 30; ++i) {
+							caixas_abrir(sd, box.c_str(), bid);
+							for (const item& s : sd->inventory.u.items_inventory)
+								if (s.nameid == 31620 || s.nameid == 24792) {
+									++worn;
+									dirty += s.option[0].id != 0;
+								}
+							wipe(31620);
+							wipe(24792);
+						}
+						cx("633 on " + box + " 1 1101");
+						cx("634 del " + box + " 31620,24792");
+						cx("635 set n" + box + "_afixo 3");
+						ShowInfo("MGT afixo caixas: 400 abertas, %d com quatro, %d repetidos, %d com 166 | costume/shadow %d, com afixo %d\n", full, rep, r166, worn, dirty);
+						check("afixo: caixa dá quatro afixos diferentes, e nenhum em costume e shadow", full == 400 && rep == 0 && r166 > 60 && worn == 30 && dirty == 0);
+						// limpar: o mais forte fica no lugar do primeiro; costume e shadow perdem tudo
+						item a{};
+						a.nameid = 1101;
+						const int16 ids[] = { 7, 166, 1, 166, 7 }, vals[] = { 10, 8, 200, 12, 9 };
+						for (int32 i = 0; i < 5; ++i) {
+							a.option[i].id = ids[i];
+							a.option[i].value = vals[i];
+						}
+						item b = a, c = a;
+						const int32 out = midgard::affix_clean(*sw, b), all_out = midgard::affix_clean(*item_db.find(24792), c);
+						check("afixo: do repetido fica o mais forte, no lugar do primeiro", out == 2 && b.option[0].id == 7 && b.option[0].value == 10 && b.option[1].id == 166 && b.option[1].value == 12
+							&& b.option[2].id == 1 && b.option[3].id == 0 && all_out == 5 && c.option[0].id == 0);
+						// alterar no lugar: tirar pode sempre; pôr proibido, não
+						item less = a, more = b, worse = b;
+						less.option[4] = {};
+						more.option[3].id = 5;
+						worse.option[3].id = 7;
+						const item_data& shadow = *item_db.find(24792);
+						check("afixo: alterar o item recusa repetido, costume e shadow, e deixa tirar", midgard::affix_refuse(*sw, a, less) == 0 && midgard::affix_refuse(*sw, b, more) == 0
+							&& midgard::affix_refuse(*sw, b, worse) == midgard::AFFIX_REPEATED && midgard::affix_refuse(shadow, c, b) == midgard::AFFIX_BANNED && midgard::affix_refuse(shadow, b, c) == 0);
+						// rede geral: item recriado (Descartes, NPC) chega limpo; o que já existe (id próprio) não é mexido
+						item born = a, kept = a, sh = a;
+						born.identify = kept.identify = sh.identify = 1;
+						kept.unique_id = 778899;
+						sh.nameid = 24792;
+						pc_additem(sd, &born, 1, LOG_TYPE_SCRIPT);
+						const bool n_born = sword() != nullptr && sword()->option[1].value == 12 && sword()->option[3].id == 0;
+						wipe(1101);
+						pc_additem(sd, &kept, 1, LOG_TYPE_STORAGE);
+						const bool n_kept = sword() != nullptr && sword()->option[4].id == 7;
+						wipe(1101);
+						pc_additem(sd, &sh, 1, LOG_TYPE_SCRIPT);
+						bool n_sh = false;
+						for (const item& s : sd->inventory.u.items_inventory)
+							n_sh = n_sh || (s.nameid == 24792 && s.option[0].id == 0);
+						wipe(24792);
+						check("afixo: item novo chega à mochila dentro da regra", n_born && n_kept && n_sh);
+						// comandos de script: setitemidx recusa e afixoregra explica (NPC do test-schema.sh)
+						mapreg_setreg(reference_uid(add_str("$@mgt_afx"), 0), 0);
+						map_addiddb(sd);
+						npc_event(sd, "MidgardTest::OnAfixo", 0);
+						map_deliddb(sd);
+						check("afixo: setitemidx e afixoregra no script", mapreg_readreg(reference_uid(add_str("$@mgt_afx"), 0)) == 1111111);
+						wipe(1101);
+						wipe(24792);
+					}
 					// item criado: entra em caixa do jogo, desativado não sai, excluído some da lista
 					it("614 novo etc 0 n=Coisa");
 					const std::string thing = made();

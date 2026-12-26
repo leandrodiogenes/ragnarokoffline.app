@@ -30,7 +30,7 @@ const desired = Preferences.get('AffixWorkshopDesired', { ids: [] }, 1.0);
 let ask = null, keepOpen = false, mode = 'moveone', pending = false, warpTimer = null;
 let prices = { moveall: 100000, moveone: 60000, remove: 30000, reroll: 50000, extract: 100000, apply: 60000, convert: 0 };
 let lockCosts = [0, 100000, 200000, 400000, 800000];
-let isAdmin = false, duplicateLimit = 1, adminSaving = false;
+let isAdmin = false, adminSaving = false;
 let targetIndex = -1, sourceIndex = -1, optionSlot = -1, replaceSlot = -1, extractMask = 0, lockMask = 0, bankChoice = '';
 let scrollData = new Map(), serverFingerprints = new Map(), serverOptions = new Map(), bankData = new Map();
 let signatureRequests = new Map(), signatureErrors = new Map(), signatureEpoch = 0;
@@ -245,7 +245,11 @@ function hookInventory() {
   inventoryHookedUI = ui;
 }
 function gear(item) { return [4, 5, 12].includes(+item.type) && item.IsIdentified && !item.IsEquipped; }
-function costume(item) { return !!((Number(item?.location) || 0) & 0x3c00); }
+/** Costume (0x3c00) ou shadow (tipo 12): nunca tem afixo (DEC-65). O servidor recusa também. */
+function noAffix(item) { return +item?.type === 12 || !!((Number(item?.location) || 0) & 0x3f3c00); }
+const NO_AFFIX = 'Costumes e equipamentos shadow não podem ter afixo.';
+/** Operações que põem afixo no item escolhido para este papel. Tirar e extrair continuam liberados. */
+const receives = role => mode === 'reroll' || mode === 'apply' || ((mode === 'moveone' || mode === 'moveall') && role === 'target');
 function scroll(item) { return item.ITID >= SCROLL_FIRST && item.ITID <= SCROLL_LAST; }
 function get(index) { return inventory().find(item => item.index === index) || null; }
 function wanted(item) { return opts(item).filter(o => o && desired.ids.includes(o.id)).length; }
@@ -315,8 +319,8 @@ function protectedHelp(item) {
     : `${name(item)} é de aluguel e fica protegido.`;
 }
 function selectItem(item, chosenRole = activeRole) {
-  if (mode === 'reroll' && costume(item)) {
-    setMessage('Não é possível fazer reroll em itens costume.', true);
+  if (receives(chosenRole) && noAffix(item)) {
+    setMessage(NO_AFFIX, true);
     return;
   }
   if (protectedReason(item)) {
@@ -393,7 +397,7 @@ function initInventoryDrop() {
 function visibleItems() {
   const q = search.trim().toLocaleLowerCase('pt-BR');
   let items = inventory().filter(item => mode === 'convert' ? scroll(item) : gear(item));
-  if (mode === 'reroll') items = items.filter(item => !costume(item));
+  if (receives(activeRole)) items = items.filter(item => !noAffix(item));
   if (mode === 'extract' || mode === 'apply') items = items.filter(item => item.ITID !== 55100);
   if (mode === 'extract' || mode === 'remove' || mode === 'reroll') items = items.filter(item => count(item));
   if (filter === 'affixed') items = items.filter(item => count(item));
@@ -542,17 +546,17 @@ function placeAffix(current, moving, requestedSlot) {
   const free = current.findIndex(o => !o);
   let slot = -1, replacement = -1;
   if (requestedSlot >= 0) {
-    if (same.length >= duplicateLimit && current[requestedSlot]?.id !== moving.id)
-      return { help: `Limite de ${duplicateLimit} cópia(s) desse afixo. Substitua uma cópia existente.` };
-    if (free >= 0 && same.length < duplicateLimit)
+    if (same.length && current[requestedSlot]?.id !== moving.id)
+      return { help: 'O item já tem esse afixo e não pode ter dois iguais. Substitua o que ele já tem.' };
+    if (free >= 0 && !same.length)
       return { help: 'Há um espaço vazio disponível; use-o primeiro.' };
     slot = requestedSlot; replacement = requestedSlot;
-  } else if (same.length >= duplicateLimit) slot = same[0];
+  } else if (same.length) slot = same[0];
   else if (free >= 0) slot = free;
   else return { help: 'O destino já tem cinco afixos. Escolha qual substituir.' };
   const old = current[slot];
-  const effect = !old ? `Preenche o espaço ${slot + 1}: ${current.filter(Boolean).length + 1}/5 afixos${same.length ? `, ${same.length + 1} cópias desse tipo` : ''}.`
-    : old.id === moving.id ? moving.value > old.value ? 'Melhora o valor desta cópia.' : moving.value < old.value ? 'PIORA o valor desta cópia.' : 'Substitui uma cópia pelo mesmo valor.'
+  const effect = !old ? `Preenche o espaço ${slot + 1}: ${current.filter(Boolean).length + 1}/5 afixos.`
+    : old.id === moving.id ? moving.value > old.value ? 'Melhora o valor deste afixo.' : moving.value < old.value ? 'PIORA o valor deste afixo.' : 'Substitui pelo mesmo valor.'
       : `Substitui ${optName(old)}.`;
   return { slot, replacement, effect };
 }
@@ -560,6 +564,7 @@ function plan() {
   const t = get(targetIndex), s = get(sourceIndex);
   // marcado depois de escolhido: nada roda até tirar a proteção
   for (const item of [s, t]) if (protectedReason(item)) return { help: protectedHelp(item) };
+  if (t && receives('target') && noAffix(t)) return { help: NO_AFFIX };
   if (s && consumes('source') && ItemGuard.cardLock(s)) return { help: ItemGuard.cardLock(s) };
   if (mode === 'extract') {
     if (!s) return { help: 'Escolha o equipamento cujos afixos deseja guardar.' };
@@ -587,7 +592,6 @@ function plan() {
       detail: `${optName(moving)} → ${name(t)}. ${placement.effect}`, warning: 'Uma unidade desta rolagem será consumida do banco.' };
   }
   if (mode === 'reroll') {
-    if (costume(t)) return { help: 'Não é possível fazer reroll em itens costume.' };
     const current = opts(t), total = current.filter(Boolean).length;
     if (!total) return { help: 'Esse item não tem afixos para sortear novamente.' };
     if (current.some((o, i) => !o && (lockMask & (1 << i)))) return { help: 'Um espaço travado ficou vazio. Escolha os afixos novamente.' };
@@ -611,6 +615,7 @@ function plan() {
   if (!s) return { help: 'Escolha também um equipamento de origem. Ele será destruído.' };
   if (t.index === s.index) return { help: 'Origem e destino precisam ser itens diferentes.' };
   if (!count(s)) return { help: 'A origem não tem afixos.' };
+  if (mode === 'moveall' && new Set(opts(s).filter(Boolean).map(o => o.id)).size < count(s)) return { help: 'A origem tem o mesmo afixo duas vezes, e um item não pode ter dois iguais. Extraia para o banco ou mova um por vez.' };
   if (mode === 'moveall') return { op: `moveall ${t.index} ${fp(t)} ${s.index} ${fp(s)}`, title: 'Mover todos os afixos', cost: `${prices.moveall.toLocaleString('pt-BR')} zeny`,
     detail: `${count(s)} afixo(s) da origem substituirão os ${count(t)} do destino.`, warning: `${name(s)} será destruído.` };
   if (optionSlot < 0 || !opts(s)[optionSlot]) return { help: 'Escolha um afixo da origem.' };
@@ -740,17 +745,17 @@ function drawWork() {
   options.classList.toggle('single', !['moveone', 'moveall', 'apply'].includes(mode));
   if (mode === 'moveone' || mode === 'moveall') {
     const moving = mode === 'moveone' && s && optionSlot >= 0 ? opts(s)[optionSlot] : null;
-    const chooseReplacement = mode === 'moveone' && t && (count(t) === 5 || moving && opts(t).filter(o => o?.id === moving.id).length >= duplicateLimit);
+    const chooseReplacement = mode === 'moveone' && t && (count(t) === 5 || moving && opts(t).some(o => o?.id === moving.id));
     options.append(
       s ? optionGroup(mode === 'moveone' ? 'Origem • escolha o afixo' : 'Origem • afixos a transferir', s, mode === 'moveone' ? 'option' : '', optionSlot) : optionPlaceholder('Origem'),
       t ? optionGroup('Destino • 5 espaços', t, chooseReplacement ? 'replace' : '', replaceSlot) : optionPlaceholder('Destino')
     );
   } else if (mode === 'apply') {
     const moving = bankOption(bankChoice);
-    const chooseReplacement = t && (count(t) === 5 || moving && opts(t).filter(o => o?.id === moving.id).length >= duplicateLimit);
+    const chooseReplacement = t && (count(t) === 5 || moving && opts(t).some(o => o?.id === moving.id));
     options.append(
       bankPicker(),
-      t ? optionGroup('Destino • escolha a cópia ou afixo substituído', t, chooseReplacement ? 'replace' : '', replaceSlot) : optionPlaceholder('Equipamento de destino')
+      t ? optionGroup('Destino • escolha o afixo substituído', t, chooseReplacement ? 'replace' : '', replaceSlot) : optionPlaceholder('Equipamento de destino')
     );
   } else if (mode === 'extract') {
     if (s) options.append(optionGroup('Marque os afixos a guardar', s, 'extract', -1));
@@ -803,7 +808,6 @@ function openAdmin() {
   const panel = root().querySelector('.aw-admin-back');
   for (const key of costKeys) panel.querySelector(`[data-cost="${key}"]`).value = String(prices[key]);
   for (let count = 1; count <= 4; count++) panel.querySelector(`[data-lock-cost="${count}"]`).value = String(lockCosts[count]);
-  panel.querySelector('.aw-admin-duplicates').value = String(duplicateLimit);
   panel.querySelector('.aw-admin-error').textContent = '';
   panel.hidden = false;
   panel.querySelector('[data-cost="moveall"]').focus();
@@ -815,16 +819,15 @@ async function saveAdmin() {
   const errorBox = panel.querySelector('.aw-admin-error');
   const values = costKeys.map(key => panel.querySelector(`[data-cost="${key}"]`).value.trim());
   const lockValues = Array.from({ length: 4 }, (_, i) => panel.querySelector(`[data-lock-cost="${i + 1}"]`).value.trim());
-  const dup = +panel.querySelector('.aw-admin-duplicates').value;
-  if ([...values, ...lockValues].some(value => value === '' || !Number.isInteger(+value) || +value < 0 || +value > 400000000) || !Number.isInteger(dup) || dup < 1 || dup > 5) {
-    errorBox.textContent = 'Use preços inteiros de 0 a 400.000.000 e limite de 1 a 5 cópias.';
+  if ([...values, ...lockValues].some(value => value === '' || !Number.isInteger(+value) || +value < 0 || +value > 400000000)) {
+    errorBox.textContent = 'Use preços inteiros de 0 a 400.000.000.';
     return;
   }
   adminSaving = true;
   const button = panel.querySelector('.aw-admin-save');
   button.disabled = true; errorBox.textContent = '';
   try {
-    const parts = String(await ask(CMD, `config ${values.map(Number).join(' ')} ${dup} ${lockValues.map(Number).join(' ')}`, 8000)).split('|');
+    const parts = String(await ask(CMD, `config ${values.map(Number).join(' ')} 1 ${lockValues.map(Number).join(' ')}`, 8000)).split('|');
     if (parts[0] !== 'ok') throw Error(parts.slice(1).join('|') || 'O servidor recusou a configuração.');
     hideAdmin();
     setMessage(parts.slice(1).join('|'), 'ok');
@@ -902,7 +905,6 @@ async function refresh(quiet = false) {
     if (parts[0] !== 'ok') throw Error(parts[1] || 'Falha ao consultar o servidor.');
     [prices.moveall, prices.moveone, prices.remove, prices.reroll, prices.extract, prices.apply, prices.convert] = parts.slice(1, 8).map(Number);
     isAdmin = parts[9] === '1';
-    duplicateLimit = Math.max(1, Math.min(5, +parts[10] || 1));
     const configuredLocks = parts.slice(11, 15).map(Number);
     if (configuredLocks.length === 4 && configuredLocks.every(value => Number.isInteger(value) && value >= 0 && value <= 400000000)) lockCosts = [0, ...configuredLocks];
     if (!isAdmin) root().querySelector('.aw-admin-back').hidden = true;

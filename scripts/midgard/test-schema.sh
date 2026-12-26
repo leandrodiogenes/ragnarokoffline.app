@@ -162,6 +162,26 @@ OnOwnMvp:
 	debugmes "MGT cacadas: estado " + .@ok + " onde " + .@w$ + " sorteio " + .@h1 + .@h2 + .@h3;
 	$@mgt_own = (.@ok && .@w$ == "prt_fild08:2" && .@h1 && !.@h2 && .@h3) ? 1 : 0;
 	end;
+// Regra dos afixos no script (épico 84)
+OnAfixo:
+	getitem 1101, 1;
+	getitem 24792, 1;
+	getinventorylist;
+	.@s = -1; .@w = -1;
+	for (.@i = 0; .@i < @inventorylist_count; .@i++) {
+		if (@inventorylist_id[.@i] == 1101) .@s = @inventorylist_idx[.@i];
+		if (@inventorylist_id[.@i] == 24792) .@w = @inventorylist_idx[.@i];
+	}
+	setarray .@a[0], 7, 166, 0, 0, 0; setarray .@b[0], 7, 166, 166, 0, 0; setarray .@v[0], 5, 6, 7, 0, 0; setarray .@p[0], 0, 0, 0, 0, 0;
+	setarray .@z[0], 0, 0, 0, 0, 0;
+	$@mgt_afx = setitemidx(.@s, 1, 0, 0, 0, 0, 0, 0, 0, .@a, .@v, .@p)
+		+ 10 * !setitemidx(.@s, 1, 0, 0, 0, 0, 0, 0, 0, .@b, .@v, .@p)
+		+ 100 * !setitemidx(.@w, 1, 0, 0, 0, 0, 0, 0, 0, .@a, .@v, .@p)
+		+ 1000 * setitemidx(.@w, 1, 0, 0, 0, 0, 0, 0, 0, .@z, .@z, .@p)
+		+ 10000 * (afixoregra(1101, 7, 166, 0, 0, 0) == 0) + 100000 * (afixoregra(1101, 7, 166, 166, 0, 0) == 2)
+		+ 1000000 * (afixoregra(24792, 7, 0, 0, 0, 0) == 1 && afixoregra(24792, 0, 0, 0, 0, 0) == 0 && afixoregra(31620, 7, 0, 0, 0, 0) == 1);
+	debugmes "MGT afixo script: " + $@mgt_afx + " (esperado 1111111)";
+	end;
 // Caçadas no personagem do selftest, que está em prt_fild08 (#1095 e #1186)
 OnCacMorte:
 	deletearray cc_ac$; deletearray cc_pg$; deletearray cc_as; deletearray cc_wr$; deletearray cc_ws; deletearray cc_wp$;

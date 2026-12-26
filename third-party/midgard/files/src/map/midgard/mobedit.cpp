@@ -26,6 +26,7 @@
 #include "../pc.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "affix_rule.hpp"
 #include "album.hpp"
 #include "arsenal.hpp"
 #include "atlas.hpp"
@@ -215,6 +216,7 @@ public:
 	int32 mult() const { return get(".n") > 0 && get(".cwsum") > 0 && get(".wsum") > 0 ? std::max(0, get(".mult")) : 0; }
 };
 drop_once* g_once = nullptr;   // o abate que está soltando os drops
+/// Equipamento: um sorteio só por abate, fora do NPC do mod. Costume e shadow entram aqui, mas não ganham afixo (affix_rule.hpp).
 bool takes_affixes(const item_data& d) { return d.type == IT_ARMOR || d.type == IT_WEAPON || d.type == IT_SHADOWGEAR; }
 int32 between(int32 lo, int32 hi) { return hi > lo ? lo + rnd() % (hi - lo + 1) : lo; }
 /// F_AffixBreakproofOption do mod: qual "não quebra" serve na peça.
@@ -701,7 +703,7 @@ void mobedit_reapply() {
 
 int32 mobedit_affix_share(uint32 item) {
 	const std::shared_ptr<item_data> d = item_db.find(item);
-	const int32 mult = d != nullptr && takes_affixes(*d) ? c_affix_npc().mult() : 0;
+	const int32 mult = d != nullptr && takes_affixes(*d) && !affix_banned(*d) ? c_affix_npc().mult() : 0;
 	return 100 * mult / (100 + mult);
 }
 
@@ -715,6 +717,10 @@ void mobedit_affixes(const mob_data& md, item& it) {
 		return;
 	if (g_once != nullptr)
 		g_once->m_got.push_back(it.nameid);
+	if (affix_banned(*d)) {
+		affix_clean(*d, it);
+		return;
+	}
 	if (std::any_of(std::begin(it.option), std::end(it.option), [](const auto& o) { return o.id != 0; }))
 		return;   // atributos próprios do drop
 	const c_affix_npc npc;

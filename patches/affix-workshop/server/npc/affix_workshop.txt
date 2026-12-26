@@ -40,8 +40,9 @@ OnRequest:
 	callsub S_Reply, .@req, .@out$;
 	end;
 
-// Uma única gravação global guarda os sete preços, o limite de repetição e os
-// quatro preços de reroll para travar afixos.
+// Uma única gravação global guarda os sete preços, o antigo limite de repetição e os
+// quatro preços de reroll para travar afixos. O limite é sempre 1 (DEC-65): nenhum item
+// tem o mesmo afixo duas vezes; o campo fica no formato só para as configurações antigas.
 // A leitura é feita a cada pedido: mudanças do painel valem sem reiniciar.
 S_Config:
 	setarray @aw_cfg[0], 100000, 60000, 30000, 50000, 100000, 60000, 0, 1,
@@ -63,8 +64,6 @@ S_Config:
 		if (.@v < 0 || .@v > 400000000) return;
 		.@proposed[.@i] = .@v;
 	}
-	.@limit = atoi(.@fields$[7]);
-	if (.@limit < 1 || .@limit > 5) return;
 	if (.@n >= 12) {
 		for (.@i = 8; .@i < 12; .@i++) {
 			.@v = atoi(.@fields$[.@i]);
@@ -77,7 +76,7 @@ S_Config:
 		}
 	}
 	for (.@i = 0; .@i < 7; .@i++) @aw_cfg[.@i] = .@proposed[.@i];
-	@aw_cfg[7] = .@limit;
+	@aw_cfg[7] = 1;
 	if (.@n >= 12) {
 		for (.@i = 8; .@i < 12; .@i++) @aw_cfg[.@i] = .@proposed[.@i];
 	}
@@ -85,13 +84,12 @@ S_Config:
 
 S_SaveConfig:
 	if (getgmlevel() < 99) return "err|Apenas GM nível 99 pode alterar a Oficina.";
-	if (@aw_argcount != 8 && @aw_argcount != 12 && @aw_argcount != 13) return "err|Envie os sete preços, o limite de repetição e os quatro preços de trava.";
+	if (@aw_argcount != 8 && @aw_argcount != 12 && @aw_argcount != 13) return "err|Envie os sete preços, o número 1 e os quatro preços de trava.";
 	.@raw$ = "";
 	for (.@i = 0; .@i < 12; .@i++) {
 		.@v = .@i >= @aw_argcount ? @aw_cfg[.@i] : @aw_arg[.@i];
-		if (.@i == 7) {
-			if (.@v < 1 || .@v > 5) return "err|O limite de afixos iguais deve ficar entre 1 e 5.";
-		} else if (.@v < 0 || .@v > 400000000) return "err|Cada preço deve ficar entre 0 e 400.000.000 zeny.";
+		if (.@i == 7) .@v = 1;	// um item nunca tem o mesmo afixo duas vezes
+		if (.@v < 0 || .@v > 400000000) return "err|Cada preço deve ficar entre 0 e 400.000.000 zeny.";
 		if (.@i) .@raw$ += ":";
 		.@raw$ += .@v;
 	}
@@ -212,8 +210,16 @@ S_Compact:
 	}
 	return;
 
-// Escolhe um espaço sem ultrapassar o limite configurado para um mesmo ID.
-// Valor e parâmetro não mudam a contagem: STR +8 e STR +10 são duas cópias.
+// Regra dos afixos (DEC-65, afixoregra é nativo do Midgard): costume e shadow não têm afixo e nenhum
+// item tem o mesmo duas vezes. S_Rule confere o destino com os afixos de @aw_goid; devolve o motivo, ou "".
+S_Rule:
+	.@r = afixoregra(@inventorylist_id[getarg(0)], @aw_goid[0], @aw_goid[1], @aw_goid[2], @aw_goid[3], @aw_goid[4]);
+	if (.@r == 1) return "Costumes e equipamentos shadow não podem ter afixo.";
+	if (.@r == 2) return "Um item não pode ter o mesmo afixo duas vezes.";
+	return "";
+
+// Escolhe o espaço do afixo que entra. O item já tem esse ID: só pode ficar no lugar dele.
+// Valor e parâmetro não mudam a contagem: STR +8 e STR +10 são o mesmo afixo.
 S_TargetSlot:
 	.@offset = getarg(0);
 	.@id = getarg(1);
@@ -226,7 +232,7 @@ S_TargetSlot:
 	}
 	if (.@replace >= 0) {
 		if (.@same >= @aw_cfg[7] && @aw_id[.@offset + .@replace] != .@id) {
-			@aw_slot_error$ = "Limite de " + @aw_cfg[7] + " cópia(s) desse afixo. Substitua uma cópia existente.";
+			@aw_slot_error$ = "O item já tem esse afixo e não pode ter dois iguais. Substitua o que ele já tem.";
 			return -1;
 		}
 		if (.@free >= 0 && .@same < @aw_cfg[7]) {
@@ -272,6 +278,8 @@ S_MoveAll:
 		@aw_goval[.@k] = @aw_val[.@k];
 		@aw_gopar[.@k] = @aw_par[.@k];
 	}
+	.@why$ = callsub(S_Rule, .@t);
+	if (.@why$ != "") return "err|" + .@why$ + " Nada foi cobrado.";
 	if (!callsub(S_Swap, .@t, .@s)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
 	return "ok|Todos os afixos transferidos.";
@@ -301,6 +309,8 @@ S_MoveOne:
 	@aw_goval[.@slot] = @aw_val[.@from];
 	@aw_gopar[.@slot] = @aw_par[.@from];
 	callsub S_Compact;
+	.@why$ = callsub(S_Rule, .@t);
+	if (.@why$ != "") return "err|" + .@why$ + " Nada foi cobrado.";
 	if (!callsub(S_Swap, .@t, .@s)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
 	return "ok|Afixo transferido.";
@@ -449,6 +459,8 @@ S_ApplyBank:
 	}
 	@aw_goid[.@slot] = .@id; @aw_goval[.@slot] = .@val; @aw_gopar[.@slot] = .@par;
 	callsub S_Compact;
+	.@why$ = callsub(S_Rule, .@t);
+	if (.@why$ != "") return "err|" + .@why$ + " Nada foi cobrado.";
 	if (.@qty > 1) {
 		if (!modstore_set("account", .@key$, .@qty - 1)) return "err|Não foi possível atualizar o banco.";
 	} else {
@@ -467,9 +479,7 @@ S_Reroll:
 	if (@aw_argcount != 2 && @aw_argcount != 3) return "err|Atualize o cliente para sortear pelo nível do equipamento.";
 	.@t = callsub(S_Find, @aw_arg[0], @aw_arg[1], 0);
 	if (.@t < 0) return "err|" + @aw_find_error$;
-	.@locations = getiteminfo(@inventorylist_id[.@t], ITEMINFO_LOCATIONS);
-	if (.@locations & (EQP_COSTUME_HEAD_TOP | EQP_COSTUME_HEAD_MID | EQP_COSTUME_HEAD_LOW | EQP_COSTUME_GARMENT))
-		return "err|Não é possível fazer reroll em itens costume.";
+	if (afixoregra(@inventorylist_id[.@t], 1, 0, 0, 0, 0) == 1) return "err|Costumes e equipamentos shadow não podem ter afixo.";
 	callsub S_Read, .@t, 0;
 	.@n = callsub(S_Count, 0);
 	if (.@n < 1) return "err|O item não tem afixos.";
@@ -517,6 +527,8 @@ S_Reroll:
 		.@rolled++;
 	}
 	if (.@rolled < 1) return "err|Não foi possível sortear afixos.";
+	.@why$ = callsub(S_Rule, .@t);
+	if (.@why$ != "") return "err|" + .@why$ + " Nada foi cobrado.";
 	if (!callsub(S_Swap, .@t, -1)) return "err|Não foi possível alterar o item (ele está na troca rápida de equipamento?). Nada foi cobrado.";
 	Zeny -= .@z;
 	return "ok|" + .@rolled + " afixo(s) sorteado(s); " + .@locked + " preservado(s).";

@@ -9,10 +9,11 @@ Janela nativa em `patches/AffixWorkshop.{js,html,css}`, integrada ao build por
 - Botão ✦ na HUD ou `@affixworkshop`.
 - Os sete preços da Oficina são editáveis no diálogo Admin, visível apenas
   para GM 99. Os valores iniciais de Mover/Remover/Reroll vêm do Affix Forge.
-- O limite de cópias do mesmo tipo em Mover um e Aplicar é configurável de
-  1 a 5. Se houver espaço e o limite permitir, uma cópia igual ocupa novo
-  espaço; com o limite atingido, substitui uma cópia existente. Mover todos
-  continua copiando exatamente o conjunto de afixos da origem.
+- Costume e shadow não podem receber afixo, e nenhum item tem o mesmo afixo duas
+  vezes (DEC-65). Se o destino já tem o tipo, o novo entra no lugar dele. Mover
+  todos recusa uma origem com repetido. A janela, o NPC (`S_Rule`, comando nativo
+  `afixoregra`) e o `setitemidx` recusam; o campo do antigo limite de 1 a 5 cópias
+  continua no `aw.config` só pelo formato e vale sempre 1.
 - No Reroll, clique nos afixos a travar. Tipo, valor, parâmetro e posição dos
   travados permanecem iguais; apenas os outros são sorteados. É preciso deixar
   pelo menos um afixo livre, então o máximo é travar 4. Sem travas cobra o
@@ -24,8 +25,7 @@ Janela nativa em `patches/AffixWorkshop.{js,html,css}`, integrada ao build por
   61–99=T3, 100–150=T4, 151–199=T5, 200+=T6. Usa os pools por espaço e as
   faixas numéricas das caixas ARPG, sem seleção manual nem escala do Forge.
   A redução de nível via afixo não afeta `ITEMINFO_EQUIPLEVELMIN`.
-- Reroll recusa slots costume (topo, meio, baixo e capa), no cliente e no
-  servidor. As outras operações da Oficina continuam aceitando esses itens.
+- Remover e Extrair continuam aceitando costume e shadow (item antigo com afixo).
 - Extração seletiva destrói o equipamento, guarda os afixos marcados no banco
   da conta e cobra o preço configurado por afixo selecionado.
 - Aplicar um afixo do banco consome uma unidade da rolagem e cobra o preço

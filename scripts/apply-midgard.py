@@ -258,6 +258,22 @@ BUILDIN_FUNC(cartaprotegida)
 	return SCRIPT_CMD_SUCCESS;
 }
 ''')
+# afixoregra(<item>, <id1>, <id2>, <id3>, <id4>, <id5>): 0 = o item pode ter esses afixos, 1 = costume ou shadow, 2 = repetido (épico 84).
+# O setitemidx recusa sozinho; isto é para o NPC dizer o motivo antes de cobrar.
+add_once(custom / 'script_def.inc', 'BUILDIN_DEF(afixoregra', 'BUILDIN_DEF(afixoregra, "iiiiii"), // Midgard: regra dos afixos (#1350)')
+add_once(custom / 'script.inc', 'BUILDIN_FUNC(afixoregra)', '''
+/* afixoregra(<item>,<id1>,<id2>,<id3>,<id4>,<id5>) -> 0 pode, 1 costume ou shadow, 2 repetido. Marker: BUILDIN_FUNC(afixoregra) */
+#include "../map/midgard/affix_rule.hpp"
+BUILDIN_FUNC(afixoregra)
+{
+	const std::shared_ptr<item_data> d = item_db.find(static_cast<t_itemid>(script_getnum(st, 2)));
+	s_item_randomoption opt[MAX_ITEM_RDM_OPT] = {};
+	for (int32 i = 0; i < MAX_ITEM_RDM_OPT; ++i)
+		opt[i].id = static_cast<int16>(script_getnum(st, 3 + i));
+	script_pushint(st, d != nullptr ? midgard::affix_rule(*d, opt) : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+''')
 # contaprincipal({<account_id>}): conta principal (contas ligadas do grupo, #797). Para NPC que guarda dado por conta
 # (Mercado: saldo, anúncios, ordens). Sem argumento, a do jogador ligado ao script. getcharid(3) continua a conta de login
 # (é com ela que attachrid/isloggedin acham o personagem).
@@ -919,6 +935,11 @@ for name, edits in {
          '\tif (item && midgard::card_locked(sd, *item)) // Midgard: chão (#1282)\n\t\treturn false;\n\tif (pc_has_permission(sd, PC_PERM_TRADE_UNCONDITIONAL))'),
         ('midgard_take(', take,
          '\tmidgard::origin_scope midgard_take(fitem->mob_id ? "mob_drop" : "ground", fitem->mob_id); // Midgard\n' + take),
+        # Regra dos afixos (épico 84): rede geral, todo item novo que chega à mochila sai dentro da regra.
+        ('#include "midgard/affix_rule.hpp"', include, include + '#include "midgard/affix_rule.hpp" // Midgard\n'),
+        ('midgard::affix_born(', '\t\tif (midgard_new && !itemdb_isstackable2(id))\n\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n',
+         '\t\tif (midgard_new && !itemdb_isstackable2(id))\n\t\t\tmidgard::affix_born(sd, i, log_type); // Midgard: costume e shadow sem afixo, nenhum repetido (#1350)\n'
+         '\t\tif (midgard_new && !itemdb_isstackable2(id))\n\t\t\tmidgard::item_born(sd, i, log_type); // Midgard\n'),
         ('#include "midgard/powers.hpp"', include, include + '#include "midgard/powers.hpp" // Midgard\n'),
         ('midgard::power_skill(sd, MC_DISCOUNT)', '\tif((skill=pc_checkskill(sd,MC_DISCOUNT))>0)', '\tif((skill=max(static_cast<int32>(pc_checkskill(sd,MC_DISCOUNT)), midgard::power_skill(sd, MC_DISCOUNT)))>0)'),
         ('midgard::power_skill(sd, MC_OVERCHARGE)', '\tif((skill=pc_checkskill(sd,MC_OVERCHARGE))>0)', '\tif((skill=max(static_cast<int32>(pc_checkskill(sd,MC_OVERCHARGE)), midgard::power_skill(sd, MC_OVERCHARGE)))>0)'),
@@ -1208,6 +1229,13 @@ for name, edits in {
          f'\t\tmidgard::itemedit_source(item->nameid, {i}, script.c_str()); // Midgard: texto do script (#934)\n')
         for i, (field, node) in enumerate([('script', 'Script'), ('equip_script', 'EquipScript'), ('unequip_script', 'UnEquipScript')])
     ],
+    # Regra dos afixos (épico 84): os grupos de atributos do rAthena (drop, caixa, reforma, Laphine) passam todos por aqui.
+    'itemdb.cpp#afixo': [
+        ('#include "midgard/affix_rule.hpp"', '#include "itemdb.hpp"\n', '#include "itemdb.hpp"\n#include "midgard/affix_rule.hpp" // Midgard\n'),
+        ('midgard::affix_clean(', '\t\t\t}else{\n\t\t\t\t// Cancel early\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n\t}\n}\n',
+         '\t\t\t}else{\n\t\t\t\t// Cancel early\n\t\t\t\tbreak;\n\t\t\t}\n\t\t}\n\t}\n'
+         '\tmidgard::affix_clean( item ); // Midgard: costume e shadow sem afixo, nenhum repetido (#1350)\n}\n'),
+    ],
     # Combos do editor (#938): o texto do script de cada combo e o lugar no YAML (agrupa as combinações de um conjunto).
     'itemdb.cpp#combo': [
         ('midgard::itemedit_combo_source(', '\t\t\tcombo->script = parse_script(script.c_str(), this->getCurrentFile().c_str(), this->getLineNumber(node["Script"]), SCRIPT_IGNORE_EXTERNAL_BRACKETS);\n',
@@ -1242,6 +1270,14 @@ for name, edits in {
         ('midgard::itemedit_parse_error(', '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n',
          '\t\tmidgard::itemedit_parse_error(src, error_msg, error_pos); // Midgard: Validar do editor de itens (#934)\n'
          '\t\tif( error_report )\n\t\t\tscript_error(src,file,line,error_msg,error_pos);\n\t\taFree( error_msg );\n'),
+        # Regra dos afixos (épico 84): o setrandomoption também não grava afixo proibido.
+        ('#include "midgard/affix_rule.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/affix_rule.hpp" // Midgard\n'),
+        ('midgard::affix_refuse(', '\tif (i >= 0) {\n\t\tep = sd->inventory.u.items_inventory[i].equip;\n\t\tlog_pick_pc(sd, LOG_TYPE_SCRIPT, -1, &sd->inventory.u.items_inventory[i]);\n\t\tpc_unequipitem(sd, i, 2);\n\t\tsd->inventory.u.items_inventory[i].option[index].id = id;\n',
+         '\tif (i >= 0) {\n'
+         '\t\titem midgard_next = sd->inventory.u.items_inventory[i]; // Midgard: costume e shadow sem afixo, nenhum repetido (#1350)\n'
+         '\t\tmidgard_next.option[index].id = static_cast<int16>(id);\n\t\tmidgard_next.option[index].value = static_cast<int16>(value);\n\t\tmidgard_next.option[index].param = static_cast<char>(param);\n'
+         '\t\tif (sd->inventory_data[i] == nullptr || midgard::affix_refuse(*sd->inventory_data[i], sd->inventory.u.items_inventory[i], midgard_next) != 0) {\n\t\t\tscript_pushint(st, 0);\n\t\t\treturn SCRIPT_CMD_SUCCESS;\n\t\t}\n'
+         '\t\tep = sd->inventory.u.items_inventory[i].equip;\n\t\tlog_pick_pc(sd, LOG_TYPE_SCRIPT, -1, &sd->inventory.u.items_inventory[i]);\n\t\tpc_unequipitem(sd, i, 2);\n\t\tsd->inventory.u.items_inventory[i].option[index].id = id;\n'),
         # Um sorteio só por abate (#942): o NPC do affix-forge não vê os equipamentos, para não entregar uma 2ª cópia.
         ('#include "midgard/mobedit.hpp"', '#include "mod_store.hpp"\n', '#include "mod_store.hpp"\n#include "midgard/mobedit.hpp" // Midgard\n'),
         ('midgard::mobedit_one_roll(', '\t\tif( !item_db.exists(entry->nameid) )\n\t\t\tcontinue;\n\n\t\tmapreg_setreg(reference_uid(add_str("$@MobDrop_item"), j), entry->nameid);\n',
@@ -1545,6 +1581,16 @@ if 'midgard::item_touched(' not in body:
 body = inc.read_text(encoding='utf-8')
 for old, new in [('|| refine < 0 || refine > MAX_REFINE || grade < 0 || grade > MAX_ENCHANTGRADE) {', '|| refine < 0 || refine > MAX_REFINE || grade < 0 || grade > MAX_ENCHANTGRADE || !midgard::can_reequip(sd, idx)) {'), ('pc_unequipitem(sd, idx, 2);', 'pc_unequipitem(sd, idx, 2 | 4);')]:
     if new not in body:
+        if body.count(old) != 1:
+            sys.exit(f'script.inc: âncora do setitemidx não encontrada: {old}')
+        body = body.replace(old, new)
+# Regra dos afixos (épico 84): o setitemidx não põe afixo em costume ou shadow nem cria repetido; tirar pode sempre.
+if 'midgard::affix_refuse(' not in body:
+    for old, new in [('BUILDIN_FUNC(setitemidx)\n', '#include "../map/midgard/affix_rule.hpp"\nBUILDIN_FUNC(setitemidx)\n'),
+                     ('\tconst uint32 equip = it.equip;\n\tlog_pick_pc(sd, LOG_TYPE_SCRIPT, -1, &it);\n',
+                      '\tif (midgard::affix_refuse(*sd->inventory_data[idx], it, next) != 0) { // afixo em costume/shadow ou repetido (#1350)\n'
+                      '\t\tscript_pushint(st, 0);\n\t\treturn SCRIPT_CMD_SUCCESS;\n\t}\n'
+                      '\tconst uint32 equip = it.equip;\n\tlog_pick_pc(sd, LOG_TYPE_SCRIPT, -1, &it);\n')]:
         if body.count(old) != 1:
             sys.exit(f'script.inc: âncora do setitemidx não encontrada: {old}')
         body = body.replace(old, new)

@@ -189,7 +189,7 @@ const CLASSES = [['Sky Emperor', 4302], ['Dragon Knight', 4252], ['Imperial Guar
 const TABS = [
 	{ id: 'geral', t: 'Visão geral' },
 	{ sep: 'Caixas' },
-	{ id: 'arpg', t: 'Caixas ARPG (T1-T6)', keys: k => k === 'arpg' || /^t\d_/.test(k) || ['semcos', 'semshadow', 'cosafixo'].includes(k) },
+	{ id: 'arpg', t: 'Caixas ARPG (T1-T6)', keys: k => k === 'arpg' || /^t\d_/.test(k) || ['semcos', 'semshadow'].includes(k) },
 	{ id: 'arsenal', t: 'Arsenal', box: 'arsenal', keys: k => k.startsWith('ars_') },
 	{ id: 'relicario', t: 'Relicário', box: 'relicario', keys: k => k.startsWith('rel_') },
 	{ id: 'costume', t: 'Caixa de Costume', box: 'cos_comum', keys: k => k.startsWith('cos_') },
@@ -300,7 +300,7 @@ function arpg() {
 	</tbody></table></div>
 	<div class="ui-card"><div class="ui-sec">Conteúdo</div>
 	${row('semcos', 'Tirar os costumes sem bônus', 'Os costumes da lista "Costume · comum" não saem das Caixas ARPG (vão para a Caixa de Costume).', sw('semcos'))}
-	${row('cosafixo', 'Afixos em costume', cur.cosafixo ? 'Costume sai com afixos.' : 'Costume sai <b>sem afixos</b>, de qualquer caixa.', sw('cosafixo'))}
+	<div class="ui-row"><div class="lab"><b>Afixos</b><small>Quatro diferentes em armas e armaduras. Costume e shadow saem <b>sem afixos</b>, de qualquer caixa.</small></div></div>
 	${row('semshadow', 'Tirar as shadows', 'As shadows não saem das Caixas ARPG (vão para a Caixa de Shadow).', sw('semshadow'))}
 	${row('arpg', 'Caixas ARPG nativas', cur.arpg ? 'As Caixas ARPG caem por aqui.' : 'Desligado: ainda caem pelo mod. Ligue só depois de desligar o mod (fase 3).', sw('arpg'))}</div>`;
 }
@@ -351,7 +351,7 @@ function shadow() {
 	return `<div class="cx-cols"><div class="stack">
 	<div class="ui-card"><div class="ui-sec">Drop</div>
 	${row('sha_on', 'Caixa de Shadow ligada', 'Equipamento shadow, separado das caixas de equipamento.', sw('sha_on'))}
-	${row('sha_afixo', 'Afixos em shadow', cur.sha_afixo ? 'Shadow sai com afixos (os da T6; das Caixas ARPG, os do tier).' : 'Shadow sai <b>sem afixos</b>, de qualquer caixa.', sw('sha_afixo'))}
+	<div class="ui-row"><div class="lab"><b>Afixos</b><small>Shadow sai <b>sem afixos</b>, de qualquer caixa.</small></div></div>
 	${row('sha_rate', 'Chance por abate', `${umEm(cur.sha_rate / 1000)} abates · ${padTxt('sha_rate')}`, num('sha_rate', { suf: '%', step: 10 }))}
 	${row('sha_mob', 'Nível mínimo do monstro', '', num('sha_mob'))}
 	<div class="ui-row"><div class="lab"><b>Itens e peso de cada um</b><small>Shadows das Caixas ARPG, da loja de cash e as sem origem.</small></div><div class="ctl">${gerir('shadow', nOn('shadow'))}</div></div></div>

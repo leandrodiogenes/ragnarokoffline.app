@@ -184,6 +184,14 @@ function	script	F_ARPG_Imbue_Bonus_Stats	{
 		close;
 	}
 
+	.@why = afixoregra(.@target_item_id, .@OptID[0], .@OptID[1], .@OptID[2], .@OptID[3], .@OptID[4]);
+	if ( .@why ) {
+		mes "[Bonus Stats Crafter]";
+		if ( .@why == 1 ) mes "Costume and shadow gear cannot hold bonus stats.";
+		else mes "An item cannot hold the same bonus stat twice, and that scroll has a repeated one. Convert the scroll in the Affix Workshop instead.";
+		close;
+	}
+
 	// -------------------------------------------------------------
 	// STEP 5: Confirmation Window displaying Option IDs and Values
 	// -------------------------------------------------------------

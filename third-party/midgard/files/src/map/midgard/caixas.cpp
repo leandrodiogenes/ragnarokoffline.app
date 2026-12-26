@@ -27,6 +27,7 @@
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "affix_rule.hpp"
 #include "banco.hpp"
 #include "caixas_jogo.hpp"
 #include "caixas_seed.hpp"
@@ -88,7 +89,7 @@ struct s_key {
 };
 const s_key KEYS[] = {
 	{ "arpg", 1, 0, 1 },  // 1 = Caixas ARPG caem por aqui (#697; o drop do mod é desligado pelo apply-arpg-caixas.py); 0 = não caem
-	{ "semcos", 1, 0, 1 }, { "semshadow", 1, 0, 1 }, { "cosafixo", 0, 0, 1 },
+	{ "semcos", 1, 0, 1 }, { "semshadow", 1, 0, 1 },
 	{ "ars_on", 1, 0, 1 }, { "ars_rate", 100, 0, 100000 }, { "ars_mob", 100, 1, 999 }, { "ars_abaixo", 50, 0, 999 },
 	{ "ars_l1", 240, 1, 999 }, { "ars_l2", 260, 1, 999 }, { "ars_w0", 1000, 0, MAX_WEIGHT }, { "ars_w1", 500, 0, MAX_WEIGHT },
 	{ "ars_w2", 250, 0, MAX_WEIGHT }, { "ars_afixo", 1, 0, 1 },
@@ -104,7 +105,7 @@ const s_key KEYS[] = {
 	{ "loja_p1", 15, 0, 1000000 }, { "loja_z1", 300000, 0, MAX_ZENY }, { "loja_p2", 150, 0, 1000000 }, { "loja_z2", 3000000, 0, MAX_ZENY },
 	{ "loja_p3", 1500, 0, 1000000 }, { "loja_z3", 30000000, 0, MAX_ZENY },
 	{ "gacha_zeny", 200000, 0, MAX_ZENY }, { "gacha_pts", 30, 0, 1000000 }, { "gacha_cupom", 3, 0, 1000 },
-	{ "sha_on", 1, 0, 1 }, { "sha_rate", 50, 0, 100000 }, { "sha_mob", 100, 1, 999 }, { "sha_afixo", 0, 0, 1 },
+	{ "sha_on", 1, 0, 1 }, { "sha_rate", 50, 0, 100000 }, { "sha_mob", 100, 1, 999 },
 	// Caixas ARPG (valem com arpg=1): ligada, chance e faixa principal, chance e faixa secundária.
 	{ "t1_on", 1, 0, 1 }, { "t1_r", 2000, 0, 100000 }, { "t1_a", 1, 1, 999 }, { "t1_b", 30, 1, 999 }, { "t1_s", 1000, 0, 100000 }, { "t1_c", 31, 1, 999 }, { "t1_d", 99, 1, 999 },
 	{ "t2_on", 1, 0, 1 }, { "t2_r", 2000, 0, 100000 }, { "t2_a", 31, 1, 999 }, { "t2_b", 60, 1, 999 }, { "t2_s", 1000, 0, 100000 }, { "t2_c", 61, 1, 999 }, { "t2_d", 99, 1, 999 },
@@ -574,16 +575,12 @@ int32 draw(const map_session_data& sd, const std::string& box) {
 	return cand.back().first;
 }
 
-/// Tier dos afixos do item (0 = sem afixos).
+/// Tier dos afixos do item (0 = sem afixos). Costume e shadow nunca têm (affix_rule.hpp, DEC-65).
 int32 affix_tier(const std::string& box, const item_data& id) {
-	const bool own = own_box(box) != 0;  // caixa criada: o tier escolhido nela (costume e shadow seguem as chaves gerais)
+	const bool own = own_box(box) != 0;  // caixa criada: o tier escolhido nela
 	const int32 tier = is_tier(box) ? box[1] - '0' : own ? static_cast<int32>(cfg("n" + box + "_afixo")) : 6;
-	if (id.type == IT_SHADOWGEAR)  // shadow: com sha_afixo, afixos do tier da caixa (Caixa de Shadow = T6)
-		return cfg("sha_afixo") != 0 ? tier : 0;
-	if (id.type != IT_WEAPON && id.type != IT_ARMOR)  // consumível (martelos da T6) e o resto: sem afixos
+	if ((id.type != IT_WEAPON && id.type != IT_ARMOR) || affix_banned(id))  // consumível (martelos da T6) e o resto: sem afixos
 		return 0;
-	if (id.equip & EQP_COSTUME)
-		return cfg("cosafixo") != 0 ? tier : 0;
 	if (is_tier(box) || own)
 		return tier;
 	if (by_rule(box))
@@ -605,18 +602,22 @@ int32 breakproof(const item_data& id) {
 	return 0;
 }
 
-/// Mesmo sorteio do script das Caixas ARPG: uma opção por slot e um especial no 4º.
+/// Mesmo sorteio do script das Caixas ARPG: uma opção por slot e um especial no 4º. O 166 está em dois slots: o que já saiu é
+/// sorteado de novo (sem repetido, DEC-65).
 void roll_affixes(item& it, const item_data& id, int32 tier) {
 	const s_caixas_tier& t = CAIXAS_TIER[tier];
 	for (int32 s = 0; s < 4 && s < MAX_ITEM_RDM_OPT; ++s) {
 		const s_caixas_slot& slot = CAIXAS_SLOTS[s];
-		const int32 roll = rnd_value(1, 10000);
-		int32 opt = slot.ids[slot.n - 1];
-		for (int32 k = 0; k < slot.n; ++k)
-			if (roll <= slot.chance * (k + 1)) {
-				opt = slot.ids[k];
-				break;
-			}
+		int32 opt = 0;
+		do {
+			const int32 roll = rnd_value(1, 10000);
+			opt = slot.ids[slot.n - 1];
+			for (int32 k = 0; k < slot.n; ++k)
+				if (roll <= slot.chance * (k + 1)) {
+					opt = slot.ids[k];
+					break;
+				}
+		} while (std::any_of(it.option, it.option + s, [opt](const s_item_randomoption& o) { return o.id == opt; }));
 		const int32 g = caixas_group(opt);
 		it.option[s].id = static_cast<int16>(opt);
 		it.option[s].value = static_cast<int16>(g >= 0 ? rnd_value(t.lo[g], t.hi[g]) : 0);
