@@ -503,6 +503,16 @@ ACMD_FUNC(armui)
 	return midgard::armario_ui(fd, sd, message);
 }
 ''')
+# @bancoui: Banco de itens (épico 82, banco.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(bancoui)', 'ACMD_DEF(bancoui), // Midgard: Banco de itens')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_bancoui', '''
+/* @bancoui -- Banco de itens. Marker: atcommand_midgard_bancoui */
+#include "../map/midgard/banco.hpp"
+ACMD_FUNC(bancoui)
+{
+	return midgard::banco_ui(fd, sd, message);
+}
+''')
 # mesa: espaços de buff das comidas e poções (#1252, mesa.hpp). No script do item: mesa <espaço>,<segundos>,"{ <bônus> }"{,<grupo>};
 add_once(custom / 'script_def.inc', 'BUILDIN_DEF(mesa', 'BUILDIN_DEF(mesa, "iis?"), // Midgard: espaços de buff da Cozinha (#1252)')
 add_once(custom / 'script.inc', 'BUILDIN_FUNC(mesa)', '''

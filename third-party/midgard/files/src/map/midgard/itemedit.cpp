@@ -27,6 +27,7 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "../population_engine.hpp"
+#include "banco.hpp"
 #include "caixas.hpp"
 #include "caixas_jogo.hpp"
 #include "mercado.hpp"
@@ -596,7 +597,10 @@ bool load() {
 }
 
 /// Número do salvamento que começa agora: o mesmo no histórico do item e no dos drops (#942), para o Desfazer saber qual é o último.
-uint32 next_op() { return g_versao + 1; }
+uint32 next_op() {
+	banco_changed();   // toda edição de item, drop ou monstro pede um número aqui (#1310)
+	return g_versao + 1;
+}
 
 /// Guarda o estado atual (ou "original", se o item nunca foi editado) no histórico.
 bool snapshot(uint32 id, uint32 op) {

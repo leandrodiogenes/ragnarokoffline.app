@@ -18,9 +18,24 @@ const SIZE = 480, FOOT = 340;   // área de medir: os pés ficam em (SIZE / 2, F
 const still = action => action === 0 || action === 2;   // parado e sentado: os quadros são o giro da cabeça
 
 /** look: { job, sex, head, headpalette, bodypalette, body, weapon, shield, accessory, accessory2, accessory3, robe, pile } — pile: camadas do Armário (Camadas.js), texto */
+/** Forma do corpo além da classe (Armário): montaria e roupa de festa (`opt`, bits do option), Mado (`mado`: 2 = suit), montaria
+ *  comprada (`ride`) e Werewolf/Wereraptor (`shape`). Quem troca o corpo e some com as peças é o próprio Entity, igual ao mapa. */
+const FLYING = 0x8000, FLYING_JOB = 4048;   // Star Gladiator no ar: o servidor troca a classe do desenho
+function setForm(entity, { opt = 0, mado = 0, ride = 0, shape = 0 }) {
+	if (opt) entity.effectState = opt;
+	if (ride) entity.allRidingState = 1;
+	if (shape) entity.job_transform = shape;
+	if (mado && entity.costume) { entity._madogearType = mado; entity.job = entity.costume; }
+}
 export function makeChar(look, id) {
-	const { body, robe, pile, ...rest } = look, entity = new Entity();
+	const { body, robe, pile, form, ...rest } = look, entity = new Entity();
+	if (form?.opt & FLYING) rest.job = FLYING_JOB;
 	entity.set({ GID: `legado_${id}`, objecttype: Entity.TYPE_PC, name: '', ...rest });
+	if (form) {
+		setForm(entity, form);
+		// a troca de corpo descarta o chapéu que ainda estava carregando: pede de novo
+		for (const part of ['accessory', 'accessory2', 'accessory3']) if (look[part] > 0) entity[part] = look[part];
+	}
 	if (robe > 0) entity.robe = robe;
 	if (body > 0) entity.body = body;   // roupa alternativa: o set() não cuida dela
 	entity._pile = Camadas.parse(pile);

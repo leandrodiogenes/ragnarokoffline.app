@@ -27,6 +27,7 @@
 #include "../pc_groups.hpp"
 #include "../population_engine.hpp"
 #include "../script.hpp"
+#include "banco.hpp"
 #include "caixas_jogo.hpp"
 #include "caixas_seed.hpp"
 #include "cashshop_seed.hpp"
@@ -1613,8 +1614,68 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		out = edit(sd, verb, in);
 	else
 		out = "err|Pedido desconhecido.";
+	static const std::set<std::string> READ = { "cfg", "stats", "sim", "pool", "de", "jogo", "vem", "sstats", "shop", "loja", "adm" };
+	if (READ.count(verb) == 0)
+		banco_changed();  // lista, chance ou loja mudou: o Banco de itens refaz a conta (#1310)
 	ui_reply(fd, req.c_str(), out);
 	return 0;
+}
+
+std::vector<s_box_view> caixas_view() {
+	std::vector<s_box_view> out;
+	if (!g_loaded || !active())
+		return out;
+	const bool two = cfg("cos_modo") == 1;
+	for (const std::string& b : all_boxes()) {
+		s_box_view v;
+		v.key = b;
+		if (is_tier(b)) {
+			v.item = 54999 + (b[1] - '0');
+			if (cfg("arpg") != 0 && cfg(b + "_on") != 0)
+				v.per_kill = std::max(cfg(b + "_r"), cfg(b + "_s"));
+		} else if (by_rule(b)) {
+			v.item = b == "arsenal" ? 59921 : 59922;
+			v.by_class = true;
+			v.per_kill = cfg(prefix(b) + "_on") != 0 ? cfg(prefix(b) + "_rate") : 0;
+		} else if (b == "cos_comum" || b == "cos_raro") {
+			const bool rare = b == "cos_raro";
+			v.item = rare && two ? 59924 : 59923;
+			v.per_kill = cfg("cos_on") != 0 ? cfg("cos_rate") : 0;
+			if (rare && two)
+				v.per_kill = v.per_kill * cfg("cos_raro") / 100;
+			else if (!two)
+				v.share = (rare ? cfg("cos_raro") : 100 - cfg("cos_raro")) / 100.;
+		} else if (b == "shadow") {
+			v.item = 59925;
+			v.per_kill = cfg("sha_on") != 0 ? cfg("sha_rate") : 0;
+		} else {
+			v.item = own_box(b);
+			v.by_class = cfg("n" + b + "_classe") != 0;
+			v.per_kill = !itemedit_off(v.item) && cfg("n" + b + "_on") != 0 ? cfg("n" + b + "_rate") : 0;
+		}
+		v.items = candidates(nullptr, b);
+		for (const auto& [id, w] : v.items)
+			v.total += w;
+		out.push_back(std::move(v));
+	}
+	return out;
+}
+
+std::vector<s_cash_view> caixas_cash_view() {
+	ensure_shop();
+	std::vector<s_cash_view> out;
+	std::set<int32> seen;
+	for (const s_cash& c : g_cash) {
+		if (!cash_shown(c) || !seen.insert(c.item).second)
+			continue;
+		s_cash_view v{ static_cast<uint32>(c.item), c.price, "" };
+		if (const auto k = g_item_cat.find(c.item); k != g_item_cat.end())
+			for (const s_cat& cat : g_cats)
+				if (cat.id == k->second)
+					v.cat = cat.name;
+		out.push_back(std::move(v));
+	}
+	return out;
 }
 
 }  // namespace midgard

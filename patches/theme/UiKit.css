@@ -364,6 +364,10 @@
 .ui-rs[data-d="ne"]::after { right: 4px; top: 4px; border-right-width: 3px; border-top-width: 3px; border-top-right-radius: 6px; }
 .ui-rs[data-d="nw"]::after { left: 4px; top: 4px; border-left-width: 3px; border-top-width: 3px; border-top-left-radius: 6px; }
 .ui-rs:hover::after, .ui-rs.on::after { opacity: .85; }
+/* maximizada (WinMax, #1318): sem pegas, sem cantos redondos e sem o cursor de mover */
+.ui-win.ui-maxed { border-radius: 0; }
+.ui-maxed > .ui-rs { display: none; }
+.ui-maxed > .ui-win-title { cursor: default; }
 .ui-resizing, .ui-resizing * { user-select: none; }
 /* corpo de cartão para conteúdo livre (o ui-row já traz o seu espaçamento; #930) */
 .ui-card-body { display: flex; flex-direction: column; gap: var(--ui-gap); padding: 0 12px 12px; min-width: 0; }

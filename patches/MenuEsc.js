@@ -144,6 +144,7 @@ const MODULES = {
 	'Forja': ['item', 'hammer', 'refino'],
 	'Cozinha': ['item', 'pot', 'cooking comida prato receita banquete culinaria chef ingrediente buff'],
 	'Armário de visuais': ['char', 'hanger', 'visual costume aparencia transmog roupa chapeu capa conjunto guarda-roupa armario'],
+	'Banco de itens': ['item', 'search', 'database item onde conseguir drop caixa quest visual catalogo'],
 	'Alquimia': ['item', 'flask', 'pocao potion pharmacy twilight alchemist genetic biolo'],
 	'Bestiário': ['hunt', 'paw', 'monstros'],
 	'Legado de classes': ['char', 'crown', 'legado'],

@@ -1,0 +1,37 @@
+<div id="BancoWindow" class="ui-win">
+	<div class="ui-win-title bi-title" title="Duplo clique: maximizar ou restaurar"><span class="ui-title-text">Banco de itens</span><button class="ui-titlebtn bi-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x bi-close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body">
+		<div class="bi-bar">
+			<span class="ui-seg bi-mode"><button data-mode="i" class="on">Itens</button><button data-mode="v">Visuais</button></span>
+			<input data-ui-search class="bi-q" type="search" placeholder="Nome ou ID do item">
+			<span class="ui-select"><select data-f="type" title="Tipo do item"></select></span>
+			<span class="ui-select"><select data-f="loc" title="Lugar onde equipa"></select></span>
+			<span class="ui-select"><select data-f="from" title="De onde o item vem"></select></span>
+			<span class="ui-select bi-wide"><select data-f="why" title="Por que não dá para conseguir"></select></span>
+			<span class="ui-select"><select data-f="mark" title="O que você já marcou"></select></span>
+		</div>
+		<div class="bi-bar bi-chips"></div>
+		<div class="bi-main">
+			<div class="ui-panel bi-list" tabindex="0"><div class="bi-pad"></div><div class="bi-none"></div></div>
+			<div class="bi-card"></div>
+		</div>
+	</div>
+	<div class="ui-win-foot bi-foot"><span class="bi-count"></span><span class="bi-size" title="Tamanho dos cards na lista de Visuais">Cards <span class="ui-seg"><button data-size="p">P</button><button data-size="m">M</button><button data-size="g">G</button></span></span><span class="grow"></span><span class="bi-keys">Atalho: <button class="bi-key"></button><button class="bi-key-clear">Limpar</button></span><button class="ui-btn bi-markall" title="Vale para todos os itens da lista">Marcar os da lista…</button><button class="ui-btn bi-putall">Incluir os da lista no servidor…</button></div>
+	<div class="ui-dialog bi-helpbox" hidden><div class="box"><h3>Como funciona</h3>
+		<div class="bi-dlg"><span class="bi-h0"></span><span class="bi-h1"></span><span class="bi-h2"></span>
+			<span>A ficha mostra o <b>melhor caminho</b> ou, quando não dá, <b>por quê</b>. Se o item só sai de caixa, o motivo é o da caixa.</span>
+			<span>Com o tipo <b>Caixas</b> e um grupo que não dá, a lista põe primeiro as caixas que mais destravam itens.</span>
+			<span>As chances de monstro já têm os bônus do seu personagem. Os scripts dos NPCs são lidos como texto, então pode faltar algum caso.</span>
+			<span>Duplo clique na barra de título maximiza e restaura a janela.</span></div>
+		<div class="acts"><button class="ui-btn pri" data-close>Entendi</button></div></div></div>
+	<div class="ui-dialog bi-putbox" hidden><div class="box"><h3 class="bi-puttitle"></h3>
+		<div class="bi-dlg"><span class="bi-putnote"></span>
+			<label class="ui-radio"><input type="radio" name="bi-to" value="box" checked><i></i>Numa caixa</label>
+			<div class="bi-sub"><span class="ui-select"><select class="bi-box"></select></span></div>
+			<label class="ui-radio"><input type="radio" name="bi-to" value="cash"><i></i>Na loja de cash</label>
+			<div class="bi-sub"><span class="ui-select"><select class="bi-cat"></select></span><input class="ui-input bi-price" value="100"><span>pontos cada</span></div>
+			<label class="ui-radio"><input type="radio" name="bi-to" value="mob"><i></i>Caindo de um monstro<small>abre o Editor de itens em Onde cai</small></label>
+			<label class="ui-radio"><input type="radio" name="bi-to" value="new"><i></i>Numa caixa nova<small>abre o Editor de itens; depois volte aqui para incluir</small></label>
+		</div>
+		<div class="acts"><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri bi-putok">Incluir</button></div></div></div>
+</div>

@@ -51,6 +51,7 @@
 #include "client_data.hpp"
 #include "compendium.hpp"
 #include "alquimia.hpp"
+#include "banco.hpp"
 #include "armario.hpp"
 #include "cozinha.hpp"
 #include "cozinha_receitas.hpp"
@@ -4127,6 +4128,92 @@ void midgard_selftest() {
 		check("itemedit: só GM grava, todo jogador lê o since", gm && has("\"v\":"));
 		sd->group = group;
 	}
+	{  // Banco de itens (épico 82, #1310): origens, grupos, motivos, marcas e refazer a conta depois de uma mudança.
+		auto bk = [sd](const std::string& r) { midgard::banco_ui(0, sd, r.c_str()); };
+		auto has = [](const std::string& t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
+		const t_tick t0 = gettick_nocache();
+		const int32 pocao = midgard::banco_grupo(501);
+		ShowInfo("MGT banco: primeira conta em %d ms (com a leitura dos NPCs)\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t0)));
+		bk("1 tudo");
+		const std::string all = midgard::ui_last_reply;
+		const std::string v = all.substr(all.find("\"v\":") + 4, all.find(',', all.find("\"v\":")) - all.find("\"v\":") - 4);
+		check("banco: resumo tem grupos, origens e motivos", all.compare(0, 3, "ok|") == 0 && has("\"s\":[\"") && has("\"k\":{") && has("\"nomob\"") && all.size() < 500000);
+		bk("2 melhor");
+		check("banco: melhor caminho cabe numa resposta", has("ok|{\"b\":[[") && midgard::ui_last_reply.size() < 500000);
+		ShowInfo("MGT banco: tudo %u bytes, melhor %u bytes\n", static_cast<uint32>(all.size()), static_cast<uint32>(midgard::ui_last_reply.size()));
+		int32 n[3] = {};
+		for (const auto& [id, d] : item_db)
+			++n[midgard::banco_grupo(id)];
+		ShowInfo("MGT banco: da %d depende %d sem caminho %d\n", n[0], n[1], n[2]);
+		check("banco: ha itens nos tres grupos", n[0] > 3000 && n[1] > 100 && n[2] > 3000);
+		check("banco: pocao de loja da para conseguir", pocao == 0);
+		bk("3 item 501");
+		check("banco: ficha traz a loja com lugar e preco", has("\"shop\":[[\"") && has("\"s\":0"));
+		bk("4 item 4001");
+		check("banco: ficha traz o monstro, o mapa e a chance", has("\"mob\":[[") && has("[1002,\"Poring\"") && midgard::banco_grupo(4001) == 0);
+		// a leitura de um NPC: segue a variável até a lista certa e não confunde com preço nem com o que ele recebe
+		const std::string H = "prontera,1,2,3\tscript\tFulano#x\t100,{\n";
+		struct { const char* what; std::string npc, want; } ler[] = {
+			{ "direto, pede e comentario", H + "\tdelitem 909,5; // getitem 999,1\n\tgetitem 501,1;\n}\n", "da:501 pede:909;" },
+			{ "lista certa", H + "\tsetarray .@p[0],1500,2500;\n\tsetarray .@i[0],5170,5171;\n\tZeny -= .@p[.@s];\n\tgetitem .@i[.@s],1;\n}\n", "da:5170,5171;" },
+			{ "por outra variavel e OnInit", H + "\t.@x = .premio[.@s];\n\tgetitem .@x,1;\n\tend;\nOnInit:\n\tsetarray .premio[0],607,608;\n\tsetarray .recebe[0],4001,4002;\n}\n", "da:607,608;" },
+			{ "texto id,qtd com explode", H + "\texplode(.@f$, .s$[.@k], \";\");\n\tgetitem atoi(.@f$[0]),1;\n\tend;\nOnInit:\n\tsetarray .s$[0],\"501,1;502,20\",\"503,1\";\n}\n", "da:501,502,503;" },
+			{ "pede algo escolhido", H + "\tif (countitem(.@need) < 1) end;\n\tdelitem .@need,1;\n\tgetitem 501,1;\n}\n", "da:501 incerto;" },
+			{ "pede por variavel de um valor", H + "\t.@need = 909;\n\tdelitem .@need,1;\n\tgetitem 501,1;\n}\n", "da:501 pede:909;" },
+			{ "nome montado com getd", H + "\tset .@d,getd(\".@hg_\"+.@t+\"[\"+.@c+\"]\");\n\tgetitem .@d,1;\n\tend;\nL_X:\n\tsetarray .@hg_1[0],5194,5195;\n\tsetarray .@hx[0],9001;\n}\n", "da:5194,5195;" },
+			{ "lista passada para a sub-rotina", H + "\tsetarray .@l[0],2101,2102;\n\tcallsub S_Da, .@l, 7;\n\tend;\nS_Da:\n\t.@id = getelementofarray(getarg(0), .@i);\n\tgetitem .@id,1;\n\treturn;\n}\n", "da:2101,2102;" },
+			{ "funcao que entrega a lista que recebe", "function\tscript\tF_Da\t{\n\t.@id = getelementofarray(getarg(1), .@i);\n\t.@g[.@n] = .@id;\n\tgetitem .@g[.@i],1;\n}\n" + H + "\tsetarray .@l[0],2101,2102;\n\tcallfunc(\"F_Da\", 777, .@l);\n}\n", "da:2101,2102;" },
+			{ "encantar devolve a mesma peca", H + "\t.@id = getequipid(EQI_ARMOR);\n\tsetarray .@card[0],4807,4808;\n\tdelitem .@id,1;\n\tgetitem2 .@id,1,1,0,0,.@card[0],0,0,0;\n}\n", "" },
+			{ "quest, callfunc e monstro", H + "\tsetquest 1;\n\tgetitem callfunc(\"F_Rand\",501,502),1;\n\tmonster \"prontera\",0,0,\"--ja--\",.@m,1,\"X::OnY\";\n\t.@m = 1002;\n\tcallshop \"loja_x\",1;\n}\n", "da:501,502 quest;mob:1002;loja:loja_x=Fulano@prontera;" },
+		};
+		for (const auto& l : ler) {
+			const std::string got = midgard::banco_ler(l.npc);
+			if (got != l.want) ShowInfo("MGT banco leu '%s', esperado '%s'\n", got.c_str(), l.want.c_str());
+			check(("banco le NPC: " + std::string(l.what)).c_str(), got == l.want);
+		}
+		bk("5 item 99999999");
+		check("banco: item desconhecido", has("err|"));
+		bk("6 dentro 603");
+		check("banco: mostra o que sai de uma caixa do jogo", has("ok|[["));
+		bk("7 dentro 59923");
+		check("banco: mostra o que sai de uma caixa nossa", has("ok|[["));
+		bk("8 tudo " + v);
+		check("banco: versao igual responde curto", has("\"same\":1"));
+		// drop tirado de todos os monstros: o item deixa de ter caminho por monstro
+		t_itemid alvo = 0;
+		for (const auto& [id, d] : item_db) {
+			if (d->type != IT_ARMOR || midgard::banco_grupo(id) != 0) continue;
+			bk("9 item " + std::to_string(id));
+			const std::string& r = midgard::ui_last_reply;
+			if (r.find("\"mob\":[[") != std::string::npos && r.find("\"shop\"") == std::string::npos && r.find("\"box\"") == std::string::npos && r.find("\"swap\"") == std::string::npos
+				&& r.find("\"own\"") == std::string::npos && r.find("\"npc\"") == std::string::npos && r.find("\"map\"") == std::string::npos && r.find("\"cash\"") == std::string::npos) { alvo = id; break; }
+		}
+		std::vector<std::pair<std::shared_ptr<s_mob_drop>, uint32>> was;
+		for (const auto& [id, mob] : mob_db)
+			for (auto* list : { &mob->dropitem, &mob->mvpitem })
+				for (const auto& d : *list)
+					if (d != nullptr && d->nameid == alvo) { was.emplace_back(d, d->rate); d->rate = 0; }
+		midgard::banco_changed();
+		check("banco: sem o drop, o item fica sem caminho", alvo != 0 && !was.empty() && midgard::banco_grupo(alvo) == 2);
+		for (auto& [d, rate] : was) d->rate = rate;
+		midgard::banco_changed();
+		check("banco: com o drop de volta, da para conseguir", midgard::banco_grupo(alvo) == 0);
+		bk("10 marca 1 501,502");
+		const bool marcou = has("\"n\":2");
+		bk("11 marca 2 502");
+		bk("12 marca 0 501");
+		bk("13 tudo");
+		check("banco: marcas da conta", marcou && has("\"m\":[\"\",\"dy\"]"));
+		bk("14 marca 3 501");
+		check("banco: marca invalida e recusada", has("err|"));
+		bk("15 marca 0 502");
+		const t_tick t1 = gettick_nocache();
+		midgard::banco_changed();
+		midgard::banco_grupo(501);
+		const int32 ms = static_cast<int32>(DIFF_TICK(gettick_nocache(), t1));
+		ShowInfo("MGT banco: refazer a conta %d ms\n", ms);
+		check("banco: refazer nao trava o servidor", ms < 1500);
+	}
 	{  // Armário de visuais (épico 69): registrar, escolher, mapas, conjuntos, membro do grupo sem client, troca sozinha, desejos.
 		auto ar = [](map_session_data* s, const std::string& t) { midgard::armario_ui(0, s, t.c_str()); };
 		auto has = [](const std::string& t) { return midgard::ui_last_reply.find(t) != std::string::npos; };
@@ -4276,7 +4363,19 @@ void midgard_selftest() {
 		const bool todos = has("ok|") && sd->status.head_top == look(h2) && m2->status.head_top == look(h2);
 		ar(sd, "25 grupo");
 		check("armario: uniforme vale para todos, tambem para quem esta fora, e so para a conta", alheio && todos && has("[150997,\"Fora\",4255,190,0,") && has("[150998,\"Membro\",") && !has("Alheio")
-			&& has("[" + L(h2) + ",-1,0," + L(capa) + "]," + c2 + ",0,0,0,0,\"\"]"));
+			&& has("[" + L(h2) + ",-1,0," + L(capa) + "]," + c2 + ",0,0,0,0,\"\",0,0,0]"));
+		{
+			const auto op = m2->sc.option;
+			m2->sc.option |= OPTION_MADOGEAR | OPTION_FALCON;
+			Sql_QueryStr(mmysql_handle, ("UPDATE `char` SET `option` = " + std::to_string(OPTION_DRAGON1 | OPTION_CART1) + " WHERE `char_id` = 150997").c_str());
+			Sql_QueryStr(mmysql_handle, ("INSERT INTO `sc_data` (`account_id`, `char_id`, `type`, `tick`, `val1`) VALUES (2000001, 150997, " + std::to_string(static_cast<int32>(SC_MADOGEAR)) + ", -1, 2), (2000001, 150997, " + std::to_string(static_cast<int32>(SC_ALL_RIDING)) + ", -1, 1)").c_str());
+			ar(sd, "125 grupo");
+			const bool dentro = has(",\"\"," + std::to_string(OPTION_MADOGEAR) + ",0,0]"), fora = has(",\"\"," + std::to_string(OPTION_DRAGON1) + ",2,1]");
+			check("armario: montaria, tipo do Mado e montaria comprada, no jogo e fora dele", dentro && fora);
+			m2->sc.option = op;
+			Sql_QueryStr(mmysql_handle, "UPDATE `char` SET `option` = 0 WHERE `char_id` = 150997");
+			Sql_QueryStr(mmysql_handle, "DELETE FROM `sc_data` WHERE `char_id` = 150997");
+		}
 		Sql_QueryStr(mmysql_handle, ("INSERT INTO `inventory` (`char_id`, `nameid`, `amount`, `equip`, `identify`) VALUES (150997, " + std::to_string(h1) + ", 1, 256, 1), (150997, " + std::to_string(cos) + ", 1, 1024, 1)").c_str());
 		ar(sd, "26 grupo");
 		check("armario: equipamento de quem esta fora, costume por cima", has(",[" + L(cos) + ",0,0,0],[" + L(h2)));
@@ -4332,7 +4431,7 @@ void midgard_selftest() {
 			const bool usa = has("ok|") && midgard::armario_pilha(sd->id) == p1 && sd->status.head_top == look(h1);
 			ar(sd, "51 vestir 150997" + base + p1);   // o do teste não está na tabela char: a lista do grupo mostra o que está fora
 			ar(sd, "51 grupo");
-			check("armario: camadas entram, aparecem e o lugar continua com o visual dele", usa && has("\"" + p1 + "\"]"));
+			check("armario: camadas entram, aparecem e o lugar continua com o visual dele", usa && has("\"" + p1 + "\",0,0,0]"));
 			bool recusa = true;
 			for (const std::string& t : { x2 + ",2,0,1,h,b", x2 + "," + x2 + ",2,0,1,h,b,3", std::string("0.32000,2,0,1,h,b,3"), std::string("2,0,1,b,h,3"), std::string("2,2,0,1,h,b,3"), std::string("2,0,1,h,b,3,"), std::string("0.01,2,0,1,h,b,3"), std::string("2,0,1,h,b,3');--") }) {
 				ar(sd, "52 vestir " + me + base + t);

@@ -60,6 +60,10 @@
 #ifndef MIDGARD_CAIXAS_HPP
 #define MIDGARD_CAIXAS_HPP
 
+#include <string>
+#include <utility>
+#include <vector>
+
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
@@ -81,6 +85,20 @@ void caixas_abrir(map_session_data* sd, const char* box, int32 self);
 void caixas_boxes_changed();
 /// Item criado que vai ser excluído: sai de todas as listas; se é uma caixa, a lista dela também. false = o banco recusou.
 bool caixas_item_gone(uint32 id);
+/// Uma caixa nossa vista de fora (Banco de itens, #1310): o que sai dela agora e quanto cai.
+struct s_box_view {
+	std::string key;       ///< chave da lista ("t6", "arsenal", "2912355")
+	uint32 item = 0;       ///< o item que é a caixa
+	int64 per_kill = 0;    ///< chance por abate, em 0,001% (0 = não cai sozinha)
+	bool by_class = false; ///< o sorteio olha classe e nível de quem abre
+	double share = 1;      ///< parte do sorteio que é desta lista (costume comum e raro numa caixa só)
+	int64 total = 0;       ///< soma dos pesos
+	std::vector<std::pair<int32, int64>> items;  ///< item, peso
+};
+std::vector<s_box_view> caixas_view();
+/// O que está à venda na loja de cash agora. `cat` = nome da aba em encodeURIComponent ("" = sem aba).
+struct s_cash_view { uint32 item = 0; int32 price = 0; std::string cat; };
+std::vector<s_cash_view> caixas_cash_view();
 int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message);
 
 }  // namespace midgard

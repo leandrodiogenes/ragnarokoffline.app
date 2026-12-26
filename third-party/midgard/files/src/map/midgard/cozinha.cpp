@@ -850,4 +850,23 @@ int32 cozinha_ui(const int32 fd, map_session_data* sd, const char* message) {
 	return 0;
 }
 
+std::vector<s_prato> cozinha_pratos() {
+	std::vector<s_prato> out;
+	if (config_int("cozinha", "enabled", 1) == 0)
+		return out;
+	for (const auto& [id, r] : g_recs) {
+		if (!r.on || r.nameid == 0)
+			continue;
+		s_prato p{ r.nameid, {} };
+		for (const auto& [mat, qty] : r.mats)
+			p.need.emplace_back(mat, static_cast<uint32>(qty));
+		out.push_back(p);
+		if (r.top != 0) {  // o prato caprichado sai da mesma receita
+			p.item = r.top;
+			out.push_back(std::move(p));
+		}
+	}
+	return out;
+}
+
 }  // namespace midgard

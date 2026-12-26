@@ -20,7 +20,8 @@
 //   tenho                               -> {"i":[[item,cópias,com refino, carta ou afixo],...]}   só itens com visual, da conta inteira
 //   reg <lugar>.<view>,...              -> {"n":registrados,"z":zeny pago}   recusa o que a conta não tem
 //   grupo                               -> {"g":[[cid,"nome",classe,base,0 fora|1 no jogo|2 você,sexo,cabelo,cor do cabelo,cor da roupa,roupa,
-//                                          [equipamento ×4],[escolha ×4],conjunto,trocar sozinho,conjunto da cidade,conjunto da caça,0|1 cidade|2 caça,"pilha"],...]}
+//                                          [equipamento ×4],[escolha ×4],conjunto,trocar sozinho,conjunto da cidade,conjunto da caça,0|1 cidade|2 caça,"pilha",
+//                                          option (só os bits que mudam o corpo), tipo do Mado (0 robô, 2 suit), 0|1 montaria comprada],...]}
 //   vestir <cid,...> <t> <m> <b> <c> [pilha] -> {"n":1}   escolha à mão
 //   vestir <cid,...> conj <id>          -> {"n":1}
 //   auto <cid,...> <0|1> <cidade> <caça>-> {"n":1}   conjunto 0 = não trocar naquele lugar; ligado, já veste o conjunto do lugar de agora

@@ -203,6 +203,7 @@ function cabecalho(x) {
 	const ic = $('.mr-ic');
 	ic.textContent = '';
 	$('.mr-central').disabled = !x;
+	$('.mr-banco').disabled = !x || !globalThis.__banco;
 	if (!x) { $('.mr-nome').textContent = 'Nenhum item aberto'; $('.mr-tem').textContent = 'Clique direito num item → Mercado ▸'; return; }
 	const icon = iconBox(x.id);
 	ic.append(icon);
@@ -358,6 +359,7 @@ MercadoRapido.init = function () {
 	this.draggable('.mr-titlebar');
 	$('.mr-close').addEventListener('click', () => this.close());
 	$('.mr-upd').addEventListener('click', () => { if (atual) { const x = abertos.find(a => a.id === atual); if (x) carrega(atual); } });
+	$('.mr-banco').addEventListener('click', () => { if (atual) globalThis.__banco?.open(atual); });
 	$('.mr-central').addEventListener('click', () => { if (atual) globalThis.__mercadoWindow?.openItem?.(atual); });
 	$$('.mr-tabs [data-t]').forEach(b => b.addEventListener('click', () => {
 		prefs.aba = b.dataset.t; prefs.save?.();

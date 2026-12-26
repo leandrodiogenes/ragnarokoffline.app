@@ -417,16 +417,26 @@ std::string estado(map_session_data& sd) {
 	return "ok|{\"on\":" + S(config_int(MODULE, "ligado", 1) != 0) + ",\"preco\":" + S(config_int(MODULE, "preco", 0)) + ",\"camadas\":" + S(camadas()) + ",\"gm\":" + S(pc_get_group_level(&sd) >= GM_LEVEL)
 		+ ",\"me\":" + S(sd.status.char_id) + ",\"v\":[" + lista(a.tem) + "],\"c\":[" + c + "],\"d\":[" + lista(a.quer) + "]}";
 }
+/// O que muda o corpo no client: montaria e roupa de festa (option), tipo do Mado (0 robô, 2 suit) e montaria comprada.
+constexpr uint32 OPTION_CORPO = OPTION_RIDING | OPTION_DRAGON | OPTION_WUGRIDER | OPTION_MADOGEAR | OPTION_FLYING | OPTION_COSTUME;
 std::string grupo_json(map_session_data& sd) {
 	const std::string contas = contas_sql(conta_de(sd));
-	std::vector<std::vector<std::string>> r, e;
-	if (!rows("SELECT `char_id`, `name`, `class`, `base_level`, `sex`, `hair`, `hair_color`, `clothes_color`, `body` FROM `char` WHERE `account_id` IN (" + contas
-			+ ") AND `delete_date` = 0 ORDER BY " + ordem_sql(sd) + "`base_level` DESC, `char_id`", 9, r)
-		|| !rows("SELECT i.`char_id`, i.`nameid`, i.`equip` FROM `inventory` i JOIN `char` c ON c.`char_id` = i.`char_id` WHERE i.`equip` <> 0 AND c.`account_id` IN (" + contas + ")", 3, e))
+	std::vector<std::vector<std::string>> r, e, f;
+	if (!rows("SELECT `char_id`, `name`, `class`, `base_level`, `sex`, `hair`, `hair_color`, `clothes_color`, `body`, `option` FROM `char` WHERE `account_id` IN (" + contas
+			+ ") AND `delete_date` = 0 ORDER BY " + ordem_sql(sd) + "`base_level` DESC, `char_id`", 10, r)
+		|| !rows("SELECT i.`char_id`, i.`nameid`, i.`equip` FROM `inventory` i JOIN `char` c ON c.`char_id` = i.`char_id` WHERE i.`equip` <> 0 AND c.`account_id` IN (" + contas + ")", 3, e)
+		|| !rows("SELECT s.`char_id`, s.`type`, s.`val1` FROM `sc_data` s JOIN `char` c ON c.`char_id` = s.`char_id` WHERE s.`type` IN (" + S(static_cast<int32>(SC_MADOGEAR)) + "," + S(static_cast<int32>(SC_ALL_RIDING)) + ") AND c.`account_id` IN (" + contas + ")", 3, f))
 		return "err|Não consegui ler os personagens; veja o log do servidor.";
 	std::unordered_map<uint32, std::vector<std::pair<t_itemid, uint32>>> equips;
 	for (const auto& x : e)
 		equips[unum(x[0])].emplace_back(unum(x[1]), unum(x[2]));
+	std::unordered_map<uint32, std::pair<int32, bool>> forma;   // quem está fora: tipo do Mado, montaria comprada
+	for (const auto& x : f) {
+		if (num(x[1]) == SC_MADOGEAR)
+			forma[unum(x[0])].first = static_cast<int32>(num(x[2]));
+		else
+			forma[unum(x[0])].second = true;
+	}
 	std::string g;
 	for (const auto& x : r) {
 		const uint32 cid = unum(x[0]);
@@ -440,7 +450,10 @@ std::string grupo_json(map_session_data& sd) {
 		g += (g.empty() ? "[" : ",[") + S(cid) + "," + jstr(s ? s->status.name : x[1].c_str()) + "," + (s ? S(s->status.class_) : S(num(x[2]))) + "," + (s ? S(s->status.base_level) : S(num(x[3])))
 			+ "," + S(s == nullptr ? 0 : s == &sd ? 2 : 1) + "," + S(s ? s->status.sex : (x[4] == "M" ? 1 : 0)) + "," + S(s ? s->status.hair : num(x[5])) + "," + S(s ? s->status.hair_color : num(x[6]))
 			+ "," + S(s ? s->status.clothes_color : num(x[7])) + "," + S(s ? s->status.body : num(x[8])) + ",[" + look_txt(veste) + "],[" + look_txt(c.look) + "]," + S(c.conj)
-			+ "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(s ? tipo_de_lugar(*s) : 0) + ",\"" + c.pilha + "\"]";
+			+ "," + S(c.sozinho ? 1 : 0) + "," + S(c.cidade) + "," + S(c.caca) + "," + S(s ? tipo_de_lugar(*s) : 0) + ",\"" + c.pilha + "\"";
+		const status_change_entry* mado = s ? s->sc.getSCE(SC_MADOGEAR) : nullptr;
+		g += "," + S((s ? static_cast<uint32>(s->sc.option) : unum(x[9])) & OPTION_CORPO) + "," + S(s ? (mado ? mado->val1 : 0) : forma[cid].first)
+			+ "," + S((s ? s->sc.getSCE(SC_ALL_RIDING) != nullptr : forma[cid].second) ? 1 : 0) + "]";
 	}
 	return "ok|{\"g\":[" + g + "]}";
 }

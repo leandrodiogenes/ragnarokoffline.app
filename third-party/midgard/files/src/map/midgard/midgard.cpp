@@ -60,6 +60,7 @@
 #include "forge.hpp"
 #include "album.hpp"
 #include "armario.hpp"
+#include "banco.hpp"
 #include "arsenal.hpp"
 #include "legacy.hpp"
 #include "observatory.hpp"
@@ -922,6 +923,16 @@ const std::vector<s_step>& core_steps() {
 		{ 51, "Armário: conjunto da conta ou só dos personagens marcados", {
 			"ALTER TABLE `midgard_armario_conjunto` ADD COLUMN `donos` varchar(600) NOT NULL DEFAULT '' AFTER `pilha`",
 		} },
+		// Banco de itens (épico 82, banco.hpp): o que a conta quer (1) ou não quer (2) incluir no servidor.
+		{ 52, "Banco de itens: marcas", {
+			"CREATE TABLE IF NOT EXISTS `midgard_banco_marca` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `item_id` int unsigned NOT NULL,"
+			" `marca` tinyint unsigned NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`account_id`, `item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }
@@ -1271,6 +1282,7 @@ void init() {
 	npcedit_init();  // Editor de NPCs (#1204): depois dos monstros criados, que servem de desenho
 	alquimia_init();  // receitas do admin (#1189): depois dos itens criados no editor
 	cozinha_init();  // Cozinha (épico 81): idem
+	banco_init();  // Banco de itens (épico 82): lê os scripts de NPC num thread
 	armario_init();  // Armário de visuais (épico 69): só lê o banco
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
 	size_t on = 0;
@@ -1307,6 +1319,7 @@ void final() {
 	caixas_final();
 	mercado_final();
 	armario_final();
+	banco_final();
 	itemedit_final();
 	mapmobs_final();
 	npcedit_final();
@@ -1497,7 +1510,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

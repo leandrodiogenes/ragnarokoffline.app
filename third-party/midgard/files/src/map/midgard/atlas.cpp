@@ -26,6 +26,7 @@
 #include "../population_engine.hpp"
 #include "../status.hpp"
 #include "album.hpp"
+#include "banco.hpp"
 #include "bestiary.hpp"
 #include "chefes.hpp"
 #include "grupo.hpp"
@@ -877,7 +878,10 @@ int32 atlas_ui(const int32 fd, map_session_data* sd, const char* message) {
 
 void atlas_drops_changed() {
 	g_drop_index_gen = 0;
+	banco_changed();
 }
+
+const std::map<uint16, std::map<uint32, uint32>>& atlas_spawns() { return spawns_now(); }
 
 void atlas_map_loaded(map_session_data& sd) {
 	const auto went = g_went.find(sd.status.char_id);

@@ -64,3 +64,4 @@ DROP TABLE IF EXISTS `midgard_armario_visual`;
 DROP TABLE IF EXISTS `midgard_armario_desejo`;
 DROP TABLE IF EXISTS `midgard_armario_conjunto`;
 DROP TABLE IF EXISTS `midgard_armario_char`;
+DROP TABLE IF EXISTS `midgard_banco_marca`;

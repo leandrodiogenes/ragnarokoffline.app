@@ -1,0 +1,105 @@
+/* Banco de itens (épico 82): só layout; cor só por token. Nada que aparece muda o tamanho de quem está em volta. */
+:host { --ui-mod: #5f9fc4; }
+#BancoWindow { position: relative; width: 1280px; height: 770px; display: flex; flex-direction: column; overflow: hidden; }
+#BancoWindow * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.grow { flex: 1; }
+/* o Common.css do jogo também tem um .ui-btn, claro: sem isto, o botão desligado fica cinza e com brilho branco */
+.ui-btn, .ui-btn:hover, .ui-btn:active, .ui-btn:disabled { box-shadow: none; }
+.ui-btn:disabled { background: var(--ui-btn-bg); border-color: var(--ui-line-2); color: var(--ui-tx); }
+.cut { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
+.bi-bar { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; }
+.bi-bar > .ui-search { flex: 1; min-width: 0; }
+.bi-bar > .ui-select { width: 138px; flex: none; }
+.bi-bar > .bi-wide { width: 208px; }
+.bi-chips .ui-chip { width: 204px; gap: 7px; justify-content: center; }
+.bi-chips .ui-chip[data-st=""] { width: 112px; }
+.bi-chips .ui-chip[data-st="1"] { width: 272px; }
+.bi-chips .ui-chip .n { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.bi-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(640px, 52%, 1000px); gap: var(--ui-gap); }
+
+/* lista e grade: só o que está à vista existe no DOM */
+.bi-list { position: relative; overflow-y: scroll; overflow-x: hidden; outline: none; }
+.bi-pad { position: relative; }
+.bi-none { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; }
+.bi-none .bi-retry { pointer-events: auto; cursor: pointer; }
+.bi-slot { width: 34px; height: 34px; flex: none; display: grid; place-items: center; position: relative; border: 1px solid var(--ui-slot-line); border-radius: 6px; background: var(--ui-slot-bg); }
+.bi-slot > img { max-width: 30px; max-height: 30px; image-rendering: pixelated; }
+.bi-row { position: absolute; left: 0; right: 0; height: 46px; display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, .95fr) 14px 16px; gap: 10px; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--ui-line); cursor: pointer; }
+.bi-row:hover { background: var(--ui-tile-h); }
+.bi-row.on { background: var(--ui-sel); }
+.bi-row.on::before { content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px; border-radius: 2px; background: var(--ui-ac); }
+.bi-from { color: var(--ui-tx-2); }
+.bi-mk { font-weight: 700; color: var(--ui-ac); text-align: center; }
+.bi-mk.m2 { color: var(--ui-tx-3); }
+.bi-tile { position: absolute; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); cursor: pointer; overflow: hidden; }
+.bi-tile:hover { background: var(--ui-tile-h); }
+.bi-tile.on { border-color: var(--ui-ac); background: var(--ui-sel); }
+.bi-tile canvas { display: block; margin: 14px auto 0; image-rendering: pixelated; }
+.bi-tile .bi-dot { position: absolute; right: 4px; top: 4px; }
+.bi-tile .ui-tag { position: absolute; left: 4px; top: 4px; height: 16px; padding: 0 5px; }
+
+/* ficha: cada parte tem altura fixa */
+.bi-card { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.bi-head { height: 58px; flex: none; display: flex; align-items: center; gap: 8px; }
+.bi-head .bi-slot { width: 54px; height: 54px; }
+.bi-head .bi-slot > img { transform: scale(1.6); }
+.bi-head .t { flex: 1; min-width: 0; }
+.bi-head .t b { font-size: calc(var(--ui-fs) + 3px); }
+.bi-head .ui-seg button { width: calc(var(--ui-fs) * 7.4); padding: 0; }   /* largura fixa: a letra da opção ligada é mais larga */
+.bi-look { height: 100px; flex: none; display: grid; grid-template-columns: 84px minmax(0, 1fr) 150px; gap: 12px; align-items: center; padding: 6px 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-panel); }
+.bi-look canvas { display: block; image-rendering: pixelated; }
+.bi-look > div { min-width: 0; }
+.bi-strip { display: flex; gap: 7px; overflow-x: auto; overflow-y: hidden; padding: 4px 0 2px; height: 56px; scrollbar-width: thin; }
+.bi-strip .bi-slot { cursor: pointer; }
+.bi-strip .bi-slot.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
+.bi-slot > .bi-dot { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; font-size: 9px; pointer-events: none; }
+.bi-acts { display: grid; gap: 6px; }
+.bi-best { height: 64px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--t) 40%, transparent); background: color-mix(in srgb, var(--t) 9%, transparent); overflow: hidden; }
+.bi-best.s0 { --t: var(--ui-ok); }
+.bi-best.s1 { --t: var(--ui-warn); }
+.bi-best.s2, .bi-best.s-1 { --t: var(--ui-tx-3); }
+.bi-best .k { width: 72px; flex: none; color: var(--ui-tx-2); font-size: calc(var(--ui-fs) - 1px); line-height: 1.25; }
+.bi-best .bi-slot { width: 30px; height: 30px; }
+.bi-best .ui-btn { flex: none; }
+.bi-step { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 0 1 auto; }
+.bi-step > span:last-child { min-width: 0; }
+.bi-arr { color: var(--ui-tx-3); flex: none; }
+[data-go] { cursor: pointer; }
+.bi-step[data-go]:hover b, tr[data-go]:hover .nm { text-decoration: underline; }
+.bi-ways { flex: 1; min-height: 0; display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 10px; }
+.bi-ways .ui-tabs button { width: 100%; display: flex; gap: 8px; }
+.bi-ways .ui-tabs .c { margin-left: auto; min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.bi-ways .ui-tabs button:disabled { opacity: .4; cursor: default; }
+.bi-pane { overflow-y: scroll; }
+.bi-pane table { table-layout: fixed; }
+.bi-pane td { height: 44px; padding: 4px 10px; vertical-align: middle; }
+.bi-pane td.r { white-space: nowrap; }
+.bi-pane tr.far td > * { opacity: .5; }
+.bi-it { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.bi-it .bi-slot { width: 30px; height: 30px; }
+.bi-it > span:last-child { min-width: 0; flex: 1; }
+.bi-need { display: flex; align-items: center; gap: 6px; padding: 2px 3px 3px 0; }
+.bi-need .bi-slot { width: 28px; height: 28px; cursor: pointer; }
+.bi-need .bi-slot > .bi-dot { width: 11px; height: 11px; font-size: 8px; }
+.bi-need .q { position: absolute; left: 1px; top: -3px; font-size: 10px; font-weight: 700; text-shadow: var(--ui-tx-shadow); pointer-events: none; }
+.bi-tagline .ui-tag { height: 16px; }
+
+.bi-size { display: inline-flex; align-items: center; gap: 8px; color: var(--ui-tx-2); }
+.bi-size .ui-seg button { width: 34px; padding: 0; }
+.bi-size .ui-seg button:disabled { opacity: .45; cursor: default; }
+.bi-count { min-width: 200px; color: var(--ui-tx-2); font-variant-numeric: tabular-nums; }
+.bi-keys { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-tx-3); }
+.bi-putall { min-width: 232px; }
+.bi-helpbox .box { width: min(520px, 92%); }
+.bi-putbox .box { width: min(480px, 92%); }
+.bi-dlg { padding: 4px 14px 14px; display: grid; gap: 9px; color: var(--ui-tx-2); line-height: 1.45; }
+.bi-dlg small { color: var(--ui-tx-3); }
+.bi-dlg .bi-dot { vertical-align: -3px; margin-right: 6px; }
+.bi-sub { display: flex; align-items: center; gap: 8px; padding-left: 24px; }
+.bi-sub .ui-select { width: 240px; }
+.bi-sub .bi-price { width: 84px; }
+
+/* maximizada (WinMax): encosta nas bordas */
+.ui-maxed { border-radius: 0 !important; }

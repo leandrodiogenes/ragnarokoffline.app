@@ -32,6 +32,9 @@
 #ifndef MIDGARD_COZINHA_HPP
 #define MIDGARD_COZINHA_HPP
 
+#include <utility>
+#include <vector>
+
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
@@ -41,6 +44,9 @@ namespace midgard {
 int32 cozinha_ui(const int32 fd, map_session_data* sd, const char* message);
 void cozinha_init();
 void cozinha_final();
+/// Pratos ligados e o que cada um gasta (Banco de itens, #1310).
+struct s_prato { uint32 item; std::vector<std::pair<uint32, uint32>> need; };
+std::vector<s_prato> cozinha_pratos();
 /// Nível de Cozinha da conta.
 int32 cozinha_level(const map_session_data* sd);
 

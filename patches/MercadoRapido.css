@@ -13,7 +13,7 @@
 #MercadoRapido .mr-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 #MercadoRapido .mr-nome { font: bold calc(var(--ui-fs) + 2px) var(--ui-font); color: var(--ui-gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #MercadoRapido .mr-tem { color: var(--ui-tx-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#MercadoRapido .mr-central { flex: none; }
+#MercadoRapido .mr-central, #MercadoRapido .mr-banco { flex: none; }
 
 /* seis números, sempre à vista */
 #MercadoRapido .mr-nums { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }

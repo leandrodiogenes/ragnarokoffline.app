@@ -18,6 +18,7 @@
 #include "../mob.hpp"
 #include "../npc.hpp"
 #include "../script.hpp"
+#include "banco.hpp"
 #include "itemedit.hpp"
 
 extern std::vector<std::string> npc_src_files;  // npc.cpp: os arquivos que o servidor carregou
@@ -207,6 +208,7 @@ void read_item(uint32 id, const item_data& d) {
 }  // namespace
 
 void caixas_jogo_changed(uint32 id) {
+	banco_changed();
 	if (id == 0)
 		g_dirty = true;
 	if (g_dirty)

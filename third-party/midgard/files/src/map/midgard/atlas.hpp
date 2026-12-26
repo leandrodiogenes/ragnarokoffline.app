@@ -27,6 +27,8 @@
 #ifndef MIDGARD_ATLAS_HPP
 #define MIDGARD_ATLAS_HPP
 
+#include <map>
+
 #include <common/cbasetypes.hpp>
 
 class map_session_data;
@@ -40,6 +42,8 @@ int32 atlas_go(const int32 fd, map_session_data* sd, const char* message);
 void atlas_map_loaded(map_session_data& sd);
 /// Um drop foi editado no jogo (#942): o "onde cai" é refeito no próximo pedido, sem esperar os 30 s.
 void atlas_drops_changed();
+/// Mapa -> monstro -> quantos nascem ali, com os MVPs das Caçadas (guardado por 30 s).
+const std::map<uint16, std::map<uint32, uint32>>& atlas_spawns();
 
 }  // namespace midgard
 

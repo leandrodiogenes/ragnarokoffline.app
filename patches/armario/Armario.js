@@ -121,6 +121,19 @@ export function catalog() {
 	})().finally(() => { catting = null; });
 }
 export function reset() { looks = new Map(); cat = null; }
+/** Item editado no Editor de itens: o lugar ou o desenho dele pode ter mudado, e o catálogo é refeito na hora. Mudou só nome, bônus ou preço:
+ *  fica como está. Avisa por onChange; `Armario.visuals` já é o novo. */
+async function edited(ids) {
+	if (!cat && !looks.size) return;   // ninguém usou ainda: vai ler certo na primeira vez
+	const was = ids.map(id => looks.get(id)?.key || ''), had = !!cat;
+	for (const id of ids) looks.delete(id);
+	if (ids.every((id, i) => (look(id)?.key || '') === was[i])) return;
+	reset();
+	if (!had) return;
+	await catalog();
+	emit();
+}
+window.addEventListener('ro-itemedit', event => { edited(event.detail?.ids || []).catch(error => console.error('[Armario]', error)); });
 
 // ---------------------------------------------------------------- coleção
 const setOf = c => ({ id: c[0], name: dec(c[1]) || `Conjunto ${c[0]}`, look: c.slice(2, 6), pile: c[6] || '', who: String(c[7] || '').split(',').filter(Boolean).map(Number) });   // who: vazio = da conta; senão, só estes personagens (#1307)
@@ -215,6 +228,8 @@ window.addEventListener('ro-mobvisual', reset);
 const Armario = {
 	PLACES, ONLY_GEAR, HIDDEN, prefs, setPref, look, state, catalog, reset, load, owned, register, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
 	get data() { return data; },
+	/** O catálogo já lido (o mesmo Map do catalog()), ou null. */
+	get visuals() { return cat; },
 };
 globalThis.__armario = Armario;
 export default Armario;

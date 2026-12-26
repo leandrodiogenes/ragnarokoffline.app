@@ -105,7 +105,7 @@ const set = (node, text) => { if (node && node.textContent !== text) node.textCo
 const put = (node, markup) => { if (node.__markup !== markup) { node.__markup = markup; node.innerHTML = markup; } };
 
 // ---------------------------------------------------------------- dados
-const row = r => ({ cid: r[0], name: r[1], job: r[2], lv: r[3], on: r[4], sex: r[5], hair: r[6], hc: r[7], cc: r[8], body: r[9], eq: r[10], look: r[11], set: r[12], auto: !!r[13], city: r[14], hunt: r[15], where: r[16], pile: r[17] || '' });
+const row = r => ({ cid: r[0], name: r[1], job: r[2], lv: r[3], on: r[4], sex: r[5], hair: r[6], hc: r[7], cc: r[8], body: r[9], eq: r[10], look: r[11], set: r[12], auto: !!r[13], city: r[14], hunt: r[15], where: r[16], pile: r[17] || '', form: { opt: r[18] || 0, mado: r[19] || 0, ride: r[20] || 0, shape: 0 } });
 async function loadPeople() {
 	people = (await Armario.ask('grupo')).g.map(row);
 	if (!person(who)) who = me()?.cid || 0;
@@ -142,7 +142,14 @@ async function afterWear() { await loadPeople(); draw(true); }
 const bodies = new Map();    // aparência -> { entity, ready, loading, retryAt, used }
 const figures = new Map();   // canvas -> { p, opts }
 let made = 0, lastFrame = 0, raf = 0;
-const lookOf = (p, look, pile) => ({ pile: pile || '', job: p.job, sex: p.sex, head: p.hair, headpalette: p.hc, bodypalette: p.cc, body: p.body, accessory2: look[0], accessory3: look[1], accessory: look[2], robe: look[3] });
+/** Montaria, Mado, suit, montaria comprada e transformação. A sua vem do personagem na tela (muda na hora); a dos outros, do servidor. */
+const BODY_OPTIONS = 0x3FED9020;   // os mesmos bits do OPTION_CORPO no armario.cpp
+function formOf(p) {
+	const e = p.on === 2 && Session.Entity;
+	return e ? { opt: e._effectState & BODY_OPTIONS, mado: e._madogearType | 0, ride: e._allRidingState ? 1 : 0, shape: e._job_transform || 0 } : p.form;
+}
+let myForm = '';
+const lookOf = (p, look, pile) => ({ form: formOf(p), pile: pile || '', job: p.job, sex: p.sex, head: p.hair, headpalette: p.hc, bodypalette: p.cc, body: p.body, accessory2: look[0], accessory3: look[1], accessory: look[2], robe: look[3] });
 /** O que aparece: escolha por cima do equipamento; escondido = nada. */
 const seen = (p, look) => look.map((v, i) => (v === HIDDEN ? 0 : v || p.eq[i]));
 function body(look) {
@@ -168,10 +175,12 @@ function animate() {
 	const now = Date.now();
 	if (now - lastFrame >= FRAME) {
 		lastFrame = now;
+		const mine = me(), form = mine ? JSON.stringify(formOf(mine)) : '';
+		if (form !== myForm) { myForm = form; draw(true); }   // montou, desmontou ou trocou de Mado com a janela aberta
 		for (const [canvas, f] of figures) {
 			if (!canvas.isConnected) { figures.delete(canvas); continue; }
 			if (!canvas.offsetParent) continue;   // aba escondida
-			if (f.p.ready) { f.p.entity._pileHot = f.hot?.() ?? -1; drawChar(canvas, f.p.entity, { action: 0, time: now, max: 2, ...f.opts?.() }); }
+			if (f.p.ready) { f.p.entity._pileHot = f.hot?.() ?? -1; drawChar(canvas, f.p.entity, { action: 0, time: now, max: 2, ...f.opts?.(f.p.entity) }); }
 			else if (!f.p.loading && now >= f.p.retryAt) loadBody(f.p);
 		}
 	}
@@ -187,8 +196,12 @@ function figure(canvas, p, look, pile, opts) {
 const DIRS = [[0, 'Frente'], [2, 'Lado'], [4, 'Costas'], [6, 'Lado']];
 // Recorte fixo, com os pés sempre no mesmo ponto: empilhar uma asa grande não muda o tamanho nem o lugar do personagem.
 const footBox = (c, s) => { const w = (c.width - 8) / s, h = (c.height - 8) / s; return { x1: -w / 2, x2: w / 2, y1: -h * .8, y2: h * .2 }; };
-const stageOpts = Object.assign(() => ({ direction: dir, box: footBox($('.am-me'), 2) }), { hot: () => (hot && !$('.am-gear').checked ? cur.rows.findIndex(r => r.u === hot) : -1) });
-const dirOpts = DIRS.map(([d]) => () => ({ direction: d, box: { x1: -56, x2: 56, y1: -118, y2: 8 } }));
+// Montaria é mais larga e mais alta: recorte por tipo (medido em todas), sem mudar com o visual escolhido.
+const FRAMES = { pe: [2, 56, -118, 8], mado: [2, 56, -138, 4], montaria: [1.7, 86, -146, 8], larga: [1.3, 111, -150, 8] };
+const WIDE = new Set([4280, 4281]), PARTY = new Set([22, 26, 27]);   // Dragon Knight e Imperial Guard montados; roupas de festa
+const frameOf = e => FRAMES[!e.costume || PARTY.has(e.costume) ? 'pe' : e._effectState & 0x400000 ? 'mado' : WIDE.has(e.costume) ? 'larga' : 'montaria'];
+const stageOpts = Object.assign(e => ({ direction: dir, box: footBox($('.am-me'), frameOf(e)[0]) }), { hot: () => (hot && !$('.am-gear').checked ? cur.rows.findIndex(r => r.u === hot) : -1) });
+const dirOpts = DIRS.map(([d]) => e => { const [, w, y1, y2] = frameOf(e); return { direction: d, box: { x1: -w, x2: w, y1, y2 } }; });
 function drawMe() {
 	const p = target();
 	if (!p) return;
@@ -930,6 +943,17 @@ icon.init = function () {
 };
 icon.onAppend = function () { Armario.start(); if (keepOpen && !win.__active) win.append(); };
 Armario.onChange(syncKeys);
+Armario.onChange(() => {   // item editado no jogo: o visual pode ter mudado de lugar
+	if (!cat || !Armario.visuals || Armario.visuals === cat) return;
+	cat = Armario.visuals;
+	names.clear();
+	if (sel && !cat.has(sel) && !has(sel)) sel = null;
+	if (!win.__active || !people.length) return;
+	draw(true); drawGrid(true);
+	const now = epoch;   // o que a conta tem também é por lugar: lê de novo, com o de antes na tela até chegar
+	Armario.owned().then(m => { if (now === epoch) { mine = m; drawGrid(true); drawFoot(); } }).catch(() => {});
+});
+window.addEventListener('ro-itemedit', () => names.clear());   // nome editado: a busca
 globalThis.__armarioWindow = win;
 export const armarioIcon = UIManager.addComponent(icon);
 const hotkey = Hotkeys.register({
