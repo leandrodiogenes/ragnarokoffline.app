@@ -212,3 +212,37 @@ test('importar de novo antes de reiniciar: o que o jogo ainda mostra do mapa rem
 	const p = await s.abre({ 'v.zip': z });
 	assert.deepEqual([p.mapas[0].nome, p.mapas[0].texturas.pacote], ['volta', 1]);
 });
+
+test('só ver: o editor recebe o mapa do pacote com os arquivos dele, e nada é gravado', async () => {
+	const { createBridge } = await mod('server/bridge.js'), { createNativos } = await mod('server/nativos.js');
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'importar-')), dir = path.join(base, 'mapas');
+	const cliente = { 'data/mapnametable.txt': 'x', 'data/texture/GRAMA.BMP': 'grama', 'data/arena.gnd': 'a do jogo' };
+	const doCliente = async rel => (cliente[rel] ? Buffer.from(cliente[rel]) : null);
+	const nativos = createNativos({ dir, copias: path.join(base, 'copias'), doCliente });
+	const fetchFalso = async url => { const b = await doCliente(decodeURIComponent(new URL(url).pathname.slice(1))); return { ok: !!b, status: b ? 200 : 404, text: async () => '', arrayBuffer: async () => b }; };
+	const bridge = createBridge({ stateDir: () => base, assetBase: () => 'http://x', fetch: fetchFalso, log: () => {}, nativos });
+	const chama = async (rota, corpo = {}, q = '') => bridge.handle({ method: 'POST', path: rota, query: new URLSearchParams(q), body: Buffer.isBuffer(corpo) ? corpo : Buffer.from(JSON.stringify(corpo)) });
+	const pede = async (...a) => JSON.parse(String((await chama(...a)).body));
+	const f = await mapa('arena', { chao: ['GRAMA.BMP', '워터\\b.bmp'] });
+	const { id } = await pede('api/importar/novo', { nome: 'a.zip' });
+	await pede('api/importar/arquivo', zip({ ...f, 'texture/워터/b.bmp': Buffer.from('agua') }), `id=${id}&nome=a.zip`);
+	const p = await pede('api/importar/ler', { id }), v = await pede('api/importar/ver', { id, chave: p.mapas[0].chave });
+	assert.equal(v.map, 'arena', 'fica com o nome do pacote, mesmo que o jogo já tenha um igual');
+	const arquivo = async (rel, q = `ver=${v.id}`) => { const r = await chama(`asset/${rel}`, {}, q); return r.status === 200 ? r.body : null; };
+	assert.ok((await arquivo('data/arena.gnd')).equals(f['arena.gnd']));
+	assert.equal(String(await arquivo('data/arena.gnd', '')), 'a do jogo', 'sem ?ver= continua o do jogo');
+	assert.equal(String(await arquivo('data/texture/워터/B.bmp')), 'agua');
+	assert.equal(String(await arquivo('data/texture/GRAMA.BMP')), 'grama', 'o que não é do pacote vem do jogo');
+	assert.equal(await arquivo('data/texture/nada.bmp'), null);
+	assert.equal((await pede('api/project', {}, `mod=ver:${v.id}`)).exists, true);
+	assert.match((await pede('api/project', {}, 'mod=ver:velho')).error, /não está mais aberta/);
+	assert.equal((await chama('api/save', { mod: `ver:${v.id}`, files: { 'mod.json': { text: '{}' } } })).status, 500, 'nem o servidor aceita salvar');
+	// de uma vez só, pelo grf-explorer: não derruba o pacote aberto na página
+	const g = await pede('api/importar/ver-pacote', zip(await mapa('outro')), 'nome=mapa-outro.zip');
+	assert.equal(g.map, 'outro');
+	assert.ok(await arquivo('data/outro.gnd', `ver=${g.id}`));
+	assert.ok((await pede('api/importar/ver', { id, chave: p.mapas[0].chave })).id, 'o pacote da página continua aberto');
+	assert.match((await pede('api/importar/ver-pacote', zip({ 'x.gnd': f['arena.gnd'] }), 'nome=x.zip')).error, /falta o x\.gat/);
+	assert.equal(fs.existsSync(dir), false);
+	assert.deepEqual(fs.readdirSync(base), []);
+});

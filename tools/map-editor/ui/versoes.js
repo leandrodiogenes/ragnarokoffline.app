@@ -5,6 +5,9 @@ import { get, post } from './host.js';
 
 export const PREFIXO = 'jogo:';
 export const ehDoJogo = mod => String(mod || '').startsWith(PREFIXO);
+/** ver:<id> (#1391): mapa de um pacote aberto só para ver, pelo Importar mapa. Nada dele é salvo. */
+export const ehSoVer = mod => String(mod || '').startsWith('ver:');
+export const AVISO_VER = 'Este mapa está aberto só para ver: nada é salvo. Para ficar com ele, use Importar na página Importar mapa.';
 let app = null;
 const ready = async () => (app ||= await import('./app.js'));
 

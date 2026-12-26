@@ -14,11 +14,11 @@ import { validate } from '../lib/validate.js';
 import { bakeLightmaps, modelTriangles } from '../lib/lightmap.js';
 import { encodeBmp, resizeImage } from '../lib/image.js';
 import { decodeName } from '../lib/cp949.js';
-import { get, post, createAssets, hostName } from './host.js';
+import { get, post, createAssets, hostName, setVer } from './host.js';
 import { Markers, drawLabels } from './markers.js';
 import { renderPanel, PANEL_TOOLS } from './panels.js';
 import { openDialog, newMapDialog, testDialog } from './dialogs.js';
-import { PREFIXO, ehDoJogo, antesDeSalvar, textoSalvo, preparaBarra } from './versoes.js';   // mapas do jogo (#1053)
+import { PREFIXO, ehDoJogo, ehSoVer, AVISO_VER, antesDeSalvar, textoSalvo, preparaBarra } from './versoes.js';   // mapas do jogo (#1053)
 import { pageCommands } from './remote.js';
 
 const $ = id => document.getElementById(id);
@@ -51,21 +51,21 @@ export function setDirty(on = true) {
 	E.dirty = on;
 	const s = $('save-state');
 	s.hidden = !E.doc;
-	s.textContent = on ? 'Unsaved' : E.savedAt ? `Saved ${E.savedAt.toLocaleTimeString()}` : 'Saved';
-	s.className = on ? 'pill warn' : 'pill ok';
+	s.textContent = ehSoVer(E.mod) ? 'Só visualização' : on ? 'Unsaved' : E.savedAt ? `Saved ${E.savedAt.toLocaleTimeString()}` : 'Saved';
+	s.className = on && !ehSoVer(E.mod) ? 'pill warn' : 'pill ok';
 	document.title = `${on ? '• ' : ''}${E.doc ? E.doc.name + ' — ' : ''}Map editor`;
 }
 
 function syncButtons() {
 	const open = !!E.doc;
-	for (const id of ['btn-save', 'btn-check', 'btn-test', 'btn-versoes']) if ($(id)) $(id).disabled = !open;
+	for (const id of ['btn-save', 'btn-check', 'btn-test', 'btn-versoes']) if ($(id)) $(id).disabled = !open || (id !== 'btn-check' && ehSoVer(E.mod));
 	$('btn-undo').disabled = !E.history || !E.history.undoStack.length;
 	$('btn-redo').disabled = !E.history || !E.history.redoStack.length;
 	$('btn-undo').title = E.history && E.history.undoStack.length ? `Undo ${E.history.undoStack.at(-1).label} (Ctrl+Z)` : 'Undo (Ctrl+Z)';
 	$('btn-redo').title = E.history && E.history.redoStack.length ? `Redo ${E.history.redoStack.at(-1).label} (Ctrl+Shift+Z)` : 'Redo';
 	$('empty').hidden = open;
 	$('map-title').textContent = open ? E.doc.name : 'No map open';
-	$('map-sub').textContent = open ? `${E.doc.gat.width}×${E.doc.gat.height} · ${ehDoJogo(E.mod) ? 'mapa do jogo' : `mod ${E.mod || '(not saved yet)'}`}${E.doc.source && E.doc.source.kind === 'client' ? ` · from ${E.doc.source.map}` : ''}` : '';
+	$('map-sub').textContent = open ? `${E.doc.gat.width}×${E.doc.gat.height} · ${ehSoVer(E.mod) ? 'de um pacote, não está no jogo' : ehDoJogo(E.mod) ? 'mapa do jogo' : `mod ${E.mod || '(not saved yet)'}`}${E.doc.source && E.doc.source.kind === 'client' ? ` · from ${E.doc.source.map}` : ''}` : '';
 	for (const b of document.querySelectorAll('#tools button')) { b.classList.toggle('on', b.dataset.tool === E.tool); b.disabled = !open && b.dataset.tool !== 'map'; }
 }
 
@@ -169,7 +169,7 @@ function setDoc(doc, project) {
 	syncButtons();
 	renderPanel(E);
 	E.redraw = true;
-	try { localStorage.setItem('map-editor:last', JSON.stringify({ mod: E.mod, map: doc.name })); } catch { /* private window */ }
+	if (!ehSoVer(E.mod)) try { localStorage.setItem('map-editor:last', JSON.stringify({ mod: E.mod, map: doc.name })); } catch { /* private window */ }
 }
 
 async function fetchMapFile(map, ext) {
@@ -192,6 +192,7 @@ export async function openMap({ mod, map, as, discard = false, remote = false } 
 	if (!mod && E.context?.nativos) mod = PREFIXO + (as || map);   // o próprio mapa do jogo, sem mod
 	const project = mod ? await get(`api/project?mod=${encodeURIComponent(mod)}`) : null;
 	if (!mod) await post('api/open-mod', { mod: null });
+	setVer(ehSoVer(mod) ? mod.slice(4) : '');
 	E.assets.forget();
 	const [gnd, rsw, gat] = await Promise.all([fetchMapFile(map, 'gnd'), fetchMapFile(map, 'rsw'), fetchMapFile(map, 'gat')]);
 	if (!gnd) throw new Error(`There is no map called ${map} in ${mod ? `the mod ${mod} or ` : ''}your client.`);
@@ -216,6 +217,7 @@ export async function newMap({ mod, name, width = 80, height = 80, texture, disc
 	if (E.context?.nativos) mod = PREFIXO + String(name || '').toLowerCase();
 	if (!mod) throw new Error('A new map needs a mod to live in: give it a name (letters, digits, - and _).');
 	const project = await get(`api/project?mod=${encodeURIComponent(mod)}`);
+	setVer('');
 	E.assets.forget();
 	const doc = createMap({ name, width, height });
 	attachProject(doc, project);
@@ -274,6 +276,7 @@ async function checkOtherMaps() {
 
 export async function save({ silent = false, mod = null, override = false, remote = false } = {}) {
 	if (!E.doc) throw new Error('No map is open.');
+	if (ehSoVer(E.mod)) throw new Error(AVISO_VER);
 	if (mod && mod !== E.mod) {
 		if (!/^[A-Za-z0-9_-]{1,64}$/.test(mod)) throw new Error('A mod name is letters, digits, - and _.');
 		E.mod = mod;
@@ -384,7 +387,7 @@ async function kv(op, key, value) {
 	});
 }
 async function autosave() {
-	if (!E.doc || !E.dirty) return;
+	if (!E.doc || !E.dirty || ehSoVer(E.mod)) return;
 	try {
 		const { mapFiles } = await import('../lib/map.js');
 		await kv('put', RECOVERY, { at: Date.now(), mod: E.mod, name: E.doc.name, files: mapFiles(E.doc), gameplay: E.doc.gameplay, props: E.doc.props, testPoint: E.doc.testPoint, source: E.doc.source });
@@ -905,7 +908,7 @@ async function boot() {
 	window.addEventListener('keydown', onKey);
 	window.addEventListener('keyup', onKey);
 	window.addEventListener('resize', () => { E.redraw = true; });
-	window.addEventListener('beforeunload', e => { if (E.dirty) { autosave(); e.preventDefault(); e.returnValue = ''; } });
+	window.addEventListener('beforeunload', e => { if (E.dirty && !ehSoVer(E.mod)) { autosave(); e.preventDefault(); e.returnValue = ''; } });
 	for (const b of document.querySelectorAll('#tools button')) b.onclick = () => setTool(b.dataset.tool);
 	for (const box of document.querySelectorAll('#layers input[data-layer]')) box.onchange = () => { R.show[box.dataset.layer] = box.checked; if (box.dataset.layer === 'markers') rebuildMarkers(); E.redraw = true; };
 	$('btn-undo').onclick = undo;

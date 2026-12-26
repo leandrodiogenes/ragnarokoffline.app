@@ -29,8 +29,11 @@ export const hostName = HOST.name;
 
 /** A client file's URL, from its path as text ("data/texture/워터/water000.jpg"). */
 export function assetUrl(path) {
-	return 'asset/' + String(path).replace(/\\/g, '/').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+	return 'asset/' + String(path).replace(/\\/g, '/').split('/').filter(Boolean).map(encodeURIComponent).join('/') + (ver ? `?ver=${ver}` : '');
 }
+/** Mapa de pacote aberto só para ver (#1391): os arquivos passam a vir dele. '' volta ao normal. */
+let ver = '';
+export function setVer(id) { ver = id; }
 
 /**
  * The renderer's view of the client's files: bytes, and pictures (BMP and

@@ -171,7 +171,17 @@ export function createBridge(host) {
 
 	const notesFile = mod => path.join(notesDir(), 'projects', `${mod.replace(':', '@')}.json`);
 
+	/** ver:<id> (#1391): um mapa de pacote aberto só para ver. Os arquivos dele vêm com ?ver=<id>, sem mexer no openMod de outra aba. */
+	const deVer = mod => (importar && String(mod || '').startsWith('ver:') ? mod.slice(4) : null);
+	async function assetVer(id, rel) {
+		return importar?.vista(id, rel) || (await assetFromServer(rel)) || host.nativos?.recurso(rel.replace(/^data\//i, ''))?.bytes || null;
+	}
+
 	function readProject(mod) {
+		if (deVer(mod)) {
+			if (importar.vista(deVer(mod), '') === undefined) throw new Error('Esta visualização não está mais aberta. Abra o pacote de novo em Importar mapa.');
+			return { mod, exists: true, manifest: null, scripts: {}, signboards: null, population: null, notes: {} };
+		}
 		const root = doJogo(mod) ? host.nativos.editor(doJogo(mod)) : modDir(mod);
 		const out = { mod, exists: doJogo(mod) ? host.nativos.temMapa(doJogo(mod)) : fs.existsSync(root), manifest: null, scripts: {}, signboards: null, population: null, notes: {} };
 		try { out.manifest = JSON.parse(fs.readFileSync(path.join(root, 'mod.json'), 'utf8')); } catch { /* new */ }
@@ -388,7 +398,7 @@ export function createBridge(host) {
 		try {
 			if (route.startsWith('asset/')) {
 				const rel = route.slice(6);
-				const bytes = await asset(rel);
+				const v = req.query?.get?.('ver'), bytes = v ? await assetVer(v, rel) : await asset(rel);
 				if (!bytes) return text(`no ${rel}`, 404);
 				return { status: 200, type: 'application/octet-stream', body: bytes, cache: 'max-age=600' };
 			}
@@ -401,7 +411,7 @@ export function createBridge(host) {
 			switch (route) {
 				case 'api/search': return json(await search(String(body.filter || '')));
 				case 'api/projects': return json(listProjects());
-				case 'api/project': { const mod = req.query.get('mod'); openMod = mod; return json(readProject(mod)); }
+				case 'api/project': { const mod = req.query.get('mod'); if (!deVer(mod)) openMod = mod; return json(readProject(mod)); }
 				case 'api/open-mod': openMod = body.mod || null; return json({ ok: true });
 				case 'api/save': return json(doJogo(body.mod) ? await saveNativo(body) : save(body));
 				case 'api/maps': return json(await maps());

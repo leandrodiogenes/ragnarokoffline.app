@@ -152,17 +152,18 @@ function textoNome() {
 function rodape() {
 	const q = P ? P.mapas.filter(m => m.marcado) : [], x = q.some(ruim);
 	$('imp').disabled = $('ins').disabled = !!ocupado || !q.length || x;
+	$('ver').disabled = !!ocupado || !P || !!P.mapas[sel]?.erro;
 	$('msg').textContent = ocupado || (!P ? '' : x ? 'Arrume o nome marcado em vermelho.' : q.length ? `${n(q.length, 'mapa', 'mapas')} para importar` : 'Marque pelo menos um mapa.');
 }
 
 // ---- Importar e instalar
 
 let feitos = [];
-function janela(titulo, html, { fechar = true, instalar = false, editor = false } = {}) {
+function janela(titulo, html, { fechar = true, instalar = false, linkEditor = false } = {}) {
 	$('dt').textContent = titulo; $('dp').innerHTML = html;
 	$('dFecha').disabled = !fechar; $('dInst').disabled = !instalar; $('dInst').style.visibility = feitos.length ? '' : 'hidden';
 	const e = $('dEditor'), m = feitos[0]?.nome;
-	if (editor && m) { e.href = editor(m); e.style.visibility = ''; } else { e.removeAttribute('href'); e.style.visibility = 'hidden'; }
+	if (linkEditor && m) { e.href = editor(m); e.style.visibility = ''; } else { e.removeAttribute('href'); e.style.visibility = 'hidden'; }
 	if (!$('dlg').open) $('dlg').showModal();
 }
 $('dlg').oncancel = e => { if ($('dFecha').disabled) e.preventDefault(); };
@@ -182,19 +183,40 @@ async function importa(eInstala) {
 		feitos = r.mapas;
 		for (const f of feitos) existem.add(f.nome);
 		if (eInstala) await instala();
-		else janela('Importado', `${resumo()}<p>Ainda não está no jogo: clique em <b>Instalar no jogo</b> quando quiser.</p>`, { instalar: true, editor: true });
+		else janela('Importado', `${resumo()}<p>Ainda não está no jogo: clique em <b>Instalar no jogo</b> quando quiser.</p>`, { instalar: true, linkEditor: true });
 	} catch (e) { aviso(e.message); }
 	ocupado = ''; marcas();
 }
 async function instala() {
 	janela('Instalando no jogo…', `${resumo()}<p>Leva cerca de um minuto. Pode continuar jogando: nada muda até você reiniciar o servidor. Não feche esta janela.</p>`, { fechar: false });
+	try { await post('api/importar/instalar', { mapas: feitos.map(f => f.nome) }); } catch (e) { return janela('Importado, mas não instalado', `${resumo()}<p>${esc(e.message)}</p>`, { instalar: true, linkEditor: true }); }
+	janela('Importado e instalado', `${resumo()}<p><b>Para valer: Desligar e Ligar o servidor no launcher e abrir o jogo de novo.</b></p><p>Para entrar: procure no <b>Atlas</b> ou use <code>@warp ${esc(feitos[0].nome)}</code>. O mapa começa vazio, sem monstros nem portais.</p>`, { linkEditor: true });
+}
+/**
+ * Abre no editor o mapa escolhido na lista, sem gravar nada no projeto nem no jogo (#1391).
+ * Só chama window.open com o endereço pronto: na janela do launcher ele vai para o navegador do Windows, e um about:blank antes disso
+ * faz o Windows procurar um programa para "about". Lá window.open devolve null mesmo quando deu certo.
+ */
+async function soVer() {
+	const { chave, textura, modelo } = P.mapas[sel];
+	let feito = '';
+	ocupado = 'Abrindo no editor…'; rodape();
 	try {
-		await post('api/importar/instalar', { mapas: feitos.map(f => f.nome) });
-		janela('Importado e instalado', `${resumo()}<p><b>Para valer: Desligar e Ligar o servidor no launcher e abrir o jogo de novo.</b></p><p>Para entrar: procure no <b>Atlas</b> ou use <code>@warp ${esc(feitos[0].nome)}</code>. O mapa começa vazio, sem monstros nem portais.</p>`, { editor: true });
-	} catch (e) { janela('Importado, mas não instalado', `${resumo()}<p>${esc(e.message)}</p>`, { instalar: true, editor: true }); }
+		const r = await post('api/importar/ver', { id: P.id, chave, textura, modelo });
+		const url = new URL(`./?mod=${encodeURIComponent(`ver:${r.id}`)}&map=${r.map}`, location.href).href;
+		if (window.open(url, '_blank') || window.pywebview) feito = `${r.map} aberto no editor, no navegador. Nada foi importado.`;
+		else {   // o navegador bloqueou: um link clicado nunca é bloqueado
+			feitos = [];
+			janela('Pronto para ver', '<p>O navegador não deixou abrir a aba sozinho. Clique em <b>Abrir no editor de mapas</b>.</p><p>Nada foi importado nem instalado.</p>');
+			$('dEditor').href = url; $('dEditor').style.visibility = '';
+		}
+	} catch (e) { aviso(e.message); }
+	ocupado = ''; rodape();
+	if (feito) $('msg').textContent = feito;
 }
 $('imp').onclick = () => importa(false);
 $('ins').onclick = () => importa(true);
+$('ver').onclick = soVer;
 
 // ---- Meus mapas: o que está no jogo, remover e trazer de volta
 

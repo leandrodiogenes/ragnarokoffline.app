@@ -16,7 +16,7 @@ function show(title, body, buttons = [], { wide = false } = {}) {
 	form.replaceChildren(
 		h('div.dh', h('h2', title), h('button.btn.small', { type: 'button', onclick: () => dlg.close() }, '✕')),
 		h('div.db', body),
-		buttons.length ? h('div.df', buttons) : null);
+		...(buttons.length ? [h('div.df', buttons)] : []));
 	dlg.style.width = wide ? 'min(980px, 94vw)' : '';
 	if (!dlg.open) dlg.showModal();
 	return dlg;
@@ -30,6 +30,7 @@ export async function openDialog(E, tab = 'mine') {
 	await appReady();
 	const body = h('div');
 	const tabs = h('div.tabs', [['mine', 'My mods'], ['client', 'Maps in my client'], ['new', 'New map']].map(([id, label]) => h('button', { type: 'button', class: id === tab ? 'on' : '', onclick: () => openDialog(E, id) }, label)));
+	if (E.context?.nativos) tabs.append(h('button', { type: 'button', title: 'Abre a página Importar mapa: escolha o pacote e use Só ver no editor', onclick: () => { close(); window.open('importar.html', '_blank'); } }, 'Pacote (.zip, .grf)…'));   // #1391
 	body.append(tabs);
 	if (tab === 'new') return newMapDialog(E, body);
 	if (tab === 'mine') {

@@ -4,6 +4,8 @@
 //   POST api/importar/arquivo?id=&nome=         corpo = os bytes de um arquivo (o pacote, ou cada arquivo da pasta)
 //   POST api/importar/ler       { id }          -> a conferência de cada mapa (ver `le`)
 //   POST api/importar/importar  { id, mapas: [{ mapa, nome, titulo, textura: 'chao'|'deixar', modelo: 'tirar'|'deixar' }] }
+//   POST api/importar/ver       { id, chave, textura, modelo }   -> { id, map }, abre no editor sem gravar nada (#1391; ver `vista`)
+//   POST api/importar/ver-pacote?nome=           corpo = um zip ou grf -> { id, map }, o mesmo de uma vez só, para o grf-explorer (#1392)
 //   POST api/importar/instalar  { mapas: [nome] }
 //   POST api/importar/meus                      -> { mapas, removidos }, a lista "Meus mapas"
 //   POST api/importar/remover   { map }         tira do jogo (o mapa fica guardado em removidos)
@@ -15,6 +17,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { lePacote } from './pacote.js';
 import { NOME_MAPA, FIXOS } from './nativos.js';
 import { openMap, renameMap, mapFiles } from '../lib/map.js';
@@ -168,8 +171,7 @@ export function createImportar({ nativos, doCliente, mapas, log = () => {} }) {
 
 	async function existentes() { return new Set([...(await mapas()).map(m => m.map).filter(m => !nativos.saiu(m)), ...nativos.lista().flatMap(x => x.maps)]); }
 
-	async function le(id) {
-		const p = pega(id);
+	async function le(p) {
 		if (!(await doCliente('data/mapnametable.txt'))) throw new Error('Ligue o servidor no launcher: preciso dos arquivos do jogo para conferir o pacote.');
 		const tipos = new Set(), entradas = await lePacote(p.arquivos, p.dir, tipos);
 		p.acha = indexa(entradas); p.jogo = new Map(); p.mapas = new Map();
@@ -229,6 +231,44 @@ export function createImportar({ nativos, doCliente, mapas, log = () => {} }) {
 		return { files, doc, trocadas, tirados };
 	}
 
+	/** Tudo o que um mapa conferido leva: { r, m: { files, ... }, proprios: rel -> Buffer }. Serve para importar e para só ver. */
+	async function prepara(p, q) {
+		const r = p.mapas.get(String(q.chave)), m = monta(r, q), proprios = {};
+		for (const [rel, e] of r.proprios) proprios[rel] = e.le();
+		for (const rel of r.out.iguais) if (nativos.recurso(rel)?.mapas.join() === q.nome) proprios[rel] = p.acha(rel).le();   // só este mapa usa: pode atualizar
+		m.files[`data/texture/ui/map/${q.nome}.bmp`] = m.trocadas && r.out.minimapa !== 'pacote' ? Buffer.from(encodeBmp(await desenha(p, m.doc))) : r.bmp;
+		return { r, m, proprios };
+	}
+
+	/** Só ver (#1391): o mapa fica na memória (os 4 últimos), nada vai para o projeto nem para o jogo. O id é sorteado porque o navegador guarda os arquivos. */
+	const vistas = new Map();
+	async function ver(p, { chave: qual, textura, modelo }) {
+		const r = p.mapas?.get(String(qual));
+		if (!r || r.out.erro) throw new Error('Este mapa não pode ser aberto.');
+		const nome = sugere(r.out.mapa, () => false), { m, proprios } = await prepara(p, { chave: qual, nome, textura, modelo }), arquivos = new Map();
+		for (const [rel, b] of Object.entries(proprios)) arquivos.set(chave(rel), b);
+		for (const [rel, b] of Object.entries(m.files)) arquivos.set(chave(rel.replace(/^data\//, '')), b);
+		const v = crypto.randomBytes(6).toString('hex');
+		vistas.set(v, arquivos);
+		for (const velha of [...vistas.keys()].slice(0, -4)) vistas.delete(velha);
+		log(`importar mapa: ${nome} de ${p.nome} aberto só para ver`);
+		return { id: v, map: nome };
+	}
+
+	const pacote = nome => ({ id: String(++seq), dir: fs.mkdtempSync(path.join(os.tmpdir(), 'ragnarok-importar-')), nome: String(nome || 'pacote').slice(0, 120), arquivos: [] });
+	/** Pacote de outro programa, só para ver: não toca no que está aberto na página Importar mapa. Abre o primeiro mapa que servir. */
+	async function verPacote(nome, corpo) {
+		if (!corpo.length) throw new Error('O pacote chegou vazio.');
+		const p = pacote(nome), arquivo = path.join(p.dir, 'arquivo-0');
+		try {
+			p.arquivos.push({ nome: p.nome, arquivo });
+			fs.writeFileSync(arquivo, corpo);
+			const { mapas: l } = await le(p), m = l.find(x => !x.erro);
+			if (!m) throw new Error(`O mapa ${l[0].mapa} não pode ser aberto: ${l[0].erro}.`);
+			return await ver(p, { chave: m.chave });
+		} finally { try { fs.rmSync(p.dir, { recursive: true, force: true }); } catch { /* arquivo em uso: a limpeza do próximo início cuida */ } }
+	}
+
 	async function importa({ id, mapas: pedidos = [] }) {
 		const p = pega(id);
 		if (!p.mapas) throw new Error('Confira o pacote antes de importar.');
@@ -243,11 +283,7 @@ export function createImportar({ nativos, doCliente, mapas, log = () => {} }) {
 		}
 		const feitos = [];
 		for (const q of pedidos) {
-			const r = p.mapas.get(String(q.chave)), m = monta(r, q), proprios = {};
-			for (const [rel, e] of r.proprios) proprios[rel] = e.le();
-			for (const rel of r.out.iguais) if (nativos.recurso(rel)?.mapas.join() === q.nome) proprios[rel] = p.acha(rel).le();   // só este mapa usa: pode atualizar
-			const mini = m.trocadas && r.out.minimapa !== 'pacote' ? Buffer.from(encodeBmp(await desenha(p, m.doc))) : r.bmp;
-			m.files[`data/texture/ui/map/${q.nome}.bmp`] = mini;
+			const { m, proprios, r } = await prepara(p, q);
 			const s = await nativos.importa(q.nome, m.files, proprios, { titulo: String(q.titulo || '').trim().slice(0, 40) || q.nome, origem: `importado de ${p.nome}` });
 			feitos.push({ nome: q.nome, substituiu: s.substituiu, copia: s.copia, proprios: Object.keys(proprios).length, trocadas: m.trocadas, tirados: m.tirados });
 		}
@@ -278,11 +314,13 @@ export function createImportar({ nativos, doCliente, mapas, log = () => {} }) {
 	}
 
 	return {
+		/** Um arquivo de um mapa aberto só para ver: Buffer, null (não é dele: vale o do jogo) ou undefined (a visualização não existe mais). */
+		vista(v, rel) { const a = vistas.get(v); return a && (a.get(chave(rel.replace(/^data\//i, ''))) || null); },
 		async handle(rota, query, corpo) {
 			if (rota === 'novo') {
 				larga();
 				const { nome } = JSON.parse(corpo.toString('utf8') || '{}');
-				atual = { id: String(++seq), dir: fs.mkdtempSync(path.join(os.tmpdir(), 'ragnarok-importar-')), nome: String(nome || 'pacote').slice(0, 120), arquivos: [] };
+				atual = pacote(nome);
 				return { id: atual.id };
 			}
 			if (rota === 'arquivo') {
@@ -291,8 +329,10 @@ export function createImportar({ nativos, doCliente, mapas, log = () => {} }) {
 				fs.writeFileSync(arquivo, corpo);
 				return { ok: true };
 			}
+			if (rota === 'ver-pacote') return verPacote(query.get('nome'), corpo);
 			const b = JSON.parse(corpo.toString('utf8') || '{}');
-			if (rota === 'ler') return le(b.id);
+			if (rota === 'ler') return le(pega(b.id));
+			if (rota === 'ver') return ver(pega(b.id), b);
 			if (rota === 'importar') return importa(b);
 			if (rota === 'instalar') return nativos.instala(b.mapas);
 			if (rota === 'meus') return meus();
