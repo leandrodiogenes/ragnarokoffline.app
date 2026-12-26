@@ -116,9 +116,10 @@ export function serializeHunt(h) {
 		? String(Math.max(1, h.objectives[0]?.goal | 0))
 		: h.objectives.map(o => `${o.id | 0}:${Math.max(1, o.goal | 0)}:${o.level | 0}`).join(',');
 	const r = h.rewards, rw = [];
-	if (r.base > 0) rw.push(`b${r.base | 0}`);
-	if (r.job > 0) rw.push(`j${r.job | 0}`);
-	if (r.zeny > 0) rw.push(`z${r.zeny | 0}`);
+	// Math.floor, nunca "| 0": a EXP de nível alto passa de 32 bits e viraria negativa (#1389).
+	if (r.base >= 1) rw.push(`b${Math.floor(r.base)}`);
+	if (r.job >= 1) rw.push(`j${Math.floor(r.job)}`);
+	if (r.zeny >= 1) rw.push(`z${Math.floor(r.zeny)}`);
 	for (const it of r.items) rw.push(`i${it.id | 0}x${Math.max(1, it.qty | 0)}`);
 	for (const b of r.buffs) rw.push(`s${b.sc | 0}:${Math.max(1, b.sec | 0)}:${b.val | 0}:${cleanLabel(b.label)}`);
 	const classes = String(h.classes || '').replace(/[^f0-9,]/g, '');

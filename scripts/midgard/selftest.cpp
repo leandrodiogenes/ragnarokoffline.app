@@ -4252,6 +4252,11 @@ void midgard_selftest() {
 						npc_event(sd, "MidgardTest::OnCacExpVer", 0);
 						check("cacadas: EXP com o bonus do personagem, a que da bonus primeiro", ok() == 111);
 						status_change_end(sd, SC_EXPBOOST);
+						// #1389: EXP gravada acima de 32 bits (diária e semanal)
+						npc_event(sd, "MidgardTest::OnCacExpGrande", 0);
+						npc_do_atcmd_event(sd, "@cacadasui", "6 claim-all", "cacadas_ctrl::OnRequest");
+						npc_event(sd, "MidgardTest::OnCacExpGrandeVer", 0);
+						check("cacadas: EXP acima de 32 bits e paga inteira", ok() == 11111);
 						sd->battle_status = st;
 						sd->status = cs;
 					}

@@ -246,6 +246,14 @@ S_Cfg:
 	if (.@v$ == "") return getarg(1);
 	return atoi(.@v$);
 
+// Texto -> número de 64 bits (#1389). O atoi do rAthena é de 32 bits: acima de 2.147.483.647 devolve negativo (ou um valor
+// errado), e a EXP das caçadas de nível alto passa disso. Lê em duas partes; vale até 18 algarismos, sem sinal.
+S_Num:
+	.@v$ = getarg(0);
+	.@len = getstrlen(.@v$);
+	if (.@len < 10 || charat(.@v$, 0) == "-") return atoi(.@v$);
+	return atoi(substr(.@v$, 0, .@len - 10)) * 1000000000 + atoi(substr(.@v$, .@len - 9, .@len - 1));
+
 // Regras efetivas = padrões (Settings) sobrescritos pelas do painel, se houver.
 S_LoadRules:
 	// semanal, fragmentos e atualização por nível
@@ -1295,9 +1303,9 @@ S_Admin:
 			explode(.@r$, .@f$[7], ",");
 			for (.@i = 0; .@i < getarraysize(.@r$); .@i++) {
 				.@t$ = charat(.@r$[.@i], 0);
-				if (.@t$ == "b") .@b = atoi(delchar(.@r$[.@i], 0));
-				if (.@t$ == "j") .@j = atoi(delchar(.@r$[.@i], 0));
-				if (.@t$ == "z") .@z = atoi(delchar(.@r$[.@i], 0));
+				if (.@t$ == "b") .@b = callsub(S_Num, delchar(.@r$[.@i], 0));
+				if (.@t$ == "j") .@j = callsub(S_Num, delchar(.@r$[.@i], 0));
+				if (.@t$ == "z") .@z = callsub(S_Num, delchar(.@r$[.@i], 0));
 			}
 			// gravado -> recebido (o getexp multiplica pelo quest rate)
 			.@b = (.@b > 2000000) ? .@b / 100 * .qrate : .@b * .qrate / 100;
@@ -2804,9 +2812,9 @@ S_Pay:
 	for (.@i = 0; .@i < getarraysize(.@r$); .@i++) {
 		.@t$ = charat(.@r$[.@i], 0);
 		.@v$ = delchar(.@r$[.@i], 0);
-		if (.@t$ == "b") .@b += atoi(.@v$);
-		else if (.@t$ == "j") .@j += atoi(.@v$);
-		else if (.@t$ == "z") .@z += atoi(.@v$);
+		if (.@t$ == "b") .@b += callsub(S_Num, .@v$);
+		else if (.@t$ == "j") .@j += callsub(S_Num, .@v$);
+		else if (.@t$ == "z") .@z += callsub(S_Num, .@v$);
 		else if (.@t$ == "i") {
 			deletearray .@x$;
 			explode(.@x$, .@v$, "x");
@@ -2827,13 +2835,15 @@ S_Pay:
 		return "Sem peso ou espaço na mochila para os itens da recompensa.";
 	if (.@z > 0 && Zeny + .@z > MAX_ZENY)
 		return "Você não pode carregar mais zeny.";
+	if (.@b < 0 || .@j < 0)
+		return "A EXP gravada nesta caçada está com valor inválido. Ela continua guardada: não é problema do personagem.";
 	if (.@b > 0 || .@j > 0) {
 		// O getexp já soma o bônus de EXP que ESTE personagem tiver, mas não dá nada (e não avisa) a quem está morto ou no meio
 		// de uma troca de mapa: sem esta conferência a caçada sumiria sem pagar a EXP (#1186). É a primeira coisa a ser paga.
 		if (Hp < 1) return "Personagem morto não recebe EXP. Reviva antes.";
 		.@xn = @mg_xpn;
 		getexp .@b, .@j;
-		if ($@mg_xp_on && @mg_xpn == .@xn) return "O personagem não pôde receber EXP agora. Tente de novo em instantes.";
+		if ($@mg_xp_on && @mg_xpn == .@xn) return "O servidor não aceitou a EXP e nada foi pago. Se estava trocando de mapa, tente de novo; se repetir, é erro da caçada.";
 	}
 	if (.@z > 0) Zeny += .@z;
 	for (.@i = 0; .@i < .@ni; .@i++)

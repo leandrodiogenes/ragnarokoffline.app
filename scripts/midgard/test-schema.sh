@@ -247,6 +247,18 @@ OnCacExpVer:
 	$@mgt_cac = (@mg_xpb - @mgt_b == (100 + 1500) * .@r / 100) + 10 * (@mg_xpj - @mgt_j == 300 * .@r / 100) + 100 * (cc_ac$[0] == "" && cc_ac$[1] == "");
 	debugmes "MGT cacadas EXP: " + $@mgt_cac + " (esperado 111) base +" + (@mg_xpb - @mgt_b) + " classe +" + (@mg_xpj - @mgt_j) + " taxa " + .@r;
 	end;
+OnCacExpGrande:   // #1389: EXP gravada acima de 32 bits (a semanal passa também de 2^32) não pode virar negativa nem ser cortada
+	// Medida na classe: na base o personagem de teste está no nível máximo e para no teto (99.999.999).
+	deletearray cc_ac$; deletearray cc_pg$; deletearray cc_as; deletearray cc_wr$; deletearray cc_ws; deletearray cc_wp$;
+	cc_ac$[0] = "1/prt_fild08/0/0///1002:9:1/b2578822000,j2727409725"; cc_pg$[0] = "9";
+	cc_wr$[0] = "1/prt_fild08/0/0///1002:9:1/b2147483648,j13637048625"; cc_wp$[0] = "9"; cc_ws[0] = 3;
+	@mgt_n = @mg_xpn; @mgt_b = @mg_xpb; @mgt_j = @mg_xpj;
+	end;
+OnCacExpGrandeVer:
+	$@mgt_cac = (@mg_xpn - @mgt_n == 2) + 10 * (cc_ac$[0] == "") + 100 * (cc_ws[0] == 4)
+		+ 1000 * (@mg_xpb > @mgt_b) + 10000 * (@mg_xpj - @mgt_j == 2727409725 + 13637048625);
+	debugmes "MGT cacadas EXP grande: " + $@mgt_cac + " (esperado 11111) entregas +" + (@mg_xpn - @mgt_n) + " base +" + (@mg_xpb - @mgt_b) + " classe +" + (@mg_xpj - @mgt_j);
+	end;
 OnCacTudoVer:
 	$@mgt_cac = (Zeny - @mgt_z == 100 + 20 + 3 + 4000 + 50000) + 10 * (countitem(501) - @mgt_i == 2) + 100 * (cc_done - @mgt_d == 5)
 		+ 1000 * (cc_ac$[0] == "" && cc_ac$[3] == "" && cc_ac$[6] == "") + 10000 * (cc_ac$[1] != "" && cc_ac$[2] != "" && cc_ac$[4] != "" && cc_ac$[5] != "")
