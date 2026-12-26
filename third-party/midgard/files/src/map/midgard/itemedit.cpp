@@ -73,9 +73,11 @@ uint32 g_versao = 0;
 // arquivo mantém o número e muda o nome, então vale na hora e em todo item que o usa.
 constexpr uint32 VIEW_MIN = 9000, VIEW_MAX = 9999;
 constexpr uint32 VIEW_FIRST = 9123;   // 1º View dado: fácil de ler (pedido do usuário)
-struct s_view { char peca = 'h'; std::string file; char cam = 'a'; uint32 versao = 0; };   // peca: h chapéu, r capa; cam: a automática, f frente, t trás
+struct s_view { char peca = 'h'; std::string file; char cam = 'a'; uint32 versao = 0; };   // peca: h chapéu, r capa, a arma, e escudo (#1044); cam: a automática, f frente, t trás
 std::map<uint32, s_view> g_views;
 struct s_sprite { bool on = false; char peca = 'h'; std::string file; uint32 view = 0; char cam = 0; };   // token sp= (view 0 = View novo; cam 0 = não disse)
+bool peca_ok(const std::string& p) { return p == "h" || p == "r" || p == "a" || p == "e"; }
+const char* peca_nome(char p) { return p == 'r' ? "capa" : p == 'a' ? "arma" : p == 'e' ? "escudo" : "chapéu"; }
 bool cam_ok(const std::string& c) { return c == "a" || c == "f" || c == "t"; }
 
 bool run(const std::string& sql) {
@@ -574,7 +576,7 @@ bool load() {
 		if (view < VIEW_MIN || view > VIEW_MAX || !sprite_name(r[2].second))
 			continue;
 		s_view v;
-		v.peca = r[1].second == "r" ? 'r' : 'h';
+		v.peca = peca_ok(r[1].second) ? r[1].second[0] : 'h';
 		v.file = r[2].second;
 		v.versao = static_cast<uint32>(std::strtoul(r[3].second.c_str(), nullptr, 10));
 		v.cam = cam_ok(r[4].second) ? r[4].second[0] : 'a';
@@ -653,7 +655,7 @@ bool write(uint32 id, s_row row, map_session_data* sd) {
 
 // ---------------------------------------------------------------- desenho próprio (#941, DEC-38)
 
-/// Tira o token "sp=<h|r>.<arquivo>.<view|0>[.<a|f|t>]" do pedido; o resto continua em `in`. "" = ok; senão o erro.
+/// Tira o token "sp=<h|r|a|e>.<arquivo>.<view|0>[.<a|f|t>]" do pedido; o resto continua em `in`. "" = ok; senão o erro.
 std::string take_sprite(std::istringstream& in, s_sprite& sp) {
 	std::string tok, rest, err;
 	while (in >> tok) {
@@ -663,7 +665,7 @@ std::string take_sprite(std::istringstream& in, s_sprite& sp) {
 		}
 		std::istringstream p(tok.substr(3));
 		std::string peca, view, cam;
-		if (!std::getline(p, peca, '.') || !std::getline(p, sp.file, '.') || !std::getline(p, view, '.') || (peca != "h" && peca != "r")
+		if (!std::getline(p, peca, '.') || !std::getline(p, sp.file, '.') || !std::getline(p, view, '.') || !peca_ok(peca)
 				|| !sprite_name(sp.file) || !number(view, 0, VIEW_MAX) || (std::getline(p, cam) && !cam_ok(cam))) {
 			err = "Desenho inválido.";
 			continue;
@@ -676,7 +678,7 @@ std::string take_sprite(std::istringstream& in, s_sprite& sp) {
 		if (sp.view && v == g_views.end())
 			err = "O View " + view + " não é de um desenho próprio.";
 		else if (sp.view && v->second.peca != sp.peca)
-			err = "O View " + view + " é de " + (v->second.peca == 'r' ? "capa" : "chapéu") + ".";
+			err = "O View " + view + " é de " + peca_nome(v->second.peca) + ".";
 	}
 	in.clear();
 	in.str(rest);

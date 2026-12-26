@@ -130,7 +130,7 @@ function drawPaths(id, look, classes) {
 			try {
 				if (look.part === 'robe') p = look.view && DB.getRobePath(look.view, job, sex);
 				else if (look.part === 'shield') p = DB.getShieldPath(id, job, sex);
-				else if (look.part === 'weapon') p = DB.getWeaponPath(id, job, sex);
+				else if (look.part === 'weapon') p = DB.getWeaponPath(DB.getWeaponViewID(id) || id, job, sex);   // o visual do item, como no mapa (#1361)
 			} catch { p = null; }
 			if (p) out.push({ path: p, dir: `desenho/${jn}/${s}` });
 		}

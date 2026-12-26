@@ -27,7 +27,8 @@ import ItemUpload, { launcherUrl } from './ItemUpload.js';
 const ME = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');   // esta página
 const RENEW = 15000;   // sinal de vida durante a criação (o launcher espera 120 s)
 const HEAD = 0x100 | 0x200 | 0x1 | 0x400 | 0x800 | 0x1000, ROBE = 0x4 | 0x2000;
-const PLACE = { costume: 0x400 };   // posição do modelo de cada tipo que pode ter desenho, quando o pedido não diz (make_item no itemedit.cpp)
+const WEAPON = 0x2, SHIELD = 0x20;   // as duas mãos = os dois bits: é arma
+const PLACE = { costume: 0x400, arma: WEAPON };   // posição do modelo de cada tipo que pode ter desenho, quando o pedido não diz (make_item no itemedit.cpp)
 const MARK = /^ponte_[0-9a-f]{16}$/;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const local = () => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(globalThis.location.hostname);
@@ -36,6 +37,7 @@ const kinds = new Map();
 export const register = (tipo, handler) => { kinds.set(tipo, handler); };
 const ITEM = { create: (...args) => create(...args), open: id => globalThis.__itemEditor?.open(id, 'visual'), next: 'Só entra no jogo em Criar item…' };
 const SWAP = 'item';   // o que este client diz ao launcher que sabe fazer além dos tipos: trocar o desenho de um item (#1086)
+const GEAR = ['arma', 'escudo'];   // e em que itens ele põe um desenho de volta além de cabeça e capa (#1360)
 const call = async line => JSON.parse(await ItemEditLive.call(line, 20000));
 
 /** Não é culpa do pedido (servidor caiu, personagem saiu): volta para a fila e tenta depois. */
@@ -67,10 +69,10 @@ const CARD = /(^|[\\/])cardbmp[\\/][^\\/]+\.(bmp|png)$/i;
 async function readPack(blob, order, swap = false) {
 	const files = await Intake.unzip(blob, 'O pacote'), notes = [], list = Intake.group(files);
 	if (list.length > 1) throw new No(`O pacote tem ${list.length} desenhos (${list.slice(0, 4).map(d => d.name || 'sem nome').join(', ')}…). Envie um por pedido.`, 'desenho');
-	const loc = order.dados.l ?? PLACE[order.tipo] ?? 0, kind = loc & ROBE ? 'r' : loc & HEAD ? 'h' : '';
+	const loc = order.dados.l ?? PLACE[order.tipo] ?? 0, kind = loc & ROBE ? 'r' : loc & HEAD ? 'h' : loc & WEAPON ? 'a' : loc & SHIELD ? 'e' : '';
 	let d = list[0], set = null;
 	if (d && !kind) {
-		notes.push('O desenho do pacote ficou de fora: desenho próprio só vale para item de cabeça ou de capa.');
+		notes.push('O desenho do pacote ficou de fora: desenho próprio só vale para item de cabeça, capa, arma ou escudo.');
 	} else if (d) {
 		if (d.kind === 'r' && (kind !== 'r' || loc & HEAD)) throw new No('O desenho é de capa (um por classe), e a posição do item não é só Capa. Em dados.l, use 8192 (visual) ou 4 (equipamento).', 'desenho');
 		const r = await EnviarSprite.prepare(d, kind);
@@ -125,7 +127,7 @@ async function swap(order, step) {
 	}
 	if (ficha.novo?.st === 3) throw gone;
 	const draft = ficha.novo?.st === 0, loc = Number(ficha.dt?.l ?? ficha.loc) || 0;
-	if (!(loc & (HEAD | ROBE))) throw new No(`${order.nome} (#${id}) não se veste na cabeça nem na capa: não tem desenho para trocar.`, 'item');
+	if (!(loc & (HEAD | ROBE | WEAPON | SHIELD))) throw new No(`${order.nome} (#${id}) não aparece no personagem: não tem desenho para trocar.`, 'item');
 	const was = order.anterior, row = rows.find(x => x.id === id);
 	// o servidor dá o número de um rascunho descartado a outro: o que esta chave criou ainda é o mesmo?
 	if (draft && was?.rascunho === id && row && !(await same(row, was))) throw new No(`O rascunho #${id} não é mais o que o ${order.origem} criou (foi descartado e o número passou a outro).`, 'item');
@@ -240,7 +242,7 @@ export async function start() {
 			const quit = new AbortController(), look = setInterval(() => { if (ready() !== gm) quit.abort(); }, 1000);   // virou (ou deixou de ser) GM: pergunta de novo
 			let order;
 			try {
-				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}&tipos=${[...kinds.keys(), SWAP].join(',')}&trocas=${[...kinds].filter(([, k]) => k.swaps).map(([t]) => t).join(',')}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
+				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}&tipos=${[...kinds.keys(), SWAP].join(',')}&trocas=${[...[...kinds].filter(([, k]) => k.swaps).map(([t]) => t), ...GEAR].join(',')}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
 			} finally { clearInterval(look); }
 			if (order && ready()) await serve(order);
 			else if (order) await wait(1000);

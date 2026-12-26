@@ -18,7 +18,7 @@
  *   ItemEditLive.stateOf(id)       // item criado no editor (#940): 0 rascunho (só o GM vê), 1 ativo, 2 desativado; null = item do jogo
  *   ItemEditLive.draftEntry(id, { n, i, k })   // o client passa a conhecer um rascunho (lista da janela)
  *   ItemEditLive.forget(id)        // rascunho descartado ou item excluído
- *   ItemEditLive.ownView(view)     // desenho próprio (#941): { k: 'h' | 'r', f: arquivo, c: camada na Capa 'a' | 'f' | 't' } ou null
+ *   ItemEditLive.ownView(view)     // desenho próprio (#941): { k: 'h' chapéu | 'r' capa | 'a' arma | 'e' escudo (#1044), f: arquivo, c: camada na Capa 'a' | 'f' | 't' } ou null
  *   ItemEditLive.spriteName(capa?, view)   // nome do desenho do View naquela posição
  *   ItemEditLive.wearsView(id)     // chapéu ou capa: o desenho é o View
  *   ItemEditLive.followsView(id)   // o ClassNum acompanha o View (item criado ou com View corrigido, sem ClassNum próprio)
@@ -28,6 +28,7 @@
  */
 import DB from 'DB/DBManager.js';
 import ItemTable from 'DB/Items/ItemTable.js';
+import OwnGear from 'DB/Items/OwnGear.js';
 import HatTable from 'DB/Items/HatTable.js';
 import RobeTable from 'DB/Items/RobeTable.js';
 import RobeLayer from 'DB/Items/RobeLayer.js';
@@ -60,12 +61,15 @@ export const onDrops = fn => { dropListeners.add(fn); };
 // chapéu apareceria só depois. O since 0 do login sempre manda a lista inteira e corrige.
 const VIEWS_KEY = 'ItemEditor.desenhos';
 const HAT_PARTS = ['accessory', 'accessory2', 'accessory3'];
-const views = new Map();   // view -> { k: 'h' chapéu | 'r' capa, f: arquivo, c: camada }
+const views = new Map();   // view -> { k: 'h' chapéu | 'r' capa | 'a' arma | 'e' escudo, f: arquivo, c: camada }
+const isGear = k => k === 'a' || k === 'e';   // desenhados pelo item, não pelo View: moram no OwnGear (#1044)
+OwnGear.bind(id => ItemMeta.view(id));
 function setView(view, k, f, c) {
 	const was = views.get(view);
 	if (was && was.k === k && was.f === f && was.c === c) return false;
 	if (was && was.k !== k) dropView(view);
 	views.set(view, { k, f, c });
+	if (isGear(k)) { OwnGear.setView(view, k, f); return true; }
 	RobeLayer.setLayer(view, c);   // o desenho lê a camada a cada quadro: quem está na tela muda na hora
 	if (k === 'r') RobeTable[view] = f;
 	else HatTable[view] = `_${f}`;
@@ -76,6 +80,7 @@ function dropView(view) {
 	const was = views.get(view);
 	if (!was) return false;
 	views.delete(view);
+	if (isGear(was.k)) { OwnGear.dropView(view); return true; }
 	RobeLayer.setLayer(view, 'a');
 	delete (was.k === 'r' ? RobeTable : HatTable)[view];
 	setOwn(was.k, view, false);
@@ -90,15 +95,34 @@ function redress(changed) {
 			const view = e[part];
 			if (changed.has(view) && (part === 'robe' || views.get(view)?.k !== 'r')) e[part] = view;   // desenho de chapéu também veste a Capa
 		}
+		// arma guarda o View; escudo, o número do item
+		if (changed.has(e.weapon)) e.weapon = e.weapon;
+		if (e.shield > 0 && changed.has(OwnGear.viewFor(e.shield, 'e') || OwnGear.viewFor(e.shield, 'a'))) e.shield = e.shield;
 	});
 }
 const camOf = c => (c === 'f' || c === 't' ? c : 'a');
-/** [[view, 'h' | 'r', arquivo, camada], ...]; `all`: a lista é a inteira (o que não veio deixou de existir). */
+/** O tipo da arma e o que desenhar numa classe sem o arquivo, para o View próprio que o item usa (#1044). */
+function baseGear(id) {
+	const view = ItemMeta.view(id), k = OwnGear.get(view)?.k;
+	if (!k) return;
+	const classNum = Number(DB.getItemInfo(id)?.ClassNum) || 0;
+	OwnGear.setBase(view, k === 'e' ? { alt: id } : { type: Math.max(0, ItemMeta.RA_WEAPON.indexOf(ItemMeta.get(id)?.subtype || '')), alt: classNum });
+}
+/** A arma ou o escudo destes itens passou a ter (ou deixou de ter) desenho próprio: quem está na tela com eles desenha de novo.
+ *  `was`: item → o que o jogo punha em `entity.weapon` antes. O servidor também reenvia a aparência, mas pode chegar antes da correção. */
+function rearm(was) {
+	if (!was.size) return;
+	EntityManager.forEach(e => {
+		if (was.has(e._weaponItem) && e.weapon === was.get(e._weaponItem)) e.weapon = DB.getWeaponViewID(e._weaponItem);
+		if (was.has(e.shield)) e.shield = e.shield;
+	});
+}
+/** [[view, 'h' | 'r' | 'a' | 'e', arquivo, camada], ...]; `all`: a lista é a inteira (o que não veio deixou de existir). */
 function applyViews(list, all = false) {
 	const changed = new Set(), seen = new Set();
 	for (const [view, k, f, c] of list || []) {
 		seen.add(Number(view));
-		if (setView(Number(view), k === 'r' ? 'r' : 'h', String(f), camOf(c))) changed.add(Number(view));
+		if (setView(Number(view), 'rae'.includes(k) ? k : 'h', String(f), camOf(c))) changed.add(Number(view));
 	}
 	if (all) for (const view of [...views.keys()]) if (!seen.has(view) && dropView(view)) changed.add(view);
 	if (!changed.size) return;
@@ -110,7 +134,7 @@ try {
 } catch { /* sem a lista guardada, espera o since */ }
 export const ownView = view => views.get(Number(view)) || null;
 /** Nome do desenho de um View na posição: capa usa a RobeTable, menos o desenho próprio de chapéu. */
-export const spriteName = (robe, view) => (robe && ownView(view)?.k !== 'h' ? RobeTable : HatTable)[view] || '';
+export const spriteName = (robe, view) => (isGear(ownView(view)?.k) ? '' : (robe && ownView(view)?.k !== 'h' ? RobeTable : HatTable)[view] || '');
 
 const unpack = text => {
 	try {
@@ -196,6 +220,7 @@ function applyMade(id, raw) {
 	ItemMeta.setLiveView(id, 'w' in f ? f.w : null);
 	ItemMeta.setLiveData(id, data);
 	followView(id, it);
+	baseGear(id);
 	forgetVisual(id);
 }
 export function draftEntry(id, fields) {
@@ -251,6 +276,7 @@ function applyOne(id, raw) {
 	if (has) edits.set(id, fields);
 	else edits.delete(id);
 	followView(id, it);
+	baseGear(id);
 	forgetVisual(id);
 }
 
@@ -284,10 +310,12 @@ export function applySince(body) {
 	const data = typeof body === 'string' ? JSON.parse(body) : body;
 	const ids = [];
 	if (data.vw) applyViews(data.vw, version < 0);
+	const was = new Map((data.d || []).map(([id]) => [Number(id), DB.getWeaponViewID(Number(id))]));
 	for (const [id, fields] of data.d || []) {
 		applyOne(Number(id), fields);
 		ids.push(Number(id));
 	}
+	rearm(was);
 	version = Math.max(version, Number(data.v) || 0);
 	if ('gm' in data) gm = Number(data.gm) === 1;
 	if (data.dd) {
@@ -336,7 +364,9 @@ export function serverEvent(text) {
 /** Depois de um salvamento pela janela: a ficha já voltou; aplica sem esperar o evento. */
 export function applyFicha(ficha, quiet = false) {
 	if (ficha.vw) applyViews([[ficha.vw[0], ficha.vw[1], ficha.vw[2], ficha.vw[4]]]);   // [3] = quantos itens usam
+	const was = new Map([[Number(ficha.id), DB.getWeaponViewID(Number(ficha.id))]]);
 	applyOne(Number(ficha.id), ficha.novo ? { ...ficha.ed, z: ficha.novo.st, k: dataText(ficha.dt) } : ficha.ed || {});
+	rearm(was);
 	if (quiet) return;
 	if (ficha.v > version && version >= 0) sync(true);
 	redraw([ficha.id]);

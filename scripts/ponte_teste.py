@@ -220,6 +220,23 @@ for f in Path(tmp.name).rglob('ro_som_*'):
 r = itens('limpar', {'monstro': 1, 'manter': ['ro_m31234_00000000']})[1]
 check('limpar tira só o som que ninguém cita', r['sons'] == 1 and [f.name for f in (raiz / 'data/wav').glob('*')] == [nomes['a.wav']], r)
 
+# desenho próprio de arma e escudo: um par por classe (#1044)
+gear = lambda peca, keys, id=1207: itens('sprite', {'id': id, 'peca': peca, 'blobs': [b64(b'SP' + b'0' * 40), b64(b'AC' + b'0' * 40)], 'arquivos': {k: 0 if k.endswith('.spr') else 1 for k in keys}})
+par = lambda *jobs: [f'{j}.{e}' for j in jobs for e in ('spr', 'act')]
+s, r = gear('arma', par('m/기사', 'f/기사', 'm/summoner'))
+res = r.get('arquivo', '')
+onde = lambda *p: raiz.joinpath(*[itemfiles._latin(x) for x in p])
+check('arma: um arquivo por classe, com o nome que o client pede', s == 200 and onde('data', 'sprite', '인간족', '기사', f'기사_남_{res}.spr').is_file()
+      and onde('data', 'sprite', '인간족', '기사', f'기사_여_{res}.act').is_file() and onde('data', 'sprite', '도람족', 'summoner', f'summoner_남_{res}.spr').is_file(), r)
+s, r = gear('escudo', par('m/기사'), 2101)
+check('escudo: na pasta dos escudos', s == 200 and onde('data', 'sprite', '방패', '기사', f"기사_남_{r['arquivo']}.act").is_file(), r)
+check('arma sem o par é recusada', gear('arma', ['m/기사.spr'])[0] == 400 and gear('arma', par('base'))[0] == 400 and gear('nuvem', par('m/기사'))[0] == 400)
+s, r2 = gear('arma', par('m/기사'))
+r = itens('limpar', {'id': 1207, 'manter': [r2['arquivo']]})[1]
+left = sorted(f.stem.split('_ro_')[1] for f in raiz.rglob('*_ro_1207_*'))
+check('limpar tira a versão antiga da arma, também a da classe Doram, e deixa a em uso', r['desenhos'] == 1 and set(left) == {r2['arquivo'][3:]}, (r, left))
+check('limpar não mexe no escudo de outro item', len(list(raiz.rglob('*_ro_2101_*'))) == 2)
+
 # fila com o jogo fechado
 check('jogo fechado', call('GET', 'estado')[1]['jogo'] == 'fechado')
 s, one = new(files={'sprite/악세사리/남/남_x.spr': b'SP1', 'item.json': b'{}', 'x.exe': b'MZ'}, extra=1)
@@ -263,7 +280,7 @@ res(A, estado='criando')
 check('pronto', res(A, estado='pronto', rascunho=2912346, avisos=['a'], icone='ro_2912346_00000000')[0] == 200)
 v = call('GET', f'pedidos/{pid}')[1]
 check('consulta do resultado', v['estado'] == 'pronto' and v['rascunho'] == 2912346 and v['avisos'] == ['a'], v)
-check('o pacote saiu do disco', not list(Path(tmp.name).rglob('*.zip')))
+check('o pacote saiu do disco', not list(Path(tmp.name).rglob('fila/*.zip')))
 pid = new()[1]['pedido']
 r = call('GET', f'espera?cliente={A}&gm=1')[1]['pedido']
 check('mesma chave: avisa do rascunho anterior', r['anterior']['rascunho'] == 2912346, r)

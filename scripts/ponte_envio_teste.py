@@ -349,7 +349,7 @@ check('"rascunho" continua recusado, e a recusa manda usar "item"', '"item"' in 
 ponte.HOLD = 0.3
 q = ponte.queue(Path(tmp.name))
 never = lambda: False
-check('estado: o launcher diz o que aceita de volta', q.state()['aceita'] == ['item', 'monstro', 'npc'])
+check('estado: o launcher diz o que aceita de volta', q.state()['aceita'] == ['item', 'monstro', 'npc', 'arma', 'escudo'])
 pid = q.add(back_pack(item=2208))['pedido']
 check('client de antes (sem tipos=item) não recebe o pedido, e o jogo aparece como antigo',
       q.wait(OLD, True, never, 'monstro,npc') == {} and q.view(pid)['jogo'] == 'antigo' and q.state('item')['jogo'] == 'antigo' and q.state()['jogo'] == 'pronto')
@@ -370,6 +370,27 @@ check('rascunho: pronto, aplicado true, e a chave guarda o desenho novo',
 pid = q.add(back_pack(chave='studio:novo'))['pedido']
 check('pedido sem item continua indo para qualquer client', q.wait(OLD, True, never, '').get('pedido', {}).get('id') == pid)
 q.cancel(pid)
+
+# a volta de arma e escudo (#1360): `item`, mas só para o client que sabe
+def gear_back(folder, item=1207):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as z:
+        z.writestr('pedido.json', json.dumps({'v': 1, 'origem': 'sprite-studio', 'chave': f'jogo:item:{item}', 'tipo': 'arma', 'nome': 'Main Gauche', 'item': item}))
+        z.writestr(f'sprite/{folder}/기사/기사_남_item_{item}.spr', b'SP' + b'0' * 50)
+        z.writestr(f'sprite/{folder}/기사/기사_남_item_{item}.act', b'AC' + b'0' * 50)
+    return out.getvalue()
+
+
+for folder, word in (('인간족', 'arma'), ('도람족', 'arma'), ('방패', 'escudo')):
+    q.clients.clear()
+    pid = q.add(gear_back(folder))['pedido']
+    old = q.wait(OLD, True, never, 'monstro,npc,item', 'monstro,npc')
+    was = q.view(pid)['jogo']
+    got = q.wait(GAME, True, never, 'monstro,npc,item', f'monstro,npc,{word}').get('pedido', {})
+    check(f'{word} ({folder}): só o client que sabe recebe', old == {} and was == 'antigo' and got.get('id') == pid and got.get('item') == 1207, (old, was, got))
+    q.cancel(pid)
+check('chapéu com item não pede nada a mais', ponte.needs(ponte.check_zip(back_pack(item=2208))[0]) == {'item'})
+q.clients.clear()
 
 # a volta com `alvo` (#1357)
 mob = lambda **kw: ask(tipo='monstro', **{'nome': 'Um nome bem mais comprido que 23 letras', **kw})
@@ -414,7 +435,7 @@ check('a ida sobrevive ao launcher reabrir', ponte.Queue(q.folder).gone == q.gon
 box = studio.Outbox()
 box.target = lambda: (URL, CODE)
 box.fetch_once()
-check('caixa de saída: a espera diz ao Studio o que se aceita de volta', fake.asked and fake.asked[-1].get('aceita') == ['item,monstro,npc'], fake.asked)
+check('caixa de saída: a espera diz ao Studio o que se aceita de volta', fake.asked and fake.asked[-1].get('aceita') == ['item,monstro,npc,arma,escudo'], fake.asked)
 
 for s in (server, server2, web):
     s.shutdown()

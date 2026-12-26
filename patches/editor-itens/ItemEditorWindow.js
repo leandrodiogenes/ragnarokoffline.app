@@ -912,13 +912,13 @@ function paintFicha() {
 	$('.ie-view').value = has ? draft.w : '';
 	const cape = has && capeOnHead(look);
 	partSeen = has ? { id: sel, part: look?.part || '', cape, sub: subText(look) } : null;
-	const wears = !!look?.part && look.part !== 'weapon' && look.part !== 'shield';
+	const gear = EnviarSprite.isGear(partKind(look)), wears = !!look?.part, mineGear = gear && (ownOf(Number(draft.w)) || null);
 	$('.ie-send').disabled = !wears;
-	$('.ie-vary').disabled = !wears || cape || !(Number(draft.w) || files?.sprite);
+	$('.ie-vary').disabled = !wears || cape || !(Number(draft.w) || files?.sprite || gear);
 	$$('.ie-view, .ie-cls, .ie-gal, .ie-micon, .ie-mart, .ie-mboth, .ie-paste, .ie-vopen, .ie-name, .ie-desc, .ie-fam, .ie-color, .ie-nocolor').forEach(c => (c.disabled = !has));
 	const orig = has ? ItemEditLive.original(sel) : null;
 	$('.ie-vnote').textContent = !has ? ' ' : !look ? (withDraftLook(() => ItemMeta.get(sel))?.type === 'Shadowgear' ? 'Sombra: o jogo não desenha este equipamento no personagem.' : 'Este item não aparece no personagem.')
-		: look.part === 'weapon' || look.part === 'shield' ? 'Arma e escudo: o desenho vem do tipo do item (desenho próprio só para chapéu e capa).'
+		: gear && !files?.sprite ? (mineGear ? `Desenho seu (View próprio)${mineGear.n > 1 ? ` · ${mineGear.n} itens usam` : ''}. Classe sem desenho mostra o do jogo.` : 'Desenho do jogo. Enviar sprite… dá a este item um desenho só dele.')
 			: cape ? (files?.sprite || ItemEditLive.ownView(draft.w) ? `Desenho de capa não aparece na cabeça: ${capeFix()}.`
 				: `O View ${draft.w} é de capa; na cabeça esse número é outro desenho. Escolha ou envie um de chapéu.`)
 			: files?.sprite ? `Desenho novo no rascunho${files.sprite.replace ? ` (troca o do View ${files.sprite.replace})` : ' (ganha um View próprio)'}: vai para o jogo ao Salvar.`
@@ -1398,12 +1398,12 @@ function pickItem(title, onPick, any = false) {   // any: vale também o item ab
 }
 
 // ---------------------------------------------------------------- desenho próprio (#941)
-/** O View é um desenho próprio que este item já usa no servidor? { n: quantos itens usam, k: 'h' chapéu | 'r' capa }. */
+/** O View é um desenho próprio que este item já usa no servidor? { n: quantos itens usam, k: 'h' chapéu | 'r' capa | 'a' arma | 'e' escudo }. */
 function ownOf(view) {
 	const v = ficha?.id === sel ? ficha.vw : null;
 	return view && v?.[0] === view ? { n: v[3], k: v[1] } : null;
 }
-const partKind = look => (look?.part === 'robe' ? 'r' : /^accessory/.test(look?.part || '') ? 'h' : '');
+const partKind = look => EnviarSprite.kindOf(look);
 /** O desenho do rascunho é de chapéu ('h') ou de capa ('r')? O número do View não diz: cada lugar tem a sua tabela. Vale o lugar que o item
  *  tinha quando o desenho foi escolhido (`draft.vk`, posto pelo viewChanged) ou, sem escolha nova, o que está salvo. */
 const drawKind = () => files?.sprite?.set.kind || ItemEditLive.ownView(draft.w)?.k || (!Number(draft.w) ? '' : draft.w !== saved.w && draft.vk || partKind(ItemVisual.lookOf(sel)));

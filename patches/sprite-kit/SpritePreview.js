@@ -6,7 +6,7 @@
  * Nada vai ao servidor nem ao disco. Vale no visualizador e no "Provar no personagem".
  *
  *   import SpritePreview from 'UI/Components/SpriteKit/SpritePreview.js';
- *   const p = SpritePreview.mount({ kind: 'h', read: async key => bytes | null });   // 'h' chapéu, 'r' capa; chaves do SpriteIntake
+ *   const p = SpritePreview.mount({ kind: 'h', read: async key => bytes | null });   // 'h' chapéu, 'r' capa, 'a' arma, 'e' escudo; chaves do SpriteIntake
  *   p.view            // View para pôr no personagem
  *   await p.repaint() // os bytes do `read` mudaram (cor): troca os .spr que estão na tela, sem piscar o personagem
  *   p.release()       // acabou: tira o View e solta as texturas
@@ -19,6 +19,7 @@ import SPR from 'Loaders/Sprite.js';
 import ACT from 'Loaders/Action.js';
 import HatTable from 'DB/Items/HatTable.js';
 import RobeTable from 'DB/Items/RobeTable.js';
+import OwnGear from 'DB/Items/OwnGear.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
 
 export const FIRST = 65001;   // acima de qualquer View de verdade (os próprios vão até 9999)
@@ -31,6 +32,8 @@ const uni = s => (latin && [...s].every(c => c.charCodeAt(0) < 256) ? latin.deco
 export function keyOf(filename) {
 	const segs = uni(filename).split('/'), file = segs.pop(), at = file.lastIndexOf('.'), ext = file.slice(at).toLowerCase(), stem = file.slice(0, at);
 	const sex = segs[segs.length - 1] === '남' ? 'm' : segs[segs.length - 1] === '여' ? 'f' : '';
+	const gear = /^(.+?)_([남여])_ro_previa_\d+$/.exec(stem);   // arma e escudo (#1044)
+	if (gear) return `${gear[2] === '남' ? 'm' : 'f'}/${gear[1]}${ext}`;
 	if (/^[남여]_ro_previa_/.test(stem)) return `${sex}${ext}`;
 	if (/^ro_previa_\d+(_doram)?$/.test(stem)) return `base${stem.endsWith('_doram') ? '_doram' : ''}${ext}`;
 	return `${sex}/${stem.replace(/_[남여]$/, '')}${ext}`;
@@ -56,11 +59,12 @@ Client.localFile = (filename, args, done) => {
 };
 
 export function mount({ kind, read }) {
-	const n = ++seq, view = FIRST + n - 1, name = `ro_previa_${n}`, table = kind === 'r' ? RobeTable : HatTable;
+	const n = ++seq, view = FIRST + n - 1, name = `ro_previa_${n}`, isGear = kind === 'a' || kind === 'e', table = kind === 'r' ? RobeTable : HatTable;
 	live.set(n, { kind, read, view });
 	// fora das listas (não enumerável): a galeria de desenhos percorre a tabela
-	Object.defineProperty(table, view, { value: kind === 'r' ? name : `_${name}`, enumerable: false, configurable: true, writable: true });
-	ItemVisual.setOwn(kind, view, true);
+	if (isGear) OwnGear.setView(view, kind, name);
+	else Object.defineProperty(table, view, { value: kind === 'r' ? name : `_${name}`, enumerable: false, configurable: true, writable: true });
+	if (!isGear) ItemVisual.setOwn(kind, view, true);
 	const files = () => Memory.search(new RegExp(`${name}(?!\\d)`));
 	let running = null, again = false;
 	const swap = async () => {
@@ -82,8 +86,11 @@ export function mount({ kind, read }) {
 		},
 		release() {
 			if (!live.delete(n)) return;
-			delete table[view];
-			ItemVisual.setOwn(kind, view, false);
+			if (isGear) OwnGear.dropView(view);
+			else {
+				delete table[view];
+				ItemVisual.setOwn(kind, view, false);
+			}
 			for (const f of files()) Memory.remove(Renderer.getContext(), f);
 		},
 	};

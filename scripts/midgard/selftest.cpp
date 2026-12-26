@@ -2699,6 +2699,27 @@ void midgard_selftest() {
 			check("itemedit: desenho próprio (View novo, trocar arquivo, histórico, desfazer, em uso, since, boot)", v_new && v_swap && v_hist && v_use && v_undo && v_free
 				&& v_since && v_reset && v_restore && v_boot);
 			check("itemedit: desenho próprio recusa peça errada, View do jogo e nome inválido; capa e rascunho", v_kind && v_game && v_name && v_next && v_draft);
+			// #1044: desenho próprio de arma e escudo: View novo, peça guardada, troca só pela mesma peça, desfazer
+			ie("701 set 1201 sp=a.ro_1201_0a1b2c3d.0.a");
+			const bool g_new = has(",\"a\",\"ro_1201_0a1b2c3d\",1,") && itemdb_search(1201)->look >= 9123;
+			const std::string g_view = std::to_string(itemdb_search(1201)->look);
+			ie("702 set 2101 sp=e.ro_2101_0a1b2c3d." + g_view + ".a");
+			const bool g_bad = has("é de arma");
+			ie("703 set 2101 sp=e.ro_2101_0a1b2c3d.0.a");
+			const bool g_shield = has(",\"e\",\"ro_2101_0a1b2c3d\",1,");
+			ie("704 set 1201 sp=x.ro_1201_0a1b2c3d.0.a");
+			const bool g_kind = has("err|Desenho inválido");
+			ie("705 since 0");
+			const bool g_since = has((g_view + ",\"a\",\"ro_1201_0a1b2c3d\"").c_str());
+			midgard::itemedit_final();
+			itemdb_reload();   // como no boot
+			midgard::itemedit_init();
+			ie("706 get 1201");
+			const bool g_keep = has(",\"a\",\"ro_1201_0a1b2c3d\",1,");
+			ie("707 reset 1201");
+			const bool g_back = has("\"ed\":{}") && itemdb_search(1201)->look < 9000;
+			ie("708 reset 2101");
+			check("itemedit: desenho próprio de arma e escudo", g_new && g_bad && g_shield && g_kind && g_since && g_keep && g_back);
 		}
 		{   // #942: onde cai (drops ao vivo): criar, prêmio de MVP, mudar, tirar, voltar, histórico, desfazer, reload, desativado, excluir
 			auto find = [](uint32 mob, bool mvp, t_itemid id) -> std::shared_ptr<s_mob_drop> {

@@ -5,6 +5,7 @@
   patches/editor-itens/.
 - UI/Components/SpriteKit/ (#941): receber, conferir, recolorir e pré-ver .spr/.act, sem nada de item (o Editor de monstros usa também),
   de patches/sprite-kit/. DB/Items/RobeLayer.js: `setHelm` (desenho de cabeça usado na posição Capa). Core/Client.js: `Client.localFile` (prévia de um desenho que ainda não foi gravado) e `Client.putFile`.
+- DB/Items/OwnGear.js (#1044): desenho próprio de arma e escudo, consultado por WeaponQueries, EquipmentRules, EntityView e OffhandWeapon.
 - MapEngine: prepara a janela e, a cada mapa pronto, pede as correções (só a 1ª vez vai ao servidor) e reabre a janela.
 - ExtensionBridge: transporte @itemedui (ponte por pacote) e o aviso `@@event itemedit <id> <versão>`.
 - Clique direito em item (ItemMenu e ItemSlot), atalho no HotkeyHub e cartão no Esc: o próprio ItemEditorWindow
@@ -73,6 +74,18 @@ def used_effects(root: Path) -> dict:
     return out
 
 
+GEAR = "\nimport OwnGear from 'DB/Items/OwnGear.js'; // editor de itens (#1044)"
+
+
+def swap(s, old, new, marker, path):
+    """Troca `old` por `new` uma vez; sem efeito se `marker` já está lá."""
+    if marker in s:
+        return s
+    if s.count(old) != 1:
+        raise SystemExit(f'editor_itens: {path}: esperava 1x {old!r}, achei {s.count(old)}')
+    return s.replace(old, new)
+
+
 def apply(root: Path, rb: Path):
     dst = rb / 'src/UI/Components/ItemEditor'
     dst.mkdir(parents=True, exist_ok=True)
@@ -82,6 +95,7 @@ def apply(root: Path, rb: Path):
     kit.mkdir(parents=True, exist_ok=True)
     for name in KIT:
         shutil.copyfile(root / 'patches/sprite-kit' / name, kit / name)
+    shutil.copyfile(root / 'patches/editor-itens/OwnGear.js', rb / 'src/DB/Items/OwnGear.js')
     (dst / 'SpecialEffects.js').write_text('// GERADO por scripts/mochila/editor_itens.py do enum EF_* do rAthena (#1040): [id, nome]\n'
                                            f'export default {json.dumps(special_effects(root))};\n', encoding='utf-8', newline='\n')
     (dst / 'UsedEffects.js').write_text('// GERADO por scripts/mochila/editor_itens.py do item_db do rAthena (#1040): nome -> [total, ids...]\n'
@@ -113,6 +127,38 @@ def apply(root: Path, rb: Path):
              "\n\n\t/** Editor (#941): (filename, args, done) => true se responde pelo arquivo (done(data, error, input)); null = ninguém. */\n"
              "\tstatic localFile = null;\n\n\t/** Editor (#941): põe na memória um arquivo já lido, como se tivesse vindo do servidor. */\n"
              "\tstatic putFile(filename, data) {\n\t\tonFileLoaded(data, null, { filename, args: {} });\n\t}", 'static putFile('),
+        ],
+        # desenho próprio de arma e escudo (#1044): o View do item manda no desenho; golpe, som e rastro continuam os do tipo
+        'src/DB/Items/WeaponQueries.js': [
+            (add_after, "import ItemTable from 'DB/Items/ItemTable.js';", GEAR, 'OwnGear.js'),
+            (swap, '\tconst id = Number(itemID);', '\tconst id = OwnGear.get(itemID)?.type ?? Number(itemID); // editor (#1044)', 'OwnGear.get(itemID)'),
+        ],
+        'src/DB/Items/EquipmentRules.js': [
+            (add_after, "import ItemTable from 'DB/Items/ItemTable.js';", GEAR, 'OwnGear.js'),
+            (add_before, '\t\t\t// Shield item ID ranges from official client (CSession_sub_D6EAC0):',
+             "\t\t\tif (OwnGear.viewFor(num, 'e')) return true; // editor (#1044)\n", "return true; // editor (#1044)"),
+            (add_after, '\t\t\tid = shieldId;',
+             "\n\n\t\t\t// editor (#1044): escudo com desenho próprio; classe sem o arquivo segue o caminho do jogo\n"
+             "\t\t\tconst own = OwnGear.viewFor(id, 'e');\n"
+             "\t\t\tif (own) {\n"
+             "\t\t\t\tconst path = !isMounted && OwnGear.path(own, WeaponJobTable[job] || WeaponJobTable[0], gender);\n"
+             "\t\t\t\tif (path) return path;\n"
+             "\t\t\t\tif (own === id) id = OwnGear.get(own).alt || id;\n"
+             "\t\t\t}", "OwnGear.viewFor(id, 'e')"),
+            (add_before, '\t\t\tif (num <= 500) {', '\t\t\tif (OwnGear.get(num)) return DB.getShieldViewID(OwnGear.get(num).alt); // editor (#1044)\n', 'OwnGear.get(num)) return DB'),
+            (add_before, '\t\t\t// A look id that weapontable.lub names is drawn under that name. The',
+             "\t\t\t// editor (#1044): arma com desenho próprio; classe sem o arquivo segue com o que o jogo mostrava\n"
+             "\t\t\tconst own = OwnGear.viewFor(id, 'a');\n"
+             "\t\t\tif (own) {\n"
+             "\t\t\t\tconst path = OwnGear.path(own, baseClass, gender, DB.isDoram(job));\n"
+             "\t\t\t\tif (path) return path;\n"
+             "\t\t\t\tif (own === id) id = OwnGear.get(own).alt || OwnGear.get(own).type;\n"
+             "\t\t\t}\n\n", "OwnGear.viewFor(id, 'a')"),
+            (add_before, '\t\t\t// if less then weapon type.MAX, return the id',
+             "\t\t\tif (OwnGear.viewFor(num, 'a')) return OwnGear.viewFor(num, 'a'); // editor (#1044)\n\n", "return OwnGear.viewFor(num, 'a')"),
+        ],
+        'src/Engine/MapEngine/OffhandWeapon.js': [
+            (add_after, '\tlet weapon = weaponVal || 0;', '\n\tif (entity && (!weapon || (weapon > 500 && DB.getWeaponViewID(weapon) !== weapon))) entity._weaponItem = weapon; // o item, como o servidor manda: editor (#1044)', '_weaponItem'),
         ],
         'src/DB/Items/RobeLayer.js': [
             # desenho próprio feito para a cabeça usado na posição Capa (#941): o client já tem capas assim (IsHelmRobe)
@@ -149,6 +195,13 @@ def apply(root: Path, rb: Path):
              "\n\t\t\t\t\tif (robeAt === 'helmFirst') renderElement(self, self.files.robe, 'head', _position, false); // editor (#941)", "robeAt === 'helmFirst'"),
             (add_after, "\t\t\t\t\t\t\t\trenderElement(self, self.files.body, 'body', _position, true);",
              "\n\t\t\t\t\t\t\t\tif (robeAt === 'helmBody') renderElement(self, self.files.robe, 'head', _position, false); // editor (#941)", "robeAt === 'helmBody'"),
+        ],
+        'src/Renderer/Entity/EntityView.js': [
+            (add_after, "import DB from 'DB/DBManager.js';", GEAR, 'OwnGear.js'),
+            (add_before, '\t\t\t\t\tif (!final && isCurrentRequest()) {\n\t\t\t\t\t\tconst shieldView = ',
+             "\t\t\t\t\tif (isCurrentRequest() && OwnGear.miss(filepath)) { _this[type] = val; return; } // editor (#1044)\n", 'isCurrentRequest() && OwnGear.miss('),
+            (add_after, "\t\t\t\t// if weapon isn't loaded, try to load the default sprite for the weapon type\n\t\t\t\tfunction () {\n\t\t\t\t\tif (!isCurrentRequest()) {\n\t\t\t\t\t\treturn;\n\t\t\t\t\t}",
+             "\n\t\t\t\t\tif (OwnGear.miss(filepath)) { _this[type] = val; return; } // desenho próprio sem esta classe: editor (#1044)", '// desenho próprio sem esta classe'),
         ],
         'src/UI/UIScale.js': [
             (add_after, '\tLootFiltroWindow: TOP_LEFT,', '\n\tItemEditorWindow: TOP_LEFT,', 'ItemEditorWindow: TOP_LEFT'),

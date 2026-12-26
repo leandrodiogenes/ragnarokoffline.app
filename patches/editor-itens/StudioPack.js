@@ -1,9 +1,10 @@
 /**
  * UI/Components/ItemEditor/StudioPack.js — "Enviar para o Studio" (#1300): o item do jogo vai ao Sprite Studio para mexer no desenho.
- * Contratos: ro-source/docs/editor-itens/PONTE-STUDIO.md (cabeça) e PONTE-STUDIO-TIPOS.md (capa). A entrega e os avisos são do StudioSend.js, igual para monstro e NPC.
+ * Contratos: ro-source/docs/editor-itens/PONTE-STUDIO.md (cabeça) e PONTE-STUDIO-TIPOS.md (capa, arma e escudo). A entrega e os avisos são do StudioSend.js, igual para monstro e NPC.
  *
  * - Só GM 99, no PC do launcher, e só item com desenho de cabeça (chapéu, e asa de costume feita como acessório; na Capa também,
- *   quando o desenho é de cabeça) ou de capa, um por classe (#1359). Arma e escudo ainda não vão (#1360).
+ *   quando o desenho é de cabeça) ou de capa, arma e escudo, um por classe (#1359, #1360).
+ * - Arma e escudo: vai o que o jogo mostra para o item. Se for o genérico do tipo, o jogo.json diz (`generico`), e a volta vale só para este item.
  * - Capa: perto de 700 arquivos, metade deles iguais. `byClass` guarda cada arquivo diferente uma vez só, enquanto lê: a maior tem 424 MB com os
  *   repetidos e 29 MB sem.
  * - Monta aqui o pacote do FORMATO-ZIP.md com <nome> = item_<id> e o manifesto `jogo.json`, com os bytes do jogo como estão
@@ -21,6 +22,7 @@ import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import EnviarSprite from './EnviarSprite.js';
 import ItemEditLive from './ItemEditLive.js';
 import ItemImage from './ItemImage.js';
+import SpriteFile from 'UI/Components/SpriteKit/SpriteFile.js';
 import StudioSend, { uni } from './StudioSend.js';
 
 const M = '\ub0a8', F = '\uc5ec';   // 남 e 여
@@ -35,23 +37,28 @@ function headView(id) {
 	if (look.part.startsWith('accessory')) return view;
 	return look.part === 'robe' && (ItemEditLive.ownView(view)?.k === 'h' || RobeLayer.isHelmRobe(view)) ? view : 0;
 }
-/** O que vai deste item: { peca, view } ou null. */
+/** O que vai deste item: { peca, view, key } ou null. `key`: de quem é o desenho, para lembrar que ele não serve. */
 function artOf(id) {
 	const head = headView(id);
-	if (head) return { peca: 'cabeca', view: head };
+	if (head) return { peca: 'cabeca', view: head, key: '' };
 	const look = ItemVisual.lookOf(id), view = Number(look?.view) || 0;
-	return look?.part === 'robe' && view ? { peca: 'capa', view } : null;
+	if (look?.part === 'robe' && view) return { peca: 'capa', view, key: `capa:${view}` };
+	const kind = EnviarSprite.kindOf(look);
+	if (!EnviarSprite.isGear(kind)) return null;
+	const own = ItemEditLive.ownView(view)?.k === kind;
+	return { peca: kind === 'a' ? 'arma' : 'escudo', kind, view: own || kind === 'e' ? view : Number(DB.getItemInfo(id)?.ClassNum) || 0, key: `item:${id}:${own ? view : 0}` };
 }
-const empty = new Set();   // Views de capa sem desenho neste PC, achados num envio
-const NO_ART = 'Esta capa não tem arquivo de desenho neste PC.';
+const unfit = new Map();   // key → por que o desenho não serve, achado num envio
+const NO_ART = 'Esta capa não tem arquivo de desenho neste PC.', NO_GEAR = 'Não achei os arquivos do desenho deste item no jogo.';
+const REAL = 'Este desenho só tem quadros em cor real, que o Studio não edita em arma e escudo.';
 /** '' se dá para mandar; senão o motivo em uma frase. */
 export function reason(id) {
 	if (!id) return 'Escolha um item.';
 	const why = StudioSend.blocked();
 	if (why) return why;
 	const art = artOf(id);
-	if (!art) return 'Por enquanto só vão chapéu, asa e capa: este item não tem um desenho desses.';
-	return art.peca === 'capa' && (empty.has(art.view) || ItemVisual.spriteState(id) === 'no') ? NO_ART : '';
+	if (!art) return 'Este item não aparece no personagem: não tem desenho para enviar.';
+	return unfit.get(art.key) || (art.peca === 'capa' && ItemVisual.spriteState(id) === 'no' ? NO_ART : '');
 }
 
 /** Os nomes dos arquivos dentro do pacote: os do FORMATO-ZIP.md, com <nome> = item_<id> (os mesmos de launcher/envio.py). */
@@ -110,25 +117,37 @@ async function robeOf(view) {
 		if (spr) pairs.set(`${stem}_${key[0] === 'm' ? M : F}`, { spr, act });
 	}
 	const out = await byClass(pairs);
-	if (!Object.keys(out.classes).length) { empty.add(view); throw new Error(NO_ART); }
-	return out;
+	if (!Object.keys(out.classes).length) { unfit.set(`capa:${view}`, NO_ART); throw new Error(NO_ART); }
+	return { ...out, original: uni(String(DB.getRobePath(view, 0, 1)).split('/').at(-3)) };
+}
+/** Arma e escudo: o par de cada classe, como o jogo os mostra para este item. */
+async function gearOf(kind, id, key) {
+	const g = await EnviarSprite.fromGear(kind, id), pairs = new Map();
+	for (const [k, act] of g.files) {
+		const spr = k.endsWith('.act') && g.files.get(k.replace(/act$/, 'spr'));
+		if (spr) pairs.set(`${k.slice(2, -4)}_${k[0] === 'm' ? M : F}`, { spr, act });
+	}
+	const out = await byClass(pairs), no = why => { unfit.set(key, why); throw new Error(why); };
+	if (!Object.keys(out.classes).length) no(NO_GEAR);
+	if (out.entries.filter(e => e.name.endsWith('.spr')).every(e => !SpriteFile.spr(e.data).indexed)) no(REAL);
+	return { ...out, original: g.name, generico: g.generic };
 }
 
 /** Monta o pacote do item: { blob, manifesto }. Joga Error com o motivo. */
 export async function build(id) {
-	const { peca, view } = artOf(id) || {};
-	if (!view) throw new Error(reason(id) || 'Este item não tem um desenho para enviar.');
+	const { peca, view, kind, key } = artOf(id) || {};
+	if (!peca) throw new Error(reason(id) || 'Este item não tem um desenho para enviar.');
 	let ficha;
 	try { ficha = JSON.parse(await ItemEditLive.call(`get ${id}`, 20000)); } catch (error) { throw new Error(`Não consegui ler a ficha do item: ${error.message || error}`); }
 	const it = DB.getItemInfo(id), res = it.identifiedResourceName || '', head = peca === 'cabeca', where = head ? names(id) : LOOSE;
 	const entries = [], arquivos = head ? { vestido: {} } : {}, faltou = [];
 	const add = (name, data) => entries.push({ name, data });
-	let original = '';
+	let original = '', generico;
 	if (!head) {
-		const robe = await robeOf(view);
-		arquivos.classes = robe.classes;
-		entries.push(...robe.entries);
-		original = uni(String(DB.getRobePath(view, 0, 1)).split('/').at(-3));
+		const art = kind ? await gearOf(kind, id, key) : await robeOf(view);
+		arquivos.classes = art.classes;
+		entries.push(...art.entries);
+		({ original, generico } = art);
 	} else for (const [s, sex] of [['m', 1], ['f', 0]]) {
 		const path = DB.getHatPath(view, sex);
 		const spr = path && await ItemImage.fetchBytes(`${path}.spr`), act = spr && await ItemImage.fetchBytes(`${path}.act`);
@@ -155,7 +174,7 @@ export async function build(id) {
 		nome: String(it.identifiedDisplayName || ficha.nome || `Item ${id}`).slice(0, 100),
 		descricao: String(Array.isArray(desc) ? desc.join('\n') : desc || '').slice(0, 20000),
 		dados: Object.fromEntries(DATA.filter(k => Number.isFinite(ficha.dt?.[k])).map(k => [k, Math.trunc(ficha.dt[k])])),
-		desenho: { peca, view, proprio: !!ItemEditLive.ownView(view), original },
+		desenho: { peca, view, proprio: !!ItemEditLive.ownView(view), original, ...(kind ? { generico } : {}) },
 		arquivos, faltou, gerado: new Date().toISOString(),
 	};
 	return { blob: StudioSend.pack(manifesto, entries), manifesto };
@@ -169,7 +188,7 @@ export async function send(id, ui = {}) {
 	const { peca } = artOf(id);
 	await StudioSend.send({
 		key: `item:${id}`, name: DB.getItemInfo(id).identifiedDisplayName || `#${id}`, peca, toast: ui.toast,
-		...(peca === 'capa' ? { wait: 'Juntando o desenho de todas as classes: leva alguns segundos.' } : {}),
+		...(peca !== 'cabeca' ? { wait: 'Juntando o desenho de todas as classes: leva alguns segundos.' } : {}),
 		build: async () => (await build(id)).blob, kept: 'O item do jogo não mudou.',
 	});
 }

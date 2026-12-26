@@ -1,5 +1,5 @@
 /**
- * UI/Components/ItemEditor/EnviarSprite.js — "Enviar sprite…" e "Variar a cor…" da aba Visual (#941): chapéu e capa.
+ * UI/Components/ItemEditor/EnviarSprite.js — "Enviar sprite…" e "Variar a cor…" da aba Visual (#941): chapéu, capa, arma e escudo (#1044).
  *
  * Recebe .spr + .act, .zip ou pasta de pacote (SpriteIntake), confere (SpriteFile), mostra no personagem antes de gravar (SpritePreview) e
  * deixa variar a cor (SpriteColor). Nada é gravado aqui: "Usar este desenho" põe o desenho no rascunho da ficha e o Salvar manda ao
@@ -8,18 +8,26 @@
  * Item de capa aceita os dois desenhos: o de capa (um por classe) e o de chapéu, que fica preso à cabeça e vale para todas as classes (asas de
  * costume costumam vir assim). O contrário não: item de cabeça só aceita desenho de chapéu.
  *
+ * Arma e escudo têm um desenho por classe, como a capa, mas sem o .spr compartilhado; classe sem desenho continua com o que o jogo mostra.
+ *
  *   const enviar = EnviarSprite.create(ctx);
  *   enviar.open()                 // escolher ou arrastar
  *   enviar.open({ drop: dt })     // já com o que foi solto na aba Visual
  *   enviar.open({ vary: true })   // variação de cor do desenho atual (seu ou do jogo)
  *   await EnviarSprite.upload(id, set, url) → nome do arquivo   // o Salvar chama
  *   await EnviarSprite.fromView('h' | 'r', View, status)          // o desenho que o jogo tem: Map chave do SpriteIntake → { path, read }
+ *   await EnviarSprite.fromGear('a' | 'e', item, status)          // o mesmo para arma e escudo: { files, name, generic }
+ *   EnviarSprite.kindOf(look)                                     // a peça do item (ItemVisual.lookOf): 'h', 'r', 'a', 'e' ou ''
  *   await EnviarSprite.prepare(d, 'h' | 'r') e readPics(d)       // conferir sem a tela: a ponte de rascunhos (#1084) usa
  */
 import DB from 'DB/DBManager.js';
 import HatTable from 'DB/Items/HatTable.js';
 import RobeTable from 'DB/Items/RobeTable.js';
 import RobeLayer from 'DB/Items/RobeLayer.js';
+import OwnGear from 'DB/Items/OwnGear.js';
+import ShieldTable from 'DB/Items/ShieldTable.js';
+import WeaponTable from 'DB/Items/WeaponTable.js';
+import WeaponJobTable from 'DB/Jobs/WeaponJobTable.js';
 import ItemVisual, { SEX_LOCK } from 'UI/Components/ItemVisual/ItemVisual.js';
 import SpriteFile from 'UI/Components/SpriteKit/SpriteFile.js';
 import Intake, { fixName } from 'UI/Components/SpriteKit/SpriteIntake.js';
@@ -27,7 +35,10 @@ import SpriteColor from 'UI/Components/SpriteKit/SpriteColor.js';
 import SpritePreview from 'UI/Components/SpriteKit/SpritePreview.js';
 import ItemImage from './ItemImage.js';
 
-const PART = { h: 'chapéu', r: 'capa' };
+const PART = { h: 'chapéu', r: 'capa', a: 'arma', e: 'escudo' };
+const PIECE = { h: 'chapeu', r: 'capa', a: 'arma', e: 'escudo' };   // as palavras do launcher
+export const kindOf = look => ({ robe: 'r', weapon: 'a', shield: 'e' }[look?.part] || (/^accessory/.test(look?.part || '') ? 'h' : ''));
+export const isGear = kind => kind === 'a' || kind === 'e';
 const SEX = { m: 'macho', f: 'fêmea' };
 const MAX_LIST = 300;
 const MAX_GROUND = 4 * 1024 * 1024;   // sprite no chão: vai com as imagens (MAX_FILE no itemfiles.py)
@@ -148,6 +159,27 @@ function fillRobe(files, notes, errors) {
 	if (miss.length) notes.push(`Faltam ${miss.length} de ${all} classes (nelas a capa não aparece): ${miss.slice(0, 12).join(', ')}${miss.length > 12 ? ` e mais ${miss.length - 12}` : ''}.`);
 	return keys;
 }
+/** Arma e escudo: um par por classe. O jogo tem perto de 60 desenhos de classe; as evoluções usam o da classe de origem. */
+function fillGear(files, notes, errors) {
+	const keys = new Map(), has = s => [...keys.keys()].some(k => k.startsWith(`${s}/`));
+	let half = 0;
+	for (const [k, f] of files) {
+		const pair = k.endsWith('.act') ? k.replace(/act$/, 'spr') : k.replace(/spr$/, 'act');
+		if (files.has(pair)) keys.set(k, f); else half++;
+	}
+	if (!keys.size) { errors.push('Não achei nenhuma classe com .spr e .act. Envie a pasta (ou .zip) com um par <classe>_남_<nome> / <classe>_여_<nome> para cada uma.'); return keys; }
+	for (const [s, o] of [['m', 'f'], ['f', 'm']]) {
+		if (has(s)) continue;
+		for (const [k, f] of [...keys]) if (k.startsWith(`${o}/`)) keys.set(s + k.slice(1), f);
+		notes.push(`Só veio o desenho de ${SEX[o]}: vale para os dois sexos.`);
+	}
+	if (half) notes.push(`${half} arquivo(s) sem o par (.spr e .act da mesma classe) ficaram de fora.`);
+	const got = new Set([...keys.keys()].map(k => k.slice(2, -4).toLowerCase())), jobs = ItemVisual.allJobs();
+	const miss = jobs.filter(([, id]) => !got.has(fixName(WeaponJobTable[id] || WeaponJobTable[0]).toLowerCase())).map(([name]) => name);
+	const names = [...new Set(miss)];   // normal, trans e bebê têm o mesmo nome
+	if (miss.length) notes.push(`Sem desenho para ${miss.length} de ${jobs.length} classes: nelas continua o que o jogo já mostra. ${names.slice(0, 12).join(', ')}${names.length > 12 ? ` e mais ${names.length - 12}` : ''}.`);
+	return keys;
+}
 /** Confere os arquivos do desenho. Capa: todos os pares, com o aviso contado uma vez. */
 async function check(set, status) {
 	const errors = [], warns = new Map(), seen = new Set();
@@ -162,13 +194,13 @@ async function check(set, status) {
 		if (seen.has(pair[0]) && seen.has(pair[1])) continue;
 		pair.forEach(f => seen.add(f));
 		if (n % 10 === 0) { status(`Conferindo ${n} de ${acts.length}…`); await breathe(); }
-		const r = SpriteFile.inspect(await set.raw(sprKey), await set.raw(key), { anchors: set.kind === 'h' });
+		const r = SpriteFile.inspect(await set.raw(sprKey), await set.raw(key), { anchors: set.kind === 'h', ...(isGear(set.kind) ? { actions: [] } : {}) });   // arma só tem desenho em guarda e atacando: pose vazia é normal
 		info = info || r.info;
-		const who = set.kind === 'r' ? `${key.slice(2, -4)}, ${SEX[key[0]]}` : same ? '' : SEX[key[0]];
+		const who = set.kind !== 'h' ? `${key.slice(2, -4)}, ${SEX[key[0]]}` : same ? '' : SEX[key[0]];
 		for (const e of r.errors) if (errors.length < 6) errors.push(e + mark(who));
 		for (const w of r.warns) warns.set(w, [...(warns.get(w) || []), who]);
 	}
-	if (set.kind === 'r' && !errors.length) {   // capa pesa: o tamanho aparece antes de gravar
+	if (set.kind !== 'h' && !errors.length) {   // capa pesa: o tamanho aparece antes de gravar
 		let total = 0;
 		for (const key of set.keys.keys()) total += (await set.raw(key))?.length || 0;
 		info = `${set.keys.size} arquivos, ${SpriteFile.size(total)} por versão · ${info}`;
@@ -203,6 +235,26 @@ export async function fromView(kind, view, status = () => {}) {
 	}
 	return files;
 }
+/** A arma ou o escudo como o jogo os mostra para este item: o desenho próprio, o que o jogo tem para ele ou o genérico do tipo (`generic`). */
+export async function fromGear(kind, id, status = () => {}) {
+	const latin = s => fixName(String(s || '')).replace(/^_/, ''), own = OwnGear.get(OwnGear.viewFor(id, kind))?.f || '';
+	const view = kind === 'a' ? Number(DB.getItemInfo(id)?.ClassNum) || 0 : 0, type = kind === 'a' ? DB.getWeaponType(id, true) : DB.getShieldViewID(id);
+	const tries = [[own, false], kind === 'a' ? [view !== type && latin(WeaponTable[view]), false] : [`${id}_방패`, false], [latin(kind === 'a' ? WeaponTable[type] : ShieldTable[type]), true]];
+	status('Procurando os arquivos do desenho…');
+	for (const [name, generic] of tries) {
+		if (!name) continue;
+		const files = new Map(), tail = `_${name}.`.toLowerCase();
+		const lines = await ItemVisual.searchFiles(`${kind === 'a' ? '(인간족|도람족)' : '방패'}.*_${name}\\.(spr|act)$`);
+		for (const line of lines.map(l => l.trim().replace(/\\/g, '/')).filter(Boolean)) {
+			const file = fixName(line.split('/').pop()), m = /^(.+?)_(남|여)_(.+)\.(spr|act)$/i.exec(file);
+			if (!m || `_${m[3]}.`.toLowerCase() !== tail) continue;   // "_검" também casaria com "_검_검"
+			const key = `${m[2] === '남' ? 'm' : 'f'}/${m[1]}.${m[4].toLowerCase()}`;
+			if (!files.has(key)) files.set(key, { path: line, size: 0, read: () => ItemImage.fetchBytes(line) });
+		}
+		if (files.size) return { files, name, generic };
+	}
+	return { files: new Map(), name: '', generic: false };
+}
 const KO = { 남: '\xb3\xb2', 여: '\xbf\xa9' };
 let latinOf = null;   // nome da classe legível → como o client o escreve
 function gamePath(view, key) {
@@ -227,7 +279,8 @@ function toLatin(text) {
 
 /** Do desenho achado no pacote ao desenho pronto para gravar: { set, errors, warns, info } (set = null se tem erro). Usado também pela ponte (#1084). */
 export async function prepare(d, itemKind, status = () => {}) {
-	const notes = [], errors = [], set = makeSet(d.kind, d.name, (d.kind === 'r' ? fillRobe : fillHat)(d.files, notes, errors));
+	const notes = [], errors = [], set = makeSet(d.kind, d.name, (isGear(d.kind) ? fillGear : d.kind === 'r' ? fillRobe : fillHat)(d.files, notes, errors));
+	if (itemKind && d.kind !== itemKind && !(itemKind === 'r' && d.kind === 'h')) errors.push(`O desenho é de ${PART[d.kind]}, e este item é ${PART[itemKind]}.`);
 	if (itemKind === 'r' && d.kind === 'h' && !errors.length) notes.unshift('Desenho feito para a cabeça: na capa ele fica preso à cabeça e vale para todas as classes.');
 	const r = errors.length ? { errors, warns: [], info: '' } : await check(set, status);
 	return { ...r, set: r.errors.length ? null : set, warns: [...notes, ...r.warns] };
@@ -273,8 +326,10 @@ export async function upload(id, set, url, status = () => {}) {
 	status('Gravando os arquivos…');
 	let r;
 	try {
-		r = await fetch(url, { method: 'POST', cache: 'no-store', body: JSON.stringify({ id, peca: set.kind === 'r' ? 'capa' : 'chapeu', blobs, arquivos }), headers: { 'content-type': 'text/plain' } });
-	} catch {
+		if (isGear(set.kind) && !(await (await fetch(url.replace(/sprite$/, 'estado'), { cache: 'no-store' })).json()).arma) throw new Error('antigo');
+		r = await fetch(url, { method: 'POST', cache: 'no-store', body: JSON.stringify({ id, peca: PIECE[set.kind], blobs, arquivos }), headers: { 'content-type': 'text/plain' } });
+	} catch (error) {
+		if (error.message === 'antigo') throw new Error('O launcher aberto é de uma versão sem desenho de arma e escudo: atualize o launcher.');
 		throw new Error('O launcher não respondeu (porta 3340). Ele precisa estar aberto neste PC para gravar o desenho.');
 	}
 	const data = await r.json().catch(() => ({}));
@@ -288,11 +343,11 @@ export function create(ctx) {
 
 	async function open({ drop = null, vary = false } = {}) {
 		const look = ctx.look();
-		if (!look?.part || look.part === 'weapon' || look.part === 'shield') {
-			toast('Desenho próprio vale para chapéu e capa.', 'warn');
+		if (!look?.part) {
+			toast('Este item não aparece no personagem.', 'warn');
 			return;
 		}
-		const kind = look.part === 'robe' ? 'r' : 'h', view = ctx.view(), own = ctx.own(view), pending = ctx.pending();
+		const kind = kindOf(look), view = ctx.view(), own = ctx.own(view), pending = ctx.pending();
 		const now = own?.k || (kind === 'r' && RobeLayer.isHelmRobe(view) ? 'h' : kind);   // o que o item usa agora: capa pode estar com desenho de cabeça
 		const dropped = drop ? Intake.fromDrop(drop) : null;   // antes de qualquer await: o navegador esvazia o que foi solto
 		dropped?.catch(() => {});
@@ -301,7 +356,7 @@ export function create(ctx) {
 				<div class="sp-left">
 					<div class="es-drop"><span class="grow">Arraste aqui .spr e .act, .zip ou a pasta do pacote</span>
 						<button class="ui-btn sm" data-a="files">Arquivos ou .zip…</button><button class="ui-btn sm" data-a="folder">Pasta…</button>
-						<button class="ui-btn sm" data-a="cur" title="Pega o desenho que o item usa agora, para mudar a cor"${view || pending ? '' : ' disabled'}>O atual</button></div>
+						<button class="ui-btn sm" data-a="cur" title="Pega o desenho que o item usa agora, para mudar a cor"${view || pending || isGear(kind) ? '' : ' disabled'}>O atual</button></div>
 					<div class="pk-bar"><input class="es-q" data-ui-search placeholder="Desenho dentro do pacote"></div>
 					<div class="ui-panel ui-list es-list"><div class="ui-empty">Os desenhos encontrados aparecem aqui.</div></div>
 					<div class="ui-panel es-check"><span class="hint">A conferência do desenho escolhido aparece aqui.</span></div>
@@ -436,7 +491,7 @@ export function create(ctx) {
 				if (!alive(t)) return;
 				if (!files.length) throw new Error('Não achei .spr nem .act aí.');
 				const all = Intake.group(files);
-				list = all.filter(d => d.kind === kind || kind === 'r');
+				list = all.filter(d => d.kind === kind || (kind === 'r' && d.kind === 'h'));
 				cur = null;
 				if (!list.length) throw new Error(all.length ? ctx.bothPlaces() ? 'Só achei desenho de capa, e este item também está marcado na cabeça. Na aba Dados, deixe só a Capa marcada.' : `Só achei desenho de ${PART[all[0].kind]}, e este item é ${PART[kind]}.` : 'Não achei nenhum desenho de personagem (só sprite de chão ou imagens).');
 				drawList();
@@ -457,6 +512,7 @@ export function create(ctx) {
 			let files, tint = null, name = `Desenho atual (View ${view})`;
 			const mine = ctx.pending();
 			if (mine) { files = mine.set.keys; tint = mine.set.color; name = mine.set.name; }   // ainda não salvo: continua de onde parou
+			else if (isGear(kind)) { const g = await fromGear(kind, ctx.id(), status).catch(() => null); files = g?.files || new Map(); name = g?.generic ? 'Desenho atual (o genérico do tipo)' : 'Desenho atual'; }
 			else files = await fromView(now, view, status).catch(() => new Map());
 			if (!alive(t)) return;
 			if (!files.size) { status(''); toast('Não achei os arquivos do desenho atual no jogo.', 'bad'); return; }
@@ -495,4 +551,4 @@ export function create(ctx) {
 	return { open };
 }
 
-export default { create, prepare, fromView, readPics, upload, CSS };
+export default { create, prepare, kindOf, isGear, fromView, fromGear, readPics, upload, CSS };

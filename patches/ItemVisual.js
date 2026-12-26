@@ -39,6 +39,7 @@
 import Client from 'Core/Client.js';
 import DB from 'DB/DBManager.js';
 import RobeLayer from 'DB/Items/RobeLayer.js';
+import OwnGear from 'DB/Items/OwnGear.js';
 import Session from 'Engine/SessionStorage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
@@ -104,6 +105,14 @@ export const css = viewerCss + `
 .sv-extra .iv-only{flex:none}
 .sv .sv-stage{image-rendering:pixelated}`;
 
+/** O número que veste a peça no personagem. Arma: o visual do item, como o mapa faz (o número do item mostraria sempre a do tipo, #1361).
+ *  `ov` = View de fora (rascunho do editor): um desenho próprio de arma ou escudo ainda sem item (#1044). */
+function wearing(L, ov) {
+	const gear = L.part === 'weapon' || L.part === 'shield', own = gear && ov ? OwnGear.get(ov) : null;
+	if (!gear) return ov === undefined || ov === null ? L.v : Number(ov);
+	if (own) { OwnGear.setBase(ov, L.part === 'shield' ? { alt: L.v } : { type: DB.getWeaponType(L.v, true) || Math.max(0, ItemMeta.RA_WEAPON.indexOf(ItemMeta.get(L.v)?.subtype || '')), alt: Number(DB.getItemInfo(L.v)?.ClassNum) || 0 }); return Number(ov); }
+	return L.part === 'weapon' ? DB.getWeaponViewID(L.v) || L.v : L.v;
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nameOf = id => itemName?.(id) || DB.getItemInfo(id)?.identifiedDisplayName || `#${id}`;
 
@@ -173,7 +182,7 @@ function tryLook(L, layer) {
 export function tryItem(id, layer = null) {
 	const L = lookOf(id);
 	if (!L) return 'Este item não aparece no personagem.';
-	if (L.part && spriteState(id) !== 'no' && spriteState(id) !== 'fx') tryLook(L, layer);
+	if (L.part && spriteState(id) !== 'no' && spriteState(id) !== 'fx') tryLook({ ...L, v: wearing(L, L.view || undefined) }, layer);
 	return L.fx ? tryOn(L.fx) : '';
 }
 export const isOn = fx => trying.has(fx);
@@ -332,7 +341,7 @@ export async function sheetPng(id, { job, sex = 0, only = false } = {}) {
 	if (job in SEX_LOCK) sex = SEX_LOCK[job];
 	const e = Session.Entity;
 	const look = { job, sex, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
-	look[L.part] = L.v;
+	look[L.part] = wearing(L);
 	const entity = makeChar(look, `pack_${id}_${job}_${sex}_${only ? 1 : 0}`);
 	hideBody(entity, L.part, () => only);
 	entity.measureTag = () => (only ? 'item' : '');
@@ -357,7 +366,7 @@ export function thumb(id, canvas, { only = false, view = 0, max = 0, focus = fal
 			if (!canvas?.isConnected) return false;
 			const L0 = lookOf(id);
 			if (!L0?.part) return false;
-			const L = view && L0.part !== 'weapon' && L0.part !== 'shield' ? { ...L0, v: Number(view) } : L0;
+			const L = { ...L0, v: wearing(L0, view || undefined) };
 			const e = Session.Entity;
 			const job = Number(e?.job) || CLASSES[0][1];
 			const sex = job in SEX_LOCK ? SEX_LOCK[job] : Number(e?.sex) || 0;
@@ -422,8 +431,8 @@ export function attach(host, { fail = () => {}, view = null, layer = null, scope
 		open(id, keep = false) { return scope(() => api.show(id, keep)); },
 		show(id, keep) {   // só pelo open: o `scope` precisa valer aqui dentro
 			const L0 = lookOf(id);
-			const ov = view && L0?.part && L0.part !== 'weapon' && L0.part !== 'shield' ? view(id) : undefined;
-			const L = ov === undefined || ov === null ? L0 : { ...L0, v: Number(ov), view: Number(ov) };
+			const ov = view && L0?.part ? view(id) : undefined;
+			const L = !L0?.part ? L0 : { ...L0, v: wearing(L0, ov), view: ov === undefined || ov === null ? L0.view : Number(ov) };
 			if (!L) return false;
 			const el = typeof host === 'function' ? host() : host;
 			if (!el) return false;

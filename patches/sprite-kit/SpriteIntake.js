@@ -137,7 +137,7 @@ export async function unzip(blob, label = 'O .zip', also = null) {
 // ---------------------------------------------------------------- o que é cada arquivo
 const SEX = [[/^(남|male|macho|masculino)$/i, 'm'], [/^(여|female|femea|fêmea|feminino)$/i, 'f']];
 const sexOf = s => SEX.find(([re]) => re.test(s))?.[1] || '';
-/** { role: 'h' | 'r' | 'ground' | 'icon' | 'art' | 'img' | '', name, key } de um caminho. */
+/** { role: 'h' chapéu | 'r' capa | 'a' arma | 'e' escudo (um par por classe, #1044) | 'ground' | 'icon' | 'art' | 'img' | '', name, key } de um caminho. */
 export function classify(path) {
 	const segs = String(path).split(/[\\/]/).filter(Boolean).map(fixName);
 	const file = segs.pop() || '', at = file.lastIndexOf('.');
@@ -157,6 +157,9 @@ export function classify(path) {
 	let m = /^(남|여)_(.+)$/.exec(stem);
 	if (m) return { role: 'h', name: m[2], key: `${sexOf(m[1])}.${ext}` };
 	if (/^(아이템|item|items)$/i.test(up)) return { role: 'ground', name: stem, ext };
+	// arma: 인간족/<classe>/<classe>_<sexo>_<nome>; escudo: 방패/<classe>/<classe>_<sexo>_<nome>. O rastro do golpe e o brilho ficam de fora
+	if ((m = /^(.+?)_(남|여)_(.+)$/.exec(stem))) return /^(검광|발광)$|_(검광|발광)$/.test(m[3]) ? { role: '' }
+		: { role: inDir(/^(방패|shield)$/i) || /_방패$/.test(m[3]) ? 'e' : 'a', name: m[3], key: `${sexOf(m[2])}/${m[1]}.${ext}` };
 	const robe = segs.findIndex(s => /^(로브|robe)$/i.test(s)), owner = robe >= 0 ? segs[robe + 1] || '' : '';
 	if ((m = /^(.+)_(남|여)$/.exec(stem))) return { role: 'r', name: owner, key: `${sexOf(m[2])}/${m[1]}.${ext}` };
 	if (owner && (stem.toLowerCase() === owner.toLowerCase() || stem.toLowerCase() === `${owner.toLowerCase()}_doram`)) {
@@ -169,7 +172,7 @@ export function group(files) {
 	const by = new Map(), icon = new Map(), art = new Map(), ground = new Map(), loose = [];
 	for (const f of files) {
 		const c = classify(f.path), low = (c.name || '').toLowerCase();
-		if (c.role === 'h' || c.role === 'r') {
+		if ('hrae'.includes(c.role || '-')) {
 			const id = `${c.role}:${low}`;
 			if (!by.has(id)) by.set(id, { name: c.name, kind: c.role, files: new Map(), icon: null, art: null, ground: null, loose });
 			if (!by.get(id).files.has(c.key)) by.get(id).files.set(c.key, f);
