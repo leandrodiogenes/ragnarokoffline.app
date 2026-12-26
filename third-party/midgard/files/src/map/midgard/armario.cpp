@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -48,7 +49,7 @@ constexpr uint32 SO_EQUIPAMENTO = 4000000000u;   // conjunto fixo: nada por cima
 constexpr uint8 CIDADE = 1, CACA = 2;
 constexpr int32 CAMADAS = 6, CAMADAS_MAX = 12;   // camadas a mais por personagem (#1295): padrão e teto do que o GM pode pôr
 constexpr const char* DO_JOGO = "2,0,1,h,b,3";    // a pilha que é igual ao desenho do jogo: gravada vazia
-constexpr t_tick TIQUE = 1000, MERCADO_MS = 60000, REPETE_MS = 600000;
+constexpr t_tick TIQUE = 1000, MERCADO_MS = 60000, REPETE_MS = 600000, REGRAVA_MS = 60000;
 
 using t_look = std::array<int32, LUGARES>;
 using t_visual = std::pair<int32, int32>;   // lugar, View
@@ -68,6 +69,9 @@ struct s_conta {
 	std::map<uint32, s_conj> conj;
 	std::map<t_visual, bool> venda;          // desejos: estava à venda na última olhada
 	std::map<t_visual, t_tick> avisado;
+	bool sozinho = false, varrer = false;    // registrar sozinho (#1386); varrer = no próximo `get`, procurar o que ficou para trás
+	std::map<t_visual, uint32> fila;         // visual novo -> item; o relógio grava
+	uint32 quem = 0;                         // último personagem que pôs algo na fila (nome do aviso)
 };
 
 std::unordered_map<uint32, s_char> g_char;      // por char_id; só quem já escolheu algo
@@ -75,6 +79,8 @@ std::unordered_map<uint32, s_conta> g_conta;    // por conta principal
 std::unordered_map<uint32, t_look> g_eq;        // aparência do equipamento de quem está no jogo (antes do armário)
 std::unordered_map<int32, std::string> g_mostra;   // pilha que os clients têm, por block id; só quem já mostrou alguma
 t_tick g_mercado = 0;
+bool g_fila = false;       // alguma conta tem visual na fila (#1386)
+t_tick g_regrava = 0;      // a gravação falhou: não tenta antes disto
 bool g_timer = false;
 
 bool run(const std::string& sql) {
@@ -403,6 +409,84 @@ bool o_que_tenho(map_session_data& sd, std::map<t_itemid, s_qtd>& out) {
 	return true;
 }
 
+/// Visuais do que a conta tem -> item com mais cópias.
+std::map<t_visual, uint32> origens(const std::map<t_itemid, s_qtd>& tenho) {
+	std::map<t_visual, std::pair<uint32, int64>> m;
+	for (const auto& [id, q] : tenho) {
+		t_visual v;
+		if (visual_de(id, v) && q.n > m[v].second)
+			m[v] = { static_cast<uint32>(id), q.n };
+	}
+	std::map<t_visual, uint32> out;
+	for (const auto& [v, o] : m)
+		out[v] = o.first;
+	return out;
+}
+/// Grava visuais novos na coleção (um INSERT só) e tira dos desejos. Falhou: nada muda na memória.
+bool guarda(s_conta& a, uint32 conta, const std::map<t_visual, uint32>& novos) {
+	std::string valores;
+	for (const auto& [v, id] : novos)
+		valores += (valores.empty() ? "(" : ",(") + S(conta) + "," + S(v.first) + "," + S(v.second) + "," + S(id) + ",UTC_TIMESTAMP())";
+	if (!valores.empty() && !run("INSERT IGNORE INTO `midgard_armario_visual` (`account_id`, `lugar`, `view`, `item_id`, `at`) VALUES " + valores))
+		return false;
+	for (const auto& [v, id] : novos) {
+		a.tem[v] = id;
+		if (a.quer.erase(v)) {
+			a.venda.erase(v);
+			run("DELETE FROM `midgard_armario_desejo` WHERE `account_id` = " + S(conta) + " AND `lugar` = " + S(v.first) + " AND `view` = " + S(v.second));
+		}
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------- registrar sozinho (#1386)
+/// Com preço, fica parado: não gasta zeny sem perguntar.
+bool pode_sozinho() { return ligado() && config_int(MODULE, "preco", 0) <= 0; }
+/// Item da mochila com visual que a conta ainda não tem: vai para a fila. Só memória. true = vai ser (ou já está sendo) registrado.
+bool enfileira(const map_session_data& sd, s_conta& a, const t_visual& v, int32 idx) {
+	const item& it = sd.inventory.u.items_inventory[idx];
+	if (!a.sozinho || !it.identify || a.tem.count(v) || !pode_sozinho())
+		return false;
+	a.fila.try_emplace(v, static_cast<uint32>(it.nameid));
+	a.quem = sd.status.char_id;
+	g_fila = true;
+	return true;
+}
+void grava_fila(t_tick tick, bool avisa) {
+	if (!g_fila || (avisa && DIFF_TICK(tick, g_regrava) < 0))
+		return;
+	g_fila = false;
+	for (auto& [conta, a] : g_conta) {
+		for (auto it = a.fila.begin(); it != a.fila.end();)
+			it = a.tem.count(it->first) ? a.fila.erase(it) : std::next(it);   // registrado à mão nesse meio tempo
+		if (a.fila.empty())
+			continue;
+		if (!guarda(a, conta, a.fila)) {
+			g_fila = true;
+			g_regrava = tick + REGRAVA_MS;
+			continue;
+		}
+		std::string itens;
+		size_t n = 0;
+		for (const auto& [v, id] : a.fila)
+			if (++n <= 30)
+				itens += (itens.empty() ? "" : ",") + S(id);
+		if (map_session_data* sd = avisa ? map_charid2sd(a.quem) : nullptr; sd != nullptr)
+			evento(com_conexao(sd), "auto " + S(static_cast<int64>(n)) + " " + itens + " " + sd->status.name);
+		a.fila.clear();
+	}
+}
+/// Varre mochilas, carrinhos e Kafra e registra o que falta. -1 = falhou.
+int64 varre(map_session_data& sd, s_conta& a, uint32 conta) {
+	std::map<t_itemid, s_qtd> tenho;
+	if (!o_que_tenho(sd, tenho))
+		return -1;
+	std::map<t_visual, uint32> novos = origens(tenho);
+	for (auto it = novos.begin(); it != novos.end();)
+		it = a.tem.count(it->first) ? novos.erase(it) : std::next(it);
+	return guarda(a, conta, novos) ? static_cast<int64>(novos.size()) : -1;
+}
+
 // ---------------------------------------------------------------- respostas
 std::string estado(map_session_data& sd) {
 	const s_conta& a = g_conta[conta_de(sd)];
@@ -415,7 +499,7 @@ std::string estado(map_session_data& sd) {
 	std::string c;
 	for (const auto& [id, k] : a.conj)
 		c += (c.empty() ? "[" : ",[") + S(id) + ",\"" + k.nome + "\"," + look_txt(k.look) + ",\"" + k.pilha + "\",\"" + donos_txt(k.donos) + "\"]";
-	return "ok|{\"on\":" + S(config_int(MODULE, "ligado", 1) != 0) + ",\"preco\":" + S(config_int(MODULE, "preco", 0)) + ",\"camadas\":" + S(camadas()) + ",\"gm\":" + S(pc_get_group_level(&sd) >= GM_LEVEL)
+	return "ok|{\"on\":" + S(config_int(MODULE, "ligado", 1) != 0) + ",\"preco\":" + S(config_int(MODULE, "preco", 0)) + ",\"camadas\":" + S(camadas()) + ",\"sozinho\":" + S(a.sozinho) + ",\"gm\":" + S(pc_get_group_level(&sd) >= GM_LEVEL)
 		+ ",\"me\":" + S(sd.status.char_id) + ",\"v\":[" + lista(a.tem) + "],\"c\":[" + c + "],\"d\":[" + lista(a.quer) + "]}";
 }
 /// O que muda o corpo no client: montaria e roupa de festa (option), tipo do Mado (0 robô, 2 suit) e montaria comprada.
@@ -527,40 +611,25 @@ std::string registra(map_session_data& sd, s_conta& a, uint32 conta, const std::
 	std::map<t_itemid, s_qtd> tenho;
 	if (!o_que_tenho(sd, tenho))
 		return "err|Não consegui ler os seus itens; veja o log do servidor.";
-	std::map<t_visual, std::pair<uint32, int64>> origem;   // visual -> item com mais cópias
-	for (const auto& [id, q] : tenho) {
-		t_visual v;
-		if (visual_de(id, v) && q.n > origem[v].second)
-			origem[v] = { static_cast<uint32>(id), q.n };
-	}
-	std::vector<std::pair<t_visual, uint32>> novos;
+	const std::map<t_visual, uint32> origem = origens(tenho);
+	std::map<t_visual, uint32> novos;
 	for (const t_visual& v : pedido) {
 		if (a.tem.count(v))
 			continue;
 		const auto o = origem.find(v);
 		if (o == origem.end())
 			return "err|Você não tem mais um item com esse visual. Atualize a janela e tente de novo.";
-		novos.emplace_back(v, o->second.first);
+		novos[v] = o->second;
 	}
 	if (novos.empty())
 		return "ok|{\"n\":0,\"z\":0}";
 	const int64 custo = std::clamp<int64>(config_int(MODULE, "preco", 0), 0, PRECO_MAX) * static_cast<int64>(novos.size());
 	if (custo > sd.status.zeny)
 		return "err|Faltam " + S(custo - sd.status.zeny) + " z para registrar.";
-	std::string valores;
-	for (const auto& [v, id] : novos)
-		valores += (valores.empty() ? "(" : ",(") + S(conta) + "," + S(v.first) + "," + S(v.second) + "," + S(id) + ",UTC_TIMESTAMP())";
-	if (!run("INSERT IGNORE INTO `midgard_armario_visual` (`account_id`, `lugar`, `view`, `item_id`, `at`) VALUES " + valores))
+	if (!guarda(a, conta, novos))
 		return "err|Não consegui gravar; veja o log do servidor.";
 	if (custo > 0)
 		pc_payzeny(&sd, static_cast<int32>(custo), LOG_TYPE_OTHER);
-	for (const auto& [v, id] : novos) {
-		a.tem[v] = id;
-		if (a.quer.erase(v)) {
-			a.venda.erase(v);
-			run("DELETE FROM `midgard_armario_desejo` WHERE `account_id` = " + S(conta) + " AND `lugar` = " + S(v.first) + " AND `view` = " + S(v.second));
-		}
-	}
 	return "ok|{\"n\":" + S(static_cast<int64>(novos.size())) + ",\"z\":" + S(custo) + "}";
 }
 
@@ -571,8 +640,11 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 	static const char* const DE_OUTRO = "err|Esse conjunto não é deste personagem. Marque ele no ✎ do conjunto.";
 	const uint32 conta = conta_de(sd);
 	s_conta& a = g_conta[conta];
-	if (verb == "get")
+	if (verb == "get") {
+		if (a.varrer && a.sozinho && pode_sozinho() && varre(sd, a, conta) >= 0)
+			a.varrer = false;
 		return estado(sd);
+	}
 	if (verb == "pilhas") {
 		std::vector<uint32> ids;
 		if (!personagens(conta, ids))
@@ -590,10 +662,14 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 			return "err|Só GM.";
 		if (v < 0 || v > (verb == "ligar" ? 1 : verb == "camadas" ? CAMADAS_MAX : PRECO_MAX))
 			return RUIM;
+		const bool parado = !pode_sozinho();
 		if (!set_config_int(MODULE, verb == "ligar" ? "ligado" : verb.c_str(), v, sd.status.name))
 			return SQL_RUIM;
 		if (verb != "preco")
 			redesenha_todos();
+		if (parado && pode_sozinho())   // o que chegou enquanto o registro sozinho estava parado (#1386)
+			for (auto& [id, c] : g_conta)
+				c.varrer = c.sozinho;
 		return FEITO;
 	}
 	if (!ligado())
@@ -611,6 +687,23 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 		std::string lista;
 		in >> lista;
 		return lista.empty() ? std::string(RUIM) : registra(sd, a, conta, lista);
+	}
+	if (verb == "sozinho") {
+		int32 on = -1;
+		if (!(in >> on) || (on != 0 && on != 1))
+			return RUIM;
+		if (on != 0 && !pode_sozinho())
+			return "err|O registro custa zeny neste servidor: use o botão Registrar.";
+		if (!run("REPLACE INTO `midgard_armario_conta` (`account_id`, `sozinho`) VALUES (" + S(conta) + "," + S(on) + ")"))
+			return SQL_RUIM;
+		a.sozinho = on != 0;
+		a.varrer = false;
+		const int64 n = on != 0 ? varre(sd, a, conta) : 0;
+		if (n < 0) {
+			a.varrer = true;   // a opção ficou ligada; tenta de novo no próximo `get`
+			return "err|Ligado, mas não consegui ler os seus itens agora; veja o log do servidor.";
+		}
+		return "ok|{\"n\":" + S(n) + "}";
 	}
 	if (verb == "grupo")
 		return grupo_json(sd);
@@ -911,6 +1004,9 @@ void armario_init() {
 	if (rows("SELECT `account_id`, `lugar`, `view`, `item_id` FROM `midgard_armario_desejo`", 4, r))
 		for (const auto& x : r)
 			g_conta[unum(x[0])].quer[{ num(x[1]), num(x[2]) }] = unum(x[3]);
+	if (rows("SELECT `account_id` FROM `midgard_armario_conta` WHERE `sozinho` = 1", 1, r))
+		for (const auto& x : r)
+			g_conta[unum(x[0])].sozinho = true;
 	if (rows("SELECT `account_id`, `id`, `nome`, `topo`, `meio`, `baixo`, `capa`, `pilha`, `donos` FROM `midgard_armario_conjunto`", 9, r))
 		for (const auto& x : r)
 			g_conta[unum(x[0])].conj[unum(x[1])] = { x[2], { num(x[3]), num(x[4]), num(x[5]), num(x[6]) }, x[7], le_donos(x[8]) };
@@ -927,6 +1023,7 @@ void armario_init() {
 		}
 	armario_desenhos();   // sprite trocado antes desta versão, ou com o banco falhando no meio
 	g_mercado = gettick();
+	g_fila = false;
 	if (!g_timer) {
 		add_timer_func_list(armario_timer, "armario_timer");
 		add_timer_interval(gettick() + TIQUE, armario_timer, 0, 0, TIQUE);
@@ -934,6 +1031,8 @@ void armario_init() {
 	}
 }
 void armario_final() {
+	if (ready())
+		grava_fila(gettick(), false);
 	if (ready())
 		for (auto& [cid, c] : g_char)
 			if (c.sujo)
@@ -967,6 +1066,7 @@ void armario_tick(t_tick tick) {
 			evento(com_conexao(map_charid2sd(cid)), "mudou " + S(cid));
 		}
 	}
+	grava_fila(tick, true);
 	if (on && DIFF_TICK(tick, g_mercado) >= MERCADO_MS) {
 		g_mercado = tick;
 		olha_mercado();
@@ -1030,7 +1130,7 @@ void armario_item(map_session_data* sd, int32 idx, uint32 log_type) {
 		return;
 	const auto a = g_conta.find(conta_de(*sd));
 	const t_visual v{ p, static_cast<int32>(d->look) };
-	if (a == g_conta.end() || !a->second.quer.count(v))
+	if (a == g_conta.end() || enfileira(*sd, a->second, v, idx) || !a->second.quer.count(v))
 		return;
 	const auto [quando, primeira] = a->second.avisado.try_emplace(v, gettick());
 	if (!primeira) {
@@ -1039,6 +1139,17 @@ void armario_item(map_session_data* sd, int32 idx, uint32 log_type) {
 		quando->second = gettick();
 	}
 	evento(com_conexao(sd), "desejo " + S(p) + " " + S(v.second) + " " + S(d->nameid) + " " + sd->status.name);
+}
+
+void armario_identificou(const map_session_data& sd, int32 idx) {
+	if (idx < 0 || idx >= MAX_INVENTORY || !ready() || IS_POPULATION_ENGINE_ACCOUNT_ID(sd.status.account_id))
+		return;
+	const item_data* d = sd.inventory_data[idx];
+	const int32 p = d != nullptr ? lugar_de(*d) : -1;
+	if (p < 0)
+		return;
+	if (const auto a = g_conta.find(conta_de(sd)); a != g_conta.end())
+		enfileira(sd, a->second, { p, static_cast<int32>(d->look) }, idx);
 }
 
 int32 armario_ui(int32 fd, map_session_data* sd, const char* message) {

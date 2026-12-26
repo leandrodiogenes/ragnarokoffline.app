@@ -7,10 +7,11 @@
  *   import Armario from 'UI/Components/ArmarioWindow/Armario.js';      // sem import (evita ciclo): globalThis.__armario
  *   Armario.look(item)            // { key, p, v } ou null (o item não aparece na cabeça nem na capa); p: 0 topo, 1 meio, 2 baixo, 3 capa
  *   Armario.state(item)           // 'tem' | 'novo' | '' ('' = sem visual, não identificado, sem desenho no client ou coleção ainda não lida)
- *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, camadas, gm, me, have, wish, sets }
+ *   await Armario.load()          // lê a coleção do servidor; Armario.data = { on, preco, camadas, auto, gm, me, have, wish, sets }
  *   await Armario.catalog()       // Map chave -> { key, p, v, ids } de todo visual que tem desenho no client
  *   await Armario.register(keys)  // registra na conta (não gasta o item)
- *   await Armario.ask('vestir ...')   Armario.onChange(fn)
+ *   await Armario.setAuto(on)     // registrar sozinho (#1386), da conta; devolve quantos entraram agora (ligar varre o que a conta já tem)
+ *   await Armario.ask('vestir ...')   Armario.onChange(fn)   // fn('auto') = o servidor registrou sozinho
  */
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
@@ -40,9 +41,9 @@ let transport = null, loading = null, looks = new Map(), cat = null, catting = n
 export let data = null;
 
 export const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
-function emit() {
+function emit(why) {
 	ItemBadges.refreshNew?.();
-	for (const fn of listeners) { try { fn(); } catch (error) { console.error('[Armario]', error); } }
+	for (const fn of listeners) { try { fn(why); } catch (error) { console.error('[Armario]', error); } }
 }
 
 export function setTransport(fn) { transport = fn; }
@@ -142,8 +143,10 @@ export function load() {
 	return loading ||= (async () => {
 		const r = await ask('get');
 		const map = rows => new Map(rows.map(([p, v, id]) => [`${p}.${v}`, id]));
-		data = { on: !!r.on, preco: r.preco, camadas: r.camadas || 0, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf) };
+		data = { on: !!r.on, preco: r.preco, camadas: r.camadas || 0, auto: !!r.sozinho, gm: !!r.gm, me: r.me, have: map(r.v), wish: map(r.d), sets: r.c.map(setOf) };
 		await catalog();
+		// o servidor não sabe o que tem desenho: registrado sozinho sem sprite no client não conta nem aparece, até ganhar um
+		for (const [key, id] of data.have) if (look(id)?.key === key && ItemVisual.spriteState(id) === 'no') data.have.delete(key);
 		emit();
 		return data;
 	})().finally(() => { loading = null; });
@@ -165,6 +168,12 @@ export async function register(keys) {
 	const r = await ask(`reg ${keys.join(',')}`, 30000);
 	await load();
 	return r;
+}
+export async function setAuto(on) {
+	const was = data.have.size;
+	await ask(`sozinho ${on ? 1 : 0}`, 30000);
+	await load();
+	return Math.max(0, data.have.size - was);
 }
 export async function wish(key, id, on) {
 	await ask(`desejo ${key.replace('.', ' ')} ${id} ${on ? 1 : 0}`);
@@ -209,9 +218,33 @@ export function start() {
 	conta = Session.AID;
 	setTimeout(() => load().then(() => keepPiles(500)).catch(() => { conta = 0; }), 3000);
 }
+/** "@@event armario auto <n> <item,item,...> <personagem>" (#1386): junta o que chega em sequência, relê a coleção e dá um aviso só. */
+const arrived = { ids: new Set(), more: 0, who: '', timer: null };
+function autoRegistered(rest) {
+	const [n, ids, ...who] = rest.split(' '), list = ids.split(',').map(Number).filter(Boolean);
+	list.forEach(id => arrived.ids.add(id));
+	arrived.more += Math.max(0, Number(n) - list.length);   // o servidor manda até 30 itens
+	arrived.who = who.join(' ');
+	clearTimeout(arrived.timer);
+	arrived.timer = setTimeout(async () => {
+		const all = [...arrived.ids], more = arrived.more, wished = new Set(all.filter(id => data?.wish.has(look(id)?.key)));
+		arrived.ids.clear(); arrived.more = 0;
+		try { await load(); } catch (error) { console.error('[Armario]', error); return; }
+		emit('auto');
+		const shown = all.filter(id => data.have.has(look(id)?.key)), total = shown.length + more;
+		if (!total) return;   // só itens sem desenho no client
+		const id = shown.find(x => wished.has(x)) || shown[0], names = shown.slice(0, 2).map(x => itemName(x));
+		NotifyCenter.aviso({
+			icon: '👒', cls: wished.size ? 'fav' : 'rank', click: id ? () => globalThis.__armarioWindow?.tryLook(look(id)?.key, id) : undefined,
+			title: total > 1 ? `${total.toLocaleString('pt-BR')} visuais registrados` : wished.size ? 'Visual que você queria, já no Armário!' : 'Visual registrado',
+			text: total > 1 ? `${names.join(', ')}${total > names.length ? ` e mais ${(total - names.length).toLocaleString('pt-BR')}` : ''}.` : `${names[0]}, com ${arrived.who}.`,
+		});
+	}, 1200);
+}
 /** "@@event armario pilha <id> <lista>" (camadas de um personagem à vista, Camadas.js), "@@event armario desejo <lugar> <view> <item> <personagem>" e "mercado <lugar> <view> <item> <preço>"; o resto é da janela. */
 export function serverEvent(text) {
 	if (text.startsWith('pilha ')) { Camadas.receive(text.slice(6)); return; }
+	if (text.startsWith('auto ')) { autoRegistered(text.slice(5)); return; }
 	if (text.startsWith('mudou ')) { keepPiles(4000); return; }   // troca sozinha
 	const [kind, , , item, ...rest] = String(text).split(' ');
 	if (kind !== 'desejo' && kind !== 'mercado') return;
@@ -221,13 +254,13 @@ export function serverEvent(text) {
 	NotifyCenter.aviso({
 		icon: '👒', cls: 'fav', click: open,
 		title: kind === 'mercado' ? 'Desejo à venda no Mercado' : 'Visual que você queria!',
-		text: kind === 'mercado' ? `${name}, a partir de ${Number(rest[0]).toLocaleString('pt-BR')} z` : `${name} está com ${rest.join(' ')}. Registre no Armário.`,
+		text: kind === 'mercado' ? `${name}, a partir de ${Number(rest[0]).toLocaleString('pt-BR')} z` : `${name} está com ${rest.join(' ')}. ${data?.auto && !data.preco ? 'Entra no Armário quando for identificado.' : 'Registre no Armário.'}`,
 	});
 }
 window.addEventListener('ro-mobvisual', reset);
 
 const Armario = {
-	PLACES, ONLY_GEAR, HIDDEN, prefs, setPref, look, state, catalog, reset, load, owned, register, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
+	PLACES, ONLY_GEAR, HIDDEN, prefs, setPref, look, state, catalog, reset, load, owned, register, setAuto, wish, ask, call, enc, dec, onChange, setTransport, serverEvent, start,
 	get data() { return data; },
 	/** O catálogo já lido (o mesmo Map do catalog()), ou null. */
 	get visuals() { return cat; },

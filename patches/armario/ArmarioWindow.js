@@ -772,6 +772,9 @@ function openOptions() {
 	const d = D();
 	$('.am-badge').checked = Armario.prefs.badge;
 	$('.am-gm').hidden = !d?.gm;
+	$('.am-autoreg').checked = !!d?.auto;
+	$('.am-autoreg').disabled = !d?.on || (!!d.preco && !d.auto);
+	$('.am-autonote').textContent = d?.preco ? 'Parado enquanto o registro custa zeny: ele nunca gasta sem perguntar' : 'Vale para a conta. Entra quando o item cai ou é identificado; o item continua seu';
 	$('.am-enabled').checked = !!d?.on;
 	$('.am-price').value = String(d?.preco || 0);
 	$('.am-price').dispatchEvent(new Event('input', { bubbles: true }));
@@ -780,15 +783,19 @@ function openOptions() {
 }
 async function saveOptions() {
 	const d = D(), on = $('.am-enabled').checked, price = Number($('.am-price').value.replace(/\D/g, '')) || 0, max = Math.min(12, Number($('.am-max').value) || 0);
+	const auto = $('.am-autoreg').checked;
+	let got = 0;
 	Armario.setPref('badge', $('.am-badge').checked);
 	const ok = await act(async () => {
 		if (d?.gm && on !== d.on) await Armario.ask(`ligar ${on ? 1 : 0}`);
 		if (d?.gm && price !== d.preco) await Armario.ask(`preco ${price}`);
 		if (d?.gm && max !== d.camadas) await Armario.ask(`camadas ${max}`);
-	}, 'Opções salvas.');
+		if (d && auto !== d.auto) got = await Armario.setAuto(auto);
+	});
 	if (!ok) return;
+	toast(got ? `Opções salvas. ${fmt(got)} ${got === 1 ? 'visual registrado' : 'visuais registrados'}.` : 'Opções salvas.');
 	$('.am-optbox').hidden = true;
-	if (d?.gm) refresh();
+	if (d?.gm || (d && auto !== d.auto)) refresh();
 }
 
 /** Escolhe a linha: a grade vai para o lugar dela e o próximo clique num visual troca ela. */
@@ -950,6 +957,7 @@ icon.init = function () {
 };
 icon.onAppend = function () { Armario.start(); if (keepOpen && !win.__active) win.append(); };
 Armario.onChange(syncKeys);
+Armario.onChange(why => { if (why === 'auto' && win.__active && people.length) draw(true); });   // registrado sozinho (#1386): marca na hora, sem mexer na lista
 Banco.onChange(bankChanged);
 Armario.onChange(() => {   // item editado no jogo: o visual pode ter mudado de lugar
 	if (!cat || !Armario.visuals || Armario.visuals === cat) return;

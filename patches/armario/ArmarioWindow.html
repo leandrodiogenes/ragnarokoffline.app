@@ -53,7 +53,7 @@
 	<div class="ui-dialog am-savebox" hidden><div class="box"><h3>Salvar conjunto</h3><p><input class="ui-input am-name" maxlength="24" placeholder="Nome do conjunto"></p><div class="am-for"><span class="ui-seg"><button data-for="all" class="on">Toda a conta</button><button data-for="some">Só os marcados</button></span><div class="am-owners"></div></div><p class="am-savenote"></p>
 		<div class="acts"><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri am-save">Salvar</button></div></div></div>
 	<div class="ui-dialog am-helpbox" hidden><div class="box"><h3>Como funciona</h3>
-		<p>Registrar guarda só o <b>desenho</b>. O item continua seu, com refino, cartas e afixos, e pode ser vendido depois.</p>
+		<p>Registrar guarda só o <b>desenho</b>. O item continua seu, com refino, cartas e afixos, e pode ser vendido depois. Em <b>Opções</b>, <b>Registrar sozinho</b> faz isso assim que um item com visual novo cai ou é identificado.</p>
 		<p>O visual aparece por cima do equipamento, para você e para os outros, mesmo com o lugar vazio. Não dá bônus nenhum.</p>
 		<p>Itens com o mesmo desenho contam uma vez só. A coleção vale para todos os personagens da conta, de qualquer classe ou sexo.</p>
 		<p><b>Camadas:</b> o que está em cima na lista aparece na frente. Clicar num visual troca; o <b>+</b> empilha. Abaixo do Cabelo, a peça fica atrás dele; abaixo do Corpo, atrás do personagem, e de costas ela passa para a frente. <b>Esconder equipamento</b> deixa só as peças escolhidas e fica salvo no conjunto.</p>
@@ -63,6 +63,7 @@
 		<div class="acts"><button class="ui-btn pri" data-close>Entendi</button></div></div></div>
 	<div class="ui-dialog am-optbox" hidden><div class="box"><h3>Opções</h3>
 		<div class="ui-row"><div class="lab">Selo N nos itens<small>Marca na Mochila, na Kafra e no Carrinho o visual que falta</small></div><label class="ui-switch"><input type="checkbox" class="am-badge"><i></i></label></div>
+		<div class="ui-row"><div class="lab">Registrar sozinho<small class="am-autonote"></small></div><label class="ui-switch"><input type="checkbox" class="am-autoreg"><i></i></label></div>
 		<div class="am-gm"><div class="ui-row"><div class="lab">Armário ligado<small>Só GM; vale para todos</small></div><label class="ui-switch"><input type="checkbox" class="am-enabled"><i></i></label></div>
 			<div class="ui-row"><div class="lab">Preço por visual<small>Só GM; 0 é grátis</small></div><input class="ui-input am-price" inputmode="numeric"></div>
 			<div class="ui-row"><div class="lab">Camadas a mais<small>Só GM; por personagem, de 0 (desliga) a 12</small></div><input class="ui-input am-max" inputmode="numeric" maxlength="2"></div></div>

@@ -1,4 +1,4 @@
-// Armário de visuais da conta (épico 69, #1287, #1289, #1292, #1293): o personagem aparece com um visual que a conta registrou, por cima do
+// Armário de visuais da conta (épico 69, #1287, #1289, #1292, #1293, #1386): o personagem aparece com um visual que a conta registrou, por cima do
 // equipamento e do costume, sem ter o item vestido. Plano: ro-source/docs/armario/PLANO.md; prévia aprovada: docs/armario/preview.html.
 //
 // Visual = lugar + View (o desenho), não o item: vários itens com o mesmo desenho contam uma vez. Lugares: 0 topo, 1 meio, 2 baixo, 3 capa.
@@ -14,11 +14,16 @@
 // O gancho resolve na hora de carregar o mapa; o relógio de 1 s cobre qualquer outro caminho. Nada de SQL no gancho: tudo na memória (lido no
 // init), e o que mudou é gravado pelo relógio.
 //
+// Registrar sozinho (#1386): opção da conta (midgard_armario_conta). Item que entra na mochila (armario_item) ou é identificado (armario_identificou)
+// só confere a memória; visual novo vai para uma fila, e o relógio de 1 s grava todos num INSERT e manda um aviso só. A varredura da conta inteira
+// roda ao ligar a opção, e uma vez no próximo `get` depois que o preço volta a 0 ou o Armário é religado. Com preço, fica parado: nunca gasta zeny.
+//
 // Protocolo (@armui <req> <verbo> ...; ok|JSON ou err|texto). Visual num lugar: 0 = do equipamento, -1 = escondido, >0 = View registrada.
-//   get                                 -> {"on":1,"preco":0,"camadas":limite,"gm":0|1,"me":cid,"v":[[lugar,view,item],...],"c":[[id,"nome64",topo,meio,baixo,capa,"pilha","donos"],...],
+//   get                                 -> {"on":1,"preco":0,"camadas":limite,"sozinho":0|1,"gm":0|1,"me":cid,"v":[[lugar,view,item],...],"c":[[id,"nome64",topo,meio,baixo,capa,"pilha","donos"],...],
 //                                          "d":[[lugar,view,item],...]}
 //   tenho                               -> {"i":[[item,cópias,com refino, carta ou afixo],...]}   só itens com visual, da conta inteira
 //   reg <lugar>.<view>,...              -> {"n":registrados,"z":zeny pago}   recusa o que a conta não tem
+//   sozinho <0|1>                       -> {"n":registrados agora}   registrar sozinho, da conta; ligar varre o que a conta já tem
 //   grupo                               -> {"g":[[cid,"nome",classe,base,0 fora|1 no jogo|2 você,sexo,cabelo,cor do cabelo,cor da roupa,roupa,
 //                                          [equipamento ×4],[escolha ×4],conjunto,trocar sozinho,conjunto da cidade,conjunto da caça,0|1 cidade|2 caça,"pilha",
 //                                          option (só os bits que mudam o corpo), tipo do Mado (0 robô, 2 suit), 0|1 montaria comprada],...]}
@@ -33,6 +38,7 @@
 //   desejo <lugar> <view> <item> <0|1>  -> {"n":1}
 //   ligar <0|1> · preco <zeny> · camadas <0 a 12> -> {"n":1}   só GM 99
 // Avisos para quem tem a conexão: @@event armario mudou <cid> | desejo <lugar> <view> <item> <nome> | mercado <lugar> <view> <item> <preço>
+//   | auto <quantos> <item,item,...> <nome>   registrados sozinhos (até 30 itens na lista)
 //
 // Sprite trocado (#1329): o Editor de itens dá uma View nova ao item que ganha desenho próprio (e devolve a antiga no "voltar ao original"). O visual
 // guarda o item de origem, então dá para seguir: se nenhum item usa mais o desenho antigo, a coleção, os desejos, os conjuntos e a escolha de cada
@@ -68,8 +74,10 @@ void armario_unit(const map_session_data& sd, const block_list& bl);
 std::string armario_pilha(int32 id);
 /// Camadas de um personagem, no jogo ou fora: janela do Grupo, Personagens e Legado (#1297). Só memória, sem SQL. '' = sem pilha.
 std::string armario_pilha_de(uint32 cid);
-/// pc_additem: item que entrou na posição `idx`; avisa se o visual dele está nos desejos da conta.
+/// pc_additem: item que entrou na posição `idx`; registra sozinho (#1386) ou avisa se o visual está nos desejos da conta.
 void armario_item(map_session_data* sd, int32 idx, uint32 log_type);
+/// clif_item_identified: o item da posição `idx` acabou de ser identificado.
+void armario_identificou(const map_session_data& sd, int32 idx);
 
 /// Algum item mudou de desenho (Editor de itens, #1329): quem registrou o visual por ele passa para o desenho novo. O init também confere.
 void armario_desenhos();

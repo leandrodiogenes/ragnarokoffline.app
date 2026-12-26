@@ -384,6 +384,9 @@ for marker, anchor, block in [
      '\tclif_hat_effects( *bl, AREA, *bl );\n\tmidgard::armario_spawn(*bl); // Midgard: camadas do Armário (#1295)\n'),
     ('midgard::armario_unit(', '\tclif_hat_effects( *bl, SELF, *sd );\n',
      '\tclif_hat_effects( *bl, SELF, *sd );\n\tmidgard::armario_unit(*sd, *bl); // Midgard: camadas do Armário (#1295)\n'),
+    # Registrar sozinho (#1386): todo item identificado passa por aqui (Auto-ID, lupa e skill).
+    ('midgard::armario_identificou(', '\tpacket.packetType = HEADER_ZC_ACK_ITEMIDENTIFY;\n',
+     '\tif (!failure)\n\t\tmidgard::armario_identificou(sd, idx); // Midgard: Armário registra sozinho (#1386)\n\n\tpacket.packetType = HEADER_ZC_ACK_ITEMIDENTIFY;\n'),
 ]:
     if marker in text:
         continue
@@ -972,7 +975,7 @@ for name, edits in {
          '\tmidgard::armario_view(*sd); // Midgard: Armário de visuais (épico 69)\n\n\tif (sd->setlook_head_bottom)\n'),
         ('midgard::armario_item(', '\tmidgard::loot_item(sd, i, amount, log_type); // Midgard: Contador de Loot (#727)\n',
          '\tmidgard::loot_item(sd, i, amount, log_type); // Midgard: Contador de Loot (#727)\n'
-         '\tmidgard::armario_item(sd, i, log_type); // Midgard: desejos do Armário (épico 69)\n'),
+         '\tmidgard::armario_item(sd, i, log_type); // Midgard: desejos e registro sozinho do Armário (épico 69)\n'),
         # #198: nome trocado na seleção de personagem atualiza Legado, Bestiário e Mercado.
         ('#include "midgard/name_change.hpp"', include, include + '#include "midgard/name_change.hpp" // Midgard\n'),
         ('midgard::name_check(', '\tsd->die_counter = static_cast<int32>(pc_readglobalreg(sd, add_str(PCDIECOUNTER_VAR)));\n',

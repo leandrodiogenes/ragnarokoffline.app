@@ -933,6 +933,13 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`account_id`, `item_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		{ 53, "Armário: registrar sozinho", {
+			"CREATE TABLE IF NOT EXISTS `midgard_armario_conta` ("
+			" `account_id` int unsigned NOT NULL,"
+			" `sozinho` tinyint unsigned NOT NULL DEFAULT 0,"
+			" PRIMARY KEY (`account_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
 	};
 	return steps;
 }

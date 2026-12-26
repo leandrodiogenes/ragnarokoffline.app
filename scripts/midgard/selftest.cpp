@@ -4768,6 +4768,107 @@ void midgard_selftest() {
 			for (int32 i = 0; i < 200000; ++i) midgard::armario_view(*sd);
 			ShowInfo("MGT armario: 200 mil ganchos em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t0)));
 			const t_tick t1 = gettick_nocache();
+		{   // registrar sozinho (#1386)
+			auto q = [](const std::string& s) { Sql_QueryStr(mmysql_handle, s.c_str()); };
+			auto conta = [&]() {   // visuais gravados no banco
+				int32 n = 0;
+				q("SELECT COUNT(*) FROM `midgard_armario_visual` WHERE `account_id` = 2000001");
+				if (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) { char* d = nullptr; Sql_GetData(mmysql_handle, 0, &d, nullptr); n = d ? atoi(d) : 0; }
+				Sql_FreeResult(mmysql_handle);
+				return n;
+			};
+			for (int32 i = 0; i < MAX_INVENTORY; ++i) put(i, 0, 0, 0);
+			q("DELETE FROM `midgard_armario_visual` WHERE `account_id` = 2000001");
+			q("DELETE FROM `midgard_armario_desejo` WHERE `account_id` = 2000001");
+			q("DELETE FROM `inventory` WHERE `char_id` IN (150997, 150998)");
+			q("DELETE FROM `storage` WHERE `account_id` = 2000001");
+			for (int32 i = 0; i < MAX_INVENTORY; ++i) m2->inventory.u.items_inventory[i] = item{};
+			midgard::armario_final(); midgard::armario_init();
+			sd->group = player_group_db.find(99);
+			auto V = [&](t_itemid id) { return "[0," + L(id) + "," + std::to_string(id) + "]"; };
+			auto entra = [&](int32 i, t_itemid id, bool ident) {   // o que o pc_additem chama
+				put(i, id, 1, 7100 + i);
+				sd->inventory.u.items_inventory[i].identify = ident;
+				midgard::armario_item(sd, i, LOG_TYPE_PICKDROP_MONSTER);
+			};
+			entra(0, h1, true);
+			midgard::armario_tick(gettick());
+			ar(sd, "110 get");
+			check("armario sozinho: vem desligado e nao registra", has("\"sozinho\":0") && has("\"v\":[]") && conta() == 0);
+			put(1, h2, 1, 7201); sd->inventory.u.items_inventory[1].identify = 0;
+			ar(sd, "111 sozinho 1");
+			const bool um = has("\"n\":1");
+			ar(sd, "112 get");
+			check("armario sozinho: ligar registra o que a conta ja tem, menos o nao identificado", um && has("\"sozinho\":1") && has(V(h1)) && !has(V(h2)) && conta() == 1);
+			pc_identifyall(sd, true);   // passa pelo clif_item_identified
+			ar(sd, "113 get");
+			const bool espera = !has(V(h2));
+			midgard::armario_tick(gettick());
+			ar(sd, "114 get");
+			check("armario sozinho: identificar registra na volta do relogio", espera && has(V(h2)) && conta() == 2);
+			ar(sd, "115 desejo 0 " + L(h3) + " " + std::to_string(h3) + " 1");
+			entra(2, h3, false);
+			midgard::armario_tick(gettick());
+			ar(sd, "116 get");
+			const bool nao = !has("\"v\":[" + V(h3)) && conta() == 2 && has("\"d\":[" + V(h3));
+			entra(2, h3, true); entra(3, cos, true); entra(4, h3, true); entra(5, h1, true);
+			midgard::armario_tick(gettick());
+			ar(sd, "117 get");
+			check("armario sozinho: varios de uma vez, sem repetir, e o desejo sai", nao && has(V(cos)) && has("\"d\":[]") && conta() == 4);
+			put(6, capa, 1, 7206);
+			midgard::armario_item(sd, 6, LOG_TYPE_STORAGE);
+			midgard::armario_tick(gettick());
+			const bool kafra2 = conta() == 4;
+			midgard::set_config_int("armario", "preco", 0, "teste");
+			ar(sd, "118 preco 1000");
+			sd->status.zeny = 5000;
+			midgard::armario_item(sd, 6, LOG_TYPE_PICKDROP_MONSTER);
+			midgard::armario_tick(gettick());
+			const bool parado = conta() == 4 && sd->status.zeny == 5000;
+			ar(sd, "119 sozinho 1");
+			const bool recusa = has("err|O registro custa");
+			ar(sd, "120 preco 0");
+			ar(sd, "121 get");
+			if (!kafra2 || !parado || !recusa) ShowInfo("MGT armario: sozinho %d %d %d %d\n", kafra2, parado, recusa, conta());
+			check("armario sozinho: com preco fica parado sem gastar zeny, e volta sozinho quando fica gratis", kafra2 && parado && recusa && has("[3," + L(capa) + ",") && conta() == 5);
+			// membro do grupo sem client: vale para a conta principal
+			m2->inventory.u.items_inventory[0] = item{}; m2->inventory.u.items_inventory[0].nameid = multi; m2->inventory.u.items_inventory[0].amount = 1; m2->inventory.u.items_inventory[0].identify = 1;
+			m2->inventory_data[0] = itemdb_search(multi);
+			midgard::armario_item(m2, 0, LOG_TYPE_PICKDROP_MONSTER);
+			midgard::armario_final();   // desligar o servidor antes do relógio também grava
+			midgard::armario_init();
+			ar(sd, "122 get");
+			check("armario sozinho: membro do grupo registra na conta, e nada se perde ao desligar", has(V(multi)) && has("\"sozinho\":1") && conta() == 6);
+			ar(sd, "123 sozinho 2");
+			const bool torto = has("err|");
+			// custo: item sem visual, visual que já tem, e a fila com muitos novos
+			t_itemid pocao = 501;
+			put(7, pocao, 1, 7207);
+			t_tick t0 = gettick_nocache();
+			for (int32 i = 0; i < 1000000; ++i) midgard::armario_item(sd, 7, LOG_TYPE_PICKDROP_MONSTER);
+			const int32 a1 = static_cast<int32>(DIFF_TICK(gettick_nocache(), t0));
+			t0 = gettick_nocache();
+			for (int32 i = 0; i < 1000000; ++i) midgard::armario_item(sd, 0, LOG_TYPE_PICKDROP_MONSTER);
+			const int32 a2 = static_cast<int32>(DIFF_TICK(gettick_nocache(), t0));
+			int32 novos = 0;
+			for (const auto& [id, d] : item_db)
+				if (d->type == IT_ARMOR && d->look != 0 && novos < 500) { entra(8, id, true); ++novos; }
+			const int32 antes = conta();
+			t0 = gettick_nocache();
+			midgard::armario_tick(gettick());
+			const int32 a3 = static_cast<int32>(DIFF_TICK(gettick_nocache(), t0));
+			ShowInfo("MGT armario sozinho: 1 milhao de pocoes %d ms, 1 milhao de visuais repetidos %d ms, %d visuais novos num INSERT %d ms\n", a1, a2, conta() - antes, a3);
+			ar(sd, "124 sozinho 0");
+			const int32 fim_n = conta();
+			q("DELETE FROM `midgard_armario_visual` WHERE `account_id` = 2000001");
+			midgard::armario_final(); midgard::armario_init();
+			entra(9, h1, true);
+			midgard::armario_tick(gettick());
+			ar(sd, "125 get");
+			check("armario sozinho: desligar para, pedido torto e recusado", torto && fim_n > antes && has("\"sozinho\":0") && conta() == 0);
+			for (int32 i = 0; i < 10; ++i) put(i, 0, 0, 0);
+			sd->group = player_group_db.find(0);
+		}
 			ar(sd, "41 tenho");
 			ShowInfo("MGT armario: tenho em %d ms\n", static_cast<int32>(DIFF_TICK(gettick_nocache(), t1)));
 		}
