@@ -300,3 +300,44 @@ edit('Core/ThreadEventHandler.js', "\t\t// Modify client host\n",
      "\t\t\tFileManager.overlayFiles = new Set(msg.data.files);\n"
      "\t\t\tbreak;\n\n"
      "\t\t// Modify client host\n")
+
+# The walk search kept its cells in a 32x32 window: two cells 32 apart share a slot and the search gave up. A walk
+# the server accepted (up to max_walk_path 32 with the wide view) then had no route here, and the player stood still
+# on screen while the server walked, then jumped ahead (#1367). The window now holds every cell a 32-step walk can
+# reach, and the search never leaves that area, so "no path" stays bounded. Check: scripts/test-pathfinding.mjs.
+WALK = 'Utils/PathFinding.js'
+edit(WALK, "const MAX_HEAP = 150;\nconst MAX_WALKPATH = 32;\n",
+     "const MAX_WALKPATH = 32;\n"
+     "const WINDOW = 128; // power of two, over 2 * MAX_WALKPATH + 1: no two reachable cells share a slot\n"
+     "const MAX_HEAP = WINDOW * WINDOW + 8;\n")
+walk = rb / 'src' / WALK
+text = walk.read_text()
+if 'MAX_WALKPATH * MAX_WALKPATH' in text:
+    walk.write_text(text.replace('MAX_WALKPATH * MAX_WALKPATH', 'WINDOW * WINDOW'))
+edit(WALK, "return (x + y * MAX_WALKPATH) &", "return (x + y * WINDOW) &")
+edit(WALK, "function add_path(heap, x, y, dist, before, x1, y1) {\n",
+     "function add_path(heap, x, y, dist, before, x1, y1) {\n"
+     "\t// No longer reachable within the walk's steps: a step costs at most a diagonal, and at least the larger\n"
+     "\t// axis distance is still to go\n"
+     "\tif (dist + Math.max(Math.abs(x1 - x), Math.abs(y1 - y)) * MOVE_DIAGONAL_COST > MAX_WALKPATH * MOVE_DIAGONAL_COST) {\n"
+     "\t\treturn 0;\n"
+     "\t}\n")
+edit(WALK, "\t// Clean variables (avoid garbage collection problem)\n",
+     "\t// Farther than any walk\n"
+     "\tif (Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) > MAX_WALKPATH) {\n"
+     "\t\treturn 0;\n"
+     "\t}\n\n"
+     "\t// Clean variables (avoid garbage collection problem)\n")
+edit(WALK, "\treturn finalLen + 1;\n", "\t// Longer than the server ever walks (and than the route arrays)\n\treturn finalLen > MAX_WALKPATH ? 0 : finalLen + 1;\n")
+# The route itself: the server's own search first (patches/client/ServerPath.mjs), so the cells match the ones it walks.
+# The search above stays for ranges and for what the server's 32x32 window cannot hold.
+edit(WALK, "// World object\nconst GAT = {", "import { serverPath } from '../Plugins/Ragnarok/ServerPath.mjs';\n\n// World object\nconst GAT = {")
+edit(WALK, "\t// Direct search\n\tconst result = searchLong(x0, y0, x1, y1, range, out);",
+     "\t// The cells the map server walks (#1367)\n"
+     "\tif (!range) {\n"
+     "\t\tconst count = serverPath(GAT, TYPE.WALKABLE, x0, y0, x1, y1, out);\n"
+     "\t\tif (count) {\n"
+     "\t\t\treturn count;\n"
+     "\t\t}\n"
+     "\t}\n\n"
+     "\t// Direct search\n\tconst result = searchLong(x0, y0, x1, y1, range, out);")
