@@ -1,7 +1,7 @@
 """Editor de itens no jogo, fase 1 (épico 61, #929-#933) no client. Roda depois do lootfiltro.py e antes do menu_esc.py.
 
 - UI/Components/ItemEditor/: ItemEditLive (camada ao vivo: ItemTable, ItemMeta e View por cima do jogo, para TODO jogador),
-  ItemEditorWindow (janela, só GM 99), ItemImage (BMP/SPR montados no client), ItemPack (Baixar pacote .zip), StudioPack (Mandar para o Sprite Studio, #1300), de
+  ItemEditorWindow (janela, só GM 99), ItemImage (BMP/SPR montados no client), ItemPack (Baixar pacote .zip), StudioPack e StudioSend (Enviar para o Studio, #1300, #1302), de
   patches/editor-itens/.
 - UI/Components/SpriteKit/ (#941): receber, conferir, recolorir e pré-ver .spr/.act, sem nada de item (o Editor de monstros usa também),
   de patches/sprite-kit/. DB/Items/RobeLayer.js: `setHelm` (desenho de cabeça usado na posição Capa). Core/Client.js: `Client.localFile` (prévia de um desenho que ainda não foi gravado) e `Client.putFile`.
@@ -19,7 +19,7 @@ import shutil
 
 from selo import add_after, add_before
 
-FILES = ('ItemEditLive.js', 'NovoItem.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'OndeCaiPane.js', 'CaixasPane.js', 'ColarImagem.js', 'DropRate.js', 'MobPicker.js', 'ItemPicker.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js', 'EnviarSprite.js', 'ItemUpload.js', 'PonteRascunho.js', 'StudioPack.js')
+FILES = ('ItemEditLive.js', 'NovoItem.js', 'ItemEditorWindow.js', 'ItemImage.js', 'ItemPack.js', 'DescModels.js', 'AjudaBonus.js', 'BonusPane.js', 'ScriptDesc.js', 'DadosPane.js', 'EfeitosPane.js', 'ComboPane.js', 'OndeCaiPane.js', 'CaixasPane.js', 'ColarImagem.js', 'DropRate.js', 'MobPicker.js', 'ItemPicker.js', 'FxRecipes.js', 'IconCheck.js', 'ConferirPane.js', 'EnviarSprite.js', 'ItemUpload.js', 'PonteRascunho.js', 'StudioPack.js', 'StudioSend.js')
 
 KIT = ('SpriteFile.js', 'SpriteIntake.js', 'SpriteColor.js', 'SpritePreview.js', 'SpriteMake.js')
 

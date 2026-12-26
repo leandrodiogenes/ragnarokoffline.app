@@ -2,6 +2,8 @@
  * NpcPacote — NPC que vem de fora ou vai para fora num .zip (#1215, #1232). O mesmo pacote serve para os dois caminhos:
  * - ponte (outro programa manda ao launcher; contrato em ro-source/docs/editor-itens/PONTE.md → "NPC"): o desenho entra em "Os meus" e um aviso
  *   abre o NPC novo com ele. Nada aparece no mapa antes de Salvar.
+ * - Com `alvo` no pedido (#1358, PONTE-STUDIO-TIPOS.md), o desenho volta para o NPC que foi ao Studio: nada é gravado; ele espera o Salvar do GM na
+ *   aba Aparência (`__npcEditor.offer`). putSprite(spr, act, nome) grava e devolve { id, file, old }: a janela chama ao salvar.
  * - save(npc, falar) baixa o NPC escolhido;  open(arquivo, call) -> npc pronto para virar rascunho no editor.
  *   received(id)      // o que veio pela ponte com o desenho `id`: { name, art, text } ou null
  * Dentro do .zip: pedido.json (v, origem, chave, tipo "npc", nome e, se for um NPC pronto, `npc` = o texto dele, npcedit.hpp), um .spr e um .act,
@@ -54,7 +56,7 @@ async function readFiles(files, name) {
 	return out;
 }
 /** Põe o desenho em "Os meus" e devolve o número. O mesmo arquivo de novo devolve o que já existe. */
-async function putSprite(spr, act, name) {
+export async function putSprite(spr, act, name) {
 	const file = await store(spr, act), have = NpcLive.list().find(s => s.file === file);
 	if (have) return { id: have.id, file, old: true };
 	const got = await call(`desenho 0 ${file} ${encodeURIComponent(name.slice(0, 40))} ${moves(mobOfBytes(spr, act)).walks ? 1 : 0}`);
@@ -63,7 +65,26 @@ async function putSprite(spr, act, name) {
 }
 
 // ---------------------------------------------------------------- ponte
+/** Pedido com `alvo`: o desenho volta para o NPC de onde saiu. */
+async function swap(order, step, getZip) {
+	const id = Number(order.alvo);
+	await step('Conferindo o pacote', id);
+	let rows;
+	try { rows = (await call('lista')).rows; } catch (error) { throw new Later(error.message); }
+	if (!rows.some(r => r[0] === id)) throw new No(`O NPC #${id} não existe mais no jogo. Mande como NPC novo para o desenho entrar em Os meus.`, 'alvo');
+	const files = await Intake.unzip(await getZip(), 'O pacote'), images = files.some(f => IMAGE.test(f.path));
+	const pack = await readFiles(files.filter(f => !IMAGE.test(f.path)), order.nome);   // a arte de canto não muda por aqui
+	if (!pack.spr) throw new No('O pacote não tem .spr nem .act.', 'desenho');
+	if (images) pack.notes.push('A arte de canto do pacote ficou de fora: aqui só o desenho é trocado.');
+	if (!globalThis.__npcEditor?.offer) throw new Later('O Editor de NPCs ainda não carregou.');
+	globalThis.__npcEditor.offer(id, { spr: pack.spr, act: pack.act, name: order.nome.slice(0, 40), walks: moves(mobOfBytes(pack.spr, pack.act)).walks });
+	return {
+		rascunho: id, aplicado: false, avisos: [...pack.notes, 'O desenho novo está na aba Aparência do Editor de NPCs: só vale no jogo depois do Salvar.'],
+		titulo: `Desenho novo para ${order.nome}`, texto: `Enviado por ${order.origem}. Nada mudou ainda: confira a prévia e salve.`, botao: 'Ver e salvar', abrir: () => globalThis.__npcEditor?.look(id),
+	};
+}
 async function create(order, step, getZip, ready) {
+	if (order.alvo) return swap(order, step, getZip);
 	await step('Conferindo o pacote');
 	let list;
 	try { list = (await call('desenhos')).d; } catch (error) { throw new Later(error.message); }
@@ -77,17 +98,18 @@ async function create(order, step, getZip, ready) {
 	keep(r.id, { name: order.nome, art: pack.art, text: order.npc || '' });
 	return { rascunho: r.id, avisos: pack.notes, desenho: r.file };
 }
-Ponte.register('npc', { create, open: id => globalThis.__npcEditor?.received(id), next: 'O desenho está em Os meus. O NPC só aparece no jogo depois de Salvar.' });
+Ponte.register('npc', { create, swaps: true, open: id => globalThis.__npcEditor?.received(id), next: 'O desenho está em Os meus. O NPC só aparece no jogo depois de Salvar.' });
 
 // ---------------------------------------------------------------- baixar e abrir um .zip
 const bytes = path => new Promise(resolve => { try { Client.getRawFile(path, data => resolve(data ? new Uint8Array(data) : null), () => resolve(null)); } catch { resolve(null); } });
 export async function save(n) {
-	const entries = [], own = n.look ? null : NpcLive.get(n.sprite), body = n.look ? '' : DB.getBodyPath(n.sprite, 0);
+	const entries = [], own = n.look ? null : NpcLive.get(n.sprite), wait = n.look ? null : NpcLive.held(n.sprite), body = n.look ? '' : DB.getBodyPath(n.sprite, 0);
 	if (own) {   // só o desenho próprio vai junto: o do jogo todo client tem
 		const [spr, act] = [await bytes(`${body}.spr`), await bytes(`${body}.act`)];
 		if (!spr || !act) throw new Error('Não consegui ler o desenho dele.');
 		entries.push({ name: 'desenho/npc.spr', data: spr }, { name: 'desenho/npc.act', data: act });
 	}
+	if (wait) entries.push({ name: 'desenho/npc.spr', data: wait.spr }, { name: 'desenho/npc.act', data: wait.act });   // do Studio, ainda não salvo
 	if (n.art && Arte.isMine(n.art.file)) { const data = await bytes(`${DB.INTERFACE_PATH}illust/${n.art.file}`); if (data) entries.push({ name: 'arte.png', data }); }
 	const order = { v: 1, origem: 'editor-de-npcs', chave: `npc:${n.name.trim() || 'sem-nome'}`, tipo: 'npc', nome: n.name.trim() || 'NPC', npc: write(n) };
 	entries.unshift({ name: 'pedido.json', data: new TextEncoder().encode(JSON.stringify(order, null, 2)) });

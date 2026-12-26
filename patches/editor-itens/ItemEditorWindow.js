@@ -14,7 +14,7 @@
  * - Caixas (#943): `CaixasPane`, em que caixas o item está, pelas mesmas listas do Esc → Caixas (vale na hora, fora do rascunho).
  * - Onde cai (#942): `OndeCaiPane`, os drops de monstro ao vivo; o rascunho guarda as edições em `draft.dr`.
  * - Ponte de rascunhos (#1084): `PonteRascunho` cria aqui o rascunho que outro programa mandou ao launcher; começa no primeiro mapa.
- * - Sprite Studio (#1300, #1301): `StudioPack` manda o item ao Studio (botão da ficha e menu do item); o desenho que volta para um item
+ * - Sprite Studio (#1300, #1301): `StudioPack` envia o item ao Studio (botão da ficha e menu do item); o desenho que volta para um item
  *   que já existe entra por `offer` no rascunho da ficha, como o "Usar este desenho", e só vale depois do Salvar.
  * - Baixar pacote (.zip) do item (#932), clique direito em qualquer item (#933), atalho no HotkeyHub e cartão no Esc.
  * Instalado por scripts/mochila/editor_itens.py.
@@ -321,7 +321,7 @@ win.render = () => `<div id="ItemEditorWindow" class="ui-win ui-scope">
 		<div class="head"><span class="ie-hicon"></span><div class="who"><h3 class="ie-hname">Escolha um item na lista</h3><div class="sub ie-hsub">&nbsp;</div></div>
 			<button class="ui-btn ie-give" disabled title="Põe um deste item na sua mochila">Pegar um</button>
 			<button class="ui-btn ie-pack" disabled title="Sprite, act, paleta, ícone, arte e folhas num .zip">Baixar pacote…</button>
-			<button class="ui-btn ie-studio" disabled title="Escolha um item.">Mandar ao Studio</button></div>
+			<button class="ui-btn ie-studio" disabled title="Escolha um item.">Enviar para o Studio</button></div>
 		<div class="tabs"><div class="ui-tabs ie-tabs"><button data-p="dados">Dados</button><button data-p="visual">Visual</button><button data-p="texto">Texto</button><button data-p="bonus">Bônus</button><button data-p="efeitos">Efeitos <span class="c ie-fxn">0</span></button><button data-p="combos">Combos <span class="c ie-cbn">0</span></button><button data-p="drops">Onde cai <span class="c ie-drn">0</span></button><button data-p="caixas">Caixas</button><button data-p="hist">Histórico <span class="c ie-hcount">0</span></button></div></div>
 		<div class="panes">
 			${DadosPane.HTML}
@@ -901,7 +901,7 @@ function paintFicha() {
 	$('.ie-pack').disabled = !has;
 	const studio = has ? StudioPack.reason(sel) : 'Escolha um item.';
 	$('.ie-studio').disabled = !!studio;
-	$('.ie-studio').title = studio || 'Manda uma cópia do desenho, do ícone e da arte ao Sprite Studio, para editar lá (vai o que está salvo). O item do jogo não muda.';
+	$('.ie-studio').title = studio || 'Envia uma cópia do desenho, do ícone e da arte ao Sprite Studio, para editar lá (vai o que está salvo). O desenho volta para este mesmo item.';
 	const isDraft = has && ItemEditLive.stateOf(sel) === 0;
 	$('.ie-give').disabled = !has || isDraft;
 	$('.ie-give').title = isDraft ? 'Rascunho ainda não existe no jogo: clique em Criar item… antes' : 'Põe um deste item na sua mochila (como está salvo)';

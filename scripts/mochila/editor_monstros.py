@@ -2,7 +2,7 @@
 
 - UI/Components/MobEditor/: janela (só GM 99), abas Ficha, Atributos (contas em MobMath) e Drops e a conta do prêmio de MVP, de patches/editor-monstros/.
   Aba Sons (#1224): MobSoundPane e MobArt. UI/Components/SoundKit/ (ouvir, cortar e converter um som, reutilizável) vem de patches/sound-kit/.
-  O que as duas janelas de edição têm em comum (MobPicker, ItemPicker, DropRate, ItemEditLive) mora em UI/Components/ItemEditor/.
+  O que as duas janelas de edição têm em comum (MobPicker, ItemPicker, DropRate, ItemEditLive, StudioSend) mora em UI/Components/ItemEditor/.
 - DB/Monsters/MobLook.js: nome, desenho e tamanho trocados (#1049), lidos pelo EntityView (corpo, tamanho, sombra), pela aura e pelo
   JobClassification (31.000 a 31.999 = monstro criado, #1048). MobLive (todo jogador) busca a lista e ouve `@@event mobvisual`.
 - MapEngine: prepara a janela e a reabre a cada mapa pronto (o teleporte desmonta tudo).
@@ -31,7 +31,7 @@ def renew(s, old, new, marker, path):
 
 FILES = ('MobEditorWindow.js', 'MobFichaPane.js', 'MobAttrPane.js', 'MobMath.js', 'MobDropsPane.js', 'PrizeOdds.js', 'MobExtra.js',
          'MobVisualPane.js', 'MobWherePane.js', 'NovoMonstro.js', 'MobLive.js', 'MobLuta.js', 'MobSkillPane.js', 'MobBossPane.js', 'MobFx.js', 'PonteMonstro.js', 'MobArt.js',
-         'MobSoundPane.js')
+         'MobSoundPane.js', 'MobStudio.js')
 
 
 def apply(root: Path, rb: Path):

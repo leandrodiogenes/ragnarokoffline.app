@@ -13,6 +13,7 @@
  *   enviar.open({ drop: dt })     // já com o que foi solto na aba Visual
  *   enviar.open({ vary: true })   // variação de cor do desenho atual (seu ou do jogo)
  *   await EnviarSprite.upload(id, set, url) → nome do arquivo   // o Salvar chama
+ *   await EnviarSprite.fromView('h' | 'r', View, status)          // o desenho que o jogo tem: Map chave do SpriteIntake → { path, read }
  *   await EnviarSprite.prepare(d, 'h' | 'r') e readPics(d)       // conferir sem a tela: a ponte de rascunhos (#1084) usa
  */
 import DB from 'DB/DBManager.js';
@@ -175,7 +176,7 @@ async function check(set, status) {
 	return { errors, warns: [...warns].map(([w, l]) => (set.kind === 'h' ? (l.length > 1 ? w : w + mark(l[0])) : l.length > 3 ? `${w} (${l.length} classes)` : `${w} (${l.join('; ')})`)), info };
 }
 /** O desenho que já existe (do jogo ou seu) como arquivos, para variar a cor. */
-async function fromView(kind, view, status) {
+export async function fromView(kind, view, status = () => {}) {
 	const game = path => ({ path, size: 0, read: () => ItemImage.fetchBytes(path) });
 	const files = new Map();
 	if (kind === 'h') {
@@ -494,4 +495,4 @@ export function create(ctx) {
 	return { open };
 }
 
-export default { create, prepare, readPics, upload, CSS };
+export default { create, prepare, fromView, readPics, upload, CSS };

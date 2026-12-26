@@ -12,6 +12,8 @@
  *   espera o Salvar do GM. O launcher só entrega esses pedidos a quem diz `tipos=item` na espera.
  * - Outro tipo de rascunho (monstro, #1090) se registra aqui; quem cria é a janela dele. O launcher só entrega os tipos registrados:
  *     Ponte.register('monstro', { create(pedido, passo, zip, pronto) → { rascunho, avisos, desenho }, open(id), next: 'o que falta fazer' })
+ *   Com `swaps: true`, ele também recebe os pedidos com `alvo` (#1302): pôr o desenho de volta no monstro de onde ele saiu.
+ *   O resultado pode trazer `titulo`, `texto`, `botao` e `abrir` (função) para o aviso na tela, no lugar dos de sempre.
  *   `create` joga `No` (recusa, com motivo) ou `Later` (tentar de novo depois).
  */
 import Session from 'Engine/SessionStorage.js';
@@ -210,10 +212,10 @@ async function serve(order) {
 	const beat = setInterval(() => tell(order.id, { estado: 'criando', passo, rascunho: draft }).catch(() => {}), RENEW);
 	const step = (text, id = 0) => { passo = text; draft = id; return tell(order.id, { estado: 'criando', passo, rascunho: draft }); };
 	try {
-		const { titulo, texto, botao, ...r } = await kind.create(order, step, async () => (await api(`pedidos/${order.id}/zip`)).blob(), ready);
+		const { titulo, texto, botao, abrir, ...r } = await kind.create(order, step, async () => (await api(`pedidos/${order.id}/zip`)).blob(), ready);
 		clearInterval(beat);
 		await finish(order.id, { estado: 'pronto', ...r });
-		show(titulo || `Rascunho criado: ${order.nome}`, texto || `#${r.rascunho}, enviado por ${order.origem}. ${r.avisos.length ? `${r.avisos.length} aviso(s): ${r.avisos[0]}` : kind.next}`, r.rascunho, 'rank', kind.open, botao);
+		show(titulo || `Rascunho criado: ${order.nome}`, texto || `#${r.rascunho}, enviado por ${order.origem}. ${r.avisos.length ? `${r.avisos.length} aviso(s): ${r.avisos[0]}` : kind.next}`, r.rascunho, 'rank', abrir || kind.open, botao);
 	} catch (error) {
 		clearInterval(beat);
 		console.warn('[ponte]', error);
@@ -223,7 +225,7 @@ async function serve(order) {
 		}
 		const text = String(error.message || error).slice(0, 480);
 		await finish(order.id, { estado: 'recusado', motivo: text, codigo: error.code || 'falha', rascunho: error.draft || 0 });
-		show(error.code === 'repetido' ? `${order.nome} já tem rascunho` : order.item ? `Não troquei o desenho de ${order.nome}` : `Não criei o rascunho de ${order.nome}`, text, error.draft, error.code === 'repetido' ? 'fav' : '', kind.open);
+		show(error.code === 'repetido' ? `${order.nome} já tem rascunho` : order.item || order.alvo ? `Não troquei o desenho de ${order.nome}` : `Não criei o rascunho de ${order.nome}`, text, error.draft, error.code === 'repetido' ? 'fav' : '', kind.open);
 	}
 }
 
@@ -238,7 +240,7 @@ export async function start() {
 			const quit = new AbortController(), look = setInterval(() => { if (ready() !== gm) quit.abort(); }, 1000);   // virou (ou deixou de ser) GM: pergunta de novo
 			let order;
 			try {
-				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}&tipos=${[...kinds.keys(), SWAP].join(',')}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
+				order = (await (await fetch(launcherUrl(`espera?cliente=${ME}&gm=${gm ? 1 : 0}&tipos=${[...kinds.keys(), SWAP].join(',')}&trocas=${[...kinds].filter(([, k]) => k.swaps).map(([t]) => t).join(',')}`, 'ponte'), { cache: 'no-store', signal: quit.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r; })).json()).pedido;
 			} finally { clearInterval(look); }
 			if (order && ready()) await serve(order);
 			else if (order) await wait(1000);

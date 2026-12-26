@@ -51,6 +51,8 @@ function repaint(mob) {
 	painted = painted.filter(r => r.deref());
 	for (const r of painted) { const c = r.deref(), l = c && last.get(c); if (l?.mob === mob) drawMob(c, mob, l.opts); }
 }
+/** Um número que só este client conhece passa a ter este desenho (mobOfBytes): prévia do que ainda não foi gravado (#1358). */
+export function lend(id, mob) { known.set(Number(id), mob); cache.set(Number(id), Promise.resolve(mob)); }
 /** Sprite de bytes que ainda não estão no jogo (envio de arquivo). */
 export function mobOfBytes(spr, act) {
 	const buffer = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);

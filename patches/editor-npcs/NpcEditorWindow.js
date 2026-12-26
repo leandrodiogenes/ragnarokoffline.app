@@ -6,7 +6,9 @@
  * - Aparência: NPC do jogo, monstro (MobPicker), homúnculo ou personagem (ItemPicker para as peças). Lugar: AreasNoChao. Janela que abre: JanelaHub.
  * - Texto do NPC (o que o servidor guarda): NpcTexto. Desenho no canvas: NpcDesenho. Arte de canto (#1209): NpcArte. Conversa (#1208): NpcConversa. Desenho próprio (#1210): NpcSprite (enviar) e NpcLive (todo jogador).
  * - Modelos (loja, teleporte, curandeiro, script livre; #1211, #1212): NpcModelos. Aba Vida (gestos, andar; #1213, #1214): NpcVida; os gestos no jogo, para todo jogador: NpcPose. Pacote e ponte (#1215, #1232): NpcPacote.
- * - Abrir de fora: globalThis.__npcEditor.open(id?). Cartão no Esc e atalho (sem tecla de fábrica).
+ * - Sprite Studio (#1358): NpcStudio envia o desenho do NPC salvo. O que volta entra por `offer` no rascunho dele, com um número que só este client conhece
+ *   (NpcLive.hold); o Salvar grava o arquivo com número novo, ou troca em todos os NPCs que usam o mesmo desenho, se o GM escolher.
+ * - Abrir de fora: globalThis.__npcEditor.open(id?), look(id) na aba Aparência. Cartão no Esc e atalho (sem tecla de fábrica).
  * Instalado por scripts/mochila/editor_npcs.py.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -39,6 +41,8 @@ import * as Modelos from './NpcModelos.js';
 import * as Vida from './NpcVida.js';
 import * as Pacote from './NpcPacote.js';
 import * as Anim from './NpcAnim.js';
+import * as Studio from './NpcStudio.js';
+import StudioSend from 'UI/Components/ItemEditor/StudioSend.js';
 import { imageOf } from 'UI/Components/ItemEditor/ColarImagem.js';
 import CodeArea from 'UI/Components/UiTheme/CodeArea.js';
 import { HAIR, clothColors, hairColors, nameOf as colorName, styles } from './NpcCabelo.js';
@@ -122,7 +126,7 @@ const CSS = `
 .ne-cols .ln{border-radius:var(--ui-r-sm)}.ne-cols .ln.can{outline:2px dashed var(--ui-ac);outline-offset:-1px;background:var(--ui-ac-soft)}.ne-cols.drag .ln[data-row]:not(.can){opacity:.4}
 .ne-kind{width:190px;flex:none}.ne-kind select{width:100%}.ne-mods{flex:1;min-height:0;display:flex;flex-direction:column}.ne-mods.fit{flex:none}
 .ne-see{height:420px;display:flex;min-height:0}.ne-see>*{flex:1;min-width:0;min-height:0}
-.ne-foot .st.warn{color:var(--ui-warn)}.ne-foot .grow{flex:1}.ne-foot .st{min-width:230px;text-align:right;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ne-foot .st.warn{color:var(--ui-warn)}.ne-foot .grow{flex:1}.ne-foot .st{flex:0 1 230px;min-width:90px;text-align:right;color:var(--ui-tx-3);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ne-foot .ne-save,.ne-foot .ne-discard{min-width:96px}
 .ui-dialog{z-index:110}.ui-dialog[hidden]{display:none}
 .ui-dialog .box{width:min(640px,96%);max-height:92%;display:flex;flex-direction:column;gap:8px;overflow:hidden}
@@ -200,7 +204,7 @@ win.render = () => `<div id="NpcEditorWindow" class="ui-win ui-scope">
 		<div class="ne-pane nv" data-pane="life">${Vida.HTML}</div>
 	</div>
 </div>
-<div class="ui-win-foot ne-foot"><button class="ui-btn ghost danger ne-del">Apagar…</button><button class="ui-btn ghost ne-copy" title="Um NPC novo igual a este">Duplicar</button><button class="ui-btn ghost ne-hist" title="Versões salvas deste NPC">Histórico</button><button class="ui-btn ghost ne-pack" title="Um .zip com o NPC, o desenho e a arte dele">Baixar pacote</button><span class="grow"></span><span class="st">&nbsp;</span>
+<div class="ui-win-foot ne-foot"><button class="ui-btn ghost danger ne-del">Apagar…</button><button class="ui-btn ghost ne-copy" title="Um NPC novo igual a este">Duplicar</button><button class="ui-btn ghost ne-hist" title="Versões salvas deste NPC">Histórico</button><button class="ui-btn ghost ne-pack" title="Um .zip com o NPC, o desenho e a arte dele">Baixar pacote</button><button class="ui-btn ghost ne-studio" disabled>${StudioSend.LABEL}</button><span class="grow"></span><span class="st">&nbsp;</span>
 	<button class="ui-btn ghost ne-discard" disabled>Descartar</button><button class="ui-btn pri ne-save" disabled>Salvar</button></div>
 <div class="ui-dialog ne-dlg" hidden><div class="box"></div></div>
 </div>`;
@@ -228,6 +232,8 @@ let here = null;               // { map, x, y } do GM, na última leitura
 const spot = () => { const p = Session.Entity?.position; return here && p ? { map: here.map, x: Math.floor(p[0]), y: Math.floor(p[1]) } : here; };
 const saved = new Map();       // id -> { id, state, rev, by, npc }
 const drafts = new Map();      // id (ou 'n1', 'n2'... dos novos) -> npc que está sendo mudado
+const incoming = new Map();    // id -> desenho que voltou do Studio (#1358), esperando a janela ler os NPCs
+let goTo = null;               // NPC pedido de fora, para escolher quando a lista chegar
 let sel = null, busy = false, loading = 0, source = 'npc', resizer = null, fresh = 0, raf = 0, lastFrame = 0;
 const isNew = id => typeof id === 'string';
 const cur = () => drafts.get(sel) || saved.get(sel)?.npc || null;
@@ -248,6 +254,19 @@ function take(p) {
 	for (const id of [...drafts.keys()]) if (!isNew(id) && !saved.has(id)) drafts.delete(id);
 	if (sel != null && !saved.has(sel) && !drafts.has(sel)) sel = null;
 }
+/** O desenho que voltou do Studio entra no rascunho do NPC dele, por cima só da aparência. */
+function takeIncoming() {
+	if (busy || !here) return;
+	for (const [id, art] of incoming) {
+		const s = saved.get(id);
+		incoming.delete(id);
+		if (!s) continue;
+		if (!drafts.has(id)) drafts.set(id, clone(s.npc));
+		Object.assign(drafts.get(id), { sprite: NpcLive.hold(art), look: null });
+		if (id === sel) source = 'own';
+		toast(`Desenho novo do Studio para ${s.npc.name}: confira a prévia e Salve para valer.`);
+	}
+}
 async function load() {
 	const turn = ++loading;
 	stopPick();
@@ -256,7 +275,8 @@ async function load() {
 		if (turn !== loading) return;
 		if (arts) Arte.setNames(arts.a);
 		take(p);
-		if (sel == null) choose([...saved.values()].find(s => s.npc.map === here.map)?.id ?? saved.keys().next().value ?? null);
+		takeIncoming();
+		if (goTo != null && saved.has(goTo)) { const id = goTo; goTo = null; choose(id); } else if (goTo = null, sel == null) choose([...saved.values()].find(s => s.npc.map === here.map)?.id ?? saved.keys().next().value ?? null);
 		else paintAll();
 		if (arrived) openArrived();
 	} catch (error) {
@@ -416,14 +436,14 @@ function readColors(n) {
 }
 let ownFor = '';
 function paintOwn() {
-	const grid = $('.ne-owns'), n = cur(), all = NpcLive.list(), key = all.map(s => `${s.id}${s.file}${s.name}`).join(), now = n && !n.look ? NpcLive.get(n.sprite) : null;
+	const grid = $('.ne-owns'), n = cur(), all = NpcLive.list(), wait = n && !n.look && NpcLive.held(n.sprite), key = all.map(s => `${s.id}${s.file}${s.name}`).join(), now = n && !n.look ? NpcLive.get(n.sprite) : null;
 	if (key !== ownFor || (!all.length && !grid.childElementCount)) {
 		ownFor = key;
 		grid.innerHTML = all.map(s => `<div class="ne-cell" data-art="${s.id}" title="${esc(s.name)} (${s.id})${s.walks ? ', tem animação de andar' : ''}"><canvas width="152" height="152"></canvas><small>${esc(s.name)}</small></div>`).join('') || '<div class="ne-none">Nenhum desenho seu ainda. Clique em Enviar desenho… ou solte os arquivos aqui.</div>';
 		for (const c of grid.querySelectorAll('.ne-cell')) seen.observe(c);
 	}
 	for (const c of grid.querySelectorAll('.ne-cell')) c.classList.toggle('on', !!now && Number(c.dataset.art) === now.id);
-	setText($('.ne-oname'), now ? `${now.name}: ${now.walks ? 'tem animação de andar' : 'sem animação de andar'}` : all.length ? 'Clique num desenho para usar.' : '');
+	setText($('.ne-oname'), wait ? 'Desenho novo do Studio: entra em Os meus quando você salvar.' : now ? `${now.name}: ${now.walks ? 'tem animação de andar' : 'sem animação de andar'}` : all.length ? 'Clique num desenho para usar.' : '');
 	$('.ne-oswap').disabled = $('.ne-odel').disabled = !now || busy;
 	for (const b of $$('.ne-ofile,.ne-odir')) b.disabled = !n || busy;
 }
@@ -660,6 +680,9 @@ function paintFoot() {
 	$('.ne-hist').disabled = !n || isNew(sel) || busy;
 	$('.ne-new').disabled = $('.ne-zip').disabled = !here || busy;
 	$('.ne-pack').disabled = !n || busy;
+	const studio = n ? Studio.reason(saved.get(sel)) : 'Escolha um NPC na lista.';
+	$('.ne-studio').disabled = !!studio || busy;
+	$('.ne-studio').title = studio || 'Envia uma cópia do desenho ao Sprite Studio, para editar lá (vai o que está salvo). Ele volta para este mesmo NPC.';
 }
 function paintGround() {
 	const n = win.__active && here ? cur() : null;
@@ -668,6 +691,7 @@ function paintGround() {
 /** `typing`: o campo com o cursor não é reescrito. */
 function paintAll(typing = null) {
 	if (!$('.ne-list')) return;
+	takeIncoming();
 	paintTop(typing);
 	paintList();
 	paintLook(typing);
@@ -721,15 +745,39 @@ function showProblem({ why, tab, u, opt }) {
 	paintAll();
 	if (u) talks.reveal(u, opt);
 }
-async function save() {
+/** Outros NPCs salvos com o mesmo desenho seu que o NPC `id` usa agora. */
+function sharing(id) {
+	const at = saved.get(id)?.npc, now = at && !at.look ? NpcLive.get(at.sprite) : null;
+	return { now, others: now ? [...saved.values()].filter(s => s.id !== id && !s.npc.look && s.npc.sprite === now.id) : [] };
+}
+/** Desenho do Studio num NPC que divide o desenho com outros: só neste ou em todos? */
+function askShared(others) {
+	const box = dialog(`<h3>Outros NPCs usam o mesmo desenho</h3><p>Se mudar em todos, o desenho novo aparece na hora também em:</p><div class="ne-old ne-used">${others.map(s => `<div class="ne-row"><div class="t"><b>${esc(s.npc.name)}</b><small>${esc(s.npc.map ? `${mapName(s.npc.map)} ${s.npc.x}, ${s.npc.y}` : 'Sem lugar')}</small></div></div>`).join('')}</div>
+		<div class="acts"><span class="hint">“Em todos” não se desfaz pelo Histórico.</span><span class="grow"></span><button class="ui-btn ghost" data-a="no">Cancelar</button><button class="ui-btn" data-a="all">Em todos</button><button class="ui-btn pri" data-a="one">Só neste</button></div>`);
+	buttons(box, a => { closeDialog(); save(a); return false; });
+}
+async function save(where = '') {
 	const id = sel, n = cur();
 	if (busy || !n || !isDirty(id)) return;
 	const bad = problem(n);
 	if (bad) { showProblem(bad); return; }
+	const art = n.look ? null : NpcLive.held(n.sprite), { now, others } = art ? sharing(id) : { now: null, others: [] };
+	if (others.length && !where) { askShared(others); return; }
 	stopPick();
 	busy = true;
 	paintAll();
 	try {
+		if (art && where === 'all') {   // o mesmo número com o arquivo novo: muda em todo NPC que o usa
+			NpcLive.set((await call(`desenho ${now.id} ${await Sprite.store(art.spr, art.act)} ${encodeURIComponent(now.name)} ${art.walks ? 1 : 0}`)).d);
+			n.sprite = now.id;
+			if (!isDirty(id)) {   // não havia mais nada para gravar neste NPC
+				drafts.delete(id);
+				busy = false;
+				toast(`Desenho trocado em ${others.length + 1} NPCs.`);
+				paintAll();
+				return;
+			}
+		} else if (art) n.sprite = (await Pacote.putSprite(art.spr, art.act, now?.name || n.name.trim())).id;   // número novo: o Histórico do NPC desfaz
 		const p = await call(`salvar ${isNew(id) ? 0 : id} ${isNew(id) ? 0 : saved.get(id).rev} ${write(n)}`, 30000);
 		drafts.delete(id);
 		if (sel === id) sel = p.id;
@@ -838,7 +886,7 @@ async function seeScript() {
 	let text = null;
 	buttons(box, () => { change(d => { d.kind = 'script'; d.script = text; }); });
 	try {
-		text = decodeURIComponent((await call(`script ${isNew(sel) ? 0 : sel} ${write(n)}`)).s).replace(/^\t/gm, '').trim();
+		text = decodeURIComponent((await call(`script ${isNew(sel) ? 0 : sel} ${write(NpcLive.held(n.sprite) ? { ...n, sprite: saved.get(sel)?.npc.sprite || 46, look: null } : n)}`)).s).replace(/^\t/gm, '').trim();
 		code.set(text);
 		box.querySelector('[data-a=ok]').disabled = shop;
 	} catch (error) { code.set(''); fail(error); }
@@ -894,8 +942,8 @@ win.mapReady = function () {
 win.open = function (id = null) {
 	if (!ItemEditLive.isGM()) { NotifyCenter.aviso({ title: 'Editor de NPCs', text: 'Só GM 99 cria NPCs.' }); return; }
 	this.keepOpen = true;
-	if (id != null) sel = id;
-	if (!this.__active) this.append(); else { this.focus?.(); if (id != null && saved.has(id)) choose(id); }
+	if (id != null) goTo = Number(id);
+	if (!this.__active) this.append(); else { this.focus?.(); if (goTo != null && here && saved.has(goTo)) { goTo = null; choose(Number(id)); } }
 };
 win.close = function () { this.keepOpen = false; if (this.__active) this.remove(); };
 win.toggle = function () { if (this.__active) this.close(); else this.open(); };
@@ -939,6 +987,7 @@ win.init = function () {
 	on('.ne-zip', 'click', () => $('.ne-zin').click());
 	on('.ne-zin', 'change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { fromPack(await Pacote.open(f)); toast('Pacote aberto. Confira e salve para ele aparecer no jogo.'); } catch (error) { fail(error); } });
 	on('.ne-pack', 'click', async () => { const n = cur(); if (n) try { toast(`Baixado: ${await Pacote.save(n)}`); } catch (error) { fail(error); } });
+	on('.ne-studio', 'click', () => { const s = saved.get(sel); if (s) Studio.send(s, { toast }).then(paintFoot); });
 	on('.ne-test', 'click', () => talks.test());
 	initDrop();
 	on('.ne-noart', 'click', () => change(n => { n.art = null; }));
@@ -1008,7 +1057,7 @@ win.init = function () {
 	on('.ne-wins', 'click', e => { const w = e.target.closest('.ne-win'); if (w) change(n => { n.window = w.dataset.win; }); });
 	on('.ne-text', 'input', e => change(n => { n.talk = e.target.value; }, e.target));
 	on('.ne-discard', 'click', () => { stopPick(); drafts.delete(sel); choose(saved.has(sel) ? sel : saved.keys().next().value ?? null); });
-	on('.ne-save', 'click', save);
+	on('.ne-save', 'click', () => save());
 };
 
 const saveKey = Hotkeys.register({
@@ -1027,5 +1076,8 @@ Hotkeys.register({ id: 'npceditor.open', label: 'Abrir o Editor de NPCs (só GM)
 	? { id: 'npceditor', c: 'hunt', l: 'Editor de NPCs', i: 'user', kw: 'npc criar personagem bancada mestre janela conversa fala sprite aparencia gm editor', note: 'Só GM', run: () => win.open() }
 	: null));
 
-globalThis.__npcEditor = { open: id => win.open(id), received: id => { arrived = id; if (win.__active && here) { win.focus?.(); openArrived(); } else win.open(); } };
+globalThis.__npcEditor = { open: id => win.open(id), look: id => { prefs.tab = 'look'; win.open(id); },
+	/** A ponte entrega um desenho para um NPC que já existe: nada é gravado antes do Salvar. */
+	offer: (id, art) => { incoming.set(Number(id), art); if (win.__active && here) paintAll(); },
+	received: id => { arrived = id; if (win.__active && here) { win.focus?.(); openArrived(); } else win.open(); } };
 export default UIManager.addComponent(win);

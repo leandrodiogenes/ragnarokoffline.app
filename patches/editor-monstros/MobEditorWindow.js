@@ -14,6 +14,8 @@
  * - Drops: o mesmo cadastro da aba Onde cai do Editor de itens. Salvar aqui avisa o outro (evento `ro-drops`) e vice-versa; mudança ainda não
  *   salva fica por cima do que o outro gravou (DropRate.rebase).
  * - Abrir de fora: `globalThis.__mobEditor.open(id, 'ficha' | 'drops' | 'hist')`; clique no monstro em Onde cai, cartão no Esc, atalho (sem tecla).
+ * - Sprite Studio (#1357): `MobStudio` envia o desenho; o que volta para um monstro que está no jogo entra por `offer` na aba Aparência e só vale
+ *   depois do Salvar.
  * Instalado por scripts/mochila/editor_monstros.py.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -43,6 +45,8 @@ import MobBossPane from './MobBossPane.js';
 import MobLuta from './MobLuta.js';
 import MobExtra, { PENDING } from './MobExtra.js';
 import MobLive from './MobLive.js';
+import MobStudio from './MobStudio.js';
+import StudioSend from 'UI/Components/ItemEditor/StudioSend.js';
 import NovoMonstro from './NovoMonstro.js';
 import './PonteMonstro.js';
 
@@ -137,7 +141,7 @@ win.render = () => `<div id="MobEditorWindow" class="ui-win ui-scope">
 	<div class="me-main">
 		<div class="me-open" title="Monstros abertos: clique troca; botão do meio ou Ctrl+W fecha; Ctrl+Tab passa"></div>
 		<div class="me-head"><span class="me-pic"></span><div class="who"><h3><span class="me-name">Escolha um monstro na lista</span><span class="me-tag"></span></h3><div class="sub me-sub">&nbsp;</div></div>
-			<button class="ui-btn pri me-pub none" title="Mostra o resumo e põe o monstro no jogo">Criar monstro…</button><button class="ui-btn me-off" disabled>Desativar</button><button class="ui-btn me-best" disabled title="Abre o Bestiário neste monstro">Ver no Bestiário</button></div>
+			<button class="ui-btn pri me-pub none" title="Mostra o resumo e põe o monstro no jogo">Criar monstro…</button><button class="ui-btn me-off" disabled>Desativar</button><button class="ui-btn me-studio" disabled>${StudioSend.LABEL}</button><button class="ui-btn me-best" disabled title="Abre o Bestiário neste monstro">Ver no Bestiário</button></div>
 		<div class="ui-tabs me-tabs"><button data-p="ficha">Ficha</button><button data-p="attr">Atributos <span class="c me-an">0</span></button><button data-p="visual">Aparência <span class="c me-vn">0</span></button><button data-p="sons">Sons <span class="c me-son">0</span></button><button data-p="skills">Habilidades <span class="c me-sn">0</span></button><button data-p="boss">Chefe e fases <span class="c me-bn">0</span></button><button data-p="drops">Drops <span class="c me-dn">0</span></button><button data-p="mapas">Onde nasce <span class="c me-wn">0</span></button><button data-p="hist">Histórico <span class="c me-hn">0</span></button></div>
 		<div class="me-panes">${MobFichaPane.HTML}${MobAttrPane.HTML}${MobVisualPane.HTML}${MobSoundPane.HTML}${MobSkillPane.HTML}${MobBossPane.HTML}${MobDropsPane.HTML}${MobWherePane.HTML}
 			<div class="pane" data-p="hist" hidden><div class="col"><div class="hint">Cada salvamento guarda como era antes, de tudo, inclusive o que foi mudado neste monstro pela aba Onde cai do Editor de itens.</div>
@@ -313,7 +317,25 @@ async function closeTab(t) {
 function cycle(dir) { const k = act && docTabs?.next(act.id, dir); if (k) { const t = openTabs.find(x => x.id === Number(k)); select(t.id, { keep: !t.temp }); } }
 
 // ---------------------------------------------------------------- ficha à direita
+/** Desenho que voltou do Studio para um monstro que está no jogo (#1357): espera a ficha dele abrir. id → desenho (MobArt). */
+const incoming = new Map();
+function offer(id, art) {
+	incoming.set(Number(id), art);
+	if (win.__active) paint();
+}
+/** Entra no rascunho da aba Aparência, por cima só do desenho; o resto que ainda não foi salvo fica. true = entrou (e a janela foi repintada). */
+function takeIncoming() {
+	const art = !busy && act?.ficha ? incoming.get(act.id) : null;
+	if (!art) return false;
+	incoming.delete(act.id);
+	act.art = art;
+	act.draftE = MobExtra.text({ ...MobExtra.parse(act.draftE), s: PENDING });
+	setTab('visual');
+	toast('Desenho novo do Studio: confira a prévia e Salve para valer.', 'ok');
+	return true;
+}
 function paint() {
+	if (takeIncoming()) return;
 	const id = act?.id || 0, m = id ? MobPicker.mobOf(id) : null, pic = $('.me-pic');
 	if (!pic) return;
 	if (pic.dataset.id !== String(id)) { pic.dataset.id = id; pic.innerHTML = id ? MobPicker.canvasHtml(id) : '<canvas width="80" height="80"></canvas>'; MobPicker.watch(pic); }
@@ -324,6 +346,9 @@ function paint() {
 	pub.classList.toggle('none', nv !== DRAFT);
 	pub.disabled = busy;
 	$('.me-best').disabled = !id || !!m?.made;
+	const studio = MobStudio.reason(id);
+	$('.me-studio').disabled = !!studio;
+	$('.me-studio').title = studio || 'Envia uma cópia do desenho ao Sprite Studio, para editar lá (vai o que está salvo). Ele volta para este mesmo monstro.';
 	$('.me-copy').disabled = !id;
 	off.disabled = busy || !nv;
 	off.textContent = nv === DRAFT ? 'Descartar rascunho' : nv === 2 ? 'Reativar' : 'Desativar';
@@ -593,6 +618,7 @@ win.init = function () {
 		step(`${off ? 'desativar' : 'reativar'} ${t.id}`, off ? 'Desativado: saiu do jogo.' : 'Reativado: voltou aos mapas dele.', false, false);
 	});
 	$('.me-pub').addEventListener('click', publish);
+	$('.me-studio').addEventListener('click', () => { if (act) MobStudio.send(act.id, { toast }).then(paint); });
 	const later = () => { clearTimeout(timer); timer = setTimeout(() => paintList(), 150); };
 	for (const c of ['.me-q', '.me-qm', '.me-lo', '.me-hi']) $(c).addEventListener('input', later);
 	for (const c of ['.me-race', '.me-ele']) $(c).addEventListener('change', () => paintList());
@@ -669,5 +695,7 @@ Hotkeys.register({ id: 'mobedit.open', label: 'Abrir o Editor de monstros (só G
 	? { id: 'mobedit', c: 'hunt', l: 'Editor de monstros', i: 'skull', kw: 'editor monstro mob drop mvp premio chance gm criar novo sprite desenho', note: 'Só GM', run: () => win.open() }
 	: null));
 
-globalThis.__mobEditor = { open: (id, tab) => win.open(id, tab), created: (f, name) => win.created(f, name) };
+globalThis.__mobEditor = { open: (id, tab) => win.open(id, tab), created: (f, name) => win.created(f, name), offer,
+	/** A ponte trocou o desenho de um rascunho: a aba dele relê. */
+	changed: id => { const t = openTabs.find(x => x.id === Number(id)); if (t && win.__active) load(t); } };
 export default UIManager.addComponent(win);

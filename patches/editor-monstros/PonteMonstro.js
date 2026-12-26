@@ -4,6 +4,8 @@
  *
  * - O arquivo vai ao launcher antes; o rascunho nasce inteiro num `criar` só. Queda no meio não deixa monstro pela metade: no máximo um
  *   arquivo solto, que sai em Limpar versões antigas.
+ * - `alvo` no pedido (#1357, PONTE-STUDIO-TIPOS.md): o desenho volta para o monstro de onde saiu. Rascunho: troca na hora. Monstro que está no
+ *   jogo: nada é gravado; o desenho vai para a aba Aparência (`__mobEditor.offer`) e espera o Salvar do GM.
  * - A resposta do `criar` se perdeu? Na volta o rascunho é achado pelo nome e pelo fim do nome do arquivo, que vem do conteúdo.
  */
 import MobLook from 'DB/Monsters/MobLook.js';
@@ -11,6 +13,7 @@ import SpriteFile from 'UI/Components/SpriteKit/SpriteFile.js';
 import Intake from 'UI/Components/SpriteKit/SpriteIntake.js';
 import Ponte, { Later, No } from 'UI/Components/ItemEditor/PonteRascunho.js';
 import MobLive from './MobLive.js';
+import MobArt from './MobArt.js';
 import MobExtra from './MobExtra.js';
 import { MUTE, readSounds, upload } from './MobVisualPane.js';
 
@@ -38,7 +41,40 @@ async function readPack(blob) {
 	return { art: { spr, act, sounds: await readSounds(files, act), color: null }, notes: r.warns };
 }
 
+/** Pedido com `alvo`: o desenho volta para o monstro que foi ao Studio. */
+async function swap(order, step, zip) {
+	const id = Number(order.alvo), gone = text => new No(`${text} Mande como monstro novo para criar outro rascunho.`, 'alvo');
+	let f;
+	try { f = await MobLive.request(`get ${id}`); } catch (error) {
+		if (/não existe/i.test(error.message || '')) throw gone(`O monstro #${id} não existe mais no jogo.`);
+		throw new Later(error.message);
+	}
+	const x = MobExtra.parse(f.ex), draft = f.nv === DRAFT, was = order.anterior;
+	// o número de um rascunho descartado passa a outro: ainda é o que foi ao Studio?
+	if (draft && was?.rascunho === id && x.n !== was.nome && x.s !== was.desenho) throw gone(`O rascunho #${id} não é mais ${was.nome}.`);
+
+	await step('Conferindo o pacote', id);
+	const { art, notes } = await readPack(await zip());
+	if (!draft) {
+		if (!globalThis.__mobEditor?.offer) throw new Later('O Editor de monstros ainda não carregou.');
+		const about = [...notes.map(w => ['w', w]), ['k', 'Desenho novo do Studio. Só vale no jogo depois do Salvar.']];
+		globalThis.__mobEditor.offer(id, { key: `studio|${Date.now()}`, name: 'Desenho do Studio', spr: art.spr, act0: art.act, act: art.act, sounds: art.sounds, color: { ...MobArt.NEUTRAL }, notes: about });
+		return {
+			rascunho: id, aplicado: false, avisos: [...notes, 'O desenho novo está na aba Aparência do Editor de monstros: só vale no jogo depois do Salvar.'],
+			titulo: `Desenho novo para ${order.nome}`, texto: `#${id}, enviado por ${order.origem}. Nada mudou ainda: confira a prévia e salve.`, botao: 'Ver e salvar',
+		};
+	}
+	await step('Gravando o desenho', id);
+	const file = await upload(id, art);
+	if (art.mute) notes.push(MUTE);
+	await MobLive.request(`set ${id} ex=${MobExtra.text({ ...x, s: file })}`);
+	await MobLive.sync(true).catch(() => {});
+	globalThis.__mobEditor?.changed?.(id);
+	return { rascunho: id, aplicado: true, avisos: notes, desenho: file, titulo: `Desenho trocado: ${x.n || order.nome}`, texto: `Rascunho #${id}, enviado por ${order.origem}.` };
+}
+
 async function create(order, step, zip, ready) {
+	if (order.alvo) return swap(order, step, zip);
 	let list = await rows();
 	const was = order.anterior, old = was && list.find(x => x.id === was.rascunho), again = old && (old.name === was.nome || (was.desenho && old.s === was.desenho));
 	if (again && old.st === DRAFT) throw new No(`Este monstro já tem um rascunho aberto: #${old.id} (${old.name}). Descarte o antigo para criar de novo.`, 'repetido', old.id);
@@ -69,5 +105,5 @@ async function create(order, step, zip, ready) {
 	return { rascunho: f.id, avisos: notes, desenho: file };
 }
 
-Ponte.register('monstro', { create, open: id => globalThis.__mobEditor?.open(id, 'visual'), next: 'Só entra no jogo em Criar monstro…' });
+Ponte.register('monstro', { create, swaps: true, open: id => globalThis.__mobEditor?.open(id, 'visual'), next: 'Só entra no jogo em Criar monstro…' });
 export default { create };
