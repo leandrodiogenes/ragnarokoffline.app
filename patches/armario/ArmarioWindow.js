@@ -958,10 +958,15 @@ Armario.onChange(() => {   // item editado no jogo: o visual pode ter mudado de 
 	if (sel && !cat.has(sel) && !has(sel)) sel = null;
 	if (!win.__active || !people.length) return;
 	draw(true); drawGrid(true);
+	loadPeople().then(() => { if (win.__active) draw(true); }).catch(() => {});   // sprite trocado (#1329): o que cada um usa seguiu o item, também quem está fora
 	const now = epoch;   // o que a conta tem também é por lugar: lê de novo, com o de antes na tela até chegar
 	Armario.owned().then(m => { if (now === epoch) { mine = m; drawGrid(true); drawFoot(); } }).catch(() => {});
 });
-window.addEventListener('ro-itemedit', () => names.clear());   // nome editado: a busca
+window.addEventListener('ro-itemedit', () => {
+	names.clear();   // nome editado: a busca
+	bodies.clear();   // sprite trocado (#1329): os bonecos da janela carregam o arquivo novo; o de antes fica na tela até chegar
+	if (win.__active && people.length) draw(true);
+});
 globalThis.__armarioWindow = win;
 export const armarioIcon = UIManager.addComponent(icon);
 const hotkey = Hotkeys.register({

@@ -34,6 +34,10 @@
 //   ligar <0|1> · preco <zeny> · camadas <0 a 12> -> {"n":1}   só GM 99
 // Avisos para quem tem a conexão: @@event armario mudou <cid> | desejo <lugar> <view> <item> <nome> | mercado <lugar> <view> <item> <preço>
 //
+// Sprite trocado (#1329): o Editor de itens dá uma View nova ao item que ganha desenho próprio (e devolve a antiga no "voltar ao original"). O visual
+// guarda o item de origem, então dá para seguir: se nenhum item usa mais o desenho antigo, a coleção, os desejos, os conjuntos e a escolha de cada
+// personagem passam para o novo, sem cobrar. Se outro item ainda usa o antigo, ele fica, e o novo entra registrado também. Item que mudou de lugar não segue.
+//
 // Camadas (#1295, experimental): vários visuais no mesmo lugar e a ordem deles. pilha = lista da frente para trás, separada por vírgula:
 //   0 1 2 3 = o visual de cada lugar (o de sempre) | h = cabelo | b = corpo | <lugar>.<view> = camada a mais | -<lugar>.<view> = escondida
 // Os seis primeiros aparecem uma vez cada, com o cabelo à frente do corpo; camada a mais é registrada pela conta e não repete. A ordem do jogo,
@@ -66,6 +70,9 @@ std::string armario_pilha(int32 id);
 std::string armario_pilha_de(uint32 cid);
 /// pc_additem: item que entrou na posição `idx`; avisa se o visual dele está nos desejos da conta.
 void armario_item(map_session_data* sd, int32 idx, uint32 log_type);
+
+/// Algum item mudou de desenho (Editor de itens, #1329): quem registrou o visual por ele passa para o desenho novo. O init também confere.
+void armario_desenhos();
 
 /// Uma volta do relógio (o timer de 1 s chama; o selftest também).
 void armario_tick(t_tick tick);

@@ -12,6 +12,7 @@
  *   Camadas.of(entity)              // pilha deste personagem ou null; serve também para a janela de Equipamento (GID "<id>_EQUIP")
  *   Camadas.remember([[cid, texto], ...], completa)   Camadas.recall(cid)   // última pilha vista de cada personagem: a seleção de personagem
  *                                   // acontece antes do servidor do mapa, então usa esta cópia (#1297)
+ *   Camadas.redraw(views)           // Set de Views cujo arquivo mudou (Editor de itens, #1329): quem tem camada com um deles carrega de novo
  *   Camadas.ready(entity)           // os desenhos das camadas já chegaram (ou não existem)?
  *
  * Regra de costas: o que está depois do corpo passa para a frente, na ordem inversa. Capa continua obedecendo à tabela do jogo daquele desenho
@@ -69,7 +70,7 @@ function extra(entity, { p, v }) {
 		Object.defineProperty(actor, '_robeIsHelm', { value: helm, writable: true });
 		Object.defineProperty(actor, '_robeLayer', { value: undefined, writable: true });   // a camada do rascunho do editor é da peça de verdade
 	}
-	const out = { p, actor, files, type: cape && !helm ? 'robe' : 'head', settled: false };
+	const out = { p, v, actor, files, type: cape && !helm ? 'robe' : 'head', settled: false };
 	const path = cape && !helm ? DB.getRobePath(v, entity.job, entity._sex) : DB.getHatPath(v, entity._sex);
 	const done = (spr, act) => { files.spr = `${spr}.spr`; files.act = `${act}.act`; out.settled = true; };
 	const none = () => { out.settled = true; };
@@ -81,12 +82,22 @@ function extra(entity, { p, v }) {
 	}, { to_rgba: true });
 	return out;
 }
-/** Pilha pronta para desenhar; refeita quando a pilha, a classe (montaria, transformação) ou o sexo muda. */
+const redrawn = new Map();   // View -> número da última troca de arquivo
+let swaps = 0;
+export function redraw(views) {
+	swaps++;
+	for (const v of views) redrawn.set(Number(v), swaps);
+}
+
+/** Pilha pronta para desenhar; refeita quando a pilha, a classe (montaria, transformação), o sexo ou o arquivo de uma camada muda. */
 export function of(entity) {
 	const pile = pileOf(entity);
 	if (!pile) return null;
 	const c = entity._pileView;
-	if (c && c.pile === pile && c.job === entity.job && c.sex === entity._sex && c.files === entity.files) return c;
+	if (c && c.pile === pile && c.job === entity.job && c.sex === entity._sex && c.files === entity.files) {
+		if (c.swaps === swaps) return c;
+		if (!c.items.some(i => redrawn.get(i.v) > c.swaps)) { c.swaps = swaps; return c; }
+	}
 	const base = [0, 1, 2, 3].map(p => ({ p, base: true, actor: entity, type: p === CAPE ? 'robe' : 'head' }));
 	const items = [];
 	let front = 0;
@@ -96,7 +107,7 @@ export function of(entity) {
 		else if (x.kind === 'base') items.push(Object.assign(base[x.p], { n }));
 		else if (!x.hidden) items.push(Object.assign(extra(entity, x), { n }));
 	});
-	return entity._pileView = { pile, job: entity.job, sex: entity._sex, files: entity.files, items, front };
+	return entity._pileView = { pile, job: entity.job, sex: entity._sex, files: entity.files, items, front, swaps };
 }
 export const ready = entity => !of(entity)?.items.some(i => i.settled === false);
 
@@ -166,5 +177,5 @@ export function draw(entity, view, order, direction, position, paint, placement)
 	color[3] = alpha;
 }
 
-const Camadas = { parse, receive, of, ready, draw, remember, recall, lacksTable };
+const Camadas = { parse, receive, of, redraw, ready, draw, remember, recall, lacksTable };
 export default Camadas;

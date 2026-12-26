@@ -27,6 +27,7 @@
 #include "../script.hpp"
 #include "../status.hpp"
 #include "../population_engine.hpp"
+#include "armario.hpp"
 #include "banco.hpp"
 #include "caixas.hpp"
 #include "caixas_jogo.hpp"
@@ -637,12 +638,15 @@ bool write(uint32 id, s_row row, map_session_data* sd) {
 	for (const auto& r : rows("SELECT DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i')", 1))
 		row.at = r[0].second;
 	g_rows[id] = row;
-	if (apply_look(id, &g_rows[id]))
+	const bool look = apply_look(id, &g_rows[id]);
+	if (look)
 		refresh_wearers(id);
 	if (apply_scripts(id, &g_rows[id]))
 		refresh_bonus(id);
 	if (apply_data(id, &g_rows[id]))
 		refresh_holders(id);
+	if (look)
+		armario_desenhos();   // #1329: depois do lugar novo e antes do aviso, para o client reler a coleção já certa
 	broadcast(id);
 	return true;
 }

@@ -47,6 +47,7 @@ constexpr int64 PRECO_MAX = 1000000000;
 constexpr uint32 SO_EQUIPAMENTO = 4000000000u;   // conjunto fixo: nada por cima, nada escondido
 constexpr uint8 CIDADE = 1, CACA = 2;
 constexpr int32 CAMADAS = 6, CAMADAS_MAX = 12;   // camadas a mais por personagem (#1295): padrão e teto do que o GM pode pôr
+constexpr const char* DO_JOGO = "2,0,1,h,b,3";    // a pilha que é igual ao desenho do jogo: gravada vazia
 constexpr t_tick TIQUE = 1000, MERCADO_MS = 60000, REPETE_MS = 600000;
 
 using t_look = std::array<int32, LUGARES>;
@@ -483,7 +484,6 @@ bool le_look(std::istringstream& in, const s_conta& a, t_look& l) {
 }
 /// Pilha do pedido (formato em armario.hpp). Falta ou '-' = sem pilha; a ordem do jogo sem camada a mais também vira vazio. false = inválida.
 bool le_pilha(std::istringstream& in, const s_conta& a, std::string& out) {
-	static const std::string DO_JOGO = "2,0,1,h,b,3";
 	std::string t;
 	out.clear();
 	if (!(in >> t) || t == "-")
@@ -759,7 +759,147 @@ std::string responde(map_session_data& sd, const std::string& verb, std::istring
 	return RUIM;
 }
 
+// ---------------------------------------------------------------- sprite trocado (#1329)
+using t_trocas = std::map<t_visual, t_visual>;   // desenho que ninguém mais usa -> o novo, sempre no mesmo lugar
+bool troca_look(t_look& l, const t_trocas& t) {
+	bool mudou = false;
+	for (int32 p = 0; p < LUGARES; ++p)
+		if (const auto it = t.find({ p, l[p] }); it != t.end()) {
+			l[p] = it->second.second;
+			mudou = true;
+		}
+	return mudou;
+}
+/// Camada a mais não repete: se o desenho novo já estava na pilha, fica a da frente.
+bool troca_pilha(std::string& pilha, const t_trocas& t) {
+	std::string out;
+	std::set<t_visual> extras;
+	std::istringstream in(pilha);
+	for (std::string x; std::getline(in, x, ',');) {
+		if (const size_t p = x.find('.'); p != std::string::npos) {
+			const size_t i = x[0] == '-' ? 1 : 0;
+			t_visual v{ num(x.substr(i, p - i)), num(x.substr(p + 1)) };
+			if (const auto it = t.find(v); it != t.end())
+				v = it->second;
+			if (!extras.insert(v).second)
+				continue;
+			x = (i ? "-" : "") + S(v.first) + "." + S(v.second);
+		}
+		out += (out.empty() ? "" : ",") + x;
+	}
+	if (out == DO_JOGO)
+		out.clear();
+	if (out == pilha)
+		return false;
+	pilha = out;
+	return true;
+}
+std::string onde_sql(uint32 conta, const t_visual& v) { return " WHERE `account_id` = " + S(conta) + " AND `lugar` = " + S(v.first) + " AND `view` = " + S(v.second); }
+bool grava_visual(const char* tabela, uint32 conta, const t_visual& v, uint32 item) {
+	return run("REPLACE INTO `" + std::string(tabela) + "` (`account_id`, `lugar`, `view`, `item_id`, `at`) VALUES (" + S(conta) + "," + S(v.first) + "," + S(v.second) + "," + S(item) + ",UTC_TIMESTAMP())");
+}
+/// Uma conta. A coleção muda por último: se o banco falhar no meio, a próxima conferência acha a mesma troca e termina.
+void segue_itens(uint32 conta, s_conta& a, const std::map<t_visual, uint32>& desenha, std::vector<uint32>& mudou) {
+	// visual cujo item de origem agora tem outro desenho no mesmo lugar
+	auto novo_de = [](const t_visual& v, uint32 item, t_visual& w) { return visual_de(item, w) && w.first == v.first && w.second != v.second; };
+	t_trocas t;
+	std::vector<std::pair<t_visual, uint32>> origem, novos;
+	t_visual w;
+	for (const auto& [v, item] : a.tem)
+		if (novo_de(v, item, w)) {
+			if (const auto outro = desenha.find(v); outro != desenha.end())
+				origem.emplace_back(v, outro->second);   // outro item ainda tem o antigo: fica, em nome dele
+			else
+				t[v] = w;
+			novos.emplace_back(w, item);
+		}
+	if (!t.empty()) {
+		for (auto& [id, k] : a.conj) {
+			s_conj n = k;
+			const bool l = troca_look(n.look, t), p = troca_pilha(n.pilha, t);
+			if (!l && !p)
+				continue;
+			if (!run("UPDATE `midgard_armario_conjunto` SET `topo` = " + S(n.look[0]) + ", `meio` = " + S(n.look[1]) + ", `baixo` = " + S(n.look[2]) + ", `capa` = " + S(n.look[3])
+					+ ", `pilha` = '" + n.pilha + "' WHERE `id` = " + S(id) + " AND `account_id` = " + S(conta)))
+				return;
+			k = std::move(n);
+		}
+		std::vector<uint32> ids;
+		if (!personagens(conta, ids))
+			return;
+		for (const uint32 cid : ids) {
+			const auto c = g_char.find(cid);
+			if (c == g_char.end())
+				continue;
+			const bool l = troca_look(c->second.look, t), p = troca_pilha(c->second.pilha, t);
+			if (!l && !p)
+				continue;
+			grava_char(cid, c->second);
+			c->second.avisar = true;
+			mudou.push_back(cid);
+			if (c->second.sujo)
+				return;
+		}
+	}
+	for (const auto& [v, item] : novos)
+		if (!a.tem.count(v)) {
+			if (!grava_visual("midgard_armario_visual", conta, v, item))
+				return;
+			a.tem[v] = item;
+		}
+	for (const auto& [v, item] : origem)
+		if (run("UPDATE `midgard_armario_visual` SET `item_id` = " + S(item) + onde_sql(conta, v)))
+			a.tem[v] = item;
+	for (const auto& [v, n] : t)
+		if (run("DELETE FROM `midgard_armario_visual`" + onde_sql(conta, v)))
+			a.tem.erase(v);
+	// desejos: seguem o item; o que já está na coleção deixa de ser desejo
+	const std::map<t_visual, uint32> quer = a.quer;
+	for (const auto& [v, item] : quer) {
+		const bool segue = novo_de(v, item, w);
+		if (segue && !a.tem.count(w) && !a.quer.count(w)) {
+			if (!grava_visual("midgard_armario_desejo", conta, w, item))
+				continue;
+			a.quer[w] = item;
+		}
+		if ((segue || a.tem.count(v)) && run("DELETE FROM `midgard_armario_desejo`" + onde_sql(conta, v))) {
+			a.quer.erase(v);
+			a.venda.erase(v);
+			a.avisado.erase(v);
+		}
+	}
+	ShowStatus("Midgard: armário da conta %u acompanhou a troca de sprite de %u visual(is).\n", conta, static_cast<uint32>(novos.size()));
+}
+
 }  // namespace
+
+void armario_desenhos() {
+	if (!ready())
+		return;
+	// quase sempre não há nada a seguir: a lista do que cada item desenha só é montada se houver
+	auto algum = [](const std::map<t_visual, uint32>& m) {
+		for (const auto& [v, item] : m)
+			if (t_visual w; visual_de(item, w) && w.first == v.first && w.second != v.second)
+				return true;
+		return false;
+	};
+	std::map<t_visual, uint32> desenha;   // visual -> o item de menor ID que tem esse desenho
+	std::vector<uint32> mudou;
+	for (auto& [conta, a] : g_conta) {
+		if (!algum(a.tem) && !algum(a.quer))
+			continue;
+		if (desenha.empty())
+			for (const auto& [id, d] : item_db)
+				if (const int32 p = lugar_de(*d); p >= 0) {
+					const auto [it, novo] = desenha.try_emplace({ p, static_cast<int32>(d->look) }, static_cast<uint32>(id));
+					if (!novo && id < it->second)
+						it->second = static_cast<uint32>(id);
+				}
+		segue_itens(conta, a, desenha, mudou);
+	}
+	for (const uint32 cid : mudou)
+		redesenha(cid);
+}
 
 void armario_init() {
 	g_char.clear();
@@ -785,6 +925,7 @@ void armario_init() {
 			c.onde = static_cast<uint8>(num(x[9]));
 			c.pilha = x[10];
 		}
+	armario_desenhos();   // sprite trocado antes desta versão, ou com o banco falhando no meio
 	g_mercado = gettick();
 	if (!g_timer) {
 		add_timer_func_list(armario_timer, "armario_timer");

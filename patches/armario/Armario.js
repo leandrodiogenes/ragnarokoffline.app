@@ -129,6 +129,7 @@ async function edited(ids) {
 	for (const id of ids) looks.delete(id);
 	if (ids.every((id, i) => (look(id)?.key || '') === was[i])) return;
 	reset();
+	if (data) { await load(); return; }   // o visual seguiu o item no servidor (#1329): a coleção e os conjuntos também mudaram
 	if (!had) return;
 	await catalog();
 	emit();

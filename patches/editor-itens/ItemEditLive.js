@@ -32,6 +32,7 @@ import HatTable from 'DB/Items/HatTable.js';
 import RobeTable from 'DB/Items/RobeTable.js';
 import RobeLayer from 'DB/Items/RobeLayer.js';
 import EntityManager from 'Renderer/EntityManager.js';
+import Camadas from 'Renderer/Entity/Camadas.js';
 import Inventory from 'UI/Components/Inventory/Inventory.js';
 import Storage from 'UI/Components/Storage/Storage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
@@ -83,6 +84,7 @@ function dropView(view) {
 /** Quem está na tela com um desenho que mudou pede os arquivos de novo (o View é o mesmo, o servidor não avisa). */
 function redress(changed) {
 	if (!changed.size) return;
+	Camadas.redraw(changed);   // camadas do Armário (#1329)
 	EntityManager.forEach(e => {
 		for (const part of [...HAT_PARTS, 'robe']) {
 			const view = e[part];
