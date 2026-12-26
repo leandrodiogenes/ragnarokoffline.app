@@ -373,6 +373,8 @@ Para uma janela sobreviver ao teleporte:
   (`CHAT_SIZE_MAX`, descarte em silêncio, `sent a message too long` no log do map-server)
   só vale quando o pedido cai no chat (client ou servidor antigo, comando desligado);
   janela que precisa funcionar nesse caso divide pelo `__ponte.limit(cmd)`.
+- A **ordem das janelas** (quem está por cima) volta igual (`patches/WindowStack.js`, #1366): o
+  `append()` da volta devolve a janela ao lugar dela em vez de dar `focus()`. Nada a fazer por janela.
 - A **rolagem** é guardada por todas as janelas (`scripts/mochila/scroll_memory.py`):
   o `remove()` feito pelo `removeComponents` guarda a rolagem dos elementos rolados,
   o próximo `append()` a devolve e a reaplica por até 10 s enquanto a lista chega
