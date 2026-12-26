@@ -6,6 +6,9 @@
  */
 /* o host tem a altura do jogo (linhas x 34px, o JS lê ela): a janela passa 4px dele para a folga de baixo */
 :host([data-classic]#ShortCut) { width: 326px !important; overflow: visible !important; }
+/* o host não corta (folga acima); quem esconde as linhas a mais é a própria barra (#1363). A dica do slot é position:fixed e não é cortada. */
+$C #ShortCut { overflow: hidden !important; }
+:host([data-classic][style*="height: 0px"]#ShortCut) #ShortCut { visibility: hidden; } /* fechada: sem a sobra de 4px */
 $C #ShortCut {
 	width: 326px !important; height: calc(100% + 4px) !important; padding-top: 2px; box-sizing: border-box;
 	background-image: none !important;

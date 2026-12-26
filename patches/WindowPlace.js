@@ -10,6 +10,11 @@
  * Só o jogador grava posição: arrastar, ou redimensionar a janela pela pega (tamanho mudou com o ponteiro apertado nela).
  * Ajuste automático (clamp, encolher, conteúdo que cresce) nunca grava (#583).
  *
+ * Tamanho por tela (#1362), só para widget redimensionável, que se oferece com
+ *   component.placeSize = { get: () => ({ c, r }), set: size => { ...põe o tamanho e grava na preferência dele... } }
+ * e chama WindowPlace.sizeChanged(component) sempre que o jogador muda o tamanho (pega, botão, atalho). O conteúdo é do widget;
+ * `get` devolve sempre os mesmos campos na mesma ordem. Janela comum não usa isto: numa tela menor ela só encolhe até caber.
+ *
  * As janelas continuam gravando o próprio x/y como antes; com "Posição fixa" (Posicoes.on = false) este módulo não faz nada.
  * Contas e regras: UI/WindowPlaceMath.js e ro-source/POSICOES-PROJECT.md. Guia: UI-PADROES.md → "Posição das janelas".
  */
@@ -17,7 +22,7 @@ import Preferences from 'Core/Preferences.js';
 import { phoneLayout, geometryKey } from 'Plugins/Ragnarok/LayoutProfile.mjs';
 import ClampToViewport from 'UI/ClampToViewport.js';
 import {
-	anchorOf, placeOf, anchorFor, recordMove, rememberScreen, migrateFrom, normalize, screenKey, nearestScreen, anchorText, parseKey
+	anchorOf, placeOf, anchorFor, recordMove, recordSize, sizeFor, rememberScreen, migrateFrom, normalize, screenKey, nearestScreen, anchorText, parseKey
 } from 'UI/WindowPlaceMath.js';
 
 /**
@@ -110,6 +115,34 @@ function migrate(c, rect, W, H) {
 	return anchor;
 }
 
+// ------------------------------------------------------------------ tamanho por tela (#1362)
+
+const sized = new Set();   // widgets redimensionáveis já vistos nesta sessão
+
+/** Devolve ao widget o tamanho que ele tinha nesta tela. Antes de pôr pela âncora, que mede a janela. */
+function restoreSize(c, W, H) {
+	if (!c.placeSize || c._cancelDrag || downHost === c._host) return;   // arrastando ou redimensionando: quem manda é o jogador
+	sized.add(c);
+	const found = sizeFor(state, c.name, c.placeSize.get(), W, H);
+	if (found?.stored) save();
+	else if (found) c.placeSize.set(found.apply);
+}
+
+/** Tela que acabou de nascer: guarda também o tamanho dos outros widgets, senão ela só os teria na próxima vez que aparecessem. */
+function rememberSizes(c) {
+	const [W, H] = screen;
+	if (!state.porTela) return;
+	if (c.placeSize) { sized.add(c); recordSize(state, c.name, c.placeSize.get(), W, H); }
+	for (const other of sized) if (other !== c && other.__active) sizeFor(state, other.name, other.placeSize.get(), W, H);
+}
+
+/** O jogador mudou o tamanho de um widget (pega, botão ou atalho). */
+function sizeChanged(c) {
+	if (!state.on || !state.porTela || !c?.placeSize || !eligible(c)) return;
+	rememberSizes(c);
+	save();
+}
+
 // ------------------------------------------------------------------ pôr na tela
 
 /** Põe a janela pela âncora (sem gravar). Devolve a âncora usada, ou null. */
@@ -118,6 +151,7 @@ function place(c, W, H) {
 	else [W, H] = screen;
 	if (!eligible(c)) return null;
 	const host = c._host;
+	if (state.on) restoreSize(c, W, H);
 	if (!visible(host)) return null;
 	watch(c);
 	if (!state.on) { seen.add(c); return null; }
@@ -191,6 +225,7 @@ function record(c) {
 	if (!state.on || !eligible(c)) return;
 	const [W, H] = screen;
 	recordMove(state, c.name, currentAnchor(c, W, H).anchor, W, H);
+	rememberSizes(c);
 	save();
 }
 
@@ -246,6 +281,7 @@ const WindowPlace = {
 	reapply,
 	dragging,
 	dragStop,
+	sizeChanged,
 	eligible,
 	anchorText,
 	/** Tamanho da área do jogo da última vez que uma janela foi posta. */

@@ -109,8 +109,18 @@ export default function createFloatingChatWindow({ owner, tab, log, geometry, on
 			},
 			// puxando pela esquerda/por cima, o WinResize já desconta a escala do UIScale ao mover a janela
 			onResize: () => log.relayout(),
-			onEnd: () => readGeometry(),
+			onEnd: () => { readGeometry(); globalThis.__windowPlace?.sizeChanged(component); },
 		});
+		component.placeSize = {   // #1362: tamanho de cada tela
+			get: () => ({ w: Math.round(geo.width), h: Math.round(geo.height) }),
+			set: s => {
+				geo.width = fit(s.w, 'width');
+				geo.height = fit(s.h, 'height');
+				host.style.width = `${geo.width}px`;
+				host.style.height = `${geo.height}px`;
+				log.relayout();
+			},
+		};
 		for (const handle of root.querySelectorAll('.fc > .ui-rs')) handle.addEventListener('mousedown', event => event.stopPropagation());
 		for (const element of root.querySelectorAll('.fc-head, .fc > .ui-rs')) owner.guardPointer(element);
 		box.addEventListener('pointerenter', event => {

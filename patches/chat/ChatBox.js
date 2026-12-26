@@ -1756,8 +1756,19 @@ function bindResize(root) {
 		onResize: () => {
 			for (const view of views.values()) if (!view.floating) view.log.relayout();
 		},
-		onEnd: () => savePosition(),
+		onEnd: () => { savePosition(); globalThis.__windowPlace?.sizeChanged(ChatBox); },
 	});
+	ChatBox.placeSize = {   // #1362: o WindowPlace lembra a largura e a altura do log de cada tela
+		get: () => ({ w: clampW(parseFloat(box.style.width)), h: clampH(parseFloat(body.style.height)) }),
+		set: s => {
+			_preferences.width = clampW(s.w);
+			_preferences.height = clampH(s.h);
+			_preferences.save();
+			box.style.width = `${_preferences.width}px`;
+			body.style.height = `${_preferences.height}px`;
+			for (const view of views.values()) if (!view.floating) view.log.relayout();
+		},
+	};
 	for (const handle of box.querySelectorAll(':scope > .ui-rs')) {
 		handle.addEventListener('mousedown', event => event.stopPropagation());
 		guardPointer(handle);

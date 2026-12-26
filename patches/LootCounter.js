@@ -406,6 +406,7 @@ function gridBackground(el, ev) {
 // ---------------------------------------------------------------- ações
 function setMode(m) {
 	prefs.mode = m; save(); rebuild();
+	WindowPlace.sizeChanged(widget);
 	if (m === 'exp') box()?.querySelector('[data-q]')?.focus();
 }
 function setPins(next) {
@@ -492,6 +493,18 @@ widget.init = function () {
 	this.draggable('#LootCounter');
 	this.placeCorner = 'tr';        // WindowPlace: âncora no canto direito da barra; crescer nunca move a barra
 	this.placeCornerY = barOffset;
+	this.placeSize = {   // #1362: cada tela lembra o modo, as colunas e linhas e o lado para onde a grade cresce
+		get: () => ({ mode: prefs.mode, cmp: { c: prefs.size.cmp.c, r: prefs.size.cmp.r }, exp: { c: prefs.size.exp.c, r: prefs.size.exp.r }, up: !!prefs.up }),
+		set: s => {
+			prefs.mode = s.mode === 'exp' ? 'exp' : 'cmp';
+			for (const k of ['cmp', 'exp']) {
+				const z = prefs.size[k], L = LIM[k];
+				prefs.size[k] = { c: clamp(Number(s[k]?.c) || z.c, ...L.c), r: clamp(Number(s[k]?.r) || z.r, ...L.r) };
+			}
+			prefs.up = !!s.up;
+			save(); rebuild(true);
+		},
+	};
 	this._fixPositionOverflow = function () {
 		if (!this._host || !this._isDraggable) return;
 		const W = innerWidth, H = innerHeight, host = this._host, S = WindowPlace.state;

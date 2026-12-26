@@ -2,6 +2,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
+global.document = Object.assign(global.document || {}, { documentElement: null });
+global.window = Object.assign(global.window || {}, { innerWidth: 1920, innerHeight: 1080, addEventListener() {} });
 global.getComputedStyle = host => ({
     display: host.style.display || 'block',
     visibility: host.style.visibility || 'visible',
@@ -14,6 +16,7 @@ function host(z = 50) {
     const position = ++ordinal;
     return {
         style: { display: '', zIndex: String(z) }, isConnected: true,
+        getBoundingClientRect() { return { left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100 }; },   // na tela (#439)
         compareDocumentPosition(other) { return position < other.position ? 4 : 2; },
         position,
     };
@@ -55,6 +58,15 @@ test('each press closes only the frontmost window, then opens the menu', async (
     assert.deepEqual(f.calls.filter(x => !['prevent', 'stop'].includes(x)),
         ['EquipmentV4', 'InventoryV3', 'menu']);
     assert.equal(f.menu._host.style.display, '');
+});
+
+test('the quick slot bar is HUD: Escape opens the menu and leaves it alone', async () => {
+    const { createEscapeRouter } = await routerModule;
+    const f = fixture(createEscapeRouter);
+    f.components.QuickSlot = windowComponent('QuickSlot', 82, f.calls);
+    f.press();
+    assert.deepEqual(f.calls.filter(x => !['prevent', 'stop'].includes(x)), ['menu']);
+    assert.equal(f.components.QuickSlot.__active, true);
 });
 
 test('frontmost lookup uses the same order as Escape, including plugin windows', async () => {

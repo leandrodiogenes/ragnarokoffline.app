@@ -445,7 +445,7 @@ function onMove(e) {
 }
 function onUp() {
 	if (lift) liftEnd();
-	if (rz) { rz = null; prefs.x = widget._host.offsetLeft; save(); }   // o WindowPlace grava (pega de redimensionar)
+	if (rz) { rz = null; prefs.x = widget._host.offsetLeft; save(); WindowPlace.sizeChanged(widget); }   // o canto não andou: só o tamanho
 }
 // arrastar seção: ela levanta e segue o mouse; perto da borda a lista rola (por tempo, não por quadro: 150 a 750 px/s)
 const EDGE = 48, SPEED_MIN = 150, SPEED_MAX = 750;
@@ -514,6 +514,7 @@ function setSize(size) {
 		if (r) prefs.up = r.top + r.height / 2 > innerHeight / 2;
 	}
 	prefs.size = size; edit = false; save(); draw();   // o draw mantém o canto direito e a barra
+	WindowPlace.sizeChanged(widget);
 	if (size !== 'cmp') fetchDetail(true);
 }
 function onClick(e) {
@@ -562,6 +563,16 @@ widget.init = function () {
 	this.draggable('#ResumoCaca');
 	this.placeCorner = 'tr';   // WindowPlace: âncora no canto direito da barra; crescer nunca move a barra
 	this.placeCornerY = barOffset;
+	this.placeSize = {   // #1362: visão, largura, altura e lado para onde cresce, de cada tela
+		get: () => ({ size: prefs.size, w: Math.round(prefs.w), h: Math.round(prefs.h), up: !!prefs.up }),
+		set: s => {
+			prefs.size = ['cmp', 'res', 'full'].includes(s.size) ? s.size : prefs.size;
+			prefs.w = Math.max(340, Number(s.w) || prefs.w); prefs.h = Math.max(300, Number(s.h) || prefs.h);
+			prefs.up = !!s.up; edit = false;
+			save(); draw();
+			if (prefs.size !== 'cmp' && visible()) fetchDetail(true);
+		},
+	};
 	// Ao montar / trocar de tela: põe pela âncora do canto, sem puxar a janela inteira para dentro (ela pode passar da borda de
 	// baixo ou da esquerda, como você deixou); só o cabeçalho fica sempre ao alcance.
 	this._fixPositionOverflow = function () {

@@ -53,7 +53,7 @@ win.render = () => `<div id="PosicoesWindow" class="ui-win">
 			<label class="ui-radio"><input type="radio" name="pw-mode" value="ancora"><i></i><span>Manter a distância até a borda ou o centro mais próximo
 				<small>Recomendado. Colada à direita continua à direita; no centro continua no centro.</small></span></label>
 		</div>
-		<div class="ui-row pw-opt"><div class="lab">Lembrar a disposição de cada tamanho de tela<small>Arrumou o ultrawide de outro jeito? Volta assim quando o jogo for para lá.</small></div>
+		<div class="ui-row pw-opt"><div class="lab">Lembrar a disposição de cada tamanho de tela<small>Onde fica cada janela, e o tamanho dos widgets que você redimensiona (Contador de Loot, Filtro de Loot, Resumo da Caça, chat e barra de atalhos).</small></div>
 			<label class="ui-switch"><input type="checkbox" data-k="porTela"><i></i></label></div>
 		<div class="ui-row pw-opt"><div class="lab">Mostrar a guia ao arrastar<small>Linha até a borda ou o centro que a janela vai lembrar.</small></div>
 			<label class="ui-switch"><input type="checkbox" data-k="guia"><i></i></label></div>

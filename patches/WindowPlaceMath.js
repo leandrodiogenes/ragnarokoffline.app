@@ -9,7 +9,9 @@
  *   v: 'T' (topo)           | 'M' (meio)   | 'B' (base)            dy: px (no meio, com sinal)
  *
  * Estado salvo (Preferences 'Posicoes'):
- *   { on, porTela, guia, geral: { Janela: âncora }, telas: { '5120x1440': { usada, janelas: { Janela: âncora } } }, legado: { Janela: {...} } }
+ *   { on, porTela, guia, geral: { Janela: âncora }, telas: { '5120x1440': { usada, janelas: { Janela: âncora }, tamanhos: { Widget: {...} } } },
+ *     legado: { Janela: {...} } }
+ * `tamanhos` (#1362): só widgets redimensionáveis (component.placeSize); o conteúdo é do widget (colunas, linhas, px, modo).
  */
 
 /** Até esta distância da borda a janela está colada nela (o mesmo ímã do GUIComponent). */
@@ -82,6 +84,8 @@ export function nearestScreen(telas, W, H, tol = TOL) {
 	return best;
 }
 
+const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
 /** Estado novo ou consertado (campos que faltam, âncoras inválidas fora). */
 export function normalize(state) {
 	const s = state && typeof state === 'object' ? state : {};
@@ -93,6 +97,8 @@ export function normalize(state) {
 	for (const [key, t] of Object.entries(s.telas)) {
 		if (!parseKey(key) || !t || typeof t !== 'object' || !t.janelas || typeof t.janelas !== 'object') { delete s.telas[key]; continue; }
 		if (!Number.isFinite(t.usada)) t.usada = 0;
+		if (!isObject(t.tamanhos)) t.tamanhos = {};
+		for (const [name, size] of Object.entries(t.tamanhos)) if (!isObject(size)) delete t.tamanhos[name];
 		for (const [name, a] of Object.entries(t.janelas)) if (!validAnchor(a)) delete t.janelas[name];
 	}
 	return s;
@@ -117,13 +123,42 @@ export function anchorFor(state, name, W, H) {
  * por isso esta função roda ANTES de a geral mudar. Mantém no máximo MAX_SCREENS telas.
  */
 export function rememberScreen(state, key, name, anchor, now = Date.now()) {
-	if (!state.telas[key]) state.telas[key] = { usada: now, janelas: structuredClone(state.geral) };
-	const t = state.telas[key];
-	t.janelas[name] = { ...anchor };
+	touchScreen(state, key, now).janelas[name] = { ...anchor };
+	return key;
+}
+
+/** A tela `key`, criada se for nova (com a disposição geral de agora), marcada como a usada por último. */
+function touchScreen(state, key, now) {
+	const t = state.telas[key] ||= { usada: now, janelas: structuredClone(state.geral), tamanhos: {} };
 	t.usada = now;
 	const keys = Object.keys(state.telas).sort((p, q) => state.telas[q].usada - state.telas[p].usada);
 	for (const old of keys.slice(MAX_SCREENS)) delete state.telas[old];
-	return key;
+	return t;
+}
+
+// ---- tamanho dos widgets redimensionáveis, por tela (#1362)
+
+export const sameSize = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** O jogador mudou o tamanho do widget: vale só para a tela W × H (as outras ficam com o delas). */
+export function recordSize(state, name, size, W, H, now = Date.now()) {
+	if (!state.porTela || !isObject(size)) return false;
+	touchScreen(state, nearestScreen(state.telas, W, H) || screenKey(W, H), now).tamanhos[name] = structuredClone(size);
+	return true;
+}
+
+/**
+ * O widget apareceu (ou a tela mudou) com o tamanho `now`. Devolve:
+ *   { apply: tamanho }  esta tela lembra outro tamanho: o widget deve voltar a ele;
+ *   { stored: true }    a tela é lembrada, mas ainda não tinha o tamanho deste widget: guardou o de agora;
+ *   null                nada a fazer (igual, desligado, ou tela ainda não lembrada: o widget fica como está).
+ */
+export function sizeFor(state, name, now, W, H) {
+	const key = state.porTela ? nearestScreen(state.telas, W, H) : null;
+	if (!key || !isObject(now)) return null;
+	const sizes = state.telas[key].tamanhos ||= {};
+	if (!sizes[name]) { sizes[name] = structuredClone(now); return { stored: true }; }
+	return sameSize(sizes[name], now) ? null : { apply: structuredClone(sizes[name]) };
 }
 
 /** O jogador soltou a janela: lembra na tela atual (se ligado) e muda a âncora geral. */

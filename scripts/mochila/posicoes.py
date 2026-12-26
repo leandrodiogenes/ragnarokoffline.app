@@ -138,4 +138,25 @@ def apply(root: Path, rb: Path):
          "NpcStore.onRemove = function onRemove() {\n",
          'function savedPos(box)'),
     ])
+    # #1362: a barra de atalhos também lembra as linhas de cada tela (component.placeSize do WindowPlace).
+    changed = 'globalThis.__windowPlace?.sizeChanged(ShortCut); // posicoes (#1362)'
+    clean = '/**\n * Request to clean the list\n'
+    extend = '\t\t\tShortCut.onSizeChange(_preferences.size);\n\t\t\tbreak;\n'
+    mouseup = "\t\t\twindow.removeEventListener('mouseup', mouseUpHandler);\n"
+    closed = '\tShortCut.onSizeChange(0);\n'
+    _edit(ui / 'Components/ShortCut/ShortCut.js', [
+        (clean, '/** posicoes (#1362): linhas da barra, por tamanho de tela */\n'
+                'ShortCut.placeSize = {\n'
+                '\tget: () => ({ rows: _preferences.size }),\n'
+                '\tset: ({ rows }) => {\n'
+                '\t\t_preferences.size = Math.max(0, Math.min(4, Number(rows) || 0));\n'
+                '\t\t_preferences.save();\n'
+                '\t\tShortCut._host.style.height = `${_preferences.size * 34}px`;\n'
+                '\t\tShortCut.onSizeChange(_preferences.size);\n'
+                '\t}\n'
+                '};\n\n' + clean, 'ShortCut.placeSize = {'),
+        (extend, extend.replace('\t\t\tbreak;', '\t\t\t' + changed + ' atalho\n\t\t\tbreak;'), changed + ' atalho'),
+        (mouseup, mouseup + '\t\t\t' + changed + ' pega\n', changed + ' pega'),
+        (closed, closed + '\t' + changed + ' fechar\n', changed + ' fechar'),
+    ])
     print('posicoes: janelas ancoradas por tamanho de tela + Esc > Janelas na tela (#582-#589)')

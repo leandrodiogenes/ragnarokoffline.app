@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 const src = fs.readFileSync(new URL('../../patches/WindowPlaceMath.js', import.meta.url), 'utf8');
 const M = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
-const { anchorOf, placeOf, migrateFrom, normalize, anchorFor, recordMove, rememberScreen, nearestScreen, screenKey, anchorText, MAX_SCREENS } = M;
+const { anchorOf, placeOf, migrateFrom, normalize, anchorFor, recordMove, rememberScreen, nearestScreen, screenKey, anchorText, recordSize, sizeFor, MAX_SCREENS } = M;
 
 let bad = 0;
 const ck = (name, ok, extra = '') => { if (!ok) bad++; console.log(ok ? 'OK   ' : 'FALHA', name, ok ? '' : extra); };
@@ -45,6 +45,26 @@ const huge = migrateFrom({ x: 6000, y: 100, w: 300, h: 100 }, FHD, [5120, 1400])
 ck('maior que o monitor: menor tela em que caberia', huge.screen[0] === 6300 && huge.anchor.h === 'R' && huge.anchor.dx === 0, JSON.stringify(huge));
 const neg = migrateFrom({ x: -50, y: -5, w: 300, h: 100 }, FHD, [5120, 1400]);
 ck('negativo vira 0', neg.anchor.h === 'L' && neg.anchor.dx === 0 && neg.anchor.v === 'T');
+
+// ---- tamanho dos widgets por tela (#1362)
+{
+	const big = { c: 16, r: 8 }, small = { c: 6, r: 2 };
+	let s = normalize({ telas: { '1902x991': { usada: 1, janelas: {} } } });
+	ck('tela antiga (sem tamanhos) é consertada', eq(s.telas['1902x991'].tamanhos, {}));
+	ck('tela não lembrada: widget fica como está e nada é gravado', sizeFor(s, 'LootCounter', big, ...UW) === null && Object.keys(s.telas).length === 1);
+	ck('tela lembrada sem o tamanho: guarda o de agora', sizeFor(s, 'LootCounter', small, 1920, 1009)?.stored && eq(s.telas['1902x991'].tamanhos.LootCounter, small));
+	recordSize(s, 'LootCounter', big, ...UW, 2);
+	ck('aumentar no 5K não muda o Full HD', eq(s.telas['1902x991'].tamanhos.LootCounter, small) && eq(s.telas['5120x1440'].tamanhos.LootCounter, big));
+	ck('volta ao Full HD: devolve o pequeno', eq(sizeFor(s, 'LootCounter', big, ...FHD)?.apply, small));
+	ck('volta ao 5K: devolve o grande', eq(sizeFor(s, 'LootCounter', small, ...UW)?.apply, big));
+	ck('mesmo tamanho: nada a fazer', sizeFor(s, 'LootCounter', small, ...FHD) === null);
+	recordMove(s, 'LootCounter', tracker, ...UW, 3);
+	ck('mover não apaga o tamanho', eq(s.telas['5120x1440'].tamanhos.LootCounter, big));
+	ck('o que foi devolvido é cópia', (sizeFor(s, 'LootCounter', big, ...FHD).apply.c = 99, s.telas['1902x991'].tamanhos.LootCounter.c === 6));
+	s.porTela = false;
+	ck('lembrança por tela desligada: não devolve nem grava', sizeFor(s, 'LootCounter', big, ...FHD) === null && recordSize(s, 'LootCounter', big, ...FHD) === false);
+	ck('tamanho estragado sai no conserto', eq(normalize({ telas: { '1902x991': { usada: 1, janelas: {}, tamanhos: { A: 5, B: small } } } }).telas['1902x991'].tamanhos, { B: small }));
+}
 
 // ---- lembrança por tela (#585)
 let st = normalize({});

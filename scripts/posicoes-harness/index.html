@@ -91,6 +91,26 @@ ck('presa à esquerda/topo: crescer não mexe', L(lt) === 31);
 // 6c. arrastando: o tamanho mudar não reposiciona nem grava
 bt._cancelDrag = () => {}; bt._host.style.top = '5px'; fireRO(bt._host); delete bt._cancelDrag;
 ck('sendo arrastada: ResizeObserver não mexe', T(bt) === 5);
+// 6d. widget redimensionável: tamanho por tela (#1362)
+const sizeOf = c => c._host.offsetWidth;
+const wd = mk('Widget', 1902 - 200 - 40, 300, 200, 100); wd.__active = true;
+let sets = 0;
+wd.placeSize = { get: () => ({ w: sizeOf(wd) }), set: s => { sets++; wd._host.style.width = `${s.w}px`; } };
+WP.place(wd, ...FHD);
+WP.place(wd, ...UW);
+ck('widget: tela grande nova recebe o tamanho de agora', sizeOf(wd) === 200);
+wd._host.style.width = '640px'; WP.sizeChanged(wd);
+WP.place(wd, ...FHD);
+ck('widget: volta ao Full HD com o tamanho de lá', sizeOf(wd) === 200 && sets === 1, `${sizeOf(wd)} sets ${sets}`);
+ck('widget: posto pela âncora já com o tamanho novo (direita 40)', L(wd) === 1902 - 200 - 40, L(wd));
+WP.place(wd, ...FHD);
+ck('widget: mesma tela não mexe de novo', sets === 1);
+WP.place(wd, ...UW);
+ck('widget: de volta ao ultrawide, grande', sizeOf(wd) === 640);
+const wn = mk('Comum', 100, 100, 500, 100); WP.place(wn, ...UW); WP.place(wn, ...FHD);
+ck('janela comum: sem tamanho por tela', Object.values(WP.state.telas).every(t => !t.tamanhos.Comum));
+wd._cancelDrag = () => {}; WP.place(wd, ...FHD); delete wd._cancelDrag;
+ck('widget sendo arrastado: tamanho não muda', sizeOf(wd) === 640);
 // 7. desligar = não mexe
 WP.set({ on: false });
 tr._host.style.left = '777px';

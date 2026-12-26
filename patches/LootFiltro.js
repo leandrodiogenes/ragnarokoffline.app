@@ -544,6 +544,17 @@ widget.init = function () {
 	addEventListener('pointerup', onUp);
 	this.draggable('#LootFiltro');
 	this.dragThreshold = 6;
+	this.placeSize = {   // #1362: colunas e linhas de cada tela
+		get: () => ({ c: prefs.c, r: prefs.r }),
+		set: s => {
+			prefs.c = clamp(Number(s.c) || prefs.c, ...LIM.c); prefs.r = clamp(Number(s.r) || prefs.r, ...LIM.r);
+			const baixo = prefs.baixo;
+			rebuild(true);
+			// ainda fora do lugar (o WindowPlace põe em seguida): o lado da barra não pode mudar por causa desta posição
+			if (prefs.baixo !== baixo) { prefs.baixo = baixo; box()?.classList.toggle('baixo', !!baixo); }
+			save();
+		},
+	};
 	this.canStartDrag = ev => {
 		if (drag) return false;
 		const el = ev.composedPath?.()[0];

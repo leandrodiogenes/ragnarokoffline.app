@@ -7,6 +7,8 @@ const PERSISTENT = new Set([
     'StatusIcons', 'Announce', 'EntitySignboard', 'EntityRoom', 'PvPCount',
     'PvPTimer', 'PCGoldTimer', 'MemorialDungeon', 'CashShopIcon',
     'MapName', 'JoystickUI',
+    // Barra de 2 slots ao lado da barra de atalhos (veio no merge de 2026-12): é HUD, o Esc a removia até o próximo mapa (#1364).
+    'QuickSlot',
     // Contador de quadros: é HUD. Contava como janela e o 1º Esc de cada mapa o removia em vez de abrir o menu (#439).
     'FPS',
 ]);
