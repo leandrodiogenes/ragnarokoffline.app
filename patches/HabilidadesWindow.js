@@ -9,6 +9,8 @@
  *  - Quadro em fluxo: coluna = profundidade do pré-requisito dentro da aba; linhas com "Nv. N"; arrastar o fundo move o quadro.
  *  - Plano com + e − (Shift = máximo/zerar, clique direito = zerar). Tirar pré-requisito pergunta o que cai junto.
  *  - Builds: criar, editar, renomear, clonar, excluir; "Carregar no quadro" põe metas nos cartões e o Caminho na aba.
+ *  - Extras (#1355): última aba, com as skills que o personagem tem fora da árvore da classe (item, carta, missão, efeito, mod).
+ *    Não entram no plano, nos pontos nem nas builds; ficam fora do S.byId, em S.extra.
  *  - Aplicar sozinho: ao subir de nível de classe, aplica o próximo passo da build carregada e avisa pela NotifyCenter.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -41,11 +43,11 @@ const prefs = Preferences.get('HabilidadesWindow', { w: 0, h: 0, side: 'det', ta
 const SIZE = { w: 1180, h: 700, minW: 760, minH: 460 };
 const CW = 184, CH = 62, GAP = 58, RG = 12, PX = 14, PY = 38;
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
-const TIER = ['', 'Aprendiz', '1ª classe', '2ª classe', '3ª classe', '4ª classe'];
+const TIER = ['', '1ª classe', '2ª classe', '3ª classe', '4ª classe'];   // índice = SkillTreeView.list (o Novice divide a aba 1 com a 1ª classe)
 
 let ask = null, keepOpen = false;
 const S = {
-	job: 0, tabs: [], byId: new Map(), req: new Map(), deps: new Map(),
+	job: 0, tabs: [], extra: { extra: true, name: 'Extras', ids: [] }, byId: new Map(), req: new Map(), deps: new Map(),
 	plan: new Map(), builds: [], active: 0, loaded: null, sel: 0, tab: 0, q: '', filters: new Set(), side: prefs.side || 'det', otherOpen: false,
 	msg: '', msgCls: '', lastJobLv: null, autoPending: false, busy: false, listed: false,
 };
@@ -77,6 +79,10 @@ const reqOf = id => S.req.get(id) || [];
 const depsOf = id => S.deps.get(id) || [];
 /** Não perde pontos: Basic Skill e as de Novice (o servidor recusa também as de quest e as emprestadas). */
 const fixed = id => /^NV_/.test(info(id).Name || '');
+/** Skill que o personagem tem sem ser da árvore da classe (o servidor manda na mesma lista). */
+const isExtra = id => !S.byId.has(+id) && cur(id) > 0;
+/** Abas da classe e, sempre por último, a Extras (fica no lugar mesmo vazia). */
+const allTabs = () => [...S.tabs, S.extra];
 const reqMet = (id, lvOf = eff) => reqOf(id).every(([r, n]) => !SkillInfo[r] || lvOf(r) >= n);
 const goals = () => S.builds.find(b => b.id === S.loaded) || null;
 const goalOf = id => { const b = goals(); return b && b.target.has(id) ? b.target.get(id) : undefined; };
@@ -134,11 +140,16 @@ function icon(id, cls = '') {
 }
 
 // ---------------------------------------------------------------- árvore da classe
+function refreshExtra() {
+	const ids = [];
+	owned().forEach((sk, id) => { if (sk && isExtra(id)) ids.push(id); });   // forEach: a lista tem buracos (índice = id da skill)
+	S.extra.ids = ids.sort((a, b) => !!owned()[b].type - !!owned()[a].type || nameOf(a).localeCompare(nameOf(b)));
+}
 /** Abas da classe atual (o mesmo merge da janela nativa: cada aba recebe as skills da corrente de classes que mora nela). */
 function buildTree() {
 	const entity = Session.Entity;
 	const job = entity ? entity._job || entity.job : 0;
-	if (job === S.job && S.tabs.length) return;
+	if (job === S.job && S.tabs.length) { refreshExtra(); return; }
 	S.job = job;
 	// O servidor herda a árvore de Acolyte para High Acolyte, mas o client não tem uma entrada própria.
 	const treeJob = job === JobId.ACOLYTE_H ? JobId.ACOLYTE : job;
@@ -172,10 +183,12 @@ function buildTree() {
 		S.req.set(id, r);
 		for (const [a] of r) { if (!S.deps.has(a)) S.deps.set(a, []); S.deps.get(a).push(id); }
 	}
+	refreshExtra();
 	S.tab = Math.max(0, S.tabs.length - 1);
-	const want = S.tabs.findIndex(t => t.name === prefs.tab);
+	const want = allTabs().findIndex(t => t.name === prefs.tab);
 	if (want >= 0) S.tab = want;
-	if (!S.byId.has(S.sel)) S.sel = S.tabs[S.tab]?.ids.find(id => cur(id) > 0) || S.tabs[S.tab]?.ids[0] || 0;
+	const tab = allTabs()[S.tab];
+	if (!S.byId.has(S.sel) && !isExtra(S.sel)) S.sel = tab.ids.find(id => cur(id) > 0) || tab.ids[0] || 0;
 	S.plan.clear();
 }
 
@@ -365,10 +378,27 @@ function layout(tab) {
 	return { depth, row, cols };
 }
 
+/** Aba Extras: grade simples, sem pré-requisitos nem + e −. Os comandos do mod de companheiros são dezenas: grupo próprio,
+ *  no fim, achado pelo nome exibido ("CPO: Heal Me"); o Name deles é o do ícone que emprestam (AL_HEAL). */
+function renderExtra(box) {
+	const cpo = id => /^CPO:/.test(nameOf(id));
+	const card = id => `<div class="card learned${S.sel === id ? ' sel' : ''}" data-k="${id}">
+		<span class="ic" data-tip-skill="${id}" ${owned()[id]?.type ? 'draggable="true"' : ''}>${icon(id)}</span><span class="nm">${esc(nameOf(id))}</span>
+		<span class="lv"><span class="v">Nv. <b>${cur(id)}</b></span></span></div>`;
+	const group = (title, ids) => ids.length ? `<h3 class="ui-sec">${title} <span class="grow"></span><span class="n">${ids.length}</span></h3><div class="hb-xgrid">${ids.map(card).join('')}</div>` : '';
+	const { ids } = S.extra;
+	box.style.cssText = '';
+	box.innerHTML = ids.length
+		? group('De itens, cartas, missões e efeitos', ids.filter(id => !cpo(id))) + group('Comandos dos companheiros', ids.filter(cpo))
+		: '<div class="ui-empty">Nenhuma habilidade de fora da classe agora.<br>As que vêm de equipamento, carta, missão ou efeito aparecem aqui.</div>';
+	applyMarks();
+	fitNames(box);
+}
 function renderFlow() {
 	const box = $('.hb-flow-in'); if (!box) return;
-	const tab = S.tabs[S.tab];
-	if (!tab) { box.innerHTML = '<div class="ui-empty hb-empty">Sem habilidades para mostrar (classe sem árvore conhecida).</div>'; box.style.cssText = ''; return; }
+	const tab = allTabs()[S.tab] || S.extra;
+	box.classList.toggle('extra', !!tab.extra);
+	if (tab.extra) { renderExtra(box); return; }
 	const L = layout(tab);
 	const pos = id => ({ x: PX + L.depth[id] * (CW + GAP), y: PY + L.row[id] * (CH + RG) });
 	const rows = Math.max(0, ...Object.values(L.row)) + 1;
@@ -424,7 +454,7 @@ const hitOf = id => !S.q || descOf(id).search.includes(norm(S.q));
 function passOf(id) {
 	if (!S.filters.size) return true;
 	const e = eff(id), gl = goalOf(id);
-	return [...S.filters].some(f => f === 'learned' ? cur(id) > 0 : f === 'avail' ? (e < maxLv(id) && (avail(id) || reqMet(id))) : f === 'plan' ? S.plan.has(id)
+	return [...S.filters].some(f => f === 'learned' ? cur(id) > 0 : f === 'avail' ? (!isExtra(id) && e < maxLv(id) && (avail(id) || reqMet(id))) : f === 'plan' ? S.plan.has(id)
 		: f === 'build' ? (gl !== undefined && gl !== e) : f === 'passive' ? passive(id) : false);
 }
 function applyMarks() {
@@ -435,11 +465,11 @@ function applyMarks() {
 function renderTabs() {
 	const t = $('.hb-tabs'); if (!t) return;
 	let total = 0;
-	t.innerHTML = S.tabs.map((tab, i) => {
-		const sp = tabSpent(tab), pl = tabSpent(tab, eff), hits = S.q ? tab.ids.filter(hitOf).length : 0;
+	t.innerHTML = allTabs().map((tab, i) => {
+		const sp = tab.extra ? 0 : tabSpent(tab), pl = tab.extra ? 0 : tabSpent(tab, eff), hits = S.q ? tab.ids.filter(hitOf).length : 0;
 		total += hits;
-		return `<button class="${i === S.tab ? 'on' : ''}" data-t="${i}"><span class="tier">${TIER[tab.list] || ''}</span>${esc(tab.name)}
-			<span class="pts"><b>${pl}</b> pontos${pl !== sp ? ` <span class="${pl > sp ? 'ui-up' : 'ui-down'}">(${pl > sp ? '+' : '−'}${Math.abs(pl - sp)})</span>` : ''}</span>
+		return `<button class="${i === S.tab ? 'on' : ''}" data-t="${i}"><span class="tier">${tab.extra ? 'Fora da classe' : TIER[tab.list] || ''}</span>${esc(tab.name)}
+			<span class="pts">${tab.extra ? `<b>${tab.ids.length}</b> habilidade${tab.ids.length === 1 ? '' : 's'}` : `<b>${pl}</b> pontos`}${pl !== sp ? ` <span class="${pl > sp ? 'ui-up' : 'ui-down'}">(${pl > sp ? '+' : '−'}${Math.abs(pl - sp)})</span>` : ''}</span>
 			${hits ? `<span class="ui-badge">${hits}</span>` : ''}</button>`;
 	}).join('');
 	$('.hb-hits').textContent = S.q ? (total ? `${total} encontrada${total > 1 ? 's' : ''}` : 'nada encontrado') : '';
@@ -449,7 +479,7 @@ function renderTabs() {
 function renderDetail() {
 	const p = $('[data-pane="det"]'); if (!p) return;
 	const id = S.sel;
-	if (!SkillInfo[id]) { p.innerHTML = '<div class="ui-empty">Clique numa habilidade.</div>'; return; }
+	if (!SkillInfo[id] && !isExtra(id)) { p.innerHTML = '<div class="ui-empty">Clique numa habilidade.</div>'; return; }
 	const e = eff(id), c0 = cur(id), gl = goalOf(id), mx = maxLv(id), d = descOf(id), tab = S.tabs[S.byId.get(id)?.tab];
 	const dots = Array.from({ length: mx }, (_, i) => {
 		const n = i + 1, cl = n <= Math.min(e, c0) ? 'on' : n <= e ? 'up' : n <= c0 ? 'dn' : '';
@@ -461,19 +491,20 @@ function renderDetail() {
 			<span class="st ui-muted">${rt && rt !== tab ? esc(rt.name) + ' · ' : ''}você: ${eff(r)}</span></div>`;
 	}).join('') || '<div class="ui-li ui-muted">Nenhum: dá para aprender direto.</div>';
 	const libs = depsOf(id).filter(x => S.byId.has(x)).map(x => `<div class="ui-li" data-go="${x}">${icon(x)}<span>${esc(nameOf(x))}</span><span class="st ui-muted">pede Nv. ${reqOf(x).find(([r]) => r === id)?.[1] || 1}</span></div>`).join('');
-	const sp = info(id).SpAmount || [];
-	const lvs = d.levels.map((t, i) => `<tr class="${i + 1 === e ? 'cur' : i + 1 === e + 1 ? 'nx' : ''}"><td>Nv. ${i + 1}</td><td>${esc(t)}${sp[i] ? ` <span class="ui-muted">· ${sp[i]} SP</span>` : ''}</td></tr>`).join('');
+	const sp = info(id).SpAmount || [], out = !S.byId.has(id);   // out = fora da árvore da classe (aba Extras)
+	const lvs = d.levels.map((t, i) => `<tr class="${i + 1 === e ? 'cur' : i + 1 === e + 1 && !out ? 'nx' : ''}"><td>Nv. ${i + 1}</td><td>${esc(t)}${sp[i] ? ` <span class="ui-muted">· ${sp[i]} SP</span>` : ''}</td></tr>`).join('');
 	p.innerHTML = `
 		<div class="det-h"><span class="ic" data-tip-skill="${id}">${icon(id)}</span><div><h3>${esc(nameOf(id))}</h3>
-			<div class="tags"><span class="ui-tag ${passive(id) ? '' : 'ac'}">${passive(id) ? 'Passiva' : 'Ativa'}</span>${tab ? `<span class="ui-tag">${esc(tab.name)}</span>` : ''}
+			<div class="tags"><span class="ui-tag ${passive(id) ? '' : 'ac'}">${passive(id) ? 'Passiva' : 'Ativa'}</span>${tab ? `<span class="ui-tag">${esc(tab.name)}</span>` : out ? '<span class="ui-tag">Fora da classe</span>' : ''}
 			${gl !== undefined ? `<span class="ui-tag info">Build: meta ${gl}</span>` : ''}</div></div></div>
 		<div class="ui-card lvrow"><span class="ui-muted">Nível</span><span class="dots">${dots}</span>
-			<button class="ui-iconbtn" data-dm="-" ${e <= 0 || gift(id) || fixed(id) && e <= c0 ? 'disabled' : ''} title="Tirar 1 nível">−</button>
+			<button class="ui-iconbtn" data-dm="-" ${out || e <= 0 || gift(id) || fixed(id) && e <= c0 ? 'disabled' : ''} title="Tirar 1 nível">−</button>
 			<b style="min-width:40px;text-align:center">${e}/${mx}</b>
-			<button class="ui-iconbtn" data-dm="+" ${e >= mx ? 'disabled' : ''} title="Subir 1 nível">+</button></div>
-		${gift(id) ? '<div class="ui-note ok">Não gasta ponto: vem junto quando os pré-requisitos estão prontos, sem Soul Link.</div>' : e !== c0 ? `<div class="ui-note ${e > c0 ? 'ok' : 'warn'}">No plano: ${c0} → ${e} (${e > c0 ? 'usa' : 'devolve'} ${Math.abs(e - c0)} ponto${Math.abs(e - c0) > 1 ? 's' : ''}).${e < c0 ? ' Sai sem resetar o resto, de graça.' : ''}</div>` : ''}
+			<button class="ui-iconbtn" data-dm="+" ${out || e >= mx ? 'disabled' : ''} title="Subir 1 nível">+</button></div>
+		${out ? `<div class="ui-note ${e ? 'ok' : 'warn'}">${e ? 'Não gasta ponto: vem de fora da classe (equipamento, carta, missão, efeito ou mod). A de equipamento sai quando você tira a peça.' : 'Você não tem mais esta habilidade (o equipamento ou o efeito que dava saiu).'}</div>`
+		: gift(id) ? '<div class="ui-note ok">Não gasta ponto: vem junto quando os pré-requisitos estão prontos, sem Soul Link.</div>' : e !== c0 ? `<div class="ui-note ${e > c0 ? 'ok' : 'warn'}">No plano: ${c0} → ${e} (${e > c0 ? 'usa' : 'devolve'} ${Math.abs(e - c0)} ponto${Math.abs(e - c0) > 1 ? 's' : ''}).${e < c0 ? ' Sai sem resetar o resto, de graça.' : ''}</div>` : ''}
 		${d.desc ? `<p class="desc">${esc(d.desc)}</p>` : ''}
-		<div class="ui-card"><h3 class="ui-sec">Pré-requisitos <span class="grow"></span><span class="n">${reqOf(id).length}</span></h3><div class="req ui-list">${reqs}</div></div>
+		${out ? '' : `<div class="ui-card"><h3 class="ui-sec">Pré-requisitos <span class="grow"></span><span class="n">${reqOf(id).length}</span></h3><div class="req ui-list">${reqs}</div></div>`}
 		${libs ? `<div class="ui-card"><h3 class="ui-sec">Libera</h3><div class="req ui-list">${libs}</div></div>` : ''}
 		${lvs ? `<div class="ui-card"><h3 class="ui-sec">Nível por nível</h3><table class="lvtab">${lvs}</table></div>` : ''}`;
 }
@@ -563,15 +594,21 @@ function showSide(p) {
 /** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
 function say(t, c = '') { S.msg = t; S.msgCls = c; renderFoot(); UiTheme.winResult(win, t, c); }
 function goTo(id) {
-	if (!S.byId.has(id)) return;
-	S.sel = id; S.tab = S.byId.get(id).tab;
+	if (!S.byId.has(id) && !isExtra(id)) return;
+	S.sel = id; S.tab = S.byId.has(id) ? S.byId.get(id).tab : S.tabs.length;
 	renderTabs(); renderFlow(); renderDetail(); showSide('det');
 	const c = root()?.querySelector(`.card[data-k="${id}"]`);
-	if (c) { c.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600); }
+	if (c) {
+		// Rola só o quadro (nunca scrollIntoView: rola a página do jogo junto, UI-PADROES "Proibido").
+		const fl = $('.hb-flow'), b = fl.getBoundingClientRect(), k = c.getBoundingClientRect();
+		fl.scrollBy({ left: k.left + k.width / 2 - b.left - b.width / 2, top: k.top + k.height / 2 - b.top - b.height / 2, behavior: 'smooth' });
+		c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600);
+	}
 }
 
 // ---------------------------------------------------------------- + / −
 function plus(id, toMax) {
+	if (!S.byId.has(id)) return;   // Extras não têm ponto para pôr nem tirar
 	const added = planUp(id, toMax ? maxLv(id) : eff(id) + 1);
 	S.sel = id;
 	say(added.length ? `Pré-requisitos no plano: ${added.map(([r, n]) => `${nameOf(r)} ${n}`).join(', ')}.` : '');
@@ -579,7 +616,7 @@ function plus(id, toMax) {
 }
 function minus(id, toZero) {
 	const lv = toZero ? 0 : eff(id) - 1;
-	if (lv < 0 || gift(id) || (fixed(id) && lv < cur(id))) return;
+	if (!S.byId.has(id) || lv < 0 || gift(id) || (fixed(id) && lv < cur(id))) return;
 	const fall = cascade(id, lv);
 	if (!fall.size) { setPlan(id, lv); S.sel = id; say(''); renderAll(); return; }
 	const back = eff(id) - lv + [...fall.values()].reduce((a, b) => a + b, 0);
@@ -667,7 +704,7 @@ function initPan() {
 // ---------------------------------------------------------------- eventos
 function hoverChain(card) {
 	const fl = $('.hb-flow');
-	if (!card) { fl.classList.remove('hovering'); return; }
+	if (!card || isExtra(card.dataset.k)) { fl.classList.remove('hovering'); return; }
 	const id = +card.dataset.k, chain = new Set([id]);
 	const up = x => reqOf(x).forEach(([r]) => { if (!chain.has(r)) { chain.add(r); up(r); } });
 	const down = x => depsOf(x).forEach(d => { if (!chain.has(d)) { chain.add(d); down(d); } });
@@ -696,6 +733,7 @@ win.init = function () {
 			<li><b>Arraste o fundo</b> do quadro para mover; a borda e o canto redimensionam a janela.</li>
 			<li><b>Arraste o ícone</b> para a barra de atalhos; clique duplo usa a habilidade.</li>
 			<li>↖ no cartão: pede habilidade de outra aba.</li>
+			<li><b>Extras</b>: habilidades de fora da classe (equipamento, carta, missão, efeito). Não gastam ponto nem entram nas builds.</li>
 			<li>Builds ficam no servidor, por conta: valem em qualquer PC. O Claude também cria builds (✦).</li></ul></div>
 		<div class="acts"><button class="ui-btn pri" data-x="yes">Entendi</button></div>`, null, true));
 	r.querySelector('.hb-dlg').addEventListener('click', e => {
@@ -729,7 +767,7 @@ win.init = function () {
 
 	r.querySelector('.hb-tabs').addEventListener('click', e => {
 		const b = e.target.closest('button[data-t]'); if (!b) return;
-		S.tab = +b.dataset.t; prefs.tab = S.tabs[S.tab]?.name || ''; prefs.save();
+		S.tab = +b.dataset.t; prefs.tab = allTabs()[S.tab]?.name || ''; prefs.save();
 		renderTabs(); renderFlow(); fl.scrollTo(0, 0);
 	});
 	r.querySelector('.hb-sidetabs').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (b) showSide(b.dataset.p); });
@@ -791,12 +829,12 @@ win.init = function () {
 	const q = r.querySelector('.hb-q');
 	q.addEventListener('input', () => {
 		S.q = q.value.trim();
-		if (S.q && !S.tabs[S.tab]?.ids.some(hitOf)) { const t = S.tabs.findIndex(x => x.ids.some(hitOf)); if (t >= 0) { S.tab = t; renderFlow(); } }
+		if (S.q && !allTabs()[S.tab]?.ids.some(hitOf)) { const t = allTabs().findIndex(x => x.ids.some(hitOf)); if (t >= 0) { S.tab = t; renderFlow(); } }
 		renderTabs(); applyMarks();
 	});
 	q.addEventListener('keydown', e => {
 		if (e.key !== 'Enter' || !S.q) return;
-		const all = S.tabs.flatMap(t => t.ids).filter(hitOf); if (!all.length) return;
+		const all = allTabs().flatMap(t => t.ids).filter(hitOf); if (!all.length) return;
 		goTo(all[(all.indexOf(S.sel) + 1) % all.length]); setTimeout(() => q.focus(), 0);
 	});
 	r.querySelectorAll('.ui-chip[data-f]').forEach(c => c.addEventListener('click', () => {
@@ -868,7 +906,7 @@ globalThis.__habilidades = {
 	/** Abre a janela na habilidade: aba da classe dela, cartão marcado e centralizado (guia de classe, épico 46). */
 	show(id) {
 		win.open();
-		const go = (tries = 20) => { if (S.byId.has(+id)) goTo(+id); else if (tries) setTimeout(() => go(tries - 1), 100); };
+		const go = (tries = 20) => { if (S.byId.has(+id) || isExtra(id)) goTo(+id); else if (tries) setTimeout(() => go(tries - 1), 100); };
 		setTimeout(go, 0);
 	},
 	changed,

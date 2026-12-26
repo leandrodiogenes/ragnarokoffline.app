@@ -87,7 +87,10 @@ svg.hb-edges path.chain { stroke-width: 2.6; opacity: 1; }
 .hb-flow.hovering svg.hb-edges path:not(.chain), .hb-flow.hovering .hb-lbl:not(.chain) { opacity: .15; }
 @keyframes hb-pulse { 0%, 100% { box-shadow: 0 0 0 2px var(--ui-ac); } 50% { box-shadow: 0 0 0 6px var(--ui-ac-soft); } }
 .card.flash, .build.new { animation: hb-pulse .5s 3; }
-.hb-empty { position: absolute; inset: 40px 20px auto; }
+/* aba Extras (#1355): skills de fora da árvore da classe, em grade simples */
+.hb-flow-in.extra { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 24px; }
+.hb-xgrid { display: grid; grid-template-columns: repeat(auto-fill, var(--cw)); gap: 12px; margin-bottom: 8px; }
+.hb-xgrid .card { position: relative; }
 
 /* painel da direita */
 .hb-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
