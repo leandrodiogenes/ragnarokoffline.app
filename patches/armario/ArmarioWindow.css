@@ -78,6 +78,7 @@ canvas { display: block; image-rendering: pixelated; }
 .am-show button, .am-scope button { padding: 0; text-align: center; }
 .am-show button { width: calc(var(--ui-fs) * 4.8); }
 .am-scope button { width: calc(var(--ui-fs) * 8); }
+.am-bar .am-wayf { width: calc(var(--ui-fs) * 12.6); }
 .am-gridbox { flex: 1; min-height: 0; position: relative; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 8px; overflow: hidden; }
 .am-grid { position: absolute; inset: 0; overflow: auto; padding: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: 146px; gap: 8px; align-content: start; }
 .am-card {
@@ -95,6 +96,7 @@ canvas { display: block; image-rendering: pixelated; }
 .am-card .mk:empty { visibility: hidden; }
 .am-heart { position: absolute; right: 3px; top: 3px; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; background: none; color: var(--ui-tx-3); font-size: 16px; line-height: 1; cursor: pointer; }
 .am-heart.on { color: var(--ui-bad); }
+.am-way { position: absolute; left: 6px; top: 88px; pointer-events: none; }
 .am-plus { position: absolute; right: 4px; top: 4px; width: 26px; height: 26px; min-height: 0; padding: 0; font-size: 16px; line-height: 1; }
 .am-none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; color: var(--ui-tx-2); padding: 30px; line-height: 1.5; background: var(--ui-panel); }
 .am-none:empty { display: none; }
@@ -102,7 +104,8 @@ canvas { display: block; image-rendering: pixelated; }
 .am-info { height: 68px; flex: none; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); }
 .am-info .tx > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
 .am-info small { color: var(--ui-tx-3); }
-.am-info .bt { display: flex; gap: 6px; }
+.am-info .bt { display: grid; grid-template-columns: auto auto; gap: 5px 6px; }
+.am-info .bt .wide { grid-column: 1 / 3; }
 
 /* ---- Conjuntos */
 .am-pane[data-pane="conjuntos"], .am-pane[data-pane="grupo"] { grid-template-rows: auto minmax(0, 1fr); }
@@ -136,6 +139,10 @@ canvas { display: block; image-rendering: pixelated; }
 .am-bars { padding: 0 12px 10px; }
 .am-bars div.t { display: flex; justify-content: space-between; margin: 10px 0 5px; font-variant-numeric: tabular-nums; }
 .am-bars div.t span { color: var(--ui-tx-2); }
+.am-ways { padding: 0 12px 12px; }
+.am-ways .w { display: flex; align-items: center; gap: 8px; height: 34px; }
+.am-ways b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.am-onlybox.off { visibility: hidden; }
 .am-wl { display: flex; flex-direction: column; min-height: 0; }
 .am-wishes { flex: 1; overflow: auto; min-height: 0; }
 .am-wish { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 70px; padding: 0 12px; border-top: 1px solid var(--ui-line); }

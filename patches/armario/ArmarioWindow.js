@@ -6,6 +6,7 @@
  * - Conjuntos e troca sozinha (cidade e caça) são do servidor: os membros do grupo trocam sem client.
  * - Camadas (#1296, prévia docs/armario/camadas.html): o painel do meio é a pilha, da frente para trás; o + de um visual empilha. Desenho: Camadas.js.
  * - Conjunto aberto (#1306): o seletor da aba Vestir. "Salvar conjunto" grava nele sem pedir nome; só "Salvar como novo" e o ✎ pedem.
+ * - Onde conseguir (#1308): grupo e texto vêm do Banco de itens (Banco.js); o botão abre o Banco no visual, com todos os itens daquele desenho.
  * - As miniaturas são o personagem do jogo (ItemVisual.thumb), desenhadas quando o cartão aparece; os cartões entram de 90 em 90.
  */
 import GUIComponent from 'UI/GUIComponent.js';
@@ -15,10 +16,9 @@ import Session from 'Engine/SessionStorage.js';
 import MonsterTable from 'DB/Monsters/MonsterTable.js';
 import ItemSlot from 'UI/Components/ItemSlot/ItemSlot.js';
 import ItemVisual from 'UI/Components/ItemVisual/ItemVisual.js';
-import CaixasApi from 'UI/Components/CaixasWindow/CaixasApi.js';
+import Banco, { DOT_CSS } from 'UI/Components/BancoWindow/Banco.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
-import { mapLabel } from 'UI/Components/Tooltips/MobTooltip.js';
 import { drawChar, loadChar, makeChar } from 'UI/Components/LegadoWindow/CharSprite.js';
 import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
@@ -28,7 +28,7 @@ import Armario, { HIDDEN, ONLY_GEAR, PLACES, enc } from './Armario.js';
 import html from './ArmarioWindow.html?raw';
 import css from './ArmarioWindow.css?raw';
 
-const win = new GUIComponent('ArmarioWindow', css);
+const win = new GUIComponent('ArmarioWindow', css + DOT_CSS);
 win.render = () => html;
 
 const HANGER = '<path d="M12 9V7.5a2 2 0 1 1 1.5-1.9M12 9l9 6.5a1.4 1.4 0 0 1-.8 2.5H3.8a1.4 1.4 0 0 1-.8-2.5z"/>';
@@ -71,7 +71,7 @@ let keepOpen = false, keyControl = null, resizer = null, epoch = 0, busy = false
 let people = [];             // personagens da conta: { cid, name, job, lv, on: 0 fora | 1 no jogo | 2 você, sex, hair, hc, cc, body, eq[4], look[4], set, auto, city, hunt, where }
 let mine = null;             // o que a conta tem agora: chave -> { n, extra, id }; null = ainda lendo
 let cat = null;              // visuais com desenho no client
-let tab = 'vestir', place = 0, show = 'have', query = '', setQuery = '', sel = null, editing = 0, dir = 0;
+let tab = 'vestir', place = 0, show = 'have', way = -1, query = '', setQuery = '', sel = null, editing = 0, dir = 0;
 let who = 0, cur = model(NONE), saved = model(NONE);   // personagem sendo vestido; o que está provando e o que está gravado
 let start = model(NONE);     // ver "o conjunto aberto na aba Vestir"
 let layer = 0, hot = 0;      // linha das Camadas escolhida (o clique num visual troca ela) e a que está com o mouse em cima
@@ -126,6 +126,7 @@ async function refresh() {
 	if (wanted && D()?.on && !failed) { const w = wanted; wanted = null; pick(w.key, w.id); }
 	draw();
 	if (failed || !D()?.on) return;
+	loadBank();
 	try { mine = await Armario.owned(); } catch (error) { if (mineNow === epoch) toast(error.message, 'bad'); }
 	if (mineNow === epoch) { drawGrid(); drawFoot(); }
 }
@@ -356,7 +357,7 @@ const namesOf = key => { let n = names.get(key); if (!n) names.set(key, n = norm
 function rows() {
 	const here = key => +key.split('.')[0] === place, d = D();
 	const keys = show === 'have' ? [...d.have.keys()].filter(here) : show === 'wish' ? [...d.wish.keys()].filter(here) : [...(cat?.values() || [])].filter(g => g.p === place && !d.have.has(g.key)).map(g => g.key);
-	const q = norm(query.trim()), out = (q ? keys.filter(k => namesOf(k).includes(q)) : keys).map(k => ({ key: k, name: nameOf(k), n: mine?.get(k)?.n || 0 }));
+	const q = norm(query.trim()), out = (q ? keys.filter(k => namesOf(k).includes(q)) : keys).filter(k => way < 0 || wayOf(k) === way).map(k => ({ key: k, name: nameOf(k), n: mine?.get(k)?.n || 0 }));
 	const byName = (a, b) => collator.compare(a.name, b.name);
 	// em "Faltam", o que você já tem e pode registrar vem primeiro
 	return out.sort(show === 'miss' ? (a, b) => (b.n > 0) - (a.n > 0) || (prefs.sort === 'own' ? b.n - a.n : 0) || byName(a, b) : prefs.sort === 'own' ? (a, b) => b.n - a.n || byName(a, b) : byName);
@@ -365,7 +366,7 @@ function card({ key, name }) {
 	const c = document.createElement('div');
 	c.dataset.key = key;
 	c.title = name;
-	c.innerHTML = `<canvas width="108" height="108"></canvas><span class="nm">${esc(name)}</span><span class="ui-tag mk"></span><button class="am-heart" data-wish="${key}"></button><button class="ui-btn am-plus" data-stack="${key}" title="Empilhar: soma uma camada e mantém o que já está">+</button>`;
+	c.innerHTML = `<canvas width="108" height="108"></canvas><span class="nm">${esc(name)}</span><span class="ui-tag mk"></span><span class="am-way"></span><button class="am-heart" data-wish="${key}"></button><button class="ui-btn am-plus" data-stack="${key}" title="Empilhar: soma uma camada e mantém o que já está">+</button>`;
 	paintCard(c);
 	return c;
 }
@@ -376,6 +377,8 @@ function paintCard(c) {
 	set(mark, using ? 'Em uso' : on && have ? 'Provando' : !have && own ? 'Registrar' : '');
 	mark.className = `ui-tag mk ${using ? 'ok' : 'ac'}`;
 	heart.hidden = have;
+	const w = have ? -1 : wayOf(key);
+	put(c.querySelector('.am-way'), w < 0 ? '' : Banco.dot(w));
 	plus.hidden = !have;
 	plus.disabled = on || !limit();
 	set(heart, wished ? '♥' : '♡');
@@ -398,6 +401,7 @@ function drawGrid(keep = false) {
 	grid.replaceChildren();
 	list = []; shown = 0;
 	$('.am-sort').value = prefs.sort;
+	$('.am-wayf').value = String(way);
 	$('.am-only').checked = prefs.only;
 	$$('.am-show button').forEach(b => b.classList.toggle('on', b.dataset.show === show));
 	const count = [0, 0, 0, 0];
@@ -418,7 +422,7 @@ function drawGrid(keep = false) {
 				: '<b class="big">Seu armário está vazio</b><span>Consiga um chapéu ou uma capa e volte aqui para registrar o visual.</span>');
 	} else {
 		list = rows();
-		put(none, list.length ? '' : `<span>${query.trim() ? 'Nenhum visual com esse nome.' : show === 'wish' ? 'Marque ♡ num visual em Faltam para ele aparecer aqui.' : show === 'have' ? 'Nenhum visual registrado neste lugar.' : 'Você já tem todos deste lugar!'}</span>`);
+		put(none, list.length ? '' : `<span>${query.trim() ? 'Nenhum visual com esse nome.' : way >= 0 ? (Banco.ready() ? `Nenhum visual deste lugar em "${WAYS[way]}".` : bankFailed ? 'O Banco de itens não respondeu. Escolha "Todos os caminhos" para ver a lista.' : 'Lendo onde conseguir…') : show === 'wish' ? 'Marque ♡ num visual em Faltam para ele aparecer aqui.' : show === 'have' ? 'Nenhum visual registrado neste lugar.' : 'Você já tem todos deste lugar!'}</span>`);
 	}
 	const whoNow = thumbWho();
 	watcher = new IntersectionObserver(entries => {
@@ -436,40 +440,36 @@ function drawGrid(keep = false) {
 }
 const markGrid = () => { $$('.am-card').forEach(paintCard); };
 
-// onde conseguir: mapas do Atlas (com os bônus do personagem) e caixas; guardado enquanto o client está aberto
-const sources = new Map();   // chave -> texto | Promise
-let boxes = null;
-async function findSource(key) {
-	const ids = (cat?.get(key)?.ids || []).slice(0, 6), found = [];
-	for (const id of ids) {
-		try { for (const [map, n] of await Armario.call('atlasui', `item ${id}`)) found.push([map, n / 1000]); } catch { /* sem o Atlas: segue com as caixas */ }
-	}
-	if (found.length) {
-		found.sort((a, b) => b[1] - a[1]);
-		const [map, n] = found[0], other = new Set(found.map(f => f[0])).size - 1;
-		return `Cai em ${mapLabel(map)} (${n < 0.01 ? '<0,01' : n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} a cada 100 abates)${other ? ` e em mais ${other} ${other === 1 ? 'mapa' : 'mapas'}` : ''}`;
-	}
-	try {
-		const o = await (boxes ||= CaixasApi.origins()), titles = new Map(CaixasApi.boxes().map(b => [b.k, b.t])), from = new Set();
-		for (const id of ids) { o.own(id).forEach(k => from.add(titles.get(k) || itemName(Number(k)))); o.game(id).filter(o.reach).forEach(b => from.add(itemName(b))); }
-		if (from.size) return `Vem de: ${[...from].slice(0, 3).join(', ')}${from.size > 3 ? ` e mais ${from.size - 3}` : ''}`;
-	} catch { boxes = null; }
-	return 'Não cai de monstro nem de caixa conhecida; procure no Mercado';
+// onde conseguir (#1308): a conta é do Banco de itens. Visual = o melhor caminho entre os itens que têm aquele desenho.
+const WAYS = ['Dá para conseguir', 'Quest ou evento', 'Sem caminho hoje'];
+function wayId(key) {
+	const ids = cat?.get(key)?.ids || [];
+	let best = ids[0] || itemOf(key), s = Banco.state(best);
+	for (const id of ids) { const x = Banco.state(id); if (x >= 0 && (s < 0 || x < s)) { s = x; best = id; } }
+	return best;
 }
-function source(key, then) {
-	const s = sources.get(key);
-	if (typeof s === 'string') return s;
-	if (!s) sources.set(key, findSource(key).then(text => { sources.set(key, text); }, () => { sources.delete(key); }));
-	sources.get(key)?.then?.(() => { if (win.__active) then(); });
-	return 'Procurando onde conseguir…';
+const wayOf = key => Banco.state(wayId(key));   // 0, 1, 2 como no Banco; -1 = ainda não lido
+let bankFailed = false;
+function bankChanged() {
+	if (!win.__active || !D()?.on) return;
+	if (way >= 0) drawGrid(true); else { markGrid(); drawInfo(); }
+	drawCollection();
+}
+/** Logo depois de o servidor subir, o Banco ainda está lendo os NPCs: tenta de novo sozinho por um minuto. */
+function loadBank(left = 12) {
+	Banco.load().then(() => { bankFailed = false; }, () => { bankFailed = true; if (left && win.__active) setTimeout(() => { if (win.__active) loadBank(left - 1); }, 5000); }).finally(bankChanged);
+}
+function source(key) {
+	const id = wayId(key), s = Banco.state(id);
+	return s < 0 ? (bankFailed ? 'O Banco de itens não respondeu agora' : 'Lendo onde conseguir…') : `${WAYS[s]}: ${Banco.line(id).filter(Boolean).join(', ')}`;
 }
 function drawInfo() {
 	const box = $('.am-info'), key = sel;
 	if (!key || !D()?.on) { put(box, `${slotHtml(0)}<div class="tx"><span class="ui-muted">Clique num visual para trocar; o + empilha e mantém os outros.</span><small>Com uma camada escolhida na lista, o clique troca ela.</small><small>Só você vê a prova. Os outros veem depois de "Usar este visual".</small></div><span></span>`); return; }
 	const id = itemOf(key), own = mine?.get(key), ids = cat?.get(key)?.ids || [], others = ids.filter(x => x !== id);
-	const line = own ? `${fmt(own.n)} ${own.n > 1 ? 'cópias suas' : 'cópia sua'}${own.extra ? `, ${fmt(own.extra)} com refino, carta ou afixo` : ''}` : source(key, drawInfo);
+	const line = own ? `${fmt(own.n)} ${own.n > 1 ? 'cópias suas' : 'cópia sua'}${own.extra ? `, ${fmt(own.extra)} com refino, carta ou afixo` : ''}` : source(key);
 	put(box, `${slotHtml(id)}<div class="tx"><span>${esc(nameOf(key))}</span><small>${others.length ? `Mesmo desenho de ${others.length} ${others.length > 1 ? 'outros itens' : 'outro item'}: ${esc([...new Set(others.map(label))].slice(0, 5).join(', '))}` : 'Só este item tem este desenho'}</small><small title="${esc(line)}">${esc(line)}</small></div>
-<div class="bt"><button class="ui-btn" data-market="${id}">Mercado</button>${has(key) ? '<button class="ui-btn" disabled>No Armário</button>' : own ? `<button class="ui-btn pri" data-one="${key}">Registrar</button>` : `<button class="ui-btn" data-wish="${key}">${D().wish.has(key) ? 'Tirar dos desejos' : 'Pôr nos desejos'}</button>`}</div>`);
+<div class="bt"><button class="ui-btn sm" data-bank="${key}" title="Todos os itens com este desenho e de onde vem cada um">Onde conseguir</button><button class="ui-btn sm" data-market="${id}">Mercado</button>${has(key) ? '<button class="ui-btn sm wide" disabled>No Armário</button>' : own ? `<button class="ui-btn sm wide pri" data-one="${key}">Registrar</button>` : `<button class="ui-btn sm wide" data-wish="${key}">${D().wish.has(key) ? 'Tirar dos desejos' : 'Pôr nos desejos'}</button>`}</div>`);
 	fillSlots(box);
 }
 function drawFoot() {
@@ -484,7 +484,7 @@ function pick(key, id = 0) {
 	if (id && !itemOf(key)) return;
 	tab = 'vestir'; place = p; sel = key; layer = 0;
 	if (!inPile(p, v)) { const r = cur.rows.find(x => !x.x && x.p === p); if (!inList(r)) toEdge(r); cur.look[p] = v; }
-	show = has(key) ? 'have' : 'miss'; query = ''; $('.am-search').value = '';
+	show = has(key) ? 'have' : 'miss'; way = -1; query = ''; $('.am-search').value = '';
 }
 
 // ---------------------------------------------------------------- Conjuntos
@@ -606,12 +606,16 @@ function drawCollection() {
 	for (const key of d.have.keys()) count[+key.split('.')[0]]++;
 	for (const g of cat?.values() || []) total[g.p]++;
 	put($('.am-bars'), PLACES.map(p => `<div class="t">${p.name}<span>${fmt(count[p.id])} de ${fmt(total[p.id])}</span></div><div class="ui-progress" style="--v:${total[p.id] ? count[p.id] / total[p.id] * 100 : 0}%"><i></i></div>`).join(''));
+	// o que falta, por caminho; o lugar dos números já está reservado enquanto o Banco responde
+	const miss = [0, 0, 0], ready = Banco.ready();
+	if (ready) for (const key of cat?.keys() || []) if (!d.have.has(key)) miss[wayOf(key)]++;
+	put($('.am-ways'), WAYS.map((t, i) => `<div class="w">${Banco.dot(i)}<span>${t}</span><b>${ready ? fmt(miss[i]) : '…'}</b><button class="ui-btn sm" data-way="${i}">Ver</button></div>`).join(''));
 	$('.am-wishon').checked = Armario.prefs.wish;
 	const box = $('.am-wishes'), keys = [...d.wish.keys()].sort((a, b) => collator.compare(nameOf(a), nameOf(b)));
 	const sig = keys.join();
 	if (box.__sig !== sig) {
 		box.__sig = sig;
-		box.innerHTML = keys.length ? keys.map(k => `<div class="am-wish" data-row="${k}"><canvas width="58" height="58"></canvas><div class="tx" style="min-width:0"><span>${esc(nameOf(k))}</span><small></small></div><div class="bt"><button class="ui-btn sm" data-try="${k}">Provar</button><button class="ui-btn sm" data-market="${itemOf(k)}">Mercado</button><button class="ui-btn sm" data-wish="${k}">Tirar</button></div></div>`).join('')
+		box.innerHTML = keys.length ? keys.map(k => `<div class="am-wish" data-row="${k}"><canvas width="58" height="58"></canvas><div class="tx" style="min-width:0"><span>${esc(nameOf(k))}</span><small></small></div><div class="bt"><button class="ui-btn sm" data-try="${k}">Provar</button><button class="ui-btn sm" data-bank="${k}">Onde conseguir</button><button class="ui-btn sm" data-market="${itemOf(k)}">Mercado</button><button class="ui-btn sm" data-wish="${k}">Tirar</button></div></div>`).join('')
 			: '<div class="ui-empty">Marque ♡ num visual em Vestir → Faltam.</div>';
 		box.querySelectorAll('.am-wish').forEach(r => { const k = r.dataset.row; r.__drawn = false; r.key = k; });
 	}
@@ -619,7 +623,7 @@ function drawCollection() {
 	box.querySelectorAll('.am-wish').forEach(r => {
 		const k = r.key;
 		if (!r.__drawn) { r.__drawn = true; ItemVisual.thumb(itemOf(k), r.firstChild, { view: +k.split('.')[1], focus: true, max: 1 }); }
-		set(r.querySelector('small'), `${PLACES[+k.split('.')[0]].name} · ${source(k, drawCollection)}`);
+		set(r.querySelector('small'), `${PLACES[+k.split('.')[0]].name} · ${source(k)}`);
 	});
 }
 
@@ -628,6 +632,7 @@ function draw(keep = false) {
 	if (!win.__active) return;
 	$$('.am-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
 	$$('.am-pane').forEach(p => p.classList.toggle('on', p.dataset.pane === tab));
+	$('.am-onlybox').classList.toggle('off', tab !== 'vestir');
 	drawLeft();
 	if (keep && list.length && shown) { markGrid(); drawInfo(); } else drawGrid(keep);
 	drawFoot(); drawSets(); drawTeam(); drawCollection();
@@ -813,6 +818,8 @@ function onClick(event) {
 	else if (d.show) { show = d.show; drawGrid(); }
 	else if (d.wish) toggleWish(d.wish);
 	else if (d.one) registerOne(d.one);
+	else if (d.bank) Banco.open({ look: d.bank });
+	else if (d.way) { way = +d.way; show = 'miss'; query = ''; $('.am-search').value = ''; tab = 'vestir'; draw(); }
 	else if (d.market) globalThis.__mercadoRapido?.openFor?.(+d.market);
 	else if (d.try) { pick(d.try); draw(); }
 	else if (d.key) { const [p, v] = d.key.split('.').map(Number); sel = d.key; swap(p, v); drawInfo(); }
@@ -842,6 +849,7 @@ function onChange(event) {
 	else if (n.closest('.am-owners')) { if (n.checked) owners.add(+n.value); else owners.delete(+n.value); saveNote(); }
 	else if (n.classList.contains('am-gear')) drawMe();
 	else if (n.classList.contains('am-bare')) setBare(n.checked);
+	else if (n.classList.contains('am-wayf')) { way = +n.value; drawGrid(); }
 	else if (n.classList.contains('am-sort')) { prefs.sort = n.value; save(); drawGrid(); }
 	else if (n.classList.contains('am-only')) { prefs.only = n.checked; save(); drawGrid(true); }
 	else if (n.classList.contains('am-wishon')) Armario.setPref('wish', n.checked);
@@ -908,7 +916,6 @@ win.init = function () {
 	grid.addEventListener('mouseleave', () => { over = null; stopPlay?.(); stopPlay = null; });
 	resizer = WinResize.attach(win, { box: () => $('#ArmarioWindow'), prefs, min: { w: 1120, h: 680 }, onResize: fitStage });
 	keyControl = mountHotkeyControl({ root: r, record: $('.am-key'), clear: $('.am-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
-	window.addEventListener('ro-drops', () => { sources.clear(); boxes = null; });
 };
 function fitStage() {
 	const stage = $('.am-stage'), canvas = $('.am-me');
@@ -943,6 +950,7 @@ icon.init = function () {
 };
 icon.onAppend = function () { Armario.start(); if (keepOpen && !win.__active) win.append(); };
 Armario.onChange(syncKeys);
+Banco.onChange(bankChanged);
 Armario.onChange(() => {   // item editado no jogo: o visual pode ter mudado de lugar
 	if (!cat || !Armario.visuals || Armario.visuals === cat) return;
 	cat = Armario.visuals;

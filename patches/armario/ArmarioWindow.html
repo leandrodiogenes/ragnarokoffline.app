@@ -25,7 +25,7 @@
 				<div class="am-bar"><span class="ui-seg am-seg"></span><input data-ui-search class="am-search" type="search" placeholder="Buscar por nome"></div>
 				<div class="am-bar"><span class="ui-seg am-show"><button data-show="have" class="on">Tenho</button><button data-show="miss">Faltam</button><button data-show="wish">Desejos</button></span>
 					<span class="ui-select"><select class="am-sort"><option value="name">Nome</option><option value="own">Mais cópias</option></select></span>
-					<label class="ui-switch"><input type="checkbox" class="am-only"><i></i>Só a peça</label><span class="grow"></span><button class="ui-btn am-reg" disabled>Registrar tudo…</button></div>
+					<span class="ui-select"><select class="am-wayf" title="Onde se consegue o visual"><option value="-1">Todos os caminhos</option><option value="0">Dá para conseguir</option><option value="1">Quest ou evento</option><option value="2">Sem caminho hoje</option></select></span><span class="grow"></span><button class="ui-btn am-reg" disabled>Registrar…</button></div>
 				<div class="am-gridbox"><div class="am-grid"></div><div class="am-none"></div></div>
 				<div class="am-info"></div>
 			</div>
@@ -42,13 +42,13 @@
 			<div class="am-team"></div>
 		</section>
 		<section class="am-pane" data-pane="colecao">
-			<div class="ui-card am-prog"><h4 class="ui-sec">Progresso</h4><div class="am-bars"></div></div>
+			<div class="ui-card am-prog"><h4 class="ui-sec">Progresso</h4><div class="am-bars"></div><h4 class="ui-sec">O que falta</h4><div class="am-ways"></div></div>
 			<div class="ui-card am-wl"><h4 class="ui-sec">Desejos</h4>
 				<div class="ui-row"><div class="lab">Avisar quando cair ou aparecer no Mercado</div><label class="ui-switch"><input type="checkbox" class="am-wishon"><i></i></label></div>
 				<div class="am-wishes"></div></div>
 		</section>
 	</div>
-	<div class="ui-win-foot am-foot"><span class="am-total"></span><div class="ui-progress am-totbar"><i></i></div><span class="grow"></span><span class="am-keys">Atalho: <button class="am-key"></button><button class="am-key-clear">Limpar</button></span><button class="ui-btn ghost am-opts">Opções</button></div>
+	<div class="ui-win-foot am-foot"><span class="am-total"></span><div class="ui-progress am-totbar"><i></i></div><span class="grow"></span><label class="ui-switch am-onlybox" title="As miniaturas mostram só a peça, sem o personagem"><input type="checkbox" class="am-only"><i></i>Só a peça</label><span class="am-keys">Atalho: <button class="am-key"></button><button class="am-key-clear">Limpar</button></span><button class="ui-btn ghost am-opts">Opções</button></div>
 
 	<div class="ui-dialog am-savebox" hidden><div class="box"><h3>Salvar conjunto</h3><p><input class="ui-input am-name" maxlength="24" placeholder="Nome do conjunto"></p><div class="am-for"><span class="ui-seg"><button data-for="all" class="on">Toda a conta</button><button data-for="some">Só os marcados</button></span><div class="am-owners"></div></div><p class="am-savenote"></p>
 		<div class="acts"><button class="ui-btn ghost" data-close>Cancelar</button><button class="ui-btn pri am-save">Salvar</button></div></div></div>
