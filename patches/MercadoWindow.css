@@ -65,6 +65,16 @@
 }
 #MercadoWindow .ui-search:is(:has(> .mw-search), :has(> .mw-whsearch)) { flex: 1; min-width: 0; }
 #MercadoWindow .mw-check { display: flex; align-items: center; gap: 4px; color: var(--ui-tx-2); white-space: nowrap; cursor: pointer; }
+/* #1369: "Refinados" e o filtro do Álbum dividem a mesma vaga (carta não tem refino): trocar de categoria não mexe na barra */
+#MercadoWindow .mw-vaga { display: inline-grid; align-items: center; flex: none; }
+#MercadoWindow .mw-vaga > * { grid-area: 1 / 1; }
+#MercadoWindow .mw-listarea .mw-vaga > .mw-album, #MercadoWindow .mw-listarea.cartas .mw-vaga > .mw-check { visibility: hidden; }
+#MercadoWindow .mw-listarea.cartas .mw-vaga > .mw-album { visibility: visible; }
+#MercadoWindow .mw-album { width: 150px; }
+#MercadoWindow .mw-album.on { border-color: var(--ui-ac-line); color: var(--ui-ac); }
+/* o que falta vai embaixo do nome, dentro da altura do ícone (30px): a linha não cresce */
+#MercadoWindow .mw-name:has(> .mw-falta) { line-height: 15px; }
+#MercadoWindow .mw-name em.mw-falta { display: block; margin: 0; line-height: 14px; overflow: hidden; text-overflow: ellipsis; color: var(--ui-gold); }
 #MercadoWindow .mw-btn{
 	height: 26px; padding: 0 10px; border-radius: var(--ui-r-md); cursor: pointer;
 	border: 1px solid var(--ui-line-2); background: var(--ui-btn-bg); color: var(--ui-gold); font: bold calc(var(--ui-fs) - 1px) var(--ui-font);

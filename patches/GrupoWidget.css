@@ -31,13 +31,9 @@
   border:1px solid var(--ui-line);cursor:pointer;transition:border-color .15s,background-color .15s}
 #GrupoWidget .gw-m:hover{border-color:var(--ui-ac-line)}
 #GrupoWidget .gw-m.dead{opacity:.6;cursor:default}
-#GrupoWidget .gw-m.dead .gw-av{filter:grayscale(1)}
 /* você: filete de cima na cor de destaque e o selo Jogando */
 #GrupoWidget .gw-m.me{cursor:default;box-shadow:inset 0 3px 0 var(--ui-ac)}
 #GrupoWidget .gw-l1{display:flex;align-items:center;gap:7px;min-width:0}
-/* inicial na cor da classe */
-#GrupoWidget .gw-av{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--c);color:var(--c);
-  background:transparent;font:700 calc(var(--ui-fs) - 1px)/1 var(--ui-font)}
 #GrupoWidget .gw-nm{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
 #GrupoWidget .gw-nm b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
 #GrupoWidget .gw-cls{color:var(--ui-tx-2);font-size:calc(var(--ui-fs) - 1px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -106,15 +102,23 @@
 #GrupoWidget.horiz .gw-sg-in .gw-m.sub::before{left:-11px;top:50%;margin:-10px 0 0 0}
 #GrupoWidget.horiz .gw-sg.solto .gw-sg-in .gw-m{border-radius:var(--ui-r-md);margin:0}
 
-/* compacta: inicial, nome, modo, tecla e as barras de HP e SP (sem rótulo nem número) */
+/* compacta: nome, modo, tecla e as barras de HP e SP (sem rótulo nem número) */
 #GrupoWidget.compact .gw-cls,#GrupoWidget.compact .gw-st,#GrupoWidget.compact .gw-act,#GrupoWidget.compact .gw-lb,
 #GrupoWidget.compact .gw-num,#GrupoWidget.compact .gw-joga{display:none}
 #GrupoWidget.compact .gw-bars{grid-template-columns:1fr;gap:3px}
 #GrupoWidget.compact .gw-bar-sp{height:4px}
-#GrupoWidget.compact .gw-m{gap:6px;padding:6px 9px 7px}
-#GrupoWidget.compact .gw-av{width:22px;height:22px;font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWidget.compact .gw-m{gap:6px;padding:6px 7px 7px}
 #GrupoWidget.compact .gw-bar-hp{height:5px}
-#GrupoWidget.horiz.compact .gw-m{width:200px}
+/* #1370: letra do nome e selos menores, para o nome caber nos 160px do cartão (o muito longo continua com "…") */
+#GrupoWidget.compact .gw-l1{gap:4px}
+#GrupoWidget.compact .gw-nm b{font-size:calc(var(--ui-fs) - 2px)}
+#GrupoWidget.compact .gw-modo{height:18px;padding:0 5px;font-size:calc(var(--ui-fs) - 3px);line-height:16px}
+#GrupoWidget.compact .gw-key{min-width:20px;height:18px;padding:0 3px;line-height:16px}
+#GrupoWidget.horiz.compact .gw-m{width:160px}
+/* #1370: vertical com o cartão da mesma largura do horizontal (160 + 14 da moldura + 16 do painel) */
+#GrupoWidget.compact:not(.horiz){width:190px}
+#GrupoWidget.compact:not(.horiz) .gw-bar{gap:1px;padding-left:8px}   /* cabe "12/12" e os 4 botões */
+#GrupoWidget.compact:not(.horiz) .gw-sg-in .gw-m.sub::before{top:-9px;width:16px;height:16px;margin-left:-8px;font-size:8px}   /* o elo não encosta nos selos */
 
 /* aviso de resultado (#843): flutua fora do painel, como o cabeçalho, então aparecer e sumir não mexe nos cartões nem na barra.
    Embaixo (padrão) ou em cima (.aviso-cima, opção do Grupo); do mesmo lado do cabeçalho, fica depois dele */
@@ -125,6 +129,7 @@
 /* do mesmo lado do cabeçalho: só se afasta enquanto ele aparece (mouse em cima ou toque) */
 #GrupoWidget.baixo:not(.aviso-cima):is(:hover,.acesa) .gw-foot{top:calc(100% + 36px)}
 #GrupoWidget.aviso-cima:not(.baixo):is(:hover,.acesa) .gw-foot{bottom:calc(100% + 36px)}
+#GrupoWidget.compact:not(.horiz) .gw-foot{white-space:normal}   /* painel estreito: o aviso quebra linha (flutua, não empurra nada) */
 #GrupoWidget .gw-foot[hidden]{display:none}
 #GrupoWidget .gw-foot.ok{color:var(--ui-ok)}
 #GrupoWidget .gw-foot.bad{color:var(--ui-bad)}

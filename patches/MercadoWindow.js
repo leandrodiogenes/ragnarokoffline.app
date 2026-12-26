@@ -78,7 +78,9 @@ let lista = [];            // [{ id, min, qty, offers, rmin, rmax, cat, var }]
 let cat = 0;
 let page = 0;   // 0 = voltar ao topo no próximo drawRows (filtro mudou); a lista mostra `limite` itens
 let limite = PER_PAGE, listaAtual = [];
-let detail = 0;            // item aberto no detalhe (0 = lista)
+let detail = 0;            // item aberto no detalhe (0 = lista); sobrevive ao teleporte, só fechar a janela o esquece (#1368)
+let detalheAbrindo = 0;    // detalhe ainda carregando: um teleporte no meio perde a resposta, e a volta pede de novo
+let detalheDe = 0;         // personagem que abriu o detalhe (os "seus" anúncios e negócios são de cada um)
 let ofertasLista = null;   // #1019: MercadoOfertas do detalhe (criada no init)
 const vivoCond = () => MercadoWindow.__active && !!detail && tab === 'comprar';
 let wh = [];               // [{ key, item }]
@@ -188,6 +190,7 @@ async function refreshLista(quiet) {
 		});
 		if (!quiet) message(`${fmt(lista.length)} itens à venda em ${fmt(lista.reduce((s, x) => s + x.offers, 0))} ofertas.`);
 		if ($('.mw-showall')?.checked) await loadCatalog();
+		if (albumFiltro()) await lerAlbum();   // #1369: comprou, guardou ou sacou: o que falta mudou
 		drawCats();
 		drawRows();
 	} catch (e) { message(e.message, 'error'); }
@@ -386,9 +389,50 @@ function inCat(x) {
 	return !subcat || x.sub === subcat;
 }
 
+// ---------------------------------------------------------------- #1369: filtro do Álbum (só na categoria Cartas e nas subcategorias)
+// Os dados são do Álbum (AlbumWindow.colecao). Cópias da mochila e do Armazém do Mercado contam como suas: a compra cai no Armazém,
+// e sem isso a carta recém-comprada continuaria na lista.
+const CARTAS = 5;
+const album = () => UIManager.getComponent('AlbumWindow')?.colecao;
+const albumFiltro = () => (cat === CARTAS ? $('.mw-album')?.value || '' : '');
+let albumPronto = false, albumErr = false, albumLendo = null, albumOuve = false;
+const whTem = new Map();   // carta -> cópias no Armazém
+function contaWh() {
+	whTem.clear();
+	for (const w of wh) if (w.item?.ITID) whTem.set(w.item.ITID, (whTem.get(w.item.ITID) || 0) + (w.item.count || 1));
+}
+const cartaFalta = id => album()?.falta(id, whTem.get(id) || 0) || null;
+/** A carta passa no filtro? Também devolve o texto da linha. */
+function albumLinha(id, modo) {
+	const f = cartaFalta(id);
+	if (!f) return '';
+	if (modo === 'falta') {
+		if (!f.falta) return '';
+		const meu = [f.bag ? `${f.bag} na mochila` : '', whTem.get(id) ? `${whTem.get(id)} no Armazém` : ''].filter(Boolean).join(', ');
+		return `Falta${f.falta > 1 ? 'm' : ''} ${f.falta} · Álbum ${f.have} de ${f.need}${meu ? `, ${meu}` : ''}`;
+	}
+	const k = [...f.combos].sort((a, b) => a.cartas - b.cartas);   // o combo mais perto de fechar primeiro
+	if (!k.length) return '';
+	return `${k[0].cartas > 1 ? `Faltam ${k[0].cartas} cartas` : 'Só falta esta'}${k[0].falta > 1 ? ` (${k[0].falta} cópias)` : ''} · ${k[0].name}${k.length > 1 ? ` · +${k.length - 1} combo${k.length > 2 ? 's' : ''}` : ''}`;
+}
+/** Lê o Álbum e o Armazém (juntos) e redesenha. Falhou: a lista diz e deixa tentar de novo. */
+function lerAlbum() {
+	if (albumLendo) return albumLendo;
+	const c = album();
+	if (c && !albumOuve) {
+		albumOuve = true;
+		c.onChange(() => { if (MercadoWindow.__active && tab === 'comprar' && !detail && albumFiltro() && albumPronto) drawRows(); });
+	}
+	albumLendo = Promise.all([c ? c.carrega() : false, refreshWh(true)])
+		.then(([ok]) => { albumPronto = !!ok; albumErr = !ok; }, () => { albumErr = true; })
+		.finally(() => { albumLendo = null; if (albumFiltro()) drawRows(); });
+	return albumLendo;
+}
+
 function filtered() {
 	const t = terms($('.mw-search')?.value);
-	const onlyRef = $('.mw-onlyref')?.checked;
+	const modo = albumFiltro();
+	const onlyRef = cat !== CARTAS && $('.mw-onlyref')?.checked;   // #1369: carta não tem refino, e na vaga dele está o filtro do Álbum
 	// #1276: "Sem oferta" é filtro: só o que ninguém está vendendo. Nos favoritos, sem o filtro, entram os dois.
 	const soSem = $('.mw-showall')?.checked;
 	let base = soSem ? [] : lista;
@@ -397,13 +441,13 @@ function filtered() {
 		const extra = [];
 		for (const c of catalog) {
 			if (have.has(c.id) || onlyRef || !inCat(c)) continue;
-			if (!matches(baseName(c.id), t)) continue;
+			if (!matches(baseName(c.id), t) || (modo && !albumLinha(c.id, modo))) continue;
 			const P = priceCache.get(c.id);
 			extra.push({ id: c.id, min: P === undefined ? NaN : P, qty: 0, offers: 0, rmin: 0, rmax: 0, cat: c.cat, sub: c.sub, var: 0, none: true });
 		}
 		base = base.concat(extra);
 	}
-	let out = base.filter(x => inCat(x) && (!onlyRef || x.rmax > 0) && (x.none || matches(baseName(x.id), t)));
+	let out = base.filter(x => inCat(x) && (!onlyRef || x.rmax > 0) && (x.none || (matches(baseName(x.id), t) && (!modo || albumLinha(x.id, modo)))));
 	const sort = $('.mw-sort')?.value || 'preco';
 	const num = (v, d) => (Number.isFinite(v) ? v : d);   // sem preço ainda: vai para o fim
 	const by = {
@@ -423,6 +467,7 @@ function filtered() {
 function drawCats() {
 	const box = $('.mw-cats');
 	if (!box) return;
+	$('.mw-listarea').classList.toggle('cartas', cat === CARTAS);   // #1369
 	box.textContent = '';
 	const all = $('.mw-showall')?.checked && catalog;
 	const inLista = new Set(lista.map(x => x.id));
@@ -468,6 +513,16 @@ function varCell(v) {
 function drawRows() {
 	const box = $('.mw-rows');
 	if (!box) return;
+	if (albumFiltro() && !albumPronto) {   // #1369: sem o Álbum não dá para filtrar
+		listaAtual = [];
+		semOfertaEl.clear();
+		$('.mw-pageinfo').textContent = '';
+		const vazio = el('div', 'mw-empty', albumErr ? 'O Álbum não respondeu. Clique aqui para tentar de novo ↻' : 'Lendo o seu Álbum...');
+		if (albumErr) { vazio.style.cursor = 'pointer'; vazio.addEventListener('click', () => { albumErr = false; drawRows(); }); }
+		else lerAlbum();
+		box.replaceChildren(vazio);
+		return;
+	}
 	const all = filtered();
 	if (esperaPrecos(box, all)) return;   // #1276: volta aqui quando os preços chegarem
 	listaAtual = all;
@@ -482,7 +537,8 @@ function drawRows() {
 		const vazio = el('div', 'mw-empty', catalogErr ? 'Sem resposta do servidor. Clique aqui para tentar de novo ↻' : 'Carregando o catálogo...');
 		if (catalogErr) { vazio.style.cursor = 'pointer'; vazio.addEventListener('click', () => { catalogErr = false; drawRows(); refreshCatalog(); }); }
 		box.append(vazio);
-	} else if (!all.length) box.append(el('div', 'mw-empty', lista.length ? 'Nada encontrado com esses filtros.' : 'Nenhuma loja aberta agora.'));
+	} else if (!all.length) box.append(el('div', 'mw-empty', !lista.length ? 'Nenhuma loja aberta agora.' : !albumFiltro() ? 'Nada encontrado com esses filtros.'
+		: $('.mw-showall')?.checked ? 'Nenhuma carta que falta está sem oferta com esses filtros.' : 'Nenhuma carta que falta está à venda agora. Marque "Sem oferta" para ver as outras e criar uma ordem de compra.'));
 	appendRows(box, 0, Math.min(limite, all.length));
 	box.scrollTop = rol;
 	requestAnimationFrame(maisLinhas);   // janela alta: o 1º lote pode não encher a lista (e aí não há rolagem para pedir mais)
@@ -502,7 +558,7 @@ function marcaOrdem() {
 
 // #747: rolagem infinita: desenha mais um lote quando o fim da lista chega perto
 function appendRows(box, de, ate) {
-	const all = listaAtual;
+	const all = listaAtual, modo = albumFiltro();
 	for (const x of all.slice(de, ate)) {
 		const row = el('div', 'mw-row');
 		const name = el('span', 'mw-name');
@@ -510,6 +566,7 @@ function appendRows(box, de, ate) {
 		if (x.rmax > 0) name.append(el('small', '', x.rmin === x.rmax ? `+${x.rmax}` : `+${x.rmin}~+${x.rmax}`));
 		name.append(el('em', '', `${x.offers} oferta${x.offers > 1 ? 's' : ''}`));
 		if (x.none) name.querySelector('em').textContent = 'sem oferta · crie uma ordem';
+		if (modo) name.append(el('em', 'mw-falta', albumLinha(x.id, modo)));   // #1369
 		const price = el('span', 'mw-price', x.none ? precoSemOferta(x.min) : `${fmt(x.min)} z`);
 		if (x.none) { price.classList.add('flat'); price.title = 'Preço de mercado (ninguém vendendo agora)'; semOfertaEl.set(x.id, price); }
 		row.append(iconBox(x.id), name, price, varCell(x.var), el('span', '', x.none ? '—' : fmt(x.qty)));
@@ -533,7 +590,8 @@ function maisLinhas() {
 }
 
 async function openDetail(id, abaMk) {
-	detail = id;
+	detail = detalheAbrindo = id;
+	detalheDe = Session.GID;
 	detailRef = null; detailMk = null;   // nada do item anterior na linha da ordem
 	$('.mw-listarea').hidden = true;
 	$('.mw-detail').hidden = false;
@@ -561,7 +619,9 @@ async function openDetail(id, abaMk) {
 		request, janela: $('#MercadoWindow'), altura: position.mk || 300, aba: abaMk, contexto: 'comprar',   // #1017
 		salvaAltura: h => { position.mk = h; position.save?.(); },
 	});
-	if (detail === id && det) { detailMk = det.m; drawOrderHint(); }
+	if (detail !== id) return;
+	detalheAbrindo = 0;
+	if (det) { detailMk = det.m; drawOrderHint(); }
 }
 
 
@@ -641,7 +701,7 @@ function drawVarredura(q, p) {
 }
 
 function closeDetail() {
-	detail = 0;
+	detail = detalheAbrindo = 0;
 	ofertasLista?.para();
 	ItemTooltip.hide();
 	$('.mw-detail').hidden = true;
@@ -678,6 +738,7 @@ async function refreshWh(quiet) {
 			// chave:item:qtd:refino:atributo:c1:c2:c3:c4:opções:tipo:favorito
 			return { key: c[0], fav: c[11] === '1', item: asClientItem(+c[1], +c[3], +c[4], [+c[5], +c[6], +c[7], +c[8]], c[9], +c[2], c[10] === undefined ? NaN : +c[10]) };
 		});
+		contaWh();   // #1369
 		if (!quiet) message(`${fmt(wh.length)} de ${fmt(whMax)} slots usados no Armazém do Mercado.`);
 		drawWh();
 	} catch (e) { message(e.message, 'error'); }
@@ -2440,7 +2501,7 @@ MercadoWindow.open = function () {
 	if (!this.__active) this.append();
 	showTab(tab);
 };
-MercadoWindow.close = function () { keepOpen = false; novoDesde = 0; this.remove(); };
+MercadoWindow.close = function () { keepOpen = false; novoDesde = 0; if (detail) closeDetail(); this.remove(); };
 /** #1021: abre direto no detalhe de um item (botão "Abrir no Mercado Central" da janela Mercado do item). */
 MercadoWindow.openItem = function (id) {
 	tab = 'comprar';
@@ -2485,6 +2546,12 @@ MercadoWindow.init = function () {
 	marcaOrdem();
 	// "Refinados" só existe em oferta: os dois filtros juntos dariam sempre lista vazia, então um desliga o outro
 	$('.mw-onlyref').addEventListener('change', () => { page = 0; if ($('.mw-onlyref').checked) $('.mw-showall').checked = false; drawCats(); drawRows(); });
+	$('.mw-album').addEventListener('change', e => {   // #1369
+		e.target.classList.toggle('on', !!e.target.value);
+		page = 0;
+		albumPronto = albumErr = false;   // relê o Álbum e o Armazém: podem ter mudado desde a última vez
+		drawRows();
+	});
 	$('.mw-showall').addEventListener('change', async () => { page = 0; if ($('.mw-showall').checked) $('.mw-onlyref').checked = false; if ($('.mw-showall').checked) await loadCatalog(); drawCats(); drawRows(); });
 	$('.mw-zall').addEventListener('click', () => { if (meus.saldo > 0) manage(`zsac ${meus.saldo}`); else message('O saldo do Mercado está vazio.', 'warn'); });
 	$('.mw-zdepall').addEventListener('click', () => { if (meus.zeny > 0) manage(`zdep ${meus.zeny}`); else message('Você não tem Zeny na mochila.', 'warn'); });
@@ -2584,7 +2651,8 @@ MercadoWindow.init = function () {
 
 MercadoWindow.onAppend = function () {
 	hookInventory();
-	if (detail) closeDetail();
+	// #1368: voltou do teleporte com as ofertas de um item abertas: continua nelas (o showTab atualiza a lista sem mexer na tela)
+	if (detail && (detalheAbrindo || detalheDe !== Session.GID)) openDetail(detail);
 	applySize();
 	clearInterval(lojasTimer);
 	lojasTimer = setInterval(drawLojas, 15000);

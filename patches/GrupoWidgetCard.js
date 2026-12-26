@@ -36,8 +36,8 @@ export function ordemComSub(g) {
 }
 
 /**
- * Um cartão: inicial na cor da classe, nome e classe, modo (ou "Jogando"), tecla, HP e SP com o número à direita, nível,
- * zeny, mochila e peso, e o que ele faz. ctx = { me, g, cor(job), classe(job), tecla(i) }.
+ * Um cartão: nome e classe, modo (ou "Jogando"), tecla, HP e SP com o número à direita, nível,
+ * zeny, mochila e peso, e o que ele faz. ctx = { me, g, classe(job), tecla(i) }.
  */
 export function card(m, i, nivel, ctx) {
 	const [cid, name, job, blvl, jlvl, hp, hpMax, sp, spMax, map, , dead, modo = 0, faz = ''] = m;
@@ -51,8 +51,7 @@ export function card(m, i, nivel, ctx) {
 	const cls = `gw-m${mine ? ' me' : ''}${dead ? ' dead' : ''}${nivel ? ' sub' : ''}`;
 	const act = dead ? 'caído' : `${guia ? `↳ ${esc(guia[1])} · ` : ''}${mine ? '' : `${esc(faz || md[0].toLowerCase())} · `}${esc(map)}`;
 	return `<div class="${cls}" data-cid="${cid}" title="${mine ? 'Você está com este personagem' : `Jogar com ${esc(name)}${k ? ` (${esc(k)})` : ''}\nClique direito: mais opções`}">
-		<div class="gw-l1"><span class="gw-av" style="--c:${ctx.cor(job)}">${esc(String(name).charAt(0).toUpperCase())}</span>
-			<span class="gw-nm"><b>${esc(name)}</b><span class="gw-cls">${esc(ctx.classe(job))}</span></span>
+		<div class="gw-l1"><span class="gw-nm"><b>${esc(name)}</b><span class="gw-cls">${esc(ctx.classe(job))}</span></span>
 			${mine ? '<span class="gw-joga" title="Você está com este personagem (líder da party)">Jogando</span>'
 				: `<button class="gw-modo m${modo}" data-modo="${cid}" data-v="${modo}" title="${esc(md[1])}\nClique para mudar.">${md[0]}</button>`}
 			<span class="gw-key${k ? '' : ' off'}" title="${k ? `Atalho: ${esc(k)}` : 'Sem atalho: defina em Esc → Atalhos de teclado (grupo Personagem)'}">${k ? esc(k) : i + 1}</span></div>

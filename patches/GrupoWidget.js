@@ -20,6 +20,7 @@ import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
 import { hotkeyLabel } from 'Plugins/Ragnarok/HotkeyControl.mjs';
 import PopupMenu from 'UI/Components/PopupMenu/PopupMenu.js';
 import NotifyCenter from 'UI/Components/NotifyCenter/NotifyCenter.js';
+import WindowPlace from 'UI/WindowPlace.js';
 import css from './GrupoWidget.css?raw';
 import { esc, pct, MODOS, lista } from './GrupoWidgetCard.js';   // cartões (#843), também usados pela prévia
 
@@ -33,7 +34,7 @@ const ladoFixo = () => (prefs.lado === 'cima' || prefs.lado === 'baixo' ? prefs.
 const save = () => prefs.save();
 export { esc, pct, MODOS };
 export const jobName = job => String(MonsterTable[job] || `Classe ${job}`);   // mesmo nome da janela Personagens
-/** Cor do retrato: uma das cores do tema, fixa por classe. */
+/** Cor da classe: uma das cores do tema, fixa por classe (janela do Grupo e Caçadas). */
 const CORES = ['--ui-ac', '--ui-ok', '--ui-warn', '--ui-info', '--ui-gold', '--ui-trait', '--ui-mod', '--ui-hp'];
 export const corDe = job => `var(${CORES[Math.abs(Number(job) || 0) % CORES.length]})`;
 const TECLAS = 6;
@@ -79,7 +80,7 @@ function draw() {
 	if (b.hidden) return;
 	const g = state.g;
 	b.querySelector('.gw-n').textContent = `${g.length}/12`;
-	const html = lista({ me: state.me, g, cor: corDe, classe: jobName, tecla: teclaDe });
+	const html = lista({ me: state.me, g, classe: jobName, tecla: teclaDe });
 	const list = b.querySelector('.gw-list');
 	if (list.innerHTML !== html) {
 		// na metade de baixo da tela a barra cresce para cima: o pé dela fica parado
@@ -389,6 +390,18 @@ widget.init = function () {
 	// de um arrasto (mouse ou toque) é engolido, para não trocar de personagem nem mudar o modo sem querer.
 	this.draggable('#GrupoWidget');
 	this.dragThreshold = 6;
+	this.placeSize = {   // #1370: compacta/normal e horizontal/vertical de cada tela
+		get: () => ({ compact: !!prefs.compact, horiz: !!prefs.horiz }),
+		set: s => {
+			prefs.compact = !!s.compact;
+			prefs.horiz = !!s.horiz;
+			const baixo = prefs.baixo;
+			draw();
+			// ainda fora do lugar (o WindowPlace põe em seguida): o lado do cabeçalho não pode mudar por causa desta posição
+			if (prefs.baixo !== baixo) { prefs.baixo = baixo; box()?.classList.toggle('baixo', !!baixo); }
+			save();
+		},
+	};
 	this.canStartDrag = () => { startDragWatch(); return true; };
 	this.onDragStop = (ev, { moved }) => {
 		endDragWatch();   // antes de o WindowPlace gravar a posição (senão ela fica a de antes da troca de lado)
@@ -404,8 +417,8 @@ widget.init = function () {
 		const a = e.target.closest('[data-a]')?.dataset.a;
 		if (a === 'win') return janela()?.toggle?.();
 		if (a === 'call') return acao('chamar');
-		if (a === 'compact') { prefs.compact = !prefs.compact; save(); draw(); return; }
-		if (a === 'horiz') { prefs.horiz = !prefs.horiz; save(); draw(); return; }   // #843
+		if (a === 'compact') { prefs.compact = !prefs.compact; save(); draw(); WindowPlace.sizeChanged(widget); return; }
+		if (a === 'horiz') { prefs.horiz = !prefs.horiz; save(); draw(); WindowPlace.sizeChanged(widget); return; }   // #843
 		const modo = e.target.closest('[data-modo]');
 		if (modo) { e.stopPropagation(); return acao(`modo ${modo.dataset.modo} ${(+modo.dataset.v + 1) % MODOS.length}`); }
 		const m = e.target.closest('.gw-m');

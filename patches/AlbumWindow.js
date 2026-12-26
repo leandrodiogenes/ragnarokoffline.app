@@ -98,6 +98,7 @@ async function refresh(quiet = false) {
 		here = { map: local.map, cards: new Set(local.cards) };
 		tipAt = Date.now();
 		bagDirty = false;
+		colecaoMudou();
 		// Abriu sem nada em andamento (álbum novo): mostra o que falta, sem gravar a escolha.
 		if (freshOpen) {
 			freshOpen = false;
@@ -156,7 +157,7 @@ async function loadBase() {
 let tipAt = 0, tipLoading = null;
 function tipLoad() {
 	if (tipLoading || !ask) return;
-	tipLoading = (async () => { await loadBase(); data = await request('list'); tipAt = Date.now(); })()
+	tipLoading = (async () => { await loadBase(); data = await request('list'); tipAt = Date.now(); colecaoMudou(); })()
 		.then(() => ItemTooltip.redraw()).catch(() => {}).finally(() => { tipLoading = null; });
 }
 function tipData(id) {
@@ -178,12 +179,54 @@ function tipData(id) {
 }
 ItemTooltip.setAlbum?.(tipData);
 
+// ---------------------------------------------------------------- o que falta, para outras janelas (#1369, filtro do Mercado)
+//   await AlbumWindow.colecao.carrega()  -> true se há dados (relê se têm mais de 1 min ou se a mochila mudou)
+//   AlbumWindow.colecao.falta(id, fora)  -> null se a carta não é do Álbum; senão { have, bag, need, falta, combos: [{ name, falta, cartas }] }
+//        `fora` = cópias que o jogador tem em outro lugar (ex.: Armazém do Mercado). `falta` já desconta Álbum, mochila e `fora`;
+//        `combos` só traz os que ainda pedem esta carta; `cartas` = quantas cartas diferentes faltam para o combo (com esta).
+//   AlbumWindow.colecao.onChange(fn)     -> avisa quando as cópias, os combos ou a configuração mudam de verdade
+const colecaoFns = new Set();
+let colecaoSig = '', combosIdx = null, combosDeCarta = new Map();
+function colecaoMudou() {
+	if (!data || !cfg || !combos) return;
+	const sig = JSON.stringify([data.have, data.bag, cfg.need, combos.map(k => [k.id, k.need, k.cards])]);
+	if (sig === colecaoSig) return;
+	colecaoSig = sig;
+	for (const fn of colecaoFns) { try { fn(); } catch (error) { console.error('[Album] colecao', error); } }
+}
+function combosCom(id) {
+	if (combosIdx !== combos) {
+		combosIdx = combos;
+		combosDeCarta = new Map();
+		for (const k of combos) for (const c of k.cards) { if (!combosDeCarta.has(c)) combosDeCarta.set(c, []); combosDeCarta.get(c).push(k); }
+	}
+	return combosDeCarta.get(id) || [];
+}
+win.colecao = {
+	async carrega() {
+		hookInventory();
+		if (!cat || !cfg || !combos || !data || (!win.__active && Date.now() - tipAt > 60000)) { tipLoad(); await tipLoading; }
+		return !!(cat && cfg && combos && data);
+	},
+	falta(id, fora = 0) {
+		if (!cat?.has(id) || !cfg || !combos || !data) return null;
+		const tenho = have(id) + bag(id) + fora;
+		return {
+			have: have(id), bag: bag(id), need: need(id), falta: Math.max(0, need(id) - tenho),
+			combos: combosCom(id).filter(k => tenho < comboNeed(k, id))
+				.map(k => ({ name: k.name, falta: comboNeed(k, id) - tenho, cartas: k.cards.filter(c => have(c) < comboNeed(k, c)).length })),
+		};
+	},
+	onChange(fn) { colecaoFns.add(fn); return () => colecaoFns.delete(fn); },
+};
+
 const readCombos = list => list.map(([id, name, cards, need, bonus, script = '']) => ({ id, name, cards, need, bonus, script }));
 async function act(work) {
 	if (busy) return;
 	busy = true;
 	try { await work(); } catch (error) { setMessage(error.message, 'error'); }
 	busy = false;
+	colecaoMudou();
 }
 const travel = (map, targets = null) => act(async () => {
 	if (targets) {
