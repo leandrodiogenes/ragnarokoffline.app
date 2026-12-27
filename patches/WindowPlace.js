@@ -56,6 +56,7 @@ function save() {
 let screen = [window.innerWidth, window.innerHeight];
 const hosts = new WeakMap();   // host → componente, para o ResizeObserver e o ponteiro
 const seen = new WeakSet();    // componentes já posicionados nesta sessão (migração lê a tela, não o salvo)
+const waiting = new WeakSet(); // na página, mas ainda sem tamanho (conteúdo escondido até o servidor responder): falta pôr (#1509)
 const grown = new Set();       // mudaram de tamanho com o ponteiro apertado neles (pega de redimensionar)
 let downHost = null;
 
@@ -156,7 +157,8 @@ function place(c, W, H) {
 	watch(c);
 	if (!state.on) { seen.add(c); return null; }
 	const rect = host.getBoundingClientRect();
-	if (!rect.width || !rect.height) return null;
+	if (!rect.width || !rect.height) { waiting.add(c); return null; }   // o ResizeObserver põe assim que ela aparecer
+	waiting.delete(c);
 	const found = anchorFor(state, c.name, W, H);
 	const anchor = found ? found.anchor : migrate(c, rect, W, H);
 	seen.add(c);
@@ -180,7 +182,11 @@ function reapply(c) {
 const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
 	for (const entry of entries) {
 		const host = entry.target, c = hosts.get(host);
-		if (!c || !host.isConnected) { ro.unobserve(host); continue; }
+		if (!c || !host.isConnected) { ro.unobserve(host); hosts.delete(host); continue; }   // de volta à página, place() observa de novo
+		if (waiting.has(c)) {   // apareceu agora (ex.: a barra do Grupo, que nasce escondida): antes de ser desenhada, vai para o lugar dela
+			if (!c._cancelDrag) c._fixPositionOverflow();
+			continue;
+		}
 		if (c._cancelDrag || !state.on || corner(c)) continue;   // sendo arrastada, desligado, ou canto preso (cresce sem andar)
 		if (downHost === host) { grown.add(c); continue; } // o jogador redimensiona pela pega: grava ao soltar
 		const found = anchorFor(state, c.name, ...screen);

@@ -111,6 +111,24 @@ const wn = mk('Comum', 100, 100, 500, 100); WP.place(wn, ...UW); WP.place(wn, ..
 ck('janela comum: sem tamanho por tela', Object.values(WP.state.telas).every(t => !t.tamanhos.Comum));
 wd._cancelDrag = () => {}; WP.place(wd, ...FHD); delete wd._cancelDrag;
 ck('widget sendo arrastado: tamanho não muda', sizeOf(wd) === 640);
+// 6e. widget que nasce escondido (barra do Grupo, #1509): vai para o lugar lembrado quando aparece
+WP.state.geral.Nasce = { h: 'L', dx: 292, v: 'T', dy: 188 };
+for (const t of Object.values(WP.state.telas)) t.janelas.Nasce = { h: 'L', dx: 292, v: 'T', dy: 188 };
+const nb = mk('Nasce', 12, 180, 0, 0);
+nb._fixPositionOverflow = () => WP.place(nb, ...FHD);
+nb._fixPositionOverflow();
+ck('nasce escondido: ainda não mexe, mas é observado', L(nb) === 12 && observed.has(nb._host), L(nb));
+fireRO(nb._host);
+ck('ainda sem tamanho: continua esperando', L(nb) === 12);
+nb._host.style.width = '300px'; nb._host.style.height = '540px'; fireRO(nb._host);
+ck('apareceu: vai para o lugar lembrado (292, 188)', L(nb) === 292 && T(nb) === 188, `${L(nb)},${T(nb)}`);
+ck('aparecer não gravou posição', WP.state.geral.Nasce.dx === 292 && WP.state.telas['1902x991'].janelas.Nasce.dx === 292);
+nb._host.style.left = '293px'; fireRO(nb._host);
+ck('depois disso, crescer não mexe', L(nb) === 293);
+// saiu da página e voltou (teleporte): continua observado
+nb._host.remove(); fireRO(nb._host);
+document.body.append(nb._host); WP.place(nb, ...FHD);
+ck('fora da página e de volta: observado de novo', observed.has(nb._host) && L(nb) === 292);
 // 7. desligar = não mexe
 WP.set({ on: false });
 tr._host.style.left = '777px';
