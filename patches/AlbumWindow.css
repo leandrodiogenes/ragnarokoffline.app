@@ -99,6 +99,8 @@ td button{padding:3px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .al-csum>span{color:var(--ui-tx-2)}
 .al-csum .al-cprog{flex:1;min-width:80px}
 .al-csum .al-con{padding:2px 9px;border-radius:10px;background:var(--ui-well);color:var(--ui-tx-2);font-weight:bold}
+.al-csum .al-con{min-width:84px;text-align:center;font-variant-numeric:tabular-nums}
+.al-csum .al-con.full{background:color-mix(in srgb,var(--ui-gold) 18%,transparent);color:var(--ui-gold)}
 .al-csum .al-con.on{background:color-mix(in srgb,var(--ui-ok) 16%,transparent);color:var(--ui-ok)}
 .al-chelp{margin:0 0 8px;font-size:calc(var(--ui-fs) - 2px)}
 .al-ctool{margin-bottom:6px}.al-ctool>.ui-search{flex:1;min-width:0}

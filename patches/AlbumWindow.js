@@ -3,7 +3,7 @@
  * Protocolo (@albui, módulo 'album'; detalhe final no album.hpp). Bônus são pares [tipo, valor]; tipos em KINDS.
  *   cat                 -> ok|[[carta,tier 1 normal|2 chefe|3 MVP,onde vai 0..7,origem]]   origem: 1 mapa, 2 fora de mapa, 4 caixa, 8 barracas
  *   here                -> ok|{"map":"mapa atual","cards":[cartas derrubadas por monstros do mapa, inclusive MVPs das Caçadas]}
- *   cfg                 -> ok|{"need":[0,n,c,m],"fee":[depósito,saque],"extras":0|1,"max":9999,"per":[[bônus] por onde vai],"mult":[0,1,2,3],
+ *   cfg                 -> ok|{"need":[0,n,c,m],"fee":[depósito,saque],"extras":0|1,"max":9999,"combos":limite de ativos,"per":[[bônus] por onde vai],"mult":[0,1,2,3],
  *                             "marks":[[cartas completas,[bônus]]],"mvp":[[MVPs completos,[bônus]]],"gm":0|1}
  *   list                -> ok|{"have":{carta:cópias},"bag":{carta:qtd},"zeny":z,"active":[combo],"now":[bônus]}
  *   get <carta>         -> ok|{"mobs":[[monstro,nível,MVP 0|1,chance em 0,01%,[["mapa",qtd,dá para teleportar]]]],"src":origem,"boxes":n,"shop":[menor,maior]}
@@ -14,7 +14,7 @@
  *   combo save <id|0> <cópias> <cartas> <pares|-> <nome> -> ok|{"id":n}   (só GM)
  *   combo script <id> <parte> <total> <hex|->            -> ok|...        (só GM; o script vai em hex, em partes: o comando tem 255 letras)
  *   combo del <id>                     -> ok|{"id":n}        (só GM)
- *   cfg base <n> <c> <m> <xn> <xc> <xm> <taxa dep> <taxa saque> <extras> <max> | cfg per <0..7> <pares|-> | cfg marks|mvp <texto|-> | cfg reset
+ *   cfg base <n> <c> <m> <xn> <xc> <xm> <taxa dep> <taxa saque> <extras> <max> | cfg per <0..7> <pares|-> | cfg marks|mvp <texto|-> | cfg combos <limite> | cfg reset
  *                                      -> ok|{cfg}           (só GM; pares "índice em KINDS:valor,...", marcos "n=pares;n=pares")
  * Ir é o teleporte da Forja (@forgeui go); Auto Caça, o pedido das Caçadas (@botui cacada), como no Arsenal.
  */
@@ -46,7 +46,10 @@ const CATS = ['Arma', 'Armadura', 'Escudo', 'Capa', 'Calçado', 'Cabeça', 'Aces
 /** Tipos de bônus, na mesma ordem do KINDS do album.cpp: o servidor grava o índice e traduz para o bonus do rAthena. */
 export const KINDS = ['ATK', 'MATK', 'Max HP', 'Max SP', 'DEF', 'MDEF', 'FLEE', 'HIT', 'STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK', 'Todos os atributos',
 	'Perfect Dodge', 'CRIT', 'Dano à distância %', 'ASPD %', 'Max HP %', 'Max SP %', 'Regeneração de HP %', 'Regeneração de SP %',
-	'Dano contra Demônio %', 'Dano contra Morto-vivo %', 'Dano contra Dragão %', 'Dano contra chefes %', 'Chance de drop %', 'EXP %'];
+	'Dano contra Demônio %', 'Dano contra Morto-vivo %', 'Dano contra Dragão %', 'Dano contra chefes %', 'Chance de drop %', 'EXP %',
+	// #1479, combos com carta de MVP (tipo novo entra sempre no fim)
+	'Velocidade de movimento %', 'ATK %', 'MATK %', 'Dano crítico %', 'Dano corpo a corpo %', 'Ignora DEF %', 'Ignora MDEF %', 'Dano em todos os tamanhos %', 'Dano mágico %',
+	'Redução de dano de chefes %', 'Poder de cura %', 'Custo de SP %', 'Pós-conjuração %', 'Conjuração variável %', 'HP por abate', 'SP por abate', 'Dano mágico contra Dragão %'];
 const DROPS = new Set(['Chance de drop %']);
 const NATURAL = 1 | 2 | 4, SHOP = 8;   // origens: monstro de mapa, monstro fora de mapa, caixa; barracas não contam
 
@@ -70,6 +73,9 @@ const have = id => data?.have[id] || 0;
 const bag = id => data?.bag[id] || 0;
 const need = id => cfg?.need[cat.get(id)?.tier] || 1;
 const comboNeed = (k, id) => (cat.get(id)?.tier === 3 ? 1 : Math.min(need(id), k.need));
+/** Limite de combos ativos (#1478). Pausado também ocupa a vaga; se o GM baixar o limite, os que passam dele não contam (o servidor corta na mesma ordem). */
+const comboLimit = () => cfg?.combos || 4;
+const comboSlot = k => { const i = data.active.indexOf(k.id); return i >= 0 && i < comboLimit(); };
 const isDone = id => have(id) >= need(id);
 const natural = c => (c.src & NATURAL) !== 0;
 const looseText = c => (c.src & SHOP ? 'Só nas barracas' : 'Sem fonte');
@@ -77,7 +83,7 @@ const extra = id => Math.max(0, have(id) - need(id));
 /** Quantas a mochila pode dar: só o que falta, ou tudo com "guardar extras". */
 const useful = id => Math.max(0, cfg?.extras ? Math.min(bag(id), cfg.max - have(id)) : Math.min(bag(id), need(id) - have(id)));
 const missingOnly = id => Math.max(0, Math.min(bag(id), need(id) - have(id)));
-const bonusText = list => (list || []).map(([k, v]) => `${k.replace(/ %$/, '')} +${fmt(v)}${/%$/.test(k) ? '%' : ''}`).join(', ');
+const bonusText = list => (list || []).map(([k, v]) => `${k.replace(/ %$/, '')} ${v < 0 ? '-' : '+'}${fmt(Math.abs(v))}${/%$/.test(k) ? '%' : ''}`).join(', ');
 /** Rodapé e, se for resultado de ação (tom), aviso no alto da janela (#782, UI-PADROES: "Aviso de resultado na janela"). */
 function setMessage(text, tone = '') { const box = $('.al-message'); box.textContent = text; box.className = `al-message ${tone}`; UiTheme.winResult(win, text, tone); }
 function btn(text, click, cls = '') { const b = el('button', cls, text); b.addEventListener('click', click); return b; }
@@ -168,7 +174,7 @@ function tipData(id) {
 	const wanting = combos.filter(k => k.cards.includes(c.id)).map(k => `${k.name}${have(c.id) >= comboNeed(k, c.id) ? ' ✓' : data.active.includes(k.id) ? ' (pausado)' : ''}`);
 	// #373: cada combo com o bônus e as cartas dele (o tooltip desenha as miniaturas com "1/3", como a aba Combos)
 	const comboList = combos.filter(k => k.cards.includes(c.id)).map(k => ({
-		name: k.name, state: comboMissing(k) ? (data.active.includes(k.id) ? 'paused' : '') : data.active.includes(k.id) ? 'on' : 'ready',
+		name: k.name, state: comboMissing(k) ? (data.active.includes(k.id) ? 'paused' : '') : comboSlot(k) ? 'on' : 'ready',
 		bonus: bonusText(k.bonus) || (k.script ? 'Script próprio' : ''),
 		cards: k.cards.map(id => { const n = comboNeed(k, id); return { id, name: cat.get(id)?.name || '', have: Math.min(have(id), n), need: n }; }),
 	}));
@@ -615,13 +621,13 @@ function drawCombos() {
 	if (!COMBO_FILTERS.some(([v]) => v === prefs.comboShow)) prefs.comboShow = 'all';
 	const sum = el('div', 'al-csum'), bar = el('div', 'al-toolbar al-ctool'), chips = el('div', 'al-cchips'), list = el('div', 'al-combos');
 	// resumo: quantos combos completos (#372)
-	const done = combos.filter(k => !comboMissing(k)).length, on = combos.filter(k => data.active.includes(k.id) && !comboMissing(k)).length;
+	const done = combos.filter(k => !comboMissing(k)).length, used = data.active.length, limit = comboLimit();
 	const prog = el('div', 'ui-progress ok al-cprog'), fill = el('i');
 	fill.style.setProperty('--v', `${combos.length ? Math.round(done * 100 / combos.length) : 0}%`);
 	prog.append(fill);
 	sum.append(el('b', 'al-cdone', `${done} / ${combos.length}`), el('span', '', 'combos completos'), prog,
-		el('span', `al-con${on ? ' on' : ''}`, `${on} ativo${on === 1 ? '' : 's'}`));
-	const help = el('p', 'al-dim al-chelp', 'Combos não gastam cartas: usam as cópias guardadas no álbum (carta de MVP, 1). Se uma sair, o combo pausa e volta ao depositar.');
+		Object.assign(el('span', `al-con${used >= limit ? ' full' : used ? ' on' : ''}`, `${used} / ${limit} ativos`), { title: `Dá para ter ${limit} combos ativos ao mesmo tempo. Pausado também ocupa a vaga.` }));
+	const help = el('p', 'al-dim al-chelp', 'Combos não gastam cartas: usam as cópias guardadas no álbum (carta de MVP, 1). Se uma sair, o combo pausa (e segura a vaga) até você depositar de novo.');
 	// busca e ordem
 	const search = el('input'), sort = el('select');
 	search.type = 'search'; search.placeholder = 'Buscar combo, carta ou bônus'; search.value = comboQ;
@@ -652,13 +658,13 @@ function drawComboList(list, chips) {
 	else shown.sort((a, b) => comboProgress(b) - comboProgress(a) || comboMissing(a) - comboMissing(b) || a.name.localeCompare(b.name));
 	list.replaceChildren();
 	for (const k of shown) {
-		const missing = comboMissing(k), on = data.active.includes(k.id);
-		const box = el('div', `al-combo${on && !missing ? ' active' : ''}${!missing ? ' done' : ''}`), infoBox = el('div', 'al-info'), row = el('div', 'al-row'), btns = el('div', 'al-btns');
+		const missing = comboMissing(k), on = data.active.includes(k.id), over = on && !comboSlot(k), live = on && !missing && !over;
+		const box = el('div', `al-combo${live ? ' active' : ''}${!missing ? ' done' : ''}`), infoBox = el('div', 'al-info'), row = el('div', 'al-row'), btns = el('div', 'al-btns');
 		const pct = Math.round(comboProgress(k) * 100), prog = el('div', `ui-progress${!missing ? ' ok' : ''} al-kprog`), fill = el('i');
 		fill.style.setProperty('--v', `${pct}%`);
 		prog.append(fill);
 		prog.title = `${pct}% das cópias`;
-		infoBox.append(el('b', '', k.name), el('span', `al-state${on && !missing ? ' on' : !missing ? ' ready' : ''}`, on ? (missing ? 'Pausado' : 'Ativo') : missing ? `Faltam ${missing} cópias` : 'Pronto para ativar'), prog,
+		infoBox.append(el('b', '', k.name), el('span', `al-state${live ? ' on' : !missing && !on ? ' ready' : ''}`, over ? 'Acima do limite' : on ? (missing ? 'Pausado' : 'Ativo') : missing ? `Faltam ${missing} cópias` : 'Pronto para ativar'), prog,
 			el('span', 'al-good', bonusText(k.bonus) || (k.script ? 'Script próprio' : 'Sem bônus')), el('small', 'al-dim', `${k.cards.length} cartas · ${k.need} cópia${k.need > 1 ? 's' : ''} de cada`));
 		for (const id of k.cards) {
 			const n = comboNeed(k, id), mini = el('div', `al-mini ${have(id) >= n ? 'full' : have(id) ? 'part' : 'none'}`);
@@ -676,7 +682,8 @@ function drawComboList(list, chips) {
 	}
 	if (!list.children.length) list.append(el('div', 'al-empty', q ? 'Nenhum combo com essa busca neste filtro.' : 'Nenhum combo com esse filtro.'));
 }
-const toggleCombo = (k, on) => act(async () => { data.active = (await request(`combo ${on ? 'on' : 'off'} ${k.id}`)).active; setMessage(on ? `${k.name} ativado.` : `${k.name} desativado.`, 'good'); busy = false; await refresh(true); });
+const comboFull = () => data.active.length >= comboLimit();
+const toggleCombo = (k, on) => on && comboFull() ? setMessage(`Limite de ${comboLimit()} combos ativos. Desative um para ativar ${k.name}.`, 'error') : act(async () => { data.active = (await request(`combo ${on ? 'on' : 'off'} ${k.id}`)).active; setMessage(on ? `${k.name} ativado.` : `${k.name} desativado.`, 'good'); busy = false; await refresh(true); });
 /** Linhas [tipo, valor] editáveis. Devolve o contêiner; `.read()` lê os pares. */
 function bonusRows(list) {
 	const box = el('div', 'al-rows');
@@ -781,11 +788,12 @@ function bonusEditor() {
 	const per = CATS.map((name, i) => ({ name, rows: bonusRows(cfg.per[i]) }));
 	const perTable = el('table');
 	perTable.append(...per.map(p => { const tr = el('tr'), a = el('td', '', p.name), b = el('td'); b.append(p.rows); tr.append(a, b); return tr; }));
-	const needs = [1, 2, 3].map(t => num(cfg.need[t], 1)), mults = [1, 2, 3].map(t => num(cfg.mult[t], 0)), fees = cfg.fee.map(v => num(v)), extrasCheck = el('input'), maxCopies = num(cfg.max, 1);
+	const needs = [1, 2, 3].map(t => num(cfg.need[t], 1)), mults = [1, 2, 3].map(t => num(cfg.mult[t], 0)), fees = cfg.fee.map(v => num(v)), extrasCheck = el('input'), maxCopies = num(cfg.max, 1), comboMax = num(comboLimit(), 1);
+	comboMax.max = 100;
 	extrasCheck.type = 'checkbox'; extrasCheck.checked = !!cfg.extras;
 	const extrasLabel = el('label'); extrasLabel.append(extrasCheck, 'Deixar guardar cópias além da meta');
 	const basics = el('div', 'al-form');
-	basics.append(el('label', '', 'Cópias para completar'), row3(needs), el('label', '', 'Multiplicador por tipo'), row3(mults), el('label', '', 'Taxa depósito / saque'), row3(fees, ['Depósito', 'Saque']), el('label', '', 'Extras'), extrasLabel, el('label', '', 'Máximo por carta'), maxCopies);
+	basics.append(el('label', '', 'Cópias para completar'), row3(needs), el('label', '', 'Multiplicador por tipo'), row3(mults), el('label', '', 'Taxa depósito / saque'), row3(fees, ['Depósito', 'Saque']), el('label', '', 'Extras'), extrasLabel, el('label', '', 'Máximo por carta'), maxCopies, el('label', '', 'Combos ativos ao mesmo tempo'), comboMax);
 	const box = el('div', 'al-cfg');
 	box.append(el('h4', '', 'Geral'), basics, el('h4', '', 'Marcos do álbum'), marks, el('h4', '', 'Coleção de MVPs (bom lugar para o bônus de drop)'), mvp, el('h4', '', 'Bônus de cada carta completa, por onde ela vai'), perTable);
 	dialog('Configurar bônus do álbum', [el('p', 'al-dim', 'Vale na hora para todas as contas e fica no histórico de configuração (@midgard). O bônus de cada carta é multiplicado pelo tipo dela.'), box], [
@@ -794,7 +802,7 @@ function bonusEditor() {
 			const code = list => list.map(([k, v]) => `${KINDS.indexOf(k)}:${v}`).join(',');
 			const marksCode = list => list.map(([n, b]) => `${n}=${code(b)}`).join(';') || '-';
 			const lines = [`base ${needs.map(i => Math.max(1, +i.value || 1)).join(' ')} ${mults.map(i => Math.max(0, +i.value || 0)).join(' ')} ${fees.map(i => Math.max(0, +i.value || 0)).join(' ')} ${extrasCheck.checked ? 1 : 0} ${Math.max(1, +maxCopies.value || 1)}`,
-				...per.map((p, w) => `per ${w} ${code(p.rows.read()) || '-'}`), `marks ${marksCode(marks.read())}`, `mvp ${marksCode(mvp.read())}`];
+				...per.map((p, w) => `per ${w} ${code(p.rows.read()) || '-'}`), `marks ${marksCode(marks.read())}`, `mvp ${marksCode(mvp.read())}`, `combos ${Math.max(1, Math.min(100, Math.trunc(+comboMax.value) || 1))}`];
 			// O comando vai pelo chat: no máximo 255 letras cada.
 			if (lines.some(l => l.length > 240)) { setMessage('Marcos demais numa lista: divida os bônus em menos marcos.', 'error'); return; }
 			act(async () => { for (const line of lines) cfg = await request(`cfg ${line}`); closeDialog(); setMessage('Configuração salva.', 'good'); busy = false; await refresh(true); });
@@ -862,7 +870,7 @@ function resizable(host) {
 function help() {
 	dialog('Como funciona', [
 		el('p', '', `Deposite cartas para completá-las: carta normal precisa de ${cfg?.need[1] ?? 10} cópias, de chefe ${cfg?.need[2] ?? 3} e de MVP ${cfg?.need[3] ?? 1}. Completa, ela dá um bônus pequeno e permanente para todos os personagens da conta.`),
-		el('p', '', 'Os marcos do álbum e a coleção de MVPs somam bônus maiores, inclusive chance de drop. Os combos usam as cartas já guardadas, sem gastar nada.'),
+		el('p', '', 'Os marcos do álbum e a coleção de MVPs somam bônus maiores, inclusive chance de drop. Os combos usam as cartas já guardadas, sem gastar nada; dá para ter ' + comboLimit() + ' ativos ao mesmo tempo.'),
 		el('p', '', 'Passe o mouse numa carta para ver o efeito dela; clique direito abre o detalhe do jogo; clique na arte do detalhe para ver a carta grande. Cartas com o selo verde estão na sua mochila.'),
 		el('p', '', 'Sacar devolve a carta para a mochila; se ela deixar de estar completa, o bônus sai até você depositar de novo. Cópias além da meta saem sem tirar bônus.')], []);
 }

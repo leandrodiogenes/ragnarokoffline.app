@@ -2355,6 +2355,89 @@ void midgard_selftest() {
 	alb("354 combo on " + std::to_string(combo));
 	alb("355 list");
 	check("album: combo ativo soma o bonus", has("[\"ATK\",8]"));
+	{  // limite de combos ativos (#1478)
+		alb("380 cfg");
+		check("album: limite padrao de 4 combos ativos", has("\"combos\":4,"));
+		alb("381 combo save 0 3 4001,4147 0:7 Segundo Combo");
+		const size_t at2 = midgard::ui_last_reply.find("\"id\":");
+		const std::string second = std::to_string(at2 == std::string::npos ? 0 : std::atoi(midgard::ui_last_reply.c_str() + at2 + 5));
+		alb("382 cfg combos 0");
+		check("album: limite 0 recusado", has("err|"));
+		alb("383 cfg combos 1");
+		check("album: GM muda o limite de combos", has("\"combos\":1,"));
+		alb("384 combo on " + second);
+		check("album: combo alem do limite recusado", has("err|Limite de 1"));
+		alb("385 combo on " + std::to_string(combo));
+		check("album: ligar de novo o que ja esta ativo nao conta duas vezes", has("ok|"));
+		alb("386 cfg combos 2");
+		alb("387 combo on " + second);
+		alb("388 list");
+		check("album: com vaga os dois combos somam", has("[\"ATK\",15]"));
+		alb("389 cfg combos 1");
+		alb("390 list");
+		check("album: limite baixado: o que passa dele nao conta e continua na lista", has("[\"ATK\",8]") && has(("," + second + "]").c_str()));
+		alb("391 combo del " + second);
+		alb("392 cfg combos 4");
+	}
+	{  // os 30 combos com carta de MVP (#1479): cada carta existe e tem fonte, e cada combo tem MVP
+		alb("393 combos");
+		const std::string all = midgard::ui_last_reply;
+		int32 good = 0;
+		for (int32 id = 1033; id <= 1062; ++id) {
+			const size_t from = all.find("[" + std::to_string(id) + ",\""), open = from == std::string::npos ? from : all.find(",[", from), close = open == std::string::npos ? open : all.find(']', open);
+			bool ok = close != std::string::npos, mvp = false;
+			std::istringstream cards(ok ? all.substr(open + 2, close - open - 2) : "");
+			for (std::string part; std::getline(cards, part, ',');) {
+				const t_itemid card = std::strtoul(part.c_str(), nullptr, 10);
+				const int32 src = midgard::album_source(card);
+				mvp |= midgard::album_tier(card) == 3;
+				if (src < 0 || !(src & midgard::ALBUM_NATURAL)) {
+					ShowWarning("Midgard album: combo %d, carta %u sem fonte (%d)\n", id, card, src);
+					ok = false;
+				}
+			}
+			if (ok && !mvp)
+				ShowWarning("Midgard album: combo %d sem carta de MVP\n", id);
+			good += ok && mvp ? 1 : 0;
+		}
+		check("album: 30 combos do passo 56 com MVP e cartas com fonte", good == 30);
+		// tipos novos: velocidade (efeito andar), abate de perto, de longe e com magia, ignorar DEF, custo de SP
+		alb("394 combo save 0 3 4001,4147 29:15,43:100,44:7,34:5,40:-20,37:12,45:40 Tipos Novos");
+		const size_t at3 = midgard::ui_last_reply.find("\"id\":");
+		const std::string kinds = std::to_string(at3 == std::string::npos ? 0 : std::atoi(midgard::ui_last_reply.c_str() + at3 + 5));
+		alb("395 combo on " + kinds);
+		check("album: combo com os tipos novos liga", has("ok|"));
+		alb("396 list");
+		check("album: tipos novos na lista, com valor negativo", has("[\"Velocidade de movimento %\",15]") && has("[\"Custo de SP %\",-20]"));
+		const auto snap = [] {
+			return std::array<int32, 9>{ midgard::efeitos_de(*sd).andar, sd->bonus.hp_gain_value, sd->bonus.long_hp_gain_value, sd->bonus.magic_hp_gain_value, sd->bonus.long_sp_gain_value,
+				sd->indexed_bonus.ignore_def_by_class[CLASS_ALL], sd->dsprate, sd->indexed_bonus.magic_atk_ele[ELE_ALL], sd->indexed_bonus.magic_addrace[RC_DRAGON] };
+		};
+		const auto before = snap();
+		midgard::album_bonus(*sd);
+		const auto after = snap();
+		const std::array<int32, 9> want = { 15, 100, 100, 100, 7, 5, -20, 12, 40 };
+		bool same = true;
+		for (size_t i = 0; i < want.size(); ++i)
+			if (after[i] - before[i] != want[i]) {
+				ShowWarning("Midgard album: tipo novo %d deu %d, esperado %d\n", static_cast<int32>(i), after[i] - before[i], want[i]);
+				same = false;
+			}
+		check("album: tipos novos chegam ao personagem", same);
+		alb("397 combo del " + kinds);
+		// O personagem de teste não aguenta um recálculo aqui: desfaz à mão o que o combo somou.
+		midgard::efeitos_zerar(*sd);
+		sd->bonus.hp_gain_value = before[1];
+		sd->bonus.long_hp_gain_value = before[2];
+		sd->bonus.magic_hp_gain_value = before[3];
+		sd->bonus.sp_gain_value -= 7;
+		sd->bonus.long_sp_gain_value = before[4];
+		sd->bonus.magic_sp_gain_value -= 7;
+		sd->indexed_bonus.ignore_def_by_class[CLASS_ALL] = before[5];
+		sd->dsprate = before[6];
+		sd->indexed_bonus.magic_atk_ele[ELE_ALL] = before[7];
+		sd->indexed_bonus.magic_addrace[RC_DRAGON] = before[8];
+	}
 	alb("356 combo script " + std::to_string(combo) + " 0 1 626f6e757320624c756b2c34");  // "bonus bLuk,4" sem ;
 	check("album: script com erro recusado", has("err|"));
 	alb("357 combo script " + std::to_string(combo) + " 0 2 626f6e75732062");  // "bonus b" + "Luk,4;"

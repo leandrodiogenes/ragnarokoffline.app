@@ -941,6 +941,40 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`account_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
+		// Álbum (#1479): 30 combos com carta de MVP. Linhas geradas por docs/album/gerar_combos_mvp.py --sql; depois ficam editáveis pela janela (GM).
+		{ 56, "combos do album com carta de MVP", {
+			"INSERT IGNORE INTO `midgard_album_combo_def` (`combo_id`, `name`, `need`, `cards`, `bonus`, `script`, `updated_at`) VALUES "
+			"(1033,'Passos da Raposa',3,'4131,27081,4159,4290,4100','29:15,6:40','',UTC_TIMESTAMP()),"
+			"(1034,'Matilha do Norte',3,'4324,4425,4323,4029,4082,4023,4183','29:10,9:30,18:5','',UTC_TIMESTAMP()),"
+			"(1035,'Torre de Thanatos',3,'4399,4391,4392,4393,4394,4395,4396,4397,4398','34:20,0:100','',UTC_TIMESTAMP()),"
+			"(1036,'Santuário de Rachel',3,'4408,4409,4410,4411,4412,4413,4414,4355','32:20,16:20','',UTC_TIMESTAMP()),"
+			"(1037,'Queda das Valquírias',2,'4407,300013,300014,300008,300009,300010,300011,300012','30:15,26:20','',UTC_TIMESTAMP()),"
+			"(1038,'Corte do Rei Goblin',1,'4135,300297,300292,300293,300294,300295,300296','33:25,8:30','',UTC_TIMESTAMP()),"
+			"(1039,'Frota Fantasma',3,'4137,4073,4102,4205,4303','36:12,7:30','',UTC_TIMESTAMP()),"
+			"(1040,'Faroeste de Rock Ridge',3,'27180,27170,27171,27172,27173,27174,27175,27179','16:40,32:10','',UTC_TIMESTAMP()),"
+			"(1041,'Operação Rudus',2,'27319,300281,27307,27309,27311,27313,27315,27317','0:200,18:8','',UTC_TIMESTAMP()),"
+			"(1042,'Selva de Ayothaya',3,'4376,4195,4295,4304,4261,4307','17:15,12:25','',UTC_TIMESTAMP()),"
+			"(1043,'Nevasca de Jormungandr',1,'300377,300473,300456,300457,300458,300467,300468,300470','17:25,26:10','',UTC_TIMESTAMP()),"
+			"(1044,'Caverna de Gelo',3,'4419,27113,4416,4417,4418,4420,4422','37:12,1:100','',UTC_TIMESTAMP()),"
+			"(1045,'Espíritos de Dewata',3,'4520,4516,4518,4519,4515,4517,4114','42:-20,11:30','',UTC_TIMESTAMP()),"
+			"(1046,'Ruínas de Juperos',3,'4374,4369,4370,4371,4242','35:20,12:20','',UTC_TIMESTAMP()),"
+			"(1047,'Olho da Tempestade',3,'4318,4163,4264,4325,4345','31:10,20:15','',UTC_TIMESTAMP()),"
+			"(1048,'Raízes de Yggdrasil',3,'4456,4443,4444,4458,4459,4471','31:8,25:40,45:40,19:10','',UTC_TIMESTAMP()),"
+			"(1049,'Enxame de Mjolnir',1,'4132,300450,300446,300447,300448,300449','37:20,14:10','',UTC_TIMESTAMP()),"
+			"(1050,'Praia de Comodo',3,'4302,4058,4124,4167,4199,4200,4223,4308','19:25,2:10000','',UTC_TIMESTAMP()),"
+			"(1051,'Lendas de Port Malaya',3,'4592,4582,4583,4584,4585,4586,4588,4589','38:12,10:30','',UTC_TIMESTAMP()),"
+			"(1052,'Fundo do Mar',3,'4525,4534,4521,4522,4523,4524','4:80,5:40,19:10','',UTC_TIMESTAMP()),"
+			"(1053,'Experimentos Sombrios',3,'4352,4353,4354,4358,4360,4362,4364,4366,4368','19:15,20:15,14:10','',UTC_TIMESTAMP()),"
+			"(1054,'Névoas de Louyang',3,'4372,4373,4328,4202,4231,4265,4272','39:25,20:15','',UTC_TIMESTAMP()),"
+			"(1055,'Colmeia Real',3,'4132,4019,4271,4445,4080','40:-20,9:20','',UTC_TIMESTAMP()),"
+			"(1056,'Noite de Sangue',3,'4134,27104,4119,4115,4069,4020','43:2000,44:50,0:50','',UTC_TIMESTAMP()),"
+			"(1057,'Senhor do Tempo',3,'4625,4626,4627,4628,4629,4630,4631,4632','41:-15,18:8','',UTC_TIMESTAMP()),"
+			"(1058,'Folclore de Brasilis',3,'27126,27120,27121,27123','28:15,13:20','',UTC_TIMESTAMP()),"
+			"(1059,'Pomar das Pitayas',3,'300107,300106,300122,300123,300124,300125','27:25,13:20','',UTC_TIMESTAMP()),"
+			"(1060,'Reflexos Verdadeiros',3,'4678,4684,4685,4686,4687,4688,4689,4690,4691,4692,4693,4694,4695,4696','14:15,26:15','',UTC_TIMESTAMP()),"
+			"(1061,'Queda de Glast Heim',1,'4601,4603,27362,27363','14:25,24:40,26:25','',UTC_TIMESTAMP()),"
+			"(1062,'Terceira Geração',1,'4671,4672,4673,4674,4675,4676,4677,4678,4679,4680,4681,4682,4683','14:50,30:15,31:15,19:20','',UTC_TIMESTAMP())",
+		} },
 	};
 	return steps;
 }

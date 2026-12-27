@@ -33,6 +33,8 @@ constexpr struct {
 	{ SP_DEF1, "def" }, { SP_MDEF1, "mdef" }, { SP_HIT, "hit" }, { SP_FLEE1, "flee" }, { SP_CRITICAL, "crit" }, { SP_ASPD_RATE, "aspd" }, { SP_VARCASTRATE, "cast" },
 	{ SP_ADD_HEAL_RATE, "heal" }, { SP_LONG_ATK_RATE, "longatk" }, { SP_CRIT_ATK_RATE, "critatk" }, { SP_NEAR_ATK_DEF, "neardef" }, { SP_LONG_ATK_DEF, "longdef" }, { SP_MAGIC_ATK_DEF, "magicdef" },
 	{ SP_ADDRACE, "race" }, { SP_MAGIC_ADDRACE, "magicrace" }, { SP_ADDCLASS, "class" }, { SP_MAGIC_ADDCLASS, "magicclass" }, { SP_SUBCLASS, "subclass" }, { SP_SUBELE, "subele" },
+	{ SP_SHORT_ATK_RATE, "shortatk" }, { SP_IGNORE_DEF_CLASS_RATE, "igndef" }, { SP_IGNORE_MDEF_CLASS_RATE, "ignmdef" }, { SP_ADDSIZE, "size" }, { SP_MAGIC_ATK_ELE, "magicele" },
+	{ SP_SPRATE, "spcost" }, { SP_DELAYRATE, "delay" },
 	{ SP_EXP_ADDRACE, "exp" }, { SP_DROP_ADDRACE, "drop" },
 };
 

@@ -31,6 +31,7 @@
 #include "bestiary.hpp"
 #include "chefes.hpp"
 #include "compendium.hpp"
+#include "efeitos.hpp"
 #include "grupo.hpp"
 #include "midgard.hpp"
 #include "mobnovo.hpp"
@@ -72,6 +73,7 @@ struct s_kind {
 	const char* name;
 	int32 type, sub;  ///< sub < 0 = bonus de um argumento
 };
+constexpr int32 KIND_SPEED = -1;  ///< não é bonus do rAthena: efeito "andar", que soma por cima de qualquer buff (efeitos.hpp)
 const s_kind KINDS[] = {
 	{ "ATK", SP_BASE_ATK, -1 }, { "MATK", SP_EMATK, -1 }, { "Max HP", SP_MAXHP, -1 }, { "Max SP", SP_MAXSP, -1 },
 	{ "DEF", SP_DEF1, -1 }, { "MDEF", SP_MDEF1, -1 }, { "FLEE", SP_FLEE1, -1 }, { "HIT", SP_HIT, -1 },
@@ -81,6 +83,12 @@ const s_kind KINDS[] = {
 	{ "Regeneração de HP %", SP_HP_RECOV_RATE, -1 }, { "Regeneração de SP %", SP_SP_RECOV_RATE, -1 },
 	{ "Dano contra Demônio %", SP_ADDRACE, RC_DEMON }, { "Dano contra Morto-vivo %", SP_ADDRACE, RC_UNDEAD }, { "Dano contra Dragão %", SP_ADDRACE, RC_DRAGON },
 	{ "Dano contra chefes %", SP_ADDCLASS, CLASS_BOSS }, { "Chance de drop %", SP_DROP_ADDRACE, RC_ALL }, { "EXP %", SP_EXP_ADDRACE, RC_ALL },
+	// Combos com carta de MVP (#1479). Tipo novo entra sempre no fim: o índice é o que está gravado.
+	{ "Velocidade de movimento %", KIND_SPEED, -1 }, { "ATK %", SP_ATK_RATE, -1 }, { "MATK %", SP_MATK_RATE, -1 }, { "Dano crítico %", SP_CRIT_ATK_RATE, -1 },
+	{ "Dano corpo a corpo %", SP_SHORT_ATK_RATE, -1 }, { "Ignora DEF %", SP_IGNORE_DEF_CLASS_RATE, CLASS_ALL }, { "Ignora MDEF %", SP_IGNORE_MDEF_CLASS_RATE, CLASS_ALL },
+	{ "Dano em todos os tamanhos %", SP_ADDSIZE, SZ_ALL }, { "Dano mágico %", SP_MAGIC_ATK_ELE, ELE_ALL }, { "Redução de dano de chefes %", SP_SUBCLASS, CLASS_BOSS },
+	{ "Poder de cura %", SP_ADD_HEAL_RATE, -1 }, { "Custo de SP %", SP_SPRATE, -1 }, { "Pós-conjuração %", SP_DELAYRATE, -1 }, { "Conjuração variável %", SP_VARCASTRATE, -1 },
+	{ "HP por abate", SP_HP_GAIN_VALUE, -1 }, { "SP por abate", SP_SP_GAIN_VALUE, -1 }, { "Dano mágico contra Dragão %", SP_MAGIC_ADDRACE, RC_DRAGON },
 };
 constexpr int32 KIND_COUNT = static_cast<int32>(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr int32 WHERE_COUNT = 8;
@@ -331,6 +339,10 @@ bool active() {
 int32 cfg(const char* key, int64 fallback) {
 	return static_cast<int32>(std::clamp<int64>(config_int(MODULE, key, fallback), 0, 100000000));
 }
+/// Quantos combos a conta pode ter ativos ao mesmo tempo (#1478). Pausado (falta carta) também ocupa a vaga.
+int32 combo_limit() {
+	return std::max(1, cfg("combos", 4));
+}
 std::array<int32, 4> need() {
 	return { 0, std::max(1, cfg("need_1", 10)), std::max(1, cfg("need_2", 3)), std::max(1, cfg("need_3", 1)) };
 }
@@ -390,7 +402,7 @@ std::string config_json(map_session_data* sd) {
 		per += (w ? "," : "") + bonus_json(g_rules.per[w]);
 	return "ok|{\"need\":" + numbers(need()) + ",\"fee\":" + numbers(std::array<int32, 2>{ cfg("fee_dep", 1000), cfg("fee_wd", 10000) })
 		+ ",\"extras\":" + std::to_string(cfg("extras", 1) ? 1 : 0) + ",\"max\":" + std::to_string(std::max(1, cfg("max", 9999)))
-		+ ",\"mult\":" + numbers(g_rules.mult) + ",\"per\":[" + per + "],\"marks\":" + marks_json(g_rules.marks) + ",\"mvp\":" + marks_json(g_rules.mvp)
+		+ ",\"combos\":" + std::to_string(combo_limit()) + ",\"mult\":" + numbers(g_rules.mult) + ",\"per\":[" + per + "],\"marks\":" + marks_json(g_rules.marks) + ",\"mvp\":" + marks_json(g_rules.mvp)
 		+ ",\"gm\":" + (pc_get_group_level(sd) >= GM_LEVEL ? "1" : "0") + "}";
 }
 
@@ -435,7 +447,11 @@ void recount(s_account& a) {
 		if (mvps >= n)
 			add(list, 1);
 	a.scripts.clear();
+	int32 slots = combo_limit();
 	for (const int32 id : a.active) {
+		// O GM baixou o limite: os que passam dele (na ordem do `active` que a janela recebe) não contam até o jogador desativar algum.
+		if (--slots < 0)
+			break;
 		const auto k = g_combos.find(id);
 		if (k == g_combos.end() || !combo_met(a, k->second))
 			continue;
@@ -470,7 +486,7 @@ void refresh_all() {
 	mapit_free(it);
 }
 
-/// cfg base <n> <c> <m> <xn> <xc> <xm> <taxa dep> <taxa saque> <extras> <max> | cfg per <0..7> <pares|-> | cfg marks <texto|-> | cfg mvp <texto|-> | cfg reset
+/// cfg base <n> <c> <m> <xn> <xc> <xm> <taxa dep> <taxa saque> <extras> <max> | cfg combos <limite de ativos> | cfg per <0..7> <pares|-> | cfg marks <texto|-> | cfg mvp <texto|-> | cfg reset
 std::string config_set(map_session_data* sd, const std::string& what, std::istringstream& in) {
 	if (pc_get_group_level(sd) < GM_LEVEL)
 		return "err|Só GM configura o Álbum.";
@@ -487,6 +503,12 @@ std::string config_set(map_session_data* sd, const std::string& what, std::istri
 		const char* keys[10] = { "need_1", "need_2", "need_3", "mult_1", "mult_2", "mult_3", "fee_dep", "fee_wd", "extras", "max" };
 		for (int32 i = 0; i < 10 && ok; ++i)
 			ok = put_int(keys[i], i == 8 ? (v[i] ? 1 : 0) : std::clamp<int64>(v[i], 0, 100000000));
+	} else if (what == "combos") {
+		int32 n = 0;
+		in >> n;
+		if (in.fail() || n < 1 || n > 100)
+			return "err|Valores inválidos.";
+		ok = put_int("combos", n);
 	} else if (what == "per" || what == "marks" || what == "mvp") {
 		int32 w = 0;
 		if (what == "per" && (!(in >> w) || w < 0 || w >= WHERE_COUNT))
@@ -507,7 +529,7 @@ std::string config_set(map_session_data* sd, const std::string& what, std::istri
 			ok = put_int(keys[i], base[i]);
 		for (int32 w = 0; w < WHERE_COUNT && ok; ++w)
 			ok = put_str("per_" + std::to_string(w), DEFAULT_PER[w]);
-		ok = ok && put_str("marks", DEFAULT_MARKS) && put_str("mvp", DEFAULT_MVP);
+		ok = ok && put_int("combos", 4) && put_str("marks", DEFAULT_MARKS) && put_str("mvp", DEFAULT_MVP);
 	} else
 		return "err|Pedido desconhecido.";
 	if (!ok)
@@ -824,6 +846,8 @@ std::string combo_toggle(map_session_data* sd, bool on, std::istringstream& in) 
 	s_account& a = g_accounts[conta_de(*sd)];
 	if (on && !combo_met(a, k->second))
 		return "err|Faltam cartas no álbum para este combo.";
+	if (on && !a.active.count(id) && static_cast<int32>(a.active.size()) >= combo_limit())
+		return "err|Limite de " + std::to_string(combo_limit()) + " combos ativos. Desative um para ativar este.";
 	if (!sql("INSERT INTO `midgard_album_combo` (`account_id`, `combo_id`, `active`, `updated_at`) VALUES (" + std::to_string(conta_de(*sd)) + "," + std::to_string(id)
 			+ "," + (on ? "1" : "0") + ",UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE `active` = VALUES(`active`), `updated_at` = VALUES(`updated_at`)"))
 		return "err|Não gravou; veja o log do servidor.";
@@ -1150,7 +1174,18 @@ void album_bonus(map_session_data& sd) {
 		recount(a);
 	for (const auto& [k, v] : a.total) {
 		const s_kind& kind = KINDS[k];
-		if (kind.sub < 0)
+		if (kind.type == KIND_SPEED) {
+			if (v > 0 && !note_bonus(MODULE, "speed", v)) {
+				trace_source(sd, TRACE_MIDGARD, -1, 0, MODULE);
+				efeito_soma(sd, "andar", v, 0);
+			}
+		} else if (kind.type == SP_HP_GAIN_VALUE || kind.type == SP_SP_GAIN_VALUE) {
+			// O jogo separa o abate de perto, de longe e com magia: aqui vale para os três.
+			const bool hp = kind.type == SP_HP_GAIN_VALUE;
+			if (!note_bonus(MODULE, hp ? "hpkill" : "spkill", v))
+				for (const int32 type : { kind.type, static_cast<int32>(hp ? SP_LONG_HP_GAIN_VALUE : SP_LONG_SP_GAIN_VALUE), static_cast<int32>(hp ? SP_MAGIC_HP_GAIN_VALUE : SP_MAGIC_SP_GAIN_VALUE) })
+					give_bonus(sd, MODULE, type, v);
+		} else if (kind.sub < 0)
 			give_bonus(sd, MODULE, kind.type, v);
 		else
 			give_bonus2(sd, MODULE, kind.type, kind.sub, v);

@@ -36,11 +36,13 @@ const CLASSES = { 0: 'monstros comuns', 1: 'chefes', 6: 'qualquer monstro' };   
 const STATS = {
 	str: ['Atributos', 'STR'], agi: ['Atributos', 'AGI'], vit: ['Atributos', 'VIT'], int: ['Atributos', 'INT'], dex: ['Atributos', 'DEX'], luk: ['Atributos', 'LUK'],
 	atk: ['Ataque', 'ATK'], matk: ['Ataque', 'MATK'], atkrate: ['Ataque', 'ATK', '%'], matkrate: ['Ataque', 'MATK', '%'], crit: ['Ataque', 'CRIT'], hit: ['Ataque', 'HIT'], aspd: ['Ataque', 'Velocidade de ataque', '%'],
-	cast: ['Ataque', 'Conjuração variável', '%'], longatk: ['Ataque', 'Dano à distância', '%'], critatk: ['Ataque', 'Dano crítico', '%'], class: ['Ataque', s => `Dano físico contra ${CLASSES[s] || 'outra classe'}`, '%'], magicclass: ['Ataque', s => `Dano mágico contra ${CLASSES[s] || 'outra classe'}`, '%'],
+	cast: ['Ataque', 'Conjuração variável', '%'], longatk: ['Ataque', 'Dano à distância', '%'], critatk: ['Ataque', 'Dano crítico', '%'], shortatk: ['Ataque', 'Dano corpo a corpo', '%'], size: ['Ataque', 'Dano em todos os tamanhos', '%'], magicele: ['Ataque', 'Dano mágico', '%'],
+	igndef: ['Ataque', 'Ignora DEF', '%'], ignmdef: ['Ataque', 'Ignora MDEF', '%'], delay: ['Ataque', 'Pós-conjuração', '%'], spcost: ['Ataque', 'Custo de SP', '%'], class: ['Ataque', s => `Dano físico contra ${CLASSES[s] || 'outra classe'}`, '%'], magicclass: ['Ataque', s => `Dano mágico contra ${CLASSES[s] || 'outra classe'}`, '%'],
 	race: ['Contra raças', s => `Dano físico: ${RACES[s] || 'todas'}`, '%'], magicrace: ['Contra raças', s => `Dano mágico: ${RACES[s] || 'todas'}`, '%'],
 	hp: ['Defesa', 'HP máximo'], hprate: ['Defesa', 'HP máximo', '%'], sprate: ['Defesa', 'SP máximo', '%'], def: ['Defesa', 'DEF'], mdef: ['Defesa', 'MDEF'], flee: ['Defesa', 'FLEE'], heal: ['Defesa', 'Cura', '%'],
 	neardef: ['Defesa', 'Dano corpo a corpo recebido', '%', -1], longdef: ['Defesa', 'Dano à distância recebido', '%', -1], magicdef: ['Defesa', 'Dano mágico recebido', '%', -1],
 	subclass: ['Defesa', s => `Dano recebido de ${CLASSES[s] || 'outra classe'}`, '%', -1], subele: ['Defesa', s => `Dano elemental recebido: ${ELEMENTS[s] || 'todos'}`, '%', -1],
+	hpkill: ['Ganhos', 'HP por abate'], spkill: ['Ganhos', 'SP por abate'], speed: ['Ganhos', 'Velocidade de movimento', '%'],
 	exp: ['Ganhos', 'EXP de monstros', '%'], drop: ['Ganhos', 'Chance de drop', '%'], recycle: ['Ganhos', 'Dust da Reciclagem', '%']
 };
 const SIX = ['str', 'agi', 'vit', 'int', 'dex', 'luk'];
