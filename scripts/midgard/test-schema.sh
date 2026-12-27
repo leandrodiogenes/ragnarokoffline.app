@@ -48,6 +48,8 @@ python "$(cygpath -w "$HERE/../apply-caixa-server.py")" "$(cygpath -w "$HERE/../
 # Cozinha (#1250): itens, temperos por mapa e poções.
 for f in map_drops.yml produce_db.txt; do pull "/rathena/db/re/$f" "$DBT/db/re/$f"; done
 python "$(cygpath -w "$HERE/../apply-cozinha-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-cozinha-server"; exit 1; }
+python "$(cygpath -w "$HERE/../apply-ferreiro-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-ferreiro-server"; exit 1; }
+python "$(cygpath -w "$HERE/../apply-tecelao-server.py")" "$(cygpath -w "$HERE/../..")" "$(cygpath -w "$DBT")" || { echo "FALHA: apply-tecelao-server"; exit 1; }
 for f in map_drops.yml produce_db.txt; do slim exec -i "$MAPC" sh -c "cat > /rathena/db/re/$f" < "$DBT/db/re/$f"; done
 # status.yml: o do rAthena, que a imagem nova leva; a instalada pode ter o da Cozinha antiga (#1252).
 slim exec -i "$MAPC" sh -c "cat > /rathena/db/re/status.yml" < "$HERE/../../vendor/rathena/db/re/status.yml"

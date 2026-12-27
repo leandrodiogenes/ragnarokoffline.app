@@ -23,6 +23,10 @@ export const EFFECT = {
 	59841: 'EXP de monstros, drop de itens e caixas raras +100% por 60 min',
 	59842: 'cura 25% do HP e do SP',
 	59843: 'EXP de monstros +100%, drop e caixas raras +150%, drops e prêmio de MVP +100%, habilidades sem gastar gema por 60 min',
+	59862: 'matéria-prima dos lingotes finos e raros do Ferreiro',
+	59863: 'matéria-prima das peças da faixa Médio do Ferreiro',
+	59864: 'matéria-prima das peças da faixa Forte do Ferreiro',
+	59861: 'matéria-prima das peças da faixa Apelão do Ferreiro',
 };
 export const HINT = {
 	59825: 'No lugar da White e da Condensed White: cresce com o seu HP.',
@@ -48,6 +52,10 @@ export const HINT = {
 	59841: 'Serve a qualquer caçada. Também vai no Valhalla Banquet.',
 	59842: 'Reserva para a emergência, no lugar da Yggdrasil Berry.',
 	59843: 'A obra-prima: uma por dia.',
+	59862: 'Uma por lingote fino, duas por raro.',
+	59863: 'Uma por peça.',
+	59864: 'Duas por peça.',
+	59861: 'Duas por peça.',
 };
 /** Reagentes próprios da Alquimia e os mapas de cada um, para o guia. */
 export const REAGENTS = [[59817, ['lhz_dun02', 'lhz_dun03', 'lhz_dun04']], [59818, ['ra_san04', 'ra_san05']], [59819, ['c_tower2_', 'c_tower3_']], [59820, ['moc_fild21', 'moc_fild22']], [59821, ['ecl_fild01', 'spl_fild02']], [59822, ['mag_dun02', 'mag_dun03']], [59823, ['odin_tem02', 'odin_tem03']], [59824, ['ba_lib', 'ba_pw01']]];

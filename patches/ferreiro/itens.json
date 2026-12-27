@@ -1,0 +1,194 @@
+[
+ {
+  "id": 59844,
+  "nome": "Raydric Ore",
+  "arte": "철광석",
+  "desc": [
+   "Ferro das armaduras vazias de Glast Heim.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em gl_cas01_.",
+   "Vira ^777777Raydric Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59845,
+  "nome": "Deep Vein Ore",
+  "arte": "석탄",
+  "desc": [
+   "Veio escuro do fundo da mina de Einbech.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em ein_dun03.",
+   "Vira ^777777Deep Vein Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59846,
+  "nome": "Ashfire Ore",
+  "arte": "불타는심장",
+  "desc": [
+   "Pedra que ainda queima por dentro.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em oz_dun01, oz_dun02.",
+   "Vira ^777777Ashfire Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59847,
+  "nome": "Relic Scrap",
+  "arte": "나사",
+  "desc": [
+   "Peças de máquinas de um povo que sumiu.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em ba_2whs01, ba_2whs02, verus01, verus02.",
+   "Vira ^777777Relic Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59848,
+  "nome": "Cursed Ore",
+  "arte": "성냥",
+  "desc": [
+   "Metal enterrado com os mortos de Niflheim.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em nif_dun01.",
+   "Vira ^777777Cursed Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59849,
+  "nome": "Amber Ore",
+  "arte": "브리간",
+  "desc": [
+   "Âmbar com metal preso dentro.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em ant_d02_i, tur_d03_i, tur_d04_i.",
+   "Vira ^777777Amber Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59850,
+  "nome": "Blood Ore",
+  "arte": "레드블러드",
+  "desc": [
+   "Minério vermelho do fundo de Rudus.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em sp_rudus4.",
+   "Vira ^777777Blood Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59851,
+  "nome": "Blue Moon Ore",
+  "arte": "크리스탈블루",
+  "desc": [
+   "Só se forma onde a lua é azul.",
+   "Minério raro: ^0000CC1 em 400^000000 abates em nif_dun02.",
+   "Vira ^777777Blue Moon Ingot^000000 na fornalha do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59852,
+  "nome": "Raydric Ingot",
+  "arte": "철",
+  "desc": [
+   "Pesado e sem brilho, como as armaduras de onde veio.",
+   "Lingote comum, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Relic Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59853,
+  "nome": "Deep Vein Ingot",
+  "arte": "강철",
+  "desc": [
+   "Escuro como a mina.",
+   "Lingote comum, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Cursed Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59854,
+  "nome": "Ashfire Ingot",
+  "arte": "프레임하트",
+  "desc": [
+   "Nunca esfria de todo.",
+   "Lingote comum, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Amber Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59855,
+  "nome": "Relic Ingot",
+  "arte": "그레이트네이쳐",
+  "desc": [
+   "Liga que ninguém mais sabe fazer.",
+   "Lingote fino, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Blood Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59856,
+  "nome": "Cursed Ingot",
+  "arte": "별의조각",
+  "desc": [
+   "Sussurra perto do fogo.",
+   "Lingote fino, feito na fornalha do Ferreiro.",
+   "Ingrediente de: ^777777Blue Moon Ingot^000000.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59857,
+  "nome": "Amber Ingot",
+  "arte": "러프윈드",
+  "desc": [
+   "Dourado por dentro.",
+   "Lingote fino, feito na fornalha do Ferreiro.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59858,
+  "nome": "Blood Ingot",
+  "arte": "에르늄",
+  "desc": [
+   "Quente ao toque, como se tivesse pulso.",
+   "Lingote raro, feito na fornalha do Ferreiro.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59859,
+  "nome": "Blue Moon Ingot",
+  "arte": "미스틱프로즌",
+  "desc": [
+   "Reflete uma lua que não está no céu.",
+   "Lingote raro, feito na fornalha do Ferreiro.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59860,
+  "nome": "Titan Core",
+  "arte": "카르늄",
+  "desc": [
+   "O que sobra no peito de um grande monstro.",
+   "Cai de ^0000CC1 em cada 4^000000 MVPs de nível 150 ou mais.",
+   "Material das peças do Ferreiro.",
+   "^0000CCPeso:^000000 1"
+  ]
+ }
+]

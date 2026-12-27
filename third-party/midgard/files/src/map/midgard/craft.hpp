@@ -52,6 +52,8 @@ int64 freed_weight(const t_stock& stock, const t_amounts& needs, int32 src);
 bool fits(map_session_data* sd, const t_amounts& items, int64 freed);
 /// Entrega na mochila (LOG_TYPE_PRODUCE). O fits() já conferiu; se mesmo assim não couber, cai no chão como na skill.
 void deliver(map_session_data* sd, const std::vector<item>& made, const char* module);
+/// Confere tudo antes de tirar; faltando, nada sai, e `why` diz o quê. Anota no Observatório por `module` (Ferreiro e Tecelão).
+bool spend(map_session_data* sd, const t_amounts& mats, int32 src, const char* module, std::string& why);
 
 /// O que a produção em curso pôs na mochila e ainda não guardou: o `guardar` nunca leva o que o jogador já tinha.
 class runs {

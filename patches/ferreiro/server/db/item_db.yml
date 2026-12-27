@@ -1,0 +1,175 @@
+# Gerado por docs/ferreiro/gerar_itens.py. Não editar.
+Header:
+  Type: ITEM_DB
+  Version: 3
+Body:
+  - Id: 59844
+    AegisName: Fer_Raydric_Ore
+    Name: "Raydric Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59845
+    AegisName: Fer_Deep_Vein_Ore
+    Name: "Deep Vein Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59846
+    AegisName: Fer_Ashfire_Ore
+    Name: "Ashfire Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59847
+    AegisName: Fer_Relic_Scrap
+    Name: "Relic Scrap"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59848
+    AegisName: Fer_Cursed_Ore
+    Name: "Cursed Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59849
+    AegisName: Fer_Amber_Ore
+    Name: "Amber Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59850
+    AegisName: Fer_Blood_Ore
+    Name: "Blood Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59851
+    AegisName: Fer_Blue_Moon_Ore
+    Name: "Blue Moon Ore"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59852
+    AegisName: Fer_Raydric_Ingot
+    Name: "Raydric Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59853
+    AegisName: Fer_Deep_Vein_Ingot
+    Name: "Deep Vein Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59854
+    AegisName: Fer_Ashfire_Ingot
+    Name: "Ashfire Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59855
+    AegisName: Fer_Relic_Ingot
+    Name: "Relic Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59856
+    AegisName: Fer_Cursed_Ingot
+    Name: "Cursed Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59857
+    AegisName: Fer_Amber_Ingot
+    Name: "Amber Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59858
+    AegisName: Fer_Blood_Ingot
+    Name: "Blood Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59859
+    AegisName: Fer_Blue_Moon_Ingot
+    Name: "Blue Moon Ingot"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59860
+    AegisName: Fer_Titan_Core
+    Name: "Titan Core"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true

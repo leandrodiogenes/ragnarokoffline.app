@@ -31,6 +31,7 @@
 #include "banco.hpp"
 #include "caixas_jogo.hpp"
 #include "efeitos.hpp"
+#include "ferreiro.hpp"
 #include "caixas_seed.hpp"
 #include "cashshop_seed.hpp"
 #include "itemedit.hpp"
@@ -1434,6 +1435,7 @@ void caixas_kill(const mob_data& md, map_session_data* sd, int32 type, bool by_s
 		return;
 	const int32 lv = md.level;
 	const int64 sorte = 100 + efeitos_de(*sd).caixas;   // só nas raras (#1401)
+	ferreiro_kill(md, sd);   // Titan Core (épico 88): as mesmas travas de loot
 	struct s_drop {
 		const char* p;
 		t_itemid item;
@@ -1624,6 +1626,24 @@ int32 caixas_ui(const int32 fd, map_session_data* sd, const char* message) {
 		banco_changed();  // lista, chance ou loja mudou: o Banco de itens refaz a conta (#1310)
 	ui_reply(fd, req.c_str(), out);
 	return 0;
+}
+
+bool caixas_liga(const char* box, int32 item, bool on) {
+	const auto list = g_pool.find(box);
+	if (!g_loaded || list == g_pool.end())
+		return false;
+	for (s_row& r : list->second)
+		if (r.item == item) {
+			if (r.active == on)
+				return true;
+			s_row now = r;
+			now.active = on;
+			if (!write_row(box, now))
+				return false;
+			r = now;
+			return true;
+		}
+	return false;
 }
 
 std::vector<s_box_view> caixas_view() {

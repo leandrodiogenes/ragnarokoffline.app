@@ -73,5 +73,8 @@ int32 npcedit_step();
 struct s_oficio_npc { std::string name, map; int32 x = 0, y = 0; };
 std::vector<std::string> npcedit_oficios(int32 gid);
 std::vector<s_oficio_npc> npcedit_quem(const std::string& key);
+/// Ofício novo (épico 88): na primeira subida, põe um NPC dele perto do que já atende outro ofício, para a janela não nascer sem ninguém.
+/// Uma vez só: apagado ou mudado pelo GM, não volta.
+void npcedit_garante(const std::string& key, const std::string& name, int32 sprite, const std::string& talk);
 
 }  // namespace midgard

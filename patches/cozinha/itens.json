@@ -138,7 +138,7 @@
   "desc": [
    "Óleo fino das engrenagens da torre do relógio.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em c_tower2_, c_tower3_.",
-   "Ingrediente de: ^777777Treasure Potion, Philosopher's Stone^000000.",
+   "Ingrediente de: ^777777Treasure Potion, Philosopher's Stone, Quenching Oil^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -149,7 +149,7 @@
   "desc": [
    "Escuridão engarrafada na fenda de Morroc.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em moc_fild21, moc_fild22.",
-   "Ingrediente de: ^777777Minor Kingslayer Potion, Philosopher's Stone^000000.",
+   "Ingrediente de: ^777777Minor Kingslayer Potion, Philosopher's Stone, Tempering Resin^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -171,7 +171,7 @@
   "desc": [
    "Cristal de sal ainda quente do vulcão.",
    "Reagente raro: ^0000CC1 em 400^000000 abates em mag_dun02, mag_dun03.",
-   "Ingrediente de: ^777777Refined Lifeline Coat, Philosopher's Stone^000000.",
+   "Ingrediente de: ^777777Refined Lifeline Coat, Philosopher's Stone, Quenching Oil^000000.",
    "^0000CCPeso:^000000 1"
   ]
  },
@@ -842,6 +842,49 @@
   "desc": [
    "^0000CCCura 25% do HP e do SP.^000000",
    "As poções de cura da Alquimia têm a mesma recarga: 2 s entre uma e outra.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59862,
+  "nome": "Forge Flux",
+  "arte": "약사발",
+  "desc": [
+   "^0000CCMatéria-prima dos lingotes finos e raros do Ferreiro.^000000",
+   "Só se faz na Alquimia.",
+   "Ingrediente de: ^777777Etching Acid^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59863,
+  "nome": "Etching Acid",
+  "arte": "염산병",
+  "desc": [
+   "^0000CCMatéria-prima das peças da faixa Médio do Ferreiro.^000000",
+   "Só se faz na Alquimia.",
+   "Ingrediente de: ^777777Tempering Resin^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59864,
+  "nome": "Tempering Resin",
+  "arte": "코팅약",
+  "desc": [
+   "^0000CCMatéria-prima das peças da faixa Forte do Ferreiro.^000000",
+   "Só se faz na Alquimia.",
+   "Ingrediente de: ^777777Quenching Oil^000000.",
+   "^0000CCPeso:^000000 1"
+  ]
+ },
+ {
+  "id": 59861,
+  "nome": "Quenching Oil",
+  "arte": "알코올",
+  "desc": [
+   "^0000CCMatéria-prima das peças da faixa Apelão do Ferreiro.^000000",
+   "Só se faz na Alquimia.",
    "^0000CCPeso:^000000 1"
   ]
  }

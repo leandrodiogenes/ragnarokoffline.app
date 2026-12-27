@@ -1260,6 +1260,50 @@ void npcedit_init() {
 		g_timer = true;
 	}
 }
+void npcedit_garante(const std::string& key, const std::string& name, int32 sprite, const std::string& talk) {
+	const s_oficio* o = oficio_of(key);
+	const std::string flag = "seed_" + key;
+	if (!ready() || o == nullptr || config_int("npcedit", flag.c_str(), 0) != 0)
+		return;
+	const s_npc* perto = nullptr;
+	for (const auto& [id, s] : g_saved) {
+		const std::vector<std::string> atende = crafts_of(s.npc);
+		if (std::find(atende.begin(), atende.end(), key) != atende.end()) {   // já há um
+			set_config_int("npcedit", flag.c_str(), 1, "npcedit");
+			return;
+		}
+		if (perto == nullptr && s.npc.on && !atende.empty())
+			perto = &s.npc;
+	}
+	s_npc n;
+	n.map = perto != nullptr ? perto->map : "prontera";
+	const int32 x0 = perto != nullptr ? perto->x : 156, y0 = perto != nullptr ? perto->y : 180;
+	auto livre = [&](int32 x, int32 y) {
+		return can_go(n.map, x, y) && std::none_of(g_saved.begin(), g_saved.end(), [&](const auto& s) { return s.second.npc.map == n.map && std::abs(s.second.npc.x - x) < 3 && std::abs(s.second.npc.y - y) < 3; });
+	};
+	for (int32 r = 4; r <= 14 && n.x == 0; ++r)
+		for (const auto& [dx, dy] : { std::pair<int32, int32>{ r, 0 }, { -r, 0 }, { 0, r }, { 0, -r }, { r, r }, { -r, r } })
+			if (n.x == 0 && livre(x0 + dx, y0 + dy)) {
+				n.x = x0 + dx;
+				n.y = y0 + dy;
+			}
+	if (n.x == 0) {
+		ShowWarning("Midgard: npcedit: nao achei lugar para o NPC do oficio %s; tento de novo na proxima subida.\n", key.c_str());
+		return;
+	}
+	n.name = name;
+	n.sprite = sprite;
+	n.kind = "janela";
+	n.window = o->janela;
+	n.talk = talk;
+	const std::string text = normal(n);
+	const int32 id = store(0, text, "npcedit");
+	if (id == 0)
+		return;
+	g_saved[id] = { text, "npcedit", n };
+	set_config_int("npcedit", flag.c_str(), 1, "npcedit");
+	ShowStatus("Midgard: NPC %s posto em %s %d,%d.\n", key.c_str(), n.map.c_str(), n.x, n.y);
+}
 void npcedit_final() {
 	g_saved.clear();
 	g_sprites.clear();

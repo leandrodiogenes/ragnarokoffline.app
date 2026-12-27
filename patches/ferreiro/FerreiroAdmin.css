@@ -1,0 +1,22 @@
+:host { --ui-mod: #b86a4c; }
+#FerreiroAdmin { width: 1260px; height: 800px; display: flex; flex-direction: column; overflow: hidden; }
+.fe-pane.p-adm { grid-template-columns: 196px minmax(0, 1fr) 340px; }
+.ui-tabs.vert button { width: 100%; display: flex; gap: 8px; }
+.ui-tabs.vert .c { margin-left: auto; min-width: 44px; text-align: center; }
+.fa-desc, .fa-nao { height: 16px; flex: none; }
+.fa-act { flex: none; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-panel); }
+.fa-act .n { width: 104px; }
+.fa-act .ui-select { width: 116px; }
+.fa-in { width: 200px; text-align: right; }
+.r-sug { grid-template-columns: 18px 34px minmax(0, 1.4fr) 104px 40px 92px minmax(0, 1fr); }
+.r-sset { grid-template-columns: 18px minmax(0, 1.5fr) 74px 86px minmax(0, 1fr); }
+.r-inc { grid-template-columns: 34px minmax(0, 1.3fr) 100px 46px 118px 128px 150px 44px 70px; cursor: default; }
+.r-set { grid-template-columns: minmax(0, 1fr) 60px 118px 60px 44px 70px; cursor: default; }
+.minis { display: flex; gap: 3px; overflow: hidden; }
+.kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 10px; flex: none; }
+.kv > span:nth-child(odd) { color: var(--ui-tx-3); }
+.fa-det .fe-lines { height: 180px; }
+.fa-faixas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-content: start; }
+.fa-faixas .ui-row { height: 42px; }
+.fa-faixas .ui-num input { width: 62px; }
+.fa-cfg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }

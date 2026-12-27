@@ -1,0 +1,56 @@
+:host { --ui-mod: #b86a4c; }
+#FerreiroWindow { width: 1260px; height: 800px; display: flex; flex-direction: column; overflow: hidden; }
+.fe-top { flex: none; height: 48px; display: flex; align-items: center; gap: 12px; }
+.fe-near { width: 230px; }
+.fe-cls { width: 200px; }
+.fe-pane.p-sets { grid-template-columns: 236px minmax(0, 1fr) 352px; }
+.fe-pane.p-list { grid-template-columns: minmax(0, 1fr) 352px; }
+.fe-pane.p-meta { grid-template-rows: auto minmax(0, 1fr); }
+.sr { display: grid; grid-template-columns: minmax(0, 1fr) 74px; gap: 3px 8px; align-items: center; padding: 9px 10px; border-bottom: 1px solid var(--ui-line); cursor: pointer; }
+.sr:hover { background: var(--ui-tile-h); }
+.sr.on { background: var(--ui-sel); box-shadow: inset 3px 0 0 var(--ui-ac); }
+.sr.outra { opacity: .55; }
+.sr .ui-progress { grid-column: 1 / 3; margin-top: 2px; }
+.sr small { display: flex; justify-content: space-between; grid-column: 1 / 3; }
+.fe-shead { height: 66px; flex: none; }
+.fe-shead h2 { margin: 0 0 3px; height: 30px; font-weight: 600; font-size: calc(var(--ui-fs) + 5px); line-height: 1.2; display: flex; align-items: center; gap: 10px; }
+.fe-shead .ui-select { width: 270px; flex: none; font-size: var(--ui-fs); }
+.fe-shead p { margin: 0; color: var(--ui-tx-2); height: 34px; overflow: hidden; line-height: 1.3; }
+.fe-shead p b { color: var(--ui-ok); }
+.fe-doll { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 132px minmax(0, 1fr); gap: 8px; padding: 10px; }
+.fe-dc { display: grid; gap: 6px; align-content: start; }
+.pc { height: 44px; display: grid; grid-template-columns: 34px minmax(0, 1fr) 18px; gap: 8px; align-items: center; padding: 0 7px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); cursor: pointer; text-align: left; }
+.pc:hover { background: var(--ui-tile-h); }
+.pc.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
+.pc.off { opacity: .45; cursor: default; background: none; border-style: dashed; }
+.fe-sum { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; height: 48px; }
+.fe-sum .ui-stat { padding: 5px 8px; }
+.fe-sum .ui-stat b { font-size: var(--ui-fs); }
+.fe-sum .ui-btn { height: auto; }
+.r-pec { grid-template-columns: 34px minmax(0, 1.5fr) 100px 46px 74px minmax(0, 1fr) 18px; }
+.fe-fornos { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; height: 138px; }
+.fo { border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.fo:hover { background: var(--ui-tile-h); }
+.fo.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
+.fo.ready { border-color: var(--ui-ok); }
+.fo.shut { opacity: .5; cursor: default; }
+.fo .h { display: flex; gap: 8px; align-items: center; height: 36px; }
+.fo .h > span:last-child { min-width: 0; }
+.fo .bt { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
+.fe-lg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 10px; align-content: start; }
+.fe-lg h3 { grid-column: 1 / -1; margin: 4px 0 0; font-size: var(--ui-fs); color: var(--ui-sec-tx, var(--ui-tx-2)); }
+.lc { border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-tile); padding: 9px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; height: 84px; align-content: start; }
+.lc:hover { background: var(--ui-tile-h); }
+.lc.on { border-color: var(--ui-ac); box-shadow: 0 0 0 1px var(--ui-ac); }
+.lc .h { display: flex; gap: 9px; align-items: center; }
+.lc .h > span:last-child { min-width: 0; }
+.lc .f { display: flex; justify-content: space-between; }
+.fe-box { padding: 10px; display: grid; gap: 8px; flex: none; }
+.fe-box > div { display: flex; align-items: center; gap: 10px; }
+.fe-stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.fe-goals { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: var(--ui-gap); }
+.fe-goals > * { min-height: 0; overflow-y: scroll; }
+.goal { display: grid; grid-template-columns: 34px minmax(0, 1fr) 74px 28px; gap: 9px; align-items: center; height: 46px; padding: 0 10px; border-bottom: 1px solid var(--ui-line); }
+.need { display: grid; grid-template-columns: 30px 190px minmax(0, 1fr) 130px minmax(0, 1.2fr); gap: 10px; align-items: center; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--ui-line); cursor: pointer; }
+.need:hover { background: var(--ui-tile-h); }
+.need .q { text-align: right; }

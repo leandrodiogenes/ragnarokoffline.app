@@ -1,0 +1,10 @@
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import win, { tecelaoIcon } from 'PATCHES/tecelao/TecelaoWindow.js';
+import admin from 'PATCHES/tecelao/TecelaoAdmin.js';
+import { cssSlot, servidorTec } from './stubs/jogo.js';
+for (const w of [win, admin]) w._css = cssSlot + w._css;
+win.setTransport(servidorTec);
+tecelaoIcon.prepare();
+document.body.append(tecelaoIcon._host);
+window.H = { win, admin, UiTheme, icon: tecelaoIcon };
+win.open();

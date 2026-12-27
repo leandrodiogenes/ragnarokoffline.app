@@ -137,6 +137,8 @@ export function drawChar(canvas, entity, { action = 0, direction = 0, time = Dat
 /** Área { x1, y1, x2, y2 } do que o personagem desenha agora, parado e de frente, com os pés em (0, 0): serve de `box` ao drawChar. */
 export const poseBox = entity => measure(entity, [[0, 0, 0]]);
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
+/** Área que serve às oito direções e a todas as `actions`: girar ou começar a andar não muda o zoom (preview que gira, ItemVisual.turn). */
+export const turnBox = (entity, actions = [0, 1]) => actions.map(a => boxOf(entity, a, ALL)).reduce((a, b) => ({ x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1), x2: Math.max(a.x2, b.x2), y2: Math.max(a.y2, b.y2) }));
 /** Fonte para o SpriteViewer. `grid()` / `bounds()`: grade de pixels no fundo e contorno do sprite (lidos a cada quadro). */
 export async function charSource(entity, { grid = () => false, bounds = () => false } = {}) {
 	if (!await loadChar(entity)) return null;

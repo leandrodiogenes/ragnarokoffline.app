@@ -1205,6 +1205,18 @@ void armario_item(map_session_data* sd, int32 idx, uint32 log_type) {
 	evento(com_conexao(sd), "desejo " + S(p) + " " + S(v.second) + " " + S(d->nameid) + " " + sd->status.name);
 }
 
+bool armario_registra(map_session_data& sd, uint32 nameid) {
+	t_visual v;
+	if (!ready() || !ligado() || !visual_de(nameid, v))
+		return false;
+	const uint32 conta = conta_de(sd);
+	s_conta& a = g_conta[conta];   // conta que ainda não registrou nada: nasce aqui, como no armario_ui
+	if (a.tem.count(v) || !guarda(a, conta, { { v, nameid } }))
+		return false;
+	evento(com_conexao(&sd), "auto 1 " + S(nameid) + " " + sd.status.name);
+	return true;
+}
+
 void armario_identificou(const map_session_data& sd, int32 idx) {
 	if (idx < 0 || idx >= MAX_INVENTORY || !ready() || IS_POPULATION_ENGINE_ACCOUNT_ID(sd.status.account_id))
 		return;

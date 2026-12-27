@@ -1,0 +1,11 @@
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import win, { ferreiroIcon } from 'PATCHES/ferreiro/FerreiroWindow.js';
+import admin from 'PATCHES/ferreiro/FerreiroAdmin.js';
+import { cssSlot, servidor } from './stubs/jogo.js';
+for (const w of [win, admin]) w._css = cssSlot + w._css;
+win.setTransport(servidor);
+ferreiroIcon.prepare();
+document.body.append(ferreiroIcon._host);
+window.H = { win, admin, UiTheme, icon: ferreiroIcon };
+ferreiroIcon.onAppend();
+win.open();

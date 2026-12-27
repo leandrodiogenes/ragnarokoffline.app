@@ -25,6 +25,8 @@
 #include "../mob.hpp"
 #include "../npc.hpp"
 #include "../pc.hpp"
+#include "ferreiro.hpp"
+#include "tecelao.hpp"
 #include "forge.hpp"
 #include "itemedit.hpp"
 #include "mercado_core.hpp"
@@ -570,6 +572,7 @@ std::string mercado_api(const std::string& op, const std::vector<std::string>& a
 			if (arg(a, 0) == c.admin) { g->set(c.campo, larg(a, 1) / c.div); return "ok"; }
 		return "err|Ajuste desconhecido: " + arg(a, 0);
 	}
+	if (op == "ferreiro") return ferreiro_faz(static_cast<uint32>(iarg(a, 0))) ? "1" : tecelao_faz(static_cast<uint32>(iarg(a, 0))) ? "2" : "0";   // DEC-71 e DEC-75
 	if (op == "criados") {
 		size_t k = 0;
 		for (const auto& [id, c] : g_criados) {

@@ -14,7 +14,7 @@ const HOMUN = new Set([7142, 100371]), THROW = new Set([970, 7135, 7136, 7137, 7
 export const FAMILIES = [
 	['esp', 'Especiais', 0, r => r.own && !r.family],
 	// próprias (#1345): a família vem do servidor
-	['cura', 'Poções de cura', 59832, null], ['gema', 'Gemas', 717, null], ['revest', 'Revestimentos', 59840, null], ['buff', 'Poções de buff', 59965, null], ['obra', 'Grande obra', 59843, null],
+	['cura', 'Poções de cura', 59832, null], ['gema', 'Gemas', 717, null], ['revest', 'Revestimentos', 59840, null], ['buff', 'Poções de buff', 59965, null], ['obra', 'Grande obra', 59843, null], ['forja', 'Para o Ferreiro', 59861, null],
 	['pot', 'Poções', 501, r => r.skill === SKILL.PHARMACY && r.book === 7144 && !HOMUN.has(r.item)],
 	['cond', 'Slim Potions', 545, r => r.skill === SKILL.PHARMACY && r.book === 7133],
 	['thr', 'Arremesso', 7135, r => r.skill === SKILL.PHARMACY && THROW.has(r.item)],

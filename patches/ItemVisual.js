@@ -24,7 +24,10 @@
  *                                  // `focus`: chapéu recortado na cabeça e no item, maior (grade do Armário); capa continua de corpo inteiro.
  *                                  // `who`: outro personagem { job, sex, head, headpalette, bodypalette } no lugar do jogador
  *                                  // Em fila (3 por vez); canvas fora da página é pulado; `max` = zoom máximo. Cartões do Conferir do editor (#939)
- *   const stop = ItemVisual.thumbPlay(canvas) // anima a miniatura já desenhada (chapéu/capa animados); stop() volta a parada
+ *   const stop = ItemVisual.thumbPlay(canvas, { walk }) // anima a miniatura já desenhada (chapéu/capa animados); stop() volta a parada.
+ *                                  // `walk`: item sem animação parado anda no lugar (Ferreiro, Tecelão)
+ *   const stop = await ItemVisual.turn(canvas, id, { view, max, who, dir, onDir }) // preview que gira: corpo inteiro, arrastar (mouse ou dedo) ou os
+ *                                  // botões [data-turn="-1|1"] ao lado do canvas; anima com o mouse em cima. dir 0 a 7, 0 = de frente
  *   ItemVisual.playOnce(efId)      // toca um efeito de um instante (EF_*, o do specialeffect2) no personagem, só no client ('' ou erro)
  *   "Só o item" (switch no visualizador, localStorage ItemVisual.soItem): só o sprite do item, na prévia e na folha
  *   "Grade de pixels" (switch, localStorage ItemVisual.grade): ladrilhos de 1 pixel do sprite no fundo da prévia, com o zoom
@@ -44,7 +47,7 @@ import Session from 'Engine/SessionStorage.js';
 import ItemMeta from 'UI/Components/ItemMeta/ItemMeta.js';
 import { itemName } from 'UI/Components/ItemTooltip/ItemTooltip.js';
 import { createViewer, pixelTools, viewerCss } from 'UI/Components/SpriteViewer/SpriteViewer.js';
-import { charSource, makeChar, loadChar, drawChar, poseBox } from 'UI/Components/LegadoWindow/CharSprite.js';
+import { charSource, makeChar, loadChar, drawChar, poseBox, turnBox } from 'UI/Components/LegadoWindow/CharSprite.js';
 import EffectManager from 'Renderer/EffectManager.js';
 // Efeito de chapéu pelo motor do client oficial (merge do upstream de 2026-12): o mesmo caminho do pacote
 // ZC_EQUIPMENT_EFFECT. SetStackedEffect empilha, então provar e tirar não apaga o efeito que o item vestido já liga.
@@ -396,13 +399,14 @@ export function thumb(id, canvas, { only = false, view = 0, max = 0, focus = fal
 	});
 }
 /** Anima a miniatura desenhada por `thumb` (parado, de frente: só chapéus e capas animados se mexem). Devolve stop(). */
-export function thumbPlay(canvas) {
+export function thumbPlay(canvas, { walk = false } = {}) {
 	const t = thumbOf.get(canvas);
 	if (!t) return () => {};
 	let raf = 0;
+	const action = walk && !movesIdle(t.entity, 0) ? 1 : 0;
 	const tick = () => {
 		if (!canvas.isConnected) return;
-		drawChar(canvas, t.entity, { action: 0, direction: 0, play: true, max: t.max, box: t.box });
+		drawChar(canvas, t.entity, { action, direction: 0, play: true, max: t.max, box: t.box });
 		raf = requestAnimationFrame(tick);
 	};
 	tick();
@@ -410,6 +414,49 @@ export function thumbPlay(canvas) {
 		cancelAnimationFrame(raf);
 		if (canvas.isConnected) drawChar(canvas, t.entity, { action: 0, direction: 0, play: false, time: 0, max: t.max, box: t.box });
 	};
+}
+/** A peça se mexe com o personagem parado? Compara o desenho em vários instantes: vale para todo tipo de sprite, sem adivinhar pelos quadros do .act. */
+const idles = new WeakMap();   // personagem -> Map(direção -> bool)
+const probe = document.createElement('canvas');
+probe.width = probe.height = 120;
+function movesIdle(entity, direction) {
+	let known = idles.get(entity);
+	if (!known) idles.set(entity, known = new Map());
+	if (!known.has(direction)) {
+		const ctx = probe.getContext('2d', { willReadFrequently: true }), box = turnBox(entity, [0]);
+		const start = entity._spriteStart;   // parado, o quadro do chapéu sai do tempo desde a primeira vez que o personagem foi desenhado (CharSprite, paint)
+		const shot = time => { entity._spriteStart = Date.now() - time; drawChar(probe, entity, { action: 0, direction, play: true, max: 2, box }); return new Uint32Array(ctx.getImageData(0, 0, 120, 120).data.buffer); };
+		const first = shot(0);
+		known.set(direction, [150, 300, 450, 700, 1000, 1500, 2100, 2800].some(time => shot(time).some((p, i) => p !== first[i])));
+		entity._spriteStart = start;
+	}
+	return known.get(direction);
+}
+/** Ver o cabeçalho. O zoom é o mesmo em qualquer direção, parado ou andando. */
+export async function turn(canvas, id, { view = 0, max = 2, who = null, dir = 0, onDir = () => {} } = {}) {
+	const L0 = lookOf(id);
+	if (!L0?.part) return () => {};
+	const L = { ...L0, v: wearing(L0, view || undefined) }, e = Session.Entity, job = Number(e?.job) || CLASSES[0][1];
+	const look = who ? { ...who } : { job, sex: job in SEX_LOCK ? SEX_LOCK[job] : Number(e?.sex) || 0, head: Number(e?.head) || 1, headpalette: Number(e?.headpalette) || 0, bodypalette: 0 };
+	look[L.part] = L.v;
+	const entity = makeChar(look, `turn_${id}_${L.v}`);
+	if (!await loadChar(entity) || !canvas.isConnected) return () => {};
+	const box = turnBox(entity), stage = canvas.parentElement;
+	let raf = 0, over = false, drag = null, dead = false;
+	const draw = play => drawChar(canvas, entity, { action: play && !movesIdle(entity, dir) ? 1 : 0, direction: dir, play, ...(play ? {} : { time: 0 }), max, box });
+	const tick = () => { raf = 0; if (dead || !canvas.isConnected) return; draw(over || !!drag); if (over || drag) raf = requestAnimationFrame(tick); };
+	const wake = () => { if (!raf) raf = requestAnimationFrame(tick); };
+	const face = d => { d = (d % 8 + 8) % 8; if (d === dir) return; dir = d; onDir(d); wake(); };
+	const events = {
+		pointerenter: () => { over = true; wake(); }, pointerleave: () => { over = false; },
+		pointerdown: ev => { if (ev.target.closest('[data-turn]')) return; drag = { x: ev.clientX, d: dir }; try { stage.setPointerCapture(ev.pointerId); } catch { /* ponteiro já solto */ } wake(); },
+		pointermove: ev => { if (drag) face(drag.d - Math.round((ev.clientX - drag.x) / 34)); },
+		pointerup: () => { drag = null; }, pointercancel: () => { drag = null; over = false; },
+		click: ev => { const b = ev.target.closest('[data-turn]'); if (b) face(dir + Number(b.dataset.turn)); },
+	};
+	for (const [name, fn] of Object.entries(events)) stage.addEventListener(name, fn);
+	draw(false);
+	return () => { dead = true; cancelAnimationFrame(raf); for (const [name, fn] of Object.entries(events)) stage.removeEventListener(name, fn); };
 }
 function pumpThumbs() {
 	while (thumbRunning < 3 && thumbQueue.length) {
@@ -519,5 +566,5 @@ export function forget(id) {
 	else stateCache.delete(Number(id));
 }
 
-const ItemVisual = { css, lookOf, has, attach, sheetPng, thumb, thumbPlay, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, setOwn, searchFiles: search, tryOn, tryItem, untry, isTrying, isOn, playOnce, forget };
+const ItemVisual = { css, lookOf, has, attach, sheetPng, thumb, thumbPlay, turn, jobGroups, allJobs, SEX_LOCK, spriteIndex, spriteState, setOwn, searchFiles: search, tryOn, tryItem, untry, isTrying, isOn, playOnce, forget };
 export default ItemVisual;

@@ -1,0 +1,286 @@
+/**
+ * Janela Tecelão (épico 91): faz os visuais que não se consegue, com tecidos de fios raros de monstros. Prévia aprovada: ro-source/docs/tecelao/preview.html.
+ * Contas e pedidos: Tecelao.js. Peças de tela divididas com o Ferreiro: OficioTela.js. Servidor: tecelao.cpp (protocolo no .hpp). Instalado por scripts/mochila/tecelao.py.
+ *
+ * Nada muda de lugar: as três abas estão sempre montadas, cada painel tem altura fixa, e o que não vale fica desligado.
+ */
+import GUIComponent from 'UI/GUIComponent.js';
+import UIManager from 'UI/UIManager.js';
+import Preferences from 'Core/Preferences.js';
+import Armario from 'UI/Components/ArmarioWindow/Armario.js';
+import Banco from 'UI/Components/BancoWindow/Banco.js';
+import OficioKit from 'UI/Components/CraftKit/OficioKit.js';
+import { DUST, ZENY, animaNoHover, desenha, esc, fillSlots, fmt, fold, gira, horas, ing, palco, quanto, slot, tile, zen } from 'UI/Components/CraftKit/OficioTela.js';
+import WorldData from 'UI/Components/Tooltips/WorldData.js';
+import UiTheme from 'UI/Components/UiTheme/UiTheme.js';
+import VirtualList from 'UI/Components/UiTheme/VirtualList.js';
+import WinGuide from 'UI/Components/UiTheme/WinGuide.js';
+import WinMax from 'UI/Components/UiTheme/WinMax.js';
+import WinResize from 'UI/Components/UiTheme/WinResize.js';
+import loadRetry, { RETRY_TEXT } from 'UI/Components/UiTheme/LoadRetry.js';
+import { mountHotkeyControl } from 'Plugins/Ragnarok/HotkeyControl.mjs';
+import Hotkeys from 'Plugins/Ragnarok/HotkeyHub.mjs';
+import T from './Tecelao.js';
+import { topics } from './TecelaoGuia.js';
+import html from './TecelaoWindow.html?raw';
+import base from 'UI/Components/CraftKit/OficioTela.css?raw';
+import css from './TecelaoWindow.css?raw';
+
+const win = new GUIComponent('TecelaoWindow', OficioKit.CSS + base + css);
+win.render = () => html.replace('<!--OFICIO-->', OficioKit.topo('Tecelão', false));
+
+const icon = new GUIComponent('TecelaoIcon', ':host{--ui-mod:#b56a9c;right:3px;top:271px;width:48px;height:48px}button{width:43px;height:43px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}svg{width:28px;height:28px;pointer-events:none}');
+icon.render = () => '<button class="ui-hudbtn" title="Tecelão"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4h9M5 20h9M6.5 4v16M12.5 4v16"/><path style="stroke:var(--ui-gold)" d="M6.5 8.5h6M6.5 12h6M6.5 15.5h6c5 0 2-8 7-9"/></svg></button>';
+icon.needFocus = false;
+icon.mouseMode = GUIComponent.MouseMode.CROSS;
+
+const prefs = Preferences.get('TecelaoWindow', { x: 240, y: 80, w: 0, h: 0, max: false, hotkey: null, kafra: true, tab: 'vis', falta: true, group: 'raro', meta: [], veio: false }, 1.0);
+const save = () => prefs.save?.();
+prefs.group ??= 'raro';   // preferência salva antes de existir
+T.prefs.kafra = prefs.kafra;
+const S = { q: '', lug: '', tec: '', vis: 0, t: 0, n: 1 };
+let keepOpen = false, busy = false, failed = '', resizer = null, maxer = null, guide = null, keyControl = null, vlist = null;
+
+const LUGAR = ['Cabeça, topo', 'Cabeça, meio', 'Cabeça, baixo', 'Capa'];
+const root = () => win.getRoot();
+const $ = s => root().querySelector(s);
+const $$ = s => [...root().querySelectorAll(s)];
+const say = (text, tone = 'ok') => UiTheme.winToast(win, text, tone);
+const setHTML = (box, text) => { const top = box.scrollTop; box.innerHTML = text; fillSlots(box); box.scrollTop = top; };
+const vazio = t => `<div class="ui-empty">${t}</div>`;
+const linha = ([m, n]) => ing(m, n, { nome: T.nome(m), tem: T.have(m), onde: T.origem(m) });
+const raro = id => !!T.visuais.get(id)?.raro;
+const etiqueta = id => `<span class="ui-tag fx ${raro(id) ? 'apelao' : 'visual'}">${raro(id) ? 'Raro' : 'Comum'}</span>`;
+const lugarDe = id => Armario.look(id)?.p ?? 0;
+const MK = [['·', 'Falta tecido'], ['!', 'Dá para fazer'], ['✓', 'Já está no Armário']];
+
+// ---------------------------------------------------------------- Visuais
+function painel() {
+	const box = $('.te-vrec'), id = S.vis;
+	if (!T.visuais.has(id)) { box.innerHTML = `<div class="ui-panel fe-scroll">${vazio('Escolha um visual.')}</div>`; return; }
+	const m = T.pede(id), ft = T.falta(m), ja = T.tem(id), goal = prefs.meta.includes(id), a = T.abates(id);
+	const why = T.longe() ? 'Só dá para fazer perto do tecelão.' : ft.length ? `Falta: ${ft.map(([x]) => T.nome(x)).join(', ')}.` : '';
+	setHTML(box, `<div class="fe-rh">${slot(id)}<span><b class="cut">${esc(T.nome(id))}</b><small class="cut">${LUGAR[lugarDe(id)]}${ja ? ' · já está no Armário' : ''}</small></span>${etiqueta(id)}</div>
+		<div class="fe-look" style="height:200px">${palco(300, 190)}</div>
+		<div class="fe-src"><span class="cut"><b>Do zero:</b> ${fmt(a)} mortes do monstro certo</span><span class="cut">${horas(a)} h de caça, ou ${horas(a / 3)} h com gum</span></div>
+		<div class="ui-panel fe-scroll">${m.map(linha).join('')}</div>
+		<div class="fe-why">${esc(why) || (ja ? 'Fazer de novo dá só o item.' : 'Tudo pronto. Nunca falha.')}</div>
+		<div class="fe-acts"><button class="ui-btn pri" data-make="${id}" ${why || busy ? 'disabled' : ''}>Fazer</button><button class="ui-btn ${goal ? 'on' : ''}" data-goal="${id}">${goal ? 'Na meta ✓' : 'Pôr na meta'}</button></div>`);
+	gira(box.querySelector('.fe-look'), id);
+}
+/** Os grupos da lista: [{ key, title, items }], ou null = sem grupos. */
+function grupos(list) {
+	const bola = k => `<i class="te-bola c${k}"></i>`, de = (keys, of, title) => keys.map(k => ({ key: `${prefs.group}${k}`, title: title(k), items: list.filter(id => of(id) === k) }));
+	if (prefs.group === 'raro') return de([1, 0], id => +raro(id), k => (k ? 'Raros: pedem os três tecidos' : 'Comuns: pedem um tecido só'));
+	if (prefs.group === 'tec') return de([3, 0, 1, 2], id => (raro(id) ? 3 : T.tecDe(id)), k => `${bola(k)}${k === 3 ? 'Os três tecidos' : esc(T.nome(T.tecidos[k]))}`);
+	return prefs.group === 'lug' ? de([0, 1, 2, 3], lugarDe, k => LUGAR[k]) : null;
+}
+function drawVis(keep = false) {
+	const q = fold(S.q.trim()), all = [...T.visuais.values()].filter(p => p.on).map(p => p.id), have = all.filter(T.tem).length;
+	const list = all.filter(id => (!prefs.falta || !T.tem(id)) && (!q || fold(T.nome(id)).includes(q) || String(id) === q) && (S.lug === '' || lugarDe(id) === +S.lug) && (S.tec === '' || (S.tec === '3' ? raro(id) : !raro(id) && T.tecDe(id) === +S.tec)))
+		.sort((a, b) => T.nome(a).localeCompare(T.nome(b), 'pt-BR'));
+	if (!T.visuais.get(S.vis)?.on) S.vis = list[0] || 0;
+	vlist.set(list, keep, grupos(list));
+	$('.te-vn').textContent = `Mostrando ${fmt(list.length)}. O Tecelão faz ${fmt(all.length)}: você tem ${fmt(have)} e faltam ${fmt(all.length - have)}. A cor mostra o tecido.`;
+	painel();
+}
+
+// ---------------------------------------------------------------- Tear
+function drawTear() {
+	const nomes = k => T.fios.filter(f => f.tec === k).map(f => esc(T.nome(f.id))).join(' + ');
+	setHTML($('.te-tecs'), T.tecidos.map((t, k) => `<div class="tc c${k} ${k === S.t ? 'on' : ''}" data-tec="${k}"><div class="te-h">${slot(t)}<span><b class="cut">${esc(T.nome(t))}</b><small class="cut">${nomes(k)}</small></span></div><div class="f"><small>dá para ${fmt(T.dapara(k))}</small><span class="num">você tem ${fmt(T.have(t))}</span></div></div>`).join(''));
+	setHTML($('.te-fios'), `<div class="te-grid">${T.tecidos.map((_t, k) => `<div class="te-par">${T.fios.filter(f => f.tec === k).map(f => `<div class="fio c${k}"><div class="te-h">${slot(f.id)}<span><b class="cut">${esc(T.nome(f.id))}</b><small class="cut">você tem ${fmt(T.have(f.id))}</small></span></div><div class="te-kv"><span>Cai de</span><b class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f))}</b><span>Onde</span><span class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f))}</span><span>Chance</span><span>1 em ${fmt(T.v('chance'))}</span></div><button class="ui-btn sm" data-map="${f.mobs[0][1]}">Ver no Atlas</button></div>`).join('')}</div>`).join('')}</div>`);
+	drawTrec();
+}
+function drawTrec() {
+	const k = S.t, t = T.tecidos[k], max = T.dapara(k), n = S.n = Math.max(1, Math.min(999, S.n)), a = T.abatesTec(), uso = [...T.visuais.values()].filter(x => x.on && !T.tem(x.id) && (x.raro || T.tecDe(x.id) === k)).length;
+	const why = T.longe() ? 'Só dá para tecer perto do tecelão.' : max < n ? 'Falta fio ou Dust para essa quantidade.' : '';
+	setHTML($('.te-trec'), `<div class="fe-rh">${slot(t)}<span><b class="cut">${esc(T.nome(t))}</b><small class="cut">usado em ${fmt(uso)} visuais que você não tem</small></span></div>
+		<div class="fe-src"><span class="cut"><b>Do zero:</b> ${fmt(a)} mortes do monstro certo</span><span class="cut">${horas(a)} h de caça, ou ${horas(a / 3)} h com gum</span></div>
+		<div class="ui-panel fe-scroll">${T.pedeTec(k, n).map(linha).join('')}</div>
+		<div class="ui-panel te-box"><div><span>Quantos</span><span class="ui-num"><button data-n="-1">−</button><input class="te-n" inputmode="numeric" value="${n}"><button data-n="1">+</button></span><button class="ui-btn sm" data-n="max" ${max ? '' : 'disabled'}>Máximo</button><span class="grow"></span><small class="num">dá para ${fmt(max)}</small></div><div><small class="cut">Sai na hora e nunca falha. ${(T.st.extra / 10).toLocaleString('pt-BR')}% de chance de sair um a mais.</small></div></div>
+		<div class="fe-why">${esc(why)}</div>
+		<div class="fe-acts"><button class="ui-btn pri" data-tecer ${why || busy ? 'disabled' : ''}>Tecer</button><button class="ui-btn" data-ver="${k}">Ver os visuais</button></div>`);
+}
+
+// ---------------------------------------------------------------- Meta
+function drawMeta() {
+	const meta = prefs.meta.filter(id => T.visuais.has(id)), total = new Map();
+	for (const id of meta) for (const [m, n] of T.pede(id)) total.set(m, (total.get(m) || 0) + n);
+	const falta = T.tecidos.map(t => Math.max(0, (total.get(t) || 0) - T.have(t))), nt = falta.reduce((a, b) => a + b, 0);
+	const fios = T.fios.map(f => ({ f, q: falta[f.tec] * T.v('fio'), h: T.have(f.id) })).filter(x => x.q), a = fios.reduce((n, x) => n + Math.max(0, x.q - x.h), 0) * T.v('chance');
+	const st = (t, v) => `<div class="ui-stat"><span>${t}</span><b>${v}</b></div>`;
+	$('.te-stats').innerHTML = st('Visuais na meta', fmt(meta.length)) + st('Tecidos que faltam', fmt(nt)) + st('Mortes do monstro certo', fmt(a)) + st('Horas (com gum)', `${horas(a)} (${horas(a / 3)})`) + st('Dust e zeny', `${fmt((total.get(DUST) || 0) + nt * T.v('tdust'))} e ${zen(total.get(ZENY) || 0)}`);
+	setHTML($('.te-goal'), meta.map(id => `<div class="goal">${slot(id)}<span style="min-width:0"><span class="cut">${esc(T.nome(id))}</span><small class="cut">${raro(id) ? 'os três tecidos' : `${T.v('comum')} ${esc(T.nome(T.tecidos[T.tecDe(id)]))}`}</small></span>${etiqueta(id)}<button class="ui-iconbtn" data-goal="${id}" title="Tirar da meta">×</button></div>`).join('') || vazio('Nada na meta. Marque os visuais que você quer.'));
+	setHTML($('.te-need'), !meta.length ? vazio('Aqui aparece onde caçar, do que mais falta para o que menos falta.') : fios.sort((x, y) => (y.q - y.h) - (x.q - x.h)).map(({ f, q, h }) => `<div class="need">${slot(f.id, 'sm')}<b class="cut">${esc(T.nome(f.id))}</b><div class="ui-progress ${h >= q ? 'ok' : ''}" style="--v:${Math.min(100, h / q * 100)}%"><i></i></div><span class="q num">${fmt(h)} / ${fmt(q)}</span><span class="cut" title="${esc(T.mobs(f))}">${esc(T.mobs(f))}</span><small class="cut" title="${esc(T.onde(f))}">${esc(T.onde(f))}</small><button class="ui-btn sm" data-map="${f.mobs[0][1]}">Ver no Atlas</button></div>`).join('') || vazio('Você já tem tecido para tudo o que está na meta.'));
+}
+
+// ---------------------------------------------------------------- desenho geral
+const DRAW = { vis: () => drawVis(true), tear: drawTear, meta: drawMeta };
+function drawTop() {
+	const s = T.st, near = $('.te-near'), n = OficioKit.npc(s.npc, { quem: 'tecelão', fazer: 'tecer e fazer visuais', admin: s.admin }), l = s.npc.l?.[0];
+	OficioKit.nivel(root(), { ...s, titulo: 'Tecelão' });
+	near.disabled = !n || !l;
+	near.textContent = !n ? 'Perto do tecelão' : l ? 'Ver onde está o tecelão' : 'Nenhum tecelão no mundo';
+	near.title = n ? n.texto.replace(/<[^>]+>/g, '') : s.npc.on ? 'Dá para tecer e fazer visuais' : 'O servidor não pede um tecelão por perto';
+	near.dataset.map = l && n ? l[1] : '';
+	$('.te-goadm').disabled = !s.admin;
+	$('.te-mc').textContent = prefs.meta.length;
+}
+function draw() {
+	if (!win.__active) return;
+	for (const b of $$('.te-tabs button')) b.classList.toggle('on', b.dataset.t === prefs.tab);
+	for (const p of $$('.fe-pane')) p.hidden = p.dataset.p !== prefs.tab;
+	if (!T.st || !T.cat) {
+		const box = $(`.fe-pane[data-p="${prefs.tab}"] .fe-rec`) || $('.te-goal');
+		box.innerHTML = `<div class="ui-panel fe-scroll">${failed ? `<div class="ui-empty"><button class="ui-btn te-retry">${esc(/ligue|desligad/i.test(failed) ? failed : RETRY_TEXT)}</button></div>` : vazio('Lendo do servidor…')}</div>`;
+		return;
+	}
+	drawTop();
+	const sel = $('[data-f="tec"]');
+	if (sel.dataset.v !== String(T.cat.v)) { sel.dataset.v = T.cat.v; sel.innerHTML = '<option value="">Todo tecido</option>' + T.tecidos.map((t, k) => `<option value="${k}">${esc(T.nome(t))}</option>`).join('') + '<option value="3">Raros (os três)</option>'; sel.value = S.tec; }
+	DRAW[prefs.tab]();
+}
+async function refresh() {
+	failed = '';
+	await loadRetry(() => T.load(), { alive: () => win.__active, onFail: e => { failed = e.message; draw(); } });
+	if (!T.cat || prefs.veio) return;
+	prefs.veio = true;   // uma vez: os visuais que estavam na meta do Ferreiro
+	const old = Preferences.get('FerreiroWindow', { meta: [] }, 1.0).meta || [];
+	prefs.meta = [...new Set([...prefs.meta, ...old.filter(id => T.visuais.has(id))])];
+	save();
+	draw();
+}
+
+// ---------------------------------------------------------------- ações
+async function act(run) {
+	if (busy) return;
+	busy = true;
+	draw();
+	try { await run(); } catch (e) { say(e.message, 'bad'); }
+	busy = false;
+	await T.load().catch(() => {});
+	draw();
+}
+const subiu = ([a, b]) => (b > a ? ` Tecelão no nível ${b}!` : '');
+const origem = () => (prefs.kafra ? 1 : 0);
+async function fazer(id) {
+	const gasto = T.pede(id).map(([m, n]) => `${quanto(m, n)} ${m === DUST ? 'Dust' : m === ZENY ? 'zeny' : T.nome(m)}`).join(', ');
+	if (!await UiTheme.winConfirm(win, { title: `Fazer ${T.nome(id)}?`, text: `Gasta ${gasto}. Não tem volta.${T.tem(id) ? ' Este visual já está no seu Armário.' : ''}`, ok: 'Fazer' })) return;
+	await act(async () => {
+		const r = await T.gastar(`fazer ${id} ${origem()}`);
+		if (prefs.meta.includes(id)) { prefs.meta = prefs.meta.filter(x => x !== id); save(); }
+		if (r.reg) await Armario.load().catch(() => {});
+		say(`${T.nome(id)} feito.${r.reg ? ' Já está no Armário, e o item, na mochila.' : ' O item está na mochila.'}${subiu(r.lv)}`);
+	});
+}
+const tecer = () => act(async () => {
+	const r = await T.gastar(`tecer ${S.t} ${S.n} ${origem()}`);
+	S.n = 1;
+	say(`${fmt(r.n)} ${T.nome(r.item)} na mochila${r.extra ? `, ${fmt(r.extra)} a mais` : ''}, +${fmt(r.xp)} EXP.${subiu(r.lv)}`);
+});
+function goal(id) {
+	const on = !prefs.meta.includes(id);
+	prefs.meta = on ? [...prefs.meta, id] : prefs.meta.filter(x => x !== id);
+	save();
+	say(on ? `${T.nome(id)} entrou na meta.` : 'Saiu da meta.');
+	draw();
+}
+T.onChange(() => draw());
+Armario.onChange(() => { if (win.__active && T.st && !busy) draw(); });
+Banco.onChange(() => { if (win.__active && T.st && !busy) draw(); });
+
+// ---------------------------------------------------------------- janela
+win.setTransport = T.setTransport;
+/** "@@event tecelao catalogo" (o admin mudou a lista) e "npc 0|1" (chegou perto ou se afastou). */
+win.serverEvent = function (text) {
+	if (/^catalogo/.test(text)) T.catalogChanged();
+	else if (/^npc/.test(text) && win.__active) T.load().catch(() => {});
+};
+win.open = function () { keepOpen = true; if (!this.__active) this.append(); refresh(); Banco.load().catch(() => {}); if (!Armario.data) Armario.load().catch(() => {}); };
+win.close = function () { keepOpen = false; this.remove(); };
+win.toggle = function () { if (this.__active) this.close(); else this.open(); };
+/** Abre direto num visual. */
+win.openAt = function (id) { this.open(); prefs.tab = 'vis'; S.vis = Number(id); draw(); };
+function onClick(event) {
+	const t = s => event.target.closest(s);
+	let x;
+	if (t('.te-close')) win.close();
+	else if (t('.te-help')) guide.open();
+	else if (t('.te-retry')) { failed = ''; draw(); refresh(); }
+	else if (t('button:disabled')) return;
+	else if ((x = t('[data-t]'))) { prefs.tab = x.dataset.t; save(); draw(); }
+	else if (!T.st) return;
+	else if (t('.te-goadm')) globalThis.__tecelaoAdmin?.open();
+	else if ((x = t('[data-make]'))) fazer(+x.dataset.make);
+	else if ((x = t('[data-goal]'))) goal(+x.dataset.goal);
+	else if (t('[data-tecer]')) tecer();
+	else if ((x = t('[data-ver]'))) { S.tec = x.dataset.ver; $('[data-f="tec"]').value = S.tec; prefs.tab = 'vis'; save(); draw(); }
+	else if ((x = t('[data-n]'))) { S.n = x.dataset.n === 'max' ? T.dapara(S.t) : S.n + +x.dataset.n; drawTrec(); }
+	else if ((x = t('[data-map]'))) { if (x.dataset.map) WorldData.actions?.open?.(x.dataset.map); }
+	else if ((x = t('[data-where]')) && !t('.islot')) { const id = +x.dataset.where, k = T.tecidos.indexOf(id), f = T.fios.find(y => y.id === id); if (k >= 0) { S.t = k; prefs.tab = 'tear'; draw(); } else if (f) WorldData.actions?.open?.(f.mobs[0][1]); else Banco.open(id); }
+	else if ((x = t('[data-tec]')) && !t('.islot')) { S.t = +x.dataset.tec; S.n = 1; drawTear(); }
+	else if ((x = t('.te-vlist [data-id]'))) { S.vis = +x.dataset.id; vlist.sync(); painel(); }
+}
+function onChange(event) {
+	const n = event.target, f = n.dataset.f;
+	if (n.classList.contains('te-kafra')) { prefs.kafra = T.prefs.kafra = n.checked; save(); T.load().catch(e => say(e.message, 'bad')); }
+	else if (n.classList.contains('te-n')) { S.n = Number(n.value.replace(/\D/g, '')) || 1; drawTrec(); }
+	else if (!T.st) return;
+	else if (f === 'lug' || f === 'tec') { S[f] = n.value; drawVis(); }
+	else if (f === 'group') { prefs.group = n.value; save(); drawVis(); }
+	else if (f === 'falta') { prefs.falta = n.checked; save(); drawVis(); }
+}
+win.init = function () {
+	const r = this.getRoot(), f = k => r.querySelector(`[data-f="${k}"]`);
+	this._host.style.left = `${prefs.x}px`; this._host.style.top = `${prefs.y}px`;
+	this.draggable('.te-title');
+	r.querySelector('.te-kafra').checked = prefs.kafra;
+	f('lug').innerHTML = '<option value="">Todo lugar</option>' + LUGAR.map((l, n) => `<option value="${n}">${l}</option>`).join('');
+	f('falta').checked = prefs.falta;
+	f('group').value = prefs.group;
+	vlist = VirtualList.attach(r.querySelector('.te-vlist'), { h: 118, w: 98, settle: desenha, sync: (el, id) => el.classList.toggle('on', id === S.vis),
+		empty: () => (prefs.falta ? 'Nenhum visual falta com esses filtros.' : 'Nenhum visual com esses filtros. O administrador pode incluir mais.'),
+		make: id => { const m = T.marca(id); return tile(id, `<span class="mk m${m}" title="${MK[m][1]}">${MK[m][0]}</span><span class="te-dot c${raro(id) ? 3 : T.tecDe(id)}" title="${raro(id) ? 'Os três tecidos' : esc(T.nome(T.tecidos[T.tecDe(id)]))}"></span>`); } });
+	animaNoHover(r.querySelector('.te-vlist'));
+	guide = WinGuide.attach(win, { title: 'Como funciona o Tecelão', topics: () => topics(T), paint: fillSlots, go: where => { if (where.startsWith('map:')) WorldData.actions?.open?.(where.slice(4)); else { prefs.tab = where; draw(); } } });
+	r.addEventListener('click', onClick);
+	r.addEventListener('change', onChange);
+	let typing = 0;
+	r.addEventListener('input', event => { if (event.target.dataset.f !== 'q') return; S.q = event.target.value; clearTimeout(typing); typing = setTimeout(() => { if (win.__active && T.st) drawVis(); }, 150); });
+	r.addEventListener('keydown', event => { if (event.target.matches('input, select') && event.key !== 'Escape') { event.stopPropagation(); if (event.key === 'Enter') event.target.blur(); } });
+	const box = () => r.querySelector('#TecelaoWindow');
+	resizer = WinResize.attach(this, { box, prefs, min: { w: 1120, h: 680 }, onResize: () => vlist.paint() });
+	maxer = WinMax.attach(this, { box, prefs, restore: () => resizer.apply(), onChange: () => vlist.paint() });
+	keyControl = mountHotkeyControl({ root: r, record: r.querySelector('.te-key'), clear: r.querySelector('.te-key-clear'), theme: 'dark', get: hotkey.key, set: hotkey.set });
+};
+win.onAppend = function () { resizer?.apply(); maxer?.apply(); draw(); };
+win.onKeyDown = function (event) {
+	if (event.key !== 'Escape') return true;
+	const open = $$('.ui-dialog').find(d => !d.hidden);
+	if (open) open.hidden = true; else this.close();
+	return false;
+};
+win.onRemove = function () {
+	keyControl?.cancel?.();
+	guide?.close();
+	if (!maxer?.on()) { prefs.x = this._host.offsetLeft; prefs.y = this._host.offsetTop; }
+	save();
+};
+/** Troca de personagem do grupo: a mochila é de outro; nível, Kafra e Armário são da conta. */
+win.onTrocaPersonagem = function () { T.forget(); if (this.__active) { draw(); refresh(); } };
+
+icon.init = function () {
+	const b = this.getRoot().querySelector('button');
+	b.addEventListener('mousedown', event => event.stopImmediatePropagation());
+	b.addEventListener('click', () => win.toggle());
+};
+icon.onAppend = function () { if (keepOpen && !win.__active) { win.append(); refresh(); } };
+globalThis.__tecelaoWindow = win;
+export const tecelaoIcon = UIManager.addComponent(icon);
+const hotkey = Hotkeys.register({
+	id: 'tecelao.open', label: 'Abrir o Tecelão', module: 'Tecelão', group: 'midgard', icon: tecelaoIcon,
+	legacy: { prefs, field: 'hotkey' }, when: () => icon.__active, run: () => win.toggle(),
+});
+
+export default UIManager.addComponent(win);

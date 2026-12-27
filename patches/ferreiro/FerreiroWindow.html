@@ -1,0 +1,41 @@
+<div id="FerreiroWindow" class="ui-win">
+	<div class="ui-win-title fe-title" title="Duplo clique: maximizar ou restaurar"><span class="ui-title-text">Ferreiro</span><button class="ui-titlebtn fe-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x fe-close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body">
+		<div class="fe-top"><!--OFICIO-->
+			<button class="ui-btn fe-near" disabled></button><span class="grow"></span>
+			<span class="ui-select fe-cls" title="As versões dos sets e a lista de peças seguem esta classe"><select></select></span>
+			<label class="ui-switch" title="Conta e usa o que está nas páginas da Kafra, sem retirar antes"><input type="checkbox" class="fe-kafra"><i></i>Usar a Kafra</label>
+			<button class="ui-btn fe-goadm" title="Só administradores">Administrar…</button>
+		</div>
+		<div class="ui-tabs fe-tabs"><button data-t="sets">Sets</button><button data-t="pecas">Peças</button><button data-t="ling">Fornalha</button><button data-t="meta">Meta <span class="c num fe-mc">0</span></button></div>
+		<div class="fe-pane p-sets" data-p="sets" hidden>
+			<div class="fe-col"><span class="ui-select"><select data-f="sfx"></select></span><div class="ui-panel fe-scroll fe-sets"></div></div>
+			<div class="fe-col">
+				<div class="fe-shead"><h2><span class="cut fe-sname"></span><span class="fe-stag"></span><span class="grow"></span><span class="ui-select"><select class="fe-var" title="Versão do set"></select></span></h2><p class="fe-stext"></p></div>
+				<div class="ui-panel fe-doll"><div class="fe-dc fe-left"></div><div class="fe-look"><canvas width="128" height="196"></canvas><button class="ui-iconbtn fe-turn l" data-turn="-1" title="Girar. Também dá para arrastar o personagem">‹</button><button class="ui-iconbtn fe-turn r" data-turn="1" title="Girar. Também dá para arrastar o personagem">›</button><small>visual do set</small></div><div class="fe-dc fe-right"></div></div>
+				<div class="ui-panel fe-scroll fe-bon"></div>
+				<div class="fe-sum"></div>
+			</div>
+			<div class="fe-rec" data-rec="sets"></div>
+		</div>
+		<div class="fe-pane p-list" data-p="pecas" hidden>
+			<div class="fe-col">
+				<div class="fe-bar"><input data-ui-search type="search" data-f="q" placeholder="Nome ou ID da peça"><span class="ui-select"><select data-f="lug"></select></span><span class="ui-select"><select data-f="fx"></select></span><label class="ui-switch" title="Esconde o que a classe escolhida no alto não usa"><input type="checkbox" data-f="cls"><i></i>Só da classe</label></div>
+				<div class="ui-panel fe-scroll fe-plist"></div><small class="num fe-count fe-pn"></small>
+			</div>
+			<div class="fe-rec" data-rec="pecas"></div>
+		</div>
+		<div class="fe-pane p-list" data-p="ling" hidden>
+			<div class="fe-col">
+				<div class="fe-fornos"></div>
+				<div class="ui-panel fe-scroll fe-lings"></div>
+			</div>
+			<div class="fe-rec fe-lrec"></div>
+		</div>
+		<div class="fe-pane p-meta" data-p="meta" hidden>
+			<div class="fe-stats"></div>
+			<div class="fe-goals"><div class="ui-panel fe-goal"></div><div class="ui-panel fe-need"></div></div>
+		</div>
+	</div>
+	<div class="ui-win-foot"><span class="fe-keys">Atalho: <button class="fe-key"></button><button class="fe-key-clear">Limpar</button></span><span class="grow"></span><span class="ui-muted">As peças nascem sem afixo. Nenhuma receita gasta equipamento.</span></div>
+</div>

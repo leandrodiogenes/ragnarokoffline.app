@@ -1,0 +1,90 @@
+/**
+ * UI/Components/TecelaoWindow/Tecelao.js — os dados e as contas do Tecelão (épico 91), sem tela. A janela (TecelaoWindow.js) e o admin (TecelaoAdmin.js) leem daqui.
+ * O servidor confere e gasta tudo; aqui se refaz a mesma conta para mostrar. Protocolo: tecelao.hpp.
+ *
+ *   T.load()   T.onChange(fn)   T.ask(linha)   T.gastar(linha) = com senha
+ *   T.visuais Map id -> { id, raro, on }   T.fios [{ id, tec, mobs: [[monstro, mapa]] }]   T.tecidos [id, id, id]   T.v(chave) = configuração de agora
+ *   T.pede(id, raro?) e T.pedeTec(k, n) -> [[material, qtd]], com DUST e ZENY no lugar do id   T.falta(lista)   T.tem(id) = já está no Armário
+ */
+import Armario from 'UI/Components/ArmarioWindow/Armario.js';
+import Banco from 'UI/Components/BancoWindow/Banco.js';
+import { stockOf } from 'UI/Components/CraftKit/CraftKit.js';
+import { DUST, ZENY } from 'UI/Components/CraftKit/OficioTela.js';
+import { mobName } from 'UI/Components/CacadasWindow/CacadasShared.js';
+import { mapLabel } from 'UI/Components/Tooltips/MobTooltip.js';
+
+let transport = null, loading = null, stock = null;
+export let cat = null, st = null, visuais = new Map(), fios = [], tecidos = [], error = '';
+const listeners = new Set();
+export const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
+const emit = what => { for (const fn of listeners) { try { fn(what); } catch (e) { console.error('[Tecelao]', e); } } };
+export function setTransport(fn) { transport = fn; }
+export async function ask(line, timeout = 20000) {
+	if (!transport) throw Error('Servidor indisponível.');
+	const text = String(await transport('tecui', line, timeout)), cut = text.indexOf('|');
+	if (text.slice(0, cut) !== 'ok') throw Error(text.slice(cut + 1) || 'Resposta inválida do servidor.');
+	return JSON.parse(text.slice(cut + 1) || '1');
+}
+export async function gastar(line) {
+	const key = `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+	try { return await ask(`${line} ${key}`); } catch (e) {
+		if (!/timeout|tempo|timed/i.test(e.message)) throw e;
+		return ask(`${line} ${key}`);
+	}
+}
+/** Kafra ligada ou não: preferência da janela. */
+export const prefs = { kafra: true };
+export function load() {
+	return loading ||= (async () => {
+		const now = await ask(`estado ${prefs.kafra ? 1 : 0}`);
+		if (!cat || cat.v !== now.cat) {
+			cat = await ask('catalogo');
+			fios = cat.f.map(([id, tec, mobs]) => ({ id, tec, mobs }));
+			tecidos = cat.t;
+			visuais = new Map(cat.i.map(([id, raro, on]) => [id, { id, raro: !!raro, on: !!on }]));
+		}
+		st = now;
+		stock = stockOf(now, prefs.kafra);
+		error = '';
+		emit('estado');
+		return now;
+	})().catch(e => { error = e.message; emit('erro'); throw e; }).finally(() => { loading = null; });
+}
+let later = 0;
+export function catalogChanged() { if (!cat) return; clearTimeout(later); later = setTimeout(() => load().catch(() => {}), 500); }
+export function forget() { st = null; stock = null; }
+
+// ---------------------------------------------------------------- contas (as mesmas do servidor)
+export const v = k => cat?.cfg[k]?.[0] ?? 0;
+export const nome = m => (m === DUST ? 'Essence Dust' : m === ZENY ? 'Zeny' : Banco.name(m));
+export const tecDe = id => id % 3;
+const list = l => l.filter(([, n]) => n > 0);
+export function pede(id, raro = !!visuais.get(id)?.raro) {
+	const n = v(raro ? 'raro' : 'comum');
+	return list([...tecidos.map((t, k) => [t, raro ? Math.floor(n / 3) + (k < n % 3 ? 1 : 0) : tecDe(id) === k ? n : 0]), [DUST, v(raro ? 'rdust' : 'cdust')], [ZENY, v(raro ? 'rzeny' : 'czeny')]]);
+}
+export const pedeTec = (k, n = 1) => list([...fios.filter(f => f.tec === k).map(f => [f.id, v('fio') * n]), [DUST, v('tdust') * n]]);
+export const have = m => (m === DUST ? st?.dust : m === ZENY ? st?.zeny : stock?.have(m)) || 0;
+export const falta = l => l.filter(([m, n]) => have(m) < n);
+export const dapara = k => Math.max(0, Math.min(...pedeTec(k).map(([m, n]) => Math.floor(have(m) / n))));
+export const tem = id => { const l = Armario.look(id); return !!l && !!Armario.data?.have.has(l.key); };
+/** 2 já tem, 1 dá para fazer agora, 0 falta tecido. */
+export const marca = id => (tem(id) ? 2 : falta(pede(id)).length ? 0 : 1);
+/** Mortes do monstro certo, do zero. */
+export const abatesTec = () => fios.filter(f => f.tec === 0).length * v('fio') * v('chance');
+export const abates = id => pede(id).reduce((n, [m, q]) => n + (tecidos.includes(m) ? q : 0), 0) * abatesTec();
+export const longe = () => !!st?.npc.on && !st.npc.ok;
+
+/** O fio, para mostrar: quem dá e onde. */
+export const mobs = f => f.mobs.map(([m]) => mobName(m)).join(' e ');
+export const onde = f => [...new Set(f.mobs.map(([, m]) => mapLabel(m)))].join(' e ');
+export function origem(m) {
+	const f = fios.find(x => x.id === m);
+	return f ? `${mobs(f)}, 1 em ${v('chance').toLocaleString('pt-BR')}` : tecidos.includes(m) ? 'aba Tear' : m === DUST ? 'Reciclagem' : '';
+}
+
+const T = {
+	get cat() { return cat; }, get st() { return st; }, get visuais() { return visuais; }, get fios() { return fios; }, get tecidos() { return tecidos; }, get error() { return error; },
+	setTransport, ask, gastar, load, onChange, catalogChanged, forget, prefs, v, nome, tecDe, pede, pedeTec, have, falta, dapara, tem, marca, abatesTec, abates, longe, mobs, onde, origem,
+};
+export default T;

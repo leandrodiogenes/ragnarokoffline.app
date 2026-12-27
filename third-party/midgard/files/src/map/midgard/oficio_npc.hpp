@@ -1,4 +1,4 @@
-// Midgard -- NPC que atende um ofício (#1437): com "Fazer só com o NPC" ligado, a Alquimia e a Cozinha só fabricam depois de falar com ele e enquanto
+// Midgard -- NPC que atende um ofício (#1437): com "Fazer só com o NPC" ligado, a Alquimia, a Cozinha e o Ferreiro só fabricam depois de falar com ele e enquanto
 // o personagem está por perto. As janelas continuam abrindo de qualquer lugar. O ofício é marcado no Editor de NPCs (campo O, npcedit.hpp).
 //
 // Ofício novo: uma linha em OFICIOS (aqui) e uma em OFICIOS (NpcTexto.js); no módulo dele, a chave de configuração "npc", oficio_recusa() antes de
@@ -22,7 +22,7 @@ struct s_oficio {
 	const char* quem;     ///< como o jogador o chama
 	const char* janela;   ///< registro do JanelaHub: o NPC que abre esta janela já nasce com o ofício
 };
-constexpr s_oficio OFICIOS[] = { { "alquimia", "alquimista", "Alquimia" }, { "cozinha", "cozinheiro", "Cozinha" } };
+constexpr s_oficio OFICIOS[] = { { "alquimia", "alquimista", "Alquimia" }, { "cozinha", "cozinheiro", "Cozinha" }, { "ferreiro", "ferreiro", "Ferreiro" }, { "tecelao", "tecelão", "Tecelao" } };
 constexpr int32 OFICIO_PERTO = 15;   ///< células entre o personagem e o NPC
 
 const s_oficio* oficio_of(const std::string& key);

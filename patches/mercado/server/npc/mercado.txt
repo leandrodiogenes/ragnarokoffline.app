@@ -840,6 +840,8 @@ S_Mine:
 // "" = pode anunciar; senão a mensagem de erro
 S_CanList:
 	if (getarg(1) == midgard_config_int("caixa", "item_id", 59910)) return "err|A Caixa de Itens não pode ser anunciada (#188).";
+	.@fer$ = mercado_api("ferreiro", getarg(1));
+	if (.@fer$ == "1" || .@fer$ == "2") return "err|" + (.@fer$ == "2" ? "O Tecelão usa ou faz " : "O Ferreiro faz ") + getitemname(getarg(1)) + ": não vai para o Mercado.";
 	if (!.an_rep && callsub(S_Mine, getarg(0), getarg(1), "a")) return "err|Você já tem um anúncio de " + getitemname(getarg(1)) + " (anúncio repetido desligado no Admin).";
 	if (!.an_ord && callsub(S_Mine, getarg(0), getarg(1), "o")) return "err|Você tem uma ordem de compra de " + getitemname(getarg(1)) + ": não dá para anunciar e comprar o mesmo item ao mesmo tempo.";
 	return "";
@@ -972,6 +974,8 @@ S_Ordem:
 	.@pr = getarg(2);
 	.@aid = contaprincipal();
 	if (!$@mci_r[.@id]) return "err|O mercado ainda não negocia esse item.";
+	.@fer$ = mercado_api("ferreiro", .@id);
+	if (.@fer$ == "1" || .@fer$ == "2") return "err|" + (.@fer$ == "2" ? "O Tecelão usa ou faz " : "O Ferreiro faz ") + getitemname(.@id) + ": não vai para o Mercado.";
 	// Referência 1 = linha sem preço na tabela: a ordem sairia quase de graça. Preço no Admin libera.
 	if ($@mci_r[.@id] <= 1 && $@mci_ovr[.@id] <= 0) return "err|Sem preço de referência para " + getitemname(.@id) + ": ordem de compra bloqueada. Defina o preço no Painel Admin para liberar.";
 	if (.@q < 1 || .@pr < 1) return "err|Preço e quantidade precisam ser maiores que zero.";

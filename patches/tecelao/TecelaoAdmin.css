@@ -1,0 +1,13 @@
+:host { --ui-mod: #b56a9c; }
+#TecelaoAdmin { width: 1240px; height: 780px; display: flex; flex-direction: column; overflow: hidden; }
+.fe-pane.p-adm { grid-template-columns: minmax(0, 1fr) 340px; }
+.ta-desc { height: 16px; flex: none; }
+.fe-bar .ui-select { width: 170px; }
+.ta-act { flex: none; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 8px; background: var(--ui-panel); }
+.ta-act .n { width: 110px; }
+.ta-in { width: 160px; text-align: right; }
+.r-inc { grid-template-columns: 34px minmax(0, 1.4fr) 120px minmax(0, 1fr) 118px 44px 70px; cursor: default; }
+.kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 10px; flex: none; }
+.kv > span:nth-child(odd) { color: var(--ui-tx-3); }
+.ta-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-content: start; }
+.ta-cards .ui-num input { width: 74px; }

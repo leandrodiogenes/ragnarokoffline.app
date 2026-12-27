@@ -36,6 +36,8 @@ export const blankLife = () => ({ base: 0, turn: false, mute: false, quiet: [], 
 export const OFICIOS = [
 	{ key: 'alquimia', nome: 'Alquimista', janela: 'Alquimia', faz: 'fazer alquimia' },
 	{ key: 'cozinha', nome: 'Cozinheiro', janela: 'Cozinha', faz: 'cozinhar' },
+	{ key: 'ferreiro', nome: 'Ferreiro', janela: 'Ferreiro', faz: 'usar a fornalha e fazer peças' },
+	{ key: 'tecelao', nome: 'Tecelão', janela: 'Tecelao', faz: 'tecer e fazer visuais' },
 ];
 /** Ele abre esta janela, direto, pela conversa ou pelo script? */
 export const opens = (n, janela) => (n.kind === 'janela' ? n.window === janela : n.kind === 'conversa' ? n.pages.some(p => (p.opts.length ? p.opts.map(o => o.go) : [p.go]).some(g => g.t === 'w' && g.window === janela))

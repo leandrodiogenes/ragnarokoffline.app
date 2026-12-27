@@ -1,0 +1,72 @@
+/* Peças de tela das janelas de ofício com peças e visuais (Ferreiro e Tecelão, OficioTela.js): só o que o kit não tem. A cor do módulo (--ui-mod) fica na janela. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.ui-win-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.grow { flex: 1; }
+.cut { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.num { font-variant-numeric: tabular-nums; }
+.ui-win small { color: var(--ui-tx-3); font-size: calc(var(--ui-fs) - 2px); }
+.fe-pane { flex: 1; min-height: 0; display: grid; gap: var(--ui-gap); }
+.fe-pane > * { min-width: 0; min-height: 0; }
+.fe-col { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.fe-bar { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; }
+.fe-bar .ui-search { flex: 1; min-width: 120px; }
+.fe-bar .ui-select { flex: none; }
+.fe-scroll { flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; }
+.fe-count { height: 16px; flex: none; }
+.islot { width: 34px; height: 34px; }
+.islot.sm { width: 28px; height: 28px; }
+.fx { --t: var(--ui-tx-3); }
+.fx.medio { --t: var(--ui-ok); }
+.fx.forte { --t: var(--ui-info); }
+.fx.apelao { --t: var(--ui-gold); }
+.fx.visual { --t: var(--ui-trait); }
+.ui-tag.fx { width: 74px; justify-content: center; flex: none; }
+.fe-row { display: grid; gap: 10px; align-items: center; height: 44px; padding: 0 10px; border-bottom: 1px solid var(--ui-line); cursor: pointer; }
+.fe-row:hover { background: var(--ui-tile-h); }
+.fe-row.on { background: var(--ui-sel); box-shadow: inset 3px 0 0 var(--ui-ac); }
+.fe-tile { width: 92px; height: 112px; border: 1px solid var(--ui-line); border-radius: 7px; background: var(--ui-tile); cursor: pointer; overflow: hidden; margin-top: 6px; }
+.fe-tile:hover { background: var(--ui-tile-h); }
+.fe-tile.on { border-color: var(--ui-ac); background: var(--ui-sel); }
+.fe-tile canvas { display: block; margin: 3px auto 0; width: 80px; height: 84px; }
+.fe-tile small { display: block; text-align: center; padding: 0 4px; }
+.mk { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 var(--ui-font); color: var(--ui-bg); background: var(--t); }
+.mk.m2 { --t: var(--ui-ok); }
+.mk.m1 { --t: var(--ui-warn); }
+.mk.m0 { --t: var(--ui-tx-3); }
+.fe-tile .mk { position: absolute; right: 4px; top: 4px; z-index: 1; }
+.ck { width: 16px; height: 16px; border: 1px solid var(--ui-line-2); border-radius: 4px; background: var(--ui-field); display: grid; place-items: center; font: 700 11px/1 var(--ui-font); color: transparent; }
+.sel > .ck { background: var(--ui-ac); border-color: var(--ui-ac); color: var(--ui-on-ac); }
+.fe-tile .ck { position: absolute; left: 4px; top: 4px; }
+.fe-rec { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.fe-rh { height: 52px; flex: none; display: flex; gap: 10px; align-items: center; }
+.fe-rh > span { min-width: 0; flex: 1; }
+.fe-rh .islot { width: 46px; height: 46px; flex: none; }
+.fe-rh .islot > img.is-img { width: 36px; height: 36px; }
+.fe-rh b { font-size: calc(var(--ui-fs) + 1px); }
+.fe-src { height: 40px; flex: none; overflow: hidden; color: var(--ui-tx-2); line-height: 1.5; }
+.fe-lines { height: 168px; flex: none; padding: 6px 10px; color: var(--ui-tx-2); overflow-y: auto; line-height: 1.4; }
+.fe-look { display: grid; place-items: center; border-radius: 8px; background: var(--ui-well); overflow: hidden; position: relative; flex: none; }
+.fe-look canvas { cursor: pointer; touch-action: none; }
+.fe-turn { position: absolute; top: calc(50% - 14px); z-index: 1; opacity: .55; }
+.fe-look:hover .fe-turn { opacity: 1; }
+.fe-turn.l { left: 6px; }
+.fe-turn.r { right: 6px; }
+.fe-look small { position: absolute; bottom: 6px; left: 4px; right: 4px; text-align: center; }
+.fe-ing { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: center; height: 38px; padding: 0 9px; border-bottom: 1px solid var(--ui-line); }
+.fe-ing[data-where] { cursor: pointer; }
+.fe-ing[data-where]:hover { background: var(--ui-tile-h); }
+.fe-ing .q { text-align: right; min-width: 104px; }
+.fe-ing .q.ok { color: var(--ui-ok); }
+.fe-ing .q.no { color: var(--ui-bad); }
+.fe-glyph { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--ui-slot-line); background: var(--ui-slot-bg); font-weight: 700; color: var(--ui-zeny); }
+.fe-glyph.dust { color: var(--ui-trait); }
+.fe-why { height: 36px; flex: none; color: var(--ui-tx-3); line-height: 1.35; overflow: hidden; }
+.fe-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
+.fe-bon { padding: 2px 0; }
+.fe-bon .g { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--ui-line); align-items: center; color: var(--ui-tx-2); }
+.fe-bon .g.full { color: var(--ui-tx); }
+.fe-bon .is { display: flex; gap: 4px; flex-wrap: wrap; }
+.fe-bon .has { border-color: var(--ui-ok); }
+.ui-maxed { border-radius: 0 !important; }
+.fe-keys { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-tx-3); }

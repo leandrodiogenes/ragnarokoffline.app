@@ -85,6 +85,8 @@ void caixas_abrir(map_session_data* sd, const char* box, int32 self);
 void caixas_boxes_changed();
 /// Item criado que vai ser excluído: sai de todas as listas; se é uma caixa, a lista dela também. false = o banco recusou.
 bool caixas_item_gone(uint32 id);
+/// Liga ou desliga um item no sorteio de uma caixa nossa, se ele estiver nela (Ferreiro, épico 88). false = não está ou não gravou.
+bool caixas_liga(const char* box, int32 item, bool on);
 /// Uma caixa nossa vista de fora (Banco de itens, #1310): o que sai dela agora e quanto cai.
 struct s_box_view {
 	std::string key;       ///< chave da lista ("t6", "arsenal", "2912355")

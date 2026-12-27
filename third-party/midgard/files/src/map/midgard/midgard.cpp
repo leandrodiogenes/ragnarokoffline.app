@@ -58,6 +58,8 @@
 #include "item_guard.hpp"
 #include "alquimia.hpp"
 #include "cozinha.hpp"
+#include "ferreiro.hpp"
+#include "tecelao.hpp"
 #include "forge.hpp"
 #include "album.hpp"
 #include "armario.hpp"
@@ -941,10 +943,36 @@ const std::vector<s_step>& core_steps() {
 			" PRIMARY KEY (`account_id`)"
 			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
 		} },
-		// Álbum (#1479): 30 combos com carta de MVP. Linhas geradas por docs/album/gerar_combos_mvp.py --sql; depois ficam editáveis pela janela (GM).
 		{ 54, "Armário: visual novo até ser visto", {   // o que já estava registrado entra como visto
 			"ALTER TABLE `midgard_armario_visual` ADD COLUMN `novo` tinyint unsigned NOT NULL DEFAULT 0 AFTER `item_id`",
 		} },
+		{ 55, "Ferreiro: peças e sets", {   // ferreiro.hpp; nome, texto, grupo e vars em encodeURIComponent
+			"CREATE TABLE IF NOT EXISTS `midgard_ferreiro_item` ("
+			" `item_id` int unsigned NOT NULL,"
+			" `faixa` tinyint unsigned NOT NULL,"
+			" `ativo` tinyint unsigned NOT NULL DEFAULT 1,"
+			" `so` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `dung` int unsigned NOT NULL DEFAULT 0,"
+			" `grupo` varchar(240) NOT NULL DEFAULT '',"
+			" `por` varchar(32) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"CREATE TABLE IF NOT EXISTS `midgard_ferreiro_set` ("
+			" `id` varchar(24) NOT NULL,"
+			" `nome` varchar(240) NOT NULL,"
+			" `faixa` tinyint unsigned NOT NULL,"
+			" `nivel` smallint unsigned NOT NULL,"
+			" `texto` varchar(1000) NOT NULL DEFAULT '',"
+			" `vars` text NOT NULL,"
+			" `ativo` tinyint unsigned NOT NULL DEFAULT 1,"
+			" `ordem` smallint unsigned NOT NULL DEFAULT 0,"
+			" `por` varchar(32) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+		} },
+		// Álbum (#1479): 30 combos com carta de MVP. Linhas geradas por docs/album/gerar_combos_mvp.py --sql; depois ficam editáveis pela janela (GM).
 		{ 56, "combos do album com carta de MVP", {
 			"INSERT IGNORE INTO `midgard_album_combo_def` (`combo_id`, `name`, `need`, `cards`, `bonus`, `script`, `updated_at`) VALUES "
 			"(1033,'Passos da Raposa',3,'4131,27081,4159,4290,4100','29:15,6:40','',UTC_TIMESTAMP()),"
@@ -977,6 +1005,18 @@ const std::vector<s_step>& core_steps() {
 			"(1060,'Reflexos Verdadeiros',3,'4678,4684,4685,4686,4687,4688,4689,4690,4691,4692,4693,4694,4695,4696','14:15,26:15','',UTC_TIMESTAMP()),"
 			"(1061,'Queda de Glast Heim',1,'4601,4603,27362,27363','14:25,24:40,26:25','',UTC_TIMESTAMP()),"
 			"(1062,'Terceira Geração',1,'4671,4672,4673,4674,4675,4676,4677,4678,4679,4680,4681,4682,4683','14:50,30:15,31:15,19:20','',UTC_TIMESTAMP())",
+		} },
+		{ 57, "Tecelão: visuais, que saem do Ferreiro", {   // tecelao.hpp
+			"CREATE TABLE IF NOT EXISTS `midgard_tecelao_visual` ("
+			" `item_id` int unsigned NOT NULL,"
+			" `raro` tinyint unsigned NOT NULL DEFAULT 0,"
+			" `ativo` tinyint unsigned NOT NULL DEFAULT 1,"
+			" `por` varchar(32) NOT NULL,"
+			" `at` datetime NOT NULL,"
+			" PRIMARY KEY (`item_id`)"
+			") ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin",
+			"INSERT IGNORE INTO `midgard_tecelao_visual` (`item_id`, `raro`, `ativo`, `por`, `at`) SELECT `item_id`, `faixa` = 4, `ativo`, `por`, `at` FROM `midgard_ferreiro_item` WHERE `faixa` IN (0, 4)",
+			"DELETE FROM `midgard_ferreiro_item` WHERE `faixa` IN (0, 4)",
 		} },
 		// Álbum (#1490): 14 combos com efeitos que não são atributo. Linhas geradas por docs/album/gerar_combos_efeitos.py --sql.
 		{ 58, "combos do album com efeitos", {
@@ -1346,6 +1386,8 @@ void init() {
 	npcedit_init();  // Editor de NPCs (#1204): depois dos monstros criados, que servem de desenho
 	alquimia_init();  // receitas do admin (#1189): depois dos itens criados no editor
 	cozinha_init();  // Cozinha (épico 81): idem
+	ferreiro_init();  // Ferreiro (épico 88): depois das caixas, de onde tira peças, e do Editor de NPCs, onde põe o ferreiro
+	tecelao_init();  // Tecelão (épico 91): depois do Editor de NPCs, onde põe o tecelão, e do de itens
 	banco_init();  // Banco de itens (épico 82): lê os scripts de NPC num thread
 	armario_init();  // Armário de visuais (épico 69): só lê o banco
 	mercado_init();  // Mercado Central (#720): depois dos dois editores, que mudam a oferta (#1072)
@@ -1370,6 +1412,8 @@ void final() {
 	forge_final();
 	alquimia_final();
 	cozinha_final();
+	ferreiro_final();
+	tecelao_final();
 	bestiary_final();
 	legacy_final();
 	arsenal_final();
@@ -1575,7 +1619,7 @@ void item_touched(uint64 uid) {
 bool quiet_command(const char* message) {
 	// Só as pontes das janelas (transporte @@reply). @midgard, @bot e os do population engine são digitados: ficam no log.
 	static const char* const QUIET[] = { "botui", "autosell", "autostore", "obsui", "recui", "cardui", "forgeui", "bestui",
-		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui" };
+		"legui", "arsui", "compui", "statui", "questui", "albui", "vendaui", "caixa", "bossui", "cdata", "guardui", "atlasui", "treinoui", "dpsui", "skillui", "classeui", "caixasui", "lootui", "ponteui", "grupoui", "lootfui", "itemedui", "mobedui", "mapmobui", "npcedui", "alqui", "cozui", "armui", "bancoui", "dungui", "ferui", "tecui" };
 	if (message == nullptr || (message[0] != '@' && message[0] != '#'))
 		return false;
 	const char* name = message + 1;

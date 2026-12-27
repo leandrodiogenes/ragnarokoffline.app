@@ -140,6 +140,8 @@ def main():
             subprocess.run([python, str(root / 'scripts/apply-caixas-server.py'), str(root), str(tree / 'rathena')], check=True)  # Caixas (épico 50)
             subprocess.run([python, str(root / 'scripts/apply-arpg-server.py'), str(root), str(tree / 'rathena')], check=True)  # ARPG nativo (épico 50, #714)
             subprocess.run([python, str(root / 'scripts/apply-cozinha-server.py'), str(root), str(tree / 'rathena')], check=True)  # Cozinha (épico 81, #1250)
+            subprocess.run([python, str(root / 'scripts/apply-ferreiro-server.py'), str(root), str(tree / 'rathena')], check=True)  # Ferreiro (épico 88)
+            subprocess.run([python, str(root / 'scripts/apply-tecelao-server.py'), str(root), str(tree / 'rathena')], check=True)  # Tecelão (épico 91)
             subprocess.run([python, str(root / 'scripts/apply-bossnia-server.py'), str(root), str(tree / 'rathena')], check=True)
             subprocess.run([python, str(root / 'scripts/apply-treino-server.py'), str(root), str(tree / 'rathena')], check=True)  # Campo de Treino (épico 35)
             # Correções de dado nos monstros (#386: gramas do hero_dun1 viram plantas sem EXP).

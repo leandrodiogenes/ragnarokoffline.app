@@ -20,6 +20,7 @@
 #include "../population_engine.hpp"
 #include "../script.hpp"
 #include "midgard.hpp"
+#include "observatory.hpp"
 
 namespace midgard::craft {
 
@@ -285,6 +286,29 @@ std::string history(const char* module, const std::string& key) {
 	}
 	Sql_FreeResult(mmysql_handle);
 	return "ok|[" + out + "]";
+}
+
+/// Confere tudo antes; faltando, nada sai. `why` = o que dizer.
+bool spend(map_session_data* sd, const t_amounts& mats, int32 src, const char* module, std::string& why) {
+	if (src != SRC_BAG && kafra_busy(sd)) {
+		why = "A Kafra está em uso por outro módulo. Espere um instante.";
+		return false;
+	}
+	for (const auto& [id, n] : mats)
+		if (have_material(sd, id, src) < n) {
+			const std::shared_ptr<item_data> d = item_db.find(id);
+			why = "Falta " + (d != nullptr ? d->ename : "material") + ".";
+			return false;
+		}
+	for (const auto& [id, n] : mats) {
+		t_taken from;
+		if (!take_stock(sd, id, n, src, LOG_TYPE_PRODUCE, from)) {
+			why = "Um material mudou de lugar no meio. Confira a Mochila e a Kafra.";
+			return false;
+		}
+		obs_workshop(*sd, "material", module, std::to_string(id), 1, -n);
+	}
+	return true;
 }
 
 }  // namespace midgard::craft

@@ -13,6 +13,7 @@
 //                                      grupo 1 costume, 2 shadow gear: valor cru, o motor multiplica (#769)
 //   criados                            "id:preço:categoria:subcategoria:de MVP 0|1;..." itens do Editor de itens à venda (#1072);
 //                                      mudou a lista: o motor chama mercado_ctrl::OnCriados
+//   ferreiro <item>                    1 = o Ferreiro faz este item, 2 = o Tecelão: não se anuncia nem se encomenda (DEC-71, DEC-75)
 //   acompanha                          depois dos números: livro com preço longe do valor novo vai junto (#769) -> quantos
 //   ajuste <item> <valor|-1> <comerc.×100|-1> <oferta×100|0>   Admin > Preço de itens
 //   p <item>                           preço de mercado (0 = o motor não conhece)

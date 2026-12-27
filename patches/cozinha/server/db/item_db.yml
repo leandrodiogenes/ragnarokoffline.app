@@ -460,6 +460,42 @@ Body:
       NoAuction: true
     Script: |
       mesa 4,3600,"{ bonus2 bExpAddRace,RC_All,100; bonus2 bDropAddRace,RC_All,150; efeito \"caixas\",150; efeito \"mvp\",100; bonus bNoGemStone; }";
+  - Id: 59861
+    AegisName: Alq_Quenching_Oil
+    Name: "Quenching Oil"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59862
+    AegisName: Alq_Forge_Flux
+    Name: "Forge Flux"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59863
+    AegisName: Alq_Etching_Acid
+    Name: "Etching Acid"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59864
+    AegisName: Alq_Tempering_Resin
+    Name: "Tempering Resin"
+    Type: Etc
+    Weight: 10
+    Trade:
+      NoTrade: true
+      NoMail: true
+      NoAuction: true
   - Id: 59940
     AegisName: Coz_Abyssal_Salt
     Name: "Abyssal Salt"

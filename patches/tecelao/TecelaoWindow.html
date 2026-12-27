@@ -1,0 +1,27 @@
+<div id="TecelaoWindow" class="ui-win">
+	<div class="ui-win-title te-title" title="Duplo clique: maximizar ou restaurar"><span class="ui-title-text">Tecelão</span><button class="ui-titlebtn te-help" title="Como funciona">?</button><button class="ui-titlebtn ui-x te-close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body">
+		<div class="te-top"><!--OFICIO-->
+			<button class="ui-btn te-near" disabled></button><span class="grow"></span>
+			<label class="ui-switch" title="Conta e usa o que está nas páginas da Kafra, sem retirar antes"><input type="checkbox" class="te-kafra"><i></i>Usar a Kafra</label>
+			<button class="ui-btn te-goadm" title="Só administradores">Administrar…</button>
+		</div>
+		<div class="ui-tabs te-tabs"><button data-t="vis">Visuais</button><button data-t="tear">Tear</button><button data-t="meta">Meta <span class="c num te-mc">0</span></button></div>
+		<div class="fe-pane p-list" data-p="vis" hidden>
+			<div class="fe-col">
+				<div class="fe-bar"><input data-ui-search type="search" data-f="q" placeholder="Nome ou ID do visual"><label class="ui-switch" title="Esconde os visuais que já estão no seu Armário"><input type="checkbox" data-f="falta"><i></i>Só os que não tenho</label><span class="ui-select"><select data-f="lug"></select></span><span class="ui-select"><select data-f="tec"></select></span><span class="ui-select"><select data-f="group" title="Como a lista é separada"><option value="raro">Agrupar: raridade</option><option value="tec">Agrupar: tecido</option><option value="lug">Agrupar: lugar</option><option value="">Sem grupos</option></select></span></div>
+				<div class="ui-panel fe-scroll te-vlist"></div><small class="num fe-count te-vn"></small>
+			</div>
+			<div class="fe-rec te-vrec"></div>
+		</div>
+		<div class="fe-pane p-list" data-p="tear" hidden>
+			<div class="fe-col"><h3 class="te-sec">Tecidos: cada um junta fios de dois lugares</h3><div class="te-tecs"></div><h3 class="te-sec">Fios: raros, só do monstro certo</h3><div class="fe-scroll te-fios"></div></div>
+			<div class="fe-rec te-trec"></div>
+		</div>
+		<div class="fe-pane p-meta" data-p="meta" hidden>
+			<div class="te-stats"></div>
+			<div class="te-goals"><div class="ui-panel te-goal"></div><div class="ui-panel te-need"></div></div>
+		</div>
+	</div>
+	<div class="ui-win-foot"><span class="fe-keys">Atalho: <button class="te-key"></button><button class="te-key-clear">Limpar</button></span><span class="grow"></span><span class="ui-muted">Nada falha. O visual feito entra no Armário, e o item fica com você.</span></div>
+</div>

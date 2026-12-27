@@ -1,0 +1,95 @@
+# Gerado por docs/tecelao/gerar.py. Não editar.
+Header:
+  Type: ITEM_DB
+  Version: 3
+Body:
+  - Id: 59928
+    AegisName: Tec_Angel_Feather
+    Name: "Angel Feather"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59929
+    AegisName: Tec_Valkyrie_Thread
+    Name: "Valkyrie Thread"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59930
+    AegisName: Tec_Banshee_Hair
+    Name: "Banshee Hair"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59931
+    AegisName: Tec_Shroud_Cloth
+    Name: "Shroud Cloth"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59932
+    AegisName: Tec_Ghost_Linen
+    Name: "Ghost Linen"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59933
+    AegisName: Tec_Doll_Ribbon
+    Name: "Doll Ribbon"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59934
+    AegisName: Tec_Angel_Silk
+    Name: "Angel Silk"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59935
+    AegisName: Tec_Mourning_Lace
+    Name: "Mourning Lace"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true
+  - Id: 59936
+    AegisName: Tec_Phantom_Velvet
+    Name: "Phantom Velvet"
+    Type: Etc
+    Weight: 1
+    Trade:
+      NoTrade: true
+      NoSell: true
+      NoMail: true
+      NoAuction: true

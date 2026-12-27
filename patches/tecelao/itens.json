@@ -1,0 +1,101 @@
+[
+ {
+  "id": 59928,
+  "nome": "Angel Feather",
+  "arte": "천사의날개깃털",
+  "desc": [
+   "Leve demais para ser de um anjo falso.",
+   "Fio raro: só cai de ^0000CCFalse Angel^000000.",
+   "Vira ^777777Angel Silk^000000 com o Tecelão.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59929,
+  "nome": "Valkyrie Thread",
+  "arte": "실타래",
+  "desc": [
+   "Fio dourado das vestes de Valhalla.",
+   "Fio raro: só cai de ^0000CCSkogul e Frus^000000.",
+   "Vira ^777777Angel Silk^000000 com o Tecelão.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59930,
+  "nome": "Banshee Hair",
+  "arte": "머리카락뱀",
+  "desc": [
+   "Ainda se ouve um lamento quando ele balança.",
+   "Fio raro: só cai de ^0000CCBanshee^000000.",
+   "Vira ^777777Mourning Lace^000000 com o Tecelão.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59931,
+  "nome": "Shroud Cloth",
+  "arte": "낡아빠진흰옷",
+  "desc": [
+   "Mortalha que o tempo não terminou de comer.",
+   "Fio raro: só cai de ^0000CCNightmare Wraith Dead^000000.",
+   "Vira ^777777Mourning Lace^000000 com o Tecelão.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59932,
+  "nome": "Ghost Linen",
+  "arte": "너덜너덜한옷",
+  "desc": [
+   "Linho que atravessa os dedos.",
+   "Fio raro: só cai de ^0000CCQuve e Lude^000000.",
+   "Vira ^777777Phantom Velvet^000000 com o Tecelão.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59933,
+  "nome": "Doll Ribbon",
+  "arte": "끈",
+  "desc": [
+   "Fita de uma boneca que não gosta de perdê-la.",
+   "Fio raro: só cai de ^0000CCLoli Ruri e Disguise^000000.",
+   "Vira ^777777Phantom Velvet^000000 com o Tecelão.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59934,
+  "nome": "Angel Silk",
+  "arte": "부드러운비단천",
+  "desc": [
+   "Brilha sozinha no escuro.",
+   "Tecido feito pelo Tecelão com ^777777Angel Feather e Valkyrie Thread^000000.",
+   "Material dos visuais.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59935,
+  "nome": "Mourning Lace",
+  "arte": "검은천조각",
+  "desc": [
+   "Renda de luto, fina como fumaça.",
+   "Tecido feito pelo Tecelão com ^777777Banshee Hair e Shroud Cloth^000000.",
+   "Material dos visuais.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ },
+ {
+  "id": 59936,
+  "nome": "Phantom Velvet",
+  "arte": "말랑말랑한천",
+  "desc": [
+   "Macio, e às vezes invisível.",
+   "Tecido feito pelo Tecelão com ^777777Ghost Linen e Doll Ribbon^000000.",
+   "Material dos visuais.",
+   "^0000CCPeso:^000000 0.1"
+  ]
+ }
+]

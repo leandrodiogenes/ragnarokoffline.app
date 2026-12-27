@@ -2,7 +2,7 @@
  * UI/Components/CraftKit/OficioKit.js — peças de tela das janelas de ofício com nível da conta (Cozinha e Alquimia). Instalado por scripts/mochila/alquimia.py.
  * A janela põe `OficioKit.CSS` junto da CSS dela. As contas de produção ficam no CraftKit.js; o par no servidor é o craft.hpp do Midgard.
  *
- *   OficioKit.topo(nome)                        HTML do nível (círculo e barra de EXP) e dos seis espaços de buff, em tamanho fixo
+ *   OficioKit.topo(nome, mesa = true)           HTML do nível (círculo e barra de EXP) e, com `mesa`, dos seis espaços de buff, em tamanho fixo
  *   OficioKit.nivel(raiz, { lv, next, exp, titulo })   desenha o nível; next = [dentro do nível, o que ele pede ou 0]
  *   OficioKit.mesa(raiz, nameOf)                desenha os espaços (CozinhaMesa); chame no Mesa.onChange e a cada 10 s com a janela aberta
  *   OficioKit.estrelas(n)                       cinco estrelas, n acesas
@@ -68,8 +68,8 @@ const CSS = `
 .ck-foot b { color: var(--ui-tx); }
 `;
 
-const topo = nome => `<div class="ck-lv" title="Nível de ${nome} da conta"><small>Nível</small><b>–</b></div><div class="ck-exp"><span class="ck-name">${nome}</span><span class="ck-num"></span><div class="ui-progress exp"><i></i></div></div>
-	<div class="ck-mesa">${SEATS.map(n => `<span class="ck-seat" data-seat="${n}"><span class="islot"></span><small></small></span>`).join('')}</div>`;
+const topo = (nome, mesa = true) => `<div class="ck-lv" title="Nível de ${nome} da conta"><small>Nível</small><b>–</b></div><div class="ck-exp"><span class="ck-name">${nome}</span><span class="ck-num"></span><div class="ui-progress exp"><i></i></div></div>
+	${mesa ? `<div class="ck-mesa">${SEATS.map(n => `<span class="ck-seat" data-seat="${n}"><span class="islot"></span><small></small></span>`).join('')}</div>` : ''}`;
 function nivel(raiz, { lv, next: [into, need], exp, titulo }) {
 	set(raiz.querySelector('.ck-lv b'), String(lv));
 	set(raiz.querySelector('.ck-name'), titulo);

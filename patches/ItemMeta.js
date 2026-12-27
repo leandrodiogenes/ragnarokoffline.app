@@ -13,6 +13,7 @@
  *   ItemMeta.requiredLevel(item)   // nível efetivo desta cópia (afixo 500 aplicado)
  *   ItemMeta.canEquipNow(item)     // classe, nível, sexo do personagem logado
  *   ItemMeta.canEquipLater(item)   // classe atual ou futura, nível qualquer
+ *   ItemMeta.jobCanEquip(item, job)   ItemMeta.jobIndexOf([jobs])   // outra classe pode equipar? qual da lista é a do personagem?
  *   ItemMeta.families(item)        // famílias de classe que equipam (para agrupar)
  *   ItemMeta.ids()                 // todos os IDs do item_db (Caixas: itens fora das caixas, #913)
  *   ItemMeta.hatEffect(item)       // efeito de chapéu que o item liga (aura, pé...) ou 0 (#913)
@@ -156,6 +157,19 @@ let futureCache = { key: -1, list: [] };
 function futureClasses(cur) {
 	if (futureCache.key !== cur) futureCache = { key: cur, list: ALL_CLASSES.filter(t => reachable(cur, t)) };
 	return futureCache.list;
+}
+
+/** A classe (id do JobConst) pode equipar o item? Nível e sexo não contam. true = sem regra de classe (Ferreiro, épico 88). */
+export function jobCanEquip(item, job) {
+	const r = row(idOf(item)), mapid = META.jobs[String(job)];
+	return !r || r.length <= 4 || mapid === undefined || classOk(META.sets[r[7]], mapid);
+}
+/** Posição, numa lista de classes (ids do JobConst), da que é a do personagem logado ou que ele ainda pode virar; -1 = nenhuma. */
+export function jobIndexOf(jobs) {
+	const p = player(), of = j => META.jobs[String(j)];
+	if (!p) return -1;
+	const now = jobs.findIndex(j => of(j) === p.mapid);
+	return now >= 0 ? now : jobs.findIndex(j => of(j) !== undefined && reachable(p.mapid, of(j)));
 }
 
 /** Equipamento? (só eles têm regra de classe) */
@@ -452,7 +466,7 @@ export function baseView(item) {
 }
 
 const ItemMeta = {
-	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, withDraft, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip,
+	get, known, ids, setLiveId, hatEffect, view, setLiveView, baseView, setLiveData, withDraft, baseRow, locNames, RA_WEAPON, RA_AMMO, mapidOf, sellPrice, weight, requiredBase, levelReduction, requiredLevel, player, isEquip, jobCanEquip, jobIndexOf,
 	canEquipNow, canEquipLater, FAMILIES, families, familyName, playerFamily, jobsText, locations, locationMask, typeText, bandOf,
 };
 globalThis.__itemMeta = ItemMeta;

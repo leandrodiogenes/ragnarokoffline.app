@@ -512,6 +512,26 @@ ACMD_FUNC(cozui)
 	return midgard::cozinha_ui(fd, sd, message);
 }
 ''')
+# @ferui: Ferreiro (épico 88, ferreiro.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(ferui)', 'ACMD_DEF(ferui), // Midgard: Ferreiro')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_ferui', '''
+/* @ferui -- Ferreiro. Marker: atcommand_midgard_ferui */
+#include "../map/midgard/ferreiro.hpp"
+ACMD_FUNC(ferui)
+{
+	return midgard::ferreiro_ui(fd, sd, message);
+}
+''')
+# @tecui: Tecelão (épico 91, tecelao.hpp).
+add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(tecui)', 'ACMD_DEF(tecui), // Midgard: Tecelão')
+add_once(custom / 'atcommand.inc', 'atcommand_midgard_tecui', '''
+/* @tecui -- Tecelão. Marker: atcommand_midgard_tecui */
+#include "../map/midgard/tecelao.hpp"
+ACMD_FUNC(tecui)
+{
+	return midgard::tecelao_ui(fd, sd, message);
+}
+''')
 # @armui: Armário de visuais (épico 69, armario.hpp).
 add_once(custom / 'atcommand_def.inc', 'ACMD_DEF(armui)', 'ACMD_DEF(armui), // Midgard: Armário de visuais')
 add_once(custom / 'atcommand.inc', 'atcommand_midgard_armui', '''

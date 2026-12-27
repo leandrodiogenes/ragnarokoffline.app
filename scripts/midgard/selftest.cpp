@@ -58,6 +58,10 @@
 #include "armario.hpp"
 #include "alquimia_receitas.hpp"
 #include "cozinha.hpp"
+#include "ferreiro.hpp"
+#include "ferreiro_dados.hpp"
+#include "tecelao.hpp"
+#include "tecelao_dados.hpp"
 #include "cozinha_receitas.hpp"
 #include "craft.hpp"
 #include "efeitos.hpp"
@@ -1386,6 +1390,269 @@ void midgard_selftest() {
 			sd->status = *was;
 			sd->change_level_2nd = was_2nd;
 			sd->class_ = was_class;
+		}
+		{   // ---- Ferreiro (épico 88): fornalhas em tempo real, coleta, peça que nunca falha, faixas e admin
+			auto fe = [](const std::string& t) { midgard::ferreiro_ui(0, sd, t.c_str()); };
+			auto fc = [](const char* key, int64 n) { midgard::set_config_int("ferreiro", key, n, "teste"); };
+			auto reg = [](const std::string& name) { return reference_uid(add_str(name.c_str()), 0); };
+			auto forno = [&](int32 k, const std::string& text) { pc_setaccountregstr(sd, reg("#FER_F" + std::to_string(k) + "$"), text.c_str()); };
+			auto forno_le = [&](int32 k) { const char* t = pc_readaccountregstr(sd, reg("#FER_F" + std::to_string(k) + "$")); return std::string(t != nullptr ? t : ""); };
+			auto conta = [](const char* sql) { int32 n = -1; if (SQL_ERROR != Sql_QueryStr(mmysql_handle, sql) && SQL_SUCCESS == Sql_NextRow(mmysql_handle)) { char* d = nullptr; Sql_GetData(mmysql_handle, 0, &d, nullptr); n = d != nullptr ? atoi(d) : -1; } Sql_FreeResult(mmysql_handle); return n; };
+			const std::shared_ptr<s_player_group> group_was = sd->group;
+			const int32 zeny_was = sd->status.zeny;
+			const int64 dust_was = pc_readaccountreg(sd, reg("#MG_DUST"));
+			sd->group = player_group_db.find(99);
+			fc("npc", 0);
+			fc("extra", 0);
+			fc("extra_nv", 0);
+			fc("exp", 100);
+			for (int32 k = 1; k <= 5; ++k)
+				forno(k, "");
+			pc_setaccountreg(sd, reg("#FER_EXP"), 0);
+			check("ferreiro: a primeira selecao entrou na tabela", conta("SELECT COUNT(*) FROM `midgard_ferreiro_item`") == static_cast<int32>(std::size(midgard::SEED_ITENS)) && conta("SELECT COUNT(*) FROM `midgard_ferreiro_set`") == static_cast<int32>(std::size(midgard::SEED_SETS)));
+			fe("500 catalogo");
+			check("ferreiro: catalogo com lingotes, receitas, pecas e sets", has("\"l\":[[59852,0,1200,[[59844,3],") && has("\"rec\":[[0,0,0,") && has("[400724,2,1,1,0,\"Yorscalp\"]") && has("[\"yorscalp\",\"Yorscalp\",2,250,"));
+			fill({ { 59844, 30 }, { 7054, 1000 }, { 999, 200 } });
+			fe("501 estado 0");
+			check("ferreiro: conta nova com 3 fornalhas vazias e lingote comum de 10 min", has("\"lv\":1,") && has("\"fornos\":3,\"fila\":20,\"tempo\":[598,") && has("\"f\":[]") && has("\"59844\":30"));
+			fe("502 acende 4 59852 1 0 f1");
+			const bool shut = has("err|Essa fornalha ainda");
+			fe("503 acende 1 59852 5 0 f2");
+			const bool lit = has("ok|1") && bag(59844) == 15 && bag(7054) == 500 && bag(999) == 100;
+			fe("504 acende 1 59852 5 0 f2");
+			const bool again = has("ok|1") && bag(59844) == 15;
+			fe("505 acende 1 59853 1 0 f3");
+			const bool other = has("err|Essa fornalha est");
+			fe("506 acende 1 59852 2 0 f4");
+			const bool more = has("ok|1") && bag(59844) == 9 && forno_le(1).rfind("59852 7 ", 0) == 0;
+			fe("507 acende 2 59852 9 0 f5");
+			const bool lack = has("err|Falta ") && bag(59844) == 9 && bag(7054) == 300 && forno_le(2).empty();
+			fe("508 coleta 0 f6");
+			const bool early = has("err|Nada pronto");
+			ShowInfo("MGT ferreiro fornalha: fechada %d acendeu %d repetido %d outro %d mais %d falta %d cedo %d\n", shut, lit, again, other, more, lack, early);
+			check("ferreiro: acende, soma, recusa sem gastar e nao repete a senha", shut && lit && again && other && more && lack && early);
+			// O tempo corre com o jogo fechado: só conta o relógio
+			const int64 now = time(nullptr);
+			forno(1, "59852 7 " + std::to_string(now - 3 * 600 - 5) + " 600 0");
+			fe("509 coleta 0 f7");
+			const bool three = part("extra") == 0 && bag(59852) == 3 && forno_le(1).find(" 600 3") != std::string::npos && pc_readaccountreg(sd, reg("#FER_EXP")) == 1350 && has("\"lv\":[1,");
+			fe("510 coleta 0 f8");
+			const bool none = has("err|Nada pronto") && bag(59852) == 3;
+			fe("511 apaga 1 f9");
+			const bool back = has("ok|{\"volta\"") && bag(59844) == 9 + 12 && bag(7054) == 300 + 400 && forno_le(1).empty();
+			fc("extra", 1000);
+			forno(2, "59852 4 " + std::to_string(now - 9999) + " 600 0");
+			fe("512 coleta 2 f10");
+			const bool extra = part("extra") == 4 && bag(59852) == 11 && forno_le(2).empty();
+			fc("extra", 0);
+			ShowInfo("MGT ferreiro coleta: tres %d nada %d volta %d extra %d | %s\n", three, none, back, extra, midgard::ui_last_reply.c_str());
+			check("ferreiro: coleta so o que ficou pronto, apaga devolvendo, lingote a mais", three && none && back && extra);
+			// Peça da faixa Médio (450441): 1 comum, 1 fino, 1 Etching Acid, 2 Titan, 60 T4, 400 Dust, 5 mi
+			const uint32 com = midgard::LINGOTES[450441 % 3].item, fin = midgard::LINGOTES[3 + 450441 % 3].item;
+			fill({ { com, 1 }, { fin, 1 }, { midgard::FER_ACID, 1 }, { midgard::FER_TITAN, 2 }, { 55003, 60 } });
+			sd->status.zeny = 5000000;
+			pc_setaccountreg(sd, reg("#MG_DUST"), 399);
+			fe("520 fazer 450441 0 g1");
+			const bool dust = has("err|Falta Essence Dust") && bag(com) == 1;
+			pc_setaccountreg(sd, reg("#MG_DUST"), 400);
+			fe("521 fazer 450441 0 g2");
+			ShowInfo("MGT ferreiro peca: %s\n", midgard::ui_last_reply.c_str());
+			const bool made = has("ok|{\"item\":450441") && bag(450441) == 1 && bag(com) == 0 && bag(fin) == 0 && bag(midgard::FER_TITAN) == 0 && bag(55003) == 0 && sd->status.zeny == 0 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0;
+			bool clean = false;
+			for (int32 i = 0; i < MAX_INVENTORY; ++i)
+				if (const item& it = sd->inventory.u.items_inventory[i]; it.nameid == 450441)
+					clean = it.refine == 0 && it.identify == 1 && it.option[0].id == 0 && it.card[0] == 0;
+			fe("522 fazer 450441 0 g2");
+			const bool same = has("ok|{\"item\":450441") && bag(450441) == 1;
+			fe("523 fazer 400724 0 g3");
+			const bool low = has("err|Precisa do n") && has("40 de Ferreiro");
+			fe("524 fazer 501 0 g4");
+			const bool out = has("err|O Ferreiro n");
+			ShowInfo("MGT ferreiro peca: dust %d fez %d limpa %d repetida %d nivel %d fora %d\n", dust, made, clean, same, low, out);
+			check("ferreiro: a peca sai sem afixo e gasta so uma vez; nivel e lista conferidos", dust && made && clean && same && low && out);
+			// Material de dungeon que o servidor não tem: recusa inteira
+			fe("530 nivel 100");
+			fe("531 cfgset dung=99999998");
+			fe("532 fazer 400724 0 h1");
+			const bool nodung = has("err|Um dos materiais ainda");
+			fe("533 cfgset dung=59871,pes=59870");
+			fe("534 estado 0");
+			const bool top = has("\"lv\":100,") && has("\"fornos\":5,") && has("\"tempo\":[450,1350,2700]");
+			// Admin
+			fe("540 tira 450441");
+			const bool gone = has("ok|1");
+			fe("541 fazer 450441 0 h2");
+			const bool gone2 = has("err|O Ferreiro n");
+			fe("542 incluir 1 1 0 Teste%20A 450441,450441,501");
+			const bool inc = has("ok|1");
+			fe("543 muda faixa 3 450441");
+			fe("544 catalogo");
+			const bool moved = has("[450441,3,1,1,0,\"Teste%20A\"]");
+			fe("545 muda dung 607 450441");
+			fe("546 muda on 0 450441");
+			fe("547 fazer 450441 0 h3");
+			const bool off = has("err|O Ferreiro n");
+			fe("548 setnovo 1 200 Set%20Novo %C3%9Anico:-:450441.480546");
+			const bool newset = has("ok|\"x1\"");
+			fe("549 setmuda x1 on 0");
+			fe("550 settira x1");
+			const bool delset = has("ok|1");
+			fe("551 rec 1 1,1,0,0,1,0,0,2,0,0,0,0,60,0,0,0,400,5000001");
+			fe("552 catalogo");
+			const bool rec = has(",400,5000001]") && !has("\"x1\"");
+			fe("553 rec 1 1,1");
+			const bool bad = has("err|Receita");
+			fe("554 rec 1 1,1,0,0,1,0,0,2,0,0,0,0,60,0,0,0,400,5000000");
+			fe("555 muda faixa 1 450441");
+			fe("556 incluir 1 0 0 a'b 480000");
+			const bool quote = has("err|Pedido");
+			sd->group = player_group_db.find(0);
+			fe("557 tira 450441");
+			const bool who = has("err|S") && has("administradores");
+			ShowInfo("MGT ferreiro admin: dung %d topo %d tira %d%d inclui %d faixa %d desliga %d set %d%d receita %d%d aspas %d gm %d\n", nodung, top, gone, gone2, inc, moved, off, newset, delset, rec, bad, quote, who);
+			check("ferreiro: admin inclui, muda, tira, cria set e receita; so GM", nodung && top && gone && gone2 && inc && moved && off && newset && delset && rec && bad && quote && who);
+			// Titan Core: só de MVP de nível alto
+			fc("titan", 1);
+			fc("titan_nv", 1);
+			std::shared_ptr<s_mob_db> chefe;
+			for (const auto& [id, db] : mob_db)
+				if (chefe == nullptr && db->get_bosstype() == BOSSTYPE_MVP)
+					chefe = db;
+			std::shared_ptr<s_mob_db> comum = mob_db.find(1002);
+			fill({});
+			if (chefe != nullptr && comum != nullptr) {
+				auto md = std::make_unique<mob_data>();
+				md->mob_id = static_cast<int16>(chefe->id);
+				md->db = chefe;
+				md->status = chefe->status;   // o tipo de chefe vem do status, não do db
+				md->level = 160;
+				midgard::ferreiro_kill(*md, sd);
+				const int32 from_mvp = bag(midgard::FER_TITAN);
+				md->mob_id = static_cast<int16>(comum->id);
+				md->db = comum;
+				md->status = comum->status;   // o tipo de chefe vem do status, não do db
+				midgard::ferreiro_kill(*md, sd);
+				ShowInfo("MGT ferreiro titan: mvp %d depois do comum %d\n", from_mvp, bag(midgard::FER_TITAN));
+				check("ferreiro: Titan Core so de MVP", from_mvp == 1 && bag(midgard::FER_TITAN) == 1);
+			}
+			check("ferreiro: o Banco sabe o que ele faz", midgard::ferreiro_pratos().size() > std::size(midgard::SEED_ITENS) / 2);
+			fc("titan", 4);
+			fc("titan_nv", 150);
+			fc("extra", 50);
+			fc("extra_nv", 2);
+			pc_setaccountreg(sd, reg("#MG_DUST"), dust_was);
+			sd->status.zeny = zeny_was;
+			sd->group = group_was;
+		}
+		{   // ---- Tecelão (épico 91): tecido, visual que entra no Armário, chance do fio e admin
+			auto te = [](const std::string& t) { midgard::tecelao_ui(0, sd, t.c_str()); };
+			auto tc = [](const char* key, int64 n) { midgard::set_config_int("tecelao", key, n, "teste"); };
+			auto reg = [](const std::string& name) { return reference_uid(add_str(name.c_str()), 0); };
+			auto conta = [](const char* sql) { int32 n = -1; if (SQL_ERROR != Sql_QueryStr(mmysql_handle, sql) && SQL_SUCCESS == Sql_NextRow(mmysql_handle)) { char* d = nullptr; Sql_GetData(mmysql_handle, 0, &d, nullptr); n = d != nullptr ? atoi(d) : -1; } Sql_FreeResult(mmysql_handle); return n; };
+			auto rate = [](const char* map, uint16 mob) {   // o fio daquele monstro, no mapa
+				const std::shared_ptr<s_map_drops> m = map_drop_db.find(static_cast<uint16>(map_mapname2mapid(map)));
+				if (m != nullptr && m->specific.count(mob) != 0)
+					for (const auto& [k, d] : m->specific[mob])
+						if (d->nameid >= 59928 && d->nameid <= 59933)
+							return static_cast<int32>(d->rate);
+				return -1;
+			};
+			const std::shared_ptr<s_player_group> group_was = sd->group;
+			const int32 zeny_was = sd->status.zeny;
+			const int64 dust_was = pc_readaccountreg(sd, reg("#MG_DUST"));
+			sd->group = player_group_db.find(99);
+			tc("npc", 0);
+			tc("extra", 0);
+			tc("extra_nv", 0);
+			pc_setaccountreg(sd, reg("#TEC_EXP"), 0);
+			const int32 n = conta("SELECT COUNT(*) FROM `midgard_tecelao_visual`");
+			check("tecelao: os visuais entraram, e o Ferreiro ficou sem nenhum", n == static_cast<int32>(std::size(midgard::SEED_VISUAIS)) && conta("SELECT COUNT(*) FROM `midgard_ferreiro_item` WHERE `faixa` IN (0, 4)") == 0);
+			te("600 catalogo");
+			check("tecelao: catalogo com fios, tecidos e visuais", has("\"f\":[[59928,0,[[1371,\"gefenia01\"]]]") && has("\"t\":[59934,59935,59936]") && has("\"chance\":[300,300,1,100000]"));
+			const bool r300 = rate("gefenia01", 1371) == 333 && rate("odin_tem02", 1753) == 333 && rate("abbey01", 1867) == 333 && rate("gl_chyard_", 2481) == 333 && rate("niflheim", 1509) == 333 && rate("nif_fild02", 1505) == 333 && rate("nif_fild01", 1506) == 333;
+			te("601 cfgset chance=100");
+			const bool r100 = has("ok|1") && rate("gefenia01", 1371) == 1000 && rate("nif_fild01", 1506) == 1000;
+			te("602 cfgset chance=300");
+			ShowInfo("MGT tecelao chance: %d %d\n", r300, r100);
+			check("tecelao: o fio cai so do monstro certo, e a chance do admin vale na hora", r300 && r100 && rate("gefenia01", 1371) == 333 && rate("niflheim", 1506) == -1);
+			// Tecido: 2 + 2 fios e 50 de Dust
+			fill({ { 59928, 7 }, { 59929, 6 } });
+			pc_setaccountreg(sd, reg("#MG_DUST"), 100);
+			te("603 tecer 0 3 0 t1");
+			const bool dust = has("err|Falta Essence Dust") && bag(59928) == 7;
+			te("604 tecer 1 1 0 t2");
+			const bool lack = has("err|Falta ") && bag(59928) == 7;
+			te("605 tecer 0 2 0 t3");
+			const bool wove = has("ok|{\"item\":59934,\"n\":2,\"extra\":0") && bag(59934) == 2 && bag(59928) == 3 && bag(59929) == 2 && pc_readaccountreg(sd, reg("#MG_DUST")) == 0 && pc_readaccountreg(sd, reg("#TEC_EXP")) == 3000;
+			te("606 tecer 0 2 0 t3");
+			const bool same = has("ok|{") && bag(59934) == 2;
+			tc("extra", 1000);
+			pc_setaccountreg(sd, reg("#MG_DUST"), 50);
+			te("607 tecer 0 1 0 t4");
+			const bool more = has("\"n\":2,\"extra\":1") && bag(59934) == 4;
+			tc("extra", 0);
+			ShowInfo("MGT tecelao tecer: dust %d falta %d teceu %d repetido %d a mais %d\n", dust, lack, wove, same, more);
+			check("tecelao: tece, recusa sem gastar, nao repete a senha e da um a mais", dust && lack && wove && same && more);
+			// Visual comum: 2 do tecido item % 3
+			uint32 alvo = 0;
+			for (const auto& [id, raro] : midgard::SEED_VISUAIS)
+				if (alvo == 0 && raro == 0 && id % 3 == 0 && item_db.exists(id))
+					alvo = id;
+			fill({ { 59934, 2 } });
+			pc_setaccountreg(sd, reg("#MG_DUST"), 100);
+			sd->status.zeny = 499999;
+			const std::string who = std::to_string(alvo);
+			te("610 fazer " + who + " 0 v1");
+			const bool poor = has("err|Falta zeny") && bag(59934) == 2;
+			sd->status.zeny = 500000;
+			te("611 fazer " + who + " 0 v2");
+			ShowInfo("MGT tecelao visual %u: %s\n", alvo, midgard::ui_last_reply.c_str());
+			const bool made = has("ok|{\"item\":" ) && has("\"reg\":1") && bag(alvo) == 1 && bag(59934) == 0 && sd->status.zeny == 0;
+			te("612 fazer " + who + " 0 v2");
+			const bool once = bag(alvo) == 1;
+			// Raro: um de cada
+			te("613 muda raro 1 " + who);
+			fill({ { 59934, 1 }, { 59935, 1 } });
+			pc_setaccountreg(sd, reg("#MG_DUST"), 200);
+			sd->status.zeny = 1000000;
+			te("614 fazer " + who + " 0 v3");
+			const bool two = has("err|Falta ") && bag(59934) == 1;
+			fill({ { 59934, 1 }, { 59935, 1 }, { 59936, 1 } });
+			te("615 fazer " + who + " 0 v4");
+			const bool three = has("ok|{") && bag(alvo) == 1 && bag(59936) == 0;
+			ShowInfo("MGT tecelao visual: pobre %d fez %d uma vez %d faltou %d raro %d\n", poor, made, once, two, three);
+			check("tecelao: visual comum e raro gastam o certo, uma vez so", poor && made && once && two && three);
+			Sql_QueryStr(mmysql_handle, ("DELETE FROM `midgard_armario_visual` WHERE `item_id` = " + who).c_str());   // o Armário tem os testes dele, com a mesma conta
+			midgard::armario_final();
+			midgard::armario_init();
+			// Admin
+			te("620 tira " + who);
+			const bool gone = has("ok|1");
+			te("621 fazer " + who + " 0 v5");
+			const bool gone2 = has("err|O Tecel");
+			te("622 incluir 0 " + who + "," + who + ",1201,501");
+			const bool inc = has("ok|1");
+			te("623 muda on 0 " + who);
+			te("624 fazer " + who + " 0 v6");
+			const bool off = has("err|O Tecel");
+			te("625 muda on 1 " + who);
+			te("626 cfgset chance=0");
+			const bool bad = has("err|Use de 1");
+			te("627 nivel 100");
+			te("628 estado 0");
+			const bool top = has("\"lv\":100,");
+			const bool market = midgard::tecelao_faz(alvo) && midgard::tecelao_faz(59928) && midgard::tecelao_faz(59935) && !midgard::ferreiro_faz(alvo) && !midgard::tecelao_faz(400724);
+			sd->group = player_group_db.find(0);
+			te("629 tira " + who);
+			const bool gm = has("err|S") && has("administradores");
+			ShowInfo("MGT tecelao admin: tira %d%d inclui %d desliga %d limite %d topo %d mercado %d gm %d\n", gone, gone2, inc, off, bad, top, market, gm);
+			check("tecelao: admin inclui so visual, muda, tira e regula; so GM; fora do Mercado", gone && gone2 && inc && off && bad && top && market && gm);
+			check("tecelao: o Banco sabe o que ele faz", midgard::tecelao_pratos().size() > std::size(midgard::SEED_VISUAIS) / 2);
+			tc("extra", 50);
+			tc("extra_nv", 2);
+			pc_setaccountreg(sd, reg("#MG_DUST"), dust_was);
+			sd->status.zeny = zeny_was;
+			sd->group = group_was;
 		}
 		{   // ---- Cozinha (épico 81): nível da conta, técnicas, maestria, capricho, pedidos do dia e receitas do admin
 			auto coz = [](const std::string& t) { midgard::cozinha_ui(0, sd, t.c_str()); };

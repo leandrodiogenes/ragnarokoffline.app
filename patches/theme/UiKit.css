@@ -590,6 +590,13 @@
 .ui-doctab .x:hover { background: var(--ui-tile-h); color: var(--ui-bad); }
 
 /* ScrollTop: voltar ao topo de uma lista que cresce ao rolar (#1046; theme/ScrollTop.js). Por cima da lista: não empurra nada. */
+/* título de grupo da VirtualList */
+.ui-vgroup { box-sizing: border-box; height: 30px; padding: 8px 10px 0; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--ui-line); color: var(--ui-sec-tx, var(--ui-tx-2)); font-size: calc(var(--ui-fs) - 1px); cursor: pointer; user-select: none; }
+.ui-vgroup b { display: inline-flex; align-items: center; gap: 6px; }
+.ui-vgroup b::before { content: ""; border: 4px solid transparent; border-top-color: currentColor; margin-top: 4px; }
+.ui-vgroup.folded b::before { border-top-color: transparent; border-left-color: currentColor; margin: 0 -3px 0 3px; }
+.ui-vgroup span { color: var(--ui-tx-3); font-variant-numeric: tabular-nums; }
+.ui-vgroup:hover { color: var(--ui-tx); }
 .ui-scrolltop { position: absolute; right: 18px; bottom: 10px; z-index: 5; height: 24px; padding: 0 10px; border: 1px solid var(--ui-line-2); border-radius: 12px; background: var(--ui-bg); color: var(--ui-tx-2); font: inherit; font-size: calc(var(--ui-fs) - 2px); box-shadow: var(--ui-shadow-sm); cursor: pointer; opacity: 0; visibility: hidden; transition: opacity .15s; }
 .ui-scrolltop.on { opacity: .85; visibility: visible; }
 .ui-scrolltop:hover { opacity: 1; color: var(--ui-ac); border-color: var(--ui-ac-line); }

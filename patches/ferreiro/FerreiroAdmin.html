@@ -1,0 +1,22 @@
+<div id="FerreiroAdmin" class="ui-win">
+	<div class="ui-win-title fa-title" title="Duplo clique: maximizar ou restaurar"><span class="ui-title-text">Ferreiro: administrar</span><button class="ui-titlebtn ui-x fa-close" title="Fechar (Esc)">×</button></div>
+	<div class="ui-win-body">
+		<div class="ui-tabs fa-tabs"><button data-a="sug">Sugestões</button><button data-a="inc">Na lista <span class="c num fa-ic"></span></button><button data-a="sets">Sets <span class="c num fa-sc"></span></button><button data-a="rec">Receita de cada faixa</button><button data-a="cfg">Fornalha e regras</button></div>
+		<div class="fe-pane p-adm" data-p="sug">
+			<div class="fe-col"><div class="ui-tabs vert fa-cats"></div><span class="grow"></span><small class="fa-nao"></small><button class="ui-btn sm fa-volta" title="Tira a marca Não quero das sugestões desta lista">Trazer de volta</button></div>
+			<div class="fe-col"><small class="cut fa-desc"></small>
+				<div class="fe-bar"><input data-ui-search type="search" data-f="q" placeholder="Nome ou ID"><span class="ui-select"><select data-f="lug"></select></span><span class="ui-select"><select data-f="cls"></select></span></div>
+				<div class="ui-panel fe-scroll fa-list"></div>
+				<div class="fa-act"><span class="n num fa-n"></span><button class="ui-btn sm fa-todos">Marcar os da lista</button><span class="grow"></span><span class="ui-select"><select data-f="faixa" title="Faixa da receita"></select></span><label class="ui-switch" title="Tira a peça do Relicário e do Arsenal, e ela passa a vir só do Ferreiro"><input type="checkbox" data-f="so"><i></i>Só no Ferreiro</label><button class="ui-btn ghost fa-naoq">Não quero</button><button class="ui-btn pri fa-inc">Incluir</button></div>
+			</div>
+			<div class="fe-rec fa-det"></div>
+		</div>
+		<div class="fe-pane" data-p="inc" hidden>
+			<div class="fe-col"><div class="fe-bar"><input data-ui-search type="search" data-f="iq" placeholder="Nome, ID ou grupo"><span class="ui-select"><select data-f="ifx"></select></span><small class="num fa-in"></small></div><div class="ui-panel fe-scroll fa-ilist"></div></div>
+		</div>
+		<div class="fe-pane" data-p="sets" hidden><div class="ui-panel fe-scroll fa-sets"></div></div>
+		<div class="fe-pane" data-p="rec" hidden><div class="fe-scroll"><div class="fa-faixas"></div></div></div>
+		<div class="fe-pane" data-p="cfg" hidden><div class="fe-scroll"><div class="fa-cfg"></div></div></div>
+	</div>
+	<div class="ui-win-foot"><span class="ui-muted">Tudo aqui vale na hora e para todos, sem reiniciar o servidor.</span><span class="grow"></span><button class="ui-btn fa-back">Ver como o jogador vê</button></div>
+</div>
