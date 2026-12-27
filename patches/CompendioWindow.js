@@ -42,6 +42,10 @@ const STATS = {
 	hp: ['Defesa', 'HP máximo'], hprate: ['Defesa', 'HP máximo', '%'], sprate: ['Defesa', 'SP máximo', '%'], def: ['Defesa', 'DEF'], mdef: ['Defesa', 'MDEF'], flee: ['Defesa', 'FLEE'], heal: ['Defesa', 'Cura', '%'],
 	neardef: ['Defesa', 'Dano corpo a corpo recebido', '%', -1], longdef: ['Defesa', 'Dano à distância recebido', '%', -1], magicdef: ['Defesa', 'Dano mágico recebido', '%', -1],
 	subclass: ['Defesa', s => `Dano recebido de ${CLASSES[s] || 'outra classe'}`, '%', -1], subele: ['Defesa', s => `Dano elemental recebido: ${ELEMENTS[s] || 'todos'}`, '%', -1],
+	executa: ['Ataque', 'Dano em monstro com menos de 35% da vida', '%'], dia_atk: ['Ataque', 'ATK e MATK de dia', '%'], area: ['Ataque', 'Células em volta no ataque básico'], meteoro: ['Ataque', 'Meteor Storm no ataque básico (0,1%)'],
+	noite_hp: ['Defesa', 'HP máximo à noite', '%'], noite_chefe: ['Defesa', 'Dano recebido de chefes à noite', '%', -1], fatal: ['Defesa', 'Minutos entre salvamentos do golpe fatal'], abate: ['Defesa', 'HP e SP máximos por abate (0,1%)'],
+	dust: ['Ganhos', 'Chance de Dust no MVP', '%'], caixas: ['Ganhos', 'Caixas raras', '%'], mvp: ['Ganhos', 'Drops de MVP', '%'], carta: ['Ganhos', 'Chance de carta', '%'], etel: ['Ganhos', 'Etel Dust por monstro (0,01%)'],
+	peso: ['Ganhos', 'Peso máximo'], poupa: ['Ganhos', 'Receita sem gastar material', '%'], recicla: ['Ganhos', 'Dust da Reciclagem', '%'],
 	hpkill: ['Ganhos', 'HP por abate'], spkill: ['Ganhos', 'SP por abate'], speed: ['Ganhos', 'Velocidade de movimento', '%'],
 	exp: ['Ganhos', 'EXP de monstros', '%'], drop: ['Ganhos', 'Chance de drop', '%'], recycle: ['Ganhos', 'Dust da Reciclagem', '%']
 };

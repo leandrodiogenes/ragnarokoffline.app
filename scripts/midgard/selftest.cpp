@@ -2438,6 +2438,103 @@ void midgard_selftest() {
 		sd->indexed_bonus.magic_atk_ele[ELE_ALL] = before[7];
 		sd->indexed_bonus.magic_addrace[RC_DRAGON] = before[8];
 	}
+	{  // efeitos que não são atributo, nível do combo e dia e noite (#1490)
+		alb("410 combos");
+		const std::string all = midgard::ui_last_reply;
+		int32 good = 0;
+		for (int32 id = 1100; id <= 1113; ++id) {
+			const size_t from = all.find("[" + std::to_string(id) + ",\""), open = from == std::string::npos ? from : all.find(",[", from), close = open == std::string::npos ? open : all.find(']', open);
+			bool ok = close != std::string::npos, mvp = false;
+			std::istringstream cards(ok ? all.substr(open + 2, close - open - 2) : "");
+			for (std::string part; std::getline(cards, part, ',');) {
+				const t_itemid card = std::strtoul(part.c_str(), nullptr, 10);
+				mvp |= midgard::album_tier(card) == 3;
+				ok &= midgard::album_source(card) >= 0 && (midgard::album_source(card) & midgard::ALBUM_NATURAL) != 0;
+			}
+			if (!ok || !mvp)
+				ShowWarning("Midgard album: combo %d com carta sem fonte (%d) ou sem MVP (%d)\n", id, !ok, !mvp);
+			good += ok && mvp ? 1 : 0;
+		}
+		check("album: 14 combos do passo 58 com MVP e cartas com fonte", good == 14);
+		alb("411 cfg");
+		check("album: extras de fabrica", has("\"extra\":[25,50,6,18,-3,5,10,20,40]"));
+		alb("412 cfg extra 25 50 18 6 -3 5 10 20 40");
+		check("album: dia que acaba antes de comecar recusado", has("err|"));
+		// 27/12/2026: 12h UTC = 9h; 22h = 19h; 8h59 = 5h59; 9h = 6h; 21h = 18h
+		const int64 dia0 = 1798329600;
+		check("album: dia e noite pelo fuso do jogador", midgard::album_dia(dia0 + 12 * 3600) && !midgard::album_dia(dia0 + 22 * 3600) && !midgard::album_dia(dia0 + 9 * 3600 - 60)
+			&& midgard::album_dia(dia0 + 9 * 3600) && !midgard::album_dia(dia0 + 21 * 3600) && !midgard::album_dia(dia0 + 2 * 3600));
+		// nível: 4001 (comum, meta 10) e 4147 (MVP)
+		alb("413 combo save 0 3 4001,4147 0:20,27:10,46:100,47:20,48:25,49:100,50:10,51:5,52:1,53:30,54:50,55:20,56:100,57:20,61:20 Efeitos");
+		const size_t at4 = midgard::ui_last_reply.find("\"id\":");
+		const std::string fxid = std::to_string(at4 == std::string::npos ? 0 : std::atoi(midgard::ui_last_reply.c_str() + at4 + 5));
+		alb("414 combo on " + fxid);
+		alb("415 list");
+		check("album: nivel 1 da o bonus cheio, sem extra", has("[\"ATK\",28]") && has("[\"Chance de drop %\",10]"));
+		const int32 zeny = sd->status.zeny;
+		sd->status.zeny = 1000000;
+		put(97, 4001, 13, 0);
+		alb("416 dep 4001 3");
+		alb("417 list");
+		check("album: nivel 2 com a carta completa: so atributo e dano crescem", has("[\"ATK\",34]") && has("[\"Chance de drop %\",10]"));   // 20 e 5 x 125% = 25 e 6 (dois combos com a mesma carta), +3 da carta de MVP
+		alb("418 dep 4001 10");
+		alb("419 list");
+		check("album: nivel 3 com o dobro das copias", has("[\"ATK\",41]") && has("[\"Dust de MVP %\",100]"));
+		check("album: peso por carta repetida, somando as copias alem da primeira", has("[\"Peso extra\",380]"));   // 4001 com 20 copias = 19 repetidas x 20
+		const uint32 peso = sd->add_max_weight;
+		midgard::efeitos_zerar(*sd);
+		const auto splash = sd->bonus.splash_range;
+		const auto magia = sd->autospell;
+		const auto solta = sd->add_drop;
+		midgard::album_bonus(*sd);
+		const midgard::s_efeitos fx = midgard::efeitos_de(*sd);
+		check("album: efeitos novos chegam ao personagem", fx.dust == 100 && fx.caixas == 20 && fx.mvp == 25 && fx.carta == 100 && fx.fatal == 600 && fx.fatal_hp == 30 && fx.abate == 5
+			&& fx.executa == 50 && fx.poupa == 100 && fx.recicla == 20);
+		check("album: golpe em area, Meteor Storm e Etel Dust", sd->bonus.splash_range == 1 && sd->autospell.size() == magia.size() + 1 && sd->autospell.back().id == WZ_METEOR && sd->autospell.back().rate == 30
+			&& sd->add_drop.size() == solta.size() + 1 && sd->add_drop.back().nameid == 1000322 && sd->add_drop.back().rate == 20);
+		check("album: peso extra em decimos no personagem", sd->add_max_weight - peso == 3800);
+		sd->add_max_weight = peso;
+		check("album: poupar material e Dust da Reciclagem", midgard::efeito_poupa(*sd, 1000) == 1000 && midgard::arsenal_recycle(*sd, 1000) >= 200);
+		int32 caiu = 0, outra = 0;
+		for (int32 i = 0; i < 20000; ++i) {
+			caiu += midgard::efeito_carta(sd, 4001, 1000) ? 1 : 0;   // 10% x 100% a mais = 10%
+			outra += midgard::efeito_carta(sd, 501, 1000) ? 1 : 0;
+		}
+		check("album: chance de carta sorteia so a parte a mais, e so em carta", caiu > 1700 && caiu < 2300 && outra == 0);
+		static mob_data* bicho;
+		bicho = nullptr;
+		map_foreachmob([](mob_data* m, va_list) { if (m->status.hp > 0 && m->prev != nullptr && m->special_state.ai == AI_NONE) bicho = m; return 0; });
+		bool golpe = false, dust = false;
+		if (bicho != nullptr) {
+			const status_data antes = bicho->status;
+			const auto nivel = bicho->level;
+			const auto bate = [](uint32 hp) { bicho->status.max_hp = 1000; bicho->status.hp = hp; Damage d = {}; d.damage = 100; d.damage2 = 10; midgard::efeito_golpe(sd, bicho, d); return d.damage * 1000 + d.damage2; };
+			golpe = bate(1000) == 100010 && bate(350) == 100010 && bate(349) == 150015;
+			const int64 reg = reference_uid(add_str("#MG_DUST"), 0), tinha = pc_readaccountreg(sd, reg);
+			midgard::efeito_abate(*bicho, sd, false);   // não é MVP
+			const int64 comum = pc_readaccountreg(sd, reg);
+			bicho->status.mode = static_cast<e_mode>(bicho->status.mode | MD_MVP);
+			bicho->level = 160;
+			midgard::efeito_abate(*bicho, sd, true);    // morto por script
+			const int64 script = pc_readaccountreg(sd, reg);
+			midgard::efeito_abate(*bicho, sd, false);
+			dust = comum == tinha && script == tinha && pc_readaccountreg(sd, reg) == tinha + 20;
+			pc_setaccountreg(sd, reg, tinha);
+			bicho->status = antes;
+			bicho->level = nivel;
+		}
+		check("album: mais dano so abaixo de 35% da vida", golpe);
+		check("album: Dust so de MVP, pelo nivel dele, e nao por script", dust);
+		midgard::efeitos_zerar(*sd);
+		sd->bonus.splash_range = splash;
+		sd->autospell = magia;
+		sd->add_drop = solta;
+		alb("420 combo del " + fxid);
+		alb("421 wd 4001 13");
+		sd->status.zeny = zeny;
+		sd->inventory.u.items_inventory[97] = {};
+		sd->inventory_data[97] = nullptr;
+	}
 	alb("356 combo script " + std::to_string(combo) + " 0 1 626f6e757320624c756b2c34");  // "bonus bLuk,4" sem ;
 	check("album: script com erro recusado", has("err|"));
 	alb("357 combo script " + std::to_string(combo) + " 0 2 626f6e75732062");  // "bonus b" + "Luk,4;"

@@ -107,5 +107,6 @@ td button{padding:3px 8px;margin-left:4px}td:last-child{white-space:nowrap}
 .al-cchips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
 .al-cchips .ui-chip em{font-style:normal;font-size:calc(var(--ui-fs) - 2px);color:var(--ui-tx-3)}
 .al-cchips .ui-chip.on em{color:inherit;opacity:.8}
+.al-lvl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ui-tx-3)}.al-lvl.l2{color:var(--ui-ok)}.al-lvl.l3{color:var(--ui-gold)}
 .al-combo .al-kprog{height:6px}
 .al-combo.done:not(.active){border-color:color-mix(in srgb,var(--ui-ok) 55%,var(--ui-line))}

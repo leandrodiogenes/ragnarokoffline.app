@@ -1149,6 +1149,8 @@ for name, edits in {
         # Efeitos próprios de item (#1401): recuperar a cada abate e o drop de MVP.
         ('#include "midgard/efeitos.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/efeitos.hpp" // Midgard\n'),
         ('midgard::efeito_abate(', kill, kill + '\t\tmidgard::efeito_abate(*md, first_sd, md->state.npc_killmonster); // Midgard: recupera a cada abate (#1401)\n'),
+        ('midgard::efeito_carta(', '\t\t\t// attempt to drop the item\n\t\t\tif (rnd() % 10000 >= drop_rate)\n',
+         '\t\t\t// attempt to drop the item\n\t\t\tif (rnd() % 10000 >= drop_rate && !midgard::efeito_carta(src, entry->nameid, drop_rate)) // Midgard: combo do Album (#1490)\n'),
         ('midgard::efeito_drop(', '\t\t\tif (sd->sc.getSCE(SC_ITEMBOOST))\n\t\t\t\tdrop_rate_bonus +=', '\t\t\tdrop_rate_bonus += midgard::efeito_drop(*sd, *mob); // Midgard: drop de MVP (#1401)\n\t\t\tif (sd->sc.getSCE(SC_ITEMBOOST))\n\t\t\t\tdrop_rate_bonus +='),
         # Drops editados no jogo (#942): o mob_reload relê o mob_db; as edições voltam antes de os monstros vivos apontarem para ele.
         ('#include "midgard/mobedit.hpp"', '#include "mob.hpp"\n', '#include "mob.hpp"\n#include "midgard/mobedit.hpp" // Midgard\n'),
@@ -1225,6 +1227,10 @@ for name, edits in {
         ('midgard::dps_scope midgard_dps(', 'struct Damage battle_calc_attack(int32 attack_type,block_list *bl,block_list *target,uint16 skill_id,uint16 skill_lv,int32 flag)\n{\n\tstruct Damage d;\n',
          'struct Damage battle_calc_attack(int32 attack_type,block_list *bl,block_list *target,uint16 skill_id,uint16 skill_lv,int32 flag)\n{\n\tstruct Damage d;\n'
          '\tmidgard::dps_scope midgard_dps(bl, target, skill_id); // Midgard: Medidor de DPS\n'),
+        ('#include "midgard/efeitos.hpp"', '#include "battle.hpp"\n', '#include "battle.hpp"\n#include "midgard/efeitos.hpp" // Midgard\n'),
+        ('midgard::efeito_golpe(', '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n',
+         '\tmidgard::efeito_golpe(bl, target, d); // Midgard: mais dano em monstro com pouca vida (#1490)\n'
+         '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n'),
         ('midgard_dps.done(d);', '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n\n\treturn d;\n',
          '\tif (sd && d.damage + d.damage2 > 1)\n\t\tbattle_vanish_damage(sd, target, d.flag);\n\n\tmidgard_dps.done(d); // Midgard: Medidor de DPS\n\treturn d;\n'),
         ('midgard::dps_def_scope midgard_def(', 'static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_list* target, uint16 skill_id, uint16 skill_lv )\n{\n',

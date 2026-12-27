@@ -19,10 +19,13 @@
 //   Listas em value_str, por índice de tipo (KINDS no .cpp = KINDS da janela): "tipo:valor,..." e "n=tipo:valor,...;n=...".
 //   @albui <req> cfg base <n> <c> <m> <xn> <xc> <xm> <taxa dep> <taxa saque> <extras 0|1> <max> | cfg per <0..7> <pares|-> | cfg marks|mvp <texto|-> | cfg reset
 //   @albui <req> cfg combos <n>   -> limite de combos ativos por conta (#1478; padrão 4; combo pausado também ocupa vaga)
+//   @albui <req> cfg extra <evo_2> <evo_3> <dia_ini> <dia_fim> <fuso> <dust_1..4>   -> (#1490) % do combo nível 2 e 3; hora em que o dia começa e acaba,
+//     com o fuso do jogador (o servidor é UTC); Dust que o MVP dá pelo nível (até 99, 149, 199 e daí em diante). Vem no cfg como "extra":[9 números]
 //   Só GM (nível 99). Toda mudança vale na hora para quem está no jogo.
 // Migração (#156): o passo 18 do schema traz o álbum do item-collection-ui na primeira subida. Só GM:
 //   @albui <req> migrate_check | migrate -> ok|{"accounts","cards","copies","complete","kept","raised","outside":[fora do catálogo],"combos":ativos no mod,"written":0|1}
 //   migrate grava o maior valor entre mod e Álbum (nunca baixa). Combos do mod não migram (ids diferentes).
+// Nível do combo (#1490, DEC-76): 2 com toda carta comum e de chefe completa, 3 com o dobro; os bônus de atributo e de dano (`grows`) sobem evo_2 e evo_3 %.
 // Combos (#155): ativo e completo soma a lista de bônus e roda o script avançado (como o de um item).
 //   @albui <req> combo on|off <id>                              -> ok|{"active":[combo]}   (on só com as cartas no álbum e com vaga no limite `combos`)
 //   @albui <req> combo save <id|0> <cópias> <cartas> <pares|-> <nome> -> ok|{"id":n}       (só GM; 0 cria, id >= 1000)
@@ -61,6 +64,8 @@ void album_bonus(map_session_data& sd);
 int32 album_ui(const int32 fd, map_session_data* sd, const char* message);
 /// A base de chefes mudou (#411, chefes.hpp): refaz o tier das cartas e recalcula quem está no jogo.
 void album_chefes_changed();
+/// É dia para o jogador nesta hora? Combos de dia e de noite (#1490).
+bool album_dia(int64 unix_time);
 /// Um drop foi editado no jogo (#942): refaz de onde cada carta vem. O tier continua o dos drops do jogo (DEC-40).
 void album_drops_changed();
 /// Mudou quais monstros criados no editor contam no Álbum, ou o que eles derrubam (#1139, #1052).

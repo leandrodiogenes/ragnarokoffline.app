@@ -1,6 +1,7 @@
 // Midgard -- Arsenal (DEC-23). Ver arsenal.hpp.
 
 #include "arsenal.hpp"
+#include "efeitos.hpp"
 
 #include <algorithm>
 #include <array>
@@ -430,13 +431,12 @@ int32 arsenal_recycle_rate(const map_session_data& sd) {
 }
 
 int64 arsenal_recycle(const map_session_data& sd, int64 dust) {
-	if (dust <= 0 || !active())
-		return 0;
-	const auto found = g_accounts.find(conta_de(sd));
+	const int32 combo = efeitos_de(sd).recicla;   // combo do Álbum (#1490)
+	const auto found = dust > 0 && active() ? g_accounts.find(conta_de(sd)) : g_accounts.end();
 	if (found == g_accounts.end())
-		return 0;
+		return dust > 0 ? dust * combo / 100 : 0;
 	s_account& a = found->second;
-	const int64 cents = dust * arsenal_recycle_rate(sd) + a.rest;
+	const int64 cents = dust * (arsenal_recycle_rate(sd) + combo) + a.rest;
 	a.rest = static_cast<int32>(cents % 100);
 	return cents / 100;
 }

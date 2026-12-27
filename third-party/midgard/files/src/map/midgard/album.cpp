@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -14,6 +15,7 @@
 
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
+#include <common/timer.hpp>
 
 #include "../itemdb.hpp"
 #include "../clif.hpp"
@@ -43,6 +45,9 @@ namespace midgard {
 namespace {
 
 constexpr const char* MODULE = "album";
+constexpr t_itemid ETEL_DUST = 1000322;
+constexpr int32 PESO_MAX = 100000000;  ///< o peso vai ao client em décimos, num inteiro de 32 bits
+constexpr int32 FATAL_HP = 30;  ///< % do HP com que a Segunda chance deixa o personagem
 
 struct s_card {
 	int32 tier = 1, where = 7, source = 0;
@@ -72,7 +77,9 @@ struct s_combo {
 struct s_kind {
 	const char* name;
 	int32 type, sub;  ///< sub < 0 = bonus de um argumento
+	const char* fx = nullptr;  ///< efeito que não é bonus do rAthena (give_fx)
 };
+constexpr int32 KIND_FX = -2;
 constexpr int32 KIND_SPEED = -1;  ///< não é bonus do rAthena: efeito "andar", que soma por cima de qualquer buff (efeitos.hpp)
 const s_kind KINDS[] = {
 	{ "ATK", SP_BASE_ATK, -1 }, { "MATK", SP_EMATK, -1 }, { "Max HP", SP_MAXHP, -1 }, { "Max SP", SP_MAXSP, -1 },
@@ -89,7 +96,20 @@ const s_kind KINDS[] = {
 	{ "Dano em todos os tamanhos %", SP_ADDSIZE, SZ_ALL }, { "Dano mágico %", SP_MAGIC_ATK_ELE, ELE_ALL }, { "Redução de dano de chefes %", SP_SUBCLASS, CLASS_BOSS },
 	{ "Poder de cura %", SP_ADD_HEAL_RATE, -1 }, { "Custo de SP %", SP_SPRATE, -1 }, { "Pós-conjuração %", SP_DELAYRATE, -1 }, { "Conjuração variável %", SP_VARCASTRATE, -1 },
 	{ "HP por abate", SP_HP_GAIN_VALUE, -1 }, { "SP por abate", SP_SP_GAIN_VALUE, -1 }, { "Dano mágico contra Dragão %", SP_MAGIC_ADDRACE, RC_DRAGON },
+	// Terceira leva (#1490): efeitos que não são atributo. O nome do fx é também o que o Compêndio recebe.
+	{ "Dust de MVP %", KIND_FX, -1, "dust" }, { "Caixas raras %", KIND_FX, -1, "caixas" }, { "Drops de MVP %", KIND_FX, -1, "mvp" }, { "Chance de carta %", KIND_FX, -1, "carta" },
+	{ "Segunda chance (min)", KIND_FX, -1, "fatal" }, { "HP e SP por abate (0,1%)", KIND_FX, -1, "abate" }, { "Área do ataque básico", KIND_FX, -1, "area" },
+	{ "Meteor Storm no ataque (0,1%)", KIND_FX, -1, "meteoro" }, { "Dano em monstro com pouca vida %", KIND_FX, -1, "executa" }, { "Etel Dust por monstro (0,01%)", KIND_FX, -1, "etel" },
+	{ "Material poupado %", KIND_FX, -1, "poupa" }, { "Dust da Reciclagem %", KIND_FX, -1, "recicla" }, { "ATK e MATK de dia %", KIND_FX, -1, "dia_atk" },
+	{ "Max HP à noite %", KIND_FX, -1, "noite_hp" }, { "Redução de dano de chefes à noite %", KIND_FX, -1, "noite_chefe" },
+	{ "Peso por carta repetida", KIND_FX, -1, "" }, { "Peso extra", KIND_FX, -1, "peso" },
 };
+constexpr int32 KIND_PESO_REP = 61, KIND_PESO = 62;  ///< o 61 só existe na definição: o recount troca pelo 62, com o peso de todas as repetidas
+constexpr int32 KIND_FATAL = 50;  ///< minutos entre salvamentos: de dois combos vale o menor, não a soma
+/// Cresce com o nível do combo? Só atributo e dano (DEC-76): drop, EXP, velocidade, custo, conjuração e os efeitos especiais não. Igual ao CRESCE da janela.
+constexpr bool grows(int32 k) {
+	return k <= 26 || (k >= 30 && k <= 37) || k == 45;
+}
 constexpr int32 KIND_COUNT = static_cast<int32>(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr int32 WHERE_COUNT = 8;
 
@@ -396,13 +416,24 @@ std::string marks_json(const std::vector<std::pair<int32, t_bonus>>& marks) {
 	return "[" + out + "]";
 }
 constexpr int32 GM_LEVEL = 99;
+/// Ordem do `cfg extra` e da lista "extra" que a janela recebe.
+constexpr struct {
+	const char* key;
+	int32 base;
+} EXTRA[] = { { "evo_2", 25 }, { "evo_3", 50 }, { "dia_ini", 6 }, { "dia_fim", 18 }, { "fuso", -3 }, { "dust_1", 5 }, { "dust_2", 10 }, { "dust_3", 20 }, { "dust_4", 40 } };
+std::string extra_json() {
+	std::string out;
+	for (const auto& e : EXTRA)
+		out += (out.empty() ? "[" : ",") + std::to_string(config_int(MODULE, e.key, e.base));
+	return out + "]";
+}
 std::string config_json(map_session_data* sd) {
 	std::string per;
 	for (int32 w = 0; w < WHERE_COUNT; ++w)
 		per += (w ? "," : "") + bonus_json(g_rules.per[w]);
 	return "ok|{\"need\":" + numbers(need()) + ",\"fee\":" + numbers(std::array<int32, 2>{ cfg("fee_dep", 1000), cfg("fee_wd", 10000) })
 		+ ",\"extras\":" + std::to_string(cfg("extras", 1) ? 1 : 0) + ",\"max\":" + std::to_string(std::max(1, cfg("max", 9999)))
-		+ ",\"combos\":" + std::to_string(combo_limit()) + ",\"mult\":" + numbers(g_rules.mult) + ",\"per\":[" + per + "],\"marks\":" + marks_json(g_rules.marks) + ",\"mvp\":" + marks_json(g_rules.mvp)
+		+ ",\"extra\":" + extra_json() + ",\"combos\":" + std::to_string(combo_limit()) + ",\"mult\":" + numbers(g_rules.mult) + ",\"per\":[" + per + "],\"marks\":" + marks_json(g_rules.marks) + ",\"mvp\":" + marks_json(g_rules.mvp)
 		+ ",\"gm\":" + (pc_get_group_level(sd) >= GM_LEVEL ? "1" : "0") + "}";
 }
 
@@ -425,6 +456,35 @@ bool combo_met(const s_account& a, const s_combo& k) {
 	return any;
 }
 
+/// Nível do combo completo (#1490): 1; 2 com toda carta comum e de chefe completa no Álbum; 3 com o dobro disso. Combo só de MVP fica no 1.
+int32 combo_level(const s_account& a, const s_combo& k) {
+	const std::array<int32, 4> goal = need();
+	std::istringstream cards(k.cards);
+	std::string part;
+	int32 level = 3;
+	bool any = false;
+	while (std::getline(cards, part, ',')) {
+		const t_itemid card = std::strtoul(part.c_str(), nullptr, 10);
+		const auto c = g_catalog.find(card);
+		if (c == g_catalog.end() || c->second.tier == 3)
+			continue;
+		any = true;
+		const auto n = a.copies.find(card);
+		const int32 have = n == a.copies.end() ? 0 : n->second;
+		level = std::min(level, have >= goal[c->second.tier] * 2 ? 3 : have >= goal[c->second.tier] ? 2 : 1);
+	}
+	return any ? level : 1;
+}
+int32 evo_pct(int32 level) {
+	return level == 3 ? cfg("evo_3", 50) : level == 2 ? cfg("evo_2", 25) : 0;
+}
+/// Cópias além da primeira, de todas as cartas do Álbum: é o que faz o combo de peso crescer (#1490).
+int64 repetidas(const s_account& a) {
+	int64 out = 0;
+	for (const auto& [id, n] : a.copies)
+		out += n > 1 && g_catalog.count(id) ? n - 1 : 0;
+	return out;
+}
 /// Soma dos bônus da conta: cada carta completa, marcos, coleção de MVPs e combos ativos e completos.
 void recount(s_account& a) {
 	a.total.clear();
@@ -456,8 +516,18 @@ void recount(s_account& a) {
 		if (k == g_combos.end() || !combo_met(a, k->second))
 			continue;
 		t_bonus list;
-		if (parse_pairs(k->second.bonus, list))
-			add(list, 1);
+		if (parse_pairs(k->second.bonus, list)) {
+			const int32 pct = evo_pct(combo_level(a, k->second));
+			for (const auto& [kind, v] : list) {
+				const int32 value = pct != 0 && grows(kind) ? static_cast<int32>(std::floor(v * (100.0 + pct) / 100.0 + 0.5)) : v;
+				if (kind == KIND_PESO_REP)
+					a.total[KIND_PESO] += static_cast<int32>(std::min<int64>(PESO_MAX, static_cast<int64>(v) * repetidas(a)));
+				else if (kind == KIND_FATAL && a.total[kind] > 0)
+					a.total[kind] = std::min(a.total[kind], value);
+				else
+					a.total[kind] += value;
+			}
+		}
 		if (k->second.code != nullptr)
 			a.scripts.push_back(id);
 	}
@@ -503,6 +573,15 @@ std::string config_set(map_session_data* sd, const std::string& what, std::istri
 		const char* keys[10] = { "need_1", "need_2", "need_3", "mult_1", "mult_2", "mult_3", "fee_dep", "fee_wd", "extras", "max" };
 		for (int32 i = 0; i < 10 && ok; ++i)
 			ok = put_int(keys[i], i == 8 ? (v[i] ? 1 : 0) : std::clamp<int64>(v[i], 0, 100000000));
+	} else if (what == "extra") {   // evolução, dia e noite e o Dust dos MVPs (#1490)
+		int64 v[9] = {};
+		for (int64& x : v)
+			in >> x;
+		if (in.fail() || v[0] < 0 || v[0] > 1000 || v[1] < v[0] || v[1] > 1000 || v[2] < 0 || v[3] <= v[2] || v[3] > 24 || v[4] < -12 || v[4] > 14
+			|| std::any_of(v + 5, v + 9, [](int64 n) { return n < 0 || n > 100000; }))
+			return "err|Valores inválidos.";
+		for (int32 i = 0; i < 9 && ok; ++i)
+			ok = put_int(EXTRA[i].key, v[i]);
 	} else if (what == "combos") {
 		int32 n = 0;
 		in >> n;
@@ -529,7 +608,10 @@ std::string config_set(map_session_data* sd, const std::string& what, std::istri
 			ok = put_int(keys[i], base[i]);
 		for (int32 w = 0; w < WHERE_COUNT && ok; ++w)
 			ok = put_str("per_" + std::to_string(w), DEFAULT_PER[w]);
-		ok = ok && put_int("combos", 4) && put_str("marks", DEFAULT_MARKS) && put_str("mvp", DEFAULT_MVP);
+		ok = ok && put_int("combos", 4);
+		for (const auto& e : EXTRA)
+			ok = ok && put_int(e.key, e.base);
+		ok = ok && put_str("marks", DEFAULT_MARKS) && put_str("mvp", DEFAULT_MVP);
 	} else
 		return "err|Pedido desconhecido.";
 	if (!ok)
@@ -1075,9 +1157,58 @@ bool load() {
 	return true;
 }
 
+int32 g_phase = -1;  ///< 1 dia, 0 noite, -1 ainda não olhou
+/// Virou dia ou noite: refaz os bônus de quem está no jogo.
+TIMER_FUNC(album_dia_timer) {
+	const int32 now = album_dia(time(nullptr)) ? 1 : 0;
+	if (g_phase >= 0 && now != g_phase && active())
+		refresh_all();
+	g_phase = now;
+	return 0;
+}
+/// Efeitos que não são bonus do rAthena (#1490).
+void give_fx(map_session_data& sd, const char* fx, int32 v) {
+	const std::string name = fx;
+	if (v <= 0 || note_bonus(MODULE, name, v))
+		return;
+	trace_source(sd, TRACE_MIDGARD, -1, 0, MODULE);
+	if (name == "peso")
+		pc_bonus(&sd, SP_ADDMAXWEIGHT, v * 10);   // em décimos
+	else if (name == "area")
+		pc_bonus(&sd, SP_SPLASH_RANGE, v);
+	else if (name == "meteoro")
+		pc_bonus3(&sd, SP_AUTOSPELL, WZ_METEOR, 5, v);
+	else if (name == "etel")
+		pc_bonus2(&sd, SP_ADD_MONSTER_DROP_ITEM, ETEL_DUST, v);
+	else if (name == "dia_atk") {
+		if (album_dia(time(nullptr))) {
+			pc_bonus(&sd, SP_ATK_RATE, v);
+			pc_bonus(&sd, SP_MATK_RATE, v);
+		}
+	} else if (name == "noite_hp" || name == "noite_chefe") {
+		if (!album_dia(time(nullptr)))
+			name == "noite_hp" ? pc_bonus(&sd, SP_MAXHPRATE, v) : pc_bonus2(&sd, SP_SUBCLASS, CLASS_BOSS, v);
+	} else if (name == "fatal")
+		efeito_soma(sd, "fatal", v * 60, FATAL_HP);
+	else
+		efeito_soma(sd, name, v, 0);
+}
+
 }  // namespace
 
+bool album_dia(int64 unix_time) {
+	// O servidor roda em UTC: o fuso do jogador vem da configuração.
+	const int64 hour = ((unix_time / 3600 + config_int(MODULE, "fuso", -3)) % 24 + 24) % 24;
+	return hour >= config_int(MODULE, "dia_ini", 6) && hour < config_int(MODULE, "dia_fim", 18);
+}
+
 void album_init() {
+	static bool timer = false;
+	if (!timer) {
+		timer = true;
+		add_timer_func_list(album_dia_timer, "album_dia_timer");
+		add_timer_interval(gettick() + 30000, album_dia_timer, 0, 0, 30000);
+	}
 	g_catalog.clear();
 	g_built = false;
 	g_on = false;
@@ -1174,7 +1305,9 @@ void album_bonus(map_session_data& sd) {
 		recount(a);
 	for (const auto& [k, v] : a.total) {
 		const s_kind& kind = KINDS[k];
-		if (kind.type == KIND_SPEED) {
+		if (kind.fx != nullptr)
+			give_fx(sd, kind.fx, v);
+		else if (kind.type == KIND_SPEED) {
 			if (v > 0 && !note_bonus(MODULE, "speed", v)) {
 				trace_source(sd, TRACE_MIDGARD, -1, 0, MODULE);
 				efeito_soma(sd, "andar", v, 0);

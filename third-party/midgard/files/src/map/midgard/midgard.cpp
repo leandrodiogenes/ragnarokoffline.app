@@ -978,6 +978,24 @@ const std::vector<s_step>& core_steps() {
 			"(1061,'Queda de Glast Heim',1,'4601,4603,27362,27363','14:25,24:40,26:25','',UTC_TIMESTAMP()),"
 			"(1062,'Terceira Geração',1,'4671,4672,4673,4674,4675,4676,4677,4678,4679,4680,4681,4682,4683','14:50,30:15,31:15,19:20','',UTC_TIMESTAMP())",
 		} },
+		// Álbum (#1490): 14 combos com efeitos que não são atributo. Linhas geradas por docs/album/gerar_combos_efeitos.py --sql.
+		{ 58, "combos do album com efeitos", {
+			"INSERT IGNORE INTO `midgard_album_combo_def` (`combo_id`, `name`, `need`, `cards`, `bonus`, `script`, `updated_at`) VALUES "
+			"(1100,'Areias de Morroc',3,'4121,27321,4101,4056,4248,4076,4036,4088','46:30,26:10','',UTC_TIMESTAMP()),"
+			"(1101,'Colecionador de Baús',2,'31023,4205,4387,300278,300016,4654,31018','47:20,13:20','',UTC_TIMESTAMP()),"
+			"(1102,'Tesouro de Koschei',3,'27162,27157,27158,27159,27160,27161','48:25,26:10','',UTC_TIMESTAMP()),"
+			"(1103,'Baralho Completo',3,'27106,4139,4113,31021,300247','49:20,13:15','',UTC_TIMESTAMP()),"
+			"(1104,'Negócio com a Morte',2,'27327,300240,300241,300242,300243,300244,27103','50:10,19:10','',UTC_TIMESTAMP()),"
+			"(1105,'Fome do Ninho',2,'27164,27163,27165,27166,27167','51:5,10:20','',UTC_TIMESTAMP()),"
+			"(1106,'Rodopio de Charleston',2,'4697,27012,27013,4698,4699','52:1,18:8','',UTC_TIMESTAMP()),"
+			"(1107,'Chuva de Fogo',3,'27346,27347,27348,27349,27352,27353','53:30,31:10','',UTC_TIMESTAMP()),"
+			"(1108,'O Carrasco',3,'27151,4250,4268,4277,4222,27358,27149','54:50,16:15','',UTC_TIMESTAMP()),"
+			"(1109,'Veio de Etel',2,'300007,300006,300005,27290,300004,27288,300003','55:20,36:8','',UTC_TIMESTAMP()),"
+			"(1110,'Caldeirão da Bruxa',3,'300145,4048,4306,4153,4273,4668,4669','56:5,11:15,12:15','',UTC_TIMESTAMP()),"
+			"(1111,'Ferro-Velho',3,'27305,4467,4341,27017,27018,27019,27015','57:20,4:50','',UTC_TIMESTAMP()),"
+			"(1112,'Casco da Tartaruga',2,'27119,27114,27115,27116,27117,27118','61:20,8:20','',UTC_TIMESTAMP()),"
+			"(1113,'Eclipse',2,'27265,4266,300245,300441,300223','58:12,59:20,60:10','',UTC_TIMESTAMP())",
+		} },
 	};
 	return steps;
 }

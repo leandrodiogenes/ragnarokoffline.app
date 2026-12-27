@@ -1,6 +1,7 @@
 // Midgard -- Alquimia (épico 59). Ver alquimia.hpp.
 
 #include "alquimia.hpp"
+#include "efeitos.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -668,7 +669,7 @@ s_roll roll(const s_ctx& c, int32 i, int64 n) {
 			amount *= 2;
 		}
 		x.got += amount;
-		if (static_cast<int32>(rnd() % 100) < c.tec.tudo)
+		if (static_cast<int32>(rnd() % 100) < c.tec.tudo + efeitos_de(*c.sd).poupa)   // com o combo do Álbum (#1490)
 			++x.saved;
 		else if (static_cast<int32>(rnd() % 100) < c.tec.poupa)
 			++x.spared;
@@ -889,7 +890,14 @@ std::string make(map_session_data* sd, std::istringstream& in) {
 		s_roll x;   // sorteado antes de tirar os materiais: a falha e as técnicas mudam quanto se gasta
 		if (r.nova)
 			x = roll(c, step.recipe, n);
-		for (const auto& [id, need] : r.nova ? x.use : c.mats(step.recipe, n)) {
+		t_amounts gasto = r.nova ? x.use : c.mats(step.recipe, n);
+		// Receita clássica não tem técnica: o combo do Álbum que poupa material entra aqui, se o produto ainda couber com o que ficou na mochila.
+		if (const int64 livres = r.nova ? 0 : efeito_poupa(*sd, n); livres > 0) {
+			const t_amounts menos = livres < n ? c.mats(step.recipe, n - livres) : t_amounts();
+			if (fits(sd, { { r.nameid, n * y.high } }, freed_weight(stock, menos, src)))
+				gasto = menos;
+		}
+		for (const auto& [id, need] : gasto) {
 			t_taken taken;
 			ok = take_stock(sd, id, need, src, LOG_TYPE_PRODUCE, taken);
 			from += (from.empty() ? "[" : ",[") + std::to_string(id) + "," + taken_json(taken) + "]";

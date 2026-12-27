@@ -231,6 +231,11 @@ void collect(map_session_data& sd, const status_data& st, Rows& r) {
 	r.one("fxabate", fx.abate);
 	r.one("fxcaixas", fx.caixas);
 	r.one("fxmvp", fx.mvp);
+	r.one("fxcarta", fx.carta);
+	r.one("fxexecuta", fx.executa);
+	r.one("fxdust", fx.dust);
+	r.one("fxpoupa", fx.poupa);
+	r.one("fxrecicla", fx.recicla);
 	r.add("fxfatal", -1, fx.fatal, fx.fatal_hp);
 	r.one("weight", sd.add_max_weight / 10);
 	r.one("steal", b.add_steal_rate);

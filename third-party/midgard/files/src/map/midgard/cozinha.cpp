@@ -1,6 +1,7 @@
 // Midgard -- Cozinha (épico 81). Ver cozinha.hpp.
 
 #include "cozinha.hpp"
+#include "efeitos.hpp"
 
 #include <algorithm>
 #include <array>
@@ -481,6 +482,7 @@ struct s_roll {
 s_roll roll(const s_ctx& c, int32 i, int64 n, int32 ponto) {
 	const s_rec& r = rec_of(i);
 	const uint32 chance = c.chance(i), cap = c.caprice(i, ponto);
+	const int32 poupa = efeitos_de(*c.sd).poupa;   // combo do Álbum (#1490)
 	s_roll x;
 	for (int64 k = 0; k < n; ++k) {
 		if (rnd() % 1000 >= chance) {
@@ -498,7 +500,7 @@ s_roll roll(const s_ctx& c, int32 i, int64 n, int32 ponto) {
 		if (static_cast<int32>(rnd() % 100) < c.tec.extra)
 			++amount;
 		x.out[id] += amount;
-		if (static_cast<int32>(rnd() % 100) < c.tec.save)
+		if (static_cast<int32>(rnd() % 100) < c.tec.save + poupa)
 			++x.saved;
 	}
 	for (const auto& [id, need] : r.mats)

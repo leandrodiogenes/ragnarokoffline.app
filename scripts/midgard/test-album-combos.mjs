@@ -29,6 +29,22 @@ const cpp = fs.readFileSync(new URL('../../third-party/midgard/files/src/map/mid
 const servidor = [.../const s_kind KINDS\[\] = \{([\s\S]*?)\n\};/.exec(cpp)[1].matchAll(/\{ "([^"]+)"/g)].map(m => m[1]);
 const client = new Function(`${cut(/const KINDS = \[[\s\S]*?\];/)} return KINDS;`)();
 ck('KINDS igual no servidor e na janela', servidor.join() === client.join(), servidor.map((k, i) => [k, client[i]]).filter(([a, b]) => a !== b));
-const texto = new Function('fmt', `${cut(/const bonusText = [^\n]*\n/)} return bonusText;`)(n => n.toLocaleString('pt-BR'))([['Custo de SP %', -20], ['HP por abate', 2000]]);
+const texto = new Function('fmt', `const FRASE = {}; ${cut(/const bonusText = [^\n]*\n/)} return bonusText;`)(n => n.toLocaleString('pt-BR'))([['Custo de SP %', -20], ['HP por abate', 2000]]);
 ck('bônus negativo sai com um sinal só', texto === 'Custo de SP -20%, HP por abate +2.000', texto);
+// Combo que evolui, frases dos efeitos e peso por carta repetida (#1490)
+const evolui = (have, extra = [25, 50, 6, 18, -3, 5, 10, 20, 40]) => new Function('cat', 'data', 'cfg', 'fmt', `
+	const el = (_t, className) => ({ className }), have = id => data.have[id] || 0, need = id => cfg.need[cat.get(id)?.tier] || 1;
+	const comboNeed = (k, id) => (cat.get(id)?.tier === 3 ? 1 : Math.min(need(id), k.need));
+	${cut(/const KINDS = \[[\s\S]*?\];/)}
+	${cut(/const CRESCE = [^\n]*\n/)}${cut(/const pct1 = [^\n]*\n/)}${cut(/const FRASE = \{[\s\S]*?\n\};/)}
+	${cut(/const bonusText = [^\n]*\n/)}${cut(/const repetidas = [^\n]*\n/)}${cut(/const comboCommons = [\s\S]*?\n(?=const comboSlot)/)}
+	return { KINDS, CRESCE, bonusText, comboLevel, comboBonus, levelLine };`)(new Map([[1, { tier: 1 }], [2, { tier: 2 }], [9, { tier: 3 }]]), { have }, { need: [0, 10, 3, 1], extra }, n => n.toLocaleString('pt-BR'));
+const kb = { cards: [1, 2, 9], need: 3, bonus: [['ATK', 10], ['Chance de drop %', 10], ['Segunda chance (min)', 10]] };
+const cresce = new Function('k', `return ${/constexpr bool grows\(int32 k\) \{\n\treturn ([^;]+);/.exec(cpp)[1]};`);
+ck('os mesmos bônus crescem no servidor e na janela', evolui({}).KINDS.every((n, i) => evolui({}).CRESCE.has(n) === !!cresce(i)));
+ck('nível do combo pelas cartas', [{}, { 1: 3, 2: 3 }, { 1: 3, 2: 3, 9: 1 }, { 1: 10, 2: 3, 9: 1 }, { 1: 20, 2: 5, 9: 1 }, { 1: 20, 2: 6, 9: 1 }].map(h => evolui(h).comboLevel(kb)).join() === '0,0,1,2,2,3');
+ck('combo só de MVP não evolui', evolui({ 9: 5 }).comboLevel({ cards: [9], need: 1, bonus: [] }) === 1);
+const n3 = evolui({ 1: 20, 2: 6, 9: 1 });
+ck('nível 3: atributo cresce, drop e efeito não', n3.bonusText(n3.comboBonus(kb)) === 'ATK +15, Chance de drop +10%, Golpe fatal deixa com 30% do HP, a cada 10 min', n3.bonusText(n3.comboBonus(kb)));
+ck('peso conta as cópias além da primeira', n3.bonusText([['Peso por carta repetida', 20]]) === 'Peso +20 por carta repetida no álbum (agora +480)', n3.bonusText([['Peso por carta repetida', 20]]));
 process.exit(bad ? 1 : 0);
